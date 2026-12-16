@@ -1659,4 +1659,92 @@ private def referentWalks : List (List Bool) :=
   [[true, true, true, true, true, true], [true, true, true, true, false, false],
    [true, true, true, true, true, true], [true, true, true, true, true, false]]
 
+/-! ## Fresh payloads with identical physical positions [REF-1]
+
+The static answer names variant one. Change only the tag in the store.
+Both variants of E have two u64 fields at the same offsets. -/
+
+private def pairVariant (tag : Nat) : Owned :=
+  .agg false tag (Parts.ofList [some (u 7), some (u 9)])
+
+-- p is already bound in this row when r is formed. The last write
+-- to r removes all evidence of its first target from the final store.
+private def replacedPayload (tag : Nat) : Lowered :=
+  let elem := at_ "w" [.index "Slots<E>" 1]
+  { prog := [{
+      locals := [("w", "Slots<E>", .own), ("p", "E", .ref), ("r", "u64", .ref), ("y", "u64", .own)],
+      nodes := [
+        nd [.init "w" (.leaf (lit (full [pairVariant 0, pairVariant tag]))),
+            .init "y" (.leaf (lit (u 3)))] [1],
+        nd [.formRef "p" elem, .formRef "r" (via "p" [.payload 1 0]), .formRef "r" (B "y")] [2],
+        nd [.scopeExit [["w", "p", "r", "y"]]] [3],
+        nd [retStatus 0] []] }],
+    facts := [(0, .variant elem 1)] }
+
+private def payloadRecords (L : Lowered) : Option (List (String × Path)) := do
+  let (_, f, .ok s es _) ← stepAt L (0, 1) | none
+  guard (s.root? (.binding f.act "r") == some (.ref (Place.binding f.act "y")))
+  return es.filterMap fun
+    | .refBind (.binding _ "r") [⟨.binding _ x, path⟩] none => some (x, path)
+    | _ => none
+
+-- The reference follows the take of the old value [OP-12]. Its
+-- parameter is second even though it is the first explicit argument.
+private def updatePayload (tag : Nat) : Lowered :=
+  let field := at_ "e" [.payload 1 0]
+  { prog := {
+      locals := [("o", "Inner", .own), ("e", "E", .own)],
+      nodes := [
+        nd [.init "o" (.leaf (lit (strct [u 1]))), .init "e" (.leaf (lit (pairVariant tag)))] [1],
+        nd [.update (B "o") 1 [.ref field] [field]] [2],
+        nd [.scopeExit [["o", "e"]]] [3],
+        nd [retStatus 0] []] } :: OwnTesting.updateWithWrite.prog.drop 1,
+    facts := [(0, .variant (B "e") 1)] }
+
+#guard [0, 1].all fun tag =>
+  let bind := replacedPayload tag
+  let update := updatePayload tag
+  premisesHold bind && premisesHold update &&
+    payloadRecords bind == some [("w", [Layout.slots, 1, 0]), ("y", [])] &&
+    OwnTesting.exactArgument update (0, 1) 0 == some (true, true)
+
+#eval expectEq "current payload before rebinding and in an update argument"
+  ([replacedPayload 1, updatePayload 1].map runVerdict)
+  (List.replicate 2 ([], [], none, some 0))
+#eval expectEq "wrong payload before rebinding"
+  (runVerdict (replacedPayload 0)) ([], [], some "function 0 node 1: what it forms", some 0)
+#eval expectEq "wrong payload in an update argument"
+  (runVerdict (updatePayload 0)) ([], [], some "function 0 node 1: what it forms", some 0)
+
+/-! ## One location must justify both walks [REF-1, REF-4]
+
+An array holds a window. Both inner types give the same addresses and
+element type. Only Slots agrees with the declared inner storage. The
+two partial matches disagree on which walk uses Array instead. -/
+
+private def nestedAlternatives (empty : Bool) : List Bool :=
+  let outer := "Array<Slots<u64>>"
+  let tc := { cells with elem := fun t => if t == outer then some "Slots<u64>" else cells.elem t }
+  let q := Place.binding oneAct "a"
+  let inner := q.below [Layout.slots, 0]
+  let ts := if empty then [] else [inner.below [Layout.slots, 0]]
+  let held := if empty then Held.range inner [] else Held.ref (inner.below [Layout.slots, 0])
+  let s : Store := { roots := [(q.root, .owned (full [full [u 4]])), (.binding oneAct "r", held)] }
+  let rt := fun root => if root == q.root then some outer else none
+  let ty := if empty then "Range<u64>" else "u64"
+  let b : Body T := { locals := [("a", outer, .own), ("r", ty, .ref)] }
+  let G : TargetMap := fun _ => some (.one q)
+  let steps := fun t => [StepR.index outer 0, if empty then .range t 1 1 else .index t 0]
+  let alternative := fun t u => Loc.cover (at_ "a" (steps t)) (1, "cur") (steps u)
+  let partials := [alternative "Slots<u64>" "Array<u64>", alternative "Array<u64>" "Slots<u64>"]
+  let good := alternative "Slots<u64>" "Slots<u64>"
+  let shared := fun ls => targetsShared tc Sym.own s rt b oneAct G
+    { holders := [{ name := "r", targets := ls }] }
+  [(good :: partials).all fun l =>
+      locHolds tc Sym.own s oneAct l ts held.base && l.readsBelow tc Sym.own s G held,
+    shared (partials ++ [good]), shared partials]
+
+#eval expectEq "nested element and empty range need one compatible alternative"
+  ([false, true].map nestedAlternatives) (List.replicate 2 [true, true, false])
+
 end OwnTargets
