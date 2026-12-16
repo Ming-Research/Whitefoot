@@ -704,3 +704,57 @@ their traces giving machines alike but for their traces, would repeat
 Measurement 4's walk, `factsWalk` and `FactsWalk.lean`, stood at
 `3d4017055`; the closure replaced it, and the check of one step it shared
 with the fixture's fold is `FactsStep.lean`.
+
+## Measurement 6: what the kernel's closures cost
+
+Written before the run, which waits for #1338's normalization and
+comparison on main.
+
+**Question.** Can the proof check carry the kernel's facts closures of the
+first case and of the guarded division variant, each closed by
+`decide +kernel` in a module of its own, within the proof stages' time
+budgets and memory limit?
+
+**Comparison.** A probe commit adds two modules to `proof/Fixtures/`, kept
+in `first-case-walk/` once their numbers are in. Each is a Lean process of
+its own that reads the clock and its peak resident memory (`VmHWM`), as
+measurement 4's `stamp` does, before and after closing one closure:
+`factsCloses` of its program, with `fix` the program's
+`Machine.fixUp (atomicHeaderAt firstCaseParams src) Owned.handles`, `same`
+`Machine.sameKeyB`, and the node check `envFree` with no strand holding
+copies. The fast workflow's `proof` check runs it. Its build stage builds
+the two modules beside every module the branch rebuilds over main's kept
+build directory. Its log gives the stage's time, the row the driver holds it
+to, the CPU and the stage's peak (`memory.peak`).
+
+The plan takes main's figures from the latest `proof.yml` run on main. That
+run's log cannot be read from this work: GitHub answers 403 to a request for
+a job's log without a login. Its public API gives each step's time with no
+CPU: in run 49703679436 on `282667322`, the step that runs all six stages
+took 4 min 56 s. The engine's records keep no proof stage's time. Main's
+figures are therefore read as follows:
+
+- `proof-build-cached`: the probe run's own build stage. It is a build over
+  main's kept directory with the closures in it, so the stage is measured
+  with them rather than summed.
+- `proof-build`: the latest stage held to that row among this work's runs on
+  the probe's CPU class, a wide build, with the closures' times added. On
+  EPYC 9V45 that is 232.0 s of 270 s with a peak of 11 917 MiB
+  (`953c2d3d7`, run 49701987091); on EPYC 9V74, 104.1 s of 205 s and
+  10 943 MiB (`02a578505`, run 49701335727); on Xeon 6975P-C, 88.2 s of
+  290 s and 11 951 MiB (`feb455681`, run 49701333928).
+
+**Criterion.** All of the following must hold:
+
+1. Each module's peak after its closure is at most 4 GiB.
+2. The probe run's build stage is within the row the driver holds it to,
+   for its CPU class.
+3. The `proof-build` figure above for the probe's CPU class, plus both
+   closures' times (each after less before), is within that class's
+   `proof-build` row.
+4. The probe run's stage peak is within its memory limit, and so is the
+   largest wide stage peak above plus both closures' growth (each after less
+   before).
+
+If any of these fails, the work stops and reports the numbers to the owner.
+`.github/time-budgets.txt` is not changed.
