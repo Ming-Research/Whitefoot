@@ -265,6 +265,8 @@ structure Generic where
   declaration's and the record has no separate use for it. -/
   groupSite : Option Site := none
   binders : List String := []
+  /-- The complete written parameter, including its signature or group arguments. -/
+  site : Option Site := none
   deriving Repr, BEq, DecidableEq, Inhabited
 
 /-- The binders a generic list declares, in order: each parameter's name and
