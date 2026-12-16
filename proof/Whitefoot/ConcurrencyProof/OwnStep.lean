@@ -161,7 +161,7 @@ theorem find?_of_nodup : ∀ {l : List (Strand P)} {y : Strand P}, (l.map (·.id
   | z :: zs, y, nd, hy => by
     rw [List.map_cons, List.nodup_cons] at nd
     rcases List.mem_cons.mp hy with rfl | hm
-    · simp [List.find?_cons]
+    · simp
     · have ne : (z.id == y.id) = false := by
         cases h : (z.id == y.id) with
         | false => rfl
@@ -283,7 +283,8 @@ theorem keptWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
     rw [Machine.emit_strands, setCounts_strands] <;> rfl
   launch := fun h ho hx => Kept.launch ho hx _ _ _ _ _ _ _ h
   inOrder := fun h ho hx => h.keep ((frameWalk c env s).inOrder h.rel ho hx) (inOrderMembers_strands _ _ _ _ _)
-  create := fun h ho ok => h.keep ((frameWalk c env s).create h.rel ho ok) (create_strands ok)
+  create := fun h ho ok => h.keep ((frameWalk c env s).create h.rel ho ok)
+    (by rw [setCounts_strands, create_strands ok])
   share := fun h ok => h.keep ((frameWalk c env s).share h.rel ok) (share_strands ok)
   close := fun h ok hs hid hp fr adv =>
     (h.keep (h.rel.close ok) (close_strands ok)).set ((frameWalk c env s).close h.rel ok hs hid hp fr adv)
