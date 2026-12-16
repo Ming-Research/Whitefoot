@@ -261,6 +261,9 @@ structure Generic where
   ty : TyW := []
   fnSig : Option FnSigW := none
   group : Option Path := none
+  /-- The group path after `interface` when its span differs from the
+  declaration's and the record has no separate use for it. -/
+  groupSite : Option Site := none
   binders : List String := []
   deriving Repr, BEq, DecidableEq, Inhabited
 
@@ -490,6 +493,10 @@ structure CallW where
   member : Option String := none
   targs : List TyW := []
   args : List (String × AtomW) := []
+  /-- The callee path alone for a call without a type argument list,
+  when neither the call's site nor a separate use gives its span.
+  With a list, its application head has a span in `argumentSites`. -/
+  calleeSite : Option Site := none
   site : Site
   deriving Repr, BEq, DecidableEq, Inhabited
 
@@ -745,6 +752,8 @@ structure AliasView where
   name : String
   upper : Bool
   path : Path
+  /-- The right-hand path when its span differs from the alias's [MOD-10]. -/
+  pathSite : Option Site := none
   site : Site
   deriving Repr, BEq, DecidableEq, Inhabited
 

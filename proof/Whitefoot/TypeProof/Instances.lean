@@ -1,3 +1,4 @@
+import Whitefoot.Modules.Selection
 import Whitefoot.TypeProof.Interface
 
 /-! # Lemmas for joining piece 13 (#1061)
@@ -24,21 +25,6 @@ open Modules (DeclRef Site Params Inst)
 Lean's derived `BEq` compares a constructor's fields as
 `a1 == b1 && (a2 == b2 && ...)`, one field as `a1 == b1`, and two
 different constructors as `false`. -/
-
-theorem modId_eq_of_beq {a b : Modules.ModId} (h : (a == b) = true) : a = b := by
-  rcases a with ⟨p1, q1⟩
-  rcases b with ⟨p2, q2⟩
-  have h2 : (p1 == p2 && q1 == q2) = true := h
-  simp only [Bool.and_eq_true, beq_iff_eq] at h2
-  rw [h2.1, h2.2]
-
-theorem modId_beq_refl (a : Modules.ModId) : (a == a) = true := by
-  rcases a with ⟨p1, q1⟩
-  exact (show (p1 == p1 && q1 == q1) = true by simp)
-
-instance : LawfulBEq Modules.ModId where
-  eq_of_beq h := modId_eq_of_beq h
-  rfl := modId_beq_refl _
 
 theorem declRef_eq_of_beq {a b : DeclRef} (h : (a == b) = true) : a = b := by
   cases a with
