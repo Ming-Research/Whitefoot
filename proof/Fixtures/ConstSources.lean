@@ -344,14 +344,25 @@ example : supplies 0 (pos left) ∧ supplies 1 (pos right) ∧
     exact (by decide : vsite 36 39 ≠ vsite 56 59) (congrArg ArgumentPosition.site eq)
   exact ⟨(l _).mpr rfl, (r _).mpr rfl, fun h => ne ((l _).mp h).symm, fun h => ne ((r _).mp h)⟩
 
+-- Compute the two lookups once, independently of the token and its span.
+set_option maxRecDepth 4096 in
+private theorem branchFault (name : String) (n : Nat) (s : Site) :
+    Kernel.typeApplicationFault (scope (branch name n)) none s (here "Box") [] =
+      some (nominalRejection s (.prelude "Box") [.ty] []) := by
+  have found : Kernel.lookup (scope (branch name n)) (Kernel.typeNameUse (here "Box") none s) =
+      .ok (.target (.prelude "Box" .typeName) .nominalType) := rfl
+  have params : Kernel.nominalParams (scope (branch name n)) (here "Box") none =
+      [.ty "" .none] := rfl
+  simp only [Kernel.typeApplicationFault, found, params, Kernel.expandArgs, Kernel.expandArgsAt,
+    List.mapM_nil] <;> rfl
+
 set_option maxRecDepth 4096 in
 private theorem branchReport (name : String) (n : Nat) :
     NominalReport (argumentFaults (scope (branch name n))) (pos (branch name n))
       (.prelude "Box") [.ty] [] := by
   refine NominalReport.of_fault (o := pos (branch name n)) (q := here "Box") (items := []) rfl
-    ⟨[.name (here "I") 1], [], [], rfl, rfl, .inl (by decide), rfl, rfl,
-      boxRead (branch name n) (pos (branch name n)).site rfl rfl⟩ ?_
-  simp only [Kernel.typeApplicationFault, Kernel.expandArgs, Kernel.expandArgsAt, List.mapM_nil] <;> rfl
+    ⟨[.name (here "I") 1], [], [], rfl, rfl, .inl (by decide : (1 : Nat) ≠ 0), rfl, rfl,
+      boxRead (branch name n) (pos (branch name n)).site rfl rfl⟩ (branchFault name n _)
 
 example : ∀ d ∈ [left, right],
     NominalReport (argumentFaults (scope d)) (pos d) (.prelude "Box") [.ty] [] := by
