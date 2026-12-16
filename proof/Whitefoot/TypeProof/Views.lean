@@ -392,7 +392,8 @@ private theorem CorrectMemo.add {memo : ActualMemo} (ok : CorrectMemo caller mem
     simp at found
     cases found
     exact slot
-  · exact ok b k (by simpa [List.lookup_cons, same] using found)
+  · rw [List.lookup_cons, beq_eq_false_iff_ne.mpr same] at found
+    exact ok b k found
 
 private def Computes {α : Type} (caller : Inst) (op : StateM ActualMemo α) (result : α) : Prop :=
   ∀ memo, CorrectMemo caller memo →
@@ -543,7 +544,10 @@ private theorem formal_slot (xs : List Argument) (closed : closedArgs xs = true)
       cases k with
       | zero => exact ⟨r, ys, (Option.some.inj found).symm, rfl⟩
       | succ k => exact ih closed.2 k found
-    | _ => rw [encodeFns]; exact ih closed.2 k found
+    | _ =>
+      rw [encodeFns]
+      · exact ih closed.2 k found
+      · intro _ _ impossible; cases impossible
 
 theorem formal_key {k : Nat} {j : Instance} (closed : closedArgs i.args = true)
     (sub : substitute i.args (.fnParam k) = some (.function j.fn j.args)) :
@@ -554,7 +558,9 @@ theorem formal_key {k : Nat} {j : Instance} (closed : closedArgs i.args = true)
 
 private theorem skip_head (nt : Nat) (a : Argument) (h : a.kind ≠ .fn) (xs : List Argument) :
     functionRefs nt (a :: xs) = functionRefs nt xs ∧ encodeFns (a :: xs) = encodeFns xs := by
-  cases a <;> first | exact ⟨rfl, rfl⟩ | exact (h rfl).elim
+  cases a with
+  | fnParam | function => exact (h rfl).elim
+  | _ => rw [functionRefs, encodeFns] <;> simp
 
 private theorem function_slots (ea : ExpandedArguments) (program : ProgramInventory inv)
     (closed : closedArgs i.args = true) (count : ks.count .const = (constants i.args).length)
@@ -562,7 +568,11 @@ private theorem function_slots (ea : ExpandedArguments) (program : ProgramInvent
     (full : fullList sc ks xs = true) (sub : substituteList i.args xs = some ys) :
     Slots (encoding.pack i) (functionRefs (typeParts i.args).length xs) (encodeFns ys) := by
   cases xs with
-  | nil => rw [substituteList] at sub; cases sub; exact .nil
+  | nil =>
+    rw [substituteList] at sub
+    cases sub
+    rw [functionRefs, encodeFns]
+    exact .nil
   | cons a xs =>
     obtain ⟨b, bs, hb, hs, rfl⟩ := split_substitution sub
     rw [fullList, Bool.and_eq_true] at full
