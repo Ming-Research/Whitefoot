@@ -393,6 +393,15 @@ private theorem measure_at {tc : TypeCells Ty} {val : Valuation} {entry s : Stor
   cases base'
   exact eq
 
+/-- The comparison uses the place component of the checked operand. -/
+private theorem operand_selected {d : RowContext C P Ty} {x : RowAccess d} {sa : SAccess Ty}
+    {p : RPlace Ty} (checked : x.operandAt sa) (place : sa.place = some p) :
+    ∃ sel, resolvePlaceWith (formationStep d.R.tc (d.R.val d.m d.f) x.before) d.b
+      (formationStore d.m.store x.before d.f.act p.root) d.f.act (boundSoFar d.f.act x.prior) p = some sel ∧
+      x.access.place ∈ sel.places := by
+  obtain ⟨sel, resolved, member, _, _⟩ := checked p place
+  exact ⟨sel, resolved, member⟩
+
 private theorem take_from_get {α : Type} (xs ys : List α)
     (same : ∀ i < ys.length, xs[i]? = ys[i]?) : xs.take ys.length = ys := by
   induction ys generalizing xs with
@@ -497,14 +506,14 @@ private theorem take_agrees (d : RowContext C P Ty) (pre : List (Ev Ty)) (p : RP
   obtain ⟨hStore, hRefs⟩ := incoming h (addr.length + 1) (by omega) (by simpa [n, Nat.add_assoc] using hIndex)
   obtain ⟨cStore, cRefs⟩ := incoming c (addr.length + 2) (by omega) (by simpa [n, Nat.add_assoc] using cIndex)
   obtain ⟨kStore, kRefs⟩ := incoming k (addr.length + 3) (by omega) (by simpa [n, Nat.add_assoc] using kIndex)
-  have lengthHeld := lFacts.2.2.2 _ rfl
+  have lengthHeld := operand_selected lFacts.2.2.2 rfl
   rw [lStore, lRefs] at lengthHeld
   obtain ⟨q, resolved, lPlace⟩ := measure_selection lengthHeld
-  have headHeld := hFacts.2.2.2 _ rfl
+  have headHeld := operand_selected hFacts.2.2.2 rfl
   rw [hStore, hRefs] at headHeld
-  have capHeld := cFacts.2.2.2 _ rfl
+  have capHeld := operand_selected cFacts.2.2.2 rfl
   rw [cStore, cRefs] at capHeld
-  have takeHeld := kFacts.2.2.2 _ rfl
+  have takeHeld := operand_selected kFacts.2.2.2 rfl
   rw [kStore, kRefs, resolve_snoc _ _ _ _ _ _ _ (by simp)] at takeHeld
   simp only [RPlace.extend, resolved, Option.bind_some] at takeHeld
   obtain ⟨last, lastSel, lastPlace⟩ := takeHeld
