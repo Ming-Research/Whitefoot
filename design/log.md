@@ -7,9 +7,10 @@ retired, and carry an `Owner-approved:` line, a field since retired.
 
 ## 2026-12-16 A spawned call delivers its guarantees at its implicit join
 
-Nodes: language/parallelism
+Nodes: language/parallelism, runtime/waiting-contexts
 
 Summary: The owner chose the completed join for a bound result and no guarantees for a discarded one (spawn_facts in #1174). In join_text in #1178 the owner kept implicit waits, superseding the explicit join considered in #1189. Only executable code places the joins. Attached proofs follow them and a proof that reads an undelivered result fails at that read.
+
 ## 2026-12-15 A stage over its time budget is judged by the engine before a merge, and main is checked whole each week
 
 Nodes: development/verification

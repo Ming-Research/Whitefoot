@@ -531,18 +531,18 @@ def leavesBlock (body : List Tree) (b q : SPos) : Bool :=
         | none => true
       else false
 
-/-- Where the join of a binding statement's starting call stands in its
-block: at the beginning of a later statement, or at the block's end. -/
+/-- A bound call joins before an executable statement or at block end.
+`before j` uses the index in the full source block, including local proofs. -/
 inductive JoinSite where
   | before (j : Nat)
   | blockEnd
   deriving DecidableEq, Repr
 
 -- spec WAIT-3 9dd439ed7b3159fa
-/-- The join site of the starting call bound to `x` by statement `s` of the
-block `ss` at `b`: the beginning of the first later statement of the block
-that names the binding or has an edge leaving the block, and otherwise the
-block's end [WAIT-3]. -/
+/-- The call bound to `x` at index `s` of block `ss` joins before the first
+later executable statement whose executable subtree names the binding or
+has an edge leaving the block at `b`, or at block end [WAIT-3]. The search
+ignores proof annotations at every depth and keeps the indices in `ss`. -/
 def joinSiteOf (body : List Tree) (b : SPos) (ss : List Tree) (s : Nat) (x : String) : JoinSite :=
   let binder := binderName x (b ++ [s])
   match ((List.range ss.length).filter (· > s)).find? fun j =>

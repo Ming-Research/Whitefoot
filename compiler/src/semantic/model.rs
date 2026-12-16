@@ -3305,11 +3305,10 @@ pub(crate) struct CheckedWaiting {
     /// Every `expr_stmt` or `let_stmt` whose call is a spawn, which starts a
     /// context [WAIT-3].
     pub(crate) context_starts: Vec<NodePath>,
-    /// Where each `let_stmt` of `context_starts` waits for its context: the
-    /// number of statements after it in its block at which the binding is
-    /// first named or the block may be left, or `None` when no later
-    /// statement of the block is either, so the context is joined at the
-    /// block's end, as [WAIT-3] places the join.
+    /// Each bound start joins before the first later executable statement
+    /// in its block whose executable subtree names the binding or can leave
+    /// the block, or at block end [WAIT-3]. Proof annotations at any depth
+    /// have no part in choosing the site.
     pub(crate) context_awaits: Vec<CheckedContextAwait>,
 }
 
@@ -3318,8 +3317,9 @@ pub(crate) struct CheckedWaiting {
 pub(crate) struct CheckedContextAwait {
     /// The started `let_stmt`.
     pub(crate) statement: NodePath,
-    /// How many statements after it the join stands before, within its
-    /// block; `None` joins at the block's end.
+    /// Offset from the starting `let_stmt` to the joining statement in the
+    /// same block, counting all source statements including local proofs.
+    /// `None` denotes the block's end.
     pub(crate) before: Option<u32>,
     /// Whether executable code at the site names the binding.
     pub(crate) named: bool,
