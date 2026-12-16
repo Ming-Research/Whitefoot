@@ -94,6 +94,10 @@ def actualCells (inv : Inventory) (lengths : Owned → Option (List Nat)) : Type
     fields := fieldTypes inv
     variants := payloadTypes inv
     elem := slotType inv
+    keyed := fun t => (rowOf inv t).parts == .entriesOwned
+    entryView := fun t => match (rowOf inv t).parts, t with
+      | .entriesReached, .named _ (v :: _) _ => some (Ty.option v)
+      | _, _ => none
     window := fun t => (rowOf inv t).measures.any fun c => c == .capExact || c == .capConstant
     handle := rowHandle inv
     state := stateType inv

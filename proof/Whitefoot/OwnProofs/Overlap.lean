@@ -407,6 +407,11 @@ theorem ov_at?_append : ∀ (v : Owned) (l₁ l₂ : Path),
         cases o with
         | none => simp
         | some w => exact ov_at?_append w l₁ l₂
+    | keyed s =>
+      simp only [List.cons_append, Owned.at?]
+      cases h : s.get i with
+      | none => rfl
+      | some w => exact ov_at?_append w l₁ l₂
     | int b s z => simp [Owned.at?]
     | float w x => simp [Owned.at?]
     | unit => simp [Owned.at?]

@@ -114,6 +114,15 @@ private theorem checkedExtent_setAt_slots (lengths : Owned → Option (List Nat)
         WinFacts.get?_set?_ne ps Layout.slots _ ps' Layout.len put (by decide),
         WinFacts.get?_set?_ne ps Layout.slots _ ps' Layout.cap put (by decide)]
     simp only [checkedExtent, metadata_eq, total]
+  | keyed s =>
+    have hs : ∃ t, v' = .keyed t := by
+      simp only [Owned.setAt, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte] at edit
+      split at edit <;> try contradiction
+      split at edit <;> try contradiction
+      obtain ⟨t, eq, _⟩ := Sparse.set_spec edit
+      exact ⟨_, eq⟩
+    obtain ⟨t, rfl⟩ := hs
+    simp [checkedExtent, storedTotal]
   | _ => simp [Owned.setAt] at edit
 
 /-- Removing the first length shifts all later boundaries by the same

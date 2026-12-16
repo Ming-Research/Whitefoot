@@ -209,6 +209,7 @@ def placeExists (s : Store) (p : Place) : Bool :=
      | some i =>
        match s.get? ⟨p.root, p.path.dropLast⟩ with
        | some (.owned (.agg _ _ ps)) => decide (i < ps.length)
+       | some (.owned (.keyed _)) => true
        | _ => false)
 
 /-- The store with a root holding `h`, or nothing. -/
