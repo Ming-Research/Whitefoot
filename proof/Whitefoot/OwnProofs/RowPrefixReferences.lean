@@ -507,7 +507,7 @@ private theorem captures_shape (pre : List (Ev Ty)) (isPrefix : pre <+: d.node.e
       simp only [notEmpty, Bool.false_eq_true, ↓reduceIte] at formed
       obtain ⟨_, _, snap, _⟩ := capture_formation (d := d) formed
       have ranges := (Bool.and_eq_true_iff.mp (earlier _ atStart s snap).2).2
-      exact source_formation_shape events ranges formed (lookup_shape old)
+      exact source_formation_shape events.symm ranges formed (lookup_shape old)
     · exact old b oldCapture s sel reads formed
 
 private theorem name_not_special {name : String} (written : machineName name = false) :
@@ -551,7 +551,7 @@ private theorem source_record {x : RowAccess d} {pre post : List (Ev Ty)} {e : E
   rw [selection] at eq
   cases eq
   have ranges := (Bool.and_eq_true_iff.mp (earlier _ atStart s snap).2).2
-  have old := captures_shape pre ⟨e :: post, events⟩ atStart earlier
+  have old := captures_shape pre ⟨e :: post, events.symm⟩ atStart earlier
   rw [← snap] at formation
   exact source_formation_shape events ranges formation (lookup_shape old)
 
@@ -660,7 +660,7 @@ private theorem tail_record {r : Root} {ts : List Place} {base : Option Place}
         have entry : ∃ binder, l.known.root = .refParam binder := by
           cases l with
           | path path | cover path _ _ => cases path with
-            | mk root steps => cases root <;> try contradiction; exact ⟨_, rfl⟩
+            | mk root steps => cases root <;> simp [Loc.fromRefParam, Loc.known] at fromEntry ⊢
         obtain ⟨binder, root⟩ := entry
         have enclosed := Joins.encloses_of_selects (Bool.and_eq_true_iff.mp checks.2).1
         rw [ov_conc_fold] at enclosed
@@ -688,7 +688,9 @@ private theorem clean_argument {c : Ctx Ty} {a : AState Ty} {args : List (Arg Ty
           (countedRejection c c.counted ((writes.flatMap (resolve st)).map Loc.root)).toList;
         let out := writes.foldl (writeEffect c) st;
         let out := (windowChanges c writes).foldl (fun s (x, w, k) => endWindowRefs c s x w fun xl t =>
-          match k with | .removes => false | .inserts => ((windowBound xl t).map c.after).getD false) out;
+          match k with
+          | WindowChange.removes => false
+          | WindowChange.inserts => ((windowBound xl t).map c.after).getD false) out;
         match dest with | some x => ((writeEffect c out (wholeOf x)).bind x, errors) | none => (out, errors)).2 = _
       cases pair <;> cases dest <;> rfl
     rw [counted] at clean
@@ -739,7 +741,9 @@ private theorem tail_place {x : RowAccess d} {pre post : List (Ev Ty)} {fn : Nat
       simp [prepStart, (d.capturePositions pre).2.1]
     rw [List.getElem?_append_right (by rw [len]; omega), len, Nat.add_sub_cancel_left]
     rw [List.getElem?_append_left (by simpa), List.getElem?_map]
-    simp [List.getElem?_eq_getElem lt, List.getElem_range]
+    have inRange : i < (List.range args.length).length := by simpa using lt
+    rw [List.getElem?_eq_getElem inRange, List.getElem_range]
+    rfl
   obtain ⟨pre', e, sa, position⟩ := x.positions.1
   have eq : sa = argWrite i := Option.some.inj ((x.static_at position).symm.trans index)
   have access := (x.positions.2 pre' e sa position).2.1
@@ -873,6 +877,7 @@ private theorem atomic_ref {e : List (Ev Ty)} {act : ActId} {r : Root} {h : Held
     obtain ⟨qroot, path⟩ := q
     cases qroot <;> cases path <;>
       simp_all [passedOutside, Held.targets, Held.base, outsideAct, rangeHeldOk]
+    exact .inr (by rw [← targets]; simp [outsideAct])
 
 private theorem new_reference {x : RowAccess d} {h : Held} {ts : List Place}
     (record : .refBind x.access.place.root ts h.base ∈ x.added)
@@ -888,12 +893,21 @@ private theorem new_reference {x : RowAccess d} {h : Held} {ts : List Place}
     rw [root]
     have base : (match h.base with | some b => outsideAct d.f.act b | none => true) = true := by
       cases he : h.base <;> simpa [he] using baseOutside
-    simp [passedOutside, targets, outside, base]
+    simp only [passedOutside]
+    apply Bool.or_eq_true_iff.mpr
+    right
+    rw [targets]
+    exact Bool.and_eq_true_iff.mpr ⟨outside, base⟩
   · exact atomic_ref atomic targets
   · obtain ⟨special, shape⟩ := source_record events binder form earlier
     obtain ⟨sel, hs, selected⟩ := record_eq targets
     obtain ⟨siblings, distinct⟩ := shape sel hs
     exact ⟨by simp [root, passedOutside, special.1, special.2], shape_of_held selected siblings distinct⟩
+
+private theorem whole_place (p : Place) (whole : p.path = []) : p = ⟨p.root, []⟩ := by
+  obtain ⟨r, path⟩ := p
+  cases whole
+  rfl
 
 private theorem advance_held {r : StrandReach} {row next : Row P} {s t : Store} {act : ActId}
     {access : Access} {records : List RowEvent}
@@ -917,7 +931,7 @@ private theorem advance_held {r : StrandReach} {row next : Row P} {s t : Store} 
       have bind : .refBind access.place.root ts value.base ∈ RowEvent.ofWrite access access.place value := by
         simp [RowEvent.ofWrite, whole, ht]
       have installed : t.root? access.place.root = some value := by
-        have flat : access.place = ⟨access.place.root, []⟩ := by cases access.place; simp_all
+        have flat := whole_place access.place whole
         rw [flat, Store.put_root] at put
         cases put
         exact Store.root?_setRoot_self _ _ _
