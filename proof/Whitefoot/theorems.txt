@@ -207,6 +207,8 @@ TypedViewsEntryFree L3 proved typedViewsEntryFree
 # moduleVerdictSources_of_parts combines InventorySources with 4b, 4c and 4d.
 ModuleReportSources L3 open
 ModuleResolutionSources L3 open
+# #1329 TypeProof/ModuleFields.lean proves moduleFieldSources_of
+# from ExpandedArguments and LookupByRoleOnly.
 ModuleFieldSources L3 open
 ModuleVerdictSources L3 open
 
@@ -687,6 +689,9 @@ UnguardedDivisionParses L14 proved unguardedDivisionParses
 ArrivalReady L8 proved arrival_ready
 ReadySinceArrival L8 proved ready_since_arrival
 ArrivalsCovered L8 proved covered_arrivals
+
+# #1231 SourceArguments.lean: each site's launch and each member's call row
+SourceSiteArguments L12 proved sourceSiteArguments
 
 # #1220 OverlapCase.lean: the first case of automatic overlap,
 # tests/conformance/cases/par1-pos-two-calls-write-two-bindings.wf, its sites

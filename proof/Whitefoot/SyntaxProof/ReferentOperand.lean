@@ -382,14 +382,14 @@ set_option maxHeartbeats 1000000 in
 private theorem set_row (mk : SourcePt → List Passed → P) (prm : Params) (src : Source)
     (info : PosLookup) (pt : SourcePt) (act : ActId) (fn : SourceFn) (pi : PosInfo)
     (e a op b : Tree) (hf : src.fn? pt.fn = some fn) (hi : info fn pt.pos = some pi)
-    (phase : pt.phase = 0) (kind : pi.stmt.prod = "set_stmt")
+    (ordinary : pt.caller = none) (phase : pt.phase = 0) (kind : pi.stmt.prod = "set_stmt")
     (he : pi.stmt.kids.find? (·.prod == "expr") = some e)
     (kids : e.kids = [a, .node "infix_tail" [op, b]]) :
     sourceRowWith mk prm src info pt act =
       withExpr prm src act pi.scope pi.fuel e
         (assign prm src act pi (edge mk prm info fn act pt.pos 0 pi.next)) := by
   have call : callOf prm src e = none := by simp only [callOf, kids]
-  simp only [sourceRowWith, hf, hi, phase, kind, he, call, beq_self_eq_true, ↓reduceIte]
+  simp only [sourceRowWith, ordinary, hf, hi, phase, kind, he, call, beq_self_eq_true, ↓reduceIte]
   rfl
 
 private theorem assign_not_report (prm : Params) (src : Source) (act : ActId) (pi : PosInfo)
@@ -435,7 +435,13 @@ theorem stepStuckAtDomain : StepStuckAtDomain := by
   let jump := edge (fun q _ => q) c.params posInfo fn f.act f.point.pos 0 pi.next
   let k := assign c.params c.source f.act pi jump
   unfold sourceRowOf at report
-  rw [set_row _ _ _ _ _ _ fn pi e a op b hf hi kind.1 kind.2 he kids] at report
+  have ordinary : f.point.caller = none := by
+    cases h : f.point.caller with
+    | none => rfl
+    | some _ =>
+      simp only [sourceRowWith, h, execRow, Reports] at report
+      exact False.elim (different _ (by decide) sp report)
+  rw [set_row _ _ _ _ _ _ fn pi e a op b hf hi ordinary kind.1 kind.2 he kids] at report
   rcases infixReadsReferent c.params c.source f.act pi.scope pi.fuel e a op b k st.reach
       m.store [] r kids refSite with before | ⟨va, u, events, q, vb, alone, same, ref, got, outcome⟩
   · exact False.elim (other_not_report before sp report)
