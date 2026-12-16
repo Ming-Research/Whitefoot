@@ -91,7 +91,7 @@ L3 has one interface, 21 pieces in `proof/Whitefoot/TypeProof/` using concurrent
 - replaced: the plan to prove the module verdicts in one item was on main; the architect changed it for the owner, because the corrections would wait for all three proofs, and other items would work on the same definitions while they change.
 
 ### decision lean-source-typing-requires-source-records
-L3's `ModulesPass` requires the raw module verdict and evidence that source records have no prefilled typing results, list each qualified use in its own file and contain complete token streams.
+L3's `ModulesPass` requires raw verdicts, recorded interfaces, no prefilled typing results, qualified uses in their own files, complete token streams and const names distinct from foreign keys.
 - rejected: an agent proposed proving the syntax projection before stating the module result on its output; the architect rejected it for the owner, because every typing proof that reads the result would wait for the projection across chapters.
 
 ### decision lean-source-format-composes-from-items
@@ -104,7 +104,7 @@ Chapter 6 erases derived calls, types and access uses before judging each module
 - rejected: an agent proposed proving each lookup, typing operation and check independent of the added results; the architect rejected it for the owner, because avoiding a pass over the records would require maintaining those proofs through every change to the readers.
 
 ### decision lean-prelude-classes-follow-the-declarations
-L3 checks advertised prelude types against the fixed declarations and the reference kind Run, and takes extra classes only for constructors and built-in bounds.
+L3 checks advertised prelude types against fixed declarations and Run. It admits extra classes only for constructors and built-in bounds. A fixed prelude enum must declare each extra variant.
 - rejected: an agent proposed requiring evidence that the toolchain's prelude classes agree with the language declarations; the architect rejected it for the owner, because each user of the module theorem would carry that premise through to the safety proof.
 
 ### decision lean-entry-walks-report-unfinished
@@ -114,6 +114,11 @@ The Lean model passes fuel separately to entry walks, and both `check` and `comp
 ### decision const-argument-sources-take-local-premises
 L3 proves const reports even for incomplete records, traces sources under complete expansion and local group and binding conditions, and verifies receivers when head lookups agree.
 - rejected: an agent proposed requiring complete expansion, valid groups, acyclic binding paths and lookup agreement throughout the program for every guarantee; the architect rejected it for the owner, because a missing argument elsewhere would block even the lookup failure guarantee.
+
+### decision const-application-sources-are-proved-separately
+L3 proves the declaration facts for symbolic const applications in parallel with the instance checks that state and use them, then combines both proofs to discharge those facts.
+- rejected: an agent proposed adding these facts to the binding and application proof; the architect rejected it for the owner, because that proof would also have to establish lookup agreement and the kind of each receiving parameter.
+- rejected: an agent proposed proving the declaration facts together with the instance checks; the architect rejected it for the owner, because those proofs can proceed in parallel through one shared statement.
 
 ### decision l3-piece-14-is-proved-in-five-parts
 L3 piece 14 joins five parts through their statements as premises, covering the walk correction and composition, the closure, the parts walk, instance checks in nine parts and MOD-9.
