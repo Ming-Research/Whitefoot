@@ -1196,4 +1196,64 @@ private def takeSelection (L : Lowered) : Option (Bool × Bool × Bool × Bool �
   (takeCases.map fun L => findingsOfKind (targetFindings L) "RowKeepsSharing")
   [["function 1 node 1"], [], []]
 
+/-! ## Two payloads selected through a loop cursor [GRAM-8, OWN-13]
+
+The fixture lowering has no selectRef row. Read the cursor once and
+write the two payload references from that snapshot. When both fields
+name r, give both records the field that formedPlace finds first. -/
+
+private def payloadNames (same : Bool) : Lowered :=
+  let second := if same then "r" else "s"
+  let win := full [strct [u 7, u 9]]
+  let bind : Row Pt := .read (Place.binding oneAct "cur") fun
+    | .ref q =>
+      let field := fun i => Held.ref (q.below [Layout.slots, 0, i])
+      .write (Place.binding oneAct "r") (field 0)
+        (.write (Place.binding oneAct second) (field (if same then 0 else 1)) (.finish (.goto (0, 5))))
+    | _ => .outside "expected a window reference"
+  { prog := [{
+      locals := [("x", "Top", .own), ("again", "bool", .own), ("cur", "Slots<E>", .ref),
+        ("r", "u64", .ref), ("s", "u64", .ref)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (strct [win, win])))] [1],
+        nd [.init "again" (.leaf (lit (bool true)))] [2],
+        nd [.formRef "cur" (at_ "x" [.field 0])] [3],
+        nd [.branch (B "again")] [4, 8],
+        nd [.selectRef (via "cur" [.index "Slots<E>" 0]) 0 [("r", 0), (second, 1)]] [5],
+        nd [.scopeExit [if same then ["r"] else ["r", "s"]]] [6],
+        nd [.formRef "cur" (at_ "x" [.field 1])] [7],
+        nd [.assign (B "again") (.leaf (lit (bool false))), .scopeExit []] [] (some 3),
+        nd [.scopeExit [["x", "again", "cur"]]] [9],
+        nd [retStatus 0] []] }],
+    patch := [((0, 4), fun _ => bind)] }
+
+private def payloadWitness (L : Lowered) : Option (Bool × Bool × Bool × Bool) := do
+  let (m, f, .ok store _ _) ← stepAt L (0, 4) | none
+  let (c, a, node) ← nodeAt? cells L.prog L.pr 0 4
+  let [e] := node.evs | none
+  let out := (evStep c a e).1
+  let h ← out.holders.find? (·.name == "r")
+  let [l] := h.targets | none
+  let p ← e.formedPlace c "r"
+  let held ← store.root? (.binding f.act "r")
+  let ts ← held.targets
+  let some (.ref q) := m.store.root? (.binding f.act "cur") | none
+  let g : TargetMap := fun t => if t == (3, "cur") then some (.one q) else none
+  guard (h.invalid.isNone && isCover l && targetsShared cells Sym.own m.store f.act g a)
+  guard (held == .ref (q.below [Layout.slots, 0, 0]))
+  return (locHolds cells Sym.own store f.act l ts held.base, (resolve a p).contains l,
+    l.readsBelow cells Sym.own store g held, targetsShared cells Sym.own store f.act g out)
+
+#eval expectEq "payload bindings through a cover, program premises and execution"
+  ([false, true].map fun same =>
+    let L := payloadNames same
+    (premisesHold L, runVerdict L, findingsOf L))
+  (List.replicate 2 (true, ([], [], none, some 0), []))
+#eval expectEq "payload bindings through a cover, anchor, source, suffix and sharing"
+  ([false, true].map fun same => payloadWitness (payloadNames same))
+  [some (true, true, true, true), some (true, false, false, false)]
+#eval expectEq "payload bindings through a cover, rows losing sharing"
+  ([false, true].map fun same => findingsOfKind (targetFindings (payloadNames same)) "RowKeepsSharing")
+  [[], ["function 0 node 4"]]
+
 end OwnTargets
