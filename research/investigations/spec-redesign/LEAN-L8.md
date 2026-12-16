@@ -212,20 +212,25 @@ counting; and `ArrivalsCovered`, where `CoveredRuns` holds every arrival
 `arrivalsOf` reads is covered. The statements import no proof file, so a
 statement that reads them needs none of part L12's proofs.
 
-The records `arrivalRecords` keeps are data: a list of strand and
-activation pairs, each with its entry store, its latest point and the edge
-each join took as a list (`ArrivalState`, `ArrivalRecord`), so two records
-compare. `FactsClosure.lean` decides `CoveredRuns` of a source program by
-checking each distinct key an execution reaches once, a key being the
-machine with its trace reduced to its history and its counts of steps kept,
-the records and the activations' witnesses, with the check of one step that
-the first case's fixture folds along an execution (`FactsStep.lean`). Its
-comparison of machines and the machines its checks read are parameters with
-three properties as premises; `FactsClosureCovered` says, for any code, that
-a passing set of keys gives `CoveredRuns` under every environment with every
-order open. The research record
-[`FIRST-CASE-PROOF.md`](../places-and-progress/FIRST-CASE-PROOF.md) has the
-count of keys it rests on (measurement 5) and the step lemma it proves.
+`arrivalRecords` keeps comparable data. The list `ArrivalState` maps each
+strand and activation to an `ArrivalRecord` with its entry store, latest
+point and a list of the predecessor indices taken at joins. These records,
+the activations' witnesses and the machine form a key in
+[`FactsClosure.lean`](../../../proof/Whitefoot/FactsClosure.lean). The key
+keeps each strand's step count to recognize arrivals and reduces the trace
+to its external history. This requires the history reading to depend only
+on those events.
+
+The closure checks every ready strand at each normalized machine and each
+outgoing strand step, using the same checks as the first case's fixture
+along one execution (`FactsStep.lean`). The comparison and normalization
+are parameters. Machines that compare alike must normalize to the same
+machine, normalization must commute with replacing the trace, and it must
+leave reachable machines unchanged. Under those premises and the check
+that steps are independent of the environment, `FactsClosureCovered`
+proves `CoveredRuns` for every environment with every order open. Running
+out of fuel gathering keys gives no verdict. See
+[the proof and the distinct key count](../places-and-progress/FIRST-CASE-PROOF.md#the-facts-closure-as-built).
 
 ## What the checks cover
 

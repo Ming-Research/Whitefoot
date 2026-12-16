@@ -1,6 +1,7 @@
 import Fixtures.FirstCase
 import Whitefoot.RootPlaces
 import Whitefoot.FactsStep
+import Whitefoot.FirstCaseDivisionFacts
 import Whitefoot.FirstCasePredicted
 
 /-!
@@ -236,14 +237,28 @@ def guardFact (c : SrcCode σ1) : Bool :=
     | none => false
   | none => false
 
-/-- The first case's code without the guard's branch. -/
-def noGuardBranch : SrcCode σ1 :=
+/-- Remove the branch that adds the guard's fact, keeping the guard's
+evaluation and the block's operations. -/
+def noGuardBranch (c : SrcCode σ1) : SrcCode σ1 :=
   mapCode (·.filter fun a => match a with
     | .branch _ _ site => !has site "guard holds"
-    | _ => true) firstCaseSym
+    | _ => true) c
 
 #guard guardFact firstCaseSym
-#guard !guardFact noGuardBranch
+#guard !guardFact (noGuardBranch firstCaseSym)
+
+/-- OP-17 at the division in the guarded variant's block. -/
+def divisionVerdict (c : SrcCode σ1) : Option Verdict :=
+  (divisionSiteAt c firstCaseDerives divisionPoint).map fun d =>
+    judgeOp17 (Inventory.of []) [] d.derive d.hasFact d.occ
+
+-- The same source still has its division when the symbolic rule loses the
+-- guard fact. A missing occurrence or a refuted obligation fails this check.
+#guard match divisionVerdict (codeSym guardedDivisionCode),
+    divisionVerdict (noGuardBranch (codeSym guardedDivisionCode)) with
+  | some .accept, some (.reject "OP-17" .semantic "node"
+      (.obligation (.atom "/defined" [_] [0, 1]) .unproved) _) => true
+  | _, _ => false
 
 /-- The object's state is a root at main's atomic statement's end and not on
 the edge after it. -/
@@ -391,7 +406,7 @@ def failsCheck (c : SrcCode σ1) (name : String) : Bool :=
 #guard predictedStates firstCaseSym
 -- Without the guard's branch the started context's block entry has no
 -- `value^ != 0`.
-#guard failsCheck noGuardBranch "child's entry value^ != 0"
+#guard failsCheck (noGuardBranch firstCaseSym) "child's entry value^ != 0"
 -- With the binder's facts on each other's edge the body's entry has no
 -- `index < 1` and the loop's exit no `index >= 1`.
 #guard failsCheck binderSwapped "body entry index < 1" && failsCheck binderSwapped "exit index >= 1"

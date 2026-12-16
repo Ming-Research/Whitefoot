@@ -7,9 +7,9 @@ import Whitefoot.WalkClosure
 
 `CoveredRuns` (`ReadyArrivals.lean`) says that at every machine of every
 execution each strand that executes a row next is covered by the state of its
-point. This file decides it for a source program by checking each distinct
-key an execution reaches once, and proves that a passing check gives it, for
-any code (`FactsClosureCovered`).
+point. This file proves a sufficient condition for any source program
+(`FactsClosureCovered`). It suffices to check each distinct key once.
+A failed check or an incomplete search yields no conclusion about coverage.
 
 A key (`FactsKey`) is what the check of one step (`FactsStep.lean`) reads
 of an execution so far: the machine with its trace reduced to its external
@@ -73,7 +73,7 @@ def Machine.dropTrace (m : Machine P) : Machine P :=
   { m with trace := (history m.trace).toArray }
 
 theorem history_toArray (t : Array Event) : history (history t).toArray = history t := by
-  simp only [history, List.toList_toArray, List.filter_filter, Bool.and_self]
+  simp only [history, List.filter_filter, Bool.and_self]
 
 theorem Machine.forget_dropTrace (m : Machine P) : m.dropTrace.forget = m.forget := by
   cases m

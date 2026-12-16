@@ -593,10 +593,11 @@ criterion too.
 The question `facts_route` put measurement 4's numbers to the owner, and the
 architect answered it for the owner: check each distinct state once and
 prove that every execution's state is among them, with no budget raised.
-What is still unknown besides is how the occurrence of `/` that OP-17 judges
-is read from the division variant's state, since part L5 judges an
-occurrence (`Occurrence`, with `derive` and `hasFact`) and no function yet
-reads one from a state of part L8.
+The other question at that point was how to read the occurrence of `/`
+that OP-17 judges from the division variant's state. The answer is
+[`divisionSiteAt`](../../../proof/Whitefoot/FirstCaseDivisionFacts.lean).
+It applies the acts leading up to the row, then reads the operands and the
+facts available before the operation publishes its result.
 
 Measurement 1's 48 "States" are pairs of step counts, not machines compared
 whole. Main's closure (`WalkClosure.lean`) cannot gather the first case's
@@ -727,9 +728,9 @@ the two modules beside every module the branch rebuilds over main's kept
 build directory. Its log gives the stage's time, the row the driver holds it
 to, the CPU and the stage's peak (`memory.peak`).
 
-The plan takes main's figures from the latest `proof.yml` run on main. That
-run's log cannot be read from this work: GitHub answers 403 to a request for
-a job's log without a login. Its public API gives each step's time with no
+The original plan took main's figures from the latest `proof.yml` run on
+main. When the comparison was set, GitHub returned 403 to an unauthenticated
+request for a job's log. Its public API gave each step's time with no
 CPU: in run 49703679436 on `282667322`, the step that runs all six stages
 took 4 min 56 s. The engine's records keep no proof stage's time. Main's
 figures are therefore read as follows:
