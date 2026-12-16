@@ -148,13 +148,13 @@ theorem get?_put_apart {s s' : Store} {p q : Place} {w : Option Held}
       exact (Option.some.inj hp).symm
     subst e
     by_cases hr : q.root = p.root
-    · simp [Place.covers, hr, hpath, List.isPrefixOf] at h1
+    · simp [Place.covers, hr, hpath] at h1
     · exact Store.get?_setRoot_other _ _ hr
   | cons i rest =>
     obtain ⟨v, v', w', hv, hset, rfl⟩ := put_cons hpath hp
     by_cases hr : q.root = p.root
     · cases hq : q.path with
-      | nil => simp [Place.covers, hr, hq, List.isPrefixOf] at h2
+      | nil => simp [Place.covers, hr, hq] at h2
       | cons j qr =>
         have a1 : (i :: rest).isPrefixOf (j :: qr) = false := by
           simpa [Place.covers, hr, hpath, hq] using h1
@@ -285,7 +285,7 @@ def emitted (m : Machine P) (y : StrandId) (ks : List EvKind) : List Event :=
 theorem emit_eq (m : Machine P) (y : StrandId) (ks : List EvKind) (hr : m.record = true) :
     m.emit y ks = { m with trace := m.trace ++ (emitted m y ks).toArray } := by
   unfold Machine.emit
-  rw [if_pos hr]
+  rw [ite_eq_left hr]
   rfl
 
 theorem trace_toList_append (b : Array Event) (l : List Event) : (b ++ l.toArray).toList = b.toList ++ l := by
@@ -366,9 +366,9 @@ theorem obj?_setObj_other (m : Machine P) {o o' : ObjId} (v : Obj) (ne : o' ≠ 
 theorem counts_ite (m : Machine P) (o : StrandId) (c : Counts) (y : StrandId) :
     (m.setCounts o c).counts y = if y = o then c else m.counts y := by
   by_cases e : y = o
-  · rw [if_pos e, e]
+  · rw [ite_eq_left e, e]
     exact StepWalk.counts_setCounts m o c
-  · rw [if_neg e]
+  · rw [ite_eq_right e]
     exact StepWalk.counts_setCounts_other m c e
 
 theorem counts_of_origins {m n : Machine P} {o : StrandId} {c : Counts}
@@ -690,7 +690,7 @@ theorem Rel.setCounts (h : Rel s a m) {o : StrandId} (ho : a.originOf s = o) (k 
   · obtain ⟨lt, r⟩ := h.now.acts act hact
     exact ⟨Nat.lt_of_lt_of_le lt (grow _).1, res _ r⟩
   · intro y hy
-    rw [counts_ite, if_neg (by rw [← ho]; exact hy)]
+    rw [counts_ite, ite_eq_right (by rw [← ho]; exact hy)]
 
 /-- A machine that begins one activation `act`, fresh in `a`, binds its
 parameters, appends strands the events start and members, and sets the
@@ -753,7 +753,7 @@ theorem Rel.begun (h : Rel s a m) {o : StrandId} (ho : a.originOf s = o) {act : 
         obtain ⟨e, he, hk⟩ := (starts z (List.mem_of_find?_eq_some hz)).2.2
         exact ⟨e, he, by rw [hk, zid]⟩
   · intro y hy
-    rw [counts, if_neg (by rw [← ho]; exact hy)]
+    rw [counts, ite_eq_right (by rw [← ho]; exact hy)]
   · intro act' ha
     rw [nacts]
     exact List.mem_cons_of_mem _ ha
@@ -858,7 +858,7 @@ theorem Rel.start (h : Rel s a m) {o : StrandId} (ho : a.originOf s = o) (hx : �
   refine h.begun ho (trace_toList_append _ _) rfl rfl rfl rfl (fun _ hy => hy) rfl
     ⟨Nat.le_refl _, Nat.le_succ _⟩ (h.freshChild o) ?_ child ?_
   · show 0 < (N.counts (o ++ [(m.counts o).started])).acts
-    rw [show N.counts (o ++ [(m.counts o).started]) = _ from counts_ite _ o _ _, if_neg (child_ne _ _)]
+    rw [show N.counts (o ++ [(m.counts o).started]) = _ from counts_ite _ o _ _, ite_eq_right (child_ne _ _)]
     exact h.now.first _
   · intro z hz
     rcases List.mem_singleton.mp hz with rfl
@@ -893,7 +893,7 @@ theorem Rel.memberNext (h : Rel s a m) {o : StrandId} (ho : a.originOf s = o) (h
     ⟨Nat.le_refl _, Nat.le_succ _⟩ (h.freshChild o) ?_ child ?_
   · show 0 < ((startBase m y o site cells r k entry args).counts (o ++ [(m.counts o).started])).acts
     rw [show (startBase m y o site cells r k entry args).counts (o ++ [(m.counts o).started]) = _ from
-      counts_ite _ o _ _, if_neg (child_ne _ _)]
+      counts_ite _ o _ _, ite_eq_right (child_ne _ _)]
     exact h.now.first _
   · intro z hz
     rcases List.mem_singleton.mp hz with rfl
@@ -922,7 +922,7 @@ theorem Rel.inOrderStep (h : Rel s a m) {o : StrandId} (ho : a.originOf s = o) (
     (List.append_nil _).symm rfl rfl (fun _ hy => List.mem_append_left _ hy) rfl
     ⟨Nat.le_refl _, Nat.le_succ _⟩ (h.freshChild o) ?_ child (fun _ hz => by cases hz)
   rw [show (inOrderNext m o site i args).counts (o ++ [(m.counts o).started]) = _ from
-    counts_ite _ o _ _, if_neg (child_ne _ _)]
+    counts_ite _ o _ _, ite_eq_right (child_ne _ _)]
   exact h.now.first _
 
 theorem Rel.launch {o : StrandId} (ho : a.originOf s = o) (hx : ∃ x, a.strand? s = some x) (y : StrandId)
@@ -1356,12 +1356,13 @@ theorem frameWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) : Ste
   ended := fun h => h.congr rfl rfl rfl rfl rfl rfl rfl
   drop := fun h => h.drop _
   write := fun h ok => h.write ok
-  counts := fun h ho ha hs => h.setCounts ho _ ha hs
+  counts := fun h ho ha hs _ => h.setCounts ho _ ha hs
   call := fun h ho hx => h.call ho hx _ _
   start := fun h ho hx => h.start ho hx _ _ _ _
   launch := fun h ho hx => Rel.launch ho hx _ _ _ _ _ _ _ h
   inOrder := fun h ho hx => Rel.inOrder ho hx _ _ _ _ h
-  create := fun h ok _ => h.create ok
+  create := fun h ho ok _ => (h.create ok).setCounts ho _ (by simp [StepWalk.create_counts ok])
+    (by simp [StepWalk.create_counts ok])
   share := fun h ok => h.share ok
   close := fun h ok hs hid _ fr _ _ => (h.close ok).set hs hid fr
   begin := fun h ok => h.begin ok
@@ -1435,11 +1436,11 @@ theorem Rel.hostEnded (h : Rel s a m) (v : Held) :
     (fun _ => ⟨Nat.le_refl _, Nat.le_refl _⟩) (fun _ hy => hy) (fun _ ha => ha)
     (fun _ ha hm => absurd ha hm) (fun _ hq => absurd rfl hq)
   show (if m.record then m.trace.push _ else m.trace).toList = _
-  rw [if_pos h.now.record, Array.toList_push]
+  rw [ite_eq_left h.now.record, Array.toList_push]
 
 theorem frameHost (s : StrandId) : HostWalk s (Rel (P := P) s) where
   mark := fun h => h.mark
-  produced := fun {_ _ x md} _ h hs _ =>
+  produced := fun {_ _ x md} _ h hs _ _ =>
     h.set (st := { x with mode := md }) hs (by have hid := StepWalk.found_id hs; exact hid) (.of_eq rfl)
   hostEnded := fun h => h.hostEnded _
 

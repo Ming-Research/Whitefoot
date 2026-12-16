@@ -1,4 +1,5 @@
 import Whitefoot.Determinism
+import Whitefoot.OwnProofs.Common
 import Whitefoot.OwnProofs.Store
 
 /-! # One walk over every kind of step
@@ -31,11 +32,14 @@ the same operations and three of their own (`HostWalk`), and
 earlier accesses and the trace, `ConcurrencyProof/FrameStep.lean` for the
 frame statements, `OwnProofs/ConstantsKept.lean` for the named constants no
 step changes, and `ConcurrencyProof/OwnStep.lean` for the stepping strand's
-own record and the distinct identities of the strands. A new kind of step
+own record and the distinct identities of the strands. `Reachability.lean`
+uses the walk for the remaining identity and lifetime invariants.
+`MachineKeyProof.lean` uses the origins of guards and release walks to show
+that normalization preserves every reachable machine. A new kind of step
 adds its case here and an obligation each instance proves.
 
 Nothing here formalizes a sentence of the specification: it is proof
-machinery over part L1's machine, for parts L12 and L4.
+machinery over part L1's machine, for parts L1, L4 and L12.
 -/
 
 namespace Kernel
@@ -185,7 +189,9 @@ end FunctionsFrom
 taken from to a machine `m` the step has built so far, is closed under: each
 operation the step function composes, as it writes it. `a.originOf s` is the
 origin whose counts the step sets and whose activations and strands it
-begins; `x` is the stepping strand's record at `a`. -/
+begins; `x` is the stepping strand's record at `a`. A creation and the
+increment of its origin's creation count are one operation, so the count
+bounds every object of each intermediate machine too. -/
 structure StepWalk [Code C P] (c : C) (env : Env) (s : StrandId)
     (R : Machine P → Machine P → Prop) : Prop where
   /-- A step the strand owes, from the machine it is taken at. -/
@@ -213,9 +219,10 @@ structure StepWalk [Code C P] (c : C) (env : Env) (s : StrandId)
   /-- A lifecycle write. -/
   write : ∀ {a m n : Machine P} {y : StrandId} {hs : List ObjId} {p : Place} {v : Held},
     R a m → lifecycleWrite m y hs p v = .ok n → R a n
-  /-- New counts of the step's origin, no fewer activations or starts. -/
+  /-- New counts of the step's origin, no fewer activations, starts or creations. -/
   counts : ∀ {a m : Machine P} {o : StrandId} {k : Counts}, R a m → a.originOf s = o →
-    (m.counts o).acts ≤ k.acts → (m.counts o).started ≤ k.started → R a (m.setCounts o k)
+    (m.counts o).acts ≤ k.acts → (m.counts o).started ≤ k.started →
+    (m.counts o).creations ≤ k.creations → R a (m.setCounts o k)
   /-- The activation a call begins, its events and its counts. -/
   call : ∀ {a m : Machine P} {y o : StrandId} {args : List (String × Held)}, R a m → a.originOf s = o →
     (∃ x, a.strand? s = some x) → R a ((({ m with store := bindArgs m.store (o, (m.counts o).acts) args } : Machine P).emit y
@@ -239,12 +246,13 @@ structure StepWalk [Code C P] (c : C) (env : Env) (s : StrandId)
   /-- The members of a site executed in order. -/
   inOrder : ∀ {a m : Machine P} {o : StrandId} {site i : Nat} {entries : List (P × List (String × Held))},
     R a m → a.originOf s = o → (∃ x, a.strand? s = some x) → R a (inOrderMembers m o site i entries).1
-  /-- A creation. -/
-  create : ∀ {a m n : Machine P} {y : StrandId} {hs : List ObjId} {x : ObjId} {k : ObjKind}
+  /-- A creation at the next number of the running origin. -/
+  create : ∀ {a m n : Machine P} {y : StrandId} {hs : List ObjId} {o : StrandId} {k : ObjKind}
     {w : Owned → List ObjId} {v : Owned} {p : Place},
-    R a m → Kernel.create m y hs x k w v p = .ok n →
+    R a m → a.originOf s = o → Kernel.create m y hs (o, (m.counts o).creations) k w v p = .ok n →
     (∃ old f rest dest next, a.strand? s = some old ∧ old.frames = f :: rest ∧
-      FromRow c f (.create k w v dest next)) → R a n
+      FromRow c f (.create k w v dest next)) →
+    R a (n.setCounts o { m.counts o with creations := (m.counts o).creations + 1 })
   /-- A share. -/
   share : ∀ {a m n : Machine P} {y : StrandId} {hs : List ObjId} {x : ObjId} {p : Place},
     R a m → Kernel.share m y hs x p = .ok n → R a n
@@ -281,7 +289,8 @@ structure HostWalk (s : StrandId) (R : Machine P → Machine P → Prop) : Prop 
   mark : ∀ {a m : Machine P}, R a m → R a (m.markHost a.trace.size)
   /-- The record strand `s` has at `a`, with its host outcome. -/
   produced : ∀ {a m : Machine P} {x : Strand P} {md : Mode P}, R a a → R a m → a.strand? s = some x →
-    (∃ k d writes next v, md = .host k d writes next (some v)) → R a (m.setStrand { x with mode := md })
+    m.strands = a.strands → (∃ k d writes next v, md = .host k d writes next (some v)) →
+    R a (m.setStrand { x with mode := md })
   /-- The host's termination with the status `v` and its event. -/
   hostEnded : ∀ {a m : Machine P} {v : Held}, R a m →
     R a { m with ended := some v, endedByHost := true,
@@ -560,7 +569,7 @@ theorem controls (w : StepWalk c env s R) (h : R a m) (hs : a.strand? s = some x
     · cases ok
   case overlap entries cells next =>
     have g := w.counts (k := { m.counts f.origin with sites := (m.counts f.origin).sites + 1 }) h ho
-      (Nat.le_refl _) (Nat.le_refl _)
+      (Nat.le_refl _) (Nat.le_refl _) (Nat.le_refl _)
     split at ok
     · cases ok
       exact w.set (w.launch g ho ⟨x, hs⟩) hs hid owesNone (.of_eq hfr) admitted (adv rfl) (.empty hp (by simp))
@@ -576,8 +585,8 @@ theorem controls (w : StepWalk c env s R) (h : R a m) (hs : a.strand? s = some x
     split at ok
     · rename_i _ hc
       cases ok
-      exact w.set (w.counts (w.create h hc ⟨x, f, callers, _, _, hs, e, source⟩) ho (by simp [create_counts hc])
-        (by simp [create_counts hc])) hs hid owesNone (.here e rfl) admitted (adv rfl) (.run running hp)
+      exact w.set (w.create h ho hc ⟨x, f, callers, _, _, hs, e, source⟩)
+        hs hid owesNone (.here e rfl) admitted (adv rfl) (.run running hp)
     · cases ok
   case share =>
     split at ok
@@ -634,7 +643,7 @@ theorem controls (w : StepWalk c env s R) (h : R a m) (hs : a.strand? s = some x
     · cases ok
   case host fn args waits dest writes next =>
     have g := w.counts (k := { m.counts f.origin with hostCalls := (m.counts f.origin).hostCalls + 1 }) h ho
-      (Nat.le_refl _) (Nat.le_refl _)
+      (Nat.le_refl _) (Nat.le_refl _) (Nat.le_refl _)
     split at ok
     · split at ok
       · cases ok
@@ -654,7 +663,8 @@ theorem controls (w : StepWalk c env s R) (h : R a m) (hs : a.strand? s = some x
     · rename_i _ hw
       cases ok
       exact w.set (w.counts (w.write h hw) ho (by simp [lifecycleWrite_counts hw])
-        (by simp [lifecycleWrite_counts hw])) hs hid owesNone (.here e rfl) admitted (adv rfl) (.run running hp)
+        (by simp [lifecycleWrite_counts hw]) (by simp [lifecycleWrite_counts hw]))
+        hs hid owesNone (.here e rfl) admitted (adv rfl) (.run running hp)
     · cases ok
   case endExecution fn args status =>
     split at ok
@@ -662,6 +672,7 @@ theorem controls (w : StepWalk c env s R) (h : R a m) (hs : a.strand? s = some x
     · cases ok
       exact w.counts (w.emit (w.ended h) (by simp [EvKind.endsLife])) ho
         (by rw [counts_emit]; exact Nat.le_refl _) (by rw [counts_emit]; exact Nat.le_refl _)
+        (by rw [counts_emit]; exact Nat.le_refl _)
 
 theorem rows (w : StepWalk c env s R) (h : R a a) (ok : rowStep c env a st = .next n es)
     (hid : st.id = s) (hp : st.pending = []) (hs : a.strand? s = some x)
@@ -795,7 +806,8 @@ theorem production (w : StepWalk c env s R) (hw : HostWalk s R) (h : R m m)
     cases made
     cases ok
     have g := hw.mark (w.writes (w.emit h (by simp [EvKind.endsLife])) hpairs)
-    exact w.commit (hw.produced h g get ⟨_, _, _, _, _, rfl⟩)
+    exact w.commit (hw.produced h g get (show u.strands = m.strands by
+      rw [writePairs_strands hpairs, Machine.emit_strands]) ⟨_, _, _, _, _, rfl⟩)
 
 /-- The host's termination of the execution. -/
 theorem termination (w : StepWalk c env s R) (hw : HostWalk s R) (h : R m m)

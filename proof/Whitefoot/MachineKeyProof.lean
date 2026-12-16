@@ -294,7 +294,7 @@ private theorem walk (rows : RowsFixed c hdr W) (env : Env) (s : StrandId) :
   ended := fun k h => (k h).keep rfl rfl
   drop := fun k h => (k h).keep rfl rfl
   write := fun k ok h => (k h).keep (lifecycleWrite_strands ok) (write_walks ok)
-  counts := fun k _ _ _ h => (k h).keep rfl rfl
+  counts := fun k _ _ _ _ h => (k h).keep rfl rfl
   call := by
     intro a m y o args k _ _ h
     exact (k h).keep (by rw [OwnStep.setCounts_strands, Machine.emit_strands] <;> rfl)
@@ -306,10 +306,11 @@ private theorem walk (rows : RowsFixed c hdr W) (env : Env) (s : StrandId) :
   launch := fun k _ _ h => Fixed.launch _ _ _ _ _ _ _ (k h)
   inOrder := fun k _ _ h => Fixed.inOrder _ _ _ _ (k h)
   create := by
-    intro a m n y hs x kind w v p k ok src h
+    intro a m n y hs o kind w v p k _ ok src h
     obtain ⟨_, f, _, _, _, _, _, ctl⟩ := src
     have hw : w = W := ctl _ (rows _ _)
     have hm := k h
+    refine Fixed.keep (m := n) ?_ rfl rfl
     refine ⟨?_, ?_, ?_⟩
     · rw [create_walks ok]
       intro e he
@@ -344,7 +345,7 @@ private theorem host (s : StrandId) :
     HostWalk s (fun a m => Fixed hdr W a → Fixed hdr W m) where
   mark := fun k h => (k h).keep rfl rfl
   produced := by
-    intro a m x md _ k hs mode h
+    intro a m x md _ k hs _ mode h
     obtain ⟨_, _, _, _, _, rfl⟩ := mode
     exact (k h).install True.intro (h.queues x (List.mem_of_find?_eq_some hs))
   hostEnded := fun k h => (k h).keep rfl rfl
