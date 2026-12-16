@@ -26,22 +26,28 @@ theorem replay_step (law : LawfulCells tc) {z y : Sel} {a : StepR Ty}
     by_cases slot : a.isSlot = true
     · obtain ⟨len, head, cap, seg⟩ := obs q rfl slot
       have desc : descriptor u q = descriptor s q := by rw [descriptor, len, head, cap, descriptor]
-      cases a with
-      | segment t i =>
-        obtain ⟨v, v', h, h', edit⟩ := seg t i rfl
-        have ht : tc.segmented t = true := by
-          cases ht : tc.segmented t with
-          | true => rfl
-          | false =>
-            cases hdsc : descriptor s q <;>
-              simp [formationStep, Sel.stepShaped, h, hdsc, ht] at ok
-        have he := edit.extent law ht (val i)
-        simpa only [formationStep, Sel.stepBound, Sel.len?, Sel.stepShaped, selStep,
-          len, desc, h, h', ← he] using ok
-      | deref => contradiction
-      | _ =>
-        simpa only [formationStep, Sel.stepBound, Sel.len?, Sel.stepShaped, Sel.lenShaped,
-          selStep, len, desc] using ok
+      suffices formationStep tc val u (.one q) a = formationStep tc val s (.one q) a by
+        exact this.trans ok
+      suffices ((Sel.one q).stepBound val u a && (Sel.one q).stepShaped tc val u a) =
+          ((Sel.one q).stepBound val s a && (Sel.one q).stepShaped tc val s a) ∧
+          selStep tc val u (.one q) a = selStep tc val s (.one q) a by
+        unfold formationStep
+        rw [this.1, this.2]
+      ·
+        cases a with
+        | segment t i =>
+          obtain ⟨v, v', h, h', edit⟩ := seg t i rfl
+          have ht : tc.segmented t = true := by
+            cases ht : tc.segmented t with
+            | true => rfl
+            | false =>
+              cases hdsc : descriptor s q <;>
+                simp [formationStep, Sel.stepShaped, h, hdsc, ht] at ok
+          have he := edit.extent law ht (val i)
+          cases hdsc : descriptor s q <;>
+            simp [Sel.stepBound, Sel.len?, Sel.stepShaped, selStep, len, desc, hdsc, h, h', ← he]
+        | deref => contradiction
+        | _ => simp [Sel.stepBound, Sel.len?, Sel.stepShaped, Sel.lenShaped, selStep, len, desc]
     · cases a <;> first | contradiction | exact ok
 
 /-- A known path starts at its resolved root. A suffix starts at the
@@ -76,9 +82,6 @@ theorem replay (law : LawfulCells tc) (ss : List (StepR Ty)) {z y : Sel}
       intro n q b hb hq
       apply obs (n + 1) q b (by simpa using hb)
       simpa only [stepsFrom, List.take_succ_cons, List.foldl_cons, Option.bind_some, ha] using hq
-
-section
-variable [DecidableEq Ty]
 
 /-- Each selected field comes from the common snapshot. Earlier
 bindings of the name do not participate in the uniqueness check. -/
@@ -122,5 +125,4 @@ theorem select_source (st : AState Ty) (p : RPlace Ty) (v : Nat) (bs : List (Str
       obtain ⟨j, hj, hts⟩ := ih (init := put init (x, i)) unique.2 rest member
       exact ⟨j, by simp [hx, hj], hts⟩
 
-end
 end Kernel.RowEdit
