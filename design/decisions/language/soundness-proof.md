@@ -115,6 +115,7 @@ Part L4's block D is proved in sixteen parts, each an item; a part reads a merge
 - rejected: an agent proposed the corrections as one item and the two step theorems together as another; the architect rejected it for the owner, because that item, about 2300 lines, would be the block's longest, and both theorems would stall together.
 - rejected: an agent proposed three items for block D: its corrections, `RowEventsAgree` whole and the two step theorems; the owner rejected it, because the item proving the whole statement, about three thousand lines, would be the chapter's longest and set its time.
 - rejected: an agent proposed proving block D in one item; the owner rejected it, because it is the slowest way, and the corrections the other blocks wait for would reach main only with all of its proofs.
+- rejected: an agent proposed part 5c3's three corrections as one item and its proof as another; the architect rejected it for the owner, because parts 5c2, 5c4 and 5c5 had not begun, so the corrections reaching main early would spare no part any rework.
 
 ### decision l4-block-f-is-proved-in-four-parts
 L4 block F's four parts use merged lemmas and take parallel results as premises, the last split into shared fixes, waiting (stack order, rows, creation) and aliasing (cell law, one call, induction).
@@ -296,7 +297,7 @@ Part L4's frame invariant says what entry bindings and argument temporaries pass
 - rejected: an agent proposed leaving temporaries and bases out of this, and rows on other parameters out of the program form, for the step item's own induction over each step kind; the architect rejected it for the owner, because it repeats the joining item's reasoning, an estimated 500 more lines.
 
 ### decision l4-cell-lawfulness-is-a-realization-premise
-L4 requires distinct parameter bindings and L3's `LawfulCells` for slot bounds, injective range, page and segment maps, segment extents stable under slot edits and disjoint primitive and handle types.
+L4 requires distinct parameter bindings and L3's `LawfulCells` for slot bounds, injective range, page and segment maps, ordered segment extents kept by slot edits, and no primitive handle type.
 - rejected: an agent proposed excluding segment steps in cover suffixes; the architect rejected it for the owner, because this also excludes a call whose segment stays fixed across both writes (data: `research/investigations/spec-redesign/LEAN-L4.md`).
 - rejected: an agent proposed checking the slot bound in the fit of each stored value; the architect rejected it for the owner, because that traverses the logical offsets of every window again and changes every proof of fit.
 - rejected: an agent proposed a premise on each statement that reads the cells: the step, call and transfer obligations, the frame invariant and the theorem joining them; the owner rejected it, because about ten statements and a proved theorem would change, and each block writing beside them.
@@ -305,6 +306,10 @@ L4 requires distinct parameter bindings and L3's `LawfulCells` for slot bounds, 
 ### decision l4-overlap-judgment-overlaps-unformed-places
 Part L4's overlap judgment overlaps places a resolution never forms: a referent step across roots, a measure at the slots' word, and slot steps of mixed types or of a non-injective cell.
 - rejected: an agent proposed keeping the judgment and giving its soundness statements a premise that their places hold no such step; the owner rejected it, because every block applying them would have to prove it of the places the checker compares, a proof no block had in scope.
+
+### decision l4-cover-prefix-tests-check-both-starting-shapes
+For covers of one target, L4 rules out ancestry by depth only if logical levels and machine depths from a place or captured elements all exclude it and neither suffix has a referent step.
+- rejected: an agent proposed requiring compatible layouts, resolved suffixes and restrictions on consumption and release comparisons as premises; the architect rejected it for the owner, because part 5c4 lacks those premises and its statement and callers would have to change.
 
 ### decision l4-apart-answers-speak-of-a-range-base
 Part L4's `.apart` answer means that the places two paths select do not overlap and that neither side's place covers the base of a range the other selects, an empty range's too.
