@@ -781,6 +781,7 @@ private def expectRunRejection (p : Program) (d : DeclView) (position : String)
       | .accept => "accepted"
       | .reject r => s!"rejected by {r.rule} with {reprStr r.payload} at bytes {r.site.start}..{r.site.stop}"
       | .input why => s!"input failure {why}"
+      | .unfinished => "unfinished"
     throw <| IO.userError
       s!"expected TYPE-8 with {reprStr expected}{expectedSpan}, got {actual}\nreports: {reprStr reports}"
 
