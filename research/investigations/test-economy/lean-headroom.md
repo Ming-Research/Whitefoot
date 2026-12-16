@@ -68,8 +68,8 @@ isolate the atomic walk.
 ### Which walk?
 
 * [The first case's safety and progress](../places-and-progress/FIRST-CASE.md#the-walk-of-every-interleaving)
-  share one kernel reduction in `Whitefoot.FirstCaseWalk`. It carries a
-  phase along each path, through at most 40 steps. This is the 11,403 MiB
+  shared one kernel reduction in the reference `Whitefoot.FirstCaseWalk`.
+  It carried a phase along each path, through at most 40 steps. This is the 11,403 MiB
   process RSS sample in the memory study. RSS and the stage's cgroup
   peak account for shared pages differently. The second large process
   there was `Whitefoot.SyntaxProof.Select` at 8,959 MiB. Each job took
