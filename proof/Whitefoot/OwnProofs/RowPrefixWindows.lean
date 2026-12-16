@@ -15,6 +15,7 @@ namespace Kernel
 section
 variable {Ty : Type} [DecidableEq Ty]
 
+omit [DecidableEq Ty] in
 private theorem row_steps_store_independent (tc : TypeCells Ty) (val : Valuation)
     (entry now : Store) (steps : List RowStep) (start : Option Sel) :
     (steps.map RowStep.toStepR).foldl (ovStep tc val now) start =
@@ -31,12 +32,15 @@ private theorem row_steps_store_independent (tc : TypeCells Ty) (val : Valuation
 
 private theorem row_path_store_independent (tc : TypeCells Ty) (val : Valuation)
     (entry now : Store) (act : ActId) (path : RowPath) :
-    concretize tc val (formationStore entry now act path.place.root) act path.place =
+    concretize tc val (formationStore entry now act (.refParam path.param)) act path.place =
       concretize tc val entry act path.place := by
   rw [ov_conc_fold, ov_conc_fold]
-  have roots : rootSel (formationStore entry now act path.place.root) act path.place.root =
-      rootSel entry act path.place.root := by
-    simp [RowPath.place, formationStore, rootSel, Store.root?_setRoot_self]
+  have roots : rootSel (formationStore entry now act (.refParam path.param)) act (.refParam path.param) =
+      rootSel entry act (.refParam path.param) := by
+    simp [formationStore, rootSel, Store.root?_setRoot_self]
+  change (path.steps.map RowStep.toStepR).foldl (ovStep tc val (formationStore entry now act (.refParam path.param)))
+      (rootSel (formationStore entry now act (.refParam path.param)) act (.refParam path.param)) =
+    (path.steps.map RowStep.toStepR).foldl (ovStep tc val entry) (rootSel entry act (.refParam path.param))
   rw [roots]
   exact row_steps_store_independent tc val entry _ path.steps _
 
@@ -55,19 +59,18 @@ private theorem cut_enclosed {tc : TypeCells Ty} {val : Valuation} {entry now : 
     have bad : (StepR.deref : StepR Ty) ∈ l.known.steps := by
       rw [← steps]
       exact List.mem_append_right _ mem
-    simpa [RPlace.hasDeref, bad] using resolved
+    simp [RPlace.hasDeref, bad] at resolved
   let st := formationStore entry now act l.known.root
   have enclosed := Joins.encloses_of_selects (Bool.and_eq_true_iff.mp holds).1
   have pathEq : l.known = ⟨r.root, r.steps ++ rest⟩ := by
     cases h : l.known with
     | mk base selectors =>
-      change r.root = base at root
-      change r.steps ++ rest = selectors at steps
+      rw [h] at root steps
+      simp only at root steps
       rw [root, steps]
   have unfoldPath : concretize tc val st act l.known =
       rest.foldl (ovStep tc val st) (concretize tc val st act r) := by
     rw [pathEq, ov_conc_append]
-    rfl
   rw [unfoldPath] at enclosed
   have outerEncloses := Joins.enclose_prefix rest _ withoutDeref enclosed
   change concretize tc val (formationStore entry now act r.root) act r = some outer at selected
@@ -84,34 +87,38 @@ private theorem cut_enclosed {tc : TypeCells Ty} {val : Valuation} {entry now : 
 
 private theorem covered_prefix {c : Ctx Ty} {name : String} {w : Bool}
     {p : RPlace Ty} {e : RowEntry} (cover : entryCovers c.tc c.proves name w p e = true) :
-    e.path.place = p.take e.path.steps.length ∧ e.path.steps.length ≤ p.steps.length := by
+    e.path.place = p.take (e.path.place (Ty := Ty)).steps.length ∧
+      (e.path.place (Ty := Ty)).steps.length ≤ p.steps.length := by
   simp only [entryCovers, Bool.and_eq_true, decide_eq_true_eq] at cover
-  exact ⟨ov_judge_same cover.2, cover.1.2⟩
+  exact ⟨ov_judge_same (beq_iff_eq.mp cover.2), cover.1.2⟩
 
 /-- The appended filled part cannot occur in a covering row entry. -/
 private theorem row_filled_prefix (e : RowEntry) (l : Loc Ty) (t : Ty)
-    (len : e.path.steps.length ≤ (l.known.extend [.part t .filled]).steps.length)
-    (path : e.path.place = (l.known.extend [.part t .filled]).take e.path.steps.length) :
+    (len : (e.path.place (Ty := Ty)).steps.length ≤ (l.known.extend [.part t .filled]).steps.length)
+    (path : e.path.place = (l.known.extend [.part t .filled]).take (e.path.place (Ty := Ty)).steps.length) :
     e.path.place.steps <+: l.known.steps := by
-  have len' : e.path.steps.length ≤ l.known.steps.length := by
-    by_cases short : e.path.steps.length ≤ l.known.steps.length
+  let n := (e.path.place (Ty := Ty)).steps.length
+  have len' : n ≤ l.known.steps.length := by
+    by_cases short : n ≤ l.known.steps.length
     · exact short
     exfalso
-    have all : (l.known.extend [.part t .filled]).steps.length ≤ e.path.steps.length := by
+    have all : (l.known.extend [.part t .filled]).steps.length ≤ n := by
+      change n ≤ _ at len
       simp [RPlace.extend] at len ⊢
       omega
     have part : StepR.part t .filled ∈ e.path.place.steps := by
-      rw [path]
-      change StepR.part t .filled ∈ (l.known.steps ++ [.part t .filled]).take e.path.steps.length
+      have eq : e.path.place.steps = (l.known.steps ++ [StepR.part t .filled]).take n :=
+        congrArg RPlace.steps path
+      rw [eq]
       rw [List.take_of_length_le all]
       simp
     simp only [RowPath.place, List.mem_map] at part
     obtain ⟨step, _, h⟩ := part
     cases step <;> cases h
   have equality := congrArg RPlace.steps path
-  change e.path.place.steps = (l.known.steps ++ [.part t .filled]).take e.path.steps.length at equality
+  change e.path.place.steps = (l.known.steps ++ [StepR.part t .filled]).take n at equality
   rw [List.take_append_of_le_length len'] at equality
-  exact ⟨l.known.steps.drop e.path.steps.length, by rw [equality, List.take_append_drop]⟩
+  exact ⟨l.known.steps.drop n, by rw [equality, List.take_append_drop]⟩
 
 private theorem param_selection {c : Ctx Ty} {val : Valuation} {entry now : Store} {act : ActId}
     {name : String} {p : RPlace Ty} {x outer : Sel} {e : RowEntry} {w : Bool}
@@ -122,13 +129,16 @@ private theorem param_selection {c : Ctx Ty} {val : Valuation} {entry now : Stor
     CoveringSelection c val entry now act p x e.path.place w outer := by
   obtain ⟨path, len⟩ := covered_prefix cover
   obtain ⟨l, resolved, holds, choice⟩ := cut
-  have nowSelected := (row_path_store_independent c.tc val entry now act e.path).trans selected
+  have nowSelected : concretize c.tc val (formationStore entry now act (e.path.place (Ty := Ty)).root)
+      act e.path.place = some outer := (row_path_store_independent c.tc val entry now act e.path).trans selected
   have sameRoot : e.path.place.root = p.root := congrArg RPlace.root path
   have pathPrefix : e.path.place.steps <+: l.known.steps := by
     rcases choice with ⟨_, first⟩ | ⟨t, eq⟩
     · have h : e.path.place.steps <+: p.steps := by
-        refine ⟨p.steps.drop e.path.steps.length, ?_⟩
-        rw [congrArg RPlace.steps path]
+        let n := (e.path.place (Ty := Ty)).steps.length
+        have eq : e.path.place.steps = p.steps.take n := congrArg RPlace.steps path
+        refine ⟨p.steps.drop n, ?_⟩
+        rw [eq]
         exact List.take_append_drop _ _
       obtain ⟨a, ha⟩ := h
       obtain ⟨b, hb⟩ := first
@@ -158,11 +168,12 @@ private theorem constant_selection {c : Ctx Ty} {val : Valuation} {entry now : S
       rfl
   have nowSelected : concretize c.tc val (formationStore entry now act (.constant name)) act
       ⟨.constant name, []⟩ = some outer := selected
-  refine ⟨?_, selected, nowSelected, cut_enclosed resolved holds root'
+  refine ⟨?_, selected, nowSelected, cut_enclosed (r := ⟨.constant name, []⟩) resolved holds root'
     ⟨l.known.steps, rfl⟩ nowSelected⟩
   rw [root]
   exact ⟨rfl, rfl⟩
 
+omit [DecidableEq Ty] in
 private theorem compared_places {tc : TypeCells Ty} {val : Valuation} {entry : Store}
     {act : ActId} {r s : RPlace Ty} (h : coveringPathsApart tc val entry act r s = true) :
     ∃ u v, concretize tc val entry act r = some u ∧ concretize tc val entry act s = some v ∧
@@ -175,6 +186,7 @@ private theorem compared_places {tc : TypeCells Ty} {val : Valuation} {entry : S
     | none => simp [hs] at h
     | some v => exact ⟨u, v, rfl, rfl, h.2⟩
 
+omit [DecidableEq Ty] in
 private theorem apart_of_beside {tc : TypeCells Ty} {val : Valuation} {entry : Store}
     {act : ActId} {r s : RPlace Ty} {u v : Sel} (hu : concretize tc val entry act r = some u)
     (hv : concretize tc val entry act s = some v) (beside : u.beside v) :
@@ -211,19 +223,18 @@ private theorem covering_comparisons (c : Ctx Ty) (val : Valuation) (entry now :
     refine ⟨?_, e.path.place, f.path.place, e.cat == .writes, f.cat == .writes, u, v,
       ?_, ?_, Bool.or_eq_true_iff.mp writes, apart⟩
     · intro eq
-      rw [hp, hq] at eq
       simp [SRoot.refParam.inj eq] at different
     · exact param_selection hp he (by cases hc : e.cat <;> simpa [entryCovers, hc] using coverP) px hu
     · exact param_selection hq hf (by cases hc : f.cat <;> simpa [entryCovers, hc] using coverQ) qy hv
   · obtain ⟨e, he, ok⟩ := List.any_eq_true.mp checked.2
     obtain ⟨cover, apart⟩ := Bool.and_eq_true_iff.mp ok
     obtain ⟨u, v, hu, hv, apart⟩ := compared_places apart
-    exact ⟨by simp [hp, hq], e.path.place, _, true, false, u, v,
+    exact ⟨by simp, e.path.place, _, true, false, u, v,
       param_selection hp he cover px hu, constant_selection hq qy hv, .inl rfl, apart⟩
   · obtain ⟨e, he, ok⟩ := List.any_eq_true.mp checked.2
     obtain ⟨cover, apart⟩ := Bool.and_eq_true_iff.mp ok
     obtain ⟨u, v, hu, hv, apart⟩ := compared_places apart
-    refine ⟨by simp [hp, hq], _, e.path.place, false, true, v, u,
+    refine ⟨by simp, _, e.path.place, false, true, v, u,
       constant_selection hp px hv, param_selection hq he cover qy hu, .inr rfl, ?_⟩
     exact apart_of_beside hv hu (RowComparison.swap (RowComparison.query_beside apart hu hv))
 
@@ -242,7 +253,8 @@ private theorem access_at_static (d : RowContext C P Ty) {i : Nat} {sa : SAccess
   obtain ⟨⟨pre, e, other, atEvent⟩, facts⟩ := x.positions
   have same := RowAccess.static_at atEvent
   rw [count, static] at same
-  cases Option.some.inj same
+  have atStatic := facts pre e other atEvent
+  rw [← Option.some.inj same] at atStatic
   obtain ⟨tail, records⟩ := own_execRow_extends _ _ _ _ _ _ _ x.rest
   have accessList : RowEvent.accesses d.events =
       RowEvent.accesses x.prior ++ x.access :: RowEvent.accesses tail := by
@@ -251,10 +263,11 @@ private theorem access_at_static (d : RowContext C P Ty) {i : Nat} {sa : SAccess
     unfold RowEvent.accesses at one ⊢
     rw [List.filterMap_append, List.filterMap_append, one, List.append_assoc]
     rfl
-  refine ⟨x, count, ?_, facts pre e other atEvent⟩
+  refine ⟨x, count, ?_, atStatic⟩
   rw [accessList, ← count, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
   rfl
 
+omit [DecidableEq Ty] in
 private theorem access_marks {tc : TypeCells Ty} {val : Valuation} {entry now : Store}
     {act : ActId} {dests : List Place} {a : Access} {sa : SAccess Ty}
     (matched : accessMatches tc val entry now act dests a sa = true) :
@@ -302,6 +315,7 @@ private theorem read_prefix (d : RowContext C P Ty) {row : Row P} {s : Store}
       rfl
     · simpa [added, prior, boundSoFar, List.foldl_append] using refs
 
+omit [DecidableEq Ty] in
 private theorem resolve_reads (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) :
     ∀ sa ∈ resolveAccesses c a p, sa.kind = .read := by
   have sym (i : Sym) : (symRead c.body i).all (fun sa => sa.kind == .read) = true := by
@@ -327,6 +341,7 @@ private theorem resolve_reads (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) :
   exact fun sa mem => beq_iff_eq.mp (List.all_eq_true.mp checked sa mem)
 
 /-- A final non-referent step uses the earlier path's selection. -/
+omit [DecidableEq Ty] in
 private theorem resolve_snoc (step : Sel → StepR Ty → Option Sel) (b : Body Ty)
     (st : Store) (act : ActId) (refs : List (String × Option Sel)) (p : RPlace Ty)
     (s : StepR Ty) (hs : s ≠ .deref) :
@@ -375,19 +390,19 @@ private theorem measure_at {tc : TypeCells Ty} {val : Valuation} {entry s : Stor
   exact eq
 
 private theorem take_from_get {α : Type} (xs ys : List α)
-    (matches : ∀ i < ys.length, xs[i]? = ys[i]?) : xs.take ys.length = ys := by
+    (same : ∀ i < ys.length, xs[i]? = ys[i]?) : xs.take ys.length = ys := by
   induction ys generalizing xs with
   | nil => rfl
   | cons a ys ih =>
     cases xs with
-    | nil => have first := matches 0 (by simp); simp at first
+    | nil => have first := same 0 (by simp); simp at first
     | cons b xs =>
-      have first := matches 0 (by simp)
+      have first := same 0 (by simp)
       simp only [List.getElem?_cons_zero, Option.some.injEq] at first
       subst b
       rw [List.length_cons, List.take_succ_cons]
       congr 1
-      exact ih xs (fun i lt => matches (i + 1) (by simpa using lt))
+      exact ih xs (fun i lt => same (i + 1) (by simpa using lt))
 
 private theorem take_agrees (d : RowContext C P Ty) (pre : List (Ev Ty)) (p : RPlace Ty)
     (dest : String) (post : List (Ev Ty)) (events : d.node.evs = pre ++ .pop p dest :: post)
@@ -422,9 +437,11 @@ private theorem take_agrees (d : RowContext C P Ty) (pre : List (Ev Ty)) (p : RP
     have splitAt := (d.capturePositions pre).2.2.2 (.pop p dest :: post)
     rw [events, splitAt, nodeAccessesFrom]
     have eq : evAccesses d.context a.input a.index (.pop p dest) = addr ++ words := by
-      simp only [evAccesses, ← show resultType = d.b.placeTy d.R.tc p from rfl, type]
+      have contextType : d.context.body.placeTy d.context.tc p = some t := type
+      simp only [evAccesses, contextType]
       rfl
-    simp only [eq, List.append_assoc]
+    change _ ++ (evAccesses d.context a.input a.index (.pop p dest) ++ rest) = _
+    rw [eq, List.append_assoc]
   have prefixCount : a.accesses = (RowEvent.accesses prior).length :=
     (d.capturePositions pre).2.1.trans count.symm
   have sequence_at (i : Nat) (hi : i < words.length) :
@@ -434,7 +451,7 @@ private theorem take_agrees (d : RowContext C P Ty) (pre : List (Ev Ty)) (p : RP
       simpa only [List.append_assoc] using sequence
     rw [append]
     have length : (nodeAccesses d.context d.input pre ++ addr).length = n := by
-      simp only [List.length_append, n, (d.capturePositions pre).2.1]
+      exact congrArg (· + addr.length) (d.capturePositions pre).2.1.symm
     rw [List.getElem?_append_right (by omega), length, show n + i - n = i by omega,
       List.getElem?_append_left hi]
   have allReads : ∀ i < addr.length + 3, ∃ sa,
@@ -465,12 +482,13 @@ private theorem take_agrees (d : RowContext C P Ty) (pre : List (Ev Ty)) (p : RP
       omega
     obtain ⟨sameStore, sameRecords⟩ := x.path.same_cut d.f.point cut eq
     exact ⟨sameStore, by simpa only [sameRecords] using refs⟩
-  obtain ⟨l, lIndex, lAt, lFacts⟩ := access_at_static d ((sequence_at 0 (by decide)).trans rfl)
-  obtain ⟨h, hIndex, hAt, hFacts⟩ := access_at_static d ((sequence_at 1 (by decide)).trans rfl)
-  obtain ⟨c, cIndex, cAt, cFacts⟩ := access_at_static d ((sequence_at 2 (by decide)).trans rfl)
-  obtain ⟨k, kIndex, kAt, kFacts⟩ := access_at_static d ((sequence_at 3 (by decide)).trans rfl)
-  obtain ⟨u, _, uAt, uFacts⟩ := access_at_static d ((sequence_at 4 (by decide)).trans rfl)
-  obtain ⟨w, _, wAt, wFacts⟩ := access_at_static d ((sequence_at 5 (by decide)).trans rfl)
+  have six : words.length = 6 := rfl
+  obtain ⟨l, lIndex, lAt, lFacts⟩ := access_at_static d ((sequence_at 0 (by omega)).trans rfl)
+  obtain ⟨h, hIndex, hAt, hFacts⟩ := access_at_static d ((sequence_at 1 (by omega)).trans rfl)
+  obtain ⟨c, cIndex, cAt, cFacts⟩ := access_at_static d ((sequence_at 2 (by omega)).trans rfl)
+  obtain ⟨k, kIndex, kAt, kFacts⟩ := access_at_static d ((sequence_at 3 (by omega)).trans rfl)
+  obtain ⟨u, _, uAt, uFacts⟩ := access_at_static d ((sequence_at 4 (by omega)).trans rfl)
+  obtain ⟨w, _, wAt, wFacts⟩ := access_at_static d ((sequence_at 5 (by omega)).trans rfl)
   obtain ⟨lStore, lRefs⟩ := incoming l addr.length (by omega) (by simpa [n] using lIndex)
   obtain ⟨hStore, hRefs⟩ := incoming h (addr.length + 1) (by omega) (by simpa [n, Nat.add_assoc] using hIndex)
   obtain ⟨cStore, cRefs⟩ := incoming c (addr.length + 2) (by omega) (by simpa [n, Nat.add_assoc] using cIndex)
@@ -483,7 +501,8 @@ private theorem take_agrees (d : RowContext C P Ty) (pre : List (Ev Ty)) (p : RP
   have capHeld := cFacts.2.2.2 _ rfl
   rw [cStore, cRefs] at capHeld
   have takeHeld := kFacts.2.2.2 _ rfl
-  rw [kStore, kRefs, resolve_snoc _ _ _ _ _ _ _ (by simp), resolved] at takeHeld
+  rw [kStore, kRefs, resolve_snoc _ _ _ _ _ _ _ (by simp)] at takeHeld
+  simp only [RPlace.extend, resolved, Option.bind_some] at takeHeld
   obtain ⟨last, lastSel, lastPlace⟩ := takeHeld
   have putPlace := uFacts.2.1
   simp only [put, accessMatches, Bool.and_eq_true, List.any_cons, List.any_nil, Bool.or_false] at putPlace
