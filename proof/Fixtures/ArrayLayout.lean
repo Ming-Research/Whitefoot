@@ -1,4 +1,4 @@
-import Fixtures.Lowering
+import Fixtures.OwnershipCases
 import Fixtures.SourceStates
 
 /-!
@@ -30,7 +30,8 @@ def store : Store :=
     w.same (OwnFixture.storage 2 2 0 [some (u64V 7), some (u64V 7)])
 
 def arrival : ArrivalAt sourceStateSetting :=
-  { store, entry := store, history := (), place := fun _ => some base, took := fun _ => none }
+  { store, entry := store, history := (), place := fun r => if r == "a" then some base else none,
+    took := fun _ => none }
 
 def witness : SValuation :=
   { base := fun _ => none, own := fun _ => none, took := arrival.took, place := arrival.place }
@@ -70,6 +71,27 @@ def updated := state.applyAll
   let region : RowRegion := { path := [.index "i"] }
   region.places sourceStateSetting (contentIndex memo) (Whitefoot.Ty.array .u64 2)
     (.ref base) (some words) == some [base.below [Layout.slots, 1]]
+
+-- Stop the ownership case after a[1] := 8, before the read through p.
+-- Here the outer part count happens to equal the array length.
+def afterWrite := OwnFixture.checkRunUntil OwnFixture.contentWrite.low (· == (0, 3))
+
+#guard afterWrite.findings.isEmpty && OwnFixture.stepsAt afterWrite.machine (· == (0, 3))
+#guard sameHeld (afterWrite.machine.store.get? (base.below [Layout.slots, 1])) (some (.owned (u64V 8)))
+
+def atWrite (z : Int) : List String :=
+  let st := ({} : SrcState).applyAll
+    [.lit "data" (OwnFixture.full [u64V 0, u64V 0, u64V 0, u64V 0]) (Whitefoot.Ty.array .u64 4),
+     .declare "a" "a" "data" "v", .lit "i" (u64V 1) (Whitefoot.Ty.int .u64),
+     .lit "new" (u64V 8) (Whitefoot.Ty.int .u64), .write "a" [.index "i"] (.value "new") "v1",
+     .read "x" "a" [.index "i"]]
+  let st := st.addFact "written" [] (.rel (.cmp .eq (.name "x") (.lit 64 false z))) .branch
+  let a := { arrival with store := afterWrite.machine.store, entry := (Machine.start OwnFixture.contentWrite.low).store }
+  (checkCovers sourceStateSetting st a witness (fun _ => "")).problems
+
+#eval show IO Unit from do
+  unless (atWrite 8).isEmpty do throw <| IO.userError s!"after the array write: {atWrite 8}"
+#guard (atWrite 4).any (·.startsWith "the fact written")
 
 -- Execute the parsed subscript on the window that place_back returns.
 def readBack : Option Int := do
