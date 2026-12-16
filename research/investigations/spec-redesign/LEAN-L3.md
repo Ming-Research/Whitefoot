@@ -820,6 +820,16 @@ wrong argument kind passed in both runs.
 ([before](https://github.com/Ming-Research/Whitefoot/actions/runs/49774094647),
 [after](https://github.com/Ming-Research/Whitefoot/actions/runs/49774692351))
 
+The fixture for `interface I<L, R> {}`, `binding B : I<Missing, Missing> {}`
+and a field of type `Option<B>` checks that distinct sites with the same
+spelling each keep their own resolution-stage TYPE-5. Before the fix,
+`56974ab45` reported five: one at each written name (bytes 37–44 and
+46–53), two at the interface application (35–54) and one at the binding
+declaration (23–57). The assertion passed on `afeac42ee` with exactly
+the two written sites.
+([before](https://github.com/Ming-Research/Whitefoot/actions/runs/49791633641),
+[after](https://github.com/Ming-Research/Whitefoot/actions/runs/49791627970))
+
 ### Segment readback (#1068)
 
 `SegmentReadback` as #505 merged it could not hold: it asked the
