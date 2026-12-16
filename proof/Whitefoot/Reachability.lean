@@ -393,7 +393,8 @@ theorem Safe.insert (h : Safe m) {i : ObjId} (lt : i.2 < (m.counts i.1).creation
 
 theorem emit_counts (m : Machine P) (y z : StrandId) (ks : List EvKind) (c : Counts) :
     (m.emit y ks).setCounts z c = (m.setCounts z c).emit y ks := by
-  cases he : m.record <;> simp [Machine.emit, Machine.setCounts, he] <;> rfl
+  cases he : m.record <;>
+    simp [Machine.emit, Machine.noteBindings, Machine.setCounts, Machine.originOf, Machine.strand?, he]
 
 theorem Safe.create (h : Safe m) {hs : List ObjId} {z : StrandId} {k : ObjKind}
     {w : Owned → List ObjId} {v : Owned} {p : Place}
