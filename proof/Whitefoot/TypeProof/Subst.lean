@@ -113,12 +113,9 @@ theorem constSubst_comp (cs : List CArg) {a : CArg} (h : ConstScoped ρ.length a
     -- A pair of literals either folds once or remains the same operation.
     rename_i x y
     simp only [CArg.subst]
-    cases e : CArg.evalOp o x y with
+    cases e : CArg.foldOp o x y with
     | none => simp [CArg.subst, e]
-    | some v =>
-      by_cases fits : (decide (0 ≤ v) && decide (v < 2 ^ 64)) = true
-      · simp only [CArg.subst, ite_eq_left fits]
-      · simp only [CArg.subst, e, ite_eq_right fits]
+    | some v => rfl
 
 theorem subst_comp (ts : List Ty) (cs : List CArg) {t : Ty} (h : Scoped σ.length ρ.length t) :
     (t.subst σ ρ).subst ts cs =
