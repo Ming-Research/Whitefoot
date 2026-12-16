@@ -71,8 +71,8 @@ theorem certificateGivesDisjointness : CertificateGivesDisjointness := by
     simp [pairOk, hao, hbo, hw, hacc, hp, hq] at hpair
   refine ⟨p, q, ?_, ?_, fun x y hx hy =>
     hsound o n k k' p q x y hkk hx hy (Or.inr ⟨l, bd, rels, hV, hj, hpair⟩)⟩
-  · simp [hp]
-  · simp [hq]
+  · simp
+  · simp
 
 /-- A chain of held handles from object `a` to object `b` is an owned part of
 `a`'s state type that is a handle to `b`'s state type: the first link by the
