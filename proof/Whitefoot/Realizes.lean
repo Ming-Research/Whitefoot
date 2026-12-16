@@ -1418,8 +1418,7 @@ def locSelects (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) 
   match l with
   | .path p =>
     match concretize tc val st act p with
-    | some (.one q) => ts == [q] && base.isNone
-    | some (.elems b es) => ts == es && base == some b
+    | some walk => walk.matchesCapture p.steps ts base
     | none => false
   | .cover a _ _ =>
     ts.all (concretizesB tc val st act l) &&

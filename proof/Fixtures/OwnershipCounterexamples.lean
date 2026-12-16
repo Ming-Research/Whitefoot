@@ -3274,8 +3274,8 @@ def copiedTailRef : Lowered :=
 /-! ## A tail argument copied from an empty range of the activation's own storage
 
 `GotoStepAgrees` and `StaticValidityIsRefValid`. As `copiedTailRef`, with a
-range of no element: `pageTransfer` forms `r = &x.pages[0]` over its own
-parameter `x`, which holds no element, so `r` holds the base `x` and no
+range of no element: `emptyRangeTransfer` forms `r = &x[0..0]` over its own
+parameter `x`, so `r` holds the base `x` and no
 element place. `copiedTailRange`'s tail call writes that range into `p`'s
 argument temporary. A range of no element selects no place, so no clause on
 what a temporary selects reads it, and the transfer writes `x` after it binds
@@ -3284,7 +3284,7 @@ what a temporary selects reads it, and the transfer writes `x` after it binds
 node, and the frame does not agree at the transfer's node: the temporary's
 base is a binding of its own activation (`passedRefsOutside`). -/
 
-def pageTransfer : Lowered :=
+def emptyRangeTransfer : Lowered :=
   { prog := [{
       locals := [("y", "Paged<u64>", .own)],
       nodes := [
@@ -3298,23 +3298,25 @@ def pageTransfer : Lowered :=
       row := [rowReads "p"],
       nodes := [
         nd [.branch (B "more")] [1, 4],
-        nd [.formRef "r" (at_ "x" [.page "Paged<u64>" 0])] [2],
+        nd [.formRange "r" (B "x") 0 0] [2],
         nd [.formRef "alias" (via "r"),
           .call 1 [.own (lit (bool false)), .ref (via "p"), .own (lit (full []))] [] none true,
           .scopeExit [["r", "alias"], ["more", "p", "x"]]] [3],
         nd [.transfer 1 3] [],
         nd [.scopeExit [["more", "p", "x"]]] [5],
-        nd [retUnit] []] }] }
+        nd [retUnit] []] }],
+    facts := [(1, .le 0 0), (1, .leLen 0 (B "x"))] }
 
 def copiedTailRange : Lowered :=
-  { pageTransfer with
+  { emptyRangeTransfer with
     patch := [((1, 2), patchRow (fun p v =>
       match p.root with
       | .binding a x => if x == tempName "arg" 1 then .range (Place.binding a "x") [] else v
       | _ => v) id)] }
 
-#guard premisesHold pageTransfer
-#eval expectEq "pageTransfer's run" ((checkRun pageTransfer).findings, (checkRun pageTransfer).exit) ([], some 0)
+#guard premisesHold emptyRangeTransfer
+#eval expectEq "a legitimate empty range before a tail transfer"
+  ((checkRun emptyRangeTransfer).findings, (checkRun emptyRangeTransfer).exit) ([], some 0)
 #eval expectEq "copiedTailRange's first unrealized step" (firstUnrealized copiedTailRange)
   (some "function 1 node 2: what it leaves")
 #guard ((checkRunUntil copiedTailRange (· == (1, 2))).of "FrameAgrees").isEmpty

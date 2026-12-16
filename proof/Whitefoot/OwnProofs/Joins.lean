@@ -279,14 +279,17 @@ theorem encloses_of_selects {l : Loc Ty} (hs : locSelects tc v st act l ts base 
     | some sel =>
       cases sel with
       | one q =>
-        simp [locSelects, h] at hs
+        simp [locSelects, h, Sel.matchesCapture] at hs
         obtain ⟨rfl, rfl⟩ := hs
         exact ⟨fun x hx => ⟨x, hx, ov_covers_refl x⟩, fun _ e => by cases e⟩
       | elems b es =>
         simp [locSelects, h] at hs
-        obtain ⟨rfl, rfl⟩ := hs
-        refine ⟨fun x hx => ⟨x, hx, ov_covers_refl x⟩, ?_⟩
+        have hb : base = some b := beq_iff_eq.mp (Bool.and_eq_true_iff.mp hs).2
+        have hprefix := Sel.matchesCapture_prefix (x := .elems b ts) (by simpa only [Sel.places,
+          Sel.base?, ← hb] using hs)
+        refine ⟨fun x hx => ⟨x, hprefix.places_subset hx, ov_covers_refl x⟩, ?_⟩
         intro q hq
+        rw [hb] at hq
         cases hq
         exact .inr ⟨_, rfl⟩
 

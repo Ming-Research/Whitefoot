@@ -513,7 +513,7 @@ theorem reads_renewed {name : String} {rb : List String} {l : Loc Ty} {ts : List
       have ok := List.all_eq_true.mp hwf _ (ov_root?_mem hr)
       cases held <;>
         simp [Loc.readsBelow, renew, he, hn, hr, Held.sel?, Sel.wellFormed, stepsFrom,
-          Held.selects, Held.targets] at ht ⊢
+          Sel.matchesCapture, Held.base, Held.targets] at ht ⊢
       exact ok
     · simpa only [Loc.readsBelow, renew, if_neg he] using h he
 
