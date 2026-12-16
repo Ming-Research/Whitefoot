@@ -808,6 +808,41 @@ example : MemberUse (sc introFn) introFn.site (.nominal tagId []) := by
   (rawItems introFn).isEmpty && introFn.entries.isEmpty && (argumentFaults (sc introFn)).isEmpty &&
   shapeReports program iface (wrongKinds "FN-2" 1 member.site tagId.text ["type"] [])
 
+-- Both parameters fall back to the member span. The error may differ
+-- in actual kinds, in target alone, or in neither.
+private def pairScope (second : TyW) : NameScope :=
+  let m := { member with sig := { params := [{ name := "x", ty := tyN "Tag" },
+    { name := "y", ty := second }] } }
+  let d := ifaceView "Pick" [m] iface.site
+  let p := constructed [.decl tag, .decl { tag with name := "Other", site := cat 32 38 },
+    .decl d, .decl introFn]
+  NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
+
+private def twoArgs := tyN "Tag" [tyP "u8", tyP "u8"]
+private def otherId := DeclId.program bundleModule "Other"
+private def tagFault := wrongKinds "FN-2" 1 member.site tagId.text ["type"] []
+private def extraFault := wrongKinds "FN-2" 1 member.site tagId.text ["type"] ["type", "type"]
+private def otherFault := wrongKinds "FN-2" 1 member.site otherId.text ["type"] []
+
+#guard argumentFaults (pairScope twoArgs) == tagFault ++ extraFault
+#guard argumentFaults (pairScope (tyN "Other")) == tagFault ++ otherFault
+#guard argumentFaults (pairScope (tyN "Tag")) == tagFault ++ tagFault
+
+-- The outer Tag promises a second argument. Its complete child still
+-- has a judgment at its own token, without expanding the parent.
+private def shortMember : NameScope :=
+  let d := (pairScope [.name (here "Tag") 2, .name (here "Tag") 0]).d
+  let d := { d with argumentSites := [((1, 1), { argument := cat 19 22 })] }
+  let p := constructed [.decl tag, .decl d, .decl introFn]
+  NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
+
+#guard !SourceRecord.shape shortMember.d && applicationFaults shortMember shortMember.d ==
+  tagFault ++ wrongKinds "FN-2" 1 (cat 19 22) tagId.text ["type"] []
+
+example : Cites extraFault member.site "FN-2" 1 ∧ Cites tagFault member.site "FN-2" 1 ∧
+    Cites otherFault member.site "FN-2" 1 :=
+  ⟨⟨_, List.mem_cons_self ..⟩, ⟨_, List.mem_cons_self ..⟩, ⟨_, List.mem_cons_self ..⟩⟩
+
 -- Raw records admit a lexical declaration of the binding's spelling
 -- (TYPE-6). Only the binding contributes edges to its FN-3 cycle.
 private def sameName (first : Bool) : Program :=
@@ -854,6 +889,56 @@ private def runScope := constantHeader runTy
   let ordinary := constantHeader (tyP "u64")
   SourceRecord.shape ordinary.d && (argumentFaults ordinary).isEmpty &&
     (FullArguments.read ordinary none ordinary.d.site [tyP "u64"]).isSome
+
+private def type8ReportsAt (src : NameScope) (expected : List Staged) : Bool :=
+  let only8 (reports : List Staged) := reports.filter (·.2.rule == "TYPE-8")
+  only8 (argumentFaults src) == expected &&
+    only8 (moduleStaged fixtureParams l3Fixture src.p bundleModule) == expected
+
+private def nestedReports (outer inner : Site) : List Staged :=
+  [(.semantic, plainRej "TYPE-8" outer ["Run<Run<u8>>", "const parameter"]),
+   (.semantic, plainRej "TYPE-8" inner ["Run<u8>", "type argument"])]
+
+#guard type8ReportsAt runScope (nestedReports runScope.d.site runScope.d.site)
+
+-- The legal reference, written call and preceding const parameter
+-- occupy roots 0, 1 and 2. T occupies no root.
+private def located (ty : TyW) : NameScope :=
+  let helper := unitFnAt "helper" 2 [{ name := "A" }]
+  let d := fnView "f" {
+    generics := [{ name := "T" }, { name := "m", kind := "const", ty := tyP "u64" },
+      { name := "n", kind := "const", ty, site := some (cat 31 53) }]
+    params := [{ name := "x", kind := "&", ty := tyN "Run" [tyP "u8"] }] }
+    [unitCallAt "helper" [tyP "u8"] 80] (cat 20 95)
+  let d := { d with argumentSites := [((3, 0), { argument := cat 40 52 }),
+    ((3, 1), { argument := cat 44 51 })] }
+  let p := constructed [.decl helper, .decl d]
+  NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
+
+#guard (located runTy).d.constRoots[3]? == some (none, runTy, cat 20 95)
+#guard type8ReportsAt (located (tyP "u64")) []
+#guard type8ReportsAt (located runTy) (nestedReports (cat 40 52) (cat 44 51))
+
+-- The raw function argument's child is checked at the raw argument.
+-- Its sibling starts at token four of the const parameter type.
+private def rawConst (child sibling : TyW) : NameScope :=
+  let helper := unitFnAt "helper" 2 [{ name := "A" }]
+  let box := { tag with header := { generics :=
+    [{ name := "h", kind := "fn", fnSig := some unitSigW }, { name := "T" }] } }
+  let ty := tyN "Tag" [.fnArg (here "helper") 1 :: child, sibling]
+  let d := { unitFnAt "f" 20 [{ name := "n", kind := "const", ty }] with
+    site := cat 20 90
+    rawArgSites := [(0, cat 42 62)]
+    argumentSites := [((1, 4), { argument := cat 64 71 })] }
+  let p := constructed [.decl helper, .decl box, .decl d]
+  NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
+
+#guard type8ReportsAt (rawConst (tyP "u8") (tyP "u8")) []
+#guard
+  let run := tyN "Run" [tyP "u8"]
+  type8ReportsAt (rawConst run run)
+    [(.semantic, plainRej "TYPE-8" (cat 42 62) ["Run<u8>", "type argument"]),
+     (.semantic, plainRej "TYPE-8" (cat 64 71) ["Run<u8>", "type argument"])]
 
 end ArgumentOrigins
 

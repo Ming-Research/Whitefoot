@@ -142,8 +142,15 @@ example : Scoped 0 0 (.named (.prelude "Box") [.int 8 false] []) := by
 
 -- B : Box has an interface head at (0, 0). Read as a type in isolation
 -- it would expand, although Box requires one argument. Only FN-3 applies.
+private def headScope := Kernel.NameScope.of fixtureParams l3Fixture boxProgram rootMod rootMain boxBinding
+
+set_option maxRecDepth 4096 in
+example : NominalAt headScope boxBinding.site boxBinding.site (.prelude "Box") [] := by
+  refine ⟨0, [], none, here "Box", 0, [], [], [], rfl, .inr (by decide), rfl, rfl, rfl, ?_⟩
+  exact .nominal _ _ _ (here "Box") 0 [] [] (.prelude "Box") [] [] [] rfl rfl rfl (.nil ..)
+
 #guard
-  let sc := Kernel.NameScope.of fixtureParams l3Fixture boxProgram rootMod rootMain boxBinding
+  let sc := headScope
   sc.d.constRoots == [(none, tyN "Box", boxBinding.site)] &&
     (Kernel.groupTarget sc none boxBinding.site (here "Box")).isNone &&
     (Kernel.applicationFaults sc sc.d).isEmpty &&
