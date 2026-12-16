@@ -1873,16 +1873,17 @@ def boundRefsHeld (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActI
          | none => false) &&
     boundRefsHeld tc val st act store bs
 
-/-- Resolve the reference arguments in the store where their values are
-available and compare their exact selections with the written temporaries.
-A range includes its base even if its list of elements is empty [REF-4]. -/
+/-- Resolve each argument and its selecting key sets in the same source
+store. The temporary must keep both, including the base and dependencies
+of a selection with no elements [REF-4, PRE-1]. -/
 def preparedRefsMatch (c : Ctx Ty) (val : Valuation) (act : ActId) (args : List (Arg Ty))
     (source prepared : Store) : Bool :=
   (List.range args.length).all fun i =>
     match args[i]? with
     | some (.ref p) =>
       (match prepared.root? (.binding act (tempName "arg" i)) with
-       | some h => (resolveFormation c val source act [] p).any h.selects
+       | some h => (resolveFormation c val source act [] p).any h.selects &&
+           h.selectors == pathSelectors source act (fun _ => none) p
        | none => false)
     | _ => true
 
@@ -1901,14 +1902,7 @@ node with no tail call has nothing to hold. -/
 def tailArgsHeld (c : Ctx Ty) (val : Valuation) (store : Store) (act : ActId) (st0 : AState Ty)
     (evs : List (Ev Ty)) : Bool :=
   match tailCallArgs c st0 evs with
-  | some (_, args) =>
-    (List.range args.length).all fun i =>
-      match args[i]? with
-      | some (.ref p) =>
-        (match store.root? (.binding act (tempName "arg" i)) with
-         | some h => ((resolveFormation c val store act [] p).any h.selects && h.selectors == pathSelectors store act (fun _ => none) p)
-         | none => false)
-      | _ => true
+  | some (_, args) => preparedRefsMatch c val act args store store
   | none => true
 
 /-- The two length accesses of a take use one window [OP-10]. Each
