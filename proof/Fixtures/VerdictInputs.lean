@@ -453,8 +453,9 @@ def boxedBinding (generic : Bool) : Program :=
   let i := ifaceView "I" [] (vsite 0 17) [{ name := "A" }]
   let b := bindingView "B" "I" [if generic then tyN "T" else tyP "u8"] [] (vsite 18 39)
   let b := if generic then { b with header := { generics := [{ name := "T" }] } } else b
-  let holder : DeclView := { kind := .struct, name := "Holder", site := vsite 40 76,
-    fields := [{ name := "kept", ty := tyN "Box" [tyN "B"], site := vsite 56 70 }] }
+  let holder : DeclView :=
+    { kind := .struct, name := "Holder", site := vsite 40 76,
+      fields := [{ name := "kept", ty := tyN "Box" [tyN "B"], site := vsite 56 70 }] }
   bundleProgram mvFile { items := [.decl i, .decl b, .decl holder] }
 
 -- Module checks pass in both cases. The handwritten header introduces
