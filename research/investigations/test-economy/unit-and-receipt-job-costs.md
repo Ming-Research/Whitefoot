@@ -391,16 +391,64 @@ only if both times fall in both orders, the traces agree, and all eleven
 test results match. The time for the recording itself may vary between
 processes. Do not add times of readers waiting for that recording.
 
-### Baseline for whole jobs
+### Part 1 result on December 16
 
-At `52f636608`, which includes main at `d3130cc73`, the check sources
-and manifest still match the stage trials. The sanitizer jobs wait for
-LLVM before the Rust build and their adapter walks the selected cases
-serially. The parallel sanitizer run measured at `792eae704` is outside
-this checkout. Its three wide maxima do not predict this control.
-The Gate in this checkout verifies the merged result archive by ID
-and digest, and the batch workflows validate their base and record
-the attempt. Pin the production workflows and checked sources together
-when taking the next pairs. Restore only the changes under study after
-scope selection. Preserve result collection in both arms. A trial push
-does not establish that a real batch dispatch has a valid receipt.
+The [EPYC 7763 job](https://github.com/Ming-Research/Whitefoot/actions/runs/49817241934/job/153489695028)
+at `bd9247bc3` used four processors on the same Ubuntu image, with a
+175.09 s cold build. Each run used a fresh process. The first column
+of times measures from availability of the case records through the
+comparison and classification loops. It excludes formatting the trace
+and the final report. The test stage includes the shared recording,
+all eleven tests and the trace. Times are seconds in execution order.
+
+| Arm | After recording | Relation test | Test stage | Stage user + system |
+|---|---:|---:|---:|---:|
+| Current 1 | 17.998 | 18.046 | 96.74 | 329.69 |
+| Workers 1 | 10.124 | 10.175 | 89.79 | 349.30 |
+| Workers 2 | 10.235 | 10.277 | 88.32 | 345.42 |
+| Current 2 | 17.534 | 17.585 | 95.74 | 329.93 |
+
+All four runs passed the same eleven tests and matched byte for byte on
+case paths, record and comparison counts per case, the total formed by
+both checkers, classifications, expected limits and disagreements. Each
+covered 3,241 cases, 2,444,960 site comparisons and 611,185 relations
+formed by both. The stage fell by 6.95 and 7.42 s in the two orders,
+using 19.61 and 15.49 more CPU seconds across threads. Keep just the
+per-case comparison of other sites on the existing workers. Leave the
+shared recording, classification, sorting and assertions alone. The
+576 s job included four runs and is not a single Gate sample.
+
+## What goes into the whole-job comparison
+
+The selected changes are the part 1 site comparisons, module repair
+pairs in part 2, reuse of identical scripted objects in parts 2–4,
+and starting independent work before the reverse walk's first receipt
+access. Use the current group inventory, assignment, cold profiles,
+setup and budgets. Take the time of each job on a fresh runner through
+result collection. Match CPU and image where possible and report the
+limits of unmatched comparisons. Keep CPU seconds distinct from elapsed
+runner occupancy. The focused runs cannot settle any whole-round target.
+
+The stage trials through `bd9247bc3` precede two changes now included
+in `fc5467098`. Main at `8bc85a920` includes the [sanitizer work](merge-rounds.md),
+with a Rust build overlapping LLVM installation and parallel sanitizer
+cases. Keep it on both sides. The preceding `66a37afba` changed the
+checker, added a repair pair and added 35 manifest cases. At this merge
+the manifest has 719 accepts, 1,682 rejects and 875 runs, so the two
+walks should report 6,552 checks. This is an inventory prediction.
+Recompute the expected order from the pinned manifest and compare
+both arms' actual counters at both boundaries. Do not assert the old
+6,482 checks or the old reuse totals on new sources.
+
+Follow the [same-source round method](merge-rounds.md#comparison-and-criteria)
+with the current production workflows. Fix the revision, fixtures and
+new regression tests in both arms. Restore only the execution changes
+under study in the control after scope selection. Keep the Rust test
+list identical, since adding an ordinary test can move later names
+between parts. Include every selected job and the real preparation and
+result steps. The Gate now verifies the merged archive by ID and digest.
+Batch dispatches validate their base and record the attempt. A trial
+push does not establish that a real batch dispatch has a valid receipt.
+Check that separately with the scope and result tests and the engine's
+pre-merge run. Publish the per-job timestamps, stage costs and all
+misses, including those outside the four unit parts and receipts.
