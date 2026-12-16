@@ -87,6 +87,63 @@ def findsPrelude (name : String) (c : DeclClass) : Bool :=
 #guard findsPrelude "Box" .structCtor && findsPrelude "True" .enumVariant
 #guard findsPrelude "Eq" .builtinBound && findsPrelude "Run" .nominalType
 
+-- Keep the enum, alias, const name and declared type fixed. Only the
+-- spelling of the initializer changes between Signal::Ready() and Chosen().
+def signalItem (viaAlias : Bool) : DeclView :=
+  constItem "selected" (tyN "Signal")
+    [if viaAlias then .construct (here "Chosen") [] none []
+     else .construct (here "Signal") [] (some "Ready") []] (mainAt 50 95)
+
+def signalProgram (viaAlias : Bool) : Program :=
+  moduleProgram [[]] [rootMain, rootIface, graphFile] { rows := [row [] []] }
+    [(rootIface, {}), (rootMain, { items := [
+      pathAlias "Chosen" true ["Signal", "Ready"] rootMain 0 26,
+      .decl { kind := .enum, name := "Signal", variants := ["Ready"], site := mainAt 27 49 },
+      .decl (signalItem viaAlias)] })]
+
+def signalScope (l3 : L3Params) (viaAlias : Bool) : NameScope :=
+  NameScope.of fixtureParams l3 (signalProgram viaAlias) rootMod rootMain (signalItem viaAlias)
+
+def onlyReady (l3 : L3Params) : Bool :=
+  match moduleCandidates (signalScope l3 true) .constructor "Chosen" with
+  | [.target (.variant (.decl m "Signal") _ "Ready") .enumVariant] => m == rootMod
+  | _ => false
+
+def signalCallee (l3 : L3Params) (viaAlias : Bool) : Option CalleeIs :=
+  let sc := signalScope l3 viaAlias
+  let cx := TCtx.of sc (Inventory.ofProgram fixtureParams l3 sc.p)
+  match sc.d.initializerCalls with
+  | [c] => (Id.run ((Kernel.resolveCallee cx none c).run {})).1
+  | _ => none
+
+def constructsReady (l3 : L3Params) (viaAlias : Bool) : Bool :=
+  match signalCallee l3 viaAlias with
+  | some (.construct (.program m "Signal") (some "Ready")) => m == rootMod
+  | _ => false
+
+def unownedChosen : L3Params :=
+  { l3Fixture with prelExtra := ("Chosen", .enumVariant) :: l3Fixture.prelExtra }
+
+#guard clean fixtureParams l3Fixture (signalProgram false)
+#guard constructsReady l3Fixture false
+#guard onlyReady l3Fixture
+#guard onlyReady unownedChosen
+#guard constructsReady l3Fixture true
+#guard constructsReady unownedChosen true
+#guard clean fixtureParams l3Fixture (signalProgram true)
+#eval [l3Fixture, unownedChosen].map fun l3 =>
+  ((signalScope l3 true).d.initializerCalls.length, (signalCallee l3 true).isNone,
+    (reports fixtureParams l3 (signalProgram true)).map fun rs => rs.map fun x => x.2.rule)
+
+-- The fixture already declares Box as a struct constructor.
+#guard
+  let l3 := { l3Fixture with prelExtra :=
+    ("Box", .structCtor) :: ("Box", .enumVariant) :: l3Fixture.prelExtra }
+  let sc := NameScope.of fixtureParams l3 boxProgram rootMod rootMain boxBinding
+  match moduleCandidates sc .constructor "Box" with
+  | [.target (.prelude "Box" .typeName) .structCtor] => true
+  | _ => false
+
 def dataPath : Path := pkgP ["data", "Shape"]
 def useSite : Site := mainAt 12 28
 def dataBinding : DeclView :=
