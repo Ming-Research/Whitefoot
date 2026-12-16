@@ -233,8 +233,10 @@ passing on each (results 3 and 7), and merge with it.
 
 ### How the proof divides
 
-`executionsAgree` is instantiated with a machine for a state and a strand for
-a label. A step (`step`) is a step of the strand that the inputs allow, that
+`executionsAgree` is instantiated with a machine for a state and a source for
+a label: a strand, or one of the host's steps, the production of a strand's
+outcome or the termination, which part L6 added to the machine (`StepSource`). A
+step (`step`) is a step of the source that the inputs allow, that
 leaves the execution not ended and that the orders still cover; a step that
 ends the execution (`halt`) is one that the orders still cover; two machines
 are equivalent (`eqv`) when they hold the same value at each root, the same
@@ -242,7 +244,9 @@ activations, objects and strands whatever the order of their lists, the same
 counts and end, the same external history and the same events of each strand
 (`Machine.Same`, which `same` of the fixture tests); a machine is good when an execution with every
 order open reaches it and the code's executions are safe; `ev` is
-`strandEvents`, `out` is `observable` and `comp` is `CompletedIn`. Each field
+`sourceEvents`, a strand's own events (`strandEvents`) and none for the
+host's steps, whose events the external history holds; `out` is `observable`
+and `comp` is `SourceCompleted`, which only a strand that completed is. Each field
 is then a lemma on the machine. `proof/Whitefoot/Determinism.lean` makes this
 instantiation (`innerStep`, `endStep`, `Machine.Same`, `Good`), and the last
 column names the statement of the library each field became, or the theorem
@@ -258,7 +262,7 @@ there that proves it:
 | `oneEnd` | one strand at most can end the execution | both ends would take the same place of the order of host effects | `OneEndInTurn` |
 | `exclusive` | a strand's next step ends the execution or does not | the step function | proved, `innerStep_of_endStep` |
 | `evStep`, `evHalt` | a step adds events to its own strand only | every event carries the strand whose step made it | `EventsStayWithTheirStrand` |
-| `compStops`, `compStep`, `compHalt` | a completed strand takes no step and stays completed | the step function | `compStops` proved, `stepBy_completed`; `compStep` and `compHalt`, `CompletedStays` |
+| `compStops`, `compStep`, `compHalt` | a completed strand takes no step and stays completed | the step function | `compStops` proved, `stepAt_completed`; `compStep` and `compHalt`, `CompletedStays` |
 
 Two statements of the library are no field. `OrdersStayCovered` lets an
 execution whose end the orders cover be read as a path of these steps, each

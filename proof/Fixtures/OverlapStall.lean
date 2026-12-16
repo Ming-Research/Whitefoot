@@ -63,6 +63,19 @@ def detectsReturn (e : Env) : Bool :=
     | .stop .exhausted, .next .. => true
     | _, _ => false
 
+/-- The choice that takes the site, the host terminating after no host
+effect with status 7. -/
+def stallHostEnds : Env :=
+  { overlapTaken with inputs := { termination := some (0, .owned (exitStatusValue 7)) } }
+
+-- The host may terminate the variant at any step, a member running among
+-- them [HOST-2]: some prefix the host ended has an end and a taken member not
+-- completed, so `OverlapStallRunsOn` takes a prefix the host has not
+-- terminated.
+#guard anyWithin overlapStallCode stallHostEnds.unordered
+  (fun m => m.endedByHost && m.ended == some (.owned (exitStatusValue 7)) && !membersCompleteTest m) 20
+  (Machine.start overlapStallCode)
+
 #standard_axioms_only Kernel.stepsIgnoreTraceAndCounts Kernel.stepBy_forget
   Kernel.closes_reaches Kernel.overlapStallSites_derived Kernel.overlapStallRunsOn
   Kernel.overlapStallHostHistory Kernel.overlapStallLaterMemberRuns
