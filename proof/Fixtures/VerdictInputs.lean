@@ -27,7 +27,13 @@ def atUse (pr : Params) (l3 : L3Params) (p : Program) (s : Site) : List String :
   | some rs => rs.filterMap fun (stage, r) =>
     if r.site == s then some (if stage == .resolution then r.rule else "unexpected stage") else none
 
-def ghostParams : Params := { fixtureParams with prel := ("Ghost", .typeName) :: fixtureParams.prel }
+-- PRE-1 fixes both inputs. Varying the toolchain can no longer advertise
+-- Ghost as a nominal, add an interface to Box or reserve Fresh as a type.
+-- Keep the field, binding and conflict checks below on the actual inventory.
+example (pr : Params) (l3 : L3Params) (name : String) :
+    pr.prel = Prelude.moduleNames ∧ l3.prelExtra = l3Fixture.prelExtra ∧
+    prelClasses pr l3 name = prelClasses fixtureParams l3Fixture name := by
+  exact ⟨rfl, rfl, rfl⟩
 
 def fieldProgram (n : String) : Program :=
   bundleProgram rootMain { items := [.decl {
@@ -47,10 +53,8 @@ def inInventory (pr : Params) (n : String) : Bool :=
 
 #guard clean fixtureParams l3Fixture (fieldProgram "Bool")
 #guard namesField fixtureParams "Bool" && inInventory fixtureParams "Bool"
-#guard (atUse ghostParams l3Fixture (fieldProgram "Ghost") (mainAt 16 28)).contains "TYPE-5"
-#guard !namesField ghostParams "Ghost" && !inInventory ghostParams "Ghost"
-
-def boxExtra : L3Params := { l3Fixture with prelExtra := ("Box", .interface) :: l3Fixture.prelExtra }
+#guard (atUse fixtureParams l3Fixture (fieldProgram "Ghost") (mainAt 16 28)).contains "TYPE-5"
+#guard !namesField fixtureParams "Ghost" && !inInventory fixtureParams "Ghost"
 
 def boxBinding : DeclView := bindingView "B" "Box" [] [] (mainAt 0 18)
 
@@ -64,16 +68,14 @@ def bindingTarget (l3 : L3Params) (p : Program) (d : DeclView) (q : Path) : Bool
   | _ => false
 
 #guard atUse fixtureParams l3Fixture boxProgram boxBinding.site == ["FN-3"]
-#guard atUse fixtureParams boxExtra boxProgram boxBinding.site == ["FN-3"]
-#guard !bindingTarget boxExtra boxProgram boxBinding (here "Box")
-
+#guard !(prelClasses fixtureParams l3Fixture "Box").contains .interface
 #guard !bindingTarget l3Fixture boxProgram boxBinding (here "Box")
 
--- A purported extra type cannot reserve a spelling in the inventory.
-def freshExtra : L3Params := { l3Fixture with prelExtra := ("Fresh", .nominalType) :: l3Fixture.prelExtra }
-
-#guard (preludeConflicts fixtureParams freshExtra "Fresh" [.nominalType]).isEmpty
-#guard !(preludeConflicts fixtureParams freshExtra "Bool" [.nominalType]).isEmpty
+-- Only constructors and bounds enter independently of module lookup.
+#guard l3Fixture.prelExtra.all fun x =>
+  x.2.domain == .constructor || x.2.domain == .builtinBound
+#guard (preludeConflicts fixtureParams l3Fixture "Fresh" [.nominalType]).isEmpty
+#guard !(preludeConflicts fixtureParams l3Fixture "Bool" [.nominalType]).isEmpty
 
 def findsPrelude (name : String) (c : DeclClass) : Bool :=
   let sc := NameScope.of fixtureParams l3Fixture boxProgram rootMod rootMain boxBinding
