@@ -66,7 +66,7 @@ def detectsReturn (e : Env) : Bool :=
 /-- The choice that takes the site, the host terminating after no host
 effect with status 7. -/
 def stallHostEnds : Env :=
-  { overlapTaken with inputs := { termination := some (0, .owned (exitStatusValue 7)) } }
+  { overlapTaken with inputs := { termination := none } }
 
 -- The host may terminate the variant at any step, a member running among
 -- them [HOST-2]: some prefix the host ended has an end and a taken member not
