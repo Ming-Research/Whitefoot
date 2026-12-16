@@ -88,6 +88,11 @@ L3 has one interface, 21 pieces in `proof/Whitefoot/TypeProof/` using concurrent
 L3's `ModulesPass` requires the raw module verdict and evidence that source records have no prefilled typing results, list each qualified use in its own file and contain complete token streams.
 - rejected: an agent proposed proving the syntax projection before stating the module result on its output; the architect rejected it for the owner, because every typing proof that reads the result would wait for the projection across chapters.
 
+### decision lean-source-format-composes-from-items
+The Lean source format proof composes item readers' local obligations over derived files separately from the readers and their integration with execution and conformance.
+- rejected: an agent proposed leaving the conversion to the full conformance work and proving its format afterwards; the architect rejected it for the owner, because a missing field found during the proof could force changes to the conversion and the chapters already using it.
+- rejected: an agent proposed implementing the shared representation, all readers and the proof together; the architect rejected it for the owner, because every part would wait for the slowest proof and one review would span several chapters.
+
 ### decision lean-type-checks-erase-typing-results
 Chapter 6 erases derived calls, types and access uses before judging each module, while chapter 5 checks access on the typed records.
 - rejected: an agent proposed proving each lookup, typing operation and check independent of the added results; the architect rejected it for the owner, because avoiding a pass over the records would require maintaining those proofs through every change to the readers.
