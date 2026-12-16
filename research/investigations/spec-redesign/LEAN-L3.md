@@ -1248,7 +1248,17 @@ a type name (GRAM-5). A literal suffix in an atom or match arm must fit
 FORM-5, which permits a single generic name on an identity literal.
 A const initializer consumes one complete value, counting list elements
 and construction fields and checking numeric token shapes.
+CONST-1 takes both terms as single names or numbers and the operator
+and mode from GRAM-5's `infix_op`. CONST-2 takes a single IDENT for
+a name. GRAM-4 gives a destructuring target no argument list.
 These checks need neither a successful lookup nor an inferred type.
+
+GRAM-2 gives generic lists to functions, structs, enums and interfaces.
+In `Fixtures/VerdictInputs.lean`, `boxedBinding` puts a parameter `T`
+on the record for a binding of `I<T>`. Expansion of `Box<B>` then
+carries that parameter into a field of the nongeneric `Holder`. The
+source condition excludes the binding header itself. The concrete
+binding of `I<u8>` supplies `Box<u8>` in the same field.
 
 The join in 4a specializes the three statements to the same source,
 inventory and verdict. Part 4b supplies module and per-declaration reports,

@@ -1,5 +1,6 @@
 import Whitefoot.Chapter6
 import Whitefoot.Modules.Statements
+import Whitefoot.Terminals
 
 /-! # Domains of the chapter 6 statements
 
@@ -126,13 +127,35 @@ def paths (f : FileId) (r : RecordView) (d : DeclView) : Bool :=
       | _ => true
     | _ => true
 
-/-- Token shape, independently of what the name denotes. -/
+/-- One complete name token. The lexer may skip trivia, so require the
+token itself to account for the whole spelling in the record. -/
+def token (roles : List Terminal) (s : String) : Bool :=
+  match formSegment 0 (bytesOf s) with
+  | .ok [t] => t.text == s && roles.any (satisfies t)
+  | _ => false
+
+/-- A path ends in an identifier or a type name. An operation token
+stands alone in callee position [GRAM-5]. -/
 def pathShape (q : Modules.Path) : Bool :=
-  (q.root != .here || q.single?.isSome) && !q.comps.isEmpty &&
-    q.comps.all (fun x => !x.isEmpty) && q.comps.dropLast.all (fun x => !Modules.isTypeId x)
+  match q.root with
+  | .here => q.single?.any (token [.ident, .typeid, .opname])
+  | root =>
+    (match root with | .ident s => token [.ident] s | _ => true) &&
+    q.comps.dropLast.all (token [.ident]) && q.comps.getLast?.any (token [.ident, .typeid])
 
 def typePath (q : Modules.Path) : Bool :=
   pathShape q && Modules.isTypeId (q.comps.getLast?.getD "")
+
+def constTerm : Modules.CTerm → Bool
+  | .num _ => true
+  | .name s => token [.ident] s
+
+/-- CONST-1 stores the operator and its mode separately. The single
+operator character and mode together must spell a GRAM-5 infix_op. -/
+def constArgument (c : Modules.ConstW) : Bool :=
+  constTerm c.left && c.op.all fun (op, mode, right) =>
+    op.length == 1 && (production? "infix_op").any (fun p => p.rhs.atoms.contains (op ++ mode)) &&
+    constTerm right
 
 /-- The number of argument positions left in the prefix stream. A child
 is always a GRAM-3 targ. No child can start a reference parameter. -/
@@ -144,7 +167,7 @@ def arguments : Nat → TyW → Bool
     | .prim kw => (primTy kw).isSome && arguments n ts
     | .name q k => typePath q && arguments (n + k) ts
     | .fnArg q k => pathShape q && arguments (n + k) ts
-    | .const _ => arguments n ts
+    | .const c => constArgument c && arguments n ts
     | .run => false
 termination_by _ ts => ts.length
 
@@ -187,36 +210,45 @@ def values : Nat → List CVTok → Bool
     match t with
     | .list k => k != 0 && values (n + k) ts
     | .construct q xs v fields =>
-      typePath q && v.all Modules.isTypeId && items xs && values (n + fields.length) ts
+      typePath q && v.all (token [.typeid]) && fields.all (token [.ident]) &&
+      items xs && values (n + fields.length) ts
     | .num i suffix => (numericShape s!"{i}_{suffix}").isSome && values n ts
     | .float text suffix =>
       match numericShape s!"{text}_{suffix}" with
       | some (.float ..) => values n ts
       | _ => false
-    | _ => values n ts
+    | .ident s => token [.ident] s && values n ts
+    | .unitLit | .str _ => values n ts
 termination_by _ ts => ts.length
 
+/-- GRAM-2 gives a generic list to exactly these declaration forms.
+A binding's arguments are read in a scope with no generic parameters. -/
+def genericHeader (d : DeclView) : Bool :=
+  match d.kind with
+  | .binding | .constDecl => d.header.generics.isEmpty
+  | .func | .struct | .enum | .interface =>
+    d.header.generics.all fun g =>
+      (g.kind != "const" || typeTokens g.ty) &&
+      g.fnSig.all (fun s => signature s.params s.results) && g.group.all typePath
+
 def shape (d : DeclView) : Bool :=
-  let sig := fun (s : FnSigW) => signature s.params s.results
-  signature d.header.params d.header.results &&
-  d.header.generics.all (fun g =>
-    (g.kind != "const" || typeTokens g.ty) && g.fnSig.all sig && g.group.all typePath) &&
-  d.members.all (fun m => sig m.sig) &&
+  genericHeader d && signature d.header.params d.header.results &&
+  d.members.all (fun m => signature m.sig.params m.sig.results) &&
   d.fields.all (fun f => typeTokens f.ty) &&
   (if d.kind == .constDecl then typeTokens d.constTy && values 1 d.cvalue
    else d.constTy.isEmpty && d.cvalue.isEmpty) &&
   (d.bindsTo.isSome == (d.kind == .binding)) &&
   d.bindsTo.all (fun (q, xs) => typePath q && items xs) &&
-  d.entries.all (fun e => pathShape e.fn && items e.targs) &&
+  d.entries.all (fun e => token [.ident] e.member && pathShape e.fn && items e.targs) &&
   d.writtenCalls.all (fun (_, c) =>
     (if c.bare.isEmpty && c.member.isNone then pathShape c.callee else typePath c.callee) &&
-    items c.bare && items c.targs) &&
+    c.member.all (token [.ident, .typeid]) && items c.bare && items c.targs) &&
   d.stmts.all fun s =>
     (s.exprs.flatMap Modules.ExprW.atoms).all (fun
       | .lit text suffix _ => literal text suffix
       | _ => true) &&
     match s.kind with
-    | .letDestr q xs _ _ _ _ => typePath q && items xs
+    | .letDestr q xs _ _ _ _ => typePath q && xs.isEmpty
     | .matchS _ arms => arms.all fun a => match a.head with
       | .lit text suffix => literal text suffix
       | _ => true
