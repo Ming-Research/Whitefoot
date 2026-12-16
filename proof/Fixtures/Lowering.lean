@@ -754,8 +754,8 @@ abbrev KeepsTest := Store → String → Access → RowSelection T → Bool
 accesses of the row a frame `f` of strand `st` runs at machine `m`, each read
 from `execRow` of the row's prefixes (`rowAccesses`), each reference variable
 valid after its node
-judged by the definitions the statements read (`selectedIn` for
-`RowSelected`, `rowHoles`, and `keepsAccess` for `RowAccess.Keeps`, unless
+judged by the definitions the statements read (`selectedIn` and the
+physical type checks for `RowSelected`, `rowHoles`, and `keepsAccess` for `RowAccess.Keeps`, unless
 `keeps` gives another test): `RowLastBinding` where none of its locations
 selects what the access whose records hold its last binding leaves; and, at
 each access after that, or from the row's start where the row does not bind
@@ -787,7 +787,8 @@ def rowFindings (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
           | .refBind r _ _ => r == root
           | .access .. => false
         let selected := fun (s : Store) (es : List RowEvent) (w : RowSelection T) =>
-          selectedIn cells val s (m.afterRow st.id s es).trace (rootTy s) b f.act holes h w
+          selectedIn cells val s (m.afterRow st.id s es).trace (rootTy s) b f.act holes h w &&
+            w.held.qualified cells s (rootTy s) b h.name && w.loc.knownTyped cells val s (rootTy s) f.act
         let selections := fun (s : Store) (es : List RowEvent) =>
           match s.root? root with
           | some held =>
@@ -817,8 +818,8 @@ def rowFindings (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
     | _, _ => []
 
 /-- The checks at a frame about to take a step: that it realizes its node
-(a step that makes its node's accesses and control and does not realize it
-is reported with what it leaves), that it meets the step premises of
+(report the first failing clause among its actions, what it leaves and
+the sources it forms), that it meets the step premises of
 `ReleasedExactlyOnce` (`premiseFindings`), that the strand's frames agree with the
 analysis (`FramesAgree`, `stackChecks`), that after its row's events the
 frame agrees with the state after its node, but at the place its control
@@ -838,14 +839,20 @@ def frameChecks (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
     let an := analyzeBody cells (L.pr fn) b
     let res := execRow st.reach (L.rowAt (fn, j) f.act) m.store []
     let realized := stepRealizes cells (valOf vals f.act) L.prog (fun p => some p) L.pr fn j m.store f.act
-      (rowStoreBefore L m st f) res
+      (rowStoreBefore L m st f) st.frames res
     let here := s!"function {fn} node {j}"
-    let acts : Bool :=
+    let unrealized : List Finding :=
+      if realized then [] else
       match nodeAt? cells L.prog L.pr fn j, res with
       | some (c, st0, node), .ok store evs ctl =>
-        stepActs c fn L.prog (fun p => some p) (valOf vals f.act) m.store f.act (rowStoreBefore L m st f) st0 node
-          store evs ctl
-      | _, _ => false
+        let val := valOf vals f.act
+        let before := rowStoreBefore L m st f
+        let reason :=
+          if !stepActs c fn L.prog some st.frames val m.store f.act before st0 node store evs ctl then here
+          else if !stepLeaves c L.prog val m.store f.act before st0 node store evs ctl then s!"{here}: what it leaves"
+          else s!"{here}: what it forms"
+        [("realizes", reason)]
+      | _, _ => [("realizes", here)]
     let transfers := ((b.nodes[j]?).map Node.transfers).getD false
     let afterRow : List Finding :=
       match res, (an.pass.outs[j]?).bind id with
@@ -871,7 +878,7 @@ def frameChecks (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
       | _ => true
     let r1 : List Finding :=
       (if grounded then [] else [("ApartGround", here)]) ++
-      (if realized then [] else [("realizes", if acts then s!"{here}: what it leaves" else here)]) ++ joins ++
+      unrealized ++ joins ++
         lostOwners f.act here res ++ premiseFindings cells L m f here res ++
         stackChecksWith cells L vals m st.frames st.frames [] (pendingPlaces st.pending) none ++ afterRow ++ rows
     match (an.pass.ins[j]?).bind id with
@@ -943,15 +950,20 @@ def valWith (vals : Vals) (act : ActId) (asg : List (Sym × Nat)) (s : Sym) : Na
 /-- The first values below 5 of the header identities of one of reference
 variable `g`'s locations under which it selects what the variable holds in
 the machine's store, if any: a search for a valuation that makes the
-variable's description select it (`holderSelected`). -/
-def selectingAsg (cells : TypeCells T) (m : Machine Pt) (vals : Vals) (act : ActId) (g : Holder T) :
+variable's description select it (`holderSelected`). With declared root
+types the same location must also pass `holderLocated`. -/
+def selectingAsg (cells : TypeCells T) (m : Machine Pt) (vals : Vals) (act : ActId) (g : Holder T)
+    (rt : Option (Root → Option T)) :
     Option (List (Sym × Nat)) :=
   match m.store.root? (.binding act g.name) with
   | some held =>
     match held.targets with
     | some ts =>
       let tries := g.targets.flatMap fun l => (assignments 5 (headerSyms l).eraseDups).map fun asg => (l, asg)
-      (tries.find? fun (l, asg) => locHolds cells (valWith vals act asg) m.store act l ts held.base).map (·.2)
+      (tries.find? fun (l, asg) =>
+        let v := valWith vals act asg
+        locHolds cells v m.store act l ts held.base &&
+          rt.all fun ty => l.knownTyped cells v m.store ty act).map (·.2)
     | none => none
   | none => none
 
@@ -966,9 +978,10 @@ def entryAt (cells : TypeCells T) (L : Lowered) (fn k : Nat) : Option (AState T 
 for each reference variable the loop may rebind that the state on entry holds
 valid and whose description does not select what it holds under the values
 so far, the first values a search finds under which one of its locations does
-(`selectingAsg`), if any. A description that selects what its variable holds
-keeps its values. -/
-def arriveSyms (cells : TypeCells T) (L : Lowered) (m : Machine Pt) (vals : Vals) (act : ActId) (fn k : Nat) :
+(`selectingAsg`), if any. Prefer a qualified path when one exists.
+The frame agreement check also covers paths without layout evidence. -/
+def arriveSyms (cells : TypeCells T) (L : Lowered) (m : Machine Pt) (vals : Vals)
+    (rt : Root → Option T) (act : ActId) (fn k : Nat) :
     Vals :=
   match L.prog[fn]? with
   | none => vals
@@ -979,8 +992,10 @@ def arriveSyms (cells : TypeCells T) (L : Lowered) (m : Machine Pt) (vals : Vals
     | none => vals
     | some a =>
       a.holders.foldl (fun vs g =>
-        if g.invalid.isSome || !rb.contains g.name || holderSelected cells (valOf vs act) m.store act g then vs else
-        match selectingAsg cells m vs act g with
+        if g.invalid.isSome || !rb.contains g.name || holderLocated cells (valOf vs act) m.store rt act g then vs else
+        let asg := selectingAsg cells m vs act g (some rt)
+        match asg.orElse (fun _ =>
+            if holderSelected cells (valOf vs act) m.store act g then none else selectingAsg cells m vs act g none) with
         | some asg => asg.foldl (fun vs (s, v) => ((act, s), v) :: vs.filter (·.1 != (act, s))) vs
         | none => vs) vals
 
@@ -990,7 +1005,8 @@ under which the descriptions of the variables the loop may rebind select what
 they hold (`arriveSyms`). -/
 def stepVals (L : Lowered) (m : Machine Pt) (vals : Vals) (cells : TypeCells T := OwnFixture.cells) : Vals :=
   m.strands.foldl (fun vs st =>
-    let vs := st.frames.foldl (fun vs f => arriveSyms cells L m vs f.act f.point.1 f.point.2) vs
+    let rt := stackRootTy L.prog some st.frames m.store
+    let vs := st.frames.foldl (fun vs f => arriveSyms cells L m vs rt f.act f.point.1 f.point.2) vs
     match st.mode, st.pending, st.frames with
     | .run, [], f :: _ => readSyms L m vs f.act f.point.1 f.point.2
     | _, _, _ => vs) vals
@@ -1014,7 +1030,8 @@ the loop may not rebind, report each changed symbol in its locations,
 including cover suffixes. For one it may rebind, report a description that
 does not select what it holds under `now` though it does under values a
 search finds (`selectingAsg`). -/
-def carriedMoved (cells : TypeCells T) (L : Lowered) (m : Machine Pt) (before now : Vals) (f : Frame Pt)
+def carriedMoved (cells : TypeCells T) (L : Lowered) (m : Machine Pt) (before now : Vals)
+    (rt : Root → Option T) (f : Frame Pt)
     (here : String) : List Finding :=
   match entryAt cells L f.point.1 f.point.2 with
   | none => []
@@ -1025,8 +1042,11 @@ def carriedMoved (cells : TypeCells T) (L : Lowered) (m : Machine Pt) (before no
     (kept.filterMap fun i =>
       if valOf now f.act i == valOf before f.act i then none else some ("CapturesKept", s!"{here}: symbol {i}")) ++
     a.holders.filterMap fun g =>
-      if g.invalid.isNone && rb.contains g.name && !holderSelected cells (valOf now f.act) m.store f.act g &&
-          (selectingAsg cells m now f.act g).isSome then
+      let v := valOf now f.act
+      if g.invalid.isSome || !rb.contains g.name then none
+      else if !holderLocated cells v m.store rt f.act g && (selectingAsg cells m now f.act g (some rt)).isSome then
+        some ("CapturesKept", s!"{here}: {g.name} misses its storage type")
+      else if !holderSelected cells v m.store f.act g && (selectingAsg cells m now f.act g none).isSome then
         some ("CapturesKept", s!"{here}: {g.name} selects nothing")
       else none
 
@@ -1046,11 +1066,11 @@ def capturesMoved (L : Lowered) (m : Machine Pt) (before now : Vals) (acts : Lis
     | [] => []
     | f :: waiting =>
       (if acts.contains f.act then
-        carriedMoved cells L m before now f s!"function {f.point.1} node {f.point.2}"
+        carriedMoved cells L m before now (stackRootTy L.prog some st.frames m.store) f s!"function {f.point.1} node {f.point.2}"
       else []) ++
       waiting.flatMap fun g =>
         if firsts.contains g.act then
-          carriedMoved cells L m before now g s!"function {g.point.1} node {g.point.2}, waiting"
+          carriedMoved cells L m before now (stackRootTy L.prog some st.frames m.store) g s!"function {g.point.1} node {g.point.2}, waiting"
         else
           now.filterMap fun ((a, i), v) =>
             if a == g.act && valOf before a i != v then
