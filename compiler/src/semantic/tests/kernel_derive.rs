@@ -123,6 +123,46 @@ fn the_first_concurrent_program_refutes_a_zero_trip_loop() {
     }
 }
 
+#[test]
+fn the_first_concurrent_program_has_its_guard_at_atomic_body_entry() {
+    use crate::semantic::kernel::sources::{branches, derivation::TypeRanges};
+
+    let source = include_bytes!("../../../../tests/programs/bound_context_block_end.wf");
+    let recording = Recording::keeping(&["wait_until_set"]);
+    with_semantics(source, |outcome| {
+        assert!(matches!(outcome, super::SemanticOutcome::Complete(_)), "{outcome:?}");
+    });
+    let (_, forms) = recording.finish();
+    let [kept] = forms.as_slice() else {
+        panic!("one analysis form for the waiting context");
+    };
+    let (before, guard) = kept
+        .form
+        .blocks
+        .iter()
+        .enumerate()
+        .find_map(|(block, body)| {
+            body.instructions.iter().enumerate().find_map(|(index, instruction)| {
+                let IrInstruction::Analysis(IrAnalysisInstruction::Await { guard }) = instruction else {
+                    return None;
+                };
+                Some((Point::at(block, index).expect("the guard's point"), *guard))
+            })
+        })
+        .expect("the program has an atomic guard");
+    let mut state = kept.state().expect("the state forms");
+    let mut sources = TypeRanges { outcome: Outcome::Open { undecided: Vec::new() } };
+    kept.sources(&mut state, &mut sources).expect("the fact sources run");
+    let guard = state.class(guard).expect("the guard has a value");
+    let facts = branches::truth(&mut state, guard, true).expect("the guard forms a relation");
+    let [Fact::Relation(condition)] = facts.as_slice() else {
+        panic!("one condition for the guard: {facts:?}");
+    };
+    let after = Point { index: before.index + 1, ..before };
+    assert_ne!(judge(&mut state, before, condition).expect("entry query").outcome, Outcome::Proved);
+    assert_eq!(judge(&mut state, after, condition).expect("body query").outcome, Outcome::Proved);
+}
+
 /// Runs `run` on the state of the function `name` of `items`, once for each
 /// of its local invariants, with the invariant's point, name and relation
 /// over the state's values.
