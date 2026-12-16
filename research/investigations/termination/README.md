@@ -246,8 +246,8 @@ primitives do finite ordinary work, resources remain available and no
 context ends the process. The entry and all its synchronous and
 spawned callees are unmarked. Their ordinary loops decrease, and every
 recursive transfer decreases in its component. All outgoing calls to
-different components decrease in the
-acyclic component order. By well-founded induction on those orders,
+different components decrease in the acyclic component order.
+By well-founded induction on those orders,
 each required callee at that entry finishes. In one activation, follow
 its finite control structure. For a measured loop, induct on the
 header rank for the continuation of that loop, and use the same
@@ -370,20 +370,21 @@ Ownership is modeled as a finite tree with a checked relation to its
 selected parts. Its correspondence to every Whitefoot storage operation,
 the modular evidence interface, and C and D are paper arguments.
 
-The [Lean CI run](https://github.com/Ming-Research/Whitefoot/actions/runs/49783509789)
-on `f0b40d7a9486c52a912d646efcdd78ee28d0154c` checked the model with
+The [Lean CI run](https://github.com/Ming-Research/Whitefoot/actions/runs/49786578517)
+on `f5334548bcbe06db550a7e2f1f87c3662dc09b85` checked the model with
 `perl ../.github/run-check.pl proof-build lean TerminationProbe.lean` from
-`proof/`, using Lean 4.35.0 and a byte-identical copy of the research model. Lean
-reported only `propext` and `Quot.sound` for the five printed results.
+`proof/`, using Lean 4.35.0 and a byte-identical copy of the research model.
+Lean reported only `propext` and `Quot.sound` for the five printed results.
 The recursive call and wait-free loop both use the rank of `256 + n`
 for an unsigned 8-bit operand `n`. Their decrease goes through
 `ImageTuple.Lex.componentRanked` before A or B applies `componentOrder_wf`.
 Replacing the decrement with the unchanged operand makes Lean fail at
-the strict decrease obligation. Four other modified copies failed after
+the strict decrease obligation. Five other modified copies failed after
 allowing marked calls in atomic regions, ignoring a failing cyclic
-decrease, accepting an ungrounded mark, or letting a mark excuse a
-failed written measure. The positive controls cover a resolved host
-wait and join and two entries of the same inner loop with fresh ranks.
+decrease, accepting an ungrounded mark, letting a mark excuse a failed
+written measure, or accepting the shifted callback measure. The positive
+controls cover a resolved host wait and join, a false guard followed by
+success, and two entries of the same inner loop with fresh ranks.
 
 ## Runnable examples
 
