@@ -131,8 +131,11 @@ private def swapFault : Rejection :=
 #guard exchangeReports false slotsU64 == some []
 #guard exchangeReports true (Ty.prelude "ConcurrentHashMap" [Ty.u8]) == some []
 
--- This compares the two readers even if both miss the exchange. The
--- independent instance assertion belongs with functionQuestions (#1272).
+-- Both readers can miss the same operand. Check the instance against
+-- the concrete swap diagnostic independently of their agreement.
+#guard exchangeReports true slotsU64 != some []
+#guard exchangeReports true slotsU64 == some [swapFault]
+
 #guard
   let k : Inst := ⟨.decl bundleModule "exchange", [slotsU64.toTyRef 0], []⟩
   agrees (exchangeProgram true) ⟨k.fn, [.nominal (.prelude "Slots") [.int 64 false]]⟩ k
