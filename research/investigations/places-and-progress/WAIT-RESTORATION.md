@@ -12,7 +12,7 @@ starter to give a duty to a child at start (#1217 §5 1a).
 [`Safe4`](../../../proof/Whitefoot/WaitRestoration.lean) is a Lean proposition.
 It asks that, after the candidate judgment passes and its source view agrees
 with L12, every machine reachable from `Machine.start` under `env.unordered`
-fails `AllWait`. `Reach` here is the finite-step relation `Reaches`. Opening
+by the finite-step relation `Reaches` fails `AllWait`. Opening
 the effect orders and disabling exhaustion follows the existing definition
 of `Env.unordered`. Host result values, overlap selection and host termination
 remain environmental inputs. Ordinary model safety is a separate premise.
@@ -43,6 +43,10 @@ or `u8` states. The candidate readings give the watched state a declared
 state type. The declarations and signature obligations are supplied for the
 comparison. They are not current source verdicts. The local row checks are
 evidence for the comparison, not a derivation of the complete source view.
+The first-case state fixture's `firstCaseDerives` stand-in checks integer
+constant comparisons. It supplies the counted header's endpoint facts,
+while the candidate's discharge of the zero-iteration edge is still a
+source-judgment obligation.
 
 | Premise | First concurrent case | Relay | Early join |
 | --- | --- | --- | --- |
@@ -80,6 +84,15 @@ place path is still needed.
   [the relay evidence](FIRST-CASE.md#the-relay-program-what-the-probe-gave).
 
 ## Correspondence still to prove
+
+The source agreement links the reachable rows to the marked exits, the
+guards to their evaluated tests, and substituted duties to the handles in
+the call's activations. It requires a shared-state change to be accounted
+for at creation or at an atomic exit, or to keep the declared conditions
+when it happens outside a hold. A supplied implementation with an unheld
+change therefore needs preservation evidence from its shared effects.
+The comparisons give local evidence for these premises. A general source
+adapter establishing them remains open.
 
 `AllWait` uses `Final`, which checks both strand steps and eligible host
 steps. The predicate requires an unended machine with a nonempty set of
