@@ -203,9 +203,11 @@ has two choices where the worked example has eight.
 
 ### Values that stand in for later parts
 
-Each is a field of `firstCaseParams` or `firstCaseTyping`. Once its part
-exists, the value that part gives must be shown equal to this one at the
-points listed.
+For each remaining input, the part that supplies it must show agreement at
+the points listed. For `shared_new` and `shared_share`,
+`FirstCaseProof/Prelude.lean` compares the source walk after steps 1 and 4
+with the ordinary calls after steps 3 and 6. It checks the state, handle
+identity and count, destination values and ordered accesses at both points.
 
 | Value | Stand-in | Rule | Owner | Points used |
 | --- | --- | --- | --- | --- |

@@ -165,6 +165,7 @@ import Whitefoot.ReadyArrivals
 import Whitefoot.FirstCase
 import Whitefoot.FirstCaseState
 import Whitefoot.FirstCaseProbe
+import Whitefoot.FirstCaseProof.Prelude
 import Whitefoot.FirstCaseProof.Tokens
 import Whitefoot.FirstCaseProof.Items
 import Whitefoot.FirstCaseProof.Segments

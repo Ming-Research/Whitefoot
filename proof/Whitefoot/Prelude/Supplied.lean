@@ -101,7 +101,7 @@ def LinkedCode.realization (c : LinkedCode P) (src : Realization Ty P)
   okTag := src.okTag
   errTag := src.errTag
 
-private def temp (a : ActId) := Place.binding a "%prelude"
+def resultPlace (a : ActId) := Place.binding a "%prelude"
 
 private def ret (v : Owned) : Row P := .finish (.ret [v])
 
@@ -127,17 +127,27 @@ private def variantResult (name : String) (vs : List Owned) : Row P :=
 /-- A close's state can itself be None. Only vacancy means that no
 transfer occurred. The interpreter discharges end-of-life work first. -/
 private def receive (a : ActId) : Row P :=
-  .consume (temp a) fun h =>
+  .consume (resultPlace a) fun h =>
     match h with
     | .owned (.agg false 0 (.full v .nil)) => variantResult "Some" [v]
     | .owned (.agg false 0 (.vacant .nil)) => variantResult "None" []
     | _ => .outside "invalid close receiver"
 
-private def takeResult (a : ActId) : Row P :=
-  .consume (temp a) fun h =>
+def takeResult (a : ActId) : Row P :=
+  .consume (resultPlace a) fun h =>
     match h with
     | .owned v => ret v
     | _ => .outside "the result is a reference"
+
+/-- The binding row and the supplied definition use exactly the same
+operation. Only the supplied path needs a private result and a return. -/
+def objectDefinition (fn : Fn Ty RelClause) (p : Param Ty) (op : ObjectOp)
+    (entry next : P) : Definition P :=
+  let first := fun a =>
+    let k := fun h => op.apply h (resultPlace a) next
+    let q := Place.binding a p.name
+    if p.mode == .owned then Row.consume q k else Row.read q k
+  { fn, entry, first, after := some takeResult }
 
 /-- The observation of a cell and each claim is a single word access.
 A losing claim has no new value. The continuation sees the old value
@@ -178,8 +188,8 @@ private def clearMap (a : ActId) (map : Held) (walk : Owned → List ObjId) (nex
       match ps with
       | .full .unit (.full (.int 64 false cap) (.full .unit (.full (.keyed _) .nil))) =>
         .write p (.owned (.emptyMap cap.toNat))
-          (.write (temp a) (.owned (.agg false 0 ps))
-            (.finish (.scopeExit [(temp a).root] [(temp a, walk)] next)))
+          (.write (resultPlace a) (.owned (.agg false 0 ps))
+            (.finish (.scopeExit [(resultPlace a).root] [(resultPlace a, walk)] next)))
       | _ => .outside "malformed map contents"
     | _ => .outside "expected a map"
   | _ => .outside "expected a map reference"
@@ -233,14 +243,10 @@ def supply (tc : TypeCells Ty) (inputs : Inputs) (fn : Fn Ty RelClause) (entry n
   if let [p] := ps then
     let walk := releaseWalk tc p.type
     if let some op := objectOp fn.name walk then
-      let first := fun a => takeArgs a ps fun args =>
-        match args with
-        | [h] => op.apply h (temp a) next
-        | _ => .outside "object argument count"
-      return { fn, entry, first, after := some takeResult }
+      return objectDefinition fn p op entry next
     if fn.name == "shared_close" then
-      let first := fun a => Row.write (temp a) (.owned (.agg false 0 (.vacant .nil)))
-        (.finish (.close (Place.binding a p.name) ((temp a).below [0]) next))
+      let first := fun a => Row.write (resultPlace a) (.owned (.agg false 0 (.vacant .nil)))
+        (.finish (.close (Place.binding a p.name) ((resultPlace a).below [0]) next))
       return { fn, entry, first, after := some receive }
     if fn.name == "release" then
       return leaving fun a =>
@@ -252,7 +258,7 @@ def supply (tc : TypeCells Ty) (inputs : Inputs) (fn : Fn Ty RelClause) (entry n
   | "decision_cell_new" =>
     let initial ← variantValue "Open" []
     let walk := releaseWalk tc (Ty.prelude "DecisionState" [])
-    let first := fun a => Row.finish (.create .word walk initial (temp a) next)
+    let first := fun a => Row.finish (.create .word walk initial (resultPlace a) next)
     return { fn, entry, first, after := some takeResult }
   | "decision_cell_read" | "claim_written" | "claim_killed" =>
     let wish ← match fn.name with
@@ -275,8 +281,8 @@ def supply (tc : TypeCells Ty) (inputs : Inputs) (fn : Fn Ty RelClause) (entry n
     | [ks, i, out] => natArg i fun n => Row.keySetReadKey ks n out fun len => ret (number len)
     | _ => .outside "key_set_read_key argument count"
   | "key_set_new" | "key_set_bytes" | "map_scan" | "map_scan_within" =>
-    let first := fun a => Row.finish (.input (temp a) next)
-    let after : ActId → Row P := fun a => Row.consume (temp a) fun report =>
+    let first := fun a => Row.finish (.input (resultPlace a) next)
+    let after : ActId → Row P := fun a => Row.consume (resultPlace a) fun report =>
       takeArgs a ps fun args => withReport inputs fn.name args report
     return { fn, entry, first, after := some after }
   | _ => none
