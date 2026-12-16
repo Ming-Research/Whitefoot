@@ -51,13 +51,27 @@ jobs:
             local mode=$1 name=$2 logs="$RUNNER_TEMP/$2" status=0
             echo "=== $name ==="
             TRIAL="$mode" bash "$RUNNER_TEMP/trial.sh" "$logs" > "$logs.txt" 2>&1 || status=$?
+            grep -E '^(model name|proof-check:|== END|== (OVER )?BUDGET|real |user |sys |Counters|high |max |oom|full avg|coverage of |theorems:|conformance:|runs:|relations:|states:|syntax:|info: StandardAxioms)' "$logs.txt" || true
+            python3 - "$logs.txt" <<'PY'
+          from collections import Counter
+          from pathlib import Path
+          import re, sys
+          jobs = re.findall(r' Built (\S+) \((\d+(?:\.\d+)?)(m?s)\)', Path(sys.argv[1]).read_text())
+          kinds = Counter()
+          seconds = Counter()
+          for mod, time, unit in jobs:
+              key = mod.split(':')[-1] if ':' in mod else mod.split('.')[0]
+              kinds[key] += 1
+              seconds[key] += float(time) / (1000 if unit == "ms" else 1)
+          print("Lake jobs", sorted((k, kinds[k], round(seconds[k], 3)) for k in kinds))
+          print("Rebuilt atomic walks", [m for m, _, _ in jobs if m.startswith("Fixtures.OwnershipAtomicRealizesWalk") and ":" not in m])
+          PY
             if [[ $status != 0 ]]; then
               grep -A8 -E 'error:|error\(|failed|^== END|^proof-check:' "$logs.txt" | head -140 || true
               tail -60 "$logs.txt"
               return "$status"
             fi
             cat "$logs/stages"
-            grep -E '^(model name|proof-check:|== END|== (OVER )?BUDGET|real |user |sys |Counters|high |max |oom|full avg|runs: the slowest|states: the state monitor|info: StandardAxioms)' "$logs.txt"
             grep ' Built ' "$logs.txt" || true
           }
           SH
@@ -71,11 +85,11 @@ jobs:
           from pathlib import Path
           f = Path('proof/lakefile.lean')
           s = f.read_text()
-          a = s.index('lean_lib Whitefoot where')
+          a = s.index('lean_lib WhitefootProof')
           b = s.index('-- Building `StandardAxioms`')
           f.write_text(s[:a] + '''lean_lib Whitefoot where
-            roots := #[`Whitefoot, `Fixtures]
-            globs := #[.one `Whitefoot, .andSubmodules `Fixtures]
+            roots := #[`WhitefootProof, `Whitefoot, `Fixtures]
+            globs := #[.one `WhitefootProof, .one `Whitefoot, .andSubmodules `Fixtures]
             precompileModules := true
 
           ''' + s[b:])
@@ -221,6 +235,6 @@ jobs:
           export WHITEFOOT_PROOF_CACHE=restored
           target=proof/Whitefoot/TypeProof/ModuleVerdicts.lean
           printf '\ntheorem headroomTheorem (n : Nat) : n = n := rfl\n' >> "$target"
-          stage build combined-proof
+          stage cold combined-proof
           printf '\ndef headroomFunction (n : Nat) : Nat := n + 1\n' >> "$target"
           stage cold combined-code
