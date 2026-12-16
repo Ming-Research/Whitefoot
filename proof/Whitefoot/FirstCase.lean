@@ -15,15 +15,17 @@ This file states, of that one program, that its bytes derive one tree, that
 the judgments of chapter 12 accept it, that two schedules are reachable and
 no execution passes both (proved in `FirstCaseSchedules.lean`), that no
 execution has a stuck strand or a race, that no execution stops with every
-strand that has not completed waiting, that every execution that stops has
-ended with status 0 after each handle of the shared object and that object's
-end of life, and that every fair execution ends with status 0 after the
-events in their order. The three middle statements are proved in
+strand that has not completed waiting, that every execution that stops and
+that the host did not terminate has ended with status 0 after each handle of
+the shared object and that object's end of life, and that every fair
+execution the host never terminates ends with status 0 after the events in
+their order. The host may terminate an execution at any point, with a status
+of its own [HOST-2], so those two say nothing of an execution it terminates. The three middle statements are proved in
 `FirstCaseSafety.lean`, from one walk of every interleaving
 (`FirstCaseWalk.lean`). Acceptance and execution
 start from the same parsed program: `firstCaseSource` is `readSource` of the
 tree `FirstCaseParses` names, the views of `sourceRejections` read it and the
-rows of `firstCaseCode` run it, one start state, one step relation (`stepBy`)
+rows of `firstCaseCode` run it, one start state, one step relation (`stepAt`)
 and one set of events. Where a judgment or a parameter waits for a later
 part, the value that stands in for it is here with its rule and owner, and
 `research/investigations/places-and-progress/FIRST-CASE.md` lists each with
@@ -366,13 +368,16 @@ def lifeEndsBeforeEnd (t : List Event) : Bool :=
       | _ => true
 
 /-- Every execution of the first case, in any order of its inputs, that
-reaches a machine at which no strand steps has ended there with status 0,
-and its trace has the shared object's end of life after every end of a
-handle of it and before the end of the execution [EXEC-2, EXEC-8]. -/
+reaches a machine at which no source steps, and that the host did not end
+by terminating it, has ended there with status 0, and its trace has the
+shared object's end of life after every end of a handle of it and before the
+end of the execution [EXEC-2, EXEC-8]. It says nothing of an execution the
+host terminates: the host may terminate it at any point, and the status it
+ends with is the host's [HOST-2]. -/
 def FirstCaseEnds : Prop :=
   ∀ (env : Env) (m : Machine SourcePt),
     Reaches firstCaseCode env.unordered (Machine.start firstCaseCode) m →
-      Final firstCaseCode env.unordered m →
+      Final firstCaseCode env.unordered m → m.endedByHost = false →
         m.ended = some (.owned (exitStatusValue 0)) ∧ lifeEndsBeforeEnd m.trace.toList = true
 
 /-- Every fair execution of the first case with every order of its inputs
@@ -381,11 +386,13 @@ object's state holds 1 and a later one whose state holds 2, then ends with
 status 0, and its trace holds the events of `firstCaseOrder` in that order
 [WAIT-2, WAIT-3, SHARE-3, EXEC-2]. An atomic statement's event carries no
 value, so the values are read from the stores. The end of life of the shared
-object before the end says that every handle of it ended first. The first
-case makes no host call, so no host outcome ends it early. -/
+object before the end says that every handle of it ended first. It speaks
+only of executions the host never terminates: the host may terminate an
+execution at any point, with a status of its own [HOST-2]. -/
 def FirstCaseProgress : Prop :=
-  ∀ (env : Env) (ms : Nat → Machine SourcePt) (sched : Nat → StrandId),
+  ∀ (env : Env) (ms : Nat → Machine SourcePt) (sched : Nat → StepSource),
     ms 0 = Machine.start firstCaseCode → Fair firstCaseCode env.unordered ms sched →
+    (∀ n, (ms n).endedByHost = false) →
     ∃ (i j n : Nat) (o : ObjId), i < j ∧ j < n ∧
       StateHolds (ms i) o 1 ∧ StateHolds (ms j) o 2 ∧
       (ms n).ended = some (.owned (exitStatusValue 0)) ∧

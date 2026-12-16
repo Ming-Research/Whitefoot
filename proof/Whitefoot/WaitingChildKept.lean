@@ -49,7 +49,7 @@ theorem bindingsApart_keeps [Code C P] {c : C} {env : Env} {m m' : Machine P} {s
   apply Classical.byContradiction
   intro hne
   have foot : InFootprint m m' ⟨.binding f.act name, []⟩ :=
-    frameWrites C P c env m m' s ⟨.binding f.act name, []⟩ reach step hne
+    frameWrites C P c env m m' (.strand s) ⟨.binding f.act name, []⟩ reach step hne
   have hb := (inFootprintB_iff m m' _).mpr foot
   have held : (m.store.root? (.binding f.act name)).isSome = true ∨
       (m'.store.root? (.binding f.act name)).isSome = true := by
@@ -72,26 +72,30 @@ theorem bindingsApart_keeps [Code C P] {c : C} {env : Env} {m m' : Machine P} {s
   exact absurd k (by decide)
 
 /-- A true walk of every interleaving of `c` whose test at each machine gives
-`envFree` and `childKeptAt` proves `WaitingChildKept` of `c`. -/
+`envFree` and `childKeptAt` proves `WaitingChildKept` of `c`: under every
+environment with every order open, a machine an execution reaches is one the
+walk reaches, or one the host terminated, at which no strand steps. -/
 theorem waitingChildKept_of_walk [Code C P] {c : C} {node : Machine P → Bool}
     {carry : α → Machine P → α} {leaf : α → Machine P → Bool} {n : Nat} {a : α}
     (hw : walk c ({} : Env).unordered node carry leaf n a (Machine.start c) = true)
     (hnode : ∀ x, node x = true → envFree c x = true ∧ childKeptAt c x = true) :
     WaitingChildKept c := by
   intro env m m' o reach hat step
-  have hwe : walk c env.unordered node carry leaf n a (Machine.start c) = true := by
-    rw [walk_unordered_envFree (env₂ := ({} : Env)) (fun x hx => (hnode x hx).1)]
-    exact hw
-  obtain ⟨free, kept⟩ := hnode m (walk_reaches hwe reach)
+  have hm : Reaches c ({} : Env).unordered (Machine.start c) m := by
+    rcases reaches_empty (env := env) hw (fun x hx => (hnode x hx).1) reach with hm | ⟨x, _, ht⟩
+    · exact hm
+    · obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp (terminate_shape ht).1
+      simp [stepBy, stepStrand, hv] at step
+  obtain ⟨free, kept⟩ := hnode m (walk_reaches hw hm)
   obtain ⟨ch, hd, seen, next, hch, hmode⟩ := hat
   have step' : stepBy c ({} : Env).unordered m [] = some m' :=
-    (stepBy_envFree (env₁ := ({} : Env)) (env₂ := env) free []).trans step
+    stepBy_empty (readsEnv_free free []) step
   simp only [childKeptAt, childKeptStep, hch, hmode, step', Bool.and_eq_true] at kept
   obtain ⟨apart, guard⟩ := kept
   refine ⟨?_, ?_, ?_⟩
   · apply Classical.byContradiction
     intro hne
-    have gone := ((frameRecords C P c env.unordered m m' [] reach step).1 [0] (by decide) hne).1
+    have gone := ((frameRecords C P c env.unordered m m' (.strand []) reach step).1 [0] (by decide) hne).1
     rw [hch] at gone
     cases gone
   · intro ch' hch' f hf name

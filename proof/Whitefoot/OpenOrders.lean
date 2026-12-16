@@ -5,16 +5,20 @@ import Whitefoot.Concurrency
 /-!
 # Steps with every order open: `OpenOrdersAllowEveryStep`
 
-A step reads its environment's orders only in `stepInTurn`, which allows it
-or not; what it does reads only the implementation's choice, the host
-outcomes, the input values and whether the trusted base reports exhaustion
-(`applyControl`, `stepStrand`). Where the trusted base reports none at the
-machine, the step under an environment is the step under the same
-environment with every order open (`stepStrand_unordered_of_not_exhausted`),
-and with every order open every step is in turn (`stepInTurn_unordered`).
-So a step the inputs allow is allowed, to the same machine, with every order
-open (`openOrdersAllowEveryStep`), and an execution under inputs is one with
-every order open (`reaches_unordered`).
+A strand's step reads its environment's orders only in `stepInTurn`, which
+allows it or not; what it does reads only the implementation's choice, the
+host outcomes, the input values and whether the trusted base reports
+exhaustion (`applyControl`, `stepStrand`). Where the trusted base reports none
+at the machine, the step under an environment is the step under the same
+environment with every order open (`stepStrand_unordered_of_not_exhausted`).
+With every order open, every order names every strand, and the host's
+termination, which opening the orders keeps, takes no place a step in turn
+under the environment took, so that step is in turn (`stepInTurn_open`). The
+host's production of an outcome is in turn the same way
+(`produceStep_open`), and its termination reads only the termination the
+inputs give. So a step the inputs allow is allowed, to the same machine, with
+every order open (`openOrdersAllowEveryStep`), and an execution under inputs
+is one with every order open (`reaches_unordered`).
 
 A step whose effects are all inner is in turn under every order
 (`stepInTurn_inner`), so a strand with such a step steps under every
@@ -61,23 +65,33 @@ theorem stepStrand_unordered_of_not_exhausted {env : Env} {m : Machine P} {s : S
         simp only [stepStrand, he, hst, hc, hx, exhausted_unordered, Bool.false_eq_true, ite_false]
         all_goals rfl
 
-/-- With every order open, every step is in turn. -/
-theorem stepInTurn_unordered (env : Env) (m : Machine P) (s : StrandId) (e : List Effect) :
-    stepInTurn env.unordered m s e = true := by
-  unfold stepInTurn
-  rw [List.all_eq_true]
-  intro i _
+/-- An effect the inputs give its turn is in turn with every order open: the
+open orders name every strand, and the host's termination took no place the
+effect takes. -/
+theorem inTurn_open {env : Env} {m : Machine P} {s : StrandId} {k : Nat} {x : Effect}
+    (h : inTurn env m s k x = true) : inTurn env.unordered m s k x = true := by
+  refine inTurn_unordered env m s k x fun hx => ?_
+  subst hx
+  simp only [inTurn, Bool.and_eq_true, Bool.not_eq_true'] at h
+  exact h.2
+
+/-- A step the inputs give its turn is in turn with every order open. -/
+theorem stepInTurn_open {env : Env} {m : Machine P} {s : StrandId} {e : List Effect}
+    (h : stepInTurn env m s e = true) : stepInTurn env.unordered m s e = true := by
+  unfold stepInTurn at h ⊢
+  rw [List.all_eq_true] at h ⊢
+  intro i hi
+  have hi' := h i hi
   split
-  · next x _ =>
-    cases x with
-    | handleEnd o =>
-      simp only [inTurn]
-      split <;> simp [Env.unordered, namesNext]
-    | _ => simp [inTurn, Env.unordered, namesNext]
+  · next x hx =>
+    simp only [hx] at hi'
+    exact inTurn_open hi'
   · rfl
 
-theorem openOrdersAllowEveryStep : OpenOrdersAllowEveryStep := by
-  intro C P _ c env m n s h
+/-- A strand's step the inputs allow is allowed, to the same machine, with
+every order open. -/
+theorem stepBy_open {env : Env} {m n : Machine P} {s : StrandId}
+    (h : stepBy c env m s = some n) : stepBy c env.unordered m s = some n := by
   unfold stepBy at h ⊢
   cases hs : stepStrand c env m s with
   | next m' e =>
@@ -85,12 +99,56 @@ theorem openOrdersAllowEveryStep : OpenOrdersAllowEveryStep := by
     rw [← stepStrand_unordered_of_not_exhausted (not_exhausted_of_next hs), hs]
     dsimp only at h ⊢
     split at h
-    · rw [if_pos (stepInTurn_unordered env m s e)]
+    · rename_i ht
+      rw [if_pos (stepInTurn_open ht)]
       exact h
     · cases h
   | stop _ => rw [hs] at h; cases h
   | completed => rw [hs] at h; cases h
   | absent => rw [hs] at h; cases h
+
+/-- The host's production of an outcome the inputs allow is allowed, to the
+same machine, with every order open: the outcome and the writes are the
+inputs', which opening the orders keeps. -/
+theorem produceStep_open {env : Env} {m n : Machine P} {s : StrandId}
+    (h : produceStep env m s = some n) : produceStep env.unordered m s = some n := by
+  cases hst : m.strand? s with
+  | none => simp [produceStep, hst] at h
+  | some st =>
+    cases hm : st.mode with
+    | host k dest writes next produced =>
+      cases produced with
+      | some _ => simp [produceStep, hst, hm] at h
+      | none =>
+        simp only [produceStep, hst, hm] at h ⊢
+        split at h
+        · rename_i hc
+          simp only [Bool.and_eq_true] at hc
+          rw [if_pos (by simp only [Bool.and_eq_true]; exact ⟨hc.1, stepInTurn_open hc.2⟩)]
+          exact h
+        · cases h
+    | _ => simp [produceStep, hst, hm] at h
+
+theorem openOrdersAllowEveryStep : OpenOrdersAllowEveryStep := by
+  intro C P _ c env m n a h
+  have hx := stepAt_unexhausted h
+  have hm : m.hostMay env.unordered = m.hostMay env := by
+    simp only [Machine.hostMay, hx, exhausted_unordered]
+  cases a with
+  | strand s => exact stepBy_open h
+  | host s =>
+    have h' : (if m.hostMay env = true then produceStep env m s else none) = some n := h
+    show (if m.hostMay env.unordered = true then produceStep env.unordered m s else none) = some n
+    rw [hm]
+    split at h'
+    · rw [if_pos ‹_›]
+      exact produceStep_open h'
+    · cases h'
+  | terminate =>
+    have h' : (if m.hostMay env = true then terminateStep env m else none) = some n := h
+    show (if m.hostMay env.unordered = true then terminateStep env.unordered m else none) = some n
+    rw [hm]
+    exact h'
 
 /-- An execution under inputs is one with every order open. -/
 theorem reaches_unordered {env : Env} {m n : Machine P} (h : Reaches c env m n) :
@@ -139,7 +197,7 @@ theorem not_final_of_inner {env : Env} {m m' : Machine P} {s : StrandId} {e : Li
     (hno : NoExhaustion env) (hs : stepStrand c env.unordered m s = .next m' e)
     (hinner : e.all (· == .inner) = true) : ¬ Final c env m := by
   intro hf
-  have := hf s
+  have : stepBy c env m s = none := hf (.strand s)
   rw [stepBy_some_of_inner hno hs hinner] at this
   cases this
 

@@ -134,6 +134,18 @@ theorem of_withExprs {es : List Tree} {k : List Held → Row P} (hk : ∀ hs, Ro
     apply ih
     exact fun _ => hk _
 
+/-- The forwarding construct's dispatch (`propagateCont`, [ERR-3]) passes on
+what its two continuations finish with. -/
+theorem of_propagateCont {outcome : Owned → Except String (Bool × Owned)} {onOk : Owned → Row P}
+    {onErr : Held → Row P} (hok : ∀ x, RowFinishes Q (onOk x)) (herr : ∀ h, RowFinishes Q (onErr h))
+    (h : Held) : RowFinishes Q (propagateCont outcome onOk onErr h) := by
+  cases h with
+  | owned v =>
+    simp only [propagateCont]
+    split <;> first | exact hok _ | exact herr _ | exact .outside _
+  | ref _ => exact .outside _
+  | range _ _ => exact .outside _
+
 theorem of_edge {mk : SourcePt → List Passed → P} {info : PosLookup} {f : SourceFn}
     {pos : SPos} {ph : Nat} {target : Option Arrival}
     (go : ∀ n, Q (.goto n)) (leave : ∀ ends rel n, Q (.scopeExit ends rel n)) :
@@ -184,11 +196,14 @@ theorem sourceRowWith_finishes (mk : SourcePt → List Passed → P) (prm : Para
   -- At a start, splitting the test of ownedAll gives its success equation.
   -- A value initializer chooses a continuation by an if. Reduce the
   -- selected function at the value read before splitting its match.
+  -- The forwarding construct dispatches by `propagateCont`, which passes on
+  -- what its success and failure continuations finish with.
   repeat' first
     | exact .outside _
     | exact .finish _ True.intro
     | (apply RowFinishes.finish; apply ownedAll_some; assumption)
     | exact RowFinishes.of_edge (fun _ => True.intro) (fun _ _ _ => True.intro)
+    | (apply RowFinishes.of_propagateCont <;> intro)
     | apply RowFinishes.of_writeAll
     | apply RowFinishes.write
     | (apply RowFinishes.consume; intro)
