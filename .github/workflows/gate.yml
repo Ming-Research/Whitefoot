@@ -436,7 +436,7 @@ jobs:
           # The seconds and the budget of each stage of this job, as the two
           # files the engine reads beside the results. Their unit is the
           # job's name, which tells apart the machines whose budgets differ.
-          python3 -B .github/junit.py stages --command gate --unit "$STAGE ($STAGE_OS)" \
+          python3 -B .github/junit.py stages --command gate --job "$JOB" --unit "$STAGE ($STAGE_OS)" \
             --out-dir "$RUNNER_TEMP/junit" ${{ job.status == 'success' && '--require-records' || '' }} \
             --record "$WHITEFOOT_TIME_BUDGET_RECORD"
 
@@ -449,9 +449,9 @@ jobs:
 
   # An ordinary Gate accepts its own green matrix and consults the revision's
   # other runs if its matrix did not succeed. An engine-requested Gate
-  # requires its own green matrix and both timing CSVs for every selected job
-  # in the merged `test-results` artifact. The job skips unchecked revisions
-  # and cancelled runs. A later push in the same concurrency group supplies
+  # requires its own green matrix. It checks the merged `test-results`
+  # artifact for both timing CSVs from every successful job. The job skips
+  # unchecked revisions and cancelled runs. A later push in the same concurrency group supplies
   # the verdict for a run it supersedes.
   platforms:
     name: Gate on both platforms
@@ -498,25 +498,69 @@ jobs:
       # A failed group may have left partial results. A merge failure on a
       # successful matrix is a collection fault.
       - uses: actions/upload-artifact/merge@v4
+        id: merge-results
         if: ${{ inputs.call }}
         continue-on-error: ${{ needs.gate.result != 'success' }}
         with:
           name: test-results
           pattern: junit-*
-      # A merge can succeed with only some of the matrix artifacts. Check
-      # the result the engine reads against the full list of successful jobs.
       - uses: actions/download-artifact@v4
-        if: ${{ success() && inputs.call && needs.gate.result == 'success' }}
+        if: ${{ !cancelled() && inputs.call && steps.merge-results.outcome == 'success' }}
         with:
           name: test-results
-          path: ${{ runner.temp }}/test-results
+          path: ${{ runner.temp }}/junit
+      # Check the pairs for successful jobs, even when another job failed.
       - name: Check the stage files
-        if: ${{ success() && inputs.call && needs.gate.result == 'success' }}
+        if: ${{ !cancelled() && inputs.call }}
         env:
+          STAGE_COMMAND: gate
           GATE_JOBS: ${{ needs.groups.outputs.jobs }}
+          STAGE_JOB_SUFFIX: " of ${{ inputs.commit }}"
+          MATRIX_RESULT: ${{ needs.gate.result }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          python3 -B .github/junit.py check-stage-files --command gate \
-            --units "$GATE_JOBS" --dir "$RUNNER_TEMP/test-results"
+          python3 -B - <<'PY_CHECK_STAGES'
+          import json
+          import os
+          from pathlib import Path
+          import subprocess
+
+          directory = Path(os.environ["RUNNER_TEMP"]) / "junit"
+          command = os.environ["STAGE_COMMAND"]
+          suffix = os.environ.get("STAGE_JOB_SUFFIX", "")
+          expected = {name + suffix for name in json.loads(os.environ.get("GATE_JOBS") or "[]")}
+          matrix = os.environ.get("MATRIX_RESULT")
+          if matrix == "skipped":
+              expected = set()
+          elif matrix:
+              prefixes = tuple(os.environ.get("MATRIX_JOB_PREFIXES", "").split("|"))
+              size = len(expected) or int(os.environ.get("MATRIX_SIZE") or "0")
+              if not size:
+                  raise SystemExit("stage timing collection failed: missing matrix size")
+              if matrix == "success" and not expected:
+                  expected = {path.name for path in directory.glob("*")
+                              if path.is_dir() and path.name.startswith(prefixes)}
+                  if len(expected) != size:
+                      raise SystemExit(f"stage timing collection failed: expected {size} job directories, found {len(expected)}")
+              elif matrix != "success":
+                  # A matrix's needs result cannot identify its successful jobs.
+                  endpoint = f'repos/{os.environ["GITHUB_REPOSITORY"]}/actions/runs/{os.environ["GITHUB_RUN_ID"]}/jobs'
+                  try:
+                      pages = json.loads(subprocess.check_output(
+                          ["gh", "api", "--paginate", "--slurp", endpoint + "?filter=latest&per_page=100"],
+                          text=True, timeout=45))
+                  except (subprocess.SubprocessError, ValueError) as error:
+                      raise SystemExit(f"stage timing collection failed: could not list job conclusions: {error}")
+                  jobs = {job["name"]: job["conclusion"] for page in pages for job in page["jobs"]
+                          if (job["name"] in expected if expected else job["name"].startswith(prefixes))}
+                  if len(jobs) != size or any(not result for result in jobs.values()):
+                      raise SystemExit("stage timing collection failed: matrix job conclusions are incomplete")
+                  expected = {name for name, result in jobs.items() if result == "success"}
+          missing = [f"{name}/{command}.{kind}.csv" for name in sorted(expected) for kind in ("seconds", "budgets")
+                     if not (directory / name / f"{command}.{kind}.csv").is_file()]
+          if missing:
+              raise SystemExit("stage timing collection failed: missing " + ", ".join(missing))
+          PY_CHECK_STAGES
       - name: Require every group job of this run green
         if: ${{ inputs.call }}
         env:

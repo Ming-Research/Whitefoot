@@ -226,7 +226,7 @@ jobs:
         env:
           UNIT: proof
         run: |
-          python3 -B .github/junit.py stages --command proof --unit "$UNIT" \
+          python3 -B .github/junit.py stages --command proof --job "Lean model and proofs" --unit "$UNIT" \
             --out-dir "$RUNNER_TEMP/stages" ${{ job.status == 'success' && '--require-records' || '' }} \
             --record "$WHITEFOOT_TIME_BUDGET_RECORD"
           echo "artifact=stages-proof-$(printf '%s' "$UNIT" | tr -c 'A-Za-z0-9._-' '-')" >> "$GITHUB_OUTPUT"
@@ -277,26 +277,27 @@ jobs:
           pattern: stages-*
           merge-multiple: true
           path: ${{ runner.temp }}/junit
-      # The download action can succeed without a match. Check for one pair
-      # from each successful stage job. Failed jobs can contribute partial data.
+      # Check the pairs for successful jobs, even when another job failed.
       - name: Check the stage files
         env:
-          EXPECTED_STAGE_PAIRS: >
-            proof-=${{ needs.proof.result == 'success' && '1' || '0' }}
+          STAGE_COMMAND: proof
+          STAGE_JOBS: >-
+            {"Lean model and proofs": "${{ needs.proof.result }}"}
         run: |
-          python3 -B - <<'PY'
+          python3 -B - <<'PY_CHECK_STAGES'
+          import json
           import os
           from pathlib import Path
+
           directory = Path(os.environ["RUNNER_TEMP"]) / "junit"
-          for requirement in os.environ["EXPECTED_STAGE_PAIRS"].split():
-              prefix, count = requirement.split("=")
-              if not count.isdecimal():
-                  raise SystemExit(f"stage timing collection failed for {prefix}: missing expected job count")
-              complete = sum(seconds.with_name(seconds.name.removesuffix(".seconds.csv") + ".budgets.csv").is_file()
-                             for seconds in directory.glob(prefix + "*.seconds.csv"))
-              if complete < int(count):
-                  raise SystemExit(f"stage timing collection failed for {prefix}: expected {count} CSV pairs, found {complete}")
-          PY
+          command = os.environ["STAGE_COMMAND"]
+          jobs = json.loads(os.environ["STAGE_JOBS"])
+          expected = [name for name, result in jobs.items() if result == "success"]
+          missing = [f"{name}/{command}.{kind}.csv" for name in sorted(expected) for kind in ("seconds", "budgets")
+                     if not (directory / name / f"{command}.{kind}.csv").is_file()]
+          if missing:
+              raise SystemExit("stage timing collection failed: missing " + ", ".join(missing))
+          PY_CHECK_STAGES
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
