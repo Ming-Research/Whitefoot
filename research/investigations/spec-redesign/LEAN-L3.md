@@ -337,7 +337,7 @@ supply, so its row names piece 11 as a whole.
 | 14.1 #1062 | `Closure.lean` | Walk correction, `check_accept_walks_end` and `acceptedClosureEnds_of_parts` for `AcceptedClosureEnds` | 11 (`TypedViewSources`), 13 (`InstancesFinite`), 14.2–14.5 |
 | 14.2 #1263 | `Closure.lean` | `ClosureWalkExact` for breadth-first order, reachable keys, termination, stability and MOD-17 report selection | 11, 13 |
 | 14.3 #1264 | `PartsWalk.lean` | `heapWalkDecides_of` and `rootWalksDecide_of` prove `HeapWalkDecides` and `RootWalksDecide` respectively | Both take 3 (`HeapProjection`), 11.4 (`ModuleVerdictSources`) and 13f (`PartTypesFinite`). The first also takes 11.7 (`SuccessfulRootsHold`), the second 11.5 (`ScopeTypeSources`). |
-| 14.4, first part #1265 | `Closure.lean` | [Instance checks](#checking-the-instances-of-one-entry-1265) in nine parts. The first corrects const checks, states the eight remaining obligations and proves their implication to `EntryChecksExact`. | 14.4 parts 2 to 9, with the view from piece 11 |
+| 14.4, first part #1265 | `EntryChecks.lean` | [Instance checks](#checking-the-instances-of-one-entry-1265) in nine parts. The first corrects const checks, states the eight remaining obligations and proves their implication to `EntryChecksExact`. | 14.4 parts 2 to 9, with the view from piece 11 |
 | 14.5 #1266 | `Closure.lean` | `AllEntryChecksIndependent` for MOD-9 at each fuel and schedule | 11 (`TypedViewsEntryFree`, #1268), 15 |
 | 15 #1063 | `Interfaces.lean` | `Chapter6ReadsOnlyInterfaces`, including `EntryJudgmentsIndependent` | 10, 12, and of 11 `TypedViewsEntryFree` (#1268) |
 | 16 #1064 | `Cycles.lean` | `LayoutCycleDecides` and `LayoutCyclesBelow` for TYPE-2 and its diagnostic | 4, 12, 13 |
@@ -1347,7 +1347,7 @@ and the proof by composition. Parts 2 to 8 can proceed in parallel
 using the shared statements as premises. Part 9 supplies the report
 and success proofs and applies the composition to the proved parts.
 
-**Proposed correction.** Keep the point of failure at the source of
+**Correction.** Keep the point of failure at the source of
 the invalid argument. Check each symbolic slot for which the parameters
 it reads have self-contained substitutions. A name written in the
 slot itself still uses the slot's own lookup. Test the input positions
@@ -1358,16 +1358,17 @@ alone leaves the second problem. Copying the guard into the statement
 loses the first report. Both functions and nominal fields read
 `constQuestions`.
 
-For the proposed test, inspect the elaborated expression before
+`CArg.inputsReady` inspects the elaborated expression before
 `CArg.subst`. A literal or a locally written name needs no position
 in the input vector. A parameter needs a present argument with
 `CArg.isValue`, and an operation needs both operands. A residual
 operation on literals can itself give a fault such as division by
 zero. It is safe to evaluate without looking up a foreign name.
-An unavailable operand blocks only the slot using it. Test a second
-file with its own alias of the same spelling for a different negative
-constant. This distinguishes correct treatment of the input from a
-lookup that happens to find nothing in the original example.
+An unavailable operand blocks only the slot using it. In
+`Fixtures/EntryChecks.lean` a second file has its own alias of the
+same spelling for a different negative constant. This distinguishes
+correct treatment of the input from a lookup that happens to find
+nothing in the original example.
 
 **Evaluation and the reported site.** At `2033d70ba`,
 `localConstQuestions`, `ConstSuccess` and `CheckedConsts` use the
@@ -1385,10 +1386,10 @@ its forwarded values. In the instance path, call `const4Fault` at the
 argument and set only the resulting rejection's site to
 `slot.sites.instanceSite.getD slot.sites.argument` [CONST-1 condition 4].
 Keep the formation path and the operand sites of resolution errors.
-The guard in `Fixtures/TypeInterface.lean` at lines 563–578 distinguishes
+The guards for `checkReportSite` in `Fixtures/TypeInterface.lean` distinguish
 the argument at 17–22, the template's instantiation span at 16–23
-and the two requests at 40–50 and 80–90 [MOD-8]. Pair it with a case
-without a separate instantiation span. Changing the span alone must
+and the two requests at 40–50 and 80–90 [MOD-8]. One case has no
+separate instantiation span. Changing the span alone must
 preserve the value or fault and both request locations.
 
 Keep the correspondence between failures and reports for every
@@ -1453,8 +1454,8 @@ distinguishes equality of the fault lists from equality of the full
 requests. The example uses a bundle. The graph case still needs the
 transport proof for replacing entries.
 
-**Interfaces for the composition.** These are proposed contracts for
-the eight proofs. Each computational operation is a parameter with its
+**Interfaces for the composition.** `TypeProof/EntryChecks.lean` gives
+the contracts for the eight proofs. Each computational operation is a parameter with its
 own correctness statement. The same operations must flow from argument
 expansion to the inspected rows. The schedule is fixed before quantifying
 over programs, entries and fuel, as `EntryChecksExact` requires.

@@ -109,13 +109,6 @@ def instanceArgs (inv : Inventory) (nt : Nat) (tys : List TyRef) : Option (List 
   ((tys.take nt).mapM fun r => readWhole (Ty.ofTyRef inv 0 (r.length + 1) r)).bind fun σ =>
     ((tys.drop nt).mapM fun r => readWhole (CArg.ofTyRef 0 (r.length + 1) r)).map fun ρ => (σ, ρ)
 
-/-- Whether a const argument is a value: a literal, or an operation over
-values, which `const-reject` evaluates. -/
-def CArg.isValue : CArg → Bool
-  | .lit _ => true
-  | .op _ a b => a.isValue && b.isValue
-  | _ => false
-
 /-! ## TYPE-2's layout cycle at each declaration -/
 
 /-- The generic instance of a declaration, its own parameters as arguments. -/
@@ -585,7 +578,7 @@ def chapter6InstanceCheck (pr : Modules.Params) (l3 : L3Params) (p : Program) (i
     let inv := Inventory.ofProgram pr l3 p
     let args := instanceArgs inv nt i.tys
     let consts := match args with
-      | some (_, ρ) => if ρ.all CArg.isValue then L3.constQuestions sc ρ else []
+      | some (_, ρ) => L3.constQuestions sc ρ
       | none => []
     -- TYPE-9 at the instance: each place the function's signature and typed
     -- body give a value of a type written with its parameters, read at the
