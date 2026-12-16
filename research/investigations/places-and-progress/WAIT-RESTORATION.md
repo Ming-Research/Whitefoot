@@ -58,7 +58,10 @@ replayed the census with guard coverage checks on
 resolved cancellation identity and shared recorder failures. All common
 inputs kept their baseline verdicts. The merged `WAIT-3` change added 35
 conformance inputs, of which 16 passed the trial and 19 stopped at the
-draft front end.
+draft front end. [CI run 49822795663](https://github.com/Ming-Research/Whitefoot/actions/runs/49822795663)
+replayed all three corpora with each guard inventory paired to its own
+prototype analysis. Its TSVs are byte-identical to run 49818218687. The
+paired replay used `3d7d78ee4fc6531db5b23a929f4ed098d1fdadd5`.
 
 The Firn unit is the pinned server entry and its dependency closure.
 The program units are standalone files with a `main` and the entries of
@@ -93,9 +96,9 @@ and waiter ordinals. Baseline trial signatures have empty restoration
 clauses. Their guard and join capability is the transitive closure of
 the recorded direct events and ordinary calls.
 
-The [Firn TSV](https://github.com/Ming-Research/Whitefoot/actions/runs/49818218687/artifacts/17010407221),
-[program TSV](https://github.com/Ming-Research/Whitefoot/actions/runs/49818218687/artifacts/17010496065)
-and [conformance TSV](https://github.com/Ming-Research/Whitefoot/actions/runs/49818218687/artifacts/17010645712)
+The [Firn TSV](https://github.com/Ming-Research/Whitefoot/actions/runs/49822795663/artifacts/17013090964),
+[program TSV](https://github.com/Ming-Research/Whitefoot/actions/runs/49822795663/artifacts/17013605028)
+and [conformance TSV](https://github.com/Ming-Research/Whitefoot/actions/runs/49822795663/artifacts/17013211244)
 record each input, both front-end results, the declarations and each
 finding. The TSV's detail column uses `\t` and `\n` escapes for its
 internal fields and newlines. The committed site table retains the
@@ -107,11 +110,15 @@ analysis path. Its verdict uses the draft front-end outcome.
 ## Guard coverage
 
 The ordinary analysis supplies the inventory of `Await` instructions.
-The census matches each recorded guard to the prototype's result by
-function and source node. If the prototype form could not be built or
-judged, the row gives the reason at the original guard site. A completed
-judgment that omits a recorded guard fails the census. The focused control
-removes one `Await` from the prototype form and exercises that failure.
+For every analysis of a body, the recorder keeps its own guard inventory
+with its prototype form or build failure. The census matches each recorded
+guard to the prototype's result by source node within that analysis. If
+the prototype form could not be built or judged, the row gives the reason
+at the original guard site. The site table collapses identical rows only
+after all analyses have been checked. The focused control uses two
+analyses of the same callable, verifies the reason when the second form
+fails to build, and then removes its `Await` to show that coverage fails
+even though the first analysis has a judgment for that guard.
 
 | Trial | Corpus | Declared | Rule rejection | Undetermined | Guard sites |
 | --- | --- | ---: | ---: | ---: | ---: |
@@ -184,7 +191,7 @@ claim about the host operations.
 
 ## Reproduce in CI
 
-The [trial workflow at the measured revision](https://github.com/Ming-Research/Whitefoot/blob/6180f038f43160f891160649173b2b0f982a5159/.github/workflows/tmp-wait-restoration.yml)
+The [trial workflow at the measured revision](https://github.com/Ming-Research/Whitefoot/blob/3d7d78ee4fc6531db5b23a929f4ed098d1fdadd5/.github/workflows/tmp-wait-restoration.yml)
 sets up the pinned Firn checkout with `.github/measure-firn.py source firn-test`
 and runs one job for each `WHITEFOOT_WAIT_CORPUS` value (`firn`, `programs`
 and `conformance`). Set `WHITEFOOT_WAIT_REPORT` to the desired report path
