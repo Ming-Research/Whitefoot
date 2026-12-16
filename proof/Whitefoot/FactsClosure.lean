@@ -456,6 +456,10 @@ def factsCloses (F : FactsSpec σ) (c : C) (env : Env) (node : Machine SourcePt 
   | .closed S => closedFacts F c env node fix same S
   | .outOfFuel => false
 
+/-- A node check that reads no environment and finds no strand with copies. -/
+def envFreeNoCopies (c : C) (m : Machine SourcePt) : Bool :=
+  envFree c m && m.strands.all (·.redirect.isEmpty)
+
 /-- How the history is read of a trace reads only its host events. -/
 def HistReadsHistory (F : FactsSpec σ) : Prop :=
   ∀ t : Array Event, F.hist (history t).toArray = F.hist t
@@ -599,6 +603,21 @@ theorem closedFacts_node (hS : closedFacts F c ({} : Env).unordered node fix sam
   obtain ⟨e, he, hfix, -⟩ := closedFacts_members hS hnode h1 h2 h3 ex i m hi hend
   rw [← hfix]
   exact (keyChecks_parts (keyChecks_of hS he)).1
+
+/-- Where the node check also finds no strand with copies, no strand of a
+machine of an execution under any environment with every order open that
+has not ended has copies. -/
+theorem closedFacts_noCopies
+    (hS : closedFacts F c ({} : Env).unordered (envFreeNoCopies c) fix same S = true)
+    (h1 : ∀ m n, same m n = true → fix m = fix n)
+    (h2 : ∀ m t, fix { m with trace := t } = { fix m with trace := t })
+    (h3 : ∀ env m, Reaches c env (Machine.start c) m → fix m = m) :
+    ∀ (env : Env) ms, Execution c env.unordered ms → ∀ m ∈ ms, m.ended = none →
+      ∀ x ∈ m.strands, x.redirect = [] := by
+  intro env ms ex m hm hend x hx
+  have h := closedFacts_node (env := env) hS (fun _ hx => (Bool.and_eq_true_iff.mp hx).1) h1 h2 h3 ex hm hend
+  simp only [envFreeNoCopies, Bool.and_eq_true, List.all_eq_true, List.isEmpty_iff] at h
+  exact h.2 x hx
 
 /-- An arrival read at a machine with its trace reduced is the arrival read
 at the machine, where the history is read of the host events. -/
