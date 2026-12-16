@@ -403,6 +403,8 @@ sub budget_verdict {
         print(($overruns
             ? "time budgets: overruns are listed and do not fail the job\n"
             : "time budgets: no overruns; notes follow\n"), $over);
+        print "Find what grew (the gate lists each job's ten slowest tests).\n",
+            "Follow Checks in AGENTS.md for fixes and budget changes.\n" if $overruns;
         exit 0;
     }
     print "== STAGE TIMING COLLECTION FAILED ==\n" if @collection || @record_faults;

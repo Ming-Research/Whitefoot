@@ -367,7 +367,7 @@ paths = [
   ".github/workflows/",
   # What the engine reads of a run.
   ".github/junit.py",
-  # A raise of a time budget is the owner's decision (AGENTS.md, "Checks").
+  # CI timing limits, maintained under AGENTS.md, "Checks".
   ".github/time-budgets.txt",
   # Git hooks a maintainer installs on their own machine.
   "governance/hooks/",
