@@ -231,7 +231,7 @@ private def repeated : Program :=
 -- enough to distinguish the keys here. The two Tag arguments share one.
 private def rowEncoding : Encoding := ⟨fun i =>
   match i.args with
-  | [.function fn _] => ⟨i.fn, [], [⟨fn, []⟩]⟩
+  | [.function fn _] => ⟨i.fn, [], [⟨fn, [], []⟩]⟩
   | _ => ⟨i.fn, [], []⟩⟩
 
 private def rowCalls (seeds : List (Site × Kernel.L3.Instance)) : RequestOps where
