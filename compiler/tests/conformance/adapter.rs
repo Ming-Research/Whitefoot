@@ -472,7 +472,7 @@ fn run_cases<T: Sync, R: Send + Sync>(
     };
     std::thread::scope(|scope| {
         for _ in 1..workers {
-            scope.spawn(&check_cases);
+            scope.spawn(check_cases);
         }
         check_cases();
     });
