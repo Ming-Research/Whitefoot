@@ -143,11 +143,11 @@ private theorem stallNode_checked {e : Env} (m : Machine SourcePt) (h : stallNod
   (Bool.and_eq_true_iff.mp h).1
 
 private theorem stall_inOrder :
-    closes overlapStallCode ({} : Env).unordered (stallNode {}) 6 = true := by
+    closes overlapStallCode ({} : Env).unordered (stallNode {}) 7 = true := by
   decide +kernel
 
 private theorem stall_taken :
-    closes overlapStallCode overlapTaken.unordered (stallNode overlapTaken) 14 = true := by
+    closes overlapStallCode overlapTaken.unordered (stallNode overlapTaken) 52 = true := by
   decide +kernel
 
 /-- What the test at a machine gives. -/
@@ -204,8 +204,9 @@ theorem overlapStallHostHistory : OverlapStallHostHistory := by
 /-! ## A schedule on which the second member returns -/
 
 /-- The root initializes both bindings and starts the members. The first
-member enters the loop and writes once. The second writes and returns. -/
-private def stallSchedule : List StrandId := [[], [], [], [0], [0], [1], [1]]
+member calls, enters the loop and writes once. The second calls, writes,
+returns from the call and finishes its member frame. -/
+private def stallSchedule : List StrandId := [[], [], [], [0], [0], [0], [1], [1], [1], [1]]
 
 private theorem stall_schedule_finishes_store :
     ((stepsAlong overlapStallCode overlapTaken.unordered stallSchedule (Machine.start overlapStallCode)).any
