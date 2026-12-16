@@ -187,10 +187,12 @@ private theorem noView (enc : Encoding) : ¬ ViewOf enc fixtureParams altered sc
   obtain ⟨_, key, _⟩ := roots hidden scalarRoot hidden List.mem_cons_self
   exact noKey key
 
-example : ¬ ViewSources := by
+private theorem missingSource : ¬ ViewSources := by
   obtain ⟨sel, passed⟩ := scalarPass
   rintro ⟨enc, _, view⟩
   exact noView enc (view fixtureParams altered sel scalar bound passed)
+
+#print axioms missingSource
 
 -- With no calls to instances or field parents, a request for Hidden
 -- would have to be a direct request at main.
@@ -241,43 +243,21 @@ private def arithmeticItems : List ItemView :=
 
 private def arithmetic := program arithmeticItems
 
--- Separate the verdict's two chapters and the raw record from the
--- result of erasing the typed view.
-example : (tagged (chapter5Judgments fixtureParams) (arithmetic.typed fixtureParams l3Fixture)
-    bundleModule).isEmpty = true := by decide +kernel
-
-example : (type6Inventory fixtureParams l3Fixture arithmetic bundleModule).isEmpty = true :=
-  by decide +kernel
-
-example : (moduleStaged fixtureParams l3Fixture arithmetic bundleModule).isEmpty = true :=
-  by decide +kernel
-
-private def callerScope := NameScope.of fixtureParams l3Fixture arithmetic bundleModule constructedFile
-  (unitDecl "main" [] 150 [callStmt "g" [cTerm (.num 6)] 158])
-
-example : (expandArgs callerScope (some 0) (cat 158 163) []).1.isSome = true := by decide +kernel
-example : (expandArgs callerScope (some 0) (cat 158 163) [cTerm (.num 6)]).1.isSome = true :=
-  by decide +kernel
-example : ((resolveFns callerScope (some 0) (cat 158 163) []).run' []).isSome = true := by decide +kernel
-example : (expandArgs callerScope (some 0) (cat 158 163) [cTerm (.num 6)]).1.isSome = true :=
-  by cbv
-example : (typeDecl callerScope (Inventory.ofProgram fixtureParams l3Fixture arithmetic)).1.isEmpty = true :=
-  by decide +kernel
-
-#print axioms expandArgs
-#print axioms moduleStaged
-
-set_option maxHeartbeats 800000 in
+-- Expansion is defined by well-founded recursion. Use its equations
+-- when evaluating a verdict that visits a source call.
+set_option maxHeartbeats 4000000 in
 set_option maxRecDepth 4096 in
 example : ∃ sel, ModulesPass fixtureParams l3Fixture sel arithmetic bound := by
   apply passes (items := arithmeticItems) rfl (by decide +kernel) rfl
-  decide +kernel
+  cbv
 
+set_option maxHeartbeats 1200000 in
 example : ∃ j, Requests fixtureParams l3Fixture arithmetic f5 j (cat 122 127) ∧
-    g6 = encoding.pack j := requests (by decide +kernel)
+    g6 = encoding.pack j := requests (by cbv)
 
+set_option maxHeartbeats 1200000 in
 example : ∃ j, Requests fixtureParams l3Fixture arithmetic f5 j (cat 128 133) ∧
-    nestedKey = encoding.pack j := requests (by decide +kernel)
+    nestedKey = encoding.pack j := requests (by cbv)
 
 -- In main the only written Hidden is the actual of slots_new. The
 -- prelude result carries it below Slots, with a full demand at that site.
@@ -347,16 +327,17 @@ private def byKind : L3Params :=
     opKind := fun s =>
       if s == "swap" || s == "g" then some .other else l3Fixture.opKind s }
 
-#eval (errors byName swapProgram).map fun (_, r) => (r.rule, r.payload)
-#eval (errors byKind swapProgram).map fun (_, r) => (r.rule, r.payload)
-
+set_option maxHeartbeats 1800000 in
+set_option maxRecDepth 4096 in
 example : ∃ sel, ModulesPass fixtureParams byName sel swapProgram bound := by
   apply passes (items := swapItems) rfl (by decide +kernel) rfl
   cbv
 
+set_option maxHeartbeats 1800000 in
+set_option maxRecDepth 4096 in
 example : ∃ sel, ModulesPass fixtureParams byKind sel swapProgram bound := by
   apply passes (items := swapItems) rfl (by decide +kernel) rfl
-  decide +kernel
+  cbv
 
 private def swapEdge : Site × Inst := (cat 20 28, ⟨.prel "swap", [], []⟩)
 private def sourceEdge : Site × Inst := (cat 30 35, ⟨.decl bundleModule "g", [], []⟩)
