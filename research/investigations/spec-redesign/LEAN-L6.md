@@ -465,6 +465,25 @@ against the host's production of an outcome:
   not terminate before it. The limit is recorded in the four statements' doc
   comments and in
   [OVERLAP-CASE.md](../places-and-progress/OVERLAP-CASE.md#the-hosts-termination-494).
+- L14's variant of that case whose first member never returns (#1229), and
+  part L12's per-machine premises on the case (#1259), merged in the same
+  way. `OverlapStallRunsOn` said that every prefix runs on, and a terminated
+  one has ended; `OverlapCaseInOrderFinals` and `OverlapCaseTakenFinals`
+  said that a final machine's members are done, and the host may terminate
+  an execution while a member runs; `OverlapCaseTakenFaithful` gave part
+  L12's pieces their premises, one of which is an execution the host did not
+  terminate. Corrected, as the architect chose for the owner on 2026-12-15:
+  `OverlapStallRunsOn` takes `m.endedByHost = false`, the other three and
+  the theorems of `OverlapCaseTrees.lean` that use them take
+  `¬ HostTerminated m`, and the case's five other premise statements keep
+  their text and speak of terminated executions too. A machine an execution
+  reaches is a walked one or the host's termination of one, which keeps the
+  walked machine's state but its end and adds its event to the trace
+  (`TerminatedFrom`, `PremiseWalk.lean`). Part L12's check that a word's
+  handles stay within a member no longer reads the host's status as a
+  holder, as the handle count already did not. The limit is recorded in the
+  statements' doc comments and in
+  [OVERLAP-CASE.md](../places-and-progress/OVERLAP-CASE.md#the-hosts-termination-of-the-premises-494).
 
 ## Readings of the text
 
