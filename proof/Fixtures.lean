@@ -51,6 +51,7 @@ import Fixtures.ModuleLocality
 import Fixtures.ClosureCounterexamples
 import Fixtures.Chapter6
 import Fixtures.Chapter6Testing
+import Fixtures.VerdictInputs
 import Fixtures.TypeInterface
 import Fixtures.Probes
 import Fixtures.FloatVectors
