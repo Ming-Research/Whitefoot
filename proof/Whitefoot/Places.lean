@@ -952,7 +952,7 @@ def fitsF (tc : TypeCells Ty) : Nat → Ty → Owned → List Path → Bool
     | .handle _ => tc.handle t
     | .keyed _ => false
     | .agg _ tag parts =>
-      !tc.primitive t && !tc.handle t &&
+      !tc.primitive t && !tc.handle t && (tc.entryView t).isNone &&
       (match tc.elem t with
        | some e =>
          let sl := pathsUnder ps Layout.slots

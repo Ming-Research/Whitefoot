@@ -263,7 +263,7 @@ theorem one_of_descriptor_fit {tc : TypeCells Ty} {store : Store} {holes : List 
     | elems _ _ =>
       have he : tc.rangeElem? t = none := by
         unfold TypeCells.rangeElem?
-        exact ite_eq_left hd
+        exact ite_eq_left (Or.inl hd)
       simp [selFitsExcept, he] at h
 
 omit [DecidableEq Ty] in
