@@ -75,6 +75,7 @@ JUnit; this script reads what libtest and cargo print and writes it.
 
 import argparse
 import csv
+import io
 import json
 import os
 import re
@@ -83,6 +84,8 @@ import sys
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
+from contextlib import redirect_stderr
+from unittest.mock import patch
 from xml.sax.saxutils import escape, quoteattr
 
 # The most characters kept of what one failed test printed: its end, where
@@ -593,6 +596,11 @@ def step_run(step):
 
 
 class Tests(unittest.TestCase):
+    def setUp(self):
+        runner = patch.dict(os.environ, {"RUNNER_ENVIRONMENT": ""})
+        runner.start()
+        self.addCleanup(runner.stop)
+
     def log(self, text):
         handle = tempfile.NamedTemporaryFile("w", suffix=".log", delete=False)
         handle.write(text)
@@ -896,6 +904,32 @@ class Tests(unittest.TestCase):
         self.assertEqual(main(["stages", "--command", "sanitizers", "--job", "asan", "--unit", "asan", "--out-dir", out,
                                "--record", os.path.join(directory, "record")]), 0)
         self.assertEqual(sorted(os.listdir(os.path.join(out, "asan"))), ["sanitizers.budgets.csv", "sanitizers.seconds.csv"])
+
+    def test_missing_machine_information_keeps_the_timing_files(self):
+        for version, has_stage, message in (("", True, "ImageVersion"),
+                                            ("20261216.42.0", True, "sysctl"),
+                                            ("20261216.42.0", False, "")):
+            with self.subTest(version=version, has_stage=has_stage), tempfile.TemporaryDirectory() as directory:
+                record = os.path.join(directory, "record")
+                if has_stage:
+                    with open(record + ".stages", "w", encoding="utf-8") as handle:
+                        handle.write("test/example\t1.000\t10\n")
+                out = os.path.join(directory, "out")
+                env = {"GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted",
+                       "RUNNER_ARCH": "ARM64", "ImageOS": "macos15", "ImageVersion": version}
+                error = io.StringIO()
+                with (patch.dict(os.environ, env), patch.object(sys, "platform", "darwin"),
+                      patch.object(subprocess, "check_output", side_effect=subprocess.CalledProcessError(1, "sysctl")) as probe,
+                      redirect_stderr(error)):
+                    self.assertEqual(main(["stages", "--command", "gate", "--job", "job", "--unit", "unit",
+                                           "--out-dir", out, "--record", record]), 0)
+                self.assertEqual(probe.called, bool(version and has_stage))
+                files = ["gate.budgets.csv", "gate.seconds.csv"] if has_stage else ["gate.seconds.csv"]
+                self.assertEqual(sorted(os.listdir(os.path.join(out, "job"))), files)
+                if message:
+                    self.assertIn(message, error.getvalue())
+                else:
+                    self.assertEqual(error.getvalue(), "")
 
     def test_a_successful_job_requires_every_stage_record(self):
         with tempfile.TemporaryDirectory() as directory:
