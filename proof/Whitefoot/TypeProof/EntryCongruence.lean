@@ -60,6 +60,20 @@ theorem otherGraph {r d : DirId} (hm : p.main = .graph r) (hd : d ≠ r) :
   rw [lookup_replace]
   simp [Program.graphAt, hd]
 
+/-- Replacing the entries twice keeps the second list only. -/
+theorem twice (es' : List EntryDecl) : withEntries (withEntries p es) es' = withEntries p es' := by
+  obtain ⟨host, std, gs, rs, main⟩ := p
+  cases main with
+  | bundle fs => rfl
+  | graph r =>
+    show Program.mk host std ((gs.map (replace r es)).map (replace r es')) rs (.graph r) =
+      Program.mk host std (gs.map (replace r es')) rs (.graph r)
+    have last : replace r es' ∘ replace r es = replace r es' := by
+      funext x
+      obtain ⟨d, g⟩ := x
+      by_cases hd : d = r <;> simp [replace, hd]
+    rw [List.map_map, last]
+
 /-- Data needed by the walk and the row checks, independent of record views. -/
 structure SameGraphData (q p : Program) : Prop where
   host : q.host = p.host
@@ -231,7 +245,7 @@ private theorem nameEq (pr : Modules.Params) (m : ModId) (f : FileId) (dom : Dom
     resolveName pr (withEntries p es) m f dom s = resolveName pr p m f dom s := by
   simp only [resolveName, viewEq, aliasEq, visibleEq]
 
-private theorem pathEq (pr : Modules.Params) (m : ModId) (f : FileId) (dom : Domain) (a : Modules.Path) :
+theorem pathEq (pr : Modules.Params) (m : ModId) (f : FileId) (dom : Domain) (a : Modules.Path) :
     resolvePath pr (withEntries p es) m f dom a = resolvePath pr p m f dom a := by
   simp only [resolvePath, nameEq, prefixEq, Program.mayName, depsEq, lookupInEq, ↓boolBranch]
 
@@ -239,7 +253,7 @@ private theorem declSourceEq (r : DeclRef) (d : DeclView) :
     declSource (withEntries p es) r d = declSource p r d := by
   simp only [declSource, (sameData p es).recordsOfEq, viewEq]
 
-private theorem countEq : declCount (withEntries p es) = declCount p := by
+theorem countEq : declCount (withEntries p es) = declCount p := by
   simp only [declCount, recordsEq]
 
 /-! ## Names and declaration scopes -/
@@ -249,12 +263,12 @@ def inScope (es : List EntryDecl) (sc : NameScope) : NameScope :=
 
 variable (sc : NameScope)
 
-private theorem scProgram : (inScope es sc).p = withEntries sc.p es := rfl
+theorem scProgram : (inScope es sc).p = withEntries sc.p es := rfl
 private theorem scPr : (inScope es sc).pr = sc.pr := rfl
-private theorem scL3 : (inScope es sc).l3 = sc.l3 := rfl
+theorem scL3 : (inScope es sc).l3 = sc.l3 := rfl
 private theorem scModule : (inScope es sc).m = sc.m := rfl
 private theorem scFile : (inScope es sc).f = sc.f := rfl
-private theorem scDecl : (inScope es sc).d = sc.d := rfl
+theorem scDecl : (inScope es sc).d = sc.d := rfl
 private theorem scLocals : (inScope es sc).locals = sc.locals := rfl
 
 theorem ofEq (pr : Modules.Params) (l3 : L3Params) (m : ModId) (f : FileId) (d : DeclView) :
@@ -268,22 +282,22 @@ private theorem candidatesEq (u : NameUse) :
     (inScope es sc).candidates u = sc.candidates u := by
   simp only [NameScope.candidates, scLocals, scDecl, moduleCandidatesEq]
 
-private theorem lookupEq (u : NameUse) : lookup (inScope es sc) u = lookup sc u := by
+theorem lookupEq (u : NameUse) : lookup (inScope es sc) u = lookup sc u := by
   simp only [lookup, scLocals, scDecl, scProgram, scPr, scL3, scModule, scFile, pathEq,
     candidatesEq, moduleCandidatesEq, ↓boolBranch]
 
-private theorem groupTargetEq (pt : Point) (site : Site) (a : Modules.Path) :
+theorem groupTargetEq (pt : Point) (site : Site) (a : Modules.Path) :
     groupTarget (inScope es sc) pt site a = groupTarget sc pt site a := by
   simp only [groupTarget, lookupEq]
 
-private theorem scopeOfEq (r : DeclRef) (d : DeclView) :
+theorem scopeOfEq (r : DeclRef) (d : DeclView) :
     scopeOf (inScope es sc) r d = (scopeOf sc r d).map (inScope es) := by
   simp only [scopeOf, scProgram, scPr, scL3, declSourceEq, ofEq]
   cases declSource sc.p r d with
   | none => rfl
   | some x => cases x; rfl
 
-private theorem groupScopeEq (g : Generic) :
+theorem groupScopeEq (g : Generic) :
     groupScope (inScope es sc) g =
       (groupScope sc g).map (fun a => (a.1, inScope es a.2)) := by
   simp only [groupScope, scPr, scProgram, scModule, scFile, pathEq, scopeOfEq]
@@ -299,7 +313,7 @@ private theorem introductionsEq (r : DeclRef) :
     introductions (inScope es sc) r = introductions sc r := by
   simp only [introductions, scDecl, groupScopeEq, Option.map_map, Function.comp_def]
 
-private theorem introductionOfEq (r : DeclRef) (xs : List TyW) :
+theorem introductionOfEq (r : DeclRef) (xs : List TyW) :
     introductionOf (inScope es sc) r xs = introductionOf sc r xs := by
   simp only [introductionOf, introductionsEq]
 
@@ -317,7 +331,7 @@ private theorem constValueEq (n : Nat) (r : DeclRef) (d : DeclView) :
       cases (d.kind == .constDecl) <;> cases writtenIntTy d.constTy <;>
         simp only [Option.map_some, lookupEq]
 
-private theorem constIntEq (r : DeclRef) (d : DeclView) :
+theorem constIntEq (r : DeclRef) (d : DeclView) :
     namedConstInt (inScope es sc) r d = namedConstInt sc r d := by
   simp only [namedConstInt, scProgram, countEq, constValueEq]
 
@@ -325,7 +339,7 @@ private theorem cTermEq (pt : Point) (site : Site) (c : CTerm) :
     elabCTerm (inScope es sc) pt site c = elabCTerm sc pt site c := by
   cases c <;> simp only [elabCTerm, lookupEq, scDecl, constIntEq]
 
-private theorem constEq (pt : Point) (site : Site) (c : ConstW) :
+theorem constEq (pt : Point) (site : Site) (c : ConstW) :
     elabConst (inScope es sc) pt site c = elabConst sc pt site c := by
   simp only [elabConst, cTermEq]
 
@@ -379,11 +393,11 @@ private theorem tyEq (pt : Point) (site : Site) (t : TyW) :
     elabTy (inScope es sc) pt site t = elabTy sc pt site t := by
   simp only [elabTy, argsEq]
 
-private theorem tyOrUnitEq (pt : Point) (t : TyW) :
+theorem tyOrUnitEq (pt : Point) (t : TyW) :
     elabTy! (inScope es sc) pt t = elabTy! sc pt t := by
   simp only [elabTy!, tyEq]
 
-private theorem paramsEq (gs : List Generic) :
+theorem paramsEq (gs : List Generic) :
     expandParams (inScope es sc) gs = expandParams sc gs := by
   unfold expandParams
   apply congrArg (fun f : Nat × Generic → List XParam => (Modules.indexed gs).flatMap f)
@@ -414,7 +428,7 @@ private theorem bindingArgsEq (r : DeclRef) (b : DeclView) :
   | some s =>
     simp only [Option.map_some, Option.bind_eq_bind, Option.bind_some, fnTarget, lookupEq, argsEq]
 
-private theorem forwardedEq (i : Nat) (g : Generic) :
+theorem forwardedEq (i : Nat) (g : Generic) :
     forwardedArgs (inScope es sc) i g = forwardedArgs sc i g := by
   simp only [forwardedArgs, scDecl, bindersEq]
 
@@ -620,7 +634,7 @@ private theorem bodyEq : bodyTy (inContext es cx) = post (inContext es) (bodyTy 
   all_goals
     repeat' first | rfl | apply sameBind; intro a | split
 
-private theorem typeDeclEq (inv : Inventory) :
+theorem typeDeclEq (inv : Inventory) :
     typeDeclState (inScope es sc) inv =
       ((typeDeclState sc inv).1, inContext es (typeDeclState sc inv).2) := by
   simp only [typeDeclState, ctxEq, headerFaultsEq, bodyEq]
@@ -628,7 +642,7 @@ private theorem typeDeclEq (inv : Inventory) :
 
 /-! ## Data retained in the typed view -/
 
-private theorem placesEq : fnPlaces (inContext es cx) = fnPlaces cx := by
+theorem placesEq : fnPlaces (inContext es cx) = fnPlaces cx := by
   simp only [fnPlaces, cxScope, scDecl, paramEq, cxLocals]
 
 private theorem stmtValuesEq (i : Nat) (s : StmtW) :
