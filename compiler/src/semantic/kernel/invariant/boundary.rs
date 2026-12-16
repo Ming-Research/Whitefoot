@@ -722,6 +722,21 @@ pub(crate) fn hold(walk: &mut Walk<'_>, state: &State<'_>, content: IrValueId) {
     }
 }
 
+#[cfg(test)]
+pub(crate) fn held_entry_facts(walk: &Walk<'_>, state: &mut State<'_>, point: Point, content: IrValueId) -> Result<Vec<Fact>, StateFailure> {
+    let Some(ty) = value_type(state, content) else { return Ok(Vec::new()) };
+    let owed = owed_of(walk, state, ty, &Subject { root: Root::Result(0), version: Version::Exit, referent: false });
+    let value = state.class(content)?;
+    let binder = Binder::Body { at: point, results: Some(Results { value, list: false, route: None }) };
+    let mut facts = Vec::new();
+    for item in &owed {
+        if let Ok(formed) = fact(state, item, &binder, point)? {
+            facts.push(formed);
+        }
+    }
+    Ok(facts)
+}
+
 /// [REL-3, INV-2] at a formation of a value of `nominal`, each invariant
 /// its type carries that no record answered is a draft-only goal over the
 /// formed value.
