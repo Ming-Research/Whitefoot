@@ -1244,7 +1244,7 @@ theorem ov_slotPlaces_nodup {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty}
   refine ov_nodup_map_on _ _ (fun x hx y hy hxy => ?_) hnd
   have hs : (tc.subscript t).slot hh c x = (tc.subscript t).slot hh c y := by
     have := congrArg Place.path hxy
-    simpa [Place.below] using this
+    simpa [Place.below, Layout.slotPath] using this
   exact hL t hinj hh c c (Nat.le_refl c) x y (hlt x hx) (hlt y hy) hs
 
 theorem ov_ovOffs_nodup {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation}
