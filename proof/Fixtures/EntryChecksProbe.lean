@@ -23,7 +23,7 @@ private def cleanModules (p : Program) : Bool :=
 private def reached (p : Program) (r : DeclRef) (key : Inst) : Bool :=
   (closure fixtureParams probeFuel (p.typed fixtureParams l3Fixture) r).any (·.1 == key)
 
-private def agrees (p : Program) (i : Instance) (k : Inst) : Bool :=
+private def agrees (p : Program) (i : Kernel.L3.Instance) (k : Inst) : Bool :=
   match definitionOf p i.fn with
   | none => false
   | some (m, f, d) =>
@@ -49,7 +49,7 @@ private def mixed : Program :=
 private def bad : CArg := .op "+" (.named "neg") (.lit 1)
 private def g : DeclRef := .decl bundleModule "g"
 private def gKey : Inst := ⟨g, [bad.toTyRef 0, [.const 0]], []⟩
-private def gActual : Instance := ⟨g, [.constant bad, .constant (.lit 0)]⟩
+private def gActual : Kernel.L3.Instance := ⟨g, [.constant bad, .constant (.lit 0)]⟩
 
 #guard cleanModules mixed
 #guard bad.closed && !bad.isValue
@@ -67,10 +67,9 @@ private def gActual : Instance := ⟨g, [.constant bad, .constant (.lit 0)]⟩
 -- The alias neg belongs only to the file of f. The term passed to g
 -- contains the spelling of that alias. g forwards its parameter to h.
 private def separate : Program :=
-  let other := ([], "other.wf")
+  let other : FileId := ([], "other.wf")
   let call := callW (here "g") ⟨other, 50, 60⟩ [] [cOp (.name "neg") "+" (.name "n")]
-  let f := fnView "f" { generics := [intParam "n"],
-      results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] }
+  let f := fnView "f" { generics := [intParam "n"], results := unitSig.results, row := [.lit "pure"] }
     [stmt (.call call) ⟨other, 50, 61⟩,
      retAtom (lit "unit" "" ⟨other, 70, 74⟩) ⟨other, 63, 75⟩] ⟨other, 30, 40⟩
   moduleProgram [[], ["data"]] [rootIface, graphFile, dataIface, constructedFile, other]
