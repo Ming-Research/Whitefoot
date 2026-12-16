@@ -465,6 +465,14 @@ private theorem covered_walk {i j : Instance} (targets : CallTargetsSelected pr 
     obtain ⟨_, request⟩ := call
     exact fun h => ih (h.step targets request)
 
+/-- A reachable function's definition is in a selected module, so its
+written uses contribute to the unit's generated terms. -/
+theorem reachable_definition_scope {u : BoundUnit} {r : DeclRef} {i : Instance} {sc : NameScope}
+    (hu : Modules.boundUnit p = .ok u) (targets : CallTargetsSelected pr l3 p)
+    (entry : Entry pr l3 p r) (reach : Reachable pr l3 p r i)
+    (defined : Defined pr l3 p i.fn sc) : ScopeOf pr l3 p i.fn sc :=
+  definition_scope defined (covered_walk targets reach (entry_covered hu entry)).head.selected
+
 /-- A direct edge keeps the arguments of the written target. A call
 through a formal keeps the supplying scope, site and arguments. -/
 private theorem request_edge {i j : Instance} {s : Site} {sc : NameScope}
