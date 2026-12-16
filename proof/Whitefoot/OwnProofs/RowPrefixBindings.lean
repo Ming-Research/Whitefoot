@@ -1,4 +1,5 @@
 import Whitefoot.OwnProofs.RowPrefixPositions
+import Whitefoot.OwnProofs.RowCreate
 
 /-!
 # Part L4, block D, part 5c4c2. Binding records at row prefixes
@@ -174,5 +175,104 @@ private theorem nodeCaptures_names (c : Ctx Ty) (val : Valuation) (act : ActId)
     captureFold_names c val act before ⟨a, 0, 0, []⟩ evs
 
 end Prefixes
+
+section OtherBindings
+
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
+
+private def RowContext.otherBinding (d : RowContext C P Ty)
+    (r : Root) (ts : List Place) (base : Option Place) : Bool :=
+  transferBindMatches d.context (d.R.val d.m d.f) d.m.store d.store d.f.act d.input
+    d.node.evs (RowEvent.accesses d.events) r ts base ||
+  atomicBindMatches d.f.act d.node.evs r ts base
+
+private theorem RowContext.binding_nodeAt (d : RowContext C P Ty) :
+    nodeAt? d.R.tc d.R.prog d.R.pr d.fn d.j = some (d.context, d.input, d.node) := by
+  simp [nodeAt?, d.body, Realized.ins_of_stateAt d.body d.state, d.atNode, RowContext.context]
+
+private theorem RowContext.binding_formed (d : RowContext C P Ty) :
+    nodeFormed d.context d.input d.node.evs = true :=
+  nodeFormed_of_programFormed d.reached.1.2.1 d.binding_nodeAt
+
+private theorem Ev.boundRefs_named {e : Ev Ty} {x : String} (h : x ∈ e.boundRefs) : x ∈ e.names := by
+  cases e <;> simp_all [Ev.boundRefs, Ev.names]
+
+private theorem RowContext.source_binding_written (d : RowContext C P Ty)
+    {b : RefCapture Ty} (h : b ∈ nodeCaptures d.context (d.R.val d.m d.f) d.f.act d.snapshot d.input d.node.evs) :
+    machineName b.name = false := by
+  have mem : b.name ∈ d.node.evs.flatMap Ev.boundRefs := by
+    rw [← nodeCaptures_names d.context (d.R.val d.m d.f) d.f.act d.snapshot d.input]
+    exact List.mem_map_of_mem (f := RefCapture.name) h
+  obtain ⟨e, he, hx⟩ := List.mem_flatMap.mp mem
+  obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := d.reached.1
+  have body := List.all_eq_true.mp names d.b (List.mem_of_getElem? d.body)
+  have named := (Bool.and_eq_true_iff.mp body).2
+  have src : b.name ∈ d.b.nodes.flatMap (·.evs.flatMap Ev.names) :=
+    List.mem_flatMap.mpr ⟨d.node, List.mem_of_getElem? d.atNode,
+      List.mem_flatMap.mpr ⟨e, he, Ev.boundRefs_named hx⟩⟩
+  simpa using List.all_eq_true.mp named b.name (List.mem_append.mpr (.inr src))
+
+private theorem RowContext.last_not_transfer (d : RowContext C P Ty) :
+    (d.node.evs.getLast?.map Ev.isTransfer).getD false = false := by
+  cases h : d.node.evs.getLast? with
+  | none => rfl
+  | some e =>
+    have no := List.any_eq_false.mp d.ordinary e (Ev.mem_of_getLast? h)
+    exact no
+
+private theorem RowContext.source_not_transfer (d : RowContext C P Ty) {x : String}
+    (hx : machineName x = false) (ts : List Place) (base : Option Place) :
+    transferBindMatches d.context (d.R.val d.m d.f) d.m.store d.store d.f.act d.input
+      d.node.evs (RowEvent.accesses d.events) (.binding d.f.act x) ts base = false := by
+  simp only [transferBindMatches, d.last_not_transfer, Bool.false_and, Bool.or_false]
+  cases h : tailCallArgs d.context d.input d.node.evs with
+  | none => simp
+  | some p =>
+    obtain ⟨_, args⟩ := p
+    simp only [beq_self_eq_true, Bool.true_and]
+    apply List.any_eq_false.mpr
+    intro i _
+    have hne : x ≠ tempName "arg" i := by
+      intro he
+      rw [he, Creation.argument_machine] at hx
+      contradiction
+    simp [hne]
+
+private theorem RowContext.source_not_atomic (d : RowContext C P Ty) {x : String}
+    (hx : x ∈ d.node.evs.flatMap Ev.boundRefs) (ts : List Place) (base : Option Place) :
+    atomicBindMatches d.f.act d.node.evs (.binding d.f.act x) ts base = false := by
+  unfold atomicBindMatches
+  cases last : d.node.evs.getLast? with
+  | none => rfl
+  | some e =>
+    cases e <;> try rfl
+    case atomicBegin binder p guard =>
+      have alone : d.node.evs.any Ev.standsAlone = true :=
+        List.any_eq_true.mpr ⟨_, Ev.mem_of_getLast? last, rfl⟩
+      have formed := d.binding_formed
+      simp only [nodeFormed, Bool.and_eq_true, alone, Bool.not_true, Bool.false_or, beq_iff_eq] at formed
+      obtain ⟨ev, only⟩ := List.length_eq_one_iff.mp formed.1.1.2
+      have eq : ev = .atomicBegin binder p guard := by simpa [only] using last
+      simp [only, eq, Ev.boundRefs] at hx
+
+private theorem RowContext.source_of_match (d : RowContext C P Ty) :
+    let bs := nodeCaptures d.context (d.R.val d.m d.f) d.f.act d.snapshot d.input d.node.evs
+    let records := d.events.filter (sourceRecord d.otherBinding)
+    records.length = bs.length ∧
+    ∀ (i : Nat) (b : RefCapture Ty), bs[i]? = some b →
+      ∃ (ts : List Place) (base : Option Place),
+        records[i]? = some (RowEvent.refBind (.binding d.f.act b.name) ts base) ∧
+        b.matchesRecord d.R.tc (d.R.val d.m d.f) d.m.store d.f.act ts base = true := by
+  have h := (stepLeaves_parts d.stepChecks.2).1
+  simp only [refBindsMatch, Bool.and_eq_true] at h
+  apply match_source_records (other := d.otherBinding) _ h.2
+  intro b hb ts base
+  have hx := d.source_binding_written hb
+  have hm : b.name ∈ d.node.evs.flatMap Ev.boundRefs := by
+    rw [← nodeCaptures_names d.context (d.R.val d.m d.f) d.f.act d.snapshot d.input]
+    exact List.mem_map_of_mem (f := RefCapture.name) hb
+  simp [RowContext.otherBinding, d.source_not_transfer hx, d.source_not_atomic hm]
+
+end OtherBindings
 
 end Kernel
