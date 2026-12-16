@@ -24,8 +24,9 @@ state's facts with no condition and its literal values' equalities with
 their constants, with the obligation's premises, are contradictory with the
 obligation's negation, or contradictory alone; it
 derives no `defined` obligation but that of a measure of a name whose type
-has that measure. It is sound and finds less than DER-1's derivation; what
-that leaves unchecked is in `research/investigations/spec-redesign/LEAN-L8.md`.
+has that measure. It finds less than DER-1's derivation. For the limits
+of the checks and the gap between named goals and the frames `Models`
+admits, see `research/investigations/spec-redesign/LEAN-L8.md`.
 It is removed when the fixtures run part L9's derivation.
 -/
 

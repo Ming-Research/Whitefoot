@@ -140,9 +140,12 @@ from the loop, `count <= 4` from the requirement, and `len == 4` from the
 type. So the subscript bound part L4 asks for needs part L8's state at the
 callee's entry, and part L8 needs the requirement checked at the call site
 (`4 <= 4`). The one stand-in it needs is the prelude's `array_filled`, which
-the provisional rows already give as an operation (owner #766). That the
-compiler accepts W and the program exits 0 is inferred, not run; the
-conformance adapter checks it once the case is added.
+the provisional rows already give as an operation (owner #766). Fast run
+49706028297 on `20f40ea1a` passed the new conformance case
+`op4-pos-subscript-bound-by-caller-requirement`. The compiler accepted W
+and its native execution exited with status 0. The extra build and run
+exercise a bound that needs both a caller's proof and a loop edge in a
+callee that writes through a reference.
 
 What a real program would first need, in each of three readings (inferred
 from the probe and from the survey above):
@@ -178,11 +181,10 @@ relies on them.
   (decision `l4-first-concurrent-instance-is-a-hand-transcription`).
 
 The rows' code cannot carry the ownership statements until #1225, so W has
-two codes. Both read the same tree; the transcription is not read from it.
-They are tied in two ways:
-- part L8's states, derived from the source, must cover the arrivals of both
-  codes;
-- both end with the same status.
+two codes. The rows and states read the same tree. The transcription is
+written by hand from it. The native runs compare the sum and exit status.
+Part 3 is to prove that the states cover the rows' arrivals. Coverage of
+the lowered transcription belongs to part 4 and needs a common array layout.
 
 **How the transcription gets its values.** Chapter 7 has no operation, so a
 transcribed `let v = base +wrap i` reads its operands and writes its result
@@ -194,17 +196,14 @@ hold what part L8's facts say. So each computing node does two things:
    (`Fixtures/Lowering.lean:239`). Here `f` turns the aggregate it writes
    into the operation's value.
 
-A transcription of W has about seven such nodes: two loop tests, two increments, the two sums and
+W has nine such nodes. Each loop tests once on entry and once on the
+backedge. The other five compute the two increments, the two sums and
 `sum == 18`. Where the patch leaves the accesses alone, `stepActs` judges
 the patched row as it judges the unpatched one, since it compares accesses
 and control, not values. `stepLeaves` adds that every value written fits its
-type (`fitsAfter`, `Realizes.lean:2118`). So an unpatched aggregate in a
-`u64` binding is refused, and a correct primitive passes (inferred from
-reading; the first step of part 1 runs it). The realization relation does not
-check that a sum is right. Two things do:
-- part L8's coverage of the lowered code's arrivals, whose facts include
-  `v == base + i`;
-- the end status both codes share.
+type (`fitsAfter`, `Realizes.lean:2118`). The realization relation does
+not check the arithmetic. Part 1 compares the sum with 18 on both runs
+and changes one addition to check that a wrong result changes the status.
 
 Two other ways were weighed:
 - **An operation parameter on `Lowered`.** It reads more plainly. But it
@@ -246,24 +245,32 @@ chapter 7 node, so that code is checked for coverage only.
 symbolic code and checks each call's `owedAtCall` in the caller's state with
 part L7's `firstUnderived`.
 
-**The conclusion is proved twice.**
+**The two proof goals.**
 - By a kernel walk of the rows' code: no stuck strand or race, every end
   status 0, every arrival covered.
 - By composition: for any code that realizes W's transcription and whose
   arrivals the states cover, the named statements of part L4
   (`NoHoleObserved`, `ConsumedNotReused`, `ValidReferenceExists`) and the
-  bridge give W's ownership conclusions. The lowered code is the instance
-  that shows the premises can be met.
+  bridge give W's ownership conclusions. The intended instance is the
+  lowered code. The gaps below prevent applying this statement today.
 
-**Stand-ins.**
-- typing: the types of `u64`, `Array<u64, 4>` and the reference, owner L3
-  and #762;
-- the derivation: a fixed closure over comparison facts, owner #1205; it
-  must be shown to agree with DER-1 where W uses it;
-- `array_filled`, owner #766;
-- the transcription, its point map, its list of facts and its value
-  patches, owner #762 (and #1225, after which the rows' code replaces the
-  lowered code).
+**Stand-ins in part 1.** Source positions are in brackets. In a node
+pair the first number names the function, 0 for `main`, 1 for `fill`
+and 2 for `total`. Owners give the parts or items that supply these inputs.
+
+| Stand-in | Rule and use | Owner |
+| --- | --- | --- |
+| `secondCaseParams.callee`, `secondCaseDeclared` | MOD-4, FN-1. Resolve aliases and the names used by `main`. The source declarations supply contracts through L7's reader. | L13, L6, #762 |
+| `arrayFilledRow`, `cZeros` | PRE-1, appendix A, WIN-1. At `main [0]` the provisional row builds a flat array of four zeros. Node (0, 0) uses the storage below. | #766, L4 |
+| `secondCaseParams.operation`, `exitStatusValue` | HOST-1, appendix B. Both returns of `main` construct the status from a byte. The other operations use L5's table with canonical NaNs. | Host interface, #762 |
+| `secondCaseParams.release`, `step`, `outcome` | STOR-3, TYPE-2, ERR-3. No scope exit has release work, checked for the array at `main [3]`. No field or propagation occurs. | L4, L6, #762 |
+| `secondCaseTyping`, `secondCaseStateParams` | TYPE-5, TYPE-12, WAIT-3. Declarations and initializers give parameter, result, binding and expression types throughout W. Chapter 12 sees no starts or atomic statements. | L3, #762 |
+| `secondCaseRelSetting`, `secondCaseCells` | TYPE-12, WIN-1. The state reads integer ranges and flat arrays with type-fixed length. The ownership analysis and realization checks use the fixture's cell rows for every binding. | L3, #762 |
+| `secondCaseStateSetting` | EFF-1, STATE-6. At `main [1]` the write covers the whole referent. At `main [2]` the row only reads it. Each function forms one component. There are no carried clauses or written invariants. | L6, L11, #762 |
+| `Whitefoot/IntervalTheory.lean` | DER-1. One provisional derivation computes the states and answers the call and both subscript obligations. | L9, #1205 |
+| `secondCaseProg`, `secondCasePointOf` | GRAM-13, OWN-7. Hand transcription and source position for each node. `localName` keeps hidden loop captures out of the machine's reserved names. | #762, #1225 |
+| `secondCaseFacts` | OP-4, OWN-7. The lowering lists both the written and resolved bases for the questions at (1, 3) and (2, 3). | #762, #1225 |
+| `secondCasePatches` | OP-17, GRAM-13. Equality at (0, 3), loop tests at (1, 0), (1, 5), (2, 1), (2, 6), sums at (1, 2), (2, 4), increments at (1, 4), (2, 5). | #762, #1225 |
 
 ## Parts L4 and L7/L8 lay an array out differently
 
@@ -321,7 +328,90 @@ The criterion:
   value does not fit its type. The option is then an operation source in
   chapter 7's `Src`.
 
-The same run shows each control failing with its expected value flipped.
+### Results of the probe
+
+The criterion above was committed in `a47b14c8f`. In fast run
+[49711620716](https://github.com/Ming-Research/Whitefoot/actions/runs/49711620716)
+on `7c398beb8`, both judgments accepted, the analyses agreed and the
+lowered run ended with status 0 and no finding. The value patches passed
+the criterion. Three other checks exposed problems. The hidden names
+used a reserved prefix, the written path through the reference lacked a
+translation and the rows' coverage check found wrong contents after all
+four indexed writes and after the calls.
+
+Fast run
+[49713629799](https://github.com/Ming-Research/Whitefoot/actions/runs/49713629799)
+on `a7cc66ba8` repeated the probe after the following changes.
+
+- The transcription gives the hidden captures local names. The translation
+  reads the written dereference as well as the resolved parameter root.
+  `fixedLen` reads the unconditional equality for the result of a type's
+  Measures cell, using a fresh term and no sample array. Here it gives 4.
+- The state uses the same captured offset in the indexed write and the
+  place it updates. The arrival lists a call's new version of a directly
+  borrowed root. The monitor reads the result of the returning row.
+
+The rows' run passed coverage. Both runs gave `sum = 18` and status 0.
+The lowered run again had no finding. Both analyses agreed on inputs,
+outputs and rejections for all three functions. The questions on both
+forms of the base agreed with their translations in both directions at
+all eight visits to the subscript nodes. This compares scalar reads and
+does not test coverage of the lowered code. The fragment monitor kept
+its recorded totals. The build still failed four guards in
+`Fixtures/SecondCase.lean`, at lines 255, 256, 261 and 324.
+
+| Control | Observations in the two runs |
+| --- | --- |
+| 1. Delete the requirement | Both runs lost the bound at `fill` node 3 and retained it at `total` node 3. L4 still accepted and gave no rejection at the write. |
+| 2. Answer no to every question | L4 still accepted in both runs. |
+| 3. Pass 5 | The flipped expectations of no rejection and an ordinary end failed in 49711620716. In 49713629799 the only rejection named requirement 0 at `[1].0 call`. The rows stopped writing element 4 at `fill [0, 0, 1]`. |
+| 4. Delete the entry fact | In 49713629799 the first arrival at `fill` had three facts before deletion and two after. Both checks had zero problems. In a separate probe changing the bound to 3, the expectation of no problems failed in 49711620716. Run 49713629799 located the false fact at `fill [0]`, phase 0, entry requirement 0. |
+| 5. Add one extra in `fill` | The expectations of 18 and status 0 both failed in 49711620716. The guards for 22 and status 1 passed in 49713629799. |
+| 6. Drop one bound for `fill` from the list | The first run dropped the resolved form and the second dropped the written form. Both still found equal L4 analyses. |
+
+### What the statements cover
+
+Part 1 adds `SecondCaseParses` for the literal bytes and tree and
+`SecondCaseAccepted` for parsing, GIVE-1, the chapter 12 views, ownership
+and call requirements. The separate `SecondCaseRequirementNeeded` states
+that L4 refuses the variant in control 1. The two runs contradict this
+statement as written. Reading `References.lean` explains controls 1, 2
+and 6. The ownership pass checks validity and liveness on an ordinary
+read or assignment. It does not ask for that access's OP-4 bound.
+`NoHoleObserved` takes `boundedIn` as a separate premise. L5 has the
+subscript judgment in `OpJudgments.lean` (`judgeOp4`).
+
+`SecondCaseSafe`, `SecondCaseEnds` and `SecondCaseCovered` quantify over
+environments for the construct rows. Removing one entry from `State.facts`
+while leaving the state otherwise intact preserves coverage. In
+`State.lean`, `FactsHold` asks for each remaining fact, and `evalAll` reads
+the nodes independently of the fact list. Only the changed bound in the
+second probe of control 4 makes the actual count of 4 contradict a fact.
+
+`ProvesHoldsOfCover` and `SecondCaseOwnership` are conditional. The
+array layout is one impediment to their intended application. There is a
+second issue in the soundness premise, inferred from the definitions.
+For any covered arrival, the same valuation witnesses `Models` of a frame
+with the arrival's stores and history and empty roots and bound names.
+`ModelsUnder` checks only the roots the frame lists. The proof of
+`contradictoryHasNoArrival` in `StateStatements.lean` uses precisely this
+frame. At the write in `fill`, the derivation answers yes to the
+obligation with no premises and goal `i < 4`. In the empty frame,
+`evalVal` cannot find `i` and W's setting supplies no constant.
+`Holds` therefore fails (`RelMeaning.lean`). `DerivationSound` in
+`Contract.lean` requires the obligation in every modeled frame, including
+that one. A derivation giving this answer at a covered state cannot meet
+the premise, even if the layouts agree.
+
+The lowered point map also needs review before a coverage proof. This
+follows from reading `secondCaseNodePos` and the counted loop in
+`Rows.lean`. Node 5 of `total` follows the addition to `sum`. It maps
+to the start of the loop at `[1]`, phase 0, where `sum` still has its
+initial value. The rows use phase 3 for the advance and phase 2 for the
+header. In addition, the transcription splits scope exit from return.
+Its return nodes can have already released bindings at a source point
+whose state still names them. The scalar comparisons at the two
+subscript nodes exercise neither situation.
 
 ## The split
 
@@ -340,7 +430,8 @@ The same run shows each control failing with its expected value flipped.
    A control without the requirement must be refused.
 3. **The rows' code.** One kernel walk gives safety, the end with status 0,
    and coverage of every arrival.
-4. **The lowered transcription.** It waits for #1224's bridge.
+4. **The lowered transcription.** It waits for #1224's bridge and the
+   array layout repair.
    - its `RealizesProgram`, by a walk;
    - coverage of its arrivals;
    - `ProvesHolds`, both by the walk and through the bridge;
@@ -355,7 +446,7 @@ prove the named statements start.
 
 ## What the owner chose
 
-On 2026-12-16 the architect answered both of this item's questions for the
+On 2026-12-16 the architect answered this item's questions for the
 owner with the recommended options.
 
 - **The program.** Question `program`, option 1: W, written for this item
@@ -372,3 +463,7 @@ owner with the recommended options.
     That code and the rows' code are tied only by the coverage of both
     codes' arrivals and by the same end. They become one code once #1225
     makes the construct table's code meet the realization relation.
+- **The array layout.** Question `layout`, option 1. Part 1 records the
+  conditional ownership statement. A separate item brings the rows,
+  `array_filled` and the element selections in L7 and L8 to one layout.
+  Part 4 also waits for that item.

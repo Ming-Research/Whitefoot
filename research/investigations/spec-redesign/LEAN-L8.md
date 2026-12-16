@@ -8,7 +8,8 @@ of the library `Whitefoot`: `StateSetting.lean`, `State.lean`,
 `StateStatements.lean`, and the symbolic code of a source,
 `StateSource.lean`, `StateSourceEdges.lean` and `StateSourceCode.lean`. Its
 fixtures are `proof/Fixtures/States.lean`, `SourceStates.lean`,
-`FirstCaseStates.lean` and `IntervalTheory.lean`, and `proof/Runs.lean`
+`FirstCaseStates.lean` and `SecondCase.lean`. The fixtures share
+`proof/Whitefoot/IntervalTheory.lean` with the second whole program, and `proof/Runs.lean`
 decides STATE-1 during the runs of the fragment's cases on part L2's
 construct-table rows. This note records how
 the part meets the other parts, the readings it makes where the text leaves
@@ -396,15 +397,22 @@ place no later fact reads. The same fault also fails nine `#guard`s of
 
 ### The stand-in derivation
 
-`IntervalTheory.lean` stands in for DER-1 in both fixtures until L9's
-derivation runs through `toProblem`. Its theory step gives each atom the
+`proof/Whitefoot/IntervalTheory.lean` stands in for DER-1 in the state and
+source fixtures and in the second whole program until L9's derivation runs
+through `toProblem`. Its theory step gives each atom the
 interval its one-atom bounds give and finds a set contradictory when an
 interval is empty or a bound of several atoms has a least value above zero
 over that box. Its derivation derives a goal when the state's facts with no
 condition, its literal values' equalities with their constants and the
 premises are contradictory with the goal's negation. It derives no `defined`
-obligation but a measure of a name whose type has it. It is sound and finds
-less than DER-1. That leaves unchecked:
+obligation but a measure of a name whose type has it. It finds less than
+DER-1. The [second whole program](../places-and-progress/SECOND-CASE.md#what-the-statements-cover)
+exposes a limit on the soundness claim. `Models` admits a frame omitting
+the very names a derived goal reads, even for a covered arrival. The
+monitor evaluates the state's facts with its values present. Its runs
+cannot establish `DerivationSound` over all those frames.
+
+The stand-in leaves the following checks open.
 - that the bound a join records is the one the specification names: the
   runs check that each recorded bound holds, not that it is the supremum
   DER-1's theory step gives;
