@@ -76,8 +76,11 @@ def fixtureParams : Params :=
       (match t.head? with
        | some (.head n _) => n == "Box" || n == "BoxSlots"
        | _ => false),
-    partStep := typeArgs,
-    fuel := 64 }
+    partStep := typeArgs }
+
+/-- The fuel of the probes' checks: enough for every walk of every probe,
+which `.unfinished` would otherwise show. -/
+def probeFuel : Nat := 64
 
 #guard typeArgs [.head "Option" 1, .head "Box" 1, .head "u8" 0] == [[.head "Box" 1, .head "u8" 0]]
 #guard typeArgs [.head "Pair" 2, .head "u8" 0, .param 0] == [[.head "u8" 0], [.param 0]]
@@ -200,9 +203,11 @@ def l3Fixture : Kernel.L3Params :=
 /-- A program's verdict: part L13's check with chapter 6's judgments and
 instance check, on the program whose typing-given view fields chapter 6
 fills. -/
-def runProbe (p : Program) : Verdict :=
-  check fixtureParams (selectFor p) (Kernel.chapter6Judgments fixtureParams l3Fixture)
+def runProbeAt (fuel : Nat) (p : Program) : Verdict :=
+  check fixtureParams fuel (selectFor p) (Kernel.chapter6Judgments fixtureParams l3Fixture)
     (perFunction (Kernel.chapter6InstanceCheck fixtureParams l3Fixture)) fixtureSupplied (p.typed fixtureParams l3Fixture)
+
+def runProbe := runProbeAt probeFuel
 
 inductive ProbeKind where
   | accept
@@ -230,6 +235,7 @@ def Probe.agrees (pr : Probe) : Bool :=
     | .accept => pr.kind == .accept
     | .reject r => pr.kind == .reject && pr.rule == some r.rule && pr.payload.all (· == r.payload)
     | .input _ => false
+    | .unfinished => false
 
 /-! ## Building transcriptions -/
 
@@ -749,17 +755,23 @@ def closureAllocatesProbe : Probe :=
 
 #guard closureAllocatesProbe.agrees
 
--- tests/conformance/cases/stor8-neg-entry-closure-holds-heap-layout
-def holdsHeapLayout : Program :=
+/-- The layout probe and its deeper variant bind `None<payload>()` in `wipe`. -/
+def wipeDef (payload : TyW) : DeclView :=
+  fnDef "wipe" rootMain 93 123
+    [letCall "empty" { callW (here "None") (mainAt 291 306) with bare := [payload] } (mainAt 279 307),
+     retAtom (lit "0" "u8" (mainAt 317 321)) (mainAt 310 322)]
+
+def wipeProgram (wipe : DeclView) : Program :=
   moduleProgram [[]] [rootMain, rootIface, graphFile] (mainGraph "small" true)
     [(rootMain, { items := [exitAlias rootMain 0 44, exitFnAlias rootMain 45 91,
-        .decl (fnDef "wipe" rootMain 93 123
-          [letCall "empty" { callW (here "None") (mainAt 291 306) with bare := [tyN "Box" [tyP "u8"]] } (mainAt 279 307),
-           retAtom (lit "0" "u8" (mainAt 317 321)) (mainAt 310 322)]),
+        .decl wipe,
         .decl (mainDef rootMain 326 364
           [letCall "code" (callW (here "wipe") (mainAt 378 384)) (mainAt 367 385),
            exitWithBinder "code" (mainAt 388 419) (mainAt 413 417)])] }),
      (rootIface, rootInterface rootIface)]
+
+-- tests/conformance/cases/stor8-neg-entry-closure-holds-heap-layout
+def holdsHeapLayout : Program := wipeProgram (wipeDef (tyN "Box" [tyP "u8"]))
 
 def holdsHeapLayoutProbe : Probe :=
   { id := "stor8-neg-entry-closure-holds-heap-layout", kind := .reject, rule := some "MOD-17",
@@ -1080,10 +1092,15 @@ def typeArgumentProbe : Probe :=
 
 #guard typeArgumentProbe.agrees
 
--- The probes whose entries state the no-heap requirement: each closure walk
--- ends within the fuel.
+-- The probes whose entries state the no-heap requirement: each walk their
+-- conditions read ends within the probes' fuel.
 #guard [closureAllocates, holdsHeapLayout, recursiveComponent, calledActual, uncalledActual, unusedHelper,
-    typeArgument].all fun p => closureEnds fixtureParams p (.decl rootMod "main")
+    typeArgument].all fun p =>
+      let typed := p.typed fixtureParams l3Fixture
+      closureEnds fixtureParams probeFuel typed (.decl rootMod "main") &&
+        !(namedEntries typed).isEmpty && (namedEntries typed).all
+        (entryWalksEnd fixtureParams probeFuel (perFunction (Kernel.chapter6InstanceCheck fixtureParams l3Fixture))
+          typed)
 
 /-! ## What chapter 6 derives from the probes' statements
 
