@@ -5459,6 +5459,69 @@ def deep := keepStep (keepStep (keepStep first))
 
 end SelfSlice
 
+/-! ## REF-1, STATE-5. Only the taken arm can supply a static path or cover -/
+namespace GuardedSlice
+
+open EqualExtents
+
+-- Arm 0 keeps r = p = &xs[0..1]. Arm 1 binds r = &p^[0..0].
+-- Both then execute r = &r^[0..0] without changing the earlier join.
+def start : List (Act cx) :=
+  [SlicePositions.cut "p" left, .declare "p" "p" "p" "p0", .declare "r" "r" "p" "r0"]
+def fork := operands.applyAll start
+def other : List (Act cx) :=
+  [SlicePositions.cut "child" (slice "i0" "i0" (some "p")) 0, .write "r" [] (.value "child") "r1"]
+def arms := [fork, fork.applyAll other]
+def entering := join cx "J" fork arms
+def sources := entering.targetsOf entering.nodes.length "J r"
+def info (ts : List RefTarget) : HeaderInfo := { ReboundRange.h with summaries := [("r", ts)] }
+def direct := SelfSlice.withCover (info sources)
+def both := info (sources.map fun t => { t with coversSlices := true })
+def before (i : Nat) : ArrivalAt cx :=
+  let r := if i == 0 then ReboundRange.start else SelfSlice.emptyRange
+  { arriveCx [("xs", .owned (storage 7)), ("p", ReboundRange.start), ("r", r)] [("J", i)] with
+    history := [rootOf "p", rootOf "r"] }
+def after (i : Nat) := { before i with store := (before 1).store }
+def inputs (i : Nat) :=
+  let v := val (before i) [] [("p", ReboundRange.start), ("p len", o 1)]
+  if i == 0 then v else v.supply [("child", some SelfSlice.emptyRange), ("child len", some (o 0))]
+def first (h : HeaderInfo) (i : Nat) := h.withSummaries entering entering (before i) (inputs i)
+def hdr (h : HeaderInfo) := header cx never entering h
+def back (h : HeaderInfo) := (hdr h).applyAll (SelfSlice.body "i0")
+def nextVisit (h : HeaderInfo) (i : Nat) :=
+  h.withSummaries entering (back h) (after i) (SelfSlice.supplied (first h i))
+def selects (h : HeaderInfo) (i : Nat) (steps : List RangeStep) :=
+  let w := nextVisit h i
+  let st := hdr h
+  let ts := (st.targetsOf st.nodes.length "H r").filter (RefTarget.selected w (evalAll cx w st))
+  summaryHolds entering h w (after i) && covers st (after i) w && ts.map (·.parentSteps) == [some steps]
+
+#guard operands.actsFormed start && fork.actsFormed other && joinFormed "J" fork arms &&
+  entering.WellFormed && sources.map (·.cond) == [[⟨"J", 0⟩], [⟨"J", 1⟩]]
+#guard [direct, both].all fun h =>
+  h.formedIn entering [back h] && (hdr h).actsFormed (SelfSlice.body "i0") && (back h).WellFormed &&
+  [0, 1].all fun i =>
+    let w := first h i
+    let v := SelfSlice.supplied w
+    covers entering (before i) (inputs i) && summaryHolds entering h w (before i) &&
+      covers (hdr h) (before i) w && tookKept entering (before i) (after i) &&
+      rangeAt cx (hdr h) v (before i) "nextSlice" "nextSlice len" "xs" [] refTy (SelfSlice.part "i0") (lit 0) &&
+      covers (back h) (after i) v
+-- On arm 0 the exact shape belongs to arm 1. On arm 1 both anchors
+-- are prefixes, but only the longer one is enabled.
+#guard selects direct 0 [.range, .cover]
+#guard selects both 1 [.range, .range, .cover]
+#guard !summaryHolds entering direct (nextVisit direct 1) (after 1)
+-- The same static shape under a second, satisfied condition wins
+-- over the enabled cover, even when its first condition is false.
+#guard
+  let extra := (sources.filter fun t => t.capture.parent?.isSome).map fun t =>
+    { t with cond := [⟨"J", 0⟩] }
+  let h := SelfSlice.withCover (info (sources ++ extra))
+  h.formedIn entering [back h] && selects h 0 [.range]
+
+end GuardedSlice
+
 /-! ## Page and segment indices supplied on a back edge -/
 namespace TerminalIndex
 
