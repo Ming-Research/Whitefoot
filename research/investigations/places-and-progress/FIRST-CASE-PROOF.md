@@ -730,10 +730,9 @@ to, the CPU and the stage's peak (`memory.peak`).
 
 The original plan took main's figures from the latest `proof.yml` run on
 main. When the comparison was set, GitHub returned 403 to an unauthenticated
-request for a job's log. Its public API gave each step's time with no
-CPU: in run 49703679436 on `282667322`, the step that runs all six stages
-took 4 min 56 s. The engine's records keep no proof stage's time. Main's
-figures are therefore read as follows:
+request for a job's log. The public step times gave no CPU. In run
+49703679436 the step that runs all six stages took 4 min 56 s. The engine's
+records keep no proof stage's time. The proposed substitutes were:
 
 - `proof-build-cached`: the probe run's own build stage. It is a build over
   main's kept directory with the closures in it, so the stage is measured
@@ -761,3 +760,33 @@ figures are therefore read as follows:
 
 If any of these fails, the work stops and reports the numbers to the owner.
 `.github/time-budgets.txt` is not changed.
+
+### Checking the comparison before the probe
+
+The job logs became available through the GitHub connector. The checkout
+in [run 49703679436](https://github.com/Ming-Research/Whitefoot/actions/runs/49703679436/job/153107159903)
+was `652b0155b`. Its wide rebuild took 241.5 s of 235 s on Xeon 8573C.
+The three proposed baselines above all have build exit status 1.
+On [9V45](https://github.com/Ming-Research/Whitefoot/actions/runs/49701987091/job/153101335372)
+the native probe reported its results by failing. On
+[9V74](https://github.com/Ming-Research/Whitefoot/actions/runs/49701335727/job/153099170511)
+and [6975P-C](https://github.com/Ming-Research/Whitefoot/actions/runs/49701333928/job/153099163935)
+`Whitefoot.FactsClosure` itself failed to elaborate. Those builds omit
+dependent modules. Their times cannot bound a successful build.
+
+The following runs precede both kernel closures. All four build commands
+exited 0. The budgets in the table are the rows the driver applied.
+
+| Checkout and proof job | CPU | Restored build | Modules to rebuild | Seconds / budget | Peak / limit (MiB) |
+| --- | --- | --- | --- | --- | --- |
+| [`96e158d42`](https://github.com/Ming-Research/Whitefoot/actions/runs/49707559983/job/153119847143) | 6975P-C | work, wide | 207 / 516 | 332.6 / 290 | 11 845 / 13 653 |
+| [`52a3b330a`](https://github.com/Ming-Research/Whitefoot/actions/runs/49709430321/job/153126044022) | 8573C | work, wide | 212 / 519 | 440.8 / 235 | 11 740 / 13 934 |
+| [`541acdd63`](https://github.com/Ming-Research/Whitefoot/actions/runs/49711670098/job/153133453247) | 6975P-C | work, wide | 212 / 519 | 348.2 / 290 | 12 490 / 13 653 |
+| [main `24767b6f2`](https://github.com/Ming-Research/Whitefoot/actions/runs/49708163415/job/153121829820) | 6975P-C | main, narrow | 128 / 512 | 220.1 / 100 | 3 269 / 13 653 |
+
+`fast.yml` can restore a build kept for this work before it tries a
+compatible build of main. `proof.yml` uses only main's builds. These times
+show overruns before the probe. The rebuilds cover different modules and
+do not isolate the cost of this change. A wide rebuild's budget is the
+cold build's, but it still reuses modules. Treating its time as an upper
+bound on a cold build has no support here.
