@@ -80,4 +80,3 @@ import Fixtures.OpCounterexamples
 import Fixtures.SegmentCounterexamples
 import Fixtures.OpFactTesting
 import Fixtures.SuffixCounterexamples
-import Fixtures.VerdictInputs

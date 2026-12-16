@@ -413,14 +413,12 @@ def Modules.LocalName.decl (l : Modules.LocalName) : LocalDecl :=
 /-- The classes a prelude name has: those part L13's names give by domain,
 and the constructors and built-in bounds `L3Params.prelExtra` gives. -/
 def prelClasses (pr : Modules.Params) (l3 : L3Params) (s : String) : List DeclClass :=
-  (pr.prel.filter (·.1 == s)).filterMap (fun x =>
+  (pr.prel.filter (·.1 == s)).map (fun x =>
     match x.2 with
-    | .typeName =>
-      if s == "Run" || Prelude.decls.any (·.1 == .prelude s) then some DeclClass.nominalType else none
-    | .callable => some .function
-    | .value => some .namedConst) ++
-  (l3.prelExtra.filter fun x => x.1 == s &&
-    (x.2.domain == .constructor || x.2.domain == .builtinBound)).map (·.2)
+    | .typeName => DeclClass.nominalType
+    | .callable => .function
+    | .value => .namedConst) ++
+  (l3.prelExtra.filter (·.1 == s)).map (·.2)
 
 /-- The classes a module-level target of a lookup has. -/
 def targetClasses (pr : Modules.Params) (l3 : L3Params) : Target → List DeclClass
@@ -733,22 +731,6 @@ def NameDomain.moduleDomains : NameDomain → List Domain
   | .nominal | .constructor => [.typeName]
   | _ => []
 
-def NameDomain.qualifiedDomains (dom : NameDomain) (admits : List DeclClass) : List Domain :=
-  dom.moduleDomains.filter fun
-    | .typeName => true
-    | .callable => admits.any fun c => c.useClass == .callable
-    | .value => admits.any fun c => c.useClass == .value
-
-/-- The class error can cite only targets accessible at this occurrence. -/
-def qualifiedMiss (sc : NameScope) (u : NameUse) : Miss :=
-  if u.path.root == .std && sc.m.pkg == sc.p.stdRoot then .qualified else
-  let accessible := (u.domain.qualifiedDomains u.admits).filterMap fun md =>
-    if (Modules.mod5Path sc.p sc.m sc.f md u.path default).isSome then none
-    else Modules.resolvePath sc.pr sc.p sc.m sc.f md u.path
-  if accessible.isEmpty then .qualified else
-    let cs := (accessible.flatMap (targetClasses sc.pr sc.l3)).filter (·.domain == u.domain)
-    .absent (cs.mergeSort fun a b => decide (a.rank ≤ b.rank))
-
 -- spec TYPE-6 15d0e04d52391c1f
 /-- The module-level candidates of a name written alone in a domain: what
 part L13's `resolveName` finds in each of the domain's L13 domains, with
@@ -796,12 +778,11 @@ later. -/
 def lookup (sc : NameScope) (u : NameUse) : Except Miss Found :=
   match u.path.single? with
   | none =>
-    let targets := u.domain.moduleDomains.filterMap fun md => Modules.resolvePath sc.pr sc.p sc.m sc.f md u.path
-    let ts := targets.flatMap
+    let ts := (u.domain.moduleDomains.filterMap fun md => Modules.resolvePath sc.pr sc.p sc.m sc.f md u.path).flatMap
       fun t => ((targetClasses sc.pr sc.l3 t).filter u.admits.contains).map fun c => Found.target t c
     match ts with
     | [x] => .ok x
-    | _ => .error (qualifiedMiss sc u)
+    | _ => .error .qualified
   | some name =>
     let mine := sc.locals.filter fun l => l.name == name && l.cls.domain == u.domain
     let visible := mine.filter fun l => l.region.covers sc.d.stmts u.point

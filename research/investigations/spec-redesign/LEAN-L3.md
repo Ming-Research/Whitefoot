@@ -1117,26 +1117,47 @@ the class failure. `TypeProof/PartTypes.lean`'s `target_source` unfolds
 that branch and `Fixtures/Chapter6.lean`'s `groupFieldScope` checks the
 separate single-name case.
 
-**Which qualified misses belong to MOD-5.** The trial at 527d61d23
-used the presence of any resolved target in `NameDomain.moduleDomains`
-to decide whether to report a class error. Reading that branch with
-`Modules/View.lean`'s `DeclKind.domain` exposes a second control to run.
-Suppose `pkg::f` in a function argument has only a const declaration.
-`fnArgUse` admits function and function parameter. Its lexical search
-can find the const under `.value`, while `mod5Path` checks `.callable`
-and finds nothing. The trial's nonempty target list would add FN-3
-through `rawArgFaults` to MOD-5 at that use. This follows from the
-definitions and was outside the two CI runs above.
+**Prelude inputs and accessible classes.** Three further proof runs
+checked `proof/Fixtures/VerdictInputs.lean` on main through 0013daea5.
+The [unchanged model](https://github.com/Ming-Research/Whitefoot/actions/runs/49683744344/job/153039591813)
+at 1a79dfd13, [the first qualified lookup repair](https://github.com/Ming-Research/Whitefoot/actions/runs/49683739269/job/153039576390)
+at 0c0db2ad6 and [the revised repair](https://github.com/Ming-Research/Whitefoot/actions/runs/49683736308/job/153039564772)
+at 15264157e all passed their respective guards. The commits retain the
+experiments. Each clean case checks the whole typed unit's tagged reports
+before choice and the actual module verdict. These are record-level tests.
 
-Use one domain selection function for occurrence coverage and qualified
-lookup. Restrict the lexical domains by the use classes of the admitted
-declaration classes. Nominal and constructor uses both select `.typeName`.
-Test for a target in the selected domain **before** filtering its classes
-by the role. A struct in the binding example is present in `.typeName`
-but fails the interface role, so FN-3 owns that failure. A const alone
-leaves `.callable` empty, so MOD-5 owns that failure. Check the full
-resolution reports at each site, since choosing just one rejection can
-conceal the extra one. Keep the unqualified candidate search unchanged.
+| Input | Unchanged | First repair | Revised repair |
+| --- | --- | --- | --- |
+| `Ghost` advertised as a prelude type, used in a field | Clean, the elaborated field names a missing row | Same | TYPE-5 at the field, no such nominal in its elaboration |
+| `Box` given the extra class interface, used as a binding target | Clean, no `BindingTarget` | Same | FN-3 at the binding |
+| Private struct in a dependency's interface used as a binding target | MOD-5 | MOD-5 and FN-3 | MOD-5 alone |
+| Same struct, public | Clean, no `BindingTarget` | FN-3 | FN-3 condition 1 with nominal type as available class |
+| Qualified function argument naming only a const | MOD-5 | MOD-5 and FN-3 | MOD-5 alone at the use |
+
+The ordinary `Bool` field names its actual inventory row. Ordinary `Box`
+as a binding target fails FN-3. A public interface in the same dependency
+resolves with its declaring scope and a qualified function argument naming
+a function passes. Choosing just one rejection would hide the duplicates.
+
+PRE-1 in `spec/next/kernel-appendix.md` fixes the nominal declarations.
+The first two counterexamples vary the toolchain tables independently of
+source syntax. In `Names.prelClasses` the revised trial admits a nominal
+only for a name in `Prelude.decls` or the special `Run` spelling that
+`namedTy` handles separately. Extra classes are limited to constructors
+and built-in bounds, including when attached to an existing target.
+This also covers the extra-class issue in #1307's fourth point at the
+shared reader. Keep its separate inventory-conflict control. No new
+toolchain assumption or list of prelude names is needed for these cases.
+
+Use the same domain selection for occurrence coverage and qualified
+failure classification. Restrict lexical domains by the use classes of
+the admitted declaration classes. Nominal and constructor uses select
+`.typeName`. `resolvePath` alone does not check a foreign declaration's
+public mark. Use `mod5Path` before listing any available classes and
+leave a forbidden std prefix to MOD-10. The trial keeps the original
+singleton success and suppresses a role error when no accessible
+selected-domain target remains. On failure, check the exact classes and
+all reports at the use before the selector runs.
 
 ### Instance finiteness (#1061)
 
