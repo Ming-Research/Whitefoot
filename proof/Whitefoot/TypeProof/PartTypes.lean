@@ -500,7 +500,7 @@ private theorem projected_named (h : Projected pr l3 p (.named id ts cs)) :
   obtain ⟨rfl, rfl, rfl⟩ := eq
   exact ⟨_, gen, prepared, rfl, rfl⟩
 
-private theorem mem_typeParts {xs : List Argument} (h : t ∈ typeParts xs) :
+theorem mem_typeParts {xs : List Argument} (h : t ∈ typeParts xs) :
     ∃ x ∈ xs, typePart x = some t := by
   induction xs with
   | nil => cases h
@@ -587,7 +587,7 @@ private theorem count_indexed {α : Type} (xs : List α) (f : Nat × α → List
     rw [List.flatMap_cons, List.map_append, List.count_append, eq, ih, List.map_cons,
       List.flatMap_cons, List.length_append]
 
-private theorem header_consts (sc : NameScope) :
+theorem header_consts (sc : NameScope) :
     (header sc).count .const = (elaborate sc sc.d).cparams := by
   unfold header expandParams
   change _ = (constBinders sc.d.header.generics).length
@@ -617,7 +617,7 @@ private theorem header_consts (sc : NameScope) :
     repeat' split
     all_goals rfl
 
-private theorem header_types (sc : NameScope) :
+theorem header_types (sc : NameScope) :
     (header sc).count .ty = (elaborate sc sc.d).tparams.length := by
   change (header sc).count .ty = (boundsOf sc sc.d).length
   unfold header boundsOf
@@ -796,7 +796,7 @@ private theorem items_site (lr : LookupByRoleOnly)
               rintro ⟨as, r⟩
               exact same_bind (ih _ _ _) (fun _ => same _)
 
-private theorem type_site (lr : LookupByRoleOnly) (sc : NameScope) (pt : Point)
+theorem type_site (lr : LookupByRoleOnly) (sc : NameScope) (pt : Point)
     (s t : Site) (w : TyW) :
     (elabTy sc pt s w).toOption = (elabTy sc pt t w).toOption := by
   have args (binding : DeclRef → DeclView → ItemElab (List TArg)) :
@@ -982,13 +982,13 @@ private theorem target_source {sc : NameScope} {u : NameUse}
 
 /-- A type and a group read the same nominal target. A declaration
 cannot have both an ordinary type class and a group class. -/
-private theorem ordinary_target {sc : NameScope}
-    {q : Modules.Path} {s : Site} {dst : Modules.Target} {c : DeclClass}
-    (get : lookup sc (typeNameUse q none s) = .ok (.target dst c)) :
-    groupTarget sc none s q = none := by
+theorem ordinary_target {sc : NameScope}
+    {q : Modules.Path} {pt : Point} {s : Site} {dst : Modules.Target} {c : DeclClass}
+    (get : lookup sc (typeNameUse q pt s) = .ok (.target dst c)) :
+    groupTarget sc pt s q = none := by
   have type := target_source rfl get
   unfold groupTarget
-  cases h : lookup sc (groupUse q none s) with
+  cases h : lookup sc (groupUse q pt s) with
   | error => rfl
   | ok found =>
     cases found with

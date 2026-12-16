@@ -202,17 +202,19 @@ private theorem staged_header_prefix (sc : NameScope) (inv : Inventory) :
 
 /-! ## What a computation returns, and what an empty rejection list implies -/
 
-private structure Returns (m : TM α) (P : α → Prop) : Prop where
+/-- A property of typing's return value for every initial state.
+Used for both binder identity and the domain of binder types. -/
+structure Returns (m : TM α) (P : α → Prop) : Prop where
   run : ∀ s, P (m.run s).1
 
-private theorem returnsPure {x : α} {P : α → Prop} (h : P x) :
+theorem returnsPure {x : α} {P : α → Prop} (h : P x) :
     Returns (pure x) P := ⟨fun _ => h⟩
 
-private theorem returnsBind {m : TM α} {f : α → TM β} {P : α → Prop} {Q : β → Prop}
+theorem returnsBind {m : TM α} {f : α → TM β} {P : α → Prop} {Q : β → Prop}
     (h : Returns m P) (k : ∀ a, P a → Returns (f a) Q) : Returns (m >>= f) Q :=
   ⟨fun s => (k _ (h.run s)).run (m.run s).2⟩
 
-private theorem returnsAfter {m : TM α} {f : α → TM β} {Q : β → Prop}
+theorem returnsAfter {m : TM α} {f : α → TM β} {Q : β → Prop}
     (k : ∀ a, Returns (f a) Q) : Returns (m >>= f) Q :=
   ⟨fun s => (k (m.run s).1).run (m.run s).2⟩
 
@@ -596,11 +598,11 @@ private theorem destrKeys {cx i scope site q bs rest src} :
   obtain ⟨field, _, rfl⟩ := Option.map_eq_some_iff.mp eq
   rfl
 
-private abbrev Next (P : β → Prop) : ForInStep β → Prop
+abbrev Next (P : β → Prop) : ForInStep β → Prop
   | .yield y => P y
   | .done _ => False
 
-private theorem returnsYield {m : TM β} {P : β → Prop} (h : Returns m P) :
+theorem returnsYield {m : TM β} {P : β → Prop} (h : Returns m P) :
     Returns (m >>= fun y => pure (ForInStep.yield y)) (Next P) :=
   returnsBind h fun _ hy => returnsPure hy
 
