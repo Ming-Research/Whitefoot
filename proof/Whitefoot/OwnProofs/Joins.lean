@@ -689,6 +689,7 @@ theorem resolved_extend {l : Loc Ty} {ss : List (StepR Ty)} (hl : Resolved l ∧
     intro s h
     exact (List.mem_append.mp h).elim (hl.1 s) (hs s)
 
+omit [DecidableEq Ty] in
 theorem PathFacts.extend {l : Loc Ty} {ss : List (StepR Ty)} (hl : PathFacts allow l)
     (hs : ∀ s ∈ ss, s ≠ .deref) : PathFacts allow (l.extend ss) := by
   obtain ⟨hd, hr⟩ := resolved_extend (l := l) (allow := allow) ⟨hl.known, hl.root⟩ hs
@@ -872,6 +873,7 @@ theorem stable_resolved : Stable (Resolved (Ty := Ty)) := by
   obtain ⟨tail, ht⟩ := hp
   exact h s (by rw [← ht]; exact List.mem_append.mpr (.inl hs))
 
+omit [DecidableEq Ty] in
 theorem asOwn_paths {l : Loc Ty} (h : PathFacts allow l) (t : Nat × String) :
     PathFacts allow (l.asOwn t) := by
   cases l with

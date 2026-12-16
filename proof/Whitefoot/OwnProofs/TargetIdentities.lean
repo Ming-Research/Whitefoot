@@ -521,7 +521,8 @@ theorem known_header (k : Nat) (g : String) (l : Loc Ty) :
 open Joins in
 theorem stable_known (tc : TypeCells Ty) (val : Valuation) (store : Store) (rt : Root → Option Ty)
     (act : ActId) (ts : List Place) (base : Option Place) :
-    Stable (fun l => Resolved l ∧ (locHolds tc val store act l ts base && l.knownTyped tc val store rt act) = true) := by
+    Stable (fun l => Joins.Resolved l ∧
+      (locHolds tc val store act l ts base && l.knownTyped tc val store rt act) = true) := by
   intro t l p h hr hp
   obtain ⟨hh, ht⟩ := Bool.and_eq_true_iff.mp h.2
   obtain ⟨hd, hs⟩ := stable_holds tc val store act ts base (t := t) (l := l) (p := p) ⟨h.1, hh⟩ hr hp
@@ -654,7 +655,7 @@ theorem Transfer.shares {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val va
     · have hmy : ¬ rb.contains y.name = true := fun e => hm (hn ▸ List.contains_iff_mem.mp e)
       have same : y.atHeader k rb = y := by
         unfold Holder.atHeader
-        rw [if_neg hmy]
+        rw [ite_eq_right hmy]
       rw [same] at ht
       let Q := fun u : Loc Ty =>
         (Resolved u ∧ (locHolds tc val store act u ts held.base &&

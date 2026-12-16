@@ -28,8 +28,7 @@ theorem route_append {p : Path} {q : Place} {t a : Ty}
       | none =>
         simp only [el] at short
         split at short
-        · rename_i v hv
-          rw [hv]
+        · rename_i v _
           cases f : partTy tc t v i with
           | none => simp [f] at short
           | some child =>
@@ -54,6 +53,19 @@ theorem route_cut {p tail : Path} {q : Place} {t a b : Ty}
   rw [route_append short] at long
   exact long
 
+/-- The declarations that permit a storage projection. -/
+theorem storage_facts {rt : Root → Option Ty} {b : Place} {t : Ty}
+    (base : storageAt tc s rt b = some t) :
+    addressTy tc s rt b = some t ∧ (tc.primitive t || tc.handle t) = false ∧
+      ∃ e, tc.elem t = some e := by
+  unfold storageAt at base
+  cases h : addressTy tc s rt b with
+  | none => simp [h] at base
+  | some a =>
+    simp [h] at base
+    obtain ⟨⟨hp, hh⟩, el, rfl⟩ := base
+    exact ⟨rfl, by simp [hp, hh], el⟩
+
 /-- A range's base supplies the type of every one of its slots. The
 argument uses no occupancy or bound on a slot. -/
 theorem slot_types {rt : Root → Option Ty} {b : Place} {es : List Place} {t e : Ty}
@@ -61,23 +73,14 @@ theorem slot_types {rt : Root → Option Ty} {b : Place} {es : List Place} {t e 
     ∀ p ∈ es, addressTy tc s rt p = some e := by
   intro p hp
   obtain ⟨k, rfl⟩ := slots p hp
-  unfold storageAt at base
-  cases h : addressTy tc s rt b with
-  | none => simp [h] at base
-  | some a =>
-    by_cases outer : (tc.primitive a || tc.handle a) = true
-    · simp [h, outer] at base
-    have eq : a = t := by
-      cases ha : tc.elem a <;> simp [h, outer, ha] at base
-      exact base
-    subst a
-    unfold addressTy at h ⊢
-    cases hr : rt b.root with
-    | none => simp [hr] at h
-    | some r =>
-      simp only [hr, Option.bind_some] at h
-      simp only [Place.below, hr, Option.bind_some, route_append h, route, outer, el, beq_self_eq_true,
-        ite_true, Bool.false_eq_true, ite_false]
+  obtain ⟨h, outer, _⟩ := storage_facts base
+  unfold addressTy at h ⊢
+  cases hr : rt b.root with
+  | none => simp [hr] at h
+  | some r =>
+    simp only [hr, Option.bind_some] at h
+    simp only [Place.below, hr, Option.bind_some, route_append h, route, outer, el, beq_self_eq_true,
+      ite_true, Bool.false_eq_true, ite_false]
 
 /-- The one base lookup of the range check suffices to type all the
 ordered elements. The declaration must accept a range even for an
@@ -91,19 +94,7 @@ theorem range_types [DecidableEq Ty] {rt : Root → Option Ty} {b : Place} {es :
   | some t =>
     simp only [selectionTyped, hb, Option.any_some, Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨slots, unique⟩ := ov_range_ok h.2
-    have element : ∃ e, tc.elem t = some e := by
-      unfold storageAt at hb
-      cases hp : addressTy tc s rt b with
-      | none => simp [hp] at hb
-      | some a =>
-        by_cases outer : (tc.primitive a || tc.handle a) = true
-        · simp [hp, outer] at hb
-        cases he : tc.elem a with
-        | none => simp [hp, outer, he] at hb
-        | some e =>
-          have eq : a = t := by simpa [hp, outer, he] using hb
-          exact ⟨e, eq ▸ he⟩
-    obtain ⟨e, he⟩ := element
+    obtain ⟨_, _, e, he⟩ := storage_facts hb
     exact ⟨t, e, rfl, he, h.1.symm.trans he, unique, slot_types hb he slots⟩
 
 theorem fresh_fold [DecidableEq Ty] {rt : Root → Option Ty} (ss : List (StepR Ty))
@@ -126,8 +117,7 @@ theorem fresh_fold [DecidableEq Ty] {rt : Root → Option Ty} (ss : List (StepR 
           induction xs with
           | nil => rfl
           | cons _ _ h => exact h
-        rw [no] at ok
-        contradiction
+        exact Option.noConfusion ((no ss).symm.trans ok)
 
 /-- A checked operand gives the same ordered selection to the overlap
 proof, which only needs bounds and shape. -/
@@ -145,7 +135,10 @@ theorem fresh_resolves [DecidableEq Ty] {rt : Root → Option Ty} {c : Ctx Ty} {
     | nil => exact ok
     | cons a ss =>
       cases a <;> try exact fresh_fold _ _ ok
-      by_cases hr : c.body.isRef r = true <;> simp only [hr, ite_true, ite_false] at ok ⊢ <;>
+      by_cases hr : c.body.isRef r = true
+      · simp only [ite_eq_left hr] at ok ⊢
+        exact fresh_fold _ _ ok
+      · simp only [ite_eq_right hr] at ok ⊢
         exact fresh_fold _ _ ok
 
 theorem primitive_leaf {q : Place} {t a : Ty} {p : Path}
