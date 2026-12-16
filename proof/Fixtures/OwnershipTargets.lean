@@ -1149,12 +1149,27 @@ private def pageAccesses : Option (List (Bool × Bool)) := do
 #eval expectEq "page accesses, fresh, past the count, held and past the capture"
   pageAccesses (some [(true, true), (false, false), (true, true), (true, false)])
 
+-- For a newly written page, supply just the indicated OP-4 fact and
+-- check independently that it holds at the source of the formation.
+private def provedPage (st : Store) (act : ActId) (x : String) (k : Nat) : Bool :=
+  let site : SubscriptSite :=
+    { base := Ty.prelude "Paged" [Ty.u64], offset := Ty.u64, run := true, use := .borrowPlace,
+      offsetTerm := .lit 64 false k, lenTerm := tM x "pages.len" }
+  let answer : Rel → DerivedAs := fun
+    | .cmp .lt (.lit 64 false i) (.measure (.name b) "pages.len") =>
+      if b == x && i == (k : Int) then .derived else .unproved
+    | _ => .unproved
+  (judgeOp4 (Inventory.of []) answer site).accepts &&
+    (wordAt st (Place.binding act x) Layout.len).any fun n =>
+      decide (k < Kernel.pageCount (cells.pageSize "Paged<u64>") n)
+
 -- At entry s still holds slot 4. Rebinding it to the same written page
 -- within the node captures both slots. Give only facts true at entry,
 -- and compare the static obligation with selection at the use [REF-4].
 private def pageSliceProof (rebind : Bool) (hi : Sym) (factBase : RPlace T) :
     Option (Bool × Bool) := do
   let (store, act, c, a) ← afterPageAppend
+  guard (!rebind || provedPage store act "w" 1)
   let pre : List (Ev T) := if rebind then [.formRef "s" (at_ "w" [page 1])] else []
   let evs := pre ++ [.formRange "s" (via "s") 0 hi]
   let body := { c.body with nodes := c.body.nodes.set c.node (nd evs [3]) }
@@ -1171,6 +1186,37 @@ private def pageSliceProof (rebind : Bool) (hi : Sym) (factBase : RPlace T) :
   (pageSliceProof false 2 (at_ "w" [page 1])) (some (false, false))
 #eval expectEq "page re-slice, same page formed again before use"
   (pageSliceProof true 2 (at_ "w" [page 1])) (some (true, true))
+
+-- At entry r names x. In this node r is rebound to y, s takes page 0
+-- through r, then s is sliced. In both cases the only upper bound given
+-- is true at entry. In the second it is true of the old source alone.
+private def reboundPageSlice (oldLong : Bool) : Option (Bool × Bool) := do
+  let original := OwnTesting.pageAfterRebind
+  let b ← original.prog[0]?
+  let node ← b.nodes[2]?
+  let init := nd [.init "x" (.leaf (lit (full [u 1, u 2]))),
+                  .init "y" (.leaf (lit (full [u 3])))] [1]
+  let nodes := if oldLong then b.nodes.set 0 init else b.nodes
+  let evs := node.evs ++ [.formRange "s" (via "s") 0 2]
+  let body := { b with nodes := nodes.set 2 { node with evs } }
+  let L := { original with prog := [body] }
+  let (m, f, .ok _ _ _) ← stepAt L (0, 2) | none
+  let (c, a, _) ← nodeAt? cells L.prog L.pr 0 2
+  let before := stepStoreBefore L m
+  let rebound ← before 1
+  guard (lenOf cells Sym.own m.store f.act (via "r") == some (if oldLong then 2 else 1))
+  guard (lenOf cells Sym.own rebound f.act (via "r") == some (if oldLong then 1 else 2))
+  guard (provedPage rebound f.act "y" 0)
+  let source := if oldLong then via "r" [page 0] else at_ "y" [page 0]
+  let facts : List (Query T) := [.le 0 2, .leLen 2 source]
+  guard (facts.all fun q => q.holds cells Sym.own m.store f.act)
+  let ctx := { c with pr := fun _ q => facts.contains q }
+  let captures := capturesThrough ctx Sym.own f.act before a evs
+  let last ← captures.rev.head?
+  return ((passEvents ctx a evs).2.isEmpty, last.formed.isSome)
+
+#eval expectEq "page through rebound r, upper bound on y or on entry r alone"
+  ([false, true].map reboundPageSlice) [some (true, true), some (false, false)]
 
 private def shortRing : Owned := storage 2 1 0 [some (u 1), some (u 2)]
 

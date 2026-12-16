@@ -10,7 +10,7 @@ parameter, judged at every pair its bound admits [OP-17]; the facts a row
 publishes at a type parameter, which read no one type's range, and the
 separate "when" clauses of `iand` and `ior` [OP-17]; the facts of `append`
 and `split_off` between windows of two shapes, each window's head kept only
-where it is a ring [OP-10]; and a key subscript's offset [OP-4]. Each expected
+where it is a ring [OP-10], and page and key subscripts [OP-4]. Each expected
 result is read from the draft's rule or table row the comment names.
 -/
 
@@ -138,6 +138,35 @@ def mixedFails : List String :=
       ([slots, some (WindowVectors.u64 1), ring].mapM id)
 
 #guard mixedFails == []
+
+/-! ## A page selector and an element of the same window [TYPE-12, OP-4] -/
+
+-- Supply the same base and offset for both sites. The current interface
+-- lets a caller give the element length to a page selector too.
+private def pagedSite (run : Bool) : SubscriptSite :=
+  { base := Ty.prelude "Paged" [Ty.u64], offset := Ty.u64, run, use := .borrowPlace,
+    offsetTerm := .name "k", lenTerm := tM "w" "len" }
+
+private def answerBound (measure : String) (answer : DerivedAs) : Rel → DerivedAs
+  | .cmp .lt (.name "k") (.measure (.name "w") m) => if m == measure then answer else .unproved
+  | _ => .unproved
+
+#guard match judgeOp4 inv0 deriveNone (pagedSite true) with
+  | .reject "OP-4" .semantic "offset" (.subscript (.bounds .unproved)) _ => true
+  | _ => false
+#guard match judgeOp4 inv0 (answerBound "len" .derived) (pagedSite true) with
+  | .reject "OP-4" .semantic "offset" (.subscript (.bounds .unproved)) _ => true
+  | _ => false
+#guard (judgeOp4 inv0 (answerBound "pages.len" .derived) (pagedSite true)).accepts
+#guard match judgeOp4 inv0 (answerBound "pages.len" .refuted) (pagedSite true) with
+  | .reject "OP-4" .semantic "offset" (.subscript (.bounds .refuted)) _ => true
+  | _ => false
+
+-- A flat element and a segment index both owe a bound against len.
+#guard (judgeOp4 inv0 (answerBound "len" .derived) (pagedSite false)).accepts
+#guard !(judgeOp4 inv0 (answerBound "pages.len" .derived) (pagedSite false)).accepts
+#guard (judgeOp4 inv0 (answerBound "len" .derived)
+  { pagedSite true with base := Ty.prelude "Segments" [Ty.u64] }).accepts
 
 /-! ## A key subscript's offset (OP-4) -/
 
