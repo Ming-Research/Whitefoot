@@ -15,7 +15,7 @@ schedule ends at the same fuel [MOD-9].
 namespace Kernel
 namespace EntryChange
 
-open Modules (Program Params EntryDecl withEntries ModId FileId DeclRef DeclView Inst Path TyW
+open Modules (Program Params EntryDecl withEntries ModId FileId DeclRef DeclView Inst TyW
   ConstW Rejection)
 
 /-! ## Calls and the closure walk -/
@@ -36,7 +36,7 @@ theorem definitionOfEq (r : DeclRef) :
   | prel _ => rfl
   | decl n name => simp only [Modules.definitionOf, implRecordsEq, viewEq]
 
-theorem resolveFnEq (pr : Params) (m : ModId) (f : FileId) (q : Path) :
+theorem resolveFnEq (pr : Params) (m : ModId) (f : FileId) (q : Modules.Path) :
     Modules.resolveFn pr (withEntries p es) m f q = Modules.resolveFn pr p m f q := by
   simp only [Modules.resolveFn, pathEq]
 
@@ -132,7 +132,7 @@ def stepIn : ConstStep → ConstStep
 def slotIn (s : ConstSlot) : ConstSlot :=
   { s with source := inScope es s.source }
 
-theorem nominalParamsEq (q : Path) (pt : Point) :
+theorem nominalParamsEq (q : Modules.Path) (pt : Point) :
     nominalParams (inScope es sc) q pt = nominalParams sc q pt := by
   simp only [nominalParams, lookupEq, scopeOfEq]
   split
@@ -147,7 +147,7 @@ theorem constStepsEq (pt : Point) (start : Nat) (items : List TyW) :
   simp only [constSteps]
   refine stepsMap _ _ (stepIn es) ?_ items start
   intro acc it
-  simp only [List.map_cons, Prod.mk.injEq, List.cons.injEq, eq_self_iff_true, and_true, true_and]
+  simp only [List.map_cons, Prod.mk.injEq, List.cons.injEq, and_true, true_and]
   rcases it with _ | ⟨tok, rest⟩
   · rfl
   · cases tok with
@@ -409,7 +409,7 @@ theorem allEntryChecksIndependent : AllEntryChecksIndependent := by
   dsimp only
   intro hp hq
   have views := typedViewsEntryFree pr l3 p es hp hq
-  dsimp only at views
+  try dsimp only at views
   obtain ⟨hi, ht, hu⟩ := views
   rw [ht] at hu
   have hT : Inventory.ofProgram pr l3 (Modules.withEntries (p.typed pr l3) es) =
