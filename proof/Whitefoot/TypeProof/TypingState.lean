@@ -326,8 +326,9 @@ private theorem cleanEmit {st r} : Clean (emit st r) False := by
 private theorem cleanFieldRejections (cx : TCtx) (fl : FieldView) (t : Ty)
     {b : β} {f : Modules.Rejection → β → TM (ForInStep β)}
     (g : ∀ x y, Grows (f x y)) (reject : ∀ x y, Clean (f x y) False) :
-    Clean (forIn (type8Faults cx.inv (some (if fl.payload then "payload field" else "field")) fl.site t ++
-        instantiationFaults cx.inv cx.bounds fl.site t) b f) (noPlaceForms cx.inv t = []) := by
+    Clean (forIn (headerTypeFaults cx.inv cx.bounds (some (if fl.payload then "payload field" else "field"))
+        fl.site t) b f) (noPlaceForms cx.inv t = []) := by
+  unfold headerTypeFaults
   constructor
   intro s empty
   have eq := (List.append_eq_nil_iff.mp ((cleanEmitLoop g reject).run s empty)).1

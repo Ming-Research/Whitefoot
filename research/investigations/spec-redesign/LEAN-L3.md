@@ -1378,6 +1378,15 @@ Supplying 1 succeeded, as did both capacity forms of `Array`.
 `instantiationFaults` now uses the same TYPE-12 row test as the written
 application check. The arity statement is unchanged.
 
+The two `checkCapSite` probes passed [before the count correction](https://github.com/Ming-Research/Whitefoot/actions/runs/49832666155/job/153544585474)
+and [failed after it](https://github.com/Ming-Research/Whitefoot/actions/runs/49832666117/job/153544582815).
+In `Option<Cap>` and in `Option<Arg>` with a later binding `Arg : I<Cap>`,
+the elaborated field reported the missing argument again at the field.
+`applicationFaults` now gives the sole FN-2 condition 1 report for
+these types. It visits the written `Cap` in the field or the binding.
+The header still checks counts before pairing arguments with bounds,
+and the standalone type judgment still reports both conditions.
+
 **Order.** Inside a nominal, splitting types from consts loses their
 interleaving. `Array` with children `[unit, 1]` and `[1, unit]` gives
 the same projected type, hence the same instance key. Both projections

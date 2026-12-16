@@ -288,7 +288,7 @@ theorem instantiation_arity (inv : Inventory) (ctx : List Bound) (site : Modules
     (found : inv.find? d = some decl)
     (pass : instantiationFaults inv ctx site (.named d ts cs) = []) :
     ts.length = decl.tparams.length ∧ (cs.length = decl.cparams ∨ (cs = [] ∧ RuntimeForm d)) := by
-  rw [instantiationFaults] at pass
+  rw [instantiationFaults, instantiationReports] at pass
   simp only [found, List.append_eq_nil_iff] at pass
   split at pass
   · simp at pass
