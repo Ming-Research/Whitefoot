@@ -70,15 +70,36 @@ def missingCalls (prm : Params) (sp : SourceStateParams σ) (src : Source) (c : 
     | .continuation p _ info _ => pending.erase (p, info.callee)
     | _ => pending) written
 
+/-- Check the source projection against the targets that `callReadMap`
+actually writes [CALL-6, STATE-3]. Each outgoing edge must supply the
+new version from that root before any header values. The source witness
+currently records only unconditional writes of whole roots. -/
+private def writesRecorded (c : SrcCode σ) (p : SPt) (st : State σ) (info : CallInfo σ) : Bool :=
+  let writes := callWrites σ info st.canon
+  if writes.isEmpty then true
+  else
+    let edges := c.arrivals.flatMap fun (key, es) => if SPt.of key.1 == p then es else []
+    !edges.isEmpty && writes.zipIdx.all fun ((ref, row), i) =>
+      match st.targetsOf st.nodes.length ref with
+      | [t] =>
+        t.cond.isEmpty && t.path.isEmpty && t.capture == .plain && t.projection.isNone &&
+          row.path.isEmpty && row.selection == .whole && row.suffix.isEmpty &&
+          edges.all fun e =>
+            let owns := e.owns.take (e.headerStart.getD e.owns.length)
+            e.result == some info.result &&
+              owns.lookup (State.writtenVersion (info.writeName i) 0) == some t.root
+      | _ => false
+
 /-- A continuation supplies a usable caller state only if its argument
-acts are formed and the evaluated arguments match the declaration,
-including the substitution of each write through a reference [CALL-6]. -/
+acts are formed, the evaluated arguments match the declaration and
+the arrival records each substituted write [CALL-6]. -/
 def unformedCalls (c : SrcCode σ) (states : List (SPt × State σ)) : List (SPt × String) :=
   c.order.filterMap fun q =>
     match SymCode.into c q with
     | .continuation p before info _ =>
       let formed := (states.lookup p).any fun st =>
-        st.actsFormed before && info.argumentsFormed (st.applyAll before)
+        let here := st.applyAll before
+        st.actsFormed before && info.argumentsFormed here && writesRecorded c p here info
       if formed then none else some (p, info.callee)
     | _ => none
 

@@ -287,24 +287,34 @@ in its own blocks. -/
 def fnPositions (f : SourceFn) : List SPos :=
   positionsIn ((f.body.map (·.tokens.length)).sum + 1) f.body []
 
-/-- The initial target of a local borrow of a whole binding. Resolve
-the name in the scope of the formation [REF-1]. -/
-private def localReferent (f : SourceFn) (r : String) : Option String :=
-  (fnPositions f).findSome? fun pos => do
+/-- A whole borrow names its root directly. An alias or a borrow of
+the whole referent names the target of the earlier binding, resolved
+in the scope of this initializer [REF-1]. -/
+private def localReferent (f : SourceFn) (positions : List SPos) (r : String)
+    (through : SPos → String → Option String) : Option String :=
+  positions.findSome? fun pos => do
     let s := (← stmtAt f.body pos).stmt
     guard (s.prod == "let_stmt")
     let _ :: .leaf x :: _ := s.kids | none
     guard (binderName x.text pos == r)
     let rhs ← s.kids.find? (·.prod == "ordinary_let_rhs")
     let e ← rhs.kids.find? (·.prod == "expr")
-    let [.node "atom" [.node "borrow_expr" [_, p]]] := e.kids | none
-    let [.node "pbase" [.leaf y]] := p.kids | none
-    (scopeAt f pos).lookup y.text
+    let [.node "atom" [a]] := e.kids | none
+    let (borrow, p) := match a with
+      | .node "borrow_expr" [_, p] => (true, p)
+      | _ => (false, a)
+    let .node "place" (.node "pbase" [.leaf y] :: steps) := p | none
+    let root ← (scopeAt f pos).lookup y.text
+    match borrow, steps with
+    | true, [] => some root
+    | false, [] => through pos root
+    | true, [s] => if isReferentStep s then through pos root else none
+    | _, _ => none
 
 /-- An assignment to a reference variable can change its target.
 A write through it changes only the contents [REF-1, STATE-3]. -/
-private def rebindsRoot (f : SourceFn) (r : String) : Bool :=
-  (fnPositions f).any fun pos =>
+private def rebindsRoot (f : SourceFn) (positions : List SPos) (r : String) : Bool :=
+  positions.any fun pos =>
     match stmtAt f.body pos with
     | some s =>
       s.stmt.prod == "set_stmt" &&
@@ -330,11 +340,17 @@ def staticRefs (f : SourceFn) (pos : SPos) : List (String × String) :=
         else []
       | none => []
 
-/-- An initial target can serve for every read only when the function
-never rebinds the reference. This applies equally to reference parameters,
-atomic bindings and local borrows. Rebinding needs the current target. -/
+/-- Each alias follows a strictly earlier declaration. There are at most
+as many local links as statements, then a parameter or atomic binding.
+An initial target is usable only if every holder on the path is stable. -/
 def referentAt (f : SourceFn) (pos : SPos) (r : String) : Option String :=
-  if rebindsRoot f r then none else (staticRefs f pos).lookup r <|> localReferent f r
+  let positions := fnPositions f
+  let rec resolve : Nat → SPos → String → Option String
+    | 0, _, _ => none
+    | n + 1, atPos, root =>
+      if rebindsRoot f positions root then none
+      else (staticRefs f atPos).lookup root <|> localReferent f positions root (resolve n)
+  resolve (positions.length + 1) pos r
 
 /-- The binding a root reached through a reference is the referent of: the
 binding `x` of a root `x^` (`referentName`), a reference parameter or an
