@@ -588,6 +588,7 @@ private def constQualifier (args : List TyW) : Program :=
 #guard !VerdictInputs.clean fixtureParams l3Fixture (program (makePair true))
 #guard mismatch (program (makePair true)) (cat 50 62) (.program Kernel.bundleModule "Pair")
   [.ty, .const] [.const, .ty]
+#guard rejectedConstruction (program (makePair true)) (cat 50 62)
 
 -- OP-7 admits the source and destination types and no third argument.
 #guard source (program (convert false))
@@ -827,6 +828,7 @@ private def insertedFunction : Program :=
 #guard !VerdictInputs.clean fixtureParams l3Fixture insertedFunction
 #guard mismatch insertedFunction (cat 50 62) (.program Kernel.bundleModule "Pair")
   [.ty, .const] [.fn, .ty, .const]
+#guard rejectedConstruction insertedFunction (cat 50 62)
 
 -- The declared function takes a position even though Ty.named erases it.
 private def withFunction (supply : Bool) : Program :=

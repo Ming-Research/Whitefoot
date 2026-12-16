@@ -2725,9 +2725,21 @@ The theorem table and standard axiom check passed. The build checked
 the conditional composition below and its use by `entryConstChecks_of`.
 The three inputs and `ConstApplicationSources` remain open.
 
+At `d42536e08` the [control on the original model](https://github.com/Ming-Research/Whitefoot/actions/runs/49794173596/job/153409201214)
+kept the same const position and receiver for a direct call to
+`leaf::<u8, n>` and for that function passed to `take`. The qualifier
+in `G<U, m>::pick::<n>()` kept its own `u8` receiver for `m`, but
+the FN-5 condition 3 guard for the added `n` failed. The other three
+failures were the value of a correct `Some<u8>` initializer and the
+checks for a single CONST-2 report with a wrong field name or a
+`u16` payload. The expression with the same wrong payload already
+reported TYPE-5 condition 4 at the operand. At `54f3ac82c` the
+[proof build](https://github.com/Ming-Research/Whitefoot/actions/runs/49794171614/job/153409210512)
+passed all these guards.
+
 #### Which construction rejection reaches the caller?
 
-The joint run above establishes rejection of all three bad uses of
+Joint run 49787782565 establishes rejection of all three bad uses of
 `Pair`. Its guards check the selected rejection for only one of them.
 Inspecting [CallHeads](../../../proof/Fixtures/ConstSources.lean) at
 `04d3fc73d` and `54f3ac82c` gives the same coverage. The declaration
@@ -2750,10 +2762,11 @@ of `clean` at that commit. This deduction from run 49741176493 gives
 the earlier behavior of the first two uses. The reversed binding has
 its own failed selection guard in run 49783432195.
 
-For the next joint check, keep the expansion, slot and candidate guards
-and apply `rejectedConstruction` separately to the first two programs
-at that same site. This tests the rule, condition and full site of the
-result from [`unitVerdicts`](../../../proof/Whitefoot/Modules/Composition.lean)
+All three programs now have separate `rejectedConstruction` guards
+at `constructed.wf` bytes [50, 62), alongside the expansion checks
+and the existing slot and candidate guards. Each tests the rule,
+condition and full site returned by
+[`unitVerdicts`](../../../proof/Whitefoot/Modules/Composition.lean)
 and finds that very rejection tagged `.semantic` in the reports.
 Each expansion is checked independently of how the payload is printed.
 
