@@ -47,8 +47,11 @@ declares the `firn` server entry and imports its Halo dependency.
 
 [CI run 49790883386](https://github.com/Ming-Research/Whitefoot/actions/runs/49790883386)
 ran the census on compiler revision
-`bd836be8c32f044155c9030f220134420942415d`. Each row in the table counts
-original sources with test declarations. The Firn unit is the pinned server
+`bd836be8c32f044155c9030f220134420942415d`. After correcting the atomic
+exit recorded for a trailing `give`, [CI run 49797187852](https://github.com/Ming-Research/Whitefoot/actions/runs/49797187852)
+produced byte-identical TSVs on `d319d6a5aba62d23b927180329c17f8a634c214e`.
+Each row in the table counts original sources with test declarations.
+The Firn unit is the pinned server
 entry and its dependency closure. The program units are standalone files
 with a `main` and the entries of the program module graphs. The conformance
 units are the 3,241 runnable manifest cases. Its 13 coverage notes own no
@@ -78,9 +81,9 @@ closure of the recorded direct events and ordinary calls. An annotation
 control supplies explicit restoration obligations at the relevant call.
 Counts for the three corpora exclude that control and its rewrite.
 
-The [Firn TSV](https://github.com/Ming-Research/Whitefoot/actions/runs/49790883386/artifacts/16995449819),
-[program TSV](https://github.com/Ming-Research/Whitefoot/actions/runs/49790883386/artifacts/16995094801)
-and [conformance TSV](https://github.com/Ming-Research/Whitefoot/actions/runs/49790883386/artifacts/16996670134)
+The [Firn TSV](https://github.com/Ming-Research/Whitefoot/actions/runs/49797187852/artifacts/16999052250),
+[program TSV](https://github.com/Ming-Research/Whitefoot/actions/runs/49797187852/artifacts/16998134043)
+and [conformance TSV](https://github.com/Ming-Research/Whitefoot/actions/runs/49797187852/artifacts/16998739321)
 record each input, both front-end results, the declarations and each
 finding. The TSV's detail column uses `\t` and `\n` escapes for its
 internal fields and newlines. The committed site table retains the
@@ -126,7 +129,7 @@ claim about the host operations.
 
 ## Reproduce in CI
 
-The [trial workflow at the measured revision](https://github.com/Ming-Research/Whitefoot/blob/bd836be8c32f044155c9030f220134420942415d/.github/workflows/tmp-wait-restoration.yml)
+The [trial workflow at the measured revision](https://github.com/Ming-Research/Whitefoot/blob/d319d6a5aba62d23b927180329c17f8a634c214e/.github/workflows/tmp-wait-restoration.yml)
 sets up the pinned Firn checkout with `.github/measure-firn.py source firn-test`
 and runs one job for each `WHITEFOOT_WAIT_CORPUS` value (`firn`, `programs`
 and `conformance`). Set `WHITEFOOT_WAIT_REPORT` to the desired report path
