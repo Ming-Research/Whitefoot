@@ -55,10 +55,11 @@ theorem Done.forwarded (sc : NameScope) (gi : Nat) (g : Modules.Generic) :
     | nil => exact Done.nil
     | cons pair fs ih =>
       obtain ⟨j, name⟩ := pair
-      simp only [List.filterMap_cons]
-      split
-      · exact (Done.formal j).append ih
-      · exact ih
+      by_cases member : name.startsWith s!"#{gi}." = true
+      · simp only [List.filterMap_cons, ite_eq_left member]
+        exact (Done.formal j).append ih
+      · simp only [List.filterMap_cons, ite_eq_right member]
+        exact ih
 
 private def marked (r : DeclRef) : Nat × XArg → XArg
   | (j, .entry f args _) => .entry f args (some (r, j))
@@ -169,7 +170,7 @@ private def ok (as : List XArg) : Except (Option Modules.Rejection) (List XArg) 
 is one result in this list and contributes no item to the flattening. -/
 def Reads (d : Nat) (sc : NameScope) (pt : Point) (s : Site) (stack : List BindingKey)
     (ws : List TyW) (xs : List Argument) : Prop :=
-  ∀ m, Good sc stack m → ∃ (groups : List (List XArg)) m',
+  ∀ m, Good sc stack m → ∃ (groups : List (List XArg)) (m' : BindingMemo),
     (ws.mapM (expandItemAt d sc pt s)).run m = (groups.map ok, m') ∧ Good sc stack m' ∧
     Projects groups.flatten xs ∧ Resumes d sc pt s stack (tokensOf ws) groups.flatten xs
 

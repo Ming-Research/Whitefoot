@@ -134,9 +134,9 @@ private theorem atom {t : Ty} (plain : ∀ q n rest, w = .name q n :: rest →
     | const c =>
       cases rest with
       | nil => exact (elabTy_const_ne_ok _ _ _ _ _ ok).elim
-      | cons => simp [expandItemAt, ok]
-    | name q n => simp [expandItemAt, plain q n rest rfl, ok]
-    | _ => simp [expandItemAt, ok]
+      | cons => simp [expandItemAt, ok] <;> rfl
+    | name q n => simp [expandItemAt, plain q n rest rfl, ok] <;> rfl
+    | _ => simp [expandItemAt, ok] <;> rfl
 
 private theorem complete (h : Expands sc pt s items xs) : Complete sc pt s items xs := by
   induction h with
@@ -146,7 +146,7 @@ private theorem complete (h : Expands sc pt s items xs) : Complete sc pt s items
     exact (left d stack path room.split.1).append (right d stack path room.split.2)
   | const sc pt s c a read =>
     intro d stack _ _
-    exact Reads.pure (by simp [expandItemAt, read]) (Done.const a)
+    exact Reads.pure (by simp [expandItemAt, read] <;> rfl) (Done.const a)
   | atom sc pt s w t a plain read _ part =>
     intro d stack _ _
     exact Reads.pure (atom plain read) (Done.ty part)
@@ -155,7 +155,7 @@ private theorem complete (h : Expands sc pt s items xs) : Complete sc pt s items
     obtain ⟨rfl, rfl⟩ := BindingProjection.nominal_type plain take read (BindingProjection.parsed sub s)
     have isType : typePart (.nominal d xs) = some (.named d (typeParts xs) (constants xs)) := rfl
     apply Reads.pure _ (Done.ty isType)
-    simp [expandItemAt, plain, read]
+    simp [expandItemAt, plain, read] <;> rfl
   | formal sc pt s q j bound =>
     intro d stack _ _
     exact Reads.pure (by simp [expandItemAt, bound]) (Done.formal j)

@@ -318,7 +318,7 @@ supply, so its row names piece 11 as a whole.
 | Piece and item | File | Statement or interface supplied | Premises from other pieces |
 | --- | --- | --- | --- |
 | 1 #505 | `Interface.lean` | Domains, operations and all shared statement types, including their sources and the checked segment extent computation | None |
-| 2 #1050 | `Arguments.lean` | `ExpandedArguments` covers ordered expansion, the ordinal correspondence, identity up to the erasure of function arguments nested in nominal arguments, arity and substitution including nested function bindings; split into four parts (section "What the argument statements need (#1050)"); part 2, #1281, done (section "Nested function actuals (#1281)") | None |
+| 2 #1050 | `Arguments.lean` | `ExpandedArguments` covers ordered expansion, the ordinal correspondence, identity up to the erasure of function arguments nested in nominal arguments, arity and substitution including nested function bindings. See the split under #1050, nested actuals under #1281 and the laws under #1282. The checks and composition belong to #1283. | None |
 | 3 #1051 | `Rows.lean` | `TableNamesDistinct`, `EveryTypeOneRow`, `CellsCommuteWithSubstitution`, `CopyImpliesDrop`, `EqualityTypeIsCopy`, `ModifierRemovesCapability`, `HeapProjection` for Storage and Parts | None |
 | 4 #1052 | `FixedPoint.lean` | `SummaryFixedPoint` gives monotonicity, exhaustion and stability for the finite fact domains | None |
 | 5 #1053 | `Capabilities.lean` | `CopyDecides`, `DropDecides`, `EqTypeDecides`, `ConstAdmittedDecides`, `BoundGrantsCapability`, `InstantiationPreservesWellFormed` | 3, 4 |
@@ -1041,12 +1041,11 @@ What the three later parts owe:
   `EncodingFaithful`'s completeness conjunct to function actuals, and supplies
   the concrete key `L3.encoding`. Done by #1281 (section "Nested function
   actuals (#1281)").
-- Part 3 covers the laws `Numbering`, `parameters` and `origins`, substitution,
-  arity, and `EncodingFaithful L3.encoding`. Its expansion uniqueness
-  conjunct is the statement of `L3.expands_functional` in `WrittenUses.lean`.
-- Part 4: `BindingChecks`, its `Route` witness read from `bindingCycle`'s
-  path, and `ApplicationChecks`, then `ExpandedArguments` closed. Parts 3 and 4 read each other only through `ExpandedArguments`'
-  conjuncts.
+- Part 3 (#1282) supplies conjuncts 2–5 and a concrete witness for
+  conjunct 6 (section “Instance and substitution laws (#1282)”).
+- Part 4 (#1283) supplies `BindingChecks`, its `Route` witness read from
+  `bindingCycle`'s path, and `ApplicationChecks`, then joins these with
+  part 3 to close `ExpandedArguments`.
 
 The guards of part 1 are in `proof/Fixtures/Chapter6.lean`: the case
 transcriptions `formalInHeader`, `typeInHeader` and `pagedRunTypeArgument`,
@@ -1260,15 +1259,33 @@ type and const readback proof in `ErasedRequests`, both `proof` and
 
 ### Instance and substitution laws (#1282)
 
-Part 3 of #1050 asks whether the concrete encoder satisfies
-`EncodingFaithful` and the checker gives the arity that `ExpandedArguments`
-requires. The guards in `proof/Fixtures/Chapter6Testing.lean` under
-“FN-2 argument laws” exercise the model on the inputs of these statements.
-The binding probes use hand-built scopes. They establish no failure on
-parsed source. The changes below passed
+[`Arguments.lean`](../../../proof/Whitefoot/TypeProof/Arguments.lean)
+exports the following results in `Kernel.L3` for part 4 of #1050.
+
+| Conjunct of `ExpandedArguments` | Result |
+| --- | --- |
+| 2 | `numbering` relates the ordinal and the index within a kind in both directions. Substituting a formal selects the actual at that ordinal. |
+| 3 | `parameter_origins` proves that zipping the positions and written origins loses nothing. `origins_nodup` makes the pairs of introduction and offset unique. |
+| 4 | `substitution` preserves the kind and commutes with the type projection, including substitution of const expressions. |
+| 5 | `instantiation_arity` recovers the counts from a successful nominal check. |
+| 6 | `encoding_faithful` supplies all seven laws for `encoding`, including expansion uniqueness from `expands_functional` in `WrittenUses.lean` and the checker's `argument_projection`. |
+
+In [`ArgumentEncoding.lean`](../../../proof/Whitefoot/TypeProof/ArgumentEncoding.lean),
+`key_readback` applies `constReadback` with an empty tail to each type and
+const. `encoded_functions` gives the list of child keys. To invert the
+encoding, `encoding_identity` first erases both sides. The order identifies
+the column to read next. Equal nominal types determine the declaration and
+the lengths of both columns, so the proof can descend into their retained
+arguments. At a function it reads the child key and repeats. Conversely
+erasure preserves the columns and all child keys. `nominal_order` shows
+that applications satisfying `fullArgument` for the same nominal in one
+scope meet the new order test, even across the two capacity forms.
+
+The guards under “FN-2 argument laws” in
+[`Chapter6Testing.lean`](../../../proof/Fixtures/Chapter6Testing.lean)
+use hand-built scopes for the binding probes. They establish no failure
+on parsed source. The model corrections below passed
 [proof at `10a720f5b`](https://github.com/Ming-Research/Whitefoot/actions/runs/49776631028/job/153348828062).
-This checks the examples and the existing proofs. The general laws still
-need proofs.
 
 **Count.** A program nominal `Cap` with one const parameter and no
 arguments needs FN-2 condition 1. The guard failed on
@@ -1339,15 +1356,14 @@ be circular in `moduleVerdictSources_of_parts`, which uses the fields to
 construct `Declarations`. The shared scope bound and declaration keys
 keep the implication from `Expands` independent of those premises.
 
-**Proposed proof of the application projection.** In
+**Application cache.** In
 [`Declarations.lean`](../../../proof/Whitefoot/Declarations.lean),
-`elabItems` already takes the operation for reading a child binding as
-an argument. Its binding branch propagates a failed child and depends
-only on the returned arguments on success. Factor the checks on a cache
-miss in `bindingItems` the same way, keeping the depth test, cache lookup
-and publication in the caller. A single simulation lemma can then lift
-preservation of successful child results through both operations, including
-the unconsumed tokens and a relation on the two final memo states.
+`elabItems` and `bindingStep` take the child reader as an argument.
+`bindingItems` checks depth, looks in the cache, calls `bindingStep` on
+a miss and publishes a success. The simulation in
+[`BindingTable.lean`](../../../proof/Whitefoot/TypeProof/BindingTable.lean)
+lifts preservation of successful child results through both operations,
+including the unconsumed tokens and a relation on the final memo states.
 
 For the proof, fix the program and its parameters. Let `R 0` be everywhere
 absent and `R (n+1)` apply those checks once with child lookups in `R n`.
@@ -1362,15 +1378,35 @@ never enumerate these maps.
 
 The simulation has two different directions. An actual success at any
 depth from a memo whose entries agree with the fixed map belongs to that
-map. Conversely, success in `R n` should give success at depth `n` from
-any such memo. Both steps preserve memo agreement. Claiming equality at
-each intermediate depth would fail on `sharedFileScope false`. After
+map (`sound`). Conversely, success in `R n` gives success at depth `n` from
+any such memo (`complete`). Both steps preserve memo agreement. Equality
+at each intermediate depth would fail on `sharedFileScope false`. After
 the successful depth-8 read of A, its memo contains A, so depth 1 can
 return it immediately. From an empty memo the same call must read B
-at depth 0, which fails before lookup. This follows from the two
-branches of `bindingItems`. The simulation and stabilization still
-need Lean proofs. This argument concerns the application cache alone.
-The separate entry reader marks active bindings before visiting them.
+at depth 0, which fails before lookup. This guard, the empty introduction
+and the nested substitution controls passed before extracting `bindingStep`
+in [proof at `6ed1d01c6`](https://github.com/Ming-Research/Whitefoot/actions/runs/49784426135/job/153375692916).
+`ApplicationItems.lean` proves that a successful prefix read can be replayed
+with more tokens after it. `BindingApplications.lean` uses this fact and
+the fixed table to recover an application's arguments from `Expands`.
+
+**Entry cache.** [`ExpansionMemo.lean`](../../../proof/Whitefoot/TypeProof/ExpansionMemo.lean)
+relates the newest record for each key to the current path. A pending
+key belongs to the path. A completed key agrees with every derivation
+of the binding's arguments. Entering a binding starts a list of function
+tokens. Before another binding name can occur, the reader must descend
+through a function, decreasing the number of function nodes in the
+expanded list. Thus the next binding cannot be a pending key with that
+same expansion. The finite cover bounds the distinct visits on the path.
+
+`ArgumentResolution.lean` separates expansion of all items from resolution
+of raw functions. Later items may populate the cache, so a prefix must
+resume from any consistent cache on its path. Token count bounds the
+nesting of raw functions within each written list. In
+[`ArgumentProjection.lean`](../../../proof/Whitefoot/TypeProof/ArgumentProjection.lean),
+induction on `Expands` joins the two passes. Starting with an empty cache
+gives success, no diagnostics and agreement on types, consts and ordered
+kinds in any scope, without a module verdict.
 
 ### Typing's statements (#1059)
 

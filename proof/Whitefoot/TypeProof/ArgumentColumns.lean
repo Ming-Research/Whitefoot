@@ -93,6 +93,46 @@ theorem typesErase (inside : Bool) (xs : List Argument) : typeParts (eraseArgs i
     · rw [typeParts, typeErase a, typesErase inside xs, typeParts]
 end
 
+theorem nominal_columns (xs : List Argument) :
+    (eraseArgs true xs).length = (typeParts xs).length + (constants xs).length ∧
+    encodeFns (eraseArgs true xs) = [] ∧ keptTypeParts (eraseArgs true xs) = typeParts xs := by
+  induction xs with
+  | nil => exact ⟨rfl, by simp [eraseArgs, encodeFns], rfl⟩
+  | cons a xs ih =>
+    obtain ⟨len, fns, ts⟩ := ih
+    unfold constants at len ⊢
+    cases a <;> simp [eraseArgs, Argument.erase, Argument.kind, encodeFns, keptTypeParts,
+      keptTypePart, typeParts, typePart, typesErase, constantsErase, len, fns, ts,
+      Nat.succ_add, Nat.add_assoc]
+
+private theorem retained_kinds (xs : List Argument) :
+    (eraseArgs true xs).map Argument.kind = (xs.map Argument.kind).filter (· != .fn) := by
+  induction xs with
+  | nil => rfl
+  | cons a xs ih => cases a <;> simp [eraseArgs, Argument.kind, Argument.erase, ih]
+
+/-- With a common nominal header the only choice of arity is the final
+capacity. Its presence changes the length even after erasure. -/
+theorem nominal_kinds {xs ys : List Argument} {sc : NameScope} {d : DeclId}
+    (x : fitsNominal sc d xs = true) (y : fitsNominal sc d ys = true)
+    (len : (eraseArgs true xs).length = (eraseArgs true ys).length) :
+    xs.map Argument.kind = ys.map Argument.kind := by
+  have widths : ((xs.map Argument.kind).filter (· != .fn)).length =
+      ((ys.map Argument.kind).filter (· != .fn)).length := by
+    rw [← retained_kinds, ← retained_kinds, List.length_map, List.length_map, len]
+  cases h : nominalHeader sc d with
+  | none => simp [fitsNominal, h] at x
+  | some ks =>
+    simp only [fitsNominal, h, Option.any_some, Bool.or_eq_true, Bool.and_eq_true,
+      beq_iff_eq] at x y
+    rcases x with a | ⟨a, _⟩ <;> rcases y with b | ⟨b, _⟩
+    · exact a.trans b.symm
+    · rw [a.trans b.symm] at widths
+      simp at widths
+    · rw [b.trans a.symm] at widths
+      simp at widths
+    · exact List.append_cancel_right (a.trans b.symm)
+
 theorem splitParts {α : Type} {l r u v : List α}
     (eq : l ++ r = u ++ v) (len : l.length = u.length) : l = u ∧ r = v := by
   have first := congrArg (List.take l.length) eq

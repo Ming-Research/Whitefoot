@@ -16,32 +16,6 @@ variable {xs ys : List Argument} {inv : Inventory}
 
 /-! ## Order inside nominal arguments -/
 
-private theorem retained_kinds (xs : List Argument) :
-    (eraseArgs true xs).map Argument.kind = (xs.map Argument.kind).filter (· != .fn) := by
-  induction xs with
-  | nil => rfl
-  | cons a xs ih => cases a <;> simp [eraseArgs, Argument.kind, Argument.erase, ih]
-
-private theorem same_header {sc : NameScope} {d : DeclId}
-    (x : fitsNominal sc d xs = true) (y : fitsNominal sc d ys = true)
-    (len : (eraseArgs true xs).length = (eraseArgs true ys).length) :
-    xs.map Argument.kind = ys.map Argument.kind := by
-  have widths : ((xs.map Argument.kind).filter (· != .fn)).length =
-      ((ys.map Argument.kind).filter (· != .fn)).length := by
-    rw [← retained_kinds, ← retained_kinds, List.length_map, List.length_map, len]
-  cases h : nominalHeader sc d with
-  | none => simp [fitsNominal, h] at x
-  | some ks =>
-    simp only [fitsNominal, h, Option.any_some, Bool.or_eq_true, Bool.and_eq_true,
-      beq_iff_eq] at x y
-    rcases x with a | ⟨a, _⟩ <;> rcases y with b | ⟨b, _⟩
-    · exact a.trans b.symm
-    · rw [a.trans b.symm] at widths
-      simp at widths
-    · rw [b.trans a.symm] at widths
-      simp at widths
-    · exact List.append_cancel_right (a.trans b.symm)
-
 mutual
 /-- The extra order test imposes no restriction on two well-formed
 applications of the same nominal, including different capacity forms.
@@ -53,7 +27,7 @@ theorem nominal_order (sc : NameScope) (ks ls : List Kind) (d : DeclId)
   rw [keptKind]
   by_cases len : (eraseArgs true xs).length = (eraseArgs true ys).length
   · rw [fullArgument, Bool.and_eq_true] at x y
-    have kinds := same_header x.1 y.1 len
+    have kinds := nominal_kinds x.1 y.1 len
     simp [order_list sc ks ls xs ys x.2 y.2 kinds]
   · simp [len]
 termination_by sizeOf xs + 1
@@ -217,18 +191,6 @@ private theorem kept_erase (xs : List Argument) :
       | _ => exact congrArg Option.toList ht
     change keptTypeParts (a.erase :: eraseArgs false xs) = _
     rw [keptTypeParts, head, kept_erase xs, keptTypeParts]
-
-private theorem nominal_columns (xs : List Argument) :
-    (eraseArgs true xs).length = (typeParts xs).length + (constants xs).length ∧
-    encodeFns (eraseArgs true xs) = [] ∧ keptTypeParts (eraseArgs true xs) = typeParts xs := by
-  induction xs with
-  | nil => exact ⟨rfl, by simp [eraseArgs, encodeFns], rfl⟩
-  | cons a xs ih =>
-    obtain ⟨len, fns, ts⟩ := ih
-    unfold constants at len ⊢
-    cases a <;> simp [eraseArgs, Argument.erase, Argument.kind, encodeFns, keptTypeParts,
-      keptTypePart, typeParts, typePart, typesErase, constantsErase, len, fns, ts,
-      Nat.succ_add, Nat.add_assoc]
 
 private theorem kept_mem {t : Ty} (h : t ∈ typeParts xs) : t ∈ keptTypeParts xs := by
   induction xs with
