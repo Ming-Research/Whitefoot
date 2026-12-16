@@ -725,7 +725,7 @@ private theorem RowAdvance.reference_origin {reach : StrandReach} {row next : Ro
       · exact .inl prior
       · cases eq
         have hclaim : a.claim = true := by rw [ha]
-        have hnone := claims a (some new) List.mem_cons_self hclaim
+        have hnone := claims a (some held) List.mem_cons_self hclaim
         simp [ht] at hnone
 
 private theorem RowPrefix.reference_origin {reach : StrandReach} {start row : Row P} {initial s : Store}
@@ -745,5 +745,70 @@ private theorem RowPrefix.reference_origin {reach : StrandReach} {start row : Ro
     · exact .inr (List.mem_append.mpr (.inr here))
 
 end StoreOrigin
+
+section CapturePositions
+
+variable {Ty : Type} [DecidableEq Ty]
+
+/-- A capture batch runs every selection against the same incoming
+capture state. The batch is appended in write order when read forward. -/
+private theorem captureEvent_batch (c : Ctx Ty) (val : Valuation) (act : ActId)
+    (before : Nat → Option Store) (s : CaptureState Ty) (e : Ev Ty) :
+    ∃ batch : List (RefCapture Ty),
+      (captureEvent c val act before s e).rev.reverse = s.rev.reverse ++ batch ∧
+      batch.length = e.boundRefs.length ∧
+      ∀ (i : Nat) (x : String), e.boundRefs[i]? = some x →
+        ∃ b, batch[i]? = some b ∧ b.name = x ∧
+          b.formed = captureSelection c val act s
+            (if e.boundRefs.isEmpty then none else before s.accesses) e x := by
+  let after := (evStep c s.input e).1
+  let batch := e.boundRefs.map fun x =>
+    (⟨x, ((after.holders.find? (·.name == x)).map (·.targets)).getD [],
+      captureSelection c val act s (if e.boundRefs.isEmpty then none else before s.accesses) e x⟩ : RefCapture Ty)
+  refine ⟨batch, by simp [captureEvent, batch, after, List.reverse_append], by simp [batch], ?_⟩
+  intro i x hi
+  simp [batch, hi]
+
+private theorem captureFold_extends (c : Ctx Ty) (val : Valuation) (act : ActId)
+    (before : Nat → Option Store) (s : CaptureState Ty) (es : List (Ev Ty)) :
+    s.rev.reverse <+: (es.foldl (captureEvent c val act before) s).rev.reverse := by
+  induction es generalizing s with
+  | nil => exact ⟨[], by simp⟩
+  | cons e es ih =>
+    obtain ⟨batch, he, _⟩ := captureEvent_batch c val act before s e
+    obtain ⟨extras, later⟩ := ih (captureEvent c val act before s e)
+    exact ⟨batch ++ extras, by simpa only [List.foldl_cons, he, List.append_assoc] using later⟩
+
+variable {C P : Type} [Code C P]
+
+private theorem RowContext.capture_at_binding (d : RowContext C P Ty) {pre post : List (Ev Ty)}
+    {e : Ev Ty} {i : Nat} {name : String}
+    (he : d.node.evs = pre ++ e :: post) (hi : e.boundRefs[i]? = some name) :
+    ∃ b, (nodeCaptures d.context (d.R.val d.m d.f) d.f.act d.snapshot d.input d.node.evs)
+          [(pre.flatMap Ev.boundRefs).length + i]? = some b ∧
+      b.name = name ∧ b.formed = captureSelection d.context (d.R.val d.m d.f) d.f.act
+        (d.captures pre) (d.snapshot (d.captures pre).accesses) e name := by
+  let val := d.R.val d.m d.f
+  let incoming := d.captures pre
+  let captured := captureEvent d.context val d.f.act d.snapshot incoming e
+  obtain ⟨batch, happend, _, get⟩ := captureEvent_batch d.context val d.f.act d.snapshot incoming e
+  obtain ⟨b, hb, hn, hf⟩ := get i name hi
+  obtain ⟨extra, hrest⟩ := captureFold_extends d.context val d.f.act d.snapshot captured post
+  have haveBinder : e.boundRefs.isEmpty = false := by
+    cases h : e.boundRefs with
+    | nil => simp [h] at hi
+    | cons => rfl
+  have beforeCount : incoming.rev.reverse.length = (pre.flatMap Ev.boundRefs).length := by
+    simpa [incoming, RowContext.captures, nodeCaptures] using
+      congrArg List.length (nodeCaptures_names d.context val d.f.act d.snapshot d.input pre)
+  refine ⟨b, ?_, hn, by simpa [haveBinder, val, incoming] using hf⟩
+  rw [he]
+  change ((post.foldl (captureEvent d.context val d.f.act d.snapshot) captured).rev.reverse)
+      [(pre.flatMap Ev.boundRefs).length + i]? = some b
+  rw [← hrest, happend, List.append_assoc, ← beforeCount, List.getElem?_append_right (by omega),
+    Nat.add_sub_cancel_left, List.getElem?_append_left ((List.getElem?_eq_some_iff.mp hb).1)]
+  exact hb
+
+end CapturePositions
 
 end Kernel
