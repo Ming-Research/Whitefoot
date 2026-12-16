@@ -511,9 +511,10 @@ binding of the frame's activation, the target or the elements of the
 reference such a binding holds, a constant, or the state of the object whose
 handle such a binding holds [REF-1, EXEC-2], and a step of code that realizes
 an accepted program makes its accesses at the places its node's locations
-select. For a row: its accesses, the places a reference it writes selects,
-the places its control names and those the values it passes on select. For a
-guard: each word read, including a retry, and the reads of its test
+select. A row checks its accesses, the places a reference it writes
+selects, the places its control names and the sources of the values it
+passes on, including the supplying binding for a forwarded reference.
+For a guard this covers each word read, including a retry, and the reads of its test
 where its strand evaluates it. -/
 def RowsStayLocalIn {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) : Prop :=
   (∀ (m₀ : Machine P) (st : Strand P) (f : Frame P) (callers : List (Frame P)) (s' : Store)

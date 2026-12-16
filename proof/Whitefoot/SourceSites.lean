@@ -23,10 +23,10 @@ from a place is a read of that place, a `move` a write of the place it
 consumes, and a borrow and a literal no access; and, at a call of a function
 of the source, the callee's declared effect row with each entry's reference
 parameter replaced by the place its actual borrows [EFF-5]. Evaluating a
-statement's own arguments is part of that statement [PAR-1], which matters
-here: the machine's site evaluates every member's arguments before any
-member runs (`Control.overlap`), so a reading that left out a member's
-argument reads could permit a site whose result differs from the source's.
+statement's own arguments is part of that statement [PAR-1]. Each member
+runs the ordinary call row with the caller's bindings in the store at the
+member's step. Ignoring an argument read could permit a race with a
+sibling's write.
 This file resolves a place only as a binding of the body with no step; a
 place it does not resolve, a node that selects no row or whose row's
 parallel-footprint column differs, and an effect entry with a path below its
@@ -34,10 +34,9 @@ parameter give an access with no place, which overlaps every place
 [PAR-1], so what is not read here is refused, never permitted. Two resolved
 places are compared by the one overlap judgment, `overlapsR` [OWN-7].
 
-The machine holds in a site only entries of functions with their argument
-values, so a site derived here holds only call statements. PAR-1's members
-are statements, and an implementation may also overlap a statement that is
-no call; those overlaps are outside what this file derives.
+The sites derived here hold only call statements. The launch supplies
+their entry points and private references to the bindings their operands
+name. Overlap of other statements under PAR-1 is outside this derivation.
 
 The parts of the model this reads that are not built yet stand in here, each
 on the side that refuses more: a member's obligations [DER-1] are proved only
@@ -552,8 +551,8 @@ theorem stepBy_of_rows {c₁ : C₁} {c₂ : C₂} (h : ∀ pt act, Code.rowAt c
 
 end Bridge
 
-/-- At a point where no site begins, a code with sites has its source's
-row. -/
+/-- At a point outside site launch, member entry and member return,
+a code with sites has its source's row. -/
 theorem SiteCode.rowAt_base {c : SiteCode} {pt : SourcePt} (h : c.siteAt pt = none) (act : ActId) :
     Code.rowAt c pt act = Code.rowAt c.base pt act := by
   show SiteCode.rowAt c pt act = sourceRowOf c.base.params c.base.source posInfo pt act

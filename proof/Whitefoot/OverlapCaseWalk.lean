@@ -82,8 +82,8 @@ def overlapCasePlainNode (m : Machine SourcePt) : Bool :=
 def overlapCasePlainLeaf (_ : Unit) (m : Machine SourcePt) : Bool :=
   decide (m.ended = some (.owned (exitStatusValue 0))) && endsAlike overlapCaseInOrderEnd m
 
-/-- The number of steps the walks are given. The longest execution takes 11
-(`research/investigations/places-and-progress/OVERLAP-CASE.md`). -/
+/-- The walks include each member's call row and its return from the
+member frame. Each walk checks that its fuel covers every execution. -/
 def overlapCaseWalkSteps : Nat := 20
 
 theorem rightBeforeLeft_of_test {m : Machine SourcePt} (h : rightBeforeLeftTest m = true) :

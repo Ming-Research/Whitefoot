@@ -26,8 +26,8 @@ def gathers (e : Env) (size : Nat) : Bool :=
   | .closed ms => ms.length == size
   | _ => false
 
-#guard gathers {} 6
-#guard gathers overlapTaken 14
+#guard gathers {} 7
+#guard gathers overlapTaken 52
 
 /-- The entry is about to compute the sum after the two calls. -/
 def pastJoin (m : Machine SourcePt) : Bool :=
