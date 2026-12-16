@@ -217,7 +217,7 @@ theorem startBatch {s : StrandId} {cells : List Cell} {r : StrandReach}
           exact ⟨b, List.mem_cons_of_mem _ hb, eq⟩
 
 def First (f : Frame P) : Prop :=
-  f.act = (f.origin, 0) ∧ f.dest = none ∧ f.children = []
+  f.act = (f.origin, 0) ∧ f.dests = [] ∧ f.children = []
 
 theorem orderBatch {entries : List (P × List (String × Held))} {fs : List (Frame P)}
     (roots : Roots m.store) (args : Inputs o entries)

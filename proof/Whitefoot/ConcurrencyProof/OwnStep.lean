@@ -255,6 +255,13 @@ theorem keptWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
         simp only [pendingStep, hr] at ok
         cases ok
         exact (h.keep (h.rel.life hr) (endOfLife_strands hr)).set r hs hid (.of_frames hsteps hfr)
+    | drop act =>
+      simp only [pendingStep] at ok
+      split at ok
+      · cases ok
+      · cases ok
+        exact (h.keep ((h.rel.emit _ _).drop act) (Machine.emit_strands _ _ _)).set r hs hid
+          (.of_frames hsteps hfr)
   row := fun h ok => h.keep ((frameWalk c env s).row h.rel ok)
     (by rw [Machine.noteClaims_strands, Machine.emit_strands])
   set := fun h hs hid _ fr _ adv => h.set (h.rel.set hs hid fr) hs hid adv
@@ -289,6 +296,59 @@ theorem keptWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
   results := fun h ok => h.keep ((frameWalk c env s).results h.rel ok) (joinResults_strands _ ok)
   commit := fun h => h.keep ((frameWalk c env s).commit h.rel) rfl
 
+/-! ## The host's steps -/
+
+theorem writePairs_strands {y : StrandId} {hs : List ObjId} :
+    ∀ (ps : List (Place × Held)) {m n : Machine P}, writePairs m y hs ps = .ok n → n.strands = m.strands
+  | [], m, n, ok => by
+    rw [writePairs] at ok
+    cases ok
+    rfl
+  | (p, v) :: rest, m, n, ok => by
+    rw [writePairs] at ok
+    split at ok
+    · rename_i b hw
+      rw [writePairs_strands rest ok, lifecycleWrite_strands hw]
+    · cases ok
+
+/-- A step of the host, a production or a termination, keeps the strands'
+ids: a production sets the record of the strand whose call it concerns. -/
+theorem host_ids {C : Type} [Code C P] {c : C} {env : Env} {m m' : Machine P} {src : StepSource}
+    (hsrc : ∀ t, src ≠ .strand t) (step : stepAt c env m src = some m') :
+    m'.strands.map (·.id) = m.strands.map (·.id) := by
+  cases src with
+  | strand t => exact absurd rfl (hsrc t)
+  | host t =>
+    simp only [stepAt] at step
+    split at step <;> try contradiction
+    unfold produceStep at step
+    split at step <;> try contradiction
+    split at step <;> try contradiction
+    split at step <;> try contradiction
+    dsimp only at step
+    split at step <;> try contradiction
+    rename_i b made
+    unfold produce at made
+    generalize hpairs : writePairs _ _ _ _ = result at made
+    cases result with
+    | error => contradiction
+    | ok u =>
+      change (Except.ok (u.markHost m.trace.size) : Except String (Machine P)) = .ok b at made
+      cases made
+      cases step
+      show ((u.markHost m.trace.size).setStrand _).strands.map (·.id) = _
+      rw [setStrand_ids]
+      show u.strands.map (·.id) = _
+      rw [writePairs_strands _ hpairs, Machine.emit_strands]
+  | terminate =>
+    simp only [stepAt] at step
+    split at step <;> try contradiction
+    unfold terminateStep at step
+    split at step <;> try contradiction
+    split at step <;> try contradiction
+    cases step
+    rfl
+
 end OwnStep
 
 open FrameStep OwnStep in
@@ -298,9 +358,16 @@ theorem strandIds_nodup {C P : Type} [Code C P] {c : C} {env : Env} {m : Machine
   have key := reaches_invariant (c := c) (env := env) (m₀ := Machine.start c)
     (fun m : Machine P => Inv m ∧ (m.strands.map (·.id)).Nodup)
     ⟨inv_start c, by simp [Machine.start, List.nodup_cons]⟩
-    (fun m m' s _ h step => by
-      have k := (keptWalk c env s).step ⟨FrameStep.Rel.refl h.1, h.2, fun x hx => ⟨x, hx, .inl rfl⟩⟩ step
-      exact ⟨k.rel.now, k.ids⟩)
+    (fun m m' src _ h step => by
+      cases src with
+      | strand s =>
+        simp only [stepAt] at step
+        have k := (keptWalk c env s).step ⟨FrameStep.Rel.refl h.1, h.2, fun x hx => ⟨x, hx, .inl rfl⟩⟩ step
+        exact ⟨k.rel.now, k.ids⟩
+      | host s =>
+        exact ⟨(stepAt_rel h.1 step).now, by rw [host_ids (fun _ e => by cases e) step]; exact h.2⟩
+      | terminate =>
+        exact ⟨(stepAt_rel h.1 step).now, by rw [host_ids (fun _ e => by cases e) step]; exact h.2⟩)
     reach
   exact key.2
 

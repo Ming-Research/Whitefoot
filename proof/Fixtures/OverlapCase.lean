@@ -119,4 +119,36 @@ def forcedAlike (src : Source) (env : Env) : Bool :=
   (fun m => m.ended.isSome && m.store.get? overlapCaseLeft == some (.owned (.int 64 false 0))) 20
   (Machine.start (forced operandReadSource))
 
+/-! ## The host's termination
+
+The host may terminate the case at any step before its one host effect, the
+end, with a status of its own [HOST-2]. Under the choice that takes the site
+and an environment whose host terminates after no host effect with status 7,
+executions the host ends show why `OverlapCaseEnds`,
+`OverlapCaseMembersReturn` and both forms of `OverlapCaseKeepsInOrder` take
+`m.endedByHost = false`: one ends with the host's status, one with a taken
+member not completed, and one with `right` holding 5 while `left` holds 0
+(`RightBeforeLeft`), a store no execution of the source in order reaches
+(`OverlapCaseOverlapShows`). An ended machine takes no step
+(`endedTakesNoStep`), so each is final. Under the same choice with no
+termination, no machine within 20 steps is one the host ended. -/
+
+/-- The choice that takes the site, the host terminating after no host
+effect with status 7. -/
+def hostEndsTaken : Env :=
+  { overlapTaken with inputs := { termination := some (0, .owned (exitStatusValue 7)) } }
+
+/-- Whether the host has ended the execution with status 7. -/
+def endedByHost7 (m : Machine SourcePt) : Bool :=
+  m.endedByHost && m.ended == some (.owned (exitStatusValue 7))
+
+#guard anyWithin overlapCaseCode hostEndsTaken.unordered endedByHost7 1 (Machine.start overlapCaseCode)
+#guard anyWithin overlapCaseCode hostEndsTaken.unordered (fun m => endedByHost7 m && !membersCompleteTest m) 20
+  (Machine.start overlapCaseCode)
+#guard anyWithin overlapCaseCode hostEndsTaken.unordered
+  (fun m => endedByHost7 m && m.store.get? overlapCaseLeft == some (.owned (.int 64 false 0)) &&
+    m.store.get? overlapCaseRight == some (.owned (.int 64 false 5))) 20
+  (Machine.start overlapCaseCode)
+#guard !anyWithin overlapCaseCode overlapTaken.unordered (·.endedByHost) 20 (Machine.start overlapCaseCode)
+
 end OverlapCaseProbe

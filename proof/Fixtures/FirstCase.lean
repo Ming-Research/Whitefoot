@@ -308,10 +308,10 @@ def controlText : Control SourcePt → String
   | .scopeExit ends _ n => s!"scopeExit {reprStr ends} {reprStr n}"
   | .atomicBegin _ _ n => s!"atomicBegin {reprStr n}"
   | .atomicEnd n => s!"atomicEnd {reprStr n}"
-  | .host _ n => s!"host {reprStr n}"
-  | .hostNow _ n => s!"hostNow {reprStr n}"
+  | .tail e _ _ => s!"tail {reprStr e}"
+  | .host _ _ waits _ _ n => s!"host {waits} {reprStr n}"
   | .input _ n => s!"input {reprStr n}"
-  | .endExecution _ => "endExecution"
+  | .endExecution _ _ _ => "endExecution"
 
 /-- Whether two rows begin alike: the same first step on the same place, or
 the same control to the same point. -/
@@ -441,5 +441,19 @@ def leavingProgram (kind : String) : String :=
       s == [] && x == .stuck "an edge leaving an atomic block waits for the statement's completion on that edge"
     | _ => false
   | none => false
+
+/-! ## The host's termination
+
+The host may terminate the first case at its first step, before any host
+effect, with a status of its own [HOST-2]. The machine that step gives has
+ended with the host's status 7 and takes no further step
+(`endedTakesNoStep`), so `FirstCaseEnds`, `FirstCaseProgress` and the second
+clause of `GuardedDivisionSafe` take `m.endedByHost = false`. -/
+
+/-- An environment whose host terminates after no host effect, with status 7. -/
+def hostEndsAtOnce : Env := { inputs := { termination := some (0, .owned (exitStatusValue 7)) } }
+
+#guard (stepAt firstCaseCode hostEndsAtOnce.unordered (Machine.start firstCaseCode) .terminate).any fun m =>
+  m.endedByHost && m.ended == some (.owned (exitStatusValue 7))
 
 end FirstCaseProbe

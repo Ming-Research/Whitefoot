@@ -78,6 +78,22 @@ RenderLexes L2 proved renderLexes
 RenderParseInverse L2 proved renderParseInverse
 WorkedExampleCanonical L2 proved workedExampleCanonical
 
+CallReadsBoundaryOnly L6 proved callReadsBoundaryOnly
+CallStepsProgress L6 open
+CompletesByReturn L6 open
+CallRowComposes L6 open
+ArgumentsDoNotInterfere L6 open
+RowApartSound L6 open
+TailTransferKeepsStack L6 open
+TailTransferAsCall L6 open
+WaitingOnlyUnderWaiting L6 open
+MatchSelectsExactlyOne L6 open
+PropagateForwards L6 proved propagateForwards
+HostHistoryWellFormed L6 open
+EndKeepsProducedEffects L6 open
+HostCallWithinRow L6 open
+PureLicenceSound L6 open
+
 ReadsDetermineMeaning L7 proved readsDetermineMeaning
 DefinedReadIsMachineRead L7 proved definedReadIsMachineRead
 InstanceIsSubstitution L7 proved instanceIsSubstitution
@@ -328,6 +344,8 @@ OwedStepAgrees L4 open
 # statement about the step of a strand that joins, and #1223 about the steps
 # of a strand whose atomic statement has begun
 OtherStepsAgree L4 open
+HostStepsAgree L4 proved hostStepsAgree
+HostStepsShare L4 proved hostStepsShare
 
 # #1221 the steps that start and join a strand (OwnProofs/Interface.lean)
 StartStepAgrees L4 open
