@@ -292,13 +292,15 @@ theorem instantiation_arity (inv : Inventory) (ctx : List Bound) (site : Modules
   · simp at pass
   · rename_i counts
     have ht : ts.length = decl.tparams.length := by
-      by_contra ne
+      apply Classical.byContradiction
+      intro ne
       exact counts (by simp [Ne.symm ne])
     refine ⟨ht, ?_⟩
     by_cases hc : cs.length = decl.cparams
     · exact .inl hc
     · right
-      by_contra bad
+      apply Classical.byContradiction
+      intro bad
       exact counts (by simp [hc, runtime_capacity, bad])
 
 end Kernel.L3
