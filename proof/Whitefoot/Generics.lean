@@ -755,7 +755,7 @@ structure EdgeMemo where
 
 private def edgeItems (sc : NameScope) (pt : Point) (site : Site) (items : List TyW) :
     StateM EdgeMemo (Option (List XArg)) := do
-  let (result, bindings) := (expandArgsAt (declCount sc.p + 1) sc pt site items).run (← get).bindings
+  let (result, bindings) := (expandArgsAt (bindingBound sc.p + 1) sc pt site items).run (← get).bindings
   modify fun s => { s with bindings }
   return result.1
 

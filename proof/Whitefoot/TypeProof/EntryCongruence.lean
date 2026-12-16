@@ -267,6 +267,9 @@ private theorem declSourceEq (r : DeclRef) (d : DeclView) :
 theorem countEq : declCount (withEntries p es) = declCount p := by
   simp only [declCount, recordsEq]
 
+private theorem bindingBoundEq : bindingBound (withEntries p es) = bindingBound p := by
+  simp only [bindingBound, recordsEq]
+
 /-! ## Names and declaration scopes -/
 
 def inScope (es : List EntryDecl) (sc : NameScope) : NameScope :=
@@ -402,7 +405,7 @@ private theorem bindingItemsEq (n : Nat) (r : DeclRef) (d : DeclView) :
 
 private theorem argsEq (pt : Point) (site : Site) (args : Bool) (n : Nat) (ts : TyW) :
     elabArgs (inScope es sc) pt site args n ts = elabArgs sc pt site args n ts := by
-  simp only [elabArgs, scProgram, countEq, bindingItemsEq, itemsEq]
+  simp only [elabArgs, scProgram, bindingBoundEq, bindingItemsEq, itemsEq]
 
 theorem tyEq (pt : Point) (site : Site) (t : TyW) :
     elabTy (inScope es sc) pt site t = elabTy sc pt site t := by
@@ -478,19 +481,19 @@ private theorem expansionAtEq (n : Nat) : ∀ s : NameScope,
   | zero => exact fun s => layerEq (es := es) (sc := s) 0 fun _ _ => by simp only [bindingArgsAt]
   | succ d ih =>
     refine fun s => layerEq (es := es) (sc := s) (d + 1) fun r b => ?_
-    simp only [bindingArgsAt, scopeOfEq, scProgram, countEq, bindingItemsEq]
+    simp only [bindingArgsAt, scopeOfEq, scProgram, bindingBoundEq, bindingItemsEq]
     cases scopeOf s r b with
     | none => rfl
     | some bs => simp only [Option.map_some, (ih bs).1, (ih bs).2]
 
 private theorem expandedEq (pt : Point) (site : Site) (xs : List TyW) :
     expandArgs (inScope es sc) pt site xs = expandArgs sc pt site xs := by
-  simp only [expandArgs, scProgram, countEq, (expansionAtEq es (declCount sc.p + 1) sc).1]
+  simp only [expandArgs, scProgram, bindingBoundEq, (expansionAtEq es (bindingBound sc.p + 1) sc).1]
 
 private theorem resolvedEq (pt : Point) (site : Site) (items : List TyW) :
     resolveFns (inScope es sc) pt site items = resolveFns sc pt site items := by
-  obtain ⟨expand, resolve⟩ := expansionAtEq es (declCount sc.p + 1) sc
-  simp only [resolveFns, scProgram, countEq, expand, resolve]
+  obtain ⟨expand, resolve⟩ := expansionAtEq es (bindingBound sc.p + 1) sc
+  simp only [resolveFns, scProgram, bindingBoundEq, expand, resolve]
 
 theorem elaborateEq (d : DeclView) : elaborate (inScope es sc) d = elaborate sc d := by
   simp only [elaborate, tyOrUnitEq, boundsEq]

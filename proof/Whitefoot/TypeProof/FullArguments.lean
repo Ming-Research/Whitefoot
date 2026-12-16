@@ -169,17 +169,12 @@ def settle (sc : NameScope) (root : Table → Answer) : Nat → Table → Answer
     | none => (a, t)
     | some t' => settle sc root n t'
 
-/-- A record belongs either to the bundle or to a module whose package
-is a prefix of the directory. Count all splits even on an unverified graph. -/
-def bound (p : Modules.Program) : Nat :=
-  (p.records.map fun (f, v) => (f.1.length + 2) * v.decls.length).sum
-
 def run (sc : NameScope) (pt : Point) (s : Site) (ws : List TyW) : Answer × Table :=
   let root := fun t => readList t sc pt s ws
   let a := root {}
   match advance sc {} a with
   | none => (a, {})
-  | some t => settle sc root (2 * bound sc.p - 1) t
+  | some t => settle sc root (2 * bindingBound sc.p - 1) t
 
 def read : FullReader := fun sc pt s ws =>
   match (run sc pt s ws).1 with
@@ -198,13 +193,13 @@ private def keys (p : Modules.Program) : List Key :=
   p.records.flatMap fun (f, v) =>
     (homes p f).flatMap fun m => v.decls.map fun d => ⟨m, f, d⟩
 
-private theorem key_count (p : Modules.Program) : (keys p).length = bound p := by
+private theorem key_count (p : Modules.Program) : (keys p).length = bindingBound p := by
   have row (f : FileId) (ds : List DeclView) (ms : List ModId) :
       (ms.flatMap fun m => ds.map fun d => Key.mk m f d).length = ms.length * ds.length := by
     induction ms with
     | nil => simp
     | cons m ms ih => simp [ih, Nat.succ_mul, Nat.add_comm]
-  unfold keys bound
+  unfold keys bindingBound
   generalize p.records = rs
   induction rs with
   | nil => rfl
@@ -472,7 +467,7 @@ private structure Inv (sc : NameScope) (t : Table) : Prop where
 
 private def score (t : Table) := t.known.length + t.done.length
 
-private theorem Inv.limit (h : Inv sc t) : score t ≤ 2 * bound sc.p := by
+private theorem Inv.limit (h : Inv sc t) : score t ≤ 2 * bindingBound sc.p := by
   have hk := h.unique.length_le_of_subset h.covered
   have hd := h.once.length_le_of_subset h.seen
   rw [key_count] at hk
@@ -572,7 +567,7 @@ private def Settled (sc : NameScope) (root : Table → Answer) (out : Answer × 
 
 private theorem settled {root : Table → Answer} {P : List Argument → Prop}
     (valid : ∀ v, Sound sc v → Valid sc P (root v))
-    (n : Nat) (h : Inv sc t) (enough : 2 * bound sc.p ≤ score t + n) :
+    (n : Nat) (h : Inv sc t) (enough : 2 * bindingBound sc.p ≤ score t + n) :
     Settled sc root (settle sc root n t) := by
   induction n generalizing t with
   | zero =>
