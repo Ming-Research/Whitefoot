@@ -8,19 +8,18 @@ A head supplied by a callback can disappear from the key altogether. Its
 coverage comes from the full arguments at the step that supplied it. -/
 
 namespace Kernel
-open L3
 
 namespace L3.ErasedRequests
 
-open Modules (ModId FileId DeclView Program Params)
+open Modules (ModId FileId DeclView Params)
 open GeneratedProof (Head)
 
-variable {pr : Params} {l3 : L3Params} {p : Program} {m : ModId}
+variable {pr : Params} {l3 : L3Params} {p : Modules.Program} {m : ModId}
   {xs ys : List Argument} {a b : Argument} {d d' : NominalDemand}
 
 /-! ## The declaring record -/
 
-private def Source (pr : Params) (l3 : L3Params) (p : Program) (sc : NameScope) : Prop :=
+private def Source (pr : Params) (l3 : L3Params) (p : Modules.Program) (sc : NameScope) : Prop :=
   (sc.m, sc.f, sc.d) ∈ p.nominals ∧ sc = NameScope.of pr l3 p sc.m sc.f sc.d
 
 private theorem source {i : Instance} (h : Requested pr l3 p i d) : Source pr l3 p d.scope := by
@@ -66,7 +65,7 @@ private theorem ordered {inv : List (FileId × DeclView)}
     simp [Modules.indexed, List.getElem_zip]
   apply noEarlier (clean _ atJ) _ ki kj same
   apply List.mem_iff_getElem.mpr
-  refine ⟨i, by simp [lt, hi], ?_⟩
+  refine ⟨i, by simp; omega, ?_⟩
   simp
 
 private theorem uniqueRecord (formed : Formed pr l3 p) {f g : FileId} {x y : DeclView}
@@ -158,7 +157,7 @@ private theorem counts (xs : List Argument) :
     obtain ⟨t, c, f⟩ := ih
     unfold constants at c ⊢
     unfold fnArgs at f ⊢
-    cases x <;> simp [typeParts, typePart, Argument.kind, List.count_cons, t, c, f]
+    cases x <;> simp [typeParts, typePart, Argument.kind, t, c] <;> exact f
 
 private theorem fitsKinds {sc : NameScope} {id : DeclId}
     (hx : fitsNominal sc id xs = true) (hy : fitsNominal sc id ys = true)
@@ -534,6 +533,7 @@ theorem coverage (formed : Formed e.pr e.l3 e.p) (rows : RowReader) (vs : Closur
 
 end L3.ErasedRequests
 
+open L3 in
 theorem erasedRequestsCovered_of (verdicts : ModuleVerdictSources) : ErasedRequestsCovered := by
   intro e
   obtain ⟨sel, u, passed⟩ := e.modules
