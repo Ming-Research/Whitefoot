@@ -5,6 +5,12 @@ naming every node changed and `Summary:`; the owner's agent instructions own
 the form. Older entries also record refused amendments, a mechanism since
 retired, and carry an `Owner-approved:` line, a field since retired.
 
+## 2026-12-15 L3 proves each const argument guarantee on its own inputs
+
+Nodes: language/soundness-proof
+
+Summary: The architect chose local premises for the owner in question coverage-domain. A new decision records which conclusions need complete expansion and which need lookup agreement. Requiring a complete program for every conclusion is recorded as rejected.
+
 ## 2026-12-15 Lean proves that written call targets belong to selected modules
 
 Nodes: language/soundness-proof
