@@ -79,6 +79,58 @@ def heldAt {P : Type} [BEq P] (ms : List (Machine P)) (pt : P) (x : String) : Op
 -- Part L8's state at the call derives `fill`'s requirement.
 #guard (callRejections secondCaseSym secondCaseDerives).isEmpty
 
+-- REL-6 must also carry a caller's fact across a change of parameter
+-- name. Pass n as count, or &n as count with a requirement on count^.
+private def countBound (t : Term) : Stated := .rel (.cmp .le t (.lit 64 false 4))
+
+private def countCall (bounded byRef : Bool) (later : List (Act secondCaseStateSetting) := []) :
+    Option Rejection6 :=
+  let caller := stateAtEntry secondCaseStateSetting
+    { fn := "caller", params := [("n", MT.owned (.int 64 false), false)], ctx := {},
+      contract := { params := ["n"], result := "out", ensures := [],
+                    requires := if bounded then [countBound (.name "n")] else [] } }
+  let actual : Act secondCaseStateSetting :=
+    if byRef then .form "arg" "n" [] (MT.ref (.one (.int 64 false))) none else .read "arg" "n" []
+  let t : Term := if byRef then .deref (.name "count") else .name "count"
+  callRejection secondCaseDerives (some caller) (actual :: later)
+    { callee := "helper", site := "caller to helper", result := "ret", resultTy := MT.owned .unit,
+      contract := { params := ["count"], result := "out", requires := [countBound t], ensures := [] },
+      values := if byRef then [] else [("count", "arg")],
+      refs := if byRef then [("count", "arg")] else [] }
+
+#guard (countCall true false).isNone
+#guard (countCall true true).isNone
+#guard [false, true].all fun byRef =>
+  match countCall false byRef with
+  | some ⟨"caller to helper", .holds .requirement 0 _ none, .semantic⟩ => true
+  | _ => false
+
+-- A later act changes the referent before the call. Only the value
+-- argument still denotes the earlier, bounded value.
+private def changeCount : List (Act secondCaseStateSetting) :=
+  [.lit "five" (.int 64 false 5) (MT.owned (.int 64 false)), .write "n" [] (.value "five") "new n"]
+
+#guard (countCall true false changeCount).isNone
+#guard (countCall true true changeCount).isSome
+
+-- A written block can parse even though the relation reader cannot read
+-- a unit literal. Losing the postcondition must not erase the requirement.
+private def unreadableContractTree : Option Tree := do
+  let lines := secondCaseLines.map fun l =>
+    if l.startsWith "fn total(" then
+      "fn total(values: &Array<u64, 4>) -> sum: u64 reads(values) contract { requires 5_u64 <= 4_u64; ensures unit == unit; } {"
+    else l
+  let .derived tree _ := judgeRecord .source (linesBytes lines) | none
+  let decl ← secondCaseDecl (readSource tree) "total"
+  let block ← decl.kids.find? (·.prod == "contract_block")
+  guard (RelRead.contractBlock block).isNone
+  return tree
+
+#guard unreadableContractTree.isSome
+#guard unreadableContractTree.any fun tree =>
+  let states := statesOf (secondCaseSymOf (readSource tree)) secondCaseDerives
+  !(secondCaseChecks tree (secondCasePrIn states)).accepts
+
 /-! ## Chapter 7's reading -/
 
 open OwnFixture SecondCaseBody
