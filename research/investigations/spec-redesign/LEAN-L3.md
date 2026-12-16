@@ -685,6 +685,44 @@ type), #1064 (both layout cycles) and #1066 (release). The three further
 guards belong to #1060 (plain and grouped) and #1062 (the entry). Each repair
 must exercise the same required answers before and after the change.
 
+### Reports inside unused binding entries
+
+#1405 checked chapter 6's candidate list before DIAG-4 selects a report.
+The `TypeInterface` fixture declares `pick`, writes `run = pick::<Missing>;`
+inside a binding, and has no consumer of the binding. On `fc97c18db`, the
+Lean run printed these resolution-stage candidates at the fixture's
+half-open byte spans:
+
+| Written entry | Chapter 6 candidates |
+| --- | --- |
+| `run = pick::<Missing>;` | TYPE-5 at 52–59 and 40–72 |
+| `run = pick::<u8>;` | None |
+| `run = absent::<u8>;` | FN-3 at 40–72 |
+| `run = pick::<Missing, Missing>;` | TYPE-5 at 52–59, 61–68 and twice at 40–72 |
+
+In the same run, `entryArgumentFaults` returned TYPE-5 at 40–72 from
+`expandArgs`, which receives the entry span. `applicationFaults` read
+the entry's argument tokens through `constRoots` and returned TYPE-5 at
+52–59, the use required by TYPE-5 condition 1. `argumentReports` included
+both. The guards for one candidate per written missing type failed, and
+the two controls passed.
+([baseline proof run](https://github.com/Ming-Research/Whitefoot/actions/runs/49775688206))
+
+#1245's follow-up `fd9676748` leaves the argument lookup reports to the
+written-occurrence check while retaining the entry's own function lookup
+and the kind check on complete expansion. Its `proof` run passed the
+guard for one TYPE-5 at `Missing` and the guard for FN-3 when the selected
+function is absent.
+([candidate proof run](https://github.com/Ming-Research/Whitefoot/actions/runs/49776361225))
+
+The same #1405 regression guards failed on `4feef1b82` for both the single
+missing type and the two occurrences. On `8cd17ebdb`, with the binding
+entry correction applied, `proof` passed. Each missing type contributed
+one TYPE-5 at its own span, the valid entry contributed no report, and the
+missing function kept its FN-3 report.
+([before](https://github.com/Ming-Research/Whitefoot/actions/runs/49778345799),
+[after](https://github.com/Ming-Research/Whitefoot/actions/runs/49778340061))
+
 ### Reports for rejected binding uses
 
 #505 merged the shared statements with the model its review read at
