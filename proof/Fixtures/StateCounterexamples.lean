@@ -4959,6 +4959,40 @@ def update : Act cx := .through (info.summaryName "r") [] (.value "j") "updated"
 
 end ConsecutiveVisits
 
+/-! ## REF-1. One static shape with a selector computed inside the loop -/
+namespace ReboundOffset
+
+open ConsecutiveVisits
+
+def seed := EqualExtents.base.applyAll
+  [.lit "i" (u 0) u64, .form "first" "xs" [.index "i"] (T.ref u64) none,
+   .declare "r" "r" "first" "binding"]
+def shape : HeaderInfo := { info with summaries := [("r", [pathTo "i"])] }
+def hdr := header cx never seed shape
+def body : List (Act cx) :=
+  [.lit "step" (u 1) u64, .row "offset" "+" ["i", "step"] u64,
+   .form "second" "xs" [.index "offset"] (T.ref u64) none, rebind]
+def nextInput := hdr.applyAll body
+def witnessAt (i : Nat) := shape.withSummaries (atHead i) (val (atHead 0) [])
+def storeZero : Act cx := .through (shape.summaryName "r") [] (.value "i") "store"
+
+#guard seed.WellFormed && !seed.has "offset" && covers seed (atHead 0) (val (atHead 0) [])
+#guard hdr.actsFormed body && nextInput.WellFormed && shape.formedIn seed [nextInput]
+#guard covers nextInput (atHead 1) (witnessAt 0) && storeZero.formedIn hdr
+#guard [0, 1].all fun i =>
+  summaryHolds seed shape (witnessAt i) (atHead i) && covers hdr (atHead i) (witnessAt i)
+#guard [0, 1].all fun i =>
+  let (st, m) := hdr.valuesFor ["r"]
+  (m.deref "r").any fun x =>
+    sameHeld (contentIn (evalAll cx (witnessAt i) st) x) (some (o (if i == 0 then 3 else 7)))
+#guard [0, 1].all fun i =>
+  let st := hdr.perform storeZero
+  let expected := if i == 0 then arrV [0, 7] else arrV [3, 0]
+  (st.rootVer "xs").any fun ver =>
+    sameHeld (contentIn (evalAll cx (witnessAt i) st) ver) (some (.owned expected))
+
+end ReboundOffset
+
 /-! ## Placing a declaration must preserve the old node contents -/
 namespace PlacementDependency
 
