@@ -3160,7 +3160,8 @@ fn choose(flag: Bool) -> out: u8 pure waits {
 }
 
 fn main() -> status: std::process::ExitStatus pure waits {
-  let value = choose(flag: True());
+  let flag = True();
+  let value = choose(flag: flag);
   return std::process::exit_status(code: value);
 }
 "#;
@@ -3195,7 +3196,7 @@ fn pending_read_diagnostics_point_to_their_own_branch_end() {
         let source = format!(
             "fn worker() -> out: u8 pure waits {{\n  return 3_u8;\n}}\n\n\
              fn choose(flag: Bool) -> out: u8 pure waits {{\n  if flag {{\n{left}  }} else {{\n{right}  }}\n  return 0_u8;\n}}\n\n\
-             fn main() -> status: std::process::ExitStatus pure waits {{\n  let value = choose(flag: True());\n  return std::process::exit_status(code: value);\n}}\n"
+             fn main() -> status: std::process::ExitStatus pure waits {{\n  let flag = True();\n  let value = choose(flag: flag);\n  return std::process::exit_status(code: value);\n}}\n"
         );
         with_semantics(source.as_bytes(), |outcome| {
             let SemanticOutcome::SourceIssue { issue, .. } = outcome else {

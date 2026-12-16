@@ -13,6 +13,7 @@ fn choose(flag: Bool) -> out: u8 pure waits {
 }
 
 fn main() -> status: std::process::ExitStatus pure waits {
-  let value = choose(flag: True());
+  let flag = True();
+  let value = choose(flag: flag);
   return std::process::exit_status(code: value);
 }
