@@ -12,8 +12,8 @@ use super::{CompilerLimits, check};
 use crate::SourceInput;
 use crate::semantic::kernel::relation::recording::{FormationRecord, OldOutcome, Recording, Site};
 use crate::semantic::kernel::relation::{
-    Application, Atom, CompareAtom, CompareOp, DomainSide, FormationFailure, Formed, Limit, Linear, Read,
-    Refusal, Relation, Root, Step, Version,
+    Application, Atom, CompareAtom, CompareOp, DomainSide, FormationFailure, Formed, Limit, Linear,
+    Read, Refusal, Relation, Root, Step, Version,
 };
 use crate::semantic::model::{CheckedType, IntegerType};
 
@@ -146,19 +146,106 @@ fn at_one_version(formed: &Formed<Read>) -> Formed<Read> {
         .expect("fits")
 }
 
-/// Whether `elsewhere`, the formation of a relation under another site's
-/// environment, is the formation `here` up to versions, or a refusal that
-/// follows from the place: a root, a version or a binder that environment
-/// does not give.
-fn alike_or_unbound(
-    here: &Formed<Read>,
-    elsewhere: &Result<Formed<Read>, FormationFailure>,
-) -> bool {
-    match elsewhere {
-        Ok(formed) => at_one_version(formed) == at_one_version(here),
-        Err(FormationFailure::Refused { reason, .. }) => reason.follows_from_place(),
-        Err(_) => false,
-    }
+/// Other sites whose formation differs up to versions, or whose refusal
+/// does not follow from a root, version or binder that the site lacks.
+fn differing_sites<'a>(
+    here: &'a Formed<Read>,
+    elsewhere: &'a [(Site, Result<Formed<Read>, FormationFailure>)],
+    mut normalize_original: impl FnMut(&Formed<Read>) -> Formed<Read> + 'a,
+) -> impl Iterator<Item = &'a (Site, Result<Formed<Read>, FormationFailure>)> {
+    elsewhere.iter().filter(move |(_, formed)| match formed {
+        Ok(formed) => at_one_version(formed) != normalize_original(here),
+        Err(FormationFailure::Refused { reason, .. }) => !reason.follows_from_place(),
+        Err(_) => true,
+    })
+}
+
+#[test]
+fn site_comparison_normalizes_the_original_only_when_needed() {
+    use crate::semantic::kernel::relation::{DomainAtom, SelectedRow};
+
+    let formed = |version, index_domain| {
+        let row = SelectedRow {
+            family: "example",
+            types: Vec::new(),
+        };
+        let linear = |read| Linear {
+            terms: vec![(read, 1)],
+            constant: 0,
+        };
+        let read = Read {
+            root: Root::Parameter(0),
+            steps: vec![Step::Index(linear(Read {
+                root: Root::Parameter(1),
+                steps: Vec::new(),
+                version,
+                domain: index_domain,
+            }))],
+            version,
+            domain: DomainSide::ProvedBefore,
+        };
+        Formed::Plain(Relation::Atom(Atom::Domain(DomainAtom {
+            row: row.clone(),
+            operands: vec![linear(Read {
+                root: Root::Apply(Box::new(Application {
+                    row,
+                    operands: vec![linear(read)],
+                })),
+                steps: Vec::new(),
+                version,
+                domain: DomainSide::HoldsWhereDefined,
+            })],
+            positive: true,
+        })))
+    };
+    let refused = |reason| {
+        Err(FormationFailure::Refused {
+            node: crate::NodePath { components: Vec::new() },
+            reason,
+        })
+    };
+    let original = formed(Version::Entry, DomainSide::HoldsWhereDefined);
+    let refusals = [
+        (Site::Requires, refused(Refusal::UnboundRoot)),
+        (Site::Ensures, refused(Refusal::NotAValue)),
+    ];
+    let mixed = [
+        refusals[0].clone(),
+        (
+            Site::Requires,
+            Ok(formed(Version::Exit, DomainSide::HoldsWhereDefined)),
+        ),
+        (
+            Site::LocalInvariant,
+            Ok(formed(Version::AtPoint, DomainSide::HoldsWhereDefined)),
+        ),
+        refusals[1].clone(),
+        (
+            Site::HeaderInvariant,
+            Ok(formed(Version::Exit, DomainSide::ProvedBefore)),
+        ),
+    ];
+    let mut conversions = 0;
+    let mut normalize = |original: &Formed<Read>| {
+        conversions += 1;
+        at_one_version(original)
+    };
+    assert_eq!(
+        differing_sites(&original, &refusals, &mut normalize)
+            .map(|(site, _)| *site)
+            .collect::<Vec<_>>(),
+        [Site::Ensures],
+    );
+    assert_eq!(
+        differing_sites(&original, &mixed, &mut normalize)
+            .map(|(site, _)| *site)
+            .collect::<Vec<_>>(),
+        [Site::Ensures, Site::HeaderInvariant],
+    );
+    assert_eq!(
+        conversions, 1,
+        "normalize once for the record with successful alternatives"
+    );
 }
 
 const SPAN: &str = "struct Trio {\n  a: u64;\n  b: u64;\n  c: u64;\n}\n";
@@ -209,11 +296,10 @@ fn one_relation_forms_alike_at_every_site() {
                 .all(|(read, _)| read.root == Root::Parameter(0)),
             "{site:?}: every read is of the one parameter: {atom:?}"
         );
-        for (other, elsewhere) in &record.elsewhere {
-            assert!(
-                alike_or_unbound(here, elsewhere),
-                "{site:?} and {other:?}: {here:?} against {elsewhere:?}"
-            );
+        if let Some((other, elsewhere)) =
+            differing_sites(here, &record.elsewhere, at_one_version).next()
+        {
+            panic!("{site:?} and {other:?}: {here:?} against {elsewhere:?}");
         }
         let version = |site| reads(plain(at_site(&record, site)))[0].version;
         assert_eq!(version(Site::Requires), Version::Entry);
@@ -773,14 +859,12 @@ fn every_relation_the_active_checker_forms_the_new_formation_forms() {
     for &(case, records) in &results {
         for record in records {
             if let Ok(here) = &record.new {
-                for (site, elsewhere) in &record.elsewhere {
-                    if !alike_or_unbound(here, elsewhere) {
-                        unlike.push(format!(
-                            "{}\tunder {site:?}: {}",
-                            line(case, record),
-                            outcome(elsewhere)
-                        ));
-                    }
+                for (site, elsewhere) in differing_sites(here, &record.elsewhere, at_one_version) {
+                    unlike.push(format!(
+                        "{}\tunder {site:?}: {}",
+                        line(case, record),
+                        outcome(elsewhere)
+                    ));
                 }
             }
             match (&record.old, &record.new) {
