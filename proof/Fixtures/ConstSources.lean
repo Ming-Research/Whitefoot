@@ -604,8 +604,9 @@ private def exchangeReports (l3 : Kernel.L3Params) : Bool :=
       r.payload == ["swap", "n", "no written arguments"] && r.repair.isSome
 
 #guard exchangeReports l3Fixture
-#guard exchangeReports { l3Fixture with prelSig := fun n =>
-  if n == "swap" then some { generics := [{ name := "T" }] } else l3Fixture.prelSig n }
+#guard exchangeReports { l3Fixture with
+  prelSig := fun n =>
+    if n == "swap" then some { generics := [{ name := "T" }] } else l3Fixture.prelSig n }
 
 -- One written group fills two positions. The introduced const follows
 -- n in the caller, while the binding supplies a literal at its own site.
@@ -638,8 +639,9 @@ private def insertedFunction : Program :=
 
 -- The declared function takes a position even though Ty.named erases it.
 private def withFunction (supply : Bool) : Program :=
-  let tagged : DeclView := { kind := .struct, name := "Tagged", generic := true, site := cat 12 15,
-    header := { generics := [{ kind := "fn", name := "run", fnSig := some unitSigW }] } }
+  let tagged : DeclView :=
+    { kind := .struct, name := "Tagged", generic := true, site := cat 12 15,
+      header := { generics := [{ kind := "fn", name := "run", fnSig := some unitSigW }] } }
   program { callee := here "Tagged", site := cat 50 62,
             bare := if supply then [[.fnArg (here "pick") 0]] else [] }
     [] [tagged, unitFnAt "pick" 16]
@@ -691,8 +693,9 @@ private def pairHeader (viaAlias complete : Bool) (privateType := "u8") : Bool :
   let s := mainAt 35 68
   let d := constItem "item" (.name q 2 :: args.flatten)
     [.construct q (if complete then args else [tyP "u8"]) none []] s
-  let localDecl : DeclView := { kind := .struct, name := "Local", site := ⟨dataSign, 1, 24⟩,
-    fields := [{ name := "item", ty := tyP privateType, site := ⟨dataSign, 10, 18⟩ }] }
+  let localDecl : DeclView :=
+    { kind := .struct, name := "Local", site := ⟨dataSign, 1, 24⟩,
+      fields := [{ name := "item", ty := tyP privateType, site := ⟨dataSign, 10, 18⟩ }] }
   let p := moduleProgram [[], ["data"]] [rootMain, rootIface, graphFile, dataIface, dataSign]
     { rows := [row ["data"] [], row [] [pkgP ["data"]]] }
     [(dataIface, { items := [.decl { pair with isPublic := true, site := ⟨dataIface, 0, 30⟩ }] }),
@@ -787,7 +790,8 @@ private def chosen (args : List TyW) (generic := false) : Program :=
   moduleProgram [[]] [rootMain, rootIface, graphFile] { rows := [row [] []] }
     [(rootIface, {}), (rootMain, { items := [
       pathAlias "Chosen" true ["Signal", "Ready"] rootMain 0 26,
-      .decl { kind := .enum, name := "Signal", variants := ["Ready"], generic, site := mainAt 27 49,
+      .decl {
+        kind := .enum, name := "Signal", variants := ["Ready"], generic, site := mainAt 27 49,
         header := { generics := if generic then [{ name := "T" }] else [] } },
       .decl { fn with generic := true }] })]
 
