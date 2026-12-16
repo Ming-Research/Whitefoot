@@ -365,13 +365,18 @@ private def body := fnView "g" sig
 private def callerRecord : RecordView :=
   { items := [.decl caller], uses := [useAt constructedFile (.path .callable target) 12 23] }
 private def sharedRecord : RecordView :=
-  { items := [.decl { kind := .struct, name := "Hidden", site := loc 0 12,
-      fields := [{ name := "x", ty := tyP "u8", site := loc 14 19 }] }, .decl body] }
+  { items := [
+      .decl {
+        kind := .struct, name := "Hidden", site := loc 0 12
+        fields := [{ name := "x", ty := tyP "u8", site := loc 14 19 }] },
+      .decl body] }
 private def iface : RecordView :=
-  { items := [.decl { kind := .func, name := "g", header := sig, isPublic := true, doc := true,
+  { items := [.decl {
+      kind := .func, name := "g", header := sig, isPublic := true, doc := true
       site := ⟨lib.interfaceFile, 0, 26⟩ }] }
 private def source : Program :=
-  { host := { dirs := [lib.pkg, lib.dir],
+  { host := {
+      dirs := [lib.pkg, lib.dir]
       files := [(lib.pkg, "modules.wfg"), lib.interfaceFile, file] }
     main := .bundle [constructedFile, file]
     stdRoot := lib.pkg
