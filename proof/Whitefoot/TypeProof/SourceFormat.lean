@@ -103,9 +103,10 @@ private theorem lookup_format (f : FileId) (rs : List (FileId × RecordView))
       exact ih fun k s h => good k s (List.mem_cons_of_mem _ h)
 
 theorem program_format {p : Modules.Program}
+    (files : ∀ n, interfaceRecorded p n = true)
     (good : ∀ f r, (f, r) ∈ p.records → RecordFormat f r) : SourceFormat p := by
   refine ⟨?_, fun f d hd => ((lookup_format f _ good).decls d hd).1,
-    fun f d hd => ((lookup_format f _ good).decls d hd).2⟩
+    fun f d hd => ((lookup_format f _ good).decls d hd).2, files⟩
   change (p.records.map fun a => (a.1, a.2.untyped)) = p.records
   refine (List.map_congr_left (g := id) ?_).trans (List.map_id _)
   rintro ⟨f, r⟩ mem
@@ -122,8 +123,9 @@ variable {read : FileId → Tree → ItemView × List Use} {files : List (FileId
 theorem format_of_derived
     (reader : ∀ f n, ItemSyntax n → ItemFormat f (read f n))
     (derived : ∀ f t, (f, t) ∈ files → ∃ bs toks, judgeRecord .source bs = .derived t toks)
+    (interfaces : ∀ n, interfaceRecorded p n = true)
     (records : p.records = projectRecords read files) : SourceFormat p := by
-  apply program_format
+  apply program_format interfaces
   intro f r mem
   rw [records] at mem
   obtain ⟨⟨g, t⟩, ht, eq⟩ := List.mem_map.mp mem
@@ -140,8 +142,9 @@ theorem modulesPass_of_derived {pr : Modules.Params} {l3 : L3Params}
     {sel : Modules.Select} {u : Modules.BoundUnit}
     (reader : ∀ f n, ItemSyntax n → ItemFormat f (read f n))
     (derived : ∀ f t, (f, t) ∈ files → ∃ bs toks, judgeRecord .source bs = .derived t toks)
+    (interfaces : ∀ n, interfaceRecorded p n = true)
     (records : p.records = projectRecords read files)
     (raw : RawModulesPass pr l3 sel p u) : ModulesPass pr l3 sel p u :=
-  ⟨raw, format_of_derived reader derived records⟩
+  ⟨raw, format_of_derived reader derived interfaces records⟩
 
 end Kernel.L3.SourceRecord

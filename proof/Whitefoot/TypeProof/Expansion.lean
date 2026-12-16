@@ -131,9 +131,6 @@ def forwards (sc : NameScope) (gi : Nat) (g : Modules.Generic) : List Argument :
   (Modules.indexed (fnBinders sc)).filterMap fun (j, n) =>
     if n.startsWith s!"#{gi}." then some (.fnParam j) else none
 
-def entryItem (e : Modules.BindEntry) : TyW :=
-  .fnArg e.fn e.targs.length :: e.targs.flatten
-
 /-- A relation on the written items, independent of the instance
 encoder. Reading a binding in its own scope and a nested argument at
 the point of the enclosing use keeps the two substitutions separate.
@@ -142,7 +139,7 @@ contribute positions to a use. The application fills the interface's
 written header, which holds only type and const parameters [FN-3]. The
 declaration checks its own items even when that list does not match the
 header. A name in an argument list names a group before a type, as
-`expandItem` reads it. An item has at most one expanded list even
+`expandItemAt` reads it. An item has at most one expanded list even
 though `append` with an empty tail can repeat a derivation. -/
 inductive Expands : NameScope → Point → Site → List TyW → List Argument → Prop where
   | nil (sc pt site) : Expands sc pt site [] []
@@ -248,10 +245,38 @@ value write one token (`Ty.toTyRef`, `CArg.toTyRef`). -/
 structure Encoding where
   pack : Instance → Inst
 
+/-- The function arguments of a list, each as the instance it names: its
+function with its own complete argument list. -/
+def fnActualsOf (xs : List Argument) : List Instance :=
+  xs.filterMap fun
+    | .function r ys => some ⟨r, ys⟩
+    | _ => none
+
+/-- The type and const arguments of a closed list as part L13's key holds
+them: its types, then its consts, each in prefix order. -/
+def keyTys (xs : List Argument) : List Modules.TyRef :=
+  (typeParts xs).map (Ty.toTyRef 0) ++ (constants xs).map (CArg.toTyRef 0)
+
+/-- The function arguments of a closed list as keys, each with its own at
+every depth (`encoding`). -/
+def encodeFns : List Argument → List Inst
+  | [] => []
+  | .function r ys :: xs => ⟨r, keyTys ys, encodeFns ys⟩ :: encodeFns xs
+  | _ :: xs => encodeFns xs
+
+/-- The instance key of a closed instance: its function, its type and const
+arguments (`keyTys`), and its function arguments' keys (`encodeFns`). A
+function argument a nominal argument writes is in no key, as `typePart`
+holds none. -/
+def encoding : Encoding := ⟨fun i => ⟨i.fn, keyTys i.args, encodeFns i.args⟩⟩
+
 /-- The key keeps the function and is injective on closed, applied
 instances up to `Argument.erase`. `Expands` is functional, which is what a
 consumer reads of an executable expansion, so the model keeps one, the
-checker's `expandArgs`, which each derivation's list agrees with. -/
+checker's `expandArgs`, which each derivation's list agrees with. A closed
+instance's key holds its type and const arguments, which `instanceArgs`
+reads back, and the keys of its function arguments, each with its own at
+every depth. -/
 def EncodingFaithful (enc : Encoding) : Prop :=
   (∀ r, enc.pack (root r) = ⟨r, [], []⟩) ∧
   (∀ i, (enc.pack i).fn = i.fn) ∧
@@ -265,6 +290,7 @@ def EncodingFaithful (enc : Encoding) : Prop :=
     XArg.types expanded = typeParts xs ∧ XArg.consts expanded = constants xs ∧
     expanded.map XArg.kind = xs.map fun a => match a.kind with
       | .ty => "type" | .const => "const" | .fn => "fn") ∧
+  (∀ i : Instance, closedArgs i.args = true → (enc.pack i).fns = (fnActualsOf i.args).map enc.pack) ∧
   ∀ inv (i : Instance), Declarations inv → closedArgs i.args = true →
     (∀ t ∈ typeParts i.args, Applied inv t) →
     instanceArgs inv (typeParts i.args).length (enc.pack i).tys =
