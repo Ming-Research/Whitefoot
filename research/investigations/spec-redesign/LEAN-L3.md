@@ -1720,6 +1720,19 @@ the same type and const substitution as for fields [FN-2, TYPE-9].
 The visit key can still erase function arguments. The two boxed controls
 passed in the original run.
 
+The [payload and interface probes at `d264465c7`](https://github.com/Ming-Research/Whitefoot/actions/runs/49744025845/job/153239242344)
+failed twelve guards. Seven lost the argument of a binding in a
+`Some` or `Err` arm or after propagating the result of `make<T>() -> T`.
+Trace each variant and field through the open result. When one parameter
+supplies the whole enum, its argument also supplies the projected value.
+Five guards concerned two introductions of `I<T, n>` after an unrelated
+type and const parameter. Both functions and nominals missed the
+`swap::<T>` in the member signature. Resolve the exchange in the
+interface and apply each introduction's forwarding before the instance
+substitution [FN-2, FN-3, TYPE-9]. The second exchange in each signature
+distinguishes `Slots<u8, 4>` from `Slots<u8, 6>`. The open declaration
+and the boxed controls passed in the original run.
+
 Replacing the type of the const parameter of `slots_new` with `unit`
 left `Slots<u8, 4>` in the view and produced no module fault. Its
 written argument had receiver `unit`, which has no integer range.

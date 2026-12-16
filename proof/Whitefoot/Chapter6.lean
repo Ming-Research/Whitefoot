@@ -281,6 +281,29 @@ private def resultSite (inv : Inventory) (site : Site) (args : List (Ty × Site)
   | some atSite => (.targ, atSite)
   | none => (.call, site)
 
+/-- Project the open result in the order in which typing adds locals.
+When one formal supplies the whole enum, all its payloads come from
+that same argument. Otherwise each arm selects its own named fields. -/
+private def bindingTemplates (inv : Inventory) (kind : StmtKind) (results : List Ty)
+    (count : Nat) : List Ty :=
+  match kind, results with
+  | .matchS .., [.param k] => List.replicate count (.param k)
+  | .matchS _ arms, [.named d ts cs] =>
+    match inv.find? d with
+    | none => []
+    | some decl => arms.flatMap fun arm =>
+      match arm.head with
+      | .variant name binds _ =>
+        match armVariant? d decl name with
+        | none => []
+        | some v => binds.filterMap fun (field, _) =>
+          match fieldOf inv (.named d ts cs) field (some v) with
+          | some (.run _ _, _, _) | none => none
+          | some (t, _, _) => some t
+      | _ => []
+  | .letProp .., [.named _ (success :: _) _] => [success]
+  | _, _ => results
+
 /-- A binding checks the entire result, including its parts. Keep the
 written argument of a refusal even when the binding is checked first.
 An argument without its own span keeps the binding's fallback site. -/
@@ -288,20 +311,17 @@ def bindingSites (cx : TCtx) (i : Nat) (kind : StmtKind) (sub : Ty → Ty)
     (bindings : List LocatedQuestion) : List LocatedQuestion := Id.run do
   if bindings.isEmpty || cx.sc.d.argumentSites.isEmpty then return bindings
   let call : Option CallW := match kind with
-    | .letE _ (.call c) | .give (.call c) | .letList _ c | .letProp _ (.call c) => some c
+    | .letE _ (.call c) | .give (.call c) | .letList _ c
+    | .letProp _ (.call c) | .matchS (.call c) _ => some c
     | _ => none
   let some c := call | return bindings
   let callee := (Id.run ((resolveCallee cx (some i) c).run {})).1
-  let templates := resultTemplates cx c callee
+  let templates := bindingTemplates cx.inv kind (resultTemplates cx c callee) bindings.length
   let args := callTypeSites cx i c sub
   return (indexed bindings).map fun (k, q, site) =>
     let origin : Option Site := do
       let .value u := q.placed | none
-      let t ← templates[k]?
-      let part ← match kind, t with
-        | .letProp .., .named _ (x :: _) _ => some x
-        | .letProp .., _ => none
-        | _, _ => some t
+      let part ← templates[k]?
       let s ← supplyingArgument cx.inv args part u .binding
       guard (s != c.site)
       return s
@@ -371,8 +391,26 @@ def rawExchanges (sc : NameScope) (sub : Ty → Ty) : List (Point × LocatedQues
     let some [.ty t] := (expandArgs sc pt site items).1 | none
     return (pt, ⟨.value (sub t), .exchangeOperand, .targ⟩, site)
 
-private def inSourceOrder (qs : List LocatedQuestion) : List LocatedQuestion :=
-  qs.mergeSort (fun a b => decide (a.2.start ≤ b.2.start))
+/-- FN-3 expands each introduction separately. Resolve the exchange in
+the interface, rename its binders into the enclosing declaration, then
+apply the instance substitution. Order by the introduction in this
+declaration, but report the written argument in the interface. -/
+def introducedExchanges (sc : NameScope) (sub : Ty → Ty) : List (Site × LocatedQuestion) :=
+  (indexed sc.d.header.generics).flatMap fun (i, g) =>
+    if g.kind != "interface" then [] else
+    match groupScope sc g with
+    | none => []
+    | some (_, isc) =>
+      let xs := forwardedArgs sc i g
+      let rename := Ty.subst (XArg.types xs) (XArg.consts xs)
+      (rawExchanges isc (sub ∘ rename)).map fun (_, q) => (g.groupSite.getD sc.d.site, q)
+
+private def inSourceOrder (qs : List LocatedQuestion)
+    (members : List (Site × LocatedQuestion) := []) : List LocatedQuestion :=
+  if members.isEmpty then qs.mergeSort (fun a b => decide (a.2.start ≤ b.2.start))
+  else
+    let tagged := members ++ qs.map fun q => (q.2, q)
+    (tagged.mergeSort (fun a b => decide (a.1.start ≤ b.1.start))).map Prod.snd
 
 /-- Field types lose their function arguments during elaboration. Read
 the exchanges from the declaration and substitute the same type and
@@ -383,7 +421,7 @@ def nominalPlacementQuestions (sc : NameScope) (σ : List Ty) (ρ : List CArg) :
     let t := sub (elabTy! sc none f.ty)
     let s := if f.payload then ValuePlace.payloadField else .field
     ((⟨.value t, s, .targ⟩, f.site) : LocatedQuestion)
-  inSourceOrder (fields ++ (rawExchanges sc sub).map Prod.snd)
+  inSourceOrder (fields ++ (rawExchanges sc sub).map Prod.snd) (introducedExchanges sc sub)
 
 /-- Interleave raw function arguments with the types enclosing them
 before the body, then with the expressions of each statement. References
@@ -405,7 +443,8 @@ def declarationQuestions (cx : TCtx) (args : Option (List Ty × List CArg))
     | _ => []
   let exchanges := rawExchanges cx.sc sub
   let rawAt := fun pt => exchanges.filterMap fun (p, q) => if pt == p then some q else none
-  let beforeBody := inSourceOrder (fields ++ header ++ rawAt none)
+  let members := if args.isSome then introducedExchanges cx.sc sub else []
+  let beforeBody := inSourceOrder (fields ++ header ++ rawAt none) members
   beforeBody ++ (indexed d.stmts).flatMap fun (i, stmt) =>
     -- The letValue local is recorded at the initializer, but each give
     -- supplies its binding [GIVE-1, GIVE-2]. A direct move already asks

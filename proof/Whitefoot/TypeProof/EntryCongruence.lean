@@ -712,15 +712,29 @@ private theorem rawExchangesEq (sub : Ty → Ty) :
   simp only [rawExchanges, scDecl, lookupEq, scL3, expandedEq]
   rfl
 
+private theorem introducedExchangesEq (sub : Ty → Ty) :
+    introducedExchanges (inScope es sc) sub = introducedExchanges sc sub := by
+  unfold introducedExchanges
+  apply congrArg (fun f : Nat × Generic → List (Site × LocatedQuestion) =>
+    (Modules.indexed sc.d.header.generics).flatMap f)
+  funext x
+  obtain ⟨i, g⟩ := x
+  simp only [scDecl, groupScopeEq, forwardedEq]
+  cases groupScope sc g with
+  | none => rfl
+  | some a =>
+    obtain ⟨r, isc⟩ := a
+    simp only [Option.map_some, rawExchangesEq]
+
 theorem nominalPlacementQuestionsEq (σ : List Ty) (ρ : List CArg) :
     nominalPlacementQuestions (inScope es sc) σ ρ = nominalPlacementQuestions sc σ ρ := by
-  simp only [nominalPlacementQuestions, scDecl, tyOrUnitEq, rawExchangesEq]
+  simp only [nominalPlacementQuestions, scDecl, tyOrUnitEq, rawExchangesEq, introducedExchangesEq]
 
 theorem functionQuestionsAt (inv : Inventory) (args : Option (List Ty × List CArg)) :
     functionQuestions (typeDecl (inScope es sc) inv).2 args =
       functionQuestions (typeDecl sc inv).2 args := by
   simp only [typeDecl, typeDeclEq, functionQuestions, declarationQuestions, cxScope, scDecl,
-    paramEq, rawExchangesEq, exprEq, cxLocals, bindingSitesEq, intermediateQuestionsEq]
+    paramEq, rawExchangesEq, introducedExchangesEq, exprEq, cxLocals, bindingSitesEq, intermediateQuestionsEq]
   rfl
 
 /-! ## Data retained in the typed view -/

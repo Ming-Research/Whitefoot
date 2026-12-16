@@ -31,7 +31,8 @@ abbrev SuccessfulEntry.rootAt (e : SuccessfulEntry) := TypeRoot e.pr e.l3 e.p
 
 /-- Each const expression checks its own inputs. Recover silence of the
 whole list even before proving literal propagation. Read the selected
-signature even when no body has been supplied. -/
+signature even when no body has been supplied. Both function and nominal
+checks include the exchanges in each introduced member signature. -/
 def RootChecks (e : SuccessfulEntry) : Prop :=
   ∀ i, e.reaches i →
     (∀ sc, instanceScope e.pr e.l3 e.p i.fn = some sc →
@@ -42,11 +43,15 @@ def RootChecks (e : SuccessfulEntry) : Prop :=
       ∀ q site, (q, site) ∈ functionQuestions (typeDecl sc e.inv).2 (some (σ, ρ)) →
         judgeType9 e.inv [q] = .accept) ∧
     ∀ d, Requested e.pr e.l3 e.p i d →
-      constQuestions d.scope (constants d.args) = [] ∧
-      (∀ pt q site, (pt, q, site) ∈ rawExchanges d.scope (Ty.subst (typeParts d.args) (constants d.args)) →
+      let ρ := constants d.args
+      let sub := Ty.subst (typeParts d.args) ρ
+      constQuestions d.scope ρ = [] ∧
+      (∀ pt q site, (pt, q, site) ∈ rawExchanges d.scope sub →
+        judgeType9 e.inv [q] = .accept) ∧
+      (∀ atGroup q site, (atGroup, q, site) ∈ introducedExchanges d.scope sub →
         judgeType9 e.inv [q] = .accept) ∧
       ∀ f ∈ d.scope.d.fields,
-        let t := (elabTy! d.scope none f.ty).subst (typeParts d.args) (constants d.args)
+        let t := sub (elabTy! d.scope none f.ty)
         let s := if f.payload then ValuePlace.payloadField else .field
         judgeType9 e.inv [⟨.value t, s, .targ⟩] = .accept
 
