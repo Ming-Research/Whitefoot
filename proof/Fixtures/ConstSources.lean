@@ -485,7 +485,8 @@ private def convert (extra : Bool) : CallW :=
     ([tyP "u8", tyP "u64"] ++ if extra then [symbolic] else [])
 
 private def program (c : CallW) (extra : List Generic := []) (decls : List DeclView := [])
-    (params : List Param := []) (head : Option Site := none) (arg : Option Site := none) : Program :=
+    (params : List Param := []) (head : Option Site := none) (arg : Option Site := none)
+    (argOffset := 1) (pairDecl := pair) : Program :=
   let fn := fnView "f"
     { generics := [{ kind := "const", name := "n", ty := tyP "u64" }] ++ extra, params,
       results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] }
@@ -494,9 +495,9 @@ private def program (c : CallW) (extra : List Generic := []) (decls : List DeclV
   let root := fn.constHeader.length
   let sites : List ((Nat × Nat) × ArgumentSites) :=
     (head.toList.map fun site => ((root, 0), { argument := site })) ++
-    (arg.toList.map fun site => ((root, 1), { argument := site }))
+    (arg.toList.map fun site => ((root, argOffset), { argument := site }))
   { host := stdHost, stdRoot := Kernel.Modules.Reader.stdDir, graphs := [], main := .bundle [constructedFile],
-    records := [(constructedFile, { items := (pair :: decls).map ItemView.decl ++
+    records := [(constructedFile, { items := (pairDecl :: decls).map ItemView.decl ++
       [.decl { fn with generic := true, argumentSites := sites }] })] }
 
 private def source (p : Program) : Bool :=
@@ -619,13 +620,54 @@ private def convertThrough (name : String) : Program :=
 
 #guard VerdictInputs.clean fixtureParams l3Fixture (convertThrough "B")
 #guard (VerdictInputs.atUse fixtureParams l3Fixture (convertThrough "Missing") (cat 50 75)).contains "TYPE-5"
-#guard
-  let p := convertThrough "Missing"
+private def noCallResult (p : Program) (l3 := l3Fixture) : Bool :=
   (Kernel.moduleDecls p Kernel.bundleModule).any fun (f, d) =>
-    let sc := Kernel.NameScope.of fixtureParams l3Fixture p Kernel.bundleModule f d
+    let sc := Kernel.NameScope.of fixtureParams l3 p Kernel.bundleModule f d
     let cx := Kernel.TCtx.of sc (Kernel.Inventory.ofProgram sc.pr sc.l3 p)
     d.name == "f" && d.writtenCalls.any fun (i, c) =>
       (Id.run ((Kernel.callTy cx (some i) c).run {})).1.1.isNone
+
+#guard noCallResult (convertThrough "Missing")
+
+-- DIAG-4 must pick the name itself. A second lookup at the enclosing
+-- call would start earlier and win even with the precise report present.
+private def onlyLookup (p : Program) (condition name : String) (site : Site) : Bool :=
+  source p && (selected p).any fun r =>
+    r.rule == "TYPE-5" && r.site == site && r.payload.take 2 == [condition, name] &&
+      (VerdictInputs.reports fixtureParams l3Fixture p).any fun rs =>
+        rs.filter (fun x => x.1 == .resolution) == [(.resolution, r)]
+
+private def missingType : Program :=
+  program { (convert false) with targs := [tyP "u8", tyN "Missing"] }
+    (arg := some (cat 60 67)) (argOffset := 2)
+
+#guard onlyLookup missingType "condition 1" "Missing" (cat 60 67)
+#guard noCallResult missingType { l3Fixture with opResult := fun _ _ _ => some .u8 }
+
+-- A bad application has no result, but it still has operands. Their
+-- place lookups precede the semantic rejection of the application.
+private def missingValue : Program :=
+  program { (makePair true) with site := cat 50 75, args := [("value", rd "missing" (cat 66 73))] }
+    (pairDecl := { pair with fields := [{ name := "value", ty := tyN "T", site := cat 10 18 }] })
+
+private def missingBorrow : Program :=
+  program (callW (here "swap") (cat 50 75)
+    [("first", .borrow (place "missing" (cat 60 67))), ("second", .borrow (place "b" (cat 71 73)))]
+    [tyP "u8"]) (params := [{ name := "b", ty := tyP "u8" }])
+
+#guard noCallResult missingValue && mismatch missingValue (cat 50 75)
+  (.program Kernel.bundleModule "Pair") [.ty, .const] [.const, .ty]
+#guard onlyLookup missingValue "condition 2" "missing" (cat 66 73)
+#guard noCallResult missingBorrow && reportsAt missingBorrow {
+  rule := "OP-10", site := cat 50 75, payload := ["swap", "u8", "no written arguments"],
+  repair := some "remove the written generic arguments" }
+#guard onlyLookup missingBorrow "condition 2" "missing" (cat 60 67)
+
+-- Trace the original reports and selections on the pre-fix revision.
+#eval [missingType, missingValue, missingBorrow].map fun p =>
+  let showReport := fun (r : Rejection) => (r.rule, r.site.start, r.site.stop, r.payload)
+  ((selected p).map showReport, (VerdictInputs.reports fixtureParams l3Fixture p).map fun rs =>
+    rs.map fun (stage, r) => (stage == .resolution, showReport r))
 
 -- These calls add arguments after the selected callee. The interface
 -- qualifier that selects an introduction is a separate application.
@@ -918,6 +960,25 @@ private def pairHeader (viaAlias complete : Bool) (privateType := "u8") : Bool :
 #guard [true, false].all fun viaAlias => [true, false].all fun complete =>
   pairHeader viaAlias complete "u64"
 
+-- The resolved owner suffices for MOD-5, including when TYPE-5 cannot
+-- form an instance. The field in the public declaration is private.
+#guard
+  let s := mainAt 50 79
+  let c : CallW := { callee := here "Imported", site := s, bare := [[.const one], tyP "u8"],
+    args := [("value", lit "9" "u8" (mainAt 73 77))] }
+  let fn := fnView "f" { results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] }
+    [stmt (.letE "x" (.call c)) (mainAt 42 80),
+     stmt (.ret [.atom (lit "unit" "" (mainAt 90 94))]) (mainAt 82 95)] (mainAt 33 41)
+  let owner := { pair with isPublic := true, site := ⟨dataIface, 0, 30⟩,
+    fields := [{ name := "value", ty := tyN "T", site := ⟨dataIface, 18, 27⟩ }] }
+  let p := moduleProgram [[], ["data"]] [rootMain, rootIface, graphFile, dataIface, dataSign]
+    { rows := [row ["data"] [], row [] [pkgP ["data"]]] }
+    [(dataIface, { items := [.decl owner] }), (dataSign, {}), (rootIface, {}),
+     (rootMain, { items := [pathAlias "Imported" true ["data", "Pair"] rootMain 0 32, .decl fn] })]
+  source p && mismatch p s (.program dataMod "Pair") [.ty, .const] [.const, .ty] &&
+    (selected p).any fun r => r.rule == "MOD-5" && r.site == s &&
+      (VerdictInputs.reports fixtureParams l3Fixture p).any fun rs => rs.contains (.resolution, r)
+
 -- Check CONST-2 separately from the argument judgment.
 #guard
   let sc := noneScope [tyP "u8"]
@@ -1084,6 +1145,50 @@ private def failed (name : String) (args : List TyW) : Kernel.NameScope :=
 
 #guard retainedFailure (failed "Missing" [])
 #guard retainedFailure (failed "Some" [tyN "Missing"])
+
+-- The declared type always names pick. Vary the initializer's function
+-- only, both directly and below a raw function or a nominal argument.
+private def taggedInit (arg : TyW) (nestedType := false) : Kernel.NameScope :=
+  let formal : Generic := { kind := "fn", name := "run", fnSig := some unitSigW }
+  let tagged : DeclView :=
+    { kind := .struct, name := "Tagged", generic := true, site := cat 10 15,
+      header := { generics := [formal] },
+      fields := [{ name := "value", ty := tyP "u8", site := cat 11 14 }] }
+  let outer := { tagged with name := "Outer", site := cat 16 20,
+    header := { generics := [{ name := "T" }] },
+    fields := [{ name := "value", ty := tyP "u8", site := cat 17 19 }] }
+  let name := if nestedType then "Outer" else "Tagged"
+  let item := fun a => if nestedType then tyN "Tagged" [a] else a
+  initScope (tyN name [item [.fnArg (here "pick") 0]])
+    [.construct (here name) [item arg] none ["value"], .ident "seed"]
+    [constItem "seed" (tyP "u8") [.num 9 "u8"] (cat 1 9), tagged, outer,
+     unitFnAt "pick" 21, unitFnAt "wrap" 25 [formal]]
+
+private def taggedFunction (target : String) (nested := false) : TyW :=
+  (if nested then [WTok.fnArg (here "wrap") 1] else []) ++ [.fnArg (here target) 0]
+
+private def unresolvedFunction (sc : Kernel.NameScope) : Bool :=
+  retainedFailure sc &&
+    (VerdictInputs.atUse sc.pr sc.l3 sc.p (cat 50 85)).contains "FN-3"
+
+#guard
+  let ty := Kernel.Ty.named (.program Kernel.bundleModule "Tagged") [] []
+  let value := Kernel.Owned.agg false 0 (.full (.int 8 false 9) .nil)
+  accepted (taggedInit (taggedFunction "pick")) ty value &&
+    accepted (taggedInit (taggedFunction "pick" true)) ty value &&
+    accepted (taggedInit (taggedFunction "pick") true) (.named (.program Kernel.bundleModule "Outer") [ty] []) value
+#guard unresolvedFunction (taggedInit (taggedFunction "missing"))
+#guard unresolvedFunction (taggedInit (taggedFunction "missing" true))
+#guard unresolvedFunction (taggedInit (taggedFunction "missing") true)
+#guard retainedFailure (taggedInit (.fnArg (here "wrap") 1 :: tyN "Missing"))
+
+#eval
+  let sc := taggedInit (taggedFunction "missing")
+  let inv := Kernel.Inventory.ofProgram sc.pr sc.l3 sc.p
+  let cp := Kernel.constProgramOf sc.pr sc.l3 sc.p inv sc.m []
+  (VerdictInputs.atUse sc.pr sc.l3 sc.p (cat 50 85),
+   (Kernel.evalConsts inv cp.visible cp.items).map (·.1))
+
 #guard
   let path := pkgP ["data", "Hidden"]
   let d := constItem "item" (tyP "unit") [.construct path [] none []] (mainAt 1 45)
