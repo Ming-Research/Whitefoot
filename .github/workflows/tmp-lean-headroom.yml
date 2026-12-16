@@ -7,11 +7,7 @@ permissions:
 jobs:
   sample:
     runs-on: ubuntu-24.04
-    timeout-minutes: 52
-    strategy:
-      fail-fast: false
-      matrix:
-        trial: [restores, memory]
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
@@ -24,22 +20,12 @@ jobs:
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
           "$HOME/.elan/bin/lake" --version
 
-      - name: Restore main's Lake build for the small edits
-        if: matrix.trial == 'restores'
-        uses: actions/cache/restore@v4
-        with:
-          path: proof/.lake
-          key: proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-${{ hashFiles('proof/**/*.lean', '!proof/.lake/**') }}
-          restore-keys: |
-            proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-
-
       - name: Keep stage accounting and report Lake's actual jobs
         run: |
           set -euo pipefail
           git rev-parse HEAD:proof
           nproc
-          # Add counters before the driver removes each cgroup. The two
-          # comparisons use its same limit, command timer and lock.
+          # Keep the ordinary cgroup, timer and host lock.
           python3 - <<'PY'
           import os
           from pathlib import Path
@@ -55,7 +41,6 @@ jobs:
           test -n "$memory_limit" || exit 1
           case ${TRIAL:-cold} in
               cold) ;;
-              cases) stages=("proof-build lake build runs" "proof-runs lake exe runs") ;;
               build) stages=("${stages[0]}" "${stages[1]}") ;;
               *) exit 1 ;;
           esac''')
@@ -76,40 +61,37 @@ jobs:
             grep ' Built ' "$logs.txt" || true
           }
           SH
-      - name: Prepare one reference directory for both small edits
-        if: matrix.trial == 'restores'
-        id: seed
-        run: |
-          set -euo pipefail
-          source "$RUNNER_TEMP/compare.sh"
-          if test -d proof/.lake/build; then export WHITEFOOT_PROOF_CACHE=restored; fi
-          stage build seed
 
-      - name: Compare re-evaluating and preparing rows for the initial activation
-        if: matrix.trial == 'restores'
+      - name: Trial the combined proof and its native import dependencies
         run: |
           set -euo pipefail
           source "$RUNNER_TEMP/compare.sh"
+          test ! -d proof/.lake/build
           python3 - <<'PY'
           from pathlib import Path
-          src = Path('proof/Runs.lean')
-          s = src.read_text()
-          start = 'def main : IO UInt32 := do\n'
-          assert s.count(start) == 1
-          s = s.replace(start, start + '  let trialReport ← IO.FS.Handle.mk "trial.out" .write\n')
-          line = '      let o := Ending.of o\n'
-          assert s.count(line) == 1
-          src.write_text(s.replace(line, line + '''
-                trialReport.putStrLn s!"case {id} {o.kept} {o.text} {o.stuck} {reprStr (o.value.bind Fixture.statusOf)} {w.cover.arrivals} {w.cover.again} {w.seen} {reprStr w.evaluated} {reprStr w.instances} {reprStr w.cover.contents} {reprStr (w.cover.facts.map fun e => (e.1.text, e.2))} {reprStr w.cover.failures} {reprStr w.failures}"
-          '''))
+          f = Path('proof/lakefile.lean')
+          s = f.read_text()
+          a = s.index('lean_lib Whitefoot where')
+          b = s.index('-- Building `StandardAxioms`')
+          f.write_text(s[:a] + '''lean_lib Whitefoot where
+            roots := #[`Whitefoot, `Fixtures]
+            globs := #[.one `Whitefoot, .andSubmodules `Fixtures]
+            precompileModules := true
+
+          ''' + s[b:])
           PY
-          compare_cases() {
-            stage cases "$1"
-            test "$(grep -c '^case ' proof/trial.out)" -eq 91
-            grep '^case inv1-pos-break-free-inner-continue-outer ' proof/trial.out
-            mv proof/trial.out "$RUNNER_TEMP/$1.out"
-          }
-          compare_cases original
+          grep '^import Whitefoot\.' proof/Whitefoot.lean |
+            grep -v '^import Whitefoot\.TypeProof\.' > proof/Fixtures/ModelImports.lean
+          sed -i '1iimport Fixtures.ModelImports' proof/Fixtures.lean
+          for f in proof/Fixtures/*.lean; do
+            case "$f" in
+              */Type*.lean|*/EntryChecks.lean|*/SegmentCounterexamples.lean) continue ;;
+            esac
+            if grep -qx 'import Whitefoot' "$f"; then
+              echo "Changing $f"
+              sed -i 's/^import Whitefoot$/import Fixtures.ModelImports/' "$f"
+            fi
+          done
           python3 - <<'PY'
           from pathlib import Path
           src = Path('proof/Runs.lean')
@@ -144,55 +126,6 @@ jobs:
           edit('params := firstCaseParams }⟩', 'params := firstCaseParams }, {}⟩')
           src.write_text(s)
           PY
-          compare_cases prepared
-          diff -u "$RUNNER_TEMP/original.out" "$RUNNER_TEMP/prepared.out"
-          head -n -1 "$RUNNER_TEMP/prepared.out" > "$RUNNER_TEMP/short.out"
-          status=0
-          diff -q "$RUNNER_TEMP/original.out" "$RUNNER_TEMP/short.out" || status=$?
-          test "$status" = 1
-          echo "All 91 records agree. Missing record diff exit $status."
-
-      - name: Compare a theorem and a compiled definition on the two import graphs
-        if: ${{ !cancelled() && steps.seed.outcome == 'success' }}
-        run: |
-          set -euo pipefail
-          source "$RUNNER_TEMP/compare.sh"
-          export WHITEFOOT_PROOF_CACHE=restored
-          git show HEAD:proof/Runs.lean > proof/Runs.lean
-          target=proof/Whitefoot/TypeProof/ModuleVerdicts.lean
-          stage build reset-cases
-          replay() {
-            printf '\ntheorem headroomTheorem (n : Nat) : n = n := rfl\n' >> "$target"
-            stage build "$1-proof"
-            printf '\ndef headroomFunction (n : Nat) : Nat := n + 1\n' >> "$target"
-            stage build "$1-code"
-          }
-          replay original
-          git show HEAD:"$target" > "$target"
-          # Trial upper bound for fixtures independent of the type proofs.
-          # The complete model and every fixture remain default targets.
-          grep '^import Whitefoot\.' proof/Whitefoot.lean |
-            grep -v '^import Whitefoot\.TypeProof\.' > proof/Fixtures/ModelImports.lean
-          sed -i '1iimport Fixtures.ModelImports' proof/Fixtures.lean
-          for f in proof/Fixtures/*.lean; do
-            case "$f" in
-              */Type*.lean|*/EntryChecks.lean|*/SegmentCounterexamples.lean) continue ;;
-            esac
-            if grep -qx 'import Whitefoot' "$f"; then
-              echo "Changing $f"
-              sed -i 's/^import Whitefoot$/import Fixtures.ModelImports/' "$f"
-            fi
-          done
-          stage build view-seed
-          replay view
-          stage cold confirm
-
-      - name: Check the same theorem in groups in the cold and broad builds
-        if: matrix.trial == 'memory'
-        run: |
-          set -euo pipefail
-          source "$RUNNER_TEMP/compare.sh"
-          test ! -d proof/.lake/build
           python3 - <<'PY'
           from pathlib import Path
           f = Path('proof/Whitefoot/FirstCaseWalk.lean')
@@ -280,7 +213,14 @@ jobs:
               (combineGroups finishPart (pendingAt 13 0 (Machine.start firstCaseCode)) 0 allGroups)'''
           f.write_text(before + proof + '/-- Every interleaving of the first case,' + end.replace('  decide +kernel', join))
           PY
-          stage cold split-cold
-          printf '\ntheorem headroomViewChange (n : Nat) : n = n := rfl\n' >> proof/Whitefoot/Modules/View.lean
+          stage cold combined
+      - name: Check a theorem edit and a compiled edit on the combined seed
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/compare.sh"
           export WHITEFOOT_PROOF_CACHE=restored
-          stage cold split-wide
+          target=proof/Whitefoot/TypeProof/ModuleVerdicts.lean
+          printf '\ntheorem headroomTheorem (n : Nat) : n = n := rfl\n' >> "$target"
+          stage build combined-proof
+          printf '\ndef headroomFunction (n : Nat) : Nat := n + 1\n' >> "$target"
+          stage cold combined-code
