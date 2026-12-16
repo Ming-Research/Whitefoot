@@ -191,16 +191,19 @@ packed keys. No equality of their full substitutions follows. -/
 theorem Recovers.representatives {rows : RowReader} {e : EntryCase} {vs : ClosureRows}
     (paths : Recovers rows e vs) (complete : CompleteRows e vs) :
     ∃ enc, EncodingFaithful enc ∧ ViewOf enc e.pr e.l3 e.p ∧
-      ∀ i, e.reaches i → ∃ (k : Nat) (j : Instance), (vs[k]?).map Prod.fst = some (enc.pack i) ∧
-        recovered rows e vs k = some j ∧ e.reaches j ∧ enc.pack i = enc.pack j := by
+      ∀ i, e.reaches i → ∃ (k : Nat) (parent : Option Nat) (j : Instance),
+        vs[k]? = some (enc.pack i, parent) ∧ recovered rows e vs k = some j ∧
+        e.reaches j ∧ enc.pack i = enc.pack j := by
   obtain ⟨enc, faithful, view, recover⟩ := paths
   refine ⟨enc, faithful, view, ?_⟩
   intro i reach
   have mem := (complete.2 enc faithful view (enc.pack i)).mpr ⟨i, reach, rfl⟩
   obtain ⟨⟨key, parent⟩, row, eq⟩ := List.mem_map.mp mem
+  change key = enc.pack i at eq
+  subst key
   obtain ⟨k, get⟩ := List.mem_iff_getElem?.mp row
-  obtain ⟨j, read, reached, packed, _⟩ := recover k key parent get
-  exact ⟨k, j, by rw [get, Option.map_some, eq], read, reached, eq.symm.trans packed⟩
+  obtain ⟨j, read, reached, packed, _⟩ := recover k (enc.pack i) parent get
+  exact ⟨k, parent, j, get, read, reached, packed⟩
 
 end L3
 
