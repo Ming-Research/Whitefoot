@@ -197,7 +197,10 @@ private def lostInput := replaceFill [
   "  fill(values: &values, count: n, base: 3_u64);"]
 
 #guard lostInput.isSome
-#guard lostInput.any fun t => !(checkTree t).accepts
+#guard lostInput.any fun t =>
+  let d := checkTree t
+  !d.accepts && d.missingCalls.isEmpty &&
+    d.incompleteFlow == [{ fn := "main", pos := [4, 0, 1] }]
 
 -- A rebound parameter no longer names its entry referent [REF-1].
 private def parameterCall (rebind : Bool) : Option Tree := do
@@ -211,7 +214,9 @@ private def parameterCall (rebind : Bool) : Option Tree := do
 
 #guard (parameterCall true).isSome
 #guard (parameterCall false).any fun t => (checkTree t).accepts
-#guard (parameterCall true).any fun t => !(checkTree t).accepts
+#guard (parameterCall true).any fun t =>
+  let d := checkTree t
+  !d.accepts && d.missingCalls.contains ({ fn := "relay", pos := [4] }, "fill")
 
 -- The first call writes a through p. The next call cannot use the
 -- branch's pre-call bound on a[i] [CALL-6, STATE-3].

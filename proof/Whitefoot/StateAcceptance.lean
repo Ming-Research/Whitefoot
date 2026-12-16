@@ -9,14 +9,38 @@ derivation in the state at the call [REL-6, DER-1]. Part L8's symbolic code
 records each call at its continuation point (`Into.continuation`): the
 call's point, the acts that evaluate its arguments, and what the call is
 given. `callRejections` checks the requirements of those continuations.
-Before using it for source acceptance, `missingCalls` checks that every
-source function call and every operation with a requirement reached the
-symbolic code. An incomplete projection gives no source verdict.
+Before using it for source acceptance, check the flow into each reachable
+point and match source calls against continuations. An incomplete
+projection gives no source verdict.
 -/
 
 namespace Kernel
 
 variable {σ : StateSetting}
+
+/-- Points where the symbolic projection stops short [STATE-1, STATE-4].
+Start with every function entry and follow the destinations of the
+reachable edges recorded by `buildFn`. Each needs a state. A return
+ends the path, every other point must continue, and a test needs both
+outcomes even when the two arms go to the same point. A source call
+in an if condition tests its result on resumption at phase 1. -/
+def incompleteFlow (prm : Params) (src : Source) (c : SrcCode σ) (states : List (SPt × State σ)) :
+    List SourcePt :=
+  let entered := (src.fns.map entryOf ++ c.arrivals.map (·.1.2)).eraseDups
+  entered.filter fun p =>
+    if (states.lookup (SPt.of p)).isNone then true
+    else
+      match (src.fn? p.fn).bind (fun f => stmtAt f.body p.pos) with
+      | none => true
+      | some s =>
+        let stmt := s.stmt
+        let edges := c.arrivals.flatMap fun (key, es) => if key.1 == p then es else []
+        let test := match stmt.prod, p.phase with
+          | "if_stmt", 0 => ((stmt.kids.find? (·.prod == "expr")).bind (callOf prm src)).isNone
+          | "if_stmt", 1 | "for_stmt", 2 => true
+          | _, _ => false
+        if test then !([true, false].all fun b => edges.any (·.branch == some b))
+        else stmt.prod != "return_stmt" && edges.isEmpty
 
 /-- Calls missing from the order that `callRejections` visits [REL-3, REL-6].
 Read the sites from each statement's own syntax, independently of the

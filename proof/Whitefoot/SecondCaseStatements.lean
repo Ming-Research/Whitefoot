@@ -27,13 +27,15 @@ def SecondCaseParses : Prop :=
 failed judgment. Keep OP-4 failures in occurrence order. -/
 structure SecondCaseJudgment where
   unreadableContracts : List String := []
+  incompleteFlow : List SourcePt := []
   missingCalls : List (SPt × String) := []
   others : Bool
   failures : List (IndexUse × IndexFailure) := []
 
 /-- All components of the judgment after parsing must pass. -/
 def SecondCaseJudgment.accepts (d : SecondCaseJudgment) : Bool :=
-  d.unreadableContracts.isEmpty && d.missingCalls.isEmpty && d.others && d.failures.isEmpty
+  d.unreadableContracts.isEmpty && d.incompleteFlow.isEmpty && d.missingCalls.isEmpty &&
+    d.others && d.failures.isEmpty
 
 /-- Identify every failed occurrence and require the OP-4 payload and
 disposition for an underived bound. -/
@@ -55,10 +57,11 @@ def secondCaseChecks (tree : Tree) (pr : Nat → Nat → Query String → Bool) 
   if !unreadableContracts.isEmpty then
     return { unreadableContracts, others := false }
   let sym := secondCaseSymOf src
-  let missing := missingCalls secondCaseParams (secondCaseStateParams src) src sym
-  if !missing.isEmpty then
-    return { missingCalls := missing, others := false }
   let states := statesOf sym secondCaseDerives
+  let incomplete := incompleteFlow secondCaseParams src sym states
+  let missing := missingCalls secondCaseParams (secondCaseStateParams src) src sym
+  if !incomplete.isEmpty || !missing.isEmpty then
+    return { incompleteFlow := incomplete, missingCalls := missing, others := false }
   let others := (giveFailures tree).isEmpty &&
     (sourceRejections secondCaseParams src secondCaseTyping).isEmpty &&
     accepted secondCaseCells pr secondCaseProg &&
