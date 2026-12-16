@@ -2005,7 +2005,10 @@ private theorem interfaceLookup (kind : (d.kind == .interface) = true)
     (found : ∃ k, lookupIn p m f n x k = some d) : lookupIn p m f n x .typeName = some d := by
   obtain ⟨k, hk⟩ := found
   have eq : d.kind = .interface := by cases e : d.kind <;> rw [e] at kind <;> first | rfl | cases kind
-  have domain : (d.kind.domain == k) = true := (Bool.and_eq_true_iff.mp (List.find?_some hk)).2
+  simp only [lookupIn] at hk
+  have matched := List.find?_some hk
+  change (d.name == x && d.kind.domain == k) = true at matched
+  have domain := (Bool.and_eq_true_iff.mp matched).2
   rw [eq] at domain
   cases k <;> first | exact hk | cases domain
 
