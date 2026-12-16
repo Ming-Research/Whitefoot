@@ -4,12 +4,12 @@
 # $GITHUB_OUTPUT, after .github/gate-scope.sh has decided by the event that
 # the run checks.
 #
-# A revision on main is checked whole: a push to main, a nightly run of
-# nightly.yml and a manual run on main. Any other revision is a change: what
+# A revision on main is checked whole: a push to main, a weekly run of
+# weekly.yml and a manual run on main. Any other revision is a change: what
 # differs between its merge base with origin/main and itself. The workflow
 # checks a change only where the change touches a path that the workflow's
 # jobs read, and says so where it does not (AGENTS.md, "Branch and main
-# boundary", item 4). What a change left unchecked, the nightly run on main
+# boundary", item 4). What a change left unchecked, the weekly run on main
 # checks, and so does the push to main of a change that is not an engine merge
 # (.github/gate-scope.sh).
 #
@@ -76,6 +76,7 @@ README.zh-CN.md                           read        read
 .github/llvm-major                        read        read
 .github/host-toolchain.sh                 read        read
 .github/run-check.pl                      read        read
+.github/junit.py                          read        read
 .github/time-budgets.txt                  read        read
 .github/toolchain/fetch-llvm-mingw.sh     -           read
 .github/toolchain/llvm-assets.json        -           read

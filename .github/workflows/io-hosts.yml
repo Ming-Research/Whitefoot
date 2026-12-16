@@ -24,8 +24,8 @@
 # first job with both checks skipped; the author starts this workflow by hand
 # once, after the review has passed (AGENTS.md, "Checks").
 #
-# A revision on main is checked whole: a push to main, the nightly run of
-# nightly.yml (which calls this workflow on main's head, and checks what an
+# A revision on main is checked whole: a push to main, the weekly run of
+# weekly.yml (which calls this workflow on main's head, and checks what an
 # engine merge's push, skipped by gate-scope.sh, leaves) and a manual run on
 # main. Of any other revision the checks run only where its
 # change from its merge base with main touches a path these jobs read, as
@@ -52,7 +52,7 @@ on:
   push:
   pull_request:
     types: [opened, reopened, ready_for_review]
-  # nightly.yml calls this workflow every night on main's head.
+  # weekly.yml calls this workflow on main's head, once a week.
   workflow_call:
     inputs:
       commit:
@@ -99,12 +99,12 @@ permissions:
 # would cancel the run of every merge but the last of a quick succession, and
 # the cancelled commit would show red on the main line.
 # A run the engine asked for has a group of its own, named by its `call`, and
-# is never cancelled: the engine waits for it. A run called by nightly.yml has
+# is never cancelled: the engine waits for it. A run called by weekly.yml has
 # a group of its own too, marked by that workflow's name (`github.workflow` is
 # the caller's in a called workflow), so it neither cancels a push run of the
 # same commit nor is cancelled by one or by a person's manual run.
 concurrency:
-  group: io-hosts-${{ inputs.call && format('call-{0}-', inputs.call) || '' }}${{ github.workflow == 'nightly' && 'nightly-' || '' }}${{ github.event.action == 'ready_for_review' && 'ready-' || github.event_name == 'pull_request' && 'opened-' || github.event_name == 'workflow_dispatch' && 'manual-' || '' }}${{ github.head_ref && format('refs/heads/{0}', github.head_ref) || github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.sha) || '' }}
+  group: io-hosts-${{ inputs.call && format('call-{0}-', inputs.call) || '' }}${{ github.workflow == 'weekly' && 'weekly-' || '' }}${{ github.event.action == 'ready_for_review' && 'ready-' || github.event_name == 'pull_request' && 'opened-' || github.event_name == 'workflow_dispatch' && 'manual-' || '' }}${{ github.head_ref && format('refs/heads/{0}', github.head_ref) || github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.sha) || '' }}
   cancel-in-progress: ${{ !inputs.call }}
 
 env:
@@ -263,6 +263,25 @@ jobs:
         if: always()
         run: perl .github/run-check.pl --budget-verdict "$WHITEFOOT_TIME_BUDGET_RECORD"
 
+      # Only in a run the engine asked for: the seconds and the budget of each
+      # stage of this job, as the two files of CSV the engine reads beside the
+      # results (.github/junit.py stages). Their unit is this job's name, so no
+      # two jobs give one stage the same key. The job `Test results` puts them
+      # in the artifact `test-results`.
+      - name: Write the stage seconds
+        id: stages
+        if: ${{ !cancelled() && inputs.call }}
+        run: |
+          python3 -B .github/junit.py stages --command io-hosts --job 'completion-linux (ubuntu-24.04)' --unit 'completion-linux (ubuntu-24.04)' \
+            --out-dir "$RUNNER_TEMP/stages" ${{ job.status == 'success' && '--require-records' || '' }} \
+            --record "$WHITEFOOT_TIME_BUDGET_RECORD"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && inputs.call && steps.stages.outcome == 'success' }}
+        with:
+          name: stages-io-hosts-completion-linux
+          path: ${{ runner.temp }}/stages
+          if-no-files-found: error
+
   completion-windows:
     name: completion-windows (windows-latest)
     needs: scope
@@ -284,7 +303,7 @@ jobs:
         # to {0} and sets GITHUB_ACTION to the step's id, or to __run,
         # __run_2, ... for a step without one, so a step added without an id
         # or without a row in the table fails the final verdict for want of a
-        # budget. The two steps that say `shell: bash` below are not timed.
+        # budget. The three steps that say `shell: bash` below are not timed.
         shell: bash -c 'exec perl .github/run-check.pl "$GITHUB_ACTION" bash --noprofile --norc -eo pipefail "$0"' {0}
     steps:
       - uses: actions/checkout@v4
@@ -674,33 +693,45 @@ jobs:
           exit "$programs_status"
 
       # Collect records outside the owned group, which a deadline may stop
-      # before the launcher can finish waiting. The wrapper's verdict treats a
-      # missing file as empty, so check each required input before judging.
+      # before the launcher can finish waiting. Judge each record with its own
+      # pending markers, and require both chain records once the launcher ran.
       - name: Hold every stage to its time budget
         if: always()
         shell: bash
         env:
           WINDOWS_CHECKS_OUTCOME: ${{ steps.windows-checks.outcome }}
         run: |
-          record=${WHITEFOOT_TIME_BUDGET_RECORD:-}
-          merged=$(mktemp)
-          trap 'rm -f "$merged"' EXIT
-          status=0
-          if [ ! -f "$record" ] || ! cat "$record" >> "$merged"; then
-            echo "no stage ran under run-check.pl or the time budget record '$record' is unreadable" >&2
-            status=1
+          if [ -z "${WHITEFOOT_TIME_BUDGET_RECORD:-}" ]; then
+            echo "no stage ran under run-check.pl" >&2
+            exit 1
           fi
-          if [ -n "$record" ] && [ "${WINDOWS_CHECKS_OUTCOME:-skipped}" != skipped ]; then
-            for chain in native programs; do
-              child_record="$record.$chain"
-              if [ ! -f "$child_record" ] || ! cat "$child_record" >> "$merged"; then
-                echo "the $chain time budget record '$child_record' is missing or unreadable" >&2
-                status=1
-              fi
-            done
+          record=$WHITEFOOT_TIME_BUDGET_RECORD
+          set -- "$record"
+          if [ "${WINDOWS_CHECKS_OUTCOME:-skipped}" != skipped ]; then
+            set -- "$@" "$record.native" "$record.programs"
           fi
-          perl .github/run-check.pl --budget-verdict "$merged" || status=$?
-          exit "$status"
+          perl .github/run-check.pl --budget-verdict "$@"
+
+      # Only in a run the engine asked for: the seconds and the budget of each
+      # stage of this job, as on the Linux job. The records are the three the
+      # verdict above reads; the Python that writes the files is the runner's
+      # own, which reads the Windows form of their paths. Both chain records
+      # are required when the job succeeded.
+      - name: Write the stage seconds
+        id: stages
+        if: ${{ !cancelled() && inputs.call }}
+        shell: bash
+        run: |
+          record=$(cygpath -w "$WHITEFOOT_TIME_BUDGET_RECORD")
+          python -B .github/junit.py stages --command io-hosts --job 'completion-windows (windows-latest)' --unit 'completion-windows (windows-latest)' \
+            --out-dir "$RUNNER_TEMP/stages" ${{ job.status == 'success' && '--require-records' || '' }} \
+            --record "$record" --record "$record.native" --record "$record.programs"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && inputs.call && steps.stages.outcome == 'success' }}
+        with:
+          name: stages-io-hosts-completion-windows
+          path: ${{ runner.temp }}/stages
+          if-no-files-found: error
 
   # Only in a run the engine asked for: how each other job ended, as JUnit XML
   # in the artifact `test-results`, which the engine reads.
@@ -736,7 +767,37 @@ jobs:
           with open(path, "w", encoding="utf-8") as handle:
               handle.write("\n".join(out) + "\n")
           PY
+      - uses: actions/download-artifact@v4
+        if: ${{ needs.completion-linux.result != 'skipped' || needs.completion-windows.result != 'skipped' }}
+        with:
+          pattern: stages-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/junit
+      # Check the pairs for successful jobs, even when another job failed.
+      - name: Check the stage files
+        env:
+          STAGE_COMMAND: io-hosts
+          STAGE_JOBS: >-
+            {"completion-linux (ubuntu-24.04)": "${{ needs.completion-linux.result }}",
+             "completion-windows (windows-latest)": "${{ needs.completion-windows.result }}"}
+        run: |
+          python3 -B - <<'PY_CHECK_STAGES'
+          import json
+          import os
+          from pathlib import Path
+
+          directory = Path(os.environ["RUNNER_TEMP"]) / "junit"
+          command = os.environ["STAGE_COMMAND"]
+          jobs = json.loads(os.environ["STAGE_JOBS"])
+          expected = [name for name, result in jobs.items() if result == "success"]
+          missing = [f"{name}/{command}.{kind}.csv" for name in sorted(expected) for kind in ("seconds", "budgets")
+                     if not (directory / name / f"{command}.{kind}.csv").is_file()]
+          if missing:
+              raise SystemExit("stage timing collection failed: missing " + ", ".join(missing))
+          PY_CHECK_STAGES
       - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
         with:
           name: test-results
           path: ${{ runner.temp }}/junit
+          if-no-files-found: error
