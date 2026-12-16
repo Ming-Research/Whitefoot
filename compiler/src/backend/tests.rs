@@ -491,20 +491,25 @@ fn scripted_runtime_objects_share_only_successful_identical_compiles() {
 
 #[test]
 fn scripted_library_bodies_stay_local_to_each_link() {
-    let llvm = "declare i32 @wf_test_scripted_body()\n\
-                define i32 @wf_test_scripted_caller() {\n\
-                    %status = call i32 @wf_test_scripted_body()\n\
-                    ret i32 %status\n\
-                }\n";
-    let host = "int wf_test_scripted_caller(void);\n\
-                int main(void) { return wf_test_scripted_caller(); }\n";
+    let llvm = r#"
+declare i32 @wf_test_scripted_body()
+declare i32 @wf__floor_run(i32, ptr)
+define i32 @main(i32 %argc, ptr %argv) {
+  %status = call i32 @wf__floor_run(i32 %argc, ptr %argv)
+  ret i32 %status
+}
+define i32 @wf__main_body(i32 %argc, ptr %argv) {
+  %status = call i32 @wf_test_scripted_body()
+  ret i32 %status
+}
+"#;
     let defines = ["WF_TEST_SCRIPTED_BODY_MARKER=1".to_owned()];
     for value in [17, 39] {
         let directory = test_directory();
         let fixture = format!("int wf_test_scripted_body(void) {{ return {value}; }}");
         let executable = build_linked_executable_with_library_fixture(
             llvm,
-            Some(host),
+            None,
             &defines,
             &[],
             &fixture,
@@ -515,7 +520,11 @@ fn scripted_library_bodies_stay_local_to_each_link() {
             .expect("list the native test directory")
             .map(|entry| entry.expect("read a native test artifact").path())
             .collect();
-        assert_eq!(contents, [executable.clone()], "staged inputs are removed");
+        assert_eq!(
+            contents.as_slice(),
+            std::slice::from_ref(&executable),
+            "staged inputs are removed"
+        );
         let output = Command::new(executable)
             .bounded_output()
             .expect("run the linked scripted body");
