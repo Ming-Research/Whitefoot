@@ -778,6 +778,59 @@ private def echoLines : List String := ["fn echo(value: u8) -> result: u8 pure {
     [write cursor, .scopeEnd [cursor.root], write cursor, read cursor,
       .scopeEnd [cursor.root, status, input]]
 
+-- The child returns after ending its inner reference. The join removes its
+-- activation, whose store still holds the reference until then.
+#eval expectNone "a child's local reference ends before its parent joins" <|
+  let src := textOf [
+    "fn observe(value: u8) -> result: unit pure { return unit; }",
+    "fn probe(input: u8) -> result: u8 pure waits {",
+    "  if input == 7_u8 {",
+    "    let cursor = &input;",
+    "    observe(value: cursor^);",
+    "  }",
+    "  return input;",
+    "}",
+    "fn main() -> status: std::process::ExitStatus pure waits {",
+    "  let result = spawn probe(input: 7_u8);",
+    "  return std::process::exit_status(code: result);",
+    "}"]
+  let child : StrandId := [0]
+  let act : ActId := (child, 0)
+  let cursor := Place.binding act (binderName "cursor" [0, 0, 0])
+  let endsCursor := fun (e : Event) => match e.kind with
+    | .scopeEnd roots => roots.contains cursor.root
+    | _ => false
+  let ready := fun (m : Machine SourcePt) =>
+    (m.strand? child).any (·.completed) && (m.strand? []).any fun st =>
+      match st.mode with
+      | .joining ids _ _ => ids == [child]
+      | _ => false
+  match codeFor src (releasing []) with
+  | none => ["the text derives no tree"]
+  | some code =>
+    match (picked code {} 80 (Machine.start code)).find? ready with
+    | none => ["the parent did not reach the completed child's join"]
+    | some before =>
+      problem ((before.store.root? cursor.root).isSome && before.endedBindings.contains cursor.root)
+        "the child's ended reference must still be in the store before the join" ++
+      let forJoin := { before with endedBindings := before.endedBindings.filter (· != cursor.root) }
+      match stepBy code {} forJoin [] with
+      | none => ["the parent could not join the completed child"]
+      | some after =>
+        let after := { after with endedBindings := cursor.root :: after.endedBindings }
+        let events := after.trace.toList
+        let ends := (events.filter endsCursor).map Event.strand
+        problem (ends == [child]) s!"expected one cursor scope end from the child, got {reprStr ends}" ++
+        problem (eventsInOrder events [
+          (fun e => e.strand == child && e.kind == bindingAccess .read cursor),
+          (fun e => e.strand == child && endsCursor e), rootEvent (.join child)])
+          "expected the child's read and scope exit before the parent's join" ++
+        problem (!after.store.acts.contains act) "the join left the child's activation in the store" ++
+        problem (!(after.endedBindings.any fun
+          | .binding a _ => a == act
+          | _ => false)) "the join retained scope-end markers for the child's activation" ++
+        problem (endsWith (some (Kernel.runFrom code {} 80 after)) 7) "the parent did not receive the result"
+
 /-! A bound spawn joins at the block end after the last pair of calls.
 Both local handles must survive until then, including the one read by
 `shared_share`. -/
