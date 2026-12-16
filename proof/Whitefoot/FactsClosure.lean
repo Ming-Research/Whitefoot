@@ -587,6 +587,19 @@ theorem closedFacts_members (hS : closedFacts F c ({} : Env).unordered node fix 
         some (arrivalsInto F.sym.joinOf F.sym.preds e.records (stepArrivals m.dropTrace x) x)
       rw [sa, ai]
 
+/-- Each machine of an execution under any environment with every order
+open that has not ended, its trace reduced, passes `node`. -/
+theorem closedFacts_node (hS : closedFacts F c ({} : Env).unordered node fix same S = true)
+    (hnode : ∀ x, node x = true → envFree c x = true) (h1 : ∀ m n, same m n = true → fix m = fix n)
+    (h2 : ∀ m t, fix { m with trace := t } = { fix m with trace := t })
+    (h3 : ∀ env m, Reaches c env (Machine.start c) m → fix m = m) {ms : List (Machine SourcePt)}
+    (ex : Execution c env.unordered ms) {m : Machine SourcePt} (hm : m ∈ ms) (hend : m.ended = none) :
+    node m.dropTrace = true := by
+  obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp (List.mem_reverse.mpr hm)
+  obtain ⟨e, he, hfix, -⟩ := closedFacts_members hS hnode h1 h2 h3 ex i m hi hend
+  rw [← hfix]
+  exact (keyChecks_parts (keyChecks_of hS he)).1
+
 /-- An arrival read at a machine with its trace reduced is the arrival read
 at the machine, where the history is read of the host events. -/
 theorem arrivalRead_dropTrace (hh : HistReadsHistory F) (w : Option (ArrivalState SourcePt))

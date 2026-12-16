@@ -516,8 +516,9 @@ theorem guarded_divisor {st : State firstCaseStateSetting} {root : String} (hg :
 /-- In any code whose ready strands are covered by the states of a
 symbolic code, where the state at point `pt` is `divisorGuarded` at the
 referent root of the binding through which the row at `pt` reads its
-divisor, the row being `/`'s of the operation table, no reachable strand
-with no copies that executes that row next is stopped by its Domain. -/
+divisor, the row being `/`'s of the operation table, no strand of a
+machine of an execution, with no copies, that executes that row next is
+stopped by its Domain. -/
 theorem divisionSafe_of_covered {sym : SrcCode firstCaseStateSetting} {c : SourceCodeK} {env : Env}
     {derives : State firstCaseStateSetting → Obligation → Bool}
     {hist : Array Event → firstCaseStateSetting.History}
@@ -555,16 +556,10 @@ theorem divisionSafe_of_covered {sym : SrcCode firstCaseStateSetting} {c : Sourc
   have hne1 : z ≠ -1 := by omega
   simp [divDomain, hz0, hne1] at hdom
 
-/-- Every machine of an execution is reached from the start. -/
-theorem reaches_of_mem_execution {C P : Type} [Code C P] {c : C} {env : Env} {ms : List (Machine P)}
-    (ex : Execution c env ms) {m : Machine P} (hm : m ∈ ms) : Reaches c env (Machine.start c) m := by
-  obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp (List.mem_reverse.mpr hm)
-  exact execution_reaches ex i m hi
-
 /-- Where every environment's executions are covered by the states of a
 code's own symbolic code, the state at the division is `divisorGuarded`,
-and no reachable strand has copies, the obligation at the division is sound
-whatever derives it. -/
+and no strand of a machine of them that has not ended has copies, the
+obligation at the division is sound whatever derives it. -/
 theorem deriveSoundAt_of_covered {c : SourceCodeK} {pt : SourcePt} {r : String} {n : NanRule}
     {derives : State firstCaseStateSetting → Obligation → Bool}
     {hist : Array Event → firstCaseStateSetting.History}
@@ -574,12 +569,12 @@ theorem deriveSoundAt_of_covered {c : SourceCodeK} {pt : SourcePt} {r : String} 
     (hguard : (stateAt (codeSym c) derives (SPt.of pt)).map (divisorGuarded · (referentName r)) = some true)
     (hsite : referentOperandSite? c.params c.source posInfo pt = some ("/", r))
     (hop : ∀ vs, c.params.operation "/" [] vs = tableOperation n "/" [] vs)
-    (hred : ∀ (env : Env) m, Reaches c env.unordered (Machine.start c) m → ∀ x ∈ m.strands, x.redirect = [])
+    (hred : ∀ (env : Env) ms, Execution c env.unordered ms → ∀ m ∈ ms, m.ended = none →
+      ∀ x ∈ m.strands, x.redirect = [])
     (t : IntTy) (derive : Rel → DerivedAs) (hasFact : Bool) : DeriveSoundAt c pt t derive hasFact := by
   intro _ env ms ex m hm s f ready hpt
-  have reach := reaches_of_mem_execution ex hm
   rw [divisionDomainFails_eq]
-  exact divisionSafe_of_covered (cov env) hguard hsite hop ex hm (hred env m reach) ready hpt
+  exact divisionSafe_of_covered (cov env) hguard hsite hop ex hm (hred env ms ex m hm ready.1) ready hpt
 
 /-! ## The unguarded variant -/
 
@@ -679,6 +674,36 @@ theorem guardedDivision_accepted :
     (divisionSiteAt (codeSym guardedDivisionCode) firstCaseDerives divisionPoint).map
       (fun d => (judgeOp17 (Inventory.of []) [] d.derive d.hasFact d.occ).accepts) = some true := by
   decide +kernel
+
+theorem Verdict.eq_accept_of_accepts {v : Verdict} (h : v.accepts = true) : v = .accept := by
+  cases v
+  · rfl
+  · simp [Verdict.accepts] at h
+
+/-- Where every environment's executions of the guarded variant are covered
+by the states of its symbolic code, and no strand of a machine of them that
+has not ended has copies, OP-17 accepts its occurrence of `/` under the
+stand-in derivation, which is sound there. -/
+theorem guardedDivisionDerived_of_covered {hist : Array Event → firstCaseStateSetting.History}
+    (cov : ∀ env : Env,
+      CoveredRuns firstCaseStateSetting (codeSym guardedDivisionCode) guardedDivisionCode env.unordered
+        firstCaseDerives hist (codeSym guardedDivisionCode).joinOf (codeSym guardedDivisionCode).preds
+        referentBinding SPt.of)
+    (hred : ∀ (env : Env) ms, Execution guardedDivisionCode env.unordered ms → ∀ m ∈ ms, m.ended = none →
+      ∀ x ∈ m.strands, x.redirect = []) :
+    GuardedDivisionDerived := by
+  have h := guardedDivision_accepted
+  cases hs : divisionSiteAt (codeSym guardedDivisionCode) firstCaseDerives divisionPoint with
+  | none =>
+    rw [hs] at h
+    cases h
+  | some d =>
+    rw [hs] at h
+    have hacc : (judgeOp17 (Inventory.of []) [] d.derive d.hasFact d.occ).accepts = true :=
+      Option.some.inj h
+    exact ⟨d, rfl, Verdict.eq_accept_of_accepts hacc,
+      deriveSoundAt_of_covered (n := .canonical) cov guardedDivision_guardFacts guardedDivision_site
+        firstCaseParams_div hred .u64 d.derive d.hasFact⟩
 
 /-- Control: the unguarded variant's state at the division states nothing
 of the divisor, so it is not `divisorGuarded`. -/
