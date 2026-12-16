@@ -335,7 +335,8 @@ supply, so its row names piece 11 as a whole.
 | 11 #1272 | `Roots.lean` | Part 7: `SuccessfulRootsHold`, whose statement takes `ViewOf` as a hypothesis | 6, 16 |
 | 12 #1060 | `Graph.lean` | `WrittenEdges` gives the complete ordered FN-6 graph and its decision including rejection sites | 2, 9, 10 |
 | 13 #1061 | `Instances.lean` | Corrections, `Successors` from `ViewOf` (`successors_of_view`), `typedUnitOk`, and the statements of parts 13a to 13e ([Instance finiteness](#instance-finiteness-1061)) | 11 |
-| 13a to 13f | after #1061 | `WrittenCyclesStayInModule`, `WrittenUsesFinite`, `GeneratedFinite`, `CallsCovered`, `PartTypesFromFields`, and the join of `InstancesFinite` and `PartTypesFinite` | 2, 3, 10, 12, L13 |
+| 13a to 13e | [Instance finiteness](#instance-finiteness-1061) | `WrittenCyclesStayInModule`, `WrittenUsesFinite`, `GeneratedFinite`, `CallsCovered`, `PartTypesFromFields` | 2, 10, 12, L13 |
+| 13f #1273 | `InstanceFiniteness.lean` | `instancesFinite_of` proves `InstancesFinite` and `partTypesFinite_of` proves `PartTypesFinite` | Both take 10 (`LookupExtendsResolve`), 12 (`WrittenEdges`) and L13 (`Modules.AcceptedGraphAcyclic`). Only the latter takes 2 (`ExpandedArguments`) and 10's `LookupByRoleOnly`. |
 | 14.1 #1062 | `Closure.lean` | Walk correction, `check_accept_walks_end` and `acceptedClosureEnds_of_parts` for `AcceptedClosureEnds` | 11 (`TypedViewSources`), 13 (`InstancesFinite`), 14.2–14.5 |
 | 14.2 #1263 | `ClosureWalk.lean` | `closureWalkExact` proves `ClosureWalkExact` for breadth-first order, reachable keys, termination, stability and MOD-17 report selection | 11, 13 |
 | 14.3 #1264 | `PartsWalk.lean` | `heapWalkDecides_of` and `rootWalksDecide_of` prove `HeapWalkDecides` and `RootWalksDecide` respectively | Both take 3 (`HeapProjection`), 11.4 (`ModuleVerdictSources`) and 13f (`PartTypesFinite`). The first also takes 11.7 (`SuccessfulRootsHold`), the second 11.5 (`ScopeTypeSources`). |
@@ -1222,11 +1223,12 @@ cycle of calls through a function argument may cross modules with an
 acyclic module graph (module B's `g` passes B's `h` to module A's `apply`,
 and `h` calls `g`). The argument such a cycle grows is still written in one
 module, by the supplier, and `Generated` closes only over written terms.
-The rank bound is over written arcs: let R(h) count the heads that reach `h`
-along them; an application of `h` in a generated term has argument depth at
-most D·R(h), D the deepest written term, since an arc on a cycle is one
-module's `Arc` (13a), whose arguments `WrittenEdges` admits, and an arc off
-every cycle raises R.
+In `Generated.lean`, rank counts strict predecessors along written arcs.
+An arc on a cycle is one module's `Arc` (13a), whose arguments
+`WrittenEdges` admits. Forwarding and closed arguments fit in the same
+layer of substitutions. An arc off every cycle raises rank and allows
+one more layer. Each layer enumerates finitely many substitutions and
+their subterms, including the results of folding const expressions.
 
 Without `CallTargetsSelected`, `Generated` may grow without bound outside
 the unit: `Inferred.signature` reads any function's signature
@@ -1236,14 +1238,14 @@ module whose signatures name each other at a larger argument do so
 from `FieldGenerated`, the terms the unit's nominals generate through their
 fields alone, which never leave the unit.
 
-| Part | Statement | Its prover's premises | Bound unit | Estimate |
+| Part | Statement | Its prover's premises | Bound unit | Proof |
 | --- | --- | --- | --- | --- |
-| 13a | `WrittenCyclesStayInModule` | `LookupExtendsResolve`, `Modules.AcceptedGraphAcyclic` | taken: the module graphs formed | 1000 to 1500 lines |
-| 13b | `WrittenUsesFinite` | None. `WrittenUses.lean` covers the written lists using uniqueness of expansion | No bound unit needed. An empty module list gives no scopes. | Proved in #1275 |
-| 13c | `GeneratedFinite` | 13a, 13b, `WrittenEdges` | not taken: with no unit module `Generated` and `FieldGenerated` are empty | 1500 to 2000 lines |
-| 13d | `CallsCovered` | None. `subst_kind` proves kind preservation directly from substitution. | taken: an entry is reachable without it while `Generated` is empty | 498 lines in `Calls.lean` |
-| 13e | `PartTypesFromFields` for every `Applied` type | `ExpandedArguments`, `LookupByRoleOnly` | No bound unit needed. An empty unit leaves only the fixed rows in `Inventory.ofProgram`. | 1103 lines in `PartTypes.lean` plus shared lemmas in `Finite.lean` and `Subst.lean` |
-| 13f #1273 | joins `InstancesFinite` and `PartTypesFinite`, the latter for every `Applied` type | 13a to 13e, `typedUnitOk`, `successors_of_view` | from `InstancesFinite` by `typedUnitOk` | 300 to 500 lines |
+| 13a | `WrittenCyclesStayInModule` | `LookupExtendsResolve`, `Modules.AcceptedGraphAcyclic` | Requires formed module graphs. | `WrittenCycles.lean` |
+| 13b | `WrittenUsesFinite` | None. Expansion is single-valued. | An empty module list gives no scopes. | `WrittenUses.lean` |
+| 13c | `GeneratedFinite` | 13a, 13b, `WrittenEdges` | With no unit module `Generated` and `FieldGenerated` are empty. | `Generated.lean` |
+| 13d | `CallsCovered` | None. `subst_kind` proves kind preservation directly from substitution. | Requires a bound unit since otherwise an entry can be reachable while `Generated` is empty. | `Calls.lean` |
+| 13e | `PartTypesFromFields` for every `Applied` type | `ExpandedArguments`, `LookupByRoleOnly` | An empty unit leaves only the fixed rows in `Inventory.ofProgram`. | `PartTypes.lean` with `Finite.lean` and `Subst.lean` |
+| 13f #1273 | `InstancesFinite` and `PartTypesFinite` | Applies 13a to 13e with `typedUnitOk` and `successors_of_view`. | Only `InstancesFinite` requires a typed bound unit. | `InstanceFiniteness.lean` |
 
 **The target of a prelude lookup (#1274).** With `("Some", .enumVariant)`
 in `prelExtra`, the old second disjunct of `LookupExtendsResolve` held
@@ -1256,9 +1258,20 @@ program declaration must come from resolution. Part 13a's
 follows each lookup at its own site, including in a binding or interface,
 without comparing roles.
 
-13f takes the finiteness of `Reachable`, of the inferred terms and of
-`Needed` as images and subsets of `Generated` (13c, 13d), and `Successors`
-from `successors_of_view`.
+**Joining the proofs (#1273, part 13f).** For each entry, 13d places
+every reachable function in the finite set of generated terms from 13c.
+Projecting those terms to function instances and restricting the result
+to `Reachable` gives an exact enumeration. Inferred terms and `Needed`
+keys are subsets of the generated terms. The induction on `Requested`
+keeps the declaring scope of each demand alongside its key so that the
+next nested request can instantiate a field of the parent. Appending one
+call to the walk gives its generated target, 13d supplies the dependency
+edge, and `successors_of_view` gives the exact successors.
+
+The examples in `proof/Fixtures/TypeInterface.lean` check both implications
+with just the external premises in the piece table. Their statements stay
+open in the theorem table until the composition in #1043 supplies those
+premises.
 
 **Owned parts (#1278, part 13e).** `partTypesFromFields_of` uses
 `LookupByRoleOnly` to move successful elaboration from the inventory's
