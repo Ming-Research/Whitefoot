@@ -387,20 +387,30 @@ private def memberNominal (xs : List Argument) :=
 -- The first I carries its span. The second has a separate path use,
 -- after a function parameter whose signature also exchanges a value.
 -- Both introductions report the same written swap in I [FN-3, TYPE-9].
-private def memberOrder (nominal : Bool) (t u v : Ty) : List Rejection :=
+private def memberOrder (nominal : Bool) (t u v : Ty) (forward : Bool := false) : List Rejection :=
   let intro (a n : String) (s : Option Site) : Generic :=
     { name := "I", kind := "interface", group := some (here "I"), binders := [a, n], groupSite := s }
+  let pack : DeclView :=
+    { kind := .struct, name := "Pack", generic := true, site := cat 435 490
+      header := { generics := [intro "X" "y" (some (cat 459 460))] } }
+  let forwarded := tyN "Pack" [tyN "I" [tyN "U", cTerm (.name "m")]]
+  let between :=
+    if forward then
+      { memberSig with params := { name := "pack", kind := "&", ty := forwarded } :: memberSig.params }
+    else memberSig
   let gs := memberParams ++ [intro "U" "m" (some (cat 540 541)),
-    { name := "between", kind := "fn", fnSig := some memberSig }, intro "V" "k" none]
+    { name := "between", kind := "fn", fnSig := some between }, intro "V" "k" none]
   let later := sigUse constructedFile (here "I") 680 681
+  let paths := if forward then [sigUse constructedFile (here "I") 560 561, later] else [later]
   let d : DeclView :=
     { kind := if nominal then .struct else .func, name := if nominal then "Ordered" else "ordered"
       generic := true, header := { generics := gs }, site := cat 500 710
       rawArgSites := [(0, cat 571 599), (1, cat 610 647)]
-      clientNames := if nominal then [(later, none)] else [] }
+      clientNames := if nominal then paths.map (·, none) else [] }
   let r := memberProgram.view constructedFile
+  let items : List ItemView := r.items ++ (if forward then [.decl pack] else []) ++ [.decl d]
   let p := bundleProgram constructedFile
-    { r with items := r.items ++ [.decl d], uses := if nominal then [] else [later] }
+    { r with items, uses := if nominal then [] else paths }
   let sc := NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
   let inv := Inventory.ofProgram fixtureParams l3Fixture p
   let σ := [t, u, v]
@@ -415,6 +425,13 @@ private def otherArray := Ty.prelude "Array" [.int 16 false]
 #guard memberOrder true arrayU8 boxed otherArray == [refused (cat 571 599) .exchangeOperand]
 #guard memberOrder false boxed boxed arrayU8 == [headerSwap]
 #guard memberOrder true boxed boxed arrayU8 == [headerSwap]
+
+-- I<U, m> in &Pack<I<U, m>> forwards the first group. Its path use
+-- precedes the exchange in between, but the second introduction follows it.
+#guard memberOrder false arrayU8 Ty.u8 otherArray true == [refused (cat 571 599) .exchangeOperand]
+#guard memberOrder true arrayU8 Ty.u8 otherArray true == [refused (cat 571 599) .exchangeOperand]
+#guard memberOrder false boxed Ty.u8 arrayU8 true == [headerSwap]
+#guard memberOrder true boxed Ty.u8 arrayU8 true == [headerSwap]
 
 /-! MOD-8 still requires a definition. Inspect the reached instance
 independently, including the caller and call site on the reported error. -/
