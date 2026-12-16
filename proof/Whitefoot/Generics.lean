@@ -543,7 +543,8 @@ def bindingCycles (decls : List (NameScope × DeclView)) : List Staged :=
 
 /-- Resolve each selected function independently of the binding's
 header and member table. Its instantiation is checked at the entry
-even when the member signature never mentions its parameters. -/
+even when the member signature never mentions its parameters. Written
+argument lookups are judged at their own occurrences. -/
 def entryArgumentFaults (sc : NameScope) (e : Modules.BindEntry) : List Staged :=
   let use := fnArgUse e.fn none e.site
   match lookup sc use with
@@ -553,9 +554,9 @@ def entryArgumentFaults (sc : NameScope) (e : Modules.BindEntry) : List Staged :
       | .target (.prelude n _) _ =>
         if sc.l3.exchange n then [XParam.ty "T" .none] else functionParams sc use
       | _ => functionParams sc use
-    match expandArgs sc none e.site e.targs with
-    | (none, errors) => errors.map fun r => (Modules.Stage.resolution, r)
-    | (some xs, _) =>
+    match (expandArgs sc none e.site e.targs).1 with
+    | none => []
+    | some xs =>
       if kindsAgree ps xs then []
       else [(Modules.Stage.semantic, condRej "FN-2" 1 e.site
         [e.fn.text, s!"{ps.map XParam.kind}", s!"{xs.map XArg.kind}"])]
