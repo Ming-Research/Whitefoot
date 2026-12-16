@@ -220,9 +220,9 @@ that the candidate refuses because one edge forwards unchanged.
 resolves to its continuation, each required computation is scheduled,
 primitives do finite ordinary work, resources remain available and no
 context ends the process. The entry and all its synchronous and
-spawned callees are unmarked. Their
-ordinary loops decrease, and every recursive transfer decreases in its
-component. All outgoing calls to different components decrease in the
+spawned callees are unmarked. Their ordinary loops decrease, and every
+recursive transfer decreases in its component. All outgoing calls to
+different components decrease in the
 acyclic component order. By well-founded induction on those orders,
 each required callee at that entry finishes. In one activation, follow
 its finite control structure. For a measured loop, induct on the
@@ -263,8 +263,7 @@ with a produced host outcome, or one whose join target has completed.
 It also gives eventual effect to a begun unguarded statement or one
 whose guard stays true. A schedule that stutters forever while a
 strand is ready shows why the scheduling guarantee is needed. The main
-Lean model separates
-`ReachesWaits`, `Fair` and `StarvationFree` in
+Lean model separates `ReachesWaits`, `Fair` and `StarvationFree` in
 [Interpreter.lean](../../../proof/Whitefoot/Interpreter.lean).
 The local termination argument does not establish unconditional fairness
 or prove that a runtime discharges it. A group which waits forever for
@@ -304,12 +303,16 @@ Ownership is modeled as a finite tree with a checked relation to its
 selected parts. Its correspondence to every Whitefoot storage operation,
 the modular evidence interface, and C and D are paper arguments.
 
-The [Lean CI run](https://github.com/Ming-Research/Whitefoot/actions/runs/49781626966)
-on `5d1dd4196d1bbbb42689df9800665a20aa5d01bc` checked the model with
+The [Lean CI run](https://github.com/Ming-Research/Whitefoot/actions/runs/49783509789)
+on `f0b40d7a9486c52a912d646efcdd78ee28d0154c` checked the model with
 `perl ../.github/run-check.pl proof-build lean TerminationProbe.lean` from
-`proof/`, using a byte-identical copy of the research model. Lean
+`proof/`, using Lean 4.35.0 and a byte-identical copy of the research model. Lean
 reported only `propext` and `Quot.sound` for the five printed results.
-Four modified copies failed their corresponding assertions after
+The recursive call and wait-free loop both use the rank of `256 + n`
+for an unsigned 8-bit operand `n`. Their decrease goes through
+`ExprLex.componentRanked` before A or B applies `componentOrder_wf`.
+Replacing the decrement with the unchanged operand makes Lean fail at
+the strict decrease obligation. Four other modified copies failed after
 allowing marked calls in atomic regions, ignoring a failing cyclic
 decrease, accepting an ungrounded mark, or letting a mark excuse a
 failed written measure. The positive controls cover a resolved host
