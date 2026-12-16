@@ -367,3 +367,63 @@ It restricts the Linux sample to exit-0 stages and delegates warranted
 raises to the architect. W1226 still reserves increases for the owner.
 Do not derive a replacement budget from a failed build or from the
 focused commands under temporary labels.
+
+### Three roots on the same proof tree (2026-12-16)
+
+[Job 153374007331](https://github.com/Ming-Research/Whitefoot/actions/runs/49783937562/job/153374007331)
+at `d1f86a12f` used Lean 4.35.0 on four EPYC 7763 processors. Its
+starting proof tree was `2b8f2d1c6`, the same as at `79b57a05c`.
+The temporary workflow applied the combined library, the reduced imports,
+the four kernel checks and row preparation in the checkout. It built
+from scratch, then appended the theorem and then the compiled definition
+to the same module as in the earlier comparison.
+
+| Build | Predicted / built Lean modules | Build wall / budget (s) | Build peak (MiB) | Runs wall / budget (s) | Runs peak (MiB) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Cold | all / 566 | 1,084.38 / 235 | 9,010 | 35.81 / 45 | 181 |
+| Theorem | 11 / 11 | 32.47 / 125 | 938 | 36.42 / 45 | 180 |
+| Definition | 11 / 13 | 35.28 / 125 | 1,198 | 36.42 / 45 | 178 |
+
+The counts include coverage. All six commands exited 0 each time,
+with zero max, OOM and OOM-kill events and at least 4,925 MiB free
+inside 13,935 MiB. The cold build checked 7,316 and 67,434 declarations
+of the two models against the standard axioms. The draft count grew by
+one at each edit. All three checks reported 233 proved and 224 open,
+3,366 syntax judgments with no difference, 47 run and 44 acceptance
+cases, 10,000,493 arrivals and 9,999,992 repeated decisions.
+
+The small edits each rebuilt six fixtures and none of the atomic walk.
+The compiled edit relinked the shared library and rebuilt `Conformance`
+and `Syntax` in addition to the predicted modules. This addresses
+the small compiled edit in the sample. It costs native compilation of
+fixtures even where only their guards and proofs are needed. The cold
+job logged 104 fixture objects totaling 190.16 job seconds, compared
+with 19 totaling 36.10 in the earlier grouped cold build on a different
+CPU and source. The totals describe the work in each build. They do
+not measure the added time of the library change.
+
+The cold build used 3,791.88 user and 247.03 system seconds. Divided by
+four this is 1,009.73 s, already beyond the fast command's 900 s.
+Even with perfect scheduling at this throughput, leaving 10% of that
+deadline would take at least 19.8% less CPU work. The workflow passed
+using the longer trial deadline. This is **not** a passing fast check.
+The [fast job](../../../.github/workflows/fast.yml) has 20 minutes
+including setup and the other stages, and the [engine](../../../wf-agents.toml)
+allows 25 minutes for the workflow. The [formal job](../../../.github/workflows/proof.yml)
+has 30 minutes. A budget comparison at the end cannot extend any of
+these deadlines. Keep the cold result separate from runs eligible to
+recompute main's budgets.
+
+### A restore on the next main revision
+
+[Main job 153386511254](https://github.com/Ming-Research/Whitefoot/actions/runs/49787576633/job/153386511254)
+at `68b460a62` used the existing libraries on Xeon 6975P-C. It
+predicted 126 of 567 modules after six source changes. Three times
+211.774 s is 635.322 s, just above the full estimate of 635.168 s.
+The result was wide by time. Lake logged 145 module builds, the
+shared link and all seven atomic walk modules. The build took 235.76
+of 290 s and 3,202 of 13,653 MiB. It would have missed the narrow
+100 s budget. Runs took 39.93 of 45 s and 177 MiB, with 35.969 s
+for the long case. All six commands exited 0. This is a real use of
+the time estimate on a change below a third by count, even though
+neither classification guarantees a time bound.
