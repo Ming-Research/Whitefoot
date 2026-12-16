@@ -1238,19 +1238,22 @@ namespace State
 variable {σ : StateSetting}
 
 /-- A current version must already exist, since a later allocation of
-its name would change the root's content. A branch can expand an old
-row into a fact, so its operands must be values. `readsOlder` checks
+its name would change the root's content. A branch expands a row's
+operands and a whole read reuses a stored value directly. Both can put
+these names in facts, so they must name values. `readsOlder` checks
 their age independently. -/
 def nodeKinds (st : State σ) : Bool :=
   st.roots.all (fun rv => st.isVer rv.2) &&
     st.nodes.all fun n => match n.kind with
       | .val (.row _ args) => args.all st.isVal
+      | .ver (.value x) => st.isVal x
       | _ => true
 
 -- spec STATE-1 6b86ef172e8ca499
 /-- A state is well formed when its nodes' names are distinct, each node
-reads only older nodes, roots name versions and rows take values
-(`nodeKinds`), no node has the name of a named const, each fact
+reads only older nodes, roots name versions, row operands and the
+operand of a `.value` version name values (`nodeKinds`), no node
+has the name of a named const, each fact
 reads only values of the state, named consts and its own bound variables,
 each bound variable where a binder before the read binds it
 (`Stated.scoped`), and a node whose name has the form `valuesFor` gives a

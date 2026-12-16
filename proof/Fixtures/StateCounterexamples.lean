@@ -5210,7 +5210,8 @@ def usesB (st : St) : Bool :=
 
 #guard good.WellFormed && edge.formedIn good && loop.formedIn good []
 #guard usesB good && (good.perform edge).WellFormed && (atHeader good).WellFormed
-#guard bad.WellFormed && edge.formedIn bad && loop.formedIn bad []
+#guard readsOlder bad.nodes && !bad.nodeKinds && !bad.WellFormed
+#guard edge.formedIn bad && loop.formedIn bad []
 #guard usesB bad && !(bad.perform edge).readsValues (.rel (.cmp .lt (n "B") (n "v U")))
 #guard !bad.WellFormed || !edge.formedIn bad || (bad.perform edge).WellFormed
 #guard !bad.WellFormed || !loop.formedIn bad [] || (atHeader bad).WellFormed
