@@ -30,3 +30,9 @@ stage-file check from a delayed read and pairs the check with the upload by the
 same job. The regression cases simulate a reader's responses. A hosted probe
 can separately verify that the real merge output opens through the ZIP endpoint
 under the workflow token. [Merge action outputs](https://github.com/actions/upload-artifact/blob/ea165f8d65b6e75b540449e92b4886f43607fa02/merge/action.yml) [GitHub artifact ZIP endpoint](https://docs.github.com/en/rest/actions/artifacts?apiVersion=2022-11-28#download-an-artifact)
+
+The [static check before the fix](https://github.com/Ming-Research/Whitefoot/actions/runs/49796712499/job/153417984106)
+ran on `5209345b504d400b7b34704d92e3d0c9e3437ab1` and exited with status 2.
+Its new regression test failed at the workflow step check because the Gate
+still downloads the result by name. The simulated responses run once that
+step reads its merge action's artifact ID and digest.
