@@ -356,41 +356,53 @@ theorem releasedPlaceCannotKeepDuty (view : Judgment Probe.Pt)
     rw [scopeReleaseIsPending.1, scopeReleaseIsPending.2.2] at same
     cases same
 
-private def childTotal : Place := .binding ([0], 1) "total"
+private def watchedPlace (act : ActId) : Place := .binding act "watched"
+private def otherPlace (act : ActId) : Place := .binding act "other"
+private def flagPlace (act : ActId) : Place := .binding act "flag"
 
-private def retargetedCell (store : Store) : Place :=
-  if (store.get? childTotal).isSome then total else cell
+private def interleavingCode : Probe.Script := ⟨[
+  [fun a => .finish (.create .shared Owned.handles (.int 8 false 0) (watchedPlace a) (0, 1)),
+   fun a => .finish (.create .shared Owned.handles (.int 8 false 0) (otherPlace a) (0, 2)),
+   fun _ => .finish (.start (1, 0) [] none (0, 3)),
+   fun _ => .finish (.join (0, 4)),
+   fun _ => .finish (.ret [.unit])],
+  [fun a => .write (flagPlace a) (.owned .unit) (.finish (.goto (1, 1))),
+   fun _ => .finish (.ret [.unit])]]⟩
 
-private def retargeting : Interpretation SourcePt where
-  place := fun store _ p => if p = cell then retargetedCell store else p
+private def interleavingStart : Machine Probe.Pt :=
+  firstSteps interleavingCode firstCaseEnv.unordered 3 (Machine.start interleavingCode)
+
+private def retargetedPlace (store : Store) : Place :=
+  if (store.get? (flagPlace ([0], 0))).isSome then otherPlace ([], 0) else watchedPlace ([], 0)
+
+private def retargeting : Interpretation Probe.Pt where
+  place := fun store _ p => if p = watchedPlace ([], 0) then retargetedPlace store else p
   stateType := fun _ => some "Watched"
   guardArguments := fun _ _ _ => []
 
-private def relayChildStep : Option (Machine SourcePt) :=
-  stepAt relayCode firstCaseEnv.unordered (machineAfter relayCode 6) (.strand [0])
+private def interleavingStep : Option (Machine Probe.Pt) :=
+  stepAt interleavingCode firstCaseEnv.unordered interleavingStart (.strand [0])
 
-/-- The child binds its own arguments on entry to `consume`. An interpretation
-that selects the parent's place from that binding switches between objects. -/
-private theorem childStepRetargetsCell :
-    (machineAfter relayCode 6).store.get? (retargetedCell (machineAfter relayCode 6).store) =
-      some (.owned (.handle ([], 0))) ∧
-    relayChildStep.map (fun m => m.store.get? (retargetedCell m.store)) =
+/-- An interpretation that selects the parent's place from a child's local
+binding can switch between two objects in one step of that child. -/
+private theorem childStepRetargetsPlace :
+    interleavingStart.store.get? (retargetedPlace interleavingStart.store) = some (.owned (.handle ([], 0))) ∧
+    interleavingStep.map (fun m => m.store.get? (retargetedPlace m.store)) =
       some (some (.owned (.handle ([], 1)))) := by
   decide +kernel
 
-theorem otherStrandCannotRetargetDuty (view : Judgment SourcePt)
-    (owes : ∀ pt, pt.fn = "run" → rootDuty ∈ view.owing pt) :
-    ¬ ModelAgreement relayCode view retargeting := by
+theorem otherStrandCannotRetargetDuty (view : Judgment Probe.Pt)
+    (owes : ⟨watchedPlace ([], 0), ready⟩ ∈ view.owing (0, 3)) :
+    ¬ ModelAgreement interleavingCode view retargeting := by
   intro agreement
-  let before := machineAfter relayCode 6
-  have isStep : relayChildStep.isSome = true := by decide +kernel
+  have isStep : interleavingStep.isSome = true := by decide +kernel
   obtain ⟨after, step⟩ := Option.isSome_iff_exists.mp isStep
-  have childMoved : after.store.get? (retargetedCell after.store) = some (.owned (.handle ([], 1))) := by
-    have changed := childStepRetargetsCell.2
+  have childMoved : after.store.get? (retargetedPlace after.store) = some (.owned (.handle ([], 1))) := by
+    have changed := childStepRetargetsPlace.2
     rw [step] at changed
     exact Option.some.inj changed
-  have running : (before.strands.any fun st =>
-      ((st.id == []) && (st.completed == false)) && st.frames.head?.any (fun f => f.point.fn == "run")) = true := by
+  have running : (interleavingStart.strands.any fun st =>
+      ((st.id == []) && (st.completed == false)) && st.frames.head?.any (fun f => f.point == (0, 3))) = true := by
     decide +kernel
   obtain ⟨st, member, observed⟩ := List.any_eq_true.mp running
   simp only [Bool.and_eq_true, beq_iff_eq] at observed
@@ -399,14 +411,15 @@ theorem otherStrandCannotRetargetDuty (view : Judgment SourcePt)
   cases head : st.frames.head? with
   | none => simp [head] at inRun
   | some f =>
-    have runName : f.point.fn = "run" := by simpa [head] using inRun
+    have point : f.point = (0, 3) := by simpa [head] using inRun
     have atHead : f ∈ st.frames.head? := by rw [head] <;> rfl
-    have kept := agreement.interleavedStable firstCaseEnv before after (.strand [0])
-      (reaches_firstSteps relayCode firstCaseEnv.unordered 6 (Machine.start relayCode))
-      step st member live other f atHead rootDuty (owes f.point runName)
+    have kept := agreement.interleavedStable firstCaseEnv interleavingStart after (.strand [0])
+      (reaches_firstSteps interleavingCode firstCaseEnv.unordered 3 (Machine.start interleavingCode))
+      step st member live other f atHead ⟨watchedPlace ([], 0), ready⟩ (by simpa only [point] using owes)
     have same := kept.2
-    change before.store.get? (retargetedCell before.store) = after.store.get? (retargetedCell after.store) at same
-    rw [childStepRetargetsCell.1, childMoved] at same
+    change interleavingStart.store.get? (retargetedPlace interleavingStart.store) =
+      after.store.get? (retargetedPlace after.store) at same
+    rw [childStepRetargetsPlace.1, childMoved] at same
     cases same
 
 #standard_axioms_only Probe.WaitRestoration.firstCase_rows Probe.WaitRestoration.firstCase_obligations
