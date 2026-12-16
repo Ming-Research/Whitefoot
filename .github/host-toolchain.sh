@@ -214,7 +214,8 @@ self_test() {
         fi
     }
     # The install is waited for and its output is shown.
-    run_case 'a finished install passes' ok Linux 'echo installed-marker' true 5 || return 1
+    run_case 'a finished install passes' ok Linux 'echo installed-marker' true 2 || return 1
+    early_install=$HOST_TOOLCHAIN_DIR
     grep -q installed-marker "$work/out" || { echo 'self-test: the install output is not shown' >&2; return 1; }
     # The wait says how long it waited.
     grep -q 'host toolchain: waited [0-9][0-9]* s' "$work/out" || { echo 'self-test: the wait does not say how long it waited' >&2; return 1; }
@@ -224,6 +225,7 @@ self_test() {
     grep -qx broken "$work/out" || { echo 'self-test: the failed install output is not shown' >&2; bad=1; }
     # An install that outlasts the limit fails the wait.
     run_case 'a slow install fails' fail Linux 'sleep 3' true 1 || return 1
+    late_install=$HOST_TOOLCHAIN_DIR
     grep -q 'did not end' "$work/out" || { echo 'self-test: the timeout is not named' >&2; return 1; }
     # A finished install with a toolchain that fails the check fails.
     run_case 'a failed check fails' fail Linux 'true' false 5 || return 1
@@ -283,6 +285,20 @@ self_test() {
     outside=$((t1 - t0))
     if [ "$printed" -gt $((outside + 2)) ] || [ "$printed" -lt $((outside - 2)) ]; then
         echo "self-test: the wait says $printed s, an outside clock says $outside s" >&2
+        return 1
+    fi
+    # Both installers have finished by now and both deadlines have passed.
+    # A delayed waiter distinguishes them by when each install finished.
+    HOST_TOOLCHAIN_DIR=$early_install HOST_TOOLCHAIN_LIMIT=2 sh "$me" wait > "$work/out" 2>&1 || {
+        echo 'self-test: a delayed wait rejected an on-time install' >&2
+        cat "$work/out" >&2
+        return 1
+    }
+    [ -f "$late_install/status" ] || { echo 'self-test: the late install has not finished' >&2; return 1; }
+    if HOST_TOOLCHAIN_DIR=$late_install HOST_TOOLCHAIN_LIMIT=1 sh "$me" wait > "$work/out" 2>&1 ||
+        ! grep -q 'the install did not end in 1 s' "$work/out"; then
+        echo 'self-test: a delayed wait did not reject a completed late install as a timeout' >&2
+        cat "$work/out" >&2
         return 1
     fi
     # The sanitizer mode's install is a valid command that names the packages
