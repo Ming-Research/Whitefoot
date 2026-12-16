@@ -123,6 +123,9 @@ import Whitefoot.WalkChoice
 import Whitefoot.Forget
 import Whitefoot.ForgetProof
 import Whitefoot.WalkClosure
+import Whitefoot.MachineKey
+import Whitefoot.MachineKeyProof
+import Whitefoot.FirstCaseProof.Fixed
 import Whitefoot.WalkTests
 import Whitefoot.OpenOrders
 import Whitefoot.CertSetting
