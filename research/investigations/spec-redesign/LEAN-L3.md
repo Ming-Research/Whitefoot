@@ -927,8 +927,9 @@ Part 1, #1050 itself, corrected the model and the statements:
   gives the shortest one as the payload.
 - P3: `fnTarget`, the lookup of a function argument, resolves it in
   `bindingArgs`, `Expands.function` and `RawChecks`.
-- P4: `Expands.atom` requires that a name-headed item names no group, the
-  order `expandItem` reads, so at most one rule derives each item.
+- For P4, `Expands.atom` requires that a name-headed item names no group,
+  the order `expandItem` reads. [Written uses](#written-uses-1275) gives
+  the two derivations under the old rule and the proof of uniqueness.
 - P7: the last conjunct of `ApplicationChecks` admits FN-2 condition 1 at a
   binding that a group use written in the declaration reaches by
   `BindingStep` steps (`SuppliedMisfit`).
@@ -958,9 +959,9 @@ What the three later parts owe:
   instances nested function actuals in place of `FnRef`, extends
   `EncodingFaithful`'s completeness conjunct to function actuals, and supplies
   the concrete key `L3.encoding`.
-- Part 3: the laws `Numbering`, `parameters` and `origins`, substitution,
-  arity, and `EncodingFaithful L3.encoding`, the functionality of `Expands`
-  among them, by induction on one derivation and inversion of the other.
+- Part 3 covers the laws `Numbering`, `parameters` and `origins`, substitution,
+  arity, and `EncodingFaithful L3.encoding`. Its expansion uniqueness
+  conjunct is the statement of `L3.expands_functional` in `WrittenUses.lean`.
 - Part 4: `BindingChecks`, its `Route` witness read from `bindingCycle`'s
   path, and `ApplicationChecks`, then `ExpandedArguments` closed. Parts 3 and 4 read each other only through `ExpandedArguments`'
   conjuncts.
@@ -1223,7 +1224,7 @@ fields alone, which never leave the unit.
 | Part | Statement | Its prover's premises | Bound unit | Estimate |
 | --- | --- | --- | --- | --- |
 | 13a | `WrittenCyclesStayInModule` | `LookupExtendsResolve`, `Modules.AcceptedGraphAcyclic` | taken: the module graphs formed | 1000 to 1500 lines |
-| 13b | `WrittenUsesFinite` | `ExpandedArguments`, `LookupByRoleOnly` | not taken: with no unit module there is no scope | 600 to 1000 lines |
+| 13b | `WrittenUsesFinite` | None. `WrittenUses.lean` covers the written lists using uniqueness of expansion | No bound unit needed. An empty module list gives no scopes. | Proved in #1275 |
 | 13c | `GeneratedFinite` | 13a, 13b, `WrittenEdges` | not taken: with no unit module `Generated` and `FieldGenerated` are empty | 1500 to 2000 lines |
 | 13d | `CallsCovered` | None. `subst_kind` proves kind preservation directly from substitution. | taken: an entry is reachable without it while `Generated` is empty | 498 lines in `Calls.lean` |
 | 13e | `PartTypesFromFields` for every `Applied` type | `ExpandedArguments`, `LookupByRoleOnly` | No bound unit needed. An empty unit leaves only the fixed rows in `Inventory.ofProgram`. | 1103 lines in `PartTypes.lean` plus shared lemmas in `Finite.lean` and `Subst.lean` |
@@ -1272,6 +1273,34 @@ table supplies constructors and built-in bounds. `moduleCandidates` now
 adds independent prelude candidates only in those two domains. The alias
 still forwards the group in argument position. In type position the only
 available class is interface, so TYPE-5 condition 1 rejects the name.
+
+#### Written uses (#1275)
+
+`TypeProof/WrittenUses.lean` proves `writtenUsesFinite` directly.
+`expands_functional` inducts on a derivation of `Expands`. A written
+list has at most one expanded list, so membership in that list gives
+a finite cover for `ItemAt`, even when a group supplies several items.
+The declaration records, calls, generic positions, members, written
+items and constant sources give the remaining finite indices. The shared
+`Cover.finiteSet` in `Finite.lean` selects the distinct members. A signature item
+occurs at the declaration site, including a member read through a group.
+
+At [the witness commit](https://github.com/Ming-Research/Whitefoot/commit/21a523902f56a62d81f897ef622d6ed8eca24a2c)
+the [proof check](https://github.com/Ming-Research/Whitefoot/actions/runs/49660880129)
+verified two expansions of the same `B` in `Option<B, u8>`. The type
+lookup found the function's type parameter and `Expands.atom` yielded
+`[.typeParam 0]`. The group lookup found the empty binding of a
+zero-member interface and `Expands.binding` yielded `[]`. FN-3 expands
+the group first. The P4 correction above excludes the atomic derivation.
+`Fixtures/TypeInterface.lean` checks both lookups and the empty expansion.
+
+The [model probe](https://github.com/Ming-Research/Whitefoot/actions/runs/49663599880/job/152968577552)
+found both lookups in two scopes. In one module `type6Inventory`
+reported TYPE-6 condition 5. With an alias of `pkg::data::B`,
+`type6Inventory` and `moduleStaged` returned empty lists for both
+modules. The module check rejected the alias under MOD-4 because the
+type parameter would shadow it. The uniqueness proof applies to both
+scopes independently of those rejections.
 
 ### Checking the instances of one entry (#1265)
 
