@@ -37,6 +37,22 @@ fn assert_accepted(source: &str, rule_set: RuleSet) {
     }
 }
 
+/// [REL-3, REL-5] Even a type bound must wait for the executable join.
+/// The active fixture alone cannot check the draft's formation diagnostic.
+#[test]
+fn a_proof_read_before_its_join_fails_at_the_read() {
+    let source = include_str!("../../../../tests/conformance/cases/wait3-neg-proof-does-not-join.wf");
+    let (failure, at) = rejected(source, RuleSet::Draft);
+    let text = failure.to_string();
+    assert_eq!(failure.rule_id(), Some("REL-5"), "{text}");
+    assert_eq!(at, "pending", "{text}");
+    let read = source.find("pending >= 0_u8").unwrap();
+    assert_eq!(failure.source_coordinate().unwrap().start().value(), read as u64);
+    assert!(text.contains("binding: pending"), "{text}");
+    assert!(text.contains("let seen = pending;"), "{text}");
+    assert!(text.contains("a proof does not join"), "{text}");
+}
+
 const MAIN: &str = "
 fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
