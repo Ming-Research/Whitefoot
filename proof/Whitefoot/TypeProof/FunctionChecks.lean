@@ -66,8 +66,9 @@ theorem readFunctionArguments (src : SourceFormat p)
     instanceArgs (Inventory.ofProgram pr l3 p) (typeBinders sc.d.header.generics).length
       (enc.pack i).tys = some (typeParts i.args, constants i.args) := by
   obtain ⟨closed, headers, _, _, _, applied, _, _⟩ := view r entry i reach
+  obtain ⟨_, _, _, _, _, _, read⟩ := faithful
   rw [← functionArgumentCount src scope (headers sc scope).1]
-  exact faithful.2.2.2.2.2 _ i decls closed applied
+  exact read _ i decls closed applied
 
 /-- Both inspections use the same written records for declaration lookup
 and inventory construction, even when the key does not decode. -/
