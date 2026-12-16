@@ -731,11 +731,13 @@ a complete list with no rejection for every derivation.
 
 Two open statements read this change, one in each direction.
 
-- No report implies an expansion. The first conjuncts of
+- Expansion from the checks. The first conjuncts of
   `ApplicationChecks` and `BindingApplication`, and the second of
   `InitializerChecks`, need a derivation for each written list of a
-  program with `ArgumentsPass`. Each way `expandItem` or `bindingItems`
-  gives no list is excluded by a conjunct of `ArgumentsPass`:
+  program with `ArgumentsPass`. This needs independent evidence about
+  the written records, as [the probes for #1283](#binding-and-application-checks-1283)
+  show. The following checks address individual failures.
+
   - an applied binding name, and an interface application that names
     no introduction: FN-3 condition 3 in `applicationFaults`, which
     reads every token of every root, call arguments, raw arguments and
@@ -752,8 +754,9 @@ Two open statements read this change, one in each direction.
   - an unqualified lookup that fails: its resolution report;
   - a qualified one, which has no chapter 6 report:
     `ArgumentNamesResolved` and `InitializersResolved`.
-  A token list the grammar cannot give, such as one `takeItems` cannot
-  split, is not a parsed program.
+
+  The grammar rules out a token list that `takeItems` cannot split.
+  The quantifier over record views still includes such lists.
 - A derivation implies a complete list. The third conjunct of
   `EncodingFaithful` needs each condition `expandItem` and
   `bindingItems` check to follow from a premise of `Expands`. Four
@@ -1328,7 +1331,8 @@ compiler verdict or reachability from source.
   payload can be the second payload.
 
   In the shared statement for nominal applications, retain the
-  writer's root and token offset from `NominalAt` through the check.
+  writer's root and token offset through the check, with the domain
+  correction below.
   Require the result at that occurrence to carry the resolved name
   and the expected and actual ordered kinds, and require that same
   staged report in the supplied list. Derive `Cites` by forgetting the
@@ -1362,6 +1366,63 @@ compiler verdict or reachability from source.
   independent of that equality while the provider is pending.
   `PartTypes.instantiate` uses only the child-list half of fullness
   at a function node, and both halves at a nominal.
+
+#### Scope, head roles and the position supplied
+
+The [proof check of `28500cbbb`](https://github.com/Ming-Research/Whitefoot/actions/runs/49784095425/job/153374560320)
+passed the following probes in `Fixtures/ConstSources.lean`, namespace
+`BindingScope`. They test the current judgments. The proposed statements
+and the tests of their projections below remain to be checked.
+
+* **Scope after expansion.** Both versions of `boxedBinding` pass the
+  sufficient check for `ArgumentsPass`. The reader returns a single
+  `Box` with one type argument and `fitsNominal` succeeds in both.
+  The fixture connects those checks to `ArgumentsPass` and `Expands`
+  by `argumentsPass_sound` and `FullArguments.reads`. In the empty header
+  of `Holder`, `fullArgument` succeeds for `u8` and fails for the binding's
+  own type parameter at index 0. The two `Scoped 0 0` proofs give the
+  corresponding positive and negative results on the projected types.
+  The failure survives even if the caller supplies an expansion witness.
+
+  Keep the kind comparison on an existing list independent of scope.
+  For conclusions that include scope, require that each binding entered
+  in producing the arguments has an empty generic header (GRAM-2).
+  Prove this locally from `groupTarget` for the declaration kind,
+  `scopeOf` and `declSource` for membership in the file, and
+  `SourceFormat.shape` and `SourceRecord.genericHeader` for its header.
+  Test the premise on both bindings. The general proof that the
+  resulting arguments are in scope belongs to item 5.
+* **Head role.** In `boxProgram`, the first token of root 0 writes
+  the interface name of `binding B : Box`. Read separately as a type,
+  it expands to a nominal that fails `fitsNominal`. The record has
+  no `applicationFaults` and its only argument report is FN-3.
+  `NominalAt` currently includes that token. Require a nested token
+  or a type root in a position other than the interface head.
+  In `Chapter6.lean`, `applicationFaults` tests `bindsTo` before
+  group lookup. The same holds with `isTypeRoot` at `db2a361a9`.
+  Token 1 in each of `Left` and `Right` below writes an argument
+  and has its own FN-2 condition 1 report.
+* **Equal results from distinct bindings.** `Use` names `Both`,
+  which names `Left` and `Right` in that order. Reading `Both` gives
+  two identical bare `Box` terms. The two reports agree on the target
+  and kinds but cite spans 36–39 and 56–59 in the fixture.
+  `BindingStep` records neither the supplying token nor its output
+  position. A walk from `Both` can reach either writer for either term.
+
+  Quantify over the selected use, output index and path of child
+  indices before asking for a writer. Follow the indexing pattern of
+  `SuppliesConst` in `TypeProof/Sources.lean`. An earlier sibling
+  advances the token offset by its written length and the output
+  index by the length of its expansion. Enter the binding selected
+  at that token in its own scope. Split the output at the length of
+  the expanded interface arguments, as in `Expands.binding`, and carry
+  the remaining index into the arguments or entries. Descending into
+  a nominal or function selects a child in its own ordered list.
+  Use the resulting occurrence to check the report. Project binding
+  edges from these steps for the graph proof. Test both correct paths
+  and rule out each switched writer while both reports remain present.
+  This preserves equal values and keeps the indices out of the model's
+  diagnostic and instance representations.
 
 #### Division of the checks
 
@@ -1405,6 +1466,8 @@ Keep the old records without spans as controls.
    from original reports and resolution before calling the field proof.
    `ModuleFields.source_field` already receives `passed.source`.
    Carry that evidence in `Formed` for `PartTypes.projected_fields`.
+   Derive the local binding header fact for the scope clauses at both
+   consumers, separately from the evidence for expansion existence.
    Derive any needed agreement of selected declarations from inventory
    and module lookup facts available before fields. Requiring
    `Declarations` at the first call would require its result as input.
