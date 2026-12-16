@@ -101,8 +101,8 @@ Local correctness checks and the hosted correctness jobs use one Makefile group 
 ### decision a-green-hosted-gate-is-make-check
 The hosted gate requires the path-selected groups on the exact head and merge base for engine and automatic PR checks, and the full inventory for author, main, nightly and release checks.
 - replaced: Running the full inventory in every hosted gate was on main; the architect changed it for the owner, because both kinds of automatic pre-merge check can save CI work and authors can keep their full manual check.
-- rejected: An agent proposed scoping engine checks alone; the architect rejected it for the owner, because automatic PR checks would still run the full inventory.
-- rejected: An agent proposed scoping author runs by default with a separate full-check setting; the architect rejected it for the owner, because authors would have to opt in to the full check.
+- rejected: an agent proposed scoping engine checks alone; the architect rejected it for the owner, because automatic PR checks would still run the full inventory.
+- rejected: an agent proposed scoping author runs by default with a separate full-check setting; the architect rejected it for the owner, because authors would have to opt in to the full check.
 - rejected: an agent proposed that every author run the full gate locally before handing work back; the owner rejected it, because the hosted jobs run the same Makefile groups and recipes, while a local run repeats them on one host at the author's cost.
 
 ### decision branch-checks-share-one-merge-base
