@@ -784,8 +784,7 @@ variable {C P : Type} [Code C P]
 private theorem RowContext.capture_at_binding (d : RowContext C P Ty) {pre post : List (Ev Ty)}
     {e : Ev Ty} {i : Nat} {name : String}
     (he : d.node.evs = pre ++ e :: post) (hi : e.boundRefs[i]? = some name) :
-    ∃ b, (nodeCaptures d.context (d.R.val d.m d.f) d.f.act d.snapshot d.input d.node.evs)
-          [(pre.flatMap Ev.boundRefs).length + i]? = some b ∧
+    ∃ (b : RefCapture Ty), (nodeCaptures d.context (d.R.val d.m d.f) d.f.act d.snapshot d.input d.node.evs)[(pre.flatMap Ev.boundRefs).length + i]? = some b ∧
       b.name = name ∧ b.formed = captureSelection d.context (d.R.val d.m d.f) d.f.act
         (d.captures pre) (d.snapshot (d.captures pre).accesses) e name := by
   let val := d.R.val d.m d.f
@@ -803,12 +802,91 @@ private theorem RowContext.capture_at_binding (d : RowContext C P Ty) {pre post 
       congrArg List.length (nodeCaptures_names d.context val d.f.act d.snapshot d.input pre)
   refine ⟨b, ?_, hn, by simpa [haveBinder, val, incoming] using hf⟩
   rw [he]
-  change ((post.foldl (captureEvent d.context val d.f.act d.snapshot) captured).rev.reverse)
-      [(pre.flatMap Ev.boundRefs).length + i]? = some b
+  change ((post.foldl (captureEvent d.context val d.f.act d.snapshot) captured).rev.reverse)[(pre.flatMap Ev.boundRefs).length + i]? = some b
   rw [← hrest, happend, List.append_assoc, ← beforeCount, List.getElem?_append_right (by omega),
     Nat.add_sub_cancel_left, List.getElem?_append_left ((List.getElem?_eq_some_iff.mp hb).1)]
   exact hb
 
 end CapturePositions
+
+section SourcePositions
+
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
+
+private theorem RowContext.designated_append (d : RowContext C P Ty)
+    (start first rest : List (Ev Ty)) :
+    d.designatedBindings start (first ++ rest) =
+      d.designatedBindings start first ++ d.designatedBindings (start ++ first) rest := by
+  induction first generalizing start with
+  | nil => simp [RowContext.designatedBindings]
+  | cons e first ih =>
+    simp only [List.cons_append, RowContext.designatedBindings]
+    rw [ih, List.append_assoc]
+    simp [List.append_assoc]
+
+private theorem zipIdx_at {α : Type} {xs : List α} {i n : Nat} {x : α}
+    (h : xs[i]? = some x) : (xs.zipIdx n)[i]? = some (x, n + i) := by
+  induction xs generalizing n i with
+  | nil => simp at h
+  | cons y ys ih =>
+    cases i with
+    | zero =>
+      have eq : y = x := by simpa using h
+      simp [List.zipIdx_cons, eq]
+    | succ i =>
+      simpa [List.zipIdx_cons, Nat.add_assoc, Nat.add_comm 1 i] using
+        ih (n := n + 1) (i := i) (by simpa using h)
+
+private theorem RowContext.designated_at (d : RowContext C P Ty) {pre post : List (Ev Ty)}
+    {e : Ev Ty} {i : Nat} {x : String}
+    (he : d.node.evs = pre ++ e :: post) (hi : e.boundRefs[i]? = some x) :
+    (d.designatedBindings [] d.node.evs)[(pre.flatMap Ev.boundRefs).length + i]? =
+      some (x, (d.captures (pre ++ [e])).accesses - e.boundRefs.length + i) := by
+  have len := congrArg List.length (d.designated_names [] pre)
+  simp only [List.length_map] at len
+  rw [he, d.designated_append, List.nil_append, ← len, List.getElem?_append_right (by omega),
+    Nat.add_sub_cancel_left, RowContext.designatedBindings,
+    List.getElem?_append_left (by simpa using (List.getElem?_eq_some_iff.mp hi).1)]
+  exact zipIdx_at hi
+
+private theorem capture_snapshot {c : Ctx Ty} {val : Valuation} {act : ActId} {s : CaptureState Ty}
+    {snap : Option Store} {e : Ev Ty} {x : String} {now : Store} {sel : Sel}
+    {reads : List (Nat × Place)}
+    (h : captureSelection c val act s snap e x = some (now, sel, reads)) : snap = some now := by
+  unfold captureSelection at h
+  cases snap with
+  | none => simp at h
+  | some entry =>
+    simp only [Option.bind_some] at h
+    obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
+    exact congrArg (fun p : Store × Sel × List (Nat × Place) => some p.1) (Option.some.inj h)
+
+private theorem RowContext.source_at_designated (d : RowContext C P Ty)
+    (aligned : (bindingOccurrences d.otherBinding 0 d.events).map Prod.fst =
+      (d.designatedBindings [] d.node.evs).map Prod.snd)
+    {pre post : List (Ev Ty)} {e : Ev Ty} {i : Nat} {x : String}
+    (he : d.node.evs = pre ++ e :: post) (hi : e.boundRefs[i]? = some x) :
+    ∃ (w : RowAccess d) (ts : List Place) (base : Option Place), w.sourceAt pre e i x ts base := by
+  obtain ⟨b, atCapture, name, formed⟩ := d.capture_at_binding he hi
+  let k := (pre.flatMap Ev.boundRefs).length + i
+  obtain ⟨ts, base, atRecord, matched⟩ := d.source_of_match.2 k b atCapture
+  obtain ⟨s, sel, reads, hf, selection⟩ := capture_of_match matched
+  rw [← occurrences_records d.otherBinding 0 d.events, name, List.getElem?_map] at atRecord
+  obtain ⟨pair, get, eq⟩ := Option.map_eq_some_iff.mp atRecord
+  have index : pair.1 = (d.captures (pre ++ [e])).accesses - e.boundRefs.length + i := by
+    have equal := congrArg (fun xs : List Nat => xs[k]?) aligned
+    simp only [List.getElem?_map, get, d.designated_at he hi, Option.map_some, Option.some.injEq] at equal
+    exact equal
+  have mem := List.mem_of_getElem? get
+  have hp : (pair.1, pair.2) = pair := by cases pair <;> rfl
+  rw [← hp, eq] at mem
+  obtain ⟨w, hw, record⟩ := d.source_occurrence mem
+  have capture := formed.symm.trans hf
+  exact ⟨w, ts, base, d.binding_start_le he, hw.trans index, record, s, sel, reads,
+    capture_snapshot capture, by simpa [capture_snapshot capture] using capture, selection⟩
+
+end SourcePositions
 
 end Kernel
