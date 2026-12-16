@@ -2195,6 +2195,43 @@ def argumentFaultsOf (p : Program) (d : DeclView) : List Kernel.Staged :=
   let inv := Kernel.Inventory.ofProgram fixtureParams l3Fixture p
   Kernel.argumentReports sc inv (Kernel.typeDecl sc inv).1
 
+-- FN-4 applies equally to a selected PRE-1 entry and a raw function
+-- argument. The raw spelling has a smaller span than its enclosing call.
+private def suppliedArgument (binding : Bool) (name : String) (args : List TyW)
+    (formal : FnSigW) : List (String × Site) :=
+  let atFn := cat 62 64
+  let (header, use) := if binding then
+      (ifaceView "Service" [{ name := "run", sig := formal, site := cat 21 29 }] (cat 10 20),
+       bindingView "Client" "Service" [] [{ member := "run", fn := here name, targs := args, site := atFn }]
+         (cat 55 66))
+    else
+      (unitFnAt "apply" 10 [{ name := "work", kind := "fn", fnSig := some formal }],
+       { mainCalling [unitCallAt "apply" [.fnArg (here name) args.length :: args.flatten] 60] with
+           rawArgSites := [(0, atFn)] })
+  let p := constructed [.decl header, .decl use,
+    .decl { kind := .struct, name := "Token", modifier := .nodrop, site := cat 100 110 }]
+  (argumentFaultsOf p use).map fun (_, r) => (r.rule, r.site)
+
+private def closeFormal : FnSigW :=
+  { params := [{ name := "h", ty := tyN "Shared" [tyP "u8"] }],
+    results := [{ name := "state", ty := tyN "Option" [tyP "u8"] }], row := [.lit "pure"], waits := true }
+
+private def bytesFormal : FnSigW :=
+  { params := [{ name := "s", kind := "&", ty := tyN "KeySet" }],
+    results := [{ name := "size", ty := tyP "u64" }], row := [.lit "reads", .binder "s"] }
+
+#guard suppliedArgument true "shared_close" [tyP "u8"] closeFormal == []
+#guard suppliedArgument true "shared_close" [tyP "u8"] { closeFormal with waits := false } ==
+  [("FN-4", cat 62 64)]
+#guard suppliedArgument true "shared_close" [tyP "u16"] closeFormal == [("FN-4", cat 62 64)]
+#guard suppliedArgument false "key_set_bytes" [] bytesFormal == []
+#guard suppliedArgument false "key_set_bytes" [] { bytesFormal with row := [.lit "pure"] } ==
+  [("FN-4", cat 62 64)]
+#guard suppliedArgument false "release" [tyN "Token"]
+  { unitSigW with params := [{ name := "x", ty := tyN "Token" }] } == [("FN-2", cat 62 64)]
+#guard suppliedArgument true "release" [tyN "Token"]
+  { unitSigW with params := [{ name := "x", ty := tyN "Token" }] } == [("FN-2", cat 62 64)]
+
 /-- Whether those hold TYPE-8 at `s` for a form written as a type argument. -/
 def type8At (p : Program) (d : DeclView) (s : Site) : Bool :=
   (argumentFaultsOf p d).any fun (st, r) =>
