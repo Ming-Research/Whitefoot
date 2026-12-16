@@ -27,7 +27,7 @@ jobs:
           key: proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-${{ hashFiles('proof/**/*.lean', '!proof/.lake/**') }}
           restore-keys: |
             proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-
-      - name: Compare proofs of the same choice on the same imports
+      - name: Compare the independent proofs on their own imports
         run: |
           set -euo pipefail
           git rev-parse HEAD HEAD:proof
@@ -40,10 +40,10 @@ jobs:
           counters = '        if ! sudo -n rmdir'
           assert driver.count(loop) == driver.count(counters) == 1
           driver = driver.replace(loop, '''test -n "$memory_limit" || exit 1
-          if test "$TRIAL" = imports; then
+          if [[ "$TRIAL" = imports-* ]]; then
               stages=("$build_label lake build Whitefoot.SyntaxProof.SelectData Whitefoot.SyntaxProof.Recognize")
           else
-              stages=("$build_label lake env lean -DautoImplicit=false Trial.lean")
+              stages=("$build_label lake env lean -DautoImplicit=false Whitefoot/SyntaxProof/Select.lean")
           fi
           ''' + loop)
           driver = driver.replace(counters, '''
@@ -54,41 +54,47 @@ jobs:
           out = Path(os.environ['RUNNER_TEMP'])
           (out / 'select.sh').write_text(driver)
 
-          src = Path('proof/Whitefoot/SyntaxProof/Select.lean').read_text()
-          last = 'import Whitefoot.SyntaxProof.SelectData\n'
-          assert src.count(last) == 1
-          src = src.replace(last, last + '''
-          import Whitefoot.SyntaxProof.Recognize
-          set_option profiler true
-          set_option profiler.threshold 500
-          ''')
+          model = Path('proof/Whitefoot')
+          derive = (model / 'Derive.lean').read_text()
+          start = derive.index('-- spec GRAM-1 b3d1d3a822dc937b')
+          body = derive.index('def chooseArm ', start)
+          end = derive.index('/-- An entry of the recognizer', body)
+          header = derive[body:derive.index('  match arms.getD', body)]
+          general = derive[body:end].replace('def chooseArm ', 'def chooseArmWith (table : Array (List (List ISym × Array Nat)))\n    ')
+          general = general.replace('match arms.getD', 'match table.getD')
+          (out / 'Derive.lean').write_text(derive[:start] + general + derive[start:body]
+              + header + '  chooseArmWith arms sats a p\n\n' + derive[end:])
+
+          rec = (model / 'SyntaxProof/Recognize.lean').read_text()
+          start = rec.index('/-- `chooseArm` with the arms a parameter.')
+          end = rec.index('section\nattribute [local irreducible] arms', start)
+          rec = rec[:start] + rec[end:]
+          rec = rec.replace('chooseWith arms', 'chooseArmWith arms').replace('chooseWith A', 'chooseArmWith A')
+          rec = rec.replace('dsimp only [chooseWith]', 'dsimp only [chooseArmWith]')
+          (out / 'Recognize.lean').write_text(rec)
+
+          src = (model / 'SyntaxProof/Select.lean').read_text()
           start = src.index('theorem chooseArm_of ')
           end = src.index('theorem arms_fold_getD ')
           header, body = src[start:end].split('  unfold chooseArm\n')
           assert body.count('arms.getD') == 1
-          (out / 'control.lean').write_text(src)
-          (out / 'delta.lean').write_text(src[:start] + header + '  delta chooseArm\n' + body + src[end:])
           param = header.replace('theorem chooseArm_of ', '''private theorem chooseWith_of
               {A : Array (List (List ISym × Array Nat))} ''')
-          param = param.replace('arms.getD', 'A.getD').replace('chooseArm sats', 'RecognizeProof.chooseWith A sats')
-          param += '  dsimp only [RecognizeProof.chooseWith]\n' + body.replace('arms.getD', 'A.getD')
-          param += header + '''  rw [RecognizeProof.chooseArm_eq_with]
+          param = param.replace('arms.getD', 'A.getD').replace('chooseArm sats', 'chooseArmWith A sats')
+          param += '  dsimp only [chooseArmWith]\n' + body.replace('arms.getD', 'A.getD')
+          param += header + '''  rw [show chooseArm = chooseArmWith arms from rfl]
             exact chooseWith_of (A := arms) (sats := sats) (a := a) (p := p) hfind hsingle
 
           '''
-          (out / 'param.lean').write_text(src[:start] + param + src[end:])
+          (out / 'Select.lean').write_text(src[:start] + param + src[end:])
           PY
           trial() {
             local mode=$1 status=0 log="$RUNNER_TEMP/$1.log"
             echo "=== $mode ==="
-            if test "$mode" != imports; then cp "$RUNNER_TEMP/$mode.lean" proof/Trial.lean; fi
             TRIAL="$mode" bash "$RUNNER_TEMP/select.sh" "$RUNNER_TEMP/$mode" > "$log" 2>&1 || status=$?
             cat "$RUNNER_TEMP/$mode/stages"
             grep -E '^(model name|proof-check:|== END|real |user |sys |Counters|[0-9]+$|max |oom|usage_usec |user_usec |system_usec )' "$log" || true
-            if test "$mode" != imports; then
-              grep -Ei 'kernel|chooseArm|chooseWith|elaboration|[0-9]+(\.[0-9]+)?(s|ms)$' "$log" | head -90 || true
-              tail -35 "$log"
-            fi
+            grep -E '(Built|Replayed) Whitefoot\.(Derive|SyntaxProof.Recognize) |warning:' "$log" | head -20 || true
             if test "$status" != 0; then
               grep -A10 -E 'error:|error\(|failed|STOP ' "$log" | head -100 || true
             fi
@@ -112,8 +118,11 @@ jobs:
           sys.exit(0 if p0-p1 >= 2048*2**20 and t1 <= 1.2*t0 else 1)
           PY
           }
-          trial imports
+          trial imports-original
           trial control
-          if trial delta && meets delta; then exit 0; fi
+          cp "$RUNNER_TEMP/Derive.lean" proof/Whitefoot/
+          cp "$RUNNER_TEMP/Recognize.lean" "$RUNNER_TEMP/Select.lean" proof/Whitefoot/SyntaxProof/
+          git diff -- proof/Whitefoot
+          trial imports-parameterized
           trial param
           meets param

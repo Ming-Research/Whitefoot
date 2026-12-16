@@ -758,3 +758,38 @@ This test isolates one possible cause. It cannot establish which other
 processes overlapped in either wide build. A production change must
 preserve the proof pieces' independence, and the cold and wide builds
 still need their full margin under ordinary parallelism.
+
+### Isolated Select comparison (2026-12-16)
+
+[Job 153453400541](https://github.com/Ming-Research/Whitefoot/actions/runs/49806931203/job/153453400541)
+at `3b6eeb7bc` used Lean 4.35.0 and four Xeon Platinum 8573C processors.
+It restored main's key ending in `8741259a`, built the common imports
+in 0.45 s and ran the three scratch proofs in order. The driver ran
+individual commands without classifying the restored build. All three
+commands exited 0 with a 14,611,800,064-byte cap, no swap and no max,
+OOM or OOM-kill events.
+
+| Proof of the choice | Wall (s) | User (s) | System (s) | Peak (bytes) |
+| --- | ---: | ---: | ---: | ---: |
+| Original `unfold` | 55.87 | 61.30 | 2.26 | 8,401,219,584 |
+| `delta` | 56.96 | 62.18 | 2.44 | 8,419,098,624 |
+| Table parameter | 17.43 | 24.17 | 0.95 | 2,835,742,720 |
+
+Only the parameterized proof passed the screen. It saved 5,307.65 MiB
+and 68.8% of elapsed time. The profiler's 38.4 s type-checking interval
+in both direct proofs was absent in the third. The unchanged theorem
+follows by specializing the general lemma to `arms`. This comparison
+uses an extra import in every arm, unsuitable for the independent
+syntax proofs in the model.
+
+### Can both proofs use the same definition with their original imports?
+
+Factor the existing `chooseArm` body in `Whitefoot.Derive` over a table
+argument, applying it to `arms` in the original function. Let Select
+and Recognize each use this definition independently. Compare Select
+with its original source on the same runner, without profiler options
+or added imports. Build each version's own dependencies first and
+check Recognize too. Require successful commands and the same isolated
+peak and elapsed criteria. Preserve the exact choice algorithm and
+verify the specialization by reflexivity. This trial leaves the full
+cold and wide replay for the implementation revision.
