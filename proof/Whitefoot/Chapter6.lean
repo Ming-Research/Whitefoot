@@ -394,19 +394,44 @@ def rawExchanges (sc : NameScope) (sub : Ty → Ty) : List (Point × LocatedQues
     let some [.ty t] := (expandArgs sc pt site items).1 | none
     return (pt, ⟨.value (sub t), .exchangeOperand, .targ⟩, site)
 
+/-- A group path can carry its own span or have a separate use in the
+declaration or record. Match repeated paths in generic order, between
+the previous occurrence and the next explicit span. Without a span,
+keep the introduction after its predecessor in the stable sort. -/
+def introductionSites (d : DeclView) (uses : List Modules.Use) :
+    List (Nat × Modules.Generic × Site) := Id.run do
+  let mut previous : Option Site := none
+  let mut out := []
+  for (i, g) in indexed d.header.generics do
+    if g.kind == "interface" then
+      let span := match g.groupSite with
+        | some s => some s
+        | none =>
+          let start := (previous.map (·.stop)).getD d.site.start
+          let next := (d.header.generics.drop (i + 1)).findSome? (·.groupSite)
+          let stop := (next.map (·.start)).getD d.site.stop
+          let sites := (d.clientNames.map Prod.fst ++ uses).filterMap fun u => do
+            let q ← g.group
+            guard (u.kind.path? == some q && u.site.file == d.site.file)
+            guard (start ≤ u.site.start ∧ u.site.stop ≤ stop)
+            return u.site
+          (sites.mergeSort fun a b => decide (a.start ≤ b.start)).head?
+      if let some s := span then previous := some s
+      out := (i, g, previous.getD d.site) :: out
+  return out.reverse
+
 /-- FN-3 expands each introduction separately. Resolve the exchange in
 the interface, rename its binders into the enclosing declaration, then
 apply the instance substitution. Order by the introduction in this
 declaration, but report the written argument in the interface. -/
 def introducedExchanges (sc : NameScope) (sub : Ty → Ty) : List (Site × LocatedQuestion) :=
-  (indexed sc.d.header.generics).flatMap fun (i, g) =>
-    if g.kind != "interface" then [] else
+  (introductionSites sc.d (sc.p.view sc.f).uses).flatMap fun (i, g, site) =>
     match groupScope sc g with
     | none => []
     | some (_, isc) =>
       let xs := forwardedArgs sc i g
       let rename := Ty.subst (XArg.types xs) (XArg.consts xs)
-      (rawExchanges isc (sub ∘ rename)).map fun (_, q) => (g.groupSite.getD sc.d.site, q)
+      (rawExchanges isc (sub ∘ rename)).map fun (_, q) => (site, q)
 
 private def inSourceOrder (qs : List LocatedQuestion)
     (members : List (Site × LocatedQuestion) := []) : List LocatedQuestion :=

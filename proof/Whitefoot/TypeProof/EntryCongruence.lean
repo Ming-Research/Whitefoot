@@ -750,12 +750,12 @@ private theorem rawExchangesEq (sub : Ty → Ty) :
 
 private theorem introducedExchangesEq (sub : Ty → Ty) :
     introducedExchanges (inScope es sc) sub = introducedExchanges sc sub := by
-  unfold introducedExchanges
-  apply congrArg (fun f : Nat × Generic → List (Site × LocatedQuestion) =>
-    (Modules.indexed sc.d.header.generics).flatMap f)
+  simp only [introducedExchanges, scDecl, scProgram, scFile, viewEq]
+  apply congrArg (fun f : Nat × Generic × Site → List (Site × LocatedQuestion) =>
+    (introductionSites sc.d (sc.p.view sc.f).uses).flatMap f)
   funext x
-  obtain ⟨i, g⟩ := x
-  simp only [scDecl, groupScopeEq, forwardedEq]
+  obtain ⟨i, g, site⟩ := x
+  simp only [groupScopeEq, forwardedEq]
   cases groupScope sc g with
   | none => rfl
   | some a =>
