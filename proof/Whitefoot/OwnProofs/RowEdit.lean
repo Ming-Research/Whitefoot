@@ -117,7 +117,8 @@ theorem fresh_fold [DecidableEq Ty] {rt : Root → Option Ty} (ss : List (StepR 
           induction xs with
           | nil => rfl
           | cons _ _ h => exact h
-        exact Option.noConfusion ((no ss).symm.trans ok)
+        have impossible : (none : Option Sel) = some y := (no ss).symm.trans ok
+        cases impossible
 
 /-- A checked operand gives the same ordered selection to the overlap
 proof, which only needs bounds and shape. -/
