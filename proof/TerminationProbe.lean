@@ -600,9 +600,13 @@ private def decrement (n : Counter) : Counter :=
 
 private theorem decrementRank (n : Counter) (positive : 0 < n.val) :
     componentOrder 1 (counterRank (decrement n)) (counterRank n) := by
+  have smaller : (decrement n).val < n.val := by
+    simp only [decrement]
+    omega
+  have lifted : ((decrement n).val : Int) < (n.val : Int) := Int.ofNat_lt.mpr smaller
   have strict : counterMeasure.eval (counterRead (decrement n)) <
       counterMeasure.eval (counterRead n) := by
-    simp only [counterMeasure, Expr.eval, counterRead, counterDomain, IntegerDomain.read, decrement]
+    change (256 : Int) + (↑(decrement n).val - 0) < 256 + (↑n.val - 0)
     omega
   have less : ExprLex (counterRead n) (counterRead (decrement n)) [counterMeasure] :=
     .first strict
