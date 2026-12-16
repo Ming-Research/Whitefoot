@@ -503,4 +503,29 @@ def destructure (args : List TyW) : DeclView :=
 #guard shape (destructure []) && covers (destructure []) [typeUse]
 #guard !shape (destructure [tyP "u8"])
 
+/-! ## GRAM-2 generic parameters, before lookup -/
+
+def genericShape (g : Generic) : Bool :=
+  shape { kind := .struct, name := "D", site := useSite, header := { generics := [g] } }
+
+#guard genericShape { name := "T", bound := some "Unknown" }
+#guard genericShape { name := "T", bound := some "copy" }
+#guard genericShape { name := "T", bound := some "drop" }
+#guard !genericShape { name := "T::U" }
+#guard !genericShape { name := "t" }
+#guard !genericShape { name := "T", bound := some "pkg::Bound" }
+#guard !genericShape { name := "T", bound := some "unknown" }
+#guard !genericShape { name := "G", kind := "interface", binders := ["T"] }
+#guard genericShape { name := "G", kind := "interface", group := some (here "G"), binders := ["T"] }
+#guard genericShape { name := "Gone", kind := "interface", group := some missingPath, binders := ["T", "n"] }
+#guard !genericShape { name := "G", kind := "interface", group := some (here "G"), binders := ["T::U"] }
+#guard genericShape { name := "n", kind := "const", ty := tyN "Unknown" }
+#guard !genericShape { name := "N", kind := "const", ty := tyP "u8" }
+#guard !genericShape { name := "n", kind := "const", ty := tyP "u8", bound := some "copy" }
+#guard genericShape { name := "f", kind := "fn", fnSig := some unitSigW }
+#guard !genericShape { name := "F", kind := "fn", fnSig := some unitSigW }
+#guard !genericShape { name := "f", kind := "fn" }
+#guard !genericShape { name := "T", group := some (here "G") }
+#guard !genericShape { name := "T", kind := "other" }
+
 end Kernel.Modules.Fixtures.VerdictInputs
