@@ -188,11 +188,12 @@ def UseKind.path? : UseKind → Option Path
   | .path _ q => some q
   | _ => none
 
-/-- A binding's resolved reference is supplied by its declaring record. -/
+/-- Only the direct callee still carries a path after typing. Function
+arguments carry resolved references. Their written paths and spans come
+from the call or binding that supplied them, through `rawItems` and
+`rawTokens`. -/
 def Callee.paths : Callee → List Path
-  | .func q _ args => q :: args.filterMap fun
-    | .path path _ => some path
-    | _ => none
+  | .func q _ _ => [q]
   | _ => []
 
 /-- Declaration paths in the record where they are written. -/
@@ -212,9 +213,6 @@ def RecordView.references (r : RecordView) : List Path :=
 
 private def Use.pathSite? (u : Use) : Option (Path × Site) :=
   u.kind.path?.map (·, u.site)
-
-private def CallW.writesPath (c : CallW) (q : Path) : Bool :=
-  c.callee == q || c.targs.any fun ts => ts.any fun t => t.path? == some q
 
 /-- A view can give the path's span on the construct or as a separate
 use within it. Keep every explicit use. Only use the enclosing site when
@@ -237,7 +235,7 @@ def DeclView.pathSites (d : DeclView) (uses : List (Path × Site) := []) : List 
   let clients := d.clientNames.filterMap (fun u => u.1.pathSite?)
   let templates := d.calls.flatMap fun c =>
     c.callee.paths.filterMap fun q =>
-      if calls.any (fun w => w.2.site == c.site && w.2.writesPath q) then none
+      if calls.any (fun w => w.2.site == c.site && w.2.callee == q) then none
       else pathAt uses q c.site none
   let applications := (indexed d.constRoots).flatMap fun (root, _, ts, parent) =>
     (indexed ts).filterMap fun (j, t) =>

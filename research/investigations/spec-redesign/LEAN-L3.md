@@ -1145,9 +1145,13 @@ both passed ([run 49711995359](https://github.com/Ming-Research/Whitefoot/action
 With `fnItemsClosed` in `155039616`, all three guards passed
 ([run 49714637646](https://github.com/Ming-Research/Whitefoot/actions/runs/49714637646)).
 
-The closure guards do not exercise a nested function argument naming a
-function of another module. `fnTarget` uses `lookup sc (fnArgUse q pt site)`
-as do FN-3's `rawArgFaults` and FN-6's edges.
+For MOD-10, `Modules/Written.lean` reads function argument paths and their
+spans from the written record. The typed call keeps only the direct callee's
+path. In `Fixtures/Modules.lean`, `BundleSelection.passedFn` checks that
+the resolved reference preserves the diagnostic at the written argument.
+`BundleSelection.nestedActual` checks that `apply::<fn apply::<fn std::x::f>>()`
+selects the same library modules before and after typing and that the
+closure reaches `x`'s `f` through both instances of `apply`.
 
 ### Typing's statements (#1059)
 
