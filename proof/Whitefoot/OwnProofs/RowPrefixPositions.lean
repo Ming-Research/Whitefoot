@@ -1,4 +1,5 @@
 import Whitefoot.OwnProofs.RowSteps
+import Whitefoot.OwnProofs.RowEdit
 
 /-!
 # Part L4, block D, part 5c4c1. Positions in a realized row
@@ -177,7 +178,9 @@ theorem RowAccess.positions {d : RowContext C P Ty} (x : RowAccess d) :
   simp only [accessHeld, hp] at held
   split at held
   · rename_i sel he
-    exact ⟨sel, he, List.contains_iff_mem.mp held⟩
+    obtain ⟨mem, typed⟩ := Bool.and_eq_true_iff.mp held
+    have resolved := RowEdit.fresh_resolves he
+    exact ⟨sel, resolved, List.contains_iff_mem.mp mem, he, typed⟩
   · cases held
 
 /-! ## Checks that relate two positions in an event -/
