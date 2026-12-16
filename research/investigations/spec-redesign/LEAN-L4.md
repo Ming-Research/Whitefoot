@@ -2376,6 +2376,113 @@ counting a range at two components below its base even when empty.
 Both walks take the start and judgment base separately, so part 5b can
 reuse the walk lemmas where its path hypotheses supply their premises.
 
+#### What a row has to carry (#1236)
+
+Can the three statements of part 5c4 use the same comparison as part
+5c3? The following are executable checks in
+[`OwnershipTargets.lean`](../../../proof/Fixtures/OwnershipTargets.lean) at
+`7df4174f6` ([proof run 49687213853](https://github.com/Ming-Research/Whitefoot/actions/runs/49687213853)).
+They check particular inputs and runs of the draft model. They do not
+construct a Lean proof of the universally quantified `RealizesProgram`
+or exhibit a source program accepted by the compiler.
+
+**The inputs of the comparison.** `SharedTargetsApart` takes the point
+and static state from the run but quantifies separately over the written
+place, store and holes. `prefixProbe` checks the given frame agreement,
+map, answers, validity through the written place, successful formation and
+the held reference. It requires nonempty sets of locations on both sides.
+Each row below asks about every pair of locations and then about the
+actual machine places.
+
+| Instance and written place | Passes both layout and step typing | Judgment rules out proper ancestry | Machine finds a proper ancestor |
+| --- | --- | --- | --- |
+| `heldIndex`, node 2, field at `Layout.slots` | no | yes | yes |
+| Same frame, array index 1 | yes | yes | no |
+| Same frame, array itself | yes | no | yes |
+| `ringWithin`, node 7, index 1 through the cursor, capacity 2 | yes | yes | no |
+| Same comparison, capacity 1 | yes | yes | yes |
+
+The array's slots field and an element index each count as one logical
+level. Only the index descends twice in machine storage. The field is
+an input to the statement that the array's layout does not admit. The
+ring comparison has the same hole at the ring in both stores. Changing
+only the capacity leaves the length at two and maps index 1 to slot 0.
+Both indices pass their length checks. The unchanged map, trace and
+typed positions therefore do not supply the missing shape. The modified
+store is a local input, with no claim that the run reached it.
+
+**Inside the row.** `middleRing` installs a ring of length two through
+the cursor, forms a reference to a field of element 0, writes element 1,
+reads through the reference and replaces the ring. Both runs passed the
+program checks, realized every step and returned status 0.
+
+| Capacity installed at node 6 | `lenShaped` before the read | Valid in the analysis | Valid in the trace |
+| --- | --- | --- | --- |
+| 2 | yes | yes | yes |
+| 1 | no | yes | no |
+
+The last replacement ends the reference in both cases. This tests the
+proposed induction over holders valid so far. It does **not** refute
+`RowCoversApart`, whose `Survives` requires validity on exit. Checking only
+the input and output shapes misses this difference. A check at the
+selection must distinguish a bad capacity from a temporary hole in a
+different slot.
+
+**One witness after a join.** `joinedSegment` gives a variable a direct
+path on one arm and a cover through a cursor on the other. Both executions
+take the direct arm. Node 7 forms a reference to segment 0. The fixture
+supplies the machine row for the segment selection, as in `SegmentCall`
+below, and uses its fixed table with boundaries 0, 1, 2. The judgment,
+program premises, trace and ordinary run checks passed on both inputs.
+
+| Direct arm selects | Exact path selects | Exact path bounded | Cover holds | Cover reads below its identity | Rows losing the common witness |
+| --- | --- | --- | --- | --- | --- |
+| First run of segments | yes | no | yes | yes | none |
+| Second run of segments | yes | no | yes | no | function 0 node 7 |
+
+The cursor points into the first run. Its anchor encloses both runs.
+`boundedIn` returns false at every segment step of the known path, while
+the cover's segment is in its suffix. In the second execution no one
+location supplies both tests of `targetsShared`. The existing frame test
+accepts the cover. Requiring just some location for each test separately
+would lose the connection between the two walks. Refusing segment
+suffixes too would lose the fixed-boundary call in “A segment selected
+after a loop summary” below. [TYPE-12, OP-4, REF-4] distinguish the
+segment index bound against the count from its extent within the total.
+
+**Proof dependencies inferred from the definitions.** `RowAccess.SharesCover`
+only says that *some* pair has a common identity. The actual witnesses may
+be paths or a path and a cover. The same issue occurs at a call. In the
+unmerged call proof at `10020f87e`, `waitsForCall` picks one location for
+the argument and one for the holder before asking for protection. Its
+`survivesEvent` supplies the comparison for all pairs. Keep that
+quantification until the actual selections are known. A call needs the
+state before the last event, the argument binding and the appended row
+steps. It also needs the case of a primitive write for which the analysis
+asks no prefix question.
+
+The proposed row proof proceeds forward. At an event boundary keep one
+location per valid holder, with both the known path or anchor and the
+walk from the map. A binding extends that witness from the event's
+snapshot. For a cover this is `List.foldl_append` on `stepsFrom`, with the
+same base and ordered elements. A write needs the actual operand at its
+access, including the row's earlier bindings. For a surviving witness
+keep the descriptor words read on **both** walks, and use
+`LawfulCells.segmentExtent_setAt` for a change under a segment's slots.
+The machine and static event indices must be related even when an event
+has no access or has several. `RowPrefix.storeBefore` and
+`RowAccess.matched` give the store and the decomposition for one access.
+
+Take the comparison lemmas for paths and mixed pairs below the induction,
+beside `SuffixJudgmentSound`. Use them to establish the tests at the
+current access, then advance the witnesses. The output map and the tests
+for holders surviving the row are projections of this induction.
+Calling `RowInvalidationSound` to advance it would use the very
+`RowCoversApart` that the induction is to supply. `ProvesHolds` supplies
+answers at row entry. A comparison in a later store may reuse arithmetic
+answers on the same valuation, but a store-dependent `.apart` answer
+needs a justification at its use.
+
 ### Block E's corrections (#818)
 
 Block E's research found twelve programs the model accepts, each run through
