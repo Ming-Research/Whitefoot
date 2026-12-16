@@ -22,6 +22,12 @@ archive `spec/kernel-spec-<version>.md` marks a milestone: a copy of the active
 file added by a change that edits no rule. The earlier procedure archived the
 outgoing version with every amendment; git holds the rest of the history.
 
+## 2026-12-16 a bound spawn delivers its postconditions at its join
+
+Rules: changed FN-9, DIAG-1, DIAG-2, WAIT-3, PRE-1, ENT-3.S12, CALL-6, ENT-5, INV-1, PRF-1, RANGE-2
+
+Summary: Establishing a spawned call's guarantees at launch could prove a division safe while the callee that would justify it never returned. The owner chose delivery at the implicit join over the launch values, with no facts from a discarded result (#1174, #1178). Only executable code places a wait. Local proofs run in order after the joins at the next statement or block end. Forming a proof that reads a still pending result fails at the read. Both proof judgments use the same points, including for component hypotheses.
+
 ## 2026-12-08 an overlapped member's obligations rest on no fact an earlier member establishes
 
 Rules: changed PAR-1, PAR-2

@@ -226,6 +226,7 @@ fn converse(client: &TcpConnection, server: &TcpConnection, clock: &Clock) -> re
   let wait_cancel_5 = std::time::cancel_never();
   let wait_outcome_5 = receive_next(receive: &server^.receive, destination: third, start: 0_u64, end: 1_u64, deadline: short, cancel: &wait_cancel_5);
   std::time::close_cancel_watch(watch: move wait_cancel_5);
+  let rested = napped;
   match wait_outcome_5 {
     Ok(value: received) => {
       return 28_u8;
@@ -238,7 +239,6 @@ fn converse(client: &TcpConnection, server: &TcpConnection, clock: &Clock) -> re
       }
     }
   }
-  let rested = napped;
   let finished = now(clock: clock);
   let slept = instant_reached(deadline: wake, instant: finished);
   if slept {
