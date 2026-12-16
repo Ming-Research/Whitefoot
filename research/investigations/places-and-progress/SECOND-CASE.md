@@ -242,7 +242,8 @@ in both directions. The construct rows have no map to chapter 7 nodes.
 Their own check is coverage.
 
 **The state table's acceptance over a source.** The source check first
-matches calls against symbolic continuations. The decider walks those
+checks incoming control flow, matches calls against continuations and
+checks the formation of the arguments. The decider walks those
 continuations and checks each call's `owedAtCall` in the caller's state
 with part L7's `firstUnderived`.
 
@@ -534,6 +535,31 @@ visited by `callRejections`, using the caller, source position and callee.
 It covers source functions and operations whose declarations require
 proofs. The rebinding guard requires an incomplete projection naming
 `fill` at `main [5]`. This gives no REL-6 verdict for that source.
+
+### Control flow and the targets of call writes
+
+In [proof run 49778117870](https://github.com/Ming-Research/Whitefoot/actions/runs/49778117870/job/153353980401)
+on `a93c7c96d`, six guards failed. All four variants parsed and the
+combined check accepted each one. The extra control passing an unchanged
+reference parameter's referent also passed.
+
+| Input | What the run showed | What the fixture checks |
+| --- | --- | --- |
+| A branch rebinds a reference and copies 5 through it into the count. The other branch keeps 4. | The call at `main [5]` was present and passed even though one incoming write was absent. | `incompleteFlow` names the write at `main [4, 0, 1]` while the list of missing calls stays empty. |
+| The parameter `p` with `p^ <= 4_u64` is rebound to a local holding 5. | The call at `relay [4]` passed with no rejection. | `referentAt` can use an initial target only when the binding is never reassigned. The projection reports the missing call. The unchanged parameter's bound still passes. |
+| A call passes a bare reference `p` and writes an element. A second call uses the element as its count. | The first call listed no reference argument and failed `argumentsFormed`. The second call reused the earlier bound. | The formal type selects the argument mode. The first call writes the array's new version and its arrival names the root holding that version. Only the second call loses requirement 0. |
+| An owned array is passed to a reference parameter. | `argumentsFormed` failed but acceptance succeeded. | `unformedCalls` identifies `fill` at `main [1]` before requirement checking. |
+
+Every function entry and every destination recorded by the reachable
+edges needs a state. Each non-return point needs an outgoing edge and a
+test needs both outcomes. These checks cover an input lost before a join,
+even when another input still reaches the same call. Reassigned references
+still need a projection of their current targets.
+
+The rows' run uses the shared `FactsStep` checks and arrival records.
+`returnedWitness` supplies the result of the callee's returning row before
+the caller's witness advances. This includes the discarded result of
+`fill`, which the caller's store does not have to keep.
 
 ### Points of the lowered run
 
