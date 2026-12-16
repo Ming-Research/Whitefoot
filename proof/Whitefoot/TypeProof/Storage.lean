@@ -99,12 +99,10 @@ def payloadTypes (inv : Inventory) (t : Ty) : List (List Ty) :=
     d.variants.map fun v => v.fields.map fun f => f.ty.subst ts cs
   | _, _, _ => []
 
-/-- The entry type is independent of whether a subscript names a
-byte key of an owned map or an offset in a captured selection. -/
+/-- A map owns its entries. The Entries view only reaches them. -/
 def slotType (inv : Inventory) (t : Ty) : Option Ty :=
   match (rowOf inv t).parts, t with
-  | .entriesOwned, .named _ (v :: _) _
-  | .entriesReached, .named _ (v :: _) _ => some (Ty.option v)
+  | .entriesOwned, .named _ (v :: _) _ => some (Ty.option v)
   | _, _ => elementType inv t
 
 /-- A shared handle's state type: the type argument of a row whose release
@@ -127,7 +125,9 @@ def actualCells (inv : Inventory) (lengths : Owned → Option (List Nat)) : Type
     elem := slotType inv
     keyed := fun t => (rowOf inv t).parts == .entriesOwned
     keySet := fun t => (rowOf inv t).measures.contains .bytesBounded
-    entryView := fun t => if (rowOf inv t).parts == .entriesReached then slotType inv t else none
+    entryView := fun t => match (rowOf inv t).parts, t with
+      | .entriesReached, .named _ (v :: _) _ => some (Ty.option v)
+      | _, _ => none
     window := fun t => (rowOf inv t).measures.any fun c => c == .capExact || c == .capConstant
     handle := rowHandle inv
     state := stateType inv

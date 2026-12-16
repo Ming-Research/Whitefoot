@@ -160,7 +160,7 @@ def StorageCost.account (c : StorageCost) (entry : Nat) : Option (Nat × Nat) :=
       guard (n ≤ held)
       return (held - n, peak)) (entry, entry)
   guard (retained < modulus)
-  return (retained, peak - entry)
+  return (retained, retained - entry)
 
 -- spec PRE-1 efa8b3c1a78d90d0
 /-- A single assignment of positions for the entire execution. Neither
@@ -203,7 +203,7 @@ private def orderedFrom (input : MapInputs) (cursor : Nat) (keys : List MapKey) 
   suffix.mergeSort fun a b =>
     let i := (input.position a).val
     let j := (input.position b).val
-    if i == j then byteOrder a b else decide (i < j)
+    if i == j then byteOrder b a else decide (i < j)
 
 -- spec PRE-1 fdbfdb160fe88bec
 -- spec PRE-1 0392250b3c777228
