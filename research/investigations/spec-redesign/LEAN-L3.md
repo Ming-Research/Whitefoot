@@ -2101,6 +2101,54 @@ gave position 1 with receiver `u64`, respectively parameter 1 and literal
 1. Counting written groups would reject both. Share the comparison with
 `initializerArgumentFaults` and use the owning enum for a variant.
 
+#### Reading the constructor's declaration
+
+Merge `31266b5df` brings in #1342's declaration statement and both
+consumer examples from `cbdff0c07`. The [proof job at
+`9bbf73315`](https://github.com/Ming-Research/Whitefoot/actions/runs/49746467797/job/153247209364)
+failed only in `Fixtures/ConstSources.lean`. The six rejection guards
+above failed at lines 510, 521, 545, 547, 549 and 576. The three other
+failures isolate two reads of the same prelude constructor.
+
+| Check at that commit | Observation |
+| --- | --- |
+| Ordinary `None<u8>()` and `None()`, lines 595–596 | The first module passed and the second was rejected. |
+| Initializer record format and resolution, lines 597–607 | Both records passed the format guards. The explicit application resolved to variant `None` of `Option`, with header `[.ty]`. |
+| Initializer argument check, lines 608–610 | The explicit application produced a fault and the missing argument did not produce the expected semantic TYPE-5 at the constructor. |
+| Public `Pair` via a qualified path and a file-local alias, lines 638–639 | Both selected the same declaration and ordered header, accepted both arguments and rejected a missing const at the same site. |
+| CONST-2 value reader, lines 642–646 | It failed to return a construction of `Option<u8>` carrying variant `None`. |
+
+The initializer probes isolate the readers. They do not measure a full
+module verdict for those initializers. Draft TYPE-6 writes a prelude
+variant alone. CONST-2 requires its exact enum instance and variant.
+[The existing draft case](../../../tests/conformance/next/cases/const2-pos-prelude-enum-consts.wf)
+writes both `True()` and `Some<u8>(value: 9_u8)`.
+
+In [Chapter6.lean](../../../proof/Whitefoot/Chapter6.lean),
+`initializerArgumentFaults` gets the owner from `resolveCallee` but
+passes the spelling to `nominalParams`. The nominal lookup of `None`
+gives an empty list. Separately, `cvalueOf` elaborates the spelling as
+a type and copies the optional written member. A bare prelude variant
+has no such member. Both steps must retain the resolved owner, and the
+second must also retain the selected variant. Keep argument diagnostics
+in their existing judgment. The value reader must still consume the
+children and leave the remaining stream for its caller.
+
+[Expansion.lean](../../../proof/Whitefoot/TypeProof/Expansion.lean)
+already defines `L3.nominalHeader` on the resolved `DeclId`.
+[InitializerChecks](../../../proof/Whitefoot/TypeProof/Dependencies.lean)
+uses exactly that table. Move its executable dependencies below typing
+and compare the full expansion with `L3.Kind` before projection. Keep
+a missing header distinct from an empty one. Source headers must retain
+the declaration's scope and an imported constructor must depend only on
+its interface. The runtime capacity exception in `fitsNominal` concerns
+type applications. It does not relax the initializer equality. Prove
+that rendering the three kinds preserves and reflects list equality
+for `EncodingFaithful`. A kind locates a const position. Its integer
+type still comes from the independent `ReceivesConst` relation.
+
+#### Operation and bound-call judgments
+
 `callTy` uses `filterMap` on the conversion arguments. The surviving pair
 selects the original operation row. Requiring successful type elaboration
 of every item separated the two conversion cases. A general correction
