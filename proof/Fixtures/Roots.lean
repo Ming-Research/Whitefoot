@@ -399,8 +399,8 @@ private def memberOrder (nominal : Bool) (t u v : Ty) : List Rejection :=
       rawArgSites := [(0, cat 571 599), (1, cat 610 647)]
       clientNames := if nominal then [(later, none)] else [] }
   let r := memberProgram.view constructedFile
-  let p := bundleProgram constructedFile { r with items := r.items ++ [.decl d],
-    uses := if nominal then [] else [later] }
+  let p := bundleProgram constructedFile
+    { r with items := r.items ++ [.decl d], uses := if nominal then [] else [later] }
   let sc := NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
   let inv := Inventory.ofProgram fixtureParams l3Fixture p
   let σ := [t, u, v]
