@@ -29,7 +29,7 @@ def relationSetting (src : Source) : RelSetting :=
 
 /-- Return the route's source interval, condition failure and owner if the
 model formed it. The function body is outside this judgment. -/
-def probe (input : String) : Except String (Nat × Nat × Option Failure × List String) := do
+def probe (input : String) : Except String (Nat × Nat × Option Failure × List (String × Nat)) := do
   let tree ← match judgeRecord .source (bytesOf input) with
     | .derived tree _ => pure tree
     | .segment failures => throw s!"segment judgment: {repr failures}"
@@ -52,14 +52,17 @@ def probe (input : String) : Except String (Nat × Nat × Option Failure × List
   let route := routeFailure σ ctx rt
   unless formed.map (·.condition) == route.map (·.condition) do
     throw s!"route and block judgments differ: {repr route} against {repr formed}"
-  let remaining := (routedCtx σ ctx rt).results.map Prod.fst
-  let selected := (results.map Prod.fst).filter (!remaining.contains ·)
+  let routed := routedCtx σ ctx rt
+  let remaining := routed.results.map Prod.fst
+  let selected := (results.map Prod.fst).zipIdx |>.filter (fun (name, _) => !remaining.contains name)
+  unless routed.routeFields == (if selected.isEmpty then [] else [("payload", .int .u64)]) do
+    throw "unexpected route fields"
   return (first.start, last.stop, formed, selected)
 
 #eval show IO Unit from do
   for (name, expected) in [
     ("some_omitted", []), ("some_reversed", []),
-    ("some_left", ["left"]), ("some_right", ["right"]), ("some_only_right", ["right"]),
+    ("some_left", [("left", 0)]), ("some_right", [("right", 1)]), ("some_only_right", [("right", 1)]),
     ("some_same_type", []), ("item_left_bound", []), ("item_right_bound", []),
     ("item_reversed_left_bound", []), ("item_reversed_right_bound", []),
     ("some_prelude_right", [])] do

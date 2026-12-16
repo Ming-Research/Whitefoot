@@ -44,11 +44,13 @@ fn main() -> status: std::process::ExitStatus pure {
 ";
 
 #[test]
-fn omitted_route_requires_one_result_with_the_written_variant() {
+fn observes_same_named_result_variant_routes() {
+    use std::io::{self, Write};
+
     use crate::semantic::kernel::{relation, state};
 
     macro_rules! case {
-        ($name:literal, $ambiguous:literal) => {
+        ($name:literal, $failure:expr, $selection:expr) => {
             (
                 $name,
                 include_str!(concat!(
@@ -56,24 +58,27 @@ fn omitted_route_requires_one_result_with_the_written_variant() {
                     $name,
                     ".wf"
                 )),
-                $ambiguous,
+                $failure,
+                $selection,
             )
         };
     }
-    let mut observations = Vec::new();
-    let mut unexpected = Vec::new();
-    for (label, source, ambiguous) in [
-        case!("some_omitted", true),
-        case!("some_reversed", true),
-        case!("some_left", false),
-        case!("some_right", false),
-        case!("some_only_right", false),
-        case!("some_same_type", true),
-        case!("item_left_bound", true),
-        case!("item_right_bound", true),
-        case!("item_reversed_left_bound", true),
-        case!("item_reversed_right_bound", true),
-        case!("some_prelude_right", true),
+    let invalid = Some(("FN-9", "InvalidPostconditionSelector", "Some(value: payload)"));
+    let ambiguous = Some(("CALL-4", "AmbiguousResultRoute", "Some(value: payload)"));
+    let refuted = |marked| Some(("FN-9", "UndischargedPostcondition", marked));
+    let mut log = io::stdout().lock();
+    for (label, source, expected_failure, selection) in [
+        case!("some_omitted", invalid, None),
+        case!("some_reversed", invalid, None),
+        case!("some_left", None, Some((0, 1))),
+        case!("some_right", None, Some((1, 2))),
+        case!("some_only_right", None, Some((1, 2))),
+        case!("some_same_type", ambiguous, None),
+        case!("item_left_bound", None, Some((0, 1))),
+        case!("item_right_bound", refuted("return a, b;"), Some((0, 1))),
+        case!("item_reversed_left_bound", refuted("return b, a;"), Some((0, 2))),
+        case!("item_reversed_right_bound", None, Some((0, 2))),
+        case!("some_prelude_right", None, Some((1, 2))),
     ] {
         let file = format!("{label}.wf");
         let inputs = [SourceInput::new(&file, source.as_bytes())];
@@ -81,60 +86,134 @@ fn omitted_route_requires_one_result_with_the_written_variant() {
             let relations = relation::recording::Recording::start();
             let states = state::recording::Recording::with_sources_and_forms();
             let verdict = check_under(&inputs, CompilerLimits::default(), rules);
-            let (states, _) = states.finish();
+            let (states, kept) = states.finish();
             let relations = relations.finish();
-            let summary = match &verdict {
-                Ok(()) => "accepted".to_owned(),
-                Err(failure) => {
-                    let rendered = failure.to_string();
-                    let lines = rendered
-                        .lines()
-                        .enumerate()
-                        .filter(|(i, line)| *i == 0 || line.trim_start().starts_with("clause:"))
-                        .map(|(_, line)| line.trim())
-                        .collect::<Vec<_>>()
-                        .join(" | ");
-                    format!("{:?} {:?} {lines}", failure.stage(), failure.kind())
+            writeln!(log, "{label} {rules:?}").expect("CI log");
+            match verdict {
+                Ok(()) => {
+                    writeln!(log, "  shared front end: accepted").expect("CI log");
+                    assert_eq!(expected_failure, None);
                 }
-            };
-            let expected = match &verdict {
-                Ok(()) => !ambiguous,
                 Err(failure) => {
-                    ambiguous && failure.kind_name() == Some("AmbiguousResultRoute")
+                    let coordinate = failure.source_coordinate().expect("source coordinate");
+                    let start = usize::try_from(coordinate.start().value()).expect("start offset");
+                    let end = usize::try_from(coordinate.end().value()).expect("end offset");
+                    writeln!(
+                        log,
+                        "  shared front end: {:?} {:?}, bytes [{start}, {end})\n{failure}",
+                        failure.stage(),
+                        failure.kind()
+                    )
+                    .expect("CI log");
+                    assert_eq!(
+                        Some((failure.rule_id(), failure.kind_name(), &source[start..end])),
+                        expected_failure.map(|(rule, kind, at)| (Some(rule), Some(kind), at))
+                    );
+                    assert_eq!(failure.stage(), CompilationStage::Semantics);
                 }
-            };
-            if !expected {
-                unexpected.push(format!("{label} {rules:?}"));
             }
             let formation = relations
                 .iter()
                 .filter(|record| record.spelling.contains("payload =="))
                 .filter_map(|record| {
                     let origin = record.origin.as_ref()?;
-                    origin.route?;
-                    Some(format!("ordinal {} formed={}", origin.ordinal, record.new.is_ok()))
+                    Some((record, origin, origin.route?))
                 })
                 .collect::<Vec<_>>();
-            let returns = states
-                .iter()
-                .filter(|record| record.function == "pair")
-                .map(|record| {
-                    let derivation = record.derivation.as_ref().map(|outcome| &outcome.postconditions);
-                    let sources = record.sources.iter().map(|run| &run.audit).collect::<Vec<_>>();
-                    format!("derivation={derivation:?} sources={sources:?}")
-                })
-                .collect::<Vec<_>>();
-            observations.push(format!(
-                "{label} {rules:?}: {summary} | formation={formation:?} | returns={returns:?}"
-            ));
+            let form = kept.iter().find(|form| form.function.name == "pair");
+            let summary = states.iter().find(|record| record.function == "pair");
+
+            let Some((ordinal, payload)) = selection else {
+                assert!(formation.is_empty() && form.is_none() && summary.is_none());
+                writeln!(log, "  new checker: no relation or return record").expect("CI log");
+                continue;
+            };
+            let [first, ..] = formation.as_slice() else {
+                panic!("missing formation");
+            };
+            for (record, origin, route) in &formation {
+                assert_eq!(record.site, relation::recording::Site::Ensures);
+                assert!(record.new.is_ok() && origin.result_list);
+                assert_eq!(origin.ordinal, ordinal);
+                assert_eq!(*route, first.2);
+            }
+            let (record, _, route) = first;
+            let offset = source.find("  ensures when ").expect("postcondition");
+            let selector = source[offset + "  ensures when ".len()..]
+                .split_once("):")
+                .expect("end of selector")
+                .0;
+            writeln!(
+                log,
+                "  new relation: line {} at {selector}), ordinal {ordinal}, {route:?}, {:?}",
+                source[..offset].lines().count() + 1,
+                record.new
+            )
+            .expect("CI log");
+            let summary = summary.expect("pair's state recording");
+            let clauses = &summary.derivation.as_ref().expect("derivation summary").postconditions;
+            assert_eq!(clauses.len(), 1);
+            assert!(!clauses[0].posed && clauses[0].outcomes.is_empty());
+            assert_eq!(summary.sources.len(), 2);
+            for run in &summary.sources {
+                let audit = run.audit.as_ref().expect("sources audit");
+                assert_eq!(audit.answered, 1);
+                assert!(audit.defects.is_empty() && audit.unsupported.is_empty());
+            }
+            let returned = observe_routed_return(form.expect("pair's analysis form"), ordinal, payload);
+            writeln!(log, "  return source: {returned} | standalone derivation: {clauses:?}")
+                .expect("CI log");
         }
     }
-    assert!(
-        unexpected.is_empty(),
-        "unexpected route verdicts: {}\n{}",
-        unexpected.join(", "),
-        observations.join("\n")
-    );
+}
+
+fn observe_routed_return(
+    form: &crate::semantic::kernel::state::recording::KeptForm,
+    ordinal: u32,
+    payload: i128,
+) -> String {
+    use crate::semantic::kernel::derive::Outcome;
+    use crate::semantic::kernel::sources::derivation::{TypeRanges, type_interval};
+    use crate::semantic::kernel::sources::{ExitAnswer, Slot};
+    use crate::semantic::kernel::state::facts::{Fact, Selected};
+    use crate::semantic::kernel::state::values::Node;
+    use crate::semantic::obligations::ObligationSubject;
+
+    let mut state = form.state().expect("state");
+    let stand_in = Outcome::Open { undecided: Vec::new() };
+    let sources = form
+        .sources(&mut state, &mut TypeRanges { outcome: stand_in.clone() })
+        .expect("fact sources");
+    let (index, record) = form
+        .function
+        .obligations
+        .iter()
+        .enumerate()
+        .find(|(_, record)| matches!(record.subject, ObligationSubject::Postcondition { .. }))
+        .expect("postcondition record");
+    let Slot::Exits(exits) = &sources.answers[index] else {
+        panic!("no exit slot");
+    };
+    let [ExitAnswer::Judged { point, answer }] = exits.as_slice() else {
+        panic!("expected one selected exit: {exits:?}, unanswered: {:?}", sources.unanswered);
+    };
+    let [Fact::Selection { value, selected: Selected::Tag(tag) }] = answer.goal.assuming.as_slice() else {
+        panic!("expected one variant guard: {:?}", answer.goal.assuming);
+    };
+    let Node::Construct { variant, fields, .. } = state.node(*value) else {
+        panic!("expected a constructed enum as the guard's value: {:?}", state.node(*value));
+    };
+    assert_eq!(*variant, Some(*tag));
+    assert_eq!(fields.len(), 1);
+    assert_eq!(type_interval(&state, fields[0]), Some((payload, payload)));
+    assert_eq!(answer.outcome, stand_in);
+    let node = form.form.blocks[point.block.index()].origins[point.index].node;
+    let location = form.names.nodes[node.index()].as_deref().expect("exit source text");
+    assert!(location.trim_start().starts_with("return "));
+    format!(
+        "REL-6 goal at {location:?}, record {:?}, ordinal {ordinal}, tag {tag}, payload {payload}, claim {:?}, stand-in {:?}",
+        record.rule, answer.goal.claim, answer.outcome
+    )
 }
 
 const TWO_TARGETS: &str =
