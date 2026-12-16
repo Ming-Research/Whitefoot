@@ -131,6 +131,21 @@ def oneThenTwo (ms : List (Machine SourcePt)) : Bool :=
 #guard oneThenTwo firstMachines
 #guard !oneThenTwo firstMachines.reverse
 
+-- Every successful row execution joins only at pending's point, even
+-- for an activation other than the one the scan reads.
+example (pt : SourcePt) (act : ActId) (reach : StrandReach) (before after : Store)
+    (acc events : List RowEvent) (control : Control SourcePt)
+    (ran : execRow reach (Code.rowAt firstCaseCode pt act) before acc = .ok after events control) :
+    match control with
+    | .join _ => False
+    | .joinOne _ _ => pt = { fn := "main", pos := [1, 0, 1], phase := 5 }
+    | _ => True := by
+  have covered := own_execRow_finishes reach (firstCase_rows_join_only pt act) ran
+  cases control with
+  | join _ => exact covered
+  | joinOne _ _ => simpa only [firstCase_join_scan, List.mem_singleton] using covered
+  | _ => trivial
+
 /-- The first case's code with its join moved before the root context's
 atomic statement: the statement's point joins `pending` and then goes on to
 the statement's row, and the join point WAIT-3 places only goes on. -/
