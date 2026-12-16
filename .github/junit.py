@@ -553,7 +553,7 @@ NEEDS_SAMPLE = {"scope": {"result": "success"}, "reason": {"result": "skipped"},
 
 
 def results_job_steps(text, name="Test results"):
-    """The steps, each a list of lines, of the named jobs in a workflow's text.
+    """The steps, each a list of lines, of jobs with the given name or ID.
 
     Reads only the layout the repository's workflows use (jobs at two spaces,
     their keys at four, steps at six), with no YAML library."""
@@ -568,7 +568,7 @@ def results_job_steps(text, name="Test results"):
             current.append(line)
     found = []
     for job in jobs:
-        if f"    name: {name}" not in job:
+        if f"    name: {name}" not in job and job[0] != f"  {name}:":
             continue
         steps = []
         for line in job[job.index("    steps:") + 1:]:
@@ -667,6 +667,58 @@ class Tests(unittest.TestCase):
     def test_a_passing_check_writes_an_empty_suite(self):
         self.assertEqual(job_results("static", [], False, [("success", "static")], None),
                          [suite("static")])
+
+    def test_fast_proof_uploads_its_stage_times_with_junit(self):
+        with open(os.path.join(WORKFLOWS, "fast.yml"), encoding="utf-8") as handle:
+            workflow = handle.read()
+        [proof] = results_job_steps(workflow, "proof")
+        [results] = results_job_steps(workflow, "results")
+        publishers = [step for step in proof if step[0].strip() == "- name: Write the stage seconds"]
+        self.assertEqual(len(publishers), 1, "the fast proof job must publish its stage seconds")
+        publish = step_run(publishers[0])
+        self.assertTrue(publish)
+        [upload] = [step for step in proof if "          name: junit-proof" in step]
+        self.assertIn("          path: ${{ runner.temp }}/junit", upload)
+        [merge] = [step for step in results if "          name: test-results" in step]
+        self.assertIn("          pattern: junit-*", merge)
+
+        with tempfile.TemporaryDirectory() as directory:
+            record = os.path.join(directory, "time-budget-overruns.txt")
+            output = os.path.join(directory, "junit")
+            os.mkdir(output)
+            os.mkdir(record + ".pending")
+            with open(record, "w", encoding="utf-8") as handle:
+                handle.write("  ENFORCED: proof-build-cached-wide took 558.0 s, over its 290 s linux budget\n")
+            with open(record + ".stages", "w", encoding="utf-8") as handle:
+                handle.write("proof-build-cached-wide\t558.020\t290\nproof-syntax\t1.000\t10\n")
+            xml = os.path.join(output, "proof.xml")
+            write(xml, [suite("proof")])
+            with open(xml, "rb") as handle:
+                before = handle.read()
+
+            def run():
+                return subprocess.run(["bash", "-ec", publish], capture_output=True, text=True,
+                                      env={**os.environ, "RUNNER_TEMP": directory,
+                                           "PROOF_CHECK": os.path.dirname(os.path.abspath(__file__)),
+                                           "STAGE": "success", "WHITEFOOT_TIME_BUDGET_RECORD": record})
+
+            published = run()
+            self.assertEqual(published.returncode, 0, published.stderr)
+            for kind, values in (("seconds", ("558.020", "1.000")), ("budgets", ("290", "10"))):
+                with open(os.path.join(output, "proof", f"proof.{kind}.csv"), encoding="utf-8") as handle:
+                    column = "budget" if kind == "budgets" else kind
+                    self.assertEqual(list(csv.reader(handle)), [
+                        ["command", "step", "unit", column],
+                        ["proof", "proof-build-cached-wide", "proof", values[0]],
+                        ["proof", "proof-syntax", "proof", values[1]],
+                    ])
+            with open(xml, "rb") as handle:
+                self.assertEqual(handle.read(), before)
+
+            os.unlink(record + ".stages")
+            missing = run()
+            self.assertNotEqual(missing.returncode, 0)
+            self.assertIn(record + ".stages", missing.stderr)
 
     def test_every_results_job_writes_its_xml_without_fetching_the_repository(self):
         # The job `Test results` of a workflow says how each other job ended.
