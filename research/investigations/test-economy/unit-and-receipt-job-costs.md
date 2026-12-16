@@ -520,3 +520,51 @@ misses, including those outside the four unit parts and receipts.
 Main at `b4ac07fd6` now records the runner in `machine.csv` beside
 hosted stage timings through `.github/junit.py`. Use this when present
 for both arms and retain the logs where that optional report is absent.
+
+### How to distinguish the two arms
+
+Run the focused regressions against repeated conversion, repeated
+construction and a missing completion signal separately from the timed
+pairs. In both timed arms the same regressions exercise the same
+optimized helpers directly, with isolated inputs and object storage.
+They must pass in both. In the temporary control, change only the
+following calls in the measured workloads after scope selection.
+
+| Workload | Control | Candidate |
+|---|---|---|
+| Other sites in the recorded corpus | Serial loop with the original recursive read copy and conversion on every successful alternative | Workers with the domain copied directly and one original conversion per record with any success |
+| Active module repair pairs | Serial guarded checks in table order | The same guarded checks on workers |
+| Eligible scripted runtime units | Send each source to the original clang link command | Stage one object per request from the process's table |
+| Reverse receipt walk | Check each case serially | Start consecutive single-source checks together and keep receipt access in order |
+
+Count the work in these calls separately from the regression fixtures.
+For each record with a formed original and `k` successful alternatives,
+require `k` original conversions in the control and one if `k > 0` in
+the candidate, zero otherwise. Count actual conversions and compare
+their totals with the expected counts derived from the records. Require
+the same comparisons and verdicts. For each test process compare the
+multiset of eligible requests by test, unit and ordered definitions.
+Count source inputs compiled by successful control links and successful
+object builds inside candidate initializers. Expect one per request and
+one per distinct key in that process respectively. Both reductions must
+be visible over the workload. Record the module and reverse walk paths
+actually taken and compare their ordered results. A missing or
+contradictory count or two copies of the same path invalidate the
+comparison. Keep the attempt and explain the discrepancy.
+
+### How to judge the whole receipt job
+
+Within each scope, keep the three original pairs. For each pair subtract
+the control receipt job's duration from the candidate's. Measure from
+job start through completion, including setup, cold build, tests, upload
+and cleanup. Keep the queue separate. Require the median of the three
+differences to be strictly negative in **each** scope, with matching
+receipt evidence. This tests the receipt change independently of the
+round maximum, runner total and elapsed time. Keep the existing
+whole-round criteria.
+
+Publish both durations and the difference for all six pairs, both
+medians, and phase and host data for each tie or increase. Retain slow
+passing pairs even when the processors or images differ. State what
+the measurements leave unresolved. A shorter test stage alone cannot
+establish a shorter job.
