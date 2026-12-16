@@ -181,6 +181,40 @@ private def callbackKey (name : String) : Inst :=
 private def callback (name : String) : Kernel.L3.Instance :=
   ⟨g, [.function (.decl bundleModule name) []]⟩
 
+-- A callback keeps its own actuals during substitution, even when the
+-- key forgets the function inside its nominal argument.
+private def wrapped (name : String) : Kernel.L3.Instance :=
+  ⟨g, [.function (.decl bundleModule "inner")
+    [.nominal (.program bundleModule "Tag") [.function (.decl bundleModule name) []]]]⟩
+
+example : (wrapped "a").erase = (wrapped "b").erase := rfl
+
+example (name : String) :
+    substitute (wrapped name).args (.fnParam 0) =
+      some (.function (.decl bundleModule "inner")
+        [.nominal (.program bundleModule "Tag") [.function (.decl bundleModule name) []]]) := rfl
+
+-- Two distinct call sites contribute one child, which is itself the
+-- recorded parent of the callback it invokes.
+private def repeated : Program :=
+  constructed [unitGeneric "a" [] 100,
+    unitGeneric "g" [{ name := "work", kind := "fn", fnSig := some unitSig }] 200
+      [callStmt "work" [] 205],
+    mainWith [callStmt "g" [[.fnArg (here "a") 0]] 800,
+              callStmt "g" [[.fnArg (here "a") 0]] 820]]
+
+#guard cleanModules repeated
+#guard
+  let p := repeated.typed fixtureParams l3Fixture
+  let entry : Inst := ⟨.decl bundleModule "main", [], []⟩
+  let leaf : Inst := ⟨.decl bundleModule "a", [], []⟩
+  let calls := (callsOf fixtureParams p entry).filterMap fun
+    | .inst key site => some (key, site)
+    | .op .. => none
+  calls == [(callbackKey "a", cat 800 805), (callbackKey "a", cat 820 825)] &&
+    closure fixtureParams probeFuel p entry.fn ==
+      [(entry, none), (callbackKey "a", some 0), (leaf, some 1)]
+
 #guard cleanModules sameSite
 #guard
   let p := sameSite.typed fixtureParams l3Fixture
