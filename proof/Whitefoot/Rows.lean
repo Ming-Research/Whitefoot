@@ -1489,7 +1489,7 @@ def sourceRowWith {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params
             else
               withExprs prm src act scope fuel es fun hs =>
                 match ownedAll hs with
-                | some vs => returnWith (.owned (.agg false 0 (Parts.ofList (vs.map some))))
+                | some vs => returnWith (.owned (packResults vs))
                 | none => .outside "a result list holding a reference waits for part L4"
         else resumed returnWith
       | "give_stmt", _ =>

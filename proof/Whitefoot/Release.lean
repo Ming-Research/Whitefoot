@@ -90,8 +90,8 @@ def walkF (tc : TypeCells Ty) : Nat → Ty → Owned → List ObjId
 def releaseWalk (tc : TypeCells Ty) (t : Ty) (v : Owned) : List ObjId :=
   walkF tc (v.size + 1) t v
 
-/-- The release of a call's result: one value, or a result list packed in
-ordinal order by the construct rows. -/
+/-- The release of a call's result, in the representation `packResults`
+gives for a single value or for a list of ordinals [FN-1, WAIT-3]. -/
 def resultListWalk (tc : TypeCells Ty) (types : List Ty) (v : Owned) : List ObjId :=
   match types, v with
   | [t], v => releaseWalk tc t v

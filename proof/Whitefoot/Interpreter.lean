@@ -152,7 +152,13 @@ def Store.held (s : Store) (act : ActId) (copies : List Place) : List Held :=
     | .binding a _ => if a == act && !copies.any (·.root == r) then some h else none
     | _ => none
 
-/-- The returning activation keeps its unreceived result here until its release. -/
+/-- A single result is its own value. A result list is stored together in
+ordinal order when the execution needs one place for it [FN-1]. -/
+def packResults : List Owned → Owned
+  | [v] => v
+  | vs => .agg false 0 (Parts.ofList (vs.map some))
+
+/-- The returning activation keeps its unreceived results here until their release. -/
 def discardedResultPlace (act : ActId) : Place := Place.binding act "%spawn-result"
 
 /-- The strand with its running frame at another point. -/
@@ -382,10 +388,10 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
       | [] =>
         if st.member then .stop (.stuck whyResultReleaseWork)
         else if f.act.1 = s then
-          match st.resultTo, st.resultRelease, results with
-          | none, some walk, [v] =>
+          match st.resultTo, st.resultRelease with
+          | none, some walk =>
             let p := discardedResultPlace f.act
-            match lifecycleWrite m s st.writes p (.owned v) with
+            match lifecycleWrite m s st.writes p (.owned (packResults results)) with
             | .ok m =>
               .next (m.setStrand {
                 st with
@@ -394,7 +400,7 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
                 pending := [.release p walk, .drop f.act]
               }) eff
             | .error e => .stop (.stuck e)
-          | _, _, _ => .stop (.stuck whyResultReleaseWork)
+          | _, _ => .stop (.stuck whyResultReleaseWork)
         else .stop (.stuck whyResultReleaseWork)
     else
       match callers with
