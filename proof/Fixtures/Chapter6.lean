@@ -1458,7 +1458,7 @@ def twoPoints : Program :=
     (fun d => d == .program rootMod "Point" || d == .program dataMod "Point") ==
   [.program dataMod "Point", .program rootMod "Point"]
 #guard [[.head (DeclRef.decl rootMod "Point").text 0], [.head (DeclRef.decl dataMod "Point").text 0]].all
-  (derivedTypes twoPoints rootMain "main").contains
+  (derivedTypes twoPoints rootMod rootMain "main").contains
 
 /-- `struct P<T> { x: T; }` and `struct S { p: P<S>; }`: `S` holds `P<S>`,
 which holds `S`. -/

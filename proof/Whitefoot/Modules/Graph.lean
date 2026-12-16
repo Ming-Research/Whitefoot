@@ -569,7 +569,7 @@ A name used alone either stays local or uses an alias already counted. -/
 def recordModules (p : Program) (m : ModId) (f : FileId) : List ModId :=
   let r := p.view f
   (r.aliases.filterMap fun a => (aliasHome p m a).map Prod.fst) ++
-  r.references.filterMap fun q =>
+  (r.references m).filterMap fun q =>
     match prefixModule p m f q.root q.comps.dropLast with
     | .module n => some n
     | _ => none

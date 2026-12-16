@@ -25,6 +25,20 @@ def itemDecls (items : List ItemView) : List DeclView :=
 
 def RecordView.decls (r : RecordView) : List DeclView := itemDecls r.items
 
+def ItemView.mapDecl (g : DeclView → DeclView) : ItemView → ItemView
+  | .decl d => .decl (g d)
+  | i => i
+
+def RecordView.mapDecls (r : RecordView) (g : DeclView → DeclView) : RecordView :=
+  { r with items := r.items.map (ItemView.mapDecl g) }
+
+/-- Project a shared record into the scope of its reader [MOD-8]. -/
+def RecordView.forModule (r : RecordView) (m : ModId) : RecordView :=
+  r.mapDecls fun d => { d with typing := d.typing.filter (·.1 == m) }
+
+def RecordView.usesIn (r : RecordView) (m : ModId) : List Use :=
+  r.uses ++ r.decls.flatMap fun d => (d.typingIn m).uses
+
 def RecordView.aliases (r : RecordView) : List AliasView :=
   r.items.filterMap fun
     | .aliasItem a => some a
@@ -196,9 +210,8 @@ def Callee.paths : Callee → List Path
   | .func q _ _ => [q]
   | _ => []
 
-/-- Declaration paths in the record where they are written. -/
+/-- Paths supplied by the source, independent of its typing. -/
 def DeclView.paths (d : DeclView) : List Path :=
-  d.calls.flatMap (fun c => c.callee.paths) ++
   d.writtenCalls.map (fun c => c.2.callee) ++
   d.entries.map (·.fn) ++ d.header.generics.filterMap (·.group) ++
   d.bindsTo.toList.map (·.1) ++
@@ -208,8 +221,11 @@ def DeclView.paths (d : DeclView) : List Path :=
     | _ => none) ++
   (L3.rawItems d).flatMap (fun it => it.2.1.filterMap WTok.path?)
 
-def RecordView.references (r : RecordView) : List Path :=
-  r.uses.filterMap (fun u => u.kind.path?) ++ r.decls.flatMap DeclView.paths
+def DeclView.pathsIn (d : DeclView) (m : ModId) : List Path :=
+  (d.typingIn m).calls.flatMap (fun c => c.callee.paths) ++ d.paths
+
+def RecordView.references (r : RecordView) (m : ModId) : List Path :=
+  r.uses.filterMap (fun u => u.kind.path?) ++ r.decls.flatMap (·.pathsIn m)
 
 private def Use.pathSite? (u : Use) : Option (Path × Site) :=
   u.kind.path?.map (·, u.site)
@@ -230,10 +246,10 @@ private def pathAt (uses : List (Path × Site)) (q : Path) (parent : Site) (span
 a call with type arguments has a head at offset zero of its application
 root. Other callees and group introductions carry their own path spans.
 Nested function arguments use the raw spans absent from typed templates. -/
-def DeclView.pathSites (d : DeclView) (uses : List (Path × Site) := []) : List (Path × Site) :=
+def DeclView.pathSites (d : DeclView) (m : ModId) (uses : List (Path × Site) := []) : List (Path × Site) :=
   let calls := d.writtenCalls
   let clients := d.clientNames.filterMap (fun u => u.1.pathSite?)
-  let templates := d.calls.flatMap fun c =>
+  let templates := (d.typingIn m).calls.flatMap fun c =>
     c.callee.paths.filterMap fun q =>
       if calls.any (fun w => w.2.site == c.site && w.2.callee == q) then none
       else pathAt uses q c.site none
@@ -251,11 +267,11 @@ def DeclView.pathSites (d : DeclView) (uses : List (Path × Site) := []) : List 
     (L3.rawTokens d).map (fun (_, s, q, _, _) => (q, s))
 
 /-- Keep each occurrence with its own source coordinate in either role. -/
-def RecordView.pathSites (r : RecordView) : List (Path × Site) :=
+def RecordView.pathSites (r : RecordView) (m : ModId) : List (Path × Site) :=
   let uses := r.uses.filterMap Use.pathSite?
   uses ++ r.items.flatMap fun
     | .aliasItem a => (pathAt uses a.path a.site a.pathSite).toList
-    | .decl d => d.pathSites uses
+    | .decl d => d.pathSites m uses
     | .heap _ => []
 
 end Kernel.Modules

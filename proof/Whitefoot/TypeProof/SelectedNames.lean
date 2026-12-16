@@ -20,8 +20,8 @@ structure InUnit (u : BoundUnit) (sc : NameScope) : Prop where
   decl : sc.d ∈ (sc.p.view sc.f).decls
 
 theorem InUnit.reference (v : InUnit u sc) (h : q ∈ sc.d.paths) :
-    q ∈ (sc.p.view sc.f).references :=
-  List.mem_append.mpr (Or.inr (List.mem_flatMap.mpr ⟨_, v.decl, h⟩))
+    q ∈ (sc.p.view sc.f).references sc.m :=
+  List.mem_append.mpr (Or.inr (List.mem_flatMap.mpr ⟨_, v.decl, List.mem_append_right _ h⟩))
 
 theorem InUnit.path (v : InUnit u sc) {dom : Modules.Domain} {t : Target}
     (hq : q ∈ sc.d.paths) (h : Modules.resolvePath sc.pr sc.p sc.m sc.f dom q = some t) :

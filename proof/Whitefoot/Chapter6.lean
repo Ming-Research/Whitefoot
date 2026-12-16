@@ -537,7 +537,7 @@ def moduleStaged (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModId)
   perDecl ++ bindingCycles scopes ++ cycles ++ const2 ++ fn6
 
 /-- A declaration without the view fields typing fills (`typedDecl`). -/
-def Modules.DeclView.untyped (d : DeclView) : DeclView := { d with calls := [], types := [], written := [] }
+def Modules.DeclView.untyped (d : DeclView) : DeclView := { d with typing := [] }
 
 def Modules.ItemView.untyped : Modules.ItemView → Modules.ItemView
   | .decl d => .decl d.untyped
@@ -700,7 +700,7 @@ def isWrittenType (t : TyW) : Bool :=
   | _ => false
 
 -- spec TYPE-5 60482e857a13aa07
-/-- A declaration with the view fields typing gives filled in, and the uses
+/-- The view fields typing gives a declaration in this module, and the uses
 whose owner typing gives: every type it writes, each type argument
 included; for a function, whether or not its body has statements, the calls
 its body writes, each callee with its written arguments, and the types of its
@@ -708,7 +708,7 @@ parameters, its results and every value its body evaluates, binds or releases
 (`valueTypes`); and the field selections, constructions and destructurings its
 body writes. -/
 def typedDecl (pr : Modules.Params) (l3 : L3Params) (inv : Inventory) (p : Program) (m : ModId) (f : FileId)
-    (d : DeclView) : DeclView × List Modules.Use :=
+    (d : DeclView) : Modules.DeclTyping :=
   let sc := NameScope.of pr l3 p m f d
   let nt := (typeBinders d.header.generics).length
   let written := Modules.dedup (d.writtenTypes.flatMap fun (pt, t, site) =>
@@ -720,20 +720,26 @@ def typedDecl (pr : Modules.Params) (l3 : L3Params) (inv : Inventory) (p : Progr
     let typing := typeDeclState sc inv
     let calls := d.writtenCalls.filterMap fun (i, c) =>
       (calleeView sc nt i c).map fun ce => ({ callee := ce, site := c.site } : CallView)
-    ({ d with calls, types := Modules.dedup ((valueTypes typing.2).map (·.toTyRef nt)), written }, typing.1.uses)
-  else ({ d with written }, [])
+    { calls, types := Modules.dedup ((valueTypes typing.2).map (·.toTyRef nt)), written, uses := typing.1.uses }
+  else { written }
+
+def Modules.Program.readers (p : Program) (f : FileId) : List ModId :=
+  p.unitModules.filter fun m => (p.recordsOf m).contains f
+
+/-- Every module reading the file types the original declaration in its
+own scope. Files outside the unit keep their original records. -/
+def fillDecl (pr : Modules.Params) (l3 : L3Params) (inv : Inventory) (p : Program)
+    (f : FileId) (ms : List ModId) (d : DeclView) : DeclView :=
+  { d with typing := ms.map fun m => (m, typedDecl pr l3 inv p m f d) }
+
+def typedRecord (pr : Modules.Params) (l3 : L3Params) (inv : Inventory) (p : Program)
+    (f : FileId) (r : Modules.RecordView) : Modules.RecordView :=
+  let ms := p.readers f
+  if ms.isEmpty then r else r.mapDecls (fillDecl pr l3 inv p f ms)
 
 /-- A program with every module's typing-given view fields filled in. -/
 def Modules.Program.typed (pr : Modules.Params) (l3 : L3Params) (p : Program) : Program :=
   let inv := Inventory.ofProgram pr l3 p
-  let modOf (f : FileId) : Option ModId := p.unitModules.find? fun m => (p.recordsOf m).contains f
-  { p with records := p.records.map fun (f, r) =>
-      match modOf f with
-      | some m =>
-        let typed : List (Modules.ItemView × List Modules.Use) := r.items.map fun
-          | .decl d => let (d', us) := typedDecl pr l3 inv p m f d; (.decl d', us)
-          | it => (it, [])
-        (f, { r with items := typed.map (·.1), uses := r.uses ++ typed.flatMap (·.2) })
-      | none => (f, r) }
+  { p with records := p.records.map fun (f, r) => (f, typedRecord pr l3 inv p f r) }
 
 end Kernel

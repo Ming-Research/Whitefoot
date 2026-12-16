@@ -381,27 +381,26 @@ def u64Ref : TyRef := Kernel.Ty.toTyRef 0 Kernel.Ty.u64
 
 -- The parameter's `u64` is among `keep`'s types whether or not its body has a
 -- statement.
-#guard (derivedDecl (keep [stmt (.ret [.atom (lit "unit" "" (cat 110 114))]) (cat 105 115)]) constructedFile
+#guard (derivedDecl (keep [stmt (.ret [.atom (lit "unit" "" (cat 110 114))]) (cat 105 115)]) bundleModule constructedFile
   "keep").any (·.types.contains u64Ref)
-#guard (derivedDecl (keep []) constructedFile "keep").any (·.types.contains u64Ref)
+#guard (derivedDecl (keep []) bundleModule constructedFile "keep").any (·.types.contains u64Ref)
 
 /-- `fn f() -> r: unit pure` with no statement, and a call written into its
-view. This is the one view of the fixtures that writes `calls`: it checks
-that typing replaces what a view holds with the calls the body writes. -/
+view. Typing replaces this prefilled result with the calls the body writes. -/
 def leftoverCall : Program :=
   constructed [.decl { kind := .func, name := "f", body := true, site := cat 100 101,
                        header := { results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] },
-                       calls := [{ callee := .op .other [], site := cat 102 103 }] },
+                       typing := [(bundleModule, { calls := [{ callee := .op .other [], site := cat 102 103 }] })] },
                mainWith []]
 
 -- A body with no statement writes no call.
-#guard (derivedDecl leftoverCall constructedFile "f").any (·.calls.isEmpty)
+#guard (derivedDecl leftoverCall bundleModule constructedFile "f").any (·.calls.isEmpty)
 
 -- `one();` evaluates and releases a `u64`, as `let y = one();` binds one.
 #guard (derivedDecl (typed [stmt (.letE "y" (.call (callW (here "one") (cat 805 810)))) (cat 800 811)])
-  constructedFile "main").any (·.types.contains u64Ref)
+  bundleModule constructedFile "main").any (·.types.contains u64Ref)
 #guard (derivedDecl (typed [stmt (.call (callW (here "one") (cat 805 810))) (cat 800 811)])
-  constructedFile "main").any (·.types.contains u64Ref)
+  bundleModule constructedFile "main").any (·.types.contains u64Ref)
 
 /-! ## TYPE-5: binders declared below the body's own block
 
@@ -962,7 +961,7 @@ def cond8 (p : Program) : List Kernel.Staged :=
   let p := withMain [.decl (ifaceView "J" [] (cat 10 24)), .decl i]
   cond8 p == [(Stage.semantic, Kernel.condRej "FN-3" 8 (cat 45 67) ["I", "g"]),
               (Stage.semantic, Kernel.condRej "FN-3" 8 (cat 84 95) ["I", "J"])] &&
-    i.pathSites == [(here "J", cat 94 95)]
+    i.pathSites bundleModule == [(here "J", cat 94 95)]
 
 -- A header containing only type and const parameters is admitted.
 #guard runProbe (withMain [.decl (ifaceView "I" [] (cat 30 68)

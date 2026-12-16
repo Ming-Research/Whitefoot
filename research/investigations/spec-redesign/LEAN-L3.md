@@ -1416,7 +1416,7 @@ verdict. The following comparisons failed in the Lean build.
 
 #### One implementation file in two modules
 
-In `proof/Fixtures/Views.lean`, `Shared.source` puts the implementation
+In `proof/Fixtures/ViewShared.lean`, `Shared.source` puts the implementation
 file `library/x/g.wf` in a bundle [PROG-2]. The bundle's `main` calls
 `std::x::g`. This selects the library module [MOD-10], which reads that
 same file [MOD-2]. Each module declares its own private `Hidden` [MOD-3].
@@ -1430,14 +1430,40 @@ lines 477 and 478. The library's record lacked its own `Slots<Hidden, 4>`
 and contained the bundle's instead. The build exited 1. This run used
 the statement before the external-result premise of #1272.
 
-`Program.typed` in `Whitefoot/Chapter6.lean` uses the first module
-containing the file as the scope of `typedDecl`. The instance readers
-`callsOf` and `typesOf` in `Whitefoot/Modules/Composition.lean` select
-a definition by module, but read the single set of fields in the file.
+At that revision `Program.typed` in `Whitefoot/Chapter6.lean` used the
+first module containing the file as the scope of `typedDecl`. The instance
+readers `callsOf` and `typesOf` in `Whitefoot/Modules/Composition.lean`
+selected a definition by module and read the single set of fields in the file.
 The last conjunct of `ViewOf` fixes the key of this reachable instance
 to `encoding.pack key`, so a different encoder cannot supply the missing
-record. This example checks type membership. It does not exercise a
-difference in call targets or field accessibility between the modules.
+record.
+
+[Run 49792904344](https://github.com/Ming-Research/Whitefoot/actions/runs/49792904344/job/153404800109)
+at `ef2fd6965` checked two further bodies in `Fixtures/Views.lean`.
+
+- Both scopes separately gave the expected template and written type
+  for `helper::<Hidden>()`. The library call record kept its own
+  `helper` and the site 50–68 but carried the bundle's `Hidden`.
+  The written type comparison failed too. The proof of the library
+  module verdict left an open goal containing `resolveFnsAt`, so this
+  run alone establishes no `ModulesPass` for the call example.
+- Each scope separately gave its local owner to `Hidden(x: 1_u8)` and
+  `v.x`. Both uses passed access checking with that owner. The typed
+  library record supplied the bundle owner at both sites, 56–71 and
+  82–85. MOD-5 reported that the row did not list `pkg` at each.
+  The source format and bound unit checks passed. The record failed
+  access checking before an entry verdict.
+
+The model now stores `DeclTyping` by module on the written declaration.
+The instance readers select by the definition's module, and the heap,
+access and prefix checks select by the module under judgment. The record
+retains the written uses and their spans. Erasure drops the per-module
+results as a whole. The arithmetic, operation metadata and shared-file
+examples are in `Fixtures/ViewArguments.lean`, `Fixtures/ViewMetadata.lean`
+and `Fixtures/ViewShared.lean` respectively. The original combined
+`Fixtures.Views` took 247 s in run 49788430421 and 309 s in run
+49792904344. The respective build stages exited 1 after 396.88 s and
+459.06 s against a 290 s budget. These times include failed comparisons.
 
 ### Typing under a change of entries (#1268)
 

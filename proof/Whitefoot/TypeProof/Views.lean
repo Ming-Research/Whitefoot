@@ -1,4 +1,5 @@
 import Whitefoot.TypeProof.ModuleFields
+import Whitefoot.TypeProof.ModuleReports
 import Whitefoot.TypeProof.PartsWalk
 import Whitefoot.TypeProof.Instances
 import Whitefoot.TypeProof.Typing
@@ -168,6 +169,153 @@ theorem subst_type (program : ProgramInventory inv) (ok : Applied inv t)
 
 variable {m : Modules.ModId} {f : Modules.FileId} {d : Modules.DeclView}
 
+section Projection
+open Modules (Program FileId ModId DeclView RecordView definitionOf)
+
+private def filled (pr : Params) (l3 : L3Params) (p : Program) (f : FileId) :=
+  fillDecl pr l3 (Inventory.ofProgram pr l3 p) p f (p.readers f)
+
+private theorem reader (hm : m ∈ p.unitModules) (hf : f ∈ p.recordsOf m) :
+    m ∈ p.readers f :=
+  List.mem_filter.mpr ⟨hm, List.contains_iff_mem.mpr hf⟩
+
+/-- Lookup recovers this reader's result even when another module or
+another occurrence of this module precedes it in the list. -/
+private theorem filled_in (pr : Params) (l3 : L3Params) (d : DeclView)
+    (hm : m ∈ p.unitModules) (hf : f ∈ p.recordsOf m) :
+    (filled pr l3 p f d).typingIn m = typedDecl pr l3 (Inventory.ofProgram pr l3 p) p m f d := by
+  let result := fun n => typedDecl pr l3 (Inventory.ofProgram pr l3 p) p n f d
+  have lookup (ms : List ModId) (h : m ∈ ms) :
+      (ms.map fun n => (n, result n)).lookup m = some (result m) := by
+    induction ms with
+    | nil => contradiction
+    | cons n ms ih =>
+      by_cases eq : m = n
+      · subst n
+        simp
+      · rw [List.map_cons, List.lookup_cons, beq_eq_false_iff_ne.mpr eq]
+        exact ih ((List.mem_cons.mp h).resolve_left eq)
+  exact congrArg (fun x : Option Modules.DeclTyping => x.getD {}) (lookup _ (reader hm hf))
+
+private theorem typed_view (pr : Params) (l3 : L3Params) (p : Program) (f : FileId) :
+    (p.typed pr l3).view f = typedRecord pr l3 (Inventory.ofProgram pr l3 p) p f (p.view f) := by
+  let fill := typedRecord pr l3 (Inventory.ofProgram pr l3 p) p
+  have look (rs : List (FileId × RecordView)) :
+      (rs.map fun (k, v) => (k, fill k v)).lookup f = (rs.lookup f).map (fill f) := by
+    induction rs with
+    | nil => rfl
+    | cons pair rs ih =>
+      obtain ⟨k, v⟩ := pair
+      by_cases eq : f = k
+      · subst k
+        simp
+      · simp only [List.map_cons, List.lookup_cons, beq_eq_false_iff_ne.mpr eq, ih]
+        <;> rfl
+  change ((p.records.map fun (k, v) => (k, fill k v)).lookup f).getD {} =
+    fill f ((p.records.lookup f).getD {})
+  rw [look]
+  cases p.records.lookup f with
+  | none => unfold fill typedRecord; split <;> rfl
+  | some => rfl
+
+private theorem typed_decls (pr : Params) (l3 : L3Params)
+    (hm : m ∈ p.unitModules) (hf : f ∈ p.recordsOf m) :
+    ((p.typed pr l3).view f).decls = (p.view f).decls.map (filled pr l3 p f) := by
+  rw [typed_view]
+  unfold typedRecord
+  split
+  · rename_i empty
+    have h := reader hm hf
+    rw [List.isEmpty_iff.mp empty] at h
+    contradiction
+  · simp only [RecordView.decls, RecordView.mapDecls, Modules.itemDecls, List.filterMap_map,
+      List.map_filterMap]
+    congr 1
+    funext it
+    cases it <;> rfl
+
+/-- Both searches choose the same file and declaration, including when
+there is no definition. No uniqueness of record or declaration is needed. -/
+private theorem typed_definition (pr : Params) (l3 : L3Params)
+    (selected : ∀ n name, r = .decl n name → n ∈ p.unitModules) :
+    definitionOf (p.typed pr l3) r =
+      (definitionOf p r).map fun (n, file, body) => (n, file, filled pr l3 p file body) := by
+  cases r with
+  | prel => rfl
+  | decl n name =>
+    have hn := selected n name rfl
+    have files : (p.typed pr l3).implRecords n = p.implRecords n := rfl
+    have sub : p.implRecords n ⊆ p.recordsOf n := fun _ h => (List.mem_filter.mp h).1
+    rw [definitionOf, definitionOf, files]
+    generalize p.implRecords n = fs at sub ⊢
+    induction fs with
+    | nil => rfl
+    | cons file fs ih =>
+      have hf := sub List.mem_cons_self
+      have tail := ih (fun _ h => sub (List.mem_cons_of_mem _ h))
+      let test := fun d : DeclView => d.name == name && d.kind == .func && d.body
+      have find : ((p.typed pr l3).view file).decls.find? test =
+          ((p.view file).decls.find? test).map (filled pr l3 p file) := by
+        rw [typed_decls pr l3 hn hf, List.find?_map]
+        <;> rfl
+      rw [List.findSome?_cons, List.findSome?_cons, find]
+      cases (p.view file).decls.find? test with
+      | some => rfl
+      | none => exact tail
+
+theorem typed_resolveFn (pr : Params) (l3 : L3Params) (source : SourceFormat p)
+    (m : ModId) (f : FileId) (q : Modules.Path) :
+    Modules.resolveFn pr (p.typed pr l3) m f q = Modules.resolveFn pr p m f q := by
+  rw [← ReportModules.resolveFn pr (p.typed pr l3), erase_typed pr l3 p source.unfilled]
+
+private theorem selected_body (selected : ∀ n name, r = .decl n name → n ∈ p.unitModules)
+    (found : definitionOf p r = some (m, f, d)) :
+    m ∈ p.unitModules ∧ f ∈ p.recordsOf m ∧ d.kind = .func := by
+  cases r with
+  | prel => contradiction
+  | decl n name =>
+    obtain ⟨eq, hf, _, _, hk, _⟩ := definitionRecord found
+    rw [← eq]
+    exact ⟨selected n name rfl, (List.mem_filter.mp hf).1, hk⟩
+
+/-- Project the actual record back to the written calls of its source.
+Each template is interpreted in the scope supplying that definition. -/
+theorem recorded_step {u : Modules.BoundUnit} (bound : Modules.boundUnit p = .ok u)
+    (source : SourceFormat p) (entry : Entry pr l3 p r) (reach : Reachable pr l3 p r i)
+    (step : Modules.CallStep) :
+    step ∈ Modules.callsOf pr (p.typed pr l3) (encoding.pack i) ↔
+      ∃ sc, Defined pr l3 p i.fn sc ∧ ∃ k c, (k, c) ∈ sc.d.writtenCalls ∧
+        ∃ ce, calleeView sc (typeBinders sc.d.header.generics).length k c = some ce ∧
+          Modules.stepOf pr p sc.m sc.f (encoding.pack i) ⟨ce, c.site⟩ = some step := by
+  have selected := reachable_module bound entry reach
+  unfold Modules.callsOf
+  rw [show (encoding.pack i).fn = i.fn from rfl, typed_definition pr l3 selected]
+  cases found : definitionOf p i.fn with
+  | none =>
+    constructor
+    · intro h; cases h
+    · rintro ⟨_, ⟨_, _, _, get, _⟩, _⟩
+      rw [found] at get
+      contradiction
+  | some body =>
+    obtain ⟨m, f, d⟩ := body
+    obtain ⟨hm, hf, hk⟩ := selected_body selected found
+    have same : Modules.stepOf pr (p.typed pr l3) m f (encoding.pack i) =
+        Modules.stepOf pr p m f (encoding.pack i) := by
+      funext c
+      simp only [Modules.stepOf, typed_resolveFn pr l3 source]
+    simp only [Option.map_some, filled_in pr l3 d hm hf, same,
+      typingFillsView pr l3 (Inventory.ofProgram pr l3 p) p m f d hk, List.mem_filterMap]
+    constructor
+    · rintro ⟨_, ⟨⟨k, c⟩, mem, view⟩, out⟩
+      obtain ⟨ce, h, rfl⟩ := Option.map_eq_some_iff.mp view
+      exact ⟨_, ⟨m, f, d, found, rfl⟩, k, c, mem, ce, h, out⟩
+    · rintro ⟨_, ⟨_, _, _, get, rfl⟩, k, c, mem, ce, h, out⟩
+      cases Option.some.inj (get.symm.trans found)
+      exact ⟨_, ⟨(k, c), mem, Option.map_eq_some_iff.mpr ⟨ce, h, rfl⟩⟩, out⟩
+
+end Projection
+
 /-- The prefix offset counts type binders, even when one introduction
 expands to both type and function positions. -/
 theorem binder_counts (source : SourceFormat p) (mem : d ∈ (p.view f).decls)
@@ -207,7 +355,7 @@ theorem filled_types (program : ProgramInventory (Inventory.ofProgram pr l3 p))
     (types : ScopeTypes (NameScope.of pr l3 p m f d) (Inventory.ofProgram pr l3 p))
     (kinds : i.args.map Argument.kind = header (NameScope.of pr l3 p m f d))
     (ref : TyRef) :
-    ref ∈ (typedDecl pr l3 (Inventory.ofProgram pr l3 p) p m f d).1.types.map
+    ref ∈ (typedDecl pr l3 (Inventory.ofProgram pr l3 p) p m f d).types.map
         (substTy (encoding.pack i).tys) ↔
       ∃ t, TypeRoot pr l3 p i t ∧ ref = t.toTyRef 0 := by
   have info : d ∈ (p.view f).decls ∧ d.kind = .func := by
@@ -236,6 +384,32 @@ theorem filled_types (program : ProgramInventory (Inventory.ofProgram pr l3 p))
   · rintro ⟨t, root, rfl⟩
     obtain ⟨w, val, rfl⟩ := (typeRoot_iff found).mp root
     exact ⟨_, ⟨w, (valueType_iff cx w).mp val, rfl⟩, subst w val⟩
+
+/-- The type membership clause of ViewOf. A prelude or pending function
+has neither value roots nor a body supplying type records. -/
+theorem recorded_types {u : Modules.BoundUnit} (bound : Modules.boundUnit p = .ok u)
+    (entry : Entry pr l3 p r) (reach : Reachable pr l3 p r i)
+    (program : ProgramInventory (Inventory.ofProgram pr l3 p)) (source : SourceFormat p)
+    (types : ∀ sc, Defined pr l3 p i.fn sc → ScopeTypes sc (Inventory.ofProgram pr l3 p))
+    (kinds : ∀ sc, Defined pr l3 p i.fn sc → i.args.map Argument.kind = header sc) (ref : TyRef) :
+    ref ∈ Modules.typesOf (p.typed pr l3) (encoding.pack i) ↔
+      ∃ t, TypeRoot pr l3 p i t ∧ ref = t.toTyRef 0 := by
+  have selected := reachable_module bound entry reach
+  unfold Modules.typesOf
+  rw [show (encoding.pack i).fn = i.fn from rfl, typed_definition pr l3 selected]
+  cases found : Modules.definitionOf p i.fn with
+  | none =>
+    constructor
+    · intro h; cases h
+    · rintro ⟨_, ⟨_, _, ⟨_, _, _, get, _⟩, _⟩, _⟩
+      rw [found] at get
+      contradiction
+  | some body =>
+    obtain ⟨m, f, d⟩ := body
+    have defn : Defined pr l3 p i.fn (NameScope.of pr l3 p m f d) := ⟨m, f, d, found, rfl⟩
+    obtain ⟨hm, hf, _⟩ := selected_body selected found
+    simp only [Option.map_some, filled_in pr l3 d hm hf]
+    exact filled_types program source found (types _ defn) (kinds _ defn) ref
 
 /-! ## Complete substitutions
 

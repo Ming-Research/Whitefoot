@@ -36,7 +36,7 @@ def deepLayout : Program :=
   wipeProgram (wipeDef payload)
 
 -- The closure has ended at three. The fifth part is the first on the heap.
-#guard (derivedTypes deepLayout rootMain "wipe").contains deep
+#guard (derivedTypes deepLayout rootMod rootMain "wipe").contains deep
 #guard closureEnds fixtureParams 3 (deepLayout.typed fixtureParams l3Fixture) (.decl rootMod "main")
 #guard holdsHeap fixtureParams 3 deep == none
 #guard runProbeAt 3 deepLayout == .unfinished

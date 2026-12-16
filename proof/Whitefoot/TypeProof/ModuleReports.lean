@@ -9,7 +9,7 @@ When the input contains only source data, these are the original records. -/
 namespace Kernel
 namespace L3
 
-open Modules (ModId FileId BoundUnit ModuleJudgment Select ItemView RecordView)
+open Modules (ModId FileId BoundUnit ModuleJudgment Select RecordView)
 
 variable {pr : Modules.Params} {l3 : L3Params} {sel : Select} {q : Modules.Program} {u : BoundUnit}
 
@@ -131,55 +131,26 @@ private theorem erasedReports (selects : Modules.SelectsByContent sel)
 
 /-! ## Recovering the source -/
 
-private def fill (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) (f : FileId) :
-    ItemView → ItemView × List Modules.Use := fun
-  | .decl d =>
-    let (d', us) := typedDecl pr l3 (Inventory.ofProgram pr l3 p) p m f d
-    (.decl d', us)
-  | it => (it, [])
+private theorem record (pr : Modules.Params) (l3 : L3Params) (inv : Inventory)
+    (p : Modules.Program) (f : FileId) (r : RecordView) :
+    (typedRecord pr l3 inv p f r).untyped = r.untyped := by
+  unfold typedRecord
+  split
+  · rfl
+  · simp only [RecordView.untyped, RecordView.mapDecls, List.map_map]
+    congr 1
+    apply List.map_congr_left
+    intro i _
+    cases i <;> rfl
 
-private theorem filled (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) (f : FileId)
-    (i : ItemView) :
-    (fill pr l3 p m f i).1.untyped = i.untyped ∧
-      ∀ u ∈ (fill pr l3 p m f i).2, u.kind.path? = none := by
-  cases i with
-  | aliasItem | heap => exact ⟨rfl, fun _ h => nomatch h⟩
-  | decl d =>
-    simp only [fill, typedDecl]
-    split
-    · exact ⟨rfl, (TypingState.declarationOutputs _ _).2⟩
-    · exact ⟨rfl, fun _ h => nomatch h⟩
-
-private theorem record (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) (f : FileId)
-    (r : RecordView) :
-    let items := r.items.map (fill pr l3 p m f)
-    ({ r with items := items.map (·.1), uses := r.uses ++ items.flatMap (·.2) } : RecordView).untyped =
-      r.untyped := by
-  have items : ((r.items.map (fill pr l3 p m f)).map (·.1)).map ItemView.untyped =
-      r.items.map ItemView.untyped := by
-    rw [List.map_map, List.map_map]
-    exact List.map_congr_left fun i _ => (filled pr l3 p m f i).1
-  have uses : (((r.items.map (fill pr l3 p m f)).flatMap (·.2)).filter
-      fun u => u.kind.path?.isSome) = [] := by
-    apply List.filter_eq_nil_iff.mpr
-    intro u hu
-    obtain ⟨x, hx, hu⟩ := List.mem_flatMap.mp hu
-    obtain ⟨i, _, rfl⟩ := List.mem_map.mp hx
-    simp [(filled pr l3 p m f i).2 u hu]
-  simp only [RecordView.untyped, items, List.filter_append, uses, List.append_nil]
-
-private theorem roundTrip (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program)
+theorem erase_typed (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program)
     (h : p.untyped.records = p.records) : (p.typed pr l3).untyped = p := by
   have same : (p.typed pr l3).untyped.records = p.untyped.records := by
     simp only [Modules.Program.untyped, Modules.Program.typed]
     rw [List.map_map]
     apply List.map_congr_left
     rintro ⟨f, r⟩ _
-    dsimp only [Function.comp_apply]
-    split
-    · rename_i m _
-      exact congrArg (fun t => (f, t)) (record pr l3 p m f r)
-    · rfl
+    exact congrArg (fun t => (f, t)) (record pr l3 (Inventory.ofProgram pr l3 p) p f r)
   have e : (p.typed pr l3).untyped = { p with records := (p.typed pr l3).untyped.records } := rfl
   rw [e, same, h]
 
@@ -188,7 +159,7 @@ end L3
 theorem moduleReportSources : ModuleReportSources := by
   intro pr l3 sel p u passed
   have reports := L3.erasedReports passed.raw.selects passed.raw.bound passed.raw.verdict
-  rw [L3.roundTrip pr l3 p passed.source.unfilled] at reports
+  rw [L3.erase_typed pr l3 p passed.source.unfilled] at reports
   exact reports
 
 end Kernel

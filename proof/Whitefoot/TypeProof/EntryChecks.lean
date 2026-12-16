@@ -42,7 +42,11 @@ theorem resolveFnEq (pr : Params) (m : ModId) (f : FileId) (q : Modules.Path) :
 
 theorem callsOfEq (pr : Params) (i : Inst) :
     Modules.callsOf pr (withEntries p es) i = Modules.callsOf pr p i := by
-  simp only [Modules.callsOf, definitionOfEq, resolveFnEq]
+  have step (m : ModId) (f : FileId) :
+      Modules.stepOf pr (withEntries p es) m f i = Modules.stepOf pr p m f i := by
+    funext c
+    simp only [Modules.stepOf, resolveFnEq]
+  simp only [Modules.callsOf, definitionOfEq, step]
 
 theorem succsOfEq (pr : Params) (i : Inst) :
     Modules.succsOf pr (withEntries p es) i = Modules.succsOf pr p i := by

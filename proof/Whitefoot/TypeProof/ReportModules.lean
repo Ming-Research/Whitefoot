@@ -44,13 +44,11 @@ private theorem aliases (r : RecordView) : r.untyped.aliases = r.aliases := by
 
 /-- Only the initial call templates can disappear. The calls, signatures,
 bindings and raw arguments written in the declaration remain. -/
-private theorem declPaths (d : DeclView) : d.untyped.paths ⊆ d.paths := by
-  simp only [DeclView.paths, List.append_assoc]
+private theorem declPaths (d : DeclView) : d.untyped.pathsIn m ⊆ d.pathsIn m := by
   intro a ha
-  apply List.mem_append_right
-  exact ha
+  exact List.mem_append_right _ (show a ∈ d.paths from ha)
 
-private theorem references (r : RecordView) : r.untyped.references ⊆ r.references := by
+private theorem references (r : RecordView) : r.untyped.references m ⊆ r.references m := by
   simp only [RecordView.references, decls]
   intro a ha
   rcases List.mem_append.mp ha with use | item
@@ -58,7 +56,7 @@ private theorem references (r : RecordView) : r.untyped.references ⊆ r.referen
     exact List.mem_append_left _ (List.mem_filterMap.mpr ⟨u, (List.mem_filter.mp hu).1, eq⟩)
   · obtain ⟨d, hd, h⟩ := List.mem_flatMap.mp item
     obtain ⟨src, hsrc, rfl⟩ := List.mem_map.mp hd
-    exact List.mem_append_right _ (List.mem_flatMap.mpr ⟨src, hsrc, declPaths src h⟩)
+    exact List.mem_append_right _ (List.mem_flatMap.mpr ⟨src, hsrc, declPaths (m := m) src h⟩)
 
 private theorem home (p : Modules.Program) (n : ModId) (a : AliasView) :
     Modules.aliasHome p.untyped n a = Modules.aliasHome p n a := rfl
@@ -82,7 +80,7 @@ private theorem recordModules (p : Modules.Program) (m : ModId) (f : FileId) :
   rcases List.mem_append.mp hn with halias | href
   · exact List.mem_append_left _ halias
   · obtain ⟨a, ha, eq⟩ := List.mem_filterMap.mp href
-    exact List.mem_append_right _ (List.mem_filterMap.mpr ⟨a, references _ ha, eq⟩)
+    exact List.mem_append_right _ (List.mem_filterMap.mpr ⟨a, references (m := m) _ ha, eq⟩)
 
 private theorem names (p : Modules.Program) (rs : List FileId) :
     Modules.bundleSeeds p.untyped rs ⊆ Modules.bundleSeeds p rs := by
@@ -262,6 +260,54 @@ private theorem target (p : Modules.Program) (n : ModId) (f : FileId) (a : Alias
         simp only [Option.map_some, Option.map_none, DeclView.untyped] <;>
         repeat' first | rfl | split
 
+private theorem name (pr : Modules.Params) (p : Modules.Program) (n : ModId) (f : FileId)
+    (dom : Domain) (s : String) :
+    Modules.resolveName pr p.untyped n f dom s =
+      (Modules.resolveName pr p n f dom s).map eraseTarget := by
+  have find :
+      (Modules.visibleDecls p.untyped n f).find? (fun d => d.name == s && d.kind.domain == dom) =
+        ((Modules.visibleDecls p n f).find? (fun d => d.name == s && d.kind.domain == dom)).map
+          DeclView.untyped := by
+    rw [visible, List.find?_map]
+    <;> rfl
+  simp only [Modules.resolveName, view, aliases, target, find]
+  split
+  · rename_i a _
+    cases Modules.aliasTarget p n f a with
+    | target t =>
+      simp only [eraseAlias, domains]
+      split <;> rfl
+    | fails | notNameable => rfl
+  · cases (Modules.visibleDecls p n f).find? (fun d => d.name == s && d.kind.domain == dom) with
+    | some => rfl
+    | none => simp only [Option.map_none]; split <;> rfl
+
+private theorem resolved (pr : Modules.Params) (p : Modules.Program) (n : ModId) (f : FileId)
+    (dom : Domain) (a : Modules.Path) :
+    Modules.resolvePath pr p.untyped n f dom a =
+      (Modules.resolvePath pr p n f dom a).map eraseTarget := by
+  simp only [Modules.resolvePath, name, prefixEq, lookup,
+    show ∀ b, p.untyped.mayName n b = p.mayName n b from fun _ => rfl]
+  split
+  · rfl
+  split
+  · split
+    · simp only [Option.map_map]
+      <;> rfl
+    · rfl
+  · rfl
+
+/-- Resolving a direct call reads only written declarations and aliases.
+In particular a path never needs the callee's own typing results. -/
+theorem resolveFn (pr : Modules.Params) (p : Modules.Program) (n : ModId) (f : FileId)
+    (a : Modules.Path) :
+    Modules.resolveFn pr p.untyped n f a = Modules.resolveFn pr p n f a := by
+  unfold Modules.resolveFn
+  rw [resolved]
+  cases Modules.resolvePath pr p n f .callable a with
+  | none => rfl
+  | some t => cases t <;> rfl
+
 private theorem collision (pr : Modules.Params) (p : Modules.Program) (n : ModId) (f : FileId)
     (earlier : List AliasView) (a : AliasView) (t : Modules.Target) :
     Modules.aliasCollision pr p.untyped n f earlier a (eraseTarget t) =
@@ -305,8 +351,18 @@ private theorem path (p : Modules.Program) (n : ModId) (f : FileId) (dom : Domai
   · rename_i dst _
     cases Modules.lookupIn p n f dst (a.comps.getLast?.getD "") dom <;> rfl
 
+private theorem erasedUses (r : RecordView) :
+    r.untyped.usesIn m = r.uses.filter (fun u => u.kind.path?.isSome) := by
+  have empty : (r.untyped.decls.flatMap fun d => (d.typingIn m).uses) = [] := by
+    rw [decls, List.flatMap_eq_nil_iff]
+    intro d hd
+    obtain ⟨_, _, rfl⟩ := List.mem_map.mp hd
+    rfl
+  rw [RecordView.usesIn, empty, List.append_nil]
+  <;> rfl
+
 theorem mod5 (clean : Modules.mod5 q m = []) : Modules.mod5 q.untyped m = [] := by
-  simp only [Modules.mod5, records, view, aliases, List.flatMap_eq_nil_iff,
+  simp only [Modules.mod5, records, view, aliases, erasedUses, List.flatMap_eq_nil_iff,
     List.append_eq_nil_iff, List.filterMap_eq_nil_iff] at clean ⊢
   intro f hf
   obtain ⟨ha, hu⟩ := clean f hf
@@ -317,7 +373,7 @@ theorem mod5 (clean : Modules.mod5 q m = []) : Modules.mod5 q.untyped m = [] := 
     cases eq : Modules.aliasTarget q m f a <;> simp only [eq, eraseAlias] at ha ⊢ <;> assumption
   · intro u h
     obtain ⟨mem, keep⟩ := List.mem_filter.mp h
-    specialize hu u mem
+    specialize hu u (List.mem_append_left _ mem)
     unfold Modules.mod5Use at hu ⊢
     cases eq : u.kind <;> simp [eq, Modules.UseKind.path?, path] at keep hu ⊢
     exact hu
@@ -337,13 +393,13 @@ private theorem filteredUses {α : Type} (us : List Modules.Use) (site : Modules
     | some a => simp [List.filterMap_cons, h, ih]
 
 private theorem declSites (d : DeclView) (uses : List (Modules.Path × Modules.Site)) :
-    d.untyped.pathSites uses ⊆ d.pathSites uses := by
+    d.untyped.pathSites m uses ⊆ d.pathSites m uses := by
   simp only [DeclView.pathSites, List.append_assoc]
   intro a ha
   apply List.mem_append_right
   exact ha
 
-private theorem sites (r : RecordView) : r.untyped.pathSites ⊆ r.pathSites := by
+private theorem sites (r : RecordView) : r.untyped.pathSites m ⊆ r.pathSites m := by
   simp only [RecordView.pathSites, RecordView.untyped]
   rw [filteredUses]
   · intro a ha
@@ -354,7 +410,7 @@ private theorem sites (r : RecordView) : r.untyped.pathSites ⊆ r.pathSites := 
     apply List.mem_append_right
     refine List.mem_flatMap.mpr ⟨j, hj, ?_⟩
     cases j with
-    | decl d => exact declSites d _ h
+    | decl d => exact declSites (m := m) d _ h
     | aliasItem | heap => exact h
   · intro u hu
     change u.kind.path?.map (·, u.site) = none
@@ -394,17 +450,17 @@ theorem mod10 (clean : Modules.mod10StdPrefix q m = []) : Modules.mod10StdPrefix
   simp only [records, view, List.flatMap_eq_nil_iff, List.map_eq_nil_iff, dedupEmpty,
     List.filter_eq_nil_iff] at clean ⊢
   intro f hf a ha
-  exact clean f hf a (sites _ ha)
+  exact clean f hf a (sites (m := m) _ ha)
 
 theorem checkedPaths (access : Modules.mod5 q m = []) (prefixes : Modules.mod10StdPrefix q m = []) :
     ∀ f ∈ q.recordsOf m, ∀ u ∈ (q.view f).uses, ∀ dom a, u.kind = .path dom a →
       Modules.mod5Path q m f dom a u.site = none ∧ (a.root = .std → m.pkg ≠ q.stdRoot) := by
   intro f hf u hu dom a ha
   have ok := List.filterMap_eq_nil_iff.mp
-    (List.append_eq_nil_iff.mp (List.flatMap_eq_nil_iff.mp access f hf)).2 u hu
+    (List.append_eq_nil_iff.mp (List.flatMap_eq_nil_iff.mp access f hf)).2 u (List.mem_append_left _ hu)
   refine ⟨by simpa only [Modules.mod5Use, ha] using ok, ?_⟩
   intro std lib
-  have present : (a, u.site) ∈ (q.view f).pathSites := by
+  have present : (a, u.site) ∈ (q.view f).pathSites m := by
     unfold RecordView.pathSites
     apply List.mem_append_left
     refine List.mem_filterMap.mpr ⟨u, hu, ?_⟩
@@ -412,7 +468,7 @@ theorem checkedPaths (access : Modules.mod5 q m = []) (prefixes : Modules.mod10S
     simp only [ha, Modules.UseKind.path?, Option.map_some]
   simp only [Modules.mod10StdPrefix, lib, show (q.stdRoot != q.stdRoot) = false by simp,
     Bool.false_eq_true, ↓reduceIte, List.flatMap_eq_nil_iff, List.map_eq_nil_iff, dedupEmpty] at prefixes
-  have bad : (a, u.site) ∈ (q.view f).pathSites.filter (·.1.root == .std) :=
+  have bad : (a, u.site) ∈ ((q.view f).pathSites m).filter (·.1.root == .std) :=
     List.mem_filter.mpr ⟨present, by change (a.root == .std) = true; rw [std]; rfl⟩
   rw [prefixes f hf] at bad
   contradiction

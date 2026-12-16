@@ -61,6 +61,9 @@ import Fixtures.Chapter6
 import Fixtures.ConstSources
 import Fixtures.Chapter6Testing
 import Fixtures.Views
+import Fixtures.ViewArguments
+import Fixtures.ViewMetadata
+import Fixtures.ViewShared
 import Fixtures.VerdictInputs
 import Fixtures.TypeInterface
 import Fixtures.EntryChecks

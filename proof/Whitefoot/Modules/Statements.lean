@@ -51,7 +51,8 @@ def stdPart (p : Program) : StdPart :=
     dirs := p.host.dirs.filter below,
     files := p.host.files.filter (fun f => below f.1),
     links := p.host.links.filter (fun l => below l.1),
-    records := p.records.filter (fun r => below r.1.1) }
+    records := (p.records.filter (fun r => below r.1.1)).map fun (f, r) =>
+      (f, r.forModule ⟨p.stdRoot, f.1.drop p.stdRoot.length⟩) }
 
 /-- A judgment of a standard library module reads only the standard
 library, in a program whose own root is another directory. -/
@@ -240,7 +241,7 @@ def ClosedWorld : Prop :=
   ∀ (pr : Params) (p : Program) (u : BoundUnit) (m : ModId) (f : FileId),
     boundUnit p = .ok u → m ∈ u.modules → f ∈ p.recordsOf m →
     (∀ a ∈ (p.view f).aliases, ∀ t, aliasTarget p m f a = .target t → t.inUnit u.modules) ∧
-    (∀ dom (q : Path) (t : Target), (q.root = Root.here ∨ q ∈ (p.view f).references) →
+    (∀ dom (q : Path) (t : Target), (q.root = Root.here ∨ q ∈ (p.view f).references m) →
       resolvePath pr p m f dom q = some t → t.inUnit u.modules)
 
 /-- Two graph records alike but for the order of each row's dependencies. -/

@@ -92,9 +92,10 @@ storage is on the heap, so it stays available. -/
 def prog5 (pr : Params) (p : Program) (m : ModId) : List Rejection :=
   if !p.heapFree m then []
   else (p.recordsOf m).flatMap fun f => (p.view f).decls.flatMap fun d =>
-    (d.written.filterMap fun ts =>
+    let result := d.typingIn m
+    (result.written.filterMap fun ts =>
       if pr.ownStorageOnHeap ts.1 then some (rej "PROG-5" ts.2 [tyText ts.1]) else none) ++
-    d.calls.filterMap fun c =>
+    result.calls.filterMap fun c =>
       match c.callee with
       | .op k t => if heapAllocating pr k t then some (rej "PROG-5" c.site [tyText t]) else none
       | _ => none
@@ -178,8 +179,8 @@ structure ScopeView where
 
 def ScopeView.of (scope : Program → ModId → List ModId) (p : Program) (m : ModId) : ScopeView :=
   { main := p.main, stdRoot := p.stdRoot, host := p.host, graphs := p.graphs,
-    records := (p.recordsOf m).map (fun f => (f, p.records.lookup f)),
-    interfaces := (scope p m).map (fun n => (n, p.records.lookup n.interfaceFile)) }
+    records := (p.recordsOf m).map (fun f => (f, (p.records.lookup f).map (·.forModule m))),
+    interfaces := (scope p m).map (fun n => (n, (p.records.lookup n.interfaceFile).map (·.forModule n))) }
 
 /-- A judgment reads only a scope's view: two programs with one view of a
 module give it the same rejections, up to their order. -/
@@ -306,6 +307,16 @@ including when two bindings have separately written the same actual. -/
 def fnActuals (i : Inst) (args : List FnArg) : List Inst :=
   (fnActualsWith i (ShareCommon.shareCommon' args)).run' []
 
+/-- Instantiate one call template in the scope of its definition. -/
+def stepOf (pr : Params) (p : Program) (m : ModId) (f : FileId) (i : Inst) (c : CallView) :
+    Option CallStep :=
+  match c.callee with
+  | .formal k => (i.fns[k]?).map fun a => .inst a c.site
+  | .func q tys fns =>
+    (resolveFn pr p m f q).map fun r =>
+      .inst ⟨r, tys.map (substTy i.tys), fnActuals i fns⟩ c.site
+  | .op k t => some (.op k t c.site)
+
 -- spec MOD-17 2665853b0618d6fb
 /-- What an instance's checked body calls, in every branch: each call of a
 function as the concrete instance the call selects [FN-2], its type
@@ -316,21 +327,14 @@ operation. An erased proof annotation writes no call. -/
 def callsOf (pr : Params) (p : Program) (i : Inst) : List CallStep :=
   match definitionOf p i.fn with
   | none => []
-  | some (n, f, d) =>
-    d.calls.filterMap fun c =>
-      match c.callee with
-      | .formal k => (i.fns[k]?).map fun a => .inst a c.site
-      | .func q tys fns =>
-        (resolveFn pr p n f q).map fun r =>
-          .inst ⟨r, tys.map (substTy i.tys), fnActuals i fns⟩ c.site
-      | .op k t => some (.op k t c.site)
+  | some (n, f, d) => (d.typingIn n).calls.filterMap (stepOf pr p n f i)
 
 /-- The concrete types of an instance's parameters, results and the values
 its body evaluates, binds or releases. -/
 def typesOf (p : Program) (i : Inst) : List TyRef :=
   match definitionOf p i.fn with
   | none => []
-  | some (_, _, d) => d.types.map (substTy i.tys)
+  | some (n, _, d) => (d.typingIn n).types.map (substTy i.tys)
 
 -- spec MOD-17 c7f3b04a8b413f4c
 /-- An instance uses the heap on its own when its body calls a
