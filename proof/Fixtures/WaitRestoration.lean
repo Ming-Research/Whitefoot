@@ -356,6 +356,59 @@ theorem releasedPlaceCannotKeepDuty (view : Judgment Probe.Pt)
     rw [scopeReleaseIsPending.1, scopeReleaseIsPending.2.2] at same
     cases same
 
+private def childTotal : Place := .binding ([0], 1) "total"
+
+private def retargetedCell (store : Store) : Place :=
+  if (store.get? childTotal).isSome then total else cell
+
+private def retargeting : Interpretation SourcePt where
+  place := fun store _ p => if p = cell then retargetedCell store else p
+  stateType := fun _ => some "Watched"
+  guardArguments := fun _ _ _ => []
+
+private def relayChildStep : Option (Machine SourcePt) :=
+  stepAt relayCode firstCaseEnv.unordered (machineAfter relayCode 6) (.strand [0])
+
+/-- The child binds its own arguments on entry to `consume`. An interpretation
+that selects the parent's place from that binding switches between objects. -/
+private theorem childStepRetargetsCell :
+    (machineAfter relayCode 6).store.get? (retargetedCell (machineAfter relayCode 6).store) =
+      some (.owned (.handle ([], 0))) ∧
+    relayChildStep.map (fun m => m.store.get? (retargetedCell m.store)) =
+      some (some (.owned (.handle ([], 1)))) := by
+  decide +kernel
+
+theorem otherStrandCannotRetargetDuty (view : Judgment SourcePt)
+    (owes : ∀ pt, pt.fn = "run" → rootDuty ∈ view.owing pt) :
+    ¬ ModelAgreement relayCode view retargeting := by
+  intro agreement
+  let before := machineAfter relayCode 6
+  have isStep : relayChildStep.isSome = true := by decide +kernel
+  obtain ⟨after, step⟩ := Option.isSome_iff_exists.mp isStep
+  have childMoved : after.store.get? (retargetedCell after.store) = some (.owned (.handle ([], 1))) := by
+    have changed := childStepRetargetsCell.2
+    rw [step] at changed
+    exact Option.some.inj changed
+  have running : (before.strands.any fun st =>
+      ((st.id == []) && (st.completed == false)) && st.frames.head?.any (fun f => f.point.fn == "run")) = true := by
+    decide +kernel
+  obtain ⟨st, member, observed⟩ := List.any_eq_true.mp running
+  simp only [Bool.and_eq_true, beq_iff_eq] at observed
+  obtain ⟨⟨root, live⟩, inRun⟩ := observed
+  have other : StepSource.strand [0] ≠ .strand st.id := by rw [root] <;> decide
+  cases head : st.frames.head? with
+  | none => simp [head] at inRun
+  | some f =>
+    have runName : f.point.fn = "run" := by simpa [head] using inRun
+    have atHead : f ∈ st.frames.head? := by rw [head] <;> rfl
+    have kept := agreement.interleavedStable firstCaseEnv before after (.strand [0])
+      (reaches_firstSteps relayCode firstCaseEnv.unordered 6 (Machine.start relayCode))
+      step st member live other f atHead rootDuty (owes f.point runName)
+    have same := kept.2
+    change before.store.get? (retargetedCell before.store) = after.store.get? (retargetedCell after.store) at same
+    rw [childStepRetargetsCell.1, childMoved] at same
+    cases same
+
 #standard_axioms_only Probe.WaitRestoration.firstCase_rows Probe.WaitRestoration.firstCase_obligations
   Probe.WaitRestoration.earlyJoin_rows Probe.WaitRestoration.skippedRestoreRefused
   Probe.WaitRestoration.relay_rows Probe.WaitRestoration.relay_obligations
@@ -364,6 +417,6 @@ theorem releasedPlaceCannotKeepDuty (view : Judgment Probe.Pt)
   Probe.WaitRestoration.otherObjectRefused Probe.WaitRestoration.unsupportedGuards
   Probe.WaitRestoration.waitingOverlapRefused Probe.WaitRestoration.tailKeepsWaitSignature
   Probe.WaitRestoration.freshDutyCanMoveAtReturn Probe.WaitRestoration.scopeReleaseIsPending
-  Probe.WaitRestoration.releasedPlaceCannotKeepDuty
+  Probe.WaitRestoration.releasedPlaceCannotKeepDuty Probe.WaitRestoration.otherStrandCannotRetargetDuty
 
 end Probe.WaitRestoration
