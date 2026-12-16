@@ -19,7 +19,8 @@ private def Same (x y : NameScope) := inScope [] x = inScope [] y
 namespace Same
 variable {x y : NameScope}
 
-private theorem decl (h : Same x y) : x.d = y.d := congrArg NameScope.d h
+private theorem decl (h : Same x y) : x.d = y.d :=
+  congrArg NameScope.d (show inScope [] x = inScope [] y from h)
 
 private theorem keeps {α : Type} (h : Same x y) (f : NameScope → α)
     (e : ∀ sc, f (inScope [] sc) = f sc) : f x = f y :=
@@ -129,14 +130,14 @@ private theorem boundaryEq (r : DeclRef) :
     boundaryScope pr l3 (withEntries p []) r = (boundaryScope pr l3 p r).map (inScope []) := by
   cases r with
   | prel => rfl
-  | decl => exact inventoryScopeEq ..
+  | decl => simp only [boundaryScope, inventoryScopeEq]
 
 private theorem calleeEq (sc : NameScope) (pt : Point) (c : CallW) :
     callee (inScope [] sc) pt c = callee sc pt c := by
   -- Resolution consults the scope alone. The inventory enters later in typing.
   have independent (inv inv' : Inventory) :
       resolveCallee (TCtx.of sc inv) pt c = resolveCallee (TCtx.of sc inv') pt c := by
-    simp only [resolveCallee, TCtx.of]
+    simp only [resolveCallee, TCtx.of, ↓boolBranch]
   unfold callee
   dsimp only
   rw [resolveAtEq, independent _ (Inventory.ofProgram sc.pr sc.l3 sc.p)]
@@ -168,8 +169,7 @@ private theorem constantsEq (sc : NameScope) :
   rw [List.map_filterMap]
   congr 1
   funext pl
-  simp only [lookupEq, scProgram, show (inScope [] sc).pr = sc.pr from rfl, inventoryScopeEq,
-    Function.comp_def]
+  simp only [lookupEq, scProgram, scL3, show (inScope [] sc).pr = sc.pr from rfl, inventoryScopeEq]
   split <;> simp only [Option.map_map, Function.comp_def, Option.map_none]
 
 include hr
@@ -195,7 +195,7 @@ private theorem edgesEq (i : Instance) :
 
 private theorem constantsReadEq (sc : NameScope) :
     constantsRead read (inScope [] sc) = constantsRead read sc := by
-  simp only [constantsRead, constantsEq, List.flatMap_map, Function.comp_def, itemsEq hr, scDecl]
+  simp only [constantsRead, constantsEq, List.flatMap_map, itemsEq hr, scDecl]
 
 private theorem signatureEq (sc : NameScope) : signature read (inScope [] sc) = signature read sc := by
   simp only [signature, membersEq hr, scDecl]
@@ -221,13 +221,12 @@ private theorem demandsEq (hu : (withEntries p []).unitModules = p.unitModules) 
   rw [hn, List.map_filterMap]
   congr 1
   funext x
-  dsimp only [Function.comp_def]
   split <;> rfl
 
 private theorem directEq (hu : (withEntries p []).unitModules = p.unitModules) (i : Instance) :
     direct read pr l3 (withEntries p []) i =
       (direct read pr l3 p i).map (NominalDemand.inProgram (withEntries p [])) := by
-  simp only [direct, sourcesEq hr, demandsEq pr l3 p hu, List.map_flatMap, Function.comp_def]
+  simp only [direct, sourcesEq hr, demandsEq pr l3 p hu, List.map_flatMap]
 
 private theorem fieldsEq (hu : (withEntries p []).unitModules = p.unitModules)
     (parent : NominalDemand) (hp : parent.scope.p = p) :
@@ -237,7 +236,7 @@ private theorem fieldsEq (hu : (withEntries p []).unitModules = p.unitModules)
     simp only [NominalDemand.inProgram, inScope, hp]
   simp only [fields, eq, usesEq hr, scProgram, hp, scL3,
     show (inScope [] parent.scope).pr = parent.scope.pr from rfl,
-    demandsEq _ _ p hu, List.map_flatMap, Function.comp_def]
+    demandsEq _ _ p hu, List.map_flatMap]
   rfl
 
 /-! ## From a mapped list back to the original witnesses -/
@@ -255,8 +254,8 @@ private theorem roundTrip (q : Modules.Program) (h : d.scope.p = p) :
 private theorem requestedScope (h : Requested pr l3 p i d) :
     d.scope = NameScope.of pr l3 p d.scope.m d.scope.f d.scope.d := by
   cases h with
-  | argument _ _ _ hd _ | inferred _ _ _ _ hd _ | written _ _ _ _ _ _ _ _ hd _ |
-    nested _ _ _ _ _ _ _ _ hd _ => exact hd.2.1
+  | argument _ _ _ hd _ | inferred _ _ _ _ hd _ => exact hd.2.1
+  | written _ _ _ _ _ _ _ _ hd _ | nested _ _ _ _ _ _ _ _ hd _ => exact hd.2.1
 
 private theorem requestedProgram (h : Requested pr l3 p i d) : d.scope.p = p :=
   congrArg NameScope.p (requestedScope h)
