@@ -18,6 +18,7 @@ private def fnParam (name : String) : Generic :=
 
 private def calleeSite := cat 800 801
 private def rawSite := cat 810 830
+private def nestedSite := cat 826 843
 private def entrySite := cat 312 335
 
 private def ordinaryCall (args : List TyW) : Program :=
@@ -134,14 +135,26 @@ private def formalReceiver (mismatch : Bool) : Program :=
   let take := unitGeneric "take" [{ fnParam "callback" with fnSig := some (if mismatch then valueSig else unitSig) }] 100
   constructed [work, take, rawIn ⟨.here, ["Work", "run"]⟩ [] [app], mainWith []]
 
-private def qualifiedApplication (binder : String) (suffix : List TyW) : Program :=
+private def qualifiedApplication (written : TyW) (suffix : List TyW)
+    (binders : List String := ["T", "U"]) : Program :=
   let work := .decl (ifaceView "Work" [{ name := "run", sig := unitSig, site := cat 20 30 }]
     (cat 10 19) [{ name := "X" }])
-  let apps : List Generic := ["T", "U"].map fun b =>
+  let apps : List Generic := binders.map fun b =>
     { name := "Work", kind := "interface", group := some (here "Work"), binders := [b] }
-  let w : TyW := .fnArg ⟨.here, ["Work", "run"]⟩ suffix.length 1 :: tyN binder ++ suffix.flatten
+  let w : TyW := .fnArg ⟨.here, ["Work", "run"]⟩ suffix.length 1 :: written ++ suffix.flatten
   let caller := { unitDecl "caller" apps 780 [callStmt "take" [w] 800] with rawArgSites := [(0, rawSite)] }
   constructed [work, takeDecl, .decl caller, mainWith []]
+
+private def nestedActual (mismatch : Bool) : Program :=
+  let work := .decl (ifaceView "Work" [{ name := "run", sig := unitSig, site := cat 20 30 }]
+    (cat 10 19) [{ name := "X" }])
+  let intro : Generic :=
+    { name := "Work", kind := "interface", group := some (here "Work"), binders := ["T"] }
+  let wrap := unitGeneric "wrap" [{ fnParam "callback" with fnSig := some (if mismatch then valueSig else unitSig) }] 100
+  let w : TyW := [.fnArg (here "wrap") 1, .fnArg ⟨.here, ["Work", "run"]⟩ 0 1] ++ tyN "T"
+  let caller := { unitDecl "caller" [intro] 780 [callStmt "take" [w] 800]
+    with rawArgSites := [(0, rawSite), (1, nestedSite)] }
+  constructed [work, takeDecl, wrap, .decl caller, mainWith []]
 
 private def parameterizedReceiver (receiver : String) : Program :=
   let sig := { unitSig with params := [{ name := "x", ty := tyN "X" }] }
@@ -157,6 +170,17 @@ private def invalidBinding (name : String) : Program :=
   let a := .decl (bindingView "A" "I" [] [{ member := "bogus", fn := here "f", site := cat 66 72 },
     { member := "m", fn := here "f", site := cat 74 96 }] (cat 50 65))
   constructed [iface, a, takeDecl, unitGeneric "f" [] 140, rawIn ⟨.here, ["A", name]⟩ u8Args [], mainWith []]
+
+private def missingBindingArgument : Program :=
+  let i := .decl (ifaceView "I" [{ name := "m", sig := unitSig, site := cat 20 30 }]
+    (cat 10 19) [{ name := "T" }])
+  let a := .decl (bindingView "A" "I" [] [{ member := "m", fn := here "f", site := cat 66 72 }] (cat 50 65))
+  constructed [i, a, takeDecl, unitGeneric "f" [] 140, rawIn boundMember u8Args [], mainWith []]
+
+private def sourceRecordAdmits (p : Program) (owner : String) : Bool :=
+  let record := p.view constructedFile
+  (record.decls.find? (·.name == owner)).any fun d =>
+    Kernel.L3.SourceRecord.shape d && Kernel.L3.SourceRecord.paths constructedFile record d
 
 private def callsRequested (p : Program) (owner target : String) : List Kernel.L3.Argument :=
   match (p.view constructedFile).decls.find? (·.name == owner) with
@@ -199,10 +223,15 @@ private def examples : List (String × Program × Expected) :=
    ("matching qualified formal", formalReceiver false, .accept),
    ("mismatching qualified formal", formalReceiver true,
     .reject .semantic "FN-4" 1 rawSite ["Work::run", "parameter 0"]),
-   ("fn Work<T>::run", qualifiedApplication "T" [], .accept),
-   ("fn Work<U>::run", qualifiedApplication "U" [], .accept),
-   ("fn Work<T>::run::<u8>", qualifiedApplication "T" u8Args,
+   ("fn Work<T>::run", qualifiedApplication (tyN "T") [], .accept),
+   ("fn Work<U>::run", qualifiedApplication (tyN "U") [], .accept),
+   ("fn Work<T>::run::<u8>", qualifiedApplication (tyN "T") u8Args,
     .reject .semantic "FN-3" 9 rawSite ["Work<T>::run", "u8"]),
+   ("fn Work<u8>::run", qualifiedApplication (tyP "u8") [] ["T"],
+    .reject .semantic "FN-3" 3 rawSite ["Work<u8>", "the application names no introduction in scope"]),
+   ("matching nested formal", nestedActual false, .accept),
+   ("mismatching nested formal", nestedActual true,
+    .reject .semantic "FN-4" 1 nestedSite ["Work<T>::run", "parameter 0"]),
    ("matching instantiated member signatures", parameterizedReceiver "T", .accept),
    ("mismatching instantiated member signatures", parameterizedReceiver "U",
     .reject .semantic "FN-4" 1 rawSite ["Work<T>::run", "parameter 0"]),
@@ -254,7 +283,7 @@ private def verify : IO Unit := do
     | [.function take [.fnParam 0]] => take == takeRef
     | _ => false
   let qualifiedSelection := ["T", "U"].zipIdx |>.all fun (binder, j) =>
-    let p := qualifiedApplication binder []
+    let p := qualifiedApplication (tyN binder) []
     typedCalls p "caller" "take" == [.func (here "take") [] [.formal j]] &&
       match callsRequested p "caller" "take" with
       | [.function take [.fnParam k]] => take == takeRef && k == j
@@ -263,13 +292,21 @@ private def verify : IO Unit := do
   let tableFault := (.semantic, Kernel.condRej "FN-3" 4 (cat 66 72) ["bogus", "unknown"])
   let tableFaultsOnly := badTables.all fun reports => reports.contains tableFault &&
     !reports.any fun (_, r) => r.rule == "FN-3" && r.payload.head? == some "condition 9"
+  let malformed := Kernel.moduleStaged fixtureParams l3Fixture missingBindingArgument Kernel.bundleModule
+  let badApplication := malformed.contains (.semantic, Kernel.condRej "FN-3" 3 (cat 50 65) ["I", "[type]", "[]"]) &&
+    !malformed.any fun (_, r) => r.rule == "FN-3" && r.payload.head? == some "condition 9"
+  let sourceRecords := [sourceRecordAdmits (qualifiedApplication (tyN "T") []) "caller",
+    sourceRecordAdmits (forwardedMember false []) "caller",
+    sourceRecordAdmits (forwardedMember true []) "B"]
   let results := examples.map observe ++
     [forwarding false "caller" "raw forwarding", forwarding true "main" "binding forwarding",
      (formal == [.func (here "recurse") [] [.formal 0]], s!"qualified formal: {repr formal}"),
      (second == [.func (here "recurse") [] [.formal 0, .formal 1]], s!"second qualified formal: {repr second}"),
      (memberRequest requested.1 && memberRequest requested.2.1 && formalRequest, s!"instance requests: {repr requested}"),
      (qualifiedSelection, "the written interface application selects its own formal"),
-     (tableFaultsOnly, s!"invalid binding tables: {repr badTables}")]
+     (tableFaultsOnly, s!"invalid binding tables: {repr badTables}"),
+     (badApplication, s!"invalid binding application: {repr malformed}"),
+     (sourceRecords.all id, s!"source records for member uses: {sourceRecords}")]
   unless results.all Prod.fst do
     throw (IO.userError (String.intercalate "\n" (results.map Prod.snd)))
 
