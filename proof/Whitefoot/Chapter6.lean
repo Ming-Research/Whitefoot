@@ -571,6 +571,24 @@ def moduleStaged (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModId)
   let fn6 := (fn6Faults nodes).filter fun (_, r) => (p.recordsOf m).contains r.site.file
   perDecl ++ bindingCycles scopes ++ cycles ++ const2 ++ fn6
 
+/-- A declaration without the view fields typing fills (`typedDecl`). -/
+def Modules.DeclView.untyped (d : DeclView) : DeclView := { d with calls := [], types := [], written := [] }
+
+def Modules.ItemView.untyped : Modules.ItemView → Modules.ItemView
+  | .decl d => .decl d.untyped
+  | it => it
+
+/-- A record without what typing gives: its declarations' typed view fields
+and the uses whose owner typing gives, the field selections, constructions
+and destructurings; the paths it writes stay. -/
+def Modules.RecordView.untyped (r : Modules.RecordView) : Modules.RecordView :=
+  { r with items := r.items.map Modules.ItemView.untyped, uses := r.uses.filter fun u => u.kind.path?.isSome }
+
+/-- A program as written, before typing fills its view: what chapter 6's
+judgments read. -/
+def Modules.Program.untyped (p : Program) : Program :=
+  { p with records := p.records.map fun (f, r) => (f, r.untyped) }
+
 -- spec TYPE-2 f143dae5badee8e4
 -- spec TYPE-7 f143dae5badee8e4
 -- spec SET-1 f143dae5badee8e4
@@ -583,11 +601,14 @@ def moduleStaged (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModId)
 -- spec TYPE-6 9510ed7f0645d39d
 /-- Chapter 6's module judgments, each at its stage of DIAG-4: TYPE-6's
 conditions 1 to 5 in the inventory stage; every failed lookup in the
-resolution stage; every other condition in the semantic stage. -/
+resolution stage; every other condition in the semantic stage. Each reads
+the program as written, not the view fields typing fills in it. -/
 def chapter6Judgments (pr : Modules.Params) (l3 : L3Params) : List Modules.ModuleJudgment :=
-  [{ stage := .inventory, judge := type6Inventory pr l3 },
-   { stage := .resolution, judge := fun p m => ((moduleStaged pr l3 p m).filter (·.1 == .resolution)).map (·.2) },
-   { stage := .semantic, judge := fun p m => ((moduleStaged pr l3 p m).filter (·.1 == .semantic)).map (·.2) }]
+  [{ stage := .inventory, judge := fun p m => type6Inventory pr l3 p.untyped m },
+   { stage := .resolution,
+     judge := fun p m => ((moduleStaged pr l3 p.untyped m).filter (·.1 == .resolution)).map (·.2) },
+   { stage := .semantic,
+     judge := fun p m => ((moduleStaged pr l3 p.untyped m).filter (·.1 == .semantic)).map (·.2) }]
 
 -- spec MSR-6 f3c77a8d2eaec084
 -- spec CONST-1 afec5bc5d48c3685
