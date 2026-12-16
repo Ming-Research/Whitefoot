@@ -27,7 +27,7 @@ constructions and destructurings. -/
 private def Outputs (s : TState) : Prop :=
   Stages s.staged ∧ ∀ u ∈ s.uses, u.kind.path? = none
 
-private theorem initial : Outputs {} := by simp [Outputs, Stages]
+private theorem initialOutputs : Outputs {} := by simp [Outputs, Stages]
 
 private structure Grows (m : TM α) : Prop where
   run : ∀ s : TState, s.staged <+: (m.run s).2.staged
@@ -233,11 +233,11 @@ private theorem growsHeader {cx} : Grows (headerFaults cx) := by
 theorem declarationOutputs (sc : NameScope) (inv : Inventory) :
     Stages (typeDeclState sc inv).1.staged ∧
     ∀ u ∈ (typeDeclState sc inv).1.uses, u.kind.path? = none :=
-  (growsBody (cx := TCtx.of sc inv)).keeps _ ((growsHeader (cx := TCtx.of sc inv)).keeps _ initial)
+  (growsBody (cx := TCtx.of sc inv)).keeps _ ((growsHeader (cx := TCtx.of sc inv)).keeps _ initialOutputs)
 
 theorem resolveStages (cx : TCtx) (pt : Point) (c : Modules.CallW) :
     Stages (Id.run ((resolveCallee cx pt c).run {})).2.staged :=
-  ((growsResolve (cx := cx) (pt := pt) (c := c)).keeps _ initial).1
+  ((growsResolve (cx := cx) (pt := pt) (c := c)).keeps _ initialOutputs).1
 
 private theorem staged_header_prefix (sc : NameScope) (inv : Inventory) :
     ((headerFaults (TCtx.of sc inv)).run {}).2.staged <+: (typeDecl sc inv).1 :=

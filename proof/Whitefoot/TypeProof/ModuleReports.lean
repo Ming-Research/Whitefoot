@@ -9,10 +9,9 @@ When the input contains only source data, these are the original records. -/
 namespace Kernel
 namespace L3
 
-open Modules (Program ModId FileId Params BoundUnit ModuleJudgment Select
-  DeclView ItemView RecordView Use)
+open Modules (ModId FileId BoundUnit ModuleJudgment Select ItemView RecordView)
 
-variable {pr : Params} {l3 : L3Params} {sel : Select} {q : Program} {u : BoundUnit}
+variable {pr : Modules.Params} {l3 : L3Params} {sel : Select} {q : Modules.Program} {u : BoundUnit}
 
 private theorem noMembers {α : Type} {xs : List α} (h : ∀ x ∈ xs, False) : xs = [] := by
   cases xs with
@@ -71,7 +70,7 @@ private theorem noQuestion {α β : Type} {xs : List α} {f : α → Option β}
   | none => rfl
   | some _ => rw [e] at h; contradiction
 
-private theorem details {p : Program} {m : ModId} (h : moduleStaged pr l3 p m = []) :
+private theorem details {p : Modules.Program} {m : ModId} (h : moduleStaged pr l3 p m = []) :
     bindingCycleFaults pr l3 p m = [] ∧
     ∀ f d, (f, d) ∈ moduleDecls p m → DeclarationReports (NameScope.of pr l3 p m f d) := by
   simp only [moduleStaged] at h
@@ -91,7 +90,7 @@ private theorem details {p : Program} {m : ModId} (h : moduleStaged pr l3 p m = 
   intro q s mem
   exact noQuestion (List.map_eq_nil_iff.mp questions) (q, s) mem
 
-private theorem allStages {p : Program} {m : ModId}
+private theorem allStages {p : Modules.Program} {m : ModId}
     (res : ((moduleStaged pr l3 p m).filter (·.1 == .resolution)).map (·.2) = [])
     (sem : ((moduleStaged pr l3 p m).filter (·.1 == .semantic)).map (·.2) = []) :
     moduleStaged pr l3 p m = [] := by
@@ -130,14 +129,14 @@ private theorem erasedReports (selects : Modules.SelectsByContent sel)
 
 /-! ## Recovering the source -/
 
-private def fill (pr : Params) (l3 : L3Params) (p : Program) (m : ModId) (f : FileId) :
-    ItemView → ItemView × List Use := fun
+private def fill (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) (f : FileId) :
+    ItemView → ItemView × List Modules.Use := fun
   | .decl d =>
     let (d', us) := typedDecl pr l3 (Inventory.ofProgram pr l3 p) p m f d
     (.decl d', us)
   | it => (it, [])
 
-private theorem filled (pr : Params) (l3 : L3Params) (p : Program) (m : ModId) (f : FileId)
+private theorem filled (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) (f : FileId)
     (i : ItemView) :
     (fill pr l3 p m f i).1.untyped = i.untyped ∧
       ∀ u ∈ (fill pr l3 p m f i).2, u.kind.path? = none := by
@@ -149,7 +148,7 @@ private theorem filled (pr : Params) (l3 : L3Params) (p : Program) (m : ModId) (
     · exact ⟨rfl, (TypingState.declarationOutputs _ _).2⟩
     · exact ⟨rfl, fun _ h => nomatch h⟩
 
-private theorem record (pr : Params) (l3 : L3Params) (p : Program) (m : ModId) (f : FileId)
+private theorem record (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) (f : FileId)
     (r : RecordView) :
     let items := r.items.map (fill pr l3 p m f)
     ({ r with items := items.map (·.1), uses := r.uses ++ items.flatMap (·.2) } : RecordView).untyped =
@@ -167,10 +166,10 @@ private theorem record (pr : Params) (l3 : L3Params) (p : Program) (m : ModId) (
     simp [(filled pr l3 p m f i).2 u hu]
   simp only [RecordView.untyped, items, List.filter_append, uses, List.append_nil]
 
-private theorem roundTrip (pr : Params) (l3 : L3Params) (p : Program)
+private theorem roundTrip (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program)
     (h : p.untyped.records = p.records) : (p.typed pr l3).untyped = p := by
   have same : (p.typed pr l3).untyped.records = p.untyped.records := by
-    simp only [Program.untyped, Program.typed, List.map_map]
+    simp only [Modules.Program.untyped, Modules.Program.typed, List.map_map]
     apply List.map_congr_left
     rintro ⟨f, r⟩ _
     dsimp only [Function.comp_apply]

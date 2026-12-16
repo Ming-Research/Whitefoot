@@ -9,10 +9,9 @@ path and its dependencies were selected before erasure. -/
 
 namespace Kernel.ReportModules
 
-open Modules (Program BoundUnit ModId FileId RecordView DeclView ItemView Formed
-  Path AliasView AliasResult Target Domain Use Stage Rejection Params)
+open Modules (BoundUnit ModId FileId RecordView DeclView AliasView AliasResult Domain)
 
-variable {q : Program} {m : ModId}
+variable {q : Modules.Program} {m : ModId}
 
 private theorem lookupRecord (rs : List (FileId × RecordView)) (f : FileId) :
     (rs.map fun (k, r) => (k, r.untyped)).lookup f = (rs.lookup f).map RecordView.untyped := by
@@ -22,13 +21,13 @@ private theorem lookupRecord (rs : List (FileId × RecordView)) (f : FileId) :
     obtain ⟨k, r⟩ := pair
     cases h : f == k <;> simp [List.lookup, h, ih]
 
-private theorem view (p : Program) (f : FileId) :
+private theorem view (p : Modules.Program) (f : FileId) :
     p.untyped.view f = (p.view f).untyped := by
-  unfold Program.view Program.untyped
+  unfold Modules.Program.view Modules.Program.untyped
   rw [lookupRecord]
   cases p.records.lookup f <;> rfl
 
-private theorem paths (p : Program) (f : FileId) :
+private theorem paths (p : Modules.Program) (f : FileId) :
     (p.untyped.view f).paths ⊆ (p.view f).paths := by
   rw [view]
   intro a ha
@@ -60,7 +59,7 @@ private theorem steps (deps : List String → List (List String)) (ns : List Nat
     · obtain ⟨a, ha, hx⟩ := List.mem_flatMap.mp new
       exact .inr (List.mem_flatMap.mpr ⟨a, h ha, hx⟩)
 
-private theorem closed (p : Program) {xs ys : List (List String)} (h : xs ⊆ ys) :
+private theorem closed (p : Modules.Program) {xs ys : List (List String)} (h : xs ⊆ ys) :
     Modules.stdClose p xs ⊆ Modules.stdClose p ys := by
   unfold Modules.stdClose
   intro x hx
@@ -70,24 +69,24 @@ private theorem closed (p : Program) {xs ys : List (List String)} (h : xs ⊆ ys
   rw [List.contains_iff_mem] at selected ⊢
   exact steps _ _ h selected
 
-private def named (p : Program) (rs : List FileId) :=
+private def named (p : Modules.Program) (rs : List FileId) :=
   (rs.flatMap fun f => (p.view f).paths).filterMap fun a =>
     if a.root == .std then Modules.stdModuleOf p a.comps else none
 
-private theorem names (p : Program) (rs : List FileId) :
+private theorem names (p : Modules.Program) (rs : List FileId) :
     named p.untyped rs ⊆ named p rs := by
   intro a ha
   obtain ⟨path, hp, eq⟩ := List.mem_filterMap.mp ha
   obtain ⟨f, hf, hx⟩ := List.mem_flatMap.mp hp
   exact List.mem_filterMap.mpr ⟨path, List.mem_flatMap.mpr ⟨f, hf, paths p f hx⟩, eq⟩
 
-private theorem bindOk {α β : Type} {a : Formed α} {k : α → Formed β} {b : β}
+private theorem bindOk {α β : Type} {a : Modules.Formed α} {k : α → Modules.Formed β} {b : β}
     (h : (a >>= k) = .ok b) : ∃ x, a = .ok x ∧ k x = .ok b := by
   cases a with
   | ok x => exact ⟨x, rfl, h⟩
   | reject | input => cases h
 
-private theorem bundle {p : Program} {u : BoundUnit} {fs : List FileId}
+private theorem bundle {p : Modules.Program} {u : BoundUnit} {fs : List FileId}
     (hm : p.main = .bundle fs) (h : Modules.boundUnit p = .ok u) :
     ∃ rs, Modules.moduleRecords p ⟨[], []⟩ = .ok rs ∧
       u.modules = ⟨[], []⟩ :: (Modules.stdClose p (named p rs)).map (fun c => ⟨p.stdRoot, c⟩) := by
@@ -98,15 +97,15 @@ private theorem bundle {p : Program} {u : BoundUnit} {fs : List FileId}
   cases h
   exact ⟨rs, hr, rfl⟩
 
-private theorem same (p : Program) : EntryChange.SameGraphData p.untyped p :=
+private theorem same (p : Modules.Program) : EntryChange.SameGraphData p.untyped p :=
   ⟨rfl, rfl, rfl, fun _ => rfl, rfl⟩
 
-private theorem formation (p : Program) (d : Modules.DirId) :
+private theorem formation (p : Modules.Program) (d : Modules.DirId) :
     Modules.graphFormation p.untyped d = Modules.graphFormation p d := by
   simp only [Modules.graphFormation, (same p).walkEq, (same p).rows, (same p).rowsEq]
   <;> rfl
 
-private theorem graph {p : Program} {d : Modules.DirId} (hm : p.main = .graph d) :
+private theorem graph {p : Modules.Program} {d : Modules.DirId} (hm : p.main = .graph d) :
     Modules.boundUnit p.untyped = Modules.boundUnit p := by
   have h := same p
   simp only [Modules.boundUnit, h.main, hm, formation, Modules.registeredIn, h.rows, h.std,
@@ -115,7 +114,7 @@ private theorem graph {p : Program} {d : Modules.DirId} (hm : p.main = .graph d)
 theorem selected {u : BoundUnit} (bound : Modules.boundUnit q = .ok u) :
     q.untyped.unitModules ⊆ u.modules := by
   intro n hn
-  unfold Program.unitModules at hn
+  unfold Modules.Program.unitModules at hn
   cases hs : Modules.boundUnit q.untyped with
   | reject | input => rw [hs] at hn; contradiction
   | ok v =>
@@ -160,9 +159,9 @@ private theorem locals (r : RecordView) : r.untyped.locals = r.locals := by
   rw [decls, List.flatMap_map]
   rfl
 
-private theorem records (p : Program) (n : ModId) : p.untyped.recordsOf n = p.recordsOf n := rfl
+private theorem records (p : Modules.Program) (n : ModId) : p.untyped.recordsOf n = p.recordsOf n := rfl
 
-private theorem inventory (p : Program) (n : ModId) :
+private theorem inventory (p : Modules.Program) (n : ModId) :
     Modules.inventory p.untyped n = (Modules.inventory p n).map (fun x => (x.1, x.2.untyped)) := by
   let erase := fun x : FileId × DeclView => (x.1, x.2.untyped)
   have all : ((p.untyped.recordsOf n).flatMap fun f => (p.untyped.view f).decls.map (f, ·)) =
@@ -172,20 +171,20 @@ private theorem inventory (p : Program) (n : ModId) :
   simp only [all, List.filter_map, List.any_map, Function.comp_def, erase, DeclView.untyped]
   <;> rfl
 
-private theorem visible (p : Program) (n : ModId) (f : FileId) :
+private theorem visible (p : Modules.Program) (n : ModId) (f : FileId) :
     Modules.visibleDecls p.untyped n f = (Modules.visibleDecls p n f).map DeclView.untyped := by
   unfold Modules.visibleDecls
   change (if Modules.isInterface f && !p.isBundleModule n then _ else _) = _
   split <;> simp only [view, decls, inventory, List.map_map, Function.comp_def]
 
-private theorem lookup (p : Program) (n : ModId) (f : FileId) (dst : ModId)
+private theorem lookup (p : Modules.Program) (n : ModId) (f : FileId) (dst : ModId)
     (name : String) (dom : Domain) :
     Modules.lookupIn p.untyped n f dst name dom =
       (Modules.lookupIn p n f dst name dom).map DeclView.untyped := by
   unfold Modules.lookupIn
   split <;> simp only [view, decls, visible, List.find?_map] <;> rfl
 
-private theorem aliasDecl (p : Program) (n : ModId) (f : FileId) (dst : ModId)
+private theorem aliasDecl (p : Modules.Program) (n : ModId) (f : FileId) (dst : ModId)
     (name : String) (ds : List Domain) :
     Modules.aliasDecl p.untyped n f dst name ds =
       (Modules.aliasDecl p n f dst name ds).map DeclView.untyped := by
@@ -196,7 +195,7 @@ private theorem aliasDecl (p : Program) (n : ModId) (f : FileId) (dst : ModId)
   rw [eq, List.find?_map]
   <;> rfl
 
-private def eraseTarget : Target → Target
+private def eraseTarget : Modules.Target → Modules.Target
   | .decl ref d => .decl ref d.untyped
   | .variant ref d name => .variant ref d.untyped name
   | t => t
@@ -206,10 +205,10 @@ private def eraseAlias : AliasResult → AliasResult
   | .fails s => .fails s
   | .notNameable n => .notNameable n
 
-private theorem domains (t : Target) : (eraseTarget t).domains = t.domains := by
+private theorem domains (t : Modules.Target) : (eraseTarget t).domains = t.domains := by
   cases t <;> rfl
 
-private theorem target (p : Program) (n : ModId) (f : FileId) (a : AliasView) :
+private theorem target (p : Modules.Program) (n : ModId) (f : FileId) (a : AliasView) :
     Modules.aliasTarget p.untyped n f a = eraseAlias (Modules.aliasTarget p n f a) := by
   simp only [Modules.aliasTarget, aliasDecl,
     show ∀ d x, p.untyped.rootPackage d x = p.rootPackage d x from fun _ _ => rfl,
@@ -235,8 +234,8 @@ private theorem target (p : Program) (n : ModId) (f : FileId) (a : AliasView) :
         simp only [Option.map_some, Option.map_none, DeclView.untyped] <;>
         repeat' first | rfl | split
 
-private theorem collision (pr : Params) (p : Program) (n : ModId) (f : FileId)
-    (earlier : List AliasView) (a : AliasView) (t : Target) :
+private theorem collision (pr : Modules.Params) (p : Modules.Program) (n : ModId) (f : FileId)
+    (earlier : List AliasView) (a : AliasView) (t : Modules.Target) :
     Modules.aliasCollision pr p.untyped n f earlier a (eraseTarget t) =
       Modules.aliasCollision pr p n f earlier a t := by
   have old (b : AliasView) :
@@ -252,7 +251,7 @@ private theorem collision (pr : Params) (p : Program) (n : ModId) (f : FileId)
     Function.comp_def, DeclView.untyped]
   <;> rfl
 
-theorem mod4 (pr : Params) (clean : Modules.mod4 pr q m = []) :
+theorem mod4 (pr : Modules.Params) (clean : Modules.mod4 pr q m = []) :
     Modules.mod4 pr q.untyped m = [] := by
   simp only [Modules.mod4, records, view, aliases, List.flatMap_eq_nil_iff,
     List.filterMap_eq_nil_iff] at clean ⊢
@@ -261,7 +260,7 @@ theorem mod4 (pr : Params) (clean : Modules.mod4 pr q m = []) :
   rw [target]
   cases Modules.aliasTarget q m f ia.2 <;> simp only [eraseAlias, collision] at clean ⊢ <;> assumption
 
-private theorem aliasModule (p : Program) (n : ModId) (f : FileId) (name : String) :
+private theorem aliasModule (p : Modules.Program) (n : ModId) (f : FileId) (name : String) :
     Modules.aliasModule p.untyped n f name = Modules.aliasModule p n f name := by
   simp only [Modules.aliasModule, view, aliases, target]
   split
@@ -271,16 +270,16 @@ private theorem aliasModule (p : Program) (n : ModId) (f : FileId) (name : Strin
     | target t => cases t <;> rfl
     | _ => rfl
 
-private theorem prefix (p : Program) (n : ModId) (f : FileId) (a : Path) :
+private theorem prefixEq (p : Modules.Program) (n : ModId) (f : FileId) (a : Modules.Path) :
     Modules.prefixModule p.untyped n f a.root a.comps.dropLast =
       Modules.prefixModule p n f a.root a.comps.dropLast := by
   cases a with
   | mk root cs =>
     cases root <;> simp only [Modules.prefixModule, aliasModule] <;> rfl
 
-private theorem path (p : Program) (n : ModId) (f : FileId) (dom : Domain) (a : Path)
+private theorem path (p : Modules.Program) (n : ModId) (f : FileId) (dom : Domain) (a : Modules.Path)
     (s : Modules.Site) : Modules.mod5Path p.untyped n f dom a s = Modules.mod5Path p n f dom a s := by
-  simp only [Modules.mod5Path, prefix, lookup, show p.untyped.stdRoot = p.stdRoot from rfl,
+  simp only [Modules.mod5Path, prefixEq, lookup, show p.untyped.stdRoot = p.stdRoot from rfl,
     show ∀ b, p.untyped.mayName n b = p.mayName n b from fun _ => rfl]
   split
   · rfl

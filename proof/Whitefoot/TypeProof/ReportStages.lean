@@ -8,7 +8,7 @@ one of the other two judgments, including reports from nested checks. -/
 namespace Kernel.ReportStages
 
 open TypingState (Stages)
-open Modules (DeclView Program ModId)
+open Modules (DeclView ModId)
 
 variable {α : Type} {xs ys : List Staged}
 
@@ -191,7 +191,7 @@ private theorem const2Stage (inv : Inventory) (cp : ConstProgram)
   simp only [judgeConst2] at h
   repeat' first | (cases h; first | exact .inl rfl | exact .inr rfl) | split at h
 
-theorem moduleStages (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModId) :
+theorem moduleStages (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) :
     Stages (moduleStaged pr l3 p m) := by
   simp only [moduleStaged]
   refine append (append (append (append ?_ (cycleStages _)) ?_) ?_) (filter _ (fnStages _))
