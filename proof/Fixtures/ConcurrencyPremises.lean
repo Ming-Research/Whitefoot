@@ -36,11 +36,13 @@ variable {C P Q : Type} [Code C P] [BEq P]
 /-! ## The forms -/
 
 /-- Every machine an execution under `env` passes through from `m` within
-`fuel` steps, one entry for each sequence of steps. -/
+`fuel` steps, one entry for each sequence of steps, each of a strand or of
+the host. -/
 def passed (c : C) (env : Env) : Nat → Machine P → List (Machine P)
   | 0, m => [m]
   | n + 1, m =>
-    m :: (m.strands.filterMap fun st => stepBy c env m st.id).flatMap fun m' => passed c env n m'
+    m :: ((Probe.Determinism.sources m).filterMap fun a => stepAt c env m a).flatMap fun m' =>
+      passed c env n m'
 
 /-- The machines an execution of `c` under `env` passes through. -/
 def machinesOf (c : C) (env : Env) (fuel : Nat := 40) : List (Machine P) :=
