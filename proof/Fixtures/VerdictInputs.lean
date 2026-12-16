@@ -46,8 +46,8 @@ def inInventory (pr : Params) (n : String) : Bool :=
 
 #guard clean fixtureParams l3Fixture (fieldProgram "Bool")
 #guard namesField fixtureParams "Bool" && inInventory fixtureParams "Bool"
-#guard clean ghostParams l3Fixture (fieldProgram "Ghost")
-#guard namesField ghostParams "Ghost" && !inInventory ghostParams "Ghost"
+#guard (atResolution ghostParams l3Fixture (fieldProgram "Ghost") (mainAt 16 28)).contains "TYPE-5"
+#guard !namesField ghostParams "Ghost" && !inInventory ghostParams "Ghost"
 
 def boxExtra : L3Params := { l3Fixture with prelExtra := ("Box", .interface) :: l3Fixture.prelExtra }
 
@@ -63,7 +63,7 @@ def bindingTarget (l3 : L3Params) (p : Program) (d : DeclView) (q : Path) : Bool
   | _ => false
 
 #guard atResolution fixtureParams l3Fixture boxProgram boxBinding.site == ["FN-3"]
-#guard clean fixtureParams boxExtra boxProgram
+#guard atResolution fixtureParams boxExtra boxProgram boxBinding.site == ["FN-3"]
 #guard !bindingTarget boxExtra boxProgram boxBinding (here "Box")
 
 def dataPath : Path := pkgP ["data", "Shape"]
@@ -85,8 +85,15 @@ def cross (pub iface : Bool) : Program :=
 def shapeReports (pub iface : Bool) : List String :=
   atResolution fixtureParams l3Fixture (cross pub iface) useSite
 
-#guard shapeReports false false == ["MOD-5", "FN-3"]
+#guard shapeReports false false == ["MOD-5"]
 #guard shapeReports true false == ["FN-3"]
+#guard match reports fixtureParams l3Fixture (cross true false) with
+  | some [(.resolution, r)] => r.site == useSite && r.payload ==
+      ["condition 1", dataPath.text, "binding interface", "interface", "nominal type"]
+  | _ => false
+#guard match reports fixtureParams l3Fixture (cross false false) with
+  | some [(.resolution, r)] => r.site == useSite && r.rule == "MOD-5" && r.payload.head? == some "Shape"
+  | _ => false
 #guard !bindingTarget l3Fixture (cross true false) dataBinding dataPath
 #guard clean fixtureParams l3Fixture (cross true true)
 #guard bindingTarget l3Fixture (cross true true) dataBinding dataPath
@@ -101,7 +108,7 @@ def argProgram (fn : Bool) : Program :=
     items := caseAliases (cat 0 1) (cat 1 2) ++ [.decl formal, .decl d, .decl main],
     uses := [useAt constructedFile (.path .callable q) 62 64] }
 
-#guard atResolution fixtureParams l3Fixture (argProgram false) (cat 62 64) == ["MOD-5", "FN-3"]
+#guard atResolution fixtureParams l3Fixture (argProgram false) (cat 62 64) == ["MOD-5"]
 #guard clean fixtureParams l3Fixture (argProgram true)
 
 end Kernel.Modules.Fixtures.VerdictInputs
