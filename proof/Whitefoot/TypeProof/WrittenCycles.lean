@@ -201,7 +201,13 @@ private theorem callee_from (res : LookupExtendsResolve) (cx : TCtx) (pt : Point
     · split
       · rename_i hl
         exact type_of_ref (lookup_ref res hl)
-      · split <;> exact True.intro
+      · split
+        · rename_i owner
+          unfold Prelude.variantOwner at owner
+          obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.mp owner
+          cases eq
+          exact True.intro
+        · exact True.intro
       all_goals first | exact True.intro | split <;> exact True.intro
     · split
       · split <;> exact True.intro
