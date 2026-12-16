@@ -1,0 +1,242 @@
+import Whitefoot.WaitRestoration
+import Whitefoot.FirstCaseProof.Joins
+import Whitefoot.WaitingChildKept
+import Fixtures.FirstCaseSafety
+
+/-! Local evidence for the proposed wait judgment. The fixtures' source rows
+and executions are shared with the existing concurrency proofs. The named
+state types and contracts below are candidate annotations. -/
+
+namespace Probe.WaitRestoration
+
+open Kernel Kernel.WaitRestoration
+
+private def ready : ConditionName := ⟨"Watched", "ready"⟩
+
+private def nonzero : Condition := fun _ v =>
+  match v with
+  | .int _ _ n => n != 0
+  | _ => false
+
+private def conditions : Conditions := fun n => if n = ready then some nonzero else none
+
+private def cell : Place := .binding ([], 0) (binderName "cell" [0])
+private def total : Place := .binding ([], 0) (binderName "total" [1])
+private def rootDuty : Duty := ⟨cell, ready⟩
+private def childCell : Place := .binding ([0], 0) "cell"
+private def childDuty : Duty := ⟨childCell, ready⟩
+
+private def setTo (v : Owned) : StateChange := fun _ after => after = v
+
+private theorem creationRecordsDuty (v : Owned) :
+    Creation conditions "Watched" cell v [rootDuty] := by
+  intro n test _ declared
+  by_cases h : n = ready
+  · subst n
+    exact Or.inr (by simp [rootDuty])
+  · simp [conditions, h] at declared
+
+private theorem zeroNeedsDuty (bits : Nat) :
+    ¬ Creation conditions "Watched" cell (.int bits false 0) [] := by
+  intro h
+  rcases h ready nonzero rfl (by simp [conditions]) with keeps | owes
+  · have zero := keeps []
+    simp [nonzero] at zero
+  · simp at owes
+
+private theorem totalCreatesNoDuty :
+    Creation conditions "Total" total (.int 8 false 0) [] := by
+  intro n test ty declared
+  by_cases h : n = ready
+  · subst n
+    simp [ready] at ty
+  · simp [conditions, h] at declared
+
+private theorem restores (v : Owned) (good : nonzero [] v = true) :
+    AtomicExit conditions (fun _ => True) "Watched" cell (setTo v) [rootDuty] [] := by
+  have goal : Establishes nonzero (setTo v) := by
+    intro args a b h
+    change b = v at h
+    subst b
+    simpa [nonzero] using good
+  constructor
+  · intro n test _ declared
+    by_cases h : n = ready
+    · subst n
+      have e : nonzero = test := by simpa [conditions] using declared
+      subst test
+      exact Or.inl (fun args a b h _ => goal args a b h)
+    · simp [conditions, h] at declared
+  · intro d hd
+    have e : d = rootDuty := by simpa using hd
+    subst d
+    exact ⟨trivial, Or.inr ⟨rfl, rfl, nonzero, by simp [conditions, rootDuty], goal⟩⟩
+
+private theorem guardedReader (owning : List Duty) (h : owning = []) :
+    GuardEntry conditions "Watched" (.condition ready nonzero) owning :=
+  ⟨⟨rfl, by simp [conditions]⟩, h⟩
+
+private theorem childKeepsAfterGuard :
+    AtomicExit conditions (fun _ => True) "Watched" childCell (setTo (.int 64 false 2)) [] [] := by
+  constructor
+  · intro n test _ declared
+    by_cases h : n = ready
+    · subst n
+      have e : nonzero = test := by simpa [conditions] using declared
+      subst test
+      refine Or.inl ?_
+      intro args a b eq _
+      change b = .int 64 false 2 at eq
+      subst b
+      rfl
+    · simp [conditions, h] at declared
+  · simp
+
+private theorem observerStart (args : ValueArguments) :
+    Start (fun _ _ => False) (fun _ => True) args [] [rootDuty] [rootDuty] [] := by
+  simp [Start]
+
+private theorem relayCall : Call (fun _ => True) true [] [rootDuty] [] [rootDuty] [] := by
+  simp [Call]
+
+private def prefix (c : SourceCodeK) (n : Nat) : Machine SourcePt :=
+  firstSteps c firstCaseEnv.unordered n (Machine.start c)
+
+private def controlAt (c : SourceCodeK) (m : Machine SourcePt) (s : StrandId) : Option (Control SourcePt) := do
+  let st ← m.strand? s
+  let f ← st.frames.head?
+  match st.mode, st.pending with
+  | .run, [] =>
+    match execRow st.reach (Code.rowAt c f.point f.act) m.store [] with
+    | .ok _ _ ctl => some ctl
+    | .stuck _ => none
+  | _, _ => none
+
+private def createsZero (c : SourceCodeK) (n bits : Nat) (atPlace : Place) : Bool :=
+  match controlAt c (prefix c n) [] with
+  | some (.create .shared _ v p _) => p == atPlace && v == .int bits false 0
+  | _ => false
+
+private def holdsHandle (m : Machine SourcePt) (p : Place) (o : ObjId) : Bool :=
+  m.store.get? p == some (.owned (.handle o))
+
+private def holdsState (m : Machine SourcePt) (o : ObjId) (bits : Nat) (v : Int) : Bool :=
+  m.store.get? ⟨.state o, []⟩ == some (.owned (.int bits false v))
+
+private def handleArgument (args : List (String × Held)) (name : String) (o : ObjId) : Bool :=
+  ((args.find? fun a => a.1 == name).map Prod.snd) == some (.owned (.handle o))
+
+private def boundJoin (c : SourceCodeK) (m : Machine SourcePt) : Bool :=
+  match controlAt c m [] with
+  | some (.joinOne dest _) => dest == firstCasePending
+  | _ => false
+
+private def joinsEveryChild (c : SourceCodeK) (m : Machine SourcePt) : Bool :=
+  match controlAt c m [] with
+  | some (.join _) => true
+  | _ => false
+
+/-- Both programs initialize the same cell and enter the counted body on the
+first header test, before either join. -/
+private def entersCountedBody (c : SourceCodeK) : Bool :=
+  let before := prefix c 2
+  let after := prefix c 3
+  before.store.get? (.binding ([], 0) (binderName "index" [1, 0])) == some (.owned (.int 64 false 0)) &&
+    before.store.get? (.binding ([], 0) (binderName "%upper" [1])) == some (.owned (.int 64 false 1)) &&
+    (after.strand? []).any fun st => st.frames.head?.any fun f => f.point.pos == [1, 0, 0]
+
+theorem firstCase_rows :
+    (createsZero firstCaseCode 0 64 cell && entersCountedBody firstCaseCode &&
+      (match controlAt firstCaseCode (prefix firstCaseCode 4) [] with
+      | some (.start entry args _ _) => entry.fn == "wait_until_set" && handleArgument args "cell" ([], 0)
+      | _ => false) &&
+      holdsHandle (prefix firstCaseCode 9) cell ([], 0) &&
+      holdsState (prefix firstCaseCode 10) ([], 0) 64 1 && boundJoin firstCaseCode (prefix firstCaseCode 10)) = true := by
+  decide +kernel
+
+theorem firstCase_obligations :
+    Creation conditions "Watched" cell (.int 64 false 0) [rootDuty] ∧
+    ¬ Creation conditions "Watched" cell (.int 64 false 0) [] ∧
+    GuardEntry conditions "Watched" (.condition ready nonzero) [] ∧
+    AtomicExit conditions (fun _ => True) "Watched" childCell (setTo (.int 64 false 2)) [] [] ∧
+    AtomicExit conditions (fun _ => True) "Watched" cell (setTo (.int 64 false 1)) [rootDuty] [] ∧ Join [] :=
+  ⟨creationRecordsDuty _, zeroNeedsDuty _, guardedReader [] rfl, childKeepsAfterGuard,
+    restores _ (by decide), rfl⟩
+
+open FirstCaseProgressProbe in
+theorem earlyJoin_rows :
+    (createsZero earlyJoinCode 0 64 cell && entersCountedBody earlyJoinCode &&
+      boundJoin earlyJoinCode (prefix earlyJoinCode 5) && holdsState (prefix earlyJoinCode 5) ([], 0) 64 0 &&
+      !(prefix earlyJoinCode 5).trace.toList.any (isAtomicEffectOf [])) = true := by
+  decide +kernel
+
+theorem earlyJoin_refused : ¬ Join [rootDuty] := by
+  intro h
+  have absurd : [rootDuty] = [] := h
+  cases absurd
+
+/-- The relay's argument is a reference to the root's actual cell, and its
+join follows the atomic write on that cell. These are checks of one prefix. -/
+theorem relay_rows :
+    (createsZero relayCode 0 8 cell && createsZero relayCode 1 8 total &&
+      (match controlAt relayCode (prefix relayCode 2) [] with
+      | some (.call entry args _ _) => entry.fn == "run" &&
+          ((args.find? fun a => a.1 == "cell").map Prod.snd) == some (.ref cell)
+      | _ => false) &&
+      (match controlAt relayCode (prefix relayCode 5) [] with
+      | some (.start entry args _ _) => entry.fn == "relay" && handleArgument args "cell" ([], 0) &&
+          handleArgument args "total" ([], 1)
+      | _ => false) &&
+      holdsState (prefix relayCode 11) ([], 0) 8 7 &&
+      joinsEveryChild relayCode (prefix relayCode 11)) = true := by
+  decide +kernel
+
+theorem relay_obligations :
+    Creation conditions "Watched" cell (.int 8 false 0) [rootDuty] ∧
+    Creation conditions "Total" total (.int 8 false 0) [] ∧
+    AtomicExit conditions (fun _ => True) "Watched" cell (setTo (.int 8 false 7)) [rootDuty] [] ∧ Join [] :=
+  ⟨creationRecordsDuty _, totalCreatesNoDuty, restores _ (by decide), rfl⟩
+
+private def watchedShare : Place := .binding ([], 1) (binderName "watched" [0])
+private def summedShare : Place := .binding ([], 1) (binderName "summed" [1])
+
+private def sameObject (m : Machine SourcePt) (p q : Place) : Bool :=
+  match m.store.get? p with
+  | some (.owned (.handle o)) => holdsHandle m q o
+  | _ => false
+
+/-- The §5 1a control uses the relay prefix's two shares and value arguments
+with a hypothetical entry duty on the child's `cell` parameter. -/
+theorem copiedHandleTransfer :
+    watchedShare ≠ rootDuty.place ∧
+    Start (fun p q => sameObject (prefix relayCode 5) p q = true) (fun _ => True) [(watchedShare, childCell)]
+      [(rootDuty, childDuty)] [rootDuty] [] [childDuty] := by
+  refine ⟨by decide, List.Perm.refl _, List.Perm.refl _, by simp, ?_⟩
+  intro pair hp
+  have e : pair = (rootDuty, childDuty) := by simpa using hp
+  subst pair
+  exact ⟨rfl, watchedShare, by simp [childDuty], by decide +kernel⟩
+
+theorem copiedHandleReachesParameter : holdsHandle (prefix relayCode 6) childCell ([], 0) = true := by
+  decide +kernel
+
+theorem otherObjectRefused :
+    ¬ Start (fun p q => sameObject (prefix relayCode 5) p q = true) (fun _ => True) [(summedShare, childCell)]
+      [(rootDuty, childDuty)] [rootDuty] [] [childDuty] := by
+  intro h
+  obtain ⟨_, q, arg, same⟩ := h.2.2.2 (rootDuty, childDuty) (by simp)
+  have eq : q = summedShare := by simpa [childDuty] using arg
+  subst q
+  exact (by decide +kernel : sameObject (prefix relayCode 5) rootDuty.place summedShare ≠ true) same
+
+theorem unsupportedGuards :
+    ¬ GuardEntry conditions "Watched" .helper [] ∧ ¬ GuardEntry conditions "Watched" .word [] := by
+  simp [GuardEntry, GuardAdmitted]
+
+#standard_axioms_only Probe.WaitRestoration.firstCase_rows Probe.WaitRestoration.firstCase_obligations
+  Probe.WaitRestoration.earlyJoin_rows Probe.WaitRestoration.earlyJoin_refused
+  Probe.WaitRestoration.relay_rows Probe.WaitRestoration.relay_obligations
+  Probe.WaitRestoration.copiedHandleTransfer Probe.WaitRestoration.copiedHandleReachesParameter
+  Probe.WaitRestoration.otherObjectRefused Probe.WaitRestoration.unsupportedGuards
+
+end Probe.WaitRestoration

@@ -19,6 +19,7 @@ import Fixtures.RootPlaces
 import Fixtures.FirstCaseCorners
 import Fixtures.FirstCaseProgress
 import Fixtures.FirstCaseSafety
+import Fixtures.WaitRestoration
 import Fixtures.FirstCaseDivision
 import Fixtures.OverlapCase
 import Fixtures.OverlapArguments
