@@ -240,7 +240,7 @@ fn analysis_places_delivery_before_the_proof_sequence() {
         let form = kept(&forms, "start");
         let mut start = None;
         let mut delivery = None;
-        let mut proofs = 0;
+        let mut proofs = Vec::new();
         let mut obligations = 0;
         for (point, instruction) in super::instructions(&form.form) {
             let IrInstruction::Analysis(instruction) = instruction else { continue };
@@ -258,7 +258,7 @@ fn analysis_places_delivery_before_the_proof_sequence() {
                     let joined = delivery.expect("delivery before proof");
                     assert_eq!(joined.block, point.block);
                     assert!(joined.index + 1 < point.index);
-                    proofs += 1;
+                    proofs.push(point);
                 }
                 A::Proof(IrProof::Obligation { record })
                     if super::super::obligations::kind(&form.function, &form.function.obligations[*record as usize])
@@ -269,10 +269,26 @@ fn analysis_places_delivery_before_the_proof_sequence() {
                 _ => {}
             }
         }
-        assert_eq!((proofs, obligations), (count, count), "{case}");
+        assert_eq!((proofs.len(), obligations), (count, count), "{case}");
         let mut state = form.state().unwrap();
         let sources = form.sources(&mut state, &mut Relations).unwrap();
         assert_eq!(answer_of(form, &sources, RecordKind::IntegerDomain).outcome, Outcome::Proved);
+        let mut previous = None;
+        for (index, point) in proofs.iter().enumerate() {
+            let facts = state.facts(*point).unwrap();
+            if let Some(fact) = previous {
+                assert!(facts.contains(&fact), "the previous proof is available at proof {index}");
+            }
+            let (ir, _) = form.form.blocks[point.block.index()].instructions.split_at(point.index);
+            let record = ir.iter().rev().find_map(|instruction| match instruction {
+                IrInstruction::Analysis(A::Proof(IrProof::Obligation { record })) => Some(*record),
+                _ => None,
+            }).expect("an obligation before each source proof");
+            let super::Slot::One(answer) = &sources.answers[record as usize] else { panic!("missing local answer") };
+            assert_eq!(answer.outcome, Outcome::Proved, "{case}: {answer:?}");
+            let Claim::Relation(goal) = &answer.goal.claim else { panic!("a plain target") };
+            previous = Some(super::Fact::Relation(goal.clone()));
+        }
     }
 }
 
@@ -281,6 +297,8 @@ fn the_join_delivers_range_roots_and_routed_facts() {
     use super::{Fact, IrAnalysisInstruction as A, Selected};
     for (case, name, range) in [
         ("pos-range-elements-launch-copy", "start", true),
+        ("neg-range-elements-replacement", "start", true),
+        ("neg-routed-projected-replacement", "probe", false),
         ("pos-routed-projected-launch", "probe", false),
         ("pos-two-range-headers-at-join", "probe", true),
     ] {
@@ -288,7 +306,7 @@ fn the_join_delivers_range_roots_and_routed_facts() {
         let form = kept(&forms, name);
         let mut state = form.state().unwrap();
         // Inspect publication independently of any range goal's verdict.
-        let _sources = form.sources(&mut state, &mut super::Scripted::all(Outcome::Open { undecided: vec![] })).unwrap();
+        let sources = form.sources(&mut state, &mut super::Scripted::all(Outcome::Open { undecided: vec![] })).unwrap();
         let mut starts = Vec::new();
         let mut delivered = Vec::new();
         for (point, instruction) in super::instructions(&form.form) {
@@ -318,6 +336,14 @@ fn the_join_delivers_range_roots_and_routed_facts() {
                 _ => {}
             }
         }
+        if name == "start" {
+            let needed = sources.draft_only.iter().find(|item|
+                item.kind == super::super::obligations::DraftKind::RangeRequirement).expect("range goal");
+            let Claim::Clause { roots, .. } = &needed.answer.goal.claim else { panic!("a range requirement") };
+            let (_, _, expected) = roots.iter().find(|(root, _, _)|
+                matches!(root, crate::semantic::kernel::relation::Root::Parameter(1))).unwrap();
+            assert_eq!(*expected == starts[0].1, case == "pos-range-elements-launch-copy", "{case}");
+        }
         assert_eq!(delivered.len(), if case == "pos-two-range-headers-at-join" { 2 } else { 1 }, "{case}");
     }
 }
@@ -340,4 +366,42 @@ fn an_await_must_name_its_own_bound_start() {
         }
     }
     assert!(validate_function(&broken).is_err(), "two deliveries of the first start");
+}
+
+#[test]
+fn deliveries_at_branch_and_block_boundaries_prove_the_use() {
+    use super::IrAnalysisInstruction as A;
+    for case in [
+        "pos-join-after-branch",
+        "pos-spawned-postcondition-at-block-end",
+        "pos-spawned-postcondition-before-a-leaving-statement",
+    ] {
+        let forms = forms_from_source(source(case).as_bytes(), &["start"]);
+        let form = kept(&forms, "start");
+        let mut state = form.state().unwrap();
+        let sources = form.sources(&mut state, &mut Relations).unwrap();
+        let deliveries = super::instructions(&form.form).into_iter().filter_map(|(point, instruction)| {
+            matches!(instruction, IrInstruction::Analysis(A::ContextAwait { .. })).then_some(point)
+        }).collect::<Vec<_>>();
+        assert_eq!(deliveries.len(), 1, "{case}");
+        let answer = answer_of(form, &sources, RecordKind::IntegerDomain);
+        assert_eq!(answer.outcome, Outcome::Proved, "{case}: {answer:?}");
+        assert_eq!(answer.payload, None);
+    }
+}
+
+#[test]
+fn delivery_precedes_both_inputs_of_a_counted_header() {
+    let forms = forms_from_source(source("pos-delivery-at-counted-header").as_bytes(), &["main"]);
+    let form = kept(&forms, "main");
+    let inputs = header_answers(form);
+    assert_eq!(inputs.len(), 2);
+    let (base, _) = &inputs[0];
+    let body = &form.form.blocks[base.block.index()];
+    assert!(body.instructions[..base.index].iter().any(|instruction| matches!(
+        instruction, IrInstruction::Analysis(super::IrAnalysisInstruction::ContextAwait { .. })
+    )));
+    for (_, answer) in inputs {
+        assert_eq!(answer.outcome, Outcome::Proved);
+    }
 }
