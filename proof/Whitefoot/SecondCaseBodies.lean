@@ -1,5 +1,7 @@
 import Whitefoot.SecondCaseState
 import Whitefoot.StateAnswers
+import Whitefoot.OpJudgments
+import Whitefoot.OwnStatements
 
 /-!
 # The second whole program as chapter 7 judges it
@@ -17,7 +19,7 @@ branch tests, a counted loop's test the Bool `%more` its header branches on,
 recomputed before each backedge, and `array_filled` the storage value it
 returns, in part L4's layout of a storage [WIN-1].
 
-Part L8's states answer the questions chapter 9's judgments ask of these
+Part L8's states answer the questions chapter 7's judgments ask of these
 bodies (`secondCasePr`, by `prOfStates`): a node's state is the state of the
 source point the node transcribes (`secondCasePointOf`). The cells chapter 7
 reads stand for chapter 6's (L3, #762) (`secondCaseCells`).
@@ -159,44 +161,57 @@ def secondCaseCells : TypeCells String where
   releaseAction _ := false
   word := "u64"
 
-/-- The source function of each function of `secondCaseProg`. -/
-def secondCaseFnName : Nat → String
-  | 0 => "main"
-  | 1 => "fill"
-  | _ => "total"
+/-- Source point on entry to each lowered node [GRAM-13]. The test at the
+backedge and the following branch see the same new header values. -/
+def secondCasePointOf : Nat × Nat → Option SPt
+  | (0, 0) => some { fn := "main", pos := [0] }
+  | (0, 1) => some { fn := "main", pos := [1] }
+  | (0, 2) => some { fn := "main", pos := [2] }
+  | (0, 3) | (0, 4) => some { fn := "main", pos := [3] }
+  | (0, 5) | (0, 6) => some { fn := "main", pos := [3, 0, 0] }
+  | (0, 7) | (0, 8) => some { fn := "main", pos := [4] }
+  | (1, 0) => some { fn := "fill", pos := [0] }
+  | (1, 1) | (1, 5) => some { fn := "fill", pos := [0], phase := 2 }
+  | (1, 2) => some { fn := "fill", pos := [0, 0, 0] }
+  | (1, 3) => some { fn := "fill", pos := [0, 0, 1] }
+  | (1, 4) => some { fn := "fill", pos := [0], phase := 3 }
+  | (1, 6) | (1, 7) => some { fn := "fill", pos := [1] }
+  | (2, 0) => some { fn := "total", pos := [0] }
+  | (2, 1) => some { fn := "total", pos := [1] }
+  | (2, 2) | (2, 6) => some { fn := "total", pos := [1], phase := 2 }
+  | (2, 3) => some { fn := "total", pos := [1, 0, 0] }
+  | (2, 4) => some { fn := "total", pos := [1, 0, 1] }
+  | (2, 5) => some { fn := "total", pos := [1], phase := 3 }
+  | (2, 7) | (2, 8) => some { fn := "total", pos := [2] }
+  | _ => none
 
-/-- The source position each node of `secondCaseProg` transcribes: the
-statement whose step the node's events make, a loop's nodes its `for`
-statement's. -/
-def secondCaseNodePos : Nat → Nat → SPos
-  | 0, 0 => [0]
-  | 0, 1 => [1]
-  | 0, 2 => [2]
-  | 0, 3 => [3]
-  | 0, 4 => [3]
-  | 0, 5 => [3, 0, 0]
-  | 0, 6 => [3, 0, 0]
-  | 0, _ => [4]
-  | 1, 2 => [0, 0, 0]
-  | 1, 3 => [0, 0, 1]
-  | 1, 6 => [1]
-  | 1, 7 => [1]
-  | 1, _ => [0]
-  | _, 0 => [0]
-  | _, 3 => [1, 0, 0]
-  | _, 4 => [1, 0, 1]
-  | _, 8 => [2]
-  | _, _ => [1]
+/-- The symbolic code has no join inputs. Read ordinary and referent roots
+in the activation, with the hidden names of the transcription [STATE-1]. -/
+def secondCaseReading {P : Type} : ArrivalReading secondCaseStateSetting P where
+  history _ := ()
+  joinOf _ := none
+  preds _ := []
+  referent := referentBinding
+  binding := SecondCaseBody.localName
 
-/-- The point of part L8's symbolic code a node of `secondCaseProg` stands
-at: the machine point of the statement it transcribes. -/
-def secondCasePointOf (pt : Nat × Nat) : SPt :=
-  { fn := secondCaseFnName pt.1, pos := secondCaseNodePos pt.1 pt.2 }
-
-/-- The state of the node of a function, among a symbolic code's states. -/
+/-- The state on entry to the node. Every return follows a separate
+scope exit in this transcription. Remove its ended source roots while
+keeping the values and facts, including the result of `total` [STATE-3]. -/
 def secondCaseStateIn (states : List (SPt × State secondCaseStateSetting)) (fn j : Nat) :
-    Option (State secondCaseStateSetting) :=
-  states.lookup (secondCasePointOf (fn, j))
+    Option (State secondCaseStateSetting) := do
+  let pt ← secondCasePointOf (fn, j)
+  let st ← states.lookup pt
+  let b ← secondCaseProg[fn]?
+  let n ← b.nodes[j]?
+  match n.evs with
+  | [.ret ..] =>
+    let prev ← b.nodes[j - 1]?
+    guard (prev.succ == [j])
+    let [.scopeExit scopes] := prev.evs | none
+    let ends := scopes.flatten
+    return st.roots.foldl (fun acc e =>
+      if ends.contains (SecondCaseBody.localName e.1) then acc.leave e.1 else acc) st
+  | _ => return st
 
 /-- Every point's state of the program's symbolic code. -/
 def secondCaseStates : List (SPt × State secondCaseStateSetting) := statesOf secondCaseSym secondCaseDerives
@@ -204,18 +219,136 @@ def secondCaseStates : List (SPt × State secondCaseStateSetting) := statesOf se
 /-- The state of each node of `secondCaseProg`. -/
 def secondCaseStateAt : Nat → Nat → Option (State secondCaseStateSetting) := secondCaseStateIn secondCaseStates
 
--- spec OWN-7 18ea38e63dd9d22d
-/-- The answers part L8's states give chapter 9's questions of a source's
-transcription, with the stand-in derivation (`prOfStates`). -/
-def secondCasePrIn (states : List (SPt × State secondCaseStateSetting)) : Nat → Nat → Query String → Bool :=
-  prOfStates secondCaseDerives secondCaseProg (secondCaseStateIn states)
-
-/-- The answers to chapter 9's questions of the program. -/
-def secondCasePr : Nat → Nat → Query String → Bool := secondCasePrIn secondCaseStates
-
-/-- The states of the variant without `fill`'s requirement, whose statements
-stand where the program's do, so its transcription is the program's. -/
+/-- The states without the entry requirement. The body events and source
+positions are unchanged. -/
 def secondCaseUnboundStates : List (SPt × State secondCaseStateSetting) :=
   statesOf (secondCaseSymOf secondCaseUnboundSource) secondCaseDerives
+
+namespace SecondCaseBody
+
+/-- A written index step and its enclosing access [OP-4]. Keep every
+occurrence, including unsupported ones, for the projection check. -/
+structure IndexUse where
+  fn : Nat
+  node : Nat
+  place : RPlace String
+  base : RPlace String
+  offset : Sym
+  inTarget : Bool
+  atEntry : Bool
+
+/-- SET-1 judges a target after its right side. W copies a bare local
+whose type has copy. This preserves both the reference and the offset. -/
+def copiesLocal (b : Body String) : Src String → Bool
+  | .leaf (.use ⟨.binding x, []⟩ .bare) =>
+    b.locals.any fun (y, ty, mode) => x == y && mode == .own && secondCaseCells.copy ty
+  | _ => false
+
+/-- Read every index in every place of the event. The first place of an
+assignment is its target. Later events would need intervening acts. -/
+def indicesOf (b : Body String) (fn j k : Nat) (e : Ev String) : List IndexUse :=
+  e.places.zipIdx.flatMap fun (p, pos) =>
+    let (target, unchanged) := match e with
+      | .assign _ rhs => (pos == 0, copiesLocal b rhs)
+      | .init .. => (false, true)
+      | _ => (false, false)
+    p.steps.zipIdx.filterMap fun (step, n) =>
+      match step with
+      | .index _ i =>
+        some { fn, node := j, place := p, base := p.take n, offset := i,
+               inTarget := target, atEntry := k == 0 && unchanged }
+      | _ => none
+
+/-- Resolve the written base through the holder on entry [REF-1]. An
+unknown target, a cover or multiple alternatives need a different projection. -/
+def IndexUse.resolved (u : IndexUse) (pr : Nat → Nat → Query String → Bool) : Option (RPlace String) := do
+  let b ← secondCaseProg[u.fn]?
+  let an := analyzeBody secondCaseCells (pr u.fn) b
+  let st ← (an.pass.ins[u.node]?).join
+  let [.path p] := resolve st u.base | none
+  guard (!p.hasDeref)
+  return p
+
+/-- Collect the written and resolved questions from the events alone.
+Resolve with negative answers first to avoid a dependency on the very
+answers being collected. An absent resolution fails the site below. -/
+def IndexUse.questions (u : IndexUse) : List (Query String) :=
+  let bases := u.base :: (u.resolved (fun _ _ _ => false)).toList
+  (bases.map (Query.ltLen u.offset)).eraseDups
+
+end SecondCaseBody
+
+open SecondCaseBody
+
+/-- The bound sites in function, node, event, place and step order [OP-4]. -/
+def secondCaseIndices : List IndexUse :=
+  secondCaseProg.zipIdx.flatMap fun (b, fn) =>
+    b.nodes.zipIdx.flatMap fun (n, j) =>
+      n.evs.zipIdx.flatMap fun (e, k) => indicesOf b fn j k e
+
+-- spec OWN-7 18ea38e63dd9d22d
+/-- W gives affirmative answers only on generated questions at this node.
+Each yes is derived from the corresponding source state [OWN-7, OP-4]. -/
+def secondCasePrIn (states : List (SPt × State secondCaseStateSetting)) (fn j : Nat) (q : Query String) : Bool :=
+  (secondCaseIndices.any fun u => u.fn == fn && u.node == j && u.questions.contains q) &&
+    prOfStates secondCaseDerives secondCaseProg (secondCaseStateIn states) fn j q
+
+/-- Chapter 7's answers for W. -/
+def secondCasePr : Nat → Nat → Query String → Bool := secondCasePrIn secondCaseStates
+
+namespace SecondCaseBody
+
+/-- Exact correspondence with the logical bound of the chapter 8 site.
+Only the two terms of a strict comparison may discharge it [OP-4]. -/
+def matchesBound (site : SubscriptSite) (goal : Rel) : Bool :=
+  match boundsObligation site, goal with
+  | .cmp .lt a b, .cmp .lt x y => a.beq x && b.beq y
+  | _, _ => false
+
+/-- Project the types and terms from the source state. Check that resolution
+is stable under the actual answers and that both spellings ask for this
+site's obligation [OP-4, SET-1]. -/
+def IndexUse.project (u : IndexUse) (b : Body String) (st : State secondCaseStateSetting)
+    (pr : Nat → Nat → Query String → Bool) : Option SubscriptSite := do
+  guard u.atEntry
+  let p ← u.resolved (fun _ _ _ => false)
+  guard (u.resolved pr == some p)
+  let (baseTerm, ty) ← placeTerm b st u.base
+  let base ← MT.ownedTy? ty
+  let offsetTerm ← symTerm b st u.offset
+  let x ← b.syms.lookup u.offset
+  let offset ← (st.rootTyOf x).bind MT.ownedTy?
+  let site : SubscriptSite :=
+    { base, offset, offsetTerm, lenTerm := lenTerm secondCaseStateSetting ty baseTerm, inTarget := u.inTarget }
+  guard (u.questions.all fun q =>
+    match q.toObligation b st with
+    | some (.entails [] (.rel g)) => matchesBound site g
+    | _ => false)
+  return site
+
+/-- A failed projection, the actual OP-4 rejection including its payload,
+or a missing static premise of `NoHoleObserved`. -/
+inductive IndexFailure where
+  | projection
+  | op4 (verdict : Verdict)
+  | selection
+
+/-- One verdict per occurrence. The adapter gives the one judgment the
+state's answer only for this site's bound [OP-4]. Also check every written
+prefix and the remaining static conditions of WIN-1. -/
+def IndexUse.failure (u : IndexUse) (states : List (SPt × State secondCaseStateSetting))
+    (pr : Nat → Nat → Query String → Bool) : Option IndexFailure := Id.run do
+  let some b := secondCaseProg[u.fn]? | return some .projection
+  let some st := secondCaseStateIn states u.fn u.node | return some .projection
+  let some site := u.project b st pr | return some .projection
+  let answer := pr u.fn u.node
+  let verdict := judgeOp4 (Inventory.of []) (fun goal =>
+    if matchesBound site goal && u.questions.all answer then .derived else .unproved) site
+  if !verdict.accepts then return some (.op4 verdict)
+  if !(boundedIn answer u.place && variantsProved answer u.place &&
+       stepsTyped secondCaseCells b u.place && !namesPart u.place) then return some .selection
+  return none
+
+end SecondCaseBody
 
 end Kernel

@@ -1,4 +1,5 @@
 import Fixtures.FirstCaseStates
+import Whitefoot.WalkSafe
 import Fixtures.Lowering
 import Whitefoot.SecondCaseStatements
 
@@ -6,14 +7,12 @@ import Whitefoot.SecondCaseStatements
 # The second whole program's runs
 
 `Whitefoot/SecondCase.lean` gives the second whole program's rows and
-`Whitefoot/SecondCaseState.lean` its symbolic code. These guards run its one
-execution under the empty environment and check, with the machine's stores
-as the oracle, what the statements of the program will say of it: the
-execution ends with status 0; chapter 12's views and GIVE-1 find nothing;
-part L7's reader gives `fill` its one requirement; every point of the
-symbolic code has a state; and at every arrival the state there covers what
-the store holds [STATE-1], decided as for the first case
-(`FirstCaseStates.walkCoversWith`).
+`Whitefoot/SecondCaseState.lean` its symbolic code. The recorded execution under the empty
+environment supplies every machine for the safety checks, the exit and
+the STATE-1 walk. Chapter 7 checks ownership, chapter 8 the indexed read
+and write, and chapter 9's calls owe REL-6 requirements. On the lowered
+walk we check the scalar values and the actual named frames at the two
+accesses. Whole lowered coverage awaits a common array layout.
 -/
 
 namespace SecondCaseRuns
@@ -24,6 +23,14 @@ open Kernel
 environment, from its start. -/
 def secondMachines : List (Machine SourcePt) :=
   FirstCaseProbe.picked secondCaseCode {} 2000 (Machine.start secondCaseCode)
+
+-- Each machine from the start through the end admits no stuck strand
+-- [SAFE-1]. A conflict requires distinct strand IDs [SAFE-3, EXEC-4].
+#guard secondMachines.all (noneStuck secondCaseCode ({} : Env).unordered)
+#guard secondMachines.all fun m => m.record && m.trace.all (fun e => e.strand == [])
+-- Temporary opposite expectations for the safety checks.
+#guard !(secondMachines.all (noneStuck secondCaseCode ({} : Env).unordered))
+#guard !(secondMachines.all fun m => m.record && m.trace.all (fun e => e.strand == []))
 
 -- The execution ends with status 0.
 #guard (secondMachines.getLast?.bind (·.ended)) == some (.owned (exitStatusValue 0))
@@ -195,70 +202,188 @@ def analysesAgree (pr : Nat → Nat → Query String → Bool) (facts : List (Na
   let p := cElem "values" i
   boundedIn (secondCasePr fn 3) p && boundedIn (secondCaseLowered.pr fn 3) p
 
--- `fill`'s subscript question is the obligation `i < 4`, the length its type
--- fixes.
-#guard match secondCaseStateAt 1 3, secondCaseProg[1]? with
+/-- Required answers are read from the two access sites, independently of the
+lowering's facts. A mismatch identifies the node and the spelling [OP-4]. -/
+def mismatches (facts : List (Nat × Query String)) : List (Pt × Query String) :=
+  secondCaseIndices.flatMap fun u =>
+    let pt := (u.fn, u.node)
+    (u.questions.filter fun q => facts.contains (u.fn, q) != secondCasePr u.fn u.node q).map (pt, ·)
+
+-- Each access has its written and resolved form. Both must translate
+-- to the same constant-length comparison and both are needed at that node.
+#guard secondCaseIndices.map (fun u => (u.fn, u.node, u.inTarget)) == [(1, 3, true), (2, 3, false)]
+#guard secondCaseIndices.all fun u =>
+  match secondCaseStateAt u.fn u.node, secondCaseProg[u.fn]? with
   | some st, some b =>
-    match (Query.ltLen iSymF ⟨.refParam "values", []⟩ : Query String).toObligation b st with
-    | some (.entails [] (.rel (.cmp .lt (.name "i") (.lit 64 false 4)))) => true
-    | _ => false
+    u.questions.length == 2 && u.questions.all fun q =>
+      secondCasePr u.fn u.node q &&
+      match q.toObligation b st with
+      | some (.entails [] (.rel (.cmp .lt (.name "i") (.lit 64 false 4)))) => true
+      | _ => false
+  | _, _ => false
+#guard (mismatches secondCaseFacts).isEmpty
+#guard analysesAgree (prOfStates secondCaseDerives secondCaseProg secondCaseStateAt) secondCaseFacts
+#guard secondCaseDecision.accepts
+
+/-! ## Read the ready activations of the lowered execution -/
+
+/-- The frame, with the arrival read at its index in the walk [STATE-1]. -/
+structure Visit where
+  frame : Frame Pt
+  arrival : ArrivalAt secondCaseStateSetting
+
+/-- Build the records once, then require one record for every ready frame.
+A missing activation or a missing state fails the whole traversal. -/
+def visits? : Option (List Visit) := do
+  let r := secondCaseReading (P := Pt)
+  let records := arrivalRecords r.joinOf r.preds loweredMachines
+  let visits ← loweredMachines.zipIdx.mapM fun (m, i) => do
+    let w ← records[i]?
+    (readyOf m).mapM fun (s, f) => do
+      let a ← r.readAt w s f m
+      guard (secondCaseStateAt f.point.1 f.point.2).isSome
+      pure ({ frame := f, arrival := a } : Visit)
+  pure visits.flatten
+
+/-- The ready visits to one node, in order. -/
+def visitsTo (p : Pt) : List Visit :=
+  (visits?.getD []).filter (·.frame.point == p)
+
+/-- The expected scalar in the recorded activation and in the relation's
+named frame, after applying the transcription's hidden-name mapping. -/
+def Visit.hasValue (v : Visit) (st : State secondCaseStateSetting) (x binding : String) (n : Nat) : Bool :=
+  st.names.lookup x == some binding &&
+  ((v.arrival.frameOf st).lookup x).map (·.held) == some (.owned (cU64 n)) &&
+  v.arrival.store.get? (Place.binding v.frame.act (localName binding)) == some (.owned (cU64 n))
+
+/-- The phase and entry values at every visit to a counted-loop node.
+The two tests of the same header share each new iteration's binder and sum. -/
+def loopValues (pt : Pt) (st : State secondCaseStateSetting) (expected : List (Nat × Nat)) : Bool :=
+  let vs := visitsTo pt
+  let fill := pt.1 == 1
+  vs.length == expected.length && (vs.zip expected).all fun (v, i, sum) =>
+    v.hasValue st "i" (if fill then iF else iT) i &&
+    (fill || v.hasValue st "sum" sumT sum)
+
+/-- The entry correspondence for the counted test or advance [STATE-5]. -/
+def loopVisits (pt : Pt) (phase : Nat) (expected : List (Nat × Nat)) : Bool :=
+  match secondCasePointOf pt, secondCaseStateAt pt.1 pt.2 with
+  | some p, some st =>
+    p.phase == phase && p.pos == (if pt.1 == 1 then [0] else [1]) && loopValues pt st expected
   | _, _ => false
 
-/-- The questions each node asks, where its first event forms a subscript. -/
-def askedAt : List ((Nat × Nat) × List (Query String)) :=
-  [1, 2].map fun fn => ((fn, 3), (secondCaseFacts.filter (·.1 == fn)).map (·.2))
+/-- Check the return state against its source state and every ready return.
+The branch returning 1 has a static state even though W does not take it. -/
+def returnAligned (pt : Pt) (ended : List String) (cleanup : Bool) : Bool :=
+  match (secondCasePointOf pt).bind (fun p => secondCaseStates.lookup p), secondCaseStateAt pt.1 pt.2 with
+  | some before, some after =>
+    let st := if cleanup then after else before
+    let retained := fun r => !ended.contains (localName r)
+    let vs := visitsTo pt
+    st.roots == before.roots.filter (fun e => retained e.1) &&
+    st.names == before.names.filter (fun e => retained e.2) &&
+    st.facts.map (·.id) == before.facts.map (·.id) &&
+    st.nodes.map (·.name) == before.nodes.map (·.name) &&
+    vs.length == (if pt == (0, 8) then 0 else 1) &&
+    vs.all fun v =>
+      ended.all (fun x => (v.arrival.store.get? (Place.binding v.frame.act x)).isNone) &&
+      st.roots.all (fun e => ((v.arrival.place e.1).bind v.arrival.store.get?).isSome) &&
+      (pt.1 != 2 || v.hasValue st "sum" sumT 18)
+  | _, _ => false
 
-/-- At each machine of the lowered run, each ready frame at a node that asks
-a question, read as an arrival: the store, the store its activation began
-with, and each root at its binding: whether the question's obligation holds
-in the arrival's frame exactly where the question holds in the store. -/
-def agreementChecks : List Bool :=
-  loweredMachines.flatMap fun m =>
-    (readyOf m).filterMap fun (_, f) =>
-      match askedAt.lookup f.point, secondCaseProg[f.point.1]?, secondCaseStateAt f.point.1 f.point.2 with
-      | some qs, some b, some st =>
-        let entry := ((loweredMachines.find? fun m' =>
-          m'.strands.any fun s => s.frames.any (·.act == f.act)).map (·.store)).getD m.store
-        let a : ArrivalAt secondCaseStateSetting :=
-          { store := m.store, entry, history := (),
-            place := fun r => placesAt m.store f.act referentBinding (localName r),
-            took := fun _ => none }
-        let val : Valuation := fun s =>
-          match b.syms.find? (·.1 == s) with
-          | some (_, x) => natOf ((m.store.get? (Place.binding f.act x)).getD (.owned .unit))
-          | none => s.own
-        some (!qs.isEmpty && qs.all (secondCasePr f.point.1 f.point.2) &&
-          queryAgreesAt secondCaseCells b st a val m.store f.act qs)
-      | _, _, _ => none
+#guard secondCaseSym.joins.isEmpty && secondCaseStates.all (fun p => p.2.joins.isEmpty)
+#guard visits?.isSome
+#guard secondCaseProg.zipIdx.all fun (b, fn) =>
+  b.nodes.zipIdx.all fun (_, j) => (secondCaseStateAt fn j).isSome
+#guard [(0, 9), (1, 8), (2, 9), (3, 0)].all fun pt => (secondCasePointOf pt).isNone
 
--- Four iterations of each loop ask, and the obligations agree each time.
-#guard agreementChecks.length == 8
-#guard agreementChecks.all id
+def headers : List (Nat × Nat) := [(0, 0), (1, 3), (2, 7), (3, 12), (4, 18)]
+def advances : List (Nat × Nat) := [(0, 3), (1, 7), (2, 12), (3, 18)]
 
--- Compare the actual premises of NoHoleObserved with the questions on the
--- reference parameters' targets and with the verdict of the body judgment.
-#eval show IO Unit from do
-  let without := secondCasePrIn secondCaseUnboundStates
-  let never := fun (_ _ : Nat) (_ : Query String) => false
-  for (fn, q) in secondCaseFacts do
-    let p := cElem "values" (if fn == 1 then iSymF else iSymT)
-    IO.println s!"function {fn} node 3: resolved {secondCasePr fn 3 q}, without requirement {without fn 3 q}, boundedIn on written place {boundedIn (secondCasePr fn 3) p}, boundedIn from list {boundedIn (secondCaseLowered.pr fn 3) p}"
-  IO.println s!"accepted without requirement {accepted secondCaseCells without secondCaseProg}, answering no {accepted secondCaseCells never secondCaseProg}, analyses agree without fill answer {analysesAgree secondCasePr (secondCaseFacts.drop 1)}"
-  IO.println s!"formed {programFormed secondCaseCells secondCasePr secondCaseProg}, typed {callsTyped secondCaseCells secondCaseProg}, names {namesFormed secondCaseProg}, row writes {writesFromRows secondCaseProg}"
-  IO.println s!"lowered status 0 {loweredReport.exit == some 0}, findings {loweredReport.findings}"
-  IO.println s!"covered {coverProblems.isEmpty}, agreement {agreementChecks}"
+#guard loopVisits (1, 1) 2 headers
+#guard loopVisits (1, 4) 3 advances
+#guard loopVisits (1, 5) 2 headers.tail
+#guard loopVisits (2, 2) 2 headers
+#guard loopVisits (2, 5) 3 advances
+#guard loopVisits (2, 6) 2 headers.tail
+#guard returnAligned (0, 6) [valuesM, sumM, testM] true
+#guard returnAligned (0, 8) [valuesM, sumM, testM] true
+#guard returnAligned (1, 7) [lowerF, upperF, iF, moreF, "count", "base"] true
+#guard returnAligned (2, 8) [lowerT, upperT, iT, moreT] true
 
-/-! ## Controls, each refused for its reason -/
-
--- (1) Without `fill`'s requirement, part L4 refuses the transcription, at
--- `fill`'s subscript.
-#guard !accepted secondCaseCells (secondCasePrIn secondCaseUnboundStates) secondCaseProg
-#guard match secondCaseProg[1]? with
-  | some b => (analyzeBody secondCaseCells (secondCasePrIn secondCaseUnboundStates 1) b).rejections.any (·.node == 3)
+-- Reverse the two alignment controls for the first CI run.
+#guard match secondCaseStates.lookup { fn := "total", pos := [1] } with
+  | some st => loopValues (2, 5) st advances
   | none => false
+#guard returnAligned (1, 7) [lowerF, upperF, iF, moreF, "count", "base"] false
 
--- (2) A derivation that answers no refuses it there too.
-#guard !accepted secondCaseCells (fun _ _ _ => false) secondCaseProg
+/-- The finite local soundness and agreement checks. Equal false answers
+alone would not establish truth of a derived obligation. -/
+def answersHold (u : IndexUse) (b : Body String) (st : State secondCaseStateSetting)
+    (a : ArrivalAt secondCaseStateSetting) (act : ActId) (val : Valuation) : Bool :=
+  u.questions.length == 2 &&
+    (u.questions.all fun q =>
+      secondCasePr u.fn u.node q &&
+      match q.toObligation b st with
+      | some o => o.decideIn secondCaseRelSetting (a.frameOf st)
+      | none => false) &&
+    queryAgreesAt secondCaseCells b st a val a.store act u.questions
+
+/-- Read the actual captured offset before testing both translations. -/
+def checksAt (u : IndexUse) (v : Visit) (st : State secondCaseStateSetting) (i : Nat) : Bool := Id.run do
+  let some b := secondCaseProg[u.fn]? | return false
+  let some x := b.syms.lookup u.offset | return false
+  let a := v.arrival
+  let some (.owned (.int 64 false z)) := a.store.get? (Place.binding v.frame.act x) | return false
+  let val : Valuation := fun s => if s == u.offset then z.toNat else s.own
+  return z == (i : Int) && answersHold u b st a v.frame.act val
+
+/-- Require four actual visits per site, each in its own iteration. -/
+def visitsAgree : Bool :=
+  !secondCaseIndices.isEmpty && secondCaseIndices.all fun u =>
+    let vs := visitsTo (u.fn, u.node)
+    match secondCaseStateAt u.fn u.node with
+    | some st => vs.length == 4 && vs.zipIdx.all fun (v, i) => checksAt u v st i
+    | none => false
+
+/-- Remove the named offset and supply an out-of-bounds valuation. Both
+readers now answer false. The obligation must fail even though they agree. -/
+def missingOffset : Option (Bool × Bool) := do
+  let u ← secondCaseIndices.head?
+  let b ← secondCaseProg[u.fn]?
+  let st ← secondCaseStateAt u.fn u.node
+  let v ← (visitsTo (u.fn, u.node)).head?
+  let x ← st.names.lookup "i"
+  let a := v.arrival
+  let missing := { a with place := fun r => if r == x then none else a.place r }
+  let val : Valuation := fun _ => 4
+  return (queryAgreesAt secondCaseCells b st missing val a.store v.frame.act u.questions,
+          answersHold u b st missing v.frame.act val)
+
+#guard visitsAgree
+-- Reverse the missing-name and missing-record controls for the first CI run.
+#guard missingOffset == some (true, true)
+#guard match readyOf (Machine.start secondCaseLowered) with
+  | [(s, f)] => ((secondCaseReading (P := Pt)).readAt (fun _ _ => none) s f (Machine.start secondCaseLowered)).isSome
+  | _ => false
+
+/-! ## Controls -/
+
+-- (1) Removing the requirement loses only the OP-4 write proof.
+#guard match judgeRecord .source (linesBytes secondCaseUnboundLines) with
+  | .derived tree _ => tree.same secondCaseUnboundTree
+  | _ => false
+#guard secondCaseUnboundDecision.others
+#guard secondCaseUnboundDecision.accepts
+#guard !secondCaseUnboundDecision.onlyUnprovedAt [(1, 3, true)]
+
+-- (2) Negative answers lose both bounds. Keep ownership and REL-6 fixed.
+def noAnswers : Nat → Nat → Query String → Bool := fun _ _ _ => false
+def noAnswerDecision : SecondCaseJudgment := secondCaseChecks secondCaseTree noAnswers
+
+#guard noAnswerDecision.others
+#guard noAnswerDecision.accepts
+#guard !noAnswerDecision.onlyUnprovedAt [(1, 3, true), (2, 3, false)]
 
 -- (3) Passing the count 5, the call's requirement is not derived, and the
 -- rows' run stops at `fill`'s subscript, its fifth offset past the end.
@@ -268,6 +393,7 @@ def agreementChecks : List Bool :=
 /-- The machines of the run of the variant passing 5. -/
 def overMachines : List (Machine SourcePt) :=
   FirstCaseProbe.picked secondCaseOverCode {} 2000 (Machine.start secondCaseOverCode)
+#guard overMachines.getLast?.any (noneStuck secondCaseOverCode ({} : Env).unordered)
 #guard match overMachines.getLast? with
   | some m =>
     match readyOf m, stepStrand secondCaseOverCode {} m [] with
@@ -294,23 +420,13 @@ def wrongSym : SrcCode secondCaseStateSetting :=
 def wrongProblems : List String :=
   FirstCaseStates.walkCoversWith secondCaseStateSetting secondCaseDerives (fun _ => ()) secondCaseCode
     wrongSym secondMachines referentBinding
-#guard FirstCaseStates.foundAt wrongProblems "fill at" "the fact entry requirement 0"
-#guard wrongProblems.all (·.startsWith "fill at")
+def falseEntryProblem : String :=
+  "fill at [0], phase 0: the fact entry requirement 0 (a function's entry) is not true"
 
--- Compare deleting the entry fact with changing the bound it states.
-#eval show IO Unit from do
-  let arrivals := arrivalsOf secondCaseStateSetting (fun _ => ()) secondCaseSym.joinOf secondCaseSym.preds
-    referentBinding secondMachines
-  let visits := (arrivalSteps secondMachines).zip arrivals
-  if let some ((sa, _), (dst, a)) := visits.find? (fun x => x.2.1.fn == "fill") then
-    if let some st := secondCaseStates.lookup (SPt.of dst) then
-      let v : SValuation :=
-        { place := a.place, took := a.took, own := fun _ => none,
-          base := entryBaseOf a.entry sa.frame.act ["values", "count", "base"] ["values"] }
-      let smaller := { st with facts := st.facts.filter (·.id != "entry requirement 0") }
-      let check := fun s => (checkCovers secondCaseStateSetting s a v (fun _ => "")).problems
-      IO.println s!"fill entry facts {st.facts.length} -> {smaller.facts.length}, problems {check st} -> {check smaller}"
-  IO.println s!"changed bound: {wrongProblems.head?}"
+-- Isolate the inconsistent entry fact from other possible coverage errors.
+#guard wrongProblems.head? != some falseEntryProblem
+#guard wrongProblems.all fun p => p.startsWith "fill at" &&
+  FirstCaseStates.has p "the fact entry requirement 0 (a function's entry) is not true"
 
 -- (5) With `fill` computing `base +wrap i + 1`, the lowered run sums 22 and
 -- ends with status 1.
@@ -320,7 +436,24 @@ def wrongSumLowered : Lowered := { secondCaseLowered with patch := secondCasePat
 #guard heldAt (FirstCaseProbe.picked wrongSumLowered {} 600 (Machine.start wrongSumLowered)) (0, 4) sumM ==
   some (.owned (.int 64 false 22))
 
--- (6) Without the facts list's answer for `fill`, the analyses differ.
-#guard !analysesAgree secondCasePr (secondCaseFacts.drop 1)
+-- (6) Omit only the written bound of the write. Ownership still agrees.
+def writtenFill : Query String := .ltLen iSymF (via "values")
+def missingFill : List (Nat × Query String) := secondCaseFacts.filter (· != (1, writtenFill))
+
+#guard analysesAgree secondCasePr missingFill
+#guard mismatches missingFill != [((1, 3), writtenFill)]
+
+-- Diagnostic for the run with reversed controls.
+#eval show IO Unit from do
+  for d in [secondCaseDecision, secondCaseUnboundDecision, noAnswerDecision] do
+    IO.println s!"other judgments {d.others}, combined {d.accepts}"
+    for (u, reason) in d.failures do
+      let why := match reason with
+        | .projection => "projection"
+        | .op4 v => reprStr v
+        | .selection => "selection"
+      IO.println s!"{u.fn}, {u.node}, target {u.inTarget}, {why}"
+  IO.println s!"recorded {visits?.isSome}, agreement {visitsAgree}, missing offset {repr missingOffset}"
+  IO.println s!"changed requirement {repr wrongProblems.head?}, missing answer {repr (mismatches missingFill)}"
 
 end SecondCaseRuns

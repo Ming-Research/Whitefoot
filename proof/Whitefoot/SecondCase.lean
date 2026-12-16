@@ -9,9 +9,9 @@ fills a four-element array through a reference with a function whose
 requirement bounds its count, sums the array through another reference, and
 exits with status 0 when the sum is 18. Its subscript `values^[i]` in `fill`
 is in bounds only through the requirement: the loop gives `i < count`, the
-requirement `count <= 4`, and the array's type `len == 4`. So part L4's
-question of that subscript's bound needs part L8's state inside the loop,
-and part L8's state at the call must derive the requirement.
+requirement `count <= 4`, and the array's type `len == 4`. Chapter 8 checks
+the bound in part L8's state inside the loop. Chapter 7's ownership
+conclusions use it. The caller's state must derive the requirement.
 
 This file holds the program's bytes and tree, as literals the model's own
 judgment computes once (`lit%`), as the first concurrent case's are
@@ -89,7 +89,10 @@ def secondCaseUnboundLines : List String :=
 def secondCaseUnboundItems : List CTree := lit% CTree.ofTreeList (judgedItems (linesBytes secondCaseUnboundLines))
 
 /-- The variant without `fill`'s requirement, as its readings read it. -/
-def secondCaseUnboundSource : Source := readSource (.node "program" (CTree.toTreeList secondCaseUnboundItems))
+def secondCaseUnboundTree : Tree := .node "program" (CTree.toTreeList secondCaseUnboundItems)
+
+/-- Source read from the variant's own tree. -/
+def secondCaseUnboundSource : Source := readSource secondCaseUnboundTree
 
 /-- The program with `main` passing `fill` the count 5, which its
 requirement refuses: `fill`'s fifth subscript is past the array's end. -/

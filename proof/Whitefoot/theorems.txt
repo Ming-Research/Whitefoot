@@ -727,7 +727,7 @@ OverlapStallRunsOn L14 proved overlapStallRunsOn
 OverlapStallHostHistory L14 proved overlapStallHostHistory
 OverlapStallLaterMemberRuns L14 proved overlapStallLaterMemberRuns
 
-# #1222 StateAnswers.lean: chapter 9's questions answered by part L8's states
+# #1222 StateAnswers.lean: chapter 7's questions answered by part L8's states
 ProvesHoldsOfCover L8 open
 
 # #1222 SecondCaseStatements.lean: the second whole program,

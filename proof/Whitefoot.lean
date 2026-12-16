@@ -492,10 +492,11 @@ program, `tests/conformance/cases/op4-pos-subscript-bound-by-caller-requirement.
 whose subscript through a reference only its callee's requirement bounds,
 is read by the rows in `SecondCase.lean`, by part L8's symbolic code in
 `SecondCaseState.lean`, with the stand-in derivation of `IntervalTheory.lean`,
-and as chapter 7's bodies in `SecondCaseBodies.lean`, whose questions part
-L8's states answer (`StateAnswers.lean`); `StateAcceptance.lean` derives the
-requirements each call owes, and `SecondCaseStatements.lean` states what the
-three readings are to meet.
+and as chapter 7's bodies in `SecondCaseBodies.lean`. The bodies give the
+indexed accesses for chapter 8's OP-4 judgment. Part L8's states answer
+the questions at each node (`StateAnswers.lean`). `StateAcceptance.lean`
+checks requirements at chapter 9's calls. `SecondCaseStatements.lean`
+combines the judgments and states what the three readings are to meet.
 `Whitefoot/coverage.txt` lists what each part covers, and
 `Whitefoot/theorems.txt` its statements and which are proved.
 `RaceByEvents.lean`, proof machinery over L1's traces that formalizes no

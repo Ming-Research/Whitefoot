@@ -3,9 +3,9 @@ import Whitefoot.Realizes
 import Whitefoot.RelSubstitution
 
 /-!
-# Chapter 9's questions answered by the state (OWN-7, OP-4, part L8)
+# Chapter 7's questions answered by the state (OWN-7, OP-4, part L8)
 
-Chapter 9's judgments ask, at a node of a function, the questions of OWN-7
+Chapter 7's judgments ask, at a node of a function, the questions of OWN-7
 (`Query`): that two captured values are distinct, that one is below or at
 most another, and that a captured value is below or at most a base's `len`.
 Part L4 takes the answers as a parameter, `pr`. This file gives them from
@@ -212,7 +212,7 @@ def lenObligation (σ : StateSetting) (op : Cmp) : Option Term → Option (Term 
 
 -- spec OWN-7 18ea38e63dd9d22d
 -- spec OP-4 1c0cac0e07344a56
-/-- The obligation a question of chapter 9's judgments is at a node, over
+/-- The obligation a question of chapter 7's judgments is at a node, over
 the names its state reads: two captured values distinct [OWN-7], one below
 or at most another, and a subscript's offset below its base's `len`, or a
 range's end at most it [OP-4, REF-4]. Only a value-independent equality in
@@ -231,7 +231,7 @@ def Query.toObligation (b : Body T) (st : State σ) : Query T → Option Obligat
 
 -- spec OWN-7 18ea38e63dd9d22d
 -- spec OP-4 072ad8df9353bf66
-/-- The answers part L8 gives chapter 9's questions: at node `j` of function
+/-- The answers part L8 gives chapter 7's questions: at node `j` of function
 `fn`, whose state `stAt` gives, a question is answered yes exactly where its
 obligation is derived there by the one derivation [DER-1]; a question with
 no obligation, at a node with no state or of no function, is answered no. -/
@@ -244,32 +244,103 @@ def prOfStates (derives : State σ → Obligation → Bool) (prog : Program T)
     | none => false
   | _, _ => false
 
-/-- Each running frame of each execution of a code, at node `j` of function
-`fn`, is an arrival that the state `stAt` gives there covers, in whose frame
-the obligation of each question at that node holds only where the question
-holds in the machine's store, under the valuation of the frame's captured
-values. -/
-def QueryAgrees {C P : Type} [Code C P] [DecidableEq T] (σ : StateSetting) (c : C) (env : Env)
-    (tc : TypeCells T) (prog : Program T) (stAt : Nat → Nat → Option (State σ))
-    (nodeOf : P → Option (Nat × Nat)) (val : Machine P → Frame P → Valuation) : Prop :=
-  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat) (b : Body T) (stt : State σ),
-    RunningFrame c env m s st f → nodeOf f.point = some (fn, j) → prog[fn]? = some b → stAt fn j = some stt →
-      ∃ a : ArrivalAt σ, Covers σ stt a ∧
-        ∀ (q : Query T) (o : Obligation), q.toObligation b stt = some o →
-          ObligationHolds σ.toRelSetting (a.frameOf stt) o → q.holds tc (val m f) m.store f.act = true
+/-- How to read STATE-1 arrivals for a code. Hidden source bindings can
+have different machine names. The history and join inputs belong to the
+execution, and a referent root is at the place its reference names. -/
+structure ArrivalReading (σ : StateSetting) (P : Type) where
+  history : Array Event → σ.History
+  joinOf : P → Option String
+  preds : P → List P
+  referent : String → Option String
+  binding : String → String
 
-/-- The answers the state gives chapter 9's questions are true where part L4
-reads them (`ProvesHolds`), for every code, where the one derivation is
-sound in part L8's states and each running frame is an arrival its node's
-state covers, in whose frame the questions' obligations agree with the
-questions (`QueryAgrees`). -/
+/-- Read the current activation from the records made on reaching this
+machine [STATE-1]. Require the record before using `arrivalRead`, whose
+default for an absent activation would otherwise use the current store. -/
+def ArrivalReading.readAt {P : Type} [BEq P] (r : ArrivalReading σ P)
+    (w : ArrivalState P) (s : StrandId) (f : Frame P) (m : Machine P) : Option (ArrivalAt σ) := do
+  let record ← w s f.act
+  guard (record.last == f.point)
+  let a := arrivalRead σ r.history r.referent (some w) s f m
+  return { a with place := fun x => a.place (r.binding x) }
+
+/-- The state and arrival at the end of this particular execution prefix
+[STATE-1]. Its last index in start order equals the number of preceding
+machines. -/
+def ArrivalReading.aligned {P : Type} [BEq P] (r : ArrivalReading σ P)
+    (nodeOf : P → Option (Nat × Nat)) (stAt : Nat → Nat → Option (State σ))
+    (m : Machine P) (s : StrandId) (f : Frame P) (prior : List (Machine P)) :
+    Option (Nat × Nat × State σ × ArrivalAt σ) := do
+  let (fn, j) ← nodeOf f.point
+  let st ← stAt fn j
+  let records := arrivalRecords r.joinOf r.preds (fromStart (m :: prior))
+  let w ← records[prior.length]?
+  let a ← r.readAt w s f m
+  return (fn, j, st, a)
+
+/-- Every running frame must have a recorded prefix. This connects
+`RunningFrame` (whose `Reaches` allows host steps) to `Execution` (strand
+steps). Every such prefix must have a state and a record for the current
+activation, covered even at nodes with no questions [STATE-1]. -/
+def RunningCovered {C P : Type} [Code C P] [BEq P] (r : ArrivalReading σ P)
+    (c : C) (env : Env) (nodeOf : P → Option (Nat × Nat)) (stAt : Nat → Nat → Option (State σ)) : Prop :=
+  ∀ (m : Machine P) (s : StrandId) (strand : Strand P) (f : Frame P),
+    RunningFrame c env m s strand f →
+    (∃ prior, Execution c env (m :: prior)) ∧
+    ∀ prior, Execution c env (m :: prior) →
+      match r.aligned nodeOf stAt m s f prior with
+      | some (_, _, st, a) => Covers σ st a
+      | none => False
+
+/-- Check the claim on each aligned occurrence. `RunningCovered` supplies
+the prefix and successful lookup required to apply it [STATE-1]. -/
+def AtRunningArrivals {C P : Type} [Code C P] [BEq P] (r : ArrivalReading σ P)
+    (c : C) (env : Env) (nodeOf : P → Option (Nat × Nat)) (stAt : Nat → Nat → Option (State σ))
+    (claim : Machine P → Frame P → Nat → Nat → State σ → ArrivalAt σ → Prop) : Prop :=
+  ∀ (m : Machine P) (s : StrandId) (strand : Strand P) (f : Frame P),
+    RunningFrame c env m s strand f →
+    ∀ prior, Execution c env (m :: prior) →
+    ∀ fn j st a, r.aligned nodeOf stAt m s f prior = some (fn, j, st, a) → claim m f fn j st a
+
+/-- Soundness for the obligations supporting affirmative answers in the
+named frames of the run [DER-1]. Specializing
+`DerivationSound σ.toRelSetting (stateDerivation σ derives)` to each such
+state, obligation and frame implies this premise. A particular walk can
+instead establish the obligation there directly. -/
+def LocalDerivationSound {C P : Type} [Code C P] [BEq P] (r : ArrivalReading σ P)
+    (c : C) (env : Env) (nodeOf : P → Option (Nat × Nat)) (stAt : Nat → Nat → Option (State σ))
+    (prog : Program T) (pr : Nat → Nat → Query T → Bool) (derives : State σ → Obligation → Bool) : Prop :=
+  AtRunningArrivals r c env nodeOf stAt fun _ _ fn j st a =>
+    ∀ (b : Body T) (q : Query T) (o : Obligation),
+      prog[fn]? = some b → pr fn j q = true → q.toObligation b st = some o →
+      derives st o = true → Models σ st (a.frameOf st) →
+        ObligationHolds σ.toRelSetting (a.frameOf st) o
+
+/-- Translation preserves truth from this very arrival's named frame to
+the ownership question in its machine store [OWN-7, OP-4]. -/
+def QueryAgrees {C P : Type} [Code C P] [BEq P] [DecidableEq T] (r : ArrivalReading σ P)
+    (c : C) (env : Env) (nodeOf : P → Option (Nat × Nat)) (stAt : Nat → Nat → Option (State σ))
+    (prog : Program T) (pr : Nat → Nat → Query T → Bool) (tc : TypeCells T)
+    (val : Machine P → Frame P → Valuation) : Prop :=
+  AtRunningArrivals r c env nodeOf stAt fun m f fn j st a =>
+    ∀ (b : Body T) (q : Query T) (o : Obligation),
+      prog[fn]? = some b → pr fn j q = true → q.toObligation b st = some o →
+      ObligationHolds σ.toRelSetting (a.frameOf st) o → q.holds tc (val m f) m.store f.act = true
+
+/-- Every affirmative answer of `pr` must come from the translated state
+derivation. Coverage gives the named model by `ArrivalAt.models_of_covers`,
+local soundness gives the obligation and agreement gives the machine
+answer [STATE-1, OWN-7]. This also applies to `prOfStates` itself. -/
 def ProvesHoldsOfCover : Prop :=
-  ∀ (C P T : Type) [Code C P] [DecidableEq T] (σ : StateSetting) (c : C) (env : Env) (tc : TypeCells T)
-    (prog : Program T) (derives : State σ → Obligation → Bool) (stAt : Nat → Nat → Option (State σ))
-    (nodeOf : P → Option (Nat × Nat)) (val : Machine P → Frame P → Valuation),
-    DerivationSound σ.toRelSetting (stateDerivation σ derives) →
-    QueryAgrees σ c env tc prog stAt nodeOf val →
-    ProvesHolds c env tc (prOfStates derives prog stAt) nodeOf val
+  ∀ (C P T : Type) [Code C P] [BEq P] [DecidableEq T] (σ : StateSetting) (r : ArrivalReading σ P)
+    (c : C) (env : Env) (tc : TypeCells T) (prog : Program T) (derives : State σ → Obligation → Bool)
+    (stAt : Nat → Nat → Option (State σ)) (nodeOf : P → Option (Nat × Nat))
+    (val : Machine P → Frame P → Valuation) (pr : Nat → Nat → Query T → Bool),
+    (∀ fn j q, pr fn j q = true → prOfStates derives prog stAt fn j q = true) →
+    RunningCovered r c env nodeOf stAt →
+    LocalDerivationSound r c env nodeOf stAt prog pr derives →
+    QueryAgrees r c env nodeOf stAt prog pr tc val →
+    ProvesHolds c env tc pr nodeOf val
 
 /-- Whether an obligation holds in a frame, decided as `decideStated` decides
 what it states. -/
@@ -280,7 +351,7 @@ def Obligation.decideIn (σ : RelSetting) (f : RelFrame σ) : Obligation → Boo
   | .entails ps g => !(ps.all (decideStated σ f)) || decideStated σ f g
 
 /-- Whether, at an arrival with a machine's store, the obligation of each
-listed question that has one holds in the arrival's frame exactly where the
+listed question exists and holds in the arrival's frame exactly where the
 question holds in the store: both directions of `QueryAgrees`'s
 implication, for one frame, decided. -/
 def queryAgreesAt [DecidableEq T] (tc : TypeCells T) (b : Body T) (st : State σ) (a : ArrivalAt σ)
@@ -288,6 +359,6 @@ def queryAgreesAt [DecidableEq T] (tc : TypeCells T) (b : Body T) (st : State σ
   qs.all fun q =>
     match q.toObligation b st with
     | some o => o.decideIn σ.toRelSetting (a.frameOf st) == q.holds tc val store act
-    | none => true
+    | none => false
 
 end Kernel

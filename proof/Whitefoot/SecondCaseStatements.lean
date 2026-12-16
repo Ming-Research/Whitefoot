@@ -5,46 +5,76 @@ import Whitefoot.OwnStatements
 /-!
 # The second whole program's statements
 
-The statements the three readings of the second whole program
-(`SecondCase.lean`) are to meet, each a row of `theorems.txt`, proved by the
-items that follow this one: its bytes derive its tree; it is accepted, part
-L4's judgment answered by part L8's states and part L8's states deriving the
-requirement at its call; without the requirement it is refused; the rows'
-code runs safely to status 0, every arrival covered by its states; and the
-ownership conclusions part L4's statements give at its subscripts, its live
-bindings and its valid references, for any code that realizes its
-transcription and whose frames its states cover.
-
-No code meets `SecondCaseOwnership`'s realization and coverage premises
-together until parts L4 and L7/L8 lay an array's elements out alike: part
-L4's storage keeps them under its slots part, beside the descriptor words
-[WIN-1], where parts L7 and L8, and the construct table's rows, select an
-element as a part of the value
-(`research/investigations/places-and-progress/SECOND-CASE.md`).
+Part 2 is to prove parsing and acceptance, and part 3 safety, exit and
+coverage of the rows. Part 4 uses the lowered transcription to instantiate
+the conditional ownership statement. This instance still needs a common
+array layout. Chapter 7 places the slots beside descriptor words [WIN-1],
+while the rows and the state and relation readers use flat arrays. The
+lowered walk also needs an offset valuation for each visit and the actual
+recorded arrivals, including the intermediate loop and cleanup nodes.
+See `research/investigations/places-and-progress/SECOND-CASE.md`.
 -/
 
 namespace Kernel
 
-/-- The program's bytes derive one tree, `secondCaseTree`, by the syntactic
-stages of chapter 3 [GRAM-1, GRAM-2]. -/
+open SecondCaseBody
+
+/-- The program's bytes derive its tree by chapter 3 [GRAM-1, GRAM-2]. -/
 def SecondCaseParses : Prop :=
   ∃ toks, judgeRecord .source secondCaseBytes = .derived secondCaseTree toks
 
-/-- The program is accepted as far as the model judges it: its bytes derive
-its tree, the tree has no delivery GIVE-1 refuses, chapter 12's judgments
-give no rejection, part L4's judgment of its transcription accepts it with
-part L8's states answering its questions [OWN-7, OP-4], and part L8's state
-at its call derives `fill`'s requirement [REL-6]. -/
-def SecondCaseAccepted : Prop :=
-  SecondCaseParses ∧ giveFailures secondCaseTree = [] ∧
-    sourceRejections secondCaseParams secondCaseSource secondCaseTyping = [] ∧
-    accepted secondCaseCells secondCasePr secondCaseProg = true ∧
-    callRejections secondCaseSym secondCaseDerives = []
+/-- Keep the other judgments separate from the ordered OP-4 failures.
+The controls can then isolate a missing bound from an ownership rejection. -/
+structure SecondCaseJudgment where
+  others : Bool
+  failures : List (IndexUse × IndexFailure)
 
-/-- Without `fill`'s requirement, part L8's states do not derive the bound of
-`fill`'s subscript, so part L4's judgment refuses the transcription [OP-4]. -/
+/-- All components of the judgment after parsing must pass. -/
+def SecondCaseJudgment.accepts (d : SecondCaseJudgment) : Bool := d.others && d.failures.isEmpty
+
+/-- Identify every failed occurrence and require the OP-4 payload and
+disposition for an underived bound. -/
+def SecondCaseJudgment.onlyUnprovedAt (d : SecondCaseJudgment) (sites : List (Nat × Nat × Bool)) : Bool :=
+  d.failures.map (fun (u, _) => (u.fn, u.node, u.inTarget)) == sites &&
+  d.failures.all fun (_, failure) =>
+    match failure with
+    | .op4 (.reject "OP-4" .semantic "offset" (.subscript (.bounds .unproved)) (some .given)) => true
+    | _ => false
+
+/-- The two trees differ only in the requirement. Their chapter 7 events
+are identical. Each tree gives its own views, contracts and states.
+Chapter 8 judges indexed reads and targets [OP-4, SET-1]. Chapter 9's
+calls owe their instantiated requirements in the caller [REL-6]. -/
+def secondCaseChecks (tree : Tree) (pr : Nat → Nat → Query String → Bool) : SecondCaseJudgment :=
+  let src := readSource tree
+  let sym := secondCaseSymOf src
+  let states := statesOf sym secondCaseDerives
+  let others := (giveFailures tree).isEmpty &&
+    (sourceRejections secondCaseParams src secondCaseTyping).isEmpty &&
+    accepted secondCaseCells pr secondCaseProg &&
+    (callRejections sym secondCaseDerives).isEmpty
+  let failures := secondCaseIndices.filterMap fun u => (u.failure states pr).map (u, ·)
+  { others, failures }
+
+/-- The combined judgment for W. -/
+def secondCaseDecision : SecondCaseJudgment := secondCaseChecks secondCaseTree secondCasePr
+
+/-- The combined judgment without the requirement, with answers derived
+from the states of that variant. -/
+def secondCaseUnboundDecision : SecondCaseJudgment :=
+  secondCaseChecks secondCaseUnboundTree (secondCasePrIn secondCaseUnboundStates)
+
+/-- Parsing, GIVE-1, the chapter 12 views, ownership, both OP-4 bounds
+and the REL-6 call obligations all pass. -/
+def SecondCaseAccepted : Prop :=
+  SecondCaseParses ∧ secondCaseDecision.accepts = true
+
+/-- The variant parses and the other judgments pass. Only the assignment
+in `fill` loses its bound, while the read in `total` remains admitted. -/
 def SecondCaseRequirementNeeded : Prop :=
-  accepted secondCaseCells (secondCasePrIn secondCaseUnboundStates) secondCaseProg = false
+  (∃ toks, judgeRecord .source (linesBytes secondCaseUnboundLines) = .derived secondCaseUnboundTree toks) ∧
+  secondCaseUnboundDecision.others = true ∧ secondCaseUnboundDecision.accepts = false ∧
+  secondCaseUnboundDecision.onlyUnprovedAt [(1, 3, true)] = true
 
 /-- No execution of the rows' code, in any order of its inputs, has a stuck
 strand or a race [SAFE-1, SAFE-3]. -/
@@ -72,29 +102,27 @@ def secondCaseRealized {C P : Type} (c : C) (env : Env) (nodeOf : P → Option (
     (val : Machine P → Frame P → Valuation) : Realized C P String :=
   { code := c, env, tc := secondCaseCells, pr := secondCasePr, prog := secondCaseProg, nodeOf, val }
 
-/-- For any code that realizes the program's transcription under part L8's
-answers, whose running frames its states cover with the questions'
-obligations agreeing with the questions, with the one derivation sound: at
-every machine an execution reaches with no race, each subscript a node's
-first event forms selects places that hold values [OP-4, WIN-1], each
-binding the judgment holds live holds a value [OWN-1], and each reference
-the judgment holds valid names a place that exists [REF-2]. It follows from
-part L4's named statements and `ProvesHoldsOfCover`, its premises. -/
+/-- W has no named constants. At a reached, recorded and race-free machine
+of a realization, acceptance supplies the written bounds, variant checks,
+step types and absence of window parts for the first events. The named
+ownership statements and the answers proved on the same recorded arrivals
+give values in the places a subscript selects [WIN-1], values for live
+bindings [OWN-1] and existing targets for valid references [REF-2]. -/
 def SecondCaseOwnership : Prop :=
-  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (nodeOf : P → Option (Nat × Nat))
+  ∀ (C P : Type) [Code C P] [BEq P] (c : C) (env : Env) (nodeOf : P → Option (Nat × Nat))
     (val : Machine P → Frame P → Valuation),
-    NoHoleObserved → ConsumedNotReused → ValidReferenceExists → ProvesHoldsOfCover →
-    DerivationSound secondCaseStateSetting.toRelSetting (stateDerivation secondCaseStateSetting secondCaseDerives) →
+    SecondCaseAccepted → NoHoleObserved → ConsumedNotReused → ValidReferenceExists → ProvesHoldsOfCover →
     RealizesProgram c env secondCaseCells secondCasePr secondCaseProg nodeOf val →
-    QueryAgrees secondCaseStateSetting c env secondCaseCells secondCaseProg secondCaseStateAt nodeOf val →
+    RunningCovered secondCaseReading c env nodeOf secondCaseStateAt →
+    LocalDerivationSound secondCaseReading c env nodeOf secondCaseStateAt secondCaseProg secondCasePr
+      secondCaseDerives →
+    QueryAgrees secondCaseReading c env nodeOf secondCaseStateAt secondCaseProg secondCasePr secondCaseCells val →
     ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat),
       Reaches c env (Machine.start c) m → m.record = true → ¬ Race m.trace →
       RunningFrame c env m s st f → nodeOf f.point = some (fn, j) →
       (∀ (b : Body String) (nd : Node String), secondCaseProg[fn]? = some b → b.nodes[j]? = some nd →
         ∀ e ∈ nd.evs.head?.toList, ∀ p ∈ e.places, ∀ (base : RPlace String) (t : String) (i : Sym),
-          p = base.extend [.index t i] → boundedIn (secondCasePr fn j) p = true →
-          variantsProved (secondCasePr fn j) p = true → stepsTyped secondCaseCells b p = true →
-          namesPart p = false →
+          p = base.extend [.index t i] →
           ∀ sel, resolvePlace secondCaseCells b (val m f) m.store f.act p = some sel →
             ∀ q ∈ sel.places, m.store.holds q = true) ∧
       (∀ (a : AState String) (x : String), (secondCaseRealized c env nodeOf val).stateAt fn j = some a →
