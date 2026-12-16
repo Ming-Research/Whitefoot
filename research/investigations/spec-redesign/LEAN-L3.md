@@ -1049,8 +1049,9 @@ What changed:
   - Its measure is the bindings followed, bounded by `declCount + 1` as
     `bindingItems`' depth is; FN-3 condition 7 refuses a cycle. Within one
     written list it is the list's tokens, which no nesting exceeds.
-  - `expandArgs` is `expandArgsAt` at that bound, and part 13e's proof
-    `ordinary_name` (`TypeProof/PartTypes.lean`) reads it through `expandItemAt`.
+  - `expandArgs` is `expandArgsAt` at that bound. The shared `expanded_type`
+    theorem in `TypeProof/PartTypes.lean` and the field proof in
+    `TypeProof/ModuleFields.lean` use `expandItemAt` at the same bound.
 - FN-6's `edgesOf` gives an entry's edge its complete list (`xs.map plain`),
   where before it held the entry's types and consts alone. FN-6 says every
   edge keeps its complete list. The arguments added are closed, since a
@@ -1135,6 +1136,8 @@ in `fn g::<I>`. On `183fd5515`, only the `nestedGroupRecursion` guard asking
 for FN-6 at that call with changed argument `fn g` failed. Forwarding `I`
 at its own position and supplying `fn g::<B>` with the binding `B.run = plain`
 both passed ([run 49711995359](https://github.com/Ming-Research/Whitefoot/actions/runs/49711995359)).
+With `fnItemsClosed` in `155039616`, all three guards passed
+([run 49714637646](https://github.com/Ming-Research/Whitefoot/actions/runs/49714637646)).
 
 The closure guards do not exercise a nested function argument naming a
 function of another module. `fnTarget` uses `lookup sc (fnArgUse q pt site)`
