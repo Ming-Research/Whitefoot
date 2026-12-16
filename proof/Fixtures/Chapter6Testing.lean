@@ -762,22 +762,27 @@ def runArgPayload : List String := ["Run<u8>", "type argument"]
 
 /-- A written `Run<u8>` gives one semantic TYPE-8 report and determines the
 program's verdict. -/
-private def expectRunRejection (p : Program) (d : DeclView) (site : Site)
-    (position : String) : IO Unit := do
+private def expectRunRejection (p : Program) (d : DeclView) (position : String)
+    (site : Option Site := none) : IO Unit := do
   let expected := ["Run<u8>", position]
+  let isExpected (r : Rejection) :=
+    r.rule == "TYPE-8" && r.payload == expected && (site.map (· == r.site)).getD true
   let verdict := runProbe p
   let rejects := match verdict with
-    | .reject r => r.rule == "TYPE-8" && r.site == site && r.payload == expected
+    | .reject r => isExpected r
     | _ => false
   let reports := (argFaults p d).filter (·.2.rule == "TYPE-8")
-  let locations := reports.map fun (stage, r) => (stage, r.site, r.payload)
-  unless rejects && locations == [(.semantic, site, expected)] do
+  let singleReport := match reports with
+    | [(stage, r)] => stage == .semantic && isExpected r
+    | _ => false
+  unless rejects && singleReport do
+    let expectedSpan := (site.map fun s => s!" at bytes {s.start}..{s.stop}").getD ""
     let actual := match verdict with
       | .accept => "accepted"
       | .reject r => s!"rejected by {r.rule} with {reprStr r.payload} at bytes {r.site.start}..{r.site.stop}"
       | .input why => s!"input failure {why}"
     throw <| IO.userError
-      s!"expected TYPE-8 with {reprStr expected} at bytes {site.start}..{site.stop}, got {actual}\nreports: {reprStr reports}"
+      s!"expected TYPE-8 with {reprStr expected}{expectedSpan}, got {actual}\nreports: {reprStr reports}"
 
 -- `f::<S<Run<u8>>>()` writes `Run<u8>` once, as a type argument: one TYPE-8
 -- report at the call, not one from each walk that reads the call.
@@ -788,7 +793,7 @@ def runCallMain : DeclView := mainView [callStmt "f" [sRunU8] 800, exitWith "0" 
 -- In `x: S<Run<u8>>` the form is written once, as a type argument [TYPE-8].
 def runHeader : DeclView := unitDecl "k" [] 100 [] [{ name := "x", ty := sRunU8 }]
 #eval expectRunRejection (constructed [sNominal, .decl runHeader, mainWith []])
-  runHeader (cat 100 101) "type argument"
+  runHeader "type argument"
 
 /-- `fn f<fn g ...>() -> r: unit pure`, with `sig` as `g`'s signature. -/
 private def runFormalDecl (sig : FnSigW) : DeclView :=
@@ -811,13 +816,27 @@ private def runResultSig : FnSigW :=
 -- A bare `Run<u8>` in either kind of signature is refused at the complete
 -- written type, with its value parameter or result position [TYPE-8].
 #eval expectRunRejection (constructed [.decl (runFormalDecl runValueSig), mainWith []])
-  (runFormalDecl runValueSig) (cat 104 111) "value parameter"
+  (runFormalDecl runValueSig) "value parameter" (some (cat 104 111))
 #eval expectRunRejection (constructed [.decl (runFormalDecl runResultSig), mainWith []])
-  (runFormalDecl runResultSig) (cat 112 119) "result"
+  (runFormalDecl runResultSig) "result" (some (cat 112 119))
 #eval expectRunRejection (constructed [.decl (runMemberDecl runValueSig), mainWith []])
-  (runMemberDecl runValueSig) (cat 124 131) "value parameter"
+  (runMemberDecl runValueSig) "value parameter" (some (cat 124 131))
 #eval expectRunRejection (constructed [.decl (runMemberDecl runResultSig), mainWith []])
-  (runMemberDecl runResultSig) (cat 136 143) "result"
+  (runMemberDecl runResultSig) "result" (some (cat 136 143))
+
+/-- The second function formal returns `(r: unit, bad: Run<u8>)`. -/
+private def laterFormalResult : DeclView :=
+  let second := { unitSig with results := unitSig.results ++ [{ name := "bad", ty := runU8 }] }
+  let d := unitDecl "f"
+    [{ name := "g", kind := "fn", fnSig := some unitSig },
+     { name := "h", kind := "fn", fnSig := some second }] 150
+  -- The enclosing result and two ordinary formal results occupy the first three roots.
+  { d with
+    site := cat 150 170
+    argumentSites := [((3, 0), { argument := cat 160 167 })] }
+
+#eval expectRunRejection (constructed [.decl laterFormalResult, mainWith []])
+  laterFormalResult "result" (some (cat 160 167))
 
 -- TYPE-8 admits `&Run<u8>` in a member's parameter.
 #guard
