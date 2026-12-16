@@ -469,14 +469,16 @@ private def convert (extra : Bool) : CallW :=
   callW (here "cvt") (cat 50 75) [("", lit "1" "u8" (cat 70 74))]
     ([tyP "u8", tyP "u64"] ++ if extra then [symbolic] else [])
 
-private def program (c : CallW) : Program :=
+private def program (c : CallW) (extra : List Generic := []) (decls : List DeclView := [])
+    (params : List Param := []) : Program :=
   let fn := fnView "f"
-    { generics := [{ kind := "const", name := "n", ty := tyP "u64" }],
+    { generics := [{ kind := "const", name := "n", ty := tyP "u64" }] ++ extra, params,
       results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] }
     [stmt (.letE "x" (.call c)) (cat 42 76),
      stmt (.ret [.atom (lit "unit" "" (cat 85 89))]) (cat 78 90)] (cat 23 41)
   { host := stdHost, stdRoot := Kernel.Modules.Reader.stdDir, graphs := [], main := .bundle [constructedFile],
-    records := [(constructedFile, { items := [.decl pair, .decl { fn with generic := true }] })] }
+    records := [(constructedFile, { items := (pair :: decls).map ItemView.decl ++
+      [.decl { fn with generic := true }] })] }
 
 private def source (p : Program) : Bool :=
   VerdictInputs.unfilled p && p.records.all fun (f, r) =>
@@ -504,6 +506,32 @@ private def positions (p : Program) :=
 #guard Kernel.Modules.resolvePath fixtureParams (program (convert true)) Kernel.bundleModule
   constructedFile .callable (here "cvt") |>.isNone
 #guard !VerdictInputs.clean fixtureParams l3Fixture (program (convert true))
+
+private def formalCall (args : List TyW) : Program :=
+  program (callW (here "pick") (cat 50 62) [] args)
+    [{ kind := "fn", name := "pick", fnSig := some unitSigW }]
+
+private def memberCall (args : List TyW) : Program :=
+  program (callW (here "G") (cat 50 65) [] args (some "pick"))
+    [{ kind := "interface", name := "G", group := some (here "G") }]
+    [ifaceView "G" [{ name := "pick", sig := unitSigW, site := cat 16 21 }] (cat 12 15)]
+
+private def exchangeCall (args : List TyW) : Program :=
+  program (callW (here "swap") (cat 50 75)
+    [("first", .borrow (place "a" (cat 64 66))), ("second", .borrow (place "b" (cat 71 73)))] args)
+    [] [] [{ name := "a", ty := tyP "u8" }, { name := "b", ty := tyP "u8" }]
+
+private def isolatesArgument (build : List TyW → Program) : Bool :=
+  source (build []) && VerdictInputs.clean fixtureParams l3Fixture (build []) &&
+  source (build [symbolic]) &&
+  positions (build [symbolic]) == [(0, none, some (.param 0))]
+
+#guard isolatesArgument formalCall
+#guard !VerdictInputs.clean fixtureParams l3Fixture (formalCall [symbolic])
+#guard isolatesArgument memberCall
+#guard !VerdictInputs.clean fixtureParams l3Fixture (memberCall [symbolic])
+#guard isolatesArgument exchangeCall
+#guard !VerdictInputs.clean fixtureParams l3Fixture (exchangeCall [symbolic])
 
 end CallHeads
 end Kernel.Modules.Fixtures.ConstSources
