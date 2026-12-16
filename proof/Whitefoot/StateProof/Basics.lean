@@ -1964,10 +1964,7 @@ theorem frozenIndex_eq {st st' : State σ} {memo memo' : List (String × Option 
     (hp : ∀ x ∈ d.params, st.tyOf (entryVerName x) = st'.tyOf (entryVerName x) ∧
       contentIn memo (entryVerName x) = contentIn memo' (entryVerName x)) :
     frozenIndex st entry memo d = frozenIndex st' entry memo' d := by
-  let τ : RelSetting := { σ.toRelSetting with
-    History := Unit
-    refValid := fun _ _ => true
-    rangeBinding := fun _ _ => none }
+  let τ : RelSetting := { σ.toRelSetting with History := Unit, refValid := fun _ _ => true }
   let arg := fun (t : State σ) (m : List (String × Option Held)) (x : String) =>
     match t.tyOf (entryVerName x), contentIn m (entryVerName x) with
     | some ty, some h => some ({ name := x, root := .binding ([], 0) x, held := h, ty } : RootEntry τ)

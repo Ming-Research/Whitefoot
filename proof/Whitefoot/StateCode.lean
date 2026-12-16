@@ -1,6 +1,7 @@
 import Whitefoot.StateCall
 import Whitefoot.Interpreter
 import Whitefoot.Realizes
+import Whitefoot.Interface.Relations
 
 /-!
 # A program's symbolic code and the states its points hold (part L8)
@@ -18,6 +19,16 @@ code is faithful to the machine, which SAFE-2's assembly concludes, and
 -/
 
 namespace Kernel
+
+/-- Use the same trace and last binding as REF-2. Only L8 needs the
+actual capture in addition to the relation language's validity test. -/
+def StateSetting.withOwnership (σ : StateSetting)
+    (opInv : Event → Option (Place → Bool) := fun _ => none) : StateSetting :=
+  { σ with
+    toRelSetting := σ.toRelSetting.withOwnership opInv
+    rangeBinding := fun h r => do
+      let (_, es, some b) ← lastBind h r | none
+      return (b, es) }
 
 /-- How the state at a point arises. -/
 inductive Into (σ : StateSetting) (P : Type) where

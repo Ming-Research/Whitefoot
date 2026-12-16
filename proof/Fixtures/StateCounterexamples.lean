@@ -5305,7 +5305,7 @@ namespace TemporaryCapture
 
 open EqualExtents
 
-def traced : StateSetting := { cx with toRelSetting := setting.withOwnership }
+def traced : StateSetting := cx.withOwnership
 def parent : State traced := ({} : State traced).applyAll
   [.lit "data" (storage 7) T.wordStorage, .declare "xs" "xs" "data" "xs0",
    .lit "i0" (u 0) u64, .lit "i1" (u 1) u64,

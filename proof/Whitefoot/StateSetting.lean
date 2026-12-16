@@ -269,6 +269,9 @@ inductive LayoutQuery where
 /-- What chapter 11's state reads from other chapters beyond what the
 relation language reads. -/
 structure StateSetting extends RelSetting where
+  /-- The base and ordered elements of the last range binding. A setting
+  without binding history cannot witness a capture absent from the store. -/
+  rangeBinding : History → Root → Option (Place × List Place) := fun _ _ => none
   /-- The prelude's `Bool`, the type of a truth value (appendix A, L13). -/
   truth : Ty
   /-- The cells used by L4 to resolve REF-4 selectors, when this

@@ -902,10 +902,7 @@ position. The entry premise supplies validity at the call. It cannot
 depend on whether a subsequent write has invalidated a reference. -/
 def frozenIndex {σ : StateSetting} (st : State σ) (entry : Store)
     (memo : List (String × Option Held)) (d : FormalReads) (t : Term) : Option Int :=
-  let τ : RelSetting := { σ.toRelSetting with
-    History := Unit
-    refValid := fun _ _ => true
-    rangeBinding := fun _ _ => none }
+  let τ : RelSetting := { σ.toRelSetting with History := Unit, refValid := fun _ _ => true }
   let roots : List (RootEntry τ) := d.params.filterMap fun x =>
     match st.tyOf (entryVerName x), contentIn memo (entryVerName x) with
     | some ty, some h => some { name := x, root := .binding ([], 0) x, held := h, ty }
