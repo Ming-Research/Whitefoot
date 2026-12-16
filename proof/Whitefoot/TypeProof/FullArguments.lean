@@ -180,7 +180,7 @@ def run (sc : NameScope) (pt : Point) (s : Site) (ws : List TyW) : Answer × Tab
 
 def read : FullReader := fun sc pt s ws =>
   match (run sc pt s ws).1 with
-  | .ok xs => some (xs.map Argument.erase)
+  | .ok xs => some xs
   | _ => none
 
 end Kernel.L3.FullArguments
