@@ -357,6 +357,7 @@ import Whitefoot.Typing
 import Whitefoot.Generics
 import Whitefoot.Chapter6
 import Whitefoot.TypeProof.Domains
+import Whitefoot.TypeProof.SourceFormat
 import Whitefoot.TypeProof.Expansion
 import Whitefoot.TypeProof.Dependencies
 import Whitefoot.TypeProof.Sources
