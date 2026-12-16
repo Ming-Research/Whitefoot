@@ -432,6 +432,8 @@ def matchLiteral (suffix : TyW) : DeclView :=
 #guard !shape (matchLiteral missingType) && shape (matchLiteral (tyN "T"))
 #guard !shape (matchLiteral (tyN "T" [tyP "u8"])) && shape (matchLiteral (tyP "u8"))
 #guard !shape (withStatement (.give (.atom (.lit "0" missingType useSite))))
+#guard shape (withStatement (.ret [.atom (lit "unit" "" useSite), .atom (lit "'a'" "u8" useSite)]))
+#guard !shape (withStatement (.give (.atom (.lit "2" (tyN "T") useSite))))
 #guard !shape (constant [.num 0 "bogus"]) && shape (constant [.num 0 "u64"])
 #guard !shape (constant [.float "1.0" "u8"]) && shape (constant [.float "1.0" "f32"])
 
@@ -442,5 +444,7 @@ def bareCall (q : Path) : DeclView :=
 
 #guard !shape (bareCall touchPath) && shape (bareCall missingPath)
 #guard shape (withStatement (.call (callW touchPath useSite [] [tyP "u8"])))
+#guard !shape (withStatement (.call (callW touchPath useSite (member := some "f"))))
+#guard shape (withStatement (.call (callW missingPath useSite (member := some "f"))))
 
 end Kernel.Modules.Fixtures.VerdictInputs
