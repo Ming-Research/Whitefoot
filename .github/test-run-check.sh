@@ -464,6 +464,85 @@ repo=$(CDPATH= cd -- "$(dirname -- "$runner")/.." && pwd)
 workflow=$repo/.github/workflows/io-hosts.yml
 table=$repo/.github/time-budgets.txt
 
+# Run the comparison regression on scratch copies with startup cleanup
+# restored inside the tool check after the normal setup.
+comparison_control=$work/comparison-control
+mkdir -p "$comparison_control/.github/workflows"
+cp "$repo/.github/workflows/interpreter-compare.yml" "$repo/.github/workflows/io-bench.yml" "$comparison_control/.github/workflows/"
+(
+    cd "$comparison_control"
+    patch -p1 <<'CONTROL'
+--- a/.github/workflows/interpreter-compare.yml
++++ b/.github/workflows/interpreter-compare.yml
+@@ -110,6 +110,20 @@
+         run: |
+           echo "OUT=$RUNNER_TEMP/out" >> "$GITHUB_ENV"
+           OUT="$RUNNER_TEMP/out" bash research/experiments/interpreter-compare/run.sh tools
++          set -uo pipefail
++          pids=$(pgrep -f 'interpreter-compare/(handler_samples|run)' || true)
++          echo "leftover processes: ${pids:-none}"
++          # shellcheck disable=SC2086
++          if [ -n "$pids" ]; then kill $pids 2>/dev/null || true; fi
++          sleep 2
++          lock=/tmp/whitefoot-check-$(id -u).lock
++          if [ -e "$lock" ]; then
++            owner=$(head -1 "$lock/pid" 2>/dev/null)
++            if [ -z "$owner" ] || ! kill -0 "$owner" 2>/dev/null; then
++              echo "removing stale lock of $owner"
++              rm -rf "$lock"
++            fi
++          fi
+
+       - name: Self-test
+         run: OUT="$RUNNER_TEMP/out" bash research/experiments/interpreter-compare/run.sh selftest
+--- a/.github/workflows/io-bench.yml
++++ b/.github/workflows/io-bench.yml
+@@ -154,6 +154,25 @@
+           if [ -d "$HOME/.cargo/bin" ]; then
+             echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+             export PATH="$HOME/.cargo/bin:$PATH"
++          fi
++          # A cancelled run on a self-hosted machine can leave its comparison,
++          # its servers and the host-wide lock behind; they would load the
++          # host this run measures, so stop them first and say what was
++          # stopped. Its clients end with their servers; other
++          # redis-benchmark processes on the host are left alone.
++          if [ "$RUNNER_ENVIRONMENT" != github-hosted ]; then
++            ps -eo pid,args | grep -E 'redis-bench\.sh compare|_temp/compare/|run-check\.pl firn/compare' |
++              grep -v grep | tee "$RUNNER_TEMP/leftover.txt" || true
++            awk '{print $1}' "$RUNNER_TEMP/leftover.txt" | xargs -r kill 2>/dev/null || true
++            sleep 2
++            lock=/tmp/whitefoot-check-$(id -u).lock
++            if [ -e "$lock" ]; then
++              owner=$(head -1 "$lock/pid" 2>/dev/null)
++              if [ -z "$owner" ] || ! kill -0 "$owner" 2>/dev/null; then
++                echo "removing stale lock of $owner"
++                rm -rf "$lock"
++              fi
++            fi
+           fi
+           missing=
+           for tool in clang ld.lld cargo rustc redis-benchmark redis-cli taskset perl python3 git make; do
+@@ -320,6 +339,16 @@
+             echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+             export PATH="$HOME/.cargo/bin:$PATH"
+           fi
++          # A cancelled run on a self-hosted machine can leave its servers and
++          # load generator behind; they would load the host this run measures,
++          # so stop the ones this sweep starts first. Other processes are left
++          # alone.
++          if [ "$RUNNER_ENVIRONMENT" != github-hosted ]; then
++            ps -eo pid,args | grep -E 'linux-net-bench\.sh scale|echo-scale/(netload|uring_echo|epoll_echo|wf_echo)' |
++              grep -v grep | tee "$RUNNER_TEMP/leftover.txt" || true
++            awk '{print $1}' "$RUNNER_TEMP/leftover.txt" | xargs -r kill 2>/dev/null || true
++            sleep 2
++          fi
+           missing=
+           for tool in clang ld.lld cargo rustc taskset perl python3 awk make; do
+             command -v "$tool" >/dev/null || missing="$missing $tool"
+CONTROL
+)
+
 # Read each job's entire tool check, including any self-hosted preparation
 # between the interpreter's hosted installation and its tool check.
 comparison_preparation() {
@@ -495,7 +574,7 @@ comparison_preparation() {
         collect && /^$/ { print; next }
         { collect = 0 }
         END { if (!found) exit 1 }
-    ' "$repo/.github/workflows/$file"
+    ' "$comparison_control/.github/workflows/$file"
 }
 
 run_comparison_preparation() (
