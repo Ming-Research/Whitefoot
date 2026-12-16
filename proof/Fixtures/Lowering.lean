@@ -815,8 +815,8 @@ def rowFindings (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
     | _, _ => []
 
 /-- The checks at a frame about to take a step: that it realizes its node
-(a step that makes its node's accesses and control and does not realize it
-is reported with what it leaves), that it meets the step premises of
+(report the first failing clause among its actions, what it leaves and
+the sources it forms), that it meets the step premises of
 `ReleasedExactlyOnce` (`premiseFindings`), that the strand's frames agree with the
 analysis (`FramesAgree`, `stackChecks`), that after its row's events the
 frame agrees with the state after its node, but at the place its control
@@ -838,12 +838,18 @@ def frameChecks (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
     let realized := stepRealizes cells (valOf vals f.act) L.prog (fun p => some p) L.pr fn j m.store f.act
       (rowStoreBefore L m st f) st.frames res
     let here := s!"function {fn} node {j}"
-    let acts : Bool :=
+    let unrealized : List Finding :=
+      if realized then [] else
       match nodeAt? cells L.prog L.pr fn j, res with
       | some (c, st0, node), .ok store evs ctl =>
-        stepActs c fn L.prog (fun p => some p) st.frames (valOf vals f.act) m.store f.act (rowStoreBefore L m st f) st0 node
-          store evs ctl
-      | _, _ => false
+        let val := valOf vals f.act
+        let before := rowStoreBefore L m st f
+        let reason :=
+          if !stepActs c fn L.prog some st.frames val m.store f.act before st0 node store evs ctl then here
+          else if !stepLeaves c L.prog val m.store f.act before st0 node store evs ctl then s!"{here}: what it leaves"
+          else s!"{here}: what it forms"
+        [("realizes", reason)]
+      | _, _ => [("realizes", here)]
     let transfers := ((b.nodes[j]?).map Node.transfers).getD false
     let afterRow : List Finding :=
       match res, (an.pass.outs[j]?).bind id with
@@ -869,7 +875,7 @@ def frameChecks (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
       | _ => true
     let r1 : List Finding :=
       (if grounded then [] else [("ApartGround", here)]) ++
-      (if realized then [] else [("realizes", if acts then s!"{here}: what it leaves" else here)]) ++ joins ++
+      unrealized ++ joins ++
         lostOwners f.act here res ++ premiseFindings cells L m f here res ++
         stackChecksWith cells L vals m st.frames st.frames [] (pendingPlaces st.pending) none ++ afterRow ++ rows
     match (an.pass.ins[j]?).bind id with

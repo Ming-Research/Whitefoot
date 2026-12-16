@@ -1625,7 +1625,7 @@ private def pairFormation (L : Lowered) : Option (List Bool) := do
     let L := middlePair wrong
     (premisesHold L, agreesIn L (0, 0) (fun _ s => s), runVerdict L, rowWalk cells L))
   [(true, true, ([], [], none, some 0), List.replicate 5 true),
-   (true, true, ([], [], some "function 0 node 0: what it leaves", some 0), [true, true, true, true, false])]
+   (true, true, ([], [], some "function 0 node 0: what it forms", some 0), [true, true, true, true, false])]
 #eval expectEq "capture, resolution, sharing, type before and after binding, final type and fit"
   ([false, true].map fun wrong => pairFormation (middlePair wrong))
   [some [true, true, true, true, true, true, true],
