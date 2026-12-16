@@ -231,7 +231,6 @@ fn site(form: &KeptForm, node: IrNodeId) -> String {
 }
 
 #[test]
-#[should_panic(expected = "has no judgment for its recorded guard")]
 fn the_census_detects_a_missing_guard_judgment_in_a_repeated_analysis() {
     use super::super::state::recording::{Recording, wait_summary};
 
@@ -246,14 +245,13 @@ fn the_census_detects_a_missing_guard_judgment_in_a_repeated_analysis() {
         summary, prototype: Ok(Some(Box::new(form.clone()))),
     });
     let repeated = assess(&observations);
-    assert_eq!(repeated.guard_coverage.len(), 2);
+    assert!(matches!(repeated.guard_coverage.as_slice(), [("Declared", _), ("Declared", _)]),
+        "{:?}", repeated.guard_coverage);
     let unavailable = super::super::state::StateFailure("the second prototype form failed to build".to_owned());
     let second = std::mem::replace(&mut observations[1].prototype, Err(unavailable));
     let blocked = assess(&observations);
-    assert_eq!(blocked.guard_coverage.len(), 2);
-    assert!(blocked.guard_coverage.iter().any(|(status, detail)| {
-        *status == "Undetermined" && detail.ends_with("the second prototype form failed to build")
-    }));
+    assert!(matches!(blocked.guard_coverage.as_slice(), [("Declared", _), ("Undetermined", detail)]
+        if detail.ends_with("the second prototype form failed to build")), "{:?}", blocked.guard_coverage);
     observations[1].prototype = second;
     let form = observations[1].prototype.as_mut().expect("the form built").as_deref_mut().expect("a waiting form");
     let await_instruction = form.form.blocks.iter_mut().flat_map(|block| &mut block.instructions).find(|instruction| {
@@ -261,5 +259,10 @@ fn the_census_detects_a_missing_guard_judgment_in_a_repeated_analysis() {
     }).expect("the guard to remove");
     let IrInstruction::Analysis(IrAnalysisInstruction::Await { guard }) = *await_instruction else { unreachable!() };
     *await_instruction = IrInstruction::Analysis(IrAnalysisInstruction::Discard { value: guard, drops: Vec::new() });
-    assess(&observations);
+    let Err(payload) = std::panic::catch_unwind(|| assess(&observations)) else {
+        panic!("the second analysis lost a guard judgment");
+    };
+    let message = payload.downcast_ref::<String>().map(String::as_str)
+        .or_else(|| payload.downcast_ref::<&str>().copied()).expect("coverage panic message");
+    assert!(message.contains("wait_until_set has no judgment for its recorded guard"), "{message}");
 }
