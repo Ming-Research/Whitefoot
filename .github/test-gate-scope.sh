@@ -177,10 +177,15 @@ opened_from_fork=$(pr_event opened false fork/repo)
 ready=$(pr_event ready_for_review false)
 synchronize='{"action":"synchronize","pull_request":{"number":5,"draft":true}}'
 
-# Main, tags, manual runs, the nightly run, a draft's opening or reopening
-# and a fork's opening decide without a query.
-decides 'nightly run' schedule refs/heads/main '{}' '[]' refuse
-expect 'nightly run' true 'nightly run on main'
+# Main, tags, manual runs, the weekly run, a draft's opening or reopening
+# and a fork's opening decide without a query. The weekly run is the manual
+# run of weekly.yml, which the engine starts, and which calls these workflows
+# on main: to them it is a workflow_dispatch event on main. A scheduled run
+# is no event they take.
+decides 'weekly run' workflow_dispatch refs/heads/main "$dispatch" '[]' refuse
+expect 'weekly run' true 'manual run'
+refuses 'scheduled run' schedule refs/heads/main '{}' '[]' refuse
+grep -q 'unsupported event: schedule' "$work/err" || fail 'scheduled run: wrong refusal'
 decides 'push of a tag' push refs/tags/v1 '{}' '[]' refuse
 expect 'push of a tag' false 'not a branch'
 decides 'manual run' workflow_dispatch refs/heads/feature/x "$dispatch" '[]' refuse
@@ -269,11 +274,12 @@ expect 'second page' true 'ready pull request 12'
 # failing leaves the push checked, as every push to main was.
 decides 'push to main of an engine merge' push refs/heads/main '{}' '[]'
 expect 'push to main of an engine merge' false 'push to main, the merge of work-12-0a1b2c3d, a work of the wf-agents engine, which checked its commit dddddddddddd'
+expect 'push to main of an engine merge' false 'the weekly run checks I/O hosts and sanitizers on main'
 for line in repos/org/repo/commits/$main_head repos/org/repo/commits/$second_parent repos/org/repo/commits/$main_head/pulls; do
     grep -qxF -- "$line" "$FAKE_GH_ARGV" || fail "push to main of an engine merge: the query lacks '$line'"
 done
-decides 'nightly run of an engine merge' schedule refs/heads/main '{}' '[]' refuse
-expect 'nightly run of an engine merge' true 'nightly run on main'
+decides 'weekly run of an engine merge' workflow_dispatch refs/heads/main "$dispatch" '[]' refuse
+expect 'weekly run of an engine merge' true 'manual run'
 other_tree=2222222222222222222222222222222222222222
 second_tree=$other_tree
 decides 'push to main, merge with another tree than its second parent' push refs/heads/main '{}' '[]'
