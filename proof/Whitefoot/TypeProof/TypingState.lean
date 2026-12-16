@@ -16,17 +16,30 @@ variable {α β : Type}
 
 namespace TypingState
 
-/-! ## Typing preserves the prefix of rejections already emitted -/
+/-! ## What typing can append to the state -/
+
+/-- The two filters in chapter6Judgments cover these reports. -/
+def Stages (xs : List Staged) : Prop :=
+  ∀ x ∈ xs, x.1 = .resolution ∨ x.1 = .semantic
+
+/-- A path is supplied by the source. Typing only adds uses of fields,
+constructions and destructurings. -/
+private def Outputs (s : TState) : Prop :=
+  Stages s.staged ∧ ∀ u ∈ s.uses, u.kind.path? = none
+
+private theorem initialOutputs : Outputs {} := by simp [Outputs, Stages]
 
 private structure Grows (m : TM α) : Prop where
   run : ∀ s : TState, s.staged <+: (m.run s).2.staged
+  keeps : ∀ s, Outputs s → Outputs (m.run s).2
 
 private theorem growsPure (x : α) : Grows (pure x) :=
-  ⟨fun s => List.prefix_refl s.staged⟩
+  ⟨fun s => List.prefix_refl s.staged, fun _ h => h⟩
 
 private theorem growsBind {m : TM α} {f : α → TM β}
     (hm : Grows m) (hf : ∀ a, Grows (f a)) : Grows (m >>= f) :=
-  ⟨fun s => (hm.run s).trans ((hf (m.run s).1).run (m.run s).2)⟩
+  ⟨fun s => (hm.run s).trans ((hf (m.run s).1).run (m.run s).2),
+   fun s h => (hf (m.run s).1).keeps _ (hm.keeps s h)⟩
 
 private theorem growsMap (f : α → β) {m : TM α} (h : Grows m) : Grows (f <$> m) := by
   rw [map_eq_pure_bind]
@@ -43,19 +56,39 @@ private theorem growsLoop (xs : List α) (b : β) {f : α → β → TM (ForInSt
     | done => exact growsPure _
     | yield => exact ih _
 
-private theorem growsEmit {st r} : Grows (emit st r) :=
-  ⟨fun s => List.prefix_append s.staged [(st, r)]⟩
+private theorem growsEmit {st : Modules.Stage} {r} (ok : st = .resolution ∨ st = .semantic) :
+    Grows (emit st r) := by
+  refine ⟨fun s => List.prefix_append s.staged [(st, r)], ?_⟩
+  intro s h
+  refine ⟨?_, h.2⟩
+  intro x hx
+  rcases List.mem_append.mp (show x ∈ s.staged ++ [(st, r)] from hx) with old | new
+  · exact h.1 x old
+  · rw [List.mem_singleton.mp new]
+    exact ok
 
-private theorem growsNote {sc owner k site} : Grows (note sc owner k site) :=
-  ⟨fun s => List.prefix_refl s.staged⟩
+private theorem growsNote {sc : NameScope} {owner : DeclId} {k : Modules.DeclRef → Modules.UseKind}
+    {site} (ok : (k (owner.toRef sc.p.stdRoot)).path? = none) : Grows (note sc owner k site) := by
+  refine ⟨fun s => List.prefix_refl s.staged, ?_⟩
+  intro s h
+  refine ⟨h.1, ?_⟩
+  intro u hu
+  change u ∈ s.uses ++ [{ kind := k (owner.toRef sc.p.stdRoot), site }] at hu
+  rcases List.mem_append.mp hu with old | new
+  · exact h.2 u old
+  · rw [List.mem_singleton.mp new]
+    exact ok
 
-private theorem growsModify {f : TState → TState} (h : ∀ s, (f s).staged = s.staged) :
-    Grows (modify f) := by
+private theorem growsModify {f : TState → TState} (h : ∀ s, (f s).staged = s.staged)
+    (u : ∀ s, (f s).uses = s.uses) : Grows (modify f) := by
   constructor
-  intro s
-  change s.staged <+: (f s).staged
-  rw [h]
-  exact List.prefix_refl _
+  · intro s
+    change s.staged <+: (f s).staged
+    rw [h]
+    exact List.prefix_refl _
+  · intro s hs
+    change Outputs (f s)
+    simpa only [Outputs, h, u] using hs
 
 /-- Split the control flow only after taking apart the monadic operations.
 A pure result can contain arbitrary matches on the types being checked. -/
@@ -63,9 +96,10 @@ local syntax "grow_step" : tactic
 local macro_rules
   | `(tactic| grow_step) => `(tactic| first
       | with_reducible exact growsPure _
-      | with_reducible exact growsEmit
-      | with_reducible exact growsNote
-      | with_reducible refine growsModify (fun _ => rfl)
+      | with_reducible exact growsEmit (.inl rfl)
+      | with_reducible exact growsEmit (.inr rfl)
+      | (with_reducible refine growsNote ?_); rfl
+      | with_reducible refine growsModify (fun _ => rfl) (fun _ => rfl)
       | with_reducible refine growsLoop _ _ (fun _ _ => ?_)
       | with_reducible refine growsBind ?_ (fun _ => ?_)
       | with_reducible refine growsMap _ ?_
@@ -195,6 +229,19 @@ private theorem growsBody {cx} : Grows (bodyTy cx) := by
     | with_reducible exact growsJump
     | with_reducible exact growsMatch
     | grow_step
+
+private theorem growsHeader {cx} : Grows (headerFaults cx) := by
+  unfold headerFaults
+  repeat' first | with_reducible exact growsElab | grow_step
+
+theorem declarationOutputs (sc : NameScope) (inv : Inventory) :
+    Stages (typeDeclState sc inv).1.staged ∧
+    ∀ u ∈ (typeDeclState sc inv).1.uses, u.kind.path? = none :=
+  (growsBody (cx := TCtx.of sc inv)).keeps _ ((growsHeader (cx := TCtx.of sc inv)).keeps _ initialOutputs)
+
+theorem resolveStages (cx : TCtx) (pt : Point) (c : Modules.CallW) :
+    Stages (Id.run ((resolveCallee cx pt c).run {})).2.staged :=
+  ((growsResolve (cx := cx) (pt := pt) (c := c)).keeps _ initialOutputs).1
 
 private theorem staged_header_prefix (sc : NameScope) (inv : Inventory) :
     ((headerFaults (TCtx.of sc inv)).run {}).2.staged <+: (typeDecl sc inv).1 :=
