@@ -170,6 +170,8 @@ fn step_formation(source: &str, name: &str, count: usize) -> Option<Outcome> {
 
 /// [PRF-1, PRF-2] The type of the first value selects the invariant
 /// even when that value or a later range argument has yet to arrive.
+/// The active resolver needs a local name to reach certificate recording.
+/// These plain invariants are outside PRF-2's lexical range lookup.
 fn pending_named_step(callee: &str, premise: &str) {
     let source = |gap: &str, premise: &str| format!(
         "struct Pair {{
@@ -192,6 +194,9 @@ fn index() -> out: u64 pure waits {{
 }}
 
 fn inner(strip: Strip) -> out: unit pure waits {{
+  invariant ordered: 0_u64 <= 1_u64;
+  invariant low: 0_u64 <= 1_u64;
+  invariant absent: 0_u64 <= 1_u64;
   let pending = spawn {callee}();
   invariant ready: 0_u64 <= 1_u64 {{
     use {premise};
