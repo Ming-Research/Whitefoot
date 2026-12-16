@@ -1648,6 +1648,18 @@ The placement questions now follow the destination of each move and
 the binder positions in result templates, and include both exchanges
 in the declaration's selection of its first refusal.
 
+The [bound result and field probes at `9292577ba`](https://github.com/Ming-Research/Whitefoot/actions/runs/49729153416/job/153190838925)
+failed five guards. Binding the result of `slots_new::<Array<u8>, 4>()`
+lost the written argument at 812–827 in the module, instance and whole
+program reports. The binding now traces the supplying argument through
+the result template too [TYPE-9, DIAG-1]. In `Pair<T>`, a field of type
+`Holder<T, fn swap::<T>>` stores no `T`. The direct nominal check and
+the scheduled visit both missed the exchange operand after substituting
+`Array<u8>`. Read the written exchange in the declaring scope and apply
+the same type and const substitution as for fields [FN-2, TYPE-9].
+The visit key can still erase function arguments. The two boxed controls
+passed in the original run.
+
 Replacing the type of the const parameter of `slots_new` with `unit`
 left `Slots<u8, 4>` in the view and produced no module fault. Its
 written argument had receiver `unit`, which has no integer range.

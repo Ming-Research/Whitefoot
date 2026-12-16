@@ -254,28 +254,60 @@ def resultTemplates (cx : TCtx) (c : CallW) (callee : Option CalleeIs) : List Ty
     | _, _ => []
   | _ => []
 
-/-- Follow a part's formal parameter, including through a nested type.
+/-- Follow a result's formal parameter, including through a nested type.
 The placement summary names each parameter together with its destination.
 A refusal already present in the template has no supplying actual. -/
+private def supplyingArgument (inv : Inventory) (args : List (Ty × Site))
+    (part u : Ty) (s : ValuePlace) : Option Site := do
+  if let .param k := part then return (← args[k]?).2
+  guard (!part.paramsIn.isEmpty)
+  let openPart := placeSumAt inv part s
+  guard openPart.refused.isNone
+  let fault ← (placeSumAt inv u s).refused
+  openPart.needs.findSome? fun n => do
+    let (actual, atSite) ← args[n / siteCount]?
+    let dest ← ValuePlace.all[n % siteCount]?
+    guard ((placeSumAt inv actual dest).refused == some fault)
+    return atSite
+
 private def resultSite (inv : Inventory) (site : Site) (args : List (Ty × Site))
     (template : Option Ty) (j : Nat) (u : Ty) (s : ValuePlace) : Type9At × Site :=
   let origin : Option Site := do
     let t ← template
     if let .param k := t then return (← args[k]?).2
     let (part, _) ← (placeStepTys inv t)[j]?
-    if let .param k := part then return (← args[k]?).2
-    guard (!part.paramsIn.isEmpty)
-    let openPart := placeSumAt inv part s
-    guard openPart.refused.isNone
-    let fault ← (placeSumAt inv u s).refused
-    openPart.needs.findSome? fun n => do
-      let (actual, atSite) ← args[n / siteCount]?
-      let dest ← ValuePlace.all[n % siteCount]?
-      guard ((placeSumAt inv actual dest).refused == some fault)
-      return atSite
+    supplyingArgument inv args part u s
   match origin with
   | some atSite => (.targ, atSite)
   | none => (.call, site)
+
+/-- A binding checks the entire result, including its parts. Keep the
+written argument of a refusal even when the binding is checked first.
+An argument without its own span keeps the binding's fallback site. -/
+def bindingSites (cx : TCtx) (i : Nat) (kind : StmtKind) (sub : Ty → Ty)
+    (bindings : List LocatedQuestion) : List LocatedQuestion := Id.run do
+  if bindings.isEmpty || cx.sc.d.argumentSites.isEmpty then return bindings
+  let call : Option CallW := match kind with
+    | .letE _ (.call c) | .give (.call c) | .letList _ c | .letProp _ (.call c) => some c
+    | _ => none
+  let some c := call | return bindings
+  let callee := (Id.run ((resolveCallee cx (some i) c).run {})).1
+  let templates := resultTemplates cx c callee
+  let args := callTypeSites cx i c sub
+  return (indexed bindings).map fun (k, q, site) =>
+    let origin : Option Site := do
+      let .value u := q.placed | none
+      let t ← templates[k]?
+      let part ← match kind, t with
+        | .letProp .., .named _ (x :: _) _ => some x
+        | .letProp .., _ => none
+        | _, _ => some t
+      let s ← supplyingArgument cx.inv args part u .binding
+      guard (s != c.site)
+      return s
+    match origin with
+    | some s => ({ q with at_ := .targ }, s)
+    | none => (q, site)
 
 /-- An assignment selects the place it stores into. A return supplies a
 result, and the other direct deliveries bind a value. -/
@@ -342,6 +374,17 @@ def rawExchanges (sc : NameScope) (sub : Ty → Ty) : List (Point × LocatedQues
 private def inSourceOrder (qs : List LocatedQuestion) : List LocatedQuestion :=
   qs.mergeSort (fun a b => decide (a.2.start ≤ b.2.start))
 
+/-- Field types lose their function arguments during elaboration. Read
+the exchanges from the declaration and substitute the same type and
+const arguments as for the stored fields [FN-2, TYPE-9]. -/
+def nominalPlacementQuestions (sc : NameScope) (σ : List Ty) (ρ : List CArg) : List LocatedQuestion :=
+  let sub := Ty.subst σ ρ
+  let fields := sc.d.fields.map fun f =>
+    let t := sub (elabTy! sc none f.ty)
+    let s := if f.payload then ValuePlace.payloadField else .field
+    ((⟨.value t, s, .targ⟩, f.site) : LocatedQuestion)
+  inSourceOrder (fields ++ (rawExchanges sc sub).map Prod.snd)
+
 /-- Interleave raw function arguments with the types enclosing them
 before the body, then with the expressions of each statement. References
 take no place, but their written types can still contain an exchange. -/
@@ -377,7 +420,8 @@ def declarationQuestions (cx : TCtx) (args : Option (List Ty × List CArg))
         match lt.mt with
         | .owned t => ask t .binding d.site
         | _ => []
-    bindings ++ inSourceOrder (rawAt (some i) ++ intermediateQuestions cx i stmt sub)
+    inSourceOrder (bindingSites cx i stmt.kind sub bindings ++
+      rawAt (some i) ++ intermediateQuestions cx i stmt sub)
 
 /-- Signature and body placements for a function inspection. Nominal
 fields have their own inspection at an instance. -/

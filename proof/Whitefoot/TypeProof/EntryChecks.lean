@@ -331,7 +331,7 @@ theorem setScopeShift (p : Program) (d : L3.NominalDemand) :
 
 theorem nominalFaultsEq (inv : Inventory) (d : L3.NominalDemand) :
     L3.nominalFaults inv (shift es d) = L3.nominalFaults inv d := by
-  simp only [L3.nominalFaults, shift, scDecl, tyOrUnitEq, constQuestionsEq]
+  simp only [L3.nominalFaults, shift, nominalPlacementQuestionsEq, constQuestionsEq]
 
 theorem nominalQuestionsEq (p : Program) (inv : Inventory) (fn : DeclRef) (d : L3.NominalDemand) :
     L3.nominalQuestions inv fn (setScope (withEntries p es) d) =

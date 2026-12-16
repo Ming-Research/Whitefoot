@@ -685,6 +685,11 @@ private theorem resultTemplatesEq (c : CallW) (callee : Option CalleeIs) :
         | some mem => simp only [Option.map_some, paramEq]
     | _ => rfl
 
+private theorem bindingSitesEq (i : Nat) (kind : Modules.StmtKind) (sub : Ty → Ty)
+    (qs : List LocatedQuestion) :
+    bindingSites (inContext es cx) i kind sub qs = bindingSites cx i kind sub qs := by
+  simp only [bindingSites, cxScope, scDecl, resolveEq, resultTemplatesEq, callTypeSitesEq, cxInv]
+
 private theorem intermediateQuestionsEq (i : Nat) (s : StmtW) (sub : Ty → Ty) :
     intermediateQuestions (inContext es cx) i s sub = intermediateQuestions cx i s sub := by
   simp only [intermediateQuestions, atomEq, exprEq, resolveEq, callEq, cxInv, cxScope, scL3,
@@ -695,11 +700,15 @@ private theorem rawExchangesEq (sub : Ty → Ty) :
   simp only [rawExchanges, scDecl, lookupEq, scL3, expandedEq]
   rfl
 
+theorem nominalPlacementQuestionsEq (σ : List Ty) (ρ : List CArg) :
+    nominalPlacementQuestions (inScope es sc) σ ρ = nominalPlacementQuestions sc σ ρ := by
+  simp only [nominalPlacementQuestions, scDecl, tyOrUnitEq, rawExchangesEq]
+
 theorem functionQuestionsAt (inv : Inventory) (args : Option (List Ty × List CArg)) :
     functionQuestions (typeDecl (inScope es sc) inv).2 args =
       functionQuestions (typeDecl sc inv).2 args := by
   simp only [typeDecl, typeDeclEq, functionQuestions, declarationQuestions, cxScope, scDecl,
-    paramEq, rawExchangesEq, exprEq, cxLocals, intermediateQuestionsEq]
+    paramEq, rawExchangesEq, exprEq, cxLocals, bindingSitesEq, intermediateQuestionsEq]
   rfl
 
 /-! ## Data retained in the typed view -/

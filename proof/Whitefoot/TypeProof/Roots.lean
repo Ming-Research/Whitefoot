@@ -43,6 +43,8 @@ def RootChecks (e : SuccessfulEntry) : Prop :=
         judgeType9 e.inv [q] = .accept) ∧
     ∀ d, Requested e.pr e.l3 e.p i d →
       constQuestions d.scope (constants d.args) = [] ∧
+      (∀ pt q site, (pt, q, site) ∈ rawExchanges d.scope (Ty.subst (typeParts d.args) (constants d.args)) →
+        judgeType9 e.inv [q] = .accept) ∧
       ∀ f ∈ d.scope.d.fields,
         let t := (elabTy! d.scope none f.ty).subst (typeParts d.args) (constants d.args)
         let s := if f.payload then ValuePlace.payloadField else .field
