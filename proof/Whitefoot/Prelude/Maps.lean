@@ -64,9 +64,15 @@ private def unframe : MapKey → Option (List MapKey)
 
 def capturedKeys (n : Nat) : Option (List MapKey) := unframe (Sparse.bytes n)
 
+private theorem unframe_zero (tail : MapKey) :
+    unframe (0 :: tail) = ([] :: ·) <$> unframe tail := by
+  cases tail <;> rw [unframe] <;> rfl
+
 private theorem unframe_one (tail : MapKey) (keys : List MapKey) (h : unframe tail = some keys) :
     ∀ k, unframe (frame k ++ tail) = some (k :: keys)
-  | [] => by simp [frame, unframe, h]
+  | [] => by
+    change unframe (0 :: tail) = _
+    rw [unframe_zero, h] <;> rfl
   | b :: bs => by
     rw [frame, List.cons_append, List.cons_append, unframe]
     simp only [show ((1 : Fin 256) == 0) = false from rfl, Bool.false_eq_true,
