@@ -548,6 +548,37 @@ private def positions (p : Program) :=
   (slotsOf fixtureParams l3Fixture p "f").map fun a =>
     (a.position, a.receiver, (Kernel.elabConst a.source a.point a.sites.argument a.value).toOption)
 
+-- leaf::<u8, n> receives n at position 1 whether called directly or
+-- passed to take. The outer function adds one token before leaf.
+private def leafUse (nested : Bool) : Bool :=
+  let leaf := unitFnAt "leaf" 10 pair.header.generics
+  let takeFn := unitFnAt "take" 15 [{ kind := "fn", name := "work", fnSig := some unitSigW }]
+  let args := [tyP "u8", symbolic]
+  let c := if nested then callW (here "take") (cat 50 75) [] [.fnArg (here "leaf") 2 :: args.flatten]
+           else callW (here "leaf") (cat 50 75) [] args
+  let p := program c [] [leaf, takeFn]
+  source p && VerdictInputs.clean fixtureParams l3Fixture p &&
+    (slotsOf fixtureParams l3Fixture p "f").map (·.head) == [if nested then 1 else 0] &&
+    positions p == [(1, some Kernel.Ty.u64, some (.param 0))]
+
+#guard leafUse false
+#guard leafUse true
+
+-- G<U, m>::pick uses the second const binder of f. The interface
+-- receives m as u8. An added n belongs to the separate call list.
+private def constQualifier (args : List TyW) : Program :=
+  let g := ifaceView "G" [{ name := "pick", sig := unitSigW, site := cat 16 21 }] (cat 12 15)
+    [{ name := "T" }, { kind := "const", name := "k", ty := tyP "u8" }]
+  let c := callW (here "G") (cat 50 75) [] args (some "pick")
+  program { c with bare := [tyN "U", [.const { left := .name "m" }]] }
+    [{ kind := "interface", name := "G", group := some (here "G"), binders := ["U", "m"] }] [g]
+
+#guard source (constQualifier []) && VerdictInputs.clean fixtureParams l3Fixture (constQualifier [])
+#guard positions (constQualifier []) == [(1, some Kernel.Ty.u8, some (.param 1))]
+#guard positions (constQualifier [symbolic]) ==
+  [(0, none, some (.param 0)), (1, some Kernel.Ty.u8, some (.param 1))]
+#guard reportsAt (constQualifier [symbolic]) (Kernel.condRej "FN-5" 3 (cat 50 75) ["G<U, m>::pick", "n"])
+
 -- The constructor has one type parameter followed by a const [FN-2, CONST-1].
 #guard source (program (makePair false))
 #guard VerdictInputs.clean fixtureParams l3Fixture (program (makePair false))
@@ -953,14 +984,24 @@ private def emptyPasses (name : String) (args : List TyW) : Bool :=
 #guard accepted (initScope (tyN "Bool") [.construct (here "True") [] none []])
   .bool (.agg false 0 .nil)
 
-private def someScope (label : String) : Kernel.NameScope :=
+private def someScope (label : String) (suffix := "u8") : Kernel.NameScope :=
   initScope (tyN "Option" [tyP "u8"])
-    [.construct (here "Some") [tyP "u8"] none [label], .num 9 "u8"]
+    [.construct (here "Some") [tyP "u8"] none [label], .num 9 suffix]
 
 #guard accepted (someScope "value") (.option .u8) (.agg false 1 (.full (.int 8 false 9) .nil))
 #guard match VerdictInputs.reports fixtureParams l3Fixture (someScope "wrong").p with
   | some [(.semantic, r)] => r.rule == "CONST-2"
   | _ => false
+
+-- Keep the field name and change only its payload's type. CONST-2
+-- checks the value, while an expression reports TYPE-5 at the operand.
+#guard match VerdictInputs.reports fixtureParams l3Fixture (someScope "value" "u16").p with
+  | some [(.semantic, r)] => r.rule == "CONST-2" && r.site == cat 30 90 && r.payload.head? == some "cvalue"
+  | _ => false
+#guard reportsAt (program {
+    callee := here "Some", bare := [tyP "u8"], site := cat 50 75,
+    args := [("value", lit "9" "u16" (cat 66 71))] })
+  (Kernel.condRej "TYPE-5" 4 (cat 66 71) ["u8", "u16"])
 
 #guard VerdictInputs.clean fixtureParams l3Fixture (program { callee := here "True", site := cat 50 56 })
 #guard VerdictInputs.clean fixtureParams l3Fixture (program {
