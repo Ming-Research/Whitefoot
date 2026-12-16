@@ -209,7 +209,7 @@ private theorem released {w : Owned → List ObjId} {p : Place}
   simp only [release] at ok
   repeat' split at ok
   all_goals first
-    | (cases ok; simp [Queue])
+    | (cases ok <;> simp [Queue])
     | exact endedAll ok
 
 private theorem Fixed.lookup (h : Fixed hdr W m) {o : ObjId} {w : Owned → List ObjId}
@@ -222,7 +222,7 @@ private theorem Fixed.life (h : Fixed hdr W m) {o : ObjId} {r : Option Place}
   simp only [endOfLife] at ok
   repeat' split at ok
   all_goals first
-    | (cases ok; simp [Queue]; done)
+    | (cases ok <;> simp [Queue]; done)
     | (rename_i walk lookup
        cases ok
        have eq := h.lookup (o := o) (w := walk) (by
