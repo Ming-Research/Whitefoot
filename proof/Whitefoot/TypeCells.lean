@@ -73,22 +73,6 @@ structure TypeCells (Ty : Type) where
   word : Ty
   state : Ty → Option Ty := fun _ => none
 
--- spec WIN-1 a625e3ddc04d3723
-/-- The model's layout of a storage value: `len` is a runtime number stored
-as the value's part 0, beside `cap` and `head`, and the slots are its part 3
-[WIN-1]. Only the operations of the operation table change these words
-[OP-10, OP-13], which part L5 models. -/
-def Layout.len : Nat := 0
-
-/-- The stored capacity: a window's `cap`, or `len` for a type with no window. -/
-def Layout.cap : Nat := 1
-
-/-- The stored `head`, zero for a type whose row gives no `head` [WIN-1]. -/
-def Layout.head : Nat := 2
-
-/-- The part that holds the slots, one part per slot. -/
-def Layout.slots : Nat := 3
-
 /-- The element total of a run of segments: its `cap` word, part 1, which
 counts the elements of its run apart from the segment count its `len` holds
 [OP-13]. -/

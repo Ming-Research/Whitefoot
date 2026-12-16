@@ -42,6 +42,7 @@ def tRange : T → Option (Int × Int)
 def tTyped : Owned → T → Bool
   | .int b s z, .int b' s' => b == b' && s == s' && fits (.int b s) z
   | .agg _ t _, .bool => decide (t ≤ 1)
+  | w, .arr _ => w.arraySlots.isSome
   | .agg _ _ _, .int _ _ => false
   | .agg _ _ _, _ => true
   | _, _ => false
@@ -75,11 +76,22 @@ def tCarried (c : String) : String × Stated :=
   if c == "ordered" then ("w", .rel (.cmp .le (.field (n "w") "lo") (.field (n "w") "hi")))
   else ("w", .rel (.cmp .eq (lit 0) (lit 0)))
 
+def projectionType : T → T
+  | .wordStorage => .projection u64
+  | .arr e => .projection e
+  | ty => ty
+
+def tMeasurePath : T → Owned → String → Option Path
+  | .arr _, _, "len" | .wordStorage, _, "len" => some [Layout.len]
+  | _, _, _ => none
+
 /-- The probes' setting. -/
 def stSetting : StateSetting :=
   { toRelSetting := RelProbe.setting
     truth := T.bool
     typed := tTyped
+    measurePath := tMeasurePath
+    projectionTy := projectionType
     range := tRange
     rowCmp := tRowCmp
     rowTruth := fun _ => none
@@ -425,7 +437,7 @@ def afterActs : List (Act stSetting) :=
 
 def after : St := before.applyAll afterActs
 
-def rowsV (xs : List Int) : Owned := .agg false 0 (Parts.ofList [some (arrV xs)])
+def rowsV (xs : List Int) : Owned := .fullArray [arrV xs]
 
 def base (rows : List Int) (k l : Int) : List (String × Owned) :=
   [("entry rows", rowsV rows), ("entry a", u 0), ("entry b", u 0), ("entry k", u k), ("entry l", u l)]
