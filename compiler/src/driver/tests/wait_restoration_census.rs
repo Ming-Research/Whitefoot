@@ -7,7 +7,9 @@ use std::path::{Path, PathBuf};
 
 use crate::driver::draft_rules::record_wait_restoration_entry;
 use crate::semantic::kernel::state::recording::{Recording, WaitObservation, WaitSummary};
-use crate::semantic::kernel::wait_restoration::{Assessment, RestorationAnnotation, assess, assess_annotated};
+use crate::semantic::kernel::wait_restoration::{
+    Assessment, RestorationAnnotation, assess, assess_annotated, check_annotated_forwarder, check_repeated_guard_coverage,
+};
 use crate::{CompilationFailure, CompilerLimits, ModuleEntry, RuleSet, SourceInput, check_module_entry_under,
     check_under, discover_module_sources, form_module_program_graph};
 
@@ -91,6 +93,11 @@ fn wait_restoration_census() {
     inputs.sort_by(|left, right| left.id.cmp(&right.id));
     assert!(inputs.windows(2).all(|pair| pair[0].id != pair[1].id), "each input is counted once");
     assert!(!inputs.is_empty(), "no inputs for {corpus}");
+    check_original_timer_writer(root);
+    check_missing_forwarder_form();
+    check_repeated_guard_coverage();
+    check_annotated_forwarder();
+    println!("WAIT CENSUS self-tests passed");
     println!("WAIT CENSUS {corpus} inventory={}", inputs.len());
 
     let mut report = BufWriter::new(fs::File::create(out).expect("the report opens"));
@@ -250,9 +257,7 @@ fn could_have_guards(source: &[u8]) -> bool {
     source.windows(4).any(|word| word == b"when")
 }
 
-#[test]
-fn the_wait_census_checks_a_signature_on_the_original_timer_writer() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("repository root");
+fn check_original_timer_writer(root: &Path) {
     let input = Input {
         corpus: "programs", id: "lone_timer_writer.wf".to_owned(),
         path: root.join("tests/programs/lone_timer_writer.wf"), entry: None,
@@ -265,8 +270,7 @@ fn the_wait_census_checks_a_signature_on_the_original_timer_writer() {
     assert_eq!(Verdict::of(false, &annotated), Verdict::Accepted, "{:?} {:?}", annotated.rejected, annotated.undetermined);
 }
 
-#[test]
-fn a_missing_forwarder_form_makes_both_census_trials_undetermined() {
+fn check_missing_forwarder_form() {
     let failure = crate::semantic::SemanticCompilerFailure::AnalysisFormBuild { function: 27 };
     let error = crate::semantic::kernel::state::StateFailure(format!("{failure:?}"));
     let observations = [WaitObservation {

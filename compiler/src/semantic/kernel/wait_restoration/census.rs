@@ -230,8 +230,7 @@ fn site(form: &KeptForm, node: IrNodeId) -> String {
     format!("{location}\t{}\t{:?}", form.function.name, path.map(|path| path.components()))
 }
 
-#[test]
-fn the_census_detects_a_missing_guard_judgment_in_a_repeated_analysis() {
+pub(crate) fn check_repeated_guard_coverage() {
     use super::super::state::recording::{Recording, wait_summary};
 
     let recording = Recording::wait_restoration(&["wait_until_set"]);

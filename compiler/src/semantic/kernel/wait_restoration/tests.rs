@@ -652,8 +652,7 @@ fn action() -> result: unit pure waits {
     }
 }
 
-#[test]
-fn the_census_checks_an_annotated_forwarder_without_local_shared_work() {
+pub(crate) fn check_annotated_forwarder() {
     let source = r#"fn finish(cell: Shared<u64>) -> result: unit pure waits {
   atomic value = &cell {
     set value^ = 1_u64;

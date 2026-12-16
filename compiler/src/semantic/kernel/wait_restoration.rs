@@ -5,7 +5,8 @@ mod census;
 mod flow;
 mod tests;
 
-pub(crate) use census::{Assessment, RestorationAnnotation, assess, assess_annotated};
+pub(crate) use census::{Assessment, RestorationAnnotation, assess, assess_annotated, check_repeated_guard_coverage};
+pub(crate) use tests::check_annotated_forwarder;
 
 use super::derive::{self, Outcome, Shortcuts};
 use super::sources::derivation::{Derivation, Judged};
