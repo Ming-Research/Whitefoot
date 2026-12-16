@@ -262,6 +262,24 @@ def ConstCoverage (sc : NameScope) (errors : List Staged) : Prop :=
     (ConstSourceInputs sc pt (constDeclarations sc.p) items → ∀ xs, Expands sc pt s items xs →
       ConstExpansion sc errors root head pt s dom q items xs)
 
+/-- Declaration facts for one symbolic argument of an application (#1379).
+The collector can report an arithmetic fault even with no receiver. Read
+the parameter at that position independently from the declaration. -/
+def ConstApplicationFacts (sc : NameScope) : Prop :=
+  ∀ (slot : ConstSlot) a,
+    elabConst slot.source slot.point slot.sites.argument slot.value = .ok a →
+    a.closed = false →
+    (slot ∈ sc.d.constSlots sc ∨ ∃ ty, WrittenConst sc slot ty) →
+    ∀ pt s dom q items, ConstApplication sc slot.root slot.head pt s dom q items →
+      ConstHeadAgrees sc pt s dom q ∧
+      ConstSourceInputs sc pt (constDeclarations sc.p) items ∧
+      (∃ xs, Expands sc pt s items xs) ∧
+      (slot ∈ sc.d.constSlots sc → ∃ ty, ReceivesConst sc dom q slot.position ty)
+
+def ConstApplications (pr : Params) (l3 : L3Params) (p : Program) : Prop :=
+  ∀ m ∈ p.unitModules, ∀ f d, (f, d) ∈ moduleDecls p m →
+    ConstApplicationFacts (NameScope.of pr l3 p m f d)
+
 /-- The template itself and each introduced interface supply separate
 sources. FN-3's ordered forwarding determines the member substitution. -/
 def ConstContext (sc : NameScope) (ρ : List CArg) (src : NameScope) (σ : List CArg) : Prop :=
@@ -338,6 +356,11 @@ def ConstArgumentSources : Prop :=
       ∃ t site, (pt, t, site) ∈ d.constRoots ∧ Modules.WTok.const c ∈ t) ∧
     (∀ slot ∈ d.constSlots sc, ∀ bad ∈ slot.faults, bad ∈ errors) ∧
     L3.ConstCoverage sc errors
+
+/-- #1379 proves the declaration inputs to part 2 of the instance checks
+from the module verdict of the same program. -/
+def ConstApplicationSources : Prop :=
+  ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u → L3.ConstApplications pr l3 p
 
 /-- Even when a work queue is too short, its one-step projections must
 agree with Storage and Parts on each complete encoding. -/
