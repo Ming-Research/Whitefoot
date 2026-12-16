@@ -1095,6 +1095,25 @@ private def unpublished (members : List MemberView) (extra : List TyW) (shape : 
 #guard unpublished [{ name := "run", site := cat 10 12, sig := {} }] []
   [(.semantic, condRej "FN-3" 5 (cat 20 29) ["run"])]
 
+-- TYPE-5 condition 1 locates the missing type at its written occurrence.
+-- Under DIAG-4, `struct S { value: Option<B>; }` adds no rejection for
+-- the missing type in `binding B : I<Missing> {}`.
+#eval do
+  let i := ifaceView "I" [] (cat 2 9) [{ name := "T" }]
+  let b := { bindingView "B" "I" [tyN "Missing"] [] (cat 10 32) with
+    argumentSites := [((0, 0), { argument := cat 22 32 }), ((0, 1), { argument := cat 24 31 })] }
+  let s : DeclView := { kind := .struct, name := "S", site := cat 34 64,
+    fields := [{ name := "value", ty := tyN "Option" [tyN "B"], site := cat 45 62 }] }
+  let reports (items : List ItemView) :=
+    (moduleStaged fixtureParams l3Fixture (constructed items) bundleModule).map
+      fun (stage, r) => (stage, r.rule, r.site)
+  let expected := [(Stage.resolution, "TYPE-5", cat 24 31)]
+  let bindingOnly := reports [.decl i, .decl b]
+  let withUse := reports [.decl i, .decl b, .decl s]
+  unless bindingOnly == expected && withUse == expected do
+    throw <| IO.userError
+      s!"Expected {reprStr expected}; binding alone: {reprStr bindingOnly}; with use: {reprStr withUse}"
+
 -- DIAG-4 at a binding entry: `run = pick::<Tag<A<2>>>` owes A's FN-3
 -- condition 3 alone, and no FN-2 for the argument pick then seems to lack.
 private def entryUse (args : List TyW) (shape : List Staged) : Bool :=
