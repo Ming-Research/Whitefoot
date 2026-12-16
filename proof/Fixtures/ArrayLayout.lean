@@ -45,6 +45,36 @@ def byteConst (cv : CValue) : Bool :=
 #guard byteConst (.list [.num 195 (.int 8 false), .num 169 (.int 8 false)])
 #guard byteConst (.str "é")
 
+-- Type the actual machine values, independently of constant evaluation.
+example : HasType (Inventory.of []) (Ty.prelude "Array" [.int 8 false] [.lit 1])
+    (OwnFixture.storage 1 1 0 [some (.int 8 false 7)]) :=
+  HasType.array (.int 8 false) 1 (.full (.int 8 false 7) .nil)
+    (.cons _ _ _ _ (.int _ _ _ (by decide)) .nil)
+
+example : HasType (Inventory.of []) (Ty.prelude "Array" [.int 8 false] [.lit 0])
+    (OwnFixture.storage 0 0 0 []) :=
+  HasType.array (.int 8 false) 0 .nil .nil
+
+def selected (w : Owned) (n : Nat) (i : Int) : Option Path :=
+  (walkPath sourceStateSetting (fun _ => some i) w (Whitefoot.Ty.array .u64 n)
+    [.index "i"]).map Prod.fst
+
+#guard srcTyped (OwnFixture.storage 0 0 0 []) (.array .u64 0)
+#guard !srcTyped (.agg false 0 (Parts.ofList [some (u64V 7), some (u64V 9)])) (.array .u64 2)
+#guard !srcTyped (OwnFixture.storage 1 1 0 [some (.int 8 false 7)]) (.array .u64 1)
+#guard !srcTyped (OwnFixture.storage 1 2 0 [some (u64V 7)]) (.array .u64 1)
+#guard (selected (OwnFixture.storage 0 0 0 []) 0 0).isNone
+#guard (selected words 2 2).isNone && (selected words 2 (-1)).isNone
+#guard selected (OwnFixture.storage 2 2 0 [none, some (u64V 9)]) 2 0 == some [Layout.slots, 0]
+#guard (selected (.agg false 0 (.full (u64V 1) .nil)) 1 0).isNone
+
+def nested (first : Option Owned) : Option Path :=
+  (walkPath StateProbe.stSetting (fun _ => some 0) (OwnFixture.storage 1 1 0 [first])
+    (RelProbe.T.arr .pair) [.index "i", .field "hi"]).map Prod.fst
+
+#guard nested (some (RelProbe.pairV 3 7 9)) == some [Layout.slots, 0, 1]
+#guard (nested none).isNone
+
 def arrival : ArrivalAt sourceStateSetting :=
   { store, entry := store, history := (), place := fun r => if r == "a" then some base else none,
     took := fun _ => none }
