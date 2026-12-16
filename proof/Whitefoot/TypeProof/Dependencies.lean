@@ -519,7 +519,9 @@ def WrittenEdges : Prop :=
     L3.GraphDecides op pr l3 p ∧
     (L3.PassesFN6 pr l3 p ↔ ∀ e k, ¬ L3.Invalid pr l3 p e k)
 
+/-- An applied type has finitely many owned parts, even before the
+instance checks establish concrete capacities. -/
 def PartTypesFinite : Prop :=
-  ∀ inv t, L3.Regular inv → L3.Concrete inv t → L3.FiniteSet (OwnedPart inv t)
+  ∀ inv t, L3.Regular inv → L3.Applied inv t → L3.FiniteSet (OwnedPart inv t)
 
 end Kernel
