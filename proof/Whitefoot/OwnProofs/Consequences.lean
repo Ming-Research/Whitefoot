@@ -198,7 +198,7 @@ theorem nodeAt_running {R : Realized C P Ty} {m : Machine P} {st : Strand P} {f 
   rw [hnode] at hn'
   simp only [Option.some.injEq, Prod.mk.injEq] at hn'
   obtain ⟨rfl, rfl⟩ := hn'
-  unfold stepRealizes at hrz
+  unfold stepRealizes stepRealizesAt at hrz
   cases h : nodeAt? R.tc R.prog R.pr fn j with
   | none => simp [h] at hrz
   | some x =>

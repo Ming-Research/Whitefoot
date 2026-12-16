@@ -877,7 +877,9 @@ private theorem RowContext.source_at_designated (d : RowContext C P Ty)
   obtain ⟨pair, get, eq⟩ := Option.map_eq_some_iff.mp atRecord
   have index : pair.1 = (d.captures (pre ++ [e])).accesses - e.boundRefs.length + i := by
     have equal := congrArg (fun xs : List Nat => xs[k]?) aligned
-    simp only [List.getElem?_map, get, d.designated_at he hi, Option.map_some, Option.some.injEq] at equal
+    have atDesignated := d.designated_at he hi
+    change (d.designatedBindings [] d.node.evs)[k]? = _ at atDesignated
+    simp only [List.getElem?_map, get, atDesignated, Option.map_some, Option.some.injEq] at equal
     exact equal
   have mem := List.mem_of_getElem? get
   have hp : (pair.1, pair.2) = pair := by cases pair <;> rfl

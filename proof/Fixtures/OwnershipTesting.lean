@@ -691,12 +691,15 @@ def changedRanges : List Lowered :=
       | h => h),
     changePassedRef (rangeCall 2) 4 (fun
       | .range b [x, y] => .range b [y, x]
+      | h => h),
+    changePassedRef (rangeCall 2) 4 (fun
+      | .range b [x, _] => .range b [x, (Place.binding oneAct "other").below [Layout.slots, 1]]
       | h => h)]
 
 #guard changedRanges.all fun L =>
   premisesHold L && exactArgument L (0, 4) 0 == some (false, false)
-#eval expectEq "changed empty base, repeated slot, reversed slots" (changedRanges.map firstUnrealized)
-  (List.replicate 3 (some "function 0 node 4: what it leaves"))
+#eval expectEq "changed empty base, repeated slot, reversed slots, foreign slot" (changedRanges.map firstUnrealized)
+  (List.replicate 4 (some "function 0 node 4: what it leaves"))
 
 /-! ### A segment below a loop cover [REF-4, OWN-9]
 
@@ -1487,7 +1490,8 @@ completed execution even for the changed rows. -/
 def realizesAtPoint (L : Lowered) (pt : Pt) : Option Bool := do
   let (m, f, res@(.ok ..)) ← stepAt L pt | none
   guard (premisesHold L && traceChecks L (checkRun L))
-  return stepRealizes cells (ownAt L pt) L.prog some L.pr pt.1 pt.2 m.store f.act (stepStoreBefore L m) res
+  let (st, _) ← rootFrame m
+  return stepRealizes cells (ownAt L pt) L.prog some L.pr pt.1 pt.2 m.store f.act (stepStoreBefore L m) st.frames res
 
 def realizesAt (L : Lowered) (j : Nat) : Option Bool := realizesAtPoint L (0, j)
 
