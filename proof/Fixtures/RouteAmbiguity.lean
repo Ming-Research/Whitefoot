@@ -55,7 +55,11 @@ def probe (input : String) : Except String (Nat × Nat × Option Failure × List
   let routed := routedCtx σ ctx rt
   let remaining := routed.results.map Prod.fst
   let selected := (results.map Prod.fst).zipIdx |>.filter (fun (name, _) => !remaining.contains name)
-  unless routed.routeFields == (if selected.isEmpty then [] else [("payload", .int .u64)]) do
+  let fieldsAgree := match routed.routeFields with
+    | [] => selected.isEmpty
+    | [("payload", ty)] => !selected.isEmpty && σ.sameTy ty (σ.int 64 false)
+    | _ => false
+  unless fieldsAgree do
     throw "unexpected route fields"
   return (first.start, last.stop, formed, selected)
 

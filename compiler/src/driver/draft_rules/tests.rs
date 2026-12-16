@@ -177,23 +177,22 @@ fn observe_routed_return(
     use crate::semantic::kernel::sources::{ExitAnswer, Slot};
     use crate::semantic::kernel::state::facts::{Fact, Selected};
     use crate::semantic::kernel::state::values::Node;
-    use crate::semantic::obligations::ObligationSubject;
 
     let mut state = form.state().expect("state");
     let stand_in = Outcome::Open { undecided: Vec::new() };
     let sources = form
         .sources(&mut state, &mut TypeRanges { outcome: stand_in.clone() })
         .expect("fact sources");
-    let (index, record) = form
-        .function
-        .obligations
+    let mut exit_slots = sources
+        .answers
         .iter()
         .enumerate()
-        .find(|(_, record)| matches!(record.subject, ObligationSubject::Postcondition { .. }))
-        .expect("postcondition record");
-    let Slot::Exits(exits) = &sources.answers[index] else {
-        panic!("no exit slot");
-    };
+        .filter_map(|(index, slot)| match slot {
+            Slot::Exits(exits) => Some((index, exits)),
+            _ => None,
+        });
+    let (index, exits) = exit_slots.next().expect("postcondition exit slot");
+    assert!(exit_slots.next().is_none());
     let [ExitAnswer::Judged { point, answer }] = exits.as_slice() else {
         panic!("expected one selected exit: {exits:?}, unanswered: {:?}", sources.unanswered);
     };
@@ -212,7 +211,7 @@ fn observe_routed_return(
     assert!(location.trim_start().starts_with("return "));
     format!(
         "REL-6 goal at {location:?}, record {:?}, ordinal {ordinal}, tag {tag}, payload {payload}, claim {:?}, stand-in {:?}",
-        record.rule, answer.goal.claim, answer.outcome
+        form.function.obligations[index].rule, answer.goal.claim, answer.outcome
     )
 }
 
