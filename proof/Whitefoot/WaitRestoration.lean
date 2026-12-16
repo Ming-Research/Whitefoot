@@ -97,7 +97,7 @@ def Action.Passes (decls : Conditions) (stable : Place → Prop)
     (sameObject : Place → Place → Prop) (before after : List Duty) : Action → Prop
   | .flow => Carries stable before after
   | .create ty p value => Carries stable before after ∧ Creation decls ty p value after
-  | .guard ty guard => Carries stable before after ∧ GuardEntry decls ty guard before
+  | .guard ty g => Carries stable before after ∧ GuardEntry decls ty g before
   | .atomicExit ty p change => AtomicExit decls stable ty p change before after
   | .join => Join before
   | .start args transfers childEntry => Start sameObject stable args transfers before after childEntry
