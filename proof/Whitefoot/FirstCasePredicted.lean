@@ -56,9 +56,9 @@ variable {σ : StateSetting}
 
 /-- The side a node of a state is: a constant as its integer, a version
 that holds a value, or that a write of the whole root gave one, as that
-value, a whole read of a version as the version's, any other version as its
-content, and any other value by its name; `fuel` bounds the reads
-followed. -/
+value, a version chosen under no condition as the chosen one, a whole read
+of a version as the version's, any other version as its content, and any
+other value by its name; `fuel` bounds the reads followed. -/
 def sideOf (st : State σ) : Nat → String → Side
   | 0, x => .value (st.canon x)
   | n + 1, x =>
@@ -68,6 +68,7 @@ def sideOf (st : State σ) : Nat → String → Side
     | some ⟨_, .val (.read u []), _⟩ => st.sideOf n u
     | some ⟨_, .ver (.value v), _⟩ => st.sideOf n v
     | some ⟨_, .ver (.write _ [] (.value v)), _⟩ => st.sideOf n v
+    | some ⟨_, .ver (.cond [] chosen _), _⟩ => st.sideOf n chosen
     | some ⟨_, .ver _, _⟩ => .content x
     | _ => .value x
 
