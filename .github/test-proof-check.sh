@@ -66,6 +66,34 @@ fail() {
     exit 1
 }
 
+# The engine's dispatch checks the first concurrent case's source bytes.
+python3 -B - <<'PY' > "$work/proof-scope.sh"
+from pathlib import Path
+import runpy
+
+junit = runpy.run_path('.github/junit.py')
+[steps] = junit['results_job_steps'](Path('.github/workflows/proof.yml').read_text(), 'Choose whether to check')
+[step] = [step for step in steps if step[0].strip() == '- name: Choose whether to check']
+print(junit['step_run'](step), end='')
+PY
+fixture=tests/programs/bound_context_block_end.wf
+mkdir "$work/proof-scope"
+(
+    cd "$work/proof-scope"
+    git -c init.defaultBranch=main init -q
+    git_commit() {
+        git -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false commit -q "$@"
+    }
+    git_commit --allow-empty -m base
+    git update-ref refs/remotes/origin/main HEAD
+    mkdir -p "$(dirname "$fixture")"
+    printf 'fixture\n' > "$fixture"
+    git add -- "$fixture"
+    git_commit -m 'change the first concurrent case'
+    WHITEFOOT_LOT_MANIFEST= GITHUB_OUTPUT="$work/proof-scope.out" bash -e "$work/proof-scope.sh"
+)
+grep -qx 'run=true' "$work/proof-scope.out" || fail "the proof dispatch skipped a change to $fixture"
+
 # The cases up to the memory section check the stage order, the labels, the
 # budget rows, the rebuild classification and the failed-stages line, none of which depends
 # on the memory limit. They run with a sudo that asks for a password, so no stage
