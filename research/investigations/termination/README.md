@@ -136,9 +136,14 @@ Subtract a lower bound of the common image and read the offset as a
 natural number. This preserves order and equality, so it also preserves
 lexicographic comparisons. The finite image argument supplies the lower
 bound without a separate source obligation. Lean's `Expr.fixedWidthFinite`,
-`commonCoordinate_lt`, `ExprLex.componentRanked` and `componentOrder_wf`
+`commonCoordinate_lt`, `ImageTuple.Lex.componentRanked` and `componentOrder_wf`
 check these steps. The component order is the lexicographic product of
 acyclic component order and the fixed-length tuple order.
+`ImageTuple` uses one image list per coordinate for every entry in the
+component. An expression supplies a value together with membership in
+that list. The call example with measures `-1` and `-2` puts both in
+one list and carries the strict comparison into `Checked.call` and A.
+Using each expression's own lower bound would give both ranks zero.
 
 ### Which owned value is delivered
 
@@ -172,11 +177,15 @@ value, checked at the transfer. It requires no runtime ancestry tags.
 
 The active kernel describes `take_back` as moving the last filled slot
 and reducing the length, and its location walk records the removed value
-from the version before the operation. That relationship is local to the
-operation. The candidate still needs the connection to the activation's
-entry window. The model checks origin transport for two successive
-removals, a sibling replacement, a same-value root selection, a shifted
-selection and a freshly allocated child. A frame which first recurses and
+from the version before the operation. The model gives entry values a
+root path and extends it when projecting an interior reference or moving
+a field. Window slots are projected from the entry window, and
+`takeBack_keepsOrigins` transports their paths across successive removals
+to the values checked as recursive actuals. A reference to the root
+fails the proper-path check, and an overlapping replacement fails the
+entry-value check. Losing origin on a moved value and building a fresh
+value with the same shape both supply an absent path to that check.
+A frame which first recurses and
 then updates the returned child can satisfy the descent obligation before
 the update. A later call must separately establish the entry origin and
 preservation of its own actual.
@@ -186,8 +195,14 @@ preservation of its own actual.
 Module checks keep the declared callee or formal, the actual mapping and
 the result of checking the decrease against the declared boundaries. A
 formal whose measure must be used at a recursive transfer supplies a
-compatible measure interface. Binding must preserve the rank that proof
-uses. An absent declaration or a comparison the local module cannot
+measure interface. A measured formal requires the actual to declare the
+same measure schema and to prove equality of the corresponding
+activation-entry coordinates after parameter substitution, for every
+entry meeting the formal's requirements. For a structural measure the
+coordinate denotes the same selected entry value and ownership root.
+The binding check uses the two signatures and the formal's requirements.
+A formal with no measure supplies no descent evidence, even if its
+actual has a measure. An absent declaration or a comparison the local module cannot
 establish remains an explicit outcome of its edge check. This evidence
 can be produced without reading another implementation. Keep the
 conservative generic reach of draft CALL-6 for its local summary analysis.
@@ -210,7 +225,16 @@ acyclic instance owes no decrease at that edge. The recursive instance
 owes a decrease on both transfers and fails at the unchanged transfer
 from `apply`. A separate pair in the same bundle decreases on both
 transfers. Lean's composition examples use one equal library record and
-vary the client edge. The native builds of both versions exercise the
+vary the client edge. They compute local evidence over a small finite
+parameter domain from the two declared measures and the feasible actual
+mapping. The model's measure fragment is `n + k`, so equality on the
+entry parameter is equality of `k`. For `apply(2)` forwarding `1` to a
+formal with measure `n`, the local comparison is `1 < 2`. If the actual
+were `g` with measure `n + 3`, then `g(1)` calling `apply(2)` would also
+prove its local comparison `2 < 4`. The edge returns to the same entry of
+`apply` and can repeat. Binding rejects the difference between the
+formal's `1` and the actual's `4` before either comparison can be used in
+composition. The native builds of both versions exercise the
 current Whitefoot compiler, including the finite execution of a cycle
 that the candidate refuses because one edge forwards unchanged.
 
@@ -236,6 +260,39 @@ finite execution uses only finitely many of them. A host outcome that
 never arrives or a join whose child never completes violates the wait
 premise. Process termination and exhaustion are the separate external
 ends described by WAIT-2 and SCOPE-3.
+
+For a `spawn`, the proof uses the started call as a child in the
+activation induction tree, with the rank of its evaluated and transferred
+actuals. The child has the same descent and mark obligations as a direct
+call. The parent's segment from start to join uses its own checked local
+continuation. At the join, the child induction and resolved-wait premise
+supply completion and, for a binding spawn, the result. The abstract
+`.await .join` step records this handoff. The finite child and parent
+segments can be interleaved, with host and shared observations taken
+from that execution. The model does not move a child ahead of parent
+effects or import the child's body as caller evidence. Duplicate this
+argument for the finitely many starts in the parent's finite segments.
+For example, in the zero-argument run of `service.wf`, the started call
+owns the queue handle, acquires its one item, returns `unit`, and makes
+the starter's implicit join at return ready. A one-shot pump body with
+the same `atomic` and direct return also has an unmarked candidate
+signature. The runnable service additionally exercises the variant
+whose ordinary loop needs a mark.
+
+For a labeled `continue`, the resolved label determines the loop whose
+entry versions are used. Each abandoned inner region first executes its
+finite derived releases and loses its scope-local references. Any
+exited atomic block releases access to its target as its block ends.
+The path delivers the retained bindings to the target's continuation,
+with the counted update only when that target is a counted loop. For an
+ordinary target compare the state delivered after cleanup with that
+target's iteration header. For example, A2's `continue @scan` ends the
+lexical lifetime of `byte` and delivers the incremented `at` to `scan`.
+If it leaves an inner counted loop on the way there, that inner loop's
+binder is discarded. In the model this continuing path is the checked
+body segment of `Checked.loop`, with its cleanup included as finite
+updates. An edge that leaves a loop is represented by the continuation
+of the enclosing region rather than a continuing edge for that loop.
 
 **B.** Apply the same finite-region argument to each guard evaluation
 and each block. Their calls are unmarked and cannot wait. A false guard
@@ -292,10 +349,20 @@ rank checking. A finite path to a halted command excludes an infinite
 path with the same outcomes by step determinism. `finiteRegion` proves
 that path from `Checked`, and `A` and `B` specialize it to an unmarked
 call and a wait-free region. `B` needs only the checked book of
-nonwaiting functions. The model resolves a host operation, join or
-successful atomic grant through an explicit outcome function. Each
-grant used by A supplies a state in which the checked guard returns
-true. Earlier guard attempts use the separately checked region from B.
+nonwaiting functions. The outcome function supplies each host outcome,
+join result or state acquired for one guard attempt. A false attempt
+ends that guard region and returns to acquisition. In A the number of
+such retries before the granted successful attempt is a natural number
+from the resolved external history. `Checked.atomic` requires each
+false attempt to consume part of that number. It is an execution
+premise, with no rank for retries written or proved by source authors.
+For any finite resolved history, recording its suffix length in the
+abstract state gives the required decrease, regardless of how many
+false evaluations precede the true one. In B each guard is finite on
+its own, including the guards of statements whose wait never resolves.
+The model follows a false attempt from state zero to another
+acquisition in state one, and A proves that the invocation then reaches
+the block and returns after the second acquisition sees state two.
 The model does not run a scheduler or represent host release failures,
 source parsing, lock implementation, or machine allocation. Structured
 regions stand for already checked normal and abrupt continuations.
@@ -310,7 +377,7 @@ on `f0b40d7a9486c52a912d646efcdd78ee28d0154c` checked the model with
 reported only `propext` and `Quot.sound` for the five printed results.
 The recursive call and wait-free loop both use the rank of `256 + n`
 for an unsigned 8-bit operand `n`. Their decrease goes through
-`ExprLex.componentRanked` before A or B applies `componentOrder_wf`.
+`ImageTuple.Lex.componentRanked` before A or B applies `componentOrder_wf`.
 Replacing the decrement with the unchanged operand makes Lean fail at
 the strict decrease obligation. Four other modified copies failed after
 allowing marked calls in atomic regions, ignoring a failing cyclic

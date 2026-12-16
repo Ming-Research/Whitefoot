@@ -23,8 +23,8 @@ abbrev Outcomes (S : Type) := Wait → S → Option S
 
 def spin {F S : Type} : Cmd F S := .loop (fun _ => true) .done
 
-/-- A step reads no ranking evidence. An atomic grant represents successful
-acquisition. Guard attempts before the grant are separate finite regions. -/
+/-- A step reads no ranking evidence. An atomic acquisition allows one
+guard evaluation. A false result returns to the acquisition phase. -/
 def step (body : F → Cmd F S) (resume : Outcomes S) :
     Cmd F S → S → Option (Config F S)
   | .done, _ => none
@@ -123,10 +123,11 @@ inductive Checked (book : Book F S R) (lt : R → R → Prop) (resume : Outcomes
       Checked book lt resume entry w (.call f actual) P Q
   | await : (∀ s, P s → ∃ t, resume reason s = some t ∧ Q t) →
       Checked book lt resume entry true (.await reason) P Q
-  | atomic {g block : Cmd F S} {ready : S → Bool} {P G M Q : S → Prop} :
-      (∀ s, P s → ∃ t, resume .atomic s = some t ∧ G t) →
-      Checked book lt resume entry false g G M →
-      (∀ s, M s → ready s = true) →
+  | atomic {g block : Cmd F S} {ready : S → Bool} {P M Q : S → Prop} (remaining : S → Nat) :
+      (∀ s, P s → ∃ t, resume .atomic s = some t) →
+      (∀ before, Checked book lt resume entry false g
+        (fun t => ∃ s, P s ∧ remaining s = before ∧ resume .atomic s = some t)
+        (fun t => if ready t then M t else P t ∧ remaining t < before)) →
       Checked book lt resume entry false block M Q →
       Checked book lt resume entry true (.atomic g ready block) P Q
 
@@ -179,19 +180,31 @@ theorem finiteRegion (wf : WellFounded lt)
       intro s hs
       obtain ⟨t, ht, hq⟩ := resolve s hs
       exact ⟨t, .more (by simp [advance, step, ht]) (.refl _), hq⟩
-  | @atomic g block ready P G M Q granted _ readyTrue _ guardRuns blockRuns =>
-      intro s hs
+  | @atomic g block ready P M Q remaining granted _ _ guardRuns blockRuns =>
       have localCalls : Callees book lt resume entry false := by
         intro f a hm _ hp hl
         exact callees f a hm (fun _ => rfl) hp hl
-      obtain ⟨t, ht, hg⟩ := granted s hs
-      obtain ⟨mid, guardPath, hm⟩ := guardRuns localCalls t hg
-      obtain ⟨u, blockPath, hq⟩ := blockRuns localCalls mid hm
-      have chose : Finishes book.body resume (.branch ready block (.atomic g ready block)) mid u :=
-        .more (by simp [advance, step, readyTrue mid hm]) blockPath
-      have acquired : Finishes book.body resume (.await .atomic) s t :=
-        .more (by simp [advance, step, ht]) (.refl _)
-      exact ⟨u, .more rfl (finishesSeq acquired (finishesSeq guardPath chose)), hq⟩
+      have runFrom (before : Nat) : ∀ s, P s → remaining s = before →
+          ∃ t, Finishes book.body resume (.atomic g ready block) s t ∧ Q t := by
+        induction before using Nat.lt_wfRel.wf.induction with
+        | h before ih =>
+            intro s hs count
+            obtain ⟨t, ht⟩ := granted s hs
+            obtain ⟨mid, guardPath, reaches⟩ := guardRuns before localCalls t ⟨s, hs, count, ht⟩
+            have acquired : Finishes book.body resume (.await .atomic) s t :=
+              .more (by simp [advance, step, ht]) (.refl _)
+            have selected : ∃ u, Finishes book.body resume
+                (.branch ready block (.atomic g ready block)) mid u ∧ Q u := by
+              cases decision : ready mid
+              · have next : P mid ∧ remaining mid < before := by simpa [decision] using reaches
+                obtain ⟨u, path, hq⟩ := ih (remaining mid) next.2 mid next.1 rfl
+                exact ⟨u, .more (by simp [advance, step, decision]) path, hq⟩
+              · have hm : M mid := by simpa [decision] using reaches
+                obtain ⟨u, path, hq⟩ := blockRuns localCalls mid hm
+                exact ⟨u, .more (by simp [advance, step, decision]) path, hq⟩
+            obtain ⟨u, path, hq⟩ := selected
+            exact ⟨u, .more rfl (finishesSeq acquired (finishesSeq guardPath path)), hq⟩
+      exact fun s hs => runFrom (remaining s) s hs rfl
 
 def CheckedBook (book : Book F S R) (lt : R → R → Prop) (resume : Outcomes S)
     (maxWait : Bool) :=
@@ -293,26 +306,11 @@ theorem imageFloor_le {xs : List Int} (present : x ∈ xs) : imageFloor xs ≤ x
         exact Int.min_le_left _ _
       · exact Int.le_trans (Int.min_le_right _ _) (ih h)
 
-def Expr.coordinate (domains : Fin n → IntegerDomain) (e : Expr n) (args : Fin n → Int) :
-    Nat :=
-  (e.eval args - imageFloor (e.image domains)).toNat
-
 theorem commonCoordinate_lt {image : List Int} {old current : Int}
     (currentInImage : current ∈ image) (decreases : current < old) :
     (current - imageFloor image).toNat < (old - imageFloor image).toNat := by
   have lower := imageFloor_le currentInImage
   omega
-
-theorem Expr.coordinate_lt (e : Expr n) (domains : Fin n → IntegerDomain)
-    (args nextArgs : Fin n → Int) (nextBounded : ∀ i, nextArgs i ∈ (domains i).values)
-    (decreases : e.eval nextArgs < e.eval args) :
-    e.coordinate domains nextArgs < e.coordinate domains args := by
-  exact commonCoordinate_lt (e.eval_mem_image domains nextArgs nextBounded) decreases
-
-theorem Expr.coordinate_eq (e : Expr n) (domains : Fin n → IntegerDomain)
-    (args nextArgs : Fin n → Int) (equal : e.eval nextArgs = e.eval args) :
-    e.coordinate domains nextArgs = e.coordinate domains args := by
-  simp [coordinate, equal]
 
 def Tuple : Nat → Type
   | 0 => Unit
@@ -341,27 +339,35 @@ theorem tupleLex_wf (arity : Nat) : WellFounded (tupleLex arity) := by
   | zero => exact ⟨fun _ => .intro _ (fun _ h => False.elim h)⟩
   | succ _ ih => exact prodLex_wf Nat.lt_wfRel.wf ih
 
-def tupleCoordinates (domains : Fin n → IntegerDomain) (args : Fin n → Int) :
-    (es : List (Expr n)) → Tuple es.length
-  | [] => ()
-  | e :: es => (e.coordinate domains args, tupleCoordinates domains args es)
+def Expr.asCoordinate (e : Expr n) (domains : Fin n → IntegerDomain) (args : Fin n → Int)
+    (bounded : ∀ i, args i ∈ (domains i).values)
+    (covered : ∀ x ∈ e.image domains, x ∈ image) : {v : Int // v ∈ image} :=
+  ⟨e.eval args, covered _ (e.eval_mem_image domains args bounded)⟩
 
-inductive ExprLex (before after : Fin n → Int) : List (Expr n) → Prop where
-  | first {e : Expr n} {es : List (Expr n)} :
-      e.eval after < e.eval before → ExprLex before after (e :: es)
-  | later {e : Expr n} {es : List (Expr n)} :
-      e.eval after = e.eval before → ExprLex before after es → ExprLex before after (e :: es)
+/-- Each coordinate uses the same list of possible values throughout its
+component. A list can contain the union of several expressions' images. -/
+inductive ImageTuple : List (List Int) → Type where
+  | nil : ImageTuple []
+  | cons : {v : Int // v ∈ image} → ImageTuple tail → ImageTuple (image :: tail)
 
-theorem ExprLex.ranked {before after : Fin n → Int} (less : ExprLex before after es)
-    (domains : Fin n → IntegerDomain) (bounded : ∀ i, after i ∈ (domains i).values) :
-    tupleLex es.length (tupleCoordinates domains after es) (tupleCoordinates domains before es) := by
+def ImageTuple.ranks : ImageTuple images → Tuple images.length
+  | .nil => ()
+  | .cons (image := image) v rest => ((v.val - imageFloor image).toNat, rest.ranks)
+
+inductive ImageTuple.Lex : {images : List (List Int)} → ImageTuple images → ImageTuple images → Prop where
+  | first {current old : {v : Int // v ∈ image}} {after before : ImageTuple tail} :
+      current.val < old.val → Lex (.cons current after) (.cons old before)
+  | later {current old : {v : Int // v ∈ image}} {after before : ImageTuple tail} :
+      current.val = old.val → Lex after before → Lex (.cons current after) (.cons old before)
+
+theorem ImageTuple.Lex.ranked (less : ImageTuple.Lex after before) :
+    tupleLex images.length (after : ImageTuple images).ranks before.ranks := by
   induction less with
-  | @first e es lower =>
-      exact Prod.Lex.left _ _ (e.coordinate_lt domains before after bounded lower)
-  | @later e es equal _ ih =>
-      have eq := e.coordinate_eq domains before after equal
-      simp only [tupleCoordinates, List.length_cons, tupleLex]
-      rw [eq]
+  | @first image _ current _ _ _ lower =>
+      exact Prod.Lex.left _ _ (commonCoordinate_lt (image := image) current.property lower)
+  | later equal _ ih =>
+      simp only [ImageTuple.ranks, List.length_cons, tupleLex]
+      rw [equal]
       exact Prod.Lex.right _ ih
 
 /-- Component order is the first coordinate. All ranks inside a recursive
@@ -372,11 +378,10 @@ def componentOrder (arity : Nat) : (Nat × Tuple arity) → (Nat × Tuple arity)
 theorem componentOrder_wf (arity : Nat) : WellFounded (componentOrder arity) :=
   prodLex_wf Nat.lt_wfRel.wf (tupleLex_wf arity)
 
-theorem ExprLex.componentRanked {before after : Fin n → Int} (less : ExprLex before after es)
-    (domains : Fin n → IntegerDomain) (bounded : ∀ i, after i ∈ (domains i).values) :
-    componentOrder es.length
-      (component, tupleCoordinates domains after es) (component, tupleCoordinates domains before es) :=
-  Prod.Lex.right _ (less.ranked domains bounded)
+theorem ImageTuple.Lex.componentRanked (less : ImageTuple.Lex after before) :
+    componentOrder images.length (component, (after : ImageTuple images).ranks)
+      (component, before.ranks) :=
+  Prod.Lex.right _ less.ranked
 
 end Numeric
 
@@ -414,15 +419,58 @@ theorem Tree.select_size (path : List Nat) {root item : Tree}
               exact ⟨Nat.le_of_lt strict, fun _ => strict⟩
 
 structure Part where
-  path : List Nat
+  origin : Option (List Nat)
   value : Tree
 
 def Part.original (entry : Tree) (part : Part) : Prop :=
-  part.path ≠ [] ∧ entry.select part.path = some part.value
+  ∃ path, part.origin = some path ∧ path ≠ [] ∧ entry.select path = some part.value
 
 theorem Part.smaller {part : Part} {entry : Tree}
-    (origin : part.original entry) : sizeOf part.value < sizeOf entry :=
-  (Tree.select_size part.path origin.2).2 origin.1
+    (origin : part.original entry) : sizeOf part.value < sizeOf entry := by
+  obtain ⟨path, _, proper, selected⟩ := origin
+  exact (Tree.select_size path selected).2 proper
+
+def Part.atEntry (tree : Tree) : Part := ⟨some [], tree⟩
+
+def Part.withoutOrigin (tree : Tree) : Part := ⟨none, tree⟩
+
+def Part.project (owner : Part) (path : List Nat) : Option Part :=
+  (owner.value.select path).map (fun value => ⟨owner.origin.map (· ++ path), value⟩)
+
+theorem Tree.select_append (root : Tree) (prefix suffix : List Nat) :
+    root.select (prefix ++ suffix) = (root.select prefix).bind (Tree.select suffix) := by
+  induction prefix generalizing root with
+  | nil => rfl
+  | cons i prefix ih =>
+      cases root with
+      | node identity children =>
+          cases selected : children[i]? with
+          | none => simp [Tree.select, selected]
+          | some child => simpa [Tree.select, selected] using ih child
+
+theorem Part.project_original {owner part : Part} (origin : owner.origin = some prefix)
+    (entryPart : entry.select prefix = some owner.value) (proper : prefix ++ path ≠ [])
+    (projected : owner.project path = some part) : part.original entry := by
+  cases found : owner.value.select path with
+  | none => simp [Part.project, found] at projected
+  | some value =>
+      simp [Part.project, origin, found] at projected
+      subst part
+      exact ⟨prefix ++ path, rfl, proper, by rw [entry.select_append, entryPart]; exact found⟩
+
+/-- A reference captures the projected part while leaving the owner present. -/
+structure InteriorRef where
+  target : Part
+
+def borrowPart (owner : Part) (path : List Nat) : Option InteriorRef :=
+  (owner.project path).map InteriorRef.mk
+
+/-- The transfer receives this child while the destructuring consumes the
+owner. Sibling disposal and reference invalidation are abstracted. -/
+def moveField (owner : Part) (field : Nat) : Option Part := owner.project [field]
+
+def windowParts (owner : Part) (lastFirst : List Nat) : List Part :=
+  lastFirst.filterMap (fun slot => owner.project [slot])
 
 /-- Listed last slot first. A take moves the existing part and its origin,
 leaving the identities of surviving slots available for later selection. -/
@@ -440,32 +488,58 @@ theorem takeBack_keepsOrigins (h : takeBack window = some (part, rest))
       rcases Prod.mk.inj equal with ⟨rfl, rfl⟩
       exact ⟨origins _ (by simp), fun p hp => origins p (by simp [hp])⟩
 
+theorem windowParts_original (entry : Tree) (slots : List Nat) :
+    ∀ part ∈ windowParts (Part.atEntry entry) slots, part.original entry := by
+  intro part found
+  obtain ⟨slot, _, selected⟩ := List.mem_filterMap.mp found
+  exact Part.project_original rfl rfl (by simp) selected
+
 private def leaf (id : Nat) : Tree := .node id []
 private def entryTree : Tree := .node 0 [leaf 1, leaf 2]
-private def leftPart : Part := ⟨[0], leaf 1⟩
-private def rightPart : Part := ⟨[1], leaf 2⟩
 
--- Interior projection after a sibling replacement, and the same part moved.
-example : (Tree.node 0 [leaf 1, leaf 3]).select [0] = some leftPart.value ∧
-    leftPart.original entryTree := by
-  simp [Part.original, Tree.select, leftPart, entryTree]
+-- The selector still reads the entry child after a disjoint sibling write.
+example : ∃ r, borrowPart (Part.atEntry (.node 0 [leaf 1, leaf 3])) [0] = some r ∧
+    sizeOf r.target.value < sizeOf entryTree := by
+  refine ⟨_, rfl, Part.smaller ?_⟩
+  exact ⟨[0], rfl, by simp, rfl⟩
 
-example : sizeOf leftPart.value < sizeOf entryTree :=
-  Part.smaller (part := leftPart) (entry := entryTree) (by
-    simp [Part.original, Tree.select, leftPart, entryTree])
+example : ∃ part, moveField (Part.atEntry entryTree) 0 = some part ∧
+    sizeOf part.value < sizeOf entryTree := by
+  refine ⟨_, rfl, Part.smaller ?_⟩
+  exact Part.project_original rfl rfl (by simp) (path := [0]) rfl
 
--- The removed parts retain their entry positions after repeated takes.
-example : takeBack [rightPart, leftPart] = some (rightPart, [leftPart]) ∧
-    takeBack [leftPart] = some (leftPart, []) ∧ rightPart.original entryTree ∧
-    leftPart.original entryTree := by
-  simp [takeBack, Part.original, Tree.select, leftPart, rightPart, entryTree]
-example : ¬ (Part.mk [0] (leaf 9)).original entryTree := by
+-- Two transfers out of an entry window deliver separate smaller actuals.
+example : ∃ p firstRest q,
+    takeBack (windowParts (Part.atEntry entryTree) [1, 0]) = some (p, firstRest) ∧
+    takeBack firstRest = some (q, []) ∧
+    sizeOf p.value < sizeOf entryTree ∧ sizeOf q.value < sizeOf entryTree := by
+  refine ⟨_, _, _, rfl, rfl, ?_⟩
+  have first := takeBack_keepsOrigins (part := ⟨some [1], leaf 2⟩) rfl
+    (windowParts_original entryTree [1, 0])
+  have second := takeBack_keepsOrigins (part := ⟨some [0], leaf 1⟩) rfl first.2
+  exact ⟨Part.smaller first.1, Part.smaller second.1⟩
+
+-- Clearing the origin of a moved value and creating a same-shape replacement
+-- send the same unproved argument to the recursive transfer.
+example (part : Part) (moved : moveField (Part.atEntry entryTree) 0 = some part) :
+    Part.withoutOrigin part.value = Part.withoutOrigin (leaf 1) ∧
+    ¬ (Part.withoutOrigin part.value).original entryTree := by
+  have same : (⟨some [0], leaf 1⟩ : Part) = part := Option.some.inj moved
+  subst part
+  exact ⟨rfl, by simp [Part.original, Part.withoutOrigin]⟩
+
+example (r : InteriorRef) (selected : borrowPart (Part.atEntry entryTree) [] = some r) :
+    ¬ r.target.original entryTree := by
+  have same : InteriorRef.mk (Part.atEntry entryTree) = r := Option.some.inj selected
+  subst r
+  simp [Part.original, Part.atEntry]
+
+example (r : InteriorRef) (selected :
+    borrowPart (Part.atEntry (.node 0 [leaf 9, leaf 2])) [0] = some r) :
+    ¬ r.target.original entryTree := by
+  have same : InteriorRef.mk ⟨some [0], leaf 9⟩ = r := Option.some.inj selected
+  subst r
   simp [Part.original, Tree.select, entryTree, leaf]
-example : ¬ (Part.mk [] entryTree).original entryTree := by simp [Part.original]
-example : ¬ (Part.mk [1] (leaf 1)).original entryTree := by
-  simp [Part.original, Tree.select, entryTree, leaf]
-example : ¬ (Part.mk [0] (leaf 1)).original (leaf 0) := by
-  simp [Part.original, Tree.select, leaf]
 
 end Structural
 
@@ -494,12 +568,50 @@ structure Edge (functions : Nat) where
   evidence : Evidence
   deriving DecidableEq
 
-def LocalEdge.resolve (binding : Fin formals → Fin functions)
-    (edge : LocalEdge functions formals) : Edge functions :=
-  let target := match edge.callee with
-    | .named id => id
-    | .formal id => binding id
-  ⟨edge.caller, target, edge.evidence⟩
+-- This example inventory has one fixed-width parameter and a measure n + k.
+abbrev Argument := Fin 4
+
+def measureAt (offset : Int) (argument : Argument) : Int := (argument.val : Int) + offset
+
+abbrev MeasureSignature := Option Int
+
+def localComparison (caller callee : MeasureSignature)
+    (actual : Argument → Option Argument) : Evidence :=
+  match caller, callee with
+  | some before, some after =>
+      if (List.finRange 4).all (fun n =>
+        (actual n).elim true (fun v => decide (measureAt after v < measureAt before n))) then
+        .decreases
+      else .failed
+  | _, _ => .missing
+
+def checkSite (declared : Fin functions → MeasureSignature) (formal : Fin formals → MeasureSignature)
+    (caller : Fin functions) (target : Target functions formals)
+    (actual : Argument → Option Argument) : LocalEdge functions formals :=
+  let callee := match target with
+    | .named id => declared id
+    | .formal id => formal id
+  ⟨caller, target, localComparison (declared caller) callee actual⟩
+
+def measureBinding (formal actual : MeasureSignature) : Bool :=
+  match formal with
+  | none => true
+  | some offset => actual == some offset
+
+theorem measureBinding_preserves {offset : Int} {actual : MeasureSignature}
+    (accepted : measureBinding (some offset) actual = true) : actual = some offset := by
+  exact eq_of_beq accepted
+
+def LocalEdge.resolve (declared : Fin functions → MeasureSignature)
+    (formal : Fin formals → MeasureSignature) (binding : Fin formals → Fin functions)
+    (edge : LocalEdge functions formals) : Option (Edge functions) :=
+  match edge.callee with
+  | .named id => some ⟨edge.caller, id, edge.evidence⟩
+  | .formal id =>
+      let actual := binding id
+      if measureBinding (formal id) (declared actual) then
+        some ⟨edge.caller, actual, edge.evidence⟩
+      else none
 
 /-- Each round extends known paths by one edge. A reachable node has a simple
 path, so the size of the concrete inventory suffices. -/
@@ -534,11 +646,26 @@ def acceptsLoop (marked : Bool) (measure : Option Bool) : Bool :=
 def acceptsAtomic (guardCallsMarked bodyCallsMarked : Bool) (loops : List (Option Bool)) : Bool :=
   !guardCallsMarked && !bodyCallsMarked && loops.all (acceptsLoop false)
 
-private def librarySite : LocalEdge 2 1 := ⟨0, .formal 0, .failed⟩
+private def declared : Fin 2 → MeasureSignature := fun _ => some 0
+private def formal : Fin 1 → MeasureSignature := fun _ => some 0
 private def bindClient : Fin 1 → Fin 2 := fun _ => 1
-private def clientBack : Edge 2 := ⟨1, 0, .decreases⟩
-private def forwarding := librarySite.resolve bindClient
-private def descending := ({librarySite with evidence := .decreases}).resolve bindClient
+
+private def smallerActual (n : Argument) : Option Argument :=
+  if n.val = 0 then none else some ⟨n.val - 1, Nat.lt_of_le_of_lt (Nat.sub_le _ _) n.isLt⟩
+
+private def librarySite : LocalEdge 2 1 := checkSite declared formal 0 (.formal 0) some
+private def librarySmaller : LocalEdge 2 1 := checkSite declared formal 0 (.formal 0) smallerActual
+private def clientSite : LocalEdge 2 1 := checkSite declared formal 1 (.named 0) smallerActual
+
+private def forwarding := (librarySite.resolve declared formal bindClient).get (by decide)
+private def descending := (librarySmaller.resolve declared formal bindClient).get (by decide)
+private def clientBack := (clientSite.resolve declared formal bindClient).get (by decide)
+
+def cyclicJudgment (declared : Fin n → MeasureSignature) (formal : Fin m → MeasureSignature)
+    (binding : Fin m → Fin n) (sites : List (LocalEdge n m)) (marked : Fin n → Bool) : Bool :=
+  match sites.mapM (LocalEdge.resolve declared formal binding) with
+  | none => false
+  | some edges => (compositionFailure edges marked).isNone
 
 -- One library edge and binding in both variants. Only composition sees the
 -- extra back edge in the new client body.
@@ -548,6 +675,23 @@ example : compositionFailure [forwarding, clientBack] (fun _ => false) =
 example : compositionFailure [descending, clientBack] (fun _ => false) = none := by decide
 example : compositionFailure [forwarding, clientBack] (fun _ => true) =
     some forwarding := by decide
+example : cyclicJudgment declared formal bindClient [librarySite] (fun _ => false) = true ∧
+    cyclicJudgment declared formal bindClient [librarySite, clientSite] (fun _ => false) = false ∧
+    cyclicJudgment declared formal bindClient [librarySmaller, clientSite] (fun _ => false) =
+      true := by decide
+
+-- Both local comparisons hold on 2 → 1 → 2 if the client substitutes n + 3
+-- for the formal n. At binding that would change the first edge's callee rank.
+private def shiftedClient : Fin 2 → MeasureSignature := fun f => if f == 1 then some 3 else some 0
+private def shiftsUp (n : Argument) : Option Argument := if n == 1 then some 2 else none
+private def shiftsDown (n : Argument) : Option Argument := if n == 2 then some 1 else none
+private def shiftedLibrarySite := checkSite declared formal 0 (.formal 0) shiftsDown
+private def shiftedClientSite := checkSite shiftedClient formal 1 (.named 0) shiftsUp
+
+example : shiftedLibrarySite.evidence = .decreases ∧ shiftedClientSite.evidence = .decreases :=
+  by decide
+example : cyclicJudgment shiftedClient formal bindClient [shiftedLibrarySite, shiftedClientSite]
+    (fun _ => false) = false := by decide
 
 example : groundedMarks [descending, clientBack] (fun _ => true) (fun _ => false) =
     false := by decide
@@ -581,7 +725,10 @@ end Composition
 
 section ExecutionExamples
 
-private def resolvedWait : Outcomes Nat := fun _ s => some s
+private def resolvedWait : Outcomes Nat
+  | .atomic, 0 => some 1
+  | .atomic, _ + 1 => some 2
+  | .host, s | .join, s => some s
 
 private abbrev Counter := Fin (2 ^ (8 : Nat))
 
@@ -592,8 +739,12 @@ private def counterRead (n : Counter) : Fin 1 → Int := fun i => (counterDomain
 -- Adding 256 makes the measure exceed the width of its operand.
 private def counterMeasure : Expr 1 := .binary (· + ·) (.constant 256) (.read 0)
 
+private def counterTuple (n : Counter) : ImageTuple [counterMeasure.image counterDomain] :=
+  .cons (counterMeasure.asCoordinate counterDomain (counterRead n)
+    (fun i => (counterDomain i).read_mem_values n) (fun _ h => h)) .nil
+
 private def counterRank (n : Counter) : Nat × Tuple 1 :=
-  (0, tupleCoordinates counterDomain (counterRead n) [counterMeasure])
+  (0, (counterTuple n).ranks)
 
 private def decrement (n : Counter) : Counter :=
   ⟨n.val - 1, Nat.lt_of_le_of_lt (Nat.sub_le _ _) n.isLt⟩
@@ -608,10 +759,45 @@ private theorem decrementRank (n : Counter) (positive : 0 < n.val) :
       counterMeasure.eval (counterRead n) := by
     change (256 : Int) + (↑(decrement n).val - 0) < 256 + (↑n.val - 0)
     omega
-  have less : ExprLex (counterRead n) (counterRead (decrement n)) [counterMeasure] :=
-    .first strict
-  exact less.componentRanked counterDomain (fun i =>
-    (counterDomain i).read_mem_values (decrement n))
+  have less : ImageTuple.Lex (counterTuple (decrement n)) (counterTuple n) := .first strict
+  exact less.componentRanked
+
+private def constantDomain : Fin 0 → IntegerDomain := Fin.elim0
+
+private def highMeasure : Expr 0 := .constant (-1)
+private def lowMeasure : Expr 0 := .constant (-2)
+
+private def callImages : List (List Int) :=
+  [highMeasure.image constantDomain ++ lowMeasure.image constantDomain]
+
+private def highTuple : ImageTuple callImages :=
+  .cons (highMeasure.asCoordinate constantDomain Fin.elim0 (fun i => i.elim0)
+    (fun _ h => List.mem_append.mpr (.inl h))) .nil
+
+private def lowTuple : ImageTuple callImages :=
+  .cons (lowMeasure.asCoordinate constantDomain Fin.elim0 (fun i => i.elim0)
+    (fun _ h => List.mem_append.mpr (.inr h))) .nil
+
+private def mixedMeasures : Book Bool Unit (Nat × Tuple 1) where
+  body := fun f => if f then .call false id else .done
+  rank := fun f _ => (0, if f then highTuple.ranks else lowTuple.ranks)
+  waits := fun _ => false
+  marked := fun _ => false
+  pre := fun _ _ => True
+  post := fun _ _ _ => True
+
+private theorem mixedMeasuresChecked :
+    CheckedBook mixedMeasures (componentOrder 1) (fun _ _ => none) true := by
+  intro f s _ _ _
+  cases f
+  · exact .done (fun _ _ => True.intro)
+  · have less : ImageTuple.Lex lowTuple highTuple := .first (by decide)
+    exact .call rfl (fun _ => rfl) (fun _ _ => ⟨True.intro, less.componentRanked⟩)
+      (fun _ _ _ _ => True.intro)
+
+example : ∃ t, Finishes mixedMeasures.body (fun _ _ => none) (.call true id) () t := by
+  obtain ⟨t, path, _⟩ := (A (componentOrder_wf 1) mixedMeasuresChecked rfl True.intro).1
+  exact ⟨t, path⟩
 
 private def counterNoWait : Outcomes Counter := fun _ _ => none
 
@@ -701,8 +887,14 @@ example : ¬ Checked noFunctions (componentOrder 1) counterNoWait (0, 0, ()) fal
   · have nextEven : (i + 1) % 2 = 0 := by omega
     simp [spinTrace, advance, step, even, nextEven]
 
+private def gateReady (s : Nat) : Bool := s == 2
+
+private def gateAttempts : Nat → Nat
+  | 0 => 2
+  | _ + 1 => 1
+
 private def awaitingBody : Cmd Unit Nat :=
-  .seq (.await .host) (.seq (.await .join) (.atomic .done (fun _ => true) .done))
+  .seq (.await .host) (.seq (.await .join) (.atomic .done gateReady .done))
 
 private def awaiting : Book Unit Nat (Nat × Tuple 1) where
   body := fun _ => awaitingBody
@@ -710,20 +902,39 @@ private def awaiting : Book Unit Nat (Nat × Tuple 1) where
   waits := fun _ => true
   marked := fun _ => false
   pre := fun _ _ => True
-  post := fun _ s t => s = t
+  post := fun _ _ t => t = 2
 
 private theorem awaitingChecked :
     CheckedBook awaiting (componentOrder 1) resolvedWait true := by
   intro f start _ _ _
-  have receives (reason : Wait) :
-      ∀ s : Nat, s = start → ∃ t, resolvedWait reason s = some t ∧ t = start :=
-    fun s h => ⟨s, rfl, h⟩
-  exact .seq (.await (receives .host)) (.seq (.await (receives .join))
-    (.atomic (receives .atomic) (.done (fun _ h => h)) (fun _ _ => rfl)
-      (.done (fun _ h => h.symm))))
+  have gate : Checked awaiting (componentOrder 1) resolvedWait (0, 0, ()) true
+      (.atomic .done gateReady .done) (fun _ => True) (· = 2) := by
+    apply Checked.atomic (M := (· = 2)) gateAttempts
+    · intro s _
+      cases s <;> exact ⟨_, rfl⟩
+    · intro before
+      apply Checked.done
+      rintro s ⟨origin, _, count, got⟩
+      cases origin with
+      | zero =>
+          have value : s = 1 := (Option.some.inj got).symm
+          subst s
+          rw [← count]
+          simp [gateReady, gateAttempts]
+      | succ origin =>
+          have value : s = 2 := (Option.some.inj got).symm
+          subst s
+          simp [gateReady]
+    · exact .done (fun _ h => h)
+  exact .seq (.await (fun s _ => ⟨s, rfl, True.intro⟩))
+    (.seq (.await (fun s _ => ⟨s, rfl, True.intro⟩)) gate)
 
-example (n : Nat) : ∃ t, Finishes awaiting.body resolvedWait (.call () id) n t ∧ n = t :=
+example (n : Nat) : ∃ t, Finishes awaiting.body resolvedWait (.call () id) n t ∧ t = 2 :=
   (A (componentOrder_wf 1) awaitingChecked rfl (by trivial)).1
+
+example : Steps (advance awaiting.body resolvedWait)
+    (.atomic .done gateReady .done, 0) (.atomic .done gateReady .done, 1) :=
+  .more rfl (.more rfl (.more rfl (.more rfl (.more rfl (.refl _)))))
 
 example : advance noFunctions.body counterNoWait (.await .host, 0) = none := by rfl
 example : advance awaiting.body resolvedWait (.await .join, 2) = some (.done, 2) := by rfl
@@ -733,7 +944,7 @@ end ExecutionExamples
 #print axioms A
 #print axioms B
 #print axioms Expr.fixedWidthFinite
-#print axioms ExprLex.componentRanked
+#print axioms ImageTuple.Lex.componentRanked
 #print axioms Part.smaller
 
 end TerminationResearch

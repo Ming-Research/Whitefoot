@@ -1,0 +1,63 @@
+name: Termination research probe
+
+on:
+  push:
+    branches: ['wf-try/**']
+
+permissions:
+  contents: read
+
+jobs:
+  kernel:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install the pinned Lean toolchain
+        working-directory: proof
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lean" --version
+      - name: Check the standalone model
+        working-directory: proof
+        run: perl ../.github/run-check.pl proof-build lean TerminationProbe.lean
+      - name: Check that the counterexamples detect loosened judgments
+        working-directory: proof
+        run: |
+          check_fault() {
+            name=$1
+            edit=$2
+            expected=$3
+            sed "$edit" TerminationProbe.lean > "$RUNNER_TEMP/Fault.lean"
+            if perl ../.github/run-check.pl proof-build lean "$RUNNER_TEMP/Fault.lean" > "$RUNNER_TEMP/fault.log" 2>&1; then
+              echo "Fault went undetected: $name"
+              return 1
+            fi
+            cat "$RUNNER_TEMP/fault.log"
+            grep -Eq 'Tactic .*decide.* proved that the proposition' "$RUNNER_TEMP/fault.log"
+            grep -Fq "$expected" "$RUNNER_TEMP/fault.log"
+            echo "Counterexample caught $name"
+          }
+          check_fault atomic-call 's/!guardCallsMarked \&\& !bodyCallsMarked \&\& loops.all/loops.all/' 'acceptsAtomic true false'
+          check_fault callback-backedge 's/| \.failed => true/| .failed => false/' 'compositionFailure [forwarding, clientBack]'
+          check_fault ungrounded-marks 's/marked f == reaches markedEdges seed f/marked f == marked f/' 'groundedMarks [descending, clientBack]'
+          check_fault supplied-measure 's/measure.getD marked/measure.getD marked || marked/' 'acceptsLoop true (some false)'
+          check_fault shifted-binding 's/if measureBinding (formal id) (declared actual) then/if true then/' 'cyclicJudgment shiftedClient formal bindClient'
+      - name: Check that an unchanged fixed-width operand cannot decrease
+        working-directory: proof
+        run: |
+          source="$RUNNER_TEMP/Unchanged.lean"
+          sed 's/^  ⟨n.val - 1, Nat.lt_of_le_of_lt (Nat.sub_le _ _) n.isLt⟩$/  n/' \
+            TerminationProbe.lean > "$source"
+          line=$(awk '/^private theorem decrementRank / { in_proof=1 } in_proof && /^    omega$/ { print NR; exit }' "$source")
+          test -n "$line"
+          if perl ../.github/run-check.pl proof-build lean "$source" > "$RUNNER_TEMP/unchanged.log" 2>&1; then
+            echo 'Unchanged operand admitted a strict decrease'
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/unchanged.log"
+          grep -Eq "Unchanged[.]lean:$line:[[:digit:]]+: error: omega could not prove the goal" "$RUNNER_TEMP/unchanged.log"
