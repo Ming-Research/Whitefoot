@@ -289,7 +289,7 @@ The Lean facts closure groups machines with their step counts, arrival records a
 
 ### decision first-concurrent-case-uses-the-merge-build-for-limits
 The first case's two facts closures require a passing fast proof check, at most 4 GiB per proof process and a formal merge build within its time budget and memory limit.
-- rejected: an agent proposed postponing composition until the fast rebuild fit its budget and both memory increases together fit the least spare memory of earlier builds; the architect rejected it for the owner, because the fast build exceeded its budget before either proof and both measured builds with the proofs fit in memory (data: `research/investigations/places-and-progress/FIRST-CASE-PROOF.md`).
+- rejected: an agent proposed delaying composition over fast build time and summed memory growth; the architect rejected it for the owner, because the baseline was over budget and both runs fit in memory (data: `research/investigations/places-and-progress/FIRST-CASE-PROOF.md`).
 
 ### decision first-overlap-case-is-a-program-of-two-calls
 The Lean model's first case of automatic overlap is `par1-pos-two-calls-write-two-bindings`, two adjacent calls each writing a local binding through a reference.
