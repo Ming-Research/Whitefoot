@@ -807,6 +807,11 @@ private def chainChecks (arg : TyW) (expected : Ty) : Bool :=
     table.known.length == 3 && table.done.length == 3
   | _ => false
 
+-- A single const still has the wrong kind for the one type position.
+#guard
+  let sc := bindingChain [.const { left := .num 7 }]
+  (FullArguments.read sc none sc.d.site [tyN "C"]).isNone
+
 private def memberExpansion (names : List String) : Option (List Argument) :=
   let i := ifaceView "I" [i32Member "one" (cat 5 8), i32Member "two" (cat 9 12)] (cat 2 4) [{ name := "T" }]
   let a := fnView "a" {} [] (cat 13 15)
@@ -837,6 +842,7 @@ private def memberExpansion (names : List String) : Option (List Argument) :=
     (FullArguments.read sc none a.site [tyN "A"]).isNone &&
     (FullArguments.read sc none a.site [tyN "C" [tyP "u8"]]).isNone
   | _ => false
+
 #guard
   let sc := bindingChain (tyN "Option" [tyP "u8"])
   let t := Ty.option Ty.u8
@@ -1174,6 +1180,18 @@ private def importedInterface : Program :=
   let sc := NameScope.of fixtureParams l3Fixture importedInterface rootMod rootMain importedB
   (expandArgs sc none importedB.site [tyN "B"]).1.map XArg.types == some [Ty.u8] &&
     runProbe importedInterface == .accept
+
+-- Only the record declaring B has the alias for its interface.
+#guard
+  let file : FileId := ([], "use.wf")
+  let caller := fnDef "use" file 0 8 []
+  let p := { importedInterface with
+    host := { importedInterface.host with files := file :: importedInterface.host.files }
+    records := (file, { items := [.decl caller] }) :: importedInterface.records }
+  let sc := NameScope.of fixtureParams l3Fixture p rootMod file caller
+  match FullArguments.read sc none caller.site [tyN "B"] with
+  | some [.int 8 false] => (groupTarget sc none caller.site ⟨.ident "data", ["I"]⟩).isNone
+  | _ => false
 
 -- OP-13 fixes the boundaries at construction. This reader would move
 -- one on replacement and lose both segments on a take if it saw slots.

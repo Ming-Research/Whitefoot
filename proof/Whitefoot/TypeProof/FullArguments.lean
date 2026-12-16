@@ -788,6 +788,7 @@ theorem reads : ReadsArguments read := by
   · intro sc pt s ws xs h
     obtain ⟨eq, ok, _⟩ := run_stable sc pt s ws
     have hv := read_valid ok pt s ws
+    change (run sc pt s ws).1 = readList (run sc pt s ws).2 sc pt s ws at eq
     rw [← eq] at hv
     unfold read at h
     cases he : (run sc pt s ws).1 <;> rw [he] at h hv <;> try contradiction
