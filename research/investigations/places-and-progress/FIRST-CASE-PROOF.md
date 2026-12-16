@@ -569,8 +569,24 @@ main) more than its `proof-build` row, 270 s. The engine's records keep no
 proof stage's time, so main's stage times at this commit are not read here.
 One walk's peak is 83% of the stage's memory limit on that runner,
 13 935 MiB, so two walks cannot run at once, and one leaves about 2.3 GiB
-for the modules the build runs beside it. The fallback's figures, checking
-at arrivals only, are below.
+for the modules the build runs beside it.
+
+**The fallback.** `FactsProbeWalkWith.lean` runs the same walk with the
+cover checked only for the strands that arrived at each step, what the
+fallback checks, and with no cover checked, the records and witnesses
+carried and each arrival's edge found:
+
+| Walk | Commit, run | CPU | Time | Peak |
+| --- | --- | --- | --- | --- |
+| Cover at the strands that arrived | `5d34e826c`, 49683919188 | Xeon 6975P-C | 77.5 s | 10.05 |
+| No cover, the carry and the edges | `ccd3c5864`, 49683920788 | EPYC 9V74 | 29.2 s | 4.91 |
+
+Both are true natively and in the kernel. The CPUs differ from the whole
+walk's, so the rows compare only roughly; they show the carry costing about
+a third of the walk and the cover checks of the strands that arrived most
+of the rest, which the fallback keeps. The fallback needs, besides, the
+frame lemma's argument for the machines between arrivals. It fails the
+criterion too.
 
 ## What the facts wait for
 
