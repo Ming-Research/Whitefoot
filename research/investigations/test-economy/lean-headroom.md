@@ -125,3 +125,79 @@ with no limit hits and at least 10% of the applicable time budget free.
 These targets are proposed for this study. They change no CI verdict.
 Only a representative full stage can demonstrate them. Report any
 remaining shortfall by CPU and label for the owner's budget decision.
+
+## First hosted sample (2026-12-16)
+
+[Job 153328113863](https://github.com/Ming-Research/Whitefoot/actions/runs/49770608718/job/153328113863)
+at `e8c65fff9` ran the temporary workflow of that commit on a four-processor
+Xeon 6975P-C with Lean 4.35.0 and a 13,653 MiB cap. Its proof tree was
+`5baae69db`, the reference tree's. The job failed at the comparison
+described below. The cold check and separate kernel probe succeeded.
+
+| Cold command | Exit | Wall (s) | Peak (MiB) |
+| --- | ---: | ---: | ---: |
+| Coverage | 0 | 2.96 | 220 |
+| Build | 0 | 664.59 | 12,428 |
+| Theorems | 0 | 2.07 | 284 |
+| Conformance | 0 | 3.75 | 139 |
+| Runs | 0 | 39.48 | 180 |
+| Syntax | 0 | 3.28 | 163 |
+
+The build left 1,225 MiB and exceeded 290 s. It recorded zero
+`memory.events` max, oom and oom_kill, 333,091 µs of full memory
+pressure and zero throttled CPU time. Its user and system times total
+2,475.34 s, or 618.835 s divided by four. Fitting 290 s on that CPU
+requires removing at least 53.1% of the work at the same throughput.
+The 469 C object jobs total 333.26 job seconds, dynamic libraries 28.62,
+the shared library and executables 5.25, the 422 draft modules 1,297.09,
+the 103 fixture modules 722.10 and the 23 active-model modules 90.79.
+The largest module jobs were `Select` (89 s), `FirstCaseWalk` (86 s) and
+`OverlapCaseProof.Judged` (61 s). Neither those three nor native
+compilation alone account for the excess CPU work.
+
+**Walk.** The two isolated commands exited 0. Both imported the same
+compiled module with the tests and used serial elaboration. At depth 13,
+carry each pair of phase and machine forward, an unmet prefix test as a
+failure, and an early success as no further obligation. Check the list
+by index modulo four in four separate kernel proofs with 27 steps left.
+Peak fell from 10,743 to 3,747 MiB (65.1%) and elapsed time grew from
+56.48 to 60.00 s (6.2%). Maximum RSS fell from 12,386,672 to 5,136,228 KiB.
+The isolated reduction meets the screening criteria. The measurement
+does not include a composition lemma or concurrent tasks.
+
+**Cases.** Both instrumented build commands and both case commands exited
+0. Reconstructing the rows took 39.49 s with a 175 MiB peak, preparing
+them took 22.50 s with a 176 MiB peak. The long case took 35.629 and
+18.620 s. Both logged 10,000,001 arrivals for it, 9,999,992 reused decisions
+and 3,333,333 invariant evaluations. The comparison itself exited 1.
+The original's line for `inv1-pos-sequential-guarded-steps` contains the
+30 s progress text of `run-check.pl` after the case name. Its remaining
+fields follow on the next line and match the candidate. Filtering lines
+by their prefix lost those fields. Repeat the comparison with a separate
+output file before relying on the saving.
+
+## Second comparisons and rejection criteria
+
+* Compare the complete per-case reports in files separate from progress
+  output. Include the exit, stop, evaluated relations, instances, arrival
+  counts, root and fact counts and monitor failures. Require every case,
+  a successful comparison and the earlier time and peak criteria. Check
+  that one missing record fails comparison.
+* Test what a narrower import can save before choosing how to maintain
+  it. On the same machine append a theorem to a late module of the type
+  proof, then a compiled definition there. Repeat that sequence with the
+  non-type fixtures importing a model view without the direct imports of
+  type proofs. Preserve the root that checks the entire library, all
+  fixtures, and the same native build settings. The temporary view bounds
+  what removing those edges might save. Reject it as a solution for
+  either edit if it does not remove the unrelated ownership walk from
+  the actual rebuild and save at least 10% for that edit. A proof-only
+  gain does not justify claiming a saving on a relink.
+* Check the integrated memory effect with the original theorem proved
+  from the four groups. Use the full cold build and an edit in the
+  widely imported module view. Compare each against the same source and
+  same CPU class where available. A cross-host comparison can establish
+  the remaining margins on those runs, not a causal speed ratio. Retain
+  the earlier screening targets and report costs above the existing
+  budgets. Check the unchanged statement, ordinary parallel build,
+  coverage, axioms, theorem table and cases.
