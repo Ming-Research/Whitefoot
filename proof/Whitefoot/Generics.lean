@@ -98,7 +98,7 @@ def Modules.DeclView.constHeaderPrefix (d : DeclView) : List ConstRoot :=
 and whether each root is a result. -/
 def Modules.DeclView.signatureTypeRoots (d : DeclView) : List (Site × Param × Bool) :=
   let ofSig (site : Site) (sig : FnSigW) :=
-    (sig.params.map fun p => (site, p, false)) ++ ((sig.results.take 1).map fun p => (site, p, true))
+    (sig.params.map fun p => (site, p, false)) ++ (sig.results.map fun p => (site, p, true))
   (d.header.generics.filterMap (·.fnSig)).flatMap (ofSig d.site) ++
     d.members.flatMap (fun mem => ofSig mem.site mem.sig)
 
