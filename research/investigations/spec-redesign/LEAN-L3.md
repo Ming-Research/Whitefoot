@@ -1265,6 +1265,9 @@ a name. GRAM-4 gives a destructuring target no argument list.
 These checks need neither a successful lookup nor an inferred type.
 
 GRAM-2 gives generic lists to functions, structs, enums and interfaces.
+`genericParam` checks the name and fields of each `gparam` form. A
+type bound can be any TYPEID or a `capability_bound`. A group introduction
+must carry its interface path. FN-3 judges the bound and group binders.
 In `Fixtures/VerdictInputs.lean`, `boxedBinding` puts a parameter `T`
 on the record for a binding of `I<T>`. Expansion of `Box<B>` then
 carries that parameter into a field of the nongeneric `Holder`. The

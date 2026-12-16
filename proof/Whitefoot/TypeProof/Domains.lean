@@ -221,15 +221,28 @@ def values : Nat → List CVTok → Bool
     | .unitLit | .str _ => values n ts
 termination_by _ ts => ts.length
 
+/-- Each GRAM-2 gparam carries the fields of its own alternative.
+A named bound need only be a TYPEID. FN-3 checks its meaning and
+whether a group argument can serve as a fresh binder. -/
+def genericParam (g : Modules.Generic) : Bool :=
+  match g.kind, g.bound, g.ty, g.fnSig, g.group, g.binders with
+  | "", bound, [], none, none, [] =>
+    token [.typeid] g.name && bound.all fun b =>
+      token [.typeid] b || (production? "capability_bound").any (fun p => p.rhs.atoms.contains b)
+  | "const", none, ty, none, none, [] => token [.ident] g.name && typeTokens ty
+  | "fn", none, [], some s, none, [] =>
+    token [.ident] g.name && !s.results.isEmpty && signature s.params s.results
+  | "interface", none, [], none, some q, bs =>
+    token [.typeid] g.name && typePath q &&
+      bs.all fun b => token [.typeid, .ident] b || concreteArg b
+  | _, _, _, _, _, _ => false
+
 /-- GRAM-2 gives a generic list to exactly these declaration forms.
 A binding's arguments are read in a scope with no generic parameters. -/
 def genericHeader (d : DeclView) : Bool :=
   match d.kind with
   | .binding | .constDecl => d.header.generics.isEmpty
-  | .func | .struct | .enum | .interface =>
-    d.header.generics.all fun g =>
-      (g.kind != "const" || typeTokens g.ty) &&
-      g.fnSig.all (fun s => signature s.params s.results) && g.group.all typePath
+  | .func | .struct | .enum | .interface => d.header.generics.all genericParam
 
 def shape (d : DeclView) : Bool :=
   genericHeader d && signature d.header.params d.header.results &&
