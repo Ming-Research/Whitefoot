@@ -2874,6 +2874,26 @@ also passed on that revision.
 | Conversion with a missing type | Both [50, 75) and [60, 67) reported, [50, 75) selected | One resolution report, TYPE-5 condition 1 at [60, 67) |
 | Three missing function names and one missing type inside a function argument | Four failed guards, with `item` evaluated in the direct function trace | All four retain the child and fail evaluation. Each missing function selects FN-3 condition 1. |
 
+#### Lookup sites inside rejected calls
+
+The [trace at `3e94021db`](https://github.com/Ming-Research/Whitefoot/actions/runs/49827692982/job/153527019017)
+shows why the selected rejection and the staged reports both matter.
+In `Pair<Option<Lost>, 1>()`, typing the expression and reading the
+initializer each produced TYPE-5 condition 1 twice. The report on the
+construction [50, 73) won over the one on `Lost` [62, 66) by byte start
+[DIAG-4], even though the two lists had opposite orders. The initializer
+also had a semantic CONST-2 report. Both construction checks now use
+expansion to decide whether they can check the argument kinds. The
+token walk reports each failed lookup at its written use.
+
+In `G::absent(x: lost)` and `G::absent::<u8>(x: lost)`, the only report
+was FN-5 condition 1 at [50, 59). Even without a member signature,
+the operand has a place base to resolve [TYPE-5 condition 2]. The
+[four guards at `4b60951f2`](https://github.com/Ming-Research/Whitefoot/actions/runs/49830882021/job/153538242935)
+require a single resolution report in each program and its selection
+at the name. The operand sites are [63, 67) and [69, 73). Separate
+checks retain condition 1 and exclude condition 3.
+
 #### The four parts and their shared statements
 
 The split selected for #1379 leaves the executable corrections, regression

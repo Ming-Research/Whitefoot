@@ -663,7 +663,9 @@ def constructionTy (cx : TCtx) (pt : Point) (c : CallW) (id : DeclId) (variant :
       pure none
     else
       note cx.sc id (fun r => .construct r (c.args.map (·.1))) c.site
-      let some args ← expandedArgs cx pt c.site c.bare | do
+      -- Chapter 6 resolves each argument at its own site. A second
+      -- report here would point at the whole construction.
+      let some args := (expandArgs cx.sc pt c.site c.bare).1 | do
         checkOperands cx pt c.args
         return none
       let some header := L3.constructionHeader cx.sc id | do
@@ -819,7 +821,9 @@ def callTy (cx : TCtx) (pt : Point) (c : CallW) : TM (Option (List MT) × Bool) 
       if !c.targs.isEmpty then emit .semantic (boundArgumentFault cx.sc.d pt c)
       checkArgs cx pt s.params s.row c.args
       pure (some s.results, false)
-    | none => pure (none, false)
+    | none =>
+      checkOperands cx pt c.args
+      pure (none, false)
   | some (.formal g) =>
     if !c.targs.isEmpty then emit .semantic (boundArgumentFault cx.sc.d pt c)
     let s := formalSig cx g

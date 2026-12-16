@@ -506,9 +506,10 @@ def initializerArgumentFaults (sc : NameScope) (inv : Inventory) : List Staged :
     let (found, st) := Id.run ((resolveCallee cx none c).run {})
     match found with
     | some (.construct id _) =>
-      match expandArgs sc none c.site c.bare with
-      | (none, errors) => errors.map fun r => (Modules.Stage.resolution, r)
-      | (some args, _) =>
+      -- applicationFaults and constResolution report the written uses.
+      match (expandArgs sc none c.site c.bare).1 with
+      | none => []
+      | some args =>
         match L3.constructionHeader sc id with
         | some header =>
           match constructionFault c id header args with

@@ -581,7 +581,7 @@ theorem nominalHeaderEq (id : DeclId) :
 
 private theorem constructEq (pt : Point) (c : CallW) (id : DeclId) (v : Option String) :
     constructionTy (inContext es cx) pt c id v = constructionTy cx pt c id v := by
-  simp only [constructionTy, cxInv, expandedArgsEq, cxScope, constructionHeaderEq, noteEq,
+  simp only [constructionTy, cxInv, expandedEq, cxScope, constructionHeaderEq, noteEq,
     checkOperandsEq, checkArgsEq]
 
 theorem memberAppEq (r : DeclRef) (c : CallW) (pt : Point) :
