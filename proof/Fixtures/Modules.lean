@@ -19,8 +19,8 @@ graph and record list against what the reader reads from the case.
 
 The sample follows the owner's choice for part L4 (#492): a reject and an
 accept for each record-content rule of chapter 5 that has a manifest case.
-The last probe is constructed, not a manifest case: a no-heap entry whose
-heap use comes only from a type argument, which no manifest case has.
+Constructed probes also check a no-heap entry whose heap use comes only
+from a type argument, standard library graph formation and bundle selection.
 -/
 
 namespace Kernel.Modules.Fixtures
@@ -1179,6 +1179,16 @@ def unitModulesOf : Formed BoundUnit → List ModId
 #guard unitModulesOf (boundUnit (stdRowsBundle [(["a"], []), (["b"], [["a"]])])) ==
   [⟨[], []⟩, ⟨stdDir, ["a"]⟩, ⟨stdDir, ["b"]⟩]
 
+-- Only the last row is named. Its two predecessors must be discovered
+-- in reverse order and returned in registration order.
+def chainBundle : Program :=
+  let p := stdRowsBundle [(["base"], []), (["unused"], []), (["mid"], [["base"]]), (["end"], [["mid"]])]
+  let a : AliasView := { name := "lib", upper := false, path := stdP ["end"], site := default }
+  { p with records := [(stdBundleFile, { items := [.aliasItem a] })] }
+
+#guard unitModulesOf (boundUnit chainBundle) ==
+  [⟨[], []⟩, ⟨stdDir, ["base"]⟩, ⟨stdDir, ["mid"]⟩, ⟨stdDir, ["end"]⟩]
+
 /-- A module program whose own entry names an unregistered module and whose
 row lists `std::a`, over the standard library of `stdRowsBundle`. -/
 def ownFirst : Program :=
@@ -1190,5 +1200,286 @@ def ownFirst : Program :=
 
 -- The program's own graph is judged before the standard library's.
 #guard unitRule (boundUnit ownFirst) == some "MOD-9"
+
+/-! ## MOD-10 selection from written declarations
+
+Only the bundle's written items can select x. The unused row must stay
+out, and the dependency of x must precede it in the bound unit. -/
+
+namespace BundleSelection
+
+def site : Site := ⟨stdBundleFile, 0, 20⟩
+def target := stdP ["x", "f"]
+def x : ModId := ⟨stdDir, ["x"]⟩
+def expected : List ModId := [⟨[], []⟩, ⟨stdDir, ["base"]⟩, x]
+
+def bundle (items : List ItemView) (child := false) : Program :=
+  let rows := [(["base"], []), (["unused"], []), (["x"], [["base"]])] ++
+    (if child then [(["x", "f"], [])] else [])
+  let f : FileId := (stdDir ++ ["x"], "module.wfm")
+  let decl : DeclView := { kind := .func, name := "f", isPublic := true, doc := true, site := ⟨f, 0, 10⟩ }
+  { stdRowsBundle rows with records := [(stdBundleFile, { items }), (f, { items := [.decl decl] })] }
+
+def body (c : CallW) : ItemView := .decl (mainView [stmt (.call c) site] site {})
+
+def direct := bundle [body (callW target site)]
+#guard resolveFn fixtureParams direct ⟨[], []⟩ stdBundleFile target == some (.decl x "f")
+#guard unitModulesOf (boundUnit direct) == expected
+#guard unitModulesOf (boundUnit (direct.typed fixtureParams l3Fixture)) == expected
+
+-- The same target supplied as a record use also selects x.
+#guard unitModulesOf (boundUnit { direct with records := direct.records.map fun (f, r) =>
+  (f, if f == stdBundleFile then { r with uses := [{ kind := .path .callable target, site }] } else r) }) == expected
+
+-- The function occurs only as an argument, or only in a binding.
+def actual := bundle [body (callW (here "apply") site [] [[.fnArg target 0]])]
+#guard unitModulesOf (boundUnit actual) == expected
+#guard unitModulesOf (boundUnit (actual.typed fixtureParams l3Fixture)) == expected
+def chosen : DeclView :=
+  { kind := .binding, name := "Chosen", site, bindsTo := some (here "Callback", []),
+    entries := [{ member := "run", fn := target, site }] }
+#guard unitModulesOf (boundUnit (bundle [.decl chosen])) == expected
+
+-- A function nested in the type of a constant read by main.
+#guard unitModulesOf (boundUnit (bundle [
+  .decl { kind := .constDecl, name := "k", constTy := [.name (here "Map") 1, .fnArg target 0], site },
+  .decl (mainView [stmt (.ret [.atom (rd "k" site)]) site] site {})])) == expected
+
+-- MOD-3 must see the conflicting declaration in x. The child x::f
+-- occupies the whole path only when the path is used as a module alias.
+def collision := bundle [body (callW target site)] true
+#guard resolveFn fixtureParams collision ⟨[], []⟩ stdBundleFile target == some (.decl x "f")
+#guard (mod3 collision x).map (·.rule) == ["MOD-3"]
+#guard unitModulesOf (boundUnit collision) == expected
+#guard unitModulesOf (boundUnit (collision.typed fixtureParams l3Fixture)) == expected
+def childAlias : AliasView := { name := "child", upper := false, path := target, site }
+def aliasOnly := bundle [.aliasItem childAlias] true
+-- Reinterpreting the header as a call would select the parent instead.
+#guard resolveFn fixtureParams aliasOnly ⟨[], []⟩ stdBundleFile target == some (.decl x "f")
+#guard match aliasTarget aliasOnly ⟨[], []⟩ stdBundleFile childAlias with
+  | .target (.module m) => m == ⟨stdDir, ["x", "f"]⟩
+  | _ => false
+#guard unitModulesOf (boundUnit aliasOnly) == [⟨[], []⟩, ⟨stdDir, ["x", "f"]⟩]
+
+-- A module alias can be followed by more module components.
+def throughAlias : Program :=
+  let f : FileId := (stdDir ++ ["x", "y"], "module.wfm")
+  let decl : DeclView := { kind := .func, name := "g", isPublic := true, doc := true, site := ⟨f, 0, 10⟩ }
+  let items := [ItemView.aliasItem { name := "lib", upper := false, path := stdP ["x"], site },
+                body (callW ⟨.ident "lib", ["y", "g"]⟩ site)]
+  { stdRowsBundle [(["x"], []), (["x", "y"], [])] with
+    records := [(stdBundleFile, { items }), (f, { items := [.decl decl] })] }
+
+#guard resolveFn fixtureParams throughAlias ⟨[], []⟩ stdBundleFile ⟨.ident "lib", ["y", "g"]⟩ ==
+  some (.decl ⟨stdDir, ["x", "y"]⟩ "g")
+#guard unitModulesOf (boundUnit throughAlias) == [⟨[], []⟩, x, ⟨stdDir, ["x", "y"]⟩]
+
+def viaBinding : Program :=
+  let a : AliasView := { name := "lib", upper := false, path := stdP ["x"], site }
+  let b := { chosen with entries := [{ member := "run", fn := ⟨.ident "lib", ["y", "g"]⟩, site }] }
+  let c := body (callW (here "apply") site [] [[.name (here "Box") 1, .name (here "Chosen") 0]])
+  { throughAlias with records := (stdBundleFile, { items := [.aliasItem a, .decl b, c] }) ::
+    throughAlias.records.tail }
+
+#guard unitModulesOf (boundUnit viaBinding) == [⟨[], []⟩, x, ⟨stdDir, ["x", "y"]⟩]
+
+-- The record view admits the same spelling in different domains.
+-- Resolve binding entries in the record of the binding, whose alias
+-- here selects x, even when a different declaration comes first.
+def bindingScope : NameScope :=
+  let first : FileId := ([], "first.wf")
+  let other := fnView "Chosen" {} [] ⟨first, 0, 10⟩
+  let a : AliasView := { name := "run_x", upper := false, path := target, site }
+  let b := { chosen with entries := [{ member := "run", fn := here "run_x", site }] }
+  let p := bundle [.aliasItem a, .decl b]
+  let p' := { p with
+    main := .bundle [first, stdBundleFile]
+    records := (first, { items := [.decl other] }) :: p.records }
+  NameScope.of fixtureParams l3Fixture p' ⟨[], []⟩ first other
+
+#guard (type6Inventory fixtureParams l3Fixture bindingScope.p bindingScope.m).isEmpty
+#guard match groupTarget bindingScope none site (here "Chosen") with
+  | some (.binding _ b) => b.site.file == stdBundleFile
+  | _ => false
+#guard match groupTarget bindingScope none site (here "Chosen") with
+  | some (.binding r b) =>
+    ((scopeOf bindingScope r b).map (·.f)) == some stdBundleFile
+  | _ => false
+
+-- The bundle's synthetic root has no host graph. A graph program at
+-- the same directory can see the binding and the dependency below.
+def otherPath : Path := ⟨.ident "other", ["x", "f"]⟩
+def hostModule : ModId := ⟨["library"], ["x"]⟩
+def withHostGraph (items : List ItemView) : Program :=
+  let g : GraphRecord := { bindings := [{ name := "other", location := "library", site }],
+                           rows := [row [] [⟨.ident "other", ["x"]⟩]] }
+  let f := hostModule.interfaceFile
+  let fn : DeclView := { kind := .func, name := "f", isPublic := true, doc := true, site := ⟨f, 0, 8⟩ }
+  { host := { dirs := [[], ["library"], hostModule.dir],
+              files := [([], "modules.wfg"), (["library"], "modules.wfg"), f] }
+    stdRoot := ["library"]
+    graphs := [([], g), (["library"], { rows := [row ["x"] []] })]
+    records := [(stdBundleFile, { items }), (f, { items := [.decl fn] })]
+    main := .bundle [stdBundleFile] }
+
+def unbound := withHostGraph [body (callW otherPath site)]
+#guard resolveFn fixtureParams { unbound with main := .graph [] } ⟨[], []⟩ stdBundleFile otherPath ==
+  some (.decl hostModule "f")
+#guard (resolveFn fixtureParams unbound ⟨[], []⟩ stdBundleFile otherPath).isNone
+#guard unitModulesOf (boundUnit unbound) == [⟨[], []⟩]
+def unboundAlias : AliasView := { name := "run", upper := false, path := otherPath, site }
+def badHeader := withHostGraph [.aliasItem unboundAlias]
+#guard (mod4 fixtureParams badHeader ⟨[], []⟩).map (·.rule) == ["MOD-4"]
+#guard unitModulesOf (boundUnit badHeader) == [⟨[], []⟩]
+def localHeader := withHostGraph [
+  .aliasItem { name := "other", upper := false, path := stdP ["x"], site },
+  body (callW ⟨.ident "other", ["f"]⟩ site)]
+#guard (mod4 fixtureParams localHeader ⟨[], []⟩).isEmpty
+#guard resolveFn fixtureParams localHeader ⟨[], []⟩ stdBundleFile ⟨.ident "other", ["f"]⟩ ==
+  some (.decl hostModule "f")
+#guard unitModulesOf (boundUnit localHeader) == [⟨[], []⟩, hostModule]
+
+-- Every std prefix in the library is rejected at its own occurrence.
+def atX (i : Nat) : Site := ⟨x.interfaceFile, i, i + 9⟩
+def inLibrary (r : RecordView) : Program :=
+  { direct with records := (x.interfaceFile, r) :: direct.records.filter (·.1 != x.interfaceFile) }
+
+def prefixSites (p : Program) := (mod10StdPrefix p x).map (·.site)
+def repeated : DeclView :=
+  { chosen with
+    site := atX 10
+    entries := [{ member := "a", fn := target, site := atX 20 },
+                { member := "b", fn := target, site := atX 30 }] }
+#guard prefixSites (inLibrary { items := [.decl repeated] }) == [atX 20, atX 30]
+#guard prefixSites (inLibrary {
+  items := [.decl repeated]
+  uses := [{ kind := .path .callable target, site := atX 5 }] }) == [atX 5, atX 20, atX 30]
+#guard prefixSites (inLibrary { items := [.aliasItem { childAlias with site := atX 1 }] }) == [atX 1]
+
+def twoCalls := inLibrary { items := [.decl (fnView "f" {}
+  [stmt (.call (callW target (atX 40))) (atX 40),
+   stmt (.call (callW target (atX 60))) (atX 60)] (atX 10))] }
+#guard prefixSites twoCalls == [atX 40, atX 60]
+#guard prefixSites (twoCalls.typed fixtureParams l3Fixture) == [atX 40, atX 60]
+#guard prefixSites (inLibrary {
+  items := [.decl (fnView "f" {} [stmt (.call (callW target (atX 40))) (atX 40)] (atX 10))]
+  uses := [{ kind := .path .callable target, site := atX 40 }] }) == [atX 40]
+
+def passedFn := inLibrary { items := [.decl
+  { fnView "f" {} [stmt (.call (callW (here "apply") (atX 40) [] [[.fnArg target 0]])) (atX 40)] (atX 10) with
+    rawArgSites := [(0, atX 45)] }] }
+#guard prefixSites passedFn == [atX 45]
+#guard ((passedFn.typed fixtureParams l3Fixture).view x.interfaceFile).decls.flatMap (·.calls) ==
+  [{ callee := .func (here "apply") [] [.path target []], site := atX 40 }]
+#guard prefixSites (passedFn.typed fixtureParams l3Fixture) == [atX 45]
+def nestedTy := inLibrary { items := [.decl
+  { kind := .constDecl, name := "k", site := atX 10,
+    constTy := [.name (here "Box") 1, .name (stdP ["x", "T"]) 0],
+    argumentSites := [((0, 1), { argument := atX 15 })] }] }
+#guard prefixSites nestedTy == [atX 15]
+
+-- A lowercase module component cannot stand for a variant's enum.
+def missingChild : AliasView :=
+  { name := "Bad", upper := true, path := stdP ["x", "missing", "Thing"], site }
+def missingAlias := bundle [.aliasItem missingChild]
+#guard unitModulesOf (boundUnit missingAlias) == [rootMod]
+#guard (mod4 fixtureParams missingAlias rootMod).map (·.rule) == ["MOD-4"]
+def signAlias : AliasView := { name := "Minus", upper := true, path := stdP ["x", "Sign", "Neg"], site }
+def variantAlias : Program :=
+  let p := bundle [.aliasItem signAlias]
+  let sign : DeclView := { kind := .enum, name := "Sign", isPublic := true, variants := ["Neg"],
+                           site := atX 10 }
+  { p with records := (x.interfaceFile, { items := [.decl sign] }) :: p.records.filter (·.1 != x.interfaceFile) }
+#guard unitModulesOf (boundUnit variantAlias) == expected
+#guard match aliasTarget variantAlias rootMod stdBundleFile signAlias with
+  | .target (.variant (.decl m "Sign") _ "Neg") => m == x
+  | _ => false
+
+-- The host's directory coordinates may start at the standard library.
+-- Its root module and a bundle's own module must remain distinct.
+def atLibraryRoot (r : RecordView) : Program :=
+  let libX : ModId := ⟨[], ["x"]⟩
+  let fn : DeclView := { kind := .func, name := "f", isPublic := true, doc := true,
+                         site := ⟨libX.interfaceFile, 0, 10⟩ }
+  { host := { dirs := [[], ["x"]], files := [graphFile, rootIface, libX.interfaceFile] }
+    stdRoot := []
+    graphs := [([], { rows := [row [] [], row ["x"] [pkgP []]] })]
+    records := [(stdBundleFile, r), (rootIface, {}), (libX.interfaceFile, { items := [.decl fn] })]
+    main := .bundle [stdBundleFile] }
+def rootUse := atLibraryRoot { uses := [{ kind := .path .callable target, site }] }
+def rootCall := atLibraryRoot { items := [body (callW target site)] }
+def libraryOrder (p : Program) : List ModId := [⟨p.ownRoot, []⟩, rootMod, ⟨[], ["x"]⟩]
+#guard rootUse.ownRoot != rootUse.stdRoot
+#guard unitModulesOf (boundUnit rootUse) == libraryOrder rootUse
+#guard unitModulesOf (boundUnit rootCall) == libraryOrder rootCall
+#guard resolveFn fixtureParams rootCall ⟨rootCall.ownRoot, []⟩ stdBundleFile target ==
+  some (.decl ⟨[], ["x"]⟩ "f")
+#guard rootCall.recordsOf rootMod == [rootIface]
+#guard (mod10StdPrefix rootUse ⟨rootUse.ownRoot, []⟩).isEmpty
+#guard unitModulesOf (boundUnit (atLibraryRoot {})) == [⟨rootUse.ownRoot, []⟩]
+#guard unitModulesOf (boundUnit (atLibraryRoot { items := [body (callW (pkgP ["x", "f"]) site)] })) ==
+  [⟨rootUse.ownRoot, []⟩]
+
+-- The path of an entry can have a narrower span than the entry.
+-- Root zero is the binding application, followed by the entry.
+def preciseEntry : DeclView :=
+  { chosen with
+    site := atX 10
+    entries := [{ member := "run", fn := target, site := ⟨x.interfaceFile, 20, 36⟩ }]
+    argumentSites := [((1, 0), { argument := atX 26 })] }
+#guard prefixSites (inLibrary { items := [.decl preciseEntry] }) == [atX 26]
+#guard prefixSites (inLibrary {
+  items := [.decl preciseEntry]
+  uses := [{ kind := .path .callable target, site := atX 26 }] }) == [atX 26]
+def preciseCall : Program :=
+  let enclosing : Site := ⟨x.interfaceFile, 40, 60⟩
+  let c := callW target enclosing [] [[.prim "u8"]]
+  inLibrary { items := [.decl
+    { fnView "f" {} [stmt (.call c) enclosing] (atX 10) with
+      argumentSites := [((0, 0), { argument := atX 42 })] }] }
+#guard prefixSites preciseCall == [atX 42]
+#guard prefixSites (preciseCall.typed fixtureParams l3Fixture) == [atX 42]
+
+-- In `musttail std::x::f()` the call starts nine bytes before its path.
+def tailPaths (head : Option Site) (uses : List Use) : Program :=
+  let span := Site.mk x.interfaceFile 0 20
+  let c := { callW target span with calleeSite := head }
+  inLibrary { items := [.decl (fnView "f" {} [stmt (.ret [.call c]) span] span)], uses }
+
+def tailUse : Use := { kind := .path .callable target, site := atX 9 }
+#guard prefixSites (tailPaths none [tailUse]) == [atX 9]
+#guard prefixSites (tailPaths (some (atX 9)) []) == [atX 9]
+#guard prefixSites ((tailPaths (some (atX 9)) [tailUse]).typed fixtureParams l3Fixture) == [atX 9]
+-- A different occurrence of the same path cannot supply this call's span.
+#guard prefixSites (tailPaths (some (atX 9)) [{ tailUse with site := atX 30 }]) == [atX 30, atX 9]
+#guard prefixSites (inLibrary {
+  items := [.decl (fnView "f" {} [stmt (.call (callW target (atX 40))) (atX 40)] (atX 10))]
+  uses := [tailUse] }) == [atX 9, atX 40]
+
+-- In `fn f<interface std::x::Key>()` the path occupies [15,26).
+def keyPath := stdP ["x", "Key"]
+def keySite : Site := ⟨x.interfaceFile, 15, 26⟩
+def keyUse : Use := { kind := .path .typeName keyPath, role := .signature, site := keySite }
+def keyIntro (head : Option Site) : Generic :=
+  { name := "Key", kind := "interface", group := some keyPath, groupSite := head }
+def groupPaths (gs : List Generic) (uses : List Use) (stop : Nat := 29) : Program :=
+  inLibrary { items := [.decl (fnView "f" { generics := gs } [] ⟨x.interfaceFile, 0, stop⟩)], uses }
+
+#guard prefixSites (groupPaths [keyIntro none] [keyUse]) == [keySite]
+#guard prefixSites (groupPaths [keyIntro (some keySite)] []) == [keySite]
+#guard prefixSites (inLibrary { items := [.decl
+  { fnView "f" { generics := [keyIntro none] } [] ⟨x.interfaceFile, 0, 29⟩ with
+    clientNames := [(keyUse, none)] }] }) == [keySite]
+#guard prefixSites ((groupPaths [keyIntro (some keySite)] [keyUse]).typed fixtureParams l3Fixture) == [keySite]
+-- Two introductions in one header have distinct spans even with one explicit use.
+#guard prefixSites (groupPaths [keyIntro (some keySite), keyIntro (some ⟨x.interfaceFile, 38, 49⟩)]
+  [keyUse] 52) == [keySite, ⟨x.interfaceFile, 38, 49⟩]
+
+-- `alias run = std::x::f;` has both an alias site and a path site.
+#guard prefixSites (inLibrary { items := [.aliasItem
+  { name := "run", upper := false, path := target, pathSite := some (atX 12),
+    site := ⟨x.interfaceFile, 0, 22⟩ }] }) == [atX 12]
+
+end BundleSelection
 
 end Kernel.Modules.Fixtures

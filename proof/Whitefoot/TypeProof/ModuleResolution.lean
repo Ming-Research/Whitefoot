@@ -524,6 +524,20 @@ private theorem lookup_located {name : String} {dom : Domain}
     simp [interfaceRecorded, reg, present] at file
     exact ⟨n,n.interfaceFile,by rw [eq],file,mem⟩
 
+private theorem item_registered {a : Modules.AliasView}
+    (home : Modules.aliasHome p m a = some (n, .item)) : p.isRegistered n = true := by
+  unfold Modules.aliasHome at home
+  obtain ⟨_,_,slot⟩ := Option.bind_eq_some_iff.mp home
+  dsimp only at slot
+  split at slot
+  · cases slot
+  split at slot
+  · rename_i registered
+    cases slot
+    exact registered
+  obtain ⟨_,_,variant⟩ := Option.bind_eq_some_iff.mp slot
+  split at variant <;> cases variant
+
 private theorem alias_located {a : Modules.AliasView} {r : DeclRef}
     (src : SourceFormat p) (hf : f ∈ p.recordsOf m)
     (h : Modules.aliasTarget p m f a = .target (.decl r d)) : Located p r d := by
@@ -535,8 +549,7 @@ private theorem alias_located {a : Modules.AliasView} {r : DeclRef}
   simp only [Modules.aliasTarget] at h
   repeat' split at h
   all_goals cases h
-  all_goals refine found _ _ _ ?_ (by assumption)
-  all_goals simp_all
+  all_goals exact found _ _ _ (item_registered (by assumption)) (by assumption)
 
 private theorem name_located {name : String} {r : DeclRef}
     (src : SourceFormat p) (hf : f ∈ p.recordsOf m)
@@ -588,9 +601,9 @@ private theorem declared_scope {r : DeclRef} {a : DeclView}
     ∃ dst, scopeOf (NameScope.of pr l3 p m f d) r a = some dst := by
   obtain ⟨n, g, rfl, hg, hb⟩ := resolved_located src hf hit
   simp only [scopeOf, NameScope.of, declSource]
-  cases he : (p.recordsOf n).find? (fun k => (p.view k).decls.any (·.name == a.name)) with
+  cases he : (p.recordsOf n).find? (fun k => (p.view k).decls.any (fun b => b.name == a.name && decide (b = a))) with
   | none =>
-    have yes : (p.view g).decls.any (·.name == a.name) = true :=
+    have yes : (p.view g).decls.any (fun b => b.name == a.name && decide (b = a)) = true :=
       List.any_eq_true.mpr ⟨a,hb,by simp⟩
     have no := List.find?_eq_none.mp he g hg
     simp [yes] at no
