@@ -198,15 +198,18 @@ def bindsResult : Act σ1 → Bool
 that starts the call, the join binding nothing. -/
 def boundAtStart : SrcCode σ1 :=
   let c := firstCaseSym
-  let joinPt := SPt.of (sp "main" [1, 0, 1] 6)
+  let joinPt := { SPt.of (sp "main" [1, 0, 1] 5) with tag := "call 0" }
   let startPt := SPt.of (sp "main" [1, 0, 2])
-  let moved := match c.table.lookup joinPt with
-    | some (.step _ acts) => acts.filter bindsResult
+  let moved : List (Act σ1) := match c.table.lookup joinPt with
+    | some (.continuation _ _ info after) => .own info.result info.resultTy :: after.filter bindsResult
     | _ => []
   let owns := ((c.arrive (sp "main" [1, 0, 1] 5) (sp "main" [1, 0, 1] 6)).head?.map fun (x : Arrive σ1) => x.owns).getD []
   { c with
     table := c.table.map fun (q, i) =>
-      if q == joinPt then (q, Into.mapActs (·.filter (!bindsResult ·)) i)
+      if q == joinPt then
+        match i with
+        | .continuation p before _ after => (q, .step p (before ++ after.filter (!bindsResult ·)))
+        | _ => (q, i)
       else if q == startPt then (q, Into.mapActs (· ++ moved) i)
       else (q, i),
     arrivals := c.arrivals.map fun ((s, d), xs) =>

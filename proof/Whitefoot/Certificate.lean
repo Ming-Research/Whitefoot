@@ -304,7 +304,10 @@ def formStep (C : CertSetting σ D) (sc : Scope σ) (i : Nat) : ProofUse → Exc
     let multiplicity : List PrfRejection :=
       match multiplicityType sc m with
       | none => [.atStep i (.multiplicityUnknown m) .resolution]
-      | some ty => if σ.unsigned ty then [] else [.atStep i (.multiplicityNotUnsigned m)]
+      | some ty =>
+        match pendingFailure sc.ctx .localInvariant [] m with
+        | some e => [.atStep i (.formation e) e.stage]
+        | none => if σ.unsigned ty then [] else [.atStep i (.multiplicityNotUnsigned m)]
     let comparison : List PrfRejection :=
       match relFailure σ sc.ctx .localInvariant [] (.cmp op a b) with
       | some e => [.atStep i (.formation e) e.stage]
@@ -543,14 +546,14 @@ def obligationsRejection (C : CertSetting σ D) (sc : Scope σ) (st : D.State) (
     (os : List Obligation) : Option (PrfRejection ⊕ Rejection6) :=
   firstOfEarliestStage siteRejectionStage (os.filterMap (obligationRejection C sc st site))
 
--- spec PRF-1 37ae6876c79a9c58
+-- spec PRF-1 653094dd6b4bb89c
 /-- The rejection a local invariant gives, judged in the state before it: the
 definedness of its reads, then its relation with its certificate. -/
 def invariantRejection (C : CertSetting σ D) (sc : Scope σ) (st : D.State) (site : String)
     (inv : LocalInvariant) : Option (PrfRejection ⊕ Rejection6) :=
   obligationsRejection C sc st site (owedAtInvariant inv)
 
--- spec PRF-1 37ae6876c79a9c58
+-- spec PRF-1 653094dd6b4bb89c
 /-- The derivation that judges an obligation with a certificate: in the
 entering state, the state before the local invariant, the steps are checked
 and the target is derived with their relations, both by `D`, which is asked

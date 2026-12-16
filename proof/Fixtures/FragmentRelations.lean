@@ -342,7 +342,8 @@ def Written.ctx (w : Written) : PlaceCtx fragmentSetting :=
       | some s =>
         if s.stmt.prod == "for_stmt" then ((bindsIn s 0).head?).map (·, Whitefoot.Ty.int .u64) else none
       | none => none
-    { params := scope.filter isParam, live := scope.filter (!isParam ·), counted }
+    { params := scope.filter isParam, live := scope.filter (!isParam ·), counted,
+      pending := pendingAt w.fn.fn w.pos }
 
 /-- The type of a root a written relation may read, its bound variables
 apart. -/
