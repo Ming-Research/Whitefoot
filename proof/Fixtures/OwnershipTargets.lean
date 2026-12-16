@@ -1304,17 +1304,38 @@ private def payloadEdit (L : Lowered) : Option (Bool × Bool × Bool × Bool) :=
   ([false, true].map fun other => payloadEdit (payloadWrite other))
   [some (true, true, true, true), some (true, false, false, false)]
 
+private def editType (L : Lowered) : Option (Bool × Bool) := do
+  let (m, f, .ok _ es _) ← stepAt L (0, 4) | none
+  let (st, _) ← rootFrame m
+  let (c, a, node) ← nodeAt? cells L.prog L.pr 0 4
+  let some (.assign dst src) := node.evs.head? | none
+  let t ← c.body.placeTy cells dst
+  let n := (evAccesses c a 0 (.assign dst src)).length
+  let xs := rowAccesses st.reach f.point (L.rowAt f.point f.act) m.store (RowEvent.accesses es).length
+  let x ← xs[n - 1]?
+  let u ← typeUnder cells x.before "Either" (Place.binding f.act "e") x.access.place
+  return (cells.primitive t, t == u)
+
+#eval expectEq "distinct names in the same arm"
+  ([false, true].map fun same => ((payloadNames same).prog[0]?.bind fun b =>
+    b.nodes[4]?.bind fun node => node.evs.head?.map fun e => decide e.boundRefs.Nodup))
+  [some true, some false]
+#eval expectEq "declared primitive and type at the physical destination before the write"
+  ([false, true].map fun other => editType (payloadWrite other))
+  [some (true, true), some (true, false)]
+
 /-! ## A joined location that reads a field as a length
 
-The third field of x is a record. Its last field is a pair at the
-same offsets as two slots. The branch taken binds y to the first
-member of the pair. The other branch would bind y through cur. Once
-cur is rebound, the map may still give its old identity a selection.
-Compare the actual selection with a different one at the record. -/
+The third and fourth fields of x are records. Each ends in a pair at
+the same offsets as two slots. The branch taken binds y through recRef
+to the first member of the pair. The other branch would bind y through
+cur to a slot. Both cursors are rebound before the write. Compare
+the actual map with one that gives cur's old identity a record and
+leaves recRef's old identity undefined. -/
 
 private def recordCells : TypeCells T :=
   { cells with fields := fun t =>
-      if t == "Mixed" then ["Slots<u64>", "Slots<u64>", "Record"]
+      if t == "Mixed" then ["Slots<u64>", "Slots<u64>", "Record", "Record"]
       else if t == "Record" then ["u64", "u64", "u64", "Pair"]
       else cells.fields t }
 
@@ -1323,24 +1344,24 @@ private def joinedRecord : Lowered :=
   let recVal := strct [u 2, u 2, u 0, strct [u 7, u 8]]
   { prog := [{
       locals := [("x", "Mixed", .own), ("more", "bool", .own), ("cur", "Slots<u64>", .ref),
-        ("y", "u64", .ref), ("count", "u64", .ref)],
+        ("y", "u64", .ref), ("count", "u64", .ref), ("recRef", "Record", .ref)],
       nodes := [
-        nd [.init "x" (.leaf (lit (strct [win, win, recVal])))] [1],
+        nd [.init "x" (.leaf (lit (strct [win, win, recVal, recVal])))] [1],
         nd [.init "more" (.leaf (lit (bool true)))] [2],
-        nd [.formRef "cur" (at_ "x" [.field 0])] [3],
+        nd [.formRef "cur" (at_ "x" [.field 0]), .formRef "recRef" (at_ "x" [.field 2])] [3],
         nd [.branch (B "more")] [4, 12],
         nd [.branch (B "more")] [5, 6],
-        nd [.formRef "y" (at_ "x" [.field 2, .field 3, .field 0])] [7],
+        nd [.formRef "y" (via "recRef" [.field 3, .field 0])] [7],
         nd [.formRef "y" (via "cur" [.index "Slots<u64>" 0])] [7],
-        nd [.formRef "cur" (at_ "x" [.field 1])] [8],
+        nd [.formRef "cur" (at_ "x" [.field 1]), .formRef "recRef" (at_ "x" [.field 3])] [8],
         nd [.formRef "count" (at_ "x" [.field 2, .field 0])] [9],
         nd [.assign (via "count") (.leaf (lit (u 0))), .scopeExit []] [10],
         nd [.scopeExit [["y", "count"]]] [11],
         nd [.assign (B "more") (.leaf (lit (bool false))), .scopeExit []] [] (some 3),
-        nd [.scopeExit [["x", "more", "cur"]]] [13],
+        nd [.scopeExit [["x", "more", "cur", "recRef"]]] [13],
         nd [retStatus 0] []] }] }
 
-private def recordEdit (field : Nat) : Option (List Bool) := do
+private def recordEdit (actual : Bool) : Option (List Bool) := do
   let L := joinedRecord
   let tc := recordCells
   let (m, f, .ok _ es _) ← stepAt L (0, 9) | none
@@ -1348,30 +1369,38 @@ private def recordEdit (field : Nat) : Option (List Bool) := do
   let (c, a, node) ← nodeAt? tc L.prog L.pr 0 9
   let e ← node.evs.head?
   let h ← a.holders.find? (·.name == "y")
-  let l ← h.targets.find? isCover
-  let p ← h.targets.find? (fun loc => !isCover loc)
+  let l ← h.targets.find? fun
+    | .cover _ t _ => t == (3, "cur")
+    | _ => false
+  let p ← h.targets.find? fun
+    | .cover _ t _ => t == (3, "recRef")
+    | _ => false
   let held ← m.store.root? (.binding f.act h.name)
   let ts ← held.targets
   let n := (evAccesses c a 0 e).length
   let xs := rowAccesses st.reach f.point (L.rowAt f.point f.act) m.store (RowEvent.accesses es).length
   let x ← xs[n - 1]?
-  let q := (Place.binding f.act "x").below [2]
+  let root := Place.binding f.act "x"
+  let q := root.below [2]
+  let start := if actual then root.below [0] else q
   let g : TargetMap := fun t =>
-    if t == (3, "cur") then some (.one ((Place.binding f.act "x").below [field])) else none
+    if t == (3, "cur") then some (.one start)
+    else if actual && t == (3, "recRef") then some (.one q) else none
   guard (x.access.kind == .write && x.access.place == q.below [Layout.len] &&
     ts == [q.below [Layout.slots, 0]] && h.invalid.isNone && (evStep c a e).1.holders.contains h)
   guard (wordAt x.before q Layout.len == some 2 && wordAt x.after q Layout.len == some 0)
   return [frameAgrees tc Sym.own m.store m.trace (frameTypes L st.frames m.store) c.body f.act [] [] a,
     targetsShared tc Sym.own m.store f.act g a, locHolds tc Sym.own x.before f.act l ts held.base,
-    l.readsBelow tc Sym.own x.before g held,
+    typeUnder tc x.before "Mixed" root start == some "Slots<u64>",
+    l.readsBelow tc Sym.own x.before g held, p.readsBelow tc Sym.own x.before g held,
     keepsAccess tc Sym.own x.before f.act st.id (m.originOf st.id) h.name x.access ⟨held, ts, l⟩,
-    l.readsBelow tc Sym.own x.after g held, locHolds tc Sym.own x.after f.act p ts held.base,
+    l.readsBelow tc Sym.own x.after g held, p.readsBelow tc Sym.own x.after g held,
     targetsShared tc Sym.own x.after f.act g (evStep c a e).1]
 
 #eval expectEq "record field write, map at the window or at the record"
-  ([0, 2].map recordEdit)
-  [some [true, true, true, false, true, false, true, true],
-   some [true, true, true, true, true, false, true, true]]
+  ([true, false].map recordEdit)
+  [some [true, true, true, true, false, true, true, false, true, true],
+   some [true, true, true, false, true, false, true, false, false, false]]
 
 /-! ## Premises beyond a single run
 
