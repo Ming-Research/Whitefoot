@@ -1479,6 +1479,33 @@ open Kernel.L3 in
     (instantiationFaults inv [] default (.named (.prelude "Array") [.unit] [])).isEmpty &&
     (instantiationFaults inv [] default (.named (.prelude "Array") [.unit] [.lit 1])).isEmpty
 
+-- TYPE-12 gives Slots and Ring the same two forms. Neither accepts
+-- a second capacity or an omitted element type [FN-2 condition 1].
+#guard ["Slots", "Ring"].all fun name =>
+  let check := fun ts cs => instantiationFaults (Inventory.of []) [] default (.named (.prelude name) ts cs)
+  (check [.unit] []).isEmpty && (check [.unit] [.lit 0]).isEmpty &&
+    [check [] [], check [.unit] [.lit 0, .lit 1]].all fun rs =>
+      match rs with
+      | [r] => r.rule == "FN-2" && r.payload.head? == some "condition 1"
+      | _ => false
+
+-- FN-2 condition 1 locates the missing const at the type that writes
+-- the instantiation. In a field of type Option<Cap>, only Cap fails.
+-- DIAG-4 gives one rejection for this occurrence.
+#eval show IO Unit from do
+  let cap : DeclView := {
+    kind := .struct, name := "Cap", site := cat 2 30, header := { generics := [nU64] } }
+  let holder : DeclView := {
+    kind := .struct, name := "Holder", site := cat 32 70,
+    fields := [{ name := "item", ty := tyN "Option" [tyN "Cap"], site := cat 48 66 }],
+    argumentSites := [((0, 0), { argument := cat 54 65 }), ((0, 1), { argument := cat 61 64 })] }
+  let p := constructed [.decl cap, .decl holder]
+  let reports := (moduleStaged fixtureParams l3Fixture p bundleModule).filterMap fun (stage, r) =>
+    if r.rule == "FN-2" then some (stage, r.site, r.payload.head?) else none
+  let expected := [(Stage.semantic, cat 61 64, some "condition 1")]
+  unless reports == expected do
+    throw (IO.userError s!"Expected {reprStr expected}\nGot {reprStr reports}")
+
 -- FN-2 compares kinds in order. The key separates types from consts,
 -- so it cannot distinguish these two orders inside a nominal argument.
 private def arrayArgs (xs : List Kernel.L3.Argument) : List Kernel.L3.Argument :=
@@ -1504,6 +1531,17 @@ open Kernel.L3 in
     sameKinds [left] [.nominal (.program rootMod "S") [.constant (.lit 1), .unit]] &&
     sameKinds [.nominal (.program rootMod "S") [.unit, .function (fnOf "f") []]]
       [.nominal (.program rootMod "S") [.function (fnOf "g") [.unit], .unit]]
+
+-- The two written lengths differ. After nominal function erasure
+-- the two retained positions still need FN-2's order comparison.
+open Kernel.L3 in
+#guard
+  let wrap := fun xs => [fnArgument "g" [.nominal (.program rootMod "S") xs]]
+  let xs := wrap [.unit, fnArgument "h", .constant (.lit 0)]
+  let ys := wrap [.constant (.lit 0), .unit]
+  let zs := wrap [.unit, .constant (.lit 0)]
+  let key := fun args => encoding.pack ⟨fnOf "f", args⟩
+  key xs == key ys && key xs == key zs && sameKinds xs zs && !sameKinds xs ys
 
 -- The expansion law quantifies over arbitrary scopes, including one
 -- reading a different interface record from the module's inventory.
@@ -1550,6 +1588,38 @@ private def repeatedTypeItems := [tyN "Result" [tyN "B", tyN "C"]]
   match expandArgs repeatedTypeScope none default repeatedTypeItems with
   | (some [.ty (.named (.prelude "Result") [.unit, .int 8 false] [])], []) => true
   | _ => false
+
+-- FN-3 admits an empty binding but forbids publishing a group with
+-- an extra member (condition 4). Before inventory validation the same
+-- reference and site can accompany either declaration in one program.
+private def emptyBindingPair : NameScope × DeclView × DeclView :=
+  let i := ifaceView "I" [] (cat 2 9)
+  let good := bindingView "B" "I" [] [] (cat 10 39)
+  let bad := { good with entries := [{ member := "extra", fn := here "f", site := cat 24 34 }] }
+  let p := constructed [.decl i, .decl good, .decl bad]
+  (NameScope.of fixtureParams l3Fixture p bundleModule constructedFile good, good, bad)
+
+-- A cached empty application cannot validate the other declaration.
+#guard
+  let (sc, good, bad) := emptyBindingPair
+  let read := bindingItems 2 sc (.decl bundleModule "B")
+  match (read good).run [], (read bad).run [] with
+  | .ok ([], memo), .error none =>
+    match (read bad).run memo with
+    | .error none => true
+    | _ => false
+  | _, _ => false
+
+-- The entry reader caches failures too. Check both visit orders.
+#guard
+  let (sc, good, bad) := emptyBindingPair
+  let read := bindingArgsAt 2 sc (.decl bundleModule "B")
+  match (read good).run [], (read bad).run [] with
+  | (some [], success), (none, failure) =>
+    match (read bad).run' success, (read good).run' failure with
+    | none, some [] => true
+    | _, _ => false
+  | _, _ => false
 
 -- A hand-built bundle also lists the standard module's file. In each
 -- module A, B and C lead to X. The bundle's X selects std::A and the
