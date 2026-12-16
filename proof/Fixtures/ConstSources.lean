@@ -166,8 +166,8 @@ def slotsField := holder (tyN "Slots" [tyP "u8", [.const three]])
   let sc := Kernel.NameScope.of prelNoSlots l3SlotsExtra slotsField Kernel.bundleModule f d
   d.name == "Holder" && (Kernel.L3.argumentFaults sc).any (fun (_, r) => r.rule == "TYPE-5")
 
--- A lexical lookup considers both value and callable targets. An arbitrary
--- prelude may give a value target a function class and a const parameter.
+-- The same signature is available in both cases. Only the callable
+-- declaration gives apply a function class, even with the extra entry (#1269).
 private def valueOnly : Params := { fixtureParams with prel := ("apply", .value) :: fixtureParams.prel }
 private def extraFunction : Kernel.L3Params :=
   { l3Fixture with
@@ -181,15 +181,10 @@ private def valueCall : Program :=
     [stmt (.call (callW (here "apply") (cat 30 40) [] [[.const three]])) (cat 29 41),
      exitWith "0" (cat 60 90)] (cat 20 28))]
 
-#guard argumentsPass valueOnly extraFunction valueCall
-#guard (slotsOf valueOnly extraFunction valueCall "main").any fun a =>
-  a.position == 0 && a.value == three && a.receiver == some Kernel.Ty.u64
-#guard (Kernel.Modules.resolvePath valueOnly valueCall Kernel.bundleModule constructedFile
-  .callable (here "apply")).isNone
-
--- #1269 restricts extra classes even for names with a prelude target.
 #guard !(argumentsPass valueOnly extraFunction valueCall)
 #guard (Kernel.prelClasses valueOnly extraFunction "apply") == [.namedConst]
+#guard (Kernel.Modules.resolvePath valueOnly valueCall Kernel.bundleModule constructedFile
+  .callable (here "apply")).isNone
 #guard (slotsOf valueOnly extraFunction valueCall "main").map
   (fun a => (a.position, a.value, a.receiver)) == [(0, three, none)]
 #guard (Kernel.moduleDecls valueCall Kernel.bundleModule).any fun (f, d) =>
@@ -230,6 +225,8 @@ private def scope (d : DeclView) :=
   Kernel.NameScope.of fixtureParams l3Fixture program Kernel.bundleModule constructedFile d
 
 -- MOD-4 rejects the alias collision independently of the argument checks.
+-- L13 follows A to I. The collector also sees the type parameter A, so
+-- it cannot choose a receiver even though the actual expands completely.
 #guard argumentsPass fixtureParams l3Fixture program
 #guard (mod4 fixtureParams program Kernel.bundleModule).any fun r =>
   r.rule == "MOD-4" && r.site == cat 0 5
@@ -341,14 +338,12 @@ private def bindingWidths (l3 : Kernel.L3Params) (p : Program := boundField) : O
   [(0, 1, "B", (0, 1), three, some Kernel.Ty.u8)]
 #guard (Kernel.type6Inventory fixtureParams l3Fixture boundField Kernel.bundleModule).isEmpty
 
--- The inventory still rejects the conflict. The extra nominal class no
--- longer contributes a second target to the parameter lookup (#1278).
+-- The extra nominal class supplies neither a second target (#1278)
+-- nor a prelude conflict in the inventory (#1269).
 #guard bindingWidths extraI == some (1, 1)
 #guard (slotsOf fixtureParams extraI boundField "Holder").map
   (fun a => (a.position, a.token, a.source.d.name, a.origin, a.value, a.receiver)) ==
   [(0, 1, "B", (0, 1), three, some Kernel.Ty.u8)]
-#guard (Kernel.type6Inventory fixtureParams extraI boundField Kernel.bundleModule).any fun r =>
-  r.rule == "TYPE-6" && r.payload.take 2 == ["condition 3", "I"]
 #guard (Kernel.prelClasses fixtureParams extraI "I").isEmpty
 #guard (Kernel.type6Inventory fixtureParams extraI boundField Kernel.bundleModule).isEmpty
 
