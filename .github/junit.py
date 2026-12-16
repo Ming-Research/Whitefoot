@@ -761,6 +761,22 @@ class Tests(unittest.TestCase):
         self.assertEqual(budgets, "command,step,unit,budget\ngate,compiler/lint,%s,100\n"
                          "gate,windows-corpus,%s,60\n" % (unit, unit))
 
+    def test_stage_artifact_directory_names_the_github_job(self):
+        with tempfile.TemporaryDirectory() as directory:
+            record = os.path.join(directory, "record")
+            with open(record + ".stages", "w", encoding="utf-8") as handle:
+                handle.write("conformance\t1.000\t5\n")
+            out = os.path.join(directory, "artifact")
+            job = "asan conformance 1 of 3"
+            unit = "asan conformance 1/3"
+            run = subprocess.run([sys.executable, "-B", __file__, "stages", "--command", "sanitizers",
+                                  "--job", job, "--unit", unit, "--out-dir", out, "--record", record],
+                                 capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertEqual(os.listdir(out), [job])
+            with open(os.path.join(out, job, "sanitizers.seconds.csv"), encoding="utf-8") as handle:
+                self.assertEqual(handle.read(), f"command,step,unit,seconds\nsanitizers,conformance,{unit},1.000\n")
+
     def test_stages_without_a_budget_or_a_record_write_a_header_only_seconds_file(self):
         out = self.stage_files([["compiler/lint\t1.000\t"]])
         self.assertEqual(os.listdir(out), ["gate-unit-part-1_ubuntu-24.04.seconds.csv"])
