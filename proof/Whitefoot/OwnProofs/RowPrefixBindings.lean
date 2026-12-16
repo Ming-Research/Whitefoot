@@ -1029,7 +1029,7 @@ private theorem event_direct_name (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev
         exact ⟨_, rfl, .cover i⟩
       · simp [directWrites] at rest
   | call f args writes dest tail =>
-    rw [evAccesses, direct_append, direct_args, List.nil_append] at h
+    rw [evAccesses, direct_append, direct_args c a args, List.nil_append] at h
     split at h
     · have eq : ((List.range args.length).map (tempName "arg")).map (bindingWrite (Ty := Ty)) =
           (List.range args.length).map (fun i => ⟨.write, [bindingLoc (tempName "arg" i)], false, none⟩) := by
@@ -1048,7 +1048,8 @@ private theorem event_direct_name (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev
     rw [evAccesses, direct_append, direct_resolve, List.nil_append] at h
     exact ⟨x, List.mem_singleton.mp h, .atomic rfl⟩
   | update p f args writes =>
-    rw [evAccesses, direct_append, direct_resolve, List.nil_append, direct_append, direct_args, List.append_nil] at h
+    rw [evAccesses, direct_append, direct_append, direct_resolve, List.nil_append,
+      direct_args c a args, List.append_nil] at h
     simp [directWrites] at h
   | transfer => simp [Ev.isTransfer] at ordinary
   | _ =>
@@ -1205,7 +1206,9 @@ private theorem temp_machine (kind : String) (i : Nat) : machineName (tempName k
   apply Bool.or_eq_true_iff.mpr
   left
   rw [String.startsWith_string_iff]
-  exact ⟨(kind ++ toString i).toList, by simp [tempName, String.toList_append]⟩
+  refine ⟨(kind ++ toString i).toList, ?_⟩
+  change "$".toList ++ (kind ++ toString i).toList = (("$" ++ kind) ++ toString i).toList
+  simp [String.toList_append, List.append_assoc]
 
 private theorem RowContext.direct_source (d : RowContext C P Ty) {e : Ev Ty} {k : Nat} {x : String}
     (he : e ∈ d.node.evs) (hx : x ∈ d.node.evs.flatMap Ev.boundRefs) (direct : DirectName e k x) :
@@ -1273,6 +1276,7 @@ private theorem bound_batch_after_reads (c : Ctx Ty) (a : AState Ty) (k : Nat) (
       direct_resolve c a p⟩
   | _ => simp [Ev.boundRefs] at hne
 
+omit [DecidableEq Ty] in
 private theorem binding_write_inj {x y : String} :
     bindingWrite (Ty := Ty) x = bindingWrite y → x = y := by
   simp [bindingWrite, bindingLoc, Loc.path.injEq, RPlace.mk.injEq]
@@ -1306,11 +1310,13 @@ private theorem RowContext.source_ordinal (d : RowContext C P Ty)
     rw [← hb, atWrite, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
     rfl
   have afterLead : lead.length ≤ left.length := by
-    by_contra! lt
-    rw [List.getElem?_append_left lt] at get
-    have mem : sa ∈ directWrites lead := List.mem_filter.mpr
-      ⟨List.mem_of_getElem? get, by simp [kind, bindingWrite]⟩
-    simp [clean] at mem
+    by_cases le : lead.length ≤ left.length
+    · exact le
+    · have lt := Nat.lt_of_not_ge le
+      rw [List.getElem?_append_left lt] at get
+      have mem : sa ∈ directWrites lead := List.mem_filter.mpr
+        ⟨List.mem_of_getElem? get, by simp [kind, bindingWrite]⟩
+      simp [clean] at mem
   rw [List.getElem?_append_right afterLead, List.getElem?_map] at get
   obtain ⟨y, hy, eq⟩ := Option.map_eq_some_iff.mp get
   have eqName := binding_write_inj (Ty := Ty) (eq.trans kind)
@@ -1332,6 +1338,159 @@ private theorem RowContext.source_ordinal (d : RowContext C P Ty)
     omega
   rwa [equal] at loc
 
+private theorem RowAccess.same_records {d : RowContext C P Ty} (x y : RowAccess d)
+    (ordinal : (RowEvent.accesses x.prior).length = (RowEvent.accesses y.prior).length) :
+    x.prior = y.prior ∧ x.added = y.added := by
+  have prior := (RowPrefix.same_cut d.f.point x.path y.path ordinal).2
+  have count : ∀ w : RowAccess d,
+      (RowEvent.accesses (w.prior ++ w.added)).length = (RowEvent.accesses w.prior).length + 1 := by
+    intro w
+    simp only [RowEvent.accesses, List.filterMap_append, List.length_append]
+    change (RowEvent.accesses w.prior).length + (RowEvent.accesses w.added).length = _
+    rw [w.advance.one_access]
+    rfl
+  have after := (RowPrefix.same_cut d.f.point (.step x.path x.advance) (.step y.path y.advance)
+    (by rw [count x, count y, ordinal])).2
+  exact ⟨prior, List.append_cancel_left (prior ▸ after)⟩
+
+private theorem RowContext.source_records (d : RowContext C P Ty) : d.sourceRecords := by
+  have aligned := d.source_alignment d.source_ordinal
+  refine ⟨fun pre e post he i x hi => d.source_at_designated aligned he hi, ?_⟩
+  intro w r ts base record
+  cases other : d.otherBinding r ts base with
+  | true =>
+    rcases Bool.or_eq_true_iff.mp other with ht | ha
+    · exact .inl ht
+    · exact .inr (.inl ha)
+  | false =>
+    have added := (w.advance.binding_write record).2.2
+    obtain ⟨tail, all⟩ := own_execRow_extends _ _ _ _ _ _ _ w.rest
+    let n := (RowEvent.accesses w.prior).length
+    have mem : (n, RowEvent.refBind r ts base) ∈ bindingOccurrences d.otherBinding 0 d.events := by
+      rw [all, occurrences_append, occurrences_append, Nat.zero_add, added]
+      simp [bindingOccurrences, n, other]
+    obtain ⟨x, designated⟩ := d.source_ordinal _ _ mem
+    obtain ⟨pre, e, post, i, he, hi, hn⟩ := d.designated_case (by simp) designated
+    obtain ⟨v, ts', base', src⟩ := d.source_at_designated aligned he hi
+    have same := w.same_records v (hn.trans src.2.1.symm)
+    have recorded := src.2.2.1
+    rw [← same.2, added] at recorded
+    have eq : Root.binding d.f.act x = r ∧ ts' = ts ∧ base' = base := by simpa using recorded
+    obtain ⟨eq, rfl, rfl⟩ := eq
+    refine .inr (.inr ⟨pre, e, post, i, x, he, hi, eq.symm,
+      src.1, hn, ?_, src.2.2.2⟩)
+    rw [eq]
+    exact record
+
 end ActualPositions
+
+section CutRecords
+
+variable {P : Type}
+
+/-- A continuation starts at an instruction boundary. Its contribution
+to the records is empty, or starts with the new instruction's access. -/
+private theorem remaining_records (reach : StrandReach) (row : Row P)
+    {s final : Store} {prior events : List RowEvent} {ctl : Control P}
+    (h : execRow reach row s prior = .ok final events ctl) :
+    events = prior ∨ ∃ a value tail, events = prior ++ .access a value :: tail := by
+  cases row with
+  | finish ctl' =>
+    have eq := (RowResult.ok.injEq.mp h).2.1
+    exact .inl eq.symm
+  | outside => simp [execRow] at h
+  | read p k =>
+    simp only [execRow] at h
+    split at h
+    · obtain ⟨tail, eq⟩ := own_execRow_extends _ _ _ _ _ _ _ h
+      exact .inr ⟨_, none, tail, by simpa [List.append_assoc] using eq⟩
+    · contradiction
+  | consume p k mark =>
+    simp only [execRow] at h
+    split at h
+    · obtain ⟨tail, eq⟩ := own_execRow_extends _ _ _ _ _ _ _ h
+      exact .inr ⟨_, _, tail, by simpa [List.append_assoc] using eq⟩
+    · contradiction
+  | write p v next =>
+    simp only [execRow] at h
+    split at h
+    · rename_i t hd put
+      obtain ⟨tail, eq⟩ := own_execRow_extends _ _ _ _ _ _ _ h
+      have step : RowAdvance reach (.write p v next) s _ _ next t := .write rfl hd put
+      obtain ⟨value, rest, starts⟩ := step.starts
+      exact .inr ⟨_, value, rest ++ tail, by simpa [starts, List.append_assoc] using eq⟩
+    · contradiction
+  | claim p u k =>
+    simp only [execRow] at h
+    split at h <;> (try split at h) <;> (try split at h) <;> first
+      | obtain ⟨tail, eq⟩ := own_execRow_extends _ _ _ _ _ _ _ h
+        exact .inr ⟨_, _, tail, by simpa [List.append_assoc] using eq⟩
+      | contradiction
+
+private theorem occurrence_lower (other : Root → List Place → Option Place → Bool)
+    (rows : List RowEvent) {n : Nat} {p : Nat × RowEvent} (h : p ∈ bindingOccurrences other n rows) :
+    n ≤ p.1 + 1 := by
+  induction rows generalizing n with
+  | nil => simp [bindingOccurrences] at h
+  | cons row rows ih =>
+    cases row with
+    | access => exact Nat.le_trans (Nat.le_succ _) (ih h)
+    | refBind r ts base =>
+      unfold bindingOccurrences at h
+      split at h
+      · exact ih h
+      · rcases List.mem_cons.mp h with rfl | hm
+        · simp only
+          omega
+        · exact ih hm
+
+private theorem RowPrefix.occurrences_lt {reach : StrandReach} {start row : Row P} {initial s : Store}
+    {prior : List RowEvent} (path : RowPrefix reach start initial row s prior)
+    (other : Root → List Place → Option Place → Bool) :
+    ∀ p ∈ bindingOccurrences other 0 prior, p.1 < (RowEvent.accesses prior).length := by
+  induction path with
+  | entry => simp [bindingOccurrences]
+  | @step row s acc a added next t path step ih =>
+    intro p hp
+    rw [occurrences_append, Nat.zero_add] at hp
+    have count : (RowEvent.accesses (acc ++ added)).length = (RowEvent.accesses acc).length + 1 := by
+      simp only [RowEvent.accesses, List.filterMap_append, List.length_append]
+      change (RowEvent.accesses acc).length + (RowEvent.accesses added).length = _
+      rw [step.one_access]
+      rfl
+    rw [count]
+    rcases List.mem_append.mp hp with earlier | last
+    · exact Nat.lt_succ_of_lt (ih p earlier)
+    · rcases step.binding_occurrences other _ with none | ⟨_, _, _, _, one⟩
+      · simp [none] at last
+      · rw [one, List.mem_singleton] at last
+        rw [last]
+        exact Nat.lt_succ_self _
+
+variable {C Ty : Type} [Code C P] [DecidableEq Ty]
+
+private theorem RowContext.cut_occurrences (d : RowContext C P Ty) {s : Store} {prior : List RowEvent}
+    {row : Row P}
+    (path : RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s prior)
+    (rest : execRow d.st.reach row s prior = .ok d.store d.events d.ctl) :
+    let n := (RowEvent.accesses prior).length
+    (bindingOccurrences d.otherBinding 0 d.events).filter (fun p => p.1 < n) =
+      bindingOccurrences d.otherBinding 0 prior := by
+  let n := (RowEvent.accesses prior).length
+  have keep : (bindingOccurrences d.otherBinding 0 prior).filter (fun p => p.1 < n) =
+      bindingOccurrences d.otherBinding 0 prior :=
+    List.filter_eq_self.mpr (fun p h => decide_eq_true (path.occurrences_lt d.otherBinding p h))
+  rcases remaining_records _ _ rest with none | ⟨a, value, tail, more⟩
+  · simpa [none] using keep
+  · have out : (bindingOccurrences d.otherBinding n (.access a value :: tail)).filter
+        (fun p => p.1 < n) = [] := by
+      apply List.filter_eq_nil_iff.mpr
+      intro p hp
+      have hl := occurrence_lower d.otherBinding tail (n := n + 1) hp
+      exact decide_eq_false (by omega)
+    change (bindingOccurrences d.otherBinding 0 d.events).filter (fun p => p.1 < n) = _
+    rw [more, occurrences_append, Nat.zero_add, List.filter_append, keep, out, List.append_nil]
+
+end CutRecords
 
 end Kernel
