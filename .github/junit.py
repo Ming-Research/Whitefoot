@@ -780,35 +780,44 @@ class Tests(unittest.TestCase):
                                            "GITHUB_SHA": "HEAD", "GITHUB_OUTPUT": os.path.join(directory, "outputs"),
                                            "STAGE": "success", "WHITEFOOT_TIME_BUDGET_RECORD": record, **env})
 
-            def report(stage, timing, budget):
-                result = run(report_step, STAGE=stage, TIMING=timing, BUDGET=budget)
+            def report(stage, timing, budget, scratch=directory):
+                result = run(report_step, STAGE=stage, TIMING=timing, BUDGET=budget, RUNNER_TEMP=scratch)
                 self.assertEqual(result.returncode, 0, result.stderr)
-                return ET.parse(xml).find("testsuite/error")
+                return ET.parse(os.path.join(scratch, "junit", "proof.xml")).find("testsuite/error")
 
-            published = run(publishers[0], GITHUB_ACTIONS="true", RUNNER_ENVIRONMENT="github-hosted",
-                            RUNNER_ARCH="X64", ImageOS="proof-image", ImageVersion="20261216.42.0")
-            self.assertEqual(published.returncode, 0, published.stderr)
-            for kind, values in (("seconds", ("558.020", "1.000")), ("budgets", ("290", "10"))):
-                with open(os.path.join(output, "proof", f"proof.{kind}.csv"), encoding="utf-8") as handle:
-                    column = "budget" if kind == "budgets" else kind
-                    self.assertEqual(list(csv.reader(handle)), [
-                        ["command", "step", "unit", column],
-                        ["proof", "proof-build-cached-wide", "proof", values[0]],
-                        ["proof", "proof-syntax", "proof", values[1]],
-                    ])
-            with open(os.path.join(output, "proof", "machine.csv"), encoding="utf-8") as handle:
-                header, machine = csv.reader(handle)
-            self.assertEqual(header, ["cpu", "architecture", "vcpus", "image", "version"])
-            cpu, architecture, vcpus, image, version = machine
-            self.assertTrue(cpu.strip())
-            self.assertGreater(int(vcpus), 0)
-            self.assertEqual((architecture, image, version), ("X64", "proof-image", "20261216.42.0"))
+            def check_published(stage, scratch):
+                published = run(publishers[0], STAGE=stage, RUNNER_TEMP=scratch, RUNNER_ENVIRONMENT="github-hosted",
+                                RUNNER_ARCH="X64", ImageOS="proof-image", ImageVersion="20261216.42.0")
+                self.assertEqual(published.returncode, 0, published.stderr)
+                files = os.path.join(scratch, "junit", "proof")
+                for kind, values in (("seconds", ("558.020", "1.000")), ("budgets", ("290", "10"))):
+                    with open(os.path.join(files, f"proof.{kind}.csv"), encoding="utf-8") as handle:
+                        column = "budget" if kind == "budgets" else kind
+                        self.assertEqual(list(csv.reader(handle)), [
+                            ["command", "step", "unit", column],
+                            ["proof", "proof-build-cached-wide", "proof", values[0]],
+                            ["proof", "proof-syntax", "proof", values[1]],
+                        ])
+                with open(os.path.join(files, "machine.csv"), encoding="utf-8") as handle:
+                    header, machine = csv.reader(handle)
+                self.assertEqual(header, ["cpu", "architecture", "vcpus", "image", "version"])
+                cpu, architecture, vcpus, image, version = machine
+                self.assertTrue(cpu.strip())
+                self.assertGreater(int(vcpus), 0)
+                self.assertEqual((architecture, image, version), ("X64", "proof-image", "20261216.42.0"))
+
+            check_published("success", directory)
             with open(xml, "rb") as handle:
                 self.assertEqual(handle.read(), before)
             overrun = run(budget_step)
             self.assertEqual(overrun.returncode, 0, overrun.stderr)
             self.assertIn("overruns are listed and do not fail the job", overrun.stdout)
             self.assertIsNone(report("success", "success", "success"))
+
+            failed = os.path.join(directory, "failed-proof")
+            check_published("failure", failed)
+            self.assertEqual(report("failure", "success", "success", failed).get("message"),
+                             "the step proof failed")
 
             with open(record, "w", encoding="utf-8") as handle:
                 handle.write("  TABLE: missing proof-build budget\n")
@@ -969,26 +978,38 @@ class Tests(unittest.TestCase):
         self.assertEqual(sorted(os.listdir(os.path.join(out, "asan"))), ["sanitizers.budgets.csv", "sanitizers.seconds.csv"])
 
     def test_missing_machine_information_keeps_the_timing_files(self):
-        for version, has_stage, message in (("", True, "ImageVersion"),
-                                            ("20261216.42.0", True, "sysctl"),
-                                            ("20261216.42.0", False, "")):
-            with self.subTest(version=version, has_stage=has_stage), tempfile.TemporaryDirectory() as directory:
+        version = "20261216.42.0"
+        cases = (
+            ("missing image version", "", True, None, "ImageVersion"),
+            ("failed CPU probe", version, True, subprocess.CalledProcessError(1, "pwsh"), "pwsh"),
+            ("conflicting CPU models", version, True, "Model A\nModel B\n4\n", "expected one CPU model"),
+            ("no stage rows", version, False, None, ""),
+        )
+        for case, image_version, has_stage, response, message in cases:
+            with self.subTest(case), tempfile.TemporaryDirectory() as directory:
                 record = os.path.join(directory, "record")
                 if has_stage:
                     with open(record + ".stages", "w", encoding="utf-8") as handle:
                         handle.write("test/example\t1.000\t10\n")
                 out = os.path.join(directory, "out")
-                env = {"GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted",
-                       "RUNNER_ARCH": "ARM64", "ImageOS": "macos15", "ImageVersion": version}
+                env = {"RUNNER_ENVIRONMENT": "github-hosted", "RUNNER_ARCH": "X64",
+                       "ImageOS": "win25", "ImageVersion": image_version}
                 error = io.StringIO()
-                with (patch.dict(os.environ, env), patch.object(sys, "platform", "darwin"),
-                      patch.object(subprocess, "check_output", side_effect=subprocess.CalledProcessError(1, "sysctl")) as probe,
+                with (patch.dict(os.environ, env), patch.object(sys, "platform", "win32"),
+                      patch.object(subprocess, "check_output", side_effect=[response]) as probe,
                       redirect_stderr(error)):
                     self.assertEqual(main(["stages", "--command", "gate", "--job", "job", "--unit", "unit",
                                            "--out-dir", out, "--record", record]), 0)
-                self.assertEqual(probe.called, bool(version and has_stage))
-                files = ["gate.budgets.csv", "gate.seconds.csv"] if has_stage else ["gate.seconds.csv"]
-                self.assertEqual(sorted(os.listdir(os.path.join(out, "job"))), files)
+                self.assertEqual(probe.called, response is not None)
+                files = {"gate.seconds.csv": "command,step,unit,seconds\n"}
+                if has_stage:
+                    files["gate.seconds.csv"] += "gate,test/example,unit,1.000\n"
+                    files["gate.budgets.csv"] = "command,step,unit,budget\ngate,test/example,unit,10\n"
+                job_dir = os.path.join(out, "job")
+                self.assertEqual(set(os.listdir(job_dir)), set(files))
+                for name, expected in files.items():
+                    with open(os.path.join(job_dir, name), encoding="utf-8") as handle:
+                        self.assertEqual(handle.read(), expected)
                 if message:
                     self.assertIn(message, error.getvalue())
                 else:
@@ -1051,6 +1072,7 @@ class Tests(unittest.TestCase):
         code = compile("\n".join(script[1:-1]), "gate.yml download step", "exec")
 
         paths = {"static.xml": "<testsuites/>", "static/gate.seconds.csv": "seconds\n",
+                 "static/machine.csv": "cpu,architecture,vcpus,image,version\nXeon,X64,4,ubuntu24,20261216.42.0\n",
                  "static/gate.budgets.csv": "budgets\n"}
         archive = io.BytesIO()
         with zipfile.ZipFile(archive, "w") as zipped:
