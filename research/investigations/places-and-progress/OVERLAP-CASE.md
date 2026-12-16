@@ -106,19 +106,18 @@ theorems.
 
 ## Findings
 
-1. **A site evaluates every member's operands before any member runs.**
-   `Control.overlap` takes each member as an entry with argument values, so
-   the row that reaches a site evaluates the operands of all its members,
-   under either choice. PAR-1 counts a member's operand evaluations in that
-   member's footprint, so for a permitted run this cannot be observed, but
-   no statement of part L12 says so: `PermissionKeepsInOrder` compares the
-   taken choice with the in-order choice of the same code. For a run that
-   is not permitted the hoisted evaluation would be a different program.
-   The first case therefore forms a site only for a run the judgment
-   permits, and compares both choices with the code that has no site at
-   all. In general either the site's rows evaluate each member's operands
-   inside the member, or a lemma is owed that hoisting them keeps the
-   in-order execution.
+These findings describe the original probe, before the
+[member rows](#the-integrated-rows) and the
+[host's termination](#the-hosts-termination-494).
+
+1. **The original site evaluated every member's operands before any member ran.**
+   Its row supplied `Control.overlap` with the callees' entries and argument
+   values under either choice. PAR-1 counts argument evaluations in each
+   member's footprint. `PermissionKeepsInOrder` compares two choices of one
+   code and could miss a difference from the source common to both choices.
+   The first case therefore also compares both choices with the code
+   without sites. [The member rows of #1231](#the-integrated-rows) address
+   this finding for argument evaluation in general.
 2. **A source program makes one host event.** The rows end no row with
    `host`, `hostNow`, `input` or `endExecution` (source reading of
    `Rows.lean`); the only host event of a source program is the end of the
@@ -147,6 +146,142 @@ theorems.
    implementation's choice. A program with sites needs the lemma that two
    environments which choose alike at the sites a walk reaches give the same
    walk, and one walk for each choice.
+
+## Where a member gets a reference argument (#1231)
+
+The first finding separates the order of argument evaluation from the
+permission to overlap. Moving evaluation into a member raises a second
+question. Can the member forward a reference it reads without acquiring
+the target at launch? In
+[`OverlapArguments.lean`](../../../proof/Fixtures/OverlapArguments.lean)
+both calls pass `p`, which holds a reference to `x`. In the second program
+`p` is a parameter of a different activation from the one that owns `x`.
+There is no name for `x` in the activation that reaches the site.
+
+Compare the plain source, the site's two choices and a member given
+only the place of `p`. Check that the judgment derives each site, both
+callees receive the original target, each member makes its own read of
+the correct binding, and both the actual and the isolated rows have
+local sources. The plain source makes both reads in the root context.
+
+Test whether the source of a passed reference can be the whole binding
+read by the row. Require the exact value in the pre-row store and a plain
+read of a binding the frame may name. Reject this approach if it admits
+an unrelated target, a missing or nonlocal read, or a value supplied by
+the row's own write. It must also derive the existing origin guarantee
+for every selected place from the pre-row invariant, including every
+element and the base of a range.
+
+### What the trials established
+
+The temporary `Trial` in `proof/Fixtures/OverlapArguments.lean` at
+`6788c05f8` ran the same source on the machine in
+[`Interpreter.lean`](../../../proof/Whitefoot/Interpreter.lean).
+Its site gave each member the statement position, the caller's activation
+and private references to the caller's bindings named by the statement.
+It obtained the names from the `pbase` nodes and the scope at the position.
+No value of a binding went into this list. Both choices launched the
+list in source order. The member executed the ordinary call row with the
+caller's activation for place selection, under the member's own origin.
+The position lookup redirected an existing successor to a member return.
+The callee's entry and the operand evaluator stayed the ordinary ones
+([`Rows.lean`](../../../proof/Whitefoot/Rows.lean), `sourceRowWith`).
+
+| Revision and fast proof run | Result of the comparison |
+| --- | --- |
+| `2ba59910c`, [49673435623](https://github.com/Ming-Research/Whitefoot/actions/runs/49673435623) | Both forwarding programs delivered `x` twice with the right read origins in the trial. Adding locality to the same four walks failed. Both walks checking the premises on the local forwarding case and both direct checks of valid reference sources failed too. |
+| `38a09e889`, [49673432017](https://github.com/Ming-Research/Whitefoot/actions/runs/49673432017) | Changed only the source check and its proofs. All eight failures above disappeared. The original three forced-site failures and four read-origin failures in the existing model remained. |
+| `5d8e196e7`, [49675009684](https://github.com/Ming-Research/Whitefoot/actions/runs/49675009684) | The trial passed the taken first case's kernel walk with `premisesAt` and the consumption checks. Gathering the looping variant under the taken choice did not finish within 50 states. |
+| `6788c05f8`, [49676210976](https://github.com/Ming-Research/Whitefoot/actions/runs/49676210976) | The trial gathered 7 states in order and 52 taken. The kernel checked closure at 52 with `checkedAt`, no end and a possible next step. The extended schedule completed the second member. All trial guards passed. The existing model failed the three forced-site, four read-origin, three delayed-read and three consumption guards. |
+
+Each run's `proof-build-cached-wide` exited 1. These are comparisons of
+individual guards and proofs in failing builds. The trial and its library
+changes were removed after the comparison. The source and locality
+controls remain for the implementation. The full looping statement also
+requires the starter and history checks in
+[`OverlapStall.lean`](../../../proof/Whitefoot/OverlapStall.lean).
+
+### Why the target has a source
+
+`LocalTo` in [`Concurrency.lean`](../../../proof/Whitefoot/Concurrency.lean)
+can establish that the member may read the caller's binding `p`. That
+binding cannot cover `x` because the roots differ. The trial changed
+the source required for a passed value in `RowSources`. For a call with
+no destination in the first activation of a recorded member, check for
+a plain read of a whole binding. Require the binding's first entry in
+the pre-row store (`Store.root?`) to hold the exact reference passed,
+and no write or consumption of that root anywhere in the row. For a
+range this compares the base and the entire ordered list of elements.
+The binding must pass the same `LocalTo` check as every other access.
+Without that evidence each selected place still needs its direct
+source. This rule grants no access to the target in the forwarding row.
+
+The proof at `38a09e889` is `Roots.passed` in
+`proof/Whitefoot/ConcurrencyProof/MemberLineage/Locality.lean`.
+`Roots.localTo` puts the binding's origin on the path to the member.
+`Roots.lookup` puts each selected place's origin on the path to the
+binding. Composition by `Local.extend` gives `rowQuiet` its original
+conclusion for every place the value selects. The check uses only
+the pre-row store. The premises for accesses, newly bound references,
+control destinations, handles and copies stay intact. Both the actual
+and isolated checks use `rowSourcesB` in
+[`PremiseForms.lean`](../../../proof/Whitefoot/PremiseForms.lean).
+The controls include a missing read, a read of an inaccessible binding
+holding the same reference, a changed target, a new reference supplied
+by the row itself and a changed range. The nested case checks locality
+and execution only. The source view's `siteDenotes` identifies bindings
+of the entry's first activation.
+
+### Choice and limits
+
+Keeping eager evaluation would save a call and a return per member.
+The delayed-read program shows what a proof of that option would have
+to account for even on a derived site. In run 49673435623, after eight
+steps in order the source and the trial had no read of the independent
+argument, while the existing site had a read by the starter. The first
+call loops. These are internal accesses. The comparison establishes no
+different observable result for a permitted program. The consumption
+control forces a site with a `nocopy` argument beyond the scalar boundary
+of the provisional judgment. The other forced site, refused for the
+read of `right`, left 1 in `left` in order in the trial. Taken, it
+admitted both 0 and 1 and every final had a race (run 49676210976).
+
+### The integrated rows
+
+In [`SourceSites.lean`](../../../proof/Whitefoot/SourceSites.lean) each
+member now starts at the position of its statement. Its entry carries the
+caller's activation. The private bindings name only distinct roots resolved
+in that statement's scope. The row runs the source's own argument evaluator
+at the member's step. Its successor returns from the member, and the
+starter resumes after the last statement once all members have returned.
+The locality check and `Roots.passed` above apply to this path.
+
+[`SourceArguments.lean`](../../../proof/Whitefoot/SourceArguments.lean)
+states `SourceSiteArguments` for every successful launch. The launch
+leaves the store and event prefix intact. Both choices give the member
+frames the source positions in order. At each such position the member
+and ordinary rows agree for every current store, reach and event prefix.
+They either fail for the same reason or produce the same store, ordered
+events, callee and named arguments, with the member's own return point.
+The proof uses the same induction on operands as the proofs for starts
+and accumulated cells. It assumes neither stability across intervening
+calls nor that every member returns. Equivalence of complete executions
+for arbitrary programs remains a separate question.
+
+On the original model at `e14bbebc6`,
+[run 49679813623](https://github.com/Ming-Research/Whitefoot/actions/runs/49679813623/job/153025799597)
+failed 16 guards, including a shadowed binding used twice beside a
+literal-only call. On the integrated rows at `4bd96a190`,
+[run 49679818020](https://github.com/Ming-Research/Whitefoot/actions/runs/49679818020/job/153025814478)
+passed those guards and checked the returning and looping proofs. The
+build failed on the two old closure sizes and the old expectation that
+the forced operand-read control met the simulation premises.
+At `c76ae3adb`,
+[run 49683106852](https://github.com/Ming-Research/Whitefoot/actions/runs/49683106852/job/153037347398)
+passed the full `proof` check with `SourceSiteArguments`, both exact
+closure sizes and the independent check that every final of the forced
+overlap races. The positive simulation checks still pass on the permitted
+pair.
 
 ## The variant whose first member never returns
 
@@ -188,9 +323,8 @@ The second is the one finding 1 makes necessary. A member's accesses are
 its rows' parallel-footprint column, its own operand evaluations included,
 and its calls' effect rows (PAR-1). A derivation that read only the callee's
 row would see a write of `right` and a write of `left`, find them disjoint
-and form a site, and the site, which evaluates every member's operands
-before any member runs, would store the old value of `right` in `left`
-where the source stores 1. So the views of the first case are read from the
+and form a site. Taking it could read the old value of `right` and store
+it in `left` where the source stores 1. So the views of the first case are read from the
 whole statement: for each node, the own accesses of the construct-table row
 its form selects (`constructTable` and `TableAccess.footprint` of
 `proof/Whitefoot/Constructs.lean`), then the callee's row; a node the
@@ -244,14 +378,10 @@ PAR denied      p.wf:16  pair(store, a let statement)  condition 1: the write of
 
 So the compiler permits more of the candidate than its pair of calls: the
 two `let` statements are a run, and `let right` may overlap the first
-call. PAR-1's members are statements. The model's machine holds in a site
-only entries with arguments (`Control.overlap`, `proof/Whitefoot/Step.lean`),
-so a site derived from a source can hold only call statements, and the first
-case's statements speak of the two choices at the one site of its two
-calls, not of every overlap PAR-1 permits of the program. A statement that
-is no call would have to run in a member's activation against the starter's
-bindings, which is a rewriting of the statement that nothing in the model
-does or proves.
+call. PAR-1's members are statements. The derivation in `SourceSites.lean`
+selects only call statements. The first case's statements cover the two
+choices at the site of its two calls. Overlaps involving a declaration
+remain outside them.
 
 ## What the owner chose
 
@@ -347,8 +477,8 @@ completion of the later member on one schedule.
 | The literal site is the one the judgment derives | `OverlapCaseSites` | proved (`overlapCaseSites_derived`) |
 | A member's views are what its statement reads and writes, its arguments' evaluation and its callee's effect row at its actuals included | the rules of `treeAccesses` over the construct table (`Constructs.lean`); the guards on both programs' views | source reading and run |
 | Two places are compared only by the path judgment of `Places.lean` | `siteSeparate` calls `overlapsR` | source reading |
-| A site's row evaluates every member's arguments before any member runs | the statements compare with the code without a site (finding 1) | run; the general case is #1231 |
-| A callee's body does only what its effect row says | not judged on a source; the walks run the bodies | run; waits for #494 |
+| Each member evaluates its own arguments as in the source | `SourceSiteArguments` in `SourceArguments.lean` | proved for source sites (#1231) |
+| A callee's body does only what its effect row says | the walks run the bodies | run on this case. The general statement `CallRowComposes` in [CallStatements.lean](../../../proof/Whitefoot/CallStatements.lean) is open. |
 | Every execution under an environment that chooses alike at the walked site reaches a machine the walk reaches, or the host's termination of one, the walk's environment naming no termination | `reaches_choice`, `walk_safe_choice` | proved |
 | The case's walks meet that lemma's hypotheses: no row reads an input, no step takes more than one host effect, and a site row reads only the key `([], 0)` | the kernel's walks `overlapCase_walk_inOrder` and `overlapCase_walk_taken` (`proof/Whitefoot/OverlapCaseWalk.lean`), whose test at each machine includes `checkedAt` | proved |
 | An execution the host did not end, but that ended, ran under an environment that does not terminate before the end, and under such an environment every execution of a walk is one | `notTerminates_of_end`, `reaches_lift` (`proof/Whitefoot/WalkTests.lean`), with the walks' test `hostAtEnd`: no host effect before the end, one at the step that ends | proved |
@@ -427,8 +557,10 @@ test. With the site forced onto the control whose calls both write `left`,
 every interleaving ends `endsAlike` that control's own in-order end where
 the site is not taken, and not where it is: some interleaving leaves 3 in
 `left`. The test therefore tells an overlap's result from that of another
-program. Under either choice, the forced site of the control whose later
-call reads `right` is not alike its in-order end (finding 1).
+program. For the later call that reads `right`, the original forced site
+differed from the source under both choices (finding 1). With member rows,
+declining leaves 1 in `left` as in the source. Taking the site admits both
+0 and 1, and the walk checks a race at every final.
 
 The same fixture runs the host's termination under the choice that takes the
 site and a host that terminates after no host effect with status 7: some
@@ -463,18 +595,22 @@ choice key it can read is `([], 0)`, so the two closures cover every
 `WalkClosure.lean` checks the start, the test at every gathered machine
 and membership of every projected successor. `closes_reaches` then gives
 the test at every reachable machine after projection by induction on
-`Reaches`, or, where the host terminated the execution, at the machine it
-terminated. The closures are gathered under environments that name no
-termination: a strand's step under another environment is one under them
-(`stepBy_choice`), the host produces no outcome where no strand reads an
-input, and its termination ends the execution. The test also checks that no
-host effect has taken effect and that the trace is recorded, which the
-comparison of a terminated prefix reads. The kernel checks both closures.
-The native guards in `proof/Fixtures/OverlapStall.lean` count 6 machines in
-order and 14 taking the site. Fuel bounds the gathering alone. The witness for the later
-member uses the original machine. The root initializes the two bindings
-and starts the members, `spin` enters the loop and writes once, then
-`store` writes and returns (`stallSchedule`, `stepsAlong_reaches`).
+`Reaches`. If the host terminated the execution, the test holds at the
+machine just before termination. The closures use environments that name
+no termination. Each strand step under another environment is also a step
+under these environments (`stepBy_choice`). The host produces no outcome
+where no strand reads an input, and its termination ends the execution.
+The comparison of a terminated prefix uses two further facts the test
+checks. No host effect has occurred and the machine records the trace.
+
+The kernel checks both closures. The native guards in
+`proof/Fixtures/OverlapStall.lean` originally counted 6 machines in order
+and 14 taking the site. With the member call and return rows they check
+7 and 52 respectively. Fuel bounds the gathering alone. The witness for
+the later member uses the original machine. The root initializes the two
+bindings and starts the members. The first calls `spin`, enters the loop
+and writes once. The second calls `store`, writes and returns from both
+frames (`stallSchedule`, `stepsAlong_reaches`).
 
 The returning case supplies a control under both choices. The root reaches
 the sum before the execution ends. The closure with `starterHeld` fails
@@ -577,13 +713,17 @@ Two controls, both forced sites the judgment refuses:
 
 - the control whose calls both write `left`: `piecesHold` is false, because
   every final races and none meets the premises;
-- the control whose later call reads `right`: `piecesHold` is **true**. The
-  forced site changes the result from the source's (finding 1), but #918's
-  statements compare one code under its two choices, and both choices
-  evaluate the arguments at the site row alike. No statement of the two
-  trees sees the hoisting; #1231 owns it.
+- the control whose later call reads `right` originally passed `piecesHold`.
+  Both choices read the argument at launch, and comparing them missed the
+  difference from the source (finding 1). With member rows, `piecesHold` is
+  false. The read now races with its sibling's write, so no final satisfies
+  `takenFaithfulB`. The judgment continues to refuse the site.
 
 ### Which statements the case reaches
+
+The walks in this table use environments with no host termination.
+The [host termination checks](#the-hosts-termination-of-the-premises-494)
+also reach finals with incomplete members.
 
 | Tree | Statement | The case reaches it | Decided on the case by |
 | --- | --- | --- | --- |
@@ -613,11 +753,11 @@ Two controls, both forced sites the judgment refuses:
 | `SeparationSound`, `PermittedChoice` | every code with sites from a source, every environment | proved (#1227: `siteCode_separationSound`, `overlapCasePermittedChoice`); a form that reads a view's place reads `sitePlace?`, which `sitePlace_eq_some_iff` proves equal to `siteDenotes`, the bridge part 2's soundness lemmas cross |
 | `Good` (`SafeRuns` and a reached machine) | every environment | proved (#1228: `overlapCaseSafe`) |
 | `NoExhaustion` | an environment whose trusted base reports none, the default | by definition |
-| `Final`, `MembersComplete` at finals | every environment | proved (#1228: `overlapCaseEnds`, `overlapCaseMembersReturn`) for finals with every order open; for finals under any orders and no exhaustion that the host did not terminate, `MembersComplete` and `MembersReturned` proved (#1259: `overlapCaseTakenFinals`, `overlapCaseInOrderFinals`; #494 added the host's termination) |
+| `Final`, `MembersComplete` at finals | executions the host did not terminate | With every order open, `overlapCaseEnds` and `overlapCaseMembersReturn` (#1228) prove status 0 and completion. With any orders and no exhaustion, `overlapCaseTakenFinals` and `overlapCaseInOrderFinals` (#1259) prove the corresponding completion and return clauses. |
 | `OrdersCover` | no final under orders all open: the end is a host effect, which an empty order does not name; finals under `endsIn` | proved under orders that name one host effect and one end (#1259: `overlapCaseOrdersCover`) |
-| `StepsFaithful` (`CoveredIn`, `SitesFaithfulIn`, `RowsStayLocalIn`, `HandlesCountedIn`), `MembersReturned`, `¬ Race` at a final | run at every machine; the kernel walks the forms (`fa87b7208`) | proved under every environment (#1259: `overlapCaseStepsFaithful`, `overlapCaseTakenFaithful`, which reads `¬ Race` from `overlapCaseSafe`) |
+| `StepsFaithful` (`CoveredIn`, `SitesFaithfulIn`, `RowsStayLocalIn`, `HandlesCountedIn`), `¬ Race` | every reached machine | `overlapCaseStepsFaithful` and `overlapCaseSafe` supply these facts to `overlapCaseTakenFaithful`, which also requires `NoExhaustion`, `OrdersCover` and `¬ HostTerminated`. |
 | `ObligationsSound`, `MemberFacts` (`names`, `sites`, `resources`) | run at every machine and every isolated run from a taken member's start | proved under every environment (#1259: `overlapCaseObligationsSound`, `overlapCaseMemberFacts`), with no walk of a member's runs alone |
-| `CellsLawfulIn`, `CellsAccumulate` | no site lists a cell | proved for every `SiteCode` by `siteCode_cellsLawfulIn` and `siteCode_cellsAccumulate` in [SourceRowsProof.lean](../../../proof/Whitefoot/SourceRowsProof.lean). Only `siteMembers` gives an overlap control, and it lists no cells. |
+| `CellsLawfulIn`, `CellsAccumulate` | no site lists a cell | proved for every `SiteCode` by `siteCode_cellsLawfulIn` and `siteCode_cellsAccumulate` in [SourceRowsProof.lean](../../../proof/Whitefoot/SourceRowsProof.lean). Only [`siteRow`](../../../proof/Whitefoot/SourceSites.lean) produces an overlap control. `siteRow_finishes` proves that its cell list is empty. |
 | `StartArgsAreValues` | no row of the case starts a call | proved for every `SiteCode` by `siteCode_startArgsAreValues`, including programs with `spawn`. The starting row checks that each argument is an owned value [WAIT-3]. The proof covers all points and stores, including those outside the walks. |
 | `Rearranged`, `MemberHistory`, `MemberPosition` and the other interface premises | decided above | each is another statement's conclusion; proving it on the case is proving that statement there |
 
@@ -747,6 +887,11 @@ hypotheses.
   choice that overlaps nothing and the one that takes the site, by
   `decide +kernel`, with `premisesAt` and `ordersWithin 0 1 1` at each
   machine, and `ordersWithin 0 0 0` at each machine that has not ended.
+  For the taken site the kernel checks the first four steps through the
+  first member step, then checks the first path's subtree and all remaining
+  subtrees separately. [`walk_of_split_at`](../../../proof/Whitefoot/WalkSplit.lean)
+  joins the proofs. The prefix check requires every path at that depth to
+  be listed, and each subtree gets the rest of the original 20 steps.
 
 ### The host's termination of the premises (#494)
 
