@@ -59,6 +59,18 @@ def problems (z : Int) : List String :=
   unless (problems 9).isEmpty do throw <| IO.userError s!"coverage failed: {problems 9}"
 #guard (problems 2).any (·.startsWith "the fact value")
 
+-- A write and a call's effect at that offset must select the same
+-- machine place, preserving the descriptor and the other element.
+def updated := state.applyAll
+  [.lit "new" (u64V 8) (Whitefoot.Ty.int .u64), .write "a" [.index "i"] (.value "new") "v1"]
+
+#guard (contentValue (evalAll sourceStateSetting witness updated) "v1").any fun w =>
+  w.same (OwnFixture.storage 2 2 0 [some (u64V 7), some (u64V 8)])
+#guard
+  let region : RowRegion := { path := [.index "i"] }
+  region.places sourceStateSetting (contentIndex memo) (Whitefoot.Ty.array .u64 2)
+    (.ref base) (some words) == some [base.below [Layout.slots, 1]]
+
 -- Execute the parsed subscript on the window that place_back returns.
 def readBack : Option Int := do
   let ty := Ty.prelude "Slots" [.int 64 false]
