@@ -18,7 +18,9 @@ private def fnParam (name : String) : Generic :=
 
 private def calleeSite := cat 800 801
 private def rawSite := cat 810 830
-private def nestedSite := cat 826 843
+private def qualifierSite := cat 813 821
+private def outerSite := cat 810 845
+private def nestedSite := cat 823 842
 private def entrySite := cat 312 335
 
 private def ordinaryCall (args : List TyW) : Program :=
@@ -142,7 +144,8 @@ private def qualifiedApplication (written : TyW) (suffix : List TyW)
   let apps : List Generic := binders.map fun b =>
     { name := "Work", kind := "interface", group := some (here "Work"), binders := [b] }
   let w : TyW := .fnArg ⟨.here, ["Work", "run"]⟩ suffix.length 1 :: written ++ suffix.flatten
-  let caller := { unitDecl "caller" apps 780 [callStmt "take" [w] 800] with rawArgSites := [(0, rawSite)] }
+  let caller := { unitDecl "caller" apps 780 [callStmt "take" [w] 800] with rawArgSites := [(0, rawSite)],
+    rawQualifierSites := [(0, qualifierSite)] }
   constructed [work, takeDecl, .decl caller, mainWith []]
 
 private def nestedActual (mismatch : Bool) : Program :=
@@ -153,7 +156,7 @@ private def nestedActual (mismatch : Bool) : Program :=
   let wrapper := unitGeneric "wrapper" [{ fnParam "callback" with fnSig := some (if mismatch then valueSig else unitSig) }] 140
   let w : TyW := [.fnArg (here "wrapper") 1, .fnArg ⟨.here, ["Work", "run"]⟩ 0 1] ++ tyN "T"
   let caller := { unitDecl "caller" [intro] 780 [callStmt "take" [w] 800]
-    with rawArgSites := [(0, rawSite), (1, nestedSite)] }
+    with rawArgSites := [(0, outerSite), (1, nestedSite)] }
   constructed [work, takeDecl, wrapper, .decl caller, mainWith []]
 
 private def parameterizedReceiver (receiver : String) : Program :=
@@ -228,7 +231,7 @@ private def examples : List (String × Program × Expected) :=
    ("fn Work<T>::run::<u8>", qualifiedApplication (tyN "T") u8Args,
     .reject .semantic "FN-3" 9 rawSite ["Work<T>::run", "u8"]),
    ("fn Work<u8>::run", qualifiedApplication (tyP "u8") [] ["T"],
-    .reject .semantic "FN-3" 3 rawSite ["Work<u8>", "the application names no introduction in scope"]),
+    .reject .semantic "FN-3" 3 qualifierSite ["Work<u8>", "the application names no introduction in scope"]),
    ("matching nested formal", nestedActual false, .accept),
    ("mismatching nested formal", nestedActual true,
     .reject .semantic "FN-4" 1 nestedSite ["Work<T>::run", "parameter 0"]),

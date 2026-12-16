@@ -715,9 +715,13 @@ def formalSig (cx : TCtx) (g : Generic) : CallSig :=
       row := s.row }
   | none => { params := [], results := [] }
 
+def qualifierSpelling (q : Modules.Path) (qualifier : List String) : String :=
+  let group : Modules.Path := { q with comps := q.comps.dropLast }
+  if qualifier.isEmpty then group.text else s!"{group.text}<{", ".intercalate qualifier}>"
+
 def qualifiedCalleeSpelling (q : Modules.Path) (qualifier : List String) : String :=
   if qualifier.isEmpty then q.text
-  else s!"{({ q with comps := q.comps.dropLast } : Modules.Path).text}<{", ".intercalate qualifier}>::{q.comps.getLast?.getD ""}"
+  else s!"{qualifierSpelling q qualifier}::{q.comps.getLast?.getD ""}"
 
 /-- Render the original argument before expansion. In the reverse walk
 the stack holds the already rendered children in source order. -/

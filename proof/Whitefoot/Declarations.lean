@@ -169,6 +169,13 @@ def fnArgUse (q : Modules.Path) (pt : Point) (site : Site) : NameUse :=
   { path := q, domain := .lexical, admits := [.function, .fnParam], role := "function argument", rule := "FN-3",
     cond := 1, point := pt, site }
 
+/-- Member names are selected from their group's table. Resolve the group
+in the nominal domain and ordinary functions in the callable domain. -/
+def fnArgNameUse (q : Modules.Path) (pt : Point) (site : Site) : NameUse :=
+  match q.memberQualifier? with
+  | some group => groupUse group pt site
+  | none => fnArgUse q pt site
+
 /-- What a name written in an argument list names when it names a group: a
 binding, or an interface whose application forwards an introduction. -/
 inductive GroupTarget where
@@ -650,11 +657,13 @@ inductive FnArgTarget where
   | formal (position : Nat)
   | member (r : DeclRef) (binding : DeclView) (ordinal : Nat)
 
-/-- A binding's interface, looked up where the binding declares it. -/
+/-- The interface of a binding with a complete application and member table,
+read where the binding declares it. -/
 def bindingInterface (sc : NameScope) (r : DeclRef) (b : DeclView) : Option DeclView := do
   let src ← scopeOf sc r b
   let (q, _) ← b.bindsTo
   let some (.iface _ i) := groupTarget src none (b.sitesAt 0 0 b.site).argument q | none
+  let .ok _ := (bindingItems (declCount sc.p + 1) sc r b).run [] | none
   return i
 
 def ordinaryFnArgTarget (sc : NameScope) (q : Modules.Path) (pt : Point) (site : Site) :
@@ -671,7 +680,12 @@ def ordinaryFnArgTarget (sc : NameScope) (q : Modules.Path) (pt : Point) (site :
 
 /-- Only a multi-component callable can have a qualifier. -/
 def fnArgGroup (sc : NameScope) (q : Modules.Path) (pt : Point) (site : Site) : Option GroupTarget :=
-  if q.comps.length < 2 then none else groupTarget sc pt site { q with comps := q.comps.dropLast }
+  q.memberQualifier?.bind (groupTarget sc pt site)
+
+def fnArgIntroduction (sc : NameScope) (r : DeclRef) (qualifier : List TyW) : Option (Nat × Generic) :=
+  if qualifier.isEmpty then
+    match introductions sc r with | [g] => some g | _ => none
+  else introductionOf sc r qualifier
 
 /-- Split a member path only where the prefix names a group. A module
 qualified ordinary function continues through the ordinary lookup. -/
@@ -683,17 +697,12 @@ def fnArgTarget (sc : NameScope) (q : Modules.Path) (pt : Point) (site : Site)
   | some (.binding r b) =>
     match if qualifier.isEmpty then bindingInterface sc r b else none with
     | some i =>
-      if b.entries.map (·.member) == i.members.map (·.name) then
-        match i.members.findIdx? (·.name == name) with
-        | some j => .ok (.member r b j)
-        | none => .error .qualified
-      else .error .qualified
+      match i.members.findIdx? (·.name == name) with
+      | some j => .ok (.member r b j)
+      | none => .error .qualified
     | none => .error .qualified
   | some (.iface r i) =>
-    let intro := if qualifier.isEmpty then
-      match introductions sc r with | [g] => some g | _ => none
-      else introductionOf sc r qualifier
-    match intro, i.members.findIdx? (·.name == name) with
+    match fnArgIntroduction sc r qualifier, i.members.findIdx? (·.name == name) with
     | some (gi, _), some j =>
       match (fnBinders sc).findIdx? (· == s!"#{gi}.{j} {name}") with
       | some k => .ok (.formal k)
@@ -728,16 +737,14 @@ theorem fnArgTarget_origin {sc : NameScope} {q : Modules.Path} {pt : Point} {sit
     cases hi : bindingInterface sc r b with
     | none => simp [hi] at h
     | some i =>
-      by_cases table : (b.entries.map (·.member) == i.members.map (·.name)) = true
-      · cases hm : i.members.findIdx? (·.name == q.comps.getLast?.getD "") with
-        | none => simp [hi, table, hm] at h
-        | some j =>
-          simp only [hi, table, ↓reduceIte, hm, Except.ok.injEq] at h
-          subst target
-          exact hg
-      · simp [hi, table] at h
+      cases hm : i.members.findIdx? (·.name == q.comps.getLast?.getD "") with
+      | none => simp [hi, hm] at h
+      | some j =>
+        simp only [hi, hm, Except.ok.injEq] at h
+        subst target
+        exact hg
   · rename_i r i _
-    generalize (match introductions sc r with | [g] => some g | _ => none) = intro at h
+    generalize fnArgIntroduction sc r [] = intro at h
     cases intro with
     | none => simp at h
     | some intro =>
@@ -768,8 +775,11 @@ theorem fnArgTarget_member_prefix {sc : NameScope} {q : Modules.Path} {pt : Poin
     ¬ q.comps.length < 2 ∧ groupTarget sc pt site { q with comps := q.comps.dropLast } = some (.binding r b) := by
   have hg : fnArgGroup sc q pt site = some (.binding r b) := fnArgTarget_origin h
   by_cases short : q.comps.length < 2
-  · simp [fnArgGroup, short] at hg
-  · exact ⟨short, by simpa [fnArgGroup, short] using hg⟩
+  · simp [fnArgGroup, Modules.Path.memberQualifier?, short] at hg
+  · refine ⟨short, ?_⟩
+    by_cases kind : q.comps.dropLast.getLast?.any Modules.isTypeId = true
+    · simpa [fnArgGroup, Modules.Path.memberQualifier?, short, kind] using hg
+    · simp [fnArgGroup, Modules.Path.memberQualifier?, short, kind] at hg
 
 theorem fnArgTarget_ordinary_ref {sc : NameScope} {q : Modules.Path} {pt : Point} {site : Site}
     {target : FnArgTarget} {r : DeclRef} (h : fnArgTarget sc q pt site = .ok target)

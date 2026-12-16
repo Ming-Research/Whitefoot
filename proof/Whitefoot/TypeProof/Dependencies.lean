@@ -93,22 +93,22 @@ def Cites (faults : List Staged) (s : Site) (rule : String) (k : Nat) : Prop :=
 
 /-- The argument's own prefix determines its arity. A sibling in the
 surrounding type or call cannot supply a missing argument. -/
-def RawFunction (sc : NameScope) (pt : Point) (s : Site) (q : Modules.Path)
+def RawFunction (sc : NameScope) (pt : Point) (s qualifierSite : Site) (q : Modules.Path)
     (qualifier items : List Modules.TyW) : Prop :=
-  ∃ k a rest tail, (pt, s, q, k, a, rest) ∈ rawTokens sc.d ∧
+  ∃ ordinal k a rest tail, (rawTokens sc.d)[ordinal]? = some (pt, s, q, k, a, rest) ∧
+    qualifierSite = (sc.d.rawQualifierSites.lookup ordinal).getD s ∧
     fnArgumentItems k a rest = some (qualifier, items, tail)
 
 /-- FN-3 condition 6 concerns a generic actual's complete list. Condition 9
 reads the written items of a callable with no further parameters, before
 group expansion. Both name the raw argument's own site. -/
 def RawChecks (sc : NameScope) (errors : List Staged) : Prop :=
-  ∀ pt s q qualifier items, RawFunction sc pt s q qualifier items →
-    let use := fnArgUse q pt s
+  ∀ pt s qualifierSite q qualifier items, RawFunction sc pt s qualifierSite q qualifier items →
     let partialArg := ∃ payload, (Modules.Stage.semantic, condRej "FN-3" 6 s (q.text :: payload)) ∈ errors
     match fnArgTarget sc q pt s qualifier with
     | .error miss =>
       if q.single?.isSome && sc.l3.opNames.contains ((q.comps.getLast?).getD "") then partialArg
-      else ∀ r ∈ (missRejection use miss).toList, (Modules.Stage.resolution, r) ∈ errors
+      else ∀ r ∈ fnArgNameFaults sc q pt s qualifierSite qualifier miss, r ∈ errors
     | .ok target =>
       (target.takesArguments sc = false → items ≠ [] →
         (Modules.Stage.semantic, condRej "FN-3" 9 s
@@ -147,7 +147,7 @@ def BindingEntries (sc : NameScope) (errors : List Staged) : Prop :=
   (∀ e ∈ sc.d.entries,
     match fnArgTarget sc e.fn none e.site e.qualifier with
     | .error miss =>
-      ∀ r ∈ (missRejection (fnArgUse e.fn none e.site) miss).toList, (Modules.Stage.resolution, r) ∈ errors
+      ∀ r ∈ fnArgNameFaults sc e.fn none e.site (e.qualifierSite.getD e.site) e.qualifier miss, r ∈ errors
     | .ok target =>
       (target.takesArguments sc = false → e.targs ≠ [] →
         (Modules.Stage.semantic, condRej "FN-3" 9 e.site

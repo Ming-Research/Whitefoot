@@ -330,8 +330,9 @@ def moduleDecls (p : Program) (m : ModId) : List (FileId × DeclView) :=
 /-- FN-3 checks each raw function token at its own position, even
 inside a constructor argument. FN-4 checks the call's refinement. -/
 def rawArgsOf (sc : NameScope) (d : DeclView) : List Staged :=
-  ((L3.rawTokens d).flatMap fun (pt, site, q, k, a, rest) =>
-    rawArgFaults sc pt site q k a rest) ++
+  ((indexed (L3.rawTokens d)).flatMap fun (ordinal, pt, site, q, k, a, rest) =>
+    rawArgFaults sc pt site q k a rest (d.rawQualifierSites.lookup ordinal) ++
+    nestedArgRefinement sc pt ordinal site q k a rest) ++
   d.writtenCalls.flatMap fun (i, c) => rawArgRefinement sc i c
 
 /-- A nested signature locates each rejected form in the written token

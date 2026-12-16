@@ -551,6 +551,22 @@ def extraFnArgs (sc : NameScope) (site : Site) (spelling : String) (target : FnA
     some (condRej "FN-3" 9 site (spelling :: items.map argumentSpelling))
   else none
 
+/-- A written interface qualifier names an in-scope introduction [FN-3].
+An ordinary lookup failure still belongs to the name that failed to resolve. -/
+def fnArgNameFaults (sc : NameScope) (q : Modules.Path) (pt : Point) (site qualifierSite : Site)
+    (qualifier : List TyW) (miss : Miss) : List Staged :=
+  let use := fnArgNameUse q pt (if qualifier.isEmpty then site else qualifierSite)
+  match fnArgGroup sc q pt site with
+  | some (.iface r _) =>
+    if !qualifier.isEmpty && (fnArgIntroduction sc r qualifier).isNone then
+      [(.semantic, condRej "FN-3" 3 qualifierSite
+        [qualifierSpelling q (qualifier.map argumentSpelling), "the application names no introduction in scope"])]
+    else []
+  | some (.binding ..) => []
+  | none =>
+    let miss := match lookup sc use with | .error found => found | _ => miss
+    ((missRejection use miss).map fun r => (Modules.Stage.resolution, r)).toList
+
 /-- Resolve each selected function independently of the binding's
 header and member table. Its instantiation is checked at the entry
 even when the member signature never mentions its parameters. Written
@@ -558,7 +574,7 @@ argument lookups are judged at their own occurrences. -/
 def entryArgumentFaults (sc : NameScope) (e : Modules.BindEntry) : List Staged :=
   let use := fnArgUse e.fn none e.site
   match fnArgTarget sc e.fn none e.site e.qualifier with
-  | .error miss => ((missRejection use miss).map fun r => (Modules.Stage.resolution, r)).toList
+  | .error miss => fnArgNameFaults sc e.fn none e.site (e.qualifierSite.getD e.site) e.qualifier miss
   | .ok target =>
     let spelling := qualifiedCalleeSpelling e.fn (e.qualifier.map argumentSpelling)
     if let some r := extraFnArgs sc e.site spelling target e.targs then
@@ -583,7 +599,8 @@ condition 1. The exchange's written type argument takes an exchange
 operand's place, judged at the complete written argument [TYPE-9]. In a
 binding, lookup failures inside the argument list are reported at their
 written occurrences. -/
-def rawArgFaults (sc : NameScope) (pt : Point) (site : Site) (q : Modules.Path) (k a : Nat) (targs : TyW) :
+def rawArgFaults (sc : NameScope) (pt : Point) (site : Site) (q : Modules.Path) (k a : Nat) (targs : TyW)
+    (qualifierSite : Option Site := none) :
     List Staged :=
   let use := fnArgUse q pt site
   let (qualifier, items, _) := (fnArgumentItems k a targs).getD ([], [], [])
@@ -604,7 +621,7 @@ def rawArgFaults (sc : NameScope) (pt : Point) (site : Site) (q : Modules.Path) 
   | .error miss =>
     if q.single?.isSome && sc.l3.opNames.contains ((q.comps.getLast?).getD "") then
       [(Modules.Stage.semantic, condRej "FN-3" 6 site [q.text, "an operation"])]
-    else ((missRejection use miss).map fun r => (Modules.Stage.resolution, r)).toList
+    else fnArgNameFaults sc q pt site (qualifierSite.getD site) qualifier miss
   | .ok target =>
     if let some r := extraFnArgs sc site spelling target items then [(.semantic, r)]
     else match target with
@@ -740,56 +757,83 @@ def entryFaults (sc : NameScope) (d : DeclView) : List Staged :=
       | _, _ => []
     | _ => []
 
-/-- A call's written items with the site of each item before expansion.
-The raw token order supplies a fallback for records that only give
-`rawArgSites`. A group can contribute several positions at one site. -/
-private def callArgumentSites (d : DeclView) (i : Nat) (c : CallW) : List (TyW × Site) :=
-  let pt := some i
-  let root := d.constRoots.findIdx? (· == appRoot pt c.site (fun n => WTok.fnArg c.callee n) c.targs)
-  let before := (L3.rawItems d).takeWhile fun (p, _, site) => p != pt || site != c.site
-  let rawCount (w : TyW) := (w.filter fun | .fnArg .. => true | _ => false).length
-  let prior := (before.map (fun (_, w, _) => rawCount w)).sum + (c.bare.map rawCount).sum
-  let (_, _, reversed) := c.targs.foldl (init := (1, prior, [])) fun (token, ordinal, sites) w =>
-    let raw := (d.rawArgSites.lookup ordinal).getD c.site
+private def rawCount (w : TyW) : Nat :=
+  (w.filter fun | .fnArg .. => true | _ => false).length
+
+/-- A group can contribute several positions at one written site. A raw
+function actual's children start after its head and qualifier. -/
+private def locatedArguments (d : DeclView) (parent : Site) (root : Option Nat)
+    (token ordinal : Nat) (items : List TyW) : List (TyW × Site) :=
+  let (_, _, reversed) := items.foldl (init := (token, ordinal, [])) fun (token, ordinal, sites) w =>
+    let raw := (d.rawArgSites.lookup ordinal).getD parent
     let site := match root with
       | some r => (d.sitesAt r token raw).argument
       | none => raw
     (token + w.length, ordinal + rawCount w, (w, site) :: sites)
   reversed.reverse
 
-/-- Each raw function argument a call writes against the callee's function
-parameter at its position, both lists expanded by FN-3. A call whose lists
-disagree in kind is FN-2's condition 1, judged by typing. -/
-def rawArgRefinement (sc : NameScope) (i : Nat) (c : CallW) : List Staged :=
-  if !c.targs.any (fun | .fnArg .. :: _ => true | _ => false) then [] else
+private def callArgumentSites (d : DeclView) (i : Nat) (c : CallW) : List (TyW × Site) :=
+  let pt := some i
+  let root := d.constRoots.findIdx? (· == appRoot pt c.site (fun n => WTok.fnArg c.callee n) c.targs)
+  let before := (L3.rawItems d).takeWhile fun (p, _, site) => p != pt || site != c.site
+  let prior := (before.map (fun (_, w, _) => rawCount w)).sum + (c.bare.map rawCount).sum
+  locatedArguments d c.site root 1 prior c.targs
+
+/-- Apply FN-4 to the actuals written in one complete generic application.
+A separate invocation checks each nested function's own application. -/
+def refineArguments (sc csc : NameScope) (pt : Point) (written : List (TyW × Site)) : List Staged :=
+  if !written.any (fun (w, _) => match w with | .fnArg .. :: _ => true | _ => false) then [] else
   let read : StateM BindingMemo (Option (List (XArg × Site × TyW) × BindingMemo)) := do
     let depth := declCount sc.p + 1
-    let items ← (callArgumentSites sc.d i c).mapM fun (w, site) => do
-      let expanded ← expandItemAt depth sc (some i) site w
+    let items ← written.mapM fun (w, site) => do
+      let expanded ← expandItemAt depth sc pt site w
       return expanded.toOption.map fun args => args.map fun x => (x, site, w)
     let memo ← get
     return (items.mapM id).map fun xs => (xs.flatten, memo)
+  match read.run' [] with
+  | some (expanded, memo) =>
+    let ps := expandParams csc csc.d.header.generics
+    let xs := expanded.map Prod.fst
+    if !kindsAgree ps xs then []
+    else
+      let functions := (ps.zip expanded).filterMap fun
+        | (.fn .., actual) => some actual
+        | _ => none
+      (indexed functions).filterMap fun (k, t, site, w) => do
+        let .fnArg q n a :: rest := w | none
+        let (qualifier, _, _) ← fnArgumentItems n a rest
+        let formal ← fnFormalSignature csc k xs
+        let read := resolveFnsAt (declCount sc.p + 1) sc pt site (w.length + 1) [t]
+        let some [actual] := read.run' memo | none
+        let spelling := qualifiedCalleeSpelling q (qualifier.map argumentSpelling)
+        (refineActual sc site spelling formal actual).map fun r => (Modules.Stage.semantic, r)
+  | none => []
+
+/-- Function-kind arguments written in a direct ordinary call. -/
+def rawArgRefinement (sc : NameScope) (i : Nat) (c : CallW) : List Staged :=
   match lookup sc { path := c.callee, domain := .lexical, admits := [.function], role := "callee name",
                     point := some i, site := c.site } with
   | .ok (.target (.decl r cd) _) =>
-    match scopeOf sc r cd, read.run' [] with
-    | some csc, some (expanded, memo) =>
-      let ps := expandParams csc cd.header.generics
-      let xs := expanded.map Prod.fst
-      if !kindsAgree ps xs then []
-      else
-        let functions := (ps.zip expanded).filterMap fun
-          | (.fn .., actual) => some actual
-          | _ => none
-        (indexed functions).filterMap fun (k, t, site, w) => do
-          let .fnArg q n a :: rest := w | none
-          let (qualifier, _, _) ← fnArgumentItems n a rest
-          let formal ← fnFormalSignature csc k xs
-          let read := resolveFnsAt (declCount sc.p + 1) sc (some i) site (w.length + 1) [t]
-          let some [actual] := read.run' memo | none
-          let spelling := qualifiedCalleeSpelling q (qualifier.map argumentSpelling)
-          (refineActual sc site spelling formal actual).map fun r => (Modules.Stage.semantic, r)
-    | _, _ => []
+    match scopeOf sc r cd with
+    | some csc => refineArguments sc csc (some i) (callArgumentSites sc.d i c)
+    | none => []
+  | _ => []
+
+/-- A raw function actual with its own generic arguments is another
+receiving application. Its children's raw spans follow the qualifier. -/
+def nestedArgRefinement (sc : NameScope) (pt : Point) (ordinal : Nat) (site : Site)
+    (q : Modules.Path) (k a : Nat) (rest : TyW) : List Staged :=
+  if k == 0 then [] else
+  match fnArgumentItems k a rest with
+  | some (qualifier, items, _) =>
+    match fnArgTarget sc q pt site qualifier with
+    | .ok (.source r d) =>
+      match scopeOf sc r d with
+      | some csc =>
+        let first := ordinal + 1 + rawCount qualifier.flatten
+        refineArguments sc csc pt (locatedArguments sc.d site none 0 first items)
+      | none => []
+    | _ => []
   | _ => []
 
 /-! ## FN-6: finite instantiation -/

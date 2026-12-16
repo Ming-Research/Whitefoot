@@ -441,7 +441,7 @@ theorem forwardedEq (i : Nat) (g : Generic) :
 
 private theorem bindingInterfaceEq (r : DeclRef) (b : DeclView) :
     bindingInterface (inScope es sc) r b = bindingInterface sc r b := by
-  simp only [bindingInterface, scopeOfEq]
+  simp only [bindingInterface, scopeOfEq, scProgram, bindingItemsEq]
   cases scopeOf sc r b with
   | none => rfl
   | some src =>
@@ -449,7 +449,10 @@ private theorem bindingInterfaceEq (r : DeclRef) (b : DeclView) :
 
 theorem fnArgTargetEq (q : Modules.Path) (pt : Point) (site : Site) (qualifier : List TyW) :
     fnArgTarget (inScope es sc) q pt site qualifier = fnArgTarget sc q pt site qualifier := by
-  simp only [fnArgTarget, fnArgGroup, groupTargetEq, bindingInterfaceEq, introductionsEq,
+  have group : fnArgGroup (inScope es sc) q pt site = fnArgGroup sc q pt site := by
+    unfold fnArgGroup
+    cases q.memberQualifier? <;> simp [groupTargetEq]
+  simp only [fnArgTarget, group, bindingInterfaceEq, fnArgIntroduction, introductionsEq,
     introductionOfEq, bindersEq, ordinaryFnArgTarget, lookupEq]
 
 theorem takesArgumentsEq (target : FnArgTarget) :

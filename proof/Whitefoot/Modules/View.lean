@@ -447,6 +447,7 @@ structure BindEntry where
   targs : List TyW := []
   site : Site
   qualifier : List TyW := []
+  qualifierSite : Option Site := none
   deriving Repr, BEq, DecidableEq, Inhabited
 
 /-- A member of an interface: its name, its signature and its site. -/
@@ -627,6 +628,9 @@ structure DeclView where
   application and initializer constructors in that order. A token
   sharing its item's site omits it. -/
   rawArgSites : List (Nat × Site) := []
+  /-- The application in a raw function argument's member qualifier,
+  indexed by the same raw token ordinal as `rawArgSites`. -/
+  rawQualifierSites : List (Nat × Site) := []
   /-- Written application or type number in `constRoots`, then token
   offset in prefix order. A separately stored application head occupies
   offset zero. Only spans equal to the enclosing span may be omitted. -/
@@ -690,6 +694,13 @@ def isTypeId (s : String) : Bool :=
   match s.toList.head? with
   | some c => c.isUpper
   | none => false
+
+/-- GRAM-5 writes a member after the TYPEID of its group. A module path
+ending in an ordinary function has no such qualifier. -/
+def Path.memberQualifier? (q : Path) : Option Path :=
+  if q.comps.length < 2 then none
+  else if q.comps.dropLast.getLast?.any isTypeId then some { q with comps := q.comps.dropLast }
+  else none
 
 /-- The sort and domain of a group introduction's binder. The binder is
 written for one header parameter of the interface: a type binder for a type
