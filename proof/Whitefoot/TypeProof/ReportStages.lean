@@ -189,7 +189,7 @@ private theorem const2Stage (inv : Inventory) (cp : ConstProgram)
     {rule st site payload repair} (h : judgeConst2 inv cp = .reject rule st site payload repair) :
     st = .resolution ∨ st = .semantic := by
   simp only [judgeConst2] at h
-  repeat' first | (cases h; first | exact .inl rfl | exact .inr rfl) | split at h
+  repeat' first | contradiction | (cases h; first | exact .inl rfl | exact .inr rfl) | split at h
 
 theorem moduleStages (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) :
     Stages (moduleStaged pr l3 p m) := by

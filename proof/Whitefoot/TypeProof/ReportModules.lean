@@ -238,17 +238,21 @@ private theorem collision (pr : Modules.Params) (p : Modules.Program) (n : ModId
     (earlier : List AliasView) (a : AliasView) (t : Modules.Target) :
     Modules.aliasCollision pr p.untyped n f earlier a (eraseTarget t) =
       Modules.aliasCollision pr p n f earlier a t := by
-  have old (b : AliasView) :
-      (match Modules.aliasTarget p.untyped n f b with
-       | .target t' => Modules.overlaps t.domains t'.domains
-       | _ => true) =
-      (match Modules.aliasTarget p n f b with
-       | .target t' => Modules.overlaps t.domains t'.domains
-       | _ => true) := by
+  let repeats (q : Modules.Program) (b : AliasView) :=
+    b.name == a.name &&
+      match Modules.aliasTarget q n f b with
+      | .target t' => Modules.overlaps t.domains t'.domains
+      | _ => true
+  have old : repeats p.untyped = repeats p := by
+    funext b
+    unfold repeats
     rw [target]
     cases Modules.aliasTarget p n f b <;> simp only [eraseAlias, domains]
-  simp only [Modules.aliasCollision, domains, old, inventory, List.any_map, view, locals,
+  simp only [Modules.aliasCollision, domains, inventory, List.any_map, view, locals,
     Function.comp_def, DeclView.untyped]
+  change (if earlier.any (repeats p.untyped) then _ else _) =
+    (if earlier.any (repeats p) then _ else _)
+  rw [old]
   <;> rfl
 
 theorem mod4 (pr : Modules.Params) (clean : Modules.mod4 pr q m = []) :
@@ -258,7 +262,8 @@ theorem mod4 (pr : Modules.Params) (clean : Modules.mod4 pr q m = []) :
   intro f hf ia hi
   specialize clean f hf ia hi
   rw [target]
-  cases Modules.aliasTarget q m f ia.2 <;> simp only [eraseAlias, collision] at clean ⊢ <;> assumption
+  cases eq : Modules.aliasTarget q m f ia.2 <;>
+    simp only [eq, eraseAlias, collision] at clean ⊢ <;> assumption
 
 private theorem aliasModule (p : Modules.Program) (n : ModId) (f : FileId) (name : String) :
     Modules.aliasModule p.untyped n f name = Modules.aliasModule p n f name := by
@@ -298,7 +303,7 @@ theorem mod5 (clean : Modules.mod5 q m = []) : Modules.mod5 q.untyped m = [] := 
   · intro a h
     specialize ha a h
     rw [target]
-    cases Modules.aliasTarget q m f a <;> simp only [eraseAlias] at ha ⊢ <;> assumption
+    cases eq : Modules.aliasTarget q m f a <;> simp only [eq, eraseAlias] at ha ⊢ <;> assumption
   · intro u h
     obtain ⟨mem, keep⟩ := List.mem_filter.mp h
     specialize hu u mem
@@ -311,6 +316,8 @@ theorem mod10 (clean : Modules.mod10StdPrefix q m = []) : Modules.mod10StdPrefix
   change (if m.pkg != q.stdRoot then _ else _) = _
   split
   · rfl
+  rename_i lib
+  rw [if_neg lib] at clean
   simp only [records, List.flatMap_eq_nil_iff, List.map_eq_nil_iff, List.filter_eq_nil_iff] at clean ⊢
   intro f hf a ha
   exact clean f hf a (paths q f ha)
