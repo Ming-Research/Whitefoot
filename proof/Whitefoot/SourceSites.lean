@@ -448,8 +448,8 @@ def siteMember (prm : Params) (src : Source) (s : Site) (f : SourceFn)
         .ok (s.entry caller p, memberBindings caller pi)
       else .error "a member that is no call of a function of the source"
 
-/-- Launch the statements in source order. The starter continues at
-the final statement's normal successor. -/
+/-- Launch the statements in source order. The starter takes the final
+statement's normal edge once all members have completed. -/
 def siteRow (prm : Params) (src : Source) (s : Site) (act : ActId) : Row SourcePt :=
   match src.fn? s.fn with
   | none => .outside "no function of the site"
@@ -457,17 +457,26 @@ def siteRow (prm : Params) (src : Source) (s : Site) (act : ActId) : Row SourceP
     match s.positions.mapM (siteMember prm src s f act) with
     | .error why => .outside why
     | .ok ms =>
-      match s.positions.getLast?.bind (followingWith f.body) with
+      match s.positions.getLast?.bind (fun p => (followingWith f.body p).map (p, ·)) with
       | none => .outside whyNormalExit
-      | some ((pos, phase), _) => .finish (.overlap ms [] { fn := s.fn, pos, phase })
+      | some (last, target) =>
+        let next := stmtContinuation posInfo f last target
+        .finish (.overlap ms [] { fn := s.fn, pos := next.1.1, phase := next.1.2 })
 
-/-- Redirect only the statement's existing successor. Its call still
-enters the ordinary callee and uses the ordinary argument evaluator. -/
-def memberLookup (pt : SourcePt) (f : SourceFn) (pos : SPos) : Option PosInfo :=
-  (posInfo f pos).map fun i =>
-    if pt.fn == f.name && pt.pos == pos then
-      { i with next := i.next.map fun _ => ((pos, memberReturnPhase), []) }
-    else i
+/-- Evaluate a member's call in the saved caller's activation. Its
+continuation returns from the member and leaves the source edge to the
+starter. -/
+def memberCallRow (prm : Params) (src : Source) (pt : SourcePt) (caller : ActId) : Row SourcePt :=
+  match (src.fn? pt.fn).bind (fun f => posInfo f pt.pos) with
+  | none => .outside whyNormalExit
+  | some pi =>
+    if pi.stmt.prod == "expr_stmt" then
+      match pi.stmt.kids.head?.bind (fun call => callOf prm src (.node "expr" [call])) with
+      | some (g, args) =>
+        let resume := pi.next.map fun _ => { fn := pt.fn, pos := pt.pos, phase := memberReturnPhase }
+        callRow (fun q _ => q) prm src caller pi.scope pi.fuel g args none resume
+      | none => .outside "a member with no call of a function of the source"
+    else .outside "a member that is no expression statement"
 
 /-- A source's code, `base`, with runs of its statements made overlap
 sites. -/
@@ -491,8 +500,7 @@ def SiteCode.rowAt (c : SiteCode) (pt : SourcePt) (act : ActId) : Row SourcePt :
   | none => sourceRowOf c.base.params c.base.source posInfo pt act
   | some s =>
     match pt.caller with
-    | some caller =>
-      sourceRowOf c.base.params c.base.source (memberLookup pt) { pt with caller := none } caller
+    | some caller => memberCallRow c.base.params c.base.source pt caller
     | none =>
       if pt.phase == memberReturnPhase then .finish (.ret [])
       else siteRow c.base.params c.base.source s act

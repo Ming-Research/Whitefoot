@@ -1213,11 +1213,11 @@ def target := stdP ["x", "f"]
 def x : ModId := ⟨stdDir, ["x"]⟩
 def expected : List ModId := [⟨[], []⟩, ⟨stdDir, ["base"]⟩, x]
 
-def bundle (items : List ItemView) (child := false) : Program :=
+def bundle (items : List ItemView) (child := false) (header : Sig := {}) : Program :=
   let rows := [(["base"], []), (["unused"], []), (["x"], [["base"]])] ++
     (if child then [(["x", "f"], [])] else [])
   let f : FileId := (stdDir ++ ["x"], "module.wfm")
-  let decl : DeclView := { kind := .func, name := "f", isPublic := true, doc := true, site := ⟨f, 0, 10⟩ }
+  let decl : DeclView := { kind := .func, name := "f", isPublic := true, doc := true, header, site := ⟨f, 0, 10⟩ }
   { stdRowsBundle rows with records := [(stdBundleFile, { items }), (f, { items := [.decl decl] })] }
 
 def body (c : CallW) : ItemView := .decl (mainView [stmt (.call c) site] site {})
@@ -1235,6 +1235,22 @@ def direct := bundle [body (callW target site)]
 def actual := bundle [body (callW (here "apply") site [] [[.fnArg target 0]])]
 #guard unitModulesOf (boundUnit actual) == expected
 #guard unitModulesOf (boundUnit (actual.typed fixtureParams l3Fixture)) == expected
+
+/-- Only the inner actual in `apply::<fn apply::<fn std::x::f>>()` names
+the library. The written path selects x, and each instance of apply calls
+its own actual. -/
+def nestedActual : Program :=
+  let applyFn := fnView "apply" { u8Sig with generics := [workFormal] }
+    [stmt (.ret [.call (callW (here "work") site)]) site] site
+  let call := callW (here "apply") site [] [[.fnArg (here "apply") 1, .fnArg target 0]]
+  bundle [.decl applyFn, .decl (mainView [stmt (.ret [.call call]) site] site u8Sig)] (header := u8Sig)
+
+#guard unitModulesOf (boundUnit nestedActual) == expected
+#guard unitModulesOf (boundUnit (nestedActual.typed fixtureParams l3Fixture)) == expected
+#guard (closure fixtureParams probeFuel (nestedActual.typed fixtureParams l3Fixture)
+    (.decl rootMod "main")).map (fun v => v.1.fn) ==
+  [.decl rootMod "main", .decl rootMod "apply", .decl rootMod "apply", .decl x "f"]
+
 def chosen : DeclView :=
   { kind := .binding, name := "Chosen", site, bindsTo := some (here "Callback", []),
     entries := [{ member := "run", fn := target, site }] }
@@ -1370,7 +1386,7 @@ def passedFn := inLibrary { items := [.decl
     rawArgSites := [(0, atX 45)] }] }
 #guard prefixSites passedFn == [atX 45]
 #guard ((passedFn.typed fixtureParams l3Fixture).view x.interfaceFile).decls.flatMap (·.calls) ==
-  [{ callee := .func (here "apply") [] [.path target []], site := atX 40 }]
+  [{ callee := .func (here "apply") [] [.ref (.decl x "f") [] []], site := atX 40 }]
 #guard prefixSites (passedFn.typed fixtureParams l3Fixture) == [atX 45]
 def nestedTy := inLibrary { items := [.decl
   { kind := .constDecl, name := "k", site := atX 10,
