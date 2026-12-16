@@ -211,7 +211,7 @@ private def withHolder : Program :=
   let r := withHolder.view constructedFile
   r.decls.all fun d => SourceRecord.shape d && SourceRecord.paths constructedFile r d
 
-private def holder := DeclId.program bundleModule "Holder"
+private def holderId := DeclId.program bundleModule "Holder"
 
 #guard match definitionOf withHolder g with
   | some (m, f, d) =>
@@ -221,7 +221,7 @@ private def holder := DeclId.program bundleModule "Holder"
     | [(i, c)] =>
       match (Id.run ((Kernel.resolveCallee cx (some i) c).run {})).1 with
       | some (.construct id none) =>
-        id == holder && c.site == cat 205 215 && c.bare == [[.fnArg (here "work") 0]] &&
+        id == holderId && c.site == cat 205 215 && c.bare == [[.fnArg (here "work") 0]] &&
           fnBinders sc == ["work"] &&
           ["a", "b"].all fun n => fullArgument sc [] (.nominal id (callback n).args)
       | _ => false
@@ -231,7 +231,7 @@ private def holder := DeclId.program bundleModule "Holder"
 -- Substitution in the single construction distinguishes the full
 -- requests, even though the inspection key cannot distinguish them.
 private def holderAt (name : String) :=
-  substitute (callback name).args (.nominal holder [.fnParam 0])
+  substitute (callback name).args (.nominal holderId [.fnParam 0])
 
 example : (holderAt "a").map Argument.erase = (holderAt "b").map Argument.erase := rfl
 
