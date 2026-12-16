@@ -9,10 +9,10 @@ table lets us follow the derivation in the scope of each declaration.
 
 namespace Kernel.L3.BindingProjection
 
-open Modules (DeclRef DeclView Site TyW Path WTok)
+open Modules (DeclRef DeclView Site TyW WTok)
 
 variable {sc src dst : NameScope} {pt : Point} {s : Site} {ws : List TyW}
-  {xs ys : List Argument} {w : TyW} {t : Ty} {q : Path} {r : DeclRef} {b : DeclView}
+  {xs ys : List Argument} {w : TyW} {t : Ty} {q : Modules.Path} {r : DeclRef} {b : DeclView}
 
 /-! ## The ordered projection -/
 
@@ -35,6 +35,7 @@ theorem project_forwards (sc : NameScope) (i : Nat) (g : Modules.Generic) :
     apply List.filterMap_eq_nil_iff.mpr
     intro a ha
     obtain ⟨⟨j, n⟩, _, eq⟩ := List.mem_filterMap.mp ha
+    dsimp only at eq
     split at eq <;> cases eq
     rfl
   rw [empty, List.append_nil]
@@ -52,7 +53,7 @@ private theorem projected_columns (xs : List Argument) :
   | nil => exact ⟨rfl, rfl⟩
   | cons a xs ih =>
     unfold project constants at *
-    cases a <;> simp [column, typePart, typeParts, ih.1, ih.2]
+    cases a <;> simp [List.filterMap_cons, column, typePart, typeParts, ih.1, ih.2]
 
 def NoFunctions (xs : List Argument) : Prop := ∀ a ∈ xs, a.kind ≠ .fn
 
@@ -218,8 +219,7 @@ theorem nominal_type {n : Nat} {rest : TyW} {d : DeclId} {ts : List Ty} {cs : Li
   have eq := TArg.ty.inj (List.cons.inj (Prod.mk.inj (Prod.mk.inj (Except.ok.inj success)).1).1).1
   obtain ⟨types, consts⟩ := projected_columns xs
   unfold namedTy at eq
-  simp only [types, consts] at eq
-  split at eq <;> cases eq <;> exact ⟨rfl, rfl⟩
+  split at eq <;> cases eq <;> exact ⟨types, consts⟩
 
 /-! ## Binding applications -/
 
@@ -227,7 +227,7 @@ private theorem located (h : scopeOf sc r b = some src) : src.d = b := by
   obtain ⟨⟨m, f⟩, _, rfl⟩ := Option.map_eq_some_iff.mp h
   rfl
 
-private theorem application {target : Path} (loc : scopeOf sc r b = some src)
+private theorem application {target : Modules.Path} (loc : scopeOf sc r b = some src)
     (written : b.bindsTo = some (target, ws)) (dest : BindingTarget src target dst)
     (args : Expands src none (b.sitesAt 0 0 b.site).argument ws xs)
     (kinds : xs.map (some ·.kind) = interfacePositions dst.d)
@@ -280,7 +280,7 @@ theorem parsed (h : Expands sc pt s ws xs) (site : Site) :
       List.append_nil, scan, elabItems, elabConst_at_site read site]
     rfl
   | atom sc pt s w t a plain read _ part =>
-    obtain ⟨m, ok⟩ := scan_type (fun p n ts eq => plain p n ts eq) (elabTy_at_site read site)
+    obtain ⟨m, ok⟩ := scan_type (s := site) (fun p n ts eq => plain p n ts eq) (elabTy_at_site read site)
     rw [atom_column part]
     simpa using parsed_of ok
   | nominal sc pt s q n rest ws d ts cs xs plain take read _ ih =>
@@ -326,7 +326,7 @@ theorem parsed (h : Expands sc pt s ws xs) (site : Site) :
     <;> rfl
 
 /-- The application read by the checker from an empty cache. -/
-theorem binding_application {target : Path} (loc : scopeOf sc r b = some src)
+theorem binding_application {target : Modules.Path} (loc : scopeOf sc r b = some src)
     (written : b.bindsTo = some (target, ws)) (dest : BindingTarget src target dst)
     (args : Expands src none (b.sitesAt 0 0 b.site).argument ws xs)
     (kinds : xs.map (some ·.kind) = interfacePositions dst.d)

@@ -188,11 +188,13 @@ theorem Good.enter (h : Good sc stack m) (loc : scopeOf sc r b = some src) :
   · intro j
     by_cases eq : j = BindingKey.mk r b
     · subst j; simp
-    · simp [List.lookup_cons, eq, h.busy]
+    · have miss : (j == BindingKey.mk r b) = false := by simp [eq]
+      simp [List.lookup_cons, miss, eq, h.busy]
   · intro j as hit zs visit
     by_cases eq : j = BindingKey.mk r b
     · subst j; simp at hit
-    · simp [List.lookup_cons, eq] at hit
+    · have miss : (j == BindingKey.mk r b) = false := by simp [eq]
+      rw [List.lookup_cons, miss] at hit
       exact h.known _ _ hit _ visit
 
 theorem Good.leave (h : Good src (⟨r, b⟩ :: stack) m) (loc : scopeOf sc r b = some src)
@@ -203,7 +205,8 @@ theorem Good.leave (h : Good src (⟨r, b⟩ :: stack) m) (loc : scopeOf sc r b 
   · intro j
     by_cases eq : j = BindingKey.mk r b
     · subst j; simp [fresh]
-    · simp [List.lookup_cons, eq, h.busy]
+    · have miss : (j == BindingKey.mk r b) = false := by simp [eq]
+      simp [List.lookup_cons, miss, eq, h.busy]
   · intro j bs hit zs visit
     by_cases eq : j = BindingKey.mk r b
     · subst j
@@ -211,7 +214,8 @@ theorem Good.leave (h : Good src (⟨r, b⟩ :: stack) m) (loc : scopeOf sc r b 
       subst bs
       rw [← body.unique visit]
       exact done
-    · simp [List.lookup_cons, eq] at hit
+    · have miss : (j == BindingKey.mk r b) = false := by simp [eq]
+      rw [List.lookup_cons, miss] at hit
       exact h.known _ _ hit _ visit
 
 end Kernel.L3.ExpansionMemo

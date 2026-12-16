@@ -402,6 +402,8 @@ import Whitefoot.TypeProof.BindingTable
 import Whitefoot.TypeProof.ApplicationItems
 import Whitefoot.TypeProof.BindingApplications
 import Whitefoot.TypeProof.ExpansionMemo
+import Whitefoot.TypeProof.ArgumentResolution
+import Whitefoot.TypeProof.ArgumentProjection
 import Whitefoot.TypeProof.EntryRows
 import Whitefoot.TypeProof.EntryVisits
 import Whitefoot.TypeProof.ErasedRequests

@@ -1,5 +1,7 @@
 import Whitefoot.TypeProof.SelectedArguments
 import Whitefoot.TypeProof.Subst
+import Whitefoot.TypeProof.ArgumentEncoding
+import Whitefoot.TypeProof.ArgumentProjection
 
 /-! # Generic argument laws
 
@@ -309,5 +311,27 @@ theorem instantiation_arity (inv : Inventory) (ctx : List Bound) (site : Modules
           | false => rfl
           | true => exact (bad ⟨by simpa using h, (runtime_capacity d).mp cap⟩).elim
       exact counts (by simp [hc, no])
+
+/-! ## The concrete witness -/
+
+/-- The checker agrees with every derivation on the full order of
+kinds and on both columns used by nominal types. -/
+theorem argument_projection (sc : NameScope) (pt : Point) (site : Modules.Site)
+    (ws : List Modules.TyW) (xs : List Argument) (h : Expands sc pt site ws xs) :
+    ∃ expanded, expandArgs sc pt site ws = (some expanded, []) ∧
+    XArg.types expanded = typeParts xs ∧ XArg.consts expanded = constants xs ∧
+    expanded.map XArg.kind = xs.map fun a => match a.kind with
+      | .ty => "type" | .const => "const" | .fn => "fn" := by
+  obtain ⟨as, read, types, consts, kinds⟩ := ExpansionMemo.projects h
+  exact ⟨as, read, types, consts, kinds⟩
+
+/-- The actual instance key used by the model satisfies all seven laws. -/
+theorem encoding_faithful : EncodingFaithful encoding := by
+  refine ⟨?_, fun _ => rfl, ?_, fun _ _ _ _ _ _ => expands_functional, argument_projection,
+    fun i _ => encoded_functions i.args, fun _ _ decls closed app => key_readback decls closed app⟩
+  · intro r
+    simp [encoding, root, keyTys, typeParts, constants, encodeFns]
+  · intro inv i j decls _ order ci cj ai aj
+    exact encoding_identity decls i j order ci cj ai aj
 
 end Kernel.L3
