@@ -1,4 +1,5 @@
 import Whitefoot.Constructs
+import Whitefoot.Forward
 import Whitefoot.Interpreter
 import Whitefoot.Interface.Deref
 import Whitefoot.Float
@@ -185,7 +186,9 @@ structure Params where
   /-- Part L4, places: the path step of a field or payload selection. -/
   step : Source → FieldStep → Option Nat
   /-- Part L6, `propagate` [ERR-3]: whether an operand's value is a success,
-  and its payload on success or the failure to return. -/
+  and its payload on success or the failure to return; part L6's
+  `forwardOutcome` with the enum's two tags, on which the forwarding row
+  dispatches by part L6's `propagateCont`. -/
   outcome : Source → Owned → Except String (Bool × Owned)
   /-- Part L3, typing: whether target `k` of the atomic statement at a point
   names a read-only handle, a `SharedRead` [SHARE-1, SHARE-2]; none, which
@@ -1051,7 +1054,7 @@ atomic block other than at its end ends outside the model
 def edge {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params) (info : PosLookup) (f : SourceFn) (act : ActId)
     (fromPos : SPos) (fromPhase : Nat) (target : Option Arrival) : Row Q :=
   match target with
-  | none => .outside "a function body falls through"
+  | none => .outside whyNormalExit
   | some ((q, ph), passed) =>
     if leavesAtomic f.body fromPos q ph then .outside leavingAtomic
     else
@@ -1096,7 +1099,7 @@ def selectArm (prm : Params) (src : Source) (arms : List Tree) (v : Owned) : Exc
   | none =>
     match headed.find? (fun (_, a) => (firstLeaf? a.kids).map (·.text) == some "else") with
     | some (i, _) => .ok i
-    | none => .error "no arm selects the scrutinee's value"
+    | none => .error whyNoArm
 
 -- spec TABLE.construct efd0262c18734a43
 -- spec TABLE.construct a352fcfec15a8da6
@@ -1156,7 +1159,7 @@ def sourceRowWith {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params
   | none => .outside s!"no function {pt.fn}"
   | some f =>
     match info f pt.pos with
-    | none => .outside "a function body falls through"
+    | none => .outside whyNormalExit
     | some pi =>
       let s := pi.stmt
       let scope := pi.scope
@@ -1173,8 +1176,8 @@ def sourceRowWith {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params
           match resume with
           | some r =>
             let (e, passed) := entryWith g
-            .finish (.call (mk e passed) args dest r)
-          | none => .outside "a function body falls through"
+            .finish (.call (mk e passed) args dest.toList r)
+          | none => .outside whyNormalExit
       -- Evaluate an expression, entering a function through phase 1.
       let evalThen : Tree → (Held → Row Q) → Row Q := fun e k =>
         match callOf prm src e with
@@ -1211,8 +1214,8 @@ def sourceRowWith {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params
         match prm.release pt act (pointScopeBy info f pt.pos pt.phase) with
         | [] =>
           (match h with
-           | .owned v => .finish (.ret (some v))
-           | _ => .outside "a return of a reference")
+           | .owned v => .finish (.ret [v])
+           | _ => .outside whyReturnRef)
         | rel => .write (Place.binding act "%ret") h (.finish (.scopeExit [] rel (mk { pt with phase := 4 } [])))
       -- A function that starts a call as a whole statement joins every
       -- context its activation started before it returns, by any edge
@@ -1233,7 +1236,7 @@ def sourceRowWith {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params
             | some r =>
               let (e, passed) := entryWith g
               .finish (.start (mk e passed) args dest r)
-            | none => .outside "a function body falls through"
+            | none => .outside whyNormalExit
       let makeObject : ObjectOp → List Tree → Place → Row Q := fun op as dest =>
         match op, as, next with
         | .create kind walk, [a], some n =>
@@ -1250,7 +1253,7 @@ def sourceRowWith {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params
                 | .owned (.handle o) => .finish (.share o dest (point n))
                 | _ => .outside "a share of a place that holds no handle"
             | _ => .outside "a share of a value that is no reference to a handle"
-        | _, _, none => .outside "a function body falls through"
+        | _, _, none => .outside whyNormalExit
         | _, _, _ => .outside "an object's creation or share with other than one argument"
       -- The join site of the starting call a binding statement binds:
       -- the starting calls joined there, in order, and where control goes
@@ -1266,8 +1269,8 @@ def sourceRowWith {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params
       | _, 4 =>
         .consume (Place.binding act "%ret") fun h =>
           (match h with
-           | .owned v => .finish (.ret (some v))
-           | _ => .outside "a return of a reference")
+           | .owned v => .finish (.ret [v])
+           | _ => .outside whyReturnRef)
       | _, 5 =>
         match site with
         | some (x, chain, _) =>
@@ -1350,14 +1353,8 @@ def sourceRowWith {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params
               | none, none, none => withExpr prm src act scope fuel e fun h => .write place h (jump next)
             | none => .outside "a binding with no expression"
           | none, some rhs =>
-            let settle : Held → Row Q := fun h =>
-              match h with
-              | .owned v =>
-                match prm.outcome src v with
-                | .ok (true, payload) => .write place (.owned payload) (jump next)
-                | .ok (false, failure) => returnWith (.owned failure)
-                | .error why => .outside why
-              | _ => .outside "a propagated reference"
+            let settle : Held → Row Q :=
+              propagateCont (prm.outcome src) (fun x => .write place (.owned x) (jump next)) returnWith
             if ph == 0 then
               match expr? rhs with
               | some e => evalThen e settle

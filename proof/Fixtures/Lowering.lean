@@ -469,18 +469,18 @@ def lastRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (nod
   match e with
   | .scopeExit _ => .finish (.scopeExit (ends.map (Root.binding act)) rel next)
   | .call f args _ dest false =>
-    argsRow b act args fun hs => .finish (.call (f, 0) (bindingsOf L.prog[f]? hs) (dest.map (Place.binding act)) next)
+    argsRow b act args fun hs => .finish (.call (f, 0) (bindingsOf L.prog[f]? hs) (dest.map (Place.binding act)).toList next)
   | .update p f args _ =>
     resolveRow b act p fun sel => onePlace sel fun q =>
       let rest := fun (h : Held) => argsRow b act args fun hs =>
-        .finish (.call (f, 0) (bindingsOf L.prog[f]? (h :: hs)) (some q) next)
+        .finish (.call (f, 0) (bindingsOf L.prog[f]? (h :: hs)) [q] next)
       if targetConsumed c p then .consume q rest true else .read q rest
   | .ret s _ =>
     leavesRow b act ((s.map Src.leaves).getD []) fun hs =>
       match s.map fun s => srcValue s hs with
-      | some (.owned v) => .finish (.ret (some v))
-      | none => .finish (.ret none)
-      | some _ => .outside "a return of a reference"
+      | some (.owned v) => .finish (.ret [v])
+      | none => .finish (.ret [])
+      | some _ => .outside whyReturnRef
   | .transfer f n =>
     let params := ((L.prog[f]?).map (·.params)).getD []
     let rec moves : List Nat → Row Pt
@@ -661,7 +661,7 @@ from the strand's frames `frames`): the running frame, but at the places
 `releasing` whose releases the strand owes, and each frame waiting on a call,
 but at the places `holes` the frames above it write on their return. Check
 each waiting frame's prepared arguments and the possible writes of `above`
-against its bindings, references and saved destination (`waitsHeld`). -/
+against its bindings, references and saved destinations (`waitsHeld`). -/
 def stackChecksWith (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine Pt) (frames : List (Frame Pt)) :
     List (Frame Pt) → List Place → List Place → Option (Frame Pt) → List Finding
   | [], _, _, _ => []
@@ -678,11 +678,11 @@ def stackChecksWith (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machi
       | none => false
     let held : Bool :=
       match above with
-      | some ab => waitsHeld cells L.prog L.pr m.store g.point.1 g.point.2 g.act ab.point.1 ab.act ab.dest
+      | some ab => waitsHeld cells L.prog L.pr m.store g.point.1 g.point.2 g.act ab.point.1 ab.act ab.dests
       | none => true
     (if agrees then [] else [("FrameAgrees", here)]) ++
       (if held then [] else [("FrameAgrees", s!"{here}: what the frame above writes")]) ++
-      stackChecksWith cells L vals m frames rest (holes ++ g.dest.toList) [] (some g)
+      stackChecksWith cells L vals m frames rest (holes ++ g.dests) [] (some g)
 
 def stackChecks := stackChecksWith cells
 
@@ -818,7 +818,7 @@ def frameChecks (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
       | .ok store evs ctl, some o =>
         if transfers then [] else
         if frameAgrees cells (valOf vals f.act) store (m.afterRow st.id store evs).trace
-            (stackRootTy L.prog (fun p => some p) st.frames store) b f.act ctl.pendingDest.toList ctl.releasedPlaces o
+            (stackRootTy L.prog (fun p => some p) st.frames store) b f.act ctl.pendingDest ctl.releasedPlaces o
         then []
         else [("RowEventsAgree", here)]
       | _, _ => []
@@ -1232,9 +1232,12 @@ def Report.rowStatements (r : Report) : List Finding :=
   r.findings.filter fun (k, _) => ["RowLastBinding", "RowInvalidationSound", "RowSelectionKept"].contains k
 
 /-- `ReleasedExactlyOnce`'s conclusions over the run's trace: no handle ended
-twice; when the execution ended with a status holding no handle, every handle
-ended; and every free comes just after a consumption by the same strand, the
-release whose value owned what it frees. -/
+twice; when the execution ended by the root context's return, with a status
+holding no handle, every handle ended; and every free comes just after a
+consumption by the same strand, the release whose value owned what it frees.
+As in the statement, the end clause speaks of no trace that holds the host's
+termination: an execution the host terminates ends with its handles as they
+are [HOST-2]. -/
 def Report.releasedOnce (r : Report) : Bool :=
   let t := r.machine.trace
   let objs := r.machine.objects.map (·.1)
@@ -1253,7 +1256,8 @@ def Report.releasedOnce (r : Report) : Bool :=
       | _ => true
     | none => true
   objs.all (fun o => decide (handlesEnded t o ≤ handlesGiven t o)) &&
-    (r.machine.ended.isNone || objs.all fun o => handlesEnded t o == handlesGiven t o) && freesReleased
+    (r.machine.ended.isNone || t.toList.any (fun e => e.kind matches .hostTermination _) ||
+      objs.all fun o => handlesEnded t o == handlesGiven t o) && freesReleased
 
 /-- The objects whose handles the trace ends, in order. -/
 def Report.handleEnds (r : Report) : List ObjId :=

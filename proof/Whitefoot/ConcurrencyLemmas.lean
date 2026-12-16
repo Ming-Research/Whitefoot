@@ -13,8 +13,8 @@ join them:
   changes of the records it does not own (`FrameRecords`), each proved whole
   by one walk over every kind of step (`ConcurrencyProof/FrameStep.lean`),
   and that a step is taken alike where what it reads agrees
-  (`FrameRepeats`), with a part for each class of a strand's step
-  (`stepClass`) and a theorem that gives the whole from its three parts,
+  (`FrameRepeats`), with a part for each class of a source's step
+  (`sourceClass`) and a theorem that gives the whole from its three parts,
   which splits the class and not the step function;
 - this part's invariants;
 - the exchange of two steps that do not depend on each other under the
@@ -33,8 +33,9 @@ join them:
   `ConcurrencyProof/MemberPrefixes.lean` uses the machine facts and
   family of positions for the prefix comparison.
 
-Host outcomes and termination belong to the class of rows. Each new
-constructor of `Control`, `Pending` or `Mode` needs a class.
+Each step has a `StepSource`. A strand takes its own steps. Both host
+steps, production of an outcome and termination [HOST-2], belong to the
+class of rows. Each constructor of `Control`, `Pending` or `Mode` needs a class.
 -/
 
 namespace Kernel
@@ -43,11 +44,13 @@ variable {C P : Type}
 
 /-! ## The class of a step -/
 
-/-- The three classes of a strand's step: a row that goes on, calls,
-returns, makes or completes a host call, takes an input or ends the execution
-(`rows`); a step on an object, a scope's exit or a release it owes
-(`objects`); and an overlap site, a start or a join (`sites`). `FrameRepeats`
-has a part for each class, which one block proves. -/
+/-- The three classes of a step: a row that goes on, calls, makes a tail
+transfer, returns, makes or completes a host call, takes an input or ends the
+execution, and the host's production of an outcome or termination (`rows`);
+a step on an object, a scope's exit, or a release, an end of life or the
+drop of a replaced activation that a strand owes (`objects`); and an overlap
+site, a start or a join (`sites`). `FrameRepeats` has a part for each class,
+which one block proves. -/
 inductive StepClass where
   | rows
   | objects
@@ -59,6 +62,7 @@ def Control.stepClass {P : Type} : Control P → StepClass
   | .goto _ => .rows
   | .call _ _ _ _ => .rows
   | .ret _ => .rows
+  | .tail _ _ _ => .rows
   | .start _ _ _ _ => .sites
   | .join _ => .sites
   | .joinOne _ _ => .sites
@@ -69,15 +73,15 @@ def Control.stepClass {P : Type} : Control P → StepClass
   | .scopeExit _ _ _ => .objects
   | .atomicBegin _ _ _ => .objects
   | .atomicEnd _ => .objects
-  | .host _ _ => .rows
-  | .hostNow _ _ => .rows
+  | .host _ _ _ _ _ _ => .rows
   | .input _ _ => .rows
-  | .endExecution _ => .rows
+  | .endExecution _ _ _ => .rows
 
 /-- The class of a step a strand owes. -/
 def Pending.stepClass : Pending → StepClass
   | .release _ _ => .objects
   | .endOfLife _ _ => .objects
+  | .drop _ => .objects
 
 /-- The class of strand `s`'s next step at `m`, read as `stepStrand` reads
 it: a step it owes; else by its mode, a row's by the control the row gives. A
@@ -99,8 +103,15 @@ def stepClass [Code C P] (c : C) (m : Machine P) (s : StrandId) : StepClass :=
           | .ok _ _ ctl => ctl.stepClass
           | .stuck _ => .rows
       | .joining _ _ _ => .sites
-      | .host _ _ => .rows
+      | .host _ _ _ _ _ => .rows
       | .atomic _ _ _ _ => .objects
+
+/-- The class of a source's next step at `m`: a strand's as `stepClass`
+reads it; each of the host's two steps is of the class of rows. -/
+def sourceClass [Code C P] (c : C) (m : Machine P) : StepSource → StepClass
+  | .strand s => stepClass c m s
+  | .host _ => .rows
+  | .terminate => .rows
 
 /-! ## The frame statements -/
 
@@ -119,13 +130,15 @@ def EvKind.objectUse : EvKind → Option (ObjId × Bool)
   | .close o => some (o, false)
   | .handleEnd o => some (o, false)
   | .endOfLife o _ => some (o, false)
-  | .hostCall => none
-  | .hostNow _ => none
-  | .hostOutcome => none
+  | .hostCall _ _ _ => none
+  | .hostProduce _ _ _ => none
+  | .hostResume _ => none
+  | .hostNow _ _ _ _ _ _ => none
   | .free _ => none
   | .refBind _ _ _ => none
   | .scopeEnd _ => none
   | .ended => none
+  | .hostTermination _ => none
 
 /-- The objects whose record an event reads or changes: the object it names,
 and the one-word cell whose word it accesses, whose count of claims a claim
@@ -201,26 +214,27 @@ theorem inFootprintB_iff {P : Type} (m m' : Machine P) (q : Place) :
       · rintro ⟨_, _, he, _⟩
         cases he
 
-/-- The frame of writes: from a machine an execution reaches, a strand's
+/-- The frame of writes: from a machine an execution reaches, a source's
 step changes what a place holds only where the place is under its footprint
 (`InFootprint`). -/
 def FrameWrites : Prop :=
-  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m m' : Machine P) (s : StrandId) (q : Place),
-    Reaches c env (Machine.start c) m → stepBy c env m s = some m' →
+  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m m' : Machine P) (s : StepSource) (q : Place),
+    Reaches c env (Machine.start c) m → stepAt c env m s = some m' →
     m'.store.get? q ≠ m.store.get? q → InFootprint m m' q
 
 /-- What a step changes of the records it does not own: from a machine an
-execution reaches, a strand's step changes no other strand's record but those
-it starts, which did not exist; no object's record but those its events name
-(`Event.objects`); no origin's counts but its strand's origin's; and it
-removes no member of an overlap site. -/
+execution reaches, a source's step changes no record of a strand other than
+the one it concerns (`StepSource.concerns`) but those it starts, which did
+not exist; no object's record but those its events name (`Event.objects`);
+no origin's counts but that strand's origin's; and it removes no member of an
+overlap site. -/
 def FrameRecords : Prop :=
-  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m m' : Machine P) (s : StrandId),
-    Reaches c env (Machine.start c) m → stepBy c env m s = some m' →
-    (∀ t, t ≠ s → m'.strand? t ≠ m.strand? t →
+  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m m' : Machine P) (s : StepSource),
+    Reaches c env (Machine.start c) m → stepAt c env m s = some m' →
+    (∀ t, t ≠ s.concerns → m'.strand? t ≠ m.strand? t →
       m.strand? t = none ∧ ∃ e ∈ stepEvents m m', e.kind = .start t) ∧
     (∀ o, m'.obj? o ≠ m.obj? o → ∃ e ∈ stepEvents m m', o ∈ e.objects) ∧
-    (∀ x, x ≠ m.originOf s → m'.counts x = m.counts x) ∧
+    (∀ x, x ≠ m.originOf s.concerns → m'.counts x = m.counts x) ∧
     ∀ y ∈ m.members, y ∈ m'.members
 
 /-- An event with the roots a scope's end names left out. -/
@@ -254,15 +268,19 @@ theorem EventsAlike.trans {l l' l'' : List Event} (h₁ : EventsAlike l l') (h�
     EventsAlike l l'' :=
   ⟨h₁.1.trans h₂.1, fun i r => (h₁.2 i r).trans (h₂.2 i r)⟩
 
-/-- Machine `n` agrees with `m` on what strand `s`'s step from `m` to `m'`
-reads: the end; whether the trace is kept; the record of `s` and the counts of
-its origin; the strands its record names, those its frames started and those
-it joins; every place under one its accesses name, and whether that place
+/-- Machine `n` agrees with `m` on what the step from `m` to `m'` reads, of a
+source that concerns strand `s` (`StepSource.concerns`), under `env`: the
+end; whether the trace is kept; the record of `s` and the counts of its
+origin; the strands its record names, those its frames started and those it
+joins; every place under one its accesses name, and whether that place
 exists; the bindings of its running activation, whose values a return reads;
 the bindings of every activation the step begins or ends, and whether it
-exists; the objects its events name; and which strands other than `s` hold
-an object its events name. -/
-structure ReadsAgree {P : Type} (m n m' : Machine P) (s : StrandId) : Prop where
+exists; the objects its events name; which strands other than `s` hold an
+object its events name; and, at each place of the order of host effects that
+the step's host effects take, one for each of its host events, whether the
+host's termination has come [HOST-2] (`terminatesBy`), which a host effect
+reads and the termination takes. -/
+structure ReadsAgree {P : Type} (env : Env) (m n m' : Machine P) (s : StrandId) : Prop where
   ended : n.ended = m.ended
   record : n.record = m.record
   strand : n.strand? s = m.strand? s
@@ -280,19 +298,23 @@ structure ReadsAgree {P : Type} (m n m' : Machine P) (s : StrandId) : Prop where
   objects : ∀ e ∈ stepEvents m m', ∀ o ∈ e.objects, n.obj? o = m.obj? o ∧ n.walk? o = m.walk? o
   holders : ∀ e ∈ stepEvents m m', ∀ o ∈ e.objects,
     ((∃ x ∈ n.strands, x.id ≠ s ∧ o ∈ x.holding) ↔ (∃ x ∈ m.strands, x.id ≠ s ∧ o ∈ x.holding))
+  terminates : ∀ i, i < ((stepEvents m m').filter Event.host).length →
+    terminatesBy env (n.hostDone + i) = terminatesBy env (m.hostDone + i)
 
 /-- The frame of reads, at the steps whose class `cls` admits, under every
-order open: a strand's step is taken, with alike events, from every machine an
-execution reaches that agrees with this one on what the step reads
-(`ReadsAgree`), and gives there what it gave here to its own record, its
-origin's counts, the end, every place under one it writes, every object its
-events name, and every strand it starts. -/
+order open: a source's step is taken, with alike events, from every machine
+an execution reaches that agrees with this one on what the step reads
+(`ReadsAgree`), and gives there what it gave here to the record of the strand
+it concerns, that strand's origin's counts, the end, every place under one it
+writes, every object its events name, and every strand it starts. -/
 def FrameRepeatsFor (cls : StepClass → Prop) : Prop :=
-  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m m' n : Machine P) (s : StrandId),
+  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m m' n : Machine P) (s : StepSource),
     Reaches c env.unordered (Machine.start c) m → Reaches c env.unordered (Machine.start c) n →
-    cls (stepClass c m s) → stepBy c env.unordered m s = some m' → ReadsAgree m n m' s →
-    ∃ n', stepBy c env.unordered n s = some n' ∧ EventsAlike (stepEvents n n') (stepEvents m m') ∧
-      n'.strand? s = m'.strand? s ∧ n'.counts (m.originOf s) = m'.counts (m.originOf s) ∧
+    cls (sourceClass c m s) → stepAt c env.unordered m s = some m' →
+    ReadsAgree env.unordered m n m' s.concerns →
+    ∃ n', stepAt c env.unordered n s = some n' ∧ EventsAlike (stepEvents n n') (stepEvents m m') ∧
+      n'.strand? s.concerns = m'.strand? s.concerns ∧
+      n'.counts (m.originOf s.concerns) = m'.counts (m.originOf s.concerns) ∧
       n'.ended = m'.ended ∧
       (∀ q, (∃ e ∈ stepEvents m m', ∃ a, e.kind = .access a ∧ a.writes = true ∧ a.place.covers q = true) →
         n'.store.get? q = m'.store.get? q) ∧
@@ -311,7 +333,7 @@ def FrameRepeatsSites : Prop := FrameRepeatsFor (· = .sites)
 theorem frameRepeats_of (h₁ : FrameRepeatsRows) (h₂ : FrameRepeatsObjects) (h₃ : FrameRepeatsSites) :
     FrameRepeats := by
   intro C P _ c env m m' n s rm rn _ h ha
-  cases hk : stepClass c m s with
+  cases hk : sourceClass c m s with
   | rows => exact h₁ C P c env m m' n s rm rn hk h ha
   | objects => exact h₂ C P c env m m' n s rm rn hk h ha
   | sites => exact h₃ C P c env m m' n s rm rn hk h ha
@@ -350,7 +372,7 @@ def ReferencesStayInContext : Prop :=
       (∀ (a : ActId) (name : String) (h : Held), m.store.root? (.binding a name) = some h →
         ∀ t ∈ h.places, ∀ (a' : ActId) (name' : String), t.root = .binding a' name' →
           (x <+: a.1 ↔ x <+: a'.1)) ∧
-      ∀ st ∈ m.strands, ∀ f ∈ st.frames, ∀ (d : Place), f.dest = some d →
+      ∀ st ∈ m.strands, ∀ f ∈ st.frames, ∀ d ∈ f.dests,
         ∀ (a' : ActId) (name' : String), d.root = .binding a' name' → (x <+: f.origin ↔ x <+: a'.1)
 
 /-- Where the execution counted every handle at every machine it passed
@@ -410,20 +432,24 @@ def Machine.testsGuard {P : Type} (m : Machine P) (s : StrandId) : Bool :=
        | _ => false)
   | none => false
 
-/-- What a step shows of itself: its strand, the events it made, and
+/-- What a step shows of itself: its source, the events it made, and
 whether it evaluated a guard. -/
 structure StepLabel where
-  strand : StrandId
+  source : StepSource
   events : List Event
   testsGuard : Bool
 
-/-- The label of strand `s`'s step from `m` to `m'`. -/
-def stepLabelOf {P : Type} (m m' : Machine P) (s : StrandId) : StepLabel :=
-  { strand := s, events := stepEvents m m', testsGuard := m.testsGuard s }
+/-- The label of source `s`'s step from `m` to `m'`; a step of the host
+evaluates no guard. -/
+def stepLabelOf {P : Type} (m m' : Machine P) (s : StepSource) : StepLabel :=
+  { source := s, events := stepEvents m m',
+    testsGuard := match s with
+      | .strand x => m.testsGuard x
+      | _ => false }
 
-/-- Two labels alike: one strand, alike events and the same guard. -/
+/-- Two labels alike: one source, alike events and the same guard. -/
 def StepLabel.Alike (x y : StepLabel) : Prop :=
-  x.strand = y.strand ∧ EventsAlike x.events y.events ∧ x.testsGuard = y.testsGuard
+  x.source = y.source ∧ EventsAlike x.events y.events ∧ x.testsGuard = y.testsGuard
 
 theorem StepLabel.Alike.symm {x y : StepLabel} (h : x.Alike y) : y.Alike x :=
   ⟨h.1.symm, h.2.1.symm, h.2.2.symm⟩
@@ -432,16 +458,20 @@ theorem StepLabel.Alike.trans {x y z : StepLabel} (h₁ : x.Alike y) (h₂ : y.A
   ⟨h₁.1.trans h₂.1, h₁.2.1.trans h₂.2.1, h₁.2.2.trans h₂.2.2⟩
 
 /-- Two steps that do not depend on each other, as their labels show: of
-different strands; no two of their accesses overlap with a write or a
-consumption; neither starts or joins the other's strand or ends the
-execution; they name no object both, unless each only adds a handle to it;
-and where one evaluates a guard, the other claims no word. -/
+sources that concern different strands (`StepSource.concerns`), so a host
+call's production and its strand's steps depend on each other; no two of
+their accesses overlap with a write or a consumption; neither starts or joins
+the other's strand or ends the execution (`Event.ending`); they name no
+object both, unless each only adds a handle to it; and where one evaluates a
+guard, the other claims no word. -/
 def StepLabel.Independent (x y : StepLabel) : Prop :=
-  x.strand ≠ y.strand ∧
+  x.source.concerns ≠ y.source.concerns ∧
   (∀ e ∈ x.events.map Event.key, ∀ e' ∈ y.events.map Event.key, ∀ (a b : Access),
     e.kind = .access a → e'.kind = .access b → a.overlaps b = true → a.writes = false ∧ b.writes = false) ∧
-  (∀ e ∈ x.events.map Event.key, e.kind ≠ .start y.strand ∧ e.kind ≠ .join y.strand ∧ e.kind ≠ .ended) ∧
-  (∀ e ∈ y.events.map Event.key, e.kind ≠ .start x.strand ∧ e.kind ≠ .join x.strand ∧ e.kind ≠ .ended) ∧
+  (∀ e ∈ x.events.map Event.key,
+    e.kind ≠ .start y.source.concerns ∧ e.kind ≠ .join y.source.concerns ∧ e.ending = false) ∧
+  (∀ e ∈ y.events.map Event.key,
+    e.kind ≠ .start x.source.concerns ∧ e.kind ≠ .join x.source.concerns ∧ e.ending = false) ∧
   (∀ e ∈ x.events.map Event.key, ∀ e' ∈ y.events.map Event.key, ∀ (o : ObjId) (b b' : Bool),
     e.kind.objectUse = some (o, b) → e'.kind.objectUse = some (o, b') → b = true ∧ b' = true) ∧
   (x.testsGuard = true → ∀ e ∈ y.events.map Event.key, ∀ a, e.kind = .access a → a.claim = false) ∧
@@ -460,10 +490,10 @@ that do not depend on each other, taken one after the other, is taken first,
 the first then follows, each with alike events, to a machine alike the one
 the two reached. -/
 def StepsExchange : Prop :=
-  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m m₁ m₂ : Machine P) (a b : StrandId),
-    Good c env m → stepBy c env.unordered m a = some m₁ → stepBy c env.unordered m₁ b = some m₂ →
+  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m m₁ m₂ : Machine P) (a b : StepSource),
+    Good c env m → stepAt c env.unordered m a = some m₁ → stepAt c env.unordered m₁ b = some m₂ →
     (stepLabelOf m m₁ a).Independent (stepLabelOf m₁ m₂ b) →
-    ∃ m₁' m₂', stepBy c env.unordered m b = some m₁' ∧ stepBy c env.unordered m₁' a = some m₂' ∧
+    ∃ m₁' m₂', stepAt c env.unordered m b = some m₁' ∧ stepAt c env.unordered m₁' a = some m₂' ∧
       (stepLabelOf m m₁' b).Alike (stepLabelOf m₁ m₂ b) ∧ (stepLabelOf m₁' m₂' a).Alike (stepLabelOf m m₁ a) ∧
       Machine.Alike m₂ m₂'
 
@@ -471,19 +501,19 @@ def StepsExchange : Prop :=
 that do not depend on each other are taken in either order, each with alike
 events, to alike machines. -/
 def StepsExchangeDiamond : Prop :=
-  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m ma mb : Machine P) (a b : StrandId),
-    Good c env m → stepBy c env.unordered m a = some ma → stepBy c env.unordered m b = some mb →
+  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m ma mb : Machine P) (a b : StepSource),
+    Good c env m → stepAt c env.unordered m a = some ma → stepAt c env.unordered m b = some mb →
     (stepLabelOf m ma a).Independent (stepLabelOf m mb b) →
-    ∃ mab mba, stepBy c env.unordered ma b = some mab ∧ stepBy c env.unordered mb a = some mba ∧
+    ∃ mab mba, stepAt c env.unordered ma b = some mab ∧ stepAt c env.unordered mb a = some mba ∧
       (stepLabelOf ma mab b).Alike (stepLabelOf m mb b) ∧ (stepLabelOf mb mba a).Alike (stepLabelOf m ma a) ∧
       Machine.Alike mab mba
 
 /-- Steps respect `Machine.Alike`: a step from a good machine is taken from
 every alike good machine, with alike events, to an alike machine. -/
 def AlikeRespectsSteps : Prop :=
-  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m m' n : Machine P) (s : StrandId),
-    Good c env m → Good c env m' → Machine.Alike m m' → stepBy c env.unordered m s = some n →
-    ∃ n', stepBy c env.unordered m' s = some n' ∧ (stepLabelOf m' n' s).Alike (stepLabelOf m n s) ∧
+  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m m' n : Machine P) (s : StepSource),
+    Good c env m → Good c env m' → Machine.Alike m m' → stepAt c env.unordered m s = some n →
+    ∃ n', stepAt c env.unordered m' s = some n' ∧ (stepLabelOf m' n' s).Alike (stepLabelOf m n s) ∧
       Machine.Alike n n'
 
 /-- The inputs of `env` whose orders begin with the origins of the effects
@@ -509,17 +539,17 @@ def OrdersReadBack : Prop :=
 
 open Classical in
 /-- A step under the environment with every order open, of the label's
-strand, whose label is alike the one given. -/
+source, whose label is alike the one given. -/
 noncomputable def labeledStep [Code C P] (c : C) (env : Env) (m : Machine P) (l : StepLabel) :
     Option (Machine P) :=
-  match stepBy c env.unordered m l.strand with
-  | some m' => if (stepLabelOf m m' l.strand).Alike l then some m' else none
+  match stepAt c env.unordered m l.source with
+  | some m' => if (stepLabelOf m m' l.source).Alike l then some m' else none
   | none => none
 
 theorem labeledStep_some [Code C P] {c : C} {env : Env} {m n : Machine P} {l : StepLabel} :
     labeledStep c env m l = some n ↔
-      stepBy c env.unordered m l.strand = some n ∧ (stepLabelOf m n l.strand).Alike l := by
-  cases h : stepBy c env.unordered m l.strand with
+      stepAt c env.unordered m l.source = some n ∧ (stepLabelOf m n l.source).Alike l := by
+  cases h : stepAt c env.unordered m l.source with
   | none => simp [labeledStep, h]
   | some n' =>
     simp only [labeledStep, h]
@@ -551,44 +581,45 @@ theorem exchanges_of (hEx : StepsExchange) (hResp : AlikeRespectsSteps) [Code C 
   trans := fun _ _ _ h₁ h₂ => h₁.trans h₂
   bisim := fun m m' n l g g' e h => by
     obtain ⟨hs, hl⟩ := labeledStep_some.mp h
-    obtain ⟨n', hs', hl', e'⟩ := hResp C P c env m m' n l.strand g g' e hs
+    obtain ⟨n', hs', hl', e'⟩ := hResp C P c env m m' n l.source g g' e hs
     exact ⟨n', labeledStep_some.mpr ⟨hs', hl'.trans hl⟩, e'⟩
   goodStep := fun _ _ _ g h => ⟨g.safe, g.reached.tail (labeledStep_some.mp h).1⟩
   exchange := fun m m₁ m₂ la lb g hind h₁ h₂ => by
     obtain ⟨hs₁, hl₁⟩ := labeledStep_some.mp h₁
     obtain ⟨hs₂, hl₂⟩ := labeledStep_some.mp h₂
     obtain ⟨m₁', m₂', hb, ha, hlb, hla, e⟩ :=
-      hEx C P c env m m₁ m₂ la.strand lb.strand g hs₁ hs₂ (hind.congr hl₁.symm hl₂.symm)
+      hEx C P c env m m₁ m₂ la.source lb.source g hs₁ hs₂ (hind.congr hl₁.symm hl₂.symm)
     exact ⟨m₁', m₂', labeledStep_some.mpr ⟨hb, hlb.trans hl₂⟩,
       labeledStep_some.mpr ⟨ha, hla.trans hl₁⟩, e⟩ }
 
 /-! ## The three pieces of the simulation -/
 
-/-- An execution under `env` from `m₀` to `m₁` in which no strand takes a
-step while it executes for a member of a taken site an earlier member of
-which has not completed (`AfterIncomplete`, read at the machine the step is
-taken from): a serial execution, in which each member of a taken site takes
-its steps after the members before it completed. -/
+/-- An execution under `env` from `m₀` to `m₁` in which no step is taken of
+a source that concerns a strand (`StepSource.concerns`) while it executes for
+a member of a taken site an earlier member of which has not completed
+(`AfterIncomplete`, read at the machine the step is taken from): a serial
+execution, in which each member of a taken site takes its steps after the
+members before it completed. -/
 inductive SerialReaches [Code C P] (c : C) (env : Env) : Machine P → Machine P → Prop where
   | refl (m : Machine P) : SerialReaches c env m m
-  | step (m m' m'' : Machine P) (s : StrandId) :
-      ¬ AfterIncomplete m (m.originOf s) → stepBy c env m s = some m' → SerialReaches c env m' m'' →
-      SerialReaches c env m m''
+  | step (m m' m'' : Machine P) (s : StepSource) :
+      ¬ AfterIncomplete m (m.originOf s.concerns) → stepAt c env m s = some m' →
+      SerialReaches c env m' m'' → SerialReaches c env m m''
 
 /-- An execution under `env` from `m₁` to `m₂` each step of which is of a
-strand that executes, at `last`, for a member of a taken site an earlier
-member of which has not completed: steps that an execution that overlaps
-nothing never reaches. -/
+source that concerns a strand that executes, at `last`, for a member of a
+taken site an earlier member of which has not completed: steps that an
+execution that overlaps nothing never reaches. -/
 inductive LateReaches [Code C P] (c : C) (env : Env) (last : Machine P) : Machine P → Machine P → Prop where
   | refl (m : Machine P) : LateReaches c env last m m
-  | step (m m' m'' : Machine P) (s : StrandId) :
-      AfterIncomplete last (m.originOf s) → stepBy c env m s = some m' → LateReaches c env last m' m'' →
-      LateReaches c env last m m''
+  | step (m m' m'' : Machine P) (s : StepSource) :
+      AfterIncomplete last (m.originOf s.concerns) → stepAt c env m s = some m' →
+      LateReaches c env last m' m'' → LateReaches c env last m m''
 
-/-- At `m₁`, no strand that is not late at `last` takes a step under
-`env`. -/
+/-- At `m₁`, no source that concerns a strand that is not late at `last`
+takes a step under `env`. -/
 def NoSerialStep [Code C P] (c : C) (env : Env) (last m₁ : Machine P) : Prop :=
-  ∀ s, ¬ AfterIncomplete last (m₁.originOf s) → stepBy c env m₁ s = none
+  ∀ s : StepSource, ¬ AfterIncomplete last (m₁.originOf s.concerns) → stepAt c env m₁ s = none
 
 /-- What the three simulation statements compare of two machines: the end,
 the store, the members of overlap sites, which strands have completed, and
@@ -615,7 +646,8 @@ structure Rearranged [Code C P] (c : C) (env env' : Env) (m m₁ m₂ : Machine 
 
 /-- What an execution of a permitted choice under `env` that reached `m`
 gives the three pieces: the premises the three simulation statements take,
-and no race in its trace, which `ChapterTwelveRaceFree` gives of them. -/
+the host's termination absent among them (`HostTerminated`), and no race in
+its trace, which `ChapterTwelveRaceFree` gives of them. -/
 structure TakenFaithful {C P Q : Type} [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q)
     (den : Denotes Q) (T : Place → Owned → Prop) (m : Machine P) : Prop where
   sound : SeparationSound J V den
@@ -627,6 +659,7 @@ structure TakenFaithful {C P Q : Type} [Code C P] (c : C) (env : Env) (J : Judge
   faithful : StepsFaithful c env J V den m
   lawful : CellsLawfulIn c T env m
   covered : OrdersCover env m
+  notTerminated : ¬ HostTerminated m
   raceFree : ¬ Race m.trace
 
 /-- Piece 1 (block M1). (a) A final execution that overlaps nothing, whose
@@ -758,16 +791,19 @@ def PlaceAgrees (s t : Store) (p : Place) : Prop :=
     ∀ q, p.covers q = true → s.get? q = t.get? q
 
 /-- Each step outside the member's subtree preserves the place, from
-launch to the position compared. Inner steps are treated at the join. -/
+launch to the position compared. A host production can write through
+arguments before the waiting strand resumes [HOST-2, HOST-3]. Use that
+strand's origin to locate the step. Inner steps are treated at the join. -/
 def OutsidePreserves (c : C) (env : Env) (start m : Machine P) (y : StrandId) (p : Place) : Prop :=
-  ∀ u v s, Reaches c env start u → stepBy c env u s = some v → Reaches c env v m →
-    ¬ y <+: u.originOf s → PlaceAgrees u.store v.store p
+  ∀ u v src, Reaches c env start u → stepAt c env u src = some v → Reaches c env v m →
+    ¬ y <+: u.originOf src.concerns → PlaceAgrees u.store v.store p
 
 /-- Steps owed solely to being the last handle can be interspersed with
 the releases of program places [EXEC-2]. -/
 def Pending.programPlace (m : Machine P) : Pending → Bool
   | .endOfLife _ _ => false
   | .release p _ => (m.cleanupObject? p).isNone
+  | .drop _ => true
 
 /-- The running control, including the program releases still owed.
 Advance the solo side past any leading object cleanup. The actual
@@ -907,8 +943,8 @@ can instead come from an isolated extension or a pending reduction. -/
 /-- #1118. A vacant slot can cease to exist without its lookup changing.
 Keep both its existence and the contents of the entire subtree. -/
 def MemberPlaceFrame : Prop :=
-  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (u v : Machine P) (s : StrandId) (p : Place),
-    Reaches c env (Machine.start c) u → stepBy c env u s = some v → ¬ InFootprint u v p →
+  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (u v : Machine P) (src : StepSource) (p : Place),
+    Reaches c env (Machine.start c) u → stepAt c env u src = some v → ¬ InFootprint u v p →
       PlaceAgrees u.store v.store p
 
 /-- A direct child and its index at the launch, even when the launching
@@ -960,8 +996,8 @@ structure MemberHistory (c : C) (env : Env) (start m : Machine P) (y : StrandId)
     ∃ t, u.strand? y = some t ∧ t.completed = false ∧ t.reach = st.reach ∧
       (∀ f ∈ t.frames, y <+: f.act.1 ∧ f.act ∈ u.store.acts) ∧
       (∀ o ∈ t.reach.holding, ∃ h ∈ u.strands, h.id <+: y ∧ o ∈ h.holding)
-  outside : ∀ u v s, Reaches c env start u → stepBy c env u s = some v → Reaches c env v m →
-    ¬ y <+: u.originOf s → MemberDivergence c env start m u y s ∧
+  outside : ∀ u v src, Reaches c env start u → stepAt c env u src = some v → Reaches c env v m →
+    ¬ y <+: u.originOf src.concerns → MemberDivergence c env start m u y src.concerns ∧
       ∀ act : ActId, y <+: act.1 →
         (act ∈ u.store.acts ↔ act ∈ v.store.acts) ∧
         ∀ e ∈ stepEvents u v, ∀ a, e.kind = .access a →
@@ -972,20 +1008,22 @@ places. No step is needed to compare them. -/
 def MemberBindingsAgree (m n : Machine P) (st : Strand P) : Prop :=
   ∀ f fs, st.frames = f :: fs → ∀ name, PlaceAgrees m.store n.store (Place.binding f.act name)
 
-/-- A return writes a destination saved by a call. A program release
-consumes a place queued by a scope exit. Locate the original operand at
-the actual row that selected it, before its references could change. -/
+/-- A return writes one of the destinations saved by a call. A tail transfer
+replaces the callee activation but retains its destinations and the suspended
+caller stack. A program release consumes a place queued by a scope exit or
+tail transfer. Locate each operand at the actual row that selected it. -/
 def MemberSavedPlace (c : C) (env : Env) (start m : Machine P) (y : StrandId)
     (t : Strand P) (a : Access) : Prop :=
   ∃ u r f fs store evs ctl p, Reaches c env start u ∧ StepTaken c env m u y ∧
     u.strand? y = some r ∧ r.frames = f :: fs ∧ r.mode = .run ∧ r.pending = [] ∧
     execRow r.reach (Code.rowAt c f.point f.act) u.store [] = .ok store evs ctl ∧
     LocalTo [u.store] f.act r.reach.redirect p ∧ a.place = r.reached p ∧
-    ((∃ entry args resume g gs, ctl = .call entry args (some p) resume ∧
-        t.frames = g :: gs ∧ g.dest = some p ∧ g.act = (f.origin, (u.counts f.origin).acts) ∧
-        a.kind = .write) ∨
-     (∃ ends rel next walk rest, ctl = .scopeExit ends rel next ∧ (p, walk) ∈ rel ∧
-        t.pending = .release a.place walk :: rest ∧ a.kind = .consume))
+    ((∃ entry args dests resume g, ctl = .call entry args dests resume ∧
+        t.frames = g :: { f with point := resume } :: fs ∧ g.origin = f.origin ∧
+        g.dests = dests ∧ p ∈ dests ∧ a.kind = .write) ∨
+     (∃ rel walk rest, ((∃ ends next, ctl = .scopeExit ends rel next) ∨
+                         (∃ entry args, ctl = .tail entry args rel)) ∧
+        (p, walk) ∈ rel ∧ t.pending = .release a.place walk :: rest ∧ a.kind = .consume))
 
 /-- An operand of the isolated row, a destination of its control, or
 the initial write of an object. Frame agreement transports selection to
@@ -1019,8 +1057,8 @@ def MemberSources (c : C) (env : Env) (V : Views Q) (den : Denotes Q)
 
 /-- The same interval as `OutsidePreserves`, before applying the frame. -/
 def OutsideFootprint (c : C) (env : Env) (start m : Machine P) (y : StrandId) (p : Place) : Prop :=
-  ∀ u v s, Reaches c env start u → stepBy c env u s = some v → Reaches c env v m →
-    ¬ y <+: u.originOf s → ¬ InFootprint u v p
+  ∀ u v src, Reaches c env start u → stepAt c env u src = some v → Reaches c env v m →
+    ¬ y <+: u.originOf src.concerns → ¬ InFootprint u v p
 
 def OrdinaryRoot : Root → Prop
   | .binding .. | .constant _ | .state _ => True
@@ -1361,14 +1399,15 @@ def MemberFactsRestrict : Prop :=
     (T : Place → Owned → Prop) (m : Machine P), MemberFacts c env J V den T m →
     ∀ u, PassesThrough c env m u → MemberFacts c env J V den T u
 
-/-- #1134. A committed step keeps old entries. New taken members start
-at the successor itself. Only a taken launch requires all its new
-entries to be taken, since in-order frames also have member keys. -/
+/-- #1134. Each step of an unended prefix keeps old entries. Host production adds none.
+New taken members start at the successor itself. Only a taken launch
+requires all its new entries to be taken, since in-order frames also
+have member keys. -/
 def MemberBirths : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
-    (T : Place → Owned → Prop) (m next : Machine P) (s : StrandId),
+    (T : Place → Owned → Prop) (m next : Machine P) (src : StepSource),
     MemberFacts c env J V den T m → MemberFacts c env J V den T next →
-    m.ended = none → next.ended = none → stepBy c env m s = some next →
+    m.ended = none → next.ended = none → stepAt c env m src = some next →
       (∀ pair ∈ m.members, pair ∈ next.members) ∧
       (∀ y k, (y, k) ∈ next.members → (y, k) ∉ m.members → k.taken = true →
         m.strand? y = none ∧ ∃ st : Strand P, st.completed = false ∧
@@ -1376,15 +1415,17 @@ def MemberBirths : Prop :=
       ∀ b : MemberSite P, b.Occurs c env next → b.before = m → b.start = next →
         ∀ y k, (y, k) ∈ next.members → (y, k) ∉ m.members → k.taken = true
 
-/-- #1135. Another strand's step keeps the lookup even for a waiting
-starter. It preserves ordinary and completed positions with both
-endpoints of the isolated path unchanged. -/
+/-- #1135. A step by another strand or a host production keeps the lookup
+even for a waiting starter. It preserves ordinary and completed positions
+with both endpoints of the isolated path unchanged. OutsidePreserves
+accounts for writes at production, before the waiting context resumes. -/
 def MemberOtherSteps : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
-    (T : Place → Owned → Prop) (m next : Machine P) (s : StrandId),
+    (T : Place → Owned → Prop) (m next : Machine P) (src : StepSource),
     MemberFacts c env J V den T m → MemberFacts c env J V den T next →
-    m.ended = none → next.ended = none → stepBy c env m s = some next →
-    ∀ y k st, (y, k) ∈ m.members → k.taken = true → y ≠ s → m.strand? y = some st →
+    m.ended = none → next.ended = none → stepAt c env m src = some next →
+    ∀ y k st, (y, k) ∈ m.members → k.taken = true →
+      StepSource.strand y ≠ src → m.strand? y = some st →
       next.strand? y = some st ∧
       ∀ start n, MemberPosition c env m y k st start n → MemberPosition c env next y k st start n
 
