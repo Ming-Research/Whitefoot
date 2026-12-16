@@ -41,7 +41,9 @@ jobs:
           assert driver.count(loop) == driver.count(counters) == 1
           driver = driver.replace(loop, '''test -n "$memory_limit" || exit 1
           if [[ "$TRIAL" = imports-* ]]; then
-              stages=("$build_label lake build Whitefoot.SyntaxProof.SelectData Whitefoot.SyntaxProof.Recognize")
+              stages=("$build_label lake build Whitefoot.SyntaxProof.SelectData Whitefoot.SyntaxProof.Shared")
+          elif [[ "$TRIAL" = recognize-* ]]; then
+              stages=("$build_label lake env lean -DautoImplicit=false Whitefoot/SyntaxProof/Recognize.lean")
           else
               stages=("$build_label lake env lean -DautoImplicit=false Whitefoot/SyntaxProof/Select.lean")
           fi
@@ -59,11 +61,14 @@ jobs:
           start = derive.index('-- spec GRAM-1 b3d1d3a822dc937b')
           body = derive.index('def chooseArm ', start)
           end = derive.index('/-- An entry of the recognizer', body)
-          header = derive[body:derive.index('  match arms.getD', body)]
+          header = '''def chooseArm : (sats : Array (List Nat)) → (a p : Nat) → Option (List ISym) :=
+            chooseArmWith arms
+
+          '''
           general = derive[body:end].replace('def chooseArm ', 'def chooseArmWith (table : Array (List (List ISym × Array Nat)))\n    ')
           general = general.replace('match arms.getD', 'match table.getD')
           (out / 'Derive.lean').write_text(derive[:start] + general + derive[start:body]
-              + header + '  chooseArmWith arms sats a p\n\n' + derive[end:])
+              + header + derive[end:])
 
           rec = (model / 'SyntaxProof/Recognize.lean').read_text()
           start = rec.index('/-- `chooseArm` with the arms a parameter.')
@@ -114,15 +119,21 @@ jobs:
               return float(elapsed), peak
           t0, p0 = read(sys.argv[1])
           t1, p1 = read(sys.argv[2])
+          r0, q0 = read(Path(sys.argv[1]).with_name('recognize-original.log'))
+          r1, q1 = read(Path(sys.argv[1]).with_name('recognize-parameterized.log'))
+          print(f'Recognize: {(q0-q1)/2**20:.2f} MiB less peak, {r1/r0-1:+.1%} time')
+          assert q1-q0 < 2048*2**20
           print(f'{(p0-p1)/2**20:.2f} MiB less peak, {t1/t0-1:+.1%} time')
           sys.exit(0 if p0-p1 >= 2048*2**20 and t1 <= 1.2*t0 else 1)
           PY
           }
           trial imports-original
+          trial recognize-original
           trial control
           cp "$RUNNER_TEMP/Derive.lean" proof/Whitefoot/
           cp "$RUNNER_TEMP/Recognize.lean" "$RUNNER_TEMP/Select.lean" proof/Whitefoot/SyntaxProof/
           git diff -- proof/Whitefoot
           trial imports-parameterized
+          trial recognize-parameterized
           trial param
           meets param

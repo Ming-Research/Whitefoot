@@ -793,3 +793,21 @@ check Recognize too. Require successful commands and the same isolated
 peak and elapsed criteria. Preserve the exact choice algorithm and
 verify the specialization by reflexivity. This trial leaves the full
 cold and wide replay for the implementation revision.
+
+[Run 49808028897](https://github.com/Ming-Research/Whitefoot/actions/runs/49808028897/job/153457329401)
+at `af6450870` failed the peak check. On Xeon 6975P-C with the same
+cache key as the first comparison, the original Select took 48.09 s
+and 8,417,382,400 bytes, the candidate 47.66 s and 8,424,845,312 bytes.
+Both commands exited 0. The candidate's dependency build took 40.61 s
+and 7,971,819,520 bytes, including 33 s for Recognize. The original
+dependency check reused its cache. The candidate defined `chooseArm`
+by applying `chooseArmWith arms` to all three remaining arguments.
+Each proof checked the equality of the two functions by reflexivity.
+
+Does the explicit application of those three arguments matter? Try
+defining the function directly as `chooseArmWith arms`, with its
+argument names retained in its type. Keep the same proofs. Compare
+the two Select commands against the same criteria and measure both
+Recognize commands too, building their imports separately. Reject a
+change that moves the missing 2,048 MiB to Recognize. The previous
+result alone does not identify the costly reduction.
