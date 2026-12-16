@@ -1747,17 +1747,17 @@ def bindingChecks (j : Nat) (L : Lowered) : Option (Bool × Bool) := do
   ([bindTwice, bindLastTwice, missingFirstBind].map (bindingChecks 1))
   [some (true, true), some (false, true), some (false, true)]
 
-private def bindingPrefixes (L : Lowered) : Option (List (Option (Option Sel))) := do
+private def bindingPrefixes (L : Lowered) : Option (List (Option (Option (List Place)))) := do
   let pt := (0, 1)
   let (m, f, .ok _ _ _) ← stepAt L pt | none
   let (st, _) ← rootFrame m
   [0, 1, 2].mapM fun n => do
     let .ok _ prior _ := execRow st.reach (Row.beforeAccess pt n (L.rowAt pt f.act)) m.store [] | none
-    return (boundSoFar f.act prior).lookup "r"
+    return ((boundSoFar f.act prior).lookup "r").map (Option.map Sel.places)
 
 #eval
-  let x := Sel.one (Place.binding oneAct "x")
-  let y := Sel.one (Place.binding oneAct "y")
+  let x := [Place.binding oneAct "x"]
+  let y := [Place.binding oneAct "y"]
   expectEq "lookup before, between and after two writes to one reference"
     ([bindTwice, bindLastTwice, missingFirstBind].map bindingPrefixes)
     [some [none, some (some x), some (some y)],
@@ -1795,9 +1795,9 @@ private def payloadBindingCuts : Option Bool := do
   return read.place == Place.binding f.act "p" &&
     first.place == Place.binding f.act "left" && second.place == Place.binding f.act "right" &&
     left == Root.binding f.act "left" && right == Root.binding f.act "right" &&
-    p == e.below [0] && q == e.below [1] && leftSel == .one p && rightSel == .one q &&
+    p == e.below [0] && q == e.below [1] && (Held.ref p).selects leftSel && (Held.ref q).selects rightSel &&
     (leftStore.root? left).isNone && (rightStore.root? left).isNone &&
-    ((middle.root? left).bind Held.sel?) == some (.one p)
+    (middle.root? left).any (fun h => h.selects (.one p))
 
 #eval expectEq "payload binders share their incoming snapshot"
   (payloadBindingCuts, realizesAt payloadBindings 2) (some true, some true)
