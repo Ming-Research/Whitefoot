@@ -210,11 +210,16 @@ exit $code;
 # status never changes: CI appends typed entries to WHITEFOOT_TIME_BUDGET_RECORD
 # and judges them after every stage has run. Every stage that ends also appends
 # its seconds and budget to the file `$WHITEFOOT_TIME_BUDGET_RECORD.stages`
-# (see record_stage). Without a record, print only.
+# (see record_stage), including stages the wrapper stops. Without a record,
+# completed commands print the comparison only.
 sub check_budget {
     my ($label, $elapsed) = @_;
+    return if defined $cancelled && $budget_record eq '';
     my ($budget, $problem, $note) = budget_for($row // $label);
     record_stage($label, $elapsed, !defined $problem && defined $budget && $budget ne '-' ? $budget : '');
+    # The stop already supplies the command's failure. Keep its timing for
+    # the engine without adding an entry to the job's budget verdict.
+    return if defined $cancelled;
     my $held = defined $row ? ", held to row $row" : '';
     if (defined $note) {
         print "== BUDGET NOTE: $note ==\n";

@@ -28,12 +28,11 @@
 #
 # A called workflow's `github.workflow` is this one's name, which the two
 # workflows' concurrency groups use to keep a weekly run apart from a push run
-# of the same commit and from a person's manual run of the workflow. The event
-# in a called workflow is this one's too, so a by-hand run of this workflow also
-# carries the `manual-` mark of `workflow_dispatch` in those groups and does not
-# cancel the engine's run of the same commit. A manual run of this workflow on a
-# branch is a check of that branch's head as a manual run of each of the two
-# would be.
+# of the same commit and from a direct dispatch of a called workflow. The
+# event in a called workflow is this one's too, so both engine and manual
+# dispatches of weekly.yml carry the `manual-` mark of `workflow_dispatch`.
+# A dispatch on a branch checks that branch's head with the same path scope
+# as dispatching each of the two workflows directly.
 name: weekly
 
 on:

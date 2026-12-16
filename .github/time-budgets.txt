@@ -37,12 +37,12 @@
 #
 # macos values remain reported references: the engine reports their overruns
 # as it does any other (see AGENTS.md "Checks").
-# No overrun fails a job, on any host or event. CI lists the overruns in the
-# summary, and the wf-agents engine judges each stage's seconds against its
-# budget in the check before a merge and names the work: each job uploads the
-# seconds of its stages and their budgets, in this table's cell for the job's
-# host and CPU model, as the files `.github/junit.py stages` writes. A missing
-# row, unreadable table or timing collection failure fails the job.
+# No overrun fails a job, on any host or event. CI lists overruns in the budget
+# step log, and Gate adds them to its summary. The engine compares each stage's
+# seconds with its budget in the check before a merge and names the work.
+# Each stage job in that check uploads its seconds and its budgets for the
+# job's host and CPU model, as the files `.github/junit.py stages` writes.
+# A missing row, unreadable table or timing collection failure fails the job.
 # run-check.pl preserves the command's status and records these results, and the
 # seconds of every stage in a file beside the record, when
 # WHITEFOOT_TIME_BUDGET_RECORD is set. Without a record it prints the
