@@ -824,10 +824,15 @@ private def rawUse (args : List TyW) (shape : List Staged) : Bool :=
 #guard rawUse [[.const { left := .num 2 }]] appliedBinding
 #guard rawUse [] []
 
--- Repeated dependencies must not multiply the list of seen bindings.
+-- The search gives the shortest path from a successor back to the start,
+-- the successor first, and none for a start that reaches a cycle without
+-- lying on it; a repeated dependency is one successor.
 #guard
-  let deps (n : String) := if n == "D" then ["C", "C"] else if n == "C" then ["B", "B"] else []
-  bindingReach deps 3 ["D"] == ["D", "C", "B"]
+  let deps (n : String) :=
+    if n == "D" then ["C", "C", "E"] else if n == "C" then ["B", "B"] else if n == "B" then ["D"]
+    else if n == "E" then ["D"] else if n == "F" then ["B"] else []
+  let cycle (s : String) := bindingCycle deps s 6 ((deps s).eraseDups.map ([·])) (deps s).eraseDups
+  cycle "D" == some ["E", "D"] && cycle "B" == some ["D", "C", "B"] && cycle "F" == none
 
 -- A complete empty group still lets the parent judge its arity.
 #guard
@@ -924,9 +929,11 @@ private def rawNested (args : List TyW) (shape : List Staged) : Bool :=
 #guard rawNested [[.const { left := .num 2 }]] appliedBinding
 #guard rawNested [] []
 
--- A cycle is reported by condition 7 at each binding on it. C reads the
--- cycle without lying on it: its list is unfinished, so C owes nothing,
--- and neither A nor B owes condition 3 for the other's missing list.
+-- A cycle is reported by condition 7 at each binding on it, payload the
+-- cycle from the binding's successor back to the binding (FN-3 condition 7,
+-- `BindingChecks`). C reads the cycle without lying on it: its list is
+-- unfinished, so C owes nothing, and neither A nor B owes condition 3 for the
+-- other's missing list.
 #guard
   let i := ifaceView "I" [] (cat 2 9) [{ name := "T" }]
   let a := bindingView "A" "I" [tyN "B"] [] (cat 10 19)
@@ -936,7 +943,7 @@ private def rawNested (args : List TyW) (shape : List Staged) : Bool :=
   let reports := (moduleStaged fixtureParams l3Fixture p bundleModule).filter fun x =>
     ["FN-2", "FN-3", "TYPE-5", "CONST-1"].contains x.2.rule
   [a, b, c].all (fun d => argumentFaults (NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d) == []) &&
-    reports == [(.semantic, condRej "FN-3" 7 (cat 10 19) ["A"]), (.semantic, condRej "FN-3" 7 (cat 20 29) ["B"])]
+    reports == [(.semantic, condRej "FN-3" 7 (cat 10 19) ["B", "A"]), (.semantic, condRej "FN-3" 7 (cat 20 29) ["A", "B"])]
 
 -- A binding with entries supplies a function position, which no
 -- interface header holds: C owes condition 3 and publishes nothing.

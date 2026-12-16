@@ -350,6 +350,9 @@ import Whitefoot.TypeProof.Instances
 import Whitefoot.TypeProof.WrittenCycles
 import Whitefoot.TypeProof.Generated
 import Whitefoot.TypeProof.Calls
+import Whitefoot.TypeProof.Finite
+import Whitefoot.TypeProof.Subst
+import Whitefoot.TypeProof.PartTypes
 
 /-!
 The model of the redesigned specification in `spec/next/`, one part per

@@ -158,7 +158,7 @@ ConstArgumentSources L3 open
 InventorySources L3 open
 TypedViewSources L3 open
 WrittenEdges L3 open
-# Joined by part 13f from GeneratedFinite and PartTypesFromFields (#1061)
+# Part 13f joins GeneratedFinite (13c) and PartTypesFromFields (13e) (#1061)
 PartTypesFinite L3 open
 HeapWalkDecides L3 open
 LayoutCyclesBelow L3 open
@@ -217,7 +217,8 @@ WrittenUsesFinite L3 open
 GeneratedFinite L3 open
 # Part 13d, TypeProof/Calls.lean (#1277)
 CallsCovered L3 proved callsCovered
-# Part 13e, from ExpandedArguments and HeapProjection
+# Part 13e, TypeProof/PartTypes.lean (#1278) proves partTypesFromFields_of
+# from ExpandedArguments and LookupByRoleOnly.
 PartTypesFromFields L3 open
 
 # #815 OwnProofs/Overlap.lean

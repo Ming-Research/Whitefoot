@@ -332,6 +332,19 @@ def pagedRunField : Probe :=
      .decl (mainView [stdExitWith "0" ⟨f, 91, 136⟩]
       ⟨f, 36, 86⟩ stdMainSig)]
 
+-- tests/conformance/cases/type8-neg-paged-run-type-argument.wf
+def pagedRunTypeArgument : Probe :=
+  let f := caseFile "type8-neg-paged-run-type-argument"
+  { rejects "type8-neg-paged-run-type-argument" "TYPE-8"
+      [.decl (fnView "inspect"
+        { generics := [{ name := "T" }], results := [{ name := "result", ty := tyP "unit" }], row := [.lit "pure"] }
+        [stmt (.ret [.atom (lit "unit" "" ⟨f, 48, 52⟩)]) ⟨f, 41, 53⟩] ⟨f, 0, 36⟩),
+       .decl (mainView
+        [stmt (.call (callW (here "inspect") ⟨f, 112, 133⟩ [] [tyN "Run" [tyP "u64"]])) ⟨f, 112, 134⟩,
+         stdExitWith "0" ⟨f, 137, 182⟩]
+        ⟨f, 57, 107⟩ stdMainSig)] with
+    payload := some ["Run<u64>", "type argument"] }
+
 /-! ## SET-1, a reference that does not write -/
 
 -- tests/conformance/cases/x-borrow-write-through-shared-borrow.wf
@@ -493,6 +506,17 @@ def missingBinding : Probe :=
      .decl (constantFn "make_first" "1" ⟨f, 230, 265⟩ ⟨f, 270, 283⟩),
      .decl (constantFn "make_second" "2" ⟨f, 287, 323⟩ ⟨f, 328, 341⟩),
      .decl (mainView [exitWith "0" ⟨f, 386, 417⟩] ⟨f, 345, 381⟩)])
+
+-- tests/conformance/cases/fn3-neg-formal-generic-header-2.wf
+def formalInHeader : Probe :=
+  let f := caseFile "fn3-neg-formal-generic-header-2"
+  { rejects "fn3-neg-formal-generic-header-2" "FN-3" (caseAliases ⟨f, 0, 44⟩
+        ⟨f, 45, 91⟩ ++
+      [.decl (ifaceView "Generic" [] ⟨f, 93, 143⟩
+        [{ name := "make", kind := "fn",
+           fnSig := some { results := [{ name := "result", ty := tyP "u64" }], row := [.lit "pure"] } }]),
+       .decl (mainView [exitWith "0" ⟨f, 188, 219⟩] ⟨f, 147, 183⟩)]) with
+    payload := some ["condition 8", "Generic", "make"] }
 
 /-! ## FN-4 -/
 
@@ -683,6 +707,14 @@ def emptyMarker : Probe :=
      .decl (bindingView "First" "Marker" [] [] ⟨f, 115, 139⟩),
      .decl (mainView [exitWith "0" ⟨f, 184, 215⟩] ⟨f, 143, 179⟩)])
 
+-- tests/conformance/cases/fn3-pos-formal-generic-header-1.wf
+def typeInHeader : Probe :=
+  let f := caseFile "fn3-pos-formal-generic-header-1"
+  accepts "fn3-pos-formal-generic-header-1" (caseAliases ⟨f, 0, 44⟩
+      ⟨f, 45, 91⟩ ++
+    [.decl (ifaceView "Generic" [] ⟨f, 93, 121⟩ [{ name := "T", bound := some "drop" }]),
+     .decl (mainView [exitWith "0" ⟨f, 166, 197⟩] ⟨f, 125, 161⟩)])
+
 /-! ## The probes -/
 
 def chapter6Probes : List Probe :=
@@ -690,9 +722,10 @@ def chapter6Probes : List Probe :=
    continueNonEnclosing, matchForeignVariant, boxConstructorCall, boxDestructuring, constructorCallBoundary,
    derefNonReference, countedBinderWrite, windowPartWrite, constEvalOverflow, frozenWriteInner,
    setTargetDeclaresNothing, payloadOnArray, argMismatch, constructionStatement, nominalBesidePrelude, implicitRead,
-   runReferentValue, pagedRunField, writeThroughReading, constModeWord, constNonInteger, trailingTypeArgument,
-   eqBoundFloat, sourceBound, markerApplied, extraBinding, missingBinding, signatureMismatch, formalRegionPosition, waitingActual,
-   ambiguousMember, growingFunctionArgument, recursion, eqBound, distinctActualNames, emptyMarker]
+   runReferentValue, pagedRunField, pagedRunTypeArgument, writeThroughReading, constModeWord, constNonInteger,
+   trailingTypeArgument, eqBoundFloat, sourceBound, markerApplied, extraBinding, missingBinding, formalInHeader,
+   signatureMismatch, formalRegionPosition, waitingActual, ambiguousMember, growingFunctionArgument, recursion,
+   eqBound, distinctActualNames, emptyMarker, typeInHeader]
 
 /-- A probe's verdict as one line: its rule, site and payload. -/
 def verdictLine (pr : Probe) : String :=
@@ -1480,6 +1513,28 @@ def paramBesideGroup : Program :=
 -- A type parameter and a group's binder compete in one generic list [TYPE-6].
 #guard rejectsBy paramBesideGroup "TYPE-6"
 
+/-- The name Box is an alias for the interface G. Even a nominal entry
+in the extra constructor and bound data must not supply a second target
+for the field spelling Box<T> alongside the group forwarding T. -/
+private def groupFieldScope : NameScope :=
+  let group := ifaceView "G" [] ⟨rootMain, 10, 20⟩ [{ name := "U" }]
+  let holder : DeclView :=
+    { kind := .struct, name := "Holder", site := ⟨rootMain, 21, 60⟩,
+      header := { generics := [{ name := "G", kind := "interface", group := some (here "G"), binders := ["T"] }] },
+      fields := [{ name := "x", ty := tyN "Box" [tyN "T"], site := ⟨rootMain, 40, 50⟩ }] }
+  let p := moduleProgram [[]] [rootMain, rootIface, graphFile] (mainGraph "main" false)
+    [(rootMain, { items := [pathAlias "Box" true ["G"] rootMain 0 9, .decl group, .decl holder] }),
+     (rootIface, {})]
+  NameScope.of fixtureParams { l3Fixture with prelExtra := [("Box", .nominalType)] } p rootMod rootMain holder
+
+#guard match expandArgs groupFieldScope none default [tyN "Box" [tyN "T"]] with
+  | (some [.ty (.param 0)], []) => true
+  | _ => false
+#guard match elabTy groupFieldScope none default (tyN "Box" [tyN "T"]) with
+  | .error (some r) => r.rule == "TYPE-5" &&
+      r.payload == ["condition 1", "Box", "type name", "generic type", "nominal type", "interface"]
+  | _ => false
+
 /-- An unlabeled loop, then `loop @outer { loop { break @label; } }`, before
 `main`'s return. -/
 def labeled (label : String) : Program :=
@@ -2073,5 +2128,164 @@ def cycleConsts : List ItemView := [constNamed "a" "u64" [.ident "b"] 10, constN
       | _ => false) &&
     (Kernel.const1Faults sc { left := .name "a", op := some ("+", "", .num 1) } (Kernel.primTy "u64")
       (some 0) (cat 820 826)).isEmpty
+
+/-! ## Interface headers, binding entries and type arguments
+
+Each program below writes one form that FN-3 or TYPE-8 refuses beside an
+accepted one: a group or a function parameter in an interface's header (FN-3
+condition 8), a binding named in its own entry's arguments (condition 7), and
+a form whose Placement cell is `none` written as a type argument in each kind
+of item a declaration writes. Each refusing guard was seen failing on the model
+before its judgment. -/
+
+/-- `fn() -> r: unit pure`. -/
+def unitSigW : FnSigW := { results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] }
+
+/-- `fn name<generics>() -> r: unit pure { return unit; }`, at `cat a (a + 4)`. -/
+def unitFnAt (name : String) (a : Nat) (generics : List Generic := []) : DeclView :=
+  fnView name { generics, results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] }
+    [stmt (.ret [.atom (lit "unit" "" (cat (a + 1) (a + 2)))]) (cat (a + 1) (a + 3))] (cat a (a + 4))
+
+/-- The statement `callee::<targs>();`, the call at `cat a (a + 5)`. -/
+def unitCallAt (callee : String) (targs : List TyW) (a : Nat) : StmtW :=
+  stmt (.call (callW (here callee) (cat a (a + 5)) [] targs)) (cat a (a + 6))
+
+/-- `main`, which runs `stmts` and returns 0. -/
+def mainCalling (stmts : List StmtW) : DeclView :=
+  mainView (stmts ++ [exitWith "0" (cat 300 330)]) (cat 290 299)
+
+/-- What chapter 6's argument judgments give in the declaration `d` of the
+constructed program `p`, each with its stage: `L3.argumentFaults`, which the
+statements' `ArgumentsPass` reads. -/
+def argumentFaultsOf (p : Program) (d : DeclView) : List Kernel.Staged :=
+  let sc := Kernel.NameScope.of fixtureParams l3Fixture p Kernel.bundleModule constructedFile d
+  let inv := Kernel.Inventory.ofProgram fixtureParams l3Fixture p
+  Kernel.argumentReports sc inv (Kernel.typeDecl sc inv).1
+
+/-- Whether those hold TYPE-8 at `s` for a form written as a type argument. -/
+def type8At (p : Program) (d : DeclView) (s : Site) : Bool :=
+  (argumentFaultsOf p d).any fun (st, r) =>
+    st == Stage.semantic && r.rule == "TYPE-8" && r.site == s && r.payload.getLast? == some "type argument"
+
+/-- `interface J {}`, `interface I<interface J> {}`, a binding `C` of `J`, a
+binding `B` of `I<C>`, and `take<interface I>`, which `main` calls at `B`. -/
+def groupInHeader : Program :=
+  let j := ifaceView "J" [] (cat 1 4)
+  let i := ifaceView "I" [] (cat 5 9) [{ name := "J", kind := "interface", group := some (here "J") }]
+  let c := bindingView "C" "J" [] [] (cat 10 14)
+  let b := bindingView "B" "I" [tyN "C"] [] (cat 15 20)
+  let take := unitFnAt "take" 22 [{ name := "I", kind := "interface", group := some (here "I") }]
+  constructed [.decl j, .decl i, .decl c, .decl b, .decl take, .decl (mainCalling [unitCallAt "take" [tyN "B"] 60])]
+
+-- An interface's header holds no group, so `I` is refused at its declaration
+-- [FN-3 condition 8]. Without the condition `B` published no list, and its use
+-- was accepted with no report.
+#guard (Kernel.moduleStaged fixtureParams l3Fixture groupInHeader Kernel.bundleModule).contains
+  (Stage.semantic, Kernel.condRej "FN-3" 8 (cat 5 9) ["I", "J"])
+#guard rejectsBy groupInHeader "FN-3"
+
+/-- `interface I<T> { fn run() -> r: unit pure; }`, `pick<T, fn g>`, `leaf`, a
+binding `A` of `I<u8>` that selects `leaf`, and a binding `B` of `I<u8>` that
+selects `pick::<arg>`. -/
+def entryCycle (arg : String) : Program :=
+  let i := ifaceView "I" [{ name := "run", sig := unitSigW, site := cat 2 5 }] (cat 1 6) [{ name := "T" }]
+  let pick := unitFnAt "pick" 10 [{ name := "T" }, { name := "g", kind := "fn", fnSig := some unitSigW }]
+  let a := bindingView "A" "I" [tyP "u8"] [{ member := "run", fn := here "leaf", site := cat 47 50 }] (cat 45 52)
+  let b := bindingView "B" "I" [tyP "u8"]
+    [{ member := "run", fn := here "pick", site := cat 22 30, targs := [tyN arg] }] (cat 20 32)
+  constructed [.decl i, .decl pick, .decl (unitFnAt "leaf" 40), .decl a, .decl b, .decl (mainCalling [])]
+
+-- `B` names itself in its entry's arguments, so its expansion has no end:
+-- FN-3 condition 7 at `B`. An entry that names `A`, which names nothing back,
+-- is accepted.
+#guard (Kernel.moduleStaged fixtureParams l3Fixture (entryCycle "B") Kernel.bundleModule).contains
+  (Stage.semantic, Kernel.condRej "FN-3" 7 (cat 20 32) ["B"])
+#guard runProbe (entryCycle "A") == .accept &&
+  !(Kernel.moduleStaged fixtureParams l3Fixture (entryCycle "A") Kernel.bundleModule).any (·.2.rule == "FN-3")
+
+/-- `struct S<T> {}`. -/
+def sStruct : ItemView :=
+  .decl { kind := .struct, name := "S", site := cat 1 6, header := { generics := [{ name := "T" }] } }
+
+/-- `S<Run<u8>>`. -/
+def sOfRun : TyW := tyN "S" [tyN "Run" [tyP "u8"]]
+
+/-- `main`, which calls `f::<arg>()`. -/
+def runArgumentMain (arg : TyW) : DeclView := mainCalling [unitCallAt "f" [arg] 60]
+
+/-- `S`, `f<T>`, and `main`, which calls `f::<arg>()`. -/
+def runArgument (arg : TyW) : Program :=
+  constructed [sStruct, .decl (unitFnAt "f" 10 [{ name := "T" }]), .decl (runArgumentMain arg)]
+
+-- A form whose Placement cell is `none` written as a type argument, at any
+-- depth, is refused at the call [TYPE-8]; `S<u8>` there is accepted.
+#guard rejectsBy (runArgument sOfRun) "TYPE-8"
+#guard type8At (runArgument sOfRun) (runArgumentMain sOfRun) (cat 60 65)
+#guard runProbe (runArgument (tyN "S" [tyP "u8"])) == .accept
+
+/-- `g<fn h(x: S<Run<u8>>) -> r: unit pure>`. -/
+def runInSignature : DeclView :=
+  unitFnAt "g" 10 [{ name := "h", kind := "fn", fnSig := some { unitSigW with params := [{ name := "x", ty := sOfRun }] } }]
+
+/-- `interface K { fn get() -> r: S<Run<u8>> pure; }`. -/
+def runInMember : DeclView :=
+  ifaceView "K"
+    [{ name := "get", site := cat 20 25,
+       sig := { results := [{ name := "r", ty := sOfRun }], row := [.lit "pure"] } }]
+    (cat 18 19)
+
+/-- `const c: S<Run<u8>> = unit;`. -/
+def runInConst : DeclView := constItem "c" sOfRun [.unitLit] (cat 30 40)
+
+/-- `binding B : I<S<Run<u8>>> {}` of `interface I<T> {}`. -/
+def runInBinding : DeclView := bindingView "B" "I" [sOfRun] [] (cat 45 50)
+
+/-- `binding E : R { run = pick::<S<Run<u8>>>; }` of `interface R { fn run() -> r: unit pure; }`. -/
+def runInEntry : DeclView :=
+  bindingView "E" "R" [] [{ member := "run", fn := here "pick", site := cat 56 60, targs := [sOfRun] }] (cat 55 62)
+
+/-- `fn d(x: S<S<u8>>) -> r: unit pure { let S<S<Run<u8>>> { .. } = x; return unit; }`. -/
+def runInDestructuring : DeclView :=
+  fnView "d" { params := [{ name := "x", ty := tyN "S" [tyN "S" [tyP "u8"]] }],
+               results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] }
+    [stmt (.letDestr (here "S") [sOfRun] [] true (place "x" (cat 78 79)) false) (cat 72 80),
+     stmt (.ret [.atom (lit "unit" "" (cat 82 86))]) (cat 81 87)] (cat 70 71)
+
+/-- `const k: S<u8> = S<S<Run<u8>>> {};`, the construction at `cat 92 97`. -/
+def runInInitializer : DeclView :=
+  { constItem "k" (tyN "S" [tyP "u8"]) [.construct (here "S") [sOfRun] none []] (cat 90 99) with
+    argumentSites := [((1, 0), { argument := cat 92 97 })] }
+
+/-- `main`, which calls `h::<fn f::<S<Run<u8>>>>()`, the raw argument at `cat 62 64`. -/
+def runInRaw : DeclView :=
+  { mainCalling [unitCallAt "h" [.fnArg (here "f") 1 :: sOfRun] 60] with rawArgSites := [(0, cat 62 64)] }
+
+-- The same form written in a function parameter's signature, a member's
+-- signature, a const item's type, a binding's application, an entry's
+-- arguments, a destructuring's arguments, a construction in a const value and
+-- a raw function argument's arguments is refused in each at that item [TYPE-8].
+#guard type8At (constructed [sStruct, .decl runInSignature]) runInSignature (cat 10 14)
+#guard type8At (constructed [sStruct, .decl runInMember]) runInMember (cat 20 25)
+#guard type8At (constructed [sStruct, .decl runInConst]) runInConst (cat 30 40)
+#guard type8At (constructed [sStruct, .decl (ifaceView "I" [] (cat 41 44) [{ name := "T" }]), .decl runInBinding])
+  runInBinding (cat 45 50)
+#guard type8At (constructed [sStruct, .decl (ifaceView "R" [{ name := "run", sig := unitSigW, site := cat 51 53 }] (cat 50 54)),
+    .decl (unitFnAt "pick" 63 [{ name := "T" }]), .decl runInEntry]) runInEntry (cat 56 60)
+#guard type8At (constructed [sStruct, .decl runInDestructuring]) runInDestructuring (cat 72 80)
+#guard type8At (constructed [sStruct, .decl runInInitializer]) runInInitializer (cat 92 97)
+#guard type8At (constructed [sStruct, .decl (unitFnAt "f" 10 [{ name := "T" }]),
+    .decl (unitFnAt "h" 20 [{ name := "p", kind := "fn", fnSig := some unitSigW }]), .decl runInRaw]) runInRaw (cat 62 64)
+
+/-- `g<fn visit(run: &Run<u64>) -> result: u64 reads(run)>`. -/
+def referenceFormal : DeclView :=
+  unitFnAt "g" 10 [{ name := "visit", kind := "fn", fnSig := some {
+    params := [{ name := "run", kind := "&", ty := tyN "Run" [tyP "u64"] }],
+    results := [{ name := "result", ty := tyP "u64" }], row := [.lit "reads", .binder "run"] } }]
+
+-- The form is a reference parameter's referent in a function parameter's
+-- signature, which TYPE-8 admits.
+#guard
+  let p := constructed [.decl referenceFormal, .decl (mainCalling [])]
+  runProbe p == .accept && !(argumentFaultsOf p referenceFormal).any (·.2.rule == "TYPE-8")
 
 end Kernel.Modules.Fixtures

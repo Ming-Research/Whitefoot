@@ -109,12 +109,13 @@ private theorem path_ref (h : Modules.resolvePath pr p m f dom q = some (.decl r
   | prel => trivial
   | decl => exact along_row (resolve_path_decl h)
 
-private theorem fn_ref (h : Modules.resolveFn pr p m f q = some r) : RefFrom p m r := by
-  unfold Modules.resolveFn at h
+private theorem fn_ref (res : LookupExtendsResolve) (h : fnTarget sc q pt s = some r) :
+    RefFrom sc.p sc.m r := by
+  unfold fnTarget at h
   split at h
   · rename_i hr
     cases h
-    exact path_ref hr
+    exact lookup_ref res hr
   · cases h
     trivial
   · contradiction
@@ -298,12 +299,12 @@ private theorem expands_named (res : LookupExtendsResolve) {ws : List Modules.Ty
   | nil => exact fun _ h => by cases h
   | append _ _ _ _ _ _ _ _ _ ih it => exact ih.append it
   | const => exact ArgsFrom.singleton (.constant _)
-  | atom _ _ _ _ _ _ _ ht ha => exact ArgsFrom.singleton (atom_named ht ha)
+  | atom _ _ _ _ _ _ _ _ ht ha => exact ArgsFrom.singleton (atom_named ht ha)
   | nominal _ _ _ _ _ _ _ _ _ _ _ _ _ he _ ih =>
     exact ArgsFrom.singleton (.nominal (nominal_from res he) ih)
   | formal => exact ArgsFrom.singleton (.fnParam _)
   | function _ _ _ _ _ _ _ _ _ _ hr _ _ ih =>
-    exact ArgsFrom.singleton (.function (fn_ref hr) ih)
+    exact ArgsFrom.singleton (.function (fn_ref res hr) ih)
   | binding sc _ _ _ _ _ bsc _ _ _ _ _ ht hs _ _ _ _ _ _ ih ie =>
     obtain ⟨hp, hm⟩ := binding_from res ht hs
     have hb := ih.append ie

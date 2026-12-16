@@ -351,7 +351,7 @@ def namedTy (f : Found) (args : List TArg) (sc : NameScope) : Ty :=
   | .target (.prelude n _) _ => .named (.prelude n) ts cs
   | .target _ _ => .unit
 
-private abbrev ItemElab := StateT (List (DeclRef × List TArg)) (Except (Option Rejection))
+abbrev ItemElab := StateT (List (DeclRef × List TArg)) (Except (Option Rejection))
 
 -- spec FN-3 c503cec1d105ce92
 -- spec FN-3 df847661210f258a
@@ -364,7 +364,7 @@ and an interface application forwards the binders of the one in-scope
 introduction it names, in order. A type holds no function argument, so a
 function argument, written or a binding's entry, elaborates to nothing
 here; FN-2 and FN-3 judge it where its call writes it. -/
-private def elabItems (binding : DeclRef → DeclView → ItemElab (List TArg))
+def elabItems (binding : DeclRef → DeclView → ItemElab (List TArg))
     (sc : NameScope) (pt : Point) (site : Site) (inArgs : Bool) :
     Nat → Nat → TyW → ItemElab (List TArg × TyW)
   | _, 0, ts => pure ([], ts)
@@ -434,7 +434,8 @@ def TArg.kind : TArg → L3.Kind
 
 /-- The positions an interface's header gives a binding [FN-3]: one for
 each type or const parameter, in order. The header holds no group and no
-function parameter, so either one is a position no binding fills. -/
+function parameter (FN-3 condition 8), so either one is a position no
+binding fills. -/
 def interfacePositions (i : DeclView) : List (Option L3.Kind) :=
   i.header.generics.map fun g =>
     if g.kind == "" then some .ty else if g.kind == "const" then some .const else none
@@ -615,6 +616,15 @@ def TArg.toXArg : TArg → XArg
   | .ty t => .ty t
   | .c a => .c a
 
+/-- The ordinary function a function argument's or a binding entry's path
+names, by FN-3's lookup of it [TYPE-6]: a program's or the prelude's. A
+function parameter, and a path whose lookup fails, name none. -/
+def fnTarget (sc : NameScope) (q : Modules.Path) (pt : Point) (site : Site) : Option DeclRef :=
+  match lookup sc (fnArgUse q pt site) with
+  | .ok (.target (.decl r _) _) => some r
+  | .ok (.target (.prelude n _) _) => some (.prel n)
+  | _ => none
+
 /-- A binding's complete argument list [FN-3]: its application's arguments,
 read in the binding, then each entry's function in written order, which
 FN-3's condition 4 holds to its interface's member order. -/
@@ -622,10 +632,7 @@ def bindingArgs (sc : NameScope) (r : DeclRef) (b : DeclView) : Option (List XAr
   let bsc ← scopeOf sc r b
   let (app, _) ← ((bindingItems (declCount sc.p) sc r b).run []).toOption
   let entries ← b.entries.mapM fun e => do
-    let ref : DeclRef ← match lookup bsc (fnArgUse e.fn none e.site) with
-      | .ok (.target (.decl r' _) _) => some r'
-      | .ok (.target (.prelude n _) _) => some (.prel n)
-      | _ => none
+    let ref ← fnTarget bsc e.fn none e.site
     let (as, tail) ← (elabArgs bsc none e.site true e.targs.length e.targs.flatten).toOption
     guard tail.isEmpty
     return XArg.entry ref (as.filterMap fun | .ty t => some t | _ => none)
@@ -648,7 +655,7 @@ def forwardedArgs (sc : NameScope) (gi : Nat) (g : Generic) : List XArg :=
 /-- One written argument can supply zero or more positions. A failed
 lookup keeps its resolution report. A malformed group or a failed
 binding is diagnosed at its own use or declaration. -/
-private def expandItem (sc : NameScope) (pt : Point) (site : Site) (t : TyW) :
+def expandItem (sc : NameScope) (pt : Point) (site : Site) (t : TyW) :
     Except (Option Rejection) (List XArg) := do
   match t with
   | [.const k] => return [.c (← elabConst sc pt site k)]

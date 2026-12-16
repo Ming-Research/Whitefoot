@@ -313,7 +313,7 @@ supply, so its row names piece 11 as a whole.
 | Piece and item | File | Statement or interface supplied | Premises from other pieces |
 | --- | --- | --- | --- |
 | 1 #505 | `Interface.lean` | Domains, operations and all shared statement types, including their sources and the checked segment extent computation | None |
-| 2 #1050 | `Arguments.lean` | `ExpandedArguments` covers ordered expansion, the ordinal correspondence, full identity, arity and substitution including nested function bindings | None |
+| 2 #1050 | `Arguments.lean` | `ExpandedArguments` covers ordered expansion, the ordinal correspondence, identity up to the erasure of function arguments nested in nominal arguments, arity and substitution including nested function bindings; split into four parts (section "What the argument statements need (#1050)") | None |
 | 3 #1051 | `Rows.lean` | `TableNamesDistinct`, `EveryTypeOneRow`, `CellsCommuteWithSubstitution`, `CopyImpliesDrop`, `EqualityTypeIsCopy`, `ModifierRemovesCapability`, `HeapProjection` for Storage and Parts | None |
 | 4 #1052 | `FixedPoint.lean` | `SummaryFixedPoint` gives monotonicity, exhaustion and stability for the finite fact domains | None |
 | 5 #1053 | `Capabilities.lean` | `CopyDecides`, `DropDecides`, `EqTypeDecides`, `ConstAdmittedDecides`, `BoundGrantsCapability`, `InstantiationPreservesWellFormed` | 3, 4 |
@@ -369,8 +369,10 @@ The shared files imported by `Interface.lean` divide the remaining work.
   `ApplicationChecks` for FN-2, FN-3 and the TYPE-5 constructor case.
   `fullArgument` checks the ordered header at every nominal and function
   and checks indices in the writer's scope. Only then may a property
-  query use `typePart` and `Applied`. The key keeps the function arguments.
-  Only `fullCall` omits the type of a direct exchange (OP-10). A raw
+  query use `typePart` and `Applied`. The key keeps the instance's own
+  function arguments and is taken up to `Argument.erase`, which drops those
+  a nominal argument writes (section "What the argument statements need
+  (#1050)"). Only `fullCall` omits the type of a direct exchange (OP-10). A raw
   `fn swap::<T>` and a binding selecting `swap::<T>` use PRE-1's type
   parameter. A partial `fn helper` inside `take::<fn helper>` fails FN-3
   condition 6 at the argument. The record view carries individual
@@ -679,19 +681,19 @@ Two open statements read this change, one in each direction.
     each binding at most once along a path, and `declCount` bounds the
     number of bindings.
 
-  One difference remains. A binding entry's function is found by
+  One difference remained. A binding entry's function was found by
   `lookup` in `bindingArgs` and by `Modules.resolveFn` in
   `Expands.function`. The difference predates #1210, since the old
-  `bindingArgs` dropped an entry whose lookup failed. #1050 proves
-  `EncodingFaithful` against the relation #1210 leaves and needs the
-  two to agree on a resolved entry.
+  `bindingArgs` dropped an entry whose lookup failed. The two cannot be
+  proved to agree (P3 below), so #1050 made both, and `RawChecks`, read
+  one lookup, `fnTarget`.
 
-The draft states that an interface header holds no group and no
-function parameter (FN-3), but no rejection condition judges it, and
+The draft stated that an interface header holds no group and no
+function parameter (FN-3), but no rejection condition judged it, and
 `gparam` admits both. A binding of such an interface publishes no
 positions in the model while `bindingFaults` accepts it, so
-`ApplicationChecks` fails for a use of it until the draft gives that
-header a rejection.
+`ApplicationChecks` failed for a use of it. #1050 gave the draft FN-3
+condition 8 for that header.
 
 ### Segment readback (#1068)
 
@@ -737,6 +739,133 @@ of 2 elements, a fitting run and a release walk of 5 handles; on
 `57568a252`, which has the construction and the definitions before the
 separation, the guards of `all`, segments 1 and 0, the fit and the walk
 failed ([run 49617436982](https://github.com/Ming-Research/Whitefoot/actions/runs/49617436982)).
+
+### What the argument statements need (#1050)
+
+Before proving `ExpandedArguments`, #1050 checked each conjunct and each
+statement that shares its `Encoding` against the model of `dc5159eea`.
+The probe `proof/Fixtures/ArgumentProbe.lean` of `a62a1adbe`, removed in
+the next commit, held one guard for each answer below, each stating what the
+model gives; all held
+([run 49639951110](https://github.com/Ming-Research/Whitefoot/actions/runs/49639951110)).
+
+| Probe | Program | The model gives | The draft requires | Statement it makes false |
+| --- | --- | --- | --- | --- |
+| P1 | `outer::<fn inner::<fn leaf>>()`, each apply function calling its formal | closure from `main` reaches `inner`, not `leaf`; both programs accepted | `leaf` is called (MOD-17, FN-2) | the closure; `ViewOf` with any key that keeps `leaf` |
+| P2 | `f::<Tag<B1>>()` and `f::<Tag<B2>>()`, `Tag<interface I>`, bindings differing only in their entry | one L13 instance for both calls; one `Ty` for `Tag<B1>` and `Tag<B2>`; accepted | two instances (FN-3) | `EncodingFaithful`'s inverse together with `ViewOf`: `TypedViewSources`, `ActualEntryChecks` |
+| P9 | a `Tag<B2>` value passed for a `Tag<B1>` parameter | accepted | two types (FN-2, FN-3), so TYPE-5's agreement fails | no L3 statement; the model's types |
+| P3 | a binding record with a function parameter `h` beside a function `h`, entry `run = h` | `lookup` fails, `resolveFn` finds `h` | one lookup (TYPE-6, FN-3) | `EncodingFaithful`'s fifth conjunct (`Expands.function` resolves by `resolveFn`, `bindingArgs` by `lookup`) |
+| P4 | type parameter `B` beside a binding `B`, use `g::<B>` | `groupTarget` finds the binding, `elabTy` the parameter | one expansion | `EncodingFaithful`'s fourth conjunct: `Expands.atom` and `Expands.binding` both derive |
+| P5 | `inspect::<Run<u64>>()` (manifest case `type8-neg-paged-run-type-argument`), `f::<S<Run<u8>>>()` | both accepted, no TYPE-8; typing judges TYPE-8 at header parameters, results and fields only | TYPE-8 at a type argument | the case's verdict; `ApplicationChecks`'s first conjunct (`Expands` has no run); `Requests` misses a call `callsOf` has |
+| P6 | `interface I<interface J>`, `binding B : I<C>`, `take::<B>()` | accepted; the use expands to nothing with no report | the header holds no group (FN-3), and the manifest case `fn3-neg-formal-generic-header-2` expects FN-3 for a function parameter there, but no condition of the draft's FN-3 judges it | `ApplicationChecks`'s first conjunct |
+| P7 | `binding B : I<Tag<u8, u8>>` for a one-parameter `Tag`, `f::<B>()` | FN-2 at `B`, nothing at the use, whose expansion holds the misapplied `Tag` | the report at `B` (DIAG-4) | `ApplicationChecks`'s last conjunct, which wants a report in the using declaration |
+| P8 | `binding B : I<u8> { run = pick::<B>; }`, `pick<T, fn g>` | accepted; `bindingDeps` reads the application only | FN-3 condition 7 | `BindingChecks`'s first conjunct; no finite `Expands` for a use of `B` |
+
+Two facts need no probe. A global inverse of the key the typed view writes
+cannot exist: `u8` as a type argument and a const argument named `u8` that
+CONST-2 gives no value both write `[.head "u8" 0]` (`Ty.toTyRef`,
+`CArg.toTyRef`). No statement reads `Encoding.unpack`, `write` or `read`;
+consumers read `pack` alone and recover types and consts through
+`instanceArgs`.
+
+For P2 three directions were compared. Keeping the key up to the function
+arguments nested in nominal arguments matches the model's types, which hold
+none, and restates `EncodingFaithful`'s inverse and `CheckedNominals`'s key
+coverage up to that erasure; no instance check reads those arguments, since
+each reads types and consts, and no call reaches a function through a type
+argument. Giving `Ty.named` function arguments makes the key and TYPE-5
+faithful, and touches the 177 lines that write `.named` in 45 files under
+`proof/`, part L5's proofs among them. Carrying them in call keys alone would still disagree with `typesOf`,
+which substitutes the same actuals into types read from `Ty`.
+
+The owner split #1050 into four parts and took the first direction for P2.
+Part 1, #1050 itself, corrected the model and the statements:
+
+- P6: the draft's FN-3 gained condition 8, an interface header parameter
+  that is a group introduction or a function parameter, at that parameter;
+  `groupFaults` judges it at the interface, as the view gives a generic list's
+  parameter no site of its own.
+- P5: `typeArgumentFaults` judges TYPE-8 at the type arguments of every
+  written item `headerFaults` does not read. An item written as a type
+  argument (a call's, a construction's, a destructuring's, a binding
+  application's, an entry's, a raw function argument's at any depth) is
+  judged whole; a function parameter's or a member's signature and a const
+  item's type are judged below their top (`argumentForms`). A form whose
+  Placement cell is `none` at the top of such a signature's value parameter or
+  result is not judged; no statement needs it, since `referentBody` strips it.
+- P8: `bindingDeps` reads the entries' arguments, as `BindingStep` does.
+- Two more defects of condition 7, which the testing of part 1 found:
+  `bindingDeps` gave a binding's spelling and `bindingCycles` looked it up
+  among the module's own declarations, so a root binding `B` whose entry or
+  application names `data::B` found itself and was refused. The graph's nodes
+  are now declarations (`DeclRef`), as `BindingStep`'s are. And the payload
+  was the binding alone, while FN-3 says "payload the cycle" and
+  `BindingChecks` writes the cycle from the binding's successor back to the
+  binding, so two bindings on one cycle had no witness. `bindingCycle`, a
+  breadth-first search that replaces `bindingReach`, both finds the cycle and
+  gives the shortest one as the payload.
+- P3: `fnTarget`, the lookup of a function argument, resolves it in
+  `bindingArgs`, `Expands.function` and `RawChecks`.
+- P4: `Expands.atom` requires that a name-headed item names no group, the
+  order `expandItem` reads, so at most one rule derives each item.
+- P7: the last conjunct of `ApplicationChecks` admits FN-2 condition 1 at a
+  binding that a group use written in the declaration reaches by
+  `BindingStep` steps (`SuppliedMisfit`).
+- P2 and the inverse: `Encoding` keeps `pack` alone. `EncodingFaithful` states
+  that the key keeps the function and is injective, on closed instances of one
+  function whose lists take one kind at each position at every depth the
+  erasure keeps (`sameKinds`) and whose kept type parts are applied, up to
+  `Argument.erase`, which drops the function arguments a nominal argument
+  writes. The depths the erasure keeps are the top-level list and each
+  function actual's own list, not a nominal's. Kinds must agree inside
+  function actuals because a type `u8` and an unvalued const `u8` write one
+  token; inside a nominal, `typePart` separates types from consts and
+  `Applied` fixes the split. `CheckedNominals` compares its keys up to the same
+  erasure.
+- In place of `expand ↔ Expands`, `EncodingFaithful` states that `Expands` is
+  functional, which is all a consumer reads of an executable expansion, so the
+  model keeps one, `expandArgs`. With P3 and P4 corrected the rules' premises
+  are functions of the item and the rules are disjoint: a const item has no
+  type, an atom is no nominal, a group is no type, a formal is no raw function
+  and `elabTy` refuses a top-level function argument.
+
+What the three later parts owe:
+
+- Part 2: `bindingArgs` drops an entry's own function arguments and
+  `Modules.callsOf` a function actual's (P1), so the execution closure misses
+  `leaf`. It expands an entry's arguments through `expandArgs`, gives L13's
+  instances nested function actuals in place of `FnRef`, extends
+  `EncodingFaithful`'s completeness conjunct to function actuals, and supplies
+  the concrete key `L3.encoding`.
+- Part 3: the laws `Numbering`, `parameters` and `origins`, substitution,
+  arity, and `EncodingFaithful L3.encoding`, the functionality of `Expands`
+  among them, by induction on one derivation and inversion of the other.
+- Part 4: `BindingChecks`, its `Route` witness read from `bindingCycle`'s
+  path, and `ApplicationChecks`, then `ExpandedArguments` closed. Parts 3 and 4 read each other only through `ExpandedArguments`'
+  conjuncts.
+
+The guards of part 1 are in `proof/Fixtures/Chapter6.lean`: the case
+transcriptions `formalInHeader`, `typeInHeader` and `pagedRunTypeArgument`,
+and the constructed programs after "Interface headers, binding entries and
+type arguments". On `dc3618d3b`, which holds them with the model before
+part 1, each refusing guard failed and each accepting one held, but for the
+member signature's guard, whose layout did not parse there
+([run 49651382417](https://github.com/Ming-Research/Whitefoot/actions/runs/49651382417)).
+That guard failed alone on `d56da39ac`, which leaves member signatures out of
+the walk
+([run 49652901509](https://github.com/Ming-Research/Whitefoot/actions/runs/49652901509)),
+and every guard held on `a4218f61c`
+([run 49652904815](https://github.com/Ming-Research/Whitefoot/actions/runs/49652904815)).
+The testing's guards are in `proof/Fixtures/Chapter6Testing.lean`, after
+"FN-3 conditions 7 and 8, and TYPE-8 at type arguments": one report for each
+form, raw arguments at two depths, referents in signatures, a form supplied
+through another binding, condition 8 in a mixed header and not in a struct's
+or a function's, cycles of two bindings and bindings of another module that
+share a spelling. The imported bindings' guards fail on `ab7b705c8`, before
+the graph's nodes were declarations, and the cycle payloads' guards on
+`a820a8fea`, before `bindingCycle`. The others were written against the
+corrected model; each refusing one fails on `850a268ed`, which gives the model
+a wrong judgment for each and which `5f3fbffda` takes back.
 
 ### Typing's statements (#1059)
 
@@ -952,7 +1081,7 @@ fields alone, which never leave the unit.
 | 13b | `WrittenUsesFinite` | `ExpandedArguments`, `LookupByRoleOnly` | not taken: with no unit module there is no scope | 600 to 1000 lines |
 | 13c | `GeneratedFinite` | 13a, 13b, `WrittenEdges` | not taken: with no unit module `Generated` and `FieldGenerated` are empty | 1500 to 2000 lines |
 | 13d | `CallsCovered` | None. `subst_kind` proves kind preservation directly from substitution. | taken: an entry is reachable without it while `Generated` is empty | 498 lines in `Calls.lean` |
-| 13e | `PartTypesFromFields` | `ExpandedArguments`, `HeapProjection` | not taken: with no unit module the inventory holds only the prelude's and host modules' rows (`Inventory.ofProgram` in `Declarations.lean`) | 400 to 700 lines |
+| 13e | `PartTypesFromFields` | `ExpandedArguments`, `LookupByRoleOnly` | No bound unit needed. An empty unit leaves only the fixed rows in `Inventory.ofProgram`. | 1103 lines in `PartTypes.lean` plus shared lemmas in `Finite.lean` and `Subst.lean` |
 | 13f | joins `InstancesFinite` and `PartTypesFinite` | 13a to 13e, `typedUnitOk`, `successors_of_view` | from `InstancesFinite` by `typedUnitOk` | 300 to 500 lines |
 
 **The target of a prelude lookup (#1274).** With `("Some", .enumVariant)`
@@ -968,9 +1097,34 @@ without comparing roles.
 
 13f takes the finiteness of `Reachable`, of the inferred terms and of
 `Needed` as images and subsets of `Generated` (13c, 13d), and `Successors`
-from `successors_of_view`. 13e reads `ExpandedArguments`' commutation of
-`typePart` with substitution: an owned part of a concrete type is a field
-term substituted by the type's arguments, or a part of an argument.
+from `successors_of_view`.
+
+**Owned parts (#1278, part 13e).** `partTypesFromFields_of` uses
+`LookupByRoleOnly` to move successful elaboration from the inventory's
+default site to the field's written site. `ExpandedArguments` then relates
+the field to its expanded arguments and commutes `typePart` with substitution.
+For a program nominal with formal arguments, the projections of
+`FieldGenerated` cover the continuing paths, with one extra layer of
+`Option` for map entries. Terminal fields fit in the finite list of
+immediate children. The fixed prelude and host fields lead to arguments
+or leaves. After substitution a path can continue at a parameter inside
+its actual argument, whose parts are finite by structural induction.
+Only the root is required to be `Concrete`. The proof works with
+`Applied` for the induction and allows unevaluated const operations in parts.
+
+**A second target for a field name.** In `groupFieldScope` in
+`proof/Fixtures/Chapter6.lean`, the record aliases `Box` to the interface
+`G` and the holder introduces `G<T>`. Supply `("Box", .nominalType)` in
+`L3Params.prelExtra`, whose Lean type permits any declaration class.
+Previously `expandArgs` forwarded `T` for `Box<T>` under FN-3 while
+`elabTy` could read the field as the prelude type `Box<T>`. This breaks
+the correspondence between the field and its written use. The example
+concerns model inputs, without claiming that the program passes all checks.
+Under PRE-1 and TYPE-6, part L13 supplies nominal names and the extra
+table supplies constructors and built-in bounds. `moduleCandidates` now
+adds independent prelude candidates only in those two domains. The alias
+still forwards the group in argument position. In type position the only
+available class is interface, so TYPE-5 condition 1 rejects the name.
 
 ## Cost of visiting instances
 
