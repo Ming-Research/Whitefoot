@@ -37,8 +37,9 @@ test_names = "a Rust test of the compiler by its full name as `cargo test` print
 # `tests.rs`, `*_tests.rs` and `tests/` directory, compiled only for tests),
 # the corpus harness under `compiler/tests/`, the C runtime's test and probe
 # programs, the cases and programs under `tests/`, the conformance runner's own
-# test, and the tests of the CI scripts. The conformance runner and the
-# performance instrument are tools, not tests.
+# test, the Lean model fixtures and their import list, and the tests of the CI
+# scripts. The conformance runner and the performance instrument are tools,
+# not tests.
 [tests]
 paths = [
   ":(glob)compiler/src/**/tests.rs",
@@ -57,6 +58,8 @@ paths = [
   ":(glob)tests/programs/**",
   ":(glob)tests/package-fixtures/**",
   "tests/performance/test-verdict.sh",
+  ":(glob)proof/Fixtures/**",
+  "proof/Fixtures.lean",
   ":(glob).github/test-*.sh",
 ]
 # The data the tests expect: the verdict each conformance case requires, which
