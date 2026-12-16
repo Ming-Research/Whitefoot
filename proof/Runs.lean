@@ -627,12 +627,11 @@ theorem Watched.rowAt_eq_direct (c : Watched) (pt : WPt) (act : ActId) :
     Code.rowAt c pt act = sourceRowWith Prod.mk c.code.params c.code.source c.code.memo.info pt.1 act :=
   (c.selectRow pt.1 act).property
 
-private def preparedRows {σ : StateSetting} (c : Case σ) : Watched :=
-  let rows := c.hops.toList.foldl (init := ({} : PreparedRows c.code)) fun rows edge =>
+private def preparedRows {σ : StateSetting} (c : Case σ) : PreparedRows c.code :=
+  c.hops.toList.foldl (init := ({} : PreparedRows c.code)) fun rows edge =>
     let pt := edge.1.1
     if rows.contains pt then rows
     else rows.insert pt ⟨directRow c.code pt ([], 0), rfl⟩
-  ⟨c.code, rows⟩
 
 /-- One activation's witness valuation of STATE-1, as its run gives it: the
 point it last arrived at, the content of each version with no cases that an
@@ -1094,17 +1093,6 @@ def observe {σ : StateSetting} (c : Case σ) (m m' : Machine WPt) (w : Watch) :
       w.arrive c g.act src g.point.1 truth none m'.store
     | .enter => enterAt c g m'.store w
 
-/-- Run with the monitor for at most `fuel` steps, as `runFrom` runs. -/
-def watchFrom {σ : StateSetting} (c : Case σ) (code : Watched) : Nat → Machine WPt → Watch → Outcome WPt × Watch
-  | 0, m, w => (.outOfFuel m, w)
-  | n + 1, m, w =>
-    match m.ended with
-    | some v => (.ended v m, w)
-    | none =>
-      match pick code {} m with
-      | some m' => watchFrom c code n m' (observe c m m' w)
-      | none => (.stopped (stopsOf code {} m) m, w)
-
 /-- The monitor's record before a run: no relation evaluated. -/
 def Watch.initial {σ : StateSetting} (c : Case σ) : Watch :=
   { evaluated := Array.replicate c.count false, instances := Array.replicate c.count 0 }
@@ -1112,9 +1100,18 @@ def Watch.initial {σ : StateSetting} (c : Case σ) : Watch :=
 /-- Run a case with the monitor: the entry's requirements and what the walk
 to its first point passes are owed at the start. -/
 def watchRun {σ : StateSetting} (c : Case σ) : Outcome WPt × Watch :=
-  let code := preparedRows c
+  let code : Watched := ⟨c.code, preparedRows c⟩
+  let rec watchFrom : Nat → Machine WPt → Watch → Outcome WPt × Watch
+    | 0, m, w => (.outOfFuel m, w)
+    | n + 1, m, w =>
+      match m.ended with
+      | some v => (.ended v m, w)
+      | none =>
+        match pick code {} m with
+        | some m' => watchFrom n m' (observe c m m' w)
+        | none => (.stopped (stopsOf code {} m) m, w)
   let m := Machine.start code false
-  watchFrom c code budget m (startWatch c m (Watch.initial c))
+  watchFrom budget m (startWatch c m (Watch.initial c))
 
 /-- The monitor over the machines of an execution listed from its start, each
 step observed from the machine before it. -/
