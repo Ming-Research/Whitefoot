@@ -2235,7 +2235,8 @@ private def bytesFormal : FnSigW :=
 -- parameter occurs only in the generic list, yet is fixed by W.
 private def fixedSlots := tyN "Slots" [tyP "u8", [.const { left := .num 2 }]]
 private def clearFormal : FnSigW :=
-  { unitSigW with params := [{ name := "w", kind := "&", ty := fixedSlots }],
+  { unitSigW with
+    params := [{ name := "w", kind := "&", ty := fixedSlots }]
     row := [.lit "writes", .binder "w", .lit ".filled", .lit "writes", .binder "w", .lit ".len"] }
 
 #guard suppliedArgument true "clear" [fixedSlots, tyP "u8"] clearFormal == []
