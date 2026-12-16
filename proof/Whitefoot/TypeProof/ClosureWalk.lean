@@ -477,7 +477,7 @@ private theorem report (pr : Params) (p : Modules.Program) (fuel : Nat)
     have comp := (component_eq agree (List.mem_of_find?_eq_some hit)).1
     simp only [Option.bind_eq_bind, Option.bind_some]
     erw [comp]
-    split <;> rfl
+    split <;> rename_i found <;> erw [found] <;> rfl
 
 end ClosureWalk
 
