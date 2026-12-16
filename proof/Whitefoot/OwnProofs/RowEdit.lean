@@ -1,4 +1,4 @@
-import Whitefoot.OwnProofs.Interface
+import Whitefoot.OwnProofs.Joins
 import Whitefoot.OpProof.WindowFacts
 
 /-! # Replay of a bounded walk at one edit -/
@@ -7,63 +7,119 @@ namespace Kernel.RowEdit
 
 variable {Ty : Type} {tc : TypeCells Ty} {val : Valuation} {s u : Store}
 
-/-- Walk a physical address from a declared root. Only the parents of
-fields are read, so the destination of a take can be vacant. Storage
-has elements at two components of address depth. -/
-def route (tc : TypeCells Ty) (s : Store) (q : Place) (t : Ty) : Path → Option Ty
-  | [] => some t
-  | i :: rest =>
-    if tc.primitive t || tc.handle t then none else
-    match tc.elem t with
-    | none =>
-      match s.get? q with
-      | some (.owned v) => (partTy tc t v i).bind fun a => route tc s (q.below [i]) a rest
-      | _ => none
-    | some e =>
-      match rest with
-      | [] => none
-      | j :: tail =>
-        if i == Layout.slots then route tc s (q.below [i, j]) e tail else none
-termination_by structural path => path
-
-/-- A prefix attested in the same store fixes the type from which
-the rest of the address has to continue. -/
-theorem route_cut {p tail : Path} {q : Place} {t a b : Ty}
-    (short : route tc s q t p = some a) (long : route tc s q t (p ++ tail) = some b) :
-    route tc s (q.below p) a tail = some b := by
+/-- A successfully typed prefix can be factored out of any longer route,
+including a route that fails after that prefix. -/
+theorem route_append {p : Path} {q : Place} {t a : Ty}
+    (short : route tc s q t p = some a) (tail : Path) :
+    route tc s q t (p ++ tail) = route tc s (q.below p) a tail := by
   cases p with
   | nil =>
     simp [route] at short
     subst a
-    simpa [Place.below] using long
+    simp [Place.below]
   | cons i rest =>
-    rw [List.cons_append] at long
-    rw [route] at short long
+    rw [List.cons_append, route]
+    rw [route] at short
     split at short
     · contradiction
     · rename_i outer
-      rw [ite_eq_right outer] at long
+      rw [ite_eq_right outer]
       cases el : tc.elem t with
       | none =>
-        simp only [el] at short long
+        simp only [el] at short
         split at short
         · rename_i v hv
-          rw [hv] at long
+          rw [hv]
           cases f : partTy tc t v i with
           | none => simp [f] at short
           | some child =>
-            simp only [f, Option.bind_some] at short long
-            simpa [Place.below] using route_cut short long
+            simp only [f, Option.bind_some] at short ⊢
+            simpa [Place.below] using route_append short tail
         · contradiction
       | some child =>
         cases rest with
         | nil => simp [el] at short
         | cons j rest =>
           by_cases hi : i == Layout.slots
-          · simp only [el, List.cons_append, hi, ite_true] at short long
-            simpa [Place.below] using route_cut short long
+          · simp only [el, List.cons_append, hi, ite_true] at short ⊢
+            simpa [Place.below] using route_append short tail
           · simp [el, hi] at short
 termination_by p.length
+
+/-- A prefix attested in the same store fixes the type from which
+the rest of the address has to continue. -/
+theorem route_cut {p tail : Path} {q : Place} {t a b : Ty}
+    (short : route tc s q t p = some a) (long : route tc s q t (p ++ tail) = some b) :
+    route tc s (q.below p) a tail = some b := by
+  rw [route_append short] at long
+  exact long
+
+/-- A range's base supplies the type of every one of its slots. The
+argument uses no occupancy or bound on a slot. -/
+theorem slot_types {rt : Root → Option Ty} {b : Place} {es : List Place} {t e : Ty}
+    (base : storageAt tc s rt b = some t) (el : tc.elem t = some e) (slots : SlotsOf b es) :
+    ∀ p ∈ es, addressTy tc s rt p = some e := by
+  intro p hp
+  obtain ⟨k, rfl⟩ := slots p hp
+  unfold storageAt at base
+  cases h : addressTy tc s rt b with
+  | none => simp [h] at base
+  | some a =>
+    by_cases outer : (tc.primitive a || tc.handle a) = true
+    · simp [h, outer] at base
+    have eq : a = t := by
+      cases ha : tc.elem a <;> simp [h, outer, ha] at base
+      exact base
+    subst a
+    unfold addressTy at h ⊢
+    cases hr : rt b.root with
+    | none => simp [hr] at h
+    | some r =>
+      simp only [hr, Option.bind_some] at h
+      simp only [Place.below, hr, Option.bind_some, route_append h, route, outer, el, beq_self_eq_true,
+        ite_true, Bool.false_eq_true, ite_false]
+
+theorem fresh_fold [DecidableEq Ty] {rt : Root → Option Ty} (ss : List (StepR Ty))
+    (start : Option Sel) {y : Sel}
+    (ok : ss.foldl (fun o a => o.bind fun z => freshStep tc val s rt z a) start = some y) :
+    ss.foldl (fun o a => o.bind fun z => formationStep tc val s z a) start = some y := by
+  induction ss generalizing start with
+  | nil => exact ok
+  | cons a ss ih =>
+    rw [List.foldl_cons] at ok ⊢
+    cases start with
+    | none => exact ih none ok
+    | some z =>
+      simp only [Option.bind_some, freshStep] at ok
+      split at ok
+      · exact ih _ ok
+      · have no : ∀ xs : List (StepR Ty),
+            xs.foldl (fun o a => o.bind fun v => freshStep tc val s rt v a) (none : Option Sel) = none := by
+          intro xs
+          induction xs with
+          | nil => rfl
+          | cons _ _ h => exact h
+        rw [no] at ok
+        contradiction
+
+/-- A checked operand gives the same ordered selection to the overlap
+proof, which only needs bounds and shape. -/
+theorem fresh_resolves [DecidableEq Ty] {rt : Root → Option Ty} {c : Ctx Ty} {entry : Store}
+    {act : ActId} {refs : List (String × Option Sel)} {p : RPlace Ty} {y : Sel}
+    (ok : fresh c val entry s rt act refs p = some y) :
+    resolvePlaceWith (formationStep c.tc val s) c.body (formationStore entry s act p.root)
+      act refs p = some y := by
+  rcases p with ⟨root, steps⟩
+  unfold fresh resolvePlaceWith at *
+  cases root with
+  | refParam | constant | state => exact fresh_fold _ _ ok
+  | binding r =>
+    cases steps with
+    | nil => exact ok
+    | cons a ss =>
+      cases a <;> try exact fresh_fold _ _ ok
+      by_cases hr : c.body.isRef r = true <;> simp only [hr, ite_true, ite_false] at ok ⊢ <;>
+        exact fresh_fold _ _ ok
 
 theorem primitive_leaf {q : Place} {t a : Ty} {p : Path}
     (hp : tc.primitive t = true) (h : route tc s q t p = some a) : p = [] := by
@@ -254,5 +310,42 @@ theorem select_source (st : AState Ty) (p : RPlace Ty) (v : Nat) (bs : List (Str
     · have rest : h.name ∈ bs.map Prod.fst := name.resolve_left (Ne.symm hx)
       obtain ⟨j, hj, hts⟩ := ih (init := put init (x, i)) unique.2 rest member
       exact ⟨j, by simp [hx, hj], hts⟩
+
+section
+variable {C P : Type} [Code C P] [DecidableEq Ty] {d : RowContext C P Ty}
+
+/-- The static description immediately before an event has resolved both
+walks. No assumption about its survival at the end of the node is needed. -/
+theorem prefix_good {pre : List (Ev Ty)} (hp : pre <+: d.node.evs) :
+    Joins.Good (fun _ => True) (d.captures pre).input := by
+  obtain ⟨_, pass⟩ := Joins.final_pass d.reached.1.1 d.reached.1.2.1 d.body
+  have hj := (List.getElem?_eq_some_iff.mp d.atNode).1
+  have hi := Realized.ins_of_stateAt d.body d.state
+  rw [(pass.atNode hj).before] at hi
+  have good : Joins.Good (fun _ => True) d.input :=
+    Option.some.inj (Option.some.inj hi) ▸ (pass.goodAt hj).1
+  unfold RowContext.captures capturesThrough
+  apply Joins.fold_inv (fun s : CaptureState Ty => Joins.Good (fun _ => True) s.input) good
+  intro s hs e he
+  have mem : e ∈ ((d.b.nodes[d.j]?).getD {}).evs := by
+    rw [d.atNode]
+    exact hp.subset he
+  exact hs.event d.context e (pass.formed.2 d.j hj e mem)
+
+theorem witness_resolved {pre : List (Ev Ty)} {h : Holder Ty} {l : Loc Ty}
+    (hp : pre <+: d.node.evs) (hm : h ∈ (d.captures pre).input.holders) (hl : l ∈ h.targets) :
+    .deref ∉ l.known.steps ∧ l.suffixResolved := by
+  have facts := (prefix_good hp).holders.paths h hm l hl
+  exact ⟨fun he => facts.known _ he rfl, facts.suffix⟩
+
+theorem selected_resolved {h : Holder Ty} {w : RowSelection Ty} {es : List RowEvent}
+    (hm : h ∈ d.output.holders) (hs : RowSelected d h s es w) : .deref ∉ w.loc.known.steps := by
+  obtain ⟨_, pass⟩ := Joins.final_pass d.reached.1.1 d.reached.1.2.1 d.body
+  have hj := (List.getElem?_eq_some_iff.mp d.atNode).1
+  have ho := d.out
+  simp only [Realized.outAt, Realized.analysis, d.body, Option.map_some, Option.bind_some] at ho
+  exact fun he => ((pass.outGood hj ho).holders.paths h hm w.loc hs.member).known _ he rfl
+
+end
 
 end Kernel.RowEdit

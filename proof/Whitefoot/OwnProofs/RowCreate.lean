@@ -1310,7 +1310,7 @@ theorem origins_at {R : Realized C P Ty} (hseq : R.prog.sequential = true)
       split at hm
       · contradiction
       · obtain ⟨l, hl, hit⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp hm).1
-        obtain ⟨hd, hr⟩ := check.bound hg hb l hl
+        obtain ⟨hd, hr, _⟩ := check.bound hg hb l hl
         exact h.formation hd (by rw [known_root]; exact hr) hit
     · rcases Bool.or_eq_true_iff.mp ht with ht | ht
       · exact h.transferBind check hg ht

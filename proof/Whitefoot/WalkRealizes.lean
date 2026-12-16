@@ -66,20 +66,6 @@ def nodeAtIns (tc : TypeCells Ty) (prog : Program Ty) (pr : Nat → Nat → Quer
     | some st0, some node => some ({ tc, pr := pr fn, body := b, node := j, counted := countedAt b j }, st0, node)
     | _, _ => none
 
-/-- `stepRealizes` with the node and the state on entry to it given: what
-`stepRealizes` asks once `nodeAt?` has given them. -/
-def stepRealizesAt {P : Type} (at? : Option (Ctx Ty × AState Ty × Node Ty)) (val : Valuation)
-    (prog : Program Ty) (nodeOf : P → Option (Nat × Nat)) (fn : Nat) (st : Store) (act : ActId)
-    (before : Nat → Option Store) (res : RowResult P) : Bool :=
-  match at? with
-  | none => false
-  | some (c, st0, node) =>
-    match res with
-    | .ok store evs ctl =>
-      stepActs c fn prog nodeOf val st act before st0 node store evs ctl &&
-        stepLeaves c prog val st act before st0 node store evs ctl
-    | .stuck _ => true
-
 /-- Whether the step of frame `f` of strand `st` realizes the node `nodeOf`
 gives its point (`stepRealizes`, with the states on entry read from `ins`)
 and, where it joins every strand the frame started, joins none a binding
@@ -89,7 +75,7 @@ def frameRealizedB (c : C) (tc : TypeCells Ty) (prog : Program Ty) (pr : Nat →
     (m : Machine P) (st : Strand P) (f : Frame P) : Bool :=
   match nodeOf f.point with
   | some (fn, j) =>
-    stepRealizesAt (nodeAtIns tc prog pr ins fn j) v prog nodeOf fn m.store f.act (rowStoreBefore c m st f)
+    stepRealizesAt (nodeAtIns tc prog pr ins fn j) v prog nodeOf fn m.store f.act (rowStoreBefore c m st f) st.frames
         (execRow st.reach (Code.rowAt c f.point f.act) m.store []) &&
       joinsTakeUnboundStarts m f (execRow st.reach (Code.rowAt c f.point f.act) m.store [])
   | none => false
@@ -145,22 +131,17 @@ theorem nodeAtIns_eq {ins : Nat → Body Ty → List (Option (AState Ty))}
 
 /-- `stepRealizes` is `stepRealizesAt` of what `nodeAt?` gives. -/
 theorem stepRealizes_eq_at (fn j : Nat) (st : Store) (act : ActId) (before : Nat → Option Store)
-    (res : RowResult P) :
-    stepRealizes tc v prog nodeOf pr fn j st act before res =
-      stepRealizesAt (nodeAt? tc prog pr fn j) v prog nodeOf fn st act before res := by
-  unfold stepRealizes stepRealizesAt
-  cases nodeAt? tc prog pr fn j with
-  | none => rfl
-  | some x =>
-    obtain ⟨c', st0, node⟩ := x
-    cases res <;> rfl
+    (frames : List (Frame P)) (res : RowResult P) :
+    stepRealizes tc v prog nodeOf pr fn j st act before frames res =
+      stepRealizesAt (nodeAt? tc prog pr fn j) v prog nodeOf fn st act before frames res := by
+  rfl
 
 theorem frameRealizedB_spec {ins : Nat → Body Ty → List (Option (AState Ty))}
     (hins : ∀ fn b, prog[fn]? = some b → ins fn b = (analyzeBody tc (pr fn) b).pass.ins)
     {m : Machine P} {st : Strand P} {f : Frame P}
     (h : frameRealizedB c tc prog pr nodeOf v ins m st f = true) :
     ∃ fn j, nodeOf f.point = some (fn, j) ∧
-      stepRealizes tc v prog nodeOf pr fn j m.store f.act (rowStoreBefore c m st f)
+      stepRealizes tc v prog nodeOf pr fn j m.store f.act (rowStoreBefore c m st f) st.frames
         (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true ∧
       joinsTakeUnboundStarts m f (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true := by
   unfold frameRealizedB at h
@@ -179,7 +160,7 @@ theorem realizedAt_running {ins : Nat → Body Ty → List (Option (AState Ty))}
     {env : Env} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
     (h : realizedAt c tc prog pr nodeOf v ins m = true) (hrun : RunningFrame c env m s st f) :
     ∃ fn j, nodeOf f.point = some (fn, j) ∧
-      stepRealizes tc v prog nodeOf pr fn j m.store f.act (rowStoreBefore c m st f)
+      stepRealizes tc v prog nodeOf pr fn j m.store f.act (rowStoreBefore c m st f) st.frames
         (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true ∧
       joinsTakeUnboundStarts m f (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true := by
   obtain ⟨_, hend, hst, hpend, hmode, rest, hframes⟩ := hrun
@@ -243,7 +224,7 @@ theorem stepClause_of_walk {node : Machine P → Bool} {carry : α → Machine P
     (env : Env) {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
     (hrun : RunningFrame c env m s st f) :
     ∃ fn j, nodeOf f.point = some (fn, j) ∧
-      stepRealizes tc v prog nodeOf pr fn j m.store f.act (rowStoreBefore c m st f)
+      stepRealizes tc v prog nodeOf pr fn j m.store f.act (rowStoreBefore c m st f) st.frames
         (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true ∧
       joinsTakeUnboundStarts m f (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true ∧
       ∀ p q, pr fn j (.apart p q) = true → ∃ b, prog[fn]? = some b ∧

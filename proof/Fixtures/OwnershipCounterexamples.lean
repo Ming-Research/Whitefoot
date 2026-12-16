@@ -691,7 +691,7 @@ def liveButEmptyAtEnd (L : Lowered) (pt : Pt) (x : String) : Bool :=
        | .run => true
        | _ => false) &&
       stepRealizes cells (valOf [] f.act) L.prog (fun p => some p) L.pr pt.1 pt.2 m.store f.act
-        (rowStoreBefore L m st f) (execRow st.reach (L.rowAt pt f.act) m.store []) &&
+        (rowStoreBefore L m st f) st.frames (execRow st.reach (L.rowAt pt f.act) m.store []) &&
       (match ((analyzeBody cells (L.pr pt.1) b).pass.ins[pt.2]?).bind id with
        | some a => a.live.contains x
        | none => false) &&
@@ -2078,7 +2078,7 @@ def primitiveHandleCells : TypeCells T :=
   match stepAt L (0, j) with
   | some (m, f, res) =>
     stepRealizes primitiveHandleCells (valOf [] f.act) L.prog (fun p => some p) L.pr 0 j m.store f.act
-      (stepStoreBefore L m) res
+      (stepStoreBefore L m) ((rootFrame m).map (·.1.frames) |>.getD []) res
   | none => false
 #guard fitsTy primitiveHandleCells "Shared" (.handle ([], 0))
 #eval expectEq "owner left at return under primitiveHandleCells"
@@ -2513,7 +2513,7 @@ def underVal (L : Lowered) (pt : Pt) (val : Valuation) : Option (Bool × Bool) :
     match ((analyzeBody cells (L.pr pt.1) b).pass.ins[pt.2]?).bind id with
     | some a =>
       let ty := stackRootTy L.prog (fun p => some p) ((m.strands.head?.map (·.frames)).getD [])
-      some (stepRealizes cells val L.prog (fun p => some p) L.pr pt.1 pt.2 m.store f.act (stepStoreBefore L m) res,
+      some (stepRealizes cells val L.prog (fun p => some p) L.pr pt.1 pt.2 m.store f.act (stepStoreBefore L m) ((rootFrame m).map (·.1.frames) |>.getD []) res,
         frameAgrees cells val m.store m.trace (ty m.store) b f.act [] [] a)
     | none => none
   | _, _ => none
@@ -4464,7 +4464,8 @@ def armSelection (L : Lowered) : Option (Bool × Bool) := do
 #guard armSelection (armThenRead eitherWindow) == some (true, true)
 #guard ((checkRun (armThenRead eitherWindow)).of "RowEventsAgree").isEmpty
 #guard premisesHold (armThenRead eitherWord) && agreesIn (armThenRead eitherWord) (0, 2) (fun _ s => s)
-#guard realizedThroughout (checkRun (armThenRead eitherWord)) && armSelection (armThenRead eitherWord) == some (false, false)
+#guard firstUnrealized (armThenRead eitherWord) == some "function 0 node 2: what it leaves"
+#guard armSelection (armThenRead eitherWord) == some (false, false)
 
 /-- `f(&e, &e.0[1])`; `f` assigns the second variant through `p^`, then the
 first. -/
@@ -5574,7 +5575,7 @@ def offsetRead (tc : TypeCells T) (t : T) (v : Owned) (slot : Nat) (empty : Bool
     ([0, 1].all fun j =>
       match stepAt L (0, j) with
       | some (m, f, res) =>
-        stepRealizes tc Sym.own L.prog some pr 0 j m.store f.act (stepStoreBefore L m) res &&
+        stepRealizes tc Sym.own L.prog some pr 0 j m.store f.act (stepStoreBefore L m) ((rootFrame m).map (·.1.frames) |>.getD []) res &&
           (j == 0 || (bound.holds tc Sym.own m.store f.act &&
             (resolvePlace tc b Sym.own m.store f.act p).any (fun s => s.places == [q]) &&
             (!m.store.holds q) == empty &&
@@ -5755,7 +5756,7 @@ def wholeDuringTake : Option (Bool × Bool) := do
 
 /-! ### The statements on a row's accesses (#923)
 
-Each run below meets the program premises and realizes every step: a write
+Each run below meets the program premises. The cases cover a write
 through a loop-carried element reference (`coveredElement false false`), a
 selection through a reference of the variant the scrutinee holds and of the
 other (`armThenRead`), a reference to a whole window held across an end take
@@ -5765,10 +5766,9 @@ reference parameter whose target is an empty window (`emptyWindows`). The
 harness judges the statements on a row's accesses at every step that
 realizes its node and agrees on entry (`rowFindings`); the accepted cases'
 runs and the clean runs of `OwnershipTesting.lean` read them among their
-findings. Only `armThenRead eitherWord` has one: its arm binds `r` to a
-payload of the variant the scrutinee does not hold, a place of no part of the
-type `r` is declared with, which item 921 corrects (`selectWordArm`), so
-`RowLastBinding` is false there. -/
+findings. The wrong arm of `armThenRead eitherWord` fails the check of
+the source at formation, before the row statements apply. `armSelection`
+checks the mismatch in the underlying execution separately. -/
 
 /-- The runs above, by name. -/
 def rowStatementRuns : List (String × Lowered) :=
@@ -5781,7 +5781,7 @@ def rowStatementRuns : List (String × Lowered) :=
   (rowStatementRuns.filterMap fun (n, L) =>
     let fs := (checkRun L).rowStatements
     if fs.isEmpty then none else some (n, fs))
-  [("armThenRead eitherWord", [("RowLastBinding", "function 0 node 2: r")])]
+  []
 
 def pageElement := pageLocal firstPage "Range<u64>" (.read (via "r" [.index "Range<u64>" 0]))
 def pageSlice := pageLocal firstPage "Range<u64>" (.formRange "r" (via "r") 0 1)

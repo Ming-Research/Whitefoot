@@ -737,7 +737,7 @@ theorem stateAt_running {C P : Type} [Code C P] {R : Realized C P Ty}
     ∃ fn j b a node, R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ R.stateAt fn j = some a ∧
       b.nodes[j]? = some node := by
   obtain ⟨fn, j, hn, hrz⟩ := realizes_at hreal hrun
-  unfold stepRealizes at hrz
+  unfold stepRealizes stepRealizesAt at hrz
   cases hat : nodeAt? R.tc R.prog R.pr fn j with
   | none => rw [hat] at hrz; simp at hrz
   | some x =>

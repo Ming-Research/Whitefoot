@@ -203,14 +203,14 @@ private theorem access_at {tc : TypeCells Ty} {val : Valuation} {entry : Store} 
 /-- The access a step makes after the records `acc ++ pre` is at the written
 place of the static access at its index (`accessHeld`), in the store before
 it, given the walk of the held accesses from the records `acc` on. -/
-private theorem held_at [DecidableEq Ty] {c : Ctx Ty} {val : Valuation} {entry : Store}
+private theorem held_at [DecidableEq Ty] {rt : Store → Root → Option Ty} {c : Ctx Ty} {val : Valuation} {entry : Store}
     {before : Nat → Option Store} {act : ActId}
     {a : Access} {v : Option Held} {post : List RowEvent} {sa : SAccess Ty} (pre : List RowEvent) :
     ∀ (acc : List RowEvent) (ss : List (SAccess Ty)),
-      accessesHeldFrom c val entry before act acc (pre ++ .access a v :: post) ss = true →
+      accessesHeldFrom c val entry before rt act acc (pre ++ .access a v :: post) ss = true →
       ss[(RowEvent.accesses pre).length]? = some sa →
       (before (RowEvent.accesses (acc ++ pre)).length).any
-        (fun now => accessHeld c val entry now act (acc ++ pre) a sa) = true := by
+        (fun now => accessHeld c val entry now (rt now) act (acc ++ pre) a sa) = true := by
   induction pre with
   | nil =>
     intro acc ss h hi

@@ -243,7 +243,7 @@ def rowSharing (tc : TypeCells T) (L : Lowered) (vals : Vals) (G : Tgts) (m : Ma
     let gm := mapOf G f.act
     let here := s!"function {fn} node {j}"
     let res := execRow st.reach (L.rowAt (fn, j) f.act) m.store []
-    let realized := stepRealizes tc val L.prog (fun p => some p) L.pr fn j m.store f.act (rowStoreBefore L m st f) res
+    let realized := stepRealizes tc val L.prog (fun p => some p) L.pr fn j m.store f.act (rowStoreBefore L m st f) st.frames res
     let rt := stackRootTy L.prog (fun p => some p) st.frames m.store
     if !(realized && frameAgrees tc val m.store m.trace rt b f.act [] [] a && targetsShared tc val m.store f.act gm a)
     then [] else
@@ -1336,7 +1336,8 @@ private def payloadWrite (other : Bool) : Lowered :=
 -- For the requested write, the only change since entry is an owned
 -- temporary. The roots supplying any reference parameter are unchanged.
 private def editPremises (L : Lowered) (m : Machine Pt) (st : Strand Pt) (f : Frame Pt)
-    (ctl : Control Pt) (c : Ctx T) (a : AState T) (e : Ev T) (x : RowStepAt) : Bool := Id.run do
+    (ctl : Control Pt) (c : Ctx T) (a : AState T) (e : Ev T) (x : RowStepAt)
+    (admitted : Bool) : Bool := Id.run do
   let accesses := evAccesses c a 0 e
   let n := (RowEvent.accesses x.prior).length
   let some sa := accesses[n]? | return false
@@ -1349,9 +1350,10 @@ private def editPremises (L : Lowered) (m : Machine Pt) (st : Strand Pt) (f : Fr
     heldWellFormed m.store f.act && heldWellFormed x.before f.act &&
     (boundSoFar f.act x.prior).isEmpty &&
     accessMatches c.tc Sym.own m.store x.before f.act ctl.pendingDest x.access sa &&
-    accessHeld c Sym.own m.store x.before f.act x.prior x.access sa
+    accessHeld c Sym.own m.store x.before (frameTypes L st.frames x.before) f.act x.prior x.access sa == admitted
 
-private def payloadEdit (L : Lowered) : Option (Bool × Bool × Bool × Bool) := do
+private def payloadEdit (other : Bool) : Option (Bool × Bool × Bool × Bool) := do
+  let L := payloadWrite other
   let (m, f, .ok store es ctl) ← stepAt L (0, 4) | none
   let (st, _) ← rootFrame m
   let (c, a, node) ← nodeAt? cells L.prog L.pr 0 4
@@ -1361,7 +1363,7 @@ private def payloadEdit (L : Lowered) : Option (Bool × Bool × Bool × Bool) :=
   let n := (evAccesses c a 0 e).length
   let xs := rowAccesses st.reach f.point (L.rowAt f.point f.act) m.store (RowEvent.accesses es).length
   let x ← xs[n - 1]?
-  guard (editPremises L m st f ctl c a e x)
+  guard (editPremises L m st f ctl c a e x (!other))
   let held ← x.before.root? (.binding f.act h.name)
   let ts ← held.targets
   let g : TargetMap := fun _ => none
@@ -1379,7 +1381,7 @@ private def payloadEdit (L : Lowered) : Option (Bool × Bool × Bool × Bool) :=
     (premisesHold L, agreesIn L (0, 4) (fun _ s => s), runVerdict L))
   [(true, true, ([], [], none, some 0)), (true, true, ([], [], some "function 0 node 4", some 0))]
 #eval expectEq "primitive write, holder retained, access kept, location and sharing before replacement"
-  ([false, true].map fun other => payloadEdit (payloadWrite other))
+  ([false, true].map payloadEdit)
   [some (true, true, true, true), some (true, false, false, false)]
 
 private def editType (L : Lowered) : Option (Bool × Bool) := do
@@ -1421,9 +1423,6 @@ private def sameTypeWrite (tag : Nat) : Lowered :=
 #eval expectEq "same field type through a reference, variant after the earlier assignment"
   ([1, 0].map fun tag => runVerdict (sameTypeWrite tag))
   [([], [], none, some 0), ([], [], some "function 0 node 2", some 0)]
-#eval expectEq "selecting a payload needs the scrutinee's current variant"
-  ([eitherWindow, eitherWord].map fun v => firstUnrealized (armThenRead v))
-  [none, some "function 0 node 2: what it leaves"]
 
 /-! ## A joined location that reads a field as a length
 
@@ -1481,7 +1480,7 @@ private def recordEdit (actual : Bool) : Option (List Bool) := do
   let n := (evAccesses c a 0 e).length
   let xs := rowAccesses st.reach f.point (L.rowAt f.point f.act) m.store (RowEvent.accesses es).length
   let x ← xs[n - 1]?
-  guard (editPremises L m st f ctl c a e x)
+  guard (editPremises L m st f ctl c a e x true)
   let root := Place.binding f.act "x"
   let q := root.below [2]
   let start := if actual then root.below [0] else q

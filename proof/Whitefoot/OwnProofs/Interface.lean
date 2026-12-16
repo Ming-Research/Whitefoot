@@ -403,33 +403,6 @@ def waitsHeld (tc : TypeCells Ty) (prog : Program Ty) (pr : Nat → Nat → Quer
        | none => false)
   | _, _ => false
 
-/-- The declared type of a root of a stack, in store `store`: of an own-mode
-binding of a frame of the stack, whose point `nodeOf` maps to a node of a body
-of the program; and of the state of an object an atomic statement of a
-frame's activation holds, the type the statement's binding is declared with,
-where the binding holds the reference to the whole state the statement wrote
-as it began [SHARE-2]. The creation, a further handle and the statement's
-begin check that type against the handle's state type (`evTyped`), so every
-binding that names one object's state is declared with one type. -/
-def stackRootTy {P : Type} (prog : Program Ty) (nodeOf : P → Option (Nat × Nat)) (frames : List (Frame P))
-    (store : Store) : Root → Option Ty
-  | .binding a x =>
-    match frames.find? (·.act == a) with
-    | some h =>
-      match ((nodeOf h.point).bind fun (fn, _) => prog[fn]?).bind fun b => b.decl? x with
-      | some (t, .own) => some t
-      | _ => none
-    | none => none
-  | .state o =>
-    frames.findSome? fun h =>
-      ((nodeOf h.point).bind fun (fn, _) => prog[fn]?).bind fun b =>
-        (b.atomicBinders.find? fun x => store.root? (.binding h.act x) == some (.ref ⟨.state o, []⟩)).bind
-          fun x =>
-            match b.decl? x with
-            | some (t, .ref) => some t
-            | _ => none
-  | _ => none
-
 omit [DecidableEq Ty] in
 /-- A body of a program that runs no atomic statement binds no atomic
 statement's binding. -/
@@ -1045,7 +1018,7 @@ def RowAccess.Matched {d : RowContext C P Ty} (x : RowAccess d) : Prop :=
     evAccesses c (pre.foldl (fun s ev => (evStep c s ev).1) d.input) pre.length e = left ++ sa :: right ∧
     (RowEvent.accesses x.prior).length = (nodeAccesses c d.input pre).length + left.length ∧
     accessMatches d.R.tc (d.R.val d.m d.f) d.m.store x.before d.f.act d.ctl.pendingDest x.access sa = true ∧
-    accessHeld c (d.R.val d.m d.f) d.m.store x.before d.f.act x.prior x.access sa = true
+    accessHeld c (d.R.val d.m d.f) d.m.store x.before (d.R.rootTy d.st.frames x.before) d.f.act x.prior x.access sa = true
 
 /-- A binding in the records of one access, or in a suffix. -/
 def BindsRoot (r : Root) (es : List RowEvent) : Prop :=
@@ -1333,6 +1306,11 @@ def RowSelection.Witness (tc : TypeCells Ty) (val : Valuation) (act : ActId) (G 
   w.loc ∈ h.targets ∧ locHolds tc val now act w.loc w.targets w.held.base = true ∧
   w.loc.readsBelow tc val now G w.held = true
 
+/-- The map supplies a selection, so the remaining steps are all projections. -/
+def Loc.suffixResolved : Loc Ty → Prop
+  | .path _ => True
+  | .cover _ _ ss => .deref ∉ ss
+
 /-- The same choice for an operand, after appending the steps written
 through a reference. A cover's suffix runs from the mapped selection. -/
 def Loc.selectsUnder (tc : TypeCells Ty) (val : Valuation) (now : Store) (act : ActId)
@@ -1477,7 +1455,12 @@ def RowContext.formations (d : RowContext C P Ty) (pre : List (Ev Ty)) (e : Ev T
     e.formedPlace d.context name = some p ∧
     captureSelection d.context val d.f.act a (some s) e name = some (s, sel, reads) ∧
     resolveFormation d.context val s d.f.act (boundSoFar d.f.act prior) p = some sel ∧
-    (d.captures (pre ++ [e])).refs.lookup name = some (some sel)
+    (d.captures (pre ++ [e])).refs.lookup name = some (some sel) ∧
+    (∃ t, d.b.decl? name = some (t, .ref) ∧
+      RowEdit.selectionTyped d.R.tc s (d.R.rootTy d.st.frames s) t sel = true) ∧
+    RowEdit.fresh d.context val d.m.store s (d.R.rootTy d.st.frames s) d.f.act a.refs p = some sel ∧
+    RowEdit.fresh d.context val d.m.store s (d.R.rootTy d.st.frames s) d.f.act
+      (boundSoFar d.f.act prior) p = some sel
 
 /-- One OP-10 event. The six accesses after address evaluation have
 one window. The length write is two accesses after the take. -/
@@ -1526,10 +1509,13 @@ def RowAccess.factsAt {d : RowContext C P Ty} (x : RowAccess d) (sa : SAccess Ty
   let act := d.f.act
   d.snapshot (RowEvent.accesses x.prior).length = some x.before ∧
   accessMatches d.R.tc val d.m.store x.before act d.ctl.pendingDest x.access sa = true ∧
-  accessHeld d.context val d.m.store x.before act x.prior x.access sa = true ∧
+  accessHeld d.context val d.m.store x.before (d.R.rootTy d.st.frames x.before) act x.prior x.access sa = true ∧
   (∀ p, sa.place = some p → ∃ sel,
     resolvePlaceWith (formationStep d.R.tc val x.before) d.b (formationStore d.m.store x.before act p.root)
-      act (boundSoFar act x.prior) p = some sel ∧ x.access.place ∈ sel.places) ∧
+      act (boundSoFar act x.prior) p = some sel ∧ x.access.place ∈ sel.places ∧
+    RowEdit.fresh d.context val d.m.store x.before (d.R.rootTy d.st.frames x.before) act
+      (boundSoFar act x.prior) p = some sel ∧
+    RowEdit.editTyped d.context x.before (d.R.rootTy d.st.frames x.before) x.access p = true) ∧
   (∀ name, rootSel x.before act (.refParam name) = rootSel d.m.store act (.refParam name)) ∧
   heldWellFormed x.before act = true ∧
   RowComparisons d.context val d.m.store x.before act
