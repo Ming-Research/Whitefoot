@@ -1755,14 +1755,15 @@ private def bindingPrefixes (L : Lowered) : Option (List (Option (Option (List P
     let .ok _ prior _ := execRow st.reach (Row.beforeAccess pt n (L.rowAt pt f.act)) m.store [] | none
     return ((boundSoFar f.act prior).lookup "r").map (Option.map Sel.places)
 
-#eval
+#eval do
   let x := [Place.binding oneAct "x"]
   let y := [Place.binding oneAct "y"]
-  expectEq "lookup before, between and after two writes to one reference"
-    ([bindTwice, bindLastTwice, missingFirstBind].map bindingPrefixes)
-    [some [none, some (some x), some (some y)],
-     some [none, some (some y), some (some y)],
-     some [none, none, some (some y)]]
+  expectEq "ordinary rebind at its two access cuts"
+    (bindingPrefixes bindTwice == some [none, some (some x), some (some y)]) true
+  expectEq "writing the final binding twice changes the middle lookup"
+    (bindingPrefixes bindLastTwice == some [none, some (some y), some (some y)]) true
+  expectEq "omitting the first record leaves the middle lookup absent"
+    (bindingPrefixes missingFirstBind == some [none, none, some (some y)]) true
 
 -- The selection through p has one read before two binding writes.
 private def payloadBindings : Lowered :=
