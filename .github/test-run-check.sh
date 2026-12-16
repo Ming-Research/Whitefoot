@@ -464,6 +464,93 @@ repo=$(CDPATH= cd -- "$(dirname -- "$runner")/.." && pwd)
 workflow=$repo/.github/workflows/io-hosts.yml
 table=$repo/.github/time-budgets.txt
 
+# Read the self-hosted preparation shell from the comparison workflows.
+# The interpreter's extra preparation step is optional. For I/O, stop before
+# the common tool checks, which need the benchmark toolchain.
+comparison_preparation() {
+    case "$1" in
+        interpreter)
+            awk '
+                /^      - / { selected = 0; collect = 0 }
+                /^        if: inputs.runner == '\''14900k'\''$/ { selected = 1 }
+                selected && /^        run: [|]$/ { collect = 1; next }
+                collect && /^          / { print substr($0, 11) }
+            ' "$repo/.github/workflows/interpreter-compare.yml"
+            ;;
+        compare-firn|scale-echo)
+            awk -v job="  $1:" '
+                /^  [a-z][a-z-]*:$/ { if (in_job) exit; in_job = ($0 == job) }
+                in_job && /^      - name: Check the host.s tools$/ { selected = 1; next }
+                selected && /^        run: [|]$/ { collect = 1; next }
+                collect && /^          if \[ -d "\$HOME\/\.cargo\/bin" \]; then$/ { exit }
+                collect && /^          / { print substr($0, 11) }
+                END { if (!collect) exit 1 }
+            ' "$repo/.github/workflows/io-bench.yml"
+            ;;
+    esac
+}
+
+group_comparison_preparation() {
+    # The workflows with a process scan run on the self-hosted Linux runner.
+    [ "$(uname -s)" = Linux ] || return 0
+    comparison_preparation "$1" > "$dir/preparation"
+    # Run the workflow shell against the private lock and let the real process
+    # listings expose only the process started by this test.
+    cat > "$dir/scope" <<'SCOPE'
+pgrep() { command pgrep "$@" | awk -v pid="$CHECK_TEST_PID" '$1 == pid'; }
+ps() { command ps "$@" | awk -v pid="$CHECK_TEST_PID" '$1 == pid'; }
+rm() {
+    [ "$#" = 2 ] && [ "$1" = -rf ] && [ "$2" = "$WHITEFOOT_CHECK_LOCK_DIR" ] || return 1
+    command rm "$@"
+}
+SCOPE
+    sed 's@^ *lock=/tmp/whitefoot-check-\$(id -u)\.lock$@lock=$WHITEFOOT_CHECK_LOCK_DIR@' \
+        "$dir/preparation" > "$dir/isolated-preparation"
+
+    # Leave a real check command running after its wrapper dies. A separate
+    # unrelated process has arguments that resemble all three comparisons.
+    perl "$runner" independent perl -e '
+        open my $out, ">", shift or die $!;
+        print {$out} "$$\n";
+        close $out;
+        sleep 30;
+    ' "$dir/child" \
+        > "$dir/holder.log" 2>&1 &
+    holder=$!
+    child=
+    perl -e 'sleep 30' -- 'interpreter-compare/run redis-bench.sh compare echo-scale/netload' &
+    target=$!
+    trap 'if [ -n "$holder" ]; then kill -TERM "$holder" 2>/dev/null || :; wait "$holder" 2>/dev/null || :; fi; if [ -n "$child" ]; then kill -TERM "$child" 2>/dev/null || :; fi; kill -TERM "$target" 2>/dev/null || :; wait "$target" 2>/dev/null || :' EXIT
+    appears "$dir/child"
+    child=$(cat "$dir/child")
+    test "$(cat "$WHITEFOOT_CHECK_LOCK_DIR/pid")" = "$holder"
+    kill -KILL "$holder"
+    wait "$holder" 2>/dev/null || :
+    holder=
+    kill -0 "$child"
+
+    RUNNER_ENVIRONMENT=self-hosted RUNNER_TEMP=$dir CHECK_TEST_PID=$target BASH_ENV=$dir/scope \
+        bash -eo pipefail "$dir/isolated-preparation" > "$dir/preparation.log" 2>&1
+
+    failed=0
+    status=0
+    perl "$runner" competing true > "$dir/competing.log" 2>&1 || status=$?
+    if [ "$status" -ne 75 ]; then
+        echo "$1 preparation allowed another check to take the lock (exit $status)" >&2
+        failed=1
+    fi
+    if ! kill -0 "$target" 2>/dev/null; then
+        echo "$1 preparation stopped an unrelated matching process" >&2
+        failed=1
+    fi
+    kill -0 "$child"
+    test "$failed" -eq 0
+}
+
+group_comparison_interpreter() { group_comparison_preparation interpreter; }
+group_comparison_firn() { group_comparison_preparation compare-firn; }
+group_comparison_echo() { group_comparison_preparation scale-echo; }
+
 # Read an actual run block from the Windows job. The step key is either an id
 # or the name of its untimed budget step.
 windows_step() {
@@ -1032,6 +1119,7 @@ group_row() {
 # kept, so that a failure names the group and the commands it ran last.
 running=
 for group in timeout grace cancelled signal orphan status exclusion parallelism nightly_verdict \
+    comparison_interpreter comparison_firn comparison_echo \
     record classes macos hosts report_only record_file cpu cygwin missing_command \
     windows_form windows_shell windows_verdict windows_join verdict_mode row; do
     mkdir "$work/$group"
