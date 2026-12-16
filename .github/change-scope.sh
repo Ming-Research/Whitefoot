@@ -1,6 +1,6 @@
 #!/bin/sh
-# Decide whether a run of sanitizers.yml or io-hosts.yml checks its revision,
-# from what the revision changes. Prints `needed=` and `why=` lines for
+# Match changed paths to the checks that read them. For sanitizers.yml and
+# io-hosts.yml, print `needed=` and `why=` lines for
 # $GITHUB_OUTPUT, after .github/gate-scope.sh has decided by the event that
 # the run checks.
 #
@@ -13,6 +13,8 @@
 # checks, and so does the push to main of a change that is not an engine merge
 # (.github/gate-scope.sh).
 #
+# The gate column selects all groups by default. An explicit static or corpus
+# entry identifies a path read by static alone or by static and corpus.
 # The table below names what each workflow's jobs read. An entry names a file
 # or a directory and everything under it. A changed path takes the row of the
 # longest entry that is the path itself or a directory above it, and counts
@@ -27,6 +29,7 @@
 #   change-scope.sh --decide WORKFLOW BASE   decide for the changed paths on
 #                                            standard input, one a line, from
 #                                            BASE
+#   change-scope.sh --gate-groups            union for the gate from stdin
 #   change-scope.sh --rows                   the table, without its comments
 # WORKFLOW is a column of the table: sanitizers or io-hosts.
 #
@@ -38,7 +41,11 @@ LC_ALL=C
 export LC_ALL
 
 rows() {
-    sed -e 's/[[:space:]]*#.*//' -e '/^$/d' <<'EOF'
+    awk '{ sub(/[[:space:]]*#.*/, "") }
+    NF {
+        if (!header++) { print $0, "gate"; next }
+        print $0 ($4 ? "" : " all")
+    }' <<'EOF'
 path                                      sanitizers  io-hosts
 #
 # The compiler package, which every job of both workflows builds with its
@@ -58,10 +65,10 @@ spec/next/rules                           read        read
 tests/conformance                         read        read
 tests/programs                            read        read
 tests/package-fixtures                    read        read
-docs/guide                                read        read
-docs/manual                               read        read
-README.md                                 read        read
-README.zh-CN.md                           read        read
+docs/guide                                read        read        corpus
+docs/manual                               read        read        corpus
+README.md                                 read        read        corpus
+README.zh-CN.md                           read        read        corpus
 # The helper compiler/Makefile runs for one part of a gate group; the package
 # names it, and the check cannot tell which of its recipes a job runs.
 .github/shard-tests.pl                    read        read
@@ -93,8 +100,8 @@ design                                    -           -
 docs                                      -           -
 governance                                -           -
 measure                                   -           -
-proof                                     -           -
-research                                  -           -
+proof                                     -           -           static
+research                                  -           -           static
 spec                                      -           -
 tests                                     -           -
 wf-agents.toml                            -           -
@@ -106,7 +113,9 @@ fail() {
     exit 1
 }
 
-# decide WORKFLOW BASE: the decision for the changed paths on standard input.
+# decide COLUMN BASE: the decision for the changed paths on standard input.
+# The gate column marks the inputs proved confined to static or corpus.
+# Everything else is read by every group, including the gate's own files.
 decide() {
     TABLE=$(rows) awk -v workflow="$1" -v base="$2" '
         function short(commit) { return substr(commit, 1, 12) }
@@ -126,8 +135,9 @@ decide() {
                     width = fields
                     continue
                 }
-                if (fields != width || (field[column] != "read" && field[column] != "-")) {
-                    printf "change-scope: the row \"%s\" is not a path and a mark, read or -, for each workflow\n", line[i] > "/dev/stderr"
+                valid = workflow == "gate" ? field[column] ~ /^(static|corpus|all)$/ : field[column] ~ /^(read|-)$/
+                if (fields != width || !valid) {
+                    printf "change-scope: bad scope row \"%s\" for %s\n", line[i], workflow > "/dev/stderr"
                     broken = 1
                     exit
                 }
@@ -145,7 +155,12 @@ decide() {
                     if (!best || length(e) > length(entry[best]))
                         best = r
             }
-            if (!best) {
+            if (workflow == "gate") {
+                group = best ? mark[best] : "all"
+                printf "  %s: gate %s\n", $0, group > "/dev/stderr"
+                if (group == "all") all = 1
+                if (group == "corpus") corpus = 1
+            } else if (!best) {
                 printf "  %s: no row\n", $0 > "/dev/stderr"
                 if (!unnamed) unnamed = $0
                 reads++
@@ -161,6 +176,10 @@ decide() {
         END {
             if (broken)
                 exit 2
+            if (workflow == "gate") {
+                print all ? "all" : corpus ? "static corpus" : "static"
+                exit
+            }
             name = workflow ".yml"
             if (unnamed)
                 printf "needed=true\nwhy=%s checks the change from %s: it touches %s, which no row of .github/change-scope.sh names\n", name, short(base), unnamed
@@ -174,6 +193,10 @@ decide() {
 }
 
 case "${1:-}" in
+    --gate-groups)
+        [ "$#" = 1 ] || fail 'usage: change-scope.sh --gate-groups'
+        decide gate ''
+        ;;
     --rows)
         [ "$#" = 1 ] || fail 'usage: change-scope.sh --rows'
         rows

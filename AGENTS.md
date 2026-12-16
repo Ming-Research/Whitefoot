@@ -79,13 +79,16 @@ describe evidence, not a workflow step.
 
 Whitefoot's extra merge preconditions:
 
-1. The gate is the root `make check`: the compiler build, Rust type/lint
+1. The gate draws its groups from the root `make check` inventory: the compiler build, Rust type/lint
    checks, maintained compiler/runtime/program tests, specification and
    guidance checks, conformance structure and coverage, and the full native
    conformance adapter. Formatting and Rust API documentation are authoring
    commands, performance comparison is the measurements of `measure.yml`, and
    research is never a gate dependency. `make check-groups` lists the groups and
-   [Checks](#checks) says where each runs.
+   [Checks](#checks) says where each runs. The pre-merge gate runs static and
+   the groups selected by changed paths for engine and automatic PR
+   checks. It judges the exact candidate and its recorded merge base.
+   The nightly gate on main runs the whole inventory.
 2. Each specification change is recorded in `spec/log.md`.
 3. When the merge changes the concurrent map's runtime or its test,
    `map-sanitizers.yml` passes on the exact revision being merged.
@@ -268,16 +271,18 @@ program execution.
   ready pull request, the opening or reopening of a ready pull request, the
   event of marking one ready and a manual run;
   any other push, a draft pull request's included, skips their checks, and
-  the event of marking a pull request ready skips them when its head already
-  has a successful manual run of the same workflow. `gate.yml` runs the groups
+  marking a pull request ready reuses a successful manual run of the same
+  workflow for its head. The gate also requires the same merge base with
+  main. `gate.yml` runs the selected groups
   on Linux only while macOS is off (wf-gate-no-macos), and on macOS as well in
   a manual run started with `-f macos=true`, which a compiler release requires
-  of its commit; its job `Gate on both platforms` passes only when every group
-  is green on each platform the run was asked for, for the revision,
-  and its job `No temporary workflow` fails while a `tmp-` workflow file
+  of its commit. Author dispatches, checked main pushes, nightly and releases
+  run all groups. Its job `Gate on both platforms` requires every selected job
+  to pass. The job `No temporary workflow` fails while a `tmp-` workflow file
   exists in the checked head, and while it fails the correctness groups and
-  `Gate on both platforms` do not run. The success of `Gate on both platforms`
-  on the exact revision to be merged, a head current with `main`, is that
+  `Gate on both platforms` do not run. The result applies to merging the
+  recorded revision at its recorded base. Rerun the gate if that base moves.
+  On a full run, the success of `Gate on both platforms` is that
   revision's `make check`. It needs `python3`, `jq` and LLD on Linux
   (`ld.lld`).
 - Writing and the full check: a push to a draft pull request starts no gate,
@@ -286,8 +291,8 @@ program execution.
   into the branch, push, and start the full check on that head by hand:
   `gh workflow run gate.yml --ref <branch>`, `gh workflow run io-hosts.yml
   --ref <branch>` and `gh workflow run sanitizers.yml --ref <branch>`. Green
-  on that head is the last run: marking the pull request ready then starts no
-  second gate, I/O or sanitizer run for it. A red is fixed
+  on that head and review base is the last run. Marking the pull request
+  ready then reuses those checks. A red is fixed
   with a temporary workflow again, and the full check is started again once
   the review has seen the fix; a push after a green needs its own run.
 - When a task calls for a performance measurement, use the affected build

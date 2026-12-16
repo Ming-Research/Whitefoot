@@ -47,6 +47,10 @@ for arg in "$@"; do
     previous=$arg
 done
 case "$path" in
+    */actions/runs/*/jobs\?*)
+        [ -n "$paginate" ] || exit 2
+        printf '%s\n' "$FAKE_MANUAL_JOBS"
+        ;;
     */actions/runs/*) printf '%s\n' "$FAKE_RUN_CREATED" ;;
     */actions/workflows/*/runs)
         if [ "$method" != GET ]; then
@@ -93,6 +97,8 @@ head_a=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 head_b=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 tip=$head_a
 manual_run=
+manual_jobs='{"jobs":[]}'
+review_base=
 workflow=gate.yml
 
 # A push to main: its head commit, the commit's tree and parents, the tree of
@@ -124,6 +130,7 @@ scope() {
         FAKE_HEAD_JSON=$(commit_json "$head_tree" $head_parents) \
         FAKE_SECOND_COMMIT=$second_parent FAKE_SECOND_JSON=$(commit_json "$second_tree") \
         FAKE_PULLS=$4 FAKE_RUN_CREATED=$run_time FAKE_TIP=$tip FAKE_MANUAL_RUN=$manual_run \
+        FAKE_MANUAL_JOBS=$manual_jobs GATE_REVIEW_BASE=$review_base \
         FAKE_GH_FAIL=${5:-} GITHUB_WORKFLOW_REF=org/repo/.github/workflows/$workflow@$2 \
         GITHUB_EVENT_NAME=$1 GITHUB_REF=$2 GITHUB_REF_NAME=${2#refs/*/} \
         GITHUB_EVENT_PATH=$work/event.json GITHUB_REPOSITORY=org/repo \
@@ -204,8 +211,53 @@ for line in GET head_sha=$head_a event=workflow_dispatch status=success; do
     grep -qxF -- "$line" "$FAKE_GH_ARGV" || fail "marked ready: the query lacks '$line'"
 done
 manual_run=4242
-decides 'marked ready, run by hand' pull_request refs/pull/5/merge "$ready" '[]'
-expect 'marked ready, run by hand' false "head aaaaaaaaaaaa has the successful manual run 4242"
+
+# The same PR head passes at B and fails at I. The real README check reads the
+# pinned base even after origin/main moves, and ready must require a new check.
+repo=$work/review
+git init -q -b main "$repo"
+review_git() { git -C "$repo" -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false "$@"; }
+review_commit() {
+    review_git add -A
+    review_git commit -qm "$1"
+}
+printf 'english\n' > "$repo/README.md"
+printf 'chinese\n' > "$repo/README.zh-CN.md"
+review_commit base
+review_base=$(review_git rev-parse HEAD)
+original_base=$review_base
+review_git update-ref refs/remotes/origin/main "$original_base"
+printf 'first\n' >> "$repo/README.md"
+printf 'first\n' >> "$repo/README.zh-CN.md"
+review_commit paired
+intermediate=$(review_git rev-parse HEAD)
+printf 'second\n' >> "$repo/README.md"
+review_commit unpaired
+fixture_head=$head_a
+head_a=$(review_git rev-parse HEAD)
+ready=$(pr_event ready_for_review false)
+manual_jobs=$(jq -cn --arg step "Review $head_a against $original_base" '
+    {jobs:[{name:"static (ubuntu-24.04)",conclusion:"success",steps:[{name:$step,conclusion:"success"}]}]}')
+decides 'marked ready, manually checked at this base' pull_request refs/pull/5/merge "$ready" '[]'
+expect 'marked ready, manually checked at this base' false 'successful manual run 4242'
+review_git update-ref refs/remotes/origin/main "$intermediate"
+(cd "$repo" && sh "$here/check-readme-translation.sh" "$original_base") > "$work/translation" ||
+    fail 'static lost its pinned base after main advanced'
+review_base=$(cd "$repo" && GITHUB_ACTIONS=true sh "$here/merge-base.sh")
+[ "$review_base" = "$intermediate" ] || fail 'new review base is not the intermediate commit'
+decides 'marked ready, manually checked at an older base' pull_request refs/pull/5/merge "$ready" '[]'
+expect 'marked ready, manually checked at an older base' true 'no successful static job for review base'
+if (cd "$repo" && sh "$here/check-readme-translation.sh" "$review_base") > "$work/translation" 2>&1; then
+    fail 'fresh static accepted a README change without its translation'
+fi
+grep -qF 'update the translation in the same change' "$work/translation" ||
+    fail 'fresh static rejected the README for another reason'
+head_a=$fixture_head
+ready=$(pr_event ready_for_review false)
+manual_jobs='{"jobs":[]}'
+decides 'marked ready, unstamped manual run' pull_request refs/pull/5/merge "$ready" '[]'
+expect 'marked ready, unstamped manual run' true 'no successful static job for review base'
+refuses 'failed review base query' pull_request refs/pull/5/merge "$ready" '[]' '/jobs?'
 workflow=io-hosts.yml
 decides 'io-hosts marked ready, run by hand' pull_request refs/pull/5/merge "$ready" '[]'
 expect 'io-hosts marked ready, run by hand' false 'successful manual run 4242'

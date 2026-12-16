@@ -1,7 +1,7 @@
 # The check of main's head that the pushes to main no longer make for the
 # wf-agents engine's merges.
 #
-# The engine checks the commit it is about to merge, whole, by hand
+# The engine checks the groups needed by the commit it is about to merge
 # (`ci.full` of wf-agents.toml), and merges it only where the merge commit has
 # that commit's tree. So the push to main of such a merge starts no gate, I/O
 # host or sanitizer run (.github/gate-scope.sh), and this workflow checks main
@@ -9,10 +9,9 @@
 # sanitizers.yml on main's head; each decides to check, because the event is
 # the schedule (or a manual run of this workflow), and checks main whole where
 # it narrows a change (.github/change-scope.sh: the head is on main). What a
-# change left unchecked there, the I/O hosts and the sanitizers where the
-# change touched no path they read, is checked here, and so is each stage's
-# time budget: a stage over its budget fails its job, as it does in a push to
-# main.
+# change left unchecked there, including gate groups and the I/O hosts and
+# sanitizers where a change touched no path they read, is checked here. A
+# stage over its budget fails its job here and in a push to main.
 #
 # The engine reads this workflow's runs on main (`ci.nightly` of
 # wf-agents.toml), says main is red while its latest run that judged anything

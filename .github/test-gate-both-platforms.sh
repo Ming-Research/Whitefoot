@@ -305,4 +305,16 @@ want m3 '^ok      unit 1 of 3 (ubuntu-24.04)$'
 want m3 '^ok      corpus proof receipts (ubuntu-24.04)$'
 [ "$(grep -c '^ok  ' "$work/out")" -eq 4 ] || fail 'm3: expected one ok line for each of the four jobs'
 
+newcase review-base
+static_only='["static (ubuntu-24.04)"]'
+printf '2026-10-13T10:00:00Z\tstatic (ubuntu-24.04)\tsuccess\tReview abc123 against old\n' > "$FAKE_DIR/jobs.1"
+gate GATE_JOBS="$static_only" GATE_REVIEW_BASE=new
+[ "$status" -ne 0 ] || fail 'a static job at the old base decided the current gate'
+want review-base '^MISSING static (ubuntu-24.04): no gate job$'
+printf '2026-10-13T10:01:00Z\tstatic (ubuntu-24.04)\tsuccess\tReview abc123 against new\n' >> "$FAKE_DIR/jobs.1"
+gate GATE_JOBS="$static_only" GATE_REVIEW_BASE=new
+[ "$status" -eq 0 ] || fail 'static passed at the right base but the scoped gate failed'
+want review-base '^ok      static (ubuntu-24.04)$'
+[ "$(grep -c '^ok  ' "$work/out")" -eq 1 ] || fail 'an unselected job took part in the verdict'
+
 echo 'test-gate-both-platforms: ok'

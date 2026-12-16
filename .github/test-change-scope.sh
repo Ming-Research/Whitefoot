@@ -98,11 +98,10 @@ expect 'sanitizers, its own file' true 'touches .github/workflows/sanitizers.yml
 : > "$work/out"
 sh "$script" --rows > "$work/rows" || fail 'the table could not be printed'
 header=$(sed -n 1p "$work/rows" | awk '{ $1 = $1; print }')
-[ "$header" = 'path sanitizers io-hosts' ] ||
-    fail "the table's first line names the path and the columns sanitizers and io-hosts: $header"
+[ "$header" = 'path sanitizers io-hosts gate' ] || fail "unexpected scope columns: $header"
 for workflow in $workflows; do
     # The loop runs in a subshell, so its failures reach the count by a file.
-    sed 1d "$work/rows" | while read -r entry sanitizers io_hosts; do
+    sed 1d "$work/rows" | while read -r entry sanitizers io_hosts gate; do
         case "$workflow" in
             sanitizers) mark=$sanitizers ;;
             io-hosts) mark=$io_hosts ;;
@@ -356,6 +355,15 @@ awk -v tracked="$work/tracked" -v top="$top" '
 for workflow in $workflows; do
     reads "$workflow" 'the compiler package' < "$work/package"
 done
+
+# These inputs need a compiler test. The documentation examples run in
+# corpus, and the gate table assigns the rest of these inputs to all groups.
+sh "$script" --gate-groups < "$work/package" > /dev/null 2> "$work/err" ||
+    fail 'the compiler inputs could not be scoped for gate'
+sed -n 's/^  \(.*\): gate static$/\1/p' "$work/err" > "$work/unread"
+while read -r path; do
+    fail "the compiler package names a gate input marked static: $path"
+done < "$work/unread"
 
 if [ "$failures" -gt 0 ]; then
     echo "change-scope: $failures failures" >&2

@@ -13,7 +13,7 @@
 # draft skip, as does any other push, to a branch with no open pull request or
 # to a tag. The event of marking a pull request ready
 # skips when its head already has a successful manual run of the same
-# workflow, which checked the same revision a moment ago, and runs otherwise.
+# workflow, and for gate.yml its static job used the same review base.
 # A manual run never skips here, so a successful one checked what the change
 # needs (.github/change-scope.sh); the runs of other events do not count,
 # because a run that skipped also succeeds. A scheduled run on main's head
@@ -152,12 +152,25 @@ case "$GITHUB_EVENT_NAME" in
                     -f head_sha="$head_sha" -f event=workflow_dispatch -f status=success -f per_page=1 \
                     --jq '.workflow_runs[0].id // empty')
                 case "$manual" in
+                    *[!0-9]*) echo "unexpected manual run of $workflow at $head_sha: $manual" >&2; exit 1 ;;
+                esac
+                if [ "$workflow" = gate.yml ] && [ -n "$manual" ]; then
+                    if [ -z "${GATE_REVIEW_BASE:-}" ]; then
+                        decide true "pull request $number marked ready, without a review base for reusing gate run $manual"
+                        exit 0
+                    fi
+                    jobs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$manual/jobs?filter=latest&per_page=100")
+                    matches=$(printf '%s\n' "$jobs" | jq -s --arg step "Review $head_sha against $GATE_REVIEW_BASE" '
+                        any(.[].jobs[]; .name == "static (ubuntu-24.04)" and .conclusion == "success"
+                            and any(.steps[]?; .name == $step and .conclusion == "success"))')
+                    if [ "$matches" != true ]; then
+                        decide true "pull request $number marked ready, and manual gate run $manual has no successful static job for review base $GATE_REVIEW_BASE"
+                        exit 0
+                    fi
+                fi
+                case "$manual" in
                     '')
                         decide true "pull request $number marked ready"
-                        ;;
-                    *[!0-9]*)
-                        echo "unexpected manual run of $workflow at $head_sha: $manual" >&2
-                        exit 1
                         ;;
                     *)
                         decide false "pull request $number marked ready, and its head $(printf '%.12s' "$head_sha") has the successful manual run $manual"

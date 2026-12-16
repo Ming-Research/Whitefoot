@@ -25,12 +25,18 @@
 # AGENTS.md, "Checks") gives the author the result for what the change
 # touches, and the author starts this workflow by hand once, after the review
 # has passed. Marking the pull request ready then skips this workflow when
-# its head already has that successful manual run, and runs it when nobody
-# has. The first job decides with .github/gate-scope.sh, which io-hosts.yml
+# its head already has that successful manual run at the same review base.
+# The first job decides with .github/gate-scope.sh, which io-hosts.yml
 # shares. Branch names decide nothing: research and code work share `claude/`
 # names, and a research branch with a pull request needs its gate to merge.
 #
-# A checked revision runs every group on Linux only, the slowest two in parts
+# An engine candidate or automatic branch check takes the changed paths from
+# the candidate's merge base with main. Its selected groups come from
+# .github/change-scope.sh and static uses that same base. Author dispatches,
+# checked main pushes, nightly and releases run all groups. Nightly covers
+# all groups on main after an engine merge.
+#
+# A selected group runs on Linux, the slowest two in parts
 # that each compile for themselves and run a share of the group's tests, so
 # that the slowest part and not the slowest group sets the time; the parts and
 # the groups come from the Makefile, and .github/gate-matrix.sh decides which
@@ -45,7 +51,7 @@
 #
 #   gh workflow run gate.yml --ref <branch whose tip is the commit> -f macos=true
 #
-# The last job requires every group green on the platforms the run was asked
+# The last job requires every selected group green on the platforms it was asked
 # for, for the revision: it takes this run's own result when every job of the
 # run succeeded, and otherwise reads the revision's runs and jobs
 # (.github/gate-both-platforms.sh). A job fails the run while a `tmp-`
@@ -162,10 +168,13 @@ jobs:
       jobs: ${{ steps.select.outputs.jobs }}
       platforms: ${{ steps.platforms.outputs.platforms }}
       run: ${{ steps.scope.outputs.run }}
+      head: ${{ steps.scope.outputs.head }}
+      base: ${{ steps.scope.outputs.base }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.commit || github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
       # Linux always; macOS too only in a manual run that asks for it, so a
       # push, an opening and the event of marking ready stay on Linux.
       - name: Choose the platforms
@@ -180,40 +189,63 @@ jobs:
           fi
           echo "platforms=$platforms" >> "$GITHUB_OUTPUT"
           echo "Platforms: $platforms" >> "$GITHUB_STEP_SUMMARY"
-      # The jobs of the run: the Makefile's inventory of the groups and their
-      # parts (`make check-parts`) on the chosen platforms.
-      # .github/gate-matrix.sh is the one place that decides which host runs a
-      # group in parts and which runs it whole; the final job requires the
-      # jobs it names.
-      - name: Select the jobs
-        id: select
-        env:
-          PLATFORMS: ${{ steps.platforms.outputs.platforms }}
-        run: |
-          selected=$(sh .github/gate-matrix.sh "$PLATFORMS")
-          echo "$selected" >> "$GITHUB_OUTPUT"
-          echo "Jobs: $(echo "$selected" | sed -n 's/^jobs=//p')" >> "$GITHUB_STEP_SUMMARY"
       # Whether this revision is checked. A failed query fails the run rather
       # than quietly skipping the gate.
       - name: Choose whether to check
         id: scope
         env:
           GH_TOKEN: ${{ github.token }}
+          READY: ${{ github.event.action == 'ready_for_review' }}
         run: |
           if [ ! -f .github/gate-scope.sh ]; then
             echo "::error::.github/gate-scope.sh is missing from the checked-out head: the branch was cut from main before main gained it. Merge main into the branch and push again."
             exit 1
           fi
-          scope=$(sh .github/gate-scope.sh)
+          base=
+          if [ "$READY" = true ]; then
+            base=$(sh .github/merge-base.sh)
+          fi
+          scope=$(GATE_REVIEW_BASE="$base" sh .github/gate-scope.sh)
           echo "$scope"
           echo "$scope" >> "$GITHUB_OUTPUT"
           run=$(echo "$scope" | sed -n 's/^run=//p')
           reason=$(echo "$scope" | sed -n 's/^reason=//p')
           if [ "$run" = true ]; then
-            echo "Gate runs: $reason" >> "$GITHUB_STEP_SUMMARY"
+            head=$(git rev-parse HEAD)
+            base=${base:-$(sh .github/merge-base.sh)}
+            printf 'head=%s\nbase=%s\n' "$head" "$base" >> "$GITHUB_OUTPUT"
+            printf 'Gate runs: %s\nChecked revision: %s\nReview base: %s\n' \
+              "$reason" "$head" "$base" >> "$GITHUB_STEP_SUMMARY"
           else
             echo "Gate skipped: $reason" >> "$GITHUB_STEP_SUMMARY"
           fi
+
+      - name: Select the jobs
+        id: select
+        if: steps.scope.outputs.run == 'true'
+        env:
+          PLATFORMS: ${{ steps.platforms.outputs.platforms }}
+          CHECKED_HEAD: ${{ steps.scope.outputs.head }}
+          REVIEW_BASE: ${{ steps.scope.outputs.base }}
+          ENGINE_CALL: ${{ inputs.call }}
+          MACOS: ${{ inputs.macos }}
+        run: |
+          if [ "$MACOS" = true ] || [ "$GITHUB_WORKFLOW" = nightly ] || [ "$CHECKED_HEAD" = "$REVIEW_BASE" ] ||
+             { [ -z "$ENGINE_CALL" ] && { [ "$GITHUB_REF" = refs/heads/main ] || [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; }; }; then
+            selected=$(sh .github/gate-matrix.sh "$PLATFORMS")
+            echo "Full gate for this run." >> "$GITHUB_STEP_SUMMARY"
+          else
+            git -c core.quotePath=false diff --name-only --no-renames "$REVIEW_BASE" "$CHECKED_HEAD" > "$RUNNER_TEMP/gate-paths"
+            selected=$(sh .github/gate-matrix.sh "$PLATFORMS" --changed < "$RUNNER_TEMP/gate-paths")
+            echo "Path selection from the review base. The logs list the changed paths and their groups." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "$selected" >> "$GITHUB_OUTPUT"
+          {
+            echo "Selected groups: $(echo "$selected" | sed -n 's/^selected=//p')"
+            echo "Skipped groups: $(echo "$selected" | sed -n 's/^skipped=//p')"
+            echo "Jobs: $(echo "$selected" | sed -n 's/^jobs=//p')"
+            echo "The nightly gate checks all groups on main."
+          } >> "$GITHUB_STEP_SUMMARY"
 
   # A temporary workflow (`tmp-` file) is the author's quick check while
   # writing; it never merges, so the run that decides a merge fails while one
@@ -283,14 +315,16 @@ jobs:
           echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
           echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/time-budget-overruns.txt" >> "$GITHUB_ENV"
 
-      # The checks that compare a branch with main read the remote-tracking
-      # ref origin/main (.github/merge-base.sh), which a CI checkout has only
-      # once it is fetched here; no local main branch is made.
-      - name: Fetch main
+      # The jobs API exposes this step to later runs of the same candidate.
+      - name: Review ${{ needs.groups.outputs.head }} against ${{ needs.groups.outputs.base }}
         if: matrix.group == 'static'
+        env:
+          CHECKED_HEAD: ${{ needs.groups.outputs.head }}
+          REVIEW_BASE: ${{ needs.groups.outputs.base }}
         run: |
-          git fetch --no-tags --prune origin +refs/heads/main:refs/remotes/origin/main
-          git log --oneline -1 refs/remotes/origin/main
+          test "$(git rev-parse HEAD)" = "$CHECKED_HEAD"
+          git merge-base --is-ancestor "$REVIEW_BASE" "$CHECKED_HEAD"
+          echo "REVIEW_BASE=$REVIEW_BASE" >> "$GITHUB_ENV"
 
       # A main push must compare with its previous tip, not origin/main after
       # checkout. Work branches use their fork point; manual main runs use
@@ -305,7 +339,7 @@ jobs:
           ENGINE_COMMIT: ${{ inputs.commit }}
         run: |
           if [ -n "$ENGINE_COMMIT" ]; then
-            design_review_base=$(sh .github/merge-base.sh)
+            design_review_base=$REVIEW_BASE
           else
             design_review_base=$(sh design/skill/review-base.sh "$GITHUB_EVENT_NAME" "$GITHUB_REF" "$PUSH_BEFORE")
           fi
@@ -464,7 +498,7 @@ jobs:
           if-no-files-found: ignore
 
   # The merge precondition, read from the revision's own check runs rather
-  # than from this run's matrix: every group green on the checked platforms.
+  # than from this run's matrix: every selected group green on its platforms.
   # Unchecked revisions skip it, so its success marks a revision that may be
   # merged. A cancelled run skips it too: a later push in its concurrency
   # group supersedes it, and a verdict read from cancelled jobs would only
@@ -498,9 +532,7 @@ jobs:
       - name: Require every group green on the checked platforms
         if: ${{ !inputs.call }}
         env:
-          # The jobs the run was asked for: on Linux every part of the
-          # inventory, and on macOS, if its manual run asked for it, every
-          # group whole (.github/gate-matrix.sh, wf-gate-no-macos).
+          # The matrix selector gives the verdict its required job names.
           GATE_JOBS: ${{ needs.groups.outputs.jobs }}
           # The result of this run's own job matrix (every job asked for, on
           # every platform asked for): GitHub can list a finished job as not
@@ -508,7 +540,8 @@ jobs:
           # judged from the listing.
           GATE_RUN_RESULT: ${{ needs.gate.result }}
           GH_TOKEN: ${{ github.token }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          HEAD_SHA: ${{ needs.groups.outputs.head }}
+          GATE_REVIEW_BASE: ${{ needs.groups.outputs.base }}
         run: |
           script=.github/gate-both-platforms.sh
           [ -f "$script" ] || script=default-branch/.github/gate-both-platforms.sh

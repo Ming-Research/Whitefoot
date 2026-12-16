@@ -22,7 +22,7 @@ fail() {
     exit 1
 }
 
-# output PLATFORMS -- the script's two lines for the platforms, in $work/out.
+# output PLATFORMS -- the script's output for the platforms, in $work/out.
 output() {
     sh "$script" "$1" > "$work/out" || fail "the script failed for $1"
     matrix=$(sed -n 's/^matrix=//p' "$work/out")
@@ -78,6 +78,39 @@ matrix=$(sed -n 's/^matrix=//p' "$work/out")
 jobs=$(sed -n 's/^jobs=//p' "$work/out")
 has "$matrix" 'map(.group) == ["static"]' 'a Lean proof change should run only static in the gate'
 has "$jobs" '. == ["static (ubuntu-24.04)"]' 'the gate verdict should require only the selected static job'
+
+scoped() {
+    printf '%s\n' "$@" | sh "$script" "$linux" --changed > "$work/out" || fail 'could not scope the matrix'
+    matrix=$(sed -n 's/^matrix=//p' "$work/out")
+}
+scoped docs/manual/01-program.md proof/Whitefoot.lean
+has "$matrix" 'map(.group) | unique == ["corpus","static"]' 'a manual edit needs the corpus'
+has "$matrix" 'map(select(.group == "corpus") | .shard) | sort == ["receipts","rest","walk-1/3","walk-2/3","walk-3/3"]' 'scoping lost a corpus part'
+for path in tests/conformance/manifest.jsonl .github/workflows/gate.yml unforeseen/input.txt; do
+    scoped proof/Whitefoot.lean "$path"
+    has "$matrix" "map(del(.os)) == $inventory" "$path did not keep the whole inventory"
+done
+
+# A move out of a compiler input still affects its readers. Derive the paths
+# from a two-commit batch instead of passing a list assembled by the test.
+repo=$work/batch
+git init -q -b main "$repo"
+batch_git() { git -C "$repo" -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false "$@"; }
+batch_commit() {
+    batch_git add -A
+    batch_git commit -qm "$1"
+}
+mkdir "$repo/proof" "$repo/compiler"
+printf 'source\n' > "$repo/compiler/example.rs"
+batch_commit main
+base=$(batch_git rev-parse HEAD)
+printf 'proof\n' > "$repo/proof/Whitefoot.lean"
+batch_commit proof
+batch_git mv compiler/example.rs proof/example.rs
+batch_commit move
+paths=$(batch_git diff --name-only --no-renames "$base" HEAD)
+scoped "$paths"
+has "$matrix" "map(del(.os)) == $inventory" 'moving a compiler input into proof lost its readers'
 
 # A stand-in inventory with one split group between two whole groups, so the
 # order and the one-whole-run-per-group rule do not depend on today's groups.
