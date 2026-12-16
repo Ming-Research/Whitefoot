@@ -1146,6 +1146,34 @@ private def formalWithArgs (extra : List TyW) (shape : List Staged) : Bool :=
   let sc := NameScope.of fixtureParams l3Fixture p bundleModule constructedFile f
   shapeReports p f [] && (elabTy sc none f.site (tyN "Option" [tyN "A", tyP "u8"])).toOption == some (Ty.option Ty.u8)
 
+namespace GroupArgument
+
+-- The B in Option<B, u8> has two successful lookups in this scope.
+-- FN-3 reads the binding first, even before assuming a clean inventory.
+private def iface := ifaceView "I" [] (cat 2 9)
+private def binding := bindingView "B" "I" [] [] (cat 10 19)
+private def caller := fnView "f"
+  { generics := [{ name := "B" }], params := [{ name := "x", ty := tyN "Option" [tyN "B", tyP "u8"] }] }
+  [] (cat 20 39)
+private def sameModule := bundleProgram constructedFile { items := [.decl iface, .decl binding, .decl caller] }
+private def scope (d : DeclView) :=
+  NameScope.of fixtureParams l3Fixture sameModule bundleModule constructedFile d
+
+set_option maxRecDepth 4096 in
+example :
+    groupTarget (scope caller) none caller.site (here "B") = some (.binding (.decl bundleModule "B") binding) ∧
+    elabTy (scope caller) none caller.site (tyN "B") = .ok (.param 0) :=
+  ⟨rfl, rfl⟩
+
+-- The binding still contributes its complete list, here empty.
+set_option maxRecDepth 4096 in
+example : Expands (scope caller) none caller.site [tyN "B"] [] :=
+  .binding _ _ _ (here "B") (.decl bundleModule "B") binding (scope binding)
+    (here "I") [] (scope iface) [] [] rfl rfl rfl
+    ⟨.decl bundleModule "I", iface, rfl, rfl⟩ (.nil _ _ _) rfl rfl (.nil _ _ _)
+
+end GroupArgument
+
 -- A binding of an interface another module publishes still publishes its
 -- list: the interface's own record gives the scope bindingItems requires.
 private def importedB : DeclView :=
