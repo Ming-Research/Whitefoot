@@ -473,6 +473,8 @@ def boxField (p : Program) (elem : Kernel.Ty) : Bool :=
 #guard !shaped (boxedBinding true)
 #guard shaped (boxedBinding false)
 #guard !shape { constant [.unitLit] with header := { generics := [{ name := "T" }] } }
+#guard [DeclKind.func, .struct, .enum, .interface].all fun k =>
+  shape { kind := k, name := "D", header := { generics := [{ name := "T" }] }, site := useSite }
 
 /-! ## Single names and operators at their written positions -/
 
@@ -486,8 +488,13 @@ def constArg (c : ConstW) : Bool := arguments 1 [.const c]
 #guard !constArg { left := .name "pkg::x" }
 #guard !constArg { left := .num 0, op := some ("+", "", .name "const") }
 #guard shape (constant [.ident "unknown_1"])
-#guard !shape (constant [.ident "pkg::x"]) && !shape (constant [.ident "if"])
+#guard !shape (constant [.ident "pkg::x"])
+#guard !shape (constant [.ident "if"])
+#guard !shape (constant [.ident "x "])
 #guard !shape (constant [.construct missingPath [] none ["pkg::x"], .unitLit])
+#guard !shape (constant [.construct missingPath [] (some "A::B") []])
+#guard !typeTokens (tyN "A::B") && !typeTokens [.name (pkgP ["if", "T"]) 0]
+#guard !arguments 1 [.fnArg (here "pkg::work") 0] && arguments 1 [.fnArg (here "fadd.strict") 0]
 
 def destructure (args : List TyW) : DeclView :=
   withStatement (.letDestr missingPath args [] false (place "x" useSite) false)
