@@ -328,8 +328,8 @@ supply, so its row names piece 11 as a whole.
 | 11 #1267 | `TypingState.lean` | Part 2: `NoReferenceStored` and `BinderTypeFunctional` | None |
 | 11 #1268 | `EntryViews.lean` | Part 3: `TypedViewsEntryFree`, typing's view and inventory under a changed entry list | None |
 | 11 #1269 | `ModuleVerdicts.lean` | Part 4: `ModuleVerdictSources`, `Formed`, `PassesFN6`, `Regular` and the selected entries from module acceptance | 2, 10 |
-| 11 #1270 | `ScopeTypes.lean` | Part 5: `ScopeTypeSources` | 2, 5, 6, 9, 10, `ModuleVerdictSources` |
-| 11 #1271 | `Views.lean` | Part 6: `ViewSources`, the encoder and `ViewOf` | 2, 9, 10, `ModuleVerdictSources`, `ScopeTypeSources`; part 1's `TypingFillsView` and `L3.valueType_iff` as merged lemmas |
+| 11 #1270 | `ScopeTypes.lean` | Part 5: `ScopeTypeSources` under the [external result condition](#successful-roots-1272) | 2, 5, 6, 9, 10, `ModuleVerdictSources` |
+| 11 #1271 | `Views.lean` | Part 6: `ViewSources`, one encoder and `ViewOf` under the same input condition | 2, 9, 10, `ModuleVerdictSources`, `ScopeTypeSources` and part 1's merged lemmas `TypingFillsView` and `L3.valueType_iff` |
 | 11 #1272 | `Roots.lean` | Part 7, first item. Repair the judgments, state the input conditions and prove the implication to `SuccessfulRootsHold` given the [six statements](#successful-roots-1272) | The six statements of part 7 |
 | 12 #1060 | `Graph.lean` | `WrittenEdges` gives the complete ordered FN-6 graph and its decision including rejection sites | 2, 9, 10 |
 | 13 #1061 | `Instances.lean` | Corrections, `Successors` from `ViewOf` (`successors_of_view`), `typedUnitOk`, and the statements of parts 13a to 13e ([Instance finiteness](#instance-finiteness-1061)) | 11 |
@@ -355,10 +355,11 @@ The shared files imported by `Interface.lean` divide the remaining work.
 - `Domains.lean` separates the declaration, application, scope and
   storage conditions. `InventorySources` supplies unique lookup from
   the selected module verdicts. `TypedViewSources` supplies `Formed` and
-  `PassesFN6` (#1269) and `ScopeTypes` (#1270), and gives `SuccessfulRoots`
-  (part 7) under the external result conditions and `EntrySuccess` for
-  the whole selected entry. The capability and placement
-  decisions can still reject an argument. Layout existence requires a concrete
+  `PassesFN6` (#1269). Under the external result condition it gives
+  `ScopeTypes` (#1270) and `ViewOf` (#1271), and with `EntrySuccess`
+  for the whole selected entry it gives `SuccessfulRoots` (part 7).
+  The capability and placement decisions can still reject an argument.
+  Layout existence requires a concrete
   storage demand with no cycle below it. For TYPE-2 #1064 follows a
   prefix to a returning instance. Only the cycle contributes candidates
   for the report. Resolve the written type in the field's own record
@@ -957,13 +958,14 @@ estimate counted the decisions in pieces 6 and 16. The
 [study of part 7](#successful-roots-1272) below revises that estimate
 and separates the premises of the cycle argument from its conclusion.
 
-`TypedViewSources` follows from five statements, each of one part:
-- entry independence;
+`TypedViewSources` follows from five statements, one per part.
+
+- entry independence
 - what the module verdicts give (`Formed`, `PassesFN6`, `Regular` and
-  the entry facts);
-- `ScopeTypes`;
-- `ViewOf` with its encoder;
-- `SuccessfulRoots` given `ViewOf` and the external result conditions.
+  the entry facts)
+- `ScopeTypes` under the external result condition
+- `ViewOf` with its encoder under the same condition
+- `SuccessfulRoots` given `ViewOf` and that condition
 
 The implication uses the same encoder for the last two statements.
 
@@ -1106,6 +1108,42 @@ nominal's check but `Slots` itself has no such request. Checking the
 available signature at the instance would preserve the separate MOD-8
 requirement and the ability to check a module against an interface alone.
 
+**External results before entry success.**
+[`proof` run 49679597707](https://github.com/Ming-Research/Whitefoot/actions/runs/49679597707)
+passed the [guards at `ca5e857b7`](https://github.com/Ming-Research/Whitefoot/blob/ca5e857b72d819619ac89a0f7f2faa4b8be75012/proof/Fixtures/RootInputsProbe.lean).
+The module judgments gave no errors even before selection and the
+fixture check accepted each program. Each altered result occurred in
+both `valueTypes` and the entry's `typesOf`. The source was fixed within
+each pair.
+
+| Use | Result supplied | Consequence |
+| --- | --- | --- |
+| `imin(1_u8, 2_u8)` | type parameter 0 | The enclosing function has zero binders. |
+| Same call | the program struct `Hidden` | No written use supplies this nominal. |
+| `slots_new::<u8, 4>()` | a prelude signature returning `Hidden` | The nominal is absent even from the actual arguments. |
+
+With the ordinary inputs the first call selects `u8` by `opRowType`
+and none of the three altered results occurs. As a positive control,
+`slots_new::<Hidden, 4>()` with the ordinary signature passes and
+supplies `Slots<Hidden, 4>`. The difference is the origin of `Hidden`.
+
+The implications for the statements follow by reading their definitions.
+`L3.valueType_iff` connects the first observation to `ScopeTypes`.
+`Scoped` in `TypeProof/Domains.lean` would require `0 < 0`. In the other
+two cases `ViewOf` requires a `Needed` witness for `Hidden`. In
+`TypeProof/Dependencies.lean` the entry has empty arguments, neither
+call names a source function, and the standard exit call, written
+types, constant sources and fields supply no use of this struct.
+`Requested.nested` needs a parent request. Neither a supplied scalar
+result nor a fabricated prelude result is a source of requests.
+The guards check the data in these examples. They do not decide the
+quantified propositions.
+
+The merge at `f3e6fb983` restricts independent `prelExtra` candidates
+in `Names.lean` to constructors and built-in bounds. All entries in
+`l3Fixture.prelExtra` already have those domains. The change leaves
+the two result inputs and their uses in `Typing.lean` unchanged.
+
 **Division of part 7.** The architect chose seven items (answer 1 to
 `split` on #1272). The first, #1272, owns the placement and pending
 signature corrections, their regression cases, the conditions on external
@@ -1115,10 +1153,9 @@ recorded sum with its evaluated instance. Both examples above remain
 evidence for those items.
 
 In `TypeProof/Sources.lean`, keep `ValueType`, `TypeRoot`, `EntrySuccess`,
-`ViewOf` and the three conclusions of `SuccessfulRoots`. Put the input
-condition on the implication from `ViewOf` to `SuccessfulRoots` and on
-the corresponding conclusion of `TypedViewSources`. The condition concerns
-the results supplied at uses of `opResult` and `prelSig` in
+`ScopeTypes`, `ViewOf` and the three conclusions of `SuccessfulRoots`.
+Give `ScopeTypeSources`, `ViewSources` and `SuccessfulRootsHold` one
+shared condition on the results supplied at uses of `opResult` and `prelSig` in
 `Typing.lean`. For an operation use the selected OP-17 result at its
 written types, operand types, inventory and bounds (`OpTable.lean`,
 `opRowType` for value rows). Test integer addition with `+` on two
@@ -1126,10 +1163,20 @@ bytes, the spelling in `Ops.lean` (`Op.base`). The earlier `iadd` probe
 uses a fixture spelling, so its lookup alone cannot isolate a wrong
 result for a real row. For a PRE-1 signature allow its own type and
 const parameters. Require well-scoped applications and preservation
-of run-free types and literal arguments under valid substitution. This
-leaves the placement of every actual part to TYPE-9 and says nothing
+of run-free types and literal arguments under valid substitution.
+Every program nominal in a substituted prelude result, at any depth,
+must come from an actual type argument. Express this locally by checking
+the result template before substitution for fixed heads and its own
+binders. The condition needs no knowledge of requests or reachability.
+This leaves the placement of every actual part to TYPE-9 and says nothing
 about layout paths. A fabricated row is a failure of the supplied table,
 with no new source diagnostic.
+
+Carry the premise through the corresponding clauses of `TypedViewSources`
+and `ActualEntryChecks` where the latter supplies the view and uses its
+roots. Leave `ModulesPass`, entry independence and the conclusions of
+`ModuleVerdictSources` independent of the supplied results' correctness.
+The encoder remains outside the quantification over programs.
 
 **Shared statements.** Each row below names a later item in order. Use
 one program and inventory, one faithful encoder and its `ViewOf`, and
