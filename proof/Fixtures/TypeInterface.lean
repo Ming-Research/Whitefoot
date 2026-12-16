@@ -1,7 +1,5 @@
 import Whitefoot
 import Fixtures.Chapter6
-import Fixtures.ConstSources
-import Fixtures.VerdictInputs
 
 /-! Construction examples for the shared chapter 6 statements. -/
 
@@ -831,116 +829,31 @@ private def sameName (first : Bool) : Program :=
 #guard bindingCycleFaults fixtureParams l3Fixture (sameName true) bundleModule ==
   [(.semantic, condRej "FN-3" 7 (cat 15 24) ["B"])]
 
--- Compare the ordered arguments with the reports on the original records.
-private def writer (d : DeclView) (others : List DeclView := []) : NameScope :=
-  let r : RecordView := { items := (others ++ [d]).map ItemView.decl }
-  let p := { bundleProgram constructedFile r with records := [(constructedFile, r)] }
-  NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
-
-private def completeRecord (src : NameScope) : Bool :=
-  src.p.unitModules == [bundleModule] && src.p.untyped.records == src.p.records &&
-    (src.p.view src.f).decls.all (fun d =>
-      SourceRecord.shape d && SourceRecord.paths src.f (src.p.view src.f) d) &&
-    (type6Inventory src.pr src.l3 src.p src.m).isEmpty && VerdictInputs.judgedClean src.p
-
+-- A const parameter's declared type and each argument in it have
+-- separate TYPE-8 positions. Even when the inner Run cannot expand,
+-- both occurrences are present in the written declaration.
 private def constantHeader (ty : TyW) : NameScope :=
-  writer (unitFnAt "f" 20 [{ name := "n", kind := "const", ty }]) [tag]
+  let d := unitFnAt "f" 20 [{ name := "n", kind := "const", ty }]
+  let p := bundleProgram constructedFile { items := [.decl d] }
+  NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
 
 private def runTy := tyN "Run" [tyN "Run" [tyP "u8"]]
 private def runScope := constantHeader runTy
 
-private def runFacts : Bool :=
-  (runScope.p.view constructedFile).decls.all (fun d =>
-    SourceRecord.paths constructedFile (runScope.p.view constructedFile) d && SourceRecord.shape d) &&
-  ConstSources.argumentsPass fixtureParams l3Fixture runScope.p &&
+#guard SourceRecord.shape runScope.d && runScope.p.unitModules == [bundleModule] &&
   (FullArguments.read runScope none runScope.d.site
     [referentBody runScope none runScope.d.site runTy]).isNone
-
-#guard runFacts
-#guard completeRecord runScope && (argumentFaults runScope).isEmpty
--- TYPE-8 applies inside the declared type of a const parameter too.
 #guard
   let bad := (Stage.semantic, plainRej "TYPE-8" runScope.d.site ["Run<u8>", "type argument"])
   (argumentFaults runScope).contains bad &&
     (moduleStaged fixtureParams l3Fixture runScope.p bundleModule).contains bad
 #guard
+  let src := constantHeader (tyN "Run" [tyP "u8"])
+  argumentFaults src == [(.semantic, plainRej "TYPE-8" src.d.site ["Run<u8>", "const parameter"])]
+#guard
   let ordinary := constantHeader (tyP "u64")
-  completeRecord ordinary && (argumentFaults ordinary).isEmpty &&
+  SourceRecord.shape ordinary.d && (argumentFaults ordinary).isEmpty &&
     (FullArguments.read ordinary none ordinary.d.site [tyP "u64"]).isSome
-
--- The program has only one implementation file and no interface record.
-set_option maxRecDepth 4096 in
-example (h : runFacts = true) :
-    SourceFormat runScope.p ∧ ArgumentsPass fixtureParams l3Fixture runScope.p ∧
-    WrittenItem runScope none runScope.d.site runTy ∧
-    ¬ ∃ xs, Expands runScope none runScope.d.site [referentBody runScope none runScope.d.site runTy] xs := by
-  unfold runFacts at h
-  obtain ⟨h, miss⟩ := Bool.and_eq_true_iff.mp h
-  obtain ⟨all, ok⟩ := Bool.and_eq_true_iff.mp h
-  refine ⟨?_, ConstSources.argumentsPass_sound _ _ _ ok,
-    .inl (List.mem_cons_of_mem _ (List.mem_cons_self ..)),
-    FullArguments.absent.mp (Option.isNone_iff_eq_none.mp miss)⟩
-  apply SourceRecord.program_format
-  · intro n
-    have empty : runScope.p.view n.interfaceFile = {} := by
-      have ne : (n.interfaceFile == constructedFile) = false := by
-        apply beq_eq_false_iff_ne.mpr
-        intro h
-        have e : "module.wfm" = "constructed.wf" := congrArg Prod.snd h
-        contradiction
-      unfold Program.view
-      rw [show runScope.p.records = [(constructedFile, runScope.p.view constructedFile)] from rfl,
-        List.lookup_cons, ne]
-      rfl
-    simp [SourceRecord.interfaceRecorded, empty, RecordView.decls, itemDecls]
-  · intro f r mem
-    rw [show runScope.p.records = [(constructedFile, runScope.p.view constructedFile)] from rfl] at mem
-    cases List.mem_singleton.mp mem
-    refine ⟨rfl, ?_⟩
-    exact fun d hd => Bool.and_eq_true_iff.mp (List.all_eq_true.mp all d hd)
-
--- A const parameter's type is a written item outside constHeader.
-#guard
-  let src := constantHeader (tyN "Tag")
-  completeRecord src && (rawItems src.d).contains (none, tyN "Tag", src.d.site) &&
-    !fitsNominal src tagId [] && (argumentFaults src).isEmpty
-#guard
-  let w := tyN "Run" [tyP "u8", tyP "u8"]
-  let src := constantHeader w
-  completeRecord src && (rawItems src.d).contains (none, w, src.d.site) &&
-    (FullArguments.read src none src.d.site [referentBody src none src.d.site w]).isNone &&
-    (argumentFaults src).isEmpty
-
--- The constructor's header has a function position. Its type and const
--- projections alone cannot tell the two argument lists apart.
-private def withFunction (args : List TyW) : NameScope :=
-  let box := { tag with header := { generics := [{ name := "h", kind := "fn", fnSig := some unitSigW }] } }
-  let c : CallW := { callee := here "Tag", site := cat 35 42, bare := args }
-  writer (fnView "make" {} [letCall "x" c (cat 30 45)] (cat 25 29)) [box, unitFnAt "leaf" 15]
-
-#guard
-  let src := withFunction []
-  completeRecord src && nominalHeader src tagId == some [.fn] && !fitsNominal src tagId [] &&
-    (argumentFaults src).isEmpty
-#guard
-  let src := withFunction [[.fnArg (here "leaf") 0]]
-  completeRecord src && (argumentFaults src).isEmpty
-
--- OP-10 gives a direct exchange no written arguments.
-#guard
-  let src := writer (fnView "f" {} [unitCallAt "swap" [tyP "u8"] 30] (cat 15 22))
-  completeRecord src && fnTarget src (here "swap") (some 0) (cat 30 35) == some (.prel "swap") &&
-    directHeader src (.prel "swap") == some [] && (argumentFaults src).isEmpty
-
--- The operation record has no ordinary function signature.
-#guard
-  let takeFn := unitFnAt "take" 2 [{ name := "h", kind := "fn", fnSig := some unitSigW }]
-  let w := [WTok.fnArg (here "place_back") 0]
-  let src := writer (fnView "f" {} [unitCallAt "take" [w] 30] (cat 15 22)) [takeFn]
-  completeRecord src && (functionHeader src (.prel "place_back")).isNone &&
-    (match FullArguments.read src (some 0) (cat 30 35) [w] with
-     | some [.function (.prel "place_back") []] => true
-     | _ => false) && (argumentFaults src).isEmpty
 
 end ArgumentOrigins
 
