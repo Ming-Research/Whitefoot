@@ -120,6 +120,11 @@ impl State<'_> {
                 subscripts.push(index);
             }
         }
+        self.read_binding(point, read, &subscripts)
+    }
+
+    /// Read with subscripts already resolved by the input's binder.
+    pub(crate) fn read_binding(&mut self, point: Point, read: &Read, subscripts: &[ValueId]) -> Result<Option<ValueId>, StateFailure> {
         let binding = match &read.root {
             Root::Parameter(position) => self.parameter_binding(*position),
             Root::Local(binding) => Some(*binding),
@@ -135,7 +140,7 @@ impl State<'_> {
                 else {
                     return Ok(None);
                 };
-                return self.read_from(ReadBase::Value(applied), &read.steps, &subscripts);
+                return self.read_from(ReadBase::Value(applied), &read.steps, subscripts);
             }
             _ => None,
         };
@@ -149,7 +154,7 @@ impl State<'_> {
             (_, Some(ReadStep::Referent)) => &read.steps[1..],
             _ => read.steps.as_slice(),
         };
-        self.read_from(base, steps, &subscripts)
+        self.read_from(base, steps, subscripts)
     }
 
     /// Where a read of `binding` begins: the place its reference names at

@@ -289,9 +289,8 @@ pub(crate) struct Walk<'c> {
     /// and index, and the invariant's position in the site's list
     /// [`invariant::boundary`].
     pub(crate) carried: HashSet<(usize, usize, usize)>,
-    /// Each loop header's invariants, by header block, once its base batch
-    /// is judged [STATE-5].
-    pub(crate) batches: HashMap<usize, invariant::header::Batch>,
+    /// Pending batches keyed by the last input block the walk visits [STATE-5].
+    pub(crate) batches: HashMap<usize, Vec<invariant::header::Batch>>,
 }
 
 impl<'c> Walk<'c> {
@@ -349,9 +348,9 @@ impl<'c> Walk<'c> {
         // The carried requirements hold after the written ones, which the
         // walk adds as it reaches their instructions.
         let entry = (state.order().first() == Some(&block)).then(|| invariant::boundary::entry_index(ir));
-        if state.is_header(id) {
+        if let Some(inputs) = form.analysis.loops.get(&id.0) {
             loops::header(state, derivation, block)?;
-            invariant::header::base(self, state, derivation, id)?;
+            invariant::header::base(self, state, derivation, id, inputs)?;
         }
         for (index, instruction) in ir.instructions.iter().enumerate() {
             let point = Point::at(block, index)?;
@@ -800,7 +799,6 @@ impl<'c> Walk<'c> {
 
     /// The sources, each record of this block's kinds answered or listed.
     fn finish(mut self, state: &State<'_>) -> Result<Sources, StateFailure> {
-        invariant::header::order_answers(&mut self);
         let form = state.form();
         let origin_of = |point: Point| -> Option<&NodePath> {
             let node = form

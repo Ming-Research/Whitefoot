@@ -278,6 +278,17 @@ pub enum IrParameterOf {
     Delivered,
 }
 
+/// [STATE-5] Inputs owed by a source loop, even when no path returns
+/// to its header. Each continue and the reachable body end are distinct
+/// inputs before a counted loop's shared counter update.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct LoopInputs {
+    pub(crate) id: CheckedLoopId,
+    pub(crate) binder: Option<BindingId>,
+    /// Source order. A body end has no continue node.
+    pub(crate) next: Vec<(IrBlockId, Option<IrNodeId>)>,
+}
+
 /// The function tables of the analysis phase; empty in the run phase.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct IrAnalysisTables {
@@ -287,6 +298,8 @@ pub struct IrAnalysisTables {
     pub(crate) roots: Vec<IrRoot>,
     pub(crate) places: Vec<IrPlace>,
     pub(crate) regions: Vec<IrRegion>,
+    /// Indexed by the actual header block.
+    pub(crate) loops: std::collections::BTreeMap<u32, LoopInputs>,
     /// Source nodes, interned per function.
     pub(crate) nodes: Vec<NodePath>,
 }
@@ -297,6 +310,7 @@ impl IrAnalysisTables {
             && self.roots.is_empty()
             && self.places.is_empty()
             && self.regions.is_empty()
+            && self.loops.is_empty()
             && self.nodes.is_empty()
     }
 }

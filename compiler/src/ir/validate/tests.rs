@@ -139,6 +139,7 @@ fn valid() -> IrFunction {
             types: vec![CheckedType::Bool, CheckedType::Integer(IntegerType::U64)],
             roots: vec![root(0, 1), root(1, 0)],
             places: vec![place(0), place(1)],
+            loops: Default::default(),
             regions: vec![IrRegion {
                 kind: IrRegionKind::Body,
                 node: None,

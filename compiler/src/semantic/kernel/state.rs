@@ -212,8 +212,9 @@ impl<'f> State<'f> {
     }
 
     /// The backedges into the loop header `block`, from reachable blocks,
-    /// in the order of `block`'s incoming edges: its next-header inputs
-    /// [STATE-5].
+    /// in the order of `block`'s incoming edges. A counted loop's shared
+    /// update has one such edge for all its next-header inputs.
+    #[cfg(test)]
     pub(crate) fn back_edges(&self, block: IrBlockId) -> Vec<EdgeId> {
         self.graph
             .incoming

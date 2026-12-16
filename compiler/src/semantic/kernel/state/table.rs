@@ -146,8 +146,8 @@ impl State<'_> {
     ) -> Result<ValueId, StateFailure> {
         match instruction {
             IrAnalysisInstruction::ContextStart { .. }
-            | IrAnalysisInstruction::ContextAwait { .. }
-            | IrAnalysisInstruction::EntryContent { .. }
+            | IrAnalysisInstruction::ContextAwait { .. } => Ok(self.values.intern(Node::Opaque(value))),
+            IrAnalysisInstruction::EntryContent { .. }
             | IrAnalysisInstruction::Write { .. }
             | IrAnalysisInstruction::Rebind { .. }
             | IrAnalysisInstruction::Hold { .. } => self.leaf(value, Vec::new()),

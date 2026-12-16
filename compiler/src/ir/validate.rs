@@ -74,9 +74,43 @@ pub(crate) fn validate_function(function: &IrFunction) -> Result<(), IrViolation
         return Ok(());
     }
     contexts(function, &definitions)?;
+    loop_inputs(function)?;
     contents(function)?;
     new_contents(function)?;
     trivial_parameters(function)
+}
+
+/// [STATE-5] A next input goes directly to its header or through the
+/// counted loop's single update. The optional body end comes last.
+fn loop_inputs(function: &IrFunction) -> Result<(), IrViolation> {
+    let mut sources = HashSet::new();
+    for (&header, plan) in &function.analysis.loops {
+        let invalid = || violation(IrInvariant::Phase, Some(header as usize), None);
+        if function.phase != IrPhase::Analysis || header as usize >= function.blocks.len() {
+            return Err(invalid());
+        }
+        let mut update = None;
+        for (index, (from, node)) in plan.next.iter().enumerate() {
+            if !sources.insert(*from) || node.map_or(index + 1 != plan.next.len(), |node| {
+                function.analysis.nodes.get(node.index()).is_none()
+            }) {
+                return Err(invalid());
+            }
+            let jump = |block: IrBlockId| match &function.blocks.get(block.index())?.terminator {
+                IrTerminator::Jump { target, .. } => Some(*target),
+                _ => None,
+            };
+            let target = jump(*from).ok_or_else(invalid)?;
+            if plan.binder.is_some() {
+                if *update.get_or_insert(target) != target || jump(target) != Some(IrBlockId(header)) {
+                    return Err(invalid());
+                }
+            } else if target.0 != header {
+                return Err(invalid());
+            }
+        }
+    }
+    Ok(())
 }
 
 /// [WAIT-3] An await consumes one bound start from its own declaration.

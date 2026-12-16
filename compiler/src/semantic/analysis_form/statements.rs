@@ -380,6 +380,7 @@ impl Builder<'_> {
                 self.offer(node_path)?;
                 self.release(drops, node)?;
                 let frame = self.loop_frame(*target)?;
+                self.next_input(self.loops[frame].header, Some(node))?;
                 // [FN-1] its next-iteration edge: a counted loop's update,
                 // or an ordinary loop's header.
                 if self.loops[frame].continues.is_some() {
@@ -726,6 +727,13 @@ impl Builder<'_> {
         Ok(())
     }
 
+    fn next_input(&mut self, header: crate::IrBlockId, site: Option<IrNodeId>) -> Built<()> {
+        let block = self.current.ok_or(self.failure)?;
+        let inputs = self.tables.loops.get_mut(&header.0).ok_or(self.failure)?;
+        inputs.next.push((block, site));
+        Ok(())
+    }
+
     fn ordinary_loop(
         &mut self,
         id: CheckedLoopId,
@@ -737,7 +745,7 @@ impl Builder<'_> {
         let outer = self.enter(IrRegionKind::Loop(id), Some(node_path))?;
         let node = self.node(node_path)?;
         self.offer(node_path)?;
-        let (header, carried) = self.loop_header(body)?;
+        let (header, carried) = self.loop_header(body, id, None)?;
         self.loop_invariants(id, invariants)?;
         self.loops.push(LoopFrame {
             id,
@@ -749,6 +757,7 @@ impl Builder<'_> {
         self.statements(body)?;
         if self.current.is_some() {
             self.release(backedge_drops, node)?;
+            self.next_input(header, None)?;
             self.backedge(header, &carried)?;
         }
         let frame = self.loops.pop().ok_or(self.failure)?;
@@ -775,7 +784,7 @@ impl Builder<'_> {
         self.offer(node_path)?;
         let counter = self.binder_type(binder)?;
         self.bind(binder, lower, node)?;
-        let (header, carried) = self.loop_header(body)?;
+        let (header, carried) = self.loop_header(body, id, Some(binder))?;
         self.loop_invariants(id, invariants)?;
         let binder_place = self.binding_parts(binder, None)?;
         let current = self.read(binder_place.clone(), counter, node, false)?;
@@ -819,6 +828,7 @@ impl Builder<'_> {
         let mut updates = Vec::new();
         if self.current.is_some() {
             self.release(backedge_drops, node)?;
+            self.next_input(header, None)?;
             updates.extend(self.edge(None));
         }
         let frame = self.loops.pop().ok_or(self.failure)?;

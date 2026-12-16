@@ -237,6 +237,8 @@ pub(crate) enum Binder<'a> {
     /// In the function's own body at `at`: entry reads at entry, other reads
     /// at `at`, and result reads of `results`.
     Body { at: Point, results: Option<Results> },
+    /// [STATE-5] The next iteration sees b + 1 even before the shared update.
+    Next { at: Point, binder: crate::semantic::model::BindingId, value: ValueId },
     /// At a call: a parameter's entry reads before the call, its exit reads
     /// after it, and result reads of `results` [CALL-6].
     Call {
@@ -250,6 +252,7 @@ pub(crate) enum Binder<'a> {
 impl Binder<'_> {
     const fn results(&self) -> Option<Results> {
         match self {
+            Self::Next { .. } => None,
             Self::Body { results, .. } | Self::Call { results, .. } => *results,
         }
     }
@@ -258,7 +261,7 @@ impl Binder<'_> {
     /// at: the body's point, or the state before the call.
     pub(crate) const fn at(&self) -> Point {
         match self {
-            Self::Body { at, .. } => *at,
+            Self::Body { at, .. } | Self::Next { at, .. } => *at,
             Self::Call { before, .. } => *before,
         }
     }
@@ -266,6 +269,11 @@ impl Binder<'_> {
     /// The value `read` names under the binder.
     pub(crate) fn resolve(&self, state: &mut State<'_>, read: &Read) -> Result<Option<ValueId>, StateFailure> {
         match (&read.root, self) {
+            (Root::Local(id), Self::Next { binder, value, .. }) if id == binder => Ok(Some(*value)),
+            (Root::Parameter(_) | Root::Local(_), Self::Next { at, .. }) => {
+                let Some(subscripts) = self.subscripts(state, read)? else { return Ok(None) };
+                state.read_binding(*at, read, &subscripts)
+            }
             (Root::Parameter(_) | Root::Local(_), Self::Body { at, .. }) => state.value_of(*at, read),
             (Root::Parameter(position), Self::Call { call, before, after, .. }) => {
                 let Some(subscripts) = self.subscripts(state, read)? else {
@@ -746,7 +754,7 @@ pub(crate) fn clause_roots(
         let named = matches!(
             (&read.root, binder),
             (Root::Parameter(_), Binder::Call { .. }) | (Root::Result(_), _)
-        );
+        ) || matches!((&read.root, binder), (Root::Local(id), Binder::Next { binder, .. }) if id == binder);
         if !named || roots.iter().any(|(root, version, _)| *root == read.root && *version == read.version) {
             continue;
         }
