@@ -366,6 +366,14 @@ private theorem program_source {d : Decl}
     rcases ref with h | ⟨_, h⟩ <;> rw [h] at eq <;> cases eq
     exact ⟨h, hm, _, scope_nominal hm source kind, kind, rfl⟩
 
+/-- A program head returned by the inventory has a source for a demand. -/
+theorem nominal_of_find {d : Decl}
+    (found : (Inventory.ofProgram pr l3 p).find? (.program m name) = some d) :
+    ∃ f decl, (m, f, decl) ∈ p.nominals ∧ decl.name = name := by
+  obtain ⟨_, _, sc, ⟨n, hn, f, decl, hd, _, eq, rfl⟩, kind, _⟩ := program_source found
+  cases eq
+  exact ⟨f, decl, nominal_source.mpr ⟨hn, hd, kind⟩, rfl⟩
+
 private theorem unique_decl {ds : List (DeclId × Decl)} {d e : Decl}
     (nd : (ds.map Prod.fst).Nodup) (hd : (id, d) ∈ ds) (he : (id, e) ∈ ds) : d = e := by
   induction ds with
@@ -507,7 +515,7 @@ private theorem projected_named (h : Projected pr l3 p (.named id ts cs)) :
   obtain ⟨rfl, rfl, rfl⟩ := eq
   exact ⟨_, gen, prepared, rfl, rfl⟩
 
-private theorem mem_typeParts {xs : List Argument} (h : t ∈ typeParts xs) :
+theorem mem_typeParts {xs : List Argument} (h : t ∈ typeParts xs) :
     ∃ x ∈ xs, typePart x = some t := by
   induction xs with
   | nil => cases h
