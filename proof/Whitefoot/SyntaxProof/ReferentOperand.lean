@@ -205,7 +205,12 @@ private theorem paths (prm : Params) (src : Source) (act : ActId) (scope : List 
             split at offset <;> grind
           · intro i
             split
-            · exact steps _ _ _ _ tail
+            · simp only [withSlot]
+              repeat' first
+                | exact steps _ _ _ _ tail
+                | (apply reading; intro)
+                | (apply outside; decide)
+                | split
             · apply outside; decide
         · apply outside; decide
 
