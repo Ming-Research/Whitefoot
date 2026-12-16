@@ -84,7 +84,7 @@ theorem heldBy_some {m : Machine SourcePt} {s : StrandId} {o : ObjId} (h : heldB
     | cons x xs =>
       have e : x = o := by simpa [hh] using h
       subst e
-      simp [hh]
+      simp
   · simp at h
 
 theorem stuckFor_stop {c : SourceCodeK} {m : Machine SourcePt} {s : StrandId} {why : String}

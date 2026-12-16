@@ -447,7 +447,7 @@ theorem rowsStayLocalAt_host {c : C} {e : Env} {m m' : Machine P} (h : rowsStayL
     (hmode : st.mode = .host k dest writes next none) (hstep : stepAt c e m (.host st.id) = some m') :
     e.inputs.hostValues st.origin k writes = true := by
   have hx := List.all_eq_true.mp h st hst
-  simp only [rowsStayLocalAt, hmode, rowLocalB, hstep, Option.isNone_some, Bool.false_or] at hx
+  simp only [hmode, rowLocalB, hstep, Option.isNone_some, Bool.false_or] at hx
   exact hx
 
 /-- What `rowsStayLocalAt` says of a guard's next word read that its strand
