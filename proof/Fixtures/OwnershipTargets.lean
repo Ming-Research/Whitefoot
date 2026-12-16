@@ -1036,6 +1036,34 @@ private def windowStep (v : Owned) (s : StepR T) :
 
 private def slotList (ks : List Nat) : List (List Nat) := ks.map fun k => [Layout.slots, k]
 
+private def pageWindow (len : Nat) : Owned :=
+  storage len 8 0 ((List.range len).map (fun k => some (u k)) ++ List.replicate (8 - len) none)
+
+private def page (k : Nat) : StepR T := .page "Paged<u64>" k
+
+private def pageBinding (len k : Nat) : Lowered :=
+  { prog := [{
+      locals := [("w", "Paged<u64>", .own), ("s", "Range<u64>", .ref)],
+      nodes := [
+        nd [.init "w" (.leaf (lit (pageWindow len)))] [1],
+        nd [.formRef "s" (at_ "w" [page k])] [2],
+        nd [.scopeExit [["w", "s"]]] [3],
+        nd [retStatus 0] []] }] }
+
+#eval expectEq "page index at the initialized page count: formation, bounds and replay"
+  ([(0, 0), (4, 1), (5, 2)].map fun (len, k) =>
+    let (_, formed, bounded, replayed) := windowStep (pageWindow len) (page k)
+    (formed, bounded, replayed))
+  (List.replicate 3 (none, false, false))
+
+#eval expectEq "page binding records and final store at the page count"
+  ([(0, 0), (4, 1), (5, 2)].map fun (len, k) => bindingChecks 1 (pageBinding len k))
+  (List.replicate 3 (some (false, false)))
+
+#eval expectEq "page binding records and final store at the last full and partial pages"
+  ([(4, 0), (5, 1)].map fun (len, k) => bindingChecks 1 (pageBinding len k))
+  (List.replicate 2 (some (true, true)))
+
 private def shortRing : Owned := storage 2 1 0 [some (u 1), some (u 2)]
 
 #eval expectEq "len past cap: ring filled and last parts, slots range, paged page"
