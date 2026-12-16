@@ -1,7 +1,7 @@
 import Fixtures.Chapter6Testing
 import Whitefoot
 
-/-! CONST-1 at the source of a bad argument and at independent uses downstream. -/
+/-! Independent CONST-1 checks and the full instances behind closure rows. -/
 
 namespace Kernel.Modules.Fixtures.EntryChecks
 
@@ -147,5 +147,100 @@ private def underflow := condRej "CONST-1" 4 (cat 70 78) ["k - 1", "-1", "u64"]
 #guard (constQuestions fieldsScope [.lit 0]).isEmpty
 #guard constQuestions fieldsScope [.op "/" (.lit 1) (.lit 0), .lit 1] ==
   [condRej "CONST-1" 4 (cat 50 58) ["m - k"], condRej "CONST-1" 4 (cat 60 68) ["k - m"]]
+
+-- Two invocations at one site with different callbacks. The callbacks
+-- have identical signatures and neither is invoked by g.
+private def sameSite : Program :=
+  constructed [unitGeneric "a" [] 100, unitGeneric "b" [] 150,
+    unitGeneric "g" [{ name := "work", kind := "fn", fnSig := some unitSig }] 200,
+    mainWith [callStmt "g" [[.fnArg (here "a") 0]] 800,
+              callStmt "g" [[.fnArg (here "b") 0]] 800]]
+
+private def callbackKey (name : String) : Inst :=
+  ⟨g, [], [⟨.decl bundleModule name, []⟩]⟩
+
+private def callback (name : String) : Kernel.L3.Instance :=
+  ⟨g, [.function (.decl bundleModule name) []]⟩
+
+#guard cleanModules sameSite
+#guard
+  let p := sameSite.typed fixtureParams l3Fixture
+  let entry : Inst := ⟨.decl bundleModule "main", [], []⟩
+  let calls := (callsOf fixtureParams p entry).filterMap fun
+    | .inst key site => if site == cat 800 805 then some key else none
+    | .op .. => none
+  calls == [callbackKey "a", callbackKey "b"] &&
+    calls.all (fun key => reached sameSite entry.fn key && (callsOf fixtureParams p key).isEmpty) &&
+    typesOf p (callbackKey "a") == typesOf p (callbackKey "b")
+
+private def exchange (key : Inst) : Inst :=
+  if key = callbackKey "a" then callbackKey "b"
+  else if key = callbackKey "b" then callbackKey "a" else key
+
+private def exchanged (enc : Encoding) : Encoding := ⟨fun i => exchange (enc.pack i)⟩
+
+-- Swapping these keys preserves every law of the encoder.
+example (enc : Encoding) (faithful : EncodingFaithful enc) : EncodingFaithful (exchanged enc) := by
+  have twice (k : Inst) : exchange (exchange k) = k := by
+    by_cases ha : k = callbackKey "a"
+    · subst k
+      rfl
+    by_cases hb : k = callbackKey "b"
+    · subst k
+      rfl
+    simp only [exchange, if_neg ha, if_neg hb]
+  have keep (k : Inst) : (exchange k).fn = k.fn ∧ (exchange k).tys = k.tys := by
+    unfold exchange
+    split
+    · subst k
+      exact ⟨rfl, rfl⟩
+    split
+    · subst k
+      exact ⟨rfl, rfl⟩
+    exact ⟨rfl, rfl⟩
+  obtain ⟨roots, names, keys, unique, expand, read⟩ := faithful
+  unfold exchanged
+  refine ⟨?_, fun i => (keep (enc.pack i)).1.trans (names i), ?_, unique, expand, ?_⟩
+  · intro r
+    change exchange (enc.pack (root r)) = _
+    rw [roots]
+    simp [exchange, callbackKey]
+  · intro inv i j decl fn kinds ci cj ai aj
+    refine Iff.trans ?_ (keys inv i j decl fn kinds ci cj ai aj)
+    constructor
+    · intro eq
+      exact (twice _).symm.trans ((congrArg exchange eq).trans (twice _))
+    · exact congrArg exchange
+  · intro inv i decl closed applied
+    dsimp only
+    rw [(keep (enc.pack i)).2]
+    exact read inv i decl closed applied
+
+-- Both interpretations have a witness for the first key. No single
+-- full instance can witness that key under both interpretations.
+example (enc : Encoding) (a : enc.pack (callback "a") = callbackKey "a")
+    (b : enc.pack (callback "b") = callbackKey "b") :
+    (∃ i, enc.pack i = callbackKey "a") ∧
+    (∃ i, (exchanged enc).pack i = callbackKey "a") ∧
+    ¬∃ i, enc.pack i = callbackKey "a" ∧ (exchanged enc).pack i = callbackKey "a" := by
+  refine ⟨⟨_, a⟩, ⟨callback "b", ?_⟩, ?_⟩
+  · change exchange (enc.pack _) = _
+    rw [b]
+    rfl
+  · rintro ⟨i, h, he⟩
+    change exchange (enc.pack i) = _ at he
+    rw [h] at he
+    exact (by decide : callbackKey "b" ≠ callbackKey "a") he
+
+-- A single view suffices to verify the executable paths, even when
+-- another view would assign different witnesses to the same rows.
+example (rows : RowReader) (e : EntryCase) (vs : ClosureRows) (enc : Encoding)
+    (faithful : EncodingFaithful enc) (view : ViewOf enc e.pr e.l3 e.p)
+    (paths : ∀ (k : Nat) key parent, vs[k]? = some (key, parent) →
+      ∃ i, recovered rows e vs k = some i ∧ e.reaches i ∧ key = enc.pack i ∧
+        (parent = none → i = root e.r) ∧
+        ∀ j, parent = some j → ∃ caller s, recovered rows e vs j = some caller ∧
+          Requests e.pr e.l3 e.p caller i s) :
+    Recovers rows e vs := ⟨enc, faithful, view, paths⟩
 
 end Kernel.Modules.Fixtures.EntryChecks
