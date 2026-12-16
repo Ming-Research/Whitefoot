@@ -684,12 +684,15 @@ def State.selectorPaths {σ : StateSetting} (st : State σ)
       (fun c x => if holds c then get x else [])
     if paths.isEmpty then memo else (node.name, paths.eraseDups) :: memo) []
 
-/-- Resolve a batch with one parent table. Keep an empty group for
-each unresolved source so formation checks every description. -/
+/-- Resolve a batch with one parent table. Static allocation keeps
+all alternatives. At an arrival, check both join inputs and enclosing
+header choices on the source and every parent. Keep an empty group
+for each unresolved source so formation checks every description. -/
 def State.summaryGroups {σ : StateSetting} (st : State σ) (ts : List RefTarget)
-    (holds : Cond → Bool := fun _ => true) (chosen : Option TargetChoice → Bool := fun _ => true) :
+    (arrival : Option (SValuation × List (String × Option Held)) := none) :
     List (List RefTarget) :=
-  let take := fun (t : RefTarget) => holds t.cond && chosen t.choice
+  let holds := fun c => arrival.all fun (v, _) => v.holds c
+  let take := fun t => arrival.all fun (v, memo) => RefTarget.selected v memo t
   let sources := ts.filter take
   let paths :=
     if sources.any (fun t => t.parentSteps.isNone && t.capture.parent?.isSome) then
@@ -707,12 +710,10 @@ def State.summaryGroups {σ : StateSetting} (st : State σ) (ts : List RefTarget
         { t with parentSteps := some steps }
     | _, _ => [t]
 
-/-- Allocation keeps all branches. An arrival checks the same join
-conditions and target choices on the source and its parent chain. -/
+/-- A live source uses the choices in the memo of its own state. -/
 def State.summaryTargets {σ : StateSetting} (st : State σ) (ts : List RefTarget)
-    (holds : Cond → Bool := fun _ => true) (chosen : Option TargetChoice → Bool := fun _ => true) :
-    List RefTarget :=
-  (st.summaryGroups ts holds chosen).flatten
+    (v : SValuation) (memo : List (String × Option Held)) : List RefTarget :=
+  (st.summaryGroups ts (some (v, memo))).flatten
 
 /-- REF-1 keys an ordinary captured index by its position in the shape.
 Field and payload steps distinguish positions, earlier index values do not. -/
@@ -766,15 +767,19 @@ def RefTarget.coverSteps (t : RefTarget) : List RangeStep := t.rangeAnchor ++ [.
 position for the final slice below it, irrespective of how many
 intermediate slices an edge carries. Its parent and both endpoints
 are inputs from this edge. -/
-def HeaderInfo.shapes {σ : StateSetting} (h : HeaderInfo) (entering : State σ)
-    (r : String) (ts : List RefTarget) (holds : Cond → Bool := fun _ => true) : List RefTarget :=
-  (entering.summaryTargets ts holds).flatMap fun source =>
+def HeaderInfo.expandShapes (h : HeaderInfo) (r : String) (sources : List RefTarget) : List RefTarget :=
+  sources.flatMap fun source =>
     let t := { source with coversSlices := false }
     match source.coversSlices, t.capture.mode? with
     | true, some mode =>
       let tail := { t with parentSteps := some t.coverSteps }
       [t, { tail with capture := h.intervalAt r tail mode true }]
     | _, _ => [t]
+
+/-- Reserve the shapes of every source, before choosing an arrival. -/
+def HeaderInfo.shapes {σ : StateSetting} (h : HeaderInfo) (entering : State σ)
+    (r : String) (ts : List RefTarget) : List RefTarget :=
+  h.expandShapes r (entering.summaryGroups ts).flatten
 
 /-- Numeric inputs and parent captures have different types. -/
 def HeaderInfo.selectorNames {σ : StateSetting} (h : HeaderInfo) (entering : State σ)

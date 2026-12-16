@@ -1005,10 +1005,14 @@ def summaryRange (σ : StateSetting) (st : State σ) (v : SValuation) (a : Arriv
   return sameHeld (selectionAt tc a.store b ty (contentIn memo) t.capture) (some saved)
 
 /-- The same normalized target may occur under several source guards.
-It is enabled once when any such guard holds. -/
+Any selected source can provide its exact position and its cover. -/
+def HeaderInfo.enablesKey (h : HeaderInfo) (r : String) (sources : List RefTarget) (key : String) : Bool :=
+  (h.expandShapes r sources).any fun t => h.choiceName r t == key
+
+/-- An inner header inherits the choices in the entering state. -/
 def HeaderInfo.enabled {σ : StateSetting} (h : HeaderInfo) (st : State σ)
     (v : SValuation) (r : String) (ts : List RefTarget) (key : String) : Bool :=
-  (h.shapes st r ts v.holds).any fun t => h.choiceName r t == key
+  h.enablesKey r (st.summaryTargets ts v (evalAll σ v st)) key
 
 /-- The holder keeps its capture even when REF-2 has ended its use.
 Only a live holder must select a unique enabled target and resolve it
@@ -1061,12 +1065,13 @@ Two formal roots can have the same place but different identities. -/
 def HeaderInfo.withSummaries {σ : StateSetting} (h : HeaderInfo) (st input : State σ)
     (a : ArrivalAt σ) (v : SValuation) : SValuation :=
   let memo := evalAll σ v input
+  let entering := evalAll σ v st
   v.supply (h.summaries.flatMap fun (r, ts) =>
     let actual := (a.place r).bind a.store.get?
     let live := (a.place r).any fun p => σ.refValid a.history p.root
     let incoming := (input.rootVer r).toList.flatMap (input.targetsVia v.holds input.nodes.length)
-    let resolved := input.summaryTargets incoming v.holds (choiceHolds memo)
-    let sources := st.summaryTargets ts v.holds
+    let resolved := input.summaryTargets incoming v memo
+    let sources := st.summaryTargets ts v entering
     let active := resolved.flatMap (h.arriving r sources)
     let keys := (active.map (h.choiceName r)).eraseDups
     let saved := match actual with
@@ -1074,7 +1079,7 @@ def HeaderInfo.withSummaries {σ : StateSetting} (h : HeaderInfo) (st input : St
       | _ => actual
     let selectors := h.selectorValues st r ts (if live then active else []) memo
     let choices := (h.choiceNames st r ts).map fun key =>
-      (key, if live && keys == [key] && h.enabled st v r ts key then saved else none)
+      (key, if live && keys == [key] && h.enablesKey r sources key then saved else none)
     (h.summaryName r, actual) :: (selectors ++ choices))
 
 /-- The iteration supplies the written roots and the offsets of its
