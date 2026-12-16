@@ -715,9 +715,8 @@ theorem fnArgTarget_member_group {sc : NameScope} {q : Modules.Path} {pt : Point
     {r : DeclRef} {b : DeclView} {j : Nat} (h : fnArgTarget sc q pt site = .ok (.member r b j)) :
     fnArgGroup sc q pt site = some (.binding r b) := by
   simp only [fnArgTarget, List.isEmpty_nil, ↓reduceIte, ordinaryFnArgTarget] at h
-  repeat' first | contradiction | (progress dsimp only at h) | split at h
-  cases h
-  assumption
+  repeat' first | contradiction | (split at h <;> dsimp only at h)
+  all_goals cases h <;> first | assumption | rfl
 
 theorem fnArgTarget_member_prefix {sc : NameScope} {q : Modules.Path} {pt : Point} {site : Site}
     {r : DeclRef} {b : DeclView} {j : Nat} (h : fnArgTarget sc q pt site = .ok (.member r b j)) :
@@ -731,7 +730,7 @@ theorem fnArgTarget_ordinary_ref {sc : NameScope} {q : Modules.Path} {pt : Point
     {target : FnArgTarget} {r : DeclRef} (h : fnArgTarget sc q pt site = .ok target)
     (hr : target.ordinaryRef = some r) : fnTarget sc q pt site = some r := by
   simp only [fnArgTarget, List.isEmpty_nil, ↓reduceIte, ordinaryFnArgTarget] at h
-  repeat' first | contradiction | (progress dsimp only at h) | split at h
+  repeat' first | contradiction | (split at h <;> dsimp only at h)
   all_goals cases h <;> simp_all [FnArgTarget.ordinaryRef, fnTarget]
 
 /-- An interface application's forwarded list [FN-3]: the binders of the
