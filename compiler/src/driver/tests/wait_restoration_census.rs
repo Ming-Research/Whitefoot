@@ -57,8 +57,14 @@ fn wait_restoration_census() {
     program_inputs(&root.join("tests/programs"), &root.join("tests/programs"), &mut inputs);
     let conformance = root.join("tests/conformance");
     let manifest = fs::read_to_string(conformance.join("manifest.jsonl")).expect("the conformance manifest reads");
-    for line in manifest.lines().filter(|line| !line.trim().is_empty() && !line.starts_with('#')) {
-        let id = json_string(line, "id").expect("the conformance case has an id");
+    for (index, line) in manifest.lines().map(str::trim).enumerate() {
+        if line.is_empty() || line.starts_with('#') { continue }
+        // The adapter distinguishes runnable cases from coverage rows that
+        // cite existing cases and own no input.
+        let Some(id) = json_string(line, "id") else {
+            assert!(line.contains("\"covered_by\":"), "manifest line {} has neither a case id nor a coverage annotation", index + 1);
+            continue;
+        };
         let directory = conformance.join("cases").join(&id);
         let path = if directory.is_dir() { directory.join("modules.wfg") } else { directory.with_extension("wf") };
         assert!(path.is_file(), "missing conformance input {id}");
@@ -92,7 +98,7 @@ fn wait_restoration_census() {
 }
 
 fn row(report: &mut impl Write, kind: &str, input: &Input, verdict: &str, detail: &str) {
-    let detail = detail.replace('\\', "\\\\").replace('\n', "\\n").replace('\r', "\\r");
+    let detail = detail.replace('\\', "\\\\").replace('\n', "\\n").replace('\r', "\\r").replace('\t', "\\t");
     writeln!(report, "{kind}\t{}\t{}\t{verdict}\t{detail}", input.corpus, input.id).expect("a report row writes");
 }
 
