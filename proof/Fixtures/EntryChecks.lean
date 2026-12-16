@@ -199,10 +199,11 @@ private def sameObservations (src : Program) : Bool :=
 -- The body constructs Holder<fn work>. The two calls still have the
 -- same site and their callees have the same outgoing calls and types.
 private def withHolder : Program :=
-  atOneSite [.decl { kind := .struct, name := "Holder", generic := true, site := cat 40 50,
-    header := { generics := [{ name := "action", kind := "fn", fnSig := some unitSig }] } }]
-    [letCall "h" { callW (here "Holder") (cat 205 215) with
-      bare := [[.fnArg (here "work") 0]] } (cat 202 216)]
+  let d : DeclView := {
+    kind := .struct, name := "Holder", generic := true, site := cat 40 50,
+    header := { generics := [{ name := "action", kind := "fn", fnSig := some unitSig }] } }
+  let c := { callW (here "Holder") (cat 205 215) with bare := [[.fnArg (here "work") 0]] }
+  atOneSite [.decl d] [letCall "h" c (cat 202 216)]
 
 #guard cleanModules withHolder
 #guard sameObservations withHolder
