@@ -67,7 +67,7 @@ private theorem signatures (program : ProgramInventory inv) (n : String) (sig : 
   simp only [prelSigs, List.mem_cons, List.not_mem_nil, or_false] at mem
   rcases mem with e | e | e | e | e | e <;> cases e
   all_goals
-    refine ⟨?_, by simp [List.forall_mem_cons] <;> exact signatureU64 _ _⟩
+    refine ⟨?_, by simp <;> exact signatureU64 _ _⟩
     intro x hx
     simp only [List.cons_append, List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at hx
   · rcases hx with rfl | rfl
