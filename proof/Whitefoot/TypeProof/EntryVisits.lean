@@ -33,7 +33,7 @@ private theorem same_iff (a b : Argument) : same a b = true ↔ a = b := by
   cases a <;> cases b <;> simp [same]
   all_goals
     rename_i d xs e ys
-    rw [sameList_iff xs ys]
+    exact fun _ => sameList_iff xs ys
 
 private theorem sameList_iff (xs ys : List Argument) : sameList xs ys = true ↔ xs = ys := by
   cases xs with
