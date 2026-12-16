@@ -5571,23 +5571,28 @@ def selected (w : SValuation) :=
   (headState.targetsOf headState.nodes.length "I r").filter (RefTarget.selected w (evalAll cx w headState))
 
 #guard innerSeed.WellFormed && loop.formedIn innerSeed [edge] && headState.actsFormed body && edge.WellFormed
-#guard [first, later, deepest].all fun w =>
+#guard [first, later, deepest].zipIdx.all fun (w, i) =>
   let v := start w
   let input := SelfSlice.keepInput v
   summaryHolds seed h w a && covers hdr a w && covers innerSeed a v &&
     summaryHolds innerSeed loop v a && covers headState a v &&
+    (selected v).map (·.parentSteps) == [some (List.replicate (i + 1) RangeStep.range)] &&
     rangeAt cx headState input a "nextSlice" "nextSlice len" "xs" [] EqualExtents.refTy part (lit 1) &&
-    covers edge a input
+    covers edge a input && covers headState a (step v)
 
 -- The shallow path must not use an inactive deeper exact position.
 -- At the deepest position the shorter inactive covers must not compete.
+#guard [first, later].all fun w => summaryHolds innerSeed loop (step (start w)) a
+#guard summaryHolds innerSeed loop (step (start deepest)) a
+
 def repeats (w : SValuation) (depth : Nat) : Bool :=
-  let v := start w
+  let next := step (start w)
+  let again := step next
   let anchor := List.replicate (depth + 1) RangeStep.range
-  (selected v).map (·.parentSteps) == [some (List.replicate depth RangeStep.range)] &&
-    [step v, step (step v)].all fun u =>
-      summaryHolds innerSeed loop u a && covers headState a u &&
-        (selected u).map (·.parentSteps) == [some (anchor ++ [.cover])]
+  let expected := [some (anchor ++ [.cover])]
+  (selected next).map (·.parentSteps) == expected &&
+    summaryHolds innerSeed loop again a && covers headState a again &&
+    (selected again).map (·.parentSteps) == expected
 
 #guard repeats first 1
 #guard repeats later 2
