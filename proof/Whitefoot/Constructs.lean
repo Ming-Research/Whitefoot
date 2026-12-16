@@ -217,7 +217,7 @@ def constructTable : List ConstructRow := [
   plainRow "continue_stmt" "" .always [] .continueTarget ["TYPE-6", "OWN-11", "REL-6", "SHARE-3"] "GRAM-13",
   -- spec TABLE.construct 2fd344c066e51b46
   plainRow "atomic_stmt" "" .always [.read] .waitingStep ["SHARE-2", "SHARE-3", "WAIT-1"] "SHARE-2",
-  -- spec TABLE.construct a504ba84ede95f2f
+  -- spec TABLE.construct a1be938cb615c5b0
   plainRow "invariant_stmt" "" .always [] .erased ["REL-6", "DER-1", "PRF-1"] "REL-6",
   -- spec TABLE.construct 356180dc6f2d1859
   plainRow "proof_use" "" .always [] .nextStep ["PRF-1", "PRF-2"] "PRF-1",
