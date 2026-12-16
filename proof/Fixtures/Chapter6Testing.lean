@@ -999,7 +999,7 @@ def heapPath (id : String) (p : Program) (path : List String) : Probe :=
 
 /-- The instances of `main`'s execution closure. -/
 def closureOfMain (p : Program) : List Inst :=
-  (closure fixtureParams (p.typed fixtureParams l3Fixture) (.decl rootMod "main")).map (·.1)
+  (closure fixtureParams probeFuel (p.typed fixtureParams l3Fixture) (.decl rootMod "main")).map (·.1)
 
 -- G1: `boxed`, a function actual's own function argument, is called by
 -- `inner`'s instance, which `outer` calls through its function parameter.
