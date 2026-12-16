@@ -383,6 +383,7 @@ import Whitefoot.TypeProof.WrittenUses
 import Whitefoot.TypeProof.Generated
 import Whitefoot.TypeProof.Calls
 import Whitefoot.TypeProof.ModuleVerdicts
+import Whitefoot.TypeProof.ModuleFields
 import Whitefoot.TypeProof.Finite
 import Whitefoot.TypeProof.Subst
 import Whitefoot.TypeProof.PartTypes
