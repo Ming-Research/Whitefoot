@@ -313,15 +313,15 @@ def IndexUse.project (u : IndexUse) (b : Body String) (st : State secondCaseStat
   guard u.atEntry
   let p ← u.resolved (fun _ _ _ => false)
   guard (u.resolved pr == some p)
-  let (baseTerm, ty) ← placeTerm b st u.base
+  let (baseTerm, ty) ← placeTerm b u.node st u.base
   let base ← MT.ownedTy? ty
-  let offsetTerm ← symTerm b st u.offset
+  let offsetTerm ← symTerm b u.node st u.offset
   let x ← b.syms.lookup u.offset
   let offset ← (st.rootTyOf x).bind MT.ownedTy?
   let site : SubscriptSite :=
     { base, offset, offsetTerm, lenTerm := lenTerm secondCaseStateSetting ty baseTerm, inTarget := u.inTarget }
   guard (u.questions.all fun q =>
-    match q.toObligation b st with
+    match q.toObligation b u.node st with
     | some (.entails [] (.rel g)) => matchesBound site g
     | _ => false)
   return site

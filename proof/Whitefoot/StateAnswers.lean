@@ -21,14 +21,12 @@ obligation holds only where the question does (`QueryAgrees`). A state that
 covers an arrival describes the arrival's frame (`ArrivalAt.models_of_covers`),
 so a sound derivation's yes holds there.
 
-The translation reads only what a body records: the binding a captured
-value is read from (`Body.syms`), a place's root and its subscript steps,
-and the state's names, roots and types. A captured value is the binding's
-value where the node forms the place; a question about a place formed
-earlier, whose binding has been written since, gets the binding's current
-value, which `QueryAgrees` then does not admit. A loop header's identity, a
-captured value no binding gives, a variant and a field step have no
-obligation, so the derivation answers no; `apart` is part L6's `rowApart`.
+The translation reads a captured symbol through its binding only at
+the occurrence forming it in the node's first event. Earlier captures
+need their formation values, which `Body.syms` alone cannot recover.
+Later events need the intervening acts. These cases, header identities,
+symbols without a binding, variants and field steps have no translation.
+Part L6 answers `apart` through `rowApart`.
 -/
 
 namespace Kernel
@@ -105,13 +103,30 @@ end ArrivalAt
 
 variable {σ : StateSetting} {T : Type}
 
-/-- The term of a captured value at a node: the source name the state binds
-to the binding the body reads the value from (`Body.syms`). A captured value
-no binding gives, a literal's or a loop header's identity, has none. -/
-def symTerm (b : Body T) (st : State σ) (i : Sym) : Option Term :=
-  match i with
-  | .at _ => (b.syms.find? (·.1 == i)).bind fun (_, x) => (st.sourceNameOf x).map Term.name
-  | .header .. => none
+/-- The offsets and endpoints evaluated by the written operands [REF-1].
+The substituted writes of a call are effects, so only its arguments and
+an update's target can form fresh captures. A range formation carries
+its two endpoints separately from its base. -/
+def Ev.capturesSymbol (e : Ev T) (i : Sym) : Bool :=
+  let written := match e with
+    | .call f args _ dst tail => Ev.call f args [] dst tail
+    | .update p f args _ => Ev.update p f args []
+    | _ => e
+  (written.places.any fun p => p.steps.any fun s => s.syms.contains i) ||
+    match e with
+    | .formRange _ _ lo hi => i == lo || i == hi
+    | _ => false
+
+/-- A node's entering state can name the binding read by a formation at
+its first event. A retained reference keeps its old symbol even after
+that binding is written [REF-1, OWN-7]. -/
+def symTerm (b : Body T) (j : Nat) (st : State σ) (i : Sym) : Option Term := do
+  let .at _ := i | none
+  let node ← b.nodes[j]?
+  let e ← node.evs.head?
+  guard (e.capturesSymbol i)
+  let x ← b.syms.lookup i
+  return .name (← st.sourceNameOf x)
 
 /-- The term of a resolved place's root at a state, with its type: a
 binding's source name, and a reference parameter's referent, read through
@@ -132,28 +147,28 @@ def rootTerm (st : State σ) : SRoot → Option (Term × σ.Ty)
 
 /-- Each subscript below a base selects its element at the captured offset
 [OP-4]. A descriptor step names the type's measure [WIN-1, TYPE-12]. -/
-def stepsTerm (b : Body T) (st : State σ) : Term × σ.Ty → List (StepR T) → Option (Term × σ.Ty)
+def stepsTerm (b : Body T) (j : Nat) (st : State σ) : Term × σ.Ty → List (StepR T) → Option (Term × σ.Ty)
   | acc, [] => some acc
   | (t, ty), .index _ i :: rest =>
-    match symTerm b st i, σ.element ty with
-    | some it, some ety => stepsTerm b st (Term.index t it, ety) rest
+    match symTerm b j st i, σ.element ty with
+    | some it, some ety => stepsTerm b j st (Term.index t it, ety) rest
     | _, _ => none
   | (t, ty), .measure k :: rest =>
     let m := if k == Layout.len then "len" else if k == Layout.cap then "cap" else "head"
-    if k ≤ Layout.head && σ.hasMeasure ty m then stepsTerm b st (.measure t m, σ.int 64 false) rest
+    if k ≤ Layout.head && σ.hasMeasure ty m then stepsTerm b j st (.measure t m, σ.int 64 false) rest
     else none
   | _, _ :: _ => none
 
 /-- The term of a place at a state, with its type. In addition to resolved
 paths, `boundedIn` asks about the written place including its initial
 referent step [REF-1, OP-4]. -/
-def placeTerm (b : Body T) (st : State σ) (p : RPlace T) : Option (Term × σ.Ty) :=
+def placeTerm (b : Body T) (j : Nat) (st : State σ) (p : RPlace T) : Option (Term × σ.Ty) :=
   (rootTerm st p.root).bind fun (t, ty) =>
     match p.root, p.steps with
     | .binding x, .deref :: rest =>
-      if b.isRef x then (σ.referent ty).bind fun rt => stepsTerm b st (.deref t, rt) rest
+      if b.isRef x then (σ.referent ty).bind fun rt => stepsTerm b j st (.deref t, rt) rest
       else none
-    | _, _ => stepsTerm b st (t, ty) p.steps
+    | _, _ => stepsTerm b j st (t, ty) p.steps
 
 /-- The name `fixedLen` reads a type's `len` under, which no source name
 spells. -/
@@ -194,12 +209,12 @@ the type's Measures cell makes `len` a literal. `fixedLen` passes a fresh term
 for the result, with no sample `Owned` value. Otherwise the comparison reads
 the measure of the actual base. A variant question and `apart` have no
 obligation here. Part L6's `rowApart` answers the latter. -/
-def Query.toObligation (b : Body T) (st : State σ) : Query T → Option Obligation
-  | .ne x y => cmpObligation .ne (symTerm b st x) (symTerm b st y)
-  | .lt x y => cmpObligation .lt (symTerm b st x) (symTerm b st y)
-  | .le x y => cmpObligation .le (symTerm b st x) (symTerm b st y)
-  | .ltLen i p => lenObligation σ .lt (symTerm b st i) (placeTerm b st p)
-  | .leLen i p => lenObligation σ .le (symTerm b st i) (placeTerm b st p)
+def Query.toObligation (b : Body T) (j : Nat) (st : State σ) : Query T → Option Obligation
+  | .ne x y => cmpObligation .ne (symTerm b j st x) (symTerm b j st y)
+  | .lt x y => cmpObligation .lt (symTerm b j st x) (symTerm b j st y)
+  | .le x y => cmpObligation .le (symTerm b j st x) (symTerm b j st y)
+  | .ltLen i p => lenObligation σ .lt (symTerm b j st i) (placeTerm b j st p)
+  | .leLen i p => lenObligation σ .le (symTerm b j st i) (placeTerm b j st p)
   | .variant .. => none
   | .apart .. => none
 
@@ -213,7 +228,7 @@ def prOfStates (derives : State σ → Obligation → Bool) (prog : Program T)
     (stAt : Nat → Nat → Option (State σ)) (fn j : Nat) (q : Query T) : Bool :=
   match stAt fn j, prog[fn]? with
   | some st, some b =>
-    match q.toObligation b st with
+    match q.toObligation b j st with
     | some o => derives st o
     | none => false
   | _, _ => false
@@ -286,7 +301,7 @@ def LocalDerivationSound {C P : Type} [Code C P] [BEq P] (r : ArrivalReading σ 
     (prog : Program T) (pr : Nat → Nat → Query T → Bool) (derives : State σ → Obligation → Bool) : Prop :=
   AtRunningArrivals r c env nodeOf stAt fun _ _ fn j st a =>
     ∀ (b : Body T) (q : Query T) (o : Obligation),
-      prog[fn]? = some b → pr fn j q = true → q.toObligation b st = some o →
+      prog[fn]? = some b → pr fn j q = true → q.toObligation b j st = some o →
       derives st o = true → Models σ st (a.frameOf st) →
         ObligationHolds σ.toRelSetting (a.frameOf st) o
 
@@ -298,7 +313,7 @@ def QueryAgrees {C P : Type} [Code C P] [BEq P] [DecidableEq T] (r : ArrivalRead
     (val : Machine P → Frame P → Valuation) : Prop :=
   AtRunningArrivals r c env nodeOf stAt fun m f fn j st a =>
     ∀ (b : Body T) (q : Query T) (o : Obligation),
-      prog[fn]? = some b → pr fn j q = true → q.toObligation b st = some o →
+      prog[fn]? = some b → pr fn j q = true → q.toObligation b j st = some o →
       ObligationHolds σ.toRelSetting (a.frameOf st) o → q.holds tc (val m f) m.store f.act = true
 
 /-- Every affirmative answer of `pr` must come from the translated state
@@ -329,10 +344,10 @@ def Obligation.decideIn (σ : RelSetting) (f : RelFrame σ) : Obligation → Boo
 listed question exists and holds in the arrival's frame exactly where the
 question holds in the store: both directions of `QueryAgrees`'s
 implication, for one frame, decided. -/
-def queryAgreesAt [DecidableEq T] (tc : TypeCells T) (b : Body T) (st : State σ) (a : ArrivalAt σ)
+def queryAgreesAt [DecidableEq T] (tc : TypeCells T) (b : Body T) (j : Nat) (st : State σ) (a : ArrivalAt σ)
     (val : Valuation) (store : Store) (act : ActId) (qs : List (Query T)) : Bool :=
   qs.all fun q =>
-    match q.toObligation b st with
+    match q.toObligation b j st with
     | some o => o.decideIn σ.toRelSetting (a.frameOf st) == q.holds tc val store act
     | none => false
 

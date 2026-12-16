@@ -327,7 +327,7 @@ def mismatches (facts : List (Nat × Query String)) : List (Pt × Query String) 
   | some st, some b =>
     u.questions.length == 2 && u.questions.all fun q =>
       secondCasePr u.fn u.node q &&
-      match q.toObligation b st with
+      match q.toObligation b u.node st with
       | some (.entails [] (.rel (.cmp .lt (.name "i") (.lit 64 false 4)))) => true
       | _ => false
   | _, _ => false
@@ -435,10 +435,10 @@ def answersHold (u : IndexUse) (b : Body String) (st : State secondCaseStateSett
   u.questions.length == 2 &&
     (u.questions.all fun q =>
       secondCasePr u.fn u.node q &&
-      match q.toObligation b st with
+      match q.toObligation b u.node st with
       | some o => o.decideIn secondCaseRelSetting (a.frameOf st)
       | none => false) &&
-    queryAgreesAt secondCaseCells b st a val a.store act u.questions
+    queryAgreesAt secondCaseCells b u.node st a val a.store act u.questions
 
 /-- Read the actual captured offset before testing both translations. -/
 def checksAt (u : IndexUse) (v : Visit) (st : State secondCaseStateSetting) (i : Nat) : Bool := Id.run do
@@ -468,7 +468,7 @@ def missingOffset : Option (Bool × Bool) := do
   let a := v.arrival
   let missing := { a with place := fun r => if r == x then none else a.place r }
   let val : Valuation := fun _ => 4
-  return (queryAgreesAt secondCaseCells b st missing val a.store v.frame.act u.questions,
+  return (queryAgreesAt secondCaseCells b u.node st missing val a.store v.frame.act u.questions,
           answersHold u b st missing v.frame.act val)
 
 #guard visitsAgree
