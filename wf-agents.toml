@@ -67,7 +67,7 @@ expected = ["tests/conformance/manifest.jsonl"]
 # The workflows the engine runs by hand on main's file, giving the commit to
 # run on and a value only its request knows. Each reports what became of every
 # test, and of every job that runs no test, as JUnit XML in the artifact
-# `test-results` (.github/junit.py).
+# `test-results`.
 [ci.fast]
 # Builds the compiler's test binaries and runs only the tests it is given by
 # name; runs the gate's groups `static` and `runtime` and the Lean models'
