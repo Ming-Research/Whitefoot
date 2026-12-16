@@ -1,0 +1,106 @@
+name: W1444 regression controls
+
+on:
+  push:
+    branches: ['wf-try/**']
+
+permissions:
+  contents: read
+
+jobs:
+  negative-controls:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch locked compiler dependencies
+        run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: Prepare independent negative controls
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          def change(file, before, after):
+              path = Path(file)
+              source = path.read_text()
+              if source.count(before) != 1:
+                  raise SystemExit(f'{path}: missing or ambiguous mutation site {before!r}')
+              path.write_text(source.replace(before, after))
+
+          relation = 'compiler/src/driver/tests/relation_formation.rs'
+          change(relation,
+                 'let normalized = at_one_version(formed);',
+                 '''let normalized = if std::env::var_os("WF1444_UNEQUAL").is_some() {
+                         let here = normalize_original(here);
+                         if here == Formed::Plain(Relation::False) {
+                             Formed::Plain(Relation::True)
+                         } else {
+                             Formed::Plain(Relation::False)
+                         }
+                     } else {
+                         at_one_version(formed)
+                     };''')
+          repairs = 'compiler/src/driver/pinned_repairs/harness.rs'
+          change(repairs,
+                 'crate::in_parallel(pairs, |pair| guarded(pair.name, || check(pair)))',
+                 '''crate::in_parallel(pairs, |pair| {
+                     if std::env::var_os("WF1444_NO_REPAIR_GUARD").is_some() {
+                         check(pair)
+                     } else {
+                         guarded(pair.name, || check(pair))
+                     }
+                 })''')
+          backend = 'compiler/src/backend/tests.rs'
+          change(backend,
+                 'let slot = Arc::clone(',
+                 '''if std::env::var_os("WF1444_NO_SCRIPT_OBJECT_REUSE").is_some() {
+                     return compile().into();
+                 }
+                 let slot = Arc::clone(''')
+          cache = 'compiler/src/driver/cache.rs'
+          change(cache,
+                 '        self.predecessor.wait();\n        ProofReceipts::load(self.cache, key)',
+                 '''        if std::env::var_os("WF1444_UNORDERED_RECEIPT_LOAD").is_none() {
+                     self.predecessor.wait();
+                 }
+                 ProofReceipts::load(self.cache, key)''')
+          change(cache,
+                 '        self.complete\n            .set(())',
+                 '''        if std::thread::panicking() && std::env::var_os("WF1444_NO_UNWIND_SIGNAL").is_some() {
+                     return;
+                 }
+                 self.complete
+                     .set(())''')
+          change(cache,
+                 '        check_with_proof_receipts(std::slice::from_ref(input), limits, &receipts)',
+                 '''        if inputs.len() > 1
+                     && std::ptr::eq(&slots[1], completion.last().expect("final receipt turn"))
+                     && std::env::var_os("WF1444_RECEIPT_PANIC").is_some()
+                 {
+                     panic!("panic injected in final receipt input");
+                 }
+                 check_with_proof_receipts(std::slice::from_ref(input), limits, &receipts)''')
+          PY
+      - name: Check that each deliberate defect fails
+        run: |
+          set -euo pipefail
+          check_failure() {
+            local variable=$1 test=$2 cause=$3 status=0
+            local log="$RUNNER_TEMP/$variable.log"
+            perl .github/run-check.pl --row compiler/test-unit-shard "$variable" \
+              env "$variable=1" cargo test --manifest-path compiler/Cargo.toml \
+              --profile gate --locked --offline --lib "$test" -- --exact \
+              > "$log" 2>&1 || status=$?
+            tail -30 "$log"
+            test "$status" = 101
+            grep -Fx "test $test ... FAILED" "$log"
+            grep -F "$cause" "$log"
+          }
+          perl .github/run-check.pl compiler/test-build-unit cargo test \
+            --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib --no-run
+          check_failure WF1444_UNEQUAL driver::tests::relation_formation::one_relation_forms_alike_at_every_site 'against Ok('
+          check_failure WF1444_NO_REPAIR_GUARD driver::pinned_repairs::harness::module_pair_checks_report_failures_and_keep_later_results 'pair fixture panic'
+          check_failure WF1444_NO_SCRIPT_OBJECT_REUSE backend::tests::scripted_runtime_objects_share_only_successful_identical_compiles 'identical requests share the object'
+          check_failure WF1444_UNORDERED_RECEIPT_LOAD driver::cache::ordered_receipt_tests::a_receipt_reader_waits_for_its_predecessor 'right: Err(Timeout)'
+          check_failure WF1444_NO_UNWIND_SIGNAL driver::cache::ordered_receipt_tests::an_unwinding_receipt_input_releases_its_successor_in_order 'unwind completed the turn'
+          check_failure WF1444_RECEIPT_PANIC driver::tests::receipts::ordered_receipt_batch_matches_a_serial_writable_walk 'panic injected in final receipt input'
