@@ -1,0 +1,204 @@
+name: Validate sanitizer execution
+on:
+  push:
+    branches: ['wf-try/**']
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  # A fresh checkout gains nothing from incremental state (compiler/Cargo.toml).
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  sanitized:
+    name: ${{ matrix.sanitizer }} ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        sanitizer: [asan, tsan]
+        part: [conformance 1/3, conformance 2/3, conformance 3/3, programs]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Set the scratch root
+        run: |
+          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
+          echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/time-budget-overruns.txt" >> "$GITHUB_ENV"
+
+      # The LLVM major the gate pins, as /usr/bin/clang, ld.lld and
+      # llvm-symbolizer, with the sanitizer runtimes: the host toolchain
+      # script's sanitizers mode installs clang, lld, llvm and the runtimes
+      # without recommended packages, so no lldb or clangd
+      # (.github/host-toolchain.sh holds the command and its check).
+      - name: Start the host toolchain installation
+        run: |
+          sh .github/host-toolchain.sh start sanitizers
+          rustup show active-toolchain
+          cargo --version
+          nproc
+          grep -m 1 'model name' /proc/cpuinfo
+
+      - name: Fetch locked compiler dependencies
+        run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+
+      - name: Instrument conformance child launches
+        if: startsWith(matrix.part, 'conformance')
+        run: |
+          echo "WF1073_TRACE=$RUNNER_TEMP/wf1073-launches.tsv" >> "$GITHUB_ENV"
+          python3 - <<'PYTHON'
+          from pathlib import Path
+
+          adapter = Path("compiler/tests/conformance/adapter.rs")
+          text = adapter.read_text()
+          for module, mode in (("module", "ordinary"), ("module", "parallel")):
+              invocation = "execute(&sanitized(" + module + "), case.arrange.as_ref())"
+              assert text.count(invocation) == 2 - (mode == "parallel")
+              text = text.replace(
+                  invocation,
+                  f'execute_observed(&sanitized({module}), case.arrange.as_ref(), Some((&case.id, "{mode}")))',
+                  1,
+              )
+          signature = "fn execute(module: &str, arrange: Option<&Arrangement>) -> Verdict {"
+          assert text.count(signature) == 1
+          text = text.replace(signature, signature + """
+              execute_observed(module, arrange, None)
+          }
+
+          fn execute_observed(module: &str, arrange: Option<&Arrangement>, trace: Option<(&str, &str)>) -> Verdict {
+          """)
+          spawn = '    let mut child = ProgramChild::spawn(&mut command).expect("run conformance case executable");'
+          assert text.count(spawn) == 1
+          adapter.write_text(text.replace(spawn, spawn + """
+              if let Some((id, mode)) = trace {
+                  let trace = std::env::var_os("WF1073_TRACE").expect("case trace path");
+                  let mut trace = std::fs::OpenOptions::new().create(true).append(true).open(trace).expect("open case trace");
+                  trace.write_all(format!("{id}\t{mode}\n").as_bytes()).expect("record child launch");
+              }
+          """))
+          PYTHON
+
+      - name: Build the corpus test executable
+        working-directory: compiler
+        shell: bash
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 1500
+        run: |
+          began=$SECONDS
+          perl ../.github/run-check.pl compiler/test-build-sanitized-corpus \
+            cargo test --profile gate --test corpus --locked --offline --no-run
+          remaining=$((WHITEFOOT_CHECK_TIMEOUT - (SECONDS - began)))
+          echo "WHITEFOOT_CHECK_TIMEOUT=$remaining" >> "$GITHUB_ENV"
+
+      - name: Wait for and check the host toolchain
+        run: sh .github/host-toolchain.sh wait sanitizers
+
+      # As in gate.yml: cases that prove programs die must not each wait for
+      # systemd-coredump.
+      - name: Decline core dumps
+        run: |
+          sudo sysctl -w kernel.core_pattern=core
+          cat /proc/sys/kernel/core_pattern
+
+      - name: Sanitized corpus
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          case "$PART" in
+            conformance\ *)
+              export WHITEFOOT_CONFORMANCE_SHARD="${PART#conformance }"
+              filter=the_corpus_reaches_its_declared_verdict
+              stage=conformance
+              ;;
+            programs)
+              # Every test of the target but the conformance walk, which the
+              # shards above run, and the tests that only check source and
+              # build no program, which the gate's corpus parts run and a
+              # sanitizer has nothing to report on.
+              filter="--skip the_corpus_reaches_its_declared_verdict"
+              for source_only in conformance::adapter::ledger:: a_shared_proof_receipt_cache_reaches \
+                  canonical_corpus:: checker_work:: receipt_coverage::; do
+                filter="$filter --skip $source_only"
+              done
+              stage=programs
+              ;;
+          esac
+          set -o pipefail
+          make -C compiler test-corpus-${{ matrix.sanitizer }} \
+            SANITIZER_FILTER="$filter" SANITIZER_STAGE="$stage" | tee "$RUNNER_TEMP/wf1073-libtest.txt"
+
+      # run-check.pl appended every stage over its budget in
+      # .github/time-budgets.txt, or without one, to this record; the stages
+      # themselves kept their own statuses.
+      - name: Hold every stage to its time budget
+        if: always()
+        run: perl .github/run-check.pl --budget-verdict "$WHITEFOOT_TIME_BUDGET_RECORD"
+
+      - name: Check every conformance child launch and its mode
+        if: startsWith(matrix.part, 'conformance')
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          python3 - <<'PYTHON'
+          from collections import Counter
+          from pathlib import Path
+          import json
+          import os
+
+          index, count = map(int, os.environ["PART"].split()[1].split("/"))
+          manifest = Path("tests/conformance/manifest.jsonl")
+          records = [json.loads(line) for line in manifest.read_text().splitlines()
+                     if line.strip() and not line.lstrip().startswith("#")]
+          cases = [record for record in records if "id" in record]
+          expected = Counter((case["id"], mode) for case in cases[index - 1::count]
+                             if case["expect"]["kind"] == "run" for mode in ("ordinary", "parallel"))
+          launches = Path(os.environ["WF1073_TRACE"]).read_text().splitlines()
+          actual = Counter(tuple(line.split("\t")) for line in launches)
+
+          def compare(observed):
+              missing = expected - observed
+              extra = observed - expected
+              if missing or extra:
+                  raise ValueError(f"missing {dict(missing)}, extra {dict(extra)}")
+
+          compare(actual)
+          print(f"Observed {actual.total()} launches for {len(expected) // 2} manifest cases in both modes")
+          first_launch = next(iter(actual))
+          actual[first_launch] -= 1
+          try:
+              compare(actual)
+          except ValueError as wrong:
+              print(f"Omitted-execution control failed as required: {wrong}")
+          else:
+              raise AssertionError("an omitted execution passed")
+          PYTHON
+
+      - name: Verify the programs test selection
+        if: matrix.part == 'programs'
+        run: |
+          make -C compiler test-corpus-${{ matrix.sanitizer }} \
+            SANITIZER_FILTER=--list SANITIZER_STAGE=programs > "$RUNNER_TEMP/wf1073-program-list.txt"
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          import os
+          import re
+
+          root = Path(os.environ["RUNNER_TEMP"])
+          listing = (root / "wf1073-program-list.txt").read_text()
+          checked = (root / "wf1073-libtest.txt").read_text()
+          excluded = (
+              "the_corpus_reaches_its_declared_verdict", "conformance::adapter::ledger::",
+              "a_shared_proof_receipt_cache_reaches", "canonical_corpus::", "checker_work::",
+              "receipt_coverage::",
+          )
+          expected = sorted(name for name in re.findall(r"^(\S+): test$", listing, re.M)
+                            if not any(part in name for part in excluded))
+          actual = sorted(re.findall(r"^test (\S+) \.\.\. ok$", checked, re.M))
+          assert expected and expected == actual, (sorted(set(expected) - set(actual)), sorted(set(actual) - set(expected)))
+          print(f"All {len(actual)} selected corpus program tests passed")
+          PYTHON
