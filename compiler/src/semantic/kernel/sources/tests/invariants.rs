@@ -506,6 +506,27 @@ fn a_formation_and_an_exit_owe_the_carried_set_and_a_call_gives_it() {
     assert!(facts.contains(&at_most(field, 9)), "the result's invariant after the call: {facts:?}");
 }
 
+/// [INV-2, WAIT-3] The result's carried invariant belongs to its delivery.
+#[test]
+fn a_spawn_delivers_the_carried_set_at_its_await() {
+    let items = format!("{LEAVES}{}", FRESH
+        .replace("pure contract", "pure waits contract")
+        .replace("let got = fresh(seed: seed);", "let got = spawn fresh(seed: seed);\n  let other = seed;"));
+    let forms = forms_of(&items, &["user"]);
+    let form = kept(&forms, "user");
+    let mut state = form.state().unwrap();
+    form.sources(&mut state, &mut super::spawn::Relations).unwrap();
+    let (at, result) = instructions(&form.form).into_iter().find_map(|(point, instruction)| match instruction {
+        IrInstruction::Analysis(IrAnalysisInstruction::ContextAwait { result, .. }) => Some((point, *result)),
+        _ => None,
+    }).expect("delivery");
+    let result = state.class(result).unwrap();
+    let field = state.sub(result, vec![Step::Field(0)]).unwrap();
+    let fact = at_most(field, 9);
+    assert!(!state.facts(at).unwrap().contains(&fact));
+    assert!(state.facts(next(at)).unwrap().contains(&fact));
+}
+
 /// [REL-3, CALL-6] a callee whose definition the build supplies owes its
 /// parameters' carried invariants, the window's elements' as a clause, and
 /// gives no carried postcondition: neither the written window's elements'

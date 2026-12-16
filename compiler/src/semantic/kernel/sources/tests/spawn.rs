@@ -11,7 +11,7 @@ use crate::semantic::kernel::state::StateFailure;
 
 /// These starters owe relations over integer values. Fail if a case
 /// requires a judgment outside that fragment.
-struct Relations;
+pub(super) struct Relations;
 
 impl Derivation for Relations {
     fn interval(
@@ -203,7 +203,7 @@ fn the_start_owes_its_own_requirement() {
     let case = "neg-spawn-requires-at-start";
     let answer = starter(case, &source(case), RecordKind::CallRequirement);
     assert!(matches!(answer.outcome, Outcome::Open { .. }), "{answer:?}");
-    assert_eq!(answer.payload.unwrap().construct, "gate(x: a)");
+    assert_eq!(answer.payload.unwrap().construct, "spawn gate(x: a)");
 }
 
 #[test]
@@ -320,4 +320,24 @@ fn the_join_delivers_range_roots_and_routed_facts() {
         }
         assert_eq!(delivered.len(), if case == "pos-two-range-headers-at-join" { 2 } else { 1 }, "{case}");
     }
+}
+
+#[test]
+fn an_await_must_name_its_own_bound_start() {
+    use crate::ir::{IrAnalysisInstruction as A, validate::validate_function};
+    let forms = forms_from_source(source("pos-separate-launch-guarantees").as_bytes(), &["start"]);
+    let form = &kept(&forms, "start").form;
+    assert_eq!(validate_function(form), Ok(()));
+    let mut broken = form.clone();
+    let mut first = None;
+    for instruction in broken.blocks.iter_mut().flat_map(|block| &mut block.instructions) {
+        if let IrInstruction::Analysis(A::ContextAwait { start, .. }) = instruction {
+            if let Some(other) = first {
+                *start = other;
+            } else {
+                first = Some(*start);
+            }
+        }
+    }
+    assert!(validate_function(&broken).is_err(), "two deliveries of the first start");
 }
