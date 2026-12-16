@@ -1803,7 +1803,7 @@ over programs, entries and fuel, as `EntryChecksExact` requires.
 | --- | --- |
 | 2. Const arguments | `CheckedConsts` for each reachable function scope and every requested nominal, including interface forwarding. |
 | 3. Function instances | Readback and equality with the template questions at each reachable key, including the case with no available scope. Together with part 2 this gives `CheckedAt` before scheduling. |
-| 4. Expansion | The ordered list returned by the full argument reader agrees in both directions with `Expands`. |
+| 4. Expansion (#1344) | `FullArguments.lean` proves `fullArgumentsRead`. The returned list agrees in both directions with `Expands`. |
 | 5. Request sources | Using that reader, enumerate call edges, direct requests and one field step with exact membership, preserving the witnesses when entries are cleared and the program restored. |
 | 6. Closure rows | Recover reachable full instances along the recorded parent edges. One faithful view must relate the whole list to its keys. |
 | 7. Erased keys | Given genuine requests, direct keys from the recovered rows and field closure from retained representatives cover all erased `Needed` keys. Requests with equal erased keys give equal template faults. |
@@ -1851,22 +1851,33 @@ Finiteness enters only the eventual completion clause. In particular,
 module from the dependency clause of `FiniteInstances`. Coverage of
 an already completed walk cannot assume that premise.
 
+**Full argument reading (#1344).** `FullArguments.read` takes the nominal
+identity from elaboration and reads the children from the original tokens.
+The two applications in `NestedActual` in `Fixtures/TypeInterface.lean`
+have the same type projection and select different function parameters.
+Token partition bounds local descent. Each binding starts a fresh local
+descent in its own record, once for the application and once for the
+entries in member order.
+
+Within a read, a declaration can be discovered once and completed once.
+The table shares its complete result at all uses. The bound counts every
+stored declaration under the bundle identity and every split of its file
+directory into package and module path. This covers even a scope outside
+a verified module graph. Only requested bindings enter the table.
+
+At a blocked root every pending declaration has been tried without
+progress. Induction on `Expands` shows that a derivable list then returns
+its arguments or needs an undiscovered declaration. A pending binding
+with a derivation would either discover such a dependency or complete,
+and a blocked root itself discovers nothing. Thus every derivable root
+returns. The [uniqueness proof](#written-uses-1275) identifies its exact
+ordered result. The public reader's `none` rules out a derivation.
+
 **Proposed schedule and proof for the later parts.**
 
-1. Recover full ordered arguments at the written uses. The `XArg.ty`
-   of `expandArgs` has already lost function arguments inside a type.
-   An inverse on the closure keys would lose the same information.
-   Use the heads of `Expands`, the existing lookup and elaboration
-   operations and the written child lists. The [uniqueness proof](#written-uses-1275)
-   identifies the result of any two successful derivations. The reader
-   still needs to produce a result whenever a derivation exists.
-   Prove exact membership for calls, written uses, inferred items
-   and field steps. The finite
-   covers of piece 13 only prove existence. For a binding, its own
-   scope fixes the result independently of the caller. Share that
-   result and justify the depth bound by distinct binding declarations
-   along a dependency chain. A failed derivation and an unfinished
-   walk have different meanings.
+1. Use the full reader to prove exact membership for calls, written
+   uses, inferred items and field steps. The finite covers of piece 13
+   only prove existence.
 2. Lift the closure rows from the root along earlier parents. Match a
    full child of the parent against the recorded function key. Use the
    one view in `Recovers` to apply `ClosureKeys` to all rows together.

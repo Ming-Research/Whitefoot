@@ -161,11 +161,12 @@ def advance (sc : NameScope) (t : Table) (root : Answer) : Option Table :=
   | .need k => (discover t k).orElse fun _ => t.known.findSome? (attempt sc t)
   | _ => none
 
-def settle (sc : NameScope) (root : Table → Answer) : Nat → Table → Table
-  | 0, t => t
+def settle (sc : NameScope) (root : Table → Answer) : Nat → Table → Answer × Table
+  | 0, t => (root t, t)
   | n + 1, t =>
-    match advance sc t (root t) with
-    | none => t
+    let a := root t
+    match advance sc t a with
+    | none => (a, t)
     | some t' => settle sc root n t'
 
 /-- A record belongs either to the bundle or to a module whose package
@@ -175,8 +176,10 @@ def bound (p : Modules.Program) : Nat :=
 
 def run (sc : NameScope) (pt : Point) (s : Site) (ws : List TyW) : Answer × Table :=
   let root := fun t => readList t sc pt s ws
-  let t := settle sc root (2 * bound sc.p) {}
-  (root t, t)
+  let a := root {}
+  match advance sc {} a with
+  | none => (a, {})
+  | some t => settle sc root (2 * bound sc.p - 1) t
 
 def read : FullReader := fun sc pt s ws =>
   match (run sc pt s ws).1 with
@@ -246,8 +249,8 @@ private theorem stored {rs : List (FileId × Modules.RecordView)} {f : FileId}
     · subst g
       simp at h
       simp [h]
-    · have ne := Ne.symm eq
-      exact List.mem_cons_of_mem _ (ih (by simpa [List.lookup, eq, ne] using h))
+    · have ne : (f == g) = false := by simp [eq]
+      exact List.mem_cons_of_mem _ (ih (by simpa only [List.lookup, ne] using h))
 
 private theorem source_key (h : scopeOf sc r b = some src) :
     src.d = b ∧ (key src).scope sc = src ∧ key src ∈ keys sc.p := by
@@ -259,18 +262,21 @@ private theorem source_key (h : scopeOf sc r b = some src) :
     unfold declSource at found
     obtain ⟨g, hg, eq⟩ := Option.map_eq_some_iff.mp found
     cases eq
-    obtain ⟨d, hd, same⟩ := List.any_eq_true.mp (List.find?_some hg)
-    have he : d = b := of_decide_eq_true (Bool.and_eq_true.mp same).2
+    have mem := List.find?_some hg
+    obtain ⟨d, hd, same⟩ := List.any_eq_true.mp mem
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at same
+    have he : d = b := same.2
     subst d
     unfold Modules.Program.view at hd
-    cases hv : sc.p.records.lookup g with
+    cases hv : sc.p.records.lookup f with
     | none =>
       rw [hv] at hd
       exact (List.not_mem_nil hd).elim
     | some v =>
       rw [hv] at hd
-      exact List.mem_flatMap.mpr ⟨(g, v), stored hv,
-        List.mem_flatMap.mpr ⟨n, home (List.mem_of_find?_eq_some hg), List.mem_map.mpr ⟨b, hd, rfl⟩⟩⟩
+      unfold keys
+      exact List.mem_flatMap.mpr ⟨(f, v), stored hv,
+        List.mem_flatMap.mpr ⟨m, home (List.mem_of_find?_eq_some hg), List.mem_map.mpr ⟨b, hd, rfl⟩⟩⟩
 
 /-! ## The evidence stored for a completed declaration -/
 
@@ -333,7 +339,7 @@ private theorem many_valid {one : TyW → Answer}
 private theorem atom_sound {ty : Ty} {a : Argument} (h : atomOf ty = some a) :
     (∀ d ts cs, ty ≠ .named d ts cs) ∧ typePart a = some ty := by
   cases ty <;> simp [atomOf] at h
-  all_goals subst a; exact ⟨by intros; contradiction, rfl⟩
+  all_goals subst a; exact ⟨by simp, rfl⟩
 
 private theorem typed_valid {w : TyW} {children : List TyW → Answer}
     (hc : ∀ vs, Valid sc (Expands sc pt s vs) (children vs))
@@ -420,8 +426,8 @@ private theorem decode_valid {children : List TyW → Answer}
         split
         next a ha => exact Expands.const _ _ _ _ _ ha
         · trivial
-      | cons => exact typed_valid hc (by intros; contradiction)
-    | _ => exact typed_valid hc (by intros; contradiction)
+      | cons => exact typed_valid hc (by intro _ _ _ e; cases e)
+    | _ => exact typed_valid hc (by intro _ _ _ e; cases e)
 
 private theorem read_valid (ok : Sound sc t) (pt : Point) (s : Site) (ws : List TyW) :
     Valid sc (Expands sc pt s ws) (readList t sc pt s ws) := by
@@ -561,15 +567,17 @@ private theorem advance_progress {a : Answer} {P : List Argument → Prop}
         (by simpa [advance, hd] using step)
       exact attempt_progress h hi e
 
+private def Settled (sc : NameScope) (root : Table → Answer) (out : Answer × Table) : Prop :=
+  out.1 = root out.2 ∧ Sound sc out.2 ∧ advance sc out.2 out.1 = none
+
 private theorem settled {root : Table → Answer} {P : List Argument → Prop}
     (valid : ∀ v, Sound sc v → Valid sc P (root v))
     (n : Nat) (h : Inv sc t) (enough : 2 * bound sc.p ≤ score t + n) :
-    let v := settle sc root n t
-    Inv sc v ∧ advance sc v (root v) = none := by
+    Settled sc root (settle sc root n t) := by
   induction n generalizing t with
   | zero =>
-    refine ⟨h, ?_⟩
-    rw [settle]
+    refine ⟨rfl, h.sound, ?_⟩
+    change advance sc t (root t) = none
     cases he : advance sc t (root t) with
     | none => rfl
     | some u =>
@@ -579,20 +587,23 @@ private theorem settled {root : Table → Answer} {P : List Argument → Prop}
   | succ n ih =>
     simp only [settle]
     cases he : advance sc t (root t) with
-    | none => exact ⟨h, he⟩
+    | none => exact ⟨rfl, h.sound, he⟩
     | some u =>
       obtain ⟨ok, lt⟩ := advance_progress h (valid t h.sound) he
       exact ih ok (by omega)
 
 private theorem run_stable (sc : NameScope) (pt : Point) (s : Site) (ws : List TyW) :
-    let t := (run sc pt s ws).2
-    Sound sc t ∧ advance sc t (readList t sc pt s ws) = none := by
+    Settled sc (fun v => readList v sc pt s ws) (run sc pt s ws) := by
   let root := fun v => readList v sc pt s ws
   have start : Inv sc {} :=
     ⟨by intro k zs h; contradiction, by simp, by simp, by simp, by simp⟩
-  have final := settled (root := root) (fun _ h => read_valid h pt s ws) (2 * bound sc.p)
-    start (by simp [score])
-  exact ⟨final.1.sound, final.2⟩
+  unfold run
+  dsimp only
+  cases he : advance sc {} (readList {} sc pt s ws) with
+  | none => exact ⟨rfl, start.sound, he⟩
+  | some u =>
+    obtain ⟨inv, lt⟩ := advance_progress start (read_valid start.sound pt s ws) he
+    exact settled (root := root) (fun _ h => read_valid h pt s ws) _ inv (by omega)
 
 /-! ## A derivable list returns, or its first blocker is new
 
@@ -648,8 +659,9 @@ private theorem decode_atom {w : TyW} {ty : Ty} {a : Argument}
     | _ => exact eq
 
 private theorem new_key {j : Key} (h : discover t j = none) : j ∈ t.known := by
-  by_contra miss
-  simp [discover, miss] at h
+  by_cases mem : j ∈ t.known
+  · exact mem
+  · simp [discover, mem] at h
 
 private theorem pending {target : Modules.Path} {dst : NameScope}
     (ha : src.d.bindsTo = some (target, ws)) (ht : BindingTarget src target dst)
@@ -664,9 +676,9 @@ private theorem pending {target : Modules.Path} {dst : NameScope}
   have inner : Still src t := by
     have h : Still ((key src).scope sc) t := still
     rwa [eq] at h
-  simp only [attempt, miss, eq, body, ha, destination_iff.mpr ht, if_pos hm] at no
+  simp only [attempt, miss, eq, body, ha, destination_iff.mpr ht, ite_eq_left hm] at no
   rcases hx with ex | ⟨j, ex, fresh⟩
-  · simp only [ex, Answer.thenRead, if_pos hk] at no
+  · simp only [ex, Answer.thenRead, ite_eq_left hk] at no
     rcases hy with ey | ⟨j, ey, fresh⟩
     · rw [ey] at no
       contradiction
@@ -774,16 +786,18 @@ private theorem complete (ex : Expands sc pt s ws xs) (ok : Sound sc t)
 theorem reads : ReadsArguments read := by
   constructor
   · intro sc pt s ws xs h
-    have hv := read_valid (run_stable sc pt s ws).1 pt s ws
-    change Valid sc (Expands sc pt s ws) (run sc pt s ws).1 at hv
+    obtain ⟨eq, ok, _⟩ := run_stable sc pt s ws
+    have hv := read_valid ok pt s ws
+    rw [← eq] at hv
     unfold read at h
     cases he : (run sc pt s ws).1 <;> rw [he] at h hv <;> try contradiction
     cases h
     exact hv
   · intro sc pt s ws xs ex
-    have stable := run_stable sc pt s ws
-    have eq : (run sc pt s ws).1 = .ok xs := complete ex stable.1 stable.2
-    exact ⟨xs, by simp [read, eq]⟩
+    obtain ⟨eq, ok, stable⟩ := run_stable sc pt s ws
+    rw [eq] at stable
+    have result : (run sc pt s ws).1 = .ok xs := eq.trans (complete ex ok stable)
+    exact ⟨xs, by simp [read, result]⟩
 
 theorem absent : read sc pt s ws = none ↔ ¬ ∃ zs, Expands sc pt s ws zs := by
   simp only [← reads.exactly]
