@@ -2218,6 +2218,37 @@ recover silence of `constQuestions` from the equality with the
 template questions and success. For nominals, use the first summand
 of `nominalFaults` for every request, including those later merged.
 
+**Const arguments at an instance (#1342).** The two proofs use one
+[`ConstApplicationSources` statement](../../../proof/Whitefoot/TypeProof/Sources.lean).
+The architect chose separate proofs in question `const-source-owner`.
+#1379 derives the declaration facts from `ModulesPass` for that program.
+#1342 states those facts and uses them in
+[`entryConstChecks_of`](../../../proof/Whitefoot/TypeProof/EntryConsts.lean).
+#1341 applies both proofs to discharge the local conditions before
+composing the instance checks. Any chapter premises still needed by
+those proofs belong to #1043.
+
+* `constApplication_of_mem` in
+  [ConstSources.lean](../../../proof/Whitefoot/TypeProof/ConstSources.lean)
+  locates a collected slot's root and head, even in a partial record.
+  The count from `takeItems` identifies the application at that head.
+* For an elaborated symbolic expression, `ConstApplicationFacts` gives
+  agreement of the head lookups, the local group and binding inputs
+  and an expansion of the written items. For a collected slot it also
+  gives a declared const parameter at the expanded position. An
+  arithmetic fault alone cannot establish this last fact.
+* In the direction from a report, `written_of_slot` uses the receiver
+  equivalence from piece 9b, then its typed expansion equivalence.
+  In the other direction `slot_of_written` starts with the application
+  in `WrittenConst`. Both use the reports of the source module, including
+  for an introduced interface. Only the expression's own referenced
+  parameters must have available inputs.
+* `entryConstChecksAt` also covers a reachable function whose signature
+  has no body. `entryConstSuccess` projects the literal arguments and
+  empty reports of that entry directly for each function and request.
+  Until the successful-root interface lands, `WrittenValues` states the
+  evaluation evidence for one program.
+
 **What may be shared.** The same run reported no failure in the
 `both` example. Two calls supply `Holder<fn act<Left>, 0>` and
 `Holder<fn act<Right>, 0>`. The parent keys agree after erasure.
