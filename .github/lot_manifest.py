@@ -87,6 +87,12 @@ def checked_batch():
 def main():
     manifest, digest = checked_batch()
     command, *args = sys.argv[1:]
+    if command in ("base", "receipt"):
+        works = ", ".join(str(work["work"]) for work in manifest["works"])
+        print(
+            f"batch manifest {digest}: works {works}, base {manifest['base']}, checkout {manifest['tail']}",
+            file=sys.stderr,
+        )
     if command == "base" and not args:
         print(manifest["base"])
     elif command == "boundaries" and not args:

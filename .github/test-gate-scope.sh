@@ -417,7 +417,7 @@ PY
 second_tree=$other_tree
 decides 'a published batch with all adopted attempts' push refs/heads/main "$main_push" '[]'
 expect 'a published batch with all adopted attempts' false 'verified batch check https://github.com/org/repo/runs/17'
-for line in 'check_name=wf-agents check' app_id=14 filter=all --paginate 'name=lot-check-2'; do
+for line in 'check_name=wf-agents check' app_id=14 filter=all --paginate --slurp 'name=lot-check-2'; do
     grep -qxF -- "$line" "$FAKE_GH_ARGV" || fail "batch record: the query lacks '$line'"
 done
 if grep -q 'actions/artifacts/1011/zip' "$FAKE_GH_LOG"; then
@@ -438,6 +438,12 @@ for mutation in '.conclusion = "cancelled"' '.actor.login = "wrong[bot]"' '.path
 done
 cp "$work/success" "$attempt"
 artifacts=$FAKE_LOT/runs/101/artifacts
+jq '.[0].artifacts |= map(if .name == "lot-check-2" then .id = 1011 else . end)' "$artifacts" > "$work/wrong-attempt"
+cp "$artifacts" "$work/both-attempts"
+mv "$work/wrong-attempt" "$artifacts"
+decides 'artifact named for attempt two contains attempt one metadata' push refs/heads/main "$main_push" '[]'
+expect 'artifact named for attempt two contains attempt one metadata' true 'without a verified batch check record'
+cp "$work/both-attempts" "$artifacts"
 jq '.[0].artifacts |= map(select(.name == "lot-check-1"))' "$artifacts" > "$work/only-first"
 mv "$work/only-first" "$artifacts"
 decides 'only the earlier attempt has an artifact' push refs/heads/main "$main_push" '[]'
