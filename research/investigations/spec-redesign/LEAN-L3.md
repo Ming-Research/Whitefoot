@@ -1374,6 +1374,36 @@ Neither witness establishes that a source file can produce the view.
   in the environment to skip an item. A CONST-2 declaration's IDENT
   cannot contain a colon.
 
+With the interface and spelling conditions in place,
+[proof at b4244130e](https://github.com/Ming-Research/Whitefoot/actions/runs/49711666865/job/153133453518)
+passed both controls and excluded both records from the source premise.
+The raw module checks still accepted them.
+
+**A prelude variant with no owner.** A third
+[probe at e866df151](https://github.com/Ming-Research/Whitefoot/blob/e866df1510b1acc3e36eae32411c1c8bde79803b/proof/Fixtures/VerdictInputs.lean#L629-L694)
+failed only at line 694 in [the proof build](https://github.com/Ming-Research/Whitefoot/actions/runs/49716510014/job/153149439747).
+The typed unit passed with no reports. The source checks and original
+inventory and staging checks passed, CONST-2 computed `stamp`, yet the
+one initializer call returned no callee. Removing just the extra prelude
+entry gave one TYPE-6 resolution report. The adjacent list and field
+probe resolved all four constructors at their own sites. These probes
+use hand-built records and the failing case varies a toolchain table.
+
+* The alias `Chosen` names the package enum `time::Instant` with one
+  const parameter. `DeclId.ofRef` in `Declarations.lean` tests the path
+  without the package and selects the host struct `std::time::Instant`.
+  Its `ticks` field accepts the written value. The host row takes no
+  const parameter, so `capsOf` in `Summaries.lean` supplies only the
+  runtime key. For the written argument 1, `Table.get` returns the
+  empty summary and the placement exclusion does not reach CONST-2.
+* The package enum contributes no struct constructor. With
+  `("Chosen", .enumVariant)` in `prelExtra`, `moduleCandidates` in
+  `Names.lean` supplies a constructor independently of that enum.
+  No variant of `Prelude.decls` has that name. In `Typing.lean`,
+  `resolveCallee` returns `none` without emitting a report when the
+  owner search fails. In this branch `initializerArgumentFaults` in
+  `Chapter6.lean` returns just the emitted reports.
+
 ### From a derived source to module records (#1330)
 
 At 24767b6f2 the two ends exist separately. In `proof/Whitefoot/`,
