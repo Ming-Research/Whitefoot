@@ -609,7 +609,7 @@ def RowRegion.declared (r : RowRegion) : List DeclaredStep :=
   r.path.map Sum.inl ++ (if r.selection == .whole then [] else [Sum.inr r.selection]) ++
     r.suffix.map Sum.inl
 
-def fixedOverlap : DeclaredStep → DeclaredStep → Bool
+def DeclaredStep.fixedOverlap : DeclaredStep → DeclaredStep → Bool
   | .inl (.payload x _), .inl (.payload y _) => x != y
   | .inr (.page _), .inl (.index _) | .inr (.page _), .inr (.interval ..) => true
   | .inr (.window x), .inl (.index _) | .inr (.window x), .inr (.interval ..)
@@ -620,7 +620,8 @@ def fixedOverlap : DeclaredStep → DeclaredStep → Bool
 
 def overlapAtEveryPosition : List DeclaredStep → List DeclaredStep → Bool
   | x :: xs, y :: ys =>
-    if x == y then overlapAtEveryPosition xs ys else fixedOverlap x y || fixedOverlap y x
+    if x == y then overlapAtEveryPosition xs ys
+    else DeclaredStep.fixedOverlap x y || DeclaredStep.fixedOverlap y x
   | _, _ => true
 
 /-- A physical observation for *comparison only*. Support is a
