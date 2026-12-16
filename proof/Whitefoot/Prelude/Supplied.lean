@@ -233,7 +233,7 @@ def supply (tc : TypeCells Ty) (inputs : Inputs) (fn : Fn Ty RelClause) (entry n
     ({ fn, entry, first := row, after := some fun _ => ret .unit } : Definition P)
   if let [p] := ps then
     let walk := releaseWalk tc p.type
-    if fn.name == "shared_read" then return none
+    guard (fn.name != "shared_read")
     if let some op := objectOp fn.name walk then
       let first := fun a => takeArgs a ps fun args =>
         match args with
