@@ -24,6 +24,11 @@ private theorem bind_targets {a : AState Ty} {name : String} {ls : List (Loc Ty)
   · simp [hn] at other
   · rfl
 
+omit [DecidableEq Ty] in
+private theorem extend_append (l : Loc Ty) (xs ys : List (StepR Ty)) :
+    (l.extend xs).extend ys = l.extend (xs ++ ys) := by
+  cases l <;> simp [Loc.extend, RPlace.extend, List.append_assoc]
+
 /-- The static output names exactly the locations of the written source
 in the incoming state. The successful check also gives a valid source
 holder when the written place starts through a reference variable. -/
@@ -46,7 +51,7 @@ private theorem formed_source {c : Ctx Ty} {a : AState Ty} {e : Ev Ty}
     | cons first rest =>
       cases he : holderOf c ⟨root, first :: rest⟩ <;>
         simp only [writtenSteps, he] at base <;>
-        simp [RPlace.extend, List.cons_append, Ne.symm nd, base]
+        simpa [RPlace.extend, List.cons_append, Ne.symm nd] using base
   cases e with
   | formRef name q =>
     have eq : h.name = name := by simpa [Ev.boundRefs] using hn
@@ -88,10 +93,9 @@ private theorem formed_source {c : Ctx Ty} {a : AState Ty} {e : Ev Ty}
         rcases q with ⟨root, steps⟩
         cases root <;> cases steps with
         | nil => rfl
-        | cons first rest =>
-          cases first <;> try rfl
-          simp only [RPlace.extend, List.cons_append, resolve]
-          split <;> simp [List.map_map, Function.comp_def, Loc.extend, RPlace.extend, List.append_assoc]
+        | cons first rest => cases first <;> try rfl
+        simp only [RPlace.extend, List.cons_append, resolve]
+        split <;> simp [List.map_map, Function.comp_def, extend_append]
       · intro x hx
         apply read.1 x
         simpa only [FirstEvent.holder_extend _ _ _ (by simp : .deref ∉ ([.payload tag i] : List (StepR Ty)))] using hx
@@ -164,6 +168,7 @@ private theorem root_interval {C P : Type} [Code C P] (d : RowContext C P Ty)
     rw [Nat.add_succ, after, Option.map_some, kept x (by omega) (by omega)]
     simpa only [before, Option.map_some] using ih (by omega) (fun y lo hi => kept y lo (by omega))
 
+omit [DecidableEq Ty] in
 private theorem resolution_reads (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty)
     {access : SAccess Ty} (h : access ∈ resolveAccesses c a p) : access.kind = .read := by
   have symbol (i : Sym) : ∀ x ∈ symRead (Ty := Ty) c.body i, (x : SAccess Ty).kind = .read := by
@@ -263,7 +268,7 @@ private theorem binding_lookups {pre post : List (Ev Ty)} {e : Ev Ty} {s u : Sto
       List.length_append, ← hx]
     exact Nat.le_add_right _ _
   have emit {i : Nat} {n : String} (hn : e.boundRefs[i]? = some n) :
-      ∃ (w : RowAccess d) sel pageReads,
+      ∃ (w : RowAccess d) (sel : Sel) (pageReads : List (Nat × Place)),
         (RowEvent.accesses w.prior).length = start + reads.length + i ∧
         captureSelection d.context (d.R.val d.m d.f) d.f.act a (some s) e n = some (s, sel, pageReads) ∧
         w.after = w.before.setRoot (.binding d.f.act n) (some (heldOf sel)) := by
@@ -342,6 +347,7 @@ section TypedWalk
 variable {tc : TypeCells Ty} {val : Valuation} {s u : Store} {rt : Root → Option Ty}
 
 /-- Only declared roots contribute to physical address types. -/
+omit [DecidableEq Ty] in
 private theorem route_eq (q : Place) (t : Ty) (ps : Path)
     (same : ∀ p : Place, p.root = q.root → u.get? p = s.get? p) :
     RowEdit.route tc u q t ps = RowEdit.route tc s q t ps := by
@@ -362,7 +368,7 @@ private theorem route_eq (q : Place) (t : Ty) (ps : Path)
         | nil => rfl
         | cons j tail =>
           by_cases hi : (i == Layout.slots) = true
-          · simp only [hi, if_true]
+          · simp only [hi, ite_true]
             exact route_eq (q.below [i, j]) _ tail (fun p hp => same p hp)
           · simp [hi]
 termination_by ps.length
@@ -453,6 +459,130 @@ private theorem walk_eq (same : ∀ r, (rt r).isSome = true → u.root? r = s.ro
         split
         · exact formed
         · exact (ov_formation_none tc val u steps).trans (ov_formation_none tc val s steps).symm
+
+private theorem typed_step_at (steps : List (StepR Ty)) (start : Option Sel)
+    (typed : basesTyped tc val s rt start steps = true) {i : Nat} {step : StepR Ty}
+    (atStep : steps[i]? = some step) : ∃ z,
+    (steps.take i).foldl (fun o a => o.bind fun x => selStep tc val s x a) start = some z ∧
+      RowEdit.slotBase tc s rt z step = true := by
+  induction steps generalizing start i with
+  | nil => simp at atStep
+  | cons a steps ih =>
+    cases start with
+    | none => simp [basesTyped] at typed
+    | some z =>
+      obtain ⟨head, tail⟩ := Bool.and_eq_true_iff.mp typed
+      cases i with
+      | zero =>
+        have eq : a = step := by simpa using atStep
+        subst step
+        exact ⟨z, rfl, head⟩
+      | succ i =>
+        simpa only [List.take_succ_cons, List.foldl_cons, Option.bind_some] using
+          ih (selStep tc val s z a) tail (i := i) atStep
+
+private theorem known_eq (same : ∀ r, (rt r).isSome = true → u.root? r = s.root? r)
+    {act : ActId} {l : Loc Ty} {places : List Place} {base : Option Place}
+    (root : rootSel u act l.known.root = rootSel s act l.known.root)
+    (nd : .deref ∉ l.known.steps) (typed : l.knownTyped tc val s rt act = true)
+    (holds : locHolds tc val s act l places base = true) :
+    l.knownTyped tc val u rt act = true ∧ locHolds tc val u act l places base = true := by
+  let p := l.known
+  let start := rootSel s act p.root
+  have typed' : basesTyped tc val s rt start p.steps = true := typed
+  obtain ⟨raw, typedAfter, _⟩ := walk_eq same p.steps start nd typed'
+  have conc : concretize tc val u act p = concretize tc val s act p := by
+    unfold concretize
+    rw [root]
+    exact raw
+  have prefix (i : Nat) : concretize tc val u act (p.take i) = concretize tc val s act (p.take i) := by
+    have hp : basesTyped tc val s rt start (p.steps.take i) = true :=
+      TargetIdentities.bases_prefix (p.steps.drop i) _ (by rwa [List.take_append_drop])
+    have no : .deref ∉ p.steps.take i := fun h => nd (List.mem_of_mem_take h)
+    unfold concretize
+    change (p.steps.take i).foldl _ (rootSel u act p.root) = (p.steps.take i).foldl _ start
+    rw [root]
+    exact (walk_eq same _ start no hp).1
+  have stepInfo {i : Nat} {step : StepR Ty} (atStep : p.steps[i]? = some step) : ∃ z,
+      concretize tc val s act (p.take i) = some z ∧
+      z.stepBound val u step = z.stepBound val s step ∧
+      z.stepShaped tc val u step = z.stepShaped tc val s step := by
+    obtain ⟨z, before, slot⟩ := typed_step_at p.steps start typed' atStep
+    exact ⟨z, before, (step_eq same (fun eq => nd (eq ▸ List.mem_of_getElem? atStep)) slot).2⟩
+  have ⟨selection, known⟩ := Bool.and_eq_true_iff.mp holds
+  have ⟨bounds, shape⟩ := Bool.and_eq_true_iff.mp known
+  have bounds' : boundedIn (fun q => q.holds tc val u act) p = true := by
+    simp only [boundedIn, List.all_eq_true] at bounds ⊢
+    intro i hi
+    have old := bounds i hi
+    cases atStep : p.steps[i]? with
+    | none => rfl
+    | some step =>
+      obtain ⟨z, before, bound, _⟩ := stepInfo atStep
+      have after := (prefix i).trans before
+      rw [atStep] at old
+      cases step <;> try rfl
+      all_goals cases z <;>
+        simp only [atStep, Query.holds, lenOf, after, before, Sel.stepBound, Sel.len?] at old bound ⊢
+      all_goals first | exact old | cases h₁ : wordAt s _ Layout.len <;>
+        cases h₂ : wordAt u _ Layout.len <;> simp_all
+  have shape' : shapedAlong tc val u act p = true := by
+    simp only [shapedAlong, List.all_eq_true] at shape ⊢
+    intro i hi
+    have old := shape i hi
+    cases atStep : p.steps[i]? with
+    | none => rfl
+    | some step =>
+      obtain ⟨z, before, _, shaped⟩ := stepInfo atStep
+      simpa only [atStep, prefix i, before, Option.all_some, shaped] using old
+  have selection' : locSelects tc val u act l places base = true := by
+    cases l <;> simpa only [locSelects, concretizesB, conc] using selection
+  exact ⟨by unfold Loc.knownTyped; rw [root]; exact typedAfter,
+    Bool.and_eq_true_iff.mpr ⟨selection', Bool.and_eq_true_iff.mpr ⟨bounds', shape'⟩⟩⟩
+
+private theorem fresh_bases (steps : List (StepR Ty)) (start : Option Sel) {sel : Sel}
+    (fresh : steps.foldl (fun o a => o.bind fun x => RowEdit.freshStep tc val s rt x a) start = some sel) :
+    basesTyped tc val s rt start steps = true := by
+  have impossible (ss : List (StepR Ty)) :
+      ss.foldl (fun o b => o.bind fun x => RowEdit.freshStep tc val s rt x b) none = none := by
+    induction ss with
+    | nil => rfl
+    | cons b ss h => exact h
+  induction steps generalizing start with
+  | nil => rfl
+  | cons a steps ih =>
+    cases start with
+    | none =>
+      rw [impossible] at fresh
+      contradiction
+    | some z =>
+      simp only [List.foldl_cons, Option.bind_some] at fresh
+      have head : RowEdit.freshStep tc val s rt z a ≠ none := by
+        intro missing
+        rw [missing, impossible] at fresh
+        contradiction
+      have parent : RowEdit.parentFits tc s rt z a = true := by
+        cases hp : RowEdit.parentFits tc s rt z a <;> simp_all [RowEdit.freshStep]
+      have slot : RowEdit.slotBase tc s rt z a = true := by
+        cases z <;> cases a <;> first | rfl | exact parent
+      cases hf : formationStep tc val s z a with
+      | none => simp [RowEdit.freshStep, parent, hf] at head
+      | some w =>
+        rw [show RowEdit.freshStep tc val s rt z a = some w by simp [RowEdit.freshStep, parent, hf]] at fresh
+        exact Bool.and_eq_true_iff.mpr ⟨slot, by rw [(formation_ok hf).1]; exact ih _ fresh⟩
+
+private theorem bases_append (head tail : List (StepR Ty)) (z : Option Sel)
+    (first : basesTyped tc val s rt z head = true)
+    (last : basesTyped tc val s rt (head.foldl (fun o a => o.bind fun x => selStep tc val s x a) z) tail = true) :
+    basesTyped tc val s rt z (head ++ tail) = true := by
+  induction head generalizing z with
+  | nil => exact last
+  | cons a head ih =>
+    cases z with
+    | none => simp [basesTyped] at first
+    | some z =>
+      have ⟨slot, rest⟩ := Bool.and_eq_true_iff.mp first
+      exact Bool.and_eq_true_iff.mpr ⟨slot, ih _ rest last⟩
 
 end TypedWalk
 
