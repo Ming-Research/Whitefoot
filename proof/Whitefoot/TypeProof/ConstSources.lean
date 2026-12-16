@@ -690,8 +690,8 @@ private theorem header_receiver (agree : ConstHeadAgrees sc pt s dom q) (j : Nat
       cases dst : scopeOf sc r d <;> simp [dst, receiver_iff]
     | prelude n _ => exact prelude_receiver n j ty
     | module _ | variant _ _ _ => simp [slotReceiver]
-  · simp only [if_neg nominal] at selected
-    simp only [paramsAt, if_neg nominal, functionParams, selected]
+  · simp only [ite_eq_right nominal] at selected
+    simp only [paramsAt, ite_eq_right nominal, functionParams, selected]
     cases target with
     | decl r d =>
       cases dst : scopeOf sc r d <;> simp [dst, receiver_iff]
@@ -953,8 +953,8 @@ private theorem forwarded_width (sc : NameScope) (gi : Nat) (g : Modules.Generic
   | cons x fs ih =>
     obtain ⟨j, n⟩ := x
     by_cases h : n.startsWith s!"#{gi}." = true
-    · simp only [List.filterMap_cons, if_pos h, List.length_cons, ih]
-    · simp only [List.filterMap_cons, if_neg h, ih]
+    · simp only [List.filterMap_cons, ite_eq_left h, List.length_cons, ih]
+    · simp only [List.filterMap_cons, ite_eq_right h, ih]
 
 -- Width is needed for *any* derivation used by SuppliesConst.later.
 -- Only a binding needs an additional hypothesis about its header.
@@ -1060,7 +1060,7 @@ private theorem trace_bound (h : Trace sc pt root fuel w steps[j]? useTok) : j <
 
 private def Covered (sc : NameScope) (pt : Point) (root fuel : Nat)
     (xs : List Argument) (steps : List ConstStep) : Prop :=
-  ∀ j c, xs[j]? = some (.constant c) →
+  ∀ (j : Nat) (c : CArg), xs[j]? = some (.constant c) →
     ∃ w useTok, Trace sc pt root fuel w steps[j]? useTok ∧
       ∀ site, elabConst w.source w.point site w.value = .ok c
 
@@ -1071,6 +1071,28 @@ private structure Positions (sc : NameScope) (pt : Point) (s : Site) (root tok f
     Trace sc pt root fuel (writer a) steps[j]? u
   cover : Covered sc pt root fuel xs steps
 
+-- A source in the first item is independent of the remaining items.
+-- Only later positions need a derivation of the earlier expansion.
+private theorem supply_parts {a : ConstSlot}
+    (supply : SuppliesConst a sc pt s root tok items j useTok) :
+    ∀ it rest, items = it :: rest →
+      (∀ tail, SuppliesConst a sc pt s root tok (it :: tail) j useTok) ∨
+      ∃ ys k, Expands sc pt s [it] ys ∧ j = ys.length + k ∧
+        SuppliesConst a sc pt s root (tok + it.length) rest k useTok := by
+  induction supply with
+  | direct _ _ _ _ _ _ src point origin =>
+    rintro _ _ ⟨⟩
+    exact .inl fun tail => .direct _ _ _ _ _ tail src point origin
+  | later _ _ _ _ _ _ _ ys k _ earlier later _ =>
+    rintro _ _ ⟨⟩
+    exact .inr ⟨ys, k, earlier, rfl, later⟩
+  | forward _ _ _ _ _ _ _ _ _ _ _ _ _ group found arg src point origin =>
+    rintro _ _ ⟨⟩
+    exact .inl fun tail => .forward _ _ _ _ _ _ _ _ _ _ _ _ tail group found arg src point origin
+  | binding _ _ _ _ _ _ _ _ _ _ _ _ _ _ group scope args inner _ =>
+    rintro _ _ ⟨⟩
+    exact .inl fun tail => .binding _ _ _ _ _ _ _ _ _ _ _ tail _ _ group scope args inner
+
 -- The first item's width is independent of which derivation later uses.
 private theorem supplies_cons {a : ConstSlot} (headers : BindingHeaders sc pt it)
     (first : Expands sc pt s [it] xs) :
@@ -1079,33 +1101,15 @@ private theorem supplies_cons {a : ConstSlot} (headers : BindingHeaders sc pt it
       ∃ k, j = xs.length + k ∧ SuppliesConst a sc pt s root (tok + it.length) items k useTok := by
   constructor
   · intro supply
-    cases supply with
-    | direct =>
-      rename_i src point origin
-      exact .inl (.direct _ _ _ _ _ _ src point origin)
-    | later =>
-      rename_i earlier later
-      have eq := (item_width headers earlier tok).symm.trans (item_width headers first tok)
-      rw [eq]
-      exact .inr ⟨_, rfl, later⟩
-    | forward =>
-      rename_i group found arg src point origin
-      exact .inl (.forward _ _ _ _ _ _ _ _ _ _ _ _ _ group found arg src point origin)
-    | binding =>
-      rename_i group scope args inner
-      exact .inl (.binding _ _ _ _ _ _ _ _ _ _ _ _ _ _ group scope args inner)
+    rcases supply_parts supply it items rfl with head | ⟨ys, k, earlier, eq, later⟩
+    · exact .inl (head [])
+    · have width := (item_width headers earlier tok).symm.trans (item_width headers first tok)
+      rw [width] at eq
+      exact .inr ⟨k, eq, later⟩
   · rintro (single | ⟨k, rfl, rest⟩)
-    · cases single with
-      | direct =>
-        rename_i src point origin
-        exact .direct _ _ _ _ _ _ src point origin
-      | later => rename_i empty; cases empty
-      | forward =>
-        rename_i group found arg src point origin
-        exact .forward _ _ _ _ _ _ _ _ _ _ _ _ _ group found arg src point origin
-      | binding =>
-        rename_i group scope args inner
-        exact .binding _ _ _ _ _ _ _ _ _ _ _ _ _ _ group scope args inner
+    · rcases supply_parts single it [] rfl with head | ⟨_, _, _, _, empty⟩
+      · exact head items
+      · cases empty
     · exact .later _ _ _ _ _ _ _ _ _ _ first rest
 
 private theorem positions_cons {ys : List Argument}
@@ -1156,7 +1160,7 @@ private theorem forward_at {q : Modules.Path} {r : Modules.DeclRef} {d : DeclVie
     (group : groupTarget sc pt default q = some (.iface r d))
     (found : introductionOf sc r args = some (gi, g)) (arg : args[j]? = some it) (tok : Nat) :
     (constItemSteps sc pt tok (.name q args.length :: args.flatten))[j]? =
-      some (match it with
+      some (match (generalizing := false) it with
         | [.const c] => ConstStep.direct (tok + 1 + j) c
         | _ => .other) := by
   obtain ⟨lt, rfl⟩ := List.getElem?_eq_some_iff.mp arg
@@ -1177,21 +1181,26 @@ private def FollowBinding (sc : NameScope) (pt : Point) (root tok fuel : Nat) (i
     SuppliesConst a src none b.site 0 1 args j inner →
     Trace sc pt root fuel (writer a) (constItemSteps sc pt tok it)[j]? tok
 
-private theorem trace_single {a : ConstSlot} (follow : FollowBinding sc pt root tok fuel it)
-    (supply : SuppliesConst a sc pt s root tok [it] j useTok) :
+private theorem trace_single {a : ConstSlot}
+    (supply : SuppliesConst a sc pt s root tok items j useTok) :
+    ∀ {it}, items = [it] → FollowBinding sc pt root tok fuel it →
     Trace sc pt root fuel (writer a) (constItemSteps sc pt tok it)[j]? useTok := by
-  cases supply with
-  | direct =>
-    rename_i src point origin
+  induction supply with
+  | direct _ _ _ _ _ _ src point origin =>
+    rintro _ ⟨⟩ _
     exact .direct src point origin rfl
-  | later => rename_i empty; cases empty
-  | forward =>
-    rename_i group found arg src point origin
+  | later _ _ _ _ _ _ rest _ _ _ _ later _ =>
+    intro it eq _
+    have nil := (List.cons.inj eq).2
+    subst rest
+    cases later
+  | forward _ _ _ _ _ _ _ _ _ _ _ _ _ group found arg src point origin =>
+    rintro _ ⟨⟩ _
     rw [group_site] at group
     rw [forward_at group found arg]
     exact .direct src point origin rfl
-  | binding =>
-    rename_i group scope args inner
+  | binding _ _ _ _ _ _ _ _ _ _ _ _ _ _ group scope args inner _ =>
+    rintro _ ⟨⟩ follow
     rw [group_site] at group
     exact follow _ _ _ _ _ _ _ _ _ rfl group scope args inner
 
@@ -1204,7 +1213,7 @@ private theorem ordinary_positions (plain : Ordinary sc pt it)
     cases group
   cases single_of e _ rfl with
   | @direct c arg read =>
-    refine ⟨rfl, fun a j u => ⟨trace_single follow, ?_⟩, ?_⟩
+    refine ⟨rfl, fun a j u => ⟨fun h => trace_single h rfl follow, ?_⟩, ?_⟩
     · intro h
       cases j with
       | zero =>
@@ -1225,7 +1234,7 @@ private theorem ordinary_positions (plain : Ordinary sc pt it)
         cases got
         exact ⟨⟨sc, pt, (root, tok), c⟩, tok, .direct rfl rfl rfl rfl, (const_facts read).1⟩
   | @other item arg _ ne other =>
-    refine ⟨by rw [ordinary_steps plain ne]; rfl, fun a j u => ⟨trace_single follow, ?_⟩, ?_⟩
+    refine ⟨by rw [ordinary_steps plain ne]; rfl, fun a j u => ⟨fun h => trace_single h rfl follow, ?_⟩, ?_⟩
     · intro h
       rw [ordinary_steps plain ne] at h
       cases j <;> simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, List.getElem?_nil] at h <;> cases h
@@ -1305,14 +1314,13 @@ private theorem forward_positions {q : Modules.Path} {r : Modules.DeclRef} {d : 
   have headers : BindingHeaders sc pt (.name q args.length :: args.flatten) := by
     intro q' r' b' _ _ _ eq chosen
     exact (noBinding q' r' b' eq chosen).elim
-  refine ⟨item_width headers e tok, fun a j u => ⟨trace_single follow, ?_⟩, ?_⟩
+  refine ⟨item_width headers e tok, fun a j u => ⟨fun h => trace_single h rfl follow, ?_⟩, ?_⟩
   · intro h
     have lt : j < args.length := by
       simp only [constItemSteps, group, intro_tokens found, found] at h
       simpa [indexed] using before_members h
-    have harg := List.getElem?_eq_getElem lt
+    obtain ⟨item, harg⟩ : ∃ item, args[j]? = some item := ⟨_, List.getElem?_eq_getElem lt⟩
     rw [forward_at group found harg] at h
-    generalize args[j] = item at h harg
     split at h
     · cases h with
       | direct src point origin value =>
@@ -1436,7 +1444,7 @@ private theorem binding_positions {q target : Modules.Path} {r : Modules.DeclRef
     rw [body.width, ← width] at lt
     rw [binding_at group scope written lt]
     exact (binding_trace written').mpr ⟨rfl, inner, h⟩
-  refine ⟨?_, fun a j u => ⟨trace_single follow, ?_⟩, ?_⟩
+  refine ⟨?_, fun a j u => ⟨fun h => trace_single h rfl follow, ?_⟩, ?_⟩
   · simp only [constItemSteps, group, scope, written, List.length_append, List.length_map,
       List.length_range, List.length_replicate, width, len]
   · intro h
@@ -1541,14 +1549,15 @@ private theorem sources_at (app : ConstApplication sc root head pt s dom q items
     let receiver := slotReceiver (paramsAt sc pt s dom q) a.position
     refine ⟨receiver, (application_mem (a := {a with receiver}) app hr hh).mpr ?_⟩
     refine app_mem.mpr ⟨st, atPos, ?_⟩
-    rw [slot]
-    simp only [writer, ← sites, ← hr, ← hh, receiver]
+    rw [slot, ← sites]
+    simp only [writer, ← hr, ← hh, receiver]
   · rintro ⟨receiver, mem⟩
     obtain ⟨st, atPos, slot⟩ :=
       app_mem.mp ((application_mem (a := {a with receiver}) app hr hh).mp mem)
     change (constSteps sc pt (head + 1) items)[a.position]? = some st at atPos
     rw [atPos]
-    exact ⟨trace_of_step slot, (step_fields slot).2.2.2.1⟩
+    exact ⟨trace_of_step (a := {a with receiver}) slot,
+      (step_fields (a := {a with receiver}) slot).2.2.2.1⟩
 
 private theorem complete_application {errors : List Staged}
     (reports : ∀ a ∈ sc.d.constSlots sc, ∀ ty, a.receiver = some ty → WrittenReports a ty errors)
