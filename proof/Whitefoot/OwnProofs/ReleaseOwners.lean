@@ -598,7 +598,8 @@ private theorem selected_root {prog : Program Ty} {nodeOf : P → Option (Nat ×
 private abbrev Written (x : String) := machineName x = false
 
 omit [DecidableEq Ty] in
-private theorem event_names {prog : Program Ty} (hn : namesFormed prog = true) (hb : b ∈ prog) :
+/-- The source names of an event satisfy the program's reserved-name check. -/
+theorem event_names {prog : Program Ty} (hn : namesFormed prog = true) (hb : b ∈ prog) :
     ∀ n ∈ b.nodes, ∀ e ∈ n.evs, ∀ x ∈ e.names, Written x := by
   intro n hn' e he x hx
   have hall := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp hn b hb)).2
@@ -983,7 +984,8 @@ private theorem entry_reserved (x : String) : ¬Written (entryName x) := by
 private theorem entry_inj {x y : String} (h : entryName x = entryName y) : x = y :=
   (String.append_right_inj "$in").mp h
 
-private theorem arg_inj {i j : Nat} (h : tempName "arg" i = tempName "arg" j) : i = j :=
+/-- Each argument in a preparation has its own temporary. -/
+theorem arg_inj {i j : Nat} (h : tempName "arg" i = tempName "arg" j) : i = j :=
   Nat.repr_inj.mp ((String.append_right_inj ("$" ++ "arg")).mp h)
 
 /-- The character immediately after the reserved prefix distinguishes
@@ -1055,16 +1057,40 @@ theorem ordinary_write_names {C P : Type} [Code C P] (d : RowContext C P Ty)
   have mem : e ∈ d.node.evs := by simp [events]
   have good := good_before d.reached d.body d.atNode d.state events
   have targets := event_targets (c := d.context) names typed d.body d.atNode good pre.length e mem
-  have local := targets sa access write l loc
-  refine ⟨fun x hx => ?_, fun i hi => tail_event ((local _ hi).arg_only rfl).1⟩
-  have transfer := ((local _ hx).entry_only rfl).1
-  have notTransfer := List.any_eq_false.mp d.ordinary e mem
-  rw [transfer] at notTransfer
-  contradiction
+  have allowed := targets sa access write l loc
+  refine ⟨fun x hx => ?_, fun i hi => tail_event ((allowed _ hi).arg_only rfl).1⟩
+  exact List.any_eq_false.mp d.ordinary e mem ((allowed _ hx).entry_only rfl).1
+
+/-- Only the final suffix of a self-tail event writes arguments, in argument order. -/
+theorem tail_write_index (c : Ctx Ty) (a : AState Ty) (k fn : Nat) (args : List (Arg Ty))
+    (writes : List (RPlace Ty)) (dest : Option String) {offset i : Nat} {sa : SAccess Ty} {l : Loc Ty}
+    (atAccess : (evAccesses c a k (.call fn args writes dest true))[offset]? = some sa)
+    (write : sa.kind = .write) (loc : l ∈ sa.locs) (binding : l.root = .binding (tempName "arg" i)) :
+    let operands := args.flatMap fun | .own v => leafAccesses c a v | .ref p => resolveAccesses c a p
+    offset = operands.length + i ∧ i < args.length := by
+  let operands := args.flatMap fun | .own v => leafAccesses c a v | .ref p => resolveAccesses c a p
+  change (operands ++ (List.range args.length).map (fun j =>
+    (⟨.write, [bindingLoc (tempName "arg" j)], false, none⟩ : SAccess Ty)))[offset]? = some sa at atAccess
+  by_cases h : offset < operands.length
+  · rw [List.getElem?_append_left h] at atAccess
+    exact ((targets_args (ok := fun _ => False) c a args) _ (List.mem_of_getElem? atAccess) write _ loc _ binding).elim
+  · rw [List.getElem?_append_right (Nat.le_of_not_gt h), List.getElem?_map] at atAccess
+    cases hidx : (List.range args.length)[offset - operands.length]? with
+    | none => simp [hidx] at atAccess
+    | some j =>
+      simp only [hidx, Option.map_some, Option.some.injEq] at atAccess
+      subst sa
+      have index := (List.getElem?_eq_some_iff.mp hidx)
+      have hj : j = offset - operands.length := by simpa using index.2.symm
+      rw [List.mem_singleton.mp loc] at binding
+      have he : j = i := arg_inj (SRoot.binding.inj binding)
+      subst j
+      exact ⟨by omega, List.mem_range.mp (List.mem_of_getElem? hidx)⟩
 
 section
 variable {c : Ctx Ty} {ok : String → Prop}
 
+omit [DecidableEq Ty] in
 private theorem consumes_sym (b : Body Ty) (i : Sym) : Targets ok (symRead b i) .consume := by
   unfold symRead
   split <;> simp [Targets]
@@ -1091,7 +1117,8 @@ private theorem consumes_leaf (h : Joins.Good (Joins.Allowed Written) a) (l : Le
   | lit => simp [leafAccesses]
   | use p mode =>
     have hp : Joins.Allowed Written p.root := fun x hx => names x (by simp [Leaf.names, SRoot.name?, hx])
-    cases mode <;> simp [leafAccesses, resolved_name h hp]
+    cases mode <;> simp [leafAccesses]
+    exact resolved_name h hp
 
 omit [DecidableEq Ty] in
 private theorem consumes_args (h : Joins.Good (Joins.Allowed Written) a) (args : List (Arg Ty))
@@ -1104,7 +1131,8 @@ private theorem consumes_args (h : Joins.Good (Joins.Allowed Written) a) (args :
   | own l =>
     exact consumes_leaf h l fun x hx => names x (List.mem_flatMap.mpr ⟨_, mem, hx⟩)
 
-private theorem consumes_binders (xs : List α) (name : α → String) :
+omit [DecidableEq Ty] in
+private theorem consumes_binders {α : Type} (xs : List α) (name : α → String) :
     Targets (Ty := Ty) ok (xs.map fun x => ⟨.write, [bindingLoc (name x)], false, none⟩) .consume := by
   intro sa mem
   obtain ⟨x, _, rfl⟩ := List.mem_map.mp mem
@@ -1124,14 +1152,14 @@ private theorem event_consumes (good : Joins.Good (Joins.Allowed Written) a) (k 
     exact fun l hl => consumes_leaf good l fun x hx => names x (mem x (List.mem_flatMap.mpr ⟨l, hl, hx⟩))
   cases e with
   | init x s | share x s _ =>
-    have h := leaves s.leaves (by simp [Ev.names])
+    have h := leaves s.leaves (fun y hy => List.mem_cons_of_mem _ hy)
     simpa [evAccesses] using h
   | assign p s =>
-    have h := leaves s.leaves (by simp [Ev.names])
+    have h := leaves s.leaves (fun y hy => List.mem_append.mpr (.inr hy))
     simp only [evAccesses, targets_append, h, true_and]
     split <;> simp
   | ret s r =>
-    simpa only [evAccesses] using leaves ((s.map Src.leaves).getD []) (by simp [Ev.names])
+    simpa only [evAccesses] using leaves ((s.map Src.leaves).getD []) (fun y hy => List.mem_append.mpr (.inl hy))
   | select l _ _ _ | destructure l _ _ =>
     have h := consumes_leaf (c := c) good l fun x hx => names x (by simp [Ev.names, hx])
     simp only [evAccesses, targets_append, h, true_and]
@@ -1140,18 +1168,18 @@ private theorem event_consumes (good : Joins.Good (Joins.Allowed Written) a) (k 
     simp only [evAccesses, targets_append]
     exact ⟨consumes_args good args fun x hx => names x (by simp [Ev.names, hx]), by split <;> simp⟩
   | update p fn args ws =>
-    have hp := root p (by simp [Ev.names])
+    have hp := root p (fun y hy => List.mem_append.mpr (.inl hy))
     simp only [evAccesses, targets_append, consumes_resolve, true_and]
     refine ⟨?_, consumes_args good args fun x hx => names x (by simp [Ev.names, hx])⟩
-    cases targetConsumed c p <;> simp [resolved_name good hp]
+    cases targetConsumed c p <;> simp
+    exact resolved_name good hp
   | pop p dest =>
-    have hp := root p (by simp [Ev.names])
+    have hp := root p (fun y hy => List.mem_cons_of_mem _ hy)
     simp [evAccesses, wordRead]
     split <;> simp
     intro l hl
-    obtain ⟨start, mem, rfl⟩ := List.mem_map.mp hl
-    cases start <;> exact resolved_name good hp mem
-  | start fn args dest => simpa only [evAccesses] using leaves args (by simp [Ev.names])
+    cases l <;> exact resolved_name good hp hl
+  | start fn args dest => simpa only [evAccesses] using leaves args (fun y hy => List.mem_append.mpr (.inl hy))
   | transfer => cases ordinary
   | formRange => simp only [evAccesses]; split <;> simp
   | _ => simp [evAccesses]
@@ -1170,7 +1198,7 @@ theorem ordinary_consume_names {C P : Type} [Code C P] (d : RowContext C P Ty)
   have good := good_before d.reached d.body d.atNode d.state events
   have allowed := event_consumes (c := d.context) good pre.length e
     (event_names names (List.mem_of_getElem? d.body) d.node (List.mem_of_getElem? d.atNode) e mem)
-    (List.any_eq_false.mp d.ordinary e mem)
+    (Bool.eq_false_iff.mpr (List.any_eq_false.mp d.ordinary e mem))
   exact fun x hx => entry_reserved x (allowed sa access consume l loc _ hx)
 
 /-! ## From the execution record to the store
@@ -1391,11 +1419,11 @@ private theorem row_bindings (frames : R.ReachableFrames) (hr : R.Reached m)
     · exact .inl h
   · intro act i hi
     rcases effect.kept _ hi with ⟨z, hz, hw, he⟩ | ⟨old, kept⟩
-    · rcases recorded_write hr hb hj ha entries ht hm hz hw with h | ⟨y, e, hy, he, dest⟩
+    · rcases recorded_write hr hb hj ha entries ht hm hz hw with h | ⟨y, e, hy, mem, dest⟩
       · exact absurd (h _ _ he) (arg_reserved i)
       · obtain ⟨heq, hname⟩ := Root.binding.inj (hy.symm.trans he)
         obtain ⟨tail, lt⟩ := dest.arg_only hname
-        exact ⟨heq.symm, lt, e, he, tail⟩
+        exact ⟨heq.symm, lt, e, mem, tail⟩
     · obtain ⟨rfl, lt, ht'⟩ := args act i old
       obtain ⟨z, hz, hc, he⟩ := transfer_consumes hm ht' lt
       exact absurd he (kept z hz hc)

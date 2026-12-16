@@ -16,7 +16,7 @@ variable {Ty : Type} {v : Valuation}
 
 /-- A final selector acts on the selection of its prefix, including
 when the leading referent step reads a binding made in this row. -/
-private theorem resolve_final_step (step : Sel → StepR Ty → Option Sel) (b : Body Ty)
+theorem resolve_final_step (step : Sel → StepR Ty → Option Sel) (b : Body Ty)
     (st : Store) (act : ActId) (refs : List (String × Option Sel)) (p : RPlace Ty)
     (s : StepR Ty) (hs : s ≠ .deref) :
     resolvePlaceWith step b st act refs (p.extend [s]) =
