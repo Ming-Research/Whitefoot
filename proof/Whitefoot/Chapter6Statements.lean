@@ -183,11 +183,11 @@ def CallsCovered : Prop :=
         ∀ sc, L3.Defined pr l3 p j.fn sc →
           ∃ e, L3.DependencyOf pr l3 p e ∧ e.src = i.fn ∧ e.dst = j.fn ∧ e.site = s
 
-/-- A concrete type's owned parts are finitely many once the terms the
+/-- An applied type's owned parts are finitely many once the terms the
 nominals generate through their fields are. -/
 def PartTypesFromFields : Prop :=
   ∀ pr l3 p, L3.Formed pr l3 p → L3.FiniteSet (L3.FieldGenerated pr l3 p) →
-    ∀ t, L3.Concrete (Inventory.ofProgram pr l3 p) t →
+    ∀ t, L3.Applied (Inventory.ofProgram pr l3 p) t →
       L3.FiniteSet (OwnedPart (Inventory.ofProgram pr l3 p) t)
 
 /-- The same schedule gives MOD-9 independence and covers every reachable
