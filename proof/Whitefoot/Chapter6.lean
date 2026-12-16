@@ -422,8 +422,10 @@ def functionQuestions (cx : TCtx) (args : Option (List Ty × List CArg)) : List 
       | .owned _, .letE _ (.atom (.move _)) => [] -- the move asks at the consumed place
       | .owned t, _ => ask t .binding d.site
       | _, _ => []
+    -- One return can contain several expressions. Interleave written
+    -- function arguments with the other uses at their byte offsets.
     let uses := rawAt (some i) ++ intermediateQuestions cx i stmt sub
-    bindings ++ uses
+    bindings ++ uses.mergeSort (fun a b => decide (a.2.start ≤ b.2.start))
 
 def type9Questions (sc : NameScope) (cx : TCtx) : List LocatedQuestion :=
   let fields := sc.d.fields.flatMap fun f =>
