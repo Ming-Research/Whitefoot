@@ -328,7 +328,7 @@ private theorem takesScopeRelease :
   obtain ⟨next, step⟩ := Option.isSome_iff_exists.mp isStep
   have nextPrefix : returnPrefix 5 = stepFirst freshResultCode firstCaseEnv.unordered (returnPrefix 4) :=
     firstSteps_succ freshResultCode firstCaseEnv.unordered 4 (Machine.start freshResultCode)
-  rw [nextPrefix, stepFirst, chosen, step]
+  rw [nextPrefix, stepFirst, chosen, step] <;> rfl
 
 theorem releasedPlaceCannotKeepDuty (view : Judgment Probe.Pt)
     (owes : ⟨callerResult, ready⟩ ∈ view.owing (0, 2)) :
@@ -338,7 +338,8 @@ theorem releasedPlaceCannotKeepDuty (view : Judgment Probe.Pt)
       !st.pending.isEmpty && st.frames.head?.any (fun f => f.point == (0, 2))) = true := by
     decide +kernel
   obtain ⟨st, member, observed⟩ := List.any_eq_true.mp pendingAtExit
-  obtain ⟨pending, atExit⟩ := Bool.and_eq_true.mp observed
+  simp only [Bool.and_eq_true] at observed
+  obtain ⟨pending, atExit⟩ := observed
   have hasPending : st.pending ≠ [] := by
     intro empty
     simp [empty] at pending
