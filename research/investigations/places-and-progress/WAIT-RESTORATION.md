@@ -101,6 +101,12 @@ analysis path. Its verdict uses the draft front-end outcome.
 | A child or ordinary callee owns the only restoration | [starter witness](../../../tests/conformance/cases/share-pos-guard-waits-for-starter.wf#L25), [timer writer](../../../tests/programs/lone_timer_writer.wf#L33) and the two process-exit entries. | Add a signature obligation when a known callee can restore the same shared object. The focused same-object handoff control exercises this form. Process exit can also settle the activation by terminating the process, which the obligation walk does not model. |
 | A transition is supplied behind an opaque handle | [cancel fire](../../../tests/conformance/cases/cancel-guard-run-firing-enables.wf#L2). | The declared operation's relation between the watch and the shared state needs a representation in the prototype. The census leaves these inputs undetermined. |
 
+Both versions of the relay control passed the active front end. The
+prototype reported the outstanding accumulator obligation in the bare
+version and accepted the rewrite with separate types. The focused
+control passed in [CI run 49794386985](https://github.com/Ming-Research/Whitefoot/actions/runs/49794386985)
+on `96da173c1d3dc0fa5dbdc59013263773b743be84`.
+
 Firn reached active analysis for 2,868 function forms, of which the
 recorder kept 175 with atomic or creation sites. The first draft stop is
 `SHARE-2` at `connection_events/owners.wf:188:49`, where the active guard

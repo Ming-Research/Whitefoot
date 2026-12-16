@@ -223,11 +223,15 @@ fn the_relay_condition_applies_to_both_bare_objects_until_their_types_differ() {
         for form in &forms {
             let findings = judge(form, &protocol).expect("the relay protocol is checked");
             if shared_type && form.function.name == "main" {
-                let call = findings.iter().find(|finding| finding.reason == "call may reach a guarded wait or join")
-                    .expect("the untransferred total obligation reaches the call");
+                let calls = findings.iter().filter(|finding| finding.reason == "call may reach a guarded wait or join")
+                    .collect::<Vec<_>>();
+                let [call] = calls.as_slice() else {
+                    panic!("exactly one untransferred obligation reaches the call: {findings:?}");
+                };
                 assert_eq!(call.condition, Some(0));
                 let origin = call.origin.expect("the obligation has an originating site");
-                assert!(form.names.nodes[origin.index()].as_deref().is_some_and(|text| text.contains("shared_new")));
+                assert_eq!(form.locations[origin.index()].as_ref().map(|(_, line)| *line), Some(29),
+                    "the untransferred obligation comes from the construction of total");
             } else if !shared_type {
                 assert!(findings.is_empty(), "{}: {findings:?}", form.function.name);
             }
