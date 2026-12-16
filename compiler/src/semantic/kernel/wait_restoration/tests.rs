@@ -190,7 +190,9 @@ fn a_guard_on_one_target_does_not_declare_a_condition_on_another_target() {
 #[test]
 fn the_relay_condition_applies_to_both_bare_objects_until_their_types_differ() {
     let source = include_str!("../../../../../tests/conformance/cases/share-pos-guard-progress-through-relay.wf");
-    let rewrite = format!("struct Ready {{ number: u8; }}\nstruct Total {{ number: u8; }}\n{source}")
+    let rewrite = format!(
+        "struct Ready {{\n  number: u8;\n}}\n\nstruct Total {{\n  number: u8;\n}}\n\n{source}"
+    )
         .replace("cell: Shared<u8>", "cell: Shared<Ready>")
         .replace("cell: &Shared<u8>", "cell: &Shared<Ready>")
         .replace("total: Shared<u8>", "total: Shared<Total>")
