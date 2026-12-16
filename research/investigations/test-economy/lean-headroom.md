@@ -466,6 +466,26 @@ the stage. All six commands passed. The push above checked that same
 revision with a newer cache and a different CPU. Cache contents and
 CPU both matter when interpreting a class label.
 
+### A wide build that ran out of memory (2026-12-16)
+
+Two fast checks restored the same work cache key (442,304,723 bytes)
+and predicted 517 of 567 modules to rebuild after 79 source changes.
+Both commits have the same `proof/` tree,
+`18214a21e51bfeca5778e5ff68468babbdb7c172` (`git rev-parse <commit>:proof`).
+
+| Fast check | CPU | Stage cap (MiB) | FirstCaseWalk | Wide build |
+| --- | --- | ---: | --- | --- |
+| [eca15620c](https://github.com/Ming-Research/Whitefoot/actions/runs/49788009521/job/153388045936) | Xeon 6975P-C | 13,653 | Lean exited 137 | One cgroup OOM kill, exit 1 after 388.10 s |
+| [c06f6c35c](https://github.com/Ming-Research/Whitefoot/actions/runs/49789971669/job/153394745362) | EPYC 9V45 | 13,935 | Built in 91 s | Peak 13,538 MiB, exit 0 after 631.99 s |
+
+In the failed job Lake built the same module again during the theorem
+stage, which peaked at 11,535 MiB and exited 0. The build failure stood.
+The limit applies to all processes in a stage together. The successful
+wide build left only 397 MiB. The two jobs establish the risk under
+ordinary parallelism. Different CPUs and caps preclude attributing the
+difference to a change in the proof. The isolated comparison above
+measures the effect of grouping the walk.
+
 ## Does concurrent elaboration inside each file cost the build?
 
 The grouped kernel proof already runs its checks in sequence. Before
@@ -529,24 +549,63 @@ how many reductions can hold their machines at once.
   inventories. Include a change in the active model when checking
   the cost of tying its consumers to the same shared library.
 * Distinguish the stage budget, the command deadline and the whole
-  job limit. A successful command over budget can still fail the
-  verdict on main. A stopped command gives no upper bound on how long
-  it needed. The full builds here show a gap to the cold row even at
-  the measured CPU work divided by four. Recheck cold and wide costs
+  job limit. The failed budget verdict on main above predates
+  `57baf79aa`. Under the [current rule](../../../.github/time-budgets.txt)
+  CI reports overruns and the engine lists them before merge. An
+  overrun alone leaves the job's status unchanged. A stopped command
+  gives no upper bound on how long it needed. Even the measured CPU
+  work divided by four exceeds the cold budget on the full builds
+  above. Recheck cold and wide costs
   with the selected layout before setting any provisional values.
   The [earlier budget study](proof-build-cache.md#build-budgets-after-the-classifier-change-2026-12-12)
   distinguishes provisional readings from the regular windows. The
   [recomputation tool](../../../.github/recompute-time-budgets.py)
   keeps the wide label separate even when it uses the cold budget.
 
-For the fast check alone, a possible stop after 21 minutes per command
+For the fast check alone, a possible stop after 21 minutes for the build
 would leave 13.9% of 1,260 s on the longest completed cold trial
 (1,084.38 s). A 24-minute job would leave 180 s beyond a command
 running to that stop for setup, other stages and reporting. The
 1,013 s job above used 126.65 s outside its 886.35 s build. The
 25-minute workflow limit includes waiting for a runner, so a job
 starting more than a minute late could still be cut short. All six
-commands share the fast setting. This proposal would also let any
-of the other five run longer before a stop. A change confined to the
-build would need a separate setting in the stage driver. Neither
-change gives back any processor time or changes the budget verdict.
+commands share the fast setting today. Extending it for all six would
+also let the other five run longer before a stop. A separate build
+setting would keep those five at 15 minutes. Neither change gives
+back any processor time or changes a stage budget.
+
+## Checking both changes with the existing libraries
+
+The [grouped cold and wide builds](#phase-carrying-walk-under-ordinary-parallelism)
+kept the old runner. The [three-root trial](#three-roots-on-the-same-proof-tree-2026-12-16)
+changed the library layout and imports too. At `8f4420300`,
+`proof/Whitefoot/FirstCaseWalk.lean` and `proof/Runs.lean` still match
+`7c8791833`, but dependencies including
+`Whitefoot.FirstCase` and `Whitefoot.Rows` have changed. Can the complete
+proof and the prepared rows meet the earlier criteria together?
+
+* Use the existing Lake targets and imports. In the temporary workflow
+  `.github/workflows/tmp-lean-headroom.yml` at `7c8791833`, the memory
+  job gives the composition and the restore job gives the case report
+  format. The isolated reduction control is in the same path at
+  `e8c65fff9`. Compare the original and
+  grouped proofs on identical built imports, counting the composition
+  in the candidate. Require both to exit 0, at least a third less peak
+  and at most 20% more elapsed time.
+* Hold the proof fixed while comparing the two runners on one host.
+  Build each before timing its case stage. Require the same complete
+  records, both schedules and monitor controls, at least 10% less time
+  and at most 64 MiB more peak. The 10% margin on the 45 s case
+  budget gives a target of at most 40.5 s.
+  The [hash](../../../proof/Fixtures/SourceStates.lean) of a source point
+  uses [`SPt.of`](../../../proof/Whitefoot/StateSourceCode.lean), which
+  drops the saved caller. Use the full [source point](../../../proof/Whitefoot/Rows.lean)
+  for equality and check two keys differing only in caller.
+* Run all six stages cold and after the same theorem addition in
+  `Whitefoot.Modules.View` as in the grouped trial, seeding the restore
+  from the combined cold build. Check that both builds actually compile
+  `Whitefoot.FirstCaseWalk`. Require at least 2,048 MiB spare inside the
+  unchanged no-swap limit and zero max, OOM and OOM-kill events.
+  Record the revision, toolchain, CPU, seed, edit, actual Lake targets,
+  stage exits, elapsed and CPU times, budgets and memory readings for
+  the later layout comparison. Report build overruns separately.
