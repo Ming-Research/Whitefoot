@@ -26,13 +26,13 @@ private def statePlace (o : ObjId) : Place := ⟨.state o, []⟩
 
 private def stateRelease (o : ObjId) : EvKind := .access { kind := .consume, place := statePlace o }
 
-private def discardHandleParams : Params :=
-  { releasing [] with resultRelease := fun _ _ => some (releaseWalk OwnFixture.cells "Shared") }
+private def withResultWalk (t : OwnFixture.T) : Params :=
+  { releasing [] with resultRelease := fun _ _ => some (releaseWalk OwnFixture.cells t) }
 
 private def relevant (o : Option (Outcome SourcePt)) : List (StrandId × EvKind) :=
   (traceOf o).filterMap fun e =>
     match e.kind with
-    | .create _ | .handleEnd _ | .endOfLife _ _ | .join _ => some (e.strand, e.kind)
+    | .create _ | .handleEnd _ | .endOfLife _ _ | .free _ | .join _ => some (e.strand, e.kind)
     | .access a =>
       match a.place.root with
       | .state o => if e.kind == stateRelease o then some (e.strand, e.kind) else none
@@ -72,22 +72,23 @@ private def waitsDuringCleanup (text : String) (params : Params) (obj : ObjId) :
   let primitive : Ty := .int 8 false
   let shared := Ty.prelude "Shared" [primitive]
   let discarded := program handleFn "spawn new_handle();"
-  check "discarded Shared" discarded shared discardHandleParams
+  let discardedParams := withResultWalk "Shared"
+  check "discarded Shared" discarded shared discardedParams
     [([0], .create obj), ([0], .handleEnd obj), ([0], .endOfLife obj false),
      ([0], stateRelease obj), ([], .join [0])] ++
-  problem (waitsDuringCleanup discarded discardHandleParams obj)
+  problem (waitsDuringCleanup discarded discardedParams obj)
     "discarded Shared: the starter must wait for both pending stages of object cleanup" ++
   check "bound Shared" (program handleFn "let received = spawn new_handle();") shared
     (releasing [("main", binderName "received" [0])])
     [([0], .create obj), ([], .join [0]), ([], .handleEnd obj), ([], .endOfLife obj false),
      ([], stateRelease obj)] ++
-  check "discarded u8" (program giveBackLines "spawn give_back(x: 5_u8);") primitive (releasing [])
+  check "discarded u8" (program giveBackLines "spawn give_back(x: 5_u8);") primitive (withResultWalk "u8")
     [([], .join [0])]
 
 open OwnFixture in
 /-- The existing ring fixture's rotated slots, returned by a started call. -/
 private def discardedRing : Lowered :=
-  let ring := ((ringRelease false).low.prog[0]?).getD {}
+  let ring := ((ringRelease false).low.prog[0]?).getD { nodes := [] }
   let child : Body T := {
     ring with
     result := some "Ring<Shared>"

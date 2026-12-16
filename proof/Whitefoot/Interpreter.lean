@@ -152,6 +152,9 @@ def Store.held (s : Store) (act : ActId) (copies : List Place) : List Held :=
     | .binding a _ => if a == act && !copies.any (·.root == r) then some h else none
     | _ => none
 
+/-- The returning activation keeps its unreceived result here until its release. -/
+def discardedResultPlace (act : ActId) : Place := Place.binding act "%spawn-result"
+
 /-- The strand with its running frame at another point. -/
 def Strand.goto (st : Strand P) (next : P) : Strand P :=
   match st.frames with
@@ -377,10 +380,11 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
       match callers with
       | _ :: _ => .stop (.stuck whyResultReleaseWork)
       | [] =>
-        if st.member then .stop (.stuck whyResultReleaseWork) else
-          match st.resultRelease, results with
-          | some walk, [v] =>
-            let p := Place.binding f.act "%spawn-result"
+        if st.member then .stop (.stuck whyResultReleaseWork)
+        else if f.act.1 = s then
+          match st.resultTo, st.resultRelease, results with
+          | none, some walk, [v] =>
+            let p := discardedResultPlace f.act
             match lifecycleWrite m s st.writes p (.owned v) with
             | .ok m =>
               .next (m.setStrand {
@@ -390,7 +394,8 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
                 pending := [.release p walk, .drop f.act]
               }) eff
             | .error e => .stop (.stuck e)
-          | _, _ => .stop (.stuck whyResultReleaseWork)
+          | _, _, _ => .stop (.stuck whyResultReleaseWork)
+        else .stop (.stuck whyResultReleaseWork)
     else
       match callers with
       | g :: rest =>

@@ -539,7 +539,7 @@ theorem controls (w : StepWalk c env s R) (h : R a m) (hs : a.strand? s = some x
       | (cases ok; done)
       | (cases ok; exact w.emit (w.ended h) (by simp [EvKind.endsLife]))
       | (rename_i hw; have out := w.write h hw; cases ok
-         refine w.set out hs hid (by simp) .nil ?_ (adv rfl) ?_
+         refine w.set out hs hid (by simp [NoLifeOwed]) .nil ?_ (adv rfl) ?_
          · intro p walk mem
            simp only [List.mem_cons, List.mem_nil_iff, or_false, reduceCtorEq] at mem
            cases mem

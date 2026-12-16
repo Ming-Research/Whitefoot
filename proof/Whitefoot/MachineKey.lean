@@ -24,7 +24,9 @@ def pending (W : Owned → List ObjId) : Pending → Pending
   | other => other
 
 def strand (hdr : P → ActId → Atomic) (W : Owned → List ObjId) (x : Strand P) : Strand P :=
-  { x with mode := mode hdr x.frames x.mode, pending := x.pending.map (pending W),
+  { x with
+    mode := mode hdr x.frames x.mode
+    pending := x.pending.map (pending W)
     resultRelease := x.resultRelease.map fun _ => W }
 
 /-- An atomic header needs its frame. A nonempty join may contain a combining function. -/

@@ -101,7 +101,9 @@ structure MemberKey where
 each start beginning one further context, or a member of an overlap site
 whose permission is taken, the members starting together at the step that
 reaches the site and joined at a step of their starter. Its first
-activation, `(id, 0)`, keeps its bindings until the strand is joined. -/
+activation, `(id, 0)`, keeps the bindings the join needs. A returning context
+that owes a result release keeps its last activation's storage until its
+pending cleanup retires it. -/
 structure Strand (P : Type) where
   id : StrandId
   frames : List (Frame P)

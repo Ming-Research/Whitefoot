@@ -214,7 +214,7 @@ structure Replaces (tc : TypeCells Ty) (prog : Program Ty) (nodeOf : P → Optio
   found : strandAt xs st.id = some st
   id : st'.id = st.id
   res : st'.resultTo = st.resultTo
-  fit : ∀ t, ResultFits tc prog nodeOf st t → ResultFits tc prog nodeOf st' t
+  fit : ∀ d t, st.resultTo = some d → ResultFits tc prog nodeOf st t → ResultFits tc prog nodeOf st' t
 
 theorem ChildOf.set {xs : List (Strand P)} {st st' : Strand P} {g : Frame P} {i : StrandId}
     (r : Replaces tc prog nodeOf xs st st') (h : ChildOf tc prog nodeOf xs g i) :
@@ -224,7 +224,7 @@ theorem ChildOf.set {xs : List (Strand P)} {st st' : Strand P} {g : Frame P} {i 
   · obtain rfl := strandAt_eq r.found hy (he.trans r.id)
     refine ⟨st', strandAt_setL_self hy he, fun name hn => ?_⟩
     obtain ⟨fn, k, b, t, h1, h2, h3, h4⟩ := hk name (by rw [← r.res]; exact hn)
-    exact ⟨fn, k, b, t, h1, h2, h3, r.fit t h4⟩
+    exact ⟨fn, k, b, t, h1, h2, h3, r.fit _ t hn h4⟩
   · exact ⟨y, strandAt_setL_other hy he, hk⟩
 
 theorem Joining.set {xs : List (Strand P)} {st st' : Strand P} {g : Frame P} {ids : List StrandId}
@@ -379,7 +379,7 @@ theorem ShapeL.stepHold {xs : List (Strand P)} {st st' : Strand P}
         AtomicWait prog nodeOf g next)
     (children : ∀ g ∈ st'.frames, ∀ i ∈ g.children, ChildOf tc prog nodeOf xs g i) :
     ShapeL tc prog nodeOf (setL xs st') := by
-  have r : Replaces tc prog nodeOf xs st st' := ⟨hst, hid, hres, fun t h =>
+  have r : Replaces tc prog nodeOf xs st st' := ⟨hst, hid, hres, fun _ _ _ h =>
     ⟨fun _ => by rw [hlast]; exact h.1 hcomp, fun v hv => h.2 v (by rw [← hr']; exact hv)⟩⟩
   have old := hsh.2.2 st hmem
   refine hsh.set r ⟨?_, ?_, hhold, frames, fun hc => ?_, ?_, ?_⟩
@@ -412,13 +412,13 @@ theorem ShapeL.step {xs : List (Strand P)} {st st' : Strand P}
   hsh.stepHold hst hmem hid hres hred hwit (by rw [hhold]; exact (hsh.2.2 st hmem).holding) hcomp' hcomp hr'
     hlast frames mode children
 
-/-- A strand replaced by its last return: it has completed, with no frame. -/
+/-- A strand replaced by its last return or the last step of its cleanup. -/
 theorem ShapeL.finish {xs : List (Strand P)} {st st' : Strand P}
     (hsh : ShapeL tc prog nodeOf xs) (hst : strandAt xs st.id = some st) (hmem : st ∈ xs)
     (hid : st'.id = st.id) (hres : st'.resultTo = st.resultTo) (hred : st'.redirect = st.redirect)
     (hwit : st'.within = st.within) (hhold : st'.holding = st.holding)
     (hframes : st'.frames = []) (hmode : st'.mode = .run)
-    (hfit : ∀ t, ResultFits tc prog nodeOf st t → ResultFits tc prog nodeOf st' t) :
+    (hfit : ∀ d t, st.resultTo = some d → ResultFits tc prog nodeOf st t → ResultFits tc prog nodeOf st' t) :
     ShapeL tc prog nodeOf (setL xs st') := by
   have old := hsh.2.2 st hmem
   refine hsh.set ⟨hst, hid, hres, hfit⟩ ⟨?_, ?_, ?_, ?_, fun _ => hframes, .inl hmode, ?_⟩
@@ -793,14 +793,18 @@ theorem call_strands {entry resume : P} {args : List (String × Held)} {dests : 
   cases h
   (rw [setStrand_strands, setCounts_strands, Machine.emit_strands]) <;> rfl
 
-/-- A return keeps the strands, finishes the strand with its result where
-the strand's result goes to a binding, or resumes the caller below. A result
-the finished strand holds is the first value returned. -/
+/-- A return keeps the strands, finishes the strand, queues the release of
+its unreceived result, or resumes the caller below. A result the finished
+strand holds is the first value returned. -/
 theorem ret_strands {r : List Owned}
     (h : applyControl env m1 st f callers (.ret r) accs eff = .next m₂ e) :
     m₂.strands = m1.strands ∨
       (callers = [] ∧ ∃ res : Option Held, (∀ hv, res = some hv → ∃ v, hv = .owned v ∧ r.head? = some v) ∧
         m₂.strands = setL m1.strands { st with completed := true, frames := [], result := res }) ∨
+      (callers = [] ∧ st.resultTo = none ∧ ∃ walk, m₂.strands = setL m1.strands { st with
+        frames := []
+        resultRelease := none
+        pending := [.release (discardedResultPlace f.act) walk, .drop f.act] }) ∨
       ∃ g rest, callers = g :: rest ∧ m₂.strands = setL m1.strands { st with frames := g :: rest } := by
   cases callers with
   | nil =>
@@ -809,6 +813,8 @@ theorem ret_strands {r : List Owned}
     all_goals first
       | (cases h; done)
       | (cases h; left; simp only [Machine.emit_strands]; done)
+      | (rename_i hw; have same := lifecycleWrite_strands hw; cases h
+         exact .inr (.inr (.inl ⟨rfl, by assumption, _, by rw [setStrand_strands, same]⟩)))
       | (cases h
          refine .inr (.inl ⟨rfl, _, ?_, setStrand_strands _ _⟩)
          intro hv hx
@@ -824,7 +830,7 @@ theorem ret_strands {r : List Owned}
       | (cases h; done)
       | (cases h; left; simp only [Machine.emit_strands]; done)
       | (cases h
-         refine .inr (.inr ⟨g, rest, rfl, ?_⟩)
+         refine .inr (.inr (.inr ⟨g, rest, rfl, ?_⟩))
          have hs := writePairs_strands ‹writePairs _ _ _ _ = .ok _›
          simp only [setStrand_strands, hs, Machine.emit_strands])
 
@@ -1114,7 +1120,14 @@ theorem step_shape {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
       · cases hss
         unfold StrandsShape
         simp only [setStrand_strands, Machine.emit_strands]
-        exact hsh'.step hst hmem rfl rfl rfl rfl rfl hcomp hcomp rfl rfl hshape.frames hshape.mode kids
+        by_cases done : st.frames.isEmpty && rest.isEmpty = true
+        · have empty := List.isEmpty_iff.mp (Bool.and_eq_true_iff.mp done).1
+          have mode : st.mode = .run := by simpa [empty] using hshape.mode
+          refine hsh'.finish hst hmem rfl rfl rfl rfl rfl empty mode ?_
+          intro _ _ _ fit
+          exact ⟨by simp [done], fit.2⟩
+        · exact hsh'.step hst hmem rfl rfl rfl rfl rfl (by simp [done, hcomp])
+            hcomp rfl rfl hshape.frames hshape.mode kids
   | nil =>
     rcases hshape.mode with hmode | ⟨g, rest, ids, next, hfr, hmode, hjoin⟩ |
         ⟨g, rest, o, hd, seen, next, hfr, hmode, hh0, hwait⟩
@@ -1206,12 +1219,12 @@ theorem step_shape {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
           | ret r =>
             have hrf := retFits_of_leaves hleaves
             have hlen := controlMatches_ret_length hcm
-            rcases ret_strands hss with h2 | ⟨hcn, res, hres, h2⟩ | ⟨g, rest, hcn, h2⟩
+            rcases ret_strands hss with h2 | ⟨hcn, res, hres, h2⟩ | ⟨_, unbound, _, h2⟩ | ⟨g, rest, hcn, h2⟩
             · unfold StrandsShape; rw [h2, hM1s]; exact hsh'
             · subst hcn
               unfold StrandsShape; rw [h2, hM1s]
               refine hsh'.finish hst hmem rfl rfl rfl rfl rfl rfl hmode ?_
-              intro t ht
+              intro _ t _ ht
               refine ⟨(fun h => by simp at h), ?_⟩
               intro hv hhv
               obtain ⟨fn', b', hl, hb', hbr⟩ := ht.1 hcomp
@@ -1233,6 +1246,12 @@ theorem step_shape {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
               unfold retFits at hrf
               simp only [hbr] at hrf
               exact hrf
+            · unfold StrandsShape; rw [h2, hM1s]
+              refine hsh'.finish hst hmem rfl rfl rfl rfl rfl rfl hmode ?_
+              intro d _ bound _
+              change st.resultTo = none at unbound
+              rw [unbound] at bound
+              cases bound
             · subst hcn
               unfold StrandsShape; rw [h2, hM1s]
               refine hsh'.step hst hmem rfl rfl rfl rfl rfl hcomp hcomp rfl ?_ ?_ (.inl hmode) ?_

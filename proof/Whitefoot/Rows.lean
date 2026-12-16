@@ -22,8 +22,9 @@ activation started.
 
 What the later parts own enters as parameters (`Params`): the value of an
 operation table row (part L5), what a callee resolves to (part L13), the
-places an edge releases with the walk of each (part L4), the path step of a
-field selection and the subscript cell of a base (part L4), the outcome a
+places an edge releases, the walks for those places and unbound results,
+the path step of a field selection, and the subscript cell of a base
+(part L4), the outcome a
 `propagate` operand gives (part L6, [ERR-3]) and whether an atomic statement's
 handle is read-only (part L3). A row reads through a reference by
 `derefStep`, which part L4 gives
@@ -1474,7 +1475,7 @@ def sourceRowWith {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params
         | c :: _ =>
           match callOf prm src (.node "expr" [c]), spawnOf prm src (.node "expr" [c]) with
           | some (g, as), _ => callTo g as none (next.map resumePoint)
-          | none, some (g, as) => startTo g as none (next.map point)
+          | none, some (g, as) => startTo g as none (next.map resumePoint)
           | none, none => withExpr prm src act scope fuel (.node "expr" [c]) fun _ => jump next
         | [] => .outside "an expression statement with no call"
       | "return_stmt", ph =>
