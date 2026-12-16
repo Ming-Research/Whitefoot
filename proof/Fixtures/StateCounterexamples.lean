@@ -1,4 +1,5 @@
 import Fixtures.States
+import Whitefoot.Interface.Relations
 import Whitefoot.StateProof.Basics
 
 /-!
@@ -4912,6 +4913,39 @@ def interval : HeaderInfo :=
 
 end ReboundSummary
 
+/-! ## REF-1, STATE-5. Rebinding without a branch
+
+The body always installs the second reference. No choice, placement
+or entering operand changes between the two visits to the header. -/
+namespace ConsecutiveVisits
+
+open ReboundSummary
+
+def atHead (i : Nat) : ArrivalAt cx :=
+  { atSlot i with took := fun _ => none }
+def pathTo (x : String) : RefTarget := { target x 0 with cond := [] }
+def info : HeaderInfo :=
+  { loop with summaries := [("r", [pathTo "i", pathTo "j"])] }
+def start := header cx never entering info
+def rebind : Act cx := .write "r" [] (.value "second") "next"
+def rhs := start.perform (.form "second" "xs" [.index "j"] (T.ref u64) none)
+def back := rhs.perform rebind
+def supplied (i : Nat) := info.withSummaries (atHead i) (val (atHead 0) [])
+
+#guard entering.joins.isEmpty && covers entering (atHead 0) (val (atHead 0) [])
+#guard rebind.formedIn rhs && back.WellFormed && covers back (atHead 1) (supplied 0)
+#guard info.formedIn entering [back] && start.WellFormed && start.joins.isEmpty
+#guard entering.nodes.all fun n =>
+  sameHeld (contentIn (evalAll cx (supplied 0) entering) n.name)
+    (contentIn (evalAll cx (supplied 1) entering) n.name)
+#guard [0, 1].all fun i =>
+  sameHeld ((supplied i).own (info.summaryName "r")) ((atHead i).store.get? (pl "r"))
+#guard summaryHolds entering info (supplied 0) (atHead 0) && covers start (atHead 0) (supplied 0)
+#guard summaryHolds entering info (supplied 1) (atHead 1)
+#guard covers start (atHead 1) (supplied 1)
+
+end ConsecutiveVisits
+
 /-! ## Placing a declaration must preserve the old node contents -/
 namespace PlacementDependency
 
@@ -4995,6 +5029,62 @@ def formed := st.perform form
 
 end IndependentExtent
 
+/-! ## STATE-2. The selected type determines the length
+
+For the flat array [1,7] the length is two. Reading it instead as
+descriptor storage takes its first word as a length of one. Exercise
+both ways a whole read can return an older name. -/
+namespace ReusedExtent
+
+def layout : StateSetting :=
+  { cx with toRelSetting := { setting with
+      measure := fun t m w =>
+        if t == T.wordStorage && m == "len" then IndexSupport.lengthWord w else tMeasure t m w } }
+def xs := arrV [1, 7]
+def here : ArrivalAt layout :=
+  let s := storeOf [("xs", .owned xs)]
+  { store := s, entry := s, history := [], took := fun _ => none, place := fun r => some (pl r) }
+def inputs : SValuation :=
+  { base := fun x => if x == "V" then some xs else none,
+    own := fun x => if x == "old" then some (.owned xs) else none,
+    place := here.place, took := here.took }
+def input (whole : Bool) (ty : T) : State layout :=
+  let empty : State layout := {}
+  let st := if whole then
+      (empty.addValue "old" .own ty).addNode "V" (.ver (.value "old")) (T.arr u64)
+    else
+      (empty.addNode "V" (.ver .base) (T.arr u64)).addValue "old" (.read "V" []) ty
+  st.setRoot "xs" "V"
+def act : Act layout := .form "ref" "xs" [] EqualExtents.refTy (some (lit 2))
+def taken (st : State layout) : Bool :=
+  let out := st.perform act
+  let memo := evalAll layout inputs out
+  st.WellFormed && act.formedIn st && (checkCovers layout st here inputs (fun _ => "")).problems.isEmpty &&
+    formalValid st here "xs" && st.versionRead "xs" [] &&
+    extentAt layout st inputs here "xs" [] EqualExtents.refTy (some (lit 2)) &&
+    out.nodes.all fun n => st.has n.name || (contentIn memo n.name).any fun h => typedHeld layout h n.ty
+def correct (st : State layout) : Bool :=
+  let out := st.perform act
+  out.facts.any (·.id == "ref:formation") &&
+    sameHeld (contentIn (evalAll layout inputs out) "length ref") (some (o 2)) &&
+    (checkCovers layout out here inputs (fun _ => "")).problems.isEmpty
+def falseEquation (whole : Bool) : Bool :=
+  let st := input whole T.wordStorage
+  let out := st.perform act
+  taken st && out.canon "target ref" == "old" &&
+    sameHeld (contentIn (evalAll layout inputs out) "length ref") (some (o 1)) &&
+    (checkCovers layout out here inputs (fun _ => "")).problems.any
+      (·.startsWith "the fact ref:formation ")
+
+#guard layout.measure (T.arr u64) "len" xs == some 2 && layout.measure T.wordStorage "len" xs == some 1
+#guard [false, true].all fun whole =>
+  let st := input whole (T.arr u64)
+  taken st && correct st && (st.perform act).canon "target ref" == "old"
+#guard !falseEquation false
+#guard !falseEquation true
+
+end ReusedExtent
+
 /-! ## REF-2. A parent capture has to remain valid when sliced -/
 namespace ParentValidity
 
@@ -5018,6 +5108,41 @@ def current := atBinding [slot 0, slot 1]
 #guard !accepted bound (atBinding [slot 1, slot 0])
 
 end ParentValidity
+
+/-! ## REF-2, REF-4. A live temporary root can name another capture
+
+The memo keeps the first slot. After that binding ends, the same root
+can again have valid history, this time for the second slot. -/
+namespace TemporaryCapture
+
+open EqualExtents
+
+def traced : StateSetting := { cx with toRelSetting := setting.withOwnership }
+def parent : State traced := ({} : State traced).applyAll
+  [.lit "data" (storage 7) T.wordStorage, .declare "xs" "xs" "data" "xs0",
+   .lit "i0" (u 0) u64, .lit "i1" (u 1) u64,
+   .formRange "r" "size" "xs" [] refTy left (lit 1)]
+def cut := slice "i0" "i1" (some "r")
+def inputs := (witnessFor [slot 0] 1).supply
+  [("s", some (.range (pl "xs") [slot 0])), ("length", some (o 1))]
+def bind (b : Place) (es : List Place) : Event :=
+  ⟨[], .refBind (rootOf "r") es (some b), [], false⟩
+def firstBind := bind (pl "xs") [slot 0]
+def ended : History := #[firstBind, ⟨[], .scopeEnd [rootOf "r"], [], false⟩]
+def visit (h : History) : ArrivalAt traced :=
+  { store := machine.store, entry := machine.entry, history := h, place := machine.place, took := machine.took }
+def accepts (h : History) :=
+  rangeAt traced parent inputs (visit h) "s" "length" "xs" [] refTy cut (lit 1)
+def rebound := ended.push (bind (pl "xs") [slot 1])
+
+#guard parent.WellFormed && (Act.formRange "s" "length" "xs" [] refTy cut (lit 1)).formedIn parent
+#guard (visit rebound).store.get? (pl "r") == none && traced.refValid rebound (rootOf "r")
+#guard sameHeld (contentIn (evalAll traced inputs parent) "r") (some (.range (pl "xs") [slot 0]))
+#guard accepts #[firstBind] && !accepts ended
+#guard !accepts rebound
+#guard !accepts (ended.push (bind (pl "other") [slot 0]))
+
+end TemporaryCapture
 
 /-! ## EFF-1. The suffix of a window selector starts at its element -/
 namespace SelectorSuffix
