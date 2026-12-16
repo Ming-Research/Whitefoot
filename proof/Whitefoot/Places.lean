@@ -624,7 +624,7 @@ def Sel.IsPrefix : Sel → Sel → Prop
   | _, _ => False
 
 theorem Sel.IsPrefix.refl (x : Sel) : x.IsPrefix x := by
-  cases x <;> simp [IsPrefix, List.prefix_refl]
+  cases x <;> simp [IsPrefix]
 
 theorem Sel.IsPrefix.places_subset {x y : Sel} (h : x.IsPrefix y) : x.places ⊆ y.places := by
   cases x <;> cases y <;> simp only [IsPrefix, places] at h ⊢
@@ -938,6 +938,7 @@ def formationStep (tc : TypeCells Ty) (val : Valuation) (st : Store) (sel : Sel)
 
 /-- A checked element or re-slice of the capture selects the same places
 in the full walk. Its bound prevents truncation. -/
+omit [DecidableEq Ty] in
 theorem formationStep_prefix {tc : TypeCells Ty} {val : Valuation} {st : Store} {a : StepR Ty}
     {x walk y : Sel} (hp : x.IsPrefix walk) (hd : a ≠ .deref)
     (hs : formationStep tc val st x a = some y) : formationStep tc val st walk a = some y := by

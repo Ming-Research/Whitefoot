@@ -825,6 +825,7 @@ variable {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {now
 
 /-- Read the location once. A different candidate at a join may satisfy
 the anchor condition alone. -/
+omit [DecidableEq Ty] in
 theorem holder (good : Joins.Good (fun _ => True) a) (shared : targetsShared tc val now act G a = true)
     {h : Holder Ty} (hm : h ∈ a.holders) (hv : h.invalid = none) :
     ∃ l ∈ h.targets, ∃ y, (now.root? (.binding act h.name)).bind Held.sel? = some y ∧
