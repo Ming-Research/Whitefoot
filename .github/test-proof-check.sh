@@ -263,6 +263,17 @@ expect_build() {
     grep -q "^== START $label " "$work/$name.txt" || fail "run-check.pl did not start the build as $label in $name"
 }
 
+expect_recorded_build() {
+    local name=$1 label=$2 budget=$3
+    awk -F '\t' -v label="$label" -v budget="$budget" '
+        /^proof-build(\t|-)/ {
+            count++
+            matched = (NF == 3 && $1 == label && $3 != "" && $3 == budget)
+        }
+        END { exit !(count == 1 && matched) }
+    ' "$work/$name-record.stages" || fail "$name did not record $label with a $budget s budget"
+}
+
 # Nothing restored: the build is held to its own row, whatever proof/.lake
 # holds, and a passing one leaves the record of every module file (and not the
 # lakefile) in it, with the hash of its bytes.
@@ -272,6 +283,7 @@ run_model fresh
 grep -q '^proof-check: nothing restored; the build runs as proof-build$' "$work/fresh.txt" || fail "a build with nothing restored did not say so"
 grep -q '^proof-build 0$' "$work/logs-fresh/stages" || fail "a build with nothing restored was not labelled proof-build"
 grep -q '^== BUDGET proof-build: [0-9.]* s of 600 s ([a-z]*) ==$' "$work/fresh.txt" || fail "a build with nothing restored was not held to its own row"
+expect_recorded_build fresh proof-build 600
 record=$tree/proof/.lake/whitefoot-sources
 [ "$(wc -l < "$record" | tr -d ' ')" -eq 9 ] || fail "the record does not hold one line for each of the nine module files: $(cat "$record")"
 [ "$(cut -d' ' -f2 "$record" | tr '\n' ' ')" = "A.lean B.lean E.lean F.lean G.lean H.lean I.lean Sub/C.lean Sub/D.lean " ] \
@@ -293,6 +305,7 @@ run_model leaf
 expect_build leaf proof-build-cached "1 of 9 modules to rebuild (1 changed since the kept directory was built)"
 grep -q 'held to proof-build-cached$' "$work/leaf.txt" || fail "a narrow build was not reported held to its own row"
 grep -q '^  [A-Z-]*: proof-build-cached took [0-9.]* s, over its 0 s [a-z]* budget$' "$work/leaf-record" || fail "a narrow build was not held to the row of proof-build-cached: $(cat "$work/leaf-record")"
+expect_recorded_build leaf proof-build-cached 0
 [ "$(wc -l < "$work/logs-leaf/stages" | tr -d ' ')" -eq 6 ] || fail "a narrow build changed the stages"
 
 # The count follows imports through every step: a change of A rebuilds A, B,
@@ -305,6 +318,7 @@ run_model wide
 expect_build wide proof-build-cached-wide "5 of 9 modules to rebuild (1 changed since the kept directory was built)"
 grep -q 'held to proof-build$' "$work/wide.txt" || fail "a wide build was not reported held to proof-build"
 grep -q '^== BUDGET proof-build-cached-wide: [0-9.]* s of 600 s ([a-z]*, held to row proof-build) ==$' "$work/wide.txt" || fail "a wide build was not held to the row of proof-build"
+expect_recorded_build wide proof-build-cached-wide 600
 test ! -s "$work/wide-record" || fail "a wide build within the row of proof-build left an entry in the budget record: $(cat "$work/wide-record")"
 
 # A third exactly is narrow and one module over it is wide: a change of F
