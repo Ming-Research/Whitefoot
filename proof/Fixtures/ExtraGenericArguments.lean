@@ -57,24 +57,54 @@ private def bindingEntry (target : String) (args : List TyW) : Program :=
 
 private def boundMember := (⟨.here, ["A", "m"]⟩ : Path)
 
-private def forwardedMember (asEntry : Bool) (args : List TyW) : Program :=
-  let first := .decl (bindingView "A" "I" [] [{ member := "m", fn := here "f", site := cat 66 72 }]
-    (cat 50 65))
+private def forwardedMember (asEntry : Bool) (args : List TyW) (mismatch : Bool := false) : Program :=
+  let source := .decl (ifaceView "Source"
+    [{ name := "first", sig := unitSig, site := cat 36 40 },
+     { name := "m", sig := unitSig, site := cat 41 46 }] (cat 31 35))
+  let first := .decl (bindingView "A" "Source" []
+    [{ member := "first", fn := here "f", site := cat 66 72 },
+     { member := "m", fn := here "helper", targs := u8Args, site := cat 74 96 }] (cat 50 65))
+  let sig := if mismatch then { unitSig with params := [{ name := "x", ty := tyP "u8" }] } else unitSig
+  let receiver := .decl (ifaceView "I" [{ name := "m", sig := if asEntry then sig else unitSig,
+                                          site := cat 20 30 }] (cat 10 19))
+  let take := if asEntry then takeDecl
+    else unitGeneric "take" [{ fnParam "callback" with fnSig := some sig }] 100
   let use := if asEntry then binding boundMember args else rawIn boundMember args []
   let main := if asEntry then mainWith [callStmt "take" [tyN "B"] 800]
     else mainWith [callStmt "caller" [] 800]
-  constructed [iface, unitGeneric "f" [] 140, takeDecl, first, use, main]
+  constructed [receiver, source, unitGeneric "f" [] 140, unitGeneric "helper" [{ name := "T" }] 180,
+    take, first, use, main]
 
-private def forwardedCalls (asEntry : Bool) : List Callee :=
-  let p := (forwardedMember asEntry []).typed fixtureParams l3Fixture
-  let owner := if asEntry then "main" else "caller"
+private def typedCalls (p : Program) (owner target : String) : List Callee :=
+  let p := p.typed fixtureParams l3Fixture
   let calls := ((p.view constructedFile).decls.find? (·.name == owner)).map DeclView.calls
   (calls.getD []).filterMap fun c =>
     match c.callee with
-    | .func q _ _ => if q == here "take" then some c.callee else none
+    | .func q _ _ => if q == here target then some c.callee else none
     | _ => none
 
-private def forwardedTarget : Callee := .func (here "take") [] [.ref (.decl Kernel.bundleModule "f") [] []]
+private def helperRef : DeclRef := .decl Kernel.bundleModule "helper"
+
+private def forwardedTarget : Callee := .func (here "take") [] [.ref helperRef [.head "u8" 0] []]
+
+private def forwardedEdges (p : Program) (owner : String) : List (List String) :=
+  match (p.view constructedFile).decls.find? (·.name == owner) with
+  | none => []
+  | some d =>
+    let sc := Kernel.NameScope.of fixtureParams l3Fixture p Kernel.bundleModule constructedFile d
+    ((Kernel.edgesOf sc d).filter (·.dst == helperRef)).map fun e => e.args.map Kernel.EdgeArg.text
+
+private def forwardingCycle : Program :=
+  let first := .decl (bindingView "A" "I" [] [{ member := "m", fn := ⟨.here, ["B", "m"]⟩,
+                                               site := cat 66 72 }] (cat 50 65))
+  constructed [iface, first, binding boundMember [], mainWith []]
+
+private def qualifiedFormal (args : List TyW) : Program :=
+  let work := .decl (ifaceView "Work" [{ name := "run", sig := unitSig, site := cat 20 30 }] (cat 10 19))
+  let app : Generic := { name := "Work", kind := "interface", group := some (here "Work") }
+  let call := callStmt "recurse" [.fnArg ⟨.here, ["Work", "run"]⟩ args.length :: args.flatten] 800
+  constructed [work, .decl { unitDecl "recurse" [app] 780 [call] with rawArgSites := [(0, rawSite)] },
+    mainWith []]
 
 private def qualifiedInterface : Program :=
   let i := .decl (ifaceView "I" [{ name := "m", sig := unitSig, site := cat 20 30 }]
@@ -93,6 +123,8 @@ private def extra (rule : String) (condition : Nat) (site : Site) (target : Stri
 private def examples : List (String × Program × Expected) :=
   [("f()", ordinaryCall [], .accept),
    ("f::<u8>()", ordinaryCall u8Args, extra "FN-2" 4 calleeSite "f"),
+   ("f::<u8, u16>()", ordinaryCall [tyP "u8", tyP "u16"],
+    .reject .semantic "FN-2" 4 calleeSite ["f", "u8", "u16"]),
    ("f::<EmptyBinding>()", emptyGroupCall, .reject .semantic "FN-2" 4 calleeSite ["f", "EmptyBinding"]),
    ("fn p", rawArgument "p" [], .accept),
    ("fn p::<u8>", rawArgument "p" u8Args, extra "FN-3" 9 rawSite "p"),
@@ -101,22 +133,31 @@ private def examples : List (String × Program × Expected) :=
    ("m = f;", bindingEntry "f" [], .accept),
    ("m = f::<u8>;", bindingEntry "f" u8Args, extra "FN-3" 9 entrySite "f"),
    ("fn A::m", forwardedMember false [], .accept),
-   ("fn A::m::<u8>", forwardedMember false u8Args, extra "FN-3" 9 rawSite "A::m"),
+   ("fn A::m::<u16>", forwardedMember false [tyP "u16"], .reject .semantic "FN-3" 9 rawSite ["A::m", "u16"]),
    ("m = A::m;", forwardedMember true [], .accept),
-   ("m = A::m::<u8>;", forwardedMember true u8Args, extra "FN-3" 9 entrySite "A::m"),
+   ("m = A::m::<u16>;", forwardedMember true [tyP "u16"], .reject .semantic "FN-3" 9 entrySite ["A::m", "u16"]),
+   ("mismatching raw receiver", forwardedMember false [] true,
+    .reject .semantic "FN-4" 1 rawSite ["A::m", "parameter 0"]),
+   ("mismatching binding receiver", forwardedMember true [] true,
+    .reject .semantic "FN-4" 1 entrySite ["m", "parameter 0"]),
+   ("binding member cycle", forwardingCycle, .reject .semantic "FN-3" 7 (cat 50 65) ["B", "A"]),
+   ("fn Work::run", qualifiedFormal [], .accept),
+   ("fn Work::run::<u64>", qualifiedFormal [tyP "u64"], .reject .semantic "FN-3" 9 rawSite ["Work::run", "u64"]),
    ("fn helper::<T>", completeInstance "helper" [tyN "T"], .accept),
-   ("fn helper", completeInstance "helper" [], .reject .semantic "FN-3" 6 rawSite ["helper"]),
+   ("fn helper", completeInstance "helper" [], .reject .semantic "FN-3" 6 rawSite ["helper", "0 of 1 arguments"]),
    ("I<T>::m()", qualifiedInterface, .accept),
-   ("fn missing::<u8>", rawArgument "missing" u8Args, .reject .resolution "FN-3" 1 rawSite ["missing"]),
-   ("m = p::<u8>;", bindingEntry "p" u8Args, .reject .resolution "FN-3" 1 entrySite ["p"]),
-   ("m = takes_value;", bindingEntry "takes_value" [], .reject .semantic "FN-4" 1 entrySite ["m"])]
+   ("fn missing::<u8>", rawArgument "missing" u8Args,
+    .reject .resolution "FN-3" 1 rawSite ["missing", "function argument", "function", "function parameter"]),
+   ("m = p::<u8>;", bindingEntry "p" u8Args,
+    .reject .resolution "FN-3" 1 entrySite ["p", "function argument", "function", "function parameter"]),
+   ("m = takes_value;", bindingEntry "takes_value" [], .reject .semantic "FN-4" 1 entrySite ["m", "parameter 0"])]
 
 private def agrees (expected : Expected) (verdict : Verdict) (reports : List Kernel.Staged) : Bool :=
   match expected, verdict with
   | .accept, .accept => true
   | .reject stage rule condition site fields, .reject r =>
     reports.contains (stage, r) && r.rule == rule && r.site == site &&
-      r.payload.head? == some s!"condition {condition}" && fields.all r.payload.contains
+      r.payload == s!"condition {condition}" :: fields
   | _, _ => false
 
 private def observe : String × Program × Expected → Bool × String
@@ -129,10 +170,15 @@ private def observe : String × Program × Expected → Bool × String
     (agrees expected verdict reports, s!"{label}: {repr stage}, {repr verdict}")
 
 private def verify : IO Unit := do
-  let actuals := [("raw forwarding", forwardedCalls false), ("binding forwarding", forwardedCalls true)]
-  let selections := actuals.map fun (label, calls) =>
-    (calls == [forwardedTarget], s!"{label}: {repr calls}")
-  let results := examples.map observe ++ selections
+  let forwarding : Bool → String → String → Bool × String := fun asEntry owner label =>
+    let p := forwardedMember asEntry []
+    let calls := typedCalls p owner "take"
+    let edges := forwardedEdges p owner
+    (calls == [forwardedTarget] && edges == [["u8"]], s!"{label}: calls {repr calls}, edges {repr edges}")
+  let formal := typedCalls (qualifiedFormal []) "recurse" "recurse"
+  let results := examples.map observe ++
+    [forwarding false "caller" "raw forwarding", forwarding true "main" "binding forwarding",
+     (formal == [.func (here "recurse") [] [.formal 0]], s!"qualified formal: {repr formal}")]
   unless results.all Prod.fst do
     throw (IO.userError (String.intercalate "\n" (results.map Prod.snd)))
 
