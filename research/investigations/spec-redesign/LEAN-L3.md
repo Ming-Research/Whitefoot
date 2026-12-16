@@ -2725,6 +2725,46 @@ The theorem table and standard axiom check passed. The build checked
 the conditional composition below and its use by `entryConstChecks_of`.
 The three inputs and `ConstApplicationSources` remain open.
 
+#### Which construction rejection reaches the caller?
+
+The joint run above establishes rejection of all three bad uses of
+`Pair`. Its guards check the selected rejection for only one of them.
+Inspecting [CallHeads](../../../proof/Fixtures/ConstSources.lean) at
+`04d3fc73d` and `54f3ac82c` gives the same coverage. The declaration
+expects `[type, const]`. Each use has the construction site `cat 50 62`
+in the fixture record [TYPE-5, condition 6].
+
+| Use | Expanded kinds checked by both readers | Check of the diagnostic at those revisions |
+| --- | --- | --- |
+| `program (makePair true)` | `[const, type]` | `mismatch` finds a semantic candidate |
+| `insertedFunction` | `[fn, type, const]` | `mismatch` finds a semantic candidate |
+| `pairUse true` | `[const, type]` | `rejectedConstruction` checks the selected rejection and its semantic report |
+
+The distinction matters even with successful formation. A nonempty
+report list makes [`clean`](../../../proof/Fixtures/VerdictInputs.lean)
+false before it consults the selection. A different rejection could
+therefore win while both `!clean` and `mismatch` hold. Conversely, on
+the original model at `805130ba7`, the failed `!clean` guards at lines
+570 and 677 imply that both unit verdicts were empty by the definition
+of `clean` at that commit. This deduction from run 49741176493 gives
+the earlier behavior of the first two uses. The reversed binding has
+its own failed selection guard in run 49783432195.
+
+For the next joint check, keep the expansion, slot and candidate guards
+and apply `rejectedConstruction` separately to the first two programs
+at that same site. This tests the rule, condition and full site of the
+result from [`unitVerdicts`](../../../proof/Whitefoot/Modules/Composition.lean)
+and finds that very rejection tagged `.semantic` in the reports.
+Each expansion is checked independently of how the payload is printed.
+
+If another report wins, compare the staged reports with the selected
+value. Frontend reports across the unit precede the semantic reports,
+which are considered in bound module order. Within a selection,
+[`fixtureSelect`](../../../proof/Fixtures/Select.lean) compares stage,
+file ordinal, start, stop and rule order before its remaining tie
+breakers. DIAG-4 fixes precedence at the same offending use and leaves
+the order between distinct semantic nodes to the implementation.
+
 #### The four parts and their shared statements
 
 The split selected for #1379 leaves the executable corrections, regression
