@@ -249,7 +249,7 @@ RootWalksDecide L3 open
 # local literal propagation steps at a successful entry.
 EntryConstChecks L3 open
 EntryFunctionChecks L3 open
-FullArgumentsRead L3 open
+FullArgumentsRead L3 proved fullArgumentsRead
 EntryRequestsEnumerated L3 proved entryRequestsEnumerated
 # #1346 TypeProof/EntryRows.lean proves entryRowsRecovered_of_viewSources
 # with ViewSources as a premise.
