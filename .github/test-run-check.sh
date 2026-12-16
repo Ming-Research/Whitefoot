@@ -543,16 +543,10 @@ group_comparison_preparation() {
     [ "$(uname -s)" = Linux ] || return 0
     comparison_preparation "$1" > "$dir/preparation"
     test -s "$dir/preparation"
-    mkdir -p "$dir/home/.cargo/bin" "$dir/research/experiments/interpreter-compare"
+    mkdir -p "$dir/home/.cargo/bin"
     for tool in clang ld.lld cargo rustc redis-benchmark redis-cli taskset; do
         ln -s /bin/true "$dir/home/.cargo/bin/$tool"
     done
-    cat > "$dir/research/experiments/interpreter-compare/run.sh" <<'TOOLS'
-set -eu
-test "$1" = tools
-test "$OUT" = "$RUNNER_TEMP/out"
-touch "$RUNNER_TEMP/tools-checked"
-TOOLS
     cat > "$dir/hold.pl" <<'HOLD'
 open my $out, '>', shift or die $!;
 print {$out} "$$\n";
@@ -562,6 +556,17 @@ HOLD
     # Run the workflow shell against the private lock and let the real process
     # listings expose only the process started by this test.
     cat > "$dir/scope" <<'SCOPE'
+bash() {
+    case "$1" in
+        */interpreter-compare/run.sh)
+            # The tool probe belongs to the diagnostic. Supply its result in
+            # the scratch shell so the preparation test reads no research input.
+            [ "$#" = 2 ] && [ "$2" = tools ] && [ "$OUT" = "$RUNNER_TEMP/out" ] || return 1
+            touch "$RUNNER_TEMP/tools-checked"
+            ;;
+        *) command bash "$@" ;;
+    esac
+}
 pgrep() { command pgrep "$@" | awk -v pid="$CHECK_TEST_PID" '$1 == pid'; }
 ps() { command ps "$@" | awk -v pid="$CHECK_TEST_PID" '$1 == pid'; }
 nproc() { printf '1\n'; }
