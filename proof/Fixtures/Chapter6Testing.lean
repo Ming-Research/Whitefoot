@@ -1440,6 +1440,30 @@ def sharedWork (top : String) : Nat × Nat × Nat :=
 
 /-! ## FN-2 argument laws -/
 
+-- An empty interface between two type parameters contributes no
+-- position. The later parameters keep their written indices.
+open Kernel.L3 in
+#guard
+  let empty := ifaceView "I" [] default
+  let d := { outer2Def with header := { outer2Def.header with
+    generics := [{ name := "T" }, iGroup, u8Formal "w", nU64, { name := "U" }] } }
+  let p := bundleProgram rootMain { items := [.decl empty, .decl d] }
+  let sc := NameScope.of fixtureParams l3Fixture p bundleModule rootMain d
+  (groupScope sc iGroup).isSome &&
+    parameters sc == [(⟨0, .ty, 0⟩, 0, 0), (⟨1, .fn, 0⟩, 2, 0),
+      (⟨2, .const, 0⟩, 3, 0), (⟨3, .ty, 1⟩, 4, 0)] &&
+    ordinal? (header sc) .ty 1 == some 3 && ordinal? (header sc) .ty 2 == none
+
+open Kernel.L3 in
+#guard
+  let xs : List Argument := [.unit, .function (fnOf "g") [], .constant (.lit 2), .int 8 false]
+  let arg := Argument.function (fnOf "f") [.fnParam 0, .nominal (.prelude "Array")
+    [.typeParam 1, .constant (.op "+" (.param 0) (.lit 1))]]
+  (match substitute xs arg with
+   | some (.function f [.function g [], .nominal (.prelude "Array") [.int 8 false, .constant (.lit 3)]]) =>
+     f == fnOf "f" && g == fnOf "g"
+   | _ => false) && (substitute xs (.function (fnOf "f") [.typeParam 2])).isNone
+
 -- FN-2 condition 1 requires Cap's const argument. TYPE-12 gives Array
 -- both a runtime spelling and one with an explicit capacity.
 #guard
@@ -1558,6 +1582,20 @@ private def sharedFileScope (entries : Bool) : NameScope :=
   let sc := sharedFileScope false
   match groupTarget sc none default (here "A") with
   | some (.binding r b) => ((bindingItems 8 sc r b).run []).toOption.isSome
+  | _ => false
+-- A completed value is available even when the remaining depth
+-- would be insufficient to compute it from scratch.
+#guard
+  let sc := sharedFileScope false
+  match groupTarget sc none default (here "A") with
+  | some (.binding r b) =>
+    let shallow := bindingItems 1 sc r b
+    match (bindingItems 8 sc r b).run [], shallow.run [] with
+    | .ok ([.ty .unit], memo), .error none =>
+      match shallow.run memo with
+      | .ok ([.ty .unit], _) => true
+      | _ => false
+    | _, _ => false
   | _ => false
 #guard
   match expandArgs (sharedFileScope false) none default [tyN "A"] with
