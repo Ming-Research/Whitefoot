@@ -6128,13 +6128,14 @@ def sliceArgumentChecks (kind : SliceCall) (hi : Nat) : IO Unit := do
   let some (m, f, .ok store rows ctl) := stepAt l (1, 4) | throw (IO.userError "no call step")
   let some (c, a, node) := nodeAt? cells l.prog l.pr 1 4 | throw (IO.userError "no call node")
   let val := ownAt l (1, 4)
-  let captures := nodeCaptures c val f.act (stepStoreBefore l m) a node.evs
-  expectEq "named binding" (boundRefsHeld cells val m.store f.act store captures) true
-  let recordsMatch := match kind with
-    | .tail => decide (hi ≤ 1)
-    | _ => true
-  expectEq "reference binding records" (refBindsMatch c val m.store store f.act a node.evs rows captures)
-    recordsMatch
+  let before := stepStoreBefore l m
+  let captures := nodeCaptures c val f.act before a node.evs
+  expectEq "named binding and static locations" (boundRefsHeld cells val m.store f.act store captures,
+    refBindsMatch c val m.store store f.act a node.evs rows captures) (true, true)
+  match kind with
+  | .tail => expectEq "reference selection at tail preparation"
+      (eventSelectionsMatch c val f.act before (RowEvent.accesses rows) a 0 0 node.evs) (decide (hi ≤ 1))
+  | _ => pure ()
   let arg := match ctl with
     | .call _ args _ _ => args.lookup "p"
     | .scopeExit .. => store.root? (.binding f.act (tempName "arg" 1))

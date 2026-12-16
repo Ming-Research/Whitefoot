@@ -1150,7 +1150,7 @@ theorem Tracked.transferBind (h : Tracked o u t) (hc : Checked c evs) (hg : Join
       have hi := (Bool.and_eq_true_iff.mp hit).2
       split at hi
       · rename_i p hp
-        obtain ⟨l, hl, ok⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp hi).1
+        obtain ⟨l, hl, ok⟩ := List.any_eq_true.mp hi
         unfold argLocHolds at ok
         obtain ⟨path, held⟩ := Bool.and_eq_true_iff.mp ok
         have hd := (Bool.and_eq_true_iff.mp path).1

@@ -1468,6 +1468,33 @@ def argLocHolds (tc : TypeCells Ty) (val : Valuation) (store : Store) (act : Act
      | .cover _ _ suf => !suf.contains .deref) &&
     locHolds tc val store act l ts base
 
+/-- A self-tail temporary stays under a resolved parameter path [REF-1,
+FN-10]. `eventSelectionsMatch` checks the exact selection at each
+preparation. A transfer copies a value read from its input store. -/
+def transferBindMatches (c : Ctx Ty) (val : Valuation) (st store : Store) (act : ActId) (st0 : AState Ty)
+    (evs : List (Ev Ty)) (accs : List Access) (r : Root) (ts : List Place) (base : Option Place) : Bool :=
+  match r with
+  | .binding a x =>
+    let tail : Bool :=
+      match tailCallArgs c st0 evs with
+      | some (sa, args) =>
+        (List.range args.length).any fun i =>
+          x == tempName "arg" i &&
+            (match args[i]? with
+             | some (.ref p) => (resolve sa p).any fun l =>
+                 argLocHolds c.tc val (formationStore st store act l.known.root) act l ts base
+             | _ => false)
+      | none => false
+    let copied : Bool :=
+      ((evs.getLast?.map Ev.isTransfer).getD false) &&
+        accs.any fun acc =>
+          acc.kind != .write &&
+            (match st.get? acc.place with
+             | some h => h.targets == some ts && h.base == base
+             | none => false)
+    a == act && (tail || copied)
+  | _ => false
+
 /-- The selection a reference holds: its place, or its base and elements. -/
 def Held.sel? : Held → Option Sel
   | .ref q => some (.one q)
@@ -1585,36 +1612,6 @@ the store already holds those bindings, so the argument uses an empty list. -/
 def resolveFormation (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId)
     (refs : List (String × Option Sel)) : RPlace Ty → Option Sel :=
   resolvePlaceWith (formationStep c.tc val st) c.body st act refs
-
-/-- Each self-tail argument record matches the written operand in the call
-store and stays under a resolved location [REF-1, REF-4, FN-10]. The final
-binding is checked separately. A transfer copies a value read from its
-input store. -/
-def transferBindMatches (c : Ctx Ty) (val : Valuation) (st store : Store) (act : ActId) (st0 : AState Ty)
-    (evs : List (Ev Ty)) (accs : List Access) (r : Root) (ts : List Place) (base : Option Place) : Bool :=
-  match r with
-  | .binding a x =>
-    let tail : Bool :=
-      match tailCallArgs c st0 evs with
-      | some (sa, args) =>
-        (List.range args.length).any fun i =>
-          x == tempName "arg" i &&
-            (match args[i]? with
-             | some (.ref p) =>
-               (resolve sa p).any (fun l =>
-                 argLocHolds c.tc val (formationStore st store act l.known.root) act l ts base) &&
-               (resolveFormation c val store act [] p).any (fun s => ts == s.places && base == s.base?)
-             | _ => false)
-      | none => false
-    let copied : Bool :=
-      ((evs.getLast?.map Ev.isTransfer).getD false) &&
-        accs.any fun acc =>
-          acc.kind != .write &&
-            (match st.get? acc.place with
-             | some h => h.targets == some ts && h.base == base
-             | none => false)
-    a == act && (tail || copied)
-  | _ => false
 
 /-- Stop before access `n`, retaining the original continuations up to
 that point. Executing this prefix with `execRow` gives the store in
@@ -1828,8 +1825,8 @@ def preparedRefsMatch (c : Ctx Ty) (val : Valuation) (act : ActId) (args : List 
 /-- Whether, after a step whose node makes a self-tail call, each argument
 temporary of a reference argument holds exactly what the run-time resolution
 of the argument's place selects (`resolveFormation`, `Held.selects`). An argument
-passes the reference its place names [REF-1, REF-4, FN-10]. `transferBindMatches`
-checks the record written to the temporary. The place is
+passes the reference its place names [REF-1, REF-4, FN-10].
+`eventSelectionsMatch` checks each preparation separately. The place is
 resolved in the store `store` the step leaves, as a call's argument is read
 where its row has run: a reference variable an event of the node binds
 before the call holds its new reference there, and only scope exits, which

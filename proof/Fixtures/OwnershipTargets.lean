@@ -1208,20 +1208,25 @@ private def pageTemporaryRecords : Option (List Bool × List Bool) := do
   guard (provedPage store act "w" 1)
   let direct := at_ "w" [page 1]
   let captured := via "s"
-  let call (p : RPlace T) : List (Ev T) := [.call 0 [.ref p] [] none true]
   let root := Root.binding act (tempName "arg" 0)
+  let prepare := fun es => store.setRoot root (some (.range w es))
   let check := fun p es =>
-    transferBindMatches c Sym.own store store act a (call p) [] root es (some w)
-  let final := store.setRoot root (some (.range w slots))
-  guard (tailArgsHeld c Sym.own final act a (call direct))
-  let checkRows := fun es =>
-    let rows : List RowEvent := [.refBind root es (some w), .refBind root slots (some w)]
-    matchRefRecords cells Sym.own store act
-      (transferBindMatches c Sym.own store final act a (call direct) []) [] rows
+    preparedRefsMatch c Sym.own act [.ref p] store (prepare es)
+  let call : Ev T := .call 0 [.ref direct] [] none true
+  let evs := [call, call]
+  let first := (evAccesses c a 0 call).length
+  let second := (nodeAccesses c a evs).length
+  let final := prepare slots
+  guard (tailArgsHeld c Sym.own final act a evs)
+  -- Only the first temporary differs between these two preparations.
+  let checkEvents := fun es =>
+    let before := fun i =>
+      some (if i < first then store else if i < second then prepare es else final)
+    eventSelectionsMatch c Sym.own act before [] a 0 0 evs
   return ([check direct slots, check direct (slots.take 1),
-    check captured (slots.take 1), check captured slots], [checkRows slots, checkRows (slots.take 1)])
+    check captured (slots.take 1), check captured slots], [checkEvents slots, checkEvents (slots.take 1)])
 
-#eval expectEq "each tail argument record must match its written operand"
+#eval expectEq "each tail preparation must match its written operand"
   pageTemporaryRecords (some ([true, false, true, false], [true, false]))
 
 -- At entry s still holds slot 4. Rebinding it to the same written page

@@ -2995,6 +2995,17 @@ range projections. The [proof job on `e35c427a7`](https://github.com/Ming-Resear
 accepted the first bound and refused the second, with the concrete formation
 results unchanged.
 
+After merging #1336, the [proof job on `a518b34d9`](https://github.com/Ming-Research/Whitefoot/actions/runs/49814905029/job/153481478489)
+reported two failures in `OwnershipTargets`. `transferBindMatches` compared
+each temporary with the first call's operand in the final store. The
+comparison refused a valid preparation before a source rebind and valid
+interior preparations with different extents. Exact selection now uses
+#1336's `eventSelectionsMatch`, where `preparedRefsMatch` reads the written
+operand and temporary at each preparation's own cuts. `transferBindMatches`
+supplies the resolved location check. The page fixture checks the complete
+fresh page, the original held extent and a shortened first preparation
+followed by the same correct final temporary.
+
 #### Which records fix a prefix? (#1336)
 
 Two questions about `RowPrefixCorrespondence` in
