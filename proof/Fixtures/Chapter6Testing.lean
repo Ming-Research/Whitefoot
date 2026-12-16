@@ -900,7 +900,10 @@ def refFormal (referent : TyW) : DeclView :=
 -- In `x: &S<fn helper::<u8>, Run<u8>>`, the function argument and its
 -- own type argument occupy tokens one and two. `Run<u8>` starts at three.
 #eval do
-  let s : DeclView := { kind := .struct, name := "S", site := cat 1 6,
+  let s : DeclView := {
+    kind := .struct
+    name := "S"
+    site := cat 1 6
     header := { generics := [{ name := "apply", kind := "fn", fnSig := some unitSig }, { name := "T" }] } }
   let helper := unitDecl "helper" [{ name := "U" }] 60
   let ref := refFormal (tyN "S" [.fnArg (here "helper") 1 :: tyP "u8", runU8])
