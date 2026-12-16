@@ -147,12 +147,11 @@ private def consumer (binder : String) : DeclView :=
 
 private def program (binder : String) := withMain [.decl iface, .decl (consumer binder)]
 
-private def clean (p : Program) : Bool :=
+private def reports (p : Program) : Option (List Staged) := do
   let t := p.typed fixtureParams l3Fixture
-  match boundUnit t with
-  | .ok u => (u.modules.flatMap (tagged (chapter5Judgments fixtureParams ++
-      chapter6Judgments fixtureParams l3Fixture) t)).isEmpty
-  | _ => false
+  let u ← (boundUnit t).toOption
+  return u.modules.flatMap (tagged (chapter5Judgments fixtureParams ++
+    chapter6Judgments fixtureParams l3Fixture) t)
 
 private def scope (d : DeclView) := NameScope.of fixtureParams l3Fixture (program "U") bundleModule constructedFile d
 
@@ -205,13 +204,15 @@ example (checked : sourceRecords (program "U") = true) : SourceFormat (program "
   let d := consumer "U"
   let sc := scope d
   let cx := (typeDecl sc (Inventory.ofProgram fixtureParams l3Fixture p)).2
-  clean p && decide (bundleModule ∈ p.unitModules) && (boundsOf sc d).length == 1 &&
+  reports p == some [] && decide (bundleModule ∈ p.unitModules) && (boundsOf sc d).length == 1 &&
     match (Kernel.resolveCallee cx (some 0) getMember |>.run {}).1 with
     | some (.member (.decl m "I") _ "get") =>
       m == bundleModule && (cx.locals.lookup ("x", some 0, .block [])).bind (·.mt.ownedTy?) == some (.param 0)
     | _ => false
 
-#guard !clean (program "n")
+-- FN-3 line 1145 locates the wrong binder kind at the interface application.
+#guard reports (program "n") ==
+  some [(.semantic, condRej "FN-3" 3 (cat 100 101) ["I", "[n]", "1 header parameters"])]
 
 example : (constructedFile, consumer "U") ∈ moduleDecls (program "U") bundleModule :=
   List.mem_iff_getElem?.mpr ⟨1, rfl⟩

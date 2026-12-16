@@ -1148,6 +1148,11 @@ private def parcelReader (localName : String) : Program :=
 #guard boundX (parcelReader "Parcel") readItem 0 rootMain == some (.named (.program dataMod "Parcel") [] [])
 #guard boundX (parcelReader "Other") readItem 0 rootMain == some (.named (.program dataMod "Parcel") [] [])
 
+-- CONST-1 line 1083 compares the const term's declared type with the receiver.
+#guard
+  let sc := Kernel.NameScope.of fixtureParams l3Fixture (parcelReader "Parcel") rootMod rootMain readItem
+  Kernel.ctermTy sc (some 0) ⟨rootMain, 82, 86⟩ (.name "item") == some (.named (.program dataMod "Parcel") [] [])
+
 -- FN-1 line 1657 and TYPE-6 line 1000. The prelude function's T is its
 -- own formal even when the calling module has a struct named T.
 private def boxMain : DeclView :=

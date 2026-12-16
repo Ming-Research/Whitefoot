@@ -170,7 +170,7 @@ def ctermTy (sc : NameScope) (pt : Point) (site : Site) : CTerm → Option Ty
   | .name s =>
     match lookup sc (constNameUse s pt site) with
     | .ok (.local l) => constParamTy sc l.name
-    | .ok (.target (.decl (.decl m n) _) .namedConst) => namedConstTy sc m n
+    | .ok (.target (.decl _ d) _) => some (elabTy! sc none d.constTy)
     | _ => none
 
 /-- Whether a term names a const generic, whose value an instance fixes. -/
