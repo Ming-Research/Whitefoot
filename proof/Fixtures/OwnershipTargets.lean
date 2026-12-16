@@ -1240,9 +1240,21 @@ private def payloadNames (same : Bool) : Lowered :=
     patch := [((0, 4), fun _ => bind)] }
 
 private def payloadWitness (L : Lowered) : Option (Bool × Bool × Bool × Bool) := do
-  let (m, f, .ok store _ _) ← stepAt L (0, 4) | none
+  let (m, f, .ok store events _) ← stepAt L (0, 4) | none
   let (c, a, node) ← nodeAt? cells L.prog L.pr 0 4
   let [e] := node.evs | none
+  let (st, _) ← rootFrame m
+  let before := rowStoreBefore L m st f
+  let first := capturesThrough c Sym.own f.act before a []
+  let last := capturesThrough c Sym.own f.act before a [e]
+  guard (last.accesses == (RowEvent.accesses events).length)
+  guard (e.boundRefs.all fun name =>
+    match e.formedPlace c name, captureSelection c Sym.own f.act first (some m.store) e name with
+    | some source, some (_, sel, _) =>
+      resolveFormation c Sym.own m.store f.act (boundSoFar f.act []) source == some sel &&
+        last.refs.lookup name == some (some sel) &&
+        (boundSoFar f.act events).lookup name == some (some sel)
+    | _, _ => false)
   let out := (evStep c a e).1
   let h ← out.holders.find? (·.name == "r")
   let [l] := h.targets | none
@@ -1286,8 +1298,26 @@ private def payloadWrite (other : Bool) : Lowered :=
                nd [.scopeExit [["e", "p", "r", "elt"]]] [6],
                nd [retStatus 0] []] } }
 
+-- For the requested write, the only change since entry is an owned
+-- temporary. The roots supplying any reference parameter are unchanged.
+private def editPremises (L : Lowered) (m : Machine Pt) (st : Strand Pt) (f : Frame Pt)
+    (ctl : Control Pt) (c : Ctx T) (a : AState T) (e : Ev T) (x : RowStepAt) : Bool := Id.run do
+  let accesses := evAccesses c a 0 e
+  let n := (RowEvent.accesses x.prior).length
+  let some sa := accesses[n]? | return false
+  let some snapshot := rowStoreBefore L m st f n | return false
+  let root := Root.binding f.act (tempName "old" 0)
+  let some (.owned old) := x.before.root? root | return false
+  let expected := m.store.setRoot root (some (.owned old))
+  return n + 1 == accesses.length && snapshot.roots == x.before.roots && snapshot.acts == x.before.acts &&
+    m.store.root? root == none && x.before.roots == expected.roots && x.before.acts == expected.acts &&
+    heldWellFormed m.store f.act && heldWellFormed x.before f.act &&
+    (boundSoFar f.act x.prior).isEmpty &&
+    accessMatches c.tc Sym.own m.store x.before f.act ctl.pendingDest x.access sa &&
+    accessHeld c Sym.own m.store x.before f.act x.prior x.access sa
+
 private def payloadEdit (L : Lowered) : Option (Bool × Bool × Bool × Bool) := do
-  let (m, f, .ok store es _) ← stepAt L (0, 4) | none
+  let (m, f, .ok store es ctl) ← stepAt L (0, 4) | none
   let (st, _) ← rootFrame m
   let (c, a, node) ← nodeAt? cells L.prog L.pr 0 4
   let some e := node.evs.head? | none
@@ -1296,6 +1326,7 @@ private def payloadEdit (L : Lowered) : Option (Bool × Bool × Bool × Bool) :=
   let n := (evAccesses c a 0 e).length
   let xs := rowAccesses st.reach f.point (L.rowAt f.point f.act) m.store (RowEvent.accesses es).length
   let x ← xs[n - 1]?
+  guard (editPremises L m st f ctl c a e x)
   let held ← x.before.root? (.binding f.act h.name)
   let ts ← held.targets
   let g : TargetMap := fun _ => none
@@ -1377,7 +1408,7 @@ private def joinedRecord : Lowered :=
 private def recordEdit (actual : Bool) : Option (List Bool) := do
   let L := joinedRecord
   let tc := recordCells
-  let (m, f, .ok _ es _) ← stepAt L (0, 9) | none
+  let (m, f, .ok _ es ctl) ← stepAt L (0, 9) | none
   let (st, _) ← rootFrame m
   let (c, a, node) ← nodeAt? tc L.prog L.pr 0 9
   let e ← node.evs.head?
@@ -1393,6 +1424,7 @@ private def recordEdit (actual : Bool) : Option (List Bool) := do
   let n := (evAccesses c a 0 e).length
   let xs := rowAccesses st.reach f.point (L.rowAt f.point f.act) m.store (RowEvent.accesses es).length
   let x ← xs[n - 1]?
+  guard (editPremises L m st f ctl c a e x)
   let root := Place.binding f.act "x"
   let q := root.below [2]
   let start := if actual then root.below [0] else q

@@ -84,6 +84,19 @@ theorem storage_tail {q : Place} {t a e : Ty} {p : Path}
       · exact ⟨j, rest, by rw [hi]⟩
       · simp [route, el, hi] at h
 
+/-- An edit below a storage base is disjoint from each descriptor
+word. The path of the edit and the base are typed at the same root. -/
+theorem outside_word {p tail : Path} {q : Place} {t a b e : Ty}
+    (short : route tc s q t p = some a) (el : tc.elem a = some e)
+    (long : route tc s q t (p ++ tail) = some b) (hne : tail ≠ [])
+    (i : Nat) (hi : i ≠ Layout.slots) : ¬ tail <+: [i] ∧ ¬ [i] <+: tail := by
+  obtain ⟨j, rest, rfl⟩ := storage_tail el (route_cut short long) hne
+  constructor
+  · rintro ⟨_, eq⟩
+    exact hi (List.cons.inj eq).1.symm
+  · rintro ⟨_, eq⟩
+    exact hi (List.cons.inj eq).1
+
 /-- Localize a successful nested edit, including clearing a slot. -/
 theorem setAt_inside {p tail : Path} {v v' : Owned} {w : Option Owned}
     (hne : tail ≠ []) (edit : v.setAt (p ++ tail) w = some v') :
