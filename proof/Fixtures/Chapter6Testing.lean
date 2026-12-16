@@ -1410,4 +1410,21 @@ def distinctMembers : Program :=
 
 #guard (heapPath "members" distinctMembers ["main", "pick", "inner", "boxed"]).agrees
 
+/-- Count completed expansions, projected members and substituted actuals
+for the same call. Each construction pushes its result onto its memo, so
+recomputing a child and removing duplicate edges later would still fail. -/
+def sharedWork (top : String) : Nat × Nat × Nat :=
+  let p := sharedEntries top "C"
+  match definitionOf p (fnOf "main") with
+  | none => (0, 0, 0)
+  | some (m, f, d) =>
+    let sc := Kernel.NameScope.of fixtureParams l3Fixture p m f d
+    let (result, bindings) := (Kernel.resolveFns sc (some 0) (mainAt 403 419) [tyN top]).run []
+    let (args, members) := (Kernel.fnArgsOf 0 (result.getD [])).run []
+    let caller : Inst := { fn := fnOf "main" }
+    let (_, actuals) := (fnActualsWith caller (ShareCommon.shareCommon' args)).run []
+    ((bindings.filter (·.2.isSome)).length, members.length, actuals.length)
+
+#guard ["A", "B", "C", "D"].map sharedWork == [(1, 1, 1), (2, 2, 2), (3, 3, 3), (4, 4, 4)]
+
 end Kernel.Modules.Fixtures.Chapter6Testing

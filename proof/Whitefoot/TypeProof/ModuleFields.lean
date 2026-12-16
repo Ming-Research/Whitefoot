@@ -244,7 +244,7 @@ private theorem field_item {sc : NameScope} {w : TyW} {s : Site} {t : Ty}
     (value : ∀ b e, t ≠ .run b e) :
     (∃ j, t = .param j ∧ j < (boundsOf sc sc.d).length) ∨
     (referentBody sc none s w = w ∧
-      expandItemAt (declCount sc.p + 1) sc none s w = .ok [.ty t]) := by
+      expandItemAt (declCount sc.p + 1) sc none s w = pure (.ok [.ty t])) := by
   cases w with
   | nil => contradiction
   | cons tok rest =>

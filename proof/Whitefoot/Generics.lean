@@ -718,13 +718,31 @@ def tyEdgesList (site : Site) : List Ty → List Edge
   | t :: ts => tyEdges site t ++ tyEdgesList site ts
 end
 
-/-- The edges of the binding entries in a list, each with its complete
-argument list (`plain` gives each argument), and those of the entries in
-that list, at every depth. -/
-def entryEdges (plain : XArg → EdgeArg) (site : Site) : List XArg → List Edge
-  | [] => []
-  | .entry r ys :: xs =>
-    ({ dst := r, args := ys.map plain, site } : Edge) :: (entryEdges plain site ys ++ entryEdges plain site xs)
+/-- Local to one written call. Reading an argument for closedness can fill
+the FN-3 memo but only emitting its edge marks a member as seen. -/
+structure EdgeMemo where
+  bindings : BindingMemo := []
+  seen : List EntryId := []
+
+private def edgeItems (sc : NameScope) (pt : Point) (site : Site) (items : List TyW) :
+    StateM EdgeMemo (Option (List XArg)) := do
+  let (result, bindings) := (expandArgsAt (declCount sc.p + 1) sc pt site items).run (← get).bindings
+  modify fun s => { s with bindings }
+  return result.1
+
+/-- Emit a binding member's dependencies once at this site, in order of
+first encounter. Each parent still includes every position in its list. -/
+def entryEdges (plain : XArg → StateM EdgeMemo EdgeArg) (site : Site) :
+    List XArg → StateM EdgeMemo (List Edge)
+  | [] => pure []
+  | .entry r ys origin :: xs => do
+    if let some key := origin then
+      if (← get).seen.contains key then return ← entryEdges plain site xs
+      modify fun s => { s with seen := key :: s.seen }
+    let args ← ys.mapM plain
+    let children ← entryEdges plain site ys
+    let more ← entryEdges plain site xs
+    return { dst := r, args, site } :: (children ++ more)
   | _ :: xs => entryEdges plain site xs
 
 /-- The edges of the function arguments in an expanded list written at the
@@ -733,17 +751,19 @@ each argument), and the function arguments in that list add their own, at
 every depth. A raw one's arguments are read in the template, a binding
 entry's are those read in the binding (`entryEdges`). Each level of nesting
 takes one token of the written list, so its `fuel` tokens bound the depth. -/
-def fnArgEdges (sc : NameScope) (plain : XArg → EdgeArg) (i : Nat) (site : Site) : Nat → List XArg → List Edge
-  | 0, _ => []
-  | fuel + 1, xs => xs.flatMap fun
-    | .entry r ys => ({ dst := r, args := ys.map plain, site } : Edge) :: entryEdges plain site ys
-    | .raw q items =>
-      match lookup sc (fnArgUse q (some i) site) with
-      | .ok (.target (.decl r _) _) =>
-        (expandArgs sc (some i) site items).1.toList.flatMap fun ys =>
-          ({ dst := r, args := ys.map plain, site } : Edge) :: fnArgEdges sc plain i site fuel ys
-      | _ => []
-    | _ => []
+def fnArgEdges (sc : NameScope) (plain : XArg → StateM EdgeMemo EdgeArg) (i : Nat) (site : Site) :
+    Nat → List XArg → StateM EdgeMemo (List Edge)
+  | 0, _ => pure []
+  | fuel + 1, xs => do
+    let edges ← xs.mapM fun
+      | x@(.entry ..) => entryEdges plain site [x]
+      | .raw q items => do
+        let .ok (.target (.decl r _) _) := lookup sc (fnArgUse q (some i) site) | return []
+        let some ys ← edgeItems sc (some i) site items | return []
+        let args ← ys.mapM plain
+        return { dst := r, args, site } :: (← fnArgEdges sc plain i site fuel ys)
+      | _ => pure []
+    return edges.flatten
 
 /-- A function argument is closed exactly when its leaves expand without
 caller parameters. An interface with header binders writes those parameters
@@ -751,12 +771,13 @@ as leaves. An interface without binders is itself a leaf whose FN-3
 expansion can still supply member formals. Read leaves at every depth before
 projecting nominal types, which would erase their function arguments.
 Binding entries are closed in the caller's scope. -/
-private def fnItemsClosed (sc : NameScope) (pt : Point) (site : Site) (items : List TyW) : Bool :=
+private def fnItemsClosed (sc : NameScope) (pt : Point) (site : Site) (items : List TyW) :
+    StateM EdgeMemo Bool := do
   let leaves := items.flatMap fun ts => ts.filterMap fun tok =>
     match tok with
     | .name _ 0 | .fnArg _ 0 | .const _ => some [tok]
     | _ => none
-  (expandArgs sc pt site leaves).1.any fun xs => xs.all fun
+  return (← edgeItems sc pt site leaves).any fun xs => xs.all fun
     | .formal _ | .ty (.param _) => false
     | .c a => a.closed
     | _ => true
@@ -777,18 +798,20 @@ def edgesOf (sc : NameScope) (d : DeclView) : List Edge :=
   let fns := fnBinders sc
   let calls := d.writtenCalls.flatMap fun (i, c) =>
     -- An argument as an edge supplies it, without the edges of its own.
-    let plain : XArg → EdgeArg := fun
-      | .ty t => .ty t
-      | .c x => .c x
-      | .formal k => .fn ⟨.here, [(fns[k]?).getD ""]⟩ (some k) true
-      | .entry r _ => .fn ⟨.here, [r.text]⟩ none true
-      | .raw q items => .fn q none (fnItemsClosed sc (some i) c.site items)
+    let plain : XArg → StateM EdgeMemo EdgeArg := fun
+      | .ty t => pure (.ty t)
+      | .c x => pure (.c x)
+      | .formal k => pure (.fn ⟨.here, [(fns[k]?).getD ""]⟩ (some k) true)
+      | .entry r .. => pure (.fn ⟨.here, [r.text]⟩ none true)
+      | .raw q items => do return .fn q none (← fnItemsClosed sc (some i) c.site items)
     match lookup sc { path := c.callee, domain := .lexical, admits := [.function], role := "callee name",
                       point := some i, site := c.site } with
     | .ok (.target (.decl r _) _) =>
-      (expandArgs sc (some i) c.site c.targs).1.toList.flatMap fun xs =>
-        ({ dst := r, args := xs.map plain, site := c.site } : Edge) ::
-          fnArgEdges sc plain i c.site (tokensOf c.targs + 1) xs
+      let read : StateM EdgeMemo (List Edge) := do
+        let some xs ← edgeItems sc (some i) c.site c.targs | return []
+        let args ← xs.mapM plain
+        return { dst := r, args, site := c.site } :: (← fnArgEdges sc plain i c.site (tokensOf c.targs + 1) xs)
+      read.run' {}
     | _ => []
   nominal ++ calls
 

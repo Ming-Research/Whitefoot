@@ -607,16 +607,25 @@ def declaredRef (gens : List String) (t : TyW) : TyRef :=
     | .const ⟨.num v, none⟩ => some (.const v)
     | _ => none
 
+/-- A call's type arguments, type then const, as part L13 holds them. -/
+def callRefs (nt : Nat) (xs : List XArg) : List TyRef :=
+  (XArg.types xs).map (·.toTyRef nt) ++ (XArg.consts xs).map (CArg.toTyRef nt)
+
 /-- The function arguments of a resolved list (`resolveFns`) as part L13's
-view holds them: a function parameter by position, or a function with its
-type arguments, type then const, and its own function arguments, at every
-depth. -/
-def fnArgsOf (nt : Nat) : List XArg → List FnArg
-  | [] => []
-  | .formal k :: xs => .formal k :: fnArgsOf nt xs
-  | .entry r ys :: xs =>
-    .ref r ((XArg.types ys).map (·.toTyRef nt) ++ (XArg.consts ys).map (CArg.toTyRef nt)) (fnArgsOf nt ys) ::
-      fnArgsOf nt xs
+view holds them. Build each binding member's subtree once per call at this
+type parameter count, keeping every occurrence in its original position.
+The origin is local to this projection and does not enter the call. -/
+def fnArgsOf (nt : Nat) : List XArg → StateM (List (EntryId × FnArg)) (List FnArg)
+  | [] => pure []
+  | .formal k :: xs => do return .formal k :: (← fnArgsOf nt xs)
+  | .entry r ys origin :: xs => do
+    let memo ← get
+    if let some arg := origin.bind (fun key => memo.lookup key) then
+      return arg :: (← fnArgsOf nt xs)
+    let children ← fnArgsOf nt ys
+    let arg := FnArg.ref r (callRefs nt ys) children
+    if let some key := origin then modify fun entries => (key, arg) :: entries
+    return arg :: (← fnArgsOf nt xs)
   | _ :: xs => fnArgsOf nt xs
 
 -- spec FN-5 0bd8ed50fedcde08
@@ -628,10 +637,6 @@ construction record or other operation with its declared result type. -/
 def calleeView (sc : NameScope) (nt : Nat) (i : Nat) (c : CallW) : Option Callee :=
   let fns := fnBinders sc
   let name := (c.callee.comps.getLast?).getD ""
-  -- the arguments of an expanded list as part L13 holds them: type
-  -- arguments, then const arguments
-  let refs (xs : List XArg) : List TyRef :=
-    (XArg.types xs).map (·.toTyRef nt) ++ (XArg.consts xs).map (CArg.toTyRef nt)
   if c.callee.single?.isSome && fns.contains name then (fns.findIdx? (· == name)).map Callee.formal
   else if c.member.isSome then
     -- a qualified member call: the function parameter of its member of the
@@ -651,8 +656,8 @@ def calleeView (sc : NameScope) (nt : Nat) (i : Nat) (c : CallW) : Option Callee
       | none => []
     some (.op k declared)
   else do
-    let xs ← resolveFns sc (some i) c.site c.targs (← (expandArgs sc (some i) c.site c.targs).1)
-    return .func c.callee (refs xs) (fnArgsOf nt xs)
+    let xs ← (resolveFns sc (some i) c.site c.targs).run' []
+    return .func c.callee (callRefs nt xs) ((fnArgsOf nt xs).run' [])
 
 mutual
 /-- A type and every type argument in it, at any depth. -/

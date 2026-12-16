@@ -593,6 +593,10 @@ def fnBinders (sc : NameScope) : List String :=
     | .fn n _ => some n
     | _ => none
 
+/-- A binding member is fixed by its declaration and its ordinal. Two
+members can name the same function with different arguments. -/
+abbrev EntryId := DeclRef × Nat
+
 /-- An argument of a written argument list after FN-3's expansion: a type; a
 const argument (its spelling and location belong to ConstSlot), or a
 function argument: a raw one with its written argument items, read
@@ -601,13 +605,14 @@ list, by its position among its expanded function parameters, or a resolved
 function argument (`resolveFns`): a function with its complete expanded
 argument list, read where that list is written, whose own function
 arguments are resolved in turn. A binding entry's function is one, read in
-the binding. -/
+the binding. Only that entry carries its origin for reuse on subsequent
+visits in the same program. -/
 inductive XArg where
   | ty (t : Ty)
   | c (a : CArg)
   | raw (q : Modules.Path) (items : List TyW)
   | formal (k : Nat)
-  | entry (r : DeclRef) (args : List XArg)
+  | entry (r : DeclRef) (args : List XArg) (origin : Option EntryId)
 
 def XArg.kind : XArg → String
   | .ty _ => "type"
@@ -648,6 +653,27 @@ def entryItem (e : Modules.BindEntry) : TyW :=
 nests deeper. -/
 def tokensOf (items : List TyW) : Nat := items.foldl (fun n t => n + t.length) 0
 
+/-- During one expansion a binding is read in its own scope just once.
+The first record marks a visit in progress (a back edge fails), and the
+second publishes the complete result, including failure. Lookup takes the
+newest record. FN-3 condition 7 diagnoses cycles separately. -/
+abbrev BindingMemo := List (DeclRef × Option (List XArg))
+
+def readBinding (r : DeclRef) (read : Unit → StateM BindingMemo (Option (List XArg))) :
+    StateM BindingMemo (Option (List XArg)) := do
+  if let some result := (← get).lookup r then return result
+  modify fun memo => (r, none) :: memo
+  let result ← read ()
+  modify fun memo => (r, result) :: memo
+  return result
+
+/-- Mark only the roots of the binding's own entries, preserving the
+origins of entries supplied by other bindings inside them. -/
+def markEntries (r : DeclRef) (entries : List XArg) : List XArg :=
+  (Modules.indexed entries).map fun
+    | (j, .entry f args _) => .entry f args (some (r, j))
+    | (_, x) => x
+
 mutual
 /-- A binding's complete argument list [FN-3]: its application's arguments,
 read in the binding, then each entry's function in written order, which
@@ -656,15 +682,17 @@ argument list, read in the binding as `Expands` reads `entryItem`, every
 function argument in it resolved (`resolveFns`). `depth` bounds the bindings
 followed, as `bindingItems`' does: each step enters a binding on an acyclic
 FN-3 path, which FN-3 condition 7 checks. -/
-def bindingArgsAt : Nat → NameScope → DeclRef → DeclView → Option (List XArg)
-  | 0, _, _, _ => none
-  | d + 1, sc, r, b => do
-    let bsc ← scopeOf sc r b
-    let (app, _) ← ((bindingItems (declCount sc.p) sc r b).run []).toOption
-    let items := b.entries.map entryItem
-    let xs ← (expandArgsAt d bsc none b.site items).1
-    let entries ← resolveFnsAt d bsc none b.site (tokensOf items + 1) xs
-    return app.map TArg.toXArg ++ entries
+def bindingArgsAt : Nat → NameScope → DeclRef → DeclView → StateM BindingMemo (Option (List XArg))
+  | 0, _, _, _ => pure none
+  | d + 1, sc, r, b => readBinding r fun _ =>
+    match scopeOf sc r b with
+    | none => pure none
+    | some bsc => do
+      let some (app, _) := ((bindingItems (declCount sc.p) sc r b).run []).toOption | return none
+      let items := b.entries.map entryItem
+      let (some xs, _) ← expandArgsAt d bsc none b.site items | return none
+      let some entries ← resolveFnsAt d bsc none b.site (tokensOf items + 1) xs | return none
+      return some (app.map TArg.toXArg ++ markEntries r entries)
 termination_by depth _ _ _ => (depth, 0, 0)
 
 -- spec FN-3 c503cec1d105ce92
@@ -673,42 +701,41 @@ termination_by depth _ _ _ => (depth, 0, 0)
 lookup keeps its resolution report. A malformed group or a failed
 binding is diagnosed at its own use or declaration. -/
 def expandItemAt (depth : Nat) (sc : NameScope) (pt : Point) (site : Site) (t : TyW) :
-    Except (Option Rejection) (List XArg) :=
+    StateM BindingMemo (Except (Option Rejection) (List XArg)) :=
   match t with
-  | [.const k] => do return [.c (← elabConst sc pt site k)]
+  | [.const k] => pure ((elabConst sc pt site k).map fun a => [XArg.c a])
   | .fnArg q n :: rest =>
     match (q.single?.bind fun nm => (fnBinders sc).findIdx? (· == nm)) with
-    | some k => if n != 0 then throw none else pure [.formal k]
+    | some k => if n != 0 then pure (.error none) else pure (.ok [.formal k])
     | none =>
       match takeItems (rest.length + 1) n rest with
-      | some (items, []) => pure [.raw q items]
-      | _ => throw none
+      | some (items, []) => pure (.ok [.raw q items])
+      | _ => pure (.error none)
   | .name q k :: rest =>
     match groupTarget sc pt site q with
-    | some (.binding r b) =>
-      if k != 0 then throw none
-      else match bindingArgsAt depth sc r b with
-        | some xs => pure xs
-        | none => throw none
+    | some (.binding r b) => do
+      if k != 0 then return .error none
+      let some xs ← bindingArgsAt depth sc r b | return .error none
+      return .ok xs
     | some (.iface r _) =>
       match takeItems (rest.length + 1) k rest with
       | some (items, []) =>
         match introductionOf sc r items with
-        | some (gi, g) => pure (forwardedArgs sc gi g)
-        | none => throw none
-      | _ => throw none
-    | none => do return [.ty (← elabTy sc pt site t)]
-  | _ => do return [.ty (← elabTy sc pt site t)]
+        | some (gi, g) => pure (.ok (forwardedArgs sc gi g))
+        | none => pure (.error none)
+      | _ => pure (.error none)
+    | none => pure ((elabTy sc pt site t).map fun a => [XArg.ty a])
+  | _ => pure ((elabTy sc pt site t).map fun a => [XArg.ty a])
 termination_by (depth, 1, 0)
 
 /-- Resolve every item independently. Only a complete expansion supplies
 positions for a parent's instantiation judgment [DIAG-4]. In particular,
 an empty group gives `some []` and a failed child gives `none`. -/
 def expandArgsAt (depth : Nat) (sc : NameScope) (pt : Point) (site : Site) (items : List TyW) :
-    Option (List XArg) × List Rejection :=
-  let results := items.map fun t => expandItemAt depth sc pt site t
+    StateM BindingMemo (Option (List XArg) × List Rejection) := do
+  let results ← items.mapM fun t => expandItemAt depth sc pt site t
   let groups : Option (List (List XArg)) := results.mapM Except.toOption
-  (groups.map List.flatten, results.filterMap fun | .error r => r | .ok _ => none)
+  return (groups.map List.flatten, results.filterMap fun | .error r => r | .ok _ => none)
 termination_by (depth, 2, 0)
 
 /-- An expanded list with each raw function argument resolved where the list
@@ -716,31 +743,33 @@ is written: its function by FN-3's lookup (`fnTarget`), and its written
 arguments expanded and resolved in turn, at every depth. A written list
 nests no deeper than its `fuel` tokens. -/
 def resolveFnsAt (depth : Nat) (sc : NameScope) (pt : Point) (site : Site) :
-    Nat → List XArg → Option (List XArg)
-  | _, [] => some []
-  | 0, .raw _ _ :: _ => none
+    Nat → List XArg → StateM BindingMemo (Option (List XArg))
+  | _, [] => pure (some [])
+  | 0, .raw _ _ :: _ => pure none
   | f + 1, .raw q items :: rest => do
-    let r ← fnTarget sc q pt site
-    let xs ← (expandArgsAt depth sc pt site items).1
-    let args ← resolveFnsAt depth sc pt site f xs
-    let more ← resolveFnsAt depth sc pt site (f + 1) rest
-    return .entry r args :: more
+    let some r := fnTarget sc q pt site | return none
+    let (some xs, _) ← expandArgsAt depth sc pt site items | return none
+    let some args ← resolveFnsAt depth sc pt site f xs | return none
+    let some more ← resolveFnsAt depth sc pt site (f + 1) rest | return none
+    return some (.entry r args none :: more)
   | fuel, x :: rest => do
     let more ← resolveFnsAt depth sc pt site fuel rest
-    return x :: more
+    return more.map (x :: ·)
 termination_by fuel xs => (depth, 3 + fuel, xs.length)
 end
 
 /-- A written argument list after FN-3's expansion (`expandArgsAt`). -/
 def expandArgs (sc : NameScope) (pt : Point) (site : Site) (items : List TyW) :
     Option (List XArg) × List Rejection :=
-  expandArgsAt (declCount sc.p + 1) sc pt site items
+  (expandArgsAt (declCount sc.p + 1) sc pt site items).run' []
 
-/-- An expanded list, written in `sc` at `pt` and `site` as the tokens
-`items`, with every raw function argument resolved there (`resolveFnsAt`). -/
-def resolveFns (sc : NameScope) (pt : Point) (site : Site) (items : List TyW) (xs : List XArg) :
-    Option (List XArg) :=
-  resolveFnsAt (declCount sc.p + 1) sc pt site (tokensOf items + 1) xs
+/-- Expand a call and resolve nested raw arguments in the same memo so a
+binding can be reused across different levels of the written list. -/
+def resolveFns (sc : NameScope) (pt : Point) (site : Site) (items : List TyW) :
+    StateM BindingMemo (Option (List XArg)) := do
+  let depth := declCount sc.p + 1
+  let (some xs, _) ← expandArgsAt depth sc pt site items | return none
+  resolveFnsAt depth sc pt site (tokensOf items + 1) xs
 
 /-- The type and const arguments of an expanded list, in order. -/
 def XArg.types (as : List XArg) : List Ty := as.filterMap fun | .ty t => some t | _ => none

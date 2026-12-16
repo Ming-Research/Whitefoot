@@ -1041,7 +1041,7 @@ What changed:
   already use. Before, `callsOf` looked it up a second time by `resolveFn`,
   so `ViewOf`'s calls conjunct would have needed the two lookups to agree on
   raw arguments.
-- `XArg.entry r args` holds a resolved function argument's complete
+- `XArg.entry r args origin` holds a resolved function argument's complete
   expanded list. `bindingArgsAt` reads a binding's entries as `Expands.binding`
   does, `entryItem` expanded in the binding (`entryItem` moved to
   `Declarations.lean` for both), and resolves them by `resolveFnsAt`.
@@ -1153,6 +1153,40 @@ the resolved reference preserves the diagnostic at the written argument.
 `BundleSelection.nestedActual` checks that `apply::<fn apply::<fn std::x::f>>()`
 selects the same library modules before and after typing and that the
 closure reaches `x`'s `f` through both instances of `apply`.
+
+#### Sharing repeated binding entries
+
+The design review gave a chain with one new instance at each level.
+`A.run` selects `plain`. Each of B, C and D selects `pair` with the
+previous binding in both positions. On the guards alone, reading each
+level from `main` produced 1, 2, 4 and 8 edges to `plain` and 0, 1, 3
+and 7 to `pair`. Every `pair` edge had two arguments
+([run 49724569998](https://github.com/Ming-Research/Whitefoot/actions/runs/49724569998/job/153175921400)).
+These repeated visits come from paths to the same entries. The number
+of distinct instances discussed under “Cost of visiting instances” is
+a separate question.
+
+- Within one expansion, `readBinding` memoizes the complete result by
+  declaration in the binding's own scope, including failures. A visit
+  in progress cannot supply a list. FN-3 condition 7 still reports cycles.
+- A resolved entry carries its binding's declaration and member ordinal.
+  The edge walk shares the expansion memo across the written call and
+  emits the dependencies of each member once there. The first occurrence
+  fixes the order. Every parent retains both positions. The typed view
+  builds the member once per call and reuses it at every occurrence.
+- The origin stays out of `FnArg` and `Inst`. Substitution memoizes by
+  complete resolved argument for one caller instance. Lean's
+  `ShareCommon.shareCommon'` and `withPtrEqDecEq` allow shared children
+  to compare equal immediately while retaining structural equality.
+
+In `Fixtures/Chapter6Testing.lean`, `sharedWork` counts completed binding
+expansions, projected members and substituted actuals. Each count must
+increase by one per level. The lists used for lookup can take linear
+work per lookup. The guard counts constructions, not elapsed time.
+`sharedEdges` checks the edges and their arities. `pairTargets` inspects
+both calls before closure deduplication and replaces D's second C with A
+to check order. `distinctMembers` checks that two members selecting
+`inner` with different arguments retain the second one's path to `boxed`.
 
 ### Typing's statements (#1059)
 

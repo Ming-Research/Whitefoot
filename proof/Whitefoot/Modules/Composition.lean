@@ -215,13 +215,24 @@ def Inst.decEqList : (a b : List Inst) → Decidable (a = b)
   | [], _ :: _ => isFalse (fun e => nomatch e)
   | _ :: _, [] => isFalse (fun e => nomatch e)
   | a :: as, b :: bs =>
-    match Inst.decEq a b, Inst.decEqList as bs with
-    | isTrue h1, isTrue h2 => isTrue (by rw [h1, h2])
-    | isFalse h1, _ => isFalse (fun e => h1 (List.cons.inj e).1)
-    | _, isFalse h2 => isFalse (fun e => h2 (List.cons.inj e).2)
+    match withPtrEqDecEq a b (fun _ => Inst.decEq a b) with
+    | isFalse h1 => isFalse (fun e => h1 (List.cons.inj e).1)
+    | isTrue h1 =>
+      match Inst.decEqList as bs with
+      | isTrue h2 => isTrue (by rw [h1, h2])
+      | isFalse h2 => isFalse (fun e => h2 (List.cons.inj e).2)
 end
 
-instance : DecidableEq Inst := Inst.decEq
+/-- The walk can compare instances built at different calls. Share equal
+subtrees across the two keys before comparing their children, and stop at
+the first difference. Lean's sharing primitive is logically the identity
+and `withPtrEqDecEq` retains the structural decision in full. -/
+instance : DecidableEq Inst := fun a b =>
+  withPtrEqDecEq a b fun _ =>
+    if a.fn != b.fn || a.fns.isEmpty || b.fns.isEmpty then Inst.decEq a b
+    else
+      let pair := ShareCommon.shareCommon' (a, b)
+      Inst.decEq pair.1 pair.2
 
 /-- A type with the instance's type actuals put for its type parameters. -/
 def substTy (actuals : List TyRef) (t : TyRef) : TyRef :=
@@ -252,19 +263,32 @@ inductive CallStep where
   | inst (i : Inst) (site : Site)
   | op (kind : OpKind) (declared : TyRef) (site : Site)
 
+/-- A memo belongs to one call in one caller instance. Thus the complete
+resolved argument determines its substitution. -/
+abbrev ActualMemo := List (FnArg × Inst)
+
 mutual
 /-- A function-kind argument of a call, in an instance's body, as the
 concrete instance it names: a function with the instance's actuals
 substituted into its type arguments and its own function-kind arguments, at
 every depth; or the function-kind actual the instance names for a formal. -/
-def fnActual (i : Inst) : FnArg → Option Inst
-  | .formal k => i.fns[k]?
-  | .ref r tys fns => some ⟨r, tys.map (substTy i.tys), fnActuals i fns⟩
+def fnActual (i : Inst) : FnArg → StateM ActualMemo (Option Inst)
+  | .formal k => pure i.fns[k]?
+  | .ref r tys fns => do return some ⟨r, tys.map (substTy i.tys), (← fnActualsWith i fns)⟩
 
-def fnActuals (i : Inst) : List FnArg → List Inst
-  | [] => []
-  | a :: as => (fnActual i a).toList ++ fnActuals i as
+def fnActualsWith (i : Inst) : List FnArg → StateM ActualMemo (List Inst)
+  | [] => pure []
+  | a :: as => do
+    if let some j := (← get).lookup a then return j :: (← fnActualsWith i as)
+    let some j ← fnActual i a | return ← fnActualsWith i as
+    modify fun memo => (a, j) :: memo
+    return j :: (← fnActualsWith i as)
 end
+
+/-- Preserve all argument slots. Equal subtrees share their computation,
+including when two bindings have separately written the same actual. -/
+def fnActuals (i : Inst) (args : List FnArg) : List Inst :=
+  (fnActualsWith i (ShareCommon.shareCommon' args)).run' []
 
 -- spec MOD-17 2665853b0618d6fb
 /-- What an instance's checked body calls, in every branch: each call of a

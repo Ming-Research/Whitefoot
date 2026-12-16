@@ -474,16 +474,16 @@ private theorem expansionAtEq (n : Nat) : ∀ s : NameScope,
     simp only [bindingArgsAt, scopeOfEq, scProgram, countEq, bindingItemsEq]
     cases scopeOf s r b with
     | none => rfl
-    | some bs =>
-      simp only [Option.map_some, Option.bind_eq_bind, Option.bind_some, (ih bs).1, (ih bs).2]
+    | some bs => simp only [Option.map_some, (ih bs).1, (ih bs).2]
 
 private theorem expandedEq (pt : Point) (site : Site) (xs : List TyW) :
     expandArgs (inScope es sc) pt site xs = expandArgs sc pt site xs := by
   simp only [expandArgs, scProgram, countEq, (expansionAtEq es (declCount sc.p + 1) sc).1]
 
-private theorem resolvedEq (pt : Point) (site : Site) (items : List TyW) (xs : List XArg) :
-    resolveFns (inScope es sc) pt site items xs = resolveFns sc pt site items xs := by
-  simp only [resolveFns, scProgram, countEq, (expansionAtEq es (declCount sc.p + 1) sc).2]
+private theorem resolvedEq (pt : Point) (site : Site) (items : List TyW) :
+    resolveFns (inScope es sc) pt site items = resolveFns sc pt site items := by
+  obtain ⟨expand, resolve⟩ := expansionAtEq es (declCount sc.p + 1) sc
+  simp only [resolveFns, scProgram, countEq, expand, resolve]
 
 theorem elaborateEq (d : DeclView) : elaborate (inScope es sc) d = elaborate sc d := by
   simp only [elaborate, tyOrUnitEq, boundsEq]
@@ -697,7 +697,7 @@ private theorem valuesEq : valueTypes (inContext es cx) = valueTypes cx := by
 
 private theorem calleeEq (nt i : Nat) (c : CallW) :
     calleeView (inScope es sc) nt i c = calleeView sc nt i c := by
-  simp only [calleeView, bindersEq, lookupEq, memberAppEq, scL3, expandedEq, resolvedEq]
+  simp only [calleeView, bindersEq, lookupEq, memberAppEq, scL3, resolvedEq]
 
 theorem typedDeclEq (pr : Modules.Params) (l3 : L3Params) (inv : Inventory)
     (m : ModId) (f : FileId) (d : DeclView) :

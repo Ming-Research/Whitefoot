@@ -353,10 +353,12 @@ def FnArg.decEqList : (a b : List FnArg) → Decidable (a = b)
   | [], _ :: _ => isFalse (fun e => nomatch e)
   | _ :: _, [] => isFalse (fun e => nomatch e)
   | a :: as, b :: bs =>
-    match FnArg.decEq a b, FnArg.decEqList as bs with
-    | isTrue h1, isTrue h2 => isTrue (by rw [h1, h2])
-    | isFalse h1, _ => isFalse (fun e => h1 (List.cons.inj e).1)
-    | _, isFalse h2 => isFalse (fun e => h2 (List.cons.inj e).2)
+    match withPtrEqDecEq a b (fun _ => FnArg.decEq a b) with
+    | isFalse h1 => isFalse (fun e => h1 (List.cons.inj e).1)
+    | isTrue h1 =>
+      match FnArg.decEqList as bs with
+      | isTrue h2 => isTrue (by rw [h1, h2])
+      | isFalse h2 => isFalse (fun e => h2 (List.cons.inj e).2)
 end
 
 instance : DecidableEq FnArg := FnArg.decEq
