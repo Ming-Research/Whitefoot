@@ -319,13 +319,23 @@ def SuccessfulRoots (enc : Encoding) (pr : Params) (l3 : L3Params) (p : Program)
   ∀ r, Entry pr l3 p r → EntrySuccess enc pr l3 p r → ∀ i, Reachable pr l3 p r i →
     ∀ t, TypeRoot pr l3 p i t → Stored inv t ∧ Concrete inv t ∧ ¬ CyclicBelow inv t
 
-/-- The signature must elaborate in its own scope, including referents.
-Checking the output of `paramMT` alone would admit the recovery type
-returned by `elabTy!` on a failed lookup. -/
+/-- Read the written element of a run independently of the whole type.
+`referentBody` strips a named run only at arity one. The remaining
+tokens must give the actual element, even when `namedTy` would recover
+with `unit` or discard extra arguments. TYPE-8 requires ordinary elements. -/
+def SignatureType (inv : Inventory) (sc : NameScope) (ref : Bool) (w : Modules.TyW) : Prop :=
+  ∃ t, elabTy sc none default w = .ok t ∧ argumentForms inv t = [] ∧
+    (match t with
+     | .run _ e => ref = true ∧ elabTy sc none default (referentBody sc none default w) = .ok e
+     | _ => True) ∧
+    ArgumentType inv (boundsOf sc sc.d) (constBinders sc.d.header.generics).length t
+
+/-- Both `paramMT` and `expandParams` read types in the prelude signature.
+Require successful elaboration before either can recover with `unit`. -/
 def SignatureTypes (inv : Inventory) (pr : Params) (l3 : L3Params) (n : String) (sig : Modules.Sig) : Prop :=
   let sc := preludeScope pr l3 n sig
-  ∀ x ∈ sig.params ++ sig.results, ∃ t, elabTy sc none default x.ty = .ok t ∧
-    ArgumentType inv (boundsOf sc sc.d) (constBinders sig.generics).length t
+  (∀ x ∈ sig.params ++ sig.results, SignatureType inv sc (x.kind == "&") x.ty) ∧
+  ∀ g ∈ sig.generics, g.kind = "const" → SignatureType inv sc false g.ty
 
 /-- Chapter 6 does not supply operation rows or prelude signatures.
 The former preserve the domain of the caller, the latter introduce

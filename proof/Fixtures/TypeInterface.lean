@@ -46,6 +46,10 @@ private theorem lookupSig {n : String} {sig : Sig} {xs : List (String × Sig)}
       rw [List.lookup_cons, ne] at h
       exact List.mem_cons_of_mem _ (ih h)
 
+private theorem signatureU64 (sc : NameScope) (ref : Bool) :
+    SignatureType inv sc ref [.prim "u64"] :=
+  ⟨Ty.u64, rfl, rfl, True.intro, ArgumentType.u64⟩
+
 -- The table is finite. Reduce the written types in the actual signature's
 -- scope, leaving the inventory of the calling program arbitrary.
 set_option maxRecDepth 4096 in
@@ -63,14 +67,15 @@ private theorem signatures (program : ProgramInventory inv) (n : String) (sig : 
   simp only [prelSigs, List.mem_cons, List.not_mem_nil, or_false] at mem
   rcases mem with e | e | e | e | e | e <;> cases e
   all_goals
-    simp only [SignatureTypes]
+    refine ⟨?_, by simp [List.forall_mem_cons] <;> exact signatureU64 _ _⟩
     intro x hx
     simp only [List.cons_append, List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at hx
   · rcases hx with rfl | rfl
-    · exact ⟨.param 0, rfl, ArgumentType.param (by exact Nat.zero_lt_succ 0)⟩
-    · exact ⟨.named (.prelude "Box") [.param 0] [], rfl, box (ArgumentType.param (Nat.zero_lt_succ 0))⟩
+    · exact ⟨.param 0, rfl, rfl, True.intro, ArgumentType.param (Nat.zero_lt_succ 0)⟩
+    · exact ⟨.named (.prelude "Box") [.param 0] [], rfl, rfl, True.intro,
+        box (ArgumentType.param (Nat.zero_lt_succ 0))⟩
   · subst x
-    refine ⟨.named (.prelude "Slots") [.param 0] [.param 0], rfl,
+    refine ⟨.named (.prelude "Slots") [.param 0] [.param 0], rfl, rfl, True.intro,
       single ?_ (ArgumentType.param (Nat.zero_lt_succ 0)) ?_⟩
     · obtain ⟨_, eq⟩ := program
       unfold Inventory.find?
@@ -80,27 +85,27 @@ private theorem signatures (program : ProgramInventory inv) (n : String) (sig : 
       obtain rfl := List.mem_singleton.mp ha
       exact Nat.zero_lt_succ 0
   · rcases hx with rfl | rfl
-    · exact ⟨.param 0, rfl, ArgumentType.param (by exact Nat.zero_lt_succ 0)⟩
-    · refine ⟨.named (.prelude "Frozen") [.param 0] [], rfl,
+    · exact ⟨.param 0, rfl, rfl, True.intro, ArgumentType.param (Nat.zero_lt_succ 0)⟩
+    · refine ⟨.named (.prelude "Frozen") [.param 0] [], rfl, rfl, True.intro,
         single ?_ (ArgumentType.param (Nat.zero_lt_succ 0)) (by simp)⟩
       obtain ⟨_, eq⟩ := program
       unfold Inventory.find?
       rw [eq]
       rfl
   · rcases hx with rfl | rfl
-    · exact ⟨Ty.u64, rfl, ArgumentType.u64⟩
-    · exact ⟨.named (.prelude "Box") [.named (.prelude "Slots") [.param 0] []] [], rfl,
+    · exact signatureU64 _ _
+    · exact ⟨.named (.prelude "Box") [.named (.prelude "Slots") [.param 0] []] [], rfl, rfl, True.intro,
         box (runtimeSlots program (ArgumentType.param (Nat.zero_lt_succ 0)))⟩
   · rcases hx with rfl | rfl
-    · exact ⟨Ty.u64, rfl, ArgumentType.u64⟩
-    · refine ⟨.named (.prelude "Box") [.named (.prelude "Paged") [.param 0] []] [], rfl,
+    · exact signatureU64 _ _
+    · refine ⟨.named (.prelude "Box") [.named (.prelude "Paged") [.param 0] []] [], rfl, rfl, True.intro,
         box (single ?_ (ArgumentType.param (Nat.zero_lt_succ 0)) (by simp))⟩
       obtain ⟨_, eq⟩ := program
       unfold Inventory.find?
       rw [eq]
       rfl
   · subst x
-    refine ⟨.named (.prelude "Ring") [.param 0] [.param 0], rfl,
+    refine ⟨.named (.prelude "Ring") [.param 0] [.param 0], rfl, rfl, True.intro,
       single ?_ (ArgumentType.param (Nat.zero_lt_succ 0)) ?_⟩
     · obtain ⟨_, eq⟩ := program
       unfold Inventory.find?
@@ -249,43 +254,79 @@ private def runSig (args : List TyW) : Sig :=
 private abbrev validSig (sig : Sig) :=
   SignatureTypes (Inventory.of []) fixtureParams l3Fixture "place_back" sig
 
--- The prelude scope uses the const formal's written type for its receiver.
-private def receiver (ty : TyW) : Option Ty :=
-  constParamTy (preludeScope fixtureParams l3Fixture "place_back" (constSig ty)) "n"
+-- Keep the result fixed. Only the const receiver's written type changes.
+#guard constParamTy (preludeScope fixtureParams l3Fixture "place_back" (constSig (tyP "u64"))) "n" ==
+  some Ty.u64
 
-#guard receiver (tyN "Unknown") == some Ty.unit
-#guard receiver (tyP "u64") == some Ty.u64
-
-private theorem constWitness (w : TyW) : validSig (constSig w) := by
-  intro x hx
-  obtain rfl := List.mem_singleton.mp hx
-  exact ⟨Ty.u64, rfl, ArgumentType.u64⟩
-
-example : validSig (constSig (tyN "Unknown")) := constWitness _
-example : validSig (constSig (tyN "Option")) := constWitness _
-example : validSig (constSig (tyP "u64")) := constWitness _
+example : validSig (constSig (tyP "u64")) := by
+  constructor
+  · intro x hx
+    obtain rfl := List.mem_singleton.mp hx
+    exact signatureU64 _ _
+  · intro g hg _
+    obtain rfl := List.mem_singleton.mp hg
+    exact signatureU64 _ _
 
 set_option maxRecDepth 4096 in
-private theorem runWitness (args : List TyW)
-    (read : elabTy (preludeScope fixtureParams l3Fixture "place_back" (runSig args))
-      none default (tyN "Run" args) = .ok (.run true .unit)) :
-    validSig (runSig args) := by
-  intro x hx
-  obtain rfl := List.mem_singleton.mp hx
-  exact ⟨.run true .unit, read, ArgumentType.run.mpr ArgumentType.unit⟩
+example : ¬ validSig (constSig (tyN "Unknown")) := by
+  intro h
+  obtain ⟨t, ok, _⟩ := h.2 { name := "n", kind := "const", ty := tyN "Unknown" } List.mem_cons_self rfl
+  have impossible := congrArg Except.toOption ok
+  change (none : Option Ty) = some t at impossible
+  cases impossible
 
-example : validSig (runSig []) := runWitness _ rfl
-example : validSig (runSig [[.const { left := .num 1 }]]) := runWitness _ rfl
-example : validSig (runSig [[.fnArg (here "f") 0]]) := runWitness _ rfl
-example : validSig (runSig [tyP "unit", tyP "u64"]) := runWitness _ rfl
-example : validSig (runSig [tyP "unit"]) := runWitness _ rfl
+private theorem missingOption : ¬ Applied (Inventory.of []) (.named (.prelude "Option") [] []) := by
+  intro ht
+  obtain ⟨d, hd, arity, _⟩ := (applied_named.mp ht).1
+  have wrong := congrArg (Option.map fun d : Decl => d.tparams.length) hd
+  change some 1 = some d.tparams.length at wrong
+  rw [← arity] at wrong
+  cases wrong
 
 set_option maxRecDepth 4096 in
-example : validSig (runSig [tyN "Run" [tyP "unit"]]) := by
-  intro x hx
-  obtain rfl := List.mem_singleton.mp hx
-  exact ⟨.run true (.run true .unit), rfl,
-    ArgumentType.run.mpr (ArgumentType.run.mpr ArgumentType.unit)⟩
+example : ¬ validSig (constSig (tyN "Option")) := by
+  intro h
+  obtain ⟨t, ok, _, _, ht⟩ := h.2 { name := "n", kind := "const", ty := tyN "Option" } List.mem_cons_self rfl
+  change (Except.ok (.named (.prelude "Option") [] []) : Except (Option Rejection) Ty) = .ok t at ok
+  cases ok
+  exact missingOption ht.1
+
+-- All four malformed spellings project to the same Ty as Run<unit>.
+private abbrev runScope (args : List TyW) :=
+  preludeScope fixtureParams l3Fixture "place_back" (runSig args)
+
+private theorem invalidRun (args : List TyW)
+    (read : elabTy (runScope args) none default (tyN "Run" args) = .ok (.run true .unit))
+    (missing : elabTy (runScope args) none default
+      (referentBody (runScope args) none default (tyN "Run" args)) ≠ .ok .unit) :
+    ¬ validSig (runSig args) := by
+  intro h
+  obtain ⟨t, ok, _, form, _⟩ := h.1 { name := "xs", kind := "&", ty := tyN "Run" args } List.mem_cons_self
+  have eq := Except.ok.inj (read.symm.trans ok)
+  subst t
+  exact missing form.2
+
+example : ¬ validSig (runSig []) := invalidRun _ rfl (by intro h; cases h)
+example : ¬ validSig (runSig [[.const { left := .num 1 }]]) := invalidRun _ rfl (by intro h; cases h)
+example : ¬ validSig (runSig [[.fnArg (here "f") 0]]) := invalidRun _ rfl (by intro h; cases h)
+example : ¬ validSig (runSig [tyP "unit", tyP "u64"]) := invalidRun _ rfl (by intro h; cases h)
+
+example : validSig (runSig [tyP "unit"]) := by
+  constructor
+  · intro x hx
+    obtain rfl := List.mem_singleton.mp hx
+    exact ⟨.run true .unit, rfl, rfl, ⟨rfl, rfl⟩, ArgumentType.run.mpr ArgumentType.unit⟩
+  · simp [runSig]
+
+-- A run cannot itself be the ordinary element of another run.
+set_option maxRecDepth 4096 in
+example : ¬ validSig (runSig [tyN "Run" [tyP "unit"]]) := by
+  intro h
+  obtain ⟨t, ok, ordinary, _⟩ := h.1
+    { name := "xs", kind := "&", ty := tyN "Run" [tyN "Run" [tyP "unit"]] } List.mem_cons_self
+  change (Except.ok (.run true (.run true .unit)) : Except (Option Rejection) Ty) = .ok t at ok
+  cases ok
+  cases ordinary
 
 -- A failing lookup must rule out the interface even when paramMT would
 -- recover with unit. Exercise the same obligation for reference results.
@@ -298,8 +339,8 @@ private theorem resultInDomain {kind : String} {ty : TyW}
     let sc := preludeScope fixtureParams (withResult kind ty) "place_back" sig
     ∃ t, elabTy sc none default ty = .ok t ∧ Applied (Inventory.of []) t := by
   let x : Param := { name := "r", kind, ty }
-  obtain ⟨t, ok, ht⟩ := (h (Inventory.of []) ⟨[], rfl⟩).2 "place_back"
-    { results := [x] } rfl x List.mem_cons_self
+  obtain ⟨t, ok, _, _, ht⟩ := ((h (Inventory.of []) ⟨[], rfl⟩).2 "place_back"
+    { results := [x] } rfl).1 x List.mem_cons_self
   exact ⟨t, ok, ht.1⟩
 
 set_option maxRecDepth 4096 in
@@ -321,11 +362,7 @@ example : ¬ RowsInDomain fixtureParams (withResult "" (tyN "Option")) := by
   obtain ⟨t, ok, ht⟩ := resultInDomain h
   change (Except.ok (.named (.prelude "Option") [] []) : Except (Option Rejection) Ty) = .ok t at ok
   cases ok
-  obtain ⟨d, hd, arity, _⟩ := (applied_named.mp ht).1
-  have wrong := congrArg (Option.map fun d : Decl => d.tparams.length) hd
-  change some 1 = some d.tparams.length at wrong
-  rw [← arity] at wrong
-  cases wrong
+  exact missingOption ht
 
 example : ¬ RowsInDomain fixtureParams { l3Fixture with opResult := fun _ _ _ => some (.param 5) } := by
   intro h

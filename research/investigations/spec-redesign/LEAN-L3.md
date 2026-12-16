@@ -1885,14 +1885,33 @@ only the formal of `Foo` to `const k: u64` keeps the same root, head,
 position and token and gives the slot a `u64` receiver.
 
 `RowsInDomain` states what chapter 6 needs from the supplied interfaces.
-An operation preserves the domain of its inputs. Each prelude parameter
-and result, including a referent, must elaborate successfully in the
-signature scope and have the right arities and parameter indices there.
+An operation preserves the domain of its inputs. Each prelude parameter,
+result and const formal, including the referent of a reference parameter,
+must elaborate successfully in the signature scope and have the right
+arities and parameter indices there.
 An unknown result name in the third probe recovered as `unit` or a
 reference to `unit`. That recovery satisfies the type condition alone.
 Conversely, the bare `Option` result elaborates but fails the arity check.
 `Fixtures/TypeInterface.lean` separates these failures and gives
 `fixture_rows` for the supplied signatures and operations.
+
+At `20435d504` ([proof 49800080654](https://github.com/Ming-Research/Whitefoot/actions/runs/49800080654))
+Lean proved the previous `SignatureTypes` for a signature returning
+`u64` with a single const formal of type `Unknown`, bare `Option` or
+`u64`. Only the result contributed an obligation. The receiver read by
+`expandParams` recovered with `unit` for `Unknown`. The same run proved
+that bare `Run`, a const or function argument in its sole position, and
+`Run<unit, u64>` all elaborated to the same referent as `Run<unit>` and
+satisfied that premise. These are failures of the interface condition.
+The model's checks on written source applications are separate.
+
+`SignatureType` checks the const formal itself before recovery. For a
+run reference it requires the written element read by `referentBody`
+to elaborate to the element of the projected run. That reader removes
+the prelude name only for one argument. A const or a function argument
+alone cannot elaborate as a type. `argumentForms` excludes a run inside
+the element [TYPE-8]. The fixtures retain the valid `u64` receiver and
+`&Run<unit>` and prove the malformed signatures fail the premise.
 
 **Which records supply the types.** At `dd6f2f3a8`
 ([proof 49706146698](https://github.com/Ming-Research/Whitefoot/actions/runs/49706146698)),

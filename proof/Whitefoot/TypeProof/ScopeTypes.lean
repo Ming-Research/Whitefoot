@@ -145,7 +145,7 @@ theorem signatureMode {pr : Modules.Params} {l3 : L3Params} {n : String} {sig : 
     (h : SignatureTypes inv pr l3 n sig) (x : Param) (hx : x ∈ sig.params ++ sig.results) :
     let sc := preludeScope pr l3 n sig
     Mode inv (boundsOf sc sc.d) (constBinders sig.generics).length (paramMT sc x) := by
-  obtain ⟨u, ok, hu⟩ := h x hx
+  obtain ⟨u, ok, _, _, hu⟩ := h.1 x hx
   apply paramMode
   simp only [elabTy!, ok]
   exact hu
