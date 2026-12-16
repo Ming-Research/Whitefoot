@@ -51,7 +51,8 @@
 # engine's, and is decided as any other.
 #
 # With run publication enabled, a push to main skips only after lot-check.py
-# verifies the engine's adopted runs on the pushed commit. Before publication
+# verifies the engine's adopted runs from a successful record completed before
+# the push. A missing or unverified record makes the push check. Before publication
 # is enabled, an engine merge is a commit with two parents, the tree of its
 # second parent, and a merged pull request onto main from a `work-*` branch
 # of this repository. The three conditions show that the push holds a pull
@@ -61,16 +62,16 @@
 # weekly run covers it for the I/O hosts and the sanitizers. Anything the
 # queries do not show (another branch name, a fork, a head with one parent or
 # another tree, a commit with no pull request yet recorded) is checked as a
-# push to main always was, so a doubtful push errs toward checking; a failed
-# query fails the step.
+# push to main always was, so a doubtful push errs toward checking.
 #
 # It reads GITHUB_EVENT_NAME, GITHUB_EVENT_PATH, GITHUB_REF, GITHUB_REF_NAME,
 # GITHUB_REPOSITORY, GITHUB_REPOSITORY_OWNER, GITHUB_RUN_ID, GITHUB_SHA and
 # GITHUB_WORKFLOW_REF, as Actions sets them, and queries GitHub with `gh`
 # (GH_TOKEN) for a push to main, for a push to a branch other than main and the
 # engine's, for the opening of a pull request from this repository and for the
-# marking of one ready, but not from the engine's branches. A failed query
-# fails the step rather than quietly skipping the checks.
+# marking of one ready, but not from the engine's branches. A 404 or 410 for
+# a named batch attempt or receipt means the push runs its checks. Other
+# query errors, including a failed check-run listing, fail the step and run.
 # .github/test-gate-scope.sh exercises it.
 set -eu
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)

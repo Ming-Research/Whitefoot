@@ -4,14 +4,13 @@
 # $GITHUB_OUTPUT, after .github/gate-scope.sh has decided by the event that
 # the run checks.
 #
-# A revision on main is checked whole: a push to main, a weekly run of
-# weekly.yml and a manual run on main. Any other revision is a change: what
-# differs between its merge base with origin/main and itself. The workflow
-# checks a change only where the change touches a path that the workflow's
-# jobs read, and says so where it does not (AGENTS.md, "Branch and main
-# boundary", item 4). What a change left unchecked, the weekly run on main
-# checks, and so does the push to main of a change that is not an engine merge
-# (.github/gate-scope.sh).
+# A batch dispatch reads the change from its verified manifest base to HEAD,
+# including when the batch tail is already on main. An ordinary branch run
+# reads the change from the merge base of origin/main and HEAD. Each checks
+# only if its change touches a path the workflow's jobs read (AGENTS.md,
+# "Branch and main boundary", item 4). An ordinary run of a revision on main
+# checks it whole, including the weekly run on main's head and each main push
+# selected by .github/gate-scope.sh.
 #
 # The table below names what each workflow's jobs read. An entry names a file
 # or a directory and everything under it. A changed path takes the row of the
