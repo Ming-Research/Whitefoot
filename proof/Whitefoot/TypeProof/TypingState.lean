@@ -165,12 +165,16 @@ private theorem growsMatch {cx i scope e arms} : Grows (matchTy cx i scope e arm
   unfold matchTy
   repeat' first | with_reducible exact growsExpr | grow_step
 
-private theorem growsDestr {cx i scope site q bare binds rest src} :
-    Grows (destrTy cx i scope site q bare binds rest src) := by
+private theorem growsOperand {id site actual} : Grows (destructureOperand id site actual) := by
+  unfold destructureOperand
+  repeat' grow_step
+
+private theorem growsDestr {cx i scope site q binds rest src} :
+    Grows (destrTy cx i scope site q binds rest src) := by
   unfold destrTy
   repeat' first
     | with_reducible exact growsPlace
-    | with_reducible exact growsWritten
+    | with_reducible exact growsOperand
     | grow_step
 
 private theorem growsDiscard {m : TM α} (h : Grows m) : Grows (discard m) :=
@@ -577,8 +581,8 @@ private theorem filteredKeys {i : Nat} {scope : List Nat} {bs : Binds}
       exact List.Sublist.cons_cons _ ih
 
 set_option maxHeartbeats 500000 in
-private theorem destrKeys {cx i scope site q bare bs rest src} :
-    Returns (destrTy cx i scope site q bare bs rest src)
+private theorem destrKeys {cx i scope site q bs rest src} :
+    Returns (destrTy cx i scope site q bs rest src)
       (fun ls => List.Sublist (ls.map Prod.fst) (fieldKeys i scope bs)) := by
   unfold destrTy
   repeat' first
