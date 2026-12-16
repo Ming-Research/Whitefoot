@@ -150,11 +150,11 @@ private def nestedActual (mismatch : Bool) : Program :=
     (cat 10 19) [{ name := "X" }])
   let intro : Generic :=
     { name := "Work", kind := "interface", group := some (here "Work"), binders := ["T"] }
-  let wrap := unitGeneric "wrap" [{ fnParam "callback" with fnSig := some (if mismatch then valueSig else unitSig) }] 100
-  let w : TyW := [.fnArg (here "wrap") 1, .fnArg ⟨.here, ["Work", "run"]⟩ 0 1] ++ tyN "T"
+  let wrapper := unitGeneric "wrapper" [{ fnParam "callback" with fnSig := some (if mismatch then valueSig else unitSig) }] 140
+  let w : TyW := [.fnArg (here "wrapper") 1, .fnArg ⟨.here, ["Work", "run"]⟩ 0 1] ++ tyN "T"
   let caller := { unitDecl "caller" [intro] 780 [callStmt "take" [w] 800]
     with rawArgSites := [(0, rawSite), (1, nestedSite)] }
-  constructed [work, takeDecl, wrap, .decl caller, mainWith []]
+  constructed [work, takeDecl, wrapper, .decl caller, mainWith []]
 
 private def parameterizedReceiver (receiver : String) : Program :=
   let sig := { unitSig with params := [{ name := "x", ty := tyN "X" }] }
