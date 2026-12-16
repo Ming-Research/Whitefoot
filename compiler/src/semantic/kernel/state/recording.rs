@@ -65,6 +65,7 @@ pub(crate) struct KeptForm {
     /// before this function was built.
     pub(crate) contracts: ContractTable,
     pub(crate) names: Names,
+    pub(crate) locations: Vec<Option<(String, u64)>>,
 }
 
 impl KeptForm {
@@ -214,10 +215,11 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
             match crate::semantic::analysis_form::build_for_wait_restoration(function, inputs) {
                 Ok(form) => {
                     let (contracts, names) = source_inputs(function, &form, inputs);
+                    let locations = form.analysis.nodes.iter().map(inputs.names.location).collect();
                     kept.kept.push(KeptForm {
                         function: function.clone(), form, callees: inputs.callees.to_vec(),
                         nominals: types.nominals.to_vec(), elements: types.elements.to_vec(),
-                        constants: inputs.constants.to_vec(), contracts, names,
+                        constants: inputs.constants.to_vec(), contracts, names, locations,
                     });
                 }
                 Err(failure) => {
@@ -263,6 +265,7 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
             constants: inputs.constants.to_vec(),
             contracts,
             names,
+            locations: Vec::new(),
         });
     }
     recorded.records.push(StateRecord {

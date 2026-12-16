@@ -153,6 +153,8 @@ impl Checker<'_, '_> {
                 let functions = &*functions;
                 let names = CheckerNames::new(types, functions, &supplied_definitions);
                 let node = |path: &crate::NodePath| names.node(path);
+                #[cfg(test)]
+                let location = |path: &crate::NodePath| names.tree.source_line(path).ok();
                 let function = |id: crate::semantic::model::FunctionId| names.function(id);
                 let module = |id: crate::ModuleId| names.module(id);
                 let supplied = |id: crate::semantic::model::FunctionId| names.supplied(id);
@@ -163,6 +165,8 @@ impl Checker<'_, '_> {
                     elements: &types.elements,
                     names: SourceNames {
                         node: &node,
+                        #[cfg(test)]
+                        location: &location,
                         function: &function,
                         module: &module,
                         supplied: &supplied,
@@ -408,6 +412,8 @@ impl Checker<'_, '_> {
                     let functions = &*functions;
                     let names = CheckerNames::new(types, functions, &supplied_definitions);
                     let node = |path: &crate::NodePath| names.node(path);
+                    #[cfg(test)]
+                    let location = |path: &crate::NodePath| names.tree.source_line(path).ok();
                     let function = |id: crate::semantic::model::FunctionId| names.function(id);
                     let module = |id: crate::ModuleId| names.module(id);
                     let supplied = |id: crate::semantic::model::FunctionId| names.supplied(id);
@@ -418,6 +424,8 @@ impl Checker<'_, '_> {
                         elements: &types.elements,
                         names: SourceNames {
                             node: &node,
+                            #[cfg(test)]
+                            location: &location,
                             function: &function,
                             module: &module,
                             supplied: &supplied,

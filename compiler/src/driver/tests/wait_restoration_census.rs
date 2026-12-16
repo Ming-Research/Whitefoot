@@ -1,0 +1,196 @@
+//! On-demand corpus census for the wait restoration prototype (#1390).
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::io::{BufWriter, Write};
+use std::path::{Path, PathBuf};
+
+use crate::driver::draft_rules::record_wait_restoration_entry;
+use crate::semantic::kernel::state::recording::Recording;
+use crate::semantic::kernel::wait_restoration::{Assessment, assess};
+use crate::{CompilationFailure, CompilerLimits, ModuleEntry, RuleSet, SourceInput, check_module_entry_under,
+    check_under, discover_module_sources, form_module_program_graph};
+
+use super::kernel_corpus::json_string;
+
+#[derive(Clone, Debug)]
+struct Input {
+    corpus: &'static str,
+    id: String,
+    path: PathBuf,
+    entry: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+enum Verdict { Accepted, Rejected, Undetermined }
+
+struct Report {
+    input: Input,
+    active: Option<String>,
+    draft: Option<String>,
+    assessment: Assessment,
+}
+
+impl Report {
+    fn verdict(&self) -> Verdict {
+        if self.draft.is_some() {
+            Verdict::Undetermined
+        } else if !self.assessment.rejected.is_empty() {
+            Verdict::Rejected
+        } else if !self.assessment.undetermined.is_empty() {
+            Verdict::Undetermined
+        } else {
+            Verdict::Accepted
+        }
+    }
+}
+
+#[test]
+#[ignore = "research census run on demand with a pinned Firn checkout"]
+fn wait_restoration_census() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("repository root");
+    let firn = PathBuf::from(std::env::var_os("WHITEFOOT_WAIT_FIRN").expect("pinned Firn source directory"));
+    let out = PathBuf::from(std::env::var_os("WHITEFOOT_WAIT_REPORT").expect("output TSV path"));
+    let mut inputs = vec![Input {
+        corpus: "firn", id: "firn".to_owned(), path: firn.join("firn/modules.wfg"), entry: Some("firn".to_owned()),
+    }];
+    program_inputs(&root.join("tests/programs"), &root.join("tests/programs"), &mut inputs);
+    let conformance = root.join("tests/conformance");
+    let manifest = fs::read_to_string(conformance.join("manifest.jsonl")).expect("the conformance manifest reads");
+    for line in manifest.lines().filter(|line| !line.trim().is_empty() && !line.starts_with('#')) {
+        let id = json_string(line, "id").expect("the conformance case has an id");
+        let directory = conformance.join("cases").join(&id);
+        let path = if directory.is_dir() { directory.join("modules.wfg") } else { directory.with_extension("wf") };
+        assert!(path.is_file(), "missing conformance input {id}");
+        inputs.push(Input { corpus: "conformance", id, path, entry: None });
+    }
+    inputs.sort_by(|left, right| (left.corpus, &left.id).cmp(&(right.corpus, &right.id)));
+    assert!(inputs.windows(2).all(|pair| (pair[0].corpus, &pair[0].id) != (pair[1].corpus, &pair[1].id)), "each input is counted once");
+
+    let mut report = BufWriter::new(fs::File::create(out).expect("the report opens"));
+    writeln!(report, "kind\tcorpus\tinput\tresult\tdetail").expect("the report writes");
+    let reports = crate::in_parallel(&inputs, run_input);
+    let mut totals = BTreeMap::new();
+    for record in reports {
+        let verdict = record.verdict();
+        *totals.entry((record.input.corpus, verdict)).or_insert(0_usize) += 1;
+        row(&mut report, "result", &record.input, &format!("{verdict:?}"), &format!("{} guarded statements recorded", record.assessment.guards));
+        for (rules, outcome) in [("active", record.active), ("draft", record.draft)] {
+            row(&mut report, "frontend", &record.input, rules, outcome.as_deref().unwrap_or("accepted"));
+        }
+        for (kind, findings) in [("rejected", record.assessment.rejected), ("undetermined", record.assessment.undetermined), ("condition", record.assessment.annotations)] {
+            for finding in findings { row(&mut report, kind, &record.input, "", &finding); }
+        }
+    }
+    report.flush().expect("the report is complete");
+    assert_eq!(totals.values().sum::<usize>(), inputs.len());
+    for corpus in ["firn", "programs", "conformance"] {
+        let counts = [Verdict::Accepted, Verdict::Rejected, Verdict::Undetermined].map(|status| totals.get(&(corpus, status)).copied().unwrap_or(0));
+        assert!(counts.iter().sum::<usize>() > 0, "no inputs for {corpus}");
+        println!("WAIT CENSUS {corpus} accepted={} rejected={} undetermined={}", counts[0], counts[1], counts[2]);
+    }
+}
+
+fn row(report: &mut impl Write, kind: &str, input: &Input, verdict: &str, detail: &str) {
+    let detail = detail.replace('\\', "\\\\").replace('\n', "\\n").replace('\r', "\\r");
+    writeln!(report, "{kind}\t{}\t{}\t{verdict}\t{detail}", input.corpus, input.id).expect("a report row writes");
+}
+
+fn program_inputs(root: &Path, directory: &Path, inputs: &mut Vec<Input>) {
+    let graph = directory.join("modules.wfg");
+    if graph.is_file() {
+        let id = directory.strip_prefix(root).expect("a program lies below its corpus").display().to_string();
+        let entries = form_module_program_graph(&graph, CompilerLimits::default()).expect("a maintained graph forms");
+        for entry in entries.entries() {
+            inputs.push(Input { corpus: "programs", id: format!("{id}/{}", entry.name()), path: graph.clone(), entry: Some(entry.name().to_owned()) });
+        }
+        return;
+    }
+    for entry in fs::read_dir(directory).expect("program directory reads") {
+        let path = entry.expect("program entry reads").path();
+        if path.is_dir() { program_inputs(root, &path, inputs); }
+        else if path.extension().is_some_and(|extension| extension == "wf") {
+            let source = fs::read_to_string(&path).expect("program source reads");
+            if source.lines().any(|line| line.starts_with("fn main(") || line.starts_with("public fn main(")) {
+                let id = path.strip_prefix(root).expect("a program lies below its corpus").display().to_string();
+                inputs.push(Input { corpus: "programs", id, path, entry: None });
+            }
+        }
+    }
+}
+
+fn run_input(input: &Input) -> Report {
+    if input.path.extension().is_some_and(|extension| extension == "wfg") {
+        let limits = CompilerLimits::default();
+        let graph = match form_module_program_graph(&input.path, limits) {
+            Ok(graph) => graph,
+            Err(error) => return unavailable(input, error.to_string()),
+        };
+        let Some(directory) = input.path.parent() else { return unavailable(input, "module graph has no parent".to_owned()) };
+        let sources = match discover_module_sources(directory, &graph) {
+            Ok(sources) => sources,
+            Err(error) => return unavailable(input, error.to_string()),
+        };
+        let has_guards = sources.iter().any(|source| could_have_guards(&source.bytes));
+        let sources = sources.iter().map(|source| SourceInput::new(&source.logical_path, &source.bytes).in_module(source.module, source.role)).collect::<Vec<_>>();
+        let entries = graph.entries().filter(|entry| input.entry.as_deref().is_none_or(|name| entry.name() == name)).collect::<Vec<_>>();
+        if entries.is_empty() {
+            return compare_inputs(input, has_guards, |rules, _| crate::check_module_program_under(&graph, &sources, limits, rules));
+        }
+        let mut report = Report { input: input.clone(), active: None, draft: None, assessment: Assessment::default() };
+        for entry in entries {
+            let record = compare_inputs(input, has_guards, |rules, record| {
+                if record {
+                    record_wait_restoration_entry(&graph, &sources, ModuleEntry::Named(entry.name()), limits, rules)
+                } else {
+                    check_module_entry_under(&graph, &sources, ModuleEntry::Named(entry.name()), limits, rules)
+                }
+            });
+            report.active = report.active.or(record.active);
+            report.draft = report.draft.or(record.draft);
+            report.assessment.guards += record.assessment.guards;
+            report.assessment.rejected.extend(record.assessment.rejected);
+            report.assessment.undetermined.extend(record.assessment.undetermined);
+            report.assessment.annotations.extend(record.assessment.annotations);
+        }
+        report
+    } else {
+        let source = fs::read(&input.path).expect("an inventoried input reads");
+        let name = input.path.file_name().and_then(|name| name.to_str()).expect("UTF-8 input filename");
+        compare_inputs(input, could_have_guards(&source), |rules, _| {
+            check_under(&[SourceInput::new(name, &source)], CompilerLimits::default(), rules)
+        })
+    }
+}
+
+fn unavailable(input: &Input, reason: String) -> Report {
+    Report { input: input.clone(), active: Some(reason.clone()), draft: Some(reason), assessment: Assessment::default() }
+}
+
+fn could_have_guards(source: &[u8]) -> bool {
+    source.windows(4).any(|word| word == b"when")
+}
+
+fn compare_inputs(input: &Input, could_have_guards: bool, check: impl Fn(RuleSet, bool) -> Result<(), CompilationFailure>) -> Report {
+    let active = check(RuleSet::Active, false).err().map(|error| error.to_string());
+    let draft = check(RuleSet::Draft, false).err().map(|error| error.to_string());
+    let mut assessment = Assessment::default();
+    if could_have_guards {
+        let recording = Recording::wait_restoration(&[]);
+        let rules = if draft.is_some() && active.is_none() { RuleSet::Active } else { RuleSet::Draft };
+        let recorded = check(rules, true);
+        let (failures, forms) = recording.finish();
+        assessment = assess(&forms);
+        if let Err(error) = recorded { assessment.undetermined.insert(format!("recording stopped: {error}")); }
+        for failure in failures {
+            if let Err(error) = failure.outcome { assessment.undetermined.insert(format!("{}: {}", failure.function, error.0)); }
+        }
+        if forms.is_empty() && draft.is_none() {
+            assessment.undetermined.insert("guard candidate reached no analysis form".to_owned());
+        }
+        if rules == RuleSet::Active {
+            assessment.undetermined.insert("draft front end stopped; condition and rejection rows describe the active-source observation".to_owned());
+        }
+    }
+    Report { input: input.clone(), active, draft, assessment }
+}

@@ -4,7 +4,7 @@ use crate::semantic::model::{CheckedType, IntegerType};
 
 use super::condition::{Condition, Operand, Predicate, Proof, atomics, guard_predicate, prove_block, prove_initial};
 use super::prepared_state;
-use super::flow::{Disposition, Protocol, judge};
+use super::flow::{Disposition, Protocol, Signature, judge};
 use super::super::relation::Written;
 use super::super::state::Point;
 use super::super::state::recording::{KeptForm, Recording};
@@ -85,6 +85,150 @@ fn obligations_reach_the_first_cases_join_on_the_paths_that_still_owe_them() {
             Some(reason) => assert!(findings.iter().any(|finding| finding.disposition == Disposition::Rejected
                 && finding.reason == reason && finding.condition == Some(0) && finding.origin.is_some()), "{findings:?}"),
             None => assert!(findings.is_empty(), "{findings:?}"),
+        }
+    }
+}
+
+fn integer_condition(op: Written, value: i128) -> Condition {
+    Condition {
+        name: "ready".to_owned(), state: CheckedType::Integer(IntegerType::U64),
+        predicate: Predicate::Compare { left: Operand::State(Vec::new()), op, right: Operand::Integer(value) },
+    }
+}
+
+const WHOLE_START: &str = r#"fn waiter(cell: Shared<u64>) -> result: unit pure waits {
+  atomic v = &cell when v^ != 1_u64 {
+  }
+  return unit;
+}
+
+fn use_cell(cell: &Shared<u64>) -> result: unit reads(cell) waits {
+  let other = shared_share::<u64>(shared: cell);
+  spawn waiter(cell: move other);
+  atomic v = &cell^ {
+    set v^ = 1_u64;
+  }
+  atomic v = &cell^ {
+    set v^ = 0_u64;
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let cell = shared_new::<u64>(value: 0_u64);
+  use_cell(cell: &cell);
+  atomic v = &cell {
+    set v^ = 0_u64;
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+
+#[test]
+fn an_activation_joins_whole_starts_before_the_caller_can_restore() {
+    let protocol = Protocol { conditions: vec![integer_condition(Written::NotEqual, 1)], ..Protocol::default() };
+    let broken = WHOLE_START.replace("  atomic v = &cell^ {\n    set v^ = 0_u64;\n  }\n", "");
+    for (text, rejects) in [(WHOLE_START, false), (broken.as_str(), true)] {
+        let forms = forms(text, &["use_cell"]);
+        let [form] = forms.as_slice() else { panic!("the spawned activation forms") };
+        let findings = judge(form, &protocol).expect("the activation is judged");
+        if rejects {
+            let finding = findings.iter().find(|finding| finding.reason == "activation exit join").expect("a whole-statement start joins at return");
+            assert_eq!(form.names.nodes[finding.site.index()].as_deref(), Some("return unit;"));
+        } else {
+            assert!(findings.is_empty(), "{findings:?}");
+        }
+    }
+}
+
+const HANDOFF: &str = r#"fn open(cell: Shared<u64>) -> result: unit pure waits {
+  atomic value = &cell {
+    set value^ = 1_u64;
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let cell = shared_new::<u64>(value: 0_u64);
+  let different = shared_new::<u64>(value: 1_u64);
+  let other = shared_share::<u64>(shared: &cell);
+  spawn open(cell: move other);
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+
+#[test]
+fn a_start_transfers_an_obligation_only_with_the_same_object() {
+    let wrong = HANDOFF.replace("shared: &cell", "shared: &different");
+    for (text, rejects) in [(HANDOFF, false), (wrong.as_str(), true)] {
+        let forms = forms(text, &["main", "open"]);
+        let child = forms.iter().find(|form| form.function.name == "open").expect("the child forms");
+        let parent = forms.iter().find(|form| form.function.name == "main").expect("the parent forms");
+        let protocol = Protocol {
+            conditions: vec![integer_condition(Written::NotEqual, 0)],
+            signatures: [(child.function.id, Signature { enters: vec![(0, 0)], ..Signature::default() })].into(),
+        };
+        let child_result = judge(child, &protocol).expect("the child signature is checked");
+        assert!(child_result.is_empty(), "{child_result:?}");
+        let parent_result = judge(parent, &protocol).expect("the transfer is checked");
+        if rejects {
+            assert!(parent_result.iter().any(|finding| finding.reason == "callee requires a restoration obligation for this handle"), "{parent_result:?}");
+        } else {
+            assert!(parent_result.is_empty(), "{parent_result:?}");
+        }
+    }
+}
+
+const WAIT_WITH_DEBT: &str = r#"fn other(cell: &Shared<u64>) -> result: unit reads(cell) waits {
+  atomic value = &cell^ when value^ != 0_u64 {
+  }
+  return unit;
+}
+
+fn relay(cell: &Shared<u64>) -> result: unit reads(cell) waits {
+  other(cell: cell);
+  return unit;
+}
+
+fn lease(cell: &Shared<u64>, separate: &Shared<u64>, wake: std::time::Instant) -> result: unit reads(cell), reads(separate) waits {
+  atomic value = &cell^ when value^ != 0_u64 {
+    set value^ = 0_u64;
+  }
+  relay(cell: separate);
+  atomic value = &cell^ {
+    set value^ = 1_u64;
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+
+#[test]
+fn a_host_wait_and_a_guarded_wait_have_different_obligation_boundaries() {
+    let host = WAIT_WITH_DEBT.replace("  relay(cell: separate);", "  let never = std::time::cancel_never();\n  std::time::sleep_until(deadline: wake, cancel: &never);\n  std::time::close_cancel_watch(watch: move never);")
+        .replace(" reads(cell), reads(separate) waits {", " reads(cell) waits {");
+    let direct = WAIT_WITH_DEBT.replace("  relay(cell: separate);", "  atomic value = &separate^ when value^ != 0_u64 {\n  }");
+    for (text, why) in [
+        (WAIT_WITH_DEBT, Some("call may reach a guarded wait or join")),
+        (direct.as_str(), Some("guarded wait")),
+        (host.as_str(), None),
+    ] {
+        let forms = forms(text, &["lease", "relay", "other"]);
+        let function = |name| forms.iter().find(|form| form.function.name == name).expect("the fixture function forms");
+        let mut protocol = Protocol { conditions: vec![integer_condition(Written::NotEqual, 0)], ..Protocol::default() };
+        protocol.signatures.insert(function("other").function.id, Signature { may_guard_or_join: true, ..Signature::default() });
+        protocol.signatures.insert(function("relay").function.id, Signature::default());
+        let hidden_wait = judge(function("relay"), &protocol).expect("the relay summary is checked");
+        assert!(hidden_wait.iter().any(|finding| finding.reason == "body can reach a guarded wait or join forbidden by its signature"));
+        protocol.signatures.get_mut(&function("relay").function.id).expect("relay is declared").may_guard_or_join = true;
+        let findings = judge(function("lease"), &protocol).expect("the lease is checked");
+        if let Some(reason) = why {
+            assert!(findings.iter().any(|finding| finding.condition == Some(0) && finding.reason == reason), "{findings:?}");
+        } else {
+            assert!(findings.is_empty(), "{findings:?}");
         }
     }
 }

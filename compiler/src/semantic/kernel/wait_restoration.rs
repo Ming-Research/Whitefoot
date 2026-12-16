@@ -1,8 +1,11 @@
 //! Test-only queries for the proposed restoration rule for guarded waits.
 
 mod condition;
+mod census;
 mod flow;
 mod tests;
+
+pub(crate) use census::{Assessment, assess};
 
 use super::derive::{self, Outcome, Shortcuts};
 use super::sources::derivation::{Derivation, Judged};

@@ -66,6 +66,8 @@ pub(crate) struct AnalysisInputs<'a> {
 pub(crate) struct SourceNames<'a> {
     /// The source text of the node at a path.
     pub(crate) node: &'a (dyn Fn(&NodePath) -> Option<String> + Sync),
+    #[cfg(test)]
+    pub(crate) location: &'a (dyn Fn(&NodePath) -> Option<(String, u64)> + Sync),
     /// A function instance's name.
     pub(crate) function: &'a (dyn Fn(super::model::FunctionId) -> Option<String> + Sync),
     /// A module's source, as its package and path name it.
@@ -152,6 +154,8 @@ impl<'a> ProgramAnalysis<'a> {
                 elements: self.elements,
                 names: SourceNames {
                     node: &|_: &NodePath| -> Option<String> { None },
+                    #[cfg(test)]
+                    location: &|_: &NodePath| None,
                     function: &|_: super::model::FunctionId| -> Option<String> { None },
                     module: &|_: crate::ModuleId| -> Option<String> { None },
                     supplied: &|_: super::model::FunctionId| false,

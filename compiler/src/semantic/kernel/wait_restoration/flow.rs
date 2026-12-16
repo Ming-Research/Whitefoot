@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 
 use crate::ir::{IrAnalysisCall, IrAnalysisInstruction, IrBlockId, IrInstruction, IrNodeId, IrPlaceId, IrRegionId, IrRootId, IrRootKey, IrTerminator, IrValueId};
 use crate::lowering::{WaitSite, WaitSiteKind, wait_sites};
-use crate::semantic::model::FunctionId;
+use crate::semantic::model::{CheckedType, FunctionId};
 use crate::semantic::CheckedPlaceRoot;
 
 use super::condition::{Atomic, Condition, Proof, atomics, guard_predicate, prove_block, prove_initial};
@@ -303,6 +303,12 @@ impl Flow<'_> {
         let start = self.sites.iter().find(|site| site.block == point.block && site.index == point.index
             && matches!(site.kind, WaitSiteKind::Start { .. })).copied();
         let signature = self.protocol.signatures.get(&call.callee);
+        if self.supplied(call, "cancel_fire") && self.protocol.conditions.iter().any(|condition| {
+            matches!(condition.state, CheckedType::Nominal(nominal) if self.form.nominals.get(nominal.0 as usize)
+                .is_some_and(|ty| ty.name == "CancelState"))
+        }) {
+            self.issue(call.site, Disposition::Undetermined, "the cancellation declaration updates an object behind an opaque handle");
+        }
         if let Some(signature) = signature {
             for &(parameter, condition) in &signature.enters {
                 let argument = call.arguments.get(parameter).ok_or_else(|| StateFailure("no transfer argument".to_owned()))?.value;
