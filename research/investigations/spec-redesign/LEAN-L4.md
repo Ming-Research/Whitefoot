@@ -2930,6 +2930,18 @@ A successful index or bounded re-slice gives the same result on the
 full page. These are proposed changes to the proofs. The job above
 predates this merge.
 
+The [proof job on `5e0606b01`](https://github.com/Ming-Research/Whitefoot/actions/runs/49773264084/job/153337184708)
+built the adjusted model and the OP-4 fixtures. Coverage, the theorem table,
+the standard-axiom check and the three model runs passed. The full build
+failed on the existing covered-array re-slice and argument tests in
+`Fixtures/OwnershipCounterexamples.lean`. The first version of subject
+transport also substituted a saved source for a covered ordinary re-slice.
+Those fixtures ask for the written base after an explicit range step. Keep
+that question for a cover with a non-page suffix. An opaque target may be a
+captured page, so a cover with an empty suffix still needs the subject held at
+its binding. `Fixtures/OwnershipTargets.lean` checks aliasing with an exact
+page and both forms of cover.
+
 ### Block E's corrections (#818)
 
 Block E's research found twelve programs the model accepts, each run through

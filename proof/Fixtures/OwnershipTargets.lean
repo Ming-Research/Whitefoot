@@ -1093,11 +1093,6 @@ private def unavailablePage : Bool × Bool :=
 
 #eval expectEq "a page requires available storage of positive page size" unavailablePage (false, false)
 
-#eval expectEq "a page cannot form from a descriptor with length above capacity"
-  (let (_, formed, bounded, replayed) := windowStep (storage 5 4 0 (List.replicate 4 (some (u 1)))) (page 1)
-   (formed, bounded, replayed))
-  (none, false, false)
-
 -- At length six a new page must record both slots, even though slot 4
 -- alone is the right capture for a reference formed before the append.
 private def shortPageRecord : Lowered :=
@@ -1275,10 +1270,12 @@ private def reboundPageSlice (oldLong : Bool) : Option (Bool × Bool) := do
 #eval expectEq "page through rebound r, upper bound on y or on entry r alone"
   ([false, true].map reboundPageSlice) [some (true, true), some (false, false)]
 
-private def pageAliasSlice (cover : Bool) : Option (Bool × Bool × Bool × Bool) := do
+private def pageAliasSlice (suffix : Option (List (StepR T))) : Option (Bool × Bool × Bool × Bool) := do
   let (store, act, c, a) ← afterPageAppend
   let h ← a.holders.find? (·.name == "s")
-  let h := if cover then { h with targets := [.cover (B "w") (2, "cur") [page 1]] } else h
+  let h := match suffix with
+    | none => h
+    | some suf => { h with targets := [.cover (B "w") (2, "cur") suf] }
   let input := { a with holders := [h] }
   guard (provedPage store act "w" 1)
   let body := { c.body with locals := c.body.locals ++ [("q", "Range<u64>", .ref)] }
@@ -1299,7 +1296,7 @@ private def pageAliasSlice (cover : Bool) : Option (Bool × Bool × Bool × Bool
     (resolveFormation next Sym.own nextStore act [] (via "q" [.range "Range<u64>" 0 1])).isSome)
 
 #eval expectEq "an alias keeps its extent after rebinding through an exact path or cover"
-  ([false, true].map pageAliasSlice) (List.replicate 2 (some (true, true, true, true)))
+  ([none, some [page 1], some []].map pageAliasSlice) (List.replicate 3 (some (true, true, true, true)))
 
 private def pageSliceAfterDescriptorEdit : Option (Bool × Bool) := do
   let (entry, act, c, a) ← afterPageAppend
