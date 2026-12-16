@@ -34,5 +34,19 @@ under the workflow token. [Merge action outputs](https://github.com/actions/uplo
 The [static check before the fix](https://github.com/Ming-Research/Whitefoot/actions/runs/49796712499/job/153417984106)
 ran on `5209345b504d400b7b34704d92e3d0c9e3437ab1` and exited with status 2.
 Its new regression test failed at the workflow step check because the Gate
-still downloads the result by name. The simulated responses run once that
-step reads its merge action's artifact ID and digest.
+still downloaded the result by name. The [static check with the fix](https://github.com/Ming-Research/Whitefoot/actions/runs/49797923933/job/153422182449)
+passed on `42b9ce2ecd8c9b85a3dae9c9dda234ae46b33905`. The test ran the
+workflow's download script with simulated immediate success, a 404 followed
+by success, persistent 404, a digest mismatch, and an invalid ZIP matching the
+supplied digest. The permanent failures left no result directory.
+
+The [hosted download probe](https://github.com/Ming-Research/Whitefoot/actions/runs/49797922698/job/153422165029)
+ran on the same commit. The merge action published artifact `16999465422`,
+and the Gate script fetched it by ID on its first request and verified
+SHA-256 `2fa35ffdc2f5f4c34e79b46af2fb9a4b851a7613d4b3c0ea9e981fa588bbc326`.
+The Gate stage check passed and the probe compared both extracted CSVs with
+the originals. The JUnit fixture was present and the separately published
+batch receipt `16996824653` was retrieved and matched its own fixture. The
+hosted probe verified real publication, retrieval and validation with the
+workflow token. Recovery from a transient failure was demonstrated by the
+simulated 404 case.
