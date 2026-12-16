@@ -157,26 +157,24 @@ example : ¬ ClosedBindings (boxScope true) none (vsite 56 70) boxItems := by
   change [({ name := "T" } : Generic)] = [] at empty
   cases empty
 
--- Check both the bundle file and the fixture's process interface.
+-- The scope premise reads only the binding headers, even in the
+-- presence of a generic interface and the fixture's process file.
 set_option maxRecDepth 4096 in
 example : ClosedBindings (boxScope false) none (vsite 56 70) boxItems := by
-  apply CompleteRecords.closedBindings
-  change CompleteRecords (boxedBinding false)
-  intro f d hd
-  by_cases eq : f = mvFile
-  · subst f
-    exact List.all_eq_true.mp (by decide : VerdictInputs.shaped (boxedBinding false) = true) d hd
-  · by_cases proc : f = processFile
-    · subst f
-      exact List.all_eq_true.mp (by decide : processInterface.decls.all SourceRecord.shape = true) d hd
-    have empty : (boxedBinding false).view f = {} := by
-      unfold Program.view
-      rw [show (boxedBinding false).records =
-        [(mvFile, (boxedBinding false).view mvFile), (processFile, processInterface)] from rfl]
-      simp only [List.lookup_cons, beq_eq_false_iff_ne.mpr eq, beq_eq_false_iff_ne.mpr proc]
-      rfl
-    rw [empty] at hd
-    exact (List.not_mem_nil hd).elim
+  apply closedBindings_of_headers
+  intro f d hd kind
+  let valid (x : DeclView) := if x.kind = .binding then x.header.generics.isEmpty else true
+  have ok : ((boxedBinding false).view f).decls.all valid = true := by
+    unfold Program.view
+    rw [show (boxedBinding false).records =
+      [(mvFile, (boxedBinding false).view mvFile), (processFile, processInterface)] from rfl,
+      List.lookup_cons]
+    split
+    · rfl
+    · rw [List.lookup_cons]
+      split <;> rfl
+  have good := List.all_eq_true.mp ok d hd
+  simpa only [valid, kind, if_true, List.isEmpty_iff] using good
 
 -- B : Box has an interface head at (0, 0). Read as a type in isolation
 -- it would expand, although Box requires one argument. Only FN-3 applies.
@@ -280,6 +278,9 @@ private theorem bothRead : Expands (scope user) none user.site [tyN "Both"] [box
 private def supplies (j : Nat) (out : ArgumentPosition) :=
   SuppliesNominal out (pos user) user.site [tyN "Both"] j []
 
+set_option maxRecDepth 4096 in
+private theorem inUnit : bundleModule ∈ branches.unitModules := List.mem_cons_self ..
+
 -- Invert the same two steps used to construct the trace. Neither
 -- inversion uses the report list to decide which occurrence to take.
 set_option maxRecDepth 4096 in
@@ -295,7 +296,7 @@ private theorem branchTrace (j tok : Nat) (d : DeclView) (lt : j < 2)
   have first : Picks (scope user) none user.site 1 [tyN "Both"] j 1 (tyN "Both") j :=
     .first _ _ _ _ _ bothRead lt
   have start : BindingHop (pos user) (here "Both") (.decl bundleModule "Both") both (scope both) := by
-    refine ⟨rfl, rfl, fun _ => ⟨rfl, List.mem_cons_self .., ?_, rfl, tyN "Both",
+    refine ⟨rfl, rfl, fun _ => ⟨rfl, inUnit, ?_, rfl, tyN "Both",
       .inl ⟨rfl, here "J", [tyN "Both"], rfl, List.mem_cons_self ..⟩, List.mem_cons_self ..⟩⟩
     change (mvFile, user) ∈ [(mvFile, single), (mvFile, pair), (mvFile, left), (mvFile, right),
       (mvFile, both), (mvFile, user)]
@@ -322,7 +323,7 @@ private theorem toBranch (tok : Nat) (d : DeclView) (mem : tyN d.name ∈ siblin
       some (.binding (.decl bundleModule d.name) d))
     (src : Kernel.scopeOf (scope both) (.decl bundleModule d.name) d = some (scope d)) :
     BindingHop (pos both tok) (here d.name) (.decl bundleModule d.name) d (scope d) := by
-  refine ⟨target, src, fun _ => ⟨rfl, List.mem_cons_self .., ?_, rfl, tyN d.name,
+  refine ⟨target, src, fun _ => ⟨rfl, inUnit, ?_, rfl, tyN d.name,
     .inl ⟨rfl, here "J", siblings, rfl, mem⟩, List.mem_cons_self ..⟩⟩
   change (mvFile, both) ∈ [(mvFile, single), (mvFile, pair), (mvFile, left), (mvFile, right),
     (mvFile, both), (mvFile, user)]
@@ -350,9 +351,10 @@ example : ∀ d ∈ [left, right],
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hd
   rcases hd with rfl | rfl
   all_goals
-    refine ⟨rfl, ⟨here "Box", [], ⟨[.name (here "I") 1], [], [], rfl, rfl,
-      .inl (by decide), rfl, rfl, ?_⟩, rfl⟩, List.mem_cons_self ..⟩
+    refine NominalReport.of_fault (q := here "Box") (items := []) rfl
+      ⟨[.name (here "I") 1], [], [], rfl, rfl, .inl (by decide), rfl, rfl, ?_⟩ ?_
     exact .nominal _ _ _ (here "Box") 0 [] [] (.prelude "Box") [] [] [] rfl rfl rfl (.nil ..)
+    simp only [Kernel.typeApplicationFault, Kernel.expandArgs, Kernel.expandArgsAt, List.mapM_nil] <;> rfl
 
 -- The second item starts after one written token and two outputs.
 example : Picks (scope user) none user.site 1 [tyN "Both", tyN "Both"] 3 2 (tyN "Both") 1 :=

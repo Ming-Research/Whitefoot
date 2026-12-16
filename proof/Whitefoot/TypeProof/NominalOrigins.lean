@@ -77,6 +77,42 @@ theorem NominalReport.cites {errors o id ks xs} (h : NominalReport errors o id k
     Cites errors o.site "FN-2" 1 :=
   ⟨_, h.reported⟩
 
+/-- Lift an actual single-token result through the two list traversals.
+Only coarse resolution errors can be removed by the const-site filter. -/
+theorem NominalReport.of_fault {o : ArgumentPosition} {q items id ks xs}
+    (expected : nominalHeader o.sc id = some ks) (token : NominalToken o q items id xs)
+    (fault : typeApplicationFault o.sc o.pt o.site q items = some (nominalRejection o.site id ks xs)) :
+    NominalReport (argumentFaults o.sc) o id ks xs := by
+  refine ⟨expected, ⟨q, items, token, fault⟩, ?_⟩
+  obtain ⟨pre, rest, tail, root, offset, role, plain, splitItems, _⟩ := token
+  have listed : (o.root, o.pt, pre ++ (.name q items.length :: rest), o.parent) ∈
+      Modules.indexed o.sc.d.constRoots := by
+    obtain ⟨lt, eq⟩ := List.getElem?_eq_some_iff.mp root
+    have bound : o.root < (Modules.indexed o.sc.d.constRoots).length := by
+      simpa [Modules.indexed] using lt
+    rw [← eq]
+    simpa [Modules.indexed, List.getElem_zip] using List.getElem_mem bound
+  have notBinding : (o.root == 0 && o.tok == 0 && o.sc.d.bindsTo.isSome) = false := by
+    rcases role with nz | ⟨_, nz | empty⟩
+    · simp [nz]
+    · simp [nz]
+    · simp [empty]
+  have typeRole : (o.tok == 0 && o.root ≥ o.sc.d.constHeader.length) = false := by
+    rcases role with nz | ⟨lt, _⟩
+    · simp [nz]
+    · simp [Nat.not_le.mpr lt]
+  have report : nominalRejection o.site id ks xs ∈ applicationFaults o.sc o.sc.d := by
+    unfold applicationFaults
+    refine List.mem_flatMap.mpr ⟨_, listed, List.mem_filterMap.mpr ⟨o.tok, List.mem_range.mpr ?_, ?_⟩⟩
+    · simp only [List.length_append, List.length_cons]
+      omega
+    · simp only [← offset, List.drop_left]
+      simp only [offset, notBinding, typeRole, Bool.false_eq_true, if_false, plain, splitItems]
+      exact fault
+  unfold argumentFaults argumentReports
+  refine List.mem_append_left _ (List.mem_filter.mpr ⟨?_, rfl⟩)
+  simp only [List.mem_append, report, or_true, true_or]
+
 /-- A child index selects an occurrence even among equal subterms. -/
 inductive ChildPath : Argument → List Nat → Argument → Prop where
   | self (a) : ChildPath a [] a

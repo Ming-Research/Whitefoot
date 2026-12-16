@@ -58,9 +58,9 @@ example (cycles : BindingCycleChecks) (reports : ApplicationReportChecks)
 
 example (src : NameScope) (checks : ApplicationChecks src)
     (passed : ArgumentsPass src.pr src.l3 src.p) (source : SourceFormat src.p)
-    (s : Site) (a : Argument) (use : Use src s a) (t : Ty) (part : typePart a = some t) :
+    (s : Site) (a : Argument) (use : L3.Use src s a) (t : Ty) (part : typePart a = some t) :
     WrittenExpansions src ∧ ArgumentType (Inventory.ofProgram src.pr src.l3 src.p)
-      (boundsOf src src.d) ((header src).count .const) t :=
+      (boundsOf src src.d) ((L3.header src).count .const) t :=
   ⟨(checks.complete passed source.shape).1,
    (checks.kinds passed).uses.projectedType s a use (source.useBindings (sc := src) s a)
      a (.self _) t part⟩
@@ -255,12 +255,12 @@ private def helperScope : NameScope :=
 #guard !fullCall helperScope (.function (.decl bundleModule "helper") [])
 #guard fullCall helperScope (.function (.decl bundleModule "helper") [.unit])
 
-#guard
-  let id := DeclId.prelude "Slots"
+#guard ["Array", "Slots", "Ring"].all fun name =>
+  let id := DeclId.prelude name
   let elem := Argument.int 8 false
   fitsNominal helperScope id [elem] && fitsNominal helperScope id [elem, .constant (.lit 4)] &&
     !fitsNominal helperScope id [.constant (.lit 4), elem] &&
-    !fitsNominal helperScope (.prelude "Array") [elem]
+    !fitsNominal helperScope id [.constant (.lit 4)]
 
 -- A partial raw function is FN-3 condition 6 at the argument.
 private def helperErrors (xs : List TyW) : List (String × Site × Option String) :=
@@ -811,28 +811,8 @@ private def wrongKinds (rule : String) (condition : Nat) (s : Site) (name : Stri
 
 namespace ArgumentOrigins
 
--- Both consumers can use the same conditional composition. The field
--- proof runs before the declarations in Formed have been established.
-example (cycles : BindingCycleChecks) (reports : ApplicationReportChecks)
-    (expand : ArgumentExpansionExists) (kinds : ArgumentKindsAndScope)
-    (numbering : ArgumentNumbering) (origins : ParameterOrigins) (subst : ArgumentSubstitution)
-    (arity : InstantiationArity) (encoding : ArgumentEncoding) (roles : LookupByRoleOnly)
-    (resolve : LookupExtendsResolve) (acyclic : AcceptedGraphAcyclic) (edges : WrittenEdges) :
-    ModuleFieldSources ∧ PartTypesFinite := by
-  have ea := expandedArguments_of cycles reports expand kinds numbering origins subst arity encoding
-  exact ⟨moduleFieldSources_of ea roles, partTypesFinite_of resolve acyclic edges ea roles⟩
-
-example {sc : NameScope} (checks : ApplicationChecks sc)
-    (args : ArgumentsPass sc.pr sc.l3 sc.p) (source : SourceFormat sc.p) (s : Site) (a : Argument) :
-    WrittenExpansions sc ∧ UseBindings sc s a :=
-  ⟨(checks.complete args source.shape).1, source.useBindings (sc := sc) s a⟩
-
-example {sc : NameScope} (checks : ApplicationChecks sc) (formed : Formed sc.pr sc.l3 sc.p)
-    (s : Site) (a : Argument) (used : ArgumentUse sc s a) : Projectable sc a :=
-  (checks.kinds formed.arguments).uses.projection s a used (formed.source.useBindings (sc := sc) s a)
-
 example {sc : NameScope} (checks : ApplicationChecks sc) (args : ArgumentsPass sc.pr sc.l3 sc.p)
-    (s : Site) (a : Argument) (used : Use sc s a) (id : DeclId) (xs : List Argument)
+    (s : Site) (a : Argument) (used : L3.Use sc s a) (id : DeclId) (xs : List Argument)
     (sub : Subterm a (.nominal id xs)) : fitsNominal sc id xs = true :=
   (checks.kinds args).uses.nominalKinds s a used id xs sub
 
@@ -886,9 +866,10 @@ example :
     .first _ _ _ _ _ read (by decide)
   have supply : SuppliesNominal memberPos memberPos member.site [tyN "Tag"] 0 [] :=
     .written _ _ _ _ _ (here "Tag") 0 [] pick rfl rfl
-  have report : NominalReport (argumentFaults (sc iface)) memberPos tagId [.ty] [] :=
-    ⟨rfl, ⟨here "Tag", [], ⟨[], [], [], rfl, rfl, .inr ⟨by decide, .inr rfl⟩,
-      rfl, rfl, read⟩, rfl⟩, List.mem_cons_self ..⟩
+  have report : NominalReport (argumentFaults (sc iface)) memberPos tagId [.ty] [] := by
+    refine NominalReport.of_fault (o := memberPos) (q := here "Tag") (items := []) rfl
+      ⟨[], [], [], rfl, rfl, .inr ⟨by decide, .inr rfl⟩, rfl, rfl, read⟩ ?_
+    simp only [typeApplicationFault, expandArgs, expandArgsAt, List.mapM_nil] <;> rfl
   refine ⟨?_, ?_, ⟨memberPos, [], .self _, rfl, supply, report⟩,
     ⟨memberPos, [], .self _, rfl, supply, report⟩, fun _ h => h.written_eq pick rfl⟩
   · exact .written memberPos (tyN "Tag") [memberTag] 0 [] rfl rfl (.inl (List.mem_cons_self ..))
@@ -950,8 +931,10 @@ example : SelectedUse (source introFn) introFn.site fn tagId [] selected ∧
     exact .child _ _ _ _ 0 (.fnArg (here "helper") 1) (tyN "Tag") [tyN "Tag"] 0 []
       (.first _ _ _ _ _ (fnRead entry.site) (by decide)) rfl (.inr ⟨here "helper", rfl⟩)
       (.written _ _ _ _ 1 (here "Tag") 0 [] (.first _ _ _ _ _ (tagRead entry.site) (by decide)) rfl rfl)
-  · exact ⟨rfl, ⟨here "Tag", [], ⟨[.fnArg (here "helper") 1], [], [], rfl, rfl,
-      .inl (by decide), rfl, rfl, tagRead finish.site⟩, rfl⟩, List.mem_cons_self ..⟩
+  · refine NominalReport.of_fault (o := finish) (q := here "Tag") (items := []) rfl
+      ⟨[.fnArg (here "helper") 1], [], [], rfl, rfl, .inl (by decide),
+        rfl, rfl, tagRead finish.site⟩ ?_
+    simp only [typeApplicationFault, expandArgs, expandArgsAt, List.mapM_nil] <;> rfl
 
 end EntryOrigin
 
@@ -1000,31 +983,43 @@ example : NominalReport (tagFault ++ extraFault) (paramPos twoArgs 0) tagId [.ty
     NominalReport (tagFault ++ extraFault) (paramPos twoArgs 1) tagId [.ty] twoTypes := by
   constructor
   · refine ⟨rfl, ⟨here "Tag", [], ⟨[], [], [], rfl, rfl, .inr ⟨by decide, .inr rfl⟩,
-      rfl, rfl, ?_⟩, rfl⟩, List.mem_cons_self ..⟩
-    exact .nominal _ _ _ (here "Tag") 0 [] [] tagId [] [] [] rfl rfl rfl (.nil ..)
+      rfl, rfl, ?_⟩, ?_⟩, List.mem_cons_self ..⟩
+    · exact .nominal _ _ _ (here "Tag") 0 [] [] tagId [] [] [] rfl rfl rfl (.nil ..)
+    · simp only [typeApplicationFault, expandArgs, expandArgsAt, List.mapM_nil] <;> rfl
   · let u := tyP "u8"
     refine ⟨rfl, ⟨here "Tag", [u, u], ⟨[], u ++ u, [], rfl, rfl, .inr ⟨by decide, .inr rfl⟩,
-      rfl, rfl, ?_⟩, rfl⟩, List.mem_cons_of_mem _ (List.mem_cons_self ..)⟩
+      rfl, rfl, ?_⟩, ?_⟩, List.mem_cons_of_mem _ (List.mem_cons_self ..)⟩
     have one : Expands (pairScope twoArgs) none member.site [u] [.int 8 false] :=
       .atom _ _ _ _ (.int 8 false) _ (by intro _ _ _ h; cases h) rfl (by intro _ _ _ h; cases h) rfl
     exact .nominal _ _ _ (here "Tag") 2 (u ++ u) [u, u] tagId [Ty.u8, Ty.u8] [] twoTypes
       rfl rfl rfl (.append _ _ _ _ _ _ _ one one)
+    simp only [typeApplicationFault, expandArgs, expandArgsAt, List.mapM_cons, List.mapM_nil,
+      u, tyP, expandItemAt] <;> rfl
 
 -- List membership must keep both the target and the actual kinds.
 example : ¬ NominalReport extraFault (paramPos twoArgs 0) tagId [.ty] [] :=
-  fun h => (by decide : nominalRejection member.site tagId [.ty] [] ∉ extraFault) h.reported
+  fun h => (by decide : (nominalRejection member.site tagId [.ty] []).2.payload ≠
+    (nominalRejection member.site tagId [.ty] twoTypes).2.payload)
+    (congrArg (fun r : Staged => r.2.payload) (List.mem_singleton.mp h.reported))
 example : ¬ NominalReport tagFault (paramPos twoArgs 1) tagId [.ty] twoTypes :=
-  fun h => (by decide : nominalRejection member.site tagId [.ty] twoTypes ∉ tagFault) h.reported
+  fun h => (by decide : (nominalRejection member.site tagId [.ty] twoTypes).2.payload ≠
+    (nominalRejection member.site tagId [.ty] []).2.payload)
+    (congrArg (fun r : Staged => r.2.payload) (List.mem_singleton.mp h.reported))
 example : ¬ NominalReport otherFault (paramPos (tyN "Other") 0) tagId [.ty] [] :=
-  fun h => (by decide : nominalRejection member.site tagId [.ty] [] ∉ otherFault) h.reported
+  fun h => (by decide : (nominalRejection member.site tagId [.ty] []).2.payload ≠
+    (nominalRejection member.site otherId [.ty] []).2.payload)
+    (congrArg (fun r : Staged => r.2.payload) (List.mem_singleton.mp h.reported))
 example : ¬ NominalReport tagFault (paramPos (tyN "Other") 1) otherId [.ty] [] :=
-  fun h => (by decide : nominalRejection member.site otherId [.ty] [] ∉ tagFault) h.reported
+  fun h => (by decide : (nominalRejection member.site otherId [.ty] []).2.payload ≠
+    (nominalRejection member.site tagId [.ty] []).2.payload)
+    (congrArg (fun r : Staged => r.2.payload) (List.mem_singleton.mp h.reported))
 
 set_option maxRecDepth 4096 in
 example : NominalReport (tagFault ++ otherFault) (paramPos (tyN "Other") 1) otherId [.ty] [] := by
   refine ⟨rfl, ⟨here "Other", [], ⟨[], [], [], rfl, rfl, .inr ⟨by decide, .inr rfl⟩,
-    rfl, rfl, ?_⟩, rfl⟩, List.mem_cons_of_mem _ (List.mem_cons_self ..)⟩
+    rfl, rfl, ?_⟩, ?_⟩, List.mem_cons_of_mem _ (List.mem_cons_self ..)⟩
   exact .nominal _ _ _ (here "Other") 0 [] [] otherId [] [] [] rfl rfl rfl (.nil ..)
+  simp only [typeApplicationFault, expandArgs, expandArgsAt, List.mapM_nil] <;> rfl
 
 -- The same copy suffices for membership, but both roots must produce it.
 set_option maxRecDepth 4096 in
@@ -1034,8 +1029,9 @@ example : ∀ i ∈ [0, 1], NominalReport tagFault (paramPos (tyN "Tag") i) tagI
   rcases hi with rfl | rfl
   all_goals
     refine ⟨rfl, ⟨here "Tag", [], ⟨[], [], [], rfl, rfl, .inr ⟨by decide, .inr rfl⟩,
-      rfl, rfl, ?_⟩, rfl⟩, List.mem_cons_self ..⟩
+      rfl, rfl, ?_⟩, ?_⟩, List.mem_cons_self ..⟩
     exact .nominal _ _ _ (here "Tag") 0 [] [] tagId [] [] [] rfl rfl rfl (.nil ..)
+    simp only [typeApplicationFault, expandArgs, expandArgsAt, List.mapM_nil] <;> rfl
 
 -- Raw records admit a lexical declaration of the binding's spelling
 -- (TYPE-6). Only the binding contributes edges to its FN-3 cycle.

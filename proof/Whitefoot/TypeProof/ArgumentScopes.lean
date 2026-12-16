@@ -61,24 +61,30 @@ theorem binding_source {sc : NameScope} {pt : Point} {s : Site} {ws : List TyW}
     have he : d = b := of_decide_eq_true (Bool.and_eq_true_iff.mp same).2
     exact he ▸ hd
 
-theorem CompleteRecords.closedBindings {sc : NameScope} (source : CompleteRecords sc.p)
+theorem closedBindings_of_headers {sc : NameScope}
+    (headers : ∀ f d, d ∈ (sc.p.view f).decls → d.kind = .binding → d.header.generics = [])
     (pt : Point) (s : Site) (ws : List TyW) : ClosedBindings sc pt s ws := by
   intro b path
   induction path with
   | here sc pt s ws r b src selected =>
     obtain ⟨_, _, kind, mem⟩ := binding_source selected
-    have shape := source src.f b mem
-    simp only [SourceRecord.shape, Bool.and_eq_true, and_assoc] at shape
-    have generic := shape.1
-    simpa only [SourceRecord.genericHeader, kind, List.isEmpty_iff] using generic
+    exact headers src.f b mem kind
   | args _ _ _ _ _ _ _ _ _ _ selected _ _ ih =>
     apply ih
     rw [(binding_source selected).1]
-    exact source
+    exact headers
   | entry _ _ _ _ _ _ _ _ _ selected _ _ ih =>
     apply ih
     rw [(binding_source selected).1]
-    exact source
+    exact headers
+
+theorem CompleteRecords.closedBindings {sc : NameScope} (source : CompleteRecords sc.p)
+    (pt : Point) (s : Site) (ws : List TyW) : ClosedBindings sc pt s ws := by
+  apply closedBindings_of_headers
+  intro f b mem kind
+  have shape := source f b mem
+  simp only [SourceRecord.shape, Bool.and_eq_true, and_assoc] at shape
+  simpa only [SourceRecord.genericHeader, kind, List.isEmpty_iff] using shape.1
 
 theorem SourceFormat.closedBindings {sc : NameScope} (source : SourceFormat sc.p)
     (pt : Point) (s : Site) (ws : List TyW) : ClosedBindings sc pt s ws :=

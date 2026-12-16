@@ -1466,8 +1466,9 @@ Both still take `LookupByRoleOnly`, and the latter also takes
 `LookupExtendsResolve`, `Modules.AcceptedGraphAcyclic` and `WrittenEdges`.
 
 `ArgumentScopes.lean` recovers the selected binding's file and declaration
-kind in `binding_source`. `CompleteRecords.closedBindings` follows the
-application and entry arguments recursively. `SourceFormat.useBindings`
+kind in `binding_source`. `closedBindings_of_headers` follows the application
+and entry arguments recursively. `CompleteRecords.closedBindings` obtains
+the header condition from record shape. `SourceFormat.useBindings`
 uses those facts in the writing scope, including the member's interface.
 `ModuleFields` reads the format from `ModulesPass` before `allFields`,
 and `PartTypes` reads the same evidence from `Formed.source`. Neither
@@ -1475,6 +1476,9 @@ step requires `ConstApplicationSources` or `ModuleVerdictSources`.
 
 In `NominalOrigins.lean`, `NominalReport` checks a single token with
 `typeApplicationFault` and requires its full result in the supplied list.
+`NominalReport.of_fault` carries a given result through the token scan
+and the report filter. Item 3 still has to derive that result from a
+kind mismatch and trace each use to its supplier.
 `SelectedUse` fixes the occurrence before `Selection.report` requests a
 supplier. `Picks.unique`, `SuppliesNominal.in_args` and
 `SuppliesNominal.written_eq` let `BindingScope` invert the two paths to
