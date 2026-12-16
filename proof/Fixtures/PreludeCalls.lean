@@ -42,11 +42,80 @@ private def returned (p : Place) : Row PC :=
     | _ => .outside "reference escaped"
 
 private def link (names : List (String × List Ty)) (caller : List (Definition PC) →
-    Nat → ActId → Row PC) (env : Env := {}) : Option (LinkedCode Nat) := do
+    Nat → ActId → Row PC) (env : Env := {}) (consts : List CArg := []) : Option (LinkedCode Nat) := do
   let instances ← names.zipIdx.mapM fun ((name, ts), i) => do
-    let fn ← instanceOf name ts [] inv
+    let fn ← instanceOf name ts consts inv
     return (s!"{name}#{i}", fn)
   LinkedCode.ofInstances cells env.inputs 0 instances caller
+
+/-- Exercise every declared name, with a concrete argument at each
+generic position, including the type absent from paged_page_len's row. -/
+private def links (f : Prelude.Function) : Bool :=
+  let ring := Ty.prelude "Ring" [u8] [.lit 2]
+  let ts := (f.header.generics.filter (·.kind != "const")).map fun g =>
+    if g.name == "W" || g.name == "X" then ring else u8
+  let ns := (f.header.generics.filter (·.kind == "const")).map fun _ => CArg.lit 2
+  (link [(f.name, ts)] (fun _ _ _ => .finish (.ret [])) {} ns).isSome
+
+#guard functions.filter (fun f => !links f) |>.isEmpty
+
+private def viaWindow (fill : Bool) : Option Bool := do
+  let t := Ty.prelude "Slots" [u8]
+  let box := Ty.prelude "Box" [t]
+  let c ← link [("box_slots_new", [u8]), ("place_back", [t, u8]), ("take_back", [t, u8]),
+      ("free_empty", [box])] fun defs i a =>
+    let p := Place.binding a
+    let w : Actual PC := ⟨.ref [⟨.binding "box", [.field "inner"]⟩],
+      fun k => k (.ref ((p "box").below [0]))⟩
+    match defs, i with
+    | [mk, _, _, _], 0 => mk.invoke [value (word 2)] (p "box") (.source (if fill then 1 else 2))
+    | [_, put, _, _], 1 => put.invoke [w, value (byte 17)] (p "added") (.source 2)
+    | [_, _, take, _], 2 => take.invoke [w] (p "got") (.source 3)
+    | [_, _, _, free], 3 => free.invoke [moved a "box"] (p "done") (.source 4)
+    | _, _ => returned (p "got")
+  let .ended result m := run c {} 24 | none
+  return result == .owned (byte 17) && m.store.acts == [([], 0)] &&
+    !m.store.holds (here "box") && m.store.get? (here "done") == some (.owned .unit)
+
+#guard viaWindow true == some true
+#guard (viaWindow false).isNone
+
+private def fixedRoundTrip : Option Bool := do
+  let c ← link [("array_filled", [u8]), ("slots_from_array", [u8]), ("slots_into_array", [u8])]
+      (fun defs i a =>
+        let p := Place.binding a
+        match defs, i with
+        | [mk, _, _], 0 => mk.invoke [value (byte 9)] (p "a") (.source 1)
+        | [_, slots, _], 1 => slots.invoke [moved a "a"] (p "s") (.source 2)
+        | [_, _, arr], 2 => arr.invoke [moved a "s"] (p "b") (.source 3)
+        | _, _ => returned (p "b")) {} [.lit 3]
+  let .ended (.owned w) m := run c {} 12 | none
+  let v ← (WindowLayout.machine false).view w
+  return v.elems == List.replicate 3 (byte 9) && v.cap == 3 &&
+    !m.store.holds (here "a") && !m.store.holds (here "s")
+
+#guard fixedRoundTrip == some true
+
+private def clearHandles : Option Bool := do
+  let slots := Ty.prelude "Slots" [sharedByte] [.lit 1]
+  let c ← link [("shared_new", [u8]), ("place_back", [slots, sharedByte]),
+      ("clear", [slots, sharedByte])] fun defs i a =>
+    let p := Place.binding a
+    match defs, i with
+    | [mk, _, _], 0 =>
+      let v := Owned.agg false 0 (.full (word 0) (.full (word 1) (.full (word 0)
+        (.full (.agg false 0 (.vacant .nil)) .nil))))
+      .write (p "w") (.owned v) (mk.invoke [value (byte 8)] (p "h") (.source 1))
+    | [_, put, _], 1 => put.invoke [borrow a "w", moved a "h"] (p "a") (.source 2)
+    | [_, _, clear], 2 => clear.invoke [borrow a "w"] (p "done") (.source 3)
+    | _, _ => returned (p "done")
+  let .ended _ m := run c {} 20 | none
+  let some (.owned v) := m.store.get? (here "w") | none
+  let w ← (WindowLayout.machine false).view v
+  let obj ← m.obj? first
+  return w.len == 0 && w.cap == 1 && obj.ended == 1 && !obj.live
+
+#guard clearHandles == some true
 
 /-- The state is itself None. A test for a sentinel in place of the
 receiver's presence would lose it. The first close is non-last. -/
