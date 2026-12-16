@@ -601,6 +601,16 @@ proof and the prepared rows meet the earlier criteria together?
   uses [`SPt.of`](../../../proof/Whitefoot/StateSourceCode.lean), which
   drops the saved caller. Use the full [source point](../../../proof/Whitefoot/Rows.lean)
   for equality and check two keys differing only in caller.
+  The timed prototype used a plain `Std.HashMap`. Can we prove the same
+  lookup result for every point and activation within these limits?
+  Lean 4.35.0's [dependent map](https://github.com/leanprover/lean4/blob/v4.35.0/src/Std/Data/DHashMap/Basic.lean)
+  lets the value at each key carry a proof that the row equals direct
+  construction for that point, code and initial activation. Check the
+  equality of the actual `rowAt` result, including direct construction
+  on misses and other activations. A row built for an unrelated point
+  must fail to type-check with the same reflexivity proof. Apply the
+  case comparison and performance criteria above to this representation
+  before attributing a saving to it.
 * Run all six stages cold and after the same theorem addition in
   `Whitefoot.Modules.View` as in the grouped trial, seeding the restore
   from the combined cold build. Check that both builds actually compile
