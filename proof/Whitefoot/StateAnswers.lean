@@ -248,7 +248,7 @@ machine [STATE-1]. Require the record before using `arrivalRead`, whose
 default for an absent activation would otherwise use the current store. -/
 def ArrivalReading.readAt {P : Type} [BEq P] (r : ArrivalReading σ P)
     (w : ArrivalState P) (s : StrandId) (f : Frame P) (m : Machine P) : Option (ArrivalAt σ) := do
-  let record ← w s f.act
+  let record ← w.get s f.act
   guard (record.last == f.point)
   let a := arrivalRead σ r.history r.referent (some w) s f m
   return { a with place := fun x => a.place (r.binding x) }

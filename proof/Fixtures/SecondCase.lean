@@ -47,10 +47,39 @@ def secondMachines : List (Machine SourcePt) :=
 #guard !secondCaseSym.table.isEmpty
 #guard secondCaseSym.table.all fun (q, _) => secondCaseStates.any (·.1 == q)
 
+/-- A call result is a value of its own even when the caller discards
+it. Read it from the returning row before advancing the caller's witness
+over the continuation [CALL-6]. -/
+private def returnedWitness (c : SrcCode secondCaseStateSetting) (k : FactsCarry) (sa : StepArrival SourcePt) :
+    Option (ActId × Wit) := do
+  let .back := sa.how | none
+  let act := sa.frame.act
+  let w ← k.wits.lookup act
+  let [edge] := c.arrive w.last sa.frame.point | none
+  let name ← edge.result
+  let f ← sa.stepped
+  let st ← k.prev.strand? sa.strand
+  let .ok _ _ (.ret [v]) := execRow st.reach (Code.rowAt secondCaseCode f.point f.act) k.prev.store [] | none
+  return (act, { w with own := (name, .owned v) :: w.own.filter (·.1 != name) })
+
+/-- Check each ready frame using the library's arrival records and
+witnesses, supplying each returned value at the call's continuation. -/
+private def walkCovers (c : SrcCode secondCaseStateSetting) : List String :=
+  let F : FactsSpec secondCaseStateSetting :=
+    { src := secondCaseSource, sym := c, derives := secondCaseDerives,
+      hist := fun _ => (), referent := referentBinding }
+  match secondMachines with
+  | [] => ["no starting machine"]
+  | m :: rest =>
+    let last := rest.foldl (fun (k : FactsCarry) next =>
+      let arrivals := stepArrivals k.prev next
+      let results := arrivals.filterMap (returnedWitness c k)
+      let wits := results ++ k.wits.filter (fun w => (results.lookup w.1).isNone)
+      factsFrom F k.records wits k.problems arrivals next) (factsStart F m)
+    last.problems.map FirstCaseStates.problemText
+
 /-- STATE-1 decided at every arrival of the execution. -/
-def coverProblems : List String :=
-  FirstCaseStates.walkCoversWith secondCaseStateSetting secondCaseDerives (fun _ => ()) secondCaseCode
-    secondCaseSym secondMachines referentBinding
+def coverProblems : List String := walkCovers secondCaseSym
 
 #eval show IO Unit from do
   unless coverProblems.isEmpty do
@@ -554,7 +583,7 @@ def missingOffset : Option (Bool × Bool) := do
 #guard missingOffset == some (true, false)
 -- Even at the start, the current store cannot replace a missing record.
 #guard match readyOf (Machine.start secondCaseLowered) with
-  | [(s, f)] => ((secondCaseReading (P := Pt)).readAt (fun _ _ => none) s f (Machine.start secondCaseLowered)).isNone
+  | [(s, f)] => ((secondCaseReading (P := Pt)).readAt [] s f (Machine.start secondCaseLowered)).isNone
   | _ => false
 
 /-! ## Controls -/
@@ -608,9 +637,7 @@ def wrongSym : SrcCode secondCaseStateSetting :=
         else e }
     secondCaseSource
 /-- STATE-1 decided at every arrival, under the wrong requirement. -/
-def wrongProblems : List String :=
-  FirstCaseStates.walkCoversWith secondCaseStateSetting secondCaseDerives (fun _ => ()) secondCaseCode
-    wrongSym secondMachines referentBinding
+def wrongProblems : List String := walkCovers wrongSym
 def falseEntryProblem : String :=
   "fill at [0], phase 0: the fact entry requirement 0 (a function's entry) is not true"
 

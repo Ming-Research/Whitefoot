@@ -54,9 +54,18 @@ structure SourceStateParams (σ : StateSetting) where
 the type arguments its call writes [OP-17]. -/
 def rowKeyOf (row : String) (targs : List String) : String := " ".intercalate (row :: targs)
 
+/-- A text's characters split at each space, as `String.splitOn " "` splits
+it, by structural recursion, so that the kernel reduces it. -/
+def splitAtSpaces : List Char → List (List Char)
+  | [] => [[]]
+  | c :: cs =>
+    match splitAtSpaces cs with
+    | w :: ws => if c == ' ' then [] :: w :: ws else (c :: w) :: ws
+    | [] => [[c]]
+
 /-- The row and the type arguments of a name `rowKeyOf` gives. -/
 def rowKeyParts (r : String) : String × List String :=
-  match r.splitOn " " with
+  match (splitAtSpaces r.toList).map String.ofList with
   | row :: targs => (row, targs)
   | [] => (r, [])
 
