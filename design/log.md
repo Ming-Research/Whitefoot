@@ -9,7 +9,7 @@ retired, and carry an `Owner-approved:` line, a field since retired.
 
 Nodes: language/soundness-proof
 
-Summary: In #1270 the architect chose to transfer placement reports once in the module verdict proof and to repair the missing application check on const formals in the scope work (questions module-reports and const-formal, decision l3-scope-uses-original-module-reports). An operation returned a free parameter and a prelude signature supplied an incomplete type. The architect chose to require valid interface types for the sufficient-fuel proof (question walk-domain, decision entry-walk-completion-uses-typed-interfaces). The decisions record the alternatives of duplicating the transfer, waiting for the argument work and proving completion separately for malformed types.
+Summary: In #1270 the architect chose to transfer the original program's TYPE-9 reports once in the module verdict proof so the scope proof can reuse them (question module-reports, decision l3-scope-uses-original-module-reports). An operation returned a free parameter and a prelude signature supplied an incomplete type. The architect chose to require valid interface types for the sufficient-fuel proof (question walk-domain, decision entry-walk-completion-uses-typed-interfaces). The decisions record the alternatives of duplicating the transfer and proving completion separately for malformed types.
 
 ## 2026-12-16 A spawned call delivers its guarantees at its implicit join
 

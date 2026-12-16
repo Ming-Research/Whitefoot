@@ -108,9 +108,8 @@ L3 checks advertised prelude types against fixed declarations and Run. It admits
 - rejected: an agent proposed requiring evidence that the toolchain's prelude classes agree with the language declarations; the architect rejected it for the owner, because each user of the module theorem would carry that premise through to the safety proof.
 
 ### decision l3-scope-uses-original-module-reports
-L3's module verdict proof supplies the original placement reports to the scope proof, and the scope work fixes the argument check on const formal types without renumbering occurrences.
+L3's module verdict proof supplies the scope proof with the original program's TYPE-9 placement reports.
 - rejected: an agent proposed proving the transfer of placement reports in the scope work; the architect rejected it for the owner, because that would repeat the module selection proof.
-- rejected: an agent proposed leaving the const formal correction to the argument work; the architect rejected it for the owner, because the scope work already had a failing read in an uncalled function and would have to wait for the correction.
 
 ### decision lean-entry-walks-report-unfinished
 The Lean model passes fuel separately to entry walks, and both `check` and `composes` return `unfinished` without a verdict when a required walk does not finish.
