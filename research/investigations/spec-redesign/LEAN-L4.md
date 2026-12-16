@@ -2953,6 +2953,20 @@ each write with the checked formation of the actual operand in the call
 store. The fixture also compares two traces ending with the same correct
 binding, with only the first write shortened in one trace.
 
+The [proof job on `89cd216c8`](https://github.com/Ming-Research/Whitefoot/actions/runs/49777429236/job/153351595870)
+passed the complete Lean check. The page, slice and argument fixtures kept
+their positive and negative cases, and `RowComparisonSound` and
+`SharedTargetsApart` remained proved. A page count is now a separate query
+at the selected storage in `boundedIn` and supplies `formationStep`'s concrete
+bound. Path and suffix replay use `Sel.matchesCapture`. The overlap proof
+compares full walks and restricts the result to the held members and their
+bases. A checked extension of a held prefix selects the same place or slice
+as that extension of the full walk. `lengthSubjects` keeps entry-relative
+length queries beside the node's bindings, independently of path identity.
+These cases exercise Lean selection, binding, access and argument judgments.
+The page append is represented by the resulting store, and the proofs of
+`RowBindingShares` and `RowEditShares` remain separate work.
+
 ### Block E's corrections (#818)
 
 Block E's research found twelve programs the model accepts, each run through
