@@ -891,4 +891,70 @@ private def segmentChoices (i : Nat) : Option (Bool × Bool × Bool × Bool) := 
   ([0, 1].map fun i => findingsOfKind (targetFindings (joinedSegment i) (OwnTesting.SegmentCall.table false))
     "RowKeepsSharing") [[], ["function 0 node 7"]]
 
+/-! ## An empty range at the end of a window [WIN-2, REF-4, OP-10]
+
+As in `emptyUnderWrite`, the second parameter need have no entry in the
+row. The range selects no elements. The take consumes the last slot
+and changes the length, leaving the range's base in place. The callee
+returns in the node of the take so that the function-wide answer about
+the length at formation is asked at no later node. -/
+
+private def endRange : RPlace T := ⟨.refParam "q", [.range "Slots<u64>" 1 1]⟩
+
+private def endApart : Query T :=
+  .apart endRange ⟨.refParam "p", [.part "Slots<u64>" .filled]⟩
+
+private def emptyAtTake (same answer : Bool) : Lowered :=
+  { prog := [{
+      locals := [("x", "Slots<u64>", .own), ("y", "Slots<u64>", .own)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (full [u 1])))] [1],
+        nd [.init "y" (.leaf (lit (full [u 2])))] [2],
+        nd [.call 1 [.ref (B "x"), .ref (B (if same then "x" else "y"))] [B "x"] none false] [3],
+        nd [.scopeExit [["x", "y"]]] [4],
+        nd [retStatus 0] []] },
+    { params := [("p", "Slots<u64>", .ref), ("q", "Slots<u64>", .ref)],
+      locals := [("r", "Range<u64>", .ref), ("last", "u64", .own)],
+      row := [rowWrites "p"] ++ (if same then [] else [rowReads "q"]),
+      nodes := [
+        nd [.formRange "r" (via "q") 1 1] [1],
+        nd [.pop (via "p") "last", retUnit] []] }],
+    facts := [(1, .le 1 1), (1, .leLen 1 ⟨.refParam "q", []⟩)] ++
+      (if answer then [(1, endApart)] else []) }
+
+-- Remove just the answer on the same window, then use a separate
+-- window with both parameters in the row the caller compares.
+private def takeCases : List Lowered :=
+  [emptyAtTake true true, emptyAtTake true false, emptyAtTake false true]
+
+private def takeSelection (L : Lowered) : Option (Bool × Bool × Bool × Bool × Bool) := do
+  let (m, f, .ok store _ _) ← stepAt L (1, 1) | none
+  let (c, a, _) ← nodeAt? cells L.prog L.pr 1 1
+  let out ← ((analyzeBody cells (L.pr 1) c.body).pass.outs[1]?).bind id
+  let h ← out.holders.find? (·.name == "r")
+  let some (.ref p) := m.store.root? (.binding f.act "p") | none
+  let some (.range q []) := m.store.root? (.binding f.act "r") | none
+  let some (.range q' []) := store.root? (.binding f.act "r") | none
+  guard (q == q')
+  guard (wordAt m.store p Layout.len == some 1 && wordAt store p Layout.len == some 0)
+  let val := ownAt L (1, 1)
+  guard (targetsShared cells val m.store f.act (fun _ => none) a)
+  let kept := targetsShared cells val store f.act (fun _ => none) out
+  return (p == q, endApart.holds cells val m.store f.act, h.invalid.isNone,
+    (Loc.path endRange).boundedAt cells val store f.act, kept)
+
+#eval expectEq "end take: verdict, missing premises, first unrealized step and exit"
+  (takeCases.map runVerdict) (List.replicate 3 ([], [], none, some 0))
+#eval expectEq "end take: program, trace, all answers, frame on entry, off-row answers"
+  (takeCases.map fun L => (premisesHold L, OwnTesting.runChecks L, factsHoldAt L (fun _ => true),
+    agreesIn L (1, 1) (fun _ s => s), apartOffRowIn L))
+  [(true, true, true, true, 1), (true, true, true, true, 0), (true, true, true, true, 0)]
+#eval expectEq "end take: same base, apart holds, valid in analysis, bound after take, sharing kept"
+  (takeCases.map takeSelection)
+  [some (true, true, true, false, false), some (true, true, false, false, true),
+    some (false, true, true, true, true)]
+#eval expectEq "end take: rows losing the last witness"
+  (takeCases.map fun L => findingsOfKind (targetFindings L) "RowKeepsSharing")
+  [["function 1 node 1"], [], []]
+
 end OwnTargets
