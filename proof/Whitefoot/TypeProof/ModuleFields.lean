@@ -83,10 +83,24 @@ private theorem fixed_field {id : DeclId} {d : Decl} {f : Field}
   exact fixed_type f.ty (List.all_eq_true.mp (List.all_eq_true.mp (List.all_eq_true.mp table _ hd) _ hf))
 
 theorem fixedDeclarations (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program)
-    (empty : p.nominals = []) : Declarations (Inventory.ofProgram pr l3 p) := by
+    (records : p.records = []) : Declarations (Inventory.of []) := by
+  have empty : p.nominals = [] := by
+    unfold Modules.Program.nominals
+    refine List.flatMap_eq_nil_iff.mpr fun m _ => List.flatMap_eq_nil_iff.mpr fun f _ => ?_
+    have noDecls : (p.view f).decls = [] := by
+      unfold Modules.Program.view
+      rw [records]
+      rfl
+    rw [noDecls]
+    rfl
   let inv := Inventory.ofProgram pr l3 p
   have eq : inv.decls = Prelude.decls ++ Host.decls := by
     simp [inv, Inventory.ofProgram, empty]
+  have same : Inventory.of [] = inv := by
+    unfold inv Inventory.ofProgram Inventory.of
+    rw [empty]
+    rfl
+  rw [same]
   have fields : ∀ id d, (id, d) ∈ inv.decls → ∀ f ∈ d.allFields,
       Applied inv f.ty ∧ Scoped d.tparams.length d.cparams f.ty := by
     intro id d hd f hf
