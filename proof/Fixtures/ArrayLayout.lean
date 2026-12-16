@@ -30,6 +30,21 @@ def store : Store :=
   fitsTy OwnFixture.cells "Array<u64>" w &&
     w.same (OwnFixture.storage 2 2 0 [some (u64V 7), some (u64V 7)])
 
+-- CONST-2 gives a list and a STRING the same byte-array type.
+-- Check each encoding against the actual slots, including both UTF-8 bytes.
+def byteConst (cv : CValue) : Bool :=
+  let ty := Ty.prelude "Array" [.int 8 false] [.lit 2]
+  match evalCV (Inventory.of []) [] cv ty with
+  | .ok w =>
+    fitsTy OwnFixture.cells "Array<u8>" w &&
+      w.at? [Layout.slots, 0] == some (.int 8 false 195) &&
+      w.at? [Layout.slots, 1] == some (.int 8 false 169) &&
+      (w.at? [Layout.slots, 2]).isNone
+  | .error _ => false
+
+#guard byteConst (.list [.num 195 (.int 8 false), .num 169 (.int 8 false)])
+#guard byteConst (.str "é")
+
 def arrival : ArrivalAt sourceStateSetting :=
   { store, entry := store, history := (), place := fun r => if r == "a" then some base else none,
     took := fun _ => none }
@@ -101,6 +116,36 @@ def atWrite (z : Int) : List String :=
   let fresh := OwnFixture.full [RelProbe.pairV 7 8 9, RelProbe.pairV 10 11 12]
   let expected := OwnFixture.full [RelProbe.pairV 1 8 3, RelProbe.pairV 4 11 6]
   (overlay StateProbe.stSetting old fresh (RelProbe.T.arr .pair) [.index "i", .field "hi"]).same expected
+
+-- The same referent type enters the loop as a plain reference or a
+-- captured range. In the latter case the capture reverses the two slots.
+def headerFields (ranged : Bool) : Bool := Id.run do
+  let fs := StateProbe.sig [("p", RelProbe.T.ref (.arr .pair), true)]
+  let entering := entryRoots StateProbe.stSetting { fs with
+    ranges := if ranged then [("p", .contiguous)] else [] }
+  let loop : HeaderInfo := { name := "L", writes := [("p^", [.index "i", .field "hi"])] }
+  let st := headerValues StateProbe.stSetting StateProbe.derives entering loop
+  let held : Held := if ranged then
+      .range base [base.below [Layout.slots, 1], base.below [Layout.slots, 0]]
+    else .ref base
+  let capture := fun a b =>
+    captureContents (store.setRoot base.root (some (.owned (OwnFixture.full [a, b])))) held
+  let some old := capture (RelProbe.pairV 1 2 3) (RelProbe.pairV 4 5 6) | return false
+  let some fresh := capture (RelProbe.pairV 7 8 9) (RelProbe.pairV 10 11 12) | return false
+  let v : SValuation := { witness with
+    place := fun x => if x == "p^" then some base else none
+    base := fun x => if x == entryVerName "p^" then some old else none
+    own := fun x => [("L p^", Held.owned fresh), ("&p", held)].lookup x }
+  let first := RelProbe.pairV 1 8 3
+  let second := RelProbe.pairV 4 11 6
+  let expected := if ranged then Owned.agg false 0 (.full second (.full first .nil))
+    else OwnFixture.full [first, second]
+  let values := evalAll StateProbe.stSetting v st
+  return sameHeld (contentIn values "&p") (some held) &&
+    (contentValue values "L p^").any (·.same expected)
+
+#guard headerFields false
+#guard headerFields true
 
 -- Execute the parsed subscript on the window that place_back returns.
 def readBack : Option Int := do
