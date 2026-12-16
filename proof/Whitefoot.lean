@@ -406,6 +406,7 @@ import Whitefoot.TypeProof.ClosureWalk
 import Whitefoot.TypeProof.InstanceChecks
 import Whitefoot.TypeProof.FullArguments
 import Whitefoot.TypeProof.EntryRows
+import Whitefoot.TypeProof.EntryVisits
 import Whitefoot.TypeProof.ErasedRequests
 import Whitefoot.TypeProof.Subscripts
 import Whitefoot.TypeProof.Segments
