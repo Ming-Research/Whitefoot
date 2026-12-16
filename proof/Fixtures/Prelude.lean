@@ -75,4 +75,28 @@ private def flagIs (b : Bool) (name : String) :=
   | [.rel (.cmp .lt (.name "index") (.field (.deref (.name "keys")) "len"))] => true
   | _ => false
 
+-- FN-2 substitutes the capacity into both sides of the boundary. The
+-- caller may have a completely unrelated constant named n.
+#guard (Prelude.instanceOf "slots_into_array" [u8] [.lit 2]).any fun f =>
+  match f.boundary.requires.map RelClause.stated, f.boundary.ensures.map RelClause.stated with
+  | [.rel (.cmp .eq (.measure (.name "values") "len") (.lit 64 false 2))],
+    [.rel (.cmp .eq (.measure (.name "result") "len") (.lit 64 false 2))] => true
+  | _, _ => false
+
+-- OP-14 reads the box content. The box itself has no length.
+#guard (Prelude.direct "free_empty" [Ty.prelude "Box" [Ty.prelude "Slots" [u8]]] []).any fun f =>
+  match f.boundary.requires.map RelClause.stated with
+  | [.rel (.cmp .eq (.measure (.field (.name "window") "inner") "len") (.lit 64 false 0))] => true
+  | _ => false
+
+-- The read of len through the parameter and a write to that measure
+-- must use the same path vocabulary for EFF-5.
+#guard (Prelude.instanceOf "key_set_read_key" []).any fun f =>
+  let args := [CallArg.ref [⟨.binding "ks", []⟩], .byValue false none [] "i", .ref [⟨.binding "dst", []⟩]]
+  (footprint f.boundary args).map (·.access.path.steps) == [[.measure "len"]]
+
+#guard (Prelude.instanceOf "clear" [slots, u8]).isSome
+#guard (Prelude.instanceOf "clear" [slots, Ty.u64]).isNone
+#guard (Prelude.instanceOf "free_empty" [u8]).isNone
+
 end PreludeProbe

@@ -2231,6 +2231,18 @@ private def bytesFormal : FnSigW :=
 #guard suppliedArgument true "release" [tyN "Token"]
   { unitSigW with params := [{ name := "x", ty := tyN "Token" }] } == [("FN-2", cat 62 64)]
 
+-- The shape argument must denote a window. In clear the element
+-- parameter occurs only in the generic list, yet is fixed by W.
+private def fixedSlots := tyN "Slots" [tyP "u8", [.const { left := .num 2 }]]
+private def clearFormal : FnSigW :=
+  { unitSigW with params := [{ name := "w", kind := "&", ty := fixedSlots }],
+    row := [.lit "writes", .binder "w", .lit ".filled", .lit "writes", .binder "w", .lit ".len"] }
+
+#guard suppliedArgument true "clear" [fixedSlots, tyP "u8"] clearFormal == []
+#guard suppliedArgument true "clear" [fixedSlots, tyP "u64"] clearFormal == [("OP-10", cat 62 64)]
+#guard suppliedArgument false "free_empty" [tyP "u8"]
+  { unitSigW with params := [{ name := "x", ty := tyP "u8" }] } == [("OP-14", cat 62 64)]
+
 /-- Whether those hold TYPE-8 at `s` for a form written as a type argument. -/
 def type8At (p : Program) (d : DeclView) (s : Site) : Bool :=
   (argumentFaultsOf p d).any fun (st, r) =>
