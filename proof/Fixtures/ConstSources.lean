@@ -5,10 +5,10 @@ import Whitefoot.TypeProof.Sources
 # Programs at the edge of where const arguments come from
 
 The coverage claim of `ConstArgumentSources` ranges over arbitrary record
-views, including views the parser never forms. Seven examples satisfy
+views, including views the parser never forms. Six counterexamples satisfy
 the sufficient conditions for `L3.ArgumentsPass` below. Separate controls
-check the effect of extra prelude classes and distinguish the two lookups
-of a binding's interface without that premise (#1261).
+check the kind of a const formal's type argument, the effect of extra
+prelude classes and the two lookups of a binding's interface (#1261, #1270).
 -/
 
 namespace Kernel.Modules.Fixtures.ConstSources
@@ -109,11 +109,11 @@ def bareField := holder [.const one]
 
 /-! ## A const in an application of a nominal that takes a type -/
 
-/-- `struct Foo<T> {}` and `fn f<const N: Foo<3>>() -> r: unit pure`: a
-const parameter whose written type applies `Foo` to a const. -/
-def constOfNominal : Program :=
+/-- Keep `fn f<const N: Foo<3>>() -> r: unit pure` fixed and vary only
+the parameter that `Foo` declares. -/
+private def fooApplication (formal : Generic) : Program :=
   constructed
-    [.decl { kind := .struct, name := "Foo", generic := true, header := { generics := [{ name := "T" }] },
+    [.decl { kind := .struct, name := "Foo", generic := true, header := { generics := [formal] },
              site := cat 10 20 },
      .decl (fnView "f"
        { generics := [{ name := "N", kind := "const", ty := tyN "Foo" [[.const three]] }],
@@ -121,11 +121,25 @@ def constOfNominal : Program :=
        [stmt (.ret [.atom (lit "unit" "" (cat 32 36))]) (cat 31 37)] (cat 30 31)),
      .decl (mainView [exitWith "0" (cat 60 90)] (cat 50 59))]
 
--- Chapter 6's argument checks pass, and the slot of `3` has no receiving
--- const parameter: `Foo`'s one parameter is a type.
-#guard argumentsPass fixtureParams l3Fixture constOfNominal
-#guard (slotsOf fixtureParams l3Fixture constOfNominal "f").any fun a =>
-  a.value == three && a.position == 0 && a.receiver.isNone
+-- FN-2 checks Foo's argument at the outer head of the const formal's
+-- type even though no call to f occurs. The slot survives the rejection.
+def constOfNominal := fooApplication { name := "T" }
+
+#guard !(argumentsPass fixtureParams l3Fixture constOfNominal)
+#guard (Kernel.moduleDecls constOfNominal Kernel.bundleModule).any fun (f, d) =>
+  let sc := Kernel.NameScope.of fixtureParams l3Fixture constOfNominal Kernel.bundleModule f d
+  d.name == "f" && (Kernel.L3.argumentFaults sc).any fun (stage, r) =>
+    stage == .semantic && r.rule == "FN-2" && r.site == cat 30 31 &&
+      r.payload == ["condition 1", (Kernel.DeclId.program Kernel.bundleModule "Foo").text, "[type]", "[const]"]
+#guard (slotsOf fixtureParams l3Fixture constOfNominal "f").map
+  (fun a => (a.root, a.head, a.position, a.token, a.value, a.receiver)) == [(1, 0, 0, 1, three, none)]
+
+private def constOfConst := fooApplication { name := "k", kind := "const", ty := tyP "u64" }
+
+#guard argumentsPass fixtureParams l3Fixture constOfConst
+#guard (slotsOf fixtureParams l3Fixture constOfConst "f").map
+  (fun a => (a.root, a.head, a.position, a.token, a.value, a.receiver)) ==
+    [(1, 0, 0, 1, three, some Kernel.Ty.u64)]
 
 /-! ## A const type argument of an operation family -/
 

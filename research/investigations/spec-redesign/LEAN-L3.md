@@ -473,14 +473,14 @@ The shared files imported by `Interface.lean` divide the remaining work.
   to #1043 when composing them.
   The proof supplies none of those input facts from `ArgumentsPass`.
 - [Fixtures/ConstSources.lean](../../../proof/Fixtures/ConstSources.lean)
-  gives seven counterexamples to deriving all these guarantees from
+  gives six counterexamples to deriving all these guarantees from
   `ArgumentsPass` alone. In `shortField` and `bareField` a const token
   belongs to no application. In `runOfConst` the run's const has no slot,
   and its failure to expand prevents `SuppliesConst.later` for the next
-  item even though that item has a typed slot. `constOfNominal` and
-  `opWithConst` have slots without receivers. In `namedBinder` a type-name
+  item even though that item has a typed slot. `opWithConst` has a slot
+  without a receiver. In `namedBinder` a type-name
   token forwards a const without a slot.
-- The seventh example, `AliasHead`, isolates the final head lookup.
+- The sixth example, `AliasHead`, isolates the final head lookup.
   In `A<m>`, L13 follows the alias `A` to interface `I`, whose first
   parameter gives `ReceivesConst` at `u8`. The actual expands to const
   parameter 0 and satisfies `ConstSourceInputs`. The collector also sees a
@@ -1554,6 +1554,17 @@ They check the substituted field and the actual `u8` in the rejection
 at a `u16` parameter, the capacity of an array field, operand identity,
 reference and run diagnostics, both const formal cases, the imported
 identity with and without a name collision, and both callers of `box_new`.
+
+After PR891, `constOfNominal` in `Fixtures/ConstSources.lean` still
+expected `ArgumentsPass` for an uncalled `f<const N: Foo<3>>` with
+`struct Foo<T>`. That assertion alone failed at `d4a38f3bb`
+([proof 49735768851](https://github.com/Ming-Research/Whitefoot/actions/runs/49735768851)).
+The same outer-head check that finds the missing argument of `Option`
+also checks the kind of the argument to `Foo`. The guard now requires
+semantic FN-2 condition 1 at offsets 30–31 with expected kind `type`
+and actual kind `const`. The slot for 3 still has no receiver. Changing
+only the formal of `Foo` to `const k: u64` keeps the same root, head,
+position and token and gives the slot a `u64` receiver.
 
 `RowsInDomain` states what chapter 6 needs from the supplied interfaces.
 An operation preserves the domain of its inputs. Each prelude parameter
