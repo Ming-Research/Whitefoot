@@ -6,7 +6,7 @@ use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 
 use crate::driver::draft_rules::record_wait_restoration_entry;
-use crate::semantic::kernel::state::recording::{Recording, StateRecord};
+use crate::semantic::kernel::state::recording::{Recording, WaitObservation, WaitSummary};
 use crate::semantic::kernel::wait_restoration::{Assessment, RestorationAnnotation, assess, assess_annotated};
 use crate::{CompilationFailure, CompilerLimits, ModuleEntry, RuleSet, SourceInput, check_module_entry_under,
     check_under, discover_module_sources, form_module_program_graph};
@@ -269,24 +269,27 @@ fn the_wait_census_checks_a_signature_on_the_original_timer_writer() {
 fn a_missing_forwarder_form_makes_both_census_trials_undetermined() {
     let failure = crate::semantic::SemanticCompilerFailure::AnalysisFormBuild { function: 27 };
     let error = crate::semantic::kernel::state::StateFailure(format!("{failure:?}"));
-    let failure = StateRecord {
-        function: "forward".to_owned(), outcome: Err(error.clone()), derivation: Err(error), sources: Vec::new(),
-    };
-    let mut baseline = Assessment::default();
-    let mut annotated = Assessment::default();
-    add_recording_findings([failure], Vec::new(), &mut baseline, Some(&mut annotated));
+    let observations = [WaitObservation {
+        summary: WaitSummary {
+            function: crate::semantic::model::FunctionId(27), callable: "forward".to_owned(),
+            guards: Vec::new(), has_start: false, callees: Vec::new(),
+        },
+        prototype: Err(error),
+    }];
+    let baseline = assess(&observations);
+    let annotated = assess_annotated(&observations, &[RestorationAnnotation {
+        callable: "forward", parameter: "cell", guard_function: "waiter", guard_line: 1,
+    }]);
     assert_eq!(Verdict::of(false, &baseline), Verdict::Undetermined);
     assert_eq!(Verdict::of(false, &annotated), Verdict::Undetermined);
-    assert_eq!(baseline.undetermined, annotated.undetermined);
+    assert!(baseline.undetermined.contains("forward: AnalysisFormBuild { function: 27 }"));
+    assert!(baseline.undetermined.is_subset(&annotated.undetermined));
 }
 
 fn add_recording_findings(
-    failures: impl IntoIterator<Item = StateRecord>, mut findings: Vec<String>,
+    findings: Vec<String>,
     baseline: &mut Assessment, annotated: Option<&mut Assessment>,
 ) {
-    findings.extend(failures.into_iter().filter_map(|failure| {
-        failure.outcome.err().map(|error| format!("{}: {}", failure.function, error.0))
-    }));
     if let Some(annotated) = annotated {
         annotated.undetermined.extend(findings.iter().cloned());
     }
@@ -307,15 +310,16 @@ fn compare_inputs(input: &Input, could_have_guards: bool, check: impl Fn(RuleSet
         let recording = Recording::wait_restoration_census(&callables);
         let rules = if draft.is_some() && active.is_none() { RuleSet::Active } else { RuleSet::Draft };
         let recorded = check(rules, true);
-        let (failures, forms, summaries) = recording.finish_wait_restoration();
+        let observations = recording.finish_wait_restoration();
         if input.corpus == "firn" {
-            println!("WAIT CENSUS firn judge {} of {} recorded functions", forms.len(), summaries.len());
+            println!("WAIT CENSUS firn judge {} of {} recorded analyses",
+                observations.iter().filter(|observation| observation.form().is_some()).count(), observations.len());
         }
-        let captured = !summaries.is_empty();
+        let captured = !observations.is_empty();
         if !annotations.is_empty() {
-            annotated = Some(assess_annotated(&forms, summaries.iter().cloned(), annotations));
+            annotated = Some(assess_annotated(&observations, annotations));
         }
-        assessment = assess(&forms, summaries);
+        assessment = assess(&observations);
         let mut recording_findings = Vec::new();
         if let Err(error) = recorded { recording_findings.push(format!("recording stopped: {error}")); }
         if !captured && draft.is_none() {
@@ -324,7 +328,7 @@ fn compare_inputs(input: &Input, could_have_guards: bool, check: impl Fn(RuleSet
         if rules == RuleSet::Active {
             recording_findings.push("draft front end stopped; condition and rejection rows describe the active-source observation".to_owned());
         }
-        add_recording_findings(failures, recording_findings, &mut assessment, annotated.as_mut());
+        add_recording_findings(recording_findings, &mut assessment, annotated.as_mut());
     } else if let Some(annotated) = &mut annotated {
         annotated.undetermined.insert("the annotated input has no guard candidate".to_owned());
     }

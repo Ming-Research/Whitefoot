@@ -7,7 +7,7 @@ use super::prepared_state;
 use super::flow::{Disposition, Protocol, Signature, judge};
 use super::super::relation::Written;
 use super::super::state::Point;
-use super::super::state::recording::{KeptForm, Recording, wait_summary};
+use super::super::state::recording::{KeptForm, Recording, WaitObservation, wait_summary};
 
 const FIRST: &str = include_str!("../../../../../tests/programs/bound_context_block_end.wf");
 
@@ -16,6 +16,13 @@ fn forms(source: &str, names: &[&str]) -> Vec<KeptForm> {
     let input = crate::SourceInput::new("wait_restoration.wf", source.as_bytes());
     crate::check(&[input], crate::CompilerLimits::default()).expect("the fixture passes the ordinary checker");
     recording.finish().1
+}
+
+fn assess_forms(forms: Vec<KeptForm>) -> super::Assessment {
+    let observations = forms.into_iter().map(|form| WaitObservation {
+        summary: wait_summary(&form.function, &form.form), prototype: Ok(Some(Box::new(form))),
+    }).collect::<Vec<_>>();
+    super::assess(&observations)
 }
 
 fn select_guards(form: &KeptForm, protocol: &mut Protocol, condition: usize) {
@@ -168,7 +175,7 @@ fn each_condition_is_checked_at_construction_and_atomic_exit() {
 fn a_helper_guard_is_refused_and_an_unannotated_guard_is_undetermined() {
     let helper = include_str!("../../../../../tests/programs/helper_guard_wake.wf");
     let forms = forms(helper, &[]);
-    let assessment = super::assess(&forms, forms.iter().map(|form| wait_summary(&form.function, &form.form)));
+    let assessment = assess_forms(forms);
     assert!(assessment.rejected.iter().any(|finding| {
         finding.contains("wait_restoration.wf:39") && finding.contains("guard contains a call")
     }), "{:?}", assessment.rejected);
@@ -184,7 +191,7 @@ fn host_pipe_operations_create_no_guard_restoration_obligation() {
     let pipe = include_str!("../../../../../tests/programs/pipe_contexts.wf");
     let forms = forms(pipe, &["consume", "produce", "relay", "main"]);
     assert_eq!(forms.len(), 4);
-    let assessment = super::assess(&forms, forms.iter().map(|form| wait_summary(&form.function, &form.form)));
+    let assessment = assess_forms(forms);
     assert_eq!(assessment.guards, 0);
     assert!(assessment.rejected.is_empty() && assessment.undetermined.is_empty());
 }
@@ -194,7 +201,7 @@ fn an_unfired_cancellation_source_is_reported_at_creation() {
     let source = include_str!("../../../../../tests/conformance/cases/cancel-guard-run-fired-before-entry.wf")
         .replace("  std::time::cancel_fire(source: &source);\n", "");
     let forms = forms(&source, &[]);
-    let assessment = super::assess(&forms, forms.iter().map(|form| wait_summary(&form.function, &form.form)));
+    let assessment = assess_forms(forms);
     assert!(assessment.undetermined.iter().any(|finding| {
         finding.starts_with("wait_restoration.wf:2\t") && finding.contains("cancellation declaration creates")
     }), "{:?}", assessment.undetermined);
@@ -218,7 +225,7 @@ fn main() -> status: std::process::ExitStatus pure waits {
 }
 "#;
     let forms = forms(source, &[]);
-    let assessment = super::assess(&forms, forms.iter().map(|form| wait_summary(&form.function, &form.form)));
+    let assessment = assess_forms(forms);
     assert_eq!(assessment.annotations.len(), 1);
     assert!(assessment.rejected.is_empty() && assessment.undetermined.is_empty(),
         "{:?} {:?}", assessment.rejected, assessment.undetermined);
@@ -261,7 +268,7 @@ fn a_fixed_turn_cannot_establish_progress_for_every_waiter() {
 fn a_queue_obligation_reaches_the_join_inside_the_starting_loop() {
     let source = include_str!("../../../../../tests/programs/deadlock_loop_join.wf");
     let forms = forms(source, &[]);
-    let assessment = super::assess(&forms, forms.iter().map(|form| wait_summary(&form.function, &form.form)));
+    let assessment = assess_forms(forms);
     assert!(assessment.rejected.iter().any(|finding| {
         let fields = finding.split('\t').collect::<Vec<_>>();
         matches!(fields.as_slice(), ["wait_restoration.wf:24", "main", _, "bound context join", condition, "wait_restoration.wf:21", ..]
@@ -282,7 +289,7 @@ fn a_scalar_field_supplies_the_initial_fact_missing_through_a_frozen_value() {
         .expect("the scalar rewrite also passes the draft front end");
     for (source, rejects) in [(source, true), (scalar.as_str(), false)] {
         let forms = forms(source, &[]);
-        let assessment = super::assess(&forms, forms.iter().map(|form| wait_summary(&form.function, &form.form)));
+        let assessment = assess_forms(forms);
         assert_eq!(assessment.annotations.len(), 1);
         assert!(assessment.undetermined.is_empty(), "{:?}", assessment.undetermined);
         if rejects {
@@ -674,8 +681,8 @@ fn waiter(cell: Shared<u64>) -> result: unit pure waits {
         let recording = Recording::wait_restoration_census(&["finish", "forward"]);
         let input = crate::SourceInput::new("wait_restoration.wf", source.as_bytes());
         crate::check(&[input], crate::CompilerLimits::default()).expect("the fixture checks");
-        let (_, forms, summaries) = recording.finish_wait_restoration();
-        let result = super::assess_annotated(&forms, summaries, &annotations);
+        let observations = recording.finish_wait_restoration();
+        let result = super::assess_annotated(&observations, &annotations);
         assert_eq!(result.signatures.len(), 2, "{:?}", result.undetermined);
         if rejects {
             assert!(result.rejected.iter().any(|finding| finding.contains("\tforward\t")

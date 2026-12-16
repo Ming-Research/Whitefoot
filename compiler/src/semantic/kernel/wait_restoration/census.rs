@@ -5,8 +5,8 @@ use crate::lowering::wait_sites;
 use crate::semantic::model::CheckedType;
 
 use super::condition::{Condition, Guard, atomics, read_guard};
-use super::flow::{Disposition, GuardCheck, Protocol, Signature, judge_with_guards};
-use super::super::state::recording::{KeptForm, WaitGuard, WaitSummary};
+use super::flow::{Disposition, GuardCheck, Protocol, judge_with_guards};
+use super::super::state::recording::{KeptForm, WaitGuard, WaitObservation};
 
 #[derive(Default)]
 pub(crate) struct Assessment {
@@ -32,30 +32,29 @@ pub(crate) struct RestorationAnnotation {
 /// guard in the checked program. This describes the annotations used in the
 /// trial. Signature obligations default to empty so the trial can show where
 /// an existing program needs an explicit handoff or another protocol.
-pub(crate) fn assess(forms: &[KeptForm], summaries: impl IntoIterator<Item = WaitSummary>) -> Assessment {
-    assess_annotated(forms, summaries, &[])
+pub(crate) fn assess(observations: &[WaitObservation]) -> Assessment {
+    assess_annotated(observations, &[])
 }
 
 pub(crate) fn assess_annotated(
-    forms: &[KeptForm], summaries: impl IntoIterator<Item = WaitSummary>, annotations: &[RestorationAnnotation],
+    observations: &[WaitObservation], annotations: &[RestorationAnnotation],
 ) -> Assessment {
     let mut result = Assessment::default();
     let mut protocol = Protocol::default();
-    let mut calls = HashMap::new();
-    let mut inventory = HashMap::<_, Vec<WaitGuard>>::new();
-    for summary in summaries {
+    let mut calls = HashMap::<_, Vec<_>>::new();
+    for observation in observations {
+        let summary = &observation.summary;
         result.guards += summary.guards.len();
-        calls.insert(summary.function, summary.callees);
-        protocol.signatures.insert(summary.function, Signature {
-            may_guard_or_join: !summary.guards.is_empty() || summary.has_start,
-            ..Signature::default()
-        });
-        inventory.entry(summary.function).or_default().extend(summary.guards);
+        calls.entry(summary.function).or_default().extend(summary.callees.iter().copied());
+        protocol.signatures.entry(summary.function).or_default().may_guard_or_join |=
+            !summary.guards.is_empty() || summary.has_start;
     }
-    for form in forms {
-        if !form.form.blocks.iter().flat_map(|block| &block.instructions).any(|instruction| {
-            matches!(instruction, IrInstruction::Analysis(IrAnalysisInstruction::Await { .. }))
-        }) { continue }
+    // IR node IDs describe one form, so each observation selects its own
+    // declarations even when the checked callable's ID occurs again.
+    let selections = observations.iter().map(|observation| {
+        let mut selected = HashMap::new();
+        if observation.summary.guards.is_empty() { return selected }
+        let Some(form) = observation.form() else { return selected };
         let patterns = (|| {
             let mut state = form.state().map_err(|error| error.0)?;
             let sites = wait_sites(&form.form, &form.function).map_err(|error| format!("{error:?}"))?;
@@ -78,14 +77,15 @@ pub(crate) fn assess_annotated(
                             protocol.conditions.push(Condition { state: ty, name, predicate });
                             index
                         });
-                    protocol.guards.entry((form.function.id, node)).or_insert(index);
+                    selected.entry((form.function.id, node)).or_insert(index);
                 }
             },
             Err(reason) => {
                 result.undetermined.insert(format!("{}\tguard formation: {reason}", site(form, IrNodeId(0))));
             }
         }
-    }
+        selected
+    }).collect::<Vec<_>>();
     loop {
         let new = calls.iter().filter(|(id, callees)| {
             !protocol.signatures[*id].may_guard_or_join && callees.iter().any(|callee| {
@@ -96,18 +96,21 @@ pub(crate) fn assess_annotated(
         for id in new { protocol.signatures.entry(id).or_default().may_guard_or_join = true; }
     }
     for annotation in annotations {
-        let candidates = forms.iter().filter(|form| form.function.name == annotation.callable).collect::<Vec<_>>();
-        let mut selected = std::collections::BTreeSet::new();
-        for form in forms.iter().filter(|form| form.function.name == annotation.guard_function) {
+        let mut candidates = observations.iter().filter_map(WaitObservation::form)
+            .filter(|form| form.function.name == annotation.callable);
+        let mut selected = BTreeSet::new();
+        for (observation, selection) in observations.iter().zip(&selections) {
+            let Some(form) = observation.form().filter(|form| form.function.name == annotation.guard_function) else { continue };
             for (node, location) in form.locations.iter().enumerate() {
                 if location.as_ref().is_some_and(|(_, line)| *line == annotation.guard_line)
                     && let Some(node) = IrNodeId::from_index(node)
-                    && let Some(&condition) = protocol.guards.get(&(form.function.id, node))
+                    && let Some(&condition) = selection.get(&(form.function.id, node))
                 { selected.insert(condition); }
             }
         }
-        if let ([form], Some(&condition)) = (candidates.as_slice(), selected.first())
+        if let (Some(form), Some(&condition)) = (candidates.next(), selected.first())
             && selected.len() == 1
+            && candidates.all(|other| other.function.id == form.function.id && other.function.symbol == form.function.symbol)
             && let Some(parameter) = form.function.parameters.iter().position(|parameter| parameter.name == annotation.parameter)
         {
             protocol.signatures.entry(form.function.id).or_default().enters.push((parameter, condition));
@@ -117,14 +120,30 @@ pub(crate) fn assess_annotated(
             result.undetermined.insert(format!("cannot resolve signature test declaration {annotation:?}"));
         }
     }
-    if result.guards == 0 { return result }
-    for form in forms {
+    for (observation, selected) in observations.iter().zip(selections) {
+        let WaitObservation { summary, prototype } = observation;
+        let form = match prototype {
+            Ok(Some(form)) => form,
+            Ok(None) => {
+                for guard in &summary.guards {
+                    blocked_guard(&mut result, &summary.callable, guard, "the recorder did not provide the prototype analysis form for this analysis");
+                }
+                continue;
+            }
+            Err(error) => {
+                result.undetermined.insert(format!("{}: {}", summary.callable, error.0));
+                for guard in &summary.guards { blocked_guard(&mut result, &summary.callable, guard, &error.0); }
+                continue;
+            }
+        };
+        if result.guards == 0 { continue }
+        protocol.guards = selected;
         let ir = &form.form;
         let applicable = |ty| protocol.conditions.iter().any(|condition| condition.state == ty);
         let checks_cancellation = protocol.checks_cancellation(form);
         let has_obligations = |id| protocol.signatures.get(&id).is_some_and(|signature| !signature.enters.is_empty() || !signature.exits.is_empty());
         let has_shared_work = has_obligations(form.function.id)
-            || inventory.get(&form.function.id).is_some_and(|guards| !guards.is_empty())
+            || !summary.guards.is_empty()
             || ir.blocks.iter().any(|block| block.instructions.iter().any(|instruction| {
             match instruction {
                 IrInstruction::Analysis(IrAnalysisInstruction::Await { .. }) => true,
@@ -147,11 +166,10 @@ pub(crate) fn assess_annotated(
             }
         }));
         if !has_shared_work { continue }
-        let expected = inventory.remove(&form.function.id).unwrap_or_default();
         match judge_with_guards(form, &protocol) {
             Ok((findings, checked)) => {
-                for guard in expected {
-                    let (node, check) = checked_guard(form, &guard, &checked);
+                for guard in &summary.guards {
+                    let (node, check) = checked_guard(form, guard, &checked);
                     let (status, explanation) = match check {
                         GuardCheck::Declared(condition) => ("Declared", protocol.conditions[condition].name.as_str()),
                         GuardCheck::Rejected(reason) => ("Rejected", reason),
@@ -175,12 +193,9 @@ pub(crate) fn assess_annotated(
             },
             Err(error) => {
                 result.undetermined.insert(format!("{}\t{}", site(form, IrNodeId(0)), error.0));
-                for guard in expected { blocked_guard(&mut result, guard, &error.0); }
+                for guard in &summary.guards { blocked_guard(&mut result, &summary.callable, guard, &error.0); }
             }
         }
-    }
-    for guard in inventory.into_values().flatten() {
-        blocked_guard(&mut result, guard, "the recorder did not provide the prototype analysis form for this function");
     }
     assert_eq!(result.guard_coverage.len(), result.guards, "each recorded guard has a coverage row");
     result.guard_coverage.sort();
@@ -191,12 +206,12 @@ fn checked_guard(form: &KeptForm, guard: &WaitGuard, checked: &HashMap<IrNodeId,
     form.form.analysis.nodes.iter().position(|path| path == &guard.path).and_then(IrNodeId::from_index)
         .and_then(|node| checked.get(&node).copied().map(|check| (node, check)))
         .unwrap_or_else(|| panic!("{} has no judgment for its recorded guard {:?} at {:?}",
-            guard.callable, guard.path.components(), guard.location))
+            form.function.name, guard.path.components(), guard.location))
 }
 
-fn blocked_guard(result: &mut Assessment, guard: WaitGuard, reason: &str) {
-    let location = guard.location.map_or_else(|| "source location unavailable".to_owned(), |(file, line)| format!("{file}:{line}"));
-    let finding = format!("{location}\t{}\t{:?}\t{reason}", guard.callable, guard.path.components());
+fn blocked_guard(result: &mut Assessment, callable: &str, guard: &WaitGuard, reason: &str) {
+    let location = guard.location.as_ref().map_or_else(|| "source location unavailable".to_owned(), |(file, line)| format!("{file}:{line}"));
+    let finding = format!("{location}\t{callable}\t{:?}\t{reason}", guard.path.components());
     result.undetermined.insert(finding.clone());
     result.guard_coverage.push(("Undetermined", finding));
 }
@@ -224,17 +239,27 @@ fn the_census_detects_a_missing_guard_judgment_in_a_repeated_analysis() {
     let source = include_bytes!("../../../../../tests/programs/bound_context_block_end.wf");
     let input = crate::SourceInput::new("guard_coverage.wf", source);
     crate::check(&[input], crate::CompilerLimits::default()).expect("the fixture checks");
-    let (_, mut forms) = recording.finish();
+    let (_, forms) = recording.finish();
     let [form] = forms.as_slice() else { panic!("one waiting function forms") };
     let summary = wait_summary(&form.function, &form.form);
-    forms.push(form.clone());
-    let repeated = assess(&forms, [summary.clone(), summary.clone()]);
+    let mut observations = [summary.clone(), summary].map(|summary| WaitObservation {
+        summary, prototype: Ok(Some(Box::new(form.clone()))),
+    });
+    let repeated = assess(&observations);
     assert_eq!(repeated.guard_coverage.len(), 2);
-    let form = &mut forms[1];
+    let unavailable = super::super::state::StateFailure("the second prototype form failed to build".to_owned());
+    let second = std::mem::replace(&mut observations[1].prototype, Err(unavailable));
+    let blocked = assess(&observations);
+    assert_eq!(blocked.guard_coverage.len(), 2);
+    assert!(blocked.guard_coverage.iter().any(|(status, detail)| {
+        *status == "Undetermined" && detail.ends_with("the second prototype form failed to build")
+    }));
+    observations[1].prototype = second;
+    let form = observations[1].prototype.as_mut().expect("the form built").as_deref_mut().expect("a waiting form");
     let await_instruction = form.form.blocks.iter_mut().flat_map(|block| &mut block.instructions).find(|instruction| {
         matches!(instruction, IrInstruction::Analysis(IrAnalysisInstruction::Await { .. }))
     }).expect("the guard to remove");
     let IrInstruction::Analysis(IrAnalysisInstruction::Await { guard }) = *await_instruction else { unreachable!() };
     *await_instruction = IrInstruction::Analysis(IrAnalysisInstruction::Discard { value: guard, drops: Vec::new() });
-    assess(&forms, [summary.clone(), summary]);
+    assess(&observations);
 }

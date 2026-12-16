@@ -112,7 +112,7 @@ struct Recorded {
     /// Whether each function's fact sources are formed as well.
     sources: bool,
     wait_restoration: bool,
-    wait_summaries: Option<Vec<WaitSummary>>,
+    wait_observations: Option<Vec<WaitObservation>>,
     wait_signatures: Vec<&'static str>,
 }
 
@@ -121,6 +121,7 @@ struct Recorded {
 #[derive(Clone)]
 pub(crate) struct WaitSummary {
     pub(crate) function: FunctionId,
+    pub(crate) callable: String,
     pub(crate) guards: Vec<WaitGuard>,
     pub(crate) has_start: bool,
     pub(crate) callees: Vec<FunctionId>,
@@ -128,9 +129,21 @@ pub(crate) struct WaitSummary {
 
 #[derive(Clone)]
 pub(crate) struct WaitGuard {
-    pub(crate) callable: String,
     pub(crate) path: crate::NodePath,
     pub(crate) location: Option<(String, u64)>,
+}
+
+/// The guard inventory and prototype build from the same analysis of a body.
+/// An empty prototype means this analysis had no restoration work to keep.
+pub(crate) struct WaitObservation {
+    pub(crate) summary: WaitSummary,
+    pub(crate) prototype: Result<Option<Box<KeptForm>>, StateFailure>,
+}
+
+impl WaitObservation {
+    pub(crate) fn form(&self) -> Option<&KeptForm> {
+        self.prototype.as_ref().ok().and_then(|form| form.as_deref())
+    }
 }
 
 /// The records of one recording, shared by the threads that record into it.
@@ -154,12 +167,12 @@ impl Recording {
         Self::restoration(&[], Some(Vec::new()), signatures)
     }
 
-    fn restoration(names: &[&str], wait_summaries: Option<Vec<WaitSummary>>, signatures: &[&'static str]) -> Self {
+    fn restoration(names: &[&str], wait_observations: Option<Vec<WaitObservation>>, signatures: &[&'static str]) -> Self {
         let sink = Sink(Arc::new(Mutex::new(Recorded {
             keep: names.iter().map(|name| (*name).to_owned()).collect(),
             keep_all: names.is_empty(),
             wait_restoration: true,
-            wait_summaries,
+            wait_observations,
             wait_signatures: signatures.to_vec(),
             ..Recorded::default()
         })));
@@ -208,13 +221,9 @@ impl Recording {
         )
     }
 
-    pub(crate) fn finish_wait_restoration(self) -> (Vec<StateRecord>, Vec<KeptForm>, Vec<WaitSummary>) {
+    pub(crate) fn finish_wait_restoration(self) -> Vec<WaitObservation> {
         let mut recorded = (self.0).0.lock().unwrap_or_else(PoisonError::into_inner);
-        (
-            std::mem::take(&mut recorded.records),
-            std::mem::take(&mut recorded.kept),
-            recorded.wait_summaries.take().expect("a census records callable summaries"),
-        )
+        recorded.wait_observations.take().expect("a census records each wait analysis")
     }
 }
 
@@ -249,20 +258,19 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
                         .is_some_and(|part| recorded.wait_signatures.contains(&part))))
             }));
         (recorded.keep_all || recorded.keep.contains(&function.name), recorded.sources, recorded.wait_restoration,
-            recorded.wait_summaries.is_some(), annotated)
+            recorded.wait_observations.is_some(), annotated)
     };
     let types = Types {
         nominals: inputs.nominals,
         elements: inputs.elements,
     };
     if waits {
-        let mut shared_work = false;
         if census {
             let mut summary = wait_summary(function, form);
             for guard in &mut summary.guards {
                 guard.location = (inputs.names.location)(&guard.path);
             }
-            shared_work = form.blocks.iter().flat_map(|block| &block.instructions).any(|instruction| {
+            let shared_work = form.blocks.iter().flat_map(|block| &block.instructions).any(|instruction| {
                 match instruction {
                     IrInstruction::Analysis(IrAnalysisInstruction::Hold { .. } | IrAnalysisInstruction::Await { .. }) => true,
                     IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. }) => (inputs.names.supplied)(call.callee)
@@ -272,25 +280,21 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
                     _ => false,
                 }
             });
+            let prototype = if keep && (shared_work || annotated) {
+                build_wait_form(function, inputs).map(|form| Some(Box::new(form)))
+            } else {
+                Ok(None)
+            };
             let mut kept = recorded.lock().unwrap_or_else(PoisonError::into_inner);
-            kept.wait_summaries.as_mut().expect("a census records callable summaries").push(summary);
-        }
-        if keep && (!census || shared_work || annotated) {
-            let built = crate::semantic::analysis_form::build_for_wait_restoration(function, inputs);
+            kept.wait_observations.as_mut().expect("a census records each wait analysis")
+                .push(WaitObservation { summary, prototype });
+        } else if keep {
+            let built = build_wait_form(function, inputs);
             let mut kept = recorded.lock().unwrap_or_else(PoisonError::into_inner);
             match built {
-                Ok(form) => {
-                    let (contracts, names) = source_inputs(function, &form, inputs);
-                    let locations = form.analysis.nodes.iter().map(inputs.names.location).collect();
-                    kept.kept.push(KeptForm {
-                        function: function.clone(), form, callees: inputs.callees.to_vec(),
-                        cancel_state: inputs.cancel_state,
-                        nominals: types.nominals.to_vec(), elements: types.elements.to_vec(),
-                        constants: inputs.constants.to_vec(), contracts, names, locations,
-                    });
-                }
-                Err(failure) => {
-                    let outcome = Err(StateFailure(format!("{failure:?}")));
+                Ok(form) => kept.kept.push(form),
+                Err(error) => {
+                    let outcome = Err(error);
                     kept.records.push(StateRecord {
                         function: function.name.clone(), outcome: outcome.clone(),
                         derivation: outcome.map(|()| unreachable!("an analysis failure")), sources: Vec::new(),
@@ -344,14 +348,29 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
     });
 }
 
+fn build_wait_form(function: &CheckedFunction, inputs: &AnalysisInputs<'_>) -> Result<KeptForm, StateFailure> {
+    let form = crate::semantic::analysis_form::build_for_wait_restoration(function, inputs)
+        .map_err(|failure| StateFailure(format!("{failure:?}")))?;
+    let (contracts, names) = source_inputs(function, &form, inputs);
+    let locations = form.analysis.nodes.iter().map(inputs.names.location).collect();
+    Ok(KeptForm {
+        function: function.clone(), form, callees: inputs.callees.to_vec(), cancel_state: inputs.cancel_state,
+        nominals: inputs.nominals.to_vec(), elements: inputs.elements.to_vec(), constants: inputs.constants.to_vec(),
+        contracts, names, locations,
+    })
+}
+
 pub(crate) fn wait_summary(function: &CheckedFunction, form: &IrFunction) -> WaitSummary {
-    let mut summary = WaitSummary { function: function.id, guards: Vec::new(), has_start: !function.waiting.context_starts.is_empty(), callees: Vec::new() };
+    let mut summary = WaitSummary {
+        function: function.id, callable: function.name.clone(), guards: Vec::new(),
+        has_start: !function.waiting.context_starts.is_empty(), callees: Vec::new(),
+    };
     for block in &form.blocks {
         for (instruction, origin) in block.instructions.iter().zip(&block.origins) {
             match instruction {
                 IrInstruction::Analysis(IrAnalysisInstruction::Await { .. }) => {
                     summary.guards.push(WaitGuard {
-                        callable: function.name.clone(), path: form.analysis.nodes[origin.node.index()].clone(), location: None,
+                        path: form.analysis.nodes[origin.node.index()].clone(), location: None,
                     });
                 }
                 IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. }) => {
