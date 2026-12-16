@@ -2,6 +2,7 @@ import Whitefoot.WaitRestoration
 import Whitefoot.FirstCaseProof.Joins
 import Whitefoot.WaitingChildKept
 import Fixtures.FirstCaseSafety
+import Fixtures.Examples
 
 /-! Local evidence for the proposed wait judgment. The fixtures' source rows
 and executions are shared with the existing concurrency proofs. The named
@@ -258,11 +259,68 @@ theorem unsupportedGuards :
     ¬ GuardEntry conditions "Watched" .helper [] ∧ ¬ GuardEntry conditions "Watched" .word [] := by
   simp [GuardEntry, GuardAdmitted]
 
+private def waitSignatures : Judgment Bool where
+  conditions := conditions
+  owing := fun _ => []
+  edges := []
+  stable := fun _ _ _ => True
+  sameObject := fun _ _ _ => False
+  callDuties := fun _ _ => ([], [])
+  returnDuties := fun _ => []
+  mayWaitInternally := id
+
+theorem waitingOverlapRefused :
+    ¬ Action.Matches waitSignatures false false .flow (.overlap [(true, [])] [] false) := by
+  simp [Action.Matches, waitSignatures]
+
+theorem tailKeepsWaitSignature :
+    ¬ Action.Matches waitSignatures false false (.leave []) (.tail true [] []) ∧
+    ¬ Action.Matches waitSignatures true true (.leave []) (.tail false [] []) := by
+  simp [Action.Matches, waitSignatures]
+
+private def freshResultCode : Probe.Script := ⟨[
+  [fun a => .finish (.call (1, 0) [] [.binding a "result"] (0, 1)),
+   fun a => .finish (.scopeExit [] [(.binding a "result", Owned.handles)] (0, 2)),
+   fun _ => .finish (.ret [.unit])],
+  [fun a => .finish (.create .shared Owned.handles (.int 8 false 0) (.binding a "local") (1, 1)),
+   fun a => .consume (.binding a "local") fun
+     | .owned v => .finish (.ret [v])
+     | _ => .outside "expected an owned result"]]⟩
+
+private def returnPrefix (n : Nat) : Machine Probe.Pt :=
+  firstSteps freshResultCode firstCaseEnv.unordered n (Machine.start freshResultCode)
+
+private def calleeLocal : Place := .binding ([], 1) "local"
+private def callerResult : Place := .binding ([], 0) "result"
+
+/-- The callee creates the object after entry, then moves the handle to the
+caller's actual result place. -/
+theorem freshDutyCanMoveAtReturn :
+    (returnPrefix 1).store.get? calleeLocal = none ∧
+    (returnPrefix 2).store.get? calleeLocal = some (.owned (.handle ([], 0))) ∧
+    (returnPrefix 3).store.get? calleeLocal = none ∧
+    (returnPrefix 3).store.get? callerResult = some (.owned (.handle ([], 0))) := by
+  decide +kernel
+
+/-- Enqueuing a scope release advances the frame with the handle still
+present. Only the subsequent pending step consumes it. -/
+theorem scopeReleaseIsPending :
+    (returnPrefix 4).store.get? callerResult = some (.owned (.handle ([], 0))) ∧
+    (match (returnPrefix 4).strand? [] with
+    | some st => match st.pending with
+      | .release p _ :: _ => p == callerResult
+      | _ => false
+    | none => false) = true ∧
+    (returnPrefix 5).store.get? callerResult = none := by
+  decide +kernel
+
 #standard_axioms_only Probe.WaitRestoration.firstCase_rows Probe.WaitRestoration.firstCase_obligations
   Probe.WaitRestoration.earlyJoin_rows Probe.WaitRestoration.skippedRestoreRefused
   Probe.WaitRestoration.relay_rows Probe.WaitRestoration.relay_obligations
   Probe.WaitRestoration.observerStart Probe.WaitRestoration.relayCall Probe.WaitRestoration.relayShares
   Probe.WaitRestoration.copiedHandleTransfer Probe.WaitRestoration.copiedHandleReachesParameter
   Probe.WaitRestoration.otherObjectRefused Probe.WaitRestoration.unsupportedGuards
+  Probe.WaitRestoration.waitingOverlapRefused Probe.WaitRestoration.tailKeepsWaitSignature
+  Probe.WaitRestoration.freshDutyCanMoveAtReturn Probe.WaitRestoration.scopeReleaseIsPending
 
 end Probe.WaitRestoration
