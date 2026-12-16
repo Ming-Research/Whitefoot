@@ -334,6 +334,13 @@ private theorem scope_nominal {file : FileId} {d : DeclView} (hm : m ∈ p.unitM
     ScopeOf pr l3 p (.decl m d.name) (NameScope.of pr l3 p m file d) :=
   ⟨m, hm, file, d, hd, .inr kind, rfl, rfl⟩
 
+/-- A demand carries the declaring scope used to read its fields. -/
+theorem scope_of_demand {a : Argument} {d : NominalDemand} (h : Demands pr l3 p a d) :
+    ScopeOf pr l3 p (.decl d.scope.m d.scope.d.name) d.scope := by
+  obtain ⟨hm, hd, kind⟩ := nominal_source.mp h.1
+  rw [h.2.1]
+  exact scope_nominal hm hd kind
+
 private theorem program_source {d : Decl}
     (found : (Inventory.ofProgram pr l3 p).find? (.program m name) = some d) :
     DeclId.ofRef (.decl m name) = .program m name ∧ m ∈ p.unitModules ∧
