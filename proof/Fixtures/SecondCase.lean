@@ -236,30 +236,25 @@ private def bareWrite := replaceFill [
         (stateAt c secondCaseDerives p).any fun st =>
           let here := st.applyAll before
           let a := binderName "a" [1]
+          let edges := c.arrive { fn := p.fn, pos := p.pos } { fn := p.fn, pos := [4, 0, 1] }
           info.argumentsFormed here && (callWrites secondCaseStateSetting info here.canon).length == 1 &&
-            (callContinuation secondCaseStateSetting here info).rootVer a != here.rootVer a
+            (callContinuation secondCaseStateSetting here info).rootVer a != here.rootVer a &&
+            edges.any fun e => e.owns.contains (State.writtenVersion (info.writeName 0) 0, a)
     | _ => false
 #guard bareWrite.any fun t =>
   match callRejections (secondCaseSymOf (readSource t)) secondCaseDerives with
   | [⟨"[4, 0, 1].0 call", .holds .requirement 0 _ none, .semantic⟩] => true
   | _ => false
-#guard bareWrite.any fun t => !(checkTree t).accepts
+#guard bareWrite.any fun t =>
+  let d := checkTree t
+  !d.accepts && d.unformedCalls.isEmpty && d.missingCalls.isEmpty && d.incompleteFlow.isEmpty
 
 -- An owned array cannot stand for the reference parameter.
 private def wrongMode := replaceFill ["  fill(values: values, count: 4_u64, base: 3_u64);"]
 #guard wrongMode.isSome
-#guard wrongMode.any fun t => !(checkTree t).accepts
-
-#eval [lostInput, parameterCall false, parameterCall true, bareWrite, wrongMode].map fun parsed =>
-  parsed.map fun t =>
-    let c := secondCaseSymOf (readSource t)
-    let calls := c.order.filterMap fun q =>
-      match SymCode.into c q with
-      | .continuation p before info _ =>
-        some (p.fn, info.site, info.refs.map (·.1),
-          (stateAt c secondCaseDerives p).any fun st => info.argumentsFormed (st.applyAll before))
-      | _ => none
-    (calls, (callRejections c secondCaseDerives).map (·.site), (checkTree t).accepts)
+#guard wrongMode.any fun t =>
+  let d := checkTree t
+  !d.accepts && d.unformedCalls == [({ fn := "main", pos := [1] }, "fill")]
 
 -- A written block can parse even though the relation reader cannot read
 -- a unit literal. Losing the postcondition must not erase the requirement.

@@ -61,16 +61,18 @@ def mkEdge {σ : StateSetting} (f : SourceFn) (pt : SourcePt) (k : Nat) (q : Opt
       ({ src := pt, k, dst, passed, acts, call := some { c with after := c.after ++ leaves }, branch, owns } : SymEdge σ)
     | none => ({ src := pt, k, dst, passed, acts := acts ++ leaves, branch, owns } : SymEdge σ)
 
-/-- A call that writes a whole root through a borrow made while evaluating
-its arguments gives the written version the root's content on return
-[CALL-6, STATE-3]. The formation has one unconditional target, at index 0
-in `State.writeThrough`. A write of a proper part has no whole root holding
-the written value. -/
-def wholeCallWrites {σ : StateSetting} (args : List (Act σ)) (info : CallInfo σ) : List (String × String) :=
+/-- A whole write through a borrow or a bare reference with a known
+root gives the written version that root's content on return [CALL-6,
+STATE-3]. Its one unconditional target has index 0 in `State.writeThrough`.
+A write of a proper part has no whole root holding the written value. -/
+def wholeCallWrites {σ : StateSetting} (rd : ActReads σ) (args : List (Act σ)) (info : CallInfo σ) :
+    List (String × String) :=
   (callWrites σ info).zipIdx.filterMap fun
     | ((r, ⟨[], .whole, []⟩), i) => args.findSome? fun
       | .form name root [] _ _ =>
         if name == r then some (State.writtenVersion (info.writeName i) 0, root) else none
+      | .read name holder [] =>
+        if name == r then (rd.referent holder).map (State.writtenVersion (info.writeName i) 0, ·) else none
       | _ => none
     | _ => none
 
@@ -109,7 +111,7 @@ def symEdgesOf {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (s
       match callInfoOf rd fuel dc nm (nm0 "result") (nm0 "call") with
       | some (acts, info) =>
         edge k q acts (some { info, after }) b
-          (wholeCallWrites acts info ++ (if dc.enters then [] else holder.toList.map fun r => (info.result, r)))
+          (wholeCallWrites rd acts info ++ (if dc.enters then [] else holder.toList.map fun r => (info.result, r)))
       | none => []
     let branches := fun (acts : List (Act σ)) (c : String) (blocks : Nat) =>
       edge 0 (enterWith f.body pt.pos 0) (acts ++ [.branch c true (nm "true")]) none (some true) [] ++

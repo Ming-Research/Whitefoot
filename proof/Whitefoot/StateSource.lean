@@ -121,12 +121,6 @@ def isReferentStep (s : Tree) : Bool :=
   | [.leaf _] => true
   | _ => false
 
-/-- Whether an atom is a borrow, `&place`. -/
-def isBorrowAtom (a : Tree) : Bool :=
-  match a.kids with
-  | [.node "borrow_expr" _] => true
-  | _ => false
-
 mutual
 /-- The acts that put an atom's value in the state, named `name`, with the
 value's name: a literal; a borrow, the formation of a reference to its place;
@@ -269,13 +263,16 @@ def declaredCall? {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ)
     | _ => none
 
 /-- What a declared call is given, its arguments' acts named by `nm`, its
-result named `result` and its site `site`: each argument a borrow passes is a
-reference parameter's, each other a parameter passed by value. -/
+result named `result` and its site `site`. The formal's type determines
+the argument mode. Both a borrow and a bare reference variable pass a
+reference [REF-1, CALL-6]. -/
 def callInfoOf {σ : StateSetting} (rd : ActReads σ) (fuel : Nat) (dc : DeclaredCall σ) (nm : String → String)
     (result site : String) : Option (List (Act σ) × CallInfo σ) :=
   let parts? : Option (List (String × List (Act σ) × String × Bool)) :=
-    dc.args.mapM fun (n, a) =>
-      (atomActs rd (nm s!"argument {n}") fuel a).map fun (acts, v) => (n, acts, v, isBorrowAtom a)
+    dc.args.mapM fun (n, a) => do
+      let ty ← dc.decl.ctx.params.lookup n
+      let (acts, v) ← atomActs rd (nm s!"argument {n}") fuel a
+      return (n, acts, v, (σ.referent ty).isSome)
   parts?.map fun parts =>
     (parts.flatMap (·.2.1),
      ({ callee := dc.callee, contract := dc.decl.contract,

@@ -70,6 +70,18 @@ def missingCalls (prm : Params) (sp : SourceStateParams σ) (src : Source) (c : 
     | .continuation p _ info _ => pending.erase (p, info.callee)
     | _ => pending) written
 
+/-- A continuation supplies a usable caller state only if its argument
+acts are formed and the evaluated arguments match the declaration,
+including the substitution of each write through a reference [CALL-6]. -/
+def unformedCalls (c : SrcCode σ) (states : List (SPt × State σ)) : List (SPt × String) :=
+  c.order.filterMap fun q =>
+    match SymCode.into c q with
+    | .continuation p before info _ =>
+      let formed := (states.lookup p).any fun st =>
+        st.actsFormed before && info.argumentsFormed (st.applyAll before)
+      if formed then none else some (p, info.callee)
+    | _ => none
+
 /-- The caller's view and the terms substituted at the call [REL-3, REL-6].
 `State.valuesFor` reads binding names. Give each nonliteral a fresh binding
 to its evaluated value, so a later argument can change the original root
