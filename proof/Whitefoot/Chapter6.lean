@@ -485,7 +485,7 @@ private def typeApplicationFault (sc : NameScope) (pt : Point) (site : Site)
 theorem typeApplicationStage (sc : NameScope) (pt : Point) (site : Site) (q : Modules.Path)
     (items : List TyW) (x : Staged) (h : typeApplicationFault sc pt site q items = some x) :
     x.1 = .resolution ∨ x.1 = .semantic := by
-  unfold typeApplicationFault at h
+  simp only [typeApplicationFault] at h
   split at h
   · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp h
     exact .inl rfl
@@ -494,6 +494,7 @@ theorem typeApplicationStage (sc : NameScope) (pt : Point) (site : Site) (q : Mo
     repeat' first
       | contradiction
       | exact .inr (congrArg Prod.fst (Option.some.inj h).symm)
+      | dsimp only at h
       | split at h
 
 -- spec FN-3 df847661210f258a

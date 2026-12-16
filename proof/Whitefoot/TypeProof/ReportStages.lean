@@ -188,19 +188,21 @@ private theorem fnStages (nodes : List (InstNode × List Edge)) : Stages (fn6Fau
 private theorem const2Stage (inv : Inventory) (cp : ConstProgram)
     {rule st site payload repair} (h : judgeConst2 inv cp = .reject rule st site payload repair) :
     st = .resolution ∨ st = .semantic := by
-  unfold judgeConst2 at h
+  simp only [judgeConst2] at h
   repeat' first | (cases h; first | exact .inl rfl | exact .inr rfl) | split at h
 
 theorem moduleStages (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModId) :
     Stages (moduleStaged pr l3 p m) := by
-  unfold moduleStaged
+  simp only [moduleStaged]
   refine append (append (append (append ?_ (cycleStages _)) ?_) ?_) (filter _ (fnStages _))
   · intro x hx
     obtain ⟨a, ha, hx⟩ := List.mem_flatMap.mp hx
     obtain ⟨⟨sc, d⟩, _, rfl⟩ := List.mem_map.mp ha
     revert hx
-    refine append (append (argumentStages sc _ _ (TypingState.declarationOutputs sc _).1)
-      (flat _ fun a y hy => .inr (a.faultStage y hy))) (mapped _ fun _ => .inr rfl) x
+    refine append (append ?_ ?_) ?_ x
+    · exact argumentStages sc _ _ (TypingState.declarationOutputs sc _).1
+    · exact flat _ fun a y hy => .inr (a.faultStage y hy)
+    · exact mapped _ fun _ => .inr rfl
   · exact mapped _ fun _ => .inr rfl
   · split
     · rename_i h

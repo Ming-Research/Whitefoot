@@ -28,7 +28,7 @@ private theorem cleanJudgments {others : List ModuleJudgment}
     ∀ j ∈ Modules.chapter5Judgments pr ++ others, j.judge q m = [] := by
   let js := Modules.chapter5Judgments pr ++ others
   let reports := Modules.tagged js q
-  unfold Modules.unitVerdicts at verdict
+  simp only [Modules.unitVerdicts] at verdict
   split at verdict
   · contradiction
   rename_i front
@@ -58,7 +58,7 @@ private theorem cleanJudgments {others : List ModuleJudgment}
 when it also contributes a report to the final list. -/
 private theorem noTyping {sc : NameScope} {inv : Inventory} {typed : List Staged}
     (h : argumentReports sc inv typed = []) : typed = [] := by
-  unfold argumentReports at h
+  simp only [argumentReports] at h
   obtain ⟨coarse, names⟩ := List.append_eq_nil_iff.mp h
   simp only [names, List.any_nil, Bool.and_false, Bool.not_false, List.filter_true,
     List.append_eq_nil_iff] at coarse
@@ -74,7 +74,7 @@ private theorem noQuestion {α β : Type} {xs : List α} {f : α → Option β}
 private theorem details {p : Program} {m : ModId} (h : moduleStaged pr l3 p m = []) :
     bindingCycleFaults pr l3 p m = [] ∧
     ∀ f d, (f, d) ∈ moduleDecls p m → DeclarationReports (NameScope.of pr l3 p m f d) := by
-  unfold moduleStaged at h
+  simp only [moduleStaged] at h
   obtain ⟨rest, _⟩ := List.append_eq_nil_iff.mp h
   obtain ⟨rest, _⟩ := List.append_eq_nil_iff.mp rest
   obtain ⟨rest, _⟩ := List.append_eq_nil_iff.mp rest
