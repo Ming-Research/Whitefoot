@@ -833,9 +833,11 @@ private theorem expansion_at (e : Expands sc pt s items xs) (t : Site) :
   | nominal sc pt s q n rest _ _ _ _ _ plain take read _ ih =>
     rw [group_site] at plain
     exact .nominal _ _ _ _ _ _ _ _ _ _ _ ((group_site _ _ _ _).trans plain) take (read_at read t) ih
-  | formal _ _ _ _ _ found => exact .formal _ _ _ _ _ found
-  | function _ _ _ _ _ _ _ _ _ missing found take _ ih =>
-    exact .function _ _ _ _ _ _ _ _ _ missing found take ih
+  | formal _ _ _ _ _ _ _ _ take found => exact .formal _ _ _ _ _ _ _ _ take found
+  | function _ _ _ _ _ _ _ _ _ _ found ref valid take _ ih =>
+    exact .function _ _ _ _ _ _ _ _ _ _ found ref valid take ih
+  | boundMember _ _ _ _ _ _ _ _ _ _ found src _ selected kind ih =>
+    exact .boundMember _ _ _ _ _ _ _ _ _ _ found src ih selected kind
   | binding _ _ _ _ _ _ _ _ _ _ _ _ group scope target dst nested kinds members entries _ _ =>
     rw [group_site] at group
     exact .binding _ _ _ _ _ _ _ _ _ _ _ _ ((group_site _ _ _ _).trans group)
@@ -919,6 +921,11 @@ private theorem single_of (e : Expands sc pt s items xs) :
     rintro _ ⟨⟩
     exact .other (by intro _ _ _ h; cases h)
       (by intro _ h; cases h) (by intro _ h; cases h)
+  | boundMember _ _ _ _ _ _ _ _ _ _ _ _ _ _ kind _ =>
+    rintro _ ⟨⟩
+    refine .other (by intro _ _ _ h; cases h) (by intro _ h; cases h) ?_
+    rintro c rfl
+    cases kind
   | binding _ _ _ _ _ _ _ _ _ _ _ _ group scope target dst nested kinds _ entries _ _ =>
     rintro _ ⟨⟩
     rw [group_site] at group

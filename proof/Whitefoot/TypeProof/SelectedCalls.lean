@@ -42,18 +42,18 @@ private theorem expansion {ws : List TyW} {xs : List Argument} (h : Expands sc p
     have written : Written sc.d (.fnArg q n :: rest) := by simpa using hw
     have hq := written (.fnArg q n) (by simp) q (by simp [WTok.paths, Modules.Path.callablePaths])
     exact Covered.single (.function _ _ (v.fn hq (fnArgTarget_ordinary_ref htarget hr)) (ih v (written.nested ht)))
-  | boundMember sc pt s q r b j src args selected ht _ _ hp ih =>
+  | boundMember sc pt s q r b j src args selected ht _ _ hp _ ih =>
     intro v hw
-    let prefix : Modules.Path := { q with comps := q.comps.dropLast }
+    let groupPath : Modules.Path := { q with comps := q.comps.dropLast }
     have short := (fnArgTarget_member_prefix ht).1
-    have hq := hw (.fnArg q 0) (by simp) prefix (by simp [WTok.paths, Modules.Path.callablePaths, prefix, short])
-    have h : Written sc.d [[.name prefix 0]].flatten := by
+    have hq := hw (.fnArg q 0) (by simp) groupPath (by simp [WTok.paths, Modules.Path.callablePaths, groupPath, short])
+    have h : Written sc.d [[.name groupPath 0]].flatten := by
       intro tok mem name path
       simp only [List.flatten_cons, List.flatten_nil, List.append_nil, List.mem_singleton] at mem
       subst tok
       simp [WTok.paths, WTok.path?] at path
-      simpa [← path] using hq
-    exact (ih v h selected (List.mem_of_getElem?_eq_some hp)).single
+      simpa only [path] using hq
+    exact (ih v h selected (List.mem_of_getElem? hp)).single
   | binding sc pt s q r b bsc target items dst args entries hg hb ht _ _ _ _ _ ia ie =>
     intro v hw
     have hq := hw (.name q 0) (by simp) q (by simp [WTok.paths, WTok.path?])

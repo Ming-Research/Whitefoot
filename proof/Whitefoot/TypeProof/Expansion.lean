@@ -175,6 +175,7 @@ inductive Expands : NameScope → Point → Site → List TyW → List Argument 
       scopeOf sc r b = some src →
       Expands sc pt site [[.name { q with comps := q.comps.dropLast } 0]] args →
       bindingMemberArg b j args = some selected →
+      selected.kind = .fn →
       Expands sc pt site [[.fnArg q 0]] [selected]
   | binding (sc pt site q r b bsc target items dst args entries) :
       groupTarget sc pt site q = some (.binding r b) →

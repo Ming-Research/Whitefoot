@@ -135,7 +135,7 @@ def Head.run (h : Head) (t : Table) (children : List TyW → Answer) : Answer :=
     match t.get k with
     | some xs =>
       match bindingMemberArg b j xs with
-      | some x => .ok [x]
+      | some x => if x.kind = .fn then .ok [x] else .bad
       | none => .bad
     | none => .need k
   | .invalid => .bad
@@ -445,10 +445,13 @@ private theorem callable_valid {q : Modules.Path} {n a : Nat} {rest : TyW} {chil
           next zs hz =>
             split
             next x hx =>
-              have hb := ok _ _ hz
-              rw [(source_key hs).2.1] at hb
-              exact Expands.boundMember _ _ _ _ _ _ _ _ _ _ ht hs
-                (binding_expands (fnArgTarget_member_prefix ht).2 hs hb) hx
+              split
+              next kind =>
+                have hb := ok _ _ hz
+                rw [(source_key hs).2.1] at hb
+                exact Expands.boundMember _ _ _ _ _ _ _ _ _ _ ht hs
+                  (binding_expands (fnArgTarget_member_prefix ht).2 hs hb) hx kind
+              · trivial
             · trivial
           · exact (source_key hs).2.2
         · trivial
@@ -816,7 +819,7 @@ private theorem complete_items (ex : Expands sc pt s ws xs) (ok : Sound sc t)
       all_goals
         simp only [decode, callable, beq_self_eq_true, ↓reduceIte, ht, valid, hr, hv, Head.run]
         exact child.node (.function r)
-  | boundMember sc pt s q r b j src args selected ht hs _ hp ih =>
+  | boundMember sc pt s q r b j src args selected ht hs _ hp kind ih =>
     cases depth with
     | zero => omega
     | succ n =>
@@ -828,7 +831,7 @@ private theorem complete_items (ex : Expands sc pt s ws xs) (ok : Sound sc t)
       · obtain ⟨k, eq, fresh⟩ := hb.resolve_left (by intro eq; cases eq)
         exact .inr ⟨k, eq, fresh⟩
       · rcases hb with eq | ⟨_, ne, _⟩
-        · cases eq; exact .inl (by simp [hp])
+        · cases eq; exact .inl (by simp [hp, kind])
         · cases ne
   | binding sc pt s q r b src target vs dst as es hg hs ha ht hx hk hm he app entries =>
     cases depth with

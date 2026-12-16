@@ -71,10 +71,10 @@ private theorem expand {pt : Point} {s : Site} {ws : List TyW} {xs : List Argume
     rw [h.keeps (fun z => fnArgTarget z q pt s) (fun _ => fnArgTargetEq ..)] at ht
     rw [h.keeps (fun z => target.takesArguments z) (fun _ => takesArgumentsEq ..)] at valid
     exact .function _ _ _ _ _ _ _ _ _ _ ht hr valid hw (ih h)
-  | boundMember sc pt s q r b j src args selected ht hs _ hp ih =>
+  | boundMember sc pt s q r b j src args selected ht hs _ hp kind ih =>
     rw [h.keeps (fun z => fnArgTarget z q pt s) (fun _ => fnArgTargetEq ..)] at ht
     obtain ⟨src', hs', _⟩ := h.scope hs
-    exact .boundMember _ _ _ _ _ _ _ src' _ _ ht hs' (ih h) hp
+    exact .boundMember _ _ _ _ _ _ _ src' _ _ ht hs' (ih h) hp kind
   | binding sc pt s q r b bsc target items dst args entries hg hs hw hb _ hk hm _ ih ie =>
     obtain ⟨bsc', hs', same⟩ := h.scope hs
     obtain ⟨dst', hb', sameDst⟩ := same.binding hb

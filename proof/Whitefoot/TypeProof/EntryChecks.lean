@@ -147,7 +147,7 @@ theorem constStepsEq (pt : Point) (start : Nat) (items : List TyW) :
   · rfl
   · cases tok with
     | prim _ => rfl
-    | fnArg .. => rfl
+    | fnArg _ _ _ => rfl
     | run => rfl
     | const c => cases rest <;> rfl
     | name q k =>

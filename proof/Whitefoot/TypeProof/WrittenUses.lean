@@ -98,7 +98,7 @@ private theorem headExpansion {sc : NameScope} {pt : Point} {s : Site} {w : TyW}
   | function _ _ _ _ _ _ _ _ _ _ hn hr _ hw hx =>
     cases he
     exact .function _ _ _ _ _ _ _ hn hr hw hx
-  | boundMember _ _ _ _ _ _ _ _ _ _ ht _ hx hp =>
+  | boundMember _ _ _ _ _ _ _ _ _ _ ht _ hx hp _ =>
     cases he
     exact .boundMember _ _ _ _ _ _ ht hx hp
   | binding _ _ _ _ _ _ _ _ _ _ _ _ hr hb hw _ hx _ _ he' =>
@@ -179,7 +179,7 @@ theorem expands_functional {sc : NameScope} {pt : Point} {s : Site} {ws : List T
       simp [takeItems] at hq
       obtain ⟨rfl, _⟩ := hq
       cases hj.symm.trans ht
-  | function _ _ _ _ _ _ _ _ _ _ ht hr hw _ ih =>
+  | function _ _ _ _ _ _ _ _ _ _ ht hr _ hw _ ih =>
     cases headExpansion other with
     | atom _ _ _ _ ht _ _ =>
       exact (elabTy_fnArg_ne_ok _ _ _ _ _ _ _ _ ht).elim
@@ -196,7 +196,7 @@ theorem expands_functional {sc : NameScope} {pt : Point} {s : Site} {ws : List T
     | boundMember _ _ _ _ _ _ ht' _ _ =>
       cases ht.symm.trans ht'
       cases hr
-  | boundMember _ _ _ _ _ _ _ _ _ _ ht _ _ hp ih =>
+  | boundMember _ _ _ _ _ _ _ _ _ _ ht _ _ hp _ ih =>
     cases headExpansion other with
     | atom _ _ _ _ ht _ _ =>
       exact (elabTy_fnArg_ne_ok _ _ _ _ _ _ _ _ ht).elim
