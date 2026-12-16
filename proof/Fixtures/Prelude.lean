@@ -1,5 +1,7 @@
 import Whitefoot.Prelude.Boundary
 import Whitefoot.Calls
+import Whitefoot.Constants
+import Whitefoot.OpMeaning
 
 /-! # PRE-1 through L13, L3, L6 and L7 -/
 
@@ -18,6 +20,23 @@ private def slots := Ty.prelude "Slots" [u8] [.lit 2]
   c.owner == "Option" && c.variant.fields.map (·.name) == ["value"]
 #guard (Prelude.constructor? "True").any (·.tag == 1)
 #guard (Prelude.constructor? "False").any (·.tag == 0)
+
+-- CONST-2 constructs the same variant as an expression. REL-1 tests
+-- the value held, even where PRE-1 lists True before False.
+private def boolConst (name : String) :=
+  (evalCV (Inventory.of []) [] (.construct Ty.bool (some name) [] []) Ty.bool).toOption
+
+#guard boolConst "True" == some (.bool true)
+#guard boolConst "False" == some (.bool false)
+
+private def flagIs (b : Bool) (name : String) :=
+  let inv := Inventory.of []
+  let frame := factFrame inv [] .canonical Layouts.machine [("flag", .bool b, Ty.bool)]
+  evalRel (factSetting inv [] .canonical Layouts.machine) frame (.isV (.name "flag") false name)
+
+#guard flagIs true "True" == some true && flagIs true "False" == some false
+#guard flagIs false "True" == some false && flagIs false "False" == some true
+
 #guard Prelude.preorder.contains ["box_segments_filled", "k"]
 #guard !(Prelude.moduleNames.any (·.1 == "inner"))
 
