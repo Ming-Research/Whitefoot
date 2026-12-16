@@ -507,7 +507,7 @@ private theorem projected_named (h : Projected pr l3 p (.named id ts cs)) :
   obtain ⟨rfl, rfl, rfl⟩ := eq
   exact ⟨_, gen, prepared, rfl, rfl⟩
 
-private theorem mem_typeParts {xs : List Argument} (h : t ∈ typeParts xs) :
+theorem mem_typeParts {xs : List Argument} (h : t ∈ typeParts xs) :
     ∃ x ∈ xs, typePart x = some t := by
   induction xs with
   | nil => cases h
