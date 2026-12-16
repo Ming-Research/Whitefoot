@@ -65,6 +65,11 @@ def heldAt {P : Type} [BEq P] (ms : List (Machine P)) (pt : P) (x : String) : Op
 -- `main` tests `sum == 18_u64` with `sum` holding 18.
 #guard heldAt secondMachines { fn := "main", pos := [3] } (binderName "sum" [2]) == some (.owned (.int 64 false 18))
 
+-- The array at scope exit has no handles or allocations to release.
+#guard match heldAt secondMachines { fn := "main", pos := [3] } (binderName "values" [0]) with
+  | some (.owned v) => !v.releaseWork
+  | _ => false
+
 /-! ## The requirement at the call -/
 
 -- Part L8's state at the call derives `fill`'s requirement.
@@ -122,7 +127,7 @@ def same : List Int → Owned
 
 /-- The values of the operations of the transcription, at the nodes that
 compute them, `fill`'s sum by `add`. -/
-def secondCasePatches (add : List Int → Owned := wrapAdd) : List (Pt × (Row Pt → Row Pt)) := [
+def secondCasePatches (add : List Int → Owned) : List (Pt × (Row Pt → Row Pt)) := [
   ((0, 3), opPatch testM same),
   ((1, 0), opPatch moreF below),
   ((1, 2), opPatch vF add),
@@ -135,7 +140,8 @@ def secondCasePatches (add : List Int → Owned := wrapAdd) : List (Pt × (Row P
 
 /-- The transcription lowered, with the facts its judgment needs and the
 values of its operations. -/
-def secondCaseLowered : Lowered := { prog := secondCaseProg, facts := secondCaseFacts, patch := secondCasePatches }
+def secondCaseLowered : Lowered :=
+  { prog := secondCaseProg, facts := secondCaseFacts, patch := secondCasePatches wrapAdd }
 
 /-- The lowered run, checked at every step against the transcription under
 the library's cells (`checkRun`). -/
@@ -158,7 +164,7 @@ def loweredMachines : List (Machine Pt) := FirstCaseProbe.picked secondCaseLower
 /-- Whether the analysis of each function under the fixtures' cells and the
 facts list is the analysis under the library's cells and part L8's answers:
 the same states on entry to and after each node, and the same rejections. -/
-def analysesAgree (pr : Nat → Nat → Query String) (facts : List (Nat × Query String)) : Bool :=
+def analysesAgree (pr : Nat → Nat → Query String → Bool) (facts : List (Nat × Query String)) : Bool :=
   (List.range secondCaseProg.length).all fun fn =>
     match secondCaseProg[fn]? with
     | some b =>
@@ -171,8 +177,8 @@ def analysesAgree (pr : Nat → Nat → Query String) (facts : List (Nat × Quer
   let rs := checkOwnership secondCaseCells secondCasePr secondCaseProg
   unless rs.isEmpty && accepted secondCaseCells secondCasePr secondCaseProg do
     throw (IO.userError s!"part L4 under part L8's answers: {repr rs}")
-  let fs := checkOwnership cells (fun fn _ q => secondCaseFacts.contains (fn, q)) secondCaseProg
-  unless fs.isEmpty do
+  let fs := checkOwnership cells secondCaseLowered.pr secondCaseProg
+  unless accepted cells secondCaseLowered.pr secondCaseProg do
     throw (IO.userError s!"part L4 under the facts list: {repr fs}")
   unless analysesAgree secondCasePr secondCaseFacts do
     throw (IO.userError "the analyses under the facts list and under part L8's answers differ")
@@ -207,7 +213,7 @@ def agreementChecks : List Bool :=
         let entry := ((loweredMachines.find? fun m' =>
           m'.strands.any fun s => s.frames.any (·.act == f.act)).map (·.store)).getD m.store
         let a : ArrivalAt secondCaseStateSetting :=
-          { store := m.store, entry, history := (), place := fun r => some (Place.binding f.act r),
+          { store := m.store, entry, history := (), place := placesAt m.store f.act referentBinding,
             took := fun _ => none }
         let val : Valuation := fun s =>
           match b.syms.find? (·.1 == s) with
@@ -219,6 +225,19 @@ def agreementChecks : List Bool :=
 -- Four iterations of each loop ask, and the obligations agree each time.
 #guard agreementChecks.length == 8
 #guard agreementChecks.all id
+
+-- Compare the actual premises of NoHoleObserved with the questions on the
+-- reference parameters' targets and with the verdict of the body judgment.
+#eval show IO Unit from do
+  let without := secondCasePrIn secondCaseUnboundStates
+  let never := fun (_ _ : Nat) (_ : Query String) => false
+  for (fn, q) in secondCaseFacts do
+    let p := cElem "values" (if fn == 1 then iSymF else iSymT)
+    IO.println s!"function {fn} node 3: resolved {secondCasePr fn 3 q}, without requirement {without fn 3 q}, boundedIn on written place {boundedIn (secondCasePr fn 3) p}, boundedIn from list {boundedIn (secondCaseLowered.pr fn 3) p}"
+  IO.println s!"accepted without requirement {accepted secondCaseCells without secondCaseProg}, answering no {accepted secondCaseCells never secondCaseProg}, analyses agree without fill answer {analysesAgree secondCasePr (secondCaseFacts.drop 1)}"
+  IO.println s!"formed {programFormed secondCaseCells secondCasePr secondCaseProg}, typed {callsTyped secondCaseCells secondCaseProg}, names {namesFormed secondCaseProg}, row writes {writesFromRows secondCaseProg}"
+  IO.println s!"lowered status 0 {loweredReport.exit == some 0}, findings {loweredReport.findings}"
+  IO.println s!"covered {coverProblems.isEmpty}, agreement {agreementChecks}"
 
 /-! ## Controls, each refused for its reason -/
 
@@ -238,6 +257,11 @@ def agreementChecks : List Bool :=
 /-- The machines of the run of the variant passing 5. -/
 def overMachines : List (Machine SourcePt) :=
   FirstCaseProbe.picked secondCaseOverCode {} 2000 (Machine.start secondCaseOverCode)
+#eval show IO Unit from do
+  IO.println s!"over-count rejections: {(callRejections (secondCaseSymOf secondCaseOverSource) secondCaseDerives).map (·.site)}"
+  if let some m := overMachines.getLast? then
+    if let .stop (.stuck why) := stepStrand secondCaseOverCode {} m [] then
+      IO.println s!"over-count stop: {repr ((readyOf m).map (·.2.point))} {why}"
 #guard match overMachines.getLast? with
   | some m => m.ended.isSome
   | none => false
@@ -259,6 +283,20 @@ def wrongProblems : List String :=
   FirstCaseStates.walkCoversWith secondCaseStateSetting secondCaseDerives (fun _ => ()) secondCaseSource
     wrongSym secondMachines referentBinding
 #guard wrongProblems.isEmpty
+
+-- Compare deleting the entry fact with changing the bound it states.
+#eval show IO Unit from do
+  let arrivals := arrivalsOf secondCaseStateSetting (fun _ => ()) secondCaseSym.joinOf secondCaseSym.preds
+    referentBinding secondMachines
+  let visits := (arrivalSteps secondMachines).zip arrivals
+  if let some ((sa, _), (dst, a)) := visits.find? (fun x => x.2.1.fn == "fill") then
+    if let some st := secondCaseStates.lookup (SPt.of dst) then
+      let v : SValuation := { place := a.place, took := a.took, own := fun _ => none,
+        base := entryBaseOf a.entry sa.frame.act ["values", "count", "base"] ["values"] }
+      let smaller := { st with facts := st.facts.filter (·.id != "entry requirement 0") }
+      let check := fun s => (checkCovers secondCaseStateSetting s a v (fun _ => "")).problems
+      IO.println s!"fill entry facts {st.facts.length} -> {smaller.facts.length}, problems {check st} -> {check smaller}"
+  IO.println s!"changed bound: {wrongProblems.head?}"
 
 -- (5) With `fill` computing `base +wrap i + 1`, the lowered run sums 22 and
 -- ends with status 1.

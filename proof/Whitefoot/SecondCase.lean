@@ -10,8 +10,8 @@ requirement bounds its count, sums the array through another reference, and
 exits with status 0 when the sum is 18. Its subscript `values^[i]` in `fill`
 is in bounds only through the requirement: the loop gives `i < count`, the
 requirement `count <= 4`, and the array's type `len == 4`. So part L4's
-question of that subscript's bound is answered by part L8's state at the
-callee's entry, and part L8's state at the call must derive the requirement.
+question of that subscript's bound needs part L8's state inside the loop,
+and part L8's state at the call must derive the requirement.
 
 This file holds the program's bytes and tree, as literals the model's own
 judgment computes once (`lit%`), as the first concurrent case's are
@@ -104,9 +104,6 @@ def secondCaseOverItems : List CTree := lit% CTree.ofTreeList (judgedItems (line
 /-- The variant passing the count 5, as its readings read it. -/
 def secondCaseOverSource : Source := readSource (.node "program" (CTree.toTreeList secondCaseOverItems))
 
-/-- The variant's code: the construct table's rows over its source. -/
-def secondCaseOverCode : SourceCodeK := { source := secondCaseOverSource, params := secondCaseParams }
-
 /-- The prelude function `array_filled::<T, N>(value: v)`: an array of `N`
 elements of the integer type `T`, each `v` [OP-13]. It stands in for the
 prelude's row until the prelude is modeled (#766); the provisional rows of
@@ -156,6 +153,9 @@ def secondCaseParams : Params where
 /-- The program's code: the construct table's rows over its source, each
 statement position's data read off the derivation tree (`posInfo`). -/
 def secondCaseCode : SourceCodeK := { source := secondCaseSource, params := secondCaseParams }
+
+/-- The same rows over the source passing 5 to `fill`. -/
+def secondCaseOverCode : SourceCodeK := { source := secondCaseOverSource, params := secondCaseParams }
 
 /-- What chapter 12's views read of typing: the program starts no call and
 has no atomic statement and no shared object, so the views read none of
