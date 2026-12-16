@@ -47,7 +47,8 @@ theorem functionArgumentCount (src : SourceFormat p)
         obtain ⟨f, d⟩ := pair
         simp [inventoryScope, found] at sig
         subst sc
-        have fn := (Bool.and_eq_true_iff.mp (List.find?_some found)).2
+        have hit := List.find?_some found
+        have fn := (Bool.and_eq_true_iff.mp hit).2
         have mem := List.mem_of_find?_eq_some found
         unfold Modules.inventory at mem
         obtain ⟨file, _, ds⟩ := List.mem_flatMap.mp (List.mem_filter.mp mem).1
@@ -84,7 +85,8 @@ theorem functionReadback_of_check (src : SourceFormat p)
     have read := readFunctionArguments src decls faithful view entry reach (.inl defined)
     refine ⟨read, ?_⟩
     change instanceArgs _ (typeBinders d.header.generics).length _ = _ at read
-    simp only [body, read, questionsAt, AtInstance, instQuestions]
+    simp only [body, read]
+    rfl
 
 end L3
 end Kernel
