@@ -146,23 +146,30 @@ def BindingToken (sc : NameScope) (s : Site) (q : Modules.Path) : Prop :=
   ∃ w, ((s = sc.d.site ∧ ∃ iface items, sc.d.bindsTo = some (iface, items) ∧ w ∈ items) ∨
     (∃ e ∈ sc.d.entries, s = e.site ∧ w ∈ e.targs)) ∧ Modules.WTok.name q 0 ∈ w
 
-structure BindingHop (o : ArgumentPosition) (q : Modules.Path) (r : DeclRef)
-    (b : Modules.DeclView) (src : NameScope) : Prop where
-  target : groupTarget o.sc o.pt o.parent q = some (.binding r b)
-  scope : scopeOf o.sc r b = some src
-  edge : o.sc.d.kind = .binding → o.pt = none ∧ BindingToken o.sc o.parent q
-
-theorem BindingHop.step {o q r b src} (h : BindingHop o q r b src) (kind : o.sc.d.kind = .binding) :
-    BindingStep o.sc.pr o.sc.l3 o.sc.p (.decl o.sc.m o.sc.d.name) r := by
-  obtain ⟨pt, hm, hd, same, w, place, tok⟩ := h.edge kind
-  refine ⟨_, hm, _, _, hd, kind, rfl, w, o.parent, place, q, b, tok, ?_⟩
-  rw [← same, ← pt]
-  exact h.target
-
 /-- Entries are the last application roots, each with a function head
 and its own child token stream. -/
 def entryRoot (d : Modules.DeclView) (i : Nat) :=
   d.constHeader.length + (d.applicationRoots.length - d.entries.length) + i
+
+/-- Only tokens below the head of the binding application or an entry
+contribute edges. A raw binding record can have other type roots. -/
+def ArgumentPosition.inBindingList (o : ArgumentPosition) : Prop :=
+  0 < o.tok ∧ ((o.root = 0 ∧ o.sc.d.bindsTo.isSome = true) ∨
+    ∃ i e, o.sc.d.entries[i]? = some e ∧ o.root = entryRoot o.sc.d i)
+
+structure BindingHop (o : ArgumentPosition) (q : Modules.Path) (r : DeclRef)
+    (b : Modules.DeclView) (src : NameScope) : Prop where
+  target : groupTarget o.sc o.pt o.parent q = some (.binding r b)
+  scope : scopeOf o.sc r b = some src
+  edge : o.sc.d.kind = .binding → o.inBindingList → o.pt = none ∧ BindingToken o.sc o.parent q
+
+theorem BindingHop.step {o q r b src} (h : BindingHop o q r b src) (kind : o.sc.d.kind = .binding)
+    (role : o.inBindingList) :
+    BindingStep o.sc.pr o.sc.l3 o.sc.p (.decl o.sc.m o.sc.d.name) r := by
+  obtain ⟨pt, hm, hd, same, w, place, tok⟩ := h.edge kind role
+  refine ⟨_, hm, _, _, hd, kind, rfl, w, o.parent, place, q, b, tok, ?_⟩
+  rw [← same, ← pt]
+  exact h.target
 
 /-- Follow one output position through its supplying lists. Each
 transition keeps both the parent for the written token and the site at

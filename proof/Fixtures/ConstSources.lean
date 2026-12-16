@@ -144,6 +144,20 @@ example : MemberUse (context false (caller false)) (caller false).site (.typePar
   ⟨rfl, 0, param false, rfl, .decl Kernel.bundleModule "I", context false iface, rfl,
     member, List.mem_cons_self .., tyN "T", .typeParam 0, List.mem_cons_self .., written false, rfl⟩
 
+set_option maxRecDepth 4096 in
+example : ¬ UseBindings (context false (caller false)) (caller false).site (.typeParam 1) := by
+  intro h
+  have valid := (h.member rfl 0 (param false) (.decl Kernel.bundleModule "I") (context false iface)
+    rfl rfl member (List.mem_cons_self ..) (tyN "T") (List.mem_cons_self ..)
+    (.typeParam 0) (written false) rfl).1
+  exact (by decide : (param false).kind ≠ "interface") valid
+
+set_option maxRecDepth 4096 in
+example : (param true).kind = "interface" ∧
+    MemberUse (context true (caller true)) (caller true).site (.typeParam 0) :=
+  ⟨rfl, rfl, 0, param true, rfl, .decl Kernel.bundleModule "I", context true iface, rfl,
+    member, List.mem_cons_self .., tyN "T", .typeParam 0, List.mem_cons_self .., written true, rfl⟩
+
 end Forwarding
 
 private def receiver (g : Bool) (d : DeclView) :=
@@ -298,13 +312,9 @@ private def fieldPos : ArgumentPosition := ⟨scope user, none, fieldSite, 1, 0�
   | some [.nominal (.prelude "Box") []] => true
   | _ => false
 
--- The old edge requirement makes this ordinary field hop impossible.
-example : ¬ BindingHop fieldPos (here "Left") (.decl bundleModule "Left") left (scope left) := by
-  intro hop
-  obtain ⟨_, _, _, _, _, place, _⟩ := hop.edge rfl
-  rcases place with ⟨site, _⟩ | ⟨_, mem, _⟩
-  · exact (by decide : fieldSite ≠ user.site) site
-  · cases mem
+set_option maxRecDepth 4096 in
+private theorem fieldHop : BindingHop fieldPos (here "Left") (.decl bundleModule "Left") left (scope left) :=
+  ⟨rfl, rfl, fun _ role => False.elim (Nat.lt_irrefl 0 role.1)⟩
 
 set_option maxRecDepth 4096 in
 private theorem boxRead (d : DeclView) (s : Site)
@@ -355,7 +365,7 @@ private theorem branchTrace (j tok : Nat) (d : DeclView) (lt : j < 2)
   have first : Picks (scope user) none user.site 1 [tyN "Both"] j 1 (tyN "Both") j :=
     .first _ _ _ _ _ bothRead lt
   have start : BindingHop (pos user) (here "Both") (.decl bundleModule "Both") both (scope both) := by
-    refine ⟨rfl, rfl, fun _ => ⟨rfl, inUnit, ?_, rfl, tyN "Both",
+    refine ⟨rfl, rfl, fun _ _ => ⟨rfl, inUnit, ?_, rfl, tyN "Both",
       .inl ⟨rfl, here "J", [tyN "Both"], rfl, List.mem_cons_self ..⟩, List.mem_cons_self ..⟩⟩
     change (mvFile, user) ∈ [(mvFile, single), (mvFile, pair), (mvFile, left), (mvFile, right),
       (mvFile, both), (mvFile, user)]
@@ -382,11 +392,16 @@ private theorem toBranch (tok : Nat) (d : DeclView) (mem : tyN d.name ∈ siblin
       some (.binding (.decl bundleModule d.name) d))
     (src : Kernel.scopeOf (scope both) (.decl bundleModule d.name) d = some (scope d)) :
     BindingHop (pos both tok) (here d.name) (.decl bundleModule d.name) d (scope d) := by
-  refine ⟨target, src, fun _ => ⟨rfl, inUnit, ?_, rfl, tyN d.name,
+  refine ⟨target, src, fun _ _ => ⟨rfl, inUnit, ?_, rfl, tyN d.name,
     .inl ⟨rfl, here "J", siblings, rfl, mem⟩, List.mem_cons_self ..⟩⟩
   change (mvFile, both) ∈ [(mvFile, single), (mvFile, pair), (mvFile, left), (mvFile, right),
     (mvFile, both), (mvFile, user)]
   simp
+
+set_option maxRecDepth 4096 in
+example : BindingStep fixtureParams l3Fixture branches
+    (.decl bundleModule "Both") (.decl bundleModule "Left") :=
+  (toBranch 1 left (List.mem_cons_self ..) rfl rfl).step rfl ⟨by decide, .inl ⟨rfl, rfl⟩⟩
 
 set_option maxRecDepth 4096 in
 example : supplies 0 (pos left) ∧ supplies 1 (pos right) ∧
@@ -430,6 +445,28 @@ example : ∀ d ∈ [left, right],
   rcases hd with rfl | rfl
   · exact branchReport "Left" 30
   · exact branchReport "Right" 50
+
+-- The field has a selected occurrence and a report at Left, although
+-- Use's only graph successor is Both.
+private def fieldSelection : Selection := ⟨fieldPos, [tyN "Left"], 0, [], box, none⟩
+
+set_option maxRecDepth 4096 in
+example : SelectedUse (scope user) fieldSite box (.prelude "Box") [] fieldSelection ∧
+    fieldSelection.report (.prelude "Box") [.ty] [] := by
+  have dst : BindingTarget (scope left) (here "I") (scope single) :=
+    ⟨.decl bundleModule "I", single, rfl, rfl⟩
+  have leaf := boxRead left left.site rfl rfl
+  have read : Expands (scope user) none fieldSite [tyN "Left"] [box] :=
+    .binding _ _ _ (here "Left") (.decl bundleModule "Left") left (scope left)
+      (here "I") [tyN "Box"] (scope single) [box] [] fieldHop.target fieldHop.scope rfl dst leaf
+      rfl rfl (.nil ..)
+  refine ⟨.written fieldPos (tyN "Left") [box] 0 [] rfl rfl (.inl (List.mem_cons_self ..))
+    ⟨[], [], rfl, rfl⟩ (.inr (.inl ⟨by decide, .inl (by decide)⟩)) read rfl (.self _),
+    pos left, [], .self _, rfl, ?_, branchReport "Left" 30⟩
+  exact .binding fieldPos fieldSite [tyN "Left"] 0 0 (here "Left") 0
+    (.decl bundleModule "Left") left (scope left) (here "I") [tyN "Box"] (scope single) [box] []
+    (.first _ _ _ _ _ read (by decide)) fieldHop rfl dst leaf (by decide)
+    (.written _ _ _ _ 1 (here "Box") 0 [] (.first _ _ _ _ _ leaf (by decide)) rfl rfl)
 
 -- The second item starts after one written token and two outputs.
 example : Picks (scope user) none user.site 1 [tyN "Both", tyN "Both"] 3 2 (tyN "Both") 1 :=

@@ -299,7 +299,7 @@ private theorem written_type {sc : NameScope} {enc : Encoding} (faithful : Encod
     obtain ⟨a, ha, part⟩ := expanded_type faithful whole single
     have use : Use sc x.site a := .inr (.inr (.inl ⟨none, x.ty, item, ys, exp, ha⟩))
     rw [← header_consts]
-    exact (checks.kinds args).uses.projectedType _ _ use (source.useBindings (sc := sc) _ _)
+    exact (checks.kinds args).uses.projectedType _ _ use (source.useBindings (sc := sc) valid _ _)
       _ (.self _) t part
 
 private theorem source_field {enc : Encoding} (faithful : EncodingFaithful enc)

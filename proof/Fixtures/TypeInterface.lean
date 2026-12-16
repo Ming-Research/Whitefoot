@@ -58,19 +58,23 @@ example (cycles : BindingCycleChecks) (reports : ApplicationReportChecks)
 
 example (src : NameScope) (checks : ApplicationChecks src)
     (passed : ArgumentsPass src.pr src.l3 src.p) (source : SourceFormat src.p)
+    (mem : (src.f, src.d) ∈ moduleDecls src.p src.m)
     (s : Site) (a : Argument) (use : L3.Use src s a) (t : Ty) (part : typePart a = some t) :
     WrittenExpansions src ∧ ArgumentType (Inventory.ofProgram src.pr src.l3 src.p)
       (boundsOf src src.d) ((L3.header src).count .const) t :=
   ⟨(checks.complete passed source.shape).1,
-   (checks.kinds passed).uses.projectedType s a use (source.useBindings (sc := src) s a)
+   (checks.kinds passed).uses.projectedType s a use
+     (source.useBindings (sc := src) (source.genericParams (sc := src) mem) s a)
      a (.self _) t part⟩
 
 example (src : NameScope) (checks : ApplicationChecks src)
     (formed : L3.Formed src.pr src.l3 src.p)
+    (mem : (src.f, src.d) ∈ moduleDecls src.p src.m)
     (s : Site) (a : Argument) (use : ArgumentUse src s a) :
     WrittenExpansions src ∧ Projectable src a :=
   ⟨(checks.complete formed.arguments formed.source.shape).1,
-   (checks.kinds formed.arguments).uses.projection s a use (formed.source.useBindings (sc := src) s a)⟩
+   (checks.kinds formed.arguments).uses.projection s a use
+     (formed.source.useBindings (sc := src) (formed.source.genericParams (sc := src) mem) s a)⟩
 
 -- OP-13 fixes the lengths. The word in part one is the total element count.
 private def totalWord (n : Nat) : Owned :=

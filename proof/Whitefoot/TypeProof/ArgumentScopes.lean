@@ -10,6 +10,38 @@ the success of any argument expansion. -/
 def CompleteRecords (p : Program) : Prop :=
   ∀ f d, d ∈ (p.view f).decls → SourceRecord.shape d = true
 
+namespace SourceRecord
+
+theorem generic_ok {d : DeclView} (h : genericHeader d = true) {g : Modules.Generic}
+    (hg : g ∈ d.header.generics) : genericParam g = true := by
+  unfold genericHeader at h
+  cases e : d.kind <;> rw [e] at h <;> first | exact List.all_eq_true.mp h g hg | rw [List.isEmpty_iff.mp h] at hg; contradiction
+
+end SourceRecord
+
+theorem SourceFormat.genericParams {sc : NameScope} (source : SourceFormat sc.p)
+    (mem : (sc.f, sc.d) ∈ moduleDecls sc.p sc.m) :
+    ∀ g ∈ sc.d.header.generics, SourceRecord.genericParam g = true := by
+  obtain ⟨file, _, row⟩ := List.mem_flatMap.mp mem
+  obtain ⟨d, hd, eq⟩ := List.mem_map.mp row
+  have same : d = sc.d := congrArg Prod.snd eq
+  have shape := source.shape file d hd
+  rw [same] at shape
+  simp only [SourceRecord.shape, Bool.and_eq_true, and_assoc] at shape
+  exact fun _ hg => SourceRecord.generic_ok shape.1 hg
+
+/-- groupScope reads the path. The parameter's own grammar establishes
+that the receiver actually allocates the forwarded binders. -/
+theorem introduction_kind {sc src : NameScope} {g : Modules.Generic} {r : DeclRef}
+    (valid : SourceRecord.genericParam g = true) (group : groupScope sc g = some (r, src)) :
+    g.kind = "interface" := by
+  cases path : g.group with
+  | none => simp [groupScope, path] at group
+  | some q =>
+    unfold SourceRecord.genericParam at valid
+    rw [path] at valid
+    split at valid <;> simp_all
+
 /-- Only follow a binding selected by a token in this list. Nested
 arguments have their own name tokens in the same prefix stream. -/
 def SelectsBinding (sc : NameScope) (pt : Point) (s : Site) (ws : List TyW)

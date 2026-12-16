@@ -1102,7 +1102,10 @@ private theorem projected_fields (ea : ExpandedArguments) (lr : LookupByRoleOnly
   have use : ArgumentUse sc x.site a := .inr (.inl ⟨none, x.ty, item, ys, hy, ha⟩)
   have ready (v : Argument) (hv : v ∈ xs) : Ready pr l3 p v :=
     fun i n us sub => prepared i n us (.nominal _ _ _ _ hv sub)
-  have scope := source.useBindings (sc := sc) x.site a
+  have mem : (sc.f, sc.d) ∈ moduleDecls sc.p sc.m := by
+    obtain ⟨mod, _, file, decl, hd, _, _, rfl⟩ := src
+    exact hd
+  have scope := source.useBindings (sc := sc) (source.genericParams (sc := sc) mem) x.site a
   have projected := (checks.kinds args).uses.projection _ _ use scope
   obtain ⟨b, hb, rb⟩ := instantiate ea formed.declarations prEq l3Eq pEq kinds ready a projected
   refine .inl ⟨b, .field m name sc xs x.site a b src gen (.inr use) hb, rb, ?_⟩

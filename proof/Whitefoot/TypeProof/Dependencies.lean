@@ -237,15 +237,15 @@ structure NominalReports (sc : NameScope) : Prop where
   origins : ∀ s a id xs sel ks, SelectedUse sc s a id xs sel →
     nominalHeader sc id = some ks → fitsNominal sc id xs = false → sel.report id ks xs
 
-/-- The only binding headers used to establish scope are those met
-while reading this use. Member arguments are read in the interface. -/
+/-- Follow only bindings read by this use. For a forwarded member the
+receiver must introduce the group whose binders it forwards. -/
 structure UseBindings (sc : NameScope) (s : Site) (a : Argument) : Prop where
   written : ∀ pt w, WrittenItem sc pt s w → ItemAt sc pt s w a →
     ClosedBindings sc pt s [referentBody sc pt s w]
-  member : ∀ (gi : Nat) g r (src : NameScope), sc.d.header.generics[gi]? = some g →
+  member : s = sc.d.site → ∀ (gi : Nat) g r (src : NameScope), sc.d.header.generics[gi]? = some g →
     groupScope sc g = some (r, src) → ∀ mem ∈ src.d.members, ∀ w ∈ signatureTypes mem.sig,
     ∀ b, ItemAt src none mem.site w b → substitute (forwards sc gi g) b = some a →
-    ClosedBindings src none mem.site [referentBody src none mem.site w]
+    g.kind = "interface" ∧ ClosedBindings src none mem.site [referentBody src none mem.site w]
   call : ∀ i c, (i, c) ∈ sc.d.writtenCalls → s = c.site → TargetOf sc i c a →
     ClosedBindings sc (some i) s c.targs
   construction : ∀ pt (c : Modules.CallW),
@@ -253,12 +253,14 @@ structure UseBindings (sc : NameScope) (s : Site) (a : Argument) : Prop where
     s = c.site → ∀ id xs, a = .nominal id xs → Expands sc pt s c.bare xs →
     ClosedBindings sc pt s c.bare
 
-theorem SourceFormat.useBindings {sc : NameScope} (source : SourceFormat sc.p) (s : Site)
+theorem SourceFormat.useBindings {sc : NameScope} (source : SourceFormat sc.p)
+    (valid : ∀ g ∈ sc.d.header.generics, SourceRecord.genericParam g = true) (s : Site)
     (a : Argument) : UseBindings sc s a := by
   constructor
   · intro pt w _ _
     exact source.closedBindings (sc := sc) _ _ _
-  · intro gi g r src _ group mem _ w _ b _ _
+  · intro _ gi g r src hg group mem _ w _ b _ _
+    refine ⟨introduction_kind (valid g (List.mem_of_getElem? hg)) group, ?_⟩
     have same : src.p = sc.p := by
       unfold groupScope at group
       split at group <;> try contradiction
