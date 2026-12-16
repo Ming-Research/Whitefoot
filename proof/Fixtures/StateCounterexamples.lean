@@ -4993,6 +4993,50 @@ def storeZero : Act cx := .through (shape.summaryName "r") [] (.value "i") "stor
 
 end ReboundOffset
 
+/-! ## STATE-5. The body replaces the backing array before rebinding
+
+Index one is already a value on entry, but only the replacement has
+that slot. Keep the original array and reference in the same memo. -/
+namespace ReplacedBacking
+
+open ConsecutiveVisits
+
+def seed : Cx := ({} : Cx).applyAll
+  [.lit "arr" (arrV [3]) (T.arr u64), .declare "xs" "xs" "arr" "xs0",
+   .lit "i" (u 0) u64, .lit "j" (u 1) u64,
+   .form "first" "xs" [.index "i"] (T.ref u64) none, .declare "r" "r" "first" "binding"]
+def loopInfo := { ReboundOffset.shape with writes := [("xs", []), ("r", [])] }
+def hdr := header cx never seed loopInfo
+def body : List (Act cx) :=
+  [.lit "larger" EqualExtents.xs (T.arr u64), .write "xs" [] (.value "larger") "xs1",
+   .form "second" "xs" [.index "j"] (T.ref u64) none, rebind]
+def nextInput := hdr.applyAll body
+def initial := arriveCx [("xs", .owned (arrV [3])), ("r", .ref EqualExtents.p0)]
+def later : ArrivalAt cx := { atHead 1 with entry := initial.entry }
+def witnessAt (a : ArrivalAt cx) :=
+  loopInfo.withSummaries a ((val a []).supply [("H xs", a.store.get? (pl "xs"))])
+def w := witnessAt later
+
+#guard seed.WellFormed && covers seed initial (val initial []) && hdr.actsFormed body
+#guard nextInput.WellFormed && loopInfo.formedIn seed [nextInput] && covers nextInput later (witnessAt initial)
+#guard covers hdr initial (witnessAt initial)
+#guard (placeUnder cx hdr (witnessAt initial) "xs" [.index "j"]).isNone
+#guard placeUnder cx hdr w "xs" [.index "j"] == some EqualExtents.p1
+#guard sameHeld (contentIn (evalAll cx w hdr) "xs0") (some (.owned (arrV [3]))) &&
+  sameHeld (contentIn (evalAll cx w hdr) "first") (some (.ref EqualExtents.p0))
+-- Hold the selector fixed at one to isolate the version used in the walk.
+#guard summaryHolds seed { loopInfo with summaries := [("r", [pathTo "j"])] } w later
+#guard summaryHolds seed loopInfo w later && covers hdr later w
+#guard
+  let (st, m) := hdr.valuesFor ["r"]
+  (m.deref "r").any fun x => sameHeld (contentIn (evalAll cx w st) x) (some (o 7))
+#guard
+  let st := hdr.perform ReboundOffset.storeZero
+  (st.rootVer "xs").any fun ver =>
+    sameHeld (contentIn (evalAll cx w st) ver) (some (.owned (arrV [3, 0])))
+
+end ReplacedBacking
+
 /-! ## Placing a declaration must preserve the old node contents -/
 namespace PlacementDependency
 
