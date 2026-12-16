@@ -166,11 +166,6 @@ def reachable {σ : StateSetting} (e0 : SourcePt) (edges : List (SymEdge σ)) : 
       if more.isEmpty then seen else go n (seen ++ more)
   go (edges.length + 1) [e0]
 
-/-- The statement positions of a function's body, each before the positions
-in its own blocks. -/
-def fnPositions (f : SourceFn) : List SPos :=
-  positionsIn ((f.body.map (·.tokens.length)).sum + 1) f.body []
-
 -- spec STATE-5 76fa11ce9f035fe6
 /-- The roots the `set`s in the block `b` of a function write, with the
 place: a whole binding, an element at a subscript standing for any value, or
@@ -193,7 +188,7 @@ def setsIn (f : SourceFn) (b : SPos) : List (String × SPath) :=
               match steps with
               | st :: rest =>
                 if isReferentStep st then
-                  (List.lookup r (staticRefs f pos)).map fun t => (t, rest.map fun _ => SStep.index "*")
+                  (referentAt f pos r).map fun t => (t, rest.map fun _ => SStep.index "*")
                 else some (r, steps.map fun _ => SStep.index "*")
               | [] => some (r, [])
           | _ => none

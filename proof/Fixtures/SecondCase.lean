@@ -116,23 +116,24 @@ private def changeCount : List (Act secondCaseStateSetting) :=
 
 -- The argument is a read through a local reference. An empty list of
 -- rejections is meaningful only if the call reached the symbolic code.
-private def indirectCount (n : Nat) : Option Tree := do
+private def indirectCount (n : Nat) (rebind : Bool := false) : Option Tree := do
   let lines := secondCaseLines.flatMap fun l =>
     if l.startsWith "  fill(" then
-      ["  let n = " ++ toString n ++ "_u64;", "  let p = &n;",
-       "  fill(values: &values, count: p^, base: 3_u64);"]
+      ["  let n = " ++ toString n ++ "_u64;", "  let p = &n;"] ++
+      (if rebind then ["  let m = 5_u64;", "  set p = &m;"] else []) ++
+      ["  fill(values: &values, count: p^, base: 3_u64);"]
     else [l]
   let .derived tree _ := judgeRecord .source (linesBytes lines) | none
   return tree
 
 #guard (indirectCount 4).isSome && (indirectCount 5).isSome
-#eval [4, 5].map fun n => (indirectCount n).map fun tree =>
+#eval [indirectCount 4, indirectCount 5, indirectCount 4 true].map fun parsed => parsed.map fun tree =>
   let c := secondCaseSymOf (readSource tree)
   let calls := c.order.filterMap fun q =>
     match SymCode.into c q with
     | .continuation p _ info _ => some (p.fn, info.site, info.callee)
     | _ => none
-  (n, calls, (callRejections c secondCaseDerives).map (·.site))
+  (calls, (callRejections c secondCaseDerives).map (·.site))
 #guard (indirectCount 4).any fun tree =>
   let c := secondCaseSymOf (readSource tree)
   (c.order.any fun q =>
@@ -145,6 +146,12 @@ private def indirectCount (n : Nat) : Option Tree := do
   | [⟨"[3].0 call", .holds .requirement 0 _ none, .semantic⟩] => true
   | _ => false
 #guard (indirectCount 5).any fun tree =>
+  let states := statesOf (secondCaseSymOf (readSource tree)) secondCaseDerives
+  !(secondCaseChecks tree (secondCasePrIn states)).accepts
+
+-- Rebinding p makes the initializer's target unusable for this call.
+#guard (indirectCount 4 true).isSome
+#guard (indirectCount 4 true).any fun tree =>
   let states := statesOf (secondCaseSymOf (readSource tree)) secondCaseDerives
   !(secondCaseChecks tree (secondCasePrIn states)).accepts
 

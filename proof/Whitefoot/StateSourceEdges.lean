@@ -90,7 +90,7 @@ def symEdgesOf {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (s
   | some s0 =>
     let s := s0.stmt
     let rd : ActReads σ :=
-      { names := scopeAt f pt.pos, refs := staticRefs f pt.pos, litTy := sp.litTy, exprTy := sp.exprTy f pt.pos }
+      { names := scopeAt f pt.pos, referent := referentAt f pt.pos, litTy := sp.litTy, exprTy := sp.exprTy f pt.pos }
     let fuel := s.tokens.length * 4 + 8
     let nm := fun (tag : String) => s!"{pt.pos}.{pt.phase} {tag}"
     let nm0 := fun (tag : String) => s!"{pt.pos}.0 {tag}"
@@ -323,7 +323,7 @@ def symEdgesOf {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (s
         -- position.
         let inner : ActReads σ :=
           { rd with
-            names := (x, binder) :: rd.names, refs := (binder, state) :: rd.refs,
+            names := (x, binder) :: rd.names, referent := fun r => if r == binder then some state else rd.referent r,
             exprTy := sp.exprTy f (pt.pos ++ [0, 0]) }
         let guard : Option (List (Act σ)) := match atomicGuard? s with
           | some g => (exprActs prm sp src inner σ.truth fuel (nm "guard") g).map fun (gs, c) =>

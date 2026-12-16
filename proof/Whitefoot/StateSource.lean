@@ -93,7 +93,7 @@ reference binding whose referent root the code knows, with that root; the
 type of a literal's value; and the type of an expression there. -/
 structure ActReads (σ : StateSetting) where
   names : List (String × String)
-  refs : List (String × String) := []
+  referent : String → Option String := fun _ => none
   litTy : Owned → Option σ.Ty
   exprTy : Tree → Option σ.Ty
 
@@ -157,7 +157,7 @@ def placeActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → T
         match steps with
         | s :: rest =>
           if isReferentStep s then
-            (List.lookup r rd.refs).bind fun referent =>
+            (rd.referent r).bind fun referent =>
               let refName := name ++ " reference"
               (stepsActs rd name fuel 0 rest).map fun (as, path) =>
                 (Act.read refName r [] :: as, ({ root := referent, path, through := some refName } : PlaceAt))
@@ -276,8 +276,39 @@ def callInfoOf {σ : StateSetting} (rd : ActReads σ) (fuel : Nat) (dc : Declare
 
 /-! ## Roots the code knows -/
 
+/-- The statement positions of a function's body, each before the positions
+in its own blocks. -/
+def fnPositions (f : SourceFn) : List SPos :=
+  positionsIn ((f.body.map (·.tokens.length)).sum + 1) f.body []
+
+/-- A local initialized with a borrow of a whole binding keeps that root
+when no assignment rebinds it [REF-1]. Resolve the target at formation.
+Writes through the reference change the target's contents, not its root. -/
+def localReferent (f : SourceFn) (r : String) : Option String := do
+  let positions := fnPositions f
+  let target ← positions.findSome? fun pos => do
+    let s := (← stmtAt f.body pos).stmt
+    guard (s.prod == "let_stmt")
+    let _ :: .leaf x :: _ := s.kids | none
+    guard (binderName x.text pos == r)
+    let rhs ← s.kids.find? (·.prod == "ordinary_let_rhs")
+    let e ← rhs.kids.find? (·.prod == "expr")
+    let [.node "atom" [.node "borrow_expr" [_, p]]] := e.kids | none
+    let [.node "pbase" [.leaf y]] := p.kids | none
+    (scopeAt f pos).lookup y.text
+  let rebound := positions.any fun pos =>
+    match stmtAt f.body pos with
+    | some s =>
+      s.stmt.prod == "set_stmt" &&
+        match (s.stmt.kids.find? (·.prod == "place")).map Tree.kids with
+        | some [.node "pbase" [.leaf x]] => (scopeAt f pos).lookup x.text == some r
+        | _ => false
+    | none => false
+  guard (!rebound)
+  return target
+
 /-- The reference bindings in scope at a position whose referent root the
-code knows: each reference parameter, whose referent is the root `x^`
+code introduces separately: each reference parameter, whose referent is the root `x^`
 [STATE-6], and the binding of each atomic statement whose block holds the
 position, whose referent is the statement's state, a root of its own
 [STATE-3]. -/
@@ -292,6 +323,11 @@ def staticRefs (f : SourceFn) (pos : SPos) : List (String × String) :=
             (b, referentName b)
         else []
       | none => []
+
+/-- Look up the root for a reference in scope. Only local borrows need
+the scan of the function's declarations and assignments. -/
+def referentAt (f : SourceFn) (pos : SPos) (r : String) : Option String :=
+  (staticRefs f pos).lookup r <|> localReferent f r
 
 /-- The binding a root reached through a reference is the referent of: the
 binding `x` of a root `x^` (`referentName`), a reference parameter or an
