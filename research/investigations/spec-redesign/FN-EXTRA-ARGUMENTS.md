@@ -88,6 +88,13 @@ argument. Requests from both binding forwarding paths carried
 diagnostic when a use named either its undeclared entry or a declared
 member alongside that entry.
 
+The [second review baseline on `7a8b3e26a`](https://github.com/Ming-Research/Whitefoot/actions/runs/49828325196/job/153529236335)
+accepted `fn Work<u8>::run` when only `Work<T>` was in scope. It also
+accepted a nested function actual with a mismatching signature. The
+three local qualified uses failed the source record checks. A binding
+missing its interface type argument gave condition 3 at its declaration
+and also condition 9 at the suffixed use of its member.
+
 ## Draft front-end verdicts
 
 The draft adapter compared rule and half-open byte span for rejections.

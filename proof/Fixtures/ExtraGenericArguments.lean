@@ -144,7 +144,8 @@ private def qualifiedApplication (written : TyW) (suffix : List TyW)
   let apps : List Generic := binders.map fun b =>
     { name := "Work", kind := "interface", group := some (here "Work"), binders := [b] }
   let w : TyW := .fnArg ⟨.here, ["Work", "run"]⟩ suffix.length 1 :: written ++ suffix.flatten
-  let caller := { unitDecl "caller" apps 780 [callStmt "take" [w] 800] with rawArgSites := [(0, rawSite)],
+  let caller := { unitDecl "caller" apps 780 [callStmt "take" [w] 800] with
+    rawArgSites := [(0, rawSite)]
     rawQualifierSites := [(0, qualifierSite)] }
   constructed [work, takeDecl, .decl caller, mainWith []]
 
