@@ -152,6 +152,7 @@ theorem formation_lookups (roots : ∀ name, rootSel now act (.refParam name) =
     · exact Store.root?_setRoot_other _ _ he
   | _ => rfl
 
+omit [DecidableEq Ty] in
 theorem lookups_hold {a b : Store} (h : a.root? = b.root?) (l : Loc Ty) :
     locHolds tc val a act l x.places x.base? = locHolds tc val b act l x.places x.base? := by
   have step : selStep tc val a = selStep tc val b := by
@@ -307,13 +308,16 @@ theorem selected (h : l.selectsUnder tc val now act G x) : Selected tc val now a
     | path => trivial
     | cover => exact h.2.2.2
 
+omit [DecidableEq Ty] in
 theorem Selected.cut (h : Selected tc val now act G l x) : Cut tc val now act l.known x :=
   ⟨l, h.resolved, h.holds, rfl, List.prefix_refl _⟩
 
+omit [DecidableEq Ty] in
 theorem Selected.shorten (h : Selected tc val now act G l x) (n : Nat) :
     Cut tc val now act (l.known.take n) x :=
   ⟨l, h.resolved, h.holds, rfl, l.known.steps.drop n, List.take_append_drop _ _⟩
 
+omit [DecidableEq Ty] in
 theorem Selected.exactPath (h : Selected tc val now act G (.path p) x) :
     concretize tc val now act p = some x := by
   have hs := (Bool.and_eq_true_iff.mp h.holds).1
@@ -373,6 +377,7 @@ theorem encloses_step {a : StepR Ty} (hd : a ≠ .deref)
   · exact .inl (descend b hu)
   · cases h; exact hx.2 b rfl
 
+omit [DecidableEq Ty] in
 theorem snoc_bound {a : StepR Ty} (hc : concretize tc val now act p = some x)
     (he : formationStep tc val now x a = some y) (hb : boundsHold tc val now act p = true)
     (hs : shapedAlong tc val now act p = true) :
@@ -503,6 +508,7 @@ theorem Selected.origin (h : Selected tc val now act G (.path p) x) :
   | none => rw [hz, ov_none] at he; contradiction
   | some z => exact ⟨z, rfl, by rwa [hz] at he⟩
 
+omit [DecidableEq Ty] in
 theorem Selected.noDeref (h : Selected tc val now act G (.path p) x) :
     .deref ∉ p.steps := fun ha => h.resolved _ ha rfl
 
@@ -595,11 +601,11 @@ theorem paths (f : Facts tc pr val entry now act)
     (mayPrefixOrSelf tc pr (.path p) (.path q) = false → NoPrefix x y) ∧
     (overlapsLoc tc pr (.path p) (.path q) = false → x.beside y) := by
   have apart (h : (judge tc pr p q != .disjoint) = false) :=
-    f.disjoint hx.cut hy.cut (by simpa using h)
+    f.disjoint hx.cut hy.cut (by simpa [Loc.known] using h)
   have cut (h : (judge tc pr p { q with steps := takeLevels q.steps (levelsOf p.steps) } !=
       .disjoint) = false) : x.beside y :=
     f.disjoint (q := { q with steps := takeLevels q.steps (levelsOf p.steps) }) hx.cut
-      ⟨.path q, hy.resolved, hy.holds, rfl, ov_cut_prefix _ _⟩ (by simpa using h)
+      ⟨.path q, hy.resolved, hy.holds, rfl, ov_cut_prefix _ _⟩ (by simpa [Loc.known] using h)
   refine ⟨?_, ?_, apart⟩
   · intro h
     simp only [mayProperPrefix] at h
@@ -792,7 +798,7 @@ theorem holder (good : Joins.Good (fun _ => True) a) (shared : targetsShared tc 
         cases held with
         | owned => cases ht
         | ref z => cases ht; exact ⟨.one z, rfl, rfl, rfl⟩
-        | range b es => cases ht; exact ⟨.elems b es, rfl, rfl, rfl⟩
+        | range b es => exact ⟨.elems b es, rfl, Option.some.inj ht, rfl⟩
       refine ⟨l, hl, y, hy, (good.holders.paths h hm l hl).1, ?_, ?_⟩
       · rw [ht', he']
         exact hh
@@ -860,7 +866,7 @@ theorem operand (good : Joins.Good (fun _ => True) a) (shared : targetsShared c.
         split at hh
         · rename_i ref
           have eq : r = name := Option.some.inj hh
-          subst name
+          rw [← eq] at hg hz
           have nd : .deref ∉ rest := by simpa [writtenSteps, holderOf, hr, es, ref] using hd
           refine ⟨l.extend rest, ?_, hs.extend nd ?_⟩
           · simp only [resolve, hr, es, hg]
