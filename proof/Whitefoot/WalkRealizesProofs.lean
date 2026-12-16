@@ -7,8 +7,8 @@ import Whitefoot.ConcurrencyProof.MemberRestrict
 # What a true walk proves of the realization relation
 
 A walk of one code under the empty environment with every order open, whose
-test at each machine includes `checked`, the record of the trace and
-`realizedAt`, gives the step clause of `RealizesProgram` under every
+test at each machine includes `envFree`, the record of the trace and
+`realizedAt` with states on entry `ins` gives as the analysis does, gives the step clause of `RealizesProgram` under every
 environment (`stepClause_of_walk`): `reaches_unordered` opens the orders of
 an execution, `walk_unordered_envFree` carries the walk to every environment
 with every order open, and `walk_reaches` gives the test at the machine. With
@@ -19,6 +19,8 @@ a test at each end that its trace has no race by `racesE`, a derivation that
 answers nothing and the named constants held at the start, it gives
 `RunPremises` at every machine an execution reaches (`runPremises_of_walk`),
 the race freedom as `firstCaseSafe` has it.
+`nodeAtIns_eq` and `stepRealizes_eq_at` carry the test, which reads the
+states from `ins`, to `stepRealizes`.
 
 Nothing here formalizes a sentence of the specification.
 -/
@@ -29,8 +31,34 @@ variable {C P Ty α : Type} [Code C P] [DecidableEq Ty]
 variable {c : C} {tc : TypeCells Ty} {prog : Program Ty} {pr : Nat → Nat → Query Ty → Bool}
   {nodeOf : P → Option (Nat × Nat)} {v : Valuation}
 
-theorem frameRealizedB_spec {m : Machine P} {st : Strand P} {f : Frame P}
-    (h : frameRealizedB c tc prog pr nodeOf v m st f = true) :
+/-- Where `ins` gives the analysis's states, `nodeAtIns` is `nodeAt?`. -/
+theorem nodeAtIns_eq {ins : Nat → Body Ty → List (Option (AState Ty))}
+    (hins : ∀ fn b, prog[fn]? = some b → ins fn b = (analyzeBody tc (pr fn) b).pass.ins) (fn j : Nat) :
+    nodeAtIns tc prog pr ins fn j = nodeAt? tc prog pr fn j := by
+  unfold nodeAtIns nodeAt?
+  cases hb : prog[fn]? with
+  | none => rfl
+  | some b =>
+    dsimp only
+    rw [hins fn b hb]
+    cases ((analyzeBody tc (pr fn) b).pass.ins[j]?).bind id <;> cases b.nodes[j]? <;> rfl
+
+/-- `stepRealizes` is `stepRealizesAt` of what `nodeAt?` gives. -/
+theorem stepRealizes_eq_at (fn j : Nat) (st : Store) (act : ActId) (before : Nat → Option Store)
+    (res : RowResult P) :
+    stepRealizes tc v prog nodeOf pr fn j st act before res =
+      stepRealizesAt (nodeAt? tc prog pr fn j) v prog nodeOf fn st act before res := by
+  unfold stepRealizes stepRealizesAt
+  cases nodeAt? tc prog pr fn j with
+  | none => rfl
+  | some x =>
+    obtain ⟨c', st0, node⟩ := x
+    cases res <;> rfl
+
+theorem frameRealizedB_spec {ins : Nat → Body Ty → List (Option (AState Ty))}
+    (hins : ∀ fn b, prog[fn]? = some b → ins fn b = (analyzeBody tc (pr fn) b).pass.ins)
+    {m : Machine P} {st : Strand P} {f : Frame P}
+    (h : frameRealizedB c tc prog pr nodeOf v ins m st f = true) :
     ∃ fn j, nodeOf f.point = some (fn, j) ∧
       stepRealizes tc v prog nodeOf pr fn j m.store f.act (rowStoreBefore c m st f)
         (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true ∧
@@ -39,13 +67,17 @@ theorem frameRealizedB_spec {m : Machine P} {st : Strand P} {f : Frame P}
   split at h
   · rename_i fn j hn
     simp only [Bool.and_eq_true] at h
-    exact ⟨fn, j, hn, h.1, h.2⟩
+    refine ⟨fn, j, hn, ?_, h.2⟩
+    rw [stepRealizes_eq_at, ← nodeAtIns_eq hins]
+    exact h.1
   · simp at h
 
 /-- A machine that passes `realizedAt` realizes the node of each of its
 running frames. -/
-theorem realizedAt_running {env : Env} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
-    (h : realizedAt c tc prog pr nodeOf v m = true) (hrun : RunningFrame c env m s st f) :
+theorem realizedAt_running {ins : Nat → Body Ty → List (Option (AState Ty))}
+    (hins : ∀ fn b, prog[fn]? = some b → ins fn b = (analyzeBody tc (pr fn) b).pass.ins)
+    {env : Env} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
+    (h : realizedAt c tc prog pr nodeOf v ins m = true) (hrun : RunningFrame c env m s st f) :
     ∃ fn j, nodeOf f.point = some (fn, j) ∧
       stepRealizes tc v prog nodeOf pr fn j m.store f.act (rowStoreBefore c m st f)
         (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true ∧
@@ -55,31 +87,41 @@ theorem realizedAt_running {env : Env} {m : Machine P} {s : StrandId} {st : Stra
   have hmem : st ∈ m.strands := List.mem_of_find?_eq_some hf
   unfold realizedAt at h
   rw [hend] at h
-  have hall : m.strands.all (strandRealizedB c tc prog pr nodeOf v m) = true := by simpa using h
-  have hs : strandRealizedB c tc prog pr nodeOf v m st = true := List.all_eq_true.mp hall st hmem
+  have hall : m.strands.all (strandRealizedB c tc prog pr nodeOf v ins m) = true := by simpa using h
+  have hs : strandRealizedB c tc prog pr nodeOf v ins m st = true := List.all_eq_true.mp hall st hmem
   unfold strandRealizedB at hs
   rw [hpend, hmode, hframes] at hs
-  exact frameRealizedB_spec (f := f) hs
+  exact frameRealizedB_spec hins (f := f) hs
 
-/-- A true walk whose test at each machine includes `checked`, the record of
+/-- A true walk whose test at each machine includes `envFree`, the record
+of the trace and `realizedAt` is true under every environment with every
+order open (`walk_unordered_envFree`). -/
+theorem walk_every_of_envFree {node : Machine P → Bool} {carry : α → Machine P → α}
+    {leaf : α → Machine P → Bool} {n : Nat} {a : α} {ins : Nat → Body Ty → List (Option (AState Ty))}
+    (hw : walk c ({} : Env).unordered node carry leaf n a (Machine.start c) = true)
+    (hnode : ∀ x, node x = true →
+      envFree c x = true ∧ x.record = true ∧ realizedAt c tc prog pr nodeOf v ins x = true)
+    (env : Env) : walk c env.unordered node carry leaf n a (Machine.start c) = true := by
+  rw [walk_unordered_envFree (env₂ := ({} : Env)) fun x hx => (hnode x hx).1]
+  exact hw
+
+/-- A true walk whose test at each machine includes `envFree`, the record of
 the trace and `realizedAt` gives the step clause of `RealizesProgram` under
 every environment. -/
 theorem stepClause_of_walk {node : Machine P → Bool} {carry : α → Machine P → α}
-    {leaf : α → Machine P → Bool} {n : Nat} {a : α}
+    {leaf : α → Machine P → Bool} {n : Nat} {a : α} {ins : Nat → Body Ty → List (Option (AState Ty))}
+    (hins : ∀ fn b, prog[fn]? = some b → ins fn b = (analyzeBody tc (pr fn) b).pass.ins)
     (hw : walk c ({} : Env).unordered node carry leaf n a (Machine.start c) = true)
     (hnode : ∀ x, node x = true →
-      checked c x = true ∧ x.record = true ∧ realizedAt c tc prog pr nodeOf v x = true)
+      envFree c x = true ∧ x.record = true ∧ realizedAt c tc prog pr nodeOf v ins x = true)
     (env : Env) {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
     (hrun : RunningFrame c env m s st f) :
     ∃ fn j, nodeOf f.point = some (fn, j) ∧
       stepRealizes tc v prog nodeOf pr fn j m.store f.act (rowStoreBefore c m st f)
         (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true ∧
       joinsTakeUnboundStarts m f (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true := by
-  have he : walk c env.unordered node carry leaf n a (Machine.start c) = true := by
-    rw [walk_unordered_envFree (env₂ := ({} : Env)) fun x hx => (checked_parts x (hnode x hx).1).1]
-    exact hw
-  have hx := hnode m (walk_reaches he (reaches_unordered hrun.1))
-  exact realizedAt_running hx.2.2 hrun
+  have hx := hnode m (walk_reaches (walk_every_of_envFree hw hnode env) (reaches_unordered hrun.1))
+  exact realizedAt_running hins hx.2.2 hrun
 
 /-- What `noReboundHolders` gives at one node: a reference variable the
 analysis holds valid on entry to it is not one its loop may rebind. -/
@@ -122,16 +164,17 @@ theorem realizes_of_walk {node : Machine P → Bool} {carry : α → Machine P �
     {leaf : α → Machine P → Bool} {n : Nat} {a : α}
     (hstatic : staticPremises tc pr prog = true) (hentry : nodeOf (Code.entry c) = some (0, 0))
     (hcreate : ∀ env, CreationsWalkTheirType c env tc prog nodeOf) (hcells : LawfulCells tc)
-    (hcap : noReboundHolders tc pr prog = true)
+    (hcap : noReboundHolders tc pr prog = true) {ins : Nat → Body Ty → List (Option (AState Ty))}
+    (hins : ∀ fn b, prog[fn]? = some b → ins fn b = (analyzeBody tc (pr fn) b).pass.ins)
     (hw : walk c ({} : Env).unordered node carry leaf n a (Machine.start c) = true)
     (hnode : ∀ x, node x = true →
-      checked c x = true ∧ x.record = true ∧ realizedAt c tc prog pr nodeOf v x = true)
+      envFree c x = true ∧ x.record = true ∧ realizedAt c tc prog pr nodeOf v ins x = true)
     (env : Env) : RealizesProgram c env tc pr prog nodeOf (fun _ _ => v) := by
   unfold staticPremises at hstatic
   simp only [Bool.and_eq_true] at hstatic
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩ := hstatic
   exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, hentry, h11,
-    fun _ _ _ _ hrun => stepClause_of_walk hw hnode env hrun, hcreate env, capturesKept_const hcap, hcells⟩
+    fun _ _ _ _ hrun => stepClause_of_walk hins hw hnode env hrun, hcreate env, capturesKept_const hcap, hcells⟩
 
 /-- With a test at each end of the walk that the trace has no race by
 `racesE`, a derivation that answers nothing and the named constants held at
@@ -139,28 +182,26 @@ the start, every machine an execution reaches meets `RunPremises`. -/
 theorem runPremises_of_walk {node : Machine P → Bool} {carry : α → Machine P → α}
     {leaf : α → Machine P → Bool} {n : Nat} {a : α}
     (hreal : ∀ env, RealizesProgram c env tc pr prog nodeOf (fun _ _ => v))
+    {ins : Nat → Body Ty → List (Option (AState Ty))}
     (hw : walk c ({} : Env).unordered node carry leaf n a (Machine.start c) = true)
     (hnode : ∀ x, node x = true →
-      checked c x = true ∧ x.record = true ∧ realizedAt c tc prog pr nodeOf v x = true)
+      envFree c x = true ∧ x.record = true ∧ realizedAt c tc prog pr nodeOf v ins x = true)
     (hleaf : ∀ b x, leaf b x = true → racesE x.trace.toList = false)
     (hpr : ∀ fn j q, pr fn j q = false)
     (hconst : constantsHeld tc prog (Machine.start c).store = true)
     (env : Env) (m : Machine P) (hr : Reaches c env (Machine.start c) m) :
     RunPremises c env tc pr prog nodeOf (fun _ _ => v) m := by
   have hr' := reaches_unordered hr
-  obtain ⟨_, hleafAll, hends⟩ := walk_safe hw (fun x hx => checked_parts x (hnode x hx).1) env
-  have he : walk c env.unordered node carry leaf n a (Machine.start c) = true := by
-    rw [walk_unordered_envFree (env₂ := ({} : Env)) fun x hx => (checked_parts x (hnode x hx).1).1]
-    exact hw
+  have he := walk_every_of_envFree hw hnode env
   refine ⟨hreal env, ?_, hr, (hnode m (walk_reaches he hr')).2.1, ?_, hconst⟩
   · intro _ _ _ _ fn j _ _ q hq
     rw [hpr fn j q] at hq
     cases hq
   · intro hrace
-    obtain ⟨n', hmn, hfn⟩ := hends m hr'
+    obtain ⟨n', hmn, hfn⟩ := walk_ends he hr'
     obtain ⟨u, hu⟩ := reaches_iff_path.mp hr'
     obtain ⟨w, hv⟩ := reaches_iff_path.mp hmn
-    have hl := hleafAll (u ++ w) n' (Confluence.Path.append hu hv) hfn
+    have hl := walk_final he (Confluence.Path.append hu hv) hfn
     have hclean := hleaf _ _ hl
     have hn : Race n'.trace := race_of_prefix hrace (prefix_of_reaches hr' hmn)
     have := racesE_of_races hn

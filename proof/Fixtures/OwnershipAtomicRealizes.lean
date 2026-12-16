@@ -1,14 +1,42 @@
-import Fixtures.OwnershipAtomic
+import Fixtures.OwnershipAtomicRealizesWalk
 import Fixtures.BoundContextSchedules
-import Whitefoot.WalkRealizes
+import Fixtures.LoweringWalks
+import Whitefoot.WalkRealizesProofs
+import Whitefoot.OwnProofs.WalkOrder
 
 /-!
 # The first case's transcription realizes its program (#1224)
 
-The fixtures' type property table is lawful (`cells_lawful`): every
-subscript cell is injective below the capacity, a ring's slot `(h + i) mod c`
-included, a slot within capacity stays within it, no row is a run of
-segments, and no primitive type is a handle.
+`firstAtomic`, the first case `tests/programs/bound_context_block_end.wf`
+transcribed by hand into chapter 7's bodies and lowered by the fixtures'
+lowering (`OwnershipAtomic.lean`), realizes its program under every
+environment (`firstAtomic_realizes`), with the valuation that gives each
+symbol its own number, the program naming none a loop rebinds:
+
+- the program's decidable premises, the agreement of the states the rows
+  read with the analysis, and the absence of a valid reference variable a
+  loop may rebind are kernel checks (`firstAtomic_static`,
+  `firstAtomic_insAgree`, `firstAtomic_rebound`);
+- the fixtures' type property table is lawful (`cells_lawful`): every
+  subscript cell is injective below the capacity, a ring's slot
+  `(h + i) mod c` included, a slot within capacity stays within it, no row is
+  a run of segments, and no primitive type is a handle;
+- the lowering's creations carry their types' walks
+  (`lowering_creationsWalkTheirType`);
+- the kernel's walk of every interleaving (`firstAtomic_walk`) gives the step
+  clause (`realizes_of_walk`, `WalkRealizesProofs.lean`).
+
+Every machine an execution reaches then meets the premises of the
+statements about runs (`firstAtomic_premises`), its trace free of races by
+the walk's test at each end, and part L4's proved `ReleaseWalkOrder` holds of
+the first case (`firstAtomic_releaseWalkOrder`): every object's walk is the
+derived walk of a type, and every release a scope exit makes applies the
+derived walk of the type its node's release names.
+
+Two controls show the walk's test at each machine is what refuses a lowering
+whose step does not realize its node: a lowering whose root writes 3 where
+the transcription writes 1 walks true without the realization and false with
+it.
 -/
 
 namespace OwnFixture
@@ -99,6 +127,114 @@ theorem cells_lawful : LawfulCells cells := by
   · intro t ht
     exact row_primitive_handle t ht
 
-#standard_axioms_only OwnFixture.cells_lawful
+/-- The states a lowering's rows read are the analysis's wherever its list
+agrees with the analysis (`Lowered.insAgree`). -/
+theorem insOf_eq (L : Lowered) (h : L.insAgree = true) :
+    ∀ fn b, L.prog[fn]? = some b → L.insOf fn b = (analyzeBody cells (L.pr fn) b).pass.ins := by
+  intro fn b hb
+  unfold Lowered.insOf
+  cases hf : L.ins.find? (·.1 == fn) with
+  | none => rfl
+  | some p =>
+    obtain ⟨fn', t⟩ := p
+    have hmem := List.mem_of_find?_eq_some hf
+    have hfn : fn' = fn := by simpa using List.find?_some hf
+    subst hfn
+    have hag := List.all_eq_true.mp h (fn', t) hmem
+    simp only [hb] at hag
+    simpa using hag
+
+/-- The program's decidable premises. -/
+theorem firstAtomic_static : staticPremises cells firstAtomic.pr firstAtomic.prog = true := by
+  decide +kernel
+
+/-- The states on entry the rows read are the analysis's. -/
+theorem firstAtomic_insAgree : firstAtomic.insAgree = true := by
+  decide +kernel
+
+/-- No valid reference variable is one a loop may rebind. -/
+theorem firstAtomic_rebound : noReboundHolders cells firstAtomic.pr firstAtomic.prog = true := by
+  decide +kernel
+
+/-- The program declares no named constant, so the start holds them all. -/
+theorem firstAtomic_consts :
+    constantsHeld cells firstAtomic.prog (Machine.start firstAtomic : Machine Pt).store = true := by
+  decide +kernel
+
+/-- The test at each machine of the walk gives `envFree`, the record of the
+trace and `realizedAt`. -/
+theorem realizedTest_parts (L : Lowered) (m : Machine Pt) (h : realizedTest L m = true) :
+    envFree L m = true ∧ m.record = true ∧
+      realizedAt L cells L.prog L.pr (fun p => some p) Sym.own L.insOf m = true := by
+  simp only [realizedTest, Bool.and_eq_true] at h
+  exact ⟨h.1.1, h.1.2, h.2⟩
+
+/-- The first case's transcription, lowered, realizes its program under
+every environment. -/
+theorem firstAtomic_realizes (env : Env) :
+    RealizesProgram firstAtomic env cells firstAtomic.pr firstAtomic.prog (fun p => some p)
+      (fun _ _ => Sym.own) :=
+  realizes_of_walk firstAtomic_static rfl (lowering_creationsWalkTheirType firstAtomic rfl) cells_lawful
+    firstAtomic_rebound (insOf_eq firstAtomic firstAtomic_insAgree) firstAtomic_walk
+    (realizedTest_parts firstAtomic) env
+
+/-- Every machine an execution of the first case reaches meets the premises
+of the statements about runs. -/
+theorem firstAtomic_premises (env : Env) (m : Machine Pt)
+    (hr : Reaches firstAtomic env (Machine.start firstAtomic) m) :
+    RunPremises firstAtomic env cells firstAtomic.pr firstAtomic.prog (fun p => some p)
+      (fun _ _ => Sym.own) m :=
+  runPremises_of_walk firstAtomic_realizes firstAtomic_walk (realizedTest_parts firstAtomic)
+    (fun _ x h => by simpa [raceFreeEnd] using h) (fun _ _ _ => rfl) firstAtomic_consts env m hr
+
+/-- The first case's run, as the statements of part L4 take it. -/
+def firstRealized (env : Env) : Realized Lowered Pt T :=
+  ⟨firstAtomic, env, cells, firstAtomic.pr, firstAtomic.prog, fun p => some p, fun _ _ => Sym.own⟩
+
+/-- `ReleaseWalkOrder` of the first case: at every machine an execution
+reaches, under every environment, every object's walk is the derived walk of
+a type, and every release a scope exit makes applies the derived walk of the
+type its node's release names to the value it releases. -/
+theorem firstAtomic_releaseWalkOrder (env : Env) (m : Machine Pt)
+    (hr : Reaches firstAtomic env (Machine.start firstAtomic) m) :
+    (∀ o w, (o, w) ∈ m.walks → ∃ t, w = releaseWalk cells t) ∧
+    ∀ (st : Strand Pt) (f : Frame Pt) (fn j : Nat), (firstRealized env).runs m st f fn j →
+      ∀ (store : Store) (evs : List RowEvent) (ends : List Root) (rel : List (Place × (Owned → List ObjId)))
+      (n : Pt), (firstRealized env).result m st f = .ok store evs (.scopeExit ends rel n) →
+        ∀ (b : Body T) (node : Node T) (a : AState T), firstAtomic.prog[fn]? = some b →
+          b.nodes[j]? = some node → (firstRealized env).stateAt fn j = some a →
+          ∀ (k : Nat) (q : Place) (w : Owned → List ObjId), rel[k]? = some (q, w) →
+            ∃ l t, (nodeReleases (ctxAt cells (firstAtomic.pr fn) b j) a node.evs).1[k]? = some (l, t) ∧
+              ∀ v, store.get? q = some (.owned v) → w v = releaseWalk cells t v :=
+  releaseWalkOrder Lowered Pt T (firstRealized env) m (firstAtomic_premises env m hr)
+
+/-! ## Controls -/
+
+/-- The transcription with the root's write of the shared state, at node 6
+of `main`, writing 3 where the node writes 1. -/
+def wrongValue : Lowered :=
+  { firstAtomic with
+    patch := [((0, 6), patchRow (fun _ v => match v with
+      | .owned (.int 64 false 1) => .owned (u 3)
+      | v => v) id)] }
+
+-- Without the realization, the walk of the patched lowering is true: its
+-- executions read no environment, record their traces and end with no race.
+#guard walk wrongValue ({} : Env).unordered (fun m => envFree wrongValue m && m.record) (fun _ _ => ())
+  raceFreeEnd 34 () (Machine.start wrongValue)
+
+-- With it, the walk is false: the test refuses the step that writes 3.
+#guard !walk wrongValue ({} : Env).unordered (realizedTest wrongValue) (fun _ _ => ()) raceFreeEnd 34 ()
+  (Machine.start wrongValue)
+
+-- The bound is exact: with one step fewer, the walk of `firstAtomic` is false.
+#guard !walk firstAtomic ({} : Env).unordered (realizedTest firstAtomic) (fun _ _ => ()) raceFreeEnd 33 ()
+  (Machine.start firstAtomic)
+
+#standard_axioms_only OwnFixture.cells_lawful OwnFixture.insOf_eq OwnFixture.firstAtomic_static
+  OwnFixture.firstAtomic_insAgree OwnFixture.firstAtomic_rebound OwnFixture.firstAtomic_consts
+  OwnFixture.firstAtomic_walk OwnFixture.firstAtomic_realizes OwnFixture.firstAtomic_premises
+  OwnFixture.firstAtomic_releaseWalkOrder Kernel.realizes_of_walk Kernel.runPremises_of_walk
+  Kernel.capturesKept_const Kernel.stepClause_of_walk Kernel.nodeAtIns_eq Kernel.stepRealizes_eq_at
 
 end OwnFixture

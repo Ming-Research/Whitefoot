@@ -31,6 +31,16 @@ namespace OwnFixture
 
 open Kernel
 
+deriving instance Lean.ToExpr for SRoot
+deriving instance Lean.ToExpr for WinPart
+deriving instance Lean.ToExpr for StepTag
+deriving instance Lean.ToExpr for Sym
+deriving instance Lean.ToExpr for StepR
+deriving instance Lean.ToExpr for RPlace
+deriving instance Lean.ToExpr for Loc
+deriving instance Lean.ToExpr for Holder
+deriving instance Lean.ToExpr for AState
+
 /-- The fixtures' types, named. -/
 abbrev T := String
 
@@ -231,6 +241,12 @@ structure Lowered where
   second name in the function the first names, over the values its guard's
   places hold, in order; a statement listed nowhere tests `true`. -/
   guards : List ((Nat × String) × (List Held → Bool)) := []
+  /-- The states on entry to the nodes of a function the analysis gives
+  (`analyzeBody`), as a literal the rows read for the function the first
+  names, so that the kernel, which follows every interleaving of a code
+  (`walk`), does not analyze its body again at each step; a function listed
+  nowhere is analyzed. `Lowered.insAgree` checks the list. -/
+  ins : List (Nat × List (Option (AState T))) := []
   consts_static : consts.all (fun x => !x.2.releaseWork) = true := by decide
   consts_names : (consts.map (·.1)).Nodup := by decide
 
@@ -533,12 +549,27 @@ def evsRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (node
   | k, st, [e] => lastRow L c b fn act node st rel ends k e
   | k, st, e :: es => evRow c b act st k e (evsRow L c b fn act node rel ends (k + 1) (evStep c st e).1 es)
 
+/-- The states on entry to the nodes of function `fn`, whose body is `b`:
+those `ins` lists for it, or the analysis's. -/
+def Lowered.insOf (L : Lowered) (fn : Nat) (b : Body T) : List (Option (AState T)) :=
+  match L.ins.find? (·.1 == fn) with
+  | some (_, t) => t
+  | none => (analyzeBody cells (L.pr fn) b).pass.ins
+
+/-- Whether each function `ins` lists has a body, whose analysis gives the
+states listed. -/
+def Lowered.insAgree (L : Lowered) : Bool :=
+  L.ins.all fun (fn, t) =>
+    match L.prog[fn]? with
+    | some b => decide (t = (analyzeBody cells (L.pr fn) b).pass.ins)
+    | none => false
+
 /-- The row of node `j` of function `fn` for an activation. -/
 def nodeRow (L : Lowered) (fn j : Nat) (act : ActId) : Row Pt :=
   match L.prog[fn]? with
   | none => .outside "no function"
   | some b =>
-    match ((analyzeBody cells (L.pr fn) b).pass.ins[j]?).bind id, b.nodes[j]? with
+    match ((L.insOf fn b)[j]?).bind id, b.nodes[j]? with
     | some st0, some node =>
       let c := ctxAt cells (L.pr fn) b j
       let (rels, ends) := nodeReleases c st0 node.evs
