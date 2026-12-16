@@ -1,5 +1,6 @@
 import Whitefoot.Declarations
 import Whitefoot.Judgments
+import Whitefoot.Ops
 
 /-!
 # Typing and assignment (part L3)
@@ -471,10 +472,35 @@ def isTypeSpelling (s : String) : Bool :=
   | some c => c.isUpper
   | none => false
 
+/-- A member selects the nominal domain. A bare name must denote
+a constructor, including the variant named by a record alias. -/
+def typeCalleeUse (q : Modules.Path) (pt : Point) (member : Option String) (site : Site) : NameUse :=
+  { path := q, point := pt, site, role := "construction type name",
+    domain := if member.isSome then .nominal else .constructor,
+    admits := if member.isSome then [.nominalType, .interface] else [.structCtor, .enumVariant] }
+
+def typeCallee (sc : NameScope) (pt : Point) (q : Modules.Path) (member : Option String) (s : Site) :
+    Except Miss (Option CalleeIs) :=
+  match lookup sc (typeCalleeUse q pt member s) with
+  | .error miss => .error miss
+  | .ok x => .ok (match member, x with
+    | some v, .target (.decl r d) _ =>
+      if d.kind == .interface then some (.member r d v)
+      else some (.construct (DeclId.ofRef r) (some v))
+    | some v, .target (.prelude n _) _ => some (.construct (.prelude n) (some v))
+    | none, .target (.decl r _) _ => some (.construct (DeclId.ofRef r) none)
+    | none, .target (.variant r _ v) .enumVariant => some (.construct (DeclId.ofRef r) (some v))
+    | none, .target (.prelude n _) .enumVariant =>
+      match Prelude.variantOwner n with
+      | some (e, _) => some (.construct e (some n))
+      | none => none
+    | none, .target (.prelude n _) _ => some (.construct (.prelude n) none)
+    | _, _ => none)
+
 -- spec TYPE-5 051cdbd47013c85e
 -- spec FN-5 3f4f3fbd4e578e43
 /-- What a call's callee names: a callee whose name is a type's resolves in
-the constructor domain to a struct or a prelude variant, which makes the
+the constructor domain to a struct or a variant, which makes the
 call a construction; one with a member resolves in the nominal-type domain
 to an enum, whose variant it constructs, or to an interface, whose member it
 calls; any other in the lexical domain's callables to a function, a
@@ -482,59 +508,35 @@ function parameter or an operation family. A failed callee lookup is
 OP-7's; a failed construction type name TYPE-6's. -/
 def resolveCallee (cx : TCtx) (pt : Point) (c : CallW) : TM (Option CalleeIs) := do
   let name := (c.callee.comps.getLast?).getD ""
-  match c.member with
-  | some v =>
-    let use : NameUse := { path := c.callee, domain := .nominal, admits := [.nominalType, .interface],
-                           role := "construction type name", point := pt, site := c.site }
-    match lookup cx.sc use with
-    | .ok (.target (.decl r d) _) =>
-      if d.kind == .interface then pure (some (.member r d v))
-      else pure (some (.construct (DeclId.ofRef r) (some v)))
-    | .ok (.target (.prelude n _) _) => pure (some (.construct (.prelude n) (some v)))
-    | .ok _ => pure none
+  if c.member.isSome || isTypeSpelling name then
+    match typeCallee cx.sc pt c.callee c.member c.site with
+    | .ok found => pure found
     | .error miss =>
-      match missRejection use miss with
+      match missRejection (typeCalleeUse c.callee pt c.member c.site) miss with
       | some r => emit .resolution r
       | none => pure ()
       pure none
-  | none =>
-    if isTypeSpelling name then
-      let use : NameUse := { path := c.callee, domain := .constructor, admits := [.structCtor, .enumVariant],
-                             role := "construction type name", point := pt, site := c.site }
-      match lookup cx.sc use with
-      | .ok (.target (.decl r _) _) => pure (some (.construct (DeclId.ofRef r) none))
-      | .ok (.target (.prelude n _) .enumVariant) =>
-        match Prelude.variantOwner n with
-        | some (e, _) => pure (some (.construct e (some n)))
-        | none => pure none
-      | .ok (.target (.prelude n _) _) => pure (some (.construct (.prelude n) none))
-      | .ok _ => pure none
-      | .error miss =>
+  else
+    let use : NameUse := { path := c.callee, domain := .lexical, admits := [.function, .fnParam],
+                           role := "callee name", rule := "OP-7", point := pt, site := c.site }
+    match lookup cx.sc use with
+    | .ok (.local l) =>
+      match cx.sc.d.header.generics.find? (·.name == l.name) with
+      | some g => pure (some (.formal g))
+      | none => pure none
+    | .ok (.target (.decl r d) _) =>
+      match declSource cx.sc.p r d with
+      | some (m, f) => pure (some (.source m f d))
+      | none => pure none
+    | .ok (.target (.prelude n _) _) => pure (some (.prelude n))
+    | .ok _ => pure none
+    | .error miss =>
+      if c.callee.single?.isSome && cx.sc.l3.opNames.contains name then pure (some (.op name))
+      else
         match missRejection use miss with
-        | some r => emit .resolution r
+        | some r => emit .resolution { r with payload := ["no family"] ++ r.payload }
         | none => pure ()
         pure none
-    else
-      let use : NameUse := { path := c.callee, domain := .lexical, admits := [.function, .fnParam],
-                             role := "callee name", rule := "OP-7", point := pt, site := c.site }
-      match lookup cx.sc use with
-      | .ok (.local l) =>
-        match cx.sc.d.header.generics.find? (·.name == l.name) with
-        | some g => pure (some (.formal g))
-        | none => pure none
-      | .ok (.target (.decl r d) _) =>
-        match declSource cx.sc.p r d with
-        | some (m, f) => pure (some (.source m f d))
-        | none => pure none
-      | .ok (.target (.prelude n _) _) => pure (some (.prelude n))
-      | .ok _ => pure none
-      | .error miss =>
-        if c.callee.single?.isSome && cx.sc.l3.opNames.contains name then pure (some (.op name))
-        else
-          match missRejection use miss with
-          | some r => emit .resolution { r with payload := ["no family"] ++ r.payload }
-          | none => pure ()
-          pure none
 
 /-- A callee's signature read at the call: its parameters' and results'
 modes and types with the written type and const arguments put for its
@@ -582,7 +584,7 @@ def boundFaults (cx : TCtx) (site : Site) (ps : List XParam) (xs : List XArg) : 
 /-- Whether a written instantiation's arguments agree with its callee's
 parameters in count and kind, both expanded by FN-3 [FN-2 condition 1]. -/
 def kindsAgree (ps : List XParam) (xs : List XArg) : Bool :=
-  ps.map XParam.kind == xs.map XArg.kind
+  ps.map L3.kindOf == xs.map XArg.kindOf
 
 -- spec TYPE-5 edc8cc64fa5212e7
 /-- A source callee's signature at a call: its boundary as its declaration
@@ -624,13 +626,24 @@ def checkArgs (cx : TCtx) (pt : Point) (formals : List (String × MT)) (row : Li
         | none => pure ()
     | _, _ => pure ()
 
+/-- TYPE-5 compares the sequence before the nominal projection erases
+function arguments and separates types from constants. -/
+def constructionFault (c : CallW) (id : DeclId) (expected : List L3.Kind)
+    (args : List XArg) : Option Rejection :=
+  let actual := args.map XArg.kindOf
+  if !c.targs.isEmpty then
+    some (condRej "TYPE-5" 6 c.site [id.text, s!"{c.bare.length} arguments after the name",
+      s!"{c.targs.length} after `::`"])
+  else if expected == actual then none
+  else some (condRej "TYPE-5" 6 c.site [id.text, s!"{expected.map L3.Kind.text}", s!"{actual.map L3.Kind.text}"])
+
 -- spec TYPE-2 3f5120d2fb252669
 -- spec TYPE-2 2ee863499b1c0204
 -- spec TYPE-2 97f0046ec72df990
 -- spec TYPE-5 e891e5e6861db0ce
 /-- A construction: its nominal's arguments written directly after the
-nominal's name, present where the nominal is generic and as many as its
-parameters, a prelude variant written alone; an opaque struct is never
+nominal's name, matching its expanded parameters in count and kind, a
+prelude variant written alone; an opaque struct is never
 constructed by a program, a value of it being formed only by what the build
 supplies; and each field value of its field's declared type. -/
 def constructionTy (cx : TCtx) (pt : Point) (c : CallW) (id : DeclId) (variant : Option String) :
@@ -642,11 +655,13 @@ def constructionTy (cx : TCtx) (pt : Point) (c : CallW) (id : DeclId) (variant :
       emit .semantic (condRej "TYPE-2" 1 c.site [id.text])
       pure none
     else
-      let some (ts, cs) ← writtenCallArgs cx pt c.site c.bare | return none
-      if !c.targs.isEmpty || ts.length != decl.tparams.length || cs.length != decl.cparams then
-        emit .semantic (condRej "TYPE-5" 6 c.site [id.text, s!"{c.bare.length} arguments after the name",
-          s!"{c.targs.length} after `::`"])
+      let some args ← expandedArgs cx pt c.site c.bare | return none
+      let some ks := L3.nominalHeader cx.sc id | return none
+      if let some r := constructionFault c id ks args then
+        emit .semantic r
         return none
+      let ts := XArg.types args
+      let cs := XArg.consts args
       let t : Ty := .named id ts cs
       let fields : List Field := match variant with
         | some v => ((decl.variants.find? fun (x : Variant) => x.name == v).map fun (x : Variant) => x.fields).getD []
@@ -715,6 +730,43 @@ def formalSig (cx : TCtx) (g : Generic) : CallSig :=
       row := s.row }
   | none => { params := [], results := [] }
 
+/-- Render the original argument before expansion. In the reverse walk
+the stack holds the already rendered children in source order. -/
+def argumentSpelling (w : TyW) : String :=
+  let applyArgs (name sep : String) (k : Nat) (xs : List String) :=
+    if k == 0 then name :: xs
+    else (name ++ sep ++ "<" ++ ", ".intercalate (xs.take k) ++ ">") :: xs.drop k
+  let parts := w.foldr (fun tok (xs : List String) => match tok with
+    | .prim t => t :: xs
+    | .const c => c.spelling :: xs
+    | .name q k => applyArgs q.text "" k xs
+    | .fnArg q k => applyArgs ("fn " ++ q.text) "::" k xs
+    | .run => ("[" ++ xs.headD "" ++ "]") :: xs.drop 1) []
+  " ".intercalate parts
+
+/-- The application head has its own span when the record supplies it.
+A member's qualifier selects an introduction and belongs to the callee. -/
+def boundArgumentFault (d : DeclView) (pt : Point) (c : CallW) : Rejection :=
+  let root := appRoot pt c.site (WTok.fnArg c.callee) c.targs
+  let fallback := c.calleeSite.getD c.site
+  let site := match d.constRoots.findIdx? (· == root) with
+    | some i => (d.sitesAt i 0 fallback).argument
+    | none => fallback
+  let qualifier := if c.bare.isEmpty then "" else "<" ++ ", ".intercalate (c.bare.map argumentSpelling) ++ ">"
+  let name := c.callee.text ++ qualifier ++ ((c.member.map ("::" ++ ·)).getD "")
+  condRej "FN-5" 3 site (name :: c.targs.map argumentSpelling)
+
+/-- The supplier sees a type list only after complete expansion and
+agreement with the family's written arity. -/
+def operationTypes (name : String) (xs : List XArg) : Option (List Ty) := do
+  let ts ← xs.mapM fun
+    | .ty t => some t
+    | _ => none
+  match OpFamily.ofSpelling? name with
+  | some (.op op) => if ts.length == op.arity.2 then some ts else none
+  | some (.win _) => if ts.isEmpty then some [] else none
+  | none => some ts
+
 -- spec FN-2 6a11fddbc068b93a
 -- spec TYPE-5 60482e857a13aa07
 /-- A call's results: a construction's one value; a source function's
@@ -734,19 +786,30 @@ def callTy (cx : TCtx) (pt : Point) (c : CallW) : TM (Option (List MT) × Bool) 
       match ← atomTy cx pt a with
       | some (.owned t) => tys := tys ++ [t]
       | _ => pure ()
-    let targs := c.targs.filterMap fun t => (elabTy cx.sc pt c.site t).toOption
+    let some xs ← expandedArgs cx pt c.site c.targs | return (none, false)
+    let some targs := operationTypes name xs | do
+      emit .semantic (plainRej "OP-7" c.site ["node", reprStr (Payload.resolution name .writtenArg)])
+      return (none, false)
     pure (((cx.sc.l3.opResult name targs tys).map fun t => [MT.owned t]), false)
   | some (.member r iface name) =>
+    if !c.targs.isEmpty then emit .semantic (boundArgumentFault cx.sc.d pt c)
     match ← memberCall cx pt c r iface name with
     | some s =>
       checkArgs cx pt s.params s.row c.args
       pure (some s.results, false)
     | none => pure (none, false)
   | some (.formal g) =>
+    if !c.targs.isEmpty then emit .semantic (boundArgumentFault cx.sc.d pt c)
     let s := formalSig cx g
     checkArgs cx pt s.params s.row c.args
     pure (some s.results, false)
   | some (.prelude n) =>
+    if cx.sc.l3.exchange n && !c.targs.isEmpty then
+      emit .semantic {
+        rule := "OP-10", site := c.site,
+        payload := n :: (c.targs.map argumentSpelling ++ ["no written arguments"]),
+        repair := some "remove the written generic arguments" }
+      return (none, false)
     match cx.sc.l3.prelSig n with
     | some sig =>
       let psc := NameScope.of cx.sc.pr cx.sc.l3 cx.sc.p cx.sc.m cx.sc.f { kind := .func, name := n, header := sig, site := c.site }

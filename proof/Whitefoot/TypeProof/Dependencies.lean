@@ -62,7 +62,7 @@ def ItemAt (sc : NameScope) (pt : Point) (s : Site) (w : Modules.TyW) (a : Argum
   ∃ xs, Expands sc pt s [referentBody sc pt s w] xs ∧ a ∈ xs
 
 def WrittenItem (sc : NameScope) (pt : Point) (s : Site) (w : Modules.TyW) : Prop :=
-  (pt, w, s) ∈ rawItems sc.d ∨
+  (pt, w, s) ∈ expansionItems sc.d ∨
     (pt = none ∧ ∃ entry ∈ sc.d.entries, s = entry.site ∧ w = entryItem entry)
 
 /-- Read a member in its interface and rename the interface parameters

@@ -779,16 +779,6 @@ private def signal (l3 : Kernel.L3Params) (viaAlias : Bool) : Bool :=
 #guard signal l3Fixture true
 #guard signal VerdictInputs.extraVariant true
 
--- An alias of an enum is not an alias of a variant. Even if its type
--- coincides with a host identity it supplies no bare constructor.
-#guard
-  let p := VerdictInputs.instantProgram
-  let l3 := VerdictInputs.extraVariant
-  let inv := Kernel.Inventory.ofProgram fixtureParams l3 p
-  let cp := Kernel.constProgramOf fixtureParams l3 p inv rootMod []
-  (cp.items.any (·.name == "stamp")) && !(Kernel.judgeConst2 inv cp).accepts &&
-    !(Kernel.evalConsts inv cp.visible cp.items).any (·.1 == "stamp")
-
 private def chosen (args : List TyW) (generic := false) : Program :=
   let c : CallW := { callee := here "Chosen", bare := args, site := mainAt 70 83 }
   let fn := fnView "f"

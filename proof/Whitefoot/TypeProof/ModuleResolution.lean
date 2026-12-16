@@ -202,7 +202,7 @@ private theorem raw_sound {w : TyW} (hd : shape d = true) (hw : (pt, w, s) ∈ r
   have ds := hd
   simp only [shape, Bool.and_eq_true, and_assoc] at hd
   obtain ⟨gens, sig, members, fields, con, _, bind, entries, calls, stmts⟩ := hd
-  simp only [rawItems, List.mem_append] at hw
+  simp only [rawItems, nonInitializerItems, List.mem_append] at hw
   rcases hw with (((((wr | form) | member) | entry) | bound) | ctor)
   · simp only [Modules.DeclView.writtenTypes, List.mem_append] at wr
     rcases wr with (((((par | gen) | field) | ct) | st) | call)
@@ -318,10 +318,10 @@ private theorem from_header {w : TyW} {k : Nat}
     · left
       apply from_args (pt := none) (s := d.site) nested
       intro w hw
-      simp only [rawItems, List.mem_append]
+      simp only [rawItems, nonInitializerItems, List.mem_append]
       exact .inl (.inr (List.mem_map.mpr ⟨w, by simpa [h] using hw, rfl⟩))
   · refine .inl ⟨pt, w, s, ?_, hit⟩
-    simp only [rawItems, Modules.DeclView.writtenTypes, List.mem_append, par, true_or]
+    simp only [rawItems, nonInitializerItems, Modules.DeclView.writtenTypes, List.mem_append, par, true_or]
   · obtain ⟨⟨site,a,flag⟩, hm, he⟩ := List.mem_map.mp sigMem
     cases he
     simp only [Modules.DeclView.signatureTypeRoots, List.mem_append] at hm
@@ -331,7 +331,7 @@ private theorem from_header {w : TyW} {k : Nat}
       have eq : d.site = site := by grind
       subst site
       refine .inl ⟨none, _, d.site, ?_, hit⟩
-      simp only [rawItems, List.mem_append]
+      simp only [rawItems, nonInitializerItems, List.mem_append]
       have hb : a.ty ∈ signatureTypes sig := by
         simp [signatureTypes]
         grind
@@ -342,16 +342,16 @@ private theorem from_header {w : TyW} {k : Nat}
       have eq : x.site = site := by grind
       subst site
       refine .inl ⟨none, _, x.site, ?_, hit⟩
-      simp only [rawItems, List.mem_append]
+      simp only [rawItems, nonInitializerItems, List.mem_append]
       have hb : a.ty ∈ signatureTypes x.sig := by
         simp [signatureTypes]
         grind
       exact .inl (.inl (.inl (.inr (List.mem_flatMap.mpr
         ⟨x,hx,List.mem_map.mpr ⟨a.ty,hb,rfl⟩⟩))))
   · refine .inl ⟨pt, w, s, ?_, hit⟩
-    simp only [rawItems, Modules.DeclView.writtenTypes, List.mem_append, fld, or_true, true_or]
+    simp only [rawItems, nonInitializerItems, Modules.DeclView.writtenTypes, List.mem_append, fld, or_true, true_or]
   · refine .inl ⟨pt, w, s, ?_, hit⟩
-    simp only [rawItems, Modules.DeclView.writtenTypes, List.mem_append, con, or_true, true_or]
+    simp only [rawItems, nonInitializerItems, Modules.DeclView.writtenTypes, List.mem_append, con, or_true, true_or]
 
 private theorem from_call {i j k : Nat} {c : CallW} {xs : List TyW} {head : WTok}
     (hc : (i,c) ∈ d.writtenCalls) (sub : ∀ w ∈ xs, w ∈ c.bare ++ c.targs)
@@ -364,7 +364,7 @@ private theorem from_call {i j k : Nat} {c : CallW} {xs : List TyW} {head : WTok
     have listed : (some i,w,c.site) ∈ d.writtenTypes := by
       apply List.mem_append.mpr
       exact .inr (List.mem_flatMap.mpr ⟨(i,c), hc, List.mem_map.mpr ⟨w, sub w hw, rfl⟩⟩)
-    simp only [rawItems, List.mem_append, listed, true_or]
+    simp only [rawItems, nonInitializerItems, List.mem_append, listed, true_or]
 
 private theorem from_root {root j k : Nat} {w : TyW}
     (hw : d.constRoots[root]? = some (pt,w,s)) (hit : w[j]? = some (.name q k))
@@ -411,7 +411,7 @@ private theorem from_root {root j k : Nat} {w : TyW}
           (List.mem_flatMap.mpr ⟨(i,t),ht,List.mem_append.mpr (.inr ?_)⟩))))
         rw [eq]
         exact List.mem_map.mpr ⟨x,hx,rfl⟩
-      simp only [rawItems, List.mem_append, listed, true_or]
+      simp only [rawItems, nonInitializerItems, List.mem_append, listed, true_or]
   · obtain ⟨e,he,eq⟩ := List.mem_map.mp entry
     cases eq
     cases j with
@@ -420,18 +420,18 @@ private theorem from_root {root j k : Nat} {w : TyW}
       left
       refine from_args (pt := none) (s := e.site) (xs := e.targs) (List.mem_of_getElem? hit) ?_
       intro x hx
-      simp only [rawItems, List.mem_append]
+      simp only [rawItems, nonInitializerItems, List.mem_append]
       exact .inl (.inl (.inr (List.mem_flatMap.mpr ⟨e,he,List.mem_map.mpr ⟨x,hx,rfl⟩⟩)))
   · have listed : (pt,w,s) ∈ d.writtenTypes := by
       simp only [Modules.DeclView.writtenTypes, List.mem_append, const, or_true, true_or]
     refine .inl ⟨pt,w,s,?_,hmem⟩
-    simp only [rawItems, List.mem_append, listed, true_or]
+    simp only [rawItems, nonInitializerItems, List.mem_append, listed, true_or]
   · obtain ⟨t,ht,inside⟩ := List.mem_flatMap.mp lit
     have listed : (pt,w,s) ∈ d.writtenTypes := by
       exact List.mem_append.mpr (.inl (List.mem_append.mpr (.inr
         (List.mem_flatMap.mpr ⟨t, ht, List.mem_append.mpr (.inl inside)⟩))))
     refine .inl ⟨pt,w,s,?_,hmem⟩
-    simp only [rawItems, List.mem_append, listed, true_or]
+    simp only [rawItems, nonInitializerItems, List.mem_append, listed, true_or]
 
 /-- Coverage is independent of the site used in the lookup. -/
 private theorem argument_paths (checks : ModuleReports pr l3 p m) (hf : f ∈ p.recordsOf m)
@@ -476,16 +476,14 @@ private theorem argument_paths (checks : ModuleReports pr l3 p m) (hf : f ∈ p.
 
 /-- The occurrence-level const reports are appended after filtering.
 When none remain, the filter removed nothing. -/
-private theorem argument_lists (h : DeclarationReports sc) :
-    bindingFaults sc sc.d = [] ∧
-    initializerArgumentFaults sc (Inventory.ofProgram sc.pr sc.l3 sc.p) = [] := by
+private theorem binding_clean (h : DeclarationReports sc) : bindingFaults sc sc.d = [] := by
   have clean := h.arguments
   unfold argumentFaults argumentReports at clean
   obtain ⟨coarse, names⟩ := List.append_eq_nil_iff.mp clean
   simp only [names, List.any_nil, Bool.and_false, Bool.not_false] at coarse
   rw [List.filter_eq_self.mpr (fun _ _ => rfl)] at coarse
   simp only [List.append_eq_nil_iff] at coarse
-  exact ⟨coarse.1.1.1.1.2, coarse.1.2⟩
+  exact coarse.1.1.1.1.2
 
 /-! ## Binding targets -/
 
@@ -641,26 +639,25 @@ private theorem local_class {u : NameUse} {l : LocalDecl}
       simp [dom] at orig
 
 private theorem local_classes {l : LocalDecl} (h : l ∈ localsOf d) :
-    (l.cls ≠ .interface ∧ l.cls ≠ .binding) ∧
-    l.cls ∉ [.nominalType, .interface] ∧ l.cls ∉ [.structCtor, .enumVariant] := by
+    l.cls ≠ .interface ∧ l.cls ≠ .binding := by
   obtain ⟨x,_,rfl⟩ := List.mem_map.mp h
   cases he : x.sort <;> cases hp : x.pos <;>
     simp [Modules.LocalName.decl, hp, he, localClass]
 
 private theorem prelude_classes {name : String} {c : DeclClass}
     (hc : c ∈ prelClasses pr l3 name) :
-    c ≠ .interface ∧ c.hasVariantOwner name = true := by
+    c ≠ .interface := by
   rcases List.mem_append.mp hc with pre | extra
   · obtain ⟨⟨x,dom⟩,_,h⟩ := List.mem_filterMap.mp pre
     cases dom <;> simp at h
-    all_goals first | subst c; exact ⟨by decide, rfl⟩ | obtain ⟨_,rfl⟩ := h; exact ⟨by decide, rfl⟩
+    all_goals first | subst c; decide | obtain ⟨_,rfl⟩ := h; decide
   · obtain ⟨⟨x,k⟩,mem,eq⟩ := List.mem_map.mp extra
-    obtain ⟨dom,owner⟩ := Bool.and_eq_true_iff.mp (List.mem_filter.mp mem).2
+    have dom := (Bool.and_eq_true_iff.mp (List.mem_filter.mp mem).2).1
     change k = c at eq
     subst k
-    have hn : x = name := eq_of_beq (Bool.and_eq_true_iff.mp dom).1
-    subst x
-    exact ⟨by intro h; subst c; simp [DeclClass.domain] at dom, owner⟩
+    intro h
+    subst c
+    simp [DeclClass.domain] at dom
 
 private def bindUse (q : Modules.Path) (s : Site) : NameUse :=
   { path := q, domain := .nominal, admits := [.interface], role := "binding interface",
@@ -685,7 +682,7 @@ private theorem as_interface {x : Found}
   cases x with
   | «local» l =>
     obtain ⟨mem,adm⟩ := local_class h rfl
-    exact ((local_classes mem).1.1 (List.mem_singleton.mp adm)).elim
+    exact ((local_classes mem).1 (List.mem_singleton.mp adm)).elim
   | target t cls =>
     obtain ⟨res,kind,adm⟩ := PartTypes.target_source rfl h
     have eq : cls = .interface := List.mem_singleton.mp adm
@@ -693,7 +690,7 @@ private theorem as_interface {x : Found}
     cases t with
     | decl r a =>
       exact ⟨r,a,res,by cases hk : a.kind <;> simp_all [targetClasses,kindClasses]⟩
-    | prelude => exact ((prelude_classes kind).1 rfl).elim
+    | prelude => exact (prelude_classes kind rfl).elim
     | _ => simp [targetClasses] at kind
 
 private theorem interface_group {r : DeclRef} {a : DeclView}
@@ -709,7 +706,7 @@ private theorem interface_group {r : DeclRef} {a : DeclView}
     obtain ⟨l,hl,rfl⟩ := List.mem_map.mp hx
     have h := (List.mem_filter.mp hl).1
     rw [locals] at h
-    have hn := (local_classes h).1
+    have hn := local_classes h
     simp [Found.cls, hn.1, hn.2]
   have look : lookup sc (groupUse q none s) = .ok (.target (.decl r a) .interface) := by
     cases hs : q.single? with
@@ -754,174 +751,17 @@ theorem names (src : SourceFormat p) (checks : ModuleReports pr l3 p m)
     exact List.all_eq_true.mp (show roleCovered f (p.view f) (groupUse path none default) = true
       from cov) .typeName List.mem_cons_self
   obtain ⟨x,hx⟩ := binding_lookup (sc := NameScope.of pr l3 p m f d)
-    (argument_lists (checks.declarations f d mem)).1 h
+    (binding_clean (checks.declarations f d mem)) h
     (s := site) rfl (noMiss (u := bindUse path site) checks hg good cov rfl)
   obtain ⟨r,i,res,kind⟩ := as_interface hx
   obtain ⟨dst,scope⟩ := declared_scope src hg res
   exact ⟨dst,r,i,interface_group res kind rfl,scope⟩
 
-/-! ## Constructor lookups
+/-! ## Constructor lookups -/
 
-The value reader elaborates a type name. The callee reader asks for
-a nominal name with a member, or a constructor without one. Both use
-the same module domain. A bare prelude constructor can also come from
-the independent list of extra classes. -/
-
-private def ConstructorTarget : Found → Prop
-  | .target (.decl _ a) _ => a.kind ≠ .interface
-  | .target (.prelude name _) cls => cls.hasVariantOwner name = true
-  | _ => False
-
-private def HeadTargets (sc : NameScope) (q : Modules.Path) : Prop :=
-  ∀ t, PartTypes.resolved sc q = some t →
-    ∀ cls ∈ targetClasses sc.pr sc.l3 t, ConstructorTarget (.target t cls)
-
-private theorem head_targets {k : Nat} {rest : TyW}
-    (head : Nominal (elabTy! sc none (.name q k :: rest))) : HeadTargets sc q := by
-  obtain ⟨id,ts,cs,eq⟩ := head
-  unfold elabTy! at eq
-  split at eq <;> try contradiction
-  rename_i t ok
-  obtain ⟨x,args,get,hx⟩ := elabTy_name ok
-  rw [hx] at eq
-  cases x with
-  | «local» => simp [namedTy] at eq
-  | target dst cls =>
-    obtain ⟨res,kind,adm⟩ := PartTypes.target_source rfl get
-    intro other found c hc
-    have same : dst = other := Option.some.inj (res.symm.trans found)
-    subst other
-    cases dst with
-    | decl r a =>
-      change a.kind ≠ .interface
-      intro hi
-      change cls ∈ kindClasses a.kind at kind
-      rw [hi] at kind
-      have iface : cls = .interface := List.mem_singleton.mp kind
-      subst cls
-      simp [typeNameUse] at adm
-    | prelude => exact (prelude_classes hc).2
-    | _ => simp [namedTy] at eq
-
-private theorem construction_lookup {u : NameUse} {x : Found}
-    (locals : sc.locals = localsOf sc.d) (head : HeadTargets sc u.path)
-    (dom : u.domain = .nominal ∨ u.domain = .constructor)
-    (classes : u.admits = [.nominalType, .interface] ∨ u.admits = [.structCtor, .enumVariant])
-    (get : lookup sc u = .ok x) : ConstructorTarget x := by
-  have domains : u.domain.moduleDomains = [.typeName] := by
-    rcases dom with h | h <;> rw [h] <;> rfl
-  cases hs : u.path.single? with
-  | none =>
-    simp only [lookup, hs, domains] at get
-    split at get
-    · rename_i y eq
-      have mem : x ∈ [y] := by cases get; exact List.mem_cons_self
-      rw [← eq] at mem
-      obtain ⟨t,ht,hc⟩ := List.mem_flatMap.mp mem
-      obtain ⟨cl,hcl,he⟩ := List.mem_map.mp hc
-      cases he
-      obtain ⟨md,hm,found⟩ := List.mem_filterMap.mp ht
-      obtain rfl := List.mem_singleton.mp hm
-      exact head t (by simpa only [PartTypes.resolved, hs] using found) cl (List.mem_filter.mp hcl).1
-    · contradiction
-  | some name =>
-    have nonlabel : (u.domain == .label) = false := by
-      rcases dom with h | h <;> rw [h] <;> rfl
-    have mem : x ∈ sc.candidates u := by
-      rw [PartTypes.single_nonlabel nonlabel hs get]
-      exact List.mem_cons_self
-    simp only [NameScope.candidates, hs] at mem
-    obtain ⟨cand,adm⟩ := List.mem_filter.mp mem
-    rcases List.mem_append.mp cand with loc | mod
-    · obtain ⟨l,hl,rfl⟩ := List.mem_map.mp loc
-      have hl' := (List.mem_filter.mp hl).1
-      rw [locals] at hl'
-      have admitted : l.cls ∈ u.admits := by simpa [Found.cls] using adm
-      obtain ⟨nom,ctor⟩ := (local_classes hl').2
-      rcases classes with h | h <;> rw [h] at admitted <;> contradiction
-    · simp only [moduleCandidates, domains] at mod
-      have orig := (PartTypes.candidate_mem _ _ [] mod).resolve_left (by simp)
-      rcases List.mem_append.mp orig with targets | extra
-      · obtain ⟨t,ht,hc⟩ := List.mem_flatMap.mp targets
-        obtain ⟨cl,hcl,he⟩ := List.mem_map.mp hc
-        cases he
-        obtain ⟨md,hm,found⟩ := List.mem_filterMap.mp ht
-        obtain rfl := List.mem_singleton.mp hm
-        exact head t (by simpa only [PartTypes.resolved, hs] using found) cl (List.mem_filter.mp hcl).1
-      · rcases dom with hd | hd
-        · simp [hd] at extra
-        · simp only [hd] at extra
-          obtain ⟨⟨n,cl⟩,hm,rfl⟩ := List.mem_map.mp extra
-          exact (Bool.and_eq_true_iff.mp (List.mem_filter.mp hm).2).2
-
-private def memberUse (c : CallW) : NameUse :=
-  { path := c.callee, domain := .nominal, admits := [.nominalType, .interface],
-    role := "construction type name", point := none, site := c.site }
-
-private def bareUse (c : CallW) : NameUse :=
-  { path := c.callee, domain := .constructor, admits := [.structCtor, .enumVariant],
-    role := "construction type name", point := none, site := c.site }
-
-private def ConstructorResult (r : Option CalleeIs × TState) : Prop :=
-  (∃ id v, r.1 = some (.construct id v)) ∨ (r.1 = none ∧ r.2.staged ≠ [])
-
-private theorem constructor_result {cx : TCtx} {c : CallW}
-    (locals : cx.sc.locals = localsOf cx.sc.d) (head : HeadTargets cx.sc c.callee)
-    (spelling : isTypeSpelling (c.callee.comps.getLast?.getD "") = true)
-    (memberOK : lookup cx.sc (memberUse c) ≠ .error .qualified)
-    (bareOK : lookup cx.sc (bareUse c) ≠ .error .qualified) :
-    ConstructorResult (Id.run ((resolveCallee cx none c).run {})) := by
-  cases hm : c.member with
-  | some v =>
-    cases get : lookup cx.sc (memberUse c) with
-    | error miss =>
-      have ne : miss ≠ .qualified := by intro h; subst miss; exact memberOK get
-      unfold memberUse at get
-      simp only [resolveCallee, hm, get]
-      cases miss <;> first | contradiction | exact .inr ⟨rfl, List.cons_ne_nil _ _⟩
-    | ok x =>
-      have valid := construction_lookup (u := memberUse c) locals head (.inl rfl) (.inl rfl) get
-      unfold memberUse at get
-      simp only [resolveCallee, hm, get]
-      cases x with
-      | «local» => exact False.elim valid
-      | target t cls =>
-        cases t with
-        | decl r a =>
-          change a.kind ≠ .interface at valid
-          have non : (a.kind == .interface) = false := by
-            cases h : a.kind <;> first | rfl | exact (valid h).elim
-          simp only [non, Bool.false_eq_true, ↓reduceIte]
-          exact .inl ⟨DeclId.ofRef r,some v,rfl⟩
-        | prelude n _ => exact .inl ⟨.prelude n,some v,rfl⟩
-        | _ => exact False.elim valid
-  | none =>
-    cases get : lookup cx.sc (bareUse c) with
-    | error miss =>
-      have ne : miss ≠ .qualified := by intro h; subst miss; exact bareOK get
-      unfold bareUse at get
-      simp only [resolveCallee, hm, spelling, ↓reduceIte, get]
-      cases miss <;> first | contradiction | exact .inr ⟨rfl, List.cons_ne_nil _ _⟩
-    | ok x =>
-      have valid := construction_lookup (u := bareUse c) locals head (.inr rfl) (.inr rfl) get
-      unfold bareUse at get
-      simp only [resolveCallee, hm, spelling, ↓reduceIte, get]
-      cases x with
-      | «local» => exact False.elim valid
-      | target t cls =>
-        cases t with
-        | decl r _ => exact .inl ⟨DeclId.ofRef r,none,rfl⟩
-        | prelude n _ =>
-          cases cls with
-          | enumVariant =>
-            change (Prelude.variantOwner n).isSome = true at valid
-            obtain ⟨⟨id,_⟩,owner⟩ := Option.isSome_iff_exists.mp valid
-            simp only [owner]
-            exact .inl ⟨id,some n,rfl⟩
-          | _ => exact .inl ⟨.prelude n,none,rfl⟩
-        | _ => exact False.elim valid
-
-private theorem call_covered {c : CallW} (hp : paths f (p.view f) d = true)
+/-- Qualified heads remain part of the path check even though expansion
+only sees their actual arguments. -/
+theorem call_coveredprivate theorem call_covered {c : CallW} (hp : paths f (p.view f) d = true)
     (hc : c ∈ d.initializerCalls) : covered f (p.view f) .typeName c.callee = true := by
   simp only [paths, Bool.and_eq_true, and_assoc] at hp
   let w := WTok.name c.callee c.bare.length :: c.bare.flatten
@@ -933,21 +773,12 @@ private theorem call_covered {c : CallW} (hp : paths f (p.view f) d = true)
   exact List.all_eq_true.mp (show roleCovered f (p.view f) (typeNameUse c.callee none default) = true
     from role) .typeName List.mem_cons_self
 
-private theorem from_reports {inv : Inventory} {c : CallW}
-    (empty : initializerArgumentFaults sc inv = []) (hc : c ∈ sc.d.initializerCalls)
-    (result : ConstructorResult (Id.run ((resolveCallee (TCtx.of sc inv) none c).run {}))) :
-    ∃ id v, (Id.run ((resolveCallee (TCtx.of sc inv) none c).run {})).1 = some (.construct id v) := by
-  rcases result with good | ⟨miss,bad⟩
-  · exact good
-  simp only [initializerArgumentFaults] at empty
-  have clean := List.flatMap_eq_nil_iff.mp empty c hc
-  cases hr : Id.run ((resolveCallee (TCtx.of sc inv) none c).run {}) with
-  | mk found st =>
-    rw [hr] at miss bad
-    change found = none at miss
-    subst found
-    simp only [hr] at clean
-    exact (bad clean).elim
+/-- The same token at two sites can give two different reports.
+Only the successful lookup result is independent of the span. -/
+private theorem typeCallee_site (sc : NameScope) (c : CallW) :
+    typeCallee sc none c.callee c.member c.site =
+      typeCallee sc none c.callee c.member sc.d.site := by
+  rfl
 
 theorem initializers (src : SourceFormat p) (checks : ModuleReports pr l3 p m)
     (once : Modules.InventoryOnce p m) (mem : (f,d) ∈ moduleDecls p m) :
@@ -960,14 +791,15 @@ theorem initializers (src : SourceFormat p) (checks : ModuleReports pr l3 p m)
   change c ∈ d.initializerCalls at hc
   let sc := NameScope.of pr l3 p m f d
   let cx := TCtx.of sc (Inventory.ofProgram pr l3 p)
-  have head := initializer_value (c := c) checks once mem fmt (call_token hc)
-  obtain ⟨path,spelling⟩ := Bool.and_eq_true_iff.mp (call_shape fmt hc).1
-  have cov := call_covered (src.paths f d ha) hc
-  apply from_reports (sc := sc) (c := c)
-    (argument_lists (checks.declarations f d mem)).2 hc
-  exact constructor_result (cx := cx) (c := c) rfl (head_targets head) spelling
-    (noMiss (u := memberUse c) checks hg (proper path) cov rfl)
-    (noMiss (u := bareUse c) checks hg (proper path) cov rfl)
+  obtain ⟨id, v, _, found, _, _⟩ := initializer_value (c := c) checks once mem fmt (call_token hc)
+  have spelling : isTypeSpelling (c.callee.comps.getLast?.getD "") = true :=
+    (Bool.and_eq_true_iff.mp (call_shape fmt hc).1).2
+  refine ⟨id, v, ?_⟩
+  have selected : typeCallee cx.sc none c.callee c.member c.site = .ok (some (.construct id v)) :=
+    (typeCallee_site sc c).trans found
+  change (Id.run ((resolveCallee cx none c).run {})).1 = _
+  simp only [resolveCallee, spelling, Bool.or_true, ↓reduceIte, selected]
+  rfl
 
 end Kernel.L3.Resolution
 

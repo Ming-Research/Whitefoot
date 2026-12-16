@@ -1067,7 +1067,7 @@ theorem written_field {sc : NameScope} {f : Field}
   refine ⟨x, hx, .inl ?_, eq⟩
   have mem : ((none : Point), x.ty, x.site) ∈ sc.d.fields.map
       (fun y => ((none : Point), y.ty, y.site)) := List.mem_map.mpr ⟨x, hx, rfl⟩
-  simp only [rawItems, Modules.DeclView.writtenTypes, List.mem_append, mem, or_true, true_or]
+  simp only [expansionItems, nonInitializerItems, Modules.DeclView.writtenTypes, List.mem_append, mem, or_true, true_or]
 
 private theorem projected_fields (ea : ExpandedArguments) (lr : LookupByRoleOnly)
     (formed : Formed pr l3 p)

@@ -206,6 +206,23 @@ def type9Questions (sc : NameScope) (cx : TCtx) : List (PlaceQuestion × Site) :
   sc.d.fields.flatMap (fun f => ask (elabTy! sc none f.ty) (if f.payload then .payloadField else .field) f.site) ++
     (fnPlaces cx).flatMap fun (t, s) => ask t s sc.d.site
 
+/-- CONST-2 uses the same lookup as a construction in a statement.
+The value carries the nominal projection. TYPE-5 separately judges the
+complete list, including function positions, at the occurrence's site. -/
+def initializerHead (sc : NameScope) (q : Modules.Path) (args : List TyW) (member : Option String) :
+    Option (Ty × Option String) :=
+  match typeCallee sc none q member sc.d.site with
+  | .ok (some (.construct id variant)) =>
+    (expandArgs sc none sc.d.site args).1.map fun xs =>
+      (.named id (XArg.types xs) (XArg.consts xs), variant)
+  | _ => none
+
+def initializerConstruction (sc : NameScope) (q : Modules.Path) (args : List TyW)
+    (member : Option String) (fields : List String) (vs : List CValue) : CValue :=
+  match initializerHead sc q args member with
+  | some (ty, variant) => .construct ty variant fields vs
+  | none => .unresolved fields vs
+
 /-- A written `cvalue` read as CONST-2's value form, with the tokens after
 it: a literal with its suffix's type, a float literal at its suffix's width,
 an IDENT, a list or a construction of the values that follow. -/
@@ -224,10 +241,9 @@ def cvalueOf (sc : NameScope) : List Modules.CVTok → Nat → Option (CValue ×
         acc.bind fun (vs, r) => (cvalueOf sc r fuel).map fun (v, r') => (vs ++ [v], r')) (some ([], rest))).map
         fun (vs, r) => (CValue.list vs, r)
     | .construct q targs variant fields =>
-      let t : Ty := elabTy! sc none (.name q targs.length :: targs.flatten)
       ((fields.foldl (fun (acc : Option (List CValue × List Modules.CVTok)) _ =>
         acc.bind fun (vs, r) => (cvalueOf sc r fuel).map fun (v, r') => (vs ++ [v], r')) (some ([], rest)))).map
-        fun (vs, r) => (CValue.construct t variant fields vs, r)
+        fun (vs, r) => (initializerConstruction sc q targs variant fields vs, r)
 
 mutual
 /-- A `cvalue` with each IDENT `x` spelled `f x`. -/
@@ -239,6 +255,7 @@ def CValue.renameIdents (f : String → String) : CValue → CValue
   | .ident x => .ident (f x)
   | .list items => .list (CValue.renameIdentsList f items)
   | .construct t v ns values => .construct t v ns (CValue.renameIdentsList f values)
+  | .unresolved ns values => .unresolved ns (CValue.renameIdentsList f values)
 
 def CValue.renameIdentsList (f : String → String) : List CValue → List CValue
   | [] => []
@@ -422,7 +439,7 @@ private def typeApplicationFault (sc : NameScope) (pt : Point) (site : Site)
       | .run .. => (q.text, [XParam.ty "T" .none], false)
       | _ => (q.text, [], false)
     if kindsAgree ps xs ||
-        (runtime && xs.map XArg.kind ++ ["const"] == ps.map XParam.kind) then none
+        (runtime && xs.map XArg.kindOf ++ [.const] == ps.map L3.kindOf) then none
     else some (Modules.Stage.semantic, condRej "FN-2" 1 site [name, s!"{ps.map XParam.kind}", s!"{xs.map XArg.kind}"])
 
 theorem typeApplicationStage (sc : NameScope) (pt : Point) (site : Site) (q : Modules.Path)
@@ -481,9 +498,12 @@ def initializerArgumentFaults (sc : NameScope) (inv : Inventory) : List Staged :
       match expandArgs sc none c.site c.bare with
       | (none, errors) => errors.map fun r => (Modules.Stage.resolution, r)
       | (some args, _) =>
-        if kindsAgree (nominalParams sc c.callee none) args then []
-        else [(Modules.Stage.semantic, condRej "TYPE-5" 6 c.site
-          [id.text, s!"{c.bare.length} arguments after the name", "0 after `::`"])]
+        match L3.nominalHeader sc id with
+        | some ks =>
+          match constructionFault c id ks args with
+          | some r => [(Modules.Stage.semantic, r)]
+          | none => []
+        | none => []
     | _ => st.staged
 
 /-- Elaboration also encounters const names, with the entire enclosing

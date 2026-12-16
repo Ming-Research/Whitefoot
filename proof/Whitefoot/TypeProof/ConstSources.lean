@@ -192,8 +192,8 @@ private theorem signature_root {d : DeclView} {s : Site} {sig : Modules.FnSigW} 
   · exact List.mem_map.mpr ⟨(s, p, true), includeSig _ (List.mem_append_right _
       (List.mem_map.mpr ⟨p, result, rfl⟩)), rfl⟩
 
-private theorem raw_item {d : DeclView} {x : ConstRoot} (h : x ∈ rawItems d) : Rooted d x := by
-  simp only [rawItems, List.mem_append] at h
+private theorem expansion_item {d : DeclView} {x : ConstRoot} (h : x ∈ expansionItems d) : Rooted d x := by
+  simp only [expansionItems, nonInitializerItems, List.mem_append] at h
   rcases h with ((((types | formal) | member) | entry) | binding) | init
   · exact written_type types
   · obtain ⟨w, hw, rfl⟩ := List.mem_map.mp formal
@@ -221,15 +221,30 @@ private theorem raw_item {d : DeclView} {x : ConstRoot} (h : x ∈ rawItems d) :
       have hdr : appRoot none d.site (WTok.name q) args ∈ d.constHeader := by
         simp [Modules.DeclView.constHeader, Modules.DeclView.constHeaderPrefix, hb]
       simp only [Modules.DeclView.constRoots, List.mem_append, hdr, true_or]
-  · obtain ⟨c, hc, rfl⟩ := List.mem_map.mp init
-    apply whole
+  · obtain ⟨c, hc, mem⟩ := List.mem_flatMap.mp init
+    obtain ⟨w, hw, rfl⟩ := List.mem_map.mp mem
+    apply argument_root (WTok.name c.callee) hw
     simp only [Modules.DeclView.constRoots, List.mem_append]
     exact .inl (.inl (.inl (.inl (.inl (.inr (List.mem_map.mpr ⟨c, hc, rfl⟩))))))
+
+/-- Splitting initializer actuals leaves every original const token
+covered, even in a stream with no successful expansion. -/
+theorem raw_const_root {d : DeclView} {pt : Point} {w : TyW} {s : Site}
+    (h : (pt, w, s) ∈ rawItems d) : Rooted d (pt, w, s) := by
+  rcases List.mem_append.mp h with other | init
+  · exact expansion_item (List.mem_append.mpr (.inl other))
+  obtain ⟨c, hc, eq⟩ := List.mem_map.mp init
+  cases eq
+  intro k hk
+  obtain ⟨a, ha, hka⟩ := List.mem_flatten.mp ((List.mem_cons.mp hk).resolve_left (by intro e; cases e))
+  have item : (none, a, c.site) ∈ expansionItems d :=
+    List.mem_append.mpr (.inr (List.mem_flatMap.mpr ⟨c, hc, List.mem_map.mpr ⟨a, ha, rfl⟩⟩))
+  exact expansion_item item k hka
 
 private theorem written_root (sc : NameScope) (pt : Point) (s : Site) (w : TyW)
     (hw : WrittenItem sc pt s w) : Rooted sc.d (pt, w, s) := by
   rcases hw with raw | ⟨rfl, e, he, rfl, rfl⟩
-  · exact raw_item raw
+  · exact expansion_item raw
   · exact whole (entry_root he)
 
 /-! ## Semantic diagnostics at an existing slot -/

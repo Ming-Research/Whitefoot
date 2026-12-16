@@ -27,6 +27,9 @@ inductive CValue where
   | str (text : String)
   | ident (name : String)
   | list (items : List CValue)
+  /-- A complete prefix whose head or arguments failed to resolve. Its
+  fields still contribute dependencies and it defines no value. -/
+  | unresolved (names : List String) (values : List CValue)
   | construct (ty : Ty) (variant : Option String) (names : List String) (values : List CValue)
   deriving Repr
 
@@ -153,7 +156,7 @@ mutual
 def CValue.idents : CValue → List String
   | .ident x => [x]
   | .list items => CValue.identsList items
-  | .construct _ _ _ values => CValue.identsList values
+  | .construct _ _ _ values | .unresolved _ values => CValue.identsList values
   | _ => []
 
 def CValue.identsList : List CValue → List String

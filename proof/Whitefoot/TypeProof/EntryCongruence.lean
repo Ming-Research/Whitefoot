@@ -528,7 +528,7 @@ private theorem atomEq (pt : Point) (a : AtomW) :
 
 private theorem resolveEq (pt : Point) (c : CallW) :
     resolveCallee (inContext es cx) pt c = resolveCallee cx pt c := by
-  simp only [resolveCallee, cxScope, lookupEq, scDecl, scProgram, declSourceEq, scL3, ↓boolBranch]
+  simp only [resolveCallee, typeCallee, cxScope, lookupEq, scDecl, scProgram, declSourceEq, scL3, ↓boolBranch]
 
 private theorem paramEq : paramMT (inScope es sc) = paramMT sc := by
   funext x
@@ -555,9 +555,25 @@ private theorem checkArgsEq (pt : Point) (params : List (String × MT)) (row : L
     checkArgs (inContext es cx) pt params row args = checkArgs cx pt params row args := by
   simp only [checkArgs, atomEq, placeEq]
 
+theorem inventoryScopeEq (pr : Modules.Params) (l3 : L3Params) (m : Modules.ModId) (n : String) (accept : Modules.DeclKind → Bool) :
+    L3.inventoryScope pr l3 (withEntries p es) m n accept =
+      (L3.inventoryScope pr l3 p m n accept).map (inScope es) := by
+  simp only [L3.inventoryScope, inventoryEq]
+  cases (Modules.inventory p m).find? (fun x => x.2.name == n && accept x.2.kind) with
+  | none => rfl
+  | some x => cases x; rfl
+
+theorem nominalHeaderEq (id : DeclId) :
+    L3.nominalHeader (inScope es sc) id = L3.nominalHeader sc id := by
+  cases id with
+  | program m n =>
+    simp only [L3.nominalHeader, scPr, scL3, scProgram, inventoryScopeEq,
+      Option.map_map, Function.comp_def, L3.header, scDecl, paramsEq]
+  | _ => rfl
+
 private theorem constructEq (pt : Point) (c : CallW) (id : DeclId) (v : Option String) :
     constructionTy (inContext es cx) pt c id v = constructionTy cx pt c id v := by
-  simp only [constructionTy, cxInv, writtenArgsEq, cxScope, noteEq, checkArgsEq]
+  simp only [constructionTy, cxInv, expandedArgsEq, cxScope, nominalHeaderEq, noteEq, checkArgsEq]
 
 theorem memberAppEq (r : DeclRef) (c : CallW) :
     memberApp (inScope es sc) r c = memberApp sc r c := by
@@ -581,7 +597,7 @@ private theorem formalEq (g : Generic) :
 
 private theorem callEq (pt : Point) (c : CallW) :
     callTy (inContext es cx) pt c = callTy cx pt c := by
-  simp only [callTy, resolveEq, constructEq, atomEq, cxScope, tyEq, scL3, memberEq, checkArgsEq,
+  simp only [callTy, resolveEq, constructEq, atomEq, cxScope, scDecl, scL3, memberEq, checkArgsEq,
     formalEq, scPr, scProgram, scModule, scFile, ofEq, paramsEq, expandedArgsEq, boundFaultsEq,
     paramEq, cxInv, sourceSigEq]
 

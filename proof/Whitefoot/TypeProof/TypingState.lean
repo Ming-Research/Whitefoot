@@ -151,7 +151,7 @@ private theorem growsArgs {cx pt ps row args} : Grows (checkArgs cx pt ps row ar
 private theorem growsConstruction {cx pt c id v} : Grows (constructionTy cx pt c id v) := by
   unfold constructionTy
   repeat' first
-    | with_reducible exact growsWritten
+    | with_reducible exact growsExpanded
     | with_reducible exact growsArgs
     | grow_step
 
