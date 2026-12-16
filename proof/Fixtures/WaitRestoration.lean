@@ -174,13 +174,16 @@ theorem earlyJoin_rows :
     createsZero earlyJoinCode 0 64 cell = true ∧ entersCountedBody earlyJoinCode = true ∧
       boundJoin earlyJoinCode (machineAfter earlyJoinCode 5) = true ∧
       holdsState (machineAfter earlyJoinCode 5) ([], 0) 64 0 = true ∧
-      (machineAfter earlyJoinCode 5).trace.toList.any (isAtomicEffectOf []) = false :=
-  ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩
+      (machineAfter earlyJoinCode 5).trace.toList.any (isAtomicEffectOf []) = false ∧
+      ¬ Join [rootDuty] :=
+  ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
+    by decide +kernel, by simp [Join]⟩
 
-theorem earlyJoin_refused : ¬ Join [rootDuty] := by
-  intro h
-  have absurd : [rootDuty] = [] := h
-  cases absurd
+/-- If the counted body were skipped, the original duty would survive to
+the root's exit, which exports no duties. -/
+theorem skippedRestoreRefused :
+    ¬ Action.Passes conditions (fun _ => True) (fun _ _ => False) [rootDuty] [] (.leave []) := by
+  simp [Action.Passes]
 
 /-- The relay's argument is a reference to the root's actual cell, and its
 join follows the atomic write on that cell. These are checks of one prefix. -/
@@ -190,13 +193,15 @@ theorem relay_rows :
       | some (.call entry args _ _) => entry.fn == "run" &&
           ((args.find? fun a => a.1 == "cell").map Prod.snd) == some (.ref cell)
       | _ => false) = true ∧
+      (machineAfter relayCode 3).store.get? (.binding ([], 1) "cell") = some (.ref cell) ∧
       (match controlAt relayCode (machineAfter relayCode 5) [] with
       | some (.start entry args _ _) => entry.fn == "relay" && handleArgument args "cell" ([], 0) &&
           handleArgument args "total" ([], 1)
       | _ => false) = true ∧
       holdsState (machineAfter relayCode 11) ([], 0) 8 7 = true ∧
       joinsEveryChild relayCode (machineAfter relayCode 11) = true :=
-  ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩
+  ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
+    by decide +kernel, by decide +kernel, by decide +kernel⟩
 
 theorem relay_obligations :
     Creation conditions "Watched" cell (.int 8 false 0) [rootDuty] ∧
@@ -254,7 +259,7 @@ theorem unsupportedGuards :
   simp [GuardEntry, GuardAdmitted]
 
 #standard_axioms_only Probe.WaitRestoration.firstCase_rows Probe.WaitRestoration.firstCase_obligations
-  Probe.WaitRestoration.earlyJoin_rows Probe.WaitRestoration.earlyJoin_refused
+  Probe.WaitRestoration.earlyJoin_rows Probe.WaitRestoration.skippedRestoreRefused
   Probe.WaitRestoration.relay_rows Probe.WaitRestoration.relay_obligations
   Probe.WaitRestoration.observerStart Probe.WaitRestoration.relayCall Probe.WaitRestoration.relayShares
   Probe.WaitRestoration.copiedHandleTransfer Probe.WaitRestoration.copiedHandleReachesParameter

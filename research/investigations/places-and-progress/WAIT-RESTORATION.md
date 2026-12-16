@@ -44,14 +44,15 @@ state type. The declarations and signature obligations are supplied for the
 comparison. They are not current source verdicts. The local row checks are
 evidence for the comparison, not a derivation of the complete source view.
 The first-case state fixture's `firstCaseDerives` stand-in checks integer
-constant comparisons. It supplies the counted header's endpoint facts,
-while the candidate's discharge of the zero-iteration edge is still a
-source-judgment obligation.
+constant comparisons. It supplies the counted header's endpoint facts.
+`skippedRestoreRefused` checks that an exit with the original duty and no
+signature exports fails. The candidate still needs a source derivation
+excluding the zero-iteration edge for these bounds.
 
 | Premise | First concurrent case | Relay | Early join |
 | --- | --- | --- | --- |
 | Guard and creation | The child tests the watched cell for nonzero, and creation at zero puts the duty on the root's cell place. | `consume` tests the watched cell for nonzero, and zero creates a duty on that cell. The total has no declared waiting condition. | The guard and creation are the same as in the first case. |
-| Call and start | The observing handle goes to `wait_until_set`. The root retains its duty. | The borrowed argument to `run` refers to the root's original cell. The candidate call contract takes the duty there and returns none. The start of `relay` passes observing handles to the child, which forwards them to `consume`. | The root retains the duty through the same start. |
+| Call and start | The observing handle goes to `wait_until_set`. The root retains its duty. | The `run` call row passes a reference to the root's cell, and the new `run` activation binds that reference. The candidate call contract takes the duty there and returns none. The start of `relay` passes observing handles to the child, which forwards them to `consume`. | The root retains the duty through the same start. |
 | Restoring or preserving | The unguarded write of 1 establishes the condition. The child starts without a duty and its write of 2 keeps the condition. | `run` writes 7 before joining. `consume` reads the watched state and writes the total, which carries no restoration condition. | The root's restoring atomic statement follows the first use of the bound child result. The root has not restored the condition at that use. |
 | Join and exit | The binding joins at the end of the counted body, after restoration. The row that captures `0..1` and its first header step enter the body. A proof that the general source derivation rules out the zero-iteration edge remains open. | The whole-statement start joins at activation exit after the write. The actual reference and restoration give case evidence for the borrowed argument mapping. Its source-level justification is an adapter premise. | The first use generates a source join while the root still owes restoration. The candidate excludes that edge. |
 
@@ -60,9 +61,9 @@ positive control, the starter owes `ready` on its cell place. A share of
 that cell occupies a different place and the start binds its value to the
 child's `cell` parameter. Supplying a hypothetical duty on that parameter
 checks the local transfer and the removal from the starter. The share of
-the total supplies the negative control. Both handles in the existing
-program have the same type, but their object identities differ. This local
-check concerns the start alone. The `relay` comparison in the table uses
+the total supplies the negative control. The two handles have identical
+source types and different object identities. This local check concerns
+the start alone. The `relay` comparison in the table uses
 the observer signature. The model verifies the same-object fact for these
 steps. A general static proof of that fact from the share and the stable
 place path is still needed.
@@ -92,7 +93,11 @@ for at creation or at an atomic exit, or to keep the declared conditions
 when it happens outside a hold. A supplied implementation with an unheld
 change therefore needs preservation evidence from its shared effects.
 The comparisons give local evidence for these premises. A general source
-adapter establishing them remains open.
+adapter establishing them remains open. The call agreement currently
+compares both signature lists against handles already present at entry to
+the callee. A duty exported on a handle first created in the callee would
+need agreement at the actual return edge. Relay's empty return list does
+not exercise that case.
 
 `AllWait` uses `Final`, which checks both strand steps and eligible host
 steps. The predicate requires an unended machine with a nonempty set of
