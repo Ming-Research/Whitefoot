@@ -2,6 +2,8 @@ import Std
 
 namespace TerminationResearch
 
+variable {C F S R : Type}
+
 inductive Wait where
   | host | atomic | join
   deriving DecidableEq
@@ -35,7 +37,7 @@ def step (body : F → Cmd F S) (resume : Outcomes S) :
   | .call f actual, s => some (body f, actual s)
   | .await reason, s => (resume reason s).map fun s' => (.done, s')
   | .atomic guard ready block, s =>
-      some (.seq (.await .atomic) (.seq guard (.branch ready block spin)), s)
+      some (.seq (.await .atomic) (.seq guard (.branch ready block (.atomic guard ready block))), s)
 
 def advance (body : F → Cmd F S) (resume : Outcomes S)
     (config : Config F S) : Option (Config F S) :=
@@ -51,7 +53,8 @@ theorem Steps.trans (left : Steps next a b) (right : Steps next b c) :
   | refl => exact right
   | more h _ ih => exact .more h (ih right)
 
-theorem Steps.excludesInfinite (path : Steps next a b) (halt : next b = none) :
+theorem Steps.excludesInfinite {next : C → Option C}
+    (path : Steps next a b) (halt : next b = none) :
     ¬ ∃ trace : Nat → C, trace 0 = a ∧ ∀ i, next (trace i) = some (trace (i + 1)) := by
   induction path with
   | refl =>
@@ -70,7 +73,8 @@ theorem Steps.excludesInfinite (path : Steps next a b) (halt : next b = none) :
 def Finishes (body : F → Cmd F S) (resume : Outcomes S) (c : Cmd F S) (a b : S) : Prop :=
   Steps (advance body resume) (c, a) (.done, b)
 
-theorem finishesSeq (first : Finishes body resume a s t)
+theorem finishesSeq {body : F → Cmd F S} {resume : Outcomes S}
+    (first : Finishes body resume a s t)
     (second : Finishes body resume b t u) :
     Finishes body resume (.seq a b) s u := by
   have lift (start finish : Config F S)
@@ -102,10 +106,11 @@ inductive Checked (book : Book F S R) (lt : R → R → Prop) (resume : Outcomes
       Checked book lt resume entry w (.update change) P Q
   | seq : Checked book lt resume entry w a P M → Checked book lt resume entry w b M Q →
       Checked book lt resume entry w (.seq a b) P Q
-  | branch : Checked book lt resume entry w yes (fun s => P s ∧ test s = true) Q →
+  | branch {yes no : Cmd F S} {test : S → Bool} {P Q : S → Prop} {w : Bool} :
+      Checked book lt resume entry w yes (fun s => P s ∧ test s = true) Q →
       Checked book lt resume entry w no (fun s => P s ∧ test s = false) Q →
       Checked book lt resume entry w (.branch test yes no) P Q
-  | loop (rank : S → R) :
+  | loop {b : Cmd F S} {test : S → Bool} {P Q : S → Prop} {w : Bool} (rank : S → R) :
       (∀ before, Checked book lt resume entry w b
         (fun s => P s ∧ test s = true ∧ rank s = before)
         (fun s => P s ∧ lt (rank s) before)) →
@@ -117,18 +122,23 @@ inductive Checked (book : Book F S R) (lt : R → R → Prop) (resume : Outcomes
       Checked book lt resume entry w (.call f actual) P Q
   | await : (∀ s, P s → ∃ t, resume reason s = some t ∧ Q t) →
       Checked book lt resume entry true (.await reason) P Q
-  | atomic : (∀ s, P s → ∃ t, resume .atomic s = some t ∧ G t) →
-      Checked book lt resume entry false guard G M →
+  | atomic {g block : Cmd F S} {ready : S → Bool} {P G M Q : S → Prop} :
+      (∀ s, P s → ∃ t, resume .atomic s = some t ∧ G t) →
+      Checked book lt resume entry false g G M →
       (∀ s, M s → ready s = true) →
       Checked book lt resume entry false block M Q →
-      Checked book lt resume entry true (.atomic guard ready block) P Q
+      Checked book lt resume entry true (.atomic g ready block) P Q
 
-def Callees (book : Book F S R) (lt : R → R → Prop) (resume : Outcomes S) (entry : R) :=
-  ∀ f s, book.marked f = false → book.pre f s → lt (book.rank f s) entry →
+variable {book : Book F S R} {lt : R → R → Prop} {resume : Outcomes S}
+
+def Callees (book : Book F S R) (lt : R → R → Prop) (resume : Outcomes S)
+    (entry : R) (waits : Bool) :=
+  ∀ f s, book.marked f = false → (book.waits f = true → waits = true) →
+    book.pre f s → lt (book.rank f s) entry →
     ∃ t, Finishes book.body resume (book.body f) s t ∧ book.post f s t
 
 theorem finiteRegion (wf : WellFounded lt)
-    (checked : Checked book lt resume entry w c P Q) (callees : Callees book lt resume entry) :
+    (checked : Checked book lt resume entry w c P Q) (callees : Callees book lt resume entry w) :
     ∀ s, P s → ∃ t, Finishes book.body resume c s t ∧ Q t := by
   induction checked with
   | done keep =>
@@ -137,15 +147,15 @@ theorem finiteRegion (wf : WellFounded lt)
       exact fun s hs => ⟨_, .more rfl (.refl _), keep s hs⟩
   | seq _ _ first second =>
       intro s hs
-      obtain ⟨t, ht, hm⟩ := first s hs
-      obtain ⟨u, hu, hq⟩ := second t hm
+      obtain ⟨t, ht, hm⟩ := first callees s hs
+      obtain ⟨u, hu, hq⟩ := second callees t hm
       exact ⟨u, finishesSeq ht hu, hq⟩
-  | @branch yes test no P Q _ _ _ onTrue onFalse =>
+  | @branch yes no test P Q _ _ _ onTrue onFalse =>
       intro s hs
       cases decision : test s
-      · obtain ⟨t, ht, hq⟩ := onFalse s ⟨hs, decision⟩
+      · obtain ⟨t, ht, hq⟩ := onFalse callees s ⟨hs, decision⟩
         exact ⟨t, .more (by simp [advance, step, decision]) ht, hq⟩
-      · obtain ⟨t, ht, hq⟩ := onTrue s ⟨hs, decision⟩
+      · obtain ⟨t, ht, hq⟩ := onTrue callees s ⟨hs, decision⟩
         exact ⟨t, .more (by simp [advance, step, decision]) ht, hq⟩
   | @loop b test P Q w rank _ exit bodyRuns =>
       have runFrom (r : R) : ∀ s, P s → rank s = r →
@@ -155,65 +165,265 @@ theorem finiteRegion (wf : WellFounded lt)
             intro s hs heq
             cases decision : test s
             · exact ⟨s, .more (by simp [advance, step, decision]) (.refl _), exit s hs decision⟩
-            · obtain ⟨mid, bodyPath, inv, decreases⟩ := bodyRuns r s ⟨hs, decision, heq⟩
+            · obtain ⟨mid, bodyPath, inv, decreases⟩ := bodyRuns r callees s ⟨hs, decision, heq⟩
               obtain ⟨t, loopPath, hq⟩ := ih (rank mid) decreases mid inv rfl
               exact ⟨t, .more (by simp [advance, step, decision]) (finishesSeq bodyPath loopPath), hq⟩
       exact fun s hs => runFrom (rank s) s hs rfl
-  | call unmarked _ transfer keep =>
+  | call unmarked allowed transfer keep =>
       intro s hs
       obtain ⟨hpre, hlt⟩ := transfer s hs
-      obtain ⟨t, path, post⟩ := callees _ _ unmarked hpre hlt
+      obtain ⟨t, path, post⟩ := callees _ _ unmarked allowed hpre hlt
       exact ⟨t, .more rfl path, keep s t hs post⟩
   | await resolve =>
       intro s hs
       obtain ⟨t, ht, hq⟩ := resolve s hs
       exact ⟨t, .more (by simp [advance, step, ht]) (.refl _), hq⟩
-  | @atomic P G guard M ready block Q granted _ readyTrue _ guardRuns blockRuns =>
+  | @atomic g block ready P G M Q granted _ readyTrue _ guardRuns blockRuns =>
       intro s hs
+      have localCalls : Callees book lt resume entry false := by
+        intro f a hm _ hp hl
+        exact callees f a hm (fun _ => rfl) hp hl
       obtain ⟨t, ht, hg⟩ := granted s hs
-      obtain ⟨mid, guardPath, hm⟩ := guardRuns t hg
-      obtain ⟨u, blockPath, hq⟩ := blockRuns mid hm
-      have chose : Finishes book.body resume (.branch ready block spin) mid u :=
+      obtain ⟨mid, guardPath, hm⟩ := guardRuns localCalls t hg
+      obtain ⟨u, blockPath, hq⟩ := blockRuns localCalls mid hm
+      have chose : Finishes book.body resume (.branch ready block (.atomic g ready block)) mid u :=
         .more (by simp [advance, step, readyTrue mid hm]) blockPath
       have acquired : Finishes book.body resume (.await .atomic) s t :=
         .more (by simp [advance, step, ht]) (.refl _)
       exact ⟨u, .more rfl (finishesSeq acquired (finishesSeq guardPath chose)), hq⟩
 
-def CheckedBook (book : Book F S R) (lt : R → R → Prop) (resume : Outcomes S) :=
-  ∀ f s, book.marked f = false → book.pre f s →
+def CheckedBook (book : Book F S R) (lt : R → R → Prop) (resume : Outcomes S)
+    (maxWait : Bool) :=
+  ∀ f s, book.marked f = false → (book.waits f = true → maxWait = true) → book.pre f s →
     Checked book lt resume (book.rank f s) (book.waits f) (book.body f) (· = s) (book.post f s)
 
-theorem unmarkedReturns (wf : WellFounded lt) (all : CheckedBook book lt resume)
-    (unmarked : book.marked f = false) (pre : book.pre f s) :
+theorem unmarkedReturns (wf : WellFounded lt) (all : CheckedBook book lt resume maxWait)
+    (unmarked : book.marked f = false)
+    (allowed : book.waits f = true → maxWait = true) (pre : book.pre f s) :
     ∃ t, Finishes book.body resume (book.body f) s t ∧ book.post f s t := by
-  have calls (r : R) : ∀ f s, book.rank f s = r → book.marked f = false → book.pre f s →
+  have calls (r : R) : ∀ f s, book.rank f s = r → book.marked f = false →
+      (book.waits f = true → maxWait = true) → book.pre f s →
       ∃ t, Finishes book.body resume (book.body f) s t ∧ book.post f s t := by
     induction r using wf.induction with
     | h r ih =>
-        intro f s hr hm hp
-        refine finiteRegion wf (all f s hm hp) ?_ s rfl
-        intro g a hg hpre hlt
-        exact ih (book.rank g a) (hr ▸ hlt) g a rfl hg hpre
-  exact calls (book.rank f s) f s rfl unmarked pre
+        intro f s hr hm ha hp
+        refine finiteRegion wf (all f s hm ha hp) ?_ s rfl
+        intro g a hg allowedHere hpre hlt
+        have smaller : lt (book.rank g a) r := by simpa only [hr] using hlt
+        exact ih (book.rank g a) smaller g a rfl hg (ha ∘ allowedHere) hpre
+  exact calls (book.rank f s) f s rfl unmarked allowed pre
 
-theorem A (wf : WellFounded lt) (all : CheckedBook book lt resume)
+theorem A (wf : WellFounded lt) (all : CheckedBook book lt resume true)
     (unmarked : book.marked f = false) (pre : book.pre f s) :
     (∃ t, Finishes book.body resume (.call f (fun x => x)) s t ∧ book.post f s t) ∧
     ¬ ∃ trace : Nat → Config F S, trace 0 = (.call f (fun x => x), s) ∧
       ∀ i, advance book.body resume (trace i) = some (trace (i + 1)) := by
-  obtain ⟨t, path, post⟩ := unmarkedReturns wf all unmarked pre
+  obtain ⟨t, path, post⟩ := unmarkedReturns wf all unmarked (fun _ => rfl) pre
   have call : Finishes book.body resume (.call f (fun x => x)) s t := .more rfl path
   exact ⟨⟨t, call, post⟩, call.excludesInfinite rfl⟩
 
-theorem B (wf : WellFounded lt) (all : CheckedBook book lt resume)
+theorem B (wf : WellFounded lt) (all : CheckedBook book lt resume false)
     (region : Checked book lt resume entry false c P Q) (pre : P s) :
     (∃ t, Finishes book.body resume c s t ∧ Q t) ∧
     ¬ ∃ trace : Nat → Config F S, trace 0 = (c, s) ∧
       ∀ i, advance book.body resume (trace i) = some (trace (i + 1)) := by
-  have callees : Callees book lt resume entry := by
-    intro f a hm hp _
-    exact unmarkedReturns wf all hm hp
+  have callees : Callees book lt resume entry false := by
+    intro f a hm allowed hp _
+    exact unmarkedReturns wf all hm allowed hp
   obtain ⟨t, path, post⟩ := finiteRegion wf region callees s pre
   exact ⟨⟨t, path, post⟩, path.excludesInfinite rfl⟩
+
+section Numeric
+
+/-- Each operand is a bit pattern and a fixed offset (zero for unsigned
+operands, half the range for signed operands). Relations use exact arithmetic. -/
+structure IntegerDomain where
+  bits : Nat
+  offset : Int
+
+def IntegerDomain.values (d : IntegerDomain) : List Int :=
+  (List.range (2 ^ d.bits)).map (fun i => (i : Int) - d.offset)
+
+inductive Expr (n : Nat) where
+  | constant (value : Int)
+  | read (operand : Fin n)
+  | binary (op : Int → Int → Int) (left right : Expr n)
+
+def Expr.eval (args : Fin n → Int) : Expr n → Int
+  | .constant i => i
+  | .read i => args i
+  | .binary op l r => op (l.eval args) (r.eval args)
+
+def Expr.image (domains : Fin n → IntegerDomain) : Expr n → List Int
+  | .constant i => [i]
+  | .read i => (domains i).values
+  | .binary op l r => (l.image domains).flatMap fun x => (r.image domains).map (op x)
+
+theorem Expr.eval_mem_image (e : Expr n) (domains : Fin n → IntegerDomain)
+    (args : Fin n → Int) (bounded : ∀ i, args i ∈ (domains i).values) :
+    e.eval args ∈ e.image domains := by
+  induction e with
+  | constant => simp [eval, image]
+  | read i => exact bounded i
+  | binary op l r hl hr =>
+      exact List.mem_flatMap.mpr ⟨l.eval args, hl, List.mem_map.mpr ⟨r.eval args, hr, rfl⟩⟩
+
+def imageFloor : List Int → Int := List.foldr min 0
+
+theorem imageFloor_le {xs : List Int} (present : x ∈ xs) : imageFloor xs ≤ x := by
+  induction xs with
+  | nil => simp at present
+  | cons a rest ih =>
+      rcases List.mem_cons.mp present with h | h
+      · subst x
+        exact Int.min_le_left _ _
+      · exact Int.le_trans (Int.min_le_right _ _) (ih h)
+
+def Expr.coordinate (domains : Fin n → IntegerDomain) (e : Expr n) (args : Fin n → Int) :
+    Nat :=
+  (e.eval args - imageFloor (e.image domains)).toNat
+
+theorem Expr.coordinate_lt (e : Expr n) (domains : Fin n → IntegerDomain)
+    (args nextArgs : Fin n → Int) (nextBounded : ∀ i, nextArgs i ∈ (domains i).values)
+    (decreases : e.eval nextArgs < e.eval args) :
+    e.coordinate domains nextArgs < e.coordinate domains args := by
+  have lower := imageFloor_le (e.eval_mem_image domains nextArgs nextBounded)
+  unfold coordinate
+  omega
+
+theorem Expr.coordinate_eq (e : Expr n) (domains : Fin n → IntegerDomain)
+    (args nextArgs : Fin n → Int) (equal : e.eval nextArgs = e.eval args) :
+    e.coordinate domains nextArgs = e.coordinate domains args := by
+  simp [coordinate, equal]
+
+def Tuple : Nat → Type
+  | 0 => Unit
+  | n + 1 => Nat × Tuple n
+
+def tupleLex : (arity : Nat) → Tuple arity → Tuple arity → Prop
+  | 0 => fun _ _ => False
+  | n + 1 => Prod.Lex (· < ·) (tupleLex n)
+
+theorem tupleLex_wf (arity : Nat) : WellFounded (tupleLex arity) := by
+  induction arity with
+  | zero => exact ⟨fun _ => .intro _ (fun _ h => False.elim h)⟩
+  | succ _ ih => exact Prod.Lex.wf Nat.lt_wfRel.wf ih
+
+def tupleCoordinates (domains : Fin n → IntegerDomain) (args : Fin n → Int) :
+    (es : List (Expr n)) → Tuple es.length
+  | [] => ()
+  | e :: es => (e.coordinate domains args, tupleCoordinates domains args es)
+
+inductive ExprLex (before after : Fin n → Int) : List (Expr n) → Prop where
+  | first : e.eval after < e.eval before → ExprLex before after (e :: es)
+  | later : e.eval after = e.eval before → ExprLex before after es → ExprLex before after (e :: es)
+
+theorem ExprLex.ranked {before after : Fin n → Int} (less : ExprLex before after es)
+    (domains : Fin n → IntegerDomain) (bounded : ∀ i, after i ∈ (domains i).values) :
+    tupleLex es.length (tupleCoordinates domains after es) (tupleCoordinates domains before es) := by
+  induction less with
+  | @first e es lower =>
+      exact Prod.Lex.left _ _ (e.coordinate_lt domains before after bounded lower)
+  | @later e es equal _ ih =>
+      have eq := e.coordinate_eq domains before after equal
+      simp only [tupleCoordinates, List.length_cons, tupleLex]
+      rw [eq]
+      exact Prod.Lex.right _ ih
+
+/-- Component order is the first coordinate. All ranks inside a recursive
+component use a common tuple schema. -/
+def componentOrder (arity : Nat) : (Nat × Tuple arity) → (Nat × Tuple arity) → Prop :=
+  Prod.Lex (· < ·) (tupleLex arity)
+
+theorem componentOrder_wf (arity : Nat) : WellFounded (componentOrder arity) :=
+  Prod.Lex.wf Nat.lt_wfRel.wf (tupleLex_wf arity)
+
+end Numeric
+
+section Structural
+
+/-- The identity is part of a modeled owned value. The child list contains
+only owned parts, never reference targets or the states of shared handles. -/
+inductive Tree where
+  | node (identity : Nat) (children : List Tree)
+  deriving DecidableEq, Repr
+
+def Tree.select : List Nat → Tree → Option Tree
+  | [], t => some t
+  | i :: path, .node _ trees => trees[i]?.bind (select path)
+
+theorem Tree.select_size (path : List Nat) {root item : Tree}
+    (found : root.select path = some item) :
+    sizeOf item ≤ sizeOf root ∧ (path ≠ [] → sizeOf item < sizeOf root) := by
+  induction path generalizing root with
+  | nil =>
+      have equal : root = item := Option.some.inj found
+      subst root
+      exact ⟨Nat.le_refl _, fun impossible => (impossible rfl).elim⟩
+  | cons i rest ih =>
+      cases root with
+      | node id trees =>
+          cases child : trees[i]? with
+          | none => simp [select, child] at found
+          | some t =>
+              have mem := List.mem_of_getElem? child
+              have small := List.sizeOf_lt_of_mem mem
+              have within := (ih (by simpa [select, child] using found)).1
+              have strict : sizeOf item < sizeOf (Tree.node id trees) := by
+                simp only [Tree.node.sizeOf_spec]
+                omega
+              exact ⟨Nat.le_of_lt strict, fun _ => strict⟩
+
+structure Part where
+  path : List Nat
+  value : Tree
+  deriving DecidableEq
+
+def Part.original (entry : Tree) (part : Part) : Prop :=
+  part.path ≠ [] ∧ entry.select part.path = some part.value
+
+instance (entry : Tree) (part : Part) : Decidable (part.original entry) := by
+  unfold Part.original
+  infer_instance
+
+theorem Part.smaller (origin : part.original entry) : sizeOf part.value < sizeOf entry :=
+  (Tree.select_size part.path origin.2).2 origin.1
+
+/-- Listed last slot first. A take moves the existing part and its origin,
+leaving the identities of surviving slots available for later selection. -/
+def takeBack : List Part → Option (Part × List Part)
+  | [] => none
+  | last :: rest => some (last, rest)
+
+theorem takeBack_keepsOrigins (h : takeBack window = some (part, rest))
+    (origins : ∀ p ∈ window, Part.original entry p) :
+    part.original entry ∧ ∀ p ∈ rest, Part.original entry p := by
+  cases window with
+  | nil => simp [takeBack] at h
+  | cons last tail =>
+      have equal := Option.some.inj h
+      cases equal
+      exact ⟨origins last (by simp), fun p hp => origins p (by simp [hp])⟩
+
+private def leaf (id : Nat) : Tree := .node id []
+private def entryTree : Tree := .node 0 [leaf 1, leaf 2]
+private def leftPart : Part := ⟨[0], leaf 1⟩
+private def rightPart : Part := ⟨[1], leaf 2⟩
+
+-- Interior projection after a sibling replacement, and the same part moved.
+example : (Tree.node 0 [leaf 1, leaf 3]).select [0] = some leftPart.value ∧
+    leftPart.original entryTree := by decide
+example : sizeOf leftPart.value < sizeOf entryTree := Part.smaller (by decide)
+
+-- The removed parts retain their entry positions after repeated takes.
+example : takeBack [rightPart, leftPart] = some (rightPart, [leftPart]) ∧
+    takeBack [leftPart] = some (leftPart, []) ∧ rightPart.original entryTree ∧
+    leftPart.original entryTree := by decide
+example : ¬ (Part.mk [0] (leaf 9)).original entryTree := by decide
+example : ¬ (Part.mk [] entryTree).original entryTree := by decide
+example : ¬ (Part.mk [1] (leaf 1)).original entryTree := by decide
+example : ¬ (Part.mk [0] (leaf 1)).original (leaf 0) := by decide
+
+end Structural
 
 end TerminationResearch
