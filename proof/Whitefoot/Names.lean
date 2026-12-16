@@ -460,17 +460,6 @@ def DeclSort.reserved : DeclSort → Bool
   | .atomicBinder | .field | .fnParam => true
   | _ => false
 
-/-- Prelude entries whose class is finer than a module path's domain. -/
-def L3Params.prelExtra (_ : L3Params) : List (String × DeclClass) :=
-  (Prelude.nominals.flatMap fun (n, d) =>
-    if d.isOpaque then [(n, DeclClass.structCtor)]
-    else d.variants.map fun v => (v.name, DeclClass.enumVariant)) ++
-  Prelude.bounds.map fun n => (n, .builtinBound)
-
-def L3Params.prelSig (_ : L3Params) := Prelude.signature
-
-def L3Params.exchange (_ : L3Params) (n : String) := n == "swap"
-
 -- spec TYPE-6 63628149027eac10
 /-- Condition 1: a declaration in a covered role whose spelling is a
 reserved name, with its role, reserved class and ordinal. -/
