@@ -168,6 +168,66 @@ fn step_formation(source: &str, name: &str, count: usize) -> Option<Outcome> {
     certificate::form(&steps)
 }
 
+/// [PRF-1, PRF-2] The type of the first value selects the invariant
+/// even when that value or a later range argument has yet to arrive.
+fn pending_named_step(callee: &str, premise: &str) {
+    let source = |gap: &str, premise: &str| format!(
+        "struct Pair {{
+  left: u64;
+  right: u64;
+  invariant ordered(pair): pair.left <= pair.right;
+}}
+
+struct Strip {{
+  cells: Array<u64, 4>;
+  invariant(run): forall low(k in 0_u64..run^.cells.len): run^.cells[k] <= 9_u64;
+}}
+
+fn pair() -> out: Pair pure waits {{
+  return Pair(left: 1_u64, right: 2_u64);
+}}
+
+fn index() -> out: u64 pure waits {{
+  return 0_u64;
+}}
+
+fn inner(strip: Strip) -> out: unit pure waits {{
+  let pending = spawn {callee}();
+  invariant ready: 0_u64 <= 1_u64 {{
+    use {premise};
+  }}
+  {gap}let seen = pending;
+  return unit;
+}}
+{MAIN}"
+    );
+    let gap = "let other = 0_u64;\n  ";
+    assert_eq!(step_formation(&source("", premise), "ready", 1), None);
+    let unknown = step_formation(&source(gap, "absent(pending)"), "ready", 1);
+    assert!(matches!(unknown, Some(Outcome::Rejected(Rejection::Prf2(ref p))) if p.found_by.is_empty()),
+        "a genuine lookup failure: {unknown:?}");
+    let early = source(gap, premise);
+    let outcome = step_formation(&early, "ready", 1).expect("pending argument");
+    let payload = prf1(&outcome);
+    let Condition::Pending(read) = &payload.condition else { panic!("{payload:?}") };
+    assert_eq!(&payload.node, read.read.path());
+    assert_eq!(read.read.coordinate().start().value(), early.find("pending);").unwrap() as u64);
+    assert_eq!(read.binding, "pending");
+    assert_eq!(read.declaration_text, format!("let pending = spawn {callee}();"));
+    assert_eq!(read.join_text, "let seen = pending;");
+    assert_eq!(payload.step.as_deref(), Some(format!("use {premise};").as_str()));
+}
+
+#[test]
+fn a_pending_first_value_still_selects_its_type_invariant() {
+    pending_named_step("pair", "ordered(pending)");
+}
+
+#[test]
+fn a_pending_range_argument_keeps_the_first_values_type() {
+    pending_named_step("index", "low(strip, pending)");
+}
+
 /// [REL-3, PRF-1] The target and the comparison only read a parameter.
 /// The executable read delivers the multiplicity when it follows the proof
 /// immediately. Check formation alone, before redundancy or product folding.

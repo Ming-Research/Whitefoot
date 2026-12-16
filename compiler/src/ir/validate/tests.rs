@@ -183,6 +183,27 @@ fn a_valid_analysis_function_passes() {
     assert_eq!(validate_function(&valid()), Ok(()));
 }
 
+/// [WAIT-3] An unreachable block is exempt from dominance, but its
+/// delivery must still name a bound start.
+#[test]
+fn an_unreachable_await_with_an_invalid_start_is_refused() {
+    let mut function = valid();
+    let start = IrValueId(u32::MAX);
+    function.values.push(U64);
+    function.blocks.push(block(
+        vec![analysis(IrAnalysisInstruction::ContextAwait {
+            result: IrValueId(9),
+            start,
+            statement: IrNodeId(0),
+        })],
+        IrTerminator::Unreachable,
+    ));
+    let error = validate_function(&function).unwrap_err();
+    assert_eq!(error.invariant, IrInvariant::Phase);
+    assert_eq!(error.block, Some(4));
+    assert_eq!(error.value, Some(start.0));
+}
+
 /// Two arms define equal constants and write them: the join parameter is
 /// still required, because neither definition dominates the join.
 #[test]
