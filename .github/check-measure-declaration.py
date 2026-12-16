@@ -150,8 +150,8 @@ sides = ["base", "twin", "candidate"]
 reference = "base"
 twin = "twin"
 resolution = { wall = 0.02 }
-inputs = { commit = "{commit}", runner = "{runner}", measure = "alpha" }
-open = ["arguments"]
+inputs = { commit = "{commit}", runner = "{runner}", measure = "alpha", deadline_ms = "{deadline_ms}" }
+open = ["arguments", "publish_details"]
 metrics = { wall = "s", cpu = "s" }
 """
 GOOD_MEASURE_WORKFLOW = """name: measure
@@ -167,6 +167,10 @@ on:
         required: true
       # What the request asks.
       arguments:
+        required: false
+      publish_details:
+        required: false
+      deadline_ms:
         required: false
 jobs:
   measure:
@@ -223,6 +227,15 @@ class DeclarationTests(unittest.TestCase):
         problems = check(self.tree(measure=GOOD_MEASURE_WORKFLOW.replace("      arguments:\n        required: false\n", "")))
         self.assertEqual(len(problems), 1)
         self.assertIn("takes no input `arguments`", problems[0])
+
+    def test_a_publishing_measurement_requires_the_engine_deadline(self):
+        mapping = ', deadline_ms = "{deadline_ms}"'
+        for wrong in ("", ', deadline_ms = "1700000000000"'):
+            with self.subTest(mapping=wrong):
+                declaration = GOOD_DECLARATION.replace(mapping, wrong)
+                self.assertEqual(check(self.tree(declaration=declaration)), [
+                    "[ci.measure.alpha]: measure.yml publishes details and needs `deadline_ms = \"{deadline_ms}\"` in inputs",
+                ])
 
     def test_a_missing_workflow_is_refused(self):
         problems = check(self.tree(declaration=GOOD_DECLARATION.replace('"measure.yml"', '"absent.yml"')))
