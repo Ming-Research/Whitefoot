@@ -1,0 +1,64 @@
+# Gate result download in run 49792958523
+
+On 2026-12-16 the engine checked commit
+`6244e8d8ee4f31a4cbdd389420f63ac18f2dd5aa` in the same GitHub Actions run
+twice. The engine's `timed` records for work 1421 record `again=0` and
+`again=1` under `run/44/round/1`. The workflow dispatch's GitHub `head_sha`
+was `0c096d2ce5a4e641fce9f4945de7febbdffda0d4`. The engine supplied the
+checked commit as an input. Both attempts used the same merge and download
+action revisions.
+
+| Attempt | `Gate on both platforms` job | Artifact ID from merge | Download and verdict |
+| --- | --- | --- | --- |
+| [1](https://github.com/Ming-Research/Whitefoot/actions/runs/49792958523/attempts/1) | [153409241001](https://github.com/Ming-Research/Whitefoot/actions/runs/49792958523/job/153409241001) | `16997302161` | All 11 group jobs passed. Upload finalized at 12:15:18.342 UTC. At 12:15:18.672 the download reported `Artifact not found for name: test-results`, before selecting an ID or transferring bytes. The stage check then reported missing timing and budget files. |
+| [2](https://github.com/Ming-Research/Whitefoot/actions/runs/49792958523/attempts/2) | [153409528863](https://github.com/Ming-Research/Whitefoot/actions/runs/49792958523/job/153409528863) | `16996806952` | The action downloaded `16997302161`, the artifact from attempt 1. The download and stage-file check passed. The job reported a green matrix. |
+
+The [run artifact listing](https://api.github.com/repos/Ming-Research/Whitefoot/actions/runs/49792958523/artifacts?name=test-results)
+reports both artifacts under the same name. Both ZIPs are 121,869 bytes and
+have different SHA-256 digests. The GitHub download endpoint returned ZIPs for
+both IDs when investigated. The second attempt's log also records the
+first ZIP's digest after downloading it. These observations establish the
+failure in the name lookup immediately after publication and the selection of
+an earlier artifact on retry. The logs expose no internal GitHub reason for
+the failed lookup. They establish no failure of the ZIP transfer or extraction
+in attempt 1.
+
+The merge action exposes the uploaded artifact's ID and digest. GitHub's
+ZIP endpoint accepts the ID directly, and the workflow already has Actions
+read permission. Fetching that ZIP with a bounded retry protects the existing
+stage-file check from a delayed read and pairs the check with the upload by the
+same job. The regression cases simulate a reader's responses. A hosted probe
+can separately verify that the real merge output opens through the ZIP endpoint
+under the workflow token. [Merge action outputs](https://github.com/actions/upload-artifact/blob/ea165f8d65b6e75b540449e92b4886f43607fa02/merge/action.yml) [GitHub artifact ZIP endpoint](https://docs.github.com/en/rest/actions/artifacts?apiVersion=2022-11-28#download-an-artifact)
+
+The [static check before the fix](https://github.com/Ming-Research/Whitefoot/actions/runs/49796712499/job/153417984106)
+ran on `5209345b504d400b7b34704d92e3d0c9e3437ab1` and exited with status 2.
+Its new regression test failed at the workflow step check because the Gate
+still downloaded the result by name. The [static check with the fix](https://github.com/Ming-Research/Whitefoot/actions/runs/49797923933/job/153422182449)
+passed on `42b9ce2ecd8c9b85a3dae9c9dda234ae46b33905`. The test ran the
+workflow's download script with simulated immediate success, a 404 followed
+by success, persistent 404, a digest mismatch, and an invalid ZIP matching the
+supplied digest. The permanent failures left no result directory.
+
+The [hosted download probe](https://github.com/Ming-Research/Whitefoot/actions/runs/49797922698/job/153422165029)
+ran on the same commit. The merge action published artifact `16999465422`,
+and the Gate script fetched it by ID on its first request and verified
+SHA-256 `2fa35ffdc2f5f4c34e79b46af2fb9a4b851a7613d4b3c0ea9e981fa588bbc326`.
+The Gate stage check passed and the probe compared both extracted CSVs with
+the originals. The JUnit fixture was present and the separately published
+batch receipt `16996824653` was retrieved and matched its own fixture. The
+hosted probe verified real publication, retrieval and validation with the
+workflow token. Recovery from a transient failure was demonstrated by the
+simulated 404 case.
+
+The [filename regression](https://github.com/Ming-Research/Whitefoot/actions/runs/49799398139/job/153427308044)
+reproduced a `UnicodeDecodeError` on a ZIP whose digest matched and whose
+filename contained invalid UTF-8. The [next static check](https://github.com/Ming-Research/Whitefoot/actions/runs/49799717602/job/153428400629)
+passed with the artifact ID and decoding error in the diagnostic.
+
+The [regression controls](https://github.com/Ming-Research/Whitefoot/actions/runs/49801094052/job/153433154977)
+verified two more simulated responses. Removing timeout handling made a
+timeout followed by a good response fail. Extracting directly into the
+result directory made a CRC error in the last member leave partial results.
+The production step recovered from the timeout and left no result directory
+after the CRC failure.
