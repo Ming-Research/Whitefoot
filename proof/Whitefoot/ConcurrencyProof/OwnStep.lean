@@ -269,7 +269,7 @@ theorem keptWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
   ended := fun h => h.keep ((frameWalk c env s).ended h.rel) rfl
   drop := fun h => h.keep ((frameWalk c env s).drop h.rel) rfl
   write := fun h ok => h.keep ((frameWalk c env s).write h.rel ok) (lifecycleWrite_strands ok)
-  counts := fun h ho ha hs => h.keep ((frameWalk c env s).counts h.rel ho ha hs) rfl
+  counts := fun h ho ha hs hc => h.keep ((frameWalk c env s).counts h.rel ho ha hs hc) rfl
   call := fun h ho hx => h.keep ((frameWalk c env s).call h.rel ho hx)
     (by rw [setCounts_strands, Machine.emit_strands] <;> rfl)
   start := by
@@ -283,7 +283,7 @@ theorem keptWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
     rw [Machine.emit_strands, setCounts_strands] <;> rfl
   launch := fun h ho hx => Kept.launch ho hx _ _ _ _ _ _ _ h
   inOrder := fun h ho hx => h.keep ((frameWalk c env s).inOrder h.rel ho hx) (inOrderMembers_strands _ _ _ _ _)
-  create := fun h ok => h.keep ((frameWalk c env s).create h.rel ok) (create_strands ok)
+  create := fun h ho ok => h.keep ((frameWalk c env s).create h.rel ho ok) (create_strands ok)
   share := fun h ok => h.keep ((frameWalk c env s).share h.rel ok) (share_strands ok)
   close := fun h ok hs hid hp fr adv =>
     (h.keep (h.rel.close ok) (close_strands ok)).set ((frameWalk c env s).close h.rel ok hs hid hp fr adv)
@@ -297,19 +297,6 @@ theorem keptWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
   commit := fun h => h.keep ((frameWalk c env s).commit h.rel) rfl
 
 /-! ## The host's steps -/
-
-theorem writePairs_strands {y : StrandId} {hs : List ObjId} :
-    ∀ (ps : List (Place × Held)) {m n : Machine P}, writePairs m y hs ps = .ok n → n.strands = m.strands
-  | [], m, n, ok => by
-    rw [writePairs] at ok
-    cases ok
-    rfl
-  | (p, v) :: rest, m, n, ok => by
-    rw [writePairs] at ok
-    split at ok
-    · rename_i b hw
-      rw [writePairs_strands rest ok, lifecycleWrite_strands hw]
-    · cases ok
 
 /-- A step of the host, a production or a termination, keeps the strands'
 ids: a production sets the record of the strand whose call it concerns. -/
@@ -339,7 +326,7 @@ theorem host_ids {C : Type} [Code C P] {c : C} {env : Env} {m m' : Machine P} {s
       show ((u.markHost m.trace.size).setStrand _).strands.map (·.id) = _
       rw [setStrand_ids]
       show u.strands.map (·.id) = _
-      rw [writePairs_strands _ hpairs, Machine.emit_strands]
+      rw [writePairs_strands hpairs, Machine.emit_strands]
   | terminate =>
     simp only [stepAt] at step
     split at step <;> try contradiction

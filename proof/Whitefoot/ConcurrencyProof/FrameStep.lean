@@ -1356,12 +1356,13 @@ theorem frameWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) : Ste
   ended := fun h => h.congr rfl rfl rfl rfl rfl rfl rfl
   drop := fun h => h.drop _
   write := fun h ok => h.write ok
-  counts := fun h ho ha hs => h.setCounts ho _ ha hs
+  counts := fun h ho ha hs _ => h.setCounts ho _ ha hs
   call := fun h ho hx => h.call ho hx _ _
   start := fun h ho hx => h.start ho hx _ _ _ _
   launch := fun h ho hx => Rel.launch ho hx _ _ _ _ _ _ _ h
   inOrder := fun h ho hx => Rel.inOrder ho hx _ _ _ _ h
-  create := fun h ok => h.create ok
+  create := fun h ho ok => (h.create ok).setCounts ho _ (by simp [StepWalk.create_counts ok])
+    (by simp [StepWalk.create_counts ok])
   share := fun h ok => h.share ok
   close := fun h ok hs hid _ fr _ => (h.close ok).set hs hid fr
   begin := fun h ok => h.begin ok
@@ -1439,7 +1440,7 @@ theorem Rel.hostEnded (h : Rel s a m) (v : Held) :
 
 theorem frameHost (s : StrandId) : HostWalk s (Rel (P := P) s) where
   mark := fun h => h.mark
-  produced := fun {_ _ x md} _ h hs =>
+  produced := fun {_ _ x md} _ h hs _ =>
     h.set (st := { x with mode := md }) hs (by have hid := StepWalk.found_id hs; exact hid) (.of_eq rfl)
   hostEnded := fun h => h.hostEnded _
 
