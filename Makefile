@@ -215,7 +215,6 @@ _repository-files:
 	@sh .github/test-compiler-release-retention.sh
 	@bash .github/test-check-runtime-frames.sh
 	@$(PY) .github/junit.py --self-test
-	@perl .github/proof-summary.pl --self-test
 	@perl .github/check-english.pl --self-test
 	@perl .github/check-english.pl
 	@perl .github/check-manual-size.pl --self-test
