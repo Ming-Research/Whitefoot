@@ -169,3 +169,186 @@ impl Checker<'_, '_> {
         Ok(())
     }
 }
+
+/// A proof read that precedes delivery, with its owning judgment and the
+/// position where the result will be joined. Lookup reports the error in
+/// formation order, including the order of a target and its certificate.
+pub(super) type PendingReads =
+    std::collections::HashMap<NodeId, (SemanticRule, crate::SemanticLocation)>;
+
+impl DeclarationInventory<'_> {
+    /// Use resolved source identities before type checking the body. Examining
+    /// later statements here does not perform their semantic judgments.
+    pub(super) fn plan_joins(
+        &self,
+        statements: &[NodeId],
+        awaits: &mut Vec<crate::semantic::model::CheckedContextAwait>,
+    ) -> Result<PendingReads, CheckStop> {
+        let mut pending = PendingReads::new();
+        for wrapper in statements {
+            for call in self.tree.descendants_with(*wrapper, Production::Call)? {
+                if self.is_spawn(call)?
+                    && let CallPosition::LetRightHandSide(start) = self.call_position(call)?
+                {
+                    awaits.push(self.bound_join(start, &mut pending)?);
+                }
+            }
+        }
+        Ok(pending)
+    }
+
+    fn bound_join(
+        &self,
+        start: NodeId,
+        pending: &mut PendingReads,
+    ) -> Result<crate::semantic::model::CheckedContextAwait, CheckStop> {
+        let invalid = SemanticCompilerFailure::InvalidCanonicalTree;
+        let declaration = self
+            .declaration_at(start, crate::DeclarationRole::Let)?
+            .id();
+        let wrapper = self.tree.parent(start)?.ok_or(invalid)?;
+        let block = self.tree.parent(wrapper)?.ok_or(invalid)?;
+        let siblings = self.tree.children_with(block, Production::Stmt)?;
+        let index = siblings.iter().position(|&s| s == wrapper).ok_or(invalid)?;
+        let mut plan = crate::semantic::model::CheckedContextAwait {
+            statement: self.tree.path(start)?.clone(),
+            before: None,
+            named: false,
+        };
+        let mut unavailable = Vec::new();
+        let mut attached = Vec::new();
+        let mut join = None;
+        for (offset, &later) in siblings[index + 1..].iter().enumerate() {
+            let statement = self.tree.only_child(later)?;
+            let path = self.tree.path(later)?;
+            for usage in self.resolved.lexical_uses_under(path.components()) {
+                if !matches!(usage.target(), crate::ResolvedTarget::Source { declaration: id, .. } if id == declaration)
+                {
+                    continue;
+                }
+                let read = self
+                    .tree
+                    .node_with_path(usage.origin().node())
+                    .ok_or(invalid)?;
+                if let Some(rule) = self.proof_read_rule(read, later)? {
+                    attached.push((read, rule));
+                } else {
+                    plan.named = true;
+                }
+            }
+            if self.tree.production(statement)? == Production::InvariantStmt {
+                continue;
+            }
+            if plan.named || self.leaves_start_block(later)? {
+                plan.before = Some(u32::try_from(offset + 1).map_err(|_| invalid)?);
+                join = Some(self.node_location(self.tree.path(statement)?)?);
+                break;
+            }
+            // This executable statement separates these proofs from any
+            // later join. At the joining statement or block end the remaining
+            // proofs run after delivery, as do nested proofs in that statement.
+            unavailable.append(&mut attached);
+        }
+        if !unavailable.is_empty() {
+            let site = match join {
+                Some(site) => site,
+                None => crate::SemanticLocation::SourceNode(
+                    self.tree.path(block)?.clone(),
+                    self.tree.closing_brace_coordinate(block)?,
+                ),
+            };
+            for (read, rule) in unavailable {
+                pending.insert(read, (rule, site.clone()));
+            }
+        }
+        Ok(plan)
+    }
+
+    fn proof_read_rule(
+        &self,
+        read: NodeId,
+        wrapper: NodeId,
+    ) -> Result<Option<SemanticRule>, CheckStop> {
+        let mut current = read;
+        while current != wrapper {
+            match self.tree.production(current)? {
+                Production::ProofUse => {
+                    let range = self
+                        .tree
+                        .first_child_with(current, Production::UsePremise)?
+                        .map(|premise| self.tree.first_child_with(premise, Production::AtomList))
+                        .transpose()?
+                        .flatten()
+                        .is_some();
+                    return Ok(Some(if range {
+                        SemanticRule::Range4
+                    } else {
+                        SemanticRule::Prf1
+                    }));
+                }
+                Production::RangeClause => return Ok(Some(SemanticRule::Range1)),
+                Production::ApartClause => return Ok(Some(SemanticRule::Range5)),
+                Production::HeaderInvariant | Production::InvariantStmt => {
+                    return Ok(Some(SemanticRule::Inv1));
+                }
+                _ => {
+                    current = self
+                        .tree
+                        .parent(current)?
+                        .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    /// A transfer to a loop or value initializer inside this later statement
+    /// does not leave the block that contains the start.
+    fn leaves_start_block(&self, wrapper: NodeId) -> Result<bool, CheckStop> {
+        for kind in [Production::ReturnStmt, Production::PropagateLetRhs] {
+            if !self.tree.descendants_with(wrapper, kind)?.is_empty() {
+                return Ok(true);
+            }
+        }
+        for kind in [
+            Production::BreakStmt,
+            Production::ContinueStmt,
+            Production::GiveStmt,
+        ] {
+            for transfer in self.tree.descendants_with(wrapper, kind)? {
+                let label = self
+                    .resolved
+                    .lexical_uses_at(transfer)
+                    .find(|usage| usage.role() == crate::LexicalUseRole::BreakLabel)
+                    .map(crate::LexicalUseRecord::target);
+                let mut current = transfer;
+                loop {
+                    current = self
+                        .tree
+                        .parent(current)?
+                        .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
+                    if current == wrapper {
+                        return Ok(true);
+                    }
+                    let owner = self.tree.production(current)?;
+                    if kind == Production::GiveStmt {
+                        if matches!(owner, Production::ValueMatch | Production::ValueIf) {
+                            break;
+                        }
+                    } else if matches!(owner, Production::LoopStmt | Production::ForStmt) {
+                        let Some(crate::ResolvedTarget::Source { declaration, .. }) = label else {
+                            break;
+                        };
+                        if self
+                            .optional_declaration_at(current, crate::DeclarationRole::LoopLabel)?
+                            .is_some_and(|l| l.id() == declaration)
+                        {
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        Ok(false)
+    }
+}

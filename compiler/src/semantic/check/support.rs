@@ -139,10 +139,26 @@ impl<'unit> DeclarationInventory<'unit> {
                 return Ok(usage);
             }
         }
-        self.resolved
+        let usage = self
+            .resolved
             .lexical_uses_at(node)
             .find(|usage| roles.contains(&usage.role()))
-            .ok_or_else(|| SemanticCompilerFailure::InvalidResolution.into())
+            .ok_or(SemanticCompilerFailure::InvalidResolution)?;
+        if let Some((rule, join)) = check_context
+            .pending_reads
+            .and_then(|reads| reads.get(&node))
+        {
+            return self.issue_node(
+                *rule,
+                node,
+                SemanticIssueKind::PendingSpawnResult {
+                    binding: usage.spelling().to_owned(),
+                    join: join.clone(),
+                    mechanical_fix: super::repairs::PENDING_SPAWN,
+                },
+            );
+        }
+        Ok(usage)
     }
     pub(super) fn dependent_declaration_at(
         &self,
