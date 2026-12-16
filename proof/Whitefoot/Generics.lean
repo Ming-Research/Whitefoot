@@ -453,7 +453,8 @@ def groupFaults (sc : NameScope) (d : DeclView) : List Staged :=
 -- spec FN-3 a7aace44203e02df
 -- spec FN-3 3953f7b50c0c9125
 /-- FN-3 on a binding declaration. The expanded arguments match the
-interface header in count and kind, even for an empty body. For each
+interface header in count and kind, even for an empty body. Argument
+lookups are reported at their written occurrences. For each
 member in source order it writes one entry, in that order, with the
 member's name and an explicitly selected function: an entry that is
 unknown, repeated, extra or out of order is condition 4, at the entry, and a
@@ -470,9 +471,9 @@ def bindingFaults (sc : NameScope) (d : DeclView) : List Staged :=
     | .error miss => ((missRejection use miss).map fun r => (Modules.Stage.resolution, r)).toList
     | .ok (.target (.decl _ i) _) =>
       let ps := nominalParams sc q none
-      match expandArgs sc none site args with
-      | (none, errors) => errors.map fun r => (Modules.Stage.resolution, r)
-      | (some xs, _) =>
+      match (expandArgs sc none site args).1 with
+      | none => []
+      | some xs =>
         if !kindsAgree ps xs then
           [(Modules.Stage.semantic, condRej "FN-3" 3 site [q.text, s!"{ps.map XParam.kind}", s!"{xs.map XArg.kind}"])]
         else
