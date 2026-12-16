@@ -31,9 +31,11 @@ private def noneArray : Program :=
   constructed [.decl { mainView [m, exitWith "0" (cat 900 930)] (cat 780 790) with
     argumentSites := [((1, 1), { argument := cat 807 816 })] }]
 
-private def slots (t : TyW) : Program :=
+private def slots (t : TyW) (bound : Bool := false) : Program :=
   let c := callW (here "slots_new") (cat 800 838) [] [t, cTerm (.num 4)]
-  constructed [.decl { mainView [stmt (.call c) (cat 800 839), exitWith "0" (cat 900 930)] (cat 780 790) with
+  let k := if bound then StmtKind.letE "xs" (.call c) else .call c
+  let s := stmt k (cat (if bound then 791 else 800) 839)
+  constructed [.decl { mainView [s, exitWith "0" (cat 900 930)] (cat 780 790) with
     argumentSites := [((1, 1), { argument := cat 812 827 }), ((1, 1 + t.length), { argument := cat 829 830 })] }]
 
 private def moduleErrors (p : Program) :=
@@ -59,6 +61,16 @@ private def elementError := refused (cat 812 827) .element
 #guard retained (slots boxedW) (Ty.prelude "Slots" [boxed] [.lit 4])
 #guard moduleErrors (slots boxedW) == [] && instanceErrors (slots boxedW) == []
 #guard runProbe (slots boxedW) == .accept
+
+-- Binding the same result must preserve the complete written targ
+-- as the site of the refusal [TYPE-9, DIAG-1].
+#guard retained (slots arrayW true) (Ty.prelude "Slots" [arrayU8] [.lit 4])
+#guard moduleErrors (slots arrayW true) == [(.semantic, elementError)]
+#guard instanceErrors (slots arrayW true) == [elementError]
+#guard runProbe (slots arrayW true) == .reject elementError
+#guard retained (slots boxedW true) (Ty.prelude "Slots" [boxed] [.lit 4])
+#guard moduleErrors (slots boxedW true) == [] && instanceErrors (slots boxedW true) == []
+#guard runProbe (slots boxedW true) == .accept
 
 -- Substitution alone makes the unbound window's element inadmissible.
 -- A type argument with no placement and a referent take no place [TYPE-8, TYPE-9].
@@ -188,14 +200,15 @@ private def firstExchangeFault (earlier raw : Bool) : Bool :=
 
 -- The first refusal may be a raw exchange inside a reference parameter
 -- or a field, ahead of a later result or field that takes a place.
-private def holder : ItemView :=
-  let refs : List Param := ["first", "second"].map fun x => { name := x, kind := "&", ty := arrayW }
+private def holderFor (t : TyW) (params : List Generic) : ItemView :=
+  let refs : List Param := ["first", "second"].map fun x => { name := x, kind := "&", ty := t }
   let sig : FnSigW :=
     { params := refs, results := [unitResult]
       row := [.lit "writes", .binder "first", .lit "writes", .binder "second"] }
   let g : Generic := { name := "exchange", kind := "fn", fnSig := some sig }
-  .decl { kind := .struct, name := "Holder", generic := true, header := { generics := [g] }, site := cat 5 75 }
+  .decl { kind := .struct, name := "Holder", generic := true, header := { generics := params ++ [g] }, site := cat 5 75 }
 
+private def holder := holderFor arrayW []
 private def holding := tyN "Holder" [.fnArg (here "swap") 1 :: arrayW]
 
 private def headerExchange : Program :=
@@ -223,6 +236,57 @@ private def fieldExchange (first : Bool) : Program :=
 
 #guard moduleErrors (fieldExchange true) == [(.semantic, headerSwap)]
 #guard moduleErrors (fieldExchange false) == [(.semantic, refused (cat 108 148) .field "type")]
+
+-- FN-2 and TYPE-9. Holder stores nothing. Only the written swap in
+-- Pair's field gives T a placement after substituting the request.
+private def pairDecl : DeclView :=
+  let t := tyN "T"
+  let field := tyN "Holder" [t, .fnArg (here "swap") 1 :: t]
+  { kind := .struct, name := "Pair", generic := true, site := cat 100 201
+    header := { generics := [{ name := "T" }] }
+    fields := [{ name := "h", ty := field, site := cat 108 148 }]
+    rawArgSites := [(0, cat 117 145)] }
+
+private def pairRequest := cat 800 860
+
+private def pairProgram (cell : Bool) : Program :=
+  let t := tyN "Pair" [if cell then boxedW else arrayW]
+  let c := callW (here "slots_new") pairRequest [] [t, cTerm (.num 4)]
+  constructed [holderFor (tyN "A") [{ name := "A" }], .decl pairDecl,
+    mainWith [stmt (.call c) (cat 800 861)]]
+
+private def pairDemand (p : Program) (cell : Bool) : NominalDemand :=
+  let sc := NameScope.of fixtureParams l3Fixture p bundleModule constructedFile pairDecl
+  let a := Argument.nominal (.prelude "Array") [.int 8 false]
+  ⟨sc, [if cell then .nominal (.prelude "Box") [a] else a], pairRequest⟩
+
+private def pairFaults (cell : Bool) :=
+  let p := pairProgram cell
+  nominalFaults (Inventory.ofProgram fixtureParams l3Fixture p) (pairDemand p cell)
+
+private def pairInspection (cell : Bool) (expected : List Rejection) : Bool :=
+  let p := pairProgram cell
+  let typed := p.typed fixtureParams l3Fixture
+  let visit : NominalVisits := fun _ _ _ src _ => (#[[pairDemand src cell]], true)
+  let checks := entryChecks visit fixtureParams l3Fixture p
+  let run := runEntry fixtureParams probeFuel checks typed mainInst.fn
+  let key := Ty.named (.program bundleModule "Pair") [if cell then boxed else arrayU8] []
+  match run.checked.head?, boundUnit typed, namedEntries typed with
+  | some (fn, [(task, reports)]), .ok u, [e] =>
+    retained p (Ty.prelude "Slots" [key] [.lit 4]) &&
+      fn.isEmpty && task.request == pairRequest && typePart task.term == some key &&
+      reports == expected && run.reports == expected &&
+      entryConditions fixtureParams probeFuel checks fixtureSupplied typed u e ==
+        expected.map (fun r => (Stage.semantic, r))
+  | _, _, _ => false
+
+#guard moduleErrors (pairProgram false) == [] && instanceErrors (pairProgram false) == []
+#guard moduleErrors (pairProgram true) == [] && instanceErrors (pairProgram true) == []
+#guard pairFaults false == [headerSwap]
+#guard pairFaults true == []
+#guard pairInspection false [{ headerSwap with payload := headerSwap.payload ++
+  [bundleModule.text, "Pair", mainInst.fn.text, reprStr pairRequest] }]
+#guard pairInspection true []
 
 /-! MOD-8 still requires a definition. Inspect the reached instance
 independently, including the caller and call site on the reported error. -/
