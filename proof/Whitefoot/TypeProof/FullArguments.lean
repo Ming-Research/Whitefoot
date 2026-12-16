@@ -817,8 +817,9 @@ private theorem complete_items (ex : Expands sc pt s ws xs) (ok : Sound sc t)
       cases target <;> simp only [FnArgTarget.ordinaryRef] at hr
       all_goals try contradiction
       all_goals
-        simp only [decode, callable, beq_self_eq_true, ↓reduceIte, ht, valid, hr, hv, Head.run]
-        exact child.node (.function r)
+        cases hr
+        simpa only [decode, callable, beq_self_eq_true, ↓reduceIte, ht, valid, hv,
+          FnArgTarget.ordinaryRef, Head.run] using child.node (.function _)
   | boundMember sc pt s q r b j src args selected ht hs _ hp kind ih =>
     cases depth with
     | zero => omega

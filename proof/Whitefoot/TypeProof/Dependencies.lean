@@ -208,14 +208,17 @@ inductive Walk {α : Type} (step : α → α → Prop) : α → α → Prop wher
   | refl (x : α) : Walk step x x
   | next (x y z : α) : step x y → Walk step y z → Walk step x z
 
-/-- Read the dependencies before expanding any group. Include nested
-uses inside entry arguments. An imported binding has its own identity. -/
+/-- Read the dependencies before expanding any group. A forwarded
+member depends on the binding that supplies it. -/
 def BindingStep (pr : Params) (l3 : L3Params) (p : Program) (x y : DeclRef) : Prop :=
   ∃ m ∈ p.unitModules, ∃ f d, (f, d) ∈ moduleDecls p m ∧ d.kind = .binding ∧ x = .decl m d.name ∧
-    ∃ w s, ((s = d.site ∧ ∃ iface items, d.bindsTo = some (iface, items) ∧ w ∈ items) ∨
-      (∃ e ∈ d.entries, s = e.site ∧ w ∈ e.targs)) ∧
-      ∃ q b, Modules.WTok.name q 0 ∈ w ∧
-        groupTarget (NameScope.of pr l3 p m f d) none s q = some (.binding y b)
+    let sc := NameScope.of pr l3 p m f d
+    (∃ w s, ((s = d.site ∧ ∃ iface items, d.bindsTo = some (iface, items) ∧ w ∈ items) ∨
+      (∃ e ∈ d.entries, s = e.site ∧ w ∈ e.qualifier ++ e.targs)) ∧
+      ∃ q b, Modules.WTok.name q 0 ∈ w ∧ groupTarget sc none s q = some (.binding y b)) ∨
+    (∃ e ∈ d.entries, e.qualifier = [] ∧ ∃ b j, fnArgTarget sc e.fn none e.site = .ok (.member y b j)) ∨
+    (∃ pt s q k rest, (pt, s, q, k, 0, rest) ∈ rawTokens d ∧
+      ∃ b j, fnArgTarget sc q pt s = .ok (.member y b j))
 
 /-- A binding that a group use written in the declaration names, directly or
 through the bindings its own lists name, whose declaration cites FN-2
