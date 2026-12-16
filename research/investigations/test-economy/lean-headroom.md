@@ -648,8 +648,8 @@ monitor problems over the two concurrent schedules and the longest case
 still used 10,000,000 steps. Lean accepted the failed-prefix control and
 rejected the missing-group control on the fourth group's type. The scratch
 caller-collision probe failed to elaborate because its second `insert`
-was parsed as a function argument. That probe and the wrong-row control
-need a new run.
+was parsed as a function argument. The repeat below used two separate
+insertion expressions and ran the wrong-row control.
 
 The [cold and wide job](https://github.com/Ming-Research/Whitefoot/actions/runs/49796737912/job/153418063768)
 ran on Xeon 6975P-C with a 13,653 MiB limit and no swap. The cold build used
@@ -669,3 +669,64 @@ rebuild the cgroup stopped the Lean process building
 subsequent theorem command rebuilt the missing module and exited 0.
 The artifact includes actual Lake jobs, exits and stage counters.
 [Cold and wide logs](https://github.com/Ming-Research/Whitefoot/actions/runs/49796737912/artifacts/17000836114)
+
+### Repeated combined trial (2026-12-16)
+
+The repeat tested `b6a9df621950784617e4fef64ca1f69c18e8e202`, `proof/` tree
+`3e78a3ef9c0b19ff537605f9938fa6e64dfc2289`. It used the first trial's
+toolchain, four processors per job, the same commands and the same View
+edit. The paired job reused the same main cache key and original source
+commit. Its host was Xeon Platinum 8573C, with a no-swap cap of
+14,611,800,064 bytes. [Paired job log](https://github.com/Ming-Research/Whitefoot/actions/runs/49801247055/job/153433680220)
+
+| Paired command | Exit | Wall (s) | User (s) | System (s) | Peak (bytes) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Original walk | 0 | 66.99 | 64.16 | 2.82 | 11,264,032,768 |
+| Grouped walk | 0 | 71.16 | 68.99 | 2.22 | 3,828,887,552 |
+| Original cases | 0 | 53.37 | 53.21 | 0.27 | 189,952,000 |
+| Prepared cases | 0 | 31.20 | 31.02 | 0.27 | 184,131,584 |
+
+The grouped walk used 66.0% less peak memory and 6.2% more elapsed time.
+Prepared cases took 41.5% less time and used 5.55 MiB less peak memory. The 91
+records matched, the long case exhausted all 10,000,000 steps and the
+monitor reported zero problems on both first-case schedules. The missing
+record made the comparison exit 1. The failed-prefix and missing-group
+controls produced their expected results. Two points differing only in
+caller hashed alike and retrieved their distinct rows. Lean rejected the
+wrong-row insertion with an equality type mismatch and exit 1, and
+reported only `propext`, `Classical.choice` and `Quot.sound` for
+`Watched.rowAt_eq_direct`.
+
+The cold and wide job used Xeon 6975P-C with a no-swap cap of
+14,316,785,664 bytes. The cold build started without Lake products. Its
+coverage command built two Lean modules, and the main build built 565
+Lean modules, 479 C objects, 431 dynamic libraries, four executables and
+one shared library. The wide build restored those products with the
+same one-source View edit. It built all 483 predicted Lean modules and
+issued no native build jobs. `FirstCaseWalk` took 95 s cold and 98 s wide.
+`Whitefoot.SyntaxProof.Select` took 88 s cold and 80 s wide.
+[Cold and wide job log](https://github.com/Ming-Research/Whitefoot/actions/runs/49801247055/job/153433679607)
+
+| Start | Stage | Exit | Wall / budget (s) | User (s) | System (s) | Peak (bytes) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Cold | `proof-coverage` | 0 | 2.96 / 10 | 3.12 | 0.34 | 229,670,912 |
+| Cold | `proof-build` | 0 | 681.55 / 290 | 2,436.29 | 126.69 | 10,129,457,152 |
+| Cold | `proof-theorems` | 0 | 2.03 / 10 | 1.79 | 0.31 | 272,416,768 |
+| Cold | `proof-conformance` | 0 | 3.51 / 10 | 3.30 | 0.11 | 132,882,432 |
+| Cold | `proof-runs` | 0 | 23.11 / 45 | 22.99 | 0.19 | 185,794,560 |
+| Cold | `proof-syntax` | 0 | 3.28 / 10 | 3.13 | 0.19 | 173,547,520 |
+| Wide | `proof-coverage` | 0 | 0.90 / 10 | 0.70 | 0.10 | 125,181,952 |
+| Wide | `proof-build-cached-wide` | 0 | 557.01 / 290 | 1,927.05 | 103.21 | 14,138,540,032 |
+| Wide | `proof-theorems` | 0 | 2.24 / 10 | 1.85 | 0.41 | 390,524,928 |
+| Wide | `proof-conformance` | 0 | 3.84 / 10 | 3.29 | 0.17 | 207,540,224 |
+| Wide | `proof-runs` | 0 | 23.36 / 45 | 22.98 | 0.22 | 257,187,840 |
+| Wide | `proof-syntax` | 0 | 3.43 / 10 | 3.16 | 0.21 | 229,634,048 |
+
+Every stage recorded zero `max`, `oom` and `oom_kill` events. The cold
+build had 3,993.35 MiB spare. The wide build had 169.99 MiB spare and
+failed the 2,048 MiB requirement. The first wide trial exited 1 on an
+out-of-memory event. These trials establish the improvement to the
+isolated walk and to case execution, and show a remaining memory risk
+for wide builds of this library layout on Xeon 6975P-C. The build times
+in both starts also exceeded their 290 s budget.
+[Complete stage logs](https://github.com/Ming-Research/Whitefoot/actions/runs/49801247055/artifacts/17002528343)
