@@ -1267,6 +1267,18 @@ def directRecursion : Program :=
          [[.fnArg (here "f") 1, .fnArg (here "g") 1, .fnArg (here "w") 0]]) 260]
     (callW (here "f") (mainAt 403 419) [] [[.fnArg (here "plain") 0]])
 
+/-- `main` calls `f::<B>()` with `B.run = plain`. Both `f` and `g` introduce
+`interface I`, whose only parameter is the function for `run`. The body of
+`f` returns `h::<fn k::<fn f::<arg>>>()` and `g` calls `I::run()`. -/
+def nestedGroupRecursion (arg : TyW) : Program :=
+  let run : BindEntry := { member := "run", fn := here "plain", site := mainAt 62 80 }
+  nestedProgram
+    [runIface, bindingView "B" "I" [] [run] (mainAt 60 61), applyDef "h" 200, applyDef "k" 220,
+     returnsCall "g" [iGroup] (callW (here "I") (mainAt 243 248) (member := some "run")) 240,
+     returnsCall "f" [iGroup]
+       (callW (here "h") (mainAt 263 268) [] [[.fnArg (here "k") 1, .fnArg (here "f") 1] ++ arg]) 260]
+    (callW (here "f") (mainAt 403 419) [] [tyN "B"])
+
 /-- The type and const actuals of each instance of `n` in `main`'s closure. -/
 def tysOf (p : Program) (n : String) : List (List TyRef) :=
   ((closureOfMain p).filter (·.fn == .decl rootMod n)).map (·.tys)
@@ -1308,6 +1320,16 @@ def tysOf (p : Program) (n : String) : List (List TyRef) :=
 #guard rejectsBy directRecursion "FN-6"
 #guard runProbe (nestedRecursion [.fnArg (here "w") 0]) == .accept
 #guard runProbe (nestedRecursion [.fnArg (here "plain") 0]) == .accept
+
+-- FN-3 expands I to the caller's function parameter even with no header
+-- binders. On the f → f edge, g::<I> wraps that parameter, I forwards it
+-- at the same position, and g::<B> uses the closed binding (FN-6).
+#guard match runProbe (nestedGroupRecursion (.fnArg (here "g") 1 :: tyN "I")) with
+  | .reject r => r.rule == "FN-6" && r.site == mainAt 263 268 &&
+      r.payload == [(fnOf "f").text, (fnOf "f").text, "fn g"]
+  | _ => false
+#guard runProbe (nestedGroupRecursion (tyN "I")) == .accept
+#guard runProbe (nestedGroupRecursion (.fnArg (here "g") 1 :: tyN "B")) == .accept
 
 -- The keys at depth are `Kernel.L3.encoding`'s.
 #guard keyedOnce deepNested "outer" [fnArgument "mid" [fnArgument "inner" [fnArgument "boxed"]]] &&
