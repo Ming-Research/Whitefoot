@@ -180,11 +180,72 @@ expectation, showing the name-sensitive behavior. The full matrix ran at
 `6fcc83c082d760f638d389fd9527a8ff591d8634`.
 [Initial CI job][first-job] · [Full-matrix revision][probe-revision]
 
-The engine request below reproduces the passing run. The Rust job logs the
-build and exact test commands under `fast/test-build`, `fast/tests` and
-`fast/cases`. The Lean job logs the proof commands and the output from
-`Fixtures.RouteAmbiguity` in its build stage.
-[Rust job][rust-job] · [Lean job][lean-job]
+Both Rust jobs built the library and corpus test binaries under the
+`gate` profile. In these commands, `RUNNER_TEMP` is the GitHub Actions
+scratch directory that holds the fast job's restored Cargo configuration.
+`fast_test` and `runner` spell out the shared command and the test
+binary's runner arguments. [Initial Rust job][first-job] · [Full Rust job][rust-job]
+
+```bash
+fast_test=(
+  cargo
+  test
+  --manifest-path compiler/Cargo.toml
+  --profile gate
+  --config "$RUNNER_TEMP/fast-cargo.toml"
+)
+runner=(--config "target.'cfg(unix)'.runner=['env','RUSTC_BOOTSTRAP=1']")
+
+perl .github/run-check.pl fast/test-build "${fast_test[@]}" \
+  --lib --test=corpus --no-run --locked --offline
+```
+
+At `2b387b06`, the named-test step ran the candidate-count expectation
+that exposed the difference. At `28f5a127`, it ran the expanded
+observation and return-goal probe. Both commands also ran the existing
+resolver control. [Initial Rust job][first-job] · [Full Rust job][rust-job]
+
+```bash
+# At 2b387b06
+perl .github/run-check.pl fast/tests "${fast_test[@]}" --locked --offline "${runner[@]}" \
+  --lib --test=corpus --no-fail-fast -- -Z unstable-options --report-time --exact --include-ignored \
+  driver::draft_rules::tests::omitted_route_requires_one_result_with_the_written_variant \
+  resolution::tests::route_labels_retain_the_declared_enum_when_a_prelude_variant_has_the_same_name
+
+# At 28f5a127
+perl .github/run-check.pl fast/tests "${fast_test[@]}" --locked --offline "${runner[@]}" \
+  --lib --test=corpus --no-fail-fast -- -Z unstable-options --report-time --exact --include-ignored \
+  driver::draft_rules::tests::observes_same_named_result_variant_routes \
+  resolution::tests::route_labels_retain_the_declared_enum_when_a_prelude_variant_has_the_same_name
+```
+
+Both jobs ran the same two conformance cases by passing their IDs to the
+corpus adapter. [Initial Rust job][first-job] · [Full Rust job][rust-job]
+
+```bash
+export WHITEFOOT_CONFORMANCE_CASES='call4-neg-ambiguous-route-over-two-enum-ordinals type6-pos-variants-belong-to-their-enum'
+perl .github/run-check.pl fast/cases "${fast_test[@]}" --locked --offline "${runner[@]}" \
+  --test corpus -- -Z unstable-options --report-time --exact --nocapture \
+  conformance::adapter::the_corpus_reaches_its_declared_verdict_through_the_ordinary_compiler_path
+```
+
+At `28f5a127`, the proof job invoked the CI proof driver below.
+Its `proof-build-cached` stage ran the Lake command in `proof/`.
+Building `Fixtures.RouteAmbiguity` printed the route findings.
+[Lean job][lean-job]
+
+```bash
+bash "$PROOF_CHECK/proof-check.sh" "$RUNNER_TEMP/proof-logs"
+```
+
+```bash
+cd proof
+lake \
+  build
+```
+
+The engine request below reproduces the passing run, including the
+runner setup. [Rust job][rust-job] · [Lean job][lean-job]
 
 ```json
 {
