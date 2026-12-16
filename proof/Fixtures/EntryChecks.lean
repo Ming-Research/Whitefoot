@@ -169,11 +169,13 @@ private def underflow := condRej "CONST-1" 4 (cat 70 78) ["k - 1", "-1", "u64"]
 
 -- Two invocations at one site with different callbacks. The callbacks
 -- have identical signatures and neither is invoked by g.
-private def sameSite : Program :=
-  constructed [unitGeneric "a" [] 100, unitGeneric "b" [] 150,
-    unitGeneric "g" [{ name := "work", kind := "fn", fnSig := some unitSig }] 200,
+private def atOneSite (extra : List ItemView) (body : List StmtW) : Program :=
+  constructed (extra ++ [unitGeneric "a" [] 100, unitGeneric "b" [] 150,
+    unitGeneric "g" [{ name := "work", kind := "fn", fnSig := some unitSig }] 200 body,
     mainWith [callStmt "g" [[.fnArg (here "a") 0]] 800,
-              callStmt "g" [[.fnArg (here "b") 0]] 800]]
+              callStmt "g" [[.fnArg (here "b") 0]] 800]])
+
+private def sameSite := atOneSite [] []
 
 private def callbackKey (name : String) : Inst :=
   ⟨g, [], [⟨.decl bundleModule name, []⟩]⟩
@@ -181,16 +183,63 @@ private def callbackKey (name : String) : Inst :=
 private def callback (name : String) : Kernel.L3.Instance :=
   ⟨g, [.function (.decl bundleModule name) []]⟩
 
-#guard cleanModules sameSite
-#guard
-  let p := sameSite.typed fixtureParams l3Fixture
+private def sameObservations (src : Program) : Bool :=
+  let p := src.typed fixtureParams l3Fixture
   let entry : Inst := ⟨.decl bundleModule "main", [], []⟩
   let calls := (callsOf fixtureParams p entry).filterMap fun
     | .inst key site => if site == cat 800 805 then some key else none
     | .op .. => none
   calls == [callbackKey "a", callbackKey "b"] &&
-    calls.all (fun key => reached sameSite entry.fn key && (callsOf fixtureParams p key).isEmpty) &&
+    calls.all (fun key => reached src entry.fn key && (callsOf fixtureParams p key).isEmpty) &&
     typesOf p (callbackKey "a") == typesOf p (callbackKey "b")
+
+#guard cleanModules sameSite
+#guard sameObservations sameSite
+
+-- The body constructs Holder<fn work>. The two calls still have the
+-- same site and their callees have the same outgoing calls and types.
+private def withHolder : Program :=
+  atOneSite [.decl { kind := .struct, name := "Holder", generic := true, site := cat 40 50,
+    header := { generics := [{ name := "action", kind := "fn", fnSig := some unitSig }] } }]
+    [letCall "h" { callW (here "Holder") (cat 205 215) with
+      bare := [[.fnArg (here "work") 0]] } (cat 202 216)]
+
+#guard cleanModules withHolder
+#guard sameObservations withHolder
+#guard
+  let r := withHolder.view constructedFile
+  r.decls.all fun d => SourceRecord.shape d && SourceRecord.paths constructedFile r d
+
+private def holder := DeclId.program bundleModule "Holder"
+
+#guard match definitionOf withHolder g with
+  | some (m, f, d) =>
+    let sc := NameScope.of fixtureParams l3Fixture withHolder m f d
+    let cx := TCtx.of sc (Inventory.ofProgram fixtureParams l3Fixture withHolder)
+    match d.writtenCalls with
+    | [(i, c)] =>
+      match (Id.run ((Kernel.resolveCallee cx (some i) c).run {})).1 with
+      | some (.construct id none) =>
+        id == holder && c.site == cat 205 215 && c.bare == [[.fnArg (here "work") 0]] &&
+          fnBinders sc == ["work"] &&
+          ["a", "b"].all fun n => fullArgument sc [] (.nominal id (callback n).args)
+      | _ => false
+    | _ => false
+  | _ => false
+
+-- Substitution in the single construction distinguishes the full
+-- requests, even though the inspection key cannot distinguish them.
+private def holderAt (name : String) :=
+  substitute (callback name).args (.nominal holder [.fnParam 0])
+
+example : (holderAt "a").map Argument.erase = (holderAt "b").map Argument.erase := rfl
+
+example : holderAt "a" ≠ holderAt "b" := by
+  intro h
+  let target : Option Argument → String
+    | some (.nominal _ [.function (.decl _ n) []]) => n
+    | _ => ""
+  exact (by decide : "a" ≠ "b") (congrArg target h)
 
 private def exchange (key : Inst) : Inst :=
   if key = callbackKey "a" then callbackKey "b"
