@@ -1343,4 +1343,56 @@ def tysOf (p : Program) (n : String) : List (List TyRef) :=
   [Kernel.L3.encoding.pack ⟨fnOf "outer2", [fnArgument "outer2" [fnArgument "inner" [fnArgument "boxed"]]]⟩,
    Kernel.L3.encoding.pack ⟨fnOf "outer2", [fnArgument "inner" [fnArgument "boxed"]]⟩]
 
+/-! ## Repeated binding entries (#1281)
+
+Each level adds one distinct instance. FN-6 needs both argument positions
+on its edge. Visiting an entry again at the same call site adds no new
+dependency (design decision `checking-work-never-grows-exponentially`). -/
+
+/-- `A.run = plain`, then `B.run = pair::<A, A>`, `C.run = pair::<B, B>`
+and `D.run = pair::<C, C>`. The order control replaces D's second C by A.
+The body of `pair` calls each parameter once in order. -/
+def sharedEntries (top second : String) : Program :=
+  let binding (name target : String) (args : List TyW) (a : Nat) :=
+    let run : BindEntry := { member := "run", fn := here target, targs := args, site := mainAt (a + 2) (a + 12) }
+    bindingView name "I" [] [run] (mainAt a (a + 1))
+  nestedProgram
+    [runIface, binding "A" "plain" [] 60, binding "B" "pair" [tyN "A", tyN "A"] 80,
+     binding "C" "pair" [tyN "B", tyN "B"] 100, binding "D" "pair" [tyN "C", tyN second] 120,
+     outer2Def,
+     fnDef "pair" rootMain 260 261
+       [letCall "first" (callW (here "left") (mainAt 263 270)) (mainAt 262 271),
+        stmt (.ret [.call (callW (here "right") (mainAt 273 280))]) (mainAt 272 281)]
+       { u8Sig with generics := [u8Formal "left", u8Formal "right"] }]
+    (callW (here "outer2") (mainAt 403 419) [] [tyN top])
+
+/-- Count the edges to `plain` and the arities of the edges to `pair` in
+`main`. Distinct entries naming the same function still need separate edges. -/
+def sharedEdges (top : String) : Nat × List Nat :=
+  let p := sharedEntries top "C"
+  match definitionOf p (fnOf "main") with
+  | none => (0, [])
+  | some (m, f, d) =>
+    let es := Kernel.edgesOf (Kernel.NameScope.of fixtureParams l3Fixture p m f d) d
+    ((es.filter (·.dst == fnOf "plain")).length, (es.filter (·.dst == fnOf "pair")).map (·.args.length))
+
+#eval show IO Unit from do
+  let counts := ["A", "B", "C", "D"].map sharedEdges
+  unless counts == [(1, []), (1, [2]), (1, [2, 2]), (1, [2, 2, 2])] do
+    throw (IO.userError s!"FN-6 edges for A through D (plain count, pair arities): {repr counts}")
+
+/-- Inspect D's two calls before the execution closure removes duplicates
+(FN-2, MOD-17). -/
+def pairTargets (second : String) : List DeclRef :=
+  let p := sharedEntries "D" second
+  match (closureOfMain p).find? (·.fn == fnOf "pair") with
+  | none => []
+  | some i => (callsOf fixtureParams (p.typed fixtureParams l3Fixture) i).filterMap fun
+    | .inst j _ => some j.fn
+    | _ => none
+
+#guard runProbe (sharedEntries "D" "C") == .accept
+#guard pairTargets "C" == [fnOf "pair", fnOf "pair"]
+#guard pairTargets "A" == [fnOf "pair", fnOf "plain"]
+
 end Kernel.Modules.Fixtures.Chapter6Testing
