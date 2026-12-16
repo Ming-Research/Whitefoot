@@ -795,7 +795,14 @@ fn header_invariants_are_judged_as_one_batch_at_each_input() {
     let ([arm], [back]) = (arms.as_slice(), backs.as_slice()) else {
         panic!("one input of each kind: {arms:?} {backs:?}");
     };
-    let (base_at, next_at) = (state.end(arm.from), state.end(back.from));
+    // Both fixtures have a single body whose assignment precedes the
+    // shared counter update. Check the input at that assignment's block.
+    let body = instructions(&form.form).into_iter().find_map(|(point, instruction)| match instruction {
+        IrInstruction::Analysis(IrAnalysisInstruction::Write { declares: false, .. })
+            if point.block != back.from => Some(point.block),
+        _ => None,
+    }).expect("a body assignment");
+    let (base_at, next_at) = (state.end(arm.from), state.end(body));
     drop(state);
     let at_header = Point { block: header, index: 0 };
     for base_open in [false, true] {
@@ -806,7 +813,8 @@ fn header_invariants_are_judged_as_one_batch_at_each_input() {
         };
         let sources = form.sources(&mut state, &mut watching).expect("the sources form");
         let (binder, place) = binder_of(form, &mut state, header);
-        let stepped = state.place_value(next_at, place).expect("a value").expect("the binder holds a value");
+        assert_eq!(state.place_value(next_at, place).unwrap(), Some(binder), "the update has not run");
+        let stepped = state.affine(&[(binder, 1)], 1).unwrap().expect("b + 1");
         assert_ne!(stepped, binder, "the binder is stepped on the next-header input");
         let [lo, a, b] = ["lo", "a", "b"].map(|name| entry_of(form, &mut state, name));
         let [x, y] = [0, 1].map(|statement| {
@@ -1020,7 +1028,14 @@ fn a_range_header_invariant_is_a_member_of_its_loops_batch() {
     let ([arm], [back]) = (arms.as_slice(), backs.as_slice()) else {
         panic!("one input of each kind: {arms:?} {backs:?}");
     };
-    let (base_at, next_at) = (state.end(arm.from), state.end(back.from));
+    // Both fixtures have a single body whose assignment precedes the
+    // shared counter update. Check the input at that assignment's block.
+    let body = instructions(&form.form).into_iter().find_map(|(point, instruction)| match instruction {
+        IrInstruction::Analysis(IrAnalysisInstruction::Write { declares: false, .. })
+            if point.block != back.from => Some(point.block),
+        _ => None,
+    }).expect("a body assignment");
+    let (base_at, next_at) = (state.end(arm.from), state.end(body));
     drop(state);
     let at_header = Point { block: header, index: 0 };
     for base_open in [false, true] {
@@ -1056,10 +1071,16 @@ fn a_range_header_invariant_is_a_member_of_its_loops_batch() {
                 panic!("`capped` is judged after the range member at {at:?}: {:?}", watching.seen);
             };
             assert_eq!(*point, at, "`capped` is judged at the same input");
-            let (Claim::Clause { clause, at: posed, .. }, Claim::Relation(capped)) = (&range.claim, &affine.claim) else {
+            let (Claim::Clause { clause, at: posed, roots }, Claim::Relation(capped)) = (&range.claim, &affine.claim) else {
                 panic!("the range member, then `capped`, in written order: {range:?} {affine:?}");
             };
             assert_eq!(*posed, at, "the range member is read at its input");
+            if at == next_at {
+                let (binder, _) = binder_of(form, &mut state, header);
+                let successor = state.affine(&[(binder, 1)], 1).unwrap().expect("b + 1");
+                assert!(roots.iter().any(|(root, _, value)| matches!(root, Root::Local(_)) && *value == successor),
+                    "the next range endpoint is b + 1: {roots:?}");
+            }
             built.get_or_insert_with(|| clause.clone());
             let is_range_instance = |fact: &Fact| matches!(fact, Fact::Clause { at: held, .. } if *held == at);
             assert!(
