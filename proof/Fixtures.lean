@@ -59,6 +59,7 @@ import Fixtures.ClosureCounterexamples
 import Fixtures.Chapter6
 import Fixtures.ConstSources
 import Fixtures.Chapter6Testing
+import Fixtures.ExtraGenericArguments
 import Fixtures.VerdictInputs
 import Fixtures.TypeInterface
 import Fixtures.EntryChecks
