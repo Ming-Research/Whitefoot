@@ -47,20 +47,23 @@ version along one path is one value, so `name` then names the older value
 again; a new read, being a read, gets its type's facts [STATE-2]. -/
 def readVer (st : State σ) (name ver : String) (path : SPath) : State σ :=
   let path := path.canonical st.canon
-  match path, st.node? ver with
-  | [], some ⟨_, .ver (.value x), _⟩ => st.alias name x
-  | _, some n =>
-    let same := st.nodes.find? fun m =>
-      match m.kind with
-      | .val (.read u q) => u == ver && q == path
-      | _ => false
-    match same with
-    | some m => st.alias name m.name
+  match (st.tyOf ver).bind (fun t => pathTy σ t path) with
+  | none => st
+  | some ty =>
+    let whole := match path, st.node? ver with
+      | [], some ⟨_, .ver (.value x), _⟩ =>
+        if (st.tyOf x).any (σ.sameTy ty) then some x else none
+      | _, _ => none
+    match whole with
+    | some x => st.alias name x
     | none =>
-      match pathTy σ n.ty path with
-      | some ty => st.addValue name (.read ver path) ty
-      | none => st
-  | _, none => st
+      let same := st.nodes.find? fun m =>
+        match m.kind with
+        | .val (.read u q) => u == ver && q == path && σ.sameTy ty m.ty
+        | _ => false
+      match same with
+      | some m => st.alias name m.name
+      | none => st.addValue name (.read ver path) ty
 
 -- spec STATE-3 18d539ec46601c5f
 /-- The value of a place, named `name`: the read of its root's version along
@@ -1181,6 +1184,9 @@ def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
   | .declare _ root v ver => st.fresh ver && st.placementFresh root && st.readsVal v
   | .write root place w ver =>
     st.fresh ver && st.capturePath root place && st.writeReads w &&
+      (match place, w with
+       | [], .value x => (st.versionType root []).any fun ty => (st.tyOf (st.canon x)).any (σ.sameTy ty)
+       | _, _ => true) &&
       ((st.projectionOf root).isNone || (match place with | .index _ :: _ => true | _ => false))
   | .through ref place w ver =>
     let targets := st.targetsOf st.nodes.length ref
@@ -1240,13 +1246,15 @@ variable {σ : StateSetting}
 /-- A current version must already exist, since a later allocation of
 its name would change the root's content. A branch expands a row's
 operands and a whole read reuses a stored value directly. Both can put
-these names in facts, so they must name values. `readsOlder` checks
-their age independently. -/
+these names in facts, so they must name values. A reusable read, including
+one occupying its canonical name, must carry the selected type. -/
 def nodeKinds (st : State σ) : Bool :=
   st.roots.all (fun rv => st.isVer rv.2) &&
     st.nodes.all fun n => match n.kind with
       | .val (.row _ args) => args.all st.isVal
-      | .ver (.value x) => st.isVal x
+      | .ver (.value x) => st.isVal x && (st.tyOf x).any (σ.sameTy n.ty)
+      | .val (.read ver path) =>
+        st.isVer ver && ((st.tyOf ver).bind fun ty => pathTy σ ty path).any fun ty => σ.sameTy ty n.ty
       | _ => true
 
 -- spec STATE-1 6b86ef172e8ca499

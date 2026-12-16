@@ -88,6 +88,9 @@ structure RelSetting where
   fact about the reference, established where it is formed, so it is no
   function of the target place and the store. -/
   refValid : History → Root → Bool
+  /-- The base and ordered elements of the last range binding. A setting
+  without binding history cannot witness a capture absent from the store. -/
+  rangeBinding : History → Root → Option (Place × List Place) := fun _ _ => none
   /-- An operation table row's result type at its type arguments and operand
   types, when the row admits them [OP-17] (L5). -/
   rowType : String → List Ty → List Ty → Option Ty

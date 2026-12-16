@@ -3636,8 +3636,9 @@ def subVal (i : Nat) :=
   (witnessFor [slot 0, slot 1] 2).supply
     [("s", some (.range (pl "xs") [slot i])), ("length", some (o 1))]
 #guard child.formedIn parentState && (parentState.perform child).WellFormed
-#guard rangeAt cx parentState (subVal 1) machine "s" "length" "xs" [] refTy subslice (lit 1)
-#guard !rangeAt cx parentState (subVal 0) machine "s" "length" "xs" [] refTy subslice (lit 1)
+-- The root list carries no binding. TemporaryCapture supplies the trace
+-- for both the matching and the wrong child below this parent.
+#guard !rangeAt cx parentState (subVal 1) machine "s" "length" "xs" [] refTy subslice (lit 1)
 #guard !(formSlice subslice 1).formedIn operands
 
 -- The first offset of a subrange updates the second physical element.
@@ -5192,6 +5193,10 @@ def falseEquation (whole : Bool) : Bool :=
   taken st && correct st && (st.perform act).canon "target ref" == "old"
 #guard !falseEquation false
 #guard !falseEquation true
+#guard [false, true].all fun whole =>
+  let st := input whole T.wordStorage
+  !st.nodeKinds && !st.WellFormed && correct st
+#guard !(Act.write "xs" [] (.value "old") "new" : Act layout).formedIn (input false T.wordStorage)
 
 -- A canonical key can already be occupied when valuesFor requests it.
 def reserved : State layout :=
@@ -5228,7 +5233,7 @@ def atBinding (slots : List Place) : ArrivalAt cx :=
     store := storeOf [("xs", .owned (storage 7)), ("binding", .range (pl "xs") slots)] }
 def current := atBinding [slot 0, slot 1]
 
-#guard accepted parentState machine
+#guard !accepted parentState machine
 #guard !accepted parentState { machine with history := [] }
 #guard covers bound current (subVal 1)
 #guard referenceValid bound current (subVal 1) "r"
@@ -5273,14 +5278,15 @@ def rebound := ended.push (bind (pl "xs") [slot 1])
 #guard !accepts #[] && accepts (ended.push firstBind)
 #guard !accepts #[⟨[], .refBind (rootOf "r") [slot 0] none, [], false⟩]
 
-def ordered (es : List Place) :=
+def ordered (es : List Place) (i : Nat := 1) :=
   let st := ({} : State traced).applyAll
     [.lit "data" (storage 7) T.wordStorage, .declare "xs" "xs" "data" "xs0",
      .lit "i0" (u 0) u64, .lit "i1" (u 1) u64, .lit "i2" (u 2) u64,
      .formRange "r" "size" "xs" [] refTy whole (lit 2)]
-  rangeAt traced (st.alias "parent" "r") (subVal 1) (visit #[bind (pl "xs") es])
+  rangeAt traced (st.alias "parent" "r") (subVal i) (visit #[bind (pl "xs") es])
     "s" "length" "xs" [] refTy (slice "i1" "i2" (some "parent")) (lit 1)
 #guard ordered [slot 0, slot 1]
+#guard !ordered [slot 0, slot 1] 0
 #guard !ordered [slot 1, slot 0]
 
 end TemporaryCapture

@@ -391,7 +391,8 @@ def selectionAt {Ty : Type} (tc : TypeCells Ty) (s : Store) (base : Place)
 
 /-- A named reference uses the history and content of its binding.
 A parent still held as a temporary can instead have its capture in
-the valuation alone. Its temporary root still needs current validity. -/
+the valuation alone. The live binding in the history must have captured
+that base and those elements in order. -/
 private def validReferenceSource {σ : StateSetting} (st : State σ) (a : ArrivalAt σ)
     (memo : List (String × Option Held)) (ref : String) (allowTemporary : Bool) : Bool :=
   let x := st.canon ref
@@ -399,7 +400,9 @@ private def validReferenceSource {σ : StateSetting} (st : State σ) (a : Arriva
   let valid := fun root temporary => (a.place root).any fun p =>
     let stored := a.store.get? p
     σ.refValid a.history p.root && held.isSome &&
-      ((temporary && stored.isNone) || sameHeld stored held)
+      if temporary && stored.isNone then
+        (σ.rangeBinding a.history p.root).any fun (b, es) => sameHeld (some (.range b es)) held
+      else sameHeld stored held
   let sources := st.roots.filter fun (_, ver) =>
     (match st.node? x with
      | some ⟨_, .val (.read u []), _⟩ => u == ver
@@ -1183,6 +1186,7 @@ structure StateLaws (σ : StateSetting) : Prop where
     ∀ (ps : Parts) (z : Int), σ.slot (σ.projectionTy ty) (.agg false 0 ps) z =
       if 0 ≤ z ∧ z.toNat < ps.length then some z.toNat else none
   same_ty : ∀ a b : σ.Ty, σ.sameTy a b = true → a = b
+  same_ty_refl : ∀ a : σ.Ty, σ.sameTy a a = true
   const_names : ∀ x, (σ.constant x).isSome = true → ∀ c ∈ x.toList, c ∉ [' ', '#', '?', '^', '&']
 
 /-- A symbolic code's order lists no point twice, lists each point after the
