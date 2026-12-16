@@ -952,7 +952,7 @@ def leave (st : State σ) (root : String) : State σ :=
   { st with roots := st.roots.filter (·.1 != root), known := st.known.filter (·.1 != root),
             names := st.names.filter (·.2 != root) }
 
--- spec STATE-2 639220da223d1438
+-- spec STATE-2 f43f2f0496e83281
 /-- A local invariant at its point, once its relation is derived [REL-6]:
 its relation alone, its certificate's steps adding nothing [PRF-1]. -/
 def localInvariant (derives : State σ → Obligation → Bool) (st : State σ) (inv : LocalInvariant)

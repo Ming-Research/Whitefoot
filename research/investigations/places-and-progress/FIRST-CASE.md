@@ -46,9 +46,10 @@ the source. No join in `firstCaseCode` is written by hand.
 
 - `let x = spawn f(…)` starts a context whose result goes to `x`. A `spawn`
   that stands as a whole statement starts one with no result.
-- The join of a bound call stands where WAIT-3 puts it: at the start of the
-  first later statement of its block that names the binding or has an edge
-  leaving the block, else at the block's end. A return, a propagation, a
+- A bound call joins before the first later executable statement of its
+  block whose executable subtree names the binding or has an edge leaving
+  the block, or at block end [WAIT-3]. The rows ignore proof annotations
+  at every depth when choosing the site. A return, a propagation, a
   `break` or `continue` of an enclosing loop and a delivery out of the block
   all count as leaving edges, resolved as the rows resolve them. The joins
   of one site are made in the order of their starts.
