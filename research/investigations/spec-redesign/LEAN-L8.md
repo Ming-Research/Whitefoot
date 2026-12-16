@@ -1585,6 +1585,7 @@ expressions in that build.
 | [`a60b96e4d`](https://github.com/Ming-Research/Whitefoot/actions/runs/49803996303/job/153443182848) | 4 failures | The joined parent adds failures for the number of enabled positions and the position selected on the back edge. |
 | [`6f3d22063`](https://github.com/Ming-Research/Whitefoot/actions/runs/49803991259/job/153443164592) | Proof job passed | Both arms select their own cover, including when only the parent carries the condition. |
 | [`f6a2a3e20`](https://github.com/Ming-Research/Whitefoot/actions/runs/49809267233/job/153461657133) | 3 failures | `SharedParents` finds 2, 4 and 8 copies of one path at three successive joins. Formation and the final pair of endpoint names already pass. |
+| [`811786943`](https://github.com/Ming-Research/Whitefoot/actions/runs/49812899718/job/153474395812) | Proof job passed | Each join now has one table entry. The three path checks each find one sequence, of two, three and four range steps respectively. |
 
 **Ordinary references** (item 510 conditions 12, 49 and 64). With no
 join, the same entering operands and the same placements, the old
