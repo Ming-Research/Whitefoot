@@ -47,6 +47,9 @@ for arg in "$@"; do
     previous=$arg
 done
 case "$path" in
+    */commits/*/check-runs) cat "$FAKE_LOT/check-runs" ;;
+    */actions/runs/*/attempts/* | */actions/runs/*/artifacts | */actions/artifacts/*/zip)
+        cat "$FAKE_LOT/${path#*/actions/}" ;;
     */actions/runs/*) printf '%s\n' "$FAKE_RUN_CREATED" ;;
     */actions/workflows/*/runs)
         if [ "$method" != GET ]; then
@@ -76,7 +79,8 @@ EOF
 chmod +x "$work/bin/gh"
 FAKE_GH_LOG=$work/gh.log
 FAKE_GH_ARGV=$work/gh.argv
-export FAKE_GH_LOG FAKE_GH_ARGV
+FAKE_LOT=$work/lot
+export FAKE_GH_LOG FAKE_GH_ARGV FAKE_LOT
 
 # The run under test was created at 10:00:05; pull requests are made around it.
 run_created=2026-10-12T10:00:05Z
@@ -346,5 +350,97 @@ run_time=null
 refuses 'missing creation time' push refs/heads/claude/topic '{}' "[$early_ready]"
 grep -q 'unexpected creation time' "$work/err" || fail 'missing creation time: wrong refusal'
 run_time=$run_created
+
+# Publication replaces recognition from the shape of the merge. Use the same
+# checked head and parents for the positive and the missing-record cases.
+mkdir -p "$work/project/.github" "$FAKE_LOT"
+cp "$here/gate-scope.sh" "$here/lot-check.py" "$here/lot_manifest.py" "$work/project/.github/"
+script=$work/project/.github/gate-scope.sh
+cat > "$work/project/wf-agents.toml" <<'EOF'
+[ci.full]
+publish_runs = true
+workflows = ["gate.yml", "io-hosts.yml"]
+EOF
+export WHITEFOOT_AGENTS_APP_ID=14
+main_push=$(jq -cn --arg before "$first_parent" '{before:$before}')
+printf '[{"check_runs":[]}]\n' > "$FAKE_LOT/check-runs"
+decides 'a work-shaped merge without a published record' push refs/heads/main "$main_push" '[]'
+expect 'a work-shaped merge without a published record' true 'without a verified batch check record'
+refuses 'failed batch record query' push refs/heads/main "$main_push" '[]' 'check-runs'
+grep -q 'batch check record query failed' "$work/err" || fail 'failed batch record query: wrong refusal'
+
+python3 -B - "$main_head" "$first_parent" "$second_parent" <<'PY'
+import hashlib
+import json
+import os
+from pathlib import Path
+import sys
+import zipfile
+
+tail, base, branch = sys.argv[1:]
+fixtures = Path(os.environ["FAKE_LOT"])
+manifest = {"version": 1, "base": base, "works": [
+    {"work": 12, "item": 42, "head": branch, "commit": tail},
+], "tail": tail}
+digest = hashlib.sha256(json.dumps(manifest, separators=(",", ":")).encode()).hexdigest()
+adopted = [
+    {"workflow": "gate.yml", "run": 101, "attempt": 2},
+    {"workflow": "io-hosts.yml", "run": 102, "attempt": 1},
+]
+record = {"name": "wf-agents check", "head_sha": tail, "id": 17, "status": "completed", "conclusion": "success",
+          "app": {"id": 14, "slug": "engine"}, "output": {"text": json.dumps({
+              "version": 1, "manifest": manifest, "sha256": digest, "runs": adopted,
+          })}}
+
+def write(path, value):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(value))
+
+write(fixtures / "check-runs", [{"check_runs": [record]}])
+write(fixtures / "conflict", [{"check_runs": [record]}, {"check_runs": [record]}])
+for entry in [*adopted, {"workflow": "gate.yml", "run": 101, "attempt": 1}]:
+    workflow, run, attempt = entry.values()
+    run_path = fixtures / "runs" / str(run)
+    write(run_path / "attempts" / str(attempt), {
+        "id": run, "run_attempt": attempt, "head_sha": base, "path": f".github/workflows/{workflow}",
+        "event": "workflow_dispatch", "actor": {"login": "engine[bot]"}, "conclusion": "success",
+    })
+    artifact = run * 10 + attempt
+    archive = fixtures / "artifacts" / str(artifact) / "zip"
+    archive.parent.mkdir(parents=True)
+    with zipfile.ZipFile(archive, "w") as opened:
+        opened.writestr("lot-check.json", json.dumps({"commit": tail, "sha256": digest, **entry}))
+    listing = run_path / "artifacts"
+    items = json.loads(listing.read_text())[0]["artifacts"] if listing.exists() else []
+    write(listing, [{"artifacts": [*items, {"name": f"lot-check-{attempt}", "id": artifact, "expired": False}]}])
+PY
+second_tree=$other_tree
+decides 'a published batch with all adopted attempts' push refs/heads/main "$main_push" '[]'
+expect 'a published batch with all adopted attempts' false 'verified batch check https://github.com/org/repo/runs/17'
+for line in 'check_name=wf-agents check' app_id=14 filter=all --paginate 'name=lot-check-2'; do
+    grep -qxF -- "$line" "$FAKE_GH_ARGV" || fail "batch record: the query lacks '$line'"
+done
+if grep -q 'actions/artifacts/1011/zip' "$FAKE_GH_LOG"; then
+    fail 'the reader downloaded the earlier successful attempt'
+fi
+
+cp "$FAKE_LOT/check-runs" "$work/unique-record"
+cp "$FAKE_LOT/conflict" "$FAKE_LOT/check-runs"
+decides 'conflicting records across pages' push refs/heads/main "$main_push" '[]'
+expect 'conflicting records across pages' true 'without a verified batch check record'
+cp "$work/unique-record" "$FAKE_LOT/check-runs"
+attempt=$FAKE_LOT/runs/101/attempts/2
+cp "$attempt" "$work/success"
+for mutation in '.conclusion = "cancelled"' '.actor.login = "wrong[bot]"' '.path = ".github/workflows/other.yml"'; do
+    jq "$mutation" "$work/success" > "$attempt"
+    decides "$mutation" push refs/heads/main "$main_push" '[]'
+    expect "$mutation" true 'without a verified batch check record'
+done
+cp "$work/success" "$attempt"
+artifacts=$FAKE_LOT/runs/101/artifacts
+jq '.[0].artifacts |= map(select(.name == "lot-check-1"))' "$artifacts" > "$work/only-first"
+mv "$work/only-first" "$artifacts"
+decides 'only the earlier attempt has an artifact' push refs/heads/main "$main_push" '[]'
+expect 'only the earlier attempt has an artifact' true 'without a verified batch check record'
 
 echo "gate-scope: every event decided as expected"

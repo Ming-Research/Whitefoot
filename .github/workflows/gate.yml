@@ -95,6 +95,11 @@ on:
         default: 'github'
   workflow_dispatch:
     inputs:
+      batch_manifest:
+        description: Ordered batch and SHA-256 from the wf-agents engine
+        type: string
+        required: false
+        default: ''
       macos:
         description: Also run every group on macOS (a release needs such a run of its commit)
         type: boolean
@@ -115,6 +120,7 @@ on:
 
 permissions:
   actions: read
+  checks: read
   contents: read
   pull-requests: read
 
@@ -148,6 +154,7 @@ concurrency:
   cancel-in-progress: ${{ !inputs.call }}
 
 env:
+  WHITEFOOT_LOT_MANIFEST: ${{ inputs.batch_manifest }}
   CARGO_TERM_COLOR: never
   # A fresh checkout gains nothing from incremental state (compiler/Cargo.toml).
   CARGO_INCREMENTAL: 0
@@ -162,10 +169,12 @@ jobs:
       jobs: ${{ steps.select.outputs.jobs }}
       platforms: ${{ steps.platforms.outputs.platforms }}
       run: ${{ steps.scope.outputs.run }}
+      lot: ${{ steps.scope.outputs.lot }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.commit || github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: ${{ inputs.batch_manifest != '' && '0' || '1' }}
       # Linux always; macOS too only in a manual run that asks for it, so a
       # push, an opening and the event of marking ready stay on Linux.
       - name: Choose the platforms
@@ -199,10 +208,15 @@ jobs:
         id: scope
         env:
           GH_TOKEN: ${{ github.token }}
+          WHITEFOOT_AGENTS_APP_ID: ${{ vars.WF_AGENTS_APP_ID }}
         run: |
           if [ ! -f .github/gate-scope.sh ]; then
             echo "::error::.github/gate-scope.sh is missing from the checked-out head: the branch was cut from main before main gained it. Merge main into the branch and push again."
             exit 1
+          fi
+          if [ -n "$WHITEFOOT_LOT_MANIFEST" ]; then
+            lot=$(python3 -B .github/lot_manifest.py receipt gate.yml)
+            echo "lot=$lot" >> "$GITHUB_OUTPUT"
           fi
           scope=$(sh .github/gate-scope.sh)
           echo "$scope"
@@ -304,7 +318,10 @@ jobs:
           PUSH_BEFORE: ${{ github.event.before }}
           ENGINE_COMMIT: ${{ inputs.commit }}
         run: |
-          if [ -n "$ENGINE_COMMIT" ]; then
+          if [ -n "$WHITEFOOT_LOT_MANIFEST" ]; then
+            design_review_base=$(python3 -B .github/lot_manifest.py base)
+            echo "REVIEW_BASE=$design_review_base" >> "$GITHUB_ENV"
+          elif [ -n "$ENGINE_COMMIT" ]; then
             design_review_base=$(sh .github/merge-base.sh)
           else
             design_review_base=$(sh design/skill/review-base.sh "$GITHUB_EVENT_NAME" "$GITHUB_REF" "$PUSH_BEFORE")
@@ -529,3 +546,17 @@ jobs:
         run: |
           echo "The group jobs of this run: $GATE"
           [ "$GATE" = success ]
+
+      - name: Save the checked batch
+        if: ${{ needs.groups.outputs.lot != '' }}
+        env:
+          LOT_CHECK: ${{ needs.groups.outputs.lot }}
+        run: |
+          printf '%s\n' "$LOT_CHECK" |
+            jq -c --argjson attempt "${GITHUB_RUN_ATTEMPT}" '. + {attempt: $attempt}' > "$RUNNER_TEMP/lot-check.json"
+      - uses: actions/upload-artifact@v4
+        if: ${{ needs.groups.outputs.lot != '' }}
+        continue-on-error: true
+        with:
+          name: lot-check-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/lot-check.json

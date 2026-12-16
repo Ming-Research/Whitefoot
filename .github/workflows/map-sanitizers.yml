@@ -35,6 +35,11 @@ on:
       - .github/workflows/map-sanitizers.yml
   workflow_dispatch:
     inputs:
+      batch_manifest:
+        description: Ordered batch and SHA-256 from the wf-agents engine
+        type: string
+        required: false
+        default: ''
       commit:
         description: The commit to check, for the wf-agents engine; empty for the branch the run is asked on
         required: false
@@ -55,6 +60,9 @@ concurrency:
   group: map-sanitizers-${{ inputs.call && format('call-{0}-', inputs.call) || '' }}${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ !inputs.call }}
 
+env:
+  WHITEFOOT_LOT_MANIFEST: ${{ inputs.batch_manifest }}
+
 jobs:
   # Only in a run the engine asked for: whether the commit's change touches
   # the paths that start a pull request's run, listed above.
@@ -65,6 +73,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       run: ${{ steps.scope.outputs.run }}
+      lot: ${{ steps.scope.outputs.lot }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -74,7 +83,13 @@ jobs:
       - name: Choose whether to check
         id: scope
         run: |
-          base=$(git merge-base refs/remotes/origin/main HEAD)
+          if [ -n "$WHITEFOOT_LOT_MANIFEST" ]; then
+            lot=$(python3 -B .github/lot_manifest.py receipt map-sanitizers.yml)
+            echo "lot=$lot" >> "$GITHUB_OUTPUT"
+            base=$(python3 -B .github/lot_manifest.py base)
+          else
+            base=$(git merge-base refs/remotes/origin/main HEAD)
+          fi
           if git diff --quiet "$base" HEAD -- \
             compiler/src/backend/concurrent_map.c \
             compiler/src/backend/concurrent_map.h \
@@ -167,3 +182,17 @@ jobs:
         with:
           name: test-results
           path: ${{ runner.temp }}/junit
+
+      - name: Save the checked batch
+        if: ${{ needs.scope.outputs.lot != '' }}
+        env:
+          LOT_CHECK: ${{ needs.scope.outputs.lot }}
+        run: |
+          printf '%s\n' "$LOT_CHECK" |
+            jq -c --argjson attempt "${GITHUB_RUN_ATTEMPT}" '. + {attempt: $attempt}' > "$RUNNER_TEMP/lot-check.json"
+      - uses: actions/upload-artifact@v4
+        if: ${{ needs.scope.outputs.lot != '' }}
+        continue-on-error: true
+        with:
+          name: lot-check-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/lot-check.json

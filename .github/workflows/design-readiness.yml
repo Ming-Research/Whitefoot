@@ -26,6 +26,11 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
+      batch_manifest:
+        description: Ordered batch and SHA-256 from the wf-agents engine
+        type: string
+        required: false
+        default: ''
       commit:
         description: The commit to check, for the wf-agents engine; empty for the branch the run is asked on
         required: false
@@ -49,6 +54,9 @@ concurrency:
   group: design-readiness-${{ inputs.call && format('call-{0}-', inputs.call) || '' }}${{ github.event.pull_request.number || github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.sha) || '' }}
   cancel-in-progress: ${{ !inputs.call }}
 
+env:
+  WHITEFOOT_LOT_MANIFEST: ${{ inputs.batch_manifest }}
+
 jobs:
   design-readiness:
     name: Design readiness
@@ -58,6 +66,8 @@ jobs:
     if: github.event_name != 'pull_request' || (!github.event.pull_request.draft && (github.event.pull_request.head.repo.full_name != github.repository || !startsWith(github.head_ref, 'work-')))
     runs-on: ubuntu-24.04
     timeout-minutes: 2
+    outputs:
+      lot: ${{ steps.base.outputs.lot }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -79,11 +89,16 @@ jobs:
       # engine asked for checks a commit that is not main's head though the
       # run is asked on main: its base is its fork point from main.
       - name: Select the design review base
+        id: base
         env:
           PUSH_BEFORE: ${{ github.event.before }}
           ENGINE_COMMIT: ${{ inputs.commit }}
         run: |
-          if [ -n "$ENGINE_COMMIT" ]; then
+          if [ -n "$WHITEFOOT_LOT_MANIFEST" ]; then
+            lot=$(python3 -B .github/lot_manifest.py receipt design-readiness.yml)
+            echo "lot=$lot" >> "$GITHUB_OUTPUT"
+            design_review_base=$(python3 -B .github/lot_manifest.py base)
+          elif [ -n "$ENGINE_COMMIT" ]; then
             design_review_base=$(sh .github/merge-base.sh)
           else
             design_review_base=$(sh design/skill/review-base.sh "$GITHUB_EVENT_NAME" "$GITHUB_REF" "$PUSH_BEFORE")
@@ -132,3 +147,17 @@ jobs:
         with:
           name: test-results
           path: ${{ runner.temp }}/junit
+
+      - name: Save the checked batch
+        if: ${{ needs.design-readiness.outputs.lot != '' }}
+        env:
+          LOT_CHECK: ${{ needs.design-readiness.outputs.lot }}
+        run: |
+          printf '%s\n' "$LOT_CHECK" |
+            jq -c --argjson attempt "${GITHUB_RUN_ATTEMPT}" '. + {attempt: $attempt}' > "$RUNNER_TEMP/lot-check.json"
+      - uses: actions/upload-artifact@v4
+        if: ${{ needs.design-readiness.outputs.lot != '' }}
+        continue-on-error: true
+        with:
+          name: lot-check-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/lot-check.json

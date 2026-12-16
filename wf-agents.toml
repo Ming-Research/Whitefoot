@@ -98,8 +98,8 @@ too_long = "25m"
 # "Checks"): the gate, the I/O hosts and the sanitizers, which the full check
 # by hand runs; the I/O hosts, the sanitizers, the Lean model and the
 # concurrent map's sanitizers, each of which checks only where the change
-# touches its paths; and the change log of the specification. The engine runs
-# them one after the other, once, on the commit to merge.
+# touches its paths; and the change log of the specification. The engine starts
+# them together on the commit to merge and can repeat a run when needed.
 workflows = [
   "gate.yml",
   "io-hosts.yml",

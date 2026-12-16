@@ -73,6 +73,8 @@ README.zh-CN.md                           read        read
 .github/workflows/io-hosts.yml            -           read
 .github/gate-scope.sh                     read        read
 .github/change-scope.sh                   read        read
+.github/lot-check.py                      read        read
+.github/lot_manifest.py                   read        read
 .github/llvm-major                        read        read
 .github/host-toolchain.sh                 read        read
 .github/run-check.pl                      read        read
@@ -97,7 +99,7 @@ proof                                     -           -
 research                                  -           -
 spec                                      -           -
 tests                                     -           -
-wf-agents.toml                            -           -
+wf-agents.toml                            read        read
 EOF
 }
 
@@ -188,19 +190,24 @@ case "${1:-}" in
     *)
         [ "$#" = 1 ] || fail 'usage: change-scope.sh WORKFLOW'
         workflow=$1
-        main=$(git rev-parse --verify --quiet 'refs/remotes/origin/main^{commit}') ||
-            fail 'refs/remotes/origin/main does not exist; check out with fetch-depth 0'
         head=$(git rev-parse --verify --quiet 'HEAD^{commit}') ||
             fail 'HEAD is not a commit'
-        if git merge-base --is-ancestor "$head" "$main"; then
-            # The table is read here too, so a broken table fails every run.
-            decide "$workflow" "$head" < /dev/null > /dev/null
-            printf 'needed=true\nwhy=%s.yml checks %s whole, a revision on main\n' \
-                "$workflow" "$(printf '%.12s' "$head")"
-            exit 0
+        if [ -n "${WHITEFOOT_LOT_MANIFEST:-}" ]; then
+            here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+            base=$(python3 -B "$here/lot_manifest.py" base)
+        else
+            main=$(git rev-parse --verify --quiet 'refs/remotes/origin/main^{commit}') ||
+                fail 'refs/remotes/origin/main does not exist; check out with fetch-depth 0'
+            if git merge-base --is-ancestor "$head" "$main"; then
+                # The table is read here too, so a broken table fails every run.
+                decide "$workflow" "$head" < /dev/null > /dev/null
+                printf 'needed=true\nwhy=%s.yml checks %s whole, a revision on main\n' \
+                    "$workflow" "$(printf '%.12s' "$head")"
+                exit 0
+            fi
+            base=$(git merge-base "$main" "$head") ||
+                fail "origin/main $(printf '%.12s' "$main") and HEAD $(printf '%.12s' "$head") have no merge base"
         fi
-        base=$(git merge-base "$main" "$head") ||
-            fail "origin/main $(printf '%.12s' "$main") and HEAD $(printf '%.12s' "$head") have no merge base"
         changes=$(git -c core.quotePath=false diff --name-only --no-renames "$base" "$head") ||
             fail "cannot list the change from $(printf '%.12s' "$base")"
         printf 'change-scope: the change from %s to %s, for %s.yml:\n' \
