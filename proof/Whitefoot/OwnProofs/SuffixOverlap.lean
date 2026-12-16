@@ -288,7 +288,7 @@ theorem suffixJudgmentAtAccess : SuffixJudgmentAtAccess := by
   have init : SibsO (some sel) ∧ NodupO (some sel) := by
     cases sel with
     | one => exact ⟨trivial, trivial⟩
-    | elems p es => exact ov_range_ok (r := p.root) start
+    | elems p es => exact ov_range_ok (r := p.root) (keys := []) start
   obtain ⟨ex, ox⟩ := ov_stepsFrom hx hs
   obtain ⟨ey, oy⟩ := ov_stepsFrom hy ht
   have pref := ov_prefixWalkFrom cells hf hwf (base := ⟨.binding "", []⟩) init.1

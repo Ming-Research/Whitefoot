@@ -313,10 +313,10 @@ theorem rel_bind_flag {σ : RelSetting} {S : ReadSoFar σ → Option (ReadSoFar 
 
 theorem rel_derefStep_owned (v : Owned) : derefStep (.owned v) .whole = none := rfl
 
-theorem rel_derefStep_ref (p : Place) : derefStep (.ref p) .whole = some (.inl p) := rfl
+theorem rel_derefStep_ref (p : Place) (keys : List Place) : derefStep (.ref p keys) .whole = some (.inl p) := rfl
 
-theorem rel_derefStep_range (b : Place) (es : List Place) :
-    derefStep (.range b es) .whole = none := rfl
+theorem rel_derefStep_range (b : Place) (es keys : List Place) :
+    derefStep (.range b es keys) .whole = none := rfl
 
 /-- The cursor a valid reference's referent selection reaches in the store `s`:
 the place a plain reference names, or the referent of a range reference. -/

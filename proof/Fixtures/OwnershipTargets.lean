@@ -856,7 +856,7 @@ private def firstRingSelection (L : Lowered) : Option (Nat × Nat × Bool) := do
   let (m, f, _) ← stepAt L (0, 6)
   let (c, a, node) ← nodeAt? cells L.prog L.pr 0 6
   let now ← stepStoreBefore L m (nodeAccesses c a (node.evs.take 1)).length
-  let some (.ref q) := now.root? (.binding f.act "x") | none
+  let some (.ref q _) := now.root? (.binding f.act "x") | none
   let (n, _, cap) ← descriptor now q
   let s : StepR T := .index "Ring<Outer>" 0
   guard ((selStep cells Sym.own now (.one q) s).map Sel.places == some [q.below [Layout.slots, 0]])
@@ -885,7 +885,7 @@ private def joinedSegment (i : Nat) : Lowered :=
     | .read r _ =>
       match r.root with
       | .binding act _ => .read r fun
-        | .ref q => .write (Place.binding act "y") (.range q [q.below [Layout.slots, 0]]) (.finish (.goto (0, 8)))
+        | .ref q ks => .write (Place.binding act "y") (.range q [q.below [Layout.slots, 0]] ks) (.finish (.goto (0, 8)))
         | _ => .outside "z holds no place"
       | _ => .outside "expected a binding"
     | _ => .outside "the formation did not read z"
@@ -1171,9 +1171,9 @@ private def takeSelection (L : Lowered) : Option (Bool × Bool × Bool × Bool �
   let (c, a, _) ← nodeAt? cells L.prog L.pr 1 1
   let out ← ((analyzeBody cells (L.pr 1) c.body).pass.outs[1]?).bind id
   let h ← out.holders.find? (·.name == "r")
-  let some (.ref p) := m.store.root? (.binding f.act "p") | none
-  let some (.range q []) := m.store.root? (.binding f.act "r") | none
-  let some (.range q' []) := store.root? (.binding f.act "r") | none
+  let some (.ref p _) := m.store.root? (.binding f.act "p") | none
+  let some (.range q [] _) := m.store.root? (.binding f.act "r") | none
+  let some (.range q' [] _) := store.root? (.binding f.act "r") | none
   guard (q == q')
   guard (wordAt m.store p Layout.len == some 1 && wordAt store p Layout.len == some 0)
   let val := ownAt L (1, 1)

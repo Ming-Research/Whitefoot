@@ -5,9 +5,9 @@ import Whitefoot.TypeProof.Sources
 # Programs at the edge of where const arguments come from
 
 The coverage claim of `ConstArgumentSources` ranges over arbitrary record
-views, including views the parser never forms. Seven examples satisfy
+views, including views the parser never forms. Positive examples satisfy
 the sufficient conditions for `L3.ArgumentsPass` below. Separate controls
-check the effect of extra prelude classes and distinguish the two lookups
+check the fixed prelude classes and distinguish the two lookups
 of a binding's interface without that premise (#1261).
 -/
 
@@ -145,60 +145,74 @@ def opWithConst : Program :=
 #guard (slotsOf fixtureParams l3Fixture opWithConst "main").any fun a =>
   a.value == three && a.position == 2 && a.receiver.isNone
 
-/-! ## Extra prelude classes and the final receiver -/
+/-! ## The fixed prelude and the final receiver -/
 
-/-- Parameters whose prelude declares no `Slots`, and part L3's parameters
-whose extra prelude names give `Slots` as a nominal type. -/
-def prelNoSlots : Params := { fixtureParams with prel := fixtureParams.prel.filter (·.1 != "Slots") }
-def l3SlotsExtra : Kernel.L3Params := { l3Fixture with prelExtra := ("Slots", .nominalType) :: l3Fixture.prelExtra }
+-- PRE-1 fixes the nominal and callable names and signatures together.
+-- No choice of parameters can add an extra class (#1269, #1278), remove
+-- Slots or supply a function header independently of its declaration.
+example (pr : Params) (l3 : Kernel.L3Params) (name : String) :
+    Kernel.prelClasses pr l3 name = Kernel.prelClasses fixtureParams l3Fixture name ∧
+    l3.prelSig name = l3Fixture.prelSig name ∧
+    ∀ p m f dom, resolvePath pr p m f dom (here name) =
+      resolvePath fixtureParams p m f dom (here name) := by
+  exact ⟨rfl, rfl, fun _ _ _ _ => rfl⟩
 
-/-- `struct Holder { x: Slots<u8, 3> }`. -/
 def slotsField := holder (tyN "Slots" [tyP "u8", [.const three]])
+private def missingField := holder (tyN "MissingSlots" [tyP "u8", [.const three]])
 
--- An extra nominal class alone cannot introduce a target (#1278).
-#guard !(argumentsPass prelNoSlots l3SlotsExtra slotsField)
-#guard slotsField.unitModules.all fun m => (Kernel.moduleDecls slotsField m).all fun (f, _) =>
-  (Kernel.Modules.resolvePath prelNoSlots slotsField m f .typeName (here "Slots")).isNone
-
-#guard (slotsOf prelNoSlots l3SlotsExtra slotsField "Holder").map
+#guard argumentsPass fixtureParams l3Fixture slotsField
+#guard (slotsOf fixtureParams l3Fixture slotsField "Holder").map
+  (fun a => (a.token, a.value, a.receiver)) == [(2, three, some Kernel.Ty.u64)]
+#guard !(argumentsPass fixtureParams l3Fixture missingField)
+#guard missingField.unitModules.all fun m => (Kernel.moduleDecls missingField m).all fun (f, _) =>
+  (resolvePath fixtureParams missingField m f .typeName (here "MissingSlots")).isNone
+#guard (slotsOf fixtureParams l3Fixture missingField "Holder").map
   (fun a => (a.token, a.value, a.receiver)) == [(2, three, none)]
-#guard (Kernel.moduleDecls slotsField Kernel.bundleModule).any fun (f, d) =>
-  let sc := Kernel.NameScope.of prelNoSlots l3SlotsExtra slotsField Kernel.bundleModule f d
+#guard (Kernel.moduleDecls missingField Kernel.bundleModule).any fun (f, d) =>
+  let sc := Kernel.NameScope.of fixtureParams l3Fixture missingField Kernel.bundleModule f d
   d.name == "Holder" && (Kernel.L3.argumentFaults sc).any (fun (_, r) => r.rule == "TYPE-5")
 
--- The same signature is available in both cases. Only the callable
--- declaration gives apply a function class, even with the extra entry (#1269).
-private def valueOnly : Params := { fixtureParams with prel := ("apply", .value) :: fixtureParams.prel }
-private def extraFunction : Kernel.L3Params :=
-  { l3Fixture with
-    prelExtra := ("apply", .function) :: l3Fixture.prelExtra
-    prelSig := fun n => if n == "apply" then
-      some { generics := [{ name := "k", kind := "const", ty := tyP "u64" }] }
-      else l3Fixture.prelSig n }
+-- The two source records carry the same header. Only a function makes the
+-- const parameter a receiver, even if a value record carries that header.
+private def applyCall (k : DeclKind) : Program :=
+  constructed [.decl { kind := k, name := "apply", site := cat 3 18,
+                        header := { generics := [{ name := "k", kind := "const", ty := tyP "u64" }] } },
+    .decl (mainView
+      [stmt (.call (callW (here "apply") (cat 30 40) [] [[.const three]])) (cat 29 41),
+       exitWith "0" (cat 60 90)] (cat 20 28))]
 
-private def valueCall : Program :=
-  constructed [.decl (mainView
-    [stmt (.call (callW (here "apply") (cat 30 40) [] [[.const three]])) (cat 29 41),
-     exitWith "0" (cat 60 90)] (cat 20 28))]
+private def valueCall := applyCall .constDecl
+private def functionCall := applyCall .func
 
-#guard !(argumentsPass valueOnly extraFunction valueCall)
-#guard (Kernel.prelClasses valueOnly extraFunction "apply") == [.namedConst]
-#guard (Kernel.Modules.resolvePath valueOnly valueCall Kernel.bundleModule constructedFile
-  .callable (here "apply")).isNone
-#guard (slotsOf valueOnly extraFunction valueCall "main").map
+#guard !(argumentsPass fixtureParams l3Fixture valueCall)
+#guard (Kernel.prelClasses fixtureParams l3Fixture "apply").isEmpty
+#guard match resolvePath fixtureParams valueCall Kernel.bundleModule constructedFile .value (here "apply") with
+  | some (.decl _ d) => Kernel.kindClasses d.kind == [.namedConst]
+  | _ => false
+#guard (resolvePath fixtureParams valueCall Kernel.bundleModule constructedFile .callable (here "apply")).isNone
+#guard (slotsOf fixtureParams l3Fixture valueCall "main").map
   (fun a => (a.position, a.value, a.receiver)) == [(0, three, none)]
 #guard (Kernel.moduleDecls valueCall Kernel.bundleModule).any fun (f, d) =>
-  let sc := Kernel.NameScope.of valueOnly extraFunction valueCall Kernel.bundleModule f d
+  let sc := Kernel.NameScope.of fixtureParams l3Fixture valueCall Kernel.bundleModule f d
   d.name == "main" && (Kernel.L3.argumentFaults sc).any fun (stage, r) =>
     stage == .resolution && r.rule == "OP-7" && r.site == cat 30 40
 
-private def callableOnly : Params := { fixtureParams with prel := ("apply", .callable) :: fixtureParams.prel }
-
-#guard argumentsPass callableOnly extraFunction valueCall
-#guard (slotsOf callableOnly extraFunction valueCall "main").map
+#guard argumentsPass fixtureParams l3Fixture functionCall
+#guard (slotsOf fixtureParams l3Fixture functionCall "main").map
   (fun a => (a.position, a.value, a.receiver)) == [(0, three, some Kernel.Ty.u64)]
-#guard match resolvePath callableOnly valueCall Kernel.bundleModule constructedFile .callable (here "apply") with
-  | some (.prelude "apply" .callable) => true
+#guard match resolvePath fixtureParams functionCall Kernel.bundleModule constructedFile .callable (here "apply") with
+  | some (.decl _ d) => d.kind == .func
+  | _ => false
+
+-- Check the same lookup and receiver on an actual PRE-1 signature.
+private def slotsCall := constructed [.decl (mainView
+    [stmt (.letE "v" (.call (callW (here "slots_new") (cat 30 40) [] [tyP "u8", [.const three]]))) (cat 29 41),
+     exitWith "0" (cat 60 90)] (cat 20 28))]
+#guard argumentsPass fixtureParams l3Fixture slotsCall
+#guard (slotsOf fixtureParams l3Fixture slotsCall "main").map
+  (fun a => (a.position, a.value, a.receiver)) == [(1, three, some Kernel.Ty.u64)]
+#guard match resolvePath fixtureParams slotsCall Kernel.bundleModule constructedFile .callable (here "slots_new") with
+  | some (.prelude "slots_new" .callable) => true
   | _ => false
 
 /-! ## A type parameter and an interface alias at the receiving head -/
@@ -313,9 +327,6 @@ private def boundFieldWith (header : Sig) : Program :=
 
 private def boundField := boundFieldWith {}
 
-private def extraI : Kernel.L3Params :=
-  { l3Fixture with prelExtra := ("I", .nominalType) :: l3Fixture.prelExtra }
-
 -- In every case the group lookup selects I and B supplies the literal 3.
 -- Count the candidates admitted by the wider lookup and the parameters it reads.
 private def bindingWidths (l3 : Kernel.L3Params) (p : Program := boundField) : Option (Nat × Nat) :=
@@ -338,14 +349,13 @@ private def bindingWidths (l3 : Kernel.L3Params) (p : Program := boundField) : O
   [(0, 1, "B", (0, 1), three, some Kernel.Ty.u8)]
 #guard (Kernel.type6Inventory fixtureParams l3Fixture boundField Kernel.bundleModule).isEmpty
 
--- The extra nominal class supplies neither a second target (#1278)
--- nor a prelude conflict in the inventory (#1269).
-#guard bindingWidths extraI == some (1, 1)
-#guard (slotsOf fixtureParams extraI boundField "Holder").map
-  (fun a => (a.position, a.token, a.source.d.name, a.origin, a.value, a.receiver)) ==
-  [(0, 1, "B", (0, 1), three, some Kernel.Ty.u8)]
-#guard (Kernel.prelClasses fixtureParams extraI "I").isEmpty
-#guard (Kernel.type6Inventory fixtureParams extraI boundField Kernel.bundleModule).isEmpty
+-- The same declaration has only one candidate for every choice of
+-- toolchain. Its name cannot be inserted into the prelude independently.
+example (l3 : Kernel.L3Params) :
+    l3.prelExtra = l3Fixture.prelExtra ∧
+    Kernel.prelClasses fixtureParams l3 "I" = Kernel.prelClasses fixtureParams l3Fixture "I" :=
+  ⟨rfl, rfl⟩
+#guard (Kernel.prelClasses fixtureParams l3Fixture "I").isEmpty
 
 -- A local type parameter still competes with the interface. This tests
 -- local expansion alone, since the inventory rejects the shadowing.

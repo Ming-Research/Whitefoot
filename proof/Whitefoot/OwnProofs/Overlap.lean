@@ -491,8 +491,8 @@ theorem ov_root?_mem {st : Store} {r : Root} {h : Held} (hr : st.root? r = some 
 /-- Each place of `es` is a slot of the storage at `b`. -/
 def SlotsOf (b : Place) (es : List Place) : Prop := ∀ e ∈ es, ∃ k, e = b.below [Layout.slots, k]
 
-theorem ov_range_ok {r : Root} {b : Place} {es : List Place}
-    (h : rangeHeldOk (r, .range b es) = true) : SlotsOf b es ∧ es.Nodup := by
+theorem ov_range_ok {r : Root} {b : Place} {es keys : List Place}
+    (h : rangeHeldOk (r, .range b es keys) = true) : SlotsOf b es ∧ es.Nodup := by
   simp only [rangeHeldOk, Bool.and_eq_true, List.all_eq_true] at h
   exact ⟨fun e he => ⟨e.path.getLastD 0, by simpa using h.1 e he⟩, ov_distinct_nodup es h.2⟩
 
@@ -500,7 +500,7 @@ theorem ov_range_ok {r : Root} {b : Place} {es : List Place}
 (`rangesWellFormed`). -/
 theorem ov_root_range {st : Store} (hwf : rangesWellFormed st = true) {r : Root} {b : Place}
     {es keys : List Place} (hr : st.root? r = some (.range b es keys)) : SlotsOf b es ∧ es.Nodup := by
-  exact ov_range_ok (r := r) (b := b) (es := es) (List.all_eq_true.mp hwf _ (ov_root?_mem hr))
+  exact ov_range_ok (r := r) (b := b) (es := es) (keys := keys) (List.all_eq_true.mp hwf _ (ov_root?_mem hr))
 
 theorem ov_get_range {st : Store} (hwf : rangesWellFormed st = true) {q b : Place} {es : List Place}
     {keys : List Place} (hg : st.get? q = some (.range b es keys)) : SlotsOf b es ∧ es.Nodup := by
@@ -2700,7 +2700,7 @@ theorem ov_root_ok (hent : passedRefsOutside st act = true) (r : SRoot) :
   | state hn =>
     simp only [rootSel] at hx
     split at hx
-    · rename_i o _
+    · rename_i o _ _
       rw [ov_mem_one.mp hx]
       exact ⟨o, rfl⟩
     · exact absurd hx ov_mem_none
