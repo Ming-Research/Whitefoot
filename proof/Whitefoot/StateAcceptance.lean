@@ -17,17 +17,23 @@ namespace Kernel
 
 variable {σ : StateSetting}
 
-/-- The terms a call gives its callee's parameters, over the caller's values
-before the call [REL-6]. `State.termOf` gives an integer literal its value
-directly, since the argument's node name is internal to the symbolic code.
-Other arguments use their canonical value names, including references.
-An absent argument gets a name no state binds. -/
-def callArgTerms (st : State σ) (info : CallInfo σ) : List Term :=
-  info.contract.params.map fun x =>
-    match info.values.lookup x, info.refs.lookup x with
-    | some v, _ => st.termOf v
-    | none, some r => .name (st.canon r)
-    | none, none => .name ("%unpassed " ++ x)
+/-- The caller's view and the terms substituted at the call [REL-3, REL-6].
+`State.valuesFor` reads binding names. Give each nonliteral a fresh binding
+to its evaluated value, so a later argument can change the original root
+without changing that value. For a reference this preserves the captured
+path and reads its target at the version just before the call. Only the
+requirement check sees these bindings. -/
+def callArgView (st : State σ) (info : CallInfo σ) : State σ × List Term :=
+  info.contract.params.foldr (fun x (acc : State σ × List Term) =>
+    let (view, args) := acc
+    let actual := info.values.lookup x <|> info.refs.lookup x
+    match actual.map st.termOf with
+    | some (.name v) =>
+      let root := view.unused ("call argument " ++ x) (view.names.map (·.1))
+      let ver := view.unused ("call version " ++ x) [root]
+      (view.declare root root v ver, .name root :: args)
+    | some literal => (view, literal :: args)
+    | none => (view, .name ("%unpassed " ++ x) :: args)) (st, [])
 
 -- spec REL-6 4e37cfe44de95632
 -- spec REL-6 c2ff1bbd001b0b01
@@ -41,8 +47,8 @@ def callRejection (derives : State σ → Obligation → Bool) (here : Option (S
     (info : CallInfo σ) : Option Rejection6 :=
   match here with
   | some st =>
-    let st := st.applyAll before
-    rejectAt (stateDerivation σ derives) st info.site (owedAtCall info.contract (callArgTerms st info))
+    let (view, args) := callArgView (st.applyAll before) info
+    rejectAt (stateDerivation σ derives) view info.site (owedAtCall info.contract args)
   | none =>
     (owedAtCall info.contract (info.contract.params.map fun x => .name ("%unpassed " ++ x))).head?.map
       fun o => { site := info.site, obligation := o }
