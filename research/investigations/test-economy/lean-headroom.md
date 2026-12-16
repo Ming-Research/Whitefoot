@@ -905,3 +905,21 @@ build had 3,655.27 MiB spare and the wide build 4,632.03 MiB. Both exceeded
 their 290 s build budget. The same job also passed the formal proof
 workflow's restored-artifact cleanup regression.
 [Build stage logs](https://github.com/Ming-Research/Whitefoot/actions/runs/49810461195/artifacts/17009065847)
+
+The repeat at `a54fb46b` measured the new upstream ownership proof tree
+`674ffe610c777092042bfb0b13af36c6d1535b91`. The paired job on Xeon 6975P-C
+again passed all controls. The grouped proof used 66.1% less peak memory
+and took 55.28 s versus 55.71 s. The runner took 22.63 s versus 39.45 s,
+used 8.31 MiB less peak memory and gave the same 91 records.
+[Paired stage logs](https://github.com/Ming-Research/Whitefoot/actions/runs/49815335236/artifacts/17008123173)
+
+The cold build in the same run used Xeon Platinum 8370C and left
+3,443.81 MiB under its 14,611,795,968-byte cap. It took 937.98 s against
+the fallback 290 s budget. Both proof modules built, all six stages
+passed and no limit event was recorded. The engine cancelled the job
+during the wide replay at the trial workflow's 25-minute outer deadline.
+There is no completed wide reading from that run. The next replay uses
+two CI requests, transferring the cold products and their source record
+in one archive. Each request still uses the ordinary stage limits and
+the same memory criterion.
+[Cold stage logs](https://github.com/Ming-Research/Whitefoot/actions/runs/49815335236/artifacts/17009074648)
