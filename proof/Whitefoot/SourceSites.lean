@@ -460,7 +460,7 @@ def siteRow (prm : Params) (src : Source) (s : Site) (act : ActId) : Row SourceP
       match s.positions.getLast?.bind (fun p => (followingWith f.body p).map (p, ·)) with
       | none => .outside whyNormalExit
       | some (last, target) =>
-        let next := callStmtContinuation posInfo f last target
+        let next := stmtContinuation posInfo f last target
         .finish (.overlap ms [] { fn := s.fn, pos := next.1.1, phase := next.1.2 })
 
 /-- Evaluate a member's call in the saved caller's activation. Its

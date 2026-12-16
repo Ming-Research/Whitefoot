@@ -426,18 +426,19 @@ def rootsBefore (f : SourceFn) (pos : SPos) : List String :=
   (scopeAt f pos).map (·.2) ++ (enclosing pos).flatMap fun q =>
     if (stmtAt f.body q).any (fun s => s.stmt.prod == "for_stmt") then countedCaptures q else []
 
-/-- The bindings in scope at a point: at a counted loop's header or update,
-its binder and both captures too; at an atomic statement's end and after it
-(phases 7 and 8), its bindings too. -/
+/-- The bindings in scope at a point, with newly established bindings first
+for scope-exit order [STOR-3]. At a counted loop's header or update the
+binder and captures are in scope, as are an atomic statement's bindings at
+its end and after it (phases 7 and 8). -/
 def scopeOfPoint (f : SourceFn) (pos : SPos) (phase : Nat) : List String :=
   let own : List String := match stmtAt f.body pos with
     | some s =>
       if s.stmt.prod == "for_stmt" && phase ≥ 2 then
         (bindsIn s 0).map (binderName · (pos ++ [0])) ++ countedCaptures pos
       else if s.stmt.prod == "atomic_stmt" && phase ≥ 2 then (bindsIn s 0).map (binderName · (pos ++ [0]))
-      else (bindsAfter s).map (binderName · pos)
+      else (bindsAfter s).reverse.map (binderName · pos)
     | none => []
-  rootsBefore f pos ++ own
+  own ++ rootsBefore f pos
 
 /-- Every statement position of a block at `b`, each before the positions in
 its own blocks. `fuel` bounds the nesting. -/
@@ -1052,10 +1053,10 @@ def callRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params) (src
       .finish (.call (mk e passed) args dest.toList r)
     | none => .outside whyNormalExit
 
-/-- The return point of a call statement, or of a run of call statements.
-When the last statement's edge ends bindings, phase 1 takes that edge
-after the call or all members have completed. -/
-def callStmtContinuation (info : PosLookup) (f : SourceFn) (pos : SPos) (target : Arrival) : Arrival :=
+/-- Where to resume after a call, a run of calls or an object operation.
+When the statement's normal edge ends bindings, phase 1 takes it after
+the operation has finished writing any result. -/
+def stmtContinuation (info : PosLookup) (f : SourceFn) (pos : SPos) (target : Arrival) : Arrival :=
   if (leavingRootsBy info f pos 0 target.1.1 target.1.2).isEmpty then target
   else ((pos, 1), [])
 
@@ -1199,7 +1200,7 @@ def selectArm (prm : Params) (src : Source) (arms : List Tree) (v : Owned) : Exc
 [GRAM-13]. A member entry first needs its site to select the saved caller
 and redirect the successor. A call to a source function enters the
 callee with its named arguments and
-goes on at phase 1 to use a result or to take a call statement's scope exit.
+goes on at phase 1 to use a result or to take the statement's scope exit.
 A counted loop evaluates both endpoints into hidden captures and
 sets its binder in its preheader, compares at its header (phase 2) and adds
 one at its update (phase 3). A delivery evaluates its operand, consuming a moved
@@ -1234,6 +1235,7 @@ def sourceRowWith {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params
       let fuel := pi.fuel
       let tmp := Place.binding act "%result"
       let point := fun (q : Arrival) => mk { fn := pt.fn, pos := q.1.1, phase := q.1.2 } q.2
+      let resumePoint := point ∘ stmtContinuation info f pt.pos
       let jump := edge mk prm info f act pt.pos pt.phase
       let next := pi.next
       let again : Q := mk { pt with phase := 1 } []
@@ -1303,7 +1305,7 @@ def sourceRowWith {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params
         | .create kind walk, [a], some n =>
           withAtom prm src act scope fuel a fun h =>
             match h with
-            | .owned v => .finish (.create kind walk v dest (point n))
+            | .owned v => .finish (.create kind walk v dest (resumePoint n))
             | _ => .outside "an object's value that is a reference"
         | .share, [a], some n =>
           withAtom prm src act scope fuel a fun h =>
@@ -1311,7 +1313,7 @@ def sourceRowWith {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params
             | .ref q =>
               .read q fun x =>
                 match x with
-                | .owned (.handle o) => .finish (.share o dest (point n))
+                | .owned (.handle o) => .finish (.share o dest (resumePoint n))
                 | _ => .outside "a share of a place that holds no handle"
             | _ => .outside "a share of a value that is no reference to a handle"
         | _, _, none => .outside whyNormalExit
@@ -1405,14 +1407,16 @@ def sourceRowWith {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params
           let place := Place.binding act (binderName x pt.pos)
           match s.kids.find? (·.prod == "ordinary_let_rhs"), s.kids.find? (·.prod == "propagate_let_rhs") with
           | some rhs, _ =>
-            match expr? rhs with
-            | some e =>
-              match callOf prm src e, spawnOf prm src e, objectOf prm src e with
-              | some (g, as), _, _ => callTo g as (some place) (next.map point)
-              | none, some (g, as), _ => startTo g as (some place) (next.map point)
-              | none, none, some (op, as) => makeObject op as place
-              | none, none, none => withExpr prm src act scope fuel e fun h => .write place h (jump next)
-            | none => .outside "a binding with no expression"
+            if ph == 1 then jump next
+            else
+              match expr? rhs with
+              | some e =>
+                match callOf prm src e, spawnOf prm src e, objectOf prm src e with
+                | some (g, as), _, _ => callTo g as (some place) (next.map resumePoint)
+                | none, some (g, as), _ => startTo g as (some place) (next.map point)
+                | none, none, some (op, as) => makeObject op as place
+                | none, none, none => withExpr prm src act scope fuel e fun h => .write place h (jump next)
+              | none => .outside "a binding with no expression"
           | none, some rhs =>
             let settle : Held → Row Q :=
               propagateCont (prm.outcome src) (fun x => .write place (.owned x) (jump next)) returnWith
@@ -1444,7 +1448,7 @@ def sourceRowWith {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params
         match s.kids with
         | c :: _ =>
           match callOf prm src (.node "expr" [c]), spawnOf prm src (.node "expr" [c]) with
-          | some (g, as), _ => callTo g as none (next.map (point ∘ callStmtContinuation info f pt.pos))
+          | some (g, as), _ => callTo g as none (next.map resumePoint)
           | none, some (g, as) => startTo g as none (next.map point)
           | none, none => withExpr prm src act scope fuel (.node "expr" [c]) fun _ => jump next
         | [] => .outside "an expression statement with no call"

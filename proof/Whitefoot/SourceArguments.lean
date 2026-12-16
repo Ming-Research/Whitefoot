@@ -55,7 +55,7 @@ private theorem statementCall {prm : Params} {src : Source} {fn : String} {pos :
     sourceRowOf prm src info { fn, pos } caller =
       callRow (fun q _ => q) prm src caller pi.scope pi.fuel g args none
         (pi.next.map fun target =>
-          let q := callStmtContinuation info f pos target
+          let q := stmtContinuation info f pos target
           { fn, pos := q.1.1, phase := q.1.2 }) := by
   simp only [sourceRowOf, sourceRowWith, hf, hi, kind, kids, hc] <;> rfl
 

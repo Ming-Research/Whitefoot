@@ -82,6 +82,7 @@ def symEdgesOf {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (s
     let nm := fun (tag : String) => s!"{pt.pos}.{pt.phase} {tag}"
     let nm0 := fun (tag : String) => s!"{pt.pos}.0 {tag}"
     let next := followingWith f.body pt.pos
+    let resume := next.map (stmtContinuation posInfo f pt.pos)
     let edge := mkEdge (σ := σ) f pt
     let again : Option Arrival := some ((pt.pos, 1), [])
     let returned : Option Arrival := some ((pt.pos, 4), [])
@@ -151,7 +152,8 @@ def symEdgesOf {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (s
         let root := binderName x.text pt.pos
         let bind := fun (v : String) => [Act.declare x.text root v (nm "version")]
         match declaredCall? prm sp src e, spawnOf prm src e, objectOf prm src e with
-        | some dc, _, _ => callEdge 0 next dc (bind (nm0 "result")) none (some root)
+        | some dc, _, _ => callEdge 0 (if dc.enters then resume else next) dc
+            (bind (nm0 "result")) none (some root)
         | none, some (_, as), _ =>
           -- A starting call evaluates its arguments; its join binds.
           match (as.mapM fun (n, a) => atomActs rd (nm s!"argument {n}") fuel a) with
@@ -161,7 +163,7 @@ def symEdgesOf {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (s
           -- An object's creation or a further handle: a value of its own.
           match atomActs rd (nm "argument") fuel a, sp.exprTy f pt.pos e with
           | some (acts, _), some ty =>
-            edge 0 next (acts ++ [.own (nm "object") ty] ++ bind (nm "object")) none none [(nm "object", root)]
+            edge 0 resume (acts ++ [.own (nm "object") ty] ++ bind (nm "object")) none none [(nm "object", root)]
           | _, _ => []
         | none, none, some _ => []
         | none, none, none =>
@@ -169,6 +171,7 @@ def symEdgesOf {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (s
           | some (acts, v) => edge 0 next (acts ++ bind v) none none []
           | none => []
       | _, _, _ => []
+    | "let_stmt", 1 => edge 0 next [] none none []
     | "set_stmt", 0 =>
       match s.kids.find? (·.prod == "place"), expr? s with
       | some p, some e =>
@@ -200,9 +203,7 @@ def symEdgesOf {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (s
       match s.kids with
       | c :: _ =>
         match declaredCall? prm sp src (.node "expr" [c]) with
-        | some dc =>
-          let resume := if dc.enters then next.map (callStmtContinuation posInfo f pt.pos) else next
-          callEdge 0 resume dc [] none none
+        | some dc => callEdge 0 (if dc.enters then resume else next) dc [] none none
         | none =>
           if (spawnOf prm src (.node "expr" [c])).isSome then []
           else
