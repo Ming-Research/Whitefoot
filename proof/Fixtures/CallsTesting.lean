@@ -447,6 +447,7 @@ def script (target : String) : Script := ⟨[
     fun _ => .outside "success" ],
   [ fun _ => retOne (errorValue 7) ],
   [ fun _ => .write (v ([], 1) target) (errorValue 9) (.finish (.goto (3, 1))),
+    fun _ => .write (v ([], 1) target) (errorValue 9) (.finish (.goto (3, 2))),
     fun _ => .finish (.ret []) ]]⟩
 
 def follow (target : String) (schedule : List StrandId) : Option (Machine Pt) :=
@@ -493,6 +494,105 @@ def delivered (target : String) (schedule : List StrandId) : Option Held := do
 #guard delivered "operand" (atPoint ++ [[0], [], []]) == some (errorValue 9)
 #guard lastHandleCleanup == some true
 #guard delivered "%ret" (forwarded ++ [[0]]) == some (errorValue 9)
+
+-- Without cleanup the dispatch can return to the caller in the same step.
+def direct : Script := ⟨[
+  [ fun a => .finish (.call (1, 0) [] [v a "answer"] (0, 1)),
+    fun _ => .finish (.ret [statusOwned 0]) ],
+  [ fun _ => propagateCont (forwardOutcome 0 1) (fun _ => .outside "success") retOne (errorValue 7) ]
+]⟩
+
+example : Passes (P := Pt) (fun k => k (errorValue 7)) {} {} (errorValue 7) :=
+  ⟨{}, [], fun _ => rfl⟩
+
+-- The handoff consumes the operand exactly once, in the store the
+-- earlier release and the other strand's write have left.
+def changed := (follow "operand" (atPoint ++ [[0], []])).get (by rfl)
+def operand := v ([], 1) "operand"
+
+example : Passes (P := Pt) (fun k => .consume operand k) {} changed.store (errorValue 9) :=
+  ⟨changed.store.setRoot operand.root none, [.access { kind := .consume, place := operand } none],
+    fun _ => rfl⟩
+
+def directStrand := (((atRun direct).get (by rfl)).strand? []).get (by rfl)
+
+example : CallerReceives directStrand (directStrand.frames.head?.get (by rfl))
+    (.agg false 1 (.full (u8 7) .nil))
+    ((afterRun direct).get (by rfl)) := by
+  intro d _ hd
+  have h : [v ([], 0) "answer"] = [d] := hd
+  cases h
+  rfl
+
+abbrev c := script "%ret"
+abbrev root : StepSource := .strand []
+abbrev other : StepSource := .strand [0]
+abbrev saved := v ([], 1) "%ret"
+
+def exitState := (follow "%ret" forwarded).get (by rfl)
+def released := (stepAt c {} exitState root).get (by rfl)
+def ended := (stepAt c {} released root).get (by rfl)
+def ready := (stepAt c {} ended root).get (by rfl)
+def returned := (stepAt c {} ready root).get (by rfl)
+def overwritten := (stepAt c {} exitState other).get (by rfl)
+def rewritten := (stepAt c {} overwritten other).get (by rfl)
+
+-- Test the path predicates on the actual steps, including both paths
+-- from exitState. A split at the first label has the given successor.
+private theorem eachCons {m n last : Machine Pt} {src : StepSource} {ss : List StepSource}
+    {p : Machine Pt → StepSource → Machine Pt → Prop}
+    (h : stepAt c {} m src = some n) (head : p m src n) (tail : OnReturnPath c {} n ss last p) :
+    OnReturnPath c {} m (src :: ss) last p := by
+  intro pre a post u u' eq hp hs ht
+  cases pre with
+  | nil =>
+    cases hp
+    cases eq
+    rw [h] at hs
+    cases hs
+    exact head
+  | cons x xs =>
+    obtain ⟨rfl, rfl⟩ := List.cons.inj eq
+    obtain ⟨z, hz, rest⟩ := hp.uncons
+    rw [h] at hz
+    cases hz
+    exact tail xs a post u u' rfl rest hs ht
+
+private theorem eachNil (m : Machine Pt) (p : Machine Pt → StepSource → Machine Pt → Prop) :
+    OnReturnPath c {} m [] m p := by
+  intro pre a post _ _ eq
+  cases pre <;> cases eq
+
+example : Confluence.Path (stepAt c {}) exitState [root, root, root] ready ∧
+    OnReturnPath c {} exitState [root, root, root] ready (BeforeReturnRow []) ∧
+    ResultUntouched c {} exitState [root, root, root] ready saved := by
+  refine ⟨.cons _ released _ _ _ rfl (.cons _ ended _ _ _ rfl (.cons _ ready _ _ _ rfl (.nil _))), ?_, ?_⟩
+  · refine eachCons (n := released) rfl ?_ (eachCons (n := ended) rfl ?_
+      (eachCons (n := ready) rfl ?_ (eachNil _ _))) <;>
+      exact fun _ => ⟨_, rfl, by intro h; cases h⟩
+  · refine eachCons (n := released) rfl ?_ (eachCons (n := ended) rfl ?_
+      (eachCons (n := ready) rfl ?_ (eachNil _ _))) <;> exact ⟨rfl, Iff.rfl⟩
+
+-- The sink itself cannot be counted as another cleanup step.
+example : ¬ OnReturnPath c {} ready [root] returned (BeforeReturnRow []) := by
+  intro hp
+  obtain ⟨t, ht, ne⟩ := hp [] root [] ready returned rfl (.nil _) rfl (.nil _) rfl
+  have eq : some ((ready.strand? []).get (by rfl)) = some t := ht
+  rw [← Option.some.inj eq] at ne
+  exact ne rfl
+
+example : Confluence.Path (stepAt c {}) exitState [other] overwritten ∧
+    ¬ ResultUntouched c {} exitState [other] overwritten saved := by
+  refine ⟨.cons _ overwritten _ _ _ rfl (.nil _), fun h => ?_⟩
+  have bad : false = true := (h [] other [] exitState overwritten rfl (.nil _) rfl (.nil _)).1
+  cases bad
+
+-- The second write puts back the same error but still accesses the place.
+example : overwritten.store.get? saved = rewritten.store.get? saved ∧
+    ¬ LeavesResultAlone saved overwritten other rewritten := by
+  refine ⟨rfl, fun h => ?_⟩
+  have bad : false = true := h.1
+  cases bad
 
 end Forwarding
 

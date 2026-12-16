@@ -249,6 +249,108 @@ theorem propagateForwards : PropagateForwards := by
   · simp [propagateCont, forwardOutcome]
   · simp [propagateCont, forwardOutcome, hne']
 
+section
+
+variable {C P : Type} [Code C P]
+
+/-- Check each transition of this particular path from the exit to `n`.
+Splitting its source list keeps the same interleaving on both sides. -/
+def OnReturnPath (c : C) (env : Env) (start : Machine P) (sources : List StepSource) (n : Machine P)
+    (holds : Machine P → StepSource → Machine P → Prop) : Prop :=
+  ∀ pre src post u u', sources = pre ++ src :: post →
+    Confluence.Path (stepAt c env) start pre u → stepAt c env u src = some u' →
+    Confluence.Path (stepAt c env) u' post n → holds u src u'
+
+/-- The prefix ends before the strand's next ordinary row. Other sources
+may still step when the strand's queue is empty [WAIT-2]. -/
+def BeforeReturnRow (s : StrandId) (m : Machine P) (src : StepSource) (_ : Machine P) : Prop :=
+  src = .strand s → ∃ st, m.strand? s = some st ∧ st.pending ≠ []
+
+/-- No access overlaps the saved place, even a read or an equal write,
+and the step neither begins nor ends its activation. -/
+def LeavesResultAlone (q : Place) (u : Machine P) (_ : StepSource) (u' : Machine P) : Prop :=
+  (stepEvents u u').all (fun e => match e.kind with
+    | .access a => !a.place.overlaps q
+    | _ => true) = true ∧
+  match q.root with
+  | .binding act _ => act ∈ u.store.acts ↔ act ∈ u'.store.acts
+  | _ => True
+
+/-- Isolation of the saved result between the exit's write and the sink's
+consumption [EXEC-2, EXEC-3]. L2 supplies the temporary [GRAM-13, ERR-3],
+L4 its ownership, separation from releases and confinement of references
+[OWN-1, OWN-7, STOR-3, REF-3], and L12 separation across strands [WAIT-2,
+WAIT-3, PAR-1]. This obligation remains open at their composition.
+
+No L4 statement gives it. `EffectCover` covers external row writes,
+`WaitingDestApart` concerns a waiting caller's destination and
+`ReleaseFixedPerEdge` concerns the exit's initial list. Here every
+intervening step, including a host step or further cleanup, must leave
+the reached place alone. `RowCoverHyp` neither isolates that temporary
+from its selected paths nor covers control writes. -/
+def ResultUntouched (c : C) (env : Env) (start : Machine P) (sources : List StepSource)
+    (n : Machine P) (q : Place) : Prop :=
+  OnReturnPath c env start sources n (LeavesResultAlone q)
+
+/-- One of the strand's own intervening steps takes the head of its
+queue. The machine puts what this job generates ahead of the untouched
+tail [EXEC-2, EXEC-6]. -/
+def TakesPending (s : StrandId) (u : Machine P) (src : StepSource) (u' : Machine P) : Prop :=
+  src = .strand s → ∃ st job rest raw effects,
+    u.strand? s = some st ∧ st.pending = job :: rest ∧
+    pendingStep u { st with steps := st.steps + 1, pending := rest } job = .next raw effects ∧
+    u' = commit raw effects
+
+/-- An ordinary caller with a receiving destination gets the failure at
+that destination in the return step [FN-1]. -/
+def CallerReceives (st : Strand P) (fr : Frame P) (v : Owned) (after : Machine P) : Prop :=
+  ∀ d, st.frames.tail ≠ [] → fr.dests = [d] → after.store.get? (st.reached d) = some (.owned v)
+
+/-- From the exit onwards the strand stays at the sink while it handles
+the releases, the ends of life they cause and the releases those cause.
+The value assertion needs protection only along the selected prefix.
+The prefix may stop anywhere, including at exhaustion or termination. -/
+def FailureAtSink (c : C) (env : Env) (start : Machine P) (s : StrandId) (st : Strand P)
+    (fr : Frame P) (sink : P) (q : Place) (v : Owned) : Prop :=
+  ∀ sources n, Confluence.Path (stepAt c env) start sources n →
+    OnReturnPath c env start sources n (BeforeReturnRow s) →
+    OnReturnPath c env start sources n (TakesPending s) ∧
+    ∃ t, n.strand? s = some t ∧ t.mode = .run ∧ t.reach = st.reach ∧
+      t.frames = { fr with point := sink } :: st.frames.tail ∧
+      (∀ job ∈ t.pending, (∃ p walk, job = .release p walk) ∨ (∃ o, job = .endOfLife o none)) ∧
+      (ResultUntouched c env start sources n (st.reached q) →
+        n.store.get? (st.reached q) = some (.owned v) ∧
+        ∀ after, t.pending = [] → stepAt c env n (.strand s) = some after →
+          (∃ store events, execRow t.reach (Code.rowAt c sink fr.act) n.store [] =
+            .ok store events (.ret [v])) ∧ CallerReceives st fr v after)
+
+end
+
+/-- ERR-3, FN-1, STOR-3. The step executing the forwarding row returns
+the same failure immediately or saves it and queues the exit's releases.
+In the latter case, whenever the strand next executes a row, it returns
+the saved failure under `ResultUntouched`. No progress premise is needed. -/
+def ForwardedFailureReturned : Prop :=
+  ∀ (T K C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
+    (prog : Prog T K) (c : C) (r : Realization T P) (env : Env)
+    (m m₁ : Machine P) (s : StrandId) (st : Strand P) (fr : Frame P)
+    (fn : String) (f : Fn T K) (b : BodyView T) (i : Nat) (mode : PassMode) (ty : T)
+    (ev : (Held → Row P) → Row P) (onOk : Owned → Row P) (onErr : Held → Row P) (w v : Owned),
+    Accepted prog r.states → RealizesCalls c env prog r → ControlCellsStructural c prog r →
+    RunningFrame c env m s st fr → stepAt c env m (.strand s) = some m₁ →
+    r.site fr.point = some (fn, i) → prog.fn? fn = some f → f.body = some b →
+    i ≠ b.normalExit → i ≠ b.returnSink → b.node i = .propagate mode ty →
+    ForwardingRow c r f b fr.point fr.act ev onOk onErr →
+    Passes ev st.reach m.store (.owned w) → forwardOutcome r.okTag r.errTag w = .ok (false, v) →
+    ∃ store events ctl, execRow st.reach (Code.rowAt c fr.point fr.act) m.store [] = .ok store events ctl ∧
+      ((ctl = .ret [v] ∧ CallerReceives st fr v m₁) ∨
+       ∃ q ends rel sink next,
+         ctl = .scopeExit ends rel sink ∧ WritesThen [q] [.owned v] (onErr (.owned v)) ctl ∧
+         r.site sink = some (f.name, b.returnSink) ∧ ConsumesToReturn [q] [] (Code.rowAt c sink fr.act) ∧
+         m₁.store.get? (st.reached q) = some (.owned v) ∧ m₁.strand? s = some next ∧
+         next.pending = rel.map (fun x => Pending.release (st.reached x.1) x.2) ∧
+         FailureAtSink c env m₁ s st fr sink q v)
+
 /-- HOST-2: every execution's external history has the shape of HOST-2's
 event table: a call is started once, its outcome produced at most once and
 only after it starts, the context resumes once with the produced outcome,
