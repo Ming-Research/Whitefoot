@@ -15,6 +15,7 @@ import Fixtures.Walk
 import Fixtures.ConcurrencyCases
 import Fixtures.FirstCase
 import Fixtures.FirstCaseStates
+import Fixtures.SecondCase
 import Fixtures.RootPlaces
 import Fixtures.FirstCaseCorners
 import Fixtures.SpawnResultRelease
@@ -27,7 +28,6 @@ import Fixtures.OverlapStall
 import Fixtures.WaitingChild
 import Fixtures.RaceByEvents
 import Fixtures.Relations
-import Fixtures.IntervalTheory
 import Fixtures.States
 import Fixtures.SourceStates
 import Fixtures.ArrayLayout

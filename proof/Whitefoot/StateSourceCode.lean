@@ -83,10 +83,11 @@ def HeaderInfo.owns (h : HeaderInfo) : List (String × String) :=
 
 /-- An arrival records its source, the branch taken, the join input and the
 result the callee returns. `owns` pairs each other value the edge makes with
-the root that holds it. These include object handles, starting calls' results
-at their joins, atomic statements' states, header versions and counted
-binders. `reads` covers local invariants up to the header and the header's
-own batch. `afterHeader` covers the local invariants that follow it. -/
+the root that holds it. These include whole roots written through borrows
+or bare references, object handles, starting calls' results at their joins, atomic
+statements' states, header versions and counted binders. `reads` covers local
+invariants up to the header and the header's own batch. `afterHeader` covers
+the local invariants that follow it. -/
 structure Arrive (σ : StateSetting) where
   src : SourcePt
   branch : Option Bool
@@ -162,26 +163,22 @@ def forkOf (prm : Params) (src : Source) (f : SourceFn) (srcs : List SourcePt) :
       | none => 0
     some { fn := f.name, pos, phase }
 
-/-- The machine points a function's runs can reach: its first point, and
-each point an edge from a reachable point goes to. -/
-def reachable {σ : StateSetting} (e0 : SourcePt) (edges : List (SymEdge σ)) : List SourcePt :=
+/-- Each pass that extends the set reaches a new edge destination. -/
+private def reachableVia (e0 : SourcePt) (edges : List (SourcePt × SourcePt)) : List SourcePt :=
   let rec go : Nat → List SourcePt → List SourcePt
     | 0, seen => seen
     | n + 1, seen =>
-      let more := ((edges.filter fun e => seen.contains e.src && !seen.contains e.dst).map (·.dst)).eraseDups
+      let more := ((edges.filter fun e => seen.contains e.1 && !seen.contains e.2).map (·.2)).eraseDups
       if more.isEmpty then seen else go n (seen ++ more)
   go (edges.length + 1) [e0]
 
-/-- The statement positions of a function's body, each before the positions
-in its own blocks. -/
-def fnPositions (f : SourceFn) : List SPos :=
-  positionsIn ((f.body.map (·.tokens.length)).sum + 1) f.body []
+/-- The machine points reachable from the function's first point. -/
+def reachable {σ : StateSetting} (e0 : SourcePt) (edges : List (SymEdge σ)) : List SourcePt :=
+  reachableVia e0 (edges.map fun e => (e.src, e.dst))
 
 -- spec STATE-5 76fa11ce9f035fe6
-/-- The roots the `set`s in the block `b` of a function write, with the
-place: a whole binding, an element at a subscript standing for any value, or
-a place below the referent of a reference binding whose referent root the
-code knows [STATE-5]. -/
+/-- Direct assignments in the block, with a subscript standing for any
+value [STATE-5]. Writes through holders are resolved on their edges. -/
 def setsIn (f : SourceFn) (b : SPos) : List (String × SPath) :=
   let depth := (f.body.map (·.tokens.length)).sum + 1
   match blockAt f.body b with
@@ -197,27 +194,43 @@ def setsIn (f : SourceFn) (b : SPos) : List (String × SPath) :=
           | some (.node "pbase" [.leaf x] :: steps) =>
             (List.lookup x.text (scopeAt f pos)).bind fun r =>
               match steps with
-              | st :: rest =>
-                if isReferentStep st then
-                  (List.lookup r (staticRefs f pos)).map fun t => (t, rest.map fun _ => SStep.index "*")
-                else some (r, steps.map fun _ => SStep.index "*")
+              | st :: _ => if isReferentStep st then none else some (r, steps.map fun _ => SStep.index "*")
               | [] => some (r, [])
           | _ => none
       | none => none
 
-/-- What a loop's header is given: the places its body's `set`s write of
-the roots in scope at the loop, its invariants, and for a counted loop its
-binder, which holds the lower endpoint's capture on entering and the update's
-sum on each next-header input, written into the binder's own root [STATE-5].
-A binding the body declares is no root at the header, so a `set` of it in a
-loop nested in the body is no place the header lists. -/
-def headerOf {σ : StateSetting} (sp : SourceStateParams σ) (f : SourceFn) (q : SPos) : Option HeaderInfo :=
+/-- The places written through references on paths reaching the next header
+[STATE-5, CALL-6]. Follow the reachable body's edges backwards from
+the header, including the counted update. Staying inside this loop
+excludes paths that leave it and can only enter it again on a later
+iteration of an outer loop. -/
+private def continuingReferenceWrites {σ : StateSetting} (f : SourceFn) (q : SPos) (head : SourcePt)
+    (edges : List (SymEdge σ)) : List (String × SPath) :=
+  let body := edges.filter fun e =>
+    inBlock (q ++ [0]) e.src.pos || (e.src.pos == q && e.src.phase == 3)
+  let writes := body.flatMap fun e =>
+    (e.referenceWrites f).map fun place => (e.dst, place)
+  if writes.isEmpty then []
+  else
+    let back := reachableVia head (body.map fun e => (e.dst, e.src))
+    (writes.filterMap fun (dst, root, path) =>
+      if back.contains dst then
+        some (root, path.map fun | .index _ => SStep.index "*" | step => step)
+      else none).eraseDups
+
+/-- A header lists direct assignments and writes through references
+that can reach a next-header input, restricted to roots in
+scope at the loop. A counted binder starts at the lower capture and
+takes the update's sum on each next-header input [STATE-5]. -/
+def headerOf {σ : StateSetting} (sp : SourceStateParams σ) (f : SourceFn) (q : SPos)
+    (head : SourcePt) (edges : List (SymEdge σ)) : Option HeaderInfo :=
   match stmtAt f.body q with
   | some s0 =>
     let s := s0.stmt
     let inScope := fun (r : String) => (scopeAt f q).any (·.2 == r) || (staticRefs f q).any (·.2 == r)
+    let writes := setsIn f (q ++ [0]) ++ continuingReferenceWrites f q head edges
     let base : HeaderInfo :=
-      { name := s!"L{q}", writes := (setsIn f (q ++ [0])).filter (inScope ·.1),
+      { name := s!"L{q}", writes := writes.filter (inScope ·.1),
         invariants := sp.headerInvariants f q }
     if s.prod == "loop_stmt" then some base
     else if s.prod == "for_stmt" then
@@ -279,8 +292,9 @@ def buildFn {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src 
     let headerParts : List (List (SPt × Into σ SPt) × (SPt × List (SPt × List (Act σ))) × (SPos × HeaderInfo) ×
         (SourcePt × List SourcePt)) :=
       loops.filterMap fun q =>
-        match headerOf sp f q, chains.find? (fun (e, _, _, hdr) => entersOwn e q && (hdr.map (·.1)) == some q) with
-        | some h, some (e, _, entering, some (_, rest)) =>
+        match chains.find? (fun (e, _, _, hdr) => entersOwn e q && (hdr.map (·.1)) == some q) with
+        | some (e, _, entering, some (_, rest)) => do
+          let h ← headerOf sp f q e.dst edges
           let H : SPt := { fn := f.name, pos := q, tag := "header" }
           let (vs, last, _) := passChain f inv H "header" (H, []) rest 0 []
           let nextChains := chains.filter fun (e', _, _, hdr') => (hdr'.map (·.1)) == some q && !entersOwn e' q
@@ -288,7 +302,7 @@ def buildFn {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src 
               [(SPt.of e.dst, (.step last.1 last.2 : Into σ SPt))],
             (H, nextChains.map fun (_, _, last', _) => last'), (q, h),
             (e.dst, e.src :: nextChains.map fun (e', _, _, _) => e'.src))
-        | _, _ => none
+        | _ => none
     let headerPts := headerParts.flatMap (·.1)
     -- The entry, with the invariant statements before its first point.
     let E : SPt := { fn := f.name, pos := [], tag := "entry" }

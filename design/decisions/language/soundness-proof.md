@@ -278,6 +278,17 @@ The ordinary and join statements keep the member's launch through steps and nest
 The finite-prefix proof has five parts, the interfaces and projections, restriction to earlier machines, member births, preservation by other strands and the induction.
 - replaced: one item for the entire prefix proof was on main; the architect changed it for the owner, because the interfaces would wait for all three independent machine proofs and their review would fall on one change.
 
+### decision second-whole-program-is-a-written-subscript-program
+The Lean model's second whole program is `op4-pos-subscript-bound-by-caller-requirement`, whose subscript through a reference needs the callee's requirement.
+- rejected: an agent proposed `tests/programs/ipv4_checksum.wf`; the architect rejected it for the owner, because the model stops at its first statement and needs constants, ranges and two window functions (data: `research/investigations/places-and-progress/SECOND-CASE.md`).
+- rejected: an agent proposed `tests/programs/heap_run.wf`; the architect rejected it for the owner, because the model stops at its first statement and needs two library functions, fields and lengths (data: `research/investigations/places-and-progress/SECOND-CASE.md`).
+
+### decision second-whole-program-proof-has-four-parts
+Statements join the second program's four parts, the case and interfaces, acceptance, the rows' run and, after a separate array layout repair, ownership of the lowered transcription.
+- rejected: an agent proposed proving ownership on the construct table's code; the architect rejected it for the owner, because that code realizes no program yet and ownership would wait for its repair (data: `research/investigations/places-and-progress/SECOND-CASE.md`).
+- rejected: an agent proposed one item doing all four parts in order; the architect rejected it for the owner, because the statements and interfaces would reach main only with every proof, delaying the work that uses them.
+- rejected: an agent proposed unifying the array layouts in the item introducing the statements; the architect rejected it for the owner, because the changes would overlap proofs in progress and delay both interfaces.
+
 ### decision first-concurrent-case-proofs-share-statements
 The Lean proof for `bound_context_block_end.wf` has thirteen parts and a composition that joins their results with coverage and the guarded division judgment.
 - rejected: an agent proposed one proof of the walk, safety and progress, with the frame lemma separate; the architect rejected it for the owner, because the two uses of the walk would be written in sequence and reviewed together.
