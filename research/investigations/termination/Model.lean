@@ -565,6 +565,10 @@ example : acceptsLoop false none = false := by decide
 example : acceptsLoop true (some false) = false := by decide
 example : acceptsLoop false (some true) = true := by decide
 example : acceptsLoop true none = true := by decide
+-- Resetting to 32 and then decrementing looks smaller at the call site,
+-- but the new activation enters at 31, exactly the caller's entry rank.
+example : acceptsLoop true (some (decide (32 - 1 < (32 : Nat)))) = true ∧
+    acceptsLoop true (some (decide (32 - 1 < (31 : Nat)))) = false := by decide
 example : acceptsActual false true = false ∧ acceptsActual true false = true := by decide
 example : acceptsMark false false false true = false ∧
     acceptsMark true false false true = true := by decide
@@ -634,6 +638,19 @@ private theorem countLoopChecked :
 
 example (n : Nat) : ∃ t, Finishes noFunctions.body noWait countLoop n t ∧ t = 0 :=
   (B (componentOrder_wf 1) (fun f => f.elim) countLoopChecked (by trivial)).1
+
+/-- Two trips through an enclosing counted region. The same inner loop
+begins again with a fresh state after the first run has exhausted its rank. -/
+private def twoTrips : Cmd Empty Nat :=
+  .seq countLoop (.seq (.update (fun _ => 3)) countLoop)
+
+example : Finishes noFunctions.body noWait twoTrips 2 0 := by
+  have checked : Checked noFunctions (componentOrder 1) noWait (0, 0, ()) false
+      twoTrips (fun _ => True) (· = 0) :=
+    .seq countLoopChecked (.seq (.update (fun _ _ => True.intro)) countLoopChecked)
+  obtain ⟨t, path, rfl⟩ :=
+    (B (componentOrder_wf 1) (fun f => f.elim) checked (s := 2) True.intro).1
+  exact path
 
 private def spinTrace (i : Nat) : Config Empty Nat :=
   (if i % 2 == 0 then spin else .seq .done spin, 0)

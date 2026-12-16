@@ -31,15 +31,18 @@ jobs:
           check_fault() {
             name=$1
             edit=$2
+            expected=$3
             sed "$edit" TerminationProbe.lean > "$RUNNER_TEMP/Fault.lean"
             if perl ../.github/run-check.pl proof-build lean "$RUNNER_TEMP/Fault.lean" > "$RUNNER_TEMP/fault.log" 2>&1; then
               echo "Fault went undetected: $name"
               return 1
             fi
             cat "$RUNNER_TEMP/fault.log"
-            rg -q 'Tactic .*decide.* proved that the proposition' "$RUNNER_TEMP/fault.log"
+            grep -Eq 'Tactic .*decide.* proved that the proposition' "$RUNNER_TEMP/fault.log"
+            grep -Fq "$expected" "$RUNNER_TEMP/fault.log"
             echo "Counterexample caught $name"
           }
-          check_fault atomic-call 's/!guardCallsMarked \&\& !bodyCallsMarked \&\& loops.all/loops.all/'
-          check_fault callback-backedge 's/| \.failed => true/| .failed => false/'
-          check_fault ungrounded-marks 's/marked f == reaches markedEdges seed f/marked f == marked f/'
+          check_fault atomic-call 's/!guardCallsMarked \&\& !bodyCallsMarked \&\& loops.all/loops.all/' 'acceptsAtomic true false'
+          check_fault callback-backedge 's/| \.failed => true/| .failed => false/' 'compositionFailure [forwarding, clientBack]'
+          check_fault ungrounded-marks 's/marked f == reaches markedEdges seed f/marked f == marked f/' 'groundedMarks [descending, clientBack]'
+          check_fault supplied-measure 's/measure.getD marked/measure.getD marked || marked/' 'acceptsLoop true (some false)'
