@@ -457,6 +457,6 @@ for my $e (@mine) {
     print "$e->{where}: $text\n";
 }
 printf "lean errors: %d distinct in all stages, %d of them in part %s, listed above\n", scalar @all, scalar @mine, $part;
-' "$logs" A
+' "$logs" B
     exit 1
 fi
