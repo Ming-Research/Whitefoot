@@ -584,7 +584,7 @@ theorem binder_count {α : Type} {xs : List α} {f : α → XParam} {b : α → 
       ↓reduceIte, List.length_cons, ih.1, ih.2] <;> exact ⟨rfl, rfl⟩
 
 theorem count_indexed {α : Type} {k : Kind} (xs : List α) (f : Nat × α → List XParam)
-    (g : α → List String) (eq : ∀ i x ∈ xs, ((f (i, x)).map kindOf).count k = (g x).length) :
+    (g : α → List String) (eq : ∀ i, ∀ x ∈ xs, ((f (i, x)).map kindOf).count k = (g x).length) :
     (((Modules.indexed xs).flatMap f).map kindOf).count k = (xs.flatMap g).length := by
   conv => rhs; rw [← indexed_snd xs]
   have all : ∀ y ∈ Modules.indexed xs, y.2 ∈ xs := by
