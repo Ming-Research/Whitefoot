@@ -887,6 +887,11 @@ hypotheses.
   choice that overlaps nothing and the one that takes the site, by
   `decide +kernel`, with `premisesAt` and `ordersWithin 0 1 1` at each
   machine, and `ordersWithin 0 0 0` at each machine that has not ended.
+  For the taken site the kernel checks the first four steps through the
+  first member step, then checks the first path's subtree and all remaining
+  subtrees separately. [`walk_of_split_at`](../../../proof/Whitefoot/WalkSplit.lean)
+  joins the proofs. The prefix check requires every path at that depth to
+  be listed, and each subtree gets the rest of the original 20 steps.
 
 ### The host's termination of the premises (#494)
 
