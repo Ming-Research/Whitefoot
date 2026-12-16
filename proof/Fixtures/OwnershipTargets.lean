@@ -16,8 +16,8 @@ identity, the selection the identity's reference variable held when the
 activation last arrived at the identity's head (`Tgts`, kept beside the run as
 the proof keeps it, `arriveAt`), and every reference variable the analysis
 holds valid has a location that selects its reference (`locHolds`) and, where
-the location is a cover, whose suffix steps from that selection, each bounded,
-give exactly the reference (`Loc.readsBelow`).
+the location is a cover, whose checked suffix steps from that selection
+give the reference, with a held page retaining its captured prefix (`Loc.readsBelow`).
 
 This file checks, over the accepted runs and programs that carry a reference
 around a loop: the static fact the head's case rests on (`identityFaults`,
@@ -1201,19 +1201,28 @@ private def pageArguments : Option (List Bool) := do
 #eval expectEq "page argument, complete fresh selection and unextended held capture"
   pageArguments (some [true, false, true, false])
 
-private def pageTemporaryRecords : Option (List Bool) := do
+private def pageTemporaryRecords : Option (List Bool × List Bool) := do
   let (store, act, c, a) ← afterPageAppend
   let w := Place.binding act "w"
   let slots := [w.below [Layout.slots, 4], w.below [Layout.slots, 5]]
   guard (provedPage store act "w" 1)
+  let direct := at_ "w" [page 1]
+  let captured := via "s"
+  let call (p : RPlace T) : List (Ev T) := [.call 0 [.ref p] [] none true]
+  let root := Root.binding act (tempName "arg" 0)
   let check := fun p es =>
-    transferBindMatches c Sym.own store store act a [.call 0 [.ref p] [] none true] []
-      (.binding act (tempName "arg" 0)) es (some w)
-  return [check (at_ "w" [page 1]) slots, check (at_ "w" [page 1]) (slots.take 1),
-    check (via "s") (slots.take 1), check (via "s") slots]
+    transferBindMatches c Sym.own store store act a (call p) [] root es (some w)
+  let final := store.setRoot root (some (.range w slots))
+  guard (tailArgsHeld c Sym.own final act a (call direct))
+  let checkRows := fun es =>
+    let rows : List RowEvent := [.refBind root es (some w), .refBind root slots (some w)]
+    matchRefRecords cells Sym.own store act
+      (transferBindMatches c Sym.own store final act a (call direct) []) [] rows
+  return ([check direct slots, check direct (slots.take 1),
+    check captured (slots.take 1), check captured slots], [checkRows slots, checkRows (slots.take 1)])
 
 #eval expectEq "each tail argument record must match its written operand"
-  pageTemporaryRecords (some [true, false, true, false])
+  pageTemporaryRecords (some ([true, false, true, false], [true, false]))
 
 -- At entry s still holds slot 4. Rebinding it to the same written page
 -- within the node captures both slots. Give only facts true at entry,
@@ -1279,18 +1288,18 @@ private def pageAliasSlice (suffix : Option (List (StepR T))) : Option (Bool × 
   let input := { a with holders := [h] }
   guard (provedPage store act "w" 1)
   let body := { c.body with locals := c.body.locals ++ [("q", "Range<u64>", .ref)] }
-  let prefix : List (Ev T) := [.formRef "q" (via "s"), .formRef "s" (at_ "w" [page 1])]
+  let binds : List (Ev T) := [.formRef "q" (via "s"), .formRef "s" (at_ "w" [page 1])]
   let slice : Ev T := .formRange "q" (via "q") 0 1
   let ctx := { c with body, pr := fun _ q => q == .le 0 1 || q == .leLen 1 (via "s") }
   guard ((Query.leLen (Ty := T) 1 (via "s")).holds cells Sym.own store act)
-  let captures := capturesThrough ctx Sym.own act (fun _ => some store) input (prefix ++ [slice])
+  let captures := capturesThrough ctx Sym.own act (fun _ => some store) input (binds ++ [slice])
   let last ← captures.rev.head?
-  let before := (passEvents ctx input prefix).1
+  let before := (passEvents ctx input binds).1
   let next := { ctx with node := c.node + 1, pr := fun _ q => q == .le 0 1 || q == .leLen 1 (via "q") }
   let nextEntry := (passInput next [before] []).1
   let held ← store.root? (.binding act "s")
   let nextStore ← store.put (Place.binding act "q") (some held)
-  let sameNode := (passEvents ctx input (prefix ++ [slice])).2.isEmpty
+  let sameNode := (passEvents ctx input (binds ++ [slice])).2.isEmpty
   let nextNode := (passEvents next nextEntry [slice]).2.isEmpty
   return (sameNode, last.formed.isSome, nextNode,
     (resolveFormation next Sym.own nextStore act [] (via "q" [.range "Range<u64>" 0 1])).isSome)

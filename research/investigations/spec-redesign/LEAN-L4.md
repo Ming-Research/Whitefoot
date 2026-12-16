@@ -2942,6 +2942,17 @@ captured page, so a cover with an empty suffix still needs the subject held at
 its binding. `Fixtures/OwnershipTargets.lean` checks aliasing with an exact
 page and both forms of cover.
 
+The [proof job on `8d4f1b971`](https://github.com/Ming-Research/Whitefoot/actions/runs/49775273749/job/153344174933)
+built the covered-array regression fixtures. The tail-argument record probe
+in `Fixtures/OwnershipTargets.lean` accepted all four inputs. It accepted
+the full fresh page and the one-element capture as expected, but also
+accepted shortening the fresh page and extending the old capture.
+`transferBindMatches` checked the resolved location for each record, while
+`tailArgsHeld` checked only the final binding. The record check now compares
+each write with the checked formation of the actual operand in the call
+store. The fixture also compares two traces ending with the same correct
+binding, with only the first write shortened in one trace.
+
 ### Block E's corrections (#818)
 
 Block E's research found twelve programs the model accepts, each run through
