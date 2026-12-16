@@ -1,5 +1,7 @@
 import Fixtures.FirstCase
 import Whitefoot.RootPlaces
+import Whitefoot.FirstCaseProof.FactsClosure
+import Whitefoot.FirstCasePredicted
 
 /-!
 # The first concurrent case's states at its arrivals
@@ -8,22 +10,28 @@ import Whitefoot.RootPlaces
 `firstCaseSym`. These guards run two executions of the case on the machine,
 the one `run` picks, the first schedule of `FirstCaseReachable`, and one
 that passes the second, and decide STATE-1 at every arrival `arrivalsOf`
-reads from each execution's start, with the machine's stores as the oracle:
-at each arrival the activation's witness is what the edge it took gives
-(`SrcCode.arrive`), each value of its own and each version with no cases
-read from the store at the place of the root that holds it, the parameters'
-versions at entry from the activation's entry store, and each root reached
-through a reference placed by `arrivalsOf` where the reference its binding
-holds points (`placesAt` under `referentBinding`). Every
-arrival's point has a state and is reached over an edge of the code from the
-activation's last point, and `checkCovers` finds no problem.
+reads from each execution's start, with the machine's stores as the oracle,
+by the step of the kernel's facts closure (`factsStep`,
+`Whitefoot/FactsStep.lean`) folded along each execution (`walkCovers`): at
+each arrival the activation's witness is what the edge it took gives
+(`SrcCode.arrive`, `witnessOver`), each value of its own and each version
+with no cases read from the store at the place of the root that holds it,
+the parameters' versions at entry from the activation's entry store, and
+each root reached through a reference placed where the reference its binding
+holds points (`placesAt` under `referentBinding`). Every arrival's point has
+a state and is reached over an edge of the code from the activation's last
+point, and `checkCovers` finds no problem; at every machine every ready
+strand, arrived there or not, meets its state.
 
 Six controls change one rule of the code each and find the problem it
 causes: without the scope end of the atomic statement's state, main's state
-keeps the object's state after the started context wrote it; a guard
-holding on the wrong edge, binder facts on the wrong edges, no atomic
-statement's edges, a moved handle not consumed, and a starting call's result
-bound where it starts and not at its join. A seventh control drops the
+keeps the object's state after the started context wrote it. A short
+execution catches this while main is still at its statement's exit.
+The other controls cover a guard holding on the wrong edge, binder facts
+on the wrong edges, missing atomic edges, a moved handle left unconsumed,
+and a starting call's result bound before its join. Each of these six
+changes must also fail the closure at the same point with the same
+diagnostic as the fold. A seventh control drops the
 counted binder from the first arrival's witness inputs. Shape checks read the
 states: the guard's fact over the object's state, the scope ends, the
 counted loop's header and its update, the join points and predecessors, and
@@ -36,6 +44,74 @@ namespace FirstCaseStates
 open Kernel FirstCaseProbe
 
 abbrev σ1 := firstCaseStateSetting
+
+/-! ## Arrival records shared by the fold and the closure
+
+The first case revisits one header. Here two joins alternate. Read the
+latest incoming edge of each join in its own activation [STATE-1, STATE-4]
+through the same interface as the coverage check. -/
+
+private def joinAt : Nat → Option String
+  | 10 => some "a"
+  | 20 => some "b"
+  | _ => none
+
+private def incoming : Nat → List Nat
+  | 10 => [0, 20]
+  | 20 => [10, 1]
+  | _ => []
+
+private def visit (w : ArrivalState Nat) (act : ActId) (live : List ActId) (points : List Nat) :=
+  arrivalsInto joinAt incoming w (points.map fun p =>
+    { strand := act.1, frame := { act, point := p, origin := act.1 },
+      how := .transfer, stepped := none }) { store := { acts := live } }
+
+private def snapshot (w : ArrivalState Nat) (s : StrandId) (act : ActId) :=
+  let a := arrivalRead σ1 (fun _ => ()) (fun _ => none) (some w) s
+    { act, point := 0, origin := act.1 } {}
+  (a.entry.acts, a.took "a", a.took "b")
+
+-- A child and a nested activation visit the same points while the caller
+-- is at 20. Its next visit to 10 must still come from 20 [EXEC-2].
+#guard match (arrivalRecords joinAt incoming [{}]).head? with
+  | none => false
+  | some w =>
+    let root : ActId := ([], 0)
+    let child : ActId := ([0], 0)
+    let call : ActId := ([], 1)
+    let first := visit w root [root] [0, 10, 20]
+    let other := visit first child [root, child] [1, 20]
+    let nested := visit other call [root, child, call] [0, 10]
+    let back := visit nested root [root, child] [10]
+    let next := visit back root [root, child] [1, 20]
+    -- 1 is absent from 10's predecessors. Forget only a, then re-enter it.
+    let missing := visit next root [root, child] [1, 10]
+    let again := visit missing root [root, child] [0, 10]
+    snapshot first [] root == ([root], some 0, some 0) &&
+      snapshot back [] root == ([root], some 1, some 0) &&
+      snapshot next [] root == ([root], some 1, some 1) &&
+      snapshot missing [] root == ([root], none, some 1) &&
+      snapshot again [] root == ([root], some 0, some 1) &&
+      snapshot again [0] child == ([root, child], none, some 1) &&
+      snapshot again [] call == ([root, child, call], some 0, none) &&
+      snapshot again [0] root == ([], none, none)
+
+/-! ## Row names and constant comparisons -/
+
+-- Only an ASCII space separates fields, including empty fields at both
+-- ends. A tab and a multibyte character stay in the same field.
+#guard rowKeyParts "  α\tβ u64 " == ("", ["", "α\tβ", "u64", ""])
+
+-- Check the header's derivation on a strict comparison at its boundary
+-- [REL-1, DER-3]. An unknown operand cannot be assumed to be zero.
+private def belowOne (t : Term) : Bool :=
+  firstCaseDerives {} (.holds .localInvariant 0 (.rel (.cmp .lt t (.lit 64 false 1))) none)
+
+#guard belowOne (.lit 64 false 0)
+#guard !belowOne (.lit 64 false 1)
+#guard !belowOne (.name "unknown")
+
+/-! ## The two executions -/
 
 /-- Whether `sub` occurs in `s`. -/
 def has (s sub : String) : Bool := (s.splitOn sub).length > 1
@@ -64,72 +140,32 @@ def secondMachines : List (Machine SourcePt) :=
 #guard !((secondMachines.zip secondMachines.tail).any fun (m, m') => waitsAtZero? firstCaseEnv m m')
 #guard (secondMachines.getLast?.bind (·.ended)) == some (.owned (exitStatusValue 0))
 
-/-- One activation's witness: the point it last arrived at, and the content
-of each version with no cases and of each value of its own the edges it took
-gave. -/
-structure Wit where
-  last : SourcePt
-  base : List (String × Owned) := []
-  own : List (String × Held) := []
+/-- What the facts check reads of the first case under a symbolic code `c`,
+`referent` naming the binding that holds the reference a root stands for
+(`placesAt`), the library's by default. -/
+def factsOf (c : SrcCode σ1) (referent : String → Option String := referentBinding) : FactsSpec σ1 :=
+  { firstCaseFactsSpec with sym := c, referent := referent }
 
-/-- The witness after an edge: each value of its own and each version with
-no cases it makes, by the node's kind in the state it reaches, holds what
-the store holds at its root's place, none where it holds nothing. -/
-def witnessOver (st : State σ1) (w : Wit) (x : Arrive σ1) (place : String → Option Place) (store : Store) : Wit :=
-  x.owns.foldl (fun (w : Wit) (nr : String × String) =>
-    let (n, r) := nr
-    let held := (place r).bind store.get?
-    let isBase := match st.node? n with
-      | some ⟨_, .ver .base, _⟩ => true
-      | _ => false
-    let bases := w.base.filter fun (p : String × Owned) => p.1 != n
-    let owns := w.own.filter fun (p : String × Held) => p.1 != n
-    if isBase then
-      let base := match held with
-        | some (.owned o) => (n, o) :: bases
-        | _ => bases
-      { w with base }
-    else
-      let own := match held with
-        | some h => (n, h) :: owns
-        | none => owns
-      { w with own }) w
+/-- A problem of the facts check as the fixtures and the state monitor's
+comparison read it: its point, then what failed. -/
+def problemText (p : FactsProblem) : String :=
+  s!"{p.point.fn} at {p.point.pos}, phase {p.point.phase}: {p.text}"
 
-/-- STATE-1 decided at every arrival of an execution under the witness its
-run gives: each problem, with the point where it arose. The machines `ms`
-are the execution's from its start, and `referent` names the binding that holds
-the reference a root stands for (`placesAt`), the library's by default. -/
+/-- All problems of ready strands while folding `factsStep` from the start,
+including those found while a different strand steps. -/
+def foldProblems (c : SrcCode σ1) (ms : List (Machine SourcePt))
+    (referent : String → Option String := referentBinding) : List FactsProblem :=
+  match ms with
+  | [] => []
+  | m :: rest =>
+    let F := factsOf c referent
+    (rest.foldl (factsStep F) (factsStart F m)).problems
+
+/-- The problems found at arrivals, with the point where each arose.
+The state monitor compares these against the execution's arrivals. -/
 def walkCovers (c : SrcCode σ1) (ms : List (Machine SourcePt))
     (referent : String → Option String := referentBinding) : List String :=
-  let states := statesOf c firstCaseDerives
-  let steps := (arrivalSteps ms).zip (arrivalsOf σ1 (fun _ => ()) c.joinOf c.preds referent ms)
-  (steps.foldl (fun (acc : List (ActId × Wit) × List String) ((sa, _), (dst, a)) =>
-    let (wits, problems) := acc
-    let act := sa.frame.act
-    let here := s!"{dst.fn} at {dst.pos}, phase {dst.phase}"
-    let others := wits.filter fun (p : ActId × Wit) => p.1 != act
-    match states.lookup (SPt.of dst) with
-    | none => ((act, { last := dst }) :: others, problems ++ [s!"{here}: no state"])
-    | some st =>
-      let (w, found) : Wit × List String :=
-        match wits.lookup act with
-        | none => ({ last := dst }, [])
-        | some w =>
-          match c.arrive w.last dst with
-          | [x] => (witnessOver st w x a.place a.store, [])
-          | [] => (w, [s!"{here}: no edge of the symbolic code from {w.last.pos}, phase {w.last.phase}"])
-          | _ => (w, [s!"{here}: more than one edge from {w.last.pos}, phase {w.last.phase}"])
-      let fn := firstCaseSource.fn? dst.fn
-      let params := (fn.map fun (f : SourceFn) => f.params).getD []
-      let refParams := (fn.map fun (f : SourceFn) => f.refParams).getD []
-      let base : String → Option Owned := fun x =>
-        match entryBaseOf a.entry act params refParams x with
-        | some o => some o
-        | none => w.base.lookup x
-      let v : SValuation := { base, own := fun x => w.own.lookup x, took := a.took, place := a.place }
-      let r := checkCovers σ1 st a v fun _ => ""
-      ((act, { w with last := dst }) :: others, problems ++ found ++ r.problems.map (s!"{here}: " ++ ·)))
-    ([], [])).2
+  ((foldProblems c ms referent).filter (·.arrived)).map problemText
 
 -- Every arrival of both executions has a state, is reached over an edge of
 -- the code, and meets its state.
@@ -138,6 +174,12 @@ def walkCovers (c : SrcCode σ1) (ms : List (Machine SourcePt))
   unless bad.isEmpty do throw (IO.userError ("first case's states: " ++ " | ".intercalate bad))
 
 #guard walkCovers firstCaseSym firstMachines == [] && walkCovers firstCaseSym secondMachines == []
+
+-- At every machine of both executions every ready strand, arrived there or
+-- not, meets its state, as the kernel's facts closure checks of every
+-- execution.
+#guard [firstMachines, secondMachines].all fun ms =>
+  !ms.isEmpty && (foldProblems firstCaseSym ms).isEmpty
 
 /-! ## Controls -/
 
@@ -179,7 +221,8 @@ def binderSwapped : SrcCode σ1 :=
 /-- The first case's code with no edge into an atomic statement's block: no
 object's state is known. -/
 def noAtomic : SrcCode σ1 :=
-  srcCode firstCaseParams { firstCaseStateParams with stateOf := fun _ => none } firstCaseSource
+  srcCode firstCaseParams { stateParamsOf firstCaseParams firstCaseSource with stateOf := fun _ => none }
+    firstCaseSource
 
 /-- The first case's code with no moved argument consumed. -/
 def notConsumed : SrcCode σ1 :=
@@ -233,6 +276,22 @@ def foundAt (ps : List String) (at_ what : String) : Bool :=
 -- after the started context's write finds the state's content main wrote.
 #guard foundAt (walkCovers noLeave firstMachines) "main at" "the root value@[1, 0, 2, 0]^ does not hold"
 #guard foundAt (walkCovers noLeave secondMachines) "main at" "the root value@[1, 0, 2, 0]^ does not hold"
+
+/-- Keep main at the exit of its atomic statement while the child begins
+its statement, takes effect and writes 2. -/
+def throughChildWrite : List (Machine SourcePt) :=
+  stepsThrough firstCaseCode firstCaseEnv (beginsAtOneSchedule ++ [[0], [0], [0]])
+    (Machine.start firstCaseCode)
+
+-- The child invalidates the stale root before main moves again. Filtering
+-- to arrivals alone would miss the first failure at this point.
+#guard (foldProblems firstCaseSym throughChildWrite).isEmpty
+#guard (walkCovers noLeave throughChildWrite).isEmpty
+#guard match (foldProblems noLeave throughChildWrite).head? with
+  | some p => p.strand == [] && !p.arrived && p.point == sp "main" [1, 0, 2] 8 &&
+      p.text.startsWith "the root value@[1, 0, 2, 0]^ does not hold"
+  | none => false
+
 -- A guard holding on the wrong edge is false at the block's entry.
 #guard foundAt (walkCovers guardInverted firstMachines) "wait_until_set at [0, 0, 0], phase 0"
   "the fact [0].0 guard holds"
@@ -251,6 +310,48 @@ def foundAt (ps : List String) (at_ what : String) : Bool :=
 -- writes.
 #guard foundAt (walkCovers boundAtStart firstMachines) "main at [1, 0, 1], phase 6"
   "the root pending@[1, 0, 1] does not hold"
+
+/-! ## The same controls over every interleaving -/
+
+/-- Each mutation must first fail a ready strand's check. Exhausting fuel
+or finding only a missing start key cannot satisfy this control. A key
+can have several incoming edges, so compare the strand, point and full
+text with the fold, leaving out its arrival flag for the last step. -/
+private def checkClosureFailure (name : String) (c : SrcCode σ1) (ms : List (Machine SourcePt))
+    (point : SourcePt) (reason : String) : IO Unit := do
+  let F := factsOf c
+  let env := firstCaseEnv.unordered
+  let fix := Machine.fixUp (atomicHeaderAt firstCaseParams firstCaseSource) Owned.handles
+  let node := envFreeNoCopies firstCaseCode
+  let .closed keys := factsClosure F firstCaseCode env fix Machine.sameKeyB 128
+    | throw (IO.userError s!"{name} exhausted the closure's fuel")
+  if closedFacts F firstCaseCode env node fix Machine.sameKeyB keys then
+    throw (IO.userError s!"{name} passed the closure")
+  let some e := keys.find? (fun k => !keyChecks F firstCaseCode env node fix Machine.sameKeyB keys k)
+    | throw (IO.userError s!"{name} failed only at the start key")
+  let m := fix e.m
+  unless node m do throw (IO.userError s!"{name} failed the node check")
+  let some p := (readyProblems F e.records e.wits [] [] m).head?
+    | throw (IO.userError s!"{name} first failed on an outgoing edge")
+  let some q := (foldProblems c ms).head?
+    | throw (IO.userError s!"{name} passed the fold")
+  unless p.point == point && p.text.startsWith reason && p.strand == q.strand &&
+      p.point == q.point && p.text == q.text do
+    throw (IO.userError s!"{name} closure {problemText p}, fold {problemText q}")
+  IO.println s!"{name} closure and fold first fail in strand {p.strand} at {problemText p}"
+
+#eval show IO Unit from do
+  checkClosureFailure "noLeave" noLeave throughChildWrite (sp "main" [1, 0, 2] 8)
+    "the root value@[1, 0, 2, 0]^ does not hold the content of its version"
+  checkClosureFailure "guardInverted" guardInverted firstMachines (sp "wait_until_set" [0, 0, 0])
+    "the fact [0].0 guard holds (a branch's condition) is not true"
+  checkClosureFailure "binderSwapped" binderSwapped firstMachines (sp "main" [1, 0, 0])
+    "the fact [1].2 inside (a loop header) is not true"
+  checkClosureFailure "noAtomic" noAtomic firstMachines (sp "main" [1, 0, 2, 0, 0]) "no state"
+  checkClosureFailure "notConsumed" notConsumed firstMachines (sp "main" [1, 0, 2])
+    "the root handle@[1, 0, 0] does not hold the content of its version"
+  checkClosureFailure "boundAtStart" boundAtStart firstMachines (sp "main" [1, 0, 1] 6)
+    "the root pending@[1, 0, 1] does not hold the content of its version"
 
 /-! ## Shapes -/
 
@@ -279,14 +380,42 @@ def guardFact (c : SrcCode σ1) : Bool :=
     | none => false
   | none => false
 
-/-- The first case's code without the guard's branch. -/
-def noGuardBranch : SrcCode σ1 :=
+/-- Remove the branch that adds the guard's fact, keeping the guard's
+evaluation and the block's operations. -/
+def noGuardBranch (c : SrcCode σ1) : SrcCode σ1 :=
   mapCode (·.filter fun a => match a with
     | .branch _ _ site => !has site "guard holds"
-    | _ => true) firstCaseSym
+    | _ => true) c
 
 #guard guardFact firstCaseSym
-#guard !guardFact noGuardBranch
+#guard !guardFact (noGuardBranch firstCaseSym)
+
+/-- OP-17 at the division in the guarded variant's block. -/
+def divisionVerdict (c : SrcCode σ1) : Option Verdict :=
+  (divisionSiteAt c firstCaseDerives divisionPoint).map fun d =>
+    judgeOp17 (Inventory.of []) [] d.derive d.hasFact d.occ
+
+-- The same source still has its division when the symbolic rule loses the
+-- guard fact. A missing occurrence or a refuted obligation fails this check.
+#guard match divisionVerdict (codeSym guardedDivisionCode),
+    divisionVerdict (noGuardBranch (codeSym guardedDivisionCode)) with
+  | some .accept, some (.reject "OP-17" .semantic "node"
+      (.obligation (.atom "/defined" [_] [0, 1]) .unproved) _) => true
+  | _, _ => false
+
+-- Keep both comparisons in the state. Restricting the guard to a result
+-- variant loses its unconditional truth. Relabeling the type facts loses
+-- the evidence that the frame read actual content rather than a default.
+#guard match stateAt (codeSym guardedDivisionCode) firstCaseDerives (SPt.of divisionPoint) with
+  | some st =>
+    let routed := st.facts.map fun f =>
+      if f.source == .branch then { f with route := some ("result", "Ok") } else f
+    let untyped := st.facts.map fun f =>
+      if f.source == .type then { f with source := .row } else f
+    let root := referentName valueBinding
+    divisorGuarded st root && !divisorGuarded { st with facts := routed } root &&
+      !divisorGuarded { st with facts := untyped } root
+  | none => false
 
 /-- The object's state is a root at main's atomic statement's end and not on
 the edge after it. -/
@@ -363,13 +492,14 @@ def exitStatusOwn (c : SrcCode σ1) : Bool :=
   | none => false
 
 #guard exitStatusOwn firstCaseSym
-#guard !exitStatusOwn (srcCode firstCaseParams { firstCaseStateParams with declared := fun _ => none } firstCaseSource)
+#guard !exitStatusOwn (srcCode firstCaseParams
+  { stateParamsOf firstCaseParams firstCaseSource with declared := fun _ => none } firstCaseSource)
 
 -- Even an empty contract needs the typed arguments and result of its declaration.
-#guard (firstCaseDeclared "std::process::exit_status").any fun d =>
+#guard (firstCaseDeclared firstCaseSource "std::process::exit_status").any fun d =>
   (d.ctx.params.lookup "code").any (MT.agrees (.owned (.int 8 false))) &&
   (d.ctx.results.lookup "result").any (MT.agrees (.owned exitStatusTy))
-#guard (firstCaseDeclared "wait_until_set").any fun d =>
+#guard (firstCaseDeclared firstCaseSource "wait_until_set").any fun d =>
   (d.ctx.params.lookup "cell").any (MT.agrees (.owned (Ty.prelude "Shared" [.int 64 false]))) &&
   (d.ctx.results.lookup "result").any (MT.agrees (.owned .unit))
 -- The fragment reads the same declaration of appendix B in its own types.
@@ -390,7 +520,8 @@ def declaredGuardText : String :=
 /-- The edges of `wait_until_set`'s atomic statement in a source. -/
 def childAtomicEdges (src : Source) : List (SymEdge σ1) :=
   match src.fn? "wait_until_set" with
-  | some f => symEdgesOf firstCaseParams firstCaseStateParams src f (sp "wait_until_set" [0])
+  | some f =>
+    symEdgesOf firstCaseParams (stateParamsOf firstCaseParams firstCaseSource) src f (sp "wait_until_set" [0])
   | none => []
 
 -- The first case's atomic statement has its edge into the block. With a
@@ -414,8 +545,58 @@ def childSource : Source :=
 
 -- The kernel evaluates the started context's code and finds a branch's fact
 -- in the state at its block's entry.
-example : ((stateAt (srcCode firstCaseParams firstCaseStateParams childSource) firstCaseDerives
+example : ((stateAt (srcCode firstCaseParams (stateParamsOf firstCaseParams firstCaseSource) childSource)
+    firstCaseDerives
     (SPt.of (sp "wait_until_set" [0, 0, 0]))).map fun (st : State σ1) => st.facts.any (·.source == .branch)) = some true := by
   decide +kernel
+
+-- Roots placed by their binding alone: the object's state is not where the
+-- binding `value@..^` is, and the walk finds it.
+#guard !(walkCovers firstCaseSym firstMachines (fun _ => none)).isEmpty
+
+/-! ## Row names
+
+A row node's value reads the row's spelling and type arguments from its
+name (`rowKeyParts`), which the kernel reduces: the facts check's cover check
+evaluates the row nodes of a state, the started context's guard `!=` first
+on the first case's first strand's path. -/
+
+-- The split is `String.splitOn " "`'s.
+#guard ["!=", "/", "+ u64", "cvt i8 u8", "a  b", "", "x "].all fun s =>
+  rowKeyParts s == (match s.splitOn " " with
+    | row :: targs => (row, targs)
+    | [] => (s, []))
+
+example : rowKeyParts "cvt i8 u8" = ("cvt", ["i8", "u8"]) := by decide +kernel
+
+/-! ## The prediction's checks on the wrong codes
+
+`FirstCasePredicted.lean`'s kernel proof reads the prediction in the first
+case's states; each wrong code fails the check that reads what it changed. -/
+
+/-- Whether a code fails the prediction's check of that name. -/
+def failsCheck (c : SrcCode σ1) (name : String) : Bool :=
+  (predictedChecks c).any fun (n, ok) => n == name && !ok
+
+#guard predictedStates firstCaseSym
+-- Without the guard's branch the started context's block entry has no
+-- `value^ != 0`.
+#guard failsCheck (noGuardBranch firstCaseSym) "child's entry value^ != 0"
+-- With the binder's facts on each other's edge the body's entry has no
+-- `index < 1` and the loop's exit no `index >= 1`.
+#guard failsCheck binderSwapped "body entry index < 1" && failsCheck binderSwapped "exit index >= 1"
+-- Without the scope ends each object's state stays a root after its
+-- statement.
+#guard failsCheck noLeave "no main object state after its end" &&
+  failsCheck noLeave "no child object state after its end"
+-- With the result bound where the call starts it is a root before the join.
+#guard failsCheck boundAtStart "no result before the join"
+-- A derivation that derives nothing leaves out the header's upper bound.
+#guard ((predictedChecks firstCaseSym).filter (!·.2)).isEmpty &&
+  (match stateAt firstCaseSym (fun _ _ => false) (SPt.of (sp "main" [1] 2)) with
+   | some st => match st.rootSide predictedBinder with
+     | some b => !st.states .le b (.const 1)
+     | none => false
+   | none => false)
 
 end FirstCaseStates
