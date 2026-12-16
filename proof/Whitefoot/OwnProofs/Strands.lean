@@ -475,7 +475,7 @@ theorem controlMatches_stays {cx : Ctx Ty} {fn : Nat} {val : Valuation} {st0 : A
       rcases hn : nodeOf n with _ | ⟨f', k⟩
       · simp [hn] at h2
       · simp only [hn, Bool.and_eq_true, beq_iff_eq] at h2
-        exact ⟨k, by simp [hn, h2.1]⟩
+        exact ⟨k, by simp [h2.1]⟩
     | some e =>
       cases e
       case transfer f k =>
@@ -487,7 +487,7 @@ theorem controlMatches_stays {cx : Ctx Ty} {fn : Nat} {val : Valuation} {st0 : A
         rcases hn : nodeOf n with _ | ⟨f', k⟩
         · simp [hn] at h2
         · simp only [hn, Bool.and_eq_true, beq_iff_eq] at h2
-          exact ⟨k, by simp [hn, h2.1]⟩
+          exact ⟨k, by simp [h2.1]⟩
   case scopeExit es rs n =>
     show ∃ k, nodeOf n = some (fn, k)
     simp only [Bool.and_eq_true] at h
@@ -495,7 +495,7 @@ theorem controlMatches_stays {cx : Ctx Ty} {fn : Nat} {val : Valuation} {st0 : A
     rcases hn : nodeOf n with _ | ⟨f', k⟩
     · simp [hn] at h3
     · simp only [hn, Bool.and_eq_true, beq_iff_eq] at h3
-      exact ⟨k, by simp [hn, h3.1]⟩
+      exact ⟨k, by simp [h3.1]⟩
   case call entry args dest resume =>
     show (nodeOf entry).isSome = true ∧ ∃ k, nodeOf resume = some (fn, k)
     simp only [Bool.and_eq_true] at h
@@ -512,7 +512,7 @@ theorem controlMatches_stays {cx : Ctx Ty} {fn : Nat} {val : Valuation} {st0 : A
           rcases hn : nodeOf resume with _ | ⟨f', k⟩
           · simp [hn] at h3
           · simp only [hn, Bool.and_eq_true, beq_iff_eq] at h3
-            exact ⟨k, by simp [hn, h3.1]⟩
+            exact ⟨k, by simp [h3.1]⟩
         · simp [hl] at h2
       case update p f a w =>
         simp only [hl, Bool.and_eq_true, beq_iff_eq] at h2
@@ -521,7 +521,7 @@ theorem controlMatches_stays {cx : Ctx Ty} {fn : Nat} {val : Valuation} {st0 : A
         rcases hn : nodeOf resume with _ | ⟨f', k⟩
         · simp [hn] at h3
         · simp only [hn, Bool.and_eq_true, beq_iff_eq] at h3
-          exact ⟨k, by simp [hn, h3.1]⟩
+          exact ⟨k, by simp [h3.1]⟩
       all_goals simp [hl] at h2
   case ret r => trivial
   case create kind w v dest n =>
@@ -540,7 +540,7 @@ theorem controlMatches_stays {cx : Ctx Ty} {fn : Nat} {val : Valuation} {st0 : A
           rcases hn : nodeOf n with _ | ⟨f', k⟩
           · simp [hn] at h3
           · simp only [hn, Bool.and_eq_true, beq_iff_eq] at h3
-            exact ⟨k, by simp [hn, h3.1]⟩
+            exact ⟨k, by simp [h3.1]⟩
         all_goals simp [hl] at h2
     all_goals simp at h
   case start entry args dest n _ =>
@@ -557,7 +557,7 @@ theorem controlMatches_stays {cx : Ctx Ty} {fn : Nat} {val : Valuation} {st0 : A
         rcases hn : nodeOf n with _ | ⟨f', k⟩
         · simp [hn] at h3
         · simp only [hn, Bool.and_eq_true, beq_iff_eq] at h3
-          exact ⟨k, by simp [hn, h3.1]⟩
+          exact ⟨k, by simp [h3.1]⟩
       all_goals simp [hl] at h2
   case join n =>
     show ∃ k, nodeOf n = some (fn, k) ∧ (node.succ.contains k || node.back == some k) = true
@@ -572,7 +572,7 @@ theorem controlMatches_stays {cx : Ctx Ty} {fn : Nat} {val : Valuation} {st0 : A
         rcases hn : nodeOf n with _ | ⟨f', k⟩
         · simp [hn] at h2
         · simp only [hn, Bool.and_eq_true, beq_iff_eq] at h2
-          exact ⟨k, by simp [hn, h2.1], h2.2⟩
+          exact ⟨k, by simp [h2.1], h2.2⟩
       all_goals simp [hl] at h2
   case joinOne dest n =>
     show ∃ k, nodeOf n = some (fn, k) ∧ (node.succ.contains k || node.back == some k) = true
@@ -588,7 +588,7 @@ theorem controlMatches_stays {cx : Ctx Ty} {fn : Nat} {val : Valuation} {st0 : A
         rcases hn : nodeOf n with _ | ⟨f', k⟩
         · simp [hn] at h3
         · simp only [hn, Bool.and_eq_true, beq_iff_eq] at h3
-          exact ⟨k, by simp [hn, h3.1], h3.2⟩
+          exact ⟨k, by simp [h3.1], h3.2⟩
       all_goals simp [hl] at h2
   case share o dest n =>
     show ∃ k, nodeOf n = some (fn, k)
@@ -604,7 +604,7 @@ theorem controlMatches_stays {cx : Ctx Ty} {fn : Nat} {val : Valuation} {st0 : A
         rcases hn : nodeOf n with _ | ⟨f', k⟩
         · simp [hn] at h3
         · simp only [hn, Bool.and_eq_true, beq_iff_eq] at h3
-          exact ⟨k, by simp [hn, h3.1]⟩
+          exact ⟨k, by simp [h3.1]⟩
       all_goals simp [hl] at h2
   case atomicBegin o hd n =>
     show (∃ k, nodeOf n = some (fn, k) ∧ (node.succ.contains k || node.back == some k) = true) ∧
@@ -622,7 +622,7 @@ theorem controlMatches_stays {cx : Ctx Ty} {fn : Nat} {val : Valuation} {st0 : A
         rcases hn : nodeOf n with _ | ⟨f', k⟩
         · simp [hn] at h3
         · simp only [hn, Bool.and_eq_true, beq_iff_eq] at h3
-          exact ⟨k, by simp [hn, h3.1], h3.2⟩
+          exact ⟨k, by simp [h3.1], h3.2⟩
       all_goals simp [hl] at h2
   case atomicEnd n =>
     show ∃ k, nodeOf n = some (fn, k)
@@ -637,7 +637,7 @@ theorem controlMatches_stays {cx : Ctx Ty} {fn : Nat} {val : Valuation} {st0 : A
         rcases hn : nodeOf n with _ | ⟨f', k⟩
         · simp [hn] at h2
         · simp only [hn, Bool.and_eq_true, beq_iff_eq] at h2
-          exact ⟨k, by simp [hn, h2.1]⟩
+          exact ⟨k, by simp [h2.1]⟩
       all_goals simp [hl] at h2
   all_goals simp at h
 

@@ -230,7 +230,7 @@ theorem Facts.emit (h : Facts m q) (y : StrandId) (ks : List EvKind)
   split
   · apply h.trace
     intro i
-    simp only [ended, Array.toList_append, List.toList_toArray, List.filter_append]
+    simp only [ended, Array.toList_append, List.filter_append]
     congr 1
     refine (congrArg (List.append _) ?_).trans (List.append_nil _)
     apply List.filter_eq_nil_iff.mpr

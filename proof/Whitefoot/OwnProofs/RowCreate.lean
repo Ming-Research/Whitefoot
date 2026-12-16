@@ -1080,7 +1080,7 @@ theorem Checked.captures (h : Checked c evs) {s : CaptureState Ty}
     rcases hb with here | old
     · obtain ⟨x, _, rfl⟩ := List.mem_map.mp here
       cases he : (evStep c s.input e).1.holders.find? (·.name == x) with
-      | none => simp [he, Paths]
+      | none => simp [Paths]
       | some g =>
         simpa [he] using hg'.holders.paths g (List.mem_of_find?_eq_some he)
     · exact prior cap old
