@@ -224,7 +224,7 @@ private theorem constScope {n : Nat} {a : CArg} (h : constInScope n a = true) : 
   | op _ _ _ left right =>
     rw [constInScope, Bool.and_eq_true] at h
     exact And.intro (left h.1) (right h.2)
-  | param => exact of_decide_eq_true h
+  | param => simpa only [ConstScoped, constInScope, decide_eq_true_eq] using h
   | _ => trivial
 
 structure Items (sc : NameScope) (inv : Inventory) : Prop where
@@ -325,7 +325,7 @@ private theorem Valid.lookup {ls : Locals} (ok : Valid sc inv ls) {k v}
     rw [List.lookup] at h
     split at h
     · cases h
-      exact ok (key, lt) List.mem_cons_self
+      exact ok _ List.mem_cons_self
     · exact ih (fun x hx => ok x (List.mem_cons_of_mem _ hx)) h
 
 /-- Place roots read a const binder of this header or an actual
@@ -346,7 +346,10 @@ theorem place {p : PlaceW} {writing : Bool} (decls : Declarations cx.inv)
   unfold placeTy
   dsimp only
   split
-  · exact returnsAfter fun _ => returnsPure True.intro
+  · repeat' first
+      | with_reducible refine returnsAfter (fun _ => ?_)
+      | with_reducible exact returnsPure True.intro
+      | split
   rename_i found get
   split
   · exact returnsPure True.intro
@@ -381,9 +384,12 @@ theorem place {p : PlaceW} {writing : Bool} (decls : Declarations cx.inv)
         | exact ArgumentType.element valid
         | exact ArgumentType.run.mpr (ArgumentType.element valid)
         | exact ArgumentType.run.mpr (ArgumentType.run.mp valid)
-        | (refine field decls valid ?_; assumption)
         | dsimp only [Next, placeOK]
         | split
+      · rename_i selected _ _
+        exact field decls valid selected
+      · rename_i selected _
+        exact field decls valid selected
     · exact returnsPure valid
   · rintro ⟨pl, ok, k⟩ h
     apply returnsPure
@@ -418,6 +424,295 @@ theorem atom {a : AtomW} (decls : Declarations cx.inv) (locals : Valid cx.sc cx.
     | assumption
     | (apply ArgumentType.run.mp; assumption)
     | dsimp only [WhenSome, modes, Mode] at *
+    | split
+
+/-! ## Calls and expressions -/
+
+private def arguments (sc : NameScope) (inv : Inventory) (pt : Point) (s : Site)
+    (ws : List TyW) : Prop :=
+  ∀ w ∈ ws, ∀ xs, expandItem sc pt s w = .ok xs → ∀ x ∈ xs, Fits sc inv x
+
+private theorem expanded {ws : List TyW} (h : arguments cx.sc cx.inv pt s ws) :
+    Returns (expandedArgs cx pt s ws) (WhenSome fun xs => ∀ x ∈ xs, Fits cx.sc cx.inv x) := by
+  unfold expandedArgs
+  dsimp only [expandArgs]
+  refine returnsAfter fun _ => returnsPure ?_
+  induction ws with
+  | nil => exact fun _ hx => nomatch hx
+  | cons w ws ih =>
+    have tail := ih (fun v hv => h v (List.mem_cons_of_mem _ hv))
+    rw [List.map_cons, List.mapM_cons]
+    cases read : expandItem cx.sc pt s w with
+    | error => exact True.intro
+    | ok xs =>
+      cases eq : (ws.map (expandItem cx.sc pt s)).mapM Except.toOption with
+      | none => exact True.intro
+      | some ys =>
+        rw [eq] at tail
+        change ∀ x ∈ xs ++ ys.flatten, Fits cx.sc cx.inv x
+        exact fun x hx => (List.mem_append.mp hx).elim (h w List.mem_cons_self xs read x) (tail x)
+
+private theorem writtenArgs {ws : List TyW} (h : arguments cx.sc cx.inv pt s ws) :
+    Returns (writtenCallArgs cx pt s ws) (WhenSome fun a => Actuals cx.sc cx.inv a.1 a.2) := by
+  unfold writtenCallArgs
+  refine returnsBind (expanded h) fun xs ok => returnsPure ?_
+  cases xs with
+  | none => exact True.intro
+  | some xs => exact projection ok
+
+variable {c : CallW}
+
+private theorem construction {id : DeclId} {v : Option String}
+    (h : arguments cx.sc cx.inv pt c.site c.bare) :
+    Returns (constructionTy cx pt c id v) (WhenSome (modes cx.sc cx.inv)) := by
+  unfold constructionTy
+  split
+  · exact returnsPure True.intro
+  rename_i d found
+  split
+  · exact returnsAfter fun _ => returnsPure True.intro
+  refine returnsBind (writtenArgs h) fun as' ok => ?_
+  rcases as' with _ | ⟨ts, cs⟩
+  · exact returnsPure True.intro
+  dsimp only
+  split
+  · exact returnsAfter fun _ => returnsPure True.intro
+  rename_i counts
+  simp at counts
+  exact returnsAfter fun _ => returnsAfter fun _ =>
+    returnsPure (ArgumentType.named ⟨d, found, counts.1.2, .inl counts.2⟩ ok.types ok.consts)
+
+private def resolved (sc : NameScope) (inv : Inventory) (pt : Point) (c : CallW) :=
+  ((resolveCallee (TCtx.of sc inv) pt c).run {}).1
+
+/-- Resolution depends on the declaration, never on the inferred local
+types or on diagnostics already collected. -/
+private theorem resolve :
+    Returns (resolveCallee cx pt c) (fun x => x = resolved cx.sc cx.inv pt c) := by
+  constructor
+  intro st
+  unfold resolved resolveCallee
+  dsimp only [TCtx.of]
+  repeat' first | rfl | split
+
+private def signatures (sc : NameScope) (inv : Inventory) (c : CallW) : Option CalleeIs → Prop
+  | some (.source m f d) =>
+    let dst := NameScope.of sc.pr sc.l3 sc.p m f d
+    ∀ x ∈ d.header.results, modes dst inv (paramMT dst x)
+  | some (.formal g) =>
+    ∀ sig, g.fnSig = some sig → ∀ x ∈ sig.results, modes sc inv (paramMT sc x)
+  | some (.member r iface _) =>
+    ∀ mem ∈ iface.members, ∀ i g, memberApp sc r c = .ok (i, g) →
+      ∀ dst, scopeOf sc r iface = some dst → ∀ x ∈ mem.sig.results,
+        modes sc inv ((paramMT dst x).subst
+          ((g.binders.filter Modules.isTypeId).map fun b => Ty.param (typeParamIndex sc.d b))
+          ((g.binders.filter (!Modules.isTypeId ·)).map fun b => CArg.param (constParamIndex sc.d b)))
+  | _ => True
+
+private structure CallSource (sc : NameScope) (inv : Inventory) (pt : Point) (c : CallW) : Prop where
+  params : arguments sc inv pt c.site c.targs
+  bare : arguments sc inv pt c.site c.bare
+  types : ∀ w ∈ c.targs, ∀ t, elabTy sc pt c.site w = .ok t → domain sc inv t
+  results : signatures sc inv c (resolved sc inv pt c)
+
+private def Results (sc : NameScope) (inv : Inventory) (ms : List MT) : Prop :=
+  ∀ m ∈ ms, modes sc inv m
+
+private theorem member {r iface name}
+    (source : signatures cx.sc cx.inv c (some (.member r iface name))) :
+    Returns (memberCall cx pt c r iface name) (WhenSome fun sig => Results cx.sc cx.inv sig.results) := by
+  unfold memberCall
+  split
+  · exact returnsAfter fun _ => returnsPure True.intro
+  rename_i mem hm
+  split
+  · exact returnsAfter fun _ => returnsPure True.intro
+  · rename_i i g dst app scopedAt
+    refine returnsPure ?_
+    intro m h
+    obtain ⟨x, hx, rfl⟩ := List.mem_map.mp h
+    exact source mem (List.mem_of_find?_eq_some hm) i g app dst scopedAt x hx
+  · exact returnsPure True.intro
+
+private theorem formal {g}
+    (source : signatures cx.sc cx.inv c (some (.formal g))) :
+    Results cx.sc cx.inv (formalSig cx g).results := by
+  unfold formalSig
+  split
+  · rename_i sig get
+    intro m hm
+    obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hm
+    exact source sig get x hx
+  · exact fun _ h => nomatch h
+
+private theorem supplied {dst : NameScope} {xs : List XArg} {rs : List Param}
+    (sig : ∀ x ∈ rs, modes dst inv (paramMT dst x))
+    (ok : ∀ x ∈ xs, Fits sc inv x)
+    (agree : ¬ (!kindsAgree (expandParams dst dst.d.header.generics) xs) = true) :
+    Results sc inv (rs.map fun x => (paramMT dst x).subst (XArg.types xs) (XArg.consts xs)) := by
+  intro m hm
+  obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hm
+  exact instantiate (sig x hx) (by simpa using agree) ok
+
+private def CallResult (sc : NameScope) (inv : Inventory) (out : Option (List MT) × Bool) :=
+  WhenSome (Results sc inv) out.1
+
+private theorem resultOne {m : MT} (h : modes sc inv m) : Results sc inv [m] := by
+  intro y hy
+  obtain rfl := List.mem_singleton.mp hy
+  exact h
+
+private theorem operands {f : String × AtomW → List Ty → TM (ForInStep (List Ty))}
+    (step : ∀ x ∈ c.args, ∀ ts, (∀ t ∈ ts, domain sc inv t) →
+      Returns (f x ts) (Next fun us => ∀ t ∈ us, domain sc inv t)) :
+    Returns (forIn c.args ([] : List Ty) f) (fun ts => ∀ t ∈ ts, domain sc inv t) :=
+  loop (by simp) step
+
+set_option maxHeartbeats 1600000 in
+private theorem call (decls : Declarations cx.inv) (rows : RowsInDomain cx.sc.pr cx.sc.l3)
+    (locals : Valid cx.sc cx.inv cx.locals) (source : CallSource cx.sc cx.inv pt c)
+    (atoms : ∀ x ∈ c.args, AtomSource cx.sc cx.inv pt x.2) :
+    Returns (callTy cx pt c) (CallResult cx.sc cx.inv) := by
+  unfold callTy
+  refine returnsBind resolve fun target eq => ?_
+  have sig := source.results
+  rw [← eq] at sig
+  cases target with
+  | none => exact returnsPure True.intro
+  | some target =>
+    cases target with
+    | construct id v =>
+      refine returnsBind (construction source.bare) fun r hr => returnsPure ?_
+      cases r with
+      | none => exact True.intro
+      | some m => exact resultOne hr
+    | op name =>
+      refine returnsBind (operands (sc := cx.sc) (inv := cx.inv) (c := c) ?_) ?_
+      · rintro ⟨n, a⟩ ha ts valid
+        refine returnsYield (returnsBind (atom decls locals (atoms (n, a) ha)) fun out h => ?_)
+        split
+        · refine returnsPure ?_
+          intro u hu
+          rcases List.mem_append.mp hu with old | new
+          · exact valid u old
+          · obtain rfl := List.mem_singleton.mp new
+            exact h
+        · exact returnsPure valid
+      · intro us values
+        let ts := c.targs.filterMap fun w => (elabTy cx.sc pt c.site w).toOption
+        refine returnsPure ?_
+        change WhenSome (Results cx.sc cx.inv) ((cx.sc.l3.opResult name ts us).map fun u => [MT.owned u])
+        cases get : cx.sc.l3.opResult name ts us with
+        | none => exact True.intro
+        | some t =>
+          refine resultOne ((rows cx.inv decls.1).1 _ _ _ _ _ _ get ?_)
+          intro u hu
+          rcases List.mem_append.mp hu with ty | val
+          · obtain ⟨w, hw, e⟩ := List.mem_filterMap.mp ty
+            apply source.types w hw
+            cases h : elabTy cx.sc pt c.site w <;> rw [h] at e <;> cases e
+            rfl
+          · exact values u val
+    | member r iface name =>
+      refine returnsBind (member sig) fun result ok => ?_
+      cases result with
+      | none => exact returnsPure True.intro
+      | some s => exact returnsAfter fun _ => returnsPure ok
+    | formal g => exact returnsAfter fun _ => returnsPure (formal sig)
+    | prelude n =>
+      dsimp only
+      split
+      · rename_i ps get
+        have types := (rows cx.inv decls.1).2 n ps get
+        refine returnsBind (expanded source.params) fun args ha => ?_
+        cases args with
+        | none => exact returnsPure True.intro
+        | some xs =>
+          dsimp only
+          split
+          · exact returnsAfter fun _ => returnsPure True.intro
+          · rename_i agree
+            exact returnsAfter fun _ => returnsAfter fun _ => returnsPure
+              (supplied (dst := preludeScope cx.sc.pr cx.sc.l3 n ps) (rs := ps.results)
+                (fun x hx => signatureMode types x (List.mem_append_right _ hx)) ha agree)
+      · repeat' first
+          | with_reducible refine returnsAfter (fun _ => ?_)
+          | with_reducible refine returnsPure ?_
+          | exact True.intro
+          | exact resultOne ArgumentType.unit
+          | dsimp only
+          | split
+    | source m f d =>
+      refine returnsBind (expanded source.params) fun args ha => ?_
+      cases args with
+      | none => exact returnsPure True.intro
+      | some xs =>
+        dsimp only
+        split
+        · exact returnsAfter fun _ => returnsPure True.intro
+        · rename_i agree
+          exact returnsAfter fun _ => returnsAfter fun _ => returnsPure
+            (supplied (dst := NameScope.of cx.sc.pr cx.sc.l3 cx.sc.p m f d) (rs := d.header.results)
+              sig ha agree)
+
+private structure ExprSource (sc : NameScope) (inv : Inventory) (pt : Point) (e : ExprW) : Prop where
+  atoms : ∀ a ∈ e.atoms, AtomSource sc inv pt a
+  callee : ∀ c, e = .call c → CallSource sc inv pt c
+
+private theorem callExpr (decls : Declarations cx.inv) (rows : RowsInDomain cx.sc.pr cx.sc.l3)
+    (locals : Valid cx.sc cx.inv cx.locals) (source : ExprSource cx.sc cx.inv pt (.call c)) :
+    Returns (callTy cx pt c) (CallResult cx.sc cx.inv) :=
+  call decls rows locals (source.callee c rfl)
+    fun x hx => source.atoms x.2 (List.mem_map.mpr ⟨x, hx, rfl⟩)
+
+private theorem expression {e : ExprW} (decls : Declarations cx.inv) (rows : RowsInDomain cx.sc.pr cx.sc.l3)
+    (locals : Valid cx.sc cx.inv cx.locals) (source : ExprSource cx.sc cx.inv pt e) :
+    Returns (exprTy cx pt e) (WhenSome (modes cx.sc cx.inv)) := by
+  cases e with
+  | atom a => exact atom decls locals (source.atoms a List.mem_cons_self)
+  | call c =>
+    rw [exprTy]
+    refine returnsBind (callExpr decls rows locals source) ?_
+    rintro ⟨out, flag⟩ ok
+    dsimp only
+    split
+    · exact returnsPure (ok _ List.mem_cons_self)
+    · exact returnsPure True.intro
+  | infix op l r site =>
+    rw [exprTy]
+    have hl := source.atoms l List.mem_cons_self
+    have hr := source.atoms r (List.mem_cons_of_mem _ List.mem_cons_self)
+    refine returnsBind (atom decls locals hl) fun a left =>
+      returnsBind (atom decls locals hr) fun b right => ?_
+    split
+    · rename_i x y
+      split
+      · exact returnsAfter fun _ => returnsPure True.intro
+      · refine returnsPure ?_
+        cases get : cx.sc.l3.opResult op [] [x,y] with
+        | none => exact True.intro
+        | some t =>
+          refine (rows cx.inv decls.1).1 (boundsOf cx.sc cx.sc.d) (ncOf cx.sc) op [] [x,y] t get ?_
+          intro u hu
+          simp only [List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at hu
+          rcases hu with rfl | rfl
+          · exact left
+          · exact right
+    · exact returnsPure True.intro
+
+private theorem binderList {xs : List String} (decls : Declarations cx.inv)
+    (rows : RowsInDomain cx.sc.pr cx.sc.l3) (locals : Valid cx.sc cx.inv cx.locals)
+    (source : ExprSource cx.sc cx.inv pt (.call c)) :
+    Returns (binderListTy cx pt xs c) (Results cx.sc cx.inv) := by
+  unfold binderListTy
+  refine returnsBind (callExpr decls rows locals source) ?_
+  rintro ⟨out, flag⟩ valid
+  repeat' first
+    | with_reducible refine returnsAfter (fun _ => ?_)
+    | with_reducible refine returnsPure ?_
+    | exact valid
+    | exact fun _ h => nomatch h
+    | dsimp only
     | split
 
 /-! ## TYPE-9 -/
