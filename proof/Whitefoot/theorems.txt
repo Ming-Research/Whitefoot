@@ -252,7 +252,7 @@ EntryConstChecks L3 open
 # entryFunctionChecks_of from ModuleVerdictSources.
 EntryFunctionChecks L3 open
 FullArgumentsRead L3 open
-EntryRequestsEnumerated L3 open
+EntryRequestsEnumerated L3 proved entryRequestsEnumerated
 EntryRowsRecovered L3 open
 # Part 14.4.7 (#1347), TypeProof/ErasedRequests.lean proves
 # erasedRequestsCovered_of from ModuleVerdictSources.

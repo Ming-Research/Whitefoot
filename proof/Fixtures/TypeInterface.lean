@@ -248,6 +248,90 @@ private def pendingSign : Program :=
       sc.f == dataIface && sc.d.header.results.map (·.ty) == [tyN "Sign"]) &&
     (chapter6InstanceCheck fixtureParams l3Fixture p ⟨r, [], []⟩).isEmpty
 
+-- These probes use integers, type parameters and simple nominal
+-- applications. Function arguments come from the instance itself.
+private def probeReader : FullReader := fun sc pt s ws =>
+  ws.mapM fun w =>
+    match elabTy sc pt s w with
+    | .ok (.int bits signed) => some (.int bits signed)
+    | .ok (.param j) => some (.typeParam j)
+    | .ok (.named id [] cs) => some (.nominal id (cs.map Argument.constant))
+    | .ok (.named id [.param j] []) => some (.nominal id [.typeParam j])
+    | _ => none
+
+-- The pending result requests Sign at the function declaration even
+-- when discovery reads the graph without its entries.
+private def requestsSign (p : Program) : Bool :=
+  let ops := entryRequestOps probeReader
+  let ds := ops.direct fixtureParams l3Fixture p (root (.decl dataMod "sign_of"))
+  !ds.isEmpty && ds.all fun d =>
+    d.scope.m == dataMod && d.scope.f == dataIface && d.scope.d.name == "Sign" &&
+    d.args.isEmpty && d.request == (⟨dataIface, 50, 139⟩ : Site) &&
+    (namedEntries d.scope.p).length == (namedEntries p).length
+
+#guard requestsSign pendingSign
+#guard requestsSign (withEntries pendingSign [])
+
+-- The importing record has a different S. The type comes from data,
+-- while the request site is the read of the alias in main.
+private def importedItem : Program :=
+  let item := constItem "item" (tyN "S") [.construct (here "S") [] none []] ⟨dataIface, 20, 42⟩
+  let data : DeclView := {
+    kind := .struct, name := "S", isPublic := true, site := ⟨dataIface, 0, 19⟩ }
+  let localS : DeclView := { kind := .struct, name := "S", site := mainAt 21 31 }
+  let body := [stmt (.letE "x" (.atom (rd "copy_of_item" (mainAt 60 72)))) (mainAt 52 73)]
+  moduleProgram signFiles.1 signFiles.2 (dataGraph [pkgP ["data"], stdP ["process"]])
+    [(dataIface, { items := [.decl data, .decl { item with isPublic := true }] }),
+     (rootMain, { items := [pathAlias "copy_of_item" false ["data", "item"] rootMain 0 20,
+       .decl localS, .decl (mainView body (mainAt 32 50) {})] })]
+
+#guard
+  let ds := (entryRequestOps probeReader).direct fixtureParams l3Fixture importedItem
+    (root (.decl rootMod "main"))
+  !ds.isEmpty && ds.all fun d => d.scope.m == dataMod && d.scope.f == dataIface &&
+    d.scope.d.name == "S" && d.request == mainAt 60 72 && d.args.isEmpty
+
+-- The parent's field spells Child<T>. Only the next step can see
+-- Grandchild, and neither field's site replaces the original use.
+#guard
+  let parent : DeclView := {
+    kind := .struct, name := "Parent", generic := true, site := cat 2 10,
+    header := { generics := [{ name := "T" }] },
+    fields := [{ name := "child", ty := tyN "Child" [tyN "T"], site := cat 12 22 }] }
+  let child := { parent with
+    name := "Child", site := cat 23 31,
+    fields := [{ name := "g", ty := tyN "Grandchild", site := cat 32 43 }] }
+  let p := constructed [.decl parent, .decl child,
+    .decl { kind := .struct, name := "Grandchild", site := cat 44 55 }]
+  let sc := NameScope.of fixtureParams l3Fixture p bundleModule constructedFile parent
+  let ops := entryRequestOps probeReader
+  let ds := ops.fields ⟨sc, [.int 8 false], cat 60 72⟩
+  !ds.isEmpty && ds.all fun d =>
+    d.request == cat 60 72 && typePart d.term ==
+      some (.named (.program bundleModule "Child") [.int 8 false] []) &&
+    (ops.fields d).any (fun g => g.scope.d.name == "Grandchild" && g.request == cat 60 72)
+
+-- A formal call retains the callback nested in the nominal argument.
+-- The construction is a use, with no function edge.
+#guard
+  let body := [stmt (.call (callW (here "act") (cat 22 26))) (cat 22 27),
+    stmt (.call (callW (here "S") (cat 30 32))) (cat 30 33)]
+  let f := fnView "apply" { generics := [{ name := "act", kind := "fn", fnSig := some {} }] }
+    body (cat 2 20)
+  let p := constructed [.decl f, .decl { kind := .struct, name := "S", site := cat 40 50 }]
+  let r := DeclRef.decl bundleModule "pick"
+  let inner := Argument.function (.decl bundleModule "inner") []
+  let arg := Argument.nominal (.program bundleModule "S") [inner]
+  let i : Kernel.L3.Instance := ⟨.decl bundleModule "apply", [.function r [arg]]⟩
+  let ops := entryRequestOps probeReader
+  let edges := ops.calls fixtureParams l3Fixture p i
+  !edges.isEmpty && (edges.all fun x => x.1 == cat 22 26 && x.2.fn == r &&
+    match x.2.args with
+    | [.nominal _ [.function (.decl _ "inner") []]] => true
+    | _ => false) &&
+    (ops.direct fixtureParams l3Fixture p i).any fun d =>
+      d.scope.d.name == "S" && d.request == cat 30 32 && d.args.isEmpty
+
 -- Substitution at the signature keeps a function inside the result key.
 #guard match substitute [.function (.decl dataMod "sign_of") []]
     (.nominal (.program dataMod "Wrap") [.fnParam 0]) with
@@ -311,6 +395,19 @@ private def oneEntry (n : Nat) : Program :=
 
 private def twoEntries (n : Nat) :=
   withEntries (oneEntry n) [entryOf "other" ["main"] true, chosenEntry]
+
+private def bufferRequests (p : Program) : Bool :=
+  let ds := (entryRequestOps probeReader).direct fixtureParams l3Fixture p
+    (root (.decl rootMod "main"))
+  let hits := ds.filter (·.scope.d.name == "Buffer")
+  hits.any (·.request == cat 40 50) && hits.any (·.request == cat 60 70) &&
+    hits.all fun d =>
+      (d.request == cat 40 50 || d.request == cat 60 70) &&
+      typePart d.term == some (.named (.program rootMod "Buffer") [] [.lit 1]) &&
+      (namedEntries d.scope.p).length == (namedEntries p).length
+
+#guard [oneEntry 1, twoEntries 1].all fun p =>
+  bufferRequests p && bufferRequests (withEntries p [])
 
 private def chooseRequest (n : Nat) : NominalVisits := fun pr l3 _ p _ =>
   let sc := NameScope.of pr l3 p rootMod constructedFile bufferScope.d
