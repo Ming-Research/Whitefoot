@@ -337,7 +337,7 @@ supply, so its row names piece 11 as a whole.
 | 13 #1061 | `Instances.lean` | Corrections, `Successors` from `ViewOf` (`successors_of_view`), `typedUnitOk`, and the statements of parts 13a to 13e ([Instance finiteness](#instance-finiteness-1061)) | 11 |
 | 13a to 13f | after #1061 | `WrittenCyclesStayInModule`, `WrittenUsesFinite`, `GeneratedFinite`, `CallsCovered`, `PartTypesFromFields`, and the join of `InstancesFinite` and `PartTypesFinite` | 2, 3, 10, 12, L13 |
 | 14.1 #1062 | `Closure.lean` | Walk correction, `check_accept_walks_end` and `acceptedClosureEnds_of_parts` for `AcceptedClosureEnds` | 11 (`TypedViewSources`), 13 (`InstancesFinite`), 14.2–14.5 |
-| 14.2 #1263 | `Closure.lean` | `ClosureWalkExact` for breadth-first order, reachable keys, termination, stability and MOD-17 report selection | 11, 13 |
+| 14.2 #1263 | `ClosureWalk.lean` | `closureWalkExact` proves `ClosureWalkExact` for breadth-first order, reachable keys, termination, stability and MOD-17 report selection | 11, 13 |
 | 14.3 #1264 | `PartsWalk.lean` | `heapWalkDecides_of` and `rootWalksDecide_of` prove `HeapWalkDecides` and `RootWalksDecide` respectively | Both take 3 (`HeapProjection`), 11.4 (`ModuleVerdictSources`) and 13f (`PartTypesFinite`). The first also takes 11.7 (`SuccessfulRootsHold`), the second 11.5 (`ScopeTypeSources`). |
 | 14.4 #1265 | `Closure.lean` | `EntryChecksExact` supplies the schedule and proves `VisitsAt` for coverage, reports and success | 9, 11, 13, 14.2 |
 | 14.5 #1266 | `EntryChecks.lean` | `allEntryChecksIndependent` proves `AllEntryChecksIndependent` for MOD-9 at each fuel and schedule | 11 (#1268's `typedViewsEntryFree` and its congruence lemmas in `EntryCongruence.lean` and `EntryViews.lean` as merged lemmas) |
@@ -542,8 +542,19 @@ Restricting expansion later only narrows this domain. The proof needs
 no enumeration of argument combinations and implies no polynomial cost
 bound.
 
-Piece 14 must show that the computation used by `entryConditions` terminates
-and has that exact closure. Each required concrete instance is checked
+In `TypeProof/ClosureWalk.lean`, `closureWalkExact` proves that after
+processing a prefix of callers, the walk lists the entry and all their
+successors, each once. The queue holds the remaining positions in order.
+Each step appends the current caller's previously unseen successors in
+call order and records that caller as their parent. A walk still pending
+after processing as many callers as there are reachable instances would
+have more distinct keys than those instances supply. Once the queue
+empties, more fuel leaves the list unchanged and every listed caller's
+successors are on the list. The cached successors therefore agree with
+the direct calls throughout the MOD-17 component and report selection.
+
+Piece 14 also covers the checks that `entryConditions` uses on this
+closure. Each required concrete instance is checked
 after substitution. Preserve the specified rejection, including its
 source and requesting call (MOD-8), and the breadth-first choice of the
 heap report (MOD-17). The [short-walk correction](#short-walks-1062)
@@ -835,7 +846,7 @@ The existence proof uses TYPE-12 rows and the
 `ModulesPass` supplies the bound unit. With `CallTargetsSelected`,
 `InstancesFinite` supplies finite sets of reachable functions and needed
 nominals. Only the bounds on their walks require those sets.
-For coverage, part 14.2 takes the statement of `successors_of_view`
+For coverage, part 14.2 uses `successors_of_view`
 from piece 13, which needs no selection premise. Part 14.4 supplies
 `CheckedAt` on each reachable key independently of scheduling so the
 join can use it even without an eventual completion bound.
@@ -861,8 +872,8 @@ which suffices for `PartTypesFinite` and readback even on a failing entry.
 `acceptedClosureEnds_of_parts` fixes the completed list of callers,
 takes bounds on that list's schedule and type roots and combines them
 over the program's named entries. Its hypotheses are the statements of
-parts 14.2–14.5, `TypedViewSources` and `InstancesFinite`. These remain
-proof obligations. The argument gives no numerical bound on expansion
+parts 14.2–14.5, `TypedViewSources` and `InstancesFinite`. Part 14.2
+supplies `ClosureWalkExact`. The argument gives no numerical bound on expansion
 cost and does not supply the structural restriction studied in #1088.
 
 ### What the argument statements need (#1050)
