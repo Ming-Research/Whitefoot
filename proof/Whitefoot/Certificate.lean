@@ -280,6 +280,21 @@ def FormedStep.of (i : Nat) (s : Stated) (scaled : Option (String × Term × Cmp
     FormedStep :=
   { index := i, derived := s, key := s.writtenKey, scaled }
 
+/-- Formation failures of a scaled step in source order. Resolution
+precedes the check that the multiplicity has been delivered. -/
+def certScaledFails (sc : Scope σ) (i : Nat) (m : String) (op : Cmp) (a b : Term) :
+    List PrfRejection :=
+  (match multiplicityType sc m with
+    | none => [PrfRejection.atStep i (.multiplicityUnknown m) .resolution]
+    | some ty =>
+      match pendingFailure sc.ctx .localInvariant [] m with
+      | some e => [PrfRejection.atStep i (.formation e) e.stage]
+      | none => if σ.unsigned ty then [] else [PrfRejection.atStep i (.multiplicityNotUnsigned m)]) ++
+  (match relFailure σ sc.ctx .localInvariant [] (.cmp op a b) with
+    | some e => [PrfRejection.atStep i (.formation e) e.stage]
+    | none =>
+      if op == Cmp.ne || !integerSides sc a b then [PrfRejection.atStep i (.scaledComparison op)] else [])
+
 -- spec PRF-1 5dd46bff47c13006
 -- spec PRF-1 cdb18b89d119050d
 -- spec PRF-1 716bbbdba59ddb7a
@@ -301,15 +316,7 @@ def formStep (C : CertSetting σ D) (sc : Scope σ) (i : Nat) : ProofUse → Exc
     | some e => .error (.atStep i (.formation e) e.stage)
     | none => .ok (.of i (.rel (.cmp op a b)))
   | .scaled m op a b =>
-    let multiplicity : List PrfRejection :=
-      match multiplicityType sc m with
-      | none => [.atStep i (.multiplicityUnknown m) .resolution]
-      | some ty => if σ.unsigned ty then [] else [.atStep i (.multiplicityNotUnsigned m)]
-    let comparison : List PrfRejection :=
-      match relFailure σ sc.ctx .localInvariant [] (.cmp op a b) with
-      | some e => [.atStep i (.formation e) e.stage]
-      | none => if op == Cmp.ne || !integerSides sc a b then [.atStep i (.scaledComparison op)] else []
-    match firstOfEarliestStage PrfRejection.stage (multiplicity ++ comparison) with
+    match firstOfEarliestStage PrfRejection.stage (certScaledFails sc i m op a b) with
     | some r => .error r
     | none =>
       let w := Cmp.written op a b
@@ -543,14 +550,14 @@ def obligationsRejection (C : CertSetting σ D) (sc : Scope σ) (st : D.State) (
     (os : List Obligation) : Option (PrfRejection ⊕ Rejection6) :=
   firstOfEarliestStage siteRejectionStage (os.filterMap (obligationRejection C sc st site))
 
--- spec PRF-1 37ae6876c79a9c58
+-- spec PRF-1 653094dd6b4bb89c
 /-- The rejection a local invariant gives, judged in the state before it: the
 definedness of its reads, then its relation with its certificate. -/
 def invariantRejection (C : CertSetting σ D) (sc : Scope σ) (st : D.State) (site : String)
     (inv : LocalInvariant) : Option (PrfRejection ⊕ Rejection6) :=
   obligationsRejection C sc st site (owedAtInvariant inv)
 
--- spec PRF-1 37ae6876c79a9c58
+-- spec PRF-1 653094dd6b4bb89c
 /-- The derivation that judges an obligation with a certificate: in the
 entering state, the state before the local invariant, the steps are checked
 and the target is derived with their relations, both by `D`, which is asked
