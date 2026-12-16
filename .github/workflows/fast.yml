@@ -568,10 +568,16 @@ jobs:
           STAGE: ${{ steps.stage.outcome }}
         run: |
           record=$WHITEFOOT_TIME_BUDGET_RECORD
-          # Older checkouts may report overruns without recording stage seconds.
-          # A current recorder creates the pending directory before running a stage.
+          # The first recorders wrote .stages before they tracked pending writes.
+          # When both paths are absent, check what the tested wrapper can record.
           if [[ ! -e "$record.stages" && ! -e "$record.pending" ]]; then
-            exit 0
+            if [[ ! -f .github/run-check.pl ]]; then
+              exit 0
+            fi
+            wrapper=$(< .github/run-check.pl)
+            if [[ "$wrapper" != *'.stages'* ]]; then
+              exit 0
+            fi
           fi
           echo 'recorded=true' >> "$GITHUB_OUTPUT"
           # Read the result format from the workflow revision.
