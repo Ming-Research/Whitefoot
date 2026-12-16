@@ -102,8 +102,8 @@ private theorem row_filled_prefix (e : RowEntry) (l : Loc Ty) (t : Ty)
     by_cases short : n ≤ l.known.steps.length
     · exact short
     exfalso
-    have all : (l.known.extend [.part t .filled]).steps.length ≤ n := by
-      change n ≤ _ at len
+    have all : (l.known.steps ++ [StepR.part t .filled]).length ≤ n := by
+      change n ≤ (l.known.steps ++ [StepR.part t .filled]).length at len
       simp [RPlace.extend] at len ⊢
       omega
     have part : StepR.part t .filled ∈ e.path.place.steps := by
@@ -131,7 +131,8 @@ private theorem param_selection {c : Ctx Ty} {val : Valuation} {entry now : Stor
   obtain ⟨l, resolved, holds, choice⟩ := cut
   have nowSelected : concretize c.tc val (formationStore entry now act (e.path.place (Ty := Ty)).root)
       act e.path.place = some outer := (row_path_store_independent c.tc val entry now act e.path).trans selected
-  have sameRoot : e.path.place.root = p.root := congrArg RPlace.root path
+  have rootEq := congrArg RPlace.root path
+  have sameRoot : (e.path.place (Ty := Ty)).root = p.root := rootEq
   have pathPrefix : e.path.place.steps <+: l.known.steps := by
     rcases choice with ⟨_, first⟩ | ⟨t, eq⟩
     · have h : e.path.place.steps <+: p.steps := by
@@ -340,8 +341,8 @@ private theorem resolve_reads (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) :
       simp only [List.all_append, sym, Bool.true_and] <;> first | rfl | split <;> rfl
   exact fun sa mem => beq_iff_eq.mp (List.all_eq_true.mp checked sa mem)
 
-/-- A final non-referent step uses the earlier path's selection. -/
 omit [DecidableEq Ty] in
+/-- A final non-referent step uses the earlier path's selection. -/
 private theorem resolve_snoc (step : Sel → StepR Ty → Option Sel) (b : Body Ty)
     (st : Store) (act : ActId) (refs : List (String × Option Sel)) (p : RPlace Ty)
     (s : StepR Ty) (hs : s ≠ .deref) :
@@ -357,6 +358,7 @@ private theorem resolve_snoc (step : Sel → StepR Ty → Option Sel) (b : Body 
       cases x <;> simp [resolvePlaceWith, RPlace.extend, List.foldl_append]
       split <;> rfl
 
+omit [DecidableEq Ty] in
 private theorem measure_selection {tc : TypeCells Ty} {val : Valuation} {entry s : Store}
     {act : ActId} {refs : List (String × Option Sel)} {b : Body Ty} {p : RPlace Ty}
     {word : Nat} {a : Place}
@@ -376,6 +378,7 @@ private theorem measure_selection {tc : TypeCells Ty} {val : Valuation} {entry s
       subst sel
       exact ⟨q, rfl, by simpa [Sel.places] using mem⟩
 
+omit [DecidableEq Ty] in
 private theorem measure_at {tc : TypeCells Ty} {val : Valuation} {entry s : Store}
     {act : ActId} {refs : List (String × Option Sel)} {b : Body Ty} {p : RPlace Ty}
     {word : Nat} {a q : Place}
@@ -441,7 +444,7 @@ private theorem take_agrees (d : RowContext C P Ty) (pre : List (Ev Ty)) (p : RP
       simp only [evAccesses, contextType]
       rfl
     change _ ++ (evAccesses d.context a.input a.index (.pop p dest) ++ rest) = _
-    rw [eq, List.append_assoc]
+    simp only [eq, List.append_assoc]
   have prefixCount : a.accesses = (RowEvent.accesses prior).length :=
     (d.capturePositions pre).2.1.trans count.symm
   have sequence_at (i : Nat) (hi : i < words.length) :
@@ -451,7 +454,7 @@ private theorem take_agrees (d : RowContext C P Ty) (pre : List (Ev Ty)) (p : RP
       simpa only [List.append_assoc] using sequence
     rw [append]
     have length : (nodeAccesses d.context d.input pre ++ addr).length = n := by
-      exact congrArg (· + addr.length) (d.capturePositions pre).2.1.symm
+      simpa only [List.length_append] using congrArg (· + addr.length) (d.capturePositions pre).2.1.symm
     rw [List.getElem?_append_right (by omega), length, show n + i - n = i by omega,
       List.getElem?_append_left hi]
   have allReads : ∀ i < addr.length + 3, ∃ sa,
@@ -517,7 +520,7 @@ private theorem take_agrees (d : RowContext C P Ty) (pre : List (Ev Ty)) (p : RP
   rw [readEq, writeEq] at samePlace
   have block : ((RowEvent.accesses d.events).drop n).take 6 =
       [l.access, h.access, c.access, k.access, u.access, w.access] := by
-    apply take_from_get
+    refine take_from_get _ [l.access, h.access, c.access, k.access, u.access, w.access] ?_
     intro j hj
     have cases : j = 0 ∨ j = 1 ∨ j = 2 ∨ j = 3 ∨ j = 4 ∨ j = 5 := by
       simp only [List.length_cons, List.length_nil] at hj
