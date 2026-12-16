@@ -129,6 +129,9 @@ toolchain validation step the test invocation reused the executable,
 with Cargo reporting 0.01 seconds of preparation. On the later
 [production recipe replay][sanitizers-current], all eight jobs and the
 timing-file collection passed, and the eight jobs took 185 to 276 seconds.
+The [replay with the corrected installer deadline][sanitizers-deadline]
+also passed all eight jobs and the timing-file check. Each recipe ran
+the corpus executable from its build step.
 
 The first [instrumented shard run][shard-validation] matched each child
 launch against its independently selected manifest entry for both
@@ -142,7 +145,10 @@ output collection. The [programs and failure controls][programs-validation]
 matched all 210 selected test results including an ignored test. They
 also observed installer status 37, Cargo status 101, a failing test
 status 101, and the report scanner failing after a successful test
-invocation that contained a UBSan report.
+invocation that contained a UBSan report. In the [job-level controls][prerequisites],
+the installer failure stopped the toolchain check and the Rust compile
+error stopped the Cargo build. Both jobs failed and skipped the
+`Sanitized corpus` step.
 
 The new Cargo-build budget uses the successful build stages of the three
 wide candidate rounds. The Linux rule adds the maximum's distance above
@@ -180,6 +186,8 @@ their calculated values.
 [overlap-2]: https://github.com/Ming-Research/Whitefoot/actions/runs/49786863982/job/153384171327
 [overlap-3]: https://github.com/Ming-Research/Whitefoot/actions/runs/49790950516/job/153398173159
 [sanitizers-current]: https://github.com/Ming-Research/Whitefoot/actions/runs/49797012740
+[sanitizers-deadline]: https://github.com/Ming-Research/Whitefoot/actions/runs/49803286090
+[prerequisites]: https://github.com/Ming-Research/Whitefoot/actions/runs/49803285894
 [shard-validation]: https://github.com/Ming-Research/Whitefoot/actions/runs/49776183614
 [overlap-validation]: https://github.com/Ming-Research/Whitefoot/actions/runs/49797012408
 [programs-validation]: https://github.com/Ming-Research/Whitefoot/actions/runs/49777827935/job/153352972150
