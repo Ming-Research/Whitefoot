@@ -37,10 +37,10 @@ def secondMachines : List (Machine SourcePt) :=
 #guard (giveFailures secondCaseTree).isEmpty
 
 -- `fill` requires `count <= 4_u64`, and `total` requires nothing.
-#guard match (secondCaseContract secondCaseSource "fill").requires with
-  | [.rel (.cmp .le (.name "count") (.lit 64 false 4))] => true
+#guard match (secondCaseContract secondCaseSource "fill").map (·.requires) with
+  | some [.rel (.cmp .le (.name "count") (.lit 64 false 4))] => true
   | _ => false
-#guard (secondCaseContract secondCaseSource "total").requires.isEmpty
+#guard (secondCaseContract secondCaseSource "total").any fun c => c.requires.isEmpty && c.ensures.isEmpty
 
 -- Every point of the symbolic code has a state.
 #guard !secondCaseSym.table.isEmpty
@@ -128,8 +128,12 @@ private def unreadableContractTree : Option Tree := do
 
 #guard unreadableContractTree.isSome
 #guard unreadableContractTree.any fun tree =>
-  let states := statesOf (secondCaseSymOf (readSource tree)) secondCaseDerives
-  !(secondCaseChecks tree (secondCasePrIn states)).accepts
+  let src := readSource tree
+  let states := statesOf (secondCaseSymOf src) secondCaseDerives
+  let decision := secondCaseChecks tree (secondCasePrIn states)
+  !decision.accepts && decision.unreadableContracts == ["total"] &&
+    (secondCaseDeclared src "total").isNone &&
+    (src.fn? "total").any fun f => ((secondCaseStateParams src).entry f).isNone
 
 /-! ## Chapter 7's reading -/
 

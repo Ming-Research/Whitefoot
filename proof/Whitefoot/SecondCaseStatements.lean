@@ -23,14 +23,16 @@ open SecondCaseBody
 def SecondCaseParses : Prop :=
   ∃ toks, judgeRecord .source secondCaseBytes = .derived secondCaseTree toks
 
-/-- Keep the other judgments separate from the ordered OP-4 failures.
-The controls can then isolate a missing bound from an ownership rejection. -/
+/-- Report unreadable contracts before constructing the symbolic code.
+Keep the ordered OP-4 failures separate from the other judgments. -/
 structure SecondCaseJudgment where
+  unreadableContracts : List String := []
   others : Bool
   failures : List (IndexUse × IndexFailure)
 
 /-- All components of the judgment after parsing must pass. -/
-def SecondCaseJudgment.accepts (d : SecondCaseJudgment) : Bool := d.others && d.failures.isEmpty
+def SecondCaseJudgment.accepts (d : SecondCaseJudgment) : Bool :=
+  d.unreadableContracts.isEmpty && d.others && d.failures.isEmpty
 
 /-- Identify every failed occurrence and require the OP-4 payload and
 disposition for an underived bound. -/
@@ -47,14 +49,19 @@ Chapter 8 judges indexed reads and targets [OP-4, SET-1]. Chapter 9's
 calls owe their instantiated requirements in the caller [REL-6]. -/
 def secondCaseChecks (tree : Tree) (pr : Nat → Nat → Query String → Bool) : SecondCaseJudgment :=
   let src := readSource tree
-  let sym := secondCaseSymOf src
-  let states := statesOf sym secondCaseDerives
-  let others := (giveFailures tree).isEmpty &&
-    (sourceRejections secondCaseParams src secondCaseTyping).isEmpty &&
-    accepted secondCaseCells pr secondCaseProg &&
-    (callRejections sym secondCaseDerives).isEmpty
-  let failures := secondCaseIndices.filterMap fun u => (u.failure states pr).map (u, ·)
-  { others, failures }
+  let unreadableContracts := src.decls.filterMap fun decl =>
+    if decl.prod == "fn_decl" && (secondCaseContractOf decl).isNone then some (readFn decl).name else none
+  if !unreadableContracts.isEmpty then
+    { unreadableContracts, others := false, failures := [] }
+  else
+    let sym := secondCaseSymOf src
+    let states := statesOf sym secondCaseDerives
+    let others := (giveFailures tree).isEmpty &&
+      (sourceRejections secondCaseParams src secondCaseTyping).isEmpty &&
+      accepted secondCaseCells pr secondCaseProg &&
+      (callRejections sym secondCaseDerives).isEmpty
+    let failures := secondCaseIndices.filterMap fun u => (u.failure states pr).map (u, ·)
+    { others, failures }
 
 /-- The combined judgment for W. -/
 def secondCaseDecision : SecondCaseJudgment := secondCaseChecks secondCaseTree secondCasePr

@@ -202,19 +202,19 @@ def secondCaseResult (src : Source) (name : String) : Option (String × Ty) :=
       | .leaf x :: rest => (secondCaseTypeAmong src rest).map (x.text, ·)
       | _ => none).head?
 
-/-- A function's contract as part L7's reader reads its `contract_block`
-(`RelRead.contractBlock`), over its parameters and result binder; the empty
-contract where it writes none. The program's requirement has no measure, so
-no read is made a measure (`Stated.measures`). -/
-def secondCaseContract (src : Source) (name : String) : Contract :=
-  let params := ((src.fn? name).map (·.params)).getD []
-  let result := ((secondCaseResult src name).map (·.1)).getD ""
-  match (secondCaseDecl src name).bind fun (d : Tree) => d.kids.find? (·.prod == "contract_block") with
-  | some n =>
-    match RelRead.contractBlock n with
-    | some b => b.contract params result
-    | none => { params, result, requires := [], ensures := [] }
-  | none => { params, result, requires := [], ensures := [] }
+/-- Read a single-result function's contract [REL-3]. Only an absent
+block supplies an empty contract. Failure to read any written clause
+reaches both the entry and the call, and prevents acceptance. -/
+def secondCaseContractOf (decl : Tree) : Option Contract := do
+  let f := readFn decl
+  let [result] := f.results | none
+  match decl.kids.find? (·.prod == "contract_block") with
+  | some n => return (← RelRead.contractBlock n).contract f.params result
+  | none => return { params := f.params, result, requires := [], ensures := [] }
+
+/-- The contract of the function named at an entry or a call [REL-6]. -/
+def secondCaseContract (src : Source) (name : String) : Option Contract :=
+  (secondCaseDecl src name).bind secondCaseContractOf
 
 /-- The functions a call of the program may name, each by the name its
 callee resolves to: the source's functions with their contracts, and
@@ -225,13 +225,12 @@ def secondCaseDeclared (src : Source) (name : String) : Option (DeclaredFn secon
     some { params := ["code"], contract := { params := ["code"], result := "result", requires := [], ensures := [] },
            resultTy := MT.owned exitStatusTy,
            ctx := { params := [("code", MT.owned (.int 8 false))], results := [("result", MT.owned exitStatusTy)] } }
-  else
-    match src.fn? name, secondCaseResult src name with
-    | some f, some (r, t) =>
-      let params := (secondCaseParamTys src name).map fun (x, ty, _) => (x, ty)
-      some { params := f.params, contract := secondCaseContract src name, resultTy := MT.owned t,
+  else do
+    let contract ← secondCaseContract src name
+    let (r, t) ← secondCaseResult src name
+    let params := (secondCaseParamTys src name).map fun (x, ty, _) => (x, ty)
+    return { params := contract.params, contract, resultTy := MT.owned t,
              ctx := { params, results := [(r, MT.owned t)] } }
-    | _, _ => none
 
 /-- The type of a place, given the bindings in scope by source name: its
 base binding's, each referent step selecting the referent and each
@@ -334,8 +333,9 @@ def secondCaseExprTy (src : Source) (f : SourceFn) (pos : SPos) (e : Tree) : Opt
 /-- What the symbolic code of the program, or of a variant of its source,
 reads of typing and of its declarations. -/
 def secondCaseStateParams (src : Source) : SourceStateParams secondCaseStateSetting where
-  entry f := some { fn := f.name, params := secondCaseParamTys src f.name, contract := secondCaseContract src f.name,
-                    ctx := {} }
+  entry f := do
+    let contract ← secondCaseContract src f.name
+    return { fn := f.name, params := secondCaseParamTys src f.name, contract, ctx := {} }
   declared := secondCaseDeclared src
   litTy := firstCaseLitTy
   exprTy := secondCaseExprTy src

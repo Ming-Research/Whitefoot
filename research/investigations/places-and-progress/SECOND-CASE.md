@@ -480,6 +480,28 @@ the names that `IntervalTheory` reads. At the call, `State.termOf` reads
 the integer argument's literal directly from the evaluated value. The
 whole write to `values` uses L8's whole `RowRegion` with no path or suffix.
 
+### Caller facts and contract reading
+
+The review regressions in `fdb625361` failed four guards in
+[proof run 49727557105](https://github.com/Ming-Research/Whitefoot/actions/runs/49727557105/job/153185633517).
+The caller had `n <= 4_u64`. Passing `n` or `&n` to a parameter named
+`count` lost the bound. Passing the value also lost it when a later act
+changed `n` to 5. The fourth guard found the combined judgment accepting
+a variant with an unreadable contract on `total`.
+
+For REL-6, `callArgView` gives each nonliteral argument a temporary
+binding to its evaluated value. This lets `State.valuesFor` recover the
+same value that the caller's facts name. A reference selects its target
+after the argument acts and before the callee's writes. The guards also
+require rejection without the caller's bound and for the reference after
+the change to 5.
+
+The variant's `requires 5_u64 <= 4_u64;` precedes `ensures unit == unit;`.
+The grammar admits the block, but the relation reader cannot read the
+unit literal. `secondCaseChecks` checks every declaration before judging
+the symbolic code. The guard requires it to name `total` and verifies that
+neither the function entry nor the call receives an empty contract.
+
 ### Points of the lowered run
 
 The correspondence is by the store **on entry**. The node
