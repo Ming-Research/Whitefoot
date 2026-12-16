@@ -107,7 +107,7 @@ theorem NominalReport.of_fault {o : ArgumentPosition} {q items id ks xs}
     · simp only [List.length_append, List.length_cons]
       omega
     · simp only [← offset, List.drop_left]
-      simp only [offset, notBinding, typeRole, Bool.false_eq_true, if_false, plain, splitItems]
+      simp only [offset, notBinding, typeRole, Bool.false_eq_true, ite_false, plain, splitItems]
       exact fault
   unfold argumentFaults argumentReports
   refine List.mem_append_left _ (List.mem_filter.mpr ⟨?_, rfl⟩)

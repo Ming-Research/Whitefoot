@@ -174,7 +174,7 @@ example : ClosedBindings (boxScope false) none (vsite 56 70) boxItems := by
     · rw [List.lookup_cons]
       split <;> rfl
   have good := List.all_eq_true.mp ok d hd
-  simpa only [valid, kind, if_true, List.isEmpty_iff] using good
+  simpa only [valid, kind, ite_true, List.isEmpty_iff] using good
 
 -- B : Box has an interface head at (0, 0). Read as a type in isolation
 -- it would expand, although Box requires one argument. Only FN-3 applies.
@@ -345,16 +345,21 @@ example : supplies 0 (pos left) ∧ supplies 1 (pos right) ∧
   exact ⟨(l _).mpr rfl, (r _).mpr rfl, fun h => ne ((l _).mp h).symm, fun h => ne ((r _).mp h)⟩
 
 set_option maxRecDepth 4096 in
+private theorem branchReport (name : String) (n : Nat) :
+    NominalReport (argumentFaults (scope (branch name n))) (pos (branch name n))
+      (.prelude "Box") [.ty] [] := by
+  refine NominalReport.of_fault (o := pos (branch name n)) (q := here "Box") (items := []) rfl
+    ⟨[.name (here "I") 1], [], [], rfl, rfl, .inl (by decide), rfl, rfl,
+      boxRead (branch name n) (pos (branch name n)).site rfl rfl⟩ ?_
+  simp only [Kernel.typeApplicationFault, Kernel.expandArgs, Kernel.expandArgsAt, List.mapM_nil] <;> rfl
+
 example : ∀ d ∈ [left, right],
     NominalReport (argumentFaults (scope d)) (pos d) (.prelude "Box") [.ty] [] := by
   intro d hd
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hd
   rcases hd with rfl | rfl
-  all_goals
-    refine NominalReport.of_fault (q := here "Box") (items := []) rfl
-      ⟨[.name (here "I") 1], [], [], rfl, rfl, .inl (by decide), rfl, rfl, ?_⟩ ?_
-    exact .nominal _ _ _ (here "Box") 0 [] [] (.prelude "Box") [] [] [] rfl rfl rfl (.nil ..)
-    simp only [Kernel.typeApplicationFault, Kernel.expandArgs, Kernel.expandArgsAt, List.mapM_nil] <;> rfl
+  · exact branchReport "Left" 30
+  · exact branchReport "Right" 50
 
 -- The second item starts after one written token and two outputs.
 example : Picks (scope user) none user.site 1 [tyN "Both", tyN "Both"] 3 2 (tyN "Both") 1 :=

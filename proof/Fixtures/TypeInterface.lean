@@ -989,7 +989,7 @@ example : NominalReport (tagFault ++ extraFault) (paramPos twoArgs 0) tagId [.ty
   · let u := tyP "u8"
     refine ⟨rfl, ⟨here "Tag", [u, u], ⟨[], u ++ u, [], rfl, rfl, .inr ⟨by decide, .inr rfl⟩,
       rfl, rfl, ?_⟩, ?_⟩, List.mem_cons_of_mem _ (List.mem_cons_self ..)⟩
-    have one : Expands (pairScope twoArgs) none member.site [u] [.int 8 false] :=
+    have one : Expands (pairScope twoArgs) none member.site [tyP "u8"] [.int 8 false] :=
       .atom _ _ _ _ (.int 8 false) _ (by intro _ _ _ h; cases h) rfl (by intro _ _ _ h; cases h) rfl
     exact .nominal _ _ _ (here "Tag") 2 (u ++ u) [u, u] tagId [Ty.u8, Ty.u8] [] twoTypes
       rfl rfl rfl (.append _ _ _ _ _ _ _ one one)
