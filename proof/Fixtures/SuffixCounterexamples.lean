@@ -156,8 +156,12 @@ def sC' : List (StepR Nat) := [.index 0 2]
 #guard rangesWellFormed storeC
 #guard !shapedFrom tcC Sym.own storeC selC sC
 #guard !shapedFrom tcC Sym.own storeC selC sC'
-#guard (stepsFrom tcC Sym.own storeC selC sC).map Sel.places == some [slotC]
-#guard (stepsFrom tcC Sym.own storeC selC sC').map Sel.places == some [slotC]
+-- The raw slot map wraps. Neither ordinary index may be formed or
+-- replayed on storage whose length counts segments.
+#guard (selStep tcC Sym.own storeC selC (.index 0 0)).map Sel.places == some [slotC]
+#guard (selStep tcC Sym.own storeC selC (.index 0 2)).map Sel.places == some [slotC]
+#guard (stepsFrom tcC Sym.own storeC selC sC).isNone
+#guard (stepsFrom tcC Sym.own storeC selC sC').isNone
 #guard overlapsLoc tcC (holdsIn tcC storeC) (.cover anchor0 tid sC) (.cover anchor0 tid sC') == false
 
 theorem lawfulC : LawfulCells tcC := by
