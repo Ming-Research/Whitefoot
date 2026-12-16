@@ -826,6 +826,48 @@ positions in the model while `bindingFaults` accepts it, so
 `ApplicationChecks` failed for a use of it. #1050 gave the draft FN-3
 condition 8 for that header.
 
+#1245 checked a different failure on the model after #1210. The
+`Fixtures/TypeInterface.lean` record for `interface I<T> {}` and
+`binding B : I<Missing> {}` gave two resolution-stage TYPE-5 reports.
+Adding `struct S { value: Option<B>; }` gave a third. The run of
+`94b4d2ec7` printed each producer's result. `applicationFaults` located
+`Missing` at fixture bytes 24–31. `bindingFaults` located it at the
+interface application, bytes 22–32. Typing `S` located it at the whole
+binding, bytes 10–32, which the fixture's selector reported first. In the
+last path, `bindingItems` elaborated in the binding's scope at its
+declaration site and passed that lookup rejection through `elabTy` to
+`TCtx.elab`.
+([proof run](https://github.com/Ming-Research/Whitefoot/actions/runs/49769089588))
+
+The two guards requiring a single TYPE-5 at `Missing` failed on
+`9dc3b5ef1` and passed on `ace43ff54`. The latter makes a failed binding
+expansion supply no list or rejection to the use, and makes `bindingFaults`
+leave argument lookup reports to the written-occurrence checks. Both
+runs exercised the controls for expanding a valid binding to `Option<u8>`
+and for reporting a missing type written directly in a field.
+([before](https://github.com/Ming-Research/Whitefoot/actions/runs/49770789417),
+[after](https://github.com/Ming-Research/Whitefoot/actions/runs/49771222732))
+
+The same occurrence rule applies inside `run = pick::<Missing>` and
+`I<Holder<fn pick::<Missing>>>`. Both guards requiring only the TYPE-5
+at `Missing` failed on `27e5c0c66` and passed on `fd9676748`. A binding
+entry or a raw function argument written in a binding now leaves the
+failed argument lookup to the written-occurrence checks. The controls for
+a missing function name in each position and a complete list with the
+wrong argument kind passed in both runs.
+([before](https://github.com/Ming-Research/Whitefoot/actions/runs/49774094647),
+[after](https://github.com/Ming-Research/Whitefoot/actions/runs/49774692351))
+
+The fixture for `interface I<L, R> {}`, `binding B : I<Missing, Missing> {}`
+and a field of type `Option<B>` checks that distinct sites with the same
+spelling each keep their own resolution-stage TYPE-5. Before the fix,
+`56974ab45` reported five: one at each written name (bytes 37–44 and
+46–53), two at the interface application (35–54) and one at the binding
+declaration (23–57). The assertion passed on `afeac42ee` with exactly
+the two written sites.
+([before](https://github.com/Ming-Research/Whitefoot/actions/runs/49791633641),
+[after](https://github.com/Ming-Research/Whitefoot/actions/runs/49791627970))
+
 ### Segment readback (#1068)
 
 `SegmentReadback` as #505 merged it could not hold: it asked the
