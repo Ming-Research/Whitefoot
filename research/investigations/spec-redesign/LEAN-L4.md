@@ -2860,7 +2860,13 @@ These builds differ in cache contents and sources. They give no
 isolated cost for this change. The first successful job also reported
 51.0 of 45 seconds for `proof-runs`, 46.3 in
 `inv1-pos-break-free-inner-continue-outer`. The last took 39.2 seconds
-for that stage. Recheck on the integration commit. No budget changed.
+for that stage. After #1335 merged,
+[proof 49745257361](https://github.com/Ming-Research/Whitefoot/actions/runs/49745257361/job/153243235947)
+at `c81af401a` passed all six stages. The 6975P-C wide build again
+exceeded its budget (363.9 of 290 seconds for 226 modules), with the
+same two longest modules. The comparable overrun predates both changes
+to realization. Keep the build cost visible at integration. No budget
+changed.
 
 **Proof dependencies still to discharge.** At `3b5f5c5aa`, #1335's
 comparison proof is merged. `RowPrefixCorrespondence` is still open.
