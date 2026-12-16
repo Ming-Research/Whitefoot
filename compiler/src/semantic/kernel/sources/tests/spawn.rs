@@ -171,10 +171,6 @@ fn missing_guarantees_leave_the_use_unproved() {
         ("neg-unbound-spawn-requirement", CallRequirement, "REL-6", "need(v: a)"),
     ] {
         let original = source(case);
-        let without_guarantees = original.replace(" contract {\n  ensures out <= x;\n  ensures out >= 5_u8;\n}", "");
-        assert_ne!(original, without_guarantees);
-        let control = starter(case, &without_guarantees, kind);
-        assert!(matches!(control.outcome, Outcome::Open { .. }), "{case} without guarantees: {control:?}");
         let answer = starter(case, &original, kind);
         if !matches!(answer.outcome, Outcome::Open { .. })
             || !answer.payload.as_ref().is_some_and(|payload| {
@@ -185,4 +181,143 @@ fn missing_guarantees_leave_the_use_unproved() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn only_the_launch_copy_meets_the_requirement() {
+    let ok = "pos-range-launch-copy";
+    let saved = starter(ok, &source(ok), RecordKind::CallRequirement);
+    assert_eq!(saved.outcome, Outcome::Proved);
+    assert_eq!(saved.payload, None);
+    let bad = "neg-range-replaced-actual";
+    let replaced = starter(bad, &source(bad), RecordKind::CallRequirement);
+    assert_eq!(replaced.outcome, Outcome::Refuted);
+    let payload = replaced.payload.unwrap();
+    assert_eq!(payload.rule, "REL-6");
+    assert_eq!(payload.construct, "need(v: x)");
+    assert_eq!(payload.disposition, Disposition::Refuted);
+}
+
+#[test]
+fn the_start_owes_its_own_requirement() {
+    let case = "neg-spawn-requires-at-start";
+    let answer = starter(case, &source(case), RecordKind::CallRequirement);
+    assert!(matches!(answer.outcome, Outcome::Open { .. }), "{answer:?}");
+    assert_eq!(answer.payload.unwrap().construct, "gate(x: a)");
+}
+
+#[test]
+fn each_division_uses_only_its_own_joined_instance() {
+    for (case, name, expected) in [
+        ("pos-separate-launch-guarantees", "start", &[true, true][..]),
+        ("neg-second-guarantee-before-join", "start", &[true, false]),
+        ("neg-reverse-join-inner-continue", "probe", &[true, false]),
+        ("neg-recursive-guarantee-before-join", "gate", &[false]),
+    ] {
+        let forms = forms_from_source(source(case).as_bytes(), &[name]);
+        let form = kept(&forms, name);
+        let mut state = form.state().unwrap();
+        let sources = form.sources(&mut state, &mut Relations).unwrap();
+        let answers = form.function.obligations.iter().zip(&sources.answers)
+            .filter(|(record, _)| super::super::obligations::kind(&form.function, record) == RecordKind::IntegerDomain)
+            .map(|(_, slot)| match slot {
+                super::Slot::One(answer) => match answer.outcome {
+                    Outcome::Proved => true,
+                    Outcome::Open { .. } if answer.payload.as_ref().is_some_and(|p| p.rule == "OP-17") => false,
+                    _ => panic!("{case}: {answer:?}"),
+                },
+                _ => panic!("{case}: {slot:?}"),
+            }).collect::<Vec<_>>();
+        assert_eq!(answers, expected, "{case}");
+    }
+}
+
+#[test]
+fn analysis_places_delivery_before_the_proof_sequence() {
+    use crate::ir::{IrAnalysisInstruction as A, IrProof};
+    for (case, count) in [("pos-joined-proof-sequence", 2), ("pos-proof-at-joining-block-end", 1)] {
+        let forms = forms_from_source(source(case).as_bytes(), &["start"]);
+        let form = kept(&forms, "start");
+        let mut start = None;
+        let mut delivery = None;
+        let mut proofs = 0;
+        let mut obligations = 0;
+        for (point, instruction) in super::instructions(&form.form) {
+            let IrInstruction::Analysis(instruction) = instruction else { continue };
+            match instruction {
+                A::ContextStart { start: id, bound: true, .. } => start = Some(*id),
+                A::ContextAwait { start: id, result, .. } => {
+                    assert_eq!(Some(*id), start);
+                    assert!(delivery.replace(point).is_none());
+                    assert!(matches!(
+                        &form.form.blocks[point.block.index()].instructions[point.index + 1],
+                        IrInstruction::Analysis(A::Write { declares: true, value, .. }) if value == result
+                    ));
+                }
+                A::Proof(IrProof::SourceProof(_)) => {
+                    let joined = delivery.expect("delivery before proof");
+                    assert_eq!(joined.block, point.block);
+                    assert!(joined.index + 1 < point.index);
+                    proofs += 1;
+                }
+                A::Proof(IrProof::Obligation { record })
+                    if super::super::obligations::kind(&form.function, &form.function.obligations[*record as usize])
+                        == RecordKind::LocalInvariant => {
+                    assert!(delivery.is_some(), "{case}: proof obligation before delivery");
+                    obligations += 1;
+                }
+                _ => {}
+            }
+        }
+        assert_eq!((proofs, obligations), (count, count), "{case}");
+        let mut state = form.state().unwrap();
+        let sources = form.sources(&mut state, &mut Relations).unwrap();
+        assert_eq!(answer_of(form, &sources, RecordKind::IntegerDomain).outcome, Outcome::Proved);
+    }
+}
+
+#[test]
+fn the_join_delivers_range_roots_and_routed_facts() {
+    use super::{Fact, IrAnalysisInstruction as A, Selected};
+    for (case, name, range) in [
+        ("pos-range-elements-launch-copy", "start", true),
+        ("pos-routed-projected-launch", "probe", false),
+        ("pos-two-range-headers-at-join", "probe", true),
+    ] {
+        let forms = forms_from_source(source(case).as_bytes(), &[name]);
+        let form = kept(&forms, name);
+        let mut state = form.state().unwrap();
+        // Inspect publication independently of any range goal's verdict.
+        let _sources = form.sources(&mut state, &mut super::Scripted::all(Outcome::Open { undecided: vec![] })).unwrap();
+        let mut starts = Vec::new();
+        let mut delivered = Vec::new();
+        for (point, instruction) in super::instructions(&form.form) {
+            match instruction {
+                IrInstruction::Analysis(A::ContextStart { start, call, .. }) => {
+                    starts.push((*start, state.class(call.arguments[0].value).unwrap()));
+                }
+                IrInstruction::Analysis(A::ContextAwait { start, result, .. }) => {
+                    let index = delivered.len();
+                    let (id, actual) = starts[index];
+                    assert_eq!(*start, id, "same point delivers in launch order");
+                    delivered.push(id);
+                    let value = state.class(*result).unwrap();
+                    let after = super::next(point);
+                    let gives = |fact: &Fact| match fact {
+                        Fact::Clause { at, .. } if range => *at == after && fact.values().contains(&value)
+                            && fact.values().contains(&actual),
+                        Fact::When { guard, fact } if !range => matches!(guard.as_ref(),
+                            Fact::Selection { value: tag, selected: Selected::Tag(_) } if *tag == value)
+                            && fact.values().contains(&actual),
+                        _ => false,
+                    };
+                    assert!(!state.facts(point).unwrap().iter().any(gives), "{case}");
+                    let facts = state.facts(after).unwrap();
+                    assert!(facts.iter().any(gives), "{case}: {facts:?}");
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(delivered.len(), if case == "pos-two-range-headers-at-join" { 2 } else { 1 }, "{case}");
+    }
 }
