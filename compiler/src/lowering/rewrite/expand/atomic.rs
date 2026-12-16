@@ -878,7 +878,11 @@ impl<'a> Expansion<'_, '_, 'a> {
                 self.take_lazily_through(&mut statement, &mut at, last, &direct, inner, &mut blocks)?;
                 self.entries(&statement, &mut at, &roots)?;
             }
-            if self.leaves(inner, region)? {
+            if (super::contexts::Sites {
+                function: self.function,
+                regions: self.regions,
+                statements: self.statements,
+            }).leaves_atomic(inner, region)? {
                 // A propagation gives up its groups in its `Err` block, and a
                 // `continue` once it has the update it jumps to, so today's
                 // lowering allocates those blocks after the statement's own.
@@ -960,49 +964,6 @@ impl<'a> Expansion<'_, '_, 'a> {
 
     fn hold_entries(&mut self, borrow: KeySetBorrow) -> Result<(), RewriteFailure> {
         hold_entries(&mut self.records, self.held_entries, borrow)
-    }
-
-    /// Whether the exit statement `inner` leaves the atomic statement
-    /// `region`.
-    fn leaves(&self, inner: IrRegionId, region: IrRegionId) -> Result<bool, RewriteFailure> {
-        match self.function.analysis.regions[inner.index()].kind {
-            IrRegionKind::Statement => {}
-            // [OP-14] a propagation's `Err` block returns.
-            IrRegionKind::Branch => {
-                return Ok(matches!(self.statement(inner)?, CheckedStatement::PropagateLet { .. }));
-            }
-            _ => return Ok(false),
-        }
-        match self.statement(inner)? {
-            CheckedStatement::Return { .. } => Ok(true),
-            // A loop exit leaves the statement when its loop encloses it.
-            CheckedStatement::Break { target, .. } | CheckedStatement::Continue { target, .. } => {
-                let inside = self
-                    .function
-                    .analysis
-                    .regions
-                    .iter()
-                    .enumerate()
-                    .any(|(index, candidate)| {
-                        matches!(candidate.kind, IrRegionKind::Loop(id) | IrRegionKind::CountedLoop(id) if id == *target)
-                            && IrRegionId::from_index(index).is_some_and(|id| self.within(id, region))
-                    });
-                Ok(!inside)
-            }
-            // A value initializer's `give` leaves the statement when the
-            // initializer it ends encloses it.
-            CheckedStatement::Give { .. } => {
-                let mut enclosing = self.function.analysis.regions[inner.index()].parent;
-                while let Some(candidate) = enclosing {
-                    if matches!(self.function.analysis.regions[candidate.index()].kind, IrRegionKind::Initializer(_)) {
-                        return Ok(!self.within(candidate, region));
-                    }
-                    enclosing = self.function.analysis.regions[candidate.index()].parent;
-                }
-                Err(RewriteFailure::malformed())
-            }
-            _ => Ok(false),
-        }
     }
 
     /// Gives up every group before the exit `inner` leaves the statement: a
