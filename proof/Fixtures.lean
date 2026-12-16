@@ -25,7 +25,6 @@ import Fixtures.OverlapStall
 import Fixtures.WaitingChild
 import Fixtures.RaceByEvents
 import Fixtures.Relations
-import Fixtures.IntervalTheory
 import Fixtures.States
 import Fixtures.SourceStates
 import Fixtures.RelationCorners

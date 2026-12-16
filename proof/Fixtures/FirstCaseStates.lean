@@ -74,7 +74,7 @@ structure Wit where
 /-- The witness after an edge: each value of its own and each version with
 no cases it makes, by the node's kind in the state it reaches, holds what
 the store holds at its root's place, none where it holds nothing. -/
-def witnessOver (st : State σ1) (w : Wit) (x : Arrive) (place : String → Option Place) (store : Store) : Wit :=
+def witnessOver {σ : StateSetting} (st : State σ) (w : Wit) (x : Arrive) (place : String → Option Place) (store : Store) : Wit :=
   x.owns.foldl (fun (w : Wit) (nr : String × String) =>
     let (n, r) := nr
     let held := (place r).bind store.get?
@@ -94,14 +94,16 @@ def witnessOver (st : State σ1) (w : Wit) (x : Arrive) (place : String → Opti
         | none => owns
       { w with own }) w
 
-/-- STATE-1 decided at every arrival of an execution under the witness its
-run gives: each problem, with the point where it arose. The machines `ms`
-are the execution's from its start, and `referent` names the binding that holds
-the reference a root stands for (`placesAt`), the library's by default. -/
-def walkCovers (c : SrcCode σ1) (ms : List (Machine SourcePt))
-    (referent : String → Option String := referentBinding) : List String :=
-  let states := statesOf c firstCaseDerives
-  let steps := (arrivalSteps ms).zip (arrivalsOf σ1 (fun _ => ()) c.joinOf c.preds referent ms)
+/-- STATE-1 decided at every arrival of an execution of source `src` under
+the witness its run gives, in setting `σ` with derivation `derives` and the
+history `hist` reads: each problem, with the point where it arose. The
+machines `ms` are the execution's from its start, and `referent` names the
+binding that holds the reference a root stands for (`placesAt`). -/
+def walkCoversWith (σ : StateSetting) (derives : State σ → Obligation → Bool) (hist : Array Event → σ.History)
+    (src : Source) (c : SrcCode σ) (ms : List (Machine SourcePt))
+    (referent : String → Option String) : List String :=
+  let states := statesOf c derives
+  let steps := (arrivalSteps ms).zip (arrivalsOf σ hist c.joinOf c.preds referent ms)
   (steps.foldl (fun (acc : List (ActId × Wit) × List String) ((sa, _), (dst, a)) =>
     let (wits, problems) := acc
     let act := sa.frame.act
@@ -118,7 +120,7 @@ def walkCovers (c : SrcCode σ1) (ms : List (Machine SourcePt))
           | [x] => (witnessOver st w x a.place a.store, [])
           | [] => (w, [s!"{here}: no edge of the symbolic code from {w.last.pos}, phase {w.last.phase}"])
           | _ => (w, [s!"{here}: more than one edge from {w.last.pos}, phase {w.last.phase}"])
-      let fn := firstCaseSource.fn? dst.fn
+      let fn := src.fn? dst.fn
       let params := (fn.map fun (f : SourceFn) => f.params).getD []
       let refParams := (fn.map fun (f : SourceFn) => f.refParams).getD []
       let base : String → Option Owned := fun x =>
@@ -126,9 +128,15 @@ def walkCovers (c : SrcCode σ1) (ms : List (Machine SourcePt))
         | some o => some o
         | none => w.base.lookup x
       let v : SValuation := { base, own := fun x => w.own.lookup x, took := a.took, place := a.place }
-      let r := checkCovers σ1 st a v fun _ => ""
+      let r := checkCovers σ st a v fun _ => ""
       ((act, { w with last := dst }) :: others, problems ++ found ++ r.problems.map (s!"{here}: " ++ ·)))
     ([], [])).2
+
+/-- `walkCoversWith` of the first case: its setting, derivation and source,
+with the library's referent bindings by default. -/
+def walkCovers (c : SrcCode σ1) (ms : List (Machine SourcePt))
+    (referent : String → Option String := referentBinding) : List String :=
+  walkCoversWith σ1 firstCaseDerives (fun _ => ()) firstCaseSource c ms referent
 
 -- Every arrival of both executions has a state, is reached over an edge of
 -- the code, and meets its state.

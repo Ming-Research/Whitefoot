@@ -1,4 +1,4 @@
-import Whitefoot
+import Whitefoot.StateJoin
 
 /-!
 # A stand-in for the one derivation, for part L8's fixtures
@@ -10,6 +10,8 @@ Part L9's derivation reads its own literals, and the normalization from part
 L7's relations to them is an item of its own
 (`research/investigations/spec-redesign/LEAN-L9.md`), so until it exists the
 fixtures of part L8 (`States.lean`, `SourceStates.lean`) use this stand-in.
+The second whole program (`SecondCaseState.lean`) uses it too, until the
+derivation that replaces it exists (#1205).
 
 Its theory step writes each comparison as bounds `e <= 0` (`Rel.asBounds`),
 gives each atom the interval its one-atom bounds give, and finds a set

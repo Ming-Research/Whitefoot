@@ -1,5 +1,5 @@
 import Fixtures.Relations
-import Fixtures.IntervalTheory
+import Whitefoot.IntervalTheory
 
 /-!
 # Probes of part L8's state
@@ -25,7 +25,7 @@ an atomic statement's block (STATE-2, STATE-3).
 The setting is `Relations.lean`'s, with the fields chapter 11 reads
 beside it: `+` with its exact result fact, `<` as a comparison row, `bump`,
 whose effect row writes `p^.lo`, and the stand-in theory step of
-`IntervalTheory.lean`.
+`Whitefoot/IntervalTheory.lean`.
 -/
 
 namespace StateProbe
