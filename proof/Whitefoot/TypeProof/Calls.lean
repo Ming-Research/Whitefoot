@@ -361,7 +361,7 @@ theorem graphEntryModule {u : BoundUnit} {d : DirId} {e : Modules.EntryDecl}
     obtain ⟨_, records, _⟩ := ok_bind ok
     exact interface_present (by simp [Modules.Program.isBundleModule, hg]) records
 
-private theorem entry_scope {u : BoundUnit} {r : DeclRef}
+theorem entry_scope {u : BoundUnit} {r : DeclRef}
     (hu : Modules.boundUnit p = .ok u) (entry : Entry pr l3 p r) :
     ∃ sc, ScopeOf pr l3 p r sc ∧ emptyEntryHeader sc.d = true := by
   obtain ⟨e, selected, rfl, _⟩ := entry
