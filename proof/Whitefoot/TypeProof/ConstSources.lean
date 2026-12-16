@@ -243,7 +243,9 @@ private theorem term_facts {sc : NameScope} {pt : Point} {s : Site} {t : Modules
         simp only [elabCTerm, show lookup sc (constNameUse n pt s') = .ok f from
           (lookup_site sc (constNameUse n pt s) s').trans e]
         rw [e] at h
-        exact h
+        cases f with
+        | «local» _ => exact h
+        | target target _ => cases target <;> exact h
       · cases f with
         | target _ _ => simp [ctermSymbolic, e]
         | «local» l =>
@@ -282,38 +284,25 @@ private theorem const_facts {sc : NameScope} {pt : Point} {s : Site} {c : Module
         simp [fixedL closed.1, fixedR closed.2]
 
 -- Condition 3 reports just the first mismatch, in operand order.
-private theorem first_mapped {α β γ : Type} (xs : List α) (f : α → Option β)
-    (g : α → Option γ) (report : β → γ) (eq : ∀ x, g x = (f x).map report) :
-    (xs.filterMap g).head? = (xs.findSome? f).map report := by
+private theorem first_mapped {α β γ : Type} {xs : List α} {f : α → Option β}
+    (report : β → γ) {answer : Option β} (hm : xs.findSome? f = answer)
+    {g : α → Option γ} {fallback : List γ} (eq : ∀ x, g x = (f x).map report) :
+    (if !(xs.filterMap g).isEmpty then (xs.filterMap g).take 1 else fallback) =
+      (match answer with | some x => [report x] | none => fallback) := by
+  subst answer
   induction xs with
   | nil => rfl
   | cons x xs ih =>
-    cases hx : f x <;> simp [List.filterMap_cons, List.findSome?_cons, eq, hx, ih]
+    cases hx : f x <;> simp only [List.filterMap_cons, List.findSome?_cons, eq, hx,
+      Option.map_none, Option.map_some]
+    · exact ih
+    · rfl
 
 private theorem typed_reports {a : ConstSlot} {ty : Ty} {errors : List Staged}
     (incl : ∀ bad ∈ a.faults, bad ∈ errors) (recv : a.receiver = some ty) :
     WrittenReports a ty errors := by
-  let s := a.sites.argument
-  let terms := a.value.left :: (a.value.op.map (·.2.2)).toList
-  let mismatch := fun t =>
-    match t, ctermTy a.source a.point s t with
-    | .name n, some tt => if tt == ty then none else some (n, tt)
-    | _, _ => none
   let report := fun p : String × Ty =>
-    (Modules.Stage.semantic, condRej "CONST-1" 3 s [p.1, p.2.text, ty.text])
-  let check := fun t =>
-    match t, some ty, ctermTy a.source a.point s t with
-    | .name n, some t', some tt => if tt == t' then none else some (report (n, tt))
-    | _, _, _ => none
-  have first := first_mapped terms mismatch check report (by
-    intro t
-    cases t with
-    | num _ => rfl
-    | name n =>
-      dsimp only [check, mismatch]
-      cases ctermTy a.source a.point s (.name n) with
-      | none => rfl
-      | some tt => split <;> rfl)
+    (Modules.Stage.semantic, condRej "CONST-1" 3 a.sites.argument [p.1, p.2.text, ty.text])
   simp only [ConstSlot.faults, recv, constSemantics] at incl
   dsimp only [WrittenReports]
   split
@@ -322,39 +311,156 @@ private theorem typed_reports {a : ConstSlot} {ty : Ty} {errors : List Staged}
     exact incl _ List.mem_cons_self
   next mode =>
     rw [if_neg mode] at incl
-    have status : ∃ result, terms.findSome? mismatch = result := ⟨_, rfl⟩
-    obtain ⟨result, hm⟩ := status
-    cases result with
-    | some pair =>
-      obtain ⟨n, tt⟩ := pair
-      rw [hm] at first
-      obtain ⟨tail, ht⟩ : ∃ tail, terms.filterMap check = report (n, tt) :: tail := by
-        cases he : terms.filterMap check with
-        | nil => rw [he] at first; contradiction
-        | cons x xs =>
-          rw [he] at first
-          exact ⟨xs, by rw [show x = report (n, tt) from Option.some.inj first]⟩
-      dsimp only [terms, mismatch, s] at hm
-      rw [hm]
-      apply incl
-      dsimp only [terms, check, report, s] at ht
-      rw [ht]
-      exact List.mem_cons_self
-    | none =>
-      rw [hm] at first
-      have ht : terms.filterMap check = [] := by
-        cases he : terms.filterMap check with
-        | nil => rfl
-        | cons x xs => rw [he] at first; contradiction
-      dsimp only [terms, mismatch, s] at hm
-      rw [hm]
-      intro arg fault elaborated closed failed
-      have fixed := (const_facts elaborated).2 closed
-      apply incl
-      dsimp only [terms, check, report, s] at ht
-      rw [ht]
-      simp only [List.isEmpty_nil, Bool.not_true, Bool.false_eq_true, ↓reduceIte, fixed, elaborated]
-      simp [const4Fault, failed]
+    split
+    all_goals
+      rename_i hm
+      rw [first_mapped report hm] at incl
+      · first
+        | exact incl _ List.mem_cons_self
+        | intro arg fault elaborated closed failed
+          have fixed := (const_facts elaborated).2 closed
+          apply incl
+          simp only [fixed, Bool.false_eq_true, ↓reduceIte, elaborated]
+          simp [const4Fault, failed]
+      intro t
+      cases t with
+      | num _ => rfl
+      | name n =>
+        cases ctermTy a.source a.point a.sites.argument (.name n) with
+        | none => rfl
+        | some tt =>
+          by_cases ht : (tt == ty) = true <;> simp only [ht, ↓reduceIte] <;> rfl
+
+/-! ## Slot keys and application boundaries -/
+
+private def key (a : ConstSlot) := (a.root, a.head, a.position)
+
+private theorem indices_unique {α : Type} (xs : List α) :
+    ((indexed xs).map Prod.fst).Nodup := by
+  have proj : ∀ (ns : List Nat) (ys : List α), ns.length = ys.length →
+      (ns.zip ys).map Prod.fst = ns := by
+    intro ns
+    induction ns with
+    | nil => intro ys _; rfl
+    | cons n ns ih =>
+      intro ys eq
+      cases ys with
+      | nil => simp at eq
+      | cons y ys => rw [List.zip_cons_cons, List.map_cons, ih ys (by simpa using eq)]
+  rw [indexed, proj _ _ (by simp)]
+  exact List.nodup_range
+
+private theorem step_fields {sc : NameScope} {pt : Point} {s : Site} {root head j : Nat}
+    {ps : List XParam} {step : ConstStep} {a : ConstSlot}
+    (h : stepSlot sc pt s root head ps j step = some a) :
+    a.root = root ∧ a.head = head ∧ a.position = j ∧
+      a.sites = sc.d.sitesAt root a.token s ∧ a.receiver = slotReceiver ps j := by
+  cases step with
+  | other => cases h
+  | direct tok c => cases h; exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+  | binding tok src k =>
+    simp only [stepSlot] at h
+    obtain ⟨⟨owner, atTok, value⟩, _, rfl⟩ := Option.map_eq_some_iff.mp h
+    exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+
+private theorem app_mem {sc : NameScope} {pt : Point} {s : Site} {root head : Nat}
+    {ps : List XParam} {items : List TyW} {a : ConstSlot} :
+    a ∈ applicationSlots sc pt s root head ps items ↔
+      ∃ step, (constSteps sc pt (head + 1) items)[a.position]? = some step ∧
+        stepSlot sc pt s root head ps a.position step = some a := by
+  unfold applicationSlots
+  constructor
+  · intro h
+    obtain ⟨⟨j, step⟩, hj, hs⟩ := List.mem_filterMap.mp h
+    have pos := (step_fields hs).2.2.1
+    rw [pos]
+    exact ⟨step, indexed_iff.mp hj, hs⟩
+  · rintro ⟨step, hj, hs⟩
+    exact List.mem_filterMap.mpr ⟨(a.position, step), indexed_iff.mpr hj, hs⟩
+
+private theorem keys_filter {α : Type} (f : Nat × α → Option ConstSlot)
+    (atIndex : ∀ i x a, f (i, x) = some a → a.position = i)
+    (xs : List (Nat × α)) (nd : (xs.map Prod.fst).Nodup) :
+    ((xs.filterMap f).map key).Nodup := by
+  induction xs with
+  | nil => exact .nil
+  | cons x xs ih =>
+    obtain ⟨i, x⟩ := x
+    obtain ⟨fresh, tail⟩ := List.nodup_cons.mp nd
+    rw [List.filterMap_cons]
+    cases h : f (i, x) with
+    | none => exact ih tail
+    | some a =>
+      refine List.nodup_cons.mpr ⟨?_, ih tail⟩
+      intro bad
+      obtain ⟨b, hb, eq⟩ := List.mem_map.mp bad
+      obtain ⟨⟨j, y⟩, mem, got⟩ := List.mem_filterMap.mp hb
+      have same : b.position = a.position := congrArg (fun k => k.2.2) eq
+      rw [atIndex j y b got, atIndex i x a h] at same
+      exact fresh (List.mem_map.mpr ⟨(j, y), mem, same⟩)
+
+private def Block (root head : Nat) (xs : List ConstSlot) : Prop :=
+  (xs.map key).Nodup ∧ ∀ a ∈ xs, a.root = root ∧ a.head = head
+
+private theorem app_block (sc : NameScope) (pt : Point) (s : Site) (root head : Nat)
+    (ps : List XParam) (items : List TyW) :
+    Block root head (applicationSlots sc pt s root head ps items) := by
+  constructor
+  · apply keys_filter _ _ _ (indices_unique _)
+    intro j step a h
+    exact (step_fields h).2.2.1
+  · intro a ha
+    obtain ⟨_, _, hs⟩ := app_mem.mp ha
+    exact ⟨(step_fields hs).1, (step_fields hs).2.1⟩
+
+private theorem head_block (sc : NameScope) (pt : Point) (s : Site) (root head : Nat)
+    (tok : WTok) (ts : TyW) : Block root head (slotsAt sc pt s root head tok ts) := by
+  have empty : Block root head [] := ⟨.nil, by simp⟩
+  cases tok <;> simp only [slotsAt]
+  all_goals repeat' first | exact empty | apply app_block | split
+
+private theorem suffix_block (sc : NameScope) (pt : Point) (s : Site) (root head : Nat) (ts : TyW) :
+    let xs := slotsIn sc pt s root head ts
+    (xs.map key).Nodup ∧ ∀ a ∈ xs, a.root = root ∧ head ≤ a.head := by
+  induction ts generalizing head with
+  | nil => exact ⟨.nil, by simp [slotsIn]⟩
+  | cons t ts ih =>
+    obtain ⟨nd, here⟩ := head_block sc pt s root head t ts
+    obtain ⟨more, later⟩ := ih (head + 1)
+    simp only [slotsIn, List.map_append]
+    constructor
+    · refine List.nodup_append.mpr ⟨nd, more, ?_⟩
+      intro x hx y hy eq
+      obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hx
+      obtain ⟨b, hb, rfl⟩ := List.mem_map.mp hy
+      have same : a.head = b.head := congrArg (fun k => k.2.1) eq
+      have := (here a ha).2
+      have := (later b hb).2
+      omega
+    · intro a ha
+      rcases List.mem_append.mp ha with h | h
+      · exact ⟨(here a h).1, (here a h).2.ge⟩
+      · exact ⟨(later a h).1, Nat.le_trans (Nat.le_succ _) (later a h).2⟩
+
+private theorem keys_unique (sc : NameScope) : ((sc.d.constSlots sc).map key).Nodup := by
+  unfold Modules.DeclView.constSlots
+  have nd := indices_unique sc.d.constRoots
+  generalize indexed sc.d.constRoots = xs at nd ⊢
+  induction xs with
+  | nil => exact .nil
+  | cons x xs ih =>
+    obtain ⟨root, pt, w, s⟩ := x
+    obtain ⟨fresh, tail⟩ := List.nodup_cons.mp nd
+    rw [List.flatMap_cons, List.map_append]
+    obtain ⟨unique, first⟩ := suffix_block sc pt s root 0 w
+    refine List.nodup_append.mpr ⟨unique, ih tail, ?_⟩
+    intro x hx y hy eq
+    obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hx
+    obtain ⟨b, hb, rfl⟩ := List.mem_map.mp hy
+    obtain ⟨⟨j, pt', w', s'⟩, mem, got⟩ := List.mem_flatMap.mp hb
+    have same : a.root = b.root := congrArg Prod.fst eq
+    rw [(first a ha).1, ((suffix_block sc pt' s' j 0 w').2 b got).1] at same
+    exact fresh (List.mem_map.mpr ⟨(j, pt', w', s'), mem, same.symm⟩)
 
 end L3
 end Kernel
