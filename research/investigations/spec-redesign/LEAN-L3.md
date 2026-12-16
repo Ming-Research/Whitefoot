@@ -1348,6 +1348,84 @@ singleton success and suppresses a role error when no accessible
 selected-domain target remains. On failure, check the exact classes and
 all reports at the use before the selector runs.
 
+### From a derived source to module records (#1330)
+
+At 24767b6f2 the two ends exist separately. In `proof/Whitefoot/`,
+`Kernel.judgeRecord` in `Front.lean` yields a tree and
+tokens. The first steps of `SyntaxProof/RenderInverse.lean`'s
+`renderParseInverse_of` give a route from that verdict to the `program`
+tree, its `item` derivations and shaped, passing tokens. This part uses
+`judgeRecord_derived`, `judged_tokens`, `lexShaped`, `recognitionExact`
+and `source_inv`. Stop before the rendering argument needs `modeStepFree`.
+`Rows.lean` reads a `Source` for execution. Its `readSource` retains the
+inner declaration nodes but drops the enclosing item's `public` token.
+Read the original items for module records.
+
+At the other end, `Modules/View.lean` defines `Program.records`.
+`Chapter6.lean` maps the supplied records to erase or fill typing results.
+`proof/Fixtures/GraphReader.lean` reads graph files with an empty source
+record list. The examples in `proof/Fixtures/Modules.lean` supply the views
+by hand. None of these constructs the list from source derivations.
+The shared view still needs written declarations, signatures, clauses,
+types, constants, body statements with scopes, argument sites and uses
+at their source files. `CallW` has no spawn marker and `StmtKind` has no
+atomic statement. The move of execution to this view belongs to #762.
+
+**Where syntax ends.** Can a group introduction store each complete
+argument spelling as a binder? [Proof run 49708876437](https://github.com/Ming-Research/Whitefoot/actions/runs/49708876437/job/153124186857)
+at 35eed7d1d ran `groupArgumentSpelling` in `proof/Fixtures/VerdictInputs.lean`.
+For `struct D<interface G<…>> {}` the real parser derived all four inputs.
+The probe joins the first outer `targ`'s token texts and puts that string
+into the binder field of the same generic header.
+
+| Argument | Header passes the format check |
+| --- | --- |
+| `T` | yes |
+| `u8` | yes |
+| `T<u8>` | no |
+| `pkg::T` | no |
+
+GRAM-2 and GRAM-3 admit a full argument here. FN-3 condition 3 checks
+the binder requirement later. `TypeProof/Domains.lean`'s `genericParam`
+allows one name or a concrete argument as defined by `Generics.lean`'s
+`concreteArg`. The probe rules out verbatim binder strings as a total
+conversion. It tests neither name resolution nor a module verdict. Taking
+only the head would make the first and third cases indistinguishable.
+Keep the written argument structure and its paths available through
+resolution, and derive binder names only for binder forms. Check the
+analogous split between a callee's bare arguments, member and explicit
+arguments in GRAM-5 against `WTok.fnArg` and `BindEntry` before using those
+fields for every callee.
+
+**Composition.** In `proof/Whitefoot/TypeProof/SourceFormat.lean`,
+`derived_items` gives each item's derivation and its tokens' shape and
+terminal and value checks. The reader supplies one item and its written
+path uses. Its `ItemFormat` proof must give coverage in any record that
+contains those uses, including a record with just its own uses.
+`covered_of_emitted` takes a witness into the enclosing record.
+`assemble_format` supplies inclusion by concatenation in written order.
+This keeps the composition proof independent of the declaration forms
+that `SourceRecord.paths` inspects.
+
+`program_format` proves erasure identity on the entire record list.
+It lifts shape and coverage through `Program.view`'s first match or
+empty default. Neither file uniqueness nor successful name lookup is
+needed. Given a reader meeting the local obligation, `format_of_derived`
+gives `SourceFormat` on the projected records and `modulesPass_of_derived`
+combines that result with `RawModulesPass` for the same program and bound
+unit. These implications leave the proof for the concrete reader open.
+
+**Remaining work.** The shared representation and the readers for paths
+and type arguments, constant values, headers and declarations, and scoped
+statements need their own proofs. Prove prefix consumption with
+an arbitrary remaining stream, then specialize to a complete argument
+or one initializer. Assemble the actual readers and discharge the item
+premises at the end. Reuse that projection for execution and the corpus
+in #762. A projection guarded by the format test itself could
+silently lose inputs. A theorem about successful conversions alone would
+therefore also need coverage of the derived inputs. The separate module
+proofs in the preceding section remain necessary.
+
 ### Successful roots (#1272)
 
 The question is whether the verdicts that `EntrySuccess` reads imply
