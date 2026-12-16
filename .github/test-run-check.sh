@@ -766,8 +766,9 @@ case "$stage_label" in
         ;;
 esac
 PAYLOAD
-    # Keep the original launches. For the timeout control, wait for the
-    # completed native stage's budget entry before starting the short timer.
+    # Keep the original launches. In the deadline case, let the native chain
+    # finish first and give the stopped program stage time to record its
+    # seconds before the owner sends KILL to the launcher group.
     for mode in ordinary timeout interrupt; do
         awk -v mode="$mode" '
         $1 == "stage_script" {
@@ -778,13 +779,18 @@ PAYLOAD
             next
         }
         body { if ($0 == "STAGE") { print; body = 0 }; next }
+        mode == "timeout" && $1 == "stage" && $2 == "windows-bridge-init" {
+            print
+            print "echo done > \"$WINDOWS_TEST_NATIVE_DONE\""
+            next
+        }
         mode == "timeout" && $2 == "stage" && $3 == "windows-corpus-build" {
             print "for ((attempt = 0; attempt < 200; attempt++)); do"
-            print "  if grep -Eq \"^  (ENFORCED|REPORT-ONLY): windows-image-imports took\" \"${WHITEFOOT_TIME_BUDGET_RECORD%.programs}.native\" 2>/dev/null; then break; fi"
+            print "  if [ -s \"$WINDOWS_TEST_NATIVE_DONE\" ]; then break; fi"
             print "  sleep 0.02"
             print "done"
             print "test \"$attempt\" -lt 200"
-            sub(/WHITEFOOT_CHECK_TIMEOUT=480/, "WHITEFOOT_CHECK_TIMEOUT=1")
+            sub(/WHITEFOOT_CHECK_TIMEOUT=480/, "WHITEFOOT_CHECK_KILL_AFTER=0 WHITEFOOT_CHECK_TIMEOUT=1")
         }
         mode == "interrupt" && $2 == "stage" && $3 == "windows-corpus-build" {
             sub(/WHITEFOOT_CHECK_TIMEOUT=480/, "WHITEFOOT_CHECK_KILL_AFTER=60 WHITEFOOT_CHECK_TIMEOUT=480")
@@ -847,11 +853,14 @@ PAYLOAD
 
     write_join_table 0 > "$WHITEFOOT_TIME_BUDGET_FILE"
     export orphan_native=no timeout_program=yes WHITEFOOT_TIME_BUDGET_RECORD="$dir/join-timeout"
+    export WINDOWS_TEST_NATIVE_DONE="$dir/native-done"
     run_windows_join timeout
     test "$status" -ne 0
     grep -q '^== STOP windows-corpus-build: deadline exceeded ==$' "$log"
     gone "$WINDOWS_TEST_PROGRAM_PID"
     if grep -q 'windows-corpus-build' "$WHITEFOOT_TIME_BUDGET_RECORD.programs"; then exit 1; fi
+    awk -F '\t' '$1 == "windows-corpus-build" && $2 >= 1 && $3 == 60 { found = 1 }
+        END { exit !found }' "$WHITEFOOT_TIME_BUDGET_RECORD.programs.stages"
     run_windows_verdict WINDOWS_CHECKS_OUTCOME=failure > "$dir/verdict-timeout.log" 2>&1
     test "$(grep -Ec '^  (ENFORCED|REPORT-ONLY): windows-image-imports took' "$dir/verdict-timeout.log")" -eq 1
     if grep -q 'windows-corpus-build' "$dir/verdict-timeout.log"; then exit 1; fi
@@ -883,6 +892,12 @@ PAYLOAD
     test "$remaining" -eq 0
     test "$status" -eq 143
     test ! -e "$dir/lock"
+    status=0
+    run_windows_verdict WINDOWS_CHECKS_OUTCOME=failure > "$dir/verdict-interrupt.log" 2>&1 || status=$?
+    test "$status" -eq 1
+    for chain in native programs; do
+        grep -F "$WHITEFOOT_TIME_BUDGET_RECORD.$chain: incomplete timing records" "$dir/verdict-interrupt.log"
+    done
 }
 
 # The final verdict fails on no overrun, on whatever event and ref the job
