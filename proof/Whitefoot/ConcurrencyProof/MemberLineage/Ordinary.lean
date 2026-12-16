@@ -173,7 +173,8 @@ theorem Turn.pending (d : Turn c env last m n st) {p : Pending}
       have upd : Update m n t [] := by
         refine ⟨?_, d.present, by simp⟩
         rw [run]
-        simp only [commit, Machine.setStrand, q.strands, List.append_nil]
+        simp only [commit, Machine.setStrand, Machine.dropActivation, Machine.dropActivations,
+          q.strands, List.append_nil]
       have counts : ∀ x, n.counts x = m.counts x := by
         intro x
         rw [run]
