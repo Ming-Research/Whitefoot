@@ -1033,6 +1033,14 @@ What changed:
   where before it held the entry's types and consts alone. FN-6 says every
   edge keeps its complete list. The arguments added are closed, since a
   binding has no parameters, so FN-6 admits them.
+- FN-6's `edgesOf` also gives each function argument nested in another its
+  own edge with its complete list (`fnArgEdges`, and `entryEdges` for a
+  binding entry's), where before only a call's top-level function arguments
+  had one. A nested raw argument is read in the template, and the written
+  list's tokens bound the depth. Without it, `f<fn w>` returning
+  `h::<fn k::<fn f::<fn g::<fn w>>>>()` had no edge from `f` to `f`, so FN-6
+  admitted it, while the closure, now carrying nested actuals, has an
+  instance of `f` at every depth.
 - `L3.encoding` is the concrete key, made of `keyTys` (types in prefix order,
   then consts) and `encodeFns` (each function argument's key, at every
   depth). `EncodingFaithful` has a further conjunct: a closed instance's key's
@@ -1071,11 +1079,32 @@ Runs:
   check and the conformance fragment's runs included, on `b45acd703`
   ([run 49679197889](https://github.com/Ming-Research/Whitefoot/actions/runs/49679197889)).
 
-A lead for FN-6's piece, not probed: `edgesOf` adds an edge for a call's
-top-level function arguments alone. A function argument nested in a raw one,
-`leaf` in `fn inner::<fn leaf>`, has no edge of its own. `Written`
-(`TypeProof/Dependencies.lean`) takes `Subterm` at any depth, so
-`GraphDecides` may not hold of the model's graph.
+The testing added guards after "Nesting at depth, by position, through
+bindings and on cycles":
+
+- MOD-17 call paths through two levels of nesting, through a nested actual's
+  second function argument, through a forwarded formal at its own position,
+  and through the second of two instances of `outer` that differ only in a
+  nested actual;
+- a forwarded type and const parameter inside a nested actual;
+- a binding entry whose list names another binding, and an interface
+  application forwarded inside a function actual;
+- the keys at depth;
+- FN-6 on a nested self-reference: `f` reaching `f` only through
+  `fn f::<fn g::<fn w>>` is refused, as is the same one level up, while
+  forwarding `w` at its position or a closed actual is admitted.
+
+Every guard but the nested FN-6 refusal held on `03df7d7a4`, the guards over
+the model of `c04e638cc`. That one failed because `edgesOf` added an edge for
+a call's top-level function arguments alone
+([run 49693714477](https://github.com/Ming-Research/Whitefoot/actions/runs/49693714477)).
+`e327269f5` adds the nested edges, and every guard holds on it.
+
+Not tested: a function argument naming another module's function, nested or
+not. No fixture or draft case writes one. `fnTarget`, which now resolves it
+for the closure, is the lookup `lookup sc (fnArgUse q pt site)` that FN-3's
+`rawArgFaults` makes of every raw argument before a program is accepted, and
+that FN-6's edges already used.
 
 ### Typing's statements (#1059)
 
