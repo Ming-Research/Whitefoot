@@ -238,4 +238,96 @@ def missingCell : Params where
       | throw <| IO.userError "subscript without a cell executed"
     throw <| IO.userError s!"subscript without a cell returned {x}"
 
+namespace Nested
+
+-- CONST-2 gives each inner array its own ordinary representation.
+def bytes (x y : Int) : Owned :=
+  OwnFixture.storage 2 2 0 [some (.int 8 false x), some (.int 8 false y)]
+
+def table (last : Int) : Owned :=
+  OwnFixture.storage 2 2 0 [some (bytes 11 12), some (bytes 195 last)]
+
+#guard
+  let byte := Ty.int 8 false
+  let row := Ty.prelude "Array" [byte] [.lit 2]
+  let cv := CValue.list [.list [.num 11 byte, .num 12 byte], .str "é"]
+  (evalCV (Inventory.of []) [] cv (Ty.prelude "Array" [row] [.lit 2])).toOption.any
+    (·.same (table 169))
+
+-- A length of four cannot distinguish the old flat value from the four
+-- outer parts of a machine array. Check the slots themselves [TYPE-12].
+#guard !srcTyped (.agg false 0 (Parts.ofList [some (u64V 1), some (u64V 2),
+  some (u64V 3), some (u64V 4)])) (.array .u64 4)
+#guard !srcTyped (OwnFixture.storage 4 4 0 [some (u64V 1), some (u64V 2),
+  some (u64V 3), some (.int 8 false 4)]) (.array .u64 4)
+
+-- The first subscript uses the captured place. The second starts from
+-- that place and selects a machine slot [REF-4, OP-4].
+def capture := Held.range base [base.below [Layout.slots, 1], base.below [Layout.slots, 0]]
+
+def atByte (last : Int) : Store :=
+  (({} : Store).beginActivation act).setRoot base.root (some (.owned (table last)))
+
+def readByte : Option (Int × List Path) := do
+  let src := "fn pick(p: &[Array<u8, 2>]) -> result: u8 reads(p) {\n  let x = p^[0_u64][1_u64];\n  return x;\n}\n"
+  let .derived t _ := judgeRecord .source (bytesOf src) | none
+  let row := Code.rowAt (codeOf (readSource t)) { fn := "pick", pos := [0] } act
+  let start := (atByte 169).setRoot (.binding act "p") (some capture)
+  let .ok s es _ := execRow {} row start [] | none
+  let some (.owned (.int 8 false x)) := s.get? (Place.binding act (binderName "x" [0])) | none
+  let reads := (RowEvent.accesses es).filter fun e => e.kind == .read && e.place.root == base.root
+  return (x, reads.map (·.place.path))
+
+#guard readByte == some (169, [[Layout.slots, 1, Layout.slots, 1]])
+
+-- MSR-3 selects different stores for the same nested read.
+def matrixTy := RelProbe.T.arr (.arr (.int 8 false))
+def byteFrame : RelFrame RelProbe.setting :=
+  { entry := atByte 168, now := atByte 169, history := [RelProbe.rootOf "p"],
+    roots := [RelProbe.entryOf "p" (.ref matrixTy) capture] }
+
+def cell (i j : Int) : Term :=
+  .index (.index (RelProbe.deref "p") (RelProbe.lit i)) (RelProbe.lit j)
+
+#guard evalInt RelProbe.setting byteFrame (.entry (cell 0 1)) == some 168
+#guard evalInt RelProbe.setting byteFrame (cell 0 1) == some 169
+#guard evalInt RelProbe.setting byteFrame (cell 1 2) == none
+
+-- A subrange of the reversed capture starts at its second row. The call
+-- writes just the last byte of that row [STATE-3]. Give every other byte
+-- a different post-call value to detect copying a whole row or root.
+def projection (a b : Owned) : Owned := .agg false 0 (.full a (.full b .nil))
+
+#guard
+  let src : RangeSource := ⟨"p^", "q", some "p"⟩
+  let sub := Held.range base [base.below [Layout.slots, 0]]
+  let row : RowRegion := { path := [.index "i", .index "j"] }
+  let old := projection (bytes 195 169) (bytes 11 12)
+  let post := projection (bytes 50 51) (bytes 52 53)
+  let result := src.applyRegion StateProbe.stSetting row [("i", some 0), ("j", some 1)]
+    (some base) (some capture) (some sub) (some (RelProbe.T.ref matrixTy)) (some old) (some (.owned post))
+  sameHeld result (some (.owned (projection (bytes 195 169) (bytes 11 53))))
+
+-- STATE-5 ranges over both indices. Only the outer selection uses the
+-- projection, and only hi changes in each inner array of pairs.
+def pairRow (a b : Int) : Owned :=
+  OwnFixture.storage 2 2 0 [some (RelProbe.pairV a b a), some (RelProbe.pairV a (b + 1) a)]
+
+#guard
+  let fs := StateProbe.sig [("p", RelProbe.T.ref (.arr (.arr .pair)), true)]
+  let entering := entryRoots StateProbe.stSetting { fs with ranges := [("p", .contiguous)] }
+  let h : HeaderInfo := { name := "L", writes := [("p^", [.index "i", .index "j", .field "hi"])] }
+  let st := headerValues StateProbe.stSetting StateProbe.derives entering h
+  let old := projection (pairRow 10 11) (pairRow 20 21)
+  let fresh := projection (pairRow 30 31) (pairRow 40 41)
+  let v : SValuation := {
+    place := fun x => if x == "p^" then some base else none
+    took := fun _ => none
+    base := fun x => if x == entryVerName "p^" then some old else none
+    own := fun x => [("L p^", Held.owned fresh), ("&p", capture)].lookup x }
+  let values := evalAll StateProbe.stSetting v st
+  (contentValue values "L p^").any (·.same (projection (pairRow 10 31) (pairRow 20 41)))
+
+end Nested
+
 end ArrayLayoutProbe
