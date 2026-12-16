@@ -190,16 +190,17 @@ def PartTypesFromFields : Prop :=
 instance, including rejected instances. With no entries L13 checks only
 the unit's own modules and asks for no closure. Once the module stage
 passes, completed walks give coverage at every fuel. With L3's heap
-columns, selected call targets, well-typed external interfaces and the
-source records of the selected definitions,
-some fuel ends them all. An accepting check read only walks that ended. -/
+columns, selected call targets and well-typed external interfaces,
+some fuel ends them all.
+An accepting check read only walks that ended. This last implication
+needs no evidence that the input records came from syntax. -/
 def AcceptedClosureEnds : Prop :=
   ∃ visit : L3.NominalVisits,
     (∀ pr fuel l3 p, L3.EntryChecksIndependent visit pr fuel l3 p) ∧
     ∀ pr l3 sel supplied p,
       (∀ u, L3.ModulesPass pr l3 sel p u →
         (L3.UsesRows pr (Inventory.ofProgram pr l3 p) → L3.CallTargetsSelected pr l3 p →
-          L3.RowsInDomain pr l3 → L3.DefinitionRecords pr l3 p →
+          L3.RowsInDomain pr l3 →
           ∃ n, ∀ fuel, n ≤ fuel → ∀ e, L3.Selected pr l3 p e →
             Modules.entryWalksEnd pr fuel (L3.entryChecks visit pr l3 p) (p.typed pr l3) e = true) ∧
         ∀ fuel, L3.EntryCoverage visit pr fuel l3 supplied p u) ∧
@@ -207,7 +208,7 @@ def AcceptedClosureEnds : Prop :=
         Modules.check pr fuel sel (chapter6Judgments pr l3) (L3.entryChecks visit pr l3 p)
           supplied (p.typed pr l3) = .accept →
         ∀ e ∈ Modules.namedEntries (p.typed pr l3),
-          (∃ u, L3.ModulesPass pr l3 sel p u) ∧
+          (∃ u, L3.RawModulesPass pr l3 sel p u) ∧
           Modules.entryWalksEnd pr fuel (L3.entryChecks visit pr l3 p) (p.typed pr l3) e = true)
 
 /-! ## CONST-1 -/

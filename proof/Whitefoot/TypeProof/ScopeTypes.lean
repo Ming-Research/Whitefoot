@@ -2132,9 +2132,52 @@ private theorem inputs (reads : Readings sc inv) (groups : Introductions sc inv)
 
 /-! ## Reading the original module reports -/
 
+private theorem RecordAt.header {dst : NameScope} (src : RecordAt sc dst) (fmt : SourceFormat sc.p) :
+    SourceRecord.genericHeader dst.d = true ∧
+      (dst.d.bindsTo.isSome = true → dst.d.kind = .binding) := by
+  obtain ⟨m, _, f, d, mem, rfl⟩ := src
+  unfold moduleDecls at mem
+  obtain ⟨file, _, atFile⟩ := List.mem_flatMap.mp mem
+  obtain ⟨decl, hd, e⟩ := List.mem_map.mp atFile
+  change (file, decl) = (f, d) at e
+  obtain ⟨hf, he⟩ := Prod.mk.inj e
+  subst file
+  subst decl
+  have shape := fmt.shape f d hd
+  simp only [SourceRecord.shape, Bool.and_eq_true] at shape
+  refine ⟨shape.1.1.1.1.1.1.1.1.1, ?_⟩
+  have binding := shape.1.1.1.1.2
+  change d.bindsTo.isSome = true → d.kind = .binding
+  intro has
+  rw [has] at binding
+  cases k : d.kind <;> rw [k] at binding <;> first | rfl | cases binding
+
+private theorem RecordAt.genericKinds {dst : NameScope} (src : RecordAt sc dst)
+    (fmt : SourceFormat sc.p) (kind : (dst.d.kind == .interface) = true) :
+    ∀ h ∈ dst.d.header.generics,
+      h.kind = "" ∨ h.kind = "const" ∨ h.kind = "fn" ∨ h.kind = "interface" := by
+  have ok := (src.header fmt).1
+  have eq : dst.d.kind = .interface := by
+    cases k : dst.d.kind <;> rw [k] at kind <;> first | rfl | cases kind
+  rw [SourceRecord.genericHeader, eq] at ok
+  intro h hh
+  have valid := List.all_eq_true.mp ok h hh
+  unfold SourceRecord.genericParam at valid
+  split at valid <;> first | contradiction | grind only
+
+private theorem RecordAt.noGenerics {dst : NameScope} (src : RecordAt sc dst)
+    (fmt : SourceFormat sc.p) (kind : dst.d.kind = .constDecl ∨ dst.d.bindsTo.isSome = true) :
+    dst.d.header.generics = [] := by
+  obtain ⟨ok, binding⟩ := src.header fmt
+  rcases kind with eq | has
+  · rw [SourceRecord.genericHeader, eq] at ok
+    exact List.isEmpty_iff.mp ok
+  · rw [SourceRecord.genericHeader, binding has] at ok
+    exact List.isEmpty_iff.mp ok
+
 private theorem constantRecord {dst : NameScope} {m n}
     (target : constantScope sc m n = some dst) (selected : dst.m ∈ sc.p.unitModules) :
-    RecordAt sc dst := by
+    RecordAt sc dst ∧ dst.d.kind = .constDecl := by
   unfold constantScope inventoryScope at target
   cases he : (Modules.inventory sc.p m).find? (fun (_, d) => d.name == n && d.kind == .constDecl) with
   | none => simp [he] at target
@@ -2144,7 +2187,12 @@ private theorem constantRecord {dst : NameScope} {m n}
       (List.mem_filter.mp (List.mem_of_find?_eq_some he)).1
     have eq : NameScope.of sc.pr sc.l3 sc.p m f d = dst := by simpa [he] using target
     subst dst
-    exact ⟨m, selected, f, d, mem, rfl⟩
+    have found := List.find?_some he
+    change (d.name == n && d.kind == .constDecl) = true at found
+    have kind := (Bool.and_eq_true_iff.mp found).2
+    refine ⟨⟨m, selected, f, d, mem, rfl⟩, ?_⟩
+    change d.kind = .constDecl
+    cases k : d.kind <;> rw [k] at kind <;> first | rfl | cases kind
 
 private theorem callRecord (targets : CallTargetsSelected sc.pr sc.l3 sc.p)
     (records : Records sc) {i m f d} (hc : (i, c) ∈ sc.d.writtenCalls)
@@ -2189,15 +2237,17 @@ theorem ofReports (ea : ExpandedArguments) (unique : LookupUnique) (lr : LookupB
   have reads := (known sc current).1
   have groups : Introductions sc inv := by
     intro g hg kind r dst get
-    obtain ⟨src, legal⟩ := records.groups g hg kind r dst get
+    have src := records.groups g hg kind r dst get
+    obtain ⟨_, _, _, iface⟩ := groupDecl get
+    have legal := src.genericKinds passed.source iface
     have other := (known dst src).1
     obtain ⟨nt, nc⟩ := groupLengths reads hg get legal other
     exact ⟨hg, kind, other, nt, nc⟩
   have localInputs : Inputs sc inv := by
     refine inputs reads groups ?_ ?_
     · intro s dst mem n name target
-      obtain ⟨selected, empty⟩ := records.constants s dst mem
-      exact ⟨(known dst (constantRecord target selected)).1, empty⟩
+      obtain ⟨src, kind⟩ := constantRecord target (records.constants s dst mem)
+      exact ⟨(known dst src).1, src.noGenerics passed.source (.inl kind)⟩
     · intro i c hc
       refine fromCall reads groups hc ?_ (fun _ _ _ get _ _ _ _ group _ src => memberScope res get group src)
       intro n file decl get
@@ -2211,7 +2261,9 @@ theorem ofReports (ea : ExpandedArguments) (unique : LookupUnique) (lr : LookupB
   by_cases eq : a.source = sc
   · rw [eq]
     exact ⟨(known sc current).2.1, (known sc current).2.2, Nat.le_refl _⟩
-  · obtain ⟨selected, empty⟩ := records.bindings a mem eq (src.resolve_left eq)
+  · have binding := src.resolve_left eq
+    have selected := records.bindings a mem eq binding
+    have empty := selected.noGenerics passed.source (.inr binding)
     obtain ⟨_, checked, names⟩ := known _ selected
     refine ⟨checked, names, ?_⟩
     unfold ncOf
@@ -2220,18 +2272,3 @@ theorem ofReports (ea : ExpandedArguments) (unique : LookupUnique) (lr : LookupB
 
 end Scope
 end Kernel.L3
-
-namespace Kernel
-
-/-- Piece 11.5. Concurrent pieces supply their statements. No type or
-placement conclusion is required of the source records. -/
-theorem scopeTypeSources_of (ea : ExpandedArguments) (unique : LookupUnique)
-    (lr : LookupByRoleOnly) (res : LookupExtendsResolve) (decides : PlacementDecides)
-    (consts : ConstArgumentSources) (inventory : InventorySources)
-    (reports : ModuleReportSources) (verdicts : ModuleVerdictSources) : ScopeTypeSources := by
-  intro pr l3 sel p u passed rows targets
-  exact fun _ hm _ _ hd records =>
-    L3.Scope.ofReports ea unique lr res decides consts inventory reports verdicts
-      passed rows targets hm hd records
-
-end Kernel

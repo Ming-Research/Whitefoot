@@ -112,13 +112,46 @@ private theorem signatures (program : ProgramInventory inv) (n : String) (sig : 
 
 end FixtureRows
 
-example : ExpandedArguments → LookupUnique → LookupByRoleOnly → LookupExtendsResolve →
-    PlacementDecides → ConstArgumentSources → InventorySources → ModuleReportSources →
-    ModuleVerdictSources → ScopeTypeSources := scopeTypeSources_of
-
 namespace MemberScope
 
 open Chapter6Testing
+
+-- Inspect supporting files too. An absent record has no declarations.
+def sourceRecords (p : Program) : Bool :=
+  p.records.all fun (f, r) => r.decls.all fun d =>
+    SourceRecord.paths f r d && SourceRecord.shape d
+
+private theorem recordMem {f : FileId} {r : RecordView} {xs : List (FileId × RecordView)}
+    (get : xs.lookup f = some r) : (f, r) ∈ xs := by
+  induction xs with
+  | nil => simp [List.lookup] at get
+  | cons pair xs ih =>
+    obtain ⟨k, v⟩ := pair
+    rw [List.lookup_cons] at get
+    by_cases eq : f = k
+    · subst k
+      simp at get
+      subst r
+      exact List.mem_cons_self
+    · have ne : (f == k) = false := by simp [eq]
+      rw [ne] at get
+      exact List.mem_cons_of_mem _ (ih get)
+
+theorem formatOf {p : Program} (empty : p.untyped.records = p.records)
+    (h : sourceRecords p = true) : SourceFormat p := by
+  have checked (f : FileId) (d : DeclView) (hd : d ∈ (p.view f).decls) :
+      SourceRecord.paths f (p.view f) d = true ∧ SourceRecord.shape d = true := by
+    unfold Program.view at hd ⊢
+    cases eq : p.records.lookup f with
+    | none =>
+      rw [eq] at hd
+      change d ∈ [] at hd
+      cases hd
+    | some r =>
+      rw [eq] at hd
+      have all := List.all_eq_true.mp h (f, r) (recordMem eq)
+      exact Bool.and_eq_true_iff.mp (List.all_eq_true.mp all d hd)
+  exact ⟨empty, fun f d hd => (checked f d hd).1, fun f d hd => (checked f d hd).2⟩
 
 -- FN-3. A type binder in an interface application supplies the parameter
 -- of its member result. Replacing it with a const binder is a kind error.
@@ -145,6 +178,10 @@ private def clean (p : Program) : Bool :=
   | _ => false
 
 private def scope (d : DeclView) := NameScope.of fixtureParams l3Fixture (program "U") bundleModule constructedFile d
+
+example : (program "U").untyped.records = (program "U").records := rfl
+#guard sourceRecords (program "U")
+#guard !SourceRecord.shape { iface with header := { generics := [{ name := "T", kind := "type" }] } }
 
 #guard
   let p := program "U"
@@ -174,11 +211,7 @@ example (selected : bundleModule ∈ (program "U").unitModules) :
     obtain rfl := List.mem_singleton.mp hg
     change some (DeclRef.decl bundleModule "I", scope iface) = some (r, dst) at get
     cases get
-    refine ⟨⟨bundleModule, selected, constructedFile, iface, List.mem_iff_getElem?.mpr ⟨0, rfl⟩, rfl⟩, ?_⟩
-    intro h hh
-    change h ∈ [({ name := "T" } : Generic)] at hh
-    obtain rfl := List.mem_singleton.mp hh
-    exact .inl rfl
+    exact ⟨bundleModule, selected, constructedFile, iface, List.mem_iff_getElem?.mpr ⟨0, rfl⟩, rfl⟩
   · intro s dst mem
     change (s, dst) ∈ [] at mem
     cases mem
