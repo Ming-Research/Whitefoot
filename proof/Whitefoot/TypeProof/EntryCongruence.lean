@@ -255,7 +255,7 @@ def inScope (es : List EntryDecl) (sc : NameScope) : NameScope :=
 variable (sc : NameScope)
 
 theorem scProgram : (inScope es sc).p = withEntries sc.p es := rfl
-private theorem scPr : (inScope es sc).pr = sc.pr := rfl
+theorem scPr : (inScope es sc).pr = sc.pr := rfl
 theorem scL3 : (inScope es sc).l3 = sc.l3 := rfl
 private theorem scModule : (inScope es sc).m = sc.m := rfl
 private theorem scFile : (inScope es sc).f = sc.f := rfl
