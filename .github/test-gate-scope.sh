@@ -398,7 +398,8 @@ def write(path, value):
 
 write(fixtures / "check-runs", [{"check_runs": [record]}])
 write(fixtures / "conflict", [{"check_runs": [record]}, {"check_runs": [record]}])
-for entry in [*adopted, {"workflow": "gate.yml", "run": 101, "attempt": 1}]:
+for entry in [*adopted, {"workflow": "gate.yml", "run": 101, "attempt": 1},
+              {"workflow": "gate.yml", "run": 103, "attempt": 1}]:
     workflow, run, attempt = entry.values()
     run_path = fixtures / "runs" / str(run)
     write(run_path / "attempts" / str(attempt), {
@@ -415,8 +416,16 @@ for entry in [*adopted, {"workflow": "gate.yml", "run": 101, "attempt": 1}]:
     write(listing, [{"artifacts": [*items, {"name": f"lot-check-{attempt}", "id": artifact, "expired": False}]}])
 PY
 second_tree=$other_tree
-decides 'a published batch with all adopted attempts' push refs/heads/main "$main_push" '[]'
-expect 'a published batch with all adopted attempts' false 'verified batch check https://github.com/org/repo/runs/17'
+only_adopted_gate_run() {
+    grep -qxF 'repos/org/repo/actions/runs/101/attempts/2' "$FAKE_GH_ARGV" ||
+        fail 'the reader did not query the gate attempt named in the record'
+    if grep -qE 'actions/(runs/103/|artifacts/1031/)' "$FAKE_GH_LOG"; then
+        fail 'the reader queried another successful gate run'
+    fi
+}
+decides 'two successful gate runs for one batch' push refs/heads/main "$main_push" '[]'
+expect 'two successful gate runs for one batch' false 'verified batch check https://github.com/org/repo/runs/17'
+only_adopted_gate_run
 for line in 'check_name=wf-agents check' app_id=14 filter=all --paginate --slurp 'name=lot-check-2'; do
     grep -qxF -- "$line" "$FAKE_GH_ARGV" || fail "batch record: the query lacks '$line'"
 done
@@ -425,21 +434,35 @@ if grep -q 'actions/artifacts/1011/zip' "$FAKE_GH_LOG"; then
 fi
 
 cp "$FAKE_LOT/check-runs" "$work/unique-record"
+jq '.[0].check_runs[0].output.text |= (fromjson | .runs[0] |= (.run = 103 | .attempt = 1) | tojson)' \
+    "$work/unique-record" > "$FAKE_LOT/check-runs"
+decides 'the record chooses the other successful gate run' push refs/heads/main "$main_push" '[]'
+expect 'the record chooses the other successful gate run' false 'verified batch check https://github.com/org/repo/runs/17'
+grep -qxF 'repos/org/repo/actions/runs/103/attempts/1' "$FAKE_GH_ARGV" || fail 'the reader did not query the new selection'
+
 cp "$FAKE_LOT/conflict" "$FAKE_LOT/check-runs"
 decides 'conflicting records across pages' push refs/heads/main "$main_push" '[]'
 expect 'conflicting records across pages' true 'without a verified batch check record'
 cp "$work/unique-record" "$FAKE_LOT/check-runs"
 attempt=$FAKE_LOT/runs/101/attempts/2
 cp "$attempt" "$work/success"
-for mutation in '.conclusion = "cancelled"' '.actor.login = "wrong[bot]"' '.path = ".github/workflows/other.yml"'; do
+jq '.conclusion = "cancelled"' "$work/success" > "$attempt"
+decides 'the adopted gate run was cancelled and another succeeded' push refs/heads/main "$main_push" '[]'
+expect 'the adopted gate run was cancelled and another succeeded' true 'without a verified batch check record'
+only_adopted_gate_run
+for mutation in '.actor.login = "wrong[bot]"' '.path = ".github/workflows/other.yml"'; do
     jq "$mutation" "$work/success" > "$attempt"
     decides "$mutation" push refs/heads/main "$main_push" '[]'
     expect "$mutation" true 'without a verified batch check record'
 done
 cp "$work/success" "$attempt"
 artifacts=$FAKE_LOT/runs/101/artifacts
-jq '.[0].artifacts |= map(if .name == "lot-check-2" then .id = 1011 else . end)' "$artifacts" > "$work/wrong-attempt"
 cp "$artifacts" "$work/both-attempts"
+jq '.[0].artifacts = []' "$work/both-attempts" > "$artifacts"
+decides 'only the other gate run has a receipt' push refs/heads/main "$main_push" '[]'
+expect 'only the other gate run has a receipt' true 'without a verified batch check record'
+only_adopted_gate_run
+jq '.[0].artifacts |= map(if .name == "lot-check-2" then .id = 1011 else . end)' "$work/both-attempts" > "$work/wrong-attempt"
 mv "$work/wrong-attempt" "$artifacts"
 decides 'artifact named for attempt two contains attempt one metadata' push refs/heads/main "$main_push" '[]'
 expect 'artifact named for attempt two contains attempt one metadata' true 'without a verified batch check record'
@@ -448,5 +471,42 @@ jq '.[0].artifacts |= map(select(.name == "lot-check-1"))' "$artifacts" > "$work
 mv "$work/only-first" "$artifacts"
 decides 'only the earlier attempt has an artifact' push refs/heads/main "$main_push" '[]'
 expect 'only the earlier attempt has an artifact' true 'without a verified batch check record'
+
+# The periodic main workflow dispatches these scope checks through reusable
+# calls. The live full check does not exercise this caller's own wiring.
+python3 -B - "$here/.." <<'PY'
+from pathlib import Path
+import re
+import sys
+import tomllib
+
+root = Path(sys.argv[1])
+with (root / "wf-agents.toml").open("rb") as declaration:
+    workflow, = tomllib.load(declaration)["ci"]["nightly"]["workflows"]
+text = (root / ".github" / "workflows" / workflow).read_text()
+calls = ["io-hosts.yml", "sanitizers.yml"]
+if workflow == "nightly.yml":
+    calls.append("gate.yml")
+
+def check(text):
+    found = re.findall(r"^    uses: \./\.github/workflows/(\S+)$", text, re.M)
+    if sorted(found) != sorted(calls):
+        raise ValueError(f"{workflow} calls {found}, expected {calls}")
+    permissions = re.search(r"^permissions:\n((?:  [^\n]+\n)+)", text, re.M)
+    if permissions is None or "  checks: read" not in permissions[1].splitlines():
+        raise ValueError(f"{workflow} requires checks: read for its called workflows")
+
+check(text)
+for line, reason in [(f"    uses: ./.github/workflows/{name}\n", "calls") for name in calls] + [
+    ("  checks: read\n", "requires checks: read"),
+]:
+    try:
+        check(text.replace(line, "", 1))
+    except ValueError as error:
+        if reason not in str(error):
+            raise
+    else:
+        raise SystemExit(f"{workflow}: wiring check accepted removal of {line.strip()}")
+PY
 
 echo "gate-scope: every event decided as expected"

@@ -465,6 +465,11 @@ self_test() {
         expect pass 'one new log entry' 'two landings with a batch manifest' '' "$base"
     WHITEFOOT_LOT_MANIFEST=$batch \
         expect pass 'is new and complete' 'readiness of both landings with a batch manifest' --require-approval "$base"
+    receipt=$(WHITEFOOT_LOT_MANIFEST=$batch GITHUB_RUN_ID=42 python3 -B "$HERE/lot_manifest.py" receipt gate.yml)
+    digest=$(printf '%s\n' "$batch" | jq -r .sha256)
+    printf '%s\n' "$receipt" | jq -e --arg commit "$tail" --arg digest "$digest" \
+        '. == {commit:$commit, sha256:$digest, workflow:"gate.yml", run:42}' > /dev/null ||
+        fail 'batch receipt does not identify the checked landing and workflow run'
     WHITEFOOT_LOT_MANIFEST=$(printf '%s' "$batch" | jq -c '.sha256 = "wrong"') \
         expect reject 'SHA-256 does not match' 'a batch with an incorrect digest' '' "$base"
     WHITEFOOT_LOT_MANIFEST=$(batch_input "$(git rev-parse main)" "$tail") \
