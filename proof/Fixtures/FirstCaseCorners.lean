@@ -736,8 +736,20 @@ private def echoLines : List String := ["fn echo(value: u8) -> result: u8 pure {
       "  let result = probe(input: 7_u8);",
       "  return std::process::exit_status(code: result);",
       "}"])
-    checkScopeTrace label 7 (cursor :: result :: places) (steps ++ [write result, read result])
-      (runText s (releasing []))
+    let expected := steps ++ [write result, read result]
+    let places := cursor :: result :: places
+    let endCursor := .scopeEnd [cursor.root]
+    match codeFor s (releasing []) with
+    | none => [s!"{label}: the text derives no tree"]
+    | some code =>
+      checkScopeTrace label 7 places expected (some (Kernel.run code {} 80)) ++
+      match (picked code {} 80 (Machine.start code)).find? (fun m =>
+          m.trace.any (fun e => e.kind == endCursor)) with
+      | none => [s!"{label}: the inner scope did not end"]
+      | some m =>
+        let suffix := (expected.dropWhile (· != endCursor)).drop 1
+        checkScopeTrace s!"{label} after clearing the trace" 7 places suffix
+          (some (Kernel.runFrom code {} 80 { m with trace := #[] }))
   check "whole-statement start" [
     "  if status == 7_u8 {",
     "    let cursor = &input;",
