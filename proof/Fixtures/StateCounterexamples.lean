@@ -5336,6 +5336,26 @@ def later := h.withSummaries seed back a first
   values first ["p"] == [some 1, some 2] && values first ["viaP"] == [none, none] &&
     values later ["p"] == [none, none] && values later ["viaP"] == [some 0, some 1]
 
+-- Another slice through the outer header has three possible parent
+-- paths. Each arrival must choose just the one the outer header took.
+def again := cut "again" (childOf (h.summaryName "r"))
+def innerSeed := hdr.applyAll [again, .write "r" [] (.value "again") "inner r"]
+def inner : HeaderInfo :=
+  { name := "I", summaries := [("r", innerSeed.targetsOf innerSeed.nodes.length "again")] }
+def innerInput (w : SValuation) :=
+  inner.withSummaries innerSeed innerSeed a (w.supply [("again", some held), ("again len", some (o 1))])
+#guard again.formedIn hdr && inner.formedIn innerSeed [] &&
+  summaryHolds innerSeed inner (innerInput first) a && summaryHolds innerSeed inner (innerInput later) a
+#guard
+  let st := headerBases innerSeed inner
+  let ts := inner.targets innerSeed st "r" (innerSeed.targetsOf innerSeed.nodes.length "again")
+  let slots := (ts.flatMap fun t => t.capture.positions).eraseDups
+  let used := fun w => slots.filter fun x => ((innerInput w).own x).isSome
+  slots.length == 6 && (used first).length == 2 && (used later).length == 2 && used first != used later
+
+-- A value with no reference path cannot serve as the parent.
+#guard !({ h with summaries := [("r", [RangeChoice.target "xs" (childOf "i1")])] }).formedIn seed []
+
 end SlicePositions
 
 /-! ## Page and segment indices supplied on a back edge -/
