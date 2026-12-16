@@ -188,7 +188,9 @@ HeapProjection L3 open
 SummaryFixedPoint L3 open
 InterfaceConstantsTyped L3 open
 ConstReadback L3 proved constReadback
-ConstArgumentSources L3 open
+ConstArgumentSources L3 proved constArgumentSources
+# #1379 supplies the declaration facts for #1342 from accepted modules.
+ConstApplicationSources L3 open
 InventorySources L3 open
 TypedViewSources L3 open
 WrittenEdges L3 open
@@ -222,6 +224,8 @@ TypedViewsEntryFree L3 proved typedViewsEntryFree
 # moduleVerdictSources_of_parts combines InventorySources with 4b, 4c and 4d.
 # #1327, piece 11's part 4b.
 ModuleReportSources L3 proved moduleReportSources
+# #1328 TypeProof/ModuleResolution.lean proves moduleResolutionSources_of_inventory
+# from InventoryConditionsGiveOnce.
 ModuleResolutionSources L3 open
 # #1329 TypeProof/ModuleFields.lean proves moduleFieldSources_of
 # from ExpandedArguments and LookupByRoleOnly.
@@ -247,10 +251,17 @@ RootWalksDecide L3 open
 # Part 14.4 (#1265), TypeProof/InstanceChecks.lean. entryChecksExact_of_parts
 # joins parts 2 to 9 with ViewSources. successfulEntryConsts uses the
 # local literal propagation steps at a successful entry.
+# Part 2 (#1342), TypeProof/EntryConsts.lean proves entryConstChecksAt
+# for one program's declaration facts and written evaluation, including
+# pending signatures. Part 9 (#1341) applies entryConstChecks_of with
+# ConstApplicationSources (#1379), ModuleVerdictSources,
+# InventoryConditionsGiveOnce and written evaluation.
 EntryConstChecks L3 open
 EntryFunctionChecks L3 open
-FullArgumentsRead L3 open
-EntryRequestsEnumerated L3 open
+FullArgumentsRead L3 proved fullArgumentsRead
+EntryRequestsEnumerated L3 proved entryRequestsEnumerated
+# #1346 TypeProof/EntryRows.lean proves entryRowsRecovered_of_viewSources
+# with ViewSources as a premise.
 EntryRowsRecovered L3 open
 # Part 14.4.7 (#1347), TypeProof/ErasedRequests.lean proves
 # erasedRequestsCovered_of from ModuleVerdictSources.
@@ -326,17 +337,28 @@ RowLastBinding L4 open
 RowInvalidationSound L4 open
 
 # Block D, part 5c: what a target identity stands for in a frame. #1140 (part
-# 5c1) states it in OwnProofs/Interface.lean, and four items after it prove it.
+# 5c1) states it in OwnProofs/Interface.lean. #1236 (5c4a) supplies the
+# shared selection conditions and the statements for 5c4b through 5c4e.
 # Part 5c2, OwnProofs/TargetIdentities.lean
 TargetIdentitiesOwn L4 proved targetIdentitiesOwn
 EdgeKeepsSharing L4 proved edgeKeepsSharing
 StartShares L4 proved startShares
 # Part 5c3, OwnProofs/SuffixOverlap.lean
 SuffixJudgmentSound L4 proved suffixJudgmentSound
-# Part 5c4, OwnProofs/RowShares.lean
-SharedTargetsApart L4 open
+SuffixJudgmentAtAccess L4 proved suffixJudgmentAtAccess
+# Part 5c4b, OwnProofs/RowComparison.lean
+RowComparisonSound L4 proved rowComparisonSound
+SharedTargetsApart L4 proved sharedTargetsApart
+# Part 5c4c, OwnProofs/RowPrefixes.lean
+RowPrefixCorrespondence L4 open
+# Part 5c4d, OwnProofs/RowEdit.lean
+RowBindingShares L4 open
+RowEditShares L4 open
+# Part 5c4e, OwnProofs/RowShares.lean
+RowSharingInduction L4 open
 RowKeepsSharing L4 open
 RowCoversApart L4 open
+RowCallApart L4 open
 # Part 5c5, OwnProofs/StepShares.lean
 OwedStepShares L4 open
 GotoStepShares L4 open

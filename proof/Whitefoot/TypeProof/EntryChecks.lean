@@ -40,14 +40,9 @@ theorem resolveFnEq (pr : Params) (m : ModId) (f : FileId) (q : Modules.Path) :
     Modules.resolveFn pr (withEntries p es) m f q = Modules.resolveFn pr p m f q := by
   simp only [Modules.resolveFn, pathEq]
 
-theorem fnActualEq (pr : Params) (m : ModId) (f : FileId) (i : Inst) :
-    Modules.fnActual pr (withEntries p es) m f i = Modules.fnActual pr p m f i := by
-  funext a
-  cases a <;> simp only [Modules.fnActual, resolveFnEq]
-
 theorem callsOfEq (pr : Params) (i : Inst) :
     Modules.callsOf pr (withEntries p es) i = Modules.callsOf pr p i := by
-  simp only [Modules.callsOf, definitionOfEq, resolveFnEq, fnActualEq]
+  simp only [Modules.callsOf, definitionOfEq, resolveFnEq]
 
 theorem succsOfEq (pr : Params) (i : Inst) :
     Modules.succsOf pr (withEntries p es) i = Modules.succsOf pr p i := by
@@ -156,7 +151,7 @@ theorem constStepsEq (pt : Point) (start : Nat) (items : List TyW) :
     | run => rfl
     | const c => cases rest <;> rfl
     | name q k =>
-      simp only [groupTargetEq, introductionOfEq, forwardedEq, scopeOfEq]
+      simp only [constItemSteps, groupTargetEq, introductionOfEq, forwardedEq, scopeOfEq]
       cases groupTarget sc pt default q with
       | none => rfl
       | some t =>
@@ -217,15 +212,14 @@ theorem applicationSlotsEq (pt : Point) (parent : Modules.Site) (root head : Nat
     (items : List TyW) :
     applicationSlots (inScope es sc) pt parent root head ps items =
       (applicationSlots sc pt parent root head ps items).map (slotIn es) := by
-  simp only [applicationSlots, constStepsEq, indexedMap, List.filterMap_map, List.map_filterMap,
-    scDecl, scProgram, countEq]
+  simp only [applicationSlots, constStepsEq, indexedMap, List.filterMap_map, List.map_filterMap]
   apply congrArg (fun f => (Modules.indexed (constSteps sc pt (head + 1) items)).filterMap f)
   funext x
   obtain ⟨j, s⟩ := x
   cases s with
   | direct tok c => rfl
   | binding tok src k =>
-    simp only [Function.comp_apply, stepIn, bindingConstEq]
+    simp only [Function.comp_apply, stepIn, stepSlot, scDecl, scProgram, countEq, bindingConstEq]
     cases bindingConst (declCount sc.p) src k with
     | none => rfl
     | some y =>
@@ -240,11 +234,11 @@ theorem slotsInEq (pt : Point) (site : Modules.Site) (root head : Nat) (w : TyW)
   | cons tok rest ih =>
     cases tok with
     | name q k =>
-      simp only [slotsIn, List.map_append, ih, groupTargetEq, nominalParamsEq, applicationSlotsEq]
+      simp only [slotsIn, slotsAt, List.map_append, ih, groupTargetEq, nominalParamsEq, applicationSlotsEq]
       congr 1
       split <;> (try split) <;> (try split) <;> rfl
     | fnArg q k =>
-      simp only [slotsIn, List.map_append, ih, functionParamsEq, applicationSlotsEq]
+      simp only [slotsIn, slotsAt, List.map_append, ih, functionParamsEq, applicationSlotsEq]
       congr 1
       split <;> (try split) <;> rfl
     | prim _ => simp only [slotsIn, List.map_append, ih] <;> rfl

@@ -288,6 +288,7 @@ import Whitefoot.OwnProofs.RowNext
 import Whitefoot.OwnProofs.RowCreate
 import Whitefoot.OwnProofs.Joins
 import Whitefoot.OwnProofs.TargetIdentities
+import Whitefoot.OwnProofs.RowComparison
 import Whitefoot.OwnProofs.Exits
 import Whitefoot.OwnProofs.Calls
 import Whitefoot.OwnProofs.Cover
@@ -382,10 +383,13 @@ import Whitefoot.TypeProof.Storage
 import Whitefoot.Chapter6Statements
 import Whitefoot.TypeProof.SelectedCalls
 import Whitefoot.TypeProof.ConstArgs
+import Whitefoot.TypeProof.ConstSources
 import Whitefoot.TypeProof.Interface
 import Whitefoot.TypeProof.Closure
 import Whitefoot.TypeProof.ClosureWalk
 import Whitefoot.TypeProof.InstanceChecks
+import Whitefoot.TypeProof.FullArguments
+import Whitefoot.TypeProof.EntryRows
 import Whitefoot.TypeProof.ErasedRequests
 import Whitefoot.TypeProof.Subscripts
 import Whitefoot.TypeProof.Segments
@@ -394,6 +398,8 @@ import Whitefoot.TypeProof.TypingState
 import Whitefoot.TypeProof.EntryCongruence
 import Whitefoot.TypeProof.EntryViews
 import Whitefoot.TypeProof.EntryChecks
+import Whitefoot.TypeProof.EntryRequests
+import Whitefoot.TypeProof.EntryRequestTransport
 import Whitefoot.TypeProof.Cells
 import Whitefoot.TypeProof.Instances
 import Whitefoot.TypeProof.WrittenCycles
@@ -404,12 +410,15 @@ import Whitefoot.TypeProof.ModuleVerdicts
 import Whitefoot.TypeProof.ReportModules
 import Whitefoot.TypeProof.ReportStages
 import Whitefoot.TypeProof.ModuleReports
+import Whitefoot.TypeProof.InitializerValues
+import Whitefoot.TypeProof.ModuleResolution
 import Whitefoot.TypeProof.ModuleFields
 import Whitefoot.TypeProof.Finite
 import Whitefoot.TypeProof.Subst
 import Whitefoot.TypeProof.PartTypes
 import Whitefoot.TypeProof.InstanceFiniteness
 import Whitefoot.TypeProof.PartsWalk
+import Whitefoot.TypeProof.EntryConsts
 
 /-!
 The model of the redesigned specification in `spec/next/`, one part per

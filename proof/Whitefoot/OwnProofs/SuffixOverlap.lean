@@ -15,55 +15,36 @@ variable {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {st 
 
 /-! ## Bounded steps from the target -/
 
-private theorem formation_ok {a : StepR Ty} (h : formationStep tc val st sel a = some x)
-    (hs : sel.stepShaped tc st a = true) :
+theorem formation_ok {a : StepR Ty} (h : formationStep tc val st sel a = some x) :
     ovStep tc val st (some sel) a = some x ∧ OkO tc val st (some sel) a := by
-  constructor
-  · rw [ov_step_some]
-    cases sel <;> cases a <;> simp only [formationStep] at h <;>
-      first | exact h | (split at h <;> first | exact h | contradiction)
-  constructor
-  · cases a with
-    | index u i =>
-      cases sel with
-      | one q =>
-        simp only [formationStep] at h
-        split at h
-        · rename_i hb
-          cases hl : wordAt st q Layout.len with
-          | none => simp [Sel.len?, hl] at hb
-          | some n => exact ⟨n, hl, by simpa [Sel.len?, hl] using hb⟩
-        · contradiction
-      | elems b es =>
-        change es[val i]?.map Sel.one = some x at h
-        obtain ⟨p, hp, _⟩ := Option.map_eq_some_iff.mp h
-        exact ⟨es.length, rfl, (List.getElem?_eq_some_iff.mp hp).1⟩
-    | range u lo hi =>
-      have hb : (sel.len? st).any (fun n => decide (val hi ≤ n)) = true := by
-        cases sel <;> simp only [formationStep] at h <;> split at h <;> first | assumption | contradiction
-      cases hl : sel.len? st with
-      | none => simp [hl] at hb
-      | some n =>
-        refine ⟨n, ?_, by simpa [hl] using hb⟩
-        cases sel <;> exact hl
-    | segment u i =>
-      intro q hq
-      cases hq
-      cases hg : st.get? q with
-      | none => simp [Sel.stepShaped, hg] at hs
-      | some held =>
-        cases held with
-        | owned v => exact ⟨v, rfl, by simpa [Sel.stepShaped, hg] using hs⟩
-        | _ => simp [Sel.stepShaped, hg] at hs
-    | _ => trivial
-  · intro hl q hq n hh c hd
-    cases hq
+  unfold formationStep at h
+  split at h
+  · rename_i ok
+    obtain ⟨hb, hs⟩ := Bool.and_eq_true_iff.mp ok
+    refine ⟨by rw [ov_step_some]; exact h, ?_, ov_step_capacity (o := some sel) hs⟩
+    have len : ovLen st (some sel) = sel.len? st := by cases sel <;> rfl
     cases a with
-    | index u _ | range u _ _ | page u _ | part u _ => exact ov_lenShaped (t := u) hs hd
-    | _ => cases hl
+    | index t i =>
+      rw [len]
+      cases hl : sel.len? st with
+      | none => simp [Sel.stepBound, hl] at hb
+      | some n => exact ⟨n, rfl, by simpa [Sel.stepBound, hl] using hb⟩
+    | range t lo hi =>
+      rw [len]
+      cases hl : sel.len? st with
+      | none => simp [Sel.stepBound, hl] at hb
+      | some n => exact ⟨n, rfl, by simpa [Sel.stepBound, hl] using hb⟩
+    | segment t i =>
+      refine ⟨?_, fun q hq => by cases hq; exact hs⟩
+      rw [len]
+      cases hl : sel.len? st with
+      | none => simp [Sel.stepBound, hl] at hb
+      | some n => exact ⟨n, rfl, by simpa [Sel.stepBound, hl] using hb⟩
+    | _ => trivial
+  · contradiction
 
 omit [DecidableEq Ty] in
-private theorem formation_none (tc : TypeCells Ty) (val : Valuation) (st : Store) (ss : List (StepR Ty)) :
+theorem ov_formation_none (tc : TypeCells Ty) (val : Valuation) (st : Store) (ss : List (StepR Ty)) :
     ss.foldl (fun o a => o.bind fun z => formationStep tc val st z a) (none : Option Sel) = none := by
   induction ss with
   | nil => rfl
@@ -81,11 +62,11 @@ theorem ov_stepsFrom (h : stepsFrom tc val st sel s = some x) (hs : shapedFrom t
     simp only [List.foldl_cons, Option.bind_some] at h
     cases he : formationStep tc val st sel a with
     | none =>
-      rw [he, formation_none] at h
+      rw [he, ov_formation_none] at h
       cases h
     | some z =>
       rw [he] at h hs
-      obtain ⟨eq, ok⟩ := formation_ok he hs.1
+      obtain ⟨eq, ok⟩ := formation_ok he
       obtain ⟨eqs, oks⟩ := ih h hs.2
       rw [List.foldl_cons, eq, OkFrom, eq]
       exact ⟨eqs, ok, oks⟩
@@ -98,7 +79,7 @@ def Sel.pathDepth : Sel → Nat
   | .one p => p.path.length
   | .elems b _ => b.path.length + 2
 
-private theorem place_depth {p : Place} (hs : SibsO (some sel)) (hp : p ∈ sel.places) :
+theorem ov_place_depth {p : Place} (hs : SibsO (some sel)) (hp : p ∈ sel.places) :
     p.path.length = sel.pathDepth := by
   cases sel with
   | one q =>
@@ -140,7 +121,7 @@ private theorem depth_one {q : Place} {a : StepR Ty} (ha : a ≠ .deref)
       simp [Sel.base?, Sel.pathDepth, StepR.selectsElems, StepR.isSlot, Place.below]
 
 omit [DecidableEq Ty] in
-private theorem ov_none (tc : TypeCells Ty) (val : Valuation) (st : Store) (ss : List (StepR Ty)) :
+theorem ov_none (tc : TypeCells Ty) (val : Valuation) (st : Store) (ss : List (StepR Ty)) :
     ss.foldl (ovStep tc val st) none = none := by
   induction ss with
   | nil => rfl
@@ -188,7 +169,7 @@ theorem ov_suffixDepth (hwf : rangesWellFormed st = true) (hs : SibsO (some sel)
         | index u i =>
           rw [ov_sel_elems_index] at hstep
           obtain ⟨p, hp, rfl⟩ := Option.map_eq_some_iff.mp hstep
-          have len := place_depth (p := p) hs (ov_mem_of_get es _ _ hp)
+          have len := ov_place_depth (p := p) hs (ov_mem_of_get es _ _ hp)
           change x.pathDepth = p.path.length + m at hl
           rw [len] at hl
           exact ⟨m, hm, hl⟩
@@ -208,7 +189,7 @@ theorem ov_suffix_preserves (cmp : Nat → Nat → Bool) (s t : List (StepR Ty))
   simp [suffixMayReach, hc, hh]
 
 omit [DecidableEq Ty] in
-private theorem cut_prefix (t : List (StepR Ty)) (n : Nat) : takeLevels t n <+: t := by
+theorem ov_cut_prefix (t : List (StepR Ty)) (n : Nat) : takeLevels t n <+: t := by
   unfold takeLevels
   cases (List.range (t.length + 1)).reverse.find? (fun k => decide (levelsOf (t.take k) ≤ n)) with
   | none => exact ⟨t, rfl⟩
@@ -232,7 +213,8 @@ theorem ov_judgeSteps_append {base : RPlace Ty} {same : Bool}
 
 /-- A negative prefix answer either separates the two full walks or
 excludes the requested comparison of their actual depths. -/
-theorem ov_prefixWalkFrom (cells : LawfulCells tc) (hf : ∀ q, pr q = true → q.holds tc val st act = true)
+theorem ov_prefixWalkFrom {entry : Store} (cells : LawfulCells tc)
+    (hf : ∀ q, pr q = true → q.holds tc val entry act = true)
     (hwf : rangesWellFormed st = true) {base : RPlace Ty}
     (hs : SibsO (some sel)) (hn : base.elemsDistinct tc = true → NodupO (some sel))
     (ex : s.foldl (ovStep tc val st) (some sel) = some x) (ox : OkFrom tc val st (some sel) s)
@@ -243,14 +225,14 @@ theorem ov_prefixWalkFrom (cells : LawfulCells tc) (hf : ∀ q, pr q = true → 
     ApartBaseO (some x) (some y) ∨
       SibsO (some x) ∧ SibsO (some y) ∧ cmp x.pathDepth y.pathDepth = false := by
   by_cases hj : judgeSteps tc pr base s (takeLevels t (levelsOf s)) true = .disjoint
-  · obtain ⟨rest, he⟩ := cut_prefix t (levelsOf s)
+  · obtain ⟨rest, he⟩ := ov_cut_prefix t (levelsOf s)
     have full := ov_judgeSteps_append hj rest
     rw [he] at full
     have apart := ov_walkFrom cells hf hwf full hs hn ox oy
     rw [ex, ey] at apart
     exact .inl apart
   rw [bne_iff_ne.mpr hj, Bool.and_true] at h
-  simp only [suffixMayReach, Bool.or_eq_false_iff] at h
+  simp only [suffixMayReach, depthAt, Bool.or_eq_false_iff] at h
   obtain ⟨⟨⟨⟨_, ds⟩, dt⟩, one⟩, elems⟩ := h
   obtain ⟨sx, m, hm, lx⟩ := ov_suffixDepth hwf hs (by simpa using ds) ex
   obtain ⟨sy, n, hn', ly⟩ := ov_suffixDepth hwf hs (by simpa using dt) ey
@@ -266,19 +248,19 @@ theorem ov_prefixWalkFrom (cells : LawfulCells tc) (hf : ∀ q, pr q = true → 
     rw [hm, hn'] at elems
     exact elems
 
-private theorem no_cover {p q : Place} (h : q.path.length < p.path.length) : p.covers q = false := by
+theorem ov_no_cover {p q : Place} (h : q.path.length < p.path.length) : p.covers q = false := by
   cases he : p.covers q with
   | false => rfl
   | true => exact absurd (ov_covers_iff.mp he).2.length_le (Nat.not_le.mpr h)
 
-private theorem base_of_depth (sx : SibsO (some x)) (h : y.pathDepth ≤ x.pathDepth)
+theorem ov_base_of_depth (sx : SibsO (some x)) (h : y.pathDepth ≤ x.pathDepth)
     {w : Place} (hw : w ∈ x.places) : ∀ b ∈ y.base?, w.covers b = false := by
   intro b hb
-  apply no_cover
-  rw [place_depth sx hw]
+  apply ov_no_cover
+  rw [ov_place_depth sx hw]
   exact Nat.lt_of_lt_of_le (base_depth hb) h
 
-private theorem base_of_apart (ha : ApartBaseO (some x) (some y))
+theorem ov_base_of_apart (ha : ApartBaseO (some x) (some y))
     {w : Place} (hw : w ∈ x.places) : ∀ b ∈ y.base?, w.covers b = false := by
   intro b hb
   cases y with
@@ -288,7 +270,7 @@ private theorem base_of_apart (ha : ApartBaseO (some x) (some y))
     cases eq
     exact ha.2 w hw b es rfl
 
-private theorem no_prefix_of_apart {p q : Place} (h : p.overlaps q = false) :
+theorem ov_no_prefix_of_apart {p q : Place} (h : p.overlaps q = false) :
     machineRel.properPrefix p q = false ∧ p.covers q = false := by
   have hc : p.covers q = false := (Bool.or_eq_false_iff.mp h).1
   refine ⟨?_, hc⟩
@@ -301,8 +283,8 @@ private theorem no_prefix_of_apart {p q : Place} (h : p.overlaps q = false) :
 
 /-- The overlap and both REF-2 prefix comparisons of two covers of one
 identity protect the selected places and the base of a captured range. -/
-theorem suffixJudgmentSound : SuffixJudgmentSound := by
-  intro Ty _ tc pr val st act sel x y a b id s t cells hwf hf start hs ht hx hy
+theorem suffixJudgmentAtAccess : SuffixJudgmentAtAccess := by
+  intro Ty _ tc pr val entry st act sel x y a b id s t cells hwf hf start hs ht hx hy
   have init : SibsO (some sel) ∧ NodupO (some sel) := by
     cases sel with
     | one => exact ⟨trivial, trivial⟩
@@ -315,26 +297,31 @@ theorem suffixJudgmentSound : SuffixJudgmentSound := by
   · intro h w hw
     simp only [mayProperPrefix, beq_self_eq_true, ↓reduceIte] at h
     rcases pref (fun m n => decide (m < n)) (by intros; simp) h with ha | ⟨sx, sy, le⟩
-    · exact ⟨fun q hq => (no_prefix_of_apart (ha.1 w hw q hq)).1, base_of_apart ha hw⟩
+    · exact ⟨fun q hq => (ov_no_prefix_of_apart (ha.1 w hw q hq)).1, ov_base_of_apart ha hw⟩
     · have ge : y.pathDepth ≤ x.pathDepth := by simpa using le
-      refine ⟨?_, base_of_depth sx ge hw⟩
+      refine ⟨?_, ov_base_of_depth sx ge hw⟩
       intro q hq
-      have hle : q.path.length ≤ w.path.length := by rw [place_depth sx hw, place_depth sy hq]; exact ge
+      have hle : q.path.length ≤ w.path.length := by rw [ov_place_depth sx hw, ov_place_depth sy hq]; exact ge
       simp [machineRel, Nat.not_lt.mpr hle]
   · intro h w hw
     simp only [mayPrefixOrSelf, beq_self_eq_true, ↓reduceIte] at h
     rcases pref (fun m n => decide (m ≤ n)) (by intros; simp) h with ha | ⟨sx, sy, lt⟩
-    · exact ⟨fun q hq => (no_prefix_of_apart (ha.1 w hw q hq)).2, base_of_apart ha hw⟩
+    · exact ⟨fun q hq => (ov_no_prefix_of_apart (ha.1 w hw q hq)).2, ov_base_of_apart ha hw⟩
     · have gt : y.pathDepth < x.pathDepth := by simpa using lt
-      refine ⟨?_, base_of_depth sx (Nat.le_of_lt gt) hw⟩
+      refine ⟨?_, ov_base_of_depth sx (Nat.le_of_lt gt) hw⟩
       intro q hq
-      apply no_cover
-      rw [place_depth sx hw, place_depth sy hq]
+      apply ov_no_cover
+      rw [ov_place_depth sx hw, ov_place_depth sy hq]
       exact gt
   · intro h w hw
     have hj : judgeSteps tc pr a s t true = .disjoint := by simpa [overlapsLoc, judgeLoc] using h
     have ha := ov_walkFrom cells hf hwf hj init.1 (fun _ => init.2) ox oy
     rw [ex, ey] at ha
-    exact ⟨ha.1 w hw, base_of_apart ha hw⟩
+    exact ⟨ha.1 w hw, ov_base_of_apart ha hw⟩
+
+/-- The original statement compares in the answering store itself. -/
+theorem suffixJudgmentSound : SuffixJudgmentSound := by
+  intro Ty _ tc pr val st
+  exact suffixJudgmentAtAccess Ty tc pr val st st
 
 end Kernel

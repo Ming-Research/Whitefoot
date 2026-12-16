@@ -167,6 +167,34 @@ private def underflow := condRej "CONST-1" 4 (cat 70 78) ["k - 1", "-1", "u64"]
 #guard constQuestions fieldsScope [.op "/" (.lit 1) (.lit 0), .lit 1] ==
   [condRej "CONST-1" 4 (cat 50 58) ["m - k"], condRej "CONST-1" 4 (cat 60 68) ["k - m"]]
 
+-- Interleaved type binders and the introduction's member functions
+-- contribute no const positions, even when the caller has other binders.
+private def mixedGroup : Generic :=
+  { name := "Pair", kind := "interface", binders := ["T", "m", "U", "k"] }
+
+example (sc : NameScope) (gi : Nat) (ρ : List CArg) :
+    (constants (forwards sc gi mixedGroup)).map (CArg.subst ρ) =
+      [CArg.subst ρ (.param (constParamIndex sc.d "m")),
+       CArg.subst ρ (.param (constParamIndex sc.d "k"))] :=
+  congrArg (List.map (CArg.subst ρ)) (Kernel.L3.constants_forwards sc gi mixedGroup rfl)
+
+-- Part 9 can apply the statement proved by #1379 directly.
+example (sources : ConstApplicationSources) (verdicts : ModuleVerdictSources)
+    (once : InventoryConditionsGiveOnce) (written : ∀ e : EntryCase, WrittenValues e.pr e.l3 e.p) :
+    EntryConstChecks :=
+  entryConstChecks_of sources verdicts once written
+
+-- A call can reach a signature without a body. Only this entry's
+-- program supplies declaration and evaluation evidence for that last call.
+example (verdicts : ModuleVerdictSources)
+    (once : InventoryConditionsGiveOnce) (e : EntryCase) (written : WrittenValues e.pr e.l3 e.p)
+    (applications : ConstApplications e.pr e.l3 e.p)
+    (i : Kernel.L3.Instance) (reach : e.reaches i) (sc : NameScope)
+    (pending : definitionOf e.p i.fn = none)
+    (signature : boundaryScope e.pr e.l3 e.p i.fn = some sc) :
+    CheckedConsts sc (constants i.args) :=
+  (entryConstChecksAt verdicts once e applications written i reach).1 sc (.inr ⟨pending, signature⟩)
+
 -- Two invocations at one site with different callbacks. The callbacks
 -- have identical signatures and neither is invoked by g.
 private def atOneSite (extra : List ItemView) (body : List StmtW) : Program :=
@@ -178,10 +206,45 @@ private def atOneSite (extra : List ItemView) (body : List StmtW) : Program :=
 private def sameSite := atOneSite [] []
 
 private def callbackKey (name : String) : Inst :=
-  ⟨g, [], [⟨.decl bundleModule name, []⟩]⟩
+  ⟨g, [], [⟨.decl bundleModule name, [], []⟩]⟩
 
 private def callback (name : String) : Kernel.L3.Instance :=
   ⟨g, [.function (.decl bundleModule name) []]⟩
+
+-- A callback keeps its own actuals during substitution, even when the
+-- key forgets the function inside its nominal argument.
+private def wrapped (name : String) : Kernel.L3.Instance :=
+  ⟨g, [.function (.decl bundleModule "inner")
+    [.nominal (.program bundleModule "Tag") [.function (.decl bundleModule name) []]]]⟩
+
+example : (wrapped "a").erase = (wrapped "b").erase := rfl
+
+example (name : String) :
+    substitute (wrapped name).args (.fnParam 0) =
+      some (.function (.decl bundleModule "inner")
+        [.nominal (.program bundleModule "Tag") [.function (.decl bundleModule name) []]]) := rfl
+
+-- Two distinct call sites contribute one child, which is itself the
+-- recorded parent of the callback it invokes.
+private def repeated : Program :=
+  constructed [unitGeneric "a" [] 100,
+    unitGeneric "g" [{ name := "work", kind := "fn", fnSig := some unitSig }] 200
+      [callStmt "work" [] 205],
+    mainWith [callStmt "g" [[.fnArg (here "a") 0]] 800,
+              callStmt "g" [[.fnArg (here "a") 0]] 820]]
+
+#guard cleanModules repeated
+#guard
+  let p := repeated.typed fixtureParams l3Fixture
+  let entry : Inst := ⟨.decl bundleModule "main", [], []⟩
+  let leaf : Inst := ⟨.decl bundleModule "a", [], []⟩
+  let status : Inst := ⟨.decl ⟨Reader.stdDir, ["process"]⟩ "exit_status", [], []⟩
+  let calls := (callsOf fixtureParams p entry).filterMap fun
+    | .inst key site => some (key, site)
+    | .op .. => none
+  calls == [(callbackKey "a", cat 800 805), (callbackKey "a", cat 820 825), (status, cat 900 930)] &&
+    closure fixtureParams probeFuel p entry.fn ==
+      [(entry, none), (callbackKey "a", some 0), (status, some 0), (leaf, some 1)]
 
 private def sameObservations (src : Program) : Bool :=
   let p := src.typed fixtureParams l3Fixture
@@ -242,14 +305,72 @@ example : holderAt "a" ≠ holderAt "b" := by
     | _ => ""
   exact (by decide : "a" ≠ "b") (congrArg target h)
 
+-- Finite inputs for the row reader. The outer function argument is
+-- enough to distinguish the keys here. The two Tag arguments share one.
+private def rowEncoding : Encoding := ⟨fun i =>
+  match i.args with
+  | [.function fn _] => ⟨i.fn, [], [⟨fn, [], []⟩]⟩
+  | _ => ⟨i.fn, [], []⟩⟩
+
+private def rowCalls (seeds : List (Site × Kernel.L3.Instance)) : RequestOps where
+  calls := fun _ _ _ i =>
+    if i.fn == .decl bundleModule "main" then seeds
+    else match i.args with
+      | [.function fn xs] => [(cat 205 210, ⟨fn, xs⟩)]
+      | _ => []
+  direct := fun _ _ _ _ => []
+  fields := fun _ => []
+
+#guard
+  let p := repeated.typed fixtureParams l3Fixture
+  let r := DeclRef.decl bundleModule "main"
+  let ops := rowCalls [(cat 800 805, callback "a"), (cat 820 825, callback "a"),
+    (cat 900 930, root (.decl ⟨Reader.stdDir, ["process"]⟩ "exit_status"))]
+  let read := EntryRows.liftRows rowEncoding ops fixtureParams l3Fixture (withEntries repeated [])
+    (closure fixtureParams probeFuel p r)
+  (read 0).any (fun i => i.fn == r && i.args.isEmpty) &&
+    (read 3).any (fun i => i.fn == .decl bundleModule "a" && i.args.isEmpty) && (read 4).isNone
+
+-- The first call has the right function but the wrong key. The next
+-- two have equal keys. Follow the first match through another call.
+#guard
+  let ops := rowCalls [(cat 800 805, callback "b"), (cat 800 805, wrapped "a"),
+    (cat 820 825, wrapped "b")]
+  let inner := DeclRef.decl bundleModule "inner"
+  let vs : ClosureRows := [(⟨.decl bundleModule "main", [], []⟩, none),
+    (callbackKey "b", some 0), (callbackKey "inner", some 0), (⟨inner, [], []⟩, some 2)]
+  let read := EntryRows.liftRows rowEncoding ops fixtureParams l3Fixture sameSite vs
+  match read 2, read 3 with
+  | some ⟨_, [.function f [.nominal _ [.function x []]]]⟩, some ⟨h, [.nominal _ [.function y []]]⟩ =>
+    f == inner && h == inner && x == .decl bundleModule "a" && y == x
+  | _, _ => false
+
+-- An absent key and a forward parent both leave holes. The final
+-- callback still refers to the fourth row.
+#guard
+  let ops := rowCalls [(cat 800 805, callback "a")]
+  let vs : ClosureRows := [(⟨.decl bundleModule "main", [], []⟩, none),
+    (callbackKey "b", some 0), (callbackKey "a", some 3), (callbackKey "a", some 0),
+    (⟨.decl bundleModule "a", [], []⟩, some 3)]
+  let read := EntryRows.liftRows rowEncoding ops fixtureParams l3Fixture sameSite vs
+  (read 1).isNone && (read 2).isNone &&
+    (read 4).any (fun i => i.fn == .decl bundleModule "a" && i.args.isEmpty)
+
 private def exchange (key : Inst) : Inst :=
   if key = callbackKey "a" then callbackKey "b"
   else if key = callbackKey "b" then callbackKey "a" else key
 
 private def exchanged (enc : Encoding) : Encoding := ⟨fun i => exchange (enc.pack i)⟩
 
--- Swapping these keys preserves every law of the encoder.
-example (enc : Encoding) (faithful : EncodingFaithful enc) : EncodingFaithful (exchanged enc) := by
+-- The exchange still preserves all the other laws. It must now also
+-- preserve the actual callback's key in every closed instance (#1281).
+example (enc : Encoding) (faithful : EncodingFaithful enc) :
+    EncodingFaithful (exchanged enc) ↔
+      ∀ i : Kernel.L3.Instance, closedArgs i.args = true →
+        ((exchanged enc).pack i).fns = (fnActualsOf i.args).map (exchanged enc).pack := by
+  constructor
+  · exact fun h => h.2.2.2.2.2.1
+  intro callbacks
   have twice (k : Inst) : exchange (exchange k) = k := by
     by_cases ha : k = callbackKey "a"
     · subst k
@@ -267,9 +388,10 @@ example (enc : Encoding) (faithful : EncodingFaithful enc) : EncodingFaithful (e
     · subst k
       exact ⟨rfl, rfl⟩
     exact ⟨rfl, rfl⟩
-  obtain ⟨roots, names, keys, unique, expand, read⟩ := faithful
-  unfold exchanged
-  refine ⟨?_, fun i => (keep (enc.pack i)).1.trans (names i), ?_, unique, expand, ?_⟩
+  obtain ⟨roots, names, keys, unique, expand, _, read⟩ := faithful
+  unfold exchanged at callbacks ⊢
+  refine ⟨?_, fun i => (keep (enc.pack i)).1.trans (names i), ?_, unique, expand, callbacks, ?_⟩
+  all_goals clear callbacks
   · intro r
     change exchange (enc.pack (root r)) = _
     rw [roots]
@@ -284,6 +406,21 @@ example (enc : Encoding) (faithful : EncodingFaithful enc) : EncodingFaithful (e
     dsimp only
     rw [(keep (enc.pack i)).2]
     exact read inv i decl closed applied
+
+-- For g::<fn a> the function argument is the root a. The exchange
+-- would supply the root b, even though the two calls share one site.
+private theorem exchangeFails (enc : Encoding) (a : enc.pack (callback "a") = callbackKey "a") :
+    ¬ EncodingFaithful (exchanged enc) := by
+  intro faithful
+  have h := faithful.2.2.2.2.2.1 (callback "a") rfl
+  change (exchange (enc.pack (callback "a"))).fns =
+    [(exchanged enc).pack (Kernel.L3.root (.decl bundleModule "a"))] at h
+  rw [a, faithful.1] at h
+  exact (by decide : (callbackKey "b").fns ≠ (callbackKey "a").fns) h
+
+example : ¬ EncodingFaithful (exchanged encoding) := by
+  apply exchangeFails
+  simp [encoding, callback, callbackKey, encodeFns, keyTys, typeParts, typePart, constants]
 
 -- Both interpretations have a witness for the first key. No single
 -- full instance can witness that key under both interpretations.
@@ -301,8 +438,7 @@ example (enc : Encoding) (a : enc.pack (callback "a") = callbackKey "a")
     rw [h] at he
     exact (by decide : callbackKey "b" ≠ callbackKey "a") he
 
--- A single view suffices to verify the executable paths, even when
--- another view would assign different witnesses to the same rows.
+-- A single faithful view suffices to verify all the executable paths.
 example (rows : RowReader) (e : EntryCase) (vs : ClosureRows) (enc : Encoding)
     (faithful : EncodingFaithful enc) (view : ViewOf enc e.pr e.l3 e.p)
     (paths : ∀ (k : Nat) key parent, vs[k]? = some (key, parent) →

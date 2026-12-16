@@ -53,6 +53,13 @@ private theorem lookup_replace (gs : List (DirId × GraphRecord)) (r d : DirId) 
       · have hkr : (k == r) = false := by simp [h]
         simpa only [replace, hkr, Bool.false_eq_true, ↓reduceIte, List.lookup, hne] using ih
 
+theorem clearedRoot {r : DirId} (hm : p.main = .graph r) :
+    ((withEntries p []).graphAt r).entries = [] := by
+  rw [withEntries, hm]
+  change (((p.graphs.map (replace r [])).lookup r).getD {}).entries = []
+  rw [lookup_replace]
+  cases p.graphs.lookup r <;> simp [Option.getD]
+
 theorem otherGraph {r d : DirId} (hm : p.main = .graph r) (hd : d ≠ r) :
     (withEntries p es).graphAt d = p.graphAt d := by
   rw [withEntries, hm]
@@ -217,7 +224,7 @@ private theorem depsEq (m : ModId) : (withEntries p es).deps m = p.deps m := by
   simp only [Program.deps, (sameData p es).bundleModuleEq, registeredEq, stdEq, (sameData p es).rows,
     Program.pathModule, rootPackageEq]
 
-private theorem inventoryEq (m : ModId) : inventory (withEntries p es) m = inventory p m := by
+theorem inventoryEq (m : ModId) : inventory (withEntries p es) m = inventory p m := by
   simp only [inventory, (sameData p es).recordsOfEq, viewEq, (sameData p es).bundleModuleEq]
 
 private theorem visibleEq (m : ModId) (f : FileId) :
@@ -397,7 +404,7 @@ private theorem argsEq (pt : Point) (site : Site) (args : Bool) (n : Nat) (ts : 
     elabArgs (inScope es sc) pt site args n ts = elabArgs sc pt site args n ts := by
   simp only [elabArgs, scProgram, countEq, bindingItemsEq, itemsEq]
 
-private theorem tyEq (pt : Point) (site : Site) (t : TyW) :
+theorem tyEq (pt : Point) (site : Site) (t : TyW) :
     elabTy (inScope es sc) pt site t = elabTy sc pt site t := by
   simp only [elabTy, argsEq]
 
@@ -425,30 +432,65 @@ private theorem constParamEq (s : String) :
     constParamTy (inScope es sc) s = constParamTy sc s := by
   simp only [constParamTy, scDecl, paramsEq]
 
-private theorem bindersEq : fnBinders (inScope es sc) = fnBinders sc := by
+theorem bindersEq : fnBinders (inScope es sc) = fnBinders sc := by
   simp only [fnBinders, scDecl, paramsEq]
-
-private theorem bindingArgsEq (r : DeclRef) (b : DeclView) :
-    bindingArgs (inScope es sc) r b = bindingArgs sc r b := by
-  simp only [bindingArgs, scopeOfEq, scProgram, countEq, bindingItemsEq]
-  cases scopeOf sc r b with
-  | none => rfl
-  | some s =>
-    simp only [Option.map_some, Option.bind_eq_bind, Option.bind_some, fnTarget, lookupEq, argsEq]
 
 theorem forwardedEq (i : Nat) (g : Generic) :
     forwardedArgs (inScope es sc) i g = forwardedArgs sc i g := by
   simp only [forwardedArgs, scDecl, bindersEq]
 
-private theorem itemEq (pt : Point) (site : Site) :
-    expandItem (inScope es sc) pt site = expandItem sc pt site := by
-  funext t
-  simp only [expandItem, constEq, bindersEq, groupTargetEq, bindingArgsEq, introductionOfEq,
-    forwardedEq, tyEq]
+/-- At one bound on the bindings followed, a written list and the
+resolution of its function arguments agree in a scope once that scope's
+binding lists do. -/
+private theorem layerEq (n : Nat)
+    (hB : ∀ r b, bindingArgsAt n (inScope es sc) r b = bindingArgsAt n sc r b) :
+    (∀ pt site xs, expandArgsAt n (inScope es sc) pt site xs = expandArgsAt n sc pt site xs) ∧
+    ∀ pt site fuel xs,
+      resolveFnsAt n (inScope es sc) pt site fuel xs = resolveFnsAt n sc pt site fuel xs := by
+  have hI : ∀ pt site t, expandItemAt n (inScope es sc) pt site t = expandItemAt n sc pt site t := by
+    intro pt site t
+    unfold expandItemAt
+    simp only [constEq, bindersEq, groupTargetEq, hB, introductionOfEq, forwardedEq, tyEq]
+  have hA : ∀ pt site xs, expandArgsAt n (inScope es sc) pt site xs = expandArgsAt n sc pt site xs := by
+    intro pt site xs
+    simp only [expandArgsAt, hI]
+  refine ⟨hA, fun pt site fuel => ?_⟩
+  induction fuel with
+  | zero =>
+    intro xs
+    induction xs with
+    | nil => simp only [resolveFnsAt]
+    | cons x rest ih => cases x <;> simp only [resolveFnsAt, ih]
+  | succ f ihf =>
+    intro xs
+    induction xs with
+    | nil => simp only [resolveFnsAt]
+    | cons x rest ih => cases x <;> simp only [resolveFnsAt, ih, ihf, hA, fnTarget, lookupEq]
+
+/-- FN-3's expansion at every bound on the bindings followed, in every
+scope: a binding's entries are read in the binding's own scope, one bound
+lower. -/
+private theorem expansionAtEq (n : Nat) : ∀ s : NameScope,
+    (∀ pt site xs, expandArgsAt n (inScope es s) pt site xs = expandArgsAt n s pt site xs) ∧
+    ∀ pt site fuel xs,
+      resolveFnsAt n (inScope es s) pt site fuel xs = resolveFnsAt n s pt site fuel xs := by
+  induction n with
+  | zero => exact fun s => layerEq (es := es) (sc := s) 0 fun _ _ => by simp only [bindingArgsAt]
+  | succ d ih =>
+    refine fun s => layerEq (es := es) (sc := s) (d + 1) fun r b => ?_
+    simp only [bindingArgsAt, scopeOfEq, scProgram, countEq, bindingItemsEq]
+    cases scopeOf s r b with
+    | none => rfl
+    | some bs => simp only [Option.map_some, (ih bs).1, (ih bs).2]
 
 private theorem expandedEq (pt : Point) (site : Site) (xs : List TyW) :
     expandArgs (inScope es sc) pt site xs = expandArgs sc pt site xs := by
-  simp only [expandArgs, itemEq]
+  simp only [expandArgs, scProgram, countEq, (expansionAtEq es (declCount sc.p + 1) sc).1]
+
+private theorem resolvedEq (pt : Point) (site : Site) (items : List TyW) :
+    resolveFns (inScope es sc) pt site items = resolveFns sc pt site items := by
+  obtain ⟨expand, resolve⟩ := expansionAtEq es (declCount sc.p + 1) sc
+  simp only [resolveFns, scProgram, countEq, expand, resolve]
 
 theorem elaborateEq (d : DeclView) : elaborate (inScope es sc) d = elaborate sc d := by
   simp only [elaborate, tyOrUnitEq, boundsEq]
@@ -517,7 +559,7 @@ private theorem constructEq (pt : Point) (c : CallW) (id : DeclId) (v : Option S
     constructionTy (inContext es cx) pt c id v = constructionTy cx pt c id v := by
   simp only [constructionTy, cxInv, writtenArgsEq, cxScope, noteEq, checkArgsEq]
 
-private theorem memberAppEq (r : DeclRef) (c : CallW) :
+theorem memberAppEq (r : DeclRef) (c : CallW) :
     memberApp (inScope es sc) r c = memberApp sc r c := by
   simp only [memberApp, introductionsEq, introductionOfEq]
 
@@ -575,6 +617,11 @@ private theorem headerEq : headerTy (inScope es sc) = headerTy sc := by
 private theorem ctxEq (inv : Inventory) :
     TCtx.of (inScope es sc) inv = inContext es (TCtx.of sc inv) := by
   simp only [TCtx.of, inContext, scDecl, boundsEq, headerEq]
+
+theorem resolveAtEq (inv : Inventory) (pt : Point) (c : CallW) :
+    resolveCallee (TCtx.of (inScope es sc) inv) pt c =
+      resolveCallee (TCtx.of sc inv) pt c := by
+  rw [ctxEq, resolveEq]
 
 private theorem headerFaultsEq : headerFaults (inContext es cx) = headerFaults cx := by
   simp only [headerFaults, cxScope, scDecl, elabEq, cxInv, cxBounds]
@@ -662,7 +709,7 @@ private theorem valuesEq : valueTypes (inContext es cx) = valueTypes cx := by
 
 private theorem calleeEq (nt i : Nat) (c : CallW) :
     calleeView (inScope es sc) nt i c = calleeView sc nt i c := by
-  simp only [calleeView, bindersEq, lookupEq, memberAppEq, scL3, expandedEq]
+  simp only [calleeView, bindersEq, lookupEq, memberAppEq, scL3, resolvedEq]
 
 theorem typedDeclEq (pr : Modules.Params) (l3 : L3Params) (inv : Inventory)
     (m : ModId) (f : FileId) (d : DeclView) :

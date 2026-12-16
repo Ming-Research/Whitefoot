@@ -1,4 +1,4 @@
-import Whitefoot.TypeProof.InstanceChecks
+import Whitefoot.TypeProof.EntryRows
 import Whitefoot.TypeProof.PartTypes
 
 /-! # Nominal checks at one representative of each erased key
@@ -265,7 +265,7 @@ private theorem callers {e : EntryCase} {enc : Encoding} {i j : Instance}
   have kinds := ki.trans kj.symm
   have len : (typeParts i.args).length = (typeParts j.args).length := by
     rw [(counts i.args).1, (counts j.args).1, kinds]
-  have read := faith.2.2.2.2.2
+  obtain ⟨_, _, _, _, _, _, read⟩ := faith
   have ri := read _ i formed.1 vi.1 vi.2.2.2.2.2.1
   have rj := read _ j formed.1 vj.1 vj.2.2.2.2.2.1
   rw [key, len, rj] at ri
@@ -440,12 +440,8 @@ private theorem seeded (run : Run e ds) (hi : e.reaches i) :
       (∀ sc, Defined e.pr e.l3 e.p i.fn sc ∨ boundaryScope e.pr e.l3 e.p i.fn = some sc →
         Agree i.args j.args) ∧
       ∀ d, DirectRequest e.pr e.l3 e.p j d → d.term.erase ∈ erasedKeys ds := by
-  obtain ⟨enc, faith, view, rows⟩ := run.recoveredRows
-  have mem := (run.complete.2 enc faith view (enc.pack i)).mpr ⟨i, hi, rfl⟩
-  obtain ⟨⟨key, parent⟩, hm, eq⟩ := List.mem_map.mp mem
-  obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp hm
-  obtain ⟨j, read, hj, packed, _⟩ := rows k key parent hk
-  have same : enc.pack i = enc.pack j := eq.symm.trans packed
+  obtain ⟨enc, faith, view, representatives⟩ := run.recoveredRows.representatives run.complete
+  obtain ⟨k, _, j, hk, read, hj, same⟩ := representatives i hi
   have fn := (faith.2.1 i).symm.trans ((congrArg Modules.Inst.fn same).trans (faith.2.1 j))
   exact ⟨j, fn, callers run.formed faith view hi hj same fn, run.closed.seeds k _ hk j read⟩
 
