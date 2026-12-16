@@ -199,7 +199,9 @@ SuccessfulRootsHold L3 open
 ClosureWalkExact L3 open
 RootWalksDecide L3 open
 EntryChecksExact L3 open
-AllEntryChecksIndependent L3 open
+
+# #1266 TypeProof/EntryChecks.lean, piece 14's part 5
+AllEntryChecksIndependent L3 proved allEntryChecksIndependent
 
 # #1067 TypeProof/Subscripts.lean
 SlotMapInjective L3 proved slotMapInjective
