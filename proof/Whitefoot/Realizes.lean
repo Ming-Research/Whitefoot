@@ -1836,6 +1836,26 @@ def tailArgsHeld (c : Ctx Ty) (val : Valuation) (store : Store) (act : ActId) (s
       | _ => true
   | none => true
 
+/-- The two length accesses of a take use one window [OP-10]. Each
+preparation leaves the references its own arguments select [FN-10],
+including when another preparation overwrites the same temporaries.
+Count the accesses of earlier events separately from their ordinals. -/
+def eventSelectionsMatch (c : Ctx Ty) (val : Valuation) (act : ActId)
+    (before : Nat → Option Store) (accs : List Access) : AState Ty → Nat → Nat → List (Ev Ty) → Bool
+  | _, _, _, [] => true
+  | a, k, n, e :: es =>
+    let stop := n + (evAccesses c a k e).length
+    let ok := match e with
+      | .pop base _ =>
+        let first := n + (resolveAccesses c a base).length
+        match accs[first]?, accs[first + 5]? with
+        | some read, some write => read.place == write.place
+        | _, _ => false
+      | .call _ _ _ _ true =>
+        (before stop).any fun s => tailArgsHeld c val s act a [e]
+      | _ => true
+    ok && (es.isEmpty || eventSelectionsMatch c val act before accs (evStep c a e).1 (k + 1) stop es)
+
 /-- An owned argument fits its parameter's type. A reference argument must
 match a resolved, bounded static location and hold the selection of the actual
 argument at the call [REF-1, REF-4]. A cover can
@@ -2129,7 +2149,8 @@ def stepLeaves {P : Type} (c : Ctx Ty) (prog : Program Ty) (val : Valuation) (st
     (before : Nat → Option Store) (st0 : AState Ty) (node : Node Ty) (store : Store)
     (evs : List RowEvent) (ctl : Control P) : Bool :=
   let captures := nodeCaptures c val act before st0 node.evs
-  refBindsMatch c val st store act st0 node.evs evs captures &&
+  eventSelectionsMatch c val act before (RowEvent.accesses evs) st0 0 0 node.evs &&
+    refBindsMatch c val st store act st0 node.evs evs captures &&
     boundRefsHeld c.tc val st act store captures &&
     callArgsMatch c prog val store act st0 node.evs evs ctl &&
     entryHeld c store act node.evs &&
