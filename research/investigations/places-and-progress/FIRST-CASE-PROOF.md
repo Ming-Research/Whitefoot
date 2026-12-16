@@ -706,6 +706,34 @@ Measurement 4's walk, `factsWalk` and `FactsWalk.lean`, stood at
 `3d4017055`; the closure replaced it, and the check of one step it shared
 with the fixture's fold is `FactsStep.lean`.
 
+### Controls before integrating the machine comparison
+
+The [native probe at `5e5a08fb6`](https://github.com/Ming-Research/Whitefoot/actions/runs/49702959316/job/153104534609)
+reported its readings by raising an error. With a temporary comparison
+and the identity for normalization it found 113 keys and 163 edges for
+each program. Both sets passed. Each of the six altered symbolic rules
+failed. These readings identify points to check with #1338's comparison.
+They give no proof that merging keys preserves coverage.
+
+The [fold at `52d33be7b`](https://github.com/Ming-Research/Whitefoot/actions/runs/49716605484/job/153149764819)
+printed the first problems on two executions. For `guardInverted`,
+`binderSwapped`, `noAtomic`, `notConsumed` and `boundAtStart` the first
+point and text agreed with the probe on both executions. With `noLeave`,
+both executions first found the stale value at the join's return
+(`main [1, 0, 1]`, phase 6). The probe found it earlier, at the exit of
+the parent's atomic statement (`main [1, 0, 2]`, phase 8). To check that
+point, `throughChildWrite` leaves the parent there during the child's
+first three steps. The parent is still ready when the child writes 2.
+An arrival-only filter omits the parent on that step.
+
+The same job printed the four prediction failures. Removing the guard
+branch lost the child's nonzero fact. Swapping the binder edges lost
+both comparisons with 1. Omitting scope ends retained both state roots.
+Binding the result at the start introduced it before the join. At the
+guarded division OP-17 accepted, then rejected `/defined` as unproved
+when only the symbolic branch was removed. Commit `2629b167a` removed the
+prints. The assertions remain in `Fixtures/FirstCaseStates.lean`.
+
 ## Measurement 6: what the kernel's closures cost
 
 Written before the run, which waits for #1338's normalization and

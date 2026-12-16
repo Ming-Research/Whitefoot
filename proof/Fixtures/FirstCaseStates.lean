@@ -26,8 +26,10 @@ strand, arrived there or not, meets its state.
 
 Six controls change one rule of the code each and find the problem it
 causes: without the scope end of the atomic statement's state, main's state
-keeps the object's state after the started context wrote it; a guard
-holding on the wrong edge, binder facts on the wrong edges, no atomic
+keeps the object's state after the started context wrote it. A short
+execution catches this while main is still at its statement's exit.
+The other controls cover a guard holding on the wrong edge, binder facts
+on the wrong edges, no atomic
 statement's edges, a moved handle not consumed, and a starting call's result
 bound where it starts and not at its join. Shape checks then read the
 states: the guard's fact over the object's state, the scope ends, the
@@ -80,17 +82,21 @@ comparison read it: its point, then what failed. -/
 def problemText (p : FactsProblem) : String :=
   s!"{p.point.fn} at {p.point.pos}, phase {p.point.phase}: {p.text}"
 
-/-- STATE-1 decided at every arrival of an execution, by the facts check's
-step (`factsStep`, `Whitefoot/FactsStep.lean`) folded along it: each problem
-found where a strand arrived, with the point where it arose. The machines
-`ms` are the execution's from its start. -/
-def walkCovers (c : SrcCode σ1) (ms : List (Machine SourcePt))
-    (referent : String → Option String := referentBinding) : List String :=
+/-- All problems of ready strands while folding `factsStep` from the start,
+including those found while a different strand steps. -/
+def foldProblems (c : SrcCode σ1) (ms : List (Machine SourcePt))
+    (referent : String → Option String := referentBinding) : List FactsProblem :=
   match ms with
   | [] => []
   | m :: rest =>
-    ((rest.foldl (factsStep (factsOf c referent)) (factsStart (factsOf c referent) m)).problems.filter
-      (·.arrived)).map problemText
+    let F := factsOf c referent
+    (rest.foldl (factsStep F) (factsStart F m)).problems
+
+/-- The problems found at arrivals, with the point where each arose.
+The state monitor compares these against the execution's arrivals. -/
+def walkCovers (c : SrcCode σ1) (ms : List (Machine SourcePt))
+    (referent : String → Option String := referentBinding) : List String :=
+  ((foldProblems c ms referent).filter (·.arrived)).map problemText
 
 -- Every arrival of both executions has a state, is reached over an edge of
 -- the code, and meets its state.
@@ -104,10 +110,7 @@ def walkCovers (c : SrcCode σ1) (ms : List (Machine SourcePt))
 -- not, meets its state, as the kernel's facts closure checks of every
 -- execution.
 #guard [firstMachines, secondMachines].all fun ms =>
-  match ms with
-  | [] => false
-  | m :: rest =>
-    (rest.foldl (factsStep (factsOf firstCaseSym)) (factsStart (factsOf firstCaseSym) m)).problems.isEmpty
+  !ms.isEmpty && (foldProblems firstCaseSym ms).isEmpty
 
 /-! ## Controls -/
 
@@ -193,6 +196,22 @@ def foundAt (ps : List String) (at_ what : String) : Bool :=
 -- after the started context's write finds the state's content main wrote.
 #guard foundAt (walkCovers noLeave firstMachines) "main at" "the root value@[1, 0, 2, 0]^ does not hold"
 #guard foundAt (walkCovers noLeave secondMachines) "main at" "the root value@[1, 0, 2, 0]^ does not hold"
+
+/-- Keep main at the exit of its atomic statement while the child begins
+its statement, takes effect and writes 2. -/
+def throughChildWrite : List (Machine SourcePt) :=
+  stepsThrough firstCaseCode firstCaseEnv (beginsAtOneSchedule ++ [[0], [0], [0]])
+    (Machine.start firstCaseCode)
+
+-- The child invalidates the stale root before main moves again. Filtering
+-- to arrivals alone would miss the first failure at this point.
+#guard (foldProblems firstCaseSym throughChildWrite).isEmpty
+#guard (walkCovers noLeave throughChildWrite).isEmpty
+#guard match (foldProblems noLeave throughChildWrite).head? with
+  | some p => p.strand == [] && !p.arrived && p.point == sp "main" [1, 0, 2] 8 &&
+      p.text.startsWith "the root value@[1, 0, 2, 0]^ does not hold"
+  | none => false
+
 -- A guard holding on the wrong edge is false at the block's entry.
 #guard foundAt (walkCovers guardInverted firstMachines) "wait_until_set at [0, 0, 0], phase 0"
   "the fact [0].0 guard holds"
