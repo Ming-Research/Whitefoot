@@ -275,7 +275,7 @@ private def partQuestions (inv : Inventory) (t : Ty)
 
 /-- Keep the written site of each type position through FN-3 expansion.
 Const and function positions do not advance the type index. -/
-private def callTypeSites (cx : TCtx) (i : Nat) (c : CallW) (sub : Ty → Ty) :
+def callTypeSites (cx : TCtx) (i : Nat) (c : CallW) (sub : Ty → Ty) :
     List (Ty × Site) := Id.run do
   let d := cx.sc.d
   let root := d.constRoots.findIdx fun (pt, _, site) => pt == some i && site == c.site
@@ -291,7 +291,7 @@ private def callTypeSites (cx : TCtx) (i : Nat) (c : CallW) (sub : Ty → Ty) :
 /-- Before substitution a constructor returns the open nominal. A
 function's result uses its own binder indices, even if two actuals have
 the same type or one contains the other. -/
-private def resultTemplates (cx : TCtx) (c : CallW) (callee : Option CalleeIs) : List Ty :=
+def resultTemplates (cx : TCtx) (c : CallW) (callee : Option CalleeIs) : List Ty :=
   let results := fun (sc : NameScope) (xs : List Modules.Param) =>
     xs.filterMap fun x => (paramMT sc x).ownedTy?
   match callee with
@@ -349,7 +349,7 @@ private def moveDestination : StmtKind → ValuePlace
 /-- A move asks about the transferred value itself at its destination.
 A reference supplies no owned value. Other intermediates contribute the
 places their Parts cell assigns. -/
-private def intermediateQuestions (cx : TCtx) (i : Nat) (stmt : StmtW) (sub : Ty → Ty) :
+def intermediateQuestions (cx : TCtx) (i : Nat) (stmt : StmtW) (sub : Ty → Ty) :
     List LocatedQuestion :=
   let atom (a : AtomW) := (Id.run ((atomTy cx (some i) a).run {})).1
   let parts (ts : List Ty) (at_ : Type9At) (site : Site) :=
@@ -388,7 +388,7 @@ private def intermediateQuestions (cx : TCtx) (i : Nat) (stmt : StmtW) (sub : Ty
 
 /-- A raw exchange takes its written type argument at the exchange
 operand's place, at the point where the function argument occurs. -/
-private def rawExchanges (sc : NameScope) (sub : Ty → Ty) : List (Point × LocatedQuestion) :=
+def rawExchanges (sc : NameScope) (sub : Ty → Ty) : List (Point × LocatedQuestion) :=
   (L3.rawTokens sc.d).filterMap fun (pt, site, q, k, rest) => do
     let .ok (.target (.prelude n _) _) := lookup sc (fnArgUse q pt site) | none
     guard (sc.l3.exchange n)
@@ -402,7 +402,7 @@ private def inSourceOrder (qs : List LocatedQuestion) : List LocatedQuestion :=
 /-- Interleave raw function arguments with the types enclosing them
 before the body, then with the expressions of each statement. References
 take no place, but their written types can still contain an exchange. -/
-private def declarationQuestions (cx : TCtx) (args : Option (List Ty × List CArg))
+def declarationQuestions (cx : TCtx) (args : Option (List Ty × List CArg))
     (fields : List LocatedQuestion) : List LocatedQuestion :=
   let d := cx.sc.d
   let sub := match args with | some (σ, ρ) => Ty.subst σ ρ | none => id

@@ -265,6 +265,17 @@ private theorem scLocals : (inScope es sc).locals = sc.locals := rfl
 theorem ofEq (pr : Modules.Params) (l3 : L3Params) (m : ModId) (f : FileId) (d : DeclView) :
     NameScope.of pr l3 (withEntries p es) m f d = inScope es (NameScope.of pr l3 p m f d) := rfl
 
+theorem boundaryScopeEq (pr : Modules.Params) (l3 : L3Params) (r : DeclRef) :
+    L3.boundaryScope pr l3 (withEntries p es) r =
+      (L3.boundaryScope pr l3 p r).map (inScope es) := by
+  cases r with
+  | prel _ => rfl
+  | decl m n =>
+    simp only [L3.boundaryScope, L3.inventoryScope, inventoryEq, ofEq]
+    cases (inventory p m).find? (fun (_, d) => d.name == n && d.kind == .func) with
+    | none => rfl
+    | some x => cases x; rfl
+
 private theorem moduleCandidatesEq (dom : NameDomain) (s : String) :
     moduleCandidates (inScope es sc) dom s = moduleCandidates sc dom s := by
   simp only [moduleCandidates, scPr, scL3, scProgram, scModule, scFile, nameEq]
@@ -630,6 +641,47 @@ theorem typeDeclEq (inv : Inventory) :
       ((typeDeclState sc inv).1, inContext es (typeDeclState sc inv).2) := by
   simp only [typeDeclState, ctxEq, headerFaultsEq, bodyEq]
   rfl
+
+/-! ## Placement at an instance -/
+
+private theorem callTypeSitesEq (i : Nat) (c : CallW) (sub : Ty → Ty) :
+    callTypeSites (inContext es cx) i c sub = callTypeSites cx i c sub := by
+  simp only [callTypeSites, cxScope, scDecl, itemEq]
+
+private theorem resultTemplatesEq (c : CallW) (callee : Option CalleeIs) :
+    resultTemplates (inContext es cx) c callee = resultTemplates cx c callee := by
+  cases callee with
+  | none => rfl
+  | some k =>
+    cases k with
+    | source =>
+      simp only [resultTemplates, cxScope, scPr, scL3, scProgram, ofEq, paramEq]
+    | prelude =>
+      simp only [resultTemplates, cxScope, scPr, scL3, scProgram, scModule, scFile, ofEq, paramEq]
+    | member r iface name =>
+      simp only [resultTemplates, cxScope, scopeOfEq]
+      cases scopeOf cx.sc r iface with
+      | none => rfl
+      | some src =>
+        cases iface.members.find? (·.name == name) with
+        | none => rfl
+        | some mem => simp only [Option.map_some, paramEq]
+    | _ => rfl
+
+private theorem intermediateQuestionsEq (i : Nat) (s : StmtW) (sub : Ty → Ty) :
+    intermediateQuestions (inContext es cx) i s sub = intermediateQuestions cx i s sub := by
+  simp only [intermediateQuestions, atomEq, exprEq, resolveEq, callEq, cxInv, cxScope, scL3,
+    callTypeSitesEq, resultTemplatesEq]
+
+private theorem rawExchangesEq (sub : Ty → Ty) :
+    rawExchanges (inScope es sc) sub = rawExchanges sc sub := by
+  simp only [rawExchanges, scDecl, lookupEq, scL3, expandedEq]
+
+theorem functionQuestionsAt (inv : Inventory) (args : Option (List Ty × List CArg)) :
+    functionQuestions (typeDecl (inScope es sc) inv).2 args =
+      functionQuestions (typeDecl sc inv).2 args := by
+  simp only [typeDecl, typeDeclEq, functionQuestions, declarationQuestions, cxScope, scDecl,
+    paramEq, rawExchangesEq, exprEq, cxLocals, intermediateQuestionsEq]
 
 /-! ## Data retained in the typed view -/
 
