@@ -117,6 +117,7 @@ import Whitefoot.Rearrange
 import Whitefoot.Determinism
 import Whitefoot.FairEnd
 import Whitefoot.Walk
+import Whitefoot.WalkSplit
 import Whitefoot.WalkSafe
 import Whitefoot.WalkChoice
 import Whitefoot.Forget
@@ -251,6 +252,7 @@ import Whitefoot.Ownership
 import Whitefoot.References
 import Whitefoot.Release
 import Whitefoot.Realizes
+import Whitefoot.WalkRealizes
 import Whitefoot.Interface.Deref
 import Whitefoot.Interface.Relations
 import Whitefoot.Interface.Constructs
@@ -364,6 +366,7 @@ import Whitefoot.TypeProof.TypingState
 import Whitefoot.TypeProof.ScopeTypes
 import Whitefoot.TypeProof.EntryCongruence
 import Whitefoot.TypeProof.EntryViews
+import Whitefoot.TypeProof.EntryChecks
 import Whitefoot.TypeProof.Cells
 import Whitefoot.TypeProof.Instances
 import Whitefoot.TypeProof.WrittenCycles

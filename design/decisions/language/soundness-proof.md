@@ -75,7 +75,8 @@ Part L2's proofs are split into fourteen pieces and a composition, each an item 
 - rejected: an agent proposed proving all of L2's statements in one item, one piece after another; the owner rejected it, because it is the slowest way, writes one piece at a time, and keeps one work open while other works change the files it changes.
 
 ### decision l3-proofs-share-statements-before-composition
-Part L3 has one shared interface, twenty-one proof pieces under `proof/Whitefoot/TypeProof/` that take one another's statements only as premises, piece 11 in seven parts, and one composition.
+Part L3 has one shared interface, 21 proof pieces in `proof/Whitefoot/TypeProof/` reading concurrent pieces' statements as premises and merged ones' lemmas, piece 11 in seven parts, one composition.
+- replaced: every L3 piece reading another only through its statement as a premise was on main; the architect changed it for the owner, because a piece starting after another has merged uses its lemmas instead of rewriting 500 to 600 lines of congruence proofs, and proves its statement outright.
 - replaced: piece 9's four const argument proofs and the instance reader repair as one item was on main; the architect changed it for the owner, because pieces 2 and 14 would have to wait for the longest proof or work against definitions about to change.
 - rejected: an agent proposed nine pieces grouping related proofs together; the architect rejected it for the owner, because longer proofs of recursion, module composition and layout would leave fewer pieces to work on in parallel.
 - replaced: piece 11, typing's five statements, as one item was on main; the architect changed it for the owner, because its corrections would reach main only with all its proofs while pieces 13 to 15 and the composition read them, and its successful roots need pieces 6 and 16.
@@ -164,6 +165,11 @@ Part L4's realization for several strands is built in three items, each merged o
 ### decision l4-first-concurrent-instance-is-a-hand-transcription
 Part L4's first concurrent case of realization is `tests/programs/bound_context_block_end.wf` transcribed by hand into chapter 7's bodies and run through the fixtures' lowering.
 - rejected: an agent proposed first making the construct table's code realize the relation and checking the case's own code; the architect rejected it for the owner, because the generalized relation would get its first concurrent case only once that gap, which concurrency does not cause, closes.
+
+### decision l4-first-case-walk-is-checked-by-the-kernel-in-subtrees
+Part L4's walk of the transcribed first case is checked by the kernel as its top to depth 16 and 102 subtree theorems joined by a generic lemma, so its instance theorem has no premise.
+- rejected: an agent proposed checking the walk only by native evaluation and stating the theorem on the walk's truth; the architect rejected it for the owner, because the item's "proved" would not be reached and an item of its own would have to supply it.
+- rejected: an agent proposed first proving the environment and race checks once to cut the cost per machine, then choosing again; the architect rejected it for the owner, because it takes one or two more rounds and new generic lemmas, its result is uncertain, and failing returns to the others.
 
 ### decision l4-checks-re-slice-bounds-at-formation
 L4 checks each re-slice against the elements available at formation after earlier bindings in the node, even if a later binding replaces its result.
