@@ -485,13 +485,16 @@ theorem ov_root?_mem {st : Store} {r : Root} {h : Held} (hr : st.root? r = some 
 /-- Each place of `es` is a slot of the storage at `b`. -/
 def SlotsOf (b : Place) (es : List Place) : Prop := ∀ e ∈ es, ∃ k, e = b.below [Layout.slots, k]
 
+theorem ov_range_ok {r : Root} {b : Place} {es : List Place}
+    (h : rangeHeldOk (r, .range b es) = true) : SlotsOf b es ∧ es.Nodup := by
+  simp only [rangeHeldOk, Bool.and_eq_true, List.all_eq_true] at h
+  exact ⟨fun e he => ⟨e.path.getLastD 0, by simpa using h.1 e he⟩, ov_distinct_nodup es h.2⟩
+
 /-- A range reference the store holds holds distinct slots of its base
 (`rangesWellFormed`). -/
 theorem ov_root_range {st : Store} (hwf : rangesWellFormed st = true) {r : Root} {b : Place}
     {es : List Place} (hr : st.root? r = some (.range b es)) : SlotsOf b es ∧ es.Nodup := by
-  have h : rangeHeldOk (r, .range b es) = true := List.all_eq_true.mp hwf _ (ov_root?_mem hr)
-  simp only [rangeHeldOk, Bool.and_eq_true, List.all_eq_true] at h
-  exact ⟨fun e he => ⟨e.path.getLastD 0, by simpa using h.1 e he⟩, ov_distinct_nodup es h.2⟩
+  exact ov_range_ok (r := r) (List.all_eq_true.mp hwf _ (ov_root?_mem hr))
 
 theorem ov_get_range {st : Store} (hwf : rangesWellFormed st = true) {q b : Place} {es : List Place}
     (hg : st.get? q = some (.range b es)) : SlotsOf b es ∧ es.Nodup := by
@@ -784,15 +787,14 @@ def ovLenSlot : StepR Ty → Bool
   | .index .. | .range .. | .page .. | .part .. => true
   | _ => false
 
-/-- What `boundsHold` and `shapedAlong` give a step from a selection: a
-subscript below the selection's `len`, a range's end at most it, no segment
-step, and, for a step that selects slots below the `len` of one place
-(`ovLenSlot`), storage whose `len` is at most its capacity. -/
-def OkO (_tc : TypeCells Ty) (val : Valuation) (st : Store) (o : Option Sel) (s : StepR Ty) : Prop :=
+/-- The bounds and storage shape used in one comparison. A segment uses
+the run's element total in place of its segment count. -/
+def OkO (tc : TypeCells Ty) (val : Valuation) (st : Store) (o : Option Sel) (s : StepR Ty) : Prop :=
   (match s with
    | .index _ i => ∃ n, ovLen st o = some n ∧ val i < n
    | .range _ _ hi => ∃ n, ovLen st o = some n ∧ val hi ≤ n
-   | .segment .. => False
+   | .segment t _ => ∀ q, o = some (.one q) → ∃ v, st.get? q = some (.owned v) ∧
+       tc.segmented t = true ∧ windowShaped tc t v = true
    | _ => True) ∧
   (ovLenSlot s = true → ∀ q, o = some (.one q) → ∀ n hh c, descriptor st q = some (n, hh, c) → n ≤ c)
 
@@ -830,11 +832,6 @@ theorem ov_conc_append {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : V
 theorem ov_conc_snoc (r : SRoot) (pa : List (StepR Ty)) (s : StepR Ty) :
     concretize tc val st act ⟨r, pa ++ [s]⟩ = ovStep tc val st (concretize tc val st act ⟨r, pa⟩) s := by
   rw [ov_conc_append] <;> rfl
-
-theorem ov_conc_cons (r : SRoot) (pa : List (StepR Ty)) (a : StepR Ty) (l : List (StepR Ty)) :
-    concretize tc val st act ⟨r, pa ++ [a] ++ l⟩ =
-      l.foldl (ovStep tc val st) (ovStep tc val st (concretize tc val st act ⟨r, pa⟩) a) := by
-  rw [ov_conc_append, ov_conc_snoc]
 
 theorem ov_conc_fold {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {st : Store}
     {act : ActId} (p : RPlace Ty) :
@@ -1099,38 +1096,49 @@ theorem ov_step_deep {o : Option Sel} (ho : DeepO o) (s : StepR Ty) : DeepO (ovS
     rw [hp] at ht
     cases ht
 
-/-- A step other than a referent step from a selection whose elements are
-slots selects places with nonempty paths. -/
+/-- The place from which the selection's next step takes a part or a slot. -/
+def Sel.storage : Sel → Place
+  | .one q | .elems q _ => q
+
+/-- A non-referent step lands strictly below the storage, also when
+selecting among the slots of a previously captured range. -/
+theorem ov_below_step {sel : Sel} (ho : SibsO (some sel)) {s : StepR Ty} (hs : s ≠ .deref) :
+    ∀ x ∈ ovPlaces (ovStep tc val st (some sel) s), ∃ k rest, x = sel.storage.below (k :: rest) := by
+  intro x hx
+  rw [ov_step_some] at hx
+  cases sel with
+  | one q =>
+    rcases ov_one_shape (tc := tc) (val := val) (st := st) q s hs with e | ⟨k, rest, e⟩ | ⟨es, e, hes⟩
+    · rw [e] at hx
+      exact absurd hx ov_mem_none
+    · rw [e] at hx
+      rw [ov_mem_one.mp hx]
+      exact ⟨k, rest, rfl⟩
+    · rw [e] at hx
+      obtain ⟨k, rfl⟩ := hes x (ov_mem_elems.mp hx)
+      exact ⟨Layout.slots, [k], rfl⟩
+  | elems b es =>
+    have hes : SlotsOf b es := ho
+    rcases ov_elems_shape (tc := tc) (val := val) (st := st) b es s hs with e | ⟨y, hy, e⟩ | ⟨es', hsub, e⟩
+    · rw [e] at hx
+      exact absurd hx ov_mem_none
+    · rw [e] at hx
+      rw [ov_mem_one.mp hx]
+      obtain ⟨k, rfl⟩ := hes y hy
+      exact ⟨Layout.slots, [k], rfl⟩
+    · rw [e] at hx
+      obtain ⟨k, rfl⟩ := hes x (hsub.subset (ov_mem_elems.mp hx))
+      exact ⟨Layout.slots, [k], rfl⟩
+
+/-- A step other than a referent step selects places with nonempty paths. -/
 theorem ov_deep_step {o : Option Sel} (ho : SibsO o) {s : StepR Ty} (hs : s ≠ .deref) :
     DeepO (ovStep tc val st o s) := by
   intro x hx
   cases o with
   | none => exact absurd hx ov_mem_none
   | some sel =>
-    rw [ov_step_some] at hx
-    cases sel with
-    | one q =>
-      rcases ov_one_shape (tc := tc) (val := val) (st := st) q s hs with e | ⟨k, rest, e⟩ | ⟨es, e, hes⟩
-      · rw [e] at hx
-        exact absurd hx ov_mem_none
-      · rw [e] at hx
-        rw [ov_mem_one.mp hx]
-        exact ov_below_ne_nil q k rest
-      · rw [e] at hx
-        obtain ⟨k, rfl⟩ := hes x (ov_mem_elems.mp hx)
-        exact ov_below_ne_nil q _ _
-    | elems b es =>
-      have hes : SlotsOf b es := ho
-      rcases ov_elems_shape (tc := tc) (val := val) (st := st) b es s hs with e | ⟨y, hy, e⟩ | ⟨es', hsub, e⟩
-      · rw [e] at hx
-        exact absurd hx ov_mem_none
-      · rw [e] at hx
-        rw [ov_mem_one.mp hx]
-        obtain ⟨k, rfl⟩ := hes y hy
-        exact ov_below_ne_nil b _ _
-      · rw [e] at hx
-        obtain ⟨k, rfl⟩ := hes x (hsub.subset (ov_mem_elems.mp hx))
-        exact ov_below_ne_nil b _ _
+    obtain ⟨k, rest, rfl⟩ := ov_below_step (tc := tc) (val := val) (st := st) ho hs x hx
+    exact ov_below_ne_nil _ k rest
 
 theorem ov_fold_covers_nd (l : List (StepR Ty)) (hl : ∀ s ∈ l, s ≠ .deref) (o : Option Sel) :
     ∀ x ∈ ovPlaces (l.foldl (ovStep tc val st) o), ∃ y ∈ ovPlaces o, y.covers x = true := by
@@ -1356,11 +1364,49 @@ theorem ov_nodup_one (hL : LawfulSubscripts tc) {q : Place} {a : StepR Ty} {t : 
     have hnc : ovLenSlot a = true → n ≤ c := fun hb => hoa.2 hb q rfl n hh c hd
     exact ov_slotPlaces_nodup hL hinj q hh c (ov_offs_lt hnc (ov_okN_one hoa hd)) (ov_ovOffs_nodup n c a)
 
+omit [DecidableEq Ty] in
+/-- A successful segment extent lies below the capacity in the descriptor
+read by the step. Both the descriptor and the type cell read the same word. -/
+theorem ov_segment_lt (hL : LawfulCells tc) {q : Place} {v : Owned} {t : Ty} {n hh c i a b : Nat}
+    (hg : st.get? q = some (.owned v)) (ht : tc.segmented t = true) (hw : windowShaped tc t v = true)
+    (hd : descriptor st q = some (n, hh, c)) (he : tc.segmentExtent t v i = some (a, b)) :
+    ∀ k ∈ offsets a b, k < c := by
+  obtain ⟨total, htotal, _, hb⟩ := (hL.2.2.2.2.1 t ht).2.1 v i a b hw he
+  have hc := (ov_desc_words hd).2
+  unfold wordAt at hc
+  rw [ov_get_below hg] at hc
+  have eq : total = c := by
+    unfold windowShaped windowShapedExcept at hw
+    split at hw
+    · simp [Owned.at?, Parts.get?, Layout.cap] at hc
+      simp [storedTotal] at htotal
+      omega
+    · cases hw
+  intro k hk
+  exact Nat.lt_of_lt_of_le (mem_offsets.mp hk).2 (eq ▸ hb)
+
+theorem ov_nodup_segment (hL : LawfulCells tc) {q : Place} {t : Ty} {i : Sym}
+    (ho : OkO tc val st (some (.one q)) (.segment t i)) :
+    NodupO (selStep tc val st (.one q) (.segment t i)) := by
+  obtain ⟨v, hg, ht, hw⟩ := ho.1 q rfl
+  cases hd : descriptor st q with
+  | none => simp [selStep, hg, hd, NodupO]
+  | some d =>
+    obtain ⟨n, hh, c⟩ := d
+    cases he : tc.segmentExtent t v (val i) with
+    | none => simp [selStep, hg, hd, he, NodupO]
+    | some ab =>
+      obtain ⟨a, b⟩ := ab
+      simp only [selStep, hg, hd, he, Option.map_some]
+      exact ov_slotPlaces_nodup hL.1 (hL.2.2.2.2.1 t ht).1 q hh c
+        (ov_segment_lt hL hg ht hw hd he) (ov_offsets_nodup a b)
+
 /-- An identical step keeps the elements a selection holds distinct, where
 the step's own cell is injective if it selects elements. -/
-theorem ov_nodup_step (hL : LawfulSubscripts tc) (hwf : rangesWellFormed st = true) {o : Option Sel}
+theorem ov_nodup_step (cells : LawfulCells tc) (hwf : rangesWellFormed st = true) {o : Option Sel}
     (hnd : NodupO o) {a : StepR Ty} (hinj : a.selectsElems = true → a.injectiveIn tc = true)
     (hoa : OkO tc val st o a) : NodupO (ovStep tc val st o a) := by
+  have hL := cells.1
   cases o with
   | none => trivial
   | some sel =>
@@ -1388,7 +1434,7 @@ theorem ov_nodup_step (hL : LawfulSubscripts tc) (hwf : rangesWellFormed st = tr
           obtain ⟨n, hh, c⟩ := d
           rw [ov_sel_index hd]
           trivial
-      | segment t i => exact (hoa.1 : False).elim
+      | segment t i => exact ov_nodup_segment cells hoa
       | range t lo hi => exact ov_nodup_one hL rfl rfl (fun _ _ e => by cases e) (hinj rfl) hoa
       | segAll t => exact ov_nodup_one hL rfl rfl (fun _ _ e => by cases e) (hinj rfl) hoa
       | page t k => exact ov_nodup_one hL rfl rfl (fun _ _ e => by cases e) (hinj rfl) hoa
@@ -1716,6 +1762,57 @@ theorem ov_apart_ii (hL : LawfulSubscripts tc) {o : Option Sel} {t : Ty} {i j : 
       have h₁ : k = val i := List.mem_singleton.mp hk
       have h₂ : k' = val j := List.mem_singleton.mp hk'
       omega)
+
+theorem ov_apart_segments (hL : LawfulCells tc) {o : Option Sel} {t : Ty} {i j : Sym}
+    (ho : OkO tc val st o (.segment t i)) (hv : val i ≠ val j) :
+    ApartO (ovStep tc val st o (.segment t i)) (ovStep tc val st o (.segment t j)) := by
+  intro x hx y hy
+  cases o with
+  | none => exact absurd hx ov_mem_none
+  | some sel =>
+    cases sel with
+    | elems => exact absurd hx ov_mem_none
+    | one q =>
+      obtain ⟨v, hg, ht, hw⟩ := ho.1 q rfl
+      cases hd : descriptor st q with
+      | none => simp [ov_step_some, selStep, hg, hd, ovPlaces] at hx
+      | some d =>
+        obtain ⟨n, hh, c⟩ := d
+        cases hi : tc.segmentExtent t v (val i) with
+        | none => simp [ov_step_some, selStep, hg, hd, hi, ovPlaces] at hx
+        | some ab =>
+          obtain ⟨a, b⟩ := ab
+          cases hj : tc.segmentExtent t v (val j) with
+          | none => simp [ov_step_some, selStep, hg, hd, hj, ovPlaces] at hy
+          | some cd =>
+            obtain ⟨a', b'⟩ := cd
+            simp only [ov_step_some, selStep, hg, hd, hi, hj, Option.map_some] at hx hy
+            refine ov_slots_apart_one hL.1 (hL.2.2.2.2.1 t ht).1 (q := q) (hh := hh)
+              (ov_segment_lt hL hg ht hw hd hi) (ov_segment_lt hL hg ht hw hd hj) ?_ x hx y hy
+            intro k hk l hl
+            have := mem_offsets.mp hk
+            have := mem_offsets.mp hl
+            rcases Nat.lt_or_gt_of_ne hv with lt | gt
+            · have := hL.segmentExtent_ordered t ht v _ _ _ _ _ _ lt hi hj
+              omega
+            · have := hL.segmentExtent_ordered t ht v _ _ _ _ _ _ gt hj hi
+              omega
+
+theorem ov_sep_segment (hL : LawfulCells tc) (hf : ∀ x, pr x = true → x.holds tc val st act = true)
+    {o : Option Sel} {t u : Ty} {i j : Sym} (ho : OkO tc val st o (.segment t i))
+    (ht : ¬typesDiffer (StepR.segment t i) (StepR.segment u j) = true)
+    (h : indexPair tc pr t i j = .separates) :
+    ApartO (ovStep tc val st o (.segment t i)) (ovStep tc val st o (.segment u j)) := by
+  have he : t = u := ov_same_ty ht rfl rfl
+  subst u
+  apply ov_apart_segments hL ho
+  apply ov_provedNe hf
+  unfold indexPair at h
+  split at h
+  · split at h
+    · assumption
+    · cases h
+  · cases h
 
 theorem ov_sep_index (hL : LawfulSubscripts tc) (hf : ∀ x, pr x = true → x.holds tc val st act = true)
     {base : RPlace Ty} {o : Option Sel} (hsib : SibsO o) (hnd : base.elemsDistinct tc = true → NodupO o)
@@ -2045,11 +2142,12 @@ theorem ov_sep_sm {o : Option Sel} {m : Nat} {a : StepR Ty}
 /-- A position the judgment separates selects, from one selection whose
 elements are slots and distinct where the place is, places of which none
 overlaps one of the other's. -/
-theorem ov_sep (hL : LawfulSubscripts tc) (hf : ∀ x, pr x = true → x.holds tc val st act = true)
+theorem ov_sep (cells : LawfulCells tc) (hf : ∀ x, pr x = true → x.holds tc val st act = true)
     {base : RPlace Ty} {o : Option Sel} (hsib : SibsO o) (hnd : base.elemsDistinct tc = true → NodupO o)
     {a b : StepR Ty} (hoa : OkO tc val st o a) (hob : OkO tc val st o b)
     (h : stepJudge tc pr base a b = .separates) :
     ApartO (ovStep tc val st o a) (ovStep tc val st o b) := by
+  have hL := cells.1
   unfold stepJudge at h
   split at h
   · cases h
@@ -2064,7 +2162,7 @@ theorem ov_sep (hL : LawfulSubscripts tc) (hf : ∀ x, pr x = true → x.holds t
     | exact ov_sep_field h₁
     | exact ov_sep_measure h₁
     | exact ov_sep_payload h
-    | exact (hoa.1 : False).elim
+    | exact ov_sep_segment cells hf hoa h₂ h
     | exact ov_sep_index hL hf hsib hnd hoa hob h₂ h₃ h
     | exact ov_sep_page hL hf hsib hnd hoa hob h₂ h₃ h
     | exact ov_sep_range hL hf hsib hnd hoa hob h₂ h₃ h
@@ -2121,11 +2219,9 @@ theorem ov_shape_le {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {st : Store
     exact hb
   · cases hw
 
-theorem ov_shapedAt {t : Ty} {b : RPlace Ty} (h : shapedAt tc val st act t b = true) :
-    ∀ q, concretize tc val st act b = some (.one q) → ∀ n hh c, descriptor st q = some (n, hh, c) → n ≤ c := by
-  intro q hq n hh c hd
-  unfold shapedAt at h
-  rw [hq] at h
+theorem ov_lenShaped {t : Ty} {q : Place} (h : (Sel.one q).lenShaped tc st t = true)
+    {n hh c : Nat} (hd : descriptor st q = some (n, hh, c)) : n ≤ c := by
+  unfold Sel.lenShaped at h
   cases hg : st.get? q with
   | none => simp [hg] at h
   | some hv =>
@@ -2135,6 +2231,13 @@ theorem ov_shapedAt {t : Ty} {b : RPlace Ty} (h : shapedAt tc val st act t b = t
       exact ov_shape_le hw.1 hw.2 hg hd
     | ref p => simp [hg] at h
     | range b' es => simp [hg] at h
+
+theorem ov_shapedAt {t : Ty} {b : RPlace Ty} (h : shapedAt tc val st act t b = true) :
+    ∀ q, concretize tc val st act b = some (.one q) → ∀ n hh c, descriptor st q = some (n, hh, c) → n ≤ c := by
+  intro q hq n hh c hd
+  unfold shapedAt at h
+  rw [hq] at h
+  exact ov_lenShaped (t := t) h hd
 
 /-- What `boundsHold` and `shapedAlong` give each step of a place. -/
 theorem ov_stepOk {p : RPlace Ty} (hb : boundsHold tc val st act p = true)
@@ -2202,72 +2305,168 @@ theorem ov_step_index_val {i j : Sym} (h : val i = val j) (o : Option Sel) (t : 
   | none => rfl
   | some sel => exact ov_index_val h sel t
 
-/-! ### OverlapSound's walk -/
+/-! ### Disjoint walks from a common selection -/
 
-/-- The judgment's walk of two step lists from one place beside the fold of
-`concretize`: where it says disjoint, below a run of identical and
-transparent positions from one selection, no place one fold selects overlaps
-one the other selects. -/
-theorem ov_walk (hL : LawfulCells tc) (hf : ∀ x, pr x = true → x.holds tc val st act = true)
-    (hwf : rangesWellFormed st = true) (r : SRoot) :
-    ∀ (as bs pa pb : List (StepR Ty)) (same : Bool),
-      judgeSteps tc pr ⟨r, pa⟩ as bs same = .disjoint →
-      concretize tc val st act ⟨r, pa⟩ = concretize tc val st act ⟨r, pb⟩ →
-      SibsO (concretize tc val st act ⟨r, pa⟩) →
-      (RPlace.elemsDistinct tc ⟨r, pa⟩ = true → NodupO (concretize tc val st act ⟨r, pa⟩)) →
-      OkAlong tc val st act r pa as → OkAlong tc val st act r pb bs →
-      ApartO (concretize tc val st act ⟨r, pa ++ as⟩) (concretize tc val st act ⟨r, pb ++ bs⟩) := by
-  intro as
-  induction as with
-  | nil =>
-    intro bs pa pb same hj
-    cases bs <;> cases same <;> simp [judgeSteps] at hj
+/-- Disjoint places and protection of the second selection's range base,
+even in the absence of elements. -/
+def ApartBaseO (x y : Option Sel) : Prop :=
+  ApartO x y ∧ ∀ w ∈ ovPlaces x, ∀ b es, y = some (.elems b es) → w.covers b = false
+
+/-- A new range starts at the selected storage. A subrange keeps its base. -/
+theorem ov_step_base {sel : Sel} {s : StepR Ty} {b : Place} {es : List Place}
+    (hs : s ≠ .deref ∨ DeepO (some sel))
+    (h : ovStep tc val st (some sel) s = some (.elems b es)) : b = sel.storage := by
+  rw [ov_step_some] at h
+  cases sel with
+  | one q =>
+    by_cases hd : s = .deref
+    · subst s
+      rw [ov_deref_deep (hs.resolve_left (by simp) q (ov_mem_one.mpr rfl))] at h
+      cases h
+    rcases ov_one_shape (tc := tc) (val := val) (st := st) q s hd with
+      e | ⟨_, _, e⟩ | ⟨_, e, _⟩ <;> rw [e] at h <;> cases h
+    rfl
+  | elems p ps =>
+    by_cases hd : s = .deref
+    · subst s
+      rw [ov_sel_elems_deref] at h
+      cases h
+      rfl
+    rcases ov_elems_shape (tc := tc) (val := val) (st := st) p ps s hd with
+      e | ⟨_, _, e⟩ | ⟨_, _, e⟩ <;> rw [e] at h <;> cases h
+    rfl
+
+/-- A base below a deep selection is either its original base or below
+one of its places. In particular a dereference cannot switch roots here. -/
+theorem ov_fold_base (ss : List (StepR Ty)) {o : Option Sel} (hd : DeepO o)
+    {b : Place} {es : List Place} (h : ss.foldl (ovStep tc val st) o = some (.elems b es)) :
+    (∃ y ∈ ovPlaces o, y.covers b = true) ∨ ∃ ps, o = some (.elems b ps) := by
+  induction ss generalizing o with
+  | nil => exact .inr ⟨es, h⟩
+  | cons s ss ih =>
+    rcases ih (ov_step_deep hd s) h with ⟨y, hy, hb⟩ | ⟨ps, he⟩
+    · obtain ⟨z, hz, hzy⟩ := ov_step_covers (tc := tc) (val := val) (st := st) o s (.inr hd) y hy
+      exact .inl ⟨z, hz, ov_covers_trans hzy hb⟩
+    · cases o with
+      | none => cases he
+      | some sel =>
+        have eq := ov_step_base (.inr hd) he
+        cases sel with
+        | one p =>
+          change b = p at eq
+          subst b
+          exact .inl ⟨p, ov_mem_one.mpr rfl, ov_covers_refl p⟩
+        | elems p xs =>
+          change b = p at eq
+          subst b
+          exact .inr ⟨xs, rfl⟩
+
+theorem ov_apart_tails {o : Option Sel} (hs : SibsO o) {a b : StepR Ty} (ha : a ≠ .deref)
+    (hb : b ≠ .deref) (hap : ApartO (ovStep tc val st o a) (ovStep tc val st o b))
+    (as bs : List (StepR Ty)) :
+    ApartBaseO (as.foldl (ovStep tc val st) (ovStep tc val st o a))
+      (bs.foldl (ovStep tc val st) (ovStep tc val st o b)) := by
+  have da := ov_deep_step (tc := tc) (val := val) (st := st) hs ha
+  have db := ov_deep_step (tc := tc) (val := val) (st := st) hs hb
+  refine ⟨ov_apart_fold hap da db as bs, ?_⟩
+  intro w hw p es hp
+  obtain ⟨x, hx, hxw⟩ := (ov_fold_deep (tc := tc) (val := val) (st := st) as _ da).2 w hw
+  cases hc : w.covers p with
+  | false => rfl
+  | true =>
+    have hxp := ov_covers_trans hxw hc
+    rcases ov_fold_base bs db hp with ⟨y, hy, hyp⟩ | ⟨ps, he⟩
+    · have hh := ov_apart_of_covers (hap x hx y hy) hxp hyp
+      simp [Place.overlaps, ov_covers_refl] at hh
+    · cases o with
+      | none => cases he
+      | some sel =>
+        obtain ⟨k, rest, rfl⟩ := ov_below_step (tc := tc) (val := val) (st := st) hs ha x hx
+        rw [ov_step_base (.inl hb) he] at hxp
+        have hl := (ov_covers_iff.mp hxp).2.length_le
+        simp [Place.below] at hl
+        omega
+
+/-- Bounds following the selection itself, without reconstructing a root. -/
+def OkFrom (tc : TypeCells Ty) (val : Valuation) (st : Store) : Option Sel → List (StepR Ty) → Prop
+  | _, [] => True
+  | o, s :: ss => OkO tc val st o s ∧ OkFrom tc val st (ovStep tc val st o s) ss
+
+theorem ov_okFrom {r : SRoot} {pa ss : List (StepR Ty)} (h : OkAlong tc val st act r pa ss) :
+    OkFrom tc val st (concretize tc val st act ⟨r, pa⟩) ss := by
+  induction ss generalizing pa with
+  | nil => trivial
+  | cons s ss ih =>
+    have ht := ih h.2
+    rw [ov_conc_snoc] at ht
+    exact ⟨h.1, ht⟩
+
+omit [DecidableEq Ty] in
+theorem ov_step_segment_val {i j : Sym} (h : val i = val j) (o : Option Sel) (t : Ty) :
+    ovStep tc val st o (.segment t i) = ovStep tc val st o (.segment t j) := by
+  cases o with
+  | none => rfl
+  | some sel => cases sel <;> simp only [ov_step_some, selStep, h]
+
+/-- An identical or transparent pair either keeps a common selection or
+already separates two subtrees. The judgment extends its base on the left. -/
+theorem ov_walkFrom (hL : LawfulCells tc) (hf : ∀ x, pr x = true → x.holds tc val st act = true)
+    (hwf : rangesWellFormed st = true) {base : RPlace Ty} {o : Option Sel}
+    {as bs : List (StepR Ty)} {same : Bool} (hj : judgeSteps tc pr base as bs same = .disjoint)
+    (hsib : SibsO o) (hnd : base.elemsDistinct tc = true → NodupO o)
+    (ha : OkFrom tc val st o as) (hb : OkFrom tc val st o bs) :
+    ApartBaseO (as.foldl (ovStep tc val st) o) (bs.foldl (ovStep tc val st) o) := by
+  induction as generalizing bs o base same with
+  | nil => cases bs <;> cases same <;> simp [judgeSteps] at hj
   | cons a as ih =>
-    intro bs pa pb same hj heq hsib hnd hoka hokb
     cases bs with
     | nil => simp [judgeSteps] at hj
     | cons b bs =>
-      obtain ⟨hoa, hoka⟩ := hoka
-      obtain ⟨hob, hokb⟩ := hokb
-      rw [← heq] at hob
-      have ea : pa ++ a :: as = pa ++ [a] ++ as := by simp
-      have eb : pb ++ b :: bs = pb ++ [b] ++ bs := by simp
-      rw [ea, eb]
-      cases hsj : stepJudge tc pr ⟨r, pa⟩ a b with
+      obtain ⟨hoa, hoka⟩ := ha
+      obtain ⟨hob, hokb⟩ := hb
+      have continueWalk (eq : ovStep tc val st o a = ovStep tc val st o b) (same' : Bool)
+          (hj' : judgeSteps tc pr (base.extend [a]) as bs same' = .disjoint) :
+          ApartBaseO (as.foldl (ovStep tc val st) (ovStep tc val st o a))
+            (bs.foldl (ovStep tc val st) (ovStep tc val st o b)) := by
+        rw [← eq] at hokb ⊢
+        refine ih hj' (ov_sibs_step hwf hsib a) ?_ hoka hokb
+        intro he
+        obtain ⟨he₀, hinj⟩ := ov_elemsDistinct_snoc (r := base.root) (pa := base.steps) (a := a) he
+        exact ov_nodup_step hL hwf (hnd he₀) hinj hoa
+      cases hsj : stepJudge tc pr base a b with
       | identical =>
-        have hab := ov_identical hsj
         simp only [judgeSteps, hsj] at hj
-        refine ih bs (pa ++ [a]) (pb ++ [b]) same hj ?_ ?_ ?_ hoka hokb
-        · rw [ov_conc_snoc, ov_conc_snoc, heq, hab]
-        · rw [ov_conc_snoc]
-          exact ov_sibs_step hwf hsib a
-        · intro hed
-          obtain ⟨hed₀, hea⟩ := ov_elemsDistinct_snoc hed
-          rw [ov_conc_snoc]
-          exact ov_nodup_step hL.1 hwf (hnd hed₀) hea hoa
+        exact continueWalk (by rw [ov_identical hsj]) same hj
       | transparent =>
         obtain ⟨t, i, j, hshape, hinj, hed⟩ := ov_transparent hsj
         simp only [judgeSteps, hsj] at hj
         rcases hshape with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
         · by_cases hv : val i = val j
-          · refine ih bs (pa ++ [StepR.index t i]) (pb ++ [StepR.index t j]) false hj ?_ ?_ ?_ hoka hokb
-            · rw [ov_conc_snoc, ov_conc_snoc, ← heq]
-              exact ov_step_index_val hv _ t
-            · rw [ov_conc_snoc]
-              exact ov_sibs_step hwf hsib _
-            · intro _
-              rw [ov_conc_snoc]
-              exact ov_nodup_step hL.1 hwf (hnd hed) (fun e => by cases e) hoa
-          · rw [ov_conc_cons, ov_conc_cons, ← heq]
-            exact ov_apart_fold (ov_apart_ii hL.1 hoa hob hinj hv hsib (hnd hed))
-              (ov_deep_step hsib (fun e => by cases e)) (ov_deep_step hsib (fun e => by cases e)) as bs
-        · exact (hoa.1 : False).elim
+          · exact continueWalk (ov_step_index_val hv o t) false hj
+          · exact ov_apart_tails hsib (by intro e; cases e) (by intro e; cases e)
+              (ov_apart_ii hL.1 hoa hob hinj hv hsib (hnd hed)) as bs
+        · by_cases hv : val i = val j
+          · exact continueWalk (ov_step_segment_val hv o t) false hj
+          · exact ov_apart_tails hsib (by intro e; cases e) (by intro e; cases e)
+              (ov_apart_segments hL hoa hv) as bs
       | separates =>
         obtain ⟨hna, hnb⟩ := ov_sep_ne_deref hsj
-        rw [ov_conc_cons, ov_conc_cons, ← heq]
-        exact ov_apart_fold (ov_sep hL.1 hf hsib hnd hoa hob hsj) (ov_deep_step hsib hna)
-          (ov_deep_step hsib hnb) as bs
+        exact ov_apart_tails hsib hna hnb (ov_sep hL hf hsib hnd hoa hob hsj) as bs
       | overlaps => simp [judgeSteps, hsj] at hj
+
+/-- The path instance starts at the common selection of its two prefixes. -/
+theorem ov_walk (hL : LawfulCells tc) (hf : ∀ x, pr x = true → x.holds tc val st act = true)
+    (hwf : rangesWellFormed st = true) (r : SRoot) (as bs pa pb : List (StepR Ty)) (same : Bool)
+    (hj : judgeSteps tc pr ⟨r, pa⟩ as bs same = .disjoint)
+    (heq : concretize tc val st act ⟨r, pa⟩ = concretize tc val st act ⟨r, pb⟩)
+    (hsib : SibsO (concretize tc val st act ⟨r, pa⟩))
+    (hnd : RPlace.elemsDistinct tc ⟨r, pa⟩ = true → NodupO (concretize tc val st act ⟨r, pa⟩))
+    (ha : OkAlong tc val st act r pa as) (hb : OkAlong tc val st act r pb bs) :
+    ApartO (concretize tc val st act ⟨r, pa ++ as⟩) (concretize tc val st act ⟨r, pb ++ bs⟩) := by
+  have hok := ov_okFrom hb
+  rw [← heq] at hok
+  rw [ov_conc_append, ov_conc_append, ← heq]
+  exact (ov_walkFrom hL hf hwf hj hsib hnd (ov_okFrom ha) hok).1
 
 /-! ### SameOrDisjointSound's walk -/
 
