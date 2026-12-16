@@ -796,14 +796,14 @@ theorem walk [Code C P] (c : C) (env : Env) (s : StrandId) :
     StepWalk c env s (Kept (P := P) s) := by
   let w := frameWalk c env s
   exact {
-    pending := fun h hs ok hid hp hf step =>
-      ⟨w.pending h.1 hs ok hid hp hf step, h.2.pending hs ok hid hp⟩
+    pending := fun h hs ok hid hp hf step mode =>
+      ⟨w.pending h.1 hs ok hid hp hf step mode, h.2.pending hs ok hid hp⟩
     row := by
       intro a r code t evs ctl y h ok
       have g : Safe { a with store := t } := h.2.store (h.2.1.row code ok)
       exact ⟨w.row h.1 ok, (g.emit y _ (StepWalk.quietRows evs)).claims _⟩
-    set := fun h hs hid quiet fr adm adv =>
-      ⟨w.set h.1 hs hid quiet fr adm adv, h.2.quietSet _ quiet⟩
+    set := fun h hs hid quiet fr adm adv src =>
+      ⟨w.set h.1 hs hid quiet fr adm adv src, h.2.quietSet _ quiet⟩
     emit := fun h quiet => ⟨w.emit h.1 quiet, h.2.emit _ _ quiet⟩
     ended := fun h => ⟨w.ended h.1, h.2⟩
     drop := fun h => ⟨w.drop h.1, h.2.store (h.2.1.drop _)⟩
@@ -827,11 +827,11 @@ theorem walk [Code C P] (c : C) (env : Env) (s : StrandId) :
         · exact StepWalk.quietArgs _ _ _ rest
     launch := fun h ho hx => ⟨w.launch h.1 ho hx, Safe.launch ho hx _ _ _ _ _ _ _ h.1 h.2⟩
     inOrder := fun h ho hx => ⟨w.inOrder h.1 ho hx, Safe.inOrder ho hx _ _ _ _ h.1 h.2⟩
-    create := fun h ho ok => ⟨w.create h.1 ho ok, h.2.create ok⟩
+    create := fun h ho ok src => ⟨w.create h.1 ho ok src, h.2.create ok⟩
     share := fun h ok => ⟨w.share h.1 ok, h.2.share ok⟩
     close := by
-      intro a m n y hs p d pend x st h ok hsx hid hp fr adv
-      refine ⟨w.close h.1 ok hsx hid hp fr adv, ?_⟩
+      intro a m n y hs p d pend x st h ok hsx hid hp fr adv mode
+      refine ⟨w.close h.1 ok hsx hid hp fr adv mode, ?_⟩
       apply (h.2.close ok).install
       intro i
       have le := total_set (m := n) (h.2.close ok).ids st i
@@ -839,8 +839,8 @@ theorem walk [Code C P] (c : C) (env : Env) (s : StrandId) :
       exact le
     begin := fun h ok => ⟨w.begin h.1 ok, h.2.beginAtomic ok⟩
     complete := by
-      intro a m n y os pend x st h ok hsx hid hp fr adv
-      refine ⟨w.complete h.1 ok hsx hid hp fr adv, ?_⟩
+      intro a m n y os pend x st h ok hsx hid hp fr adv mode
+      refine ⟨w.complete h.1 ok hsx hid hp fr adv mode, ?_⟩
       apply (h.2.complete ok).install
       intro i
       have le := total_set (m := n) (h.2.complete ok).ids st i
@@ -864,8 +864,8 @@ theorem Safe.mark (h : Safe m) (pre : a.trace.toList <+: m.trace.toList) :
 theorem host (s : StrandId) : HostWalk s (Kept (P := P) s) where
   mark := fun h => ⟨(frameHost s).mark h.1, h.2.mark h.1.trace⟩
   produced := by
-    intro a m x md here h hs eq
-    refine ⟨(frameHost s).produced here.1 h.1 hs eq, ?_⟩
+    intro a m x md here h hs eq mode
+    refine ⟨(frameHost s).produced here.1 h.1 hs eq mode, ?_⟩
     have curr : m.strand? s = some x := by unfold Machine.strand?; rw [eq]; exact hs
     have hid := StepWalk.found_id hs
     refine h.2.enqueue (ps := []) curr hid rfl ?_ ?_

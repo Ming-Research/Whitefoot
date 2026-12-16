@@ -1326,7 +1326,7 @@ theorem Rel.row (h : Rel s a a) {r : StrandReach} {code : Row P} {t : Store} {ev
 
 theorem frameWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) : StepWalk c env s (Rel (P := P) s) where
   pending := by
-    intro a n x st p es h hs ok hid _ hfr _
+    intro a n x st p es h hs ok hid _ hfr _ _
     cases p with
     | release q w =>
       cases hr : Kernel.release w a st.id q with
@@ -1351,7 +1351,7 @@ theorem frameWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) : Ste
       · cases ok
         exact ((h.emit _ _).drop act).set hs hid (.of_eq hfr)
   row := fun h ok => h.row ok
-  set := fun h hs hid _ fr _ _ => h.set hs hid fr
+  set := fun h hs hid _ fr _ _ _ => h.set hs hid fr
   emit := fun h _ => h.emit _ _
   ended := fun h => h.congr rfl rfl rfl rfl rfl rfl rfl
   drop := fun h => h.drop _
@@ -1361,12 +1361,12 @@ theorem frameWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) : Ste
   start := fun h ho hx => h.start ho hx _ _ _ _
   launch := fun h ho hx => Rel.launch ho hx _ _ _ _ _ _ _ h
   inOrder := fun h ho hx => Rel.inOrder ho hx _ _ _ _ h
-  create := fun h ho ok => (h.create ok).setCounts ho _ (by simp [StepWalk.create_counts ok])
+  create := fun h ho ok _ => (h.create ok).setCounts ho _ (by simp [StepWalk.create_counts ok])
     (by simp [StepWalk.create_counts ok])
   share := fun h ok => h.share ok
-  close := fun h ok hs hid _ fr _ => (h.close ok).set hs hid fr
+  close := fun h ok hs hid _ fr _ _ => (h.close ok).set hs hid fr
   begin := fun h ok => h.begin ok
-  complete := fun h ok hs hid _ fr _ => (Rel.complete h ok).set hs hid fr
+  complete := fun h ok hs hid _ fr _ _ => (Rel.complete h ok).set hs hid fr
   reduce := fun h ok => Rel.reduceAll h ok
   results := fun h ok => Rel.results h ok
   commit := fun h => h.congr rfl rfl rfl rfl rfl rfl rfl
@@ -1440,7 +1440,7 @@ theorem Rel.hostEnded (h : Rel s a m) (v : Held) :
 
 theorem frameHost (s : StrandId) : HostWalk s (Rel (P := P) s) where
   mark := fun h => h.mark
-  produced := fun {_ _ x md} _ h hs _ =>
+  produced := fun {_ _ x md} _ h hs _ _ =>
     h.set (st := { x with mode := md }) hs (by have hid := StepWalk.found_id hs; exact hid) (.of_eq rfl)
   hostEnded := fun h => h.hostEnded _
 
