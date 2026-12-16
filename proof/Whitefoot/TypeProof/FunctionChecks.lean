@@ -10,9 +10,9 @@ and constants separately from the callbacks, with the types first.
 
 namespace Kernel
 namespace L3
-open Modules (Params Program DeclView FileId)
+open Modules (Params DeclView FileId)
 
-variable {pr : Params} {l3 : L3Params} {p : Program} {enc : Encoding}
+variable {pr : Params} {l3 : L3Params} {p : Modules.Program} {enc : Encoding}
   {r : Modules.DeclRef} {i : Instance} {sc : NameScope}
 
 private theorem validHeader (src : SourceFormat p) {f : FileId} {d : DeclView}
