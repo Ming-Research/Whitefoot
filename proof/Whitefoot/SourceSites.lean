@@ -469,11 +469,13 @@ structure SiteCode where
   base : SourceCodeK
   sites : List Site
 
-/-- An ordinary point can start a site. A member point belongs to the
-site containing its statement, including the first statement. -/
+/-- An ordinary point can start a site. The member's phase-zero entry
+and its return belong to the site containing its statement. Only the
+entry carries the caller. -/
 def SiteCode.siteAt (c : SiteCode) (pt : SourcePt) : Option Site :=
   c.sites.find? fun s => s.fn == pt.fn &&
-    if pt.caller.isSome || pt.phase == memberReturnPhase then s.positions.contains pt.pos
+    if pt.caller.isSome then pt.phase == 0 && s.positions.contains pt.pos
+    else if pt.phase == memberReturnPhase then s.positions.contains pt.pos
     else s.first == pt.pos && pt.phase == 0
 
 /-- The member runs its statement in the current store, selecting the

@@ -213,13 +213,14 @@ def Control.Plain : Control P → Prop
   | .overlap _ cells _ => cells = []
   | _ => True
 
-/-- A whole-statement start accounts for a `join`. A `joinOne` is at a
-statement's phase 5 and is the first control of that row in every
+/-- A whole-statement start accounts for a `join`. A `joinOne` is at an
+ordinary statement's phase 5 and is the first control of that row in every
 activation. -/
 def Control.SourceJoins (mk : SourcePt → List Passed → P) (prm : Params)
     (src : Source) (info : PosLookup) (pt : SourcePt) : Control P → Prop
   | .join _ => ∃ f, src.fn? pt.fn = some f ∧ startsWhole f.body = true
-  | .joinOne _ _ => ∃ f pi, src.fn? pt.fn = some f ∧ info f pt.pos = some pi ∧ pt.phase = 5 ∧
+  | .joinOne _ _ => ∃ f pi, src.fn? pt.fn = some f ∧ info f pt.pos = some pi ∧
+      pt.phase = 5 ∧ pt.caller = none ∧
       ∀ act, ∃ dest next, sourceRowWith mk prm src info pt act = .finish (.joinOne dest next)
   | _ => True
 
@@ -244,17 +245,21 @@ private theorem sourceRowWith_plain_and_joins (mk : SourcePt → List Passed →
     (info : PosLookup) (pt : SourcePt) (act : ActId) :
     RowFinishes (fun c => c.Plain ∧ Control.SourceJoins mk prm src info pt c)
       (sourceRowWith mk prm src info pt act) := by
+  cases ordinary : pt.caller
+  case some =>
+    simp only [sourceRowWith, ordinary]
+    exact .outside _
   cases hf : src.fn? pt.fn with
   | none =>
-    simp only [sourceRowWith, hf]
+    simp only [sourceRowWith, ordinary, hf]
     exact .outside _
   | some f =>
     cases hi : info f pt.pos with
     | none =>
-      simp only [sourceRowWith, hf, hi]
+      simp only [sourceRowWith, ordinary, hf, hi]
       exact .outside _
     | some pi =>
-      simp only [sourceRowWith, hf, hi]
+      simp only [sourceRowWith, ordinary, hf, hi]
       -- Follow the row constructors. At a start, splitting the ownedAll
       -- test gives its success equation. Reduce a value initializer's
       -- selected continuation at the value read before splitting its match.
@@ -279,7 +284,7 @@ private theorem sourceRowWith_plain_and_joins (mk : SourcePt → List Passed →
         | split
       all_goals
         have phase : pt.phase = 5 := by assumption
-        refine .finish _ ⟨True.intro, f, pi, hf, hi, phase, ?_⟩
+        refine .finish _ ⟨True.intro, f, pi, hf, hi, phase, ordinary, ?_⟩
         intro other
         simp_all only [sourceRowWith]
         exact ⟨_, _, rfl⟩
