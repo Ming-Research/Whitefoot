@@ -152,7 +152,7 @@ structure FrameAt (m : Machine P) (s : StrandId) (f : Frame P) : Prop where
   origin : f.act.1 = f.origin
   number : f.act.2 < (m.counts f.origin).acts
   live : f.act ∈ m.store.acts
-  dest : ∀ p, f.dest = some p → Local f.origin p
+  dest : ∀ p ∈ f.dests, Local f.origin p
   children : ∀ x ∈ f.children, Child m f.origin x
 
 variable {f : Frame P} {fs : List (Frame P)}
