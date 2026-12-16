@@ -1,5 +1,6 @@
 import Whitefoot.Interface.Relations
 import Whitefoot.TypeProof.Storage
+import Whitefoot.Interpreter
 
 /-! # PRE-1 entry places and the lifetime of a captured selection -/
 
@@ -116,13 +117,15 @@ private def keySetSample : Owned := .agg true 0 (Parts.ofList [
 private def first := Place.binding act "keys"
 private def second := Place.binding act "other"
 private def captured (selector : Place) : Held := .range base [entry]
+private def emptyView (selector : Place) : Held := .range base []
+private def element (selector : Place) : Held := .ref entry
 
 /-- The trace comes from the actual bindings. A write of the same key set
 still ends the view selected through it, including a view with no elements. -/
 private def stillValid (v : Held) (w : Place) : Bool :=
   let p := Place.binding act "selection"
-  let row : Row Unit := .write p v (.write w (.owned .unit) (.finish (.goto ())))
-  let st := initial.setRoot w.root (some (.owned .unit))
+  let row : Row Unit := .write p v (.write w (.owned keySetSample) (.finish (.goto ())))
+  let st := initial.setRoot w.root (some (.owned keySetSample))
   match execRow {} row st [] with
   | .ok _ es _ => refValid ((es.map fun e => Event.mk [] e.toEvKind [] false).toArray) p.root
   | _ => false
@@ -132,5 +135,19 @@ private def stillValid (v : Held) (w : Place) : Bool :=
 #guard stillValid (.ref entry) first
 #guard !(stillValid (captured second) second)
 #guard stillValid (captured first) second
+#guard !(stillValid (emptyView first) first)
+#guard stillValid (emptyView second) first
+#guard !(stillValid (element first) first)
+
+private def afterCall (v : Held) (after : List EvKind) : Bool :=
+  let kinds := bindEvents act [("argument", v)] ++ after
+  refValid ((kinds.map fun e => Event.mk [] e [] false).toArray) (.binding act "argument")
+
+#guard !(afterCall (element first) [.scopeEnd [first.root]])
+#guard !(afterCall (captured first) [.access ⟨.consume, first⟩])
+#guard afterCall (captured first) [.access ⟨.write, entry⟩]
+#guard !(afterCall (emptyView first) [.access ⟨.write, base⟩])
+#guard afterCall (captured first)
+  (bindEvents act [("argument", captured second)] ++ [.access ⟨.write, first⟩])
 
 end MapPlacesProbe
