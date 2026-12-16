@@ -326,7 +326,7 @@ supply, so its row names piece 11 as a whole.
 | 10 #1058 | `Names.lean` | `LookupUnique`, `LookupByRoleOnly`, `LookupExtendsResolve`, `InventoryConditionsGiveOnce`, `InventoryOrderFree`, `InventorySources` for scope and unique lookup | 2 |
 | 11 #1059 | `Typing.lean` | Part 1: the repairs of [Typing's statements](#typings-statements-1059), `AssignStoresOnce`, `TypingFillsView`, `L3.valueType_iff`, and `typedViewSources_of_parts`, which gives `TypedViewSources` from the statements of parts 3 to 7 | None |
 | 11 #1267 | `TypingState.lean` | Part 2 proves `NoReferenceStored` (`noReferenceStored`) and `BinderTypeFunctional` (`binderTypeFunctional`) | None |
-| 11 #1268 | `EntryViews.lean` | Part 3: `TypedViewsEntryFree`, typing's view and inventory under a changed entry list | None |
+| 11 #1268 | `EntryViews.lean`, `EntryCongruence.lean` | Part 3: `typedViewsEntryFree` proves `TypedViewsEntryFree`, typing's view, inventory and bound unit under a changed entry list | None |
 | 11 #1269 | `ModuleVerdicts.lean` | Part 4: `ModuleVerdictSources`, `Formed`, `PassesFN6`, `Regular` and the selected entries from module acceptance | 2, 10 |
 | 11 #1270 | `ScopeTypes.lean` | Part 5: `ScopeTypeSources` | 2, 5, 6, 9, 10, `ModuleVerdictSources` |
 | 11 #1271 | `Views.lean` | Part 6: `ViewSources`, the encoder and `ViewOf` | 2, 9, 10, `ModuleVerdictSources`, `ScopeTypeSources`; part 1's `TypingFillsView` and `L3.valueType_iff` as merged lemmas |
@@ -497,12 +497,15 @@ The shared files imported by `Interface.lean` divide the remaining work.
   preserves the inventory and bound unit and commutes with typing.
   #1063 shows that the chapter 6 judgments on the two typed views agree.
   Part 14.5 (#1266) covers any schedule, including the one for coverage.
-  The schedule receives the closure
-  and the source program with the entry list removed. Each inspection
-  uses the declaration's scope in the original program. For the two
-  separately built `entryChecks`, #1266 must prove equality of the function
-  and parent rows, the instance keys, request sites, individual results
-  and reports. This includes successful visits with no diagnostic.
+  The schedule receives the fuel, the closure and the source program.
+  `entryChecks` clears the entry list of a module program's own graph
+  and leaves a source bundle unchanged. Each inspection uses the
+  declaration's scope in the original program. For the two separately
+  built `entryChecks`, #1266 must prove
+  equality of the function and parent rows, the instance keys, request
+  sites, individual results and reports, including successful visits
+  with no diagnostic. The runs must also agree on whether the schedule
+  ended within the given fuel.
   #1043 derives the TYPE-12 parameters on each side in
   `EntryInputsIndependent` and supplies `Modules.EntryInputsAgree` through
   `ActualEntryChecks`. #515 applies L13's `EntriesIndependent` to these
@@ -1095,6 +1098,35 @@ types of parameters, results and every value a statement evaluates, the
 types `ValueType` holds of (`L3.valueType_iff`); `ViewOf`'s last conjunct
 then holds of an unbound result too.
 
+### Typing under a change of entries (#1268)
+
+A source bundle starts at `main` (PROG-3). It has no graph whose entries
+could be replaced (MOD-9). In `proof/Fixtures/TypeInterface.lean`,
+`rootStdBundle` selects standard library modules from a graph at the empty
+directory. That directory is also the value of `ownRoot` for a bundle.
+At `3da1a0b65`, `withEntries` replaced the standard library's entries
+there. The original bound unit contained the bundle and both library
+modules. Replacing the entries with one naming an unregistered module
+lost that result ([run 49670588846](https://github.com/Ming-Research/Whitefoot/actions/runs/49670588846),
+the second guard at line 1034). Both `GraphForms` premises hold for every
+bundle.
+
+`Modules.withEntries` now leaves a bundle unchanged. In particular,
+`entryChecks` passes the bundle to the visit schedule with the standard
+library's entries intact. For a module program it still clears the own
+graph's entries for the schedule and restores the original program in
+each demand's scope.
+
+For a module program, successful formation on both sides gives a clear
+entry check at the root. The walk and row checks agree independently
+of the entry list, so formation also agrees when starting at the
+standard library. At a fixed inventory the statement walk changes the
+program held in its context and preserves the locals, pending initializers,
+reports and uses. The proof uses these facts to compare the inventories
+and the records produced by typing. The bound unit of a module program
+reads its module paths from graph rows and its file lists from the host,
+so filling the typed records leaves that unit unchanged.
+
 ### Instance finiteness (#1061)
 
 #1061 found four defects of the shared statements and the model, fixed
@@ -1119,7 +1151,8 @@ the `std` graph binds no package; an accepted program now gives it.
 **Witnesses against `InstancesFinite` as #505 merged it.**
 
 - (a) It did not require a bound unit. When `boundUnit p` fails,
-  `unitModules` is empty (`Declarations.lean` 687), so `Formed` and
+  `unitModules` is empty (`Modules.Program.unitModules` in
+  `Declarations.lean`), so `Formed` and
   `PassesFN6` hold vacuously and `Generated` is empty, since `ScopeOf`
   requires a unit module (`TypeProof/Dependencies.lean` 13). But a bundle's
   entry and its calls are found without the unit: `namedEntries` gives
@@ -1179,12 +1212,23 @@ fields alone, which never leave the unit.
 
 | Part | Statement | Its prover's premises | Bound unit | Estimate |
 | --- | --- | --- | --- | --- |
-| 13a | `WrittenCyclesStayInModule` | `LookupExtendsResolve`, `LookupByRoleOnly`, `Modules.AcceptedGraphAcyclic` | taken: the module graphs formed | 1000 to 1500 lines |
+| 13a | `WrittenCyclesStayInModule` | `LookupExtendsResolve`, `Modules.AcceptedGraphAcyclic` | taken: the module graphs formed | 1000 to 1500 lines |
 | 13b | `WrittenUsesFinite` | `ExpandedArguments`, `LookupByRoleOnly` | not taken: with no unit module there is no scope | 600 to 1000 lines |
 | 13c | `GeneratedFinite` | 13a, 13b, `WrittenEdges` | not taken: with no unit module `Generated` and `FieldGenerated` are empty | 1500 to 2000 lines |
 | 13d | `CallsCovered` | None. `subst_kind` proves kind preservation directly from substitution. | taken: an entry is reachable without it while `Generated` is empty | 498 lines in `Calls.lean` |
 | 13e | `PartTypesFromFields` | `ExpandedArguments`, `LookupByRoleOnly` | No bound unit needed. An empty unit leaves only the fixed rows in `Inventory.ofProgram`. | 1103 lines in `PartTypes.lean` plus shared lemmas in `Finite.lean` and `Subst.lean` |
 | 13f | joins `InstancesFinite` and `PartTypesFinite` | 13a to 13e, `typedUnitOk`, `successors_of_view` | from `InstancesFinite` by `typedUnitOk` | 300 to 500 lines |
+
+**The target of a prelude lookup (#1274).** With `("Some", .enumVariant)`
+in `prelExtra`, the old second disjunct of `LookupExtendsResolve` held
+even for a target `.decl (.decl m "Some") d` in a module the record
+cannot name. This is a witness to what the disjunct allowed. The actual
+`moduleCandidates` in `Names.lean` pairs each extra with
+`.prelude name .typeName`. The disjunct now requires that target, so a
+program declaration must come from resolution. Part 13a's
+`writtenCyclesStayInModule_of_lookup` in `TypeProof/WrittenCycles.lean`
+follows each lookup at its own site, including in a binding or interface,
+without comparing roles.
 
 13f takes the finiteness of `Reachable`, of the inferred terms and of
 `Needed` as images and subsets of `Generated` (13c, 13d), and `Successors`
