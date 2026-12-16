@@ -311,42 +311,67 @@ private theorem checked_scope (sources : ConstArgumentSources) (args : Arguments
       have cover := context_coverage sources args hm hd ctx
       exact ⟨src, σ, ctx, (local_failure cover σ bad).mpr ⟨slot, ty, use, a, fault, failed⟩⟩
 
-end L3
-open L3
+/-- A supplied body determines the scope. A pending function still has
+the const expressions written in its signature. -/
+def EntryCase.constScope (e : EntryCase) (i : Instance) (sc : NameScope) : Prop :=
+  Defined e.pr e.l3 e.p i.fn sc ∨
+    (Modules.definitionOf e.p i.fn = none ∧ boundaryScope e.pr e.l3 e.p i.fn = some sc)
 
-theorem entryConstChecks_of (sources : ConstArgumentSources) (verdicts : ModuleVerdictSources)
-    (once : InventoryConditionsGiveOnce) (written : ∀ e : EntryCase, WrittenValues e.pr e.l3 e.p) :
-    EntryConstChecks := by
-  intro e i reach
+def ConstChecksAt (e : EntryCase) : Prop :=
+  ∀ i, e.reaches i →
+    (∀ sc, e.constScope i sc → CheckedConsts sc (constants i.args)) ∧
+    ∀ d, e.requests i d → CheckedConsts d.scope (constants d.args)
+
+theorem entryConstChecksAt (sources : ConstArgumentSources) (verdicts : ModuleVerdictSources)
+    (once : InventoryConditionsGiveOnce) (e : EntryCase) (written : WrittenValues e.pr e.l3 e.p) :
+    ConstChecksAt e := by
+  intro i reach
   obtain ⟨sel, u, passed⟩ := e.modules
   have args := (verdicts _ _ sel _ u passed).1.2
   obtain ⟨_, headers, _, full, _⟩ := e.view e.r e.entry i reach
   constructor
-  · intro sc defined
+  · intro sc selected
     obtain ⟨_, bound⟩ := typedUnitOk passed.raw.bound
-    exact checked_scope sources args (written e) (reachable_definition_scope bound e.entry reach defined)
-      (headers sc (.inl defined)).1
+    rcases selected with defined | ⟨_, signature⟩
+    · exact checked_scope sources args written (reachable_definition_scope bound e.entry reach defined)
+        (headers sc (.inl defined)).1
+    · have home : GeneratedProof.SelectedHead e.p (.function i.fn) := by
+        intro m n eq
+        exact reachable_module bound e.entry reach m n (GeneratedProof.Head.function.inj eq)
+      exact checked_scope sources args written (GeneratedProof.boundary_scope home signature)
+        (headers sc (.inr signature)).1
   · intro d request
     obtain ⟨a, source⟩ := requested_source request
-    exact checked_scope sources args (written e) (PartTypes.scope_of_demand source)
+    exact checked_scope sources args written (PartTypes.scope_of_demand source)
       (requested_header once args source (full d request))
 
 /-- Use literal propagation and the const reports of the same entry
 directly, including requests that share a visit key. -/
-theorem L3.entryConstSuccess (checks : EntryConstChecks) (e : EntryCase)
+theorem entryConstSuccess (e : EntryCase) (checks : ConstChecksAt e)
     (literals : ∀ i, e.reaches i → LiteralSubterms i.args ∧
       ∀ d, e.requests i d → LiteralSubterms d.args)
     (quiet : ∀ i, e.reaches i →
-      (∀ sc, Defined e.pr e.l3 e.p i.fn sc → constQuestions sc (constants i.args) = []) ∧
+      (∀ sc, e.constScope i sc → constQuestions sc (constants i.args) = []) ∧
       ∀ d, e.requests i d → constQuestions d.scope (constants d.args) = []) :
     ∀ i, e.reaches i →
-      (∀ sc, Defined e.pr e.l3 e.p i.fn sc → ConstSuccess sc (constants i.args)) ∧
+      (∀ sc, e.constScope i sc → ConstSuccess sc (constants i.args)) ∧
       ∀ d, e.requests i d → ConstSuccess d.scope (constants d.args) := by
   intro i reach
-  obtain ⟨fn, nominal⟩ := checks e i reach
+  obtain ⟨fn, nominal⟩ := checks i reach
   obtain ⟨args, requests⟩ := literals i reach
   obtain ⟨clear, fields⟩ := quiet i reach
   exact ⟨fun sc hd => (fn sc hd).1 (literalConsts_of_subterms args) (clear sc hd),
     fun d h => (nominal d h).1 (literalConsts_of_subterms (requests d h)) (fields d h)⟩
+
+end L3
+open L3
+
+/-- Project the definition and nominal clauses for the shared composition. -/
+theorem entryConstChecks_of (sources : ConstArgumentSources) (verdicts : ModuleVerdictSources)
+    (once : InventoryConditionsGiveOnce) (written : ∀ e : EntryCase, WrittenValues e.pr e.l3 e.p) :
+    EntryConstChecks := by
+  intro e i reach
+  obtain ⟨fn, nominal⟩ := entryConstChecksAt sources verdicts once e (written e) i reach
+  exact ⟨fun sc defined => fn sc (.inl defined), nominal⟩
 
 end Kernel
