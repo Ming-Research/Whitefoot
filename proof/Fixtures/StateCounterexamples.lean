@@ -86,13 +86,18 @@ def arrayCells : TypeCells T where
   releaseAction _ := false
   word := u64
 
+/-- Capturing a range projects the machine's slots into logical order. -/
+def projectionType : T → T
+  | .wordStorage => .arr u64
+  | ty => ty
+
 /-- A fixture with a configurable comparison row and theory step. -/
 def cxWith (cmp : String → Option Cmp) (contra : List Rel → Bool := fun _ => false)
     (sup : List Rel → Term → Option Int := fun _ _ => none) : StateSetting :=
   { toRelSetting := RelProbe.setting
     truth := T.bool
     rangeCells := some arrayCells
-    projectionTy := fun ty => if ty == T.wordStorage then T.arr u64 else ty
+    projectionTy := projectionType
     typed := cxTyped
     range := tRange
     rowCmp := cmp
