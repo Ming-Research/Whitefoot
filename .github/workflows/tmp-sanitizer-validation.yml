@@ -4,6 +4,7 @@ on:
     branches: ['wf-try/**']
 
 permissions:
+  actions: read
   contents: read
 
 env:
@@ -178,4 +179,75 @@ jobs:
               print(f"Omitted-execution control failed as required: {wrong}")
           else:
               raise AssertionError("an omitted execution passed")
+          PYTHON
+
+  metadata:
+    name: Read CI job timestamps for the completed pairs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Read first-attempt job records from Actions
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PYTHON'
+          from concurrent.futures import ThreadPoolExecutor
+          import json
+          import os
+          import re
+          from urllib.parse import quote
+          from urllib.request import Request, urlopen
+
+          rounds = [('wide', 1, 'candidate', [('gate', 'f253ed1bc648856764b40576af27f2db3a7b346c', '49778983590'), ('io-hosts', 'f253ed1bc648856764b40576af27f2db3a7b346c', '49778983699'), ('sanitizers', 'f253ed1bc648856764b40576af27f2db3a7b346c', '49778983662'), ('proof', 'f253ed1bc648856764b40576af27f2db3a7b346c', '49778983641'), ('map-sanitizers', 'f253ed1bc648856764b40576af27f2db3a7b346c', '49778983639'), ('design-readiness', 'f253ed1bc648856764b40576af27f2db3a7b346c', '49778983554')]), ('wide', 1, 'control', [('gate', '394cc1d0a29a615e83ca9773ef4754d6691f0b14', '49780503768'), ('io-hosts', '394cc1d0a29a615e83ca9773ef4754d6691f0b14', '49780503715'), ('sanitizers', '394cc1d0a29a615e83ca9773ef4754d6691f0b14', '49780503759'), ('proof', '394cc1d0a29a615e83ca9773ef4754d6691f0b14', '49780503705'), ('map-sanitizers', '394cc1d0a29a615e83ca9773ef4754d6691f0b14', '49780503920'), ('design-readiness', '394cc1d0a29a615e83ca9773ef4754d6691f0b14', '49780503765')]), ('narrow', 1, 'control', [('gate', '17b615606f7da33846767c7229feef6e77d54b08', '49782191043'), ('io-hosts', '17b615606f7da33846767c7229feef6e77d54b08', '49782190785'), ('sanitizers', '17b615606f7da33846767c7229feef6e77d54b08', '49782190968'), ('proof', '17b615606f7da33846767c7229feef6e77d54b08', '49782190901'), ('map-sanitizers', '17b615606f7da33846767c7229feef6e77d54b08', '49782190984'), ('design-readiness', '17b615606f7da33846767c7229feef6e77d54b08', '49782195191')]), ('narrow', 1, 'candidate', [('gate', 'd68b8ed37eaede279a954974ddfd077e6f28d7d7', '49783869276'), ('io-hosts', 'd68b8ed37eaede279a954974ddfd077e6f28d7d7', '49783869590'), ('sanitizers', 'd68b8ed37eaede279a954974ddfd077e6f28d7d7', '49783869364'), ('proof', 'd68b8ed37eaede279a954974ddfd077e6f28d7d7', '49783869248'), ('map-sanitizers', 'd68b8ed37eaede279a954974ddfd077e6f28d7d7', '49783869341'), ('design-readiness', 'd68b8ed37eaede279a954974ddfd077e6f28d7d7', '49783869235')]), ('wide', 2, 'control', [('gate', '394cc1d0a29a615e83ca9773ef4754d6691f0b14', '49785362636'), ('io-hosts', '394cc1d0a29a615e83ca9773ef4754d6691f0b14', '49785362635'), ('sanitizers', '394cc1d0a29a615e83ca9773ef4754d6691f0b14', '49785362631'), ('proof', '394cc1d0a29a615e83ca9773ef4754d6691f0b14', '49785362713'), ('map-sanitizers', '394cc1d0a29a615e83ca9773ef4754d6691f0b14', '49785362633'), ('design-readiness', '394cc1d0a29a615e83ca9773ef4754d6691f0b14', '49785362618')]), ('wide', 2, 'candidate', [('gate', 'f253ed1bc648856764b40576af27f2db3a7b346c', '49786864012'), ('io-hosts', 'f253ed1bc648856764b40576af27f2db3a7b346c', '49786864219'), ('sanitizers', 'f253ed1bc648856764b40576af27f2db3a7b346c', '49786863982'), ('proof', 'f253ed1bc648856764b40576af27f2db3a7b346c', '49786864003'), ('map-sanitizers', 'f253ed1bc648856764b40576af27f2db3a7b346c', '49786864064'), ('design-readiness', 'f253ed1bc648856764b40576af27f2db3a7b346c', '49786864114')]), ('narrow', 2, 'candidate', [('gate', 'd68b8ed37eaede279a954974ddfd077e6f28d7d7', '49788001343'), ('io-hosts', 'd68b8ed37eaede279a954974ddfd077e6f28d7d7', '49788001313'), ('sanitizers', 'd68b8ed37eaede279a954974ddfd077e6f28d7d7', '49788001329'), ('proof', 'd68b8ed37eaede279a954974ddfd077e6f28d7d7', '49788001302'), ('map-sanitizers', 'd68b8ed37eaede279a954974ddfd077e6f28d7d7', '49788001309'), ('design-readiness', 'd68b8ed37eaede279a954974ddfd077e6f28d7d7', '49788001317')]), ('narrow', 2, 'control', [('gate', '17b615606f7da33846767c7229feef6e77d54b08', '49789343791'), ('io-hosts', '17b615606f7da33846767c7229feef6e77d54b08', '49789343870'), ('sanitizers', '17b615606f7da33846767c7229feef6e77d54b08', '49789343946'), ('proof', '17b615606f7da33846767c7229feef6e77d54b08', '49789344320'), ('map-sanitizers', '17b615606f7da33846767c7229feef6e77d54b08', '49789343799'), ('design-readiness', '17b615606f7da33846767c7229feef6e77d54b08', '49789343909')]), ('wide', 3, 'candidate', [('gate', 'f253ed1bc648856764b40576af27f2db3a7b346c', '49790950517'), ('io-hosts', 'f253ed1bc648856764b40576af27f2db3a7b346c', '49790950533'), ('sanitizers', 'f253ed1bc648856764b40576af27f2db3a7b346c', '49790950516'), ('proof', 'f253ed1bc648856764b40576af27f2db3a7b346c', '49790950494'), ('map-sanitizers', 'f253ed1bc648856764b40576af27f2db3a7b346c', '49790950567'), ('design-readiness', 'f253ed1bc648856764b40576af27f2db3a7b346c', '49790950584')]), ('wide', 3, 'control', [('gate', '394cc1d0a29a615e83ca9773ef4754d6691f0b14', '49792343225'), ('io-hosts', '394cc1d0a29a615e83ca9773ef4754d6691f0b14', '49792343224'), ('sanitizers', '394cc1d0a29a615e83ca9773ef4754d6691f0b14', '49792343914'), ('proof', '394cc1d0a29a615e83ca9773ef4754d6691f0b14', '49792343392'), ('map-sanitizers', '394cc1d0a29a615e83ca9773ef4754d6691f0b14', '49792343545'), ('design-readiness', '394cc1d0a29a615e83ca9773ef4754d6691f0b14', '49792343444')]), ('narrow', 3, 'control', [('gate', '17b615606f7da33846767c7229feef6e77d54b08', '49794200880'), ('io-hosts', '17b615606f7da33846767c7229feef6e77d54b08', '49794201011'), ('sanitizers', '17b615606f7da33846767c7229feef6e77d54b08', '49794200917'), ('proof', '17b615606f7da33846767c7229feef6e77d54b08', '49794200841'), ('map-sanitizers', '17b615606f7da33846767c7229feef6e77d54b08', '49794200881'), ('design-readiness', '17b615606f7da33846767c7229feef6e77d54b08', '49794201142')]), ('narrow', 3, 'candidate', [('gate', 'd68b8ed37eaede279a954974ddfd077e6f28d7d7', '49795672521'), ('io-hosts', 'd68b8ed37eaede279a954974ddfd077e6f28d7d7', '49795672456'), ('sanitizers', 'd68b8ed37eaede279a954974ddfd077e6f28d7d7', '49795672180'), ('proof', 'd68b8ed37eaede279a954974ddfd077e6f28d7d7', '49795672141'), ('map-sanitizers', 'd68b8ed37eaede279a954974ddfd077e6f28d7d7', '49795672168'), ('design-readiness', 'd68b8ed37eaede279a954974ddfd077e6f28d7d7', '49795672080')])]
+          url = f"https://api.github.com/repos/{os.environ['GITHUB_REPOSITORY']}/actions"
+          headers = {
+              "Accept": "application/vnd.github+json",
+              "Authorization": f"Bearer {os.environ['GH_TOKEN']}",
+          }
+
+          def read(endpoint):
+              request = Request(url + endpoint, headers=headers)
+              with urlopen(request, timeout=20) as response:
+                  return response.read()
+
+          def jobs(flow):
+              workflow, commit, run = flow
+              result = json.loads(read(f"/runs/{run}/jobs?per_page=100"))
+              values = result["jobs"]
+              assert values and len(values) == result["total_count"], (run, result["total_count"])
+              assert all(j["head_sha"] == commit and j["run_attempt"] == 1 and
+                         j["conclusion"] in ("success", "skipped") for j in values), run
+              return [(workflow, commit, j) for j in values]
+
+          def runner_image(job_id):
+              request = Request(url + f"/jobs/{job_id}/logs", headers=headers)
+              try:
+                  with urlopen(request, timeout=15) as response:
+                      log = response.read().decode(errors="replace")
+              except OSError as error:
+                  print(f"Could not read image for job {job_id}: {error}")
+                  return ""
+              match = re.search(r"Runner Image\s*\r?\n.*?Image: ([^\r\n]+)\r?\n.*?Version: ([^\r\n]+)", log)
+              return " ".join(match.groups()) if match else ""
+
+          def duration(job):
+              from datetime import datetime
+              return datetime.fromisoformat(job["completed_at"].replace("Z", "+00:00")) - datetime.fromisoformat(job["started_at"].replace("Z", "+00:00"))
+
+          with ThreadPoolExecutor(max_workers=8) as pool:
+              for scope, pair, arm, flows in rounds:
+                  rows = [row for result in pool.map(jobs, flows) for row in result]
+                  success = [j for _, _, j in rows if j["conclusion"] == "success"]
+                  longest = max(success, key=duration)
+                  last = max(success, key=lambda j: j["completed_at"])
+                  ids = {longest["id"], last["id"]}
+                  ids.update(j["id"] for workflow, _, j in rows if workflow == "sanitizers"
+                             and "Start" in " ".join(step["name"] for step in j["steps"])
+                             and j["conclusion"] == "success")
+                  images = dict(zip(ids, pool.map(runner_image, ids)))
+                  for workflow, commit, j in rows:
+                      fields = [scope, pair, arm, workflow, commit, j["run_id"], j["run_attempt"],
+                                j["id"], j["name"], j["conclusion"], j["created_at"], j["started_at"],
+                                j["completed_at"], images.get(j["id"], "")]
+                      print("WF1073_JOB\t" + "\t".join(str(field or "") for field in fields))
           PYTHON
