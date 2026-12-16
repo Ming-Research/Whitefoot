@@ -214,8 +214,9 @@ SegmentReadback L3 proved segmentReadback
 # PartTypesFinite (Chapter6Statements.lean). Each part takes only the
 # statements it needs from other parts. Part 13f joins the proofs with
 # typedUnitOk and successors_of_view.
-# Part 13a, from LookupExtendsResolve, LookupByRoleOnly and
-# Modules.AcceptedGraphAcyclic
+# Part 13a (#1274) TypeProof/WrittenCycles.lean
+# writtenCyclesStayInModule_of_lookup gives it from LookupExtendsResolve
+# and Modules.AcceptedGraphAcyclic
 WrittenCyclesStayInModule L3 open
 # Part 13b, TypeProof/WrittenUses.lean
 WrittenUsesFinite L3 proved writtenUsesFinite
