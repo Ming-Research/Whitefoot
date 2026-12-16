@@ -2910,12 +2910,22 @@ original `RowContext`. The numbered proof steps still need checking in Lean.
    `execRow_induction`, `RowAdvance.one_access` and
    `RowPrefix.storeBefore` give a route to every machine cut up to the
    length from `accessesMatch`. For a prefix of access count `n`, carry
-   a continuing cut for every count through `n` and a `RowAccess` at
-   every count strictly below `n`. Start with the empty path and
-   `d.result`. A step supplies the access at `n` and the cut at `n + 1`
-   with its continuation. Append all of `added`, including any binding.
-   Two event boundaries may be the same machine cut. From
-   `RowAccess.matched` obtain one decomposition, then
+   just a `RowAccess` at every index strictly below `n`. The empty
+   prefix has no such index. Each step preserves the earlier witnesses
+   and gives the path, advance and continuation for index `n`.
+
+   Recover the cut at zero from `RowPrefix.entry` and `d.result`.
+   For a cut at `i + 1`, take the witness at `i`. Extend its path by
+   its advance and use `rest` to continue from the resulting store and
+   records. This includes the final cut and retains all of `added`,
+   including any binding. For two paths in the same row context with
+   equal access counts, apply `RowPrefix.beforeAccess` at offset zero to
+   each with the frame's point. Both paths yield the result of the same
+   truncated execution, so their stores and record lists agree. Events
+   with no accesses can share that cut while their ordinals and static
+   states differ.
+
+   From `RowAccess.matched` obtain one decomposition, then
    identify the static access in *any* decomposition by indexing the
    whole list at the prior access count. Project `accessHeld` for the
    actual operand. Keep all candidate locations. For a specified take
