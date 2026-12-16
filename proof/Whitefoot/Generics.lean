@@ -543,13 +543,8 @@ def bindingCycles (decls : List (NameScope × DeclView)) : List Staged :=
 
 /-- The enclosing declaration supplies the bounds of forwarded arguments
 for both a raw function argument and a binding entry [FN-2]. -/
-private def actualBounds (sc : NameScope) (use : NameUse) (s : Site) (ps : List XParam) (xs : List XArg) :
+private def actualBounds (sc : NameScope) (s : Site) (ps : List XParam) (xs : List XArg) :
     List Modules.Rejection :=
-  let window := match lookup sc use with
-    | .ok (.target (.prelude n _) _) =>
-      (Prelude.function? n).bind fun f => f.windowFault (XArg.types xs) s
-    | _ => none
-  if let some r := window then [r] else
   if ps.any (fun p => match p with | .ty _ b => b != .none | _ => false) then
     boundFaults (TCtx.of sc (Inventory.ofProgram sc.pr sc.l3 sc.p)) s ps xs
   else []
@@ -566,7 +561,7 @@ def entryArgumentFaults (sc : NameScope) (e : Modules.BindEntry) : List Staged :
     match expandArgs sc none e.site e.targs with
     | (none, errors) => errors.map fun r => (Modules.Stage.resolution, r)
     | (some xs, _) =>
-      if kindsAgree ps xs then (actualBounds sc use e.site ps xs).map fun r => (Modules.Stage.semantic, r)
+      if kindsAgree ps xs then (actualBounds sc e.site ps xs).map fun r => (Modules.Stage.semantic, r)
       else [(Modules.Stage.semantic, condRej "FN-2" 1 e.site
         [e.fn.text, s!"{ps.map XParam.kind}", s!"{xs.map XArg.kind}"])]
 
@@ -590,7 +585,7 @@ def rawArgFaults (sc : NameScope) (pt : Point) (site : Site) (q : Modules.Path) 
         [(Modules.Stage.semantic, condRej "FN-3" 6 site [q.text, s!"{args.length} of {ps.length} arguments"])]
       else if !kindsAgree ps args then
         [(Modules.Stage.semantic, condRej "FN-3" 6 site [q.text, s!"{ps.map XParam.kind}", s!"{args.map XArg.kind}"])]
-      else (actualBounds sc use site ps args).map fun r => (Modules.Stage.semantic, r)
+      else (actualBounds sc site ps args).map fun r => (Modules.Stage.semantic, r)
   match lookup sc use with
   | .error miss =>
     if q.single?.isSome && sc.l3.opNames.contains ((q.comps.getLast?).getD "") then

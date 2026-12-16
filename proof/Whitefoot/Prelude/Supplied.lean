@@ -346,7 +346,7 @@ def LinkedCode.ofInstances (inv : Inventory) (inputs : Inputs) (start : P)
   let definitions ← instances.zipIdx.mapM fun (app, i) => do
     let selected ← specializationOf app.name app.types app.consts inv
     let d ← supply tc inputs selected.fn app.types selected.consts (CallPoint.enter (P := P) i) (.resume i)
-    return { d with fn := { fn with name := app.id } }
+    return { d with fn := { d.fn with name := app.id } }
   return { start, source := source definitions, definitions }
 
 end Kernel.Prelude
