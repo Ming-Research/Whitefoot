@@ -92,13 +92,11 @@ Source: [specification and test integrity](../AGENTS.md#specification-and-test-i
   distance above the median, rounded up to 5 s, with a 10 s floor.
   Models with fewer than 20 eligible runs have no column unless the owner adds
   one. Unknown models use the stage's largest Linux value with a recorded note.
-  macOS overruns and the stages named in `WHITEFOOT_BUDGET_REPORT_ONLY`
-  are report-only. A missing row on any host fails the verdict, and other Linux
-  and Windows overruns fail it only on main, in a push and in the nightly run
-  (the check before a merge lists them and passes). Check that the architect
-  justified each raise with evidence and followed the budget rules in
-  [Checks](../AGENTS.md#checks). A change that makes a stage much faster lowers
-  its budget.
+  CI lists overruns, and the engine reports them against the work before
+  merge. A missing row, unreadable table or timing collection failure fails
+  the verdict. Check that the architect justified each raise with evidence and
+  followed the budget rules in [Checks](../AGENTS.md#checks). A change that
+  makes a stage much faster lowers its budget.
   An overrun reported as runner variance names what the change adds to that
   stage and why it cannot account for the time. A stage kept within its budget
   by removing coverage is a weakened check.

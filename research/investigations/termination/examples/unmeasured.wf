@@ -1,0 +1,50 @@
+fn spin_forever() -> result: unit pure {
+  loop {
+  }
+}
+
+fn wait_zero(start: u64) -> result: u64 pure {
+  let remaining = start;
+  loop @stuck {
+    if remaining == 0_u64 {
+      break @stuck;
+    }
+  }
+  return remaining;
+}
+
+fn self_forever(n: u64) -> result: unit pure {
+  return musttail self_forever(n: n);
+}
+
+fn accept_callback<fn action() -> result: unit pure>(enabled: Bool) -> result: unit pure {
+  if enabled {
+    action();
+  }
+  return unit;
+}
+
+fn ordinary_return() -> result: unit pure {
+  return unit;
+}
+
+fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure waits {
+  let argc = std::text::args_count(args: &inputs.args);
+  let std::process::Inputs(cwd: directory, handles: factory, ..) = move inputs;
+  let std::fs::Directory(read: directory_read, write: directory_write) = move directory;
+  std::fs::close_directory_write(factory: &factory, directory: move directory_write);
+  std::fs::close_directory(factory: &factory, directory: move directory_read);
+  if argc == 2_u64 {
+    spin_forever();
+  }
+  if argc == 3_u64 {
+    let unused = wait_zero(start: 1_u64);
+  }
+  if argc == 4_u64 {
+    self_forever(n: 1_u64);
+  }
+  let active = argc > 4_u64;
+  accept_callback::<fn spin_forever>(enabled: active);
+  ordinary_return();
+  return std::process::exit_status(code: 0_u8);
+}

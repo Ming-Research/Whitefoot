@@ -16,7 +16,7 @@
 #
 # A run checks a revision that is about to merge: a push to main that is not
 # the engine's merge of a work (the engine checked that commit by hand before
-# it merged it, and nightly.yml checks main every night), a push to a branch
+# it merged it), a push to a branch
 # with an open ready pull request, the opening or reopening of a ready pull
 # request, the event of marking one ready, and a manual run. A draft pull
 # request is still being written, so a push to its branch, like a push to a
@@ -45,27 +45,23 @@
 #
 #   gh workflow run gate.yml --ref <branch whose tip is the commit> -f macos=true
 #
-# The last job requires every group green on the platforms the run was asked
-# for, for the revision: it takes this run's own result when every job of the
-# run succeeded, and otherwise reads the revision's runs and jobs
-# (.github/gate-both-platforms.sh). A job fails the run while a `tmp-`
-# workflow file exists in the checked head: a temporary workflow never merges,
-# and the last run before a merge, started by hand, is the one that stops a
-# forgotten one; the nightly run stops one that got in.
+# For an ordinary run, `Gate on both platforms` accepts its own green matrix.
+# If a group did not succeed, it consults the revision's run and job listings
+# (.github/gate-both-platforms.sh). The temporary-workflow check fails when the
+# checked head contains a `tmp-` workflow file.
 #
 # The wf-agents engine runs this workflow as one of its full workflows
 # (`ci.full` of wf-agents.toml), by hand on main's file, giving the commit to
 # merge (`commit`) and a value only its request knows (`call`), which the
 # run's name holds so that the engine finds the run it asked for. Such a run
 # checks out that commit in every job, compares the design tree with the
-# commit's fork point from main, has a concurrency group of its own that no
-# other run cancels, and judges `Gate on both platforms` by this run's own
-# group jobs, since the run belongs to main's head and not to the commit; its
-# group jobs are named `<group> (<os>) of <commit>`, so that main's own run
-# never reads them. Each group job then writes what became of each Rust test
-# it ran, and of its own steps, as JUnit XML (.github/junit.py), and `Gate on
-# both platforms` puts them together in the artifact `test-results`, which
-# the engine reads. Every other run leaves those steps out.
+# commit's fork point from main, and has a concurrency group of its own.
+# Its group jobs are named `<group> (<os>) of <commit>` so an ordinary run
+# can distinguish them from its own. Each group job writes JUnit XML for its
+# tests and steps, plus timing and budget CSVs (.github/junit.py).
+# `Gate on both platforms` merges those files into `test-results` for the
+# engine. Its verdict requires this run's matrix to be green and the merged
+# artifact to contain both timing CSVs for every group job.
 name: gate
 
 run-name: ${{ inputs.call && format('gate {0} on {1}', inputs.call, inputs.runner) || '' }}
@@ -74,25 +70,6 @@ on:
   push:
   pull_request:
     types: [opened, reopened, ready_for_review]
-  # nightly.yml calls this workflow every night on main's head.
-  workflow_call:
-    inputs:
-      macos:
-        type: boolean
-        required: false
-        default: false
-      commit:
-        type: string
-        required: false
-        default: ''
-      call:
-        type: string
-        required: false
-        default: ''
-      runner:
-        type: string
-        required: false
-        default: 'github'
   workflow_dispatch:
     inputs:
       macos:
@@ -138,13 +115,9 @@ permissions:
 # commit, and a group keeps only one pending run, so a shared main group would
 # cancel the run of every merge but the last of a quick succession.
 # A run the engine asked for has a group of its own, named by its `call`, and
-# is never cancelled: the engine waits for it. A run called by nightly.yml,
-# whether scheduled or by hand, has a group of its own too, marked by that
-# workflow's name (`github.workflow` is the caller's in a called workflow), so
-# it neither cancels a push run of the same commit nor is cancelled by one or
-# by a person's manual run of this workflow.
+# is never cancelled: the engine waits for it.
 concurrency:
-  group: gate-${{ inputs.call && format('call-{0}-', inputs.call) || '' }}${{ github.workflow == 'nightly' && 'nightly-' || '' }}${{ github.event.action == 'ready_for_review' && 'ready-' || github.event_name == 'pull_request' && 'opened-' || github.event_name == 'workflow_dispatch' && (inputs.macos && 'manual-macos-' || 'manual-') || '' }}${{ github.head_ref && format('refs/heads/{0}', github.head_ref) || github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.sha) || '' }}
+  group: gate-${{ inputs.call && format('call-{0}-', inputs.call) || '' }}${{ github.event.action == 'ready_for_review' && 'ready-' || github.event_name == 'pull_request' && 'opened-' || github.event_name == 'workflow_dispatch' && (inputs.macos && 'manual-macos-' || 'manual-') || '' }}${{ github.head_ref && format('refs/heads/{0}', github.head_ref) || github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.sha) || '' }}
   cancel-in-progress: ${{ !inputs.call }}
 
 env:
@@ -420,9 +393,9 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           cat "$GITHUB_STEP_SUMMARY"
 
-      # Include report-only macOS overruns and unknown Linux CPU notes in the
-      # summary; the verdict fails only on enforcing entries. The stages
-      # themselves kept their own statuses.
+      # Include the overruns and unknown Linux CPU notes in the summary; the
+      # verdict fails on table and timing collection faults, and the engine
+      # judges the overruns before a merge. The stages kept their statuses.
       - name: Hold every stage to its time budget
         id: budget
         if: always()
@@ -449,36 +422,40 @@ jobs:
         env:
           JOB: ${{ matrix.name }} (${{ matrix.os }}) of ${{ inputs.commit }}
           STAGE: ${{ matrix.name }}
+          STAGE_OS: ${{ matrix.os }}
           STAGE_OUTCOME: ${{ steps.stage.outcome }}
           BUDGET_OUTCOME: ${{ steps.budget.outcome }}
         run: |
           python3 -B .github/junit.py job --job "$JOB" --out "$RUNNER_TEMP/junit/$JOB.xml" \
             --log "$RUNNER_TEMP/stage.log" --stamped --tests-step "$STAGE" \
             --step "$STAGE_OUTCOME" "$STAGE" --step "$BUDGET_OUTCOME" "Hold every stage to its time budget"
+          # The seconds and the budget of each stage of this job, as the two
+          # files the engine reads beside the results. Their unit is the
+          # job's name, which tells apart the machines whose budgets differ.
+          python3 -B .github/junit.py stages --command gate --job "$JOB" --unit "$STAGE ($STAGE_OS)" \
+            --out-dir "$RUNNER_TEMP/junit" ${{ job.status == 'success' && '--require-records' || '' }} \
+            --record "$WHITEFOOT_TIME_BUDGET_RECORD"
 
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && inputs.call }}
         with:
           name: junit-${{ matrix.name }}-${{ matrix.os }}
           path: ${{ runner.temp }}/junit
-          if-no-files-found: ignore
+          if-no-files-found: error
 
-  # The merge precondition, read from the revision's own check runs rather
-  # than from this run's matrix: every group green on the checked platforms.
-  # Unchecked revisions skip it, so its success marks a revision that may be
-  # merged. A cancelled run skips it too: a later push in its concurrency
-  # group supersedes it, and a verdict read from cancelled jobs would only
-  # stand red beside that run's answer. A run the engine asked for belongs to
-  # main's head, not to the commit it checks, so it is judged by its own group
-  # jobs instead, and puts their results in the artifact `test-results`.
+  # An ordinary Gate accepts its own green matrix and consults the revision's
+  # other runs if its matrix did not succeed. An engine-requested Gate
+  # requires its own green matrix. It checks the merged `test-results`
+  # artifact for both timing CSVs from every successful job. The job skips
+  # unchecked revisions and cancelled runs. A later push in the same
+  # concurrency group supplies the verdict for a run it supersedes.
   platforms:
     name: Gate on both platforms
     needs: [groups, no-tmp-workflow, gate]
     if: ${{ !cancelled() && needs.groups.outputs.run == 'true' && needs.no-tmp-workflow.result == 'success' }}
     runs-on: ubuntu-24.04
-    # A run whose jobs all succeeded is judged by that result alone, with no
-    # call; only otherwise are the revision's runs listed, so what follows
-    # bounds the listing of a run with a job that did not succeed. A listing
+    # The ordinary Gate skips GitHub run queries when its own matrix succeeds.
+    # Otherwise the timeout bounds the listing of the revision's runs. A listing
     # makes one call for the runs and one per run of the revision
     # (usually one or two). With three calls, each failing four times before
     # it answers (5+10+20+40 = 75 s of waits), and 3 waits of 30 s between 4
@@ -514,14 +491,72 @@ jobs:
           [ -f "$script" ] || script=default-branch/.github/gate-both-platforms.sh
           sh "$script"
       # The results of every group job, in the one artifact the engine reads.
-      # Where no job kept results there is nothing to put together, and the
-      # engine says the run uploaded none.
+      # A failed group may have left partial results. A merge failure on a
+      # successful matrix is a collection fault.
       - uses: actions/upload-artifact/merge@v4
+        id: merge-results
         if: ${{ inputs.call }}
-        continue-on-error: true
+        continue-on-error: ${{ needs.gate.result != 'success' }}
         with:
           name: test-results
           pattern: junit-*
+      - uses: actions/download-artifact@v4
+        if: ${{ !cancelled() && inputs.call && steps.merge-results.outcome == 'success' }}
+        with:
+          name: test-results
+          path: ${{ runner.temp }}/junit
+      # Check the pairs for successful jobs, even when another job failed.
+      - name: Check the stage files
+        if: ${{ !cancelled() && inputs.call }}
+        env:
+          STAGE_COMMAND: gate
+          GATE_JOBS: ${{ needs.groups.outputs.jobs }}
+          STAGE_JOB_SUFFIX: " of ${{ inputs.commit }}"
+          MATRIX_RESULT: ${{ needs.gate.result }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -B - <<'PY_CHECK_STAGES'
+          import json
+          import os
+          from pathlib import Path
+          import subprocess
+
+          directory = Path(os.environ["RUNNER_TEMP"]) / "junit"
+          command = os.environ["STAGE_COMMAND"]
+          suffix = os.environ.get("STAGE_JOB_SUFFIX", "")
+          expected = {name + suffix for name in json.loads(os.environ.get("GATE_JOBS") or "[]")}
+          matrix = os.environ.get("MATRIX_RESULT")
+          if matrix == "skipped":
+              expected = set()
+          elif matrix:
+              prefixes = tuple(os.environ.get("MATRIX_JOB_PREFIXES", "").split("|"))
+              size = len(expected) or int(os.environ.get("MATRIX_SIZE") or "0")
+              if not size:
+                  raise SystemExit("stage timing collection failed: missing matrix size")
+              if matrix == "success" and not expected:
+                  expected = {path.name for path in directory.glob("*")
+                              if path.is_dir() and path.name.startswith(prefixes)}
+                  if len(expected) != size:
+                      raise SystemExit(f"stage timing collection failed: expected {size} job directories, found {len(expected)}")
+              elif matrix != "success":
+                  # A matrix's needs result cannot identify its successful jobs.
+                  endpoint = f'repos/{os.environ["GITHUB_REPOSITORY"]}/actions/runs/{os.environ["GITHUB_RUN_ID"]}/jobs'
+                  try:
+                      pages = json.loads(subprocess.check_output(
+                          ["gh", "api", "--paginate", "--slurp", endpoint + "?filter=latest&per_page=100"],
+                          text=True, timeout=45))
+                  except (subprocess.SubprocessError, ValueError) as error:
+                      raise SystemExit(f"stage timing collection failed: could not list job conclusions: {error}")
+                  jobs = {job["name"]: job["conclusion"] for page in pages for job in page["jobs"]
+                          if (job["name"] in expected if expected else job["name"].startswith(prefixes))}
+                  if len(jobs) != size or any(not result for result in jobs.values()):
+                      raise SystemExit("stage timing collection failed: matrix job conclusions are incomplete")
+                  expected = {name for name, result in jobs.items() if result == "success"}
+          missing = [f"{name}/{command}.{kind}.csv" for name in sorted(expected) for kind in ("seconds", "budgets")
+                     if not (directory / name / f"{command}.{kind}.csv").is_file()]
+          if missing:
+              raise SystemExit("stage timing collection failed: missing " + ", ".join(missing))
+          PY_CHECK_STAGES
       - name: Require every group job of this run green
         if: ${{ inputs.call }}
         env:
