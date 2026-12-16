@@ -739,6 +739,13 @@ def callsRowProbe : Probe :=
 
 #guard callsRowProbe.agrees
 
+-- PRE-1 supplies the declared value parameter even before PROG-5 checks
+-- whether the entry may allocate.
+#guard match resolveCallee fixtureParams callsRow rootMod callsRowFile
+    ⟨callsRowFile, 338, 375⟩ (here "box_slots_new") with
+  | .ok (some (.prelude "box_slots_new", ps)) => ps == [("capacity", "")]
+  | _ => false
+
 -- tests/conformance/cases/stor8-neg-entry-closure-allocates
 def closureAllocates : Program :=
   moduleProgram [[]] [rootMain, rootIface, graphFile] (mainGraph "small" true)
