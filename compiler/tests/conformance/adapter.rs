@@ -463,11 +463,14 @@ fn run_cases<T: Sync, R: Send + Sync>(
 
     let results: Vec<_> = cases.iter().map(|_| OnceLock::new()).collect();
     let next = AtomicUsize::new(0);
+    let completed = AtomicUsize::new(0);
     let check_cases = || {
         loop {
             let index = next.fetch_add(1, Ordering::Relaxed);
             let Some(case) = cases.get(index) else { break };
-            assert!(results[index].set(run(case)).is_ok(), "case checked twice");
+            let result = run(case);
+            let position = completed.fetch_add(1, Ordering::Relaxed);
+            assert!(results[position].set(result).is_ok(), "case checked twice");
         }
     };
     std::thread::scope(|scope| {
