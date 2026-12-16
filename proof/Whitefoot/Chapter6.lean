@@ -615,6 +615,21 @@ private def typeApplicationFault (sc : NameScope) (pt : Point) (site : Site)
         (runtime && xs.map XArg.kind ++ ["const"] == ps.map XParam.kind) then none
     else some (Modules.Stage.semantic, condRej "FN-2" 1 site [name, s!"{ps.map XParam.kind}", s!"{xs.map XArg.kind}"])
 
+theorem typeApplicationStage (sc : NameScope) (pt : Point) (site : Site) (q : Modules.Path)
+    (items : List TyW) (x : Staged) (h : typeApplicationFault sc pt site q items = some x) :
+    x.1 = .resolution ∨ x.1 = .semantic := by
+  simp only [typeApplicationFault] at h
+  split at h
+  · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp h
+    exact .inl rfl
+  · simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+    obtain ⟨_, _, h⟩ := h
+    repeat' first
+      | contradiction
+      | exact .inr (congrArg Prod.fst (Option.some.inj h).symm)
+      | dsimp only at h
+      | split at h
+
 -- spec FN-3 df847661210f258a
 /-- Inspect every head in prefix order, including a type with no
 arguments. A binding and a constructor have their own rules at the root.
