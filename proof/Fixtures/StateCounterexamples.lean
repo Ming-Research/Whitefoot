@@ -953,7 +953,8 @@ def dangling := st.setRoot (State.constRootName "N") "missing"
 #guard covers st aN other && contentBad st' aN other
 #guard covers st' aN (other.supply [("K N", some (o 8))])
 #guard again.formedIn st && again.formedIn st' && (st'.perform again).WellFormed
-#guard occupied.WellFormed && aliased.WellFormed && dangling.WellFormed
+#guard occupied.WellFormed && aliased.WellFormed
+#guard !dangling.nodeKinds && !dangling.WellFormed
 #guard !again.formedIn occupied
 #guard !again.formedIn aliased
 #guard !again.formedIn dangling
