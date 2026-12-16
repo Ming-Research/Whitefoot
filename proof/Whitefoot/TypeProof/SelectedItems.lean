@@ -157,10 +157,10 @@ private theorem signature_root {r : Site × Modules.Param × Bool}
       (mem : r ∈ sig.params.map (fun p => (site, p, false)) ++
         sig.results.map (fun p => (site, p, true))) : r.2.1.ty ∈ signatureTypes sig := by
     rcases List.mem_append.mp mem with hp | hr
-    · obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hp
-      exact List.mem_map.mpr ⟨p, List.mem_append_left _ hp, rfl⟩
-    · obtain ⟨p, hr, rfl⟩ := List.mem_map.mp hr
-      exact List.mem_map.mpr ⟨p, List.mem_append_right _ hr, rfl⟩
+    · obtain ⟨p, param, rfl⟩ := List.mem_map.mp hp
+      exact List.mem_map.mpr ⟨p, List.mem_append_left _ param, rfl⟩
+    · obtain ⟨p, result, rfl⟩ := List.mem_map.mp hr
+      exact List.mem_map.mpr ⟨p, List.mem_append_right _ result, rfl⟩
   simp only [Modules.DeclView.signatureTypeRoots, List.mem_append] at h
   rcases h with hf | hm
   · obtain ⟨sig, hs, hr⟩ := List.mem_flatMap.mp hf
@@ -203,8 +203,8 @@ private theorem application_tail {r : ConstRoot} (h : r ∈ d.applicationRoots) 
     Written d r.2.1.tail := by
   simp only [Modules.DeclView.applicationRoots, List.mem_append] at h
   rcases h with ((hc | hw) | hd) | he
-  · obtain ⟨c, hc, rfl⟩ := List.mem_map.mp hc
-    exact written_ctor hc
+  · obtain ⟨c, ctor, rfl⟩ := List.mem_map.mp hc
+    exact written_ctor ctor
   · obtain ⟨⟨i, c⟩, hc, hm⟩ := List.mem_flatMap.mp hw
     try dsimp only at hm
     rcases List.mem_append.mp hm with h | h
@@ -230,8 +230,8 @@ private theorem application_tail {r : ConstRoot} (h : r ∈ d.applicationRoots) 
     try dsimp only
     rw [eq]
     exact List.mem_map.mpr ⟨w, hw, rfl⟩
-  · obtain ⟨e, he, rfl⟩ := List.mem_map.mp he
-    exact Written.tail (t := .fnArg e.fn e.targs.length) (written_entry he)
+  · obtain ⟨e, entry, rfl⟩ := List.mem_map.mp he
+    exact Written.tail (t := .fnArg e.fn e.targs.length) (written_entry entry)
 
 /-- A const application can start at a synthetic head. Every argument
 following that head still comes from the declaring record's tokens. -/
