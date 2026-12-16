@@ -278,6 +278,7 @@ fn a_scalar_field_supplies_the_initial_fact_missing_through_a_frozen_value() {
     let scalar = source.replace("root: Frozen<u8>;", "root: u8;")
         .replace("  let root = frozen_new::<u8>(value: 7_u8);\n", "")
         .replace("root: move root", "root: 7_u8")
+        .replace("value: move state", "value: state")
         .replace("registry^.root.inner", "registry^.root");
     let rewritten = crate::SourceInput::new("frozen_guard_rewrite.wf", scalar.as_bytes());
     crate::check_under(&[rewritten], crate::CompilerLimits::default(), crate::RuleSet::Draft)
