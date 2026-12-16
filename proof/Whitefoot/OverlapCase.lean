@@ -38,9 +38,9 @@ ones included.
 
 The choice these statements speak of is the one at the site of the two
 calls. PAR-1 also permits the program's two `let` statements to overlap each
-other, and its second `let` statement to overlap the first call; the
-machine holds in a site only calls, so no site here holds a statement that
-is no call, and those overlaps are outside these statements.
+other, and its second `let` statement to overlap the first call. The
+source-site judgment here selects only call statements, so those overlaps
+are outside these statements.
 
 Every statement here is proved. `OverlapCaseProof/Parses.lean` proves the
 case's parse and acceptance, its site, its permission and both controls'

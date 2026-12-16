@@ -688,6 +688,9 @@ ArrivalReady L8 proved arrival_ready
 ReadySinceArrival L8 proved ready_since_arrival
 ArrivalsCovered L8 proved covered_arrivals
 
+# #1231 SourceArguments.lean: each site's launch and each member's call row
+SourceSiteArguments L12 proved sourceSiteArguments
+
 # #1220 OverlapCase.lean: the first case of automatic overlap,
 # tests/conformance/cases/par1-pos-two-calls-write-two-bindings.wf, its sites
 # derived by SourceSites.lean. #1227 proves the acceptance, the permission
