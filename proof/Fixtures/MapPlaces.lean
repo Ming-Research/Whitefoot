@@ -292,12 +292,10 @@ private def viewPath (step : StepR Ty) : RPlace Ty := ⟨.binding "view", [.dere
 cases. The shared object's state is held during each row. -/
 
 private def names : Place := ⟨.constant "names", []⟩
-private def slot (i : Nat) := names.below [Layout.slots, i]
+private def slot (i : Nat) := names.below (Layout.slotPath i)
 private def sliceAt (i : Nat) := Held.range names [slot i]
 private def namesStore (b : Int) : Store :=
-  let data := Owned.agg false 0 (.full (.int 8 false 97) (.full (.int 8 false b) .nil))
-  let array := Owned.agg false 0 (Parts.ofList
-    [some (.int 64 false 2), some (.int 64 false 2), some (.int 64 false 0), some data])
+  let array := Owned.fullArray [.int 8 false 97, .int 8 false b]
   initial.setRoot names.root (some (.owned array))
 
 private def readEntry (p : Place) (k : Int → Row Unit) : Row Unit :=

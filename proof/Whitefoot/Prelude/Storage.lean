@@ -13,17 +13,8 @@ namespace Kernel.Prelude
 
 variable {P : Type}
 
-private def blank : Owned :=
-  .agg false 0 (.full (u64V 0) (.full (u64V 0) (.full (u64V 0)
-    (.full (.agg false 0 .nil) .nil))))
-
-/-- An array uses the same slot layout with every slot filled. Its
-capacity is its length and its first slot is always zero. -/
-private def filled (n : Nat) (x : Owned) : Option Owned :=
-  (WindowLayout.machine false).store blank ⟨List.replicate n x, n, 0⟩
-
 private def emptyWindow (t : Ty) (capacity : Nat) : Option Owned :=
-  (construct Layouts.machine t blank capacity []).map (·.result)
+  (construct Layouts.machine t (.fullArray []) capacity []).map (·.result)
 
 private def lengths : List Place → (List Nat → Row P) → Row P
   | [], k => k []
@@ -53,7 +44,7 @@ def construction (tc : TypeCells Ty) (name : String) (ts : List Ty) (cs : List C
     guard (n < 2^64)
     return fun args =>
       match name, args with
-      | "array_filled", [.owned v] => constructed (filled n v)
+      | "array_filled", [.owned v] => constructed (some (.fullArray (List.replicate n v)))
       | "slots_new", [] | "ring_new", [] => constructed (emptyWindow result n)
       | "slots_from_array", [.owned v] | "slots_into_array", [.owned v] =>
         -- Both forms have the same representation. Move the full run.
@@ -65,7 +56,7 @@ def construction (tc : TypeCells Ty) (name : String) (ts : List Ty) (cs : List C
       | _, _ => .outside "invalid fixed storage operands"
   | "box_array_filled" => return fun
     | [.owned count, .owned v] =>
-      constructed ((u64Of? count).bind fun n => (filled n v).map rebox)
+      constructed ((u64Of? count).map fun n => rebox (.fullArray (List.replicate n v)))
     | _ => .outside "expected a count and fill value"
   | "box_segments_filled" => return fun
     | [.range _ ps _, .owned v] =>
@@ -106,7 +97,7 @@ private def extendWindow (q : Place) (before after : Owned) (index : Option Nat)
     let start := index.getD old
     let done := Row.write (q.below [Layout.len]) (.owned (u64V len)) next
     (List.range (len - start)).foldr (fun i rest =>
-      let path := [Layout.slots, (head + start + i) % (max cap 1)]
+      let path := Layout.slotPath ((head + start + i) % (max cap 1))
       match after.at? path with
       | some v => .write (q.below path) (.owned v) rest
       | none => .outside "unfilled destination slot") done

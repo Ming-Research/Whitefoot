@@ -102,10 +102,8 @@ private def retryAndCopy (size : Nat) : Bool := Id.run do
   let p := Place.binding a "map"
   let q := Place.binding a "keys"
   let dst := Place.binding a "out"
-  let bytes := [0, 1, 2].map fun i => dst.below [Layout.slots, i]
-  let data := Owned.agg false 0 (Parts.ofList (List.replicate 3 (some (.int 8 false 7))))
-  let out := Owned.agg false 0 (Parts.ofList
-    [some (.int 64 false 3), some (.int 64 false 3), some (.int 64 false 0), some data])
+  let bytes := [0, 1, 2].map fun i => dst.below (Layout.slotPath i)
+  let out := Owned.fullArray (List.replicate 3 (.int 8 false 7))
   let some m := filled short | return false
   let empty : KeySet := {}
   let st : Store := { acts := [a], roots := [(p.root, .owned m), (q.root, .owned empty.owned),

@@ -206,11 +206,12 @@ entry binding per reference, in addition to the parameter itself. -/
 private def throughRange : Option Bool := do
   let keys : KeySet := { keys := [[65, 66]] }
   let out := here "buffer"
-  let sel := Held.range out [out.below [1], out.below [0], out.below [2]]
+  let slot := fun i => out.below (Layout.slotPath i)
+  let sel := Held.range out [slot 1, slot 0, slot 2]
   let c ← link [("key_set_read_key", [])] fun defs i a =>
     match defs, i with
     | _, 0 => .write (here "keys") (.owned keys.owned)
-        (.write out (.owned (.agg false 0 (Parts.ofList (List.replicate 3 (some (byte 7))))))
+        (.write out (.owned (.fullArray (List.replicate 3 (byte 7))))
           (.finish (.goto (.source 1))))
     | [rd], 1 => rd.invoke [borrow a "keys", value (word 0), ref "buffer" sel]
         (here "length") (.source 2)
@@ -222,7 +223,7 @@ private def throughRange : Option Bool := do
   return arg "out" == some sel && arg (entryName "out") == some sel &&
     arg (entryName "keys") == some (.ref (here "keys")) &&
     result == .owned (word 2) && m.store.acts == [([], 0)] &&
-    [0, 1, 2].map (fun j => m.store.get? (out.below [j])) ==
+    [0, 1, 2].map (fun j => m.store.get? (slot j)) ==
       [66, 65, 7].map (fun j => some (.owned (byte j)))
 
 #guard throughRange == some true
@@ -250,8 +251,7 @@ private def clearResult (nested destroy : Bool) : Option Nat := do
     | [_, _, _, mk, _, _, _, _, _], 3 => .consume (p "local") fun h =>
       match h with
       | .owned m =>
-        let slots := Owned.agg false 0 (.full (.emptyMap 1) (.full m .nil))
-        let array := Owned.agg false 0 (Parts.ofList [some (word 2), some (word 2), some (word 0), some slots])
+        let array := Owned.fullArray [.emptyMap 1, m]
         mk.invoke [value (.agg false 0 (.full array .nil))] (p "server") (.source 4)
       | _ => .outside "expected a map"
     | _, 4 => .read (p "server") fun h =>
@@ -382,14 +382,14 @@ private def insertionThroughCall : Option Bool := do
       .write (p "map") (.owned (.emptyMap 0)) <|
       .write (p "ks") (.owned keys) <|
       .write (p "ks2") (.owned keys) <|
-      .write (p "byte") (.owned (byte 97)) <|
+      .write (p "byte") (.owned (.fullArray [byte 97])) <|
       .write (p "alias") (.ref (p "ks")) <|
       .mapEntries (.ref (p "map")) (.ref (p "ks")) fun x =>
       .mapEntries (.ref (p "map")) (.ref (p "ks2")) fun y =>
       .write (p "x") x (.write (p "y") y (.finish (.goto (.source 1))))
     | [insert], 1 =>
       let target : Actual PC := ⟨.ref [⟨.binding "ks", []⟩], fun k => .read (p "alias") k⟩
-      let key := ref "byte" (.range (p "byte") [p "byte"])
+      let key := ref "byte" (.range (p "byte") [(p "byte").below (Layout.slotPath 0)])
       insert.invoke [target, key] (p "idx") (.source 2)
     | _, _ => returned (p "idx")
   let started ← stepBy c {} (Machine.start c) []
