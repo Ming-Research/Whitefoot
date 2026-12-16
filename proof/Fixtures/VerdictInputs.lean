@@ -447,4 +447,52 @@ def bareCall (q : Path) : DeclView :=
 #guard !shape (withStatement (.call (callW touchPath useSite (member := some "f"))))
 #guard shape (withStatement (.call (callW missingPath useSite (member := some "f"))))
 
+/-! ## Binding arguments are expanded in their own scope -/
+
+def boxedBinding (generic : Bool) : Program :=
+  let i := ifaceView "I" [] (vsite 0 17) [{ name := "A" }]
+  let b := bindingView "B" "I" [if generic then tyN "T" else tyP "u8"] [] (vsite 18 39)
+  let b := if generic then { b with header := { generics := [{ name := "T" }] } } else b
+  let holder : DeclView := { kind := .struct, name := "Holder", site := vsite 40 76,
+    fields := [{ name := "kept", ty := tyN "Box" [tyN "B"], site := vsite 56 70 }] }
+  bundleProgram mvFile { items := [.decl i, .decl b, .decl holder] }
+
+-- Module checks pass in both cases. The handwritten header introduces
+-- a parameter that the receiving field's declaration cannot name.
+def boxField (p : Program) (elem : Kernel.Ty) : Bool :=
+  let inv := Inventory.ofProgram fixtureParams l3Fixture p
+  (inv.find? (.program bundleModule "Holder")).any fun d =>
+    d.tparams.isEmpty && d.allFields.any fun f =>
+      f.ty == .named (.prelude "Box") [elem] [] && f.ty.paramsIn == elem.paramsIn
+
+#guard [true, false].all fun g =>
+  let p := boxedBinding g
+  unfilled p && pathsListed p && judgedClean p
+#guard boxField (boxedBinding true) (.param 0)
+#guard boxField (boxedBinding false) (.int 8 false)
+#guard !shaped (boxedBinding true)
+#guard shaped (boxedBinding false)
+#guard !shape { constant [.unitLit] with header := { generics := [{ name := "T" }] } }
+
+/-! ## Single names and operators at their written positions -/
+
+def constArg (c : ConstW) : Bool := arguments 1 [.const c]
+
+#guard constArg { left := .name "unknown_1", op := some ("+", "wrap", .num 1) }
+#guard constArg { left := .num 1, op := some ("/", "checked", .name "other") }
+#guard !constArg { left := .num 0, op := some ("+", "nearest", .num 1) }
+#guard !constArg { left := .num 0, op := some ("/", "wrap", .num 1) }
+#guard !constArg { left := .num 0, op := some ("+wrap", "", .num 1) }
+#guard !constArg { left := .name "pkg::x" }
+#guard !constArg { left := .num 0, op := some ("+", "", .name "const") }
+#guard shape (constant [.ident "unknown_1"])
+#guard !shape (constant [.ident "pkg::x"]) && !shape (constant [.ident "if"])
+#guard !shape (constant [.construct missingPath [] none ["pkg::x"], .unitLit])
+
+def destructure (args : List TyW) : DeclView :=
+  withStatement (.letDestr missingPath args [] false (place "x" useSite) false)
+
+#guard shape (destructure []) && covers (destructure []) [typeUse]
+#guard !shape (destructure [tyP "u8"])
+
 end Kernel.Modules.Fixtures.VerdictInputs
