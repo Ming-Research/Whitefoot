@@ -45,6 +45,74 @@ open Kernel FirstCaseProbe
 
 abbrev σ1 := firstCaseStateSetting
 
+/-! ## Arrival records shared by the fold and the closure
+
+The first case revisits one header. Here two joins alternate. Read the
+latest incoming edge of each join in its own activation [STATE-1, STATE-4]
+through the same interface as the coverage check. -/
+
+private def joinAt : Nat → Option String
+  | 10 => some "a"
+  | 20 => some "b"
+  | _ => none
+
+private def incoming : Nat → List Nat
+  | 10 => [0, 20]
+  | 20 => [10, 1]
+  | _ => []
+
+private def visit (w : ArrivalState Nat) (act : ActId) (live : List ActId) (points : List Nat) :=
+  arrivalsInto joinAt incoming w (points.map fun p =>
+    { strand := act.1, frame := { act, point := p, origin := act.1 },
+      how := .transfer, stepped := none }) { store := { acts := live } }
+
+private def snapshot (w : ArrivalState Nat) (s : StrandId) (act : ActId) :=
+  let a := arrivalRead σ1 (fun _ => ()) (fun _ => none) (some w) s
+    { act, point := 0, origin := act.1 } {}
+  (a.entry.acts, a.took "a", a.took "b")
+
+-- A child and a nested activation visit the same points while the caller
+-- is at 20. Its next visit to 10 must still come from 20 [EXEC-2].
+#guard match (arrivalRecords joinAt incoming [{}]).head? with
+  | none => false
+  | some w =>
+    let root : ActId := ([], 0)
+    let child : ActId := ([0], 0)
+    let call : ActId := ([], 1)
+    let first := visit w root [root] [0, 10, 20]
+    let other := visit first child [root, child] [1, 20]
+    let nested := visit other call [root, child, call] [0, 10]
+    let back := visit nested root [root, child] [10]
+    let next := visit back root [root, child] [1, 20]
+    -- 1 is absent from 10's predecessors. Forget only a, then re-enter it.
+    let missing := visit next root [root, child] [1, 10]
+    let again := visit missing root [root, child] [0, 10]
+    snapshot first [] root == ([root], some 0, some 0) &&
+      snapshot back [] root == ([root], some 1, some 0) &&
+      snapshot next [] root == ([root], some 1, some 1) &&
+      snapshot missing [] root == ([root], none, some 1) &&
+      snapshot again [] root == ([root], some 0, some 1) &&
+      snapshot again [0] child == ([root, child], none, some 1) &&
+      snapshot again [] call == ([root, child, call], some 0, none) &&
+      snapshot again [0] root == ([], none, none)
+
+/-! ## Row names and constant comparisons -/
+
+-- Only an ASCII space separates fields, including empty fields at both
+-- ends. A tab and a multibyte character stay in the same field.
+#guard rowKeyParts "  α\tβ u64 " == ("", ["", "α\tβ", "u64", ""])
+
+-- Check the header's derivation on a strict comparison at its boundary
+-- [REL-1, DER-3]. An unknown operand cannot be assumed to be zero.
+private def belowOne (t : Term) : Bool :=
+  firstCaseDerives {} (.holds .localInvariant 0 (.rel (.cmp .lt t (.lit 64 false 1))) none)
+
+#guard belowOne (.lit 64 false 0)
+#guard !belowOne (.lit 64 false 1)
+#guard !belowOne (.name "unknown")
+
+/-! ## The two executions -/
+
 /-- Whether `sub` occurs in `s`. -/
 def has (s sub : String) : Bool := (s.splitOn sub).length > 1
 
