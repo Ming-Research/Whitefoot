@@ -2757,6 +2757,71 @@ invariant also replays cover suffixes through `Loc.readsBelow`. A repair
 must retain the formation-time extent in those checks and still require
 the exact current extent at a fresh formation.
 
+**Which selection is needed?** The
+[proof job on `9ca4ee8f4`](https://github.com/Ming-Research/Whitefoot/actions/runs/49739656311/job/153225082473)
+ran the additional comparisons in `Fixtures/OwnershipTargets.lean`.
+The build exited 1 with six expectation failures. In addition to the
+four above, `boundedIn` accepted an answer function proving only
+`2 < w.len`, and `pageWitnesses` returned three false answers. The first
+two should be true. Each asks `targetsShared` about the same stored
+reference to slot 4 after the append. One uses the holder's exact path.
+The other gives it a cover with the window as mapped target and page 1
+as suffix. The third changes only the suffix to page 0.
+
+The following controls met their expectations in that job.
+
+| Check | Result |
+| --- | --- |
+| Fresh page 1 at length six, then the same row with the range write shortened to slot 4 | `bindingChecks` accepted both the record and final binding for slots 4 and 5 and rejected both for slot 4 alone. |
+| `pageReplayControls` on a path and a mapped suffix | Both refused an empty page, a shifted start, reversed slots, a different base and a truncated ordinary range. Both admitted the empty range from 6 to 6. |
+| `pageAccesses` after the append | Both access checks accepted slot 5 directly and slot 4 through the holder. Both refused the first element of page 2. For slot 5 through the holder, `accessMatches` succeeded on the resolved path and `accessHeld` failed on the written operand. |
+
+These are checks of a binding row, an edited store and individual
+judgments. The mapped target is supplied to the judgment. The fixture
+does not execute a loop or an append call. A failure at the element
+lookup alone cannot show that a page formation checked its bound.
+
+**Repair proposed.** Give `boundedIn` a question about the page count
+at the prefix before the step. Its store interpretation and the page
+case of `Sel.stepBound` can use the same `Kernel.pageCount` with the
+base type's page size. The question distinguishes evidence about the
+page count from evidence about the element count. The latter can hold
+even for the first absent page. L5's `judgeOp4` in `OpJudgments.lean`
+distinguishes an unproved obligation from a refuted one. L4 takes
+answers as input and checks concrete selections in the store.
+
+Consider two holders formed on either side of the append. Both can
+have the same root and page index, yet their ordered lists must be
+`[4]` and `[4, 5]`. Putting the extent in `StepR.page` would make
+replay exact from the path alone. It would need a separate capture per
+formation and transport through `StepR.atHeader` and cover suffixes,
+keeping the extent out of page identity [OWN-7]. The machine already
+stores the distinguishing information in `Held.range` [REF-4].
+
+Use the held list as the extent. Only for a walk ending in a page,
+check that the base agrees and the list is a nonempty ordered prefix
+of the current page. Use this one test for the exact path in
+`locSelects` and the suffix from the map in `Loc.readsBelow` and
+`Loc.selectsUnder`. An empty suffix still denotes the mapped selection
+exactly. This checks continued coverage of an existing capture. A
+shortened fresh record would pass that test too, so keep exact agreement
+with `resolveFormation` at the source binding and argument, including
+the independent record and final-store checks in `Realizes.lean`.
+
+The proof cost is local to how the walk is used. In
+`OwnProofs/Resolution.lean`, `exact_selection` would be false for the
+first holder. For the raw walk in `extend_selection`, indices found in
+a prefix agree and dropping and taking preserve the prefix. For a
+checked extension, the upper bound on a re-slice ensures that the two
+slices agree exactly. An access through the holder must first succeed
+on the captured list. For #1335 the full walks still give separation
+for every retained member with the same base, so `SuffixJudgmentAtAccess`
+can stay as stated. For #1336 retain the actual selections at the
+event and access cuts. For #1337 extend from those selections on a
+binding and preserve the same held list through a surviving edit.
+These are proof obligations for the repair. The CI comparisons above
+establish only the finite cases.
+
 ### Block E's corrections (#818)
 
 Block E's research found twelve programs the model accepts, each run through
