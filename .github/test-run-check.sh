@@ -471,6 +471,206 @@ repo=$(CDPATH= cd -- "$(dirname -- "$runner")/.." && pwd)
 workflow=$repo/.github/workflows/io-hosts.yml
 table=$repo/.github/time-budgets.txt
 
+# Read each job's entire tool check, including any self-hosted preparation
+# between the interpreter's hosted installation and its tool check.
+comparison_preparation() {
+    case "$1" in
+        interpreter)
+            job=compare
+            file=interpreter-compare.yml
+            ;;
+        compare-firn|scale-echo)
+            job=$1
+            file=io-bench.yml
+            ;;
+    esac
+    awk -v job="  $job:" '
+        /^  [a-z][a-z-]*:$/ { if (in_job) exit; in_job = ($0 == job) }
+        !in_job { next }
+        /^      - / {
+            if (tools) exit
+            tools = ($0 == "      - name: Check the host\047s tools")
+            selected = (tools || after_install)
+            collect = 0
+            if (job == "  compare:" && $0 == "      - name: Install perf (GitHub, sample)") {
+                after_install = 1
+            }
+        }
+        selected && /^        run: [|]$/ { collect = 1; found = tools; next }
+        selected && /^        run: / { print substr($0, 14); found = tools; next }
+        collect && /^          / { print substr($0, 11); next }
+        collect && /^$/ { print; next }
+        { collect = 0 }
+        END { if (!found) exit 1 }
+    ' "$repo/.github/workflows/$file"
+}
+
+run_comparison_preparation() (
+    cd "$dir"
+    RUNNER_KIND=14900k RUNNER_ENVIRONMENT=self-hosted RUNNER_TEMP=$dir \
+        HOME=$dir/tool-home GITHUB_ENV=$dir/github-env GITHUB_PATH=$dir/github-path \
+        BASH_ENV=$dir/scope CHECK_TEST_PID=$1 bash -eo pipefail isolated-preparation
+) > "$dir/preparation.log" 2>&1
+
+comparison_lock_identity() {
+    stat -c '%d:%i' "$WHITEFOOT_CHECK_LOCK_DIR"
+}
+
+comparison_lock_excludes() {
+    status=0
+    perl "$runner" competing true > "$dir/competing.log" 2>&1 || status=$?
+    if [ "$status" -ne 75 ]; then
+        echo "$1 preparation allowed another check to take the lock (exit $status)" >&2
+        return 1
+    fi
+}
+
+start_comparison_holder() {
+    WHITEFOOT_CHECK_KILL_AFTER=0 perl "$runner" "$1" perl "$dir/hold.pl" \
+        "$dir/$1-child" > "$dir/$1.log" 2>&1 &
+    holder=$!
+    appears "$dir/$1-child"
+    test "$(cat "$WHITEFOOT_CHECK_LOCK_DIR/pid")" = "$holder"
+}
+
+stop_comparison_fixtures() {
+    if [ -n "$holder" ]; then
+        kill -TERM "$holder" 2>/dev/null || :
+        wait "$holder" 2>/dev/null || :
+    fi
+    if [ -n "$child" ]; then
+        kill -TERM "$child" 2>/dev/null || :
+    fi
+    kill -TERM "$target" 2>/dev/null || :
+    wait "$target" 2>/dev/null || :
+}
+
+group_comparison_preparation() {
+    # The workflows with a process scan run on the self-hosted Linux runner.
+    [ "$(uname -s)" = Linux ] || return 0
+    comparison_preparation "$1" > "$dir/preparation"
+    test -s "$dir/preparation"
+    mkdir -p "$dir/tool-home/.cargo/bin"
+    for tool in clang ld.lld cargo rustc redis-benchmark redis-cli taskset; do
+        ln -s /bin/true "$dir/tool-home/.cargo/bin/$tool"
+    done
+    cat > "$dir/hold.pl" <<'HOLD'
+open my $out, '>', shift or die $!;
+print {$out} "$$\n";
+close $out;
+sleep 30;
+HOLD
+    # Run the workflow shell against the private lock and let the real process
+    # listings expose only the process started by this test.
+    cat > "$dir/scope" <<'SCOPE'
+bash() {
+    case "$1" in
+        */interpreter-compare/run.sh)
+            # The tool probe belongs to the diagnostic. Supply its result in
+            # the scratch shell so the preparation test reads no research input.
+            [ "$#" = 2 ] && [ "$2" = tools ] && [ "$OUT" = "$RUNNER_TEMP/out" ] || return 1
+            touch "$RUNNER_TEMP/tools-checked"
+            ;;
+        *) command bash "$@" ;;
+    esac
+}
+pgrep() { command pgrep "$@" | awk -v pid="$CHECK_TEST_PID" '$1 == pid'; }
+ps() { command ps "$@" | awk -v pid="$CHECK_TEST_PID" '$1 == pid'; }
+nproc() { printf '1\n'; }
+ls() {
+    case "$1" in
+        /usr/lib/linux-tools/*/perf|/usr/lib/linux-tools-*/perf) printf '/fixture/perf\n' ;;
+        *) command ls "$@" ;;
+    esac
+}
+rm() {
+    [ "$#" = 2 ] && [ "$1" = -rf ] && [ "$2" = "$WHITEFOOT_CHECK_LOCK_DIR" ] || return 1
+    command rm "$@"
+}
+SCOPE
+    sed 's@^ *lock=/tmp/whitefoot-check-\$(id -u)\.lock$@lock=$WHITEFOOT_CHECK_LOCK_DIR@' \
+        "$dir/preparation" > "$dir/isolated-preparation"
+
+    # Leave a real check command running after its wrapper dies. A separate
+    # unrelated process has arguments that resemble all three comparisons.
+    holder=
+    child=
+    matching_args='interpreter-compare/run redis-bench.sh compare echo-scale/netload'
+    perl "$dir/hold.pl" "$dir/target-ready" "$matching_args" &
+    target=$!
+    trap stop_comparison_fixtures EXIT
+    start_comparison_holder independent
+    child=$(cat "$dir/independent-child")
+    kill -KILL "$holder"
+    wait "$holder" 2>/dev/null || :
+    holder=
+    kill -0 "$child"
+    appears "$dir/target-ready"
+    test "$(cat "$dir/target-ready")" = "$target"
+    ps -p "$target" -o args= | grep -Fq "$matching_args"
+
+    run_comparison_preparation "$target" || { cat "$dir/preparation.log" >&2; return 1; }
+    case "$1" in
+        interpreter) test -e "$dir/tools-checked" ;;
+        *) grep -Fxq "$dir/tool-home/.cargo/bin" "$dir/github-path" ;;
+    esac
+
+    failed=0
+    comparison_lock_excludes "$1 (live check, dead wrapper)" || failed=1
+    if ! kill -0 "$target" 2>/dev/null; then
+        echo "$1 preparation stopped an unrelated matching process" >&2
+        failed=1
+    fi
+    kill -0 "$child"
+    if [ "$1" != scale-echo ]; then
+        for state in missing-pid empty-pid; do
+            rm -rf "$WHITEFOOT_CHECK_LOCK_DIR"
+            mkdir "$WHITEFOOT_CHECK_LOCK_DIR"
+            identity=$(comparison_lock_identity)
+            pid_file=$WHITEFOOT_CHECK_LOCK_DIR/pid
+            if [ "$state" = empty-pid ]; then
+                : > "$pid_file"
+            fi
+            if ! run_comparison_preparation 0; then
+                echo "$1 ($state) preparation aborted" >&2
+                failed=1
+            fi
+            if [ "$(comparison_lock_identity 2>/dev/null)" != "$identity" ]; then
+                echo "$1 ($state) preparation changed the lock directory" >&2
+                failed=1
+            fi
+            if [ "$state" = missing-pid ]; then
+                if [ -e "$pid_file" ] || [ -L "$pid_file" ]; then
+                    echo "$1 preparation published a PID for another check" >&2
+                    failed=1
+                fi
+            elif [ ! -f "$pid_file" ] || [ -s "$pid_file" ]; then
+                echo "$1 preparation changed the empty PID record" >&2
+                failed=1
+            fi
+            comparison_lock_excludes "$1 ($state)" || failed=1
+        done
+
+        # Another check acquired the lock before preparation began.
+        rm -rf "$WHITEFOOT_CHECK_LOCK_DIR"
+        start_comparison_holder new-owner
+        identity=$(comparison_lock_identity)
+        cp "$pid_file" "$dir/owner-pid"
+        run_comparison_preparation 0
+        if [ "$(comparison_lock_identity 2>/dev/null)" != "$identity" ] ||
+            ! cmp -s "$pid_file" "$dir/owner-pid" || ! kill -0 "$holder" 2>/dev/null; then
+            echo "$1 preparation disturbed the new lock holder" >&2
+            failed=1
+        fi
+        comparison_lock_excludes "$1 (new owner)" || failed=1
+    fi
+    test "$failed" -eq 0
+}
+
+group_comparison_interpreter() { group_comparison_preparation interpreter; }
+group_comparison_firn() { group_comparison_preparation compare-firn; }
+group_comparison_echo() { group_comparison_preparation scale-echo; }
+
 # Read an actual run block from the Windows job. The step key is either an id
 # or the name of its untimed budget step.
 windows_step() {
@@ -1094,6 +1294,7 @@ group_row() {
 # kept, so that a failure names the group and the commands it ran last.
 running=
 for group in timeout grace cancelled signal orphan status exclusion parallelism \
+    comparison_interpreter comparison_firn comparison_echo \
     record classes macos hosts report_only record_file cpu cygwin missing_command \
     windows_form windows_shell windows_verdict windows_join verdict_mode stages stage_record_failure budget_record_failure row; do
     mkdir "$work/$group"
@@ -1115,8 +1316,11 @@ done
 if [ -n "$failed" ]; then
     for group in $failed; do
         echo "check runner: the cases of group $group failed; its last commands:" >&2
-        tail -n 12 "$work/$group/trace" >&2
+        case "$group" in
+            comparison_*) sed '/^+ /d' "$work/$group/trace" >&2 ;;
+            *) tail -n 12 "$work/$group/trace" >&2 ;;
+        esac
     done
     exit 1
 fi
-echo 'check runner: status, nesting, exclusion, limits, timeout, cancellation, orphan cleanup and time budgets pass'
+echo 'check runner: status, nesting, exclusion, limits, timeout, cancellation, orphan cleanup, comparison preparation and time budgets pass'
