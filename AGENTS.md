@@ -375,8 +375,9 @@ on:
 
 Name the file in `run_tests`, for example `{"workflows":["tmp-example.yml"]}`.
 GitHub starts matching workflows when the engine pushes the commit to a
-`wf-try/` branch. The request names which results the engine reads, so a
-matching push can start the workflow even if the request omits its name.
+trial branch covered by the filter above. The request names which results
+the engine reads. A matching push can start the workflow even if the request
+omits its name.
 The engine returns the first attempt's conclusion, job and step durations,
 and printed logs. Print what the work needs to the log, including anything
 also written to `$GITHUB_STEP_SUMMARY`.
