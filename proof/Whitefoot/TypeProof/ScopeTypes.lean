@@ -762,34 +762,34 @@ private theorem matchArms {i scope e arms}
   split
   · rename_i t
     have ht : domain cx.sc cx.inv t := good
-    repeat' first
-      | with_reducible apply loop (P := Valid cx.sc cx.inv) noLocals
-      | with_reducible refine returnsBind (loop (P := Valid cx.sc cx.inv) noLocals ?_) (fun _ h => returnsPure h)
-      | with_reducible refine returnsAfter (fun _ => ?_)
-      | dsimp only
-    intro a _ prior ok
-    dsimp only
-    cases a.head with
-    | variant name binds site =>
+    try dsimp only
+    split
+    all_goals
+      try with_reducible refine returnsAfter fun _ => ?_
+      refine loop (P := Valid cx.sc cx.inv) noLocals ?_
+      intro a _ prior ok
       dsimp only
-      split
-      · split
-        · exact returnsAfter fun _ => returnsPure ok
-        · refine returnsYield (loop ok ?_)
-          rintro ⟨fld, b⟩ _ acc valid
-          dsimp only
-          split
-          · rename_i ft ro owner get
-            exact returnsPure (valid.append (Valid.one (field decls ht get)))
-          · exact returnsAfter fun _ => returnsPure valid
-      · exact returnsPure ok
-    | _ =>
-      repeat' first
-        | with_reducible refine returnsAfter (fun _ => ?_)
-        | with_reducible refine returnsPure ?_
-        | exact ok
-        | dsimp only
-        | split
+      cases a.head with
+      | variant name binds site =>
+        try dsimp only
+        split
+        · split
+          · exact returnsAfter fun _ => returnsPure ok
+          · refine returnsYield (loop ok ?_)
+            rintro ⟨fld, b⟩ _ acc valid
+            try dsimp only
+            split
+            · rename_i ft ro owner get
+              exact returnsPure (valid.append (Valid.one (field decls ht get)))
+            · exact returnsAfter fun _ => returnsPure valid
+        · exact returnsPure ok
+      | _ =>
+        repeat' first
+          | with_reducible refine returnsAfter (fun _ => ?_)
+          | with_reducible refine returnsPure ?_
+          | exact ok
+          | dsimp only
+          | split
   · exact returnsPure noLocals
 
 private theorem listed {xs : List String} {ms : List MT} {pt : Point} {scope}
@@ -839,13 +839,32 @@ set_option maxHeartbeats 1800000 in
 private theorem body (decls : Declarations inv) (rows : RowsInDomain sc.pr sc.l3)
     (h : Inputs sc inv) : Returns (bodyTy (TCtx.of sc inv)) (Good sc inv) := by
   unfold bodyTy
-  refine returnsBind (bodyLoop h ?_) ?_
+  refine returnsBind (bodyLoop (sc := sc) h ?_) ?_
   · intro i s mem b ls p ok
     let cx : TCtx := ⟨sc, inv, b, ls⟩
     have expressions := h.expr i s mem
     unfold Modules.StmtW.exprs at expressions
     dsimp only
     cases k : s.kind <;> rw [k] at expressions
+    case letE x e =>
+      refine returnsBind (expression (cx := cx) decls rows ok (expressions e List.mem_cons_self)) ?_
+      rintro (_ | mt) valid
+      · exact returnsPure ⟨rfl, rfl, ok⟩
+      · exact returnsPure ⟨rfl, rfl, ok.append (Valid.one valid)⟩
+    case letProp x e =>
+      refine returnsBind (expression (cx := cx) decls rows ok (expressions e List.mem_cons_self)) ?_
+      intro m valid
+      split
+      · exact returnsPure ⟨rfl, rfl, ok.append (Valid.one (propagated valid))⟩
+      · exact returnsPure ⟨rfl, rfl, ok⟩
+    case give e =>
+      refine returnsBind (expression (cx := cx) decls rows ok (expressions e List.mem_cons_self)) ?_
+      rintro (_ | mt) valid
+      all_goals repeat' first
+        | exact returnsPure ⟨rfl, rfl, ok⟩
+        | exact returnsPure ⟨rfl, rfl, ok.append (Valid.one valid)⟩
+        | dsimp only
+        | split
     case letDestr q bare bs rest src moved =>
       have source := h.destr i s mem q bare bs rest src moved k
       exact returnsBind (destructure (cx := cx) decls ok source) fun _ valid =>
@@ -858,16 +877,12 @@ private theorem body (decls : Declarations inv) (rows : RowsInDomain sc.pr sc.l3
         fun _ valid => returnsPure ⟨rfl, rfl, ok.append (listed valid)⟩
     all_goals repeat' first
       | with_reducible refine returnsYield ?_
-      | with_reducible refine returnsBind (expression (cx := cx) decls rows ok
-            (expressions _ List.mem_cons_self)) (fun m valid => ?_)
       | with_reducible refine returnsAfter (fun _ => ?_)
       | with_reducible refine returnsPure ?_
       | exact And.intro rfl ⟨rfl, ok⟩
       | refine And.intro rfl ⟨rfl, ok.append (Valid.one ?_)⟩
       | exact ArgumentType.u64
-      | assumption
-      | (apply propagated; assumption)
-      | dsimp only [Next, Good, WhenSome] at *
+      | dsimp only [Next, Good]
       | split
   · rintro ⟨cx, _⟩ good
     exact returnsPure good
@@ -999,7 +1014,7 @@ private theorem boundsLength (sc : NameScope) :
     | none =>
       apply PartTypes.binder_count (b := fun s => s) (List.map_id _)
       intro b
-      cases h : Modules.isTypeId b <;> simp only [h, Bool.false_eq_true, ↓reduceIte] <;> rfl
+      cases Modules.isTypeId b <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> rfl
     | some pair =>
       obtain ⟨r, dst⟩ := pair
       rw [List.map_append, List.count_append]
@@ -1007,7 +1022,7 @@ private theorem boundsLength (sc : NameScope) :
       · apply PartTypes.binder_count (PartTypes.indexed_snd _)
         rintro ⟨j, b⟩
         dsimp only
-        cases h : Modules.isTypeId b <;> simp only [h, Bool.false_eq_true, ↓reduceIte]
+        cases Modules.isTypeId b <;> simp only [Bool.false_eq_true, ↓reduceIte]
         all_goals repeat' split
         all_goals rfl
       · apply List.count_eq_zero_of_not_mem
@@ -1080,7 +1095,7 @@ private theorem headerName {d : DeclView} {l : LocalName}
         trivial
       · rename_i c f
         obtain rfl := List.mem_singleton.mp h
-        exact List.mem_flatMap.mpr ⟨g, hg, by simp only [ordinary, c, f, ↓reduceIte]; simp⟩
+        exact List.mem_flatMap.mpr ⟨g, hg, by simp only [ordinary, c, f]; simp⟩
   · obtain ⟨⟨_, g⟩, _, h⟩ := List.mem_flatMap.mp sigs
     dsimp only at h
     split at h
@@ -1114,7 +1129,7 @@ private theorem localName {u : NameUse} {l : LocalDecl}
   cases e : u.path.single? with
   | none =>
     unfold lookup at get
-    rw [e] at get
+    simp only [e] at get
     split at get <;> cases get
     rename_i eq
     have h : Found.local l ∈ [Found.local l] := List.mem_cons_self
@@ -1131,7 +1146,8 @@ private theorem localName {u : NameUse} {l : LocalDecl}
     · obtain ⟨a, ha, eq⟩ := List.mem_map.mp loc
       cases eq
       obtain ⟨hl, ok⟩ := List.mem_filter.mp ha
-      have name : a.name = n := beq_iff_eq.mp (Bool.and_eq_true.mp (Bool.and_eq_true.mp ok).1).1
+      simp only [Bool.and_eq_true, beq_iff_eq] at ok
+      have name : l.name = n := ok.1.1
       refine ⟨n, rfl, name, by simpa [Found.cls] using cls, ?_⟩
       rw [← name]
       have ls : sc.locals = localsOf sc.d := congrArg NameScope.locals checked.2.2.1
@@ -1157,14 +1173,15 @@ private theorem constTerm {n : Nat} {site : Site} {t : Modules.CTerm}
     rw [elabCTerm, get]
     cases x with
     | «local» l =>
-      obtain ⟨k, hk, _, cls, _, binder, other, _⟩ := localName unique checked (by decide) get
+      obtain ⟨k, hk, _, cls, _, binder, other, _⟩ :=
+        localName unique checked (by intro h; cases h) get
       change some name = some k at hk
       cases hk
       change l.cls ∈ [DeclClass.namedConst, .constGeneric] at cls
       have h := binder (List.mem_singleton.mp ((List.mem_cons.mp cls).resolve_left other))
       exact ⟨_, rfl, Nat.lt_of_lt_of_le (indexBound h) bound⟩
     | target target cls =>
-      cases target <;> repeat' first | exact ⟨_, rfl, True.intro⟩ | split
+      cases target <;> repeat' first | exact ⟨_, rfl, True.intro⟩ | contradiction | dsimp only | split
 
 private theorem scopedAtToken {n : Nat} {c : Modules.ConstW} {site : Site}
     (lr : LookupByRoleOnly) (unique : LookupUnique) (checked : CheckedScope sc inv)
@@ -1194,7 +1211,7 @@ private theorem scopedAtToken {n : Nat} {c : Modules.ConstW} {site : Site}
     obtain ⟨o, mode, right⟩ := op
     obtain ⟨b, hb, cb⟩ := constTerm (pt := pt) (site := site) (t := right) unique checked bound
       (fun name eq => nameOk name _ (.inr ⟨o, mode, by rw [hop, eq], rfl⟩))
-    exact ⟨.op (o ++ mode) a b, by rw [ha, hb]; rfl, And.intro ca cb⟩
+    exact ⟨.op (o ++ mode) a b, by simp only [ha, hb]; rfl, And.intro ca cb⟩
 
 private theorem prefixItems {fuel k : Nat} {rest tail : TyW} {ws : List TyW}
     (read : takeItems fuel k rest = some (ws, tail)) : rest = ws.flatten ++ tail := by
@@ -1209,7 +1226,8 @@ private theorem prefixItems {fuel k : Nat} {rest tail : TyW} {ws : List TyW}
       cases rest with
       | nil => cases read
       | cons tok rest =>
-        rw [takeItems] at read
+        rw [takeItems.eq_def] at read
+        dsimp only at read
         split at read <;> try contradiction
         rename_i children rem h
         split at read <;> try contradiction
@@ -1307,7 +1325,8 @@ private theorem ordinary {w : TyW} (unique : LookupUnique) (checked : CheckedSco
       obtain ⟨found, as, get, rfl⟩ := elabTy_name read
       cases found with
       | «local» l =>
-        obtain ⟨n, _, name, cls, binder, _, _, other⟩ := localName unique checked (by decide) get
+        obtain ⟨n, _, name, cls, binder, _, _, other⟩ :=
+          localName unique checked (by intro h; cases h) get
         change l.cls ∈ [DeclClass.genericType, .nominalType] at cls
         have h := binder ((List.mem_cons.mp cls).resolve_right fun e => other (List.mem_singleton.mp e))
         apply ArgumentType.param
@@ -1340,7 +1359,8 @@ private theorem binderType {g : Generic} {n : String}
 private theorem fromIntro {r i g} (h : (i, g) ∈ introductions sc r) :
     g ∈ sc.d.header.generics ∧ g.kind = "interface" := by
   obtain ⟨mem, ok⟩ := List.mem_filter.mp h
-  exact ⟨(List.of_mem_zip mem).2, beq_iff_eq.mp (Bool.and_eq_true.mp ok).1⟩
+  simp only [Bool.and_eq_true, beq_iff_eq] at ok
+  exact ⟨(List.of_mem_zip mem).2, ok.1⟩
 
 private theorem projectedBinding {q k rest r b args}
     (item : ExpandedItem sc inv pt s (.name q k :: rest))
@@ -1367,7 +1387,7 @@ private theorem projectedBinding {q k rest r b args}
     split at get <;> try contradiction
     rw [StateT.run_bind, actual] at get
     cases get
-    exact valid (.ty t) (List.mem_append_left _ (List.mem_map.mpr ⟨_, mem, rfl⟩))
+    exact valid (.ty t) (List.mem_append_left _ (List.mem_map.mpr ⟨TArg.ty t, mem, rfl⟩))
 
 /-- The argument of prelude Run is elaborated in argument mode.
 A binding may supply several positions, and an interface forwards
@@ -1379,7 +1399,7 @@ private theorem projectedRun {w : TyW} {args : List TArg}
   cases w with
   | nil => cases read
   | cons tok rest =>
-    unfold elabArgs at read
+    simp only [elabArgs, List.length_cons] at read
     rw [elabItems.eq_def] at read
     cases tok <;> dsimp only at read
     case const =>
@@ -1467,7 +1487,7 @@ private theorem contiguous {rest : TyW}
     · cases get
     cases x <;> cases es <;> cases get
     refine ⟨_, rfl, ?_⟩
-    unfold elabTy elabArgs
+    simp only [elabTy, elabArgs]
     rw [e]
     rfl
 
@@ -1489,7 +1509,7 @@ private theorem paged {q : Modules.Path} {rest : TyW} {dom : Modules.Domain} {cl
     let ts := as.filterMap fun | .ty u => some u | _ => none
     change domain sc inv (ts.headD .unit)
     have raw : elabArgs sc pt s true 1 rest = .ok (as, []) := by
-      unfold elabArgs
+      simp only [elabArgs]
       rw [e]
       rfl
     cases types : ts with

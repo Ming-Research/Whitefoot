@@ -601,7 +601,7 @@ theorem header_consts (sc : NameScope) :
     | none =>
       apply binder_count (b := fun s => s) (List.map_id _)
       intro b
-      cases h : Modules.isTypeId b <;> simp only [h, Bool.false_eq_true, ↓reduceIte, Bool.not_true, Bool.not_false] <;> rfl
+      cases Modules.isTypeId b <;> simp only [Bool.false_eq_true, ↓reduceIte, Bool.not_true, Bool.not_false] <;> rfl
     | some pair =>
       obtain ⟨r, dst⟩ := pair
       rw [List.map_append, List.count_append]
@@ -609,8 +609,8 @@ theorem header_consts (sc : NameScope) :
       · apply binder_count (indexed_snd _)
         rintro ⟨j, b⟩
         dsimp only
-        cases h : Modules.isTypeId b <;>
-          simp only [h, Bool.false_eq_true, ↓reduceIte, Bool.not_true, Bool.not_false]
+        cases Modules.isTypeId b <;>
+          simp only [Bool.false_eq_true, ↓reduceIte, Bool.not_true, Bool.not_false]
         all_goals repeat' split
         all_goals rfl
       · apply List.count_eq_zero_of_not_mem
