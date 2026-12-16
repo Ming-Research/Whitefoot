@@ -2408,6 +2408,17 @@ concrete binding each supply two positions. Both give position 1 with
 receiver `u64`, respectively parameter 1 and literal 1. Counting written
 groups would reject both.
 
+The paired test for #1386 should keep `Pair<B>()` and the receiving
+header fixed. Give the zero-member interface a type then a const and
+bind them to `u8` and `1`. Reverse both the interface parameters and
+their actuals in the other program. Each binding still matches its
+own interface [FN-3]. Both uses write one group and expand to two
+arguments. Only the second supplies `[const, type]` to `Pair`. Check
+the binding independently, then the expansion at the use and the
+selected rejection there. At `9de19529f` the separate counts in
+`constructionTy` are equal for these two lists. A failure at the
+binding would leave the construction judgment untested.
+
 #### Reading the constructor's declaration
 
 Merge `31266b5df` brings in #1342's declaration statement and both
@@ -2499,7 +2510,11 @@ a function parameter or a bound interface member in the semantic
 stage. Under GRAM-5 the complete callee in `G<U>::pick::<n>()` is
 `G<U>::pick`. The qualifier `G<U>` selects the introduction. The payload
 gives the condition, that callee and the additional written argument
-`n`. The same call without `::<n>` remains a control.
+`n`. The same call without `::<n>` remains a control. A second case
+with `::<u8>` tests the written list without a const slot. Give the
+callee a span distinct from the call and its extra arguments. Testing
+only for a candidate in `reports` cannot show what `unitVerdicts`
+selects.
 
 The [pre-change proof run](https://github.com/Ming-Research/Whitefoot/actions/runs/49776084848/job/153346950377)
 at `9de19529f` failed the diagnostic guards, including the separate
