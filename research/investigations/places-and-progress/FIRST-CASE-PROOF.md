@@ -961,3 +961,30 @@ ready strand at the first failing key. The fixture matches its strand,
 point and full diagnostic with the first failure of `foldProblems`. It
 uses `throughChildWrite` for `noLeave` and the first schedule for the
 other five. An earlier failure of a node or outgoing edge fails the test.
+
+### The composed proof and the six controls
+
+The [fast proof job at `53e5012f4`](https://github.com/Ming-Research/Whitefoot/actions/runs/49731129879/job/153197244609)
+built both closures, `FirstCaseWhole` and `Fixtures.FirstCaseStates`.
+`StandardAxioms` checked 64,907 declarations against the three standard
+axioms. The theorem table passed with the four rows proved. The monitor
+reported zero problems over the two schedules. The closure and fold
+agreed on the first failure in each control. The log gives the full text.
+
+| Changed rule | Strand | Point and phase | First failure |
+| --- | --- | --- | --- |
+| `noLeave` | parent | `main [1, 0, 2]` 8 | The shared state no longer holds the parent's written value. |
+| `guardInverted` | child | `wait_until_set [0, 0, 0]` 0 | The guard branch's fact is false. |
+| `binderSwapped` | parent | `main [1, 0, 0]` 0 | The loop body's binder fact is false. |
+| `noAtomic` | parent | `main [1, 0, 2, 0, 0]` 0 | The block entry has no state. |
+| `notConsumed` | parent | `main [1, 0, 2]` 0 | The moved handle is absent. |
+| `boundAtStart` | parent | `main [1, 0, 1]` 6 | The early result disagrees with the result at the join. |
+
+This Xeon 6975P-C job restored the work cache named above. The driver
+projected 475 of 554 modules from 149 changed sources. Lake built 476
+Lean modules (the job's `Built` lines). The wide build exited 0 in
+577.05 s against 290 s, peaking at 12,771 of 13,653 MiB. The longest
+modules were again `SyntaxProof.Select` (90 s), `FirstCaseWalk` (89 s)
+and `OverlapCaseProof.Judged` (64 s). The two closure modules took 13
+and 14 s respectively for the case and the variant. This was a fast
+check with a different rebuild set from measurement 6.
