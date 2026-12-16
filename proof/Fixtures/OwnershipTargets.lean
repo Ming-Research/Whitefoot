@@ -1127,6 +1127,9 @@ private def afterPageAppend : Option (Store × ActId × Ctx T × AState T) := do
   let grown ← grown.put (w.below [Layout.len]) (some (.owned (u 6)))
   return (grown, f.act, c, input)
 
+private def pageWindowType (act : ActId) (r : Root) : Option T :=
+  if r == .binding act "w" then some "Paged<u64>" else none
+
 private def capturedPageAfterAppend : Option (List (List Nat) × List (List Nat) × Bool) := do
   let (grown, act, c, input) ← afterPageAppend
   let holder ← input.holders.find? (·.name == "s")
@@ -1142,15 +1145,16 @@ private def capturedPageAfterAppend : Option (List (List Nat) × List (List Nat)
 -- Use the same binding first with its exact path and then with a loop
 -- target at the window and the page step in the suffix [REF-1, REF-4].
 private def pageWitnesses : Option (Bool × Bool × Bool) := do
-  let (s, act, _, a) ← afterPageAppend
+  let (s, act, c, a) ← afterPageAppend
   let h ← a.holders.find? (·.name == "s")
   guard h.invalid.isNone
   let target := (2, "cur")
   let g : TargetMap := fun t => if t == target then some (.one (Place.binding act "w")) else none
+  let check := targetsShared cells Sym.own s (pageWindowType act) c.body act g
   let shared := fun (k : Nat) =>
     let l := Loc.cover (B "w") target [page k]
-    targetsShared cells Sym.own s act g { a with holders := [{ h with targets := [l] }] }
-  return (targetsShared cells Sym.own s act g a, shared 1, shared 0)
+    check { a with holders := [{ h with targets := [l] }] }
+  return (check a, shared 1, shared 0)
 
 #eval expectEq "page after append, exact path, cover suffix and wrong page"
   pageWitnesses (some (true, true, false))
@@ -1176,7 +1180,8 @@ private def pageAccesses : Option (List (Bool × Bool)) := do
   let readAt := fun (p : RPlace T) (i : Nat) =>
     let read : Access := { kind := .read, place := (Place.binding act "w").below [Layout.slots, i] }
     let sa : SAccess T := ⟨.read, resolve a p, false, some p⟩
-    (accessMatches cells Sym.own s s act [] read sa, accessHeld c Sym.own s s act [] read sa)
+    (accessMatches cells Sym.own s s act [] read sa,
+     accessHeld c Sym.own s s (pageWindowType act) act [] read sa)
   let atIndex := fun (i : Sym) => StepR.index "Range<u64>" i
   return [readAt (at_ "w" [page 1, atIndex 1]) 5, readAt (at_ "w" [page 2, atIndex 0]) 4,
     readAt (via "s" [atIndex 0]) 4, readAt (via "s" [atIndex 1]) 5]
