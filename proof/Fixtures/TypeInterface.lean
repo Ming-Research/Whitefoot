@@ -777,6 +777,60 @@ private def wrongKinds (rule : String) (condition : Nat) (s : Site) (name : Stri
     (expected actual : List String) : List Staged :=
   [(.semantic, condRej rule condition s [name, s!"{expected}", s!"{actual}"])]
 
+namespace ArgumentOrigins
+
+-- FN-2 condition 1 belongs to the member that writes Tag without T.
+-- The introducing function has a MemberUse but writes no type itself.
+private def tag : DeclView :=
+  { kind := .struct, name := "Tag", site := cat 2 9, header := { generics := [{ name := "T" }] } }
+
+private def member : MemberView :=
+  { name := "pick", site := cat 15 24, sig := { params := [{ name := "x", ty := tyN "Tag" }] } }
+
+private def iface := ifaceView "Pick" [member] (cat 10 14)
+private def group : Generic := { name := "Pick", kind := "interface", group := some (here "Pick") }
+private def introFn := fnView "apply" { generics := [group] } [] (cat 25 31)
+private def program := constructed [.decl tag, .decl iface, .decl introFn]
+private def sc (d : DeclView) :=
+  NameScope.of fixtureParams l3Fixture program bundleModule constructedFile d
+private def tagId := DeclId.program bundleModule "Tag"
+
+set_option maxRecDepth 4096 in
+example : MemberUse (sc introFn) introFn.site (.nominal tagId []) := by
+  refine ⟨rfl, 0, group, rfl, .decl bundleModule "Pick", sc iface, rfl,
+    member, List.mem_cons_self .., tyN "Tag", .nominal tagId [], List.mem_cons_self ..,
+    ⟨[.nominal tagId []], ?_, List.mem_cons_self ..⟩, rfl⟩
+  exact .nominal _ _ _ (here "Tag") 0 [] [] tagId [] [] [] rfl rfl rfl (.nil ..)
+
+#guard program.unitModules.contains bundleModule &&
+  (type6Inventory fixtureParams l3Fixture program bundleModule).isEmpty &&
+  nominalHeader (sc introFn) tagId == some [.ty] && !fitsNominal (sc introFn) tagId [] &&
+  (rawItems introFn).isEmpty && introFn.entries.isEmpty && (argumentFaults (sc introFn)).isEmpty &&
+  shapeReports program iface (wrongKinds "FN-2" 1 member.site tagId.text ["type"] [])
+
+-- Raw records admit a lexical declaration of the binding's spelling
+-- (TYPE-6). Only the binding contributes edges to its FN-3 cycle.
+private def sameName (first : Bool) : Program :=
+  let f := fnView "B" {} [] (cat 10 14)
+  let b := bindingView "B" "I" [tyN "B"] [] (cat 15 24)
+  let i := ifaceView "I" [] (cat 2 9) [{ name := "T" }]
+  constructed [.decl i, .decl (if first then f else b), .decl (if first then b else f)]
+
+#guard [true, false].all fun first =>
+  let p := sameName first
+  let b := bindingView "B" "I" [tyN "B"] [] (cat 15 24)
+  let scope := NameScope.of fixtureParams l3Fixture p bundleModule constructedFile b
+  p.unitModules.contains bundleModule &&
+    (type6Inventory fixtureParams l3Fixture p bundleModule).isEmpty &&
+    bindingDeps scope b == [.decl bundleModule "B"]
+
+#guard bindingCycleFaults fixtureParams l3Fixture (sameName false) bundleModule ==
+  [(.semantic, condRej "FN-3" 7 (cat 15 24) ["B"])]
+#guard bindingCycleFaults fixtureParams l3Fixture (sameName true) bundleModule ==
+  [(.semantic, condRej "FN-3" 7 (cat 15 24) ["B"])]
+
+end ArgumentOrigins
+
 -- A zero-member binding has no entry that could detect a wrong kind.
 private def bindingShape (params : List Generic) (arg : TyW) (shape : List Staged) : Bool :=
   let i := ifaceView "I" [] (cat 2 9) params

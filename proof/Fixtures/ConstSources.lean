@@ -1,5 +1,6 @@
 import Fixtures.Chapter6
 import Whitefoot.TypeProof.ConstSources
+import Whitefoot.TypeProof.FullArguments
 
 /-!
 # Programs at the edge of where const arguments come from
@@ -114,6 +115,14 @@ def shortField := holder [.name (here "Slots") 2, .const one]
 def bareField := holder [.const one]
 
 #guard argumentsPass fixtureParams l3Fixture shortField
+-- A passing argument report alone cannot supply an expansion of this
+-- incomplete field. FullArguments.reads is exact for Expands.
+#guard shortField.unitModules.any fun m => (Kernel.moduleDecls shortField m).any fun (f, d) =>
+  let sc := Kernel.NameScope.of fixtureParams l3Fixture shortField m f d
+  d.name == "Holder" && !Kernel.L3.SourceRecord.shape d &&
+    (Kernel.L3.rawItems d).any fun (pt, w, s) =>
+      w == [.name (here "Slots") 2, .const one] &&
+        (Kernel.L3.FullArguments.read sc pt s [Kernel.L3.referentBody sc pt s w]).isNone
 #guard constTokensOf shortField "Holder" == [(0, 1)]
 #guard (slotsOf fixtureParams l3Fixture shortField "Holder").isEmpty
 #guard argumentsPass fixtureParams l3Fixture bareField
