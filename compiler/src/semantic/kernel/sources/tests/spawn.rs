@@ -1,8 +1,8 @@
 //! [WAIT-3, CALL-6] Conformance checks the active verdict. Run the same
 //! sources through the new walk and DER-1 to check the starter's own goals.
 
-use super::{Claim, Derivation, Disposition, Goal, Judged, Outcome, Point, RecordKind, State, ValueId};
-use super::{answer_of, forms_from_source, kept};
+use super::{Atom, CheckedType, Claim, Derivation, Disposition, Goal, Judged, Outcome, Point, RecordKind};
+use super::{Relation, State, ValueId, Written, answer_of, forms_from_source, kept, sum};
 use crate::semantic::kernel::derive::{self, Shortcuts, number::Num};
 use crate::semantic::kernel::sources::Answer;
 use crate::semantic::kernel::state::StateFailure;
@@ -28,7 +28,18 @@ impl Derivation for Relations {
         let Claim::Relation(relation) = &goal.claim else {
             panic!("expected a relation, got {goal:?}");
         };
-        let judgment = derive::judge_with(state, point, &goal.assuming, relation, Shortcuts::On)?;
+        let mut judgment = derive::judge_with(state, point, &goal.assuming, relation, Shortcuts::On)?;
+        // DER-1 treats domain atoms as propositional. OP-17 also admits
+        // deriving the Domain cell, which for unsigned division is b != 0.
+        if let Relation::Atom(Atom::Domain(atom)) = relation
+            && matches!(judgment.outcome, Outcome::Open { .. })
+        {
+            assert!(atom.positive && atom.row.family == "/defined");
+            assert!(matches!(atom.row.types.as_slice(), [CheckedType::Integer(ty)] if !ty.signed()));
+            let cell = super::relation(&atom.operands[1].sum(), Written::NotEqual, &sum(&[], 0)).unwrap();
+            judgment = derive::judge_with(state, point, &goal.assuming, &cell, Shortcuts::On)?;
+            return Ok(Judged::whole(judgment.outcome, goal));
+        }
         Ok(Judged {
             outcome: judgment.outcome,
             residual: judgment.residual,
@@ -40,12 +51,15 @@ impl Derivation for Relations {
     }
 }
 
-fn starter(case: &str, kind: RecordKind) -> Answer {
+fn source(case: &str) -> String {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../tests/conformance/cases")
         .join(format!("wait3-{case}.wf"));
-    let source = std::fs::read(path).expect("read the WAIT-3 case");
-    let forms = forms_from_source(&source, &["start"]);
+    std::fs::read_to_string(path).expect("read the WAIT-3 case")
+}
+
+fn starter(case: &str, source: &str, kind: RecordKind) -> Answer {
+    let forms = forms_from_source(source.as_bytes(), &["start"]);
     let form = kept(&forms, "start");
     let mut state = form.state().expect("the starter's state");
     let sources = form.sources(&mut state, &mut Relations).expect("the starter's facts");
@@ -56,7 +70,8 @@ fn starter(case: &str, kind: RecordKind) -> Answer {
 
 #[test]
 fn joined_guarantees_prove_the_division() {
-    let answer = starter("pos-spawned-postcondition-after-join", RecordKind::IntegerDomain);
+    let case = "pos-spawned-postcondition-after-join";
+    let answer = starter(case, &source(case), RecordKind::IntegerDomain);
     assert_eq!(answer.outcome, Outcome::Proved);
     assert_eq!(answer.payload, None);
 }
@@ -71,7 +86,12 @@ fn missing_guarantees_leave_the_use_unproved() {
         ("neg-spawned-range-term-relation-before-join", CallRequirement, "REL-6", "need(v: a)"),
         ("neg-unbound-spawn-requirement", CallRequirement, "REL-6", "need(v: a)"),
     ] {
-        let answer = starter(case, kind);
+        let original = source(case);
+        let without_guarantees = original.replace(" contract {\n  ensures out <= x;\n  ensures out >= 5_u8;\n}", "");
+        assert_ne!(original, without_guarantees);
+        let control = starter(case, &without_guarantees, kind);
+        assert!(matches!(control.outcome, Outcome::Open { .. }), "{case} without guarantees: {control:?}");
+        let answer = starter(case, &original, kind);
         if !matches!(answer.outcome, Outcome::Open { .. })
             || !answer.payload.as_ref().is_some_and(|payload| {
                 payload.rule == rule && payload.construct == site && payload.disposition == Disposition::Unproved
