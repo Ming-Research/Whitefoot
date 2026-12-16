@@ -21,7 +21,7 @@ private def step : String → Option RStep
   | ".next" => some (.part .next)
   | ".last" => some (.part .last)
   | ".free" => some (.part .free)
-  | ".filled" => some (.part .filled)
+  | ".filled" => some (.part .free)
   | _ => none
 
 private def entries : Nat → List Modules.STok → Option EffRow
@@ -62,7 +62,7 @@ def Function.instantiate (f : Function) (inv : Inventory) (ctx : List Bound)
     let t ← read p
     let mode := if p.kind == "&" then
         match t with
-        | .run .. => PassMode.rangeRef
+        | .run .. => PassMode.ref
         | _ => .ref
       else .owned
     return ({ name := p.name, mode, type := t } : Param Ty)
@@ -74,7 +74,7 @@ def Function.instantiate (f : Function) (inv : Inventory) (ctx : List Bound)
     ((h.generics.filter (·.kind == "const")).map (·.name))
   let boundary : Boundary Ty RelClause :=
     { params, results, row, waits := h.waits, supplied := true,
-      requires := block.requires.map (RelClause.ofRequires block closed),
+      requires := [],
       ensures := block.ensures.map (RelClause.ofEnsures block closed (h.results.map (·.name))) }
   return { name := f.name, boundary, body := none }
 
