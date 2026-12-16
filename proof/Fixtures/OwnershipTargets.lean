@@ -786,9 +786,14 @@ private def middleRing (cap : Nat) : Lowered :=
     .formRef "y" (via "x" [.index "Ring<Outer>" 0, .field 0]),
     .assign (via "x" [.index "Ring<Outer>" 1]) (.leaf (lit (outerOf 9))),
     .read (via "y"),
-    .assign (via "x") (.leaf (lit outerRing)), .scopeExit []] [9]
+    .assign (via "x") (.leaf (lit outerRing)), .scopeExit []] [7]
   { ringWithin with prog := ringWithin.prog.map fun b =>
-      { b with nodes := b.nodes.set 6 body } }
+      { b with nodes := b.nodes.take 5 ++ [
+          nd [.branch (B "again")] [6, 9], body,
+          nd [.formRef "x" (at_ "top" [.field 1])] [8],
+          nd [.assign (B "again") (.leaf (lit (bool false))), .scopeExit []] [] (some 5),
+          nd [.scopeExit [["top", "spare", "again", "x", "y"]]] [10],
+          nd [retStatus 0] []] } }
 
 private def beforeRead (L : Lowered) : Option (Bool × Bool × Bool) := do
   let (m, f, .ok _ es _) ← stepAt L (0, 6) | none
