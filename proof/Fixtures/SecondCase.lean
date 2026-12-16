@@ -37,8 +37,9 @@ def secondMachines : List (Machine SourcePt) :=
 #guard (giveFailures secondCaseTree).isEmpty
 
 -- `fill` requires `count <= 4_u64`, and `total` requires nothing.
-#guard match (secondCaseContract secondCaseSource "fill").map (·.requires) with
-  | some [.rel (.cmp .le (.name "count") (.lit 64 false 4))] => true
+#guard (secondCaseContract secondCaseSource "fill").any fun c =>
+  match c.requires with
+  | [.rel (.cmp .le (.name "count") (.lit 64 false 4))] => true
   | _ => false
 #guard (secondCaseContract secondCaseSource "total").any fun c => c.requires.isEmpty && c.ensures.isEmpty
 
