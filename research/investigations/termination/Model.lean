@@ -305,7 +305,7 @@ def tupleLex : (arity : Nat) → Tuple arity → Tuple arity → Prop
   | 0 => fun _ _ => False
   | n + 1 => Prod.Lex (· < ·) (tupleLex n)
 
-theorem prodLex_wf {r : A → A → Prop} {s : B → B → Prop}
+theorem prodLex_wf {X Y : Type} {r : X → X → Prop} {s : Y → Y → Prop}
     (wfA : WellFounded r) (wfB : WellFounded s) : WellFounded (Prod.Lex r s) := by
   refine ⟨?_⟩
   rintro ⟨a, b⟩
@@ -472,7 +472,8 @@ structure LocalEdge (functions formals : Nat) where
   deriving DecidableEq
 
 structure Edge (functions : Nat) where
-  caller callee : Fin functions
+  caller : Fin functions
+  callee : Fin functions
   evidence : Evidence
   deriving DecidableEq
 
@@ -486,8 +487,8 @@ def LocalEdge.resolve (binding : Fin formals → Fin functions)
 /-- Each round extends known paths by one edge. A reachable node has a simple
 path, so the size of the concrete inventory suffices. -/
 def reaches (edges : List (Edge n)) (goal : Fin n → Bool) : Fin n → Bool :=
-  Nat.rec goal (fun _ prior from =>
-    prior from || edges.any (fun e => e.caller == from && prior e.callee)) n
+  Nat.rec goal (fun _ prior source =>
+    prior source || edges.any (fun e => e.caller == source && prior e.callee)) n
 
 def recursive (edges : List (Edge n)) (edge : Edge n) : Bool :=
   reaches edges (· == edge.caller) edge.callee
@@ -500,7 +501,7 @@ def compositionFailure (edges : List (Edge n)) (marked : Fin n → Bool) : Optio
       | .failed => true
 
 def groundedMarks (edges : List (Edge n)) (marked declaredCause : Fin n → Bool) : Bool :=
-  let markedEdges := edges.filter fun e => marked e.caller && marked e.callee
+  let markedEdges := edges.filter fun e => marked e.callee
   let seed := fun f => declaredCause f ||
     edges.any (fun e => e.caller == f && e.evidence == .missing && recursive edges e)
   (List.finRange n).all fun f => marked f == reaches markedEdges seed f
@@ -535,6 +536,7 @@ example : groundedMarks [descending, clientBack] (fun _ => true) (fun _ => false
     false := by decide
 example : groundedMarks [descending, clientBack] (fun _ => true) (· == 1) =
     true := by decide
+example : groundedMarks [descending] (· == 1) (· == 1) = false := by decide
 example : groundedMarks [{descending with evidence := .missing}, clientBack]
     (fun _ => true) (fun _ => false) = true := by decide
 example : compositionFailure [{descending with evidence := .missing}, clientBack]
@@ -583,12 +585,13 @@ private theorem countdownChecked :
   · apply Checked.done
     intro n hn
     have zero : ¬ 0 < n := of_decide_eq_false hn.2
+    change n = 0
     omega
 
 example (n : Nat) : ∃ t, Finishes countdown.body noWait (.call () id) n t ∧ t = 0 :=
   (A (componentOrder_wf 1) countdownChecked rfl (by trivial)).1
 
-private def noFunctions : Book Empty Nat Nat where
+private def noFunctions : Book Empty Nat (Nat × Tuple 1) where
   body := Empty.elim
   rank := Empty.elim
   waits := Empty.elim
@@ -599,20 +602,60 @@ private def noFunctions : Book Empty Nat Nat where
 private def countLoop : Cmd Empty Nat := .loop (fun n => decide (0 < n)) (.update (· - 1))
 
 private theorem countLoopChecked :
-    Checked noFunctions (· < ·) noWait 0 false countLoop (fun _ => True) (· = 0) := by
-  apply Checked.loop id
+    Checked noFunctions (componentOrder 1) noWait (0, 0, ()) false
+      countLoop (fun _ => True) (· = 0) := by
+  apply Checked.loop (fun n => (0, n, ()))
   · intro before
     apply Checked.update
     intro n hn
     have positive : 0 < n := of_decide_eq_true hn.2.1
-    have same : n = before := hn.2.2
-    exact ⟨True.intro, by omega⟩
+    rw [← hn.2.2]
+    exact ⟨True.intro, Prod.Lex.right _ (Prod.Lex.left _ _ (by omega))⟩
   · intro n _ test
     have zero : ¬ 0 < n := of_decide_eq_false test
     omega
 
 example (n : Nat) : ∃ t, Finishes noFunctions.body noWait countLoop n t ∧ t = 0 :=
-  (B Nat.lt_wfRel.wf (fun f => f.elim) countLoopChecked (by trivial)).1
+  (B (componentOrder_wf 1) (fun f => f.elim) countLoopChecked (by trivial)).1
+
+private def spinTrace (i : Nat) : Config Empty Nat :=
+  (if i % 2 == 0 then spin else .seq .done spin, 0)
+
+example : ¬ Checked noFunctions (componentOrder 1) noWait (0, 0, ()) false
+    spin (fun _ => True) (fun _ => True) := by
+  intro checked
+  apply (B (componentOrder_wf 1) (fun f => f.elim) checked (s := 0) True.intro).2
+  refine ⟨spinTrace, rfl, ?_⟩
+  intro i
+  by_cases even : i % 2 = 0
+  · have odd : (i + 1) % 2 ≠ 0 := by omega
+    simp [spinTrace, spin, advance, step, even, odd]
+  · have nextEven : (i + 1) % 2 = 0 := by omega
+    simp [spinTrace, advance, step, even, nextEven]
+
+private def awaitingBody : Cmd Unit Nat :=
+  .seq (.await .host) (.seq (.await .join) (.atomic .done (fun _ => true) .done))
+
+private def awaiting : Book Unit Nat (Nat × Tuple 1) where
+  body := fun _ => awaitingBody
+  rank := fun _ _ => (0, 0, ())
+  waits := fun _ => true
+  marked := fun _ => false
+  pre := fun _ _ => True
+  post := fun _ s t => s = t
+
+private theorem awaitingChecked :
+    CheckedBook awaiting (componentOrder 1) resolvedWait true := by
+  intro f start _ _ _
+  have receives (reason : Wait) :
+      ∀ s : Nat, s = start → ∃ t, resolvedWait reason s = some t ∧ t = start :=
+    fun s h => ⟨s, rfl, h⟩
+  exact .seq (.await (receives .host)) (.seq (.await (receives .join))
+    (.atomic (receives .atomic) (.done (fun _ h => h)) (fun _ _ => rfl)
+      (.done (fun _ h => h.symm))))
+
+example (n : Nat) : ∃ t, Finishes awaiting.body resolvedWait (.call () id) n t ∧ n = t :=
+  (A (componentOrder_wf 1) awaitingChecked rfl (by trivial)).1
 
 example : advance noFunctions.body noWait (.await .host, 0) = none := by rfl
 example : advance noFunctions.body resolvedWait (.await .join, 2) = some (.done, 2) := by rfl

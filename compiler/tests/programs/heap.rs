@@ -73,7 +73,12 @@ fn recursion_can_enter_a_freshly_written_child() {
 #[cfg(target_os = "linux")]
 #[test]
 fn termination_research_finite_programs() {
-    for name in ["termination-probe/finite.wf", "recursive_tree.wf"] {
+    for name in [
+        "termination-probe/finite.wf",
+        "recursive_tree.wf",
+        "tail_list.wf",
+        "termination-probe/window.wf",
+    ] {
         let output = compile_and_run(&compile_program(name));
         assert_eq!(output.status.code(), Some(0), "{name}: {output:?}");
     }
@@ -97,7 +102,7 @@ fn termination_research_marked_controls() {
     assert!(!waiting.status.success(), "{waiting:?}");
     let report = String::from_utf8_lossy(&waiting.stderr);
     assert!(report.contains("waits for the guard"), "{report}");
-    assert!(report.contains("join the context"), "{report}");
+    assert!(report.contains("join contexts"), "{report}");
 
     let program =
         super::support::build_program(&compile_program("termination-probe/unmeasured.wf"));
