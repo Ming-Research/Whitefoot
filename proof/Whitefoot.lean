@@ -116,6 +116,7 @@ import Whitefoot.Rearrange
 import Whitefoot.Determinism
 import Whitefoot.FairEnd
 import Whitefoot.Walk
+import Whitefoot.WalkSplit
 import Whitefoot.WalkSafe
 import Whitefoot.WalkChoice
 import Whitefoot.Forget
@@ -251,7 +252,6 @@ import Whitefoot.References
 import Whitefoot.Release
 import Whitefoot.Realizes
 import Whitefoot.WalkRealizes
-import Whitefoot.WalkRealizesProofs
 import Whitefoot.Interface.Deref
 import Whitefoot.Interface.Relations
 import Whitefoot.Interface.Constructs

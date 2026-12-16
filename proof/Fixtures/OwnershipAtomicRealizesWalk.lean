@@ -1,20 +1,27 @@
 import Fixtures.OwnershipAtomic
 import Whitefoot.WalkRealizes
-import Whitefoot.RaceByEvents
+import Whitefoot.WalkSplit
 
 /-!
-# The kernel's walk of the first case's transcription (#1224)
+# The kernel's walk of the first case's transcription (#1224): its pieces
 
 The kernel follows every interleaving of `firstAtomic` from its start under
-the empty environment with every order open (`walk`, `Walk.lean`), by
-`decide +kernel` (`firstAtomic_walk`). At each machine it tests that no
-strand's next step reads the environment (`envFree`), that the machine
-records its trace, and that the step of every running frame realizes its node
-(`realizedAt`, reading the states on entry to the nodes from the list
-`firstAtomic.ins`); at each machine where no strand has a step, that the
-trace has no race by events (`racesE`). No execution takes 34 steps. The walk
-alone is in this file, since it is the costliest step of the instance's
-proofs (`OwnershipAtomicRealizes.lean`); its cost is in
+the empty environment with every order open (`walk`, `Walk.lean`). At each
+machine it tests that no strand's next step reads the environment
+(`envFree`), that the machine records its trace, and that the step of every
+running frame realizes its node (`realizedAt`, reading the states on entry to
+the nodes from the list `firstAtomic.ins`); at each machine where no strand
+has a step, that the trace has no race by events (`racesE`). No execution
+takes 34 steps.
+
+One kernel check of the whole walk, 4765 machines, needs more memory than a
+proof build has, so the walk is split at depth 16 (`WalkSplit.lean`): the
+machines at that depth are the first machines of 102 subtrees, whose paths
+`firstAtomicFrontier` lists, and each subtree's walk of the 18 steps left is
+a theorem of its own (`firstAtomicSubtree`, in
+`OwnershipAtomicRealizesWalk1.lean` to `OwnershipAtomicRealizesWalk6.lean`,
+which the build checks side by side). `OwnershipAtomicRealizes.lean` checks
+the top of the walk and joins them. The cost is in
 `research/investigations/spec-redesign/LEAN-L4.md`, "Realization for several
 strands (#1224)".
 -/
@@ -34,11 +41,37 @@ def realizedTest (L : Lowered) (m : Machine Pt) : Bool :=
 race by events. -/
 def raceFreeEnd (_ : Unit) (m : Machine Pt) : Bool := !racesE m.trace.toList
 
--- Probe for #1224: the walk stands unproved while the probes time pieces of
--- it, so that the proofs that use it are checked.
-theorem firstAtomic_walk :
-    walk firstAtomic ({} : Env).unordered (realizedTest firstAtomic) (fun _ _ => ()) raceFreeEnd 34 ()
-      (Machine.start firstAtomic) = true := by
-  sorry
+/-- The paths of the machines at depth 16 of the walk of `firstAtomic`,
+computed natively; the top's check (`firstAtomic_top`) asks every path it
+meets at that depth to be here. -/
+def firstAtomicFrontier : List (List Nat) :=
+  lit% pathsAt firstAtomic ({} : Env).unordered 16 (Machine.start firstAtomic)
+
+/-- The walk of the 18 steps left from the machine of the `k`-th path of
+`firstAtomicFrontier`; true past the list's end. -/
+def firstAtomicSubtree (k : Nat) : Bool :=
+  (firstAtomicFrontier[k]?).all
+    (walkAt firstAtomic ({} : Env).unordered (realizedTest firstAtomic) raceFreeEnd 18 (Machine.start firstAtomic))
+
+/-- Every subtree from the `k`-th on is true. -/
+def SubtreesFrom (k : Nat) : Prop := ∀ i, k ≤ i → firstAtomicSubtree i = true
+
+/-- One true subtree more. -/
+theorem subtreesFrom_step {k : Nat} (hk : firstAtomicSubtree k = true) (h : SubtreesFrom (k + 1)) :
+    SubtreesFrom k := by
+  intro i hi
+  rcases Nat.eq_or_lt_of_le hi with e | lt
+  · exact e ▸ hk
+  · exact h i lt
+
+/-- The list has 102 paths. -/
+theorem firstAtomicFrontier_length : firstAtomicFrontier.length = 102 := by decide +kernel
+
+/-- No subtree past the list's end has a path. -/
+theorem subtreesFrom_end : SubtreesFrom 102 := by
+  intro i hi
+  unfold firstAtomicSubtree
+  rw [List.getElem?_eq_none_iff.mpr (by rw [firstAtomicFrontier_length]; exact hi)]
+  rfl
 
 end OwnFixture

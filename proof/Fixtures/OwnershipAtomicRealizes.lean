@@ -1,7 +1,11 @@
-import Fixtures.OwnershipAtomicRealizesWalk
+import Fixtures.OwnershipAtomicRealizesWalk1
+import Fixtures.OwnershipAtomicRealizesWalk2
+import Fixtures.OwnershipAtomicRealizesWalk3
+import Fixtures.OwnershipAtomicRealizesWalk4
+import Fixtures.OwnershipAtomicRealizesWalk5
+import Fixtures.OwnershipAtomicRealizesWalk6
 import Fixtures.BoundContextSchedules
 import Fixtures.LoweringWalks
-import Whitefoot.WalkRealizesProofs
 import Whitefoot.OwnProofs.WalkOrder
 
 /-!
@@ -23,8 +27,11 @@ symbol its own number, the program naming none a loop rebinds:
   a run of segments, and no primitive type is a handle;
 - the lowering's creations carry their types' walks
   (`lowering_creationsWalkTheirType`);
-- the kernel's walk of every interleaving (`firstAtomic_walk`) gives the step
-  clause (`realizes_of_walk`, `WalkRealizesProofs.lean`).
+- the kernel's walk of every interleaving (`firstAtomic_walk`), checked as
+  its top to depth 16 (`firstAtomic_top`) and 102 subtrees
+  (`OwnershipAtomicRealizesWalk1.lean` to `OwnershipAtomicRealizesWalk6.lean`)
+  joined by `walk_of_split_at` (`WalkSplit.lean`), gives the step clause
+  (`realizes_of_walk`, `WalkRealizes.lean`).
 
 Every machine an execution reaches then meets the premises of the
 statements about runs (`firstAtomic_premises`), its trace free of races by
@@ -144,6 +151,32 @@ theorem insOf_eq (L : Lowered) (h : L.insAgree = true) :
     simp only [hb] at hag
     simpa using hag
 
+/-- Every subtree of the walk is true. -/
+theorem firstAtomic_subtrees : SubtreesFrom 0 :=
+  firstAtomic_subtrees_0 <| firstAtomic_subtrees_17 <| firstAtomic_subtrees_34 <| firstAtomic_subtrees_51 <|
+    firstAtomic_subtrees_68 <| firstAtomic_subtrees_85 subtreesFrom_end
+
+/-- The top of the walk: every machine above depth 16 passes the test at
+each machine, each machine where no strand has a step above it passes the
+test at each end, and every machine at depth 16 is reached by a listed path. -/
+theorem firstAtomic_top :
+    walkTop firstAtomic ({} : Env).unordered (realizedTest firstAtomic) raceFreeEnd firstAtomicFrontier 16 []
+      (Machine.start firstAtomic) = true := by
+  decide +kernel
+
+/-- The kernel's walk of every interleaving of `firstAtomic`: no execution
+takes 34 steps, every machine passes `realizedTest` and every end
+`raceFreeEnd`. -/
+theorem firstAtomic_walk :
+    walk firstAtomic ({} : Env).unordered (realizedTest firstAtomic) (fun _ _ => ()) raceFreeEnd 34 ()
+      (Machine.start firstAtomic) = true :=
+  walk_of_split_at (n := 18) (d := 16) firstAtomic_top fun p hp => by
+    obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp hp
+    have h := firstAtomic_subtrees k (Nat.zero_le k)
+    unfold firstAtomicSubtree at h
+    rw [hk] at h
+    exact h
+
 /-- The program's decidable premises. -/
 theorem firstAtomic_static : staticPremises cells firstAtomic.pr firstAtomic.prog = true := by
   decide +kernel
@@ -230,10 +263,16 @@ def handleElsewhere : Lowered := patched firstAtomic (0, 3) fun
 #guard !walk firstAtomic ({} : Env).unordered (realizedTest firstAtomic) (fun _ _ => ()) raceFreeEnd 33 ()
   (Machine.start firstAtomic)
 
+-- The top's check reads the list of paths: without its last path, it is false.
+#guard !walkTop firstAtomic ({} : Env).unordered (realizedTest firstAtomic) raceFreeEnd
+  firstAtomicFrontier.dropLast 16 [] (Machine.start firstAtomic)
+
 #standard_axioms_only OwnFixture.cells_lawful OwnFixture.insOf_eq OwnFixture.firstAtomic_static
   OwnFixture.firstAtomic_insAgree OwnFixture.firstAtomic_rebound OwnFixture.firstAtomic_consts
   OwnFixture.firstAtomic_walk OwnFixture.firstAtomic_realizes OwnFixture.firstAtomic_premises
-  OwnFixture.firstAtomic_releaseWalkOrder Kernel.realizes_of_walk Kernel.runPremises_of_walk
+  OwnFixture.firstAtomic_releaseWalkOrder OwnFixture.firstAtomic_top OwnFixture.firstAtomic_subtrees
+  OwnFixture.subtreesFrom_end Kernel.realizes_of_walk Kernel.runPremises_of_walk
   Kernel.capturesKept_const Kernel.stepClause_of_walk Kernel.nodeAtIns_eq Kernel.stepRealizes_eq_at
+  Kernel.walk_of_split Kernel.walk_of_split_at
 
 end OwnFixture
