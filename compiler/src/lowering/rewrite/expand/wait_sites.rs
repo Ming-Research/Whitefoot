@@ -54,6 +54,13 @@ pub(crate) fn wait_sites(form: &IrFunction, function: &CheckedFunction) -> Resul
             }
         }
         if region.kind == IrRegionKind::Atomic {
+            // A trailing `give` has only the transfer site recorded below.
+            if let Some(last) = regions.children[index].last().copied()
+                && form.analysis.regions[last.index()].kind == IrRegionKind::Statement
+                && matches!(sites.statement(last)?, CheckedStatement::Give { .. })
+            {
+                continue;
+            }
             if let Some(block) = sites.end(id)? {
                 let body = &form.blocks[block.index()];
                 let index = body.origins.iter().rposition(|origin| sites.within(origin.statement, id))
