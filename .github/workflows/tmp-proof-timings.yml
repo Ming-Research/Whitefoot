@@ -1,0 +1,215 @@
+name: Trial proof stage results
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+jobs:
+  proof:
+    if: ${{ contains(fromJSON('["proof"]'), 'proof') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      # Scripts come from the checked commit when available. The fallback
+      # driver and its cache helpers come from this workflow's commit.
+      - name: Take the check's scripts
+        id: scripts
+        env:
+          WORK: ''
+          CONFIG: ${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
+        run: |
+          if [[ -n $WORK ]]; then
+            [[ $WORK =~ ^[0-9]+$ ]] || { echo 'Expected a numeric work number' >&2; exit 1; }
+            echo "work_key=fast-proof-v1-$RUNNER_OS-${CONFIG:?}-w$WORK-" >> "$GITHUB_OUTPUT"
+          fi
+          mkdir "$RUNNER_TEMP/proof-check"
+          for script in proof-check.sh; do
+            if git cat-file -e "HEAD:.github/$script" 2>/dev/null; then
+              git show "HEAD:.github/$script" > "$RUNNER_TEMP/proof-check/$script"
+            else
+              git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 origin "$GITHUB_SHA"
+              git show "$GITHUB_SHA:.github/$script" > "$RUNNER_TEMP/proof-check/$script"
+              if [ "$script" = proof-check.sh ]; then
+                for helper in proof-cache.pl proof-cache-modules.lean; do
+                  git show "$GITHUB_SHA:.github/$helper" > "$RUNNER_TEMP/proof-check/$helper"
+                done
+              fi
+            fi
+          done
+          echo "PROOF_CHECK=$RUNNER_TEMP/proof-check" >> "$GITHUB_ENV"
+
+      # elan installs the release `proof/lean-toolchain` pins, as in proof.yml.
+      - name: Install the pinned Lean toolchain
+        working-directory: proof
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lake" --version
+
+      # Prefer an exact main build, then this work's build, then the
+      # newest compatible main build. Only fast checks read a work key.
+      - name: Restore the kept Lake build directory
+        id: lake-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: proof/.lake
+          key: proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-${{ hashFiles('proof/**/*.lean', '!proof/.lake/**') }}
+          restore-keys: |
+            ${{ steps.scripts.outputs.work_key }}
+            proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-
+
+      - name: Name the kept build directory
+        if: ${{ steps.lake-cache.outputs.cache-matched-key != '' }}
+        run: echo "WHITEFOOT_PROOF_CACHE=restored" >> "$GITHUB_ENV"
+
+      - name: Name the time-budget record
+        run: echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/time-budget-overruns.txt" >> "$GITHUB_ENV"
+
+      - name: proof
+        id: stage
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 900
+        run: |
+          bash "$PROOF_CHECK/proof-check.sh" "$RUNNER_TEMP/proof-logs"
+          if grep -Eq '^proof-build(-cached-wide)? 0$' "$RUNNER_TEMP/proof-logs/stages"; then
+            echo 'wide=true' >> "$GITHUB_OUTPUT"
+          fi
+
+      # Keep at most one broad build per work and Lean configuration.
+      - name: Save this work's Lake build
+        if: >-
+          steps.stage.outputs.wide == 'true' &&
+          steps.scripts.outputs.work_key != '' &&
+          steps.lake-cache.outputs.cache-matched-key != steps.scripts.outputs.work_key
+        uses: actions/cache/save@v4
+        with:
+          path: proof/.lake
+          key: ${{ steps.scripts.outputs.work_key }}
+
+      - name: Write the stage seconds
+        id: timing
+        if: ${{ !cancelled() && (steps.stage.outcome == 'success' || steps.stage.outcome == 'failure') }}
+        env:
+          STAGE: ${{ steps.stage.outcome }}
+        run: |
+          record=$WHITEFOOT_TIME_BUDGET_RECORD
+          # Older checkouts may report overruns without recording stage seconds.
+          # A current recorder creates the pending directory before running a stage.
+          if [[ ! -e "$record.stages" && ! -e "$record.pending" ]]; then
+            exit 0
+          fi
+          echo 'recorded=true' >> "$GITHUB_OUTPUT"
+          # Read the result format from the workflow revision.
+          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 origin "$GITHUB_SHA"
+          git show "$GITHUB_SHA:.github/junit.py" > "$PROOF_CHECK/junit.py"
+          required=()
+          if [[ "$STAGE" == success ]]; then
+            required=(--require-records)
+          fi
+          python3 -B "$PROOF_CHECK/junit.py" stages --command proof --job proof --unit proof \
+            --out-dir "$RUNNER_TEMP/junit" --record "$record" "${required[@]}"
+
+      - name: Hold the proof stages to their budgets
+        id: budget
+        if: ${{ !cancelled() && steps.timing.outputs.recorded == 'true' }}
+        run: |
+          perl .github/run-check.pl --budget-verdict "$WHITEFOOT_TIME_BUDGET_RECORD"
+
+      - name: Name the results
+        if: ${{ !cancelled() }}
+        env:
+          STAGE: ${{ steps.stage.outcome }}
+          TIMING: ${{ steps.timing.outcome }}
+          BUDGET: ${{ steps.budget.outcome }}
+        run: |
+          python3 -B .github/junit.py job --job proof --out "$RUNNER_TEMP/junit/proof.xml" \
+            --tests-step proof --step "$STAGE" proof \
+            --step "$TIMING" 'Write the stage seconds' --step "$BUDGET" 'Hold the proof stages to their budgets'
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: junit-proof
+          path: ${{ runner.temp }}/junit
+          if-no-files-found: ignore
+
+      - name: Print the proof stage records
+        if: ${{ !cancelled() }}
+        run: |
+          if [[ -f "$WHITEFOOT_TIME_BUDGET_RECORD.stages" ]]; then
+            cat "$WHITEFOOT_TIME_BUDGET_RECORD.stages"
+          fi
+  results:
+    needs: [proof]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/upload-artifact/merge@v4
+        continue-on-error: true
+        with:
+          name: test-results
+          pattern: junit-*
+
+  inspect:
+    name: Inspect the merged artifact
+    needs: [proof, results]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    env:
+      PROOF_RESULT: ${{ needs.proof.result }}
+      EXPECTED: success
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: test-results
+          path: results
+      - name: Check the proof result and timing files
+        run: |
+          python3 -B - <<'PY'
+          import csv
+          import os
+          from pathlib import Path
+          from xml.etree import ElementTree as ET
+
+          path = Path("results")
+          outcome = os.environ["PROOF_RESULT"]
+          expected = os.environ["EXPECTED"]
+          print(f"proof job {outcome}; expected {expected}")
+          assert outcome == expected
+          print("merged artifact: " + ", ".join(str(p) for p in sorted(path.rglob("*")) if p.is_file()))
+          if expected == "skipped":
+              assert (path / "static.xml").is_file()
+              assert ET.parse(path / "static.xml").find("testsuite/error") is None
+              assert not (path / "proof.xml").exists()
+              assert not (path / "proof").exists()
+          else:
+              error = ET.parse(path / "proof.xml").find("testsuite/error")
+              if expected == "failure":
+                  assert error is not None and error.get("message") == "the step proof failed"
+              else:
+                  assert error is None
+              rows = {}
+              for key, column in (("seconds", "seconds"), ("budgets", "budget")):
+                  csv_path = path / "proof" / f"proof.{key}.csv"
+                  data = csv_path.read_text()
+                  print(f"{csv_path}:\n{data}", end="")
+                  rows[key] = {row["step"]: float(row[column]) for row in csv.DictReader(data.splitlines())
+                               if row["command"] == "proof" and row["unit"] == "proof"}
+              assert rows["seconds"].keys() == rows["budgets"].keys()
+              build = rows["seconds"].keys() & {"proof-build", "proof-build-cached", "proof-build-cached-wide"}
+              assert len(build) == 1
+              assert rows["seconds"].keys() - build == {
+                  "proof-coverage", "proof-theorems", "proof-conformance", "proof-runs", "proof-syntax",
+              }
+              assert all(sec >= 0 for sec in rows["seconds"].values())
+              assert all(budget > 0 for budget in rows["budgets"].values())
+          PY
