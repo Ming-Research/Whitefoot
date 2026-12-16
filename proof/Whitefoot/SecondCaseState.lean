@@ -1,6 +1,7 @@
 import Whitefoot.SecondCase
 import Whitefoot.FirstCaseState
 import Whitefoot.IntervalTheory
+import Whitefoot.RelRead
 
 /-!
 # The second whole program's symbolic code
