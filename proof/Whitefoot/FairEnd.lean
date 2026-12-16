@@ -5,17 +5,17 @@ import Whitefoot.Confluence
 # Where a fair execution ends
 
 `Fair` (`Interpreter.lean`) reads an unbounded execution `ms` under a schedule
-`sched`: each turn the scheduled strand steps if `stepBy` allows it, and a
-strand that can step is given its turn or stops being able to. Two facts of
-any code connect it with the paths of steps (`Confluence.Path`) that the
-kernel can follow:
+`sched`: each turn the scheduled source, a strand or one of the host's steps,
+steps if `stepAt` allows it, and a source that can step is given its turn or
+stops being able to. Two facts of any code connect it with the paths of steps
+(`Confluence.Path`) that the kernel can follow:
 
 - `fair_ends_where_bounded`: when no path of steps from the first machine is
-  as long as a bound, a fair execution reaches a machine at which no strand
+  as long as a bound, a fair execution reaches a machine at which no source
   steps (`Final`) and stays there, and the steps it took up to each turn
   (`takenSteps`) are a path from the first machine to that turn's machine;
 - `fair_of_reaches_final`: an execution that follows its schedule and reaches
-  a machine at which no strand steps is fair; `fair_firstSteps` reads it of
+  a machine at which no source steps is fair; `fair_firstSteps` reads it of
   the execution that gives each turn to the first strand that can step, so a
   statement over fair executions can be shown to hold of at least one.
 
@@ -33,13 +33,13 @@ namespace Kernel
 
 variable {C P : Type} [Code C P]
 
-/-- The strands that took a step at the turns before `n`, in turn: the
-scheduled strand of each turn at which `stepBy` allowed its step. -/
-def takenSteps (c : C) (env : Env) (ms : Nat → Machine P) (sched : Nat → StrandId) :
-    Nat → List StrandId
+/-- The sources that took a step at the turns before `n`, in turn: the
+scheduled source of each turn at which `stepAt` allowed its step. -/
+def takenSteps (c : C) (env : Env) (ms : Nat → Machine P) (sched : Nat → StepSource) :
+    Nat → List StepSource
   | 0 => []
   | n + 1 =>
-    match stepBy c env (ms n) (sched n) with
+    match stepAt c env (ms n) (sched n) with
     | some _ => takenSteps c env ms sched n ++ [sched n]
     | none => takenSteps c env ms sched n
 
@@ -80,13 +80,13 @@ theorem eventually_stable (f : Nat → Nat) (B : Nat) (mono : ∀ n, f n ≤ f (
 
 /-- The steps taken up to each turn are a path from the first machine to
 that turn's machine. -/
-theorem path_takenSteps (c : C) (env : Env) (ms : Nat → Machine P) (sched : Nat → StrandId)
-    (hstep : ∀ n, ms (n + 1) = (stepBy c env (ms n) (sched n)).getD (ms n)) :
-    ∀ n, Confluence.Path (stepBy c env) (ms 0) (takenSteps c env ms sched n) (ms n)
+theorem path_takenSteps (c : C) (env : Env) (ms : Nat → Machine P) (sched : Nat → StepSource)
+    (hstep : ∀ n, ms (n + 1) = (stepAt c env (ms n) (sched n)).getD (ms n)) :
+    ∀ n, Confluence.Path (stepAt c env) (ms 0) (takenSteps c env ms sched n) (ms n)
   | 0 => Confluence.Path.nil _
   | n + 1 => by
     have ih := path_takenSteps c env ms sched hstep n
-    cases h : stepBy c env (ms n) (sched n) with
+    cases h : stepAt c env (ms n) (sched n) with
     | none =>
       have e : ms (n + 1) = ms n := by simp [hstep n, h]
       rw [e]
@@ -100,22 +100,22 @@ theorem path_takenSteps (c : C) (env : Env) (ms : Nat → Machine P) (sched : Na
 
 /-- A turn adds at most one step. -/
 theorem takenSteps_length_le_succ (c : C) (env : Env) (ms : Nat → Machine P)
-    (sched : Nat → StrandId) (n : Nat) :
+    (sched : Nat → StepSource) (n : Nat) :
     (takenSteps c env ms sched n).length ≤ (takenSteps c env ms sched (n + 1)).length := by
-  cases h : stepBy c env (ms n) (sched n) <;> simp [takenSteps, h]
+  cases h : stepAt c env (ms n) (sched n) <;> simp [takenSteps, h]
 
-/-- A turn at which the scheduled strand steps adds its step. -/
+/-- A turn at which the scheduled source steps adds its step. -/
 theorem takenSteps_length_step (c : C) (env : Env) (ms : Nat → Machine P)
-    (sched : Nat → StrandId) (n : Nat) (h : (stepBy c env (ms n) (sched n)).isSome = true) :
+    (sched : Nat → StepSource) (n : Nat) (h : (stepAt c env (ms n) (sched n)).isSome = true) :
     (takenSteps c env ms sched (n + 1)).length = (takenSteps c env ms sched n).length + 1 := by
-  cases h' : stepBy c env (ms n) (sched n) with
+  cases h' : stepAt c env (ms n) (sched n) with
   | none => simp [h'] at h
   | some _ => simp [takenSteps, h']
 
 /-- An execution that follows its schedule stays at a machine at which no
-strand steps once it is there. -/
-theorem stays_of_final {c : C} {env : Env} {ms : Nat → Machine P} {sched : Nat → StrandId}
-    {N : Nat} (hstep : ∀ n, ms (n + 1) = (stepBy c env (ms n) (sched n)).getD (ms n))
+source steps once it is there. -/
+theorem stays_of_final {c : C} {env : Env} {ms : Nat → Machine P} {sched : Nat → StepSource}
+    {N : Nat} (hstep : ∀ n, ms (n + 1) = (stepAt c env (ms n) (sched n)).getD (ms n))
     (hN : Final c env (ms N)) : ∀ n, N ≤ n → ms n = ms N := by
   intro n hn
   induction hn with
@@ -127,20 +127,22 @@ theorem stays_of_final {c : C} {env : Env} {ms : Nat → Machine P} {sched : Nat
     rw [hstep k, e]
     exact ih
 
-/-- A machine whose execution has ended is one at which no strand steps. -/
+/-- A machine whose execution has ended is one at which no source steps: no
+strand steps, and the host takes no step once the execution has ended. -/
 theorem final_of_ended {c : C} {env : Env} {m : Machine P} (h : m.ended.isSome = true) :
     Final c env m := by
-  intro s
-  unfold stepBy stepStrand
-  cases he : m.ended with
-  | none => simp [he] at h
-  | some _ => simp
+  obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp h
+  intro src
+  cases src with
+  | strand s => simp [stepAt, stepBy, stepStrand, hv]
+  | host s => simp [stepAt, Machine.hostMay, hv]
+  | terminate => simp [stepAt, Machine.hostMay, hv]
 
 /-- An execution that follows its schedule and has ended at some turn meets
 WAIT-2's premise (`ReachesWaits`), whatever exhaustion it is read with: from
 that turn on it stays at the ended machine. -/
 theorem reachesWaits_of_ended {c : C} {env env' : Env} {ms : Nat → Machine P}
-    {sched : Nat → StrandId} (hstep : ∀ n, ms (n + 1) = (stepBy c env (ms n) (sched n)).getD (ms n))
+    {sched : Nat → StepSource} (hstep : ∀ n, ms (n + 1) = (stepAt c env (ms n) (sched n)).getD (ms n))
     {N : Nat} (hN : (ms N).ended.isSome = true) : ReachesWaits env' ms := by
   have stays := stays_of_final hstep (final_of_ended (c := c) (env := env) hN)
   intro n s _ _
@@ -149,23 +151,23 @@ theorem reachesWaits_of_ended {c : C} {env env' : Env} {ms : Nat → Machine P}
   exact hN
 
 /-- A fair execution whose paths of steps from its first machine are all
-shorter than `B` reaches a machine at which no strand steps and stays there,
+shorter than `B` reaches a machine at which no source steps and stays there,
 and the steps it took up to each turn are a path from its first machine to
 that turn's machine. -/
 theorem fair_ends_where_bounded {c : C} {env : Env} {ms : Nat → Machine P}
-    {sched : Nat → StrandId} (B : Nat)
-    (hb : ∀ w m', Confluence.Path (stepBy c env) (ms 0) w m' → w.length < B)
+    {sched : Nat → StepSource} (B : Nat)
+    (hb : ∀ w m', Confluence.Path (stepAt c env) (ms 0) w m' → w.length < B)
     (hf : Fair c env ms sched) :
     ∃ N, Final c env (ms N) ∧ (∀ n, N ≤ n → ms n = ms N) ∧
-      ∀ n, Confluence.Path (stepBy c env) (ms 0) (takenSteps c env ms sched n) (ms n) := by
+      ∀ n, Confluence.Path (stepAt c env) (ms 0) (takenSteps c env ms sched n) (ms n) := by
   obtain ⟨hstep, hfair⟩ := hf
   have hpath := path_takenSteps c env ms sched hstep
   obtain ⟨N, hN⟩ := eventually_stable (fun n => (takenSteps c env ms sched n).length) B
     (fun n => takenSteps_length_le_succ c env ms sched n)
     (fun n => Nat.le_of_lt (hb _ _ (hpath n)))
-  have noStep : ∀ n, N ≤ n → stepBy c env (ms n) (sched n) = none := by
+  have noStep : ∀ n, N ≤ n → stepAt c env (ms n) (sched n) = none := by
     intro n hn
-    cases h : stepBy c env (ms n) (sched n) with
+    cases h : stepAt c env (ms n) (sched n) with
     | none => rfl
     | some _ =>
       have e1 : (takenSteps c env ms sched n).length = (takenSteps c env ms sched N).length :=
@@ -185,7 +187,7 @@ theorem fair_ends_where_bounded {c : C} {env : Env} {ms : Nat → Machine P}
       exact ih
   refine ⟨N, ?_, stays, hpath⟩
   intro s
-  cases h : stepBy c env (ms N) s with
+  cases h : stepAt c env (ms N) s with
   | none => rfl
   | some _ =>
     exfalso
@@ -198,15 +200,15 @@ theorem fair_ends_where_bounded {c : C} {env : Env} {ms : Nat → Machine P}
     · simp [h] at hnone
 
 /-- An execution that follows its schedule and reaches a machine at which no
-strand steps is fair: from there no strand can step, so each strand that
+source steps is fair: from there no source can step, so each source that
 could is unable to by that turn. -/
 theorem fair_of_reaches_final {c : C} {env : Env} {ms : Nat → Machine P}
-    {sched : Nat → StrandId} {N : Nat}
-    (hstep : ∀ n, ms (n + 1) = (stepBy c env (ms n) (sched n)).getD (ms n))
+    {sched : Nat → StepSource} {N : Nat}
+    (hstep : ∀ n, ms (n + 1) = (stepAt c env (ms n) (sched n)).getD (ms n))
     (hN : Final c env (ms N)) : Fair c env ms sched := by
   have stays := stays_of_final hstep hN
   refine ⟨hstep, fun n s _ => ⟨max n N, Nat.le_max_left n N, Or.inr ?_⟩⟩
-  have hnone : (stepBy c env (ms N) s).isNone = true := by simp [hN s]
+  have hnone : (stepAt c env (ms N) s).isNone = true := by simp [hN s]
   rw [stays (max n N) (Nat.le_max_right n N)]
   exact hnone
 
@@ -216,39 +218,58 @@ theorem stepBy_none_of_absent {c : C} {env : Env} {m : Machine P} {s : StrandId}
   unfold stepBy stepStrand
   cases m.ended <;> simp [hs]
 
-/-- A machine at which no strand it has takes a step is one at which no strand
-steps. -/
-theorem final_of_all_isNone {c : C} {env : Env} {m : Machine P}
-    (h : (m.strands.all fun st => (stepBy c env m st.id).isNone) = true) : Final c env m := by
-  intro s
-  cases hs : m.strand? s with
-  | none => exact stepBy_none_of_absent hs
-  | some st =>
+/-- Whether no source of `m` steps: no strand it has, the host for none of
+them, and the host's termination not. -/
+def finalB (c : C) (env : Env) (m : Machine P) : Bool :=
+  (m.strands.all fun st =>
+      (stepAt c env m (.strand st.id)).isNone && (stepAt c env m (.host st.id)).isNone) &&
+    (stepAt c env m .terminate).isNone
+
+/-- `finalB` decides `Final`: a strand a machine does not have takes no step,
+and the host produces no outcome for it. -/
+theorem final_of_finalB {c : C} {env : Env} {m : Machine P} (h : finalB c env m = true) :
+    Final c env m := by
+  simp only [finalB, Bool.and_eq_true] at h
+  obtain ⟨hall, hterm⟩ := h
+  have each : ∀ s st, m.strand? s = some st →
+      (stepAt c env m (.strand s)).isNone = true ∧ (stepAt c env m (.host s)).isNone = true := by
+    intro s st hs
     have hf : m.strands.find? (·.id == s) = some st := hs
     have hmem : st ∈ m.strands := List.mem_of_find?_eq_some hf
     have hid : st.id = s := by simpa using List.find?_some hf
-    have hall := List.all_eq_true.mp h st hmem
-    simp only [hid] at hall
-    simpa using hall
+    have hst := List.all_eq_true.mp hall st hmem
+    rw [hid] at hst
+    simpa only [Bool.and_eq_true] using hst
+  intro src
+  cases src with
+  | terminate => simpa using hterm
+  | strand s =>
+    cases hs : m.strand? s with
+    | none => exact stepBy_none_of_absent hs
+    | some st => simpa using (each s st hs).1
+  | host s =>
+    cases hs : m.strand? s with
+    | none => simp [stepAt, produceStep, hs]
+    | some st => simpa using (each s st hs).2
 
 /-- The first strand of `m` whose step `stepBy` allows, else the root
 context. -/
-def firstStepper (c : C) (env : Env) (m : Machine P) : StrandId :=
+def firstStepper (c : C) (env : Env) (m : Machine P) : StepSource :=
   match m.strands.find? (fun st => (stepBy c env m st.id).isSome) with
-  | some st => st.id
-  | none => []
+  | some st => .strand st.id
+  | none => .strand []
 
 /-- The machine after a turn that gives the first strand that can step its
 step. -/
 def stepFirst (c : C) (env : Env) (m : Machine P) : Machine P :=
-  (stepBy c env m (firstStepper c env m)).getD m
+  (stepAt c env m (firstStepper c env m)).getD m
 
 /-- The machine after `n` such turns from `m`; it stays where no strand
 steps. -/
 def firstSteps (c : C) (env : Env) : Nat → Machine P → Machine P
   | 0, m => m
   | n + 1, m =>
-    match stepBy c env m (firstStepper c env m) with
+    match stepAt c env m (firstStepper c env m) with
     | some m' => firstSteps c env n m'
     | none => m
 
@@ -258,7 +279,7 @@ theorem reaches_firstSteps (c : C) (env : Env) :
     ∀ (n : Nat) (m : Machine P), Reaches c env m (firstSteps c env n m)
   | 0, m => Reaches.refl m
   | n + 1, m => by
-    cases h : stepBy c env m (firstStepper c env m) with
+    cases h : stepAt c env m (firstStepper c env m) with
     | none =>
       rw [show firstSteps c env (n + 1) m = m by simp [firstSteps, h]]
       exact Reaches.refl m
@@ -273,10 +294,10 @@ theorem firstSteps_succ (c : C) (env : Env) (n : Nat) :
   induction n with
   | zero =>
     intro m
-    cases h : stepBy c env m (firstStepper c env m) <;> simp [firstSteps, stepFirst, h]
+    cases h : stepAt c env m (firstStepper c env m) <;> simp [firstSteps, stepFirst, h]
   | succ n ih =>
     intro m
-    cases h : stepBy c env m (firstStepper c env m) with
+    cases h : stepAt c env m (firstStepper c env m) with
     | none =>
       have e1 : firstSteps c env (n + 1 + 1) m = m := by simp [firstSteps, h]
       have e2 : firstSteps c env (n + 1) m = m := by simp [firstSteps, h]
@@ -290,7 +311,7 @@ theorem firstSteps_succ (c : C) (env : Env) (n : Nat) :
       exact ih m'
 
 /-- The execution that gives each turn to the first strand that can step is
-fair once it reaches a machine at which no strand steps. -/
+fair once it reaches a machine at which no source steps. -/
 theorem fair_firstSteps (c : C) (env : Env) (m : Machine P) (N : Nat)
     (hN : Final c env (firstSteps c env N m)) :
     Fair c env (fun n => firstSteps c env n m) (fun n => firstStepper c env (firstSteps c env n m)) :=

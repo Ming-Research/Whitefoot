@@ -178,7 +178,7 @@ section
 variable {Ty : Type}
 
 private theorem access_at {tc : TypeCells Ty} {val : Valuation} {entry : Store} {act : ActId}
-    {dest : Option Place} (pre : List Access) (a : Access) (post : List Access) :
+    {dest : List Place} (pre : List Access) (a : Access) (post : List Access) :
     ∀ (before : Nat → Option Store) (ss : List (SAccess Ty)),
       accessesMatch tc val entry before act dest (pre ++ a :: post) ss = true →
       ∃ sa, ss[pre.length]? = some sa ∧
@@ -525,7 +525,7 @@ theorem rowEventsAgree_of_obligations (live : RowLiveFit) (entries : RowEntryTar
     hr hrun hp hb hn ht ha ho hag hsh hok
   let d : RowContext C P Ty :=
     ⟨R, m, s, st, f, fn, j, b, node, a, o, store, evs, ctl, hr, hrun, hp, hb, hn, ht, ha, ho, hag, hsh, hok⟩
-  have fit : fitsIn R.tc store b f.act ctl.pendingDest.toList o = true := by
+  have fit : fitsIn R.tc store b f.act ctl.pendingDest o = true := by
     simp only [fitsIn, Bool.and_eq_true]
     exact ⟨⟨live C P Ty d, entries C P Ty d⟩, temps C P Ty d⟩
   have selected := rowSelected_at_finish entry bound sound kept d

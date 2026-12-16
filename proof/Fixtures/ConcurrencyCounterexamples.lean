@@ -78,7 +78,7 @@ def coverGap : Script := ⟨[
        ((1, 0), [("r", .ref (at' a "A" 1)), ("x", .owned (u8 2))])] [] (0, 2)),
     exitTens ],
   [ fun a => .read (v a "x") fun x => writeThrough a x (1, 1),
-    fun _ => .finish (.ret none) ],
+    fun _ => .finish (.ret []) ],
   [ fun a => .read (v a "x") fun x => writeThrough a x (2, 1),
     fun _ => .finish (.goto (2, 1)) ]
 ]⟩
@@ -122,11 +122,11 @@ def coverGapTaken : Option (Machine Pt) := afterSteps coverGap takeAll [[], [], 
 reads. -/
 def ownGap : Script := ⟨[
   [ fun _ => .finish (.overlap [((1, 0), []), ((2, 0), [("x", .owned (u8 2))])] [] (0, 1)),
-    fun _ => .finish (.ret (some (statusOwned 0))) ],
+    fun _ => .finish (.ret [(statusOwned 0)]) ],
   [ fun _ => .write (Place.binding ([1], 0) "x") (.owned (u8 7)) (.finish (.goto (1, 1))),
-    fun _ => .finish (.ret none) ],
+    fun _ => .finish (.ret []) ],
   [ fun a => .read (v a "x") fun _ => .finish (.goto (2, 1)),
-    fun _ => .finish (.ret none) ]
+    fun _ => .finish (.ret []) ]
 ]⟩
 
 /-- Views that cover both accesses; the second member's is its own storage. -/
@@ -163,9 +163,9 @@ def foreignBinding : Script := ⟨[
   [ fun _ => .finish (.start (1, 0) [("x", .owned (u8 1))] none (0, 1)),
     fun _ => .write (Place.binding ([0], 0) "x") (.owned (u8 2)) (.finish (.goto (0, 2))),
     fun _ => .finish (.join (0, 3)),
-    fun _ => .finish (.ret (some (statusOwned 0))) ],
+    fun _ => .finish (.ret [(statusOwned 0)]) ],
   [ fun a => .read (v a "x") fun _ => .finish (.goto (1, 1)),
-    fun _ => .finish (.ret none) ]
+    fun _ => .finish (.ret []) ]
 ]⟩
 
 -- The root's strand accesses a binding of the started context's activation,
@@ -192,13 +192,13 @@ def markRelease : Script := ⟨[
   [ fun a => .write (v a "M") (.owned (u8 0)) (.finish (.goto (0, 1))),
     fun a => .finish (.overlap [((1, 0), [("m", .ref (v a "M"))]), ((2, 0), [])]
       [{ cell := v a "M", family := .mark heapMark }] (0, 2)),
-    fun _ => .finish (.ret (some (statusOwned 0))) ],
+    fun _ => .finish (.ret [(statusOwned 0)]) ],
   [ fun a => .read (v a "m") fun r =>
       match r with
       | .ref p => .write p (.owned heapMark) (.finish (.goto (1, 1)))
       | _ => .outside "not a reference",
-    fun _ => .finish (.ret none) ],
-  [ fun _ => .finish (.ret none) ]
+    fun _ => .finish (.ret []) ],
+  [ fun _ => .finish (.ret []) ]
 ]⟩
 
 def markReleaseViews : List (Member Path') :=
@@ -243,9 +243,9 @@ def heapAccumulate : Script := ⟨[
       [((1, 0), [("c", .ref (v a "C")), ("x", .owned (heapCode 3))]),
        ((1, 0), [("c", .ref (v a "C")), ("x", .owned (heapCode 4))])]
       [{ cell := v a "C", family := .op (heapCode 0) addHeap }] (0, 2)),
-    fun _ => .finish (.ret (some (statusOwned 0))) ],
+    fun _ => .finish (.ret [(statusOwned 0)]) ],
   [ fun a => accumulateMoved addHeap a (1, 1),
-    fun _ => .finish (.ret none) ]
+    fun _ => .finish (.ret []) ]
 ]⟩
 
 -- With the copies excluded from what a member leaves behind, the copies of an
@@ -268,7 +268,7 @@ def emptyCell : Script := ⟨[
       [{ cell := v a "C", family := .op (u8 0) addCodes }] (0, 2)),
     exitTens ],
   [ fun a => .read (v a "x") fun x => writeThrough a x (1, 1),
-    fun _ => .finish (.ret none) ]
+    fun _ => .finish (.ret []) ]
 ]⟩
 
 /-- Views that accumulate `C` and write each member's own part of `A`. -/
@@ -301,11 +301,11 @@ def hostBetween : Script := ⟨[
     exitTens ],
   [ fun a => .read (v a "r") fun r =>
       match r with
-      | .ref p => .finish (.hostNow p (1, 1))
+      | .ref p => .finish (.host "write" [] false p [] (1, 1))
       | _ => .outside "not a reference",
-    fun _ => .finish (.ret none) ],
-  [ fun a => .finish (.hostNow (v a "y") (2, 1)),
-    fun _ => .finish (.ret none) ]
+    fun _ => .finish (.ret []) ],
+  [ fun a => .finish (.host "write" [] false (v a "y") [] (2, 1)),
+    fun _ => .finish (.ret []) ]
 ]⟩
 
 def hostBetweenViews : List (Member Path') :=
@@ -360,14 +360,14 @@ def laterMemberState : Script := ⟨[
       [((2, 0), [("r", .ref ⟨.state o, [0]⟩)]),
        ((1, 0), [("r", .ref ⟨.state o, [1]⟩), ("x", .owned (u8 2))])] [] (0, 3))),
     fun _ => .finish (.atomicEnd (0, 4)),
-    fun _ => .finish (.ret (some (statusOwned 0))) ],
+    fun _ => .finish (.ret [(statusOwned 0)]) ],
   [ fun a => .read (v a "x") fun x => writeThrough a x (1, 1),
-    fun _ => .finish (.ret none) ],
+    fun _ => .finish (.ret []) ],
   [ fun a => .read (v a "r") fun r =>
       match r with
-      | .ref p => .finish (.hostNow p (2, 1))
+      | .ref p => .finish (.host "write" [] false p [] (2, 1))
       | _ => .outside "not a reference",
-    fun _ => .finish (.ret none) ]
+    fun _ => .finish (.ret []) ]
 ]⟩
 
 /-- An order of host effects whose first place names an origin that makes
@@ -410,15 +410,15 @@ def guardClaimed : Script := ⟨[
       .finish (.atomicBegin o { (nonzero o) with words := [⟨.word wo, []⟩] } (0, 7)))),
     fun _ => .finish (.atomicEnd (0, 8)),
     fun _ => .finish (.join (0, 9)),
-    fun _ => .finish (.ret (some (statusOwned 1))) ],
+    fun _ => .finish (.ret [(statusOwned 1)]) ],
   [ fun a => .read (v a "w") (handleOf fun o =>
       .claim ⟨.word o, []⟩ (claimWith 1) fun _ => .finish (.goto (1, 1))),
     fun a => .finish (.scopeExit [] [(v a "w", Owned.handles)] (1, 2)),
-    fun _ => .finish (.ret none) ],
+    fun _ => .finish (.ret []) ],
   [ fun a => .read (v a "s") (handleOf fun o => .finish (.atomicBegin o {} (2, 1))),
     fun _ => .finish (.atomicEnd (2, 2)),
     fun a => .finish (.scopeExit [] [(v a "s", Owned.handles)] (2, 3)),
-    fun _ => .finish (.ret none) ]
+    fun _ => .finish (.ret []) ]
 ]⟩
 
 /-- Whether strand `s` waits at an atomic statement. -/
@@ -477,11 +477,11 @@ def guardForeign : Script := ⟨[
             | _ => false) } (0, 3))),
     fun _ => .finish (.atomicEnd (0, 4)),
     fun _ => .finish (.join (0, 5)),
-    fun _ => .finish (.ret (some (statusOwned 0))) ],
-  [ fun _ => .finish (.call (2, 0) [] none (1, 1)),
-    fun _ => .finish (.ret none) ],
+    fun _ => .finish (.ret [(statusOwned 0)]) ],
+  [ fun _ => .finish (.call (2, 0) [] [] (1, 1)),
+    fun _ => .finish (.ret []) ],
   [ fun a => .write (v a "g") (.owned (u8 0)) (.finish (.goto (2, 1))),
-    fun _ => .finish (.ret none) ]
+    fun _ => .finish (.ret []) ]
 ]⟩
 
 /-- The root creates, starts, and begins its statement after `[0]`'s callee
@@ -519,7 +519,7 @@ def readOnlyRelease : Script := ⟨[[
     .write (v a "d") h
       (.finish (.scopeExit [] [(v a "s", Owned.handles), (v a "d", Owned.handles)] (0, 3))),
   fun _ => .finish (.atomicEnd (0, 4)),
-  fun _ => .finish (.ret (some (statusOwned 0)))
+  fun _ => .finish (.ret [(statusOwned 0)])
 ]]⟩
 
 /-- The machine after the creation, the statement's beginning and point, the
@@ -557,14 +557,14 @@ def twoStuckSites : Script := ⟨[
     exitTens ],
   [ fun a => .read (v a "r") fun r =>
       match r with
-      | .ref p => .finish (.hostNow p (1, 1))
+      | .ref p => .finish (.host "write" [] false p [] (1, 1))
       | _ => .outside "not a reference",
-    fun _ => .finish (.ret none) ],
+    fun _ => .finish (.ret []) ],
   [ fun a => .read (v a "missing") fun _ => .finish (.goto (2, 1)),
-    fun _ => .finish (.ret none) ],
+    fun _ => .finish (.ret []) ],
   [ fun a => .write (v a "B") (.owned (pair 0 0)) (.finish (.goto (3, 1))),
     fun a => .finish (.overlap [((2, 0), []), ((1, 0), [("r", .ref (at' a "B" 0))])] [] (3, 2)),
-    fun _ => .finish (.ret none) ]
+    fun _ => .finish (.ret []) ]
 ]⟩
 
 /-- Whether origin `x` executes for a member of the site of member `k` that
@@ -600,22 +600,27 @@ def rootFirst : MemberKey := { origin := [], site := 0, index := 0, taken := tru
 execution. -/
 def memberEnds : Script := ⟨[
   [ fun _ => .finish (.overlap [((2, 0), []), ((1, 0), [])] [] (0, 1)),
-    fun _ => .finish (.ret (some (statusOwned 0))) ],
-  [ fun _ => .finish (.endExecution (status 7)) ],
+    fun _ => .finish (.ret [(statusOwned 0)]) ],
+  [ fun _ => .finish (.endExecution "exit_now" [] (status 7)) ],
   [ fun a => .read (v a "missing") fun _ => .finish (.goto (2, 1)),
-    fun _ => .finish (.ret none) ]
+    fun _ => .finish (.ret []) ]
 ]⟩
 
 -- The views permit the site. In order the execution never ends; taken, the
--- second member ends it while the first has not completed, and a reordering
--- of the orders changes neither.
+-- second member's end of the execution is a waiting host call, which the
+-- machine gives a member no meaning for (`whyMemberHost`), so it is stuck
+-- while the first has not completed.
 #guard (pathJudges).runPermits [{ accesses := [] }, { accesses := [] }]
 #guard (finals memberEnds {}).map (·.ended) == [none]
-#guard (finals memberEnds takeAll).map (·.ended) == [some (renderHeld (status 7))]
+#guard (finals memberEnds takeAll).map (·.ended) == [none]
+#guard (machinesOf memberEnds takeAll).any fun m =>
+  match stepStrand memberEnds takeAll m [1] with
+  | .stop (.stuck why) => why == whyMemberHost
+  | _ => false
 -- Corrected: the end of the execution is a waiting step [HOST-2], so
 -- `SitesFaithfulIn` asks the second member's view to be one that may wait,
 -- which these views are not, and the judgment refuses a view that may wait.
-#guard (Control.endExecution (status 7) : Control Pt).waits
+#guard (Control.endExecution "exit_now" [] (status 7) : Control Pt).waits
 #guard (machinesOf memberEnds takeAll).any fun m =>
   !sitesFaithfulAt pathJudges (oneSite [{ accesses := [] }, { accesses := [] }]) memberEnds m
 #guard !(pathJudges).runPermits [{ accesses := [] }, { accesses := [], mayWait := true }]
@@ -628,11 +633,11 @@ def lateRelease : Script := ⟨[
   [ fun a => .finish (.create .shared Owned.handles (u8 7) (v a "s") (0, 1)),
     fun a => .consume (v a "s") fun h =>
       .finish (.overlap [((2, 0), []), ((1, 0), [("h", h)])] [] (0, 2)),
-    fun _ => .finish (.ret (some (statusOwned 0))) ],
+    fun _ => .finish (.ret [(statusOwned 0)]) ],
   [ fun a => .finish (.scopeExit [] [(v a "h", Owned.handles)] (1, 1)),
-    fun _ => .finish (.ret none) ],
+    fun _ => .finish (.ret []) ],
   [ fun a => .read (v a "missing") fun _ => .finish (.goto (2, 1)),
-    fun _ => .finish (.ret none) ]
+    fun _ => .finish (.ret []) ]
 ]⟩
 
 -- In order the object keeps its state, the second member never executing.
@@ -690,11 +695,11 @@ def sitesGap : Script := ⟨[
     fun a => exitWith (v a "C") ],
   [ fun a => .read (v a "c") fun c => .finish (.overlap
       [((3, 0), [("c", c), ("x", .owned (u8 3))]), ((3, 0), [("c", c), ("x", .owned (u8 4))])] [] (1, 1)),
-    fun _ => .finish (.ret none) ],
+    fun _ => .finish (.ret []) ],
   [ fun a => .read (v a "missing") fun _ => .finish (.goto (2, 1)),
-    fun _ => .finish (.ret none) ],
+    fun _ => .finish (.ret []) ],
   [ fun a => accumulateBy addCodes a (3, 1),
-    fun _ => .finish (.ret none) ]
+    fun _ => .finish (.ret []) ]
 ]⟩
 
 /-- The root's site: the first member makes no access and the second
@@ -728,9 +733,9 @@ def uncountedStart : Script := ⟨[
     fun a => .read (v a "f") fun h => .finish (.start (1, 0) [("h", h)] none (0, 2)),
     fun a => .finish (.scopeExit [] [(v a "f", Owned.handles)] (0, 3)),
     fun _ => .finish (.join (0, 4)),
-    fun _ => .finish (.ret (some (statusOwned 0))) ],
+    fun _ => .finish (.ret [(statusOwned 0)]) ],
   [ fun a => .read (v a "h") (handleOf fun o => .read ⟨.frozen o, []⟩ fun _ => .finish (.goto (1, 1))),
-    fun _ => .finish (.ret none) ]
+    fun _ => .finish (.ret []) ]
 ]⟩
 
 -- Each binding access stays in its own frame, even when the copied
@@ -785,9 +790,9 @@ def outsiderBetween : Script := ⟨[
       match x with
       | .ref p => .read p fun y => writeThrough a y (1, 1)
       | _ => .outside "not a reference",
-    fun _ => .finish (.ret none) ],
+    fun _ => .finish (.ret []) ],
   [ fun _ => .write (v ([], 0) "X") (.owned (u8 5)) (.finish (.goto (2, 1))),
-    fun _ => .finish (.ret none) ]
+    fun _ => .finish (.ret []) ]
 ]⟩
 
 -- The judgment permits the members, which only read `X`. Taken, the second
@@ -809,10 +814,10 @@ def outsiderBetween : Script := ⟨[
 defined. -/
 def lateStuck : Script := ⟨[
   [ fun _ => .finish (.overlap [((1, 0), []), ((2, 0), [])] [] (0, 1)),
-    fun _ => .finish (.ret (some (statusOwned 0))) ],
+    fun _ => .finish (.ret [(statusOwned 0)]) ],
   [ fun _ => .finish (.goto (1, 0)) ],
   [ fun a => .read (v a "missing") fun _ => .finish (.goto (2, 1)),
-    fun _ => .finish (.ret none) ]
+    fun _ => .finish (.ret []) ]
 ]⟩
 
 -- The views permit the site. In order the second member never executes, and
@@ -829,11 +834,11 @@ is not defined; the second member returns. Taken, the first member reaches
 that step only after its own site's join. -/
 def nestedLateStuck : Script := ⟨[
   [ fun _ => .finish (.overlap [((1, 0), []), ((2, 0), [])] [] (0, 1)),
-    fun _ => .finish (.ret (some (statusOwned 0))) ],
+    fun _ => .finish (.ret [statusOwned 0]) ],
   [ fun _ => .finish (.overlap [((2, 0), []), ((2, 0), [])] [] (1, 1)),
     fun a => .read (v a "missing") fun _ => .finish (.goto (1, 2)),
-    fun _ => .finish (.ret none) ],
-  [ fun _ => .finish (.ret none) ]
+    fun _ => .finish (.ret []) ],
+  [ fun _ => .finish (.ret []) ]
 ]⟩
 
 /-! ## The rows of the fixtures are not lawful over every value (`AccRow.Lawful`) -/
@@ -843,5 +848,66 @@ def nestedLateStuck : Script := ⟨[
 -- first written. Corrected, the laws are asked at the cell's type, at which
 -- `addCodes` has them (`addCodesLawful`).
 #guard renderOwned (addCodes Owned.unit (u8 1)) != renderOwned (addCodes (u8 1) Owned.unit)
+
+/-! ## An execution the host terminates (`PermissionKeepsInOrder` (b), `HostEffectsFollowSharedState`, `NonCompletingIteration`) -/
+
+/-- `localWrite`'s site taken, and the host's termination before any host
+effect, the orders naming its place and its end. -/
+def terminatedLocal : Env :=
+  { inputs := { termination := some (0, status 9), hostOrder := [[]], firstEnd := [[]] },
+    overlap := fun _ _ => true }
+
+-- Taken, both members complete and the host terminates before the root's
+-- join, which would drop their activations: a final whose orders name every
+-- effect it took, with no race. Executed in order each member's activation
+-- goes at its return, so no final that overlaps nothing under these orders,
+-- which no exchange of entries changes, holds that store: (b) as first written
+-- does not hold of it.
+#guard premisesHold pathJudges (oneSite ownParts) localWrite terminatedLocal
+#guard (explore localWrite terminatedLocal 80 (Machine.start localWrite)).map (fun ms =>
+    ms.any fun m =>
+      (seen m).ended == some (renderHeld (status 9)) && m.strands.all (fun st => !st.member || st.completed) &&
+        Probe.Determinism.covers terminatedLocal m && !races m.trace &&
+        match explore localWrite terminatedLocal.inOrder 80 (Machine.start localWrite) with
+        | some ns => !ns.isEmpty && ns.all fun n => (seen n).store != (seen m).store
+        | none => false) == some true
+
+/-- `twoHosts`'s site taken, the second member's host effect first, and the
+host's termination after one host effect, the orders naming its end. -/
+def terminatedHosts : Env :=
+  { inputs := { hostOutcome := outcomes, hostOrder := [[1], [0]], firstEnd := [[]],
+                termination := some (1, status 9) },
+    overlap := fun _ _ => true }
+
+-- Taken, the second member's host effect is in turn and the termination
+-- takes the next place, the first member's: every final has ended with the
+-- first member not complete, its orders naming every effect it took, and a
+-- history with the second member's host event and none of the first's.
+#guard premisesHold pathJudges (oneSite ownParts) twoHosts terminatedHosts
+#guard (explore twoHosts terminatedHosts 80 (Machine.start twoHosts)).map (fun ms =>
+    !ms.isEmpty && ms.all fun m =>
+      (seen m).ended == some (renderHeld (status 9)) && (m.strand? [0]).map (·.completed) == some false &&
+        Probe.Determinism.covers terminatedHosts m && !races m.trace &&
+        (history m.trace).any (·.origin == [1]) && !(history m.trace).any (·.origin == [0])) == some true
+-- Executed in order under either order an exchange gives, the first member
+-- executes first: its host effect is not in turn and nothing ends, or it takes
+-- the first place and the termination the next. So every execution that
+-- overlaps nothing and holds the termination's event, which ends it, holds the
+-- first member's host event; a history merged with late host events keeps it,
+-- and none comes to the taken one's: `NonCompletingIteration` and
+-- `HostEffectsFollowSharedState` as first written do not hold of it.
+#guard [[[1], [0]], [[0], [1]]].all fun (order : List StrandId) =>
+  (explore twoHosts (Env.inOrder { terminatedHosts with inputs := { terminatedHosts.inputs with hostOrder := order } })
+      80 (Machine.start twoHosts)).map (fun ns =>
+    !ns.isEmpty && ns.all fun n =>
+      !n.trace.toList.any (fun e => e.kind matches .hostTermination _) ||
+        (history n.trace).any (·.origin == [0])) == some true
+-- Corrected: the statements, and the pieces through `TakenFaithful`, speak of
+-- an execution the host has not terminated (`HostTerminated`), and the trace
+-- of every final above holds the termination's event.
+#guard (explore localWrite terminatedLocal 80 (Machine.start localWrite)).map (fun ms =>
+    !ms.isEmpty && ms.all fun m => m.trace.toList.any fun e => e.kind matches .hostTermination _) == some true
+#guard (explore twoHosts terminatedHosts 80 (Machine.start twoHosts)).map (fun ms =>
+    !ms.isEmpty && ms.all fun m => m.trace.toList.any fun e => e.kind matches .hostTermination _) == some true
 
 end Probe.ConcurrencyCounterexamples

@@ -101,8 +101,8 @@ theorem conflict_eq_conflictE {t : Array Event} {i j : Nat} {a b : Event}
     (hi : t[i]? = some a) (hj : t[j]? = some b) : conflict t i j = conflictE a b := by
   unfold conflict
   rw [hi, hj]
-  rcases a with ⟨s, k, o⟩
-  rcases b with ⟨s', k', o'⟩
+  rcases a with ⟨s, k, o, h⟩
+  rcases b with ⟨s', k', o', h'⟩
   cases k <;> first | rfl | (cases k' <;> rfl)
 
 theorem direct_congr {t t' : Array Event} {i j : Nat} (hi : t'[i]? = t[i]?)
@@ -261,5 +261,49 @@ theorem race_of_prefix {t t' : Array Event} (h : Race t) (hp : t.toList <+: t'.t
   have e : conflict t' i j = conflict t i j :=
     conflict_congr (getElem?_of_prefix hp (by omega)) (getElem?_of_prefix hp hj)
   exact races_intro hij (by omega) (e.trans hc) (fun htg => hnot (transGen_of_prefix hp htg hj))
+
+/-- A chain of the five orders in a trace is one in every trace that extends
+it: each link names two events of the trace. -/
+theorem transGen_of_extension {t t' : Array Event} (hp : t.toList <+: t'.toList) {i k : Nat}
+    (h : Relation.TransGen (fun a b => direct t a b = true) i k) :
+    Relation.TransGen (fun a b => direct t' a b = true) i k := by
+  induction h with
+  | @single b hd =>
+    have hl := direct_lt hd
+    exact .single
+      ((direct_congr (getElem?_of_prefix hp (by omega)) (getElem?_of_prefix hp hl.2)).trans hd)
+  | @tail b c _ hd ih =>
+    have hl := direct_lt hd
+    exact .tail ih
+      ((direct_congr (getElem?_of_prefix hp (by omega)) (getElem?_of_prefix hp hl.2)).trans hd)
+
+/-- A trace with one more event that is no access, such as the host's
+termination, has a race only where the trace has one. -/
+theorem race_of_push {t : Array Event} {e : Event} (h : Race (t.push e))
+    (he : ∀ x, e.kind ≠ .access x) : Race t := by
+  obtain ⟨i, j, hij, hj, hc, hnot⟩ := races_elim h
+  have pre : t.toList <+: (t.push e).toList := by
+    rw [Array.toList_push]
+    exact List.prefix_append _ _
+  have hjt : j < t.size := by
+    rw [Array.size_push] at hj
+    refine Nat.lt_of_le_of_ne (Nat.le_of_lt_succ hj) fun eq => ?_
+    subst eq
+    have hl : (t.push e)[t.size]? = some e := by simp
+    cases hi : (t.push e)[i]? with
+    | none =>
+      unfold conflict at hc
+      rw [hi] at hc
+      simp at hc
+    | some a =>
+      rw [conflict_eq_conflictE hi hl] at hc
+      unfold conflictE at hc
+      split at hc
+      · rename_i x y _ hy
+        exact he y hy
+      · simp at hc
+  have ec : conflict (t.push e) i j = conflict t i j :=
+    conflict_congr (getElem?_of_prefix pre (by omega)) (getElem?_of_prefix pre hjt)
+  exact races_intro hij hjt (ec.symm.trans hc) fun htg => hnot (transGen_of_extension pre htg)
 
 end Kernel
