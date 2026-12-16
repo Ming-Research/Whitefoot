@@ -10,6 +10,11 @@ retired, and carry an `Owner-approved:` line, a field since retired.
 Nodes: language/soundness-proof
 
 Summary: In #1270 the architect chose to transfer placement reports once in the module verdict proof and to repair the missing application check on const formals in the scope work (questions module-reports and const-formal, decision l3-scope-uses-original-module-reports). An operation returned a free parameter and a prelude signature supplied an incomplete type. The architect chose to require valid interface types for the sufficient-fuel proof (question walk-domain, decision entry-walk-completion-uses-typed-interfaces). The decisions record the alternatives of duplicating the transfer, waiting for the argument work and proving completion separately for malformed types.
+## 2026-12-16 A spawned call delivers its guarantees at its implicit join
+
+Nodes: language/parallelism, runtime/waiting-contexts
+
+Summary: The owner chose the completed join for a bound result and no guarantees for a discarded one (spawn_facts in #1174). In join_text in #1178 the owner kept implicit waits, superseding the explicit join considered in #1189. Only executable code places the joins. Attached proofs follow them and a proof that reads an undelivered result fails at that read.
 
 ## 2026-12-15 A stage over its time budget is judged by the engine before a merge, and main is checked whole each week
 
