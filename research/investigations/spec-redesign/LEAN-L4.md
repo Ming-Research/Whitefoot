@@ -2576,6 +2576,52 @@ one store for both. The different-root branch of `judge` can use
 `.apart`, which reads both selections. That answer still needs proof
 in the store of the comparison, including at a cut of the paths.
 
+**Which comparison protects a window bound?** On the L4 side, check the
+ground of a positive `.apart` answer at a running node in
+`RealizesProgram`. Keep `ProvesHolds` on the paths asked about. For
+two different reference parameters, search the body's row for the pair
+that covers those paths, with at least one write. Factor the entry test
+out of `underRow` so the check can keep the two witnesses. Check
+`Query.holds` of `.apart` on that very pair of covering paths at node
+entry too. This is a check on the supplied answers. It needs neither
+an extra answer in the fixture nor a new conjunct of `frameAgrees`.
+`rowsApartHeld` alone checks pairs of places, of which an empty range
+has none. A general ban on equal range bases would also lose disjoint
+slices of one array [OWN-7].
+
+In `emptyAtTake` the required pair is `q` and `p`. The first run has
+no entry for `q` and the two whole windows coincide. Dropping the
+unsupported answer gives the second run. The third has both entries,
+and the two windows are the distinct bindings `y` and `x`.
+`refArgsApart` compares the substituted entries [EFF-5]. This use of
+the row is specific to L4's `RowStep`, cut before positions and window
+parts. At `8a5b7f717` on item 494, `Calls.lean`'s `rowApart` also
+accounts for a written path beside a constant and for requirement reads
+in `comparedCovers`. Preserve the constant case [CONST-2] and keep the
+full L6 comparison, including its contract footprint, at that boundary.
+
+The following transfer is a proof obligation. At the actual cut that
+`judge` uses, 5c4c supplies the two covering selections and the window
+of the end take. A row path derives its places from the parameter's
+entry binding by field, payload and measure steps alone. Their addresses
+survive the prefix under the entry-root convention of `formationStore`.
+Follow the checked walks in the current store, using `enclose_prefix`
+for resolved extensions. In particular, the row path covering
+`p.filled` ends at or above the window. Thus 5c4b can separate the
+window itself from the holder's places and range base in this branch.
+For the same root or a common target use [WIN-2] at the window step,
+including the empty range, and treat `atOrAbove` separately.
+
+In 5c4d a selection that reads this window's length on the way into its
+slots has a descendant target or a range base at or below the window.
+This applies both to the known walk and to the walk from the map.
+Re-slicing captured elements reads their captured length. Link the
+consumption of `last` to the later write of `len` in that same event.
+The comparison and these walk facts must justify protection of the
+read before replay, including when there is no element to examine.
+The one-edit statement cannot take that protection as a further run
+premise.
+
 **Depth.** `rootSel` in `Places.lean` starts a binding, constant or state
 at one place. A reference parameter can start at one place or at captured
 elements. Compare the possible machine depths from the same starting kind
