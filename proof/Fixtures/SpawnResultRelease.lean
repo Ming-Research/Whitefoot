@@ -85,10 +85,14 @@ open OwnFixture in
 /-- The existing ring fixture's rotated slots, returned by a started call. -/
 private def discardedRing : Lowered :=
   let ring := ((ringRelease false).low.prog[0]?).getD {}
+  let child : Body T := {
+    ring with
+    result := some "Ring<Shared>"
+    nodes := ring.nodes.take 4 ++ [nd [.ret (some (.leaf (mv (B "r")))) none] []]
+  }
   { prog := [
       { nodes := [nd [.start 1 [] none] [1], nd [.join] [2], nd [retStatus 0] []] },
-      { ring with result := some "Ring<Shared>",
-        nodes := ring.nodes.take 4 ++ [nd [.ret (some (.leaf (mv (B "r")))) none] []] }] }
+      child] }
 
 #eval expectNone "WAIT-3 discarded ring release order" <|
   match Kernel.run discardedRing {} 100 with
