@@ -2526,6 +2526,18 @@ In `OwnProofs/OccupiedSlots.lean`, `advance` has a successful step and
 shape there. The extent bound and `filledEnd` then give the premise of
 `range_elements` even for a segment followed by an element index.
 
+**Which store supplies the answers?** In `OwnProofs/Overlap.lean`, the
+uses of the answer premise in `ov_sep` reduce to `ov_holds_ne`,
+`ov_holds_lt` and `ov_holds_le`. All three read only the valuation.
+The window part comparisons get the actual bounds from the two steps,
+as in part 5c3 above. Give that premise its own store parameter through
+`ov_walkFrom` and `ov_prefixWalkFrom`. A row can then use the answers
+at entry with the same valuation and the selections, bounds and range
+facts immediately before the access. The existing theorems can supply
+one store for both. The different-root branch of `judge` can use
+`.apart`, which reads both selections. That answer still needs proof
+in the store of the comparison, including at a cut of the paths.
+
 **Depth.** `rootSel` in `Places.lean` starts a binding, constant or state
 at one place. A reference parameter can start at one place or at captured
 elements. Compare the possible machine depths from the same starting kind
