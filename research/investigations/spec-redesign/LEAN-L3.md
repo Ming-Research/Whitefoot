@@ -1330,9 +1330,15 @@ compiler verdict or reachability from source.
 * In the same probes the fixture allowed `place_back` to be selected
   as a function actual. The reader returned the function with no
   actuals and `functionHeader` returned `none`. A missing signature
-  differs from a known empty header. Require availability from the
-  prelude provider for the function-header equality where needed.
-  Keep field projection independent of that equality.
+  differs from a known empty header. The parallel #766 at `fbd934c01`
+  supplies a way to prove availability. In `Prelude/Records.lean`,
+  `moduleNames` gets its callable entries from `functions` and
+  `signature` searches that same list. In `Names.lean`, `prelSig`
+  uses that lookup. `Prelude/Text.lean` gives `place_back` two type
+  parameters. When the definitions join, prove the lookup lemma by
+  list membership and check direct calls with `implicitHeader`
+  separately from raw arguments and entries. Keep field projection
+  independent of that equality while the provider is pending.
   `PartTypes.instantiate` uses only the child-list half of fullness
   at a function node, and both halves at a nominal.
 
