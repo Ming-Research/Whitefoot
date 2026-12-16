@@ -1105,15 +1105,22 @@ private def unpublished (members : List MemberView) (extra : List TyW) (shape : 
   let s : DeclView := {
     kind := .struct, name := "S", site := cat 34 64,
     fields := [{ name := "value", ty := tyN "Option" [tyN "B"], site := cat 45 62 }] }
-  let reports (items : List ItemView) :=
-    (moduleStaged fixtureParams l3Fixture (constructed items) bundleModule).map
-      fun (stage, r) => (stage, r.rule, r.site)
+  let shape (reports : List Staged) := reports.map fun (stage, r) => (stage, r.rule, r.site)
+  let staged (p : Program) := moduleStaged fixtureParams l3Fixture p bundleModule
+  let p := constructed [.decl i, .decl b, .decl s]
   let expected := [(Stage.resolution, "TYPE-5", cat 24 31)]
-  let bindingOnly := reports [.decl i, .decl b]
-  let withUse := reports [.decl i, .decl b, .decl s]
-  unless bindingOnly == expected && withUse == expected do
-    throw <| IO.userError
-      s!"Expected {reprStr expected}; binding alone: {reprStr bindingOnly}; with use: {reprStr withUse}"
+  let bindingOnly := shape (staged (constructed [.decl i, .decl b]))
+  let withUse := shape (staged p)
+  let selected := (selectFor p (staged p)).map fun r => (r.rule, r.site)
+  unless bindingOnly == expected && withUse == expected && selected == some ("TYPE-5", cat 24 31) do
+    let scope (d : DeclView) := NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
+    let inv := Inventory.ofProgram fixtureParams l3Fixture p
+    let applications := shape (applicationFaults (scope b) b)
+    let binding := shape (bindingFaults (scope b) b)
+    let field := shape (typeDecl (scope s) inv).1
+    throw <| IO.userError (s!"Expected {reprStr expected}\n" ++
+      s!"Binding alone: {reprStr bindingOnly}\nWith use: {reprStr withUse}\nSelected: {reprStr selected}\n" ++
+      s!"Binding applications: {reprStr applications}\nBinding check: {reprStr binding}\nField typing: {reprStr field}")
 
 -- DIAG-4 at a binding entry: `run = pick::<Tag<A<2>>>` owes A's FN-3
 -- condition 3 alone, and no FN-2 for the argument pick then seems to lack.
