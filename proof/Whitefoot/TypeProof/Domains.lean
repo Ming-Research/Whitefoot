@@ -105,7 +105,7 @@ or the values of const arguments. -/
 def ArgumentNamesResolved (sc : NameScope) : Prop :=
   (∀ q items, sc.d.bindsTo = some (q, items) → ∃ dst, BindingTarget sc q dst) ∧
   (∀ (root j : Nat) pt w s q k, sc.d.constRoots[root]? = some (pt, w, s) →
-    w[j]? = some (Modules.WTok.name q k) → (j ≠ 0 ∨ root < sc.d.constHeader.length) →
+    w[j]? = some (Modules.WTok.name q k) → (j ≠ 0 ∨ sc.d.isTypeRoot root = true) →
     groupTarget sc pt s q = none → lookup sc (typeNameUse q pt s) ≠ .error .qualified) ∧
   (∀ pt s q k rest, (pt, s, q, k, rest) ∈ rawTokens sc.d →
     lookup sc (fnArgUse q pt s) ≠ .error .qualified) ∧

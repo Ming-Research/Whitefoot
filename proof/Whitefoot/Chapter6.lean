@@ -459,7 +459,7 @@ private def typeApplicationFault (sc : NameScope) (pt : Point) (site : Site)
 arguments. A binding and a constructor have their own rules at the root.
 Below them each nominal takes FN-2 and a forwarded group takes FN-3. -/
 def applicationFaults (sc : NameScope) (d : DeclView) : List Staged :=
-  let headerCount := d.constHeader.length
+  let isTypeRoot := d.isTypeRoot
   (Modules.indexed d.constRoots).flatMap fun (root, pt, t, site) =>
     (List.range t.length).filterMap fun j =>
       match t.drop j with
@@ -478,7 +478,7 @@ def applicationFaults (sc : NameScope) (d : DeclView) : List Staged :=
             some (Modules.Stage.semantic, condRej "FN-3" 3 (d.sitesAt root j site).argument
               [q.text, "a binding name takes no arguments"])
         | none =>
-          if j == 0 && root ≥ headerCount then none else
+          if j == 0 && !isTypeRoot root then none else
           (takeItems (rest.length + 1) k rest).bind fun (items, _) =>
             typeApplicationFault sc pt (d.sitesAt root j site).argument q items
       | _ => none
