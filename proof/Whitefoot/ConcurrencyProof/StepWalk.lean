@@ -642,7 +642,7 @@ theorem strandStep (w : StepWalk c env s R) (h : R m m) (ok : stepStrand c env m
     exact w.pending h hs ok hid hp rfl rfl rfl
   | nil =>
     cases mode : x.mode <;> simp only [hp, mode] at ok
-    case run => exact w.rows h ok hid (by simp) hs rfl rfl mode
+    case run => exact w.rows h ok hid (by simp) hs rfl rfl rfl
     case joining ids cells next =>
       split at ok
       · cases ok
@@ -663,7 +663,7 @@ theorem strandStep (w : StepWalk c env s R) (h : R m m) (ok : stepStrand c env m
             · rw [goto_pending]; exact admitted_of_nil (by simp)
             · apply FunctionsFrom.run
               · unfold Strand.goto; split <;> rfl
-              · rw [goto_pending]; rfl
+              · rw [goto_pending]
           · cases ok
         · cases ok
     case host dest next =>
@@ -678,7 +678,7 @@ theorem strandStep (w : StepWalk c env s R) (h : R m m) (ok : stepStrand c env m
         · rw [goto_pending]; exact admitted_of_nil (by simp)
         · apply FunctionsFrom.run
           · unfold Strand.goto; split <;> rfl
-          · rw [goto_pending]; rfl
+          · rw [goto_pending]
       · cases ok
     case atomic => exact w.atomicSteps h hs ok hid (by simp) rfl rfl mode
 
