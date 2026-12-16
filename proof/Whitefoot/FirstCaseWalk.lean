@@ -127,13 +127,13 @@ set_option Elab.async false
 
 /-- The walks left after `d` steps. A failed node or terminal test leaves
 an obligation that no group can discharge. -/
-private def pendingAt : Nat → Nat → Machine SourcePt → List (Option (Nat × Machine SourcePt))
+private def firstCasePendingAt : Nat → Nat → Machine SourcePt → List (Option (Nat × Machine SourcePt))
   | 0, p, m => [some (p, m)]
   | d + 1, p, m =>
     if firstCaseNode m then
       let ms := nextMachines firstCaseCode ({} : Env).unordered m
       if ms.isEmpty then (if firstCaseEndsWell p m then [] else [none])
-      else ms.flatMap fun m' => pendingAt d (firstCasePhase p m') m'
+      else ms.flatMap fun m' => firstCasePendingAt d (firstCasePhase p m') m'
     else [none]
 
 private def finishPart : Option (Nat × Machine SourcePt) → Bool
@@ -143,31 +143,31 @@ private def finishPart : Option (Nat × Machine SourcePt) → Bool
       firstCaseEndsWell (firstCaseWalkSteps - 13) p m
 
 private theorem walkFromParts (d p : Nat) (m : Machine SourcePt)
-    (ok : ∀ x ∈ pendingAt d p m, finishPart x = true) :
+    (ok : ∀ x ∈ firstCasePendingAt d p m, finishPart x = true) :
     walk firstCaseCode ({} : Env).unordered firstCaseNode firstCasePhase
       firstCaseEndsWell ((firstCaseWalkSteps - 13) + d) p m = true := by
   induction d generalizing p m with
-  | zero => exact ok (some (p, m)) (by simp [pendingAt])
+  | zero => exact ok (some (p, m)) (by simp [firstCasePendingAt])
   | succ d ih =>
     rw [Nat.add_succ, walk_succ, Bool.and_eq_true]
     have hn : firstCaseNode m = true := by
       by_cases hn : firstCaseNode m = true
       · exact hn
-      · have bad : false = true := ok none (by simp [pendingAt, hn])
+      · have bad : false = true := ok none (by simp [firstCasePendingAt, hn])
         cases bad
     refine ⟨hn, ?_⟩
     by_cases h : (nextMachines firstCaseCode ({} : Env).unordered m).isEmpty = true
     · rw [ite_eq_left h]
       by_cases hl : firstCaseEndsWell p m = true
       · exact hl
-      · have bad : false = true := ok none (by simp [pendingAt, hn, h, hl])
+      · have bad : false = true := ok none (by simp [firstCasePendingAt, hn, h, hl])
         cases bad
     · rw [ite_eq_right h, List.all_eq_true]
       intro m' hm
       apply ih
       intro x hx
       apply ok
-      simp only [pendingAt, ite_eq_left hn, ite_eq_right h]
+      simp only [firstCasePendingAt, ite_eq_left hn, ite_eq_right h]
       exact List.mem_flatMap.mpr ⟨m', hm, hx⟩
 
 private def eachGroup {α : Type} (f : α → Bool) (xs : List α) (n k : Nat) : Bool :=
@@ -186,7 +186,7 @@ private theorem combineGroups {α : Type} (f : α → Bool) (xs : List α) (n : 
     · exact ih (n + 1) (fun k hk => (h k hk).2) b ht
 
 private def checkGroup (k : Nat) : Bool :=
-  eachGroup finishPart (pendingAt 13 0 (Machine.start firstCaseCode)) 0 k
+  eachGroup finishPart (firstCasePendingAt 13 0 (Machine.start firstCaseCode)) 0 k
 
 private theorem g0 : checkGroup 0 = true := by decide +kernel
 private theorem g1 : checkGroup 1 = true := by decide +kernel
@@ -209,7 +209,7 @@ theorem firstCase_walk :
     walk firstCaseCode ({} : Env).unordered firstCaseNode firstCasePhase
       firstCaseEndsWell firstCaseWalkSteps 0 (Machine.start firstCaseCode) = true := by
   exact walkFromParts 13 0 (Machine.start firstCaseCode)
-    (combineGroups finishPart (pendingAt 13 0 (Machine.start firstCaseCode)) 0 allGroups)
+    (combineGroups finishPart (firstCasePendingAt 13 0 (Machine.start firstCaseCode)) 0 allGroups)
 
 end
 

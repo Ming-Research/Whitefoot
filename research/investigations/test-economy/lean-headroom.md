@@ -923,3 +923,10 @@ two CI requests, transferring the cold products and their source record
 in one archive. Each request still uses the ordinary stage limits and
 the same memory criterion.
 [Cold stage logs](https://github.com/Ming-Research/Whitefoot/actions/runs/49815335236/artifacts/17009074648)
+
+The first split trial reached a name collision on the merged source.
+The spawn-and-join change `66a37afba` added `Kernel.pendingAt` in `Rows.lean`.
+Lean rejected the grouped walk's private helper of the same name in both
+the cold build and the paired job's dependency build. No cold products
+were exported. The grouped walk now names its helper `firstCasePendingAt`.
+[Split trial](https://github.com/Ming-Research/Whitefoot/actions/runs/49821134045)

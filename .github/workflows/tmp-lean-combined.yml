@@ -108,7 +108,7 @@ jobs:
           definitions = definitions.replace('if firstCaseNode m then', 'if false then')
           groups = text[text.index('private def eachGroup'):text.index('private theorem combineGroups')]
           Path('proof/Trial.lean').write_text(definitions + groups + '''
-          example : eachGroup finishPart (pendingAt 13 0 (Machine.start firstCaseCode)) 0 0 = false := by
+          example : eachGroup finishPart (firstCasePendingAt 13 0 (Machine.start firstCaseCode)) 0 0 = false := by
             decide +kernel
           end
           end Kernel
