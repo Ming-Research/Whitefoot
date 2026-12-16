@@ -10,6 +10,22 @@ retired, and carry an `Owner-approved:` line, a field since retired.
 Nodes: development/verification
 
 Summary: The nightly run, which GitHub's schedule started 14 to 16 hours late and whose last seven runs were red only from budget overruns, is replaced. The decision overruns-fail-only-the-final-verdict is renamed overruns-are-judged-by-the-engine-before-a-merge and now says an overrun is listed in CI and fails no job, while the engine judges each stage's seconds against its budget in the check before a merge and names the work in an observation that does not block it; its replaced line records failing it only on main, and the rejected line that refused report-only Linux overruns is removed, because that is the approach now taken. The decision main-is-checked-whole-each-night is renamed main-is-checked-whole-each-week: `weekly.yml`, started by the engine every 7 days, calls the I/O host checks and the sanitizers and not the gate, which has run whole on each merged commit; the nightly run and the gate in main's whole check are two replaced lines, and deleting the workflow is a rejected line. The decision io-hosts-and-sanitizers-check-what-a-change-touches names the weekly run.
+## 2026-12-15 L3 proves each const argument guarantee on its own inputs
+
+Nodes: language/soundness-proof
+
+Summary: The architect chose local premises for the owner in question coverage-domain. A new decision records which conclusions need complete expansion and which need lookup agreement. Requiring a complete program for every conclusion is recorded as rejected.
+
+## 2026-12-15 Lean proves that written call targets belong to selected modules
+
+Nodes: language/soundness-proof
+
+Summary: The follow-up requested in the architect's answer to call-targets-selected replaces the temporary premise of instance finiteness. A bundle selects the standard library modules its records name in each role. The proof covers calls, function arguments, binding entries and the types of constants read by unit declarations. The rejected alternative concerned doing both pieces of work together.
+## 2026-12-15 The first case's walk is checked by the kernel in subtrees
+
+Nodes: language/soundness-proof
+
+Summary: The kernel's check of the whole walk of the transcribed first case, 4765 machines with the realization test at each, ran out of a proof build's memory, with the analysis read from a table as well, so #1224 asked how to carry the cost (question kernel_walk_cost). The architect answered for the owner with option 1: the walk is checked as its top to depth 16 and 102 subtree theorems joined by a generic lemma, and the instance theorem has no premise. The new decision l4-first-case-walk-is-checked-by-the-kernel-in-subtrees records it, with native evidence under a conditional theorem and first cutting the cost per machine as rejected lines.
 
 ## 2026-12-15 L3's instance finiteness is proved in parts, over a judged standard library graph and selected call targets
 

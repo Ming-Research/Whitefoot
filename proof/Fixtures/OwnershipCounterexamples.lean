@@ -4196,8 +4196,8 @@ def headAsField : Lowered :=
   { headSwap with prog := [{ b with nodes := b.nodes.set 2 node }] }
 
 /-- Check the captured target against the same location on both sides of
-the exchange, independently of whether the trace ends the reference. -/
-def headSelection (L : Lowered) : Option (Bool × Bool) := do
+the exchange. Report the static verdict separately from the trace. -/
+def headSelection (L : Lowered) : Option (Bool × Bool × Bool) := do
   let (m, f, .ok s es _) ← stepAt L (0, 2) | none
   let (st, _) ← rootFrame m
   let r := Root.binding f.act "r"
@@ -4207,13 +4207,15 @@ def headSelection (L : Lowered) : Option (Bool × Bool) := do
   let some out ← (analyzeBody cells (L.pr 0) b).pass.outs[2]? | none
   let h ← out.holders.find? (·.name == "r")
   let [l] := h.targets | none
-  guard (h.invalid.isNone && q == q' && s.placeExists q &&
-    refValid (m.afterRow st.id s es).trace r)
+  guard (q == q' && s.placeExists q && refValid (m.afterRow st.id s es).trace r)
   let selects := fun store => locHolds cells (valOf [] f.act) store f.act l [q] none
-  return (selects m.store, selects s)
+  return (h.invalid.isNone, selects m.store, selects s)
 
-#guard headSelection headSwap == some (true, false)
-#guard headSelection headAsField == headSelection headSwap
+-- A field step can be above a slot at machine depth two. Unlike a
+-- measure, it has no WIN-2 separation from the index. The trace and
+-- the changed selection remain the same in the two executions.
+#guard headSelection headSwap == some (true, true, false)
+#guard headSelection headAsField == some (false, true, false)
 #guard agreesIn headAsField (0, 2) (fun _ s => s)
 #guard realizedThroughout (checkRun headAsField) && ((checkRun headAsField).of "CapturesKept").isEmpty
 
@@ -4485,6 +4487,33 @@ def unreachedBelow : Lowered :=
 #guard realizedThroughout (checkRun unreachedBelow)
 #eval expectEq "unreachedBelow's frames that do not agree" ((checkRun unreachedBelow).of "FrameAgrees")
   ([] : List String)
+
+/-! ### A leaf write inside an unused range argument
+
+The caller passes both slots to p and the second slot to q. Only the
+version of q's referent changes in the callee [STATE-6]. Adding a read
+of that slot through p adds a compared pair to the same call [EFF-5]. -/
+
+def overlappingRangeArgs (readSlot : Bool) : Lowered :=
+  { prog := [{
+      locals := [("xs", "Array<u64>", .own)],
+      nodes := [
+        nd [.init "xs" (.leaf (lit (full [u 3, u 7])))] [1],
+        nd [.call 1 [.ref (at_ "xs" [.range "Array<u64>" 0 2]), .ref (at_ "xs" [.index "Array<u64>" 1])]
+          [at_ "xs" [.index "Array<u64>" 1]] none false] [2],
+        nd [.scopeExit [["xs"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("p", "Range<u64>", .ref), ("q", "u64", .ref)],
+      row := (if readSlot then [rowReads "p"] else []) ++ [rowWrites "q"],
+      nodes := [
+        nd (if readSlot then [.read (via "p" [.index "Range<u64>" 1])] else []) [1],
+        nd [.assign (via "q") (.leaf (lit (u 9))), .scopeExit []] [2],
+        nd [retUnit] []] }],
+    facts := [(0, .le 0 2), (0, .leLen 2 (B "xs"))] }
+
+#guard premisesHold (overlappingRangeArgs false)
+#guard realizedThroughout (checkRun (overlappingRangeArgs false))
+#guard rowsMissed (overlappingRangeArgs true) == ["refArgsApart"]
 
 /-! ## Block D's row obligations (#1010)
 

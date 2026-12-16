@@ -15,34 +15,74 @@ def Successors (enc : Encoding) (pr : Params) (l3 : L3Params) (p : Program) (r :
     j ∈ Modules.succsOf pr (p.typed pr l3) (enc.pack i) ↔
       ∃ dst, Calls pr l3 p i dst ∧ j = enc.pack dst
 
+/-- Only positions mentioned in the original expression contribute inputs.
+In particular a written name and a name inside an input are distinct. -/
+def ConstInputs (ρ : List CArg) (a : CArg) : Prop :=
+  ∀ k, Subterm (.constant a) (.constant (.param k)) →
+    ∃ x, ρ[k]? = some x ∧ x.isValue = true
+
+theorem inputsReady_iff (ρ : List CArg) (a : CArg) :
+    a.inputsReady ρ = true ↔ ConstInputs ρ a := by
+  induction a with
+  | lit _ | named _ =>
+    constructor
+    · intro _ _ h
+      cases h
+    · intro _
+      rfl
+  | param k =>
+    constructor
+    · intro ready j h
+      have eq : k = j := by cases h; rfl
+      subst j
+      cases e : ρ[k]? with
+      | none => simp [CArg.inputsReady, e] at ready
+      | some x => exact ⟨x, rfl, by simpa [CArg.inputsReady, e] using ready⟩
+    · intro h
+      obtain ⟨x, e, v⟩ := h k (.self _)
+      simp [CArg.inputsReady, e, v]
+  | op o a b left right =>
+    rw [CArg.inputsReady, Bool.and_eq_true, left, right]
+    constructor
+    · rintro ⟨ha, hb⟩ k sub
+      cases sub with
+      | left _ _ _ _ h => exact ha k h
+      | right _ _ _ _ h => exact hb k h
+    · intro h
+      exact ⟨fun k sub => h k (.left o a b _ sub), fun k sub => h k (.right o a b _ sub)⟩
+
+def LiteralConsts (ρ : List CArg) : Prop :=
+  ∀ c ∈ ρ, ∃ n, c = .lit n
+
 /-- Success covers the written applications even if the collector omitted
 a slot. An open expression must evaluate in the receiver's integer range. -/
 def ConstSuccess (sc : NameScope) (ρ : List CArg) : Prop :=
   ∀ src σ, ConstContext sc ρ src σ →
     ∀ slot ty, WrittenConst src slot ty →
-      let site := slot.sites.instanceSite.getD slot.sites.argument
+      let site := slot.sites.argument
       ∃ a, elabConst slot.source slot.point site slot.value = .ok a ∧
         (a.closed = false → ∃ v bits signed,
           evalConstArg (some ty) (constNameInt slot.source slot.point site) (a.subst σ) = some (.ok v) ∧
           ty.intRange? = some (bits, signed) ∧ inRange bits signed v = true)
 
-/-- Each failure must reach the report even when another argument fails.
-Use the source expression's free parameters to identify instance checks. -/
+/-- Silence suffices for success on literal inputs. The failure equivalence
+holds even when an unrelated argument has already failed. -/
 def CheckedConsts (sc : NameScope) (ρ : List CArg) : Prop :=
-  (constQuestions sc ρ = [] → ConstSuccess sc ρ) ∧
+  (LiteralConsts ρ → constQuestions sc ρ = [] → ConstSuccess sc ρ) ∧
   ∀ bad, bad ∈ constQuestions sc ρ ↔
     ∃ src σ slot ty a fault, ConstContext sc ρ src σ ∧ WrittenConst src slot ty ∧
-      let site := slot.sites.instanceSite.getD slot.sites.argument
+      let site := slot.sites.argument
       elabConst slot.source slot.point site slot.value = .ok a ∧ a.closed = false ∧
+      ConstInputs σ a ∧
       evalConstArg (some ty) (constNameInt slot.source slot.point site) (a.subst σ) = some (.error fault) ∧
-      bad = condRej "CONST-1" 4 site (slot.value.spelling :: fault.payload)
+      bad = condRej "CONST-1" 4 (slot.sites.instanceSite.getD site) (slot.value.spelling :: fault.payload)
 
 def questionsAt (sc : NameScope) (inv : Inventory) (i : Instance) : List Rejection :=
   let places := (fnPlaces (typeDecl sc inv).2).map fun (t, s) =>
     (⟨.value (AtInstance i t), s, .targ⟩ : PlaceQuestion)
   constQuestions sc (constants i.args) ++ ((judgeType9 inv places).toRejection sc.d.site).toList
 
-def CheckedAt (enc : Encoding) (pr : Params) (l3 : L3Params) (p : Program) (i : Instance) : Prop :=
+def FunctionReadback (enc : Encoding) (pr : Params) (l3 : L3Params) (p : Program) (i : Instance) : Prop :=
   let inv := Inventory.ofProgram pr l3 p
   let key := enc.pack i
   let errors := chapter6InstanceCheck pr l3 (p.typed pr l3) key
@@ -50,8 +90,11 @@ def CheckedAt (enc : Encoding) (pr : Params) (l3 : L3Params) (p : Program) (i : 
   ∀ sc, Defined pr l3 p i.fn sc →
     instanceArgs inv (typeBinders sc.d.header.generics).length key.tys =
       some (typeParts i.args, constants i.args) ∧
-    errors = questionsAt sc inv i ∧
-    CheckedConsts sc (constants i.args)
+    errors = questionsAt sc inv i
+
+def CheckedAt (enc : Encoding) (pr : Params) (l3 : L3Params) (p : Program) (i : Instance) : Prop :=
+  FunctionReadback enc pr l3 p i ∧
+    ∀ sc, Defined pr l3 p i.fn sc → CheckedConsts sc (constants i.args)
 
 /-- Assign the visits of one entry by the index of their requesting
 function in the breadth-first traversal. The visits are a walk of their
@@ -62,11 +105,14 @@ abbrev NominalVisits :=
 def visitKeys (visits : List (Nat × NominalDemand)) : List Argument :=
   visits.map fun v => v.2.term
 
+def NominalDemand.inProgram (p : Program) (d : NominalDemand) : NominalDemand :=
+  { d with scope := { d.scope with p := p } }
+
 def nominalQuestions (inv : Inventory) (fn : DeclRef) (d : NominalDemand) : List Rejection :=
   (nominalFaults inv d).map fun bad =>
     { bad with payload := bad.payload ++ [d.scope.m.text, d.scope.d.name, fn.text, reprStr d.request] }
 
-private def requestingCall (pr : Params) (typed : Program)
+def requestingCall (pr : Params) (typed : Program)
     (vs : List (Inst × Option Nat)) (k : Nat) : Option (DeclRef × Modules.Site) := do
   let (callee, parent) ← vs[k]?
   let j ← parent
@@ -83,7 +129,7 @@ def entryChecks (visit : NominalVisits) (pr : Params) (l3 : L3Params) (p : Progr
   let inv := Inventory.ofProgram pr l3 p
   { schedule := fun fuel _ vs =>
       let visits := visit pr l3 fuel (Modules.withEntries p []) vs
-      (visits.1.map fun ds => ds.map fun d => { d with scope := { d.scope with p := p } }, visits.2)
+      (visits.1.map fun ds => ds.map (NominalDemand.inProgram p), visits.2)
     inspect := fun typed vs k i task =>
       let faults := match task with
         | none => chapter6InstanceCheck pr l3 typed i
@@ -96,6 +142,14 @@ def entryChecks (visit : NominalVisits) (pr : Params) (l3 : L3Params) (p : Progr
 def inspectedNominals (run : Modules.EntryRun NominalDemand) : List (Nat × NominalDemand) :=
   (Modules.indexed run.checked).flatMap fun (k, row) => row.2.map fun x => (k, x.1)
 
+/-- Each recorded requester must be a reachable function at this very
+index under every faithful interpretation of the typed calls. -/
+def RequestAt (pr : Params) (l3 : L3Params) (p : Program) (r : DeclRef)
+    (vs : List (Inst × Option Nat)) (k : Nat) (d : NominalDemand) : Prop :=
+  ∀ enc, EncodingFaithful enc → ViewOf enc pr l3 p →
+    ∃ i, (vs[k]?).map Prod.fst = some (enc.pack i) ∧
+      Reachable pr l3 p r i ∧ Requested pr l3 p i d
+
 /-- Check coverage on the rows L13 inspected, independently of the
 encoding used to identify their callers. The keys are compared up to
 `Argument.erase`, as the instance key is: a nominal check reads the type
@@ -106,9 +160,7 @@ def CheckedNominals (pr : Params) (l3 : L3Params) (p : Program) (r : DeclRef)
   let keys := (visitKeys visits).map Argument.erase
   keys.Nodup ∧ (∀ key, key ∈ keys ↔ ∃ needed, Needed pr l3 p r needed ∧ key = needed.erase) ∧
   ∀ k d, (k, d) ∈ visits →
-    (∀ enc, EncodingFaithful enc → ViewOf enc pr l3 p →
-      ∃ i, (run.functions[k]?).map Prod.fst = some (enc.pack i) ∧
-        Reachable pr l3 p r i ∧ Requested pr l3 p i d) ∧
+    RequestAt pr l3 p r run.functions k d ∧
     fullArgument d.scope [] d.term = true ∧
     CheckedConsts d.scope (constants d.args)
 

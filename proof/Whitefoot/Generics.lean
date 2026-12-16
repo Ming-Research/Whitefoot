@@ -13,27 +13,8 @@ written and, for one that names a const generic, at each instance.
 
 namespace Kernel
 
-open Modules (genericBinders Program ModId FileId DeclView Site Rejection StmtW StmtKind Param FnSigW PlaceW AtomW ExprW CallW
+open Modules (Program ModId FileId DeclView Site Rejection StmtW StmtKind Param FnSigW PlaceW AtomW ExprW CallW
   TyW WTok ConstW CTerm Target DeclRef Sig MemberView BindEntry STok Generic indexed)
-
-/-! ## The calls a body writes -/
-
-/-- Every call a statement writes, in written order: an expression's call
-and a binder list's or an expression statement's. -/
-def Modules.StmtW.calls (s : StmtW) : List CallW :=
-  let ofExpr : ExprW → List CallW := fun
-    | .call c => [c]
-    | _ => []
-  match s.kind with
-  | .letE _ e | .letProp _ e | .give e | .assign _ e _ => ofExpr e
-  | .letList _ c | .call c => [c]
-  | .ret es => es.flatMap ofExpr
-  | .ifS e _ _ | .matchS e _ => ofExpr e
-  | _ => []
-
-/-- The calls a declaration's body writes, each with the statement it is in. -/
-def Modules.DeclView.writtenCalls (d : DeclView) : List (Nat × CallW) :=
-  (indexed d.stmts).flatMap fun (i, s) => s.calls.map fun c => (i, c)
 
 /-! ## CONST-1 -/
 
@@ -63,112 +44,48 @@ def functionParams (sc : NameScope) (u : NameUse) : List XParam :=
   | .ok (.target (.prelude n _) _) => ((sc.l3.prelSig n).map fun s => expandParams sc s.generics).getD []
   | _ => []
 
-/-- The atoms an expression writes. -/
-def Modules.ExprW.atoms : ExprW → List AtomW
-  | .atom a => [a]
-  | .infix _ l r _ => [l, r]
-  | .call c => c.args.map (·.2)
-
-/-- The expressions a statement writes. -/
-def Modules.StmtW.exprs (s : StmtW) : List ExprW :=
-  match s.kind with
-  | .letE _ e | .letProp _ e | .give e | .assign _ e _ | .ifS e _ _ | .matchS e _ => [e]
-  | .call c | .letList _ c => [.call c]
-  | .ret es => es
-  | .forLoop _ _ lo hi _ => [.atom lo, .atom hi]
-  | _ => []
-
-/-- Keep locations out of type identity. Offsets count the tokens of
-one written type or application, including the head of a call. -/
-def Modules.DeclView.sitesAt (d : DeclView) (root tok : Nat) (parent : Site) : Modules.ArgumentSites :=
-  (d.argumentSites.lookup (root, tok)).getD { argument := parent }
-
-abbrev ConstRoot := Point × TyW × Site
-
-private def appRoot (pt : Point) (s : Site) (head : Nat → WTok) (args : List TyW) : ConstRoot :=
-  (pt, head args.length :: args.flatten, s)
-
-/-- A binding supplies its application from root zero in its own record.
-An interface member's signature retains its writing scope. -/
-def Modules.DeclView.constHeader (d : DeclView) : List ConstRoot :=
-  let ofSig (s : Site) (sig : FnSigW) : List ConstRoot :=
-    (sig.params ++ sig.results).map fun x => (none, x.ty, s)
-  (d.bindsTo.toList.map fun (q, args) => appRoot none d.site (WTok.name q) args) ++
-    ((d.header.params ++ d.header.results).map fun x => (none, x.ty, d.site)) ++
-    (d.header.generics.filterMap (·.fnSig)).flatMap (ofSig d.site) ++
-    d.members.flatMap (fun mem => ofSig mem.site mem.sig) ++
-    d.fields.map (fun f => (none, f.ty, f.site)) ++
-    (if d.constTy.isEmpty then [] else [(none, d.constTy, d.site)])
-
-/-- A cvalue is a prefix stream. Every constructor, including one
-inside a list or a field, owns a separate application. -/
-def Modules.DeclView.initializerCalls (d : DeclView) : List CallW :=
-  let ctors : List (Modules.Path × List TyW × Option String) := d.cvalue.filterMap fun
-    | .construct q args v _ => some (q, args, v)
-    | _ => none
-  let start := d.constHeader.length
-  (indexed ctors).map fun (i, q, args, v) =>
-    { callee := q, bare := args, member := v, site := (d.sitesAt (start + i) 0 d.site).argument }
-
-/-- The roots in argumentSites order. Join names and lists stored
-separately before walking their tokens. A literal suffix has no enclosing
-application of its own. -/
-def Modules.DeclView.constRoots (d : DeclView) : List ConstRoot :=
-  let calls := d.writtenCalls.flatMap fun (i, c) =>
-    (if c.targs.isEmpty then [] else [appRoot (some i) c.site (WTok.fnArg c.callee) c.targs]) ++
-    (if c.bare.isEmpty then [] else [appRoot (some i) c.site (WTok.name c.callee) c.bare])
-  let destructures := (indexed d.stmts).flatMap fun (i, s) =>
-    match s.kind with
-    | .letDestr q args _ _ _ _ => [appRoot (some i) s.site (WTok.name q) args]
-    | _ => []
-  let suffixes : List ConstRoot := (indexed d.stmts).flatMap fun (i, s) =>
-    (s.exprs.flatMap Modules.ExprW.atoms).filterMap fun
-      | .lit _ sfx site => if sfx.isEmpty then none else some (some i, sfx, site)
-      | _ => none
-  d.constHeader ++ d.initializerCalls.map (fun c => appRoot none c.site (WTok.name c.callee) c.bare) ++
-    calls ++ destructures ++ d.entries.map (fun e => appRoot none e.site (WTok.fnArg e.fn) e.targs) ++
-    (d.header.generics.filter (·.kind == "const")).map (fun g => (none, g.ty, d.site)) ++ suffixes
-
 /-- One entry for each expanded position. Follow a binding by the
 position requested in its flat interface, without expanding a tree of
 other bindings. -/
-private inductive ConstStep where
+inductive ConstStep where
   | direct (tok : Nat) (c : ConstW)
   | binding (tok : Nat) (src : NameScope) (index : Nat)
   | other
 
-private def constSteps (sc : NameScope) (pt : Point) (start : Nat) (items : List TyW) : List ConstStep :=
-  let step (tok : Nat) (it : TyW) : List ConstStep :=
-    match it with
-    | [.const c] => [.direct tok c]
-    | .name q k :: rest =>
-      match groupTarget sc pt default q with
-      | some (.binding r b) =>
-        match scopeOf sc r b, b.bindsTo with
-        | some src, some (target, _) =>
-          let n := (nominalParams src target none).length
-          (List.range n).map (ConstStep.binding tok src) ++ List.replicate b.entries.length .other
-        | _, _ => []
-      | some (.iface r _) =>
-        match takeItems (rest.length + 1) k rest with
-        | some (args, []) =>
-          match introductionOf sc r args with
-          | some (gi, g) =>
-            (indexed args).map (fun (j, a) => match a with
-              | [.const c] => ConstStep.direct (tok + 1 + j) c
-              | _ => .other) ++
-              List.replicate ((forwardedArgs sc gi g).length - args.length) .other
-          | none => []
-        | _ => []
-      | none => [.other]
-    | _ => [.other]
+/-- The expanded positions contributed by a single written item. -/
+def constItemSteps (sc : NameScope) (pt : Point) (tok : Nat) (it : TyW) : List ConstStep :=
+  match it with
+  | [.const c] => [.direct tok c]
+  | .name q k :: rest =>
+    match groupTarget sc pt default q with
+    | some (.binding r b) =>
+      match scopeOf sc r b, b.bindsTo with
+      | some src, some (target, _) =>
+        let n := (nominalParams src target none).length
+        (List.range n).map (ConstStep.binding tok src) ++ List.replicate b.entries.length .other
+      | _, _ => []
+    | some (.iface r _) =>
+      match takeItems (rest.length + 1) k rest with
+      | some (args, []) =>
+        match introductionOf sc r args with
+        | some (gi, g) =>
+          (indexed args).map (fun (j, a) => match a with
+            | [.const c] => ConstStep.direct (tok + 1 + j) c
+            | _ => .other) ++
+            List.replicate ((forwardedArgs sc gi g).length - args.length) .other
+        | none => []
+      | _ => []
+    | none => [.other]
+  | _ => [.other]
+
+def constSteps (sc : NameScope) (pt : Point) (start : Nat) (items : List TyW) : List ConstStep :=
   let parts := items.foldl (fun (acc : Nat × List (List ConstStep)) it =>
-    (acc.1 + it.length, step acc.1 it :: acc.2)) (start, [])
+    (acc.1 + it.length, constItemSteps sc pt acc.1 it :: acc.2)) (start, [])
   parts.2.reverse.flatten
 
 /-- Follow one position. FN-3 condition 7 rejects repeated bindings.
 An acyclic path visits at most the number of declarations. -/
-private def bindingConst : Nat → NameScope → Nat → Option (NameScope × Nat × ConstW)
+def bindingConst : Nat → NameScope → Nat → Option (NameScope × Nat × ConstW)
   | 0, _, _ => none
   | fuel + 1, src, j => do
     let (_, args) ← src.d.bindsTo
@@ -192,40 +109,50 @@ structure ConstSlot where
   value : ConstW
   receiver : Option Ty
 
-private def applicationSlots (sc : NameScope) (pt : Point) (parent : Site)
+def slotReceiver (ps : List XParam) (j : Nat) : Option Ty :=
+  match ps[j]? with
+  | some (XParam.c _ ty) => some ty
+  | _ => none
+
+/-- The check for a single expanded position, when it supplies a const. -/
+def stepSlot (sc : NameScope) (pt : Point) (parent : Site)
+    (root head : Nat) (ps : List XParam) (j : Nat) (step : ConstStep) : Option ConstSlot :=
+  let slot (tok : Nat) (src : NameScope) (origin : Nat × Nat) (point : Point) (c : ConstW) : ConstSlot :=
+    ⟨root, head, j, tok, sc.d.sitesAt root tok parent, src, origin, point, c, slotReceiver ps j⟩
+  match step with
+  | .direct tok c => some (slot tok sc (root, tok) pt c)
+  | .binding tok src k =>
+    (bindingConst (declCount sc.p) src k).map fun (owner, atTok, c) =>
+      slot tok owner (0, atTok) none c
+  | .other => none
+
+def applicationSlots (sc : NameScope) (pt : Point) (parent : Site)
     (root head : Nat) (ps : List XParam) (items : List TyW) : List ConstSlot :=
   (indexed (constSteps sc pt (head + 1) items)).filterMap fun (j, step) =>
-    let slot (tok : Nat) (src : NameScope) (origin : Nat × Nat) (point : Point) (c : ConstW) : ConstSlot :=
-      let receiver := match ps[j]? with
-        | some (XParam.c _ ty) => some ty
-        | _ => none
-      ⟨root, head, j, tok, sc.d.sitesAt root tok parent, src, origin, point, c, receiver⟩
-    match step with
-    | .direct tok c => some (slot tok sc (root, tok) pt c)
-    | .binding tok src k =>
-      (bindingConst (declCount sc.p) src k).map fun (owner, atTok, c) =>
-        slot tok owner (0, atTok) none c
-    | .other => none
+    stepSlot sc pt parent root head ps j step
 
 /-- A nested group contributes positions to its parent. Its binders
 are checked against that header. A binding declaration's own interface
 application is a root and checks its arguments there too. -/
-private def slotsIn (sc : NameScope) (pt : Point) (site : Site) (root : Nat) : Nat → TyW → List ConstSlot
+def slotsAt (sc : NameScope) (pt : Point) (site : Site) (root head : Nat)
+    (tok : WTok) (rest : TyW) : List ConstSlot :=
+  match tok with
+  | .name q k | .fnArg q k =>
+    if k == 0 then [] else
+    match takeItems (rest.length + 1) k rest with
+    | none => []
+    | some (items, _) =>
+      match tok with
+      | .fnArg .. => applicationSlots sc pt site root head (functionParams sc (fnArgUse q pt site)) items
+      | _ =>
+        if head != 0 && (groupTarget sc pt site q).isSome then []
+        else applicationSlots sc pt site root head (nominalParams sc q pt) items
+  | _ => []
+
+def slotsIn (sc : NameScope) (pt : Point) (site : Site) (root : Nat) : Nat → TyW → List ConstSlot
   | _, [] => []
   | head, tok :: rest =>
-    let here : List ConstSlot := match tok with
-      | .name q k | .fnArg q k =>
-        if k == 0 then [] else
-        match takeItems (rest.length + 1) k rest with
-        | none => []
-        | some (items, _) =>
-          match tok with
-          | .fnArg .. => applicationSlots sc pt site root head (functionParams sc (fnArgUse q pt site)) items
-          | _ =>
-            if head != 0 && (groupTarget sc pt site q).isSome then []
-            else applicationSlots sc pt site root head (nominalParams sc q pt) items
-      | _ => []
-    here ++ slotsIn sc pt site root (head + 1) rest
+    slotsAt sc pt site root head tok rest ++ slotsIn sc pt site root (head + 1) rest
 
 def Modules.DeclView.constSlots (sc : NameScope) (d : DeclView) : List ConstSlot :=
   (indexed d.constRoots).flatMap fun (root, pt, w, s) => slotsIn sc pt s root 0 w
@@ -327,15 +254,33 @@ def const4Fault (sc : NameScope) (pt : Point) (site : Site) (p : Option Ty) (c :
   | some (.error f) => some (condRej "CONST-1" 4 site (c.spelling :: f.payload))
   | _ => none
 
+/-- A literal or an operation over literals needs no name lookup.
+An operation can still fail under `const-reject`. -/
+def CArg.isValue : CArg → Bool
+  | .lit _ => true
+  | .op _ a b => a.isValue && b.isValue
+  | _ => false
+
+/-- Inspect the written expression before substitution. Its own names
+belong to this source. A name left in a supplied argument belongs to the
+caller and cannot be looked up again here [MOD-4]. -/
+def CArg.inputsReady (ρ : List CArg) : CArg → Bool
+  | .param k => ρ[k]?.any CArg.isValue
+  | .op _ a b => a.inputsReady ρ && b.inputsReady ρ
+  | _ => true
+
 namespace L3
 
-private def localConstQuestions (sc : NameScope) (ρ : List CArg) : List Rejection :=
+def localConstQuestions (sc : NameScope) (ρ : List CArg) : List Rejection :=
   (sc.d.constSlots sc).filterMap fun slot =>
     let c := slot.value
-    let site := slot.sites.instanceSite.getD slot.sites.argument
+    let site := slot.sites.argument
     if (c.left :: (c.op.map (·.2.2)).toList).any (ctermSymbolic slot.source slot.point site) then
       (elabConst slot.source slot.point site c).toOption.bind fun a =>
-        const4Fault slot.source slot.point site slot.receiver c (a.subst ρ)
+        if a.inputsReady ρ then
+          (const4Fault slot.source slot.point site slot.receiver c (a.subst ρ)).map fun bad =>
+            { bad with site := slot.sites.instanceSite.getD site }
+        else none
     else none
 
 /-- FN-3 expands a group to its binders and member signatures. Keep the
@@ -390,7 +335,7 @@ below zero among them, a zero divisor or a value outside P's range condition
 4, judged where it is written when it names no const generic, and otherwise
 at each instance. A named const that CONST-2 gives no value leaves the
 argument with none, and CONST-2 refuses that const. -/
-private def constSemantics (sc : NameScope) (c : ConstW) (p : Option Ty) (pt : Point)
+def constSemantics (sc : NameScope) (c : ConstW) (p : Option Ty) (pt : Point)
     (sites : Modules.ArgumentSites) : List Staged :=
   let site := sites.argument
   let terms := c.left :: (c.op.map (·.2.2)).toList
@@ -414,6 +359,23 @@ def const1Faults (sc : NameScope) (c : ConstW) (p : Option Ty) (pt : Point) (sit
 
 def ConstSlot.faults (a : ConstSlot) : List Staged :=
   constSemantics a.source a.value a.receiver a.point a.sites
+
+theorem ConstSlot.faultStage (a : ConstSlot) (x : Staged) (h : x ∈ a.faults) :
+    x.1 = .semantic := by
+  simp only [ConstSlot.faults, constSemantics] at h
+  split at h
+  · rw [List.mem_singleton.mp h]
+  split at h
+  · obtain ⟨t, _, ht⟩ := List.mem_filterMap.mp (List.mem_of_mem_take h)
+    split at ht <;> try contradiction
+    split at ht <;> try contradiction
+    rw [← Option.some.inj ht]
+  split at h
+  · contradiction
+  split at h
+  · obtain ⟨_, _, rfl⟩ := List.mem_map.mp h
+    rfl
+  · contradiction
 
 /-! ## FN-3: groups -/
 
@@ -530,7 +492,7 @@ def bindingFaults (sc : NameScope) (d : DeclView) : List Staged :=
 
 -- spec FN-3 db964441908c6f55
 /-- The bindings a binding's expansion names: those its application's
-arguments and its entries' arguments name, as `bindingArgs` reads both.
+arguments and its entries' arguments name, as `bindingArgsAt` reads both.
 FN-3's condition 7 is a binding on a cycle of them. -/
 def bindingDeps (sc : NameScope) (d : DeclView) : List DeclRef :=
   let named (site : Site) (t : TyW) : List DeclRef :=
@@ -699,13 +661,13 @@ def entryFaults (sc : NameScope) (d : DeclView) : List Staged :=
     match lookup sc { path := q, domain := .nominal, admits := [.interface], role := "binding interface",
                       point := none, site := d.site } with
     | .ok (.target (.decl ir i) _) =>
-      match declSource sc.p ir, (expandArgs sc none d.site args).1 with
+      match declSource sc.p ir i, (expandArgs sc none d.site args).1 with
       | some (im, ifile), some app =>
         let isc := NameScope.of sc.pr sc.l3 sc.p im ifile i
         d.entries.filterMap fun e =>
           match i.members.find? (·.name == e.member), lookup sc (fnArgUse e.fn none e.site) with
           | some mem, .ok (.target (.decl r fd) _) =>
-            match declSource sc.p r with
+            match declSource sc.p r fd with
             | some (fm, ff) => do
               let fsc := NameScope.of sc.pr sc.l3 sc.p fm ff fd
               let τ ← (expandArgs sc none e.site e.targs).1
@@ -785,53 +747,100 @@ def tyEdgesList (site : Site) : List Ty → List Edge
   | t :: ts => tyEdges site t ++ tyEdgesList site ts
 end
 
+/-- Local to one written call. Reading an argument for closedness can fill
+the FN-3 memo but only emitting its edge marks a member as seen. -/
+structure EdgeMemo where
+  bindings : BindingMemo := []
+  seen : List EntryId := []
+
+private def edgeItems (sc : NameScope) (pt : Point) (site : Site) (items : List TyW) :
+    StateM EdgeMemo (Option (List XArg)) := do
+  let (result, bindings) := (expandArgsAt (declCount sc.p + 1) sc pt site items).run (← get).bindings
+  modify fun s => { s with bindings }
+  return result.1
+
+/-- Emit a binding member's dependencies once at this site, in order of
+first encounter. Each parent still includes every position in its list. -/
+def entryEdges (plain : XArg → StateM EdgeMemo EdgeArg) (site : Site) :
+    List XArg → StateM EdgeMemo (List Edge)
+  | [] => pure []
+  | .entry r ys origin :: xs => do
+    if let some key := origin then
+      if (← get).seen.contains key then return ← entryEdges plain site xs
+      modify fun s => { s with seen := key :: s.seen }
+    let args ← ys.mapM plain
+    let children ← entryEdges plain site ys
+    let more ← entryEdges plain site xs
+    return { dst := r, args, site } :: (children ++ more)
+  | _ :: xs => entryEdges plain site xs
+
+/-- The edges of the function arguments in an expanded list written at the
+point `i`: each is an edge with its complete argument list (`plain` gives
+each argument), and the function arguments in that list add their own, at
+every depth. A raw one's arguments are read in the template, a binding
+entry's are those read in the binding (`entryEdges`). Each level of nesting
+takes one token of the written list, so its `fuel` tokens bound the depth. -/
+def fnArgEdges (sc : NameScope) (plain : XArg → StateM EdgeMemo EdgeArg) (i : Nat) (site : Site) :
+    Nat → List XArg → StateM EdgeMemo (List Edge)
+  | 0, _ => pure []
+  | fuel + 1, xs => do
+    let edges ← xs.mapM fun
+      | x@(.entry ..) => entryEdges plain site [x]
+      | .raw q items => do
+        let .ok (.target (.decl r _) _) := lookup sc (fnArgUse q (some i) site) | return []
+        let some ys ← edgeItems sc (some i) site items | return []
+        let args ← ys.mapM plain
+        return { dst := r, args, site } :: (← fnArgEdges sc plain i site fuel ys)
+      | _ => pure []
+    return edges.flatten
+
+/-- A function argument is closed exactly when its leaves expand without
+caller parameters. An interface with header binders writes those parameters
+as leaves. An interface without binders is itself a leaf whose FN-3
+expansion can still supply member formals. Read leaves at every depth before
+projecting nominal types, which would erase their function arguments.
+Binding entries are closed in the caller's scope. -/
+private def fnItemsClosed (sc : NameScope) (pt : Point) (site : Site) (items : List TyW) :
+    StateM EdgeMemo Bool := do
+  let leaves := items.flatMap fun ts => ts.filterMap fun tok =>
+    match tok with
+    | .name _ 0 | .fnArg _ 0 | .const _ => some [tok]
+    | _ => none
+  return (← edgeItems sc pt site leaves).any fun xs => xs.all fun
+    | .formal _ | .ty (.param _) => false
+    | .c a => a.closed
+    | _ => true
+
 -- spec FN-6 fa5e69e93f85fae1
 /-- A template's edges, its lists expanded by FN-3 first: its calls of source
 functions with their type, const and function arguments; each function
-argument, itself an edge with its own complete argument list, a raw one's
-written arguments read in the template and a binding entry's read in the
-binding; and the instantiated nominal uses of its signature and fields. A
-function argument is closed when no parameter of the template occurs in its
-arguments, and a function parameter of the template is forwarded at its
-position among the template's expanded function parameters. -/
+argument at every depth, itself an edge with its own complete argument list,
+a raw one's written arguments read in the template and a binding entry's
+read in the binding (`fnArgEdges`); and the instantiated nominal uses of its
+signature and fields. A function argument is closed when no parameter of the
+template occurs in its arguments, and a function parameter of the template is
+forwarded at its position among the template's expanded function parameters. -/
 def edgesOf (sc : NameScope) (d : DeclView) : List Edge :=
   let sigTys := (d.header.params ++ d.header.results).map (fun x => (elabTy! sc none x.ty, d.site)) ++
     d.fields.map fun f => (elabTy! sc none f.ty, f.site)
   let nominal := sigTys.flatMap fun (t, s) => tyEdges s t
   let fns := fnBinders sc
-  let binders := genericBinders d.header.generics
-  let names (q : Modules.Path) : Bool := q.single?.any binders.contains
-  let term : Modules.CTerm → Bool := fun
-    | .name x => binders.contains x
-    | .num _ => false
-  let mentions : WTok → Bool := fun
-    | .name q _ | .fnArg q _ => names q
-    | .const k => term k.left || k.op.any fun (_, _, r) => term r
-    | _ => false
-  -- an argument as an edge supplies it, without the edges of its own
-  let plain (a : XArg) : EdgeArg :=
-    match a with
-    | .ty t => .ty t
-    | .c x => .c x
-    | .formal k => .fn ⟨.here, [(fns[k]?).getD ""]⟩ (some k) true
-    | .entry r _ _ => .fn ⟨.here, [r.text]⟩ none true
-    | .raw q items => .fn q none (!items.any (·.any mentions))
-  -- the edge a function argument adds, with its complete argument list
-  let fnEdge (i : Nat) (site : Site) (a : XArg) : List Edge :=
-    match a with
-    | .entry r ts cs => [{ dst := r, args := ts.map EdgeArg.ty ++ cs.map EdgeArg.c, site }]
-    | .raw q items =>
-      match lookup sc (fnArgUse q (some i) site) with
-      | .ok (.target (.decl r _) _) =>
-        (expandArgs sc (some i) site items).1.toList.map fun xs => { dst := r, args := xs.map plain, site }
-      | _ => []
-    | _ => []
   let calls := d.writtenCalls.flatMap fun (i, c) =>
+    -- An argument as an edge supplies it, without the edges of its own.
+    let plain : XArg → StateM EdgeMemo EdgeArg := fun
+      | .ty t => pure (.ty t)
+      | .c x => pure (.c x)
+      | .formal k => pure (.fn ⟨.here, [(fns[k]?).getD ""]⟩ (some k) true)
+      | .entry r .. => pure (.fn ⟨.here, [r.text]⟩ none true)
+      | .raw q items => do return .fn q none (← fnItemsClosed sc (some i) c.site items)
     match lookup sc { path := c.callee, domain := .lexical, admits := [.function], role := "callee name",
                       point := some i, site := c.site } with
     | .ok (.target (.decl r _) _) =>
-      (expandArgs sc (some i) c.site c.targs).1.toList.flatMap fun xs =>
-        ({ dst := r, args := xs.map plain, site := c.site } : Edge) :: xs.flatMap (fnEdge i c.site)
+      let read : StateM EdgeMemo (List Edge) := do
+        let some xs ← edgeItems sc (some i) c.site c.targs | return []
+        let args ← xs.mapM plain
+        return { dst := r, args, site := c.site } :: (← fnArgEdges sc plain i c.site (tokensOf c.targs + 1) xs)
+      read.run' {}
     | _ => []
   nominal ++ calls
 

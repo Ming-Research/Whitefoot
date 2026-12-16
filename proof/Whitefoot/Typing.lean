@@ -504,7 +504,7 @@ def resolveCallee (cx : TCtx) (pt : Point) (c : CallW) : TM (Option CalleeIs) :=
       match lookup cx.sc use with
       | .ok (.target (.decl r _) _) => pure (some (.construct (DeclId.ofRef r) none))
       | .ok (.target (.prelude n _) .enumVariant) =>
-        match Prelude.decls.find? (fun (x : DeclId × Decl) => x.2.variants.any fun (v : Variant) => v.name == n) with
+        match Prelude.variantOwner n with
         | some (e, _) => pure (some (.construct e (some n)))
         | none => pure none
       | .ok (.target (.prelude n _) _) => pure (some (.construct (.prelude n) none))
@@ -523,7 +523,7 @@ def resolveCallee (cx : TCtx) (pt : Point) (c : CallW) : TM (Option CalleeIs) :=
         | some g => pure (some (.formal g))
         | none => pure none
       | .ok (.target (.decl r d) _) =>
-        match declSource cx.sc.p r with
+        match declSource cx.sc.p r d with
         | some (m, f) => pure (some (.source m f d))
         | none => pure none
       | .ok (.target (.prelude n _) _) => pure (some (.prelude n))
@@ -1114,29 +1114,28 @@ def headerTy (sc : NameScope) : List ((String × Point × ScopeKey) × LocalTy) 
     let mt := paramMT sc x
     ((x.name, none, .header), { mt, writable := !mt.isRef || rowWrites sc.d.header.row x.name })
 
--- spec TYPE-8 7a5b27870c590870
--- spec TYPE-8 616a256b916854d6
-/-- TYPE-8's condition on a written type in a position other than a
-reference parameter's referent: each form whose Placement cell is `none`
-that it writes, payload the form and the position. -/
-def type8Faults (inv : Inventory) (position : String) (site : Site) (t : Ty) : List Rejection :=
-  (noPlaceForms inv t).map fun u => plainRej "TYPE-8" site [u.text, position]
-
-/-- A reference parameter's referent may be a form whose Placement cell is
-`none`, and its arguments may not. -/
-def referentFaults (inv : Inventory) (site : Site) : Ty → List Rejection
-  | .run _ e => type8Faults inv "type argument" site e
-  | .named d ts cs =>
-    if (rowOf inv (.named d ts cs)).placement == .noPlace then ts.flatMap (type8Faults inv "type argument" site)
-    else type8Faults inv "value parameter" site (.named d ts cs)
-  | t => type8Faults inv "value parameter" site t
-
 /-- The forms whose Placement cell is `none` that a type writes as type
 arguments, at any depth: a nominal's arguments and a run's element. -/
 def argumentForms (inv : Inventory) : Ty → List Ty
   | .named _ ts _ => noPlaceFormsList inv ts
   | .run _ e => noPlaceForms inv e
   | _ => []
+
+-- spec TYPE-8 7a5b27870c590870
+-- spec TYPE-8 616a256b916854d6
+/-- A form with no placement at a position that requires one. -/
+def type8Fault (inv : Inventory) (position : String) (site : Site) (t : Ty) : Option Rejection :=
+  if (rowOf inv t).placement == .noPlace then some (plainRej "TYPE-8" site [t.text, position]) else none
+
+/-- TYPE-8 reports each form whose Placement cell is `none` at its own
+written position. An absent position exempts the outer form alone. -/
+def type8Faults (inv : Inventory) (position : Option String) (site : Site) (t : Ty) : List Rejection :=
+  (position.bind fun pos => type8Fault inv pos site t).toList ++
+    (argumentForms inv t).map fun u => plainRej "TYPE-8" site [u.text, "type argument"]
+
+/-- Only a reference parameter's outer form is exempt from TYPE-8. -/
+def type8ParameterPosition (p : Param) : Option String :=
+  if p.kind == "&" then none else some "value parameter"
 
 /-- The written types of a declaration's header and fields: each elaborated,
 its failed lookups emitted, and each judged by TYPE-8's positions and by
@@ -1147,18 +1146,20 @@ def headerFaults (cx : TCtx) : TM Unit := do
   for x in d.header.params do
     match ← cx.elab none site x.ty with
     | some t =>
-      for r in (if x.kind == "&" then referentFaults cx.inv site t else type8Faults cx.inv "value parameter" site t) ++
+      for r in type8Faults cx.inv (type8ParameterPosition x) site t ++
           instantiationFaults cx.inv cx.bounds site t do
         emit .semantic r
     | none => pure ()
   for x in d.header.results do
     match ← cx.elab none site x.ty with
-    | some t => for r in type8Faults cx.inv "result" site t ++ instantiationFaults cx.inv cx.bounds site t do emit .semantic r
+    | some t =>
+      for r in type8Faults cx.inv (some "result") site t ++ instantiationFaults cx.inv cx.bounds site t do
+        emit .semantic r
     | none => pure ()
   for f in d.fields do
     match ← cx.elab none f.site f.ty with
     | some t =>
-      for r in type8Faults cx.inv (if f.payload then "payload field" else "field") f.site t ++
+      for r in type8Faults cx.inv (some (if f.payload then "payload field" else "field")) f.site t ++
           instantiationFaults cx.inv cx.bounds f.site t do
         emit .semantic r
     | none => pure ()

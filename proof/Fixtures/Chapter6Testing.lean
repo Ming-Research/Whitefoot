@@ -1,4 +1,5 @@
 import Fixtures.Chapter6
+import Whitefoot.TypeProof.Expansion
 
 /-!
 # Tests of chapter 6's model against the draft specification
@@ -760,16 +761,102 @@ def sRunU8 : TyW := tyN "S" [runU8]
 /-- The payload TYPE-8 gives `Run<u8>` written as a type argument. -/
 def runArgPayload : List String := ["Run<u8>", "type argument"]
 
+/-- A written `Run<u8>` gives one semantic TYPE-8 report and determines the
+program's verdict. -/
+private def expectRunRejection (p : Program) (d : DeclView) (position : String)
+    (site : Option Site := none) : IO Unit := do
+  let expected := ["Run<u8>", position]
+  let isExpected (r : Rejection) :=
+    r.rule == "TYPE-8" && r.payload == expected && (site.map (· == r.site)).getD true
+  let verdict := runProbe p
+  let rejects := match verdict with
+    | .reject r => isExpected r
+    | _ => false
+  let reports := (argFaults p d).filter (·.2.rule == "TYPE-8")
+  let singleReport := match reports with
+    | [(stage, r)] => stage == .semantic && isExpected r
+    | _ => false
+  unless rejects && singleReport do
+    let expectedSpan := (site.map fun s => s!" at bytes {s.start}..{s.stop}").getD ""
+    let actual := match verdict with
+      | .accept => "accepted"
+      | .reject r => s!"rejected by {r.rule} with {reprStr r.payload} at bytes {r.site.start}..{r.site.stop}"
+      | .input why => s!"input failure {why}"
+      | .unfinished => "unfinished"
+    throw <| IO.userError
+      s!"expected TYPE-8 with {reprStr expected}{expectedSpan}, got {actual}\nreports: {reprStr reports}"
+
 -- `f::<S<Run<u8>>>()` writes `Run<u8>` once, as a type argument: one TYPE-8
 -- report at the call, not one from each walk that reads the call.
 def runCallMain : DeclView := mainView [callStmt "f" [sRunU8] 800, exitWith "0" (cat 900 930)] (cat 780 790)
 #guard type8Reports (constructed [sNominal, .decl (unitDecl "f" [{ name := "T" }] 100), .decl runCallMain])
     runCallMain == [(cat 800 805, runArgPayload)]
 
--- The form written in a header parameter's type is judged once, by the
--- header's judgment: the walk of type arguments does not judge it again.
+-- In `x: S<Run<u8>>` the form is written once, as a type argument [TYPE-8].
 def runHeader : DeclView := unitDecl "k" [] 100 [] [{ name := "x", ty := sRunU8 }]
-#guard (type8Reports (constructed [sNominal, .decl runHeader]) runHeader).length == 1
+#eval expectRunRejection (constructed [sNominal, .decl runHeader, mainWith []])
+  runHeader "type argument"
+
+/-- `fn f<fn g ...>() -> r: unit pure`, with `sig` as `g`'s signature. -/
+private def runFormalDecl (sig : FnSigW) : DeclView :=
+  let d := unitDecl "f" [{ name := "g", kind := "fn", fnSig := some sig }] 100
+  -- The enclosing function's result precedes the formal's signature roots.
+  { d with
+    site := cat 100 120
+    argumentSites := [((1, 0), { argument := cat 104 111 }), ((2, 0), { argument := cat 112 119 })] }
+
+/-- `interface K` with a unit member followed by `get` with signature `sig`. -/
+private def runMemberDecl (sig : FnSigW) : DeclView :=
+  let d := ifaceView "K" [{ name := "empty", site := cat 112 119, sig := unitSig },
+    { name := "get", site := cat 120 150, sig }] (cat 110 151)
+  { d with argumentSites := [((1, 0), { argument := cat 124 131 }), ((2, 0), { argument := cat 136 143 })] }
+
+private def runValueSig : FnSigW := { unitSig with params := [{ name := "x", ty := runU8 }] }
+private def runResultSig : FnSigW :=
+  { unitSig with params := [{ name := "x", ty := tyP "u8" }], results := [{ name := "r", ty := runU8 }] }
+
+-- A bare `Run<u8>` in either kind of signature is refused at the complete
+-- written type, with its value parameter or result position [TYPE-8].
+#eval expectRunRejection (constructed [.decl (runFormalDecl runValueSig), mainWith []])
+  (runFormalDecl runValueSig) "value parameter" (some (cat 104 111))
+#eval expectRunRejection (constructed [.decl (runFormalDecl runResultSig), mainWith []])
+  (runFormalDecl runResultSig) "result" (some (cat 112 119))
+#eval expectRunRejection (constructed [.decl (runMemberDecl runValueSig), mainWith []])
+  (runMemberDecl runValueSig) "value parameter" (some (cat 124 131))
+#eval expectRunRejection (constructed [.decl (runMemberDecl runResultSig), mainWith []])
+  (runMemberDecl runResultSig) "result" (some (cat 136 143))
+
+-- The first value parameter is admitted. TYPE-8 also checks the second,
+-- where `fn g(first: u8, bad: Run<u8>) -> r: unit pure` writes the form.
+#guard
+  let d := runFormalDecl { unitSig with params := [{ name := "first", ty := tyP "u8" }] }
+  let p := constructed [.decl d, mainWith []]
+  accepted p && (type8Reports p d).isEmpty
+
+#eval do
+  let d := runFormalDecl { unitSig with
+    params := [{ name := "first", ty := tyP "u8" }, { name := "bad", ty := runU8 }] }
+  expectRunRejection (constructed [.decl d, mainWith []]) d "value parameter" (some (cat 112 119))
+
+/-- The second function formal returns `(r: unit, bad: Run<u8>)`. -/
+private def laterFormalResult : DeclView :=
+  let second := { unitSig with results := unitSig.results ++ [{ name := "bad", ty := runU8 }] }
+  let d := unitDecl "f"
+    [{ name := "g", kind := "fn", fnSig := some unitSig },
+     { name := "h", kind := "fn", fnSig := some second }] 150
+  -- The enclosing result and two ordinary formal results occupy the first three roots.
+  { d with
+    site := cat 150 170
+    argumentSites := [((3, 0), { argument := cat 160 167 })] }
+
+#eval expectRunRejection (constructed [.decl laterFormalResult, mainWith []])
+  laterFormalResult "result" (some (cat 160 167))
+
+-- TYPE-8 admits `&Run<u8>` in a member's parameter.
+#guard
+  let d := runMemberDecl { unitSig with params := [{ name := "x", kind := "&", ty := runU8 }] }
+  let p := constructed [.decl d, mainWith []]
+  accepted p && (type8Reports p d).isEmpty
 
 /-- `main`, which calls `h::<fn f::<fn g::<S<Run<u8>>>>>()`: the raw
 argument `fn f` at `cat 802 804`, and `fn g` inside it at `cat 806 808`. -/
@@ -800,6 +887,33 @@ def refFormal (referent : TyW) : DeclView :=
   let ref := refFormal (.run :: tyN "S" [tyP "u8"])
   let p := constructed [sNominal, .decl ref, mainWith []]
   accepted p && (type8Reports p ref).isEmpty
+
+-- In `x: &S<Run<u8>>`, TYPE-8 locates the complete inner type. The
+-- enclosing result is root zero, and `S` is token zero of the next root.
+#eval do
+  let ref := refFormal sRunU8
+  let d := { ref with
+    site := cat 100 135
+    argumentSites := [((1, 0), { argument := cat 104 114 }),
+      ((1, 1), { argument := cat 106 113 })] }
+  expectRunRejection (constructed [sNominal, .decl d, mainWith []]) d "type argument" (some (cat 106 113))
+
+-- In `x: &S<fn helper::<u8>, Run<u8>>`, the function argument and its
+-- own type argument occupy tokens one and two. `Run<u8>` starts at three.
+#eval do
+  let s : DeclView := {
+    kind := .struct
+    name := "S"
+    site := cat 1 6
+    header := { generics := [{ name := "apply", kind := "fn", fnSig := some unitSig }, { name := "T" }] } }
+  let helper := unitDecl "helper" [{ name := "U" }] 60
+  let ref := refFormal (tyN "S" [.fnArg (here "helper") 1 :: tyP "u8", runU8])
+  let d := { ref with
+    site := cat 100 135
+    argumentSites := [((1, 0), { argument := cat 104 131 }), ((1, 1), { argument := cat 106 121 }),
+      ((1, 2), { argument := cat 118 120 }), ((1, 3), { argument := cat 123 130 })] }
+  expectRunRejection (constructed [.decl s, .decl helper, .decl d, mainWith []])
+    d "type argument" (some (cat 123 130))
 
 /-- `interface K { fn get(x: &Run<Run<u8>>) -> r: unit pure; }`. -/
 def runRunMember : DeclView :=
@@ -914,5 +1028,403 @@ def importedName (name : String) (viaApp : Bool) : Program :=
 #guard !anyCond7 (importedName "B" false) rootMod
 #guard !anyCond7 (importedName "A" true) rootMod
 #guard !anyCond7 (importedName "B" true) rootMod
+
+/-! ## Nested function actuals (#1281)
+
+An entry's execution closure holds every instance its checked body reaches,
+each the concrete instance the call selects; an instance's body calls the
+function-kind actuals it names (MOD-17, spec/next/kernel-spec.md:651-652),
+and a function actual is itself an instance with its own type, const and
+function arguments (FN-2). So a function reached only as a function actual's
+own function argument is in the closure, and under a `no_heap` entry its
+heap use is MOD-17's, with the call path through every instance between. -/
+
+/-- `fn() -> result: u8 pure`: `boxed`'s signature, and every function
+parameter's and member's below. -/
+def u8FnSig : FnSigW := { results := [{ name := "result", ty := tyP "u8" }], row := [.lit "pure"] }
+
+/-- `fn work() -> result: u8 pure` as a function parameter. -/
+def u8Formal (name : String) : Generic := { name, kind := "fn", fnSig := some u8FnSig }
+
+/-- `fn name<gs>() -> result: u8 pure { return c; }`, in `main.wf` at `a`. -/
+def returnsCall (name : String) (gs : List Generic) (c : CallW) (a : Nat) : DeclView :=
+  fnDef name rootMain a (a + 1) [stmt (.ret [.call c]) (mainAt (a + 2) (a + 9))] { u8Sig with generics := gs }
+
+/-- `fn name<gs, fn work>() -> result: u8 pure { return work(); }`. -/
+def applyDef (name : String) (a : Nat) (gs : List Generic := []) : DeclView :=
+  returnsCall name (gs ++ [u8Formal "work"]) (callW (here "work") (mainAt (a + 3) (a + 8))) a
+
+/-- `fn plain() -> result: u8 pure { return 0_u8; }`, which uses no heap. -/
+def plainDef : DeclView := fnDef "plain" rootMain 30 31 [retAtom (lit "0" "u8" (mainAt 33 36)) (mainAt 32 37)]
+
+/-- A program whose entry `small` states `no_heap`: `boxed` (which allocates),
+`plain`, the given declarations, and `main`, whose body is
+`let code = c; return exit_status(code: code);`. -/
+def nestedProgram (decls : List DeclView) (c : CallW) : Program :=
+  moduleProgram [[]] [rootMain, rootIface, graphFile] (mainGraph "small" true)
+    [(rootMain, { items := [exitAlias rootMain 0 4, exitFnAlias rootMain 5 9, .decl (boxedDef "boxed" 10 11 12),
+        .decl plainDef] ++ decls.map .decl ++
+        [.decl (mainDef rootMain 400 401
+          [letCall "code" c (mainAt 402 420), exitWithBinder "code" (mainAt 421 440) (mainAt 430 434)])] }),
+     (rootIface, rootInterface rootIface)]
+
+/-- `main` calls `outer::<fn inner::<fn leaf>>()`. -/
+def rawNested (leaf : String) : Program :=
+  nestedProgram [applyDef "inner" 100, applyDef "outer" 120]
+    (callW (here "outer") (mainAt 403 419) [] [[.fnArg (here "inner") 1, .fnArg (here leaf) 0]])
+
+/-- `interface I { fn run() -> result: u8 pure; }`,
+`binding B : I { run = inner::<fn boxed>; }` and `outer2<interface I>`,
+whose body returns `I::run()`; `main` calls `outer2::<B>()`. -/
+def entryNested : Program :=
+  let run : BindEntry :=
+    { member := "run", fn := here "inner", targs := [[.fnArg (here "boxed") 0]], site := mainAt 62 80 }
+  nestedProgram
+    [ifaceView "I" [{ name := "run", sig := u8FnSig, site := mainAt 52 58 }] (mainAt 50 51),
+     bindingView "B" "I" [] [run] (mainAt 60 61),
+     applyDef "inner" 100,
+     returnsCall "outer2" [{ name := "I", kind := "interface", group := some (here "I") }]
+       (callW (here "I") (mainAt 143 150) (member := some "run")) 140]
+    (callW (here "outer2") (mainAt 403 419) [] [tyN "B"])
+
+/-- `fwd<fn w>`, whose body returns `outer::<fn inner::<fn w>>()`; `main`
+calls `fwd::<fn boxed>()`. -/
+def forwardedNested : Program :=
+  nestedProgram
+    [applyDef "inner" 100, applyDef "outer" 120,
+     returnsCall "fwd" [u8Formal "w"]
+       (callW (here "outer") (mainAt 163 180) [] [[.fnArg (here "inner") 1, .fnArg (here "w") 0]]) 160]
+    (callW (here "fwd") (mainAt 403 419) [] [[.fnArg (here "boxed") 0]])
+
+/-- `inner2<T, fn work>` and `fwd2<T, fn w>`, whose body returns
+`outer::<fn inner2::<T, fn w>>()`; `main` calls `fwd2::<u8, fn boxed>()`. -/
+def typedNested : Program :=
+  nestedProgram
+    [applyDef "inner2" 100 [{ name := "T" }], applyDef "outer" 120,
+     returnsCall "fwd2" [{ name := "T" }, u8Formal "w"]
+       (callW (here "outer") (mainAt 163 180) []
+         [[.fnArg (here "inner2") 2, .name (here "T") 0, .fnArg (here "w") 0]]) 160]
+    (callW (here "fwd2") (mainAt 403 419) [] [tyP "u8", [.fnArg (here "boxed") 0]])
+
+/-- The MOD-17 probe of a program: the call path from the entry to `boxed`. -/
+def heapPath (id : String) (p : Program) (path : List String) : Probe :=
+  { id, kind := .reject, rule := some "MOD-17", payload := some path, program := some p, inManifest := false }
+
+/-- The instances of `main`'s execution closure. -/
+def closureOfMain (p : Program) : List Inst :=
+  (closure fixtureParams probeFuel (p.typed fixtureParams l3Fixture) (.decl rootMod "main")).map (·.1)
+
+-- G1: `boxed`, a function actual's own function argument, is called by
+-- `inner`'s instance, which `outer` calls through its function parameter.
+#guard (heapPath "raw" (rawNested "boxed") ["main", "outer", "inner", "boxed"]).agrees
+-- G2: the same when a binding's entry writes the nested argument.
+#guard (heapPath "entry" entryNested ["main", "outer2", "inner", "boxed"]).agrees
+-- G3: the same when the nested argument is `fwd`'s function parameter.
+#guard (heapPath "forwarded" forwardedNested ["main", "fwd", "outer", "inner", "boxed"]).agrees
+-- G5: the same when the nested actual also takes `fwd2`'s type parameter.
+#guard (heapPath "typed" typedNested ["main", "fwd2", "outer", "inner2", "boxed"]).agrees
+-- G4: with no heap the program is accepted, and `plain` is in the closure
+-- beside `inner`.
+#guard runProbe (rawNested "plain") == .accept
+#guard (closureOfMain (rawNested "plain")).any (·.fn == .decl rootMod "plain")
+#guard (closureOfMain (rawNested "plain")).any (·.fn == .decl rootMod "inner")
+
+/-- A function of `main.wf`'s module. -/
+def fnOf (n : String) : DeclRef := .decl rootMod n
+
+/-- The function argument `fn n` with the arguments `xs`. -/
+def fnArgument (n : String) (xs : List Kernel.L3.Argument := []) : Kernel.L3.Argument := .function (fnOf n) xs
+
+/-- Whether `main`'s closure holds one instance of `n`, the key
+`Kernel.L3.encoding` gives `n` at the arguments `xs`. -/
+def keyedOnce (p : Program) (n : String) (xs : List Kernel.L3.Argument) : Bool :=
+  (closureOfMain p).filter (·.fn == fnOf n) == [Kernel.L3.encoding.pack ⟨fnOf n, xs⟩]
+
+-- The closure's keys are `Kernel.L3.encoding`'s, which keys a function
+-- argument with its own at every depth.
+#guard keyedOnce (rawNested "boxed") "outer" [fnArgument "inner" [fnArgument "boxed"]] &&
+  keyedOnce (rawNested "boxed") "inner" [fnArgument "boxed"] && keyedOnce (rawNested "boxed") "boxed" []
+#guard keyedOnce typedNested "fwd2" [.int 8 false, fnArgument "boxed"] &&
+  keyedOnce typedNested "outer" [fnArgument "inner2" [.int 8 false, fnArgument "boxed"]] &&
+  keyedOnce typedNested "inner2" [.int 8 false, fnArgument "boxed"]
+-- G5's nested key read directly: `inner2` at `u8`, its function argument `boxed`.
+#guard (closureOfMain typedNested).filter (·.fn == fnOf "inner2") ==
+  [{ fn := fnOf "inner2", tys := [[.head "u8" 0]], fns := [{ fn := fnOf "boxed" }] }]
+-- A root's key holds no argument, and two instances that differ only in a
+-- nested function argument have two keys.
+#guard Kernel.L3.encoding.pack (Kernel.L3.root (fnOf "main")) == { fn := fnOf "main" }
+#guard Kernel.L3.encoding.pack ⟨fnOf "outer", [fnArgument "inner" [fnArgument "boxed"]]⟩ !=
+  Kernel.L3.encoding.pack ⟨fnOf "outer", [fnArgument "inner" [fnArgument "plain"]]⟩
+
+/-! ### Nesting at depth, by position, through bindings and on cycles
+
+MOD-17 (spec/next/kernel-spec.md:651-652) calls each function-kind actual an
+instance names, and FN-2 makes a function actual a full instance at every
+depth; the closure holds only what a body reaches, so a function actual that
+is never called is not in it. FN-3 (lines 1133, 1137) expands a binding's
+name in any written list, a binding entry's list included, and an interface
+application to the introduction's forwarded list. FN-6 (lines 1185-1186)
+makes every function argument an edge with its complete list, and rejects an
+argument on a cycle that is neither forwarded at its position nor closed. -/
+
+/-- `main` calls `outer::<fn mid::<fn inner::<fn boxed>>>()`: two levels of
+nesting. -/
+def deepNested : Program :=
+  nestedProgram [applyDef "inner" 100, applyDef "outer" 120, applyDef "mid" 200]
+    (callW (here "outer") (mainAt 403 419) []
+      [[.fnArg (here "mid") 1, .fnArg (here "inner") 1, .fnArg (here "boxed") 0]])
+
+/-- `pick<fn skip, fn work>`, whose body returns `work()` and never calls
+`skip`; `main` calls `outer::<fn pick::<fn skip, fn work>>()`. -/
+def pickNested (skip work : String) : Program :=
+  nestedProgram [applyDef "outer" 120, applyDef "pick" 220 [u8Formal "skip"]]
+    (callW (here "outer") (mainAt 403 419) []
+      [[.fnArg (here "pick") 2, .fnArg (here skip) 0, .fnArg (here work) 0]])
+
+/-- `fwdb<fn a, fn b>`, whose body returns `outer::<fn inner::<fn b>>()`;
+`main` calls `fwdb::<fn first, fn second>()`. -/
+def forwardedSecond (first second : String) : Program :=
+  nestedProgram
+    [applyDef "inner" 100, applyDef "outer" 120,
+     returnsCall "fwdb" [u8Formal "a", u8Formal "b"]
+       (callW (here "outer") (mainAt 243 248) [] [[.fnArg (here "inner") 1, .fnArg (here "b") 0]]) 240]
+    (callW (here "fwdb") (mainAt 403 419) [] [[.fnArg (here first) 0], [.fnArg (here second) 0]])
+
+/-- `both`, whose body is `let first = outer::<fn inner::<fn plain>>();
+return outer::<fn inner::<fn boxed>>();`: two instances of `outer` that
+differ only in a nested function actual; `main` calls `both()`. -/
+def bothNested : Program :=
+  nestedProgram
+    [applyDef "inner" 100, applyDef "outer" 120,
+     fnDef "both" rootMain 260 261
+       [letCall "first" (callW (here "outer") (mainAt 263 270) []
+          [[.fnArg (here "inner") 1, .fnArg (here "plain") 0]]) (mainAt 262 271),
+        stmt (.ret [.call (callW (here "outer") (mainAt 273 280) []
+          [[.fnArg (here "inner") 1, .fnArg (here "boxed") 0]])]) (mainAt 272 281)]]
+    (callW (here "both") (mainAt 403 419))
+
+/-- `const n: u64`, a const parameter. -/
+def nU64 : Generic := { name := "n", kind := "const", ty := tyP "u64" }
+
+/-- `inner6<T, const n: u64, fn work>` and `fwd6<T, const n: u64, fn w>`,
+whose body returns `outer::<fn inner6::<T, n, fn w>>()`; `main` calls
+`fwd6::<u8, 3, fn boxed>()`. -/
+def constNested : Program :=
+  nestedProgram
+    [applyDef "inner6" 100 [{ name := "T" }, nU64], applyDef "outer" 120,
+     returnsCall "fwd6" [{ name := "T" }, nU64, u8Formal "w"]
+       (callW (here "outer") (mainAt 303 308) []
+         [[.fnArg (here "inner6") 3, .name (here "T") 0, .const { left := .name "n" }, .fnArg (here "w") 0]]) 300]
+    (callW (here "fwd6") (mainAt 403 419) [] [tyP "u8", cTerm (.num 3), [.fnArg (here "boxed") 0]])
+
+/-- `interface I`'s introduction in a generic list. -/
+def iGroup : Generic := { name := "I", kind := "interface", group := some (here "I") }
+
+/-- `interface I { fn run() -> result: u8 pure; }`. -/
+def runIface : DeclView := ifaceView "I" [{ name := "run", sig := u8FnSig, site := mainAt 52 58 }] (mainAt 50 51)
+
+/-- `outer2<interface I>`, whose body returns `I::run()`. -/
+def outer2Def : DeclView := returnsCall "outer2" [iGroup] (callW (here "I") (mainAt 143 150) (member := some "run")) 140
+
+/-- `binding B : I { run = inner::<fn boxed>; }` and
+`binding C : I { run = outer2::<B>; }`, whose entry names a binding;
+`main` calls `outer2::<C>()`. -/
+def chainedEntries : Program :=
+  let runB : BindEntry := { member := "run", fn := here "inner", targs := [[.fnArg (here "boxed") 0]], site := mainAt 62 80 }
+  let runC : BindEntry := { member := "run", fn := here "outer2", targs := [tyN "B"], site := mainAt 84 98 }
+  nestedProgram
+    [runIface, bindingView "B" "I" [] [runB] (mainAt 60 61), bindingView "C" "I" [] [runC] (mainAt 82 83),
+     applyDef "inner" 100, outer2Def]
+    (callW (here "outer2") (mainAt 403 419) [] [tyN "C"])
+
+/-- `binding B : I { run = boxed; }` and `fwdI<interface I>`, whose body
+returns `outer::<fn outer2::<I>>()`, forwarding its introduction inside a
+function actual; `main` calls `fwdI::<B>()`. -/
+def forwardedGroup : Program :=
+  let run : BindEntry := { member := "run", fn := here "boxed", site := mainAt 62 80 }
+  nestedProgram
+    [runIface, bindingView "B" "I" [] [run] (mainAt 60 61), applyDef "outer" 120, outer2Def,
+     returnsCall "fwdI" [iGroup]
+       (callW (here "outer") (mainAt 343 348) [] [[.fnArg (here "outer2") 1, .name (here "I") 0]]) 340]
+    (callW (here "fwdI") (mainAt 403 419) [] [tyN "B"])
+
+/-- `h<fn work>`, `k<fn work>` and `g<fn work>`, each returning `work()`, and
+`f<fn w>`, whose body returns `h::<fn k::<fn f::<arg>>>()`: `f` names itself
+only inside a nested function actual; `main` calls `f::<fn plain>()`. -/
+def nestedRecursion (arg : TyW) : Program :=
+  nestedProgram
+    [applyDef "h" 200, applyDef "k" 220, applyDef "g" 240,
+     returnsCall "f" [u8Formal "w"]
+       (callW (here "h") (mainAt 263 268) [] [[.fnArg (here "k") 1, .fnArg (here "f") 1] ++ arg]) 260]
+    (callW (here "f") (mainAt 403 419) [] [[.fnArg (here "plain") 0]])
+
+/-- The same with `f` one level up: `h::<fn f::<fn g::<fn w>>>()`. -/
+def directRecursion : Program :=
+  nestedProgram
+    [applyDef "h" 200, applyDef "g" 240,
+     returnsCall "f" [u8Formal "w"]
+       (callW (here "h") (mainAt 263 268) []
+         [[.fnArg (here "f") 1, .fnArg (here "g") 1, .fnArg (here "w") 0]]) 260]
+    (callW (here "f") (mainAt 403 419) [] [[.fnArg (here "plain") 0]])
+
+/-- `main` calls `f::<B>()` with `B.run = plain`. Both `f` and `g` introduce
+`interface I`, whose only parameter is the function for `run`. The body of
+`f` returns `h::<fn k::<fn f::<arg>>>()` and `g` calls `I::run()`. -/
+def nestedGroupRecursion (arg : TyW) : Program :=
+  let run : BindEntry := { member := "run", fn := here "plain", site := mainAt 62 80 }
+  nestedProgram
+    [runIface, bindingView "B" "I" [] [run] (mainAt 60 61), applyDef "h" 200, applyDef "k" 220,
+     returnsCall "g" [iGroup] (callW (here "I") (mainAt 243 248) (member := some "run")) 240,
+     returnsCall "f" [iGroup]
+       (callW (here "h") (mainAt 263 268) [] [[.fnArg (here "k") 1, .fnArg (here "f") 1] ++ arg]) 260]
+    (callW (here "f") (mainAt 403 419) [] [tyN "B"])
+
+/-- The type and const actuals of each instance of `n` in `main`'s closure. -/
+def tysOf (p : Program) (n : String) : List (List TyRef) :=
+  ((closureOfMain p).filter (·.fn == .decl rootMod n)).map (·.tys)
+
+-- Two levels of nesting: `mid`'s own function actual `inner` carries its own,
+-- `boxed`, which `inner`'s instance calls.
+#guard (heapPath "deep" deepNested ["main", "outer", "mid", "inner", "boxed"]).agrees
+-- A nested actual's function actuals keep their positions: `pick` calls its
+-- second, so `boxed` second is reached, and `boxed` first is never called and
+-- is in no closure, so the `no_heap` entry is accepted.
+#guard (heapPath "pick" (pickNested "plain" "boxed") ["main", "outer", "pick", "boxed"]).agrees
+#guard runProbe (pickNested "boxed" "plain") == .accept
+#guard (closureOfMain (pickNested "boxed" "plain")).all (·.fn != .decl rootMod "boxed")
+-- A formal inside a nested actual is the writer's, at its own position:
+-- `fwdb`'s second actual reaches `inner`, its first none.
+#guard (heapPath "second" (forwardedSecond "plain" "boxed") ["main", "fwdb", "outer", "inner", "boxed"]).agrees
+#guard runProbe (forwardedSecond "boxed" "plain") == .accept
+#guard (closureOfMain (forwardedSecond "boxed" "plain")).all (·.fn != .decl rootMod "boxed")
+-- Two instances of `outer` that differ only in a nested actual are two
+-- instances: the one reached second still reaches `boxed`.
+#guard (heapPath "both" bothNested ["main", "both", "outer", "inner", "boxed"]).agrees
+-- A forwarded type and const parameter inside a nested actual take the
+-- writer's actuals, `u8` then 3, in the instance `inner6` is called at.
+#guard (heapPath "const" constNested ["main", "fwd6", "outer", "inner6", "boxed"]).agrees
+#guard tysOf constNested "inner6" == tysOf constNested "fwd6" && (tysOf constNested "fwd6").length == 1
+-- A binding entry whose list names another binding expands it: `C`'s
+-- `outer2::<B>` calls `B`'s `inner::<fn boxed>`.
+#guard (heapPath "chained" chainedEntries ["main", "outer2", "outer2", "inner", "boxed"]).agrees
+-- An interface application forwarded inside a function actual supplies the
+-- writer's function parameters: `fwdI::<B>` reaches `B`'s `boxed`.
+#guard (heapPath "group" forwardedGroup ["main", "fwdI", "outer", "outer2", "boxed"]).agrees
+-- FN-6: `f` reaches `f` through the nested function argument
+-- `fn f::<fn g::<fn w>>`, an edge whose argument `fn g::<fn w>` is neither
+-- `f`'s parameter forwarded nor closed, so `f` would have a new instance at
+-- each depth.
+#guard rejectsBy (nestedRecursion [.fnArg (here "g") 1, .fnArg (here "w") 0]) "FN-6"
+-- The same argument one level up is rejected; forwarding `w` at its position,
+-- or a closed actual, keeps the instances finite and is admitted.
+#guard rejectsBy directRecursion "FN-6"
+#guard runProbe (nestedRecursion [.fnArg (here "w") 0]) == .accept
+#guard runProbe (nestedRecursion [.fnArg (here "plain") 0]) == .accept
+
+-- FN-3 expands I to the caller's function parameter even with no header
+-- binders. On the f → f edge, g::<I> wraps that parameter, I forwards it
+-- at the same position, and g::<B> uses the closed binding (FN-6).
+#guard match runProbe (nestedGroupRecursion (.fnArg (here "g") 1 :: tyN "I")) with
+  | .reject r => r.rule == "FN-6" && r.site == mainAt 263 268 &&
+      r.payload == [(fnOf "f").text, (fnOf "f").text, "fn g"]
+  | _ => false
+#guard runProbe (nestedGroupRecursion (tyN "I")) == .accept
+#guard runProbe (nestedGroupRecursion (.fnArg (here "g") 1 :: tyN "B")) == .accept
+
+-- The keys at depth are `Kernel.L3.encoding`'s.
+#guard keyedOnce deepNested "outer" [fnArgument "mid" [fnArgument "inner" [fnArgument "boxed"]]] &&
+  keyedOnce deepNested "mid" [fnArgument "inner" [fnArgument "boxed"]]
+#guard keyedOnce constNested "inner6" [.int 8 false, .constant (.lit 3), fnArgument "boxed"]
+#guard (closureOfMain bothNested).filter (·.fn == fnOf "outer") ==
+  [Kernel.L3.encoding.pack ⟨fnOf "outer", [fnArgument "inner" [fnArgument "plain"]]⟩,
+   Kernel.L3.encoding.pack ⟨fnOf "outer", [fnArgument "inner" [fnArgument "boxed"]]⟩]
+-- `C`'s instance of `outer2` carries `B`'s entry inside its own.
+#guard (closureOfMain chainedEntries).filter (·.fn == fnOf "outer2") ==
+  [Kernel.L3.encoding.pack ⟨fnOf "outer2", [fnArgument "outer2" [fnArgument "inner" [fnArgument "boxed"]]]⟩,
+   Kernel.L3.encoding.pack ⟨fnOf "outer2", [fnArgument "inner" [fnArgument "boxed"]]⟩]
+
+/-! ## Repeated binding entries (#1281)
+
+Each level adds one distinct instance. FN-6 needs both argument positions
+on its edge. Visiting an entry again at the same call site adds no new
+dependency (design decision `checking-work-never-grows-exponentially`). -/
+
+/-- `A.run = plain`, then `B.run = pair::<A, A>`, `C.run = pair::<B, B>`
+and `D.run = pair::<C, C>`. The order control replaces D's second C by A.
+The body of `pair` calls each parameter once in order. -/
+def sharedEntries (top second : String) : Program :=
+  let binding (name target : String) (args : List TyW) (a : Nat) :=
+    let run : BindEntry := { member := "run", fn := here target, targs := args, site := mainAt (a + 2) (a + 12) }
+    bindingView name "I" [] [run] (mainAt a (a + 1))
+  nestedProgram
+    [runIface, binding "A" "plain" [] 60, binding "B" "pair" [tyN "A", tyN "A"] 80,
+     binding "C" "pair" [tyN "B", tyN "B"] 100, binding "D" "pair" [tyN "C", tyN second] 120,
+     outer2Def,
+     fnDef "pair" rootMain 260 261
+       [letCall "first" (callW (here "left") (mainAt 263 270)) (mainAt 262 271),
+        stmt (.ret [.call (callW (here "right") (mainAt 273 280))]) (mainAt 272 281)]
+       { u8Sig with generics := [u8Formal "left", u8Formal "right"] }]
+    (callW (here "outer2") (mainAt 403 419) [] [tyN top])
+
+/-- Count the edges to `plain` and the arities of the edges to `pair` in
+`main`. Distinct entries naming the same function still need separate edges. -/
+def sharedEdges (top : String) : Nat × List Nat :=
+  let p := sharedEntries top "C"
+  match definitionOf p (fnOf "main") with
+  | none => (0, [])
+  | some (m, f, d) =>
+    let es := Kernel.edgesOf (Kernel.NameScope.of fixtureParams l3Fixture p m f d) d
+    ((es.filter (·.dst == fnOf "plain")).length, (es.filter (·.dst == fnOf "pair")).map (·.args.length))
+
+#eval show IO Unit from do
+  let counts := ["A", "B", "C", "D"].map sharedEdges
+  unless counts == [(1, []), (1, [2]), (1, [2, 2]), (1, [2, 2, 2])] do
+    throw (IO.userError s!"FN-6 edges for A through D (plain count, pair arities): {repr counts}")
+
+/-- Inspect D's two calls before the execution closure removes duplicates
+(FN-2, MOD-17). -/
+def pairTargets (second : String) : List DeclRef :=
+  let p := sharedEntries "D" second
+  match (closureOfMain p).find? (·.fn == fnOf "pair") with
+  | none => []
+  | some i => (callsOf fixtureParams (p.typed fixtureParams l3Fixture) i).filterMap fun
+    | .inst j _ => some j.fn
+    | _ => none
+
+#guard runProbe (sharedEntries "D" "C") == .accept
+#guard pairTargets "C" == [fnOf "pair", fnOf "pair"]
+#guard pairTargets "A" == [fnOf "pair", fnOf "plain"]
+
+/-- Two members of one binding both select `inner` with different arguments.
+Only the second is called. Reusing the first member for the second would
+omit the heap call (FN-3, MOD-17). -/
+def distinctMembers : Program :=
+  let member (name : String) (a : Nat) : MemberView := { name, sig := u8FnSig, site := mainAt a (a + 4) }
+  let entry (member leaf : String) (a : Nat) : BindEntry :=
+    { member, fn := here "inner", targs := [[.fnArg (here leaf) 0]], site := mainAt a (a + 7) }
+  nestedProgram
+    [ifaceView "I" [member "left" 52, member "right" 57] (mainAt 50 51),
+     bindingView "B" "I" [] [entry "left" "plain" 64, entry "right" "boxed" 72] (mainAt 62 63),
+     applyDef "inner" 100, applyDef "pick" 220 [u8Formal "skip"]]
+    (callW (here "pick") (mainAt 403 419) [] [tyN "B"])
+
+#guard (heapPath "members" distinctMembers ["main", "pick", "inner", "boxed"]).agrees
+
+/-- Count completed expansions, projected members and substituted actuals
+for the same call. Each construction pushes its result onto its memo, so
+recomputing a child and removing duplicate edges later would still fail. -/
+def sharedWork (top : String) : Nat × Nat × Nat :=
+  let p := sharedEntries top "C"
+  match definitionOf p (fnOf "main") with
+  | none => (0, 0, 0)
+  | some (m, f, d) =>
+    let sc := Kernel.NameScope.of fixtureParams l3Fixture p m f d
+    let (result, bindings) := (Kernel.resolveFns sc (some 0) (mainAt 403 419) [tyN top]).run []
+    let (args, members) := (Kernel.fnArgsOf 0 (result.getD [])).run []
+    let caller : Inst := { fn := fnOf "main" }
+    let (_, actuals) := (fnActualsWith caller (ShareCommon.shareCommon' args)).run []
+    ((bindings.filter (·.2.isSome)).length, members.length, actuals.length)
+
+#guard ["A", "B", "C", "D"].map sharedWork == [(1, 1, 1), (2, 2, 2), (3, 3, 3), (4, 4, 4)]
 
 end Kernel.Modules.Fixtures.Chapter6Testing

@@ -82,6 +82,28 @@ private theorem graphUnitEq {p q : Program} {r : DirId} (hm : p.main = .graph r)
 
 variable (p : Program) (es : List EntryDecl)
 
+/-- Clearing the root entries cannot introduce a graph error. In a
+bundle there is no entry list to clear. -/
+theorem clearedUnit {u : Modules.BoundUnit} (ok : boundUnit p = .ok u) :
+    boundUnit (withEntries p []) = boundUnit p := by
+  cases hm : p.main with
+  | bundle rs => rw [bundle p [] hm]
+  | graph r =>
+    have hp : L3.GraphForms p := by
+      simp only [L3.GraphForms, hm]
+      simp only [boundUnit, hm] at ok
+      obtain ⟨w, hw, _⟩ := bindOk ok
+      exact ⟨w, hw⟩
+    apply graphUnitEq hm (sameData p [])
+    intro d
+    by_cases hd : d = r
+    · subst d
+      rw [rootClear p hm hp]
+      unfold entryFailure
+      rw [clearedRoot p hm]
+      rfl
+    · simp only [entryFailure, otherGraph p [] hm hd]
+
 private theorem unitEq {r : DirId} (hm : p.main = .graph r)
     (hp : L3.GraphForms p) (hq : L3.GraphForms (withEntries p es)) :
     boundUnit (withEntries p es) = boundUnit p := by
@@ -96,7 +118,7 @@ private theorem typedUnitEq (pr : Modules.Params) (l3 : L3Params) {r : DirId}
     (hm : p.main = .graph r) : boundUnit (p.typed pr l3) = boundUnit p := by
   exact graphUnitEq hm ⟨rfl, rfl, rfl, fun _ => rfl, rfl⟩ (fun _ => rfl)
 
-private theorem inventoryEq (pr : Modules.Params) (l3 : L3Params)
+theorem programInventoryEq (pr : Modules.Params) (l3 : L3Params)
     (hu : (withEntries p es).unitModules = p.unitModules) :
     Inventory.ofProgram pr l3 (withEntries p es) = Inventory.ofProgram pr l3 p := by
   simp only [Inventory.ofProgram, Program.nominals, hu, (sameData p es).recordsOfEq,
@@ -132,7 +154,7 @@ theorem typedViewsEntryFree : TypedViewsEntryFree := by
     have hu := unitEq p es hm hp hq
     have modules : (Modules.withEntries p es).unitModules = p.unitModules := by
       simp only [Modules.Program.unitModules, hu]
-    have hi := inventoryEq p es pr l3 modules
+    have hi := programInventoryEq p es pr l3 modules
     refine ⟨hi.symm, typedEq p es pr l3 modules hi, ?_⟩
     rw [typedUnitEq p pr l3 hm, typedUnitEq _ pr l3 ((mainEq p es).trans hm), hu]
 

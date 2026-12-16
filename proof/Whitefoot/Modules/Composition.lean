@@ -188,19 +188,51 @@ def ReadsOnly (scope : Program → ModId → List ModId) (j : ModuleJudgment) : 
 
 /-! ## Instances and the execution closure -/
 
-/-- A function-kind actual: a function and its type arguments. -/
-structure FnRef where
-  fn : DeclRef
-  tys : List TyRef
-  deriving Repr, BEq, DecidableEq
-
 /-- A concrete instance of a function: the function, its type actuals and
-its function-kind actuals. -/
+its function-kind actuals, each itself a concrete instance with its own
+actuals [FN-2]. -/
 structure Inst where
   fn : DeclRef
   tys : List TyRef := []
-  fns : List FnRef := []
-  deriving Repr, BEq, DecidableEq
+  fns : List Inst := []
+  deriving Repr
+
+mutual
+/-- Equality of instances, field by field: Lean's `DecidableEq` deriving does
+not cover a nested inductive (`Ty.beq`). -/
+def Inst.decEq : (a b : Inst) → Decidable (a = b)
+  | ⟨f, t, g⟩, ⟨f', t', g'⟩ =>
+    if hf : f = f' then
+      if ht : t = t' then
+        match Inst.decEqList g g' with
+        | isTrue hg => isTrue (by subst hf; subst ht; subst hg; rfl)
+        | isFalse hg => isFalse (fun e => hg (Inst.mk.inj e).2.2)
+      else isFalse (fun e => ht (Inst.mk.inj e).2.1)
+    else isFalse (fun e => hf (Inst.mk.inj e).1)
+
+def Inst.decEqList : (a b : List Inst) → Decidable (a = b)
+  | [], [] => isTrue rfl
+  | [], _ :: _ => isFalse (fun e => nomatch e)
+  | _ :: _, [] => isFalse (fun e => nomatch e)
+  | a :: as, b :: bs =>
+    match withPtrEqDecEq a b (fun _ => Inst.decEq a b) with
+    | isFalse h1 => isFalse (fun e => h1 (List.cons.inj e).1)
+    | isTrue h1 =>
+      match Inst.decEqList as bs with
+      | isTrue h2 => isTrue (by rw [h1, h2])
+      | isFalse h2 => isFalse (fun e => h2 (List.cons.inj e).2)
+end
+
+/-- The walk can compare instances built at different calls. Share equal
+subtrees across the two keys before comparing their children, and stop at
+the first difference. Lean's sharing primitive is logically the identity
+and `withPtrEqDecEq` retains the structural decision in full. -/
+instance : DecidableEq Inst := fun a b =>
+  withPtrEqDecEq a b fun _ =>
+    if a.fn != b.fn || a.fns.isEmpty || b.fns.isEmpty then Inst.decEq a b
+    else
+      let pair := ShareCommon.shareCommon' (a, b)
+      Inst.decEq pair.1 pair.2
 
 /-- A type with the instance's type actuals put for its type parameters. -/
 def substTy (actuals : List TyRef) (t : TyRef) : TyRef :=
@@ -231,28 +263,50 @@ inductive CallStep where
   | inst (i : Inst) (site : Site)
   | op (kind : OpKind) (declared : TyRef) (site : Site)
 
-/-- A function-kind argument of a call, in an instance's body. -/
-def fnActual (pr : Params) (p : Program) (m : ModId) (f : FileId) (i : Inst) : FnArg → Option FnRef
-  | .path q tys => (resolveFn pr p m f q).map fun r => ⟨r, tys.map (substTy i.tys)⟩
-  | .formal k => i.fns[k]?
-  | .ref r tys => some ⟨r, tys.map (substTy i.tys)⟩
+/-- A memo belongs to one call in one caller instance. Thus the complete
+resolved argument determines its substitution. -/
+abbrev ActualMemo := List (FnArg × Inst)
+
+mutual
+/-- A function-kind argument of a call, in an instance's body, as the
+concrete instance it names: a function with the instance's actuals
+substituted into its type arguments and its own function-kind arguments, at
+every depth; or the function-kind actual the instance names for a formal. -/
+def fnActual (i : Inst) : FnArg → StateM ActualMemo (Option Inst)
+  | .formal k => pure i.fns[k]?
+  | .ref r tys fns => do return some ⟨r, tys.map (substTy i.tys), (← fnActualsWith i fns)⟩
+
+def fnActualsWith (i : Inst) : List FnArg → StateM ActualMemo (List Inst)
+  | [] => pure []
+  | a :: as => do
+    if let some j := (← get).lookup a then return j :: (← fnActualsWith i as)
+    let some j ← fnActual i a | return ← fnActualsWith i as
+    modify fun memo => (a, j) :: memo
+    return j :: (← fnActualsWith i as)
+end
+
+/-- Preserve all argument slots. Equal subtrees share their computation,
+including when two bindings have separately written the same actual. -/
+def fnActuals (i : Inst) (args : List FnArg) : List Inst :=
+  (fnActualsWith i (ShareCommon.shareCommon' args)).run' []
 
 -- spec MOD-17 2665853b0618d6fb
 /-- What an instance's checked body calls, in every branch: each call of a
 function as the concrete instance the call selects [FN-2], its type
-arguments with the instance's actuals substituted; each call of a
-function-kind formal as the function-kind actual the instance names; and
-each operation. An erased proof annotation writes no call. -/
+arguments with the instance's actuals substituted and its function-kind
+arguments as the instances they name; each call of a function-kind formal as
+the function-kind actual the instance names, with its own actuals; and each
+operation. An erased proof annotation writes no call. -/
 def callsOf (pr : Params) (p : Program) (i : Inst) : List CallStep :=
   match definitionOf p i.fn with
   | none => []
   | some (n, f, d) =>
     d.calls.filterMap fun c =>
       match c.callee with
-      | .formal k => (i.fns[k]?).map fun a => .inst ⟨a.fn, a.tys, []⟩ c.site
+      | .formal k => (i.fns[k]?).map fun a => .inst a c.site
       | .func q tys fns =>
         (resolveFn pr p n f q).map fun r =>
-          .inst ⟨r, tys.map (substTy i.tys), fns.filterMap (fnActual pr p n f i)⟩ c.site
+          .inst ⟨r, tys.map (substTy i.tys), fnActuals i fns⟩ c.site
       | .op k t => some (.op k t c.site)
 
 /-- The concrete types of an instance's parameters, results and the values

@@ -418,4 +418,183 @@ def memberWithin (c : Script) : Option Bool := do
 #guard memberWithin (runOf passSame) == some true
 #guard memberWithin (runOf passSwapped) == some false
 
+/-! ## ERR-3, EXEC-2, EXEC-6: a failure crossing a scope exit
+
+The caller starts a second strand before calling the forwarding function.
+That function receives an error from a call, leaves an inner scope, then
+forwards the error while releasing the last handle of a shared object.
+The second strand writes a binding of the forwarding activation directly.
+This is machine code testing the need for a separation premise, outside
+the accesses a source start is allowed by WAIT-3. -/
+
+namespace Forwarding
+
+def errorValue (n : Int) : Held := .owned (.agg false 1 (.full (u8 n) .nil))
+
+def script (target : String) : Script := ⟨[
+  [ fun _ => .finish (.start (3, 0) [] none (0, 1)),
+    fun a => .finish (.call (1, 0) [("old", .owned .unit)] [v a "answer"] (0, 2)),
+    fun _ => .finish (.join (0, 3)),
+    fun _ => .finish (.ret [statusOwned 0]) ],
+  [ fun a => .finish (.create .shared Owned.handles .unit (v a "h") (1, 1)),
+    fun a => .finish (.call (2, 0) [] [v a "operand"] (1, 2)),
+    fun a => .finish (.scopeExit [] [(v a "old", Owned.handles)] (1, 3)),
+    fun a => .consume (v a "operand") (propagateCont (forwardOutcome 0 1)
+      (fun x => .write (v a "x") (.owned x) (.finish (.goto (1, 5))))
+      (fun h => .write (v a "%ret") h
+        (.finish (.scopeExit [] [(v a "h", Owned.handles)] (1, 4))))),
+    fun a => .consume (v a "%ret") retOne,
+    fun _ => .outside "success" ],
+  [ fun _ => retOne (errorValue 7) ],
+  [ fun _ => .write (v ([], 1) target) (errorValue 9) (.finish (.goto (3, 1))),
+    fun _ => .write (v ([], 1) target) (errorValue 9) (.finish (.goto (3, 2))),
+    fun _ => .finish (.ret []) ]]⟩
+
+def follow (target : String) (schedule : List StrandId) : Option (Machine Pt) :=
+  let c := script target
+  schedule.foldlM (fun m s => stepAt c {} m (.strand s)) (Machine.start c)
+
+def rootSteps (n : Nat) : List StrandId := List.replicate n []
+
+-- Start, call, create, call, return, inner exit. The forwarding point
+-- is already current when the inner exit still owes its release.
+def atPoint := rootSteps 6
+
+def pointAndOperand (schedule : List StrandId) : Option (Pt × Bool × Option Held) := do
+  let m ← follow "operand" schedule
+  let st ← m.strand? []
+  let f ← st.frames.head?
+  pure (f.point, st.pending.isEmpty, m.store.get? (v f.act "operand"))
+
+#guard pointAndOperand atPoint == some ((1, 3), false, some (errorValue 7))
+#guard pointAndOperand (atPoint ++ [[]]) == some ((1, 3), true, some (errorValue 7))
+#guard pointAndOperand (atPoint ++ [[0], []]) == some ((1, 3), true, some (errorValue 9))
+
+def forwarded := atPoint ++ rootSteps 2
+
+def lastHandleCleanup : Option Bool := do
+  let m ← follow "%ret" (forwarded ++ [[]])
+  let st ← m.strand? []
+  let [.endOfLife o none] := st.pending | none
+  let n ← stepAt (script "%ret") {} m (.strand [])
+  let next ← n.strand? []
+  let [.release p _] := next.pending | none
+  pure (o == ([], 0) && p == ⟨ObjKind.shared.root o, []⟩)
+
+-- Handle release, end of life, state release, return at the sink.
+def delivered (target : String) (schedule : List StrandId) : Option Held := do
+  let m ← follow target (schedule ++ rootSteps 4)
+  m.store.get? (v ([], 0) "answer")
+
+#guard delivered "%ret" forwarded == some (errorValue 7)
+
+-- The operand comes from the store when the row executes. An end of
+-- life queues a further release. A write after forwarding changes what
+-- the sink returns even though no release names the result binding.
+#guard delivered "operand" (atPoint ++ [[0], [], []]) == some (errorValue 9)
+#guard lastHandleCleanup == some true
+#guard delivered "%ret" (forwarded ++ [[0]]) == some (errorValue 9)
+
+-- Without cleanup the dispatch can return to the caller in the same step.
+def direct : Script := ⟨[
+  [ fun a => .finish (.call (1, 0) [] [v a "answer"] (0, 1)),
+    fun _ => .finish (.ret [statusOwned 0]) ],
+  [ fun _ => propagateCont (forwardOutcome 0 1) (fun _ => .outside "success") retOne (errorValue 7) ]
+]⟩
+
+example : Passes (P := Pt) (fun k => k (errorValue 7)) {} {} (errorValue 7) :=
+  ⟨{}, [], fun _ => rfl⟩
+
+-- Check the consuming handoff for any store with the operand present.
+-- The guard above fixes that value to error 9 in the changed execution.
+example (store : Store) (h : Held) (p : Place)
+    (read : store.get? p = some h) (allowed : (Access.mk .consume p false false).defined store [] = true)
+    (after : Store) (taken : store.put p none = some after) :
+    Passes (P := Pt) (fun k => .consume p k) {} store h := by
+  refine ⟨after, [.access { kind := .consume, place := p } none], fun k => ?_⟩
+  simp [execRow, StrandReach.writeHolding, Place.redirectBy, allowed, read, taken]
+
+#guard ((afterRun direct).bind fun m => m.store.get? (v ([], 0) "answer")) == some (errorValue 7)
+
+abbrev c := script "%ret"
+abbrev root : StepSource := .strand []
+abbrev other : StepSource := .strand [0]
+abbrev saved := v ([], 1) "%ret"
+
+-- Decide the two interval conditions while running the script. The
+-- equivalence lets the kernel check the split once for every schedule.
+private theorem onCons {m n last : Machine Pt} {src : StepSource} {ss : List StepSource}
+    {p : Machine Pt → StepSource → Machine Pt → Prop}
+    (h : stepAt c {} m src = some n) (path : Confluence.Path (stepAt c {}) n ss last) :
+    OnReturnPath c {} m (src :: ss) last p ↔ p m src n ∧ OnReturnPath c {} n ss last p := by
+  constructor
+  · intro all
+    refine ⟨all [] src ss m n rfl (.nil _) h path, ?_⟩
+    intro pre a post u u' eq hp hs ht
+    exact all (src :: pre) a post u u' (by simp [eq]) (.cons _ _ _ _ _ h hp) hs ht
+  · rintro ⟨head, tail⟩ pre a post u u' eq hp hs ht
+    cases pre with
+    | nil =>
+      cases hp
+      cases eq
+      rw [h] at hs
+      cases hs
+      exact head
+    | cons x xs =>
+      obtain ⟨rfl, rfl⟩ := List.cons.inj eq
+      obtain ⟨z, hz, rest⟩ := hp.uncons
+      rw [h] at hz
+      cases hz
+      exact tail xs a post u u' rfl rest hs ht
+
+private theorem eachNil (m : Machine Pt) (p : Machine Pt → StepSource → Machine Pt → Prop) :
+    OnReturnPath c {} m [] m p := by
+  intro pre a post _ _ eq
+  cases pre <;> cases eq
+
+private structure Checked (m : Machine Pt) (ss : List StepSource) where
+  last : Machine Pt
+  path : Confluence.Path (stepAt c {}) m ss last
+  beforeRow : Decidable (OnReturnPath c {} m ss last (BeforeReturnRow []))
+  untouched : Decidable (ResultUntouched c {} m ss last saved)
+
+private def check (m : Machine Pt) : (ss : List StepSource) → Option (Checked m ss)
+  | [] => some ⟨m, .nil _, isTrue (eachNil m _), isTrue (eachNil m _)⟩
+  | a :: ss => do
+    match h : stepAt c {} m a with
+    | none => none
+    | some n =>
+      let rest ← check n ss
+      letI := rest.beforeRow
+      letI : Decidable (OnReturnPath c {} n ss rest.last (LeavesResultAlone saved)) := rest.untouched
+      letI : Decidable (BeforeReturnRow [] m a n) := by unfold BeforeReturnRow; infer_instance
+      letI : Decidable (LeavesResultAlone saved m a n) := by
+        simp only [LeavesResultAlone, saved, v, Place.binding]
+        infer_instance
+      pure ⟨rest.last, .cons _ _ _ _ _ h rest.path,
+        decidable_of_iff _ (onCons (p := BeforeReturnRow []) h rest.path).symm,
+        decidable_of_iff _ (onCons (p := LeavesResultAlone saved) h rest.path).symm⟩
+
+private def interval (ss : List StepSource) : Option (Bool × Bool) := do
+  let start ← follow "%ret" forwarded
+  let result ← check start ss
+  pure (@decide _ result.beforeRow, @decide _ result.untouched)
+
+#guard interval [] == some (true, true)
+#guard interval [root, root, root] == some (true, true)
+-- Including the sink consumes the result and crosses the row boundary.
+#guard interval [root, root, root, root] == some (false, false)
+#guard interval [other, root, root, root] == some (true, false)
+
+-- The second write puts back the same error but still accesses the place.
+private def equalWrite : Option Bool := do
+  let m ← follow "%ret" (forwarded ++ [[0]])
+  let result ← check m [other]
+  pure (m.store.get? saved == some (errorValue 9) &&
+    result.last.store.get? saved == m.store.get? saved && !(@decide _ result.untouched))
+
+#guard equalWrite == some true
+
+end Forwarding
+
 end CallTesting

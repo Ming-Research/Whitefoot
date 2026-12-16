@@ -21,6 +21,7 @@ import Fixtures.FirstCaseProgress
 import Fixtures.FirstCaseSafety
 import Fixtures.FirstCaseDivision
 import Fixtures.OverlapCase
+import Fixtures.OverlapArguments
 import Fixtures.OverlapStall
 import Fixtures.WaitingChild
 import Fixtures.RaceByEvents
@@ -56,8 +57,11 @@ import Fixtures.Modules
 import Fixtures.ModuleLocality
 import Fixtures.ClosureCounterexamples
 import Fixtures.Chapter6
+import Fixtures.ConstSources
 import Fixtures.Chapter6Testing
+import Fixtures.VerdictInputs
 import Fixtures.TypeInterface
+import Fixtures.EntryChecks
 import Fixtures.Probes
 import Fixtures.FloatVectors
 import Fixtures.IntVectors
@@ -71,6 +75,14 @@ import Fixtures.LoweringWalks
 import Fixtures.OwnershipStrands
 import Fixtures.OwnershipAtomic
 import Fixtures.OwnershipAtomicTesting
+import Fixtures.OwnershipAtomicRealizesWalk
+import Fixtures.OwnershipAtomicRealizesWalk1
+import Fixtures.OwnershipAtomicRealizesWalk2
+import Fixtures.OwnershipAtomicRealizesWalk3
+import Fixtures.OwnershipAtomicRealizesWalk4
+import Fixtures.OwnershipAtomicRealizesWalk5
+import Fixtures.OwnershipAtomicRealizesWalk6
+import Fixtures.OwnershipAtomicRealizes
 import Fixtures.NodeSteps
 import Fixtures.RelationSubstitution
 import Fixtures.ConcurrencyPremises
@@ -82,6 +94,7 @@ import Fixtures.MemberSteps
 import Fixtures.MemberOrigins
 import Fixtures.MemberTransfer
 import Fixtures.InvariantCounterexamples
+import Fixtures.StateCounterexamples
 import Fixtures.OpJudgmentCases
 import Fixtures.OpCounterexamples
 import Fixtures.SegmentCounterexamples

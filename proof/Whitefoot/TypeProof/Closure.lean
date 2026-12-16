@@ -97,7 +97,7 @@ theorem check_accept_walks_end (visit : NominalVisits) (pr : Params) (fuel : Nat
     (ha : Modules.check pr fuel sel (chapter6Judgments pr l3) (entryChecks visit pr l3 p)
       supplied (p.typed pr l3) = .accept) :
     ∀ e ∈ Modules.namedEntries (p.typed pr l3),
-      (∃ u, ModulesPass pr l3 sel p u) ∧
+      (∃ u, RawModulesPass pr l3 sel p u) ∧
       Modules.entryWalksEnd pr fuel (entryChecks visit pr l3 p) (p.typed pr l3) e = true := by
   intro e he
   simp only [Modules.check] at ha
@@ -306,8 +306,7 @@ private theorem all_end (roots : RootWalksDecide) (passed : ModulesPass pr l3 se
 end L3
 
 /-- The same schedule witnesses existence, coverage and MOD-9.
-Only the existence proof needs FN-6's finite sets and the selection
-of the written call targets. -/
+Only the existence proof needs FN-6's finite sets. -/
 theorem acceptedClosureEnds_of_parts (closure : ClosureWalkExact) (heap : HeapWalkDecides)
     (roots : RootWalksDecide) (checks : EntryChecksExact) (independent : AllEntryChecksIndependent)
     (sources : TypedViewSources) (instances : InstancesFinite) : AcceptedClosureEnds := by
@@ -323,8 +322,8 @@ theorem acceptedClosureEnds_of_parts (closure : ClosureWalkExact) (heap : HeapWa
   have walks := fun r hr => closure pr l3 p r hr ⟨enc, faithful, view⟩
   have exactVisits := visits pr l3 sel p u passed
   constructor
-  · intro rows targets
-    have finite := (instances pr l3 p formed fn6 ⟨u, passed.2.1⟩ targets).1
+  · intro rows
+    have finite := (instances pr l3 p formed fn6 ⟨u, passed.raw.bound⟩).1
     refine L3.all_end roots passed rows finite enc faithful view selected ?_ exactVisits
     intro r hr
     obtain ⟨n, hn⟩ := (walks r hr).2.1 (finite.2 r hr).1

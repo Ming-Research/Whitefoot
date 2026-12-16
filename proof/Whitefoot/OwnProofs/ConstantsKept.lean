@@ -469,7 +469,7 @@ constant. -/
 theorem constantsWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
     StepWalk c env s (Kept (P := P)) where
   pending := by
-    intro a n x st p es h hs ok _ hp _ _
+    intro a n x st p es h hs ok _ hp _ _ _
     have mem : x ∈ a.strands := List.mem_of_find?_eq_some hs
     have owed := h.before x mem
     rw [hp] at owed
@@ -513,7 +513,7 @@ theorem constantsWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
     · refine PendingApart.of_strands ?_ h.now
       simp only [Machine.noteClaims_strands, Machine.emit_strands]
   set := by
-    intro a m x st h _ _ owes _ admitted _
+    intro a m x st h _ _ owes _ admitted _ _
     refine h.install ?_
     intro e he
     cases e with
@@ -526,7 +526,7 @@ theorem constantsWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
   ended := fun h => ⟨h.consts, h.before, h.now⟩
   drop := fun h => h.keeps (Keeps.store (Store.dropActivation_consts _ _))
   write := fun h ok => h.keeps (lifecycleWrite_keeps ok)
-  counts := fun h _ _ _ => h.keeps (Keeps.setCounts _ _ _)
+  counts := fun h _ _ _ _ => h.keeps (Keeps.setCounts _ _ _)
   call := fun h _ _ => h.keeps (((bindArgs_keeps _ _ _).trans (Keeps.emit _ _ _)).trans (Keeps.setCounts _ _ _))
   start := by
     intro a m y o entry args dest h _ _
@@ -536,15 +536,15 @@ theorem constantsWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
       exact PendingApart.append h.now rfl rfl
   launch := fun h _ _ => Kept.launch _ _ _ h
   inOrder := fun h _ _ => Kept.inOrder _ _ _ h
-  create := fun h ok => h.keeps (create_keeps ok)
+  create := fun h _ ok _ => (h.keeps (create_keeps ok)).keeps (Keeps.setCounts _ _ _)
   share := fun h ok => h.keeps (share_keeps ok)
   close := by
-    intro a m n y hs hd d pend x st h ok _ _ hp _ _
+    intro a m n y hs hd d pend x st h ok _ _ hp _ _ _
     have k := close_keeps ok
     exact (h.keeps k.1).install (by rw [hp]; exact k.2)
   begin := fun h ok => h.keeps (begin_keeps ok)
   complete := by
-    intro a m n y os pend x st h ok _ _ hp _ _
+    intro a m n y os pend x st h ok _ _ hp _ _ _
     have k := complete_keeps ok
     exact (h.keeps k.1).install (by rw [hp]; exact k.2)
   reduce := fun h ok => h.keeps (reduceCells_keeps ok)
@@ -557,7 +557,7 @@ whose call it concerns in another mode, with the steps it owes. -/
 theorem constantsHost (s : StrandId) : HostWalk s (Kept (P := P)) where
   mark := fun h => ⟨h.consts, h.before, h.now⟩
   produced := by
-    intro a m x md _ h hs
+    intro a m x md _ h hs _ _
     exact h.install (fun e he => h.before x (List.mem_of_find?_eq_some hs) e he)
   hostEnded := fun h => ⟨h.consts, h.before, h.now⟩
 

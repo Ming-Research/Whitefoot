@@ -224,7 +224,8 @@ def rowSourcesB (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
         | .share o _ _ => seen.contains o
         | .atomicBegin o _ _ => seen.contains o && m.liveRoot o (.state o)
         | _ => true) &&
-    (RowEvent.places evs ++ ctl.places ++ ctl.passes.flatMap Held.places).all
+    (RowEvent.places evs ++ ctl.places ++
+      ctl.passes.flatMap (Held.sources m.store (ctl.argumentReads m f evs))).all
       (localB [m.store] f.act st.reach.redirect)
 
 /-- Locations selected by a successful row or host delivery of this strand. -/

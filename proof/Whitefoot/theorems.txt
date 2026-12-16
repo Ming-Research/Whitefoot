@@ -14,11 +14,11 @@
 StopsPartition L1 proved stopsPartition
 HappensBeforeStrict L1 proved happensBeforeStrict
 InputsDetermineContexts L1 open
-CreationFresh L1 open
-EndOfLifeOnce L1 open
+CreationFresh L1 proved creationFresh
+EndOfLifeOnce L1 proved endOfLifeOnce
 EndedTakesNoStep L1 proved endedTakesNoStep
 AllocationTotal L1 proved allocationTotal
-ReachableWellFormed L1 open
+ReachableWellFormed L1 proved reachableWellFormed
 SameRespectsSteps L1 open
 EventsStayWithTheirStrand L1 open
 StepsAppendToTheTrace L1 proved stepsAppendToTheTrace
@@ -89,6 +89,7 @@ TailTransferAsCall L6 open
 WaitingOnlyUnderWaiting L6 open
 MatchSelectsExactlyOne L6 open
 PropagateForwards L6 proved propagateForwards
+ForwardedFailureReturned L6 open
 HostHistoryWellFormed L6 open
 EndKeepsProducedEffects L6 open
 HostCallWithinRow L6 open
@@ -103,7 +104,17 @@ RangeDecided L7 proved rangeDecided
 FormalBindingRefines L7 proved formalBindingRefines
 OwedInstancesHold L7 proved owedInstancesHold
 RoutedOwedOnlyOnVariant L7 proved routedOwedOnlyOnVariant
+
+# #510 StateProof/Basics.lean
 ContradictoryHasNoArrival L8 proved contradictoryHasNoArrival
+Call6RejectsContradictoryRoute L8 proved call6RejectsContradictoryRoute
+
+# #896 StateProof/Extend.lean
+TransfersExtend L8 open
+
+# #893 StateProof/Compose.lean: each statement the pieces #894, #895 and #897
+# to #904 prove under another piece's statement, proved once the
+# implications compose (research/investigations/spec-redesign/LEAN-L8.md)
 UninhabitedBodyDerivesAll L8 open
 WriteKeepsCovered L8 open
 EntryCovered L8 open
@@ -115,7 +126,11 @@ HeaderCoversEveryIteration L8 open
 CallContinuationCovered L8 open
 ExitDerivedGivesReturn L8 open
 StepStaysCovered L8 open
-Call6RejectsContradictoryRoute L8 open
+ReadMapMeans L8 open
+ValuesForCovered L8 open
+ValueActsCovered L8 open
+EdgeActsCovered L8 open
+
 StepRelHoldsWhereWritten L10 proved stepRelHoldsWhereWritten
 StepsHoldInEnteringState L10 proved stepsHoldInEnteringState
 FoldKeepsMeaning L10 proved foldKeepsMeaning
@@ -157,7 +172,9 @@ LayoutCycleDecides L3 open
 LayoutAcyclicWellFormed L3 open
 BoundGrantsCapability L3 open
 InstantiationPreservesWellFormed L3 open
-# Joined by part 13f from the parts of #1061 below
+AllCallTargetsSelected L3 proved allCallTargetsSelected
+# Part 13f (#1273) TypeProof/InstanceFiniteness.lean proves instancesFinite_of
+# from LookupExtendsResolve, Modules.AcceptedGraphAcyclic and WrittenEdges.
 InstancesFinite L3 open
 # Composed by acceptedClosureEnds_of_parts from the entry walks and the L3 sources below.
 AcceptedClosureEnds L3 open
@@ -171,12 +188,14 @@ HeapProjection L3 open
 SummaryFixedPoint L3 open
 InterfaceConstantsTyped L3 open
 ConstReadback L3 proved constReadback
-ConstArgumentSources L3 open
+ConstArgumentSources L3 proved constArgumentSources
+# #1379 supplies the declaration facts for #1342 from accepted modules.
+ConstApplicationSources L3 open
 InventorySources L3 open
 TypedViewSources L3 open
 WrittenEdges L3 open
-# Part 13f joins GeneratedFinite (13c) and PartTypesFromFields (13e)
-# for all Applied types (#1273).
+# Part 13f (#1273) proves partTypesFinite_of for all Applied types from
+# the premises of instancesFinite_of plus ExpandedArguments and LookupByRoleOnly.
 PartTypesFinite L3 open
 # Part 14.3 (#1264) TypeProof/PartsWalk.lean proves heapWalkDecides_of
 # from HeapProjection, PartTypesFinite, ModuleVerdictSources and SuccessfulRootsHold.
@@ -201,7 +220,16 @@ BinderTypeFunctional L3 proved binderTypeFunctional
 # #1268 TypeProof/EntryViews.lean, piece 11's part 3
 TypedViewsEntryFree L3 proved typedViewsEntryFree
 
-# #1269, piece 11's part 4: what the module verdicts give
+# #1269, piece 11's part 4a, TypeProof/ModuleVerdicts.lean.
+# moduleVerdictSources_of_parts combines InventorySources with 4b, 4c and 4d.
+# #1327, piece 11's part 4b.
+ModuleReportSources L3 proved moduleReportSources
+# #1328 TypeProof/ModuleResolution.lean proves moduleResolutionSources_of_inventory
+# from InventoryConditionsGiveOnce.
+ModuleResolutionSources L3 open
+# #1329 TypeProof/ModuleFields.lean proves moduleFieldSources_of
+# from ExpandedArguments and LookupByRoleOnly.
+ModuleFieldSources L3 open
 ModuleVerdictSources L3 open
 
 # #1270, piece 11's part 5: ScopeTypes
@@ -213,13 +241,37 @@ ViewSources L3 open
 # #1272, piece 11's part 7: SuccessfulRoots
 SuccessfulRootsHold L3 open
 
+# #1263 TypeProof/ClosureWalk.lean, piece 14's part 2
+ClosureWalkExact L3 proved closureWalkExact
+
 # #1062 TypeProof/Closure.lean
-ClosureWalkExact L3 open
 # Part 14.3 (#1264) TypeProof/PartsWalk.lean proves rootWalksDecide_of
 # from HeapProjection, PartTypesFinite, ModuleVerdictSources and ScopeTypeSources.
 RootWalksDecide L3 open
+# Part 14.4 (#1265), TypeProof/InstanceChecks.lean. entryChecksExact_of_parts
+# joins parts 2 to 9 with ViewSources. successfulEntryConsts uses the
+# local literal propagation steps at a successful entry.
+# Part 2 (#1342), TypeProof/EntryConsts.lean proves entryConstChecksAt
+# for one program's declaration facts and written evaluation, including
+# pending signatures. Part 9 (#1341) applies entryConstChecks_of with
+# ConstApplicationSources (#1379), ModuleVerdictSources,
+# InventoryConditionsGiveOnce and written evaluation.
+EntryConstChecks L3 open
+EntryFunctionChecks L3 open
+FullArgumentsRead L3 proved fullArgumentsRead
+EntryRequestsEnumerated L3 proved entryRequestsEnumerated
+# #1346 TypeProof/EntryRows.lean proves entryRowsRecovered_of_viewSources
+# with ViewSources as a premise.
+EntryRowsRecovered L3 open
+# Part 14.4.7 (#1347), TypeProof/ErasedRequests.lean proves
+# erasedRequestsCovered_of from ModuleVerdictSources.
+ErasedRequestsCovered L3 open
+EntryVisitsScheduled L3 open
+EntryReportsExact L3 open
 EntryChecksExact L3 open
-AllEntryChecksIndependent L3 open
+
+# #1266 TypeProof/EntryChecks.lean, piece 14's part 5
+AllEntryChecksIndependent L3 proved allEntryChecksIndependent
 
 # #1067 TypeProof/Subscripts.lean
 SlotMapInjective L3 proved slotMapInjective
@@ -285,17 +337,28 @@ RowLastBinding L4 open
 RowInvalidationSound L4 open
 
 # Block D, part 5c: what a target identity stands for in a frame. #1140 (part
-# 5c1) states it in OwnProofs/Interface.lean, and four items after it prove it.
+# 5c1) states it in OwnProofs/Interface.lean. #1236 (5c4a) supplies the
+# shared selection conditions and the statements for 5c4b through 5c4e.
 # Part 5c2, OwnProofs/TargetIdentities.lean
 TargetIdentitiesOwn L4 proved targetIdentitiesOwn
 EdgeKeepsSharing L4 proved edgeKeepsSharing
 StartShares L4 proved startShares
 # Part 5c3, OwnProofs/SuffixOverlap.lean
 SuffixJudgmentSound L4 proved suffixJudgmentSound
-# Part 5c4, OwnProofs/RowShares.lean
-SharedTargetsApart L4 open
+SuffixJudgmentAtAccess L4 proved suffixJudgmentAtAccess
+# Part 5c4b, OwnProofs/RowComparison.lean
+RowComparisonSound L4 proved rowComparisonSound
+SharedTargetsApart L4 proved sharedTargetsApart
+# Part 5c4c, OwnProofs/RowPrefixes.lean
+RowPrefixCorrespondence L4 open
+# Part 5c4d, OwnProofs/RowEdit.lean
+RowBindingShares L4 open
+RowEditShares L4 open
+# Part 5c4e, OwnProofs/RowShares.lean
+RowSharingInduction L4 open
 RowKeepsSharing L4 open
 RowCoversApart L4 open
+RowCallApart L4 open
 # Part 5c5, OwnProofs/StepShares.lean
 OwedStepShares L4 open
 GotoStepShares L4 open
@@ -573,7 +636,7 @@ Modules.ComposedClosureDefined L13 open
 Modules.NoHeapClosureSound L13 open
 Modules.NoHeapReportUsesHeap L13 open
 Modules.EntriesIndependent L13 open
-Modules.ClosedWorld L13 open
+Modules.ClosedWorld L13 proved Modules.closedWorld
 Modules.GraphMeaningOrderFree L13 open
 
 # #507 OpStatements.lean
@@ -666,6 +729,9 @@ UnguardedDivisionParses L14 proved unguardedDivisionParses
 ArrivalReady L8 proved arrival_ready
 ReadySinceArrival L8 proved ready_since_arrival
 ArrivalsCovered L8 proved covered_arrivals
+
+# #1231 SourceArguments.lean: each site's launch and each member's call row
+SourceSiteArguments L12 proved sourceSiteArguments
 
 # #1220 OverlapCase.lean: the first case of automatic overlap,
 # tests/conformance/cases/par1-pos-two-calls-write-two-bindings.wf, its sites

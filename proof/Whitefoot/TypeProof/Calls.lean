@@ -1,4 +1,4 @@
-import Whitefoot.Chapter6Statements
+import Whitefoot.TypeProof.SelectedCalls
 
 /-!
 # Part L3, piece 13d (#1277)
@@ -36,29 +36,6 @@ private theorem subst_kind {xs : List Argument} {a b : Argument}
     rw [substitute] at h
     · cases h; rfl
     all_goals simp
-
-private theorem subst_cons {xs ys bs : List Argument} {a : Argument}
-    (h : substituteList xs (a :: ys) = some bs) :
-    ∃ b zs, substitute xs a = some b ∧ substituteList xs ys = some zs ∧ bs = b :: zs := by
-  rw [substituteList] at h
-  obtain ⟨b, hb, h⟩ := Option.bind_eq_some_iff.mp h
-  obtain ⟨zs, hzs, h⟩ := Option.bind_eq_some_iff.mp h
-  exact ⟨b, zs, hb, hzs, (Option.some.inj h).symm⟩
-
-private theorem subst_member {xs ys zs : List Argument} {z : Argument}
-    (h : substituteList xs ys = some zs) (hz : z ∈ zs) :
-    ∃ y ∈ ys, substitute xs y = some z := by
-  induction ys generalizing zs with
-  | nil =>
-    rw [substituteList] at h
-    cases h
-    cases hz
-  | cons a ys ih =>
-    obtain ⟨b, bs, hb, hbs, rfl⟩ := subst_cons h
-    rcases List.mem_cons.mp hz with rfl | hz
-    · exact ⟨a, List.mem_cons_self, hb⟩
-    obtain ⟨y, hy, eq⟩ := ih hbs hz
-    exact ⟨y, List.mem_cons_of_mem _ hy, eq⟩
 
 /-- Filtering by kind keeps the same positions on both sides. -/
 private theorem subst_actual {xs ys zs : List Argument} {j : Nat} {z : Argument}
@@ -181,6 +158,22 @@ private theorem finds_record {α β : Type} {xs : List α} {g : α → Option β
 private theorem func_kind {k : Modules.DeclKind} (h : (k == .func) = true) : k = .func := by
   cases k <;> first | rfl | cases h
 
+/-- The very body selected by definitionOf belongs to the implementation
+records MOD-15 compares with the interface. -/
+theorem definitionRecord {n m : ModId} {name : String} {f : FileId} {d : DeclView}
+    (h : Modules.definitionOf p (.decl n name) = some (m, f, d)) :
+    n = m ∧ f ∈ p.implRecords n ∧ d ∈ (p.view f).decls ∧
+      d.name = name ∧ d.kind = .func ∧ d.body = true := by
+  rw [Modules.definitionOf] at h
+  obtain ⟨file, hf, found⟩ := finds_record h
+  obtain ⟨body, hd, eq⟩ := Option.map_eq_some_iff.mp found
+  simp only [Prod.mk.injEq] at eq
+  obtain ⟨em, ef, ed⟩ := eq
+  subst m f d
+  have ok := List.find?_some hd
+  simp only [Bool.and_eq_true, and_assoc] at ok
+  exact ⟨rfl, hf, List.mem_of_find?_eq_some hd, beq_iff_eq.mp ok.1, func_kind ok.2.1, ok.2.2⟩
+
 private theorem decl_scope {m : ModId} {f : FileId} {d : DeclView}
     (hm : m ∈ p.unitModules) (hf : f ∈ p.recordsOf m) (hd : d ∈ (p.view f).decls)
     (hk : d.kind = .func) :
@@ -196,17 +189,11 @@ private theorem definition_scope {r : DeclRef} {sc : NameScope}
   cases r with
   | prel => simp [Modules.definitionOf] at h
   | decl n name =>
-    rw [Modules.definitionOf] at h
-    obtain ⟨file, hf, found⟩ := finds_record h
-    obtain ⟨body, hd, eq⟩ := Option.map_eq_some_iff.mp found
-    simp only [Prod.mk.injEq] at eq
-    obtain ⟨em, ef, ed⟩ := eq
-    subst m f d
+    obtain ⟨eq, hf, hd, same, kind, _⟩ := definitionRecord h
+    subst m
     have hm := selected n name rfl
-    have ok := List.find?_some hd
-    simp only [Bool.and_eq_true, and_assoc] at ok
-    rw [← beq_iff_eq.mp ok.1]
-    exact decl_scope hm (List.mem_filter.mp hf).1 (List.mem_of_find?_eq_some hd) (func_kind ok.2.1)
+    rw [← same]
+    exact decl_scope hm (List.mem_filter.mp hf).1 hd kind
 
 private theorem scope_selected {r : DeclRef} {sc : NameScope} (h : ScopeOf pr l3 p r sc) :
     sc.m ∈ p.unitModules := by
@@ -321,7 +308,7 @@ private theorem interface_present {m : ModId} {rs : List FileId}
 
 private theorem bundle_module {u : BoundUnit} {files : List FileId}
     (hu : Modules.boundUnit p = .ok u) (hb : p.main = .bundle files) :
-    (⟨[], []⟩ : ModId) ∈ p.unitModules := by
+    (⟨p.ownRoot, []⟩ : ModId) ∈ p.unitModules := by
   rw [Modules.Program.unitModules, hu]
   rw [Modules.boundUnit, hb] at hu
   obtain ⟨_, _, hu⟩ := ok_bind hu
@@ -330,7 +317,8 @@ private theorem bundle_module {u : BoundUnit} {files : List FileId}
   cases hu
   exact List.mem_cons_self
 
-private theorem graph_module {u : BoundUnit} {d : DirId} {e : Modules.EntryDecl}
+/-- A graph entry names a module of the formed unit, with its interface. -/
+theorem graphEntryModule {u : BoundUnit} {d : DirId} {e : Modules.EntryDecl}
     (hu : Modules.boundUnit p = .ok u) (hg : p.main = .graph d)
     (he : e ∈ (p.graphAt d).entries) :
     let m : ModId := ⟨d, e.path.comps.dropLast⟩
@@ -363,19 +351,18 @@ theorem entry_scope {u : BoundUnit} {r : DeclRef}
   | bundle files =>
     simp only [Modules.namedEntries, main, List.mem_singleton] at mem
     subst e
-    simp only [Modules.Program.ownRoot, main] at invoke ⊢
-    change Invocation p (.decl ⟨[], []⟩ "main") at invoke
+    change Invocation p (.decl ⟨p.ownRoot, []⟩ "main") at invoke
     simp only [Invocation, main] at invoke
     obtain ⟨f, d, found, empty⟩ := invoke
-    refine ⟨NameScope.of pr l3 p ⟨[], []⟩ f d, definition_scope ?_ ?_, empty⟩
+    refine ⟨NameScope.of pr l3 p ⟨p.ownRoot, []⟩ f d, definition_scope ?_ ?_, empty⟩
     · exact ⟨_, f, d, found, rfl⟩
     · intro m n eq
-      change DeclRef.decl ⟨[], []⟩ "main" = .decl m n at eq
+      change DeclRef.decl ⟨p.ownRoot, []⟩ "main" = .decl m n at eq
       cases eq
       exact bundle_module hu main
   | graph root =>
     simp only [Modules.namedEntries, main] at mem
-    obtain ⟨hm, hf⟩ := graph_module hu main mem
+    obtain ⟨hm, hf⟩ := graphEntryModule hu main mem
     simp only [Modules.Program.ownRoot, main, Modules.entryFunction, Invocation] at invoke ⊢
     obtain ⟨d, hd, name, _, empty⟩ := invoke
     rw [← name]
@@ -428,7 +415,7 @@ private theorem Covered.head {i : Instance} (h : Covered pr l3 p i) :
 starts a supply or continues the supply of a caller formal. -/
 private theorem trace_written {i : Instance} {sc : NameScope} {s : Site} {a : Argument}
     {g : DeclRef} {ys zs : List Argument}
-    (targets : CallTargetsSelected pr l3 p) (caller : Traced pr l3 p i.fn i.args)
+    (caller : Traced pr l3 p i.fn i.args)
     (scope : ScopeOf pr l3 p i.fn sc) (call : Call sc s a)
     (sub : Subterm a (.function g ys)) (eq : substituteList i.args ys = some zs) :
     Traced pr l3 p g zs := by
@@ -437,7 +424,7 @@ private theorem trace_written {i : Instance} {sc : NameScope} {s : Site} {a : Ar
   constructor
   · intro m name hg
     subst g
-    exact targets i.fn sc scope a m name ys (.inl ⟨s, use⟩) sub
+    exact allCallTargetsSelected pr l3 p i.fn sc scope a m name ys (.inl ⟨s, use⟩) sub
   · intro k f args hk
     obtain ⟨y, hy, he⟩ := subst_actual eq hk
     rcases function_source he with ⟨bs, rfl, _⟩ | ⟨j, rfl, hj⟩
@@ -447,23 +434,39 @@ private theorem trace_written {i : Instance} {sc : NameScope} {s : Site} {a : Ar
         scope (scope_selected scope) written hy supply⟩
 
 private theorem Covered.step {i j : Instance} {s : Site} (h : Covered pr l3 p i)
-    (targets : CallTargetsSelected pr l3 p) (request : Requests pr l3 p i j s) :
+    (request : Requests pr l3 p i j s) :
     Covered pr l3 p j := by
   obtain ⟨sc, a, defined, call, eq⟩ := request
   have scope := definition_scope defined h.head.selected
   refine ⟨.use i.fn sc i.args s a _ scope h.generated (.inl call) eq, ?_⟩
   intro g zs sub
   rcases function_origin eq sub with ⟨ys, written, hs⟩ | ⟨x, mem, old⟩
-  · exact trace_written (i := i) targets h.head scope call written hs
+  · exact trace_written (i := i) h.head scope call written hs
   · exact h.trace g zs (.function i.fn i.args x _ mem old)
 
-private theorem covered_walk {i j : Instance} (targets : CallTargetsSelected pr l3 p)
+private theorem covered_walk {i j : Instance}
     (walk : Walk (Calls pr l3 p) i j) : Covered pr l3 p i → Covered pr l3 p j := by
   induction walk with
   | refl => exact id
   | next _ _ _ call _ ih =>
     obtain ⟨_, request⟩ := call
-    exact fun h => ih (h.step targets request)
+    exact fun h => ih (h.step request)
+
+/-- The module of a reachable function is selected even when only its
+signature is available. -/
+theorem reachable_module {u : BoundUnit} {r : DeclRef} {i : Instance}
+    (hu : Modules.boundUnit p = .ok u)
+    (entry : Entry pr l3 p r) (reach : Reachable pr l3 p r i) :
+    ∀ m name, i.fn = .decl m name → m ∈ p.unitModules :=
+  (covered_walk reach (entry_covered hu entry)).head.selected
+
+/-- A reachable function's definition is in a selected module, so its
+written uses contribute to the unit's generated terms. -/
+theorem reachable_definition_scope {u : BoundUnit} {r : DeclRef} {i : Instance} {sc : NameScope}
+    (hu : Modules.boundUnit p = .ok u)
+    (entry : Entry pr l3 p r) (reach : Reachable pr l3 p r i)
+    (defined : Defined pr l3 p i.fn sc) : ScopeOf pr l3 p i.fn sc :=
+  definition_scope defined (reachable_module hu entry reach)
 
 /-- A direct edge keeps the arguments of the written target. A call
 through a formal keeps the supplying scope, site and arguments. -/
@@ -486,13 +489,13 @@ private theorem request_edge {i j : Instance} {s : Site} {sc : NameScope}
 end L3
 
 theorem callsCovered : CallsCovered := by
-  intro pr l3 p u _ hu targets r entry
+  intro pr l3 p u _ hu r entry
   have seed := L3.entry_covered hu entry
   constructor
   · intro i reach
-    exact (L3.covered_walk targets reach seed).generated
+    exact (L3.covered_walk reach seed).generated
   · intro i j s reach request sc defined
-    have src := L3.covered_walk targets reach seed
-    exact L3.request_edge src (src.step targets request) request defined
+    have src := L3.covered_walk reach seed
+    exact L3.request_edge src (src.step request) request defined
 
 end Kernel

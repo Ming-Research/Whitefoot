@@ -344,7 +344,7 @@ namespace PartsWalk
 
 /-! ## Roots before instance success -/
 
-private theorem counts (xs : List Argument) :
+theorem counts (xs : List Argument) :
     (typeParts xs).length = (xs.map Argument.kind).count .ty ∧
     (constants xs).length = (xs.map Argument.kind).count .const := by
   unfold constants
@@ -424,7 +424,7 @@ private theorem reached_scope (passed : ModulesPass pr l3 sel p u)
   have selected : ∃ dst, ScopeOf pr l3 p i.fn dst := by
     rcases walk_last (show Walk (Calls pr l3 p) (root r) i from reach) with eq |
         ⟨caller, prev, site, request⟩
-    · obtain ⟨_, bound⟩ := typedUnitOk passed.2.1
+    · obtain ⟨_, bound⟩ := typedUnitOk passed.raw.bound
       obtain ⟨dst, scope, _⟩ := entry_scope bound entry
       rw [eq]
       exact ⟨dst, scope⟩

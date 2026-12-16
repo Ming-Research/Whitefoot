@@ -114,6 +114,107 @@ def pendingPlace : Place := Place.binding ([], 0) (binderName "pending" [1, 0, 1
 #guard (firstMachines.zip firstMachines.tail).any fun (m, m') => waitsAtZero? firstCaseEnv m m'
 #guard !((firstMachines.zip firstMachines.tail).any fun (m, m') => beginsAtOne? m m')
 
+private def invertTest : Test → Test
+  | .read p k => .read p fun v => invertTest (k v)
+  | .result b => .result (!b)
+  | .outside why => .outside why
+
+private def invertGuard (h : Atomic) : Atomic :=
+  { h with test := fun vs => invertTest (h.test vs) }
+
+/-- The first schedule at zero and a copy differing only in the child's guard. -/
+private def guardPair : Option (Machine SourcePt × Machine SourcePt) := do
+  let (before, m) ← childStepAfter waitsAtZeroSchedule
+  guard (waitsAtZero? firstCaseEnv before m)
+  let st ← m.strand? [0]
+  let .atomic o h seen next := st.mode | none
+  return (m, m.setStrand { st with mode := .atomic o (invertGuard h) seen next })
+
+-- With the same store and observations, inverting the guard lets the child step.
+#guard guardPair.any fun (m, n) =>
+  guardValue m [0] == some false && guardValue n [0] == some true &&
+    (stepBy firstCaseCode firstCaseEnv m [0]).isNone &&
+    (stepBy firstCaseCode firstCaseEnv n [0]).isSome
+
+private def restore := Machine.fixUp (atomicHeaderAt firstCaseParams firstCaseSource) Owned.handles
+
+-- The key deliberately identifies the two records. Only the restored
+-- representatives can be used to decide which steps are possible.
+#guard guardPair.any fun (m, n) =>
+  m.sameKeyB m && m.sameKeyB n && guardValue (restore m) [0] == some false &&
+    guardValue (restore n) [0] == some false &&
+    (stepBy firstCaseCode firstCaseEnv (restore n) [0]).isNone &&
+    !(m.sameKeyB { n with trace := #[] }) &&
+    !(m.sameKeyB { n with endedByHost := true })
+
+-- Restoring from the wrong code changes the reachable machine itself.
+#guard guardPair.any fun (m, _) =>
+  let wrong := m.fixUp (fun pt act => invertGuard (atomicHeaderAt firstCaseParams firstCaseSource pt act))
+    Owned.handles
+  guardValue m [0] == some false && guardValue wrong [0] == some true
+
+-- A release walk matters both on the object and in the queue. Distinguish
+-- the functions by their result on a handle, keeping its location fixed.
+#guard guardPair.any fun (m, _) =>
+  let o : ObjId := ([], 0)
+  let p : Place := ⟨.state o, []⟩
+  let sample := fun (w : Owned → List ObjId) => w (.handle o)
+  let queued := fun (w : Owned → List ObjId) (q : Place) (id : ObjId) =>
+    { m with walks := [(id, w)], strands := [{ id := [], frames := [], pending := [.release q w] }] }
+  let values := fun (a : Machine SourcePt) =>
+    match a.walk? o, a.strand? [] with
+    | some w, some st =>
+      match st.pending with
+      | [.release _ r] => some (sample w, sample r)
+      | _ => none
+    | _, _ => none
+  let a := queued Owned.handles p o
+  let b := queued (fun _ => []) p o
+  a.sameKeyB b && values b == some ([], []) && values (restore b) == some ([o], [o]) &&
+    !(a.sameKeyB (queued Owned.handles p ([], 1))) &&
+    !(a.sameKeyB (queued Owned.handles (Place.binding ([], 0) "cell") o))
+
+-- Both walks can change, but the object order, each release position
+-- and the receiver between the two releases must still match.
+#guard guardPair.any fun (m, _) =>
+  let a : ObjId := ([], 0)
+  let b : ObjId := ([], 1)
+  let p : Place := ⟨.state a, []⟩
+  let q : Place := ⟨.state b, []⟩
+  let build (w : Owned → List ObjId) (ids : List ObjId) (r s : Place) (recv : Option Place) :
+      Machine SourcePt :=
+    let pending : List Pending := [.release r w, .endOfLife a recv, .release s w, .drop ([], 0)]
+    { m with walks := ids.map (fun o => (o, w)), strands := [{ id := [], frames := [], pending }] }
+  let empty := fun (_ : Owned) => ([] : List ObjId)
+  let x := build Owned.handles [a, b] p q (some q)
+  let y := build empty [a, b] p q (some q)
+  x.sameKeyB y && y.sameKeyB x &&
+    !(x.sameKeyB (build empty [b, a] p q (some q))) &&
+    !(x.sameKeyB (build empty [a] p q (some q))) &&
+    !(x.sameKeyB (build empty [a, b] q p (some q))) &&
+    !(x.sameKeyB (build empty [a, b] p p (some q))) &&
+    !(x.sameKeyB (build empty [a, b] p q none))
+
+-- A tail transfer's final drop and a waiting call's outcome are data.
+#guard guardPair.any fun (m, _) =>
+  let outstanding := fun (act : ActId) (v : Option Held) =>
+    { m with strands := [{ id := [], frames := [], pending := [.drop act],
+                           mode := .host 0 pendingPlace [] (sp "main" []) v }] }
+  let a := outstanding ([], 0) none
+  a.sameKeyB (restore a) && !(a.sameKeyB (outstanding ([], 1) none)) &&
+    !(a.sameKeyB (outstanding ([], 0) (some (.owned .unit))))
+
+-- There is no header location without a frame, and a join may carry a
+-- combining function that the code's header and release walk cannot recover.
+#guard guardPair.any fun (m, _) =>
+  match m.strand? [0] with
+  | none => false
+  | some st =>
+    let a := m.setStrand { st with frames := [] }
+    let cell : Cell := { cell := pendingPlace, family := .op .unit (fun x _ => x) }
+    let b := m.setStrand { st with mode := .joining [] [cell] (sp "main" []) }
+    !(a.sameKeyB a) && !(b.sameKeyB b)
+
 /-- Whether some machine of an execution has the state of the object the
 started context's atomic statement names holding 1, a later one 2, and a
 still later machine ends the execution: the values `FirstCaseProgress` reads
@@ -130,6 +231,21 @@ def oneThenTwo (ms : List (Machine SourcePt)) : Bool :=
 -- the end; the same machines in reverse order do not.
 #guard oneThenTwo firstMachines
 #guard !oneThenTwo firstMachines.reverse
+
+-- Every successful row execution joins only at pending's point, even
+-- for an activation other than the one the scan reads.
+example (pt : SourcePt) (act : ActId) (reach : StrandReach) (before after : Store)
+    (acc events : List RowEvent) (control : Control SourcePt)
+    (ran : execRow reach (Code.rowAt firstCaseCode pt act) before acc = .ok after events control) :
+    match control with
+    | .join _ => False
+    | .joinOne _ _ => pt = { fn := "main", pos := [1, 0, 1], phase := 5 }
+    | _ => True := by
+  have covered := own_execRow_finishes reach (firstCase_rows_join_only pt act) ran
+  cases control with
+  | join _ => exact covered
+  | joinOne _ _ => simpa only [firstCase_join_scan, List.mem_singleton] using covered
+  | _ => trivial
 
 /-- The first case's code with its join moved before the root context's
 atomic statement: the statement's point joins `pending` and then goes on to
