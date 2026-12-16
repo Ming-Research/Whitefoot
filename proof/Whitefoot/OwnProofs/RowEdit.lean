@@ -42,7 +42,7 @@ theorem route_cut {p tail : Path} {q : Place} {t a b : Ty}
     split at short
     · contradiction
     · rename_i outer
-      rw [if_neg outer] at long
+      rw [ite_eq_right outer] at long
       cases el : tc.elem t with
       | none =>
         simp only [el] at short long
@@ -60,7 +60,7 @@ theorem route_cut {p tail : Path} {q : Place} {t a b : Ty}
         | nil => simp [el] at short
         | cons j rest =>
           by_cases hi : i == Layout.slots
-          · simp only [el, List.cons_append, hi, if_true] at short long
+          · simp only [el, List.cons_append, hi, ite_true] at short long
             simpa [Place.below] using route_cut short long
           · simp [el, hi] at short
 termination_by p.length
@@ -110,7 +110,7 @@ theorem setAt_inside {p tail : Path} {v v' : Owned} {w : Option Owned}
       | cons => rfl
     cases v with
     | agg hp tag ps =>
-      simp only [List.cons_append, Owned.setAt, ht, Bool.false_eq_true, if_false] at edit
+      simp only [List.cons_append, Owned.setAt, ht, Bool.false_eq_true, ite_false] at edit
       cases get : ps.get? i with
       | none => simp [get] at edit
       | some c =>

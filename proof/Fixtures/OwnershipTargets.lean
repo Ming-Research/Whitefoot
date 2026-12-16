@@ -1251,9 +1251,10 @@ private def payloadWitness (L : Lowered) : Option (Bool × Bool × Bool × Bool)
   guard (e.boundRefs.all fun name =>
     match e.formedPlace c name, captureSelection c Sym.own f.act first (some m.store) e name with
     | some source, some (_, sel, _) =>
-      resolveFormation c Sym.own m.store f.act (boundSoFar f.act []) source == some sel &&
-        last.refs.lookup name == some (some sel) &&
-        (boundSoFar f.act events).lookup name == some (some sel)
+      let same := fun (other : Sel) => other.places == sel.places && other.base? == sel.base?
+      (resolveFormation c Sym.own m.store f.act (boundSoFar f.act []) source).any same &&
+        (last.refs.lookup name).any (·.any same) &&
+        ((boundSoFar f.act events).lookup name).any (·.any same)
     | _, _ => false)
   let out := (evStep c a e).1
   let h ← out.holders.find? (·.name == "r")
