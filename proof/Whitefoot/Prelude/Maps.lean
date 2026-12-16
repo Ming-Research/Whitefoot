@@ -66,7 +66,7 @@ def StorageCost.account (c : StorageCost) (entry : Nat) : Option (Nat × Nat) :=
       guard (n ≤ held)
       return (held - n, peak)) (entry, entry)
   guard (retained < modulus)
-  return (retained, peak - entry)
+  return (retained, retained - entry)
 
 /-- A single assignment of positions for the entire execution. Neither
 the identity of a map nor a scan's limit or count is an argument. -/
@@ -106,7 +106,7 @@ private def orderedFrom (input : MapInputs) (cursor : Nat) (keys : List MapKey) 
   suffix.mergeSort fun a b =>
     let i := (input.position a).val
     let j := (input.position b).val
-    if i == j then byteOrder a b else decide (i < j)
+    if i == j then decide (Sparse.index a ≤ Sparse.index b) else decide (i < j)
 
 /-- The input extent is a mathematical endpoint. Count is a hint to its
 producer and imposes no condition on it. Only the result wraps. -/
