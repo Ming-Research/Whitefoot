@@ -328,7 +328,7 @@ supply, so its row names piece 11 as a whole.
 | 11 #1059 | `Typing.lean` | Part 1: the repairs of [Typing's statements](#typings-statements-1059), `AssignStoresOnce`, `TypingFillsView`, `L3.valueType_iff`, and `typedViewSources_of_parts`, which gives `TypedViewSources` from the statements of parts 3 to 7 | None |
 | 11 #1267 | `TypingState.lean` | Part 2 proves `NoReferenceStored` (`noReferenceStored`) and `BinderTypeFunctional` (`binderTypeFunctional`) | None |
 | 11 #1268 | `EntryViews.lean` | Part 3: `TypedViewsEntryFree`, typing's view and inventory under a changed entry list | None |
-| 11 #1269 | `ModuleVerdicts.lean` | Part 4a, source record conditions, lookup correction, three shared statements, entry proof and `moduleVerdictSources_of_parts` | `InventorySources` (10) and the statements of 4b–4d |
+| 11 #1269 | `ModuleVerdicts.lean` | Part 4a, source record conditions, prelude and qualified lookup corrections, three shared statements, entry proof and `moduleVerdictSources_of_parts` | `InventorySources` (10) and the statements of 4b–4d |
 | 11 report transfer | `ModuleReports.lean` | Part 4b, `ModuleReportSources`, including original TYPE-9 checks | No formation or resolution premise |
 | 11 argument resolution | `ModuleResolution.lean` | Part 4c, `ModuleResolutionSources`, the two resolution facts given the original reports | Inventory and lookup statements of 10 |
 | 11 field types | `ModuleFields.lean` | Part 4d, `ModuleFieldSources`, field application and scope given the original reports and `ArgumentsPass` | Written expansion and argument type clauses of 2, 10, `NoReferenceStored` (#1267) |
@@ -1186,9 +1186,16 @@ format conditions and the four-way split. The names in the statement map
 are the planned interface. #1269 delivers part 4a, estimated at 500–1,000
 lines. Parts 4b, 4c and 4d can proceed independently after that. Proving
 that the syntax tree projection supplies the format conditions is another
-item. Those conditions must remain visible wherever acceptance of the
-executable check is used to construct the L3 premise, in particular in the
-second direction of `AcceptedClosureEnds`.
+item.
+
+At 22d193f7a, #1062's `check_accept_walks_end` extracts the three raw
+module facts and completion of each named entry walk from acceptance.
+Keep that implication for arbitrary records in the second direction
+of `AcceptedClosureEnds`. Acceptance cannot supply the format conditions.
+Combine the raw facts with the projection's format evidence when building
+the premise for source typing. The forward direction can project the
+bound unit from this premise. This change leaves the fuel and completion
+tests alone.
 
 Keep the three original `ModulesPass` clauses available separately. Require
 unfilled records for erasure, occurrence coverage for qualified paths in
