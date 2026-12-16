@@ -526,4 +526,96 @@ private def inner (d : NominalDemand) : Option Argument :=
     some (.nominal _ [.function _ [.nominal (.program _ y) []]]) => x == "Left" && y == "Right"
   | _, _ => false
 
+private def actualVisits : NominalVisits :=
+  let ops := entryRequestOps FullArguments.read
+  EntryVisits.schedule ops (EntryRows.liftRows encoding ops)
+
+private def trace (ds : Visits) := ds.map fun (k, d) => (k, d.term, d.request)
+
+-- Check which representative the reversed traversal actually retained.
+#guard
+  let vs := closure fixtureParams probeFuel (withHolder.typed fixtureParams l3Fixture)
+    (.decl bundleModule "main")
+  let s := actualVisits fixtureParams l3Fixture 1 (withEntries withHolder []) vs
+  let raw := (indexed s.1.toList).flatMap fun (k, ds) => ds.map (k, ·)
+  s.2 && decide (trace raw = [(2, .nominal holderId [.function (.decl bundleModule "b") []], cat 205 215)])
+
+-- Both g rows request the same erased key. Keeping row 2 would still
+-- cover that key once, but would change both the requester and callback.
+#guard
+  let p := withHolder.typed fixtureParams l3Fixture
+  let r := DeclRef.decl bundleModule "main"
+  let vs := closure fixtureParams probeFuel p r
+  let s := actualVisits fixtureParams l3Fixture 1 (withEntries withHolder []) vs
+  let expected := Argument.nominal holderId [.function (.decl bundleModule "a") []]
+  let raw := (indexed s.1.toList).flatMap fun (k, ds) => ds.map (k, ·)
+  s.2 && s.1.size == vs.length && decide (trace raw = [(1, expected, cat 205 215)])
+
+-- The two calls to take agree on the erased Holder, but both leaves
+-- are needed. The Inner field inherits the first request's site. Keep
+-- inspections with no reports beside the failing Holder<..., 0>.
+#guard
+  let p := both.typed fixtureParams l3Fixture
+  let run := runEntry fixtureParams probeFuel (entryChecks actualVisits fixtureParams l3Fixture both)
+    p (.decl bundleModule "main")
+  let left := demand "Left" 800 0
+  let leaf := fun n => Argument.nominal (.program bundleModule n) []
+  match inner left, run.checked with
+  | some child, (_, [(_, [fault]), (_, []), (_, []), (_, [])]) :: _ =>
+    fault.rule == "CONST-1" && fault.site == cat 122 134 &&
+    decide (trace (inspectedNominals run) =
+      [(0, left.term, cat 800 805), (0, leaf "Left", cat 800 805),
+       (0, leaf "Right", cat 820 825), (0, child, cat 800 805)])
+  | _, _ => false
+
+-- Controlled rows separate queue fuel from function closure fuel. The
+-- two parents compete for Inner, whose field leads back to the first
+-- parent. The second row also requests the first parent at a later site.
+private def cycleOps : RequestOps where
+  calls := fun _ _ _ _ => []
+  direct := fun _ _ p i =>
+    let ds := if i.fn == g then [demand "Left" 800 0]
+      else [demand "Right" 820 0, demand "Right" 840 1]
+    ds.map (NominalDemand.inProgram p)
+  fields := fun d =>
+    if d.scope.d.name == "Inner" then [(demand "Left" 860 0).inProgram d.scope.p]
+    else
+      let decl : DeclView := { kind := .struct, name := "Inner", site := cat 16 27 }
+      [⟨{ d.scope with d := decl }, d.args.take 1, d.request⟩]
+
+private def cycleRows : ClosureRows := [(callbackKey "a", none), (gKey, some 0)]
+
+private def cycleVisits : NominalVisits :=
+  EntryVisits.schedule cycleOps fun _ _ _ _ k =>
+    some (root (if k == 0 then g else .decl bundleModule "other"))
+
+-- A graph, so that clearing and restoring the entries is observable.
+private def graph := moduleProgram [[]] [] (mainGraph "main" false) []
+
+-- On one row, the only cycle is Holder to Inner and back to Holder.
+#guard (cycleVisits fixtureParams l3Fixture 2 (withEntries graph []) (cycleRows.take 1)).2
+
+#guard
+  let walk := cycleVisits fixtureParams l3Fixture
+  let q := withEntries graph []
+  let exactRun := walk 3 q cycleRows
+  let more := walk 9 q cycleRows
+  let expected := demand "Left" 800 0
+  let checks := entryChecks cycleVisits fixtureParams l3Fixture graph
+  let restored := (checks.schedule 3 graph cycleRows).1
+  let seen := inspectVisits checks graph cycleRows restored
+  let rows := fun (xs : Array (List NominalDemand)) =>
+    (indexed xs.toList).flatMap fun (k, ds) => ds.map (k, ·)
+  match inner expected with
+  | none => false
+  | some child =>
+    let wanted := [(0, expected.term, cat 800 805), (0, child, cat 800 805),
+                   (1, (demand "Right" 840 1).term, cat 840 845)]
+    (walk 0 q []).2 && !(walk 0 q cycleRows).2 && !(walk 2 q cycleRows).2 &&
+      exactRun.2 && more.2 && exactRun.1.size == 2 && more.1.size == 2 &&
+      decide (trace (rows exactRun.1) = wanted) && decide (trace (rows more.1) = wanted) &&
+      (rows exactRun.1).all (fun x => (namedEntries x.2.scope.p).isEmpty) &&
+      decide (trace (inspectedNominals seen) = wanted) &&
+      (inspectedNominals seen).all fun x => (namedEntries x.2.scope.p).length == 1
+
 end Kernel.Modules.Fixtures.EntryChecks
