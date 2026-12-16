@@ -337,7 +337,7 @@ supply, so its row names piece 11 as a whole.
 | 14.1 #1062 | `Closure.lean` | Walk correction, `check_accept_walks_end` and `acceptedClosureEnds_of_parts` for `AcceptedClosureEnds` | 11 (`TypedViewSources`), 13 (`InstancesFinite`), 14.2–14.5 |
 | 14.2 #1263 | `Closure.lean` | `ClosureWalkExact` for breadth-first order, reachable keys, termination, stability and MOD-17 report selection | 11, 13 |
 | 14.3 #1264 | `PartsWalk.lean` | `heapWalkDecides_of` and `rootWalksDecide_of` prove `HeapWalkDecides` and `RootWalksDecide` respectively | Both take 3 (`HeapProjection`), 11.4 (`ModuleVerdictSources`) and 13f (`PartTypesFinite`). The first also takes 11.7 (`SuccessfulRootsHold`), the second 11.5 (`ScopeTypeSources`). |
-| 14.4 #1265 | `Closure.lean` | `EntryChecksExact` supplies the [schedule](#checking-the-instances-of-one-entry-1265) and proves `VisitsAt` for coverage, reports and success | 9, 11, 13, 14.2 |
+| 14.4, first part #1265 | `Closure.lean` | [Instance checks](#checking-the-instances-of-one-entry-1265) in nine parts. The first corrects const checks, states the eight remaining obligations and proves their implication to `EntryChecksExact`. | 14.4 parts 2 to 9, with the view from piece 11 |
 | 14.5 #1266 | `Closure.lean` | `AllEntryChecksIndependent` for MOD-9 at each fuel and schedule | 11 (`TypedViewsEntryFree`, #1268), 15 |
 | 15 #1063 | `Interfaces.lean` | `Chapter6ReadsOnlyInterfaces`, including `EntryJudgmentsIndependent` | 10, 12, and of 11 `TypedViewsEntryFree` (#1268) |
 | 16 #1064 | `Cycles.lean` | `LayoutCycleDecides` and `LayoutCyclesBelow` for TYPE-2 and its diagnostic | 4, 12, 13 |
@@ -447,9 +447,9 @@ The shared files imported by `Interface.lean` divide the remaining work.
   instantiation spans wherever they differ from the enclosing span.
   Typing keeps them, since it fills only a view's calls, types and written
   types (`typedDecl`), and #1270 supplies scoped elaboration through
-  `ScopeTypes`. Part 14.4 (#1265) must prove `CheckedConsts` and `ReportedAt` in
-  `Execution.lean` for functions and nominals. A member uses the interface
-  scope and the const values selected by FN-3 forwarding. An instance
+  `ScopeTypes`. Parts 2 and 9 of 14.4 must prove `CheckedConsts` and
+  `ReportedAt` in `Execution.lean` for functions and nominals. A member
+  uses the interface scope and the const values selected by FN-3 forwarding. An instance
   fault keeps its template location and the separate MOD-8 request.
   #1043 supplies these results to the actual checks.
 - `Sources.lean` gives #1051's `withRows` projection and #1271's
@@ -478,7 +478,7 @@ The shared files imported by `Interface.lean` divide the remaining work.
   constants with the declaration scope for imported items. Parts 13c, 13d
   and 13f of #1061 prove finiteness of the inferred terms, their subterms in `Generated` and
   the `Needed` keys across all functions reachable from one entry.
-- Part 14.4 (#1265) supplies `NominalVisits` grouped by requesting function in the
+- Part 8 of 14.4 supplies `NominalVisits` grouped by requesting function in the
   entry's breadth-first order. `entryChecks` passes that schedule and
   the function and field checks to `Modules.runEntry`. The latter pairs
   each inspected request with its result, including an empty result.
@@ -1310,6 +1310,13 @@ correct treatment of the forwarded name, respectively.
   A name that belongs to the input must never be resolved again using
   a file that happens to receive that input [MOD-4].
 
+**Scope.** The architect chose nine parts in answer to `split` on
+#1265. The first part owns the corrections, their regression cases,
+the success implication for actual arguments, the statements below
+and the proof by composition. Parts 2 to 8 can proceed in parallel
+using the shared statements as premises. Part 9 supplies the report
+and success proofs and applies the composition to the proved parts.
+
 **Proposed correction.** Keep the point of failure at the source of
 the invalid argument. Check each symbolic slot for which the parameters
 it reads have self-contained substitutions. A name written in the
@@ -1321,6 +1328,17 @@ alone leaves the second problem. Copying the guard into the statement
 loses the first report. Both functions and nominal fields read
 `constQuestions`.
 
+For the proposed test, inspect the elaborated expression before
+`CArg.subst`. A literal or a locally written name needs no position
+in the input vector. A parameter needs a present argument with
+`CArg.isValue`, and an operation needs both operands. A residual
+operation on literals can itself give a fault such as division by
+zero. It is safe to evaluate without looking up a foreign name.
+An unavailable operand blocks only the slot using it. Test a second
+file with its own alias of the same spelling for a different negative
+constant. This distinguishes correct treatment of the input from a
+lookup that happens to find nothing in the original example.
+
 Keep the correspondence between failures and reports for every
 reachable instance. Require the positive evaluation conclusion on a
 literal input vector and prove that the condition holds for **every**
@@ -1329,6 +1347,30 @@ uses the successful-root arguments about written evaluation and literal
 propagation, independently of the schedule. Local silence on a path
 that already failed elsewhere cannot supply this premise. Keep
 `EntrySuccess` and the equivalence with an empty report list unchanged.
+
+The successful-root statements of #1272 at `9a74529c7` illustrate the
+dependency. `RootInstanceChecks` (#1317) gives the successful checks,
+`WrittenConstsEvaluate` (#1318) gives evaluation on literal inputs,
+and `RootArgumentsLiteral` gives literals throughout the actuals,
+including arguments of requested nominals. Project the const values
+from those arguments and apply the local implication. The first two
+statements alone cannot yield the induction along calls. None of these
+three statements needs a completed nominal schedule. Keep #1272's
+checks of intermediate placements and pending signatures when bringing
+the changes together. Its proposed guard on all incoming values in
+`CheckedAt` would exclude the `mixed` case. That guard is still present
+on the branch at `739d90726`.
+
+On a base without those statements, isolate the two steps needed
+from literal propagation. At a successful entry, literal arguments
+of a reachable caller give literal arguments of each callee and of
+each nominal it requests. Start with the empty root, carry the prefix
+of the path through induction on `Walk`, then project the constants
+of the resulting lists. The two steps follow by specializing
+`EntryLiterals` once that interface is available. For functions,
+recover silence of `constQuestions` from the equality with the
+template questions and success. For nominals, use the first summand
+of `nominalFaults` for every request, including those later merged.
 
 **What may be shared.** The same run reported no failure in the
 `both` example. Two calls supply `Holder<fn act<Left>, 0>` and
@@ -1341,7 +1383,38 @@ distinguishes equality of the fault lists from equality of the full
 requests. The example uses a bundle. The graph case still needs the
 transport proof for replacing entries.
 
-**Proposed schedule and proof.** The following are proof obligations.
+**Interfaces for the composition.** These are proposed contracts for
+the eight proofs. Each computational operation is a parameter with its
+own correctness statement. The same operations must flow from argument
+expansion to the inspected rows. The schedule is fixed before quantifying
+over programs, entries and fuel, as `EntryChecksExact` requires.
+
+| Part | Conclusion supplied to the composition |
+| --- | --- |
+| 2. Const arguments | `CheckedConsts` for each reachable function scope and every requested nominal, including interface forwarding. |
+| 3. Function instances | Readback and equality with the template questions at each reachable key, including the case with no available scope. Together with part 2 this gives `CheckedAt` before scheduling. |
+| 4. Expansion | The ordered list returned by the full argument reader agrees in both directions with `Expands`. |
+| 5. Request sources | Using that reader, enumerate call edges, direct requests and one field step with exact membership, preserving the witnesses when entries are cleared and the program restored. |
+| 6. Closure rows | Using the edges, recover a reachable full instance for each recorded key and justify the requester of each emitted demand under every faithful view of that closure. |
+| 7. Erased keys | A set containing the direct keys and closed under field steps from retained representatives covers all erased `Needed` keys. Requests with equal erased keys give equal template faults. |
+| 8. Schedule | Given the sources and rows, prove the fuel bound, stability, uniqueness, genuine provenance and closure properties of the visits in `inspectedNominals`. |
+| 9. Reports and success | Given function and nominal coverage and fault equality, prove `CheckedReports` and both directions of the `EntrySuccess` equivalence for that run. |
+
+Part 1 must combine the actual row witnesses from part 8 with part 2
+and the `fullArgument` clause of `ViewOf`. At `2bd528d58`, `ViewSources`
+provides a faithful view under `ModulesPass`. The universal quantifier
+in `ClosureKeys` does not give its existence. The branch at `739d90726`
+also requires `ExternalResults` to produce the view, which the outer
+composition receives. Keep that dependency explicit wherever the view
+is obtained. Soundness gives one direction of key membership and
+part 7 gives the other. This constructs `CheckedNominals` for part 9.
+
+Finiteness enters only the eventual completion clause. In particular,
+`reached_scope` in `PartsWalk.lean` at `2bd528d58` gets the receiver's
+module from the dependency clause of `FiniteInstances`. Coverage of
+an already completed walk cannot assume that premise.
+
+**Proposed schedule and proof for the later parts.**
 
 1. Recover full ordered arguments at the written uses. The `XArg.ty`
    of `expandArgs` has already lost function arguments inside a type.
