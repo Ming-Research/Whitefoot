@@ -950,7 +950,7 @@ The rejected conditions:
 3. a field suffix that names no field of its base's type, in the semantic stage, at the use;
 4. an expression whose mode or type differs from the pair that its position fixes, in the semantic stage, at that expression, payload the expected and the actual mode and type; where [TYPE-7] rejects a reference binding used as a value, this condition forms no rejection;
 5. a binder list whose count differs from its call's result count, or whose callee declares one result, in the semantic stage, at the call, payload the written count and the callee's results;
-6. a construction whose nominal's arguments are written after the `::` with which a call of a generic function writes its arguments, are absent where the nominal is generic, or, after expansion [FN-3], differ from the nominal's parameters in count or in kind at any corresponding position, in the semantic stage, at the construction, payload the expected and actual expanded kind sequences for a count or kind mismatch;
+6. a construction whose nominal's arguments are written after the `::` with which a call of a generic function writes its arguments, are absent where the nominal is generic, or, after expansion [FN-3], differ from the nominal's parameters in count or in kind at any corresponding position, in the semantic stage, at the construction;
 7. a construction where an expression statement or a binder list requires a call, in the semantic stage, at the construction.
 
 Rejection: [TYPE-5] at the failed condition's site, payload the condition and the fields that the condition names.
