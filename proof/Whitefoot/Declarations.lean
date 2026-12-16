@@ -420,7 +420,7 @@ def elabItems (binding : DeclRef → DeclView → ItemElab (List TArg))
 /-- An interface header has only type and const positions [FN-3].
 Function arguments would disappear from the type projection, so check
 for them at the top level before reading the projected list. -/
-private def suppliesFunction (sc : NameScope) : TyW → Bool
+def suppliesFunction (sc : NameScope) : TyW → Bool
   | .fnArg _ _ :: _ => true
   | .name q _ :: _ =>
     match groupTarget sc none sc.d.site q with
@@ -445,7 +445,7 @@ Only publish a list matching the declared interface. Thus each reference
 contributes at most its written header width, even on a rejected chain.
 The binding's own check still sees its arguments and diagnoses the first
 mismatch at the declaration that wrote it. -/
-private def bindingItems : Nat → NameScope → DeclRef → DeclView → ItemElab (List TArg)
+def bindingItems : Nat → NameScope → DeclRef → DeclView → ItemElab (List TArg)
   | 0, _, _, _ => throw none
   | depth + 1, sc, r, b => do
     if let some xs := (← get).lookup r then return xs
