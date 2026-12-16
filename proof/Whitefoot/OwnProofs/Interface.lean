@@ -1532,18 +1532,25 @@ def RowAccess.atEvent {d : RowContext C P Ty} (x : RowAccess d) (pre : List (Ev 
     evAccesses d.context a.input pre.length e = left ++ sa :: right ∧
     (RowEvent.accesses x.prior).length = a.accesses + left.length
 
+/-- The checked operand and its projection for comparisons select the
+same places in the store immediately before this access. -/
+def RowAccess.operandAt {d : RowContext C P Ty} (x : RowAccess d) (sa : SAccess Ty) : Prop :=
+  let val := d.R.val d.m d.f
+  let act := d.f.act
+  ∀ p, sa.place = some p → ∃ sel,
+    resolvePlaceWith (formationStep d.R.tc val x.before) d.b (formationStore d.m.store x.before act p.root)
+      act (boundSoFar act x.prior) p = some sel ∧ x.access.place ∈ sel.places ∧
+    RowEdit.fresh d.context val d.m.store x.before (d.R.rootTy d.st.frames x.before) act
+      (boundSoFar act x.prior) p = some sel ∧
+    RowEdit.editTyped d.context x.before (d.R.rootTy d.st.frames x.before) x.access p = true
+
 def RowAccess.factsAt {d : RowContext C P Ty} (x : RowAccess d) (sa : SAccess Ty) : Prop :=
   let val := d.R.val d.m d.f
   let act := d.f.act
   d.snapshot (RowEvent.accesses x.prior).length = some x.before ∧
   accessMatches d.R.tc val d.m.store x.before act d.ctl.pendingDest x.access sa = true ∧
   accessHeld d.context val d.m.store x.before (d.R.rootTy d.st.frames x.before) act x.prior x.access sa = true ∧
-  (∀ p, sa.place = some p → ∃ sel,
-    resolvePlaceWith (formationStep d.R.tc val x.before) d.b (formationStore d.m.store x.before act p.root)
-      act (boundSoFar act x.prior) p = some sel ∧ x.access.place ∈ sel.places ∧
-    RowEdit.fresh d.context val d.m.store x.before (d.R.rootTy d.st.frames x.before) act
-      (boundSoFar act x.prior) p = some sel ∧
-    RowEdit.editTyped d.context x.before (d.R.rootTy d.st.frames x.before) x.access p = true) ∧
+  x.operandAt sa ∧
   (∀ name, rootSel x.before act (.refParam name) = rootSel d.m.store act (.refParam name)) ∧
   heldWellFormed x.before act = true ∧
   RowComparisons d.context val d.m.store x.before act
@@ -1558,6 +1565,125 @@ def RowPrefixCorrespondence : Prop :=
     (∀ pre s prior, d.boundary pre s prior → d.prefixFacts pre s prior) ∧
     (∀ x : RowAccess d, (∃ pre e sa, x.atEvent pre e sa) ∧
       ∀ pre e sa, x.atEvent pre e sa → x.factsAt sa) ∧
+    RowComparisons d.context (d.R.val d.m d.f) d.m.store d.store d.f.act
+
+/-! ### Parts 5c4c1 to 5c4c4, the inputs to the correspondence proof -/
+
+section
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
+
+/-- The position clauses of `prefixFacts`. A final call sees the state
+after every preceding event, including events with no accesses. -/
+def RowContext.prefixPosition (d : RowContext C P Ty) (pre : List (Ev Ty)) (s : Store)
+    (prior : List RowEvent) : Prop :=
+  let a := d.captures pre
+  a.index = pre.length ∧ a.accesses = (RowEvent.accesses prior).length ∧
+  a.input = pre.foldl (fun st e => (evStep d.context st e).1) d.input ∧
+  d.snapshot a.accesses = some s ∧
+  (∀ tail, d.node.evs = pre ++ tail → nodeAccesses d.context d.input d.node.evs =
+    nodeAccesses d.context d.input pre ++ nodeAccessesFrom d.context a.index a.input tail) ∧
+  (∀ e, d.node.evs = pre ++ [e] → a.input = stateBeforeLast d.context d.input d.node.evs)
+
+/-- The first four clauses of `factsAt`, for the static access with
+all its alternatives. -/
+def RowAccess.positionFacts {d : RowContext C P Ty} (x : RowAccess d) (sa : SAccess Ty) : Prop :=
+  let val := d.R.val d.m d.f
+  let act := d.f.act
+  d.snapshot (RowEvent.accesses x.prior).length = some x.before ∧
+  accessMatches d.R.tc val d.m.store x.before act d.ctl.pendingDest x.access sa = true ∧
+  accessHeld d.context val d.m.store x.before (d.R.rootTy d.st.frames x.before) act x.prior x.access sa = true ∧
+  x.operandAt sa
+
+/-- Operand evaluation ends at `start`. Exactly the argument writes
+separate the two snapshots of this preparation [FN-10]. -/
+def RowContext.preparedAt (d : RowContext C P Ty) (pre : List (Ev Ty)) (fn : Nat)
+    (args : List (Arg Ty)) (writes : List (RPlace Ty)) (dest : Option String) : Prop :=
+  let a := d.captures pre
+  let operands := args.flatMap fun
+    | .own l => leafAccesses d.context a.input l
+    | .ref p => resolveAccesses d.context a.input p
+  let start := a.accesses + operands.length
+  let stop := (d.captures (pre ++ [.call fn args writes dest true])).accesses
+  stop = start + args.length ∧
+  ∃ source prepared, d.snapshot start = some source ∧ d.snapshot stop = some prepared ∧
+    preparedRefsMatch d.context (d.R.val d.m d.f) d.f.act args source prepared = true
+
+/-- The two static length accesses after evaluating the address and
+the equality checked at the corresponding machine positions [OP-10]. -/
+def RowContext.takeAddresses (d : RowContext C P Ty) (pre : List (Ev Ty)) (p : RPlace Ty)
+    (dest : String) : Prop :=
+  let a := d.captures pre
+  let skip := (resolveAccesses d.context a.input p).length
+  let first := a.accesses + skip
+  let words := (evAccesses d.context a.input a.index (.pop p dest)).drop skip
+  let len := wordRead (resolve a.input p) p Layout.len
+  words[0]? = some len ∧ words[5]? = some { len with kind := .write } ∧
+  ∃ read write, (RowEvent.accesses d.events)[first]? = some read ∧
+    (RowEvent.accesses d.events)[first + 5]? = some write ∧ read.place = write.place
+
+/-- The binding written at offset `i` of the final batch. Every binder
+uses the incoming snapshot, even after a write to the same name. -/
+def RowAccess.sourceAt {d : RowContext C P Ty} (x : RowAccess d) (pre : List (Ev Ty))
+    (e : Ev Ty) (i : Nat) (name : String) (ts : List Place) (base : Option Place) : Prop :=
+  let a := d.captures pre
+  let stop := (d.captures (pre ++ [e])).accesses
+  a.accesses + e.boundRefs.length ≤ stop ∧
+  (RowEvent.accesses x.prior).length = stop - e.boundRefs.length + i ∧
+  .refBind (.binding d.f.act name) ts base ∈ x.added ∧
+  ∃ s sel reads, d.snapshot a.accesses = some s ∧
+    captureSelection d.context (d.R.val d.m d.f) d.f.act a (some s) e name = some (s, sel, reads) ∧
+    recordSel ts base = some sel
+
+/-- The record fact used by the reference proof. Each source binder
+has its write, and every other binding record is accounted for by a
+temporary or the binding of an atomic statement. -/
+def RowContext.sourceRecords (d : RowContext C P Ty) : Prop :=
+  (∀ pre (e : Ev Ty) post, d.node.evs = pre ++ e :: post →
+    ∀ (i : Nat) name, e.boundRefs[i]? = some name →
+      ∃ (x : RowAccess d) (ts : List Place) (base : Option Place), x.sourceAt pre e i name ts base) ∧
+  (∀ (x : RowAccess d) r ts base, .refBind r ts base ∈ x.added →
+    transferBindMatches d.context (d.R.val d.m d.f) d.m.store d.store d.f.act d.input
+      d.node.evs (RowEvent.accesses d.events) r ts base = true ∨
+    atomicBindMatches d.f.act d.node.evs r ts base = true ∨
+    ∃ (pre : List (Ev Ty)) (e : Ev Ty) (post : List (Ev Ty)) (i : Nat) (name : String),
+      d.node.evs = pre ++ e :: post ∧ e.boundRefs[i]? = some name ∧
+      r = .binding d.f.act name ∧ x.sourceAt pre e i name ts base)
+
+end
+
+/-- Part 5c4c1. The same cut may witness several event boundaries. -/
+def RowPrefixPositions : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
+    (∀ pre, pre <+: d.node.evs → ∃ s prior, d.boundary pre s prior) ∧
+    (∀ pre s prior, d.boundary pre s prior → d.prefixPosition pre s prior) ∧
+    (∀ x : RowAccess d, (∃ pre e sa, x.atEvent pre e sa) ∧
+      ∀ pre e sa, x.atEvent pre e sa → x.positionFacts sa) ∧
+    (∀ pre fn args writes dest post, d.node.evs = pre ++ .call fn args writes dest true :: post →
+      d.preparedAt pre fn args writes dest) ∧
+    (∀ pre p dest post, d.node.evs = pre ++ .pop p dest :: post → d.takeAddresses pre p dest)
+
+/-- Part 5c4c2. Include the lookup before a name's first binding. -/
+def RowPrefixBindings : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
+    d.sourceRecords ∧
+    ∀ pre s prior, d.boundary pre s prior →
+      (∀ name ∈ d.node.evs.flatMap Ev.boundRefs,
+        (boundSoFar d.f.act prior).lookup name = (d.captures pre).refs.lookup name) ∧
+      (∀ e post, d.node.evs = pre ++ e :: post → d.formations pre e s prior)
+
+/-- Part 5c4c3 needs only the record clause from part 5c4c2. -/
+def RowPrefixReferences : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty), d.sourceRecords →
+    ∀ x : RowAccess d,
+      (∀ name, rootSel x.before d.f.act (.refParam name) = rootSel d.m.store d.f.act (.refParam name)) ∧
+      heldWellFormed x.before d.f.act = true
+
+/-- Part 5c4c4. Compare in each intermediate store and after the row. -/
+def RowPrefixWindows : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
+    (∀ pre s prior, d.boundary pre s prior → ∀ p dest post,
+      d.node.evs = pre ++ .pop p dest :: post → d.endTake pre p dest s prior) ∧
+    (∀ x : RowAccess d, RowComparisons d.context (d.R.val d.m d.f) d.m.store x.before d.f.act) ∧
     RowComparisons d.context (d.R.val d.m d.f) d.m.store d.store d.f.act
 
 /-! ### Part 5c4d, a binding and a surviving edit -/

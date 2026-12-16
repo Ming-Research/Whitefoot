@@ -156,9 +156,11 @@ Part L4's proofs are split into blocks under `proof/Whitefoot/OwnProofs/`, and a
 - rejected: an agent proposed four items, the static blocks together, the frame invariant's three together, and its consequences with the release once; the owner rejected it, because only three items could be in progress at once and the frame invariant's item, the longest, would set the time.
 - rejected: an agent proposed proving all 21 statements of part L4 in one item; the owner rejected it, because one long item uses none of the parallel work the three accounts allow.
 
-### decision l4-block-d-is-proved-in-twenty-three-parts
-Part L4's block D has twenty-three parts, each reading merged lemmas directly and parallel results only as premises.
+### decision l4-block-d-is-proved-in-twenty-seven-parts
+Part L4's block D has twenty-seven parts, each reading merged lemmas directly and parallel results only as premises.
 - replaced: part 5c4d as one change was on main; the architect changed it for the owner, because users of the corrected conditions would wait for all three proofs, while splitting them lets the binding, walk and access proofs proceed together at the cost of maintaining their interfaces.
+- replaced: part 5c4c, the correspondence of execution prefixes, as one item was on main; the architect changed it for the owner, because the preparation and window corrections would reach other proofs only after the whole proof, and work on the old definitions might need redoing.
+- rejected: an agent proposed one item for the corrections and access positions and one for the remaining proofs; the architect rejected it for the owner, because the binding, reference and window proofs could not proceed in parallel and a delay in one would hold up the others.
 - replaced: part 5c4, preserving shared targets through a node, as one item was on main; the architect changed it for the owner, because the segment and intermediate shape corrections would reach the other proofs only after the entire row proof.
 - rejected: an agent proposed one item for the corrections and statements and one for all of 5c4's proofs; the architect rejected it for the owner, because the comparison, prefix and edit proofs could not proceed together and their users would wait for the whole proof.
 - replaced: part 5c, a shared target identity, as one item was on main; the architect changed it for the owner, because the access bound the other parts prove against would reach main only with four to six thousand lines of proof, while they prove against a definition with a counterexample.

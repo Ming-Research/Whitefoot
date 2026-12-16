@@ -553,7 +553,7 @@ NEEDS_SAMPLE = {"scope": {"result": "success"}, "reason": {"result": "skipped"},
 
 
 def results_job_steps(text, name="Test results"):
-    """The steps, each a list of lines, of the named jobs in a workflow's text.
+    """The steps, each a list of lines, of jobs with the given name or ID.
 
     Reads only the layout the repository's workflows use (jobs at two spaces,
     their keys at four, steps at six), with no YAML library."""
@@ -568,7 +568,7 @@ def results_job_steps(text, name="Test results"):
             current.append(line)
     found = []
     for job in jobs:
-        if f"    name: {name}" not in job:
+        if f"    name: {name}" not in job and job[0] != f"  {name}:":
             continue
         steps = []
         for line in job[job.index("    steps:") + 1:]:
@@ -668,6 +668,122 @@ class Tests(unittest.TestCase):
         self.assertEqual(job_results("static", [], False, [("success", "static")], None),
                          [suite("static")])
 
+    def assert_batch_receipt_upload(self, step):
+        self.assertEqual(step[0].strip(), "- uses: actions/upload-artifact@v4")
+        lines = [line.strip() for line in step]
+        self.assertIn("if: ${{ inputs.batch_manifest != '' }}", lines)
+        self.assertIn("name: lot-check-${{ github.run_attempt }}", lines)
+        self.assertIn("path: ${{ runner.temp }}/lot-check.json", lines)
+        self.assertIn("if-no-files-found: error", lines)
+        self.assertFalse(any(line.startswith("continue-on-error:") for line in lines))
+
+    def test_fast_proof_uploads_its_stage_times_with_junit(self):
+        with open(os.path.join(WORKFLOWS, "fast.yml"), encoding="utf-8") as handle:
+            workflow = handle.read()
+        [proof] = results_job_steps(workflow, "proof")
+        [results] = results_job_steps(workflow, "results")
+        publishers = [step for step in proof if step[0].strip() == "- name: Write the stage seconds"]
+        self.assertEqual(len(publishers), 1, "the fast proof job must publish its stage seconds")
+        [budget_step] = [step for step in proof if step[0].strip() == "- name: Hold the proof stages to their budgets"]
+        [report_step] = [step for step in proof if step[0].strip() == "- name: Name the results"]
+        self.assertLess(proof.index(publishers[0]), proof.index(budget_step))
+        self.assertLess(proof.index(budget_step), proof.index(report_step))
+        self.assertIn("          TIMING: ${{ steps.timing.outcome }}", report_step)
+        self.assertIn("          BUDGET: ${{ steps.budget.outcome }}", report_step)
+        [upload] = [step for step in proof if "          name: junit-proof" in step]
+        self.assertIn("          path: ${{ runner.temp }}/junit", upload)
+        [merge] = [step for step in results if "          name: test-results" in step]
+        self.assertIn("          pattern: junit-*", merge)
+
+        with tempfile.TemporaryDirectory() as directory:
+            record = os.path.join(directory, "time-budget-overruns.txt")
+            output = os.path.join(directory, "junit")
+            os.mkdir(output)
+            os.mkdir(record + ".pending")
+            tools = os.path.join(directory, "proof-check")
+            os.mkdir(tools)
+            with open(record, "w", encoding="utf-8") as handle:
+                handle.write("  ENFORCED: proof-build-cached-wide took 558.0 s, over its 290 s linux budget\n")
+            with open(record + ".stages", "w", encoding="utf-8") as handle:
+                handle.write("proof-build-cached-wide\t558.020\t290\nproof-syntax\t1.000\t10\n")
+            xml = os.path.join(output, "proof.xml")
+            write(xml, [suite("proof")])
+            with open(xml, "rb") as handle:
+                before = handle.read()
+
+            def run(step, checkout=os.path.dirname(os.path.dirname(WORKFLOWS)), **env):
+                return subprocess.run(["bash", "-ec", step_run(step)], capture_output=True, text=True,
+                                      cwd=checkout,
+                                      env={**os.environ, "RUNNER_TEMP": directory, "PROOF_CHECK": tools,
+                                           "GITHUB_SHA": "HEAD", "GITHUB_OUTPUT": os.path.join(directory, "outputs"),
+                                           "STAGE": "success", "WHITEFOOT_TIME_BUDGET_RECORD": record, **env})
+
+            def report(stage, timing, budget):
+                result = run(report_step, STAGE=stage, TIMING=timing, BUDGET=budget)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                return ET.parse(xml).find("testsuite/error")
+
+            published = run(publishers[0])
+            self.assertEqual(published.returncode, 0, published.stderr)
+            for kind, values in (("seconds", ("558.020", "1.000")), ("budgets", ("290", "10"))):
+                with open(os.path.join(output, "proof", f"proof.{kind}.csv"), encoding="utf-8") as handle:
+                    column = "budget" if kind == "budgets" else kind
+                    self.assertEqual(list(csv.reader(handle)), [
+                        ["command", "step", "unit", column],
+                        ["proof", "proof-build-cached-wide", "proof", values[0]],
+                        ["proof", "proof-syntax", "proof", values[1]],
+                    ])
+            with open(xml, "rb") as handle:
+                self.assertEqual(handle.read(), before)
+            overrun = run(budget_step)
+            self.assertEqual(overrun.returncode, 0, overrun.stderr)
+            self.assertIn("overruns are listed and do not fail the job", overrun.stdout)
+            self.assertIsNone(report("success", "success", "success"))
+
+            with open(record, "w", encoding="utf-8") as handle:
+                handle.write("  TABLE: missing proof-build budget\n")
+            bad_budget = run(budget_step)
+            self.assertEqual(bad_budget.returncode, 1, bad_budget.stdout + bad_budget.stderr)
+            self.assertIn("TIME BUDGET TABLE FAULT", bad_budget.stdout)
+            self.assertEqual(report("success", "success", "failure").get("message"),
+                             "the step Hold the proof stages to their budgets failed")
+
+            os.unlink(record + ".stages")
+            missing = run(publishers[0])
+            self.assertEqual(missing.returncode, 1, missing.stderr)
+            self.assertIn(record + ".stages", missing.stderr)
+            self.assertEqual(report("success", "failure", "success").get("message"),
+                             "the step Write the stage seconds failed")
+            self.assertEqual(report("failure", "failure", "failure").get("message").splitlines()[0],
+                             "the step proof failed")
+
+            os.rmdir(record + ".pending")
+            with open(record, "w", encoding="utf-8") as handle:
+                handle.write("  COLLECTION: proof-build-cached: could not create the stage record\n")
+            verdict_flag = os.path.join(directory, "verdict-output")
+            missing = run(publishers[0], GITHUB_OUTPUT=verdict_flag)
+            self.assertEqual(missing.returncode, 1, missing.stderr)
+            self.assertIn(record + ".stages", missing.stderr)
+            with open(verdict_flag, encoding="utf-8") as handle:
+                self.assertEqual(handle.read(), "recorded=true\n")
+            collection = run(budget_step)
+            self.assertEqual(collection.returncode, 1, collection.stdout + collection.stderr)
+            self.assertIn("STAGE TIMING COLLECTION FAILED", collection.stdout)
+            self.assertEqual(report("success", "failure", "failure").get("message"),
+                             "the step Write the stage seconds failed")
+
+            legacy_checkout = os.path.join(directory, "legacy-checkout")
+            os.makedirs(os.path.join(legacy_checkout, ".github"))
+            with open(os.path.join(legacy_checkout, ".github", "run-check.pl"), "w", encoding="utf-8") as handle:
+                handle.write("# Reports budget overruns only.\n")
+            with open(record, "w", encoding="utf-8") as handle:
+                handle.write("  ENFORCED: proof-build-cached exceeded its budget\n")
+            legacy = os.path.join(directory, "legacy")
+            skipped = run(publishers[0], checkout=legacy_checkout, RUNNER_TEMP=legacy, GITHUB_SHA="")
+            self.assertEqual(skipped.returncode, 0, skipped.stderr)
+            self.assertFalse(os.path.exists(legacy))
+            self.assertIsNone(report("success", "success", "skipped"))
+
     def test_every_results_job_writes_its_xml_without_fetching_the_repository(self):
         # The job `Test results` of a workflow says how each other job ended.
         # It reads no file of the repository: a checkout of one needs github.com,
@@ -684,19 +800,28 @@ class Tests(unittest.TestCase):
         runs = {}
         for name, steps in found.items():
             heads = [step[0].strip() for step in steps]
-            # The jobs that run budgeted stages take the files the stage jobs
-            # wrote (`stages-*`) into the artifact they upload.
-            stage_files = [] if name == "design-readiness.yml" else ["- uses: actions/download-artifact@v4",
-                                                                    "- name: Check the stage files"]
-            self.assertEqual(heads, ["- name: Name the results"] + stage_files + ["- uses: actions/upload-artifact@v4"],
-                             name + " has steps other than the named one, the stage files and the upload")
+            expected = ["- name: Name the results"]
+            if name != "design-readiness.yml":
+                expected += ["- uses: actions/download-artifact@v4", "- name: Check the stage files"]
+                self.assertIn("pattern: stages-*", "\n".join(steps[1]))
+                self.assertIn("path: ${{ runner.temp }}/junit", "\n".join(steps[1]))
+            expected += ["- uses: actions/upload-artifact@v4"] * 2
+            self.assertEqual(heads, expected, name)
+            results_upload = "\n".join(steps[-2])
+            self.assertIn("name: test-results", results_upload)
+            self.assertIn("path: ${{ runner.temp }}/junit", results_upload)
+            if name != "design-readiness.yml":
+                self.assertIn("if-no-files-found: error", results_upload)
+            self.assert_batch_receipt_upload(steps[-1])
             runs[name] = step_run(steps[0])
             self.assertTrue(runs[name], name + " has no run text in its named step")
         self.assertEqual(len(set(runs.values())), 1, "the named steps differ between workflows")
         needs = NEEDS_SAMPLE
         temp = tempfile.mkdtemp()
         subprocess.run(["sh", "-c", next(iter(runs.values()))], check=True,
-                       env={**os.environ, "NEEDS": json.dumps(needs), "RUNNER_TEMP": temp})
+                       env={**os.environ, "NEEDS": json.dumps(needs), "RUNNER_TEMP": temp, "LOT_CHECK": ""})
+        receipt_path = os.path.join(temp, "lot-check.json")
+        self.assertFalse(os.path.exists(receipt_path))
         with open(os.path.join(temp, "junit", "Test results.xml"), encoding="utf-8") as handle:
             text = handle.read()
         suites = {each.get("name"): each for each in ET.fromstring(text).iter("testsuite")}
@@ -708,6 +833,32 @@ class Tests(unittest.TestCase):
                              ("sanitized", "unknown"), ("odd", "unknown")]:
             self.assertEqual(suites[name].find("error").get("message"), failed.format(name, result))
         self.assertEqual(text, NEEDS_XML)
+        receipt = {"commit": "a" * 40, "sha256": "b" * 64, "workflow": "proof.yml", "run": 23}
+        subprocess.run(["sh", "-c", next(iter(runs.values()))], check=True,
+                       env={**os.environ, "NEEDS": json.dumps(needs), "RUNNER_TEMP": temp,
+                            "LOT_CHECK": json.dumps(receipt), "GITHUB_RUN_ATTEMPT": "3"})
+        with open(receipt_path, encoding="utf-8") as handle:
+            self.assertEqual(json.load(handle), {**receipt, "attempt": 3})
+        with open(os.path.join(temp, "junit", "Test results.xml"), encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), NEEDS_XML)
+
+    def test_gate_uploads_the_receipt_separately_from_merged_results(self):
+        with open(os.path.join(WORKFLOWS, "gate.yml"), encoding="utf-8") as handle:
+            [steps] = results_job_steps(handle.read(), "Gate on both platforms")
+        [merge] = [step for step in steps if step[0].strip() == "- uses: actions/upload-artifact/merge@v4"]
+        self.assertIn("name: test-results", "\n".join(merge))
+        self.assertIn("pattern: junit-*", "\n".join(merge))
+        save, upload = steps[-2:]
+        self.assertEqual(save[0].strip(), "- name: Save the checked batch")
+        self.assert_batch_receipt_upload(upload)
+        receipt = {"commit": "a" * 40, "sha256": "b" * 64, "workflow": "gate.yml", "run": 23}
+        with tempfile.TemporaryDirectory() as directory:
+            command = ["sh", "-ec", step_run(save)]
+            env = {**os.environ, "RUNNER_TEMP": directory, "GITHUB_RUN_ATTEMPT": "3"}
+            self.assertNotEqual(subprocess.run(command, env={**env, "LOT_CHECK": ""}).returncode, 0)
+            subprocess.run(command, check=True, env={**env, "LOT_CHECK": json.dumps(receipt)})
+            with open(os.path.join(directory, "lot-check.json"), encoding="utf-8") as handle:
+                self.assertEqual(json.load(handle), {**receipt, "attempt": 3})
 
     def stage_files(self, lines_by_record, command="gate", unit="unit-part-1 (ubuntu-24.04)"):
         directory = tempfile.mkdtemp()
@@ -816,6 +967,81 @@ class Tests(unittest.TestCase):
         self.assertTrue(scripts[0])
         self.assertEqual(len(set(scripts)), 1)
         return scripts[0]
+
+    def test_gate_downloads_the_artifact_it_just_merged(self):
+        import contextlib
+        import hashlib
+        import io
+        from pathlib import Path
+        import time
+        from unittest.mock import patch
+        import zipfile
+
+        workflow = Path(WORKFLOWS, "gate.yml").read_text(encoding="utf-8")
+        [steps] = results_job_steps(workflow, "Gate on both platforms")
+        downloads = [step for step in steps if step[0].strip() == "- name: Download merged test results"]
+        self.assertEqual(len(downloads), 1, "Gate needs a download step that uses its own merge output")
+        [download] = downloads
+        self.assertIn("          ARTIFACT_ID: ${{ steps.merge-results.outputs.artifact-id }}", download)
+        self.assertIn("          ARTIFACT_DIGEST: ${{ steps.merge-results.outputs.artifact-digest }}", download)
+        script = step_run(download).splitlines()
+        self.assertEqual(script[0], "python3 -B - <<'PY_DOWNLOAD_RESULTS'")
+        self.assertEqual(script[-1], "PY_DOWNLOAD_RESULTS")
+        code = compile("\n".join(script[1:-1]), "gate.yml download step", "exec")
+
+        paths = {"static.xml": "<testsuites/>", "static/gate.seconds.csv": "seconds\n",
+                 "static/gate.budgets.csv": "budgets\n"}
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w") as zipped:
+            for name, contents in paths.items():
+                zipped.writestr(name, contents)
+        good_zip = archive.getvalue()
+        bad_zip = b"incomplete ZIP"
+        # Change the last stored member without updating its CRC or size.
+        bad_crc_zip = good_zip.replace(b"budgets\n", b"corrupt\n", 1)
+        filename = "résultat.xml"
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w") as zipped:
+            zipped.writestr(filename, "<testsuites/>")
+        # Preserve the ZIP headers and UTF-8 flag while corrupting the filename.
+        bad_name_zip = archive.getvalue().replace(filename.encode(), b"\xff" + filename.encode()[1:])
+        command = ["gh", "api", "repos/test/repo/actions/artifacts/42/zip"]
+        missing = subprocess.CalledProcessError(1, command, stderr=b"gh: HTTP 404")
+        timeout = subprocess.TimeoutExpired(command, 20)
+        cases = (
+            ("first read", [good_zip], good_zip, ""),
+            ("temporary absence", [missing, good_zip], good_zip, ""),
+            ("temporary timeout", [timeout, good_zip], good_zip, ""),
+            ("persistent absence", [missing] * 4, good_zip, "42.*404"),
+            ("wrong bytes", [bad_zip] * 4, good_zip, "42.*digest"),
+            ("invalid ZIP", [bad_zip], bad_zip, "42.*ZIP"),
+            ("invalid UTF-8 filename", [bad_name_zip], bad_name_zip, "42.*ZIP.*utf-8"),
+            ("CRC failure after successful members", [bad_crc_zip], bad_crc_zip, "42.*ZIP.*Bad CRC-32"),
+        )
+        for name, answers, expected_bytes, error in cases:
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as directory:
+                env = {"RUNNER_TEMP": directory, "GITHUB_REPOSITORY": "test/repo",
+                       "GITHUB_RUN_ID": "1", "GITHUB_RUN_ATTEMPT": "2", "ARTIFACT_ID": "42",
+                       "ARTIFACT_DIGEST": hashlib.sha256(expected_bytes).hexdigest()}
+                responses = [subprocess.CompletedProcess(command, 0, stdout=answer) if isinstance(answer, bytes)
+                             else answer for answer in answers]
+                with (patch.dict(os.environ, env), patch.object(subprocess, "run", side_effect=responses) as call,
+                      patch.object(time, "sleep") as wait, contextlib.redirect_stdout(io.StringIO())):
+                    if error:
+                        with self.assertRaisesRegex(SystemExit, error):
+                            exec(code, {})
+                    else:
+                        exec(code, {})
+                self.assertEqual(call.call_count, len(answers))
+                self.assertEqual(wait.call_count, len(answers) - 1)
+                for attempted in call.call_args_list:
+                    self.assertEqual(attempted.args[0], command)
+                    self.assertGreater(attempted.kwargs["timeout"], 0)
+                result = Path(directory, "junit")
+                if error:
+                    self.assertFalse(result.exists())
+                else:
+                    self.assertEqual({path: (result / path).read_text(encoding="utf-8") for path in paths}, paths)
 
     def test_stage_check_distinguishes_missing_pairs_from_a_scope_skip(self):
         script = self.stage_check(("io-hosts", "proof"))
