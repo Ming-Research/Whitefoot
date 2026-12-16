@@ -1043,11 +1043,12 @@ def SummaryHolds (σ : StateSetting) (st : State σ) (h : HeaderInfo) (v : SValu
 /-- A selector name can be shared by repeated descriptions. Every
 active occurrence must supply the same operand, even on a back edge
 where the source itself uses the previous header's input names. -/
-def HeaderInfo.selectorValues (h : HeaderInfo) (r : String) (ts active : List RefTarget)
+def HeaderInfo.selectorValues {σ : StateSetting} (h : HeaderInfo) (st : State σ)
+    (r : String) (ts active : List RefTarget)
     (memo : List (String × Option Held)) : List (String × Option Held) :=
   let values := active.flatMap fun t =>
     ((h.captureAt r t).operands.zip t.capture.operands).map fun (key, x) => (key, contentIn memo x)
-  let (positions, parents) := h.selectorNames r ts
+  let (positions, parents) := h.selectorNames st r ts
   (positions ++ parents).map fun key =>
     let candidates := ((values.filter (·.1 == key)).map Prod.snd).eraseDups
     (key, match candidates with | [value] => value | _ => none)
@@ -1062,12 +1063,13 @@ def HeaderInfo.withSummaries {σ : StateSetting} (h : HeaderInfo) (st input : St
     let actual := (a.place r).bind a.store.get?
     let live := (a.place r).any fun p => σ.refValid a.history p.root
     let incoming := (input.rootVer r).toList.flatMap (input.targetsOf input.nodes.length)
-    let active := input.summaryTargets (incoming.filter (RefTarget.selected v memo))
+    let selected := RefTarget.selected v memo
+    let active := input.summaryTargets (incoming.filter selected) selected
     let keys := (active.map (h.choiceName r)).eraseDups
     let saved := match actual with
       | some (.range ..) => (input.rootVer r).bind (contentIn memo)
       | _ => actual
-    let selectors := h.selectorValues r ts (if live then active else []) memo
+    let selectors := h.selectorValues st r ts (if live then active else []) memo
     let choices := (h.choiceNames st r ts).map fun key =>
       (key, if live && keys == [key] && h.enabled st v r ts key then saved else none)
     (h.summaryName r, actual) :: (selectors ++ choices))

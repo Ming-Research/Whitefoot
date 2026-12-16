@@ -649,14 +649,45 @@ when the write list also records the rebinding. -/
 def HeaderInfo.overlayRoots (h : HeaderInfo) : List String :=
   (h.writes.map (·.1)).eraseDups.filter fun r => !h.summaries.any (·.1 == r)
 
-/-- Resolve the source spellings before allocating any header names. -/
-def State.summaryTargets {σ : StateSetting} (st : State σ) (ts : List RefTarget) : List RefTarget :=
-  ts.map fun t =>
-    { t with
+/-- The step appended by a range formation, as in StepR.tag. A formal
+starts at its own referent root. No endpoint or binding name enters this key. -/
+def Capture.stepKey : Capture → String
+  | .interval .. => "@range"
+  | .page .. => "@page"
+  | .segment .. => "@segment"
+  | .all => "@segAll"
+  | .formal _ | .plain => ""
+
+/-- Resolve each parent before appending its selector. Every parent
+is an older value, so the number of nodes bounds the walk. On an
+incoming edge follow only the alternatives selected on that edge. -/
+def State.selectorPaths {σ : StateSetting} (st : State σ) (take : RefTarget → Bool) :
+    Nat → String → List String
+  | 0, _ => []
+  | n + 1, ref =>
+    let parents := (st.targetsOf (n + 1) ref).filter fun t => t.capture.mode?.isSome && take t
+    parents.flatMap fun t =>
+      let prefixes := match t.parentSteps, t.capture.parent? with
+        | some steps, _ => [steps]
+        | none, some parent => st.selectorPaths take n parent
+        | none, none => [""]
+      prefixes.map fun pre => pre ++ t.capture.stepKey
+
+/-- Resolve source spellings and the steps through a parent capture
+before allocating any header names. -/
+def State.summaryTargets {σ : StateSetting} (st : State σ) (ts : List RefTarget)
+    (take : RefTarget → Bool := fun _ => true) : List RefTarget :=
+  ts.flatMap fun t =>
+    let t := { t with
       path := t.path.canonical st.canon
       capture := t.capture.canonical st.canon
       projection := t.projection.map st.canon
       choice := none }
+    match t.parentSteps, t.capture.parent? with
+    | none, some parent =>
+      (st.selectorPaths take st.nodes.length parent).eraseDups.map fun steps =>
+        { t with parentSteps := some steps }
+    | _, _ => [t]
 
 /-- REF-1 keys an ordinary captured index by its position in the shape.
 Field and payload steps distinguish positions, earlier index values do not. -/
@@ -676,7 +707,7 @@ def HeaderInfo.indices (h : HeaderInfo) : List String :=
 /-- Path to the final selector with all earlier indices converted. -/
 def HeaderInfo.pathKey (h : HeaderInfo) (r : String) (t : RefTarget) : String :=
   readComponent r ++ "@" ++ readComponent t.root ++
-    "@" ++ readComponent (h.indexPath r t.root t.path).key
+    "@" ++ readComponent (h.indexPath r t.root t.path).key ++ t.parentSteps.getD ""
 
 /-- Like StepR.atHeader, identify a terminal selector by its position
 and give the two ends of a range different names. An incoming subrange
@@ -691,9 +722,10 @@ def HeaderInfo.captureAt (h : HeaderInfo) (r : String) (t : RefTarget) : Capture
   | c => c
 
 /-- Numeric inputs and parent captures have different types. -/
-def HeaderInfo.selectorNames (h : HeaderInfo) (r : String) (ts : List RefTarget) :
+def HeaderInfo.selectorNames {σ : StateSetting} (h : HeaderInfo) (entering : State σ)
+    (r : String) (ts : List RefTarget) :
     List String × List String :=
-  let cs := ts.map (h.captureAt r)
+  let cs := (entering.summaryTargets ts).map (h.captureAt r)
   ((cs.flatMap Capture.positions).eraseDups, (cs.filterMap Capture.parent?).eraseDups)
 
 /-- The source names of the operands and the order of the alternatives
@@ -730,7 +762,7 @@ def HeaderInfo.choiceNames {σ : StateSetting} (h : HeaderInfo) (entering : Stat
 
 def HeaderInfo.summaryInputNames {σ : StateSetting} (h : HeaderInfo) (entering : State σ)
     (r : String) (ts : List RefTarget) : List String :=
-  let (positions, parents) := h.selectorNames r ts
+  let (positions, parents) := h.selectorNames entering r ts
   positions ++ parents ++ h.choiceNames entering r ts
 
 /-- What a loop's invariants state, in written order. -/
@@ -791,7 +823,7 @@ def headerBases {σ : StateSetting} (entering : State σ) (h : HeaderInfo) : Sta
     | none => st) entering
   let addIndex := fun (s : State σ) key => s.addNode key (.val .own) (σ.int 64 false)
   h.summaries.foldl (fun st (r, ts) =>
-    let (positions, parents) := h.selectorNames r ts
+    let (positions, parents) := h.selectorNames entering r ts
     let st := positions.foldl addIndex st
     match entering.versionType r [] with
     | none => st
@@ -878,10 +910,12 @@ def HeaderInfo.formedIn {σ : StateSetting} (h : HeaderInfo) (entering : State �
     h.writes.all (fun w => (entering.versionType w.1 w.2).isSome ||
       ((entering.rootVer w.1).isNone && h.counted.any (·.root == w.1))) &&
     h.summaries.all (fun (r, ts) => ((entering.versionType r []).bind σ.referent).isSome &&
-      !ts.isEmpty && (entering.summaryTargets ts).all fun t =>
-      (entering.versionType t.root t.path).isSome && entering.isVer t.ver &&
-      t.path.subscripts.all entering.isVal && t.operands.all entering.isVal &&
-      (t.capture != .plain || t.projection == entering.projectionOf t.root)) &&
+      !ts.isEmpty && ts.all fun source =>
+        let resolved := entering.summaryTargets [source]
+        !resolved.isEmpty && resolved.all fun t =>
+          (entering.versionType t.root t.path).isSome && entering.isVer t.ver &&
+          t.path.subscripts.all entering.isVal && t.operands.all entering.isVal &&
+          (t.capture != .plain || t.projection == entering.projectionOf t.root)) &&
     h.summaries.all (fun (r, ts) => (h.targets entering bases r ts).all fun t =>
       bases.rootVer t.root == some t.ver && bases.isVer t.ver && bases.capturePath t.root t.path &&
         t.capture.operands.all bases.isVal && (t.capture != .plain ||

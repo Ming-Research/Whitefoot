@@ -181,6 +181,9 @@ structure RefTarget where
   mapping the logical first step to a physical place. -/
   projection : Option String := none
   choice : Option TargetChoice := none
+  /-- A header replaces a subrange's parent with an opaque capture.
+  Keep the resolved selector steps leading to it for later headers. -/
+  parentSteps : Option String := none
   deriving DecidableEq, Repr
 
 def RefTarget.operands (t : RefTarget) : List String :=
