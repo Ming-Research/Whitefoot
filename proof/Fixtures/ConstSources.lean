@@ -162,6 +162,33 @@ def slotsField := holder (tyN "Slots" [tyP "u8", [.const three]])
 #guard slotsField.unitModules.all fun m => (Kernel.moduleDecls slotsField m).all fun (f, _) =>
   (Kernel.Modules.resolvePath prelNoSlots slotsField m f .typeName (here "Slots")).isNone
 
+-- #1278 restricts independent extra candidates to constructors and bounds.
+#guard (slotsOf prelNoSlots l3SlotsExtra slotsField "Holder").map (·.receiver) == [none]
+#guard (Kernel.moduleDecls slotsField Kernel.bundleModule).any fun (f, d) =>
+  let sc := Kernel.NameScope.of prelNoSlots l3SlotsExtra slotsField Kernel.bundleModule f d
+  d.name == "Holder" && (Kernel.L3.argumentFaults sc).any (fun (_, r) => r.rule == "TYPE-5")
+
+-- A lexical lookup considers both value and callable targets. An arbitrary
+-- prelude may give a value target a function class and a const parameter.
+private def valueOnly : Params := { fixtureParams with prel := ("apply", .value) :: fixtureParams.prel }
+private def extraFunction : Kernel.L3Params :=
+  { l3Fixture with
+    prelExtra := ("apply", .function) :: l3Fixture.prelExtra
+    prelSig := fun n => if n == "apply" then
+      some { generics := [{ name := "k", kind := "const", ty := tyP "u64" }] }
+      else l3Fixture.prelSig n }
+
+private def valueCall : Program :=
+  constructed [.decl (mainView
+    [stmt (.call (callW (here "apply") (cat 30 40) [] [[.const three]])) (cat 29 41),
+     exitWith "0" (cat 60 90)] (cat 20 28))]
+
+#guard argumentsPass valueOnly extraFunction valueCall
+#guard (slotsOf valueOnly extraFunction valueCall "main").any fun a =>
+  a.position == 0 && a.value == three && a.receiver == some Kernel.Ty.u64
+#guard (Kernel.Modules.resolvePath valueOnly valueCall Kernel.bundleModule constructedFile
+  .callable (here "apply")).isNone
+
 /-! ## A sibling that elaborates to nothing -/
 
 /-- `struct Holder` whose field's written type is `Slots<[1], 3>`: its type
@@ -211,25 +238,27 @@ def namedBinder : Program :=
 
 /-! ## A binding expands but the lookup of its interface parameters fails -/
 
-private def boundField : Program :=
+private def boundFieldWith (header : Sig) : Program :=
   constructed
     [.decl (ifaceView "I" [] (cat 3 8) [{ name := "n", kind := "const", ty := tyP "u16" }]),
-     .decl (bindingView "B" "I" [[.const three]] [] (cat 9 14)),
+     .decl { (bindingView "B" "I" [[.const three]] [] (cat 9 14)) with header },
      .decl { kind := .struct, name := "Tag", generic := true, site := cat 15 19,
              header := { generics := [{ name := "k", kind := "const", ty := tyP "u8" }] } },
      .decl { kind := .struct, name := "Holder", site := cat 20 40,
              fields := [{ name := "x", ty := tyN "Tag" [tyN "B"], site := cat 25 35 }] },
      .decl (mainView [exitWith "0" (cat 60 90)] (cat 50 59))]
 
+private def boundField := boundFieldWith {}
+
 private def extraI : Kernel.L3Params :=
   { l3Fixture with prelExtra := ("I", .nominalType) :: l3Fixture.prelExtra }
 
 -- In both cases the group lookup selects I and B supplies the literal 3.
 -- Count the candidates admitted by the wider lookup and the parameters it reads.
-private def bindingWidths (l3 : Kernel.L3Params) : Option (Nat × Nat) :=
-  (Kernel.moduleDecls boundField Kernel.bundleModule).findSome? fun (f, d) => do
+private def bindingWidths (l3 : Kernel.L3Params) (p : Program := boundField) : Option (Nat × Nat) :=
+  (Kernel.moduleDecls p Kernel.bundleModule).findSome? fun (f, d) => do
     guard (d.name == "Holder")
-    let sc := Kernel.NameScope.of fixtureParams l3 boundField Kernel.bundleModule f d
+    let sc := Kernel.NameScope.of fixtureParams l3 p Kernel.bundleModule f d
     let some (.binding r b) := Kernel.groupTarget sc none (cat 25 35) (here "B") | failure
     let src ← Kernel.scopeOf sc r b
     let (q, _) ← b.bindsTo
@@ -252,6 +281,16 @@ private def bindingWidths (l3 : Kernel.L3Params) : Option (Nat × Nat) :=
 #guard (Kernel.type6Inventory fixtureParams l3Fixture boundField Kernel.bundleModule).isEmpty
 #guard (Kernel.type6Inventory fixtureParams extraI boundField Kernel.bundleModule).any fun r =>
   r.rule == "TYPE-6" && r.payload.take 2 == ["condition 3", "I"]
+
+-- After #1278 a local type parameter can still compete with the interface.
+private def shadowedI := boundFieldWith { generics := [{ name := "I" }] }
+
+#guard bindingWidths extraI == some (1, 1)
+#guard (slotsOf fixtureParams extraI boundField "Holder").map (·.receiver) == [some Kernel.Ty.u8]
+#guard bindingWidths l3Fixture shadowedI == some (2, 0)
+#guard (slotsOf fixtureParams l3Fixture shadowedI "Holder").isEmpty
+#guard (Kernel.type6Inventory fixtureParams l3Fixture shadowedI Kernel.bundleModule).any fun r =>
+  r.rule == "TYPE-6" && r.payload.take 2 == ["condition 5", "I"]
 
 /-! ## Direct, forwarded and repeated bound arguments of one application -/
 
