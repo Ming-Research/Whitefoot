@@ -604,55 +604,11 @@ end
 
 /-! ## Values, parts and places -/
 
-theorem get?_snoc (s : Store) (p : Place) (w : Owned) (i : Nat) (h : s.get? p = some (.owned w)) :
-    s.get? ⟨p.root, p.path ++ [i]⟩ = (w.at? [i]).map Held.owned := by
-  obtain ⟨r, path⟩ := p
-  cases path with
-  | nil =>
-    simp [Store.get?] at h
-    simp [Store.get?, h]
-  | cons j rest =>
-    rcases hr : s.root? r with _ | (v | q | ⟨b, es⟩)
-    · simp [Store.get?, hr] at h
-    · simp [Store.get?, hr] at h ⊢
-      have := rel_at?_append v (j :: rest) [i]
-      simp [h] at this
-      simp [this]
-    · simp [Store.get?, hr] at h
-    · simp [Store.get?, hr] at h
-
-theorem part_value (c : Cursor) (w : Owned) (i : Nat) (h : c.value? = some w) :
-    (c.part i).map Cursor.value? = (w.at? [i]).map some := by
-  cases c with
-  | held x hd =>
-    cases hd with
-    | owned v =>
-      simp only [Cursor.value?, Option.some.injEq] at h
-      subst h
-      simp only [Cursor.part]
-      rcases v.at? [i] with _ | u <;> rfl
-    | ref p => simp [Cursor.value?] at h
-    | range b es => simp [Cursor.value?] at h
-  | value v =>
-    simp only [Cursor.value?, Option.some.injEq] at h
-    subst h
-    simp only [Cursor.part]
-    rcases v.at? [i] with _ | u <;> rfl
-  | place s p =>
-    have hg : s.get? p = some (.owned w) := by
-      simp only [Cursor.value?] at h
-      split at h <;> simp_all
-    have hq := get?_snoc s p w i hg
-    rcases hw : w.at? [i] with _ | u
-    · simp [Cursor.part, hq, hw]
-    · simp [Cursor.part, Cursor.value?, hq, hw]
-  | through s hd => simp [Cursor.value?] at h
-
-theorem part_of_valued {c : Cursor} {w : Owned} (h : c.value? = some w) (i : Nat) :
-    (c.part i = none ∧ w.at? [i] = none) ∨
-      ∃ c' w', c.part i = some c' ∧ c'.value? = some w' ∧ w.at? [i] = some w' := by
-  have hp := part_value c w i h
-  rcases hc : c.part i with _ | c' <;> rcases hw : w.at? [i] with _ | w'
+theorem part_of_valued {c : Cursor} {w : Owned} (h : c.value? = some w) (i : Nat) (pre : Path) :
+    (c.part i pre = none ∧ w.at? (pre ++ [i]) = none) ∨
+      ∃ c' w', c.part i pre = some c' ∧ c'.value? = some w' ∧ w.at? (pre ++ [i]) = some w' := by
+  have hp := rel_part_value c w i pre h
+  rcases hc : c.part i pre with _ | c' <;> rcases hw : w.at? (pre ++ [i]) with _ | w'
   · exact Or.inl ⟨rfl, rfl⟩
   · rw [hc, hw] at hp; simp at hp
   · rw [hc, hw] at hp; simp at hp
@@ -661,15 +617,13 @@ theorem part_of_valued {c : Cursor} {w : Owned} (h : c.value? = some w) (i : Nat
     exact Or.inr ⟨c', w', rfl, hp, rfl⟩
 
 theorem part_of_int {c : Cursor} {b : Nat} {s : Bool} {z : Int} (h : c.value? = some (.int b s z))
-    (i : Nat) : c.part i = none := by
-  rcases part_of_valued h i with ⟨hn, _⟩ | ⟨c', w', _, _, hw⟩
+    (i : Nat) (pre : Path) : c.part i pre = none := by
+  rcases part_of_valued h i pre with ⟨hn, _⟩ | ⟨c', w', _, _, hw⟩
   · exact hn
-  · first
-      | simp [Owned.at?] at hw
-      | cases hw
+  · cases pre <;> simp [Owned.at?] at hw
 
-theorem place_part {s : Store} {p : Place} {k : Nat} {c' : Cursor}
-    (h : (Cursor.place s p).part k = some c') : ∃ q, c' = .place s q := by
+theorem place_part {s : Store} {p : Place} {k : Nat} {pre : Path} {c' : Cursor}
+    (h : (Cursor.place s p).part k pre = some c') : ∃ q, c' = .place s q := by
   simp only [Cursor.part] at h
   split at h
   · exact ⟨_, (Option.some.inj h).symm⟩
@@ -779,9 +733,9 @@ theorem strong_curVal {h1 h2 : σ.History} {o1 o2 : Option (ReadSoFar σ)} (h : 
 
 /-- A step that takes a part of what a read reads, chosen from the read's type
 and value. -/
-def partStep (sel : σ.Ty → Option Owned → Option (Nat × σ.Ty)) (r : ReadSoFar σ) :
+def partStep (parents : σ.Ty → Path) (sel : σ.Ty → Option Owned → Option (Nat × σ.Ty)) (r : ReadSoFar σ) :
     Option (ReadSoFar σ) :=
-  (sel r.2.1 r.1.value?).bind fun p => (r.1.part p.1).map fun c => (c, p.2, r.2.2)
+  (sel r.2.1 r.1.value?).bind fun p => (r.1.part p.1 (parents r.2.1)).map fun c => (c, p.2, r.2.2)
 
 /-- The part a payload selection takes. -/
 def selPayload (σ : RelSetting) (v fl : String) (ty : σ.Ty) (vo : Option Owned) :
@@ -805,17 +759,17 @@ def plainIndex (σ : RelSetting) (z : Int) (r : ReadSoFar σ) : Option (ReadSoFa
   match σ.element ty, c.value? with
   | some ty', some w =>
     match σ.slot ty w z with
-    | some k => (c.part k).map fun c' => (c', ty', e)
+    | some k => (c.part k (σ.slotsPath ty)).map fun c' => (c', ty', e)
     | none => none
   | _, _ => none
 
-theorem stepField_eq (fl : String) : stepField σ fl = partStep (fun ty _ => σ.field ty fl) := by
+theorem stepField_eq (fl : String) : stepField σ fl = partStep (fun _ => []) (fun ty _ => σ.field ty fl) := by
   funext r
   obtain ⟨c, ty, e⟩ := r
   simp only [stepField, partStep]
   rcases σ.field ty fl with _ | ⟨i, ty'⟩ <;> rfl
 
-theorem stepPayload_eq (v fl : String) : stepPayload σ v fl = partStep (selPayload σ v fl) := by
+theorem stepPayload_eq (v fl : String) : stepPayload σ v fl = partStep (fun _ => []) (selPayload σ v fl) := by
   funext r
   obtain ⟨c, ty, e⟩ := r
   cases h1 : σ.variants ty with
@@ -846,7 +800,7 @@ theorem stepIndex_plain (z : Int) (c : Cursor) (ty : σ.Ty) (e : Bool) (hc : ∀
   | value v => first | rfl | simp only [stepIndex, plainIndex]
   | place s p => first | rfl | simp only [stepIndex, plainIndex]
 
-theorem plainIndex_eq (z : Int) : plainIndex σ z = partStep (selIndex σ z) := by
+theorem plainIndex_eq (z : Int) : plainIndex σ z = partStep σ.slotsPath (selIndex σ z) := by
   funext r
   obtain ⟨c, ty, e⟩ := r
   cases h1 : σ.element ty with
@@ -859,33 +813,33 @@ theorem plainIndex_eq (z : Int) : plainIndex σ z = partStep (selIndex σ z) := 
       | none => simp [plainIndex, partStep, selIndex, h1, h2, h3]
       | some k => simp [plainIndex, partStep, selIndex, h1, h2, h3]
 
-theorem partStep_none {sel : σ.Ty → Option Owned → Option (Nat × σ.Ty)} {c : Cursor}
-    (hc : ∀ i, c.part i = none) (ty : σ.Ty) (e : Bool) : partStep sel (c, ty, e) = none := by
+theorem partStep_none {parents : σ.Ty → Path} {sel : σ.Ty → Option Owned → Option (Nat × σ.Ty)} {c : Cursor}
+    (hc : ∀ i pre, c.part i pre = none) (ty : σ.Ty) (e : Bool) : partStep parents sel (c, ty, e) = none := by
   simp only [partStep]
   rcases sel ty c.value? with _ | ⟨k, t⟩
   · rfl
-  · show (c.part k).map _ = none
-    rw [hc k]
+  · show (c.part k (parents ty)).map _ = none
+    rw [hc k (parents ty)]
     rfl
 
-theorem intCur_partStep {sel : σ.Ty → Option Owned → Option (Nat × σ.Ty)}
-    {o : Option (ReadSoFar σ)} (h : IntCur o) : o.bind (partStep sel) = none := by
+theorem intCur_partStep {parents : σ.Ty → Path} {sel : σ.Ty → Option Owned → Option (Nat × σ.Ty)}
+    {o : Option (ReadSoFar σ)} (h : IntCur o) : o.bind (partStep parents sel) = none := by
   rcases o with _ | ⟨c, ty, e⟩
   · rfl
   · obtain ⟨b, s, z, hv⟩ := h c ty e rfl
-    show partStep sel (c, ty, e) = none
-    exact partStep_none (fun i => part_of_int hv i) ty e
+    show partStep parents sel (c, ty, e) = none
+    exact partStep_none (fun i pre => part_of_int hv i pre) ty e
 
-theorem partStep_valued {c1 c2 : Cursor} {w : Owned} (hw1 : c1.value? = some w)
+theorem partStep_valued {parents : σ.Ty → Path} {c1 c2 : Cursor} {w : Owned} (hw1 : c1.value? = some w)
     (hw2 : c2.value? = some w) (sel : σ.Ty → Option Owned → Option (Nat × σ.Ty)) (ty : σ.Ty)
     (e1 e2 : Bool) (h1 h2 : σ.History) :
-    Strong h1 h2 (partStep sel (c1, ty, e1)) (partStep sel (c2, ty, e2)) := by
+    Strong h1 h2 (partStep parents sel (c1, ty, e1)) (partStep parents sel (c2, ty, e2)) := by
   simp only [partStep, hw1, hw2]
   rcases sel ty (some w) with _ | ⟨k, ty'⟩
   · exact trivial
-  · show Strong h1 h2 ((c1.part k).map _) ((c2.part k).map _)
-    rcases part_of_valued hw1 k with ⟨n1, a1⟩ | ⟨c1', w1, p1, v1, a1⟩ <;>
-      rcases part_of_valued hw2 k with ⟨n2, a2⟩ | ⟨c2', w2, p2, v2, a2⟩
+  · show Strong h1 h2 ((c1.part k (parents ty)).map _) ((c2.part k (parents ty)).map _)
+    rcases part_of_valued hw1 k (parents ty) with ⟨n1, a1⟩ | ⟨c1', w1, p1, v1, a1⟩ <;>
+      rcases part_of_valued hw2 k (parents ty) with ⟨n2, a2⟩ | ⟨c2', w2, p2, v2, a2⟩
     · rw [n1, n2]; exact trivial
     · rw [a1] at a2; cases a2
     · rw [a1] at a2; cases a2
@@ -894,15 +848,15 @@ theorem partStep_valued {c1 c2 : Cursor} {w : Owned} (hw1 : c1.value? = some w)
       cases a2
       exact strong_mk (Or.inl ⟨w1, v1, v2⟩)
 
-theorem partStep_strong (h1 h2 : σ.History) (sel : σ.Ty → Option Owned → Option (Nat × σ.Ty))
+theorem partStep_strong (h1 h2 : σ.History) (parents : σ.Ty → Path) (sel : σ.Ty → Option Owned → Option (Nat × σ.Ty))
     {o1 o2 : Option (ReadSoFar σ)} (h : Weak h1 h2 o1 o2) :
-    Strong h1 h2 (o1.bind (partStep sel)) (o2.bind (partStep sel)) := by
+    Strong h1 h2 (o1.bind (partStep parents sel)) (o2.bind (partStep parents sel)) := by
   rcases h with hs | ⟨i1, i2⟩
   · rcases o1 with _ | ⟨c1, ty1, e1⟩ <;> rcases o2 with _ | ⟨c2, ty2, e2⟩
     · exact trivial
     · exact hs.elim
     · exact hs.elim
-    · show Strong h1 h2 (partStep sel (c1, ty1, e1)) (partStep sel (c2, ty2, e2))
+    · show Strong h1 h2 (partStep parents sel (c1, ty1, e1)) (partStep parents sel (c2, ty2, e2))
       obtain ⟨hty, hcr⟩ := hs
       subst hty
       rcases hcr with ⟨w, hw1, hw2⟩ | ⟨x1, x2, hd, rfl, rfl, -, -, -⟩ | ⟨rfl, hpl⟩
@@ -910,21 +864,21 @@ theorem partStep_strong (h1 h2 : σ.History) (sel : σ.Ty → Option Owned → O
       · cases hd with
         | owned v => exact partStep_valued (w := v) rfl rfl sel ty1 e1 e2 h1 h2
         | ref p =>
-          rw [partStep_none (fun i => rfl), partStep_none (fun i => rfl)]
+          rw [partStep_none (fun _ _ => rfl), partStep_none (fun _ _ => rfl)]
           exact trivial
         | range b es =>
-          rw [partStep_none (fun i => rfl), partStep_none (fun i => rfl)]
+          rw [partStep_none (fun _ _ => rfl), partStep_none (fun _ _ => rfl)]
           exact trivial
       · rcases hpl with ⟨s, p, rfl⟩ | ⟨s, hd, rfl⟩
         · simp only [partStep]
           rcases sel ty1 (Cursor.place s p).value? with _ | ⟨k, t⟩
           · exact trivial
-          · show Strong h1 h2 (((Cursor.place s p).part k).map _) (((Cursor.place s p).part k).map _)
-            rcases hq : (Cursor.place s p).part k with _ | c'
+          · show Strong h1 h2 (((Cursor.place s p).part k (parents ty1)).map _) (((Cursor.place s p).part k (parents ty1)).map _)
+            rcases hq : (Cursor.place s p).part k (parents ty1) with _ | c'
             · exact trivial
             · obtain ⟨q, rfl⟩ := place_part hq
               exact strong_mk (Or.inr (Or.inr ⟨rfl, Or.inl ⟨s, q, rfl⟩⟩))
-        · rw [partStep_none (fun i => rfl), partStep_none (fun i => rfl)]
+        · rw [partStep_none (fun _ _ => rfl), partStep_none (fun _ _ => rfl)]
           exact trivial
   · rw [intCur_partStep i1, intCur_partStep i2]
     exact trivial
@@ -932,20 +886,20 @@ theorem partStep_strong (h1 h2 : σ.History) (sel : σ.Ty → Option Owned → O
 theorem field_strong (h1 h2 : σ.History) (fl : String) {o1 o2 : Option (ReadSoFar σ)}
     (h : Weak h1 h2 o1 o2) : Strong h1 h2 (o1.bind (stepField σ fl)) (o2.bind (stepField σ fl)) := by
   rw [stepField_eq]
-  exact partStep_strong h1 h2 _ h
+  exact partStep_strong h1 h2 _ _ h
 
 theorem payload_strong (h1 h2 : σ.History) (v fl : String) {o1 o2 : Option (ReadSoFar σ)}
     (h : Weak h1 h2 o1 o2) :
     Strong h1 h2 (o1.bind (stepPayload σ v fl)) (o2.bind (stepPayload σ v fl)) := by
   rw [stepPayload_eq]
-  exact partStep_strong h1 h2 _ h
+  exact partStep_strong h1 h2 _ _ h
 
 theorem bind_index (z : Int) (o : Option (ReadSoFar σ))
     (h : ∀ c ty e, o = some (c, ty, e) → ∀ s hd, c ≠ .through s hd) :
-    o.bind (stepIndex σ z) = o.bind (partStep (selIndex σ z)) := by
+    o.bind (stepIndex σ z) = o.bind (partStep σ.slotsPath (selIndex σ z)) := by
   rcases o with _ | ⟨c, ty, e⟩
   · rfl
-  · show stepIndex σ z (c, ty, e) = partStep (selIndex σ z) (c, ty, e)
+  · show stepIndex σ z (c, ty, e) = partStep σ.slotsPath (selIndex σ z) (c, ty, e)
     rw [stepIndex_plain z c ty e (h c ty e rfl), plainIndex_eq]
 
 theorem index_through (h1 h2 : σ.History) (z : Int) (s : Store) (hd : Held) (ty : σ.Ty) (e1 e2 : Bool) :
@@ -1014,7 +968,7 @@ theorem index_strong (h1 h2 : σ.History) (z : Int) {o1 o2 : Option (ReadSoFar �
       · obtain ⟨b, s', z', hv⟩ := i2 _ ty e rfl
         simp [Cursor.value?] at hv
     rw [bind_index z o1 nt1, bind_index z o2 nt2]
-    exact partStep_strong h1 h2 _ h
+    exact partStep_strong h1 h2 _ _ h
 
 /-- A referent selection from a root, as a function of the root's validity
 and the store it reads. -/
@@ -1523,8 +1477,8 @@ theorem read_of_val (g : RelFrame σ) :
   | .sub .., _, hi, _ => by simp [Term.isRead] at hi
   | .mul .., _, hi, _ => by simp [Term.isRead] at hi
 
-theorem partStep_ty {sel : σ.Ty → Option Owned → Option (Nat × σ.Ty)} {c0 : Cursor} {ty0 : σ.Ty}
-    {e0 : Bool} {c : Cursor} {ty : σ.Ty} {e : Bool} (h : partStep sel (c0, ty0, e0) = some (c, ty, e)) :
+theorem partStep_ty {parents : σ.Ty → Path} {sel : σ.Ty → Option Owned → Option (Nat × σ.Ty)} {c0 : Cursor} {ty0 : σ.Ty}
+    {e0 : Bool} {c : Cursor} {ty : σ.Ty} {e : Bool} (h : partStep parents sel (c0, ty0, e0) = some (c, ty, e)) :
     ∃ k, sel ty0 c0.value? = some (k, ty) := by
   simp only [partStep] at h
   obtain ⟨⟨k, t'⟩, h1, h2⟩ := rel_bind_some h
