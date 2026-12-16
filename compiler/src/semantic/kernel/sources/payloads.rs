@@ -413,6 +413,8 @@ fn description(walk: &Walk<'_>, state: &State<'_>, value: ValueId) -> String {
         Node::Construct { .. } => "a value the program builds".to_owned(),
         Node::Sub { .. } => "a part of a value the program computes".to_owned(),
         Node::Unspecified => "a subscript of unknown value".to_owned(),
+        #[cfg(test)]
+        Node::WaitParameter(index) => format!("wait parameter {index}"),
     }
 }
 

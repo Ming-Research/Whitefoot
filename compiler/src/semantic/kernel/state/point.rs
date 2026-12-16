@@ -28,6 +28,13 @@ pub(crate) enum ReadBase {
 }
 
 impl State<'_> {
+    #[cfg(test)]
+    pub(crate) fn reference_path(&mut self, value: IrValueId) -> Result<Option<(IrRootId, Path)>, StateFailure> {
+        let Some(targets) = self.path_targets(value, &mut Vec::new())? else { return Ok(None) };
+        let [(root, raw)] = targets.as_slice() else { return Ok(None) };
+        let named = self.root_named(*root)?;
+        Ok(self.convert(named, raw, Subscripts::Classes, None)?.map(|path| (*root, path)))
+    }
     /// The value at a place at `point`, where it names one place; a place
     /// through a reference that names several, or none known, has none.
     pub(crate) fn place_value(&mut self, point: Point, place: IrPlaceId) -> Result<Option<ValueId>, StateFailure> {

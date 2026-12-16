@@ -43,13 +43,8 @@ pub(super) fn contexts(
         statements,
     };
     for planned in &waiting.context_awaits {
-        let Some(offset) = planned.before else { continue };
         let region = *by_path.get(&planned.statement).ok_or(RewriteFailure::malformed())?;
-        let parent = expansion.function.analysis.regions[region.index()].parent.ok_or(RewriteFailure::malformed())?;
-        let siblings = &regions.children[parent.index()];
-        let index = siblings.iter().position(|child| *child == region).ok_or(RewriteFailure::malformed())?;
-        let target = siblings.get(index + offset as usize).ok_or(RewriteFailure::malformed())?;
-        if let Some(site) = permission_site(expansion.statement(*target)?) {
+        if let Some(site) = expansion.sites().await_site(region, planned.before)? {
             awaited.insert(site.clone());
         }
     }
@@ -79,6 +74,12 @@ pub(super) fn contexts(
     Ok(awaited)
 }
 
+pub(super) struct Sites<'source, 'form> {
+    pub(super) function: &'form IrFunction,
+    pub(super) regions: &'source Regions,
+    pub(super) statements: &'source HashMap<&'source NodePath, &'source CheckedStatement>,
+}
+
 struct Expansion<'a> {
     function: &'a mut IrFunction,
     regions: &'a Regions,
@@ -86,20 +87,12 @@ struct Expansion<'a> {
 }
 
 impl<'a> Expansion<'a> {
+    fn sites(&self) -> Sites<'a, '_> {
+        Sites { function: self.function, regions: self.regions, statements: self.statements }
+    }
+
     fn statement(&self, region: IrRegionId) -> Result<&'a CheckedStatement, RewriteFailure> {
-        let node = self.function.analysis.regions[region.index()]
-            .node
-            .ok_or(RewriteFailure::malformed())?;
-        let path = self
-            .function
-            .analysis
-            .nodes
-            .get(node.index())
-            .ok_or(RewriteFailure::malformed())?;
-        self.statements
-            .get(path)
-            .copied()
-            .ok_or(RewriteFailure::malformed())
+        self.sites().statement(region)
     }
 
     /// A new value of the unit type.
@@ -148,5 +141,128 @@ impl<'a> Expansion<'a> {
             }
         };
         IrNodeId::from_index(index).ok_or(RewriteFailure::malformed())
+    }
+}
+
+impl<'a> Sites<'a, '_> {
+    pub(super) fn statement(&self, region: IrRegionId) -> Result<&'a CheckedStatement, RewriteFailure> {
+        let node = self.function.analysis.regions[region.index()]
+            .node
+            .ok_or(RewriteFailure::malformed())?;
+        let path = self
+            .function
+            .analysis
+            .nodes
+            .get(node.index())
+            .ok_or(RewriteFailure::malformed())?;
+        self.statements
+            .get(path)
+            .copied()
+            .ok_or(RewriteFailure::malformed())
+    }
+
+    /// Whether the exit statement `inner` leaves the atomic statement
+    /// `region`.
+    pub(super) fn leaves_atomic(&self, inner: IrRegionId, region: IrRegionId) -> Result<bool, RewriteFailure> {
+        match self.function.analysis.regions[inner.index()].kind {
+            IrRegionKind::Statement => {}
+            // [OP-14] a propagation's `Err` block returns.
+            IrRegionKind::Branch => {
+                return Ok(matches!(self.statement(inner)?, CheckedStatement::PropagateLet { .. }));
+            }
+            _ => return Ok(false),
+        }
+        match self.statement(inner)? {
+            CheckedStatement::Return { .. } => Ok(true),
+            // A loop exit leaves the statement when its loop encloses it.
+            CheckedStatement::Break { target, .. } | CheckedStatement::Continue { target, .. } => {
+                let inside = self
+                    .function
+                    .analysis
+                    .regions
+                    .iter()
+                    .enumerate()
+                    .any(|(index, candidate)| {
+                        matches!(candidate.kind, IrRegionKind::Loop(id) | IrRegionKind::CountedLoop(id) if id == *target)
+                            && IrRegionId::from_index(index).is_some_and(|id| self.within(id, region))
+                    });
+                Ok(!inside)
+            }
+            // A value initializer's `give` leaves the statement when the
+            // initializer it ends encloses it.
+            CheckedStatement::Give { .. } => {
+                let mut enclosing = self.function.analysis.regions[inner.index()].parent;
+                while let Some(candidate) = enclosing {
+                    if matches!(self.function.analysis.regions[candidate.index()].kind, IrRegionKind::Initializer(_)) {
+                        return Ok(!self.within(candidate, region));
+                    }
+                    enclosing = self.function.analysis.regions[candidate.index()].parent;
+                }
+                Err(RewriteFailure::malformed())
+            }
+            _ => Ok(false),
+        }
+    }
+
+    /// The executable statement whose entry awaits this spawn. The IR
+    /// already places the delivery, including those at block end.
+    pub(super) fn await_site(
+        &self,
+        region: IrRegionId,
+        before: Option<u32>,
+    ) -> Result<Option<&'a NodePath>, RewriteFailure> {
+        let Some(offset) = before else { return Ok(None) };
+        let parent = self.function.analysis.regions[region.index()].parent.ok_or(RewriteFailure::malformed())?;
+        let siblings = &self.regions.children[parent.index()];
+        let index = siblings.iter().position(|child| *child == region).ok_or(RewriteFailure::malformed())?;
+        let target = siblings.get(index + offset as usize).ok_or(RewriteFailure::malformed())?;
+        Ok(permission_site(self.statement(*target)?))
+    }
+
+    /// Whether `region` is `ancestor` or inside it.
+    pub(super) fn within(&self, mut region: IrRegionId, ancestor: IrRegionId) -> bool {
+        loop {
+            if region == ancestor {
+                return true;
+            }
+            match self.function.analysis.regions[region.index()].parent {
+                Some(parent) => region = parent,
+                None => return false,
+            }
+        }
+    }
+
+    /// The block control is in after the statement `region`, if it can
+    /// reach the next statement.
+    #[cfg(test)]
+    pub(super) fn end(&self, region: IrRegionId) -> Result<Option<IrBlockId>, RewriteFailure> {
+        let own = &self.regions.own[region.index()];
+        let entry = self.function.analysis.regions[region.index()].entry;
+        match self.function.analysis.regions[region.index()].kind {
+            IrRegionKind::Statement => match self.statement(region)? {
+                CheckedStatement::Return { .. }
+                | CheckedStatement::Break { .. }
+                | CheckedStatement::Continue { .. } => Ok(None),
+                _ if own.is_empty() => Ok(Some(entry)),
+                _ => Err(RewriteFailure::Unsupported("blocks of a statement")),
+            },
+            IrRegionKind::Branch | IrRegionKind::Initializer(_) => match self.statement(region)? {
+                CheckedStatement::Match { arms, .. } | CheckedStatement::ValueMatchLet { arms, .. } => {
+                    Ok(own.get(arms.len()).copied())
+                }
+                // A propagation goes on in its `Ok` block.
+                CheckedStatement::PropagateLet { .. } => Ok(own.first().copied()),
+                _ => Err(RewriteFailure::malformed()),
+            },
+            IrRegionKind::Loop(_) => Ok(own.get(1).copied()),
+            IrRegionKind::CountedLoop(_) => Ok(own.last().copied()),
+            // An atomic statement's block ends where its last statement
+            // does; its own releases follow there.
+            IrRegionKind::Atomic => match self.regions.children[region.index()].last() {
+                Some(last) => self.end(*last),
+                None => Ok(Some(entry)),
+            },
+            IrRegionKind::Body | IrRegionKind::Arm => Err(RewriteFailure::malformed()),
+        }
     }
 }

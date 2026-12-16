@@ -57,6 +57,7 @@ pub(crate) struct SourcesRun {
 pub(crate) struct KeptForm {
     pub(crate) function: CheckedFunction,
     pub(crate) form: IrFunction,
+    pub(crate) cancel_state: Option<CheckedType>,
     pub(crate) callees: Vec<EntailmentCallee>,
     pub(crate) nominals: Vec<CheckedNominal>,
     pub(crate) elements: Vec<CheckedType>,
@@ -65,6 +66,7 @@ pub(crate) struct KeptForm {
     /// before this function was built.
     pub(crate) contracts: ContractTable,
     pub(crate) names: Names,
+    pub(crate) locations: Vec<Option<(String, u64)>>,
 }
 
 impl KeptForm {
@@ -109,6 +111,39 @@ struct Recorded {
     kept: Vec<KeptForm>,
     /// Whether each function's fact sources are formed as well.
     sources: bool,
+    wait_restoration: bool,
+    wait_observations: Option<Vec<WaitObservation>>,
+    wait_signatures: Vec<&'static str>,
+}
+
+/// Direct wait behavior read from the ordinary analysis form. The census
+/// keeps this for a relay even when it needs no held-state queries there.
+#[derive(Clone)]
+pub(crate) struct WaitSummary {
+    pub(crate) function: FunctionId,
+    pub(crate) callable: String,
+    pub(crate) guards: Vec<WaitGuard>,
+    pub(crate) has_start: bool,
+    pub(crate) callees: Vec<FunctionId>,
+}
+
+#[derive(Clone)]
+pub(crate) struct WaitGuard {
+    pub(crate) path: crate::NodePath,
+    pub(crate) location: Option<(String, u64)>,
+}
+
+/// The guard inventory and prototype build from the same analysis of a body.
+/// An empty prototype means this analysis had no restoration work to keep.
+pub(crate) struct WaitObservation {
+    pub(crate) summary: WaitSummary,
+    pub(crate) prototype: Result<Option<Box<KeptForm>>, StateFailure>,
+}
+
+impl WaitObservation {
+    pub(crate) fn form(&self) -> Option<&KeptForm> {
+        self.prototype.as_ref().ok().and_then(|form| form.as_deref())
+    }
 }
 
 /// The records of one recording, shared by the threads that record into it.
@@ -124,6 +159,27 @@ thread_local! {
 pub(crate) struct Recording(Sink);
 
 impl Recording {
+    pub(crate) fn wait_restoration(names: &[&str]) -> Self {
+        Self::restoration(names, None, &[])
+    }
+
+    pub(crate) fn wait_restoration_census(signatures: &[&'static str]) -> Self {
+        Self::restoration(&[], Some(Vec::new()), signatures)
+    }
+
+    fn restoration(names: &[&str], wait_observations: Option<Vec<WaitObservation>>, signatures: &[&'static str]) -> Self {
+        let sink = Sink(Arc::new(Mutex::new(Recorded {
+            keep: names.iter().map(|name| (*name).to_owned()).collect(),
+            keep_all: names.is_empty(),
+            wait_restoration: true,
+            wait_observations,
+            wait_signatures: signatures.to_vec(),
+            ..Recorded::default()
+        })));
+        join(Some(sink.clone()));
+        Self(sink)
+    }
+
     /// A recording that also keeps the forms of the functions named `names`.
     pub(crate) fn keeping(names: &[&str]) -> Self {
         let sink = Sink(Arc::new(Mutex::new(Recorded {
@@ -164,6 +220,11 @@ impl Recording {
             std::mem::take(&mut recorded.kept),
         )
     }
+
+    pub(crate) fn finish_wait_restoration(self) -> Vec<WaitObservation> {
+        let mut recorded = (self.0).0.lock().unwrap_or_else(PoisonError::into_inner);
+        recorded.wait_observations.take().expect("a census records each wait analysis")
+    }
 }
 
 impl Drop for Recording {
@@ -188,14 +249,62 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
     let Some(Sink(recorded)) = current() else {
         return;
     };
-    let (keep, with_sources) = {
+    let (keep, with_sources, waits, census, annotated) = {
         let recorded = recorded.lock().unwrap_or_else(PoisonError::into_inner);
-        (recorded.keep_all || recorded.keep.contains(&function.name), recorded.sources)
+        let annotated = !recorded.wait_signatures.is_empty() && (recorded.wait_signatures.contains(&function.name.as_str())
+            || form.blocks.iter().flat_map(|block| &block.instructions).any(|instruction| {
+                matches!(instruction, IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. }
+                    | IrAnalysisInstruction::ContextStart { call, .. })
+                    if (inputs.names.function)(call.callee).is_some_and(|name| name.rsplit("::").next()
+                        .is_some_and(|part| recorded.wait_signatures.contains(&part))))
+            }));
+        (recorded.keep_all || recorded.keep.contains(&function.name), recorded.sources, recorded.wait_restoration,
+            recorded.wait_observations.is_some(), annotated)
     };
     let types = Types {
         nominals: inputs.nominals,
         elements: inputs.elements,
     };
+    if waits {
+        if census {
+            let mut summary = wait_summary(function, form);
+            for guard in &mut summary.guards {
+                guard.location = (inputs.names.location)(&guard.path);
+            }
+            let shared_work = form.blocks.iter().flat_map(|block| &block.instructions).any(|instruction| {
+                match instruction {
+                    IrInstruction::Analysis(IrAnalysisInstruction::Hold { .. } | IrAnalysisInstruction::Await { .. }) => true,
+                    IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. }) => (inputs.names.supplied)(call.callee)
+                        && (inputs.names.function)(call.callee).is_some_and(|name| {
+                            matches!(name.rsplit("::").next(), Some("shared_new" | "cancel_source" | "cancel_state" | "cancel_fire"))
+                        }),
+                    _ => false,
+                }
+            });
+            let prototype = if keep && (shared_work || annotated) {
+                build_wait_form(function, inputs).map(|form| Some(Box::new(form)))
+            } else {
+                Ok(None)
+            };
+            let mut kept = recorded.lock().unwrap_or_else(PoisonError::into_inner);
+            kept.wait_observations.as_mut().expect("a census records each wait analysis")
+                .push(WaitObservation { summary, prototype });
+        } else if keep {
+            let built = build_wait_form(function, inputs);
+            let mut kept = recorded.lock().unwrap_or_else(PoisonError::into_inner);
+            match built {
+                Ok(form) => kept.kept.push(form),
+                Err(error) => {
+                    let outcome = Err(error);
+                    kept.records.push(StateRecord {
+                        function: function.name.clone(), outcome: outcome.clone(),
+                        derivation: outcome.map(|()| unreachable!("an analysis failure")), sources: Vec::new(),
+                    });
+                }
+            }
+        }
+        return;
+    }
     let outcome = exercise(form, function.id, inputs.callees, types);
     let derivation = derivation_of(form, function, inputs.callees, types);
     let (contracts, names) = if keep || with_sources {
@@ -222,12 +331,14 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
         recorded.kept.push(KeptForm {
             function: function.clone(),
             form: form.clone(),
+            cancel_state: inputs.cancel_state,
             callees: inputs.callees.to_vec(),
             nominals: types.nominals.to_vec(),
             elements: types.elements.to_vec(),
             constants: inputs.constants.to_vec(),
             contracts,
             names,
+            locations: Vec::new(),
         });
     }
     recorded.records.push(StateRecord {
@@ -236,6 +347,39 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
         derivation,
         sources: runs,
     });
+}
+
+fn build_wait_form(function: &CheckedFunction, inputs: &AnalysisInputs<'_>) -> Result<KeptForm, StateFailure> {
+    let form = crate::semantic::analysis_form::build_for_wait_restoration(function, inputs)
+        .map_err(|failure| StateFailure(format!("{failure:?}")))?;
+    let (contracts, names) = source_inputs(function, &form, inputs);
+    let locations = form.analysis.nodes.iter().map(inputs.names.location).collect();
+    Ok(KeptForm {
+        function: function.clone(), form, callees: inputs.callees.to_vec(), cancel_state: inputs.cancel_state,
+        nominals: inputs.nominals.to_vec(), elements: inputs.elements.to_vec(), constants: inputs.constants.to_vec(),
+        contracts, names, locations,
+    })
+}
+
+pub(crate) fn wait_summary(function: &CheckedFunction, form: &IrFunction) -> WaitSummary {
+    let mut summary = WaitSummary {
+        function: function.id, callable: function.name.clone(), guards: Vec::new(),
+        has_start: !function.waiting.context_starts.is_empty(), callees: Vec::new(),
+    };
+    for block in &form.blocks {
+        for (instruction, origin) in block.instructions.iter().zip(&block.origins) {
+            match instruction {
+                IrInstruction::Analysis(IrAnalysisInstruction::Await { .. }) => {
+                    summary.guards.push(WaitGuard {
+                        path: form.analysis.nodes[origin.node.index()].clone(), location: None,
+                    });
+                }
+                IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. }) => summary.callees.push(call.callee),
+                _ => {}
+            }
+        }
+    }
+    summary
 }
 
 /// The contracts the relation formation recorded so far, and the source

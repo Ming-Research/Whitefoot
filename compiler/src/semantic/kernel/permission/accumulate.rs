@@ -440,6 +440,8 @@ fn names(state: &State<'_>, value: ValueId, target: ValueId, seen: &mut HashMap<
         Node::Select { arms, .. } => operands.extend(arms.iter().copied()),
         Node::Offset { value, .. } => operands.push(*value),
         Node::Opaque(_) | Node::Constant(_) | Node::Unspecified => {}
+        #[cfg(test)]
+        Node::WaitParameter(_) => {}
     }
     let named = operands.into_iter().any(|operand| names(state, operand, target, seen));
     seen.insert(value, named);
