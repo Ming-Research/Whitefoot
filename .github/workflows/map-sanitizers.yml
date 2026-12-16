@@ -159,6 +159,7 @@ jobs:
       - name: Name the results
         env:
           NEEDS: ${{ toJSON(needs) }}
+          LOT_CHECK: ${{ needs.scope.outputs.lot }}
         run: |
           python3 -B - <<'PY'
           import json, os
@@ -177,19 +178,17 @@ jobs:
           os.makedirs(os.path.dirname(path), exist_ok=True)
           with open(path, "w", encoding="utf-8") as handle:
               handle.write("\n".join(out) + "\n")
+          batch = os.environ.get("LOT_CHECK")
+          if batch:
+              receipt = json.loads(batch)
+              receipt["attempt"] = int(os.environ["GITHUB_RUN_ATTEMPT"])
+              with open(os.path.join(os.environ["RUNNER_TEMP"], "lot-check.json"), "w", encoding="utf-8") as handle:
+                  json.dump(receipt, handle)
           PY
       - uses: actions/upload-artifact@v4
         with:
           name: test-results
           path: ${{ runner.temp }}/junit
-
-      - name: Save the checked batch
-        if: ${{ needs.scope.outputs.lot != '' }}
-        env:
-          LOT_CHECK: ${{ needs.scope.outputs.lot }}
-        run: |
-          printf '%s\n' "$LOT_CHECK" |
-            jq -c --argjson attempt "${GITHUB_RUN_ATTEMPT}" '. + {attempt: $attempt}' > "$RUNNER_TEMP/lot-check.json"
       - uses: actions/upload-artifact@v4
         if: ${{ needs.scope.outputs.lot != '' }}
         continue-on-error: true

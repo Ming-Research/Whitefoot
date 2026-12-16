@@ -594,15 +594,23 @@ class Tests(unittest.TestCase):
         runs = {}
         for name, steps in found.items():
             heads = [step[0].strip() for step in steps]
-            self.assertEqual(heads, ["- name: Name the results", "- uses: actions/upload-artifact@v4"],
-                             name + " has steps other than the named one and the upload")
+            self.assertEqual(heads, ["- name: Name the results", "- uses: actions/upload-artifact@v4",
+                                     "- uses: actions/upload-artifact@v4"],
+                             name + " has steps other than the named one and the two uploads")
+            self.assertIn("name: test-results", "\n".join(steps[1]))
+            receipt_upload = "\n".join(steps[2])
+            self.assertIn("outputs.lot != ''", receipt_upload)
+            self.assertIn("name: lot-check-${{ github.run_attempt }}", receipt_upload)
+            self.assertIn("path: ${{ runner.temp }}/lot-check.json", receipt_upload)
             runs[name] = step_run(steps[0])
             self.assertTrue(runs[name], name + " has no run text in its named step")
         self.assertEqual(len(set(runs.values())), 1, "the named steps differ between workflows")
         needs = NEEDS_SAMPLE
         temp = tempfile.mkdtemp()
         subprocess.run(["sh", "-c", next(iter(runs.values()))], check=True,
-                       env={**os.environ, "NEEDS": json.dumps(needs), "RUNNER_TEMP": temp})
+                       env={**os.environ, "NEEDS": json.dumps(needs), "RUNNER_TEMP": temp, "LOT_CHECK": ""})
+        receipt_path = os.path.join(temp, "lot-check.json")
+        self.assertFalse(os.path.exists(receipt_path))
         with open(os.path.join(temp, "junit", "Test results.xml"), encoding="utf-8") as handle:
             text = handle.read()
         suites = {each.get("name"): each for each in ET.fromstring(text).iter("testsuite")}
@@ -614,6 +622,12 @@ class Tests(unittest.TestCase):
                              ("sanitized", "unknown"), ("odd", "unknown")]:
             self.assertEqual(suites[name].find("error").get("message"), failed.format(name, result))
         self.assertEqual(text, NEEDS_XML)
+        receipt = {"commit": "a" * 40, "sha256": "b" * 64, "workflow": "proof.yml", "run": 23}
+        subprocess.run(["sh", "-c", next(iter(runs.values()))], check=True,
+                       env={**os.environ, "NEEDS": json.dumps(needs), "RUNNER_TEMP": temp,
+                            "LOT_CHECK": json.dumps(receipt), "GITHUB_RUN_ATTEMPT": "3"})
+        with open(receipt_path, encoding="utf-8") as handle:
+            self.assertEqual(json.load(handle), {**receipt, "attempt": 3})
 
     def test_the_written_file_is_xml(self):
         import xml.etree.ElementTree as ET
