@@ -66,6 +66,19 @@ def actsBeforeRow {σ : StateSetting} (row : String) : List (Act σ) → Option 
     | .row _ r args _ => if (rowKeyParts r).1 == row then some ([], args) else later
     | _ => later
 
+/-- The acts of each edge of a symbolic code from point `p`: a step's, a join
+input's, a loop header's entering edge's, the acts before a call, and a
+local invariant's. -/
+def SrcCode.actsFrom {σ : StateSetting} (sym : SrcCode σ) (p : SPt) : List (List (Act σ)) :=
+  sym.table.flatMap fun (_, into) =>
+    match into with
+    | .entry _ => []
+    | .step q acts => if q == p then [acts] else []
+    | .join _ _ inputs => inputs.filterMap fun (q, acts) => if q == p then some acts else none
+    | .header q acts _ => if q == p then [acts] else []
+    | .continuation q before _ _ => if q == p then [before] else []
+    | .invariant q acts _ _ => if q == p then [acts] else []
+
 /-- Whether two terms are one operand: one name, or integer literals of one
 value. -/
 def Term.sameOperand : Term → Term → Bool
@@ -133,8 +146,7 @@ of `/` on an edge from the point, read in the point's state with the acts
 before it on that edge, its operands' type the first operand's. -/
 def divisionSiteAt (sym : SrcCode firstCaseStateSetting)
     (derives : State firstCaseStateSetting → Obligation → Bool) (pt : SourcePt) : Option DivisionSite :=
-  match stateAt sym derives (SPt.of pt),
-      ((sym.nexts.lookup (SPt.of pt)).getD []).findSome? fun e => actsBeforeRow "/" e.2 with
+  match stateAt sym derives (SPt.of pt), (sym.actsFrom (SPt.of pt)).findSome? (actsBeforeRow "/") with
   | some st, some (pre, args) =>
     let st' := st.applyAll pre
     let names := args.map st'.canon
