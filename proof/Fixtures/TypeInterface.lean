@@ -239,6 +239,47 @@ theorem fixture_rows : RowsInDomain fixtureParams l3Fixture := by
 
 namespace FixtureRows
 
+private def constSig (ty : TyW) : Sig :=
+  { generics := [{ name := "n", kind := "const", ty }],
+    results := [{ name := "r", ty := tyP "u64" }] }
+
+private def runSig (args : List TyW) : Sig :=
+  { params := [{ name := "xs", kind := "&", ty := tyN "Run" args }] }
+
+private abbrev validSig (sig : Sig) :=
+  SignatureTypes (Inventory.of []) fixtureParams l3Fixture "place_back" sig
+
+-- The prelude scope uses the const formal's written type for its receiver.
+private def receiver (ty : TyW) : Option Ty :=
+  constParamTy (preludeScope fixtureParams l3Fixture "place_back" (constSig ty)) "n"
+
+#guard receiver (tyN "Unknown") == some Ty.unit
+#guard receiver (tyP "u64") == some Ty.u64
+
+private theorem constWitness (w : TyW) : validSig (constSig w) := by
+  intro x hx
+  obtain rfl := List.mem_singleton.mp hx
+  exact ⟨Ty.u64, rfl, ArgumentType.u64⟩
+
+example : validSig (constSig (tyN "Unknown")) := constWitness _
+example : validSig (constSig (tyN "Option")) := constWitness _
+example : validSig (constSig (tyP "u64")) := constWitness _
+
+set_option maxRecDepth 4096 in
+private theorem runWitness (args : List TyW)
+    (read : elabTy (preludeScope fixtureParams l3Fixture "place_back" (runSig args))
+      none default (tyN "Run" args) = .ok (.run true .unit)) :
+    validSig (runSig args) := by
+  intro x hx
+  obtain rfl := List.mem_singleton.mp hx
+  exact ⟨.run true .unit, read, ArgumentType.run.mpr ArgumentType.unit⟩
+
+example : validSig (runSig []) := runWitness _ rfl
+example : validSig (runSig [[.const { left := .num 1 }]]) := runWitness _ rfl
+example : validSig (runSig [[.fnArg (here "f") 0]]) := runWitness _ rfl
+example : validSig (runSig [tyP "unit", tyP "u64"]) := runWitness _ rfl
+example : validSig (runSig [tyP "unit"]) := runWitness _ rfl
+
 -- A failing lookup must rule out the interface even when paramMT would
 -- recover with unit. Exercise the same obligation for reference results.
 private def withResult (kind : String) (ty : TyW) : L3Params :=
