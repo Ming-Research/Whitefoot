@@ -410,7 +410,7 @@ where
       | [] => []
       | .fnArg _ k :: rest =>
         match takeItems (rest.length + 1) k rest with
-        | some (_, tail) => nested (tok + 1) tail n
+        | some (_, tail) => nested (tok + w.length - tail.length) tail n
         | none => []
       | _ :: rest =>
         let fault := do
