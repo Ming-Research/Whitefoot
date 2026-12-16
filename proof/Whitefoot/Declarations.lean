@@ -450,8 +450,8 @@ def interfacePositions (i : DeclView) : List (Option L3.Kind) :=
 /-- Each step enters a different declaration on an acyclic FN-3 path.
 Only publish a list matching the declared interface. Thus each reference
 contributes at most its written header width, even on a rejected chain.
-The binding's own check still sees its arguments and diagnoses the first
-mismatch at the declaration that wrote it. -/
+Failure supplies no arguments; the binding's own checks report faults
+at their written sites. -/
 def bindingItems : Nat → NameScope → DeclRef → DeclView → ItemElab (List TArg)
   | 0, _, _, _ => throw none
   | depth + 1, sc, r, b => do
@@ -463,8 +463,11 @@ def bindingItems : Nat → NameScope → DeclRef → DeclView → ItemElab (List
         args.any (suppliesFunction src) then
       throw none
     let ts := args.flatten
-    let (xs, tail) ← elabItems (fun r' d => bindingItems depth src r' d)
-      src none b.site true (ts.length + 1) args.length ts
+    let (xs, tail) ←
+      try
+        elabItems (fun r' d => bindingItems depth src r' d)
+          src none b.site true (ts.length + 1) args.length ts
+      catch _ => throw none
     if !tail.isEmpty || xs.map (some ·.kind) != interfacePositions iface then throw none
     modify fun memo => (r, xs) :: memo
     return xs
