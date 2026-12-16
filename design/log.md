@@ -5,6 +5,12 @@ naming every node changed and `Summary:`; the owner's agent instructions own
 the form. Older entries also record refused amendments, a mechanism since
 retired, and carry an `Owner-approved:` line, a field since retired.
 
+## 2026-12-15 Map places and captured key sets in the Lean machine
+
+Nodes: language/soundness-proof
+
+Summary: For #766 the architect chose option 1 for both map-places and selection-dependencies on the owner's behalf. A lookup in an empty map needs a stable place without a write. The machine uses sparse entries so nested maps share the ordinary access and release rules. A reference carries its selecting key sets because two sets can select identical targets and only one may be written. These choices require rechecking the common store, release, handle count and reference proofs.
+
 ## 2026-12-15 Lean proves that written call targets belong to selected modules
 
 Nodes: language/soundness-proof
