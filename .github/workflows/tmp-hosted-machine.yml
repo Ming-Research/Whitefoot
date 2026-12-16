@@ -1,0 +1,120 @@
+name: Hosted machine report trial
+
+on:
+  push:
+    branches: ['wf-try/**']
+
+permissions:
+  contents: read
+
+jobs:
+  report:
+    name: Probe ${{ matrix.os }} ${{ matrix.slot }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-24.04, slot: 1}
+          - {os: ubuntu-24.04, slot: 2}
+          - {os: ubuntu-24.04, slot: 3}
+          - {os: macos-15, slot: 1}
+          - {os: windows-latest, slot: 1}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compare the publisher with this runner
+        shell: bash
+        env:
+          JOB: Probe ${{ matrix.os }} ${{ matrix.slot }}
+          LC_ALL: C
+        run: |
+          if [[ "$RUNNER_OS" = Windows ]]; then python=python; else python=python3; fi
+          "$python" -B - <<'PY'
+          import csv
+          import json
+          import os
+          import platform
+          from pathlib import Path
+          import subprocess
+          import sys
+
+          job = os.environ["JOB"]
+          temp = Path(os.environ["RUNNER_TEMP"])
+          record = temp / "probe"
+          artifact = temp / "timed"
+          Path(str(record) + ".stages").write_text("trial/sample\t1.000\t10\n", encoding="utf-8")
+          publisher = [sys.executable, "-B", ".github/junit.py"]
+          subprocess.run(publisher + ["stages", "--job", job, "--command", "trial", "--unit", job,
+                                      "--out-dir", str(artifact), "--record", str(record), "--require-records"], check=True)
+          subprocess.run(publisher + ["job", "--job", job, "--out", str(artifact / (job + ".xml"))], check=True)
+          if sys.platform == "linux":
+              cpu_info = json.loads(subprocess.check_output(["lscpu", "--json"], text=True))
+              cpu = next(row["data"] for row in cpu_info["lscpu"] if row["field"] == "Model name:")
+          elif sys.platform == "darwin":
+              cpu = subprocess.check_output(["sysctl", "-n", "machdep.cpu.brand_string"], text=True).strip()
+          else:
+              import winreg
+              with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,
+                                  r"HARDWARE\DESCRIPTION\System\CentralProcessor\0") as key:
+                  cpu = winreg.QueryValueEx(key, "ProcessorNameString")[0].strip()
+          architecture = {"x86_64": "X64", "AMD64": "X64", "arm64": "ARM64", "aarch64": "ARM64"}
+          expected = dict(cpu=cpu, architecture=architecture[platform.machine()], vcpus=str(os.cpu_count()),
+                          image=os.environ["ImageOS"], version=os.environ["ImageVersion"])
+          with (artifact / job / "machine.csv").open(encoding="utf-8") as handle:
+              reports = list(csv.DictReader(handle))
+          assert reports == [expected], (reports, expected)
+          print(job, json.dumps(expected))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stage-probe-${{ matrix.os }}-${{ matrix.slot }}
+          path: ${{ runner.temp }}/timed
+          if-no-files-found: error
+
+  skipped:
+    name: Probe skipped
+    if: ${{ false }}
+    runs-on: ubuntu-24.04
+    steps:
+      - run: exit 1
+
+  merge:
+    name: Compare merged artifacts
+    needs: [report, skipped]
+    if: ${{ !cancelled() && needs.report.result == 'success' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/upload-artifact/merge@v4
+        with:
+          name: test-results-via-merge
+          pattern: stage-probe-*
+      - uses: actions/download-artifact@v4
+        with:
+          name: test-results-via-merge
+          path: ${{ runner.temp }}/from-merge
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: stage-probe-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/from-download
+      - name: Check the timing and machine files stayed with each job
+        run: |
+          diff -r "$RUNNER_TEMP/from-merge" "$RUNNER_TEMP/from-download"
+          python3 -B - <<'PY'
+          import os
+          from pathlib import Path
+
+          root = Path(os.environ["RUNNER_TEMP"]) / "from-download"
+          jobs = {"Probe ubuntu-24.04 1", "Probe ubuntu-24.04 2", "Probe ubuntu-24.04 3",
+                  "Probe macos-15 1", "Probe windows-latest 1"}
+          assert {path.name for path in root.iterdir()} == jobs | {job + ".xml" for job in jobs}
+          for job in sorted(jobs):
+              directory = root / job
+              assert {path.name for path in directory.iterdir()} == {"machine.csv", "trial.seconds.csv", "trial.budgets.csv"}
+              print(job, (directory / "machine.csv").read_text(encoding="utf-8").splitlines()[1])
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: test-results-via-download
+          path: ${{ runner.temp }}/from-download
+          if-no-files-found: error
