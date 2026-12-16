@@ -891,4 +891,70 @@ private theorem RowContext.source_at_designated (d : RowContext C P Ty)
 
 end SourcePositions
 
+section DirectWrites
+
+variable {Ty : Type}
+
+private def directWrites (xs : List (SAccess Ty)) : List (SAccess Ty) :=
+  xs.filter fun sa => sa.kind == .write && sa.place.isNone
+
+private theorem direct_append (xs ys : List (SAccess Ty)) :
+    directWrites (xs ++ ys) = directWrites xs ++ directWrites ys := List.filter_append _ _
+
+private theorem direct_flatMap {α : Type} (xs : List α) (f : α → List (SAccess Ty)) :
+    directWrites (xs.flatMap f) = xs.flatMap (fun x => directWrites (f x)) := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih => rw [List.flatMap_cons, direct_append, ih, List.flatMap_cons]
+
+private theorem direct_batch (xs : List String) :
+    directWrites (xs.map (bindingWrite (Ty := Ty))) = xs.map bindingWrite := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih => simpa [directWrites, bindingWrite] using
+      congrArg (fun ys => SAccess.mk .write [bindingLoc x] false none :: ys) ih
+
+private theorem direct_sym (b : Body Ty) (i : Sym) : directWrites (symRead b i) = [] := by
+  unfold symRead
+  split <;> rfl
+
+private theorem direct_resolve (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) :
+    directWrites (resolveAccesses c a p) = [] := by
+  unfold resolveAccesses
+  dsimp only
+  rw [direct_append, List.append_eq_nil_iff]
+  constructor
+  · split <;> rfl
+  rw [direct_flatMap]
+  apply List.flatMap_eq_nil_iff.mpr
+  intro i _
+  split <;> try rfl
+  all_goals
+    simp only [direct_append, direct_sym, List.nil_append]
+    <;> first | rfl | split <;> rfl
+
+private theorem direct_leaf (c : Ctx Ty) (a : AState Ty) (l : Leaf Ty) :
+    directWrites (leafAccesses c a l) = [] := by
+  cases l with
+  | lit => rfl
+  | use p mode =>
+    cases mode <;> simp only [leafAccesses, direct_append, direct_resolve, List.nil_append] <;> rfl
+
+private theorem direct_leaves (c : Ctx Ty) (a : AState Ty) (ls : List (Leaf Ty)) :
+    directWrites (ls.flatMap (leafAccesses c a)) = [] := by
+  rw [direct_flatMap]
+  exact List.flatMap_eq_nil_iff.mpr fun l _ => direct_leaf c a l
+
+private theorem direct_args (c : Ctx Ty) (a : AState Ty) (args : List (Arg Ty)) :
+    directWrites (args.flatMap fun
+      | .own l => leafAccesses c a l
+      | .ref p => resolveAccesses c a p) = [] := by
+  rw [direct_flatMap]
+  apply List.flatMap_eq_nil_iff.mpr
+  rintro (l | p) _
+  · exact direct_leaf c a l
+  · exact direct_resolve c a p
+
+end DirectWrites
+
 end Kernel
