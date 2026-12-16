@@ -22,6 +22,12 @@ private def ordinaryCall (args : List TyW) : Program :=
   let c := { callW (here "f") (cat 800 814) [] args with calleeSite := some calleeSite }
   constructed [unitGeneric "f" [] 100, mainWith [stmt (.call c) (cat 800 815)]]
 
+private def emptyGroupCall : Program :=
+  let c := { callW (here "f") (cat 800 814) [] [tyN "EmptyBinding"] with calleeSite := some calleeSite }
+  constructed [.decl (ifaceView "Empty" [] (cat 10 19)),
+    .decl (bindingView "EmptyBinding" "Empty" [] [] (cat 30 59)),
+    unitGeneric "f" [] 100, mainWith [stmt (.call c) (cat 800 815)]]
+
 private def rawCall (target : Path) (args : List TyW) : StmtW :=
   callStmt "take" [.fnArg target args.length :: args.flatten] 800
 
@@ -74,6 +80,7 @@ private def extra (rule : String) (condition : Nat) (site : Site) (target : Stri
 private def examples : List (String × Program × Expected) :=
   [("f()", ordinaryCall [], .accept),
    ("f::<u8>()", ordinaryCall u8Args, extra "FN-2" 4 calleeSite "f"),
+   ("f::<EmptyBinding>()", emptyGroupCall, .reject .semantic "FN-2" 4 calleeSite ["f", "EmptyBinding"]),
    ("fn p", rawArgument "p" [], .accept),
    ("fn p::<u8>", rawArgument "p" u8Args, extra "FN-3" 9 rawSite "p"),
    ("fn f", rawArgument "f" [], .accept),
@@ -104,7 +111,7 @@ private def agrees (expected : Expected) (verdict : Verdict) (reports : List Ker
     let verdict := runProbe p
     let reports := Kernel.moduleStaged fixtureParams l3Fixture p Kernel.bundleModule
     let stage := match verdict with
-      | .reject r => (reports.find? (·.2 == r)).map Prod.fst
+      | .reject r => (reports.find? (fun (report : Kernel.Staged) => report.2 == r)).map Prod.fst
       | _ => none
     (agrees expected verdict reports, s!"{label}: {repr stage}, {repr verdict}")
   unless results.all Prod.fst do
