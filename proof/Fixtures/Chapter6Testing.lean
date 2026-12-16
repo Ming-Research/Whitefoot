@@ -794,7 +794,8 @@ def runHeader : DeclView := unitDecl "k" [] 100 [] [{ name := "x", ty := sRunU8 
 private def runFormalDecl (sig : FnSigW) : DeclView :=
   let d := unitDecl "f" [{ name := "g", kind := "fn", fnSig := some sig }] 100
   -- The enclosing function's result precedes the formal's signature roots.
-  { d with site := cat 100 120,
+  { d with
+    site := cat 100 120
     argumentSites := [((1, 0), { argument := cat 104 111 }), ((2, 0), { argument := cat 112 119 })] }
 
 /-- `interface K` with a unit member followed by `get` with signature `sig`. -/
