@@ -3013,6 +3013,10 @@ The final store must hold the first element and have length 1. The
 `nestedTake` and `takeAfterRead` cases above exercise the independent
 checks for equality across the take and agreement at the final write.
 
+The [proof check on `4bdc13f2c`](https://github.com/Ming-Research/Whitefoot/actions/runs/49814647292/job/153480580018)
+passed the new fixture and the existing controls. The theorem table on
+that revision still lists `RowPrefixWindows` as open.
+
 ### Block E's corrections (#818)
 
 Block E's research found twelve programs the model accepts, each run through
