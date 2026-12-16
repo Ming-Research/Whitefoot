@@ -274,6 +274,7 @@ expect 'second page' true 'ready pull request 12'
 # failing leaves the push checked, as every push to main was.
 decides 'push to main of an engine merge' push refs/heads/main '{}' '[]'
 expect 'push to main of an engine merge' false 'push to main, the merge of work-12-0a1b2c3d, a work of the wf-agents engine, which checked its commit dddddddddddd'
+expect 'push to main of an engine merge' false 'the weekly run checks I/O hosts and sanitizers on main'
 for line in repos/org/repo/commits/$main_head repos/org/repo/commits/$second_parent repos/org/repo/commits/$main_head/pulls; do
     grep -qxF -- "$line" "$FAKE_GH_ARGV" || fail "push to main of an engine merge: the query lacks '$line'"
 done

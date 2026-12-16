@@ -110,13 +110,17 @@ group_parallelism() {
 # shortest the wrapper takes, 1 s, and there is no grace before KILL: a group
 # that honours TERM is gone either way, and the grace has the next case.
 group_timeout() {
+    test_table
     status=0
-    WHITEFOOT_CHECK_TIMEOUT=1 WHITEFOOT_CHECK_KILL_AFTER=0 perl "$runner" timeout sh -c \
+    WHITEFOOT_TIME_BUDGET_RECORD=$dir/record WHITEFOOT_CHECK_TIMEOUT=1 WHITEFOOT_CHECK_KILL_AFTER=0 \
+        perl "$work/run-host.pl" linux "$runner" --row over timeout sh -c \
         'sleep 30 & echo $! > "$1"; wait' sh "$dir/child" \
         > "$dir/timeout.log" 2>&1 || status=$?
     test "$status" -eq 124
     test ! -e "$dir/lock"
     gone "$dir/child"
+    awk -F '\t' 'NR == 1 && $1 == "timeout" && $2 >= 1 && $3 == "0" { found = 1 }
+        END { exit !(found && NR == 1) }' "$dir/record.stages"
 }
 
 # A group that ignores TERM is killed once its grace has passed: at once with
@@ -960,6 +964,29 @@ group_stages() {
     test "$(ls "$dir" | grep -c 'stages$')" -eq 2
 }
 
+group_stage_record_failure() {
+    test_table
+    mkdir "$dir/blocked.stages"
+    if [ -c /dev/full ]; then
+        ln -s /dev/full "$dir/full.stages"
+    fi
+    for stages in "$dir"/*.stages; do
+        record=${stages%.stages}
+        for expected in 0 17; do
+            status=0
+            WHITEFOOT_TIME_BUDGET_RECORD=$record perl "$work/run-host.pl" linux "$runner" within \
+                sh -c 'exit "$1"' sh "$expected" > "$dir/command.log" 2>&1 || status=$?
+            test "$status" -eq "$expected"
+            grep -q '^== STAGE TIMING COLLECTION FAILED: .*\.stages:' "$dir/command.log"
+        done
+        status=0
+        verdict_premerge "$record" > "$dir/verdict.log" 2>&1 || status=$?
+        test "$status" -eq 1
+        grep -q '^== STAGE TIMING COLLECTION FAILED ==$' "$dir/verdict.log"
+        if grep -q 'TIME BUDGET TABLE FAULT' "$dir/verdict.log"; then exit 1; fi
+    done
+}
+
 # --row ROW holds a stage to the budget row ROW instead of the row of its
 # label: the stage still starts, ends and is recorded under its label, and an
 # overrun or a missing row names the row it was held to. A stage with no --row
@@ -1006,7 +1033,7 @@ group_row() {
 running=
 for group in timeout grace cancelled signal orphan status exclusion parallelism \
     record classes macos hosts report_only record_file cpu cygwin missing_command \
-    windows_form windows_shell windows_verdict windows_join verdict_mode stages row; do
+    windows_form windows_shell windows_verdict windows_join verdict_mode stages stage_record_failure row; do
     mkdir "$work/$group"
     (
         dir=$work/$group

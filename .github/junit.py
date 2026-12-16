@@ -747,6 +747,64 @@ class Tests(unittest.TestCase):
                                "--record", os.path.join(directory, "record")]), 0)
         self.assertEqual(sorted(os.listdir(out)), ["sanitizers-asan.budgets.csv", "sanitizers-asan.seconds.csv"])
 
+    def test_a_successful_job_requires_every_stage_record(self):
+        with tempfile.TemporaryDirectory() as directory:
+            record = os.path.join(directory, "record")
+            chain = record + ".native"
+            out = os.path.join(directory, "out")
+            with open(record + ".stages", "w", encoding="utf-8") as handle:
+                handle.write("within\t1.000\t5\n")
+            command = [sys.executable, "-B", __file__, "stages", "--command", "io-hosts", "--unit", "windows",
+                       "--out-dir", out, "--record", record, "--record", chain, "--require-records"]
+            for lines in (None, "", "within\t1.000\t\n"):
+                if lines is not None:
+                    with open(chain + ".stages", "w", encoding="utf-8") as handle:
+                        handle.write(lines)
+                run = subprocess.run(command, capture_output=True, text=True)
+                self.assertEqual(run.returncode, 1, run.stderr)
+                self.assertIn("stage timing collection failed", run.stderr)
+                self.assertIn(chain + ".stages", run.stderr)
+            with open(chain + ".stages", "w", encoding="utf-8") as handle:
+                handle.write("native\t1.000\t5\n")
+            subprocess.run(command, check=True)
+            self.assertEqual(sorted(os.listdir(out)), ["io-hosts-windows.budgets.csv", "io-hosts-windows.seconds.csv"])
+
+    def test_results_jobs_distinguish_missing_stage_pairs_from_a_scope_skip(self):
+        scripts = []
+        for name in ("io-hosts.yml", "sanitizers.yml", "proof.yml", "map-sanitizers.yml"):
+            with open(os.path.join(WORKFLOWS, name), encoding="utf-8") as handle:
+                [steps] = results_job_steps(handle.read())
+            checks = [step_run(step) for step in steps if step[0].strip() == "- name: Check the stage files"]
+            self.assertEqual(len(checks), 1, name)
+            scripts.append(checks[0])
+        self.assertTrue(scripts[0])
+        self.assertEqual(len(set(scripts)), 1)
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "junit")
+            os.mkdir(path)
+
+            def run(expected):
+                return subprocess.run(["sh", "-c", scripts[0]], capture_output=True, text=True,
+                                      env={**os.environ, "RUNNER_TEMP": directory, "EXPECTED_STAGE_PAIRS": expected})
+
+            def artifact(name):
+                with open(os.path.join(path, name), "w", encoding="utf-8") as handle:
+                    handle.write("stage CSV\n")
+
+            self.assertEqual(run("").returncode, 0)
+            artifact("io-hosts-completion-linux_ubuntu-24.04.seconds.csv")
+            artifact("io-hosts-completion-linux_ubuntu-24.04.budgets.csv")
+            expected = "io-hosts-completion-windows_=1"
+            missing = run(expected)
+            self.assertEqual(missing.returncode, 1)
+            self.assertIn("stage timing collection failed for io-hosts-completion-windows_", missing.stderr)
+            artifact("io-hosts-completion-windows_windows-latest.seconds.csv")
+            self.assertEqual(run(expected).returncode, 1)
+            artifact("io-hosts-completion-windows_windows-latest.budgets.csv")
+            self.assertEqual(run(expected).returncode, 0)
+            self.assertEqual(run("io-hosts-=2").returncode, 0)
+            self.assertEqual(run("io-hosts-=3").returncode, 1)
+
     def test_the_written_file_is_xml(self):
         import xml.etree.ElementTree as ET
         path = os.path.join(tempfile.mkdtemp(), "out", "unit (ubuntu-24.04).xml")
