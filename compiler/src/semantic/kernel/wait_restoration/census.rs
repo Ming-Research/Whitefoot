@@ -218,7 +218,7 @@ fn site(form: &KeptForm, node: IrNodeId) -> String {
 #[test]
 #[should_panic(expected = "has no judgment for its recorded guard")]
 fn the_census_detects_a_missing_guard_judgment() {
-    use super::super::super::state::recording::{Recording, wait_summary};
+    use super::super::state::recording::{Recording, wait_summary};
 
     let recording = Recording::wait_restoration(&["wait_until_set"]);
     let source = include_bytes!("../../../../../tests/programs/bound_context_block_end.wf");
