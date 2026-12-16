@@ -125,7 +125,7 @@ fn the_first_concurrent_program_refutes_a_zero_trip_loop() {
 
 #[test]
 fn the_first_concurrent_program_has_its_guard_at_atomic_body_entry() {
-    use crate::semantic::kernel::sources::{branches, derivation::TypeRanges};
+    use crate::semantic::kernel::{sources::branches, wait_restoration::prepared_state};
 
     let source = include_bytes!("../../../../tests/programs/bound_context_block_end.wf");
     let recording = Recording::keeping(&["wait_until_set"]);
@@ -150,9 +150,7 @@ fn the_first_concurrent_program_has_its_guard_at_atomic_body_entry() {
             })
         })
         .expect("the program has an atomic guard");
-    let mut state = kept.state().expect("the state forms");
-    let mut sources = TypeRanges { outcome: Outcome::Open { undecided: Vec::new() } };
-    kept.sources(&mut state, &mut sources).expect("the fact sources run");
+    let mut state = prepared_state(kept).expect("the state and facts form");
     let guard = state.class(guard).expect("the guard has a value");
     let facts = branches::truth(&mut state, guard, true).expect("the guard forms a relation");
     let [Fact::Relation(condition)] = facts.as_slice() else {
@@ -161,6 +159,32 @@ fn the_first_concurrent_program_has_its_guard_at_atomic_body_entry() {
     let after = Point { index: before.index + 1, ..before };
     assert_ne!(judge(&mut state, before, condition).expect("entry query").outcome, Outcome::Proved);
     assert_eq!(judge(&mut state, after, condition).expect("body query").outcome, Outcome::Proved);
+}
+
+#[test]
+fn wait_restoration_reads_the_checked_bound_join_locations() {
+    use crate::lowering::{WaitSite, WaitSiteKind, wait_sites};
+
+    let source = include_str!("../../../../tests/programs/bound_context_block_end.wf");
+    let early = source.replace("    atomic value = &cell {", "    let observed = pending;\n    atomic value = &cell {");
+    for (source, early) in [(source, false), (early.as_str(), true)] {
+        let recording = Recording::keeping(&["main"]);
+        with_semantics(source.as_bytes(), |outcome| {
+            assert!(matches!(outcome, super::SemanticOutcome::Complete(_)), "{outcome:?}");
+        });
+        let (_, forms) = recording.finish();
+        let [kept] = forms.as_slice() else { panic!("one analysis form for main") };
+        let sites = wait_sites(&kept.form, &kept.function).expect("the checked join plan has locations");
+        let joined = |kind| {
+            sites.iter().copied().find(|site: &WaitSite| site.kind == kind).expect("one site of this kind")
+        };
+        let start = joined(WaitSiteKind::Start { bound: true });
+        let join = joined(WaitSiteKind::JoinBound);
+        let exit = sites.iter().find(|site| matches!(site.kind, WaitSiteKind::AtomicExit { .. })).expect("an atomic exit");
+        assert_eq!(start.region, join.region);
+        assert_eq!(join.block, exit.block);
+        assert_eq!(join.index < exit.index, early);
+    }
 }
 
 /// Runs `run` on the state of the function `name` of `items`, once for each
