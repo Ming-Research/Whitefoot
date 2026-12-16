@@ -50,6 +50,14 @@ private def layout (src : Realization Ty Nat) (f : Func) (q : Place) (ks : List 
 
 variable (src : Realization Ty Nat) (f : Func) (q : Place) (ks : List Place) (a : ActId)
 
+-- A source layout cannot change the prelude's variant or forwarding tags.
+example :
+    let r := layout src f q ks (.resume 0)
+    r.variantOf Ty.bool (.bool true) = some "True" ∧
+    r.variantOf (Ty.option Ty.u8) (.agg false 0 .nil) = some "None" ∧
+    r.okTag = 0 ∧ r.errTag = 1 := by
+  exact ⟨rfl, rfl, rfl, rfl⟩
+
 private theorem lookup : Prog.fn? [f] f.name = some f := by
   simp [Prog.fn?, List.find?]
 
