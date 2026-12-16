@@ -778,11 +778,13 @@ later. -/
 def lookup (sc : NameScope) (u : NameUse) : Except Miss Found :=
   match u.path.single? with
   | none =>
-    let ts := (u.domain.moduleDomains.filterMap fun md => Modules.resolvePath sc.pr sc.p sc.m sc.f md u.path).flatMap
+    let targets := u.domain.moduleDomains.filterMap fun md => Modules.resolvePath sc.pr sc.p sc.m sc.f md u.path
+    let ts := targets.flatMap
       fun t => ((targetClasses sc.pr sc.l3 t).filter u.admits.contains).map fun c => Found.target t c
     match ts with
     | [x] => .ok x
-    | _ => .error .qualified
+    | _ => .error (if targets.isEmpty then .qualified
+                   else .absent ((targets.flatMap (targetClasses sc.pr sc.l3)).filter (·.domain == u.domain)))
   | some name =>
     let mine := sc.locals.filter fun l => l.name == name && l.cls.domain == u.domain
     let visible := mine.filter fun l => l.region.covers sc.d.stmts u.point

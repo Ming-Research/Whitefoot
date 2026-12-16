@@ -85,9 +85,8 @@ def cross (pub iface : Bool) : Program :=
 def shapeReports (pub iface : Bool) : List String :=
   atResolution fixtureParams l3Fixture (cross pub iface) useSite
 
-#guard shapeReports false false == ["MOD-5"]
-#guard shapeReports true false == []
-#guard clean fixtureParams l3Fixture (cross true false)
+#guard shapeReports false false == ["MOD-5", "FN-3"]
+#guard shapeReports true false == ["FN-3"]
 #guard !bindingTarget l3Fixture (cross true false) dataBinding dataPath
 #guard clean fixtureParams l3Fixture (cross true true)
 #guard bindingTarget l3Fixture (cross true true) dataBinding dataPath
@@ -102,7 +101,7 @@ def argProgram (fn : Bool) : Program :=
     items := caseAliases (cat 0 1) (cat 1 2) ++ [.decl formal, .decl d, .decl main],
     uses := [useAt constructedFile (.path .callable q) 62 64] }
 
-#guard atResolution fixtureParams l3Fixture (argProgram false) (cat 62 64) == ["MOD-5"]
+#guard atResolution fixtureParams l3Fixture (argProgram false) (cat 62 64) == ["MOD-5", "FN-3"]
 #guard clean fixtureParams l3Fixture (argProgram true)
 
 end Kernel.Modules.Fixtures.VerdictInputs
