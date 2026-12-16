@@ -346,6 +346,7 @@ supply, so its row names piece 11 as a whole.
 | 14.2 #1263 | `ClosureWalk.lean` | `closureWalkExact` proves `ClosureWalkExact` for breadth-first order, reachable keys, termination, stability and MOD-17 report selection | 11, 13 |
 | 14.3 #1264 | `PartsWalk.lean` | `heapWalkDecides_of` and `rootWalksDecide_of` prove `HeapWalkDecides` and `RootWalksDecide` respectively | Both take 3 (`HeapProjection`), 11.4 (`ModuleVerdictSources`) and 13f (`PartTypesFinite`). The first also takes 11.7 (`SuccessfulRootsHold`), the second 11.5 (`ScopeTypeSources`). |
 | 14.4, first part #1265 | `InstanceChecks.lean` | [Instance checks](#checking-the-instances-of-one-entry-1265) in nine parts. The first corrects const checks, states the eight remaining obligations and proves their implication to `EntryChecksExact`. | 14.4 parts 2 to 9, with the view from piece 11 |
+| 14.4, part 4 #1344 | `FullArguments.lean` | `fullArgumentsRead` proves the ordered reader exact on all written lists. | 13b (`expands_functional`) |
 | 14.4, part 5 #1345 | `EntryRequests.lean`, `EntryRequestTransport.lean` | `entryRequestsEnumerated` proves exact membership of the three lists and preservation of requests across entry clearing and restoration. | Any reader satisfying `ReadsArguments` |
 | 14.4, part 6 #1346 | `EntryRows.lean` | `entryRowsRecovered_of_viewSources` supplies `EntryRowsRecovered` for any enumerators satisfying part 5's contract | `ViewSources` (11) |
 | 14.5 #1266 | `EntryChecks.lean` | `allEntryChecksIndependent` proves `AllEntryChecksIndependent` for MOD-9 at each fuel and schedule | 11 (#1268's `typedViewsEntryFree` and its congruence lemmas in `EntryCongruence.lean` and `EntryViews.lean` as merged lemmas) |
@@ -2049,7 +2050,7 @@ over programs, entries and fuel, as `EntryChecksExact` requires.
 | --- | --- |
 | 2. Const arguments | `CheckedConsts` for each reachable function scope and every requested nominal, including interface forwarding. |
 | 3. Function instances | Readback and equality with the template questions at each reachable key, including the case with no available scope. Together with part 2 this gives `CheckedAt` before scheduling. |
-| 4. Expansion | The ordered list returned by the full argument reader agrees in both directions with `Expands`. |
+| 4. Expansion (#1344) | `FullArguments.lean` proves `fullArgumentsRead`. The returned list agrees in both directions with `Expands`. |
 | 5. Request sources | `entryRequestOps` enumerates call edges, direct requests and one field step. `ReadsArguments.exactly` and transport of expansion between scopes equal after clearing entries give equal reader results, including failed reads. The mapped demand lists retain the full arguments and the original request site. |
 | 6. Closure rows | Recover reachable full instances along the recorded parent edges. One faithful view must relate the whole list to its keys. |
 | 7. Erased keys | Given genuine requests, direct keys from the recovered rows and field closure from retained representatives cover all erased `Needed` keys. Requests with equal erased keys give equal template faults. |
@@ -2097,23 +2098,34 @@ Finiteness enters only the eventual completion clause. In particular,
 module from the dependency clause of `FiniteInstances`. Coverage of
 an already completed walk cannot assume that premise.
 
-**Proposed schedule and proof for the later parts.**
+**Full argument reading (#1344).** `FullArguments.read` takes the nominal
+identity from elaboration and reads the children from the original tokens.
+The two applications in `NestedActual` in `Fixtures/TypeInterface.lean`
+have the same type projection and select different function parameters.
+Token partition bounds local descent. Each binding starts a fresh local
+descent in its own record, once for the application and once for the
+entries in member order.
 
-1. Recover full ordered arguments at the written uses. The `XArg.ty`
-   of `expandArgs` has already lost function arguments inside a type.
-   An inverse on the closure keys would lose the same information.
-   Use the heads of `Expands`, the existing lookup and elaboration
-   operations and the written child lists. The [uniqueness proof](#written-uses-1275)
-   identifies the result of any two successful derivations. The reader
-   still needs to produce a result whenever a derivation exists.
-   Prove exact membership for calls, written uses, inferred items
-   and field steps. The finite
-   covers of piece 13 only prove existence. For a binding, its own
-   scope fixes the result independently of the caller. Share that
-   result and justify the depth bound by distinct binding declarations
-   along a dependency chain. A failed derivation and an unfinished
-   walk have different meanings.
-2. In `TypeProof/EntryRows.lean`, `entryRowsRecovered_of_viewSources`
+Within a read, a declaration can be discovered once and completed once.
+The table shares its complete result at all uses. The bound counts every
+stored declaration under the bundle identity and every split of its file
+directory into package and module path. This covers even a scope outside
+a verified module graph. Only requested bindings enter the table.
+
+At a blocked root every pending declaration has been tried without
+progress. Induction on `Expands` shows that a derivable list then returns
+its arguments or needs an undiscovered declaration. A pending binding
+with a derivation would either discover such a dependency or complete,
+and a blocked root itself discovers nothing. Thus every derivable root
+returns. The [uniqueness proof](#written-uses-1275) identifies its exact
+ordered result. The public reader's `none` rules out a derivation.
+
+The request probes in `Fixtures/TypeInterface.lean` use this reader
+with `entryRequestOps`, including on graphs with entries cleared.
+
+**Row recovery and the proposed schedule for the later parts.**
+
+1. In `TypeProof/EntryRows.lean`, `entryRowsRecovered_of_viewSources`
    fixes one encoder before choosing the reader for all programs.
    `EntryRows.liftRows` builds an array in discovery order. Bind
    `rows pr l3 q vs` once per closure to share the array across lookups.
@@ -2144,7 +2156,7 @@ an already completed walk cannot assume that premise.
    inspection, `VisitSources` keeps the index and full request fixed
    across views. Each view supplies its own requester there. Part 7
    needs only a reachable requester for each retained demand.
-3. Enumerate **all** nominal subterms of a substituted result before
+2. Enumerate **all** nominal subterms of a substituted result before
    discarding duplicate keys. For coverage, strengthen the induction to
    all nominal subterms of the input arguments. In
    `TypeProof/Generated.lean`, `GeneratedProof.origin` splits off
@@ -2155,13 +2167,13 @@ an already completed walk cannot assume that premise.
    For faults, prove uniqueness of the declaring record by TYPE-6,
    then use the two projections in `nominalFaults`. The request site
    is attached afterwards.
-4. Mark an erased key on insertion into the queue, across all rows of
+3. Mark an erased key on insertion into the queue, across all rows of
    this entry. Charge a step to processing a fresh key.
    `FiniteSet (Needed …)` bounds **full** terms. Its image under erasure bounds
    the number of inspections, including ones that produce no report.
    Prove stability of the complete array from queue exhaustion. No
    finite-set premise enters the proof for a run that has ended.
-5. Read the rows actually produced by `Modules.inspectVisits`. For a
+4. Read the rows actually produced by `Modules.inspectVisits`. For a
    non-root row use the tail equation of `BreadthFirst` to obtain a
    parent, then `mem_succsOf` in `TypeProof/Instances.lean` to find a
    real call. Show the search in `requestingCall` returns such a call.
