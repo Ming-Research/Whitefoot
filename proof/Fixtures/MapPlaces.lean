@@ -92,6 +92,22 @@ private def nested : Bool :=
 
 #guard nested
 
+-- An empty key and the byte sequence [0,255]. The number of keys, retained
+-- bytes and original capacity are all different. The words are private.
+private def keySetSample : Owned := .agg true 0 (Parts.ofList [
+  some (.int 64 false 2), some (.int 64 false 37), some (.int 64 false 5),
+  some (.int 64 false 0), some (.int 64 false 2), some (.int 8 false 0), some (.int 8 false 255)])
+
+#guard fitsTy tc keySetTy keySetSample
+#guard measureRead (fun _ => none) keySetTy keySetSample "len" == some (.int 64 false 2)
+#guard measureRead (fun _ => none) keySetTy keySetSample "bytes" == some (.int 64 false 37)
+#guard (measureRead (fun _ => none) keySetTy keySetSample "cap").isNone
+#guard (typeAtPath tc keySetTy keySetSample [0]).isNone
+#guard releaseWalk tc keySetTy keySetSample == [] && keySetSample.allocations == 1
+#guard match keySetSample.setAt [0] (some (.int 64 false 1)) with
+  | some bad => !fitsTy tc keySetTy bad
+  | none => false
+
 private def first := Place.binding act "keys"
 private def second := Place.binding act "other"
 private def captured (selector : Place) : Held := .range base [entry]
