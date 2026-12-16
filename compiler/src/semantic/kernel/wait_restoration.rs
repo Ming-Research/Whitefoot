@@ -1,5 +1,8 @@
 //! Test-only queries for the proposed restoration rule for guarded waits.
 
+mod condition;
+mod tests;
+
 use super::derive::{self, Outcome, Shortcuts};
 use super::sources::derivation::{Derivation, Judged};
 use super::sources::{self, Claim, Context, Goal};

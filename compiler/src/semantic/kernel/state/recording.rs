@@ -238,6 +238,25 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
     });
 }
 
+/// Attaches the permission pass's join plan to forms recorded during proof
+/// analysis, before that pass ran.
+pub(crate) fn observe_waiting(functions: &[CheckedFunction]) {
+    let Some(Sink(recorded)) = current() else { return };
+    let mut recorded = recorded.lock().unwrap_or_else(PoisonError::into_inner);
+    for kept in &mut recorded.kept {
+        if kept.function.waiting.context_starts.is_empty() {
+            continue;
+        }
+        let Some(function) = functions.get(kept.function.id.0 as usize) else { continue };
+        if function.declaration == kept.function.declaration
+            && function.symbol == kept.function.symbol
+            && function.waiting.context_starts == kept.function.waiting.context_starts
+        {
+            kept.function.waiting.context_awaits.clone_from(&function.waiting.context_awaits);
+        }
+    }
+}
+
 /// The contracts the relation formation recorded so far, and the source
 /// text the function's keys and payloads name things by.
 fn source_inputs(function: &CheckedFunction, form: &IrFunction, inputs: &AnalysisInputs<'_>) -> (ContractTable, Names) {

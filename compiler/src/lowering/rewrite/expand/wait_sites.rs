@@ -43,12 +43,14 @@ pub(crate) fn wait_sites(form: &IrFunction, function: &CheckedFunction) -> Resul
                     if form.analysis.nodes.get(emission.site.index()) == Some(call))
             }).ok_or(RewriteFailure::malformed())?;
             result.push(WaitSite { block: region.entry, index, region: id, node, kind: WaitSiteKind::Start { bound } });
-            if let Some(plan) = function.waiting.context_awaits.iter().find(|plan| plan.statement == *path)
-                && let Some((block, index, before)) = sites.await_point(id, plan.before)?
-            {
-                let node = before.and_then(|path| form.analysis.nodes.iter().position(|other| other == path))
-                    .and_then(IrNodeId::from_index).unwrap_or(node);
-                result.push(WaitSite { block, index, region: id, node, kind: WaitSiteKind::JoinBound });
+            if bound {
+                let plan = function.waiting.context_awaits.iter().find(|plan| plan.statement == *path)
+                    .ok_or(RewriteFailure::Unsupported("bound context lacks its checked join plan"))?;
+                if let Some((block, index, before)) = sites.await_point(id, plan.before)? {
+                    let node = before.and_then(|path| form.analysis.nodes.iter().position(|other| other == path))
+                        .and_then(IrNodeId::from_index).unwrap_or(node);
+                    result.push(WaitSite { block, index, region: id, node, kind: WaitSiteKind::JoinBound });
+                }
             }
         }
         if region.kind == IrRegionKind::Atomic {

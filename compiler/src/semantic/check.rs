@@ -1595,6 +1595,8 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                 .context_awaits
                 .clone_from(&permissions.context_awaits);
         }
+        #[cfg(test)]
+        super::kernel::state::recording::observe_waiting(&functions);
         // The ledger is rendered here because only the checker still holds the
         // syntax tree the citations name. It is pure presentation over the
         // table above and reaches no decision.
