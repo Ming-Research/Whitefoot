@@ -1,4 +1,4 @@
-name: W1073 wide control map-sanitizers
+name: W1073 narrow control map-sanitizers
 on:
   push:
     branches: ['wf-try/**']
@@ -27,7 +27,7 @@ jobs:
         id: scope
         run: |
           base=$(git rev-parse HEAD)
-          probe='compiler/tests/conformance/adapter.rs'
+          probe='research/investigations/test-economy/merge-rounds.md'
           printf '\n' >> "$probe"
           git add -- "$probe"
           tree=$(git write-tree)

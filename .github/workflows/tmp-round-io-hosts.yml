@@ -1,4 +1,4 @@
-name: W1073 wide control io-hosts
+name: W1073 narrow control io-hosts
 on:
   push:
     branches: ['wf-try/**']
@@ -68,7 +68,7 @@ jobs:
           echo "$scope" >> "$GITHUB_OUTPUT"
           echo "$scope" | sed -n 's/^reason=/io-hosts: /p' >> "$GITHUB_STEP_SUMMARY"
           if [ "$(echo "$scope" | sed -n 's/^run=//p')" = true ]; then
-            needed=$(cd checked && printf '%s\n' 'compiler/tests/conformance/adapter.rs' | sh ../.github/change-scope.sh --decide io-hosts "$(git rev-parse HEAD)")
+            needed=$(cd checked && printf '%s\n' 'research/investigations/test-economy/merge-rounds.md' | sh ../.github/change-scope.sh --decide io-hosts "$(git rev-parse HEAD)")
             echo "$needed"
             echo "$needed" >> "$GITHUB_OUTPUT"
             echo "$needed" | sed -n 's/^why=/io-hosts: /p' >> "$GITHUB_STEP_SUMMARY"

@@ -1,4 +1,4 @@
-name: W1073 wide control design-readiness
+name: W1073 narrow control design-readiness
 on:
   push:
     branches: ['wf-try/**']

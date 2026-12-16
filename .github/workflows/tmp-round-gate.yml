@@ -1,4 +1,4 @@
-name: W1073 wide control gate
+name: W1073 narrow control gate
 on:
   push:
     branches: ['wf-try/**']
