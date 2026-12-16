@@ -1,0 +1,82 @@
+name: Exercise the Gate result download
+
+on:
+  push:
+    branches: ['wf-try/**']
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  download:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      FIXTURE_JOB: static (ubuntu-24.04)
+    steps:
+      - uses: actions/checkout@v4
+      - name: Write the group result and batch receipt
+        run: |
+          printf '<testsuites/>\n' > "$RUNNER_TEMP/result.xml"
+          printf 'static\t1.250\t10\n' > "$RUNNER_TEMP/timing.stages"
+          python3 -B .github/junit.py stages --command gate --job "$FIXTURE_JOB of $GITHUB_SHA" \
+            --unit "$FIXTURE_JOB" --out-dir "$RUNNER_TEMP/group" --require-records --record "$RUNNER_TEMP/timing"
+          mv "$RUNNER_TEMP/result.xml" "$RUNNER_TEMP/group/"
+          digest=$(printf '%s' "$GITHUB_SHA" | sha256sum)
+          jq -cn --arg commit "$GITHUB_SHA" --arg sha256 "${digest%% *}" \
+            --argjson run "$GITHUB_RUN_ID" --argjson attempt "$GITHUB_RUN_ATTEMPT" \
+            '{commit:$commit, sha256:$sha256, workflow:"gate.yml", run:$run, attempt:$attempt}' > "$RUNNER_TEMP/lot-check.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: junit-static-ubuntu-24.04
+          path: ${{ runner.temp }}/group
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        id: receipt
+        with:
+          name: lot-check-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/lot-check.json
+          if-no-files-found: error
+      - uses: actions/upload-artifact/merge@v4
+        id: merge-results
+        with:
+          name: test-results
+          pattern: junit-*
+      - name: Run the Gate download and stage-file steps
+        env:
+          ARTIFACT_ID: ${{ steps.merge-results.outputs.artifact-id }}
+          ARTIFACT_DIGEST: ${{ steps.merge-results.outputs.artifact-digest }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -B - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          import runpy
+          import subprocess
+
+          junit = runpy.run_path('.github/junit.py')
+          [steps] = junit['results_job_steps'](Path('.github/workflows/gate.yml').read_text(), 'Gate on both platforms')
+          [download] = [step for step in steps if step[0].strip() == '- name: Download merged test results']
+          [check] = [step for step in steps if step[0].strip() == '- name: Check the stage files']
+          env = {**os.environ, 'STAGE_COMMAND': 'gate', 'MATRIX_RESULT': 'success',
+                 'GATE_JOBS': json.dumps([os.environ['FIXTURE_JOB']]),
+                 'STAGE_JOB_SUFFIX': ' of ' + os.environ['GITHUB_SHA']}
+          for step in (download, check):
+              subprocess.run(['sh', '-ec', junit['step_run'](step)], check=True, env=env)
+          PY
+      - name: Verify the result and the separate batch receipt
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RECEIPT_ID: ${{ steps.receipt.outputs.artifact-id }}
+        run: |
+          grep -Fx '<testsuites/>' "$RUNNER_TEMP/junit/result.xml"
+          test ! -e "$RUNNER_TEMP/junit/lot-check.json"
+          job="$FIXTURE_JOB of $GITHUB_SHA"
+          for record in gate.seconds.csv gate.budgets.csv; do
+            cmp "$RUNNER_TEMP/group/$job/$record" "$RUNNER_TEMP/junit/$job/$record"
+            tail -n 1 "$RUNNER_TEMP/junit/$job/$record"
+          done
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$RECEIPT_ID/zip" > "$RUNNER_TEMP/receipt.zip"
+          unzip -p "$RUNNER_TEMP/receipt.zip" lot-check.json | cmp - "$RUNNER_TEMP/lot-check.json"

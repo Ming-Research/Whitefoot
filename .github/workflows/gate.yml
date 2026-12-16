@@ -500,11 +500,62 @@ jobs:
         with:
           name: test-results
           pattern: junit-*
-      - uses: actions/download-artifact@v4
+      # A rerun can see a previous attempt's artifact under the same name.
+      - name: Download merged test results
         if: ${{ !cancelled() && inputs.call && steps.merge-results.outcome == 'success' }}
-        with:
-          name: test-results
-          path: ${{ runner.temp }}/junit
+        env:
+          ARTIFACT_ID: ${{ steps.merge-results.outputs.artifact-id }}
+          ARTIFACT_DIGEST: ${{ steps.merge-results.outputs.artifact-digest }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -B - <<'PY_DOWNLOAD_RESULTS'
+          import hashlib
+          import io
+          import os
+          from pathlib import Path
+          import re
+          import subprocess
+          import sys
+          import tempfile
+          import time
+          import zipfile
+          import zlib
+
+          artifact_id = os.environ["ARTIFACT_ID"]
+          digest = os.environ["ARTIFACT_DIGEST"].lower()
+          description = f"test-results artifact {artifact_id or '(missing ID)'}"
+          if not re.fullmatch(r"[1-9][0-9]*", artifact_id) or not re.fullmatch(r"[a-f0-9]{64}", digest):
+              raise SystemExit(f"{description}: merge did not provide an artifact ID and SHA-256 digest")
+
+          endpoint = f'repos/{os.environ["GITHUB_REPOSITORY"]}/actions/artifacts/{artifact_id}/zip'
+          # Finalization can succeed before the artifact is readable.
+          for attempt, delay in enumerate((1, 2, 4, 0), start=1):
+              try:
+                  response = subprocess.run(["gh", "api", endpoint], capture_output=True, check=True, timeout=20)
+                  if hashlib.sha256(response.stdout).hexdigest() == digest:
+                      break
+                  error = "downloaded bytes did not match the upload digest"
+              except subprocess.CalledProcessError as failure:
+                  error = failure.stderr.decode(errors="replace").strip() or f"gh exited with status {failure.returncode}"
+              except subprocess.TimeoutExpired:
+                  error = "download timed out"
+              if not delay:
+                  raise SystemExit(f"{description}: download failed after {attempt} attempts: {error}")
+              print(f"{description}: download attempt {attempt} failed: {error}", file=sys.stderr)
+              time.sleep(delay)
+
+          root = Path(os.environ["RUNNER_TEMP"])
+          try:
+              with tempfile.TemporaryDirectory(dir=root) as temporary:
+                  extracted = Path(temporary) / "junit"
+                  extracted.mkdir()
+                  with zipfile.ZipFile(io.BytesIO(response.stdout)) as archive:
+                      archive.extractall(extracted)
+                  extracted.rename(root / "junit")
+          except (OSError, RuntimeError, zipfile.BadZipFile, zlib.error) as failure:
+              raise SystemExit(f"{description}: could not unpack verified ZIP: {failure}")
+          print(f"Downloaded and verified {description} (SHA-256 {digest}) on download attempt {attempt}")
+          PY_DOWNLOAD_RESULTS
       # Check the pairs for successful jobs, even when another job failed.
       - name: Check the stage files
         if: ${{ !cancelled() && inputs.call }}
