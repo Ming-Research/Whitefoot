@@ -131,7 +131,10 @@ with Cargo reporting 0.01 seconds of preparation. On the later
 timing-file collection passed, and the eight jobs took 185 to 276 seconds.
 The [replay with the corrected installer deadline][sanitizers-deadline]
 also passed all eight jobs and the timing-file check. Each recipe ran
-the corpus executable from its build step.
+the corpus executable from its build step. The [shared Make recipe
+replay][sanitizers-make] confirmed reuse and timing collection for ASan
+programs and a TSan conformance shard after both paths adopted the
+same Cargo command.
 
 The first [instrumented shard run][shard-validation] matched each child
 launch against its independently selected manifest entry for both
@@ -187,6 +190,7 @@ their calculated values.
 [overlap-3]: https://github.com/Ming-Research/Whitefoot/actions/runs/49790950516/job/153398173159
 [sanitizers-current]: https://github.com/Ming-Research/Whitefoot/actions/runs/49797012740
 [sanitizers-deadline]: https://github.com/Ming-Research/Whitefoot/actions/runs/49803286090
+[sanitizers-make]: https://github.com/Ming-Research/Whitefoot/actions/runs/49805962198
 [prerequisites]: https://github.com/Ming-Research/Whitefoot/actions/runs/49803285894
 [shard-validation]: https://github.com/Ming-Research/Whitefoot/actions/runs/49776183614
 [overlap-validation]: https://github.com/Ming-Research/Whitefoot/actions/runs/49797012408
