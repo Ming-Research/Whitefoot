@@ -284,7 +284,7 @@ def emitted (m : Machine P) (y : StrandId) (ks : List EvKind) : List Event :=
 
 theorem emit_eq (m : Machine P) (y : StrandId) (ks : List EvKind) (hr : m.record = true) :
     m.emit y ks = { m.noteBindings ks with trace := m.trace ++ (emitted m y ks).toArray } := by
-  simp [Machine.emit, emitted, hr]
+  simp [Machine.emit, Machine.noteBindings, emitted, hr]
 
 theorem trace_toList_append (b : Array Event) (l : List Event) : (b ++ l.toArray).toList = b.toList ++ l := by
   simp
