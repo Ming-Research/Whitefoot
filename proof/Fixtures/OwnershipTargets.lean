@@ -1468,6 +1468,42 @@ private def takeAfterRead (i : Nat) : Lowered :=
 #eval expectEq "take writing the length read by the preceding event"
   (runVerdict (takeAfterRead 1)) ([], [], some "function 0 node 1: what it leaves", some 0)
 
+-- Logical slots 0 and 1 of roomyRing occupy physical slots 2 and 0.
+-- The length reads on either side delimit the take within the row.
+private def wrappedTake : Lowered :=
+  let len := at_ "w" [.measure Layout.len]
+  { prog := [{
+      locals := [("w", "Ring<u64>", .own), ("x", "u64", .own)],
+      nodes := [
+        nd [.init "w" (.leaf (lit roomyRing))] [1],
+        nd [.read len, .pop (B "w") "x", .read len] [2],
+        nd [.scopeExit [["w", "x"]]] [3],
+        nd [retStatus 0] []] }] }
+
+private def wrappedTakeAccesses : Bool :=
+  match stepAt wrappedTake (0, 1) with
+  | some (m, f, .ok after events _) =>
+    let w := Place.binding f.act "w"
+    let len := w.below [Layout.len]
+    let last := w.below [Layout.slots, 0]
+    let first := w.below [Layout.slots, 2]
+    decide (RowEvent.accesses events = [
+      ⟨.read, len, false, false⟩,
+      ⟨.read, len, false, false⟩,
+      ⟨.read, w.below [Layout.head], false, false⟩,
+      ⟨.read, w.below [Layout.cap], false, false⟩,
+      ⟨.consume, last, false, false⟩,
+      ⟨.write, Place.binding f.act "x", false, false⟩,
+      ⟨.write, len, false, false⟩,
+      ⟨.read, len, false, false⟩]) &&
+      wordAt m.store w Layout.len == some 2 && wordAt after w Layout.len == some 1 &&
+      after.holds first && !after.holds last
+  | _ => false
+
+#eval expectEq "take inside a row: six accesses of a wrapped take" wrappedTakeAccesses true
+#eval expectEq "take inside a row: the wrapped take realizes its node"
+  (runVerdict wrappedTake) ([], [], none, some 0)
+
 /-! ## Two payloads selected through a loop cursor [GRAM-8, OWN-13]
 
 The fixture lowering has no selectRef row. Read the cursor once and

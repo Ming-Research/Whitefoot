@@ -838,6 +838,48 @@ theorem ov_conc_fold {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Val
     {act : ActId} (p : RPlace Ty) :
     concretize tc val st act p = p.steps.foldl (ovStep tc val st) (rootSel st act p.root) := rfl
 
+omit [DecidableEq Ty] in
+/-- A final selector acts on the selection of its prefix, including
+when the leading referent step reads a binding made in this row. -/
+theorem resolve_final_step (step : Sel → StepR Ty → Option Sel) (b : Body Ty)
+    (st : Store) (act : ActId) (refs : List (String × Option Sel)) (p : RPlace Ty)
+    (s : StepR Ty) (hs : s ≠ .deref) :
+    resolvePlaceWith step b st act refs (p.extend [s]) =
+      (resolvePlaceWith step b st act refs p).bind (fun x => step x s) := by
+  rcases p with ⟨root, steps⟩
+  cases root with
+  | refParam | constant | state => simp [resolvePlaceWith, RPlace.extend, List.foldl_append]
+  | binding r =>
+    cases steps with
+    | nil => cases s <;> first | contradiction | rfl
+    | cons x rest =>
+      cases x <;> simp [resolvePlaceWith, RPlace.extend, List.foldl_append]
+      split <;> rfl
+
+/-- A row path's selection reads the store only at its parameter's entry
+binding: each of its steps selects a part of one place. -/
+theorem row_path_selection_eq {st' : Store} (path : RowPath)
+    (h : st.root? (.binding act (entryName path.param)) = st'.root? (.binding act (entryName path.param))) :
+    concretize tc val st act path.place = concretize tc val st' act path.place := by
+  have hs : ∀ (o : Option Sel) (s : RowStep), ovStep tc val st o s.toStepR = ovStep tc val st' o s.toStepR := by
+    intro o s
+    cases o with
+    | none => rfl
+    | some sel => cases sel <;> cases s <;> rfl
+  have hf : ∀ (steps : List RowStep) (o : Option Sel),
+      (steps.map RowStep.toStepR).foldl (ovStep tc val st) o =
+        (steps.map RowStep.toStepR).foldl (ovStep tc val st') o := by
+    intro steps
+    induction steps with
+    | nil => intro o; rfl
+    | cons s ss ih => intro o; simp only [List.map_cons, List.foldl_cons, hs o s, ih]
+  have hr : rootSel st act (.refParam path.param) = rootSel st' act (.refParam path.param) := by
+    simp only [rootSel, h]
+  rw [ov_conc_fold, ov_conc_fold]
+  change (path.steps.map RowStep.toStepR).foldl (ovStep tc val st) (rootSel st act (.refParam path.param)) =
+    (path.steps.map RowStep.toStepR).foldl (ovStep tc val st') (rootSel st' act (.refParam path.param))
+  rw [hr, hf]
+
 theorem ov_isSlot_of_baseTy {Ty : Type} [DecidableEq Ty]
     {s : StepR Ty} {t : Ty} (h : s.baseTy? = some t) : s.isSlot = true := by
   cases s <;> first | rfl | cases h
