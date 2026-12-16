@@ -188,7 +188,7 @@ example (enc : Encoding) (faithful : EncodingFaithful enc) : EncodingFaithful (e
     by_cases hb : k = callbackKey "b"
     · subst k
       rfl
-    simp only [exchange, if_neg ha, if_neg hb]
+    simp only [exchange, ite_eq_right ha, ite_eq_right hb]
   have keep (k : Inst) : (exchange k).fn = k.fn ∧ (exchange k).tys = k.tys := by
     unfold exchange
     split

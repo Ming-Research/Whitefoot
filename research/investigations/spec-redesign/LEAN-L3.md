@@ -1494,9 +1494,9 @@ over programs, entries and fuel, as `EntryChecksExact` requires.
 | 3. Function instances | Readback and equality with the template questions at each reachable key, including the case with no available scope. Together with part 2 this gives `CheckedAt` before scheduling. |
 | 4. Expansion | The ordered list returned by the full argument reader agrees in both directions with `Expands`. |
 | 5. Request sources | Using that reader, enumerate call edges, direct requests and one field step with exact membership, preserving the witnesses when entries are cleared and the program restored. |
-| 6. Closure rows | Using the edges, recover a reachable full instance for each recorded key and justify the requester of each emitted demand under every faithful view of that closure. |
-| 7. Erased keys | A set containing the direct keys and closed under field steps from retained representatives covers all erased `Needed` keys. Requests with equal erased keys give equal template faults. |
-| 8. Schedule | Given the sources and rows, prove the fuel bound, stability, uniqueness, genuine provenance and closure properties of the visits in `inspectedNominals`. |
+| 6. Closure rows | Recover reachable full instances along the recorded parent edges. One faithful view must relate the whole list to its keys. |
+| 7. Erased keys | Given genuine requests, direct keys from the recovered rows and field closure from retained representatives cover all erased `Needed` keys. Requests with equal erased keys give equal template faults. |
+| 8. Schedule | Prove the fuel bound, stability, uniqueness and closure for `inspectedNominals`. For each actual visit, prove `RequestAt` at its recorded index in every faithful view. |
 | 9. Reports and success | Given function and nominal coverage and fault equality, prove `CheckedReports` and both directions of the `EntrySuccess` equivalence for that run. |
 
 **The premise of the composition.** At `52f7cc7b2` the current
@@ -1557,12 +1557,21 @@ an already completed walk cannot assume that premise.
    along a dependency chain. A failed derivation and an unfinished
    walk have different meanings.
 2. Lift the closure rows from the root along earlier parents. Match a
-   full child of the parent against the recorded function key. Keep a
-   real request with its original site and row. Prove the row witness
-   for every faithful encoder relating this view, as `CheckedNominals`
-   requires. Prove that clearing the entries for discovery and restoring
-   the program for inspection preserves each step. The inventory equality
-   of #1268 alone does not assert this.
+   full child of the parent against the recorded function key. Use the
+   one view in `Recovers` to apply `ClosureKeys` to all rows together.
+   The reader takes no encoder. Prove that clearing the entries for
+   discovery and restoring the program for inspection preserves each
+   step. The inventory equality of #1268 alone does not assert this.
+
+   In `Fixtures/EntryChecks.lean`, `sameSite` calls `g` twice at
+   one site with callbacks `a` and `b`. Both leaves have the same types
+   and no calls. Exchanging their keys preserves `EncodingFaithful` and
+   the observed set of calls at that site. A single full instance cannot
+   pack to the first key under both assignments. The [regression run](https://github.com/Ming-Research/Whitefoot/actions/runs/49704841097/job/153110821459)
+   rejected a single view for recovery on `4bdc8f6cd`. For each actual
+   inspection, `VisitSources` keeps the index and full request fixed
+   across views. Each view supplies its own requester there. Part 7
+   needs only a reachable requester for each retained demand.
 3. Enumerate **all** nominal subterms of a substituted result before
    discarding duplicate keys. For coverage, strengthen the induction to
    all nominal subterms of the input arguments. In

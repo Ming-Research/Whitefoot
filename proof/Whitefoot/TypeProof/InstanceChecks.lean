@@ -207,12 +207,13 @@ def CompleteRows (e : EntryCase) (vs : ClosureRows) : Prop :=
 def recovered (rows : RowReader) (e : EntryCase) (vs : ClosureRows) (k : Nat) :=
   rows e.pr e.l3 (Modules.withEntries e.p []) vs k
 
-/-- Recover a full witness at its recorded index, with a real call from
-the recorded parent. A scope is always interpreted in the original program. -/
+/-- One view relates the executable representatives to the whole closure.
+The same encoder must work along every parent path. Other views may
+permute two callees with different callbacks at the same call site. -/
 def Recovers (rows : RowReader) (e : EntryCase) (vs : ClosureRows) : Prop :=
+  ∃ enc, EncodingFaithful enc ∧ ViewOf enc e.pr e.l3 e.p ∧
   ∀ (k : Nat) key parent, vs[k]? = some (key, parent) →
-    ∃ i, recovered rows e vs k = some i ∧ e.reaches i ∧
-      (∀ enc, EncodingFaithful enc → ViewOf enc e.pr e.l3 e.p → key = enc.pack i) ∧
+    ∃ i, recovered rows e vs k = some i ∧ e.reaches i ∧ key = enc.pack i ∧
       (parent = none → i = root e.r) ∧
       ∀ j, parent = some j → ∃ caller s, recovered rows e vs j = some caller ∧
         Requests e.pr e.l3 e.p caller i s
@@ -221,11 +222,15 @@ abbrev Visits := List (Nat × NominalDemand)
 
 def erasedKeys (ds : Visits) := (visitKeys ds).map Argument.erase
 
+/-- Keep the index and the full demand fixed. Each faithful view supplies
+its own reachable requester at that index, independently of the reader. -/
+def VisitSources (e : EntryCase) (vs : ClosureRows) (ds : Visits) : Prop :=
+  ∀ k d, (k, d) ∈ ds → RequestAt e.pr e.l3 e.p e.r vs k d
+
 /-- A schedule only seeds from the recovered representatives. Field
 closure asks for children of retained representatives, not identical
 lists of full children for all requests that share a key. -/
 structure VisitClosure (rows : RowReader) (e : EntryCase) (vs : ClosureRows) (ds : Visits) : Prop where
-  genuine : ∀ k d, (k, d) ∈ ds → RequestAt e.pr e.l3 e.p e.r vs k d
   seeds : ∀ (k : Nat) row, vs[k]? = some row → ∀ i, recovered rows e vs k = some i →
     ∀ d, DirectRequest e.pr e.l3 e.p i d → d.term.erase ∈ erasedKeys ds
   fields : ∀ k parent, (k, parent) ∈ ds → ∀ d, FieldRequest e.pr e.l3 e.p parent d →
@@ -246,6 +251,7 @@ def ScheduleAt (visit : NominalVisits) (rows : RowReader) (e : EntryCase) (fuel 
     let run := Modules.runEntry e.pr fuel (e.checks visit) e.typed e.r
     (∀ more, fuel ≤ more → schedule more = schedule fuel) ∧
     (erasedKeys (inspectedNominals run)).Nodup ∧
+    VisitSources e vs (inspectedNominals run) ∧
     VisitClosure rows e vs (inspectedNominals run))
 
 end L3
@@ -259,21 +265,24 @@ def FullArgumentsRead : Prop :=
 def EntryRequestsEnumerated : Prop :=
   ∃ build : FullReader → RequestOps, ∀ read, ReadsArguments read → ∀ e, Enumerates (build read) e
 
-/-- Part 6 follows the recorded parent links using the enumerated calls. -/
+/-- Part 6 follows the recorded parent links using the enumerated calls.
+The reader receives no encoder. Its correctness proof supplies one view. -/
 def EntryRowsRecovered : Prop :=
   ∃ liftRows : RequestOps → RowReader, ∀ ops, (∀ e, Enumerates ops e) →
     ∀ e vs, CompleteRows e vs → Recovers (liftRows ops) e vs
 
-/-- Part 7 supplies the missing direction of coverage and the equality of
-template faults, before the requesting call is attached. -/
+/-- Part 7 uses closure keys in the recovery view and requires only a
+reachable source for each retained demand. The template faults are
+compared before the requesting call is attached. -/
 def ErasedRequestsCovered : Prop :=
   ∀ e, SameFaults e ∧
     ∀ rows vs, CompleteRows e vs → Recovers rows e vs →
       ∀ ds, VisitClosure rows e vs ds →
+        (∀ k d, (k, d) ∈ ds → ∃ i, e.reaches i ∧ e.requests i d) →
         ∀ a, Needed e.pr e.l3 e.p e.r a → a.erase ∈ erasedKeys ds
 
-/-- Part 8 fixes one schedule for the supplied operations. Its conclusions
-concern the rows actually inspected, even for entries with errors. -/
+/-- Part 8 fixes one schedule for the supplied operations. It establishes
+provenance in every view for the actual inspections, even on failed entries. -/
 def EntryVisitsScheduled : Prop :=
   ∃ schedule : RequestOps → RowReader → NominalVisits, ∀ ops rows,
     (∀ e, Enumerates ops e) → (∀ e vs, CompleteRows e vs → Recovers rows e vs) →
@@ -300,23 +309,27 @@ private theorem checkedNominals_of_parts (consts : EntryConstChecks)
     (run : Modules.EntryRun NominalDemand) (complete : CompleteRows e run.functions)
     (lifted : Recovers rows e run.functions)
     (unique : (erasedKeys (inspectedNominals run)).Nodup)
+    (sources : VisitSources e run.functions (inspectedNominals run))
     (closed : VisitClosure rows e run.functions (inspectedNominals run)) :
     CheckedNominals e.pr e.l3 e.p e.r run := by
+  have genuine : ∀ k d, (k, d) ∈ inspectedNominals run → ∃ i, e.reaches i ∧ e.requests i d := by
+    intro k d mem
+    obtain ⟨i, _, reach, request⟩ := sources k d mem e.enc e.faithful e.view
+    exact ⟨i, reach, request⟩
   refine ⟨unique, ?_, ?_⟩
   · intro key
     constructor
     · intro mem
       obtain ⟨a, ha, eq⟩ := List.mem_map.mp mem
       obtain ⟨⟨k, d⟩, hd, rfl⟩ := List.mem_map.mp ha
-      obtain ⟨i, _, reach, request⟩ := closed.genuine k d hd e.enc e.faithful e.view
+      obtain ⟨i, reach, request⟩ := genuine k d hd
       exact ⟨d.term, ⟨i, d, reach, request, rfl⟩, eq.symm⟩
     · rintro ⟨a, needed, rfl⟩
-      exact (erased e).2 rows run.functions complete lifted _ closed a needed
+      exact (erased e).2 rows run.functions complete lifted _ closed genuine a needed
   · intro k d mem
-    have genuine := closed.genuine k d mem
-    obtain ⟨i, _, reach, request⟩ := genuine e.enc e.faithful e.view
+    obtain ⟨i, reach, request⟩ := genuine k d mem
     have full := (e.view e.r e.entry i reach).2.2.2.1 d request
-    exact ⟨genuine, full, (consts e i reach).2 d request⟩
+    exact ⟨sources k d mem, full, (consts e i reach).2 d request⟩
 
 /-- Assemble a single entry without choosing a new encoder or schedule. -/
 theorem visitsAt_of_parts (consts : EntryConstChecks) (functions : EntryFunctionChecks)
@@ -335,10 +348,10 @@ theorem visitsAt_of_parts (consts : EntryConstChecks) (functions : EntryFunction
   obtain ⟨bound, finished⟩ := schedule fuel ended complete
   refine ⟨bound, ?_⟩
   intro done
-  obtain ⟨stable, unique, closed⟩ := finished done
+  obtain ⟨stable, unique, sources, closed⟩ := finished done
   let run := Modules.runEntry e.pr fuel (e.checks visit) e.typed e.r
   have nominals := checkedNominals_of_parts consts erased rows e run complete
-    (recover vs complete) unique closed
+    (recover vs complete) unique sources closed
   exact ⟨stable, nominals, reports visit e fuel ended complete done checked nominals (erased e).1⟩
 
 end L3
