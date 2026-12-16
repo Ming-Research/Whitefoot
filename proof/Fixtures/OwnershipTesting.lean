@@ -1399,7 +1399,7 @@ def pairUpdate (both : Bool) : Lowered :=
 
 /-! ## A consuming update with separation only for the whole argument [EFF-5] -/
 
-/-- At the update the caller knows that p and q are apart. The callee
+/-- At the update the derivation answers that p and q are apart. The callee
 writes only q.0. The derivation gives no answer for p against q.0. -/
 def consumingCaller : Body T :=
   { params := [("p", "Inner", .ref), ("q", "Pair", .ref)],
@@ -1425,11 +1425,27 @@ def consumingField : Lowered :=
         nd [retStatus 0] []] }, consumingCaller, fieldWriter],
     facts := [(1, .apart (rp "p") (rp "q"))] }
 
-#guard premisesHold consumingField && cleanRun consumingField
+-- The original row names q.0 alone. Its caller never compared p with
+-- all of q, so the answer on the shorter path lacks a ground at both
+-- nodes. Keep the run and check every other finding as before.
+#guard premisesHold consumingField
+#eval expectEq "a field entry cannot justify separation of the whole argument"
+  (let r := checkRun consumingField
+   (r.machine.ended.isSome, r.exit, r.releasedOnce, r.findings))
+  (true, some 0, true, [("ApartGround", "function 1 node 0"), ("ApartGround", "function 1 node 1")])
+
+/-- The same consuming update, with a read of the whole argument on
+return. Its caller compares writes(p) with reads(q) [EFF-5]. -/
+def consumingFieldWithRead : Lowered :=
+  let caller := { consumingCaller with
+    row := consumingCaller.row ++ [rowReads "q"]
+    nodes := consumingCaller.nodes.set 1 (nd [.read (via "q"), retUnit] []) }
+  { consumingField with prog := consumingField.prog.set 1 caller }
+
+#guard premisesHold consumingFieldWithRead && cleanRun consumingFieldWithRead
 
 /-- Pin the only available selections at the actual push. -/
-def consumingSelections : Option (Bool × Bool × Bool) := do
-  let L := consumingField
+def consumingSelections (L : Lowered) : Option (Bool × Bool × Bool) := do
   let (m, f, .ok _ _ (.call _ _ [d] _)) ← stepAt L (1, 0) | none
   let (c, a, node) ← nodeAt? cells L.prog L.pr 1 0
   let [e@(.update p 2 args _)] := node.evs | none
@@ -1447,8 +1463,9 @@ def consumingSelections : Option (Bool × Bool × Bool) := do
   guard (g.dests == [d] && d == Place.binding ([], 0) "x" && w == y.below [0] && y.covers w)
   return (overlapsLoc cells c.proves l r, overlapsLoc cells c.proves l s, d.overlaps w)
 
-#eval expectEq "whole argument, substituted field, concrete write" consumingSelections
-  (some (false, true, false))
+#eval expectEq "whole argument, substituted field, concrete write"
+  ([consumingField, consumingFieldWithRead].map consumingSelections)
+  [some (false, true, false), some (false, true, false)]
 
 example : updateWriteSelection (ctxAt cells (consumingField.pr 1) consumingCaller 0)
     (entryState consumingCaller) (via "p") fieldWriter [.ref (via "q")]
