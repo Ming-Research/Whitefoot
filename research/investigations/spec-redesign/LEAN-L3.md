@@ -313,7 +313,7 @@ supply, so its row names piece 11 as a whole.
 | Piece and item | File | Statement or interface supplied | Premises from other pieces |
 | --- | --- | --- | --- |
 | 1 #505 | `Interface.lean` | Domains, operations and all shared statement types, including their sources and the checked segment extent computation | None |
-| 2 #1050 | `Arguments.lean` | `ExpandedArguments` covers ordered expansion, the ordinal correspondence, identity up to the erasure of function arguments nested in nominal arguments, arity and substitution including nested function bindings; split into four parts (section "What the argument statements need (#1050)") | None |
+| 2 #1050 | `Arguments.lean` | `ExpandedArguments` covers ordered expansion, the ordinal correspondence, identity up to the erasure of function arguments nested in nominal arguments, arity and substitution including nested function bindings; split into four parts (section "What the argument statements need (#1050)"); part 2, #1281, done (section "Nested function actuals (#1281)") | None |
 | 3 #1051 | `Rows.lean` | `TableNamesDistinct`, `EveryTypeOneRow`, `CellsCommuteWithSubstitution`, `CopyImpliesDrop`, `EqualityTypeIsCopy`, `ModifierRemovesCapability`, `HeapProjection` for Storage and Parts | None |
 | 4 #1052 | `FixedPoint.lean` | `SummaryFixedPoint` gives monotonicity, exhaustion and stability for the finite fact domains | None |
 | 5 #1053 | `Capabilities.lean` | `CopyDecides`, `DropDecides`, `EqTypeDecides`, `ConstAdmittedDecides`, `BoundGrantsCapability`, `InstantiationPreservesWellFormed` | 3, 4 |
@@ -836,7 +836,8 @@ What the three later parts owe:
   `leaf`. It expands an entry's arguments through `expandArgs`, gives L13's
   instances nested function actuals in place of `FnRef`, extends
   `EncodingFaithful`'s completeness conjunct to function actuals, and supplies
-  the concrete key `L3.encoding`.
+  the concrete key `L3.encoding`. Done by #1281 (section "Nested function
+  actuals (#1281)").
 - Part 3: the laws `Numbering`, `parameters` and `origins`, substitution,
   arity, and `EncodingFaithful L3.encoding`, the functionality of `Expands`
   among them, by induction on one derivation and inversion of the other.
@@ -866,6 +867,93 @@ the graph's nodes were declarations, and the cycle payloads' guards on
 `a820a8fea`, before `bindingCycle`. The others were written against the
 corrected model; each refusing one fails on `850a268ed`, which gives the model
 a wrong judgment for each and which `5f3fbffda` takes back.
+
+### Nested function actuals (#1281)
+
+Part 2 of #1050's split. The model dropped a function actual's own function
+arguments in three places, so a function reached only that way was in no
+execution closure and no instance check (MOD-17, FN-2):
+
+- `Chapter6.calleeView` kept a raw function argument as `FnArg.path q tys`,
+  dropping the function arguments of its list;
+- `bindingArgs` elaborated an entry's arguments with `elabArgs`, which reads
+  a function argument as nothing, and kept its types and consts alone;
+- `Modules.callsOf` gave a call through a function parameter the actual's
+  function and types with no function actuals (`⟨a.fn, a.tys, []⟩`).
+
+What changed:
+
+- `Modules.Inst.fns` is a `List Inst`, so a function actual is an instance
+  with its own actuals at every depth, and `FnRef` is gone. Lean's
+  `DecidableEq` deriving does not cover the nested types, so `Inst` and
+  `FnArg` have equalities of their own (`Inst.decEq`, `FnArg.decEq`). An
+  `Inst`'s `==` is that equality's, whose `LawfulBEq` is core's, so
+  `TypeProof/Instances.lean` lost its `FnRef` and `Inst` instances.
+- Every function argument reaches L13 resolved: `FnArg` is `.formal k` or
+  `.ref r tys fns`, and `fnActual` makes no lookup. Typing resolves a raw
+  argument written in a call (`resolveFns` in `calleeView`) by `fnTarget`,
+  FN-3's one lookup that `Expands.function`, `RawChecks` and the entries
+  already use. Before, `callsOf` looked it up a second time by `resolveFn`,
+  so `ViewOf`'s calls conjunct would have needed the two lookups to agree on
+  raw arguments.
+- `XArg.entry r args` holds a resolved function argument's complete
+  expanded list. `bindingArgsAt` reads a binding's entries as `Expands.binding`
+  does, `entryItem` expanded in the binding (`entryItem` moved to
+  `Declarations.lean` for both), and resolves them by `resolveFnsAt`.
+  `bindingArgsAt`, `expandItemAt`, `expandArgsAt` and `resolveFnsAt` are one
+  mutual block: a binding's entries can name a binding again.
+  - Its measure is the bindings followed, bounded by `declCount + 1` as
+    `bindingItems`' depth is; FN-3 condition 7 refuses a cycle. Within one
+    written list it is the list's tokens, which no nesting exceeds.
+  - `expandArgs` is `expandArgsAt` at that bound, and part 13e's proof
+    `ordinary_name` (`TypeProof/PartTypes.lean`) reads it through `expandItemAt`.
+- FN-6's `edgesOf` gives an entry's edge its complete list (`xs.map plain`),
+  where before it held the entry's types and consts alone. FN-6 says every
+  edge keeps its complete list. The arguments added are closed, since a
+  binding has no parameters, so FN-6 admits them.
+- `L3.encoding` is the concrete key, made of `keyTys` (types in prefix order,
+  then consts) and `encodeFns` (each function argument's key, at every
+  depth). `EncodingFaithful` has a further conjunct: a closed instance's key's
+  function actuals are the keys of its function arguments (`fnActualsOf`).
+  Part 3 proves `EncodingFaithful L3.encoding`.
+
+The guards are in `proof/Fixtures/Chapter6Testing.lean`, after "Nested
+function actuals (#1281)". Under a `no_heap` entry, `boxed` allocates and is
+reached as a nested function argument in four ways. Each is MOD-17 with the
+whole call path:
+
+| Guard | Program | Call path |
+| --- | --- | --- |
+| G1 | `outer::<fn inner::<fn boxed>>()` | `main, outer, inner, boxed` |
+| G2 | `outer2::<B>()` for `binding B : I { run = inner::<fn boxed>; }` | `main, outer2, inner, boxed` |
+| G3 | `fwd::<fn boxed>()`, `fwd` calling `outer::<fn inner::<fn w>>()` | `main, fwd, outer, inner, boxed` |
+| G5 | `fwd2::<u8, fn boxed>()`, `fwd2` calling `outer::<fn inner2::<T, fn w>>()` | `main, fwd2, outer, inner2, boxed` |
+
+G4 is the program of G1 with an allocation-free `plain`, which is accepted
+with `plain` in the closure.
+
+The encoding's guards check that the closure's keys are `L3.encoding`'s on
+G1's and G5's programs, that `inner2`'s key holds `u8` and `boxed` read
+directly, that the root's key is empty, and that two instances differing
+only in a nested function argument have two keys.
+
+Runs:
+
+- Before the fix, on `6f72847c4` (`818d90654`, the guards with the model as
+  it was, with G2's entry laid out as `b45acd703` lays it out), G1 to G5
+  failed: G1, G2, G3 and G5 were accepted, and G4's closure lacked `plain`
+  ([run 49679194370](https://github.com/Ming-Research/Whitefoot/actions/runs/49679194370)).
+  On `818d90654` itself G2 did not parse, and the other four failed alike
+  ([run 49678696222](https://github.com/Ming-Research/Whitefoot/actions/runs/49678696222)).
+- After the fix, every guard held and the proof check passed, its axiom
+  check and the conformance fragment's runs included, on `b45acd703`
+  ([run 49679197889](https://github.com/Ming-Research/Whitefoot/actions/runs/49679197889)).
+
+A lead for FN-6's piece, not probed: `edgesOf` adds an edge for a call's
+top-level function arguments alone. A function argument nested in a raw one,
+`leaf` in `fn inner::<fn leaf>`, has no edge of its own. `Written`
+(`TypeProof/Dependencies.lean`) takes `Subterm` at any depth, so
+`GraphDecides` may not hold of the model's graph.
 
 ### Typing's statements (#1059)
 
