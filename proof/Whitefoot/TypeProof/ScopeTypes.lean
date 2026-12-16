@@ -1270,8 +1270,8 @@ private theorem suppliedToken {a : ConstSlot} {root start j pos : Nat} {ws : Lis
       apply List.mem_append_left
       apply List.mem_append_left
       apply List.mem_append_left
-      rw [Modules.DeclView.constHeader]
-      iterate 5 apply List.mem_append_left
+      rw [Modules.DeclView.constHeader, Modules.DeclView.constHeaderPrefix]
+      iterate 4 apply List.mem_append_left
       rw [app]
       exact List.mem_cons_self
     obtain ⟨hw, eq | fromBinding⟩ := ih fun tok ht =>
@@ -1947,6 +1947,109 @@ private theorem formalWritten {g}
     | dsimp only at h
     | split at h
 
+/-! A member and the group that introduces it can be spelled differently.
+Both lookups read the same type-name domain of the same record, even
+when one of them passes through an alias. -/
+
+section
+
+open Modules (ModId FileId Domain lookupIn)
+
+variable {p : Modules.Program} {m n : ModId} {f : FileId} {x : String} {d : DeclView}
+  {pr : Modules.Params} {dom : Domain}
+
+private theorem aliasLookup {a : Modules.AliasView}
+    (h : Modules.aliasTarget p m f a = .target (.decl (.decl n x) d)) :
+    ∃ k, lookupIn p m f n x k = some d := by
+  have found (ds : List Domain) (get : Modules.aliasDecl p m f n x ds = some d) :
+      ∃ k, lookupIn p m f n x k = some d := by
+    unfold Modules.aliasDecl at get
+    obtain ⟨k, _, hk⟩ := List.mem_filterMap.mp (List.mem_of_find?_eq_some get)
+    exact ⟨k, hk⟩
+  simp only [Modules.aliasTarget] at h
+  repeat' split at h
+  all_goals cases h
+  all_goals first
+    | exact found [.typeName] (by assumption)
+    | exact found [.callable, .value] (by assumption)
+
+private theorem nameLookup {y : String}
+    (h : Modules.resolveName pr p m f dom y = some (.decl (.decl n x) d)) :
+    ∃ k, lookupIn p m f n x k = some d := by
+  unfold Modules.resolveName at h
+  split at h
+  · split at h
+    · rename_i t ht
+      split at h <;> cases h
+      exact aliasLookup ht
+    · contradiction
+  · split at h
+    · rename_i decl get
+      cases h
+      exact ⟨dom, by simpa only [lookupIn, beq_self_eq_true, ↓reduceIte] using get⟩
+    · split at h <;> cases h
+
+private theorem pathLookup {q : Modules.Path}
+    (h : Modules.resolvePath pr p m f dom q = some (.decl (.decl n x) d)) :
+    ∃ k, lookupIn p m f n x k = some d := by
+  unfold Modules.resolvePath at h
+  split at h
+  · exact nameLookup h
+  · split at h <;> try contradiction
+    split at h <;> try contradiction
+    obtain ⟨_, get, e⟩ := Option.map_eq_some_iff.mp h
+    cases e
+    exact ⟨dom, get⟩
+
+private theorem interfaceLookup (kind : (d.kind == .interface) = true)
+    (found : ∃ k, lookupIn p m f n x k = some d) : lookupIn p m f n x .typeName = some d := by
+  obtain ⟨k, hk⟩ := found
+  have eq : d.kind = .interface := by cases e : d.kind <;> rw [e] at kind <;> first | rfl | cases kind
+  have domain : (d.kind.domain == k) = true := (Bool.and_eq_true_iff.mp (List.find?_some hk)).2
+  rw [eq] at domain
+  cases k <;> first | exact hk | cases domain
+
+private theorem memberLookup {r iface name}
+    (get : resolved sc inv pt c = some (.member r iface name)) :
+    (iface.kind == .interface) = true ∧ ∃ u cls, lookup sc u = .ok (.target (.decl r iface) cls) := by
+  unfold resolved resolveCallee at get
+  repeat' first
+    | contradiction
+    | (cases get <;> exact ⟨by assumption, _, _, by assumption⟩)
+    | dsimp only at get
+    | split at get
+
+private theorem memberScope (res : LookupExtendsResolve) {r iface name g dst src}
+    (get : resolved sc inv pt c = some (.member r iface name))
+    (group : groupScope sc g = some (r, dst)) (source : scopeOf sc r iface = some src) :
+    dst = src := by
+  cases r with
+  | prel => cases source
+  | decl n x =>
+    obtain ⟨kind, u, cls, lookupOk⟩ := memberLookup get
+    have reg := res sc u _ _ lookupOk
+    have result : lookupIn sc.p sc.m sc.f n x .typeName = some iface := by
+      apply interfaceLookup kind
+      split at reg
+      · obtain ⟨_, _, h⟩ := reg
+        exact pathLookup h
+      · rcases reg with ⟨_, _, h⟩ | ⟨_, h⟩
+        · exact nameLookup h
+        · cases h
+    unfold groupScope at group
+    split at group <;> try contradiction
+    split at group <;> try contradiction
+    rename_i ref decl target
+    split at group <;> try contradiction
+    rename_i isIface
+    obtain ⟨other, scope, e⟩ := Option.map_eq_some_iff.mp group
+    cases e
+    have same := (interfaceLookup isIface (pathLookup target)).symm.trans result
+    cases Option.some.inj same
+    exact Option.some.inj (scope.symm.trans source)
+
+end
+
 private theorem fromCall (reads : Readings sc inv) (groups : Introductions sc inv)
     {i : Nat} (hc : (i, c) ∈ sc.d.writtenCalls)
     (source : ∀ m f d, resolved sc inv (some i) c = some (.source m f d) →
@@ -2049,11 +2152,6 @@ structure Records (sc : NameScope) : Prop where
       some (.source m f d) →
     (f, d) ∈ moduleDecls sc.p m ∧
       (m ∈ sc.p.unitModules ∨ ∃ r xs, ScopeOf sc.pr sc.l3 sc.p r sc ∧ Expands sc (some i) c.site c.targs xs)
-  members : ∀ i c, (i, c) ∈ sc.d.writtenCalls → ∀ r iface name,
-    ((resolveCallee (TCtx.of sc (Inventory.ofProgram sc.pr sc.l3 sc.p)) (some i) c).run {}).1 =
-      some (.member r iface name) →
-    ∀ j g, memberApp sc r c = .ok (j, g) →
-    ∀ dst, groupScope sc g = some (r, dst) → ∀ src, scopeOf sc r iface = some src → dst = src
 
 private theorem callRecord (targets : CallTargetsSelected sc.pr sc.l3 sc.p)
     (records : Records sc) {i m f d} (hc : (i, c) ∈ sc.d.writtenCalls)
@@ -2074,6 +2172,7 @@ private theorem callRecord (targets : CallTargetsSelected sc.pr sc.l3 sc.p)
 /-- All three conclusions concern the original declaration. The only
 TYPE-9 input from part 4 is the absence of a rejection. -/
 theorem ofReports (ea : ExpandedArguments) (unique : LookupUnique) (lr : LookupByRoleOnly)
+    (res : LookupExtendsResolve)
     (decides : PlacementDecides) (consts : ConstArgumentSources)
     (inventory : InventorySources) (reports : ModuleReportSources) (verdicts : ModuleVerdictSources)
     {pr l3 sel p u} (passed : ModulesPass pr l3 sel p u)
@@ -2107,7 +2206,7 @@ theorem ofReports (ea : ExpandedArguments) (unique : LookupUnique) (lr : LookupB
       obtain ⟨src, empty⟩ := records.constants s dst mem
       exact ⟨(known dst src).1, empty⟩
     · intro i c hc
-      refine fromCall reads groups hc ?_ (records.members i c hc)
+      refine fromCall reads groups hc ?_ (fun _ _ _ get _ _ _ _ group _ src => memberScope res get group src)
       intro n file decl get
       exact (known _ (callRecord targets records hc get)).1
   have typed := values decls rows localInputs
