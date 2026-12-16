@@ -217,7 +217,7 @@ fn site(form: &KeptForm, node: IrNodeId) -> String {
 
 #[test]
 #[should_panic(expected = "has no judgment for its recorded guard")]
-fn the_census_detects_a_missing_guard_judgment() {
+fn the_census_detects_a_missing_guard_judgment_in_a_repeated_analysis() {
     use super::super::state::recording::{Recording, wait_summary};
 
     let recording = Recording::wait_restoration(&["wait_until_set"]);
@@ -225,12 +225,16 @@ fn the_census_detects_a_missing_guard_judgment() {
     let input = crate::SourceInput::new("guard_coverage.wf", source);
     crate::check(&[input], crate::CompilerLimits::default()).expect("the fixture checks");
     let (_, mut forms) = recording.finish();
-    let [form] = forms.as_mut_slice() else { panic!("one waiting function forms") };
+    let [form] = forms.as_slice() else { panic!("one waiting function forms") };
     let summary = wait_summary(&form.function, &form.form);
+    forms.push(form.clone());
+    let repeated = assess(&forms, [summary.clone(), summary.clone()]);
+    assert_eq!(repeated.guard_coverage.len(), 2);
+    let form = &mut forms[1];
     let await_instruction = form.form.blocks.iter_mut().flat_map(|block| &mut block.instructions).find(|instruction| {
         matches!(instruction, IrInstruction::Analysis(IrAnalysisInstruction::Await { .. }))
     }).expect("the guard to remove");
     let IrInstruction::Analysis(IrAnalysisInstruction::Await { guard }) = *await_instruction else { unreachable!() };
     *await_instruction = IrInstruction::Analysis(IrAnalysisInstruction::Discard { value: guard, drops: Vec::new() });
-    assess(&forms, [summary]);
+    assess(&forms, [summary.clone(), summary]);
 }
