@@ -20,6 +20,7 @@ deriving instance Lean.ToExpr for ConstW
 deriving instance Lean.ToExpr for WTok
 deriving instance Lean.ToExpr for Param
 deriving instance Lean.ToExpr for FnSigW
+deriving instance Lean.ToExpr for Site
 deriving instance Lean.ToExpr for Generic
 deriving instance Lean.ToExpr for Sig
 end Modules
