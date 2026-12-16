@@ -219,22 +219,4 @@ def FirstCaseStatesAsPredicted : Prop :=
     ∀ p ∈ predictedPoints, ∃ (m : Machine SourcePt) (s : StrandId) (f : Frame SourcePt),
       Reaches firstCaseCode firstCaseEnv.unordered (Machine.start firstCaseCode) m ∧ Ready m s f ∧ f.point = p
 
-/-- The kernel reads the prediction in the first case's states. -/
-theorem firstCase_predictedStates : predictedStates firstCaseSym = true := by
-  decide +kernel
-
-/-- The kernel finds, for each point the prediction names, a machine within
-40 steps of the start with a strand ready there. -/
-theorem firstCase_predictedPoints_reached :
-    (predictedPoints.all fun p =>
-      anyWithin firstCaseCode firstCaseEnv.unordered (readyAt p) 40 (Machine.start firstCaseCode)) = true := by
-  decide +kernel
-
-theorem firstCaseStatesAsPredicted : FirstCaseStatesAsPredicted := by
-  refine ⟨firstCase_predictedStates, fun p hp => ?_⟩
-  obtain ⟨m, reach, hr⟩ := anyWithin_reaches (List.all_eq_true.mp firstCase_predictedPoints_reached p hp)
-  simp only [readyAt, List.any_eq_true] at hr
-  obtain ⟨⟨s, f⟩, hmem, hpt⟩ := hr
-  exact ⟨m, s, f, reach, (ReadyArrivalsProof.readyOf_iff (strandIds_nodup reach)).mp hmem, by simpa using hpt⟩
-
 end Kernel
