@@ -256,7 +256,7 @@ The Lean proof for `bound_context_block_end.wf` has thirteen parts and a composi
 
 ### decision first-concurrent-case-covers-every-ready-strand
 The first concurrent case reads symbolic code from the source and states coverage for every ready strand at every machine of every execution, with coverage of arrivals as a consequence.
-- replaced: `FirstCaseFactsWith` took a symbolic code and asked for `Describes` on main; the overseer changed it for the owner, because one strand's symbolic steps alone do not account for another's writes to the store (data: `research/investigations/places-and-progress/FIRST-CASE-PROOF.md`).
+- replaced: `FirstCaseFactsWith`, requiring `Describes` for a given symbolic code, was on main; the overseer changed it for the owner, because one strand's symbolic steps alone do not account for another's writes to the store (data: `research/investigations/places-and-progress/FIRST-CASE-PROOF.md`).
 - rejected: an agent proposed extending symbolic execution with steps by other strands and using the general statement for the case; the overseer rejected it for the owner, because this would change the shared statements of part L8 and require its unfinished proofs.
 
 ### decision lean-facts-closure-keeps-arrivals-with-the-machine
