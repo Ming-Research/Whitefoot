@@ -10,6 +10,11 @@ retired, and carry an `Owner-approved:` line, a field since retired.
 Nodes: language/soundness-proof
 
 Summary: For #1282 the architect chose option 1 of nominal-order for the owner. The decision lean-instance-identity-assumes-nominal-argument-order records the order premise and the rejected alternative of storing kind order in the key. The premise still permits comparison of both capacity forms.
+## 2026-12-15 A stage over its time budget is judged by the engine before a merge, and main is checked whole each week
+
+Nodes: development/verification
+
+Summary: GitHub's nightly schedule started 14 to 16 hours late, and five of the seven nightly workflow runs reviewed for the change failed solely on budget overruns. The decision overruns-fail-only-the-final-verdict is renamed overruns-are-judged-by-the-engine-before-a-merge. It replaces main-only enforcement of overruns with engine reporting before merge, retains failures for missing rows or unreadable tables, and removes the earlier rejection of report-only Linux overruns. The decision main-is-checked-whole-each-night is renamed main-is-checked-whole-each-week. The engine dispatches `weekly.yml` every 7 days to run I/O hosts and sanitizers on main, with Gate covered before each engine merge. Deleting the weekly run would remove the periodic full I/O host and sanitizer checks after engine merges. The decision io-hosts-and-sanitizers-check-what-a-change-touches names the weekly run. The final Gate decisions describe the ordinary run's use of its own matrix and the engine-requested run's additional requirement for a pair of timing CSVs per job in the merged artifact.
 
 ## 2026-12-15 L3 proves each const argument guarantee on its own inputs
 
