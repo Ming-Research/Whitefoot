@@ -100,7 +100,7 @@ theorem strands_eq_of_unstep : ∀ {l₁ l₂ : List (Strand P)}, l₁.map Stran
   | _ :: _, [], h, _ => by simp at h
   | y₁ :: l₁, y₂ :: l₂, h, hs => by
     simp only [List.map_cons, List.cons.injEq] at h
-    have hid : y₁.id = y₂.id := congrArg Strand.id h.1
+    have hid : y₁.id = y₂.id := (congrArg Strand.id h.1 : y₁.unstep.id = y₂.unstep.id)
     rw [Strand.eq_of_unstep h.1 (hs y₁ List.mem_cons_self y₂ List.mem_cons_self hid),
       strands_eq_of_unstep h.2 fun a ha b hb => hs a (List.mem_cons_of_mem _ ha) b (List.mem_cons_of_mem _ hb)]
 
@@ -157,7 +157,8 @@ theorem FreshSteps.append {a m n : Machine P} {z : Strand P} (h : FreshSteps a m
   cases hm : m.strands.find? (·.id == t) with
   | some y' =>
     rw [hm, Option.some_or] at hy'
-    cases hy'
+    have hyy : y' = y := Option.some.inj hy'
+    rw [← hyy]
     exact h t y' ht hm
   | none =>
     rw [hm, Option.none_or] at hy'
@@ -169,10 +170,12 @@ theorem FreshSteps.append {a m n : Machine P} {z : Strand P} (h : FreshSteps a m
 theorem startNext_fresh (m : Machine P) (y o : StrandId) (site : Nat) (cells : List Cell)
     (r : StrandReach) (k : Nat) (entry : P) (args : List (String × Held)) :
     ∃ z : Strand P, (startNext m y o site cells r k entry args).strands = m.strands ++ [z] ∧ z.steps = 0 := by
-  refine ⟨_, ?_, ?_⟩
-  · rw [startNext, Machine.emit_strands]
-    rfl
-  · rfl
+  obtain ⟨z, e, _⟩ := OwnStep.startNext_strands m y o site cells r k entry args
+  refine ⟨z, e, ?_⟩
+  have h : ((startNext m y o site cells r k entry args).strands.getLast?).map Strand.steps = some 0 := by
+    simp [startNext, startBase, OwnStep.setCounts_strands, Machine.emit_strands]
+  rw [e] at h
+  simpa using h
 
 theorem FreshSteps.launch {a : Machine P} (y o : StrandId) (site : Nat) (cells : List Cell)
     (r : StrandReach) :
@@ -260,11 +263,11 @@ def Strand.movedFrom [DecidableEq P] (x y : Strand P) : Bool :=
 theorem Strand.unstep_ne_of_movedFrom [DecidableEq P] {x y : Strand P} (h : x.movedFrom y = true) :
     x.unstep ≠ y.unstep := by
   intro e
-  have hf : x.frames = y.frames := congrArg Strand.frames e
-  have hp : x.pending = y.pending := congrArg Strand.pending e
-  have hc : x.completed = y.completed := congrArg Strand.completed e
-  have hh : x.holding = y.holding := congrArg Strand.holding e
-  have hm : x.mode = y.mode := congrArg Strand.mode e
+  have hf : x.frames = y.frames := (congrArg Strand.frames e : x.unstep.frames = y.unstep.frames)
+  have hp : x.pending = y.pending := (congrArg Strand.pending e : x.unstep.pending = y.unstep.pending)
+  have hc : x.completed = y.completed := (congrArg Strand.completed e : x.unstep.completed = y.unstep.completed)
+  have hh : x.holding = y.holding := (congrArg Strand.holding e : x.unstep.holding = y.unstep.holding)
+  have hm : x.mode = y.mode := (congrArg Strand.mode e : x.unstep.mode = y.unstep.mode)
   simp [Strand.movedFrom, hf, hp, hc, hh, hm] at h
 
 /-- Whether the step of strand `s` from `M` to `x` ended the execution, or
@@ -306,7 +309,8 @@ theorem dropTrace_step [Code C P] [DecidableEq P] {c : C} {env : Env} {m n x : M
   have fx : FreshSteps m.dropTrace x := (freshWalk c env s).step (FreshSteps.refl _) hx
   have hun : ∀ t, (x.strand? t).map Strand.unstep = (n.strand? t).map Strand.unstep := fun t => by
     simpa only [Machine.forget_strand?] using congrArg (fun z : Machine P => z.strand? t) hf
-  refine Machine.dropTrace_eq_of_forget hf (strands_eq_of_unstep (congrArg Machine.strands hf) ?_)
+  refine Machine.dropTrace_eq_of_forget hf
+    (strands_eq_of_unstep (congrArg Machine.strands hf : x.forget.strands = n.forget.strands) ?_)
   intro y₁ h₁ y₂ h₂ hid
   have hy₁ : x.strand? y₁.id = some y₁ := strand?_of_nodup kx.ids h₁
   have hy₂ : n.strand? y₁.id = some y₂ := by
@@ -538,7 +542,7 @@ theorem closedFacts_members (hS : closedFacts F c ({} : Env).unordered node fix 
     obtain ⟨e, he, hfe, hre, _⟩ := memIn_spec h1 (Bool.and_eq_true_iff.mp hS).2
     refine ⟨e, he, ?_, ?_⟩
     · rw [hfe]
-      exact fix_dropTrace h2 h3 (Reaches.refl _)
+      exact fix_dropTrace (env' := env.unordered) h2 h3 (Reaches.refl _)
     · rw [hre]
       exact arrivalRecords_zero h0
   | i + 1, m', hm', hend' => by
@@ -551,13 +555,14 @@ theorem closedFacts_members (hS : closedFacts F c ({} : Env).unordered node fix 
     have nd := strandIds_nodup reach
     obtain ⟨hnode', -, hedges⟩ := keyChecks_parts (keyChecks_of hS he)
     rw [hfix] at hnode' hedges
-    have hread : readsEnv c m s = false := readsEnv_free (m := m) (hnode _ hnode') s
+    have hread : readsEnv c m s = false :=
+      readsEnv_free (m := m) (hnode m.dropTrace hnode' : envFree c m.dropTrace = true) s
     have hs0 := stepBy_empty hread hs
     obtain ⟨x, hx, hf⟩ := stepBy_dropTrace_some (fun _ _ => rfl) hs0
     obtain ⟨hvis, hmem⟩ := hedges (s, x) (mem_strandSteps hx)
     have hxend : x.ended = none := by
       rw [← hend']
-      exact congrArg Machine.ended hf
+      exact (congrArg Machine.ended hf : x.forget.ended = m'.forget.ended)
     have hdt := dropTrace_step inv nd hs0 hx hf hxend hvis
     obtain ⟨e', he', hfe', hre', _⟩ := memIn_spec h1 hmem
     refine ⟨e', he', ?_, ?_⟩
@@ -566,10 +571,11 @@ theorem closedFacts_members (hS : closedFacts F c ({} : Env).unordered node fix 
       rw [hdt]
       exact fix_dropTrace h2 h3 reach'
     · have sa : stepArrivals m m' = stepArrivals m.dropTrace x :=
-        stepArrivals_congr rfl (congrArg Machine.strands hdt).symm (by rw [hxend, hend'])
+        stepArrivals_congr rfl (congrArg Machine.strands hdt : x.dropTrace.strands = m'.dropTrace.strands).symm
+          (by rw [hxend, hend'])
       have ai : arrivalsInto F.sym.joinOf F.sym.preds e.records (stepArrivals m.dropTrace x) m' =
           arrivalsInto F.sym.joinOf F.sym.preds e.records (stepArrivals m.dropTrace x) x :=
-        arrivalsInto_store (congrArg Machine.store hdt).symm
+        arrivalsInto_store (congrArg Machine.store hdt : x.dropTrace.store = m'.dropTrace.store).symm
       rw [arrivalRecords_succ hm hm' hr, hre']
       show some (arrivalsInto F.sym.joinOf F.sym.preds e.records (stepArrivals m m') m') =
         some (arrivalsInto F.sym.joinOf F.sym.preds e.records (stepArrivals m.dropTrace x) x)
