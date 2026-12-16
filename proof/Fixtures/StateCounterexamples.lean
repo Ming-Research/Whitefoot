@@ -5548,6 +5548,43 @@ def initial (i : Nat) := loop.withSummaries nested nested (after i) (witness i)
 
 end GuardedSlice
 
+/-! ## REF-1. Both arms slice the same parent at each successive join -/
+namespace SharedParents
+
+open EqualExtents
+
+def layer (st : Cx) (j : String) : Cx × Bool :=
+  let p := j ++ "p"
+  let size := j ++ "size"
+  let reads : List (Act cx) := [.read p "r" [], .measure size p "len"]
+  let base := st.applyAll reads
+  let cuts : List (List (Act cx)) := ["i0", size].map fun hi =>
+    let x := j ++ hi
+    [Act.formRange x (x ++ "len") "xs" [] refTy (slice "i0" hi (some p)) (n hi),
+     .write "r" [] (.value x) (x ++ "ver")]
+  let arms := cuts.map base.applyAll
+  (join cx j base arms, st.actsFormed reads && cuts.all base.actsFormed && joinFormed j base arms)
+
+def a1 := layer ReboundRange.seed "A"
+def a2 := layer a1.1 "B"
+def a3 := layer a2.1 "C"
+def st := a3.1.applyAll [.read "parent" "r" [],
+  SlicePositions.cut "last" (slice "i0" "i0" (some "parent")) 0]
+def ts := st.targetsOf st.nodes.length "last"
+def loop := GuardedSlice.info ts
+
+#guard a1.2 && a2.2 && a3.2 && st.WellFormed && loop.formedIn st [] &&
+  (loop.selectorNames st "r" ts).1.length == 2
+def paths (x : String) := st.selectorPaths (fun _ => true) st.nodes.length x
+#eval ["A r", "B r", "C r"].map fun x => (paths x).length
+-- The two upper bounds differ, but the position below the parent
+-- is the same. Each join contributes exactly one more range step.
+#guard paths "A r" == [[.range, .range]]
+#guard paths "B r" == [[.range, .range, .range]]
+#guard paths "parent" == [[.range, .range, .range, .range]]
+
+end SharedParents
+
 /-! ## Page and segment indices supplied on a back edge -/
 namespace TerminalIndex
 
