@@ -33,7 +33,7 @@ jobs:
         if: ${{ success() }}
         run: |
           awk -F '\t' '$1=="result" { counts[$2 " " $4]++ } END { for (k in counts) print k, counts[k] }' "$RUNNER_TEMP/wait-restoration.tsv" | sort
-          awk -F '\t' '$1=="rejected" && reported[$2]++ < 12 { print } $1=="frontend" && $2=="firn" { print }' "$RUNNER_TEMP/wait-restoration.tsv"
+          awk -F '\t' '$1=="rejected" && reported[$2]++ < 12 { print } $1=="frontend" && $2=="firn" { print substr($0, 1, 1200) }' "$RUNNER_TEMP/wait-restoration.tsv"
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:

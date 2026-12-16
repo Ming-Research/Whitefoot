@@ -124,7 +124,7 @@ fn run_input(input: &Input) -> Report {
         let limits = CompilerLimits::default();
         let graph = match form_module_program_graph(&input.path, limits) {
             Ok(graph) => graph,
-            Err(error) => return unavailable(input, error.to_string()),
+            Err(error) => return unavailable(input, format!("{error:?}")),
         };
         let Some(directory) = input.path.parent() else { return unavailable(input, "module graph has no parent".to_owned()) };
         let sources = match discover_module_sources(directory, &graph) {
@@ -133,7 +133,7 @@ fn run_input(input: &Input) -> Report {
         };
         let has_guards = sources.iter().any(|source| could_have_guards(&source.bytes));
         let sources = sources.iter().map(|source| SourceInput::new(&source.logical_path, &source.bytes).in_module(source.module, source.role)).collect::<Vec<_>>();
-        let entries = graph.entries().filter(|entry| input.entry.as_deref().is_none_or(|name| entry.name() == name)).collect::<Vec<_>>();
+        let entries = graph.entries().iter().filter(|entry| input.entry.as_deref().is_none_or(|name| entry.name() == name)).collect::<Vec<_>>();
         if entries.is_empty() {
             return compare_inputs(input, has_guards, |rules, _| crate::check_module_program_under(&graph, &sources, limits, rules));
         }
