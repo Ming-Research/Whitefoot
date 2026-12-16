@@ -5363,6 +5363,58 @@ def innerInput (w : SValuation) :=
 
 end SlicePositions
 
+/-! ## REF-1. A back edge can slice the same range on every visit -/
+namespace SelfSlice
+
+open SlicePositions
+
+def emptyRange := RangeChoice.cap "xs" []
+def after : ArrivalAt cx :=
+  { a with store := storeOf [("xs", .owned (EqualExtents.storage 7)), ("p", held), ("r", emptyRange)] }
+def part (hi : String) := EqualExtents.slice "i0" hi (some (h.summaryName "r"))
+def body (hi : String) : List (Act cx) :=
+  [cut "nextSlice" (part hi) 0, .write "r" [] (.value "nextSlice") "rebound"]
+def edge := hdr.applyAll (body "i0")
+def supplied (w : SValuation) :=
+  w.supply [("nextSlice", some emptyRange), ("nextSlice len", some (o 0))]
+def forms (w : SValuation) (start : ArrivalAt cx) :=
+  rangeAt cx hdr (supplied w) start "nextSlice" "nextSlice len" "xs" [] EqualExtents.refTy (part "i0") (lit 0) &&
+    covers edge after (supplied w)
+def step (w : SValuation) := h.withSummaries seed edge after (supplied w)
+def arrives (w : SValuation) :=
+  summaryHolds seed h w after && covers hdr after w && SameAddress.chosen hdr "H r" w == ["xs"]
+
+-- A single entering slice [0..1] already needs a descendant on
+-- the very first back edge.
+def single := ReboundRange.hdr.applyAll (body "i0")
+def singleEnd := ReboundRange.visit emptyRange
+def singleInput := supplied ReboundRange.first
+#guard ReboundRange.h.formedIn ReboundRange.seed [single] && ReboundRange.hdr.actsFormed (body "i0") &&
+  covers single singleEnd singleInput && rangeAt cx ReboundRange.hdr singleInput
+    (ReboundRange.visit ReboundRange.start) "nextSlice" "nextSlice len" "xs" [] EqualExtents.refTy (part "i0") (lit 0)
+#guard summaryHolds ReboundRange.seed ReboundRange.h
+  (ReboundRange.h.withSummaries ReboundRange.seed single singleEnd singleInput) singleEnd
+
+-- The first two transitions have explicit static paths. The third
+-- descends beyond them, without changing the empty ordered capture.
+def once := step first
+def twice := step once
+def third := step twice
+def fourth := step third
+#guard h.formedIn seed [edge] && hdr.actsFormed (body "i0") && edge.WellFormed && forms first a
+#guard arrives once && forms once after && arrives twice && forms twice after
+#guard arrives third
+#guard forms third after && arrives fourth
+
+-- The supplied child agrees with the binding in both cases. Slicing
+-- past the empty parent or returning a slot for [0..0] is still wrong.
+#guard !summaryHolds seed h (h.withSummaries seed (hdr.applyAll (body "i1")) after (supplied twice)) after
+#guard
+  let wrong := twice.supply [("nextSlice", some held), ("nextSlice len", some (o 1))]
+  !summaryHolds seed h (h.withSummaries seed edge a wrong) a
+
+end SelfSlice
+
 /-! ## Page and segment indices supplied on a back edge -/
 namespace TerminalIndex
 
@@ -5584,6 +5636,38 @@ example (piece : LocalInvariantHolds) (σ : StateSetting) (st : State σ) (here 
   exact ⟨u, hu, w, realized, covered, kept⟩
 
 end LocalAfterHeader
+
+/-! ## STATE-5. An inner invariant reads an outer header's reference -/
+namespace InnerInvariant
+
+open JoinedHolders LocalAfterHeader
+
+def inner : HeaderInfo :=
+  { name := "I", writes := [], invariants := [.rel "nonnegative" inv.rel] }
+def before := headerValues cx never hdr inner
+def allowed (w : SValuation) :=
+  summaryHolds hdr inner w a && covers before a w && frameReads cx (pointFrame cx before w a)
+    (before.readsFor inner.stated)
+
+#guard inner.formedIn hdr [before] && allowed v && selected v == ["x"] &&
+  sameHeld (observation v) (some (o 3))
+#guard allowed erased && physical erased && (selected erased).isEmpty && (observation erased).isNone
+
+-- With no inner summaries the restriction on the inner batch admits
+-- every valuation, including one that lost the outer choice.
+example (st : Cx) (here : ArrivalAt cx) (w : SValuation) (ver : String) (occ : ReadUse)
+    (hc : CoversUnder cx st here w) (hu : occ ∈ inner.stated.flatMap Stated.readUses)
+    (hs : occ.selection = some false) (hn : st.names.lookup occ.root = some "p")
+    (hr : st.rootVer "p" = some ver) (ht : st.readsTarget ver = true)
+    (empty : SameAddress.chosen st ver w = []) :
+    ¬ ReadsAvailable cx st here inner.stated (fun u => SummaryHolds cx st inner u here) := by
+  intro available
+  obtain ⟨_, _, _, _, t, one, _⟩ := (available.2 w rfl hc occ hu).2 false hs "p" ver hn hr ht
+  unfold SameAddress.chosen at empty
+  rw [one] at empty
+  contradiction
+
+end InnerInvariant
 
 /-! ## Placing a declaration must preserve the old node contents -/
 namespace PlacementDependency
