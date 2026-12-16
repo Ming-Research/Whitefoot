@@ -1,4 +1,5 @@
 import Whitefoot.Chapter6Statements
+import Whitefoot.TypeProof.Finite
 
 /-! # Finiteness of written uses (L3, part 13b)
 
@@ -11,9 +12,23 @@ length, including zero.
 namespace Kernel
 namespace L3
 
-open Modules (Site TyW)
+open Modules (Site TyW ConstW)
 
 /-! ## Inverting expansion -/
+
+-- A const produces a constant item. A function token can only be
+-- consumed inside an argument list. Neither elaborates as a type.
+private theorem elabTy_const_ne_ok (sc : NameScope) (pt : Point) (s : Site) (c : ConstW) (t : Ty) :
+    elabTy sc pt s [.const c] ≠ .ok t := by
+  simp only [elabTy, elabArgs, elabItems]
+  cases elabConst sc pt s c <;> intro h <;> cases h
+
+private theorem elabTy_fnArg_ne_ok (sc : NameScope) (pt : Point) (s : Site) (q : Modules.Path)
+    (n : Nat) (rest : TyW) (t : Ty) : elabTy sc pt s (.fnArg q n :: rest) ≠ .ok t := by
+  simp only [elabTy, elabArgs, elabItems, List.length_cons]
+  cases takeItems (rest.length + 1 + 1) n rest with
+  | none => intro h; cases h
+  | some pair => cases pair; intro h; cases h
 
 private theorem splitExpansion {sc : NameScope} {pt : Point} {s : Site} {w : TyW}
     {ws : List TyW} {xs : List Argument} (h : Expands sc pt s (w :: ws) xs) :
@@ -184,70 +199,30 @@ theorem expands_functional {sc : NameScope} {pt : Point} {s : Site} {ws : List T
       cases hi.symm.trans hi'
       rfl
 
-/-! ## Finite covers
-
-A cover may contain duplicates and unused candidates. Only the two
-sets in the statement need lists with exact membership and no repeats.
--/
-
-private def Covered {α : Type} (P : α → Prop) : Prop :=
-  ∃ xs : List α, ∀ x, P x → x ∈ xs
-
-private theorem Covered.finite {α : Type} {P : α → Prop} (h : Covered P) : FiniteSet P := by
-  classical
-  obtain ⟨xs, hx⟩ := h
-  have select (l : List α) : FiniteSet (fun x => x ∈ l ∧ P x) := by
-    induction l with
-    | nil => exact ⟨[], .nil, by simp⟩
-    | cons a l ih =>
-      obtain ⟨ys, nd, mem⟩ := ih
-      by_cases add : P a ∧ a ∉ ys
-      · refine ⟨a :: ys, List.nodup_cons.mpr ⟨add.2, nd⟩, fun x => ?_⟩
-        simp only [List.mem_cons, mem]
-        exact ⟨fun | .inl e => ⟨.inl e, e.symm ▸ add.1⟩
-                   | .inr h => ⟨.inr h.1, h.2⟩,
-               fun ⟨h, hp⟩ => h.imp_right (fun hl => ⟨hl, hp⟩)⟩
-      · refine ⟨ys, nd, fun x => ?_⟩
-        constructor
-        · intro hy
-          exact ⟨List.mem_cons_of_mem _ ((mem x).mp hy).1, ((mem x).mp hy).2⟩
-        · rintro ⟨hl, hp⟩
-          rcases List.mem_cons.mp hl with rfl | hl
-          · exact Classical.byContradiction fun hn => add ⟨hp, hn⟩
-          · exact (mem x).mpr ⟨hl, hp⟩
-  obtain ⟨ys, nd, mem⟩ := select xs
-  exact ⟨ys, nd, fun x => (mem x).trans ⟨And.right, fun hp => ⟨hx x hp, hp⟩⟩⟩
+/-! ## Covers for one result, a list of sources and a fixed site -/
 
 private theorem coverUnique {α : Type} {P : α → Prop}
-    (unique : ∀ x y, P x → P y → x = y) : Covered P := by
+    (unique : ∀ x y, P x → P y → x = y) : Cover P := by
   by_cases h : ∃ x, P x
   · obtain ⟨x, hx⟩ := h
     exact ⟨[x], fun y hy => List.mem_singleton.mpr (unique y x hy hx)⟩
   · exact ⟨[], fun y hy => (h ⟨y, hy⟩).elim⟩
 
 private theorem collect {α β : Type} {P : α → Prop} (indices : List β) (Q : β → α → Prop)
-    (each : ∀ i, Covered (Q i)) (locate : ∀ x, P x → ∃ i ∈ indices, Q i x) : Covered P := by
-  refine ⟨indices.flatMap (fun i => (each i).choose), fun x hx => ?_⟩
-  obtain ⟨i, hi, hq⟩ := locate x hx
-  exact List.mem_flatMap.mpr ⟨i, hi, (each i).choose_spec x hq⟩
+    (each : ∀ i, Cover (Q i)) (locate : ∀ x, P x → ∃ i ∈ indices, Q i x) : Cover P := by
+  have base : Cover (fun i => i ∈ indices) := ⟨indices, fun _ hi => hi⟩
+  exact (base.flatMap (R := Q) (fun i _ => each i)).mono locate
 
-private theorem Covered.union {α : Type} {P Q : α → Prop}
-    (hp : Covered P) (hq : Covered Q) : Covered (fun x => P x ∨ Q x) := by
-  obtain ⟨xs, hx⟩ := hp
-  obtain ⟨ys, hy⟩ := hq
-  exact ⟨xs ++ ys, fun x h => List.mem_append.mpr (h.imp (hx x) (hy x))⟩
-
-private theorem Covered.atSite {P : Argument → Prop} (h : Covered P) (site : Site) :
-    Covered (fun x : Site × Argument => x.1 = site ∧ P x.2) := by
-  obtain ⟨xs, hx⟩ := h
-  refine ⟨xs.map (site, ·), ?_⟩
+private theorem Cover.atSite {P : Argument → Prop} (h : Cover P) (site : Site) :
+    Cover (fun x : Site × Argument => x.1 = site ∧ P x.2) := by
+  refine (h.map (site, ·)).mono ?_
   rintro ⟨s, a⟩ ⟨hs, ha⟩
-  exact List.mem_map.mpr ⟨a, hx a ha, Prod.ext hs.symm rfl⟩
+  exact ⟨a, ha, Prod.ext hs.symm rfl⟩
 
 /-! ## Sources of uses -/
 
 private theorem itemsCovered (sc : NameScope) (pt : Point) (s : Site) (w : TyW) :
-    Covered (ItemAt sc pt s w) := by
+    Cover (ItemAt sc pt s w) := by
   by_cases h : ∃ xs, Expands sc pt s [referentBody sc pt s w] xs
   · obtain ⟨xs, hx⟩ := h
     refine ⟨xs, ?_⟩
@@ -258,12 +233,12 @@ private theorem itemsCovered (sc : NameScope) (pt : Point) (s : Site) (w : TyW) 
 -- A formal name can occur at several positions in an unchecked header.
 -- The position is bounded even without uniqueness of names.
 private theorem targetsCovered (sc : NameScope) (i : Nat) (c : Modules.CallW) :
-    Covered (TargetOf sc i c) := by
+    Cover (TargetOf sc i c) := by
   let positions := (List.range (fnBinders sc).length).map Argument.fnParam
   have mem {k : Nat} {name : String} (hk : (fnBinders sc)[k]? = some name) :
       Argument.fnParam k ∈ positions :=
     List.mem_map.mpr ⟨k, List.mem_range.mpr (List.getElem?_eq_some_iff.mp hk).1, rfl⟩
-  change Covered (fun a => TargetOf sc i c a)
+  change Cover (fun a => TargetOf sc i c a)
   simp only [TargetOf]
   cases (Id.run ((resolveCallee (TCtx.of sc (Inventory.ofProgram sc.pr sc.l3 sc.p)) (some i) c).run {})).1 with
   | none => exact ⟨[], fun _ h => h.elim⟩
@@ -288,14 +263,14 @@ private theorem targetsCovered (sc : NameScope) (i : Nat) (c : Modules.CallW) :
     | op | construct => exact ⟨[], fun _ h => h.elim⟩
 
 private theorem callsCovered (sc : NameScope) :
-    Covered (fun x : Site × Argument => Call sc x.1 x.2) := by
+    Cover (fun x : Site × Argument => Call sc x.1 x.2) := by
   refine collect sc.d.writtenCalls (fun ic x => x.1 = ic.2.site ∧ TargetOf sc ic.1 ic.2 x.2)
     (fun ic => (targetsCovered sc ic.1 ic.2).atSite _) ?_
   rintro x ⟨i, c, hc, hs, ht⟩
   exact ⟨(i, c), hc, hs, ht⟩
 
 private theorem writtenCovered (sc : NameScope) :
-    Covered (fun x : Site × Argument => ∃ pt w, WrittenItem sc pt x.1 w ∧ ItemAt sc pt x.1 w x.2) := by
+    Cover (fun x : Site × Argument => ∃ pt w, WrittenItem sc pt x.1 w ∧ ItemAt sc pt x.1 w x.2) := by
   let entries := sc.d.entries.map fun e => ((none : Point), entryItem e, e.site)
   refine collect (rawItems sc.d ++ entries) (fun t x => x.1 = t.2.2 ∧ ItemAt sc t.1 t.2.2 t.2.1 x.2)
     (fun t => (itemsCovered sc t.1 t.2.2 t.2.1).atSite _) ?_
@@ -305,14 +280,14 @@ private theorem writtenCovered (sc : NameScope) :
   · exact .inl hw
   · exact .inr (List.mem_map.mpr ⟨e, he, by rw [hs]⟩)
 
-private theorem constantsCovered (sc : NameScope) : Covered (ConstantItem sc) := by
+private theorem constantsCovered (sc : NameScope) : Cover (ConstantItem sc) := by
   refine collect (constantSources sc) (fun p => ItemAt p.2 none p.2.d.site p.2.d.constTy)
     (fun _ => itemsCovered _ _ _ _) ?_
   rintro a ⟨s, source, hm, ha⟩
   exact ⟨(s, source), hm, ha⟩
 
 private theorem membersCovered (sc : NameScope) :
-    Covered (fun x : Site × Argument => MemberUse sc x.1 x.2) := by
+    Cover (fun x : Site × Argument => MemberUse sc x.1 x.2) := by
   let gs := sc.d.header.generics
   let groups := (List.range gs.length).filterMap fun i => do
     let g ← gs[i]?
@@ -321,7 +296,7 @@ private theorem membersCovered (sc : NameScope) :
   let items (p : List Argument × NameScope) (a : Argument) := ∃ mem ∈ p.2.d.members,
     ∃ w b, w ∈ signatureTypes mem.sig ∧ ItemAt p.2 none mem.site w b ∧
       substitute p.1 b = some a
-  have each : ∀ p, Covered (items p) := by
+  have each : ∀ p, Cover (items p) := by
     rintro ⟨args, isc⟩
     refine collect isc.d.members (fun mem a => ∃ w b, w ∈ signatureTypes mem.sig ∧
       ItemAt isc none mem.site w b ∧ substitute args b = some a) ?_ (fun _ h => h)
@@ -343,7 +318,7 @@ private theorem membersCovered (sc : NameScope) :
   · simp [gs, hg, hs]
 
 private theorem constructionsCovered (sc : NameScope) :
-    Covered (fun x : Site × Argument => ∃ id xs, Construction sc x.1 id xs ∧ x.2 = .nominal id xs) := by
+    Cover (fun x : Site × Argument => ∃ id xs, Construction sc x.1 id xs ∧ x.2 = .nominal id xs) := by
   let calls := sc.d.writtenCalls.map (fun ic => (some ic.1, ic.2)) ++
     sc.d.initializerCalls.map (fun c => ((none : Point), c))
   let cx := TCtx.of sc (Inventory.ofProgram sc.pr sc.l3 sc.p)
@@ -396,6 +371,6 @@ theorem writtenUsesFinite : WrittenUsesFinite := by
   · intro _ sc _
     have uses := (L3.callsCovered sc).union ((L3.membersCovered sc).union
       ((L3.writtenCovered sc).union (L3.constructionsCovered sc)))
-    exact ⟨uses.finite, (L3.constantsCovered sc).finite, fun _ h => ⟨sc.d.site, L3.signatureUse h⟩⟩
+    exact ⟨uses.finiteSet, (L3.constantsCovered sc).finiteSet, fun _ h => ⟨sc.d.site, L3.signatureUse h⟩⟩
 
 end Kernel
