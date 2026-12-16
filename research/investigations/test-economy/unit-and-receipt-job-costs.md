@@ -59,3 +59,77 @@ passes when every job is below 300 s, each scope's median sum of job times
 does not increase, and each scope's median elapsed time including queues
 falls. Report every miss, with its measured phase costs and any limit on
 attribution.
+
+## What can account for the misses?
+
+The six logs above show the same Ubuntu 24.04 image, `20261129.29.1`.
+The checkout step took about 4–9 s and the toolchain step about 9–11 s,
+from the start of each step to the start of the next. The latter launches
+the LLVM install and sets up Rust. Each wait for LLVM reported zero
+seconds. This leaves little to gain by changing where the wait is placed.
+Even eliminating all work outside the group would leave two unit jobs
+over the limit.
+
+The [other Xeon 8573C receipts job](https://github.com/Ming-Research/Whitefoot/actions/runs/49778983590/job/153357196129)
+took 254 s on the same image and source, with 119.63 s of build and
+117.86 s of tests, against 314 s, 144.80 s and 142.89 s in narrow pair 1.
+Both jobs queued for 3 s. Matching the CPU model alone would leave a
+60 s difference between two copies of the same job.
+
+On EPYC 7763 the test stages of unit parts 2, [3](https://github.com/Ming-Research/Whitefoot/actions/runs/49786864012/job/153384334735)
+and 4 took 134.41, 82.72 and 95.48 s in three different rounds.
+In the two slow part 2 jobs the active repair test and the rejection
+kind test finished together. Their times were 91.041 and 89.987 s in
+wide pair 1 and 84.188 and 83.294 s in narrow pair 2. They read the same
+`OnceLock` in `compiler/src/driver/pinned_repairs/harness.rs`, so adding
+their times would count the wait as work.
+
+## Focused comparisons for #1444
+
+Use the current branch's code and manifest on hosted Ubuntu 24.04. Start
+with one host per family. Install the pinned tools before both arms,
+use the gate recipes with incremental compilation off, record the CPU
+and image, and give each test process fresh scratch space. These trials
+screen changes to the stages only. Repeat promising comparisons with
+the order reversed before attributing a saving. Keep command exit status
+and the existing assertions throughout.
+
+* **Unit build.** Does dividing Rust code generation into 64 units
+  shorten the cold build enough to offset any cost in the generated test
+  executable? Compare part 2 under the existing hosted settings and
+  with only the code generation count set, one empty Cargo target per
+  build. Keep local ThinLTO off, optimization level 3, debug assertions
+  and overflow checks. Reject if either the build or build plus tests
+  fails to fall, or selected names and outcomes differ.
+* **Unit assignment.** The [one-fifth trial](merge-jobs.md#distribution-result-on-december-12)
+  moved enough work to make another part slower than the previous maximum.
+  Try one quarter for part 2, using the ordinary-name cycle
+  `2,3,4,2,3,4,3,4` against `2,3,4`. On one executable run part 1 once
+  and parts 2–4 under both assignments, alternating the order between
+  parts. Charge the same cold build to each part. Require a lower maximum
+  and no higher sum over the four parts. Compare both sorted unions,
+  keeping multiplicities, with the unfiltered libtest list and with
+  each other for outcomes. Keep both groups of shared readers intact.
+* **Receipts.** How much of the reverse walk can run before the first
+  receipt access? The [warm traversal](merge-jobs.md#warm-traversal-on-december-12)
+  found no publications in the forward batches it measured.
+  Time both walks, the forward read-only trials and any writable retries.
+  Compare today's serial reverse walk with starting consecutive
+  single-source checks on the existing ordered workers. In the trial,
+  each check must wait for its predecessor to finish before any receipt
+  access, and before releasing its own successor even on an early return.
+  Keep module cases in place and the forward walk unchanged. Use the same
+  instrumented executable and a separate empty cache for each pair of
+  walks. Compare each trace against the manifest order in both directions,
+  then compare the full ordered verdicts including diagnostic locations,
+  reuse, publication and both miss counts at each pass boundary. Reject on
+  any difference, failure, or failure to shorten both the reverse walk
+  and the combined test stage. The worker trial depends on work being
+  taken in increasing index order. Check progress with a single worker
+  and after early exits before considering a permanent change.
+
+The [earlier build trial](merge-jobs.md#hosted-pilot-on-december-12)
+saved only 7.01 s after tests by turning off local ThinLTO on the old
+receipt walk. Keep the receipt build fixed for this first comparison.
+For both families a winning stage comparison still needs cold whole-job
+and round evidence with setup, upload, timing collection and queues.

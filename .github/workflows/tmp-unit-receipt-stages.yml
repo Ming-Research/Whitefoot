@@ -1,0 +1,241 @@
+# Stage comparisons for #1444. Remove after the focused trials.
+name: Unit and receipt stage trials
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: '0'
+  CARGO_TERM_COLOR: never
+  LC_ALL: C
+jobs:
+  trial:
+    strategy:
+      fail-fast: false
+      matrix:
+        family: [unit, receipts]
+    name: ${{ matrix.family }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare the same tools before both arms
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD
+          sha256sum tests/conformance/manifest.jsonl
+          grep -m1 'model name' /proc/cpuinfo
+          nproc
+          echo "${ImageOS:-unknown} ${ImageVersion:-unknown}"
+          sh .github/host-toolchain.sh start
+          rustup show active-toolchain
+          rustup component add clippy rustfmt
+          rustc -Vv
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          sudo sysctl -w kernel.core_pattern=core
+          sh .github/host-toolchain.sh wait
+          echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/budgets" >> "$GITHUB_ENV"
+
+      - name: Compare cold builds and the ordinary name cycles
+        if: matrix.family == 'unit'
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/unit"
+          mkdir "$work"
+          sed 's/2 + \$next++ % 3/(2,3,4,2,3,4,3,4)[$next++ % 8]/' .github/shard-tests.pl > "$work/quarter.pl"
+          grep -F '(2,3,4,2,3,4,3,4)[$next++ % 8]' "$work/quarter.pl"
+          unit_part() {
+            local arm=$1 part=$2 script="$PWD/.github/shard-tests.pl"
+            local run="$work/$1-$2"
+            if [ "$arm" = quarter ]; then script="$work/quarter.pl"; fi
+            mkdir "$run"
+            export TMPDIR="$run" WHITEFOOT_SCRATCH_ROOT="$run/whitefoot"
+            echo "== $arm part $part target $CARGO_TARGET_DIR =="
+            make check-group GROUP=unit SHARD="$part/4" SHARD_RUN="perl $script" > "$run/log" 2>&1 || {
+              status=$?
+              tail -100 "$run/log"
+              exit "$status"
+            }
+            grep -E '^(== END|real |user |sys |test shards:|test result:| *Finished )' "$run/log"
+            sed -nE 's/^test ([^ ]+) \.\.\. (ok|ignored)( .*)?$/\1 \2/p' "$run/log" | sort > "$run/tests"
+            test -s "$run/tests"
+            sed -nE 's/^test ([^ ]+) \.\.\. ok <([0-9.]+)s>$/\2 \1/p' "$run/log" | sort -rn | sed -n '1,8p'
+          }
+          export CARGO_TARGET_DIR="$work/default"
+          unit_part current 2
+          unit_part quarter 2
+          unit_part quarter 3
+          unit_part current 3
+          unit_part current 4
+          unit_part quarter 4
+          unit_part current 1
+          # Use the unfiltered executable's own list independently of the partitioner.
+          exe=$(find "$CARGO_TARGET_DIR/gate/deps" -maxdepth 1 -type f -name 'whitefoot-*' -executable)
+          test -x "$exe"
+          perl .github/run-check.pl --row compiler/test-unit-shard unit-list \
+            "$exe" --list --format terse > "$work/list.log" 2>&1 || {
+              status=$?
+              tail "$work/list.log"
+              exit "$status"
+            }
+          grep '^== END' "$work/list.log"
+          sed -nE 's/^([^ ]+): (test|benchmark)$/\1/p' "$work/list.log" | sort > "$work/list"
+          for arm in current quarter; do
+            sort "$work/current-1/tests" "$work/$arm-"{2,3,4}/tests > "$work/$arm.out"
+            cut -d' ' -f1 "$work/$arm.out" > "$work/$arm.names"
+            diff -u "$work/list" "$work/$arm.names"
+            wc -l "$work/$arm.out"
+            sha256sum "$work/$arm.out"
+          done
+          diff -u "$work/current.out" "$work/quarter.out"
+          if cmp -s "$work/current-2/tests" "$work/quarter-2/tests"; then exit 1; fi
+          export CARGO_TARGET_DIR="$work/cgu64" CARGO_PROFILE_GATE_CODEGEN_UNITS=64
+          unit_part cgu64 2
+          diff -u "$work/current-2/tests" "$work/cgu64-2/tests"
+
+      - name: Instrument the two walks in this checkout only
+        if: matrix.family == 'receipts'
+        run: |
+          set -euo pipefail
+          cat >> compiler/src/driver/cache.rs <<'RUST'
+
+          struct Turn<'a> {
+              before: &'a std::sync::OnceLock<()>,
+              after: &'a std::sync::OnceLock<()>,
+              cache: &'a BuildCache,
+          }
+
+          impl Drop for Turn<'_> {
+              fn drop(&mut self) {
+                  self.before.wait();
+                  self.after.set(()).unwrap();
+              }
+          }
+
+          impl crate::semantic::ProofReceipts for Turn<'_> {
+              fn load(&self, key: &[u8]) -> Option<Vec<u8>> {
+                  self.before.wait();
+                  crate::semantic::ProofReceipts::load(self.cache, key)
+              }
+              fn store(&self, key: &[u8], receipt: &[u8]) {
+                  self.before.wait();
+                  crate::semantic::ProofReceipts::store(self.cache, key, receipt);
+              }
+              fn missed(&self, keyed: bool) {
+                  self.before.wait();
+                  crate::semantic::ProofReceipts::missed(self.cache, keyed);
+              }
+          }
+
+          fn ordered_checks(
+              inputs: &[SourceInput<'_>],
+              limits: CompilerLimits,
+              cache: &BuildCache,
+          ) -> Vec<Result<(), CompilationFailure>> {
+              let done = (0..=inputs.len()).map(|_| std::sync::OnceLock::new()).collect::<Vec<_>>();
+              done[0].set(()).unwrap();
+              let indexes = (0..inputs.len()).collect::<Vec<_>>();
+              crate::in_parallel(&indexes, |&i| {
+                  let turn = Turn { before: &done[i], after: &done[i+1], cache };
+                  check_with_proof_receipts(&inputs[i..=i], limits, &turn)
+              })
+          }
+          RUST
+          # Keep the control loop, all reports, the module path and the writable retry.
+          python3 - <<'PY'
+          from pathlib import Path
+          def change(old, new):
+              global text
+              assert text.count(old) == 1, old
+              text = text.replace(old, new)
+          path = Path('compiler/src/driver/cache.rs')
+          text = path.read_text()
+          change('    check_receipt_batch_using(inputs, limits, cache, || {})',
+                 '''    if reverse { return ordered_checks(inputs, limits, cache); }
+              let start = std::time::Instant::now();
+              let mut retry = None;
+              let results = check_receipt_batch_using(inputs, limits, cache, || {
+                  retry.get_or_insert_with(std::time::Instant::now);
+              });
+              let end = std::time::Instant::now();
+              eprintln!("trial batch {} read {:.6} retries {} writable {:.6}", inputs.len(),
+                  (retry.unwrap_or(end) - start).as_secs_f64(), u8::from(retry.is_some()),
+                  (end - retry.unwrap_or(end)).as_secs_f64());
+              results''')
+          change('pub fn check_receipt_batch(\n', 'pub fn check_receipt_batch(\n    reverse: bool,\n')
+          path.write_text(text)
+
+          path = Path('compiler/tests/conformance/adapter.rs')
+          text = path.read_text()
+          change('    let mut report = |case: &Case, reached: Verdict| {',
+                 '''    let mut trace = std::io::BufWriter::new(std::fs::File::create(std::env::var_os("TRACE").unwrap()).unwrap());
+              let mut report = |case: &Case, reached: Verdict| {
+                  writeln!(trace, "{}\\t{:?}", case.id, reached).unwrap();''')
+          change('''    for (case, root) in cases.iter().rev() {
+                  report(case, reach_with_receipts(case, root.as_deref(), &cache));
+              }
+              let mut remaining = cases.as_slice();''',
+                 '''    let mut cases = cases;
+              for reverse in [true, false] {
+              let start = std::time::Instant::now();
+              if reverse && std::env::var_os("OVERLAP").is_none() {
+                  for (case, root) in cases.iter().rev() {
+                      report(case, reach_with_receipts(case, root.as_deref(), &cache));
+                  }
+              } else {
+              if reverse { cases.reverse(); }
+              let mut remaining = cases.as_slice();''')
+          change('check_receipt_batch(&inputs,', 'check_receipt_batch(reverse, &inputs,')
+          change('''    let _ = std::fs::remove_dir_all(&directory);
+              let (reused, recorded) = cache.receipt_counts();''',
+                 '''    if reverse { cases.reverse(); }
+              }
+              eprintln!("trial reverse={reverse} seconds {:.6}", start.elapsed().as_secs_f64());
+              eprintln!("trial counts reverse={reverse} {:?} {:?}", cache.receipt_counts(), cache.receipt_misses());
+              }
+              trace.flush().unwrap();
+              let _ = std::fs::remove_dir_all(&directory);
+              let (reused, recorded) = cache.receipt_counts();''')
+          path.write_text(text)
+          PY
+
+      - name: Compare the reverse walk and check both traces
+        if: matrix.family == 'receipts'
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/receipts"
+          export CARGO_TARGET_DIR="$work/target"
+          mkdir "$work"
+          sed -E '/^[[:space:]]*(#|$)/d' tests/conformance/manifest.jsonl |
+            jq -r 'select(has("id") and .expect.kind != "unsupported") | .id' > "$work/ids"
+          test -s "$work/ids"
+          { tac "$work/ids"; cat "$work/ids"; } > "$work/expected"
+          for arm in current overlap; do
+            echo "== $arm =="
+            run="$work/$arm"
+            mkdir "$run"
+            export TMPDIR="$run" WHITEFOOT_SCRATCH_ROOT="$run/whitefoot" TRACE="$run/trace"
+            unset OVERLAP
+            if [ "$arm" = overlap ]; then export OVERLAP=1; fi
+            make check-group GROUP=corpus SHARD=receipts > "$run/log" 2>&1 || {
+              status=$?
+              tail -100 "$run/log"
+              exit "$status"
+            }
+            grep -E '^(== END|real |user |sys |test shards:|test result:| *Finished |proof receipts:|trial )' "$run/log"
+            grep '^trial counts ' "$run/log" > "$run/counts"
+            test "$(wc -l < "$run/counts")" -eq 2
+            cut -f1 "$run/trace" > "$run/ids"
+            diff -u "$work/expected" "$run/ids"
+            wc -l "$run/ids"
+            sha256sum "$run/trace"
+          done
+          diff -u "$work/current/counts" "$work/overlap/counts"
+          cmp "$work/current/trace" "$work/overlap/trace"
+
+      - name: Check stage records
+        if: always()
+        run: perl .github/run-check.pl --budget-verdict "$WHITEFOOT_TIME_BUDGET_RECORD"
