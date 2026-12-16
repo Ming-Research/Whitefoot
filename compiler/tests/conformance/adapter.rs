@@ -449,6 +449,34 @@ fn outcome(case: &Case, reached: &Verdict) -> Outcome {
     }
 }
 
+fn run_cases<T, R>(cases: &[T], _workers: usize, run: impl Fn(&T) -> R) -> Vec<R> {
+    cases.iter().map(run).collect()
+}
+
+#[test]
+fn sanitizer_case_workers_overlap_and_return_results_in_selection_order() {
+    use std::sync::{Mutex, mpsc};
+    use std::time::Duration;
+
+    let (started, second_case) = mpsc::channel();
+    let second_case = Mutex::new(second_case);
+    let cases = [21, 7];
+    let reached = run_cases(&cases, 2, |&case| {
+        if case == cases[0] {
+            second_case
+                .lock()
+                .expect("the case notification lock is available")
+                .recv_timeout(Duration::from_secs(2))
+                .expect("the second case starts while the first is running");
+        } else {
+            started.send(()).expect("the first case waits for the second");
+        }
+        case
+    });
+
+    assert_eq!(reached, cases);
+}
+
 #[test]
 fn the_corpus_reaches_its_declared_verdict_through_the_ordinary_compiler_path() {
     let cases = corpus::load();
@@ -477,14 +505,22 @@ fn the_corpus_reaches_its_declared_verdict_through_the_ordinary_compiler_path() 
         }
     }
     let (shard, shards) = shard();
-    let walked = cases
+    let walked: Vec<_> = cases
         .iter()
-        .filter(|case| named.as_ref().is_none_or(|named| named.contains(&case.id)));
-    for case in walked.skip(shard).step_by(shards) {
+        .filter(|case| named.as_ref().is_none_or(|named| named.contains(&case.id)))
+        .skip(shard)
+        .step_by(shards)
+        .collect();
+    let mut checked = (named.is_none() && sanitizer().is_some())
+        .then(|| run_cases(&walked, 1, |case| reach(case)).into_iter());
+    for case in walked {
         if named.is_some() {
             println!("case conformance/{} started", case.id);
         }
-        let reached = reach(case);
+        let reached = match &mut checked {
+            Some(checked) => checked.next().expect("one result per selected case"),
+            None => reach(case),
+        };
         text_defects.extend(
             reached
                 .text
