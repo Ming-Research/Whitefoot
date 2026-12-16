@@ -5452,3 +5452,24 @@ step leaves and the control, not which value of a type a literal gives, so a
 control of the test must break one of those. A lowering whose further handle
 is written to another binding walks true without the realization and false
 with it, in five machines.
+
+### The analysis table: question and criterion, written before measuring
+
+The walk is split into subtree theorems (the owner's answer to the question
+of the walk's cost, option 1). The lowering's rows and the test read the
+states on entry to the nodes from a literal table checked against the
+analysis once (`Lowered.ins`), which no measurement has yet shown to save
+anything, and which widens the generic bridge with a table and a premise.
+
+- **Question.** Does reading the table in place of the analysis make the
+  kernel's check of a subtree's walk faster?
+- **Comparison.** In one file and one process, the kernel checks the walk of
+  the largest subtree at depth 16 (154 machines) with the full test four
+  times, alternating the lowering with its table and the same lowering with
+  no table (`ins := []`, so that the rows and the test read the analysis),
+  each timed by reading the clock around its elaboration. One run of the
+  `proof` check reports the four times; the probe is removed after it.
+- **Criterion.** The table stays only if the mean of its two times is at
+  least 10% below the mean of the two without it. Otherwise the table, its
+  check and the bridge's table parameter are removed, and the bridge reads the
+  analysis.
