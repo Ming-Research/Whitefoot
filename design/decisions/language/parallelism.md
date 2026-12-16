@@ -17,7 +17,7 @@ An execution on several drivers is one the language permits on one; contexts tha
 - rejected: an agent proposed refusing a program whose guard may never become true; the owner rejected it, because whether a guard holds depends on what other contexts do at run time, and no surveyed language proves deadlock freedom for guarded waits.
 
 ### decision a-spawn-joins-at-a-fixed-point
-A `spawn` takes only value parameters and joins on activation exit as a statement, or as a `let` RHS before the first later executable statement naming it or able to leave its block, else at block end.
+A `spawn` takes only value parameters and joins at activation exit or, for a `let`, before the first later executable statement naming the binding or able to leave its block, else at block end.
 - rejected: an agent proposed unstructured tasks with join handles, or a gather primitive; the owner rejected it, because a handle needs a new type and a rule for consuming it, while joining when the activation leaves needs neither.
 - rejected: an agent proposed joining a bound spawn at its use inside a statement; the owner rejected it, because later code would then have a joined and an unjoined path to merge.
 - rejected: an agent proposed reference parameters for a call run as a context; the owner rejected it, because a reference cannot outlive its statement [REF-3], and such a call does.
