@@ -532,4 +532,70 @@ def genericShape (g : Generic) : Bool :=
 #guard !genericShape { name := "T", group := some (here "G") }
 #guard !genericShape { name := "T", kind := "other" }
 
+/-! ## The two resolution conclusions of the module judgment -/
+
+def sourceRecords (p : Program) : Bool :=
+  unfilled p && p.records.all fun (f, r) =>
+    r.decls.all fun d => paths f r d && shape d
+
+-- A module alias selects the parent. The binding names its child, whose
+-- interface view is present even when the host lists no file for it.
+def childName : Path := ⟨.ident "lib", ["vector", "Shape"]⟩
+
+def childBinding (onDisk : Bool) : Program :=
+  let parent := stdDir ++ ["collections"]
+  let child : RecordView := { items := [.decl {
+    kind := .interface, name := "Shape", isPublic := true, site := ⟨vectorFile, 0, 20⟩ }] }
+  let r : RecordView := {
+    items := [.aliasItem { name := "lib", upper := false, path := stdP ["collections"], site := vsite 0 16 },
+              .decl (bindingRecord childName)]
+    uses := [sigUse mvFile childName 32 42] }
+  let files := [(stdDir, "modules.wfg"), (parent, "module.wfm")] ++ (if onDisk then [vectorFile] else [])
+  { host := { dirs := [stdDir, parent, vectorMod.dir], files }
+    stdRoot := stdDir, main := .bundle [mvFile]
+    graphs := [(stdDir, { rows := [row ["collections"] [], row ["collections", "vector"] []] })]
+    records := [(mvFile, r), (vectorFile, child)] }
+
+def childTarget (p : Program) : Bool :=
+  let d := bindingRecord childName
+  let sc := NameScope.of fixtureParams l3Fixture p bundleModule mvFile d
+  match groupTarget sc none (d.sitesAt 0 0 d.site).argument childName with
+  | some (.iface r i) => (scopeOf sc r i).isSome
+  | _ => false
+
+#guard sourceRecords (childBinding true) && judgedClean (childBinding true) && childTarget (childBinding true)
+#guard !childTarget (childBinding false)
+#guard !(sourceRecords (childBinding false) && judgedClean (childBinding false))
+
+-- An interface member is not a constructor. A hand-built const name can
+-- coincide with the key of an imported value in the evaluation environment.
+def memberConst (name : String) : DeclView :=
+  constItem name (tyP "u8") [.construct (here "Shape") [] (some "Variant") []] (mainAt 54 82)
+
+def importedKey : String := (DeclRef.decl dataMod "k").text
+
+def memberProgram (name : String) : Program :=
+  let k := constItem "k" (tyP "u8") [.num 0 "u8"] ⟨dataIface, 0, 20⟩
+  moduleProgram [[], ["data"]] [rootMain, rootIface, graphFile, dataIface]
+    { rows := [row ["data"] [], row [] [pkgP ["data"]]] }
+    [(dataIface, { items := [.decl { k with isPublic := true }] }), (rootIface, {}),
+     (rootMain, { items := [pathAlias "seed" false ["data", "k"] rootMain 0 12,
+       .decl (ifaceView "Shape" [] (mainAt 12 30)),
+       .decl (constItem "other" (tyP "u8") [.ident "seed"] (mainAt 30 53)),
+       .decl (memberConst name)] })]
+
+#guard match reports fixtureParams l3Fixture (memberProgram "local") with
+  | some [(.semantic, r)] => r.rule == "CONST-2"
+  | _ => false
+#guard
+  let p := memberProgram importedKey
+  let sc := NameScope.of fixtureParams l3Fixture p rootMod rootMain (memberConst importedKey)
+  let cx := TCtx.of sc (Inventory.ofProgram fixtureParams l3Fixture p)
+  match sc.d.initializerCalls with
+  | [c] => match (Id.run ((Kernel.resolveCallee cx none c).run {})).1 with
+    | some (.member ..) => true
+    | _ => false
+  | _ => false
+#guard !(sourceRecords (memberProgram importedKey) && judgedClean (memberProgram importedKey))
+
 end Kernel.Modules.Fixtures.VerdictInputs
