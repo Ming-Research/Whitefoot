@@ -560,6 +560,50 @@ private def trace (ds : Visits) := ds.map fun (k, d) => (k, d.term, d.request)
        (0, leaf "Right", cat 820 825), (0, child, cat 800 805)])
   | _, _ => false
 
+-- Both fields of Parent request Inner at the same inherited site. The
+-- first callback wins, but only the second field supplies Left. Right
+-- already has a direct request in take before any fields are expanded.
+private def siblings : Program :=
+  let child (leaf : String) := tyN "Inner" [[.fnArg (here "act") 1] ++ tyN leaf]
+  constructed [.decl { kind := .struct, name := "Left", site := cat 4 8 },
+    .decl { kind := .struct, name := "Right", site := cat 10 14 },
+    .decl { kind := .struct, name := "Inner", site := cat 16 27,
+            header := { generics := [{ name := "job", kind := "fn", fnSig := some unitSig }] } },
+    .decl { kind := .struct, name := "Parent", site := cat 40 50,
+            fields := [{ name := "x", ty := child "Right", site := cat 52 62 },
+                       { name := "y", ty := child "Left", site := cat 64 74 }] },
+    unitGeneric "act" [{ name := "T" }] 200,
+    unitGeneric "take" [{ name := "U" }] 300 [callStmt "act" [tyN "Right"] 305],
+    mainWith [callStmt "take" [tyN "Parent"] 800]]
+
+#guard cleanModules siblings
+
+private def siblingTrace (visit : NominalVisits) (first : String) : Bool :=
+  let p := siblings.typed fixtureParams l3Fixture
+  let vs := closure fixtureParams probeFuel p (.decl bundleModule "main")
+  let checks := entryChecks visit fixtureParams l3Fixture siblings
+  let (slots, done) := checks.schedule 4 p vs
+  let seen := inspectVisits checks p vs slots
+  let leaf := fun n => Argument.nominal (.program bundleModule n) []
+  let child := Argument.nominal (.program bundleModule "Inner")
+    [.function (.decl bundleModule "act") [leaf first]]
+  done && decide (trace (inspectedNominals seen) =
+    [(0, leaf "Parent", cat 800 805), (0, child, cat 800 805),
+     (0, leaf "Left", cat 800 805), (1, leaf "Right", cat 305 310)])
+
+private def changeFields (f : List NominalDemand → List NominalDemand) : NominalVisits :=
+  let ops := entryRequestOps FullArguments.read
+  EntryVisits.schedule { ops with fields := fun d => f (ops.fields d) }
+    (EntryRows.liftRows encoding ops)
+
+private def laterSibling := changeFields fun
+  | a :: b :: c :: ds => c :: b :: a :: ds
+  | ds => ds
+
+#guard siblingTrace laterSibling "Left"
+#guard siblingTrace laterSibling "Right"
+#guard siblingTrace (changeFields (fun ds => ds.take 2)) "Right"
+
 -- Controlled rows separate queue fuel from function closure fuel. The
 -- two parents compete for Inner, whose field leads back to the first
 -- parent. The second row also requests the first parent at a later site.
