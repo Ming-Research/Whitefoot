@@ -1,368 +1,440 @@
 import Whitefoot.TypeProof.Closure
-import Whitefoot.TypeProof.Generated
-import Whitefoot.TypeProof.WrittenUses
+import Whitefoot.TypeProof.EntryViews
 
-/-! # Checking the instances of one entry (L3, piece 14.4)
+/-!
+# Entry checks under a change of entries, L3 piece 14's part 5
 
-Keep the original program for typing, requests and inspection. Only discovery
-sees the program with its entry list cleared. All parts use the same full
-arguments up to the point at which a visit key is compared.
+An entry's run reads its program in three places: the closure walk reads
+the calls of definitions, the schedule reads the program after hiding its
+entry list, and each inspection reads a definition, the names it resolves
+and the inventory. Replacing the graph's entries changes none of these, so
+the run lists the same functions, inspections and reports, and its
+schedule ends at the same fuel [MOD-9].
 -/
 
 namespace Kernel
-open Modules (Params DeclRef Inst Site)
-namespace L3
+namespace EntryChange
 
-/-- Evidence for one entry, including an actual view. ClosureKeys alone
-only constrains encoders for which a view already exists. -/
-structure EntryCase where
-  pr : Params
-  l3 : L3Params
-  p : Modules.Program
-  r : DeclRef
-  modules : ∃ sel u, ModulesPass pr l3 sel p u
-  entry : Entry pr l3 p r
-  enc : Encoding
-  faithful : EncodingFaithful enc
-  view : ViewOf enc pr l3 p
+open Modules (Program Params EntryDecl withEntries ModId FileId DeclRef DeclView Inst TyW
+  ConstW Rejection)
 
-abbrev EntryCase.reaches (e : EntryCase) := Reachable e.pr e.l3 e.p e.r
-abbrev EntryCase.requests (e : EntryCase) := Requested e.pr e.l3 e.p
-abbrev EntryCase.typed (e : EntryCase) := e.p.typed e.pr e.l3
-abbrev EntryCase.checks (e : EntryCase) (visit : NominalVisits) :=
-  entryChecks visit e.pr e.l3 e.p
+/-! ## Calls and the closure walk -/
 
-end L3
-open L3
+section Calls
 
-/-- Part 2 includes all introduced interface signatures, and applies to
-each request before grouping by key. -/
-def EntryConstChecks : Prop :=
-  ∀ e : EntryCase, ∀ i, e.reaches i →
-    (∀ sc, Defined e.pr e.l3 e.p i.fn sc → CheckedConsts sc (constants i.args)) ∧
-    ∀ d, e.requests i d → CheckedConsts d.scope (constants d.args)
+variable (p : Program) (es : List EntryDecl)
 
-/-- Part 3 reads the key and checks the exact function questions,
-including the case in which the function has no scope. -/
-def EntryFunctionChecks : Prop :=
-  ∀ e : EntryCase, ∀ i, e.reaches i → FunctionReadback e.enc e.pr e.l3 e.p i
+theorem ownRootEq : (withEntries p es).ownRoot = p.ownRoot := by
+  simp only [Program.ownRoot, mainEq]
 
-namespace L3
+theorem implRecordsEq (m : ModId) : (withEntries p es).implRecords m = p.implRecords m := by
+  simp only [Program.implRecords, (sameData p es).recordsOfEq, Program.isBundleModule, mainEq]
 
-def FunctionsChecked (e : EntryCase) : Prop :=
-  ∀ enc, EncodingFaithful enc → ViewOf enc e.pr e.l3 e.p →
-    ∀ i, e.reaches i → CheckedAt enc e.pr e.l3 e.p i
+theorem definitionOfEq (r : DeclRef) :
+    Modules.definitionOf (withEntries p es) r = Modules.definitionOf p r := by
+  cases r with
+  | prel _ => rfl
+  | decl n name => simp only [Modules.definitionOf, implRecordsEq, viewEq]
 
-theorem functionsChecked_of_parts (consts : EntryConstChecks) (functions : EntryFunctionChecks)
-    (e : EntryCase) : FunctionsChecked e := by
-  intro enc faithful view i reach
-  exact ⟨functions { e with enc, faithful, view } i reach, (consts e i reach).1⟩
+theorem resolveFnEq (pr : Params) (m : ModId) (f : FileId) (q : Modules.Path) :
+    Modules.resolveFn pr (withEntries p es) m f q = Modules.resolveFn pr p m f q := by
+  simp only [Modules.resolveFn, pathEq]
 
-/-! ## Constant values on a successful entry -/
+theorem fnActualEq (pr : Params) (m : ModId) (f : FileId) (i : Inst) :
+    Modules.fnActual pr (withEntries p es) m f i = Modules.fnActual pr p m f i := by
+  funext a
+  cases a <;> simp only [Modules.fnActual, resolveFnEq]
 
-/-- Include the constants inside type and function arguments. -/
-def LiteralSubterms (xs : List Argument) : Prop :=
-  ∀ x ∈ xs, ∀ c, Subterm x (.constant c) → ∃ n, c = .lit n
+theorem callsOfEq (pr : Params) (i : Inst) :
+    Modules.callsOf pr (withEntries p es) i = Modules.callsOf pr p i := by
+  simp only [Modules.callsOf, definitionOfEq, resolveFnEq, fnActualEq]
 
-private theorem literalConsts_of_subterms {xs : List Argument} (h : LiteralSubterms xs) :
-    LiteralConsts (constants xs) := by
-  intro c hc
-  unfold constants at hc
-  obtain ⟨x, hx, eq⟩ := List.mem_filterMap.mp hc
-  cases x <;> simp at eq
-  subst c
-  exact h _ hx _ (.self _)
+theorem succsOfEq (pr : Params) (i : Inst) :
+    Modules.succsOf pr (withEntries p es) i = Modules.succsOf pr p i := by
+  simp only [Modules.succsOf, callsOfEq]
 
-/-- The two local consequences of successful argument propagation.
-A call extends the path. A nominal request keeps its caller. -/
-def LiteralSteps (e : EntryCase) : Prop :=
-  EntrySuccess e.enc e.pr e.l3 e.p e.r →
-    ∀ i, e.reaches i → LiteralSubterms i.args →
-      (∀ j, Calls e.pr e.l3 e.p i j → LiteralSubterms j.args) ∧
-      ∀ d, e.requests i d → LiteralSubterms d.args
+theorem closureLoopEq (pr : Params) (n : Nat) (qs : List Nat) (vs : List (Inst × Option Nat)) :
+    Modules.closureLoop pr (withEntries p es) n qs vs = Modules.closureLoop pr p n qs vs := by
+  induction n generalizing qs vs with
+  | zero => cases qs <;> rfl
+  | succ n ih =>
+    cases qs with
+    | nil => rfl
+    | cons q qs => simp only [Modules.closureLoop, succsOfEq, ih]
 
-private theorem alongCalls (e : EntryCase) (steps : LiteralSteps e)
-    (success : EntrySuccess e.enc e.pr e.l3 e.p e.r) {i j : Instance}
-    (path : Walk (Calls e.pr e.l3 e.p) i j) :
-    e.reaches i → LiteralSubterms i.args → LiteralSubterms j.args := by
-  induction path with
-  | refl => exact fun _ h => h
-  | next i j _ call _ ih =>
-    intro reach lits
-    have nextReach := GeneratedProof.joinWalk reach (.next i j j call (.refl j))
-    exact ih nextReach ((steps success i reach lits).1 j call)
+theorem closureEq (pr : Params) (fuel : Nat) (r : DeclRef) :
+    Modules.closure pr fuel (withEntries p es) r = Modules.closure pr fuel p r := by
+  simp only [Modules.closure, closureLoopEq]
 
-/-- Local silence alone gives no value to a residual caller name.
-At a successful entry the root has no inputs, and each actual path
-supplies literal inputs to every scope, independently of the schedule. -/
-theorem successfulEntryConsts (consts : EntryConstChecks) (functions : EntryFunctionChecks)
-    (e : EntryCase) (steps : LiteralSteps e) (success : EntrySuccess e.enc e.pr e.l3 e.p e.r) :
-    ∀ i, e.reaches i →
-      LiteralSubterms i.args ∧ LiteralConsts (constants i.args) ∧
-      (∀ sc, Defined e.pr e.l3 e.p i.fn sc → ConstSuccess sc (constants i.args)) ∧
-      ∀ d, e.requests i d →
-        LiteralSubterms d.args ∧ LiteralConsts (constants d.args) ∧ ConstSuccess d.scope (constants d.args) := by
-  intro i reach
-  have empty : LiteralSubterms (root e.r).args := by
-    intro x h
-    cases h
-  have literals := alongCalls e steps success (i := root e.r) reach (.refl _) empty
-  have inputs := literalConsts_of_subterms literals
-  obtain ⟨fn, nominal⟩ := consts e i reach
-  obtain ⟨ok, fields⟩ := success i reach
-  refine ⟨literals, inputs, ?_, ?_⟩
-  · intro sc defined
-    have eq := ((functions e i reach).2 sc defined).2
-    have silent := eq.symm.trans ok
-    unfold questionsAt at silent
-    exact (fn sc defined).1 inputs (List.append_eq_nil_iff.mp silent).1
-  · intro d request
-    have args := (steps success i reach literals).2 d request
-    have cs := literalConsts_of_subterms args
-    have silent := fields d request
-    unfold nominalFaults at silent
-    exact ⟨args, cs, (nominal d request).1 cs (List.append_eq_nil_iff.mp silent).1⟩
+theorem requestingCallEq (pr : Params) (vs : List (Inst × Option Nat)) (k : Nat) :
+    L3.requestingCall pr (withEntries p es) vs k = L3.requestingCall pr p vs k := by
+  simp only [L3.requestingCall, callsOfEq]
 
-/-! ## Expansion and discovery -/
+end Calls
 
-abbrev FullReader := NameScope → Point → Site → List Modules.TyW → Option (List Argument)
+/-! ## Lists built step by step -/
 
-/-- Existence on a derivable input and soundness of each returned list.
-The existing uniqueness proof then identifies the whole ordered list. -/
-def ReadsArguments (read : FullReader) : Prop :=
-  (∀ sc pt s ws xs, read sc pt s ws = some xs → Expands sc pt s ws xs) ∧
-  ∀ sc pt s ws xs, Expands sc pt s ws xs → ∃ ys, read sc pt s ws = some ys
+theorem foldMap {α β : Type} (F F' : Nat × List (List β) → α → Nat × List (List β)) (g : β → β)
+    (h : ∀ acc it, F' (acc.1, acc.2.map (List.map g)) it =
+      ((F acc it).1, (F acc it).2.map (List.map g)))
+    (xs : List α) (acc : Nat × List (List β)) :
+    xs.foldl F' (acc.1, acc.2.map (List.map g)) =
+      ((xs.foldl F acc).1, (xs.foldl F acc).2.map (List.map g)) := by
+  induction xs generalizing acc with
+  | nil => rfl
+  | cons x xs ih => simp only [List.foldl_cons, h, ih]
 
-theorem ReadsArguments.exactly {read : FullReader} (h : ReadsArguments read)
-    (sc : NameScope) (pt : Point) (s : Site) (ws : List Modules.TyW) (xs : List Argument) :
-    read sc pt s ws = some xs ↔ Expands sc pt s ws xs := by
-  refine ⟨h.1 sc pt s ws xs, ?_⟩
-  intro exp
-  obtain ⟨ys, eq⟩ := h.2 sc pt s ws xs exp
-  exact (expands_functional (h.1 sc pt s ws ys eq) exp) ▸ eq
+theorem flatRev {β : Type} (g : β → β) (L : List (List β)) :
+    (L.map (List.map g)).reverse.flatten = L.reverse.flatten.map g := by
+  induction L with
+  | nil => rfl
+  | cons x L ih =>
+    simp only [List.map_cons, List.reverse_cons, List.flatten_append, List.flatten_cons,
+      List.flatten_nil, List.append_nil, List.map_append, ih]
 
-/-- The three sources of a request at a function, before field descent.
-Keep the original site even for a nominal inside a callback argument. -/
-def DirectRequest (pr : Params) (l3 : L3Params) (p : Modules.Program) (i : Instance)
-    (d : NominalDemand) : Prop :=
-  (∃ sc, boundaryScope pr l3 p i.fn = some sc ∧
-    Demands pr l3 p (.function i.fn i.args) d ∧ d.request = sc.d.site) ∨
-  (∃ a, Inferred pr l3 p i d.request a ∧ Demands pr l3 p a d) ∨
-  ∃ sc a b, Defined pr l3 p i.fn sc ∧ Use sc d.request a ∧
-    substitute i.args a = some b ∧ Demands pr l3 p b d
+/-- A list gathered in reverse by a fold whose steps commute with `g`. -/
+theorem stepsMap {α β : Type} (F F' : Nat × List (List β) → α → Nat × List (List β)) (g : β → β)
+    (h : ∀ acc it, F' (acc.1, acc.2.map (List.map g)) it =
+      ((F acc it).1, (F acc it).2.map (List.map g)))
+    (xs : List α) (s : Nat) :
+    (xs.foldl F' (s, [])).2.reverse.flatten = ((xs.foldl F (s, [])).2.reverse.flatten).map g :=
+  (congrArg (fun r => r.2.reverse.flatten) (foldMap F F' g h xs (s, []))).trans (flatRev g _)
 
-def FieldRequest (pr : Params) (l3 : L3Params) (p : Modules.Program) (parent d : NominalDemand) : Prop :=
-  ∃ s a b, Use parent.scope s a ∧ substitute parent.args a = some b ∧
-    Demands pr l3 p b d ∧ d.request = parent.request
+theorem zipMap {α β γ : Type} (f : β → γ) : ∀ (xs : List α) (l : List β),
+    xs.zip (l.map f) = (xs.zip l).map fun x => (x.1, f x.2)
+  | [], _ => rfl
+  | _ :: _, [] => rfl
+  | x :: xs, y :: l => by
+    simp only [List.map_cons, List.zip_cons_cons, zipMap f xs l]
 
-/-- Recover exactly the constructors of Requested, without a transitive
-enumeration in the one-step reader. -/
-theorem requested_iff {pr : Params} {l3 : L3Params} {p : Modules.Program} {i : Instance} {d : NominalDemand} :
-    Requested pr l3 p i d ↔ DirectRequest pr l3 p i d ∨
-      ∃ parent, Requested pr l3 p i parent ∧ FieldRequest pr l3 p parent d := by
-  constructor
-  · intro h
-    cases h with
-    | argument sc d hs hd eq => exact .inl (.inl ⟨sc, hs, hd, eq⟩)
-    | inferred s a d hi hd eq => exact .inl (.inr (.inl ⟨a, eq.symm ▸ hi, hd⟩))
-    | written sc s a b d hs hu sub hd eq =>
-      exact .inl (.inr (.inr ⟨sc, a, b, hs, eq.symm ▸ hu, sub, hd⟩))
-    | nested parent s a b d hp hu sub hd eq => exact .inr ⟨parent, hp, s, a, b, hu, sub, hd, eq⟩
-  · rintro (direct | ⟨parent, hp, s, a, b, hu, sub, hd, eq⟩)
-    · rcases direct with ⟨sc, hs, hd, eq⟩ | ⟨a, hi, hd⟩ | ⟨sc, a, b, hs, hu, sub, hd⟩
-      · exact .argument sc d hs hd eq
-      · exact .inferred d.request a d hi hd rfl
-      · exact .written sc d.request a b d hs hu sub hd rfl
-    · exact .nested parent s a b d hp hu sub hd eq
+theorem indexedMap {α β : Type} (f : α → β) (l : List α) :
+    Modules.indexed (l.map f) = (Modules.indexed l).map fun x => (x.1, f x.2) := by
+  simp only [Modules.indexed, List.length_map, zipMap]
 
-structure RequestOps where
-  calls : Params → L3Params → Modules.Program → Instance → List (Site × Instance)
-  direct : Params → L3Params → Modules.Program → Instance → List NominalDemand
-  fields : NominalDemand → List NominalDemand
+/-! ## Const arguments at an instance
 
-/-- Discovery runs on the original records with the entry list hidden.
-Transport each witness, including the inherited request site, back to
-the original program. An output must carry the discovery scope. -/
-def Enumerates (ops : RequestOps) (e : EntryCase) : Prop :=
-  ∀ q, q = e.p ∨ q = Modules.withEntries e.p [] →
-  ∀ i, e.reaches i →
-    (∀ s j, ((s, j) ∈ ops.calls e.pr e.l3 q i ↔ Requests e.pr e.l3 q i j s) ∧
-      (Requests e.pr e.l3 q i j s ↔ Requests e.pr e.l3 e.p i j s)) ∧
-    (∀ d, (d ∈ ops.direct e.pr e.l3 q i ↔ DirectRequest e.pr e.l3 q i d) ∧
-      (DirectRequest e.pr e.l3 q i d ↔ d.scope.p = q ∧ DirectRequest e.pr e.l3 e.p i (d.inProgram e.p))) ∧
-    (∀ parent, e.requests i parent → ∀ d,
-      (d ∈ ops.fields (parent.inProgram q) ↔ FieldRequest e.pr e.l3 q (parent.inProgram q) d) ∧
-      (FieldRequest e.pr e.l3 q (parent.inProgram q) d ↔
-        d.scope.p = q ∧ FieldRequest e.pr e.l3 e.p parent (d.inProgram e.p))) ∧
-    ∀ d, Requested e.pr e.l3 q i d ↔ d.scope.p = q ∧ e.requests i (d.inProgram e.p)
+A const argument's slot keeps the scope it is written in, so the slots
+of a scope in the new program are the old slots with their scopes moved
+into the new program. Nothing a slot's check reads differs between the two
+scopes. -/
 
-/-! ## Recovering the requesting functions and covering the erased keys -/
+section Slots
 
-abbrev ClosureRows := List (Inst × Option Nat)
-abbrev RowReader := Params → L3Params → Modules.Program → ClosureRows → Nat → Option Instance
+variable (es : List EntryDecl) (sc : NameScope)
 
-def CompleteRows (e : EntryCase) (vs : ClosureRows) : Prop :=
-  BreadthFirst (Modules.succsOf e.pr e.typed) e.r vs ∧ ClosureKeys e.pr e.l3 e.p e.r vs
+/-- A step whose scope is read in the program with the new entries. -/
+def stepIn : ConstStep → ConstStep
+  | .direct tok c => .direct tok c
+  | .binding tok src k => .binding tok (inScope es src) k
+  | .other => .other
 
-def recovered (rows : RowReader) (e : EntryCase) (vs : ClosureRows) (k : Nat) :=
-  rows e.pr e.l3 (Modules.withEntries e.p []) vs k
+/-- A slot whose source is read in the program with the new entries. -/
+def slotIn (s : ConstSlot) : ConstSlot :=
+  { s with source := inScope es s.source }
 
-/-- Recover a full witness at its recorded index, with a real call from
-the recorded parent. A scope is always interpreted in the original program. -/
-def Recovers (rows : RowReader) (e : EntryCase) (vs : ClosureRows) : Prop :=
-  ∀ (k : Nat) key parent, vs[k]? = some (key, parent) →
-    ∃ i, recovered rows e vs k = some i ∧ e.reaches i ∧
-      (∀ enc, EncodingFaithful enc → ViewOf enc e.pr e.l3 e.p → key = enc.pack i) ∧
-      (parent = none → i = root e.r) ∧
-      ∀ j, parent = some j → ∃ caller s, recovered rows e vs j = some caller ∧
-        Requests e.pr e.l3 e.p caller i s
+theorem nominalParamsEq (q : Modules.Path) (pt : Point) :
+    nominalParams (inScope es sc) q pt = nominalParams sc q pt := by
+  simp only [nominalParams, lookupEq, scopeOfEq]
+  split
+  · cases scopeOf sc ‹DeclRef› ‹DeclView› <;> simp only [Option.map_some, Option.map_none, paramsEq]
+  all_goals rfl
 
-abbrev Visits := List (Nat × NominalDemand)
+theorem functionParamsEq (u : NameUse) : functionParams (inScope es sc) u = functionParams sc u := by
+  simp only [functionParams, lookupEq, scopeOfEq, Option.map_map, Function.comp_def, paramsEq, scL3]
 
-def erasedKeys (ds : Visits) := (visitKeys ds).map Argument.erase
+theorem constStepsEq (pt : Point) (start : Nat) (items : List TyW) :
+    constSteps (inScope es sc) pt start items = (constSteps sc pt start items).map (stepIn es) := by
+  simp only [constSteps]
+  refine stepsMap _ _ (stepIn es) ?_ items start
+  intro acc it
+  simp only [List.map_cons, Prod.mk.injEq, List.cons.injEq, and_true, true_and]
+  rcases it with _ | ⟨tok, rest⟩
+  · rfl
+  · cases tok with
+    | prim _ => rfl
+    | fnArg _ _ => rfl
+    | run => rfl
+    | const c => cases rest <;> rfl
+    | name q k =>
+      simp only [groupTargetEq, introductionOfEq, forwardedEq, scopeOfEq]
+      cases groupTarget sc pt default q with
+      | none => rfl
+      | some t =>
+        cases t with
+        | binding r b =>
+          try dsimp only
+          cases scopeOf sc r b with
+          | none => cases b.bindsTo <;> rfl
+          | some src =>
+            cases b.bindsTo with
+            | none => rfl
+            | some x =>
+              obtain ⟨target, _⟩ := x
+              simp only [Option.map_some, nominalParamsEq, List.map_append, List.map_map,
+                List.map_replicate] <;> rfl
+        | iface r _ =>
+          try dsimp only
+          cases takeItems (rest.length + 1) k rest with
+          | none => rfl
+          | some x =>
+            obtain ⟨args, tail⟩ := x
+            cases tail with
+            | cons _ _ => rfl
+            | nil =>
+              try dsimp only
+              cases introductionOf sc r args with
+              | none => rfl
+              | some y =>
+                obtain ⟨gi, g⟩ := y
+                simp only [List.map_append, List.map_map, List.map_replicate]
+                congr 1
+                · apply List.map_congr_left
+                  intro x _
+                  obtain ⟨j, a⟩ := x
+                  rcases a with _ | ⟨_ | _ | _ | _ | _, _ | _⟩ <;> rfl
+                all_goals rfl
 
-/-- A schedule only seeds from the recovered representatives. Field
-closure asks for children of retained representatives, not identical
-lists of full children for all requests that share a key. -/
-structure VisitClosure (rows : RowReader) (e : EntryCase) (vs : ClosureRows) (ds : Visits) : Prop where
-  genuine : ∀ k d, (k, d) ∈ ds → RequestAt e.pr e.l3 e.p e.r vs k d
-  seeds : ∀ (k : Nat) row, vs[k]? = some row → ∀ i, recovered rows e vs k = some i →
-    ∀ d, DirectRequest e.pr e.l3 e.p i d → d.term.erase ∈ erasedKeys ds
-  fields : ∀ k parent, (k, parent) ∈ ds → ∀ d, FieldRequest e.pr e.l3 e.p parent d →
-    d.term.erase ∈ erasedKeys ds
+theorem bindingConstEq (n : Nat) (src : NameScope) (j : Nat) :
+    bindingConst n (inScope es src) j = (bindingConst n src j).map fun x => (inScope es x.1, x.2) := by
+  induction n generalizing src j with
+  | zero => rfl
+  | succ n ih =>
+    simp only [bindingConst, scDecl, constStepsEq]
+    cases src.d.bindsTo with
+    | none => rfl
+    | some y =>
+      obtain ⟨w, args⟩ := y
+      simp only [Option.bind_eq_bind, Option.bind_some, List.getElem?_map]
+      cases (constSteps src none 1 args)[j]? with
+      | none => rfl
+      | some s =>
+        cases s with
+        | direct tok c => rfl
+        | binding t nxt k => exact ih nxt k
+        | other => rfl
 
-def SameFaults (e : EntryCase) : Prop :=
-  let inv := Inventory.ofProgram e.pr e.l3 e.p
-  ∀ i j, e.reaches i → e.reaches j → ∀ d d', e.requests i d → e.requests j d' →
-    d.term.erase = d'.term.erase → nominalFaults inv d = nominalFaults inv d'
+theorem applicationSlotsEq (pt : Point) (parent : Modules.Site) (root head : Nat) (ps : List XParam)
+    (items : List TyW) :
+    applicationSlots (inScope es sc) pt parent root head ps items =
+      (applicationSlots sc pt parent root head ps items).map (slotIn es) := by
+  simp only [applicationSlots, constStepsEq, indexedMap, List.filterMap_map, List.map_filterMap,
+    scDecl, scProgram, countEq]
+  apply congrArg (fun f => (Modules.indexed (constSteps sc pt (head + 1) items)).filterMap f)
+  funext x
+  obtain ⟨j, s⟩ := x
+  cases s with
+  | direct tok c => rfl
+  | binding tok src k =>
+    simp only [Function.comp_apply, stepIn, bindingConstEq]
+    cases bindingConst (declCount sc.p) src k with
+    | none => rfl
+    | some y =>
+      obtain ⟨o, t, c⟩ := y
+      rfl
+  | other => rfl
 
-/-- The two walks have separate completion flags. Only termination needs
-a bound on the set of required nominal instances. -/
-def ScheduleAt (visit : NominalVisits) (rows : RowReader) (e : EntryCase) (fuel : Nat) : Prop :=
-  let vs := Modules.closure e.pr fuel e.typed e.r
-  let schedule := fun n => (e.checks visit).schedule n e.typed vs
-  (FiniteSet (Needed e.pr e.l3 e.p e.r) → ∃ n, ∀ more, n ≤ more → (schedule more).2 = true) ∧
-  ((schedule fuel).2 = true →
-    let run := Modules.runEntry e.pr fuel (e.checks visit) e.typed e.r
-    (∀ more, fuel ≤ more → schedule more = schedule fuel) ∧
-    (erasedKeys (inspectedNominals run)).Nodup ∧
-    VisitClosure rows e vs (inspectedNominals run))
+theorem slotsInEq (pt : Point) (site : Modules.Site) (root head : Nat) (w : TyW) :
+    slotsIn (inScope es sc) pt site root head w = (slotsIn sc pt site root head w).map (slotIn es) := by
+  induction w generalizing head with
+  | nil => rfl
+  | cons tok rest ih =>
+    cases tok with
+    | name q k =>
+      simp only [slotsIn, List.map_append, ih, groupTargetEq, nominalParamsEq, applicationSlotsEq]
+      congr 1
+      split <;> (try split) <;> (try split) <;> rfl
+    | fnArg q k =>
+      simp only [slotsIn, List.map_append, ih, functionParamsEq, applicationSlotsEq]
+      congr 1
+      split <;> (try split) <;> rfl
+    | prim _ => simp only [slotsIn, List.map_append, ih] <;> rfl
+    | const _ => simp only [slotsIn, List.map_append, ih] <;> rfl
+    | run => simp only [slotsIn, List.map_append, ih] <;> rfl
 
-end L3
+theorem constSlotsEq (d : DeclView) :
+    d.constSlots (inScope es sc) = (d.constSlots sc).map (slotIn es) := by
+  simp only [Modules.DeclView.constSlots, List.map_flatMap]
+  apply congrArg (fun f => (Modules.indexed d.constRoots).flatMap f)
+  funext x
+  obtain ⟨root, pt, w, s⟩ := x
+  exact slotsInEq es sc pt s root 0 w
 
-/-- Part 4 returns every ordered argument, including function arguments
-inside nominal applications. -/
-def FullArgumentsRead : Prop :=
-  ∃ read : FullReader, ReadsArguments read
+theorem ctermSymbolicEq (pt : Point) (site : Modules.Site) :
+    ctermSymbolic (inScope es sc) pt site = ctermSymbolic sc pt site := by
+  funext t
+  cases t <;> simp only [ctermSymbolic, lookupEq]
 
-/-- Part 5 builds the three enumerators from that reader. -/
-def EntryRequestsEnumerated : Prop :=
-  ∃ build : FullReader → RequestOps, ∀ read, ReadsArguments read → ∀ e, Enumerates (build read) e
+theorem constNameIntEq (pt : Point) (site : Modules.Site) :
+    constNameInt (inScope es sc) pt site = constNameInt sc pt site := by
+  funext s
+  simp only [constNameInt, lookupEq, constIntEq]
 
-/-- Part 6 follows the recorded parent links using the enumerated calls. -/
-def EntryRowsRecovered : Prop :=
-  ∃ liftRows : RequestOps → RowReader, ∀ ops, (∀ e, Enumerates ops e) →
-    ∀ e vs, CompleteRows e vs → Recovers (liftRows ops) e vs
+theorem const4FaultEq (pt : Point) (site : Modules.Site) (ty : Option Ty) (c : ConstW) (a : CArg) :
+    const4Fault (inScope es sc) pt site ty c a = const4Fault sc pt site ty c a := by
+  simp only [const4Fault, constNameIntEq]
 
-/-- Part 7 supplies the missing direction of coverage and the equality of
-template faults, before the requesting call is attached. -/
-def ErasedRequestsCovered : Prop :=
-  ∀ e, SameFaults e ∧
-    ∀ rows vs, CompleteRows e vs → Recovers rows e vs →
-      ∀ ds, VisitClosure rows e vs ds →
-        ∀ a, Needed e.pr e.l3 e.p e.r a → a.erase ∈ erasedKeys ds
+theorem localQuestionsEq (ρ : List CArg) :
+    L3.localConstQuestions (inScope es sc) ρ = L3.localConstQuestions sc ρ := by
+  simp only [L3.localConstQuestions, scDecl, constSlotsEq, List.filterMap_map]
+  apply congrArg (fun f => (sc.d.constSlots sc).filterMap f)
+  funext slot
+  simp only [Function.comp_apply, slotIn, ctermSymbolicEq, constEq, const4FaultEq]
 
-/-- Part 8 fixes one schedule for the supplied operations. Its conclusions
-concern the rows actually inspected, even for entries with errors. -/
-def EntryVisitsScheduled : Prop :=
-  ∃ schedule : RequestOps → RowReader → NominalVisits, ∀ ops rows,
-    (∀ e, Enumerates ops e) → (∀ e vs, CompleteRows e vs → Recovers rows e vs) →
-    ∀ e : EntryCase, ∀ fuel, Modules.closureEnds e.pr fuel e.typed e.r = true →
-      CompleteRows e (Modules.closure e.pr fuel e.typed e.r) → ScheduleAt (schedule ops rows) rows e fuel
+theorem constQuestionsEq (ρ : List CArg) :
+    L3.constQuestions (inScope es sc) ρ = L3.constQuestions sc ρ := by
+  simp only [L3.constQuestions, scDecl, localQuestionsEq, groupScopeEq]
+  apply congrArg (fun f => L3.localConstQuestions sc ρ ++ sc.d.header.generics.flatMap f)
+  funext g
+  cases groupScope sc g with
+  | none => rfl
+  | some a =>
+    obtain ⟨r, isc⟩ := a
+    simp only [Option.map_some, localQuestionsEq]
 
-/-- Part 9 reads the reports of the very run whose coverage was proved. -/
-def EntryReportsExact : Prop :=
-  ∀ (visit : NominalVisits) (e : EntryCase) (fuel : Nat),
-    let checks := e.checks visit
-    let vs := Modules.closure e.pr fuel e.typed e.r
-    let run := Modules.runEntry e.pr fuel checks e.typed e.r
-    Modules.closureEnds e.pr fuel e.typed e.r = true → CompleteRows e vs →
-    (checks.schedule fuel e.typed vs).2 = true → FunctionsChecked e →
-    CheckedNominals e.pr e.l3 e.p e.r run → SameFaults e →
-    CheckedReports e.pr e.l3 e.p run ∧
-    ∀ enc, EncodingFaithful enc → ViewOf enc e.pr e.l3 e.p →
-      (run.reports = [] ↔ EntrySuccess enc e.pr e.l3 e.p e.r)
+theorem placesAt (inv : Inventory) :
+    fnPlaces (typeDecl (inScope es sc) inv).2 = fnPlaces (typeDecl sc inv).2 := by
+  show fnPlaces (typeDeclState (inScope es sc) inv).2 = fnPlaces (typeDeclState sc inv).2
+  rw [typeDeclEq]
+  exact placesEq es _
 
-namespace L3
+/-- The instance check of a function reads its definition, its scope and
+the inventory, none of which the entry list changes. -/
+theorem instanceCheckEq (p : Program) (pr : Params) (l3 : L3Params)
+    (hi : Inventory.ofProgram pr l3 (withEntries p es) = Inventory.ofProgram pr l3 p) (i : Inst) :
+    chapter6InstanceCheck pr l3 (withEntries p es) i = chapter6InstanceCheck pr l3 p i := by
+  simp only [chapter6InstanceCheck, definitionOfEq, ofEq, hi, constQuestionsEq, placesAt]
 
-private theorem checkedNominals_of_parts (consts : EntryConstChecks)
-    (erased : ErasedRequestsCovered) (rows : RowReader) (e : EntryCase)
-    (run : Modules.EntryRun NominalDemand) (complete : CompleteRows e run.functions)
-    (lifted : Recovers rows e run.functions)
-    (unique : (erasedKeys (inspectedNominals run)).Nodup)
-    (closed : VisitClosure rows e run.functions (inspectedNominals run)) :
-    CheckedNominals e.pr e.l3 e.p e.r run := by
-  refine ⟨unique, ?_, ?_⟩
-  · intro key
-    constructor
-    · intro mem
-      obtain ⟨a, ha, eq⟩ := List.mem_map.mp mem
-      obtain ⟨⟨k, d⟩, hd, rfl⟩ := List.mem_map.mp ha
-      obtain ⟨i, _, reach, request⟩ := closed.genuine k d hd e.enc e.faithful e.view
-      exact ⟨d.term, ⟨i, d, reach, request, rfl⟩, eq.symm⟩
-    · rintro ⟨a, needed, rfl⟩
-      exact (erased e).2 rows run.functions complete lifted _ closed a needed
-  · intro k d mem
-    have genuine := closed.genuine k d mem
-    obtain ⟨i, _, reach, request⟩ := genuine e.enc e.faithful e.view
-    have full := (e.view e.r e.entry i reach).2.2.2.1 d request
-    exact ⟨genuine, full, (consts e i reach).2 d request⟩
+/-! ## Nominal requests -/
 
-/-- Assemble a single entry without choosing a new encoder or schedule. -/
-theorem visitsAt_of_parts (consts : EntryConstChecks) (functions : EntryFunctionChecks)
-    (erased : ErasedRequestsCovered) (reports : EntryReportsExact)
-    (visit : NominalVisits) (rows : RowReader) (e : EntryCase)
-    (recover : ∀ vs, CompleteRows e vs → Recovers rows e vs)
-    (schedule : ∀ fuel, Modules.closureEnds e.pr fuel e.typed e.r = true →
-      CompleteRows e (Modules.closure e.pr fuel e.typed e.r) → ScheduleAt visit rows e fuel) :
-    VisitsAt visit e.pr e.l3 e.p e.r := by
-  dsimp only [VisitsAt]
-  have checked := functionsChecked_of_parts consts functions e
-  refine ⟨checked, ?_⟩
-  intro fuel ended order keys
-  let vs := Modules.closure e.pr fuel e.typed e.r
-  have complete : CompleteRows e vs := ⟨order, keys⟩
-  obtain ⟨bound, finished⟩ := schedule fuel ended complete
-  refine ⟨bound, ?_⟩
-  intro done
-  obtain ⟨stable, unique, closed⟩ := finished done
-  let run := Modules.runEntry e.pr fuel (e.checks visit) e.typed e.r
-  have nominals := checkedNominals_of_parts consts erased rows e run complete
-    (recover vs complete) unique closed
-  exact ⟨stable, nominals, reports visit e fuel ended complete done checked nominals (erased e).1⟩
+/-- A request as the schedule of `entryChecks` hands it to an inspection:
+its scope is read in the program `src`. -/
+def setScope (src : Program) (d : L3.NominalDemand) : L3.NominalDemand :=
+  d.inProgram src
 
-end L3
+/-- A request whose scope is read in the program with the new entries. -/
+def shift (d : L3.NominalDemand) : L3.NominalDemand :=
+  { d with scope := inScope es d.scope }
 
-/-- Choose the executable operations once. The view producer is applied
-only after the original program has supplied its typing evidence. -/
-theorem entryChecksExact_of_parts (views : ViewSources)
-    (consts : EntryConstChecks) (functions : EntryFunctionChecks)
-    (expansion : FullArgumentsRead) (enumeration : EntryRequestsEnumerated)
-    (recovery : EntryRowsRecovered) (erased : ErasedRequestsCovered)
-    (scheduling : EntryVisitsScheduled) (reports : EntryReportsExact) : EntryChecksExact := by
-  obtain ⟨read, reads⟩ := expansion
-  obtain ⟨build, enumerates⟩ := enumeration
-  obtain ⟨liftRows, recovers⟩ := recovery
-  obtain ⟨schedule, schedules⟩ := scheduling
-  let ops := build read
-  let rows := liftRows ops
-  have sources := enumerates read reads
-  have lifted := recovers ops sources
-  have visits := schedules ops rows sources lifted
-  refine ⟨schedule ops rows, ?_⟩
-  intro pr l3 sel p u passed r entry
-  obtain ⟨enc, faithful, view⟩ := views
-  let e : EntryCase := ⟨pr, l3, p, r, ⟨sel, u, passed⟩, entry, enc, faithful, view pr l3 sel p u passed⟩
-  exact visitsAt_of_parts consts functions erased reports _ rows e (lifted e) (visits e)
+theorem setScopeShift (p : Program) (d : L3.NominalDemand) :
+    setScope (withEntries p es) d = shift es (setScope p d) := rfl
+
+theorem nominalFaultsEq (inv : Inventory) (d : L3.NominalDemand) :
+    L3.nominalFaults inv (shift es d) = L3.nominalFaults inv d := by
+  simp only [L3.nominalFaults, shift, scDecl, tyOrUnitEq, constQuestionsEq]
+
+theorem nominalQuestionsEq (p : Program) (inv : Inventory) (fn : DeclRef) (d : L3.NominalDemand) :
+    L3.nominalQuestions inv fn (setScope (withEntries p es) d) =
+      L3.nominalQuestions inv fn (setScope p d) := by
+  rw [setScopeShift]
+  simp only [L3.nominalQuestions, nominalFaultsEq] <;> rfl
+
+end Slots
+
+/-! ## Runs -/
+
+theorem arrayMapGet {α β : Type} (g : α → β) (V : Array α) (k : Nat) :
+    (V.map g)[k]? = V[k]?.map g := by
+  first
+  | (simp; done)
+  | rw [← Array.getElem?_toList, Array.toList_map, List.getElem?_map, Array.getElem?_toList]
+
+/-- Two runs over the same closure and the same schedule, each handing the
+visits to its inspections in its own form, give the same trace when the
+inspections agree and the forms keep each request's term and site. -/
+theorem traceEq (C C' : Modules.InstanceChecks L3.NominalDemand) (P P' : Program)
+    (vs : List (Inst × Option Nat)) (V : Array (List L3.NominalDemand))
+    (f f' : L3.NominalDemand → L3.NominalDemand)
+    (hn : ∀ k i, C.inspect P vs k i none = C'.inspect P' vs k i none)
+    (hs : ∀ k i d, C.inspect P vs k i (some (f d)) = C'.inspect P' vs k i (some (f' d)))
+    (hd : ∀ d, (f d).term = (f' d).term ∧ (f d).request = (f' d).request) :
+    L3.inspectionTrace (Modules.inspectVisits C P vs (V.map (List.map f))) =
+      L3.inspectionTrace (Modules.inspectVisits C' P' vs (V.map (List.map f'))) := by
+  simp only [L3.inspectionTrace, Modules.inspectVisits, List.map_map]
+  apply List.map_congr_left
+  intro x _
+  obtain ⟨k, i, parent⟩ := x
+  simp only [Function.comp_apply, arrayMapGet, hn]
+  cases V[k]? with
+  | none => rfl
+  | some l =>
+    simp only [Option.map_some, Option.getD_some, List.map_map]
+    congr 1
+    apply List.map_congr_left
+    intro d _
+    simp only [Function.comp_apply, hs, (hd d).1, (hd d).2]
+
+/-- The reports a trace lists, in order. -/
+def traceReports {α β : Type} (t : List (List Rejection × List (α × β × List Rejection))) :
+    List Rejection :=
+  t.flatMap fun row => row.1 ++ row.2.flatMap fun x => x.2.2
+
+theorem reportsOfTrace (run : Modules.EntryRun L3.NominalDemand) :
+    run.reports = traceReports (L3.inspectionTrace run) := by
+  obtain ⟨fs, rows⟩ := run
+  simp only [Modules.EntryRun.reports, traceReports, L3.inspectionTrace]
+  induction rows with
+  | nil => rfl
+  | cons row rows ih =>
+    obtain ⟨fn, visits⟩ := row
+    simp only [List.flatMap_cons, List.map_cons, ih]
+    congr 2
+    induction visits with
+    | nil => rfl
+    | cons x xs ih2 =>
+      obtain ⟨d, rs⟩ := x
+      simp only [List.flatMap_cons, List.map_cons, ih2]
+
+theorem runIs {α : Type} (pr : Params) (fuel : Nat) (C : Modules.InstanceChecks α) (P : Program)
+    (fn : DeclRef) :
+    Modules.runEntry pr fuel C P fn =
+      Modules.inspectVisits C P (Modules.closure pr fuel P fn)
+        (C.schedule fuel P (Modules.closure pr fuel P fn)).1 := rfl
+
+theorem endsIs {α : Type} (pr : Params) (fuel : Nat) (C : Modules.InstanceChecks α) (P : Program)
+    (e : EntryDecl) :
+    Modules.scheduleEnds pr fuel C P e =
+      (C.schedule fuel P (Modules.closure pr fuel P (Modules.entryFunction P.ownRoot e))).2 := rfl
+
+theorem scheduleIs (visit : L3.NominalVisits) (pr : Params) (l3 : L3Params) (src : Program)
+    (fuel : Nat) (P : Program) (vs : List (Inst × Option Nat)) :
+    (L3.entryChecks visit pr l3 src).schedule fuel P vs =
+      ((visit pr l3 fuel (withEntries src []) vs).1.map (List.map (setScope src)),
+        (visit pr l3 fuel (withEntries src []) vs).2) := rfl
+
+end EntryChange
+
+open EntryChange in
+theorem allEntryChecksIndependent : AllEntryChecksIndependent := by
+  intro visit pr fuel l3 p es e
+  dsimp only
+  intro hp hq
+  have views := typedViewsEntryFree pr l3 p es hp hq
+  try dsimp only at views
+  obtain ⟨hi, ht, hu⟩ := views
+  rw [ht] at hu
+  have hT : Inventory.ofProgram pr l3 (Modules.withEntries (p.typed pr l3) es) =
+      Inventory.ofProgram pr l3 (p.typed pr l3) :=
+    programInventoryEq _ es pr l3 (by simp only [Modules.Program.unitModules, ← hu])
+  rw [ht, runIs, runIs, endsIs, endsIs, ownRootEq, closureEq, scheduleIs, scheduleIs, twice]
+  generalize Modules.closure pr fuel (p.typed pr l3)
+    (Modules.entryFunction (p.typed pr l3).ownRoot e) = vs
+  generalize visit pr l3 fuel (Modules.withEntries p []) vs = V
+  have hn : ∀ k i, (L3.entryChecks visit pr l3 p).inspect (p.typed pr l3) vs k i none =
+      (L3.entryChecks visit pr l3 (Modules.withEntries p es)).inspect
+        (Modules.withEntries (p.typed pr l3) es) vs k i none := by
+    intro k i
+    simp only [L3.entryChecks, instanceCheckEq es _ pr l3 hT, requestingCallEq]
+  have hs : ∀ k i d, (L3.entryChecks visit pr l3 p).inspect (p.typed pr l3) vs k i
+      (some (setScope p d)) =
+      (L3.entryChecks visit pr l3 (Modules.withEntries p es)).inspect
+        (Modules.withEntries (p.typed pr l3) es) vs k i
+        (some (setScope (Modules.withEntries p es) d)) := by
+    intro k i d
+    simp only [L3.entryChecks, requestingCallEq, ← hi, nominalQuestionsEq]
+  have trace := traceEq _ _ _ _ vs V.1 (setScope p) (setScope (Modules.withEntries p es)) hn hs
+    (fun _ => ⟨rfl, rfl⟩)
+  refine ⟨rfl, trace, ?_, rfl⟩
+  rw [reportsOfTrace, reportsOfTrace]
+  exact congrArg traceReports trace
 
 end Kernel
