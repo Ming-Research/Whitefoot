@@ -8,13 +8,13 @@ import Whitefoot.Places
 The construct table's rows (`Rows.lean`) run a source's statements one after
 another. This file reads, from a source's derivation tree, the view of each
 call statement that the judgment of [PAR-1] reads (`Member`, in
-`Permission.lean`), finds the runs of adjacent call statements of one block
-that the judgment permits to overlap (`sitesOf`), and gives a code that runs
-each such run as one overlap site of the machine (`SiteCode`), every other
-point by the construct table's row there. The implementation's choice at the
-site, whether it takes the permission, stays an input of the machine
-(`Env.overlap`); the code without sites is the same source executed in
-order, statement by statement.
+`Permission.lean`). It derives sites from permitted runs of adjacent calls
+in one block whose normal successors lead directly from one member to the
+next (`sitesOf`). A join required between calls runs in the starting strand
+[WAIT-3]. The resulting code (`SiteCode`) runs each such run as one overlap
+site and uses the construct table's row at other points. Whether the
+implementation takes a site's permission is a machine input (`Env.overlap`).
+The code without sites runs the same source statement by statement.
 
 A member's accesses are read from its whole statement, by the construct
 table [GRAM-13]: for each node, the own accesses of the one row its form
