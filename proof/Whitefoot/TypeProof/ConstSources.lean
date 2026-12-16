@@ -301,6 +301,10 @@ private theorem const_facts {sc : NameScope} {pt : Point} {s : Site} {c : Module
         simp only [CArg.closed, Bool.and_eq_true] at closed
         simp [fixedL closed.1, fixedR closed.2]
 
+theorem elabConst_at_site {sc : NameScope} {pt : Point} {s : Site} {c : Modules.ConstW} {a : CArg}
+    (h : elabConst sc pt s c = .ok a) (t : Site) : elabConst sc pt t c = .ok a :=
+  (const_facts h).1 t
+
 -- Condition 3 reports just the first mismatch, in operand order.
 private theorem first_mapped {α β γ : Type} {xs : List α} {f : α → Option β}
     (report : β → γ) {answer : Option β} (hm : xs.findSome? f = answer)
@@ -485,7 +489,7 @@ section Applications
 variable {sc : NameScope} {pt : Point} {s : Site} {root head : Nat}
   {dom : Modules.Domain} {q : Modules.Path} {items : List TyW}
 
-private theorem taken_count {fuel n : Nat} {ts tail : TyW}
+theorem taken_count {fuel n : Nat} {ts tail : TyW}
     (h : takeItems fuel n ts = some (items, tail)) : items.length = n := by
   induction n generalizing fuel ts items tail with
   | zero =>
@@ -805,7 +809,7 @@ variable {sc : NameScope} {pt : Point} {s : Site} {items : List TyW}
 -- A binding's expansion uses its argument span. SuppliesConst.binding
 -- follows the same list at the declaration span, including earlier
 -- siblings read by SuppliesConst.later.
-private theorem read_at {ty : Ty} (ok : elabTy sc pt s it = .ok ty) (t : Site) :
+theorem elabTy_at_site {ty : Ty} (ok : elabTy sc pt s it = .ok ty) (t : Site) :
     elabTy sc pt t it = .ok ty := by
   have byRole : LookupByRoleOnly := by
     intro scope u v path dom admits point
@@ -820,15 +824,15 @@ private theorem expansion_at (e : Expands sc pt s items xs) (t : Site) :
   induction e with
   | nil => exact .nil _ _ _
   | append _ _ _ _ _ _ _ _ _ ih more => exact .append _ _ _ _ _ _ _ ih more
-  | const _ _ _ _ _ ok => exact .const _ _ _ _ _ ((const_facts ok).1 t)
+  | const _ _ _ _ _ ok => exact .const _ _ _ _ _ (elabConst_at_site ok t)
   | atom sc pt s w ty a plain read ne part =>
-    refine .atom _ _ _ _ _ _ ?_ (read_at read t) ne part
+    refine .atom _ _ _ _ _ _ ?_ (elabTy_at_site read t) ne part
     intro q k ts head
     rw [group_site, ← group_site sc pt s]
     exact plain q k ts head
   | nominal sc pt s q n rest _ _ _ _ _ plain take read _ ih =>
     rw [group_site] at plain
-    exact .nominal _ _ _ _ _ _ _ _ _ _ _ ((group_site _ _ _ _).trans plain) take (read_at read t) ih
+    exact .nominal _ _ _ _ _ _ _ _ _ _ _ ((group_site _ _ _ _).trans plain) take (elabTy_at_site read t) ih
   | formal _ _ _ _ _ found => exact .formal _ _ _ _ _ found
   | function _ _ _ _ _ _ _ _ _ missing found take _ ih =>
     exact .function _ _ _ _ _ _ _ _ _ missing found take ih

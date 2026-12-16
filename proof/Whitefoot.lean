@@ -399,6 +399,7 @@ import Whitefoot.TypeProof.ClosureWalk
 import Whitefoot.TypeProof.InstanceChecks
 import Whitefoot.TypeProof.FullArguments
 import Whitefoot.TypeProof.BindingTable
+import Whitefoot.TypeProof.ApplicationItems
 import Whitefoot.TypeProof.EntryRows
 import Whitefoot.TypeProof.ErasedRequests
 import Whitefoot.TypeProof.Subscripts
@@ -426,6 +427,7 @@ import Whitefoot.TypeProof.ModuleFields
 import Whitefoot.TypeProof.Finite
 import Whitefoot.TypeProof.Subst
 import Whitefoot.TypeProof.Arguments
+import Whitefoot.TypeProof.ArgumentEncoding
 import Whitefoot.TypeProof.PartTypes
 import Whitefoot.TypeProof.InstanceFiniteness
 import Whitefoot.TypeProof.PartsWalk
