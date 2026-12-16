@@ -677,9 +677,7 @@ private theorem emitted_ends {m₁ : Machine P} {s : StrandId} {es : List EvKind
     {os : List ObjId} {ps : List Pending} (h : Ends (m₁.emit s es) m' os ps) :
     Ends m₁ m' os ps := by
   unfold Machine.emit at h
-  split at h
-  · exact ⟨h.balance, h.kinds, h.store, h.walks, h.strands, h.ended, h.source, h.insert⟩
-  · exact h
+  split at h <;> exact ⟨h.balance, h.kinds, h.store, h.walks, h.strands, h.ended, h.source, h.insert⟩
 
 private def walked (w : Owned → List ObjId) : Held → List ObjId
   | .owned x => w x
@@ -1520,8 +1518,8 @@ private theorem return_write {st : Strand P} {f : Frame P} {fs : List (Frame P)}
     Account m' ∧ m'.strands = [st] ∧ Covered m'.store fs := by
   let t := m.emit s (activationEnd m f.act)
   have ht : t.store = m.store := by simp [t, Machine.emit, h.record]
-  have hd : (t.dropActivation f.act).store = m.store.dropActivation f.act :=
-    congrArg (·.dropActivation f.act) ht
+  have hd : ((m.emit s (activationEnd m f.act)).dropActivation f.act).store =
+      m.store.dropActivation f.act := congrArg (·.dropActivation f.act) ht
   have hdrop := drop_carried (h.emit s (activationEnd m f.act)) f.act (by rw [ht]; exact hn)
   have hcov := covered_drop hc
   have hempty : ∀ a x, p.root = .binding a x → a ∈ (m.store.dropActivation f.act).acts →
@@ -1531,7 +1529,7 @@ private theorem return_write {st : Strand P} {f : Frame P} {fs : List (Frame P)}
     have hk : keep f.act p.root = true := by rw [hx]; exact hn'
     rw [drop_get _ _ _ hk] at hy
     exact he a x hx (hcov a ha) y hy
-  have hr := write_result hdrop (by simpa only [hd] using hempty) hw
+  have hr := write_result hdrop (by rw [hd]; exact hempty) hw
   refine ⟨hr.account, ?_, ?_⟩
   · exact hr.strands.trans ((Machine.emit_strands _ _ _).trans hs)
   · intro a ha

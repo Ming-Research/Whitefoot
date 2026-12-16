@@ -312,7 +312,7 @@ private theorem Safe.emit (h : Safe m fs ps extra) (ks : List EvKind) :
     rcases he with he | ⟨k, _, rfl⟩
     · exact h.solo e he
     · rfl
-  · exact h
+  · exact ⟨h.running, h.one, h.solo, h.origins, h.jobs, h.table, h.older, h.roots, h.below⟩
 
 private theorem Safe.replace {o : ObjId} {ob : Obj} (h : Safe m fs ps extra)
     (_ho : m.obj? o = some ob) (v : Obj) (hv : SoundObj v) (hs : Unreceived more)

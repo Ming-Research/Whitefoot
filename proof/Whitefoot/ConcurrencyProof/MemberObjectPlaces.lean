@@ -810,11 +810,11 @@ private theorem created (ok : Valid o r m) (origin : m.originOf s = x)
   refine Action.post ?_ (write.setBoth x c)
   have orig : b.originOf s = x := origin
   have recd : b.record = true := ok.records
-  have shape : u = {b with trace := b.trace ++ #[⟨s, .create i, x, false⟩, ⟨s, .access w, x, false⟩]} := by
-    simp [u, Machine.emit, recd, orig]
-  rw [shape]
   let es : List Event := [⟨s, .create i, x, false⟩, ⟨s, .access w, x, false⟩]
-  let a := ({b with trace := b.trace ++ es.toArray} : Machine P).setCounts x c
+  have shape : u = { b.noteBindings [.create i, .access w] with trace := b.trace ++ es.toArray } := by
+    simp [u, Machine.emit, Machine.noteBindings, recd, orig, es]
+  rw [shape]
+  let a := ({ b.noteBindings [.create i, .access w] with trace := b.trace ++ es.toArray }).setCounts x c
   change Action o r x m a
   have trace : a.trace.toList = m.trace.toList ++ es := by
     simp [a, Machine.setCounts, b, addObject]
@@ -1220,8 +1220,10 @@ private theorem rowState (ok : Valid o r m) (s : StrandId) (store : Store) (evs 
       u.trace.toList = m.trace.toList ++ events s (m.originOf s) evs := by
   let b := ({m with store} : Machine P).emit s (evs.map RowEvent.toEvKind)
   have shape : b = {m with
-      store, trace := m.trace ++ (events s (m.originOf s) evs).toArray} := by
-    simp [b, Machine.emit, ok.records, events, Function.comp_def, Machine.originOf, Machine.strand?]
+      store, trace := m.trace ++ (events s (m.originOf s) evs).toArray
+      endedBindings := (m.noteBindings (evs.map RowEvent.toEvKind)).endedBindings } := by
+    simp [b, Machine.emit, Machine.noteBindings, ok.records, events, Function.comp_def,
+      Machine.originOf, Machine.strand?]
   have valid : Valid o r b := by
     rw [shape]
     refine ⟨ok.target, ok.records, ok.bound, ?_, ok.threads⟩

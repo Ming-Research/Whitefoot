@@ -160,6 +160,12 @@ def Machine.dropActivations (m : Machine P) (acts : List ActId) : Machine P :=
 def Machine.dropActivation (m : Machine P) (act : ActId) : Machine P :=
   m.dropActivations [act]
 
+theorem Machine.dropActivation_store (m : Machine P) (act : ActId) :
+    (m.dropActivation act).store = m.store.dropActivation act := rfl
+
+theorem Machine.dropActivation_strands (m : Machine P) (act : ActId) :
+    (m.dropActivation act).strands = m.strands := rfl
+
 /-- The values of an activation's bindings that the program holds: every
 binding but the copies `copies`, those of the cells an overlapped member
 accumulates. A copy records the member's contributions for the join, for a
