@@ -925,7 +925,7 @@ private theorem returned {env : Env} {t : Strand P} {f : Frame P} {fs : List (Fr
       | (rename_i write; obtain q := Quiet.write target write; cases move
          refine q.set _ ⟨rest, ?_⟩
          intro p hp
-         simp only [List.mem_cons, List.mem_singleton] at hp
+         simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
          rcases hp with rfl | rfl
          · exact fun eq => (target.binding f.act "%spawn-result" eq).elim
          · trivial)

@@ -296,7 +296,7 @@ theorem Executing.discardResult {results : List Owned} {walk : Owned → List Ob
     ok.empty, ⟨by simp, by simp⟩, ?_, by simp, ?_, by simp [running], by simp [running], by simp [running]⟩
   · exact fun _ _ => ⟨[.release (discardedResultPlace f.act) walk], f.act, rfl⟩
   · intro p hp
-    simp only [List.mem_cons, List.mem_singleton] at hp
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
     rcases hp with rfl | rfl
     · exact discardedResultLocal st.id f.act origin
     · exact ⟨origin, by simp⟩

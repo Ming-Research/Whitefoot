@@ -224,7 +224,7 @@ theorem ChildOf.set {xs : List (Strand P)} {st st' : Strand P} {g : Frame P} {i 
   · obtain rfl := strandAt_eq r.found hy (he.trans r.id)
     refine ⟨st', strandAt_setL_self hy he, fun name hn => ?_⟩
     obtain ⟨fn, k, b, t, h1, h2, h3, h4⟩ := hk name (by rw [← r.res]; exact hn)
-    exact ⟨fn, k, b, t, h1, h2, h3, r.fit _ t hn h4⟩
+    exact ⟨fn, k, b, t, h1, h2, h3, r.fit _ t (r.res.symm.trans hn) h4⟩
   · exact ⟨y, strandAt_setL_other hy he, hk⟩
 
 theorem Joining.set {xs : List (Strand P)} {st st' : Strand P} {g : Frame P} {ids : List StrandId}
@@ -543,7 +543,7 @@ theorem controlMatches_stays {cx : Ctx Ty} {fn : Nat} {val : Valuation} {st0 : A
             exact ⟨k, by simp [hn, h3.1]⟩
         all_goals simp [hl] at h2
     all_goals simp at h
-  case start entry args dest n =>
+  case start entry args dest n _ =>
     show ∃ k, nodeOf n = some (fn, k)
     simp only [Bool.and_eq_true] at h
     obtain ⟨_, h2⟩ := h
@@ -1120,14 +1120,20 @@ theorem step_shape {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
       · cases hss
         unfold StrandsShape
         simp only [setStrand_strands, Machine.emit_strands]
-        by_cases done : st.frames.isEmpty && rest.isEmpty = true
+        by_cases done : (st.frames.isEmpty && rest.isEmpty) = true
         · have empty := List.isEmpty_iff.mp (Bool.and_eq_true_iff.mp done).1
           have mode : st.mode = .run := by simpa [empty] using hshape.mode
           refine hsh'.finish hst hmem rfl rfl rfl rfl rfl empty mode ?_
           intro _ _ _ fit
-          exact ⟨by simp [done], fit.2⟩
-        · exact hsh'.step hst hmem rfl rfl rfl rfl rfl (by simp [done, hcomp])
-            hcomp rfl rfl hshape.frames hshape.mode kids
+          refine ⟨?_, fit.2⟩
+          change (st.completed || (st.frames.isEmpty && rest.isEmpty)) = false → _
+          rw [done, Bool.or_true]
+          simp
+        · have incomplete : (st.completed || (st.frames.isEmpty && rest.isEmpty)) = false := by
+            rw [hcomp, Bool.false_or]
+            exact Bool.eq_false_iff.mpr done
+          exact hsh'.step hst hmem rfl rfl rfl rfl rfl incomplete hcomp rfl rfl
+            hshape.frames hshape.mode kids
   | nil =>
     rcases hshape.mode with hmode | ⟨g, rest, ids, next, hfr, hmode, hjoin⟩ |
         ⟨g, rest, o, hd, seen, next, hfr, hmode, hh0, hwait⟩
