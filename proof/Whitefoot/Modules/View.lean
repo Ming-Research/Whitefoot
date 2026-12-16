@@ -798,9 +798,6 @@ structure Params where
   /-- The parts a value of a type holds as itself, a field, a payload field
   or an element, private fields included: TYPE-12's Parts cell (part L3). -/
   partStep : TyRef → List TyRef
-  /-- A bound on the walks over types and instances; a statement takes as a
-  premise that a walk ended within it. -/
-  fuel : Nat
 
 /-! ## Rejections -/
 
