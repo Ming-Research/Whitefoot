@@ -406,5 +406,58 @@ done
 if [ "$failed" -ne 0 ]; then
     failed_stages=$(awk '$2 != 0 { printf "%s%s (exit %s)", sep, $1, $2; sep = ", " }' "$logs/stages")
     [ -z "$failed_stages" ] || echo "proof check failed in: $failed_stages"
+    # Temporary for W1236, reverted below: each distinct Lean error of the
+    # stages in one part of the fixtures, last, where the engine shows it.
+    perl -e '
+use strict; use warnings;
+my ($dir, $part) = @ARGV;
+my $cap = 600;
+open my $st, "<", "$dir/stages" or die "no stages\n";
+my @labels = map { (split " ")[0] } grep { /\S/ } <$st>;
+close $st;
+my (%seen, @all);
+for my $label (@labels) {
+    open my $f, "<:encoding(UTF-8)", "$dir/$label.log" or next;
+    my $cur;
+    while (my $l = <$f>) {
+        $l =~ s/\e\[[0-9;]*[A-Za-z]//g;
+        $l =~ s/[\r\n]+$//;
+        if ($l =~ m{^error: (?:\./)*(\S+?\.lean):(\d+):(\d+): (.*)$} || $l =~ m{^(?:\./)*(\S+?\.lean):(\d+):(\d+): error: (.*)$}) {
+            my $key = "$1:$2:$3";
+            $cur = $seen{$key}++ ? undef : { file => $1, row => $2, where => $key, text => [$4] };
+            push @all, $cur if $cur;
+        } elsif ($cur && $l !~ /^(?:error|warning|info|trace|proof-check): / && $l !~ /^== /
+                 && $l !~ /^\s*[\x{2714}\x{2716}\x{26A0}]/ && @{ $cur->{text} } < 5) {
+            push @{ $cur->{text} }, $l;
+        } else {
+            undef $cur;
+        }
+    }
+    close $f;
+}
+my $inpart = sub {
+    my ($e) = @_;
+    my $ot = $e->{file} =~ m{OwnershipTargets\.lean$};
+    my $r = $e->{row};
+    return $part eq "ALL" ? 1
+         : $part eq "A" ? (!$ot || $r < 800)
+         : $part eq "B" ? ($ot && $r >= 800 && $r < 900)
+         : $part eq "C" ? ($ot && $r >= 900 && $r < 980)
+         : ($ot && $r >= 980);
+};
+my @mine = grep { $inpart->($_) } @all;
+binmode STDOUT, ":encoding(UTF-8)";
+for my $e (@mine) {
+    my @t = @{ $e->{text} };
+    pop @t while @t > 1 && $t[-1] =~ /^\s*$/;
+    my $text = join " | ", @t;
+    if (length $text > $cap) {
+        my $h = int(($cap - 5) / 2);
+        $text = substr($text, 0, $h) . " ... " . substr($text, -$h);
+    }
+    print "$e->{where}: $text\n";
+}
+printf "lean errors: %d distinct in all stages, %d of them in part %s, listed above\n", scalar @all, scalar @mine, $part;
+' "$logs" ALL
     exit 1
 fi

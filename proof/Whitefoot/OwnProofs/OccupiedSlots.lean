@@ -356,47 +356,6 @@ private theorem all_step {u : Ty}
       have hfe : filledEnd tc t len cap = cap := by simp [filledEnd, seg]
       exact range_elements law hf.1 he hd (fun _ h => by rw [hfe]; exact (mem_offsets.mp h).2) _
 
--- The selected run is present. Its fit supplies the full shape required
--- by the cell law, including when the extent has no elements.
-private theorem segment_step [DecidableEq Ty] {u : Ty} {i : Sym}
-    (law : LawfulCells tc) (he : tc.elem t = some e)
-    (tag : ∀ q, sel = .one q → t = u) (seg : tc.segmented t = true)
-    (hf : Selected tc st t p.steps.getLast? sel)
-    (hs : selStep tc val st sel (.segment u i) = some out) :
-    Selected tc st t (some (.segment u i)) out := by
-  cases sel with
-  | elems => cases hs
-  | one q =>
-    have eq := tag q rfl
-    subst u
-    simp only [selStep] at hs
-    split at hs
-    · rename_i v len head cap hg hd
-      cases hx : tc.segmentExtent t v (val i) with
-      | none => simp [hx] at hs
-      | some ab =>
-        obtain ⟨a, b⟩ := ab
-        simp only [hx, Option.map_some, Option.some.injEq] at hs
-        subst out
-        have hw : windowShaped tc t v = true := by
-          obtain ⟨n, fit⟩ := hf.1 v hg
-          cases n with
-          | zero => cases fit
-          | succ n =>
-            cases v with
-            | agg heap tag ps =>
-              simp only [fitsF, show ([] : List Path).contains [] = false from rfl,
-                Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, he, pathsUnder, List.filterMap_nil] at fit
-              simpa [windowShaped, pathsUnder] using fit.2.1
-            | _ =>
-              have hl := (ov_desc_words hd).1
-              unfold wordAt at hl
-              rw [ov_get_below hg] at hl
-              simp [Owned.at?] at hl
-        apply range_elements law hf.1 he hd
-        simpa [filledEnd, seg] using ov_segment_lt law hg seg hw hd hx
-    · contradiction
-
 private theorem field_step {i : Nat} (ht : fieldStepTyped tc t (.field i) = true)
     (hf : Selected tc st t p.steps.getLast? sel)
     (hs : selStep tc val st sel (.field i) = some out) :
@@ -449,8 +408,9 @@ private theorem take_step {s : StepR Ty} (hs : p.steps[n]? = some s) :
 
 variable [DecidableEq Ty]
 
-/-- All steps after the root or initial dereference. A measure can only
-be terminal, whereas this path ends in an index. -/
+/-- All steps after the root or initial dereference. The individual
+segment selector is excluded by the bound, and a measure can only be
+terminal, whereas this path ends in an index. -/
 private theorem advance {s : StepR Ty} {u : Ty} {i : Sym}
     (law : LawfulCells tc) (sound : ∀ x, pr x = true → x.holds tc val st act = true)
     (last : p.steps.getLast? = some (.index u i))
@@ -507,13 +467,7 @@ private theorem advance {s : StepR Ty} {u : Ty} {i : Sym}
       | true => rfl
       | false => simp [slotStepTyped, hp, hs, hseg] at ht
     exact ⟨t, rfl, all_step (p := p.take n) law he tag seg hf next⟩
-  | segment a j =>
-    obtain ⟨e, he, tag⟩ := slot_type (u := a) ht hs rfl hp hf
-    have seg : tc.segmented t = true := by
-      cases hseg : tc.segmented t with
-      | false => simp [slotStepTyped, hp, hs, hseg] at ht
-      | true => rfl
-    exact ⟨t, rfl, segment_step (p := p.take n) law he tag seg hf next⟩
+  | segment _ _ => cases hb
   | part a w =>
     have bad : namesPart p = true :=
       List.any_eq_true.mpr ⟨.part a w, List.mem_iff_getElem?.mpr ⟨n, hs⟩, rfl⟩

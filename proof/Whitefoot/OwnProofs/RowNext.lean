@@ -1662,7 +1662,7 @@ private theorem selects {h : Held} {ts : List Place}
     (he : d.store.root? (.binding d.act (entryName x)) = some h) (ht : h.targets = some ts) :
     locHolds d.c.tc d.val d.store d.act (.path ⟨.refParam x, []⟩) ts h.base = true := by
   cases h <;> cases ht <;>
-    simp [locHolds, locSelects, concretize, rootSel, he, Held.base, Loc.boundedAt, boundedIn, shapedAlong, Loc.known]
+    simp [locHolds, locSelects, concretize, rootSel, he, Held.base, Loc.boundedAt, boundedIn, Loc.known]
 
 
 /-! ## Validity from the binding recorded in the row -/

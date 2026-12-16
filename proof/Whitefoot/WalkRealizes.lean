@@ -20,8 +20,7 @@ at every machine needs of the analysis to carry the captured symbols
 
 A walk of one code under the empty environment with every order open, whose
 test at each machine includes `envFree`, the record of the trace and
-`realizedAt`, together with the grounds of the oracle's positive
-separation answers at those machines, gives the step clause of `RealizesProgram` under every
+`realizedAt`, gives the step clause of `RealizesProgram` under every
 environment (`stepClause_of_walk`): `reaches_unordered` opens the orders of an
 execution, under which every machine it reaches is one the walk reaches or
 the host's termination of one (`reaches_empty`); a frame runs only where the
@@ -222,35 +221,23 @@ theorem walk_live_node {node : Machine P → Bool} {carry : α → Machine P →
     rw [hend] at he
     cases he
 
-/-- A general oracle need not enumerate its answers. For each machine
-passing the walk's test, supply the covering comparisons of the positive
-answers at its running frames. An empty oracle has none to supply. -/
-def answersGroundedAt (c : C) (tc : TypeCells Ty) (prog : Program Ty) (pr : Nat → Nat → Query Ty → Bool)
-    (nodeOf : P → Option (Nat × Nat)) (v : Valuation) (m : Machine P) : Prop :=
-  ∀ env s st f, RunningFrame c env m s st f → ∀ fn j, nodeOf f.point = some (fn, j) →
-    ∀ p q, pr fn j (.apart p q) = true → ∃ b, prog[fn]? = some b ∧
-      apartGround tc (pr fn j) b.row v m.store f.act p q = true
-
-/-- The walk and the grounds for its separation answers together give
-the step clause of `RealizesProgram` under every environment. -/
+/-- A true walk whose test at each machine includes `envFree`, the record of
+the trace and `realizedAt` gives the step clause of `RealizesProgram` under
+every environment. -/
 theorem stepClause_of_walk {node : Machine P → Bool} {carry : α → Machine P → α}
     {leaf : α → Machine P → Bool} {n : Nat} {a : α} {ins : Nat → Body Ty → List (Option (AState Ty))}
     (hins : ∀ fn b, prog[fn]? = some b → ins fn b = (analyzeBody tc (pr fn) b).pass.ins)
     (hw : walk c ({} : Env).unordered node carry leaf n a (Machine.start c) = true)
     (hnode : ∀ x, node x = true →
       envFree c x = true ∧ x.record = true ∧ realizedAt c tc prog pr nodeOf v ins x = true)
-    (hground : ∀ x, node x = true → answersGroundedAt c tc prog pr nodeOf v x)
     (env : Env) {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
     (hrun : RunningFrame c env m s st f) :
     ∃ fn j, nodeOf f.point = some (fn, j) ∧
       stepRealizes tc v prog nodeOf pr fn j m.store f.act (rowStoreBefore c m st f)
         (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true ∧
-      joinsTakeUnboundStarts m f (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true ∧
-      ∀ p q, pr fn j (.apart p q) = true → ∃ b, prog[fn]? = some b ∧
-        apartGround tc (pr fn j) b.row v m.store f.act p q = true := by
-  have hx := walk_live_node hw (fun x h => (hnode x h).1) (reaches_unordered hrun.1) hrun.2.1
-  obtain ⟨fn, j, hp, hstep, hjoin⟩ := realizedAt_running hins (hnode m hx).2.2 hrun
-  exact ⟨fn, j, hp, hstep, hjoin, hground m hx env s st f hrun fn j hp⟩
+      joinsTakeUnboundStarts m f (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true := by
+  have hx := hnode m (walk_live_node hw (fun x h => (hnode x h).1) (reaches_unordered hrun.1) hrun.2.1)
+  exact realizedAt_running hins hx.2.2 hrun
 
 /-- What `noReboundHolders` gives at one node: a reference variable the
 analysis holds valid on entry to it is not one its loop may rebind. -/
@@ -287,8 +274,8 @@ theorem capturesKept_const {env : Env} (h : noReboundHolders tc pr prog = true) 
 /-- A code realizes its program under every environment where its program
 meets the decidable premises, its entry is node 0 of function 0, its
 creations carry their types' walks, its cells are lawful, no valid reference
-variable is one a loop may rebind, and a walk of every interleaving checks
-the running frames with grounded separation answers. -/
+variable is one a loop may rebind, and a walk of every interleaving tests
+that every running frame realizes its node. -/
 theorem realizes_of_walk {node : Machine P → Bool} {carry : α → Machine P → α}
     {leaf : α → Machine P → Bool} {n : Nat} {a : α}
     (hstatic : staticPremises tc pr prog = true) (hentry : nodeOf (Code.entry c) = some (0, 0))
@@ -298,14 +285,12 @@ theorem realizes_of_walk {node : Machine P → Bool} {carry : α → Machine P �
     (hw : walk c ({} : Env).unordered node carry leaf n a (Machine.start c) = true)
     (hnode : ∀ x, node x = true →
       envFree c x = true ∧ x.record = true ∧ realizedAt c tc prog pr nodeOf v ins x = true)
-    (hground : ∀ x, node x = true → answersGroundedAt c tc prog pr nodeOf v x)
     (env : Env) : RealizesProgram c env tc pr prog nodeOf (fun _ _ => v) := by
   unfold staticPremises at hstatic
   simp only [Bool.and_eq_true] at hstatic
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩ := hstatic
   exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, hentry, h11,
-    fun _ _ _ _ hrun => stepClause_of_walk hins hw hnode hground env hrun,
-    hcreate env, capturesKept_const hcap, hcells⟩
+    fun _ _ _ _ hrun => stepClause_of_walk hins hw hnode env hrun, hcreate env, capturesKept_const hcap, hcells⟩
 
 /-- With a test at each end of the walk that the trace has no race by
 `racesE`, a derivation that answers nothing and the named constants held at
