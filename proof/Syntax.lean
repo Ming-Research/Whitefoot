@@ -10,8 +10,9 @@ lexical structure and the grammar of `spec/next/` (part L2) three ways.
 1. It reads the `wf-ebnf` fences of `../spec/next/kernel-spec.md` and
    compares each production, in document order, with the grammar data of
    `Whitefoot/Grammar.lean`: its name, its owning rule and the structure of
-   its right-hand side. It compares the worked example's fence in
-   `../spec/next/kernel-appendix.md` with `Whitefoot/Example.lean` too.
+   its right-hand side. It compares the worked example and PRE-1 in
+   `../spec/next/kernel-appendix.md` with the library's literals, including
+   the ordered declaration records and their parsed contract trees.
 2. It checks that the grammar data is strong LL(2) (`strongLL2`), and prints
    each decision whose arms share a `SELECT_2` row.
 3. It judges every conformance case of the overlay, which `Overlay.load`
@@ -350,6 +351,8 @@ private def nominalMatches (item : Tree) (expected : String × Decl) : Bool := I
   return fs == d.fields.map (fun f => field f ++ [";"]) && vs == variants
 
 private def preludeMatches (lines : List String) : Bool := Id.run do
+  if lines.countP (·.startsWith "[PRE-1]") != 1 || lines.countP (·.startsWith "## B.") != 1 then
+    return false
   let pre := (lines.dropWhile (!·.startsWith "[PRE-1]")).takeWhile (!·.startsWith "## B.")
   let [_, structs, _, enums, _, functions, _] :=
     ("\n".intercalate pre).splitOn "```" | return false
@@ -358,8 +361,10 @@ private def preludeMatches (lines : List String) : Bool := Id.run do
   if t.kids.length != Prelude.nominals.length then return false
   if !(t.kids.zip Prelude.nominals).all (fun (n, d) => nominalMatches n d) then return false
   let some parsed := Prelude.readFunctions Prelude.functionLines | return false
-  return parsed.map (fun f => (f.name, f.header, f.rangeNames)) ==
-    Prelude.functions.map (fun f => (f.name, f.header, f.rangeNames))
+  return parsed.length == Prelude.functions.length &&
+    (parsed.zip Prelude.functions).all fun (x, y) =>
+      x.name == y.name && x.header == y.header && x.rangeNames == y.rangeNames &&
+        Tree.sameList x.contract.toList y.contract.toList
 
 def main : IO UInt32 := do
   let mut problems : Array String := #[]
