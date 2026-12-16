@@ -49,20 +49,13 @@ structure SymEdge (σ : StateSetting) where
   owns : List (String × String) := []
 
 -- spec STATE-3 c439e6559372cdb0
-/-- The roots that leave scope on an edge from one point to another [REF-2]:
-the bindings in scope at the first and not at the second, as the rows give
-each point's scope (`pointScopeBy`). -/
-def leavingRoots (f : SourceFn) (src dst : SourcePt) : List String :=
-  let there := pointScopeBy posInfo f dst.pos dst.phase
-  (pointScopeBy posInfo f src.pos src.phase).filter fun b => !there.contains b
-
 /-- The edge from `pt` to where `q` goes, if anywhere: its acts or its call,
 then each root that leaves scope on it leaving the state. -/
 def mkEdge {σ : StateSetting} (f : SourceFn) (pt : SourcePt) (k : Nat) (q : Option Arrival) (acts : List (Act σ))
     (call : Option (SymCall σ)) (branch : Option Bool) (owns : List (String × String)) : List (SymEdge σ) :=
   q.toList.map fun ((pos, phase), passed) =>
     let dst : SourcePt := { fn := pt.fn, pos, phase }
-    let leaves : List (Act σ) := (leavingRoots f pt dst).map Act.leave
+    let leaves : List (Act σ) := (leavingRootsBy posInfo f pt.pos pt.phase pos phase).map Act.leave
     match call with
     | some c =>
       ({ src := pt, k, dst, passed, acts, call := some { c with after := c.after ++ leaves }, branch, owns } : SymEdge σ)
@@ -207,7 +200,9 @@ def symEdgesOf {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (s
       match s.kids with
       | c :: _ =>
         match declaredCall? prm sp src (.node "expr" [c]) with
-        | some dc => callEdge 0 next dc [] none none
+        | some dc =>
+          let resume := if dc.enters then next.map (callStmtContinuation posInfo f pt.pos) else next
+          callEdge 0 resume dc [] none none
         | none =>
           if (spawnOf prm src (.node "expr" [c])).isSome then []
           else
@@ -215,6 +210,7 @@ def symEdgesOf {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (s
             | some (acts, _) => edge 0 next acts none none []
             | none => []
       | [] => []
+    | "expr_stmt", 1 => edge 0 next [] none none []
     | "return_stmt", 0 =>
       if (atomicAround f.body pt.pos).isSome || startsWhole f.body then []
       else

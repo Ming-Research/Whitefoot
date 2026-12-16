@@ -44,8 +44,8 @@ private theorem operandSteps (ret : SourcePt) : OperandRelation (SameOperands re
     · exact .stuck _
 
 set_option maxHeartbeats 1000000 in
-/-- The source's expression statement, with its position lookup left
-arbitrary so it can also describe the member's redirected successor. -/
+/-- The source's expression statement uses the common call evaluator and
+resumes in the caller on the statement's normal edge. -/
 private theorem statementCall {prm : Params} {src : Source} {fn : String} {pos : SPos}
     {f g : SourceFn} {pi : PosInfo} {call : Tree} {rest : List Tree} {args : List (String × Tree)}
     (info : PosLookup) (caller : ActId)
@@ -53,12 +53,11 @@ private theorem statementCall {prm : Params} {src : Source} {fn : String} {pos :
     (kind : pi.stmt.prod = "expr_stmt") (kids : pi.stmt.kids = call :: rest)
     (hc : callOf prm src (.node "expr" [call]) = some (g, args)) :
     sourceRowOf prm src info { fn, pos } caller =
-      withArgs prm src caller pi.scope pi.fuel args fun vs =>
-        match pi.next.map (fun q => ({ fn, pos := q.1.1, phase := q.1.2 } : SourcePt)) with
-        | some next => .finish (.call (entryOf g) vs [] next)
-        | none => .outside whyNormalExit := by
-  simp only [sourceRowOf, sourceRowWith, hf, hi, kind, kids, hc, entryOf]
-  cases pi.next <;> rfl
+      callRow (fun q _ => q) prm src caller pi.scope pi.fuel g args none
+        (pi.next.map fun target =>
+          let q := callStmtContinuation info f pos target
+          { fn, pos := q.1.1, phase := q.1.2 }) := by
+  simp only [sourceRowOf, sourceRowWith, hf, hi, kind, kids, hc] <;> rfl
 
 /-- The point the member's call resumes at returns from that member.
 Its entry row selects the caller's bindings even though the machine
@@ -76,8 +75,7 @@ variable {c : SiteCode} {s : Site} {f : SourceFn} {caller : ActId} {p : SPos}
 private theorem dispatch (hs : s ∈ c.sites) (hp : p ∈ s.positions) (act : ActId) :
     c.rowAt { fn := s.fn, pos := p, phase := memberReturnPhase } act = .finish (.ret []) ∧
     c.rowAt (s.entry caller p) act =
-      sourceRowOf c.base.params c.base.source (memberLookup (s.entry caller p))
-        { fn := s.fn, pos := p } caller := by
+      memberCallRow c.base.params c.base.source (s.entry caller p) caller := by
   constructor
   · unfold rowAt
     split
@@ -100,21 +98,18 @@ private theorem agrees (hs : s ∈ c.sites) (hp : p ∈ s.positions)
     (kind : pi.stmt.prod = "expr_stmt") (kids : pi.stmt.kids = call :: rest)
     (hc : callOf c.base.params c.base.source (.node "expr" [call]) = some (g, args)) :
     MemberAgrees c s caller p := by
-  have name : f.name = s.fn := by
-    unfold Source.fn? at hf
-    have found := List.find?_some hf
-    exact beq_iff_eq.mp found
-  have lookup : memberLookup (s.entry caller p) f p =
-      some { pi with next := pi.next.map fun _ => ((p, memberReturnPhase), []) } := by
-    simp [memberLookup, hi, Site.entry, name]
+  have member : memberCallRow c.base.params c.base.source (s.entry caller p) caller =
+      callRow (fun q _ => q) c.base.params c.base.source caller pi.scope pi.fuel g args none
+        (pi.next.map fun _ => { fn := s.fn, pos := p, phase := memberReturnPhase }) := by
+    simp [memberCallRow, Site.entry, hf, hi, kind, kids, hc]
   dsimp only [MemberAgrees]
   intro act
   obtain ⟨returns, entry⟩ := dispatch (caller := caller) hs hp act
   refine ⟨returns, ?_⟩
   change SameOperands _ (sourceRowOf c.base.params c.base.source posInfo
     { fn := s.fn, pos := p } caller) (c.rowAt (s.entry caller p) act)
-  rw [entry, statementCall posInfo caller hf hi kind kids hc,
-    statementCall _ caller hf lookup kind kids hc]
+  rw [entry, statementCall posInfo caller hf hi kind kids hc, member]
+  simp only [callRow]
   apply (operandSteps _).args
   intro vs r store acc
   cases hn : pi.next with
