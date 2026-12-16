@@ -3192,7 +3192,12 @@ fn main() -> status: std::process::ExitStatus pure waits {
 fn pending_read_diagnostics_point_to_their_own_branch_end() {
     for in_then in [true, false] {
         let read = "    let pending = spawn worker();\n    invariant early: pending >= 0_u8;\n    let other = 1_u8;\n";
-        let (left, right) = if in_then { (read, "") } else { ("", read) };
+        let sibling = "    let unrelated = 2_u8;\n";
+        let (left, right) = if in_then {
+            (read, sibling)
+        } else {
+            (sibling, read)
+        };
         let source = format!(
             "fn worker() -> out: u8 pure waits {{\n  return 3_u8;\n}}\n\n\
              fn choose(flag: Bool) -> out: u8 pure waits {{\n  if flag {{\n{left}  }} else {{\n{right}  }}\n  return 0_u8;\n}}\n\n\
