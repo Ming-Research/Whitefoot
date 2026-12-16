@@ -556,6 +556,375 @@ private theorem source_record {x : RowAccess d} {pre post : List (Ev Ty)} {e : E
   have old := captures_shape pre ⟨e :: post, events⟩ atStart earlier
   exact source_formation_shape events ranges formation (lookup_shape old)
 
+private theorem tail_args_typed {fn : Nat} {args : List (Arg Ty)} {writes : List (RPlace Ty)} {dest : Option String}
+    (mem : Ev.call fn args writes dest true ∈ d.node.evs) : argsTyped d.R.tc d.b d.b args 0 = true := by
+  obtain ⟨_, _, _, typed, _⟩ := d.reached.1
+  have check := (callsTyped_at typed d.body (List.mem_of_getElem? d.atNode) mem).1
+  simp only [evTyped] at check
+  split at check
+  · rename_i callee lookup
+    have call := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp check).1)
+    have eq : fn = d.fn := by simpa using call.2
+    subst fn
+    rw [d.body] at lookup
+    obtain rfl := Option.some.inj lookup
+    exact call.1
+  · contradiction
+
+private theorem ref_param_of_arg {args : List (Arg Ty)} {i : Nat} {p : RPlace Ty}
+    (typed : argsTyped d.R.tc d.b d.b args 0 = true) (arg : args[i]? = some (.ref p)) :
+    ∃ name t, d.b.params[i]? = some (name, t, .ref) := by
+  have h := List.all_eq_true.mp (Bool.and_eq_true_iff.mp typed).2 i
+    (List.mem_range.mpr (List.getElem?_eq_some_iff.mp arg).1)
+  cases hp : d.b.params[i]? with
+  | none => simp [arg, hp] at h
+  | some param =>
+    obtain ⟨name, t, mode⟩ := param
+    cases mode
+    · simp [arg, hp] at h
+    · exact ⟨name, t, rfl⟩
+
+private theorem ref_arg_of_param {args : List (Arg Ty)} {i : Nat} {name : String} {t : Ty}
+    (typed : argsTyped d.R.tc d.b d.b args 0 = true) (lt : i < args.length)
+    (param : d.b.params[i]? = some (name, t, .ref)) : ∃ p, args[i]? = some (.ref p) := by
+  have h := List.all_eq_true.mp (Bool.and_eq_true_iff.mp typed).2 i (List.mem_range.mpr lt)
+  cases ha : args[i]? with
+  | none => simp [ha, param] at h
+  | some arg =>
+    cases arg
+    · simp [ha, param] at h
+    · exact ⟨_, rfl⟩
+
+private theorem first_tail {c : Ctx Ty} {a st : AState Ty} {es : List (Ev Ty)} {args : List (Arg Ty)}
+    (first : tailCallArgs c a es = some (st, args)) :
+    ∃ pre fn writes dest post, es = pre ++ .call fn args writes dest true :: post ∧
+      st = pre.foldl (fun state e => (evStep c state e).1) a := by
+  induction es generalizing a with
+  | nil => cases first
+  | cons e es ih =>
+    have later (rest : tailCallArgs c (evStep c a e).1 es = some (st, args)) :
+        ∃ pre fn writes dest post, e :: es = pre ++ .call fn args writes dest true :: post ∧
+          st = pre.foldl (fun state e => (evStep c state e).1) a := by
+      obtain ⟨pre, fn, writes, dest, post, events, state⟩ := ih rest
+      exact ⟨e :: pre, fn, writes, dest, post, congrArg (List.cons e) events, state⟩
+    cases e <;> try exact later first
+    case call fn supplied writes dest tail =>
+      cases tail
+      · exact later first
+      · have eq : (a, supplied) = (st, args) := Option.some.inj first
+        cases eq
+        exact ⟨[], fn, writes, dest, es, rfl, rfl⟩
+
+private theorem tail_record {r : Root} {ts : List Place} {base : Option Place}
+    (record : transferBindMatches d.context (d.R.val d.m d.f) d.m.store d.store d.f.act d.input
+      d.node.evs (RowEvent.accesses d.events) r ts base = true) :
+    ∃ i name t, r = .binding d.f.act (tempName "arg" i) ∧ d.b.params[i]? = some (name, t, .ref) ∧
+      ts.all (outsideAct d.f.act) = true ∧ base.all (outsideAct d.f.act) = true := by
+  have notTransfer : ((d.node.evs.getLast?.map Ev.isTransfer).getD false) = false := by
+    cases last : d.node.evs.getLast? with
+    | none => rfl
+    | some e =>
+      obtain ⟨pre, events⟩ := List.getLast?_eq_some_iff.mp last
+      have mem : e ∈ d.node.evs := by simp [events]
+      exact Bool.eq_false_iff.mpr (List.any_eq_false.mp d.ordinary e mem)
+  cases r <;> try contradiction
+  case binding a holder =>
+    simp only [transferBindMatches, notTransfer, Bool.false_and, Bool.or_false, Bool.and_eq_true] at record
+    obtain ⟨rfl, found⟩ := And.intro (beq_iff_eq.mp record.1) record.2
+    split at found <;> try contradiction
+    rename_i st args first
+    obtain ⟨i, _, holderEq, locWitness⟩ := List.any_eq_true.mp found
+    have eq : holder = tempName "arg" i := beq_iff_eq.mp holderEq
+    subst holder
+    cases arg : args[i]? with
+    | none => simp [arg] at locWitness
+    | some actual =>
+      cases actual with
+      | own => simp [arg] at locWitness
+      | ref p =>
+        simp only [arg] at locWitness
+        obtain ⟨pre, fn, writes, dest, post, events, state⟩ := first_tail first
+        have mem : Ev.call fn args writes dest true ∈ d.node.evs := by simp [events]
+        obtain ⟨name, t, param⟩ := ref_param_of_arg (tail_args_typed mem) arg
+        have tail := ReleaseOwners.check_at (R := d.R) _ d.reached.1.2.2.2.2.1 d.body d.atNode d.state events
+        have app := List.all_eq_true.mp tail (.ref p) (List.mem_of_getElem? arg)
+        obtain ⟨l, member, checks⟩ := List.any_eq_true.mp locWitness
+        rw [state] at member
+        have fromEntry := List.all_eq_true.mp app l member
+        simp only [argLocHolds, Bool.and_eq_true] at checks
+        have nd : ∀ k ∈ l.known.steps, k ≠ .deref := by
+          intro k hk eq
+          subst k
+          simp [RPlace.hasDeref] at checks
+          exact checks.1.1 hk
+        have entry : ∃ binder, l.known.root = .refParam binder := by
+          cases l with
+          | path path | cover path _ _ => cases path with
+            | mk root steps => cases root <;> try contradiction; exact ⟨_, rfl⟩
+        obtain ⟨binder, root⟩ := entry
+        have enclosed := Joins.encloses_of_selects (Bool.and_eq_true_iff.mp checks.2).1
+        rw [ov_conc_fold] at enclosed
+        have outer := Joins.enclose_prefix _ _ nd enclosed
+        simp only [root, formationStore, rootSel, Store.root?_setRoot_self] at outer
+        have outside := (Bool.and_eq_true_iff.mp (entry_facts d).2).1
+        obtain ⟨targets, baseOutside⟩ := entry_outside outside outer
+        exact ⟨i, name, t, rfl, param, targets, baseOutside⟩
+
+private def useArgument (c : Ctx Ty) (s : AState Ty × List OwnRejection) (arg : Arg Ty) :
+    AState Ty × List OwnRejection :=
+  match arg with
+  | .own l => let (state, rs) := useLeaf c s.1 l; (state, s.2 ++ rs)
+  | .ref p => (s.1, s.2 ++ (formationRejection c s.1 p).toList)
+
+private theorem clean_argument {c : Ctx Ty} {a : AState Ty} {args : List (Arg Ty)}
+    {writes : List (RPlace Ty)} {dest : Option String} {p : RPlace Ty}
+    (clean : (callStep c a args writes dest).2 = []) (mem : Arg.ref p ∈ args) :
+    ∃ st, formationRejection c st p = none := by
+  have noRejections : (args.foldl (useArgument c) (a, [])).2 = [] := by
+    unfold callStep at clean
+    change (let (st, rs) := args.foldl (useArgument c) (a, []); _).2 = [] at clean
+    generalize h : args.foldl (useArgument c) (a, []) = pair at clean ⊢
+    obtain ⟨st, rs⟩ := pair
+    cases dest <;> exact (List.append_eq_nil_iff.mp clean).1
+  have suffix (last : List (Arg Ty)) (init : AState Ty × List OwnRejection)
+      (ok : (last.foldl (useArgument c) init).2 = []) : init.2 = [] := by
+    induction last generalizing init with
+    | nil => exact ok
+    | cons arg last ih =>
+      have wrote := ih (useArgument c init arg) ok
+      cases arg <;> exact (List.append_eq_nil_iff.mp wrote).1
+  obtain ⟨pre, post, eq⟩ := List.append_of_mem mem
+  rw [eq, List.foldl_append, List.foldl_cons] at noRejections
+  have result := suffix post _ noRejections
+  have good := (List.append_eq_nil_iff.mp result).2
+  exact ⟨_, by simpa using good⟩
+
+private def operands (d : RowContext C P Ty) (pre : List (Ev Ty)) (args : List (Arg Ty)) : List (SAccess Ty) :=
+  args.flatMap fun
+    | .own l => leafAccesses d.context (d.captures pre).input l
+    | .ref p => resolveAccesses d.context (d.captures pre).input p
+
+private def prepStart (d : RowContext C P Ty) (pre : List (Ev Ty)) (args : List (Arg Ty)) : Nat :=
+  (d.captures pre).accesses + (operands d pre args).length
+
+private def argWrite (i : Nat) : SAccess Ty := ⟨.write, [bindingLoc (tempName "arg" i)], false, none⟩
+
+private theorem tail_accesses {pre post : List (Ev Ty)} {fn : Nat} {args : List (Arg Ty)}
+    {writes : List (RPlace Ty)} {dest : Option String}
+    (events : d.node.evs = pre ++ .call fn args writes dest true :: post) :
+    nodeAccesses d.context d.input d.node.evs =
+      (nodeAccesses d.context d.input pre ++ operands d pre args) ++ (List.range args.length).map argWrite ++
+        nodeAccessesFrom d.context ((d.captures pre).index + 1)
+          (evStep d.context (d.captures pre).input (.call fn args writes dest true)).1 post := by
+  rw [events, (d.capturePositions pre).2.2.2, nodeAccessesFrom]
+  simp only [evAccesses, ite_true, operands, argWrite, List.append_assoc]
+
+private theorem tail_place {x : RowAccess d} {pre post : List (Ev Ty)} {fn : Nat} {args : List (Arg Ty)}
+    {writes : List (RPlace Ty)} {dest : Option String} {i : Nat}
+    (events : d.node.evs = pre ++ .call fn args writes dest true :: post) (lt : i < args.length)
+    (count : (RowEvent.accesses x.prior).length = prepStart d pre args + i) :
+    x.access.place = Place.binding d.f.act (tempName "arg" i) := by
+  have index : (nodeAccesses d.context d.input d.node.evs)[(RowEvent.accesses x.prior).length]? =
+      some (argWrite i) := by
+    rw [tail_accesses events, count]
+    have len : (nodeAccesses d.context d.input pre ++ operands d pre args).length = prepStart d pre args := by
+      simp [prepStart, (d.capturePositions pre).2.1]
+    rw [List.getElem?_append_right (by rw [len]; omega), len, Nat.add_sub_cancel_left]
+    rw [List.getElem?_append_left (by simpa), List.getElem?_map]
+    simp [List.getElem?_eq_getElem lt, List.getElem_range]
+  obtain ⟨pre', e, sa, position⟩ := x.positions.1
+  have eq : sa = argWrite i := Option.some.inj ((x.static_at position).symm.trans index)
+  have access := (x.positions.2 pre' e sa position).2.1
+  rw [eq] at access
+  simp only [accessMatches, argWrite, List.any_cons, List.any_nil, Bool.or_false, Bool.and_eq_true] at access
+  have selected := (Bool.and_eq_true_iff.mp access.2).1
+  simpa [concretizesB, bindingLoc, concretize, rootSel, Sel.places] using selected
+
+private theorem tail_same_temp {x : RowAccess d} {pre post : List (Ev Ty)} {fn : Nat} {args : List (Arg Ty)}
+    {writes : List (RPlace Ty)} {dest : Option String} {i : Nat} {s : Store}
+    (events : d.node.evs = pre ++ .call fn args writes dest true :: post)
+    (count : (RowEvent.accesses x.prior).length = prepStart d pre args + i)
+    (lt : i < args.length) (stop : d.snapshot (prepStart d pre args + args.length) = some s) :
+    s.root? (.binding d.f.act (tempName "arg" i)) = x.after.root? (.binding d.f.act (tempName "arg" i)) := by
+  let start := prepStart d pre args
+  let root := Root.binding d.f.act (tempName "arg" i)
+  have last : start + args.length ≤ (RowEvent.accesses d.events).length := by
+    rw [d.access_count, tail_accesses events]
+    simp only [List.length_append, List.length_map, List.length_range]
+    have len := (d.capturePositions pre).2.1
+    unfold start prepStart at *
+    omega
+  have later (j : Nat) : ∀ t, i + 1 ≤ j → j ≤ args.length → d.snapshot (start + j) = some t →
+      t.root? root = x.after.root? root := by
+    induction j using Nat.strongRecOn with
+    | ind j ih =>
+      intro t lo hi snap
+      by_cases eq : j = i + 1
+      · subst j
+        have next := after_cut x
+        rw [count, Nat.add_assoc] at next
+        rw [snap] at next
+        cases next
+        rfl
+      · have pos : start + (j - 1) < (RowEvent.accesses d.events).length := by omega
+        obtain ⟨y, hy⟩ := d.access_at _ pos
+        have place := tail_place events (show j - 1 < args.length by omega) hy
+        have different : root ≠ y.access.place.root := by
+          rw [place]
+          intro same
+          have he := ReleaseOwners.arg_inj (Root.binding.inj same).2
+          omega
+        have first := y.path.storeBefore
+        change d.snapshot (RowEvent.accesses y.prior).length = some y.before at first
+        rw [hy] at first
+        have next := after_cut y
+        rw [hy, show start + (j - 1) + 1 = start + j by omega, snap] at next
+        cases next
+        exact (advance_other y.advance different).trans (ih (j - 1) (by omega) _ (by omega) (by omega) first)
+  exact later args.length s lt (Nat.le_refl _) stop
+
+private theorem prepared_shape {x : RowAccess d} {i : Nat} {name : String} {t : Ty} {h : Held}
+    (root : x.access.place.root = .binding d.f.act (tempName "arg" i)) (write : x.access.kind = .write)
+    (param : d.b.params[i]? = some (name, t, .ref))
+    (installed : x.after.root? (.binding d.f.act (tempName "arg" i)) = some h)
+    (earlier : Earlier d (RowEvent.accesses x.prior).length) :
+    ∃ sel, h.selects sel = true ∧ SibsO (some sel) ∧ NodupO (some sel) := by
+  obtain ⟨pre, e, sa, position⟩ := x.positions.1
+  obtain ⟨post, events, mem⟩ := event_access position
+  obtain ⟨l, lmem, kind, locRoot⟩ := local_location position root
+  obtain ⟨fn, args, writes, dest, rfl⟩ := (ReleaseOwners.ordinary_write_names d events mem
+    (kind.trans write) lmem).2 i locRoot
+  obtain ⟨_, left, right, _, list, offset⟩ := position
+  have atAccess : (evAccesses d.context (d.captures pre).input pre.length
+      (.call fn args writes dest true))[left.length]? = some sa := by
+    rw [list, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
+    rfl
+  obtain ⟨index, lt⟩ := ReleaseOwners.tail_write_index d.context (d.captures pre).input pre.length
+    fn args writes dest atAccess (kind.trans write) lmem locRoot
+  have count : (RowEvent.accesses x.prior).length = prepStart d pre args + i := by
+    rw [offset, index]
+    exact (Nat.add_assoc _ _ _).symm
+  have eventMem : Ev.call fn args writes dest true ∈ d.node.evs := by simp [events]
+  obtain ⟨p, arg⟩ := ref_arg_of_param (tail_args_typed eventMem) lt param
+  obtain ⟨finish, source, prepared, before, after, holds⟩ := d.preparation_positions pre fn args writes dest post events
+  have same := tail_same_temp events count lt (finish ▸ after)
+  rw [installed] at same
+  have check := List.all_eq_true.mp holds i (List.mem_range.mpr lt)
+  simp only [arg, same] at check
+  obtain ⟨sel, selection, exactHeld⟩ := any_witness check
+  have law : LawfulCells d.R.tc := by
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := d.reached.1
+    exact law
+  have clean := event_not_rejected d.reached.1.1 (node_at d) pre _ post events
+  rw [← (d.capturePositions pre).2.2.1] at clean
+  obtain ⟨st, formed⟩ := clean_argument clean (List.mem_of_getElem? arg)
+  obtain ⟨parts, ranges, selectors⟩ := formation_checks formed
+  have early : prepStart d pre args ≤ (RowEvent.accesses x.prior).length := by rw [count]; omega
+  have wf := (Bool.and_eq_true_iff.mp (earlier _ early source before).2).2
+  exact ⟨sel, exactHeld, formation_shape law wf (by simp [List.lookup])
+    (selector_injective law parts ranges selectors) selection⟩
+
+private theorem shape_of_held {h : Held} {sel : Sel} {r : Root} (eq : h.sel? = some sel)
+    (siblings : SibsO (some sel)) (distinct : NodupO (some sel)) : rangeHeldOk (r, h) = true := by
+  cases h with
+  | owned | ref => rfl
+  | range base es =>
+    have he : Sel.elems base es = sel := Option.some.inj eq
+    subst sel
+    exact range_ok siblings distinct
+
+private theorem selects_eq {h : Held} {sel : Sel} (ok : h.selects sel = true) : h.sel? = some sel := by
+  cases h <;> cases sel <;> simp_all [Held.selects, Held.sel?]
+
+private theorem record_eq {h : Held} {ts : List Place} (targets : h.targets = some ts) :
+    ∃ sel, recordSel ts h.base = some sel ∧ h.sel? = some sel := by
+  cases h <;> simp_all [Held.targets, Held.base, Held.sel?, recordSel]
+
+private theorem atomic_ref {e : List (Ev Ty)} {act : ActId} {r : Root} {h : Held} {ts : List Place}
+    (check : atomicBindMatches act e r ts h.base = true) (targets : h.targets = some ts) :
+    passedOutside act (r, h) = true ∧ rangeHeldOk (r, h) = true := by
+  unfold atomicBindMatches at check
+  split at check <;> try contradiction
+  obtain ⟨⟨root, base⟩, state⟩ := Bool.and_eq_true_iff.mp check
+  cases h with
+  | owned => simp [Held.targets] at targets
+  | range => simp [Held.base] at base
+  | ref q =>
+    simp only [Held.targets, Option.some.injEq] at targets
+    subst ts
+    split at state <;> try contradiction
+    rename_i eq
+    cases eq
+    cases r <;> simp [passedOutside, Held.targets, Held.base, outsideAct, rangeHeldOk]
+
+private theorem new_reference {x : RowAccess d} {h : Held} {ts : List Place}
+    (record : .refBind x.access.place.root ts h.base ∈ x.added)
+    (targets : h.targets = some ts) (write : x.access.kind = .write)
+    (installed : x.after.root? x.access.place.root = some h)
+    (source : d.sourceRecords) (earlier : Earlier d (RowEvent.accesses x.prior).length) :
+    passedOutside d.f.act (x.access.place.root, h) = true ∧ rangeHeldOk (x.access.place.root, h) = true := by
+  rcases source.2 x _ ts h.base record with transfer | atomic | ⟨pre, e, post, i, name, events, binder, root, form⟩
+  · obtain ⟨i, name, t, root, param, outside, baseOutside⟩ := tail_record transfer
+    have atRoot : x.after.root? (.binding d.f.act (tempName "arg" i)) = some h := root ▸ installed
+    obtain ⟨sel, eq, siblings, distinct⟩ := prepared_shape root write param atRoot earlier
+    refine ⟨?_, shape_of_held (selects_eq eq) siblings distinct⟩
+    rw [root]
+    unfold passedOutside
+    have base : (match h.base with | some b => outsideAct d.f.act b | none => true) = true := by
+      cases he : h.base <;> exact baseOutside
+    rw [targets]
+    simp [outside, base]
+  · exact atomic_ref atomic targets
+  · obtain ⟨special, shape⟩ := source_record events binder form earlier
+    obtain ⟨sel, hs, selected⟩ := record_eq targets
+    obtain ⟨siblings, distinct⟩ := shape sel hs
+    exact ⟨by simp [root, passedOutside, special.1, special.2], shape_of_held selected siblings distinct⟩
+
+private theorem advance_held {r : StrandReach} {row next : Row P} {s t : Store} {act : ActId}
+    {access : Access} {records : List RowEvent}
+    (advance : RowAdvance r row s access records next t) (old : heldWellFormed s act = true)
+    (claimOwned : ∀ h, access.claim = true → .access access (some h) ∈ records → h.targets = none)
+    (newRef : ∀ h ts, .refBind access.place.root ts h.base ∈ records → h.targets = some ts →
+      access.kind = .write → t.root? access.place.root = some h →
+      passedOutside act (access.place.root, h) = true ∧ rangeHeldOk (access.place.root, h) = true) :
+    heldWellFormed t act = true := by
+  cases advance with
+  | read => exact old
+  | consume _ _ _ put => exact put_held put old (by simp)
+  | write eq _ put =>
+    apply put_held put old
+    intro h whole written
+    cases written
+    cases ht : h.targets with
+    | none => cases h <;> cases access.place.root <;> simp_all [Held.targets, Held.base, passedOutside, rangeHeldOk]
+    | some ts =>
+      have bind : .refBind access.place.root ts h.base ∈ RowEvent.ofWrite access access.place h := by
+        simp [RowEvent.ofWrite, whole, ht]
+      have value : t.root? access.place.root = some h := by
+        have flat : access.place = ⟨access.place.root, []⟩ := by cases access.place; simp_all
+        rw [flat, Store.put_root] at put
+        cases put
+        exact Store.root?_setRoot_self _ _ _
+      exact newRef h ts bind ht (by rw [eq]) value
+  | claim eq _ _ _ put =>
+    split at put
+    · cases put; exact old
+    · rename_i h
+      apply put_held put old
+      intro value _ written
+      cases written
+      have hv := claimOwned h (by rw [eq]) (by simp)
+      cases h <;> cases access.place.root <;> simp_all [Held.targets, Held.base, passedOutside, rangeHeldOk]
+
+private theorem claim_owned (x : RowAccess d) (h : Held) (claim : x.access.claim = true)
+    (mem : .access x.access (some h) ∈ x.added) : h.targets = none := by
+  obtain ⟨tail, final⟩ := own_execRow_extends _ _ _ _ _ _ _ x.rest
+  have acts := d.stepChecks.1
+  simp only [stepActs, Bool.and_eq_true] at acts
+  have checked := List.all_eq_true.mp acts.1.1.1 (.access x.access (some h)) (by simp [final, mem])
+  simp only [claim, Bool.not_true, Bool.false_or, Bool.and_eq_true] at checked
+  cases h <;> simp_all [Held.targets]
+
 private theorem facts_at_cuts (d : RowContext C P Ty)
     (step : ∀ x : RowAccess d, Earlier d (RowEvent.accesses x.prior).length → Facts d x.after) :
     ∀ n ≤ (RowEvent.accesses d.events).length, ∀ s, d.snapshot n = some s → Facts d s := by
@@ -579,7 +948,24 @@ private theorem facts_at_cuts (d : RowContext C P Ty)
       cases next
       exact step x known
 
+theorem references (d : RowContext C P Ty) (source : d.sourceRecords) (x : RowAccess d) : Facts d x.before := by
+  have count : (RowEvent.accesses x.prior).length ≤ (RowEvent.accesses d.events).length := by
+    obtain ⟨pre, e, sa, position⟩ := x.positions.1
+    have lt := (List.getElem?_eq_some_iff.mp (x.static_at position)).1
+    rw [d.access_count]
+    exact Nat.le_of_lt lt
+  refine facts_at_cuts d ?_ _ count _ x.path.storeBefore
+  intro y earlier
+  have before := earlier _ (Nat.le_refl _) _ y.path.storeBefore
+  exact ⟨entry_selection d y before.1, advance_held y.advance before.2 (claim_owned y)
+    (fun _ _ mem targets write installed => new_reference mem targets write installed source earlier)⟩
+
 end
 
 end RowPrefixReferencesProof
+
+theorem rowPrefixReferences : RowPrefixReferences := by
+  intro C P Ty _ _ d source x
+  exact RowPrefixReferencesProof.references d source x
+
 end Kernel

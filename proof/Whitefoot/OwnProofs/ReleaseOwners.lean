@@ -1084,8 +1084,9 @@ theorem tail_write_index (c : Ctx Ty) (a : AState Ty) (k fn : Nat) (args : List 
       have hj : j = offset - operands.length := by simpa using index.2.symm
       rw [List.mem_singleton.mp loc] at binding
       have he : j = i := arg_inj (SRoot.binding.inj binding)
-      subst j
-      exact ⟨by omega, List.mem_range.mp (List.mem_of_getElem? hidx)⟩
+      have lt := List.mem_range.mp (List.mem_of_getElem? hidx)
+      change offset = operands.length + i ∧ i < args.length
+      omega
 
 section
 variable {c : Ctx Ty} {ok : String → Prop}
@@ -1118,7 +1119,7 @@ private theorem consumes_leaf (h : Joins.Good (Joins.Allowed Written) a) (l : Le
   | use p mode =>
     have hp : Joins.Allowed Written p.root := fun x hx => names x (by simp [Leaf.names, SRoot.name?, hx])
     cases mode <;> simp [leafAccesses]
-    exact resolved_name h hp
+    exact fun _ hl => resolved_name h hp hl
 
 omit [DecidableEq Ty] in
 private theorem consumes_args (h : Joins.Good (Joins.Allowed Written) a) (args : List (Arg Ty))
@@ -1168,17 +1169,18 @@ private theorem event_consumes (good : Joins.Good (Joins.Allowed Written) a) (k 
     simp only [evAccesses, targets_append]
     exact ⟨consumes_args good args fun x hx => names x (by simp [Ev.names, hx]), by split <;> simp⟩
   | update p fn args ws =>
-    have hp := root p (fun y hy => List.mem_append.mpr (.inl hy))
+    have hp := root p (fun y hy => List.mem_append.mpr (.inl (List.mem_append.mpr (.inl hy))))
     simp only [evAccesses, targets_append, consumes_resolve, true_and]
     refine ⟨?_, consumes_args good args fun x hx => names x (by simp [Ev.names, hx])⟩
     cases targetConsumed c p <;> simp
-    exact resolved_name good hp
+    exact fun _ hl => resolved_name good hp hl
   | pop p dest =>
     have hp := root p (fun y hy => List.mem_cons_of_mem _ hy)
     simp [evAccesses, wordRead]
     split <;> simp
     intro l hl
-    cases l <;> exact resolved_name good hp hl
+    have h := resolved_name good hp hl
+    cases l <;> exact h
   | start fn args dest => simpa only [evAccesses] using leaves args (fun y hy => List.mem_append.mpr (.inl hy))
   | transfer => cases ordinary
   | formRange => simp only [evAccesses]; split <;> simp
