@@ -339,9 +339,8 @@ private theorem constructionsCovered (sc : NameScope) :
     · exact .inl (List.mem_map.mpr ⟨(i, c), hi, rfl⟩)
     · exact .inr (List.mem_map.mpr ⟨c, hi, rfl⟩)
 
-private theorem signatureUse {sc : NameScope} {a : Argument} (h : SignatureItem sc a) :
-    Use sc sc.d.site a := by
-  apply Or.inr
+theorem signatureArgument {sc : NameScope} {a : Argument} (h : SignatureItem sc a) :
+    ArgumentUse sc sc.d.site a := by
   rcases h with hm | ⟨w, hw, ha⟩
   · exact .inl hm
   refine .inr (.inl ⟨none, w, .inl ?_, ha⟩)
@@ -371,6 +370,7 @@ theorem writtenUsesFinite : WrittenUsesFinite := by
   · intro _ sc _
     have uses := (L3.callsCovered sc).union ((L3.membersCovered sc).union
       ((L3.writtenCovered sc).union (L3.constructionsCovered sc)))
-    exact ⟨uses.finiteSet, (L3.constantsCovered sc).finiteSet, fun _ h => ⟨sc.d.site, L3.signatureUse h⟩⟩
+    exact ⟨uses.finiteSet, (L3.constantsCovered sc).finiteSet,
+      fun _ h => ⟨sc.d.site, .inr (L3.signatureArgument h)⟩⟩
 
 end Kernel

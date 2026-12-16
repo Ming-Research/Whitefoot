@@ -5,6 +5,7 @@ import Whitefoot.TypeProof.Instances
 import Whitefoot.TypeProof.Typing
 import Whitefoot.TypeProof.ViewResolution
 import Whitefoot.TypeProof.ViewSlots
+import Whitefoot.TypeProof.WrittenUses
 
 /-! # The calls and value types of a reachable instance
 
@@ -992,6 +993,7 @@ private theorem unresolved_template
   obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.mp view
   cases eq
   simp only [Modules.stepOf, miss, Option.map_none] at step
+  cases step
 
 private theorem formal_template {name : String} (slot : SlotAt sc name) :
     Tracks sc nt s (fun a => ∃ j : Nat, (fnBinders sc)[j]? = some name ∧ a = .fnParam j)
@@ -1043,6 +1045,7 @@ theorem templates_of (src : SourceFormat p) (args : ArgumentsPass pr l3 p)
   simp only [TargetOf, resolveCallee, TCtx.of, calleeView]
   cases found : (Id.run ((resolveCalleeIn sc (some k) c).run {})).1 with
   | none =>
+    dsimp only
     split
     · exact no_template
     · rename_i miss
@@ -1060,6 +1063,7 @@ theorem templates_of (src : SourceFormat p) (args : ArgumentsPass pr l3 p)
         (fun _ _ _ _ _ _ _ => slots _)
     | source => exact direct_template read path
     | prelude n =>
+      dsimp only
       cases ex : sc.l3.exchange n with
       | true =>
         simp only [true_or, true_and, ↓reduceIte]
@@ -1070,10 +1074,154 @@ theorem templates_of (src : SourceFormat p) (args : ArgumentsPass pr l3 p)
           simp only [Bool.false_eq_true, ↓reduceIte, or_true, true_and]
           exact direct_template read path
         | some kind =>
-          simp only [Bool.false_eq_true, ↓reduceIte, reduceCtorEq, or_false, false_and]
+          simp only [Bool.false_eq_true, ↓reduceIte, reduceCtorEq, false_or, false_and]
           exact operation_template _ _
 
 end Resolution
+
+/-! ## Complete arguments at the point of supply -/
+
+/-- A direct exchange has an implicit operand. A callback of the same
+name has an explicit type actual. Both supply complete lists, and for a
+source target both select the ordinary declaration header. -/
+def Supplied (sc : NameScope) (r : DeclRef) (xs : List Argument) : Prop :=
+  fullList sc [] xs = true ∧ ∀ m n, r = .decl m n →
+    ∃ dst, boundaryScope sc.pr sc.l3 sc.p r = some dst ∧ xs.map Argument.kind = header dst
+
+private theorem supplied_of_header (args : fullList sc [] xs = true)
+    (found : directHeader sc r = some (xs.map Argument.kind) ∨
+      functionHeader sc r = some (xs.map Argument.kind)) : Supplied sc r xs := by
+  refine ⟨args, ?_⟩
+  rintro m n rfl
+  have get : (boundaryScope sc.pr sc.l3 sc.p (.decl m n)).map header =
+      some (xs.map Argument.kind) := by
+    rcases found with h | h <;> exact h
+  obtain ⟨dst, boundary, same⟩ := Option.map_eq_some_iff.mp get
+  exact ⟨dst, boundary, same.symm⟩
+
+private theorem supplied_call (ea : ExpandedArguments)
+    (kinds : xs.map Argument.kind = header sc) (args : fullList sc [] xs = true)
+    (full : fullCall sc a = true) (sub : substitute xs a = some b) :
+    ∃ f ys, b = .function f ys ∧ Supplied sc f ys := by
+  cases a with
+  | fnParam k =>
+    obtain ⟨f, ys, rfl, _⟩ := formal_slot xs (list_closed _ args) k sub
+    obtain ⟨v, eq, ok⟩ := substitute_full ea kinds args (.fnParam k) full
+    cases Option.some.inj (eq.symm.trans sub)
+    rw [fullArgument, Bool.and_eq_true] at ok
+    exact ⟨f, ys, rfl, supplied_of_header ok.2 (.inr (eq_of_beq ok.1))⟩
+  | function f ys =>
+    rw [fullCall, Bool.and_eq_true] at full
+    obtain ⟨zs, eq, same, ok⟩ := substitute_list_full ea kinds args ys full.2
+    rw [substitute, eq, Option.map_some] at sub
+    cases sub
+    refine ⟨f, zs, rfl, supplied_of_header ok (.inl ?_)⟩
+    rw [same]
+    exact eq_of_beq full.1
+  | _ => cases full
+
+theorem request_arguments (ea : ExpandedArguments) (args : ArgumentsPass pr l3 p)
+    (bound : Modules.boundUnit p = .ok u) (entry : Entry pr l3 p r)
+    (reach : Reachable pr l3 p r i) (step : Requests pr l3 p i j s)
+    (complete : ∀ sc, Defined pr l3 p i.fn sc →
+      i.args.map Argument.kind = header sc ∧ fullList sc [] i.args = true) :
+    ∃ sc, Defined pr l3 p i.fn sc ∧ Supplied sc j.fn j.args := by
+  obtain ⟨sc, a, body, call, sub⟩ := step
+  have scope := reachable_definition_scope bound entry reach body
+  obtain ⟨kinds, ready⟩ := complete sc body
+  obtain ⟨f, ys, eq, ok⟩ := supplied_call ea kinds ready (checked_call ea args scope call) sub
+  obtain ⟨rfl, rfl⟩ := Argument.function.inj eq
+  exact ⟨sc, body, ok⟩
+
+/-- A nominal under a function is always under one of its actuals.
+This also handles a demand several callbacks below the outer target. -/
+theorem supplied_nominal {d : NominalDemand} (args : fullList sc [] xs = true)
+    (part : Subterm (.function r xs) d.term) : fullArgument sc [] d.term = true := by
+  unfold NominalDemand.term at part ⊢
+  cases part with
+  | function _ _ x _ mem sub => exact full_subterm (full_members.mp args x mem) sub
+
+private theorem checked_argument (ea : ExpandedArguments) (args : ArgumentsPass pr l3 p)
+    (scope : ScopeOf pr l3 p r sc) (use : ArgumentUse sc s a) :
+    fullArgument sc (header sc) a = true := by
+  obtain ⟨m, hm, f, d, hd, _, _, rfl⟩ := scope
+  have check := (ea.1 pr l3 p m hm (args m hm).1).2 f d hd
+  exact (check.1 args).2.2.1 s a use
+
+theorem supplied_signature (ea : ExpandedArguments) (pass : ArgumentsPass pr l3 p)
+    (scope : ScopeOf pr l3 p r sc) (kinds : xs.map Argument.kind = header sc)
+    (args : fullList sc [] xs = true) (use : SignatureItem sc a)
+    (sub : substitute xs a = some b) : fullArgument sc [] b = true := by
+  have full := checked_argument ea pass scope (signatureArgument use)
+  obtain ⟨v, eq, ok⟩ := substitute_full ea kinds args a full
+  cases Option.some.inj (eq.symm.trans sub)
+  exact ok
+
+/-- A constant's type is read in the declaring record. Its source shape
+gives an empty parameter list and a nonempty type, so it is among the
+checked written arguments even for a read from another module. -/
+theorem supplied_constant (ea : ExpandedArguments) (pass : ArgumentsPass pr l3 p)
+    (bound : Modules.boundUnit p = .ok u) (input : SourceFormat p)
+    (scope : ScopeOf pr l3 p r sc) {src : NameScope}
+    (read : (s, src) ∈ constantSources sc) (item : ItemAt src none src.d.site src.d.constTy a) :
+    src = NameScope.of pr l3 p src.m src.f src.d ∧ fullArgument src [] a = true := by
+  have selected : Selection.InUnit u sc := by
+    obtain ⟨m, hm, f, decl, hd, _, _, rfl⟩ := scope
+    simp only [Modules.Program.unitModules, bound] at hm
+    obtain ⟨g, hg, rows⟩ := List.mem_flatMap.mp hd
+    obtain ⟨d', hd', eq⟩ := List.mem_map.mp rows
+    cases eq
+    exact ⟨bound, hm, hg, hd'⟩
+  obtain ⟨owner, hk, source⟩ := selected.constant_decl read
+  have atSource : src = NameScope.of pr l3 p src.m src.f src.d := by
+    obtain ⟨_, _, _, _, _, _, _, rfl⟩ := scope
+    exact source
+  refine ⟨atSource, ?_⟩
+  have same : src.p = p := congrArg NameScope.p atSource
+  have decl : src.d ∈ (p.view src.f).decls := by rw [← same]; exact owner.decl
+  have file : src.f ∈ p.recordsOf src.m := by rw [← same]; exact owner.file
+  have kind : src.d.kind = .constDecl := by
+    cases h : src.d.kind <;> rw [h] at hk <;> first | rfl | cases hk
+  have shape := input.shape _ _ decl
+  simp only [SourceRecord.shape, Bool.and_eq_true, and_assoc] at shape
+  have empty := shape.1
+  simp only [SourceRecord.genericHeader, kind, List.isEmpty_iff] at empty
+  have head : header src = [] := by rw [header, empty] <;> rfl
+  have valid := shape.2.2.2.2.1
+  rw [ite_eq_left hk] at valid
+  have tokens := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp valid).1).2
+  have present : src.d.constTy.isEmpty = false := by
+    cases e : src.d.constTy with
+    | nil => rw [e] at tokens; cases tokens
+    | cons => rfl
+  have use : ArgumentUse src src.d.site a := by
+    refine .inr (.inl ⟨none, src.d.constTy, .inl ?_, item⟩)
+    simp only [rawItems, List.mem_append]
+    repeat apply Or.inl
+    simp only [Modules.DeclView.writtenTypes, List.mem_append]
+    exact .inl (.inl (.inr (by simp [present])))
+  have home : src.m ∈ p.unitModules := by
+    simp only [Modules.Program.unitModules, bound]
+    exact owner.home
+  have check : ApplicationChecks src := by
+    rw [atSource]
+    exact (ea.1 pr l3 p _ home (pass _ home).1).2 _ _
+      (List.mem_flatMap.mpr ⟨src.f, file, List.mem_map.mpr ⟨src.d, decl, rfl⟩⟩)
+  have localPass : ArgumentsPass src.pr src.l3 src.p := by rw [atSource]; exact pass
+  rw [← head]
+  exact (check.1 localPass).2.2.1 _ _ use
+
+theorem supplied_use (ea : ExpandedArguments) (pass : ArgumentsPass pr l3 p)
+    (scope : ScopeOf pr l3 p r sc) (kinds : xs.map Argument.kind = header sc)
+    (args : fullList sc [] xs = true) (use : Use sc s a)
+    (sub : substitute xs a = some b) {d : NominalDemand} (part : Subterm b d.term) :
+    fullArgument sc [] d.term = true := by
+  rcases use with call | arg
+  · obtain ⟨f, ys, rfl, ok⟩ := supplied_call ea kinds args (checked_call ea pass scope call) sub
+    exact supplied_nominal ok.1 part
+  · obtain ⟨v, eq, ok⟩ := substitute_full ea kinds args a (checked_argument ea pass scope arg)
+    cases Option.some.inj (eq.symm.trans sub)
+    exact full_subterm ok part
 
 private theorem template_step (ea : ExpandedArguments) (formed : Formed pr l3 p)
     (source : SourceFormat p) (body : Defined pr l3 p i.fn sc)
