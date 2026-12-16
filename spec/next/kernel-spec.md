@@ -950,7 +950,7 @@ The rejected conditions:
 3. a field suffix that names no field of its base's type, in the semantic stage, at the use;
 4. an expression whose mode or type differs from the pair that its position fixes, in the semantic stage, at that expression, payload the expected and the actual mode and type; where [TYPE-7] rejects a reference binding used as a value, this condition forms no rejection;
 5. a binder list whose count differs from its call's result count, or whose callee declares one result, in the semantic stage, at the call, payload the written count and the callee's results;
-6. a construction whose nominal's arguments are written after the `::` with which a call of a generic function writes its arguments, are absent where the nominal is generic, or differ in count from the nominal's parameters, in the semantic stage, at the construction;
+6. a construction whose nominal's arguments are written after the `::` with which a call of a generic function writes its arguments, are absent where the nominal is generic, or, after expansion [FN-3], differ from the nominal's parameters in count or in kind at any corresponding position, in the semantic stage, at the construction, payload the expected and actual expanded kind sequences for a count or kind mismatch;
 7. a construction where an expression statement or a binder list requires a call, in the semantic stage, at the construction.
 
 Rejection: [TYPE-5] at the failed condition's site, payload the condition and the fields that the condition names.
@@ -1177,9 +1177,10 @@ A symbolic template may assume a function parameter's formal contract while its 
 The rejected conditions, each judged in the semantic stage [DIAG-4] at the callee:
 
 1. a qualified member call that names no member of its interface;
-2. a qualified member call whose interface has two in-scope applications and that does not write the full application.
+2. a qualified member call whose interface has two in-scope applications and that does not write the full application;
+3. a call to a function parameter or a bound interface member that supplies further generic arguments to the callee.
 
-Rejection: [FN-5] at the callee, payload the condition, the written application and the in-scope applications of its interface.
+Rejection: [FN-5] at the callee, payload for conditions 1 and 2 the condition, the written application and the in-scope applications of its interface. For condition 3 the payload is the condition, the callee and the additional written generic arguments.
 
 [FN-6] Recursion is permitted, and a program has finitely many instances of its functions and of its nominal types: instantiation is finite by a structural rule over the finite written dependency graph, never by executing compile-time code or by a work, depth or time budget.
 The graph's nodes are the source function and source nominal templates, and its edges are calls, instantiated nominal uses in signatures and fields, function arguments, and calls through function parameters once their written bindings are resolved; group abbreviations are expanded before the graph is judged [FN-3], and every edge keeps its complete type, const and function argument list.
