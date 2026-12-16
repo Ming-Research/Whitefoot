@@ -167,6 +167,17 @@ private def underflow := condRej "CONST-1" 4 (cat 70 78) ["k - 1", "-1", "u64"]
 #guard constQuestions fieldsScope [.op "/" (.lit 1) (.lit 0), .lit 1] ==
   [condRej "CONST-1" 4 (cat 50 58) ["m - k"], condRej "CONST-1" 4 (cat 60 68) ["k - m"]]
 
+-- Interleaved type binders and the introduction's member functions
+-- contribute no const positions, even when the caller has other binders.
+private def mixedGroup : Generic :=
+  { name := "Pair", kind := "interface", binders := ["T", "m", "U", "k"] }
+
+example (sc : NameScope) (gi : Nat) (ρ : List CArg) :
+    (constants (forwards sc gi mixedGroup)).map (CArg.subst ρ) =
+      [CArg.subst ρ (.param (constParamIndex sc.d "m")),
+       CArg.subst ρ (.param (constParamIndex sc.d "k"))] :=
+  congrArg (List.map (CArg.subst ρ)) (Kernel.L3.constants_forwards sc gi mixedGroup rfl)
+
 -- Two invocations at one site with different callbacks. The callbacks
 -- have identical signatures and neither is invoked by g.
 private def sameSite : Program :=
