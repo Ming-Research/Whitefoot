@@ -5607,11 +5607,28 @@ commits:
 | `77853ae84`, the probes removed | 49685908712 | 235 s | 274 s |
 | `773676006`, main merged | 49687179506 | 252 s | 293 s |
 | `990ead0b8`, main merged again | 49690133253 | 364 s | 398 s |
+| `fcefc386a`, main's part L6 merged, the bridge carried over it | 49699142053 | 223 s | 261 s |
 
 Each of these restores the Lake build main last kept and rebuilds the
-modules changed since, this work's and main's alike. Between the last two,
-only main's merge changed anything (7 files of `proof/`); why the step grew
-by 112 s is not known. The times of the stages inside the step, which `.github/time-budgets.txt`
+modules changed since, this work's and main's alike. Between `773676006` and
+`990ead0b8`, only main's merge changed anything (7 files of `proof/`); why
+the step grew by 112 s is not known.
+
+Main's part L6 (`863a62d5e`) gave the machine the host's steps, among them
+its termination of an execution, and removed the lemma that carried a walk
+under the empty environment to every environment: a walk under another
+environment may also take the host's termination, which the empty
+environment names none of. The bridge now reads `reaches_empty` (`WalkSafe.lean`): every
+machine an execution reaches is one the walk reaches or the host's
+termination of one. A frame runs only where the execution has not ended
+(`walk_live_node`), and the termination keeps the record of the trace
+(`terminate_record`) and adds at most its own event, which is no access, so
+the realization, the record and the race freedom hold at every machine as
+before. The walk itself, its 102 subtrees and its 34 steps, did not change:
+under the empty environment the host neither terminates nor produces an
+outcome for a strand `envFree` admits. The check of the merge before this
+change (run 49697859618) rebuilt 447 of 506 modules, as a wide build held to
+the row of `proof-build`, and failed at the removed lemma. The times of the stages inside the step, which `.github/time-budgets.txt`
 holds to its rows (`proof-build-cached`, `proof-build-cached-wide` and
 `proof-build`), are only in the job's log, which GitHub gives only to a user
 with administrator rights on the repository, and this work's tools have
