@@ -246,6 +246,9 @@ RootWalksDecide L3 open
 # Part 14.4 (#1265), TypeProof/InstanceChecks.lean. entryChecksExact_of_parts
 # joins parts 2 to 9 with ViewSources. successfulEntryConsts uses the
 # local literal propagation steps at a successful entry.
+# Part 2, TypeProof/EntryConsts.lean proves entryConstChecks_of from
+# ConstArgumentSources, ModuleVerdictSources, InventoryConditionsGiveOnce
+# and written evaluation on the program of each entry.
 EntryConstChecks L3 open
 EntryFunctionChecks L3 open
 FullArgumentsRead L3 open
