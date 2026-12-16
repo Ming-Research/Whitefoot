@@ -384,6 +384,38 @@ private def memberNominal (xs : List Argument) :=
   ts == [(Ty.u8, cat 117 145), (Ty.prelude "Slots" [Ty.u8] [.lit 4], cat 155 192),
          (boxed, cat 117 145), (Ty.prelude "Slots" [Ty.u8] [.lit 6], cat 155 192)]
 
+-- The first I carries its span. The second has a separate path use,
+-- after a function parameter whose signature also exchanges a value.
+-- Both introductions report the same written swap in I [FN-3, TYPE-9].
+private def memberOrder (nominal : Bool) (t u v : Ty) : List Rejection :=
+  let intro (a n : String) (s : Option Site) : Generic :=
+    { name := "I", kind := "interface", group := some (here "I"), binders := [a, n], groupSite := s }
+  let gs := memberParams ++ [intro "U" "m" (some (cat 540 541)),
+    { name := "between", kind := "fn", fnSig := some memberSig }, intro "V" "k" none]
+  let later := sigUse constructedFile (here "I") 680 681
+  let d : DeclView :=
+    { kind := if nominal then .struct else .func, name := if nominal then "Ordered" else "ordered"
+      generic := true, header := { generics := gs }, site := cat 500 710
+      rawArgSites := [(0, cat 571 599), (1, cat 610 647)]
+      clientNames := if nominal then [(later, none)] else [] }
+  let r := memberProgram.view constructedFile
+  let p := bundleProgram constructedFile { r with items := r.items ++ [.decl d],
+    uses := if nominal then [] else [later] }
+  let sc := NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
+  let inv := Inventory.ofProgram fixtureParams l3Fixture p
+  let σ := [t, u, v]
+  let ρ := [CArg.lit 2, .lit 4, .lit 6]
+  placementReports inv (if nominal then nominalPlacementQuestions sc σ ρ
+    else functionQuestions (typeDecl sc inv).2 (some (σ, ρ)))
+
+private def otherArray := Ty.prelude "Array" [.int 16 false]
+#guard memberOrder false boxed arrayU8 otherArray == [headerSwap]
+#guard memberOrder true boxed arrayU8 otherArray == [headerSwap]
+#guard memberOrder false arrayU8 boxed otherArray == [refused (cat 571 599) .exchangeOperand]
+#guard memberOrder true arrayU8 boxed otherArray == [refused (cat 571 599) .exchangeOperand]
+#guard memberOrder false boxed boxed arrayU8 == [headerSwap]
+#guard memberOrder true boxed boxed arrayU8 == [headerSwap]
+
 /-! MOD-8 still requires a definition. Inspect the reached instance
 independently, including the caller and call site on the reported error. -/
 
