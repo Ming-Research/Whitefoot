@@ -831,12 +831,13 @@ theorem type_site (lr : LookupByRoleOnly) (sc : NameScope) (pt : Point)
 its arguments after group expansion. -/
 theorem expanded_type {enc : Encoding} (faithful : EncodingFaithful enc)
     {sc : NameScope} {s : Site} {ys : List Argument} {w : TyW}
-    (exp : Expands sc none s [w] ys) (single : expandItem sc none s w = .ok [.ty t]) :
+    (exp : Expands sc none s [w] ys)
+    (single : expandItemAt (declCount sc.p + 1) sc none s w = pure (.ok [.ty t])) :
     ∃ a ∈ ys, typePart a = some t := by
   obtain ⟨xs, hx, types, _⟩ := faithful.2.2.2.2.1 _ _ _ _ _ exp
   have eq : expandArgs sc none s [w] = (some [.ty t], []) := by
-    simp only [expandArgs, List.map_cons, List.map_nil, single]
-    rfl
+    simp only [expandArgs, expandArgsAt, List.mapM_cons, List.mapM_nil, single]
+    all_goals rfl
   rw [eq] at hx
   cases hx
   apply mem_typeParts
@@ -947,23 +948,27 @@ private theorem nominal_candidate {sc : NameScope} {n : String} {dst : Modules.T
   obtain rfl := List.mem_singleton.mp hm
   exact ⟨found, (List.mem_filter.mp hcl).1⟩
 
-private def resolved (sc : NameScope) (q : Modules.Path) : Option Modules.Target :=
+def resolved (sc : NameScope) (q : Modules.Path) : Option Modules.Target :=
   match q.single? with
   | some n => Modules.resolveName sc.pr sc.p sc.m sc.f .typeName n
   | none => Modules.resolvePath sc.pr sc.p sc.m sc.f .typeName q
 
-theorem single_nominal {sc : NameScope} {u : NameUse} {n : String} {x : Found}
-    (dom : u.domain = .nominal) (hs : u.path.single? = some n)
+theorem single_nonlabel {sc : NameScope} {u : NameUse} {n : String} {x : Found}
+    (dom : (u.domain == .label) = false) (hs : u.path.single? = some n)
     (get : lookup sc u = .ok x) : sc.candidates u = [x] := by
   unfold lookup at get
-  simp only [hs, dom, show (NameDomain.nominal == .label) = false by rfl,
-    Bool.false_eq_true, ↓reduceIte] at get
+  simp only [hs, dom, Bool.false_eq_true, ↓reduceIte] at get
   split at get
   · cases get
     assumption
   · split at get <;> cases get
 
-private theorem target_source {sc : NameScope} {u : NameUse}
+theorem single_nominal {sc : NameScope} {u : NameUse} {n : String} {x : Found}
+    (dom : u.domain = .nominal) (hs : u.path.single? = some n)
+    (get : lookup sc u = .ok x) : sc.candidates u = [x] :=
+  single_nonlabel (by rw [dom] <;> rfl) hs get
+
+theorem target_source {sc : NameScope} {u : NameUse}
     (dom : u.domain = .nominal) {dst : Modules.Target} {c : DeclClass}
     (get : lookup sc u = .ok (.target dst c)) :
     resolved sc u.path = some dst ∧ c ∈ targetClasses sc.pr sc.l3 dst ∧ c ∈ u.admits := by
@@ -1042,8 +1047,8 @@ private theorem read_field (ea : ExpandedArguments) (lr : LookupByRoleOnly)
       rw [body] at exp
       obtain ⟨_, faithful⟩ := ea.2.2.2.2.2
       refine .inr (.inr (expanded_type faithful exp ?_))
-      simp [expandItem, ordinary_target get, read]
-      rfl
+      simp [expandItemAt, ordinary_target get, read]
+      all_goals rfl
     | _ => exact .inl (fun _ _ => rfl)
 
 /-! ## Written fields -/
