@@ -344,8 +344,8 @@ def LinkedCode.ofInstances (inv : Inventory) (inputs : Inputs) (start : P)
   guard (instances.map (·.id)).Nodup
   let tc := L3.actualCells inv L3.segmentsLengths
   let definitions ← instances.zipIdx.mapM fun (app, i) => do
-    let fn ← instanceOf app.name app.types app.consts inv
-    let d ← supply tc inputs fn app.types app.consts (CallPoint.enter (P := P) i) (.resume i)
+    let selected ← specializationOf app.name app.types app.consts inv
+    let d ← supply tc inputs selected.fn app.types selected.consts (CallPoint.enter (P := P) i) (.resume i)
     return { d with fn := { fn with name := app.id } }
   return { start, source := source definitions, definitions }
 

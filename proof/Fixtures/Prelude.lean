@@ -2,6 +2,7 @@ import Whitefoot.Prelude.Boundary
 import Whitefoot.Calls
 import Whitefoot.Constants
 import Whitefoot.OpMeaning
+import Fixtures.States
 
 /-! # PRE-1 through L13, L3, L6 and L7 -/
 
@@ -57,8 +58,8 @@ private def flagIs (b : Bool) (name : String) :=
   let b := fn.boundary
   b.row == [⟨.writes, "window", [.part .filled]⟩, ⟨.writes, "window", [.measure "len"]⟩] &&
   match b.ensures[1]?.map RelClause.stated with
-  | some (.rel (.cmp .eq (.field (.deref (.name "window")) "cap")
-      (.field (.deref (.entry (.name "window"))) "cap"))) => true
+  | some (.rel (.cmp .eq (.measure (.deref (.name "window")) "cap")
+      (.measure (.deref (.entry (.name "window"))) "cap"))) => true
   | _ => false
 #guard (Prelude.direct "clear" [slots] [slots, u8]).isNone
 #guard (Prelude.direct "free_empty" [Ty.prelude "Box" [Ty.prelude "Slots" [u8]]] []).isSome
@@ -72,7 +73,7 @@ private def flagIs (b : Bool) (name : String) :=
   (b.substRow args).map (·.access.path.root) == [.binding "ks", .binding "dst"] &&
   (footprint b args).map (·.access.path.root) == [.binding "ks"] &&
   match b.requires.map RelClause.stated with
-  | [.rel (.cmp .lt (.name "index") (.field (.deref (.name "keys")) "len"))] => true
+  | [.rel (.cmp .lt (.name "index") (.measure (.deref (.name "keys")) "len"))] => true
   | _ => false
 
 -- FN-2 substitutes the capacity into both sides of the boundary. The
@@ -98,5 +99,63 @@ private def flagIs (b : Bool) (name : String) :=
 #guard (Prelude.instanceOf "clear" [slots, u8]).isSome
 #guard (Prelude.instanceOf "clear" [slots, Ty.u64]).isNone
 #guard (Prelude.instanceOf "free_empty" [u8]).isNone
+
+-- The grammar initially gives a field spelling. Resolution above is
+-- what distinguishes the measure from an ordinary field.
+#guard ((Prelude.function? "clear").bind Prelude.Function.block).any fun b =>
+  match b.ensures[1]?.map Ensures.body with
+  | some (.rel (.cmp .eq (.field (.deref (.name "window")) "cap")
+      (.field (.deref (.entry (.name "window"))) "cap"))) => true
+  | _ => false
+
+#guard ((Prelude.function? "key_set_read_key").bind Prelude.Function.block).any fun b =>
+  match b.requires with
+  | [.rel (.cmp .lt (.name "index") (.field (.deref (.name "keys")) "len"))] => true
+  | _ => false
+
+#guard (Prelude.specializationOf "place_back" [slots, u8]).bind Prelude.Specialization.writes ==
+  some [("window", { path := [], selection := .window "next" }),
+        ("window", { path := [], selection := .measure "len" })]
+
+-- REL-6 gives the same requirement at a call and at a binding with
+-- renamed parameters. The fixture's values has length three.
+private def requiresFull (cap : Nat) : Option Bool := do
+  let app ← Prelude.specializationOf "slots_into_array" [Ty.u64] [.lit cap]
+  let [.holds .requirement 0 (.rel r) none] := owedAtCall app.contract [.name "values"] | none
+  let formal : Contract := { params := ["items"], result := "out", requires := [], ensures := [] }
+  let [.entails [] (.rel (.cmp .eq (.measure (.name "items") "len") (.lit 64 false n)))] :=
+    bindingOwed formal app.contract (fun _ => false) | none
+  guard (n == Int.ofNat cap)
+  guard (owedAtExit app.contract ⟨none⟩ app.fn.boundary.supplied (fun _ => none)).isEmpty
+  evalRel RelProbe.setting RelProbe.fr r
+
+#guard requiresFull 3 == some true
+#guard requiresFull 2 == some false
+
+-- Feed L8 the instantiated declaration. Both the length and the
+-- quantified postcondition must survive the call. Each can fail alone.
+private def arrayType : MT → Option RelProbe.T
+  | .owned (.int 64 false) => some RelProbe.u64
+  | .owned (.named (.prelude "Array") [.int 64 false] [.lit 2]) => some (.arr RelProbe.u64)
+  | _ => none
+
+private def fillFacts (contents : List Int) : Option (List Bool) := do
+  let app ← Prelude.specializationOf "array_filled" [Ty.u64] [.op "+" (.lit 1) (.lit 1)]
+  let decl ← app.declared StateProbe.stSetting arrayType
+  let info : CallInfo StateProbe.stSetting :=
+    { callee := app.fn.name, contract := decl.contract, values := [("value", "seed")],
+      result := "filledArray", resultTy := decl.resultTy, ctx := decl.ctx, site := "fill" }
+  let before := ({} : StateProbe.St).addValue "seed" .own RelProbe.u64
+  guard (info.formedIn before && info.ctx.supplied)
+  let after := callContinuation StateProbe.stSetting before info
+  let frame := { RelProbe.fr with roots := [
+    RelProbe.entryOf "seed" RelProbe.u64 (.owned (RelProbe.u 7)),
+    RelProbe.entryOf "filledArray" (.arr RelProbe.u64) (.owned (RelProbe.arrV contents))] }
+  return (after.facts.filter (·.source == .call)).map fun f =>
+    decideStated RelProbe.setting frame f.stated
+
+#guard fillFacts [7, 7] == some [true, true]
+#guard fillFacts [7] == some [false, true]
+#guard fillFacts [7, 8] == some [true, false]
 
 end PreludeProbe

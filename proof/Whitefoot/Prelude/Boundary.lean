@@ -1,6 +1,7 @@
 import Whitefoot.Typing
 import Whitefoot.RelRead
 import Whitefoot.RelLink
+import Whitefoot.StateSource
 
 /-! # PRE-1 at the ordinary callable boundary
 
@@ -42,12 +43,26 @@ private def entries : Nat → List Modules.STok → Option EffRow
     | _ => return ⟨cat, root, []⟩ :: (← entries fuel rest)
   | _, _ => none
 
+/-- The two views of one application. L6 reads the effect row and
+contract footprint. REL-6 and CALL-6 also need the result binder. -/
+structure Specialization where
+  fn : Fn Ty RelClause
+  contract : Contract
+  consts : List CArg
+
+/-- Keep an enclosing symbolic const argument as its own closed root.
+At a concrete instance CONST-1 folds the expression before substitution. -/
+def constTerm (a : CArg) : Term :=
+  match a with
+  | .lit n => .lit 64 false (Int.ofNat n)
+  | _ => .name ("%const " ++ a.text)
+
 -- spec PRE-1 c602848334d30c76
 -- spec PRE-1 dfa8e430f6f7b5b3
 /-- Convert a well-kinded application into the one callable boundary used
 at calls and in function-kind bindings. Result names enter contracts only. -/
 def Function.instantiate (f : Function) (inv : Inventory) (ctx : List Bound)
-    (types : List Ty) (consts : List CArg) : Option (Fn Ty RelClause) := do
+    (types : List Ty) (consts : List CArg) : Option Specialization := do
   let h := f.header
   let sc := f.scope
   let ps := expandParams sc h.generics
@@ -66,21 +81,56 @@ def Function.instantiate (f : Function) (inv : Inventory) (ctx : List Bound)
         | _ => .ref
       else .owned
     return ({ name := p.name, mode, type := t } : Param Ty)
-  let results ← h.results.mapM read
+  let [result] := h.results | none
+  let ty ← read result
   let row ← if h.row == [.lit "pure"] then some [] else entries h.row.length h.row
   guard (row.all fun e => params.any fun p => p.name == e.root && p.mode != .owned)
   let block ← f.block
   let closed := ((params.filter (·.mode == .owned)).map (·.name)) ++
-    ((h.generics.filter (·.kind == "const")).map (·.name))
+    (constBinders h.generics)
   let boundary : Boundary Ty RelClause :=
-    { params, results, row, waits := h.waits, supplied := true,
+    { params, results := [ty], row, waits := h.waits, supplied := true,
       requires := block.requires.map (RelClause.ofRequires block closed),
-      ensures := block.ensures.map (RelClause.ofEnsures block closed (h.results.map (·.name))) }
-  return { name := f.name, boundary, body := none }
+      ensures := block.ensures.map (RelClause.ofEnsures block closed [result.name]) }
+  return { fn := { name := f.name, boundary, body := none }, consts,
+           contract := block.contract (params.map (·.name)) result.name }
+
+def specializationOf (name : String) (types : List Ty) (consts : List CArg := [])
+    (inv : Inventory := Inventory.of []) (ctx : List Bound := []) : Option Specialization :=
+  (function? name).bind fun f => f.instantiate inv ctx types consts
 
 def instanceOf (name : String) (types : List Ty) (consts : List CArg := [])
     (inv : Inventory := Inventory.of []) (ctx : List Bound := []) : Option (Fn Ty RelClause) :=
-  (function? name).bind fun f => f.instantiate inv ctx types consts
+  (specializationOf name types consts inv ctx).map (·.fn)
+
+/-- The declaration for L8's call transfer. Reconstruct reference kinds
+from L6's separate modes before mapping the types into the setting. -/
+def Specialization.declared (app : Specialization) (σ : StateSetting)
+    (ty : MT → Option σ.Ty) : Option (DeclaredFn σ) := do
+  let b := app.fn.boundary
+  let params ← b.params.mapM fun p => do
+    let mt := if p.mode == .owned then MT.owned p.type else .ref (RefKind.ofReferent p.type)
+    return (p.name, ← ty mt)
+  let [result] := b.results | none
+  let resultTy ← ty (.owned result)
+  let written := b.refParams.filter fun x => b.row.any fun e => e.cat == .writes && e.root == x
+  let consts := app.consts.flatMap fun a => (constTerm a).names
+  return { params := app.contract.params, contract := app.contract, resultTy,
+           ctx := { params, written, consts, results := [(app.contract.result, resultTy)], supplied := b.supplied } }
+
+/-- The row of the selected instance for StateSetting.rowWrites. Keep
+each terminal measure and window part separate from its base. -/
+def Specialization.writes (app : Specialization) : Option (List (String × RowRegion)) :=
+  (app.fn.boundary.row.filter (·.cat == .writes)).mapM fun e => do
+    let selection ← match e.steps with
+      | [] => some SRowSelection.whole
+      | [.measure _] => some .whole
+      | [.part .next] => some (.window "next")
+      | [.part .last] => some (.window "last")
+      | [.part .filled] => some (.window "filled")
+      | [.part .free] => some (.window "free")
+      | _ => none
+    return (e.root, { path := [], selection })
 
 /-- Apply the direct header only after OP-10 has fixed the window and
 element types. The ordinary FN-2 header also serves function actuals. -/
