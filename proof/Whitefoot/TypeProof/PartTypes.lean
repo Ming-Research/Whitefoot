@@ -587,7 +587,7 @@ private theorem count_indexed {α : Type} (xs : List α) (f : Nat × α → List
     rw [List.flatMap_cons, List.map_append, List.count_append, eq, ih, List.map_cons,
       List.flatMap_cons, List.length_append]
 
-private theorem header_consts (sc : NameScope) :
+theorem header_consts (sc : NameScope) :
     (header sc).count .const = (elaborate sc sc.d).cparams := by
   unfold header expandParams
   change _ = (constBinders sc.d.header.generics).length
@@ -617,7 +617,7 @@ private theorem header_consts (sc : NameScope) :
     repeat' split
     all_goals rfl
 
-private theorem header_types (sc : NameScope) :
+theorem header_types (sc : NameScope) :
     (header sc).count .ty = (elaborate sc sc.d).tparams.length := by
   change (header sc).count .ty = (boundsOf sc sc.d).length
   unfold header boundsOf
@@ -1092,9 +1092,9 @@ open L3.PartTypes
 instance. Substitution adds only paths inside the actual arguments. -/
 theorem partTypesFromFields_of (ea : ExpandedArguments) (lr : LookupByRoleOnly) :
     PartTypesFromFields := by
-  intro pr l3 p formed finite t concrete
+  intro pr l3 p formed finite t applied
   apply L3.Cover.finiteSet
-  refine all_parts formed.1 ?_ concrete.1
+  refine all_parts formed.1 ?_ applied
   intro m name us ds arity
   obtain ⟨root, ok, gen, eq⟩ := seed ea arity
   refine ⟨root, ok, projected_cover formed.1.1 (projected_finite finite) ?_ ?_ gen, eq⟩
