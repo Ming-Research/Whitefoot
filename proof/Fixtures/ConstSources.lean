@@ -10,8 +10,8 @@ import Whitefoot.TypeProof.ModuleResolution
 # Programs at the edge of where const arguments come from
 
 The coverage claim of `ConstArgumentSources` ranges over arbitrary record
-views, including views the parser never forms. Seven examples satisfy
-the sufficient conditions for `L3.ArgumentsPass` below. Separate controls
+views, including views the parser never forms. The examples distinguish
+slot collection from the conditions for `L3.ArgumentsPass`. Separate controls
 check the effect of extra prelude classes and distinguish the two lookups
 of a binding's interface without that premise (#1261).
 -/
@@ -156,10 +156,9 @@ def opWithConst : Program :=
          [tyP "u64", tyP "u8", [.const three]]))) (cat 29 51),
        exitWith "0" (cat 60 90)] (cat 20 28))]
 
--- Chapter 6's argument checks pass, and the slot of `3` has no receiving
--- const parameter: an operation family is no function a function argument's
--- lookup admits.
-#guard argumentsPass fixtureParams l3Fixture opWithConst
+-- OP-7 rejects the written argument. Its token still has a slot with
+-- no receiver because the operation family is not a generic function.
+#guard !argumentsPass fixtureParams l3Fixture opWithConst
 #guard (slotsOf fixtureParams l3Fixture opWithConst "main").any fun a =>
   a.value == three && a.position == 2 && a.receiver.isNone
 
@@ -486,7 +485,7 @@ private def convert (extra : Bool) : CallW :=
     ([tyP "u8", tyP "u64"] ++ if extra then [symbolic] else [])
 
 private def program (c : CallW) (extra : List Generic := []) (decls : List DeclView := [])
-    (params : List Param := []) : Program :=
+    (params : List Param := []) (head : Option Site := none) : Program :=
   let fn := fnView "f"
     { generics := [{ kind := "const", name := "n", ty := tyP "u64" }] ++ extra, params,
       results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] }
@@ -494,7 +493,8 @@ private def program (c : CallW) (extra : List Generic := []) (decls : List DeclV
      stmt (.ret [.atom (lit "unit" "" (cat 85 89))]) (cat 78 90)] (cat 23 41)
   { host := stdHost, stdRoot := Kernel.Modules.Reader.stdDir, graphs := [], main := .bundle [constructedFile],
     records := [(constructedFile, { items := (pair :: decls).map ItemView.decl ++
-      [.decl { fn with generic := true }] })] }
+      [.decl { fn with
+        generic := true, argumentSites := head.toList.map fun site => ((1, 0), { argument := site }) }] })] }
 
 private def source (p : Program) : Bool :=
   VerdictInputs.sourceRecords p
@@ -586,6 +586,15 @@ private def isolatesArgument (build : List TyW → Program) : Bool :=
 #guard !VerdictInputs.clean fixtureParams l3Fixture (exchangeCall [symbolic])
 #guard reportsAt (formalCall [symbolic]) (Kernel.condRej "FN-5" 3 (cat 50 62) ["pick", "n"])
 #guard reportsAt (memberCall [symbolic]) (Kernel.condRej "FN-5" 3 (cat 50 65) ["G::pick", "n"])
+
+-- The return type occupies root zero. The next root marks only the
+-- callee. An independent argument error still belongs to its own use.
+private def markedFormal : Program :=
+  program (callW (here "pick") (cat 50 78) [] [tyN "Option" [tyP "u8"], [.const { left := .name "missing" }]])
+    [{ kind := "fn", name := "pick", fnSig := some unitSigW }] (head := some (cat 50 54))
+
+#guard reportsAt markedFormal (Kernel.condRej "FN-5" 3 (cat 50 54) ["pick", "Option<u8>", "missing"])
+#guard (VerdictInputs.atUse fixtureParams l3Fixture markedFormal (cat 50 78)).contains "CONST-1"
 
 private def qualifiedMember (args : List TyW) : Program :=
   let c := callW (here "G") (cat 50 68) [] args (some "pick")

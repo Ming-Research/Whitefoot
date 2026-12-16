@@ -706,13 +706,13 @@ private def tagShape (hdr : Sig) (args : List TyW) : List Staged :=
   let staged := moduleStaged fixtureParams l3Fixture p bundleModule
   (argumentFaults sc).filter fun x => x.2.rule == "TYPE-5" && staged.contains x
 
-private def wrongTagShape : List Staged :=
+private def wrongTagShape (expected : List String) : List Staged :=
   [(.semantic, condRej "TYPE-5" 6 (cat 25 35)
-    [(DeclId.program bundleModule "Tag").text, "1 arguments after the name", "0 after `::`"])]
+    [(DeclId.program bundleModule "Tag").text, s!"{expected}", "[const]"])]
 
-#guard tagShape {} [[.const { left := .num 1 }]] == wrongTagShape
+#guard tagShape {} [[.const { left := .num 1 }]] == wrongTagShape []
 #guard tagShape {} [] == []
-#guard tagShape { generics := [{ name := "T" }] } [[.const { left := .num 1 }]] == wrongTagShape
+#guard tagShape { generics := [{ name := "T" }] } [[.const { left := .num 1 }]] == wrongTagShape ["type"]
 #guard tagShape { generics := [{ name := "T" }] } [tyP "u8"] == []
 
 -- Missing names on either side are resolution errors at the name, even
