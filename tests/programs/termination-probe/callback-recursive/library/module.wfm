@@ -1,3 +1,0 @@
-public fn apply<fn visit(n: u64) -> result: unit pure>(n: u64) -> result: unit pure doc "Forwards the input to the callback.";
-
-public fn apply_smaller<fn visit(n: u64) -> result: unit pure>(n: u64) -> result: unit pure doc "Calls the callback with a smaller input when positive.";

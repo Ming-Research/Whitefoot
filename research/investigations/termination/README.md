@@ -106,23 +106,23 @@ entry and compare it to the edge read, with no runtime copy. Each side
 proves its read domains in its own state by REL-3 and REL-4. No new
 arithmetic derivation is needed for the two examples below.
 
-- **Scan in A2.** Write (L) for the length from the unchanged read-only
-  reference and (h) for the header's `at`. The continuing path has
-  (h<L), so the subscript is defined and (h+1) is within the unsigned
-  64-bit range. Its next `at` is exactly (h+1), after the increment and
-  before the labeled transfer. The header invariant (h\le L) is a
+- **Scan in A2.** Write `L` for the length from the unchanged read-only
+  reference and `h` for the header's `at`. The continuing path has
+  `h < L`, so the subscript is defined and `h + 1` is within the unsigned
+  64-bit range. Its next `at` is exactly `h + 1`, after the increment and
+  before the labeled transfer. The header invariant `h ≤ L` is a
   fact of the header, and the edge proves `at <= text^.len` again for
-  its new value. With the same (L) in both reads, DER-1 refutes the
-  negation of (L-(h+1)<L-h) by the equality for the increment. The
+  its new value. With the same `L` in both reads, DER-1 refutes the
+  negation of `L - (h + 1) < L - h` by the equality for the increment. The
   two exits owe no decrease. A bound on the next `at` by itself cannot
   prove descent.
 - **Halving in A3.** The entry `n` is a by-value parameter. The recursive
   edge follows `n > 1`. The positive literal divisor discharges the
   unsigned division domain. The draft operation row for `/` with
-  unsigned input and constant divisor publishes (2r\le n), where
-  (r) is the value bound to `rest`. Read (r) from the evaluated actual
-  and (n) from entry. Under the negation (r\ge n), the inequalities
-  yield (2n\le n), inconsistent with (n\ge 2); DER-1 can use the
+  unsigned input and constant divisor publishes `2r ≤ n`, where
+  `r` is the value bound to `rest`. Read `r` from the evaluated actual
+  and `n` from entry. Under the negation `r ≥ n`, the inequalities
+  yield `2n ≤ n`, which contradicts `n ≥ 2`. DER-1 can use the
   published linear bound directly. Comparing a decremented replacement
   against its immediate predecessor would miss an activation that resets
   the counter before making every call.
@@ -297,12 +297,25 @@ Ownership is modeled as a finite tree with a checked relation to its
 selected parts. Its correspondence to every Whitefoot storage operation,
 the modular evidence interface, and C and D are paper arguments.
 
+The [Lean CI run](https://github.com/Ming-Research/Whitefoot/actions/runs/49781626966)
+on `5d1dd4196d1bbbb42689df9800665a20aa5d01bc` checked the model with
+`perl ../.github/run-check.pl proof-build lean TerminationProbe.lean` from
+`proof/`, using a byte-identical copy of the research model. Lean
+reported only `propext` and `Quot.sound` for the five printed results.
+Four modified copies failed their corresponding assertions after
+allowing marked calls in atomic regions, ignoring a failing cyclic
+decrease, accepting an ungrounded mark, or letting a mark excuse a
+failed written measure. The positive controls cover a resolved host
+wait and join and two entries of the same inner loop with fresh ranks.
+
 ## Runnable examples
 
 Each row lists a current Whitefoot entry with success or an observation
 boundary, and the verdict after attaching the candidate annotations
-described in the row. The native executables use the candidate probe
-inputs only to select a case.
+described in the row. Shared test executables contain several examples.
+Each candidate verdict concerns the named construct with its surrounding
+obligations discharged. The native invocation argument count only selects
+which example executes.
 
 | Case | Current entry and observation | Candidate judgment |
 | --- | --- | --- |
@@ -322,11 +335,13 @@ inputs only to select a case.
 | R7 | [Unmeasured](examples/unmeasured.wf), zero arguments calls `ordinary_return` and returns zero | Reject a marker on `ordinary_return` with no marking cause. |
 | Marked spin | [Unmeasured](examples/unmeasured.wf), one argument reaches the same loop as R1 | Accept the loop with `spin_forever` marked and its call chain marked. |
 
-The controls and finite cases ran in [native CI](https://github.com/Ming-Research/Whitefoot/actions/runs/49780427405)
-on `1a510c8df850040f602f7f525abfada9f3b55337` through
+The controls and finite cases ran in [native CI](https://github.com/Ming-Research/Whitefoot/actions/runs/49781237114)
+on `dce44ef15b85e7a5a2c818831603bdc5c5d7eb07` through
 `termination_research_finite_programs`, `termination_research_marked_controls`
 and `termination_research_concrete_callback_cycles` in the compiler's
-program suite. Each of the four nonreturning argument modes in
+program suite, together with the probes for R5 and R6. The callback test
+also required the two `--check-module pkg::library` outputs and statuses
+to agree. Each of the four nonreturning argument modes in
 `unmeasured.wf` hit the test's 200 ms deadline. The service's waiting
 mode reported an unresolved guard and an implicit join. The corresponding
 native observations for R5 and R6 are above. These processes were

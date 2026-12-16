@@ -1,4 +1,0 @@
-pkg::library: [];
-pkg: [pkg::library, std::process];
-
-entry callback = pkg::main;
