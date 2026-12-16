@@ -92,6 +92,7 @@ private theorem covered_prefix {c : Ctx Ty} {name : String} {w : Bool}
   simp only [entryCovers, Bool.and_eq_true, decide_eq_true_eq] at cover
   exact ⟨ov_judge_same (beq_iff_eq.mp cover.2), cover.1.2⟩
 
+omit [DecidableEq Ty] in
 /-- The appended filled part cannot occur in a covering row entry. -/
 private theorem row_filled_prefix (e : RowEntry) (l : Loc Ty) (t : Ty)
     (len : (e.path.place (Ty := Ty)).steps.length ≤ (l.known.extend [.part t .filled]).steps.length)
@@ -104,7 +105,7 @@ private theorem row_filled_prefix (e : RowEntry) (l : Loc Ty) (t : Ty)
     exfalso
     have all : (l.known.steps ++ [StepR.part t .filled]).length ≤ n := by
       change n ≤ (l.known.steps ++ [StepR.part t .filled]).length at len
-      simp [RPlace.extend] at len ⊢
+      simp only [List.length_append, List.length_singleton] at len ⊢
       omega
     have part : StepR.part t .filled ∈ e.path.place.steps := by
       have eq : e.path.place.steps = (l.known.steps ++ [StepR.part t .filled]).take n :=
