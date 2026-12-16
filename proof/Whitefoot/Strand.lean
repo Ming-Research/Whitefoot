@@ -39,9 +39,11 @@ inductive Mode (P : Type) where
   | run
   /-- At a join of `strands`, then reduce into `cells`, then go on. -/
   | joining (strands : List StrandId) (cells : List Cell) (next : P)
-  /-- At a host call, until the host produces the outcome, written to
-  `dest`. -/
-  | host (dest : Place) (next : P)
+  /-- At a host call, the `call`-th of its running activation's origin,
+  outstanding until the host produces its outcome (`produced`), which the
+  strand takes at its resume and writes to `dest` [HOST-2]. `writes` are the
+  places the host may write through the call's arguments. -/
+  | host (call : Nat) (dest : Place) (writes : List Place) (next : P) (produced : Option Held)
   /-- At an atomic statement on `target` that has begun: its guard's reads of
   one-word cells so far, each value with the count of claims of its cell when
   it was read, then the point at which it takes effect. -/
@@ -55,14 +57,19 @@ state, if any. -/
 inductive Pending where
   | release (p : Place) (walk : Owned → List ObjId)
   | endOfLife (o : ObjId) (receiver : Option Place)
+  /-- The end of an activation a self-tail transfer replaced [FN-10], once
+  its remaining releases have run: its bindings leave scope [REF-2] and the
+  store. -/
+  | drop (act : ActId)
 
-/-- One activation: its point, its identity, where its result goes in its
-caller, the contexts it started that are not joined yet, and its origin, the
-context or member it executes for. -/
+/-- One activation: its point, its identity, where its results go in its
+caller, result ordinal `i` to the `i`-th of `dests` [FN-1], the contexts it
+started that are not joined yet, and its origin, the context or member it
+executes for. -/
 structure Frame (P : Type) where
   point : P
   act : ActId
-  dest : Option Place := none
+  dests : List Place := []
   children : List StrandId := []
   origin : StrandId
 

@@ -1,6 +1,7 @@
 import Whitefoot.FirstCaseSchedules
 import Whitefoot.OverlapCase
 import Whitefoot.WalkClosure
+import Whitefoot.WalkTests
 
 /-!
 # A member of the first overlap case never returns
@@ -8,7 +9,14 @@ import Whitefoot.WalkClosure
 Replace the first call with a loop writing the same binding. The second
 call can still return if the site is taken. Under either choice at the
 site the starter cannot run the statement after it [WAIT-2], every prefix
-has empty external history and the execution always has a next step.
+the host has not terminated has empty external history, and the execution
+always has a next step.
+
+The host may terminate the execution at any step [HOST-2]: the variant
+takes no host effect, so a termination after none is always due. A
+terminated prefix ends with the host's status and its one termination
+event; the statement of the external history speaks of it as of every
+prefix, and the statement that the execution runs on says nothing of it.
 
 The two finite sets checked below cover arbitrary prefixes by
 `closes_reaches`. They keep host events and forget other events, so the
@@ -58,12 +66,15 @@ def StarterHeld (m : Machine SourcePt) : Prop :=
   ∃ st f fs, m.strand? [] = some st ∧ st.completed = false ∧ st.frames = f :: fs ∧
     (st.mode = .run → f.act = ([], 0) → f.point ∈ overlapStallEntryPoints)
 
-/-- At every prefix under either choice there is no end [EXEC-8], no host
-event [EXEC-7] and no stuck strand. Some strand can step and the starter
-has not passed the join. -/
+/-- At every prefix under either choice that the host has not terminated
+there is no end [EXEC-8], no host event [EXEC-7] and no stuck strand. Some
+strand can step and the starter has not passed the join. It says nothing of
+a prefix the host has terminated [HOST-2], which has ended with the host's
+status. -/
 def OverlapStallRunsOn : Prop :=
   ∀ (env : Env) (m : Machine SourcePt),
     Reaches overlapStallCode env.unordered (Machine.start overlapStallCode) m →
+      m.endedByHost = false →
       m.ended = none ∧ history m.trace = [] ∧
       (∀ s why, stepStrand overlapStallCode env.unordered m s ≠ .stop (.stuck why)) ∧
       ¬ Final overlapStallCode env.unordered m ∧ StarterHeld m
@@ -123,7 +134,7 @@ private theorem starterHeld_of_forget {m : Machine SourcePt} (h : starterHeld m.
 closures suffice for all environments. -/
 private def stallNode (e : Env) (m : Machine SourcePt) : Bool :=
   checkedAt overlapStallCode e ([], 0) m && (starterHeld m &&
-    decide (m.ended = none ∧ history m.trace = [] ∧
+    decide (m.ended = none ∧ history m.trace = [] ∧ m.hostDone = 0 ∧ m.record = true ∧
       (nextMachines overlapStallCode e.unordered m).isEmpty = false ∧
       (e.overlap [] 0 = false → m.store.get? overlapCaseRight ≠ some (.owned (.int 64 false 5)))))
 
@@ -139,28 +150,56 @@ private theorem stall_taken :
     closes overlapStallCode overlapTaken.unordered (stallNode overlapTaken) 14 = true := by
   decide +kernel
 
-theorem overlapStallRunsOn : OverlapStallRunsOn := by
-  intro env m hr
-  obtain ⟨e, fuel, hc, hk⟩ : ∃ (e : Env) (fuel : Nat),
-      closes overlapStallCode e.unordered (stallNode e) fuel = true ∧
+/-- What the test at a machine gives. -/
+private theorem stallNode_facts {e : Env} {m : Machine SourcePt} (h : stallNode e m = true) :
+    starterHeld m = true ∧ m.ended = none ∧ history m.trace = [] ∧ m.hostDone = 0 ∧
+      m.record = true ∧ (nextMachines overlapStallCode e.unordered m).isEmpty = false ∧
+      (e.overlap [] 0 = false → m.store.get? overlapCaseRight ≠ some (.owned (.int 64 false 5))) := by
+  simp only [stallNode, Bool.and_eq_true, decide_eq_true_eq] at h
+  exact h.2
+
+/-- The closure under the choice an environment takes at the site, which
+names no termination. -/
+private theorem stall_closes (env : Env) : ∃ (e : Env) (fuel : Nat),
+    closes overlapStallCode e.unordered (stallNode e) fuel = true ∧ e.inputs.termination = none ∧
       env.overlap [] 0 = e.overlap [] 0 := by
-    cases hk : env.overlap [] 0 with
-    | false => exact ⟨{}, _, stall_inOrder, rfl⟩
-    | true => exact ⟨overlapTaken, _, stall_taken, rfl⟩
-  obtain ⟨ht, hs, hf⟩ := closes_reaches hc stallNode_checked hk hr
-  simp only [stallNode, Bool.and_eq_true, decide_eq_true_eq, Machine.history_forget] at ht
-  obtain ⟨_, hh, he, hhist, hnext, _⟩ := ht
-  refine ⟨he, hhist, hs, ?_, starterHeld_of_forget hh⟩
-  intro hfinal
-  rw [nextMachines_of_final (hf.mp hfinal)] at hnext
-  contradiction
+  cases hk : env.overlap [] 0 with
+  | false => exact ⟨{}, _, stall_inOrder, rfl, rfl⟩
+  | true => exact ⟨overlapTaken, _, stall_taken, rfl, rfl⟩
+
+theorem overlapStallRunsOn : OverlapStallRunsOn := by
+  intro env m hr hb
+  obtain ⟨e, _, hc, h0, hk⟩ := stall_closes env
+  obtain ⟨hs, hm⟩ := closes_reaches hc h0 stallNode_checked hk hr
+  rcases hm with ⟨ht, hf⟩ | ⟨_, _, _, hx⟩
+  · obtain ⟨hh, he, hhist, _, _, hnext, _⟩ := stallNode_facts ht
+    refine ⟨he, by rw [← Machine.history_forget]; exact hhist, hs, ?_, starterHeld_of_forget hh⟩
+    intro hfinal
+    rw [nextMachines_of_final (hf hfinal)] at hnext
+    contradiction
+  · rw [(terminate_shape hx).2.1] at hb
+    cases hb
 
 theorem overlapStallHostHistory : OverlapStallHostHistory := by
   intro env m hr
-  obtain ⟨he, hh, _⟩ := overlapStallRunsOn env m hr
-  refine ⟨Machine.start overlapStallPlainCode, Reaches.refl _, he.symm, ?_⟩
-  rw [hh]
-  rfl
+  obtain ⟨e, _, hc, h0, hk⟩ := stall_closes env
+  rcases (closes_reaches hc h0 stallNode_checked hk hr).2 with ⟨ht, _⟩ | ⟨x, _, ht, hxt⟩
+  · obtain ⟨_, he, hh, _⟩ := stallNode_facts ht
+    refine ⟨Machine.start overlapStallPlainCode, Reaches.refl _, he.symm, ?_⟩
+    rw [← Machine.history_forget m, hh]
+    rfl
+  · -- The host terminated a prefix that has made no host effect: it may
+    -- terminate the source executed in order at its start alike.
+    obtain ⟨_, _, hh, hd, hrec, _⟩ := stallNode_facts ht
+    simp only [stepAt] at hxt
+    split at hxt
+    · obtain ⟨m', ht', hend, hhist⟩ := terminateStep_alike (y := Machine.start overlapStallPlainCode)
+        hxt hd rfl hrec (by rw [← Machine.history_forget x]; exact hh) rfl
+      have hmay : (Machine.start overlapStallPlainCode : Machine SourcePt).hostMay env.unordered = true := by
+        simp [Machine.hostMay, exhausted_unordered, Machine.start]
+      refine ⟨m', Reaches.step _ m' m' .terminate ?_ (Reaches.refl _), hend, by rw [hhist]⟩
+      simp [stepAt, hmay, ht']
+    · cases hxt
 
 /-! ## A schedule on which the second member returns -/
 
@@ -187,11 +226,10 @@ theorem overlapStallLaterMemberRuns : OverlapStallLaterMemberRuns := by
         simp [hp, hs] at hw
         exact ⟨m, stepsAlong_reaches _ _ _ hp, ⟨st, hs, hw.1⟩, hw.2⟩
   · intro env m hr
-    have ht := (closes_reaches stall_inOrder stallNode_checked
-      (env := env.inOrder) rfl hr).1
-    unfold stallNode at ht
-    have hfacts := of_decide_eq_true (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ht).2).2
-    obtain ⟨_, _, _, hright⟩ := hfacts
-    exact hright rfl
+    rcases (closes_reaches stall_inOrder rfl stallNode_checked (env := env.inOrder) rfl hr).2 with
+      ⟨ht, _⟩ | ⟨x, _, ht, hxt⟩
+    · exact (stallNode_facts ht).2.2.2.2.2.2 rfl
+    · rw [(terminate_shape hxt).2.2.2.1]
+      exact (stallNode_facts ht).2.2.2.2.2.2 rfl
 
 end Kernel
