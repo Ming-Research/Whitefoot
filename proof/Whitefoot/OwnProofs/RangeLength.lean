@@ -109,26 +109,27 @@ private theorem range_length {refs : List (String × Option Sel)} {p : RPlace Ty
   | some s =>
     rw [hc] at he
     change formationStep c.tc v st s (.range t lo hi) = some sel at he
-    cases s with
-    | one q =>
-      simp only [formationStep] at he
-      split at he
-      · cases hd : descriptor st q with
+    unfold formationStep at he
+    split at he
+    · rename_i ok
+      cases s with
+      | one q =>
+        cases hd : descriptor st q with
         | none => simp [selStep, hd] at he
         | some w =>
           obtain ⟨n, head, cap⟩ := w
           simp only [selStep, hd, Option.map_some, Option.some.injEq] at he
           subst sel
           exact ⟨_, _, held_elems hs, by simp [slotPlaces, offsets]⟩
-      · contradiction
-    | elems q es =>
-      by_cases hb : v hi ≤ es.length
-      · simp [formationStep, Sel.len?, hb, selStep] at he
+      | elems q es =>
+        have hb : v hi ≤ es.length := by
+          simpa [Sel.stepBound, Sel.len?] using (Bool.and_eq_true_iff.mp ok).1
+        simp only [selStep, Option.some.injEq] at he
         subst sel
         refine ⟨_, _, held_elems hs, ?_⟩
         rw [List.length_take, List.length_drop]
         omega
-      · simp [formationStep, Sel.len?, hb] at he
+    · contradiction
 
 /-- The descriptor used to form a page also supplies the base's
 length at formation, including on a partially filled final page. -/
@@ -145,14 +146,17 @@ private theorem page_length {refs : List (String × Option Sel)} {p : RPlace Ty}
   | some s =>
     rw [hc] at he
     change formationStep c.tc v st s (.page t k) = some sel at he
+    unfold formationStep at he
+    split at he
+    case isFalse => contradiction
     cases s with
     | elems => contradiction
     | one q =>
       cases hd : descriptor st q with
-      | none => simp [formationStep, selStep, hd] at he
+      | none => simp [selStep, hd] at he
       | some w =>
         obtain ⟨n, head, cap⟩ := w
-        simp only [formationStep, selStep, hd, Option.map_some, Option.some.injEq] at he
+        simp only [selStep, hd, Option.map_some, Option.some.injEq] at he
         subst sel
         exact ⟨_, _, n, held_elems hs, rfl, (ov_desc_words hd).1, by simp [slotPlaces, offsets]⟩
 

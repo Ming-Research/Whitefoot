@@ -124,7 +124,8 @@ theorem contentWriteKeepsValidity : ContentWriteKeepsValidity := by
       rw [hroot]
       exact depthsUnknown_self t.root
     have hl : ¬ levelsOf w.steps < levelsOf t.steps := Nat.not_lt.mpr (levelsOf_prefix hpre)
-    simp [mayProperPrefix, hd, hl]
+    have hp : t.steps.isPrefixOf w.steps = true := List.isPrefixOf_iff_prefix.mpr hpre
+    simp [mayProperPrefix, hd, hl, hp]
   · intro w t h
     simp only [Place.covers, Bool.and_eq_true] at h
     have hlen : t.path.length ≤ w.path.length := (List.isPrefixOf_iff_prefix.mp h.2).length_le
@@ -798,8 +799,8 @@ def OkO (tc : TypeCells Ty) (val : Valuation) (st : Store) (o : Option Sel) (s :
   (match s with
    | .index _ i => ∃ n, ovLen st o = some n ∧ val i < n
    | .range _ _ hi => ∃ n, ovLen st o = some n ∧ val hi ≤ n
-   | .segment t _ => ∀ q, o = some (.one q) → ∃ v, st.get? q = some (.owned v) ∧
-       tc.segmented t = true ∧ windowShaped tc t v = true
+   | .segment t i => (∃ n, ovLen st o = some n ∧ val i < n) ∧
+       ∀ q, o = some (.one q) → (Sel.one q).stepShaped tc val st (.segment t i) = true
    | _ => True) ∧
   (ovLenSlot s = true → ∀ q, o = some (.one q) → ∀ n hh c, descriptor st q = some (n, hh, c) → n ≤ c)
 
@@ -1390,21 +1391,31 @@ theorem ov_segment_lt (hL : LawfulCells tc) {q : Place} {v : Owned} {t : Ty} {n 
   intro k hk
   exact Nat.lt_of_lt_of_le (mem_offsets.mp hk).2 (eq ▸ hb)
 
+omit [DecidableEq Ty] in
+/-- Each selected segment contributes its own extent bound. -/
+theorem ov_segment_facts {q : Place} {t : Ty} {i : Sym}
+    (ho : OkO tc val st (some (.one q)) (.segment t i)) :
+    ∃ v n hh c a b, st.get? q = some (.owned v) ∧ descriptor st q = some (n, hh, c) ∧
+      tc.segmented t = true ∧ tc.segmentExtent t v (val i) = some (a, b) ∧ a ≤ b ∧ b ≤ c := by
+  have h := ho.1.2 q rfl
+  simp only [Sel.stepShaped] at h
+  split at h
+  · rename_i v n hh c hg hd
+    obtain ⟨ht, he⟩ := Bool.and_eq_true_iff.mp h
+    cases e : tc.segmentExtent t v (val i) with
+    | none => simp [e] at he
+    | some ab =>
+      obtain ⟨a, b⟩ := ab
+      exact ⟨v, n, hh, c, a, b, hg, hd, ht, e, by simpa [e] using he⟩
+  · contradiction
+
 theorem ov_nodup_segment (hL : LawfulCells tc) {q : Place} {t : Ty} {i : Sym}
     (ho : OkO tc val st (some (.one q)) (.segment t i)) :
     NodupO (selStep tc val st (.one q) (.segment t i)) := by
-  obtain ⟨v, hg, ht, hw⟩ := ho.1 q rfl
-  cases hd : descriptor st q with
-  | none => simp [selStep, hg, hd, NodupO]
-  | some d =>
-    obtain ⟨n, hh, c⟩ := d
-    cases he : tc.segmentExtent t v (val i) with
-    | none => simp [selStep, hg, hd, he, NodupO]
-    | some ab =>
-      obtain ⟨a, b⟩ := ab
-      simp only [selStep, hg, hd, he, Option.map_some]
-      exact ov_slotPlaces_nodup hL.1 (hL.2.2.2.2.1 t ht).1 q hh c
-        (ov_segment_lt hL hg ht hw hd he) (ov_offsets_nodup a b)
+  obtain ⟨v, n, hh, c, a, b, hg, hd, ht, he, _, hb⟩ := ov_segment_facts ho
+  simp only [selStep, hg, hd, he, Option.map_some]
+  exact ov_slotPlaces_nodup hL.1 (hL.2.2.2.2.1 t ht).1 q hh c
+    (fun _ hk => Nat.lt_of_lt_of_le (mem_offsets.mp hk).2 hb) (ov_offsets_nodup a b)
 
 /-- An identical step keeps the elements a selection holds distinct, where
 the step's own cell is injective if it selects elements. -/
@@ -1769,7 +1780,7 @@ theorem ov_apart_ii (hL : LawfulSubscripts tc) {o : Option Sel} {t : Ty} {i j : 
       omega)
 
 theorem ov_apart_segments (hL : LawfulCells tc) {o : Option Sel} {t : Ty} {i j : Sym}
-    (ho : OkO tc val st o (.segment t i)) (hv : val i ≠ val j) :
+    (hoa : OkO tc val st o (.segment t i)) (hob : OkO tc val st o (.segment t j)) (hv : val i ≠ val j) :
     ApartO (ovStep tc val st o (.segment t i)) (ovStep tc val st o (.segment t j)) := by
   intro x hx y hy
   cases o with
@@ -1778,39 +1789,35 @@ theorem ov_apart_segments (hL : LawfulCells tc) {o : Option Sel} {t : Ty} {i j :
     cases sel with
     | elems => exact absurd hx ov_mem_none
     | one q =>
-      obtain ⟨v, hg, ht, hw⟩ := ho.1 q rfl
-      cases hd : descriptor st q with
-      | none => simp [ov_step_some, selStep, hg, hd, ovPlaces] at hx
-      | some d =>
-        obtain ⟨n, hh, c⟩ := d
-        cases hi : tc.segmentExtent t v (val i) with
-        | none => simp [ov_step_some, selStep, hg, hd, hi, ovPlaces] at hx
-        | some ab =>
-          obtain ⟨a, b⟩ := ab
-          cases hj : tc.segmentExtent t v (val j) with
-          | none => simp [ov_step_some, selStep, hg, hd, hj, ovPlaces] at hy
-          | some cd =>
-            obtain ⟨a', b'⟩ := cd
-            simp only [ov_step_some, selStep, hg, hd, hi, hj, Option.map_some] at hx hy
-            refine ov_slots_apart_one hL.1 (hL.2.2.2.2.1 t ht).1 (q := q) (hh := hh)
-              (ov_segment_lt hL hg ht hw hd hi) (ov_segment_lt hL hg ht hw hd hj) ?_ x hx y hy
-            intro k hk l hl
-            have := mem_offsets.mp hk
-            have := mem_offsets.mp hl
-            rcases Nat.lt_or_gt_of_ne hv with lt | gt
-            · have := hL.segmentExtent_ordered t ht v _ _ _ _ _ _ lt hi hj
-              omega
-            · have := hL.segmentExtent_ordered t ht v _ _ _ _ _ _ gt hj hi
-              omega
+      obtain ⟨v, n, hh, c, a, b, hg, hd, ht, hi, _, hb⟩ := ov_segment_facts hoa
+      obtain ⟨v', n', hh', c', a', b', hg', hd', _, hj, _, hb'⟩ := ov_segment_facts hob
+      rw [hg] at hg'
+      rw [hd] at hd'
+      cases hg'
+      cases hd'
+      simp only [ov_step_some, selStep, hg, hd, hi, hj, Option.map_some] at hx hy
+      refine ov_slots_apart_one hL.1 (hL.2.2.2.2.1 t ht).1 (q := q) (hh := hh) (c := c)
+        (fun _ hk => Nat.lt_of_lt_of_le (mem_offsets.mp hk).2 hb)
+        (fun _ hl => Nat.lt_of_lt_of_le (mem_offsets.mp hl).2 hb') ?_ x hx y hy
+      intro k hk l hl
+      have := mem_offsets.mp hk
+      have := mem_offsets.mp hl
+      rcases Nat.lt_or_gt_of_ne hv with lt | gt
+      · have := hL.segmentExtent_ordered t ht v _ _ _ _ _ _ lt hi hj
+        omega
+      · have := hL.segmentExtent_ordered t ht v _ _ _ _ _ _ gt hj hi
+        omega
 
-theorem ov_sep_segment (hL : LawfulCells tc) (hf : ∀ x, pr x = true → x.holds tc val st act = true)
+theorem ov_sep_segment {entry : Store} (hL : LawfulCells tc)
+    (hf : ∀ x, pr x = true → x.holds tc val entry act = true)
     {o : Option Sel} {t u : Ty} {i j : Sym} (ho : OkO tc val st o (.segment t i))
+    (ho' : OkO tc val st o (.segment u j))
     (ht : ¬typesDiffer (StepR.segment t i) (StepR.segment u j) = true)
     (h : indexPair tc pr t i j = .separates) :
     ApartO (ovStep tc val st o (.segment t i)) (ovStep tc val st o (.segment u j)) := by
   have he : t = u := ov_same_ty ht rfl rfl
   subst u
-  apply ov_apart_segments hL ho
+  apply ov_apart_segments hL ho ho'
   apply ov_provedNe hf
   unfold indexPair at h
   split at h
@@ -1819,7 +1826,8 @@ theorem ov_sep_segment (hL : LawfulCells tc) (hf : ∀ x, pr x = true → x.hold
     · cases h
   · cases h
 
-theorem ov_sep_index (hL : LawfulSubscripts tc) (hf : ∀ x, pr x = true → x.holds tc val st act = true)
+theorem ov_sep_index {entry : Store} (hL : LawfulSubscripts tc)
+    (hf : ∀ x, pr x = true → x.holds tc val entry act = true)
     {base : RPlace Ty} {o : Option Sel} (hsib : SibsO o) (hnd : base.elemsDistinct tc = true → NodupO o)
     {t t' : Ty} {i j : Sym} (hoa : OkO tc val st o (.index t i)) (hob : OkO tc val st o (.index t' j))
     (h₂ : ¬typesDiffer (StepR.index t i) (StepR.index t' j) = true)
@@ -1854,7 +1862,8 @@ theorem ov_pages_apart {x y B n k k' : Nat} (hxy : x ≠ y) (h₁ : x * B ≤ k 
     have : (y + 1) * B ≤ x * B := Nat.mul_le_mul hl' (Nat.le_refl B)
     omega
 
-theorem ov_sep_page (hL : LawfulSubscripts tc) (hf : ∀ x, pr x = true → x.holds tc val st act = true)
+theorem ov_sep_page {entry : Store} (hL : LawfulSubscripts tc)
+    (hf : ∀ x, pr x = true → x.holds tc val entry act = true)
     {base : RPlace Ty} {o : Option Sel} (hsib : SibsO o) (hnd : base.elemsDistinct tc = true → NodupO o)
     {t t' : Ty} {i j : Sym} (hoa : OkO tc val st o (.page t i)) (hob : OkO tc val st o (.page t' j))
     (h₂ : ¬typesDiffer (StepR.page t i) (StepR.page t' j) = true)
@@ -1874,7 +1883,8 @@ theorem ov_sep_page (hL : LawfulSubscripts tc) (hf : ∀ x, pr x = true → x.ho
   intro n c _ _ _ k hk k' hk'
   exact ov_pages_apart hv (mem_offsets.mp hk) (mem_offsets.mp hk')
 
-theorem ov_sep_range (hL : LawfulSubscripts tc) (hf : ∀ x, pr x = true → x.holds tc val st act = true)
+theorem ov_sep_range {entry : Store} (hL : LawfulSubscripts tc)
+    (hf : ∀ x, pr x = true → x.holds tc val entry act = true)
     {base : RPlace Ty} {o : Option Sel} (hsib : SibsO o) (hnd : base.elemsDistinct tc = true → NodupO o)
     {t t' : Ty} {lo hi lo' hi' : Sym} (hoa : OkO tc val st o (.range t lo hi))
     (hob : OkO tc val st o (.range t' lo' hi'))
@@ -1897,7 +1907,8 @@ theorem ov_sep_range (hL : LawfulSubscripts tc) (hf : ∀ x, pr x = true → x.h
   have m₂ := mem_offsets.mp hk'
   omega
 
-theorem ov_sep_ir (hL : LawfulSubscripts tc) (hf : ∀ x, pr x = true → x.holds tc val st act = true)
+theorem ov_sep_ir {entry : Store} (hL : LawfulSubscripts tc)
+    (hf : ∀ x, pr x = true → x.holds tc val entry act = true)
     {base : RPlace Ty} {o : Option Sel} (hsib : SibsO o) (hnd : base.elemsDistinct tc = true → NodupO o)
     {t t' : Ty} {i lo hi : Sym} (hoa : OkO tc val st o (.index t i)) (hob : OkO tc val st o (.range t' lo hi))
     (h₂ : ¬typesDiffer (StepR.index t i) (StepR.range t' lo hi) = true)
@@ -1919,7 +1930,8 @@ theorem ov_sep_ir (hL : LawfulSubscripts tc) (hf : ∀ x, pr x = true → x.hold
   have m₂ := mem_offsets.mp hk'
   omega
 
-theorem ov_sep_ri (hL : LawfulSubscripts tc) (hf : ∀ x, pr x = true → x.holds tc val st act = true)
+theorem ov_sep_ri {entry : Store} (hL : LawfulSubscripts tc)
+    (hf : ∀ x, pr x = true → x.holds tc val entry act = true)
     {base : RPlace Ty} {o : Option Sel} (hsib : SibsO o) (hnd : base.elemsDistinct tc = true → NodupO o)
     {t t' : Ty} {i lo hi : Sym} (hoa : OkO tc val st o (.range t lo hi)) (hob : OkO tc val st o (.index t' i))
     (h₂ : ¬typesDiffer (StepR.range t lo hi) (StepR.index t' i) = true)
@@ -2147,7 +2159,8 @@ theorem ov_sep_sm {o : Option Sel} {m : Nat} {a : StepR Ty}
 /-- A position the judgment separates selects, from one selection whose
 elements are slots and distinct where the place is, places of which none
 overlaps one of the other's. -/
-theorem ov_sep (cells : LawfulCells tc) (hf : ∀ x, pr x = true → x.holds tc val st act = true)
+theorem ov_sep {entry : Store} (cells : LawfulCells tc)
+    (hf : ∀ x, pr x = true → x.holds tc val entry act = true)
     {base : RPlace Ty} {o : Option Sel} (hsib : SibsO o) (hnd : base.elemsDistinct tc = true → NodupO o)
     {a b : StepR Ty} (hoa : OkO tc val st o a) (hob : OkO tc val st o b)
     (h : stepJudge tc pr base a b = .separates) :
@@ -2167,7 +2180,7 @@ theorem ov_sep (cells : LawfulCells tc) (hf : ∀ x, pr x = true → x.holds tc 
     | exact ov_sep_field h₁
     | exact ov_sep_measure h₁
     | exact ov_sep_payload h
-    | exact ov_sep_segment cells hf hoa h₂ h
+    | exact ov_sep_segment cells hf hoa hob h₂ h
     | exact ov_sep_index hL hf hsib hnd hoa hob h₂ h₃ h
     | exact ov_sep_page hL hf hsib hnd hoa hob h₂ h₃ h
     | exact ov_sep_range hL hf hsib hnd hoa hob h₂ h₃ h
@@ -2206,43 +2219,23 @@ theorem ov_leLen {i : Sym} {b : RPlace Ty} (h : (Query.leLen i b).holds tc val s
   | none => simp [hl] at h
   | some n => exact ⟨n, rfl, by simpa [hl] using h⟩
 
-theorem ov_shape_le {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {st : Store}
-    {t : Ty} {v : Owned} {q : Place} {n hh c : Nat} (hs : tc.segmented t = false)
-    (hw : windowShaped tc t v = true) (hg : st.get? q = some (.owned v))
-    (hd : descriptor st q = some (n, hh, c)) : n ≤ c := by
-  obtain ⟨hl, hc⟩ := ov_desc_words hd
-  unfold wordAt at hl hc
-  rw [ov_get_below hg] at hl hc
-  unfold windowShaped windowShapedExcept at hw
-  split at hw
-  · simp only [Bool.and_eq_true, decide_eq_true_eq] at hw
-    simp [Owned.at?, Parts.get?, Layout.len, Layout.cap] at hl hc
-    subst hl
-    subst hc
-    have hb := hw.1.1.2
-    simp only [filledEnd, hs, Bool.false_eq_true, ↓reduceIte] at hb
-    exact hb
-  · cases hw
-
+omit [DecidableEq Ty] in
 theorem ov_lenShaped {t : Ty} {q : Place} (h : (Sel.one q).lenShaped tc st t = true)
     {n hh c : Nat} (hd : descriptor st q = some (n, hh, c)) : n ≤ c := by
-  unfold Sel.lenShaped at h
-  cases hg : st.get? q with
-  | none => simp [hg] at h
-  | some hv =>
-    cases hv with
-    | owned v =>
-      have hw : tc.segmented t = false ∧ windowShaped tc t v = true := by simpa [hg] using h
-      exact ov_shape_le hw.1 hw.2 hg hd
-    | ref p => simp [hg] at h
-    | range b' es => simp [hg] at h
+  simpa [Sel.lenShaped, hd] using (Bool.and_eq_true_iff.mp h).2
 
-theorem ov_shapedAt {t : Ty} {b : RPlace Ty} (h : shapedAt tc val st act t b = true) :
-    ∀ q, concretize tc val st act b = some (.one q) → ∀ n hh c, descriptor st q = some (n, hh, c) → n ≤ c := by
-  intro q hq n hh c hd
-  unfold shapedAt at h
-  rw [hq] at h
-  exact ov_lenShaped (t := t) h hd
+omit [DecidableEq Ty] in
+/-- Each step using length as the slot limit tests the capacity. -/
+theorem ov_step_capacity {o : Option Sel} {s : StepR Ty}
+    (h : (o.all fun z => z.stepShaped tc val st s) = true) (hl : ovLenSlot s = true)
+    (q : Place) (hq : o = some (.one q)) (n hh c : Nat) (hd : descriptor st q = some (n, hh, c)) :
+    n ≤ c := by
+  subst o
+  change (Sel.one q).stepShaped tc val st s = true at h
+  cases s with
+  | index t _ | part t _ => exact ov_lenShaped (t := t) h hd
+  | page t _ | range t _ _ => exact ov_lenShaped (t := t) (Bool.and_eq_true_iff.mp h).1 hd
+  | _ => cases hl
 
 /-- What `boundsHold` and `shapedAlong` give each step of a place. -/
 theorem ov_stepOk {p : RPlace Ty} (hb : boundsHold tc val st act p = true)
@@ -2255,17 +2248,15 @@ theorem ov_stepOk {p : RPlace Ty} (hb : boundsHold tc val st act p = true)
   generalize p.steps[n] = s
   generalize p.take n = b
   intro h₁ h₂
+  refine ⟨?_, ov_step_capacity h₂⟩
   cases s with
-  | index t i => exact ⟨ov_ltLen h₁, fun _ => ov_shapedAt h₂⟩
-  | range t lo hi => exact ⟨ov_leLen h₁, fun _ => ov_shapedAt h₂⟩
-  | page t k => exact ⟨trivial, fun _ => ov_shapedAt h₂⟩
-  | segAll t => exact ⟨trivial, fun e => by cases e⟩
-  | part t w => exact ⟨trivial, fun _ => ov_shapedAt h₂⟩
-  | segment t i => simp at h₁
-  | deref => exact ⟨trivial, fun e => by cases e⟩
-  | field _ => exact ⟨trivial, fun e => by cases e⟩
-  | payload _ _ => exact ⟨trivial, fun e => by cases e⟩
-  | measure _ => exact ⟨trivial, fun e => by cases e⟩
+  | index t i => exact ov_ltLen h₁
+  | range t lo hi => exact ov_leLen h₁
+  | segment t i =>
+    refine ⟨ov_ltLen h₁, ?_⟩
+    intro q hq
+    simpa [hq] using h₂
+  | _ => trivial
 
 theorem ov_okAlong {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {st : Store}
     {act : ActId} (r : SRoot) : ∀ (l pa : List (StepR Ty)),
@@ -2415,7 +2406,8 @@ theorem ov_step_segment_val {i j : Sym} (h : val i = val j) (o : Option Sel) (t 
 
 /-- An identical or transparent pair either keeps a common selection or
 already separates two subtrees. The judgment extends its base on the left. -/
-theorem ov_walkFrom (hL : LawfulCells tc) (hf : ∀ x, pr x = true → x.holds tc val st act = true)
+theorem ov_walkFrom {entry : Store} (hL : LawfulCells tc)
+    (hf : ∀ x, pr x = true → x.holds tc val entry act = true)
     (hwf : rangesWellFormed st = true) {base : RPlace Ty} {o : Option Sel}
     {as bs : List (StepR Ty)} {same : Bool} (hj : judgeSteps tc pr base as bs same = .disjoint)
     (hsib : SibsO o) (hnd : base.elemsDistinct tc = true → NodupO o)
@@ -2453,14 +2445,15 @@ theorem ov_walkFrom (hL : LawfulCells tc) (hf : ∀ x, pr x = true → x.holds t
         · by_cases hv : val i = val j
           · exact continueWalk (ov_step_segment_val hv o t) false hj
           · exact ov_apart_tails hsib (by intro e; cases e) (by intro e; cases e)
-              (ov_apart_segments hL hoa hv) as bs
+              (ov_apart_segments hL hoa hob hv) as bs
       | separates =>
         obtain ⟨hna, hnb⟩ := ov_sep_ne_deref hsj
         exact ov_apart_tails hsib hna hnb (ov_sep hL hf hsib hnd hoa hob hsj) as bs
       | overlaps => simp [judgeSteps, hsj] at hj
 
 /-- The path instance starts at the common selection of its two prefixes. -/
-theorem ov_walk (hL : LawfulCells tc) (hf : ∀ x, pr x = true → x.holds tc val st act = true)
+theorem ov_walk {entry : Store} (hL : LawfulCells tc)
+    (hf : ∀ x, pr x = true → x.holds tc val entry act = true)
     (hwf : rangesWellFormed st = true) (r : SRoot) (as bs pa pb : List (StepR Ty)) (same : Bool)
     (hj : judgeSteps tc pr ⟨r, pa⟩ as bs same = .disjoint)
     (heq : concretize tc val st act ⟨r, pa⟩ = concretize tc val st act ⟨r, pb⟩)
