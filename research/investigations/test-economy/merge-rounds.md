@@ -135,8 +135,10 @@ launch against its independently selected manifest entry for both
 sanitizers. The three shards ran 292, 293, and 288 cases per sanitizer
 in both ordinary and parallel modes. Removing one child record failed
 each shard's inventory check. A second [instrumented run][overlap-validation]
-observed independent child lifetimes overlap by 5.1 ms in ASan and
-1,005.1 ms in TSan. The [programs and failure controls][programs-validation]
+measured from `ProgramChild::spawn` returning to `wait_with_output`
+returning. Those intervals overlapped for independent cases by 5.1 ms
+in ASan and 1,005.1 ms in TSan. The end timestamp includes reaping and
+output collection. The [programs and failure controls][programs-validation]
 matched all 210 selected test results including an ignored test. They
 also observed installer status 37, Cargo status 101, a failing test
 status 101, and the report scanner failing after a successful test

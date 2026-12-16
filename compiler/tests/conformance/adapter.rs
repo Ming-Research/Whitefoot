@@ -488,20 +488,22 @@ fn sanitizer_case_workers_overlap_and_return_results_in_selection_order() {
     use std::sync::{Mutex, mpsc};
     use std::time::Duration;
 
-    let (started, second_case) = mpsc::channel();
-    let second_case = Mutex::new(second_case);
-    let cases = [21, 7];
+    let (started, third_case) = mpsc::channel();
+    let third_case = Mutex::new(third_case);
+    let cases = [21, 7, 13];
     let reached = run_cases(&cases, 2, |&case| {
         if case == cases[0] {
-            second_case
+            // The other worker has stored the second result before it can
+            // take the third case and release this one.
+            third_case
                 .lock()
                 .expect("the case notification lock is available")
                 .recv_timeout(Duration::from_secs(2))
-                .expect("the second case starts while the first is running");
-        } else {
+                .expect("the third case starts while the first is running");
+        } else if case == cases[2] {
             started
                 .send(())
-                .expect("the first case waits for the second");
+                .expect("the first case waits for the third");
         }
         case
     });
