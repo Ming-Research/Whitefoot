@@ -5598,6 +5598,21 @@ def repeats (w : SValuation) (depth : Nat) : Bool :=
 #guard repeats later 2
 #guard repeats deepest 3
 
+-- Reserve all three positions and their covers. On each arrival
+-- only the chosen outer path supplies a position and its cover.
+#guard
+  let keys := loop.choiceNames innerSeed "r" sources
+  keys.length == 6 && [first, later, deepest].all fun w =>
+    (keys.filter (loop.enabled innerSeed (start w) "r" sources)).length == 2
+
+-- Keep the outer choice and physical binding. Substituting another
+-- path's inner inputs must fail even though that slice has the same slots.
+#guard
+  let other := start later
+  let inputs := (loop.summaryInputNames innerSeed "r" sources).map fun key => (key, other.own key)
+  let wrong := (start first).supply inputs
+  summaryHolds seed h wrong a && covers headState a wrong && !summaryHolds innerSeed loop wrong a
+
 end NestedSlices
 
 /-! ## REF-1. Both arms slice the same parent at each successive join -/
