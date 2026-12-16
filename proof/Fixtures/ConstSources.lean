@@ -43,7 +43,7 @@ private def simpleNames (sc : Kernel.NameScope) : Bool :=
     | .name q _ => noQualifiedMiss (Kernel.lookup sc (Kernel.typeNameUse q pt s))
     | _ => true
 
-private def argumentsPass (pr : Params) (l3 : Kernel.L3Params) (p : Program) : Bool :=
+def argumentsPass (pr : Params) (l3 : Kernel.L3Params) (p : Program) : Bool :=
   p.unitModules.all fun m =>
     (Kernel.type6Inventory pr l3 p m).isEmpty &&
     (Kernel.L3.bindingCycleFaults pr l3 p m).isEmpty &&
@@ -67,7 +67,7 @@ private theorem simpleNames_resolved (sc : Kernel.NameScope) (h : simpleNames sc
   · simp [raw]
   · simp [entries]
 
-example (pr : Params) (l3 : Kernel.L3Params) (p : Program) (h : argumentsPass pr l3 p = true) :
+theorem argumentsPass_sound (pr : Params) (l3 : Kernel.L3Params) (p : Program) (h : argumentsPass pr l3 p = true) :
     Kernel.L3.ArgumentsPass pr l3 p := by
   intro m hm
   have checks := List.all_eq_true.mp h m hm

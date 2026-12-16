@@ -1,5 +1,7 @@
 import Whitefoot
 import Fixtures.Chapter6
+import Fixtures.ConstSources
+import Fixtures.VerdictInputs
 
 /-! Construction examples for the shared chapter 6 statements. -/
 
@@ -831,17 +833,54 @@ private def sameName (first : Bool) : Program :=
 
 -- Compare the ordered arguments with the reports on the original records.
 private def writer (d : DeclView) (others : List DeclView := []) : NameScope :=
-  let p := bundleProgram constructedFile { items := (others ++ [d]).map ItemView.decl }
+  let r : RecordView := { items := (others ++ [d]).map ItemView.decl }
+  let p := { bundleProgram constructedFile r with records := [(constructedFile, r)] }
   NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
 
 private def completeRecord (src : NameScope) : Bool :=
   src.p.unitModules == [bundleModule] && src.p.untyped.records == src.p.records &&
     (src.p.view src.f).decls.all (fun d =>
       SourceRecord.shape d && SourceRecord.paths src.f (src.p.view src.f) d) &&
-    (type6Inventory src.pr src.l3 src.p src.m).isEmpty
+    (type6Inventory src.pr src.l3 src.p src.m).isEmpty && VerdictInputs.judgedClean src.p
 
 private def constantHeader (ty : TyW) : NameScope :=
   writer (unitFnAt "f" 20 [{ name := "n", kind := "const", ty }]) [tag]
+
+private def runTy := tyN "Run" [tyP "u8", tyP "u8"]
+private def runScope := constantHeader runTy
+
+-- The program has only one implementation file and no interface record.
+set_option maxRecDepth 4096 in
+example : SourceFormat runScope.p := by
+  apply SourceRecord.program_format
+  · intro n
+    have empty : runScope.p.view n.interfaceFile = {} := by
+      have ne : (n.interfaceFile == constructedFile) = false := by
+        apply beq_eq_false_iff_ne.mpr
+        intro h
+        have e : "module.wfm" = "constructed.wf" := congrArg Prod.snd h
+        contradiction
+      unfold Program.view
+      rw [show runScope.p.records = [(constructedFile, runScope.p.view constructedFile)] from rfl,
+        List.lookup_cons, ne]
+      rfl
+    simp [SourceRecord.interfaceRecorded, empty, RecordView.decls, itemDecls]
+  · intro f r mem
+    rw [show runScope.p.records = [(constructedFile, runScope.p.view constructedFile)] from rfl] at mem
+    cases List.mem_singleton.mp mem
+    refine ⟨rfl, ?_⟩
+    have all : (runScope.p.view constructedFile).decls.all (fun d =>
+        SourceRecord.paths constructedFile (runScope.p.view constructedFile) d && SourceRecord.shape d) = true := rfl
+    exact fun d hd => Bool.and_eq_true_iff.mp (List.all_eq_true.mp all d hd)
+
+set_option maxRecDepth 4096 in
+example : ArgumentsPass fixtureParams l3Fixture runScope.p :=
+  ConstSources.argumentsPass_sound _ _ _ rfl
+
+set_option maxRecDepth 4096 in
+example : WrittenItem runScope none runScope.d.site runTy ∧
+    ¬ ∃ xs, Expands runScope none runScope.d.site [referentBody runScope none runScope.d.site runTy] xs := by
+  exact ⟨.inl (by decide), FullArguments.absent.mp rfl⟩
 
 -- A const parameter's type is a written item outside constHeader.
 #guard
