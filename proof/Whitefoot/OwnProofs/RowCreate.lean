@@ -1413,8 +1413,10 @@ theorem valid_after_write {st : AState Ty} {h : Holder Ty} {l : Loc Ty}
     cases hv
   · rename_i no
     subst h
-    have hno : g.targets.any (invalidates (staticRel c) (.write (.path (wholeOf name)))) = false := by
+    have kept : g.endedBy c (.write (.path (wholeOf name))) = false := by
       simpa [hv, wholeOf] using no
+    unfold Holder.endedBy at kept
+    have hno := (Bool.or_eq_false_iff.mp kept).1
     simpa [invalidates, staticRel] using List.any_eq_false.mp hno l hl
 
 structure Destination (tc : TypeCells Ty) (rootTy : Root → Option Ty) (b : Body Ty)

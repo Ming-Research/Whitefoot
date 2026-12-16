@@ -94,6 +94,16 @@ def resolve (st : AState Ty) (p : RPlace Ty) : List (Loc Ty) :=
     | none => [.path p]
   | _, _ => [.path p]
 
+/-- A projection extends the selected target but leaves its selectors
+fixed at formation. A rebinding therefore cannot change existing aliases. -/
+def dependenciesOf (st : AState Ty) (p : RPlace Ty) : List (SelectionDep Ty) :=
+  match p.root, p.steps with
+  | .binding r, .deref :: rest =>
+    match st.holders.find? (·.name == r) with
+    | some h => h.dependencies.map fun d => { d with target := d.target.extend rest }
+    | none => []
+  | _, _ => []
+
 /-- Whether a written place names a window's part. -/
 def namesPart (p : RPlace Ty) : Bool :=
   p.steps.any fun
@@ -123,12 +133,20 @@ def accessRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option OwnRe
     | none => some (c.reject "REF-2" s!"a use of the reference {r}, which names no path here")
   | none => deadUseRejection c st p
 
+/-- In addition to the ordinary prefix rule for targets, any write of
+the selecting set itself ends a borrow, even if the keys stay equal. -/
+def Holder.endedBy (h : Holder Ty) (c : Ctx Ty) (e : InvEv (Loc Ty) String) : Bool :=
+  let rel := staticRel c
+  h.targets.any (invalidates rel e) ||
+    h.dependencies.any fun d =>
+      invalidates { rel with properPrefix := rel.prefixOrSelf } e d.selector
+
 /-- The state with every reference whose locations an event reaches made
 invalid, recording the event. -/
 def AState.invalidate (c : Ctx Ty) (st : AState Ty) (e : InvEv (Loc Ty) String) (why : String) :
     AState Ty :=
   { st with holders := st.holders.map fun h =>
-      if h.invalid.isNone && h.targets.any (invalidates (staticRel c) e) then { h with invalid := some why }
+      if h.invalid.isNone && h.endedBy c e then { h with invalid := some why }
       else h }
 
 -- spec REF-2 5af961cdd2b75e9e
@@ -283,8 +301,17 @@ def formationRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option Ow
         | none => selectorRejection c p
 
 /-- The state with a reference variable bound to locations, valid. -/
-def AState.bindRef (st : AState Ty) (r : String) (ls : List (Loc Ty)) : AState Ty :=
-  { st with holders := st.holders.filter (·.name != r) ++ [{ name := r, targets := ls }] }
+def AState.bindRef (st : AState Ty) (r : String) (ls : List (Loc Ty))
+    (dependencies : List (SelectionDep Ty) := []) : AState Ty :=
+  { st with holders := st.holders.filter (·.name != r) ++ [{ name := r, targets := ls, dependencies }] }
+
+/-- The selection path and selector are resolved in the same input state.
+The selector can itself be named through a reference. -/
+def AState.bindEntries (st : AState Ty) (r : String) (selected keys : RPlace Ty) : AState Ty :=
+  let targets := resolve st selected
+  let sets := resolve st keys ++ (dependenciesOf st keys).map (·.selector)
+  let fresh := targets.flatMap fun t => sets.map fun k => SelectionDep.mk t k
+  st.bindRef r targets (dependenciesOf st selected ++ fresh).eraseDups
 
 -- spec REF-1 defaa6c7f111bee1
 -- spec REF-1 9ec65e18f02968c4
@@ -303,7 +330,7 @@ and each newly written range step its obligations. -/
 def formRef (c : Ctx Ty) (st : AState Ty) (r : String) (p : RPlace Ty) : AState Ty × List OwnRejection :=
   match formationRejection c st p with
   | some x => (st, [x])
-  | none => (st.bindRef r (resolve st p), [])
+  | none => (st.bindRef r (resolve st p) (dependenciesOf st p), [])
 
 -- spec REF-4 2e05072e12a54198
 -- spec REF-4 255041a4e4ba6297
@@ -345,7 +372,9 @@ path extended by its payload step, so sibling binders select different
 fields of one variant and [OWN-7] separates them. The selected place stays
 valid after the arm ends: only an event of REF-2 ends it. -/
 def selectRef (st : AState Ty) (p : RPlace Ty) (v : Nat) (bs : List (String × Nat)) : AState Ty :=
-  bs.foldl (fun s (x, i) => s.bindRef x ((resolve st p).map (·.extend [.payload v i]))) st
+  bs.foldl (fun s (x, i) =>
+    s.bindRef x ((resolve st p).map (·.extend [.payload v i]))
+      (dependenciesOf st (p.extend [.payload v i]))) st
 
 /-- The type of an operand, when it is a place. -/
 def leafTy (c : Ctx Ty) : Leaf Ty → Option Ty
@@ -606,6 +635,7 @@ def entryState (b : Body Ty) : AState Ty :=
 /-- Two descriptions of one reference variable joined. -/
 def mergeHolder (a b : Holder Ty) : Holder Ty :=
   { a with targets := (a.targets ++ b.targets).eraseDups,
+           dependencies := (a.dependencies ++ b.dependencies).eraseDups,
            invalid := match a.invalid with
              | some w => some w
              | none => b.invalid }
@@ -680,7 +710,11 @@ a variable of `rebound`, one a continuing path of the loop may rebind, with its
 locations as the header's description holds them (`Loc.atHeader`), each once,
 and any other as it is [REF-1]. -/
 def Holder.atHeader (h : Nat) (rebound : List String) (x : Holder Ty) : Holder Ty :=
-  if rebound.contains x.name then { x with targets := (x.targets.map (Loc.atHeader h x.name)).eraseDups }
+  if rebound.contains x.name then
+    { x with targets := (x.targets.map (Loc.atHeader h x.name)).eraseDups
+             dependencies := (x.dependencies.map fun d =>
+               SelectionDep.mk (d.target.atHeader h x.name)
+                 (d.selector.atHeader h ("$keys" ++ x.name))).eraseDups }
   else x
 
 theorem Holder.atHeader_name (h : Nat) (rebound : List String) (x : Holder Ty) :
@@ -759,10 +793,31 @@ def contribute (tgt : Nat × String) (cur : List (Loc Ty)) (l : Loc Ty) : List (
   let cov : Loc Ty := .cover ⟨r, pre⟩ tgt []
   if same == [cov] then cur else cur.filter (·.root != r) ++ [cov]
 
+/-- Backedges contribute to a pair of roots at a time. Shorten a target's
+and its selector's common prefixes independently, keeping the pair together.
+As for targets, an unchanged cover stays in its original position. -/
+def contributeDep (h : Nat) (name : String) (cur : List (SelectionDep Ty))
+    (d : SelectionDep Ty) : List (SelectionDep Ty) :=
+  if cur.contains d then cur else
+  let matchesRoots := fun x : SelectionDep Ty =>
+    x.target.root == d.target.root && x.selector.root == d.selector.root
+  let same := cur.filter matchesRoots
+  let summarize := fun (get : SelectionDep Ty → Loc Ty) (owner : String) =>
+    let loc := get d
+    if same.isEmpty then loc.asOwn (h, owner)
+    else if same.all (fun x => get x == loc) then loc
+    else
+      let pre := same.foldl (fun p x => commonPrefix p (get x).known.steps) loc.known.steps
+      Loc.cover ⟨loc.root, pre⟩ (h, owner) []
+  let pair := SelectionDep.mk (summarize (·.target) name) (summarize (·.selector) ("$keys" ++ name))
+  if same == [pair] then cur else cur.filter (fun x => !matchesRoots x) ++ [pair]
+
 /-- The contribution of one backedge to one holder's summary. -/
 def addBack (g : Holder Ty) (h : Nat) (acc : Holder Ty) (s : AState Ty) : Holder Ty :=
   let b := (s.holders.find? (·.name == g.name)).getD (unboundOnEdge { name := g.name, targets := [] })
   { acc with targets := (b.targets.filter fun l => !g.targets.contains l).foldl (contribute (h, g.name)) acc.targets,
+             dependencies := (b.dependencies.filter fun d => !g.dependencies.contains d).foldl
+               (contributeDep h g.name) acc.dependencies,
              invalid := match acc.invalid, g.invalid with
                | some w, _ => some w
                | none, none => b.invalid
@@ -811,6 +866,7 @@ def enterHolders (h : Nat) (enter : List (Holder Ty)) (summary : List (Holder Ty
     match summary.find? (·.name == e.name) with
     | some g =>
       { e with targets := g.targets.foldl (contribute (h, e.name)) e.targets,
+               dependencies := g.dependencies.foldl (contributeDep h e.name) e.dependencies,
                invalid := match e.invalid with
                  | some w => some w
                  | none => g.invalid }
@@ -947,7 +1003,9 @@ def summaryFuel (b : Body Ty) : Nat :=
   let names := (b.params.filter (·.2.2 == .ref)).length + (evs.map fun e => e.refBounds.1.length).foldl (· + ·) 0
   let roots := (b.params.filter (·.2.2 == .ref)).length + (evs.map fun e => e.refBounds.2.1.length).foldl (· + ·) 0
   let grow := (evs.map fun e => e.refBounds.2.2).foldl (· + ·) 0
-  let slots := b.nodes.length * names * roots
+  -- For each pair of target and selector roots two more prefixes can
+  -- grow and shorten, each bounded by the same argument as a target.
+  let slots := b.nodes.length * names * (roots + 2 * roots * roots)
   2 * b.nodes.length * names + slots * (grow * (slots + 1) + 2) + 2
 
 /-- The contribution of a pass to each head's summary: what each backedge's

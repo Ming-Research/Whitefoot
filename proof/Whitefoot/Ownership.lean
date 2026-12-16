@@ -203,6 +203,14 @@ structure OwnRejection where
   payload : String
   deriving DecidableEq, Repr
 
+/-- A selected target and a key-set place whose write ends that selection.
+Pair the two before joining alternatives. A selector confers no access to
+the set through the reference. -/
+structure SelectionDep (Ty : Type) where
+  target : Loc Ty
+  selector : Loc Ty
+  deriving DecidableEq, Repr
+
 /-- A reference variable the analysis follows: the path set it may name
 [REF-1], and the event that ended the validity of some member, if any
 [REF-2]. -/
@@ -210,6 +218,7 @@ structure Holder (Ty : Type) where
   name : String
   targets : List (Loc Ty)
   invalid : Option String := none
+  dependencies : List (SelectionDep Ty) := []
   deriving DecidableEq, Repr
 
 /-- The state at a program point: the own-mode bindings in scope in

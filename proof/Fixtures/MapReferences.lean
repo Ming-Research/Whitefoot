@@ -24,8 +24,8 @@ private def seed := (formRef ctx (entryState body) "setRef" (wholeOf "keys")).1
 
 -- Start just after projecting one element of an entries selection. The
 -- target alone is identical in the direct and the two selected captures.
-private def capture (s : AState Ty) (_keys : RPlace Ty) :=
-  s.bindRef "element" (resolve s target)
+private def capture (s : AState Ty) (keys : RPlace Ty) :=
+  s.bindEntries "element" target keys
 
 private def insertAgain (s : AState Ty) (p : RPlace Ty) :=
   (callStep ctx s [.ref p] [p] none).1
@@ -61,9 +61,10 @@ private def joined := { seed with holders := joinHolders left.holders right.hold
 #guard rejected (insertAgain joined other)
 
 private def header : AState Ty :=
+  let enter := left.atHeader 3 ["element"]
   let back := right.atHeader 3 ["element"]
-  let summary := headerHolders [] left.holders 3 [back]
-  { seed with holders := enterHolders 3 left.holders summary }
+  let summary := headerHolders [] enter.holders 3 [back]
+  { seed with holders := enterHolders 3 enter.holders summary }
 #guard rejected (insertAgain header keys)
 #guard rejected (insertAgain header other)
 #guard !rejected (writeEffect ctx header target)

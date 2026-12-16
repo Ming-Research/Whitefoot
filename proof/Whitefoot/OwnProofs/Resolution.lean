@@ -50,7 +50,7 @@ theorem Restricts.invalidate (h : Restricts a s) (c : Ctx Ty) (e : InvEv (Loc Ty
     Restricts a (s.invalidate c e why) := by
   apply h.trans
   let f := fun g : Holder Ty =>
-    if g.invalid.isNone && g.targets.any (invalidates (staticRel c) e) then { g with invalid := some why }
+    if g.invalid.isNone && g.endedBy c e then { g with invalid := some why }
     else g
   have hn : ∀ g, (f g).name = g.name := by intro g; unfold f; split <;> rfl
   refine ⟨?_, valid_map f hn ?_ s.holders, fun _ h => h⟩
@@ -488,8 +488,8 @@ theorem Declared.restrict (h : Declared b a) (hs : Restricts a s) : Declared b s
   rw [← he]
   exact h y hy
 
-theorem Declared.bindRef (h : Declared b a) {x : String} (hx : b.isRef x = true) (ls : List (Loc Ty)) :
-    Declared b (a.bindRef x ls) := by
+theorem Declared.bindRef (h : Declared b a) {x : String} (hx : b.isRef x = true) (ls : List (Loc Ty))
+    {deps : List (SelectionDep Ty)} : Declared b (a.bindRef x ls deps) := by
   intro g hg
   rcases List.mem_append.mp hg with hm | hm
   · exact h g (List.mem_filter.mp hm).1
