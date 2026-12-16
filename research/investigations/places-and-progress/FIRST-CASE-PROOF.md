@@ -716,63 +716,17 @@ first case and of the guarded division variant, each closed by
 `decide +kernel` in a module of its own, within the proof stages' time
 budgets and memory limit?
 
-**Comparison.** A probe commit adds two modules to `proof/Fixtures/`, kept
-in `first-case-walk/` once their numbers are in. Each is a Lean process of
-its own that reads the clock and its peak resident memory (`VmHWM`), as
-measurement 4's `stamp` does, before and after closing one closure:
-`factsCloses` of its program, with `fix` the program's
-`Machine.fixUp (atomicHeaderAt firstCaseParams src) Owned.handles`, `same`
-`Machine.sameKeyB`, and the node check `envFree` with no strand holding
-copies. The fast workflow's `proof` check runs it. Its build stage builds
-the two modules beside every module the branch rebuilds over main's kept
-build directory. Its log gives the stage's time, the row the driver holds it
-to, the CPU and the stage's peak (`memory.peak`).
+### Why the proposed baselines in `f09c826e9` fail
 
-The original plan took main's figures from the latest `proof.yml` run on
-main. When the comparison was set, GitHub returned 403 to an unauthenticated
-request for a job's log. The public step times gave no CPU. In run
-49703679436 the step that runs all six stages took 4 min 56 s. The engine's
-records keep no proof stage's time. The proposed substitutes were:
-
-- `proof-build-cached`: the probe run's own build stage. It is a build over
-  main's kept directory with the closures in it, so the stage is measured
-  with them rather than summed.
-- `proof-build`: the latest stage held to that row among this work's runs on
-  the probe's CPU class, a wide build, with the closures' times added. On
-  EPYC 9V45 that is 232.0 s of 270 s with a peak of 11 917 MiB
-  (`953c2d3d7`, run 49701987091); on EPYC 9V74, 104.1 s of 205 s and
-  10 943 MiB (`02a578505`, run 49701335727); on Xeon 6975P-C, 88.2 s of
-  290 s and 11 951 MiB (`feb455681`, run 49701333928).
-
-**Criterion.** All of the following must hold:
-
-1. Each module's peak after its closure is at most 4 GiB.
-2. The probe run's build stage is within the row the driver holds it to,
-   for its CPU class.
-3. The `proof-build` figure above for the probe's CPU class, plus both
-   closures' times (each after less before), is within that class's
-   `proof-build` row. On a class with no wide stage recorded above, the
-   recorded class with the least headroom (row less time) stands in: EPYC
-   9V45, 38 s. The probe is not run again to pick a class.
-4. The probe run's stage peak is within its memory limit, and so is the
-   largest wide stage peak above plus both closures' growth (each after less
-   before).
-
-If any of these fails, the work stops and reports the numbers to the owner.
-`.github/time-budgets.txt` is not changed.
-
-### Checking the comparison before the probe
-
-The job logs became available through the GitHub connector. The checkout
-in [run 49703679436](https://github.com/Ming-Research/Whitefoot/actions/runs/49703679436/job/153107159903)
+The checkout in [run 49703679436](https://github.com/Ming-Research/Whitefoot/actions/runs/49703679436/job/153107159903)
 was `652b0155b`. Its wide rebuild took 241.5 s of 235 s on Xeon 8573C.
-The three proposed baselines above all have build exit status 1.
+The three proposed baselines all have build exit status 1.
 On [9V45](https://github.com/Ming-Research/Whitefoot/actions/runs/49701987091/job/153101335372)
-the native probe reported its results by failing. On
+the native probe reported its results by failing. The build took 232.0 s. On
 [9V74](https://github.com/Ming-Research/Whitefoot/actions/runs/49701335727/job/153099170511)
 and [6975P-C](https://github.com/Ming-Research/Whitefoot/actions/runs/49701333928/job/153099163935)
-`Whitefoot.FactsClosure` itself failed to elaborate. Those builds omit
-dependent modules. Their times cannot bound a successful build.
+`Whitefoot.FactsClosure` failed to elaborate. The 104.1 s and 88.2 s builds
+omit dependent modules. None of the three times establishes headroom.
 
 The following runs precede both kernel closures. All four build commands
 exited 0. The budgets in the table are the rows the driver applied.
@@ -790,3 +744,56 @@ show overruns before the probe. The rebuilds cover different modules and
 do not isolate the cost of this change. A wide rebuild's budget is the
 cold build's, but it still reuses modules. Treating its time as an upper
 bound on a cold build has no support here.
+
+In the `541acdd63` job, Lake built `Whitefoot.FirstCaseWalk` in 94 s and
+`Whitefoot.OverlapCaseProof.Judged` in 67 s. Both import the changed
+`Whitefoot.FirstCase`, the latter through `Whitefoot.OverlapCase`.
+Unchanged file contents alone cannot rule out a cost to this work.
+
+### Comparison and criterion fixed before the probe
+
+Use the ordinary `proof` check of the integration with #1338 as the build
+without the closures. The next change adds only the two proof modules,
+their imports and temporary readings. Each module under
+`proof/Whitefoot/FirstCaseProof/` closes its program's `factsCloses` by
+`decide +kernel` with `envFreeNoCopies`, `Machine.sameKeyB` and
+`Machine.fixUp (atomicHeaderAt firstCaseParams src) Owned.handles`.
+Keep the lemmas for the composition. Remove the readings after the check
+and record both commits before deriving the two programs' conclusions.
+
+Use Lake's time for each newly built module, which includes elaboration.
+With asynchronous elaboration off in the probe modules,
+print the process's `VmHWM` immediately before and after its proof by
+successful `#eval`. A successful build prints such output, for example
+`Fixtures.OpFactTesting` in the `541acdd63` job. Require a fresh build of
+both modules, both pairs of readings and build exit 0. A replay, a failed
+command or a missing reading cannot supply the result.
+
+For each build cite the job and checkout, CPU, restored key or cold start,
+stage label and applied budget, elapsed time, exit status and cgroup peak
+and limit. Record the driver's rebuild count and identify the modules Lake
+built from the job log. Compare stage times only for the same base, Lean
+configuration, CPU class, cache input and budget row with matching rebuilds
+apart from the two modules and their importers. Otherwise report the
+module times and both stage readings separately. Parallel jobs can overlap.
+Neither their sum nor a different restore estimates a cold build.
+
+1. Each process must peak at or below 4 GiB through its proof. The build
+   must stay inside its cgroup limit. Also check the sum of the two increases
+   in high-water marks against the least spare memory of the completed wide
+   builds above and the integration build if wide. The smallest margin in
+   the table is 1,163 MiB (13,653 less 12,490). This check screens for coincident
+   growth. Only the cgroup reading measures the stage peak.
+2. The complete build with both closures must fit the row the driver applies
+   on its CPU. A baseline already over budget leaves no allowance for
+   further time. It still permits checking the actual candidate. A smaller
+   overrun also fails. Record only the build class observed. Check the
+   final revision separately in `proof.yml` with its own restore and row.
+   Its build must also fit its budget and memory limit.
+
+For an overrun inspect the changed imports and slowest rebuilt modules,
+fix an identified cost in this work and check the fix. If attribution is
+unclear, repeat the affected check once on the same revision and retain
+both readings. A different rebuild cannot clear the first by comparison.
+Report a failed criterion with the figures to the owner before proceeding.
+Leave the budget table unchanged.
