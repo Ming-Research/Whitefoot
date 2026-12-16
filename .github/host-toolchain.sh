@@ -36,12 +36,12 @@
 # On Linux a `wait` with no `start` fails: the clang the image holds is not the
 # one .github/llvm-major pins.
 #
-# Environment: HOST_TOOLCHAIN_DIR (the log and install timing files; default
-# under RUNNER_TEMP), HOST_TOOLCHAIN_LIMIT (seconds from the install's start
-# to its completion; default 600), HOST_TOOLCHAIN_LLVM (the LLVM major to
-# install, read once when the command is printed, and must be a number; default the major
-# .github/llvm-major beside this script pins, and compiler-release names its
-# source commit's pin here),
+# Environment: HOST_TOOLCHAIN_DIR (the log and install records; default
+# under RUNNER_TEMP), HOST_TOOLCHAIN_LIMIT (seconds from install start in
+# sanitizers mode, or from the start of the wait in other modes; default
+# 600), HOST_TOOLCHAIN_LLVM (the numeric LLVM major read when the install
+# command is printed; defaults to the pin beside this script, and
+# compiler-release supplies the pin from its source commit),
 # and, for the self-test only, HOST_TOOLCHAIN_INSTALL and
 # HOST_TOOLCHAIN_CHECK (the commands that stand in for the install and the
 # check).
@@ -53,7 +53,12 @@ limit=${HOST_TOOLCHAIN_LIMIT:-600}
 clock_program='print int(clock_gettime(CLOCK_MONOTONIC) * 1000), "\n"'
 
 clock_millis() {
-    perl -MTime::HiRes=clock_gettime,CLOCK_MONOTONIC -e "$clock_program"
+    if [ "$1" = sanitizers ]; then
+        perl -MTime::HiRes=clock_gettime,CLOCK_MONOTONIC -e "$clock_program"
+    else
+        seconds=$(date +%s) || return 1
+        printf '%s\n' "$((seconds * 1000))"
+    fi
 }
 
 # The hosted Ubuntu image's sources supply dependencies. Only those sources
@@ -133,51 +138,64 @@ start() {
     [ "${RUNNER_OS:-}" = Linux ] || return 0
     install=${HOST_TOOLCHAIN_INSTALL:-$(install_command "$1")} || return 1
     mkdir -p "$dir" || return 1
-    rm -f "$dir/status" "$dir/status.tmp" || return 1
+    rm -f "$dir/status" "$dir/status.tmp" "$dir/started" || return 1
     : > "$dir/log" || return 1
-    started=$(clock_millis) || return 1
-    printf '%s\n' "$started" > "$dir/started" || return 1
-    # Publish the exit code and completion time together.
+    install_clock=
+    if [ "$1" = sanitizers ]; then
+        started=$(clock_millis "$1") || return 1
+        printf '%s\n' "$started" > "$dir/started" || return 1
+        install_clock=$clock_program
+    fi
+    # Publish the exit code with the completion time when the mode needs it.
     nohup sh -c '
         sh -c "$1"
         code=$?
-        finished=$(perl -MTime::HiRes=clock_gettime,CLOCK_MONOTONIC -e "$3") || exit 1
-        printf "%s %s\n" "$code" "$finished" > "$2.tmp" && mv "$2.tmp" "$2"
-    ' sh "$install" "$dir/status" "$clock_program" > "$dir/log" 2>&1 < /dev/null &
+        finished=
+        if [ -n "$3" ]; then
+            finished=$(perl -MTime::HiRes=clock_gettime,CLOCK_MONOTONIC -e "$3") || exit 1
+        fi
+        printf "%s%s\n" "$code" "${finished:+ $finished}" > "$2.tmp" && mv "$2.tmp" "$2"
+    ' sh "$install" "$dir/status" "$install_clock" > "$dir/log" 2>&1 < /dev/null &
     echo "host toolchain: install started in the background"
 }
 
 wait_for_install() {
-    # Linux needs a start record for the LLVM version .github/llvm-major pins.
-    # On other hosts `start` installs nothing.
-    if [ ! -f "$dir/started" ]; then
+    # On Linux the log identifies a started install. On other hosts the
+    # toolchain check below uses the tools already on the machine.
+    if [ ! -f "$dir/log" ]; then
         if [ "${RUNNER_OS:-}" = Linux ]; then
             echo "host toolchain: the install was not started (run \`start\` first)" >&2
             return 1
         fi
         return 0
     fi
-    read -r started < "$dir/started" || return 1
-    began=$(clock_millis) || return 1
-    deadline=$((started + limit * 1000))
+    began=$(clock_millis "$1") || return 1
+    deadline_base=$began
+    if [ "$1" = sanitizers ]; then
+        read -r deadline_base < "$dir/started" || return 1
+    fi
+    deadline=$((deadline_base + limit * 1000))
     while [ ! -f "$dir/status" ]; do
-        now=$(clock_millis) || return 1
-        [ "$now" -lt "$deadline" ] || break
+        now=$(clock_millis "$1") || return 1
+        if [ "$now" -ge "$deadline" ]; then
+            # A sanitizer status written since the last poll carries the
+            # install's completion time for the deadline check below.
+            if [ "$1" = sanitizers ] && [ -f "$dir/status" ]; then
+                break
+            fi
+            install_timed_out
+            return 1
+        fi
         sleep 0.2
     done
-    # A caller may have spent the whole interval compiling. Compare the
-    # install's own finish time even when the status was ready before wait.
-    if [ ! -f "$dir/status" ]; then
-        install_timed_out
-        return 1
-    fi
     read -r status finished < "$dir/status" || return 1
-    if [ "$finished" -gt "$deadline" ]; then
+    # The sanitizer wait may begin after compilation and installation ended.
+    if [ "$1" = sanitizers ] && [ "$finished" -gt "$deadline" ]; then
         install_timed_out
         return 1
     fi
     # For people reading the log; nothing parses this line.
-    now=$(clock_millis) || return 1
+    now=$(clock_millis "$1") || return 1
     echo "host toolchain: waited $(((now - began) / 1000)) s for the install"
     show_log
     if [ "$status" != 0 ]; then
@@ -198,7 +216,7 @@ show_log() {
 }
 
 wait_and_check() {
-    wait_for_install || return 1
+    wait_for_install "$1" || return 1
     sh -c "${HOST_TOOLCHAIN_CHECK:-$(check_command "$1")}" || {
         echo "host toolchain: the check failed" >&2
         return 1
