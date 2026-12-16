@@ -1196,4 +1196,62 @@ private def takeSelection (L : Lowered) : Option (Bool × Bool × Bool × Bool �
   (takeCases.map fun L => findingsOfKind (targetFindings L) "RowKeepsSharing")
   [["function 1 node 1"], [], []]
 
+/-! ## A temporary overwritten before handoff
+
+The loop gives cur a cover of p. Two preparations in one node write the
+same temporaries. This is a graph of the ownership model, not a source
+return [FN-10]. Change the first write of the argument reached through
+cur. The second preparation leaves exactly the ordinary arguments. -/
+
+private def repeatFirstSlot : Row Pt → Row Pt
+  | .read p k => .read p fun h => repeatFirstSlot (k h)
+  | .write p (.ref q) next =>
+    let slot := q.below [Layout.slots, 0]
+    .write p (.range q [slot, slot]) next
+  | .write p h next => .write p h (repeatFirstSlot next)
+  | row => row
+
+private def twicePrepared (change : Bool) : Lowered :=
+  let prepare : Ev T := .call 1 [.own (lit (bool false)), .ref (via "cur"), .ref (via "p")] [] none true
+  { prog := [{
+      locals := [("x", "Pair", .own)],
+      nodes := [
+        nd [.init "x" (.agg false 0 [lit (u 1), lit (u 2)])] [1],
+        nd [.call 1 [.own (lit (bool true)), .ref (at_ "x" [.field 0]), .ref (B "x")] [] none false] [2],
+        nd [.scopeExit [["x"]]] [3], nd [retStatus 0] []] },
+    { params := [("more", "bool", .own), ("r", "u64", .ref), ("p", "Pair", .ref)],
+      locals := [("cur", "u64", .ref)], row := [rowReads "p"],
+      nodes := [
+        nd [.branch (B "more")] [1, 6],
+        nd [.formRef "cur" (via "p" [.field 0])] [2],
+        nd [.branch (B "more")] [3, 5],
+        nd [prepare, prepare, .scopeExit [["more", "r", "p", "cur"]]] [4],
+        nd [.transfer 1 3] [],
+        nd [.formRef "cur" (via "p" [.field 1]), .scopeExit []] [] (some 2),
+        nd [retUnit] []] }],
+    patch := if change then [((1, 3), repeatFirstSlot)] else [] }
+
+private def preparationChecks (L : Lowered) : Option (List Bool) := do
+  let pt := (1, 3)
+  let (m, f, .ok store events _) ← stepAt L pt | none
+  let (c, a, node) ← nodeAt? cells L.prog L.pr 1 3
+  let cur ← (m.store.root? (.binding f.act "cur")).bind Held.sel?
+  let G : TargetMap := fun t => if t == (2, "cur") then some cur else none
+  let n := (nodeAccesses c a (node.evs.take 1)).length
+  let now ← stepStoreBefore L m n
+  let next ← (RowEvent.accesses events)[n]?
+  return [premisesHold L, coveredAt L 1 3 "cur", agreesIn L pt (fun _ s => s),
+    targetsShared cells (ownAt L pt) m.store f.act G a,
+    next.place == Place.binding f.act "cur", heldWellFormed now f.act, heldWellFormed store f.act,
+    OwnTesting.runChecks L]
+
+#eval expectEq "argument preparations, program and execution" (runVerdict (twicePrepared false))
+  ([], [], none, some 0)
+#eval expectEq "argument preparations, ordinary prefix" (preparationChecks (twicePrepared false))
+  (some [true, true, true, true, true, true, true, true])
+#eval expectEq "repeated slot, prefix before the second preparation" (preparationChecks (twicePrepared true))
+  (some [true, true, true, true, true, false, true, false])
+#eval expectEq "repeated slot, first unrealized row" (firstUnrealized (twicePrepared true))
+  (some "function 1 node 3: what it leaves")
+
 end OwnTargets
