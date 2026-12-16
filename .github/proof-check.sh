@@ -11,9 +11,9 @@
 # it, so that one run shows every failure. Each stage's output is printed and
 # also kept in LOGDIR/LABEL.log, and LOGDIR/stages lists each stage with its
 # exit status in the order it ran. When any stage failed, the script prints
-# .github/proof-summary.pl's summary of the failures as the last of its
-# output, which is what the wf-agents engine shows an agent of a failed step,
-# and exits 1. On Linux it first prints the CPU model's line of
+# one last line naming the failed stages and exits 1; the whole output of the
+# stages, every Lean error uncut, is what the wf-agents engine keeps of a
+# failed step. On Linux it first prints the CPU model's line of
 # /proc/cpuinfo (WHITEFOOT_CPUINFO names another file), so that the log names
 # the CPU class its times belong to.
 #
@@ -25,8 +25,7 @@
 # stage whose processes together reach the limit has its largest process
 # stopped by the kernel, which is the `lean` that grew without bound; Lake
 # goes on with the other modules and reports the stopped one, the stage fails,
-# and its output ends with a line that says the limit was reached, which the
-# summary shows. Every stage's output ends with a line of how much of its
+# and its output ends with a line that says the limit was reached. Every stage's output ends with a line of how much of its
 # limit its processes used at most. A host that cannot give the limit prints
 # `no memory limit:` and its reason, and runs the stages as before. A hosted
 # runner with no limit lost the runner, and with it the whole job's result,
@@ -82,8 +81,8 @@
 # to the cold row and keeps its own label so that the cold row is recomputed
 # from builds from nothing only.
 #
-# The fast workflow copies this driver and proof-summary.pl from the checked
-# commit or takes main's for a commit older than the scripts. The cache
+# The fast workflow copies this driver from the checked commit or takes main's
+# for a commit older than the script. The cache
 # helpers come from the checkout, or beside the driver when it came from main.
 set -u
 set -o pipefail
@@ -405,6 +404,7 @@ for stage in "${stages[@]}"; do
     fi
 done
 if [ "$failed" -ne 0 ]; then
-    perl "$here/proof-summary.pl" "$logs"
+    failed_stages=$(awk '$2 != 0 { printf "%s%s (exit %s)", sep, $1, $2; sep = ", " }' "$logs/stages")
+    [ -z "$failed_stages" ] || echo "proof check failed in: $failed_stages"
     exit 1
 fi

@@ -1510,7 +1510,7 @@ def main : IO UInt32 := do
   if problems.isEmpty then
     return 0
   -- Piped standard output is buffered and standard error is not: flushing
-  -- first keeps the problems last, where .github/proof-summary.pl reads.
+  -- first keeps the problems last, where the end of the output is read.
   (← IO.getStdout).flush
   for p in problems do
     IO.eprintln p
