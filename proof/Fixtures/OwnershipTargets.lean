@@ -1256,4 +1256,52 @@ private def payloadWitness (L : Lowered) : Option (Bool × Bool × Bool × Bool)
   ([false, true].map fun same => findingsOfKind (targetFindings (payloadNames same)) "RowKeepsSharing")
   [[], ["function 0 node 4"]]
 
+/-! ## A primitive write under a variant [REF-1, REF-2]
+
+Variant zero holds a window. Variant one would hold a word at the
+same offset. Replace the whole enum after the assignment so both rows
+leave the same well-shaped value and both end the reference. -/
+
+private def payloadWrite (other : Bool) : Lowered :=
+  let L := armThenRead eitherWindow
+  let dst := if other then at_ "e" [.payload 1 0] else via "r" [.index "Slots<u8>" 0]
+  let v := if other then u 7 else Owned.int 8 false 7
+  { L with prog := L.prog.map fun b =>
+    { b with locals := b.locals ++ [("elt", "u8", .ref)]
+             nodes := b.nodes.take 3 ++ [
+               nd [.formRef "elt" (via "r" [.index "Slots<u8>" 0])] [4],
+               nd [.assign dst (.leaf (lit v)), .assign (B "e") (.leaf (lit eitherWindow)), .scopeExit []] [5],
+               nd [.scopeExit [["e", "p", "r", "elt"]]] [6],
+               nd [retStatus 0] []] } }
+
+private def payloadEdit (L : Lowered) : Option (Bool × Bool × Bool × Bool) := do
+  let (m, f, .ok store es _) ← stepAt L (0, 4) | none
+  let (st, _) ← rootFrame m
+  let (c, a, node) ← nodeAt? cells L.prog L.pr 0 4
+  let some e := node.evs.head? | none
+  let h ← a.holders.find? (·.name == "elt")
+  let [l] := h.targets | none
+  let n := (evAccesses c a 0 e).length
+  let xs := rowAccesses st.reach f.point (L.rowAt f.point f.act) m.store (RowEvent.accesses es).length
+  let x ← xs[n - 1]?
+  let held ← x.before.root? (.binding f.act h.name)
+  let ts ← held.targets
+  let g : TargetMap := fun _ => none
+  guard (x.access.kind == .write && h.invalid.isNone && targetsShared cells Sym.own m.store f.act g a)
+  guard (locHolds cells Sym.own x.before f.act l ts held.base && l.readsBelow cells Sym.own x.before g held)
+  guard (store.root? (.binding f.act "e") == some (.owned eitherWindow))
+  return ((evStep c a e).1.holders.contains h,
+    keepsAccess cells Sym.own x.before f.act st.id (m.originOf st.id) h.name x.access ⟨held, ts, l⟩,
+    locHolds cells Sym.own x.after f.act l ts held.base,
+    targetsShared cells Sym.own x.after f.act g (evStep c a e).1)
+
+#eval expectEq "primitive write, program premises, entry frame and execution"
+  ([false, true].map fun other =>
+    let L := payloadWrite other
+    (premisesHold L, agreesIn L (0, 4) (fun _ s => s), runVerdict L))
+  (List.replicate 2 (true, true, ([], [], none, some 0)))
+#eval expectEq "primitive write, holder retained, access kept, location and sharing before replacement"
+  ([false, true].map fun other => payloadEdit (payloadWrite other))
+  [some (true, true, true, true), some (true, false, false, false)]
+
 end OwnTargets
