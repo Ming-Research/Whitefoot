@@ -328,36 +328,6 @@ private theorem RowContext.binding_batch (d : RowContext C P Ty) {pre post : Lis
   | none => simp [evTyped, h] at ht
   | some => rfl
 
-private theorem RowContext.binding_position (d : RowContext C P Ty) {pre post : List (Ev Ty)}
-    {e : Ev Ty} {i : Nat} {x : String}
-    (he : d.node.evs = pre ++ e :: post) (hi : e.boundRefs[i]? = some x) :
-    let a := d.captures pre
-    let stop := (d.captures (pre ++ [e])).accesses
-    a.accesses + e.boundRefs.length ≤ stop ∧
-    (nodeAccesses d.context d.input d.node.evs)[stop - e.boundRefs.length + i]? = some (bindingWrite x) := by
-  dsimp only
-  have append : d.captures (pre ++ [e]) =
-      captureEvent d.context (d.R.val d.m d.f) d.f.act d.snapshot (d.captures pre) e := by
-    simp [RowContext.captures, capturesThrough, List.foldl_append]
-  obtain ⟨lead, batch⟩ := d.binding_batch he
-  rw [append]
-  simp only [captureEvent, batch, List.length_append, List.length_map]
-  have cut : (d.captures pre).accesses + (lead.length + e.boundRefs.length) - e.boundRefs.length + i =
-      (d.captures pre).accesses + lead.length + i := by omega
-  have prefixLength : (nodeAccesses d.context d.input pre ++ lead).length =
-      (d.captures pre).accesses + lead.length := by
-    rw [List.length_append, (d.capturePositions pre).2.1]
-  have split : nodeAccesses d.context d.input d.node.evs =
-      (nodeAccesses d.context d.input pre ++ lead) ++
-        (e.boundRefs.map bindingWrite ++ nodeAccessesFrom d.context
-          ((d.captures pre).index + 1) (evStep d.context (d.captures pre).input e).1 post) := by
-    rw [he, (d.capturePositions pre).2.2.2 (e :: post), nodeAccessesFrom, batch]
-    simp [List.append_assoc]
-  refine ⟨by omega, ?_⟩
-  rw [cut, split, List.getElem?_append_right (by rw [prefixLength]; omega), prefixLength,
-    Nat.add_sub_cancel_left, List.getElem?_append_left (by simpa using (List.getElem?_eq_some_iff.mp hi).1)]
-  simp [hi]
-
 private def RowContext.designatedBindings (d : RowContext C P Ty) :
     List (Ev Ty) → List (Ev Ty) → List (String × Nat)
   | _, [] => []
@@ -880,9 +850,7 @@ private theorem direct_batch (xs : List String) :
     directWrites (xs.map (bindingWrite (Ty := Ty))) = xs.map bindingWrite := by
   induction xs with
   | nil => rfl
-  | cons x xs ih =>
-    simp [directWrites, bindingWrite] at ih ⊢
-    exact ih
+  | cons x xs ih => simp [directWrites, bindingWrite] at ih ⊢
 
 private theorem direct_sym (b : Body Ty) (i : Sym) : directWrites (symRead b i) = [] := by
   unfold symRead

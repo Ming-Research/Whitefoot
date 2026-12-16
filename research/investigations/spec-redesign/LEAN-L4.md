@@ -3037,14 +3037,15 @@ that binding. Both records name the expected fields, and the step realizes
 its node. These cases check the distinction between the records and the
 final store, and between a selection's entry and its writes.
 
-The positional proof needs to rule out a whole-reference write at an
-unrelated access, including a write through a resolved path. A successful
-match's count can force a record at every designated access only after
-non-designated accesses are accounted for. Use exact access resolution,
-typing for entry targets, and selections justified at earlier binding
-positions to exclude those writes. For an ordered range, carry both the
-enclosure of its elements and that of its base through each checked step.
-The latter still gives a witness when the range is empty.
+The proof uses #1337's address typing to exclude an ordinary edit of a
+reference binding. That leaves the direct writes in the node's binding
+batches as the possible source-record positions. Their ordinals contain
+the actual source-record ordinals as a sublist. The successful match
+gives both lists the same length, even when successive events bind the
+same name. Filtering that alignment at a cut gives the records to fold
+for lookup. Formation extends the selection supplied by that lookup
+through the checked steps, preserving the ordered elements and the
+base of an empty range.
 
 #### A wrapped last slot inside a row (#1395)
 
