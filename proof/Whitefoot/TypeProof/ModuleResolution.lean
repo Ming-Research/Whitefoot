@@ -129,7 +129,7 @@ private theorem signature_sound {ps rs : List Modules.Param} (h : signature ps r
     · exact type_sound (Bool.and_eq_true_iff.mp good).2
   · exact type_sound (Bool.and_eq_true_iff.mp (List.all_eq_true.mp results a hr)).2
 
-private theorem generic_ok (h : genericHeader d = true) {g : Modules.Generic}
+theorem generic_ok (h : genericHeader d = true) {g : Modules.Generic}
     (hg : g ∈ d.header.generics) : genericParam g = true := by
   unfold genericHeader at h
   cases e : d.kind <;> rw [e] at h <;> first | exact List.all_eq_true.mp h g hg | rw [List.isEmpty_iff.mp h] at hg; contradiction
@@ -598,7 +598,7 @@ private theorem resolved_located {r : DeclRef} {a : DeclView}
   · exact name_located src hf hit
   · exact path_located src hf hit
 
-private theorem declared_scope {r : DeclRef} {a : DeclView}
+theorem declared_scope {r : DeclRef} {a : DeclView}
     (src : SourceFormat p) (hf : f ∈ p.recordsOf m)
     (hit : PartTypes.resolved (NameScope.of pr l3 p m f d) q = some (.decl r a)) :
     ∃ dst, scopeOf (NameScope.of pr l3 p m f d) r a = some dst := by

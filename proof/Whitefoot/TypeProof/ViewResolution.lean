@@ -1,5 +1,10 @@
 import Whitefoot.TypeProof.PartTypes
 import Whitefoot.TypeProof.Generated
+import Whitefoot.TypeProof.ModuleResolution
+import Whitefoot.TypeProof.ModuleReports
+import Whitefoot.TypeProof.ConstSources
+import Whitefoot.TypeProof.SelectedItems
+import Whitefoot.TypeProof.SelectedNames
 
 /-! # Paths of the direct calls in the typed view
 
@@ -10,10 +15,10 @@ prelude name can contribute classes from more than one row.
 
 namespace Kernel.L3.ViewProof
 
-open Modules (DeclRef DeclView Domain Target resolveName resolvePath resolveFn)
+open Modules (DeclRef DeclView Domain resolveName resolvePath resolveFn)
 
 variable {sc : NameScope} {q : Modules.Path} {r : DeclRef} {d : DeclView}
-  {u : NameUse} {t : Target} {c : DeclClass} {n : String}
+  {u : NameUse} {t : Modules.Target} {c : DeclClass} {n : String}
 
 private theorem single_path (single : q.single? = some n) (sc : NameScope) (dom : Domain) :
     resolvePath sc.pr sc.p sc.m sc.f dom q = resolveName sc.pr sc.p sc.m sc.f dom n := by
@@ -51,7 +56,7 @@ private theorem first_candidate
     List.flatMap_cons, targetClasses, kind, kindClasses, List.append_nil]
   apply head
 
-private def Lexical (sc : NameScope) (q : Modules.Path) (t : Target) (c : DeclClass) : Prop :=
+private def Lexical (sc : NameScope) (q : Modules.Path) (t : Modules.Target) (c : DeclClass) : Prop :=
   c ∈ targetClasses sc.pr sc.l3 t ∧ c ∈ [DeclClass.function, .fnParam] ∧
   (resolvePath sc.pr sc.p sc.m sc.f .callable q = some t ∨
     resolvePath sc.pr sc.p sc.m sc.f .value q = some t) ∧
@@ -121,7 +126,8 @@ private theorem no_value_function (kind : d.kind = .func)
     (hit : resolvePath sc.pr sc.p sc.m sc.f .value q = some (.decl r d)) : False := by
   have impossible {ds : List DeclView} {name : String}
       (get : ds.find? (fun x => x.name == name && x.kind.domain == .value) = some d) : False := by
-    have bad := (Bool.and_eq_true_iff.mp (List.find?_some get)).2
+    have test := List.find?_some get
+    have bad := (Bool.and_eq_true_iff.mp test).2
     rw [kind] at bad
     cases bad
   unfold resolvePath at hit
@@ -132,7 +138,7 @@ private theorem no_value_function (kind : d.kind = .func)
       · split at hit
         · rename_i domains
           cases hit
-          rw [Target.domains, kind] at domains
+          rw [Modules.Target.domains, kind] at domains
           cases domains
         · contradiction
       · contradiction
@@ -164,9 +170,11 @@ private theorem source_path (lex : Lexical sc q (.decl r d) c)
     rw [declSource] at src
     obtain ⟨_, get, eq⟩ := Option.map_eq_some_iff.mp src
     cases eq
-    obtain ⟨_, _, test⟩ := List.any_eq_true.mp (List.find?_some get)
+    have hit := List.find?_some get
+    obtain ⟨decl, _, test⟩ := List.any_eq_true.mp hit
     obtain ⟨hn, hd⟩ := Bool.and_eq_true_iff.mp test
-    have names : d.name = name := (of_decide_eq_true hd) ▸ eq_of_beq hn
+    have same : decl = d := of_decide_eq_true hd
+    have names : d.name = name := same ▸ eq_of_beq hn
     rw [resolveFn, found, names]
 
 private theorem prelude_row (classes : c ∈ prelClasses sc.pr sc.l3 n)
@@ -219,7 +227,8 @@ private theorem prelude_path {md : Domain} (lex : Lexical sc q (.prelude n md) c
         cases hit : (Modules.visibleDecls sc.p sc.m sc.f).find?
             (fun x => x.name == q.comps.getLast?.getD "" && x.kind.domain == .callable) with
         | some d =>
-          have func := (Bool.and_eq_true_iff.mp (List.find?_some hit)).2
+          have test := List.find?_some hit
+          have func := (Bool.and_eq_true_iff.mp test).2
           have kind := GeneratedProof.func_of_beq func
           have bad := first (.decl sc.m (q.comps.getLast?.getD "")) d (by rw [hit]) kind
           cases bad
@@ -229,10 +238,13 @@ private theorem prelude_path {md : Domain} (lex : Lexical sc q (.prelude n md) c
     obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.mp value
     cases eq
 
-/-- Direct source and prelude cases of the scoped callee lookup. -/
+/-- For a member, keep the lookup of the interface to recover its
+declaration checks in the module where it was written. -/
 def DirectPath (sc : NameScope) (q : Modules.Path) : Option CalleeIs → Prop
   | some (.source m _ d) => resolveFn sc.pr sc.p sc.m sc.f q = some (.decl m d.name)
   | some (.prelude name) => resolveFn sc.pr sc.p sc.m sc.f q = some (.prel name)
+  | some (.member ref iface _) => ∃ use : NameUse, use.path = q ∧ use.domain = .nominal ∧
+      ∃ cls, lookup sc use = .ok (.target (.decl ref iface) cls)
   | _ => True
 
 theorem direct_path (sc : NameScope) (pt : Point) (call : Modules.CallW) :
@@ -240,7 +252,10 @@ theorem direct_path (sc : NameScope) (pt : Point) (call : Modules.CallW) :
   simp only [resolveCalleeIn]
   split
   · split
-    · split <;> trivial
+    · rename_i hit
+      split
+      · refine ⟨_, ?_, ?_, _, hit⟩ <;> rfl
+      · trivial
     all_goals first | exact True.intro | split <;> exact True.intro
   · split
     · split
@@ -259,5 +274,90 @@ theorem direct_path (sc : NameScope) (pt : Point) (call : Modules.CallW) :
       · trivial
       · repeat' split
         all_goals exact True.intro
+
+/-! ## The ordinal of a member call -/
+
+def MemberAt (iface : DeclView) (name : String) : Prop :=
+  ∀ (j : Nat) mem, (iface.members[j]? = some mem ∧ mem.name = name) ↔
+    (Modules.indexed iface.members).find? (·.2.name == name) = some (j, mem)
+
+private theorem no_earlier_member (clean : groupFaults sc d = [])
+    {i j : Nat} {a b : Modules.MemberView}
+    (fst : d.members[i]? = some a) (snd : d.members[j]? = some b)
+    (same : a.name = b.name) : ¬ i < j := by
+  intro lt
+  have earlier : a ∈ d.members.take j := by
+    obtain ⟨hi, rfl⟩ := List.getElem?_eq_some_iff.mp fst
+    apply List.mem_iff_getElem.mpr
+    refine ⟨i, by simp; omega, ?_⟩
+    simp
+  have duplicate : (d.members.take j).any (·.name == b.name) = true :=
+    List.any_eq_true.mpr ⟨a, earlier, beq_iff_eq.mpr same⟩
+  unfold groupFaults at clean
+  have members := (List.append_eq_nil_iff.mp (List.append_eq_nil_iff.mp clean).1).2
+  have missing := List.filterMap_eq_nil_iff.mp members (j, b) (indexed_iff.mpr snd)
+  simp [duplicate] at missing
+
+private theorem unique_member (clean : groupFaults sc d = []) (name : String) :
+    MemberAt d name := by
+  intro j mem
+  constructor
+  · rintro ⟨get, eq⟩
+    cases hit : (Modules.indexed d.members).find? (·.2.name == name) with
+    | none =>
+      have miss := List.find?_eq_none.mp hit (j, mem) (indexed_iff.mpr get)
+      simp [eq] at miss
+    | some pair =>
+      obtain ⟨k, other⟩ := pair
+      have row := List.mem_of_find?_eq_some hit
+      have pos := indexed_iff.mp row
+      have test := List.find?_some hit
+      have same : mem.name = other.name := eq.trans (eq_of_beq test).symm
+      have left := no_earlier_member clean get pos same
+      have right := no_earlier_member clean pos get same.symm
+      have index : k = j := by omega
+      subst k
+      cases Option.some.inj (pos.symm.trans get)
+      rfl
+  · intro hit
+    have test := List.find?_some hit
+    have row := List.mem_of_find?_eq_some hit
+    exact ⟨indexed_iff.mp row, eq_of_beq test⟩
+
+/-- A written member call can select an interface in a different module.
+Use FN-3 there to justify the first matching member in the template. -/
+theorem member_at {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program}
+    {fn : DeclRef} {k : Nat} {call : Modules.CallW}
+    (src : SourceFormat p) (args : ArgumentsPass pr l3 p) (scope : ScopeOf pr l3 p fn sc)
+    (written : (k, call) ∈ sc.d.writtenCalls)
+    (resolved : (Id.run ((resolveCalleeIn sc (some k) call).run {})).1 = some (.member r d n)) :
+    MemberAt d n := by
+  have path := direct_path sc (some k) call
+  rw [resolved, DirectPath] at path
+  obtain ⟨use, eq, dom, cls, lookupOk⟩ := path
+  have decl := (PartTypes.target_source dom lookupOk).1
+  obtain ⟨m, hm, f, caller, hd, _, _, rfl⟩ := scope
+  have record : f ∈ p.recordsOf m ∧ caller ∈ (p.view f).decls := by
+    obtain ⟨g, hg, hmap⟩ := List.mem_flatMap.mp hd
+    obtain ⟨b, hb, pair⟩ := List.mem_map.mp hmap
+    cases pair
+    exact ⟨hg, hb⟩
+  cases bound : Modules.boundUnit p with
+  | reject | input => simp [Modules.Program.unitModules, bound] at hm
+  | ok unit =>
+    simp only [Modules.Program.unitModules, bound] at hm
+    have v : Selection.InUnit unit (NameScope.of pr l3 p m f caller) :=
+      ⟨bound, hm, record.1, record.2⟩
+    have home := v.declaration (use := use) (.inr (by rw [eq]; exact Selection.written_callee written))
+      lookupOk
+    obtain ⟨dst, found⟩ := Resolution.declared_scope src record.1 decl
+    obtain ⟨⟨owner, file⟩, loc, _⟩ := Option.map_eq_some_iff.mp found
+    obtain ⟨sel, record, member⟩ := Selection.source loc home
+    have selected : owner ∈ p.unitModules := by
+      simp only [Modules.Program.unitModules, bound]
+      exact sel
+    have checked := (args owner selected).2.2 file d
+      (List.mem_flatMap.mpr ⟨file, record, List.mem_map.mpr ⟨d, member, rfl⟩⟩)
+    exact unique_member (noTypingOrGroups checked.2.2).2 n
 
 end Kernel.L3.ViewProof

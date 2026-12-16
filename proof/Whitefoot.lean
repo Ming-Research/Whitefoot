@@ -405,6 +405,8 @@ import Whitefoot.TypeProof.Subscripts
 import Whitefoot.TypeProof.Segments
 import Whitefoot.TypeProof.Typing
 import Whitefoot.TypeProof.TypingState
+import Whitefoot.TypeProof.ViewResolution
+import Whitefoot.TypeProof.ViewSlots
 import Whitefoot.TypeProof.Views
 import Whitefoot.TypeProof.EntryCongruence
 import Whitefoot.TypeProof.EntryViews

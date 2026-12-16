@@ -4,6 +4,7 @@ import Whitefoot.TypeProof.PartsWalk
 import Whitefoot.TypeProof.Instances
 import Whitefoot.TypeProof.Typing
 import Whitefoot.TypeProof.ViewResolution
+import Whitefoot.TypeProof.ViewSlots
 
 /-! # The calls and value types of a reachable instance
 
@@ -992,16 +993,6 @@ private theorem unresolved_template
   cases eq
   simp only [Modules.stepOf, miss, Option.map_none] at step
 
-/-- These conditions distinguish a successful first lookup from an
-arbitrary matching occurrence in the declarative target relation. -/
-def SlotAt (sc : NameScope) (name : String) : Prop :=
-  ∀ j : Nat, (fnBinders sc)[j]? = some name ↔
-    (fnBinders sc).findIdx? (· == name) = some j
-
-def MemberAt (iface : Modules.DeclView) (name : String) : Prop :=
-  ∀ (j : Nat) mem, (iface.members[j]? = some mem ∧ mem.name = name) ↔
-    (Modules.indexed iface.members).find? (·.2.name == name) = some (j, mem)
-
 private theorem formal_template {name : String} (slot : SlotAt sc name) :
     Tracks sc nt s (fun a => ∃ j : Nat, (fnBinders sc)[j]? = some name ∧ a = .fnParam j)
       (((fnBinders sc).findIdx? (· == name)).map Modules.Callee.formal) := by
@@ -1037,14 +1028,15 @@ private theorem member_template {iface : Modules.DeclView} {name : String}
       exact ⟨_, ⟨gi, g, app, j, l, mem, get, eq, slot, rfl⟩, .formal l⟩
     · contradiction
 
-theorem templates_of (read : ReadsCall sc (typeBinders sc.d.header.generics).length k c)
-    (formal : ∀ g, (Id.run ((resolveCalleeIn sc (some k) c).run {})).1 = some (.formal g) →
-      SlotAt sc g.name)
-    (members : ∀ r iface name,
-      (Id.run ((resolveCalleeIn sc (some k) c).run {})).1 = some (.member r iface name) →
-      MemberAt iface name ∧ ∀ gi g, memberApp sc r c = .ok (gi, g) → ∀ (j : Nat) mem,
-        iface.members[j]? = some mem → mem.name = name → SlotAt sc s!"#{gi}.{j} {mem.name}") :
+theorem templates_of (src : SourceFormat p) (args : ArgumentsPass pr l3 p)
+    (scope : ScopeOf pr l3 p r sc) (written : (k, c) ∈ sc.d.writtenCalls)
+    (checked : CheckedScope sc (Inventory.ofProgram pr l3 p))
+    (read : ReadsCall sc (typeBinders sc.d.header.generics).length k c) :
     Templates sc k c := by
+  have src' : SourceFormat sc.p := by
+    obtain ⟨_, _, _, _, _, _, _, rfl⟩ := scope
+    exact src
+  have slots := slot_at checked src'
   have path := direct_path sc (some k) c
   change Tracks sc (typeBinders sc.d.header.generics).length c.site
     (fun a => TargetOf sc k c a) (calleeView sc (typeBinders sc.d.header.generics).length k c)
@@ -1062,10 +1054,10 @@ theorem templates_of (read : ReadsCall sc (typeBinders sc.d.header.generics).len
     cases result with
     | construct => exact no_template
     | op => exact operation_template _ _
-    | formal g => exact formal_template (formal g found)
+    | formal g => exact formal_template (slots g.name)
     | member r iface name =>
-      obtain ⟨member, slots⟩ := members r iface name found
-      exact member_template member slots
+      exact member_template (member_at src args scope written found)
+        (fun _ _ _ _ _ _ _ => slots _)
     | source => exact direct_template read path
     | prelude n =>
       cases ex : sc.l3.exchange n with

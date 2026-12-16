@@ -55,15 +55,15 @@ theorem cleanJudgments {others : List ModuleJudgment}
 
 /-- An occurrence-level lookup replaces a coarse CONST-1 report only
 when it also contributes a report to the final list. -/
-private theorem noTyping {sc : NameScope} {inv : Inventory} {typed : List Staged}
-    (h : argumentReports sc inv typed = []) : typed = [] := by
+theorem noTypingOrGroups {sc : NameScope} {inv : Inventory} {typed : List Staged}
+    (h : argumentReports sc inv typed = []) : typed = [] ∧ groupFaults sc sc.d = [] := by
   simp only [argumentReports] at h
   obtain ⟨coarse, names⟩ := List.append_eq_nil_iff.mp h
   have keep (xs : List Staged) : xs.filter (fun _ => true) = xs :=
     List.filter_eq_self.mpr fun _ _ => rfl
   simp only [names, List.any_nil, Bool.and_false, Bool.not_false, keep,
     List.append_eq_nil_iff] at coarse
-  exact coarse.1.1.1.1.1.1.1.1
+  exact coarse.1.1.1.1.1.1.1
 
 private theorem noQuestion {α β : Type} {xs : List α} {f : α → Option β}
     (h : (xs.findSome? f).toList = []) : ∀ x ∈ xs, f x = none := by
@@ -88,7 +88,7 @@ private theorem details {p : Modules.Program} {m : ModId} (h : moduleStaged pr l
     (List.mem_map.mpr ⟨(sc, d), List.mem_map.mpr ⟨(f, d), hd, rfl⟩, rfl⟩)
   obtain ⟨argsSlots, questions⟩ := List.append_eq_nil_iff.mp check
   obtain ⟨args, slots⟩ := List.append_eq_nil_iff.mp argsSlots
-  refine ⟨args, noTyping args, List.flatMap_eq_nil_iff.mp slots, ?_⟩
+  refine ⟨args, (noTypingOrGroups args).1, List.flatMap_eq_nil_iff.mp slots, ?_⟩
   intro _ q s mem
   exact noQuestion (List.map_eq_nil_iff.mp questions) (q, s) mem
 

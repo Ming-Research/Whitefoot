@@ -13,7 +13,7 @@ namespace L3
 
 open Modules (Program Params ModId FileId DeclView Site TyW WTok indexed)
 
-private theorem indexed_iff {α : Type} {xs : List α} {i : Nat} {x : α} :
+theorem indexed_iff {α : Type} {xs : List α} {i : Nat} {x : α} :
     (i, x) ∈ indexed xs ↔ xs[i]? = some x := by
   unfold indexed
   constructor
@@ -353,7 +353,7 @@ private theorem typed_reports {a : ConstSlot} {ty : Ty} {errors : List Staged}
 
 private def key (a : ConstSlot) := (a.root, a.head, a.position)
 
-private theorem indices_unique {α : Type} (xs : List α) :
+theorem indices_unique {α : Type} (xs : List α) :
     ((indexed xs).map Prod.fst).Nodup := by
   have proj : ∀ (ns : List Nat) (ys : List α), ns.length = ys.length →
       (ns.zip ys).map Prod.fst = ns := by
