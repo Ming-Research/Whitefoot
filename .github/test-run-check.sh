@@ -464,17 +464,19 @@ repo=$(CDPATH= cd -- "$(dirname -- "$runner")/.." && pwd)
 workflow=$repo/.github/workflows/io-hosts.yml
 table=$repo/.github/time-budgets.txt
 
-# Read the self-hosted preparation shell from the comparison workflows.
-# The interpreter's extra preparation step is optional. For I/O, stop before
-# the common tool checks, which need the benchmark toolchain.
+# Read the preparation shell between the interpreter's hosted installation and
+# its tool check, or at the start of each I/O job's tool check.
 comparison_preparation() {
     case "$1" in
         interpreter)
             awk '
-                /^      - / { selected = 0; collect = 0 }
-                /^        if: inputs.runner == '\''14900k'\''$/ { selected = 1 }
-                selected && /^        run: [|]$/ { collect = 1; next }
+                /^      - name: Install perf \(GitHub, sample\)$/ { start = 1; next }
+                /^      - name: Check the host.s tools$/ { end = 1; exit }
+                start && /^      - / { in_step = 1; collect = 0 }
+                in_step && /^        run: [|]$/ { collect = 1; next }
+                in_step && /^        run: / { print substr($0, 14); next }
                 collect && /^          / { print substr($0, 11) }
+                END { if (!start || !end) exit 1 }
             ' "$repo/.github/workflows/interpreter-compare.yml"
             ;;
         compare-firn|scale-echo)
@@ -482,18 +484,22 @@ comparison_preparation() {
                 /^  [a-z][a-z-]*:$/ { if (in_job) exit; in_job = ($0 == job) }
                 in_job && /^      - name: Check the host.s tools$/ { selected = 1; next }
                 selected && /^        run: [|]$/ { collect = 1; next }
-                collect && /^          if \[ -d "\$HOME\/\.cargo\/bin" \]; then$/ { exit }
+                collect && /^          if \[ -d "\$HOME\/\.cargo\/bin" \]; then$/ { end = 1; exit }
                 collect && /^          / { print substr($0, 11) }
-                END { if (!collect) exit 1 }
+                END { if (!end) exit 1 }
             ' "$repo/.github/workflows/io-bench.yml"
             ;;
     esac
 }
 
 run_comparison_preparation() {
-    RUNNER_ENVIRONMENT=self-hosted RUNNER_TEMP=$dir BASH_ENV=$dir/scope \
-        CHECK_TEST_PID=$1 CHECK_TEST_HANDOFF=$2 \
+    RUNNER_KIND=14900k RUNNER_ENVIRONMENT=self-hosted RUNNER_TEMP=$dir \
+        BASH_ENV=$dir/scope CHECK_TEST_PID=$1 \
         bash -eo pipefail "$dir/isolated-preparation" > "$dir/preparation.log" 2>&1
+}
+
+comparison_lock_identity() {
+    stat -c '%d:%i' "$WHITEFOOT_CHECK_LOCK_DIR"
 }
 
 comparison_lock_excludes() {
@@ -505,6 +511,30 @@ comparison_lock_excludes() {
     fi
 }
 
+start_comparison_holder() {
+    WHITEFOOT_CHECK_KILL_AFTER=0 perl "$runner" "$1" perl -e '
+        open my $out, ">", shift or die $!;
+        print {$out} "$$\n";
+        close $out;
+        sleep 30;
+    ' "$dir/$1-child" > "$dir/$1.log" 2>&1 &
+    holder=$!
+    appears "$dir/$1-child"
+    test "$(cat "$WHITEFOOT_CHECK_LOCK_DIR/pid")" = "$holder"
+}
+
+stop_comparison_fixtures() {
+    if [ -n "$holder" ]; then
+        kill -TERM "$holder" 2>/dev/null || :
+        wait "$holder" 2>/dev/null || :
+    fi
+    if [ -n "$child" ]; then
+        kill -TERM "$child" 2>/dev/null || :
+    fi
+    kill -TERM "$target" 2>/dev/null || :
+    wait "$target" 2>/dev/null || :
+}
+
 group_comparison_preparation() {
     # The workflows with a process scan run on the self-hosted Linux runner.
     [ "$(uname -s)" = Linux ] || return 0
@@ -514,15 +544,6 @@ group_comparison_preparation() {
     cat > "$dir/scope" <<'SCOPE'
 pgrep() { command pgrep "$@" | awk -v pid="$CHECK_TEST_PID" '$1 == pid'; }
 ps() { command ps "$@" | awk -v pid="$CHECK_TEST_PID" '$1 == pid'; }
-head() {
-    command head "$@" || return
-    if [ -n "$CHECK_TEST_HANDOFF" ] && [ "$2" = "$WHITEFOOT_CHECK_LOCK_DIR/pid" ]; then
-        # Install the new holder after the old PID was read.
-        mv "$WHITEFOOT_CHECK_LOCK_DIR" "$RUNNER_TEMP/previous-lock" || return
-        mkdir "$WHITEFOOT_CHECK_LOCK_DIR" || return
-        printf '%s\n' "$CHECK_TEST_HANDOFF" > "$WHITEFOOT_CHECK_LOCK_DIR/pid"
-    fi
-}
 rm() {
     [ "$#" = 2 ] && [ "$1" = -rf ] && [ "$2" = "$WHITEFOOT_CHECK_LOCK_DIR" ] || return 1
     command rm "$@"
@@ -533,28 +554,19 @@ SCOPE
 
     # Leave a real check command running after its wrapper dies. A separate
     # unrelated process has arguments that resemble all three comparisons.
-    perl "$runner" independent perl -e '
-        open my $out, ">", shift or die $!;
-        print {$out} "$$\n";
-        close $out;
-        sleep 30;
-    ' "$dir/child" \
-        > "$dir/holder.log" 2>&1 &
-    holder=$!
+    holder=
     child=
     perl -e 'sleep 30' -- 'interpreter-compare/run redis-bench.sh compare echo-scale/netload' &
     target=$!
-    trap 'if [ -n "$holder" ]; then kill -TERM "$holder" 2>/dev/null || :; wait "$holder" 2>/dev/null || :; fi; if [ -n "$child" ]; then kill -TERM "$child" 2>/dev/null || :; fi; kill -TERM "$target" 2>/dev/null || :; wait "$target" 2>/dev/null || :' EXIT
-    appears "$dir/child"
-    child=$(cat "$dir/child")
-    test "$(cat "$WHITEFOOT_CHECK_LOCK_DIR/pid")" = "$holder"
-    old_owner=$holder
+    trap stop_comparison_fixtures EXIT
+    start_comparison_holder independent
+    child=$(cat "$dir/independent-child")
     kill -KILL "$holder"
     wait "$holder" 2>/dev/null || :
     holder=
     kill -0 "$child"
 
-    run_comparison_preparation "$target" ''
+    run_comparison_preparation "$target"
 
     failed=0
     comparison_lock_excludes "$1 (live check, dead wrapper)" || failed=1
@@ -564,26 +576,46 @@ SCOPE
     fi
     kill -0 "$child"
     if [ "$1" != scale-echo ]; then
-        # Exercise the two publication states and a transfer after the read.
-        for state in missing-pid empty-pid changed-owner; do
+        for state in missing-pid empty-pid; do
             rm -rf "$WHITEFOOT_CHECK_LOCK_DIR"
             mkdir "$WHITEFOOT_CHECK_LOCK_DIR"
-            next_owner=
-            case "$state" in
-                empty-pid) : > "$WHITEFOOT_CHECK_LOCK_DIR/pid" ;;
-                changed-owner)
-                    # The workflow observes the dead wrapper's PID, then the
-                    # fixture installs a lock with the live process's PID.
-                    printf '%s\n' "$old_owner" > "$WHITEFOOT_CHECK_LOCK_DIR/pid"
-                    next_owner=$child
-                    ;;
-            esac
-            if ! run_comparison_preparation 0 "$next_owner"; then
+            identity=$(comparison_lock_identity)
+            pid_file=$WHITEFOOT_CHECK_LOCK_DIR/pid
+            if [ "$state" = empty-pid ]; then
+                : > "$pid_file"
+            fi
+            if ! run_comparison_preparation 0; then
                 echo "$1 ($state) preparation aborted" >&2
+                failed=1
+            fi
+            if [ "$(comparison_lock_identity 2>/dev/null)" != "$identity" ]; then
+                echo "$1 ($state) preparation changed the lock directory" >&2
+                failed=1
+            fi
+            if [ "$state" = missing-pid ]; then
+                if [ -e "$pid_file" ] || [ -L "$pid_file" ]; then
+                    echo "$1 preparation published a PID for another check" >&2
+                    failed=1
+                fi
+            elif [ ! -f "$pid_file" ] || [ -s "$pid_file" ]; then
+                echo "$1 preparation changed the empty PID record" >&2
                 failed=1
             fi
             comparison_lock_excludes "$1 ($state)" || failed=1
         done
+
+        # Another check acquired the lock before preparation began.
+        rm -rf "$WHITEFOOT_CHECK_LOCK_DIR"
+        start_comparison_holder new-owner
+        identity=$(comparison_lock_identity)
+        cp "$pid_file" "$dir/owner-pid"
+        run_comparison_preparation 0
+        if [ "$(comparison_lock_identity 2>/dev/null)" != "$identity" ] ||
+            ! cmp -s "$pid_file" "$dir/owner-pid" || ! kill -0 "$holder" 2>/dev/null; then
+            echo "$1 preparation disturbed the new lock holder" >&2
+            failed=1
+        fi
+        comparison_lock_excludes "$1 (new owner)" || failed=1
     fi
     test "$failed" -eq 0
 }
@@ -1189,4 +1221,4 @@ if [ -n "$failed" ]; then
     done
     exit 1
 fi
-echo 'check runner: status, nesting, exclusion, limits, timeout, cancellation, orphan cleanup and time budgets pass'
+echo 'check runner: status, nesting, exclusion, limits, timeout, cancellation, orphan cleanup, comparison preparation and time budgets pass'
