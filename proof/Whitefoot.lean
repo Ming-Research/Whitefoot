@@ -389,6 +389,7 @@ import Whitefoot.TypeProof.Storage
 import Whitefoot.Chapter6Statements
 import Whitefoot.TypeProof.SelectedCalls
 import Whitefoot.TypeProof.ConstArgs
+import Whitefoot.TypeProof.ConstSources
 import Whitefoot.TypeProof.Interface
 import Whitefoot.TypeProof.Closure
 import Whitefoot.TypeProof.ClosureWalk
