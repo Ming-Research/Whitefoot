@@ -5341,7 +5341,7 @@ def later := h.withSummaries seed back a first
 def again := cut "again" (childOf (h.summaryName "r"))
 def innerSeed := hdr.applyAll [again, .write "r" [] (.value "again") "inner r"]
 def inner : HeaderInfo :=
-  { name := "I", summaries := [("r", innerSeed.targetsOf innerSeed.nodes.length "again")] }
+  { name := "I", writes := [], summaries := [("r", innerSeed.targetsOf innerSeed.nodes.length "again")] }
 def innerInput (w : SValuation) :=
   inner.withSummaries innerSeed innerSeed a (w.supply [("again", some held), ("again len", some (o 1))])
 #guard again.formedIn hdr && inner.formedIn innerSeed [] &&
