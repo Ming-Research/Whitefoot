@@ -1,0 +1,277 @@
+import Whitefoot.OwnProofs.RowPrefixPositions
+import Whitefoot.OwnProofs.RowComparison
+import Whitefoot.OwnProofs.Resolution
+
+/-!
+# One reference binding (part L4, block D, part 5c4d)
+
+Every formation in an event reads the incoming snapshot. The writes of
+the event install the captured references while leaving their storage
+and the roots used to resolve their locations fixed.
+-/
+
+namespace Kernel
+namespace RowBinding
+
+variable {Ty : Type} [DecidableEq Ty]
+
+private theorem bind_targets {a : AState Ty} {name : String} {ls : List (Loc Ty)}
+    {h : Holder Ty} (hm : h ∈ (a.bindRef name ls).holders) (hn : h.name = name) :
+    h.targets = ls := by
+  simp only [AState.bindRef, List.mem_append, List.mem_filter, List.mem_singleton] at hm
+  rcases hm with ⟨_, other⟩ | rfl
+  · simp [hn] at other
+  · rfl
+
+/-- The static output names exactly the locations of the written source
+in the incoming state. The successful check also gives a valid source
+holder when the written place starts through a reference variable. -/
+private theorem formed_source {c : Ctx Ty} {a : AState Ty} {e : Ev Ty}
+    {h : Holder Ty} {p : RPlace Ty} {prog : Program Ty} {fn : Nat}
+    (typed : evTyped c.tc prog fn c.body e = true) (formed : e.referentFormed c = true)
+    (clean : (evStep c a e).2 = []) (hm : h ∈ (evStep c a e).1.holders)
+    (hn : h.name ∈ e.boundRefs) (hp : e.formedPlace c h.name = some p) :
+    h.targets = resolve a p ∧ FirstEvent.Ready c a p ∧ .deref ∉ (writtenSteps c p).2 := by
+  have extended {q : RPlace Ty} {step : StepR Ty} (nd : step ≠ .deref)
+      (hform : !(writtenSteps c q).2.contains .deref = true) :
+      .deref ∉ (writtenSteps c (q.extend [step])).2 := by
+    have base : .deref ∉ (writtenSteps c q).2 := by simpa using hform
+    have hd : .deref ∉ ([step] : List (StepR Ty)) := by simpa using Ne.symm nd
+    rw [writtenSteps, FirstEvent.holder_extend c q [step] hd]
+    rcases q with ⟨root, steps⟩
+    cases steps with
+    | nil =>
+      cases root <;> simpa [holderOf, RPlace.extend] using hd
+    | cons first rest =>
+      cases he : holderOf c ⟨root, first :: rest⟩ <;>
+        simpa [RPlace.extend, List.cons_append, Ne.symm nd] using
+          (show .deref ∉ (writtenSteps c ⟨root, first :: rest⟩).2 from base)
+  cases e with
+  | formRef name q =>
+    have eq : h.name = name := by simpa [Ev.boundRefs] using hn
+    have ep : q = p := by simpa [Ev.formedPlace, eq] using hp
+    subst p
+    simp only [evStep, formRef] at clean hm
+    split at clean hm
+    · contradiction
+    · exact ⟨bind_targets hm eq, FirstEvent.formation ‹_›, by simpa [Ev.referentFormed] using formed⟩
+  | formRange name base lo hi =>
+    have eq : h.name = name := by simpa [Ev.boundRefs] using hn
+    cases ht : c.body.placeTy c.tc base with
+    | none => simp [Ev.formedPlace, eq, ht] at hp
+    | some t =>
+      have ep : base.extend [.range t lo hi] = p := by simpa [Ev.formedPlace, eq, ht] using hp
+      subst p
+      simp only [evStep, formRange, ht, formRef] at clean hm
+      split at clean hm
+      · contradiction
+      · exact ⟨bind_targets hm eq, FirstEvent.formation ‹_›,
+          extended (by simp) (by simpa [Ev.referentFormed] using formed)⟩
+  | selectRef q tag bs =>
+    have unique : (bs.map Prod.fst).Nodup := of_decide_eq_true (Bool.and_eq_true_iff.mp typed).1
+    simp only [evStep] at clean hm
+    split at clean hm
+    · contradiction
+    · obtain ⟨i, pick, targets⟩ := RowEdit.select_source a q tag bs unique h hm hn
+      have ep : q.extend [.payload tag i] = p := by simpa [Ev.formedPlace, pick] using hp
+      subst p
+      have read := FirstEvent.access (c := c) (a := a) (p := q) ‹_›
+      refine ⟨?_, ⟨?_, ?_⟩, extended (by simp) (by simpa [Ev.referentFormed] using formed)⟩
+      · rw [targets]
+        rcases q with ⟨root, steps⟩
+        cases root <;> cases steps with
+        | nil => rfl
+        | cons first rest =>
+          cases first <;> try rfl
+          simp only [RPlace.extend, List.cons_append, resolve]
+          split <;> simp [List.map_map, Function.comp_def, Loc.extend, RPlace.extend, List.append_assoc]
+      · intro x hx
+        apply read.1 x
+        simpa only [FirstEvent.holder_extend _ _ _ (by simp : .deref ∉ ([.payload tag i] : List (StepR Ty)))] using hx
+      · intro x hx
+        apply read.2 x
+        simpa only [FirstEvent.owner_extend _ _ _ (by simp : .deref ∉ ([.payload tag i] : List (StepR Ty)))] using hx
+  | _ => simp [Ev.boundRefs] at hn
+
+private def heldOf : Sel → Held
+  | .one q => .ref q
+  | .elems b es => .range b es
+
+private theorem record_held {held : Held} {ts : List Place} {sel : Sel}
+    (targets : held.targets = some ts) (record : recordSel ts held.base = some sel) :
+    held = heldOf sel := by
+  cases held <;> simp [Held.targets, Held.base] at targets
+  all_goals subst ts
+  all_goals simp [recordSel, Held.base] at record
+  all_goals subst sel
+  all_goals rfl
+
+private theorem recorded_write {P : Type} {reach : StrandReach} {row next : Row P}
+    {s u : Store} {a : Access} {added : List RowEvent} {root : Root} {sel : Sel}
+    (step : RowAdvance reach row s a added next u)
+    {ts : List Place} {base : Option Place} (record : .refBind root ts base ∈ added)
+    (pick : recordSel ts base = some sel) : u = s.setRoot root (some (heldOf sel)) := by
+  cases step with
+  | read | consume | claim => simp at record
+  | @write p value next s a u access defined put =>
+    rcases hp : a.place with ⟨r, steps⟩
+    cases steps with
+    | cons i rest => simp [RowEvent.ofWrite, hp] at record
+    | nil =>
+      cases ht : value.targets with
+      | none => simp [RowEvent.ofWrite, hp, ht] at record
+      | some targets =>
+        have eq : root = r ∧ ts = targets ∧ base = value.base := by
+          simpa [RowEvent.ofWrite, hp, ht] using record
+        obtain ⟨rfl, rfl, rfl⟩ := eq
+        rw [hp, Store.put_root] at put
+        exact (Option.some.inj put).symm.trans (by rw [record_held ht pick])
+
+private theorem snapshot_after {C P : Type} [Code C P] {d : RowContext C P Ty}
+    (x : RowAccess d) : d.snapshot ((RowEvent.accesses x.prior).length + 1) = some x.after := by
+  have h := (RowPrefix.step x.path x.advance).storeBefore
+  have appended : RowEvent.accesses (x.prior ++ x.added) =
+      RowEvent.accesses x.prior ++ [x.access] := by
+    have split : RowEvent.accesses (x.prior ++ x.added) =
+        RowEvent.accesses x.prior ++ RowEvent.accesses x.added := List.filterMap_append
+    rw [split, x.advance.one_access]
+  simpa only [appended, List.length_append, List.length_singleton] using h
+
+/-- Proofs about the store across an interval can follow the actual access
+at each index. The first and last observations may be at event boundaries. -/
+private theorem root_interval {C P : Type} [Code C P] (d : RowContext C P Ty)
+    {start count : Nat} {s : Store} {root : Root}
+    (begin : d.snapshot start = some s) (within : start + count ≤ (RowEvent.accesses d.events).length)
+    (kept : ∀ x : RowAccess d, start ≤ (RowEvent.accesses x.prior).length →
+      (RowEvent.accesses x.prior).length < start + count → x.after.root? root = x.before.root? root) :
+    (d.snapshot (start + count)).map (·.root? root) = some (s.root? root) := by
+  induction count with
+  | zero => simp [begin]
+  | succ n ih =>
+    obtain ⟨x, index⟩ := d.access_at (start + n) (by omega)
+    have before : d.snapshot (start + n) = some x.before := by
+      rw [← index]
+      exact x.path.storeBefore
+    have after := snapshot_after x
+    rw [index] at after
+    rw [Nat.add_succ, after, Option.map_some, kept x (by omega) (by omega)]
+    simpa only [before, Option.map_some] using ih (by omega) (fun y lo hi => kept y lo (by omega))
+
+section TypedWalk
+
+variable {tc : TypeCells Ty} {val : Valuation} {s u : Store} {rt : Root → Option Ty}
+
+/-- Only declared roots contribute to physical address types. -/
+private theorem route_eq (q : Place) (t : Ty) (ps : Path)
+    (same : ∀ p : Place, p.root = q.root → u.get? p = s.get? p) :
+    RowEdit.route tc u q t ps = RowEdit.route tc s q t ps := by
+  cases ps with
+  | nil => rfl
+  | cons i rest =>
+    simp only [RowEdit.route, same q rfl]
+    split
+    · rfl
+    · split
+      · split <;> try rfl
+        rename_i v _
+        cases h : partTy tc t v i with
+        | none => rfl
+        | some child =>
+          exact route_eq (q.below [i]) child rest (fun p hp => same p hp)
+      · cases rest with
+        | nil => rfl
+        | cons j tail =>
+          split <;> try rfl
+          exact route_eq (q.below [i, j]) _ tail (fun p hp => same p hp)
+termination_by ps.length
+
+private theorem declared_get (same : ∀ r, (rt r).isSome = true → u.root? r = s.root? r)
+    {q : Place} (typed : (rt q.root).isSome = true) : u.get? q = s.get? q := by
+  simp only [Store.get?, same q.root typed]
+
+private theorem address_eq (same : ∀ r, (rt r).isSome = true → u.root? r = s.root? r)
+    (q : Place) : RowEdit.addressTy tc u rt q = RowEdit.addressTy tc s rt q := by
+  unfold RowEdit.addressTy
+  cases h : rt q.root with
+  | none => rfl
+  | some t =>
+    simp only [Option.bind_some]
+    exact route_eq ⟨q.root, []⟩ t q.path (fun p hp => declared_get same (by simpa [hp, h]))
+
+private theorem storage_eq (same : ∀ r, (rt r).isSome = true → u.root? r = s.root? r)
+    (q : Place) : RowEdit.storageAt tc u rt q = RowEdit.storageAt tc s rt q := by
+  simp only [RowEdit.storageAt, address_eq same q]
+
+private theorem slot_eq (same : ∀ r, (rt r).isSome = true → u.root? r = s.root? r)
+    (z : Sel) (step : StepR Ty) : RowEdit.slotBase tc u rt z step = RowEdit.slotBase tc s rt z step := by
+  unfold RowEdit.slotBase
+  cases step.baseTy? <;> cases z <;> simp [storage_eq same]
+
+private theorem selection_type_eq (same : ∀ r, (rt r).isSome = true → u.root? r = s.root? r)
+    (z : Sel) (want : Ty) : RowEdit.selectionTyped tc u rt want z = RowEdit.selectionTyped tc s rt want z := by
+  cases z <;> simp [RowEdit.selectionTyped, address_eq same, storage_eq same]
+
+private theorem slot_declared {step : StepR Ty} {q : Place} {t : Ty} (kind : step.baseTy? = some t)
+    (typed : RowEdit.slotBase tc s rt (.one q) step = true) : (rt q.root).isSome = true := by
+  cases h : rt q.root with
+  | some _ => rfl
+  | none => simp [RowEdit.slotBase, kind, RowEdit.storageAt, RowEdit.addressTy, h] at typed
+
+/-- At a typed slot step, its descriptor and segment data belong to a
+declared root. Other resolved projections need no store lookup. -/
+private theorem step_eq (same : ∀ r, (rt r).isSome = true → u.root? r = s.root? r)
+    {z : Sel} {step : StepR Ty} (nd : step ≠ .deref)
+    (typed : RowEdit.slotBase tc s rt z step = true) :
+    selStep tc val u z step = selStep tc val s z step ∧
+    z.stepBound val u step = z.stepBound val s step ∧
+    z.stepShaped tc val u step = z.stepShaped tc val s step := by
+  cases z with
+  | elems b es => cases step <;> exact ⟨rfl, rfl, rfl⟩
+  | one q =>
+    have observe (h : step.baseTy?.isSome = true) :
+        u.get? q = s.get? q ∧ descriptor u q = descriptor s q ∧
+        wordAt u q Layout.len = wordAt s q Layout.len := by
+      obtain ⟨t, eq⟩ := Option.isSome_iff_exists.mp h
+      have decl := slot_declared eq typed
+      have words (i : Nat) : wordAt u q i = wordAt s q i := by
+        rw [wordAt, wordAt, declared_get same (q := q.below [i]) decl]
+      exact ⟨declared_get same decl, by simp only [descriptor, words], words _⟩
+    cases step <;> try exact ⟨rfl, rfl, rfl⟩
+    all_goals try exact (nd rfl).elim
+    all_goals
+      obtain ⟨get, desc, len⟩ := observe rfl
+      simp only [selStep, Sel.stepBound, Sel.stepShaped, Sel.len?, Sel.lenShaped, get, desc, len, and_self]
+
+/-- The first projection is the check for raw concretization, the second
+for a formation walk. Both use the same typed slot bases. -/
+private theorem walk_eq (same : ∀ r, (rt r).isSome = true → u.root? r = s.root? r)
+    (steps : List (StepR Ty)) (z : Option Sel) (nd : .deref ∉ steps)
+    (typed : basesTyped tc val s rt z steps = true) :
+    steps.foldl (fun o a => o.bind fun x => selStep tc val u x a) z =
+      steps.foldl (fun o a => o.bind fun x => selStep tc val s x a) z ∧
+    basesTyped tc val u rt z steps = true ∧
+    steps.foldl (fun o a => o.bind fun x => formationStep tc val u x a) z =
+      steps.foldl (fun o a => o.bind fun x => formationStep tc val s x a) z := by
+  induction steps generalizing z with
+  | nil => simp [basesTyped]
+  | cons a steps ih =>
+    cases z with
+    | none => simp [basesTyped] at typed
+    | some z =>
+      have hd : a ≠ .deref := fun eq => nd (eq ▸ List.mem_cons_self)
+      have tail : .deref ∉ steps := fun h => nd (List.mem_cons_of_mem _ h)
+      obtain ⟨slot, rest⟩ := Bool.and_eq_true_iff.mp typed
+      obtain ⟨step, bound, shape⟩ := step_eq (val := val) same hd slot
+      obtain ⟨raw, bases, formed⟩ := ih (selStep tc val s z a) tail rest
+      refine ⟨?_, ?_, ?_⟩
+      · simpa only [List.foldl_cons, Option.bind_some, step] using raw
+      · simpa only [basesTyped, slot_eq same, step, slot, Bool.true_and] using bases
+      · simp only [List.foldl_cons, Option.bind_some, formationStep, step, bound, shape]
+        split
+        · exact formed
+        · exact (ov_formation_none tc val u steps).trans (ov_formation_none tc val s steps).symm
+
+end TypedWalk
+
+end RowBinding
+end Kernel
