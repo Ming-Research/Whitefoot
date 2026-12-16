@@ -5094,6 +5094,128 @@ def w := witnessAt later 1
 
 end ReplacedBacking
 
+/-! ## A holder's choice is distinct from its physical address -/
+namespace SameAddress
+
+def p : RefTarget := { root := "p^", ver := "entry p^", path := [], cond := [] }
+def q : RefTarget := { root := "q^", ver := "entry q^", path := [], cond := [] }
+def seed := (entryRoots cx (sigOf [("p", T.ref u64, true), ("q", T.ref u64, true)])).perform
+  (.declare "r" "r" "&p" "binding")
+def h : HeaderInfo := { name := "H", writes := [("r", [])], summaries := [("r", [p, q])] }
+def hdr := header cx never seed h
+def rebind : Act cx := .write "r" [] (.value "&q") "next"
+def back := hdr.perform rebind
+def a : ArrivalAt cx :=
+  { arriveCx [("p", .ref (pl "x")), ("q", .ref (pl "x")), ("r", .ref (pl "x")), ("x", o 7)]
+      [] [("p^", "x"), ("q^", "x")] with history := ["p", "q", "r"].map rootOf }
+def v := val a [("entry p^", u 7), ("entry q^", u 7)]
+def first := h.withSummaries a v
+def later := h.withSummaries a first
+def chosen (st : Cx) (ref : String) (w : SValuation) :=
+  ((st.targetsOf st.nodes.length ref).filter (RefTarget.selected w (evalAll cx w st))).map (·.root)
+
+#guard ComparedPart.compatible { argument := "p", place := pl "x", writes := false }
+  { argument := "q", place := pl "x", writes := false }
+#guard seed.WellFormed && covers seed a v && rebind.formedIn hdr && h.formedIn seed [back]
+#guard covers back a first && chosen seed "binding" v == ["p^"] && chosen back "next" first == ["q^"]
+#guard summaryHolds seed h first a && chosen hdr "H r" first == ["p^"]
+#guard summaryHolds seed h later a && chosen hdr "H r" later == ["q^"]
+#guard
+  let swapped := { h with summaries := [("r", [q, p])] }
+  summaryHolds seed swapped later a && chosen (header cx never seed swapped) "H r" later == ["q^"]
+
+-- Two enabled descriptions of the same shape denote one target.
+open ReboundSummary
+def both := { loop with summaries := [("r", [ConsecutiveVisits.pathTo "i", target "j" 1])] }
+#guard both.formedIn entering [] &&
+  summaryHolds entering both (atChoice entering both 1) (atSlot 1) &&
+  chosen (header cx never entering both) "H r" (atChoice entering both 1) == ["xs"]
+
+end SameAddress
+
+/-! ## An ordered capture rebound to another descriptor -/
+namespace RangeChoice
+
+open EqualExtents
+
+def target (r : String) (sel : Capture := right) : RefTarget :=
+  { root := r, ver := r ++ "0", path := [], capture := sel, cond := [] }
+def seed := operands.applyAll
+  [.lit "dataY" (storage 8) T.wordStorage, .declare "ys" "ys" "dataY" "ys0",
+   .formRange "fromX" "nx" "xs" [] refTy right (lit 1),
+   .formRange "fromY" "ny" "ys" [] refTy right (lit 1),
+   .declare "r" "r" "fromX" "binding", .lit "nine" (u 9) u64]
+def h : HeaderInfo :=
+  { name := "H", writes := [("r", [])], summaries := [("r", [target "xs", target "ys"])] }
+def hdr := header cx never seed h
+def rebind : Act cx := .write "r" [] (.value "fromY") "next"
+def back := hdr.perform rebind
+def cap (r : String) (indices : List Nat := [1]) : Held :=
+  .range (pl r) (indices.map fun i => (pl r).below [Layout.slots, i])
+def visit (held : Held) : ArrivalAt cx :=
+  { arriveCx [("xs", .owned (storage 7)), ("ys", .owned (storage 8)), ("r", held)] with
+    history := [rootOf "r"] }
+def v := val (visit (cap "xs")) [] [("fromX", cap "xs"), ("fromY", cap "ys"), ("nx", o 1), ("ny", o 1)]
+def witness (r : String) := h.withSummaries (visit (cap r)) v
+def storeNine : Act cx := .through "H r summary" [.index "i0"] (.value "nine") "put"
+
+#guard seed.WellFormed && covers seed (visit (cap "xs")) v && rebind.formedIn hdr &&
+  h.formedIn seed [back] && storeNine.formedIn hdr && covers back (visit (cap "ys")) (witness "xs")
+#guard ["xs", "ys"].all fun r =>
+  summaryHolds seed h (witness r) (visit (cap r)) &&
+    SameAddress.chosen hdr "H r" (witness r) == [r] && covers hdr (visit (cap r)) (witness r)
+#guard ["xs", "ys"].all fun r =>
+  let (st, m) := hdr.valuesFor ["r"]
+  let w := (witness r).supply (m.batch cx (pointFrame cx hdr (witness r) (visit (cap r))))
+  sameHeld ((m.deref "r").bind (contentIn (evalAll cx w st))) (some (.owned (arrV [if r == "xs" then 7 else 8])))
+#guard ["xs", "ys"].all fun r =>
+  let st := hdr.perform storeNine
+  let read := fun x => (st.rootVer x).bind (contentIn (evalAll cx (witness r) st))
+  sameHeld (read "xs") (some (.owned (storage (if r == "xs" then 9 else 7)))) &&
+    sameHeld (read "ys") (some (.owned (storage (if r == "ys" then 9 else 8))))
+
+def single (sel : Capture) (held : Held) : Bool :=
+  let one := { h with summaries := [("r", [target "xs" sel])] }
+  let a := visit held
+  summaryHolds seed one (one.withSummaries a v) a
+#guard single whole (cap "xs" [0, 1]) && !single whole (cap "xs" [1, 0])
+#guard !single right (cap "xs" [0]) && !single right (cap "ys")
+
+end RangeChoice
+
+/-! ## A stale binding can reach a header without granting access -/
+namespace ExpiredHolder
+
+open ConsecutiveVisits
+def seed := ReboundSummary.entering
+def h := ReplacedBacking.loopInfo
+def hdr := header cx never seed h
+def before := { atHead 0 with history := [rootOf "r"] }
+def body : List (Act cx) :=
+  [.form "second" "xs" [.index "j"] (T.ref u64) none, rebind,
+   .lit "short" (arrV [3]) (T.arr u64), .write "xs" [] (.value "short") "shortened"]
+def back := hdr.applyAll body
+def stale : ArrivalAt cx :=
+  { before with history := [], store := storeOf [("xs", .owned (arrV [3])), ("r", .ref EqualExtents.p1)] }
+def first := h.atArrival seed before (val before []) (ReboundSummary.offsetAt h 0)
+def expired := h.atArrival seed stale first (ReboundSummary.offsetAt h 1)
+def fresh : ArrivalAt cx :=
+  { stale with history := [rootOf "r"], store := storeOf [("xs", .owned (arrV [3])), ("r", .ref EqualExtents.p0)] }
+def again := h.atArrival seed fresh expired (ReboundSummary.offsetAt h 0)
+
+#guard h.formedIn seed [back] && hdr.actsFormed body && covers hdr before first && covers back stale first
+#guard summaryHolds seed h expired stale && covers hdr stale expired &&
+  sameHeld (contentIn (evalAll cx expired hdr) "H r") (some (.ref EqualExtents.p1))
+#guard !referenceValid hdr stale expired "H r summary" &&
+  (SameAddress.chosen hdr "H r" expired).isEmpty &&
+  (hdr.targetsOf hdr.nodes.length "H r").all fun t =>
+    (throughPlace cx hdr expired stale.store "H r summary" t []).isNone
+#guard !summaryHolds seed h expired { stale with history := [rootOf "r"] }
+#guard summaryHolds seed h again fresh && covers hdr fresh again &&
+  referenceValid hdr fresh again "H r summary" && SameAddress.chosen hdr "H r" again == ["xs"]
+
+end ExpiredHolder
+
 /-! ## Placing a declaration must preserve the old node contents -/
 namespace PlacementDependency
 
