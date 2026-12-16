@@ -442,10 +442,50 @@ both orders on stage elapsed time with lower CPU cost. Consider combining
 the changes if that shortens the stage and the comparison in both orders
 over workers alone without adding CPU cost. Report any tradeoff.
 
+### Reusing the original relation on December 16
+
+The [four-way comparison](https://github.com/Ming-Research/Whitefoot/actions/runs/49821757003/job/153505745388)
+at `710b9089a` used four logical processors on EPYC 9V45, Ubuntu 24.04
+image `20261129.29.1`. One 132.43 s cold build served eight processes.
+The table gives seconds in execution order. The first time covers the
+comparison and classification loops after the shared recording. The
+other two cover the whole test stage, including that recording.
+
+| Arm | After recording | Test stage | Stage user + system |
+|---|---:|---:|---:|
+| Current 1 | 11.706 | 66.19 | 227.27 |
+| Workers 1 | 6.034 | 61.77 | 238.34 |
+| Reduce once, serial 1 | 7.390 | 62.84 | 228.66 |
+| Reduce once, workers 1 | 3.863 | 60.70 | 232.66 |
+| Reduce once, workers 2 | 4.234 | 61.24 | 237.45 |
+| Reduce once, serial 2 | 7.234 | 64.32 | 235.03 |
+| Workers 2 | 6.055 | 62.99 | 244.72 |
+| Current 2 | 10.920 | 62.10 | 215.34 |
+
+All eight processes passed the same eleven tests. Their traces matched
+byte for byte on paths, records and counts per case, classifications,
+limits and disagreements. All 3,276 cases together had 2,473,512 site
+comparisons, 1,574,051 successful alternative formations and 618,323
+relations formed by both checkers. Reducing the original only on the
+first successful alternative cut its conversions from 1,574,051 to
+393,544 in both schedules. The trial changed the read copy at the
+same time, so it gives no separate timing for that change.
+
+The reduced serial loop used 9.68 and 9.69 fewer CPU seconds than
+workers alone but took 1.07 and 1.33 s longer. Keep the reduction
+**with workers**. Against workers alone, the combination saved 1.07
+and 1.75 s of stage time and 5.68 and 7.27 CPU seconds. Against the
+current serial code, it saved 5.49 and 0.86 s of stage time while
+using 5.39 and 22.11 more CPU seconds. The shared recording and the
+other tests also varied between processes. This single runner cannot
+settle the cold-job comparison. The extra state is one value local
+to a record, discarded before comparing the next record.
+
 ## What goes into the whole-job comparison
 
-The selected changes are the part 1 site comparisons, module repair
-pairs in part 2, reuse of identical scripted objects in parts 2–4,
+The selected changes are parallel site comparisons with one original
+conversion per record that needs it in part 1, module repair pairs on
+workers in part 2, reuse of identical scripted objects in parts 2–4,
 and starting independent work before the reverse walk's first receipt
 access. Use the current group inventory, assignment, cold profiles,
 setup and budgets. Take the time of each job on a fresh runner through
