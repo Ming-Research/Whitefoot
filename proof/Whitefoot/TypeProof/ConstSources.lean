@@ -499,12 +499,12 @@ private theorem taken_count {fuel n : Nat} {ts tail : TyW}
       cases ts with
       | nil => cases h
       | cons t ts =>
-        rw [takeItems] at h
-        split at h <;> try contradiction
-        split at h <;> try contradiction
-        rename_i more rest take
-        cases h
-        exact congrArg Nat.succ (ih take)
+        cases t <;> simp only [takeItems] at h
+        all_goals
+          repeat' first | contradiction | split at h
+          rename_i more rest take
+          cases h
+          exact congrArg Nat.succ (ih take)
 
 private theorem slot_prefix {a : ConstSlot} {ts : TyW}
     (mem : a ∈ slotsIn sc pt s root head ts) :
