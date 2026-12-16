@@ -1,0 +1,19 @@
+enum RouteLeft {
+  Some(value: u64);
+}
+
+enum RouteRight {
+  Some(value: u64);
+}
+
+fn pair() -> (right: RouteRight, left: RouteLeft) pure contract {
+  ensures when Some(value: payload): payload == 1_u64;
+} {
+  let a = RouteLeft::Some(value: 1_u64);
+  let b = RouteRight::Some(value: 2_u64);
+  return b, a;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

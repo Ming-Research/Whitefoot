@@ -45,38 +45,58 @@ fn main() -> status: std::process::ExitStatus pure {
 
 #[test]
 fn omitted_route_requires_one_result_with_the_written_variant() {
-    let mut outcomes = Vec::new();
-    let mut unexpected = Vec::new();
-    for (label, left_tag, right_tag, owner, reversed, same_type, bound, ambiguous) in [
-        ("some_omitted", "Some", "Some", "", false, false, 1, true),
-        ("some_reversed", "Some", "Some", "", true, false, 1, true),
-        ("some_left", "Some", "Some", "left is ", false, false, 1, false),
-        ("some_right", "Some", "Some", "right is ", false, false, 2, false),
-        ("some_only_right", "Other", "Some", "", false, false, 2, false),
-        ("some_same_type", "Some", "Some", "", false, true, 1, true),
-        ("item_left_bound", "Item", "Item", "", false, false, 1, true),
-        ("item_right_bound", "Item", "Item", "", false, false, 2, true),
-        ("item_reversed_left_bound", "Item", "Item", "", true, false, 1, true),
-        ("item_reversed_right_bound", "Item", "Item", "", true, false, 2, true),
-    ] {
-        let right_type = if same_type { "RouteLeft" } else { "RouteRight" };
-        let (results, returned) = if reversed {
-            ("right: RouteRight, left: RouteLeft".to_owned(), "b, a")
-        } else {
-            (format!("left: RouteLeft, right: {right_type}"), "a, b")
+    use crate::semantic::kernel::{relation, state};
+
+    macro_rules! case {
+        ($name:literal, $ambiguous:literal) => {
+            (
+                $name,
+                include_str!(concat!(
+                    "../../../../proof/Fixtures/RouteAmbiguityCases/",
+                    $name,
+                    ".wf"
+                )),
+                $ambiguous,
+            )
         };
-        let source = format!(
-            "enum RouteLeft {{\n  {left_tag}(value: u64);\n}}\n\n\
-             enum RouteRight {{\n  {right_tag}(value: u64);\n}}\n\n\
-             fn pair() -> ({results}) pure contract {{\n  \
-               ensures when {owner}{right_tag}(value: payload): payload == {bound}_u64;\n\
-             }} {{\n  let a = RouteLeft::{left_tag}(value: 1_u64);\n  \
-               let b = {right_type}::{right_tag}(value: 2_u64);\n  return {returned};\n}}\n{MAIN}"
-        );
+    }
+    let mut observations = Vec::new();
+    let mut unexpected = Vec::new();
+    for (label, source, ambiguous) in [
+        case!("some_omitted", true),
+        case!("some_reversed", true),
+        case!("some_left", false),
+        case!("some_right", false),
+        case!("some_only_right", false),
+        case!("some_same_type", true),
+        case!("item_left_bound", true),
+        case!("item_right_bound", true),
+        case!("item_reversed_left_bound", true),
+        case!("item_reversed_right_bound", true),
+        case!("some_prelude_right", true),
+    ] {
         let file = format!("{label}.wf");
         let inputs = [SourceInput::new(&file, source.as_bytes())];
         for rules in [RuleSet::Active, RuleSet::Draft] {
+            let relations = relation::recording::Recording::start();
+            let states = state::recording::Recording::with_sources_and_forms();
             let verdict = check_under(&inputs, CompilerLimits::default(), rules);
+            let (states, _) = states.finish();
+            let relations = relations.finish();
+            let summary = match &verdict {
+                Ok(()) => "accepted".to_owned(),
+                Err(failure) => {
+                    let rendered = failure.to_string();
+                    let lines = rendered
+                        .lines()
+                        .enumerate()
+                        .filter(|(i, line)| *i == 0 || line.trim_start().starts_with("clause:"))
+                        .map(|(_, line)| line.trim())
+                        .collect::<Vec<_>>()
+                        .join(" | ");
+                    format!("{:?} {:?} {lines}", failure.stage(), failure.kind())
+                }
+            };
             let expected = match &verdict {
                 Ok(()) => !ambiguous,
                 Err(failure) => {
@@ -86,21 +106,34 @@ fn omitted_route_requires_one_result_with_the_written_variant() {
             if !expected {
                 unexpected.push(format!("{label} {rules:?}"));
             }
-            outcomes.push(match verdict {
-                Ok(()) => format!("{label} {rules:?}: accepted"),
-                Err(failure) => format!(
-                    "{label} {rules:?}: {:?} {:?}\n{failure}",
-                    failure.stage(),
-                    failure.kind()
-                ),
-            });
+            let formation = relations
+                .iter()
+                .filter(|record| record.spelling.contains("payload =="))
+                .filter_map(|record| {
+                    let origin = record.origin.as_ref()?;
+                    origin.route?;
+                    Some(format!("ordinal {} formed={}", origin.ordinal, record.new.is_ok()))
+                })
+                .collect::<Vec<_>>();
+            let returns = states
+                .iter()
+                .filter(|record| record.function == "pair")
+                .map(|record| {
+                    let derivation = record.derivation.as_ref().map(|outcome| &outcome.postconditions);
+                    let sources = record.sources.iter().map(|run| &run.audit).collect::<Vec<_>>();
+                    format!("derivation={derivation:?} sources={sources:?}")
+                })
+                .collect::<Vec<_>>();
+            observations.push(format!(
+                "{label} {rules:?}: {summary} | formation={formation:?} | returns={returns:?}"
+            ));
         }
     }
     assert!(
         unexpected.is_empty(),
         "unexpected route verdicts: {}\n{}",
         unexpected.join(", "),
-        outcomes.join("\n")
+        observations.join("\n")
     );
 }
 
