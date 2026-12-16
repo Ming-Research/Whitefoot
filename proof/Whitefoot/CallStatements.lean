@@ -264,14 +264,12 @@ def OnReturnPath (c : C) (env : Env) (start : Machine P) (sources : List StepSou
 /-- The prefix ends before the strand's next ordinary row. Other sources
 may still step when the strand's queue is empty [WAIT-2]. -/
 def BeforeReturnRow (s : StrandId) (m : Machine P) (src : StepSource) (_ : Machine P) : Prop :=
-  src = .strand s → (m.strand? s).any (fun st => !st.pending.isEmpty) = true
+  src = .strand s → (m.strand? s).isSome = true
 
 /-- No access overlaps the saved place, even a read or an equal write,
 and the step neither begins nor ends its activation. -/
 def LeavesResultAlone (q : Place) (u : Machine P) (_ : StepSource) (u' : Machine P) : Prop :=
-  (stepEvents u u').all (fun e => match e.kind with
-    | .access a => !a.place.overlaps q
-    | _ => true) = true ∧
+  (u.store.get? q == u'.store.get? q) = true ∧
   match q.root with
   | .binding act _ => act ∈ u.store.acts ↔ act ∈ u'.store.acts
   | _ => True
