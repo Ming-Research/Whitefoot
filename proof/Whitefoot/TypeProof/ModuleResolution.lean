@@ -377,8 +377,8 @@ private theorem from_root {root j k : Nat} {w : TyW}
     exact from_header (List.mem_of_getElem? hw) hmem
   have nz := pos.resolve_right early
   have mem := List.mem_of_getElem? hw
-  simp only [Modules.DeclView.constRoots, List.mem_append] at mem
-  rcases mem with ((((((header | ctor) | call) | destr) | entry) | const) | lit)
+  simp only [Modules.DeclView.constRoots, Modules.DeclView.applicationRoots, List.mem_append] at mem
+  rcases mem with (((header | (((ctor | call) | destr) | entry)) | const) | lit)
   · exact from_header header hmem
   · obtain ⟨c,hc,eq⟩ := List.mem_map.mp ctor
     cases eq

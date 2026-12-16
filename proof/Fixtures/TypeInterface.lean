@@ -47,6 +47,31 @@ example : LookupExtendsResolve → AcceptedGraphAcyclic → WrittenEdges →
 example : ExpandedArguments → LookupByRoleOnly → ModuleFieldSources :=
   Kernel.moduleFieldSources_of
 
+example (cycles : BindingCycleChecks) (reports : ApplicationReportChecks)
+    (lists : ArgumentExpansionExists) (kinds : ArgumentKindsAndScope)
+    (num : ArgumentNumbering) (params : ParameterOrigins) (sub : ArgumentSubstitution)
+    (arity : InstantiationArity) (enc : ArgumentEncoding) (roles : LookupByRoleOnly)
+    (resolve : LookupExtendsResolve) (acyclic : AcceptedGraphAcyclic) (edges : WrittenEdges) :
+    ModuleFieldSources ∧ PartTypesFinite := by
+  have ea := expandedArguments_of cycles reports lists kinds num params sub arity enc
+  exact ⟨moduleFieldSources_of ea roles, partTypesFinite_of resolve acyclic edges ea roles⟩
+
+example (src : NameScope) (checks : ApplicationChecks src)
+    (passed : ArgumentsPass src.pr src.l3 src.p) (source : SourceFormat src.p)
+    (s : Site) (a : Argument) (use : Use src s a) (t : Ty) (part : typePart a = some t) :
+    WrittenExpansions src ∧ ArgumentType (Inventory.ofProgram src.pr src.l3 src.p)
+      (boundsOf src src.d) ((header src).count .const) t :=
+  ⟨(checks.complete passed source.shape).1,
+   (checks.kinds passed).uses.projectedType s a use (source.useBindings (sc := src) s a)
+     a (.self _) t part⟩
+
+example (src : NameScope) (checks : ApplicationChecks src)
+    (formed : L3.Formed src.pr src.l3 src.p)
+    (s : Site) (a : Argument) (use : ArgumentUse src s a) :
+    WrittenExpansions src ∧ Projectable src a :=
+  ⟨(checks.complete formed.arguments formed.source.shape).1,
+   (checks.kinds formed.arguments).uses.projection s a use (formed.source.useBindings (sc := src) s a)⟩
+
 -- OP-13 fixes the lengths. The word in part one is the total element count.
 private def totalWord (n : Nat) : Owned :=
   .agg false 0 (.full (.int 64 false 0) (.full (.int 64 false n) .nil))
@@ -842,6 +867,47 @@ private def shortMember : NameScope :=
 example : Cites extraFault member.site "FN-2" 1 ∧ Cites tagFault member.site "FN-2" 1 ∧
     Cites otherFault member.site "FN-2" 1 :=
   ⟨⟨_, List.mem_cons_self ..⟩, ⟨_, List.mem_cons_self ..⟩, ⟨_, List.mem_cons_self ..⟩⟩
+
+private def paramPos (w : TyW) (i : Nat) : ArgumentPosition :=
+  ⟨pairScope w, none, member.site, i, 0⟩
+
+private def twoTypes : List Argument := [.int 8 false, .int 8 false]
+
+set_option maxRecDepth 4096 in
+example : NominalReport (tagFault ++ extraFault) (paramPos twoArgs 0) tagId [.ty] [] ∧
+    NominalReport (tagFault ++ extraFault) (paramPos twoArgs 1) tagId [.ty] twoTypes := by
+  constructor
+  · refine ⟨rfl, ⟨here "Tag", [], ⟨[], [], [], rfl, rfl, .inr ⟨by decide, .inr rfl⟩,
+      rfl, rfl, ?_⟩, rfl⟩, List.mem_cons_self ..⟩
+    exact .nominal _ _ _ (here "Tag") 0 [] [] tagId [] [] [] rfl rfl rfl (.nil ..)
+  · let u := tyP "u8"
+    refine ⟨rfl, ⟨here "Tag", [u, u], ⟨[], u ++ u, [], rfl, rfl, .inr ⟨by decide, .inr rfl⟩,
+      rfl, rfl, ?_⟩, rfl⟩, List.mem_cons_of_mem _ (List.mem_cons_self ..)⟩
+    have one : Expands (pairScope twoArgs) none member.site [u] [.int 8 false] :=
+      .atom _ _ _ _ (.int 8 false) _ (by intros; contradiction) rfl (by intros; intro h; cases h) rfl
+    exact .nominal _ _ _ (here "Tag") 2 (u ++ u) [u, u] tagId [Ty.u8, Ty.u8] [] twoTypes
+      rfl rfl rfl (.append _ _ _ _ _ _ _ one one)
+
+-- List membership must keep both the target and the actual kinds.
+example : ¬ NominalReport extraFault (paramPos twoArgs 0) tagId [.ty] [] :=
+  fun h => (by decide : nominalRejection member.site tagId [.ty] [] ∉ extraFault) h.reported
+example : ¬ NominalReport tagFault (paramPos twoArgs 1) tagId [.ty] twoTypes :=
+  fun h => (by decide : nominalRejection member.site tagId [.ty] twoTypes ∉ tagFault) h.reported
+example : ¬ NominalReport otherFault (paramPos (tyN "Other") 0) tagId [.ty] [] :=
+  fun h => (by decide : nominalRejection member.site tagId [.ty] [] ∉ otherFault) h.reported
+example : ¬ NominalReport tagFault (paramPos (tyN "Other") 1) otherId [.ty] [] :=
+  fun h => (by decide : nominalRejection member.site otherId [.ty] [] ∉ tagFault) h.reported
+
+-- The same copy suffices for membership, but both roots must produce it.
+set_option maxRecDepth 4096 in
+example : ∀ i ∈ [0, 1], NominalReport tagFault (paramPos (tyN "Tag") i) tagId [.ty] [] := by
+  intro i hi
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hi
+  rcases hi with rfl | rfl
+  all_goals
+    refine ⟨rfl, ⟨here "Tag", [], ⟨[], [], [], rfl, rfl, .inr ⟨by decide, .inr rfl⟩,
+      rfl, rfl, ?_⟩, rfl⟩, List.mem_cons_self ..⟩
+    exact .nominal _ _ _ (here "Tag") 0 [] [] tagId [] [] [] rfl rfl rfl (.nil ..)
 
 -- Raw records admit a lexical declaration of the binding's spelling
 -- (TYPE-6). Only the binding contributes edges to its FN-3 cycle.

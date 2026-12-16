@@ -1,0 +1,161 @@
+import Whitefoot.TypeProof.ArgumentScopes
+
+/-! # Locating a nominal in an expanded argument list -/
+
+namespace Kernel.L3
+open Modules (DeclRef Params Program Site TyW)
+
+inductive Subterm : Argument → Argument → Prop where
+  | self (a : Argument) : Subterm a a
+  | nominal (d xs x a) : x ∈ xs → Subterm x a → Subterm (.nominal d xs) a
+  | function (r xs x a) : x ∈ xs → Subterm x a → Subterm (.function r xs) a
+  | left (o x y a) : Subterm (.constant x) a → Subterm (.constant (.op o x y)) a
+  | right (o x y a) : Subterm (.constant y) a → Subterm (.constant (.op o x y)) a
+
+def Cites (faults : List Staged) (s : Site) (rule : String) (k : Nat) : Prop :=
+  ∃ payload, (Modules.Stage.semantic, condRej rule k s payload) ∈ faults
+
+/-- Read the dependencies before expanding any group. Include nested
+uses inside entry arguments. An imported binding has its own identity. -/
+def BindingStep (pr : Params) (l3 : L3Params) (p : Program) (x y : DeclRef) : Prop :=
+  ∃ m ∈ p.unitModules, ∃ f d, (f, d) ∈ moduleDecls p m ∧ d.kind = .binding ∧ x = .decl m d.name ∧
+    ∃ w s, ((s = d.site ∧ ∃ iface items, d.bindsTo = some (iface, items) ∧ w ∈ items) ∨
+      (∃ e ∈ d.entries, s = e.site ∧ w ∈ e.targs)) ∧
+      ∃ q b, Modules.WTok.name q 0 ∈ w ∧
+        groupTarget (NameScope.of pr l3 p m f d) none s q = some (.binding y b)
+
+/-- One token of one root. The parent locates a lookup even when the
+record has no more precise diagnostic span. -/
+structure ArgumentPosition where
+  sc : NameScope
+  pt : Point
+  parent : Site
+  root : Nat
+  tok : Nat
+
+def ArgumentPosition.site (o : ArgumentPosition) := (o.sc.d.sitesAt o.root o.tok o.parent).argument
+
+def ArgumentPosition.atToken (o : ArgumentPosition) (tok : Nat) : ArgumentPosition := { o with tok }
+
+/-- FN-3 owns the interface head of a binding. The nominal rule still
+applies to its nested arguments. -/
+def NominalToken (o : ArgumentPosition) (q : Modules.Path) (items : List TyW)
+    (id : DeclId) (xs : List Argument) : Prop :=
+  ∃ pre rest tail : TyW,
+    o.sc.d.constRoots[o.root]? =
+      some (o.pt, pre ++ (Modules.WTok.name q items.length :: rest), o.parent) ∧
+    pre.length = o.tok ∧
+    (o.tok ≠ 0 ∨ (o.root < o.sc.d.constHeader.length ∧ (o.root ≠ 0 ∨ o.sc.d.bindsTo = none))) ∧
+    groupTarget o.sc o.pt o.parent q = none ∧
+    takeItems (rest.length + 1) items.length rest = some (items, tail) ∧
+    Expands o.sc o.pt o.site [Modules.WTok.name q items.length :: items.flatten] [.nominal id xs]
+
+def NominalAt (sc : NameScope) (parent site : Site) (id : DeclId) (xs : List Argument) : Prop :=
+  ∃ pt root tok q items,
+    let o : ArgumentPosition := ⟨sc, pt, parent, root, tok⟩
+    o.site = site ∧ NominalToken o q items id xs
+
+def kindText : Kind → String
+  | .ty => "type"
+  | .const => "const"
+  | .fn => "fn"
+
+def nominalRejection (site : Site) (id : DeclId) (ks : List Kind) (xs : List Argument) : Staged :=
+  (.semantic, condRej "FN-2" 1 site
+    [id.text, s!"{ks.map kindText}", s!"{xs.map (kindText ∘ Argument.kind)}"])
+
+/-- Even identical reports need a judgment at each selected token.
+Membership alone cannot distinguish equal copies in a list. -/
+structure NominalReport (errors : List Staged) (o : ArgumentPosition) (id : DeclId)
+    (ks : List Kind) (xs : List Argument) : Prop where
+  expected : nominalHeader o.sc id = some ks
+  localFault : ∃ q items, NominalToken o q items id xs ∧
+    typeApplicationFault o.sc o.pt o.site q items = some (nominalRejection o.site id ks xs)
+  reported : nominalRejection o.site id ks xs ∈ errors
+
+theorem NominalReport.cites {errors o id ks xs} (h : NominalReport errors o id ks xs) :
+    Cites errors o.site "FN-2" 1 :=
+  ⟨_, h.reported⟩
+
+/-- A child index selects an occurrence even among equal subterms. -/
+inductive ChildPath : Argument → List Nat → Argument → Prop where
+  | self (a) : ChildPath a [] a
+  | nominal (d) (xs : List Argument) (i : Nat) (x path y) : xs[i]? = some x → ChildPath x path y →
+      ChildPath (.nominal d xs) (i :: path) y
+  | function (r) (xs : List Argument) (i : Nat) (x path y) : xs[i]? = some x → ChildPath x path y →
+      ChildPath (.function r xs) (i :: path) y
+
+theorem ChildPath.subterm {a path b} (h : ChildPath a path b) : Subterm a b := by
+  induction h with
+  | self => exact .self _
+  | nominal _ _ _ _ _ _ get _ ih => exact .nominal _ _ _ _ (List.mem_of_getElem? get) ih
+  | function _ _ _ _ _ _ get _ ih => exact .function _ _ _ _ (List.mem_of_getElem? get) ih
+
+/-- Locate an expanded ordinal in the written list. A skipped item
+advances by its written length and by its (possibly zero) output width.
+The last three indices are the token, item and ordinal within it. -/
+inductive Picks (sc : NameScope) (pt : Point) (s : Site) :
+    Nat → List TyW → Nat → Nat → TyW → Nat → Prop where
+  | first (tok w ws xs j) : Expands sc pt s [w] xs → j < xs.length →
+      Picks sc pt s tok (w :: ws) j tok w j
+  | later (tok w ws xs j off it k) : Expands sc pt s [w] xs →
+      Picks sc pt s (tok + w.length) ws j off it k →
+      Picks sc pt s tok (w :: ws) (xs.length + j) off it k
+
+/-- The spelling of an edge in a binding's application or entry.
+Keep membership in the unit and in the actual writing record. -/
+def BindingToken (sc : NameScope) (s : Site) (q : Modules.Path) : Prop :=
+  sc.m ∈ sc.p.unitModules ∧ (sc.f, sc.d) ∈ moduleDecls sc.p sc.m ∧
+  sc = NameScope.of sc.pr sc.l3 sc.p sc.m sc.f sc.d ∧
+  ∃ w, ((s = sc.d.site ∧ ∃ iface items, sc.d.bindsTo = some (iface, items) ∧ w ∈ items) ∨
+    (∃ e ∈ sc.d.entries, s = e.site ∧ w ∈ e.targs)) ∧ Modules.WTok.name q 0 ∈ w
+
+structure BindingHop (o : ArgumentPosition) (q : Modules.Path) (r : DeclRef)
+    (b : Modules.DeclView) (src : NameScope) : Prop where
+  target : groupTarget o.sc o.pt o.parent q = some (.binding r b)
+  scope : scopeOf o.sc r b = some src
+  edge : o.sc.d.kind = .binding → o.pt = none ∧ BindingToken o.sc o.parent q
+
+theorem BindingHop.step {o q r b src} (h : BindingHop o q r b src) (kind : o.sc.d.kind = .binding) :
+    BindingStep o.sc.pr o.sc.l3 o.sc.p (.decl o.sc.m o.sc.d.name) r := by
+  obtain ⟨pt, hm, hd, same, w, place, tok⟩ := h.edge kind
+  refine ⟨_, hm, _, _, hd, kind, rfl, w, o.parent, place, q, b, tok, ?_⟩
+  rw [← same, ← pt]
+  exact h.target
+
+/-- Entries are the last application roots, each with a function head
+and its own child token stream. -/
+def entryRoot (d : Modules.DeclView) (i : Nat) :=
+  d.constHeader.length + (d.applicationRoots.length - d.entries.length) + i
+
+/-- Follow one output position through its supplying lists. Each
+transition keeps both the parent for the written token and the site at
+which the list was expanded. Binding arguments precede all entries. -/
+inductive SuppliesNominal (out : ArgumentPosition) :
+    ArgumentPosition → Site → List TyW → Nat → List Nat → Prop where
+  | written (o : ArgumentPosition) (s ws j tok q k rest) :
+      Picks o.sc o.pt s o.tok ws j tok (.name q k :: rest) 0 →
+      groupTarget o.sc o.pt o.parent q = none →
+      out = o.atToken tok → SuppliesNominal out o s ws j []
+  | child (o : ArgumentPosition) (s ws j tok head) (items : List TyW) (i path) :
+      Picks o.sc o.pt s o.tok ws j tok (head :: items.flatten) 0 →
+      ((∃ q, head = .name q items.length ∧ groupTarget o.sc o.pt o.parent q = none) ∨
+       ∃ q, head = .fnArg q items.length) →
+      SuppliesNominal out (o.atToken (tok + 1)) s items i path →
+      SuppliesNominal out o s ws j (i :: path)
+  | binding (o : ArgumentPosition) (s ws j tok q k r) (b : Modules.DeclView) (src target args dst xs path) :
+      Picks o.sc o.pt s o.tok ws j tok [.name q 0] k →
+      BindingHop (o.atToken tok) q r b src → b.bindsTo = some (target, args) →
+      BindingTarget src target dst →
+      Expands src none (b.sitesAt 0 0 b.site).argument args xs → k < xs.length →
+      SuppliesNominal out ⟨src, none, b.site, 0, 1⟩ (b.sitesAt 0 0 b.site).argument args k path →
+      SuppliesNominal out o s ws j path
+  | entry (o : ArgumentPosition) (s ws j tok q i r) (b : Modules.DeclView) (src target args dst) (xs : List Argument) (e : Modules.BindEntry) (path) :
+      Picks o.sc o.pt s o.tok ws j tok [.name q 0] (xs.length + i) →
+      BindingHop (o.atToken tok) q r b src → b.bindsTo = some (target, args) →
+      BindingTarget src target dst →
+      Expands src none (b.sitesAt 0 0 b.site).argument args xs → b.entries[i]? = some e →
+      SuppliesNominal out ⟨src, none, e.site, entryRoot b i, 0⟩ e.site [entryItem e] 0 path →
+      SuppliesNominal out o s ws j path
+
+end Kernel.L3

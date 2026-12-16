@@ -140,14 +140,63 @@ example : Scoped 0 0 (.named (.prelude "Box") [.int 8 false] []) := by
   rw [scoped_named]
   simp [Scoped, Ty.paramsIn, Ty.withArgs]
 
+private def boxDecl (generic : Bool) (i : Nat) : DeclView :=
+  ((boxedBinding generic).view mvFile).decls.getD i default
+
+private def boxScope (generic : Bool) := receiver generic (boxDecl generic 2)
+private def boxItems := [tyN "Box" [tyN "B"]]
+
+set_option maxRecDepth 4096 in
+example : ¬ ClosedBindings (boxScope true) none (vsite 56 70) boxItems := by
+  intro closed
+  have selected : SelectsBinding (boxScope true) none (vsite 56 70) boxItems
+      (.decl Kernel.bundleModule "B") (boxDecl true 1) (receiver true (boxDecl true 1)) :=
+    ⟨_, List.mem_cons_self .., here "B", List.mem_cons_of_mem _ (List.mem_cons_self ..), rfl, rfl⟩
+  have empty := closed _ (.here _ _ _ _ _ _ _ selected)
+  change [({ name := "T" } : Generic)] = [] at empty
+  cases empty
+
+-- The single record passes the syntax projection's shape check.
+set_option maxRecDepth 4096 in
+example : ClosedBindings (boxScope false) none (vsite 56 70) boxItems := by
+  apply CompleteRecords.closedBindings
+  change CompleteRecords (boxedBinding false)
+  intro f d hd
+  by_cases eq : f = mvFile
+  · subst f
+    exact List.all_eq_true.mp (by decide : VerdictInputs.shaped (boxedBinding false) = true) d hd
+  · have empty : (boxedBinding false).view f = {} := by
+      unfold Program.view
+      rw [show (boxedBinding false).records = [(mvFile, (boxedBinding false).view mvFile)] from rfl,
+        List.lookup_cons, beq_eq_false_iff_ne.mpr eq]
+      rfl
+    rw [empty] at hd
+    exact (List.not_mem_nil hd).elim
+
 -- B : Box has an interface head at (0, 0). Read as a type in isolation
 -- it would expand, although Box requires one argument. Only FN-3 applies.
 private def headScope := Kernel.NameScope.of fixtureParams l3Fixture boxProgram rootMod rootMain boxBinding
 
 set_option maxRecDepth 4096 in
-example : NominalAt headScope boxBinding.site boxBinding.site (.prelude "Box") [] := by
-  refine ⟨0, [], none, here "Box", 0, [], [], [], rfl, .inr (by decide), rfl, rfl, rfl, ?_⟩
+example : Expands headScope none boxBinding.site [tyN "Box"] [.nominal (.prelude "Box") []] := by
   exact .nominal _ _ _ (here "Box") 0 [] [] (.prelude "Box") [] [] [] rfl rfl rfl (.nil ..)
+
+example : ¬ NominalAt headScope boxBinding.site boxBinding.site (.prelude "Box") [] := by
+  rintro ⟨pt, root, tok, q, items, _, pre, rest, tail, stream, len, role, _⟩
+  change ([(none, tyN "Box", boxBinding.site)] : List Kernel.ConstRoot)[root]? =
+    some (pt, pre ++ (.name q items.length :: rest), boxBinding.site) at stream
+  cases root with
+  | succ n => simp at stream
+  | zero =>
+    have e := congrArg (fun x : Kernel.ConstRoot => x.2.1.length) (Option.some.inj stream)
+    change 1 = (pre ++ (.name q items.length :: rest)).length at e
+    simp only [List.length_append, List.length_cons] at e
+    change pre.length = tok at len
+    have ht : tok = 0 := by omega
+    rcases role with ne | ⟨_, ne | empty⟩
+    · exact ne ht
+    · exact ne rfl
+    · cases empty
 
 #guard
   let sc := headScope

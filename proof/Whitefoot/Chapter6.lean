@@ -334,7 +334,7 @@ def rawArgsOf (sc : NameScope) (d : DeclView) : List Staged :=
     rawArgFaults sc pt site q k rest) ++
   d.writtenCalls.flatMap fun (i, c) => rawArgRefinement sc i c
 
-/-- A nested signature locates each rejected form in the written token
+/-- A signature or const parameter locates each rejected form in the written token
 stream. Raw function arguments have their own pass, so skip their items. -/
 private def signatureType8Faults (sc : NameScope) (inv : Inventory) (root : Nat) (parent : Site)
     (position : Option String) (w : TyW) : List Rejection :=
@@ -400,8 +400,9 @@ def writtenType8Faults (sc : NameScope) (inv : Inventory) : List Staged :=
     d.initializerCalls.flatMap (fun c => atSite none c.site c.bare) ++
     (L3.rawTokens d).flatMap fun (pt, site, _, k, rest) =>
       atSite pt site (((takeItems (rest.length + 1) k rest).map Prod.fst).getD [])
-  let constParams := (d.header.generics.filter (·.kind == "const")).flatMap fun g =>
-    judge (some "const parameter") (none, g.ty, d.site)
+  let constStart := d.constHeader.length + d.applicationRoots.length
+  let constParams := (Modules.indexed (d.header.generics.filter (·.kind == "const"))).flatMap fun (i, g) =>
+    semantic (signatureType8Faults sc inv (constStart + i) d.site (some "const parameter") g.ty)
   whole.flatMap (judge (some "type argument")) ++ signatures ++ constParams ++
     (if d.constTy.isEmpty then [] else judge none (none, d.constTy, d.site))
 
@@ -413,7 +414,7 @@ def hasRuntimeCapacity (id : DeclId) : Bool :=
 
 /-- Check one type's own arguments before elaboration separates type
 and const arguments and erases the function positions. -/
-private def typeApplicationFault (sc : NameScope) (pt : Point) (site : Site)
+def typeApplicationFault (sc : NameScope) (pt : Point) (site : Site)
     (q : Modules.Path) (items : List TyW) : Option Staged :=
   let use := typeNameUse q pt site
   match lookup sc use with

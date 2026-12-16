@@ -1,0 +1,83 @@
+import Whitefoot.TypeProof.Expansion
+
+/-! # Source evidence for the arguments of a declaration -/
+
+namespace Kernel.L3
+open Modules (Program DeclView DeclRef Site TyW)
+
+/-- The format of the records, independently of resolution, typing and
+the success of any argument expansion. -/
+def CompleteRecords (p : Program) : Prop :=
+  ∀ f d, d ∈ (p.view f).decls → SourceRecord.shape d = true
+
+/-- Only follow a binding selected by a token in this list. Nested
+arguments have their own name tokens in the same prefix stream. -/
+def SelectsBinding (sc : NameScope) (pt : Point) (s : Site) (ws : List TyW)
+    (r : DeclRef) (b : DeclView) (src : NameScope) : Prop :=
+  ∃ w ∈ ws, ∃ q, Modules.WTok.name q 0 ∈ w ∧
+    groupTarget sc pt s q = some (.binding r b) ∧ scopeOf sc r b = some src
+
+/-- A binding can introduce further arguments in its application and
+in any entry, including inside the arguments of a selected function. -/
+inductive Enters : NameScope → Point → Site → List TyW → DeclView → Prop where
+  | here (sc pt s ws r b src) :
+      SelectsBinding sc pt s ws r b src → Enters sc pt s ws b
+  | args (sc pt s ws r) (b : DeclView) (src q items d) :
+      SelectsBinding sc pt s ws r b src → b.bindsTo = some (q, items) →
+      Enters src none (b.sitesAt 0 0 b.site).argument items d → Enters sc pt s ws d
+  | entry (sc pt s ws r) (b : DeclView) (src) (e : Modules.BindEntry) (d) :
+      SelectsBinding sc pt s ws r b src → e ∈ b.entries →
+      Enters src none e.site e.targs d → Enters sc pt s ws d
+
+def ClosedBindings (sc : NameScope) (pt : Point) (s : Site) (ws : List TyW) : Prop :=
+  ∀ b, Enters sc pt s ws b → b.header.generics = []
+
+theorem binding_source {sc : NameScope} {pt : Point} {s : Site} {ws : List TyW}
+    {r : DeclRef} {b : DeclView} {src : NameScope}
+    (selected : SelectsBinding sc pt s ws r b src) :
+    src.p = sc.p ∧ src.d = b ∧ b.kind = .binding ∧ b ∈ (sc.p.view src.f).decls := by
+  obtain ⟨_, _, q, _, target, scope⟩ := selected
+  have kind : b.kind = .binding := by
+    unfold groupTarget at target
+    split at target <;> try contradiction
+    split at target
+    · rename_i h
+      cases target
+      exact beq_iff_eq.mp h
+    · split at target <;> contradiction
+  obtain ⟨⟨m, f⟩, found, rfl⟩ := Option.map_eq_some_iff.mp scope
+  refine ⟨rfl, rfl, kind, ?_⟩
+  cases r with
+  | prel => contradiction
+  | decl n name =>
+    unfold declSource at found
+    obtain ⟨g, hg, eq⟩ := Option.map_eq_some_iff.mp found
+    cases eq
+    obtain ⟨d, hd, same⟩ := List.any_eq_true.mp (List.find?_some hg)
+    have he : d = b := of_decide_eq_true (Bool.and_eq_true_iff.mp same).2
+    exact he ▸ hd
+
+theorem CompleteRecords.closedBindings {sc : NameScope} (source : CompleteRecords sc.p)
+    (pt : Point) (s : Site) (ws : List TyW) : ClosedBindings sc pt s ws := by
+  intro b path
+  induction path with
+  | here sc pt s ws r b src selected =>
+    obtain ⟨_, _, kind, mem⟩ := binding_source selected
+    have shape := source src.f b mem
+    simp only [SourceRecord.shape, Bool.and_eq_true, and_assoc] at shape
+    have generic := shape.1
+    simpa only [SourceRecord.genericHeader, kind, List.isEmpty_iff] using generic
+  | args _ _ _ _ _ _ _ _ _ _ selected _ _ ih =>
+    apply ih
+    rw [(binding_source selected).1]
+    exact source
+  | entry _ _ _ _ _ _ _ _ _ selected _ _ ih =>
+    apply ih
+    rw [(binding_source selected).1]
+    exact source
+
+theorem SourceFormat.closedBindings {sc : NameScope} (source : SourceFormat sc.p)
+    (pt : Point) (s : Site) (ws : List TyW) : ClosedBindings sc pt s ws :=
+  CompleteRecords.closedBindings source.shape pt s ws
+
+end Kernel.L3
