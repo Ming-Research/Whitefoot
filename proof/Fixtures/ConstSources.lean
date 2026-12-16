@@ -620,6 +620,7 @@ private def convertThrough (name : String) : Program :=
 
 #guard VerdictInputs.clean fixtureParams l3Fixture (convertThrough "B")
 #guard (VerdictInputs.atUse fixtureParams l3Fixture (convertThrough "Missing") (cat 50 75)).contains "TYPE-5"
+
 private def noCallResult (p : Program) (l3 := l3Fixture) : Bool :=
   (Kernel.moduleDecls p Kernel.bundleModule).any fun (f, d) =>
     let sc := Kernel.NameScope.of fixtureParams l3 p Kernel.bundleModule f d
@@ -964,12 +965,14 @@ private def pairHeader (viaAlias complete : Bool) (privateType := "u8") : Bool :
 -- form an instance. The field in the public declaration is private.
 #guard
   let s := mainAt 50 79
-  let c : CallW := { callee := here "Imported", site := s, bare := [[.const one], tyP "u8"],
-    args := [("value", lit "9" "u8" (mainAt 73 77))] }
+  let c : CallW :=
+    { callee := here "Imported", site := s, bare := [[.const one], tyP "u8"],
+      args := [("value", lit "9" "u8" (mainAt 73 77))] }
   let fn := fnView "f" { results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] }
     [stmt (.letE "x" (.call c)) (mainAt 42 80),
      stmt (.ret [.atom (lit "unit" "" (mainAt 90 94))]) (mainAt 82 95)] (mainAt 33 41)
-  let owner := { pair with isPublic := true, site := ⟨dataIface, 0, 30⟩,
+  let owner := { pair with
+    isPublic := true, site := ⟨dataIface, 0, 30⟩,
     fields := [{ name := "value", ty := tyN "T", site := ⟨dataIface, 18, 27⟩ }] }
   let p := moduleProgram [[], ["data"]] [rootMain, rootIface, graphFile, dataIface, dataSign]
     { rows := [row ["data"] [], row [] [pkgP ["data"]]] }
@@ -1154,7 +1157,8 @@ private def taggedInit (arg : TyW) (nestedType := false) : Kernel.NameScope :=
     { kind := .struct, name := "Tagged", generic := true, site := cat 10 15,
       header := { generics := [formal] },
       fields := [{ name := "value", ty := tyP "u8", site := cat 11 14 }] }
-  let outer := { tagged with name := "Outer", site := cat 16 20,
+  let outer := { tagged with
+    name := "Outer", site := cat 16 20,
     header := { generics := [{ name := "T" }] },
     fields := [{ name := "value", ty := tyP "u8", site := cat 17 19 }] }
   let name := if nestedType then "Outer" else "Tagged"
@@ -1162,7 +1166,7 @@ private def taggedInit (arg : TyW) (nestedType := false) : Kernel.NameScope :=
   initScope (tyN name [item [.fnArg (here "pick") 0]])
     [.construct (here name) [item arg] none ["value"], .ident "seed"]
     [constItem "seed" (tyP "u8") [.num 9 "u8"] (cat 1 9), tagged, outer,
-     unitFnAt "pick" 21, unitFnAt "wrap" 25 [formal]]
+     unitFnAt "pick" 21, unitFnAt "wrap" 25 [formal], unitFnAt "typed" 92 [{ name := "T" }]]
 
 private def taggedFunction (target : String) (nested := false) : TyW :=
   (if nested then [WTok.fnArg (here "wrap") 1] else []) ++ [.fnArg (here target) 0]
@@ -1176,11 +1180,12 @@ private def unresolvedFunction (sc : Kernel.NameScope) : Bool :=
   let value := Kernel.Owned.agg false 0 (.full (.int 8 false 9) .nil)
   accepted (taggedInit (taggedFunction "pick")) ty value &&
     accepted (taggedInit (taggedFunction "pick" true)) ty value &&
+    accepted (taggedInit (.fnArg (here "typed") 1 :: tyP "u8")) ty value &&
     accepted (taggedInit (taggedFunction "pick") true) (.named (.program Kernel.bundleModule "Outer") [ty] []) value
 #guard unresolvedFunction (taggedInit (taggedFunction "missing"))
 #guard unresolvedFunction (taggedInit (taggedFunction "missing" true))
 #guard unresolvedFunction (taggedInit (taggedFunction "missing") true)
-#guard retainedFailure (taggedInit (.fnArg (here "wrap") 1 :: tyN "Missing"))
+#guard retainedFailure (taggedInit (.fnArg (here "typed") 1 :: tyN "Missing"))
 
 #eval
   let sc := taggedInit (taggedFunction "missing")
