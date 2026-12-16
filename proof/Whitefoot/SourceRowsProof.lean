@@ -204,14 +204,8 @@ private theorem sourceRowWith_plain_and_joins (mk : SourcePt → List Passed →
       repeat' first
         | exact .outside _
         | exact .finish _ ⟨True.intro, True.intro⟩
-        | (refine .finish _ ⟨ownedAll_some ?_, True.intro⟩; assumption)
+        | (apply RowFinishes.finish; refine ⟨?_, True.intro⟩; apply ownedAll_some; assumption)
         | (refine .finish _ ⟨True.intro, f, hf, ?_⟩; assumption)
-        | (refine .finish _ ⟨True.intro, f, pi, hf, hi, ?_⟩
-           have phase : pt.phase = 5 := by first | assumption | rfl | (symm; assumption)
-           refine ⟨phase, ?_⟩
-           intro other
-           simp only [sourceRowWith, hf, hi, phase]
-           split <;> first | exact ⟨_, _, rfl⟩ | contradiction)
         | exact RowFinishes.of_edge (fun _ => ⟨True.intro, True.intro⟩)
             (fun _ _ _ => ⟨True.intro, True.intro⟩)
         | apply RowFinishes.of_writeAll
@@ -225,6 +219,14 @@ private theorem sourceRowWith_plain_and_joins (mk : SourcePt → List Passed →
         | (apply RowFinishes.of_withExprs; intro)
         | dsimp only
         | split
+      all_goals
+        have phase : pt.phase = 5 := by assumption
+        refine .finish _ ⟨True.intro, f, pi, hf, hi, phase, ?_⟩
+        intro other
+        match goal with
+        | site : _ = some ((_, _, _) : String × List Nat × Option Nat) ⊢ _ =>
+          simp only [sourceRowWith, hf, hi, phase, site]
+          exact ⟨_, _, rfl⟩
 
 /-- The construct rows can start a call only through the check in
 `startTo`. They produce no overlap control. This holds for any choice of
