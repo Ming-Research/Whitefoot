@@ -721,10 +721,6 @@ example : acceptsLoop false none = false := by decide
 example : acceptsLoop true (some false) = false := by decide
 example : acceptsLoop false (some true) = true := by decide
 example : acceptsLoop true none = true := by decide
--- Resetting to 32 and then decrementing looks smaller at the call site,
--- but the new activation enters at 31, exactly the caller's entry rank.
-example : acceptsLoop true (some (decide (32 - 1 < (32 : Nat)))) = true ∧
-    acceptsLoop true (some (decide (32 - 1 < (31 : Nat)))) = false := by decide
 example : acceptsActual false true = false ∧ acceptsActual true false = true := by decide
 example : acceptsMark false false false true = false ∧
     acceptsMark true false false true = true := by decide
@@ -843,6 +839,52 @@ private theorem countdownChecked :
 
 example (n : Counter) : ∃ t, Finishes countdown.body counterNoWait (.call () id) n t ∧ t = 0 :=
   (A (componentOrder_wf 1) countdownChecked rfl (by trivial)).1
+
+private def resetBody : Cmd Unit Counter :=
+  .seq (.update (fun _ => 32)) (.call () decrement)
+
+private def resetBook : Book Unit Counter Nat where
+  body := fun _ => resetBody
+  rank := fun _ n => n.val
+  waits := fun _ => false
+  marked := fun _ => false
+  pre := fun _ _ => True
+  post := fun _ _ _ => True
+
+example : Steps (advance resetBook.body counterNoWait)
+    (resetBook.body (), 31) (resetBook.body (), 31) :=
+  .more rfl (.more rfl (.more rfl (.refl _)))
+
+-- The reset establishes 32 at the call, but the call's obligation compares
+-- the evaluated actual with the entry rank carried through the sequence.
+example : ¬ Checked resetBook (· < ·) counterNoWait (resetBook.rank () 31) false
+    (resetBook.body ()) (· = 31) (fun _ => True) := by
+  intro checked
+  change Checked resetBook (· < ·) counterNoWait (resetBook.rank () 31) false
+    resetBody (· = 31) (fun _ => True) at checked
+  unfold resetBody at checked
+  cases checked with
+  | seq updated called =>
+      cases updated with
+      | update reset =>
+          cases called with
+          | call _ _ transfer _ =>
+              have smaller := (transfer 32 (reset 31 rfl)).2
+              change (31 : Nat) < 31 at smaller
+              exact Nat.lt_irrefl 31 smaller
+
+private def resetControlEntry : Counter := 32
+
+-- The same body checks for one activation whose entry is 32.
+example : Checked resetBook (· < ·) counterNoWait (resetBook.rank () resetControlEntry) false
+    (resetBook.body ()) (· = resetControlEntry) (fun _ => True) := by
+  apply Checked.seq (M := (· = 32))
+  · exact .update (fun _ _ => rfl)
+  · refine .call rfl (by simp [resetBook]) ?_ (fun _ _ _ _ => True.intro)
+    intro n atCall
+    rw [atCall]
+    have strict : (31 : Nat) < resetControlEntry.val := by decide
+    exact ⟨True.intro, strict⟩
 
 private def noFunctions : Book Empty Counter (Nat × Tuple 1) where
   body := Empty.elim
