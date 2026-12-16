@@ -462,5 +462,161 @@ private theorem keys_unique (sc : NameScope) : ((sc.d.constSlots sc).map key).No
     rw [(first a ha).1, ((suffix_block sc pt' s' j 0 w').2 b got).1] at same
     exact fresh (List.mem_map.mpr ⟨(j, pt', w', s'), mem, same.symm⟩)
 
+section Applications
+
+variable {sc : NameScope} {pt : Point} {s : Site} {root head : Nat}
+  {dom : Modules.Domain} {q : Modules.Path} {items : List TyW}
+
+private theorem root_mem {w : TyW} (atRoot : sc.d.constRoots[root]? = some (pt, w, s))
+    {a : ConstSlot} (hr : a.root = root) :
+    a ∈ sc.d.constSlots sc ↔ a ∈ slotsIn sc pt s root 0 w := by
+  unfold Modules.DeclView.constSlots
+  constructor
+  · intro ha
+    obtain ⟨⟨i, pt', w', s'⟩, mem, got⟩ := List.mem_flatMap.mp ha
+    have eq := (suffix_block sc pt' s' i 0 w').2 a got
+    have same := eq.1.symm.trans hr
+    subst i
+    have e := Option.some.inj ((indexed_iff.mp mem).symm.trans atRoot)
+    cases e
+    exact got
+  · intro ha
+    exact List.mem_flatMap.mpr ⟨(root, pt, w, s), indexed_iff.mpr atRoot, ha⟩
+
+private theorem focus_head {a : ConstSlot} (hh : a.head = head)
+    (pre : TyW) (t : WTok) (ts : TyW) (start : Nat) (len : start + pre.length = head) :
+    a ∈ slotsIn sc pt s root start (pre ++ t :: ts) ↔
+      a ∈ slotsAt sc pt s root head t ts := by
+  induction pre generalizing start with
+  | nil =>
+    simp only [List.length_nil, Nat.add_zero] at len
+    subst start
+    rw [List.nil_append, slotsIn, List.mem_append]
+    refine ⟨fun h => h.elim id ?_, Or.inl⟩
+    intro bad
+    have := ((suffix_block sc pt s root (head + 1) ts).2 a bad).2
+    omega
+  | cons u pre ih =>
+    simp only [List.length_cons] at len
+    rw [List.cons_append, slotsIn, List.mem_append, ih (start + 1) (by omega)]
+    refine ⟨fun h => h.elim ?_ id, Or.inr⟩
+    intro bad
+    have := ((head_block sc pt s root start u (pre ++ t :: ts)).2 a bad).2
+    omega
+
+private def paramsAt (sc : NameScope) (pt : Point) (s : Site) (dom : Modules.Domain)
+    (q : Modules.Path) : List XParam :=
+  if dom == .typeName then nominalParams sc q pt else functionParams sc (fnArgUse q pt s)
+
+private theorem application_mem (app : ConstApplication sc root head pt s dom q items)
+    {a : ConstSlot} (hr : a.root = root) (hh : a.head = head) :
+    a ∈ sc.d.constSlots sc ↔ a ∈ applicationSlots sc pt s root head (paramsAt sc pt s dom q) items := by
+  obtain ⟨w, pre, rest, tail, hw, len, take, shape⟩ := app
+  rw [root_mem hw hr]
+  have offset : 0 + pre.length = head := (Nat.zero_add _).trans len
+  rcases shape with ⟨rfl, rfl⟩ | ⟨rfl, rfl, allowed⟩
+  · rw [focus_head hh pre _ _ 0 offset]
+    cases items with
+    | nil => rfl
+    | cons it more =>
+      simp only [List.length_cons] at take
+      simp [slotsAt, take, paramsAt]
+  · rw [focus_head hh pre _ _ 0 offset]
+    cases items with
+    | nil => rfl
+    | cons it more =>
+      simp only [List.length_cons] at take
+      rcases allowed with rfl | noGroup
+      · simp [slotsAt, take, paramsAt]
+      · simp [slotsAt, take, paramsAt, noGroup]
+
+-- A slot's root and head fix the entire application, including its domain.
+private theorem application_unique {pt' : Point} {s' : Site} {dom' : Modules.Domain}
+    {q' : Modules.Path} {items' : List TyW}
+    (app : ConstApplication sc root head pt s dom q items)
+    (other : ConstApplication sc root head pt' s' dom' q' items') :
+    pt = pt' ∧ s = s' ∧ dom = dom' ∧ q = q' ∧ items = items' := by
+  obtain ⟨w, pre, rest, tail, hw, len, take, shape⟩ := app
+  obtain ⟨w', pre', rest', tail', hw', len', take', shape'⟩ := other
+  have fields := Option.some.inj (hw.symm.trans hw')
+  obtain ⟨rfl, rfl, rfl⟩ := (show pt = pt' ∧ w = w' ∧ s = s' by simpa using fields)
+  refine ⟨rfl, rfl, ?_⟩
+  rcases shape with ⟨rfl, ht⟩ | ⟨rfl, ht, _⟩ <;>
+    rcases shape' with ⟨rfl, ht'⟩ | ⟨rfl, ht', _⟩
+  all_goals
+    have same := congrArg (List.drop head) (ht.symm.trans ht')
+    rw [← len, List.drop_left, len, ← len', List.drop_left] at same
+    obtain ⟨heads, rfl⟩ := List.cons.inj same
+    try contradiction
+  all_goals
+    obtain ⟨rfl, width⟩ := (show q = q' ∧ items.length = items'.length by simpa using heads)
+    rw [width] at take
+    exact ⟨rfl, rfl, congrArg Prod.fst (Option.some.inj (take.symm.trans take'))⟩
+
+/-! ## The written token of a direct or forwarded argument -/
+
+private theorem steps_cons (sc : NameScope) (pt : Point) (start : Nat) (it : TyW)
+    (rest : List TyW) :
+    constSteps sc pt start (it :: rest) =
+      constItemSteps sc pt start it ++ constSteps sc pt (start + it.length) rest := by
+  let f := fun (acc : Nat × List (List ConstStep)) (item : TyW) =>
+    (acc.1 + item.length, constItemSteps sc pt acc.1 item :: acc.2)
+  have acc : ∀ (xs : List TyW) (n : Nat) (out : List (List ConstStep)),
+      (xs.foldl f (n, out)).2 = (xs.foldl f (n, [])).2 ++ out := by
+    intro xs
+    induction xs with
+    | nil => intro n out; rfl
+    | cons x xs ih =>
+      intro n out
+      rw [List.foldl_cons, List.foldl_cons]
+      change (xs.foldl f (n + x.length, constItemSteps sc pt n x :: out)).2 =
+        (xs.foldl f (n + x.length, [constItemSteps sc pt n x])).2 ++ out
+      rw [ih _ (_ :: out), ih _ [_], List.append_assoc, List.singleton_append]
+  change (rest.foldl f (start + it.length, [constItemSteps sc pt start it])).2.reverse.flatten =
+    constItemSteps sc pt start it ++ (rest.foldl f (start + it.length, [])).2.reverse.flatten
+  rw [acc _ _ [_]]
+  simp
+
+private theorem step_of_item {it : TyW} {i : Nat} (hi : items[i]? = some it)
+    (start : Nat) {step : ConstStep}
+    (mem : step ∈ constItemSteps sc pt (start + (items.take i).flatten.length) it) :
+    step ∈ constSteps sc pt start items := by
+  induction items generalizing i start with
+  | nil => simp at hi
+  | cons x xs ih =>
+    rw [steps_cons]
+    cases i with
+    | zero =>
+      obtain rfl := Option.some.inj hi
+      exact List.mem_append_left _ mem
+    | succ i =>
+      apply List.mem_append_right
+      apply ih (i := i) hi
+      simpa only [List.take_succ_cons, List.flatten_cons, List.length_append, Nat.add_assoc] using mem
+
+private theorem placed_direct (app : ConstApplication sc root head pt s dom q items)
+    {tok : Nat} {c : Modules.ConstW}
+    (step : ConstStep.direct tok c ∈ constSteps sc pt (head + 1) items) :
+    ∃ a ∈ sc.d.constSlots sc, a.root = root ∧ a.head = head ∧ a.token = tok ∧ a.value = c := by
+  obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp step
+  let a : ConstSlot := ⟨root, head, j, tok, sc.d.sitesAt root tok s, sc, (root, tok), pt, c,
+    slotReceiver (paramsAt sc pt s dom q) j⟩
+  exact ⟨a, (application_mem app rfl rfl).mpr (app_mem.mpr ⟨_, hj, rfl⟩), rfl, rfl, rfl, rfl⟩
+
+private theorem written_tokens (app : ConstApplication sc root head pt s dom q items) :
+    ConstTokens sc pt s root head items := by
+  intro i it hi
+  constructor
+  · rintro c rfl
+    exact placed_direct app (step_of_item hi (head + 1) List.mem_cons_self)
+  · rintro q' k ts r iface args gi g j c rfl group take introOf arg
+    apply placed_direct app
+    apply step_of_item hi (head + 1)
+    rw [group_site] at group
+    simp only [constItemSteps, group, take, introOf]
+    exact List.mem_append_left _ (List.mem_map.mpr ⟨(j, [.const c]), indexed_iff.mpr arg, rfl⟩)
+
+end Applications
+
 end L3
 end Kernel
