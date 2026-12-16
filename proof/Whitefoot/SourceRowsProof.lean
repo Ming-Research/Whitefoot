@@ -223,10 +223,8 @@ private theorem sourceRowWith_plain_and_joins (mk : SourcePt → List Passed →
         have phase : pt.phase = 5 := by assumption
         refine .finish _ ⟨True.intro, f, pi, hf, hi, phase, ?_⟩
         intro other
-        match goal with
-        | site : _ = some ((_, _, _) : String × List Nat × Option Nat) ⊢ _ =>
-          simp only [sourceRowWith, hf, hi, phase, site]
-          exact ⟨_, _, rfl⟩
+        simp_all only [sourceRowWith]
+        exact ⟨_, _, rfl⟩
 
 /-- The construct rows can start a call only through the check in
 `startTo`. They produce no overlap control. This holds for any choice of
