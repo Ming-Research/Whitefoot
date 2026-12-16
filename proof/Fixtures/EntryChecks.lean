@@ -1,0 +1,265 @@
+import Fixtures.Chapter6Testing
+import Whitefoot
+
+/-! Independent CONST-1 checks and the full instances behind closure rows. -/
+
+namespace Kernel.Modules.Fixtures.EntryChecks
+
+open Kernel.L3 Kernel.Modules.Fixtures.Chapter6Testing
+
+private def cleanModules (p : Program) : Bool :=
+  let typed := p.typed fixtureParams l3Fixture
+  match boundUnit typed, namedEntries typed with
+  | .ok u, [e] =>
+    let rootFn := entryFunction typed.ownRoot e
+    let js := chapter5Judgments fixtureParams ++ chapter6Judgments fixtureParams l3Fixture
+    (u.modules.all fun m => (tagged js typed m).isEmpty) &&
+      (p.unitModules.all fun m => (mod15 fixtureParams p m).isEmpty) &&
+      (entryFunctionFailure typed e).isNone &&
+      (definitionOf p rootFn).any (fun x => emptyEntryHeader x.2.2) &&
+      closureEnds fixtureParams probeFuel typed rootFn
+  | _, _ => false
+
+private def reached (p : Program) (r : DeclRef) (key : Inst) : Bool :=
+  (closure fixtureParams probeFuel (p.typed fixtureParams l3Fixture) r).any (·.1 == key)
+
+private def agrees (p : Program) (i : Kernel.L3.Instance) (k : Inst) : Bool :=
+  match definitionOf p i.fn with
+  | none => false
+  | some (m, f, d) =>
+    let sc := NameScope.of fixtureParams l3Fixture p m f d
+    let inv := Inventory.ofProgram fixtureParams l3Fixture p
+    chapter6InstanceCheck fixtureParams l3Fixture (p.typed fixtureParams l3Fixture) k ==
+      questionsAt sc inv i
+
+private def intParam (x : String) : Generic :=
+  { name := x, kind := "const", ty := tyP "i64" }
+
+-- CONST-1 condition 4. f supplies a failing argument to g. In g the
+-- separate argument k is zero at the call to h.
+private def mixedWith (arg : TyW) : Program :=
+  constructed [constNamed "neg" "i64" [.num (-1) "i64"] 10,
+    unitGeneric "h" [intParam "z"] 100,
+    unitGeneric "g" [intParam "m", intParam "k"] 200
+      [callStmt "h" [arg] 205],
+    unitGeneric "f" [intParam "n"] 300
+      [callStmt "g" [cOp (.name "neg") "+" (.name "n"), cTerm (.num 0)] 305],
+    mainWith [callStmt "f" [cTerm (.num 1)] 800]]
+
+private def mixed := mixedWith (cOp (.name "k") "-" (.num 1))
+
+private def bad : CArg := .op "+" (.named "neg") (.lit 1)
+private def g : DeclRef := .decl bundleModule "g"
+private def gKey : Inst := ⟨g, [bad.toTyRef 0, [.const 0]], []⟩
+private def gActual : Kernel.L3.Instance := ⟨g, [.constant bad, .constant (.lit 0)]⟩
+
+#guard cleanModules mixed
+#guard bad.closed && !bad.isValue
+#guard reached mixed (.decl bundleModule "main") gKey
+#guard agrees mixed (root (.decl bundleModule "main")) ⟨.decl bundleModule "main", [], []⟩
+#guard match definitionOf mixed g with
+  | some (m, f, d) =>
+    let sc := NameScope.of fixtureParams l3Fixture mixed m f d
+    let inv := Inventory.ofProgram fixtureParams l3Fixture mixed
+    instanceArgs inv 0 gKey.tys == some ([], [bad, .lit 0]) &&
+      questionsAt sc inv gActual == [condRej "CONST-1" 4 (cat 205 210) ["k - 1", "-1", "u64"]]
+  | none => false
+#guard agrees mixed gActual gKey
+
+private def originalFault (typed : Program) : Bool :=
+  chapter6InstanceCheck fixtureParams l3Fixture typed ⟨.decl bundleModule "f", [[.const 1]], []⟩ ==
+    [condRej "CONST-1" 4 (cat 305 310) ["neg + n", "-1", "u64"]]
+
+#guard originalFault (mixed.typed fixtureParams l3Fixture)
+
+-- Each operand must fit in u64 even when the product is zero.
+private def productAtZero (n : Nat) (expected : List Rejection) : Bool :=
+  let p := mixedWith (cOp (.name "k") "*" (.num n))
+  let typed := p.typed fixtureParams l3Fixture
+  cleanModules p && reached p (.decl bundleModule "main") gKey && originalFault typed &&
+    agrees p gActual gKey && chapter6InstanceCheck fixtureParams l3Fixture typed gKey == expected
+
+#guard productAtZero 18446744073709551615 []
+#guard productAtZero 18446744073709551616
+  [condRej "CONST-1" 4 (cat 205 210) ["k * 18446744073709551616", "18446744073709551616", "u64"]]
+
+#guard (CArg.op "*" (.param 1) (.lit (2 ^ 64 - 1))).subst [bad, .lit 0] == .lit 0
+#guard (CArg.op "*" (.param 1) (.lit (2 ^ 64))).subst [bad, .lit 0] == .op "*" (.lit 0) (.lit (2 ^ 64))
+#guard (CArg.op "*" (.lit (2 ^ 64)) (.param 1)).subst [bad, .lit 0] == .op "*" (.lit (2 ^ 64)) (.lit 0)
+
+-- MOD-4. Only f's file names low as neg. In g's file either the name
+-- is absent or it means a different constant. Neither may supply m.
+private def separate (shadow : Bool) : Program :=
+  let other : FileId := ([], "other.wf")
+  let call := callW (here "g") ⟨other, 50, 60⟩ [] [cOp (.name "neg") "+" (.name "n")]
+  let f := fnView "f" { generics := [intParam "n"], results := unitSig.results, row := [.lit "pure"] }
+    [stmt (.call call) ⟨other, 50, 61⟩,
+     retAtom (lit "unit" "" ⟨other, 70, 74⟩) ⟨other, 63, 75⟩] ⟨other, 30, 40⟩
+  let aliases := if shadow then [pathAlias "neg" false ["data", "lower"] constructedFile 2 20] else []
+  moduleProgram [[], ["data"]] [rootIface, graphFile, dataIface, constructedFile, other]
+    (dataGraph [pkgP ["data"], stdP ["process"]])
+    [(dataIface, { items := [constIn dataIface true "low" (tyP "i64") [.num (-1) "i64"] 0,
+        constIn dataIface true "lower" (tyP "i64") [.num (-2) "i64"] 22] }),
+     (rootIface, rootInterface rootIface),
+     (other, { items := [pathAlias "neg" false ["data", "low"] other 0 20, .decl f] }),
+     (constructedFile, { items := caseAliases (cat 0 1) (cat 1 2) ++ aliases ++ [
+        unitGeneric "h" [intParam "z"] 100,
+        unitGeneric "g" [intParam "m"] 200 [callStmt "h" [cTerm (.name "m")] 205],
+        mainWith [callStmt "f" [cTerm (.num 1)] 800]] })]
+
+private def caller (p : Program) : Bool :=
+  match definitionOf p (.decl rootMod "f") with
+  | some (m, f, d) =>
+    let sc := NameScope.of fixtureParams l3Fixture p m f d
+    let site : Site := ⟨f, 50, 60⟩
+    constNameInt sc (some 0) site "neg" == some (-1) &&
+      constQuestions sc [.lit 1] == [condRej "CONST-1" 4 site ["neg + n", "-1", "u64"]]
+  | none => false
+
+private def forwarded (p : Program) (localValue : Option Int) : Bool :=
+  match definitionOf p (.decl rootMod "g") with
+  | some (m, f, d) =>
+    let sc := NameScope.of fixtureParams l3Fixture p m f d
+    match d.constSlots sc with
+    | [a] =>
+      let site := a.sites.argument
+      let named := constNameInt a.source a.point site
+      named "neg" == localValue && a.receiver == some (.int 64 true) &&
+        (elabConst a.source a.point site a.value).toOption == some (.param 0) &&
+        (evalConstArg a.receiver named bad).isSome == localValue.isSome &&
+        (constQuestions sc [bad]).isEmpty
+    | _ => false
+  | none => false
+
+#guard [false, true].all fun shadow =>
+  let p := separate shadow
+  cleanModules p && caller p &&
+    reached p (.decl rootMod "main") ⟨.decl rootMod "g", [bad.toTyRef 0], []⟩
+#guard forwarded (separate false) none
+#guard forwarded (separate true) (some (-2))
+
+-- A field using the unavailable input on either side of an operator
+-- cannot resolve it against this declaration's neg. The third field
+-- needs only k. Check both the slots and the nominal consumer.
+private def fieldsScope : NameScope :=
+  let field (name : String) (a : Nat) (l r : CTerm) : FieldView :=
+    { name, site := cat a (a + 8), ty := tyN "Array" [tyP "u8", cOp l "-" r] }
+  let d : DeclView := {
+    kind := .struct, name := "Buffers", site := cat 40 48,
+    header := { generics := ["m", "k"].map fun n => { name := n, kind := "const", ty := tyP "u64" } },
+    fields := [field "left" 50 (.name "m") (.name "k"), field "right" 60 (.name "k") (.name "m"),
+      field "last" 70 (.name "k") (.num 1)] }
+  let p := constructed [constNamed "neg" "i64" [.num (-2) "i64"] 10, .decl d]
+  NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
+
+private def fieldFaults (ρ : List CArg) : List Rejection :=
+  let sc := fieldsScope
+  let inv := Inventory.ofProgram fixtureParams l3Fixture sc.p
+  nominalFaults inv ⟨sc, ρ.map Argument.constant, cat 80 90⟩
+
+private def underflow := condRej "CONST-1" 4 (cat 70 78) ["k - 1", "-1", "u64"]
+
+#guard constQuestions fieldsScope [bad, .lit 0] == [underflow]
+#guard fieldFaults [bad, .lit 0] == [underflow]
+#guard fieldFaults [bad, .lit 1] == []
+#guard fieldFaults [.lit 1, .lit 1] == []
+#guard (constQuestions fieldsScope [.lit 0]).isEmpty
+#guard constQuestions fieldsScope [.op "/" (.lit 1) (.lit 0), .lit 1] ==
+  [condRej "CONST-1" 4 (cat 50 58) ["m - k"], condRej "CONST-1" 4 (cat 60 68) ["k - m"]]
+
+-- Two invocations at one site with different callbacks. The callbacks
+-- have identical signatures and neither is invoked by g.
+private def sameSite : Program :=
+  constructed [unitGeneric "a" [] 100, unitGeneric "b" [] 150,
+    unitGeneric "g" [{ name := "work", kind := "fn", fnSig := some unitSig }] 200,
+    mainWith [callStmt "g" [[.fnArg (here "a") 0]] 800,
+              callStmt "g" [[.fnArg (here "b") 0]] 800]]
+
+private def callbackKey (name : String) : Inst :=
+  ⟨g, [], [⟨.decl bundleModule name, []⟩]⟩
+
+private def callback (name : String) : Kernel.L3.Instance :=
+  ⟨g, [.function (.decl bundleModule name) []]⟩
+
+#guard cleanModules sameSite
+#guard
+  let p := sameSite.typed fixtureParams l3Fixture
+  let entry : Inst := ⟨.decl bundleModule "main", [], []⟩
+  let calls := (callsOf fixtureParams p entry).filterMap fun
+    | .inst key site => if site == cat 800 805 then some key else none
+    | .op .. => none
+  calls == [callbackKey "a", callbackKey "b"] &&
+    calls.all (fun key => reached sameSite entry.fn key && (callsOf fixtureParams p key).isEmpty) &&
+    typesOf p (callbackKey "a") == typesOf p (callbackKey "b")
+
+private def exchange (key : Inst) : Inst :=
+  if key = callbackKey "a" then callbackKey "b"
+  else if key = callbackKey "b" then callbackKey "a" else key
+
+private def exchanged (enc : Encoding) : Encoding := ⟨fun i => exchange (enc.pack i)⟩
+
+-- Swapping these keys preserves every law of the encoder.
+example (enc : Encoding) (faithful : EncodingFaithful enc) : EncodingFaithful (exchanged enc) := by
+  have twice (k : Inst) : exchange (exchange k) = k := by
+    by_cases ha : k = callbackKey "a"
+    · subst k
+      rfl
+    by_cases hb : k = callbackKey "b"
+    · subst k
+      rfl
+    simp only [exchange, ite_eq_right ha, ite_eq_right hb]
+  have keep (k : Inst) : (exchange k).fn = k.fn ∧ (exchange k).tys = k.tys := by
+    unfold exchange
+    split
+    · subst k
+      exact ⟨rfl, rfl⟩
+    split
+    · subst k
+      exact ⟨rfl, rfl⟩
+    exact ⟨rfl, rfl⟩
+  obtain ⟨roots, names, keys, unique, expand, read⟩ := faithful
+  unfold exchanged
+  refine ⟨?_, fun i => (keep (enc.pack i)).1.trans (names i), ?_, unique, expand, ?_⟩
+  · intro r
+    change exchange (enc.pack (root r)) = _
+    rw [roots]
+    simp [exchange, callbackKey]
+  · intro inv i j decl fn kinds ci cj ai aj
+    refine Iff.trans ?_ (keys inv i j decl fn kinds ci cj ai aj)
+    constructor
+    · intro eq
+      exact (twice _).symm.trans ((congrArg exchange eq).trans (twice _))
+    · exact congrArg exchange
+  · intro inv i decl closed applied
+    dsimp only
+    rw [(keep (enc.pack i)).2]
+    exact read inv i decl closed applied
+
+-- Both interpretations have a witness for the first key. No single
+-- full instance can witness that key under both interpretations.
+example (enc : Encoding) (a : enc.pack (callback "a") = callbackKey "a")
+    (b : enc.pack (callback "b") = callbackKey "b") :
+    (∃ i, enc.pack i = callbackKey "a") ∧
+    (∃ i, (exchanged enc).pack i = callbackKey "a") ∧
+    ¬∃ i, enc.pack i = callbackKey "a" ∧ (exchanged enc).pack i = callbackKey "a" := by
+  refine ⟨⟨_, a⟩, ⟨callback "b", ?_⟩, ?_⟩
+  · change exchange (enc.pack _) = _
+    rw [b]
+    rfl
+  · rintro ⟨i, h, he⟩
+    change exchange (enc.pack i) = _ at he
+    rw [h] at he
+    exact (by decide : callbackKey "b" ≠ callbackKey "a") he
+
+-- A single view suffices to verify the executable paths, even when
+-- another view would assign different witnesses to the same rows.
+example (rows : RowReader) (e : EntryCase) (vs : ClosureRows) (enc : Encoding)
+    (faithful : EncodingFaithful enc) (view : ViewOf enc e.pr e.l3 e.p)
+    (paths : ∀ (k : Nat) key parent, vs[k]? = some (key, parent) →
+      ∃ i, recovered rows e vs k = some i ∧ e.reaches i ∧ key = enc.pack i ∧
+        (parent = none → i = root e.r) ∧
+        ∀ j, parent = some j → ∃ caller s, recovered rows e vs j = some caller ∧
+          Requests e.pr e.l3 e.p caller i s) :
+    Recovers rows e vs := ⟨enc, faithful, view, paths⟩
+
+end Kernel.Modules.Fixtures.EntryChecks

@@ -385,6 +385,7 @@ import Whitefoot.TypeProof.ConstArgs
 import Whitefoot.TypeProof.Interface
 import Whitefoot.TypeProof.Closure
 import Whitefoot.TypeProof.ClosureWalk
+import Whitefoot.TypeProof.InstanceChecks
 import Whitefoot.TypeProof.Subscripts
 import Whitefoot.TypeProof.Segments
 import Whitefoot.TypeProof.Typing
@@ -399,6 +400,9 @@ import Whitefoot.TypeProof.WrittenUses
 import Whitefoot.TypeProof.Generated
 import Whitefoot.TypeProof.Calls
 import Whitefoot.TypeProof.ModuleVerdicts
+import Whitefoot.TypeProof.ReportModules
+import Whitefoot.TypeProof.ReportStages
+import Whitefoot.TypeProof.ModuleReports
 import Whitefoot.TypeProof.ModuleFields
 import Whitefoot.TypeProof.Finite
 import Whitefoot.TypeProof.Subst

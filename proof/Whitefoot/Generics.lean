@@ -242,15 +242,33 @@ def const4Fault (sc : NameScope) (pt : Point) (site : Site) (p : Option Ty) (c :
   | some (.error f) => some (condRej "CONST-1" 4 site (c.spelling :: f.payload))
   | _ => none
 
+/-- A literal or an operation over literals needs no name lookup.
+An operation can still fail under `const-reject`. -/
+def CArg.isValue : CArg → Bool
+  | .lit _ => true
+  | .op _ a b => a.isValue && b.isValue
+  | _ => false
+
+/-- Inspect the written expression before substitution. Its own names
+belong to this source. A name left in a supplied argument belongs to the
+caller and cannot be looked up again here [MOD-4]. -/
+def CArg.inputsReady (ρ : List CArg) : CArg → Bool
+  | .param k => ρ[k]?.any CArg.isValue
+  | .op _ a b => a.inputsReady ρ && b.inputsReady ρ
+  | _ => true
+
 namespace L3
 
 def localConstQuestions (sc : NameScope) (ρ : List CArg) : List Rejection :=
   (sc.d.constSlots sc).filterMap fun slot =>
     let c := slot.value
-    let site := slot.sites.instanceSite.getD slot.sites.argument
+    let site := slot.sites.argument
     if (c.left :: (c.op.map (·.2.2)).toList).any (ctermSymbolic slot.source slot.point site) then
       (elabConst slot.source slot.point site c).toOption.bind fun a =>
-        const4Fault slot.source slot.point site slot.receiver c (a.subst ρ)
+        if a.inputsReady ρ then
+          (const4Fault slot.source slot.point site slot.receiver c (a.subst ρ)).map fun bad =>
+            { bad with site := slot.sites.instanceSite.getD site }
+        else none
     else none
 
 /-- FN-3 expands a group to its binders and member signatures. Keep the
@@ -329,6 +347,23 @@ def const1Faults (sc : NameScope) (c : ConstW) (p : Option Ty) (pt : Point) (sit
 
 def ConstSlot.faults (a : ConstSlot) : List Staged :=
   constSemantics a.source a.value a.receiver a.point a.sites
+
+theorem ConstSlot.faultStage (a : ConstSlot) (x : Staged) (h : x ∈ a.faults) :
+    x.1 = .semantic := by
+  simp only [ConstSlot.faults, constSemantics] at h
+  split at h
+  · rw [List.mem_singleton.mp h]
+  split at h
+  · obtain ⟨t, _, ht⟩ := List.mem_filterMap.mp (List.mem_of_mem_take h)
+    split at ht <;> try contradiction
+    split at ht <;> try contradiction
+    rw [← Option.some.inj ht]
+  split at h
+  · contradiction
+  split at h
+  · obtain ⟨_, _, rfl⟩ := List.mem_map.mp h
+    rfl
+  · contradiction
 
 /-! ## FN-3: groups -/
 
