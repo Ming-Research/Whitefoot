@@ -528,7 +528,7 @@ private theorem item_registered {a : Modules.AliasView}
     (home : Modules.aliasHome p m a = some (n, .item)) : p.isRegistered n = true := by
   unfold Modules.aliasHome at home
   obtain ⟨_,_,slot⟩ := Option.bind_eq_some_iff.mp home
-  dsimp only at slot
+  try dsimp only at slot
   split at slot
   · cases slot
   split at slot
@@ -536,6 +536,7 @@ private theorem item_registered {a : Modules.AliasView}
     cases slot
     exact registered
   obtain ⟨_,_,variant⟩ := Option.bind_eq_some_iff.mp slot
+  try dsimp only at variant
   split at variant <;> cases variant
 
 private theorem alias_located {a : Modules.AliasView} {r : DeclRef}
@@ -549,7 +550,8 @@ private theorem alias_located {a : Modules.AliasView} {r : DeclRef}
   simp only [Modules.aliasTarget] at h
   repeat' split at h
   all_goals cases h
-  all_goals exact found _ _ _ (item_registered (by assumption)) (by assumption)
+  all_goals refine found _ _ _ (item_registered (m := m) (a := a) ?_) (by assumption)
+  all_goals assumption
 
 private theorem name_located {name : String} {r : DeclRef}
     (src : SourceFormat p) (hf : f ∈ p.recordsOf m)

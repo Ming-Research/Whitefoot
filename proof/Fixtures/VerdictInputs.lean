@@ -591,6 +591,9 @@ def childTarget (p : Program) : Bool :=
     | some (.iface (.decl n name) _) => n == vectorMod && name == "Shape"
     | _ => false
 #guard !childTarget (childBinding false)
+#guard match boundUnit (childBinding false) with
+  | .input why => why == s!"module {vectorMod.text} has no module.wfm"
+  | _ => false
 #guard sourceRecords (childBinding false) && judgedClean (childBinding false) &&
   !interfaceRecorded (childBinding false) vectorMod
 
@@ -660,6 +663,18 @@ def repeatedProgram : Program :=
 def extraVariant : L3Params :=
   { l3Fixture with prelExtra := ("Chosen", .enumVariant) :: l3Fixture.prelExtra }
 
+-- An existing prelude type can also carry a spurious constructor class.
+-- Its nominal class and the constructors its enum really owns survive.
+#guard
+  let l3 := { l3Fixture with prelExtra := ("Bool", .enumVariant) :: l3Fixture.prelExtra }
+  prelClasses fixtureParams l3 "Bool" == [.nominalType]
+#guard
+  let sc := NameScope.of fixtureParams extraVariant boxProgram rootMod rootMain boxBinding
+  let cx := TCtx.of sc (Inventory.ofProgram fixtureParams extraVariant boxProgram)
+  match (Id.run ((Kernel.resolveCallee cx none (callW (here "True") useSite)).run {})).1 with
+  | some (.construct (.prelude "Bool") (some "True")) => true
+  | _ => false
+
 def instantItem : DeclView :=
   let args : List TyW := [[.const { left := .num 1 }]]
   constItem "stamp" (tyN "Chosen" args)
@@ -678,6 +693,9 @@ def instantProgram : Program :=
 #guard sourceRecords instantProgram &&
   instantProgram.unitModules.all (interfaceRecorded instantProgram)
 #guard
+  let sc := NameScope.of fixtureParams extraVariant instantProgram rootMod rootMain instantItem
+  (moduleCandidates sc .constructor "Chosen").isEmpty
+#guard
   let inv := Inventory.ofProgram fixtureParams extraVariant instantProgram
   let cp := constProgramOf fixtureParams extraVariant instantProgram inv rootMod []
   (judgeConst2 inv cp).accepts && (evalConsts inv cp.visible cp.items).any (·.1 == "stamp")
@@ -695,6 +713,7 @@ def instantProgram : Program :=
     (moduleStaged fixtureParams extraVariant instantProgram m).isEmpty &&
     (type6Inventory fixtureParams extraVariant instantProgram m).isEmpty
 #guard !clean fixtureParams extraVariant instantProgram
+#guard reports fixtureParams extraVariant instantProgram == reports fixtureParams l3Fixture instantProgram
 
 /-- GRAM-2 takes a full targ at a group introduction. Compare the complete
 spelling of the outer argument with the single binder field of the view.
