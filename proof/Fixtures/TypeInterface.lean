@@ -1098,11 +1098,12 @@ private def unpublished (members : List MemberView) (extra : List TyW) (shape : 
 -- TYPE-5 condition 1 locates the missing type at its written occurrence.
 -- Under DIAG-4, `struct S { value: Option<B>; }` adds no rejection for
 -- the missing type in `binding B : I<Missing> {}`.
-#eval do
+#eval show IO Unit from do
   let i := ifaceView "I" [] (cat 2 9) [{ name := "T" }]
   let b := { bindingView "B" "I" [tyN "Missing"] [] (cat 10 32) with
     argumentSites := [((0, 0), { argument := cat 22 32 }), ((0, 1), { argument := cat 24 31 })] }
-  let s : DeclView := { kind := .struct, name := "S", site := cat 34 64,
+  let s : DeclView := {
+    kind := .struct, name := "S", site := cat 34 64,
     fields := [{ name := "value", ty := tyN "Option" [tyN "B"], site := cat 45 62 }] }
   let reports (items : List ItemView) :=
     (moduleStaged fixtureParams l3Fixture (constructed items) bundleModule).map
