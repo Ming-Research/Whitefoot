@@ -2779,6 +2779,168 @@ run. [REF-1] requires the current variant for a new payload step, and
 link is between the written path and the actual layout at the access.
 The old payload reference must still be usable after its arm ends.
 
+#### Which addresses need a type at one edit? (#1337)
+
+Would checking the type of the destination alone suffice? Compare
+the two maps in `recordEdit` on the same execution of `joinedRecord`
+in [OwnershipTargets.lean](../../../proof/Fixtures/OwnershipTargets.lean).
+The test for sufficiency is whether every map admitted on entry keeps
+one location for each valid holder after the write. A second question
+is whether the premises about other steps or comparisons distinguish
+the probes above. The [proof job on `75a6a049d`](https://github.com/Ming-Research/Whitefoot/actions/runs/49765376403/job/153310380967)
+passed the following checks, including the local lemmas in
+[RowEdit.lean](../../../proof/Whitefoot/OwnProofs/RowEdit.lean).
+
+**A record in place of a window.** In function 0 at node 9, the two
+alternatives for `y` come from a branch. One cursor selected a record,
+the other a window. Both have since been rebound. The record has three
+words and a pair. Its first word is at the offset of a length and its
+pair is at the offset of the slots. The actual reference names the
+first member of the pair. An assignment through `count` changes the
+first word from 2 to 0. Both `route` and the declared type of the
+written reference give a word. The analysis keeps `y` valid.
+
+| Map for the old identities | Entry frame agrees | Shared before | Window suffix selects `y` before | Record suffix selects `y` before | Shared after |
+| --- | --- | --- | --- | --- | --- |
+| Window and record at their own addresses | yes | yes | no | yes | yes |
+| Window at the record address, record absent | yes | yes | yes | no | no |
+
+The latter map is a choice of the quantified `G` in `RowEditShares`.
+It is not the map obtained by renewing the cursors on this execution.
+The window cover passes `locHolds` and `keepsAccess` in both tests.
+The latter examines `selectionReads` on the known path. Only the suffix
+under the second map reads the edited word as a length. In
+`Fixtures/Lowering.lean`, `storage` and `strct` can give identical
+`Owned.agg` trees. In `OwnProofs/Interface.lean`, `Loc.readsBelow` checks
+the start's well-formedness and runs the suffix, with no type lookup
+at a slot base. Hence agreement on the actual leaf type and even the
+ordered places and base of the final selection cannot determine the
+role of an intermediate address. Rejecting this record write would
+lose the first row too.
+
+**Premise audit.** On the two `payloadNames`, two `payloadWrite` and
+one `joinedRecord` inputs, `rowWalk` passed `staticPremises`, empty
+answers, initial constants, the symbol test and the walk from the
+start with bound 24. The walk checks `envFree`, recording, `realizedAt`
+and absence of creation. Its leaf test is trivial. The following
+implications are from reading the definitions and proofs.
+
+* `Realized.Reached` asks for realization, true answers, reachability
+  and constants. It omits the race premise of `RunPremises`.
+  `Lowered` enters at (0, 0). The fixtures use the identity point map
+  into `some`, the empty environment and `Sym.own`. Empty `Lowered.facts`
+  makes `ProvesHolds`, `answersGroundedAt` and `RowComparisons` vacuous.
+  `stepClause_of_walk` in `Whitefoot/WalkRealizes.lean`
+  gives the running-frame clause from a successful
+  walk with those node checks. `walk_live_node` gives the same node
+  test for the creation premise. `cells_lawful` in
+  `Fixtures/OwnershipAtomicRealizes.lean` supplies the cell laws.
+  `recordCells` changes only `fields`, which none of the clauses of
+  `LawfulCells` reads.
+* The hypothesis `noReboundHolders` of `realizes_of_walk` is stronger
+  than needed here. On a rebound valid holder the test finds no symbol
+  in any known path. Use `locHolds_congr` in `OwnProofs/Common.lean`
+  on whichever location made `holderSelected` true. The same location
+  works under `Sym.own`. On the other holders and on waiting frames the
+  two valuations agree by construction. These are the alternatives
+  of `CapturesKept`.
+* Each cut starts in the first event. The empty prefix gives the input
+  state, zero access count, initial store and empty earlier bindings.
+  The binding node contains only the selection. `payloadWitness` checks
+  the access count and compares each capture, resolution and lookup
+  by its ordered places and optional base, which distinguish the two
+  constructors of `Sel`. Both inputs pass entry agreement. The duplicate
+  alone fails `decide e.boundRefs.Nodup`. `Body.boundNames` in
+  `Ownership.lean` lists parameters and their entry bindings.
+* At the two assignment sites `editPremises` checks the access index,
+  snapshot, `accessMatches`, `accessHeld`, empty prior bindings and
+  `heldWellFormed` at entry and at the write. The only addition to the
+  store is the fresh temporary `$old0`, distinct from every `$in` name.
+  Thus all parameter root selections agree. With the cell laws and
+  empty answers these are the premises of `rowComparisonSound` in
+  `OwnProofs/RowComparison.lean`, even for the second map. The first
+  assignment has no binders and a following event. No final survival
+  premise can be inferred for it.
+
+No remaining clause in this audit supplies unique arm names, the
+current variant at the write, or a type for the mapped storage base.
+The walk and the stopped executions are executable evidence. They do
+not construct kernel terms for `RowContext`, the continuation in
+`RowAccess` or the negations of the two statements.
+
+**Checked local results.** `select_source` proves agreement with the
+first name lookup for a list with distinct names, even with an earlier
+binding of that name. In `editType` the two declared destinations are
+primitive. The physical type agrees only for the element write.
+`segmentPositions` admits a vacant slot and excludes a child of its
+primitive element, the three descriptor words and a boundary.
+`route` walks from a declared root using `partTy` at actual aggregate
+parents. It stops at primitives and handles and crosses a storage by
+the slots component and an index. It checks address structure only.
+Bounds and existence still belong to formation and execution.
+
+`route_cut` reduces a longer address to its tail at a typed prefix.
+`primitive_leaf` forces that tail to be empty at a primitive.
+`outside_word` excludes either direction of prefix overlap between a
+strict typed storage descendant and any descriptor word.
+`segment_inside` localizes a successful `Owned.setAt`, clearing a slot
+included, to a `SegmentSlotEdit` at that base. `replay_step` uses
+`SegmentSlotEdit.extent` and `replay` transports a successful walk
+without referent steps given these local observations. It still needs
+the observations derived from the actual access.
+
+**Proposed proof boundary.** Check distinct names in one selection
+[GRAM-8, TYPE-6]. At each formation and access check newly written
+payload steps against the value in that snapshot [REF-1, REF-2].
+`payloadRejection` at formation and an answer at node entry alone do
+not inspect a write after another event. Checking a tag alone also
+leaves the record pair above unchanged. Carry physical address types
+from the same declared root for the actual edit and the chosen
+witness. Qualify its selected places, range base even when empty, and
+each single-place storage base on both walks. Require a storage base
+to have elements and be neither primitive nor a handle. The layout
+checks use only the earlier store. The proof must derive separation,
+word equality and the slot edit. A mark changes which validity test
+applies to a take, while its physical change still clears a place.
+
+Keep this qualification in the target-sharing invariant. The old
+predicate remains useful for comparison. A separate existential
+location for the types would allow the two alternatives of the record
+pair to supply different facts. At a loop head `Joins.Transfer.shares`
+currently takes any selecting location for a rebound holder. The
+replacement must transport the known prefix with its layout through
+the header's symbol substitution, then renew the identity with an
+empty suffix. Preserve the typed choice for a non-rebound holder.
+In `selected_on_entry` in `OwnProofs/RowSteps.lean` use that witness for
+the known path. The known-path part must also hold for the witness
+given to `RowInvalidationSound` and `RowSelectionKept`, which have
+no map argument. None of these steps may assume either result.
+
+The two interfaces with the prefix proof are distinct. At a binding,
+`RowContext.formations` gives the computed selection. Show that the
+store at the next boundary holds it by matching the source record to
+the whole-binding write at that position. A lookup in the last store
+would miss an earlier binding of the same name. At an edit,
+`RowAccess.factsAt` gives the operand through `boundSoFar` at the
+access. `RowComparison.operand` takes a shared state in that same
+store and an empty list of earlier bindings. Transport the actual
+operand's source and append its remaining steps there. The event's
+incoming state need not still describe every holder after a move.
+For an exchange [OP-11] one must also relate the second write to the
+target read before the first write. `argumentsApart` in
+`Realizes.lean` concerns calls and updates.
+
+For an end take, derive the comparison with the filled part from
+`endWindowRefs`. Use the last slot for the consumption and the window
+address for the later length write. `CompareAt`'s filled-slot clause
+alone says nothing about equality of two bases when the range is
+empty. Use the comparison at the cut before the filled part for an
+apart answer and the depth bound of `RowComparison.above` for a
+holder at or above the window. The two accesses must be tied by
+`RowContext.endTake`. These are proof obligations for the proposed
+interface. The two entries in `Whitefoot/theorems.txt` remain open at
+the checked revision.
+
 ### Block E's corrections (#818)
 
 Block E's research found twelve programs the model accepts, each run through
