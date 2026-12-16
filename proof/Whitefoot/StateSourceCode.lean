@@ -39,7 +39,7 @@ def SPt.of (pt : SourcePt) : SPt := { fn := pt.fn, pos := pt.pos, phase := pt.ph
 own, up to a loop's header if it passes one: the points, the last one with
 the acts still to make, and the loop and what the walk passes after its
 header. -/
-def passChain {σ : StateSetting} (inv : SPos → Option LocalInvariant) (base : SPt) (label : String)
+def passChain {σ : StateSetting} (f : SourceFn) (inv : SPos → Option LocalInvariant) (base : SPt) (label : String)
     (start : SPt × List (Act σ)) :
     List Passed → Nat → List (SPt × Into σ SPt) →
       List (SPt × Into σ SPt) × (SPt × List (Act σ)) × Option (SPos × List Passed)
@@ -49,8 +49,15 @@ def passChain {σ : StateSetting} (inv : SPos → Option LocalInvariant) (base :
     match inv ipos with
     | some i =>
       let v : SPt := { base with tag := s!"{label} invariant {j}" }
-      passChain inv base label (v, []) rest (j + 1) (pts ++ [(v, .invariant start.1 start.2 i s!"invariant {ipos}")])
-    | none => passChain inv base label start rest (j + 1) pts
+      -- A single edge can pass proofs at successive block ends. Leave
+      -- each root only after the last proof still in its scope [REL-3].
+      let live := rootsBefore f ipos
+      let (later, now) := start.2.partition fun
+        | .leave r => live.contains r
+        | _ => false
+      passChain f inv base label (v, later) rest (j + 1)
+        (pts ++ [(v, .invariant start.1 now i s!"invariant {ipos}")])
+    | none => passChain f inv base label start rest (j + 1) pts
 
 /-- A state in which a relation is read before it enters a state: the point
 before it with the acts that reach it, and the relations read. The machine
@@ -270,9 +277,12 @@ def buildFn {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src 
           match e.call with
           | some c =>
             let cp : SPt := { s with tag := s!"call {e.k}" }
-            ([(cp, .continuation s e.acts c.info c.after)], (cp, []))
+            let (leaves, after) := c.after.partition fun
+              | .leave _ => !e.passed.isEmpty
+              | _ => false
+            ([(cp, .continuation s e.acts c.info after)], (cp, leaves))
           | none => ([], (s, e.acts))
-        let (vs, last, hdr) := passChain inv s s!"edge {e.k}" start e.passed 0 pts0
+        let (vs, last, hdr) := passChain f inv s s!"edge {e.k}" start e.passed 0 pts0
         (e, vs, last, hdr)
     let chainPts := chains.flatMap fun (_, vs, _, _) => vs
     -- Loop headers, each entered by its loop statement's phase-0 edge; the
@@ -286,7 +296,7 @@ def buildFn {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src 
         | some (e, _, entering, some (_, rest)) => do
           let h ← headerOf sp f q e.dst edges
           let H : SPt := { fn := f.name, pos := q, tag := "header" }
-          let (vs, last, _) := passChain inv H "header" (H, []) rest 0 []
+          let (vs, last, _) := passChain f inv H "header" (H, []) rest 0 []
           let nextChains := chains.filter fun (e', _, _, hdr') => (hdr'.map (·.1)) == some q && !entersOwn e' q
           some ((H, (.header entering.1 entering.2 h : Into σ SPt)) :: vs ++
               [(SPt.of e.dst, (.step last.1 last.2 : Into σ SPt))],
@@ -296,7 +306,7 @@ def buildFn {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src 
     let headerPts := headerParts.flatMap (·.1)
     -- The entry, with the invariant statements before its first point.
     let E : SPt := { fn := f.name, pos := [], tag := "entry" }
-    let (entryVs, entryLast, _) := passChain inv E "entry" (E, []) passed0 0 []
+    let (entryVs, entryLast, _) := passChain f inv E "entry" (E, []) passed0 0 []
     let entryPts : List (SPt × Into σ SPt) :=
       (E, .entry sig) :: entryVs ++ [(SPt.of e0, .step entryLast.1 entryLast.2)]
     -- Every other machine point: a step from its one input, or a join.
@@ -324,7 +334,9 @@ def buildFn {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src 
       let hr := hdr.bind fun (q, _) => headers.lookup q
       let a : Arrive σ :=
         { src := e.src, branch := e.branch, join := joinOf e, reads := localReads vs,
-          result := e.call.map fun (c : SymCall σ) => c.info.result,
+          -- A joining step receives its result in the binding's root
+          -- (in `owns`), without returning from a call on this strand.
+          result := if e.src.phase == 5 then none else e.call.map fun (c : SymCall σ) => c.info.result,
           owns := e.owns }
       ((e.src, e.dst), a.withHeader last hr)
     let grouped := (arrives.map (·.1)).eraseDups.map fun key => (key, (arrives.filter (·.1 == key)).map (·.2))

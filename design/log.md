@@ -10,6 +10,12 @@ retired, and carry an `Owner-approved:` line, a field since retired.
 Nodes: language/soundness-proof
 
 Summary: The architect chose a counted array fill and sum for #1222. The real candidates stop before the model reaches the subscript. Decision second-whole-program-is-a-written-subscript-program records the choice. Decision second-whole-program-proof-has-four-parts records how the shared statements let acceptance and execution proceed independently of the ownership instance, which uses the first realization proof and the shared array layout.
+## 2026-12-16 A spawned call delivers its guarantees at its implicit join
+
+Nodes: language/parallelism, runtime/waiting-contexts
+
+Summary: The owner chose the completed join for a bound result and no guarantees for a discarded one (spawn_facts in #1174). In join_text in #1178 the owner kept implicit waits, superseding the explicit join considered in #1189. Only executable code places the joins. Attached proofs follow them and a proof that reads an undelivered result fails at that read.
+
 ## 2026-12-15 A stage over its time budget is judged by the engine before a merge, and main is checked whole each week
 
 Nodes: development/verification

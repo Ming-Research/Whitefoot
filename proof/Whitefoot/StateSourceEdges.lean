@@ -13,7 +13,10 @@ their own it makes with the root that holds each. Production by production:
   point binds;
 * a `set` of a binding, of an element or through a reference, its value a
   call's result at phase 1 where the call enters a function of the source;
-* an expression statement;
+* an expression statement, except a whole-statement start. The symbolic
+  fragment has no edge for it or its activation-exit join. The executable
+  rows still run it. These edges describe the starter, not a product of
+  every strand's states;
 * a `return`, with the consumption of each value it releases;
 * a conditional's two edges;
 * an ordinary loop's entry, `break`, `continue` and an invariant statement;
@@ -100,12 +103,19 @@ def SymEdge.referenceWrites {σ : StateSetting} (e : SymEdge σ) (f : SourceFn) 
   through e.acts ++ e.call.toList.flatMap fun c =>
     (callWritePlaces referent e.acts c.info).map (·.2) ++ through c.after
 
-/-- The type a starting call's result has: its callee's declared result. -/
-def spawnResultTy {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src : Source) (ck : List Tree) :
-    Option σ.Ty :=
-  match resolveCall prm src (.node "call" ck) with
-  | .function g => (sp.declared g).map (·.resultTy)
-  | _ => none
+-- spec CALL-6 0e3e423fa1cd6bb3
+/-- Recover the names given to a bound start's arguments by phase 0.
+Only that phase executes the argument acts. The join uses those names
+in the state that arrives at the join, with no second evaluation. -/
+def startInfo {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src : Source)
+    (rd : ActReads σ) (fuel : Nat) (ck : List Tree) (launch joinName : String → String) :
+    Option (CallInfo σ) := do
+  let (g, args) ← spawnOf prm src (.node "expr" [.node "call" ck])
+  let decl ← sp.declared g.name
+  let dc : DeclaredCall σ := { callee := g.name, decl, args, enters := true }
+  let (_, info) ← callInfoOf rd fuel dc launch (joinName "result") (joinName "call")
+  guard info.refs.isEmpty
+  return info
 
 -- spec SHARE-2 1e6eadba342a1a2b
 /-- The edges of a point's row, as `sourceRowWith` makes its steps. -/
@@ -165,10 +175,10 @@ def symEdgesOf {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (s
           | _ :: j :: _ => ((pt.pos.dropLast ++ [j], 5), [])
           | _ => ((pt.pos, 6), [])
         let root := binderName x pt.pos
-        match spawnResultTy prm sp src ck with
-        | some ty =>
-          edge 0 (some after) [.own (nm "result") ty, .declare x root (nm "result") (nm "version")] none none
-            [(nm "result", root)]
+        match startInfo prm sp src rd fuel ck nm0 nm with
+        | some info =>
+          let take : List (Act σ) := [.declare x root info.result (nm "version")]
+          edge 0 (some after) [] (some { info, after := take }) none [(info.result, root)]
         | none => []
       | none => []
     | _, 6 =>
