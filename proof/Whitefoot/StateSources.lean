@@ -589,7 +589,8 @@ def mapLeg (st : State σ) (m : ReadMap) (x ref : String) (t : RefTarget)
   else if isRange && us.any (fun reads => reads.all fun u => match u.term with
     | .measure (.deref _) "len" => true
     | _ => false) then (st, m, some ref)
-  else if !st.knownSelection m x ref t atEntry activation ver then
+  else if !st.knownSelection m x ref t atEntry activation ver ||
+      (!isRange && !((st.tyOf ver).bind fun base => pathTy σ base t.path).any (σ.sameTy target)) then
     let fresh := st.unused ("observation " ++ name)
     let i : ReadInput := ⟨fresh, x, atEntry⟩
     (st.addNode fresh (.val .own) ty, { m with inputs := i :: m.inputs }, some fresh)
