@@ -702,9 +702,9 @@ class Tests(unittest.TestCase):
             with open(xml, "rb") as handle:
                 before = handle.read()
 
-            def run(step, **env):
+            def run(step, checkout=os.path.dirname(os.path.dirname(WORKFLOWS)), **env):
                 return subprocess.run(["bash", "-ec", step_run(step)], capture_output=True, text=True,
-                                      cwd=os.path.dirname(os.path.dirname(WORKFLOWS)),
+                                      cwd=checkout,
                                       env={**os.environ, "RUNNER_TEMP": directory, "PROOF_CHECK": tools,
                                            "GITHUB_SHA": "HEAD", "GITHUB_OUTPUT": os.path.join(directory, "outputs"),
                                            "STAGE": "success", "WHITEFOOT_TIME_BUDGET_RECORD": record, **env})
@@ -749,8 +749,28 @@ class Tests(unittest.TestCase):
                              "the step proof failed")
 
             os.rmdir(record + ".pending")
+            with open(record, "w", encoding="utf-8") as handle:
+                handle.write("  COLLECTION: proof-build-cached: could not create the stage record\n")
+            verdict_flag = os.path.join(directory, "verdict-output")
+            missing = run(publishers[0], GITHUB_OUTPUT=verdict_flag)
+            self.assertEqual(missing.returncode, 1, missing.stderr)
+            self.assertIn(record + ".stages", missing.stderr)
+            with open(verdict_flag, encoding="utf-8") as handle:
+                self.assertEqual(handle.read(), "recorded=true\n")
+            collection = run(budget_step)
+            self.assertEqual(collection.returncode, 1, collection.stdout + collection.stderr)
+            self.assertIn("STAGE TIMING COLLECTION FAILED", collection.stdout)
+            self.assertEqual(report("success", "failure", "failure").get("message"),
+                             "the step Write the stage seconds failed")
+
+            legacy_checkout = os.path.join(directory, "legacy-checkout")
+            os.makedirs(os.path.join(legacy_checkout, ".github"))
+            with open(os.path.join(legacy_checkout, ".github", "run-check.pl"), "w", encoding="utf-8") as handle:
+                handle.write("# Reports budget overruns only.\n")
+            with open(record, "w", encoding="utf-8") as handle:
+                handle.write("  ENFORCED: proof-build-cached exceeded its budget\n")
             legacy = os.path.join(directory, "legacy")
-            skipped = run(publishers[0], RUNNER_TEMP=legacy, GITHUB_SHA="")
+            skipped = run(publishers[0], checkout=legacy_checkout, RUNNER_TEMP=legacy, GITHUB_SHA="")
             self.assertEqual(skipped.returncode, 0, skipped.stderr)
             self.assertFalse(os.path.exists(legacy))
             self.assertIsNone(report("success", "success", "skipped"))
