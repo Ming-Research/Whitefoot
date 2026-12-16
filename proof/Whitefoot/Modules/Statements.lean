@@ -145,35 +145,56 @@ theorem correspondenceEquivalence : CorrespondenceEquivalence := by
   unfold CorrespondenceEquivalence
   exact ⟨fun _ => rfl, fun h => Eq.symm h, fun h₁ h₂ => Eq.trans h₁ h₂⟩
 
+/-- Both single-entry composition and the whole-program check go through
+this completion test before accepting the selected entries. -/
+theorem composeEntries_accept {α : Type} {pr : Params} {fuel : Nat} {sel : Select}
+    {others : List ModuleJudgment} {checks : InstanceChecks α} {supplied : DeclRef → Bool}
+    {p : Program} {u : BoundUnit} {es : List EntryDecl}
+    (accepted : composeEntries pr fuel sel others checks supplied p u es = .accept) :
+    unitVerdicts pr sel others p u.modules [] = none ∧
+      ∀ e ∈ es, entryWalksEnd pr fuel checks p e = true := by
+  simp only [composeEntries] at accepted
+  split at accepted <;> try contradiction
+  rename_i passed
+  split at accepted
+  · rename_i ended
+    exact ⟨passed, fun e he =>
+      List.all_eq_true.mp ended (walkEntry pr fuel checks p e) (List.mem_map_of_mem he)⟩
+  · contradiction
+
 /-- MOD-8, line 4: an entry that composes has a definition, or one the build
 supplies, for every function of its execution closure, once the closure's
 walk has ended. -/
 def ComposedClosureDefined : Prop :=
-  ∀ (α : Type) (pr : Params) (sel : Select) (others : List ModuleJudgment)
+  ∀ (α : Type) (pr : Params) (fuel : Nat) (sel : Select) (others : List ModuleJudgment)
     (instanceCheck : InstanceChecks α) (supplied : DeclRef → Bool)
     (p : Program) (u : BoundUnit) (e : EntryDecl),
     SelectsByContent sel → boundUnit p = .ok u →
-    composes pr sel others instanceCheck supplied p u e = none →
-    closureEnds pr p (entryFunction p.ownRoot e) = true →
-    ∀ x ∈ closure pr p (entryFunction p.ownRoot e),
+    composes pr fuel sel others instanceCheck supplied p u e = .accept →
+    closureEnds pr fuel p (entryFunction p.ownRoot e) = true →
+    ∀ x ∈ closure pr fuel p (entryFunction p.ownRoot e),
       (definitionOf p x.1.fn).isSome = true ∨ supplied x.1.fn = true ∨ ∃ n, x.1.fn = .prel n
 
 /-- MOD-17: an entry that states the no-heap requirement and composes has no
-function in its execution closure that uses the heap on its own. -/
+function in its execution closure that uses the heap on its own, once the
+closure's walk has ended and the walks of the parts decided each function's
+use of the heap. -/
 def NoHeapClosureSound : Prop :=
-  ∀ (α : Type) (pr : Params) (sel : Select) (others : List ModuleJudgment)
+  ∀ (α : Type) (pr : Params) (fuel : Nat) (sel : Select) (others : List ModuleJudgment)
     (instanceCheck : InstanceChecks α) (supplied : DeclRef → Bool)
     (p : Program) (u : BoundUnit) (e : EntryDecl),
     SelectsByContent sel → boundUnit p = .ok u → e.noHeap = true →
-    composes pr sel others instanceCheck supplied p u e = none →
-    closureEnds pr p (entryFunction p.ownRoot e) = true →
-    ∀ x ∈ closure pr p (entryFunction p.ownRoot e), usesHeapOnOwn pr p x.1 = false
+    composes pr fuel sel others instanceCheck supplied p u e = .accept →
+    closureEnds pr fuel p (entryFunction p.ownRoot e) = true →
+    (∀ x ∈ closure pr fuel p (entryFunction p.ownRoot e), (usesHeapOnOwn pr fuel p x.1).isSome = true) →
+    ∀ x ∈ closure pr fuel p (entryFunction p.ownRoot e), usesHeapOnOwn pr fuel p x.1 = some false
 
 /-- MOD-17, its Rejection line: the function a no-heap rejection names is in
 the entry's closure and uses the heap on its own. -/
 def NoHeapReportUsesHeap : Prop :=
-  ∀ (pr : Params) (p : Program) (e : DeclRef) (r : Rejection), noHeapReport pr p e = some r →
-    ∃ x ∈ closure pr p e, usesHeapOnOwn pr p x.1 = true ∧ r.site = declSite p x.1.fn
+  ∀ (pr : Params) (fuel : Nat) (p : Program) (e : DeclRef) (r : Rejection),
+    noHeapReport pr fuel p e = some r →
+    ∃ x ∈ closure pr fuel p e, usesHeapOnOwn pr fuel p x.1 = some true ∧ r.site = declSite p x.1.fn
 
 /-- The program with its own graph's entries replaced. -/
 def withEntries (p : Program) (es : List EntryDecl) : Program :=
@@ -182,23 +203,25 @@ def withEntries (p : Program) (es : List EntryDecl) : Program :=
 /-- Each program supplies its own instance checks. Composition reads the
 reports of the two runs, while the supplying chapter can compare visits
 without requiring equality of the programs stored in their scopes. -/
-def EntryInputsAgree {α : Type} (pr : Params) (others : List ModuleJudgment)
+def EntryInputsAgree {α : Type} (pr : Params) (fuel : Nat) (others : List ModuleJudgment)
     (left right : InstanceChecks α) (p q : Program) (e : EntryDecl) : Prop :=
   (∀ j ∈ others, ∀ m, j.judge q m = j.judge p m) ∧
-  (runEntry pr left p (entryFunction p.ownRoot e)).reports =
-    (runEntry pr right q (entryFunction q.ownRoot e)).reports
+  (runEntry pr fuel left p (entryFunction p.ownRoot e)).reports =
+    (runEntry pr fuel right q (entryFunction q.ownRoot e)).reports ∧
+  scheduleEnds pr fuel left p e = scheduleEnds pr fuel right q e
 
 -- spec MOD-9 0845ba02273d2bbb
 /-- MOD-9, line 3. Changing the other entries preserves this entry's
 conditions and composition when the other chapters supply equal inputs. -/
 def EntriesIndependent : Prop :=
-  ∀ (α : Type) (pr : Params) (sel : Select) (others : List ModuleJudgment)
+  ∀ (α : Type) (pr : Params) (fuel : Nat) (sel : Select) (others : List ModuleJudgment)
     (left right : InstanceChecks α) (supplied : DeclRef → Bool)
     (p : Program) (u : BoundUnit) (e : EntryDecl) (es : List EntryDecl),
     let q := withEntries p es
-    EntryInputsAgree pr others left right p q e →
-    entryConditions pr left supplied p u e = entryConditions pr right supplied q u e ∧
-    composes pr sel others left supplied p u e = composes pr sel others right supplied q u e
+    EntryInputsAgree pr fuel others left right p q e →
+    entryWalksEnd pr fuel left p e = entryWalksEnd pr fuel right q e ∧
+    entryConditions pr fuel left supplied p u e = entryConditions pr fuel right supplied q u e ∧
+    composes pr fuel sel others left supplied p u e = composes pr fuel sel others right supplied q u e
 
 -- spec PROG-1 22906eca39a893e7
 /-- PROG-1, line 1: every name a module's record writes that resolves to a
