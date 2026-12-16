@@ -491,9 +491,12 @@ statement's guard (`FirstCaseDivision.lean`), whose schedules are proved in
 `FirstCaseDivisionWalk.lean`, with each variant's bytes deriving its tree
 proved in `FirstCaseProof/Division.lean` and OP-17's judgment of each
 variant's division, read from its state there, in
-`FirstCaseDivisionFacts.lean`, and the first case's facts, stated with no
-free parameter, in `FirstCaseFacts.lean`, all of it conjoined in
-`FirstCaseWhole.lean`; and the first case of automatic overlap,
+`FirstCaseDivisionFacts.lean`, and the first case's facts in
+`FirstCaseFacts.lean`. The two kernel proofs in `FirstCaseProof/FactsClosure.lean`
+and `FirstCaseProof/DivisionClosure.lean` establish coverage for the first case
+and the guarded variant. `FirstCaseWhole.lean` joins these results.
+
+The first case of automatic overlap is
 `tests/conformance/cases/par1-pos-two-calls-write-two-bindings.wf`
 (`OverlapCase.lean`), whose overlap site the judgment of [PAR-1] derives from
 its tree in `SourceSites.lean`, with `WalkChoice.lean`, whose

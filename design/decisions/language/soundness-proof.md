@@ -276,6 +276,10 @@ The first concurrent case reads symbolic code from the source and states coverag
 The Lean facts closure groups machines with their step counts, arrival records and witnesses, then checks each normalized machine and every outgoing edge.
 - rejected: an agent proposed splitting the checks by initial scheduling choices; the architect rejected it for the owner, because this keeps the cost of checking repeated states and would require larger build budgets (data: `research/investigations/places-and-progress/FIRST-CASE-PROOF.md`).
 
+### decision first-concurrent-case-uses-the-merge-build-for-limits
+The first case's two facts closures require a passing fast proof check, at most 4 GiB per proof process and a formal merge build within its time budget and memory limit.
+- rejected: an agent proposed postponing composition until the fast rebuild fit its budget and both memory increases together fit the least spare memory of earlier builds; the architect rejected it for the owner, because the fast build exceeded its budget before either proof and both measured builds with the proofs fit in memory (data: `research/investigations/places-and-progress/FIRST-CASE-PROOF.md`).
+
 ### decision first-overlap-case-is-a-program-of-two-calls
 The Lean model's first case of automatic overlap is `par1-pos-two-calls-write-two-bindings`, two adjacent calls each writing a local binding through a reference.
 - rejected: an agent proposed the corpus's PAR-1 case whose two calls write ranges of an array; the architect rejected it for the owner, because the model cannot yet form a range from a source, two library calls and a requirement would be stand-ins, and the work would wait for other parts.

@@ -1,7 +1,6 @@
 import Fixtures.FirstCase
 import Whitefoot.RootPlaces
-import Whitefoot.FactsStep
-import Whitefoot.FirstCaseDivisionFacts
+import Whitefoot.FirstCaseProof.FactsClosure
 import Whitefoot.FirstCasePredicted
 
 /-!
@@ -30,8 +29,9 @@ keeps the object's state after the started context wrote it. A short
 execution catches this while main is still at its statement's exit.
 The other controls cover a guard holding on the wrong edge, binder facts
 on the wrong edges, missing atomic edges, a moved handle left unconsumed,
-and a starting call's result
-bound where it starts and not at its join. A seventh control drops the
+and a starting call's result bound before its join. Each of these six
+changes must also fail the closure at the same point with the same
+diagnostic as the fold. A seventh control drops the
 counted binder from the first arrival's witness inputs. Shape checks read the
 states: the guard's fact over the object's state, the scope ends, the
 counted loop's header and its update, the join points and predecessors, and
@@ -76,7 +76,7 @@ def secondMachines : List (Machine SourcePt) :=
 `referent` naming the binding that holds the reference a root stands for
 (`placesAt`), the library's by default. -/
 def factsOf (c : SrcCode σ1) (referent : String → Option String := referentBinding) : FactsSpec σ1 :=
-  { src := firstCaseSource, sym := c, derives := firstCaseDerives, hist := fun _ => (), referent }
+  { firstCaseFactsSpec with sym := c, referent := referent }
 
 /-- A problem of the facts check as the fixtures and the state monitor's
 comparison read it: its point, then what failed. -/
@@ -242,6 +242,48 @@ def throughChildWrite : List (Machine SourcePt) :=
 -- writes.
 #guard foundAt (walkCovers boundAtStart firstMachines) "main at [1, 0, 1], phase 6"
   "the root pending@[1, 0, 1] does not hold"
+
+/-! ## The same controls over every interleaving -/
+
+/-- Each mutation must first fail a ready strand's check. Exhausting fuel
+or finding only a missing start key cannot satisfy this control. A key
+can have several incoming edges, so compare the strand, point and full
+text with the fold, leaving out its arrival flag for the last step. -/
+private def checkClosureFailure (name : String) (c : SrcCode σ1) (ms : List (Machine SourcePt))
+    (point : SourcePt) (reason : String) : IO Unit := do
+  let F := factsOf c
+  let env := firstCaseEnv.unordered
+  let fix := Machine.fixUp (atomicHeaderAt firstCaseParams firstCaseSource) Owned.handles
+  let node := envFreeNoCopies firstCaseCode
+  let .closed keys := factsClosure F firstCaseCode env fix Machine.sameKeyB 128
+    | throw (IO.userError s!"{name} exhausted the closure's fuel")
+  if closedFacts F firstCaseCode env node fix Machine.sameKeyB keys then
+    throw (IO.userError s!"{name} passed the closure")
+  let some e := keys.find? (fun k => !keyChecks F firstCaseCode env node fix Machine.sameKeyB keys k)
+    | throw (IO.userError s!"{name} failed only at the start key")
+  let m := fix e.m
+  unless node m do throw (IO.userError s!"{name} failed the node check")
+  let some p := (readyProblems F e.records e.wits [] [] m).head?
+    | throw (IO.userError s!"{name} first failed on an outgoing edge")
+  let some q := (foldProblems c ms).head?
+    | throw (IO.userError s!"{name} passed the fold")
+  unless p.point == point && p.text.startsWith reason && p.strand == q.strand &&
+      p.point == q.point && p.text == q.text do
+    throw (IO.userError s!"{name} closure {problemText p}, fold {problemText q}")
+  IO.println s!"{name} closure and fold first fail in strand {p.strand} at {problemText p}"
+
+#eval show IO Unit from do
+  checkClosureFailure "noLeave" noLeave throughChildWrite (sp "main" [1, 0, 2] 8)
+    "the root value@[1, 0, 2, 0]^ does not hold the content of its version"
+  checkClosureFailure "guardInverted" guardInverted firstMachines (sp "wait_until_set" [0, 0, 0])
+    "the fact [0].0 guard holds (a branch's condition) is not true"
+  checkClosureFailure "binderSwapped" binderSwapped firstMachines (sp "main" [1, 0, 0])
+    "the fact [1].2 inside (a loop header) is not true"
+  checkClosureFailure "noAtomic" noAtomic firstMachines (sp "main" [1, 0, 2, 0, 0]) "no state"
+  checkClosureFailure "notConsumed" notConsumed firstMachines (sp "main" [1, 0, 2])
+    "the root handle@[1, 0, 0] does not hold the content of its version"
+  checkClosureFailure "boundAtStart" boundAtStart firstMachines (sp "main" [1, 0, 1] 6)
+    "the root pending@[1, 0, 1] does not hold the content of its version"
 
 /-! ## Shapes -/
 

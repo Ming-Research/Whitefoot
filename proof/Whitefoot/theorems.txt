@@ -717,16 +717,16 @@ FirstCaseStatesAsPredicted L14 proved firstCaseStatesAsPredicted
 # #1175 FirstCaseDivisionFacts.lean: OP-17's judgment of the division variants'
 # occurrence of `/`, read from each variant's state at the division
 UnguardedDivisionRefused L14 proved unguardedDivisionRefused
-GuardedDivisionDerived L14 open
+GuardedDivisionDerived L14 proved guardedDivisionDerived
 
 # #1175 FirstCaseFacts.lean: the first case's facts with no free parameter, at every
 # ready strand of every execution and at every arrival
-FirstCaseFacts L14 open
-FirstCaseArrivalsCovered L14 open
+FirstCaseFacts L14 proved firstCaseFacts_hold
+FirstCaseArrivalsCovered L14 proved firstCaseArrivalsCovered
 
 # #1175 FirstCaseWhole.lean: what the model proves of the first case and its division
 # variants, conjoined
-FirstCaseWhole L14 open
+FirstCaseWhole L14 proved firstCaseWhole
 
 # #1231 SourceArguments.lean: each site's launch and each member's call row
 SourceSiteArguments L12 proved sourceSiteArguments

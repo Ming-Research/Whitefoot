@@ -1,4 +1,5 @@
-import Whitefoot.FirstCaseFacts
+import Whitefoot.FirstCaseProof.FactsClosure
+import Whitefoot.FirstCaseProof.DivisionClosure
 import Whitefoot.FirstCaseProof.Parses
 import Whitefoot.FirstCaseProof.Division
 import Whitefoot.FirstCaseSchedules
@@ -25,8 +26,9 @@ variants, each of a code whose source its bytes derive:
   with every life ended before it (`FirstCaseEnds`), and every fair execution
   the host never terminates makes the progress WAIT-2 promises
   (`FirstCaseProgress`);
-- the root context's steps keep the started context waiting at its guard
-  until its write makes the guard true (`FirstCaseWaitingChildKept`);
+- while the child waits at its guard, a step of the root context preserves
+  the child's record and frame bindings. A write to the shared state makes
+  the guard true (`FirstCaseWaitingChildKept`).
 - every ready strand and every arrival is covered by the state of its point
   (`FirstCaseFacts`, `FirstCaseArrivalsCovered`), and the states hold what
   the independent prediction says (`FirstCaseStatesAsPredicted`);
@@ -74,6 +76,9 @@ theorem firstCaseWhole_of (hf : FirstCaseFacts) (hg : GuardedDivisionDerived) : 
     firstCaseStatesAsPredicted, guardedDivisionParses, unguardedDivisionParses,
     unguardedDivisionStuck, guardedDivisionWaitsAtZero, guardedDivisionSafe, hg,
     unguardedDivisionRefused⟩
+
+theorem firstCaseWhole : FirstCaseWhole :=
+  firstCaseWhole_of firstCaseFacts_hold guardedDivisionDerived
 
 /-- `FirstCaseProgress` speaks of at least one execution. -/
 example : ∃ (ms : Nat → Machine SourcePt) (sched : Nat → StepSource),

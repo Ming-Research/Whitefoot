@@ -932,6 +932,32 @@ changes on main as well. These readings identify no single change here
 that would bring the stage inside its row.
 
 Commit `7acd5ccf2` removed the temporary readings and the synchronous
-elaboration setting, retaining both lemmas. The original criteria remain
-unmet. The four public statements remain open pending the owner's decision.
-The budgets are unchanged. The formal merge build has yet to run.
+elaboration setting, retaining both lemmas. Commit `748888090` recorded
+these results before the four public statements were proved.
+
+### Decision after measurement 6
+
+The architect chose option 1 of `facts_limits` for the owner. The two
+misses above remain recorded. Composition requires a passing fast proof
+check and at most 4 GiB per closure process. The formal merge build must
+fit its own CPU budget and actual memory limit. An overrun there goes
+back to the owner. The budget table is unchanged. The fast runs cannot
+establish the formal result.
+
+### From the two closures to the whole statement
+
+Each kernel lemma supplies a set of keys through `closedFacts_of_closes`.
+`factsClosure_covers` uses #1338's `fixUp_of_sameKeyB`, `fixUp_withTrace`
+and the corresponding code's `CodeFixed` proof. For the first case
+`firstCaseFacts_hold` supplies coverage and `firstCaseArrivalsCovered`
+specializes it to arrivals. For the guarded division `closedFacts_noCopies`
+uses the same keys. Together with coverage it supplies both premises of
+`guardedDivisionDerived_of_covered`. The two results discharge the
+remaining premises of `firstCaseWhole_of`.
+
+The six altered rules use the same normalization, comparison and fuel as
+the first case. Each must finish gathering keys and fail the check of a
+ready strand at the first failing key. The fixture matches its strand,
+point and full diagnostic with the first failure of `foldProblems`. It
+uses `throughChildWrite` for `noLeave` and the first schedule for the
+other five. An earlier failure of a node or outgoing edge fails the test.

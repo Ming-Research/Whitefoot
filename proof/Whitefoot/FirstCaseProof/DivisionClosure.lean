@@ -24,4 +24,14 @@ theorem guardedDivision_factsClosure :
       Machine.sameKeyB 128 = true := by
   decide +kernel
 
+/-- The same checked keys give both the facts of the division's state and
+the absence of copies that could redirect the read of its divisor. -/
+theorem guardedDivisionDerived : GuardedDivisionDerived := by
+  obtain ⟨keys, checked⟩ := closedFacts_of_closes guardedDivision_factsClosure
+  have cover := factsClosure_covers firstCaseStateSetting SourceCodeK guardedDivisionFactsSpec
+    guardedDivisionCode _ _ _ keys checked (fun _ h => (Bool.and_eq_true_iff.mp h).1) (fun _ => rfl)
+    (fun _ _ h => fixUp_of_sameKeyB _ _ h) (fixUp_withTrace _ _) guardedDivision_codeFixed
+  exact guardedDivisionDerived_of_covered cover (closedFacts_noCopies checked
+    (fun _ _ h => fixUp_of_sameKeyB _ _ h) (fixUp_withTrace _ _) guardedDivision_codeFixed)
+
 end Kernel

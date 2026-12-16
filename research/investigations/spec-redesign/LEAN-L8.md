@@ -1897,7 +1897,12 @@ machine, normalization must commute with replacing the trace, and it must
 leave reachable machines unchanged. Under those premises and the check
 that steps are independent of the environment, `FactsClosureCovered`
 proves `CoveredRuns` for every environment with every order open. Running
-out of fuel gathering keys gives no verdict. See
+out of fuel makes `factsCloses` false and supplies no proof of coverage.
+The first case and its guarded division variant instantiate the theorem
+with `Machine.fixUp` and `Machine.sameKeyB`. The first case obtains
+coverage of every arrival from `covered_arrivals`. The variant uses the
+same checked keys for coverage and for the absence of redirected reads
+at its division. See
 [the proof and the distinct key count](../places-and-progress/FIRST-CASE-PROOF.md#the-facts-closure-as-built).
 
 ## What the checks cover

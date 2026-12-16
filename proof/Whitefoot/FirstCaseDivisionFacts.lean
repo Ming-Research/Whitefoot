@@ -27,7 +27,8 @@ stopped because the row's Domain fails.
   reaches the started context ready at the division and stopped there by
   the Domain, so no derivation for which `DeriveSoundAt` holds derives the
   obligation, and OP-17 rejects the occurrence under every one.
-- `GuardedDivisionDerived` (open): OP-17 accepts the guarded variant's
+- `GuardedDivisionDerived` (proved in `FirstCaseProof/DivisionClosure.lean`):
+  OP-17 accepts the guarded variant's
   occurrence under the stand-in, and `DeriveSoundAt` holds of the stand-in
   there. `divisionSafe_of_covered`, for any code, gives that soundness from
   cover: the state at the division states that the value read of the
