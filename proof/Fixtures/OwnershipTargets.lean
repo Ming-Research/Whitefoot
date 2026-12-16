@@ -721,4 +721,96 @@ the ring's length realizes no node. -/
   ((findingsOfKind (targetFindings ringFormedPastLen) "TargetsShared").eraseDups)
   ["function 0 node 7: y", "function 0 node 8: y", "function 0 node 9: y", "function 0 node 10: y"]
 
+/-! ## Which places and stores the prefix comparison can use
+
+Check the local hypotheses with the actual entry state, valuation and trace.
+The written place and the store in the comparison are independent arguments
+of the statement. A hole may exempt an entire window from the fit test. -/
+
+private def prefixProbe (L : Lowered) (pt : Pt) (name : String) (p : RPlace T)
+    (G : ActId → TargetMap) (edit : Store → ActId → Option (Store × List Place)) :
+    Option (Bool × Bool × Bool) := do
+  let (m, f, _) ← stepAt L pt
+  let (st, _) ← rootFrame m
+  let (c, a, _) ← nodeAt? cells L.prog L.pr pt.1 pt.2
+  let val := ownAt L pt
+  let (s, holes) ← edit m.store f.act
+  let rt := stackRootTy L.prog (fun q => some q) st.frames s
+  guard (frameAgrees cells val s m.trace rt c.body f.act holes [] a)
+  guard (targetsShared cells val s f.act (G f.act) a)
+  guard (L.facts.all fun (fn, q) => fn != pt.1 || q.holds cells val s f.act)
+  guard ((holderOf c p).all fun r => (a.holders.find? (·.name == r)).any (·.invalid.isNone))
+  let sel ← resolvePlaceWith (formationStep cells val s) c.body s f.act [] p
+  let h ← a.holders.find? (·.name == name)
+  guard h.invalid.isNone
+  let held ← s.root? (.binding f.act name)
+  let ts ← held.targets
+  let ws := resolve a p
+  guard (!ws.isEmpty && !h.targets.isEmpty)
+  let passed := ws.all fun w => h.targets.all fun l => !mayProperPrefix cells c.proves w l
+  let ancestor := sel.places.any fun w => ts.any (machineRel.properPrefix w)
+  return (layoutTyped cells c.body p && stepsTyped cells c.body p, passed, ancestor)
+
+-- The array's slots field and the index each count as one logical level.
+-- The array layout admits the index and has no such field.
+#eval expectEq "heldIndex, node 2: typed, judged no proper prefix, actual proper prefix"
+  ([at_ "a" [.field Layout.slots], at_ "a" [.index "Array<u64>" 1], B "a"].map fun p =>
+    prefixProbe heldIndex (0, 2) "r" p (fun _ _ => none) (fun s _ => some (s, [])))
+  [some (false, true, true), some (true, true, false), some (true, false, true)]
+
+private def ringHole (change : Bool) : Option (Bool × Bool × Bool) :=
+  let ring := fun act => (Place.binding act "top").below [0]
+  prefixProbe ringWithin (0, 7) "y" (via "x" [.index "Ring<Outer>" 1])
+    (fun act t => if t == (5, "x") then some (.one (ring act)) else none)
+    (fun s act => do
+      let q := ring act
+      let now ← if change then s.put (q.below [Layout.cap]) (some (.owned (u 1))) else some s
+      return (now, [q]))
+
+-- Both indices are below len. With cap reduced to one the write reaches
+-- slot zero, a proper ancestor of y, even with the same map and trace.
+#eval expectEq "ringWithin, node 7: the same comparison with cap 2 and cap 1 in a hole"
+  ([false, true].map ringHole) [some (true, true, false), some (true, true, true)]
+
+/-! ## An intermediate descriptor
+
+The row starts and ends with two slots. In between, form y through x,
+write through x and read through y before replacing the ring. Compare
+the trace and the analysis just before that read, while y is still needed.
+The last replacement invalidates y in both runs. -/
+
+private def middleRing (cap : Nat) : Lowered :=
+  let mid := storage 2 cap 0 [some (outerOf 1), some (outerOf 2)]
+  let body := nd [
+    .assign (via "x") (.leaf (lit mid)),
+    .formRef "y" (via "x" [.index "Ring<Outer>" 0, .field 0]),
+    .assign (via "x" [.index "Ring<Outer>" 1]) (.leaf (lit (outerOf 9))),
+    .read (via "y"),
+    .assign (via "x") (.leaf (lit outerRing)), .scopeExit []] [9]
+  { ringWithin with prog := ringWithin.prog.map fun b =>
+      { b with nodes := b.nodes.set 6 body } }
+
+private def beforeRead (L : Lowered) : Option (Bool × Bool × Bool) := do
+  let (m, f, .ok _ es _) ← stepAt L (0, 6) | none
+  let (st, _) ← rootFrame m
+  let (c, a, node) ← nodeAt? cells L.prog L.pr 0 6
+  let pre := node.evs.take 3
+  let sa := pre.foldl (fun u e => (evStep c u e).1) a
+  let y ← sa.holders.find? (·.name == "y")
+  let n := (nodeAccesses c a pre).length
+  let xs := rowAccesses st.reach f.point (L.rowAt f.point f.act) m.store (RowEvent.accesses es).length
+  let x ← xs[n]?
+  let s := x.before
+  let sel ← (s.root? (.binding f.act "x")).bind Held.sel?
+  guard (y.targets.any isCover)
+  return (sel.lenShaped cells s "Ring<Outer>", y.invalid.isNone,
+    refValid (m.afterRow st.id s x.prior).trace (.binding f.act "y"))
+
+#eval expectEq "intermediate ring, ordinary and shortened capacity: program and row checks"
+  ([2, 1].map fun cap => runVerdict (middleRing cap))
+  [([], [], none, some 0), ([], [], none, some 0)]
+#eval expectEq "before reading through y: shape, analysis validity and trace validity"
+  ([2, 1].map fun cap => beforeRead (middleRing cap))
+  [some (true, true, true), some (false, true, false)]
+
 end OwnTargets
