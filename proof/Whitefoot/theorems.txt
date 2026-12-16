@@ -14,11 +14,11 @@
 StopsPartition L1 proved stopsPartition
 HappensBeforeStrict L1 proved happensBeforeStrict
 InputsDetermineContexts L1 open
-CreationFresh L1 open
-EndOfLifeOnce L1 open
+CreationFresh L1 proved creationFresh
+EndOfLifeOnce L1 proved endOfLifeOnce
 EndedTakesNoStep L1 proved endedTakesNoStep
 AllocationTotal L1 proved allocationTotal
-ReachableWellFormed L1 open
+ReachableWellFormed L1 proved reachableWellFormed
 SameRespectsSteps L1 open
 EventsStayWithTheirStrand L1 open
 StepsAppendToTheTrace L1 proved stepsAppendToTheTrace
