@@ -410,8 +410,8 @@ for each of its interface's header parameters, none a literal or a concrete
 type, and declares those binders and one function parameter per member,
 whose identities are hygienic (`DeclView.localDecls`); an interface's members have
 distinct names; and an interface's header holds no group introduction and no
-function parameter, condition 8, at the interface, the site the view gives a
-generic list's parameter. -/
+function parameter. Condition 8 reports the offending parameter, using the
+interface's site for a record without the parameter's span. -/
 def groupFaults (sc : NameScope) (d : DeclView) : List Staged :=
   let gens := d.header.generics.flatMap fun g =>
     let bound := match g.bound with
@@ -440,7 +440,8 @@ def groupFaults (sc : NameScope) (d : DeclView) : List Staged :=
   let header : List Staged :=
     if d.kind == .interface then
       d.header.generics.filterMap fun g =>
-        if g.kind == "interface" || g.kind == "fn" then some (Modules.Stage.semantic, condRej "FN-3" 8 d.site [d.name, g.name])
+        if g.kind == "interface" || g.kind == "fn" then
+          some (Modules.Stage.semantic, condRej "FN-3" 8 (g.site.getD d.site) [d.name, g.name])
         else none
     else []
   gens ++ members ++ header
