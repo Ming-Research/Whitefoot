@@ -41,8 +41,9 @@ inductive Into (σ : StateSetting) (P : Type) where
   | join (j : String) (fork : P) (inputs : List (P × List (Act σ)))
   /-- A loop's header, entered from a point with the edge's acts [STATE-5]. -/
   | header (entering : P) (acts : List (Act σ)) (h : HeaderInfo)
-  /-- A call's normal continuation, the call made at a point after the acts
-  that evaluate its arguments, with the acts that take its result [CALL-6]. -/
+  /-- Delivery [CALL-6]. An ordinary call evaluates arguments in `before`.
+  A bound start's predecessor is its join point, with empty `before` and
+  `info` naming the values captured by the starting edge. -/
   | continuation (call : P) (before : List (Act σ)) (info : CallInfo σ) (after : List (Act σ))
   /-- A local invariant's point [REL-6]. -/
   | invariant (pred : P) (acts : List (Act σ)) (inv : LocalInvariant) (site : String)
