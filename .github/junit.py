@@ -1029,6 +1029,81 @@ class Tests(unittest.TestCase):
         self.assertEqual(len(set(scripts)), 1)
         return scripts[0]
 
+    def test_gate_downloads_the_artifact_it_just_merged(self):
+        import contextlib
+        import hashlib
+        import io
+        from pathlib import Path
+        import time
+        from unittest.mock import patch
+        import zipfile
+
+        workflow = Path(WORKFLOWS, "gate.yml").read_text(encoding="utf-8")
+        [steps] = results_job_steps(workflow, "Gate on both platforms")
+        downloads = [step for step in steps if step[0].strip() == "- name: Download merged test results"]
+        self.assertEqual(len(downloads), 1, "Gate needs a download step that uses its own merge output")
+        [download] = downloads
+        self.assertIn("          ARTIFACT_ID: ${{ steps.merge-results.outputs.artifact-id }}", download)
+        self.assertIn("          ARTIFACT_DIGEST: ${{ steps.merge-results.outputs.artifact-digest }}", download)
+        script = step_run(download).splitlines()
+        self.assertEqual(script[0], "python3 -B - <<'PY_DOWNLOAD_RESULTS'")
+        self.assertEqual(script[-1], "PY_DOWNLOAD_RESULTS")
+        code = compile("\n".join(script[1:-1]), "gate.yml download step", "exec")
+
+        paths = {"static.xml": "<testsuites/>", "static/gate.seconds.csv": "seconds\n",
+                 "static/gate.budgets.csv": "budgets\n"}
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w") as zipped:
+            for name, contents in paths.items():
+                zipped.writestr(name, contents)
+        good_zip = archive.getvalue()
+        bad_zip = b"incomplete ZIP"
+        # Change the last stored member without updating its CRC or size.
+        bad_crc_zip = good_zip.replace(b"budgets\n", b"corrupt\n", 1)
+        filename = "résultat.xml"
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w") as zipped:
+            zipped.writestr(filename, "<testsuites/>")
+        # Preserve the ZIP headers and UTF-8 flag while corrupting the filename.
+        bad_name_zip = archive.getvalue().replace(filename.encode(), b"\xff" + filename.encode()[1:])
+        command = ["gh", "api", "repos/test/repo/actions/artifacts/42/zip"]
+        missing = subprocess.CalledProcessError(1, command, stderr=b"gh: HTTP 404")
+        timeout = subprocess.TimeoutExpired(command, 20)
+        cases = (
+            ("first read", [good_zip], good_zip, ""),
+            ("temporary absence", [missing, good_zip], good_zip, ""),
+            ("temporary timeout", [timeout, good_zip], good_zip, ""),
+            ("persistent absence", [missing] * 4, good_zip, "42.*404"),
+            ("wrong bytes", [bad_zip] * 4, good_zip, "42.*digest"),
+            ("invalid ZIP", [bad_zip], bad_zip, "42.*ZIP"),
+            ("invalid UTF-8 filename", [bad_name_zip], bad_name_zip, "42.*ZIP.*utf-8"),
+            ("CRC failure after successful members", [bad_crc_zip], bad_crc_zip, "42.*ZIP.*Bad CRC-32"),
+        )
+        for name, answers, expected_bytes, error in cases:
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as directory:
+                env = {"RUNNER_TEMP": directory, "GITHUB_REPOSITORY": "test/repo",
+                       "GITHUB_RUN_ID": "1", "GITHUB_RUN_ATTEMPT": "2", "ARTIFACT_ID": "42",
+                       "ARTIFACT_DIGEST": hashlib.sha256(expected_bytes).hexdigest()}
+                responses = [subprocess.CompletedProcess(command, 0, stdout=answer) if isinstance(answer, bytes)
+                             else answer for answer in answers]
+                with (patch.dict(os.environ, env), patch.object(subprocess, "run", side_effect=responses) as call,
+                      patch.object(time, "sleep") as wait, contextlib.redirect_stdout(io.StringIO())):
+                    if error:
+                        with self.assertRaisesRegex(SystemExit, error):
+                            exec(code, {})
+                    else:
+                        exec(code, {})
+                self.assertEqual(call.call_count, len(answers))
+                self.assertEqual(wait.call_count, len(answers) - 1)
+                for attempted in call.call_args_list:
+                    self.assertEqual(attempted.args[0], command)
+                    self.assertGreater(attempted.kwargs["timeout"], 0)
+                result = Path(directory, "junit")
+                if error:
+                    self.assertFalse(result.exists())
+                else:
+                    self.assertEqual({path: (result / path).read_text(encoding="utf-8") for path in paths}, paths)
+
     def test_stage_check_distinguishes_missing_pairs_from_a_scope_skip(self):
         script = self.stage_check(("io-hosts", "proof"))
         with tempfile.TemporaryDirectory() as directory:
