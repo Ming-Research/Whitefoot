@@ -703,18 +703,19 @@ private def callArgumentSites (d : DeclView) (i : Nat) (c : CallW) : List (TyW �
   let before := (L3.rawItems d).takeWhile fun (p, _, site) => p != pt || site != c.site
   let rawCount (w : TyW) := (w.filter fun | .fnArg .. => true | _ => false).length
   let prior := (before.map (fun (_, w, _) => rawCount w)).sum + (c.bare.map rawCount).sum
-  ((indexed c.targs).map fun (j, w) =>
-    let earlier := c.targs.take j
-    let raw := (d.rawArgSites.lookup (prior + (earlier.map rawCount).sum)).getD c.site
+  let (_, _, reversed) := c.targs.foldl (init := (1, prior, [])) fun (token, ordinal, sites) w =>
+    let raw := (d.rawArgSites.lookup ordinal).getD c.site
     let site := match root with
-      | some r => (d.sitesAt r (tokensOf earlier + 1) raw).argument
+      | some r => (d.sitesAt r token raw).argument
       | none => raw
-    (w, site))
+    (token + w.length, ordinal + rawCount w, (w, site) :: sites)
+  reversed.reverse
 
 /-- Each raw function argument a call writes against the callee's function
 parameter at its position, both lists expanded by FN-3. A call whose lists
 disagree in kind is FN-2's condition 1, judged by typing. -/
 def rawArgRefinement (sc : NameScope) (i : Nat) (c : CallW) : List Staged :=
+  if !c.targs.any (fun | .fnArg .. :: _ => true | _ => false) then [] else
   let read : StateM BindingMemo (Option (List (XArg × Site) × BindingMemo)) := do
     let depth := declCount sc.p + 1
     let items ← (callArgumentSites sc.d i c).mapM fun (w, site) => do

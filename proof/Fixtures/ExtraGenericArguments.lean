@@ -99,11 +99,13 @@ private def forwardingCycle : Program :=
   let first := .decl (bindingView "A" "I" [] [entry] (cat 50 65))
   constructed [iface, first, binding boundMember [], mainWith []]
 
-private def qualifiedFormal (args : List TyW) : Program :=
+private def qualifiedFormal (args : List TyW) (precedingFormal : Bool := false) : Program :=
   let work := .decl (ifaceView "Work" [{ name := "run", sig := unitSig, site := cat 20 30 }] (cat 10 19))
   let app : Generic := { name := "Work", kind := "interface", group := some (here "Work") }
-  let call := callStmt "recurse" [.fnArg ⟨.here, ["Work", "run"]⟩ args.length :: args.flatten] 800
-  constructed [work, .decl { unitDecl "recurse" [app] 780 [call] with rawArgSites := [(0, rawSite)] },
+  let generics := if precedingFormal then [fnParam "p", app] else [app]
+  let preceding : List TyW := if precedingFormal then [[.fnArg (here "p") 0]] else []
+  let call := callStmt "recurse" (preceding ++ [.fnArg ⟨.here, ["Work", "run"]⟩ args.length :: args.flatten]) 800
+  constructed [work, .decl { unitDecl "recurse" generics 780 [call] with rawArgSites := [(preceding.length, rawSite)] },
     mainWith []]
 
 private def qualifiedInterface : Program :=
@@ -142,6 +144,7 @@ private def examples : List (String × Program × Expected) :=
     .reject .semantic "FN-4" 1 entrySite ["m", "parameter 0"]),
    ("binding member cycle", forwardingCycle, .reject .semantic "FN-3" 7 (cat 50 65) ["B", "A"]),
    ("fn Work::run", qualifiedFormal [], .accept),
+   ("fn p, fn Work::run", qualifiedFormal [] true, .accept),
    ("fn Work::run::<u64>", qualifiedFormal [tyP "u64"], .reject .semantic "FN-3" 9 rawSite ["Work::run", "u64"]),
    ("fn helper::<T>", completeInstance "helper" [tyN "T"], .accept),
    ("fn helper", completeInstance "helper" [], .reject .semantic "FN-3" 6 rawSite ["helper", "0 of 1 arguments"]),
@@ -176,9 +179,11 @@ private def verify : IO Unit := do
     let edges := forwardedEdges p owner
     (calls == [forwardedTarget] && edges == [["u8"]], s!"{label}: calls {repr calls}, edges {repr edges}")
   let formal := typedCalls (qualifiedFormal []) "recurse" "recurse"
+  let second := typedCalls (qualifiedFormal [] true) "recurse" "recurse"
   let results := examples.map observe ++
     [forwarding false "caller" "raw forwarding", forwarding true "main" "binding forwarding",
-     (formal == [.func (here "recurse") [] [.formal 0]], s!"qualified formal: {repr formal}")]
+     (formal == [.func (here "recurse") [] [.formal 0]], s!"qualified formal: {repr formal}"),
+     (second == [.func (here "recurse") [] [.formal 0, .formal 1]], s!"second qualified formal: {repr second}")]
   unless results.all Prod.fst do
     throw (IO.userError (String.intercalate "\n" (results.map Prod.snd)))
 

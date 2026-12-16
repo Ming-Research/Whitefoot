@@ -716,8 +716,8 @@ def readBinding (r : DeclRef) (read : Unit → StateM BindingMemo (Option (List 
   modify fun memo => (r, result) :: memo
   return result
 
-/-- Mark only the roots of the binding's own entries, preserving the
-origins of entries supplied by other bindings inside them. -/
+/-- Mark the roots selected by this binding. Forwarded members and
+arguments supplied by other bindings keep their original origins. -/
 def markEntries (r : DeclRef) (entries : List XArg) : List XArg :=
   (Modules.indexed entries).map fun
     | (j, .entry f args none) => .entry f args (some (r, j))
@@ -842,20 +842,6 @@ def Modules.ConstW.spelling (c : ConstW) : String :=
   match c.op with
   | none => term c.left
   | some (o, mode, r) => s!"{term c.left} {o}{mode} {term r}"
-
-/-- Render the original argument before expansion. In the reverse walk
-the stack holds the already rendered children in source order. -/
-def argumentSpelling (w : TyW) : String :=
-  let applyArgs (name sep : String) (k : Nat) (xs : List String) :=
-    if k == 0 then name :: xs
-    else (name ++ sep ++ "<" ++ ", ".intercalate (xs.take k) ++ ">") :: xs.drop k
-  let parts := w.foldr (fun tok (xs : List String) => match tok with
-    | .prim t => t :: xs
-    | .const c => c.spelling :: xs
-    | .name q k => applyArgs q.text "" k xs
-    | .fnArg q k => applyArgs ("fn " ++ q.text) "::" k xs
-    | .run => ("[" ++ xs.headD "" ++ "]") :: xs.drop 1) []
-  " ".intercalate parts
 
 /-- The type and const arguments of an expanded list, in order. -/
 def XArg.types (as : List XArg) : List Ty := as.filterMap fun | .ty t => some t | _ => none

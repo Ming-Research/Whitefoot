@@ -98,22 +98,23 @@ def RawFunction (sc : NameScope) (pt : Point) (s : Site) (q : Modules.Path)
   ∃ k rest tail, (pt, s, q, k, rest) ∈ rawTokens sc.d ∧
     takeItems (rest.length + 1) k rest = some (items, tail)
 
-/-- FN-3 condition 6 concerns the raw argument itself. Keep its spelling
-at the written site even when it is nested in another application. -/
+/-- FN-3 condition 6 concerns a generic actual's complete list. Condition 9
+reads the written items of a callable with no further parameters, before
+group expansion. Both name the raw argument's own site. -/
 def RawChecks (sc : NameScope) (errors : List Staged) : Prop :=
   ∀ pt s q items, RawFunction sc pt s q items →
-    let form := q.single?.bind fun nm => (fnBinders sc).findIdx? (· == nm)
     let use := fnArgUse q pt s
     let partialArg := ∃ payload, (Modules.Stage.semantic, condRej "FN-3" 6 s (q.text :: payload)) ∈ errors
-    match lookup sc use with
-    | .error _ =>
+    match fnArgTarget sc q pt s with
+    | .error miss =>
       if q.single?.isSome && sc.l3.opNames.contains ((q.comps.getLast?).getD "") then partialArg
-      else ∀ bad ∈ lookupFault sc use, bad ∈ errors
-    | .ok _ =>
-      (form.isSome = true ∧ items ≠ [] ∨
-        form = none ∧ ∃ r xs ks, fnTarget sc q pt s = some r ∧
-          Expands sc pt s items xs ∧ functionHeader sc r = some ks ∧ xs.map Argument.kind ≠ ks) →
-      partialArg
+      else ∀ r ∈ (missRejection use miss).toList, (Modules.Stage.resolution, r) ∈ errors
+    | .ok target =>
+      (target.takesArguments sc = false → items ≠ [] →
+        (Modules.Stage.semantic, condRej "FN-3" 9 s (q.text :: items.map argumentSpelling)) ∈ errors) ∧
+      (target.takesArguments sc = true →
+        (∃ r xs ks, target.ordinaryRef = some r ∧ Expands sc pt s items xs ∧
+          functionHeader sc r = some ks ∧ xs.map Argument.kind ≠ ks) → partialArg)
 
 /-- A binding applies the interface directly. Its arguments can expand
 to several positions before the first member. An empty member table
@@ -142,21 +143,38 @@ def BindingUses (sc : NameScope) (errors : List Staged) : Prop :=
 FN-3 table and FN-4 refinement checks stay at the declaration, even if
 no client ever expands the binding. -/
 def BindingEntries (sc : NameScope) (errors : List Staged) : Prop :=
-  (∀ e ∈ sc.d.entries, ∀ bad ∈ lookupFault sc (fnArgUse e.fn none e.site), bad ∈ errors) ∧
-  (∀ e ∈ sc.d.entries, ∀ r xs ks,
-    Expands sc none e.site [entryItem e] [.function r xs] →
-    functionHeader sc r = some ks → xs.map Argument.kind ≠ ks → Cites errors e.site "FN-2" 1) ∧
+  (∀ e ∈ sc.d.entries,
+    match fnArgTarget sc e.fn none e.site with
+    | .error miss =>
+      ∀ r ∈ (missRejection (fnArgUse e.fn none e.site) miss).toList, (Modules.Stage.resolution, r) ∈ errors
+    | .ok target =>
+      (target.takesArguments sc = false → e.targs ≠ [] →
+        (Modules.Stage.semantic, condRej "FN-3" 9 e.site (e.fn.text :: e.targs.map argumentSpelling)) ∈ errors) ∧
+      (target.takesArguments sc = true →
+        ∀ r xs ks, target.ordinaryRef = some r →
+          Expands sc none e.site [entryItem e] [.function r xs] →
+          functionHeader sc r = some ks → xs.map Argument.kind ≠ ks → Cites errors e.site "FN-2" 1)) ∧
   ∀ bad ∈ entryFaults sc sc.d, bad ∈ errors ∧ ∃ e ∈ sc.d.entries, bad.2.site = e.site
 
 def DirectChecks (sc : NameScope) (errors : List Staged) : Prop :=
-  ∀ s r xs ks, Call sc s (.function r xs) → directHeader sc r = some ks →
-    xs.map Argument.kind ≠ ks →
-      match r with
-      | .prel n =>
-        if sc.l3.exchange n then
-          ∃ bad, (Modules.Stage.semantic, bad) ∈ errors ∧ bad.rule = "OP-10" ∧ bad.site = s
-        else Cites errors s "FN-2" 1
-      | _ => Cites errors s "FN-2" 1
+  let cx := TCtx.of sc (Inventory.ofProgram sc.pr sc.l3 sc.p)
+  ∀ i c, (i, c) ∈ sc.d.writtenCalls →
+    let callee := (Id.run ((resolveCallee cx (some i) c).run {})).1
+    let generics := match callee with
+      | some (.source _ _ d) => some d.header.generics
+      | some (.prelude n) => (sc.l3.prelSig n).map (·.generics)
+      | _ => none
+    (generics = some [] → c.targs ≠ [] →
+      (Modules.Stage.semantic, condRej "FN-2" 4 (calleeArgumentSite sc.d (some i) c)
+        (c.callee.text :: c.targs.map argumentSpelling)) ∈ errors) ∧
+    ∀ r xs ks, TargetOf sc i c (.function r xs) → directHeader sc r = some ks →
+      xs.map Argument.kind ≠ ks → generics ≠ some [] →
+        match r with
+        | .prel n =>
+          if sc.l3.exchange n then
+            ∃ bad, (Modules.Stage.semantic, bad) ∈ errors ∧ bad.rule = "OP-10" ∧ bad.site = c.site
+          else Cites errors c.site "FN-2" 1
+        | _ => Cites errors c.site "FN-2" 1
 
 /-- Each cvalue constructor has a resolved nominal and a complete
 ordered instantiation. A shape error belongs to the constructor even

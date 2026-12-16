@@ -715,6 +715,20 @@ def formalSig (cx : TCtx) (g : Generic) : CallSig :=
       row := s.row }
   | none => { params := [], results := [] }
 
+/-- Render the original argument before expansion. In the reverse walk
+the stack holds the already rendered children in source order. -/
+def argumentSpelling (w : TyW) : String :=
+  let applyArgs (name sep : String) (k : Nat) (xs : List String) :=
+    if k == 0 then name :: xs
+    else (name ++ sep ++ "<" ++ ", ".intercalate (xs.take k) ++ ">") :: xs.drop k
+  let parts := w.foldr (fun tok (xs : List String) => match tok with
+    | .prim t => t :: xs
+    | .const c => c.spelling :: xs
+    | .name q k => applyArgs q.text "" k xs
+    | .fnArg q k => applyArgs ("fn " ++ q.text) "::" k xs
+    | .run => ("[" ++ xs.headD "" ++ "]") :: xs.drop 1) []
+  " ".intercalate parts
+
 /-- The application head has its own span when the record supplies it. -/
 def calleeArgumentSite (d : DeclView) (pt : Point) (c : CallW) : Site :=
   let root := appRoot pt c.site (WTok.fnArg c.callee) c.targs
