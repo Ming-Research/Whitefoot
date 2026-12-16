@@ -416,6 +416,7 @@ import Whitefoot.TypeProof.Subst
 import Whitefoot.TypeProof.PartTypes
 import Whitefoot.TypeProof.InstanceFiniteness
 import Whitefoot.TypeProof.PartsWalk
+import Whitefoot.TypeProof.EntryConsts
 import Whitefoot.TypeProof.FunctionChecks
 
 /-!

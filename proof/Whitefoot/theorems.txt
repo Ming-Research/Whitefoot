@@ -189,6 +189,8 @@ SummaryFixedPoint L3 open
 InterfaceConstantsTyped L3 open
 ConstReadback L3 proved constReadback
 ConstArgumentSources L3 proved constArgumentSources
+# #1379 supplies the declaration facts for #1342 from accepted modules.
+ConstApplicationSources L3 open
 InventorySources L3 open
 TypedViewSources L3 open
 WrittenEdges L3 open
@@ -247,6 +249,11 @@ RootWalksDecide L3 open
 # Part 14.4 (#1265), TypeProof/InstanceChecks.lean. entryChecksExact_of_parts
 # joins parts 2 to 9 with ViewSources. successfulEntryConsts uses the
 # local literal propagation steps at a successful entry.
+# Part 2 (#1342), TypeProof/EntryConsts.lean proves entryConstChecksAt
+# for one program's declaration facts and written evaluation, including
+# pending signatures. Part 9 (#1341) applies entryConstChecks_of with
+# ConstApplicationSources (#1379), ModuleVerdictSources,
+# InventoryConditionsGiveOnce and written evaluation.
 EntryConstChecks L3 open
 # Part 14.4.3 (#1343), TypeProof/FunctionChecks.lean proves
 # entryFunctionChecks_of from ModuleVerdictSources.
