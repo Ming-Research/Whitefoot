@@ -16,9 +16,9 @@ private def boxed := Ty.prelude "Box" [arrayU8]
 private def mainInst : Inst := ⟨.decl bundleModule "main", [], []⟩
 private def checkAt := chapter6InstanceCheck fixtureParams l3Fixture
 
-private def refused (s : Site) (place : ValuePlace) : Rejection :=
+private def refused (s : Site) (place : ValuePlace) (where_ : String := "targ") : Rejection :=
   { rule := "TYPE-9", site := s,
-    payload := ["targ", reprStr (Kernel.Payload.placement arrayU8 place [.cellContent])],
+    payload := [where_, reprStr (Kernel.Payload.placement arrayU8 place [.cellContent])],
     repair := some (reprStr Kernel.Repair.given) }
 
 -- TYPE-9 applies to a payload even when the constructed variant is empty,
@@ -74,6 +74,69 @@ private def specialized : Inst := ⟨.decl bundleModule "f", [arrayU8.toTyRef 0]
 #guard checkAt ((genericSlots false).typed fixtureParams l3Fixture) specialized == []
 #guard runProbe (genericSlots false) == .accept
 #guard runProbe (resultPlace false) == .accept
+
+-- The destination of a move into box_new is its value parameter.
+-- Its result would have a perfectly legal cell content.
+private def rebox (generic : Bool) : Program :=
+  let t := if generic then tyN "T" else arrayW
+  let c := callW (here "box_new") (cat 102 118)
+    [("value", mv "b" (cat 110 117) [.field "inner"])] [t]
+  constructed [unitGeneric "f" (if generic then [{ name := "T" }] else []) 100
+    [stmt (.call c) (cat 102 119)] [{ name := "b", ty := tyN "Box" [t] }], mainWith []]
+
+private def checkF (p : Program) (args : List TyRef := []) :=
+  checkAt (p.typed fixtureParams l3Fixture) ⟨.decl bundleModule "f", args, []⟩
+
+private def consumed := refused (cat 110 117) .valueParam "place"
+#guard moduleErrors (rebox false) == [(.semantic, consumed)]
+#guard checkF (rebox false) == [consumed]
+#guard moduleErrors (rebox true) == []
+#guard checkF (rebox true) [arrayU8.toTyRef 0] == [consumed]
+#guard checkF (rebox true) [Ty.u8.toTyRef 0] == []
+
+-- The first argument contains Array in a cell. Only the second argument
+-- supplies the refused Err payload, even while constructing Ok.
+private def resultPayload : Program :=
+  let c := { callW (here "Ok") (cat 102 150) [("value", mv "b" (cat 147 148))] with
+             bare := [boxedW, arrayW] }
+  let m := stmt (.matchS (.call c)
+    [{ head := .variant "Ok" [] true, inner := 0, site := cat 151 154 },
+     { head := .variant "Err" [] true, inner := 1, site := cat 155 159 }]) (cat 101 160)
+  constructed [.decl { fnView "f" { params := [{ name := "b", ty := boxedW }],
+            results := [unitResult], row := [.lit "pure"] }
+            [m, returnUnit (cat 161 173)] (cat 80 100) with
+    argumentSites := [((2, 1), { argument := cat 105 119 }), ((2, 4), { argument := cat 121 130 })] },
+    mainWith []]
+
+private def errField := refused (cat 121 130) .payloadField
+#guard moduleErrors resultPayload == [(.semantic, errField)]
+#guard checkF resultPayload == [errField]
+
+-- Direct and function-argument exchanges share the declaration's
+-- first placement refusal with all other applications.
+private def exchanges (earlier raw : Bool) : Program :=
+  let refs : List Param := ["first", "second"].map fun x => { name := x, kind := "&", ty := arrayW }
+  let args := [("first", rd "first" (cat 130 135)), ("second", rd "second" (cat 136 142))]
+  let swap := if raw then callW (here "apply") (cat 120 143) args [.fnArg (here "swap") 1 :: arrayW]
+              else callW (here "swap") (cat 120 143) args
+  let s := stmt (.call swap) (cat 120 144)
+  let invalid := callStmt "slots_new" [arrayW, cTerm (.num 4)] (if earlier then 103 else 150)
+  let sig : FnSigW := { params := refs, results := [unitResult], row := [.lit "pure"] }
+  constructed [unitGeneric "apply" [{ name := "exchange", kind := "fn", fnSig := some sig }] 40 [] refs,
+    .decl (fnView "f" { params := refs, results := [unitResult], row := [.lit "pure"] }
+      ((if earlier then [invalid, s] else [s, invalid]) ++ [returnUnit (cat 160 172)]) (cat 80 100)),
+    mainWith []]
+
+private def firstExchangeFault (earlier raw : Bool) : Bool :=
+  let expected := if earlier then refused (cat 103 108) .element
+                  else refused (cat 120 143) .exchangeOperand (if raw then "targ" else "call")
+  let p := exchanges earlier raw
+  moduleErrors p == [(.semantic, expected)] && checkF p == [expected]
+
+#guard firstExchangeFault true false
+#guard firstExchangeFault false false
+#guard firstExchangeFault true true
+#guard firstExchangeFault false true
 
 /-! MOD-8 still requires a definition. Inspect the reached instance
 independently, including the caller and call site on the reported error. -/
@@ -170,6 +233,26 @@ private def slotsGiving (t : TyW) : L3Params :=
 #guard inputs l3Fixture (slotsProgram (tyN "Hidden"))
 #guard retained (slotsProgram (tyN "Hidden")) (Ty.prelude "Slots" [hiddenTy] [.lit 4])
 #guard runProbe (slotsProgram (tyN "Hidden")) == .accept
+
+-- A malformed PRE-1 signature still gives Slots<u8, 4>. No integer
+-- range could justify the written 4 at a receiver of type unit.
+private def badReceiver : L3Params :=
+  { l3Fixture with prelSig := fun n => (l3Fixture.prelSig n).map fun sig =>
+    if n == "slots_new" then
+      { sig with generics := sig.generics.map fun g =>
+        if g.kind == "const" then { g with ty := tyP "unit" } else g }
+    else sig }
+
+#guard
+  let p := slotsProgram (tyP "u8")
+  let typed := p.typed fixtureParams badReceiver
+  moduleStaged fixtureParams badReceiver typed bundleModule == [] &&
+    (typesOf typed mainInst).contains ((Ty.prelude "Slots" [Ty.u8] [.lit 4]).toTyRef 0) &&
+    (moduleDecls p bundleModule).any fun (f, d) =>
+      let sc := NameScope.of fixtureParams badReceiver p bundleModule f d
+      (d.constSlots sc).any fun a => a.receiver == some Ty.unit && a.value.spelling == "4"
+
+#guard !(inputs badReceiver (slotsProgram (tyP "u8")))
 
 example : resultTemplate (Inventory.of []) 1 1 (Ty.prelude "Slots" [.param 0] [.param 0]) = true := by decide
 example : resultTemplate (Inventory.of []) 0 1 (Ty.prelude "Slots" [.param 0] [.param 0]) = false := by decide
