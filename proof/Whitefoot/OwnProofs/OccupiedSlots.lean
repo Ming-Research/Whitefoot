@@ -163,8 +163,7 @@ private theorem storage_fit (law : LawfulCells tc) (hf : FitsIfPresent tc st t q
         simp [Owned.at?, Parts.get?, Layout.len, Layout.head, Layout.cap] at hd
         rw [hd.1, hd.2.1, hd.2.2] at hw
         have bound := law.slot_lt t (by simp [he]) head cap i (Nat.lt_of_lt_of_le hi hw.1.1.2)
-        simp only [pathsUnder, List.filterMap_nil, show ([] : List Path).contains [] = false from rfl,
-          Bool.false_or] at hw
+        simp only [Bool.false_or] at hw
         obtain ⟨v, hget⟩ := slot_present bound hi hw.2
         refine ⟨v, n, ?_, slot_fit hs hget⟩
         have hslt := ov_get_below hv Layout.slots

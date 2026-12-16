@@ -427,7 +427,7 @@ theorem control {nodeOf : P → Option (Nat × Nat)} {env : Env} {st : Strand P}
       | (cases h; done)
       | (cases h; exact hs)
       | (cases h; simp only [Machine.setStrand, Machine.emit_store]; exact hs)
-      | (cases h; simp only [Machine.setStrand, Machine.emit_store]; exact hs.drop _)
+      | (cases h; simp only [Machine.setStrand]; exact hs.drop _)
       | (rename_i hw; cases h; apply RootsExist.writes _ hw
          simp only [Machine.emit_store]; exact hs.drop _)
   case scopeExit =>
