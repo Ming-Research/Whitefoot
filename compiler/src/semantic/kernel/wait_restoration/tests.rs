@@ -18,6 +18,16 @@ fn forms(source: &str, names: &[&str]) -> Vec<KeptForm> {
     recording.finish().1
 }
 
+fn select_guards(form: &KeptForm, protocol: &mut Protocol, condition: usize) {
+    for block in &form.form.blocks {
+        for (instruction, origin) in block.instructions.iter().zip(&block.origins) {
+            if matches!(instruction, IrInstruction::Analysis(IrAnalysisInstruction::Await { .. })) {
+                protocol.guards.insert((form.function.id, origin.node), condition);
+            }
+        }
+    }
+}
+
 #[test]
 fn restoration_uses_the_held_value_and_distinguishes_preserving_from_establishing() {
     let condition = Condition {
@@ -100,16 +110,15 @@ fn integer_condition(op: Written, value: i128) -> Condition {
 fn a_guard_must_match_a_condition_declared_for_its_state() {
     let forms = forms(FIRST, &["wait_until_set"]);
     let [form] = forms.as_slice() else { panic!("one waiting function") };
-    for conditions in [
-        vec![integer_condition(Written::NotEqual, 1)],
-        vec![integer_condition(Written::NotEqual, 1), integer_condition(Written::NotEqual, 0)],
-    ] {
-        let matches = conditions.len() == 2;
-        let findings = judge(form, &Protocol { conditions, ..Protocol::default() })
-            .expect("the guard is checked against the declared conditions");
+    let mut other = integer_condition(Written::NotEqual, 1);
+    other.name = "other".to_owned();
+    let mut protocol = Protocol { conditions: vec![other, integer_condition(Written::NotEqual, 0)], ..Protocol::default() };
+    for (selected, rejects) in [(0, true), (1, false)] {
+        select_guards(form, &mut protocol, selected);
+        let findings = judge(form, &protocol).expect("the guard is checked against its selected condition");
         assert_eq!(findings.iter().any(|finding| {
-            finding.disposition == Disposition::Rejected && finding.reason == "guard does not match a declared condition"
-        }), !matches, "{findings:?}");
+            finding.disposition == Disposition::Rejected && finding.reason == "guard does not match its selected condition"
+        }), rejects, "{findings:?}");
     }
 }
 
@@ -119,13 +128,13 @@ fn a_helper_guard_is_refused_and_an_unannotated_guard_is_undetermined() {
     let forms = forms(helper, &[]);
     let assessment = super::assess(&forms, forms.iter().map(|form| wait_summary(&form.function, &form.form)));
     assert!(assessment.rejected.iter().any(|finding| {
-        finding.contains("wait_restoration.wf:39") && finding.contains("guard cannot be expressed as a condition")
+        finding.contains("wait_restoration.wf:39") && finding.contains("guard contains a call")
     }), "{:?}", assessment.rejected);
     let unannotated = self::forms(FIRST, &["wait_until_set"]);
     let findings = judge(&unannotated[0], &Protocol::default()).expect("the direct guard can be read");
     assert_eq!(findings.len(), 1);
     assert_eq!(findings[0].disposition, Disposition::Undetermined);
-    assert_eq!(findings[0].reason, "guard has no test declaration for its state type");
+    assert_eq!(findings[0].reason, "guard has no selected test condition");
 }
 
 #[test]
@@ -233,14 +242,16 @@ fn the_relay_condition_applies_to_both_bare_objects_until_their_types_differ() {
         let [cell, total] = atomics.as_slice() else { panic!("one read of cell and one update of total") };
         assert_eq!(cell.ty == total.ty, shared_type);
         let predicate = guard_predicate(&mut state, cell).expect("the condition forms").expect("the guard reads cell");
-        let protocol = Protocol {
+        let mut protocol = Protocol {
             conditions: vec![Condition { name: "ready".to_owned(), state: cell.ty, predicate }],
             signatures: forms.iter().map(|form| (form.function.id, Signature {
                 enters: if form.function.name == "run" { vec![(0, 0)] } else { Vec::new() },
                 may_guard_or_join: true,
                 ..Signature::default()
             })).collect(),
+            ..Protocol::default()
         };
+        select_guards(consume, &mut protocol, 0);
         for form in &forms {
             let findings = judge(form, &protocol).expect("the relay protocol is checked");
             if shared_type && form.function.name == "main" {
@@ -371,6 +382,8 @@ fn unpaid_paths_survive_a_branch_and_a_counted_loops_later_exhaustion() {
     ] {
         let forms = forms(source, &["run"]);
         let [form] = forms.as_slice() else { panic!("one function forms") };
+        let mut protocol = protocol.clone();
+        select_guards(form, &mut protocol, 0);
         let findings = judge(form, &protocol).expect("the branch and loop are checked");
         if let Some(reason) = refusal {
             assert!(findings.iter().any(|finding| finding.reason == reason
@@ -470,16 +483,24 @@ fn a_start_requires_the_transferred_obligation_on_every_path() {
         .replace("  let other =", "  if repair {\n    atomic value = &cell {\n      set value^ = 1_u64;\n    }\n  }\n  let other =")
         .replace("return std::process::exit_status(code: 0_u8);", "return unit;")
         .replace("fn main(repair", "fn launch(repair");
-    let forms = forms(&source, &["launch", "open"]);
-    let child = forms.iter().find(|form| form.function.name == "open").expect("child form");
-    let parent = forms.iter().find(|form| form.function.name == "launch").expect("parent form");
-    let protocol = Protocol {
-        conditions: vec![integer_condition(Written::NotEqual, 0)],
-        signatures: [(child.function.id, Signature { enters: vec![(0, 0)], ..Signature::default() })].into(),
-        ..Protocol::default()
-    };
-    let findings = judge(parent, &protocol).expect("the transfer is checked");
-    assert!(findings.iter().any(|finding| finding.reason == "callee requires a restoration obligation for this handle"), "{findings:?}");
+    let both = source.replace("  let cell = shared_new::<u64>(value: 0_u64);", "  let cell = shared_new::<u64>(value: 1_u64);")
+        .replace("      set value^ = 1_u64;\n    }\n  }", "      set value^ = 0_u64;\n    }\n  } else {\n    atomic value = &cell {\n      set value^ = 0_u64;\n    }\n  }");
+    for (source, rejects) in [(source, true), (both, false)] {
+        let forms = forms(&source, &["launch", "open"]);
+        let child = forms.iter().find(|form| form.function.name == "open").expect("child form");
+        let parent = forms.iter().find(|form| form.function.name == "launch").expect("parent form");
+        let protocol = Protocol {
+            conditions: vec![integer_condition(Written::NotEqual, 0)],
+            signatures: [(child.function.id, Signature { enters: vec![(0, 0)], ..Signature::default() })].into(),
+            ..Protocol::default()
+        };
+        let findings = judge(parent, &protocol).expect("the transfer is checked");
+        if rejects {
+            assert!(findings.iter().any(|finding| finding.reason == "callee requires a restoration obligation for this handle"), "{findings:?}");
+        } else {
+            assert!(findings.is_empty(), "{findings:?}");
+        }
+    }
 }
 
 #[test]
@@ -487,6 +508,47 @@ fn call_effects_distinguish_the_obligated_field_from_its_sibling() {
     let source = r#"struct Frame {
   cell: Shared<u64>;
   scratch: u64;
+}
+
+#[test]
+fn the_census_checks_an_annotated_forwarder_without_local_shared_work() {
+    let source = r#"fn finish(cell: Shared<u64>) -> result: unit pure waits {
+  atomic value = &cell {
+    set value^ = 1_u64;
+  }
+  return unit;
+}
+
+fn forward(cell: Shared<u64>) -> result: unit pure waits {
+  finish(cell: move cell);
+  return unit;
+}
+
+fn waiter(cell: Shared<u64>) -> result: unit pure waits {
+  atomic value = &cell when value^ != 0_u64 {
+  }
+  return unit;
+}
+"#;
+    let broken = source.replace("  finish(cell: move cell);\n", "");
+    let guard_line = source.lines().position(|line| line.contains(" when ")).expect("guard line") as u64 + 1;
+    let annotations = ["finish", "forward"].map(|callable| super::RestorationAnnotation {
+        callable, parameter: "cell", guard_function: "waiter", guard_line,
+    });
+    for (source, rejects) in [(source, false), (broken.as_str(), true)] {
+        let recording = Recording::wait_restoration_census(&["finish", "forward"]);
+        let input = crate::SourceInput::new("wait_restoration.wf", source.as_bytes());
+        crate::check(&[input], crate::CompilerLimits::default()).expect("the fixture checks");
+        let (_, forms, summaries) = recording.finish_wait_restoration();
+        let result = super::assess_annotated(&forms, summaries, &annotations);
+        assert_eq!(result.signatures.len(), 2, "{:?}", result.undetermined);
+        if rejects {
+            assert!(result.rejected.iter().any(|finding| finding.contains("\tforward\t")
+                && finding.contains("activation exits while restoration is owed")), "{:?}", result.rejected);
+        } else {
+            assert!(result.rejected.is_empty() && result.undetermined.is_empty(), "{:?} {:?}", result.rejected, result.undetermined);
+        }
+    }
 }
 
 fn mark(frame: &Frame) -> result: unit writes(frame.scratch) {
@@ -507,10 +569,22 @@ fn action() -> result: unit pure waits {
   return unit;
 }
 "#;
-    let forms = forms(source, &["action"]);
-    let protocol = Protocol { conditions: vec![integer_condition(Written::NotEqual, 0)], ..Protocol::default() };
-    let findings = judge(&forms[0], &protocol).expect("the call is checked");
-    assert!(findings.is_empty(), "{findings:?}");
+    let ambiguous = source.replace("fn mark(frame: &Frame) -> result: unit writes(frame.scratch)",
+        "fn mark(frame: &Frame) -> result: unit writes(frame.cell)")
+        .replace("  set frame^.scratch = 1_u64;", "  let replacement = shared_new::<u64>(value: 1_u64);\n  set frame^.cell = move replacement;")
+        .replace("fn action()", "fn action(which: Bool)")
+        .replace("  mark(frame: &frame);", "  let spare = shared_new::<u64>(value: 1_u64);\n  let unrelated = Frame(cell: move spare, scratch: 0_u64);\n  let chosen = &frame;\n  if which {\n    set chosen = &unrelated;\n  }\n  mark(frame: chosen);");
+    for (source, overlaps) in [(source, false), (ambiguous.as_str(), true)] {
+        let forms = forms(source, &["action"]);
+        let protocol = Protocol { conditions: vec![integer_condition(Written::NotEqual, 0)], ..Protocol::default() };
+        let findings = judge(&forms[0], &protocol).expect("the call is checked");
+        if overlaps {
+            assert!(findings.iter().any(|finding| finding.reason == "call writes a handle while restoration is owed"
+                || finding.reason == "unresolved call write may reach a handle while restoration is owed"), "{findings:?}");
+        } else {
+            assert!(findings.is_empty(), "{findings:?}");
+        }
+    }
 }
 
 const WAIT_WITH_DEBT: &str = r#"fn other(cell: &Shared<u64>) -> result: unit reads(cell) waits {
@@ -555,6 +629,7 @@ fn a_host_wait_and_a_guarded_wait_have_different_obligation_boundaries() {
         let forms = forms(text, &["lease", "relay", "other"]);
         let function = |name| forms.iter().find(|form| form.function.name == name).expect("the fixture function forms");
         let mut protocol = Protocol { conditions: vec![integer_condition(Written::NotEqual, 0)], ..Protocol::default() };
+        for form in &forms { select_guards(form, &mut protocol, 0); }
         protocol.signatures.insert(function("other").function.id, Signature { may_guard_or_join: true, ..Signature::default() });
         protocol.signatures.insert(function("relay").function.id, Signature::default());
         let hidden_wait = judge(function("relay"), &protocol).expect("the relay summary is checked");

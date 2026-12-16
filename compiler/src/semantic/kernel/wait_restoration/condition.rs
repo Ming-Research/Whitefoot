@@ -41,6 +41,38 @@ pub(super) struct Atomic {
     pub(super) exits: Vec<WaitSite>,
 }
 
+#[derive(Debug)]
+pub(super) enum Guard {
+    Predicate(Predicate),
+    Forbidden(&'static str),
+    Unrepresented(&'static str),
+}
+
+/// Admission and representation are separate checks. A comparison or a
+/// Boolean expression may have an IR value the prototype cannot declare.
+pub(super) fn read_guard(state: &mut State<'_>, atomic: &Atomic) -> Result<Option<Guard>, StateFailure> {
+    let Some((point, guard)) = atomic.guard else { return Ok(None) };
+    if atomic.hold.block != point.block {
+        return Ok(Some(Guard::Unrepresented("guard spans analysis blocks")));
+    }
+    let body = &state.form().blocks[point.block.index()];
+    if body.instructions[atomic.hold.index + 1..point.index].iter().any(|instruction| {
+        matches!(instruction, IrInstruction::Analysis(IrAnalysisInstruction::Call { .. }))
+    }) {
+        return Ok(Some(Guard::Forbidden("guard contains a call, including a helper or one-word-cell read")));
+    }
+    if let Some(predicate) = guard_predicate(state, atomic)? {
+        return Ok(Some(Guard::Predicate(predicate)));
+    }
+    let value = state.class(guard)?;
+    let reason = match state.row(value) {
+        Some(IrOperation::Boolean { .. }) => "Boolean guard operation has no prototype predicate",
+        Some(IrOperation::Integer { .. }) => "guard comparison does not form a predicate of one held state and its waiter values",
+        _ => "guard does not resolve to a supported held-state read",
+    };
+    Ok(Some(Guard::Unrepresented(reason)))
+}
+
 pub(super) fn atomics(state: &mut State<'_>, sites: &[WaitSite]) -> Result<Vec<Atomic>, StateFailure> {
     let form = state.form();
     let mut result: Vec<Atomic> = Vec::new();
@@ -77,11 +109,6 @@ pub(super) fn atomics(state: &mut State<'_>, sites: &[WaitSite]) -> Result<Vec<A
 pub(super) fn guard_predicate(state: &mut State<'_>, atomic: &Atomic) -> Result<Option<Predicate>, StateFailure> {
     let Some((point, guard)) = atomic.guard else { return Ok(None) };
     let body = &state.form().blocks[point.block.index()];
-    if atomic.hold.block != point.block || body.instructions[atomic.hold.index + 1..point.index].iter().any(|instruction| {
-        matches!(instruction, IrInstruction::Analysis(IrAnalysisInstruction::Call { .. }))
-    }) {
-        return Ok(None);
-    }
     let value = state.class(guard)?;
     if let Some(path) = state_read(state, value, atomic.content) {
         return Ok(Some(Predicate::True(path)));

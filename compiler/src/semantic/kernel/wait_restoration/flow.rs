@@ -5,10 +5,11 @@ use crate::lowering::{WaitSite, WaitSiteKind, wait_sites};
 use crate::semantic::model::{CheckedType, FunctionId};
 use crate::semantic::CheckedPlaceRoot;
 
-use super::condition::{Atomic, Condition, Proof, atomics, guard_predicate, prove_block, prove_initial};
+use super::condition::{Atomic, Condition, Guard, Proof, atomics, prove_block, prove_initial, read_guard};
 use super::prepared_state;
 use super::super::derive::{self, Outcome};
 use super::super::relation::{Sum, Written, compare as relation};
+use super::super::state::accesses::Accessed;
 use super::super::state::compare::{Overlap, compare};
 use super::super::state::loops::Iterations;
 use super::super::state::recording::KeptForm;
@@ -19,6 +20,7 @@ use super::super::state::{EdgeId, Point, State, StateFailure};
 pub(super) struct Protocol {
     pub(super) conditions: Vec<Condition>,
     pub(super) signatures: HashMap<FunctionId, Signature>,
+    pub(super) guards: HashMap<(FunctionId, IrNodeId), usize>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -59,18 +61,36 @@ impl Handle {
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 struct Owed { handle: Handle, condition: usize, origin: IrNodeId }
 
+type DebtKey = (IrRootId, Path, usize);
+
+impl Owed {
+    fn key(&self) -> DebtKey { (self.handle.root, self.handle.path.clone(), self.condition) }
+}
+
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 struct Pending {
     owed: HashSet<Owed>,
+    always_owed: HashSet<DebtKey>,
     starts: HashSet<(IrRegionId, bool)>,
 }
 
 impl Pending {
+    fn incur(&mut self, owed: Owed) {
+        self.always_owed.insert(owed.key());
+        self.owed.insert(owed);
+    }
+
+    fn discharge(&mut self, handle: &Handle, condition: usize) {
+        self.always_owed.remove(&(handle.root, handle.path.clone(), condition));
+        self.owed.retain(|owed| owed.condition != condition || !owed.handle.same_place(handle));
+    }
+
     fn merge(&mut self, input: &Self) -> bool {
-        let before = (self.owed.len(), self.starts.len());
+        let before = (self.owed.len(), self.always_owed.len(), self.starts.len());
         self.owed.extend(input.owed.iter().cloned());
+        self.always_owed.retain(|key| input.always_owed.contains(key));
         self.starts.extend(input.starts.iter().copied());
-        before != (self.owed.len(), self.starts.len())
+        before != (self.owed.len(), self.always_owed.len(), self.starts.len())
     }
 }
 
@@ -79,8 +99,9 @@ struct BlockProofs { atomic: Atomic, handle: Option<Handle>, conditions: Vec<(us
 #[derive(Default)]
 struct GuardMatch {
     expressible: bool,
-    declared: bool,
     matched: bool,
+    forbidden: Option<&'static str>,
+    unrepresented: Option<&'static str>,
 }
 
 /// The initial and returning arrivals at a counted header differ even when
@@ -121,15 +142,20 @@ impl Flow<'_> {
         for atomic in atomics(&mut self.state, &self.sites)? {
             let node = self.form.form.analysis.regions[atomic.region.index()].node
                 .ok_or_else(|| StateFailure("atomic statement lacks a source node".to_owned()))?;
-            if let Some((point, _)) = atomic.guard {
+            if let Some((point, _)) = atomic.guard && let Some(read) = read_guard(&mut self.state, &atomic)? {
                 let guard = self.form.form.blocks[point.block.index()].origins[point.index].node;
                 let matches = guards.entry(guard).or_default();
-                if let Some(predicate) = guard_predicate(&mut self.state, &atomic)? {
-                    matches.expressible = true;
-                    for condition in self.protocol.conditions.iter().filter(|decl| decl.state == atomic.ty) {
-                        matches.declared = true;
-                        matches.matched |= condition.predicate.matches_guard(&predicate, &mut self.state, &atomic)?;
+                match read {
+                    Guard::Predicate(predicate) => {
+                        matches.expressible = true;
+                        if let Some(condition) = self.protocol.guards.get(&(self.form.function.id, guard))
+                            .and_then(|&index| self.protocol.conditions.get(index)).filter(|decl| decl.state == atomic.ty)
+                        {
+                            matches.matched |= condition.predicate.matches_guard(&predicate, &mut self.state, &atomic)?;
+                        }
                     }
+                    Guard::Forbidden(reason) => matches.forbidden = Some(reason),
+                    Guard::Unrepresented(reason) => matches.unrepresented = Some(reason),
                 }
             }
             let mut conditions = Vec::new();
@@ -146,12 +172,14 @@ impl Flow<'_> {
             self.atomics.push(BlockProofs { atomic, handle, conditions });
         }
         for (guard, matches) in guards {
-            if !matches.expressible {
-                self.issue(guard, Disposition::Rejected, "guard cannot be expressed as a condition");
-            } else if !matches.declared {
-                self.issue(guard, Disposition::Undetermined, "guard has no test declaration for its state type");
+            if let Some(reason) = matches.forbidden {
+                self.issue(guard, Disposition::Rejected, reason);
+            } else if !matches.expressible {
+                self.issue(guard, Disposition::Undetermined, matches.unrepresented.expect("a guard has a representation result"));
+            } else if !self.protocol.guards.contains_key(&(self.form.function.id, guard)) {
+                self.issue(guard, Disposition::Undetermined, "guard has no selected test condition");
             } else if !matches.matched {
-                self.issue(guard, Disposition::Rejected, "guard does not match a declared condition");
+                self.issue(guard, Disposition::Rejected, "guard does not match its selected condition");
             }
         }
         let form = &self.form.form;
@@ -204,7 +232,7 @@ impl Flow<'_> {
         if let Some(signature) = self.protocol.signatures.get(&function.id) {
             for &(parameter, condition) in &signature.enters {
                 let handle = self.parameter(parameter)?;
-                initial.owed.insert(Owed { handle, condition, origin: IrNodeId(0) });
+                initial.incur(Owed { handle, condition, origin: IrNodeId(0) });
             }
         }
         let mut pending = HashMap::from([(entry, initial)]);
@@ -232,8 +260,10 @@ impl Flow<'_> {
                 if derive::contradictory_with(&mut self.state, end, &edge_facts)? { continue }
                 let backedge = self.counted.get(&target).is_some_and(|counted| counted.backedges.contains(&edge));
                 let next = Arrival { block: target, backedge };
-                let mut needs_visit = !pending.contains_key(&next);
-                needs_visit |= pending.entry(next).or_default().merge(&current);
+                let needs_visit = match pending.entry(next) {
+                    std::collections::hash_map::Entry::Vacant(slot) => { slot.insert(current.clone()); true }
+                    std::collections::hash_map::Entry::Occupied(mut slot) => slot.get_mut().merge(&current),
+                };
                 if needs_visit { queue.push_back(next); }
             }
         }
@@ -248,9 +278,9 @@ impl Flow<'_> {
                     let Some(handle) = &block.handle else { continue };
                     for &(condition, proof) in &block.conditions {
                         if proof.establishes {
-                            pending.owed.retain(|owed| owed.condition != condition || !owed.handle.same_place(handle));
+                            pending.discharge(handle, condition);
                         } else if !proof.keeps {
-                            pending.owed.insert(Owed { handle: handle.clone(), condition, origin: site.node });
+                            pending.incur(Owed { handle: handle.clone(), condition, origin: site.node });
                         }
                     }
                 }
@@ -293,7 +323,7 @@ impl Flow<'_> {
                 if let Some(created) = self.created.get(value).cloned() {
                     if let Some(handle) = self.place(point, *place)? {
                         for (condition, origin) in created {
-                            pending.owed.insert(Owed { handle: handle.clone(), condition, origin });
+                            pending.incur(Owed { handle: handle.clone(), condition, origin });
                         }
                     } else { self.issue(node, Disposition::Undetermined, "initial debt has no stable handle place"); }
                 }
@@ -312,11 +342,19 @@ impl Flow<'_> {
         let start = self.sites.iter().find(|site| site.block == point.block && site.index == point.index
             && matches!(site.kind, WaitSiteKind::Start { .. })).copied();
         let signature = self.protocol.signatures.get(&call.callee);
-        if self.supplied(call, "cancel_fire") && self.protocol.conditions.iter().any(|condition| {
+        let mut returned = Vec::new();
+        if self.protocol.conditions.iter().any(|condition| {
             matches!(condition.state, CheckedType::Nominal(nominal) if self.form.nominals.get(nominal.0 as usize)
                 .is_some_and(|ty| ty.name == "CancelState"))
         }) {
-            self.issue(call.site, Disposition::Undetermined, "the cancellation declaration updates an object behind an opaque handle");
+            let reason = if self.supplied(call, "cancel_source") {
+                Some("the cancellation declaration creates an unfired state behind an opaque source handle")
+            } else if self.supplied(call, "cancel_state") {
+                Some("the cancellation view cannot be associated with its creating source or never-firing watch")
+            } else if self.supplied(call, "cancel_fire") {
+                Some("the cancellation declaration updates an object behind an opaque handle")
+            } else { None };
+            if let Some(reason) = reason { self.issue(call.site, Disposition::Undetermined, reason); }
         }
         if let Some(signature) = signature {
             for &(parameter, condition) in &signature.enters {
@@ -330,17 +368,17 @@ impl Flow<'_> {
                         || (alias.is_some() && alias == self.state.value_at(point, owed.handle.root, &owed.handle.path)?)
                     { transferred.push(owed.clone()); }
                 }
-                if transferred.is_empty() {
+                if !transferred.iter().any(|owed| pending.always_owed.contains(&owed.key())) {
                     self.issue(call.site, Disposition::Rejected, "callee requires a restoration obligation for this handle");
                 }
-                for owed in transferred { pending.owed.remove(&owed); }
+                for owed in transferred { pending.discharge(&owed.handle, owed.condition); }
             }
             if start.is_none() {
                 if signature.may_guard_or_join { self.barrier(call.site, "call may reach a guarded wait or join", &pending.owed); }
                 for &(parameter, condition) in &signature.exits {
                     let argument = call.arguments.get(parameter).ok_or_else(|| StateFailure("no returned obligation argument".to_owned()))?.value;
                     if let Some(handle) = self.actual(argument)? {
-                        pending.owed.insert(Owed { handle, condition, origin: call.site });
+                        returned.push(Owed { handle, condition, origin: call.site });
                     } else { self.issue(call.site, Disposition::Undetermined, "returned obligation has no stable handle"); }
                 }
             } else if !signature.exits.is_empty() {
@@ -362,15 +400,24 @@ impl Flow<'_> {
             {
                 self.change(Point::at(block, index)?, call.site, *place, pending, "call consumes a handle with a remaining restoration obligation")?;
             }
-            if argument.reference.as_ref().is_some_and(|reference| reference.written)
-                && let Some((root, path)) = self.state.reference_path(argument.value)?
-            {
-                let written = Handle { root, path, holder: None };
-                for owed in &pending.owed {
-                    if owed.handle.affected(&written) { self.debt(call.site, "call writes a handle while restoration is owed", owed); }
+        }
+        if !pending.owed.is_empty() {
+            for access in self.state.accesses(point)?.into_iter().filter(|access| access.kind.writes()) {
+                match access.place {
+                    Accessed::Path { root, path } => {
+                        let written = Handle { root, path, holder: None };
+                        for owed in &pending.owed {
+                            if owed.handle.affected(&written) { self.debt(call.site, "call writes a handle while restoration is owed", owed); }
+                        }
+                    }
+                    unresolved if pending.owed.iter().any(|owed| {
+                        unresolved.may_reach(owed.handle.root) || owed.handle.holder.is_some_and(|root| unresolved.may_reach(root))
+                    }) => self.issue(call.site, Disposition::Undetermined, "unresolved call write may reach a handle while restoration is owed"),
+                    _ => {}
                 }
             }
         }
+        for owed in returned { pending.incur(owed); }
         Ok(())
     }
 

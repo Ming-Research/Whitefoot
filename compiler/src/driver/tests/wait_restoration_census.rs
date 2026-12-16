@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use crate::driver::draft_rules::record_wait_restoration_entry;
 use crate::semantic::kernel::state::recording::Recording;
-use crate::semantic::kernel::wait_restoration::{Assessment, assess};
+use crate::semantic::kernel::wait_restoration::{Assessment, RestorationAnnotation, assess, assess_annotated};
 use crate::{CompilationFailure, CompilerLimits, ModuleEntry, RuleSet, SourceInput, check_module_entry_under,
     check_under, discover_module_sources, form_module_program_graph};
 
@@ -29,19 +29,38 @@ struct Report {
     active: Option<String>,
     draft: Option<String>,
     assessment: Assessment,
+    annotated: Option<Assessment>,
 }
 
-impl Report {
-    fn verdict(&self) -> Verdict {
-        if self.draft.is_some() {
+impl Verdict {
+    fn of(draft_stopped: bool, assessment: &Assessment) -> Self {
+        if draft_stopped {
             Verdict::Undetermined
-        } else if !self.assessment.rejected.is_empty() {
+        } else if !assessment.rejected.is_empty() {
             Verdict::Rejected
-        } else if !self.assessment.undetermined.is_empty() {
+        } else if !assessment.undetermined.is_empty() {
             Verdict::Undetermined
         } else {
             Verdict::Accepted
         }
+    }
+}
+
+fn signature_annotations(input: &Input) -> &'static [RestorationAnnotation] {
+    match (input.corpus, input.id.as_str()) {
+        ("programs", "lone_timer_writer.wf") => &[RestorationAnnotation {
+            callable: "timer_writer", parameter: "started", guard_function: "main", guard_line: 34,
+        }],
+        ("conformance", "share-pos-guard") => &[RestorationAnnotation {
+            callable: "produce", parameter: "cell", guard_function: "main", guard_line: 13,
+        }],
+        ("conformance", "share-pos-guard-admits-requirement") => &[RestorationAnnotation {
+            callable: "fill", parameter: "queue", guard_function: "main", guard_line: 14,
+        }],
+        ("conformance", "share-pos-guard-progress-bound-result" | "share-pos-guard-progress-through-relay" | "share-pos-guard-waits-for-starter") => &[RestorationAnnotation {
+            callable: "run", parameter: "cell", guard_function: "consume", guard_line: 3,
+        }],
+        _ => &[],
     }
 }
 
@@ -78,9 +97,11 @@ fn wait_restoration_census() {
     writeln!(report, "kind\tcorpus\tinput\tresult\tdetail").expect("the report writes");
     report.flush().expect("the report header is written");
     let mut totals = BTreeMap::new();
+    let mut annotated_totals = BTreeMap::new();
     for batch in inputs.chunks(32) {
         for record in crate::in_parallel(batch, run_input) {
-            let verdict = record.verdict();
+            let draft_stopped = record.draft.is_some();
+            let verdict = Verdict::of(draft_stopped, &record.assessment);
             *totals.entry(verdict).or_insert(0_usize) += 1;
             row(&mut report, "result", &record.input, &format!("{verdict:?}"), &format!("{} guarded statements recorded", record.assessment.guards));
             for (rules, outcome) in [("active", record.active), ("draft", record.draft)] {
@@ -89,12 +110,23 @@ fn wait_restoration_census() {
             for (kind, findings) in [("rejected", record.assessment.rejected), ("undetermined", record.assessment.undetermined), ("condition", record.assessment.annotations)] {
                 for finding in findings { row(&mut report, kind, &record.input, "", &finding); }
             }
+            if let Some(annotated) = record.annotated {
+                let verdict = Verdict::of(draft_stopped, &annotated);
+                *annotated_totals.entry(verdict).or_insert(0_usize) += 1;
+                row(&mut report, "annotated-result", &record.input, &format!("{verdict:?}"), "signature annotation trial");
+                for (kind, findings) in [("annotated-rejected", annotated.rejected), ("annotated-undetermined", annotated.undetermined), ("signature", annotated.signatures)] {
+                    for finding in findings { row(&mut report, kind, &record.input, "", &finding); }
+                }
+            }
         }
         report.flush().expect("the batch is written");
     }
     let counts = [Verdict::Accepted, Verdict::Rejected, Verdict::Undetermined].map(|status| totals.get(&status).copied().unwrap_or(0));
     assert_eq!(counts.iter().sum::<usize>(), inputs.len());
     println!("WAIT CENSUS {corpus} accepted={} rejected={} undetermined={}", counts[0], counts[1], counts[2]);
+    let annotated = [Verdict::Accepted, Verdict::Rejected, Verdict::Undetermined].map(|status| annotated_totals.get(&status).copied().unwrap_or(0));
+    assert_eq!(annotated.iter().sum::<usize>(), inputs.iter().filter(|input| !signature_annotations(input).is_empty()).count());
+    println!("WAIT CENSUS {corpus} annotated accepted={} rejected={} undetermined={}", annotated[0], annotated[1], annotated[2]);
 }
 
 fn conformance_inputs(conformance: &Path, inputs: &mut Vec<Input>) {
@@ -160,7 +192,7 @@ fn run_input(input: &Input) -> Report {
         if entries.is_empty() {
             return compare_inputs(input, has_guards, |rules, _| crate::check_module_program_under(&graph, &sources, limits, rules));
         }
-        let mut report = Report { input: input.clone(), active: None, draft: None, assessment: Assessment::default() };
+        let mut report = Report { input: input.clone(), active: None, draft: None, assessment: Assessment::default(), annotated: None };
         for entry in entries {
             let record = compare_inputs(input, has_guards, |rules, record| {
                 if record {
@@ -169,12 +201,20 @@ fn run_input(input: &Input) -> Report {
                     check_module_entry_under(&graph, &sources, ModuleEntry::Named(entry.name()), limits, rules)
                 }
             });
+            let draft_stopped = record.draft.is_some();
             report.active = report.active.or(record.active);
             report.draft = report.draft.or(record.draft);
             report.assessment.guards += record.assessment.guards;
             report.assessment.rejected.extend(record.assessment.rejected);
             report.assessment.undetermined.extend(record.assessment.undetermined);
             report.assessment.annotations.extend(record.assessment.annotations);
+            if let Some(annotated) = record.annotated {
+                let merged = report.annotated.get_or_insert_with(Assessment::default);
+                merged.rejected.extend(annotated.rejected);
+                merged.undetermined.extend(annotated.undetermined);
+                merged.signatures.extend(annotated.signatures);
+                if draft_stopped { merged.undetermined.insert("draft stopped for a selected entry".to_owned()); }
+            }
         }
         report
     } else {
@@ -187,11 +227,27 @@ fn run_input(input: &Input) -> Report {
 }
 
 fn unavailable(input: &Input, reason: String) -> Report {
-    Report { input: input.clone(), active: Some(reason.clone()), draft: Some(reason), assessment: Assessment::default() }
+    Report { input: input.clone(), active: Some(reason.clone()), draft: Some(reason), assessment: Assessment::default(),
+        annotated: (!signature_annotations(input).is_empty()).then(Assessment::default) }
 }
 
 fn could_have_guards(source: &[u8]) -> bool {
     source.windows(4).any(|word| word == b"when")
+}
+
+#[test]
+fn the_wait_census_checks_a_signature_on_the_original_timer_writer() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("repository root");
+    let input = Input {
+        corpus: "programs", id: "lone_timer_writer.wf".to_owned(),
+        path: root.join("tests/programs/lone_timer_writer.wf"), entry: None,
+    };
+    let report = run_input(&input);
+    assert_eq!(report.draft, None);
+    assert_eq!(Verdict::of(false, &report.assessment), Verdict::Rejected);
+    let annotated = report.annotated.expect("the catalog selects an annotated trial");
+    assert_eq!(annotated.signatures.len(), 1, "{:?}", annotated.undetermined);
+    assert_eq!(Verdict::of(false, &annotated), Verdict::Accepted, "{:?} {:?}", annotated.rejected, annotated.undetermined);
 }
 
 fn compare_inputs(input: &Input, could_have_guards: bool, check: impl Fn(RuleSet, bool) -> Result<(), CompilationFailure>) -> Report {
@@ -200,9 +256,12 @@ fn compare_inputs(input: &Input, could_have_guards: bool, check: impl Fn(RuleSet
     if input.corpus == "firn" { println!("WAIT CENSUS firn draft front end"); }
     let draft = check(RuleSet::Draft, false).err().map(|error| error.to_string());
     let mut assessment = Assessment::default();
+    let annotations = signature_annotations(input);
+    let mut annotated = (!annotations.is_empty()).then(Assessment::default);
     if could_have_guards {
         if input.corpus == "firn" { println!("WAIT CENSUS firn record analysis forms"); }
-        let recording = Recording::wait_restoration_census();
+        let callables = annotations.iter().map(|annotation| annotation.callable).collect::<Vec<_>>();
+        let recording = Recording::wait_restoration_census(&callables);
         let rules = if draft.is_some() && active.is_none() { RuleSet::Active } else { RuleSet::Draft };
         let recorded = check(rules, true);
         let (failures, forms, summaries) = recording.finish_wait_restoration();
@@ -210,6 +269,9 @@ fn compare_inputs(input: &Input, could_have_guards: bool, check: impl Fn(RuleSet
             println!("WAIT CENSUS firn judge {} of {} recorded functions", forms.len(), summaries.len());
         }
         let captured = !summaries.is_empty();
+        if !annotations.is_empty() {
+            annotated = Some(assess_annotated(&forms, summaries.iter().cloned(), annotations));
+        }
         assessment = assess(&forms, summaries);
         if let Err(error) = recorded { assessment.undetermined.insert(format!("recording stopped: {error}")); }
         for failure in failures {
@@ -221,6 +283,13 @@ fn compare_inputs(input: &Input, could_have_guards: bool, check: impl Fn(RuleSet
         if rules == RuleSet::Active {
             assessment.undetermined.insert("draft front end stopped; condition and rejection rows describe the active-source observation".to_owned());
         }
+        if let Some(annotated) = &mut annotated {
+            annotated.undetermined.extend(assessment.undetermined.iter().filter(|finding| {
+                finding.starts_with("recording stopped:") || finding.contains("analysis form")
+            }).cloned());
+        }
+    } else if let Some(annotated) = &mut annotated {
+        annotated.undetermined.insert("the annotated input has no guard candidate".to_owned());
     }
-    Report { input: input.clone(), active, draft, assessment }
+    Report { input: input.clone(), active, draft, assessment, annotated }
 }

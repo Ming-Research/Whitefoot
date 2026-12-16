@@ -4,7 +4,7 @@ use crate::ir::{IrAnalysisInstruction, IrInstruction, IrNodeId, IrType};
 use crate::lowering::wait_sites;
 use crate::semantic::model::CheckedType;
 
-use super::condition::{Condition, atomics, guard_predicate};
+use super::condition::{Condition, Guard, atomics, read_guard};
 use super::flow::{Disposition, Protocol, Signature, judge};
 use super::super::state::recording::{KeptForm, WaitSummary};
 
@@ -13,7 +13,18 @@ pub(crate) struct Assessment {
     pub(crate) rejected: BTreeSet<String>,
     pub(crate) undetermined: BTreeSet<String>,
     pub(crate) annotations: BTreeSet<String>,
+    pub(crate) signatures: BTreeSet<String>,
     pub(crate) guards: usize,
+}
+
+/// A test signature referring to a guard in the original source. The
+/// census resolves both names before it checks the caller or callee.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct RestorationAnnotation {
+    pub(crate) callable: &'static str,
+    pub(crate) parameter: &'static str,
+    pub(crate) guard_function: &'static str,
+    pub(crate) guard_line: u64,
 }
 
 /// Form a reproducible, type-wide trial declaration from every representable
@@ -21,6 +32,12 @@ pub(crate) struct Assessment {
 /// trial. Signature obligations default to empty so the trial can show where
 /// an existing program needs an explicit handoff or another protocol.
 pub(crate) fn assess(forms: &[KeptForm], summaries: impl IntoIterator<Item = WaitSummary>) -> Assessment {
+    assess_annotated(forms, summaries, &[])
+}
+
+pub(crate) fn assess_annotated(
+    forms: &[KeptForm], summaries: impl IntoIterator<Item = WaitSummary>, annotations: &[RestorationAnnotation],
+) -> Assessment {
     let mut result = Assessment::default();
     let mut protocol = Protocol::default();
     let mut calls = HashMap::new();
@@ -41,19 +58,24 @@ pub(crate) fn assess(forms: &[KeptForm], summaries: impl IntoIterator<Item = Wai
             let sites = wait_sites(&form.form, &form.function).map_err(|error| format!("{error:?}"))?;
             atomics(&mut state, &sites).map_err(|error| error.0)?.into_iter().filter(|atomic| atomic.guard.is_some())
                 .map(|atomic| {
-                    let node = form.form.analysis.regions[atomic.region.index()].node.unwrap_or(IrNodeId(0));
-                    let predicate = guard_predicate(&mut state, &atomic).map_err(|error| error.0)?;
+                    let (point, _) = atomic.guard.expect("a guarded atomic");
+                    let node = form.form.blocks[point.block.index()].origins[point.index].node;
+                    let predicate = read_guard(&mut state, &atomic).map_err(|error| error.0)?;
                     Ok((atomic.ty, node, predicate))
                 }).collect::<Result<Vec<_>, String>>()
         })();
         match patterns {
             Ok(patterns) => for (ty, node, predicate) in patterns {
-                if let Some(predicate) = predicate {
+                if let Some(Guard::Predicate(predicate)) = predicate {
                     let name = format!("{} {:?}", type_name(form, ty), predicate);
                     result.annotations.insert(format!("{}\t{name}", site(form, node)));
-                    if !protocol.conditions.iter().any(|decl| decl.state == ty && decl.predicate == predicate) {
-                        protocol.conditions.push(Condition { state: ty, name, predicate });
-                    }
+                    let index = protocol.conditions.iter().position(|decl| decl.state == ty && decl.predicate == predicate)
+                        .unwrap_or_else(|| {
+                            let index = protocol.conditions.len();
+                            protocol.conditions.push(Condition { state: ty, name, predicate });
+                            index
+                        });
+                    protocol.guards.entry((form.function.id, node)).or_insert(index);
                 }
             },
             Err(reason) => {
@@ -70,16 +92,40 @@ pub(crate) fn assess(forms: &[KeptForm], summaries: impl IntoIterator<Item = Wai
         if new.is_empty() { break }
         for id in new { protocol.signatures.entry(id).or_default().may_guard_or_join = true; }
     }
+    for annotation in annotations {
+        let candidates = forms.iter().filter(|form| form.function.name == annotation.callable).collect::<Vec<_>>();
+        let mut selected = std::collections::BTreeSet::new();
+        for form in forms.iter().filter(|form| form.function.name == annotation.guard_function) {
+            for (node, location) in form.locations.iter().enumerate() {
+                if location.as_ref().is_some_and(|(_, line)| *line == annotation.guard_line)
+                    && let Some(node) = IrNodeId::from_index(node)
+                    && let Some(&condition) = protocol.guards.get(&(form.function.id, node))
+                { selected.insert(condition); }
+            }
+        }
+        if let ([form], Some(&condition)) = (candidates.as_slice(), selected.first())
+            && selected.len() == 1
+            && let Some(parameter) = form.function.parameters.iter().position(|parameter| parameter.name == annotation.parameter)
+        {
+            protocol.signatures.entry(form.function.id).or_default().enters.push((parameter, condition));
+            result.signatures.insert(format!("{}\tparameter {} owes {}\tguard {}:{}", site(form, IrNodeId(0)),
+                annotation.parameter, protocol.conditions[condition].name, annotation.guard_function, annotation.guard_line));
+        } else {
+            result.undetermined.insert(format!("cannot resolve signature test declaration {annotation:?}"));
+        }
+    }
     if result.guards == 0 { return result }
     for form in forms {
         let ir = &form.form;
         let applicable = |ty| protocol.conditions.iter().any(|condition| condition.state == ty);
-        let has_shared_work = ir.blocks.iter().any(|block| block.instructions.iter().any(|instruction| {
+        let has_obligations = |id| protocol.signatures.get(&id).is_some_and(|signature| !signature.enters.is_empty() || !signature.exits.is_empty());
+        let has_shared_work = has_obligations(form.function.id) || ir.blocks.iter().any(|block| block.instructions.iter().any(|instruction| {
             match instruction {
                 IrInstruction::Analysis(IrAnalysisInstruction::Await { .. }) => true,
                 IrInstruction::Analysis(IrAnalysisInstruction::Hold { root, .. }) => {
                     applicable(ir.analysis.types[ir.analysis.roots[root.index()].ty.index()])
                 }
+                IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. }) if has_obligations(call.callee) => true,
                 IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. }) if form.names.supplied.contains(&call.callee) => {
                     match form.names.functions.get(&call.callee).and_then(|name| name.rsplit("::").next()) {
                         Some("shared_new") => {
@@ -87,7 +133,7 @@ pub(crate) fn assess(forms: &[KeptForm], summaries: impl IntoIterator<Item = Wai
                             let Some(IrType::Checked(ty)) = ir.value_type(initial.value) else { return false };
                             applicable(ir.analysis.types[ty.index()])
                         }
-                        Some("cancel_fire") => protocol.conditions.iter().any(|condition| type_name(form, condition.state) == "CancelState"),
+                        Some("cancel_source" | "cancel_state" | "cancel_fire") => protocol.conditions.iter().any(|condition| type_name(form, condition.state) == "CancelState"),
                         _ => false,
                     }
                 }
