@@ -137,6 +137,15 @@ deleting the step or by a lemma `use (...)` before it:
   (T3), five `msr4-*` (T1) and two `op5-*` (T5), found by `grep -E '\buse ([0-9]+ times|[a-z_][a-z0-9_]*;|[a-z_0-9]+ times [a-z_][a-z0-9_]*)'`
   over `tests/conformance/cases`.
 
+Two later cases, `wait3-neg-pending-target-before-step` and
+`wait3-neg-joined-target-before-step`, use `use 0 times (...)` to distinguish
+target formation from step formation. Under the active grammar the first
+fails at the pending read (INV-1), the second at the step (PRF-1). The
+draft's GRAM-4 rejects both at the decimal before either semantic judgment.
+The syntax comparison in `proof/Whitefoot/waiting.txt` checks that
+distinction. At the switch, use a step the draft parses with a semantic
+formation error to preserve the order check.
+
 `histogram.wf`, `prefix.wf` and `stencil.wf` multiply by a named value, a form
 that stays.
 

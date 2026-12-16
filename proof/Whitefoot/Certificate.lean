@@ -280,6 +280,21 @@ def FormedStep.of (i : Nat) (s : Stated) (scaled : Option (String × Term × Cmp
     FormedStep :=
   { index := i, derived := s, key := s.writtenKey, scaled }
 
+/-- Formation failures of a scaled step in source order. Resolution
+precedes the check that the multiplicity has been delivered. -/
+def certScaledFails (sc : Scope σ) (i : Nat) (m : String) (op : Cmp) (a b : Term) :
+    List PrfRejection :=
+  (match multiplicityType sc m with
+    | none => [PrfRejection.atStep i (.multiplicityUnknown m) .resolution]
+    | some ty =>
+      match pendingFailure sc.ctx .localInvariant [] m with
+      | some e => [PrfRejection.atStep i (.formation e) e.stage]
+      | none => if σ.unsigned ty then [] else [PrfRejection.atStep i (.multiplicityNotUnsigned m)]) ++
+  (match relFailure σ sc.ctx .localInvariant [] (.cmp op a b) with
+    | some e => [PrfRejection.atStep i (.formation e) e.stage]
+    | none =>
+      if op == Cmp.ne || !integerSides sc a b then [PrfRejection.atStep i (.scaledComparison op)] else [])
+
 -- spec PRF-1 5dd46bff47c13006
 -- spec PRF-1 cdb18b89d119050d
 -- spec PRF-1 716bbbdba59ddb7a
@@ -301,18 +316,7 @@ def formStep (C : CertSetting σ D) (sc : Scope σ) (i : Nat) : ProofUse → Exc
     | some e => .error (.atStep i (.formation e) e.stage)
     | none => .ok (.of i (.rel (.cmp op a b)))
   | .scaled m op a b =>
-    let multiplicity : List PrfRejection :=
-      match multiplicityType sc m with
-      | none => [.atStep i (.multiplicityUnknown m) .resolution]
-      | some ty =>
-        match pendingFailure sc.ctx .localInvariant [] m with
-        | some e => [.atStep i (.formation e) e.stage]
-        | none => if σ.unsigned ty then [] else [.atStep i (.multiplicityNotUnsigned m)]
-    let comparison : List PrfRejection :=
-      match relFailure σ sc.ctx .localInvariant [] (.cmp op a b) with
-      | some e => [.atStep i (.formation e) e.stage]
-      | none => if op == Cmp.ne || !integerSides sc a b then [.atStep i (.scaledComparison op)] else []
-    match firstOfEarliestStage PrfRejection.stage (multiplicity ++ comparison) with
+    match firstOfEarliestStage PrfRejection.stage (certScaledFails sc i m op a b) with
     | some r => .error r
     | none =>
       let w := Cmp.written op a b
