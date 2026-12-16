@@ -91,4 +91,81 @@ theorem pop_survives (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) (dest : String
   | true => exact Or.inl rfl
   | false => exact Or.inr (by simpa [invalidates, intoWindow, above] using test)
 
+/-! ## Read the comparisons as access protections -/
+
+private theorem selection_of_targets {held : Held} {ts : List Place}
+    (ht : held.targets = some ts) :
+    ∃ sel, held.sel? = some sel ∧ sel.places = ts ∧ sel.base? = held.base := by
+  cases held with
+  | owned => cases ht
+  | ref p => exact ⟨.one p, rfl, Option.some.inj ht, rfl⟩
+  | range b es => exact ⟨.elems b es, rfl, Option.some.inj ht, rfl⟩
+
+private theorem held_selection {held : Held} {sel : Sel} (h : held.selects sel = true) :
+    held.sel? = some sel := by
+  cases held <;> cases sel <;> simp_all [Held.selects, Held.sel?, Bool.and_eq_true]
+
+/-- Use the location of the typed witness for the comparison, including
+the very same mapped start for a cover. -/
+theorem selected_witness {tc : TypeCells Ty} {val : Valuation} {act : ActId}
+    {G : TargetMap} {s : Store} {rt : Root → Option Ty} {b : Body Ty}
+    {h : Holder Ty} {w : RowSelection Ty}
+    (hw : w.Witness tc val act G s rt b h)
+    (known : .deref ∉ w.loc.known.steps) (suffix : w.loc.suffixResolved) :
+    ∃ y, w.held.sel? = some y ∧ y.places = w.targets ∧ y.base? = w.held.base ∧
+      w.loc.selectsUnder tc val s act G y := by
+  obtain ⟨y, hy, places, base⟩ := selection_of_targets hw.1.2.1
+  have fits : locHolds tc val s act w.loc y.places y.base? = true := by
+    rw [places, base]
+    exact hw.1.2.2.2.1
+  have noDeref : w.loc.known.hasDeref = false := by simpa [RPlace.hasDeref] using known
+  refine ⟨y, hy, places, base, noDeref, fits, ?_⟩
+  have below := hw.reads
+  cases l : w.loc with
+  | path => trivial
+  | cover p id steps =>
+    rw [l] at below suffix
+    simp only [Loc.readsBelow] at below
+    cases hg : G id with
+    | none => simp [hg] at below
+    | some start =>
+      rw [hg] at below
+      obtain ⟨wellFormed, run⟩ := Bool.and_eq_true_iff.mp below
+      cases hs : stepsFrom tc val s start steps with
+      | none => simp [hs] at run
+      | some endSel =>
+        rw [hs] at run
+        have same := Option.some.inj ((held_selection run).symm.trans hy)
+        exact ⟨suffix, start, by simp [hg], wellFormed, hs.trans (congrArg some same)⟩
+
+theorem keeps_read {a : Access} (kind : a.kind = .read) (w : RowSelection Ty)
+    (strand origin : StrandId) : keepsTests strand origin a w = true := by
+  simp [keepsTests, invEvOf, kind]
+
+theorem keeps_write {a : Access} (kind : a.kind = .write ∨ a.kind = .consume ∧ a.updateTarget = true)
+    (w : RowSelection Ty) (strand origin : StrandId)
+    (targets : ∀ q ∈ w.targets, machineRel.properPrefix a.place q = false)
+    (base : ∀ b ∈ w.held.base, a.place.covers b = false) :
+    keepsTests strand origin a w = true := by
+  have noTargets := List.any_eq_false.mpr targets
+  have noBase : w.held.base.any (a.place.covers ·) = false := by
+    cases he : w.held.base with
+    | none => rfl
+    | some b => exact base b (by simp [he])
+  rcases kind with write | ⟨take, marked⟩ <;>
+    simp [keepsTests, invEvOf, *, rangePathEnds, invalidates, rangePathRel]
+
+theorem keeps_consume {a : Access} (kind : a.kind = .consume) (mark : a.updateTarget = false)
+    (w : RowSelection Ty) (strand origin : StrandId)
+    (targets : ∀ q ∈ w.targets, a.place.covers q = false)
+    (base : ∀ b ∈ w.held.base, a.place.covers b = false) :
+    keepsTests strand origin a w = true := by
+  have noTargets := List.any_eq_false.mpr targets
+  have noBase : w.held.base.any (a.place.covers ·) = false := by
+    cases he : w.held.base with
+    | none => rfl
+    | some b => exact base b (by simp [he])
+  simp [keepsTests, invEvOf, kind, mark, rangePathEnds, invalidates, rangePathRel, machineRel,
+    noTargets, noBase]
+
 end Kernel.RowEditAccess
