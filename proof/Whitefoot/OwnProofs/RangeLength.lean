@@ -14,23 +14,6 @@ section
 variable {Ty : Type} {v : Valuation}
   {st store : Store} {act : ActId} {c : Ctx Ty} {a : AState Ty}
 
-/-- A final selector acts on the selection of its prefix, including
-when the leading referent step reads a binding made in this row. -/
-private theorem resolve_final_step (step : Sel → StepR Ty → Option Sel) (b : Body Ty)
-    (st : Store) (act : ActId) (refs : List (String × Option Sel)) (p : RPlace Ty)
-    (s : StepR Ty) (hs : s ≠ .deref) :
-    resolvePlaceWith step b st act refs (p.extend [s]) =
-      (resolvePlaceWith step b st act refs p).bind (fun x => step x s) := by
-  rcases p with ⟨root, steps⟩
-  cases root with
-  | refParam | constant | state => simp [resolvePlaceWith, RPlace.extend, List.foldl_append]
-  | binding r =>
-    cases steps with
-    | nil => cases s <;> first | contradiction | rfl
-    | cons x rest =>
-      cases x <;> simp [resolvePlaceWith, RPlace.extend, List.foldl_append]
-      split <;> rfl
-
 /-- Earlier writes cannot satisfy the final capture's store check. -/
 private theorem last_held [DecidableEq Ty] {tc : TypeCells Ty} {bs : List (RefCapture Ty)}
     {cap : RefCapture Ty} (held : boundRefsHeld tc v st act store (bs ++ [cap]) = true) :

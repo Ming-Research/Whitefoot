@@ -3000,7 +3000,7 @@ through 7 below describe the remaining proof obligations.
    `RowHeldWellFormed` or frame induction is needed as a hypothesis.
 6. For `endTake` use the unchanged store and lookups through the address
    reads and three descriptor reads. Peel the final measure or part
-   step as in `OwnProofs/RangeLength.lean`'s `resolve_final_step`.
+   step using `resolve_final_step` in `OwnProofs/Overlap.lean`.
    Obtain the unmarked last-slot consumption, whole destination and
    length write from the six matched accesses. The new equality closes
    the gap across the consumption and destination write.

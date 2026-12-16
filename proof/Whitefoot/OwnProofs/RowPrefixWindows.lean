@@ -15,35 +15,6 @@ namespace Kernel
 section
 variable {Ty : Type} [DecidableEq Ty]
 
-omit [DecidableEq Ty] in
-private theorem row_steps_store_independent (tc : TypeCells Ty) (val : Valuation)
-    (entry now : Store) (steps : List RowStep) (start : Option Sel) :
-    (steps.map RowStep.toStepR).foldl (ovStep tc val now) start =
-      (steps.map RowStep.toStepR).foldl (ovStep tc val entry) start := by
-  induction steps generalizing start with
-  | nil => rfl
-  | cons step rest ih =>
-    have same : ovStep tc val now start step.toStepR = ovStep tc val entry start step.toStepR := by
-      cases start with
-      | none => rfl
-      | some sel => cases sel <;> cases step <;> rfl
-    simp only [List.map_cons, List.foldl_cons, same]
-    exact ih _
-
-private theorem row_path_store_independent (tc : TypeCells Ty) (val : Valuation)
-    (entry now : Store) (act : ActId) (path : RowPath) :
-    concretize tc val (formationStore entry now act (.refParam path.param)) act path.place =
-      concretize tc val entry act path.place := by
-  rw [ov_conc_fold, ov_conc_fold]
-  have roots : rootSel (formationStore entry now act (.refParam path.param)) act (.refParam path.param) =
-      rootSel entry act (.refParam path.param) := by
-    simp [formationStore, rootSel, Store.root?_setRoot_self]
-  change (path.steps.map RowStep.toStepR).foldl (ovStep tc val (formationStore entry now act (.refParam path.param)))
-      (rootSel (formationStore entry now act (.refParam path.param)) act (.refParam path.param)) =
-    (path.steps.map RowStep.toStepR).foldl (ovStep tc val entry) (rootSel entry act (.refParam path.param))
-  rw [roots]
-  exact row_steps_store_independent tc val entry _ path.steps _
-
 private theorem cut_enclosed {tc : TypeCells Ty} {val : Valuation} {entry now : Store} {act : ActId}
     {l : Loc Ty} {x outer : Sel} {r : RPlace Ty}
     (resolved : l.known.hasDeref = false)
@@ -131,7 +102,10 @@ private theorem param_selection {c : Ctx Ty} {val : Valuation} {entry now : Stor
   obtain ⟨path, len⟩ := covered_prefix cover
   obtain ⟨l, resolved, holds, choice⟩ := cut
   have nowSelected : concretize c.tc val (formationStore entry now act (e.path.place (Ty := Ty)).root)
-      act e.path.place = some outer := (row_path_store_independent c.tc val entry now act e.path).trans selected
+      act e.path.place = some outer := by
+    rw [row_path_selection_eq (st' := entry) e.path]
+    · exact selected
+    · simp only [RowPath.place, formationStore, Store.root?_setRoot_self]
   have rootEq := congrArg RPlace.root path
   have sameRoot : (e.path.place (Ty := Ty)).root = p.root := rootEq
   have pathPrefix : e.path.place.steps <+: l.known.steps := by
@@ -343,23 +317,6 @@ private theorem resolve_reads (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) :
   exact fun sa mem => beq_iff_eq.mp (List.all_eq_true.mp checked sa mem)
 
 omit [DecidableEq Ty] in
-/-- A final non-referent step uses the earlier path's selection. -/
-private theorem resolve_snoc (step : Sel → StepR Ty → Option Sel) (b : Body Ty)
-    (st : Store) (act : ActId) (refs : List (String × Option Sel)) (p : RPlace Ty)
-    (s : StepR Ty) (hs : s ≠ .deref) :
-    resolvePlaceWith step b st act refs (p.extend [s]) =
-      (resolvePlaceWith step b st act refs p).bind (fun x => step x s) := by
-  rcases p with ⟨root, steps⟩
-  cases root with
-  | refParam | constant | state => simp [resolvePlaceWith, RPlace.extend, List.foldl_append]
-  | binding r =>
-    cases steps with
-    | nil => cases s <;> first | contradiction | rfl
-    | cons x rest =>
-      cases x <;> simp [resolvePlaceWith, RPlace.extend, List.foldl_append]
-      split <;> rfl
-
-omit [DecidableEq Ty] in
 private theorem measure_selection {tc : TypeCells Ty} {val : Valuation} {entry s : Store}
     {act : ActId} {refs : List (String × Option Sel)} {b : Body Ty} {p : RPlace Ty}
     {word : Nat} {a : Place}
@@ -368,7 +325,7 @@ private theorem measure_selection {tc : TypeCells Ty} {val : Valuation} {entry s
     ∃ q, resolvePlaceWith (formationStep tc val s) b (formationStore entry s act p.root)
       act refs p = some (.one q) ∧ a = q.below [word] := by
   obtain ⟨sel, formed, mem⟩ := held
-  rw [resolve_snoc _ _ _ _ _ _ _ (by simp)] at formed
+  rw [resolve_final_step _ _ _ _ _ _ _ (by simp)] at formed
   cases base : resolvePlaceWith (formationStep tc val s) b (formationStore entry s act p.root) act refs p with
   | none => simp [base] at formed
   | some selection =>
@@ -514,7 +471,7 @@ private theorem take_agrees (d : RowContext C P Ty) (pre : List (Ev Ty)) (p : RP
   have capHeld := operand_selected cFacts.2.2.2 rfl
   rw [cStore, cRefs] at capHeld
   have takeHeld := operand_selected kFacts.2.2.2 rfl
-  rw [kStore, kRefs, resolve_snoc _ _ _ _ _ _ _ (by simp)] at takeHeld
+  rw [kStore, kRefs, resolve_final_step _ _ _ _ _ _ _ (by simp)] at takeHeld
   simp only [RPlace.extend, resolved, Option.bind_some] at takeHeld
   obtain ⟨last, lastSel, lastPlace⟩ := takeHeld
   have putPlace := uFacts.2.1
