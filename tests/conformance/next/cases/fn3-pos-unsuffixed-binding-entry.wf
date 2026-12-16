@@ -9,7 +9,7 @@ interface I {
   fn m() -> result: unit pure;
 }
 
-binding B: I {
+binding B : I {
   m = f;
 }
 

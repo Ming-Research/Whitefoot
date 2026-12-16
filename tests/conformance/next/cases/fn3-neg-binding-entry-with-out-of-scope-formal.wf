@@ -9,7 +9,7 @@ fn f<fn p() -> result: unit pure>() -> result: unit pure {
   return unit;
 }
 
-binding B: I {
+binding B : I {
   m = p::<u8>;
 }
 

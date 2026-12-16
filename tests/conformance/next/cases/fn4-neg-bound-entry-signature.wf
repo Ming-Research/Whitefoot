@@ -14,7 +14,7 @@ interface Source {
   fn m() -> result: unit pure;
 }
 
-binding A: Source {
+binding A : Source {
   first = f;
   m = helper::<u8>;
 }
@@ -23,7 +23,7 @@ interface I {
   fn m(x: u8) -> result: unit pure;
 }
 
-binding B: I {
+binding B : I {
   m = A::m;
 }
 

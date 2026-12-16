@@ -2,11 +2,9 @@ alias ExitStatus = std::process::ExitStatus;
 alias exit_status = std::process::exit_status;
 
 interface Empty {
-
 }
 
-binding EmptyBinding: Empty {
-
+binding EmptyBinding : Empty {
 }
 
 fn f() -> result: unit pure {

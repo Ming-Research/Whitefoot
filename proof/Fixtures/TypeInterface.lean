@@ -1196,7 +1196,7 @@ private def rawNested (args : List TyW) (shape : List Staged) : Bool :=
     (elabTy sc none c.site (tyN "Option" [tyN "C"])).toOption.isNone
 
 -- A function parameter written with arguments, `g::<fn p::<u8>>`, gives the
--- call no list, and condition 6 still rejects it at the argument.
+-- call no list, and condition 9 rejects the written arguments at the argument.
 private def formalWithArgs (extra : List TyW) (shape : List Staged) : Bool :=
   let takesFn : Sig := { generics := [{ name := "p", kind := "fn", fnSig := some {} }] }
   let g := fnView "g" takesFn [] (cat 2 9)
@@ -1205,7 +1205,7 @@ private def formalWithArgs (extra : List TyW) (shape : List Staged) : Bool :=
   let d := { caller with rawArgSites := [(0, cat 45 50)] }
   shapeReports (constructed [.decl g, .decl d]) d shape
 
-#guard formalWithArgs [tyP "u8"] [(.semantic, condRej "FN-3" 6 (cat 45 50) ["p", "a function parameter"])]
+#guard formalWithArgs [tyP "u8"] [(.semantic, condRej "FN-3" 9 (cat 45 50) ["p", "u8"])]
 #guard formalWithArgs [] []
 
 -- An empty group is a complete list of no positions beside a sibling.
