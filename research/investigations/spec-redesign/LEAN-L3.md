@@ -1578,6 +1578,39 @@ The first discrepancy affects `ApplicationChecks` at the written use.
 The second arises when transferring completeness to the receiving
 scope in `ViewOf`, without reading any operation or prelude result.
 
+[Run 49821179861](https://github.com/Ming-Research/Whitefoot/actions/runs/49821179861/job/153503734056)
+at `59a107f8a` checked both counterexamples in Lean. Lines 328–372
+establish `ModulesPass`, `Entry`, `Reachable` and `Defined` in each case.
+The second conjunct of `ViewOf` requires `fullList` in the definition's
+scope. Its value is false for both inputs, independently of the encoder.
+Lines 377–413 also prove `¬ ExpandedArguments` for the statement at
+this revision. The missing-signature input satisfies `ArgumentsPass`
+and the written function token gives an `ArgumentUse`, yet the caller's
+`fullArgument` is false. This contradicts the implication in
+`ApplicationChecks` even without any entry or view.
+
+The only errors were the guards at lines 420 and 425. The empty-header
+control and the comparisons of both scopes' headers succeeded.
+`Fixtures.ViewShared` took 162 s with both concrete module proofs.
+`Whitefoot.TypeProof.Views` took 11 s, including `prelude_header`
+for signatures without group introductions and `full_list_in` for
+scopes agreeing on prelude headers. The wide build rebuilt 460 of
+576 modules on an AMD EPYC 9V74 and exited 1 after 604.36 s against
+205 s. The executable judgments exited 0 after 46.09 s against 45 s.
+
+There are two separate obligations for the proof. Every callable name
+needs a signature, and that signature must give the same sequence of
+kinds in both scopes. In #766 at `6f5387924`, `Prelude.moduleNames` and
+`Prelude.signature` read the same `Prelude.functions` in
+`Whitefoot/Prelude/Records.lean`. The fixed record for `frozen_new`
+has one type parameter. In #1283 at `3b3759c81`, `UseChecks.call`
+and `UseChecks.argument` in `TypeProof/Dependencies.lean` require
+`UseBindings` and `FunctionHeaders` to establish completeness. These
+changes were absent from the tested revision. So was #1272's
+`ExternalResults`, which at `0716c3169` checks operation results,
+prelude results at calls and integer receivers. This run establishes
+no counterexample to those revised statements.
+
 ### Typing under a change of entries (#1268)
 
 A source bundle starts at `main` (PROG-3). It has no graph whose entries
