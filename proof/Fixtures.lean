@@ -15,8 +15,6 @@ import Fixtures.FirstCaseCorners
 import Fixtures.FirstCaseProgress
 import Fixtures.FirstCaseSafety
 import Fixtures.FirstCaseDivision
-import Fixtures.ClosureCounts
-import Fixtures.DivisionSiteProbe
 import Fixtures.OverlapCase
 import Fixtures.OverlapStall
 import Fixtures.WaitingChild
