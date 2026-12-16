@@ -63,7 +63,7 @@ def mkEdge {σ : StateSetting} (f : SourceFn) (pt : SourcePt) (k : Nat) (q : Opt
 
 /-- The place of a reference formed or read by this edge [REF-1].
 For a bare reference, resolve the holder in the scope of the read. -/
-def targetOfActs {σ : StateSetting} (referent : String → Option String) (acts : List (Act σ))
+private def targetOfActs {σ : StateSetting} (referent : String → Option String) (acts : List (Act σ))
     (ref : String) : Option (String × SPath) :=
   acts.findSome? fun
     | .form name root path _ _ => if name == ref then some (root, path) else none

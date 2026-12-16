@@ -559,11 +559,21 @@ to its consumers.
   incomplete.
 - A call inside a counted loop writes 5 into an element previously
   bounded by 4. The next call, after the loop, needs that bound for
-  its count [REL-6]. `continuingWrites` follows the body's edges
-  backwards from the header and collects assignments and substituted
-  call writes on paths reaching it [STATE-5]. The second call must
+  its count [REL-6]. `continuingCallWrites` follows the body's edges
+  backwards from the header and collects substituted call writes
+  on paths reaching it [STATE-5]. The second call must
   lose the bound. When the write leads only to a `break`, the header
   must keep its entering version.
+
+[Run 49799403284](https://github.com/Ming-Research/Whitefoot/actions/runs/49799403284/job/153427325201)
+on `859f838b2` failed six assertions covering the two cases, including
+the missing record and reassignment controls. The unchanged alias call
+passed acceptance and the path ending in `break` left the header unchanged.
+[Run 49799407763](https://github.com/Ming-Research/Whitefoot/actions/runs/49799407763/job/153427348605)
+on `b85fc1ee4` passed those assertions. That revision also changed
+how ordinary assignments were collected. The state monitor reported
+210 header comparisons against 232 recorded. The call change keeps
+the existing `setsIn` for assignments and the recorded totals.
 
 The rows' run uses the shared `FactsStep` checks and arrival records.
 `returnedWitness` supplies the result of the callee's returning row before
