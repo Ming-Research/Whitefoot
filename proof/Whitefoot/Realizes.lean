@@ -1655,23 +1655,31 @@ def storageAt (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (q : Pla
   (addressTy tc s rt q).bind fun t =>
     if tc.primitive t || tc.handle t then none else (tc.elem t).map fun _ => t
 
-/-- Each captured range is checked once at its base, even if empty.
-Membership and distinctness do not walk the path from the root. -/
+/-- Check the base even for an empty selection. An Entries view requires
+a map, while an ordinary range may have the very same element type. -/
 def selectionTyped (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (want : Ty) : Sel → Bool
   | .one q => addressTy tc s rt q == some want
   | .elems q es =>
-    (storageAt tc s rt q).any (fun t => tc.elem t == tc.rangeElem? want) &&
+    (storageAt tc s rt q).any (fun t =>
+      tc.elem t == tc.rangeElem? want && tc.keyed t == (tc.entryView want).isSome) &&
       rangeHeldOk (q.root, .range q es)
 
 /-- The actual base at a slot step. Offsets within an already selected
-range read no descriptor and permit a different shape with the same element. -/
+range read no descriptor. A byte key or key set addresses a map directly. -/
 def slotBase (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (z : Sel) (a : StepR Ty) : Bool :=
-  match a.baseTy? with
-  | none => true
-  | some t =>
+  match a with
+  | .key _ | .keys _ =>
     match z with
-    | .one q => storageAt tc s rt q == some t
-    | .elems q _ => (storageAt tc s rt q).any fun u => tc.elem u == tc.elem t
+    | .one q => (storageAt tc s rt q).any tc.keyed
+    | .elems .. => false
+  | _ =>
+    match a.baseTy? with
+    | none => true
+    | some t =>
+      match z with
+      | .one q => storageAt tc s rt q == some t
+      | .elems q _ => (storageAt tc s rt q).any fun u =>
+        tc.elem u == tc.elem t && tc.keyed u == (tc.entryView t).isSome
 
 /-- A newly written field step depends on the current parent. Captured
 projections use formationStep without repeating the arm check [REF-1]. -/
@@ -2424,7 +2432,13 @@ def eventSources (c : Ctx Ty) (prog : Program Ty) (val : Valuation) (entry : Sto
     args (s.accesses + (resolveAccesses c s.input p).length + 1) (paramTys prog f).tail xs
   | _ => e.boundRefs.all fun x =>
     match before s.accesses, e.formedPlace c x, c.body.decl? x with
-    | some now, some p, some (t, .ref) => sourceTyped c val entry now (rt now) act s.refs p t
+    | some now, some p, some (t, .ref) =>
+      let typed := sourceTyped c val entry now (rt now) act s.refs
+      typed p t &&
+        match e with
+        | .formEntries _ _ keys _ =>
+          (c.body.placeTy c.tc keys).any fun tk => c.tc.keySet tk && typed keys tk
+        | _ => true
     | _, _, _ => false
 
 /-- Check every formation, including one a later event overwrites. -/

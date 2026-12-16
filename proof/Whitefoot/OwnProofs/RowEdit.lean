@@ -96,7 +96,7 @@ theorem range_types [DecidableEq Ty] {rt : Root → Option Ty} {b : Place} {es :
     simp only [selectionTyped, hb, Option.any_some, Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨slots, unique⟩ := ov_range_ok h.2
     obtain ⟨_, _, e, he⟩ := storage_facts hb
-    exact ⟨t, e, rfl, he, h.1.symm.trans he, unique, slot_types hb he slots⟩
+    exact ⟨t, e, rfl, he, h.1.1.symm.trans he, unique, slot_types hb he slots⟩
 
 theorem fresh_fold [DecidableEq Ty] {rt : Root → Option Ty} (ss : List (StepR Ty))
     (start : Option Sel) {y : Sel}
