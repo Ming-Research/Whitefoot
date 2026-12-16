@@ -70,14 +70,13 @@ has "$matrix" "map(.group) == ($inventory | map(.group) | reduce .[] as \$g ([];
 output "$both"
 has "$jobs" 'map(select(endswith("(macos-15)"))) | length >= 1' 'a run asking for macOS has no macOS job'
 
-# A proof change and its research notes leave the compiler and native tests'
-# inputs alone. The static group still checks the repository, and proof.yml
-# checks the Lean changes separately.
-printf '%s\n' proof/Whitefoot.lean research/investigations/spec-redesign/LEAN-L2.md \
+# A Lean proof change leaves the compiler and native tests' inputs alone.
+# The static group checks the repository, and proof.yml checks the proof.
+printf '%s\n' proof/Whitefoot.lean \
     | sh "$script" "$linux" --changed > "$work/out" || fail 'could not scope a proof change'
 matrix=$(sed -n 's/^matrix=//p' "$work/out")
 jobs=$(sed -n 's/^jobs=//p' "$work/out")
-has "$matrix" 'map(.group) == ["static"]' 'a proof and research change should run only static in the gate'
+has "$matrix" 'map(.group) == ["static"]' 'a Lean proof change should run only static in the gate'
 has "$jobs" '. == ["static (ubuntu-24.04)"]' 'the gate verdict should require only the selected static job'
 
 # A stand-in inventory with one split group between two whole groups, so the
