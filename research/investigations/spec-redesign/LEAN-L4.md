@@ -2722,7 +2722,7 @@ when adapting that branch. These are integration points in the named revisions.
 [TYPE-12] and [OP-4] require a proof that the page index is below
 `pageCount B len`, which counts initialized pages. [REF-4] captures the
 page's initialized extent at formation, and [OP-10] preserves that
-reference across an end placement. The existing `L3.pageCount` computes
+reference across an end placement. The existing `Kernel.pageCount` computes
 the rounded-up quotient from the element length.
 
 The [proof job on `1a5b724b4`](https://github.com/Ming-Research/Whitefoot/actions/runs/49738325724/job/153220722455)
