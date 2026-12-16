@@ -1514,8 +1514,8 @@ def paramBesideGroup : Program :=
 -- A type parameter and a group's binder compete in one generic list [TYPE-6].
 #guard rejectsBy paramBesideGroup "TYPE-6"
 
-/-- The name Box is an alias for the interface G. Even a nominal entry
-in the extra constructor and bound data must not supply a second target
+/-- The name Box is an alias for the interface G. The constructor entry
+for Box must not supply a second nominal target
 for the field spelling Box<T> alongside the group forwarding T. -/
 private def groupFieldScope : NameScope :=
   let group := ifaceView "G" [] ⟨rootMain, 10, 20⟩ [{ name := "U" }]
@@ -1526,7 +1526,7 @@ private def groupFieldScope : NameScope :=
   let p := moduleProgram [[]] [rootMain, rootIface, graphFile] (mainGraph "main" false)
     [(rootMain, { items := [pathAlias "Box" true ["G"] rootMain 0 9, .decl group, .decl holder] }),
      (rootIface, {})]
-  NameScope.of fixtureParams { l3Fixture with prelExtra := [("Box", .nominalType)] } p rootMod rootMain holder
+  NameScope.of fixtureParams l3Fixture p rootMod rootMain holder
 
 #guard match expandArgs groupFieldScope none default [tyN "Box" [tyN "T"]] with
   | (some [.ty (.param 0)], []) => true

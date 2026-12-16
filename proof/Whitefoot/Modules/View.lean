@@ -789,9 +789,6 @@ structure Program where
 /-- What the module judgments take from other parts, fixed before any
 program. -/
 structure Params where
-  /-- The prelude's declarations [PRE-1], each with its domain. PRE-1 is
-  `pending PRE-1 L13`, so its names are an input until it is modeled. -/
-  prel : List (String × Domain)
   /-- Whether a type's own storage is on the heap: its row of the type
   property table [TYPE-12] (part L3). -/
   ownStorageOnHeap : TyRef → Bool

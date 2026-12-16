@@ -153,7 +153,7 @@ def DirectChecks (sc : NameScope) (errors : List Staged) : Prop :=
     xs.map Argument.kind ≠ ks →
       match r with
       | .prel n =>
-        if sc.l3.exchange n then
+        if Prelude.implicitHeader n then
           ∃ bad, (Modules.Stage.semantic, bad) ∈ errors ∧ bad.rule = "OP-10" ∧ bad.site = s
         else Cites errors s "FN-2" 1
       | _ => Cites errors s "FN-2" 1

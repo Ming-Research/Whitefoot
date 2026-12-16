@@ -1,5 +1,5 @@
 import Whitefoot.Declarations
-import Whitefoot.Judgments
+import Whitefoot.OpJudgments
 
 /-!
 # Typing and assignment (part L3)
@@ -504,8 +504,8 @@ def resolveCallee (cx : TCtx) (pt : Point) (c : CallW) : TM (Option CalleeIs) :=
       match lookup cx.sc use with
       | .ok (.target (.decl r _) _) => pure (some (.construct (DeclId.ofRef r) none))
       | .ok (.target (.prelude n _) .enumVariant) =>
-        match Prelude.decls.find? (fun (x : DeclId × Decl) => x.2.variants.any fun (v : Variant) => v.name == n) with
-        | some (e, _) => pure (some (.construct e (some n)))
+        match Prelude.constructor? n with
+        | some v => pure (some (.construct (.prelude v.owner) (some n)))
         | none => pure none
       | .ok (.target (.prelude n _) _) => pure (some (.construct (.prelude n) none))
       | .ok _ => pure none
@@ -715,6 +715,51 @@ def formalSig (cx : TCtx) (g : Generic) : CallSig :=
       row := s.row }
   | none => { params := [], results := [] }
 
+namespace Prelude
+
+def implicitHeader (name : String) : Bool :=
+  name == "swap" || WinOp.all.any (·.spelling == name)
+
+/-- The compiler-owned arguments of a direct call, in signature order.
+The two windows of a split are separated by the source index. -/
+def operandTypes (name : String) (ts : List Ty) : Option (List Ty) := do
+  let w ← ts.head?
+  if name == "swap" || name == "free_empty" then return [w]
+  if name == "append" || name == "split_off" then return [w, ← ts.getLast?]
+  if name == "grow" || name == "grow_paged" then return [← winElem (← boxContent w)]
+  return [w, ← winElem w]
+
+private def actualType : MT → Ty
+  | .owned t | .ref (.one t) => t
+  | .ref (.run p t) => .run p t
+
+def inferredArgs (cx : TCtx) (pt : Point) (c : CallW) (name : String) :
+    TM (Option (List XArg)) := do
+  if !implicitHeader name then return ← expandedArgs cx pt c.site c.targs
+  if !c.targs.isEmpty then
+    emit .semantic (plainRej "OP-10" c.site [name, "explicit type arguments"])
+    return none
+  let mut ts := []
+  for (_, a) in c.args do
+    let some m ← atomTy cx pt a | return none
+    ts := ts ++ [actualType m]
+  let some w := ts.head? | return none
+  if name == "swap" then
+    if let some r := (judgeType9 cx.inv [⟨.value w, .exchangeOperand, .call⟩]).toRejection c.site then
+      emit .semantic r
+  else
+    let some row := windowRows.find? (·.op.spelling == name) | return none
+    let verdict := if row.consumes then judgeOp14 w else judgeOp10 row w
+    if let some r := verdict.toRejection c.site then
+      emit .semantic r
+      return none
+    if (row.admits ts).isNone then
+      emit .semantic (plainRej "OP-10" c.site (name :: ts.map Ty.text))
+      return none
+  return (operandTypes name ts).map fun xs => xs.map XArg.ty
+
+end Prelude
+
 -- spec FN-2 6a11fddbc068b93a
 -- spec TYPE-5 60482e857a13aa07
 /-- A call's results: a construction's one value; a source function's
@@ -751,7 +796,7 @@ def callTy (cx : TCtx) (pt : Point) (c : CallW) : TM (Option (List MT) × Bool) 
     | some sig =>
       let psc := NameScope.of cx.sc.pr cx.sc.l3 cx.sc.p cx.sc.m cx.sc.f { kind := .func, name := n, header := sig, site := c.site }
       let ps := expandParams psc sig.generics
-      let some xs ← expandedArgs cx pt c.site c.targs | return (none, false)
+      let some xs ← Prelude.inferredArgs cx pt c n | return (none, false)
       if !kindsAgree ps xs then
         emit .semantic (condRej "FN-2" 1 c.site [n, s!"{ps.map XParam.kind}", s!"{xs.map XArg.kind}"])
         pure (none, false)
@@ -762,20 +807,7 @@ def callTy (cx : TCtx) (pt : Point) (c : CallW) : TM (Option (List MT) × Bool) 
                              results := sig.results.map fun x => (paramMT psc x).subst σ ρ, row := sig.row }
         checkArgs cx pt s.params s.row c.args
         pure (some s.results, false)
-    | none =>
-      if cx.sc.l3.exchange n then
-        -- TYPE-9: the type its first reference operand supplies takes an
-        -- exchange operand's place, judged at the complete call.
-        let mut supplied : Option Ty := none
-        for (_, a) in c.args do
-          match ← atomTy cx pt a with
-          | some (.ref (.one u)) => if supplied.isNone then supplied := some u
-          | _ => pure ()
-        if let some u := supplied then
-          if let some r := (judgeType9 cx.inv [⟨.value u, .exchangeOperand, .call⟩]).toRejection c.site then
-            emit .semantic r
-        pure (some [.owned .unit], false)
-      else pure (none, false)
+    | none => pure (none, false)
   | some (.source m f d) =>
     let ps := expandParams (NameScope.of cx.sc.pr cx.sc.l3 cx.sc.p m f d) d.header.generics
     let some xs ← expandedArgs cx pt c.site c.targs | return (none, false)

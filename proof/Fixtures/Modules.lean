@@ -62,19 +62,11 @@ def typeArgs (t : TyRef) : List TyRef :=
   | .head _ a :: rest => splitTypes (a + 1) a rest
   | _ => []
 
-/-- The probes' parameters: the prelude names they use, `Box` and `BoxSlots`
-as the types whose own storage is on the heap, and a type's arguments as
-its parts. -/
+/-- The probes use Box as the heap cell and a type's arguments as its parts. -/
 def fixtureParams : Params :=
-  { prel := [("Box", .typeName), ("Option", .typeName), ("BoxSlots", .typeName), ("Slots", .typeName),
-      ("Bool", .typeName), ("Array", .typeName), ("Run", .typeName), ("Frozen", .typeName), ("Result", .typeName),
-      ("Segments", .typeName), ("Paged", .typeName), ("Ring", .typeName),
-      ("frozen_new", .callable), ("box_paged_new", .callable), ("ring_new", .callable),
-      ("box_new", .callable), ("box_slots_new", .callable), ("slots_new", .callable), ("place_back", .callable),
-      ("swap", .callable)],
-    ownStorageOnHeap := fun t =>
+  { ownStorageOnHeap := fun t =>
       (match t.head? with
-       | some (.head n _) => n == "Box" || n == "BoxSlots"
+       | some (.head n _) => n == "Box"
        | _ => false),
     partStep := typeArgs }
 
@@ -154,47 +146,16 @@ def ordinalsOf (p : Program) : FileId → Nat :=
 
 def selectFor (p : Program) : Select := fixtureSelect (ordinalsOf p)
 
-/-- The prelude's function signatures the probes call [PRE-1]. -/
-def prelSigs : List (String × Sig) :=
-  let t : TyW := [.name ⟨.here, ["T"]⟩ 0]
-  let boxNewSig : Sig :=
-    { generics := [{ name := "T" }], params := [{ name := "value", ty := t }],
-      results := [{ name := "result", ty := .name ⟨.here, ["Box"]⟩ 1 :: t }], row := [.lit "pure"] }
-  let slotsNewSig : Sig :=
-    { generics := [{ name := "T" }, { name := "N", kind := "const", ty := [.prim "u64"] }],
-      results := [{ name := "result", ty := .name ⟨.here, ["Slots"]⟩ 2 :: t ++ [.const { left := .name "N" }] }],
-      row := [.lit "pure"] }
-  let frozenNewSig : Sig :=
-    { generics := [{ name := "T", bound := some "drop" }], params := [{ name := "value", ty := t }],
-      results := [{ name := "result", ty := .name ⟨.here, ["Frozen"]⟩ 1 :: t }], row := [.lit "pure"] }
-  let boxedSig (form : String) : Sig :=
-    { generics := [{ name := "T" }], params := [{ name := "capacity", ty := [.prim "u64"] }],
-      results := [{ name := "result", ty := .name ⟨.here, ["Box"]⟩ 1 :: .name ⟨.here, [form]⟩ 1 :: t }],
-      row := [.lit "pure"] }
-  let ringNewSig : Sig :=
-    { generics := [{ name := "T" }, { name := "N", kind := "const", ty := [.prim "u64"] }],
-      results := [{ name := "result", ty := .name ⟨.here, ["Ring"]⟩ 2 :: t ++ [.const { left := .name "N" }] }],
-      row := [.lit "pure"] }
-  [("box_new", boxNewSig), ("slots_new", slotsNewSig), ("frozen_new", frozenNewSig),
-   ("box_slots_new", boxedSig "Slots"), ("box_paged_new", boxedSig "Paged"), ("ring_new", ringNewSig)]
-
 /-- What chapter 6 reads from other parts, as the probes need it: the
-operation table's dotless names they meet, the prelude's constructors and
-built-in bounds, its function signatures, the exchange `swap`, and the result
+operation table's dotless names they meet and the result
 of an operation row: a comparison gives `Bool`, a conversion its last type
 argument, and every other row its first operand's type. -/
 def l3Fixture : Kernel.L3Params :=
   { opNames := ["iadd", "isub", "imul", "idiv", "irem", "ineg", "iand", "ior", "ixor", "ishl", "ishr", "imin",
       "imax", "cvt", "reinterpret"],
-    prelExtra := [("Box", .structCtor), ("Slots", .structCtor), ("BoxSlots", .structCtor), ("Frozen", .structCtor),
-      ("Array", .structCtor), ("Some", .enumVariant), ("Ok", .enumVariant), ("Err", .enumVariant),
-      ("None", .enumVariant), ("True", .enumVariant), ("False", .enumVariant), ("Int", .builtinBound),
-      ("Float", .builtinBound), ("Eq", .builtinBound)],
-    prelSig := fun n => prelSigs.lookup n,
     opKind := fun n =>
       if ["box_new", "slots_new", "box_slots_new", "box_paged_new", "ring_new"].contains n then some .construction
       else if n == "place_back" then some .other else none,
-    exchange := (· == "swap"),
     rowSubset := fun a b => (a.filter (· != .lit "pure")).all b.contains,
     opResult := fun op targs tys =>
       if ["==", "!=", "<", "<=", ">", ">="].contains op then some Kernel.Ty.bool

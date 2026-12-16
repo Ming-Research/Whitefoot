@@ -153,6 +153,11 @@ inductive Row (P : Type) where
   | outside (why : String)
   | finish (c : Control P)
 
+/-- OP-11 captures both old values in the same step. In particular neither
+access leaves a hole when both arguments reached the same slot. -/
+def Row.exchange {P : Type} (p q : Place) (next : Row P) : Row P :=
+  .read p fun a => .read q fun b => .write p b (.write q a next)
+
 /-- A program's code: its entry point, the row at each point for an
 activation, and the value of each named constant, which the store holds from
 the start (`Machine.start`). The row does not see the store. A const item is

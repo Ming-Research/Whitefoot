@@ -1,6 +1,7 @@
 import Overlay
 import Whitefoot.Delivery
 import Whitefoot.Example
+import Whitefoot.Prelude.Records
 
 /-!
 `lake exe syntax`, run from this directory, checks the model of the
@@ -322,6 +323,44 @@ def compareCase (expect : String) (rejections : List (List String)) (j : CaseJud
     if eachMet && eachUnit && (!giveOnly || !j.give.isEmpty) then none
     else some s!"expected a rejection by {rejections}, the model {shown}"
 
+/-- Compare names, fields, types, readonly marks, variants and payloads in
+declaration order. The theorem check also compares all generic bounds. -/
+private def nominalMatches (item : Tree) (expected : String × Decl) : Bool := Id.run do
+  let (name, d) := expected
+  let [node] := item.kids | return false
+  let expectedProd := if d.isOpaque then "struct_decl" else "enum_decl"
+  if node.prod != expectedProd then return false
+  let names := node.kids.filterMap fun
+    | .leaf t => if t.shape == .upper then some t.text else none
+    | _ => none
+  if names != [name] then return false
+  let gs := (Prelude.children node "generics").flatMap (Prelude.children · "gparam")
+  let ts := gs.filterMap fun g =>
+    (g.tokens.head?.filter (·.shape == .upper)).map (·.text)
+  let field := fun (f : Field) =>
+    (if f.readonly then ["readonly"] else []) ++ [f.name, ":",
+      match f.ty with
+      | .int 64 false => "u64"
+      | .param i => ts[i]?.getD "?"
+      | _ => "?"]
+  let fs := (Prelude.children node "field").map fun f => f.tokens.map (·.text)
+  let vs := (Prelude.children node "variant").map fun v => v.tokens.map (·.text)
+  let variants := d.variants.map fun v =>
+    [v.name, "("] ++ (List.intercalate [","] (v.fields.map field)) ++ [")", ";"]
+  return fs == d.fields.map (fun f => field f ++ [";"]) && vs == variants
+
+private def preludeMatches (lines : List String) : Bool := Id.run do
+  let pre := (lines.dropWhile (!·.startsWith "[PRE-1]")).takeWhile (!·.startsWith "## B.")
+  let [_, structs, _, enums, _, functions, _] :=
+    ("\n".intercalate pre).splitOn "```" | return false
+  if functions != "\n" ++ "\n".intercalate Prelude.functionLines ++ "\n" then return false
+  let some t := Prelude.parseFence [structs, enums] | return false
+  if t.kids.length != Prelude.nominals.length then return false
+  if !(t.kids.zip Prelude.nominals).all (fun (n, d) => nominalMatches n d) then return false
+  let some parsed := Prelude.readFunctions Prelude.functionLines | return false
+  return parsed.map (fun f => (f.name, f.header, f.rangeNames)) ==
+    Prelude.functions.map (fun f => (f.name, f.header, f.rangeNames))
+
 def main : IO UInt32 := do
   let mut problems : Array String := #[]
   -- 1. The fences.
@@ -338,6 +377,8 @@ def main : IO UInt32 := do
     |>.takeWhile (· != "```")
   if fence != workedExampleLines then
     problems := problems.push "EX-1: the lines of Whitefoot/Example.lean are not the appendix's fence"
+  if !preludeMatches appendix then
+    problems := problems.push "PRE-1: the appendix and the modeled declarations differ"
   -- 2. Strong LL(2).
   IO.println s!"syntax: {ntNames.length} nonterminals, {bnf.length} lowered rules, {grammarTerms.length} terminal predicates"
   if first2?.isNone then problems := problems.push "grammar: FIRST_2 does not settle"

@@ -187,11 +187,6 @@ structure L3Params where
   /-- The distinct dotless identifier spellings of the operation table's
   families, in the order of their first occurrence (OP-17, part L5). -/
   opNames : List String
-  /-- The prelude's declarations beyond those part L13's `Params.prel`
-  names: its constructors and built-in bounds, each with its class (PRE-1). -/
-  prelExtra : List (String × DeclClass) := []
-  /-- A prelude function's signature (PRE-1). -/
-  prelSig : String → Option Sig := fun _ => none
   /-- The result type of the operation row that an operation's spelling, its
   written type arguments and its operands' types select (OP-7, OP-17, part
   L5). -/
@@ -200,13 +195,20 @@ structure L3Params where
   is a construction record [OP-13] or a row that grows a window [OP-10]
   (part L5): its calls are operations to part L13's heap judgment. -/
   opKind : String → Option Modules.OpKind := fun _ => none
-  /-- Whether a prelude callable's spelling names the exchange, whose type
-  parameter is compiler-owned: its reference operands supply it and no call
-  writes it (OP-10, OP-11, part L5). -/
-  exchange : String → Bool := fun _ => false
   /-- Whether an actual's declared effect row is a subset of a formal's,
   after normalization (EFF-1, EFF-2, part L6). -/
   rowSubset : List STok → List STok → Bool := fun a b => a.all b.contains
+
+/-- Prelude entries whose class is finer than a module path's domain. -/
+def L3Params.prelExtra (_ : L3Params) : List (String × DeclClass) :=
+  (Prelude.nominals.flatMap fun (n, d) =>
+    if d.isOpaque then [(n, DeclClass.structCtor)]
+    else d.variants.map fun v => (v.name, DeclClass.enumVariant)) ++
+  Prelude.bounds.map fun n => (n, .builtinBound)
+
+def L3Params.prelSig (_ : L3Params) := Prelude.signature
+
+def L3Params.exchange (_ : L3Params) (n : String) := n == "swap"
 
 -- spec TYPE-6 63628149027eac10
 /-- A reserved spelling's class and ordinal [OP-7]: an operation name's
@@ -457,6 +459,17 @@ def DeclSort.reserved : DeclSort → Bool
   | .topLevel | .param | .sigParam | .result | .contractDef | .localBinding | .armBinder | .loopBinder
   | .atomicBinder | .field | .fnParam => true
   | _ => false
+
+/-- Prelude entries whose class is finer than a module path's domain. -/
+def L3Params.prelExtra (_ : L3Params) : List (String × DeclClass) :=
+  (Prelude.nominals.flatMap fun (n, d) =>
+    if d.isOpaque then [(n, DeclClass.structCtor)]
+    else d.variants.map fun v => (v.name, DeclClass.enumVariant)) ++
+  Prelude.bounds.map fun n => (n, .builtinBound)
+
+def L3Params.prelSig (_ : L3Params) := Prelude.signature
+
+def L3Params.exchange (_ : L3Params) (n : String) := n == "swap"
 
 -- spec TYPE-6 63628149027eac10
 /-- Condition 1: a declaration in a covered role whose spelling is a

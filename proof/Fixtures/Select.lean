@@ -92,8 +92,7 @@ def sample : List (Stage × Rejection) :=
 /-- Parameters for the guards: `Box` is the one type whose own storage is on
 the heap. -/
 def selectParams : Params :=
-  { prel := [],
-    ownStorageOnHeap := fun t => t.head? == some (.head "Box" 1),
+  { ownStorageOnHeap := fun t => t.head? == some (.head "Box" 1),
     partStep := fun _ => [] }
 
 /-- The fuel of the guards' compositions. -/

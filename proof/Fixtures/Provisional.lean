@@ -56,7 +56,7 @@ def isTableRow (n : String) : Bool :=
 
 /-- The provisional resolution of a callee: a struct of the source, or a
 variant of an enum of the source, named alone or after its enum; a function
-of the source, after its aliases; the prelude's `Bool` variants; the host function `exit_status`;
+of the source, after its aliases; the prelude's enum variants; the host function `exit_status`;
 the prelude functions `array_filled` and `swap`; and any other name that
 spells a value row of the operation table. -/
 def callee (src : Source) (path : List String) : Callee :=
@@ -64,10 +64,10 @@ def callee (src : Source) (path : List String) : Callee :=
     ((List.range vs.length).zip vs).find? (·.2.1 == v) |>.map fun (i, _, fs) => Callee.construction i fs
   let named : String → Callee := fun n =>
     if (src.fn? n).isSome then Callee.function n
-    else if n == "False" then .construction 0 []
-    else if n == "True" then .construction 1 []
+    else if let some c := Prelude.constructor? n then
+      .construction c.tag (c.variant.fields.map (·.name))
     else if n == "array_filled" then .operation "array_filled"
-    else if n == "swap" then .exchange
+    else if n == "swap" && (Prelude.signature n).isSome then .exchange
     else if isTableRow n then .operation n
     else .unresolved s!"the callee {n} is outside the provisional resolution"
   match src.expand path with

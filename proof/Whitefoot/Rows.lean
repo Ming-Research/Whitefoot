@@ -946,7 +946,7 @@ def withExpr {Q : Type} (prm : Params) (src : Source) (act : ActId) (scope : Lis
     | .exchange =>
       withAtoms prm src act scope fuel (args.map (·.2)) fun hs =>
         match hs with
-        | [.ref a, .ref b] => .consume a fun va => .consume b fun vb => .write a vb (.write b va (k (.owned .unit)))
+        | [.ref a, .ref b] => .exchange a b (k (.owned .unit))
         | _ => .outside "the exchange takes two references"
     | .function _ => .outside "a function call outside a call position"
     | .object _ => .outside "an object's creation or share outside a binding's right side"

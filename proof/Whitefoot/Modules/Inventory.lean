@@ -1,4 +1,5 @@
 import Whitefoot.Modules.Graph
+import Whitefoot.Prelude.Records
 
 /-!
 # A module's inventory, its forms and its aliases (part L13)

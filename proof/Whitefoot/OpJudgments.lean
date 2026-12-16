@@ -593,6 +593,26 @@ def exchange (s : Store) (p q : Place) : Option Store :=
     | none => none
   | _, _ => none
 
+/-- The construct row performs exactly the store transition of OP-11,
+including when a member reaches redirected places. Both reads and both
+writes must be admitted by the ordinary access checks. -/
+theorem execExchange {P : Type} (r : StrandReach) (p q : Place) (s : Store)
+    (acc : List RowEvent) (next : Row P) (a b : Held) (mid after : Store)
+    (ha : s.get? (p.redirectBy r.redirect) = some a)
+    (hb : s.get? (q.redirectBy r.redirect) = some b)
+    (hp : s.put (p.redirectBy r.redirect) (some b) = some mid)
+    (hq : mid.put (q.redirectBy r.redirect) (some a) = some after)
+    (rp : Access.defined ⟨.read, p.redirectBy r.redirect, false, false⟩ s r.holding = true)
+    (rq : Access.defined ⟨.read, q.redirectBy r.redirect, false, false⟩ s r.holding = true)
+    (wp : Access.defined ⟨.write, p.redirectBy r.redirect, false, false⟩ s r.writeHolding = true)
+    (wq : Access.defined ⟨.write, q.redirectBy r.redirect, false, false⟩ mid r.writeHolding = true) :
+    exchange s (p.redirectBy r.redirect) (q.redirectBy r.redirect) = some after ∧
+    ∃ es, execRow r (.exchange p q next) s acc = execRow r next after es := by
+  constructor
+  · simp [exchange, ha, hb, hp, hq]
+  · simp only [Row.exchange, execRow, rp, rq, wp, wq, ha, hb, hp, hq]
+    exact ⟨_, rfl⟩
+
 /-- A step of a place's path as the equality allowance reads it: a field, or
 an index by a term. -/
 inductive PathStep where
