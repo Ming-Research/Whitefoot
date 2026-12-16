@@ -12,7 +12,7 @@ owned parts, including parts of an instance whose checks fail.
 -/
 
 namespace Kernel
-open Modules (Params TyRef Program Inst DeclRef)
+open Modules (Params TyRef Inst DeclRef)
 open L3
 
 namespace PartsWalk
@@ -35,9 +35,9 @@ private theorem stable (le : fuel ≤ more) (h : Modules.partsLoop pr fuel q see
       | cons r rs =>
         rw [Modules.partsLoop] at h ⊢
         split at h <;> rename_i test
-        · rw [if_pos test]
+        · rw [ite_eq_left test]
           exact h
-        · rw [if_neg test]
+        · rw [ite_eq_right test]
           exact ih (Nat.le_of_succ_le_succ le) h
 
 private theorem holds_stable (le : fuel ≤ more) (h : Modules.holdsHeap pr fuel x = some b) :
@@ -83,7 +83,7 @@ private theorem Queue.advance (h : Queue pr start done (x :: q) seen)
     (miss : pr.ownStorageOnHeap x ≠ true) :
     Queue pr start (done ++ [x]) (q ++ fresh pr x seen) (seen ++ fresh pr x seen) := by
   have hx := h.reached x (by rw [h.order]; exact List.mem_append_right _ List.mem_cons_self)
-  refine ⟨by simp only [h.order, List.append_assoc, List.singleton_append, List.cons_append],
+  refine ⟨by simp only [h.order, List.append_assoc, List.cons_append, List.nil_append],
     List.nodup_append.mpr ⟨h.unique, ?_, ?_⟩,
     List.mem_append_left _ h.first, ?_, ?_⟩
   · exact nodup_fold ((pr.partStep x).filter (!seen.contains ·)) [] (by simp)
@@ -173,9 +173,8 @@ private theorem columns (proj : HeapProjection) (rows : UsesRows pr inv)
   have read : Ty.ofTyRef inv 0 ((t.toTyRef 0).length + 1) (t.toTyRef 0) = some (t, []) := by
     simpa only [Nat.add_zero, List.append_nil] using
       constReadback.2.1 inv 0 0 t [] 0 decls ok.1 ok.2
-  have decoded : decode inv (t.toTyRef 0) = some t := by
-    unfold decode
-    rw [read]
+  have decoded : L3.decode inv (t.toTyRef 0) = some t := by
+    simp only [L3.decode, read]
   rw [rows.1, rows.2]
   exact proj inv pr _ _ decoded
 
@@ -240,11 +239,11 @@ private theorem walksParts (proj : HeapProjection) (parts : PartTypesFinite)
 
 /-! ## A function's own use of the heap -/
 
-private def Allocates (pr : Params) (p : Program) (i : Inst) : Prop :=
+private def Allocates (pr : Params) (p : Modules.Program) (i : Inst) : Prop :=
   ∃ k result site, Modules.CallStep.op k result site ∈ Modules.callsOf pr p i ∧
     Modules.heapAllocating pr k result = true
 
-private theorem allocates_iff (pr : Params) (p : Program) (i : Inst) :
+private theorem allocates_iff (pr : Params) (p : Modules.Program) (i : Inst) :
     (Modules.callsOf pr p i).any (fun
       | .op k t _ => Modules.heapAllocating pr k t
       | _ => false) = true ↔ Allocates pr p i := by
@@ -264,7 +263,7 @@ private theorem has_hit {refs : List TyRef} :
 
 /-- One hit suffices even if other walks ran out of fuel. A negative
 answer requires a completed walk for every reference. -/
-private theorem uses_answer {p : Program} {i : Inst}
+private theorem uses_answer {p : Modules.Program} {i : Inst}
     (ans : Modules.usesHeapOnOwn pr fuel p i = some b) :
     (∀ more, fuel ≤ more → Modules.usesHeapOnOwn pr more p i = some b) ∧
     ((b = true ∧ (Allocates pr p i ∨
@@ -276,9 +275,9 @@ private theorem uses_answer {p : Program} {i : Inst}
   · rename_i hit
     cases ans
     refine ⟨fun _ _ => ?_, .inl ⟨rfl, .inl ((allocates_iff pr p i).mp hit)⟩⟩
-    rw [if_pos hit]
+    rw [ite_eq_left hit]
   · rename_i noCall
-    simp only [if_neg noCall]
+    simp only [ite_eq_right noCall]
     split at ans
     · rename_i hit
       cases ans
@@ -286,7 +285,7 @@ private theorem uses_answer {p : Program} {i : Inst}
       refine ⟨?_, .inl ⟨rfl, .inr ⟨r, mem, h⟩⟩⟩
       intro more le
       have later : Modules.holdsHeap pr more r = some true := holds_stable le h
-      rw [if_pos (has_hit.mpr ⟨r, mem, later⟩)]
+      rw [ite_eq_left (has_hit.mpr ⟨r, mem, later⟩)]
     · rename_i miss
       split at ans
       · rename_i all
@@ -306,7 +305,7 @@ private theorem uses_answer {p : Program} {i : Inst}
           apply List.map_congr_left
           intro r hr
           exact (holds_stable le (clear r hr)).trans (clear r hr).symm
-        rw [eq, if_neg miss, if_pos all]
+        rw [eq, ite_eq_right miss, ite_eq_left all]
       · cases ans
 
 end PartsWalk
@@ -413,8 +412,8 @@ private theorem walk_last {α : Type} {step : α → α → Prop} {x y : α} (pa
     · exact .inr ⟨x, .refl _, first⟩
     · exact .inr ⟨z, .next x y z first path, last⟩
 
-variable {pr : Params} {l3 : L3Params} {sel : Modules.Select} {p : Program} {u : Modules.BoundUnit}
-  {enc : Encoding} {r : DeclRef} {i : Instance} {sc : NameScope}
+variable {pr : Params} {l3 : L3Params} {sel : Modules.Select} {p : Modules.Program}
+  {u : Modules.BoundUnit} {enc : Encoding} {r : DeclRef} {i : L3.Instance} {sc : NameScope}
 
 /-- An entry has a scope in the bound unit. At every later definition,
 the last call's dependency supplies the receiver's module. The definition
@@ -450,7 +449,7 @@ private theorem root_domain (scopes : ScopeTypeSources) (passed : ModulesPass pr
   have source : ScopeTypes sc (Inventory.ofProgram pr l3 p) := by
     obtain ⟨m, hm, f, d, hd, _, _, rfl⟩ := reached_scope passed finite entry reach defined
     exact scopes pr l3 sel p u passed m hm f d hd
-  obtain ⟨applied, scoped⟩ := source.1 w value
+  obtain ⟨applied, inScope⟩ := source.1 w value
   obtain ⟨closed, headers, _, _, _, args, _, _⟩ := view r entry i reach
   have kinds := (headers sc (.inl defined)).1
   obtain ⟨nt, nc⟩ := counts i.args
@@ -458,7 +457,7 @@ private theorem root_domain (scopes : ScopeTypeSources) (passed : ModulesPass pr
   rw [kinds, PartTypes.header_consts] at nc
   have domain : Scoped (typeParts i.args).length (constants i.args).length w := by
     rw [nt, nc]
-    exact scoped
+    exact inScope
   exact ⟨applied.subst args _, domain.subst (types_scoped i.args closed) (constants_scoped closed)⟩
 
 end PartsWalk
