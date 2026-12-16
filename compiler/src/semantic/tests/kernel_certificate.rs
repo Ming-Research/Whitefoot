@@ -248,6 +248,7 @@ fn inner(p: u64, k: u64, j: u64, n: u64) -> at: u64 pure waits contract {{
     let text = rejection.render();
     assert!(text.contains("binding: pending"), "{text}");
     assert!(text.contains("let seen = pending;"), "{text}");
+    assert!(text.contains("let pending = spawn worker();"), "{text}");
     assert_eq!(rejection.repair().iter().map(Alternative::kind).collect::<Vec<_>>(), vec!["move-to-join"]);
     assert!(text.contains("repair: a proof does not join a spawned call. Use its result in the proof only where executable code has joined it, moving a local invariant immediately before that statement if its other operands are available there"), "{text}");
 }

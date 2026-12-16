@@ -1006,4 +1006,5 @@ fn main() -> status: std::process::ExitStatus pure waits {
     assert_eq!(at, "pending", "{text}");
     assert_eq!(failure.source_coordinate().unwrap().start().value(), source.find("pending times").unwrap() as u64);
     assert!(text.contains("binding: pending") && text.contains("let seen = pending;"), "{text}");
+    assert!(text.contains("let pending = spawn worker();"), "{text}");
 }
