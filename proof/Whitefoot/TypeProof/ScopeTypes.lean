@@ -975,5 +975,306 @@ theorem placements (decides : PlacementDecides) (decls : Declarations inv) {sc :
     obtain ⟨x, site⟩ := v
     simp [judgeType9, firstReject, eq, e, Verdict.toRejection] at ok
 
+/-! ## The two parameter numberings -/
+
+open Modules (Generic DeclView LocalName WTok)
+
+/-- The header and local declarations classify each group binder by
+spelling. An ordinary position contributes to exactly one numbering. -/
+private def typeNames (gs : List Generic) : List String :=
+  gs.flatMap fun g =>
+    if g.kind == "interface" then g.binders.filter Modules.isTypeId
+    else if g.kind == "const" then [] else if g.kind == "fn" then [] else [g.name]
+
+private theorem boundsLength (sc : NameScope) :
+    (boundsOf sc sc.d).length = (typeNames sc.d.header.generics).length := by
+  have h : (header sc).count .ty = (boundsOf sc sc.d).length := PartTypes.header_types sc
+  rw [← h]
+  unfold header expandParams typeNames
+  apply PartTypes.count_indexed
+  intro i g
+  dsimp only
+  split
+  · cases groupScope sc g with
+    | none =>
+      apply PartTypes.binder_count (b := fun s => s) (List.map_id _)
+      intro b
+      cases h : Modules.isTypeId b <;> simp only [h, Bool.false_eq_true, ↓reduceIte] <;> rfl
+    | some pair =>
+      obtain ⟨r, dst⟩ := pair
+      rw [List.map_append, List.count_append]
+      refine (congr (congrArg Nat.add ?_) ?_).trans (Nat.add_zero _)
+      · apply PartTypes.binder_count (PartTypes.indexed_snd _)
+        rintro ⟨j, b⟩
+        dsimp only
+        cases h : Modules.isTypeId b <;> simp only [h, Bool.false_eq_true, ↓reduceIte]
+        all_goals repeat' split
+        all_goals rfl
+      · apply List.count_eq_zero_of_not_mem
+        simp [List.mem_map, kindOf]
+  · repeat' split
+    all_goals rfl
+
+private theorem indexBound {xs : List String} {n : String} (mem : n ∈ xs) :
+    xs.findIdx (· == n) < xs.length := by
+  induction xs with
+  | nil => cases mem
+  | cons y ys ih =>
+    rw [List.findIdx_cons, List.length_cons]
+    split
+    · exact Nat.zero_lt_succ _
+    · rename_i ne
+      exact Nat.succ_lt_succ (ih ((List.mem_cons.mp mem).resolve_left fun e => ne (beq_iff_eq.mpr e.symm)))
+
+private theorem typeIndex {n : String} (mem : n ∈ typeNames sc.d.header.generics) :
+    typeParamIndex sc.d n < (boundsOf sc sc.d).length := by
+  rw [boundsLength, typeParamIndex]
+  have sub (gs : List Generic) : (typeBinders gs).Sublist (typeNames gs) := by
+    induction gs with
+    | nil => exact .slnil
+    | cons g gs ih =>
+      unfold typeBinders typeNames at *
+      rw [List.flatMap_cons, List.flatMap_cons]
+      apply List.Sublist.append _ ih
+      by_cases group : (g.kind == "interface") = true
+      · simp [group]
+      by_cases ty : g.kind = ""
+      · simp [ty]
+      · simp [group, ty]
+  have h := sub sc.d.header.generics
+  rcases Nat.lt_or_eq_of_le h.length_le with lt | eq
+  · exact Nat.lt_of_le_of_lt (List.findIdx_le_length ..) lt
+  · rw [h.eq_of_length eq]
+    exact indexBound mem
+
+/-- Only the generics contribute type and const declarations to
+the local name table. Result names and statement binders are values. -/
+private def FromHeader (d : DeclView) (l : LocalName) : Prop :=
+  match l.sort with
+  | .typeParam => l.name ∈ typeNames d.header.generics
+  | .constParam => l.name ∈ constBinders d.header.generics
+  | _ => True
+
+set_option maxHeartbeats 800000 in
+private theorem headerName {d : DeclView} {l : LocalName}
+    (mem : l ∈ d.localDecls) : FromHeader d l := by
+  unfold Modules.DeclView.localDecls at mem
+  simp only [List.mem_append] at mem
+  rcases mem with ((((gens | sigs) | params) | results) | defs) | body
+  · obtain ⟨g, hg, h⟩ := List.mem_flatMap.mp gens
+    split at h
+    · rename_i group
+      obtain ⟨b, hb, rfl⟩ := List.mem_map.mp h
+      cases ty : Modules.isTypeId b
+      · simp only [FromHeader, Modules.groupBinder, ty, Bool.false_eq_true, ↓reduceIte]
+        exact List.mem_flatMap.mpr ⟨g, hg, by simp [group, ty, hb]⟩
+      · simp only [FromHeader, Modules.groupBinder, ty, ↓reduceIte]
+        exact List.mem_flatMap.mpr ⟨g, hg, by simp [group, ty, hb]⟩
+    · rename_i ordinary
+      split at h
+      · rename_i c
+        obtain rfl := List.mem_singleton.mp h
+        exact List.mem_flatMap.mpr ⟨g, hg, by simp only [ordinary, c, ↓reduceIte]; simp⟩
+      split at h
+      · obtain rfl := List.mem_singleton.mp h
+        trivial
+      · rename_i c f
+        obtain rfl := List.mem_singleton.mp h
+        exact List.mem_flatMap.mpr ⟨g, hg, by simp only [ordinary, c, f, ↓reduceIte]; simp⟩
+  · obtain ⟨⟨_, g⟩, _, h⟩ := List.mem_flatMap.mp sigs
+    dsimp only at h
+    split at h
+    · rcases List.mem_append.mp h with h | h <;>
+        obtain ⟨_, _, rfl⟩ := List.mem_map.mp h <;> trivial
+    · cases h
+  · obtain ⟨_, _, rfl⟩ := List.mem_map.mp params
+    trivial
+  · obtain ⟨_, _, rfl⟩ := List.mem_map.mp results
+    trivial
+  · obtain ⟨_, _, rfl⟩ := List.mem_map.mp defs
+    trivial
+  · obtain ⟨⟨_, stmt⟩, _, h⟩ := List.mem_flatMap.mp body
+    dsimp only at h
+    cases k : stmt.kind <;> rw [k] at h
+    all_goals repeat' first
+      | exact True.intro
+      | contradiction
+      | (obtain ⟨_, _, rfl⟩ := List.mem_map.mp h)
+      | (obtain ⟨_, _, h⟩ := List.mem_flatMap.mp h)
+      | (rcases List.mem_cons.mp h with rfl | h)
+      | split at h
+
+private theorem localName {u : NameUse} {l : LocalDecl}
+    (unique : LookupUnique) (checked : CheckedScope sc inv)
+    (domain : u.domain ≠ .label) (get : lookup sc u = .ok (.local l)) :
+    ∃ n, u.path.single? = some n ∧ l.name = n ∧ l.cls ∈ u.admits ∧
+      (l.cls = .genericType → n ∈ typeNames sc.d.header.generics) ∧
+      (l.cls = .constGeneric → n ∈ constBinders sc.d.header.generics) ∧
+      l.cls ≠ .namedConst ∧ l.cls ≠ .nominalType := by
+  cases e : u.path.single? with
+  | none =>
+    unfold lookup at get
+    rw [e] at get
+    split at get <;> cases get
+    rename_i eq
+    have h : Found.local l ∈ [Found.local l] := List.mem_cons_self
+    rw [← eq] at h
+    obtain ⟨_, _, m⟩ := List.mem_flatMap.mp h
+    obtain ⟨_, _, absurd⟩ := List.mem_map.mp m
+    cases absurd
+  | some n =>
+    have one := unique sc u _ domain (by simp [e]) get
+    have h : Found.local l ∈ sc.candidates u := by rw [one]; simp
+    simp only [NameScope.candidates, e] at h
+    obtain ⟨part, cls⟩ := List.mem_filter.mp h
+    rcases List.mem_append.mp part with loc | global
+    · obtain ⟨a, ha, eq⟩ := List.mem_map.mp loc
+      cases eq
+      obtain ⟨hl, ok⟩ := List.mem_filter.mp ha
+      have name : a.name = n := beq_iff_eq.mp (Bool.and_eq_true.mp (Bool.and_eq_true.mp ok).1).1
+      refine ⟨n, rfl, name, by simpa [Found.cls] using cls, ?_⟩
+      rw [← name]
+      have ls : sc.locals = localsOf sc.d := congrArg NameScope.locals checked.2.2.1
+      rw [ls] at hl
+      obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hl
+      have source := headerName hx
+      cases p : x.pos <;> cases s : x.sort <;>
+        simp [Modules.LocalName.decl, p, s, localClass, FromHeader] at source ⊢ <;> exact source
+    · unfold moduleCandidates at global
+      have mem := (PartTypes.candidate_mem _ _ [] global).resolve_left (by simp)
+      split at mem <;> simp at mem
+
+/-! ## Const arguments, including arguments written by a binding -/
+
+private theorem constTerm {n : Nat} {site : Site} {t : Modules.CTerm}
+    (unique : LookupUnique) (checked : CheckedScope sc inv) (bound : ncOf sc ≤ n)
+    (resolve : ∀ name, t = .name name → ∃ x, lookup sc (constNameUse name pt site) = .ok x) :
+    ∃ a, elabCTerm sc pt site t = .ok a ∧ ConstScoped n a := by
+  cases t with
+  | num v => exact ⟨.lit v, rfl, True.intro⟩
+  | name name =>
+    obtain ⟨x, get⟩ := resolve name rfl
+    rw [elabCTerm, get]
+    cases x with
+    | «local» l =>
+      obtain ⟨k, hk, _, cls, _, binder, other, _⟩ := localName unique checked (by decide) get
+      change some name = some k at hk
+      cases hk
+      change l.cls ∈ [DeclClass.namedConst, .constGeneric] at cls
+      have h := binder (List.mem_singleton.mp ((List.mem_cons.mp cls).resolve_left other))
+      exact ⟨_, rfl, Nat.lt_of_lt_of_le (indexBound h) bound⟩
+    | target target cls =>
+      cases target <;> repeat' first | exact ⟨_, rfl, True.intro⟩ | split
+
+private theorem scopedAtToken {n : Nat} {c : Modules.ConstW} {site : Site}
+    (lr : LookupByRoleOnly) (unique : LookupUnique) (checked : CheckedScope sc inv)
+    (bound : ncOf sc ≤ n) (clean : ConstLookups sc [])
+    (written : ∃ w s, (pt, w, s) ∈ sc.d.constRoots ∧ WTok.const c ∈ w) :
+    ∃ a, elabConst sc pt site c = .ok a ∧ ConstScoped n a := by
+  obtain ⟨w, s, hw, hc⟩ := written
+  obtain ⟨root, atRoot⟩ := List.mem_iff_getElem?.mp hw
+  obtain ⟨tok, atTok⟩ := List.mem_iff_getElem?.mp hc
+  let sites := sc.d.sitesAt root tok s
+  have nameOk (name : String) (use : Site)
+      (here : c.left = .name name ∧ use = sites.left.getD sites.argument ∨
+        ∃ op mode, c.op = some (op, mode, .name name) ∧ use = sites.right.getD sites.argument) :
+      ∃ x, lookup sc (constNameUse name pt site) = .ok x := by
+    rw [lr sc (constNameUse name pt site) (constNameUse name pt use) rfl rfl rfl rfl]
+    cases e : lookup sc (constNameUse name pt use) with
+    | ok x => exact ⟨x, rfl⟩
+    | error miss =>
+      obtain ⟨_, _, mem⟩ := clean root tok pt w s c atRoot atTok name use here miss e
+      cases mem
+  obtain ⟨a, ha, ca⟩ := constTerm (pt := pt) (site := site) (t := c.left) unique checked bound
+    (fun name eq => nameOk name _ (.inl ⟨eq, rfl⟩))
+  unfold elabConst
+  cases hop : c.op with
+  | none => exact ⟨a, by rw [ha]; rfl, ca⟩
+  | some op =>
+    obtain ⟨o, mode, right⟩ := op
+    obtain ⟨b, hb, cb⟩ := constTerm (pt := pt) (site := site) (t := right) unique checked bound
+      (fun name eq => nameOk name _ (.inr ⟨o, mode, by rw [hop, eq], rfl⟩))
+    exact ⟨.op (o ++ mode) a b, by rw [ha, hb]; rfl, And.intro ca cb⟩
+
+private theorem prefixItems {fuel k : Nat} {rest tail : TyW} {ws : List TyW}
+    (read : takeItems fuel k rest = some (ws, tail)) : rest = ws.flatten ++ tail := by
+  induction fuel generalizing k rest ws tail with
+  | zero =>
+    cases k <;> cases read
+    rfl
+  | succ fuel ih =>
+    cases k with
+    | zero => cases read; rfl
+    | succ k =>
+      cases rest with
+      | nil => cases read
+      | cons tok rest =>
+        rw [takeItems] at read
+        split at read <;> try contradiction
+        rename_i children rem h
+        split at read <;> try contradiction
+        rename_i siblings suffix e
+        cases read
+        rw [ih h, ih e]
+        simp
+
+private def WrittenToken (sc : NameScope) (pt : Point) (tok : WTok) : Prop :=
+  ∃ w s, (pt, w, s) ∈ sc.d.constRoots ∧ tok ∈ w
+
+private theorem suppliedToken {a : ConstSlot} {root start j pos : Nat} {ws : List TyW}
+    (supplies : SuppliesConst a sc pt s root start ws j pos)
+    (within : ∀ tok ∈ ws.flatten, WrittenToken sc pt tok) :
+    WrittenToken a.source a.point (.const a.value) ∧
+      (a.source = sc ∨ a.source.d.bindsTo.isSome = true) := by
+  induction supplies with
+  | direct sc pt s root start rest src point _ =>
+    rw [src, point]
+    exact ⟨within _ List.mem_cons_self, .inl rfl⟩
+  | later sc pt s root start it rest xs j useTok exp later ih =>
+    exact ih fun tok ht => within tok (List.mem_append_right _ ht)
+  | forward sc pt s root start q r iface gi g args j rest target intro get src point _ =>
+    rw [src, point]
+    refine ⟨within _ ?_, .inl rfl⟩
+    have mem : [.const a.value] ∈ args := List.mem_iff_getElem?.mpr ⟨j, get⟩
+    exact List.mem_append_left _ (List.mem_cons_of_mem _
+      (List.mem_flatten.mpr ⟨_, mem, List.mem_cons_self⟩))
+  | binding sc pt s root start q r b src target args rest j inner group source app child ih =>
+    have decl : src.d = b := by
+      obtain ⟨⟨m, f⟩, _, rfl⟩ := Option.map_eq_some_iff.mp source
+      rfl
+    have head : (none, WTok.name target args.length :: args.flatten, b.site) ∈ src.d.constRoots := by
+      rw [decl, Modules.DeclView.constRoots]
+      apply List.mem_append_left
+      apply List.mem_append_left
+      apply List.mem_append_left
+      rw [Modules.DeclView.constHeader]
+      iterate 5 apply List.mem_append_left
+      rw [app]
+      exact List.mem_cons_self
+    obtain ⟨hw, eq | fromBinding⟩ := ih fun tok ht =>
+      ⟨_, _, head, List.mem_cons_of_mem _ ht⟩
+    · exact ⟨hw, .inr (by rw [eq, decl, app]; rfl)⟩
+    · exact ⟨hw, .inr fromBinding⟩
+
+/-- The argument's site belongs to the application. Its names belong
+to the source of the supplied token, even through a chain of bindings. -/
+theorem writtenConst (lr : LookupByRoleOnly) (unique : LookupUnique)
+    (coverage : ConstCoverage sc)
+    (sources : ∀ a ∈ sc.d.constSlots sc, (a.source = sc ∨ a.source.d.bindsTo.isSome = true) →
+      CheckedScope a.source inv ∧ ConstLookups a.source [] ∧ ncOf a.source ≤ ncOf sc)
+    (slot : ConstSlot) (ty : Ty) (written : WrittenConst sc slot ty) :
+    ∃ a, elabConst slot.source slot.point slot.sites.argument slot.value = .ok a ∧
+      ConstScoped (ncOf sc) a := by
+  have mem := (coverage.2.1 slot).mpr ⟨ty, written⟩
+  obtain ⟨_, pt, s, dom, q, ws, app, supplies, _, _⟩ := written
+  obtain ⟨w, pre, rest, tail, root, _, read, how⟩ := app
+  have hw : (pt, w, s) ∈ sc.d.constRoots := List.mem_iff_getElem?.mpr ⟨_, root⟩
+  have inside (tok : WTok) (ht : tok ∈ ws.flatten) : WrittenToken sc pt tok := by
+    refine ⟨w, s, hw, ?_⟩
+    rcases how with ⟨_, rfl⟩ | ⟨_, rfl, _⟩ <;> rw [prefixItems read] <;> simp [ht]
+  obtain ⟨hwritten, src⟩ := suppliedToken supplies inside
+  obtain ⟨checked, clean, bound⟩ := sources slot mem src
+  exact scopedAtToken lr unique checked bound clean hwritten
+
 end Scope
 end Kernel.L3

@@ -556,28 +556,28 @@ private theorem formal_parts (ea : ExpandedArguments) (ks : List Kind) :
   simpa only [List.take_length, List.take_of_length_le (Nat.le_of_eq len)] using
     first ks.length (Nat.le_refl _)
 
-private theorem indexed_snd {α : Type} (xs : List α) :
+theorem indexed_snd {α : Type} (xs : List α) :
     (Modules.indexed xs).map Prod.snd = xs := by
   apply List.ext_getElem
   · simp [Modules.indexed]
   · intro i _ _
     simp [Modules.indexed, List.getElem_zip]
 
-private theorem binder_count {α : Type} {xs : List α} {f : α → XParam} {b : α → String}
+theorem binder_count {α : Type} {xs : List α} {f : α → XParam} {b : α → String}
+    {k : Kind} {accept : String → Bool}
     {bs : List String} (eq : xs.map b = bs)
-    (kind : ∀ x, kindOf (f x) = if Modules.isTypeId (b x) then .ty else .const) :
-    ((xs.map f).map kindOf).count .const = (bs.filter (!Modules.isTypeId ·)).length := by
+    (kind : ∀ x, (kindOf (f x) == k) = accept (b x)) :
+    ((xs.map f).map kindOf).count k = (bs.filter accept).length := by
   subst bs
   induction xs with
   | nil => rfl
   | cons x xs ih =>
-    simp only [List.map_cons, kind, List.filter_cons, List.count_cons]
-    cases Modules.isTypeId (b x) <;> simp only [Bool.not_true, Bool.not_false, Bool.false_eq_true,
-      ↓reduceIte, List.length_cons, ih] <;> rfl
+    simp only [List.map_cons, List.filter_cons, List.count_cons, ← kind, ih]
+    cases kindOf (f x) <;> cases k <;> first | rfl | simp
 
-private theorem count_indexed {α : Type} (xs : List α) (f : Nat × α → List XParam)
-    (g : α → List String) (eq : ∀ i x, ((f (i, x)).map kindOf).count .const = (g x).length) :
-    (((Modules.indexed xs).flatMap f).map kindOf).count .const = (xs.flatMap g).length := by
+theorem count_indexed {α : Type} {k : Kind} (xs : List α) (f : Nat × α → List XParam)
+    (g : α → List String) (eq : ∀ i x, ((f (i, x)).map kindOf).count k = (g x).length) :
+    (((Modules.indexed xs).flatMap f).map kindOf).count k = (xs.flatMap g).length := by
   conv => rhs; rw [← indexed_snd xs]
   generalize Modules.indexed xs = ys
   induction ys with
@@ -601,7 +601,7 @@ theorem header_consts (sc : NameScope) :
     | none =>
       apply binder_count (b := fun s => s) (List.map_id _)
       intro b
-      split <;> rfl
+      cases h : Modules.isTypeId b <;> simp only [h, Bool.false_eq_true, ↓reduceIte, Bool.not_true, Bool.not_false] <;> rfl
     | some pair =>
       obtain ⟨r, dst⟩ := pair
       rw [List.map_append, List.count_append]
@@ -609,7 +609,9 @@ theorem header_consts (sc : NameScope) :
       · apply binder_count (indexed_snd _)
         rintro ⟨j, b⟩
         dsimp only
-        repeat' split
+        cases h : Modules.isTypeId b <;>
+          simp only [h, Bool.false_eq_true, ↓reduceIte, Bool.not_true, Bool.not_false]
+        all_goals repeat' split
         all_goals rfl
       · apply List.count_eq_zero_of_not_mem
         simp [List.mem_map, kindOf]
@@ -910,7 +912,7 @@ private theorem named_head {sc : NameScope} {s : Site} {w : TyW}
 
 /-! ## Group names and type names -/
 
-private theorem candidate_mem (x : Found) (xs acc : List Found)
+theorem candidate_mem (x : Found) (xs acc : List Found)
     (mem : x ∈ xs.foldl (fun a y => if a.any (·.key == y.key) then a else a ++ [y]) acc) :
     x ∈ acc ∨ x ∈ xs := by
   induction xs generalizing acc with
