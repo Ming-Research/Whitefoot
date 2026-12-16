@@ -505,94 +505,95 @@ def direct : Script := ⟨[
 example : Passes (P := Pt) (fun k => k (errorValue 7)) {} {} (errorValue 7) :=
   ⟨{}, [], fun _ => rfl⟩
 
--- The handoff consumes the operand exactly once, in the store the
--- earlier release and the other strand's write have left.
-def changed := (follow "operand" (atPoint ++ [[0], []])).get (by rfl)
-def operand := v ([], 1) "operand"
+-- Check the consuming handoff for any store with the operand present.
+-- The guard above fixes that value to error 9 in the changed execution.
+example (store : Store) (h : Held) (p : Place)
+    (read : store.get? p = some h) (allowed : (Access.mk .consume p false false).defined store [] = true)
+    (after : Store) (taken : store.put p none = some after) :
+    Passes (P := Pt) (fun k => .consume p k) {} store h := by
+  refine ⟨after, [.access { kind := .consume, place := p } none], fun k => ?_⟩
+  simp [execRow, StrandReach.writeHolding, Place.redirectBy, allowed, read, taken]
 
-example : Passes (P := Pt) (fun k => .consume operand k) {} changed.store (errorValue 9) :=
-  ⟨changed.store.setRoot operand.root none, [.access { kind := .consume, place := operand } none],
-    fun _ => rfl⟩
-
-def directStrand := (((atRun direct).get (by rfl)).strand? []).get (by rfl)
-
-example : CallerReceives directStrand (directStrand.frames.head?.get (by rfl))
-    (.agg false 1 (.full (u8 7) .nil))
-    ((afterRun direct).get (by rfl)) := by
-  intro d _ hd
-  have h : [v ([], 0) "answer"] = [d] := hd
-  cases h
-  rfl
+#guard ((afterRun direct).bind fun m => m.store.get? (v ([], 0) "answer")) == some (errorValue 7)
 
 abbrev c := script "%ret"
 abbrev root : StepSource := .strand []
 abbrev other : StepSource := .strand [0]
 abbrev saved := v ([], 1) "%ret"
 
-def exitState := (follow "%ret" forwarded).get (by rfl)
-def released := (stepAt c {} exitState root).get (by rfl)
-def ended := (stepAt c {} released root).get (by rfl)
-def ready := (stepAt c {} ended root).get (by rfl)
-def returned := (stepAt c {} ready root).get (by rfl)
-def overwritten := (stepAt c {} exitState other).get (by rfl)
-def rewritten := (stepAt c {} overwritten other).get (by rfl)
-
--- Test the path predicates on the actual steps, including both paths
--- from exitState. A split at the first label has the given successor.
-private theorem eachCons {m n last : Machine Pt} {src : StepSource} {ss : List StepSource}
+-- Decide the two interval conditions while running the script. The
+-- equivalence lets the kernel check the split once for every schedule.
+private theorem onCons {m n last : Machine Pt} {src : StepSource} {ss : List StepSource}
     {p : Machine Pt → StepSource → Machine Pt → Prop}
-    (h : stepAt c {} m src = some n) (head : p m src n) (tail : OnReturnPath c {} n ss last p) :
-    OnReturnPath c {} m (src :: ss) last p := by
-  intro pre a post u u' eq hp hs ht
-  cases pre with
-  | nil =>
-    cases hp
-    cases eq
-    rw [h] at hs
-    cases hs
-    exact head
-  | cons x xs =>
-    obtain ⟨rfl, rfl⟩ := List.cons.inj eq
-    obtain ⟨z, hz, rest⟩ := hp.uncons
-    rw [h] at hz
-    cases hz
-    exact tail xs a post u u' rfl rest hs ht
+    (h : stepAt c {} m src = some n) (path : Confluence.Path (stepAt c {}) n ss last) :
+    OnReturnPath c {} m (src :: ss) last p ↔ p m src n ∧ OnReturnPath c {} n ss last p := by
+  constructor
+  · intro all
+    refine ⟨all [] src ss m n rfl (.nil _) h path, ?_⟩
+    intro pre a post u u' eq hp hs ht
+    exact all (src :: pre) a post u u' (by simp [eq]) (.cons _ _ _ _ _ h hp) hs ht
+  · rintro ⟨head, tail⟩ pre a post u u' eq hp hs ht
+    cases pre with
+    | nil =>
+      cases hp
+      cases eq
+      rw [h] at hs
+      cases hs
+      exact head
+    | cons x xs =>
+      obtain ⟨rfl, rfl⟩ := List.cons.inj eq
+      obtain ⟨z, hz, rest⟩ := hp.uncons
+      rw [h] at hz
+      cases hz
+      exact tail xs a post u u' rfl rest hs ht
 
 private theorem eachNil (m : Machine Pt) (p : Machine Pt → StepSource → Machine Pt → Prop) :
     OnReturnPath c {} m [] m p := by
   intro pre a post _ _ eq
   cases pre <;> cases eq
 
-example : Confluence.Path (stepAt c {}) exitState [root, root, root] ready ∧
-    OnReturnPath c {} exitState [root, root, root] ready (BeforeReturnRow []) ∧
-    ResultUntouched c {} exitState [root, root, root] ready saved := by
-  refine ⟨.cons _ released _ _ _ rfl (.cons _ ended _ _ _ rfl (.cons _ ready _ _ _ rfl (.nil _))), ?_, ?_⟩
-  · refine eachCons (n := released) rfl ?_ (eachCons (n := ended) rfl ?_
-      (eachCons (n := ready) rfl ?_ (eachNil _ _))) <;>
-      exact fun _ => ⟨_, rfl, by intro h; cases h⟩
-  · refine eachCons (n := released) rfl ?_ (eachCons (n := ended) rfl ?_
-      (eachCons (n := ready) rfl ?_ (eachNil _ _))) <;> exact ⟨rfl, Iff.rfl⟩
+private structure Checked (m : Machine Pt) (ss : List StepSource) where
+  last : Machine Pt
+  path : Confluence.Path (stepAt c {}) m ss last
+  beforeRow : Decidable (OnReturnPath c {} m ss last (BeforeReturnRow []))
+  untouched : Decidable (ResultUntouched c {} m ss last saved)
 
--- The sink itself cannot be counted as another cleanup step.
-example : ¬ OnReturnPath c {} ready [root] returned (BeforeReturnRow []) := by
-  intro hp
-  obtain ⟨t, ht, ne⟩ := hp [] root [] ready returned rfl (.nil _) rfl (.nil _) rfl
-  have eq : some ((ready.strand? []).get (by rfl)) = some t := ht
-  rw [← Option.some.inj eq] at ne
-  exact ne rfl
+private def check (m : Machine Pt) : (ss : List StepSource) → Option (Checked m ss)
+  | [] => some ⟨m, .nil _, isTrue (eachNil m _), isTrue (eachNil m _)⟩
+  | a :: ss => do
+    match h : stepAt c {} m a with
+    | none => none
+    | some n =>
+      let rest ← check n ss
+      letI := rest.beforeRow
+      letI : Decidable (OnReturnPath c {} n ss rest.last (LeavesResultAlone saved)) := rest.untouched
+      letI : Decidable (BeforeReturnRow [] m a n) := by unfold BeforeReturnRow; infer_instance
+      letI : Decidable (LeavesResultAlone saved m a n) := by
+        simp only [LeavesResultAlone, saved, v, Place.binding]
+        infer_instance
+      pure ⟨rest.last, .cons _ _ _ _ _ h rest.path,
+        decidable_of_iff _ (onCons (p := BeforeReturnRow []) h rest.path).symm,
+        decidable_of_iff _ (onCons (p := LeavesResultAlone saved) h rest.path).symm⟩
 
-example : Confluence.Path (stepAt c {}) exitState [other] overwritten ∧
-    ¬ ResultUntouched c {} exitState [other] overwritten saved := by
-  refine ⟨.cons _ overwritten _ _ _ rfl (.nil _), fun h => ?_⟩
-  have bad : false = true := (h [] other [] exitState overwritten rfl (.nil _) rfl (.nil _)).1
-  cases bad
+private def interval (ss : List StepSource) : Option (Bool × Bool) := do
+  let start ← follow "%ret" forwarded
+  let result ← check start ss
+  pure (@decide _ result.beforeRow, @decide _ result.untouched)
+
+#guard interval [] == some (true, true)
+#guard interval [root, root, root] == some (true, true)
+-- Including the sink consumes the result and crosses the row boundary.
+#guard interval [root, root, root, root] == some (false, false)
+#guard interval [other, root, root, root] == some (true, false)
 
 -- The second write puts back the same error but still accesses the place.
-example : overwritten.store.get? saved = rewritten.store.get? saved ∧
-    ¬ LeavesResultAlone saved overwritten other rewritten := by
-  refine ⟨rfl, fun h => ?_⟩
-  have bad : false = true := h.1
-  cases bad
+private def equalWrite : Option Bool := do
+  let m ← follow "%ret" (forwarded ++ [[0]])
+  let result ← check m [other]
+  pure (m.store.get? saved == some (errorValue 9) &&
+    result.last.store.get? saved == m.store.get? saved && !(@decide _ result.untouched))
+
+#guard equalWrite == some true
 
 end Forwarding
 
