@@ -1440,6 +1440,46 @@ def preciseCall : Program :=
 #guard prefixSites preciseCall == [atX 42]
 #guard prefixSites (preciseCall.typed fixtureParams l3Fixture) == [atX 42]
 
+-- In `musttail std::x::f()` the call starts nine bytes before its path.
+def tailPaths (head : Option Site) (uses : List Use) : Program :=
+  let span := Site.mk x.interfaceFile 0 20
+  let c := { callW target span with calleeSite := head }
+  inLibrary { items := [.decl (fnView "f" {} [stmt (.ret [.call c]) span] span)], uses }
+
+def tailUse : Use := { kind := .path .callable target, site := atX 9 }
+#guard prefixSites (tailPaths none [tailUse]) == [atX 9]
+#guard prefixSites (tailPaths (some (atX 9)) []) == [atX 9]
+#guard prefixSites ((tailPaths (some (atX 9)) [tailUse]).typed fixtureParams l3Fixture) == [atX 9]
+-- A different occurrence of the same path cannot supply this call's span.
+#guard prefixSites (tailPaths (some (atX 9)) [{ tailUse with site := atX 30 }]) == [atX 30, atX 9]
+#guard prefixSites (inLibrary {
+  items := [.decl (fnView "f" {} [stmt (.call (callW target (atX 40))) (atX 40)] (atX 10))]
+  uses := [tailUse] }) == [atX 9, atX 40]
+
+-- In `fn f<interface std::x::Key>()` the path occupies [15,26).
+def keyPath := stdP ["x", "Key"]
+def keySite : Site := ⟨x.interfaceFile, 15, 26⟩
+def keyUse : Use := { kind := .path .typeName keyPath, role := .signature, site := keySite }
+def keyIntro (head : Option Site) : Generic :=
+  { name := "Key", kind := "interface", group := some keyPath, groupSite := head }
+def groupPaths (gs : List Generic) (uses : List Use) (stop : Nat := 29) : Program :=
+  inLibrary { items := [.decl (fnView "f" { generics := gs } [] ⟨x.interfaceFile, 0, stop⟩)], uses }
+
+#guard prefixSites (groupPaths [keyIntro none] [keyUse]) == [keySite]
+#guard prefixSites (groupPaths [keyIntro (some keySite)] []) == [keySite]
+#guard prefixSites (inLibrary { items := [.decl
+  { fnView "f" { generics := [keyIntro none] } [] ⟨x.interfaceFile, 0, 29⟩ with
+    clientNames := [(keyUse, none)] }] }) == [keySite]
+#guard prefixSites ((groupPaths [keyIntro (some keySite)] [keyUse]).typed fixtureParams l3Fixture) == [keySite]
+-- Two introductions in one header have distinct spans even with one explicit use.
+#guard prefixSites (groupPaths [keyIntro (some keySite), keyIntro (some ⟨x.interfaceFile, 38, 49⟩)]
+  [keyUse] 52) == [keySite, ⟨x.interfaceFile, 38, 49⟩]
+
+-- `alias run = std::x::f;` has both an alias site and a path site.
+#guard prefixSites (inLibrary { items := [.aliasItem
+  { name := "run", upper := false, path := target, pathSite := some (atX 12),
+    site := ⟨x.interfaceFile, 0, 22⟩ }] }) == [atX 12]
+
 end BundleSelection
 
 end Kernel.Modules.Fixtures
