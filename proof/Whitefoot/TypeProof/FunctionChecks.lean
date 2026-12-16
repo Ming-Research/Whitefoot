@@ -1,5 +1,6 @@
 import Whitefoot.TypeProof.InstanceChecks
 import Whitefoot.TypeProof.ModuleFields
+import Whitefoot.TypeProof.ModuleReports
 import Whitefoot.TypeProof.PartsWalk
 
 /-! # Reading the function instances of an entry (L3, piece 14.4)
@@ -68,15 +69,19 @@ theorem readFunctionArguments (src : SourceFormat p)
   rw [← functionArgumentCount src scope (headers sc scope).1]
   exact faithful.2.2.2.2.2 _ i decls closed applied
 
-theorem functionReadback_of_check (src : SourceFormat p)
+/-- Both inspections use the same written records for declaration lookup
+and inventory construction, even when the key does not decode. -/
+theorem functionCheck_typed (pr : Params) (l3 : L3Params) (p : Modules.Program) (k : Modules.Inst) :
+    chapter6InstanceCheck pr l3 (p.typed pr l3) k = chapter6InstanceCheck pr l3 p k := by
+  simp only [chapter6InstanceCheck, untypedTyped]
+
+theorem functionReadback (src : SourceFormat p)
     (decls : Declarations (Inventory.ofProgram pr l3 p))
     (faithful : EncodingFaithful enc) (view : ViewOf enc pr l3 p)
     (entry : Entry pr l3 p r) (reach : Reachable pr l3 p r i)
-    (same : chapter6InstanceCheck pr l3 (p.typed pr l3) (enc.pack i) =
-      chapter6InstanceCheck pr l3 p (enc.pack i)) :
     FunctionReadback enc pr l3 p i := by
   dsimp only [FunctionReadback]
-  rw [same, chapter6InstanceCheck, faithful.2.1 i]
+  rw [functionCheck_typed, chapter6InstanceCheck, src.untyped_eq, faithful.2.1 i]
   constructor
   · intro absent
     simp only [absent]
@@ -89,4 +94,11 @@ theorem functionReadback_of_check (src : SourceFormat p)
     rfl
 
 end L3
+
+theorem entryFunctionChecks_of (verdicts : ModuleVerdictSources) : EntryFunctionChecks := by
+  intro e i reach
+  obtain ⟨sel, u, passed⟩ := e.modules
+  have decls := (verdicts e.pr e.l3 sel e.p u passed).1.1
+  exact L3.functionReadback passed.source decls e.faithful e.view e.entry reach
+
 end Kernel
