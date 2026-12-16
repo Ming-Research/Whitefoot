@@ -463,6 +463,13 @@ def evalRel (σ : RelSetting) (f : RelFrame σ) : Rel → Option Bool
         | _, _ => none
       | _, _ => none
     | none => none
+  | .paired a b =>
+    -- evalVal preserves every non-integer tree. Both measures and
+    -- integer leaves compare by mathematical value in Owned.same.
+    match evalVal σ f a, evalVal σ f b with
+    | some (.int x), some (.int y) => some (x == y)
+    | some (.other x), some (.other y) => some (x.same y)
+    | _, _ => none
   | .unchanged t =>
     if t.endsInMeasure then
       match evalInt σ f t, evalInt σ f (.entry t) with
