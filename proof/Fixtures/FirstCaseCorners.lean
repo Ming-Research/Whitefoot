@@ -323,6 +323,16 @@ def checkJoinBetweenCalls (label : String) (o : Outcome SourcePt) : List String 
       checkJoinBetweenCalls "site choice taken" (Kernel.run code overlapTaken 100) ++
       problem (code.sites == splitSites) s!"expected two sites, got {reprStr code.sites}"
 
+#eval expectNone "WAIT-3 preserves a three-call run before the join" <|
+  let earlier := ["  observe(value: 2_u8);", "  observe(value: 5_u8);"]
+  match codeFor (joinBetweenCalls earlier ["  observe(value: 4_u8);"]) Fixture.params with
+  | none => ["the text derives no tree"]
+  | some base =>
+    let sites := (siteCodeOf base).sites
+    let expected : List Site := [{ fn := "main", first := [2], count := 3 },
+      { fn := "main", first := [5], count := 2 }]
+    problem (sites == expected) s!"expected a three-member site followed by a two-member site, got {reprStr sites}"
+
 /-! ## Joins of starting calls written as whole statements [WAIT-3]
 
 The started contexts are joined when the activation that started them
