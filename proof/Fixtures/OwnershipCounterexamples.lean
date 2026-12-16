@@ -1345,7 +1345,7 @@ def wholeArgsApart (L : Lowered) : Bool :=
       (List.range args.length).all fun i => (List.range args.length).all fun i' =>
         i == i' ||
           match args[i]?, args[i']?, cb.params[i + off]? with
-          | some (.ref p _), some (.ref q _), some (x, _, _) =>
+          | some (.ref p), some (.ref q), some (x, _, _) =>
             !(cb.row.any fun e => e.path.param == x && e.cat == .writes) ||
               (resolve st p).all fun l => (resolve st q).all fun m => !overlapsLoc c.tc c.proves l m
           | _, _, _ => true

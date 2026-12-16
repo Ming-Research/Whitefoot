@@ -269,11 +269,11 @@ theorem fill_subst :
 /-- The places of `buf[lo..hi]` are the referent's elements from `lo` up to
 `hi` at the step. -/
 theorem places_range (val : Valuation) (st : Store) (act : ActId) (b : Place) (es : List Place)
-    (h : st.get? (v act (entryName "buf")) = some (.range b es)) :
+    {ks : List Place} (h : st.get? (v act (entryName "buf")) = some (.range b es ks)) :
     (overlapAt []).places val st act ⟨.refParam "buf", [.range "lo" "hi"]⟩ =
       (es.drop (val (symIx "lo"))).take (val (symIx "hi") - val (symIx "lo")) := by
   have hr : rootSel st act (.refParam "buf") = some (.elems b es) := by
-    have h' : st.root? (.binding act (entryName "buf")) = some (.range b es) := h
+    have h' : st.root? (.binding act (entryName "buf")) = some (.range b es ks) := h
     simp only [rootSel, h']
   have e : (overlapAt []).places val st act ⟨.refParam "buf", [.range "lo" "hi"]⟩ =
       (((rootSel st act (.refParam "buf")).bind fun sel =>
@@ -284,7 +284,7 @@ theorem places_range (val : Valuation) (st : Store) (act : ActId) (b : Place) (e
 
 /-- Node 1's host call writes the places of `buf[lo..hi]` at its step. -/
 theorem fill_realized {m : Machine Pt} {fr : Frame Pt} {b : Place} {es : List Place} {hl hh : Held}
-    (hgb : m.store.get? (v fr.act (entryName "buf")) = some (.range b es))
+    {ks : List Place} (hgb : m.store.get? (v fr.act (entryName "buf")) = some (.range b es ks))
     (hgl : m.store.get? (v fr.act "lo") = some hl) (hgh : m.store.get? (v fr.act "hi") = some hh) :
     CallControlRealized progL (realL.placesAt m fr "main" 1) fr.act (.call fillSite 1) []
       (.host "fill" [] false (v fr.act "r") ((es.drop (natOf hl)).take (natOf hh - natOf hl)) (0, 2)) := by
@@ -405,10 +405,10 @@ theorem fnU_g : progU.fn? "g" = some gU := by
 
 /-- The places of `p^.count` are the `count` field of `p`'s referent. -/
 theorem places_field (val : Valuation) (st : Store) (act : ActId) (q : Place)
-    (h : st.get? (v act (entryName "p")) = some (.ref q)) :
+    {ks : List Place} (h : st.get? (v act (entryName "p")) = some (.ref q ks)) :
     (overlapAt []).places val st act ⟨.refParam "p", [.field "count"]⟩ = [q.below [nameIx "count"]] := by
   have hr : rootSel st act (.refParam "p") = some (.one q) := by
-    have h' : st.root? (.binding act (entryName "p")) = some (.ref q) := h
+    have h' : st.root? (.binding act (entryName "p")) = some (.ref q ks) := h
     simp only [rootSel, h']
   have e : (overlapAt []).places val st act ⟨.refParam "p", [.field "count"]⟩ =
       (((rootSel st act (.refParam "p")).bind fun sel =>
@@ -431,7 +431,7 @@ theorem resultsTo_one {places : CodePath → List Place} {act : ActId} {t : Code
 /-- The update's call sends its result to the place of `p^.count` at its
 step. -/
 theorem upd_realized {m : Machine Pt} {fr : Frame Pt} {q : Place}
-    (hg : m.store.get? (v fr.act (entryName "p")) = some (.ref q)) :
+    {ks : List Place} (hg : m.store.get? (v fr.act (entryName "p")) = some (.ref q ks)) :
     CallControlRealized progU (realU.placesAt m fr "upd" 0) fr.act (.call gSite 1) [countOfP]
       (.call (2, 0) [] [q.below [nameIx "count"]] (1, 1)) := by
   show ResultsTo (realU.placesAt m fr "upd" 0) fr.act [countOfP] [q.below [nameIx "count"]] ∧

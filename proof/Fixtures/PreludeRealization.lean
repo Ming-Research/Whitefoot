@@ -11,6 +11,8 @@ points directly at a binding in the calling frame.
 namespace SharingCall
 open Kernel Kernel.Prelude
 
+local instance : DecidableEq Ty := Ty.decEq
+
 private abbrev PC := CallPoint Nat
 private abbrev Func := Fn Ty RelClause
 private def handleTy := Ty.prelude "Shared" [Ty.u64]
@@ -53,7 +55,7 @@ private theorem lookup : Prog.fn? [f] f.name = some f := by
 
 private theorem entry (next : PC) :
     (layout src f q ks next).entry f.name = some (.enter 0) := by
-  simp [layout, LinkedCode.realization, code, share, objectDefinition, List.find?]
+  simp [layout, LinkedCode.realization, code, share, objectDefinition]
 
 private theorem invokes (params : f.boundary.params = [param]) :
     Code.rowAt (code f q ks (.resume 0)) (.source 0) a =
@@ -163,7 +165,8 @@ example (results : f.boundary.results = [handleTy]) :
   have eq : f.name = name := by
     by_cases ne : f.name = name
     · exact ne
-    · simp [Prog.fn?, List.find?, ne] at hg
+    · have miss : (f.name == name) = false := beq_eq_false_iff_ne.mpr ne
+      simp [Prog.fn?, List.find?, miss] at hg
   subst name
   rw [lookup] at hg
   have fg := Option.some.inj hg

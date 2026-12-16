@@ -891,8 +891,8 @@ def showHeld : Held → String
   | .owned (.int _ _ z) => toString z
   | .owned (.agg _ t ps) => s!"an aggregate with tag {t} and {ps.length} parts"
   | .owned _ => "a value"
-  | .ref _ => "a reference"
-  | .range _ _ => "a range reference"
+  | .ref .. => "a reference"
+  | .range .. => "a range reference"
 
 /-- The roots an activation's relation reads, each read named by a source
 name, a root and its type, with whether it is a parameter, in the store

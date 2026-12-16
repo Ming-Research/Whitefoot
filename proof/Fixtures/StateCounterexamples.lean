@@ -3804,7 +3804,7 @@ example (direct : Bool) (es : List Place) :
     rcases h with ⟨rfl, rfl⟩
     refine ⟨rfl, RelProbe.entryOf "p" refTy passed, rfl, ?_,
       Or.inr ⟨passed, argName direct, RelProbe.entryOf (argName direct) refTy passed, rfl, ?_, rfl, rfl,
-        Or.inr ⟨pl "xs", es, rfl⟩, ?_⟩⟩ <;> cases direct <;> rfl
+        Or.inr ⟨pl "xs", es, [], rfl⟩, ?_⟩⟩ <;> cases direct <;> rfl
 
 -- Read the two equalities from ArgsBind itself. Changing only the caller's
 -- history must fail even when both sides still hold the same range.
@@ -3866,7 +3866,7 @@ example (direct : Bool) :
   intro e he
   obtain rfl := List.mem_singleton.mp he
   refine ⟨rfl, Or.inr ⟨argName direct, T.arr u64, rfl, ?_, ?_, rfl,
-    Or.inr ⟨pl "xs", [slot 1], rfl⟩⟩⟩ <;> cases direct <;> rfl
+    Or.inr ⟨pl "xs", [slot 1], [], rfl⟩⟩⟩ <;> cases direct <;> rfl
 
 -- A return frame must still name the caller's exact selection. The two-slot
 -- control distinguishes order even though the base and the set are the same.
@@ -3882,7 +3882,7 @@ example (direct : Bool) :
   intro e he
   obtain rfl := List.mem_singleton.mp he
   refine ⟨rfl, Or.inr ⟨argName direct, T.arr u64, rfl, ?_, ?_, rfl,
-    Or.inr ⟨pl "xs", [slot 0, slot 1], rfl⟩⟩⟩ <;> cases direct <;> rfl
+    Or.inr ⟨pl "xs", [slot 0, slot 1], [], rfl⟩⟩⟩ <;> cases direct <;> rfl
 
 private theorem returnedCapture {direct : Bool} {st : Cx} {v : SValuation} {es : List Place}
     (h : ReturnArgs cx st (lookupCall direct) v [RelProbe.entryOf "p" refTy (.range (pl "xs") es)]) :
