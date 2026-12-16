@@ -147,11 +147,12 @@ private def consumer (binder : String) : DeclView :=
 
 private def program (binder : String) := withMain [.decl iface, .decl (consumer binder)]
 
-private def reports (p : Program) : Option (List Staged) := do
+private def reports (p : Program) : Option (List Staged) :=
   let t := p.typed fixtureParams l3Fixture
-  let u ← (boundUnit t).toOption
-  return u.modules.flatMap (tagged (chapter5Judgments fixtureParams ++
-    chapter6Judgments fixtureParams l3Fixture) t)
+  match boundUnit t with
+  | .ok u => some (u.modules.flatMap (tagged (chapter5Judgments fixtureParams ++
+      chapter6Judgments fixtureParams l3Fixture) t))
+  | _ => none
 
 private def scope (d : DeclView) := NameScope.of fixtureParams l3Fixture (program "U") bundleModule constructedFile d
 
