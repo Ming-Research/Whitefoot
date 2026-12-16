@@ -5421,11 +5421,11 @@ def fourth := step third
 #guard forms third after && arrives fourth
 def selectedKeys (w : SValuation) :=
   ((hdr.targetsOf hdr.nodes.length "H r").filter (RefTarget.selected w (evalAll cx w hdr))).filterMap (·.choice)
-#guard selectedKeys first != selectedKeys once && selectedKeys once != selectedKeys twice &&
-  selectedKeys twice != selectedKeys third && selectedKeys third == selectedKeys fourth
 #guard
+  let keys := [first, once, twice, third].map selectedKeys
   let ts := (hdr.targetsOf hdr.nodes.length "H r").filter (RefTarget.selected fourth (evalAll cx fourth hdr))
-  ts.map RefTarget.coverSteps == [[.range, .cover]]
+  keys.all (·.length == 1) && keys.eraseDups.length == 4 && selectedKeys third == selectedKeys fourth &&
+    ts.map RefTarget.coverSteps == [[.range, .cover]]
 
 -- The supplied child agrees with the binding in both cases. Slicing
 -- past the empty parent or returning a slot for [0..0] is still wrong.

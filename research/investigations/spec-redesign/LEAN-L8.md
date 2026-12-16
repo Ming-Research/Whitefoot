@@ -1576,7 +1576,9 @@ expressions in that build.
 | [`387a0dbf0`](https://github.com/Ming-Research/Whitefoot/actions/runs/49782024905/job/153367424741) | Proof job passed | The same fixture with `f50f34bd9` distinguishes the paths and shares the pair at the same position. |
 | [`6ff2b58c6`](https://github.com/Ming-Research/Whitefoot/actions/runs/49785334192/job/153378788971) | 7 failures | Reverting the read and node typing changes on the common array layout reproduced both false equations and five other `ReusedExtent` failures. |
 | [`04fa73f31`](https://github.com/Ming-Research/Whitefoot/actions/runs/49785336419/job/153378798514) | Proof job passed | Both types accept the array contents and measure different lengths. Only a read at the selected type can be reused. |
-| [`2ab3de09f`](https://github.com/Ming-Research/Whitefoot/actions/runs/49788875607/job/153391028378) | 3 failures | `SelfSlice` exhausts the entering paths on the first or third cut. The fourth visit also fails. `InnerInvariant` separately checks the premise for an outer choice. |
+| [`2ab3de09f`](https://github.com/Ming-Research/Whitefoot/actions/runs/49788875607/job/153391028378) | 3 failures | `SelfSlice` exhausts the entering paths on the first or third cut. The fourth cut also fails. `InnerInvariant` separately checks the premise for an outer choice. |
+| [`b93794d8b`](https://github.com/Ming-Research/Whitefoot/actions/runs/49793066497/job/153405371032) | 7 failures | Retaining the cover inputs but removing the match in `withSummaries` also loses the covered position, the nonempty capture and its read and write. |
+| [`075b07204`](https://github.com/Ming-Research/Whitefoot/actions/runs/49793063691/job/153405362989) | Proof job passed | The same inputs select the covered position across back edges. The nested invariant examples use the incoming witness. |
 
 **Ordinary references** (item 510 conditions 12, 49 and 64). With no
 join, the same entering operands and the same placements, the old
