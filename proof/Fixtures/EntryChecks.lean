@@ -254,7 +254,9 @@ private theorem exchangeFails (enc : Encoding) (a : enc.pack (callback "a") = ca
   rw [a, faithful.1] at h
   exact (by decide : (callbackKey "b").fns ≠ (callbackKey "a").fns) h
 
-example : ¬ EncodingFaithful (exchanged encoding) := exchangeFails encoding rfl
+example : ¬ EncodingFaithful (exchanged encoding) := by
+  apply exchangeFails
+  simp [encoding, callback, callbackKey, encodeFns, keyTys, typeParts, typePart, constants]
 
 -- Both interpretations have a witness for the first key. No single
 -- full instance can witness that key under both interpretations.
