@@ -4,7 +4,15 @@ import Whitefoot.OwnProofs.RowComparison
 import Whitefoot.OwnProofs.RowSteps
 import Whitefoot.ConcurrencyProof.FrameStep
 
-/-! # Replay of a bounded walk at one edit -/
+/-!
+# Replay of a bounded walk at one edit
+
+An edit preserves the descriptors used by a resolved walk when it protects
+the holder and the ancestors of its selection. Both the known path and the
+mapped suffix use the same prefix argument. A range retains its base even
+when it has no elements, and an edit within a segment's slots preserves its
+extent.
+-/
 
 namespace Kernel.RowEdit
 
@@ -315,12 +323,6 @@ private theorem strict_below {q p : Place} {l : Path} (eq : p = q.below l) (hn :
   | nil => contradiction
   | cons j l => simp only [List.length_cons]; omega
 
-private theorem prefix_false_of_longer {p q : Place} (h : q.path.length < p.path.length) :
-    p.covers q = false := by
-  cases hc : p.covers q
-  · rfl
-  · exact False.elim (Nat.not_le_of_lt h (ov_covers_iff.mp hc).2.length_le)
-
 private theorem put_at_uncovered {p q : Place} {w : Option Held}
     (put : s.put p w = some u) (safe : p.covers q = false) :
     u.get? q = s.get? q ∨ ∃ v v' tail x,
@@ -462,6 +464,7 @@ private theorem storageAt_put {p q : Place} {w : Option Held} {rt : Root → Opt
 section
 variable [DecidableEq Ty]
 
+omit [DecidableEq Ty] in
 private theorem kept_positions {strand origin : StrandId} {a : Access} {w : RowSelection Ty}
     (keep : keepsTests strand origin a w = true) (wr : a.kind ≠ .read) :
     (∀ p ∈ w.targets, a.place.covers p = true → p.path.length ≤ a.place.path.length) ∧
@@ -502,6 +505,7 @@ private theorem kept_positions {strand origin : StrandId} {a : Access} {w : RowS
       obtain ⟨ht, hb⟩ := ofEvent (.consume a.place) (by simp [invEvOf, h, hm])
       exact ⟨fun p hp hc => by simpa [invalidates, machineRel, hc] using ht p hp, hb⟩
 
+omit [DecidableEq Ty] in
 private theorem edit_below_storage {rt : Root → Option Ty} {a : Access}
     {uses : Place → StepR Ty → Prop} {q : Place} {step : StepR Ty} {t : Ty} {tail : Path}
     (base : storageAt tc s rt q = some t) (here : uses q step)
@@ -576,6 +580,7 @@ private theorem descriptor_apart {rt : Root → Option Ty} {a : Access}
     rw [eq]
     exact ov_below_apart q [] (j :: rest) [] (Ne.symm word)
 
+omit [DecidableEq Ty] in
 private theorem segment_before {q : Place} {t : Ty} {i : Sym} {y : Sel}
     (ok : formationStep tc val s (.one q) (.segment t i) = some y) :
     tc.segmented t = true ∧ ∃ v, s.get? q = some (.owned v) := by
@@ -640,6 +645,7 @@ private def rawFrom (tc : TypeCells Ty) (val : Valuation) (s : Store)
     (start : Option Sel) (ss : List (StepR Ty)) : Option Sel :=
   ss.foldl (ovStep tc val s) start
 
+omit [DecidableEq Ty] in
 private theorem cut_steps {ss : List (StepR Ty)} {n : Nat} {a : StepR Ty}
     (h : ss[n]? = some a) : ss = ss.take n ++ a :: ss.drop (n + 1) := by
   obtain ⟨lt, eq⟩ := List.getElem?_eq_some_iff.mp h
@@ -647,6 +653,7 @@ private theorem cut_steps {ss : List (StepR Ty)} {n : Nat} {a : StepR Ty}
     ss = ss.take n ++ ss.drop n := (List.take_append_drop n ss).symm
     _ = _ := by rw [List.drop_eq_getElem_cons lt, eq]
 
+omit [DecidableEq Ty] in
 private theorem take_step {ss : List (StepR Ty)} {n : Nat} {a : StepR Ty}
     (h : ss[n]? = some a) : ss.take (n + 1) = ss.take n ++ [a] := by
   induction ss generalizing n with
@@ -712,6 +719,7 @@ private theorem checks_of_known {act : ActId} {p : RPlace Ty} {endSel : Sel}
   | none => rw [h, ov_none] at endOk; contradiction
   | some y => exact ⟨y, by simp [formationStep, bound, hs', h]⟩
 
+omit [DecidableEq Ty] in
 private theorem checked_to_bound {s : Store} {x y : Sel} {a : StepR Ty}
     (ok : formationStep tc val s x a = some y) :
     x.stepBound val s a = true ∧ x.stepShaped tc val s a = true := by
@@ -784,6 +792,7 @@ private theorem encloses_at_prefix {ss p tail : List (StepR Ty)} {start : Option
   rw [rawFrom, List.foldl_append] at hen
   exact Joins.enclose_prefix _ _ (fun a ha eq => hd (eq ▸ List.mem_append.mpr (.inr ha))) hen
 
+omit [DecidableEq Ty] in
 private theorem encloses_one {o : Option Sel} {q : Place} {w : RowSelection Ty}
     (hen : Joins.Encloses o w.targets w.held.base)
     (strict : ∀ p ∈ ovPlaces o, q.covers p = true ∧ q.path.length < p.path.length)
@@ -919,6 +928,7 @@ private theorem observe_walk {rt : Root → Option Ty} {a : Access} {act : ActId
     exact ⟨safe, covers, observe_slot law bt (included q step ⟨slot, n, hn, hq⟩) classified safe effect ok⟩
   exact ⟨fun q step h => (one q step h).1, root, fun q step h => (one q step h).2⟩
 
+omit [DecidableEq Ty] in
 private theorem observed_step {a : Access} {act : ActId} {w : RowSelection Ty}
     {start : Option Sel} {ss : List (StepR Ty)}
     (obs : w.observedAt tc val act (Uses tc val s start ss) s u a)
@@ -1064,6 +1074,8 @@ private theorem bounded_of_checks {act : ActId} {p : RPlace Ty} {l : Loc Ty} {y 
     obtain ⟨z, hz, _, hs⟩ := localCheck n hn
     simp [List.getElem?_eq_getElem hn, hz, hs]
 
+/-! ## Keeping the reference and its location -/
+
 private theorem with_root_kept {act : ActId} {a : Access} {name : String} {r : SRoot}
     (bindings : RowEdit.bindingsKept act name r a)
     (effect : u = s ∨ ∃ v, s.put a.place v = some u ∧ a.kind ≠ .read) :
@@ -1100,7 +1112,7 @@ private theorem held_qualified_kept {rt : Root → Option Ty} {b : Body Ty} {h :
     | none => simp [x, Held.qualified, hd] at qualified
     | some decl =>
       obtain ⟨t, mode⟩ := decl
-      cases mode <;> simpa [x, Held.qualified, Held.sel?, RowEdit.selectionTyped, hd, tx] using qualified
+      cases mode <;> simp [x, Held.qualified, Held.sel?, RowEdit.selectionTyped, hd, tx] at qualified ⊢ <;> exact qualified
   | range p es =>
     have hp := hb p (by simp [x, Held.base])
     have tx := storageAt_put (tc := tc) (rt := rt) (q := p) put (by simp [hp])
@@ -1108,7 +1120,7 @@ private theorem held_qualified_kept {rt : Root → Option Ty} {b : Body Ty} {h :
     | none => simp [x, Held.qualified, hd] at qualified
     | some decl =>
       obtain ⟨t, mode⟩ := decl
-      cases mode <;> simpa [x, Held.qualified, Held.sel?, RowEdit.selectionTyped, hd, tx] using qualified
+      cases mode <;> simp [x, Held.qualified, Held.sel?, RowEdit.selectionTyped, hd, tx] at qualified ⊢ <;> exact qualified
 
 private theorem words_of_known {act : ActId} {a : Access} {h : Holder Ty} {w : RowSelection Ty}
     (bindings : RowEdit.bindingsKept act h.name w.loc.root a) (hd : .deref ∉ w.loc.known.steps)
@@ -1133,14 +1145,22 @@ private theorem words_of_known {act : ActId} {a : Access} {h : Holder Ty} {w : R
   obtain ⟨p, hp, cover⟩ := List.any_eq_true.mp bad
   unfold selectionReads at hp
   rcases List.mem_append.mp hp with head | steps
-  · cases er : w.loc.root with
+  · have rootEq : w.loc.known.root = w.loc.root := by cases w.loc <;> rfl
+    rw [rootEq] at head
+    cases er : w.loc.root with
     | binding | constant => simp [er] at head
     | refParam n =>
       have eq : p = Place.binding act (entryName n) := by simpa [er] using head
-      simp [eq, offRoot _ (show a.place.root ≠ .binding act (entryName n) by simpa [er] using root) _ rfl] at cover
+      subst p
+      have hn : a.place.root ≠ .binding act (entryName n) := by simpa [er] using root
+      rw [offRoot _ hn (Place.binding act (entryName n)) rfl] at cover
+      contradiction
     | state n =>
       have eq : p = Place.binding act n := by simpa [er] using head
-      simp [eq, offRoot _ (show a.place.root ≠ .binding act n by simpa [er] using root) _ rfl] at cover
+      subst p
+      have hn : a.place.root ≠ .binding act n := by simpa [er] using root
+      rw [offRoot _ hn (Place.binding act n) rfl] at cover
+      contradiction
   · obtain ⟨i, hi, hp⟩ := List.mem_flatMap.mp steps
     cases eq : concretize tc val s act (w.loc.known.take i) with
     | none => simp [eq] at hp
@@ -1170,20 +1190,20 @@ private theorem words_of_known {act : ActId} {a : Access} {h : Holder Ty} {w : R
           | index | range | page | segAll | part =>
             exact word rfl (by simpa [eq, hk] using hp)
 
+omit [DecidableEq Ty] in
 private theorem held_selection {w : RowSelection Ty} (held : w.held.targets = some w.targets) :
     ∃ x, w.held.sel? = some x ∧ x.places = w.targets ∧ x.base? = w.held.base := by
   cases h : w.held with
   | owned => simp [h, Held.targets] at held
   | ref p =>
-    exact ⟨.one p, by simp [h, Held.sel?], by simpa [h, Held.targets, Sel.places] using held,
-      by simp [h, Held.base, Sel.base?]⟩
+    exact ⟨.one p, rfl, by simpa [h, Held.targets, Sel.places] using held, rfl⟩
   | range b es =>
-    exact ⟨.elems b es, by simp [h, Held.sel?], by simpa [h, Held.targets, Sel.places] using held,
-      by simp [h, Held.base, Sel.base?]⟩
+    exact ⟨.elems b es, rfl, by simpa [h, Held.targets, Sel.places] using held, rfl⟩
 
 private theorem selects_iff {h : Held} {x : Sel} : h.selects x = true ↔ h.sel? = some x := by
   cases h <;> cases x <;> simp [Held.selects, Held.sel?, beq_iff_eq]
 
+omit [DecidableEq Ty] in
 private theorem location_of_replay {act : ActId} {w : RowSelection Ty}
     (held : locHolds tc val s act w.loc w.targets w.held.base = true)
     (same : concretize tc val u act w.loc.known = concretize tc val s act w.loc.known)
@@ -1274,7 +1294,7 @@ private theorem suffix_kept {rt : Root → Option Ty} {act : ActId} {w : RowSele
     w.observations tc val act G s u a ∧ w.loc.typedBelow tc val u rt G w.held = true := by
   cases hl : w.loc with
   | path p =>
-    refine ⟨⟨root, ?_⟩, by simp [hl, Loc.typedBelow, Loc.readsBelow]⟩
+    refine ⟨⟨root, ?_⟩, by simp [Loc.typedBelow, Loc.readsBelow]⟩
     intro q a step
     rcases step with known | ⟨_, a', id, suf, start, n, eq, _⟩
     · exact obsKnown.2 _ _ known
@@ -1286,7 +1306,7 @@ private theorem suffix_kept {rt : Root → Option Ty} {act : ActId} {w : RowSele
     | some start =>
       simp only [hl, hm, Loc.typedBelow, Bool.and_eq_true] at old
       obtain ⟨rd, tst⟩ := old
-      simp only [hl, Loc.readsBelow, hm, Bool.and_eq_true] at rd
+      simp only [Loc.readsBelow, hm, Bool.and_eq_true] at rd
       obtain ⟨well, rd⟩ := rd
       cases fin : stepsFrom tc val s start ss with
       | none => simp [fin] at rd
@@ -1336,7 +1356,7 @@ private theorem suffix_kept {rt : Root → Option Ty} {act : ActId} {w : RowSele
             have rawAt : rawFrom tc val s (some start) (ss.take n) = some (.one q) :=
               (raw_eq_steps (checks_from_steps hq)).trans hq
             exact obs.2 q a ⟨slot, n, hn, rawAt⟩
-        · simp [Loc.typedBelow, Loc.readsBelow, hl, hm, well, routed, rd, typed]
+        · simp [Loc.typedBelow, Loc.readsBelow, hm, well, routed, rd, typed]
 
 /-- One row advance preserves the known path and the same mapped witness
 under the physical edit and protection conditions. -/
