@@ -56,7 +56,7 @@ def Definition.invoke (d : Definition P) (xs : List (Actual P)) (dest : Place)
     (next : P) (starts : Bool := false) : Row P :=
   let site := d.site xs starts
   arguments site.starts d.fn.boundary.params xs fun args targets =>
-    let bound := args
+    let bound := args ++ targets
     .finish (if site.starts then .start d.entry bound (some dest) next
              else .call d.entry bound [dest] next)
 
@@ -129,8 +129,7 @@ transfer occurred. The interpreter discharges end-of-life work first. -/
 private def receive (a : ActId) : Row P :=
   .consume (resultPlace a) fun h =>
     match h with
-    | .owned (.agg false 0 (.full v .nil)) =>
-      if v == .agg false 0 .nil then variantResult "None" [] else variantResult "Some" [v]
+    | .owned (.agg false 0 (.full v .nil)) => variantResult "Some" [v]
     | .owned (.agg false 0 (.vacant .nil)) => variantResult "None" []
     | _ => .outside "invalid close receiver"
 
@@ -169,14 +168,14 @@ private def decision (cell : Held) (wish : Option Owned) : Row P :=
         let update := fun old =>
           if some old == (variantValue "Open" []).map Held.owned then some (Held.owned v)
           else none
-        .claim q update fun old => done old
+        .claim q update fun old => done ((update old).getD old)
     | _ => .outside "expected a decision cell handle"
   | _ => .outside "expected a decision cell reference"
 
 /-- Frozen.inner projects the value root belonging to this same handle. -/
 def frozenInner (handle : Held) (k : Place → Row P) : Row P :=
   match handle with
-  | .owned (.handle o) => k ⟨.state o, []⟩
+  | .owned (.handle o) => k ⟨.frozen o, []⟩
   | _ => .outside "expected a frozen handle"
 
 /-- Keep the map allocation at its current place. Only the detached
@@ -224,7 +223,7 @@ private def withReport (inputs : Inputs) (name : String) (args : List Held) (rep
   | "key_set_new", [cap] => natArg cap fun capacity => natArg report fun bytes =>
     ret (KeySet.owned { capacity, bytes })
   | "key_set_bytes", [.ref q _] => Row.readKeySet q fun set => natArg report fun bytes =>
-    ret (number bytes)
+    if bytes == set.bytes then ret (number bytes) else .outside "incorrect byte report"
   | "map_scan", [m, c, _, keys] => scan inputs m c keys none report
   | "map_scan_within", [m, c, _, limit, keys] =>
     natArg limit fun n => scan inputs m c keys (some n) report
@@ -243,7 +242,6 @@ def supply (tc : TypeCells Ty) (inputs : Inputs) (fn : Fn Ty RelClause) (entry n
     ({ fn, entry, first := row, after := some fun _ => ret .unit } : Definition P)
   if let [p] := ps then
     let walk := releaseWalk tc p.type
-    guard (fn.name != "shared_read")
     if let some op := objectOp fn.name walk then
       return objectDefinition fn p op entry next
     if fn.name == "shared_close" then
@@ -255,7 +253,7 @@ def supply (tc : TypeCells Ty) (inputs : Inputs) (fn : Fn Ty RelClause) (entry n
         let q := Place.binding a p.name
         .finish (.scopeExit [q.root] [(q, walk)] next)
     if fn.name == "map_clear" then
-      return leaving fun a => .read (Place.binding a p.name) fun h => clearMap a h (fun _ => []) next
+      return leaving fun a => .read (Place.binding a p.name) fun h => clearMap a h walk next
   match fn.name with
   | "decision_cell_new" =>
     let initial ← variantValue "Open" []

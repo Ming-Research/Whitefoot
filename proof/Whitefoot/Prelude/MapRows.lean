@@ -35,7 +35,7 @@ the byte source leaves the reference at its original place. -/
 def mapEntry (map bytes : Held) (k : Held → Row P) : Row P :=
   match map, bytes with
   | .ref p deps, .range _ ps _ =>
-    readKeyBytes ps fun _ => k (.ref (p.below [Layout.slots, (ps.head?.map fun q => q.path.getLastD 0).getD 0]) deps)
+    readKeyBytes ps fun key => k (.ref (p.entry key) deps)
   | _, _ => .outside "a map subscript needs a map and a byte range"
 
 def readKeySet (q : Place) (k : Prelude.KeySet → Row P) : Row P :=
@@ -74,7 +74,7 @@ def keySetInsert (input : Prelude.MapInputs) (target bytes : Held) (k : Nat → 
   | .ref q _, .range _ ps _ =>
     readKeySet q fun keys => readKeyBytes ps fun key =>
       match input.insert keys key with
-      | some (out, index) => if out == keys then k index else .write q (.owned out.owned) (k index)
+      | some (out, index) => .write q (.owned out.owned) (k index)
       | none => .outside "invalid storage report for insertion"
   | _, _ => .outside "insertion needs a key set and a byte range"
 
@@ -91,7 +91,7 @@ def keySetReadKey (keys : Held) (index : Nat) (out : Held) (k : Nat → Row P) :
   | .ref q _, .range _ ps _ =>
     readKeySet q fun set =>
       match set.readKey index ps.length with
-      | some (len, bytes) => writeBytes ps bytes (k bytes.length)
+      | some (len, bytes) => writeBytes ps bytes (k len)
       | none => .outside "key_set_read_key requires an index below len"
   | _, _ => .outside "key_set_read_key needs a key set and an output range"
 
@@ -105,7 +105,7 @@ def mapScan (input : Prelude.MapInputs) (map keys : Held) (cursor extent : Nat)
       match h with
       | .owned m => readKeySet q fun set =>
         match input.scan m cursor extent limit set with
-        | some (_, .needs n) => .write q (.owned set.owned) (k (.needs n))
+        | some (_, .needs n) => k (.needs n)
         | some (out, .next n) => .write q (.owned out.owned) (k (.next n))
         | none => .outside "invalid scan inputs"
       | _ => .outside "a scan reads a map value"
