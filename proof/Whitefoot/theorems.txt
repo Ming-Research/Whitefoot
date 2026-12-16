@@ -251,7 +251,7 @@ EntryConstChecks L3 open
 # Part 14.4.3 (#1343), TypeProof/FunctionChecks.lean proves
 # entryFunctionChecks_of from ModuleVerdictSources.
 EntryFunctionChecks L3 open
-FullArgumentsRead L3 open
+FullArgumentsRead L3 proved fullArgumentsRead
 EntryRequestsEnumerated L3 proved entryRequestsEnumerated
 # #1346 TypeProof/EntryRows.lean proves entryRowsRecovered_of_viewSources
 # with ViewSources as a premise.
