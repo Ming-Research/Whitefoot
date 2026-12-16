@@ -87,6 +87,76 @@ def findsPrelude (name : String) (c : DeclClass) : Bool :=
 #guard findsPrelude "Box" .structCtor && findsPrelude "True" .enumVariant
 #guard findsPrelude "Eq" .builtinBound && findsPrelude "Run" .nominalType
 
+-- Keep the enum, alias, const name and declared type fixed. Only the
+-- spelling of the initializer changes between Signal::Ready() and Chosen().
+def signalItem (viaAlias : Bool) : DeclView :=
+  constItem "selected" (tyN "Signal")
+    [if viaAlias then .construct (here "Chosen") [] none []
+     else .construct (here "Signal") [] (some "Ready") []] (mainAt 50 95)
+
+def signalProgram (viaAlias : Bool) : Program :=
+  moduleProgram [[]] [rootMain, rootIface, graphFile] { rows := [row [] []] }
+    [(rootIface, {}), (rootMain, { items := [
+      pathAlias "Chosen" true ["Signal", "Ready"] rootMain 0 26,
+      .decl { kind := .enum, name := "Signal", variants := ["Ready"], site := mainAt 27 49 },
+      .decl (signalItem viaAlias)] })]
+
+def signalScope (l3 : L3Params) (viaAlias : Bool) : NameScope :=
+  NameScope.of fixtureParams l3 (signalProgram viaAlias) rootMod rootMain (signalItem viaAlias)
+
+def onlyReady (l3 : L3Params) : Bool :=
+  match moduleCandidates (signalScope l3 true) .constructor "Chosen" with
+  | [.target (.variant (.decl m "Signal") _ "Ready") .enumVariant] => m == rootMod
+  | _ => false
+
+def signalCallee (l3 : L3Params) (viaAlias : Bool) : Option CalleeIs :=
+  let sc := signalScope l3 viaAlias
+  let cx := TCtx.of sc (Inventory.ofProgram fixtureParams l3 sc.p)
+  match sc.d.initializerCalls with
+  | [c] => (Id.run ((Kernel.resolveCallee cx none c).run {})).1
+  | _ => none
+
+def constructsReady (l3 : L3Params) (viaAlias : Bool) : Bool :=
+  match signalCallee l3 viaAlias with
+  | some (.construct (.program m "Signal") (some "Ready")) => m == rootMod
+  | _ => false
+
+-- Chosen has no owner in the prelude. Its alias in the source must
+-- remain the sole constructor candidate, with the source enum's identity.
+def extraVariant : L3Params :=
+  { l3Fixture with prelExtra := ("Chosen", .enumVariant) :: l3Fixture.prelExtra }
+
+#guard clean fixtureParams l3Fixture (signalProgram false)
+#guard constructsReady l3Fixture false
+#guard onlyReady l3Fixture
+#guard onlyReady extraVariant
+#guard [l3Fixture, extraVariant].all fun l3 =>
+  let sc := signalScope l3 true
+  match lookup sc { path := here "Chosen", domain := .constructor, admits := [.structCtor, .enumVariant],
+                    role := "construction type name", point := none, site := sc.d.site } with
+  | .ok (.target (.variant (.decl m "Signal") _ "Ready") .enumVariant) => m == rootMod
+  | _ => false
+
+-- LEAN-L3.md records the separate failure after lookup for Chosen().
+-- An extra prelude entry must leave the original reports unchanged.
+#guard reports fixtureParams extraVariant (signalProgram true) ==
+  reports fixtureParams l3Fixture (signalProgram true)
+
+-- Record the call count, missing callee flag and rules for each table
+-- without requiring future readers to reject the alias.
+#eval [l3Fixture, extraVariant].map fun l3 =>
+  ((signalScope l3 true).d.initializerCalls.length, (signalCallee l3 true).isNone,
+    (reports fixtureParams l3 (signalProgram true)).map fun rs => rs.map fun x => x.2.rule)
+
+-- The fixture already declares Box as a struct constructor.
+#guard
+  let l3 := { l3Fixture with prelExtra :=
+    ("Box", .structCtor) :: ("Box", .enumVariant) :: l3Fixture.prelExtra }
+  let sc := NameScope.of fixtureParams l3 boxProgram rootMod rootMain boxBinding
+  match moduleCandidates sc .constructor "Box" with
+  | [.target (.prelude "Box" .typeName) .structCtor] => true
+  | _ => false
+
 def dataPath : Path := pkgP ["data", "Shape"]
 def useSite : Site := mainAt 12 28
 def dataBinding : DeclView :=
@@ -548,6 +618,169 @@ def genericShape (g : Generic) : Bool :=
 #guard !genericShape { name := "f", kind := "fn", fnSig := some {} }
 #guard !genericShape { name := "T", group := some (here "G") }
 #guard !genericShape { name := "T", kind := "other" }
+
+/-! ## The two resolution conclusions of the module judgment -/
+
+def sourceRecords (p : Program) : Bool :=
+  unfilled p && p.records.all fun (f, r) =>
+    r.decls.all fun d => paths f r d && shape d
+
+-- The alias names the parent. The binding also selects its child, whose
+-- interface view can be present even when the host lists no file for it.
+def childName : Path := ⟨.ident "lib", ["vector", "Shape"]⟩
+
+def childBinding (onDisk : Bool) : Program :=
+  let parent := stdDir ++ ["collections"]
+  let child : RecordView := { items := [.decl {
+    kind := .interface, name := "Shape", isPublic := true, site := ⟨vectorFile, 0, 20⟩ }] }
+  let r : RecordView := {
+    items := [.aliasItem { name := "lib", upper := false, path := stdP ["collections"], site := vsite 0 16 },
+              .decl (bindingRecord childName)]
+    uses := [sigUse mvFile childName 32 42] }
+  let files := [(stdDir, "modules.wfg"), (parent, "module.wfm")] ++ (if onDisk then [vectorFile] else [])
+  { host := { dirs := [stdDir, parent, vectorMod.dir], files }
+    stdRoot := stdDir, main := .bundle [mvFile]
+    graphs := [(stdDir, { rows := [row ["collections"] [], row ["collections", "vector"] []] })]
+    records := [(mvFile, r), (vectorFile, child)] }
+
+def childTarget (p : Program) : Bool :=
+  let d := bindingRecord childName
+  let sc := NameScope.of fixtureParams l3Fixture p bundleModule mvFile d
+  match groupTarget sc none (d.sitesAt 0 0 d.site).argument childName with
+  | some (.iface r i) => (scopeOf sc r i).isSome
+  | _ => false
+
+#guard sourceRecords (childBinding true) && interfaceRecorded (childBinding true) vectorMod &&
+  judgedClean (childBinding true) && childTarget (childBinding true)
+#guard
+  let p := childBinding false
+  (bundleSeeds p [mvFile]).contains vectorMod.path && (p.recordsOf vectorMod).isEmpty &&
+    (moduleStaged fixtureParams l3Fixture p bundleModule).isEmpty &&
+    match groupTarget (NameScope.of fixtureParams l3Fixture p bundleModule mvFile (bindingRecord childName))
+        none (vsite 20 45) childName with
+    | some (.iface (.decl n name) _) => n == vectorMod && name == "Shape"
+    | _ => false
+#guard !childTarget (childBinding false)
+#guard match boundUnit (childBinding false) with
+  | .input why => why == s!"module {vectorMod.text} has no module.wfm"
+  | _ => false
+#guard sourceRecords (childBinding false) && !judgedClean (childBinding false) &&
+  !interfaceRecorded (childBinding false) vectorMod
+
+-- A hand-built const name can coincide with the key of an imported
+-- value. Check the constructor in its initializer even in that case.
+def variantConst (name : String) : DeclView :=
+  constItem name (tyP "u8") [.construct (here "Chosen") [] none []] (mainAt 74 102)
+
+def importedKey : String := (DeclRef.decl dataMod "k").text
+
+def variantProgram (name : String) : Program :=
+  let k := constItem "k" (tyP "u8") [.num 0 "u8"] ⟨dataIface, 0, 20⟩
+  moduleProgram [[], ["data"]] [rootMain, rootIface, graphFile, dataIface]
+    { rows := [row ["data"] [], row [] [pkgP ["data"]]] }
+    [(dataIface, { items := [.decl { k with isPublic := true }] }), (rootIface, {}),
+     (rootMain, { items := [pathAlias "seed" false ["data", "k"] rootMain 0 12,
+       pathAlias "Chosen" true ["Signal", "Ready"] rootMain 12 32,
+       .decl { kind := .enum, name := "Signal", variants := ["Ready"], site := mainAt 32 50 },
+       .decl (constItem "other" (tyP "u8") [.ident "seed"] (mainAt 50 73)),
+       .decl (variantConst name)] })]
+
+#guard match reports fixtureParams l3Fixture (variantProgram "local") with
+  | some [(.semantic, r)] => r.rule == "CONST-2"
+  | _ => false
+#guard
+  let p := variantProgram importedKey
+  let sc := NameScope.of fixtureParams l3Fixture p rootMod rootMain (variantConst importedKey)
+  let cx := TCtx.of sc (Inventory.ofProgram fixtureParams l3Fixture p)
+  match sc.d.initializerCalls with
+  | [c] => (Id.run ((Kernel.resolveCallee cx none c).run {})).1.isNone
+  | _ => false
+#guard
+  let p := variantProgram importedKey
+  let cp := constProgramOf fixtureParams l3Fixture p (Inventory.ofProgram fixtureParams l3Fixture p) rootMod []
+  cp.visible.any (·.1 == importedKey) && cp.items.any (·.name == importedKey)
+#guard sourceRecords (variantProgram "local") && !constName importedKey
+#guard !sourceRecords (variantProgram importedKey) && judgedClean (variantProgram importedKey)
+
+-- Equal constructor tokens can have different argument sites. Both list
+-- elements and both field values must reach the per-occurrence check.
+def repeatedItem : DeclView :=
+  let value : List CVTok :=
+    [.construct (here "Holder") [] none ["kept"], .construct (here "Leaf") [] none []]
+  let d := constItem "pairs" (tyN "Array" [tyN "Holder", [.const { left := .num 2 }]])
+    (.list 2 :: (value ++ value)) (vsite 64 155)
+  { d with argumentSites := [((1,0), { argument := vsite 92 98 }), ((2,0), { argument := vsite 105 109 }),
+      ((3,0), { argument := vsite 118 124 }), ((4,0), { argument := vsite 131 135 })] }
+
+def repeatedProgram : Program :=
+  bundleProgram mvFile { items := [.decl (holderType (here "Leaf")),
+    .decl { kind := .struct, name := "Leaf", site := vsite 42 60 }, .decl repeatedItem] }
+
+#guard sourceRecords repeatedProgram && judgedClean repeatedProgram
+#guard
+  let sc := NameScope.of fixtureParams l3Fixture repeatedProgram bundleModule mvFile repeatedItem
+  let cx := TCtx.of sc (Inventory.ofProgram fixtureParams l3Fixture repeatedProgram)
+  let calls := sc.d.initializerCalls
+  calls.map (·.site) == [vsite 92 98, vsite 105 109, vsite 118 124, vsite 131 135] &&
+    calls.all fun c =>
+      match (Id.run ((Kernel.resolveCallee cx none c).run {})).1 with
+      | some (.construct (.program m name) none) => m == bundleModule && c.callee == here name
+      | _ => false
+
+-- An existing prelude type can also carry a spurious constructor class.
+-- Its nominal class and the constructors its enum really owns survive.
+#guard
+  let l3 := { l3Fixture with prelExtra := ("Bool", .enumVariant) :: l3Fixture.prelExtra }
+  prelClasses fixtureParams l3 "Bool" == [.nominalType]
+#guard
+  let sc := NameScope.of fixtureParams extraVariant boxProgram rootMod rootMain boxBinding
+  let cx := TCtx.of sc (Inventory.ofProgram fixtureParams extraVariant boxProgram)
+  match (Id.run ((Kernel.resolveCallee cx none (callW (here "True") useSite)).run {})).1 with
+  | some (.construct (.prelude "Bool") (some "True")) => true
+  | _ => false
+
+-- Here Chosen aliases a package enum whose path also names a host
+-- row. Keep CONST-2's evaluation separate from callee resolution.
+def instantItem : DeclView :=
+  let args : List TyW := [[.const { left := .num 1 }]]
+  constItem "stamp" (tyN "Chosen" args)
+    [.construct (here "Chosen") args none ["ticks"], .num 0 "u64"] (mainAt 28 75)
+
+def instantProgram : Program :=
+  let file : FileId := (["time"], "module.wfm")
+  let instant : DeclView :=
+    { kind := .enum, name := "Instant", variants := ["Start"], isPublic := true, site := ⟨file, 0, 40⟩,
+      header := { generics := [{ name := "n", kind := "const", ty := tyP "u64" }] } }
+  moduleProgram [[], ["time"]] [rootMain, rootIface, graphFile, file]
+    { rows := [row ["time"] [], row [] [pkgP ["time"]]] }
+    [(file, { items := [.decl instant] }), (rootIface, {}),
+     (rootMain, { items := [pathAlias "Chosen" true ["time", "Instant"] rootMain 0 27, .decl instantItem] })]
+
+#guard sourceRecords instantProgram &&
+  instantProgram.unitModules.all (interfaceRecorded instantProgram)
+#guard
+  let sc := NameScope.of fixtureParams extraVariant instantProgram rootMod rootMain instantItem
+  (moduleCandidates sc .constructor "Chosen").isEmpty
+#guard
+  let inv := Inventory.ofProgram fixtureParams extraVariant instantProgram
+  let cp := constProgramOf fixtureParams extraVariant instantProgram inv rootMod []
+  (judgeConst2 inv cp).accepts && (evalConsts inv cp.visible cp.items).any (·.1 == "stamp")
+#guard
+  let sc := NameScope.of fixtureParams extraVariant instantProgram rootMod rootMain instantItem
+  let cx := TCtx.of sc (Inventory.ofProgram fixtureParams extraVariant instantProgram)
+  match sc.d.initializerCalls with
+  | [c] => (Id.run ((Kernel.resolveCallee cx none c).run {})).1.isNone
+  | _ => false
+#guard match reports fixtureParams l3Fixture instantProgram with
+  | some [(.resolution, r)] => r.rule == "TYPE-6"
+  | _ => false
+#guard instantProgram.unitModules.contains rootMod &&
+  instantProgram.unitModules.all fun m =>
+    (moduleStaged fixtureParams extraVariant instantProgram m ==
+      moduleStaged fixtureParams l3Fixture instantProgram m) &&
+    (type6Inventory fixtureParams extraVariant instantProgram m).isEmpty
+#guard !clean fixtureParams extraVariant instantProgram
+#guard reports fixtureParams extraVariant instantProgram == reports fixtureParams l3Fixture instantProgram
 
 /-- GRAM-2 takes a full targ at a group introduction. Compare the complete
 spelling of the outer argument with the single binder field of the view.
