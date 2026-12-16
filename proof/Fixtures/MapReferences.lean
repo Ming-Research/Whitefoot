@@ -10,6 +10,8 @@ key already present. A call writes the key set even in that case.
 namespace MapReferences
 open Kernel
 
+local instance : DecidableEq Ty := Ty.decEq
+
 private def table := L3.actualCells (Inventory.of []) (fun _ => none)
 private def mapTy := Ty.prelude "ConcurrentHashMap" [Ty.u8]
 private def item := Ty.option Ty.u8
@@ -24,8 +26,8 @@ private def seed := (formRef ctx (entryState body) "setRef" (wholeOf "keys")).1
 
 -- Start just after projecting one element of an entries selection. The
 -- target alone is identical in the direct and the two selected captures.
-private def capture (s : AState Ty) (keys : RPlace Ty) :=
-  s.bindEntries "element" target keys
+private def capture (s : AState Ty) (_keys : RPlace Ty) :=
+  s.bindRef "element" (resolve s target)
 
 private def insertAgain (s : AState Ty) (p : RPlace Ty) :=
   (callStep ctx s [.ref p] [p] none).1

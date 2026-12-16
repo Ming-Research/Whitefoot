@@ -13,6 +13,35 @@ construction obligation also requires successful selection in the store.
 
 namespace Kernel
 
+/- The ownership analysis takes a decidable equality on its type
+parameter. Use the equality of the actual type inventory, including
+nested applications and their written const arguments. -/
+mutual
+theorem Ty.beq_iff (t u : Ty) : Ty.beq t u = true ↔ t = u := by
+  cases t with
+  | named d ts cs =>
+    cases u with
+    | named d' us cs' => simp [Ty.beq, Ty.beqList_iff ts us, and_assoc]
+    | _ => simp [Ty.beq]
+  | run p e =>
+    cases u with
+    | run q f => simp [Ty.beq, Ty.beq_iff e f]
+    | _ => simp [Ty.beq]
+  | _ => cases u <;> simp [Ty.beq]
+
+theorem Ty.beqList_iff (ts us : List Ty) : Ty.beqList ts us = true ↔ ts = us := by
+  cases ts with
+  | nil => cases us <;> simp [Ty.beqList]
+  | cons t ts =>
+    cases us with
+    | nil => simp [Ty.beqList]
+    | cons u us => simp [Ty.beqList, Ty.beq_iff t u, Ty.beqList_iff ts us]
+end
+
+def Ty.decEq : DecidableEq Ty := fun t u =>
+  if h : t.beq u = true then isTrue ((Ty.beq_iff t u).mp h)
+  else isFalse fun e => h ((Ty.beq_iff t u).mpr e)
+
 def ExtentBounds : Prop :=
   ∀ lengths v i a b, L3.checkedExtent lengths v i = some (a, b) →
     ∃ n, storedTotal v = some n ∧ a ≤ b ∧ b ≤ n
