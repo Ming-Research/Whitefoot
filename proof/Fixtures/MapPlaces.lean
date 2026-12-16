@@ -187,6 +187,25 @@ private def aliasMatches (v : Held) : Bool :=
 #guard !(argsMatch ctx (fun _ => 0) incoming act (entryState body) [item] [.ref viaArg] [element second])
 #guard !entryArgsMatch body [("argument", element first), (entryName "argument", element second)]
 
+-- Both self-tail preparations read the same reference. The second
+-- overwrites the temporary with the correct selector. A wrong first
+-- selector must still fail at the first write, even with equal targets.
+private def repeatedPreparation (early : Held) : Bool :=
+  let arg := Root.binding act (tempName "arg" 0)
+  let middle := incoming.setRoot arg (some early)
+  let last := middle.setRoot arg (some (element first))
+  let before : Nat → Option Store := fun
+    | 0 | 1 => some incoming
+    | 2 | 3 => some middle
+    | 4 => some last
+    | _ => none
+  let prepare : Ev Ty := .call 0 [.ref viaArg] [] none true
+  eventSelectionsMatch ctx (fun _ => 0) act before [] (entryState body) 0 0 [prepare, prepare]
+
+#guard repeatedPreparation (element first)
+#guard !repeatedPreparation (element second)
+#guard !repeatedPreparation (.ref entry)
+
 -- A selection is indexed in the order of the captured keys. Neither an
 -- empty view nor one with adjacent offsets becomes ordinary run storage.
 private def viewTy := Ty.prelude "Entries" [Ty.u8]

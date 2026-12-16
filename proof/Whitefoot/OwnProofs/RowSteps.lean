@@ -439,20 +439,29 @@ theorem heldFitsWithHoles : HeldFitsWithHoles := by
 section
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
-/-- The static access at this point is determined by the row's complete
-realization and the number of preceding accesses. -/
-theorem RowAccess.matched {d : RowContext C P Ty} (x : RowAccess d) : x.Matched := by
+/-- Both realization checks with the context and input of this row. -/
+theorem RowContext.stepChecks (d : RowContext C P Ty) :
+    stepActs d.context d.fn d.R.prog d.R.nodeOf (d.R.val d.m d.f) d.m.store d.f.act d.snapshot
+      d.input d.node d.store d.events d.ctl = true ∧
+    stepLeaves d.context d.R.prog (d.R.val d.m d.f) d.m.store d.f.act d.snapshot
+      d.input d.node d.store d.events d.ctl = true := by
   obtain ⟨fn, j, point, real⟩ := realizes_at d.reached.1 d.running
   rw [d.point] at point
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
   have ok := d.result
   unfold Realized.result at ok
   rw [ok] at real
-  obtain ⟨c, st, node, atNode, acts, _⟩ := stepRealizes_ok real
+  obtain ⟨c, st, node, atNode, acts, leaves⟩ := stepRealizes_ok real
   have ins := Realized.ins_of_stateAt d.body d.state
   simp only [nodeAt?, d.body, ins, Option.bind_some, id, d.atNode, Option.some.injEq, Prod.mk.injEq] at atNode
   obtain ⟨rfl, rfl, rfl⟩ := atNode
-  unfold stepActs at acts
+  exact ⟨acts, leaves⟩
+
+/-- The static access at this point is determined by the row's complete
+realization and the number of preceding accesses. -/
+theorem RowAccess.matched {d : RowContext C P Ty} (x : RowAccess d) : x.Matched := by
+  have acts := d.stepChecks.1
+  unfold RowContext.snapshot RowContext.context stepActs at acts
   simp only [Bool.and_eq_true] at acts
   have hm := acts.1.2
   have hheld := acts.1.1.2
