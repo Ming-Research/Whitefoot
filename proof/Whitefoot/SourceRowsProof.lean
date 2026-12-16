@@ -2,7 +2,7 @@ import Whitefoot.SourceSites
 import Whitefoot.OwnProofs.Store
 
 /-!
-# Starts and accumulated cells in code with overlap sites from a source
+# Controls of source rows and overlap sites
 
 The two premises of part L12 that concern the whole code quantify over
 stores a walk from the entry need never see. We prove them on the rows.
@@ -193,13 +193,14 @@ theorem of_propagateCont {outcome : Owned → Except String (Bool × Owned)} {on
 
 theorem of_edge {mk : SourcePt → List Passed → P} {info : PosLookup} {f : SourceFn}
     {pos : SPos} {ph : Nat} {target : Option Arrival}
-    (go : ∀ n, Q (.goto n)) (leave : ∀ ends rel n, Q (.scopeExit ends rel n)) :
+    (go : ∀ n, Q (.goto n))
+    (leave : ∀ ends pt gone n, Q (.scopeExit ends (prm.release pt act gone) n)) :
     RowFinishes Q (edge mk prm info f act pos ph target) := by
   unfold edge
   repeat' first
     | exact .outside _
     | exact .finish _ (go _)
-    | exact .finish _ (leave _ _ _)
+    | exact .finish _ (leave _ _ _ _)
     | dsimp only
     | split
 
@@ -240,10 +241,41 @@ private theorem ownedAll_some {args : List (String × Held)} {vs : List Owned}
         | none => simp [ownedAll, ht] at ok
         | some vs' => exact ih ht a ha
 
+/-- Besides the start and overlap properties, record where each function
+carried by a control came from, before considering any particular program. -/
+def Control.FromSource (prm : Params) (src : Source) (info : PosLookup)
+    (pt : SourcePt) (act : ActId) : Control P → Prop
+  | .atomicBegin _ h _ => h = atomicHeaderBy info prm src pt act
+  | .create k w _ _ _ => ∃ path, prm.callee src path = .object (.create k w)
+  | .scopeExit _ rel _ => ∃ q gone, rel = prm.release q act gone
+  | .tail _ _ _ => False
+  | ctl => ctl.Plain
+
+private theorem header_eq {info : PosLookup} {prm : Params} {src : Source} {pt : SourcePt}
+    {f : SourceFn} {pi : PosInfo} {x : String} {target : Tree} {ro : Bool} {act : ActId}
+    (fn : src.fn? pt.fn = some f) (pos : info f pt.pos = some pi)
+    (targets : atomicTargets pi.stmt = [(x, target)]) (access : prm.readOnlyTarget src pt 0 = some ro) :
+    atomicHeader prm src pt act pi x ro = atomicHeaderBy info prm src pt act := by
+  simp only [atomicHeaderBy, fn, pos, targets, access]
+
+private theorem creation_source {prm : Params} {src : Source} {e : Tree} {k : ObjKind}
+    {w : Owned → List ObjId} {args : List Tree}
+    (ho : objectOf prm src e = some (.create k w, args)) :
+    ∃ path, prm.callee src path = .object (.create k w) := by
+  unfold objectOf resolveCall at ho
+  repeat' split at ho
+  all_goals first
+    | (cases ho; done)
+    | (cases ho
+       rename_i he
+       split at he
+       · exact ⟨_, he⟩
+       · cases he)
+
 set_option maxHeartbeats 4000000 in
-private theorem sourceRowWith_plain_and_joins (mk : SourcePt → List Passed → P) (prm : Params) (src : Source)
+private theorem sourceRowWith_origin_and_joins (mk : SourcePt → List Passed → P) (prm : Params) (src : Source)
     (info : PosLookup) (pt : SourcePt) (act : ActId) :
-    RowFinishes (fun c => c.Plain ∧ Control.SourceJoins mk prm src info pt c)
+    RowFinishes (fun c => Control.FromSource prm src info pt act c ∧ Control.SourceJoins mk prm src info pt c)
       (sourceRowWith mk prm src info pt act) := by
   cases ordinary : pt.caller
   case some =>
@@ -266,10 +298,16 @@ private theorem sourceRowWith_plain_and_joins (mk : SourcePt → List Passed →
       repeat' first
         | exact .outside _
         | exact .finish _ ⟨True.intro, True.intro⟩
-        | (apply RowFinishes.finish; refine ⟨?_, True.intro⟩; apply ownedAll_some; assumption)
+        | (apply RowFinishes.finish
+           refine ⟨?_, True.intro⟩
+           first
+             | (apply ownedAll_some; assumption)
+             | exact Exists.intro _ (Exists.intro _ rfl)
+             | (apply header_eq <;> assumption)
+             | (apply creation_source <;> assumption))
         | (refine .finish _ ⟨True.intro, f, hf, ?_⟩; assumption)
         | exact RowFinishes.of_edge (fun _ => ⟨True.intro, True.intro⟩)
-            (fun _ _ _ => ⟨True.intro, True.intro⟩)
+            (fun _ q gone _ => ⟨⟨q, gone, rfl⟩, True.intro⟩)
         | (apply RowFinishes.of_propagateCont <;> intro)
         | apply RowFinishes.of_writeAll
         | apply RowFinishes.write
@@ -289,20 +327,27 @@ private theorem sourceRowWith_plain_and_joins (mk : SourcePt → List Passed →
         simp_all only [sourceRowWith]
         exact ⟨_, _, rfl⟩
 
+theorem sourceRowWith_fromSource (mk : SourcePt → List Passed → P) (prm : Params) (src : Source)
+    (info : PosLookup) (pt : SourcePt) (act : ActId) :
+    RowFinishes (Control.FromSource prm src info pt act) (sourceRowWith mk prm src info pt act) :=
+  (sourceRowWith_origin_and_joins mk prm src info pt act).mono fun _ h => h.1
+
 /-- The construct rows can start a call only through the check in
 `startTo`. They produce no overlap control. This holds for any choice of
 point representation and position lookup. -/
 theorem sourceRowWith_finishes (mk : SourcePt → List Passed → P) (prm : Params) (src : Source)
     (info : PosLookup) (pt : SourcePt) (act : ActId) :
-    RowFinishes Control.Plain (sourceRowWith mk prm src info pt act) :=
-  (sourceRowWith_plain_and_joins mk prm src info pt act).mono fun _ h => h.1
+    RowFinishes Control.Plain (sourceRowWith mk prm src info pt act) := by
+  apply (sourceRowWith_fromSource mk prm src info pt act).mono
+  intro ctl h
+  cases ctl <;> first | exact h | exact True.intro
 
 /-- The join controls of a construct row, including those in its read and
 consumption continuations, satisfy the source's join conditions. -/
 theorem sourceRowWith_joins (mk : SourcePt → List Passed → P) (prm : Params) (src : Source)
     (info : PosLookup) (pt : SourcePt) (act : ActId) :
     RowFinishes (Control.SourceJoins mk prm src info pt) (sourceRowWith mk prm src info pt act) :=
-  (sourceRowWith_plain_and_joins mk prm src info pt act).mono fun _ h => h.2
+  (sourceRowWith_origin_and_joins mk prm src info pt act).mono fun _ h => h.2
 
 theorem siteRow_finishes (prm : Params) (src : Source) (s : Site) (act : ActId) :
     RowFinishes Control.Plain (siteRow prm src s act) := by

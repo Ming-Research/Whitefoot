@@ -52,12 +52,18 @@ Lean parts read a program through part L13's one record view, typed by chapter 6
 - rejected: an agent proposed a record view of chapter 6's own beside part L13's; the owner rejected it, because a declaration's fields, readonly marks and generic lists would be written twice and could disagree, the grammar part would project twice, and L13's typed data would stay hand-written.
 
 ### decision lean-part-proofs-are-pieces-joined-by-their-statements
-Parts L5 and L9 are proved in pieces, items with files under `proof/Whitefoot/OpProof/` or `DerivationProof/`, joined only by concurrent ones' statements as premises and, in L9, merged ones' lemmas.
+Parts L5, L8 and L9 are proved in pieces, items with files in `OpProof/`, `StateProof/`, `DerivationProof/`, joined only by concurrent ones' statements as premises and, in L8, L9, merged ones' lemmas.
 - replaced: every L9 piece reading every other, merged or not, only through its statement as a premise was on main; the owner changed it, because a piece that starts after those it reads have merged then proves its statements now, with no new shared statement and the least code.
 - rejected: an agent proposed three larger L9 pieces: the theory step with solving and elimination, soundness with elaboration, decision and composition, and the outcome's order; the owner rejected it, because only three could be written at once and the longest, the theory piece, would set the time.
 - rejected: an agent proposed proving all of L9's statements in one item, one piece after another; the owner rejected it, because it is the slowest way and writes one piece at a time where six could be written at once.
 - rejected: an agent proposed five larger L5 pieces after the first: all rows' Result facts, float values, accumulation with windows, intervals with small theorems, and composition; the owner rejected it, because only four could run at once and all rows' Result facts, the longest, set the time.
 - rejected: an agent proposed proving all of L5's statements in one item, one piece after another; the owner rejected it, because it is the slowest way, writes on one account, and a restated statement redoes more of the work.
+
+### decision l8-has-eleven-parallel-proofs-and-a-separate-composition
+After one item supplies L8's shared corrections, lemmas and interfaces, eleven proof items run in parallel and a separate item composes their proofs once all eleven have merged.
+- rejected: an agent proposed five L8 pieces after the first: steps, entry with local invariants and uninhabited bodies, join, header, call with exit; the architect rejected it for the owner, because only five could run at once and the largest, about 2,700 lines, would set the time.
+- rejected: an agent proposed splitting L8's corrections from the shared lemmas and interfaces; the architect rejected it for the owner, because every piece would wait one more item and only the second would test the corrected definitions with proofs.
+- rejected: an agent proposed proving all of L8's statements in one item, one piece after another; the architect rejected it for the owner, because about ten thousand lines of proof would run in sequence on one account.
 
 ### decision l5-statements-reading-prelude-enums-speak-of-a-programs-inventory
 Part L5's statements that read prelude enums' values, `AccumulationIdentityBool`, `AccumulationIdentityLaws` and `ResultsInResultType`, speak of a program's inventory (`Inventory.of`), as L3's do.
@@ -126,9 +132,10 @@ L3's piece 13 states five parts, 13a to 13e, that later items prove, each taking
 The Lean model's bound unit forms the standard library's graph, as it forms every package's, once a program selects a module of it, after the program's own graph.
 - rejected: an agent proposed keeping the model and taking ordered standard library rows as a premise of the statements and of `Regular`; the architect rejected it for the owner, because the safety theorem would assume a fact of the toolchain's library and the model would disagree with MOD-10.
 
-### decision instances-finite-takes-selected-call-targets
-L3's `InstancesFinite` takes `CallTargetsSelected`: every function a unit declaration's written uses, or the types of constants it reads, name is declared in a selected module.
-- rejected: an agent proposed changing part L13's bundle selection to the modules each written call, function argument and binding entry resolves into; the architect rejected it for the owner, because typing helpers would move into the modules part, whose model and fixtures would change.
+### decision the-lean-model-proves-call-target-selection
+The Lean model selects a bundle's standard library modules by resolving its written paths in their roles and proves `CallTargetsSelected` for L3.
+- replaced: taking `CallTargetsSelected` as a premise of `InstancesFinite` was on main; the architect changed it for the owner, because the safety theorem needs a proof that selection covers written uses and the types of constants they read.
+- rejected: an agent proposed correcting bundle selection while splitting the instance finiteness proof; the architect rejected it for the owner, because moving typing helpers into the modules part and changing its model and fixtures would delay the split.
 
 ### decision l4-proofs-are-blocks-joined-by-their-statements
 Part L4's proofs are split into blocks under `proof/Whitefoot/OwnProofs/`, and a block reads a parallel block's statement only as a premise of an implication.

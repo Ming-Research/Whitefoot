@@ -415,6 +415,17 @@ what the enclosing blocks bind before it. -/
 def scopeAt (f : SourceFn) (pos : SPos) : List (String × String) :=
   scopeIn f.body [] pos (f.params.reverse.map fun p => (p, p))
 
+/-- The hidden bindings written once by a counted loop's preheader. -/
+def countedCaptures (pos : SPos) : List String :=
+  [binderName "%lower" pos, binderName "%upper" pos]
+
+/-- The roots in scope before a statement. Each enclosing counted loop
+keeps both captures through its body and back to its header [STATE-5].
+Only the source bindings in `scopeAt` participate in name lookup. -/
+def rootsBefore (f : SourceFn) (pos : SPos) : List String :=
+  (scopeAt f pos).map (·.2) ++ (enclosing pos).flatMap fun q =>
+    if (stmtAt f.body q).any (fun s => s.stmt.prod == "for_stmt") then countedCaptures q else []
+
 /-- The bindings in scope at a point: at a counted loop's header or update,
 its binder and both captures too; at an atomic statement's end and after it
 (phases 7 and 8), its bindings too. -/
@@ -422,12 +433,11 @@ def scopeOfPoint (f : SourceFn) (pos : SPos) (phase : Nat) : List String :=
   let own : List String := match stmtAt f.body pos with
     | some s =>
       if s.stmt.prod == "for_stmt" && phase ≥ 2 then
-        (bindsIn s 0).map (binderName · (pos ++ [0])) ++
-          [binderName "%lower" pos, binderName "%upper" pos]
+        (bindsIn s 0).map (binderName · (pos ++ [0])) ++ countedCaptures pos
       else if s.stmt.prod == "atomic_stmt" && phase ≥ 2 then (bindsIn s 0).map (binderName · (pos ++ [0]))
       else (bindsAfter s).map (binderName · pos)
     | none => []
-  (scopeAt f pos).map (·.2) ++ own
+  rootsBefore f pos ++ own
 
 /-- Every statement position of a block at `b`, each before the positions in
 its own blocks. `fuel` bounds the nesting. -/
@@ -651,7 +661,7 @@ def siteScope (f : SourceFn) (pos : SPos) (x : String) : List String :=
   | none => []
   | some ss =>
     match siteKey ss (joinSiteOf f.body b ss (pos.getLast?.getD 0) x) with
-    | some j => (scopeAt f (b ++ [j])).map (·.2)
+    | some j => rootsBefore f (b ++ [j])
     | none => scopeOfPoint f (b ++ [ss.length - 1]) 0
 
 /-- What the rows at a statement position use that no activation changes:
@@ -1068,6 +1078,37 @@ def rowTest : Row Bool → Test
   | .outside why => .outside why
   | _ => .outside "a guard that writes, consumes or claims"
 
+/-- The header depends on the statement and activation. Reading the handle
+determines its target independently of this test. -/
+def atomicHeader (prm : Params) (src : Source) (pt : SourcePt) (act : ActId)
+    (pi : PosInfo) (x : String) (readOnly : Bool) : Atomic :=
+  let binder := binderName x (pt.pos ++ [0])
+  let test : Test := match atomicGuard? pi.stmt with
+    | some g =>
+      rowTest (withExpr prm src act ((x, binder) :: pi.scope) pi.fuel g fun h =>
+        match h with
+        | .owned (.agg false 1 .nil) => .finish (.goto true)
+        | .owned (.agg false 0 .nil) => .finish (.goto false)
+        | _ => .outside "a guard that is no Bool")
+    | none => .result true
+  { readOnly, test := fun _ => test }
+
+/-- Recover the header at a point. A point without a header cannot begin
+an atomic statement, so its value here is immaterial to a run. -/
+def atomicHeaderBy (info : PosLookup) (prm : Params) (src : Source) (pt : SourcePt) (act : ActId) : Atomic :=
+  match src.fn? pt.fn with
+  | some f =>
+    match info f pt.pos with
+    | some pi =>
+      match atomicTargets pi.stmt, prm.readOnlyTarget src pt 0 with
+      | [(x, _)], some ro => atomicHeader prm src pt act pi x ro
+      | _, _ => {}
+    | none => {}
+  | none => {}
+
+/-- The lookup used by the code the kernel runs directly from a source. -/
+abbrev atomicHeaderAt := atomicHeaderBy posInfo
+
 /-- The arm a scrutinee's value selects: the variant arm of its tag, the
 literal arm of its integer, or the final else arm when no value arm has it
 [GRAM-12]. An arm naming a const waits for part L3's const values. -/
@@ -1468,20 +1509,12 @@ def sourceRowWith {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params
         match atomicTargets s, prm.readOnlyTarget src pt 0, enterWith f.body pt.pos 0 with
         | [(x, target)], some readOnly, some entry =>
           let binder := binderName x (pt.pos ++ [0])
-          let test : Test := match atomicGuard? s with
-            | some g =>
-              rowTest (withExpr prm src act ((x, binder) :: scope) fuel g fun h =>
-                match h with
-                | .owned (.agg false 1 .nil) => .finish (.goto true)
-                | .owned (.agg false 0 .nil) => .finish (.goto false)
-                | _ => .outside "a guard that is no Bool")
-            | none => .result true
           withPlace prm src act scope fuel target fun q =>
             .read q fun h =>
               match h with
               | .owned (.handle o) =>
                 .write (Place.binding act binder) (.ref ⟨.state o, []⟩)
-                  (.finish (.atomicBegin o { readOnly, test := fun _ => test } (point entry)))
+                  (.finish (.atomicBegin o (atomicHeader prm src pt act pi x readOnly) (point entry)))
               | _ => .outside "an atomic statement's handle place that holds no handle"
         | [_], none, _ => .outside "whether an atomic statement's handle is read-only waits for part L3"
         | [_], _, none => .outside "an atomic statement whose block goes nowhere"
