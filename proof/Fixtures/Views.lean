@@ -364,40 +364,41 @@ private def body := fnView "g" sig
   [stmt (.call alloc) (loc 50 76), returnUnit (loc 77 89)] (loc 32 43)
 private def callerRecord : RecordView :=
   { items := [.decl caller], uses := [useAt constructedFile (.path .callable target) 12 23] }
-private def sharedRecord : RecordView :=
-  { items := [
-      .decl {
-        kind := .struct, name := "Hidden", site := loc 0 12
-        fields := [{ name := "x", ty := tyP "u8", site := loc 14 19 }] },
-      .decl body] }
+private def localStruct : ItemView :=
+  .decl {
+    kind := .struct, name := "Hidden", site := loc 0 12
+    fields := [{ name := "x", ty := tyP "u8", site := loc 14 19 }] }
 private def iface : RecordView :=
   { items := [.decl {
       kind := .func, name := "g", header := sig, isPublic := true, doc := true
       site := ⟨lib.interfaceFile, 0, 26⟩ }] }
-private def source : Program :=
+private def sharedProgram (items : List ItemView) : Program :=
   { host := {
       dirs := [lib.pkg, lib.dir]
       files := [(lib.pkg, "modules.wfg"), lib.interfaceFile, file] }
     main := .bundle [constructedFile, file]
     stdRoot := lib.pkg
     graphs := [(lib.pkg, { rows := [row lib.path []] })]
-    records := [(constructedFile, callerRecord), (file, sharedRecord), (lib.interfaceFile, iface)] }
+    records := [(constructedFile, callerRecord), (file, { items }), (lib.interfaceFile, iface)] }
+private def source := sharedProgram [localStruct, .decl body]
 private def unit : BoundUnit :=
   { walk := { order := [[]] }, modules := [bundleModule, lib], own := [bundleModule],
     records := [(bundleModule, [constructedFile, file]), (lib, [lib.interfaceFile, file])] }
 private def typed := source.typed fixtureParams l3Fixture
-private def reports := tagged (chapter5Judgments fixtureParams ++ chapter6Judgments fixtureParams l3Fixture)
-  typed
+private def reports (p : Program) := tagged
+  (chapter5Judgments fixtureParams ++ chapter6Judgments fixtureParams l3Fixture)
+  (p.typed fixtureParams l3Fixture)
 
 #guard unitModulesOf (boundUnit typed) == unit.modules
-#guard (reports bundleModule).isEmpty
-#guard (reports lib).isEmpty
+#guard (reports source bundleModule).isEmpty
+#guard (reports source lib).isEmpty
 
-private theorem files (n : ModId) : SourceRecord.interfaceRecorded source n = true := by
+private theorem files (items : List ItemView) (n : ModId) :
+    SourceRecord.interfaceRecorded (sharedProgram items) n = true := by
   by_cases same : n.interfaceFile = lib.interfaceFile
   · have dir : n.dir = lib.dir := congrArg Prod.fst same
-    have external : source.isBundleModule n = false := by
-      cases h : source.isBundleModule n with
+    have external : (sharedProgram items).isBundleModule n = false := by
+      cases h : (sharedProgram items).isBundleModule n with
       | false => rfl
       | true =>
         change (n == bundleModule) = true at h
@@ -409,39 +410,52 @@ private theorem files (n : ModId) : SourceRecord.interfaceRecorded source n = tr
     right
     rw [Program.recordsOf, external, dir, same]
     rfl
-  · have empty : (source.view n.interfaceFile).decls = [] := by
+  · have empty : ((sharedProgram items).view n.interfaceFile).decls = [] := by
       have ne : n.interfaceFile ≠ constructedFile := fun h =>
         (by decide : "module.wfm" ≠ "constructed.wf") (congrArg Prod.snd h)
       have nf : n.interfaceFile ≠ file := fun h =>
         (by decide : "module.wfm" ≠ "g.wf") (congrArg Prod.snd h)
-      simp only [Program.view, source, List.lookup_cons, beq_eq_false_iff_ne.mpr ne,
+      simp only [Program.view, sharedProgram, List.lookup_cons, beq_eq_false_iff_ne.mpr ne,
         beq_eq_false_iff_ne.mpr nf, beq_eq_false_iff_ne.mpr same] <;> rfl
     simp [SourceRecord.interfaceRecorded, empty]
 
-private theorem format : SourceFormat source := by
-  apply SourceRecord.program_format files
-  have checked : source.records.all (fun x => x.2.decls.all fun d =>
-      SourceRecord.paths x.1 x.2 d && SourceRecord.shape d) = true := by decide +kernel
+private def checkedRecords (p : Program) : Bool :=
+  p.records.all fun x => x.2.decls.all fun d =>
+    SourceRecord.paths x.1 x.2 d && SourceRecord.shape d
+
+private theorem format (items : List ItemView)
+    (raw : ({ items } : RecordView).untyped = { items })
+    (checked : checkedRecords (sharedProgram items) = true) :
+    SourceFormat (sharedProgram items) := by
+  apply SourceRecord.program_format (files items)
   intro f r mem
   constructor
-  · change (f, r) ∈ [(constructedFile, callerRecord), (file, sharedRecord), (lib.interfaceFile, iface)] at mem
+  · change (f, r) ∈ [(constructedFile, callerRecord), (file, { items }), (lib.interfaceFile, iface)] at mem
     simp only [List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at mem
-    rcases mem with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ <;> rfl
+    rcases mem with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩
+    · rfl
+    · exact raw
+    · rfl
   · intro d hd
+    unfold checkedRecords at checked
     exact Bool.and_eq_true_iff.mp (List.all_eq_true.mp (List.all_eq_true.mp checked _ mem) d hd)
+
+private theorem sharedPass (p : Program) (input : SourceFormat p)
+    (binds : boundUnit (p.typed fixtureParams l3Fixture) = .ok unit)
+    (own : (reports p bundleModule).isEmpty = true)
+    (std : (reports p lib).isEmpty = true) :
+    ∃ sel, ModulesPass fixtureParams l3Fixture sel p unit := by
+  obtain ⟨sel, hs⟩ := selector
+  refine ⟨sel, ⟨hs, binds, ?_⟩, input⟩
+  have a := List.isEmpty_iff.mp own
+  have b := List.isEmpty_iff.mp std
+  unfold reports at a b
+  simp [unitVerdicts, unit, a, b, (hs.2.2 []).mpr rfl]
 
 set_option maxHeartbeats 4000000 in
 set_option maxRecDepth 4096 in
 example : ∃ sel, ModulesPass fixtureParams l3Fixture sel source unit := by
-  obtain ⟨sel, hs⟩ := selector
-  refine ⟨sel, ⟨hs, ?_, ?_⟩, format⟩
-  · cbv
-  · have own : (reports bundleModule).isEmpty = true := by cbv
-    have std : (reports lib).isEmpty = true := by cbv
-    have a := List.isEmpty_iff.mp own
-    have b := List.isEmpty_iff.mp std
-    unfold reports typed at a b
-    simp [unitVerdicts, unit, a, b, (hs.2.2 []).mpr rfl]
+  apply sharedPass source (format [localStruct, .decl body] rfl (by decide +kernel)) <;> cbv
 
 set_option maxHeartbeats 1500000 in
 example : Entry fixtureParams l3Fixture source entry := by
@@ -474,8 +488,85 @@ example : TypeRoot fixtureParams l3Fixture source key (result lib) := by
     [.owned (result lib)], ?_, List.mem_cons_self⟩⟩ <;> cbv
 
 #guard (typesOf typed ⟨.decl bundleModule "g", [], []⟩).contains ((result bundleModule).toTyRef 0)
+#guard !(typesOf typed ⟨.decl bundleModule "g", [], []⟩).contains ((result lib).toTyRef 0)
 #guard (typesOf typed (encoding.pack key)).contains ((result lib).toTyRef 0)
 #guard !(typesOf typed (encoding.pack key)).contains ((result bundleModule).toTyRef 0)
+
+/-! ### A local nominal in the arguments of a call [FN-2, MOD-17]
+
+Resolving the path again in the caller's module recovers the name of
+helper even when the template carries the other module's Hidden. Check
+the argument as well as the declaration and the site. -/
+
+private def helper := fnView "helper" { sig with generics := [{ name := "T" }] }
+  [returnUnit (loc 116 128)] (loc 91 114)
+private def invoke := callW (here "helper") (loc 50 68) [] [tyN "Hidden"]
+private def calling := fnView "g" sig
+  [stmt (.call invoke) (loc 50 69), returnUnit (loc 71 83)] (loc 32 43)
+private def callItems := [localStruct, .decl calling, .decl helper]
+private def callProgram := sharedProgram callItems
+private def actual (m : ModId) : TyRef := (Ty.named (.program m "Hidden") [] []).toTyRef 0
+private def expectedCall (m : ModId) : Site × Inst :=
+  (loc 50 68, ⟨.decl m "helper", [actual m], []⟩)
+
+private def inModule (p : Program) (m : ModId) (d : DeclView) :=
+  typedDecl fixtureParams l3Fixture (Inventory.ofProgram fixtureParams l3Fixture p) p m file d
+
+set_option maxHeartbeats 4000000 in
+set_option maxRecDepth 4096 in
+example : ∃ sel, ModulesPass fixtureParams l3Fixture sel callProgram unit := by
+  apply sharedPass callProgram (format callItems rfl (by decide +kernel)) <;> cbv
+
+#guard unit.modules.all fun m =>
+  let d := (inModule callProgram m calling).1
+  d.calls == [{ callee := .func (here "helper") [actual m] [], site := loc 50 68 }] &&
+    d.written.contains (actual m, loc 50 68)
+#guard unit.modules.all fun m =>
+  written l3Fixture callProgram (root (.decl m "g")) == [expectedCall m]
+#guard unit.modules.all fun m =>
+  match definitionOf (callProgram.typed fixtureParams l3Fixture) (.decl m "g") with
+  | some (_, _, d) => d.written == (inModule callProgram m calling).1.written
+  | none => false
+#guard recorded l3Fixture callProgram (root (.decl bundleModule "g")) == [expectedCall bundleModule]
+#eval show IO Unit from do
+  let calls := recorded l3Fixture callProgram key
+  unless calls == [expectedCall lib] do
+    throw (IO.userError s!"MOD-17 library calls {repr calls}, expected {repr [expectedCall lib]}")
+
+/-! ### A local construction and private field access [MOD-5]
+
+Keep this separate from the call witness. A wrong owner here can cause
+the module judgment itself to fail, before an entry is selected. -/
+
+private def access := fnView "g" sig
+  [letCall "v" (callW (here "Hidden") (loc 56 71) [("x", lit "1" "u8" (loc 66 70))]) (loc 48 72),
+   stmt (.letE "a" (.atom (rd "v" (loc 82 85) [.field "x"]))) (loc 74 86),
+   returnUnit (loc 88 100)] (loc 32 43)
+private def fieldItems := [localStruct, .decl access]
+private def fieldProgram := sharedProgram fieldItems
+private def fieldTyped := fieldProgram.typed fixtureParams l3Fixture
+private def owners (m : ModId) :=
+  [useAt file (.construct (.decl m "Hidden") ["x"]) 56 71,
+   useAt file (.field (.decl m "Hidden") "x") 82 85]
+
+example : SourceFormat fieldProgram := format fieldItems rfl (by decide +kernel)
+#guard boundUnit fieldTyped == .ok unit
+#guard unit.modules.all fun m =>
+  (inModule fieldProgram m access).2 == owners m &&
+    ((owners m).filterMap (mod5Use fieldTyped m file)).isEmpty
+#guard (reports fieldProgram bundleModule).isEmpty
+#guard reports fieldProgram lib == (mod5 fieldTyped lib).map (fun r => (.resolution, r))
+
+-- A row that lists the owner still gives no access to its private field.
+-- Pin the precise diagnostic of mod5-neg-private-field-selection.
+#guard mod5 (privateFieldSelection.typed fixtureParams l3Fixture) rootMod ==
+  [rej "MOD-5" (mainAt 220 230) ["right", "a private field of Pair"]]
+#guard (fieldTyped.view file).uses == owners bundleModule
+#eval show IO Unit from do
+  let uses := (fieldTyped.view file).uses
+  let errors := mod5 fieldTyped lib
+  unless uses == owners lib && errors.isEmpty do
+    throw (IO.userError s!"MOD-5 library uses {repr uses}, reports {repr errors}")
 
 end Shared
 
