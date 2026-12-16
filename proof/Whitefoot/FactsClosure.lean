@@ -253,12 +253,18 @@ def Mode.shape : Mode P → Nat × Nat
   | .host .. => (2, 0)
   | .atomic _ _ seen _ => (3, seen.length)
 
+/-- A pending step's kind with the place, object or activation it names. -/
+def Pending.key : Pending → Nat × Option Place × Option ObjId × Option ActId
+  | .release p _ => (0, some p, none, none)
+  | .endOfLife o r => (1, r, some o, none)
+  | .drop act => (2, none, none, some act)
+
 /-- Whether a strand's record `y` differs from `x` beyond its count of steps,
-as far as its frames, pending steps, completion, held objects and mode's
-shape show. -/
+as far as its frames, pending steps' keys, completion, held objects and
+mode's shape show. -/
 def Strand.movedFrom [DecidableEq P] (x y : Strand P) : Bool :=
-  x.frames != y.frames || x.pending.length != y.pending.length || x.completed != y.completed ||
-    x.holding != y.holding || x.mode.shape != y.mode.shape
+  x.frames != y.frames || x.pending.map Pending.key != y.pending.map Pending.key ||
+    x.completed != y.completed || x.holding != y.holding || x.mode.shape != y.mode.shape
 
 theorem Strand.unstep_ne_of_movedFrom [DecidableEq P] {x y : Strand P} (h : x.movedFrom y = true) :
     x.unstep ≠ y.unstep := by

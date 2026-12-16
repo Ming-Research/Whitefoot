@@ -694,7 +694,8 @@ where the step left every other strand's record as it was (part L12's
 strand's count, which `OwnStep.Kept` gives where the strand's record changed
 other than in its count. The closure checks the last at every edge it
 takes (`stepVisible`): the step ended the execution, or the strand's frames,
-pending steps, completion, held objects or mode's shape changed. A program
+pending steps (each by its kind and the place, object or activation it
+names), completion, held objects or mode's shape changed. A program
 with a step that changes only a count fails the check, which is sound and
 names the edge. The general relation, a step from machines alike but for
 their traces giving machines alike but for their traces, would repeat
