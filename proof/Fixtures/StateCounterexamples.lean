@@ -4,24 +4,22 @@ import Whitefoot.StateProof.Basics
 /-!
 # Instances that show why part L8's statements read as they do
 
-Each section builds states and arrivals for one statement of
-`Whitefoot/StateStatements.lean` as part L8 first wrote it, in which every
-hypothesis held and the conclusion did not, or for a premise a correction
-adds (`research/investigations/spec-redesign/LEAN-L8.md`, "Corrections
-before the proofs"). A section about a corrected definition asserts what the
+The sections exercise the executable conditions and conclusions of
+`Whitefoot/StateStatements.lean` and the premises the corrections add
+(`research/investigations/spec-redesign/LEAN-L8.md`, "Corrections before
+the proofs"). A section about a corrected definition asserts what the
 corrected definition gives on its instance. A section about a premise the
 statement now takes pairs a `#guard` that the premise fails on its instance,
 where the conclusion does not hold, with a `#guard` that it holds on the
-nearest instance with the fault removed, where the conclusion does. A
-comment gives each hypothesis no guard decides and why it holds, and why no
-other valuation makes the conclusion true.
+nearest instance with the fault removed, where the conclusion does.
+The comments explain the relevant premises and, where applicable, why
+changing the valuation cannot restore coverage.
 
-The sections that need `StateLaws` use the setting `cx`, in which each law
-holds: its rows have no result fact and its measures none, its comparison
-row's value is the comparison it states, its theory step finds nothing
-contradictory and gives no supremum, and a value of an integer type lies in
-its range and a value of a type with variants holds one of them.
-`UntakenValue` and `UnreadForm` give that setting a theory step of their own.
+These decisions test concrete computations. They do not establish
+`StateLaws` for a fixture setting. In particular `cx` has no row or measure
+facts, and its theory step finds no contradiction and gives no supremum.
+`UntakenValue` and `UnreadForm` give it a theory step of their own.
+`PairParts` checks individual applications of the part typing law.
 
 `LiteralBound`, `MeasurePlace` and `MeasureOfPart` are of another kind: each
 shows a bound that STATE-4 names and the model's join first did not record,
@@ -49,15 +47,25 @@ namespace StateCounter
 
 open Kernel RelProbe StateProbe
 
-/-- Whether a value is a value of a type: an integer in its type's range, a
-value of an enum holding one of its variants. -/
-def cxTyped : Owned → T → Bool
+/-- Pair fields and Insn payload fields are u64. A vacant part has
+no content for `StateLaws.parts` to type. -/
+def wordParts (ps : Parts) : Bool :=
+  ps.toList.all fun p => p.all fun w => tTyped w u64
+
+/-- Check every present part of a flat array at its element type.
+The backing store used by the range probes has three descriptor words
+and a separate vector of slots. -/
+def cxTyped (value : Owned) (ty : T) : Bool :=
+  match value, ty with
   | .int b s z, .int b' s' => b == b' && s == s' && fits (.int b s) z
   | .agg _ t _, .bool => decide (t ≤ 1)
-  | .agg _ t _, .insn => decide (t ≤ 2)
-  | .agg _ _ _, .int _ _ => false
-  | .agg _ _ _, _ => true
+  | .agg _ t ps, .insn => decide (t ≤ 2) && wordParts ps
+  | .agg _ _ ps, .pair => wordParts ps
+  | .agg _ _ ps, .arr ty => ps.toList.all fun p => p.all fun w => cxTyped w ty
+  | .agg _ _ (.full l (.full c (.full start (.full (.agg _ _ slots) .nil)))), .wordStorage =>
+    tTyped l u64 && tTyped c u64 && tTyped start u64 && wordParts slots
   | _, _ => false
+termination_by structural ty
 
 /-- The layout exercised by range formation uses the machine's
 descriptor and slots. The relation probes also use flat arrays. -/
@@ -78,13 +86,13 @@ def arrayCells : TypeCells T where
   releaseAction _ := false
   word := u64
 
-/-- A setting in which `StateLaws` holds, a comparison row stating `cmp`, with
-a theory step that is sound and whose least bound `TheorySup` holds of. -/
+/-- A fixture with a configurable comparison row and theory step. -/
 def cxWith (cmp : String → Option Cmp) (contra : List Rel → Bool := fun _ => false)
     (sup : List Rel → Term → Option Int := fun _ _ => none) : StateSetting :=
   { toRelSetting := RelProbe.setting
     truth := T.bool
     rangeCells := some arrayCells
+    projectionTy := fun ty => if ty == T.wordStorage then T.arr u64 else ty
     typed := cxTyped
     range := tRange
     rowCmp := cmp
@@ -3513,11 +3521,14 @@ def published : Cx := seven.addFact "seven" [] (.rel (.cmp .eq (n "old") (lit 7)
 -- In particular the place of offset zero is not the length word.
 def storage (second : Int) : Owned :=
   .agg false 0 (Parts.ofList [some (u 2), some (u 2), some (u 0), some (arrV [3, second])])
+#guard cxTyped (storage 7) T.wordStorage && !cxTyped (storage 7) (T.arr u64)
+#guard cxTyped xs (T.arr u64) && !cxTyped xs T.wordStorage
+#guard asT (cx.projectionTy T.wordStorage) == T.arr u64
 def machine : ArrivalAt cx :=
   { arriveCx [("xs", .owned (storage 7))] with history := [rootOf "r"] }
 def slot (i : Nat) : Place := (pl "xs").below [Layout.slots, i]
 def operands : Cx := ({} : Cx).applyAll
-  [.lit "data" (storage 7) (T.arr u64), .declare "xs" "xs" "data" "xs0",
+  [.lit "data" (storage 7) T.wordStorage, .declare "xs" "xs" "data" "xs0",
    .lit "i0" (u 0) u64, .lit "i1" (u 1) u64, .lit "i2" (u 2) u64]
 def refTy := T.ref (T.arr u64)
 def slice (lo hi : String) (parent : Option String := none) : Capture :=
@@ -3539,7 +3550,8 @@ def whole := slice "i0" "i2"
 -- The version recorded in a reference is a node dependency. A root
 -- spelling alone cannot supply it, including at a payload reborrow.
 def missing := base.setRoot "xs" "gone"
-#guard missing.WellFormed && !(missing.perform (RetainedRead.form 2)).WellFormed
+#guard !missing.WellFormed && !(missing.perform (RetainedRead.form 2)).WellFormed
+#guard readsOlder missing.nodes && !readsOlder (missing.perform (RetainedRead.form 2)).nodes
 #guard !(RetainedRead.form 2).formedIn missing
 #guard !(formSlice left 1).formedIn (operands.setRoot "xs" "gone")
 def insnRef := ({} : Cx).applyAll [.own "arg" T.insn,
@@ -3678,7 +3690,7 @@ def withBinding (second : Int) : ArrivalAt cx :=
 -- Both intervals use the same read of the parameter cut. Its later
 -- version is 0, but the intervals still meet at the captured 1.
 def atCut : Cx := (entryRoots cx (sigOf [("cut", u64, false)])).applyAll
-  [.lit "data" (storage 7) (T.arr u64), .declare "xs" "xs" "data" "xs0",
+  [.lit "data" (storage 7) T.wordStorage, .declare "xs" "xs" "data" "xs0",
    .lit "i0" (u 0) u64, .lit "i2" (u 2) u64, .read "mid" "cut" []]
 def slices : List (Act cx) :=
   [.formRange "l" "lsize" "xs" [] refTy (slice "i0" "mid") (lit 1),
@@ -5197,7 +5209,7 @@ def loIsWord (w : Owned) : Bool :=
   (w.at? [0]).all fun z => cxTyped z u64
 
 #guard cxTyped (pairV 1 2 0) T.pair && loIsWord (pairV 1 2 0)
-#guard cxTyped bad T.pair
+#guard !cxTyped bad T.pair && !loIsWord bad
 #guard (walkPath cx (fun _ => none) bad T.pair [.field "lo"]).any fun p =>
   p.1 == [0] && asT p.2 == u64
 #guard !cxTyped bad T.pair || loIsWord bad
