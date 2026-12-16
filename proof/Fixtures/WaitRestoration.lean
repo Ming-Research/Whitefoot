@@ -319,19 +319,41 @@ private def directPlaces : Interpretation Probe.Pt where
   stateType := fun _ => some "Watched"
   guardArguments := fun _ _ _ => []
 
+private theorem takesScopeRelease :
+    stepAt freshResultCode firstCaseEnv.unordered (returnPrefix 4) (.strand []) = some (returnPrefix 5) := by
+  have chosen : firstStepper freshResultCode firstCaseEnv.unordered (returnPrefix 4) = .strand [] := by
+    decide +kernel
+  have isStep : (stepAt freshResultCode firstCaseEnv.unordered (returnPrefix 4) (.strand [])).isSome = true := by
+    decide +kernel
+  obtain ⟨next, step⟩ := Option.isSome_iff_exists.mp isStep
+  have nextPrefix : returnPrefix 5 = stepFirst freshResultCode firstCaseEnv.unordered (returnPrefix 4) :=
+    firstSteps_succ freshResultCode firstCaseEnv.unordered 4 (Machine.start freshResultCode)
+  rw [nextPrefix, stepFirst, chosen, step]
+
 theorem releasedPlaceCannotKeepDuty (view : Judgment Probe.Pt)
     (owes : ⟨callerResult, ready⟩ ∈ view.owing (0, 2)) :
     ¬ ModelAgreement freshResultCode view directPlaces := by
   intro agreement
-  let st := ((returnPrefix 4).strand? []).getD { id := [], frames := [] }
-  let f : Frame Probe.Pt := { point := (0, 2), act := ([], 0), origin := [] }
-  have kept := agreement.pendingStable firstCaseEnv (returnPrefix 4) (returnPrefix 5) (.strand [])
-    (reaches_firstSteps freshResultCode firstCaseEnv.unordered 4 (Machine.start freshResultCode))
-    (by rfl) st (List.Mem.head _) (List.cons_ne_nil _ _) f (by rfl) ⟨callerResult, ready⟩ owes
-  have same := kept.2
-  change (returnPrefix 4).store.get? callerResult = (returnPrefix 5).store.get? callerResult at same
-  rw [scopeReleaseIsPending.1, scopeReleaseIsPending.2.2] at same
-  cases same
+  have pendingAtExit : ((returnPrefix 4).strands.any fun st =>
+      !st.pending.isEmpty && st.frames.head?.any (fun f => f.point == (0, 2))) = true := by
+    decide +kernel
+  obtain ⟨st, member, observed⟩ := List.any_eq_true.mp pendingAtExit
+  obtain ⟨pending, atExit⟩ := Bool.and_eq_true.mp observed
+  have hasPending : st.pending ≠ [] := by
+    intro empty
+    simp [empty] at pending
+  cases head : st.frames.head? with
+  | none => simp [head] at atExit
+  | some f =>
+    have point : f.point = (0, 2) := by simpa [head] using atExit
+    have atHead : f ∈ st.frames.head? := by rw [head] <;> rfl
+    have kept := agreement.pendingStable firstCaseEnv (returnPrefix 4) (returnPrefix 5) (.strand [])
+      (reaches_firstSteps freshResultCode firstCaseEnv.unordered 4 (Machine.start freshResultCode))
+      takesScopeRelease st member hasPending f atHead ⟨callerResult, ready⟩ (by simpa only [point] using owes)
+    have same := kept.2
+    change (returnPrefix 4).store.get? callerResult = (returnPrefix 5).store.get? callerResult at same
+    rw [scopeReleaseIsPending.1, scopeReleaseIsPending.2.2] at same
+    cases same
 
 #standard_axioms_only Probe.WaitRestoration.firstCase_rows Probe.WaitRestoration.firstCase_obligations
   Probe.WaitRestoration.earlyJoin_rows Probe.WaitRestoration.skippedRestoreRefused
