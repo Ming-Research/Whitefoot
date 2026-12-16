@@ -1,0 +1,159 @@
+name: Hosted Lean headroom probes
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  sample:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        working-directory: proof
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lake" --version
+
+      - name: Cold build and all six commands
+        id: cold
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD:proof
+          nproc
+          test ! -d proof/.lake/build
+          # Add counters before the driver removes each cgroup. The two
+          # later comparisons use its same limit, command timer and lock.
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          s = Path('.github/proof-check.sh').read_text()
+          def add_before(mark, extra):
+              global s
+              assert s.count(mark) == 1
+              s = s.replace(mark, extra + '\n' + mark)
+          add_before('        if ! sudo -n rmdir', '''
+                  echo "Counters for $label"
+                  cat "$cg/memory.events" "$cg/cpu.stat" "$cg/memory.pressure"''')
+          add_before('failed=0\nfor stage', '''
+          test -n "$memory_limit" || exit 1
+          case ${TRIAL:-cold} in
+              cold) ;;
+              cases) stages=("proof-build lake build runs" "proof-runs lake exe runs") ;;
+              kernel) stages=("proof-build lake env /usr/bin/time -v lean -DautoImplicit=false Trial.lean") ;;
+              *) exit 1 ;;
+          esac''')
+          Path(os.environ['RUNNER_TEMP'], 'trial.sh').write_text(s)
+          PY
+          bash "$RUNNER_TEMP/trial.sh" "$RUNNER_TEMP/cold"
+          cat "$RUNNER_TEMP/cold/stages"
+
+      - name: Compare re-evaluating and preparing rows for the initial activation
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          src = Path('proof/Runs.lean')
+          s = src.read_text()
+          line = '      let o := Ending.of o\n'
+          assert s.count(line) == 1
+          src.write_text(s.replace(line, line + '''
+                IO.println s!"case {id} {o.kept} {o.text} {o.stuck} {reprStr (o.value.bind Fixture.statusOf)} {w.cover.arrivals} {w.cover.again} {w.seen} {reprStr w.evaluated} {reprStr w.instances}"
+          '''))
+          PY
+          compare_cases() {
+            TRIAL=cases bash "$RUNNER_TEMP/trial.sh" "$RUNNER_TEMP/$1"
+            cat "$RUNNER_TEMP/$1/stages"
+            log="$RUNNER_TEMP/$1/proof-runs.log"
+            grep -q '^case ' "$log"
+            grep -E '^(case |states:|relations:|runs:)' "$log" |
+              sed -E '/^runs: the slowest cases:/d; s/ in [0-9]+ ms:/ in TIME:/' > "$RUNNER_TEMP/$1.out"
+          }
+          compare_cases original
+          python3 - <<'PY'
+          from pathlib import Path
+          src = Path('proof/Runs.lean')
+          s = src.read_text()
+          def edit(old, new):
+              global s
+              assert s.count(old) == 1, old
+              s = s.replace(old, new)
+          edit('structure Watched where\n  code : SourceCode', '''structure Watched where
+            code : SourceCode
+            rows : Std.HashMap SourcePt (Row (SourcePt × List Passed))''')
+          edit('  rowAt c pt act := sourceRowWith Prod.mk c.code.params c.code.source c.code.memo.info pt.1 act',
+               '''  rowAt c pt act :=
+              let go := fun (_ : Unit) => sourceRowWith Prod.mk c.code.params c.code.source c.code.memo.info pt.1 act
+              if act == ([], 0) then
+                match c.rows[pt.1]? with
+                | some r => r
+                | none => go ()
+              else go ()
+
+          def preparedRows {σ : StateSetting} (c : Case σ) : Watched :=
+            let rows := c.hops.toList.foldl (init := ({} : Std.HashMap SourcePt (Row WPt))) fun rows e =>
+              let pt := e.1.1
+              rows.insert pt (sourceRowWith Prod.mk c.code.params c.code.source c.code.memo.info pt ([], 0))
+            ⟨c.code, rows⟩''')
+          edit('def watchFrom {σ : StateSetting} (c : Case σ) :', 'def watchFrom {σ : StateSetting} (c : Case σ) (code : Watched) :')
+          edit('pick (Watched.mk c.code) {} m', 'pick code {} m')
+          edit('watchFrom c n ', 'watchFrom c code n ')
+          edit('stopsOf (Watched.mk c.code) {} m', 'stopsOf code {} m')
+          edit('let m := Machine.start (Watched.mk c.code) false', 'let code := preparedRows c\n  let m := Machine.start code false')
+          edit('watchFrom c budget', 'watchFrom c code budget')
+          edit('params := firstCaseParams }⟩', 'params := firstCaseParams }, {}⟩')
+          src.write_text(s)
+          PY
+          compare_cases prepared
+          diff -u "$RUNNER_TEMP/original.out" "$RUNNER_TEMP/prepared.out"
+
+      - name: Compare one and four serial kernel reductions of the phase-carrying walk
+        if: ${{ !cancelled() && steps.cold.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          cat > proof/Trial.lean <<'LEAN'
+          import Whitefoot.FirstCaseWalk
+          open Kernel
+          set_option Elab.async false
+          example : walk firstCaseCode ({} : Env).unordered firstCaseNode firstCasePhase
+              firstCaseEndsWell firstCaseWalkSteps 0 (Machine.start firstCaseCode) = true := by
+            decide +kernel
+          LEAN
+          TRIAL=kernel bash "$RUNNER_TEMP/trial.sh" "$RUNNER_TEMP/single"
+          cat "$RUNNER_TEMP/single/stages"
+          cat > proof/Trial.lean <<'LEAN'
+          import Whitefoot.FirstCaseWalk
+          open Kernel
+          set_option Elab.async false
+
+          -- An early failure leaves an obligation no group can discharge.
+          def pendingAt : Nat → Nat → Machine SourcePt → List (Option (Nat × Machine SourcePt))
+            | 0, p, m => [some (p, m)]
+            | d + 1, p, m =>
+              if firstCaseNode m then
+                let ms := nextMachines firstCaseCode ({} : Env).unordered m
+                if ms.isEmpty then (if firstCaseEndsWell p m then [] else [none])
+                else ms.flatMap fun m' => pendingAt d (firstCasePhase p m') m'
+              else [none]
+
+          def groupOK (k : Nat) : Bool :=
+            (pendingAt 13 0 (Machine.start firstCaseCode)).zipIdx.all fun (o, i) =>
+              if i % 4 != k then true else
+              match o with
+              | none => false
+              | some (p, m) =>
+                walk firstCaseCode ({} : Env).unordered firstCaseNode firstCasePhase
+                  firstCaseEndsWell (firstCaseWalkSteps - 13) p m
+
+          example : groupOK 0 = true := by decide +kernel
+          example : groupOK 1 = true := by decide +kernel
+          example : groupOK 2 = true := by decide +kernel
+          example : groupOK 3 = true := by decide +kernel
+          LEAN
+          TRIAL=kernel bash "$RUNNER_TEMP/trial.sh" "$RUNNER_TEMP/split"
+          cat "$RUNNER_TEMP/split/stages"
