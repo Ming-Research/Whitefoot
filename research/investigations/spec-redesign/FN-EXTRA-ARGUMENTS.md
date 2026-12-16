@@ -39,3 +39,12 @@ and `resolveFnsAt` has no result for a binding member. The report
 producers also use that lookup, and the qualified lookup failure yields
 no FN-3 report from `Names.missRejection`. The missing typed call in
 both positive probes exposes the lost target independently of the verdict.
+
+## Qualified interface formals
+
+[Conformance CI on `74aee776b`](https://github.com/Ming-Research/Whitefoot/actions/runs/49777698983/job/153352538806)
+passed both existing qualified-member cases. The active manifest expects
+`fn Work::run::<u64>` to reject under FN-2 in
+`fn2-neg-qualified-member-specialization-1` and accepts `fn Work::run`
+in `fn2-pos-qualified-member-specialization-2`. Both names refer to the
+in-scope interface introduction. This run exercised the active manifest.
