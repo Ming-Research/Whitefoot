@@ -936,9 +936,9 @@ def formationStep (tc : TypeCells Ty) (val : Valuation) (st : Store) (sel : Sel)
     (s : StepR Ty) : Option Sel :=
   if sel.stepBound tc val st s && sel.stepShaped tc val st s then selStep tc val st sel s else none
 
+omit [DecidableEq Ty] in
 /-- A checked element or re-slice of the capture selects the same places
 in the full walk. Its bound prevents truncation. -/
-omit [DecidableEq Ty] in
 theorem formationStep_prefix {tc : TypeCells Ty} {val : Valuation} {st : Store} {a : StepR Ty}
     {x walk y : Sel} (hp : x.IsPrefix walk) (hd : a ≠ .deref)
     (hs : formationStep tc val st x a = some y) : formationStep tc val st walk a = some y := by
