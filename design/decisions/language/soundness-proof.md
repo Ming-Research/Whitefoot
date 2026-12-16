@@ -121,8 +121,9 @@ L3's sufficient-fuel guarantee for the parts and entry walks assumes that operat
 - rejected: an agent proposed proving completion for arbitrary external type results. The architect rejected it for the owner because it would require a second finiteness and readback argument for malformed types, including missing arguments and unbound parameters that the existing proof excludes.
 
 ### decision l3-piece-14-is-proved-in-five-parts
-L3 piece 14 joins five parts through their statements as premises, covering the walk correction and composition, the closure, the parts walk, instance checks and MOD-9.
+L3 piece 14 joins five parts through their statements as premises, covering the walk correction and composition, the closure, the parts walk, instance checks in nine parts and MOD-9.
 - rejected: an agent proposed proving piece 14 in one item; the architect rejected it for the owner, because the correction would reach main only with all its proofs, written one after another, while other pieces used the incorrect statements.
+- rejected: an agent proposed one item for all instance checks; the architect rejected it for the owner, because the corrections and shared statements would wait for the last proof, and one review would have to cover all nine parts.
 
 ### decision l3-piece-2-is-proved-in-four-parts
 Part L3's piece 2, the expanded arguments, is proved in four items: the corrections, nested function actuals with the concrete key, the laws, and the checks that close `ExpandedArguments`.

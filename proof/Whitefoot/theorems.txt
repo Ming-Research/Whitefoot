@@ -246,6 +246,17 @@ ClosureWalkExact L3 proved closureWalkExact
 # Part 14.3 (#1264) TypeProof/PartsWalk.lean proves rootWalksDecide_of
 # from HeapProjection, PartTypesFinite, ModuleVerdictSources and ScopeTypeSources.
 RootWalksDecide L3 open
+# Part 14.4 (#1265), TypeProof/InstanceChecks.lean. entryChecksExact_of_parts
+# joins parts 2 to 9 with ViewSources. successfulEntryConsts uses the
+# local literal propagation steps at a successful entry.
+EntryConstChecks L3 open
+EntryFunctionChecks L3 open
+FullArgumentsRead L3 open
+EntryRequestsEnumerated L3 open
+EntryRowsRecovered L3 open
+ErasedRequestsCovered L3 open
+EntryVisitsScheduled L3 open
+EntryReportsExact L3 open
 EntryChecksExact L3 open
 
 # #1266 TypeProof/EntryChecks.lean, piece 14's part 5
