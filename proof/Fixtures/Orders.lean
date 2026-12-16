@@ -109,7 +109,7 @@ def claimInsideStatement : Script := ⟨[
     fun _ => .finish (.ret [(statusOwned 0)]) ],
   [ fun a => .read (v a "r") fun r =>
       match r with
-      | .ref p => .write p (.owned (u8 2)) (.finish (.goto (1, 1)))
+      | .ref p _ => .write p (.owned (u8 2)) (.finish (.goto (1, 1)))
       | _ => .outside "not a reference",
     fun a => .read (v a "w") (handleOf fun o =>
       .claim ⟨.word o, []⟩ (claimWith 1) fun _ => .finish (.goto (1, 2))),
@@ -154,7 +154,7 @@ def statementFromItsBegin : Script := ⟨[
       .claim ⟨.word o, []⟩ (claimWith 1) fun _ => .finish (.goto (1, 1))),
     fun a => .read (v a "r") fun r =>
       match r with
-      | .ref p => .finish (.scopeExit [] [(p, Owned.handles)] (1, 2))
+      | .ref p _ => .finish (.scopeExit [] [(p, Owned.handles)] (1, 2))
       | _ => .outside "not a reference",
     fun a => .read (v a "w") (handleOf fun o => .read ⟨.word o, []⟩ fun _ => .finish (.goto (1, 3))),
     fun a => .finish (.scopeExit [] [(v a "w", Owned.handles)] (1, 4)),
@@ -187,7 +187,7 @@ def closeIsShared : Script := ⟨[
       .claim ⟨.word o, []⟩ (claimWith 2) fun _ => .finish (.goto (1, 1))),
     fun a => .read (v a "r") fun r =>
       match r with
-      | .ref p => .write p (.owned (u8 2)) (.finish (.goto (1, 2)))
+      | .ref p _ => .write p (.owned (u8 2)) (.finish (.goto (1, 2)))
       | _ => .outside "not a reference",
     fun a => .finish (.scopeExit [] [(v a "w", Owned.handles)] (1, 3)),
     fun _ => .finish (.ret []) ]
@@ -217,7 +217,7 @@ def createIsNotShared : Script := ⟨[
   [ fun a => .finish (.create .word Owned.handles (u8 0) (v a "c") (1, 1)),
     fun a => .read (v a "r") fun r =>
       match r with
-      | .ref p => .write p (.owned (u8 2)) (.finish (.goto (1, 2)))
+      | .ref p _ => .write p (.owned (u8 2)) (.finish (.goto (1, 2)))
       | _ => .outside "not a reference",
     fun a => .finish (.scopeExit [] [(v a "c", Owned.handles)] (1, 3)),
     fun _ => .finish (.ret []) ]

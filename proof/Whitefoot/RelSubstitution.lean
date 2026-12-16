@@ -612,7 +612,7 @@ theorem get?_snoc (s : Store) (p : Place) (w : Owned) (i : Nat) (h : s.get? p = 
     simp [Store.get?] at h
     simp [Store.get?, h]
   | cons j rest =>
-    rcases hr : s.root? r with _ | (v | q | ⟨b, es⟩)
+    rcases hr : s.root? r with _ | (v | ⟨q, _⟩ | ⟨b, es, _⟩)
     · simp [Store.get?, hr] at h
     · simp [Store.get?, hr] at h ⊢
       have := rel_at?_append v (j :: rest) [i]
@@ -1024,7 +1024,7 @@ def derefHeld (valid : Bool) (s : Store) (hd : Held) (ty : σ.Ty) : Option (Read
     if valid then
       match derefStep hd .whole, hd with
       | some (.inl p), _ => some (.place s p, ty', false)
-      | _, .range _ _ => some (.through s hd, ty', false)
+      | _, .range _ _ _ => some (.through s hd, ty', false)
       | _, _ => none
     else none
   | none => none

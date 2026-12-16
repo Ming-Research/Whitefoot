@@ -181,7 +181,7 @@ endpoints it reads at this step. -/
 def fillRow (a : ActId) : Row Pt :=
   .read (v a (entryName "buf")) fun hb =>
     match hb with
-    | .range _ es =>
+    | .range _ es _ =>
       .read (v a "lo") fun hl => .read (v a "hi") fun hh =>
         .finish (.host "fill" [] false (v a "r") ((es.drop (natOf hl)).take (natOf hh - natOf hl)) (0, 2))
     | _ => .outside "buf holds no range reference"
@@ -357,7 +357,7 @@ which binds `p` and its entry target (`entryName`) to `x`'s place;
 def updRow (a : ActId) : Row Pt :=
   .read (v a (entryName "p")) fun h =>
     match h with
-    | .ref q => .finish (.call (2, 0) [] [q.below [nameIx "count"]] (1, 1))
+    | .ref q _ => .finish (.call (2, 0) [] [q.below [nameIx "count"]] (1, 1))
     | _ => .outside "p holds no reference"
 
 def updCode : Rows := Rows.ofFns [

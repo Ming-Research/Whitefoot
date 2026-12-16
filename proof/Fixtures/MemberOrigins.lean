@@ -38,7 +38,7 @@ def outsideWrite (how : SourceRow) : Script := ⟨[
   [ introduce how, fun a => writeThrough a (.owned (u8 1)) (1, 2), fun _ => .finish (.ret []) ],
   [ fun a => .read (v a "r") fun h =>
       match h with
-      | .ref p => .read p fun w =>
+      | .ref p _ => .read p fun w =>
         if heldSame (some w) (some (.owned (u8 0))) then .finish (.ret [])
         else .outside "outside write"
       | _ => .outside "missing reference" ],
@@ -165,7 +165,7 @@ def useHandle (readHandle frozen : Bool) (a : ActId) : Row Pt :=
   if readHandle then
     .read (v a "r") fun h =>
       match h with
-      | .ref p => .read p (handleOf useIt)
+      | .ref p _ => .read p (handleOf useIt)
       | _ => .outside "missing handle reference"
   else useIt ([], 0)
 
@@ -176,7 +176,7 @@ def lastHandle (readHandle frozen : Bool) : Script := ⟨[
     fun _ => .finish (.ret []) ],
   [ fun a => .read (v a "r") fun h =>
       match h with
-      | .ref p => .finish (.scopeExit [] [(p, Owned.handles)] (1, 1))
+      | .ref p _ => .finish (.scopeExit [] [(p, Owned.handles)] (1, 1))
       | _ => .outside "missing release reference",
     fun _ => .finish (.ret []) ],
   [ useHandle readHandle frozen,
@@ -219,7 +219,7 @@ def throughFrozen (viaField : Bool) : Script := ⟨[
   [ fun a => .read (v a "r") fun h =>
       let finishRead := fun o => Row.read ⟨.frozen o, []⟩ fun _ => .finish (.ret [])
       match h with
-      | .ref p => .read p (handleOf fun o =>
+      | .ref p _ => .read p (handleOf fun o =>
         if viaField then .read ⟨.frozen o, []⟩ (handleOf finishRead) else finishRead ([], 0))
       | _ => .outside "missing outer reference" ],
   [ fun _ => .finish (.ret []) ]
@@ -746,7 +746,7 @@ def guardParameter : Script := ⟨[
     fun _ => .finish (.ret []) ],
   [ fun a => .read (v a "s") (handleOf fun s => .read (v a "r") fun r =>
       match r with
-      | .ref p => .read p (handleOf fun w =>
+      | .ref p _ => .read p (handleOf fun w =>
           .finish (.atomicBegin s { words := [⟨.word w, []⟩] } (1, 1)))
       | _ => .outside "missing word parameter"),
     fun _ => .finish (.atomicEnd (1, 2)),

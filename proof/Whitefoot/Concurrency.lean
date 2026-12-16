@@ -356,11 +356,11 @@ theorem SitesFaithfulIn.wordPrivate {C P Q : Type} [Code C P] {c : C} {J : Judge
   simpa [pref, noBoundary] using List.all_eq_true.mp atEvent (y, k) mem
 
 /-- The places a row's records name: each access's, and the places a
-reference written to a whole root selects, with a range's base. -/
+reference written to a whole root selects, including bases and selector dependencies. -/
 def RowEvent.places (es : List RowEvent) : List Place :=
   es.flatMap fun
     | .access a _ => [a.place]
-    | .refBind _ ts b => ts ++ b.toList
+    | .refBind _ ts b => ts ++ b.places
 
 /-- The places a control names, as its row names them. -/
 def Control.places {P : Type} : Control P → List Place
@@ -393,10 +393,10 @@ def Control.passes {P : Type} : Control P → List Held
   | .overlap members _ _ => members.flatMap fun x => x.2.map (·.2)
   | _ => []
 
-/-- The places a held value selects: a reference's targets and a range's
-base; none for an owned value. -/
+/-- The places a reference names include its targets, the range base and
+the selecting key sets. An owned value names no place. -/
 def Held.places (h : Held) : List Place :=
-  h.targets.getD [] ++ h.base.toList
+  h.targets.getD [] ++ h.support.places
 
 /-- Place `p` is one a frame of activation `act` may name: a place whose root
 is no binding; a binding of `act`; a place under a member's copy of a cell,

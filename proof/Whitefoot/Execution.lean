@@ -81,10 +81,10 @@ inductive EvKind where
   /-- Allocations are freed by a release. -/
   | free (allocations : Nat)
   /-- A step put a reference into the whole root `r`, a binding or an
-  argument: `targets` are the places it selects [REF-1], and `base` a range
-  reference's base, the place its range step applies to. A reference's
-  validity is read from the events after it [REF-2]. -/
-  | refBind (r : Root) (targets : List Place) (base : Option Place)
+  argument. The event records the selected places [REF-1] and any range
+  base and selecting key sets. Later events determine validity [REF-2]
+  even when the selection is empty. -/
+  | refBind (r : Root) (targets : List Place) (support : RefSupport)
   /-- The bindings `roots` leave scope, at a scope's exit or at the return of
   their activation [REF-2, STOR-3]. -/
   | scopeEnd (roots : List Root)

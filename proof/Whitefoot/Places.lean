@@ -574,6 +574,13 @@ inductive Sel where
   | one (p : Place)
   | elems (base : Place) (es : List Place)
 
+/-- Capture a selection or a projection through an existing reference.
+Changing from many elements to a single target retains the dependencies. -/
+def Sel.capture (sel : Sel) (keys : List Place) : Held :=
+  match sel with
+  | .one q => .ref q keys
+  | .elems base es => .range base es keys
+
 /-- The machine's places a selection holds. -/
 def Sel.places : Sel → List Place
   | .one p => [p]
@@ -600,13 +607,13 @@ def rootSel (st : Store) (act : ActId) : SRoot → Option Sel
   | .binding x => some (.one (Place.binding act x))
   | .refParam x =>
     match st.root? (.binding act (entryName x)) with
-    | some (.ref p) => some (.one p)
-    | some (.range b es) => some (.elems b es)
+    | some (.ref p _) => some (.one p)
+    | some (.range b es _) => some (.elems b es)
     | _ => none
   | .constant c => some (.one ⟨.constant c, []⟩)
   | .state x =>
     match st.root? (.binding act x) with
-    | some (.ref ⟨.state o, []⟩) => some (.one ⟨.state o, []⟩)
+    | some (.ref ⟨.state o, []⟩ _) => some (.one ⟨.state o, []⟩)
     | _ => none
 
 /-- The slot places of a window's named part, from its `len`, `head` and
@@ -643,8 +650,8 @@ and not about the reference variable's own root. -/
 def selStep (tc : TypeCells Ty) (val : Valuation) (st : Store) : Sel → StepR Ty → Option Sel
   | .one q, .deref =>
     match st.get? q with
-    | some (.ref p) => some (.one p)
-    | some (.range b es) => some (.elems b es)
+    | some (.ref p _) => some (.one p)
+    | some (.range b es _) => some (.elems b es)
     | _ => some (.one q)
   | s, .deref => some s
   | .one q, .field i => some (.one (q.below [i]))

@@ -109,11 +109,11 @@ def InfixReadsReferent : Prop :=
     e.kids = [a, .node "infix_tail" [op, b]] → referentAtom? scope b = some r →
     let res := execRow R (withExpr prm src act scope fuel e k) s acc
     OtherStuck res ∨
-      ∃ (va : Owned) (s' : Store) (es : List RowEvent) (q : Place) (vb : Owned),
+      ∃ (va : Owned) (s' : Store) (es : List RowEvent) (q : Place) (ks : List Place) (vb : Owned),
         execRow R (withAtom prm src act scope fuel a finishAtom) s acc =
           .ok s' es (.goto (.owned va)) ∧
         (atomKeepsStore fuel a = true → s' = s) ∧
-        s'.get? ((Place.binding act r).redirectBy R.redirect) = some (.ref q) ∧
+        s'.get? ((Place.binding act r).redirectBy R.redirect) = some (.ref q ks) ∧
         s'.get? (q.redirectBy R.redirect) = some (.owned vb) ∧
         let result := prm.operation (String.join (op.tokens.map (·.text))) [] [va, vb]
         (∃ why, result = .error why ∧ res = .stuck why) ∨

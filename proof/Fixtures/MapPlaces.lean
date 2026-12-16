@@ -116,9 +116,9 @@ private def keySetSample : Owned := .agg true 0 (Parts.ofList [
 
 private def first := Place.binding act "keys"
 private def second := Place.binding act "other"
-private def captured (selector : Place) : Held := .range base [entry]
-private def emptyView (selector : Place) : Held := .range base []
-private def element (selector : Place) : Held := .ref entry
+private def captured (selector : Place) : Held := .range base [entry] [selector]
+private def emptyView (selector : Place) : Held := .range base [] [selector]
+private def element (selector : Place) : Held := .ref entry [selector]
 
 /-- The trace comes from the actual bindings. A write of the same key set
 still ends the view selected through it, including a view with no elements. -/
@@ -149,5 +149,41 @@ private def afterCall (v : Held) (after : List EvKind) : Bool :=
 #guard !(afterCall (emptyView first) [.access { kind := .write, place := base }])
 #guard afterCall (captured first)
   (bindEvents act [("argument", captured second)] ++ [.access { kind := .write, place := first }])
+
+local instance : DecidableEq Ty := Ty.decEq
+
+-- Only the selector varies. The two sets have identical bytes, the same
+-- map and the same selected entry. The incoming parameter and its entry
+-- binding must keep the original selection when an alias is formed.
+private def item := Ty.option Ty.u8
+private def body : Body Ty :=
+  { params := [("argument", item, .ref)], locals := [("alias", item, .ref)] }
+private def ctx : Ctx Ty := { tc, pr := fun _ _ => false, body, node := 0 }
+private def viaArg : RPlace Ty := ⟨.binding "argument", [.deref]⟩
+private def incoming : Store :=
+  let s := (initial.setRoot first.root (some (.owned keySetSample))).setRoot second.root
+    (some (.owned keySetSample))
+  let arg := element first
+  (s.setRoot (.binding act "argument") (some arg)).setRoot (.binding act (entryName "argument")) (some arg)
+
+private def aliasMatches (v : Held) : Bool :=
+  let row : Row Unit := .read (Place.binding act "argument") fun _ =>
+    .write (Place.binding act "alias") v (.finish (.goto ()))
+  let evs := [Ev.formRef "alias" viaArg]
+  let input := entryState body
+  let val : Valuation := fun _ => 0
+  let caps := nodeCaptures ctx val act (fun _ => some incoming) input evs
+  match execRow {} row incoming [] with
+  | .ok s es _ =>
+    refBindsMatch ctx val incoming s act input evs es caps &&
+      boundRefsHeld tc val incoming act s caps
+  | _ => false
+
+#guard aliasMatches (element first)
+#guard !(aliasMatches (element second))
+#guard !(aliasMatches (.ref entry))
+#guard argsMatch ctx (fun _ => 0) incoming act (entryState body) [item] [.ref viaArg] [element first]
+#guard !(argsMatch ctx (fun _ => 0) incoming act (entryState body) [item] [.ref viaArg] [element second])
+#guard !entryArgsMatch body [("argument", element first), (entryName "argument", element second)]
 
 end MapPlacesProbe

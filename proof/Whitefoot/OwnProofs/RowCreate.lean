@@ -38,7 +38,7 @@ theorem last_push (t : History) (e : Event) (r : Root) :
       match e.kind with
       | .refBind q ts b => if q == r then some (t.size, ts, b) else lastBind t r
       | _ => lastBind t r := by
-  let read := fun (u : History) (acc : Option (Nat × List Place × Option Place)) (i : Nat) =>
+  let read := fun (u : History) (acc : Option (Nat × List Place × RefSupport)) (i : Nat) =>
     match (u[i]? : Option Event) with
     | some x =>
       match x.kind with
@@ -59,11 +59,11 @@ theorem last_push (t : History) (e : Event) (r : Root) :
 
 /-- A new event that neither binds nor invalidates the reference keeps
 validity. The index recorded for the binding is unchanged. -/
-theorem valid_push {t : History} {r : Root} {i : Nat} {ts : List Place} {base : Option Place}
+theorem valid_push {t : History} {r : Root} {i : Nat} {ts : List Place} {base : RefSupport}
     (hb : lastBind t r = some (i, ts, base)) (hv : refValid t r = true) (e : Event)
     (same : lastBind (t.push e) r = lastBind t r)
     (ok : ∀ ev, invEvOf (fun _ => none) e = some ev →
-      ts.any (invalidates machineRel ev) = false ∧ base.any (rangePathEnds ev) = false ∧
+      ts.any (invalidates machineRel ev) = false ∧ base.endedBy ev = false ∧
         (match ev with | .scopeEnd rs => rs.contains r | _ => false) = false) :
     refValid (t.push e) r = true := by
   simp only [refValid, refValidWith, same, hb, List.all_eq_true, List.mem_filter,
@@ -111,7 +111,7 @@ def Avoids (o : ObjId) (x : Held) : Prop :=
 structure Tracked (o : ObjId) (u : Store) (t : History) : Prop where
   empty : u.root? (.state o) = none
   refs : ∀ r x ts, u.root? r = some x → x.targets = some ts →
-    Away o ts x.base ∧ ∃ i, lastBind t r = some (i, ts, x.base)
+    Away o ts x.base ∧ ∃ i, lastBind t r = some (i, ts, x.support)
 
 theorem Tracked.at_place (h : Tracked o u t) {q : Place} {x : Held}
     (hx : u.get? q = some x) : Avoids o x := by
@@ -167,7 +167,7 @@ theorem Tracked.set (h : Tracked o u t) {r : Root} {w : Option Held}
 
 theorem Tracked.bind (h : Tracked o u t) {r : Root} {x : Held} {ts : List Place}
     (hne : r ≠ .state o) (hx : x.targets = some ts) (ha : Away o ts x.base) :
-    Tracked o (u.setRoot r (some x)) (t.push ⟨s, .refBind r ts x.base, a, false⟩) := by
+    Tracked o (u.setRoot r (some x)) (t.push ⟨s, .refBind r ts x.support, a, false⟩) := by
   refine ⟨(Store.root?_setRoot_other u _ (Ne.symm hne)).trans h.empty, ?_⟩
   intro q y ys hq hy
   by_cases e : q = r
@@ -239,7 +239,7 @@ theorem Tracked.bindArgs (h : Tracked o u t) (act : ActId) (args : List (String 
 binding record, so its successful result cannot be a reference. -/
 def Records (o : ObjId) (es : List RowEvent) : Prop :=
   ∀ e ∈ es, match e with
-    | .refBind _ ts b => Away o ts b
+    | .refBind _ ts b => Away o ts b.base
     | .access acc w => acc.claim = true → w.bind Held.targets = none
 
 theorem admitted_ne {p : Access} (h : p.defined u [] = true) : p.place.root ≠ .state o := by
@@ -259,7 +259,7 @@ theorem Tracked.write (h : Tracked o u t) {p : Place} {x : Held} {acc : Access}
     rcases p with ⟨r, _ | ⟨j, js⟩⟩
     · rw [Store.put_root] at hp
       cases hp
-      have hb : Away o ts x.base := hr (.refBind r ts x.base) (by simp [RowEvent.ofWrite, hx])
+      have hb : Away o ts x.base := hr (.refBind r ts x.support) (by simp [RowEvent.ofWrite, hx])
       simp only [RowEvent.ofWrite, hx, List.map_cons, List.map_nil, RowEvent.toEvKind, append_cons,
         append_nil]
       exact ha.bind hne hx hb
@@ -942,10 +942,10 @@ theorem Tracked.root {r : SRoot} (h : Tracked o u t) (hr : OffState r) :
   | refParam x =>
     simp only [rootSel]
     split
-    · rename_i p hp
+    · rename_i p ks hp
       have ha := (h.refs _ _ [p] hp rfl).1
       exact RootsAt.one (ha.1 _ List.mem_cons_self)
-    · rename_i p ps hp
+    · rename_i p ps ks hp
       have ha := (h.refs _ _ ps hp rfl).1
       exact RootsAt.elems (ha.2 p rfl) ha.1
     · exact RootsAt.none
@@ -966,9 +966,9 @@ theorem Tracked.steps (h : Tracked o u t) (hs : RootsAt (· ≠ .state o) sel)
       | one p =>
         simp only [selStep]
         split
-        · rename_i q hq
+        · rename_i q ks hq
           exact RootsAt.one ((h.at_place hq [q] rfl).1 _ List.mem_cons_self)
-        · rename_i q qs hq
+        · rename_i q qs ks hq
           have ha := h.at_place hq qs rfl
           exact RootsAt.elems (ha.2 q rfl) ha.1
         · exact hz
@@ -1139,7 +1139,8 @@ theorem Checked.last {e : Ev Ty} (h : Checked c evs) (hg : Joins.Good OffState i
 
 theorem Tracked.transferBind (h : Tracked o u t) (hc : Checked c evs) (hg : Joins.Good OffState input)
     {accs : List Access} {r : Root}
-    (hm : transferBindMatches c val u v act input evs accs r ts base = true) : Away o ts base := by
+    {support : RefSupport}
+    (hm : transferBindMatches c val u v act input evs accs r ts support = true) : Away o ts support.base := by
   cases r <;> simp only [transferBindMatches, Bool.false_eq_true] at hm
   have hs := (Bool.and_eq_true_iff.mp hm).2
   rcases Bool.or_eq_true_iff.mp hs with tail | copied
@@ -1150,7 +1151,7 @@ theorem Tracked.transferBind (h : Tracked o u t) (hc : Checked c evs) (hg : Join
       have hi := (Bool.and_eq_true_iff.mp hit).2
       split at hi
       · rename_i p hp
-        obtain ⟨l, hl, ok⟩ := List.any_eq_true.mp hi
+        obtain ⟨l, hl, ok⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp hi).2
         unfold argLocHolds at ok
         obtain ⟨path, held⟩ := Bool.and_eq_true_iff.mp ok
         have hd := (Bool.and_eq_true_iff.mp path).1
@@ -1309,7 +1310,7 @@ theorem origins_at {R : Realized C P Ty} (hseq : R.prog.sequential = true)
     · unfold RefCapture.matchesRecord at hm
       split at hm
       · contradiction
-      · obtain ⟨l, hl, hit⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp hm).1
+      · obtain ⟨l, hl, hit⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp hm).1).1
         obtain ⟨hd, hr⟩ := check.bound hg hb l hl
         exact h.formation hd (by rw [known_root]; exact hr) hit
     · rcases Bool.or_eq_true_iff.mp ht with ht | ht
@@ -1526,9 +1527,10 @@ def Apart (o : ObjId) (act : ActId) (name : String) (ts : List Place) (base : Op
 def Protected (o : ObjId) (act : ActId) (name : String) (ts : List Place) (base : Option Place) : Prop :=
   Apart o act name ts base ∨ (ts = [Place.binding act name] ∧ base = none)
 
-theorem write_valid {d : Place} {r : Root} {i : Nat} (hb : lastBind t r = some (i, ts, base))
+theorem write_valid {d : Place} {r : Root} {i : Nat} {ks : List Place}
+    (hb : lastBind t r = some (i, ts, ⟨base, ks⟩))
     (hv : refValid t r = true) (ht : ∀ q ∈ ts, q.root ≠ d.root ∨ q = d)
-    (hr : ∀ q, base = some q → q.root ≠ d.root) (s a : StrandId) :
+    (hr : ∀ q, base = some q → q.root ≠ d.root) (hk : ∀ q ∈ ks, q.root ≠ d.root) (s a : StrandId) :
     refValid (t.push ⟨s, written d, a, false⟩) r = true := by
   apply valid_push hb hv _ (by simp [last_push, written])
   intro ev he
@@ -1539,12 +1541,18 @@ theorem write_valid {d : Place} {r : Root} {i : Nat} (hb : lastBind t r = some (
     rcases ht q hq with ne | eq
     · simp [invalidates, machineRel, Ne.symm ne]
     · simp [invalidates, machineRel, eq]
-  · cases base with
-    | none => rfl
-    | some q => simp [rangePathEnds, invalidates, rangePathRel, Place.covers, hr q rfl]
+  · change (base.toList ++ ks).any (rangePathEnds (.write d)) = false
+    apply List.any_eq_false.mpr
+    intro q hq
+    have diff : q.root ≠ d.root := by
+      rcases List.mem_append.mp hq with h | h
+      · exact hr q (by simpa using h)
+      · exact hk q h
+    simp [rangePathEnds, invalidates, rangePathRel, Place.covers, diff, Ne.symm diff]
 
-theorem Protected.valid {r : Root} {i : Nat} (p : Protected o act name ts base)
-    (hb : lastBind t r = some (i, ts, base)) (hv : refValid t r = true) (s a : StrandId) :
+theorem Protected.valid {r : Root} {i : Nat} {ks : List Place} (p : Protected o act name ts base)
+    (away : ∀ q ∈ ks, Untouched o act name q.root)
+    (hb : lastBind t r = some (i, ts, ⟨base, ks⟩)) (hv : refValid t r = true) (s a : StrandId) :
     refValid (createdTrace t s a o (Place.binding act name)) r = true := by
   let q : Place := ⟨.state o, []⟩
   let t₁ := t.push (⟨s, .create o, a, false⟩ : Event)
@@ -1562,6 +1570,7 @@ theorem Protected.valid {r : Root} {i : Nat} (p : Protected o act name ts base)
       rcases p with ha | ⟨_, rfl⟩
       · exact (ha.2 x hx).1
       · cases hx
+    · exact fun x hx => (away x hx).1
   simp only [createdTrace, append_cons, append_nil]
   apply write_valid (eq₂.trans (eq₁.trans hb)) h₂
   · intro x hx
@@ -1572,6 +1581,7 @@ theorem Protected.valid {r : Root} {i : Nat} (p : Protected o act name ts base)
     rcases p with ha | ⟨_, rfl⟩
     · exact (ha.2 x hx).2
     · cases hx
+  · exact fun x hx => (away x hx).2
 
 /-! ## The store after both writes -/
 
@@ -1633,8 +1643,8 @@ theorem passed {n : String} {x : Held} (hn : (isEntryName n || isArgName n) = tr
     have hh := hp.1 q hq
     simp [outsideAct, e] at hh
   · intro e
-    have hh := hp.2
-    simp [hq, outsideAct, e] at hh
+    have hh := hp.2 q (by simp [Held.support, RefSupport.places, hq])
+    simp [outsideAct, e] at hh
 
 theorem start {r : SRoot} (hs : OffState r) (hn : r ≠ .binding name) :
     rootSel v act r = rootSel u act r ∧ RootsAt (Untouched o act name) (rootSel u act r) := by
@@ -1649,9 +1659,9 @@ theorem start {r : SRoot} (hs : OffState r) (hn : r ≠ .binding name) :
     have hn' : (isEntryName (entryName x) || isArgName (entryName x)) = true := by
       simp [ov_isEntryName]
     split
-    · rename_i p hp
+    · rename_i p ks hp
       exact RootsAt.one ((h.passed (ts := [p]) hn' hp rfl).1 p List.mem_cons_self)
-    · rename_i p ps hp
+    · rename_i p ps ks hp
       have ha := h.passed (ts := ps) hn' hp rfl
       exact RootsAt.elems (ha.2 p rfl) ha.1
     · exact RootsAt.none
@@ -1891,7 +1901,7 @@ theorem held_set (r : Root) (x : Owned) (hf : heldWellFormed u act = true) :
   refine Bool.and_eq_true_iff.mpr ⟨List.all_eq_true.mpr ?_, List.all_eq_true.mpr ?_⟩
   · intro z hz
     rcases List.mem_cons.mp hz with rfl | old
-    · cases r <;> simp [passedOutside, Held.targets, Held.base]
+    · cases r <;> simp [passedOutside, Held.targets, Held.support, Held.base, Held.selectors, RefSupport.places]
     exact List.all_eq_true.mp hp _ (List.mem_filter.mp old).1
   · intro z hz
     rcases List.mem_cons.mp hz with rfl | old
@@ -1935,7 +1945,35 @@ theorem owners (dest : Destination tc rootTy b out act name ty)
   have old := List.all_eq_true.mp (Bool.and_eq_true_iff.mp hold).1 _ (hx.resolve_left e)
   simpa only [h.binding e] using old
 
-theorem temporaries (hold : temporariesFit tc u b act [Place.binding act name] = true) :
+omit [DecidableEq Ty] in
+/-- At a pending creation, the destination owns no allocation. The fresh
+object has no state yet. Neither root can contain a live selecting set. -/
+theorem selector_roots {x : Held}
+    (own : ownersLive u b act [Place.binding act name] [] out = true)
+    (live : selectorRootsLive u x = true) :
+    (∀ q ∈ x.selectors, Untouched o act name q.root) ∧ selectorRootsLive v x = true := by
+  have free := List.all_eq_true.mp (Bool.and_eq_true_iff.mp own).2 _ List.mem_cons_self
+  have away : ∀ q ∈ x.selectors, Untouched o act name q.root := by
+    intro q hq
+    have work := List.all_eq_true.mp live q hq
+    constructor
+    · intro eq
+      rw [eq, h.tracked.empty] at work
+      cases work
+    · intro eq
+      rw [eq] at work
+      cases hr : u.root? (.binding act name) with
+      | none => simp [hr] at work
+      | some val =>
+        simp [hr] at work
+        simp [Store.get?, Place.binding, hr, work] at free
+  refine ⟨away, List.all_eq_true.mpr ?_⟩
+  intro q hq
+  rw [h.root (away q hq)]
+  exact List.all_eq_true.mp live q hq
+
+theorem temporaries (own : ownersLive u b act [Place.binding act name] [] out = true)
+    (hold : temporariesFit tc u b act [Place.binding act name] = true) :
     temporariesFit tc v b act [] = true := by
   apply List.all_eq_true.mpr
   intro r hr
@@ -1960,7 +1998,14 @@ theorem temporaries (hold : temporariesFit tc u b act [Place.binding act name] =
       cases hi : (List.range b.params.length).find? (tempName "arg" · == n) with
       | none => simpa only [hx', hi] using old
       | some i =>
-        cases held <;> simpa only [hx', hi, h.fit (p := Place.binding act n) hp, eq] using old
+        have keep (live : selectorRootsLive u held = true) := (h.selector_roots own live).2
+        cases he : b.params[i]? with
+        | none => cases held <;> simpa only [hx', hi, he] using old
+        | some param =>
+          obtain ⟨x, ty, mode⟩ := param
+          cases mode <;> cases held <;>
+            simp only [hx', hi, he, h.fit (p := Place.binding act n) hp, eq, Bool.and_eq_true] at old ⊢
+          all_goals first | exact old | exact ⟨old.1, keep old.2⟩
 
 omit [DecidableEq Ty] in
 theorem apart (b : Body Ty) : rowsApartHeld v b act = rowsApartHeld u b act := by
@@ -2005,12 +2050,13 @@ theorem holder (dest : Destination tc rootTy b out act name ty)
   obtain ⟨i, last⟩ := (h.tracked.refs _ _ _ hx ht).2
   simp only [frameAgrees, refsTyped, Bool.and_eq_true, List.all_eq_true] at before
   have typed := before.1.2.1.2.2 z hm
-  obtain ⟨want, decl, shape⟩ : ∃ want, b.decl? z.name = some (want, .ref) ∧
-      selFitsExcept tc u [Place.binding act name] want x.sel? = true := by
+  obtain ⟨want, decl, shape, live⟩ : ∃ want, b.decl? z.name = some (want, .ref) ∧
+      selFitsExcept tc u [Place.binding act name] want x.sel? = true ∧ selectorRootsLive u x = true := by
     unfold heldFits at fit
     split at fit
-    · exact ⟨_, by assumption, fit⟩
+    · exact ⟨_, by assumption, Bool.and_eq_true_iff.mp fit⟩
     · contradiction
+  obtain ⟨away, live'⟩ := h.selector_roots before.1.1.2 live
   have ne : z.name ≠ name := by
     intro eq
     rw [eq, dest.decl] at decl
@@ -2018,8 +2064,8 @@ theorem holder (dest : Destination tc rootTy b out act name ty)
   simp only [hv, Option.isSome_none, Bool.false_or, holderTyped, decl] at typed
   obtain ⟨typed', fit'⟩ := h.reference dest ne hx ht protectedPlaces typed shape
   refine ⟨by simpa only [holderTyped, decl] using typed', x, ts, (h.binding ne).trans hx, ht,
-    List.any_eq_true.mpr ⟨l, hl, kept⟩, List.all_eq_true.mpr ?_, protectedPlaces.valid last valid s a,
-    by simpa only [heldFits, decl] using fit'⟩
+    List.any_eq_true.mpr ⟨l, hl, kept⟩, List.all_eq_true.mpr ?_, protectedPlaces.valid away last valid s a,
+    by simp only [heldFits, decl, fit', live', Bool.and_true]⟩
   intro q hq
   have ok : Untouched o act name q.root ∨ q = Place.binding act name := by
     rcases protectedPlaces with ha | ⟨rfl, _⟩
@@ -2037,7 +2083,7 @@ theorem agrees (dest : Destination tc rootTy b out act name ty)
   simp only [frameAgrees, refsTyped, fitsIn, Bool.and_eq_true] at before ⊢
   obtain ⟨⟨⟨⟨⟨live, entry⟩, temps⟩, owners⟩, ⟨⟨apart, entries, _⟩, wf⟩⟩, _⟩ := before
   rw [h.entry_fit, h.apart, h.entries_typed]
-  refine ⟨⟨⟨⟨⟨h.live_fit dest live, entry⟩, h.temporaries temps⟩, h.owners dest owners⟩,
+  refine ⟨⟨⟨⟨⟨h.live_fit dest live, entry⟩, h.temporaries owners temps⟩, h.owners dest owners⟩,
     ⟨⟨apart, entries, List.all_eq_true.mpr ?_⟩, ?_⟩⟩, List.all_eq_true.mpr ?_⟩
   · intro z hz
     cases hv : z.invalid with

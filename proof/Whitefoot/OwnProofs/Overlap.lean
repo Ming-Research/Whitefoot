@@ -498,11 +498,11 @@ theorem ov_range_ok {r : Root} {b : Place} {es : List Place}
 /-- A range reference the store holds holds distinct slots of its base
 (`rangesWellFormed`). -/
 theorem ov_root_range {st : Store} (hwf : rangesWellFormed st = true) {r : Root} {b : Place}
-    {es : List Place} (hr : st.root? r = some (.range b es)) : SlotsOf b es ∧ es.Nodup := by
-  exact ov_range_ok (r := r) (List.all_eq_true.mp hwf _ (ov_root?_mem hr))
+    {es keys : List Place} (hr : st.root? r = some (.range b es keys)) : SlotsOf b es ∧ es.Nodup := by
+  exact ov_range_ok (r := r) (b := b) (es := es) (List.all_eq_true.mp hwf _ (ov_root?_mem hr))
 
 theorem ov_get_range {st : Store} (hwf : rangesWellFormed st = true) {q b : Place} {es : List Place}
-    (hg : st.get? q = some (.range b es)) : SlotsOf b es ∧ es.Nodup := by
+    {keys : List Place} (hg : st.get? q = some (.range b es keys)) : SlotsOf b es ∧ es.Nodup := by
   obtain ⟨r, path⟩ := q
   cases path with
   | nil => exact ov_root_range hwf hg

@@ -217,7 +217,7 @@ def writtenPlaces (c : Ctx T) (a : AState T) (evs : List (Ev T)) : List (RPlace 
       match e with
       | .call _ args .. | .update _ _ args _ =>
         args.filterMap (fun
-          | .ref q => some q
+          | .ref q _ => some q
           | .own _ => none)
       | _ => []
     ((evStep c st e).1, k + 1, out ++ through ++ args)) (a, 0, [])).2.2

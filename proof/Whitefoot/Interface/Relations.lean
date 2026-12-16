@@ -77,9 +77,9 @@ def invEvOf (opInv : Event → Option (Place → Bool)) (e : Event) : Option (In
   | _ => (opInv e).map InvEv.other
 
 /-- The last reference the trace put into root `r`: the index of its event,
-the places it selects and a range's base. -/
-def lastBind (h : History) (r : Root) : Option (Nat × List Place × Option Place) :=
-  (List.range h.size).foldl (fun (acc : Option (Nat × List Place × Option Place)) (i : Nat) =>
+the places it selects, its range base and its selecting key sets. -/
+def lastBind (h : History) (r : Root) : Option (Nat × List Place × RefSupport) :=
+  (List.range h.size).foldl (fun (acc : Option (Nat × List Place × RefSupport)) (i : Nat) =>
     match (h[i]? : Option Event) with
     | some e =>
       match e.kind with
@@ -87,10 +87,18 @@ def lastBind (h : History) (r : Root) : Option (Nat × List Place × Option Plac
       | _ => acc
     | none => acc) none
 
+-- REF-2 also ends the capture when its selecting set itself is written.
+-- Window invalidation can affect a nested selector just as it can a target.
+def RefSupport.endedBy (b : RefSupport) (ev : InvEv Place Root) : Bool :=
+  match ev with
+  | .other hit => b.selectors.any hit
+  | _ => b.places.any (rangePathEnds ev)
+
 /-- Whether the reference root `r` holds is valid after the history `h`
 [REF-2]: the trace put one into `r`, and no later event ends it, read by
 `invalidates` over every place it selects and, for a range, over its path
-from its base (`rangePathEnds`), or takes `r` itself out of scope. -/
+from its base (`rangePathEnds`), invalidates a selecting key set, or takes
+`r` itself out of scope. -/
 def refValidWith (opInv : Event → Option (Place → Bool)) (h : History) (r : Root) : Bool :=
   match lastBind h r with
   | none => false
@@ -101,7 +109,7 @@ def refValidWith (opInv : Event → Option (Place → Bool)) (h : History) (r : 
         match invEvOf opInv e with
         | some ev =>
           !(ts.any (invalidates machineRel ev)) &&
-            !(base.any (rangePathEnds ev)) &&
+            !(base.endedBy ev) &&
             !(match ev with
               | .scopeEnd rs => rs.contains r
               | _ => false)

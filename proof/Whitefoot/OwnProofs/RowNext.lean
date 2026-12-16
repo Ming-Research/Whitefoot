@@ -1031,7 +1031,7 @@ private theorem lookup_param (ps locals : List (String × Ty × BindMode))
 
 private theorem same_ref {a b : Held} (h : a.sameRef b = true) :
     a = b ∧ a.targets.isSome = true := by
-  cases a <;> cases b <;> simp [Held.sameRef, Held.targets, Held.base] at h ⊢ <;> grind
+  cases a <;> cases b <;> simp [Held.sameRef, Held.targets, Held.base, Held.selectors] at h ⊢ <;> grind
 
 namespace Handoff
 
@@ -1176,11 +1176,11 @@ private theorem writes (hp : (x, t, .ref) ∈ d.c.body.params) :
 
 
 /-- A binding in this row with no later binding of that root. -/
-private def Logged (es : List RowEvent) (r : Root) (ts : List Place) (base : Option Place) : Prop :=
+private def Logged (es : List RowEvent) (r : Root) (ts : List Place) (base : RefSupport) : Prop :=
   ∃ before after, es = before ++ .refBind r ts base :: after ∧
     ∀ us b, RowEvent.refBind r us b ∉ after
 
-private theorem Logged.append {es extra : List RowEvent} {r : Root} {ts : List Place} {base : Option Place}
+private theorem Logged.append {es extra : List RowEvent} {r : Root} {ts : List Place} {base : RefSupport}
     (h : Logged es r ts base) (hn : ∀ us b, RowEvent.refBind r us b ∉ extra) :
     Logged (es ++ extra) r ts base := by
   obtain ⟨pre, post, rfl, hpost⟩ := h
@@ -1197,7 +1197,7 @@ private def Effect (q : Root) (s : Store) (es : List RowEvent) : Prop :=
    (s.root? q = none ∧ ∃ j, q = .binding d.act (tempName "arg" j)) ∨
     ∃ y ∈ d.c.body.boundNames, q = .binding d.act y ∧
       ∀ ty, (y, ty, .ref) ∈ d.c.body.params → ∀ h, s.root? q = some h →
-        ∀ ts, h.targets = some ts → Logged es q ts h.base)
+        ∀ ts, h.targets = some ts → Logged es q ts h.support)
 
 private theorem keep {q r : Root} {s s' : Store} {es extra : List RowEvent}
     (ih : d.Effect q s es) (ne : r ≠ q)
@@ -1357,7 +1357,7 @@ private theorem cleared (hi : i < d.c.body.params.length) :
 
 private theorem logged (hp : (x, t, .ref) ∈ d.c.body.params) {h : Held}
     (hh : d.store.root? (.binding d.act x) = some h) {ts : List Place}
-    (ht : h.targets = some ts) : Logged d.es (.binding d.act x) ts h.base := by
+    (ht : h.targets = some ts) : Logged d.es (.binding d.act x) ts h.support := by
   rcases (d.effects (.binding d.act x)).2 with ⟨_, no⟩ | ⟨empty, _⟩ | ⟨y, _, eq, log⟩
   · obtain ⟨u, hu, he⟩ := d.writes hp
     exact False.elim (no u hu (congrArg Place.root he))
@@ -1450,14 +1450,12 @@ private theorem input_root {r : Root} {h : Held} (hm : (r, h) ∈ d.m.store.root
 private theorem argument_outside {h : Held}
     (hh : d.m.store.root? (.binding d.act (tempName "arg" i)) = some h) :
     (h.targets.getD []).all (outsideAct d.act) = true ∧
-      (match h.base with | some b => outsideAct d.act b | none => true) = true := by
+      h.support.places.all (outsideAct d.act) = true := by
   have ho := (d.input_root (ov_root?_mem hh)).1
   have ne : (d.act != d.act) = false := by simp
   simp only [passedOutside, arg_name, Bool.or_true, Bool.not_true, ne,
     Bool.false_or, Bool.and_eq_true] at ho
-  refine ⟨ho.1, ?_⟩
-  have base := ho.2
-  cases hb : h.base <;> rw [hb] at base <;> exact base
+  exact ho
 
 private theorem well_formed : heldWellFormed d.store d.act = true := by
   suffices ∀ p ∈ d.store.roots, passedOutside d.act p = true ∧ rangeHeldOk p = true from
@@ -1467,7 +1465,7 @@ private theorem well_formed : heldWellFormed d.store d.act = true := by
   rcases (d.effects r).1 h hm with old | ⟨hh, y, hy, rfl⟩
   · exact d.input_root old
   rcases d.at_destination hy hh with ⟨_, _, v, rfl⟩ | ⟨j, hj, _⟩
-  · simp [passedOutside, Held.targets, Held.base, rangeHeldOk]
+  · simp [passedOutside, Held.targets, Held.support, Held.base, Held.selectors, RefSupport.places, rangeHeldOk]
   have ho := d.argument_outside hj
   have hr := (d.input_root (ov_root?_mem hj)).2
   refine ⟨?_, ?_⟩
@@ -1631,13 +1629,28 @@ private theorem target_fit {q : Place} (ho : outsideAct d.act q = true)
 private theorem selection (hi : d.c.body.params[i]? = some (x, t, .ref)) {h : Held}
     (hh : d.m.store.root? (.binding d.act (tempName "arg" i)) = some h)
     {ts : List Place} (ht : h.targets = some ts) :
-    selFitsExcept d.c.tc d.store [] t h.sel? = true ∧ ts.all d.store.placeExists = true := by
+    selFitsExcept d.c.tc d.store [] t h.sel? = true ∧ ts.all d.store.placeExists = true ∧
+    selectorRootsLive d.store h = true := by
   have hb := d.before
   simp only [frameAgrees, fitsIn, Bool.and_eq_true] at hb
   have fit := List.all_eq_true.mp hb.1.1.1.2 _ (root_mem hh)
   have outside := (d.argument_outside hh).1
   rw [ht, Option.getD_some] at outside
   have index := arg_index (List.getElem?_eq_some_iff.mp hi).1
+  have pair : selFitsExcept d.c.tc d.m.store [] t h.sel? = true ∧ selectorRootsLive d.m.store h = true := by
+    cases h with
+    | owned => cases ht
+    | ref | range => simpa [arg_name, index, hh, hi] using fit
+  have live : selectorRootsLive d.store h = true := by
+    apply List.all_eq_true.mpr
+    intro q hq
+    have off := List.all_eq_true.mp (d.argument_outside hh).2 q
+      (List.mem_append_right h.base.toList hq)
+    rw [d.outside_root off]
+    exact List.all_eq_true.mp pair.2 q hq
+  replace fit := pair.1
+  rw [← and_assoc]
+  refine ⟨?_, live⟩
   cases h with
   | owned => cases ht
   | ref q =>
@@ -1698,7 +1711,7 @@ private theorem last_update {α : Type} {i n : Nat} {f : α → Nat → α} {ini
 
 /-- Locate the row's last binding in the whole history and identify the
 only records that can still affect its validity. -/
-private theorem last_record {r : Root} {ts : List Place} {base : Option Place}
+private theorem last_record {r : Root} {ts : List Place} {base : RefSupport}
     (log : Logged d.es r ts base) :
     ∃ j, lastBind (d.m.afterRow d.s d.store d.es).trace r = some (j, ts, base) ∧
       ∀ k, j < k → ∀ e, (d.m.afterRow d.s d.store d.es).trace[k]? = some e →
@@ -1745,11 +1758,11 @@ private theorem last_record {r : Root} {ts : List Place} {base : Option Place}
 /-- All accesses in the row are to this activation. Even when the range
 has no elements its base is outside, so its path survives too. -/
 private theorem avoids {u : Access} {v : Option Held} (hu : RowEvent.access u v ∈ d.es)
-    {ts : List Place} {base : Option Place}
+    {ts : List Place} {base : RefSupport}
     (ho : ts.all (outsideAct d.act) = true)
-    (hb : (match base with | some b => outsideAct d.act b | none => true) = true)
+    (hb : base.places.all (outsideAct d.act) = true)
     {ev : InvEv Place Root} (he : ev = .write u.place ∨ ev = .consume u.place) :
-    ts.any (invalidates machineRel ev) = false ∧ base.any (rangePathEnds ev) = false := by
+    ts.any (invalidates machineRel ev) = false ∧ base.endedBy ev = false := by
   have localAccess : ∃ y, u.place.root = .binding d.act y := by
     have hm : u ∈ RowEvent.accesses d.es := List.mem_filterMap.mpr ⟨_, hu, rfl⟩
     rcases d.shape hm with ⟨_, j, hj⟩ | ⟨_, y, _, hy⟩
@@ -1764,11 +1777,12 @@ private theorem avoids {u : Access} {v : Option Held} (hu : RowEvent.access u v 
     intro q hq
     have diff := ne q (List.all_eq_true.mp ho _ hq)
     rcases he with rfl | rfl <;> simp [invalidates, machineRel, Place.covers, diff, Ne.symm diff]
-  · cases base with
-    | none => rfl
-    | some b =>
-      have diff := ne b hb
-      rcases he with rfl | rfl <;> simp [rangePathEnds, invalidates, rangePathRel, Place.covers, diff]
+  · have clear : base.places.any (rangePathEnds ev) = false := by
+      apply List.any_eq_false.mpr
+      intro b h
+      have diff := ne b (List.all_eq_true.mp hb b h)
+      rcases he with rfl | rfl <;> simp [rangePathEnds, invalidates, rangePathRel, Place.covers, diff, Ne.symm diff]
+    rcases he with rfl | rfl <;> exact clear
 
 private theorem valid (hp : (x, t, .ref) ∈ d.c.body.params) {h : Held}
     (hh : d.m.store.root? (.binding d.act (tempName "arg" i)) = some h)
@@ -1803,10 +1817,10 @@ private theorem agrees : frameAgrees d.c.tc d.val d.store (d.m.afterRow d.s d.st
   obtain ⟨decl, j, _, hj⟩ := d.param hp
   obtain ⟨h, old, bound, copy, ok⟩ := d.reference hj
   obtain ⟨ts, ht⟩ := Option.isSome_iff_exists.mp ok
-  obtain ⟨fit, existsAll⟩ := d.selection hj old ht
+  obtain ⟨fit, existsAll, live⟩ := d.selection hj old ht
   have valid := d.valid hp old bound ht
   have selects := d.selects copy ht
-  simp [targets, bound, ht, selects, existsAll, valid, heldFits, decl, fit]
+  simp [targets, bound, ht, selects, existsAll, valid, heldFits, decl, fit, live]
 
 
 end Handoff

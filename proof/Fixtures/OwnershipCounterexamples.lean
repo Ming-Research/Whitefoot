@@ -162,7 +162,7 @@ def wrongRef : Lowered :=
         nd [retStatus 0] []] }],
     patch := [((0, 2), patchRow (fun p v =>
       match p.root, v with
-      | .binding act _, .ref _ => .ref ⟨.binding act "y", [5]⟩
+      | .binding act _, .ref _ _ => .ref ⟨.binding act "y", [5]⟩
       | _, v => v) id)] }
 
 /-- Whether, at the step at `pt`, the written place `p` resolves at run time
@@ -201,7 +201,7 @@ def shortRange : Lowered :=
     facts := [(0, .le 0 2), (0, .leLen 2 (B "values"))],
     patch := [((0, 1), patchRow (fun _ v =>
       match v with
-      | .range b es => .range b (es.take 1)
+      | .range b es _ => .range b (es.take 1)
       | v => v) id)] }
 
 /-- The number of elements the range reference `r` holds after the step at
@@ -210,7 +210,7 @@ def rangeLenAfter (L : Lowered) (pt : Pt) (r : String) : Option Nat :=
   match stepAt L pt with
   | some (_, f, .ok store _ _) =>
     match store.root? (.binding f.act r) with
-    | some (.range _ es) => some es.length
+    | some (.range _ es _) => some es.length
     | _ => none
   | _ => none
 
@@ -232,7 +232,7 @@ def rangeAsValue : Lowered :=
   { shortRange with
     patch := [((0, 1), patchRow (fun _ v =>
       match v with
-      | .range _ _ => .owned (u 0)
+      | .range _ _ _ => .owned (u 0)
       | v => v) id)] }
 
 #guard premisesHold rangeAsValue
@@ -292,7 +292,7 @@ def rangeThroughCover : Lowered :=
       (0, .leLen 3 ⟨.binding "values", [headRange 3 "cur" (.binding "values") "Array<u8>"]⟩)],
     patch := [((0, 4), patchRow (fun _ v =>
       match v with
-      | .range b _ => .range b []
+      | .range b _ _ => .range b []
       | v => v) id)] }
 
 /-- Whether the analysis's state on entry to node `j` of function `fn`
@@ -319,7 +319,7 @@ def rangeOutsideCover : Lowered :=
   { rangeThroughCover with
     patch := [((0, 4), patchRow (fun _ v =>
       match v with
-      | .range b _ => .range b [b.below [Layout.slots, 7]]
+      | .range b _ _ => .range b [b.below [Layout.slots, 7]]
       | v => v) id)] }
 
 #guard premisesHold rangeOutsideCover
@@ -725,7 +725,7 @@ def wrongArg : Lowered :=
       | .call e args d r =>
         .call e (args.map fun (n, h) =>
           match h with
-          | .ref ⟨.binding a _, _⟩ => (n, .ref (Place.binding a "y"))
+          | .ref ⟨.binding a _, _⟩ _ => (n, .ref (Place.binding a "y"))
           | h => (n, h)) d r
       | c => c)] }
 
@@ -872,7 +872,7 @@ def paramMisfitAt (L : Lowered) (pt : Pt) (x : String) (t : T) : Bool :=
   match stepAt L pt with
   | some (m, f, _) =>
     match m.store.root? (.binding f.act x) with
-    | some (.ref q) =>
+    | some (.ref q _) =>
       match m.store.get? q with
       | some (.owned v) => !fitsTy cells t v
       | _ => false
@@ -1345,7 +1345,7 @@ def wholeArgsApart (L : Lowered) : Bool :=
       (List.range args.length).all fun i => (List.range args.length).all fun i' =>
         i == i' ||
           match args[i]?, args[i']?, cb.params[i + off]? with
-          | some (.ref p), some (.ref q), some (x, _, _) =>
+          | some (.ref p _), some (.ref q _), some (x, _, _) =>
             !(cb.row.any fun e => e.path.param == x && e.cat == .writes) ||
               (resolve st p).all fun l => (resolve st q).all fun m => !overlapsLoc c.tc c.proves l m
           | _, _, _ => true
@@ -3379,7 +3379,7 @@ def otherBranchTemporary : Lowered :=
 #guard (match stepAt otherBranchTemporary (1, 5) with
   | some (_, f, .ok store _ (.goto (1, 0))) =>
     (match store.root? (.binding f.act "p") with
-     | some (.ref q) => q == Place.binding ([], 0) "y"
+     | some (.ref q _) => q == Place.binding ([], 0) "y"
      | _ => false)
   | _ => false)
 
@@ -3763,7 +3763,7 @@ def rebindEdge (b : Body T) (h : Nat) (extra : Root × Held) : Option (Bool × B
   let y : Place := ⟨.constant "Y", []⟩
   let r := Root.binding oneAct "r"
   let st : Store := { roots := [(r, .ref y), (.constant "Y", .owned (u 1)), extra], acts := [oneAct] }
-  let trace : History := #[⟨[], .refBind r [y] none, [], false⟩]
+  let trace : History := #[⟨[], .refBind r [y] ⟨none, []⟩, [], false⟩]
   let agrees := frameAgrees cells ringVal st trace (fun _ => none) b oneAct [] []
   return (agrees (← R.outAt 0 h), agrees (← R.stateAt 0 h))
 
@@ -4201,8 +4201,8 @@ def headSelection (L : Lowered) : Option (Bool × Bool) := do
   let (m, f, .ok s es _) ← stepAt L (0, 2) | none
   let (st, _) ← rootFrame m
   let r := Root.binding f.act "r"
-  let some (.ref q) := m.store.root? r | none
-  let some (.ref q') := s.root? r | none
+  let some (.ref q _) := m.store.root? r | none
+  let some (.ref q' _) := s.root? r | none
   let b ← L.prog[0]?
   let some out ← (analyzeBody cells (L.pr 0) b).pass.outs[2]? | none
   let h ← out.holders.find? (·.name == "r")
@@ -4452,7 +4452,7 @@ def armSelection (L : Lowered) : Option (Bool × Bool) := do
   let h ← out.holders.find? (·.name == "r")
   let [l] := h.targets | none
   let r := Root.binding f.act "r"
-  let some (.ref q) := mid.root? r | none
+  let some (.ref q _) := mid.root? r | none
   guard (h.invalid.isNone && heldTargets s r == [q] && mid.placeExists q &&
     locHolds cells Sym.own mid f.act l [q] none && refValid (m.afterRow st.id mid prior).trace r)
   guard (fitsIn cells s b f.act [] out && refValid (m.afterRow st.id s es).trace r)
@@ -4552,7 +4552,7 @@ def rebindRecord (L : Lowered) : Option Bool := do
   let some h := o.holders.find? (·.name == "r") | none
   guard (h.invalid.isNone && !a.holders.contains h)
   return evs.any fun
-    | .refBind r ts base => r == root && ts == [y] && base.isNone
+    | .refBind r ts base => r == root && ts == [y] && base == ⟨none, []⟩
     | .access .. => false
 
 #guard premisesHold claimRebind && agreesIn claimRebind (0, 2) (fun _ s => s)
@@ -4577,7 +4577,7 @@ def claimKeepsRef : Lowered :=
     let r := Place.binding f.act "r"
     let x := Place.binding f.act "x"
     match m.store.get? r, store.get? r with
-    | some (.ref p), some (.ref q) => a.claim && a.place == r && p == x && q == x
+    | some (.ref p _), some (.ref q _) => a.claim && a.place == r && p == x && q == x
     | _, _ => false
   | _ => false)
 #eval expectEq "claim leaves the target unchanged without recording its formation"
@@ -4659,7 +4659,7 @@ def claimRepeatedSlot : Lowered := claimAtExit fun b =>
     let q := x.below [Layout.slots, 0]
     let old := Place.binding f.act (tempName "old" 1)
     match store.get? x, (analyzeBody cells (claimRepeatedSlot.pr 0) b).pass.outs[0]? with
-    | some (.range base es), some (some o) =>
+    | some (.range base es _), some (some o) =>
       base == x && es == [q, q] && (RowEvent.accesses evs).any (fun a => a.claim && a.place == x) &&
         ctl.releasedPlaces == [old, x] && !o.live.contains "x" && fitsIn cells store b f.act [] o &&
         passedRefsOutside store f.act && !rangesWellFormed store && !heldWellFormed store f.act
@@ -6029,7 +6029,7 @@ def shorteningChecks (l : Lowered) (len : Nat) : Option (Bool × Option String) 
 reference the machine actually wrote. -/
 def changeFirstRange (change : Place → List Place → Place × List Place) : Row Pt → Row Pt
   | .read p k => .read p fun h => changeFirstRange change (k h)
-  | .write p (.range b es) next =>
+  | .write p (.range b es _) next =>
     let (b', es') := change b es
     .write p (.range b' es') next
   | row => row
@@ -6052,9 +6052,9 @@ def coveredWrites (change : Place → List Place → Place × List Place) (valid
   let some (m, f, .ok store rows _) := stepAt l (0, 4) | throw (IO.userError "no formation step")
   let some (c, a, _) := nodeAt? cells l.prog l.pr 0 4 | throw (IO.userError "no formation node")
   let root := Root.binding f.act "cur"
-  let some (.range base [p, q]) := m.store.root? root | throw (IO.userError "expected two elements")
+  let some (.range base [p, q] _) := m.store.root? root | throw (IO.userError "expected two elements")
   let writes := rows.filterMap fun
-    | .refBind r es (some b) => if r == root then some (b, es) else none
+    | .refBind r es ⟨some b, []⟩ => if r == root then some (b, es) else none
     | _ => none
   let first := change base [p, q]
   expectEq "second slice reads the first write, third restores the input"
@@ -6131,7 +6131,7 @@ def sliceArgumentChecks (kind : SliceCall) (hi : Nat) : IO Unit := do
     | .call _ args _ _ => args.lookup "p"
     | .scopeExit .. => store.root? (.binding f.act (tempName "arg" 1))
     | _ => none
-  let some (.range _ [_]) := arg | throw (IO.userError "expected one element in the argument")
+  let some (.range _ [_] _) := arg | throw (IO.userError "expected one element in the argument")
   let ok := callArgsMatch c l.prog val store f.act a node.evs rows ctl &&
     tailArgsHeld c val store f.act a node.evs
   let run := checkRun l

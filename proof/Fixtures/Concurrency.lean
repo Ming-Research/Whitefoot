@@ -46,8 +46,8 @@ end
 /-- What a root holds, written out. -/
 def renderHeld : Held → String
   | .owned x => renderOwned x
-  | .ref p => s!"ref {reprStr p}"
-  | .range b es => s!"range {reprStr b} {reprStr es}"
+  | .ref p _ => s!"ref {reprStr p}"
+  | .range b es _ => s!"range {reprStr b} {reprStr es}"
 
 /-- A host execution event's kind, written out as the history shows it
 (`EvKind.observed`). -/
@@ -178,7 +178,7 @@ def exitTens (a : ActId) : Row Pt :=
 def writeThrough (a : ActId) (x : Held) (next : Pt) : Row Pt :=
   .read (v a "r") fun r =>
     match r with
-    | .ref p => .write p x (.finish (.goto next))
+    | .ref p _ => .write p x (.finish (.goto next))
     | _ => .outside "not a reference"
 
 /-! ## The instances -/
@@ -209,7 +209,7 @@ def readRead : Script := ⟨[
     exitTens ],
   [ fun a => .read (v a "x") fun x =>
       match x with
-      | .ref p => .read p fun y => writeThrough a y (1, 1)
+      | .ref p _ => .read p fun y => writeThrough a y (1, 1)
       | _ => .outside "not a reference",
     fun _ => .finish (.ret []) ]
 ]⟩
@@ -242,7 +242,7 @@ names. -/
 def inputThrough (a : ActId) (next : Pt) : Row Pt :=
   .read (v a "r") fun r =>
     match r with
-    | .ref p => .finish (.input p next)
+    | .ref p _ => .finish (.input p next)
     | _ => .outside "not a reference"
 
 /-- Two members each take an input value, keyed by the member's origin, into
@@ -280,7 +280,7 @@ def memberCreate : Script := ⟨[
       | _, _ => .outside "not a handle" ],
   [ fun a => .read (v a "r") fun r =>
       match r with
-      | .ref p => .finish (.create .frozen Owned.handles (u8 7) p (1, 1))
+      | .ref p _ => .finish (.create .frozen Owned.handles (u8 7) p (1, 1))
       | _ => .outside "not a reference",
     fun _ => .finish (.ret []) ]
 ]⟩
@@ -326,7 +326,7 @@ def innerOnly : Env := { overlap := fun o _ => !o.isEmpty, inputs := { inputValu
 def accumulateX (a : ActId) (next : Pt) : Row Pt :=
   .read (v a "x") fun x => .read (v a "c") fun r =>
     match x, r with
-    | .owned d, .ref p => .read p fun old =>
+    | .owned d, .ref p _ => .read p fun old =>
       match old with
       | .owned w => .write p (.owned (tens w d)) (.finish (.goto next))
       | _ => .outside "not a cell"
@@ -344,7 +344,7 @@ def nestedAccumulationWith (initial : Int) (family : Family) (body : ActId → P
       | _ => statusOwned 0)]) ],
   [ fun a => .read (v a "c") fun c =>
       match c with
-      | .ref p => .finish (.overlap [((2, 0), [("c", c), ("x", .owned (u8 1))]),
+      | .ref p _ => .finish (.overlap [((2, 0), [("c", c), ("x", .owned (u8 1))]),
                                      ((2, 0), [("c", c), ("x", .owned (u8 2))])]
           [{ cell := p, family }] (1, 1))
       | _ => .outside "not a reference",
@@ -506,7 +506,7 @@ def writeCombined (op : Owned → Owned → Owned) (p : Place) (d : Owned) (next
 def accumulateBy (op : Owned → Owned → Owned) (a : ActId) (next : Pt) : Row Pt :=
   .read (v a "x") fun x => .read (v a "c") fun c =>
     match x, c with
-    | .owned d, .ref p => .read p (writeCombined op p d (.goto next))
+    | .owned d, .ref p _ => .read p (writeCombined op p d (.goto next))
     | _, _ => .outside "not a reference"
 
 /-- Two members accumulate 3 and 4 into `C` at a site whose code lists the
@@ -551,7 +551,7 @@ def waitingMember : Script := ⟨[
     fun _ => .finish (.ret []) ],
   [ fun a => .read (v a "r") fun r =>
       match r with
-      | .ref p => .finish (.host "read" [] true p [] (2, 1))
+      | .ref p _ => .finish (.host "read" [] true p [] (2, 1))
       | _ => .outside "not a reference",
     fun _ => .finish (.ret []) ]
 ]⟩
@@ -585,7 +585,7 @@ def putInto (start : Int) (body : ActId → Pt → Row Pt) : Script := ⟨[
 def overwrite (a : ActId) (next : Pt) : Row Pt :=
   .read (v a "x") fun x => .read (v a "c") fun c =>
     match c with
-    | .ref p => .write p x (.finish (.goto next))
+    | .ref p _ => .write p x (.finish (.goto next))
     | _ => .outside "not a reference"
 
 -- Accumulating, the members leave `C` as `addCodes` with one contribution, 7,
@@ -610,7 +610,7 @@ def twoHosts : Script := ⟨[
     exitTens ],
   [ fun a => .read (v a "r") fun r =>
       match r with
-      | .ref p => .finish (.host "write" [] false p [] (1, 1))
+      | .ref p _ => .finish (.host "write" [] false p [] (1, 1))
       | _ => .outside "not a reference",
     fun _ => .finish (.ret []) ]
 ]⟩
@@ -694,7 +694,7 @@ def hostAccumulate : Script := ⟨[
     fun a => exitWith (v a "C") ],
   [ fun a => .read (v a "x") fun x => .read (v a "c") fun c => .read (v a "r") fun r =>
       match x, c, r with
-      | .owned d, .ref cp, .ref rp => .read cp (writeCombined addCodes cp d (.host "write" [] false rp [] (1, 1)))
+      | .owned d, .ref cp _, .ref rp _ => .read cp (writeCombined addCodes cp d (.host "write" [] false rp [] (1, 1)))
       | _, _, _ => .outside "not a reference",
     fun _ => .finish (.ret []) ]
 ]⟩
@@ -754,12 +754,12 @@ def sharedHosts : Script := ⟨[
     exitTens ],
   [ fun a => .read (v a "s") fun s => .read (v a "r") fun r =>
       match s, r with
-      | .ref sp, .ref p => .write sp (.owned (u8 1)) (.finish (.host "write" [] false p [] (1, 1)))
+      | .ref sp _, .ref p _ => .write sp (.owned (u8 1)) (.finish (.host "write" [] false p [] (1, 1)))
       | _, _ => .outside "not a reference",
     fun _ => .finish (.ret []) ],
   [ fun a => .read (v a "s") fun s => .read (v a "r") fun r =>
       match s, r with
-      | .ref sp, .ref p => .read sp fun _ => .finish (.host "write" [] false p [] (2, 1))
+      | .ref sp _, .ref p _ => .read sp fun _ => .finish (.host "write" [] false p [] (2, 1))
       | _, _ => .outside "not a reference",
     fun _ => .finish (.ret []) ]
 ]⟩

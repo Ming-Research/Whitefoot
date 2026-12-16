@@ -795,7 +795,7 @@ def cancelAfterOutcome : Script := ⟨[
   [ fun a => .finish (.host "read" [] true (v a "got") [] (1, 1)),
     fun a => .read (v a "got") fun g => .read (v a "r") fun r =>
       match r with
-      | .ref p => .write p g (.finish (.goto (1, 2)))
+      | .ref p _ => .write p g (.finish (.goto (1, 2)))
       | _ => .outside "not a reference",
     fun _ => .finish (.ret []) ]
 ]⟩

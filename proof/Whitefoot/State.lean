@@ -371,7 +371,7 @@ def RangeSource.relative (src : RangeSource) (base : Option Place)
     guard (b.covers p)
     return p.path.drop b.path.length
   | some _ =>
-    let some (.range _ es) := parent | none
+    let some (.range _ es _) := parent | none
     let i := es.idxOf p
     guard (i < es.length)
     return [i]
@@ -410,7 +410,7 @@ def RangeSource.contents (src : RangeSource) (base : Option Place)
 slots. Its input is in logical order, without the array descriptor. -/
 def RangeSource.replace (src : RangeSource) (base : Option Place)
     (parent capture : Option Held) (version input : Option Owned) : Option Owned := do
-  let some (.range _ es) := capture | none
+  let some (.range _ es _) := capture | none
   let w ← version
   let h ← input
   guard (h.partCount = es.length)
@@ -603,8 +603,8 @@ def observePath (σ : StateSetting) (idx : String → Option Int) :
 A range's own length and offset bounds depend only on its capture. -/
 def physicalObservation (h : Held) (part : ObservedPart) : Option Place :=
   match h, part.path with
-  | .ref p, path => some ⟨p.root, p.path ++ path⟩
-  | .range _ es, i :: rest => es[i]?.map fun p => ⟨p.root, p.path ++ rest⟩
+  | .ref p _, path => some ⟨p.root, p.path ++ path⟩
+  | .range _ es _, i :: rest => es[i]?.map fun p => ⟨p.root, p.path ++ rest⟩
   | _, _ => none
 
 /-- Translate a selected physical descendant back to version coordinates.
@@ -615,7 +615,7 @@ def RangeSource.versionPath (src : RangeSource) (base : Option Place)
   match src.projection with
   | none => src.relative base parent p
   | some _ =>
-    let some (.range _ es) := parent | none
+    let some (.range _ es _) := parent | none
     let q ← es.find? fun q => q.covers p
     return es.idxOf q :: p.path.drop q.path.length
 
@@ -642,7 +642,7 @@ def RangeSource.applyRegion (src : RangeSource) (σ : StateSetting) (row : RowRe
   let w ← old
   let ty ← refTy.bind σ.referent
   let selected ← match h with
-    | .ref p => do w.at? (← src.versionPath base parent p)
+    | .ref p _ => do w.at? (← src.versionPath base parent p)
     | .range .. => src.contents base parent capture old
     | _ => none
   let ps ← row.places σ (fun x => (args.lookup x).join) ty h (some selected)
@@ -707,13 +707,13 @@ def nodeContent (σ : StateSetting) (v : SValuation) (memo : List (String × Opt
     | some t =>
       if t.capture != .plain then
         match v.own n.name with
-        | some (.range b es) => some (.range b es)
+        | some (.range b es ks) => some (.range b es ks)
         | _ => none
       else if let some ref := t.projection then
         let src : RangeSource := ⟨t.root, ref, some ref⟩
         let cap := contentIn memo ref
         (src.address σ (contentIndex memo) (v.place t.root) cap cap (tyOf ref)
-          (contentValue memo t.ver) t.path).map fun a => Held.ref a.1
+          (contentValue memo t.ver) t.path).map fun a => Held.ref a.1 ((cap.map Held.selectors).getD [])
       else
         match v.place t.root, contentValue memo t.ver, tyOf t.ver with
         | some p, some w, some ty =>
@@ -858,8 +858,8 @@ one width and signedness and a float of one format and encoding, so the
 place holds exactly what the state gives it. -/
 def Held.same : Held → Held → Bool
   | .owned a, .owned b => decide (a = b)
-  | .ref p, .ref q => p == q
-  | .range b es, .range b' es' => b == b' && es == es'
+  | .ref p ks, .ref q js => p == q && ks == js
+  | .range b es ks, .range b' es' js => b == b' && es == es' && ks == js
   | _, _ => false
 
 /-- Whether two optional machine values are the same. -/
@@ -921,14 +921,14 @@ def FormalReads.regions (σ : StateSetting) (d : FormalReads) (eval : Term → O
 
 /-- Private referent storage for the requested store version. -/
 def captureContents (s : Store) : Held → Option Owned
-  | .ref p => ownedAt s p
-  | .range _ es => some (projectRange s es)
+  | .ref p _ => ownedAt s p
+  | .range _ es _ => some (projectRange s es)
   | _ => none
 
 def captureTyped (σ : StateSetting) (ty : σ.Ty) (mode : Option RangeMode)
     (s : Store) (p : Place) : Held → Bool
-  | .ref q => mode.isNone && p == q && (ownedAt s p).any (fun w => typedHeld σ (.owned w) ty)
-  | .range b es =>
+  | .ref q _ => mode.isNone && p == q && (ownedAt s p).any (fun w => typedHeld σ (.owned w) ty)
+  | .range b es _ =>
     mode.isSome && p == b && decide es.Nodup && (σ.element ty).any fun el =>
       es.all fun q => b.covers q && (ownedAt s q).any (fun w => typedHeld σ (.owned w) el)
   | _ => false
@@ -953,7 +953,7 @@ def formalAgreement {σ : StateSetting} (st : State σ) (d : FormalReads)
       captureTyped σ ty d.mode entry p h &&
       decide (contentValue memo e = captureContents entry h) &&
       (match h with
-       | .range _ es => version.any fun w => w.partCount == es.length
+       | .range _ es _ => version.any fun w => w.partCount == es.length
        | _ => true) &&
       parts.all (·.typed) && decide (parts = observed st d memo entry ty version)
   | _, _, _ => false

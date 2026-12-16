@@ -3181,10 +3181,10 @@ theorem heldAt_of_readsHeld {st : State σ} {a : ArrivalAt σ} {v : SValuation} 
         | false => simp [hv, hpa', hs, hsg]
         | true =>
           cases hd with
-          | ref q =>
-            have hco : contentIn (evalAll σ v st) ver = some (.ref q) := hst.symm.trans hs
+          | ref q ks =>
+            have hco : contentIn (evalAll σ v st) ver = some (.ref q ks) := hst.symm.trans hs
             obtain ⟨ty, hty⟩ := tyOf_of_node (node_of_content hco)
-            have hpe : pointEntry σ st v x = some { name := x, root := p.root, held := .ref q, ty } := by
+            have hpe : pointEntry σ st v x = some { name := x, root := p.root, held := .ref q ks, ty } := by
               simp [pointEntry, hl, hv, hvp, hco, hty]
             have hRl := pointFrame_lookup_of (a := a) hl hpe
             have hnd : readHolds σ.toRelSetting (pointFrame σ st v a) (.deref (.name x)) = true := by

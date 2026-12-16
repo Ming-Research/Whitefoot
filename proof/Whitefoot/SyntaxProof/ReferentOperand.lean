@@ -215,8 +215,8 @@ private theorem referent (prm : Params) (src : Source) (act : ActId) (scope : Li
     (fuel : Nat) (b : Tree) (k : Held → Row P) (R : StrandReach) (s : Store) (acc : List RowEvent)
     (r : String) (site : referentAtom? scope b = some r) :
     let res := execRow R (withAtom prm src act scope fuel b k) s acc
-    OtherStuck res ∨ ∃ q h,
-      s.get? ((Place.binding act r).redirectBy R.redirect) = some (.ref q) ∧
+    OtherStuck res ∨ ∃ q ks h,
+      s.get? ((Place.binding act r).redirectBy R.redirect) = some (.ref q ks) ∧
       s.get? (q.redirectBy R.redirect) = some h ∧
       res = execRow R (k h) s
         ((acc ++ [.access { kind := .read, place := (Place.binding act r).redirectBy R.redirect } none]) ++
@@ -253,7 +253,7 @@ private theorem referent (prm : Params) (src : Source) (act : ActId) (scope : Li
         · rename_i held _ ref
           cases held with
           | owned | range => rw [execRow]; left; apply other; decide
-          | ref q =>
+          | ref q ks =>
             cases n with
             | zero =>
               simp only [derefStep, withSteps, execRow]
@@ -263,7 +263,7 @@ private theorem referent (prm : Params) (src : Source) (act : ActId) (scope : Li
               rw [execRow]
               split
               · rename_i h _ got
-                exact .inr ⟨q, h, ref, got, rfl⟩
+                exact .inr ⟨q, ks, h, ref, got, rfl⟩
               · left; apply other; decide
         · left; apply other; decide
 
@@ -289,14 +289,14 @@ theorem infixReadsReferent : InfixReadsReferent := by
   rw [finishAtom, execRow] at alone
   rw [first]
   rcases referent prm src act scope fuel b (app x) R u es r site with
-    stop | ⟨q, y, ref, got, second⟩
+    stop | ⟨q, ks, y, ref, got, second⟩
   · exact .inl stop
   dsimp only [right]
   rw [second]
   cases x <;> cases y <;>
     try (left; simp only [app, ownedAll, Option.map, execRow]; apply other; decide)
   rename_i va vb
-  refine .inr ⟨va, u, es, q, vb, alone, same, ref, got, ?_⟩
+  refine .inr ⟨va, u, es, q, ks, vb, alone, same, ref, got, ?_⟩
   simp only [app, ownedAll, Option.map]
   cases opResult : prm.operation (String.join (op.tokens.map Tok.text)) [] [va, vb] with
   | error why => exact .inl ⟨why, rfl, rfl⟩
@@ -443,7 +443,7 @@ theorem stepStuckAtDomain : StepStuckAtDomain := by
       exact False.elim (different _ (by decide) sp report)
   rw [set_row _ _ _ _ _ _ fn pi e a op b hf hi ordinary kind.1 kind.2 he kids] at report
   rcases infixReadsReferent c.params c.source f.act pi.scope pi.fuel e a op b k st.reach
-      m.store [] r kids refSite with before | ⟨va, u, events, q, vb, alone, same, ref, got, outcome⟩
+      m.store [] r kids refSite with before | ⟨va, u, events, q, _, vb, alone, same, ref, got, outcome⟩
   · exact False.elim (other_not_report before sp report)
   have first : firstOperandAt c f st.reach m.store = some (.ok m.store events (.goto (.owned va))) := by
     rw [same keep] at alone

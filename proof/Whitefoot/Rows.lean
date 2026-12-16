@@ -142,7 +142,7 @@ def ObjectOp.apply {P : Type} (op : ObjectOp) (h : Held) (dest : Place) (next : 
   match op, h with
   | .create kind walk, .owned v => .finish (.create kind walk v dest next)
   | .create .., _ => .outside "an object's value that is a reference"
-  | .share, .ref q =>
+  | .share, .ref q _ =>
     .read q fun x =>
       match x with
       | .owned (.handle o) => .finish (.share o dest next)
@@ -887,11 +887,11 @@ def withSteps {Q : Type} (prm : Params) (src : Source) (act : ActId) (scope : Li
     | [.leaf _] =>
       .read p fun h =>
         match h, rest with
-        | .ref _, _ =>
+        | .ref _ _, _ =>
           match derefStep h .whole with
           | some (.inl q) => withSteps prm src act scope fuel q rest k
           | _ => .outside "a referent step of a value that is no reference"
-        | .range _ _, s' :: more =>
+        | .range _ _ _, s' :: more =>
           -- A range reference's referent is reached only as the base of a
           -- subscript, which selects the element at its offset [REF-4].
           match s'.kids with
@@ -907,7 +907,7 @@ def withSteps {Q : Type} (prm : Params) (src : Source) (act : ActId) (scope : Li
                   | _ => .outside "a subscript past the elements of a range reference"
                 | _ => .outside "a subscript offset that is no u64"
           | _ => .outside "a range reference's referent read by a step other than a subscript"
-        | .range _ _, [] => .outside "a range reference's referent read whole"
+        | .range _ _ _, [] => .outside "a range reference's referent read whole"
         | .owned _, _ => .outside "a referent step of a value that is no reference"
     | .leaf _ :: a :: more =>
       if hasNode more "range_tail" then .outside "a run of elements waits for part L4"
@@ -972,7 +972,7 @@ def withExpr {Q : Type} (prm : Params) (src : Source) (act : ActId) (scope : Lis
     | .exchange =>
       withAtoms prm src act scope fuel (args.map (·.2)) fun hs =>
         match hs with
-        | [.ref a, .ref b] => .exchange a b (k (.owned .unit))
+        | [.ref a _, .ref b _] => .exchange a b (k (.owned .unit))
         | _ => .outside "the exchange takes two references"
     | .function _ => .outside "a function call outside a call position"
     | .object _ => .outside "an object's creation or share outside a binding's right side"

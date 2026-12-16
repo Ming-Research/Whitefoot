@@ -572,7 +572,7 @@ theorem stepLeaves_parts {P : Type} {c : Ctx Ty} {prog : Program Ty} {val : Valu
 /-- A record an atomic statement's begin accounts for writes the statement's
 binding of the step's activation, at a node whose last event begins it. -/
 theorem atomicBindMatches_root {act : ActId} {evs : List (Ev Ty)} {r : Root} {ts : List Place}
-    {base : Option Place} (h : atomicBindMatches act evs r ts base = true) :
+    {base : RefSupport} (h : atomicBindMatches act evs r ts base = true) :
     ∃ x q g, evs.getLast? = some (.atomicBegin x q g) ∧ r = .binding act x := by
   unfold atomicBindMatches at h
   cases hl : evs.getLast? with
@@ -587,8 +587,8 @@ theorem atomicBindMatches_root {act : ActId} {evs : List (Ev Ty)} {r : Root} {ts
 /-- Each binding record of a successful match came from a source
 formation in this row or from a checked transfer. -/
 theorem matchRefRecords_origin {tc : TypeCells Ty} {val : Valuation} {st : Store} {act : ActId}
-    {transfer : Root → List Place → Option Place → Bool} {bs : List (RefCapture Ty)}
-    {rows : List RowEvent} {r : Root} {ts : List Place} {base : Option Place}
+    {transfer : Root → List Place → RefSupport → Bool} {bs : List (RefCapture Ty)}
+    {rows : List RowEvent} {r : Root} {ts : List Place} {base : RefSupport}
     (h : matchRefRecords tc val st act transfer bs rows = true)
     (hm : RowEvent.refBind r ts base ∈ rows) :
     (∃ b ∈ bs, r = .binding act b.name ∧ b.matchesRecord tc val st act ts base = true) ∨

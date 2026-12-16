@@ -118,7 +118,7 @@ def repeated : SiteCode := siteCodeOf {
   let pt : SourcePt := { fn := "main", pos := [1, 0, 1] }
   let act : ActId := ([3], 2)
   match Code.rowAt repeated pt act with
-  | .finish (.overlap [(_, [(_, .ref p)]), (_, [])] [] _) =>
+  | .finish (.overlap [(_, [(_, .ref p _)]), (_, [])] [] _) =>
     p == Place.binding act (binderName "x" [1, 0, 0])
   | _ => false
 

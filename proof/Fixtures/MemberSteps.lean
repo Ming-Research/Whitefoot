@@ -182,7 +182,7 @@ def changed : Script := ⟨[
   [ fun a => writeThrough a (.owned (u8 1)) (1, 1), fun _ => .finish (.ret []) ],
   [ fun a => .read (v a "r") fun r =>
       match r with
-      | .ref p => .read p fun x =>
+      | .ref p _ => .read p fun x =>
         if heldSame (some x) (some (.owned (u8 0))) then .finish (.ret [])
         else .outside "changed C"
       | _ => .outside "not a reference" ]
@@ -277,14 +277,14 @@ def noContribution (consume : Bool) : Script := ⟨[
     fun _ => .finish (.ret []) ],
   [ fun a => .read (v a "r") fun h =>
       match h with
-      | .ref p => .finish (.overlap [((3, 0), []), ((3, 0), [])]
+      | .ref p _ => .finish (.overlap [((3, 0), []), ((3, 0), [])]
           [{ cell := p, family := .op (u8 0) addCodes }] (1, 1))
       | _ => .outside "not a reference",
     fun _ => .finish (.ret []) ],
   [ fun a => if consume then
       .read (v a "r") fun h =>
         match h with
-        | .ref p => .consume p fun _ => .finish (.ret [])
+        | .ref p _ => .consume p fun _ => .finish (.ret [])
         | _ => .outside "not a reference"
     else .finish (.ret []) ],
   [ fun _ => .finish (.ret []) ]

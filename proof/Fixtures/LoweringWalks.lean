@@ -58,16 +58,20 @@ theorem fin_stepsRow {b : Body T} {act : ActId} :
   | sel, [], _, hk => hk sel
   | _, _ :: rest, _, hk => fin_stepRow fun sel' => fin_stepsRow sel' rest _ hk
 
-theorem fin_resolveRow {b : Body T} {act : ActId} {p : RPlace T} {k : Sel → Row Pt}
-    (hk : ∀ sel, RowFinishes Q (k sel)) : RowFinishes Q (resolveRow b act p k) := by
-  unfold resolveRow
+theorem fin_captureRow {b : Body T} {act : ActId} {p : RPlace T} {k : List Place → Sel → Row Pt}
+    (hk : ∀ ks sel, RowFinishes Q (k ks sel)) : RowFinishes Q (captureRow b act p k) := by
+  unfold captureRow
   split <;> first
-    | exact fin_stepsRow _ _ _ hk
+    | exact fin_stepsRow _ _ _ (hk _)
     | exact .outside _
-    | exact .read _ _ fun _ => by split <;> first | exact fin_stepsRow _ _ _ hk | exact .outside _
+    | exact .read _ _ fun _ => by split <;> first | exact fin_stepsRow _ _ _ (hk _) | exact .outside _
     | (split <;> first
-        | exact fin_stepsRow _ _ _ hk
-        | exact .read _ _ fun _ => by split <;> first | exact fin_stepsRow _ _ _ hk | exact .outside _)
+        | exact fin_stepsRow _ _ _ (hk _)
+        | exact .read _ _ fun _ => by split <;> first | exact fin_stepsRow _ _ _ (hk _) | exact .outside _)
+
+theorem fin_resolveRow {b : Body T} {act : ActId} {p : RPlace T} {k : Sel → Row Pt}
+    (hk : ∀ sel, RowFinishes Q (k sel)) : RowFinishes Q (resolveRow b act p k) :=
+  fin_captureRow (k := fun _ => k) (fun _ => hk)
 
 theorem fin_onePlace {sel : Sel} {k : Place → Row Pt} (hk : ∀ q, RowFinishes Q (k q)) :
     RowFinishes Q (onePlace sel k) := by
@@ -95,7 +99,7 @@ theorem fin_argsRow {b : Body T} {act : ActId} :
       RowFinishes Q (argsRow b act args k)
   | [], _, hk => hk []
   | .own l :: args, _, hk => fin_leafRow l fun _ => fin_argsRow args _ fun _ => hk _
-  | .ref _ :: args, _, hk => fin_resolveRow fun _ => fin_argsRow args _ fun _ => hk _
+  | .ref _ :: args, _, hk => fin_captureRow fun _ _ => fin_argsRow args _ fun _ => hk _
 
 theorem fin_writesRow {act : ActId} :
     ∀ (ws : List (String × Held)) (next : Row Pt), RowFinishes Q next → RowFinishes Q (writesRow act ws next)
@@ -115,9 +119,9 @@ theorem fin_evRow {c : Ctx T} {b : Body T} {act : ActId} {st : AState T} {k : Na
           | exact .read _ _ fun _ => .write _ _ _ (.write _ _ _ h)
           | exact .write _ _ _ h
     | exact fin_resolveRow fun _ => fin_onePlace fun _ => .read _ _ fun _ => h
-    | exact fin_resolveRow fun _ => .write _ _ _ h
+    | exact fin_captureRow fun _ _ => .write _ _ _ h
     | (split <;> first
-        | exact fin_resolveRow fun _ => .write _ _ _ h
+        | exact fin_captureRow fun _ _ => .write _ _ _ h
         | exact .outside _)
     | exact fin_leafRow _ fun _ => fin_writesRow _ _ h
     | exact fin_argsRow _ _ fun _ => fin_writesRow _ _ h

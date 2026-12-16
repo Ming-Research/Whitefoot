@@ -153,12 +153,12 @@ def heldAgrees (callee : RelFrame setting) (e : RootEntry setting) (arg : Term) 
     (match evalVal setting fr arg with
      | some w => valEq w (Val.ofOwned v)
      | none => false)
-  | .ref _, .name y | .range _ _, .name y =>
+  | .ref _ _, .name y | .range _ _ _, .name y =>
     (match fr.lookup y with
      | some r => refAgrees callee e r
      | none => false)
-  | .ref _, _ => false
-  | .range _ _, _ => false
+  | .ref _ _, _ => false
+  | .range _ _ _, _ => false
 
 /-- `ArgsBind`'s conditions that the stores do not carry, decided: as many
 arguments as parameters, no bound variable, every root of the callee a

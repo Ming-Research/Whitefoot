@@ -139,7 +139,7 @@ def selectedPlace (σ : StateSetting) (s : Store) (idx : String → Option Int)
       let (q, _) ← walkPath σ idx w el tail
       return (⟨p.root, p.path ++ q⟩ : Place)
   match h, path with
-  | .ref p, _ => under p ty path
+  | .ref p _, _ => under p ty path
   | .range .., .index i :: rest => do
     let z ← idx i
     guard (0 ≤ z)
@@ -170,7 +170,7 @@ def effectPlaces (σ : StateSetting) (st : State σ) (v : SValuation) (s : Store
   if t.capture != .plain && path.isEmpty then
     let src := st.rangeSource t.root ref
     let memo := evalAll σ v st
-    let some (.range _ es) := contentIn memo src.ref | none
+    let some (.range _ es _) := contentIn memo src.ref | none
     let parent := src.projection.bind (contentIn memo)
     guard (es.all fun p => (src.relative (v.place src.root) parent p).isSome)
     return es
@@ -194,7 +194,7 @@ def rowPlaces (σ : StateSetting) (st : State σ) (v : SValuation) (s : Store)
     let base := v.place src.root
     let parent := src.projection.bind (contentIn memo)
     let target ← match h with
-      | .ref p => do w.at? (← src.versionPath base parent p)
+      | .ref p _ => do w.at? (← src.versionPath base parent p)
       | .range .. => src.contents base parent (some h) (some w)
       | _ => none
     let args := row.positions.map fun x => (x, contentIndex memo x)
@@ -368,7 +368,7 @@ def selectionAt {Ty : Type} (tc : TypeCells Ty) (s : Store) (base : Place)
           let (n, _, _) ← descriptor s base
           pure (Sel.one base, n)
         | some x => do
-          let some (.range b es) := get x | none
+          let some (.range b es _) := get x | none
           guard (b == base)
           pure (Sel.elems b es, es.length)
       guard (l ≤ h ∧ h ≤ n)
@@ -387,7 +387,10 @@ def selectionAt {Ty : Type} (tc : TypeCells Ty) (s : Store) (base : Place)
       one 0 (.segAll ty)
     | _ => none
   let .elems b es := sel | none
-  return .range b es
+  let ks := match selector with
+    | .interval _ _ _ (some parent) => ((get parent).map Held.selectors).getD []
+    | _ => []
+  return .range b es ks
 
 /-- A named reference uses the history and content of its binding.
 A parent still held as a temporary can instead have its capture in
@@ -740,8 +743,8 @@ def ReadUse.available (σ : StateSetting) (f : RelFrame σ.toRelSetting) (u : Re
     ∃ e ty w, f.lookup u.root = some e ∧ σ.refValid f.history e.root = true ∧
       σ.referent e.ty = some ty ∧ captureContents s e.held = some w ∧
       (match e.held with
-       | .ref _ => typedHeld σ (.owned w) ty = true
-       | .range b es => es.Nodup ∧ (∀ p ∈ es, b.covers p = true) ∧ (σ.element ty).isSome = true ∧
+       | .ref _ _ => typedHeld σ (.owned w) ty = true
+       | .range b es _ => es.Nodup ∧ (∀ p ∈ es, b.covers p = true) ∧ (σ.element ty).isSome = true ∧
           inTypeRange σ (.owned (.int 64 false (Int.ofNat es.length))) (σ.int 64 false) = true
        | _ => False) ∧
       underBinders σ.toRelSetting (fun env =>
@@ -767,10 +770,10 @@ def targetAt (σ : StateSetting) (st : State σ) (v : SValuation)
     | none => some (.ref p)
   let some parent := base | return false
   match h with
-  | .ref q =>
+  | .ref q _ =>
     return t.capture == .plain && (pathTy σ baseTy t.path).any (σ.sameTy ty) &&
       selectedPlace σ s (contentIndex memo) baseTy parent t.path == some q
-  | .range b es =>
+  | .range b es _ =>
     let src := st.rangeSource t.root ""
     return t.capture != .plain && decide es.Nodup && (σ.element ty).isSome &&
       es.all fun q => b.covers q && (src.relative (some p) (some parent) q).isSome
@@ -862,7 +865,7 @@ def ReturnArgs (σ : StateSetting) (st : State σ) (info : CallInfo σ) (v : SVa
         contentIn (evalAll σ v st) (st.canon x) = some e.held ∧ st.tyOf (st.canon x) = some e.ty) ∨
       ∃ r rty, info.refs.lookup e.name = some r ∧ contentIn (evalAll σ v st) (st.canon r) = some e.held ∧
         st.tyOf (st.canon r) = some e.ty ∧ σ.referent e.ty = some rty ∧
-        ((∃ p, e.held = .ref p) ∨ (∃ b es, e.held = .range b es)))
+        ((∃ p ks, e.held = .ref p ks) ∨ (∃ b es ks, e.held = .range b es ks)))
 
 /-- The result's entry of a callee's exit frame: the contract's result
 binder, of the call's result type, holding a value of it. -/
@@ -879,7 +882,7 @@ def InvariantsAtReturn (σ : StateSetting) (info : CallInfo σ) (f : RelFrame σ
   ∀ x c, (x, c, PlaceKind.postcondition) ∈ invariantPositions σ.toRelSetting info.ctx →
     ∀ e ∈ f.roots, e.name = x → ∀ h bty,
       (match e.held with
-       | .ref q => f.now.get? q
+       | .ref q _ => f.now.get? q
        | h' => some h') = some h →
       (if x == info.contract.result then some e.ty else σ.referent e.ty) = some bty →
       Holds σ.toRelSetting { f with roots := [{ e with name := (σ.carriedClause c).1, held := h, ty := bty }] }

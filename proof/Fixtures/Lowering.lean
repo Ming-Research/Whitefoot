@@ -318,29 +318,28 @@ def stepsRow (b : Body T) (act : ActId) : Sel → List (StepR T) → (Sel → Ro
 
 /-- A written place resolved at run time [REF-1]: through a reference
 variable, the place or the elements it holds, captured when it was formed. -/
-def resolveRow (b : Body T) (act : ActId) (p : RPlace T) (k : Sel → Row Pt) : Row Pt :=
+def captureRow (b : Body T) (act : ActId) (p : RPlace T) (k : List Place → Sel → Row Pt) : Row Pt :=
   match p.root, p.steps with
   | .binding r, .deref :: rest =>
     if b.isRef r then
       .read (Place.binding act r) fun h =>
         match h with
-        | .ref q => stepsRow b act (.one q) rest k
-        | .range base es => stepsRow b act (.elems base es) rest k
+        | .ref q _ => stepsRow b act (.one q) rest (k h.selectors)
+        | .range base es _ => stepsRow b act (.elems base es) rest (k h.selectors)
         | _ => .outside "a reference variable that holds no reference"
-    else stepsRow b act (.one (Place.binding act r)) p.steps k
-  | .binding x, steps => stepsRow b act (.one (Place.binding act x)) steps k
-  | .constant c, steps => stepsRow b act (.one ⟨.constant c, []⟩) steps k
+    else stepsRow b act (.one (Place.binding act r)) p.steps (k [])
+  | .binding x, steps => stepsRow b act (.one (Place.binding act x)) steps (k [])
+  | .constant c, steps => stepsRow b act (.one ⟨.constant c, []⟩) steps (k [])
   | .state x, steps =>
     .read (Place.binding act x) fun hv =>
       match hv with
-      | .ref q => stepsRow b act (.one q) steps k
+      | .ref q _ => stepsRow b act (.one q) steps (k [])
       | _ => .outside "an atomic statement's binding that holds no reference"
   | .refParam _, _ => .outside "a written place is never rooted in a parameter's target"
 
-/-- What a reference to a selection holds. -/
-def heldOf : Sel → Held
-  | .one q => .ref q
-  | .elems base es => .range base es
+/-- A read or write uses the selected targets only. -/
+def resolveRow (b : Body T) (act : ActId) (p : RPlace T) (k : Sel → Row Pt) : Row Pt :=
+  captureRow b act p fun _ => k
 
 /-- Go on from one place a resolution selects. -/
 def onePlace (sel : Sel) (k : Place → Row Pt) : Row Pt :=
@@ -375,7 +374,7 @@ forms. -/
 def argsRow (b : Body T) (act : ActId) : List (Arg T) → (List Held → Row Pt) → Row Pt
   | [], k => k []
   | .own l :: as, k => leafRow b act l fun h => argsRow b act as fun hs => k (h :: hs)
-  | .ref p :: as, k => resolveRow b act p fun sel => argsRow b act as fun hs => k (heldOf sel :: hs)
+  | .ref p :: as, k => captureRow b act p fun ks sel => argsRow b act as fun hs => k (sel.capture ks :: hs)
 
 /-- Writes of values to bindings, in order. -/
 def writesRow (act : ActId) : List (String × Held) → Row Pt → Row Pt
@@ -450,10 +449,10 @@ def evRow (c : Ctx T) (b : Body T) (act : ActId) (st : AState T) (k : Nat) (e : 
           .read q fun old => .write (Place.binding act (tempName "old" k)) old (.write q (srcValue s hs) next)
         | _ => .write q (srcValue s hs) next
   | .read p => resolveRow b act p fun sel => onePlace sel fun q => .read q fun _ => next
-  | .formRef r p => resolveRow b act p fun sel => .write (Place.binding act r) (heldOf sel) next
+  | .formRef r p => captureRow b act p fun ks sel => .write (Place.binding act r) (sel.capture ks) next
   | .formRange r base lo hi =>
     match b.placeTy cells base with
-    | some t => resolveRow b act (base.extend [.range t lo hi]) fun sel => .write (Place.binding act r) (heldOf sel) next
+    | some t => captureRow b act (base.extend [.range t lo hi]) fun ks sel => .write (Place.binding act r) (sel.capture ks) next
     | none => .outside "a range over a base of no known type"
   | .destructure l bs cov =>
     leafRow b act l fun h =>

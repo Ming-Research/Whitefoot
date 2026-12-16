@@ -81,25 +81,41 @@ whose path ends in a range, run or page step [REF-4], that path: its `base`,
 the place the step applies to, and the element places the step selects, in
 logical order, captured when the reference is formed. Its element `i` is the
 place a subscript `r^[i]` selects and its length the reference's one measure
-`len`. -/
+`len`. Both forms also carry the key sets used to select entries. These
+are dependencies of validity, never additional targets. -/
 inductive Held where
   | owned (v : Owned)
-  | ref (p : Place)
-  | range (base : Place) (elems : List Place)
+  | ref (p : Place) (selectors : optParam (List Place) [])
+  | range (base : Place) (elems : List Place) (selectors : optParam (List Place) [])
   deriving DecidableEq
 
 /-- The places a reference selects: its one target, or its elements; `none`
 for an owned value. -/
 def Held.targets : Held → Option (List Place)
   | .owned _ => none
-  | .ref p => some [p]
-  | .range _ es => some es
+  | .ref p _ => some [p]
+  | .range _ es _ => some es
 
 /-- The base of a range reference, the place its range step applies to;
 `none` for a plain reference or an owned value. -/
 def Held.base : Held → Option Place
-  | .range b _ => some b
+  | .range b _ _ => some b
   | _ => none
+
+def Held.selectors : Held → List Place
+  | .owned _ => []
+  | .ref _ ks | .range _ _ ks => ks
+
+/-- The paths that support a reference independently of its targets.
+An empty selection retains both the map and the selecting set. -/
+structure RefSupport where
+  base : Option Place
+  selectors : List Place
+  deriving DecidableEq, Repr
+
+def Held.support (h : Held) : RefSupport := ⟨h.base, h.selectors⟩
+
+def RefSupport.places (b : RefSupport) : List Place := b.base.toList ++ b.selectors
 
 -- spec EXEC-3 1799a0a2f8272729
 /-- The three kinds of access: a read gives the value a place holds, a write

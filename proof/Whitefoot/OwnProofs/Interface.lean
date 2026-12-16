@@ -69,11 +69,12 @@ def rowsApartHeld (store : Store) (b : Body Ty) (act : ActId) : Bool :=
 
 /-- Whether the reference `held` that reference variable `x` of body `b` holds
 selects places of `x`'s declared referent type's shape, or elements of its
-element type's, but at the places of `holes` (`selFitsExcept`). -/
+element type's, but at the places of `holes` (`selFitsExcept`), with each
+selecting key set still backed by live storage. -/
 def heldFits (tc : TypeCells Ty) (store : Store) (holes : List Place) (b : Body Ty) (x : String) (held : Held) :
     Bool :=
   match b.decl? x with
-  | some (t, .ref) => selFitsExcept tc store holes t held.sel?
+  | some (t, .ref) => selFitsExcept tc store holes t held.sel? && selectorRootsLive store held
   | _ => false
 
 /-- The type of the part at place `q` under place `a` of type `t`, read from
@@ -106,8 +107,8 @@ and an argument temporary included. -/
 def bindingTyped (tc : TypeCells Ty) (store : Store) (rootTy : Root → Option Ty) (act : ActId)
     (t : Ty) (x : String) : Bool :=
   match store.root? (.binding act x) with
-  | some (.ref q) => typedAt tc store rootTy t q
-  | some (.range _ es) =>
+  | some (.ref q _) => typedAt tc store rootTy t q
+  | some (.range _ es _) =>
     match tc.elem t with
     | some e => es.all (typedAt tc store rootTy e)
     | none => false
@@ -532,12 +533,12 @@ def selectionReads (tc : TypeCells Ty) (val : Valuation) (s : Store) (act : ActI
     | _, _ => []
 
 /-- The REF-2 tests of access `a`, of strand `strand` with origin `origin`,
-against the places a selection holds and a range's path from its base:
-`invalidates` over `machineRel` and `rangePathEnds`, with a marked
+against the targets, the range base and the selecting key sets, using
+`invalidates` over `machineRel` and `RefSupport.endedBy`, with a marked
 consumption read as the trace reads it, a write [OP-12]. -/
 def keepsTests (strand origin : StrandId) (a : Access) (w : RowSelection Ty) : Bool :=
   match invEvOf (fun _ => none) ⟨strand, .access a, origin, false⟩ with
-  | some inv => !(w.targets.any (invalidates machineRel inv)) && !(w.held.base.any (rangePathEnds inv))
+  | some inv => !(w.targets.any (invalidates machineRel inv)) && !(w.held.support.endedBy inv)
   | none => true
 
 /-- Whether access `a`, made in store `before`, writes neither the binding of

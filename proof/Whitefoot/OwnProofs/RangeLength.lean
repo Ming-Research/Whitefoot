@@ -66,7 +66,8 @@ private theorem last_reference [DecidableEq Ty] {evs : List (Ev Ty)} {e : Ev Ty}
   obtain ⟨xs, rfl⟩ := List.getLast?_eq_some_iff.mp he
   let pre := capturesThrough c v act before a xs
   let targets := (((evStep c pre.input e).1.holders.find? (·.name == r)).map (·.targets)).getD []
-  let cap : RefCapture Ty := ⟨r, targets, captureSelection c v act pre (before pre.accesses) e r⟩
+  let cap : RefCapture Ty := ⟨r, targets, captureSelection c v act pre (before pre.accesses) e r,
+    captureSelectors c act pre (before pre.accesses) e r⟩
   have eq : nodeCaptures c v act before a (xs ++ [e]) = pre.rev.reverse ++ [cap] := by
     simp [nodeCaptures, cap, targets, pre, capturesThrough, List.foldl_append, captureEvent, hr]
   rw [eq] at held
@@ -83,7 +84,7 @@ private theorem last_reference [DecidableEq Ty] {evs : List (Ev Ty)} {e : Ev Ty}
   exact ⟨h, p, _, _, hout, hp, hb, hr', hs⟩
 
 private theorem held_elems {h : Held} {q : Place} {es : List Place}
-    (hs : h.selects (.elems q es) = true) : h = .range q es := by
+    (hs : h.selects (.elems q es) = true) : h = .range q es h.selectors := by
   cases h <;> simp [Held.selects] at hs
   obtain ⟨rfl, rfl⟩ := hs
   rfl
@@ -101,7 +102,7 @@ private theorem range_length {refs : List (String × Option Sel)} {p : RPlace Ty
     {lo hi : Sym} {h : Held} {sel : Sel}
     (he : resolveFormation c v st act refs (p.extend [.range t lo hi]) = some sel)
     (hs : h.selects sel = true) :
-    ∃ q es, h = .range q es ∧ es.length = v hi - v lo := by
+    ∃ q es, h = .range q es h.selectors ∧ es.length = v hi - v lo := by
   rw [formation_extend c v st act refs p (.range t lo hi) (by simp)] at he
   cases hc : resolveFormation c v st act refs p with
   | none => simp [hc] at he
@@ -135,7 +136,7 @@ private theorem page_length {refs : List (String × Option Sel)} {p : RPlace Ty}
     {k : Sym} {h : Held} {sel : Sel}
     (he : resolveFormation c v st act refs (p.extend [.page t k]) = some sel)
     (hs : h.selects sel = true) :
-    ∃ q es n, h = .range q es ∧ resolveFormation c v st act refs p = some (.one q) ∧
+    ∃ q es n, h = .range q es h.selectors ∧ resolveFormation c v st act refs p = some (.one q) ∧
       wordAt st q Layout.len = some n ∧
       es.length = min ((v k + 1) * c.tc.pageSize t) n - v k * c.tc.pageSize t := by
   rw [formation_extend c v st act refs p (.page t k) (by simp)] at he
@@ -183,13 +184,13 @@ theorem rangeLenIsDifference : RangeLenIsDifference := by
       simp [Ev.formedPlace, ht] at hp
       subst base
       obtain ⟨q, es, hh, hlen⟩ := range_length he hs
-      exact ⟨q, es, by rw [hout, hh], hlen⟩
+      exact ⟨q, es, h.selectors, by rw [hout, hh], hlen⟩
   · intro r p t k hlast
     obtain ⟨h, base, now, sel, hout, hp, hbefore, he, hs⟩ := last_reference held hlast (r := r) rfl
     simp [Ev.formedPlace] at hp
     subst base
     obtain ⟨q, es, n, hh, hbase, hlen, hext⟩ := page_length he hs
-    refine ⟨q, es, n, by rw [hout, hh], ?_, hext⟩
+    refine ⟨q, es, n, h.selectors, by rw [hout, hh], ?_, hext⟩
     rw [Realized.stateAt_of (R := R) hb ha]
     simp [pageBaseLen, ctxAt, hbefore, hbase, hlen]
 

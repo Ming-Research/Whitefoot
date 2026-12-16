@@ -387,11 +387,11 @@ def ReadUse.selectionAgrees (σ : StateSetting) (m : ReadMap) (u : ReadUse)
     (target : RootEntry σ.toRelSetting) : Prop :=
   match h with
   | .owned _ => False
-  | .ref p =>
+  | .ref p _ =>
     m.length u.root = none ∧ target.ty = ty ∧
     ∃ w w', s.get? p = some (.owned w) ∧ target.held = .owned w' ∧
       u.sameObservation σ ty f w w' false
-  | .range _ es =>
+  | .range _ es _ =>
     es.Nodup ∧ (σ.element ty).isSome = true ∧ (m.length u.root).isSome = true ∧
     match u.term with
     | .measure (.deref _) "len" =>

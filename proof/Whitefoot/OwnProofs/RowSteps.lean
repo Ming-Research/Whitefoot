@@ -421,6 +421,10 @@ theorem heldFitsWithHoles : HeldFitsWithHoles := by
     cases mode with
     | own => simp
     | ref =>
+      simp only [Bool.and_eq_true]
+      rintro ⟨fits, live⟩
+      refine ⟨?_, live⟩
+      revert fits
       cases v with
       | owned _ => simp [Held.sel?, selFitsExcept]
       | ref q => exact holdsFitExcept_with_holes tc s t q holes

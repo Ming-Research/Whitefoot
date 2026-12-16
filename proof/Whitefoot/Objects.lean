@@ -257,8 +257,8 @@ def release (walk : Owned → List ObjId) (m : Machine P) (s : StrandId) (p : Pl
   | some h, some store =>
     let m := ({ m with store } : Machine P).emit s [.access { kind := .consume, place := p }]
     match h with
-    | .ref _ => .ok (m, [])
-    | .range _ _ => .ok (m, [])
+    | .ref _ _ => .ok (m, [])
+    | .range _ _ _ => .ok (m, [])
     | .owned v =>
       let m := if v.allocations == 0 then m else m.emit s [.free v.allocations]
       endHandles m s (walk v)

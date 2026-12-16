@@ -734,7 +734,8 @@ theorem owned_targets {held : Held} {ts : List Place} {x : String}
     ∀ q ∈ ts, ∃ w, store.get? q = some (.owned w) := by
   unfold heldFits at hf
   split at hf
-  · cases held with
+  · replace hf := (Bool.and_eq_true_iff.mp hf).1
+    cases held with
     | owned => contradiction
     | ref p =>
       cases ht

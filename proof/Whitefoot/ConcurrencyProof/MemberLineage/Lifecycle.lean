@@ -215,7 +215,7 @@ private theorem rootValue {kind : ObjKind} (roots : Roots m.store)
   cases v with
   | owned => rfl
   | ref q => exact False.elim (no q (by simp [Held.places, Held.targets]))
-  | range b es => exact False.elim (no b (by simp [Held.places, Held.base]))
+  | range b es => exact False.elim (no b (by simp [Held.places, Held.support, RefSupport.places, Held.base, Held.selectors]))
 
 theorem Quiet.life {dest : Option Place} (safe : ∀ p, dest = some p → Local o p)
     (run : endOfLife m s obj dest = .ok (n, ps)) :

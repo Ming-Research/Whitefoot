@@ -94,18 +94,16 @@ def outsideAct (act : ActId) (q : Place) : Bool :=
 /-- Whether a root's entry is no binding of activation `act` that holds a
 reference passed to an activation, the target a reference parameter was
 passed on entry or what an argument temporary passes the next one, or holds
-targets, and a range's base, outside `act`. -/
+targets, range base and selector dependencies outside `act`. -/
 def passedOutside (act : ActId) : Root × Held → Bool
   | (.binding a n, h) =>
     a != act || !(isEntryName n || isArgName n) ||
       ((h.targets.getD []).all (outsideAct act) &&
-        (match h.base with
-         | some b => outsideAct act b
-         | none => true))
+        h.support.places.all (outsideAct act))
   | _ => true
 
 /-- Whether each binding of activation `act` that holds a reference passed to
-an activation holds targets, and a range's base, outside `act`: the binding
+an activation holds its targets, base and selector dependencies outside `act`: the binding
 that keeps the target a reference parameter was passed on entry, since a
 caller passes places of its own storage, a constant's or an object's state,
 never a binding of the activation it begins [REF-1]; and an argument
@@ -124,7 +122,7 @@ def distinctPlaces : List Place → Bool
 /-- Whether a root's entry holds no range reference, or one whose elements
 are distinct slots of its base. -/
 def rangeHeldOk : Root × Held → Bool
-  | (_, .range b es) => es.all (fun e => e == b.below [Layout.slots, e.path.getLastD 0]) && distinctPlaces es
+  | (_, .range b es _) => es.all (fun e => e == b.below [Layout.slots, e.path.getLastD 0]) && distinctPlaces es
   | _ => true
 
 /-- A captured selection has the same distinct slots as a stored range. -/
@@ -677,7 +675,7 @@ def NoReferenceInValues : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
     (f : Frame P) (fn j : Nat), R.runs m st f fn j →
     ∀ (store : Store) (evs : List RowEvent) (ctl : Control P), R.result m st f = .ok store evs ctl →
-      ∀ (r : Root) (ts : List Place) (base : Option Place), RowEvent.refBind r ts base ∈ evs →
+      ∀ (r : Root) (ts : List Place) (base : RefSupport), RowEvent.refBind r ts base ∈ evs →
         ∃ x, r = .binding f.act x
 
 /-- Resolve the base and read its length in the same store, just before
@@ -701,9 +699,9 @@ def RangeLenIsDifference : Prop :=
     ∀ (b : Body Ty) (node : Node Ty), R.prog[fn]? = some b → b.nodes[j]? = some node →
     ∀ (store : Store) (evs : List RowEvent) (ctl : Control P), R.result m st f = .ok store evs ctl →
       (∀ r base lo hi, node.evs.getLast? = some (.formRange r base lo hi) →
-        ∃ q es, store.root? (.binding f.act r) = some (.range q es) ∧ es.length = R.val m f hi - R.val m f lo) ∧
+        ∃ q es ks, store.root? (.binding f.act r) = some (.range q es ks) ∧ es.length = R.val m f hi - R.val m f lo) ∧
       (∀ r (base : RPlace Ty) t k, node.evs.getLast? = some (.formRef r (base.extend [.page t k])) →
-        ∃ q es n, store.root? (.binding f.act r) = some (.range q es) ∧
+        ∃ q es n ks, store.root? (.binding f.act r) = some (.range q es ks) ∧
           ((R.stateAt fn j).bind fun input =>
             pageBaseLen (ctxAt R.tc (R.pr fn) b j) (R.val m f) f.act
               (rowStoreBefore R.code m st f) input node.evs base) = some (q, n) ∧

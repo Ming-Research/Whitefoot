@@ -103,8 +103,8 @@ def launched : M :=
     strands := [waiting, xStart, yStart]
     members
     trace := shared.trace ++ #[access [] .consume B,
-      ⟨[], .start X, [], false⟩, ⟨[], .refBind (R X).root [A] none, [], false⟩,
-      ⟨[], .start Y, [], false⟩, ⟨[], .refBind (R Y).root [A] none, [], false⟩] }
+      ⟨[], .start X, [], false⟩, ⟨[], .refBind (R X).root [A] ⟨none, []⟩, [], false⟩,
+      ⟨[], .start Y, [], false⟩, ⟨[], .refBind (R Y).root [A] ⟨none, []⟩, [], false⟩] }
 def queuedA : M := { launched with strands := [waiting, xQueued, yStart] }
 def queuedH : M := { launched with strands := [waiting, xStart, yQueued] }
 def queuedBoth : M := { launched with strands := [waiting, xQueued, yQueued] }

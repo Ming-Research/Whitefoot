@@ -587,6 +587,7 @@ private theorem reference_start {x : String} {trace : History} {rootTy : Root �
     | own => simp [decl] at fit
     | ref =>
       simp only [decl] at fit
+      replace fit := (Bool.and_eq_true_iff.mp fit).1
       intro sel hc
       refine ⟨t, by simp [Body.placeTy, decl, stepsTy, stepTy], ?_⟩
       have read : st.get? (Place.binding act x) = some held := hg

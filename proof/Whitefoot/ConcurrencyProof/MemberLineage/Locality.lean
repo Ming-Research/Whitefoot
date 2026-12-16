@@ -58,7 +58,7 @@ def Roots (s : Store) : Prop :=
   ∀ d ∈ s.roots, Entry d.1 d.2
 
 theorem Entry.owned (r : Root) (v : Owned) : Entry r (.owned v) := by
-  simp [Entry, Held.places, Held.targets, Held.base]
+  simp [Entry, Held.places, Held.targets, Held.support, RefSupport.places, Held.base, Held.selectors]
 
 theorem Entry.value {v : Held} (r : Root) (h : v.targets = none) : Entry r v := by
   cases v with
@@ -234,7 +234,7 @@ private theorem writeEntry {v : Held} {acc : Access} {evs : List RowEvent}
   cases ht : v.targets with
   | none => exact .value _ ht
   | some ts =>
-    have bind := mem (.refBind p.root ts v.base) (by simp [RowEvent.ofWrite, whole, ht])
+    have bind := mem (.refBind p.root ts v.support) (by simp [RowEvent.ofWrite, whole, ht])
     have origin := List.all_eq_true.mp valid _ bind
     cases r : p.root <;> simp [RowEvent.validOrigin, r] at origin
     subst_vars
