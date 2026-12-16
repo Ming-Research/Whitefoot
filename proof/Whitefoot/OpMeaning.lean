@@ -45,7 +45,7 @@ def factSetting (inv : Inventory) (ctx : List Bound) (n : NanRule) (lay : Layout
     | .int _ false => true
     | _ => false
   isEquality := decideEq inv ctx
-  variants t := (inv.declOf t).map fun d => d.variants.map (·.name)
+  variants := inv.variantNames
   field _ _ := none
   payloadField _ _ _ := none
   accessible _ _ := true

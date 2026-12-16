@@ -597,8 +597,10 @@ theorem bool_hasType (own : List (String × Decl)) (b : Bool) :
   have hp : (rowOf (Inventory.of own) (.named (.prelude "Bool") [] [])).parts = .payloadFieldsOwned :=
     (congrArg TypeRow.parts (rowOf_bool own)).trans rfl
   cases b
-  · exact HasType.enum_ (.prelude "Bool") [] [] D 0 v0 .nil hf hp (by simp [hvs]) (by rw [h0]; exact .nil)
-  · exact HasType.enum_ (.prelude "Bool") [] [] D 1 v1 .nil hf hp (by simp [hvs]) (by rw [h1]; exact .nil)
+  · exact HasType.enum_ (.prelude "Bool") [] [] D 0 v1 .nil hf hp
+      (by simp [Decl.variantsByTag, hvs]) (by rw [h1]; exact .nil)
+  · exact HasType.enum_ (.prelude "Bool") [] [] D 1 v0 .nil hf hp
+      (by simp [Decl.variantsByTag, hvs]) (by rw [h0]; exact .nil)
 
 /-- Every value of `Bool` at a program's inventory is `false` or `true`. -/
 theorem bool_of_hasType {own : List (String × Decl)} {t : Ty} {x : Owned}
@@ -617,16 +619,17 @@ theorem bool_of_hasType {own : List (String × Decl)} {t : Ty} {x : Owned}
     obtain ⟨rfl, rfl, rfl⟩ := ht
     rw [hf'] at hf
     cases hf
+    change D.variants.reverse[tag]? = some v at hv
     rw [hvs] at hv
     rcases tag with _ | _ | tag
     · simp at hv
       subst hv
-      simp only [h0, List.map_nil] at hps
+      simp only [h1, List.map_nil] at hps
       cases hps
       exact ⟨false, rfl⟩
     · simp at hv
       subst hv
-      simp only [h1, List.map_nil] at hps
+      simp only [h0, List.map_nil] at hps
       cases hps
       exact ⟨true, rfl⟩
     · simp at hv

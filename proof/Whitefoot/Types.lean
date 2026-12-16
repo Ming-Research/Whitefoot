@@ -166,6 +166,13 @@ every variant of an enum, in variant and field order. -/
 def Decl.allFields (d : Decl) : List Field :=
   d.fields ++ d.variants.flatMap (·.fields)
 
+/-- A tag indexes this order in machine values. PRE-1 declares True first,
+while the truth value of False is zero. Diagnostics still use the written
+order in `variants`. A source enum keeps its order regardless of its name. -/
+def Decl.variantsByTag (d : Decl) : DeclId → List Variant
+  | .prelude "Bool" => d.variants.reverse
+  | _ => d.variants
+
 namespace CArg
 
 /-- An operation over two values, exactly over the integers: the five bare
@@ -282,6 +289,11 @@ def find? (inv : Inventory) (d : DeclId) : Option Decl :=
 /-- The declaration a nominal type names. -/
 def declOf (inv : Inventory) : Ty → Option Decl
   | .named d _ _ => inv.find? d
+  | _ => none
+
+/-- The variant names a relation compares with the tag of a value. -/
+def variantNames (inv : Inventory) : Ty → Option (List String)
+  | .named id _ _ => (inv.find? id).map fun d => (d.variantsByTag id).map (·.name)
   | _ => none
 
 /-- The modifier of the declaration a type names; `none` for a type that names

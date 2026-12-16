@@ -117,8 +117,8 @@ def evalCV (inv : Inventory) (env : ConstEnv) : CValue → Ty → Except CFault 
         (evalFields inv env values (decl.fields.map fun f => f.ty.subst ts cs) fault).map
           fun vs => Owned.agg false 0 (Parts.ofList (vs.map some))
       else .error fault
-    | .payloadFieldsOwned, some decl, .named _ ts cs, some vn =>
-      match variantIndex decl.variants vn, decl.variants.find? (·.name == vn) with
+    | .payloadFieldsOwned, some decl, .named id ts cs, some vn =>
+      match variantIndex (decl.variantsByTag id) vn, decl.variants.find? (·.name == vn) with
       | some tag, some v =>
         if names == v.fields.map (·.name) then
           (evalFields inv env values (v.fields.map fun f => f.ty.subst ts cs) fault).map

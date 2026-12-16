@@ -99,9 +99,15 @@ def LinkedCode.realization (c : LinkedCode P) (src : Realization Ty P)
     | .resume i => c.definitions[i]?.bind fun d => d.after.map fun _ => d.fn.name
   states := src.states
   val := valuation
-  variantOf := src.variantOf
-  okTag := src.okTag
-  errTag := src.errTag
+  variantOf t v :=
+    match t with
+    | .named (.prelude owner) .. => do
+      let tag ← v.tag?
+      let ctor ← constructors.find? fun c => c.owner == owner && c.tag == tag
+      return ctor.variant.name
+    | _ => src.variantOf t v
+  okTag := Prelude.okTag
+  errTag := Prelude.errTag
 
 def resultPlace (a : ActId) := Place.binding a "%prelude"
 

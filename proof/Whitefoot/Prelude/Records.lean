@@ -163,11 +163,16 @@ structure Constructor where
 
 def constructors : List Constructor :=
   nominals.flatMap fun (owner, d) =>
+    let byTag := d.variantsByTag (.prelude owner)
     d.variants.zipIdx.map fun (v, i) =>
-      { owner, decl := d, ordinal := i, variant := v, tag := if owner == "Bool" then (if v.name == "True" then 1 else 0) else i }
+      { owner, decl := d, ordinal := i, variant := v, tag := byTag.findIdx (·.name == v.name) }
 
 def constructor? (n : String) : Option Constructor :=
   constructors.find? (·.variant.name == n)
+
+/-- ERR-3 reads the same two discriminants that construction writes. -/
+def okTag : Nat := ((constructor? "Ok").get (by decide +kernel)).tag
+def errTag : Nat := ((constructor? "Err").get (by decide +kernel)).tag
 
 def bounds := ["Int", "Float", "Eq"]
 

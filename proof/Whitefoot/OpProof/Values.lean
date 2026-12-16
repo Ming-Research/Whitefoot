@@ -182,7 +182,7 @@ theorem rowOf_enum {inv : Inventory} {d : DeclId} {ts : List Ty} {cs : List CArg
 theorem hasType_tag (own : List (String × Decl)) {n : String} {decl : Decl} {tag : Nat} {v : Variant}
     (hd : Prelude.decls.find? (fun x => x.1 == DeclId.prelude n) = some (DeclId.prelude n, decl))
     (hn : namedRow (.prelude n) [] = none) (hk : decl.kind = .enum)
-    (hv : decl.variants[tag]? = some v) (hfl : v.fields = []) :
+    (hv : (decl.variantsByTag (.prelude n))[tag]? = some v) (hfl : v.fields = []) :
     HasType (Inventory.of own) (Ty.prelude n) (tagValue tag) := by
   have hf := Inventory.of_find?_prelude own hd
   refine HasType.enum_ (.prelude n) [] [] decl tag v .nil hf (rowOf_enum hn hf hk) hv ?_

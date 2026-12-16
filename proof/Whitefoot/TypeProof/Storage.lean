@@ -94,9 +94,9 @@ def fieldTypes (inv : Inventory) (t : Ty) : List Ty :=
 
 def payloadTypes (inv : Inventory) (t : Ty) : List (List Ty) :=
   match (rowOf inv t).parts, inv.declOf t, t with
-  | .fieldsOwned, some d, .named _ ts cs
-  | .payloadFieldsOwned, some d, .named _ ts cs =>
-    d.variants.map fun v => v.fields.map fun f => f.ty.subst ts cs
+  | .fieldsOwned, some d, .named id ts cs
+  | .payloadFieldsOwned, some d, .named id ts cs =>
+    (d.variantsByTag id).map fun v => v.fields.map fun f => f.ty.subst ts cs
   | _, _, _ => []
 
 /-- The entry type is independent of whether a subscript names a

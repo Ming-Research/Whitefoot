@@ -39,7 +39,7 @@ inductive HasType (inv : Inventory) : Ty → Owned → Prop where
   | enum_ (d : DeclId) (ts : List Ty) (cs : List CArg) (decl : Decl) (tag : Nat) (v : Variant)
       (ps : Parts) :
       inv.find? d = some decl → (rowOf inv (.named d ts cs)).parts = .payloadFieldsOwned →
-      decl.variants[tag]? = some v →
+      (decl.variantsByTag d)[tag]? = some v →
       PartsTyped inv (v.fields.map fun f => f.ty.subst ts cs) ps →
       HasType inv (.named d ts cs) (.agg false tag ps)
   | array (e : Ty) (n : Nat) (ps : Parts) :

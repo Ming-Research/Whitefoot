@@ -9,7 +9,7 @@ L6 and L13 give as parameters (`Kernel.Params`). Part L5 gives its operations
 stands in for them, so that the machine runs the conformance cases of the older
 model's fragment through the front end and the rows of part L2 (`Runs.lean`).
 It computes every operation of the table by part L5's rows, resolves a callee
-by the aliases and functions of the source, the prelude's `Bool` and the few
+by the aliases and functions of the source, the prelude's variants and the few
 host and prelude functions those cases call, releases nothing, gives no field
 a path step and reads a propagated `Result`'s variant `Ok` as its success
 [ERR-3]. None of this is
@@ -83,12 +83,9 @@ def callee (src : Source) (path : List String) : Callee :=
   | ["std", "process", "exit_status"] => .operation "std::process::exit_status"
   | p => .unresolved s!"the callee {"::".intercalate p} is outside the provisional resolution"
 
-/-- The outcome of a propagated value, part L6's reading (`forwardOutcome`)
-with provisional tags: the prelude's `Result` declares `Ok` first and `Err`
-second (appendix A), tags 0 and 1, until #762 reads the program through part
-L13's record view, where parts L3 and L13 resolve the enum. -/
+/-- Part L6 reads the prelude's `Result` tags on a propagation [ERR-3]. -/
 def outcome (_ : Source) (v : Owned) : Except String (Bool × Owned) :=
-  forwardOutcome 0 1 v
+  forwardOutcome Prelude.okTag Prelude.errTag v
 
 /-- The provisional parameters. -/
 def params : Params where
