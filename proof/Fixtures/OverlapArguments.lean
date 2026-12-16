@@ -197,7 +197,7 @@ def before (h : Held) : Machine Unit :=
 def read (p : Place) : RowEvent := .access { kind := .read, place := p } none
 
 def allowed (s : Machine Unit) (es : List RowEvent) (h : Held) : Bool :=
-  rowSourcesB {} s strand child es (.call () [("actual_slot", h)] none ())
+  rowSourcesB {} s strand child es (.call () [("actual_slot", h)] [] ())
 
 def original := Held.ref (Place.binding ([], 0) "x")
 def unrelated := Held.ref (Place.binding ([], 0) "y")

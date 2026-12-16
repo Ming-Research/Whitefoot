@@ -252,7 +252,7 @@ def scalarTypes : List String :=
 /-- The boundary nodes of a call of function `name` that part L3's
 shared-access cell would judge [TYPE-12], standing in: one type node unless
 every parameter and result type of its declaration is a scalar. -/
-def boundaryOf (src : Source) (name : String) : List BNode :=
+def boundaryNodesOf (src : Source) (name : String) : List BNode :=
   match src.fnDecl? name with
   | some d => if (declTypes d).all scalarTypes.contains then [] else [.type 0]
   | none => [.type 0]
@@ -282,7 +282,7 @@ def memberOf (prm : Params) (src : Source) (f : SourceFn) (pos : SPos) : Option 
         match callOf prm src (.node "expr" [c]) with
         | some (g, as) =>
           some ({ accesses := treeAccesses prm src pi.scope ((s.tokens.length + 1) * 128) s,
-                  mayWait := g.waits, calls := boundaryOf src g.name, leaves := leavesStatement s },
+                  mayWait := g.waits, calls := boundaryNodesOf src g.name, leaves := leavesStatement s },
                 obligationsFree src g.name as)
         | none => none
       | [] => none
@@ -452,7 +452,7 @@ def siteRow (prm : Params) (src : Source) (s : Site) (act : ActId) : Row SourceP
     | .error why => .outside why
     | .ok ms =>
       match s.positions.getLast?.bind (followingWith f.body) with
-      | none => .outside "a function body falls through"
+      | none => .outside whyNormalExit
       | some ((pos, phase), _) => .finish (.overlap ms [] { fn := s.fn, pos, phase })
 
 /-- Redirect only the statement's existing successor. Its call still
@@ -486,7 +486,7 @@ def SiteCode.rowAt (c : SiteCode) (pt : SourcePt) (act : ActId) : Row SourcePt :
     | some caller =>
       sourceRowOf c.base.params c.base.source (memberLookup pt) { pt with caller := none } caller
     | none =>
-      if pt.phase == memberReturnPhase then .finish (.ret none)
+      if pt.phase == memberReturnPhase then .finish (.ret [])
       else siteRow c.base.params c.base.source s act
 
 instance : Code SiteCode SourcePt where

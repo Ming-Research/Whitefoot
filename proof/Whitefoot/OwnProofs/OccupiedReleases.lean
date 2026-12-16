@@ -954,7 +954,7 @@ private theorem take_count (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty)
 
 private structure Matched (c : Ctx Ty) (val : Valuation) (initial : Store) (bf : Nat → Option Store)
     (act : ActId) (as : List Access) (ss : List (SAccess Ty)) : Prop where
-  accesses : accessesMatch c.tc val initial bf act none as ss = true
+  accesses : accessesMatch c.tc val initial bf act [] as ss = true
   covered : ss.all (fun a => a.locs.all (underRow c.tc c.proves c.body.row (a.kind != .read))) = true
 
 variable {initial : Store} {bf : Nat → Option Store} {as bs : List Access} {ss ts : List (SAccess Ty)}

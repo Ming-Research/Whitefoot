@@ -13,7 +13,7 @@ namespace Kernel
 theorem memberLineage : MemberLineage := by
   intro C P Q code c env J V den T m facts y k st start _ _ openEnd current live birth
   have steps : Lineage.Preserves c env m := by
-    apply Lineage.preservesOfRows facts.faithful.stayLocal
+    apply Lineage.preservesOfRows facts.faithful.stayLocal openEnd
     intro u v t turn mode pending run
     exact turn.row facts (Lineage.controls c env openEnd) mode pending run
   exact steps.history openEnd current live birth

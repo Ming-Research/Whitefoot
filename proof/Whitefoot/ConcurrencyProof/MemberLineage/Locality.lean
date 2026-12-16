@@ -192,12 +192,19 @@ theorem Quiet.emit (m : Machine P) (s : StrandId) (ks : List EvKind)
   unfold Machine.emit
   split
   · refine ⟨rfl, rfl, rfl, fun h => ⟨h, rfl⟩,
-      ⟨ks.map (fun k => (⟨s, k, m.originOf s⟩ : Event)), ?_, ?_⟩⟩
+      ⟨ks.map (fun k => (⟨s, k, m.originOf s, false⟩ : Event)), ?_, ?_⟩⟩
     · simp only [Array.toList_append, List.toList_toArray]
     · intro e mem
       obtain ⟨k, hk, rfl⟩ := List.mem_map.mp mem
       exact ok k hk
   · exact .refl _
+
+theorem Quiet.mark (h : Quiet o ids m n) : Quiet o ids m (n.markHost m.trace.size) := by
+  obtain ⟨es, trace, localEvents⟩ := h.trace
+  refine ⟨h.strands, h.origins, h.members, h.store, ⟨_, Machine.markHost_append trace, ?_⟩⟩
+  intro e he
+  obtain ⟨v, hv, rfl⟩ := List.mem_map.mp he
+  exact localEvents v hv
 
 theorem Quiet.claims (m : Machine P) (as : List Access) :
     Quiet o ids m (m.noteClaims as) := by
@@ -363,12 +370,15 @@ theorem rowQuiet {env : Env} {st : Strand P} {f : Frame P} {evs : List RowEvent}
       rw [← frame]
       exact atEvents _ (List.mem_flatMap.mpr ⟨_, he, List.mem_cons_self⟩)
 
-def Owed (o : StrandId) : Pending → Prop
+/-- A delayed tail drop belongs to the running origin and cannot
+remove an activation of any frame still on the strand's stack. -/
+def Owed (o : StrandId) (stack : List ActId) : Pending → Prop
   | .release p _ => Local o p
   | .endOfLife _ dest => ∀ p, dest = some p → Local o p
+  | .drop act => act.1 = o ∧ act ∉ stack
 
-def Queue (o : StrandId) (ps : List Pending) : Prop :=
-  ∀ p ∈ ps, Owed o p
+def Queue (o : StrandId) (stack : List ActId) (ps : List Pending) : Prop :=
+  ∀ p ∈ ps, Owed o stack p
 
 def Result (id : StrandId) (st : Strand P) : Prop :=
   (∀ d, st.resultTo = some d → Local id d) ∧

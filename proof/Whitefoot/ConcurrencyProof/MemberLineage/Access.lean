@@ -3,9 +3,10 @@ import Whitefoot.ConcurrencyProof.MemberLineage.Origins
 
 /-! # The private bindings of an unfinished strand
 
-A return can drop the running activation. A join can also touch the
-first activations of the children it joins, all of which have finished.
-A launch adds only fresh activations.
+A return can drop the running activation, and a pending step can drop
+the activation a self-tail transfer replaced. A join can also touch
+the first activations of the children it joins, all of which have
+finished. A launch adds only fresh activations.
 -/
 
 namespace Kernel.Lineage
@@ -81,23 +82,23 @@ theorem Changes.batch {len : Nat}
   · exact .inr (.inr (.inr ⟨len, h⟩))
   · exact .inl (by simp [acts, h])
 
-theorem Changes.pop {f : Frame P} (origin : f.act.1 = o)
-    (keep : ∀ a, a ≠ f.act → (a ∈ m.store.acts ↔ a ∈ n.store.acts)) :
+theorem Changes.pop {act : ActId} (origin : act.1 = o)
+    (keep : ∀ a, a ≠ act → (a ∈ m.store.acts ↔ a ∈ n.store.acts)) :
     Changes m n o [] := by
   intro a
-  by_cases eq : a = f.act
+  by_cases eq : a = act
   · exact .inr (.inl (eq.symm ▸ origin))
   · exact .inl (keep a eq)
 
-theorem survivesPop {f : Frame P} (ok : FrameAt m s f) (hs : Present m s)
+theorem survivesPop {act : ActId} (ok : Owner m s act.1) (hs : Present m s)
     (hy : Present m y) (diff : y ≠ s)
-    (keep : ∀ a, a ≠ f.act → (a ∈ m.store.acts ↔ a ∈ n.store.acts)) :
+    (keep : ∀ a, a ≠ act → (a ∈ m.store.acts ↔ a ∈ n.store.acts)) :
     Survives m n y := by
   intro a owner live
-  have ne : a ≠ f.act := by
+  have ne : a ≠ act := by
     intro eq
     subst a
-    exact diff (owner.unique ok.act hy hs)
+    exact diff (owner.unique ok hy hs)
   exact (keep a ne).mp live
 
 theorem survivesJoin (present : ∀ x ∈ ids, Present m x) (done : Clear m ids) (live : Active m y)

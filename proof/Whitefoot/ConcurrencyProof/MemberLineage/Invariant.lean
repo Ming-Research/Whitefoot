@@ -31,8 +31,10 @@ structure Sound (m : Machine P) (st : Strand P) : Prop where
   stack : Stack m st.id st.frames
   running : st.completed = false → ∃ f fs, st.frames = f :: fs
   finished : st.completed = true → st.frames = []
-  pending : Queue st.origin st.pending
-  host : ∀ d next, st.mode = .host d next → Local st.origin d
+  pending : Queue st.origin (st.frames.map Frame.act) st.pending
+  host : ∀ k d writes next produced, st.mode = .host k d writes next produced →
+    Local st.origin d ∧ (∀ p ∈ writes, Local st.origin p) ∧
+    (∀ v, produced = some v → v.targets = none)
   atomic : ∀ o h seen next, st.mode = .atomic o h seen next →
     st.member = false ∧ seen.length ≤ h.words.length
   joining : ∀ js cells next, st.mode = .joining js cells next →
@@ -183,7 +185,7 @@ structure Advance (c : C) (env : Env) (last m n : Machine P) (s : StrandId)
   protect : ∀ x, Active m x → ¬ x <+: m.originOf s → Protected m n x
 
 def Preserves (c : C) (env : Env) (last : Machine P) : Prop :=
-  ∀ m n s, Reaches c env (Machine.start c) m → stepBy c env m s = some n →
-    Reaches c env n last → State c env last m → Advance c env last m n s
+  ∀ m n src, Reaches c env (Machine.start c) m → stepAt c env m src = some n →
+    Reaches c env n last → State c env last m → Advance c env last m n src.concerns
 
 end Kernel.Lineage

@@ -19,8 +19,8 @@ inductive CallAgreement (ret : SourcePt) : RowResult SourcePt → RowResult Sour
   | stuck (why : String) : CallAgreement ret (.stuck why) (.stuck why)
   | call (s : Store) (events : List RowEvent) (entry : SourcePt) (args : List (String × Held))
       (next : SourcePt) :
-      CallAgreement ret (.ok s events (.call entry args none next))
-        (.ok s events (.call entry args none ret))
+      CallAgreement ret (.ok s events (.call entry args [] next))
+        (.ok s events (.call entry args [] ret))
 
 def SameOperands (ret : SourcePt) (plain member : Row SourcePt) : Prop :=
   ∀ (r : StrandReach) (s : Store) (acc : List RowEvent),
@@ -55,8 +55,8 @@ private theorem statementCall {prm : Params} {src : Source} {fn : String} {pos :
     sourceRowOf prm src info { fn, pos } caller =
       withArgs prm src caller pi.scope pi.fuel args fun vs =>
         match pi.next.map (fun q => ({ fn, pos := q.1.1, phase := q.1.2 } : SourcePt)) with
-        | some next => .finish (.call (entryOf g) vs none next)
-        | none => .outside "a function body falls through" := by
+        | some next => .finish (.call (entryOf g) vs [] next)
+        | none => .outside whyNormalExit := by
   simp only [sourceRowOf, sourceRowWith, hf, hi, kind, kids, hc, entryOf]
   cases pi.next <;> rfl
 
@@ -65,7 +65,7 @@ Its entry row selects the caller's bindings even though the machine
 executes it under the member's own activation. -/
 def MemberAgrees (c : SiteCode) (s : Site) (caller : ActId) (p : SPos) : Prop :=
   let ret : SourcePt := { fn := s.fn, pos := p, phase := memberReturnPhase }
-  ∀ act, Code.rowAt c ret act = .finish (.ret none) ∧
+  ∀ act, Code.rowAt c ret act = .finish (.ret []) ∧
     SameOperands ret (Code.rowAt c.base { fn := s.fn, pos := p } caller)
       (Code.rowAt c (s.entry caller p) act)
 
@@ -74,7 +74,7 @@ namespace SiteCode
 variable {c : SiteCode} {s : Site} {f : SourceFn} {caller : ActId} {p : SPos}
 
 private theorem dispatch (hs : s ∈ c.sites) (hp : p ∈ s.positions) (act : ActId) :
-    c.rowAt { fn := s.fn, pos := p, phase := memberReturnPhase } act = .finish (.ret none) ∧
+    c.rowAt { fn := s.fn, pos := p, phase := memberReturnPhase } act = .finish (.ret []) ∧
     c.rowAt (s.entry caller p) act =
       sourceRowOf c.base.params c.base.source (memberLookup (s.entry caller p))
         { fn := s.fn, pos := p } caller := by

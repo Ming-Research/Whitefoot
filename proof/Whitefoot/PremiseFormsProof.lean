@@ -362,7 +362,7 @@ theorem receivesValue_env {env env' : Env} {m : Machine P} {o : StrandId} {ctl :
     (h : ctl.readsInputs = false) : ctl.receivesValue env m o = ctl.receivesValue env' m o := by
   cases ctl with
   | input _ _ => simp [Control.readsInputs] at h
-  | hostNow _ _ => simp [Control.readsInputs] at h
+  | host _ _ _ _ _ _ => simp [Control.readsInputs] at h
   | create kind _ _ _ _ => cases kind <;> rfl
   | _ => rfl
 
@@ -438,20 +438,17 @@ theorem rowsStayLocalAt_row {c : C} {e : Env} {m : Machine P} (h : rowsStayLocal
     rw [hs] at hx
     simpa using hx
 
-/-- What `rowsStayLocalAt` says of a strand at a waiting host call that
-takes its step under the form's environment. -/
-theorem rowsStayLocalAt_host {c : C} {e : Env} {m : Machine P} (h : rowsStayLocalAt c e m = true)
-    {st : Strand P} (hst : st ∈ m.strands) {dest : Place} {next : P} (hmode : st.mode = .host dest next)
-    (hp : st.pending = []) (hstep : (stepBy c e m st.id).isSome = true) :
-    (e.inputs.hostOutcome st.origin ((m.counts st.origin).hostCalls - 1)).targets = none := by
+/-- What `rowsStayLocalAt` says of a strand at a waiting host call whose
+outcome the host produces under the form's environment: the values the host
+supplies, and those it writes through the call's arguments, select no place
+(`Inputs.hostValues`). -/
+theorem rowsStayLocalAt_host {c : C} {e : Env} {m m' : Machine P} (h : rowsStayLocalAt c e m = true)
+    {st : Strand P} (hst : st ∈ m.strands) {k : Nat} {dest : Place} {writes : List Place} {next : P}
+    (hmode : st.mode = .host k dest writes next none) (hstep : stepAt c e m (.host st.id) = some m') :
+    e.inputs.hostValues st.origin k writes = true := by
   have hx := List.all_eq_true.mp h st hst
-  simp only [hmode, hp, rowLocalB] at hx
-  cases hs : stepBy c e m st.id with
-  | none =>
-    simp [hs] at hstep
-  | some _ =>
-    rw [hs] at hx
-    simpa using hx
+  simp only [rowsStayLocalAt, hmode, rowLocalB, hstep, Option.isNone_some, Bool.false_or] at hx
+  exact hx
 
 /-- What `rowsStayLocalAt` says of a guard's next word read that its strand
 takes under the form's environment. -/
