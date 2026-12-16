@@ -205,7 +205,7 @@ private theorem selectedEntry {pr : Query Ty → Bool} {row : List RowEntry} {l 
   have hroot : l.root = .refParam x := by cases l <;> exact hx
   rw [hroot] at hrow
   obtain ⟨e, he, hentry⟩ := List.any_eq_true.mp hrow
-  simp only [Bool.and_eq_true, Bool.not_true, Bool.false_or, beq_iff_eq] at hentry
+  simp only [entryCovers, Bool.and_eq_true, Bool.not_true, Bool.false_or, beq_iff_eq] at hentry
   obtain ⟨⟨⟨hp, hw⟩, _⟩, hj⟩ := hentry
   refine ⟨e, he, hw, by rw [hx, hp], ?_⟩
   rw [ov_judge_same hj]
