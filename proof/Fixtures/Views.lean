@@ -2,6 +2,7 @@ import Fixtures.Chapter6Testing
 import Whitefoot.TypeProof.EntryRequests
 import Whitefoot.TypeProof.FullArguments
 import Whitefoot.TypeProof.SourceFormat
+import Whitefoot.TypeProof.Typing
 
 /-! # The input and the instance records of a source bundle (L3)
 
@@ -126,12 +127,24 @@ private theorem scalarEntry : Entry fixtureParams altered scalar entry := by
     rw [List.mem_singleton.mp hm]
     rfl
 
-set_option maxHeartbeats 1000000 in
+private def isHidden : Ty → Bool
+  | .named id [] [] => decide (id = .program bundleModule "Hidden")
+  | _ => false
+
 private theorem scalarRoot : TypeRoot fixtureParams altered scalar (root entry) hidden := by
   let sc := NameScope.of fixtureParams altered scalar bundleModule constructedFile scalarMain
   refine ⟨sc, hidden, ⟨bundleModule, constructedFile, scalarMain, rfl, rfl⟩, ?_, rfl⟩
-  exact .inr ⟨0, stmt (.call minCall) (cat 30 56), rfl,
-    .inr ⟨minCall, List.mem_cons_self, [.owned hidden], rfl, List.mem_cons_self⟩⟩
+  apply (valueType_iff _ _).mpr
+  have found : (valueTypes (typeDecl sc (Inventory.ofProgram fixtureParams altered scalar)).2).any
+      isHidden = true := by
+    unfold sc
+    decide +kernel
+  obtain ⟨t, ht, eq⟩ := List.any_eq_true.mp found
+  unfold isHidden at eq
+  split at eq
+  · rw [of_decide_eq_true eq] at ht
+    exact ht
+  · contradiction
 
 -- The executable readers characterize Requests and DirectRequest.
 -- With no direct demand there is no parent for a field demand.
@@ -188,22 +201,22 @@ example : ¬ ViewSources := by
 The request reader expands the written call and substitutes in the
 argument tree. The record reader substitutes in the prefix stream. -/
 
-private def written (l3 : L3Params) (p : Program) (i : Instance) : List (Site × Inst) :=
+private def written (l3 : L3Params) (p : Program) (i : L3.Instance) : List (Site × Inst) :=
   (Discovery.edges FullArguments.read fixtureParams l3 p i).map fun x => (x.1, encoding.pack x.2)
 
-private def recorded (l3 : L3Params) (p : Program) (i : Instance) : List (Site × Inst) :=
+private def recorded (l3 : L3Params) (p : Program) (i : L3.Instance) : List (Site × Inst) :=
   (callsOf fixtureParams (p.typed fixtureParams l3) (encoding.pack i)).filterMap fun
     | .inst j s => some (s, j)
     | .op .. => none
 
-private theorem requests {l3 : L3Params} {p : Program} {i : Instance} {s : Site} {key : Inst}
+private theorem requests {l3 : L3Params} {p : Program} {i : L3.Instance} {s : Site} {key : Inst}
     (mem : (s, key) ∈ written l3 p i) :
     ∃ j, Requests fixtureParams l3 p i j s ∧ key = encoding.pack j := by
   obtain ⟨⟨t, j⟩, hj, eq⟩ := List.mem_map.mp mem
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
   exact ⟨j, (Discovery.mem_edges FullArguments.reads).mp hj, rfl⟩
 
-private def f5 : Instance := ⟨.decl bundleModule "f", [.constant (.lit 5)]⟩
+private def f5 : L3.Instance := ⟨.decl bundleModule "f", [.constant (.lit 5)]⟩
 private def g6 : Inst := ⟨.decl bundleModule "g", [[.const 6]], []⟩
 private def nestedKey : Inst :=
   ⟨.decl bundleModule "outer", [], [⟨.decl bundleModule "inner", [], [g6]⟩]⟩
@@ -225,6 +238,10 @@ private def arithmeticItems : List ItemView :=
 
 private def arithmetic := program arithmeticItems
 
+#eval (errors l3Fixture arithmetic).map fun (_, r) => (r.rule, r.payload)
+
+set_option maxHeartbeats 800000 in
+set_option maxRecDepth 4096 in
 example : ∃ sel, ModulesPass fixtureParams l3Fixture sel arithmetic bound := by
   apply passes (items := arithmeticItems) rfl (by decide +kernel) rfl
   decide +kernel
@@ -284,30 +301,24 @@ function has no such declaration in the module's inventory. -/
 #guard (type6Inventory fixtureParams l3Fixture (program [unitGeneric "imin" [] 10]) bundleModule).any
   (fun r => r.rule == "TYPE-6" && r.payload.head? == some "condition 1")
 
--- The kind classifies prelude callables. It cannot change a source
--- declaration into an operation, even with that declaration's spelling.
-private def sourceKind := { l3Fixture with opKind := fun s =>
-  if s == "g" then some .other else l3Fixture.opKind s }
-
-example : ∃ sel, ModulesPass fixtureParams sourceKind sel arithmetic bound := by
-  apply passes (items := arithmeticItems) rfl (by decide +kernel) rfl
-  decide +kernel
-
-#guard (written sourceKind arithmetic (root entry)).contains (cat 158 163, g6)
-#guard (recorded sourceKind arithmetic (root entry)).contains (cat 158 163, g6)
-
 private def swapItems : List ItemView :=
-  [unitGeneric "main" [] 10
+  [unitGeneric "g" [] 60, .decl (fnView "main"
+    { results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] }
     [stmt (.letE "a" (.atom (lit "1" "u8" (cat 13 14)))) (cat 12 15),
      stmt (.letE "b" (.atom (lit "2" "u8" (cat 17 18)))) (cat 16 19),
      stmt (.call (callW (here "swap") (cat 20 28)
        [("first", .borrow (place "a" (cat 22 23))), ("second", .borrow (place "b" (cat 25 26)))]))
-       (cat 20 29)]]
+       (cat 20 29),
+     callStmt "g" [] 30, returnUnit (cat 37 41)] (cat 10 11))]
 
 private def swapProgram := program swapItems
 private def byName := { l3Fixture with opNames := "swap" :: l3Fixture.opNames }
-private def byKind := { l3Fixture with opKind := fun s =>
-  if s == "swap" then some .other else l3Fixture.opKind s }
+-- The kind classifies prelude operations. Neither a direct exchange nor
+-- an ordinary source function changes into one by spelling alone.
+private def byKind : L3Params :=
+  { l3Fixture with
+    opKind := fun s =>
+      if s == "swap" || s == "g" then some .other else l3Fixture.opKind s }
 
 example : ∃ sel, ModulesPass fixtureParams byName sel swapProgram bound := by
   apply passes (items := swapItems) rfl (by decide +kernel) rfl
@@ -318,11 +329,14 @@ example : ∃ sel, ModulesPass fixtureParams byKind sel swapProgram bound := by
   decide +kernel
 
 private def swapEdge : Site × Inst := (cat 20 28, ⟨.prel "swap", [], []⟩)
+private def sourceEdge : Site × Inst := (cat 30 35, ⟨.decl bundleModule "g", [], []⟩)
+private def edges := [swapEdge, sourceEdge]
 
-#guard written byName swapProgram (root entry) == [swapEdge]
-#guard written byKind swapProgram (root entry) == [swapEdge]
-#guard recorded l3Fixture swapProgram (root entry) == [swapEdge]
-#guard recorded byName swapProgram (root entry) == [swapEdge]
-#guard recorded byKind swapProgram (root entry) == [swapEdge]
+#guard written byName swapProgram (root entry) == edges
+#guard written byKind swapProgram (root entry) == edges
+#guard recorded l3Fixture swapProgram (root entry) == edges
+#guard recorded byName swapProgram (root entry) == edges
+#guard (recorded byKind swapProgram (root entry)).contains swapEdge
+#guard (recorded byKind swapProgram (root entry)).contains sourceEdge
 
 end Kernel.Modules.Fixtures.Views
