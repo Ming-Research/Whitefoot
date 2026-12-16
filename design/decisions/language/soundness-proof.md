@@ -160,8 +160,9 @@ Part L4's proofs are split into blocks under `proof/Whitefoot/OwnProofs/`, and a
 - rejected: an agent proposed four items, the static blocks together, the frame invariant's three together, and its consequences with the release once; the owner rejected it, because only three items could be in progress at once and the frame invariant's item, the longest, would set the time.
 - rejected: an agent proposed proving all 21 statements of part L4 in one item; the owner rejected it, because one long item uses none of the parallel work the three accounts allow.
 
-### decision l4-block-d-is-proved-in-twenty-four-parts
-Part L4's block D has twenty-four parts, each reading merged lemmas directly and parallel results only as premises.
+### decision l4-block-d-is-proved-in-twenty-seven-parts
+Part L4's block D has twenty-seven parts, each reading merged lemmas directly and parallel results only as premises.
+- replaced: part 5c4d as one change was on main; the architect changed it for the owner, because users of the corrected conditions would wait for all three proofs, while splitting them lets the binding, walk and access proofs proceed together at the cost of maintaining their interfaces.
 - replaced: part 5c4c, the correspondence of execution prefixes, as one item was on main; the architect changed it for the owner, because the preparation and window corrections would reach other proofs only after the whole proof, and work on the old definitions might need redoing.
 - rejected: an agent proposed one item for the corrections and access positions and one for the remaining proofs; the architect rejected it for the owner, because the binding, reference and window proofs could not proceed in parallel and a delay in one would hold up the others.
 - replaced: part 5c4, preserving shared targets through a node, as one item was on main; the architect changed it for the owner, because the segment and intermediate shape corrections would reach the other proofs only after the entire row proof.
@@ -428,6 +429,10 @@ Part L4's `RowAccess.Keeps` says an access writes neither the holder's binding n
 ### decision l4-target-identities-are-a-second-invariant
 Part L4's map of what each frame's target identities stand for, taken anew at loop heads, is a second invariant beside the frame invariant, kept in its induction by obligations of its own.
 - rejected: an agent proposed adding the fact and its map to the frame invariant's meaning; the owner rejected it, because the conclusions of the merged start, goto and creation blocks and of the scope exit, call and waiting frame blocks in progress would change, the calls' 6,000 lines included.
+
+### decision l4-shared-targets-use-declared-storage-types
+L4 keeps the machine's values and checks the same witness from declared roots at the selected place or range base and the storage bases along both the known path and the mapped suffix.
+- rejected: an agent proposed tagging storage in the machine's values; the architect rejected it for the owner, because construction, reads, writes, equality, release and their proofs would all change, and a new payload selection would still need its variant checked.
 
 ### decision lean-model-leaves-references-to-descriptor-words-out
 Part L4's model gives a storage's descriptor words no typed position, and its premise `measuresKept` takes no reference bound or passed at a measure.
