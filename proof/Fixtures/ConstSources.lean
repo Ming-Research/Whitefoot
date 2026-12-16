@@ -2,6 +2,7 @@ import Fixtures.Chapter6
 import Fixtures.VerdictInputs
 import Whitefoot.OpTable
 import Whitefoot.TypeProof.Sources
+import Whitefoot.TypeProof.FullArguments
 
 /-!
 # Programs at the edge of where const arguments come from
@@ -664,6 +665,44 @@ private def allTypes (p : Program) : Bool :=
 
 #guard allTypes (program (convert false))
 #guard !allTypes (program (convert true))
+
+private def insertedFunction : Program :=
+  program { (makePair false) with bare := [[.fnArg (here "pick") 0], tyP "u8", symbolic] }
+    [] [unitFnAt "pick" 16]
+
+#guard source insertedFunction
+#guard supplier insertedFunction
+#guard positions insertedFunction == [(2, none, some (.param 0))]
+#guard !ordered insertedFunction
+#guard !VerdictInputs.clean fixtureParams l3Fixture insertedFunction
+
+private def absentOwner := program { callee := here "BoxSlots", bare := [symbolic], site := cat 50 62 }
+
+#guard source absentOwner
+#guard supplier absentOwner
+#guard ((Kernel.Inventory.ofProgram fixtureParams l3Fixture absentOwner).find? (.prelude "BoxSlots")).isNone
+#guard positions absentOwner == [(0, none, some (.param 0))]
+#guard !VerdictInputs.clean fixtureParams l3Fixture absentOwner
+
+private def readKinds (p : Program) (pr : Params := fixtureParams) :=
+  p.unitModules.flatMap fun m => (Kernel.moduleDecls p m).flatMap fun (f, d) =>
+    let sc := Kernel.NameScope.of pr l3Fixture p m f d
+    d.writtenCalls.map fun (i, c) =>
+      (Kernel.L3.FullArguments.read sc (some i) c.site (c.bare ++ c.targs)).map
+        (List.map Kernel.L3.Argument.kind)
+
+#guard readKinds (program (makePair true)) == [some [.const, .ty]]
+#guard readKinds insertedFunction == [some [.fn, .ty, .const]]
+#guard readKinds (groupedPair true) == [some [.ty, .const]]
+#guard readKinds (groupedPair false) == [some [.ty, .const]]
+#guard readKinds (program (convert true)) == [some [.ty, .ty, .const]]
+#guard readKinds (formalCall [symbolic]) == [some [.const]]
+#guard readKinds (memberCall [symbolic]) == [some [.const]]
+#guard readKinds (exchangeCall [symbolic]) == [some [.const]]
+#guard readKinds withoutSig callableOnly == [some [.const]]
+#guard readKinds absentOwner == [some [.const]]
+#guard argumentsPass fixtureParams l3Fixture (program (makePair true))
+#guard argumentsPass fixtureParams l3Fixture (exchangeCall [symbolic])
 
 end CallHeads
 end Kernel.Modules.Fixtures.ConstSources
