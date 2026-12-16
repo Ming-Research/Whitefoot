@@ -2627,7 +2627,7 @@ in the store of the comparison, including at a cut of the paths.
 `RealizesProgram` now requires `apartGround` at a running node.
 `ProvesHolds` still checks the paths asked about. For two different
 reference parameters, `entryCovers` identifies a pair of covering
-entries in the body's row, at least one a write. `comparedApart`
+entries in the body's row, at least one a write. `coveringPathsApart`
 requires both paths to select and checks `Query.holds` on that pair
 at node entry. This needs neither an extra answer in the fixture nor
 a new conjunct of `frameAgrees`.

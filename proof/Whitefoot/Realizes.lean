@@ -1104,7 +1104,7 @@ def underRow (tc : TypeCells Ty) (pr : Query Ty → Bool) (row : List RowEntry) 
 
 /-- The paths behind an answer must themselves select, including a
 range's base when its element list is empty. -/
-def comparedApart (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId)
+def coveringPathsApart (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId)
     (p q : RPlace Ty) : Bool :=
   (concretize tc val st act p).isSome && (concretize tc val st act q).isSome &&
     (Query.apart p q).holds tc val st act
@@ -1117,13 +1117,13 @@ actual comparison when the two views of a function are connected. -/
 def apartGround (tc : TypeCells Ty) (pr : Query Ty → Bool) (row : List RowEntry)
     (val : Valuation) (st : Store) (act : ActId) (p q : RPlace Ty) : Bool :=
   let besideConst := fun x r c => row.any fun e =>
-    entryCovers tc pr x true r e && comparedApart tc val st act e.path.place ⟨.constant c, []⟩
+    entryCovers tc pr x true r e && coveringPathsApart tc val st act e.path.place ⟨.constant c, []⟩
   !p.hasDeref && !q.hasDeref &&
     match p.root, q.root with
     | .refParam x, .refParam y =>
       x != y && row.any fun e => entryCovers tc pr x false p e &&
         row.any fun f => entryCovers tc pr y false q f &&
-          (e.cat == .writes || f.cat == .writes) && comparedApart tc val st act e.path.place f.path.place
+          (e.cat == .writes || f.cat == .writes) && coveringPathsApart tc val st act e.path.place f.path.place
     | .refParam x, .constant c => besideConst x p c
     | .constant c, .refParam y => besideConst y q c
     | _, _ => false
