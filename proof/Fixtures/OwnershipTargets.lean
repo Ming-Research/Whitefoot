@@ -818,4 +818,77 @@ private def beforeRead (L : Lowered) : Option (Bool × Bool × Bool) := do
   ([2, 1].map fun cap => beforeRead (middleRing cap))
   [some (true, true, true), some (false, true, false)]
 
+/-! ## A segment selected after a join
+
+At node 7, z can be a direct path or a cover through cur. The run takes
+the direct arm. The cover's anchor includes both runs, but its identity
+denotes only the first one. Use the fixed boundaries of SegmentCall and
+supply the segment step, which the fixture lowering does not implement. -/
+
+private def joinedSegment (i : Nat) : Lowered :=
+  let run := boxed (segmentRunOf 2 [0, 1, 2] [u 0, u 0])
+  let form : Row Pt → Row Pt := fun
+    | .read r _ =>
+      match r.root with
+      | .binding act _ => .read r fun
+        | .ref q => .write (Place.binding act "y") (.range q [q.below [Layout.slots, 0]]) (.finish (.goto (0, 8)))
+        | _ => .outside "z holds no place"
+      | _ => .outside "expected a binding"
+    | _ => .outside "the formation did not read z"
+  { prog := [{
+      locals := [("runs", "Runs", .own), ("more", "bool", .own), ("cur", "Segments<u64>", .ref),
+        ("z", "Segments<u64>", .ref), ("y", "Range<u64>", .ref)],
+      nodes := [
+        nd [.init "runs" (.leaf (lit (strct [run, run])))] [1],
+        nd [.init "more" (.leaf (lit (bool true)))] [2],
+        nd [.formRef "cur" (at_ "runs" [.field 0, .field 0])] [3],
+        nd [.branch (B "more")] [4, 11],
+        nd [.branch (B "more")] [5, 6],
+        nd [.formRef "z" (at_ "runs" [.field i, .field 0])] [7],
+        nd [.formRef "z" (via "cur")] [7],
+        nd [.formRef "y" (via "z" [.segment "Segments<u64>" 0])] [8],
+        nd [.scopeExit [["z", "y"]]] [9],
+        nd [.formRef "cur" (at_ "runs" [.field 1, .field 0])] [10],
+        nd [.assign (B "more") (.leaf (lit (bool false))), .scopeExit []] [] (some 3),
+        nd [.scopeExit [["runs", "more", "cur"]]] [12],
+        nd [retStatus 0] []] }],
+    patch := [((0, 7), form)] }
+
+private def segmentChoices (i : Nat) : Option (Bool × Bool × Bool × Bool) := do
+  let L := joinedSegment i
+  let tc := OwnTesting.SegmentCall.table false
+  let (m, _) ← arrival L (0, 8)
+  let (_, f) ← rootFrame m
+  let a ← stateIn tc L (0, 8)
+  let h ← a.holders.find? (·.name == "y")
+  guard h.invalid.isNone
+  let held ← m.store.root? (.binding f.act "y")
+  let ts ← held.targets
+  let q := (Place.binding f.act "runs").below [i, 0]
+  guard (ts == [q.below [Layout.slots, 0]] && held.base == some q)
+  let path ← h.targets.find? (fun l => !isCover l)
+  let cover ← h.targets.find? isCover
+  let g : TargetMap := fun t =>
+    if t == (3, "cur") then some (.one ((Place.binding f.act "runs").below [0, 0])) else none
+  return (locSelects tc Sym.own m.store f.act path ts held.base, path.boundedAt tc Sym.own m.store f.act,
+    locHolds tc Sym.own m.store f.act cover ts held.base, cover.readsBelow tc Sym.own m.store g held)
+
+#eval expectEq "joined segment, acceptance and program premises"
+  ([0, 1].map fun i =>
+    let L := joinedSegment i
+    let tc := OwnTesting.SegmentCall.table false
+    (judgedPremisesHold L tc, (dischargedPremises L tc).filterMap fun (p, ok) => if ok then none else some p))
+  [(true, []), (true, [])]
+#eval expectEq "joined segment, runs and frames"
+  ([0, 1].map fun i =>
+    let L := joinedSegment i
+    let r := checkRun L (cells := OwnTesting.SegmentCall.table false)
+    (OwnTesting.traceChecks L r, r.findings.take 2))
+  [(true, []), (true, [])]
+#eval expectEq "joined segment, path selects and bounded, cover holds and reads below"
+  ([0, 1].map segmentChoices) [some (true, false, true, true), some (true, false, true, false)]
+#eval expectEq "joined segment, rows losing the last witness"
+  ([0, 1].map fun i => findingsOfKind (targetFindings (joinedSegment i) (OwnTesting.SegmentCall.table false))
+    "RowKeepsSharing") [[], ["function 0 node 7"]]
+
 end OwnTargets
