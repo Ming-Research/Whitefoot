@@ -23,13 +23,15 @@ private def refused (s : Site) (place : ValuePlace) (where_ : String := "targ") 
 
 -- TYPE-9 applies to a payload even when the constructed variant is empty,
 -- and to an element even when the window is empty. Neither value is bound.
-private def noneArray : Program :=
-  let c := { callW (here "None") (cat 802 830) with bare := [arrayW] }
+private def noneOf (t : TyW) (binds : List (String × String)) : Program :=
+  let c := { callW (here "None") (cat 802 830) with bare := [t] }
   let m := stmt (.matchS (.call c)
     [{ head := .variant "None" [] false, inner := 0, site := cat 832 840 },
-     { head := .variant "Some" [] false, inner := 1, site := cat 841 850 }]) (cat 800 851)
+     { head := .variant "Some" binds false, inner := 1, site := cat 841 850 }]) (cat 800 851)
   constructed [.decl { mainView [m, exitWith "0" (cat 900 930)] (cat 780 790) with
     argumentSites := [((1, 1), { argument := cat 807 816 })] }]
+
+private def noneArray := noneOf arrayW []
 
 private def slots (t : TyW) (bound : Bool := false) : Program :=
   let c := callW (here "slots_new") (cat 800 838) [] [t, cTerm (.num 4)]
@@ -52,6 +54,16 @@ private def elementError := refused (cat 812 827) .element
 #guard moduleErrors noneArray == [(.semantic, payloadError)]
 #guard instanceErrors noneArray == [payloadError]
 #guard runProbe noneArray == .reject payloadError
+
+-- A match arm binds the payload at the argument of the scrutinee
+-- even when the call constructed the other variant [TYPE-9].
+private def someBinder := noneOf arrayW [("value", "v")]
+private def someError := refused (cat 807 816) .binding
+#guard retained someBinder arrayU8
+#guard moduleErrors someBinder == [(.semantic, someError)]
+#guard instanceErrors someBinder == [someError]
+#guard runProbe someBinder == .reject someError
+#guard runProbe (noneOf boxedW [("value", "v")]) == .accept
 
 #guard retained (slots arrayW) (Ty.prelude "Slots" [arrayU8] [.lit 4])
 #guard moduleErrors (slots arrayW) == [(.semantic, elementError)]
@@ -134,21 +146,42 @@ private def deliveredMove := refused (cat 130 137) .binding "place"
 
 -- The first argument contains Array in a cell. Only the second argument
 -- supplies the refused Err payload, even while constructing Ok.
-private def resultPayload : Program :=
+private def matchResult (bind : Bool) : Program :=
   let c := { callW (here "Ok") (cat 102 150) [("value", mv "b" (cat 147 148))] with
              bare := [boxedW, arrayW] }
   let m := stmt (.matchS (.call c)
     [{ head := .variant "Ok" [] true, inner := 0, site := cat 151 154 },
-     { head := .variant "Err" [] true, inner := 1, site := cat 155 159 }]) (cat 101 160)
+     { head := .variant "Err" (if bind then [("error", "e")] else []) (!bind),
+       inner := 1, site := cat 155 159 }]) (cat 101 160)
   let sig : Sig := { params := [{ name := "b", ty := boxedW }], results := [unitResult], row := [.lit "pure"] }
   let f := fnView "f" sig [m, returnUnit (cat 161 173)] (cat 80 100)
   constructed [.decl { f with
     argumentSites := [((2, 1), { argument := cat 105 119 }), ((2, 4), { argument := cat 121 130 })] },
     mainWith []]
 
+private def resultPayload := matchResult false
 private def errField := refused (cat 121 130) .payloadField
 #guard moduleErrors resultPayload == [(.semantic, errField)]
 #guard checkF resultPayload == [errField]
+#guard moduleErrors (matchResult true) == [(.semantic, refused (cat 121 130) .binding)]
+#guard checkF (matchResult true) == [refused (cat 121 130) .binding]
+
+-- The entire Result is supplied as T. Projecting the success field
+-- must retain T's argument, including for a bare parameter template.
+private def propagateResult (t : TyW) : Program :=
+  let result := fun x => tyN "Result" [x, tyP "u8"]
+  let sig : Sig :=
+    { generics := [{ name := "T" }], results := [{ name := "r", ty := tyN "T" }] }
+  let make := fnView "make" sig [] (cat 10 38)
+  let call := callW (here "make") (cat 108 150) [] [result t]
+  let body := [stmt (.letProp "x" (.call call)) (cat 90 151)]
+  let f := fnView "f" { results := [{ name := "r", ty := result (tyP "unit") }] } body (cat 40 86)
+  constructed [.decl make, .decl { f with
+    argumentSites := [((1, 1), { argument := cat 115 147 })] }, mainWith []]
+
+#guard moduleErrors (propagateResult arrayW) == [(.semantic, refused (cat 115 147) .binding)]
+#guard checkF (propagateResult arrayW) == [refused (cat 115 147) .binding]
+#guard moduleErrors (propagateResult boxedW) == [] && checkF (propagateResult boxedW) == []
 
 -- The same ambiguity through a function returning Slots<B, 4>.
 private def secondElement : Program :=
@@ -287,6 +320,74 @@ private def pairInspection (cell : Bool) (expected : List Rejection) : Bool :=
 #guard pairInspection false [{ headerSwap with payload := headerSwap.payload ++
   [bundleModule.text, "Pair", mainInst.fn.text, reprStr pairRequest] }]
 #guard pairInspection true []
+
+-- FN-3. Each introduction of I contributes the member signature's
+-- exchanges, with its own type and const binders. W and z precede both.
+private def memberParams : List Generic :=
+  [{ name := "T" }, { name := "n", kind := "const", ty := tyP "u64" }]
+
+private def memberSig : FnSigW :=
+  let held (t : TyW) := tyN "Holder" [t, .fnArg (here "swap") 1 :: t]
+  let slot := tyN "Slots" [tyP "u8", cTerm (.name "n")]
+  { params := [{ name := "h", kind := "&", ty := held (tyN "T") },
+               { name := "other", kind := "&", ty := held slot }]
+    results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] }
+
+private def memberGroups : List Generic :=
+  let introGroup (a n : String) : Generic :=
+    { name := "I", kind := "interface", group := some (here "I"), binders := [a, n] }
+  [{ name := "W" }, { name := "z", kind := "const", ty := tyP "u64" },
+   introGroup "U" "m", introGroup "V" "k"]
+
+private def memberHost : DeclView :=
+  { kind := .struct, name := "Hosted", generic := true, site := cat 260 295
+    header := { generics := memberGroups } }
+
+private def memberProgram : Program :=
+  let iface := ifaceView "I" [{ name := "inspect", site := cat 98 200, sig := memberSig }]
+    (cat 80 95) memberParams
+  constructed [holderFor (tyN "A") [{ name := "A" }],
+    .decl { iface with rawArgSites := [(0, cat 117 145), (1, cat 155 192)] },
+    unitGeneric "supply" memberParams 210 [] memberSig.params, .decl memberHost,
+    unitGeneric "f" memberGroups 400, mainWith []]
+
+private def memberScope :=
+  NameScope.of fixtureParams l3Fixture memberProgram bundleModule constructedFile memberHost
+
+private def arrArg := Argument.nominal (.prelude "Array") [.int 8 false]
+private def boxArg := Argument.nominal (.prelude "Box") [arrArg]
+
+private def memberArgs (w u v : Argument) : List Argument :=
+  let supplied (t : Argument) (n : Nat) :=
+    Argument.function (.decl bundleModule "supply") [t, .constant (.lit n)]
+  [w, .constant (.lit 2), u, .constant (.lit 4), supplied u 4,
+   v, .constant (.lit 6), supplied v 6]
+
+private def memberFunction (xs : List Argument) :=
+  let refs (ys : List Argument) :=
+    (typeParts ys).map (Ty.toTyRef 0) ++ (constants ys).map (CArg.toTyRef 0)
+  let fns : List FnRef := xs.filterMap fun
+    | .function r ys => some { fn := r, tys := refs ys }
+    | _ => none
+  checkAt (memberProgram.typed fixtureParams l3Fixture) ⟨.decl bundleModule "f", refs xs, fns⟩
+
+private def memberNominal (xs : List Argument) :=
+  nominalFaults (Inventory.ofProgram fixtureParams l3Fixture memberProgram) ⟨memberScope, xs, pairRequest⟩
+
+#guard moduleErrors memberProgram == []
+#guard memberFunction (memberArgs boxArg arrArg boxArg) == [headerSwap]
+#guard memberFunction (memberArgs boxArg boxArg arrArg) == [headerSwap]
+#guard memberFunction (memberArgs arrArg boxArg boxArg) == []
+#guard memberNominal (memberArgs boxArg arrArg boxArg) == [headerSwap]
+#guard memberNominal (memberArgs boxArg boxArg arrArg) == [headerSwap]
+#guard memberNominal (memberArgs arrArg boxArg boxArg) == []
+#guard
+  let xs := memberArgs arrArg (.int 8 false) boxArg
+  let qs := nominalPlacementQuestions memberScope (typeParts xs) (constants xs)
+  let ts := qs.filterMap fun (q, s) =>
+    match q.placed with | .value t => some (t, s) | _ => none
+  ts == [(Ty.u8, cat 117 145), (Ty.prelude "Slots" [Ty.u8] [.lit 4], cat 155 192),
+         (boxed, cat 117 145), (Ty.prelude "Slots" [Ty.u8] [.lit 6], cat 155 192)]
 
 /-! MOD-8 still requires a definition. Inspect the reached instance
 independently, including the caller and call site on the reported error. -/
