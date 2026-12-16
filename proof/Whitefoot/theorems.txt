@@ -249,7 +249,7 @@ RootWalksDecide L3 open
 EntryConstChecks L3 open
 EntryFunctionChecks L3 open
 FullArgumentsRead L3 open
-EntryRequestsEnumerated L3 open
+EntryRequestsEnumerated L3 proved entryRequestsEnumerated
 EntryRowsRecovered L3 open
 ErasedRequestsCovered L3 open
 EntryVisitsScheduled L3 open

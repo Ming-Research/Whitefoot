@@ -82,6 +82,28 @@ private theorem graphUnitEq {p q : Program} {r : DirId} (hm : p.main = .graph r)
 
 variable (p : Program) (es : List EntryDecl)
 
+/-- Clearing the root entries cannot introduce a graph error. In a
+bundle there is no entry list to clear. -/
+theorem clearedUnit {u : Modules.BoundUnit} (ok : boundUnit p = .ok u) :
+    boundUnit (withEntries p []) = boundUnit p := by
+  cases hm : p.main with
+  | bundle rs => rw [bundle p [] hm]
+  | graph r =>
+    have hp : L3.GraphForms p := by
+      simp only [L3.GraphForms, hm]
+      simp only [boundUnit, hm] at ok
+      obtain ⟨w, hw, _⟩ := bindOk ok
+      exact ⟨w, hw⟩
+    apply graphUnitEq hm (sameData p [])
+    intro d
+    by_cases hd : d = r
+    · subst d
+      rw [rootClear p hm hp]
+      unfold entryFailure
+      rw [clearedRoot p hm]
+      rfl
+    · simp only [entryFailure, otherGraph p [] hm hd]
+
 private theorem unitEq {r : DirId} (hm : p.main = .graph r)
     (hp : L3.GraphForms p) (hq : L3.GraphForms (withEntries p es)) :
     boundUnit (withEntries p es) = boundUnit p := by
