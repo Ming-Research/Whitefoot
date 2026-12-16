@@ -590,20 +590,12 @@ def chapter6InstanceCheck (pr : Modules.Params) (l3 : L3Params) (p : Program) (i
     let sc := NameScope.of pr l3 p n f d
     let nt := (typeBinders d.header.generics).length
     let inv := Inventory.ofProgram pr l3 p
-    let args := instanceArgs inv nt i.tys
-    let consts := match args with
-      | some (_, ρ) => L3.constQuestions sc ρ
-      | none => []
-    -- TYPE-9 at the instance: each place the function's signature and typed
-    -- body give a value of a type written with its parameters, read at the
-    -- instance's arguments.
-    let t9 : List Rejection :=
-      match args with
-      | some (σ, ρ) =>
-        if i.tys.isEmpty then []
-        else ((judgeType9 inv (instQuestions (fnPlaces (typeDecl sc inv).2) σ ρ .targ)).toRejection d.site).toList
-      | none => []
-    consts ++ t9
+    match instanceArgs inv nt i.tys with
+    | none => []
+    | some (σ, ρ) =>
+      -- An empty substitution still leaves the function's own places.
+      L3.constQuestions sc ρ ++
+        ((judgeType9 inv (instQuestions (fnPlaces (typeDecl sc inv).2) σ ρ .targ)).toRejection d.site).toList
 
 /-! ## The view fields typing fills -/
 
