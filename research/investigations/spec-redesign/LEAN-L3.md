@@ -347,6 +347,7 @@ supply, so its row names piece 11 as a whole.
 | 14.3 #1264 | `PartsWalk.lean` | `heapWalkDecides_of` and `rootWalksDecide_of` prove `HeapWalkDecides` and `RootWalksDecide` respectively | Both take 3 (`HeapProjection`), 11.4 (`ModuleVerdictSources`) and 13f (`PartTypesFinite`). The first also takes 11.7 (`SuccessfulRootsHold`), the second 11.5 (`ScopeTypeSources`). |
 | 14.4, first part #1265 | `InstanceChecks.lean` | [Instance checks](#checking-the-instances-of-one-entry-1265) in nine parts. The first corrects const checks, states the eight remaining obligations and proves their implication to `EntryChecksExact`. | 14.4 parts 2 to 9, with the view from piece 11 |
 | 14.4, part 5 #1345 | `EntryRequests.lean`, `EntryRequestTransport.lean` | `entryRequestsEnumerated` proves exact membership of the three lists and preservation of requests across entry clearing and restoration. | Any reader satisfying `ReadsArguments` |
+| 14.4, part 6 #1346 | `EntryRows.lean` | `entryRowsRecovered_of_viewSources` supplies `EntryRowsRecovered` for any enumerators satisfying part 5's contract | `ViewSources` (11) |
 | 14.5 #1266 | `EntryChecks.lean` | `allEntryChecksIndependent` proves `AllEntryChecksIndependent` for MOD-9 at each fuel and schedule | 11 (#1268's `typedViewsEntryFree` and its congruence lemmas in `EntryCongruence.lean` and `EntryViews.lean` as merged lemmas) |
 | 15 #1063 | `Interfaces.lean` | `Chapter6ReadsOnlyInterfaces`, including `EntryJudgmentsIndependent` | 10, 12, and of 11 `TypedViewsEntryFree` (#1268) |
 | 16 #1064 | `Cycles.lean` | `LayoutCycleDecides` and `LayoutCyclesBelow` for TYPE-2 and its diagnostic | 4, 12, 13 |
@@ -2112,12 +2113,22 @@ an already completed walk cannot assume that premise.
    result and justify the depth bound by distinct binding declarations
    along a dependency chain. A failed derivation and an unfinished
    walk have different meanings.
-2. Lift the closure rows from the root along earlier parents. Match a
-   full child of the parent against the recorded function key. Use the
-   one view in `Recovers` to apply `ClosureKeys` to all rows together.
-   The reader takes no encoder. Prove that clearing the entries for
-   discovery and restoring the program for inspection preserves each
-   step. The inventory equality of #1268 alone does not assert this.
+2. In `TypeProof/EntryRows.lean`, `entryRowsRecovered_of_viewSources`
+   fixes one encoder before choosing the reader for all programs.
+   `EntryRows.liftRows` builds an array in discovery order. Bind
+   `rows pr l3 q vs` once per closure to share the array across lookups.
+   Each parent is already in the array. Its first enumerated call
+   matching the child's packed key supplies the full child. The call
+   equivalence in `ViewOf` gives existence through `successors_of_view`.
+   `Enumerates` transports the selected call from the program with its
+   entries cleared to the original program, including its actual site.
+   The prefix proof keeps every earlier parent and call intact.
+
+   `Recovers.representatives` uses `ClosureKeys` in the recovery view
+   to pair each reachable instance with a reachable representative
+   having the same packed key. `CompleteRows.reachableAt` gives each
+   view a reachable witness at the same index. It leaves the request
+   at that index to the proof of `VisitSources`.
 
    In `Fixtures/EntryChecks.lean`, `sameSite` calls `g` twice at
    one site with callbacks `a` and `b`. Both leaves have the same types
