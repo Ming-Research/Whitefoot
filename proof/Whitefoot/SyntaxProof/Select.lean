@@ -125,19 +125,19 @@ theorem getD_set! {α : Type} (xs : Array α) (i b : Nat) (v d : α) :
     · subst hib
       rw [ite_eq_left (And.intro rfl hb)]
       first
-      | simp [Array.set!]
+      | simp [Array.set!, Array.getElem_setIfInBounds]
       | simp [Array.getElem_setIfInBounds]
       | simp [Array.getElem_set!]
       | simp
     · rw [ite_eq_right (show ¬ (i = b ∧ b < xs.size) from fun h => hib h.1)]
       have hbi : b ≠ i := fun e => hib e.symm
       first
-      | (simp [Array.set!]; done)
-      | (simp; done)
+      | (simp [Array.set!, Array.getElem_setIfInBounds, hib, hbi]; done)
+      | (simp [Array.getElem_setIfInBounds, hib, hbi]; done)
       | (simp [Array.getElem_set!, hib, hbi]; done)
-      | (simp [Array.set!, Array.setIfInBounds]; done)
+      | (simp [Array.set!, Array.setIfInBounds, Array.getElem_set, hib, hbi]; done)
       | (simp only [Array.set!, Array.setIfInBounds]
-         split <;> simp [Array.getElem_set, hib])
+         split <;> simp [Array.getElem_set, hib, hbi])
   · rw [getD_ge (xs.set! i v) b d (by rw [size_set!']; omega), getD_ge xs b d (by omega),
       ite_eq_right (show ¬ (i = b ∧ b < xs.size) from fun h => hb h.2)]
 
@@ -243,7 +243,7 @@ theorem pairsOf_zip {α : Type} {a b : α} :
 
 theorem find?_mid {α : Type} (P : α → Bool) (e : α) (L2 : List α) (he : P e = true) :
     ∀ (L1 : List α), (∀ x ∈ L1, P x = false) → (L1 ++ e :: L2).find? P = some e
-  | [], _ => by simp [he]
+  | [], _ => by simp [List.find?, he]
   | x :: L1, h => by
     have hx : P x = false := h x (List.mem_cons_self ..)
     have ih := find?_mid P e L2 he L1 (fun y hy => h y (List.mem_cons_of_mem _ hy))
