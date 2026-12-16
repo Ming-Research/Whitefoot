@@ -114,7 +114,7 @@ def scPrs : Scope cs :=
 def prsFrame (prs : List Owned) : RelFrame cs :=
   { entry := { roots := [] }, now := { roots := [] }, history := ([] : List Root),
     roots := [entryOf "i" u64 (.owned (.int 64 false 0)),
-              entryOf "prs" (T.arr T.pair) (.owned (.agg false 0 (Parts.ofList (prs.map some))))] }
+              entryOf "prs" (T.arr T.pair) (.owned (.fullArray prs))] }
 
 /-- Whether `ordered(prs[i])`, found by the type lookup, holds at `i = 0`. -/
 def orderedAt (prs : List Owned) : Bool :=
