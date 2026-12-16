@@ -400,6 +400,8 @@ import Whitefoot.TypeProof.InstanceChecks
 import Whitefoot.TypeProof.FullArguments
 import Whitefoot.TypeProof.BindingTable
 import Whitefoot.TypeProof.ApplicationItems
+import Whitefoot.TypeProof.BindingApplications
+import Whitefoot.TypeProof.ExpansionMemo
 import Whitefoot.TypeProof.EntryRows
 import Whitefoot.TypeProof.EntryVisits
 import Whitefoot.TypeProof.ErasedRequests
@@ -428,6 +430,7 @@ import Whitefoot.TypeProof.ModuleFields
 import Whitefoot.TypeProof.Finite
 import Whitefoot.TypeProof.Subst
 import Whitefoot.TypeProof.Arguments
+import Whitefoot.TypeProof.ArgumentColumns
 import Whitefoot.TypeProof.ArgumentEncoding
 import Whitefoot.TypeProof.PartTypes
 import Whitefoot.TypeProof.InstanceFiniteness

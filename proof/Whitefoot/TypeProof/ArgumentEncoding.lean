@@ -85,24 +85,25 @@ private theorem order_list (sc : NameScope) (ks ls : List Kind) (xs ys : List Ar
           exact nominal_order sc ks ls i as' bs x.1 y.1
         · simp [Argument.erase, keptKind, same]
 termination_by sizeOf xs
-decreasing_by all_goals simp <;> omega
+decreasing_by all_goals decreasing_tactic
 end
 
 /-! ## Exact readback of whole token lists -/
 
 private theorem read_types (decls : Declarations inv) (ts : List Ty)
-    (applied : ∀ t ∈ ts, Applied inv t) (scoped : ∀ t ∈ ts, Scoped 0 0 t) :
+    (applied : ∀ t ∈ ts, Applied inv t) (scope : ∀ t ∈ ts, Scoped 0 0 t) :
     ((ts.map (Ty.toTyRef 0)).mapM fun r => readWhole (Ty.ofTyRef inv 0 (r.length + 1) r)) =
       some ts := by
   induction ts with
   | nil => rfl
   | cons t ts ih =>
     have read := constReadback.2.1 inv 0 0 t [] 0 decls
-      (applied _ List.mem_cons_self) (scoped _ List.mem_cons_self)
+      (applied _ List.mem_cons_self) (scope _ List.mem_cons_self)
     simp only [List.append_nil, Nat.add_zero] at read
     have tail := ih (fun x h => applied x (List.mem_cons_of_mem _ h))
-      (fun x h => scoped x (List.mem_cons_of_mem _ h))
-    simp [List.mapM_cons, read, readWhole, tail]
+      (fun x h => scope x (List.mem_cons_of_mem _ h))
+    rw [List.map_cons, List.mapM_cons, read, tail]
+    rfl
 
 private theorem read_constants (cs : List CArg) :
     ((cs.map (CArg.toTyRef 0)).mapM fun r => readWhole (CArg.ofTyRef 0 (r.length + 1) r)) =
@@ -112,7 +113,8 @@ private theorem read_constants (cs : List CArg) :
   | cons c cs ih =>
     have read := constReadback.1 0 c [] 0
     simp only [List.append_nil, Nat.add_zero] at read
-    simp [List.mapM_cons, read, readWhole, ih]
+    rw [List.map_cons, List.mapM_cons, read, ih]
+    rfl
 
 theorem key_readback (decls : Declarations inv) (closed : closedArgs xs = true)
     (applied : ∀ t ∈ typeParts xs, Applied inv t) :
@@ -126,12 +128,13 @@ theorem key_readback (decls : Declarations inv) (closed : closedArgs xs = true)
     rw [len, List.take_left, List.drop_left]
     exact ⟨rfl, rfl⟩
   rw [(split _ _).1, (split _ _).2, read_types decls _ applied (types_scoped xs closed)]
-  simp [read_constants]
+  rw [read_constants]
+  rfl
 
 theorem encoded_functions (xs : List Argument) :
     encodeFns xs = (fnActualsOf xs).map encoding.pack := by
   induction xs with
-  | nil => rfl
+  | nil => simp [encodeFns, fnActualsOf]
   | cons a xs ih =>
     unfold fnActualsOf at *
     cases a <;> simp [encodeFns, encoding, ih]
@@ -219,12 +222,13 @@ private theorem nominal_columns (xs : List Argument) :
     (eraseArgs true xs).length = (typeParts xs).length + (constants xs).length ∧
     encodeFns (eraseArgs true xs) = [] ∧ keptTypeParts (eraseArgs true xs) = typeParts xs := by
   induction xs with
-  | nil => exact ⟨rfl, rfl, rfl⟩
+  | nil => exact ⟨rfl, by simp [eraseArgs, encodeFns], rfl⟩
   | cons a xs ih =>
     obtain ⟨len, fns, ts⟩ := ih
     unfold constants at len ⊢
     cases a <;> simp [eraseArgs, Argument.erase, Argument.kind, encodeFns, keptTypeParts,
-      keptTypePart, typeParts, typePart, typesErase, constantsErase, len, fns, ts, Nat.succ_add]
+      keptTypePart, typeParts, typePart, typesErase, constantsErase, len, fns, ts,
+      Nat.succ_add, Nat.add_assoc]
 
 private theorem kept_mem {t : Ty} (h : t ∈ typeParts xs) : t ∈ keptTypeParts xs := by
   induction xs with
@@ -247,7 +251,7 @@ private theorem ready (closed : closedArgs xs = true)
   ⟨erase_closed_list _ _ closed, by rw [kept_erase]; exact applied,
     erase_list_twice false false _⟩
 
-private theorem decode (decls : Declarations inv) (x : Ready inv xs) (y : Ready inv ys)
+private theorem decode_columns (decls : Declarations inv) (x : Ready inv xs) (y : Ready inv ys)
     (order : keptKinds xs ys = true) (same : keyTys xs = keyTys ys) :
     typeParts xs = typeParts ys ∧ constants xs = constants ys := by
   have n : (typeParts xs).length = (typeParts ys).length := by
@@ -290,7 +294,7 @@ private theorem function_ready {r : Modules.DeclRef} (h : Head inv (.function r 
 
 private theorem one_function {a : Argument} (closed : a.closed = true) :
     (encodeFns [a]).length = if a.kind == .fn then 1 else 0 := by
-  cases a <;> first | rfl | cases closed
+  cases a <;> simp [encodeFns, Argument.kind] <;> cases closed
 
 private theorem columns {a b : Argument} (ca : a.closed = true) (cb : b.closed = true)
     (kind : a.kind = b.kind)
@@ -306,7 +310,7 @@ private theorem columns {a b : Argument} (ca : a.closed = true) (cb : b.closed =
   have cc (x : Argument) (zs : List Argument) :
       constants (x :: zs) = constants [x] ++ constants zs := by cases x <;> rfl
   have fc (x : Argument) (zs : List Argument) :
-      encodeFns (x :: zs) = encodeFns [x] ++ encodeFns zs := by cases x <;> rfl
+      encodeFns (x :: zs) = encodeFns [x] ++ encodeFns zs := by cases x <;> simp [encodeFns]
   rw [tc, tc b] at types
   rw [cc, cc b] at consts
   rw [fc, fc b] at fns
@@ -328,6 +332,7 @@ private theorem recover_head (decls : Declarations inv) (a b : Argument)
   all_goals try solve | subst_vars; rfl | obtain ⟨rfl, rfl⟩ := types; rfl
   · rename_i d xs e ys
     obtain ⟨rfl, ts, ds⟩ := types
+    change constants xs = constants ys at ds
     obtain ⟨rx, lenX, fx⟩ := nominal_ready x
     obtain ⟨ry, lenY, fy⟩ := nominal_ready y
     have len : xs.length = ys.length := by rw [lenX, lenY, ts, ds]
@@ -339,7 +344,7 @@ private theorem recover_head (decls : Declarations inv) (a b : Argument)
     have rx := function_ready x
     have ry := function_ready y
     have inside : keptKinds xs ys = true := order
-    obtain ⟨ts, ds⟩ := decode decls rx ry inside keys
+    obtain ⟨ts, ds⟩ := decode_columns decls rx ry inside keys
     rw [recover_list decls xs ys rx ry inside ts ds more]
 
 private theorem recover_list (decls : Declarations inv) (xs ys : List Argument)
@@ -374,7 +379,7 @@ theorem encoding_identity (decls : Declarations inv) (i j : Instance)
     have y := ready cj aj
     simp only [encoding, Instance.erase, Inst.mk.injEq] at same
     obtain ⟨fn, keys, fns⟩ := same
-    obtain ⟨ts, cs⟩ := decode decls x y order keys
+    obtain ⟨ts, cs⟩ := decode_columns decls x y order keys
     unfold Instance.erase
     rw [fn, recover_list decls _ _ x y order ts cs fns]
   · intro same

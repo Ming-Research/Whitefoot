@@ -26,13 +26,13 @@ theorem take_more (h : takeItems fuel n ts = some (ws, rest)) (extra : TyW)
   | zero =>
     cases n <;> simp [takeItems] at h
     obtain ⟨rfl, rfl⟩ := h
-    rfl
+    simp [takeItems]
   | succ fuel ih =>
     cases n with
     | zero =>
       simp [takeItems] at h
       obtain ⟨rfl, rfl⟩ := h
-      rfl
+      simp [takeItems]
     | succ n =>
       cases ts with
       | nil => cases h
@@ -49,8 +49,9 @@ theorem take_more (h : takeItems fuel n ts = some (ws, rest)) (extra : TyW)
             · contradiction
             next others tail second =>
               cases h
-              rw [List.cons_append, takeItems]
-              simp only [ih first bound, ih second (Nat.le_trans (remaining first) bound)]
+              have sub := ih first bound
+              have tailEq := ih second (Nat.le_trans (remaining first) bound)
+              simp only [List.cons_append, takeItems, sub, tailEq]
 
 /-- A table read leaves its input memo untouched. -/
 def Runs {α : Type} (a : ItemElab α) (x : α) : Prop :=
@@ -71,7 +72,7 @@ private theorem split_run {α β : Type} {m m' : Memo}
   rw [StateT.run_bind] at ok
   cases h : a.run m with
   | error => rw [h] at ok; cases ok
-  | ok pair => rw [h] at ok; exact ⟨pair.1, pair.2, h, ok⟩
+  | ok pair => rw [h] at ok; exact ⟨pair.1, pair.2, rfl, ok⟩
 
 abbrev scan (sc : NameScope) (pt : Point) (site : Site) (inside : Bool) :=
   elabItems (read (stable sc)) sc pt site inside
@@ -177,6 +178,7 @@ theorem continues {m m' : Memo}
           · rename_i items r take
             split at ok
             · rename_i args
+              subst inside
               have right := ih ok extra next
               have le : (r ++ extra).length ≤ (ts ++ extra).length := by
                 simp only [List.length_append]
@@ -185,7 +187,7 @@ theorem continues {m m' : Memo}
               intro f hf
               rw [scan, elabItems]
               have bound : ts.length ≤ f + 1 := by simp only [List.length_append] at hf; omega
-              simp only [take_more take extra bound, args, ↓reduceIte]
+              simp only [take_more take extra bound, ↓reduceIte]
               exact right.run _ (Nat.lt_of_le_of_lt le hf)
             · cases ok
           · cases ok
@@ -202,7 +204,7 @@ theorem continues {m m' : Memo}
               have right := ih got extra next
               apply after_head (Nat.le_refl _) right
               intro f hf
-              simp only [scan, elabItems, target, arity, ↓reduceIte, List.append_assoc]
+              simp only [scan, elabItems, target, arity, List.append_assoc]
               have known : Runs (read (stable sc) u b) own :=
                 fun _ => read_ok.mpr ⟨(read_ok.mp child).1, rfl⟩
               exact Runs.bind known (Runs.bind (right.run f hf) (Runs.ret _))
