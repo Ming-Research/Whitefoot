@@ -57,7 +57,8 @@ private theorem statementCall {prm : Params} {src : Source} {fn : String} {pos :
         match pi.next.map (fun q => ({ fn, pos := q.1.1, phase := q.1.2 } : SourcePt)) with
         | some next => .finish (.call (entryOf g) vs none next)
         | none => .outside "a function body falls through" := by
-  simp only [sourceRowOf, sourceRowWith, hf, hi, kind, kids, hc, entryOf] <;> rfl
+  simp only [sourceRowOf, sourceRowWith, hf, hi, kind, kids, hc, entryOf]
+  cases pi.next <;> rfl
 
 /-- The point the member's call resumes at returns from that member.
 Its entry row selects the caller's bindings even though the machine
@@ -101,7 +102,8 @@ private theorem agrees (hs : s ∈ c.sites) (hp : p ∈ s.positions)
     MemberAgrees c s caller p := by
   have name : f.name = s.fn := by
     unfold Source.fn? at hf
-    exact beq_iff_eq.mp (List.find?_some hf)
+    have found := List.find?_some hf
+    exact beq_iff_eq.mp found
   have lookup : memberLookup (s.entry caller p) f p =
       some { pi with next := pi.next.map fun _ => ((p, memberReturnPhase), []) } := by
     simp [memberLookup, hi, Site.entry, name]
@@ -251,10 +253,9 @@ theorem sourceSiteArguments : SourceSiteArguments := by
   rename_i entries ok
   split at run
   · cases run
-  rename_i pos phase passed successor
   cases run
   obtain ⟨points, inputs, agree⟩ := SiteCode.allMembers mem hf (by intro p h; exact h) ok
-  refine ⟨by simp only [hf, ok, successor], rfl, rfl, rfl, points, inputs, agree, ?_⟩
+  refine ⟨rfl, rfl, rfl, rfl, points, inputs, agree, ?_⟩
   intro m st o site
   rw [orderedPoints, startedPoints, points]
   exact ⟨rfl, rfl⟩
