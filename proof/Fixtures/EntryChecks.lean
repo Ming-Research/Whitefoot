@@ -573,8 +573,11 @@ private theorem atDefinition {i : Kernel.L3.Instance} (h : Here i) {sc : NameSco
   · change some (bundleModule, constructedFile, gs.d) = some (m, f, d) at hd
     cases hd
     exact .inr ⟨rfl, .inr rfl⟩
-  · change none = some (m, f, d) at hd
-    cases hd
+  · have noBody : withHolder.implRecords ⟨Reader.stdDir, ["process"]⟩ = [] := by decide +kernel
+    have mem := (definitionRecord (n := ⟨Reader.stdDir, ["process"]⟩)
+      (name := "exit_status") hd).2.1
+    rw [noBody] at mem
+    cases mem
 
 private theorem cbA : Expands ms (some 0) (cat 800 805) (cbCall "a").targs (callback "a").args :=
   .function _ _ _ (here "a") 0 [] [] (.decl bundleModule "a") [] rfl rfl rfl (.nil ..)
@@ -617,6 +620,7 @@ private theorem reachable {i} (reach : Reachable fixtureParams l3Fixture withHol
     Here i := by
   suffices ∀ x, Kernel.L3.Walk (Calls fixtureParams l3Fixture withHolder) x i → Here x → Here i from
     this _ reach (.inl rfl)
+  clear reach
   intro x path
   induction path with
   | refl => exact id
@@ -658,8 +662,8 @@ private theorem plainItem {sc : NameScope} (context : Context sc) {pt s w a}
           (.nominal _ _ _ (here "ExitStatus") 0 [] [] _ [] [] [] rfl rfl rfl (.nil ..))
           (.inr (.inr (.inl rfl)))
       · exact finish (b := .int 8 false)
-          (.atom _ _ _ [.prim "u8"] (.int 8 false) _ (by intros; contradiction) rfl
-            (by intros; contradiction) rfl) (.inr (.inl rfl))
+          (.atom _ _ _ [.prim "u8"] (.int 8 false) _ (by intro _ _ _ impossible; cases impossible) rfl
+            (by intro _ _ _ impossible; cases impossible) rfl) (.inr (.inl rfl))
       · exact finish (b := .function (.decl bundleModule "a") []) cbA
           (.inr (.inr (.inr (.inl ⟨_, rfl⟩))))
       · exact finish (b := .function (.decl bundleModule "b") []) cbB
@@ -668,24 +672,24 @@ private theorem plainItem {sc : NameScope} (context : Context sc) {pt s w a}
         (some 0, [.fnArg (here "work") 0], build.site), (none, tyP "unit", cat 200 201)] at raw
       simp only [List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at raw
       rcases raw with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩
-      · exact finish (b := .unit) (.atom _ _ _ [.prim "unit"] .unit _ (by intros; contradiction)
-          rfl (by intros; contradiction) rfl) (.inl rfl)
+      · exact finish (b := .unit) (.atom _ _ _ [.prim "unit"] .unit _ (by intro _ _ _ impossible; cases impossible)
+          rfl (by intro _ _ _ impossible; cases impossible) rfl) (.inl rfl)
       · exact finish (b := .fnParam 0) formal (.inr (.inr (.inr (.inr rfl))))
-      · exact finish (b := .unit) (.atom _ _ _ [.prim "unit"] .unit _ (by intros; contradiction)
-          rfl (by intros; contradiction) rfl) (.inl rfl)
+      · exact finish (b := .unit) (.atom _ _ _ [.prim "unit"] .unit _ (by intro _ _ _ impossible; cases impossible)
+          rfl (by intro _ _ _ impossible; cases impossible) rfl) (.inl rfl)
     · change (pt, w, s) ∈ [(none, tyP "u8", ⟨processFile, 0, 0⟩),
         (none, tyN "ExitStatus", ⟨processFile, 0, 0⟩)] at raw
       simp only [List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at raw
       rcases raw with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩
       · exact finish (b := .int 8 false) (.atom _ _ _ [.prim "u8"] (.int 8 false) _
-          (by intros; contradiction) rfl (by intros; contradiction) rfl) (.inr (.inl rfl))
+          (by intro _ _ _ impossible; cases impossible) rfl (by intro _ _ _ impossible; cases impossible) rfl) (.inr (.inl rfl))
       · exact finish (b := .nominal (.host "std::process::ExitStatus") [])
           (.nominal _ _ _ (here "ExitStatus") 0 [] [] _ [] [] [] rfl rfl rfl (.nil ..))
           (.inr (.inr (.inl rfl)))
     · change (pt, w, s) ∈ [(none, tyP "unit", cat 40 50)] at raw
       cases List.mem_singleton.mp raw
-      exact finish (b := .unit) (.atom _ _ _ [.prim "unit"] .unit _ (by intros; contradiction)
-        rfl (by intros; contradiction) rfl) (.inl rfl)
+      exact finish (b := .unit) (.atom _ _ _ [.prim "unit"] .unit _ (by intro _ _ _ impossible; cases impossible)
+        rfl (by intro _ _ _ impossible; cases impossible) rfl) (.inl rfl)
   · rcases context with rfl | rfl | rfl | rfl <;> cases empty
 
 private theorem noMember {sc} (h : Context sc) {s a} (hm : MemberUse sc s a) : False := by
@@ -877,7 +881,7 @@ private def selectedBundle := withHolder.unitModules.any fun m => decide (m = bu
 
 #guard selectedBundle
 
-example (views : ViewSources) (expansion : FullArgumentsRead)
+private theorem conflict (views : ViewSources) (expansion : FullArgumentsRead)
     (enumeration : EntryRequestsEnumerated) (recovery : EntryRowsRecovered)
     (clean : cleanModules withHolder = true) (checked : observations = true)
     (found : rows = expected) (selected : selectedBundle = true) :
@@ -920,6 +924,13 @@ example (views : ViewSources) (expansion : FullArgumentsRead)
     subst vs
     exact incompatible src ⟨sel, u, accepted⟩ entry enc faithful view other reader ds
   exact bad _ (eq.trans found) (lift e _ complete) closed sources
+
+set_option maxRecDepth 4096 in
+example (views : ViewSources) (expansion : FullArgumentsRead)
+    (enumeration : EntryRequestsEnumerated) (recovery : EntryRowsRecovered) :
+    ¬ EntryVisitsScheduled :=
+  conflict views expansion enumeration recovery (by decide +kernel) (by decide +kernel)
+    (by decide +kernel) (by decide +kernel)
 
 end Provenance
 
