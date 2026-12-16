@@ -1,6 +1,7 @@
 import Fixtures.Chapter6
 import Whitefoot.TypeProof.Expansion
 import Whitefoot.TypeProof.FullArguments
+import Whitefoot.TypeProof.ModuleFields
 
 /-!
 # Tests of chapter 6's model against the draft specification
@@ -1457,6 +1458,26 @@ private def arrayArgs (xs : List Kernel.L3.Argument) : List Kernel.L3.Argument :
     Kernel.L3.closedArgs xs && Kernel.L3.closedArgs ys
 #guard !Kernel.L3.sameKinds (arrayArgs [.unit, .constant (.lit 1)]) (arrayArgs [.constant (.lit 1), .unit])
 
+open Kernel.L3 in
+example : ¬ EncodingFaithful encoding := by
+  intro law
+  let p : Program := { bundleProgram rootMain {} with records := [] }
+  let inv := Inventory.ofProgram fixtureParams l3Fixture p
+  have decls : Declarations inv := ModuleFields.fixedDeclarations _ _ p (by rfl)
+  have applied : Applied inv (.named (.prelude "Array") [.unit] [.lit 1]) := by
+    rw [applied_named]
+    refine ⟨⟨{ isOpaque := true, tparams := [.none], cparams := 1, fields := [measureField "len"] },
+      rfl, rfl, .inl rfl⟩, ?_⟩
+    simp [Applied, Inventory.Applies, Ty.namedIn, Ty.withArgs]
+  let i : Instance := ⟨fnOf "f", arrayArgs [.unit, .constant (.lit 1)]⟩
+  let j : Instance := ⟨fnOf "f", arrayArgs [.constant (.lit 1), .unit]⟩
+  have good : ∀ t ∈ [Ty.named (.prelude "Array") [.unit] [.lit 1]], Applied inv t := by
+    simpa using applied
+  have same := (law.2.2.1 inv i j decls rfl rfl rfl rfl good good).mp rfl
+  have eq := congrArg Instance.args same
+  change arrayArgs [.unit, .constant (.lit 1)] = arrayArgs [.constant (.lit 1), .unit] at eq
+  simp [arrayArgs] at eq
+
 -- The expansion law quantifies over arbitrary scopes, including one
 -- reading a different interface record from the module's inventory.
 -- The interface sees the second B, whose entry reads the first B in
@@ -1476,5 +1497,32 @@ private def repeatedBindingScope : NameScope :=
   | some [.function f [.function g []]] => f == fnOf "outer2" && g == fnOf "plain"
   | _ => false
 #guard (expandArgs repeatedBindingScope none default [tyN "B"]).1.isSome
+#guard
+  match expandArgs repeatedBindingScope none default [tyN "B"] with
+  | (some [.entry f [.entry g [] _] _], []) => f == fnOf "outer2" && g == fnOf "plain"
+  | _ => false
+
+-- The first B here supplies u8 and the second supplies unit. Reading
+-- C's application must use the B visible in C's own declaration.
+private def repeatedTypeScope : NameScope :=
+  let i := ifaceView "I" [] (mainAt 50 51) [{ name := "T" }]
+  let first := bindingView "B" "I" [tyP "u8"] [] (mainAt 60 61)
+  let second := bindingView "B" "I" [tyP "unit"] [] (mainAt 80 81)
+  let c := bindingView "C" "I" [tyN "B"] [] (mainAt 90 91)
+  let p := moduleProgram [[]] [rootMain, rootIface, graphFile] (mainGraph "small" true)
+    [(rootIface, {}), (dataIface, { items := [.decl second, .decl c] }),
+     (rootMain, { items := [i, first, second, c].map ItemView.decl })]
+  NameScope.of fixtureParams l3Fixture p rootMod dataIface second
+
+private def repeatedTypeItems := [tyN "Result" [tyN "B", tyN "C"]]
+
+#guard
+  match Kernel.L3.FullArguments.read repeatedTypeScope none default repeatedTypeItems with
+  | some [.nominal (.prelude "Result") [.unit, .int 8 false]] => true
+  | _ => false
+#guard
+  match expandArgs repeatedTypeScope none default repeatedTypeItems with
+  | (some [.ty (.named (.prelude "Result") [.unit, .int 8 false] [])], []) => true
+  | _ => false
 
 end Kernel.Modules.Fixtures.Chapter6Testing

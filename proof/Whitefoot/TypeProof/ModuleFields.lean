@@ -82,6 +82,27 @@ private theorem fixed_field {id : DeclId} {d : Decl} {f : Field}
     rfl
   exact fixed_type f.ty (List.all_eq_true.mp (List.all_eq_true.mp (List.all_eq_true.mp table _ hd) _ hf))
 
+theorem fixedDeclarations (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program)
+    (empty : p.nominals = []) : Declarations (Inventory.ofProgram pr l3 p) := by
+  let inv := Inventory.ofProgram pr l3 p
+  have eq : inv.decls = Prelude.decls ++ Host.decls := by
+    simp [inv, Inventory.ofProgram, empty]
+  have fields : ∀ id d, (id, d) ∈ inv.decls → ∀ f ∈ d.allFields,
+      Applied inv f.ty ∧ Scoped d.tparams.length d.cparams f.ty := by
+    intro id d hd f hf
+    rw [eq] at hd
+    exact fixed_field hd hf
+  have names : (inv.decls.map fun x => x.1.text).Nodup := by
+    rw [eq]
+    decide
+  have ids : (inv.decls.map Prod.fst).Nodup := by
+    rw [eq]
+    decide
+  refine ⟨⟨[], by simpa using eq⟩, ⟨ids, ?_⟩, names, fields⟩
+  intro id d hd f hf
+  have ok := fields id d hd f hf
+  exact ⟨ok.1.1, ok.2.1⟩
+
 /-! ## Local type parameters -/
 
 private theorem generic_kind {g : Generic} (valid : SourceRecord.genericParam g = true)
