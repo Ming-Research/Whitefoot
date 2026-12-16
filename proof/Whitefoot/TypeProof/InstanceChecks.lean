@@ -64,7 +64,7 @@ theorem functionsChecked_of_parts (consts : EntryConstChecks) (functions : Entry
 def LiteralSubterms (xs : List Argument) : Prop :=
   ∀ x ∈ xs, ∀ c, Subterm x (.constant c) → ∃ n, c = .lit n
 
-private theorem literalConsts_of_subterms {xs : List Argument} (h : LiteralSubterms xs) :
+theorem literalConsts_of_subterms {xs : List Argument} (h : LiteralSubterms xs) :
     LiteralConsts (constants xs) := by
   intro c hc
   unfold constants at hc
