@@ -1124,11 +1124,13 @@ def argumentForms (inv : Inventory) : Ty → List Ty
 -- spec TYPE-8 7a5b27870c590870
 -- spec TYPE-8 616a256b916854d6
 /-- TYPE-8 reports each form whose Placement cell is `none` at its own
-written position. An absent position exempts the outer form alone. -/
-def type8Faults (inv : Inventory) (position : Option String) (site : Site) (t : Ty) : List Rejection :=
+written position. An absent position exempts the outer form alone.
+Use the outer type's span when supplied. -/
+def type8Faults (inv : Inventory) (position : Option String) (site : Site) (t : Ty)
+    (outerSite : Option Site := none) : List Rejection :=
   let outer := match position with
     | some pos =>
-      if (rowOf inv t).placement == .noPlace then [plainRej "TYPE-8" site [t.text, pos]] else []
+      if (rowOf inv t).placement == .noPlace then [plainRej "TYPE-8" (outerSite.getD site) [t.text, pos]] else []
     | none => []
   outer ++ (argumentForms inv t).map fun u => plainRej "TYPE-8" site [u.text, "type argument"]
 

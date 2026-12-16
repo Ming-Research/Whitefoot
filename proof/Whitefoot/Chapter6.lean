@@ -403,14 +403,16 @@ judged where written, and a function argument's items are judged at that
 argument. -/
 def writtenType8Faults (sc : NameScope) (inv : Inventory) : List Staged :=
   let d := sc.d
-  let judge (position : Option String) (item : Point × TyW × Site) : List Staged :=
+  let judge (position : Option String) (outerSite : Option Site) (item : Point × TyW × Site) : List Staged :=
     let (pt, w, site) := item
     match elabTy sc pt site w with
-    | .ok t => (type8Faults inv position site t).map fun r => (Modules.Stage.semantic, r)
+    | .ok t => (type8Faults inv position site t outerSite).map fun r => (Modules.Stage.semantic, r)
     | .error _ => []
-  let signature (site : Site) (sig : Modules.FnSigW) : List Staged :=
-    (sig.params.flatMap fun p => judge (type8ParameterPosition p) (none, p.ty, site)) ++
-    (sig.results.flatMap fun p => judge (some "result") (none, p.ty, site))
+  let start := d.constHeaderPrefix.length
+  let signatures := (Modules.indexed d.signatureTypeRoots).flatMap fun (i, site, p, isResult) =>
+    let position := if isResult then some "result" else type8ParameterPosition p
+    let outerSite := (d.sitesAt (start + i) 0 site).argument
+    judge position (some outerSite) (none, p.ty, site)
   let atSite (pt : Point) (s : Site) (items : List TyW) : List (Point × TyW × Site) :=
     items.map fun w => (pt, w, s)
   let whole : List (Point × TyW × Site) :=
@@ -424,10 +426,8 @@ def writtenType8Faults (sc : NameScope) (inv : Inventory) : List Staged :=
     d.initializerCalls.flatMap (fun c => atSite none c.site c.bare) ++
     (L3.rawTokens d).flatMap fun (pt, site, _, k, rest) =>
       atSite pt site (((takeItems (rest.length + 1) k rest).map Prod.fst).getD [])
-  whole.flatMap (judge (some "type argument")) ++
-    (d.header.generics.filterMap (·.fnSig)).flatMap (signature d.site) ++
-    d.members.flatMap (fun mem => signature mem.site mem.sig) ++
-    (if d.constTy.isEmpty then [] else judge none (none, d.constTy, d.site))
+  whole.flatMap (judge (some "type argument") none) ++ signatures ++
+    (if d.constTy.isEmpty then [] else judge none none (none, d.constTy, d.site))
 
 /-- Only shapes with both a cell-content and an inline row can omit
 the final capacity argument [TYPE-12]. -/
