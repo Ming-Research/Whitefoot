@@ -7,7 +7,11 @@ permissions:
 jobs:
   sample:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 52
+    strategy:
+      fail-fast: false
+      matrix:
+        trial: [restores, memory]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -20,15 +24,22 @@ jobs:
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
           "$HOME/.elan/bin/lake" --version
 
-      - name: Cold build and all six commands
-        id: cold
+      - name: Restore main's Lake build for the small edits
+        if: matrix.trial == 'restores'
+        uses: actions/cache/restore@v4
+        with:
+          path: proof/.lake
+          key: proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-${{ hashFiles('proof/**/*.lean', '!proof/.lake/**') }}
+          restore-keys: |
+            proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-
+
+      - name: Keep stage accounting and report Lake's actual jobs
         run: |
           set -euo pipefail
           git rev-parse HEAD:proof
           nproc
-          test ! -d proof/.lake/build
           # Add counters before the driver removes each cgroup. The two
-          # later comparisons use its same limit, command timer and lock.
+          # comparisons use its same limit, command timer and lock.
           python3 - <<'PY'
           import os
           from pathlib import Path
@@ -45,34 +56,58 @@ jobs:
           case ${TRIAL:-cold} in
               cold) ;;
               cases) stages=("proof-build lake build runs" "proof-runs lake exe runs") ;;
-              kernel) stages=("proof-build lake env /usr/bin/time -v lean -DautoImplicit=false Trial.lean") ;;
+              build) stages=("${stages[0]}" "${stages[1]}") ;;
               *) exit 1 ;;
           esac''')
           Path(os.environ['RUNNER_TEMP'], 'trial.sh').write_text(s)
           PY
-          bash "$RUNNER_TEMP/trial.sh" "$RUNNER_TEMP/cold"
-          cat "$RUNNER_TEMP/cold/stages"
-
-      - name: Compare re-evaluating and preparing rows for the initial activation
+          cat > "$RUNNER_TEMP/compare.sh" <<'SH'
+          stage() {
+            local mode=$1 name=$2 logs="$RUNNER_TEMP/$2" status=0
+            echo "=== $name ==="
+            TRIAL="$mode" bash "$RUNNER_TEMP/trial.sh" "$logs" > "$logs.txt" 2>&1 || status=$?
+            if [[ $status != 0 ]]; then
+              grep -A8 -E 'error:|error\(|failed|^== END|^proof-check:' "$logs.txt" | head -140 || true
+              tail -60 "$logs.txt"
+              return "$status"
+            fi
+            cat "$logs/stages"
+            grep -E '^(model name|proof-check:|== END|== (OVER )?BUDGET|real |user |sys |Counters|high |max |oom|full avg|runs: the slowest|states: the state monitor|info: StandardAxioms)' "$logs.txt"
+            grep ' Built ' "$logs.txt" || true
+          }
+          SH
+      - name: Prepare one reference directory for both small edits
+        if: matrix.trial == 'restores'
+        id: seed
         run: |
           set -euo pipefail
+          source "$RUNNER_TEMP/compare.sh"
+          if test -d proof/.lake/build; then export WHITEFOOT_PROOF_CACHE=restored; fi
+          stage build seed
+
+      - name: Compare re-evaluating and preparing rows for the initial activation
+        if: matrix.trial == 'restores'
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/compare.sh"
           python3 - <<'PY'
           from pathlib import Path
           src = Path('proof/Runs.lean')
           s = src.read_text()
+          start = 'def main : IO UInt32 := do\n'
+          assert s.count(start) == 1
+          s = s.replace(start, start + '  let trialReport ← IO.FS.Handle.mk "trial.out" .write\n')
           line = '      let o := Ending.of o\n'
           assert s.count(line) == 1
           src.write_text(s.replace(line, line + '''
-                IO.println s!"case {id} {o.kept} {o.text} {o.stuck} {reprStr (o.value.bind Fixture.statusOf)} {w.cover.arrivals} {w.cover.again} {w.seen} {reprStr w.evaluated} {reprStr w.instances}"
+                trialReport.putStrLn s!"case {id} {o.kept} {o.text} {o.stuck} {reprStr (o.value.bind Fixture.statusOf)} {w.cover.arrivals} {w.cover.again} {w.seen} {reprStr w.evaluated} {reprStr w.instances} {reprStr w.cover.contents} {reprStr (w.cover.facts.map fun e => (e.1.text, e.2))} {reprStr w.cover.failures} {reprStr w.failures}"
           '''))
           PY
           compare_cases() {
-            TRIAL=cases bash "$RUNNER_TEMP/trial.sh" "$RUNNER_TEMP/$1"
-            cat "$RUNNER_TEMP/$1/stages"
-            log="$RUNNER_TEMP/$1/proof-runs.log"
-            grep -q '^case ' "$log"
-            grep -E '^(case |states:|relations:|runs:)' "$log" |
-              sed -E '/^runs: the slowest cases:/d; s/ in [0-9]+ ms:/ in TIME:/' > "$RUNNER_TEMP/$1.out"
+            stage cases "$1"
+            test "$(grep -c '^case ' proof/trial.out)" -eq 91
+            grep '^case inv1-pos-break-free-inner-continue-outer ' proof/trial.out
+            mv proof/trial.out "$RUNNER_TEMP/$1.out"
           }
           compare_cases original
           python3 - <<'PY'
@@ -111,28 +146,63 @@ jobs:
           PY
           compare_cases prepared
           diff -u "$RUNNER_TEMP/original.out" "$RUNNER_TEMP/prepared.out"
+          head -n -1 "$RUNNER_TEMP/prepared.out" > "$RUNNER_TEMP/short.out"
+          status=0
+          diff -q "$RUNNER_TEMP/original.out" "$RUNNER_TEMP/short.out" || status=$?
+          test "$status" = 1
+          echo "All 91 records agree. Missing record diff exit $status."
 
-      - name: Compare one and four serial kernel reductions of the phase-carrying walk
-        if: ${{ !cancelled() && steps.cold.outcome == 'success' }}
+      - name: Compare a theorem and a compiled definition on the two import graphs
+        if: ${{ !cancelled() && steps.seed.outcome == 'success' }}
         run: |
           set -euo pipefail
-          cat > proof/Trial.lean <<'LEAN'
-          import Whitefoot.FirstCaseWalk
-          open Kernel
-          set_option Elab.async false
-          example : walk firstCaseCode ({} : Env).unordered firstCaseNode firstCasePhase
-              firstCaseEndsWell firstCaseWalkSteps 0 (Machine.start firstCaseCode) = true := by
-            decide +kernel
-          LEAN
-          TRIAL=kernel bash "$RUNNER_TEMP/trial.sh" "$RUNNER_TEMP/single"
-          cat "$RUNNER_TEMP/single/stages"
-          cat > proof/Trial.lean <<'LEAN'
-          import Whitefoot.FirstCaseWalk
-          open Kernel
+          source "$RUNNER_TEMP/compare.sh"
+          export WHITEFOOT_PROOF_CACHE=restored
+          git show HEAD:proof/Runs.lean > proof/Runs.lean
+          target=proof/Whitefoot/TypeProof/ModuleVerdicts.lean
+          stage build reset-cases
+          replay() {
+            printf '\ntheorem headroomTheorem (n : Nat) : n = n := rfl\n' >> "$target"
+            stage build "$1-proof"
+            printf '\ndef headroomFunction (n : Nat) : Nat := n + 1\n' >> "$target"
+            stage build "$1-code"
+          }
+          replay original
+          git show HEAD:"$target" > "$target"
+          # Trial upper bound for fixtures independent of the type proofs.
+          # The complete model and every fixture remain default targets.
+          grep '^import Whitefoot\.' proof/Whitefoot.lean |
+            grep -v '^import Whitefoot\.TypeProof\.' > proof/Fixtures/ModelImports.lean
+          sed -i '1iimport Fixtures.ModelImports' proof/Fixtures.lean
+          for f in proof/Fixtures/*.lean; do
+            case "$f" in
+              */Type*.lean|*/EntryChecks.lean|*/SegmentCounterexamples.lean) continue ;;
+            esac
+            if grep -qx 'import Whitefoot' "$f"; then
+              echo "Changing $f"
+              sed -i 's/^import Whitefoot$/import Fixtures.ModelImports/' "$f"
+            fi
+          done
+          stage build view-seed
+          replay view
+          stage cold confirm
+
+      - name: Check the same theorem in groups in the cold and broad builds
+        if: matrix.trial == 'memory'
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/compare.sh"
+          test ! -d proof/.lake/build
+          python3 - <<'PY'
+          from pathlib import Path
+          f = Path('proof/Whitefoot/FirstCaseWalk.lean')
+          s = f.read_text()
+          before, end = s.split('/-- Every interleaving of the first case,')
+          assert end.endswith('  decide +kernel\n\nend Kernel\n')
+          proof = '''
           set_option Elab.async false
 
-          -- An early failure leaves an obligation no group can discharge.
-          def pendingAt : Nat → Nat → Machine SourcePt → List (Option (Nat × Machine SourcePt))
+          private def pendingAt : Nat → Nat → Machine SourcePt → List (Option (Nat × Machine SourcePt))
             | 0, p, m => [some (p, m)]
             | d + 1, p, m =>
               if firstCaseNode m then
@@ -141,19 +211,76 @@ jobs:
                 else ms.flatMap fun m' => pendingAt d (firstCasePhase p m') m'
               else [none]
 
-          def groupOK (k : Nat) : Bool :=
-            (pendingAt 13 0 (Machine.start firstCaseCode)).zipIdx.all fun (o, i) =>
-              if i % 4 != k then true else
-              match o with
-              | none => false
-              | some (p, m) =>
-                walk firstCaseCode ({} : Env).unordered firstCaseNode firstCasePhase
-                  firstCaseEndsWell (firstCaseWalkSteps - 13) p m
+          private def finishPart : Option (Nat × Machine SourcePt) → Bool
+            | none => false
+            | some (p, m) =>
+              walk firstCaseCode ({} : Env).unordered firstCaseNode firstCasePhase firstCaseEndsWell 27 p m
 
-          example : groupOK 0 = true := by decide +kernel
-          example : groupOK 1 = true := by decide +kernel
-          example : groupOK 2 = true := by decide +kernel
-          example : groupOK 3 = true := by decide +kernel
-          LEAN
-          TRIAL=kernel bash "$RUNNER_TEMP/trial.sh" "$RUNNER_TEMP/split"
-          cat "$RUNNER_TEMP/split/stages"
+          private theorem walkFromParts (d p : Nat) (m : Machine SourcePt)
+              (ok : ∀ x ∈ pendingAt d p m, finishPart x = true) :
+              walk firstCaseCode ({} : Env).unordered firstCaseNode firstCasePhase
+                firstCaseEndsWell (27 + d) p m = true := by
+            induction d generalizing p m with
+            | zero => exact ok (some (p, m)) (by simp [pendingAt])
+            | succ d ih =>
+              rw [Nat.add_succ, walk_succ, Bool.and_eq_true]
+              have hn : firstCaseNode m = true := by
+                by_cases hn : firstCaseNode m = true
+                · exact hn
+                · have bad : false = true := ok none (by simp [pendingAt, hn])
+                  cases bad
+              refine ⟨hn, ?_⟩
+              by_cases h : (nextMachines firstCaseCode ({} : Env).unordered m).isEmpty = true
+              · rw [if_pos h]
+                by_cases hl : firstCaseEndsWell p m = true
+                · exact hl
+                · have bad : false = true := ok none (by simp [pendingAt, hn, h, hl])
+                  cases bad
+              · rw [if_neg h, List.all_eq_true]
+                intro m' hm
+                apply ih
+                intro x hx
+                apply ok
+                simp only [pendingAt, if_pos hn, if_neg h]
+                exact List.mem_flatMap.mpr ⟨m', hm, hx⟩
+
+          private def eachGroup {α : Type} (f : α → Bool) (xs : List α) (n k : Nat) : Bool :=
+            (xs.zipIdx n).all fun z => if z.2 % 4 != k then true else f z.1
+
+          private theorem combineGroups {α : Type} (f : α → Bool) (xs : List α) (n : Nat)
+              (h : ∀ k : Nat, k < 4 → eachGroup f xs n k = true) :
+              ∀ x ∈ xs, f x = true := by
+            induction xs generalizing n with
+            | nil => simp
+            | cons a xs ih =>
+              simp only [eachGroup, List.zipIdx_cons, List.all_cons, Bool.and_eq_true] at h
+              intro b hb
+              rcases List.mem_cons.mp hb with rfl | ht
+              · simpa using (h (n % 4) (Nat.mod_lt _ (by decide))).1
+              · exact ih (n + 1) (fun k hk => (h k hk).2) b ht
+
+          private def checkGroup (k : Nat) : Bool :=
+            eachGroup finishPart (pendingAt 13 0 (Machine.start firstCaseCode)) 0 k
+
+          private theorem g0 : checkGroup 0 = true := by decide +kernel
+          private theorem g1 : checkGroup 1 = true := by decide +kernel
+          private theorem g2 : checkGroup 2 = true := by decide +kernel
+          private theorem g3 : checkGroup 3 = true := by decide +kernel
+
+          private theorem allGroups (k : Nat) (hk : k < 4) : checkGroup k = true := by
+            have choices : k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3 := by omega
+            rcases choices with rfl | rfl | rfl | rfl
+            · exact g0
+            · exact g1
+            · exact g2
+            · exact g3
+
+          '''
+          join = '''  exact walkFromParts 13 0 (Machine.start firstCaseCode)
+              (combineGroups finishPart (pendingAt 13 0 (Machine.start firstCaseCode)) 0 allGroups)'''
+          f.write_text(before + proof + '/-- Every interleaving of the first case,' + end.replace('  decide +kernel', join))
+          PY
+          stage cold split-cold
+          printf '\ntheorem headroomViewChange (n : Nat) : n = n := rfl\n' >> proof/Whitefoot/Modules/View.lean
+          export WHITEFOOT_PROOF_CACHE=restored
+          stage cold split-wide
