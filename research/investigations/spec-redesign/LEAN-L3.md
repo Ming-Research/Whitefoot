@@ -1200,9 +1200,13 @@ an absent qualified path from a resolved declaration of the wrong class.
 The existing chapter 6 transcriptions with programs gave back their records
 after erasure, the same bound unit and the same chapter 6 reports. The
 trial fixes call-only selection in `eqBound` but misses field-only paths.
-Leave full selection to #1262. Its 4dcc11423 reads written paths **and**
-prefilled calls. Selection of all call targets does not imply preservation
-of an arbitrary prefilled record.
+With #1262 the written field alone selects `std::collections::vector`.
+The guards in `VerdictInputs.lean` now check the exact unit order before
+and after typing for `touching false` and `fieldOnly`. Both source inventories
+contain `Tally` and both module verdicts stay clean. Neither record lists
+the path uses MOD-5 needs. The model still reads prefilled calls, so
+selection of all call targets does not imply preservation of an arbitrary
+prefilled record.
 
 The chosen boundary records which inputs represent source. Erasing
 typing output fixes the input, qualified occurrences have the corresponding

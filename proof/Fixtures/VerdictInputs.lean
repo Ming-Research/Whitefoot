@@ -194,15 +194,18 @@ def inventoryNamesTally (p : Program) : Bool :=
 #guard inventoryNamesTally (touching false)
 #guard inventoryNamesTally (touching true)
 
--- (a) The typed program selects `std::collections::vector` through the call
--- typing fills in; the program itself, whose view lists no use, does not.
--- Every module judgment passes, yet the program's own inventory lacks
--- `Tally`, which `Holder`'s field names: `Declarations` (`Applied`) fails.
+-- Both records name process and vector. Include just those modules and
+-- their dependencies in graph order, even without a separate MOD-5 use.
+def holderModules : List ModId :=
+  [bundleModule, ⟨stdDir, ["time"]⟩, ⟨stdDir, ["io"]⟩, ⟨stdDir, ["text"]⟩,
+   ⟨stdDir, ["fs"]⟩, ⟨stdDir, ["process"]⟩, vectorMod]
+
+-- (a) The source inventory already contains the type of Holder's field.
 #guard judgedClean (touching false)
-#guard (touching false).unitModules == [bundleModule]
-#guard ((touching false).typed fixtureParams l3Fixture).unitModules.contains vectorMod
+#guard (touching false).unitModules == holderModules
+#guard ((touching false).typed fixtureParams l3Fixture).unitModules == holderModules
 #guard holderFieldTy (touching false) == some (Kernel.Ty.named tallyId [] [])
-#guard !hasTally (touching false)
+#guard hasTally (touching false)
 #guard hasTally ((touching false).typed fixtureParams l3Fixture)
 
 -- With each written path listed as a use, both programs select the module
@@ -220,12 +223,12 @@ def fieldOnly : Program :=
                 .decl (mainView [stdExitWith "0" (vsite 130 175)] (vsite 42 88) stdMainSig)] }
     [(vectorFile, vectorInterface)]
 
--- Neither unit includes the module of the field's unlisted path.
+-- The field alone selects vector before and after typing.
 #guard judgedClean fieldOnly
-#guard !fieldOnly.unitModules.contains vectorMod
-#guard !((fieldOnly.typed fixtureParams l3Fixture).unitModules.contains vectorMod)
+#guard fieldOnly.unitModules == holderModules
+#guard (fieldOnly.typed fixtureParams l3Fixture).unitModules == holderModules
 #guard holderFieldTy fieldOnly == some (Kernel.Ty.named tallyId [] [])
-#guard !hasTally fieldOnly
+#guard hasTally fieldOnly
 #guard inventoryNamesTally fieldOnly
 
 /-- A prefilled call can select a module even when no statement calls it. -/
