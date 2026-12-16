@@ -85,7 +85,7 @@ private def typedCalls (p : Program) (owner target : String) : List Callee :=
 
 private def helperRef : DeclRef := .decl Kernel.bundleModule "helper"
 
-private def forwardedTarget : Callee := .func (here "take") [] [.ref helperRef [.head "u8" 0] []]
+private def forwardedTarget : Callee := .func (here "take") [] [.ref helperRef [[.head "u8" 0]] []]
 
 private def forwardedEdges (p : Program) (owner : String) : List (List String) :=
   match (p.view constructedFile).decls.find? (·.name == owner) with
@@ -95,8 +95,8 @@ private def forwardedEdges (p : Program) (owner : String) : List (List String) :
     ((Kernel.edgesOf sc d).filter (·.dst == helperRef)).map fun e => e.args.map Kernel.EdgeArg.text
 
 private def forwardingCycle : Program :=
-  let first := .decl (bindingView "A" "I" [] [{ member := "m", fn := ⟨.here, ["B", "m"]⟩,
-                                               site := cat 66 72 }] (cat 50 65))
+  let entry : BindEntry := { member := "m", fn := ⟨.here, ["B", "m"]⟩, site := cat 66 72 }
+  let first := .decl (bindingView "A" "I" [] [entry] (cat 50 65))
   constructed [iface, first, binding boundMember [], mainWith []]
 
 private def qualifiedFormal (args : List TyW) : Program :=
