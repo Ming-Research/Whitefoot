@@ -400,6 +400,9 @@ import Whitefoot.TypeProof.WrittenUses
 import Whitefoot.TypeProof.Generated
 import Whitefoot.TypeProof.Calls
 import Whitefoot.TypeProof.ModuleVerdicts
+import Whitefoot.TypeProof.ReportModules
+import Whitefoot.TypeProof.ReportStages
+import Whitefoot.TypeProof.ModuleReports
 import Whitefoot.TypeProof.InitializerValues
 import Whitefoot.TypeProof.ModuleResolution
 import Whitefoot.TypeProof.ModuleFields

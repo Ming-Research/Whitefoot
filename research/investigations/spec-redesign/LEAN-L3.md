@@ -332,8 +332,8 @@ supply, so its row names piece 11 as a whole.
 | 11 #1267 | `TypingState.lean` | Part 2 proves `NoReferenceStored` (`noReferenceStored`) and `BinderTypeFunctional` (`binderTypeFunctional`) | None |
 | 11 #1268 | `EntryViews.lean`, `EntryCongruence.lean` | Part 3: `typedViewsEntryFree` proves `TypedViewsEntryFree`, typing's view, inventory and bound unit under a changed entry list | None |
 | 11 #1269 | `ModuleVerdicts.lean` | Part 4a, `L3.SourceFormat`, `L3.RawModulesPass`, prelude and qualified lookup corrections, `L3.selectedEntryHeader` and `moduleVerdictSources_of_parts` | `InventorySources` (10) and the statements of 4b–4d |
-| 11 report transfer | `ModuleReports.lean` | Part 4b, `ModuleReportSources`, including original TYPE-9 checks | No formation or resolution premise |
-| 11 argument resolution | `InitializerValues.lean`, `ModuleResolution.lean` | Part 4c, `moduleResolutionSources_of_inventory` gives `ModuleResolutionSources` | `InventoryConditionsGiveOnce` of 10 |
+| 11 #1327 | `ModuleReports.lean`, `ReportModules.lean`, `ReportStages.lean` | Part 4b, `moduleReportSources`, including original TYPE-9 checks | No formation or resolution premise |
+| 11 #1328 | `InitializerValues.lean`, `ModuleResolution.lean` | Part 4c, `moduleResolutionSources_of_inventory` gives `ModuleResolutionSources` | `InventoryConditionsGiveOnce` of 10 |
 | 11 field types | `ModuleFields.lean` | Part 4d, `ModuleFieldSources`, field application and scope given the original reports and `ArgumentsPass` | Written expansion and argument type clauses of 2, 10, `NoReferenceStored` (#1267) |
 | 11 #1270 | `ScopeTypes.lean` | Part 5: `ScopeTypeSources` | 2, 5, 6, 9, 10, `ModuleVerdictSources`, `ModuleReportSources` |
 | 11 #1271 | `Views.lean` | Part 6: `ViewSources`, the encoder and `ViewOf` | 2, 9, 10, `ModuleVerdictSources`, `ScopeTypeSources`; part 1's `TypingFillsView` and `L3.valueType_iff` as merged lemmas |
@@ -1248,12 +1248,14 @@ uses 641 lines of `EntryCongruence` for a change that keeps declarations
 identical. Erasure adds a pass over the records but avoids maintaining a
 congruence lemma for each typing operation.
 
-**The four items.** `TypeProof/ModuleVerdicts.lean` joins the open
+**The four items.** `TypeProof/ModuleVerdicts.lean` joins the
 `InventorySources`, `ModuleReportSources`, `ModuleResolutionSources`
 and `ModuleFieldSources` statements in `moduleVerdictSources_of_parts`.
-The unconditional `ModuleVerdictSources` stays open. Parts 4b, 4c and
-4d can proceed independently. The syntax projection must separately
-establish `L3.SourceFormat`.
+Part 4b proves `ModuleReportSources` by transferring the verdicts of
+any checked program to its erased records, then recovering the original
+program from the typed records by `SourceFormat.unfilled`. Parts 4c and
+4d and the unconditional `ModuleVerdictSources` stay open. The syntax
+projection must separately establish `L3.SourceFormat`.
 
 For arbitrary records, `check_accept_walks_end` extracts `RawModulesPass`
 and completion of each named entry walk from acceptance, the second
