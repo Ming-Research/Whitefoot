@@ -1,4 +1,4 @@
-name: Validate sanitizer execution
+name: Check concurrent sanitizer child runs
 on:
   push:
     branches: ['wf-try/**']
@@ -20,7 +20,7 @@ jobs:
       fail-fast: false
       matrix:
         sanitizer: [asan, tsan]
-        part: [programs]
+        part: [conformance 1/3]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -47,31 +47,46 @@ jobs:
       - name: Fetch locked compiler dependencies
         run: cargo fetch --locked --manifest-path compiler/Cargo.toml
 
-      - name: Prepare the failure controls
-        if: matrix.sanitizer == 'asan'
+      - name: Instrument conformance child lifetimes
         run: |
+          echo "WF1073_TRACE=$RUNNER_TEMP/wf1073-launches.tsv" >> "$GITHUB_ENV"
           python3 - <<'PYTHON'
           from pathlib import Path
 
-          path = Path("compiler/tests/conformance/adapter.rs")
-          text = path.read_text()
-          signature = "fn sanitizer_case_workers_overlap_and_return_results_in_selection_order() {"
+          adapter = Path("compiler/tests/conformance/adapter.rs")
+          text = adapter.read_text()
+          for module, mode in (("module", "ordinary"), ("module", "parallel")):
+              invocation = "execute(&sanitized(" + module + "), case.arrange.as_ref())"
+              assert text.count(invocation) == 2 - (mode == "parallel")
+              text = text.replace(
+                  invocation,
+                  f'execute_observed(&sanitized({module}), case.arrange.as_ref(), Some((&case.id, "{mode}")))',
+                  1,
+              )
+          signature = "fn execute(module: &str, arrange: Option<&Arrangement>) -> Verdict {"
           assert text.count(signature) == 1
-          path.write_text(text.replace(signature, signature + r"""
-              if let Some(control) = std::env::var_os("WF1073_NEGATIVE_CONTROL") {
-                  assert_eq!(control, "report", "deliberate case failure");
-                  let dir = invocation_directory();
-                  std::fs::write(dir.join("probe.c"), "#include <limits.h>\nint main(void) { volatile int max = INT_MAX; return max + 1; }\n").expect("write probe");
-                  let built = Command::new("/usr/bin/clang")
-                      .current_dir(&dir)
-                      .args(["-fsanitize=undefined", "probe.c", "-o", "probe"])
-                      .output().expect("compile the report probe");
-                  assert!(built.status.success(), "{built:?}");
-                  let mut probe = Command::new(dir.join("probe"));
-                  let result = ProgramChild::spawn(&mut probe).expect("start report probe").wait_with_output().expect("wait for report probe");
-                  std::fs::remove_dir_all(dir).expect("remove probe directory");
-                  assert_eq!(result.status.code(), Some(86), "the instrumented child exits as expected");
-                  return;
+          text = text.replace(signature, signature + """
+              execute_observed(module, arrange, None)
+          }
+
+          fn execute_observed(module: &str, arrange: Option<&Arrangement>, trace: Option<(&str, &str)>) -> Verdict {
+          """)
+          spawn = '    let mut child = ProgramChild::spawn(&mut command).expect("run conformance case executable");'
+          assert text.count(spawn) == 1
+          text = text.replace(spawn, spawn + """
+              static TRACE_CLOCK: OnceLock<std::time::Instant> = OnceLock::new();
+              let launched = trace.map(|_| TRACE_CLOCK.get_or_init(std::time::Instant::now).elapsed());
+          """)
+          wait = "    let finished = child.wait_with_output();"
+          assert text.count(wait) == 1
+          adapter.write_text(text.replace(wait, wait + r"""
+              if let Some((id, mode)) = trace {
+                  let completed = TRACE_CLOCK.get().expect("trace clock").elapsed();
+                  let launched = launched.expect("trace starts at child launch");
+                  let trace = std::env::var_os("WF1073_TRACE").expect("case trace path");
+                  let mut trace = std::fs::OpenOptions::new().create(true).append(true).open(trace).expect("open case trace");
+                  trace.write_all(format!("{id}\t{mode}\t{}\t{}\n", launched.as_nanos(), completed.as_nanos()).as_bytes())
+                      .expect("record child lifespan");
               }
           """))
           PYTHON
@@ -102,25 +117,9 @@ jobs:
         env:
           PART: ${{ matrix.part }}
         run: |
-          case "$PART" in
-            conformance\ *)
-              export WHITEFOOT_CONFORMANCE_SHARD="${PART#conformance }"
-              filter=the_corpus_reaches_its_declared_verdict
-              stage=conformance
-              ;;
-            programs)
-              # Every test of the target but the conformance walk, which the
-              # shards above run, and the tests that only check source and
-              # build no program, which the gate's corpus parts run and a
-              # sanitizer has nothing to report on.
-              filter="--skip the_corpus_reaches_its_declared_verdict"
-              for source_only in conformance::adapter::ledger:: a_shared_proof_receipt_cache_reaches \
-                  canonical_corpus:: checker_work:: receipt_coverage::; do
-                filter="$filter --skip $source_only"
-              done
-              stage=programs
-              ;;
-          esac
+          export WHITEFOOT_CONFORMANCE_SHARD="${PART#conformance }"
+          filter=the_corpus_reaches_its_declared_verdict
+          stage=conformance
           set -o pipefail
           make -C compiler test-corpus-${{ matrix.sanitizer }} \
             SANITIZER_FILTER="$filter" SANITIZER_STAGE="$stage" | tee "$RUNNER_TEMP/wf1073-libtest.txt"
@@ -132,59 +131,51 @@ jobs:
         if: always()
         run: perl .github/run-check.pl --budget-verdict "$WHITEFOOT_TIME_BUDGET_RECORD"
 
-      - name: Verify the programs test selection
-        if: matrix.part == 'programs'
+      - name: Check the required child runs and find overlapping cases
+        env:
+          PART: ${{ matrix.part }}
         run: |
-          make -C compiler test-corpus-${{ matrix.sanitizer }} \
-            SANITIZER_FILTER=--list SANITIZER_STAGE=programs > "$RUNNER_TEMP/wf1073-program-list.txt"
           python3 - <<'PYTHON'
+          from collections import Counter
           from pathlib import Path
+          import json
           import os
-          import re
 
-          root = Path(os.environ["RUNNER_TEMP"])
-          listing = (root / "wf1073-program-list.txt").read_text()
-          checked = (root / "wf1073-libtest.txt").read_text()
-          excluded = (
-              "the_corpus_reaches_its_declared_verdict", "conformance::adapter::ledger::",
-              "a_shared_proof_receipt_cache_reaches", "canonical_corpus::", "checker_work::",
-              "receipt_coverage::",
+          index, count = map(int, os.environ["PART"].split()[1].split("/"))
+          manifest = Path("tests/conformance/manifest.jsonl")
+          records = [json.loads(line) for line in manifest.read_text().splitlines()
+                     if line.strip() and not line.lstrip().startswith("#")]
+          cases = [record for record in records if "id" in record]
+          expected = Counter((case["id"], mode) for case in cases[index - 1::count]
+                             if case["expect"]["kind"] == "run" for mode in ("ordinary", "parallel"))
+          launches = Path(os.environ["WF1073_TRACE"]).read_text().splitlines()
+          rows = [(case, mode, int(start), int(end))
+                  for case, mode, start, end in (line.split("\t") for line in launches)]
+          actual = Counter((case, mode) for case, mode, _, _ in rows)
+
+          def compare(observed):
+              missing = expected - observed
+              extra = observed - expected
+              if missing or extra:
+                  raise ValueError(f"missing {dict(missing)}, extra {dict(extra)}")
+
+          compare(actual)
+          overlap = max(
+              (min(end, other_end) - max(start, other_start), case, mode, other_case, other_mode)
+              for i, (case, mode, start, end) in enumerate(rows)
+              for other_case, other_mode, other_start, other_end in rows[i + 1:]
+              if case != other_case
           )
-          expected = sorted(name for name in re.findall(r"^(\S+): test$", listing, re.M)
-                            if not any(part in name for part in excluded))
-          actual = sorted(re.findall(r"^test (\S+) \.\.\. (?:ok|ignored(?:, .*)?)$", checked, re.M))
-          assert expected and expected == actual, (sorted(set(expected) - set(actual)), sorted(set(actual) - set(expected)))
-          print(f"All {len(actual)} selected corpus program tests reported their results")
+          shared, case, mode, other_case, other_mode = overlap
+          assert shared > 0, "no independent child lifetimes overlapped"
+          print(f"{case} ({mode}) and {other_case} ({other_mode}) overlapped by {shared} ns")
+          print(f"Observed {actual.total()} launches for {len(expected) // 2} manifest cases in both modes")
+          first_launch = next(iter(actual))
+          actual[first_launch] -= 1
+          try:
+              compare(actual)
+          except ValueError as wrong:
+              print(f"Omitted-execution control failed as required: {wrong}")
+          else:
+              raise AssertionError("an omitted execution passed")
           PYTHON
-
-      - name: Verify corpus failure and unexpected sanitizer report
-        if: matrix.sanitizer == 'asan'
-        run: |
-          for control in test-failure report; do
-            if WF1073_NEGATIVE_CONTROL="$control" make -C compiler test-corpus-${{ matrix.sanitizer }} SANITIZER_FILTER=sanitizer_case_workers_overlap_and_return_results_in_selection_order SANITIZER_STAGE=programs > "$RUNNER_TEMP/control-$control.log" 2>&1; then
-              echo "the $control control passed unexpectedly" >&2
-              exit 1
-            fi
-          done
-          grep -F 'deliberate case failure' "$RUNNER_TEMP/control-test-failure.log"
-          grep -E '== END compiler/corpus-asan-programs: .* exit 101 ==' "$RUNNER_TEMP/control-test-failure.log"
-          grep -E '== END compiler/corpus-asan-programs: .* exit 0 ==' "$RUNNER_TEMP/control-report.log"
-          grep -F 'runtime error: signed integer overflow' "$RUNNER_TEMP/control-report.log"
-          grep -E 'Error 1$' "$RUNNER_TEMP/control-report.log"
-
-      - name: Verify prerequisite failures return a nonzero status
-        if: matrix.sanitizer == 'asan'
-        run: |
-          export HOST_TOOLCHAIN_DIR="$RUNNER_TEMP/wf1073-failed-install"
-          export HOST_TOOLCHAIN_INSTALL='exit 37'
-          sh .github/host-toolchain.sh start sanitizers
-          if sh .github/host-toolchain.sh wait sanitizers > "$RUNNER_TEMP/control-install.log" 2>&1; then
-            exit 1
-          fi
-          grep -F 'the install ended with status 37' "$RUNNER_TEMP/control-install.log"
-          cd compiler
-          if perl ../.github/run-check.pl compiler/test-build-sanitized-corpus cargo test --profile gate --test no-wf1073-target --locked --offline --no-run > "$RUNNER_TEMP/control-build.log" 2>&1; then
-            exit 1
-          fi
-          grep -F 'no test target named `no-wf1073-target`' "$RUNNER_TEMP/control-build.log"
-          grep -E '== END compiler/test-build-sanitized-corpus: .* exit 101 ==' "$RUNNER_TEMP/control-build.log"
