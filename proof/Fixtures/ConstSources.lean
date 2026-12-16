@@ -1,4 +1,6 @@
 import Fixtures.Chapter6
+import Fixtures.VerdictInputs
+import Whitefoot.OpTable
 import Whitefoot.TypeProof.Sources
 
 /-!
@@ -448,4 +450,60 @@ example : Expands (scope owner) none (cat 40 70) items
    (.semantic, Kernel.condRej "CONST-1" 4 (cat 57 58) ["256", "256", "u8"])]
 
 end Complete
+
+/-! ## Symbolic arguments at call heads -/
+
+namespace CallHeads
+
+private def pair : DeclView :=
+  { kind := .struct, name := "Pair", generic := true, site := cat 1 20,
+    header := { generics := [{ name := "T" }, { kind := "const", name := "k", ty := tyP "u64" }] } }
+
+private def symbolic : TyW := [.const { left := .name "n" }]
+
+private def makePair (reversed : Bool) : CallW :=
+  { callee := here "Pair", site := cat 50 62,
+    bare := if reversed then [symbolic, tyP "u8"] else [tyP "u8", symbolic] }
+
+private def convert (extra : Bool) : CallW :=
+  callW (here "cvt") (cat 50 75) [("", lit "1" "u8" (cat 70 74))]
+    ([tyP "u8", tyP "u64"] ++ if extra then [symbolic] else [])
+
+private def program (c : CallW) : Program :=
+  let fn := fnView "f"
+    { generics := [{ kind := "const", name := "n", ty := tyP "u64" }],
+      results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] }
+    [stmt (.letE "x" (.call c)) (cat 42 76),
+     stmt (.ret [.atom (lit "unit" "" (cat 85 89))]) (cat 78 90)] (cat 23 41)
+  { host := stdHost, stdRoot := Kernel.Modules.Reader.stdDir, graphs := [], main := .bundle [constructedFile],
+    records := [(constructedFile, { items := [.decl pair, .decl { fn with generic := true }] })] }
+
+private def source (p : Program) : Bool :=
+  VerdictInputs.unfilled p && p.records.all fun (f, r) =>
+    r.decls.all fun d => Kernel.L3.SourceRecord.paths f r d && Kernel.L3.SourceRecord.shape d
+
+private def positions (p : Program) :=
+  (slotsOf fixtureParams l3Fixture p "f").map fun a =>
+    (a.position, a.receiver, (Kernel.elabConst a.source a.point a.sites.argument a.value).toOption)
+
+-- The constructor has one type parameter followed by a const [FN-2, CONST-1].
+#guard source (program (makePair false))
+#guard VerdictInputs.clean fixtureParams l3Fixture (program (makePair false))
+#guard positions (program (makePair false)) == [(1, some Kernel.Ty.u64, some (.param 0))]
+#guard source (program (makePair true))
+#guard positions (program (makePair true)) == [(0, none, some (.param 0))]
+#guard !VerdictInputs.clean fixtureParams l3Fixture (program (makePair true))
+
+-- OP-7 admits the source and destination types and no third argument.
+#guard source (program (convert false))
+#guard VerdictInputs.clean fixtureParams l3Fixture (program (convert false))
+#guard Kernel.opRowType (Kernel.Inventory.ofProgram fixtureParams l3Fixture (program (convert true)))
+  [] "cvt" [Kernel.Ty.u8, Kernel.Ty.u64] [Kernel.Ty.u8] == some Kernel.Ty.u64
+#guard source (program (convert true))
+#guard positions (program (convert true)) == [(2, none, some (.param 0))]
+#guard Kernel.Modules.resolvePath fixtureParams (program (convert true)) Kernel.bundleModule
+  constructedFile .callable (here "cvt") |>.isNone
+#guard !VerdictInputs.clean fixtureParams l3Fixture (program (convert true))
+
+end CallHeads
 end Kernel.Modules.Fixtures.ConstSources
