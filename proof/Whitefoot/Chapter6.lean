@@ -673,7 +673,13 @@ def calleeView (sc : NameScope) (nt : Nat) (i : Nat) (c : CallW) : Option Callee
           | none => []
         some (.op k declared)
   | some (.op _) => some (.op .other [])
-  | _ => none
+  | some (.construct ..) => none
+  | none =>
+    -- MOD-10 still reads the arguments of an unresolved ordinary path.
+    -- Retain its template only when L13 cannot turn it into an edge.
+    if c.member.isSome || isTypeSpelling (c.callee.comps.getLast?.getD "") ||
+        (Modules.resolveFn sc.pr sc.p sc.m sc.f c.callee).isSome then none
+    else functionView sc nt i c
 
 mutual
 /-- A type and every type argument in it, at any depth. -/
