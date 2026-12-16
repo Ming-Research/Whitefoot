@@ -1306,7 +1306,7 @@ Three of the statements are false of the model as it stands.
   model (same run, line 75). `Fixtures/Modules.lean` relies on this:
   `fnDef` and `mainDef` write the calls and types of conformance cases into
   views with no statements.
-- `ViewOf`'s last conjunct: `typesOf` reads the typed view's `types`.
+- In the type equivalence of `ViewOf`, `typesOf` reads the typed view's `types`.
   `typedDecl` fills that list from results, bound locals and literal
   suffixes. `ValueType`, through `TypeRoot`, also holds an owned result
   the body evaluates without binding it. For `one();`, `one`'s `u64` was
@@ -1392,7 +1392,7 @@ repairs. It writes the body of every function of `Fixtures/Modules.lean`,
 statements transcribed from its case, so no fixture writes a view's calls or
 types. It also fills the typed view's types from `valueTypes`, the owned
 types of parameters, results and every value a statement evaluates, the
-types `ValueType` holds of (`L3.valueType_iff`); `ViewOf`'s last conjunct
+types `ValueType` holds of (`L3.valueType_iff`). The type equivalence in `ViewOf`
 then holds of an unbound result too.
 
 ### Typing under a change of entries (#1268)
@@ -2573,6 +2573,104 @@ with `entryRequestOps`, including on graphs with entries cleared.
 
 The number of different keys as a function of source size is a
 separate question.
+
+#### One requesting row in every view (#1348)
+
+Can two interpretations of the same typed calls disagree about the
+full nominal request at one row? The distinction in part 6 above does
+not by itself settle part 8. In the model at `cd8049021`, the answer
+is yes, conditional on the view producer the composition already takes.
+The example concerns records admitted by the model. It makes no claim
+that a parser assigns the same span to two written calls.
+
+**Kernel result.** [The probe at 115e135b5](https://github.com/Ming-Research/Whitefoot/blob/115e135b5cb3be9b1023d395a5ec24b2c773d831/proof/Fixtures/EntryChecks.lean#L316-L935)
+passed [proof](https://github.com/Ming-Research/Whitefoot/actions/runs/49729698674/job/153192620552).
+Its final example proves
+
+```lean
+ViewSources → FullArgumentsRead → EntryRequestsEnumerated →
+  EntryRowsRecovered → ¬ EntryVisitsScheduled
+```
+
+The four premises are open inputs to `entryChecksExact_of_parts` on
+that revision. The result rules out proving all five statements together.
+It does not independently construct a global faithful encoder or disprove
+the scheduling implication in isolation. The proof uses `decide +kernel`
+for the concrete reductions. The small `withHolder` case remains in the
+fixture. The linked proof is specific to the old statements.
+
+* `source` and `premises` give the module and entry evidence, including
+  unfilled records, paths and shapes for both files and a selector
+  satisfying `SelectsByContent`. The first view comes from `ViewSources`.
+  The closure contains `main`, `g<fn a>`, `g<fn b>` and `exit_status`.
+  Both calls to `g` have span 800–805. Its body constructs
+  `Holder<fn work>` at 205–215.
+* `exchanged_faithful` and `swapped` give the second interpretation.
+  `closureWalkExact` places every reachable key in the checked list.
+  Exchanging the two keys preserves call membership in both directions
+  at each site and preserves the type list at each key. The other
+  conjuncts of `ViewOf` are independent of the encoding.
+* `reachable` inverts the written calls. `onlyHolder` inverts all four
+  constructors of `Requested`, including the signature of the pending
+  function. The exit type is a host type. No argument, inferred item
+  or field yields a second source. A request identifies its caller by
+  the full argument of `Holder`. The two possible terms have one erased
+  key. Neither full term has a fixed requesting index across the two
+  views (`noCommon`).
+* `incompatible` applies to **any** inspection list. The recovered row
+  at index 1 must name `g`. Its construction supplies a direct request,
+  so `VisitClosure.seeds` forces a visit. `VisitSources` rules out every
+  such visit. `finite` covers `Needed` by the two full terms. `conflict`
+  uses the larger of the closure fuel and the promised schedule bound,
+  with stability of the completed closure. Returning unfinished forever
+  cannot satisfy the statement.
+
+**Two repairs.** [The comparison at a8b360ba8](https://github.com/Ming-Research/Whitefoot/blob/a8b360ba817d510597553470697bc5f8386a544b/proof/Fixtures/EntryChecks.lean#L937-L984)
+passed [proof](https://github.com/Ming-Research/Whitefoot/actions/runs/49730409525/job/153194923327).
+Both arguments start with the same invariant. Each retained demand,
+restored to the original program, is requested by the full instance
+recovered at its index.
+
+1. `shared` uses the witness of `Recovers` once for the whole list.
+   This suffices for the genuine requests in part 7. It would change
+   `VisitSources` and the provenance promised by `CheckedNominals` to
+   part 9 and `EntryCoverage`. Choosing an encoder per visit would give
+   an even weaker result.
+2. `anchored` proves the existing `VisitSources` when each view uses
+   the same key for each reachable instance. The very same requester
+   then works in every view, even if its full arguments cannot be
+   reconstructed from the key. The equation concerns the forward map
+   only. It has no finiteness or entry-success premise.
+
+The second approach was selected for #1348. The merged #1281
+(`TypeProof/Expansion.lean` at `92f4c7f6d`) provides a concrete
+`L3.encoding`. Its callback law excludes exchanging the two concrete
+keys in this example (`exchangeFails` in `Fixtures/EntryChecks.lean`).
+The `withHolder` guard now uses `FullArguments.read`, `entryRequestOps`
+and `EntryRows.liftRows` with that encoding to look for the corresponding
+full demand at the construction site in each of rows 1 and 2.
+The old contradiction is specific to the earlier laws. Readback alone does not establish
+equality of token lists. The comparison proves that the primitive heads
+`u8` with arities 0 and 1 both decode to the same type, without claiming
+that the typed view emits the second spelling.
+
+`ViewOf` now requires `enc.pack i = encoding.pack i` at each reachable
+`i`. The producer of `ViewSources` (#1271) can discharge this clause by
+reflexivity for the concrete encoder and still has to establish the rest
+of the view. `ViewOf.agree` transports the requesting instance across
+views. The laws for arbitrary inputs in `EncodingFaithful`, the erased
+identity of nominals, the call and type equivalences, and the schedule
+and report statements stay intact.
+
+`TypeProof/EntryVisits.lean` seeds one queue in row order. A cursor
+advances past one retained request at a time. The proof reconstructs
+the direct requests followed by the field requests of the processed
+prefix. Looking up a key in that stream selects the same full request
+as looking it up in the queue. `EntryVisits.first_at` carries this
+fact through grouping by row and restoration of the program to the
+actual inspections. Grouping can change the order between rows.
+The erased image of `Needed` bounds the number of steps. Only the
+eventual completion argument uses its finiteness.
 
 ## Cost of visiting instances
 
