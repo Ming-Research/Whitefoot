@@ -349,6 +349,8 @@ import Whitefoot.TypeProof.Segments
 import Whitefoot.TypeProof.Typing
 import Whitefoot.TypeProof.Roots
 import Whitefoot.TypeProof.TypingState
+import Whitefoot.TypeProof.EntryCongruence
+import Whitefoot.TypeProof.EntryViews
 import Whitefoot.TypeProof.Cells
 import Whitefoot.TypeProof.Instances
 import Whitefoot.TypeProof.WrittenCycles
