@@ -693,33 +693,24 @@ jobs:
           exit "$programs_status"
 
       # Collect records outside the owned group, which a deadline may stop
-      # before the launcher can finish waiting. The wrapper's verdict treats a
-      # missing file as empty, so check each required input before judging.
+      # before the launcher can finish waiting. Judge each record with its own
+      # pending markers, and require both chain records once the launcher ran.
       - name: Hold every stage to its time budget
         if: always()
         shell: bash
         env:
           WINDOWS_CHECKS_OUTCOME: ${{ steps.windows-checks.outcome }}
         run: |
-          record=${WHITEFOOT_TIME_BUDGET_RECORD:-}
-          merged=$(mktemp)
-          trap 'rm -f "$merged"' EXIT
-          status=0
-          if [ ! -f "$record" ] || ! cat "$record" >> "$merged"; then
-            echo "no stage ran under run-check.pl or the time budget record '$record' is unreadable" >&2
-            status=1
+          if [ -z "${WHITEFOOT_TIME_BUDGET_RECORD:-}" ]; then
+            echo "no stage ran under run-check.pl" >&2
+            exit 1
           fi
-          if [ -n "$record" ] && [ "${WINDOWS_CHECKS_OUTCOME:-skipped}" != skipped ]; then
-            for chain in native programs; do
-              child_record="$record.$chain"
-              if [ ! -f "$child_record" ] || ! cat "$child_record" >> "$merged"; then
-                echo "the $chain time budget record '$child_record' is missing or unreadable" >&2
-                status=1
-              fi
-            done
+          record=$WHITEFOOT_TIME_BUDGET_RECORD
+          set -- "$record"
+          if [ "${WINDOWS_CHECKS_OUTCOME:-skipped}" != skipped ]; then
+            set -- "$@" "$record.native" "$record.programs"
           fi
-          perl .github/run-check.pl --budget-verdict "$merged" || status=$?
-          exit "$status"
+          perl .github/run-check.pl --budget-verdict "$@"
 
       # Only in a run the engine asked for: the seconds and the budget of each
       # stage of this job, as on the Linux job. The records are the three the

@@ -506,6 +506,20 @@ jobs:
         with:
           name: test-results
           pattern: junit-*
+      # A merge can succeed with only some of the matrix artifacts. Check
+      # the result the engine reads against the full list of successful jobs.
+      - uses: actions/download-artifact@v4
+        if: ${{ success() && inputs.call && needs.gate.result == 'success' }}
+        with:
+          name: test-results
+          path: ${{ runner.temp }}/test-results
+      - name: Check the stage files
+        if: ${{ success() && inputs.call && needs.gate.result == 'success' }}
+        env:
+          GATE_JOBS: ${{ needs.groups.outputs.jobs }}
+        run: |
+          python3 -B .github/junit.py check-stage-files --command gate \
+            --units "$GATE_JOBS" --dir "$RUNNER_TEMP/test-results"
       - name: Require every group job of this run green
         if: ${{ inputs.call }}
         env:

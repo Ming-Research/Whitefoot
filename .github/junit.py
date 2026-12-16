@@ -68,6 +68,10 @@ JUnit; this script reads what libtest and cargo print and writes it.
     A record with no stage file gives no row, and no budget row means no
     budgets file.
 
+  junit.py check-stage-files --command NAME --units JSON --dir DIR
+
+    Require both CSV files for each unit in the JSON array of job names.
+
   junit.py --self-test
 
     The script's own tests.
@@ -428,11 +432,15 @@ def stage_rows(records, require_records):
     return rows
 
 
+def stage_file_stem(command, unit):
+    return re.sub(r"[^A-Za-z0-9._-]+", "_", command + "-" + unit).strip("_")
+
+
 def write_stages(command, unit, out_dir, records, require_records=False):
     """Write the seconds and the budgets of a job's stages beside each other in `out_dir`."""
     rows = stage_rows(records, require_records)
     os.makedirs(out_dir, exist_ok=True)
-    name = re.sub(r"[^A-Za-z0-9._-]+", "_", command + "-" + unit).strip("_")
+    name = stage_file_stem(command, unit)
     budgets = {}
     for label, _, budget in rows:
         if budget:
@@ -462,6 +470,10 @@ def main(argv):
     stages.add_argument("--out-dir", required=True)
     stages.add_argument("--record", action="append", default=[], required=True)
     stages.add_argument("--require-records", action="store_true")
+    check_stages = commands.add_parser("check-stage-files")
+    check_stages.add_argument("--command", dest="stage_command", required=True)
+    check_stages.add_argument("--units", type=json.loads, required=True)
+    check_stages.add_argument("--dir", required=True)
     job = commands.add_parser("job")
     job.add_argument("--job", required=True)
     job.add_argument("--out", required=True)
@@ -475,6 +487,18 @@ def main(argv):
     job.add_argument("--cases-log")
     job.add_argument("--budget-out", type=int)
     args = parser.parse_args(argv)
+    if args.command == "check-stage-files":
+        if not isinstance(args.units, list) or not args.units or any(not isinstance(unit, str) for unit in args.units):
+            parser.error("--units must be a nonempty JSON array of job names")
+        missing = []
+        for unit in args.units:
+            stem = stage_file_stem(args.stage_command, unit)
+            for suffix in (".seconds.csv", ".budgets.csv"):
+                if not os.path.isfile(os.path.join(args.dir, stem + suffix)):
+                    missing.append(f"{unit} ({stem + suffix})")
+        if missing:
+            print("stage timing collection failed: missing " + ", ".join(missing), file=sys.stderr)
+        return int(bool(missing))
     if args.command == "stages":
         try:
             write_stages(args.stage_command, args.unit, args.out_dir, args.record, args.require_records)
@@ -832,11 +856,10 @@ class Tests(unittest.TestCase):
             with open(record + ".stages", "w", encoding="utf-8") as handle:
                 handle.write("check/example\t1.000\t10\n")
             artifact = os.path.join(directory, "test-results")
-            for unit in [*jobs[::2], "unit 2 of 4 (ubuntu-24.04)"]:
+            for unit in [jobs[0], jobs[2], "unit 2 of 4 (ubuntu-24.04)"]:
                 write_stages("gate", unit, artifact, [record])
             env = {**os.environ, "RUNNER_TEMP": directory, "GATE_JOBS": json.dumps(jobs)}
-            root = os.path.dirname(WORKFLOWS)
-            repo = os.path.dirname(root)
+            repo = os.path.dirname(os.path.dirname(WORKFLOWS))
 
             def run():
                 return subprocess.run(["sh", "-ec", checks[0]], cwd=repo, env=env, capture_output=True, text=True)

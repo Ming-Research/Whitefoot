@@ -667,7 +667,7 @@ group_windows_verdict() {
     status=0
     run_windows_verdict GITHUB_EVENT_NAME=push GITHUB_REF=refs/heads/main WHITEFOOT_TIME_BUDGET_RECORD="$dir/no-such-record" > "$dir/verdict-gone.log" 2>&1 || status=$?
     test "$status" -eq 1
-    grep -q 'no stage ran under run-check.pl' "$dir/verdict-gone.log"
+    grep -F "cannot read budget record $dir/no-such-record" "$dir/verdict-gone.log"
     record=$dir/verdict-record
     export WHITEFOOT_TIME_BUDGET_RECORD="$record"
     : > "$record"
@@ -686,6 +686,16 @@ group_windows_verdict() {
         done
     done
 
+    # The native chain's failed write remains visible even though the primary
+    # and both chain records can be read.
+    mkdir "$record.native.pending"
+    : > "$record.native.pending/stage-interrupted"
+    status=0
+    run_windows_verdict WINDOWS_CHECKS_OUTCOME=success > "$dir/verdict-incomplete.log" 2>&1 || status=$?
+    test "$status" -eq 1
+    grep -F "$record.native: incomplete timing records" "$dir/verdict-incomplete.log"
+    unlink "$record.native.pending/stage-interrupted"
+
     # A missing child and an unreadable input both fail before a merge, and
     # the remaining records still reach the budget verdict.
     mv "$record.native" "$record.native-saved"
@@ -702,7 +712,7 @@ group_windows_verdict() {
     status=0
     run_windows_verdict WINDOWS_CHECKS_OUTCOME=failure > "$dir/verdict-unreadable.log" 2>&1 || status=$?
     test "$status" -eq 1
-    grep -q 'no stage ran under run-check.pl' "$dir/verdict-unreadable.log"
+    grep -F "cannot read budget record $record:" "$dir/verdict-unreadable.log"
     grep -q '^  ENFORCED: windows-image-imports took' "$dir/verdict-unreadable.log"
     grep -q '^  ENFORCED: windows-corpus took' "$dir/verdict-unreadable.log"
 }

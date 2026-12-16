@@ -4,11 +4,13 @@
 use strict;
 use warnings;
 use Cwd qw(getcwd);
+use Errno qw(ENOENT);
+use Fcntl qw(O_CREAT O_EXCL O_WRONLY);
 use File::Basename qw(dirname);
 use POSIX qw(WNOHANG setpgid);
 use Time::HiRes qw(clock_gettime CLOCK_MONOTONIC sleep);
 
-my $usage = "usage: run-check.pl [--row ROW] LABEL COMMAND [ARG ...] | --budget-verdict RECORD\n";
+my $usage = "usage: run-check.pl [--row ROW] LABEL COMMAND [ARG ...] | --budget-verdict RECORD [RECORD ...]\n";
 # --row ROW holds the stage to the budget row ROW of the table instead of the
 # row of its LABEL: the stage still prints, records and is told apart in the
 # logs by LABEL, and only the seconds it is compared with come from ROW.
@@ -20,8 +22,9 @@ if (@ARGV && $ARGV[0] eq '--row') {
 }
 @ARGV >= 2 or die $usage;
 if (!defined $row && $ARGV[0] eq '--budget-verdict') {
-    @ARGV == 2 && $ARGV[1] ne '' or die $usage;
-    budget_verdict($ARGV[1]);
+    shift;
+    die $usage if grep { $_ eq '' } @ARGV;
+    budget_verdict(@ARGV);
 }
 my $label = shift;
 my $stage_group = delete $ENV{WHITEFOOT_CHECK_STAGE_GROUP};
@@ -81,12 +84,23 @@ $ENV{WHITEFOOT_CHECK_LOCK_DIR} = $lock;
 # every processor available to this process, unless the caller names fewer:
 # the lock above already keeps other heavy commands off the host.
 my $budget_record = $ENV{WHITEFOOT_TIME_BUDGET_RECORD} // '';
+my ($pending_record, $record_failed);
 if ($budget_record ne '') {
     # Checked before the stage runs, so a record that cannot be written stops
     # the command here instead of changing a finished stage's status.
     $budget_record =~ m{^/} or die "WHITEFOOT_TIME_BUDGET_RECORD must be an absolute path\n";
     open my $record, '>>', $budget_record or die "open budget record $budget_record: $!\n";
-    close $record;
+    close $record or die "close budget record $budget_record: $!\n";
+
+    # Reserve a marker before running the command. A later append can fail
+    # even if both records were writable here, for example if the disk fills.
+    # Each nested or parallel stage holds its own marker until it has recorded
+    # everything, so another stage's success cannot clear its failure.
+    my $pending_dir = "$budget_record.pending";
+    mkdir $pending_dir, 0700 or -d $pending_dir or die "create $pending_dir: $!\n";
+    $pending_record = sprintf '%s/stage-%d-%.9f', $pending_dir, $$, clock_gettime(CLOCK_MONOTONIC);
+    sysopen my $marker, $pending_record, O_CREAT | O_EXCL | O_WRONLY, 0600 or die "create $pending_record: $!\n";
+    close $marker or die "close $pending_record: $!\n";
 }
 my $budget_file = $ENV{WHITEFOOT_TIME_BUDGET_FILE} // dirname(__FILE__) . '/time-budgets.txt';
 my %hosts = (linux => 'linux', darwin => 'macos', MSWin32 => 'windows', msys => 'windows', cygwin => 'windows');
@@ -198,6 +212,9 @@ if (defined $status && $host ne 'windows') {
 }
 printf "== END %s: %.2f s, exit %d ==\n", $label, $elapsed, $code;
 check_budget($label, $elapsed);
+if (defined $pending_record && !$record_failed) {
+    unlink $pending_record or warn "cannot clear budget record marker $pending_record: $!\n";
+}
 exit $code;
 
 # Linux budgets select an exact CPU model's class; unknown models use the
@@ -255,6 +272,7 @@ sub record_stage {
     return if $budget_record eq '';
     my $problem = append_record("$budget_record.stages", sprintf "%s\t%.3f\t%s\n", $stage, $seconds, $budget);
     if (defined $problem) {
+        $record_failed = 1;
         warn "== STAGE TIMING COLLECTION FAILED: $problem ==\n";
         record_budget('COLLECTION', "$stage: $problem");
     }
@@ -264,7 +282,10 @@ sub record_budget {
     my ($kind, $message) = @_;
     return if $budget_record eq '';
     my $problem = append_record($budget_record, "  $kind: $message\n");
-    warn "== COULD NOT RECORD $kind: $problem ==\n" if defined $problem;
+    if (defined $problem) {
+        $record_failed = 1;
+        warn "== COULD NOT RECORD $kind: $problem ==\n";
+    }
 }
 
 sub append_record {
@@ -328,25 +349,64 @@ sub budget_for {
 # the check before a merge and names the work. A budget that is missing or a
 # table that cannot be read, a collection failure and an unrecognized entry
 # are faults that fail the verdict everywhere.
-sub budget_verdict {
+sub budget_record_lines {
     my ($record) = @_;
+    -f $record or die "cannot read budget record $record: expected a regular file\n";
+    open my $file, '<', $record or die "open budget record $record: $!\n";
+    my $text = '';
+    while (1) {
+        my $count = read $file, my $chunk, 8192;
+        defined $count or die "read budget record $record: $!\n";
+        last if !$count;
+        $text .= $chunk;
+    }
+    close $file or die "close budget record $record: $!\n";
+    return grep { /\S/ } split /\n/, $text;
+}
+
+sub pending_budget_records {
+    my ($record) = @_;
+    my $path = "$record.pending";
+    if (!opendir(my $dir, $path)) {
+        return () if $! == ENOENT;
+        return "cannot inspect $path: $!";
+    } else {
+        local $! = 0;
+        my @pending = grep { /^stage-/ } readdir $dir;
+        return "cannot read $path: $!" if $!;
+        closedir $dir or return "cannot close $path: $!";
+        return () unless @pending;
+        return "$record: incomplete timing records for " . scalar(@pending) . " stage(s)";
+    }
+}
+
+sub budget_verdict {
     print "time budgets: overruns are listed here and judged by the engine before a merge\n";
-    my $over = read_file($record);
-    if ($over eq '') {
+    my (@entries, @record_faults);
+    for my $record (@_) {
+        push @entries, eval { budget_record_lines($record) };
+        if ($@) {
+            chomp $@;
+            push @record_faults, $@;
+        }
+        push @record_faults, pending_budget_records($record);
+    }
+    if (!@entries && !@record_faults) {
         print "time budgets: every recorded stage finished within its budget\n";
         exit 0;
     }
-    my @entries = grep { /\S/ } split /\n/, $over;
+    my $over = join '', map { "$_\n" } @entries;
     my @collection = grep { /^  COLLECTION: / } @entries;
     my @fixed = grep { !/^  (?:REPORT-ONLY|NOTE|ENFORCED|COLLECTION): / } @entries;
-    if (!@fixed && !@collection) {
+    if (!@fixed && !@collection && !@record_faults) {
         my $overruns = grep { /^  (?:REPORT-ONLY|ENFORCED): / } @entries;
         print(($overruns
             ? "time budgets: overruns are listed and do not fail the job\n"
             : "time budgets: no overruns; notes follow\n"), $over);
         exit 0;
     }
-    print "== STAGE TIMING COLLECTION FAILED ==\n" if @collection;
+    print "== STAGE TIMING COLLECTION FAILED ==\n" if @collection || @record_faults;
+    print "$_\n" for @record_faults;
     print "== TIME BUDGET TABLE FAULT ==\n" if @fixed;
     print $over;
     print "A budget row is missing or the table cannot be read; fix .github/time-budgets.txt.\n" if @fixed;
