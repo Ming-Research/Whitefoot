@@ -378,7 +378,7 @@ private theorem source : SourceFormat withHolder := by
 
 private theorem premises (clean : cleanModules withHolder = true) :
     (∃ sel u, ModulesPass fixtureParams l3Fixture sel withHolder u) ∧
-    Entry fixtureParams l3Fixture withHolder mainFn ∧
+    Kernel.L3.Entry fixtureParams l3Fixture withHolder mainFn ∧
     closureEnds fixtureParams probeFuel typed mainFn = true := by
   have names : namedEntries (withHolder.typed fixtureParams l3Fixture) = [someEntry] := rfl
   simp only [cleanModules, names] at clean
@@ -406,13 +406,13 @@ private theorem edge {i j : Inst} {s : Site} :
   · rintro ⟨c, hc, eq⟩
     cases c with
     | inst k t => cases eq; exact hc
-    | op .. => cases eq
+    | op _ _ _ => cases eq
   · exact fun h => ⟨_, h, rfl⟩
 
 private def observations : Bool := (rows.map Prod.fst).all fun i =>
   let a := edges i
   let b := edges (exchange i)
-  (a.all fun x => decide ((exchange x.1, x.2) ∈ b)) &&
+  (a.all fun x => b.any fun y => decide (y = (exchange x.1, x.2))) &&
   (b.all fun y => a.any fun x => decide (y = (exchange x.1, x.2))) &&
   decide (typesOf typed (exchange i) = typesOf typed i)
 
@@ -449,7 +449,9 @@ private theorem swapped (ended : closureEnds fixtureParams probeFuel typed mainF
       exact ⟨dst, req, rfl⟩
     · rintro ⟨dst, req, rfl⟩
       have old := edge.mpr ((calls _ _).mpr ⟨dst, req, rfl⟩)
-      exact edge.mp (of_decide_eq_true (List.all_eq_true.mp forward _ old))
+      obtain ⟨y, hy, eq⟩ := List.any_eq_true.mp (List.all_eq_true.mp forward _ old)
+      rw [of_decide_eq_true eq] at hy
+      exact edge.mp hy
   · intro ref
     change ref ∈ typesOf typed (exchange (enc.pack i)) ↔ _
     rw [of_decide_eq_true types]
@@ -507,7 +509,7 @@ private theorem noCommon (origins : Origins) (enc : Encoding) (faithful : Encodi
   exact changed _ mem ((faithful.2.1 i).trans fi) fixed
 
 private def fixtureCase (pass : ∃ sel u, ModulesPass fixtureParams l3Fixture sel withHolder u)
-    (entry : Entry fixtureParams l3Fixture withHolder mainFn)
+    (entry : Kernel.L3.Entry fixtureParams l3Fixture withHolder mainFn)
     (enc : Encoding) (faithful : EncodingFaithful enc)
     (view : ViewOf enc fixtureParams l3Fixture withHolder) : EntryCase :=
   ⟨fixtureParams, l3Fixture, withHolder, mainFn, pass, entry, enc, faithful, view⟩
@@ -516,7 +518,7 @@ private def fixtureCase (pass : ∃ sel u, ModulesPass fixtureParams l3Fixture s
 -- reader satisfying recovery. It does not assume a choice of representative.
 private theorem incompatible (origins : Origins)
     (pass : ∃ sel u, ModulesPass fixtureParams l3Fixture sel withHolder u)
-    (entry : Entry fixtureParams l3Fixture withHolder mainFn)
+    (entry : Kernel.L3.Entry fixtureParams l3Fixture withHolder mainFn)
     (enc : Encoding) (faithful : EncodingFaithful enc)
     (view : ViewOf enc fixtureParams l3Fixture withHolder)
     (other : ViewOf (exchanged enc) fixtureParams l3Fixture withHolder)
@@ -540,6 +542,384 @@ private theorem finite (origins : Origins) :
   rintro _ ⟨i, d, reach, req, rfl⟩
   obtain ⟨_, term, id⟩ := (origins i reach).2 d req
   rcases id with rfl | rfl <;> simp [term]
+
+private def localScope (n : Nat) : NameScope :=
+  NameScope.of fixtureParams l3Fixture withHolder bundleModule constructedFile
+    (withHolder.view constructedFile).decls[n]!
+
+private def hs := localScope 0
+private def gs := localScope 3
+private def ms := localScope 4
+private def xs := NameScope.of fixtureParams l3Fixture withHolder
+  ⟨Reader.stdDir, ["process"]⟩ processFile processInterface.decls[1]!
+
+private def cbCall (n : String) := callW (here "g") (cat 800 805) [] [[.fnArg (here n) 0]]
+private def lastCall := callW (here "exit_status") (cat 900 930) [("code", lit "0" "u8" (cat 900 930))]
+private def build := { callW (here "Holder") (cat 205 215) with bare := [[.fnArg (here "work") 0]] }
+private def Here (i : Kernel.L3.Instance) :=
+  i = root mainFn ∨ i = callback "a" ∨ i = callback "b" ∨ i = root statusFn
+
+private theorem atDefinition {i : Kernel.L3.Instance} (h : Here i) {sc : NameScope}
+    (defn : Defined fixtureParams l3Fixture withHolder i.fn sc) :
+    (sc = ms ∧ i = root mainFn) ∨ (sc = gs ∧ (i = callback "a" ∨ i = callback "b")) := by
+  obtain ⟨m, f, d, hd, rfl⟩ := defn
+  rcases h with rfl | rfl | rfl | rfl
+  · change some (bundleModule, constructedFile, ms.d) = some (m, f, d) at hd
+    cases hd
+    exact .inl ⟨rfl, rfl⟩
+  · change some (bundleModule, constructedFile, gs.d) = some (m, f, d) at hd
+    cases hd
+    exact .inr ⟨rfl, .inl rfl⟩
+  · change some (bundleModule, constructedFile, gs.d) = some (m, f, d) at hd
+    cases hd
+    exact .inr ⟨rfl, .inr rfl⟩
+  · change none = some (m, f, d) at hd
+    cases hd
+
+private theorem cbA : Expands ms (some 0) (cat 800 805) (cbCall "a").targs (callback "a").args :=
+  .function _ _ _ (here "a") 0 [] [] (.decl bundleModule "a") [] rfl rfl rfl (.nil ..)
+
+private theorem cbB : Expands ms (some 1) (cat 800 805) (cbCall "b").targs (callback "b").args :=
+  .function _ _ _ (here "b") 0 [] [] (.decl bundleModule "b") [] rfl rfl rfl (.nil ..)
+
+private theorem formal : Expands gs (some 0) build.site build.bare [.fnParam 0] :=
+  .formal _ _ _ (here "work") 0 rfl
+
+private theorem mainCalls {s a} (h : Call ms s a) :
+    ∃ j, Here j ∧ a = .function j.fn j.args := by
+  obtain ⟨k, c, mem, _, target⟩ := h
+  change (k, c) ∈ [(0, cbCall "a"), (1, cbCall "b"), (2, lastCall)] at mem
+  simp only [List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at mem
+  rcases mem with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+  · change ∃ args, Expands ms (some 0) (cat 800 805) (cbCall "a").targs args ∧
+      a = .function g args at target
+    obtain ⟨args, hargs, rfl⟩ := target
+    rw [expands_functional hargs cbA]
+    exact ⟨_, .inr (.inl rfl), rfl⟩
+  · change ∃ args, Expands ms (some 1) (cat 800 805) (cbCall "b").targs args ∧
+      a = .function g args at target
+    obtain ⟨args, hargs, rfl⟩ := target
+    rw [expands_functional hargs cbB]
+    exact ⟨_, .inr (.inr (.inl rfl)), rfl⟩
+  · change ∃ args, Expands ms (some 2) lastCall.site [] args ∧
+      a = .function statusFn args at target
+    obtain ⟨args, hargs, rfl⟩ := target
+    rw [expands_functional hargs (.nil ..)]
+    exact ⟨_, .inr (.inr (.inr rfl)), rfl⟩
+
+private theorem noCall {s a} (h : Call gs s a) : False := by
+  obtain ⟨k, c, mem, _, target⟩ := h
+  change (k, c) ∈ [(0, build)] at mem
+  cases List.mem_singleton.mp mem
+  exact target
+
+private theorem reachable {i} (reach : Reachable fixtureParams l3Fixture withHolder mainFn i) :
+    Here i := by
+  suffices ∀ x, Kernel.L3.Walk (Calls fixtureParams l3Fixture withHolder) x i → Here x → Here i from
+    this _ reach (.inl rfl)
+  intro x path
+  induction path with
+  | refl => exact id
+  | next x y z call _ ih =>
+    intro hx
+    obtain ⟨s, sc, a, defn, use, sub⟩ := call
+    rcases atDefinition hx defn with ⟨rfl, rfl⟩ | ⟨rfl, _⟩
+    · obtain ⟨j, hj, rfl⟩ := mainCalls use
+      apply ih
+      have eq : some (Argument.function j.fn j.args) = some (.function y.fn y.args) := by
+        rcases hj with rfl | rfl | rfl | rfl <;> exact sub
+      obtain ⟨fn, args⟩ := Argument.function.inj (Option.some.inj eq)
+      have same : j = y := (congrArg (fun r => Kernel.L3.Instance.mk r j.args) fn).trans
+        (congrArg (Kernel.L3.Instance.mk y.fn) args)
+      exact same ▸ hj
+    · exact (noCall use).elim
+
+private def Plain (a : Argument) : Prop :=
+  a = .unit ∨ a = .int 8 false ∨ a = .nominal (.host "std::process::ExitStatus") [] ∨
+  (∃ r, a = .function r []) ∨ a = .fnParam 0
+
+private def Context (sc : NameScope) := sc = ms ∨ sc = gs ∨ sc = xs ∨ sc = hs
+
+private theorem plainItem {sc : NameScope} (context : Context sc) {pt s w a}
+    (hw : WrittenItem sc pt s w) (ha : ItemAt sc pt s w a) : Plain a := by
+  obtain ⟨args, exp, mem⟩ := ha
+  have finish {b} (e : Expands sc pt s [referentBody sc pt s w] [b]) (ok : Plain b) :
+      Plain a := by
+    rw [expands_functional exp e] at mem
+    exact (List.mem_singleton.mp mem).symm ▸ ok
+  rcases hw with raw | ⟨_, _, empty, _⟩
+  · rcases context with rfl | rfl | rfl | rfl
+    · change (pt, w, s) ∈ [(none, tyN "ExitStatus", cat 780 790),
+        (some 2, tyP "u8", cat 900 930), (some 0, [.fnArg (here "a") 0], cat 800 805),
+        (some 1, [.fnArg (here "b") 0], cat 800 805)] at raw
+      simp only [List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at raw
+      rcases raw with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩
+      · exact finish (b := .nominal (.host "std::process::ExitStatus") [])
+          (.nominal _ _ _ (here "ExitStatus") 0 [] [] _ [] [] [] rfl rfl rfl (.nil ..))
+          (.inr (.inr (.inl rfl)))
+      · exact finish (b := .int 8 false)
+          (.atom _ _ _ [.prim "u8"] (.int 8 false) _ (by intros; contradiction) rfl
+            (by intros; contradiction) rfl) (.inr (.inl rfl))
+      · exact finish (b := .function (.decl bundleModule "a") []) cbA
+          (.inr (.inr (.inr (.inl ⟨_, rfl⟩))))
+      · exact finish (b := .function (.decl bundleModule "b") []) cbB
+          (.inr (.inr (.inr (.inl ⟨_, rfl⟩))))
+    · change (pt, w, s) ∈ [(none, tyP "unit", cat 200 201),
+        (some 0, [.fnArg (here "work") 0], build.site), (none, tyP "unit", cat 200 201)] at raw
+      simp only [List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at raw
+      rcases raw with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩
+      · exact finish (b := .unit) (.atom _ _ _ [.prim "unit"] .unit _ (by intros; contradiction)
+          rfl (by intros; contradiction) rfl) (.inl rfl)
+      · exact finish (b := .fnParam 0) formal (.inr (.inr (.inr (.inr rfl))))
+      · exact finish (b := .unit) (.atom _ _ _ [.prim "unit"] .unit _ (by intros; contradiction)
+          rfl (by intros; contradiction) rfl) (.inl rfl)
+    · change (pt, w, s) ∈ [(none, tyP "u8", ⟨processFile, 0, 0⟩),
+        (none, tyN "ExitStatus", ⟨processFile, 0, 0⟩)] at raw
+      simp only [List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at raw
+      rcases raw with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩
+      · exact finish (b := .int 8 false) (.atom _ _ _ [.prim "u8"] (.int 8 false) _
+          (by intros; contradiction) rfl (by intros; contradiction) rfl) (.inr (.inl rfl))
+      · exact finish (b := .nominal (.host "std::process::ExitStatus") [])
+          (.nominal _ _ _ (here "ExitStatus") 0 [] [] _ [] [] [] rfl rfl rfl (.nil ..))
+          (.inr (.inr (.inl rfl)))
+    · change (pt, w, s) ∈ [(none, tyP "unit", cat 40 50)] at raw
+      cases List.mem_singleton.mp raw
+      exact finish (b := .unit) (.atom _ _ _ [.prim "unit"] .unit _ (by intros; contradiction)
+        rfl (by intros; contradiction) rfl) (.inl rfl)
+  · rcases context with rfl | rfl | rfl | rfl <;> cases empty
+
+private theorem noMember {sc} (h : Context sc) {s a} (hm : MemberUse sc s a) : False := by
+  obtain ⟨_, k, param, hp, r, isc, hg, _⟩ := hm
+  have empty : sc.d.header.generics.all (fun g => g.group.isNone) = true := by
+    rcases h with rfl | rfl | rfl | rfl <;> rfl
+  have none := Option.isNone_iff_eq_none.mp (List.all_eq_true.mp empty _ (List.mem_of_getElem? hp))
+  simp only [groupScope, none] at hg
+  cases hg
+
+private theorem plainSig {sc a} (h : Context sc) (use : SignatureItem sc a) : Plain a := by
+  rcases use with hm | ⟨w, hw, ha⟩
+  · exact (noMember h hm).elim
+  refine plainItem h ?_ ha
+  apply Or.inl
+  simp only [rawItems, List.mem_append]
+  apply Or.inl
+  apply Or.inl
+  apply Or.inl
+  apply Or.inl
+  rcases List.mem_append.mp hw with hp | hf
+  · obtain ⟨p, hmem, rfl⟩ := List.mem_map.mp hp
+    left
+    simp only [DeclView.writtenTypes, List.mem_append]
+    repeat apply Or.inl
+    exact List.mem_map.mpr ⟨p, hmem, rfl⟩
+  · exact .inr (List.mem_map.mpr ⟨w, hf, rfl⟩)
+
+private theorem construction {sc} (h : Context sc) {s id args}
+    (app : Construction sc s id args) :
+    sc = gs ∧ id = holder ∧ args = [.fnParam 0] := by
+  obtain ⟨pt, c, mem, rfl, ⟨v, eq⟩, exp⟩ := app
+  rcases mem with ⟨i, rfl, mem⟩ | ⟨_, mem⟩
+  · rcases h with rfl | rfl | rfl | rfl
+    · change (i, c) ∈ [(0, cbCall "a"), (1, cbCall "b"), (2, lastCall)] at mem
+      simp only [List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at mem
+      rcases mem with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+      · change some (CalleeIs.source bundleModule constructedFile gs.d) = some (.construct id v) at eq
+        cases eq
+      · change some (CalleeIs.source bundleModule constructedFile gs.d) = some (.construct id v) at eq
+        cases eq
+      · change some (CalleeIs.source xs.m xs.f xs.d) = some (.construct id v) at eq
+        cases eq
+    · change (i, c) ∈ [(0, build)] at mem
+      cases List.mem_singleton.mp mem
+      change some (CalleeIs.construct holder none) = some (.construct id v) at eq
+      cases eq
+      exact ⟨rfl, rfl, expands_functional exp formal⟩
+    · cases mem
+    · cases mem
+  · rcases h with rfl | rfl | rfl | rfl <;> cases mem
+
+private theorem noArgument {i : Kernel.L3.Instance} (hi : Here i) {d : NominalDemand}
+    (h : Demands fixtureParams l3Fixture withHolder (.function i.fn i.args) d) : False := by
+  have mem := GeneratedProof.mem_parts h.2.2
+  rcases hi with rfl | rfl | rfl | rfl <;>
+    simp [root, callback, NominalDemand.term, GeneratedProof.parts, GeneratedProof.partsList] at mem
+
+private theorem noPlain {i : Kernel.L3.Instance} (hi : Here i) {a b} {d : NominalDemand}
+    (ok : Plain a) (sub : substitute i.args a = some b)
+    (h : Demands fixtureParams l3Fixture withHolder b d) : False := by
+  have mem := GeneratedProof.mem_parts h.2.2
+  rcases ok with rfl | rfl | rfl | ⟨r, rfl⟩ | rfl
+  · cases sub
+    simp [NominalDemand.term, GeneratedProof.parts] at mem
+  · cases sub
+    simp [NominalDemand.term, GeneratedProof.parts] at mem
+  · cases sub
+    simp [NominalDemand.term, GeneratedProof.parts, GeneratedProof.partsList] at mem
+  · cases sub
+    simp [NominalDemand.term, GeneratedProof.parts, GeneratedProof.partsList] at mem
+  · rcases hi with rfl | rfl | rfl | rfl <;> cases sub <;>
+      simp [NominalDemand.term, GeneratedProof.parts, GeneratedProof.partsList] at mem
+
+private theorem fromUse {i : Kernel.L3.Instance} (hi : Here i) {sc : NameScope} (context : Context sc)
+    {s a b} {d : NominalDemand} (use : Kernel.L3.Use sc s a)
+    (sub : substitute i.args a = some b) (h : Demands fixtureParams l3Fixture withHolder b d) :
+    sc = gs ∧ d.term = .nominal holder i.args := by
+  rcases use with call | hm | ⟨pt, w, item, ha⟩ | ⟨id, args, cons, rfl⟩
+  · exfalso
+    rcases context with rfl | rfl | rfl | rfl
+    · obtain ⟨j, hj, rfl⟩ := mainCalls call
+      have eq : Argument.function j.fn j.args = b := by
+        apply Option.some.inj
+        rcases hj with rfl | rfl | rfl | rfl <;> exact sub
+      subst b
+      exact noArgument hj h
+    · exact noCall call
+    · obtain ⟨_, _, mem, _⟩ := call
+      cases mem
+    · obtain ⟨_, _, mem, _⟩ := call
+      cases mem
+  · exact (noMember context hm).elim
+  · exact (noPlain hi (plainItem context item ha) sub h).elim
+  · obtain ⟨rfl, rfl, rfl⟩ := construction context cons
+    refine ⟨rfl, ?_⟩
+    have mem := GeneratedProof.mem_parts h.2.2
+    rcases hi with rfl | rfl | rfl | rfl <;> cases sub <;>
+      simp [callback, NominalDemand.term, GeneratedProof.parts, GeneratedProof.partsList] at mem ⊢ <;>
+      exact mem
+
+private theorem scopeOfDemand {d : NominalDemand} {args}
+    (key : d.term = .nominal holder args)
+    (inDecls : (d.scope.m, d.scope.f, d.scope.d) ∈ withHolder.nominals)
+    (atScope : d.scope = NameScope.of fixtureParams l3Fixture withHolder d.scope.m d.scope.f d.scope.d) :
+    d.scope = hs := by
+  have pair := DeclId.program.inj (Argument.nominal.inj key).1
+  obtain ⟨m, _, h⟩ := List.mem_flatMap.mp inDecls
+  obtain ⟨f, file, h⟩ := List.mem_flatMap.mp h
+  obtain ⟨decl, mem, eq⟩ := List.mem_map.mp h
+  obtain ⟨em, ef, ed⟩ : m = d.scope.m ∧ f = d.scope.f ∧ decl = d.scope.d :=
+    ⟨(Prod.mk.inj eq).1, Prod.mk.inj (Prod.mk.inj eq).2⟩
+  subst m f decl
+  change d.scope.m = bundleModule ∧ d.scope.d.name = "Holder" at pair
+  rw [pair.1] at file atScope
+  change d.scope.f ∈ [constructedFile] at file
+  rw [List.mem_singleton.mp file] at mem atScope
+  change d.scope.d ∈ [hs.d] at mem
+  rw [List.mem_singleton.mp mem] at atScope
+  exact atScope
+
+private theorem owned {i d} (req : Requested fixtureParams l3Fixture withHolder i d) :
+    ∃ a, Demands fixtureParams l3Fixture withHolder a d := by
+  cases req with
+  | argument _ _ _ hd _ | inferred _ _ _ _ hd _
+  | written _ _ _ _ _ _ _ _ hd _ | nested _ _ _ _ _ _ _ _ hd _ => exact ⟨_, hd⟩
+
+private theorem onlyHolder {i : Kernel.L3.Instance} (hi : Here i) {d}
+    (req : Requested fixtureParams l3Fixture withHolder i d) :
+    i.fn = g ∧ d.term = .nominal holder i.args ∧ (i = callback "a" ∨ i = callback "b") := by
+  induction req with
+  | argument _ _ _ hd _ => exact (noArgument hi hd).elim
+  | inferred _ _ _ inferred hd _ =>
+    cases inferred with
+    | constant sc _ _ _ defn mem _ =>
+      rcases atDefinition hi defn with ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> cases mem
+    | signature sc _ _ h sig sub =>
+      have context : Context sc := by
+        rcases hi with rfl | rfl | rfl | rfl
+        · have eq : some ms = some sc := h
+          exact .inl (Option.some.inj eq).symm
+        · have eq : some gs = some sc := h
+          exact .inr (.inl (Option.some.inj eq).symm)
+        · have eq : some gs = some sc := h
+          exact .inr (.inl (Option.some.inj eq).symm)
+        · have eq : some xs = some sc := h
+          exact .inr (.inr (.inl (Option.some.inj eq).symm))
+      exact (noPlain hi (plainSig context sig) sub hd).elim
+  | written sc _ _ _ _ defn use sub hd _ =>
+    rcases atDefinition hi defn with ⟨rfl, _⟩ | ⟨rfl, who⟩
+    · have eq := (fromUse hi (.inl rfl) use sub hd).1
+      exact ((by decide : "main" ≠ "g") (congrArg (fun x => x.d.name) eq)).elim
+    · have term := (fromUse hi (.inr (.inl rfl)) use sub hd).2
+      refine ⟨?_, term, who⟩
+      rcases who with rfl | rfl <;> rfl
+  | nested parent _ _ _ _ req use sub hd _ ih =>
+    obtain ⟨_, decls, scope, _⟩ := owned req
+    have place := scopeOfDemand ih.2.1 decls scope
+    have args := (Argument.nominal.inj ih.2.1).2
+    rw [args] at sub
+    have eq := (fromUse hi (.inr (.inr (.inr place))) use sub hd).1
+    exact ((by decide : "Holder" ≠ "g") (congrArg (fun x => x.d.name) (place.symm.trans eq))).elim
+
+private theorem direct (selected : bundleModule ∈ withHolder.unitModules) (n : String) :
+    ∃ d, DirectRequest fixtureParams l3Fixture withHolder (callback n) d := by
+  let d : NominalDemand := ⟨hs, (callback n).args, build.site⟩
+  refine ⟨d, .inr (.inr ⟨gs, .nominal holder [.fnParam 0], d.term,
+    ⟨bundleModule, constructedFile, gs.d, rfl, rfl⟩, ?_, rfl, ?_⟩)⟩
+  · exact .inr (.inr (.inr ⟨holder, [.fnParam 0],
+      ⟨some 0, build, .inl ⟨0, rfl, List.mem_cons_self⟩, rfl, ⟨none, rfl⟩, formal⟩, rfl⟩))
+  · refine ⟨?_, rfl, .self _⟩
+    exact List.mem_flatMap.mpr ⟨bundleModule, selected,
+      List.mem_flatMap.mpr ⟨constructedFile, List.mem_cons_self, List.mem_cons_self⟩⟩
+
+private theorem origins (selected : bundleModule ∈ withHolder.unitModules) : Origins := by
+  intro i reach
+  have hi := reachable reach
+  refine ⟨?_, fun _ h => onlyHolder hi h⟩
+  intro name
+  rcases hi with rfl | rfl | rfl | rfl
+  · exact ((by decide : mainFn ≠ g) name).elim
+  · exact direct selected "a"
+  · exact direct selected "b"
+  · exact ((by decide : statusFn ≠ g) name).elim
+
+-- These are the concrete reductions used below. No global encoder or
+-- row reader is supplied by the fixture.
+private def selectedBundle := withHolder.unitModules.any fun m => decide (m = bundleModule)
+
+#guard selectedBundle
+
+example (views : ViewSources) (expansion : FullArgumentsRead)
+    (enumeration : EntryRequestsEnumerated) (recovery : EntryRowsRecovered)
+    (clean : cleanModules withHolder = true) (checked : observations = true)
+    (found : rows = expected) (selected : selectedBundle = true) :
+    ¬ EntryVisitsScheduled := by
+  intro scheduling
+  obtain ⟨pass, entry, ended⟩ := premises clean
+  obtain ⟨sel, u, accepted⟩ := pass
+  obtain ⟨enc, faithful, give⟩ := views
+  have view := give _ _ _ _ _ accepted
+  have other := swapped ended checked enc faithful view
+  let e := fixtureCase ⟨sel, u, accepted⟩ entry enc faithful view
+  obtain ⟨read, reads⟩ := expansion
+  obtain ⟨ops, enumerates⟩ := enumeration
+  obtain ⟨liftRows, recovers⟩ := recovery
+  obtain ⟨schedule, schedules⟩ := scheduling
+  let reader := liftRows (ops read)
+  let visit := schedule (ops read) reader
+  have lift := recovers (ops read) (enumerates read reads)
+  have run := schedules _ _ (enumerates read reads) lift e
+  have walk := (closureWalkExact _ _ _ _ entry ⟨enc, faithful, view⟩).2.2
+  have full (n) (hn : closureEnds fixtureParams n typed mainFn = true) :
+      CompleteRows e (closure fixtureParams n typed mainFn) :=
+    ⟨(walk n hn).order, (walk n hn).keys⟩
+  unfold selectedBundle at selected
+  obtain ⟨m, mem, eqm⟩ := List.any_eq_true.mp selected
+  have src := origins (of_decide_eq_true eqm ▸ mem)
+  obtain ⟨n, bound⟩ := (run probeFuel ended (full _ ended)).1 (finite src)
+  let more := max n probeFuel
+  obtain ⟨finished, same⟩ := (walk probeFuel ended).stable more (Nat.le_max_right _ _)
+  have done := bound more (Nat.le_max_left _ _)
+  change ((e.checks visit).schedule more e.typed rows).2 = true at done
+  have eq : closure fixtureParams more typed mainFn = rows := same
+  rw [← eq] at done
+  have complete := full more finished
+  obtain ⟨_, _, sources, closed⟩ := (run more finished complete).2 done
+  let ds := inspectedNominals (runEntry fixtureParams more (e.checks visit) typed mainFn)
+  have bad : ∀ vs, vs = expected → Recovers reader e vs →
+      VisitClosure reader e vs ds → ¬ VisitSources e vs ds := by
+    intro vs equal
+    subst vs
+    exact incompatible src ⟨sel, u, accepted⟩ entry enc faithful view other reader ds
+  exact bad _ (eq.trans found) (lift e _ complete) closed sources
 
 end Provenance
 
