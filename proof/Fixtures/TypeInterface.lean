@@ -33,6 +33,15 @@ private def groupKinds : List Kind :=
 #guard !admitted groupKinds groupKinds 0 (.nominal (.prelude "Array") [.unit, .constant (.param 0)])
 #guard !admitted groupKinds groupKinds 1 (.function (.prel "f") [.function (.prel "g") [.formal .ty 0]])
 
+-- FN-6 discharges all five intermediate statements. Only the proof
+-- about owned parts also needs expansion and lookup by role.
+example : LookupExtendsResolve → AcceptedGraphAcyclic → WrittenEdges → InstancesFinite :=
+  Kernel.instancesFinite_of
+
+example : LookupExtendsResolve → AcceptedGraphAcyclic → WrittenEdges →
+    ExpandedArguments → LookupByRoleOnly → PartTypesFinite :=
+  Kernel.partTypesFinite_of
+
 -- OP-13 fixes the lengths. The word in part one is the total element count.
 private def totalWord (n : Nat) : Owned :=
   .agg false 0 (.full (.int 64 false 0) (.full (.int 64 false n) .nil))
