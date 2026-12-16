@@ -337,7 +337,7 @@ supply, so its row names piece 11 as a whole.
 | 14.1 #1062 | `Closure.lean` | Walk correction, `check_accept_walks_end` and `acceptedClosureEnds_of_parts` for `AcceptedClosureEnds` | 11 (`TypedViewSources`), 13 (`InstancesFinite`), 14.2–14.5 |
 | 14.2 #1263 | `Closure.lean` | `ClosureWalkExact` for breadth-first order, reachable keys, termination, stability and MOD-17 report selection | 11, 13 |
 | 14.3 #1264 | `Closure.lean` | `HeapWalkDecides` and `RootWalksDecide` for the parts walk and heap use, including completion on failed instances | 2, 3, 9, 11, 13 |
-| 14.4 #1265 | `Closure.lean` | `EntryChecksExact` supplies the schedule and proves `VisitsAt` for coverage, reports and success | 9, 11, 13, 14.2 |
+| 14.4 #1265 | `Closure.lean` | `EntryChecksExact` supplies the [schedule](#checking-the-instances-of-one-entry-1265) and proves `VisitsAt` for coverage, reports and success | 9, 11, 13, 14.2 |
 | 14.5 #1266 | `Closure.lean` | `AllEntryChecksIndependent` for MOD-9 at each fuel and schedule | 11 (`TypedViewsEntryFree`, #1268), 15 |
 | 15 #1063 | `Interfaces.lean` | `Chapter6ReadsOnlyInterfaces`, including `EntryJudgmentsIndependent` | 10, 12, and of 11 `TypedViewsEntryFree` (#1268) |
 | 16 #1064 | `Cycles.lean` | `LayoutCycleDecides` and `LayoutCyclesBelow` for TYPE-2 and its diagnostic | 4, 12, 13 |
@@ -1260,6 +1260,122 @@ table supplies constructors and built-in bounds. `moduleCandidates` now
 adds independent prelude candidates only in those two domains. The alias
 still forwards the group in argument position. In type position the only
 available class is interface, so TYPE-5 condition 1 rejects the name.
+
+### Checking the instances of one entry (#1265)
+
+**Two different failures.** At `4a001abd7`,
+[proof run 49687664233](https://github.com/Ming-Research/Whitefoot/actions/runs/49687664233/job/153053046403)
+failed in `proof-build-cached` with exit 1. The two failing expressions
+were at lines 65 and 109 of the temporary
+`proof/Fixtures/EntryChecksProbe.lean` in that commit. The probe checked
+the bound unit, empty lists of tagged judgments, MOD-15, the entry and
+the completed executable closure. These are model examples. The guards
+do not construct proofs of `ViewOf` or of the inductive call paths.
+The temporary import and file are removed after the comparison. The
+regressions for the repair must ask for the independent report and the
+correct treatment of the forwarded name, respectively.
+
+* In `mixed`, the signed constant `neg` is −1. Start at `f<1>`, which
+  calls `g<neg + n, 0>`. The first argument has a term outside `u64`
+  [CONST-1]. In `g<m, k>` the call `h<k - 1>` fails independently.
+  The closure contains the key with the residual operation and zero.
+  The instance reader recovers both arguments. The guard on
+  `questionsAt` checks exactly condition 4 at the call in `g`, with
+  `k - 1`, `-1` and `u64`. The comparison with `chapter6InstanceCheck`
+  failed. In `Chapter6.lean` at that commit the guard on the **whole**
+  const vector drops the second check because the first still holds
+  a name. Closed means free of parameters in `TypeArguments.lean`.
+  An expression can be closed and still contain a name. The empty
+  entry key passed the comparison. A const-only key with tokens also
+  takes the TYPE-9 branch, whose condition tests the whole token list.
+* In `separate`, only the file of `f` has the alias `neg` for the signed
+  constant. The caller reports CONST-1 on `neg + n`. The reached
+  `g<m>` forwards `m` to `h`. Its sole slot has an integer receiver and
+  elaborates to parameter zero. The local questions are empty. Looking
+  up the substituted expression in that slot's file gives no value.
+  Hence even with slot coverage the local implication from silence to
+  `ConstSuccess` would demand an evaluation that cannot be supplied.
+  A name that belongs to the input must never be resolved again using
+  a file that happens to receive that input [MOD-4].
+
+**Proposed correction.** Keep the point of failure at the source of
+the invalid argument. Check each symbolic slot for which the parameters
+it reads have self-contained substitutions. A name written in the
+slot itself still uses the slot's own lookup. Test the input positions
+before substituting, including inside both operands and after FN-3
+forwarding. This preserves the independent error in `mixed` and avoids
+looking up a foreign name in `separate`. Dropping the vector guard
+alone leaves the second problem. Copying the guard into the statement
+loses the first report. Both functions and nominal fields read
+`constQuestions`.
+
+Keep the correspondence between failures and reports for every
+reachable instance. Require the positive evaluation conclusion on a
+literal input vector and prove that the condition holds for **every**
+reachable function and requested nominal on a successful entry. This
+uses the successful-root arguments about written evaluation and literal
+propagation, independently of the schedule. Local silence on a path
+that already failed elsewhere cannot supply this premise. Keep
+`EntrySuccess` and the equivalence with an empty report list unchanged.
+
+**What may be shared.** The same run reported no failure in the
+`both` example. Two calls supply `Holder<fn act<Left>, 0>` and
+`Holder<fn act<Right>, 0>`. The parent keys agree after erasure.
+Both give the same field fault at `n - 1` with the original program
+restored. Substitution into `Inner<fn work>` retains different full
+callback arguments. The proof terms at the end of the probe exhibit
+both leaf types as subterms of the original parent applications. This
+distinguishes equality of the fault lists from equality of the full
+requests. The example uses a bundle. The graph case still needs the
+transport proof for replacing entries.
+
+**Proposed schedule and proof.** The following are proof obligations.
+
+1. Recover full ordered arguments at the written uses. The `XArg.ty`
+   of `expandArgs` has already lost function arguments inside a type.
+   An inverse on the closure keys would lose the same information.
+   Use the heads of `Expands`, the existing lookup and elaboration
+   operations and the written child lists. Prove exact membership for
+   calls, written uses, inferred items and field steps. The finite
+   covers of piece 13 only prove existence. For a binding, its own
+   scope fixes the result independently of the caller. Share that
+   result and justify the depth bound by distinct binding declarations
+   along a dependency chain. A failed derivation and an unfinished
+   walk have different meanings.
+2. Lift the closure rows from the root along earlier parents. Match a
+   full child of the parent against the recorded function key. Keep a
+   real request with its original site and row. Prove the row witness
+   for every faithful encoder relating this view, as `CheckedNominals`
+   requires. Prove that clearing the entries for discovery and restoring
+   the program for inspection preserves each step. The inventory equality
+   of #1268 alone does not assert this.
+3. Enumerate **all** nominal subterms of a substituted result before
+   discarding duplicate keys. For coverage, strengthen the induction to
+   all nominal subterms of the input arguments. In
+   `TypeProof/Generated.lean`, `GeneratedProof.origin` splits off
+   subterms copied from those arguments. For a written head, repeat the
+   substitution at the representative and prove agreement after erasure
+   using the type and const projections. Apply this argument along calls
+   and again along fields. A nested request inherits the outer site.
+   For faults, prove uniqueness of the declaring record by TYPE-6,
+   then use the two projections in `nominalFaults`. The request site
+   is attached afterwards.
+4. Mark an erased key on insertion into the queue, across all rows of
+   this entry. Charge a step to processing a fresh key.
+   `FiniteSet (Needed …)` bounds **full** terms. Its image under erasure bounds
+   the number of inspections, including ones that produce no report.
+   Prove stability of the complete array from queue exhaustion. No
+   finite-set premise enters the proof for a run that has ended.
+5. Read the rows actually produced by `Modules.inspectVisits`. For a
+   non-root row use the tail equation of `BreadthFirst` to obtain a
+   parent, then `mem_succsOf` in `TypeProof/Instances.lean` to find a
+   real call. Show the search in `requestingCall` returns such a call.
+   Mapping preserves the number and order of the faults. Flattening
+   these rows gives the success equivalence using both directions of
+   coverage and the fault equality from step 3.
+
+The number of different keys as a function of source size is a
+separate question.
 
 ## Cost of visiting instances
 
