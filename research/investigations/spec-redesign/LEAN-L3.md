@@ -2816,6 +2816,22 @@ helper named `wrap`, a reserved mode word [OP-7, TYPE-6 condition 1].
 The comparison starting at `5d5d1dbc4` uses `relay` and checks each of
 the four successful initializers separately.
 
+The [pre-fix run](https://github.com/Ming-Research/Whitefoot/actions/runs/49804183262/job/153443828707)
+at `5d5d1dbc4` passed all four positive controls and failed eight guards.
+The [proof build](https://github.com/Ming-Research/Whitefoot/actions/runs/49804184444/job/153443832796)
+at `78a0a81ebeaf901f1c456d9ecd788f32aa18cbca` passed the same guards.
+Only the diagnostic printouts were removed from the fixture.
+[Static checks](https://github.com/Ming-Research/Whitefoot/actions/runs/49804184444/job/153443833412)
+also passed on that revision.
+
+| Use | Before the fix | After the fix |
+| --- | --- | --- |
+| Reversed `Pair` with a missing field operand | Only semantic TYPE-5 condition 6 | TYPE-5 condition 2 selected at [66, 73), condition 6 retained |
+| Explicit `swap` type with a missing borrow base | Only semantic OP-10 | TYPE-5 condition 2 selected at [60, 67), OP-10 retained |
+| Imported `Pair` with a private field and reversed arguments | Failed the MOD-5 selection guard | MOD-5 selected at [50, 79), condition 6 retained |
+| Conversion with a missing type | Both [50, 75) and [60, 67) reported, [50, 75) selected | One resolution report, TYPE-5 condition 1 at [60, 67) |
+| Three missing function names and one missing type inside a function argument | Four failed guards, with `item` evaluated in the direct function trace | All four retain the child and fail evaluation. Each missing function selects FN-3 condition 1. |
+
 #### The four parts and their shared statements
 
 The split selected for #1379 leaves the executable corrections, regression
