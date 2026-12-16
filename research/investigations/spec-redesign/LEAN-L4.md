@@ -3002,6 +3002,20 @@ through 7 below describe the remaining proof obligations.
    access and at the finish. `RowComparison.compared` uses this result,
    so cannot supply it.
 
+**Range preparation control (#1394).** `rangePreparations` in
+`proof/Fixtures/OwnershipTargets.lean` reads the machine store after each
+of four preparations that reuse one temporary. The unmodified row has
+`heldWellFormed` at all four cuts. Writing the same slot twice in the third
+preparation gives `[true, true, false, true]`, while the final handoff and
+exit agree with the unmodified run. The realization check reports the
+changed row at function 1 node 4. The empty-range base and reversed-slot
+controls keep `heldWellFormed` at all four cuts, but changing either
+selection also fails realization. The
+[proof check on `2ff232077`](https://github.com/Ming-Research/Whitefoot/actions/runs/49814510344/job/153480100678)
+passed these expectations. These executions exercise the model's checks.
+The theorem table at that revision still lists `RowPrefixReferences` as
+open.
+
 ### Block E's corrections (#818)
 
 Block E's research found twelve programs the model accepts, each run through
