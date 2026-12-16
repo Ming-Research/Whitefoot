@@ -5181,6 +5181,42 @@ def edge : Act cx := .branch "cmp" false "edge"
 
 end BranchOperands
 
+/-! ## A whole-version read supplies a counted loop's operand
+
+Reading V reuses B. The edge compares it with the upper endpoint and
+the header uses it as the lower endpoint. Only B's node kind varies. -/
+namespace WholeVersionOperand
+
+def input (k : NodeKind) : St :=
+  let st := ({} : St).addNode "B" k u64
+  let st := st.addNode "U" (.ver .base) u64
+  let st := st.addNode "V" (.ver (.value "B")) u64
+  { st with roots := [("i", "V"), ("upper", "U")], names := [("i", "i"), ("upper", "upper")] }
+
+def bad := input (.ver .base)
+def good := input (.val .own)
+def edge : Act stSetting := .binder "i" "upper" true "edge"
+def loop : HeaderInfo :=
+  { name := "L", writes := [("j", [])],
+    counted := some { name := "j", root := "j", value := "L j value", ver := "L j version",
+                      lower := "i", upper := "upper", next := "j next" } }
+def atHeader (st : St) := header stSetting (fun _ _ => false) st loop
+
+def usesB (st : St) : Bool :=
+  (st.perform edge).facts.any (fun f => f.source == .header &&
+    f.stated.same (.rel (.cmp .lt (n "B") (n "v U")))) &&
+  (atHeader st).facts.any fun f => f.source == .header &&
+    f.stated.same (.rel (.cmp .le (n "B") (n "L j value")))
+
+#guard good.WellFormed && edge.formedIn good && loop.formedIn good []
+#guard usesB good && (good.perform edge).WellFormed && (atHeader good).WellFormed
+#guard bad.WellFormed && edge.formedIn bad && loop.formedIn bad []
+#guard usesB bad && !(bad.perform edge).readsValues (.rel (.cmp .lt (n "B") (n "v U")))
+#guard !bad.WellFormed || !edge.formedIn bad || (bad.perform edge).WellFormed
+#guard !bad.WellFormed || !loop.formedIn bad [] || (atHeader bad).WellFormed
+
+end WholeVersionOperand
+
 /-! ## The invariant of the object's type reads an unbound name -/
 namespace AtomicInvariant
 
