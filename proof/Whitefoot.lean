@@ -373,6 +373,7 @@ import Whitefoot.TypeProof.ModuleVerdicts
 import Whitefoot.TypeProof.Finite
 import Whitefoot.TypeProof.Subst
 import Whitefoot.TypeProof.PartTypes
+import Whitefoot.TypeProof.InstanceFiniteness
 import Whitefoot.TypeProof.PartsWalk
 
 /-!
