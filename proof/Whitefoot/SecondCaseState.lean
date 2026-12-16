@@ -55,10 +55,9 @@ def partsTyped (t : Ty) : List (Option Owned) → Bool
 length's elements, each of its element type [TYPE-12]; every other type is
 read as the first case's are (`mtTyped`). -/
 def secondCaseTyped (v : Owned) (t : MT) : Bool :=
-  match v, arrayOf? t with
-  | .agg false 0 ps, some (e, n) => ps.toList.length == n && partsTyped e ps.toList
-  | _, some _ => false
-  | _, none => mtTyped v t
+  match arrayOf? t with
+  | some (e, n) => v.arraySlots.any fun ps => ps.length == n && partsTyped e ps.toList
+  | none => mtTyped v t
 
 /-- What the relation language reads of the program's types: the first
 case's, with an array's element type, slot map and `len` measure
@@ -94,9 +93,9 @@ def secondCaseRelSetting : RelSetting where
     | _ => none
   element t := (arrayOf? t).map fun (e, _) => MT.owned e
   slot t w z :=
-    match arrayOf? t, w with
-    | some (_, n), .agg _ _ ps =>
-      if decide (0 ≤ z) && decide (z < (n : Int)) && ps.toList.length == n then some z.toNat else none
+    match arrayOf? t, w.arraySlots with
+    | some (_, n), some ps =>
+      if decide (0 ≤ z) && decide (z < (n : Int)) && ps.length == n then some z.toNat else none
     | _, _ => none
   hasMeasure t m := (arrayOf? t).isSome && m == "len"
   measure t m _ :=

@@ -185,7 +185,8 @@ The rows' code cannot carry the ownership statements until #1225, so W has
 two codes. The rows and states read the same tree. The transcription is
 written by hand from it. The native runs compare the sum and exit status.
 Part 3 is to prove that the states cover the rows' arrivals. Coverage of
-the lowered transcription belongs to part 4 and needs a common array layout.
+the lowered transcription belongs to part 4. Both codes now use the array
+layout from #1358.
 
 **How the transcription gets its values.** Chapter 7 has no operation, so a
 transcribed `let v = base +wrap i` reads its operands and writes its result
@@ -263,49 +264,35 @@ and 2 for `total`. Owners give the parts or items that supply these inputs.
 | Stand-in | Rule and use | Owner |
 | --- | --- | --- |
 | `secondCaseParams.callee`, `secondCaseDeclared` | MOD-4, FN-1. Resolve aliases and the names used by `main`. The source declarations supply contracts through L7's reader. | L13, L6, #762 |
-| `arrayFilledRow`, `cZeros` | PRE-1, appendix A, WIN-1. At `main [0]` the provisional row builds a flat array of four zeros. Node (0, 0) uses the storage below. | #766, L4 |
+| `arrayFilledRow`, `cZeros` | PRE-1, appendix A, WIN-1. The provisional row at `main [0]` and node (0, 0) both build four zeros with `Owned.fullArray`. | #766, L4 |
 | `secondCaseParams.operation`, `exitStatusValue` | HOST-1, appendix B. Both returns of `main` construct the status from a byte. The other operations use L5's table with canonical NaNs. | Host interface, #762 |
 | `secondCaseParams.release`, `step`, `outcome` | STOR-3, TYPE-2, ERR-3. No scope exit has release work, checked for the array at `main [3]`. No field or propagation occurs. | L4, L6, #762 |
 | `secondCaseTyping`, `secondCaseStateParams` | TYPE-5, TYPE-12, WAIT-3. Declarations and initializers give parameter, result, binding and expression types throughout W. Chapter 12 sees no starts or atomic statements. | L3, #762 |
-| `secondCaseRelSetting`, `secondCaseCells` | TYPE-12, WIN-1. The state reads integer ranges and flat arrays with type-fixed length. The ownership analysis and realization checks use the fixture's cell rows for every binding. | L3, #762 |
+| `secondCaseRelSetting`, `secondCaseCells`, `secondCaseParams.subscript` | TYPE-12, WIN-1. An array's type fixes its length. The rows and ownership cells use the same direct subscript. State and relation reads use the machine slot path. | L3, #762 |
 | `secondCaseStateSetting` | EFF-1, STATE-6. At `main [1]` the write covers the whole referent. At `main [2]` the row only reads it. Each function forms one component. There are no carried clauses or written invariants. | L6, L11, #762 |
 | `Whitefoot/IntervalTheory.lean` | DER-1. One provisional derivation computes the states and answers the call and both subscript obligations. | L9, #1205 |
 | `secondCaseProg`, `secondCasePointOf` | GRAM-13, OWN-7. Hand transcription and source position for each node. `localName` keeps hidden loop captures out of the machine's reserved names. | #762, #1225 |
 | `secondCaseFacts` | OP-4, OWN-7. The lowering lists both the written and resolved bases for the questions at (1, 3) and (2, 3). | #762, #1225 |
 | `secondCasePatches` | OP-17, GRAM-13. Equality at (0, 3), loop tests at (1, 0), (1, 5), (2, 1), (2, 6), sums at (1, 2), (2, 4), increments at (1, 4), (2, 5). | #762, #1225 |
 
-## Parts L4 and L7/L8 lay an array out differently
+## One array layout for the three readings
 
-The implementation of part 1 found this; it was confirmed by reading, and no
-run has shown it yet.
+Inspection at `8b9a85d17` found a mismatch. Part L4 selected
+`[Layout.slots, i]` in `Places.lean:563`, with the slots beside the
+`len`, `cap` and `head` words. The construct rows used `[i]`
+(`Rows.lean:891`), as did L7 and L8 (`RelMeaning.lean:223`,
+`State.lean:229`). This prevented the states from describing the intended
+lowered execution after the first array binding. It implied nothing about
+code that stops before reaching that binding.
 
-The model uses two layouts for an array's elements:
-- **WIN-1's storage layout.** Parts L4 and L5 put the elements under part
-  `Layout.slots` (3), beside the `len`, `cap` and `head` words
-  (`TypeCells.lean:76-90`, marked WIN-1).
-  - A subscript resolves to `q.below [Layout.slots, slot]`
-    (`Places.lean:563`).
-  - Part L5's window rows take a layout per type, the machine's being
-    `[Layout.slots]` (`OpLayout.lean:40-49`).
-  - The fixtures' lowering builds arrays as such storage
-    (`Fixtures/OwnershipCases.lean:63`).
-- **A flat value.** Parts L7 and L8 select element `z` as one part, the
-  index `RelSetting.slot` gives (`RelSetting.lean:79`, `RelMeaning.lean:223`,
-  `State.lean:229`). The construct rows' subscript appends `[i]` to the path
-  (`Rows.lean:891`). `array_filled`'s row builds a flat aggregate.
-
-So:
-- the rows' code of W runs, and part L8's states can cover it;
-- a code that realizes W's transcription, whose accesses part L4 judges at
-  `[3, i]`, holds a storage that part L8's flat contents cannot cover.
-
-This rules out the intended complete lowered run as an instance of
-`SecondCaseOwnership` today. It does not prove that every conceivable code
-fails the premises. For example, `stepRealizes` in `Realizes.lean` allows
-a stuck row, so realization alone does not show that the code ever reaches
-an array access. The separate layout repair follows L5's slot paths for
-L7/L8 and changes the rows' subscript and `array_filled` with them.
-`slot` currently gives one index and cannot name `[3, i]`.
+Item #1358, merged in `6fcc83c08`, supplied the common representation.
+`Value.lean` defines `Owned.fullArray` and `Owned.arraySlots`. For W,
+`withSlot` in `Rows.lean` and the ownership cells take the direct
+physical slot. The state and relation settings select the
+same element under `Layout.slots`. The fixture uses a two-element array
+to distinguish its length from the four outer parts of the machine value,
+and checks that a flat aggregate of four integers fails the array type
+check. The shared layout alone does not establish `RunningCovered`.
 
 ## Part 1: the probe of the lowered transcription
 
@@ -556,6 +543,9 @@ test needs both outcomes. These checks cover an input lost before a join,
 even when another input still reaches the same call. Reassigned references
 still need a projection of their current targets.
 
+The [proof job on `df4b138b8`](https://github.com/Ming-Research/Whitefoot/actions/runs/49782460667/job/153368941393)
+passed these controls before integration with #1358.
+
 The rows' run uses the shared `FactsStep` checks and arrival records.
 `returnedWitness` supplies the result of the callee's returning row before
 the caller's witness advances. This includes the discarded result of
@@ -584,8 +574,8 @@ still has to match. On the edge to a return after a separate scope exit,
 by the predecessor. It retains facts about prior values. In particular
 `total` retains its result. Even a release with no handle work consumes
 the value (`edgeReleases` in `Release.lean`, `release` in `Objects.lean`).
-The fixture tests the phase, scalar values and surviving names. A common
-layout is needed before testing all contents together.
+The fixture tests the phase, scalar values and surviving names. Part 4
+still has to establish coverage of all contents at every such position.
 
 Part 4 can use the walk infrastructure from #1224, merged in `652b0155b`.
 Its `realizes_of_walk` in `WalkRealizes.lean` fixes one valuation for the
@@ -649,7 +639,7 @@ owes the proof over every reachable machine and environment.
 3. **The rows' code.** One kernel walk gives safety, the end with status 0,
    and coverage of every arrival.
 4. **The lowered transcription.** It uses #1224's walk infrastructure
-   and waits for the array layout repair.
+   and #1358's array layout to prove
    - its `RealizesProgram`, by a walk;
    - coverage of its arrivals;
    - `ProvesHolds`, both by the walk and through the bridge;
@@ -680,6 +670,6 @@ owner with the recommended options.
     codes' arrivals and by the same end. They become one code once #1225
     makes the construct table's code meet the realization relation.
 - **The array layout.** Question `layout`, option 1. Part 1 records the
-  conditional ownership statement. A separate item brings the rows,
-  `array_filled` and the element selections in L7 and L8 to one layout.
-  Part 4 also waits for that item.
+  conditional ownership statement. The separate prerequisite for part 4,
+  #1358, brought the rows, `array_filled` and the element selections in
+  L7 and L8 to one layout.

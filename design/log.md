@@ -9,7 +9,8 @@ retired, and carry an `Owner-approved:` line, a field since retired.
 
 Nodes: language/soundness-proof
 
-Summary: The architect chose a counted array fill and sum for #1222. The real candidates stop before the model reaches the subscript. Decision second-whole-program-is-a-written-subscript-program records the choice. Decision second-whole-program-proof-has-four-parts records how the shared statements let acceptance and execution proceed while the ownership instance waits for the realization proof and a common array layout.
+Summary: The architect chose a counted array fill and sum for #1222. The real candidates stop before the model reaches the subscript. Decision second-whole-program-is-a-written-subscript-program records the choice. Decision second-whole-program-proof-has-four-parts records how the shared statements let acceptance and execution proceed independently of the ownership instance, which uses the first realization proof and the shared array layout.
+
 ## 2026-12-15 L3 proves each const argument guarantee on its own inputs
 
 Nodes: language/soundness-proof

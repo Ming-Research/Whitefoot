@@ -7,11 +7,10 @@ import Whitefoot.OwnStatements
 
 Part 2 is to prove parsing and acceptance, and part 3 safety, exit and
 coverage of the rows. Part 4 uses the lowered transcription to instantiate
-the conditional ownership statement. This instance still needs a common
-array layout. Chapter 7 places the slots beside descriptor words [WIN-1],
-while the rows and the state and relation readers use flat arrays. The
-lowered walk also needs an offset valuation for each visit and the actual
-recorded arrivals, including the intermediate loop and cleanup nodes.
+the conditional ownership statement. Both codes use the machine array
+layout [WIN-1]. The lowered walk still needs an offset valuation for each
+visit and coverage of the actual recorded arrivals, including the
+intermediate loop and cleanup nodes.
 See `research/investigations/places-and-progress/SECOND-CASE.md`.
 -/
 

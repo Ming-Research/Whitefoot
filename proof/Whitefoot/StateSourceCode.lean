@@ -76,8 +76,8 @@ def HeaderInfo.owns (h : HeaderInfo) : List (String × String) :=
 
 /-- An arrival records its source, the branch taken, the join input and the
 result the callee returns. `owns` pairs each other value the edge makes with
-the root that holds it. These include whole roots written through direct
-borrows, object handles, starting calls' results at their joins, atomic
+the root that holds it. These include whole roots written through borrows
+or bare references, object handles, starting calls' results at their joins, atomic
 statements' states, header versions and counted binders. `reads` covers local
 invariants up to the header and the header's own batch. `afterHeader` covers
 the local invariants that follow it. -/
