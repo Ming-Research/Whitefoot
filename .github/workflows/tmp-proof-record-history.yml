@@ -1,0 +1,82 @@
+name: Trial historical proof recorders
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  control:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Exercise the historical stage recording boundary
+        run: |
+          git fetch --quiet --no-tags --depth=1 origin \
+            59619ec3c3c7aaf2cdadee4a4eac8d672e00db62 55c810eabd3befea0c761f11a3bf832776ee5ed3
+          python3 -B - <<'PY'
+          import importlib.util
+          import os
+          from pathlib import Path
+          import subprocess
+          import tempfile
+          from xml.etree import ElementTree as ET
+
+          repo = Path.cwd()
+          spec = importlib.util.spec_from_file_location('junit', repo / '.github/junit.py')
+          junit = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(junit)
+          [proof] = junit.results_job_steps((repo / '.github/workflows/fast.yml').read_text(), 'proof')
+
+          def script(name):
+              [step] = [step for step in proof if step[0].strip() == f'- name: {name}']
+              return junit.step_run(step)
+
+          for revision, records_stages in (('59619ec3c3c7aaf2cdadee4a4eac8d672e00db62', True),
+                                           ('55c810eabd3befea0c761f11a3bf832776ee5ed3', False)):
+              with tempfile.TemporaryDirectory() as directory:
+                  checkout = Path(directory)
+                  github = checkout / '.github'
+                  github.mkdir()
+                  for path in ('run-check.pl', 'time-budgets.txt', 'junit.py'):
+                      (github / path).write_bytes(subprocess.check_output(['git', 'show', f'{revision}:.github/{path}']))
+                  record = checkout / 'budget'
+                  if records_stages:
+                      (checkout / 'budget.stages').symlink_to(checkout / 'missing/record')
+                  tools = checkout / 'proof-check'
+                  tools.mkdir()
+                  flag = checkout / 'outcomes'
+                  env = dict(os.environ, RUNNER_TEMP=directory, PROOF_CHECK=str(tools),
+                             WHITEFOOT_TIME_BUDGET_RECORD=str(record), WHITEFOOT_CHECK_LOCK_DIR=str(checkout / 'lock'),
+                             GIT_DIR=str(repo / '.git'), GIT_WORK_TREE=directory, GITHUB_OUTPUT=str(flag), STAGE='success')
+
+                  def run(command, wanted, **values):
+                      result = subprocess.run(command, cwd=checkout, env={**env, **values},
+                                              text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                      print(result.stdout, end='')
+                      assert result.returncode == wanted, (command, result.returncode, wanted)
+                      return result.stdout
+
+                  print(f'Checked wrapper {revision}')
+                  run(['perl', '.github/run-check.pl', 'proof-build-cached', 'true'], 0)
+                  assert not (checkout / 'budget.stages').exists() and not (checkout / 'budget.pending').exists()
+                  if records_stages:
+                      assert '  COLLECTION: ' in record.read_text()
+                      output = run(['bash', '-ec', script('Write the stage seconds')], 1)
+                      assert 'budget.stages' in output
+                      assert flag.read_text() == 'recorded=true\n'
+                      output = run(['bash', '-ec', script('Hold the proof stages to their budgets')], 1)
+                      assert 'STAGE TIMING COLLECTION FAILED' in output
+                  else:
+                      run(['bash', '-ec', script('Write the stage seconds')], 0)
+                      assert not flag.exists()
+                  run(['bash', '-ec', script('Name the results')], 0,
+                      TIMING='failure' if records_stages else 'success', BUDGET='failure' if records_stages else 'skipped')
+                  failure = ET.parse(checkout / 'junit/proof.xml').find('testsuite/error')
+                  if records_stages:
+                      assert failure is not None and failure.get('message') == 'the step Write the stage seconds failed'
+                      assert 'the step Hold the proof stages to their budgets failed' in failure.text
+                      print(failure.text)
+                  else:
+                      assert failure is None
+                      print('Passing JUnit without phase records')
+          PY
