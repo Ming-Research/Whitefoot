@@ -1,5 +1,6 @@
 import Whitefoot.Execution
 import Whitefoot.TypeCells
+import Whitefoot.Prelude.MapRows
 
 /-! # PRE-1 scans over the machine's actual map entries -/
 
@@ -92,5 +93,39 @@ private def account : Option (Nat × ScanStep) := do
   let (after, step) ← trial.maps.scan m 0 (2^64) (some 4096) {}
   pure (after.bytes, step)
 #guard account == some (5, .next 0)
+
+-- The same bounded operation through actual references. A short budget
+-- leaves the store alone. Retry with the exact peak and read one key into
+-- a caller's range, including the case where a byte must stay untouched.
+private def retryAndCopy (size : Nat) : Bool := Id.run do
+  let a : ActId := ([], 0)
+  let p := Place.binding a "map"
+  let q := Place.binding a "keys"
+  let dst := Place.binding a "out"
+  let bytes := [0, 1, 2].map fun i => dst.below [Layout.slots, i]
+  let data := Owned.agg false 0 (Parts.ofList (List.replicate 3 (some (.int 8 false 7))))
+  let out := Owned.agg false 0 (Parts.ofList
+    [some (.int 64 false 3), some (.int 64 false 3), some (.int 64 false 0), some data])
+  let some m := filled short | return false
+  let empty : KeySet := {}
+  let st : Store := { acts := [a], roots := [(p.root, .owned m), (q.root, .owned empty.owned),
+                                             (dst.root, .owned out)] }
+  let run (n : Nat) : Row Unit := .mapScan trial.maps (.ref p) (.ref q) 0 4 (some n) fun answer =>
+    match answer with
+    | .needs 32 => .finish (.goto ())
+    | .next 4 => .keySetReadKey (.ref q) 4 (.range dst (bytes.take size)) fun len =>
+        .finish (.ret [.int 64 false (Int.ofNat len)])
+    | _ => .outside "unexpected scan step"
+  let .ok before failed (.goto ()) := execRow {} (run 31) st [] | return false
+  let .ok after passed (.ret [.int 64 false 2]) := execRow {} (run 32) before [] | return false
+  let written := ((RowEvent.accesses passed).filter (·.writes)).map (·.place)
+  let want : List Int := ([97, 98].take size) ++ List.replicate (3 - min size 2) 7
+  return before.roots == st.roots && !(RowEvent.accesses failed).any (·.writes) &&
+    after.get? q == some (.owned firstGroup.owned) && written == q :: bytes.take (min size 2) &&
+    bytes.map after.get? == want.map (fun n => some (.owned (.int 8 false n)))
+
+#guard retryAndCopy 0
+#guard retryAndCopy 1
+#guard retryAndCopy 3
 
 end MapScans

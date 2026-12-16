@@ -1,6 +1,7 @@
 import Whitefoot.Value
 import Whitefoot.Sparse
 import Whitefoot.Prelude.Maps
+import Whitefoot.Prelude.MapRows
 import Whitefoot.Store
 import Whitefoot.Step
 import Whitefoot.Strand

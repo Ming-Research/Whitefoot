@@ -1,6 +1,7 @@
 import Whitefoot.Interface.Relations
 import Whitefoot.TypeProof.Storage
 import Whitefoot.Interpreter
+import Whitefoot.Prelude.MapRows
 
 /-! # PRE-1 entry places and the lifetime of a captured selection -/
 
@@ -216,5 +217,93 @@ private def viewPath (step : StepR Ty) : RPlace Ty := ⟨.binding "view", [.dere
   [.ref (viewPath (.index viewTy 0))] [.ref (atKey [0, 255]) [first]]
 #guard !argsMatch viewCtx (fun _ => 1) viewStore act (entryState viewBody) [item]
   [.ref (viewPath (.index viewTy 0))] [.ref (atKey [0, 255])]
+
+/-! The entry accesses and returned codes of the three T7 one-object
+cases. The shared object's state is held during each row. -/
+
+private def names : Place := ⟨.constant "names", []⟩
+private def slot (i : Nat) := names.below [Layout.slots, i]
+private def sliceAt (i : Nat) := Held.range names [slot i]
+private def namesStore (b : Int) : Store :=
+  let data := Owned.agg false 0 (.full (.int 8 false 97) (.full (.int 8 false b) .nil))
+  let array := Owned.agg false 0 (Parts.ofList
+    [some (.int 64 false 2), some (.int 64 false 2), some (.int 64 false 0), some data])
+  initial.setRoot names.root (some (.owned array))
+
+private def readEntry (p : Place) (k : Int → Row Unit) : Row Unit :=
+  .read p fun h =>
+    match h with
+    | .owned (.agg false 0 .nil) => k 0
+    | .owned (.agg false 1 (.full (.int 8 false n) .nil)) => k n
+    | _ => .outside "expected an Option of u8"
+
+private def code (n : Int) : Row Unit := .finish (.ret [.int 8 false n])
+
+private def resultOf (s : Store) (r : Row Unit) : Option Int :=
+  match execRow { holding := [object] } r s [] with
+  | .ok _ _ (.ret [.int 8 false n]) => some n
+  | _ => none
+
+private def twoKeys (k : Place → Place → Row Unit) : Row Unit :=
+  .mapEntry (.ref base) (sliceAt 0) fun x =>
+    .mapEntry (.ref base) (sliceAt 1) fun y =>
+      match x, y with
+      | .ref a [], .ref b [] => k a b
+      | _, _ => .outside "a direct capture has no selecting set"
+
+-- share-pos-map-entries-start-none-one-object
+#guard resultOf (namesStore 98) (twoKeys fun a b =>
+    readEntry a fun before =>
+      .write a (.owned (present (.int 8 false 7))) <|
+      .write b (.owned missing) <|
+      .mapCount (.ref base) fun n => code (10 + before + if n == 1 then 3 else 0)) == some 13
+
+-- share-pos-map-two-keys-one-entry-one-object
+#guard resultOf (namesStore 97) (twoKeys fun a b =>
+    .write a (.owned (present (.int 8 false 3))) <|
+    .write b (.owned (present (.int 8 false 9))) <|
+    readEntry a fun seen =>
+      .mapCount (.ref base) fun n => code (if n == 1 then seen else 1)) == some 9
+
+private def fillEntries : List Place → Row Unit
+  | [] => .mapCount (.ref base) fun n => code (if n == 2 then 5 else 1)
+  | p :: ps => .write p (.owned (present (.int 8 false 7))) (fillEntries ps)
+
+-- share-pos-map-entries-through-a-set-reference-one-object
+private def fillFromArgument : Bool := Id.run do
+  let set := (Prelude.KeySet.mk 2 37 [[97], [98]]).owned
+  let arg := Place.binding act "arg"
+  let dst := Place.binding act "entries"
+  let st := ((namesStore 98).setRoot first.root (some (.owned set))).setRoot arg.root (some (.ref first))
+  let row : Row Unit := twoKeys fun a b =>
+    .read arg fun keys => .mapEntries (.ref base) keys fun selection =>
+      if selection == .range base [a, b] [first] then
+        .write dst selection (fillEntries (selection.targets.getD []))
+      else .outside "selection disagrees with the two byte keys"
+  let .ok s es (.ret [.int 8 false status]) := execRow { holding := [object] } row st [] | return false
+  let reads := ((RowEvent.accesses es).filter (·.kind == .read)).map (·.place)
+  return status == 5 && reads == [slot 0, slot 1, arg, first, base] &&
+    s.get? entry == some (.owned (present (.int 8 false 7))) &&
+    s.get? (atKey [98]) == some (.owned (present (.int 8 false 7)))
+
+#guard fillFromArgument
+
+-- T7 lines 208 and 228 insert an existing key into the selecting set.
+-- A second set with the same content is a control for place identity.
+private def reinsert (keys : List Prelude.MapKey) (target : Place) : Option Bool := do
+  let set := (Prelude.KeySet.mk keys.length 37 keys).owned
+  let st := ((namesStore 98).setRoot first.root (some (.owned set))).setRoot second.root (some (.owned set))
+  let dst := Place.binding act "entries"
+  let row : Row Unit := .mapEntries (.ref base) (.ref first) fun view =>
+    .write dst view <|
+    .keySetInsert {} (.ref target) (sliceAt 0) fun i => code i
+  let .ok s es (.ret [.int 8 false 0]) := execRow { holding := [object] } row st [] | none
+  guard (s.get? target == some (.owned set))
+  guard (((RowEvent.accesses es).filter (·.writes)).map (·.place) == [dst, target])
+  return refValid ((es.map fun e => Event.mk [] e.toEvKind [] false).toArray) dst.root
+
+#guard reinsert [[97]] first == some false
+#guard reinsert [[97], [98], [99]] first == some false
+#guard reinsert [[97], [98], [99]] second == some true
 
 end MapPlacesProbe

@@ -49,7 +49,7 @@ def owned (ks : KeySet) : Owned :=
     word k.length :: k.map fun b => Owned.int 8 false (Int.ofNat b.val)
   .agg true 0 (Parts.ofList ((word ks.keys.length :: word ks.bytes :: word ks.capacity :: data).map some))
 
-private def byte : Option Owned → Option (Fin 256)
+def byte : Option Owned → Option (Fin 256)
   | some (.int 8 false z) =>
     if h : 0 ≤ z ∧ z.toNat < 256 then some ⟨z.toNat, h.2⟩ else none
   | _ => none
