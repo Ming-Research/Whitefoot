@@ -158,6 +158,7 @@ LayoutCycleDecides L3 open
 LayoutAcyclicWellFormed L3 open
 BoundGrantsCapability L3 open
 InstantiationPreservesWellFormed L3 open
+AllCallTargetsSelected L3 proved allCallTargetsSelected
 # Part 13f (#1273) TypeProof/InstanceFiniteness.lean proves instancesFinite_of
 # from LookupExtendsResolve, Modules.AcceptedGraphAcyclic and WrittenEdges.
 InstancesFinite L3 open
@@ -585,7 +586,7 @@ Modules.ComposedClosureDefined L13 open
 Modules.NoHeapClosureSound L13 open
 Modules.NoHeapReportUsesHeap L13 open
 Modules.EntriesIndependent L13 open
-Modules.ClosedWorld L13 open
+Modules.ClosedWorld L13 proved Modules.closedWorld
 Modules.GraphMeaningOrderFree L13 open
 
 # #507 OpStatements.lean

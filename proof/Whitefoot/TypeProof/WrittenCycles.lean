@@ -129,7 +129,7 @@ private theorem type_of_ref (hr : RefFrom p m r) : TypeFrom p m (DeclId.ofRef r)
     · trivial
     · exact hr
 
-private theorem source_of_ref (hr : RefFrom p m r) (h : declSource p r = some (n, f)) :
+private theorem source_of_ref (hr : RefFrom p m r) (h : declSource p r d = some (n, f)) :
     Along p m n := by
   cases r with
   | prel => cases h
@@ -405,48 +405,13 @@ private theorem written_from (res : LookupExtendsResolve) (h : Written sc s (.de
 
 /-! ## Which modules were checked by graph formation -/
 
-open Modules (DirId walkLoop graphFormation registeredIn stdClose stdFormation boundUnit BoundUnit)
-
-private theorem bind_ok {α β : Type} {x : Modules.Formed α} {g : α → Modules.Formed β} {y : β}
-    (h : (x >>= g) = .ok y) : ∃ a, x = .ok a ∧ g a = .ok y := by
-  cases x with
-  | ok a => exact ⟨a, rfl, h⟩
-  | reject | input => cases h
+open Modules (DirId graphFormation registeredIn stdClose stdFormation boundUnit BoundUnit)
+open Modules.Selection (bind_ok graph_ok scan_order)
 
 private theorem pure_ok {α : Type} {x y : α} (h : (pure x : Modules.Formed α) = .ok y) :
     x = y := by
   cases h
   rfl
-
-private theorem walk_keeps {fuel : Nat} {stack : List Modules.Frame} {w w' : Modules.Walk} {d : DirId}
-    (h : walkLoop p fuel stack w = .ok w') (hd : d ∈ w.order) : d ∈ w'.order := by
-  induction fuel generalizing stack w with
-  | zero =>
-    cases stack <;> rw [walkLoop] at h <;> cases h
-    exact hd
-  | succ fuel ih =>
-    cases stack with
-    | nil =>
-      rw [walkLoop] at h
-      cases h
-      exact hd
-    | cons f stack =>
-      simp only [walkLoop] at h
-      repeat' split at h
-      all_goals first
-        | contradiction
-        | exact ih h hd
-        | exact ih h (List.mem_append.mpr (.inl hd))
-
-private theorem root_in_order {root : DirId} {w : Modules.Walk} (h : graphFormation p root = .ok w) :
-    root ∈ w.order := by
-  unfold graphFormation at h
-  obtain ⟨v, hv, he⟩ := bind_ok h
-  dsimp only at he
-  split at he <;> cases he
-  unfold Modules.walk at hv
-  obtain ⟨_, _, hw⟩ := bind_ok hv
-  exact walk_keeps hw (List.mem_singleton.mpr rfl)
 
 private def Registered (p : Modules.Program) (m : ModId) : Prop :=
   ∃ root w, graphFormation p root = .ok w ∧ m.pkg ∈ w.order ∧
@@ -471,14 +436,13 @@ private theorem std_registered {start : List (List String)}
     contradiction
   · obtain ⟨w, hg, _⟩ := bind_ok h
     obtain ⟨c, hc, rfl⟩ := List.mem_map.mp hm
-    unfold stdClose at hc
-    exact ⟨_, w, hg, root_in_order hg, (List.mem_filter.mp hc).1⟩
+    exact ⟨_, w, hg, (graph_ok hg).1, (scan_order (p.graphAt p.stdRoot).rows start).subset hc⟩
 
 variable {u : BoundUnit}
 
 /-- The only possible unregistered module is the source bundle itself. -/
 private theorem unit_registered (hu : boundUnit p = .ok u) (hm : m ∈ p.unitModules) :
-    m = ⟨[], []⟩ ∨ Registered p m := by
+    m = ⟨p.ownRoot, []⟩ ∨ Registered p m := by
   simp only [Modules.Program.unitModules, hu] at hm
   unfold boundUnit at hu
   split at hu
