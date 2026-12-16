@@ -668,6 +668,15 @@ class Tests(unittest.TestCase):
         self.assertEqual(job_results("static", [], False, [("success", "static")], None),
                          [suite("static")])
 
+    def assert_batch_receipt_upload(self, step):
+        self.assertEqual(step[0].strip(), "- uses: actions/upload-artifact@v4")
+        lines = [line.strip() for line in step]
+        self.assertIn("if: ${{ inputs.batch_manifest != '' }}", lines)
+        self.assertIn("name: lot-check-${{ github.run_attempt }}", lines)
+        self.assertIn("path: ${{ runner.temp }}/lot-check.json", lines)
+        self.assertIn("if-no-files-found: error", lines)
+        self.assertFalse(any(line.startswith("continue-on-error:") for line in lines))
+
     def test_fast_proof_uploads_its_stage_times_with_junit(self):
         with open(os.path.join(WORKFLOWS, "fast.yml"), encoding="utf-8") as handle:
             workflow = handle.read()
@@ -791,19 +800,28 @@ class Tests(unittest.TestCase):
         runs = {}
         for name, steps in found.items():
             heads = [step[0].strip() for step in steps]
-            # The jobs that run budgeted stages take the files the stage jobs
-            # wrote (`stages-*`) into the artifact they upload.
-            stage_files = [] if name == "design-readiness.yml" else ["- uses: actions/download-artifact@v4",
-                                                                    "- name: Check the stage files"]
-            self.assertEqual(heads, ["- name: Name the results"] + stage_files + ["- uses: actions/upload-artifact@v4"],
-                             name + " has steps other than the named one, the stage files and the upload")
+            expected = ["- name: Name the results"]
+            if name != "design-readiness.yml":
+                expected += ["- uses: actions/download-artifact@v4", "- name: Check the stage files"]
+                self.assertIn("pattern: stages-*", "\n".join(steps[1]))
+                self.assertIn("path: ${{ runner.temp }}/junit", "\n".join(steps[1]))
+            expected += ["- uses: actions/upload-artifact@v4"] * 2
+            self.assertEqual(heads, expected, name)
+            results_upload = "\n".join(steps[-2])
+            self.assertIn("name: test-results", results_upload)
+            self.assertIn("path: ${{ runner.temp }}/junit", results_upload)
+            if name != "design-readiness.yml":
+                self.assertIn("if-no-files-found: error", results_upload)
+            self.assert_batch_receipt_upload(steps[-1])
             runs[name] = step_run(steps[0])
             self.assertTrue(runs[name], name + " has no run text in its named step")
         self.assertEqual(len(set(runs.values())), 1, "the named steps differ between workflows")
         needs = NEEDS_SAMPLE
         temp = tempfile.mkdtemp()
         subprocess.run(["sh", "-c", next(iter(runs.values()))], check=True,
-                       env={**os.environ, "NEEDS": json.dumps(needs), "RUNNER_TEMP": temp})
+                       env={**os.environ, "NEEDS": json.dumps(needs), "RUNNER_TEMP": temp, "LOT_CHECK": ""})
+        receipt_path = os.path.join(temp, "lot-check.json")
+        self.assertFalse(os.path.exists(receipt_path))
         with open(os.path.join(temp, "junit", "Test results.xml"), encoding="utf-8") as handle:
             text = handle.read()
         suites = {each.get("name"): each for each in ET.fromstring(text).iter("testsuite")}
@@ -815,6 +833,32 @@ class Tests(unittest.TestCase):
                              ("sanitized", "unknown"), ("odd", "unknown")]:
             self.assertEqual(suites[name].find("error").get("message"), failed.format(name, result))
         self.assertEqual(text, NEEDS_XML)
+        receipt = {"commit": "a" * 40, "sha256": "b" * 64, "workflow": "proof.yml", "run": 23}
+        subprocess.run(["sh", "-c", next(iter(runs.values()))], check=True,
+                       env={**os.environ, "NEEDS": json.dumps(needs), "RUNNER_TEMP": temp,
+                            "LOT_CHECK": json.dumps(receipt), "GITHUB_RUN_ATTEMPT": "3"})
+        with open(receipt_path, encoding="utf-8") as handle:
+            self.assertEqual(json.load(handle), {**receipt, "attempt": 3})
+        with open(os.path.join(temp, "junit", "Test results.xml"), encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), NEEDS_XML)
+
+    def test_gate_uploads_the_receipt_separately_from_merged_results(self):
+        with open(os.path.join(WORKFLOWS, "gate.yml"), encoding="utf-8") as handle:
+            [steps] = results_job_steps(handle.read(), "Gate on both platforms")
+        [merge] = [step for step in steps if step[0].strip() == "- uses: actions/upload-artifact/merge@v4"]
+        self.assertIn("name: test-results", "\n".join(merge))
+        self.assertIn("pattern: junit-*", "\n".join(merge))
+        save, upload = steps[-2:]
+        self.assertEqual(save[0].strip(), "- name: Save the checked batch")
+        self.assert_batch_receipt_upload(upload)
+        receipt = {"commit": "a" * 40, "sha256": "b" * 64, "workflow": "gate.yml", "run": 23}
+        with tempfile.TemporaryDirectory() as directory:
+            command = ["sh", "-ec", step_run(save)]
+            env = {**os.environ, "RUNNER_TEMP": directory, "GITHUB_RUN_ATTEMPT": "3"}
+            self.assertNotEqual(subprocess.run(command, env={**env, "LOT_CHECK": ""}).returncode, 0)
+            subprocess.run(command, check=True, env={**env, "LOT_CHECK": json.dumps(receipt)})
+            with open(os.path.join(directory, "lot-check.json"), encoding="utf-8") as handle:
+                self.assertEqual(json.load(handle), {**receipt, "attempt": 3})
 
     def stage_files(self, lines_by_record, command="gate", unit="unit-part-1 (ubuntu-24.04)"):
         directory = tempfile.mkdtemp()
@@ -923,6 +967,81 @@ class Tests(unittest.TestCase):
         self.assertTrue(scripts[0])
         self.assertEqual(len(set(scripts)), 1)
         return scripts[0]
+
+    def test_gate_downloads_the_artifact_it_just_merged(self):
+        import contextlib
+        import hashlib
+        import io
+        from pathlib import Path
+        import time
+        from unittest.mock import patch
+        import zipfile
+
+        workflow = Path(WORKFLOWS, "gate.yml").read_text(encoding="utf-8")
+        [steps] = results_job_steps(workflow, "Gate on both platforms")
+        downloads = [step for step in steps if step[0].strip() == "- name: Download merged test results"]
+        self.assertEqual(len(downloads), 1, "Gate needs a download step that uses its own merge output")
+        [download] = downloads
+        self.assertIn("          ARTIFACT_ID: ${{ steps.merge-results.outputs.artifact-id }}", download)
+        self.assertIn("          ARTIFACT_DIGEST: ${{ steps.merge-results.outputs.artifact-digest }}", download)
+        script = step_run(download).splitlines()
+        self.assertEqual(script[0], "python3 -B - <<'PY_DOWNLOAD_RESULTS'")
+        self.assertEqual(script[-1], "PY_DOWNLOAD_RESULTS")
+        code = compile("\n".join(script[1:-1]), "gate.yml download step", "exec")
+
+        paths = {"static.xml": "<testsuites/>", "static/gate.seconds.csv": "seconds\n",
+                 "static/gate.budgets.csv": "budgets\n"}
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w") as zipped:
+            for name, contents in paths.items():
+                zipped.writestr(name, contents)
+        good_zip = archive.getvalue()
+        bad_zip = b"incomplete ZIP"
+        # Change the last stored member without updating its CRC or size.
+        bad_crc_zip = good_zip.replace(b"budgets\n", b"corrupt\n", 1)
+        filename = "résultat.xml"
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w") as zipped:
+            zipped.writestr(filename, "<testsuites/>")
+        # Preserve the ZIP headers and UTF-8 flag while corrupting the filename.
+        bad_name_zip = archive.getvalue().replace(filename.encode(), b"\xff" + filename.encode()[1:])
+        command = ["gh", "api", "repos/test/repo/actions/artifacts/42/zip"]
+        missing = subprocess.CalledProcessError(1, command, stderr=b"gh: HTTP 404")
+        timeout = subprocess.TimeoutExpired(command, 20)
+        cases = (
+            ("first read", [good_zip], good_zip, ""),
+            ("temporary absence", [missing, good_zip], good_zip, ""),
+            ("temporary timeout", [timeout, good_zip], good_zip, ""),
+            ("persistent absence", [missing] * 4, good_zip, "42.*404"),
+            ("wrong bytes", [bad_zip] * 4, good_zip, "42.*digest"),
+            ("invalid ZIP", [bad_zip], bad_zip, "42.*ZIP"),
+            ("invalid UTF-8 filename", [bad_name_zip], bad_name_zip, "42.*ZIP.*utf-8"),
+            ("CRC failure after successful members", [bad_crc_zip], bad_crc_zip, "42.*ZIP.*Bad CRC-32"),
+        )
+        for name, answers, expected_bytes, error in cases:
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as directory:
+                env = {"RUNNER_TEMP": directory, "GITHUB_REPOSITORY": "test/repo",
+                       "GITHUB_RUN_ID": "1", "GITHUB_RUN_ATTEMPT": "2", "ARTIFACT_ID": "42",
+                       "ARTIFACT_DIGEST": hashlib.sha256(expected_bytes).hexdigest()}
+                responses = [subprocess.CompletedProcess(command, 0, stdout=answer) if isinstance(answer, bytes)
+                             else answer for answer in answers]
+                with (patch.dict(os.environ, env), patch.object(subprocess, "run", side_effect=responses) as call,
+                      patch.object(time, "sleep") as wait, contextlib.redirect_stdout(io.StringIO())):
+                    if error:
+                        with self.assertRaisesRegex(SystemExit, error):
+                            exec(code, {})
+                    else:
+                        exec(code, {})
+                self.assertEqual(call.call_count, len(answers))
+                self.assertEqual(wait.call_count, len(answers) - 1)
+                for attempted in call.call_args_list:
+                    self.assertEqual(attempted.args[0], command)
+                    self.assertGreater(attempted.kwargs["timeout"], 0)
+                result = Path(directory, "junit")
+                if error:
+                    self.assertFalse(result.exists())
+                else:
+                    self.assertEqual({path: (result / path).read_text(encoding="utf-8") for path in paths}, paths)
 
     def test_stage_check_distinguishes_missing_pairs_from_a_scope_skip(self):
         script = self.stage_check(("io-hosts", "proof"))
