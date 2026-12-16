@@ -2404,15 +2404,29 @@ theorem ov_step_segment_val {i j : Sym} (h : val i = val j) (o : Option Sel) (t 
   | none => rfl
   | some sel => cases sel <;> simp only [ov_step_some, selStep, h]
 
+/-- Once a step separates, either tail may retain an empty range. -/
+theorem ov_beside_tails {o : Option Sel} (hs : SibsO o) {a b : StepR Ty} (ha : a ≠ .deref)
+    (hb : b ≠ .deref) (hap : ApartO (ovStep tc val st o a) (ovStep tc val st o b))
+    (as bs : List (StepR Ty)) :
+    let x := as.foldl (ovStep tc val st) (ovStep tc val st o a)
+    let y := bs.foldl (ovStep tc val st) (ovStep tc val st o b)
+    ApartBaseO x y ∧ ApartBaseO y x := by
+  refine ⟨ov_apart_tails hs ha hb hap as bs, ov_apart_tails hs hb ha ?_ bs as⟩
+  intro y hy x hx
+  obtain ⟨hxy, hyx⟩ := Bool.or_eq_false_iff.mp (hap x hx y hy)
+  exact Bool.or_eq_false_iff.mpr ⟨hyx, hxy⟩
+
 /-- An identical or transparent pair either keeps a common selection or
-already separates two subtrees. The judgment extends its base on the left. -/
-theorem ov_walkFrom {entry : Store} (hL : LawfulCells tc)
+already separates two subtrees. The judgment extends its base on the left.
+Both base protections follow from this one ordered comparison. -/
+theorem ov_besideFrom {entry : Store} (hL : LawfulCells tc)
     (hf : ∀ x, pr x = true → x.holds tc val entry act = true)
     (hwf : rangesWellFormed st = true) {base : RPlace Ty} {o : Option Sel}
     {as bs : List (StepR Ty)} {same : Bool} (hj : judgeSteps tc pr base as bs same = .disjoint)
     (hsib : SibsO o) (hnd : base.elemsDistinct tc = true → NodupO o)
     (ha : OkFrom tc val st o as) (hb : OkFrom tc val st o bs) :
-    ApartBaseO (as.foldl (ovStep tc val st) o) (bs.foldl (ovStep tc val st) o) := by
+    ApartBaseO (as.foldl (ovStep tc val st) o) (bs.foldl (ovStep tc val st) o) ∧
+    ApartBaseO (bs.foldl (ovStep tc val st) o) (as.foldl (ovStep tc val st) o) := by
   induction as generalizing bs o base same with
   | nil => cases bs <;> cases same <;> simp [judgeSteps] at hj
   | cons a as ih =>
@@ -2424,7 +2438,9 @@ theorem ov_walkFrom {entry : Store} (hL : LawfulCells tc)
       have continueWalk (eq : ovStep tc val st o a = ovStep tc val st o b) (same' : Bool)
           (hj' : judgeSteps tc pr (base.extend [a]) as bs same' = .disjoint) :
           ApartBaseO (as.foldl (ovStep tc val st) (ovStep tc val st o a))
-            (bs.foldl (ovStep tc val st) (ovStep tc val st o b)) := by
+            (bs.foldl (ovStep tc val st) (ovStep tc val st o b)) ∧
+          ApartBaseO (bs.foldl (ovStep tc val st) (ovStep tc val st o b))
+            (as.foldl (ovStep tc val st) (ovStep tc val st o a)) := by
         rw [← eq] at hokb ⊢
         refine ih hj' (ov_sibs_step hwf hsib a) ?_ hoka hokb
         intro he
@@ -2440,16 +2456,25 @@ theorem ov_walkFrom {entry : Store} (hL : LawfulCells tc)
         rcases hshape with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
         · by_cases hv : val i = val j
           · exact continueWalk (ov_step_index_val hv o t) false hj
-          · exact ov_apart_tails hsib (by intro e; cases e) (by intro e; cases e)
+          · exact ov_beside_tails hsib (by intro e; cases e) (by intro e; cases e)
               (ov_apart_ii hL.1 hoa hob hinj hv hsib (hnd hed)) as bs
         · by_cases hv : val i = val j
           · exact continueWalk (ov_step_segment_val hv o t) false hj
-          · exact ov_apart_tails hsib (by intro e; cases e) (by intro e; cases e)
+          · exact ov_beside_tails hsib (by intro e; cases e) (by intro e; cases e)
               (ov_apart_segments hL hoa hob hv) as bs
       | separates =>
         obtain ⟨hna, hnb⟩ := ov_sep_ne_deref hsj
-        exact ov_apart_tails hsib hna hnb (ov_sep hL hf hsib hnd hoa hob hsj) as bs
+        exact ov_beside_tails hsib hna hnb (ov_sep hL hf hsib hnd hoa hob hsj) as bs
       | overlaps => simp [judgeSteps, hsj] at hj
+
+theorem ov_walkFrom {entry : Store} (hL : LawfulCells tc)
+    (hf : ∀ x, pr x = true → x.holds tc val entry act = true)
+    (hwf : rangesWellFormed st = true) {base : RPlace Ty} {o : Option Sel}
+    {as bs : List (StepR Ty)} {same : Bool} (hj : judgeSteps tc pr base as bs same = .disjoint)
+    (hsib : SibsO o) (hnd : base.elemsDistinct tc = true → NodupO o)
+    (ha : OkFrom tc val st o as) (hb : OkFrom tc val st o bs) :
+    ApartBaseO (as.foldl (ovStep tc val st) o) (bs.foldl (ovStep tc val st) o) :=
+  (ov_besideFrom hL hf hwf hj hsib hnd ha hb).1
 
 /-- The path instance starts at the common selection of its two prefixes. -/
 theorem ov_walk {entry : Store} (hL : LawfulCells tc)
