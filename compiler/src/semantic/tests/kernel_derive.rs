@@ -165,9 +165,19 @@ fn the_first_concurrent_program_has_its_guard_at_atomic_body_entry() {
 fn wait_restoration_reads_the_checked_bound_join_locations() {
     use crate::lowering::{WaitSite, WaitSiteKind, wait_sites};
 
-    let source = include_str!("../../../../tests/programs/bound_context_block_end.wf");
+    let source = include_str!("../../../../tests/programs/bound_context_block_end.wf").replace(
+        "    atomic value = &cell {",
+        "    let retained = shared_share::<u64>(shared: &cell);\n    atomic value = &cell {",
+    );
     let early = source.replace("    atomic value = &cell {", "    let observed = pending;\n    atomic value = &cell {");
-    for (source, early) in [(source, false), (early.as_str(), true)] {
+    let leaving = source.replace("      set value^ = 1_u64;\n    }", "      set value^ = 1_u64;\n    }\n    break @once;");
+    let unreachable = source.replace("      set value^ = 1_u64;\n    }", "      set value^ = 1_u64;\n    }\n    loop @forever {\n    }");
+    for (source, before) in [
+        (source.as_str(), Some(None)),
+        (early.as_str(), Some(Some(2))),
+        (leaving.as_str(), Some(Some(3))),
+        (unreachable.as_str(), None),
+    ] {
         let recording = Recording::keeping(&["main"]);
         with_semantics(source.as_bytes(), |outcome| {
             assert!(matches!(outcome, super::SemanticOutcome::Complete(_)), "{outcome:?}");
@@ -179,11 +189,23 @@ fn wait_restoration_reads_the_checked_bound_join_locations() {
             sites.iter().copied().find(|site: &WaitSite| site.kind == kind).expect("one site of this kind")
         };
         let start = joined(WaitSiteKind::Start { bound: true });
+        let plan = &kept.function.waiting.context_awaits[0];
+        assert_eq!(plan.before, before.flatten());
+        let Some(statement) = before else {
+            assert!(!sites.iter().any(|site| site.kind == WaitSiteKind::JoinBound));
+            continue;
+        };
         let join = joined(WaitSiteKind::JoinBound);
         let exit = sites.iter().find(|site| matches!(site.kind, WaitSiteKind::AtomicExit { .. })).expect("an atomic exit");
         assert_eq!(start.region, join.region);
         assert_eq!(join.block, exit.block);
-        assert_eq!(join.index < exit.index, early);
+        if statement == Some(2) {
+            assert!(join.index < exit.index);
+        } else {
+            let body = &kept.form.blocks[join.block.index()];
+            assert_eq!(join.index, exit.index);
+            assert!(matches!(body.instructions.get(join.index), Some(IrInstruction::Analysis(IrAnalysisInstruction::Release { .. }))));
+        }
     }
 }
 

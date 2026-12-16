@@ -270,6 +270,56 @@ fn a_rebound_target_does_not_hide_the_held_state_on_an_early_exit() {
 }
 
 #[test]
+fn restoration_is_checked_on_loop_value_and_error_transfers() {
+    let loop_exit = r#"fn update(cell: Shared<u64>) -> result: unit pure waits {
+  for @turn (index in 0_u64..1_u64) {
+    atomic value = &cell {
+      set value^ = 2_u64;
+      break @turn;
+    }
+  }
+  return unit;
+}
+"#;
+    let next = loop_exit.replace("break @turn;", "continue @turn;");
+    let give = r#"fn update(cell: Shared<u64>, transfer: Bool) -> result: u64 pure waits {
+  let answer = if transfer {
+    atomic value = &cell {
+      set value^ = 2_u64;
+      give 1_u64;
+    }
+  } else {
+    give 1_u64;
+  }
+  return answer;
+}
+"#;
+    let propagate = r#"fn update(cell: Shared<u64>, outcome: Result<u8, unit>) -> result: Result<u8, unit> pure waits {
+  atomic value = &cell {
+    set value^ = 2_u64;
+    let inner = propagate outcome;
+    set value^ = 1_u64;
+  }
+  return Ok<u8, unit>(value: 3_u8);
+}
+"#;
+    for (source, exits) in [(loop_exit, 1), (next.as_str(), 1), (give, 1), (propagate, 2)] {
+        for (value, restores) in [("0_u64", false), ("2_u64", true)] {
+            let source = source.replace("set value^ = 2_u64;", &format!("set value^ = {value};"));
+            let forms = forms(&source, &["update"]);
+            let [form] = forms.as_slice() else { panic!("one update function") };
+            let sites = wait_sites(&form.form, &form.function).expect("the transfer has an exit site");
+            let mut state = prepared_state(form).expect("the update's facts form");
+            let atomics = atomics(&mut state, &sites).expect("the update's atomic forms");
+            let [atomic] = atomics.as_slice() else { panic!("one atomic target") };
+            assert_eq!(atomic.exits.len(), exits, "{source}");
+            assert_eq!(prove_block(&mut state, atomic, &integer_condition(Written::NotEqual, 0))
+                .expect("the transfer's held value is judged"), Proof { keeps: restores, establishes: restores }, "{source}");
+        }
+    }
+}
+
+#[test]
 fn unpaid_paths_survive_a_branch_and_a_counted_loops_later_exhaustion() {
     let source = r#"fn run(cell: Shared<u64>, restore: Bool) -> result: unit pure waits {
   for @once (index in 0_u64..1_u64) {
@@ -425,8 +475,10 @@ fn a_host_wait_and_a_guarded_wait_have_different_obligation_boundaries() {
     let host = WAIT_WITH_DEBT.replace("  relay(cell: separate);", "  let never = std::time::cancel_never();\n  std::time::sleep_until(deadline: wake, cancel: &never);\n  std::time::close_cancel_watch(watch: move never);")
         .replace(" reads(cell), reads(separate) waits {", " reads(cell) waits {");
     let direct = WAIT_WITH_DEBT.replace("  relay(cell: separate);", "  atomic value = &separate^ when value^ != 0_u64 {\n  }");
+    let direct_call = WAIT_WITH_DEBT.replace("  relay(cell: separate);", "  other(cell: separate);");
     for (text, why) in [
         (WAIT_WITH_DEBT, Some("call may reach a guarded wait or join")),
+        (direct_call.as_str(), Some("call may reach a guarded wait or join")),
         (direct.as_str(), Some("guarded wait")),
         (host.as_str(), None),
     ] {
