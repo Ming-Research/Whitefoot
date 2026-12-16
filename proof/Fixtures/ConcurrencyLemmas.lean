@@ -37,9 +37,15 @@ def strandOptSame (a b : Option (Strand P)) : Bool :=
   | none, none => true
   | _, _ => false
 
-/-- The steps the inputs allow at `m`, each with its strand. -/
-def stepsFrom (c : C) (env : Env) (m : Machine P) : List (StrandId × Machine P) :=
-  m.strands.filterMap fun st => (stepBy c env m st.id).map fun m' => (st.id, m')
+/-- The steps the inputs allow at `m`, each with its source, a strand or
+one of the host's steps. -/
+def stepsFrom (c : C) (env : Env) (m : Machine P) : List (StepSource × Machine P) :=
+  (Probe.Determinism.sources m).filterMap fun a => (stepAt c env m a).map fun m' => (a, m')
+
+/-- The machine after the steps of `sched` from the start, each a step of the
+source it names that the inputs allow; `none` when one is not allowed. -/
+def afterSources (c : C) (env : Env) (sched : List StepSource) : Option (Machine P) :=
+  sched.foldl (fun m s => m.bind fun x => stepAt c env x s) (some (Machine.start c))
 
 /-- The states of every interleaving under `env` within `fuel` steps, one of
 each at each length. -/
@@ -51,7 +57,7 @@ def statesOf (c : C) (env : Env) (fuel : Nat) : List (Machine P) :=
 /-- The classes of the steps taken at every machine an execution of `c` under
 `env` passes through. -/
 def classesOf (c : C) (env : Env) (fuel : Nat := 40) : List StepClass :=
-  ((machinesOf c env fuel).flatMap fun m => (stepsFrom c env m).map fun (s, _) => stepClass c m s).eraseDups
+  ((machinesOf c env fuel).flatMap fun m => (stepsFrom c env m).map fun (s, _) => sourceClass c m s).eraseDups
 
 -- Each class has steps of the scripts: rows and sites in `localWrite` taken,
 -- objects in `consumer`'s statements and `lateRelease`'s release.
@@ -84,7 +90,7 @@ def frameRecordsAt (c : C) (env : Env) (m : Machine P) : Bool :=
   (stepsFrom c env m).all fun (s, m') =>
     let evs := stepEvents m m'
     ((m.strands ++ m'.strands).map (·.id)).all (fun t =>
-      t == s ||
+      t == s.concerns ||
         (match m.strand? t, m'.strand? t with
          | some x, some y => Probe.Determinism.strandSame x y
          | none, none => true
@@ -93,7 +99,7 @@ def frameRecordsAt (c : C) (env : Env) (m : Machine P) : Bool :=
     ((m.objects ++ m'.objects).map (·.1)).all (fun o =>
       m.obj? o == m'.obj? o || evs.any (fun e => e.objects.contains o)) &&
     ((m.origins ++ m'.origins).map (·.1)).all (fun x =>
-      x == m.originOf s || Probe.Determinism.countsSame (m.counts x) (m'.counts x)) &&
+      x == m.originOf s.concerns || Probe.Determinism.countsSame (m.counts x) (m'.counts x)) &&
     m.members.all fun y => m'.members.contains y
 
 /-- `MemberPlaceFrame` for the step from `m` to `m'`, at the places
@@ -111,7 +117,7 @@ def placeFrameAt (c : C) (env : Env) (m : Machine P) : Bool :=
 
 /-- `ReadsAgree` decided: what the value a place an access names holds
 decides every place under it. -/
-def readsAgreeB (m n m' : Machine P) (s : StrandId) : Bool :=
+def readsAgreeB (env : Env) (m n m' : Machine P) (s : StrandId) : Bool :=
   let evs := stepEvents m m'
   let bindingsSame (act : ActId) : Bool :=
     ((m.store.roots ++ n.store.roots).filter fun (r, _) =>
@@ -132,7 +138,7 @@ def readsAgreeB (m n m' : Machine P) (s : StrandId) : Bool :=
     ((m.store.acts ++ m'.store.acts).all fun act =>
       m.store.acts.contains act == m'.store.acts.contains act ||
         (n.store.acts.contains act == m.store.acts.contains act && bindingsSame act)) &&
-    evs.all fun e =>
+    (evs.all fun e =>
       (match e.kind with
        | .access a => n.store.placeExists a.place == m.store.placeExists a.place &&
            heldSame (n.store.get? a.place) (m.store.get? a.place)
@@ -140,7 +146,9 @@ def readsAgreeB (m n m' : Machine P) (s : StrandId) : Bool :=
       e.objects.all fun o =>
         n.obj? o == m.obj? o && (n.walk? o).isSome == (m.walk? o).isSome &&
           (n.strands.any fun x => x.id != s && x.holding.contains o) ==
-            (m.strands.any fun x => x.id != s && x.holding.contains o)
+            (m.strands.any fun x => x.id != s && x.holding.contains o)) &&
+    (List.range (evs.filter Event.host).length).all fun i =>
+      terminatesBy env (n.hostDone + i) == terminatesBy env (m.hostDone + i)
 
 /-- Two lists of events alike (`EventsAlike`). -/
 def eventsAlikeB (l l' : List Event) : Bool :=
@@ -151,13 +159,13 @@ def eventsAlikeB (l l' : List Event) : Bool :=
 
 /-- The conclusion of `FrameRepeats` for the step of `s` from `m` to `m'`,
 taken from `n`. -/
-def repeatsB (c : C) (u : Env) (m m' n : Machine P) (s : StrandId) : Bool :=
-  match stepBy c u n s with
+def repeatsB (c : C) (u : Env) (m m' n : Machine P) (s : StepSource) : Bool :=
+  match stepAt c u n s with
   | none => false
   | some n' =>
     let evs := stepEvents m m'
-    eventsAlikeB (stepEvents n n') evs && strandOptSame (n'.strand? s) (m'.strand? s) &&
-      Probe.Determinism.countsSame (n'.counts (m.originOf s)) (m'.counts (m.originOf s)) &&
+    eventsAlikeB (stepEvents n n') evs && strandOptSame (n'.strand? s.concerns) (m'.strand? s.concerns) &&
+      Probe.Determinism.countsSame (n'.counts (m.originOf s.concerns)) (m'.counts (m.originOf s.concerns)) &&
       heldSame n'.ended m'.ended &&
       evs.all fun e =>
         (match e.kind with
@@ -167,17 +175,17 @@ def repeatsB (c : C) (u : Env) (m m' n : Machine P) (s : StrandId) : Bool :=
         e.objects.all fun o => n'.obj? o == m'.obj? o
 
 /-- `FrameRepeats` at one machine under every order open, each machine `n`
-being one a step of another strand reaches from it. -/
+being one a step of another source reaches from it. -/
 def frameRepeatsAt (c : C) (u : Env) (m : Machine P) : Bool :=
   let steps := stepsFrom c u m
   steps.all fun (s, m') => steps.all fun (t, n) =>
-    s == t || !readsAgreeB m n m' s || repeatsB c u m m' n s
+    s == t || !readsAgreeB u m n m' s.concerns || repeatsB c u m m' n s
 
 /-- The number of pairs `frameRepeatsAt` compares at the states of `c`. -/
 def repeatPairs (c : C) (u : Env) (fuel : Nat) : Nat :=
   ((statesOf c u fuel).map fun m =>
     let steps := stepsFrom c u m
-    (steps.flatMap fun (s, m') => steps.filter fun (t, n) => s != t && readsAgreeB m n m' s).length).foldl
+    (steps.flatMap fun (s, m') => steps.filter fun (t, n) => s != t && readsAgreeB u m n m' s.concerns).length).foldl
     (· + ·) 0
 
 /-! ## The invariants -/
@@ -208,12 +216,10 @@ def referencesStayB (m : Machine P) : Bool :=
         | _ => true
       | _ => true) &&
     m.strands.all fun st => st.frames.all fun f =>
-      match f.dest with
-      | some d =>
+      f.dests.all fun d =>
         match d.root with
         | .binding a' _ => x.id.isPrefixOf f.origin == x.id.isPrefixOf a'.1
         | _ => true
-      | none => true
 
 /-- `HeldObjectsLive` at one machine. -/
 def heldLiveB (m : Machine P) : Bool :=
@@ -259,13 +265,15 @@ def framesAndInvariants (c : C) (env : Env) (fuel : Nat := 40) : Bool :=
 def independentB (x y : StepLabel) : Bool :=
   let ex := x.events.map Event.key
   let ey := y.events.map Event.key
-  x.strand != y.strand &&
+  let sx := x.source.concerns
+  let sy := y.source.concerns
+  sx != sy &&
   ex.all (fun e => ey.all fun e' =>
     match e.kind, e'.kind with
     | .access a, .access b => !a.overlaps b || (!a.writes && !b.writes)
     | _, _ => true) &&
-  ex.all (fun e => e.kind != .start y.strand && e.kind != .join y.strand && e.kind != .ended) &&
-  ey.all (fun e => e.kind != .start x.strand && e.kind != .join x.strand && e.kind != .ended) &&
+  ex.all (fun e => e.kind != .start sy && e.kind != .join sy && !e.ending) &&
+  ey.all (fun e => e.kind != .start sx && e.kind != .join sx && !e.ending) &&
   ex.all (fun e => ey.all fun e' =>
     match e.kind.objectUse, e'.kind.objectUse with
     | some (o, b), some (o', b') => o != o' || (b && b')
@@ -281,7 +289,7 @@ def independentB (x y : StepLabel) : Bool :=
 
 /-- `StepLabel.Alike` decided. -/
 def labelAlikeB (x y : StepLabel) : Bool :=
-  x.strand == y.strand && eventsAlikeB x.events y.events && x.testsGuard == y.testsGuard
+  x.source == y.source && eventsAlikeB x.events y.events && x.testsGuard == y.testsGuard
 
 /-- `Machine.Alike` decided; a walk is a function, compared by whether the
 object has one. -/
@@ -304,7 +312,7 @@ def diamondAt (c : C) (u : Env) (m : Machine P) : Bool :=
   let steps := stepsFrom c u m
   steps.all fun (a, ma) => steps.all fun (b, mb) =>
     a == b || !independentB (stepLabelOf m ma a) (stepLabelOf m mb b) ||
-      match stepBy c u ma b, stepBy c u mb a with
+      match stepAt c u ma b, stepAt c u mb a with
       | some mab, some mba =>
         labelAlikeB (stepLabelOf ma mab b) (stepLabelOf m mb b) && labelAlikeB (stepLabelOf mb mba a) (stepLabelOf m ma a) &&
           alikeB mab mba
@@ -314,9 +322,9 @@ def diamondAt (c : C) (u : Env) (m : Machine P) : Bool :=
 def sequenceAt (c : C) (u : Env) (m : Machine P) : Bool :=
   (stepsFrom c u m).all fun (a, m₁) => (stepsFrom c u m₁).all fun (b, m₂) =>
     a == b || !independentB (stepLabelOf m m₁ a) (stepLabelOf m₁ m₂ b) ||
-      match stepBy c u m b with
+      match stepAt c u m b with
       | some m₁' =>
-        match stepBy c u m₁' a with
+        match stepAt c u m₁' a with
         | some m₂' =>
           labelAlikeB (stepLabelOf m m₁' b) (stepLabelOf m₁ m₂ b) && labelAlikeB (stepLabelOf m₁' m₂' a) (stepLabelOf m m₁ a) &&
             alikeB m₂ m₂'
@@ -329,10 +337,10 @@ def respectsAt (c : C) (u : Env) (m : Machine P) : Bool :=
   let steps := stepsFrom c u m
   steps.all fun (a, ma) => steps.all fun (b, mb) =>
     a == b || !independentB (stepLabelOf m ma a) (stepLabelOf m mb b) ||
-      match stepBy c u ma b, stepBy c u mb a with
+      match stepAt c u ma b, stepAt c u mb a with
       | some x, some y =>
         !alikeB x y || (stepsFrom c u x).all fun (s, n) =>
-          match stepBy c u y s with
+          match stepAt c u y s with
           | some n' => labelAlikeB (stepLabelOf y n' s) (stepLabelOf x n s) && alikeB n n'
           | none => false
       | _, _ => true
@@ -346,7 +354,7 @@ def exchangesHold (c : C) (env : Env) (fuel : Nat) : Bool :=
     (statesOf c u fuel).all fun m => diamondAt c u m && sequenceAt c u m && respectsAt c u m &&
       frameRepeatsAt c u m
 
-/-- The pairs of independent steps of different strands at one state. -/
+/-- The pairs of independent steps of different sources at one state. -/
 def independentPairs (c : C) (u : Env) (fuel : Nat) : Nat :=
   ((statesOf c u fuel).map fun m =>
     let steps := stepsFrom c u m
@@ -397,13 +405,13 @@ def endsHandle (m m' : Machine P) (o : ObjId) : Bool :=
   let steps := stepsFrom frozenLastHandle u m
   steps.any fun (a, ma) => steps.any fun (b, mb) =>
     a != b && endsHandle m ma firstObject && endsHandle m mb firstObject &&
-      match stepBy frozenLastHandle u ma b, stepBy frozenLastHandle u mb a with
+      match stepAt frozenLastHandle u ma b, stepAt frozenLastHandle u mb a with
       | some x, some y => !alikeB x y
       | _, _ => false
 
 /-- Every execution from `m` under `u` within `fuel` steps, each with its
 schedule. -/
-def schedules (c : C) (u : Env) : Nat → Machine P → List (List StrandId × Machine P)
+def schedules (c : C) (u : Env) : Nat → Machine P → List (List StepSource × Machine P)
   | 0, m => [([], m)]
   | n + 1, m =>
     ([], m) :: (stepsFrom c u m).flatMap fun (s, m') => (schedules c u n m').map fun (w, x) => (s :: w, x)
@@ -413,7 +421,7 @@ def schedules (c : C) (u : Env) : Nat → Machine P → List (List StrandId × M
 reads back followed by an entry no step takes, reaches the same machine. -/
 def readBackHolds (c : C) (env : Env) (fuel : Nat) : Bool :=
   (schedules c env.unordered fuel (Machine.start c)).all fun (w, m) =>
-    match afterSteps c (env.readBack m.trace.toList { hostOrder := [[9]], firstEnd := [[9]] }) w with
+    match afterSources c (env.readBack m.trace.toList { hostOrder := [[9]], firstEnd := [[9]] }) w with
     | some m' => Probe.Determinism.same m m'
     | none => false
 
@@ -426,25 +434,26 @@ def readBackHolds (c : C) (env : Env) (fuel : Nat) : Bool :=
 /-! ## The three pieces of the simulation -/
 
 /-- Every execution from `m` under `env` within `fuel` steps each step of
-which is of a strand `ok` admits at the machine it is taken from, with its
+which is of a source `ok` admits at the machine it is taken from, with its
 schedule. -/
-def pathsBy (c : C) (env : Env) (ok : Machine P → StrandId → Bool) :
-    Nat → Machine P → List (List StrandId × Machine P)
+def pathsBy (c : C) (env : Env) (ok : Machine P → StepSource → Bool) :
+    Nat → Machine P → List (List StepSource × Machine P)
   | 0, m => [([], m)]
   | n + 1, m =>
     ([], m) :: ((stepsFrom c env m).filter fun (s, _) => ok m s).flatMap fun (s, m') =>
       (pathsBy c env ok n m').map fun (w, x) => (s :: w, x)
 
-/-- A strand's step is a serial one: it executes for no member of a taken
-site an earlier member of which has not completed. -/
-def serialOk (m : Machine P) (s : StrandId) : Bool := !afterIncompleteB m (m.originOf s)
+/-- A source's step is a serial one: the strand it concerns executes for no
+member of a taken site an earlier member of which has not completed. -/
+def serialOk (m : Machine P) (s : StepSource) : Bool := !afterIncompleteB m (m.originOf s.concerns)
 
-/-- A strand's step is a late one, read at `last`. -/
-def lateOk (last m : Machine P) (s : StrandId) : Bool := afterIncompleteB last (m.originOf s)
+/-- A source's step is a late one, read at `last`. -/
+def lateOk (last m : Machine P) (s : StepSource) : Bool := afterIncompleteB last (m.originOf s.concerns)
 
 /-- `NoSerialStep` decided. -/
 def noSerialStepB (c : C) (env : Env) (last m₁ : Machine P) : Bool :=
-  m₁.strands.all fun st => afterIncompleteB last (m₁.originOf st.id) || (stepBy c env m₁ st.id).isNone
+  (Probe.Determinism.sources m₁).all fun s =>
+    afterIncompleteB last (m₁.originOf s.concerns) || (stepAt c env m₁ s).isNone
 
 /-- `Machine.Matches` decided. -/
 def matchesB (m n : Machine P) : Bool :=
@@ -503,11 +512,11 @@ it to a machine where no late step is left that matches `m`, and `m`'s
 history coming to that machine's; each with the environment it reads back
 and the two schedules. -/
 def rearrangements (c : C) (env : Env) (m : Machine P) (fuel : Nat) :
-    List (Env × List StrandId × Machine P × List StrandId × Machine P) :=
+    List (Env × List StepSource × Machine P × List StepSource × Machine P) :=
   let u := env.unordered
   (pathsBy c u serialOk fuel (Machine.start c)).flatMap fun (w₁, m₁) =>
     ((pathsBy c u (lateOk m) fuel m₁).filter fun (_, m₂) =>
-        m₂.strands.all fun st => !lateOk m m₂ st.id || (stepBy c u m₂ st.id).isNone).filterMap
+        (Probe.Determinism.sources m₂).all fun s => !lateOk m m₂ s || (stepAt c u m₂ s).isNone).filterMap
       fun (w₂, m₂) =>
         if matchesB m₂ m && admitsTo m (history m.trace) ((history m₂.trace).map Event.proj) then
           some (rearrangedEnv env m m₂, w₁, m₁, w₂, m₂)
@@ -548,8 +557,8 @@ step where `m` is final, and of which pieces 1 (b) and 3 hold. -/
 def piecesAt (c : C) (env : Env) (m : Machine P) (fuel : Nat) : Bool :=
   (rearrangements c env m fuel).any fun (env', w₁, m₁, w₂, m₂) =>
     reorderingB m env env' &&
-      (afterSteps c env' w₁).map (Probe.Determinism.same · m₁) == some true &&
-      (afterSteps c env' (w₁ ++ w₂)).map (Probe.Determinism.same · m₂) == some true &&
+      (afterSources c env' w₁).map (Probe.Determinism.same · m₁) == some true &&
+      (afterSources c env' (w₁ ++ w₂)).map (Probe.Determinism.same · m₂) == some true &&
       (!Probe.Determinism.isFinal c env m || noSerialStepB c env' m m₁) &&
       lateLeaveB m m₁ m₂ && serialMatchB c env' m m₁ fuel
 
@@ -576,11 +585,13 @@ def simulationAt (c : C) (env : Env) (m : Machine P) (fuel : Nat) : Bool :=
 
 /-- The premises the pieces take (`TakenFaithful`) at a final `m`: the
 premise forms at every machine an execution passes through, the cover of
-`m`'s trace, the orders covering `m`, and no race. -/
+`m`'s trace, the orders covering `m`, no termination by the host
+(`HostTerminated`), and no race. -/
 def takenFaithfulB (J : Judges Q) (S : SitesOf Q) (c : C) (env : Env) (m : Machine P) : Bool :=
   (machinesOf c env).all (fun x =>
       sitesAtChoice env J S c x && rowsStayLocalAt c env x && handlesCountedAt x && cellsHoldAt c x) &&
-    coveredInB S m && Probe.Determinism.covers env m && !races m.trace
+    coveredInB S m && Probe.Determinism.covers env m &&
+    !(m.trace.toList.any fun e => e.kind matches .hostTermination _) && !races m.trace
 
 /-- The pieces and the three statements at every final of `c` under `env`
 whose premises hold, of which there is one at least. -/
@@ -649,6 +660,18 @@ def releaseSites : Sites :=
 -- pieces take that they do.
 #guard (explore twoHosts shortOrder 80 (Machine.start twoHosts)).map (fun ms =>
     ms.all fun m => !takenFaithfulB pathJudges (oneSite ownParts) twoHosts shortOrder m) == some true
+-- The two executions the host terminates (`terminatedLocal`,
+-- `terminatedHosts`): at a final of the first whose members all completed,
+-- and at every final of the second, the conclusions of the three statements
+-- fail; the premise the corrected statements and pieces take, that the host
+-- has not terminated the execution, excludes every final of both.
+#guard (explore localWrite terminatedLocal 80 (Machine.start localWrite)).map (fun ms =>
+    ms.any fun m => membersCompleteTest m && !simulationAt localWrite terminatedLocal m 40) == some true
+#guard (explore twoHosts terminatedHosts 80 (Machine.start twoHosts)).map (fun ms =>
+    !ms.isEmpty && ms.all fun m => !simulationAt twoHosts terminatedHosts m 40) == some true
+#guard [(localWrite, terminatedLocal), (twoHosts, terminatedHosts)].all fun (c, env) =>
+  (explore c env 80 (Machine.start c)).map (fun ms =>
+    !ms.isEmpty && ms.all fun m => !takenFaithfulB pathJudges (oneSite ownParts) c env m) == some true
 
 #guard inOrderMatched localWrite endsCovered
 #guard inOrderMatched reduction endsCovered
