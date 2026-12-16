@@ -351,7 +351,15 @@ def namedTy (f : Found) (args : List TArg) (sc : NameScope) : Ty :=
   | .target (.prelude n _) _ => .named (.prelude n) ts cs
   | .target _ _ => .unit
 
-abbrev ItemElab := StateT (List (DeclRef × List TArg)) (Except (Option Rejection))
+/-- Within a program, these are the two inputs that determine a binding's
+declaring scope. Before inventory checks, one reference can name different
+declarations in different records. -/
+structure BindingKey where
+  ref : DeclRef
+  decl : DeclView
+  deriving DecidableEq
+
+abbrev ItemElab := StateT (List (BindingKey × List TArg)) (Except (Option Rejection))
 
 -- spec FN-3 c503cec1d105ce92
 -- spec FN-3 df847661210f258a
@@ -448,7 +456,7 @@ mismatch at the declaration that wrote it. -/
 def bindingItems : Nat → NameScope → DeclRef → DeclView → ItemElab (List TArg)
   | 0, _, _, _ => throw none
   | depth + 1, sc, r, b => do
-    if let some xs := (← get).lookup r then return xs
+    if let some xs := (← get).lookup ⟨r, b⟩ then return xs
     let some src := scopeOf sc r b | throw none
     let some (q, args) := b.bindsTo | throw none
     let some (.iface ir iface) := groupTarget src none b.site q | throw none
@@ -459,7 +467,7 @@ def bindingItems : Nat → NameScope → DeclRef → DeclView → ItemElab (List
     let (xs, tail) ← elabItems (fun r' d => bindingItems depth src r' d)
       src none b.site true (ts.length + 1) args.length ts
     if !tail.isEmpty || xs.map (some ·.kind) != interfacePositions iface then throw none
-    modify fun memo => (r, xs) :: memo
+    modify fun memo => (⟨r, b⟩, xs) :: memo
     return xs
 
 /-- Local descent consumes a token per step. Only following a binding
@@ -657,9 +665,9 @@ def tokensOf (items : List TyW) : Nat := items.foldl (fun n t => n + t.length) 0
 The first record marks a visit in progress (a back edge fails), and the
 second publishes the complete result, including failure. Lookup takes the
 newest record. FN-3 condition 7 diagnoses cycles separately. -/
-abbrev BindingMemo := List (DeclRef × Option (List XArg))
+abbrev BindingMemo := List (BindingKey × Option (List XArg))
 
-def readBinding (r : DeclRef) (read : Unit → StateM BindingMemo (Option (List XArg))) :
+def readBinding (r : BindingKey) (read : Unit → StateM BindingMemo (Option (List XArg))) :
     StateM BindingMemo (Option (List XArg)) := do
   if let some result := (← get).lookup r then return result
   modify fun memo => (r, none) :: memo
@@ -684,7 +692,7 @@ followed, as `bindingItems`' does: each step enters a binding on an acyclic
 FN-3 path, which FN-3 condition 7 checks. -/
 def bindingArgsAt : Nat → NameScope → DeclRef → DeclView → StateM BindingMemo (Option (List XArg))
   | 0, _, _, _ => pure none
-  | d + 1, sc, r, b => readBinding r fun _ =>
+  | d + 1, sc, r, b => readBinding ⟨r, b⟩ fun _ =>
     match scopeOf sc r b with
     | none => pure none
     | some bsc => do
