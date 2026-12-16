@@ -1490,21 +1490,31 @@ open Kernel.L3 in
       | _ => false
 
 -- FN-2 condition 1 locates the missing const at the type that writes
--- the instantiation. In a field of type Option<Cap>, only Cap fails.
--- DIAG-4 gives one rejection for this occurrence.
-#eval show IO Unit from do
+-- the instantiation. DIAG-4 gives one rejection for this occurrence.
+private def checkCapSite (inner : String) (extra : List ItemView) (site : Site) : IO Unit := do
   let cap : DeclView := {
     kind := .struct, name := "Cap", site := cat 2 30, header := { generics := [nU64] } }
   let holder : DeclView := {
     kind := .struct, name := "Holder", site := cat 32 70,
-    fields := [{ name := "item", ty := tyN "Option" [tyN "Cap"], site := cat 48 66 }],
+    fields := [{ name := "item", ty := tyN "Option" [tyN inner], site := cat 48 66 }],
     argumentSites := [((0, 0), { argument := cat 54 65 }), ((0, 1), { argument := cat 61 64 })] }
-  let p := constructed [.decl cap, .decl holder]
+  let p := constructed ([.decl cap, .decl holder] ++ extra)
   let reports := (moduleStaged fixtureParams l3Fixture p bundleModule).filterMap fun (stage, r) =>
     if r.rule == "FN-2" then some (stage, r.site, r.payload.head?) else none
-  let expected := [(Stage.semantic, cat 61 64, some "condition 1")]
+  let expected := [(Stage.semantic, site, some "condition 1")]
   unless reports == expected do
     throw (IO.userError s!"Expected {reprStr expected}\nGot {reprStr reports}")
+
+-- In Option<Cap>, only Cap fails.
+#eval checkCapSite "Cap" [] (cat 61 64)
+
+-- In Option<Arg>, the only Cap is in the binding Arg : I<Cap>.
+-- Expanding Arg at the field cannot move Cap's rejection there.
+#eval show IO Unit from do
+  let i := ifaceView "I" [] (cat 72 90) [{ name := "T" }]
+  let b := { bindingView "Arg" "I" [tyN "Cap"] [] (cat 92 116) with
+    argumentSites := [((0, 0), { argument := cat 106 112 }), ((0, 1), { argument := cat 108 111 })] }
+  checkCapSite "Arg" [.decl i, .decl b] (cat 108 111)
 
 -- FN-2 compares kinds in order. The key separates types from consts,
 -- so it cannot distinguish these two orders inside a nominal argument.
