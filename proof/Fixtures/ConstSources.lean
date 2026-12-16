@@ -634,6 +634,58 @@ private def groupedPair (forward : Bool) : Program :=
 #guard VerdictInputs.clean fixtureParams l3Fixture (groupedPair false)
 #guard positions (groupedPair false) == [(1, some Kernel.Ty.u64, some (.lit 1))]
 
+-- A binding may hide the order even when the written list and both
+-- nominal projections are identical. Reverse its interface along with
+-- its arguments so the binding remains valid in both programs.
+private def pairGroup (rev : Bool) : List DeclView :=
+  let ps := pair.header.generics
+  let args := [tyP "u8", [.const one]]
+  [ifaceView "I" [] (cat 3 8) (if rev then ps.reverse else ps),
+   bindingView "B" "I" (if rev then args.reverse else args) [] (cat 10 20)]
+
+private def pairUse (rev : Bool) : Program :=
+  program { (makePair false) with bare := [tyN "B"] } [] (pairGroup rev)
+
+private def declarationsPass (decls : List DeclView) : Bool :=
+  let p := bundleProgram constructedFile { items := decls.map ItemView.decl }
+  source p && VerdictInputs.clean fixtureParams l3Fixture p
+
+private def selected (p : Program) : Option Rejection :=
+  let q := p.typed fixtureParams l3Fixture
+  match boundUnit q with
+  | .ok u => unitVerdicts fixtureParams (selectFor p) (Kernel.chapter6Judgments fixtureParams l3Fixture) q u.modules []
+  | _ => none
+
+private def constructionReport (site : Site) (r : Rejection) : Bool :=
+  r.rule == "TYPE-5" && r.site == site && r.payload.head? == some "condition 6"
+
+private def rejectedConstruction (p : Program) (site : Site) : Bool :=
+  match selected p with
+  | some r => constructionReport site r && reportsAt p r
+  | none => false
+
+private def pairOrder (rev : Bool) : Bool :=
+  let p := pairUse rev
+  source p && (Kernel.moduleDecls p Kernel.bundleModule).any fun (f, d) =>
+    let sc := Kernel.NameScope.of fixtureParams l3Fixture p Kernel.bundleModule f d
+    d.name == "f" && d.writtenCalls.any fun (i, c) =>
+      let expected : List Kernel.L3.Kind := [.ty, .const]
+      let actual := if rev then expected.reverse else expected
+      c.callee == here "Pair" && c.bare == [tyN "B"] &&
+        Kernel.L3.nominalHeader sc (.program Kernel.bundleModule "Pair") == some expected &&
+        match Kernel.expandArgs sc (some i) c.site c.bare,
+            Kernel.L3.FullArguments.read sc (some i) c.site c.bare with
+        | (some xs, []), some ys =>
+          xs.map Kernel.XArg.kind == (if rev then ["const", "type"] else ["type", "const"]) &&
+            ys.map Kernel.L3.Argument.kind == actual
+        | _, _ => false
+
+#guard declarationsPass (pairGroup false) && declarationsPass (pairGroup true)
+#guard pairOrder false && pairOrder true
+#guard VerdictInputs.clean fixtureParams l3Fixture (pairUse false)
+#guard !VerdictInputs.clean fixtureParams l3Fixture (pairUse true)
+#guard rejectedConstruction (pairUse true) (cat 50 62)
+
 -- Projecting to types and consts would drop this extra function and
 -- still leave one of each. The actual const occupies position two.
 private def insertedFunction : Program :=
