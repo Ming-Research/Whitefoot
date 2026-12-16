@@ -50,12 +50,44 @@ structure Specialization where
   contract : Contract
   consts : List CArg
 
+/-- Resolve the last step of each read after substituting the types.
+L6 records reference mode separately, so the type at a parameter is
+already the referent. A segment subscript selects a run [OP-4]. -/
+private def readMeasures (inv : Inventory) (ctx : List Bound) (roots : List (String × Ty))
+    (s : Stated) : Stated :=
+  let σ : RelSetting :=
+    { factSetting inv ctx .canonical Layouts.machine with
+      referent := some
+      field := fun t x => if x == "inner" then (boxContent t).map (0, ·) else none
+      element := fun t =>
+        if (rowOf inv t).subscript.contains .segmentOffset then
+          (elementType inv t).map (.run false ·)
+        else elementType inv t
+      hasMeasure := fun t m => (measureNamed inv t m).isSome }
+  s.measures σ (fun x => roots.lookup x)
+
 /-- Keep an enclosing symbolic const argument as its own closed root.
 At a concrete instance CONST-1 folds the expression before substitution. -/
 def constTerm (a : CArg) : Term :=
   match a with
   | .lit n => .lit 64 false (Int.ofNat n)
   | _ => .name ("%const " ++ a.text)
+
+/-- OP-14 makes the length in the record a read of the box content
+when the window is boxed. The argument itself still passes by value. -/
+private def contractAt (f : Function) (inv : Inventory) (ctx : List Bound)
+    (params : List (Param Ty)) (result : String × Ty) (consts : List CArg) :
+    Option ContractBlock := do
+  let b ← f.block
+  let roots := result :: params.map fun p => (p.name, p.type)
+  let args := (constBinders f.header.generics).zip (consts.map constTerm)
+  let subst := match params with
+    | [p] => if f.name == "free_empty" && (boxContent p.type).isSome then
+        (p.name, Term.field (.name p.name) "inner") :: args else args
+    | _ => args
+  let clause := fun (s : Stated) => readMeasures inv ctx roots ((s.expand b.defines).substMany subst)
+  return { defines := [], requires := b.requires.map clause,
+           ensures := b.ensures.map fun e => { e with body := clause e.body } }
 
 -- spec PRE-1 c602848334d30c76
 -- spec PRE-1 dfa8e430f6f7b5b3
@@ -66,8 +98,10 @@ def Function.instantiate (f : Function) (inv : Inventory) (ctx : List Bound)
   let h := f.header
   let sc := f.scope
   let ps := expandParams sc h.generics
+  let consts := consts.map (CArg.subst [])
   let xs := types.map XArg.ty ++ consts.map XArg.c
   guard (kindsAgree ps xs)
+  guard (f.windowFault types default).isNone
   for (p, x) in ps.zip xs do
     if let (.ty _ b, .ty t) := (p, x) then guard (b.admits inv ctx t)
   let read := fun (p : Modules.Param) => do
@@ -85,9 +119,9 @@ def Function.instantiate (f : Function) (inv : Inventory) (ctx : List Bound)
   let ty ← read result
   let row ← if h.row == [.lit "pure"] then some [] else entries h.row.length h.row
   guard (row.all fun e => params.any fun p => p.name == e.root && p.mode != .owned)
-  let block ← f.block
+  let block ← contractAt f inv ctx params (result.name, ty) consts
   let closed := ((params.filter (·.mode == .owned)).map (·.name)) ++
-    (constBinders h.generics)
+    (consts.flatMap fun a => (constTerm a).names)
   let boundary : Boundary Ty RelClause :=
     { params, results := [ty], row, waits := h.waits, supplied := true,
       requires := block.requires.map (RelClause.ofRequires block closed),
@@ -124,7 +158,7 @@ def Specialization.writes (app : Specialization) : Option (List (String × RowRe
   (app.fn.boundary.row.filter (·.cat == .writes)).mapM fun e => do
     let selection ← match e.steps with
       | [] => some SRowSelection.whole
-      | [.measure _] => some .whole
+      | [.measure x] => some (.measure x)
       | [.part .next] => some (.window "next")
       | [.part .last] => some (.window "last")
       | [.part .filled] => some (.window "filled")

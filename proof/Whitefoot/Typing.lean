@@ -741,6 +741,20 @@ private def actualType : MT → Ty
   | .owned t | .ref (.one t) => t
   | .ref (.run p t) => .run p t
 
+/-- Selecting a window operation as a function supplies the ordinary
+generic list. It must give the same shape and element arguments the
+operation would infer from those parameter types at a direct call. -/
+def Function.windowFault (f : Function) (types : List Ty) (site : Site) :
+    Option Rejection := do
+  let row ← windowRows.find? (·.op.spelling == f.name)
+  let ts := f.header.params.map fun p => actualType ((paramMT f.scope p).subst types [])
+  let w ← ts.head?
+  let verdict := if row.consumes then judgeOp14 w else judgeOp10 row w
+  if let some r := verdict.toRejection site then return r
+  if (row.admits ts).isNone || operandTypes f.name ts != some types then
+    return plainRej "OP-10" site (f.name :: types.map Ty.text)
+  none
+
 def inferredArgs (cx : TCtx) (pt : Point) (c : CallW) (name : String) :
     TM (Option (List XArg)) := do
   if !implicitHeader name then return ← expandedArgs cx pt c.site c.targs
