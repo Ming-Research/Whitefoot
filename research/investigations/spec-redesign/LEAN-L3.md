@@ -1394,21 +1394,31 @@ analogous split between a callee's bare arguments, member and explicit
 arguments in GRAM-5 against `WTok.fnArg` and `BindEntry` before using those
 fields for every callee.
 
-**Proposed proof split.** Prove the item-to-file and file-to-program
-composition once, separately from these readers. A projected item supplies
-one item and its written path uses. Show that adding uses preserves each
-positive coverage witness in `SourceRecord.paths`. Concatenate in order
-within a file. Prove erasure identity on the entire record list, and lift
-shape and coverage through `Program.view`'s lookup, including its empty
-default. No file uniqueness or successful name lookup is needed here.
-This gives `SourceFormat` from local proofs and hence `ModulesPass` from
-`RawModulesPass` for the same program and bound unit.
+**Composition.** In `proof/Whitefoot/TypeProof/SourceFormat.lean`,
+`derived_items` gives each item's derivation and its tokens' shape and
+terminal and value checks. The reader supplies one item and its written
+path uses. Its `ItemFormat` proof must give coverage in any record that
+contains those uses, including a record with just its own uses.
+`covered_of_emitted` takes a witness into the enclosing record.
+`assemble_format` supplies inclusion by concatenation in written order.
+This keeps the composition proof independent of the declaration forms
+that `SourceRecord.paths` inspects.
 
-Split the readers at paths and type arguments, constant values, headers
-and declarations, and scoped statements. Prove prefix consumption with
+`program_format` proves erasure identity on the entire record list.
+It lifts shape and coverage through `Program.view`'s first match or
+empty default. Neither file uniqueness nor successful name lookup is
+needed. Given a reader meeting the local obligation, `format_of_derived`
+gives `SourceFormat` on the projected records and `modulesPass_of_derived`
+combines that result with `RawModulesPass` for the same program and bound
+unit. These implications leave the proof for the concrete reader open.
+
+**Remaining work.** The shared representation and the readers for paths
+and type arguments, constant values, headers and declarations, and scoped
+statements need their own proofs. Prove prefix consumption with
 an arbitrary remaining stream, then specialize to a complete argument
 or one initializer. Assemble the actual readers and discharge the item
-premises at the end. A projection guarded by the format test itself could
+premises at the end. Reuse that projection for execution and the corpus
+in #762. A projection guarded by the format test itself could
 silently lose inputs. A theorem about successful conversions alone would
 therefore also need coverage of the derived inputs. The separate module
 proofs in the preceding section remain necessary.

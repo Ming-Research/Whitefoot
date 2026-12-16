@@ -1,7 +1,7 @@
 import Fixtures.Chapter6
 import Whitefoot.Front
 import Whitefoot.Rows
-import Whitefoot.TypeProof.Domains
+import Whitefoot.TypeProof.SourceFormat
 
 /-! # Source records and the reports behind a module verdict -/
 
