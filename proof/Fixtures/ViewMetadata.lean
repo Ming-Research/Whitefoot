@@ -32,17 +32,19 @@ private def byKind : L3Params :=
     opKind := fun s =>
       if s == "swap" || s == "g" then some .other else l3Fixture.opKind s }
 
-set_option maxHeartbeats 1800000 in
-set_option maxRecDepth 4096 in
-example : ∃ sel, ModulesPass fixtureParams byName sel swapProgram bound := by
-  apply passes (items := swapItems) rfl (by decide +kernel) rfl
-  cbv
+#guard clean byName swapProgram bound
+#guard clean byKind swapProgram bound
 
-set_option maxHeartbeats 1800000 in
-set_option maxRecDepth 4096 in
-example : ∃ sel, ModulesPass fixtureParams byKind sel swapProgram bound := by
-  apply passes (items := swapItems) rfl (by decide +kernel) rfl
-  cbv
+private theorem swapFormat : SourceFormat swapProgram :=
+  bundleFormat (items := swapItems) rfl (by decide +kernel)
+
+example : clean byName swapProgram bound = true ↔
+    ∃ sel, ModulesPass fixtureParams byName sel swapProgram bound :=
+  clean_iff swapFormat rfl
+
+example : clean byKind swapProgram bound = true ↔
+    ∃ sel, ModulesPass fixtureParams byKind sel swapProgram bound :=
+  clean_iff swapFormat rfl
 
 private def swapEdge : Site × Inst := (cat 20 28, ⟨.prel "swap", [], []⟩)
 private def sourceEdge : Site × Inst := (cat 30 35, ⟨.decl bundleModule "g", [], []⟩)

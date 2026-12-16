@@ -20,7 +20,7 @@ private theorem noMembers {α : Type} {xs : List α} (h : ∀ x ∈ xs, False) :
 
 /-- The first selection covers the whole unit before semantics. The
 second selection covers one module at a time, until a rejection. -/
-private theorem cleanJudgments {others : List ModuleJudgment}
+theorem cleanJudgments {others : List ModuleJudgment}
     (selects : Modules.SelectsByContent sel)
     (verdict : Modules.unitVerdicts pr sel others q u.modules [] = none)
     (m : ModId) (hm : m ∈ u.modules) :

@@ -1,6 +1,7 @@
 import Fixtures.Chapter6Testing
 import Whitefoot.TypeProof.EntryRequests
 import Whitefoot.TypeProof.FullArguments
+import Whitefoot.TypeProof.ModuleReports
 import Whitefoot.TypeProof.SourceFormat
 import Whitefoot.TypeProof.Typing
 
@@ -57,34 +58,51 @@ private def formed (items : List ItemView) : Bool :=
   let r : RecordView := { items }
   r.decls.all fun d => SourceRecord.paths constructedFile r d && SourceRecord.shape d
 
-private def errors (l3 : L3Params) (p : Program) :=
-  tagged (chapter5Judgments fixtureParams ++ chapter6Judgments fixtureParams l3)
-    (p.typed fixtureParams l3) bundleModule
+/-- Run every judgment of each selected module. The guards evaluate
+this once per positive input. The equivalence below keeps the connection
+to ModulesPass independent of the size of a concrete typing derivation. -/
+def clean (l3 : L3Params) (p : Program) (u : BoundUnit) : Bool :=
+  (u.modules.flatMap (tagged (chapter5Judgments fixtureParams ++ chapter6Judgments fixtureParams l3)
+    (p.typed fixtureParams l3))).isEmpty
 
-theorem passes {items : List ItemView} {l3 : L3Params}
+theorem clean_iff {p : Program} {u : BoundUnit} {l3 : L3Params}
+    (input : SourceFormat p) (binds : boundUnit (p.typed fixtureParams l3) = .ok u) :
+    clean l3 p u = true ↔ ∃ sel, ModulesPass fixtureParams l3 sel p u := by
+  unfold clean
+  rw [List.isEmpty_iff]
+  constructor
+  · intro ok
+    obtain ⟨sel, hs⟩ := selector
+    refine ⟨sel, ⟨hs, binds, ?_⟩, input⟩
+    have nil := (hs.2.2 []).mpr rfl
+    simp only [unitVerdicts, ok, List.filter_nil, List.nil_append, nil]
+    apply List.findSome?_eq_none_iff.mpr
+    intro m hm
+    rw [List.flatMap_eq_nil_iff.mp ok m hm, List.filter_nil]
+    exact nil
+  · rintro ⟨sel, pass⟩
+    apply List.flatMap_eq_nil_iff.mpr
+    intro m hm
+    unfold tagged
+    apply List.flatMap_eq_nil_iff.mpr
+    intro j hj
+    exact List.map_eq_nil_iff.mpr (cleanJudgments pass.raw.selects pass.raw.verdict m hm j hj)
+
+theorem bundleFormat {items : List ItemView}
     (raw : ({ items } : RecordView).untyped = { items })
-    (shape : formed items = true)
-    (binds : boundUnit ((program items).typed fixtureParams l3) = .ok bound)
-    (clean : (errors l3 (program items)).isEmpty = true) :
-    ∃ sel, ModulesPass fixtureParams l3 sel (program items) bound := by
-  obtain ⟨sel, hs⟩ := selector
-  refine ⟨sel, ⟨hs, binds, ?_⟩, ?_⟩
-  · have nil := (hs.2.2 []).mpr rfl
-    have ok := List.isEmpty_iff.mp clean
-    unfold errors at ok
-    simp [unitVerdicts, bound, ok, nil]
-  · apply SourceRecord.program_format
-    · intro n
-      have empty : ((program items).view n.interfaceFile).decls = [] := by
-        have ne : n.interfaceFile ≠ constructedFile := fun h =>
-          (by decide : "module.wfm" ≠ "constructed.wf") (congrArg Prod.snd h)
-        simp only [Program.view, program, List.lookup_cons, beq_eq_false_iff_ne.mpr ne] <;> rfl
-      simp [SourceRecord.interfaceRecorded, empty]
-    · intro f r mem
-      change (f, r) ∈ [(constructedFile, ({ items } : RecordView))] at mem
-      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (List.mem_singleton.mp mem)
-      unfold formed at shape
-      exact ⟨raw, fun d hd => Bool.and_eq_true_iff.mp (List.all_eq_true.mp shape d hd)⟩
+    (shape : formed items = true) : SourceFormat (program items) := by
+  apply SourceRecord.program_format
+  · intro n
+    have empty : ((program items).view n.interfaceFile).decls = [] := by
+      have ne : n.interfaceFile ≠ constructedFile := fun h =>
+        (by decide : "module.wfm" ≠ "constructed.wf") (congrArg Prod.snd h)
+      simp only [Program.view, program, List.lookup_cons, beq_eq_false_iff_ne.mpr ne] <;> rfl
+    simp [SourceRecord.interfaceRecorded, empty]
+  · intro f r mem
+    change (f, r) ∈ [(constructedFile, ({ items } : RecordView))] at mem
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (List.mem_singleton.mp mem)
+    unfold formed at shape
+    exact ⟨raw, fun d hd => Bool.and_eq_true_iff.mp (List.all_eq_true.mp shape d hd)⟩
 
 /-! ## An operation supplying a program type that has no request
 
@@ -109,13 +127,14 @@ private def scalarItems := [structOf "Hidden" [("x", tyP "u8")] 5, .decl scalarM
 
 private def scalar := program scalarItems
 
-#guard (errors l3Fixture scalar).isEmpty
-#guard (errors altered scalar).isEmpty
+#guard clean l3Fixture scalar bound
+#guard clean altered scalar bound
 #guard !(typesOf (scalar.typed fixtureParams l3Fixture) ⟨entry, [], []⟩).contains (hidden.toTyRef 0)
 #guard (typesOf (scalar.typed fixtureParams altered) ⟨entry, [], []⟩).contains (hidden.toTyRef 0)
 
 private theorem scalarPass : ∃ sel, ModulesPass fixtureParams altered sel scalar bound := by
-  apply passes (items := scalarItems) rfl (by decide +kernel) rfl
+  apply (clean_iff (l3 := altered) (u := bound)
+    (bundleFormat (items := scalarItems) rfl (by decide +kernel)) rfl).mp
   decide +kernel
 
 private theorem scalarEntry : Entry fixtureParams altered scalar entry := by

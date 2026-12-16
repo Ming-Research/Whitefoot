@@ -51,8 +51,7 @@ private def reports (p : Program) := tagged
   (p.typed fixtureParams l3Fixture)
 
 #guard unitModulesOf (boundUnit typed) == unit.modules
-#guard (reports source bundleModule).isEmpty
-#guard (reports source lib).isEmpty
+#guard clean l3Fixture source unit
 
 private theorem files (items : List ItemView) (n : ModId) :
     SourceRecord.interfaceRecorded (sharedProgram items) n = true := by
@@ -101,22 +100,11 @@ private theorem format (items : List ItemView)
     unfold checkedRecords at checked
     exact Bool.and_eq_true_iff.mp (List.all_eq_true.mp (List.all_eq_true.mp checked _ mem) d hd)
 
-private theorem sharedPass (p : Program) (input : SourceFormat p)
-    (binds : boundUnit (p.typed fixtureParams l3Fixture) = .ok unit)
-    (clean : ((reports p bundleModule).isEmpty && (reports p lib).isEmpty) = true) :
-    ∃ sel, ModulesPass fixtureParams l3Fixture sel p unit := by
-  obtain ⟨sel, hs⟩ := selector
-  refine ⟨sel, ⟨hs, binds, ?_⟩, input⟩
-  obtain ⟨own, std⟩ := Bool.and_eq_true_iff.mp clean
-  have a := List.isEmpty_iff.mp own
-  have b := List.isEmpty_iff.mp std
-  unfold reports at a b
-  simp [unitVerdicts, unit, a, b, (hs.2.2 []).mpr rfl]
-
 set_option maxHeartbeats 4000000 in
 set_option maxRecDepth 4096 in
-example : ∃ sel, ModulesPass fixtureParams l3Fixture sel source unit := by
-  apply sharedPass source (format [localStruct, .decl body] rfl (by decide +kernel)) <;> cbv
+example : clean l3Fixture source unit = true ↔
+    ∃ sel, ModulesPass fixtureParams l3Fixture sel source unit :=
+  clean_iff (format [localStruct, .decl body] rfl (by decide +kernel)) (by cbv)
 
 set_option maxHeartbeats 1500000 in
 example : Entry fixtureParams l3Fixture source entry := by
@@ -173,13 +161,15 @@ private def expectedCall (m : ModId) : Site × Inst :=
 private def inModule (p : Program) (m : ModId) (d : DeclView) :=
   typedDecl fixtureParams l3Fixture (Inventory.ofProgram fixtureParams l3Fixture p) p m file d
 
-#guard unit.modules.all fun m => (reports callProgram m).isEmpty
+#guard clean l3Fixture callProgram unit
 
 set_option maxHeartbeats 4000000 in
 set_option maxRecDepth 4096 in
-example : ∃ sel, ModulesPass fixtureParams l3Fixture sel callProgram unit := by
-  apply sharedPass callProgram (format callItems rfl (by decide +kernel)) <;> cbv
-  all_goals simp only [resolveFnsAt] <;> cbv
+example : clean l3Fixture callProgram unit = true ↔
+    ∃ sel, ModulesPass fixtureParams l3Fixture sel callProgram unit :=
+  clean_iff (format callItems rfl (by decide +kernel)) (by
+    cbv
+    all_goals simp only [resolveFnsAt] <;> cbv)
 
 #guard unit.modules.all fun m =>
   let d := inModule callProgram m calling
@@ -210,10 +200,13 @@ private def owners (m : ModId) :=
   [useAt file (.construct (.decl m "Hidden") ["x"]) 56 71,
    useAt file (.field (.decl m "Hidden") "x") 82 85]
 
+#guard clean l3Fixture fieldProgram unit
+
 set_option maxHeartbeats 4000000 in
 set_option maxRecDepth 4096 in
-example : ∃ sel, ModulesPass fixtureParams l3Fixture sel fieldProgram unit := by
-  apply sharedPass fieldProgram (format fieldItems rfl (by decide +kernel)) <;> cbv
+example : clean l3Fixture fieldProgram unit = true ↔
+    ∃ sel, ModulesPass fixtureParams l3Fixture sel fieldProgram unit :=
+  clean_iff (format fieldItems rfl (by decide +kernel)) (by cbv)
 
 #guard boundUnit fieldTyped == .ok unit
 #guard unit.modules.all fun m =>

@@ -11,10 +11,8 @@ The request reader expands the written call and substitutes in the
 argument tree. The record reader substitutes in the prefix stream. -/
 
 private theorem requests {l3 : L3Params} {p : Program} {i : L3.Instance} {s : Site} {key : Inst}
-    (found : (written l3 p i).any (fun x => decide (x = (s, key))) = true) :
+    (mem : (s, key) ∈ written l3 p i) :
     ∃ j, Requests fixtureParams l3 p i j s ∧ key = encoding.pack j := by
-  obtain ⟨x, hx, eq⟩ := List.any_eq_true.mp found
-  have mem : (s, key) ∈ written l3 p i := of_decide_eq_true eq ▸ hx
   obtain ⟨⟨t, j⟩, hj, eq⟩ := List.mem_map.mp mem
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
   exact ⟨j, (Discovery.mem_edges FullArguments.reads).mp hj, rfl⟩
@@ -41,21 +39,20 @@ private def arithmeticItems : List ItemView :=
 
 private def arithmetic := program arithmeticItems
 
--- Expansion is defined by well-founded recursion. Use its equations
--- when evaluating a verdict that visits a source call.
-set_option maxHeartbeats 4000000 in
-set_option maxRecDepth 4096 in
-example : ∃ sel, ModulesPass fixtureParams l3Fixture sel arithmetic bound := by
-  apply passes (items := arithmeticItems) rfl (by decide +kernel) rfl
-  cbv
+#guard clean l3Fixture arithmetic bound
+example : clean l3Fixture arithmetic bound = true ↔
+    ∃ sel, ModulesPass fixtureParams l3Fixture sel arithmetic bound :=
+  clean_iff (bundleFormat (items := arithmeticItems) rfl (by decide +kernel)) rfl
 
 set_option maxHeartbeats 1200000 in
+private theorem edges : written l3Fixture arithmetic f5 =
+    [(cat 122 127, g6), (cat 128 133, nestedKey)] := by cbv
+
 example : ∃ j, Requests fixtureParams l3Fixture arithmetic f5 j (cat 122 127) ∧
-    g6 = encoding.pack j := requests (by cbv)
+    g6 = encoding.pack j := requests (by rw [edges]; exact List.mem_cons_self)
 
-set_option maxHeartbeats 1200000 in
 example : ∃ j, Requests fixtureParams l3Fixture arithmetic f5 j (cat 128 133) ∧
-    nestedKey = encoding.pack j := requests (by cbv)
+    nestedKey = encoding.pack j := requests (by rw [edges]; exact List.mem_cons_of_mem _ List.mem_cons_self)
 
 -- In main the only written Hidden is the actual of slots_new. The
 -- prelude result carries it below Slots, with a full demand at that site.
@@ -77,8 +74,7 @@ example : ∃ a, Needed fixtureParams l3Fixture arithmetic entry a ∧ typePart 
 #guard written l3Fixture arithmetic (root entry) ==
   [(cat 152 157, encoding.pack f5), (cat 158 163, g6)]
 #guard recorded l3Fixture arithmetic (root entry) == written l3Fixture arithmetic (root entry)
-#guard (recorded l3Fixture arithmetic f5).contains (cat 122 127, g6)
-#guard (recorded l3Fixture arithmetic f5).contains (cat 128 133, nestedKey)
+#guard recorded l3Fixture arithmetic f5 == written l3Fixture arithmetic f5
 #guard (typesOf (arithmetic.typed fixtureParams l3Fixture) (encoding.pack (root entry))).contains
   ((Ty.prelude "Slots" [hidden] [.lit 4]).toTyRef 0)
 #guard (typesOf (arithmetic.typed fixtureParams l3Fixture) (encoding.pack f5)).contains

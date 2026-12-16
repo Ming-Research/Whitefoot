@@ -1465,6 +1465,36 @@ and `Fixtures/ViewShared.lean` respectively. The original combined
 49792904344. The respective build stages exited 1 after 396.88 s and
 459.06 s against a 290 s budget. These times include failed comparisons.
 
+[Run 49802432236](https://github.com/Ming-Research/Whitefoot/actions/runs/49802432236/job/153437899442)
+at `38187372c` compiled the general projection lemmas in
+`Whitefoot.TypeProof.Views` (5.1 s) and all four fixtures. The shared
+type comparisons now pass in both modules. Both modules also have the
+expected call and written type, and their own field owners. The private
+field of another module still gives MOD-5. This revision proves
+`ModulesPass` in Lean for all three shared-file programs, both metadata
+variants and the arithmetic program. It still predates the extra
+external-result condition. The build exited 1 on a separate fixture,
+`ClosureCounterexamples.layoutWith`, which still supplied the two heap
+inputs directly on the declaration. They belong to the defining root
+module. The four heap assertions are unchanged.
+
+That run rebuilt 488 of 572 modules on an AMD EPYC 9V74. The build took
+811.43 s against 205 s and the executable judgments took 46.16 s against
+45 s, with exit 0 for the latter. The scalar case took 9.5 s, arithmetic
+109 s, metadata 168 s and the shared programs 250 s. These are module
+times, which overlap. Each positive example had reduced the full typed
+module judgments by `cbv` to construct a proof of an empty report list.
+The expansion equations use well-founded recursion, so ordinary kernel
+reduction alone did not discharge these goals. The maintained checks
+evaluate the reports with `#guard` and prove `clean_iff` for the same
+programs. Given the source format and bound unit, checked in Lean for
+each input, the guard succeeds exactly when some content-based selector
+gives `ModulesPass`. This keeps every chapter 5 and 6 judgment in the
+regression. The positive verdicts themselves are now executable checks.
+The unconditional proofs remain at `38187372c`. The scalar counterexample
+still proves the whole premise, and the arithmetic requests now share
+one reduction of the written edges.
+
 ### Typing under a change of entries (#1268)
 
 A source bundle starts at `main` (PROG-3). It has no graph whose entries
