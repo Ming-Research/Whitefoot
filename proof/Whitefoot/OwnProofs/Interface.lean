@@ -265,15 +265,15 @@ def stepsFrom (tc : TypeCells Ty) (val : Valuation) (store : Store) (sel : Sel) 
   suf.foldl (fun acc s => acc.bind fun x => formationStep tc val store x s) (some sel)
 
 /-- Whether location `l` of a reference `held` reads below its target under
-the map `G`: a path does; a cover does where its suffix's steps from what its
-target identity stands for (`stepsFrom`) give exactly the reference. -/
+the map `G`. A cover requires a well-formed starting selection whose suffix
+steps (`stepsFrom`) give exactly the reference. A path always qualifies. -/
 def Loc.readsBelow (tc : TypeCells Ty) (val : Valuation) (store : Store) (G : TargetMap) (l : Loc Ty)
     (held : Held) : Bool :=
   match l with
   | .path _ => true
   | .cover _ t suf =>
     match G t with
-    | some sel =>
+    | some sel => sel.wellFormed &&
       match stepsFrom tc val store sel suf with
       | some s => held.selects s
       | none => false
@@ -298,20 +298,26 @@ def targetsShared (tc : TypeCells Ty) (val : Valuation) (store : Store) (act : A
           | none => false)
        | none => false)
 
-/-- Whether each step of `suf` from selection `sel` that reads a storage's
-descriptor reads storage of [WIN-1]'s shape of its type (`windowShaped`), as
-`shapedAlong` asks along a place: before an index, range, page, part or `all`
-step of type `t` from one place `q`, the value at `q`. -/
+/-- A step using the length shares the path's shape test. A segment reads
+its extent from a shaped run of segments, whose capacity counts elements. -/
+def Sel.stepShaped (tc : TypeCells Ty) (store : Store) (sel : Sel) (s : StepR Ty) : Bool :=
+  match s with
+  | .index t _ | .range t _ _ | .page t _ | .part t _ => sel.lenShaped tc store t
+  | .segment t _ | .segAll t =>
+    match sel with
+    | .elems .. => true
+    | .one q =>
+      match store.get? q with
+      | some (.owned v) =>
+        (match s with | .segment .. => tc.segmented t | _ => true) && windowShaped tc t v
+      | _ => false
+  | _ => true
+
+/-- Shape at each bounded step of a suffix from a captured selection. -/
 def shapedFrom (tc : TypeCells Ty) (val : Valuation) (store : Store) : Sel → List (StepR Ty) → Bool
   | _, [] => true
   | sel, x :: rest =>
-    (match sel, x with
-     | .one q, .index t _ | .one q, .range t _ _ | .one q, .page t _ | .one q, .part t _
-     | .one q, .segAll t =>
-       match store.get? q with
-       | some (.owned v) => windowShaped tc t v
-       | _ => false
-     | _, _ => true) &&
+    sel.stepShaped tc store x &&
       match formationStep tc val store sel x with
       | some y => shapedFrom tc val store y rest
       | none => true
@@ -1285,7 +1291,7 @@ def EdgeKeepsSharing : Prop :=
 suffixes is sound. Where the judgment answers that the first's suffix `s` may
 not be a proper prefix of, may not be a prefix of or equal to, or does not
 overlap the second's `s'`, and both suffixes step, each step bounded
-(`stepsFrom`), from one selection `sel` through storage of [WIN-1]'s shape
+(`stepsFrom`), from one well-formed selection `sel` through storage of [WIN-1]'s shape
 (`shapedFrom`), in a store where the judgment's answers hold, its ranges are
 well formed and the cells are lawful, no place the first selects is a proper
 prefix of, a prefix of or equal to, or overlaps a place the second selects,
@@ -1295,6 +1301,7 @@ def SuffixJudgmentSound : Prop :=
     (store : Store) (act : ActId) (sel x y : Sel) (a b : RPlace Ty) (t : Nat × String)
     (s s' : List (StepR Ty)),
     LawfulCells tc → rangesWellFormed store = true → (∀ q, pr q = true → q.holds tc val store act = true) →
+    sel.wellFormed = true →
     shapedFrom tc val store sel s = true → shapedFrom tc val store sel s' = true →
     stepsFrom tc val store sel s = some x → stepsFrom tc val store sel s' = some y →
     (mayProperPrefix tc pr (.cover a t s) (.cover b t s') = false →
