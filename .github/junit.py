@@ -953,6 +953,8 @@ class Tests(unittest.TestCase):
                 zipped.writestr(name, contents)
         good_zip = archive.getvalue()
         bad_zip = b"incomplete ZIP"
+        # Change the last stored member without updating its CRC or size.
+        bad_crc_zip = good_zip.replace(b"budgets\n", b"corrupt\n", 1)
         filename = "résultat.xml"
         archive = io.BytesIO()
         with zipfile.ZipFile(archive, "w") as zipped:
@@ -961,13 +963,16 @@ class Tests(unittest.TestCase):
         bad_name_zip = archive.getvalue().replace(filename.encode(), b"\xff" + filename.encode()[1:])
         command = ["gh", "api", "repos/test/repo/actions/artifacts/42/zip"]
         missing = subprocess.CalledProcessError(1, command, stderr=b"gh: HTTP 404")
+        timeout = subprocess.TimeoutExpired(command, 20)
         cases = (
             ("first read", [good_zip], good_zip, ""),
             ("temporary absence", [missing, good_zip], good_zip, ""),
+            ("temporary timeout", [timeout, good_zip], good_zip, ""),
             ("persistent absence", [missing] * 4, good_zip, "42.*404"),
             ("wrong bytes", [bad_zip] * 4, good_zip, "42.*digest"),
             ("invalid ZIP", [bad_zip], bad_zip, "42.*ZIP"),
             ("invalid UTF-8 filename", [bad_name_zip], bad_name_zip, "42.*ZIP.*utf-8"),
+            ("CRC failure after successful members", [bad_crc_zip], bad_crc_zip, "42.*ZIP.*Bad CRC-32"),
         )
         for name, answers, expected_bytes, error in cases:
             with self.subTest(name=name), tempfile.TemporaryDirectory() as directory:
