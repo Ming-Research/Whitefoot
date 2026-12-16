@@ -364,6 +364,21 @@ example : ((stateAt (srcCode firstCaseParams (stateParamsOf firstCaseParams firs
 -- binding `value@..^` is, and the walk finds it.
 #guard !(walkCovers firstCaseSym firstMachines (fun _ => none)).isEmpty
 
+/-! ## Row names
+
+A row node's value reads the row's spelling and type arguments from its
+name (`rowKeyParts`), which the kernel reduces: the facts walk's cover check
+evaluates the row nodes of a state, the started context's guard `!=` first
+on the first case's first strand's path. -/
+
+-- The split is `String.splitOn " "`'s.
+#guard ["!=", "/", "+ u64", "cvt i8 u8", "a  b", "", "x "].all fun s =>
+  rowKeyParts s == (match s.splitOn " " with
+    | row :: targs => (row, targs)
+    | [] => (s, []))
+
+example : rowKeyParts "cvt i8 u8" = ("cvt", ["i8", "u8"]) := by decide +kernel
+
 /-! ## The prediction's checks on the wrong codes
 
 `FirstCasePredicted.lean`'s kernel proof reads the prediction in the first
