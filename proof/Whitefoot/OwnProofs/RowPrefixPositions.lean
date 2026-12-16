@@ -199,7 +199,7 @@ private theorem selections_suffix (c : Ctx Ty) (val : Valuation) (act : ActId)
   induction pre generalizing s with
   | nil => exact h
   | cons first pre ih =>
-    rw [List.cons_append, eventSelectionsMatch] at h
+    rw [List.cons_append, eventSelectionsMatch.eq_def] at h
     have rest := (Bool.and_eq_true_iff.mp h).2
     have ne : (pre ++ e :: post).isEmpty = false := by cases pre <;> rfl
     rw [ne, Bool.false_or] at rest
