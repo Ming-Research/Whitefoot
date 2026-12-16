@@ -602,7 +602,7 @@ private theorem decrementRank (n : Counter) (positive : 0 < n.val) :
     componentOrder 1 (counterRank (decrement n)) (counterRank n) := by
   have strict : counterMeasure.eval (counterRead (decrement n)) <
       counterMeasure.eval (counterRead n) := by
-    change (256 : Int) + (↑(n.val - 1) - 0) < 256 + (↑n.val - 0)
+    simp only [counterMeasure, Expr.eval, counterRead, counterDomain, IntegerDomain.read, decrement]
     omega
   have less : ExprLex (counterRead n) (counterRead (decrement n)) [counterMeasure] :=
     .first strict

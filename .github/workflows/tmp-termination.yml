@@ -49,11 +49,14 @@ jobs:
       - name: Check that an unchanged fixed-width operand cannot decrease
         working-directory: proof
         run: |
-          sed 's/componentOrder 1 (counterRank (decrement n)) (counterRank n) := by/componentOrder 1 (counterRank n) (counterRank n) := by/' \
-            TerminationProbe.lean > "$RUNNER_TEMP/Unchanged.lean"
-          if perl ../.github/run-check.pl proof-build lean "$RUNNER_TEMP/Unchanged.lean" > "$RUNNER_TEMP/unchanged.log" 2>&1; then
+          source="$RUNNER_TEMP/Unchanged.lean"
+          sed 's/^  ⟨n.val - 1, Nat.lt_of_le_of_lt (Nat.sub_le _ _) n.isLt⟩$/  n/' \
+            TerminationProbe.lean > "$source"
+          line=$(awk '/^private theorem decrementRank / { in_proof=1 } in_proof && /^    omega$/ { print NR; exit }' "$source")
+          test -n "$line"
+          if perl ../.github/run-check.pl proof-build lean "$source" > "$RUNNER_TEMP/unchanged.log" 2>&1; then
             echo 'Unchanged operand admitted a strict decrease'
             exit 1
           fi
           cat "$RUNNER_TEMP/unchanged.log"
-          grep -Fq 'componentOrder 1 (counterRank n) (counterRank n)' "$RUNNER_TEMP/unchanged.log"
+          grep -Eq "Unchanged[.]lean:$line:[[:digit:]]+: error: omega could not prove the goal" "$RUNNER_TEMP/unchanged.log"
