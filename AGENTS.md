@@ -395,15 +395,15 @@ every 30 seconds and when the command ends, with the command's user and system
 time on Linux and macOS, and stops a command after 30 minutes unless
 `WHITEFOOT_CHECK_TIMEOUT` gives another limit in seconds. It compares each
 labeled stage with its budget in `.github/time-budgets.txt` without changing
-the command's status. For a Linux stage and CPU model with at least 20
-recorded runs, use the latest 50 or all available if fewer. Add 1.1 times the
-maximum to its distance above the median, round up to 5 s, and apply a 10 s
-floor.
-Models with fewer runs have no column unless the owner adds one; unknown models
-use the stage's largest Linux budget, with a note. macOS overruns are
-report-only, and so are the stages named in `WHITEFOOT_BUDGET_REPORT_ONLY`
+the command's status. For each Linux stage and CPU model, count only runs of
+that stage on that model that ended with `exit 0`. Once at least 20 such runs
+are recorded, use the latest 50 or all available if fewer. Add 1.1 times the
+maximum to its distance above the median, round up to 5 s, and apply a 10 s floor.
+Models with fewer than 20 eligible runs have no column unless the owner adds
+one. Unknown models use the stage's largest Linux budget, with a note.
+macOS overruns and the stages named in `WHITEFOOT_BUDGET_REPORT_ONLY`
 (comma-separated labels, for a stage whose time a change of the runner's image
-moves); Windows rows keep their rule.
+moves) are report-only. Windows rows keep their rule.
 The final CI verdict fails on a missing row or an unreadable table for any host,
 and on a Linux or Windows overrun only on main, in a push to it and in the
 nightly run (`nightly.yml`, on `main`); in the check before a merge (a manual
