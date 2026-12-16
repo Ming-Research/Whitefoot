@@ -136,12 +136,13 @@ private def ordinalResults (twoHandles : Bool) : Probe.Script := ⟨[
       else returnOrdinals [first, .owned (Probe.u8 7)]] ]⟩
 
 private def checkOrdinals (twoHandles : Bool) (expected : List (StrandId × EvKind)) : List String :=
+  let name := if twoHandles then "three returned ordinals" else "two returned ordinals"
   match Kernel.run (ordinalResults twoHandles) {} 100 with
   | .ended status m =>
-    problem (status == Probe.status 0 && relevant m.trace.toList == expected)
-      s!"expected status 0 and ordered cleanup before the join, got {reprStr (relevant m.trace.toList)}"
-  | .stopped stops _ => [s!"stopped with {reprStr stops}"]
-  | .outOfFuel _ => ["ran out of steps"]
+    problem (status == Probe.status 0) s!"{name}: expected status 0" ++
+      problem (relevant m.trace.toList == expected) s!"{name}: expected ordered cleanup before the join"
+  | .stopped stops _ => [s!"{name}: stopped with {reprStr stops}"]
+  | .outOfFuel _ => [s!"{name}: ran out of steps"]
 
 #eval expectNone "WAIT-3 discarded result ordinals" <|
   let first : ObjId := ([0], 0)
