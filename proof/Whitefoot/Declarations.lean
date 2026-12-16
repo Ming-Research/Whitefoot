@@ -368,7 +368,7 @@ def namedTy (f : Found) (args : List TArg) (sc : NameScope) : Ty :=
   | .target (.prelude n _) _ => .named (.prelude n) ts cs
   | .target _ _ => .unit
 
-private abbrev ItemElab := StateT (List (DeclRef × List TArg)) (Except (Option Rejection))
+abbrev ItemElab := StateT (List (DeclRef × List TArg)) (Except (Option Rejection))
 
 -- spec FN-3 c503cec1d105ce92
 -- spec FN-3 df847661210f258a
@@ -381,7 +381,7 @@ and an interface application forwards the binders of the one in-scope
 introduction it names, in order. A type holds no function argument, so a
 function argument, written or a binding's entry, elaborates to nothing
 here; FN-2 and FN-3 judge it where its call writes it. -/
-private def elabItems (binding : DeclRef → DeclView → ItemElab (List TArg))
+def elabItems (binding : DeclRef → DeclView → ItemElab (List TArg))
     (sc : NameScope) (pt : Point) (site : Site) (inArgs : Bool) :
     Nat → Nat → TyW → ItemElab (List TArg × TyW)
   | _, 0, ts => pure ([], ts)
@@ -652,7 +652,7 @@ def forwardedArgs (sc : NameScope) (gi : Nat) (g : Generic) : List XArg :=
 /-- One written argument can supply zero or more positions. A failed
 lookup keeps its resolution report. A malformed group or a failed
 binding is diagnosed at its own use or declaration. -/
-private def expandItem (sc : NameScope) (pt : Point) (site : Site) (t : TyW) :
+def expandItem (sc : NameScope) (pt : Point) (site : Site) (t : TyW) :
     Except (Option Rejection) (List XArg) := do
   match t with
   | [.const k] => return [.c (← elabConst sc pt site k)]
