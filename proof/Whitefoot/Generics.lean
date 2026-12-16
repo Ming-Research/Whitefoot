@@ -543,7 +543,8 @@ def bindingCycles (decls : List (NameScope × DeclView)) : List Staged :=
 
 /-- Resolve each selected function independently of the binding's
 header and member table. Its instantiation is checked at the entry
-even when the member signature never mentions its parameters. -/
+even when the member signature never mentions its parameters. Written
+argument lookups are judged at their own occurrences. -/
 def entryArgumentFaults (sc : NameScope) (e : Modules.BindEntry) : List Staged :=
   let use := fnArgUse e.fn none e.site
   match lookup sc use with
@@ -553,9 +554,9 @@ def entryArgumentFaults (sc : NameScope) (e : Modules.BindEntry) : List Staged :
       | .target (.prelude n _) _ =>
         if sc.l3.exchange n then [XParam.ty "T" .none] else functionParams sc use
       | _ => functionParams sc use
-    match expandArgs sc none e.site e.targs with
-    | (none, errors) => errors.map fun r => (Modules.Stage.resolution, r)
-    | (some xs, _) =>
+    match (expandArgs sc none e.site e.targs).1 with
+    | none => []
+    | some xs =>
       if kindsAgree ps xs then []
       else [(Modules.Stage.semantic, condRej "FN-2" 1 e.site
         [e.fn.text, s!"{ps.map XParam.kind}", s!"{xs.map XArg.kind}"])]
@@ -566,7 +567,8 @@ function, every argument of its generic list supplied, or an in-scope
 function parameter, and never an operation, a constructor or a partially
 applied generic function; a failed lookup is condition 1. The exchange's
 written type argument, `targs`, takes an exchange operand's place, judged at
-the complete written argument [TYPE-9]. -/
+the complete written argument [TYPE-9]. In a binding, lookup failures inside
+the argument list are reported at their written occurrences. -/
 def rawArgFaults (sc : NameScope) (pt : Point) (site : Site) (q : Modules.Path) (k : Nat) (targs : TyW) :
     List Staged :=
   let use := fnArgUse q pt site
@@ -574,7 +576,9 @@ def rawArgFaults (sc : NameScope) (pt : Point) (site : Site) (q : Modules.Path) 
   let (xs, errors) := expandArgs sc pt site items
   let check (ps : List XParam) : List Staged :=
     match xs with
-    | none => errors.map fun r => (Modules.Stage.resolution, r)
+    | none =>
+      if sc.d.kind == .binding then []
+      else errors.map fun r => (Modules.Stage.resolution, r)
     | some args =>
       if args.length != ps.length then
         [(Modules.Stage.semantic, condRej "FN-3" 6 site [q.text, s!"{args.length} of {ps.length} arguments"])]
