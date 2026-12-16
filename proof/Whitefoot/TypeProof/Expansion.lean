@@ -291,10 +291,10 @@ function argument a nominal argument writes is in no key, as `typePart`
 holds none. -/
 def encoding : Encoding := ⟨fun i => ⟨i.fn, keyTys i.args, encodeFns i.args⟩⟩
 
-/-- The key keeps the function and is injective on closed, applied
-instances up to `Argument.erase`. `Expands` is functional, which is what a
-consumer reads of an executable expansion, so the model keeps one, the
-checker's `expandArgs`, which each derivation's list agrees with. A closed
+/-- The key preserves the function. For two closed, applied instances of
+the same function whose argument lists satisfy `sameKinds`, the keys are
+equal exactly when the instances agree up to `Argument.erase`. `Expands`
+determines a unique list whose projections agree with `expandArgs`. A closed
 instance's key holds its type and const arguments, which `instanceArgs`
 reads back, and the keys of its function arguments, each with its own at
 every depth. -/
