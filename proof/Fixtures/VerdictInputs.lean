@@ -564,38 +564,49 @@ def childTarget (p : Program) : Bool :=
   | _ => false
 
 #guard sourceRecords (childBinding true) && judgedClean (childBinding true) && childTarget (childBinding true)
+#guard
+  let p := childBinding false
+  !p.unitModules.contains vectorMod && (p.recordsOf vectorMod).isEmpty &&
+    (moduleStaged fixtureParams l3Fixture p bundleModule).isEmpty &&
+    match groupTarget (NameScope.of fixtureParams l3Fixture p bundleModule mvFile (bindingRecord childName))
+        none (vsite 20 45) childName with
+    | some (.iface (.decl n name) _) => n == vectorMod && name == "Shape"
+    | _ => false
 #guard !childTarget (childBinding false)
 #guard !(sourceRecords (childBinding false) && judgedClean (childBinding false))
 
--- An interface member is not a constructor. A hand-built const name can
--- coincide with the key of an imported value in the evaluation environment.
-def memberConst (name : String) : DeclView :=
-  constItem name (tyP "u8") [.construct (here "Shape") [] (some "Variant") []] (mainAt 54 82)
+-- A hand-built const name can coincide with the key of an imported
+-- value. Check the constructor in its initializer even in that case.
+def variantConst (name : String) : DeclView :=
+  constItem name (tyP "u8") [.construct (here "Chosen") [] none []] (mainAt 74 102)
 
 def importedKey : String := (DeclRef.decl dataMod "k").text
 
-def memberProgram (name : String) : Program :=
+def variantProgram (name : String) : Program :=
   let k := constItem "k" (tyP "u8") [.num 0 "u8"] ⟨dataIface, 0, 20⟩
   moduleProgram [[], ["data"]] [rootMain, rootIface, graphFile, dataIface]
     { rows := [row ["data"] [], row [] [pkgP ["data"]]] }
     [(dataIface, { items := [.decl { k with isPublic := true }] }), (rootIface, {}),
      (rootMain, { items := [pathAlias "seed" false ["data", "k"] rootMain 0 12,
-       .decl (ifaceView "Shape" [] (mainAt 12 30)),
-       .decl (constItem "other" (tyP "u8") [.ident "seed"] (mainAt 30 53)),
-       .decl (memberConst name)] })]
+       pathAlias "Chosen" true ["Signal", "Ready"] rootMain 12 32,
+       .decl { kind := .enum, name := "Signal", variants := ["Ready"], site := mainAt 32 50 },
+       .decl (constItem "other" (tyP "u8") [.ident "seed"] (mainAt 50 73)),
+       .decl (variantConst name)] })]
 
-#guard match reports fixtureParams l3Fixture (memberProgram "local") with
+#guard match reports fixtureParams l3Fixture (variantProgram "local") with
   | some [(.semantic, r)] => r.rule == "CONST-2"
   | _ => false
 #guard
-  let p := memberProgram importedKey
-  let sc := NameScope.of fixtureParams l3Fixture p rootMod rootMain (memberConst importedKey)
+  let p := variantProgram importedKey
+  let sc := NameScope.of fixtureParams l3Fixture p rootMod rootMain (variantConst importedKey)
   let cx := TCtx.of sc (Inventory.ofProgram fixtureParams l3Fixture p)
   match sc.d.initializerCalls with
-  | [c] => match (Id.run ((Kernel.resolveCallee cx none c).run {})).1 with
-    | some (.member ..) => true
-    | _ => false
+  | [c] => (Id.run ((Kernel.resolveCallee cx none c).run {})).1.isNone
   | _ => false
-#guard !(sourceRecords (memberProgram importedKey) && judgedClean (memberProgram importedKey))
+#guard
+  let p := variantProgram importedKey
+  let cp := constProgramOf fixtureParams l3Fixture p (Inventory.ofProgram fixtureParams l3Fixture p) rootMod []
+  cp.visible.any (·.1 == importedKey) && cp.items.any (·.name == importedKey)
+#guard !(sourceRecords (variantProgram importedKey) && judgedClean (variantProgram importedKey))
 
 end Kernel.Modules.Fixtures.VerdictInputs
