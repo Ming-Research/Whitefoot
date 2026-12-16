@@ -52,8 +52,9 @@ private theorem match_source_records
     (h : matchRefRecords tc val st act other bs rows = true) :
     let records := rows.filter (sourceRecord other)
     records.length = bs.length ∧
-    ∀ i b, bs[i]? = some b →
-      ∃ ts base, records[i]? = some (.refBind (.binding act b.name) ts base) ∧
+    ∀ (i : Nat) (b : RefCapture Ty), bs[i]? = some b →
+      ∃ (ts : List Place) (base : Option Place),
+        records[i]? = some (RowEvent.refBind (.binding act b.name) ts base) ∧
         b.matchesRecord tc val st act ts base = true := by
   induction rows generalizing bs with
   | nil =>
@@ -77,7 +78,7 @@ private theorem match_source_records
           have hd := disjoint b (List.mem_cons_self)
           obtain ⟨hlen, hget⟩ := ih
             (fun b hb => disjoint b (List.mem_cons_of_mem _ hb)) rest
-          simp only [List.filter_cons, sourceRecord, hd, Bool.not_false, if_true, List.length_cons]
+          simp only [List.filter_cons, sourceRecord, hd, Bool.not_false, ite_true, List.length_cons]
           refine ⟨congrArg Nat.succ hlen, ?_⟩
           intro i cap hi
           cases i with
@@ -92,5 +93,86 @@ private theorem match_source_records
           simpa [sourceRecord, skip] using ih disjoint rest
 
 end Records
+
+section Prefixes
+
+private theorem binding_of_write {a : Access} {p : Place} {v : Held}
+    {root : Root} {ts : List Place} {base : Option Place}
+    (h : RowEvent.refBind root ts base ∈ RowEvent.ofWrite a p v) :
+    p = ⟨root, []⟩ ∧ RowEvent.ofWrite a p v = [.access a none, .refBind root ts base] := by
+  obtain ⟨r, path⟩ := p
+  cases path with
+  | cons k path => simp [RowEvent.ofWrite] at h
+  | nil =>
+    cases hv : v.targets with
+    | none => simp [RowEvent.ofWrite, hv] at h
+    | some places =>
+      have he : root = r ∧ ts = places ∧ base = v.base := by
+        simpa [RowEvent.ofWrite, hv] using h
+      obtain ⟨rfl, rfl, rfl⟩ := he
+      simp [RowEvent.ofWrite, hv]
+
+/-- A write's binding record belongs to that access, which writes the
+whole root in the record. -/
+private theorem RowAdvance.binding_write {P : Type} {r : StrandReach} {row next : Row P}
+    {s t : Store} {a : Access} {added : List RowEvent}
+    (step : RowAdvance r row s a added next t) {root : Root} {ts : List Place} {base : Option Place}
+    (h : RowEvent.refBind root ts base ∈ added) :
+    a.kind = .write ∧ a.place = ⟨root, []⟩ ∧ added = [.access a none, .refBind root ts base] := by
+  cases step with
+  | write ha hd hp =>
+    have hw := binding_of_write h
+    exact ⟨by rw [ha], hw.1, hw.2⟩
+  | read | consume | claim => simp at h
+
+private theorem boundSoFar_append (act : ActId) (prior added : List RowEvent) :
+    boundSoFar act (prior ++ added) = boundSoFar act added ++ boundSoFar act prior := by
+  unfold boundSoFar
+  rw [List.foldl_append]
+  let add := fun (acc : List (String × Option Sel)) (e : RowEvent) =>
+    match e with
+    | .refBind (.binding a x) ts base => if a == act then (x, recordSel ts base) :: acc else acc
+    | _ => acc
+  change added.foldl add (prior.foldl add []) = added.foldl add [] ++ prior.foldl add []
+  have append (xs : List RowEvent) (xs' ys : List (String × Option Sel)) :
+      xs.foldl add (xs' ++ ys) = xs.foldl add xs' ++ ys := by
+    induction xs generalizing xs' with
+    | nil => rfl
+    | cons e es ih =>
+      simp only [List.foldl_cons]
+      have step : add (xs' ++ ys) e = add xs' e ++ ys := by
+        cases e with
+        | access => rfl
+        | refBind root ts base =>
+          cases root <;> simp only [add]
+          split <;> rfl
+      rw [step, ih]
+  exact append added [] (prior.foldl add [])
+
+variable {Ty : Type} [DecidableEq Ty]
+
+private theorem captureEvent_names (c : Ctx Ty) (val : Valuation) (act : ActId)
+    (before : Nat → Option Store) (s : CaptureState Ty) (e : Ev Ty) :
+    (captureEvent c val act before s e).rev.map RefCapture.name =
+      e.boundRefs.reverse ++ s.rev.map RefCapture.name := by
+  simp [captureEvent, List.map_reverse, List.map_map, Function.comp_def]
+
+private theorem captureFold_names (c : Ctx Ty) (val : Valuation) (act : ActId)
+    (before : Nat → Option Store) (s : CaptureState Ty) (evs : List (Ev Ty)) :
+    ((evs.foldl (captureEvent c val act before) s).rev.map RefCapture.name).reverse =
+      (s.rev.map RefCapture.name).reverse ++ evs.flatMap Ev.boundRefs := by
+  induction evs generalizing s with
+  | nil => simp
+  | cons e evs ih =>
+    rw [List.foldl_cons, ih, captureEvent_names]
+    simp [List.reverse_append, List.append_assoc]
+
+private theorem nodeCaptures_names (c : Ctx Ty) (val : Valuation) (act : ActId)
+    (before : Nat → Option Store) (a : AState Ty) (evs : List (Ev Ty)) :
+    (nodeCaptures c val act before a evs).map RefCapture.name = evs.flatMap Ev.boundRefs := by
+  simpa [nodeCaptures, capturesThrough, List.map_reverse] using
+    captureFold_names c val act before ⟨a, 0, 0, []⟩ evs
+
+end Prefixes
 
 end Kernel
