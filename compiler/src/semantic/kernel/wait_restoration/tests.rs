@@ -146,25 +146,22 @@ fn each_condition_is_checked_at_construction_and_atomic_exit() {
     let mut other = integer_condition(Written::NotEqual, 1);
     other.name = "avoids_one".to_owned();
     let mut protocol = Protocol { conditions: vec![integer_condition(Written::NotEqual, 0), other], ..Protocol::default() };
-    for (source, expected) in [
-        (source, None),
-        (bad_creation.as_str(), Some(("guarded wait", 3, 2))),
-        (bad_exit.as_str(), Some(("activation exits while restoration is owed", 6, 3))),
-    ] {
+    let observed = [(source, None), (bad_creation.as_str(), Some("guarded wait")),
+        (bad_exit.as_str(), Some("activation exits while restoration is owed"))].map(|(source, expected)| {
         let forms = forms(source, &["main"]);
         let [form] = forms.as_slice() else { panic!("one function forms") };
         select_guards(form, &mut protocol, 0);
         let findings = judge(form, &protocol).expect("both type conditions are checked");
-        if let Some((reason, line, origin)) = expected {
+        if let Some(reason) = expected {
             assert!(findings.iter().all(|finding| finding.condition == Some(1)), "{findings:?}");
-            let finding = findings.iter().find(|finding| finding.reason == reason && finding.disposition == Disposition::Rejected)
-                .unwrap_or_else(|| panic!("missing {reason} in {findings:?}"));
-            assert_eq!(source_line(form, finding.site), line);
-            assert_eq!(source_line(form, finding.origin.expect("the original debt")), origin);
+            findings.iter().find(|finding| finding.reason == reason && finding.disposition == Disposition::Rejected)
+                .map(|finding| (source_line(form, finding.site), source_line(form, finding.origin.expect("the original debt"))))
         } else {
             assert!(findings.is_empty(), "{findings:?}");
+            None
         }
-    }
+    });
+    assert_eq!(observed, [None, Some((3, 2)), Some((6, 3))], "guard and exit locations with their separate debt origins");
 }
 
 #[test]
