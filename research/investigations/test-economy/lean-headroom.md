@@ -364,7 +364,7 @@ module counts even on a failed build.
 
 The merge of `79b57a05c` leaves the proof tree and budget cells intact.
 It restricts the Linux sample to exit-0 stages and delegates warranted
-raises to the architect. W1226 still reserves increases for the owner.
+raises to the architect. Item #1226 reserves increases for the owner.
 Do not derive a replacement budget from a failed build or from the
 focused commands under temporary labels.
 
@@ -487,3 +487,66 @@ no limit hits. A saving in one set alone would justify only a scoped
 change. A full build would still have to show the effect. This is a
 screen for a cheap reduction in build work, with no change to any time
 budget or to the number of processors available to Lake.
+
+### The two sets on Xeon 6975P-C (2026-12-16)
+
+[Job 153395878184](https://github.com/Ming-Research/Whitefoot/actions/runs/49790308280/job/153395878184)
+at `53fc678f4` restored the exact main key ending in `a56385`
+for proof tree `3adda1a52`. Four processors were available. The
+workflow checked the six built names against the six requested in
+each arm. Each command exited 0 and each cgroup reported zero max,
+OOM and OOM-kill events. The log line about nothing restored comes
+from using the driver only to run the named targets under the limit.
+The workflow restored the cache before invoking the driver and
+did not invoke its restore classifier.
+
+| Set in run order | User + system (s) | Wall (s) | Peak / cap (MiB) |
+| --- | ---: | ---: | ---: |
+| Fixtures, ordinary | 98.93 + 2.20 | 36.77 | 1,547 / 13,653 |
+| Fixtures, serial | 100.27 + 1.96 | 35.92 | 1,528 / 13,653 |
+| Draft, serial | 171.21 + 4.72 | 64.37 | 8,343 / 13,653 |
+| Draft, ordinary | 176.13 + 5.01 | 65.17 | 9,297 / 13,653 |
+
+Processor time increased by 1.1% for the fixtures and fell by 2.9%
+for the draft. Neither reaches 10%. The draft's serial peak was
+954 MiB lower in this pair. This is a peak of the selected jobs
+together. It does not establish the effect on a complete build.
+Keep ordinary elaboration outside the file grouping the four kernel
+reductions. That file needs the groups to run one at a time to bound
+how many reductions can hold their machines at once.
+
+## What can be decided from these samples
+
+* The four reductions and the prepared rows have independent controls.
+  Verify them together on the current model with the existing library
+  layout. No language judgment, execution limit, list of cases or
+  recorded monitor total needs to change.
+* The narrow rebuild problem has two inputs, source imports and the
+  native dependency of a fixture. Compare the existing and three-root
+  layouts with those two changes above held fixed. Use actual imports
+  of the model modules each fixture needs, avoiding a second list of
+  the root's hundreds of imports. Retain the complete model and fixture
+  inventories. Include a change in the active model when checking
+  the cost of tying its consumers to the same shared library.
+* Distinguish the stage budget, the command deadline and the whole
+  job limit. A successful command over budget can still fail the
+  verdict on main. A stopped command gives no upper bound on how long
+  it needed. The full builds here show a gap to the cold row even at
+  the measured CPU work divided by four. Recheck cold and wide costs
+  with the selected layout before setting any provisional values.
+  The [earlier budget study](proof-build-cache.md#build-budgets-after-the-classifier-change-2026-12-12)
+  distinguishes provisional readings from the regular windows. The
+  [recomputation tool](../../../.github/recompute-time-budgets.py)
+  keeps the wide label separate even when it uses the cold budget.
+
+For the fast check alone, a possible stop after 21 minutes per command
+would leave 13.9% of 1,260 s on the longest completed cold trial
+(1,084.38 s). A 24-minute job would leave 180 s beyond a command
+running to that stop for setup, other stages and reporting. The
+1,013 s job above used 126.65 s outside its 886.35 s build. The
+25-minute workflow limit includes waiting for a runner, so a job
+starting more than a minute late could still be cut short. All six
+commands share the fast setting. This proposal would also let any
+of the other five run longer before a stop. A change confined to the
+build would need a separate setting in the stage driver. Neither
+change gives back any processor time or changes the budget verdict.
