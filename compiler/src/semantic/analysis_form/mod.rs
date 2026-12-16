@@ -35,6 +35,10 @@ pub(crate) struct AnalysisInputs<'a> {
     pub(crate) callees: &'a [EntailmentCallee],
     /// The program's named constants, by constant id.
     pub(crate) constants: &'a [CheckedConstant],
+    /// The resolved state of the standard cancellation source, for the
+    /// restoration experiment.
+    #[cfg(test)]
+    pub(crate) cancel_state: Option<CheckedType>,
     /// The program's nominal declarations, by nominal id, and element types,
     /// by element id, which the state a compiler test forms walks its paths
     /// through.
@@ -150,6 +154,8 @@ impl<'a> ProgramAnalysis<'a> {
             &AnalysisInputs {
                 callees: &self.callees,
                 constants: self.constants,
+                #[cfg(test)]
+                cancel_state: None,
                 nominals: self.nominals,
                 elements: self.elements,
                 names: SourceNames {

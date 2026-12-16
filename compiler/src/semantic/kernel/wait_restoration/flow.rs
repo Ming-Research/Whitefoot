@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 
 use crate::ir::{IrAnalysisCall, IrAnalysisInstruction, IrBlockId, IrInstruction, IrNodeId, IrPlaceId, IrRegionId, IrRootId, IrRootKey, IrTerminator, IrValueId};
 use crate::lowering::{WaitSite, WaitSiteKind, wait_sites};
-use crate::semantic::model::{CheckedType, FunctionId};
+use crate::semantic::model::FunctionId;
 use crate::semantic::CheckedPlaceRoot;
 
 use super::condition::{Atomic, Condition, Guard, Proof, atomics, prove_block, prove_initial, read_guard};
@@ -21,6 +21,12 @@ pub(super) struct Protocol {
     pub(super) conditions: Vec<Condition>,
     pub(super) signatures: HashMap<FunctionId, Signature>,
     pub(super) guards: HashMap<(FunctionId, IrNodeId), usize>,
+}
+
+impl Protocol {
+    pub(super) fn checks_cancellation(&self, form: &KeptForm) -> bool {
+        form.cancel_state.is_some_and(|state| self.conditions.iter().any(|condition| condition.state == state))
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -343,10 +349,7 @@ impl Flow<'_> {
             && matches!(site.kind, WaitSiteKind::Start { .. })).copied();
         let signature = self.protocol.signatures.get(&call.callee);
         let mut returned = Vec::new();
-        if self.protocol.conditions.iter().any(|condition| {
-            matches!(condition.state, CheckedType::Nominal(nominal) if self.form.nominals.get(nominal.0 as usize)
-                .is_some_and(|ty| ty.name == "CancelState"))
-        }) {
+        if self.protocol.checks_cancellation(self.form) {
             let reason = if self.supplied(call, "cancel_source") {
                 Some("the cancellation declaration creates an unfired state behind an opaque source handle")
             } else if self.supplied(call, "cancel_state") {

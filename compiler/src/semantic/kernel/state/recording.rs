@@ -57,6 +57,7 @@ pub(crate) struct SourcesRun {
 pub(crate) struct KeptForm {
     pub(crate) function: CheckedFunction,
     pub(crate) form: IrFunction,
+    pub(crate) cancel_state: Option<CheckedType>,
     pub(crate) callees: Vec<EntailmentCallee>,
     pub(crate) nominals: Vec<CheckedNominal>,
     pub(crate) elements: Vec<CheckedType>,
@@ -273,6 +274,7 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
                     let locations = form.analysis.nodes.iter().map(inputs.names.location).collect();
                     kept.kept.push(KeptForm {
                         function: function.clone(), form, callees: inputs.callees.to_vec(),
+                        cancel_state: inputs.cancel_state,
                         nominals: types.nominals.to_vec(), elements: types.elements.to_vec(),
                         constants: inputs.constants.to_vec(), contracts, names, locations,
                     });
@@ -314,6 +316,7 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
         recorded.kept.push(KeptForm {
             function: function.clone(),
             form: form.clone(),
+            cancel_state: inputs.cancel_state,
             callees: inputs.callees.to_vec(),
             nominals: types.nominals.to_vec(),
             elements: types.elements.to_vec(),

@@ -259,23 +259,23 @@ fn a_missing_forwarder_form_makes_both_census_trials_undetermined() {
     };
     let mut baseline = Assessment::default();
     let mut annotated = Assessment::default();
-    add_form_failures([failure], &mut baseline, Some(&mut annotated));
+    add_recording_findings([failure], Vec::new(), &mut baseline, Some(&mut annotated));
     assert_eq!(Verdict::of(false, &baseline), Verdict::Undetermined);
     assert_eq!(Verdict::of(false, &annotated), Verdict::Undetermined);
     assert_eq!(baseline.undetermined, annotated.undetermined);
 }
 
-fn add_form_failures(failures: impl IntoIterator<Item = StateRecord>, baseline: &mut Assessment, annotated: Option<&mut Assessment>) {
-    for failure in failures {
-        if let Err(error) = failure.outcome {
-            baseline.undetermined.insert(format!("{}: {}", failure.function, error.0));
-        }
-    }
+fn add_recording_findings(
+    failures: impl IntoIterator<Item = StateRecord>, mut findings: Vec<String>,
+    baseline: &mut Assessment, annotated: Option<&mut Assessment>,
+) {
+    findings.extend(failures.into_iter().filter_map(|failure| {
+        failure.outcome.err().map(|error| format!("{}: {}", failure.function, error.0))
+    }));
     if let Some(annotated) = annotated {
-        annotated.undetermined.extend(baseline.undetermined.iter().filter(|finding| {
-            finding.starts_with("recording stopped:") || finding.contains("analysis form")
-        }).cloned());
+        annotated.undetermined.extend(findings.iter().cloned());
     }
+    baseline.undetermined.extend(findings);
 }
 
 fn compare_inputs(input: &Input, could_have_guards: bool, check: impl Fn(RuleSet, bool) -> Result<(), CompilationFailure>) -> Report {
@@ -301,14 +301,15 @@ fn compare_inputs(input: &Input, could_have_guards: bool, check: impl Fn(RuleSet
             annotated = Some(assess_annotated(&forms, summaries.iter().cloned(), annotations));
         }
         assessment = assess(&forms, summaries);
-        if let Err(error) = recorded { assessment.undetermined.insert(format!("recording stopped: {error}")); }
+        let mut recording_findings = Vec::new();
+        if let Err(error) = recorded { recording_findings.push(format!("recording stopped: {error}")); }
         if !captured && draft.is_none() {
-            assessment.undetermined.insert("guard candidate reached no analysis form".to_owned());
+            recording_findings.push("guard candidate reached no analysis form".to_owned());
         }
         if rules == RuleSet::Active {
-            assessment.undetermined.insert("draft front end stopped; condition and rejection rows describe the active-source observation".to_owned());
+            recording_findings.push("draft front end stopped; condition and rejection rows describe the active-source observation".to_owned());
         }
-        add_form_failures(failures, &mut assessment, annotated.as_mut());
+        add_recording_findings(failures, recording_findings, &mut assessment, annotated.as_mut());
     } else if let Some(annotated) = &mut annotated {
         annotated.undetermined.insert("the annotated input has no guard candidate".to_owned());
     }

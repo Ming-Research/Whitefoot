@@ -134,6 +134,7 @@ fn with_forms_of(
         let inputs = AnalysisInputs {
             callees: &callees,
             constants: &program.data.constants,
+            cancel_state: None,
             nominals: &program.data.nominals,
             elements: &program.data.elements,
             names: crate::semantic::analysis_form::SourceNames {

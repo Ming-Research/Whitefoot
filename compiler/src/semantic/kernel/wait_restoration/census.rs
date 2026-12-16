@@ -118,6 +118,7 @@ pub(crate) fn assess_annotated(
     for form in forms {
         let ir = &form.form;
         let applicable = |ty| protocol.conditions.iter().any(|condition| condition.state == ty);
+        let checks_cancellation = protocol.checks_cancellation(form);
         let has_obligations = |id| protocol.signatures.get(&id).is_some_and(|signature| !signature.enters.is_empty() || !signature.exits.is_empty());
         let has_shared_work = has_obligations(form.function.id) || ir.blocks.iter().any(|block| block.instructions.iter().any(|instruction| {
             match instruction {
@@ -133,7 +134,7 @@ pub(crate) fn assess_annotated(
                             let Some(IrType::Checked(ty)) = ir.value_type(initial.value) else { return false };
                             applicable(ir.analysis.types[ty.index()])
                         }
-                        Some("cancel_source" | "cancel_state" | "cancel_fire") => protocol.conditions.iter().any(|condition| type_name(form, condition.state) == "CancelState"),
+                        Some("cancel_source" | "cancel_state" | "cancel_fire") => checks_cancellation,
                         _ => false,
                     }
                 }
