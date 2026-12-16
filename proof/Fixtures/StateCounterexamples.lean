@@ -588,8 +588,9 @@ def h1 : HeaderInfo :=
 -- Two enabled shapes on different roots. Only t receives the write.
 def live : ArrivalAt cx := { a with history := [rootOf "r"] }
 def supplied := h.withSummaries live v
-def replace : Act cx := .through (h.summaryName "r") [] (.value "S") "written"
-#guard h.formedIn entering [] && replace.formedIn hdr
+def staged := hdr.perform (.lit "replacement" (pairV 9 0 0) T.pair)
+def replace : Act cx := .through (h.summaryName "r") [] (.value "replacement") "written"
+#guard h.formedIn entering [] && replace.formedIn staged
 #guard summaryHolds entering h supplied live && covers hdr live supplied
 #guard
   let (st, m) := hdr.valuesFor ["r"]
@@ -597,11 +598,11 @@ def replace : Act cx := .through (h.summaryName "r") [] (.value "S") "written"
   (m.deref "r").any fun x =>
     sameHeld (contentIn (evalAll cx w st) x) (some (.owned (pairV 2 0 0)))
 #guard
-  let st := hdr.perform replace
+  let st := staged.perform replace
   let memo := evalAll cx supplied st
   let read := fun root => (st.rootVer root).bind (contentIn memo)
   sameHeld (read "s") (some (.owned (pairV 1 0 0))) &&
-    sameHeld (read "t") (some (.owned (pairV 1 0 0)))
+    sameHeld (read "t") (some (.owned (pairV 9 0 0)))
 
 end Summary
 
