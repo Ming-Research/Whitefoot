@@ -100,7 +100,7 @@ private theorem headExpansion {sc : NameScope} {pt : Point} {s : Site} {w : TyW}
     exact .group _ _ _ _ _ _ _ _ hr hw hi
 
 -- At a named type the type projection would forget function arguments.
-private def atomOf : Ty → Option Argument
+def atomOf : Ty → Option Argument
   | .param j => some (.typeParam j)
   | .int n signed => some (.int n signed)
   | .float n => some (.float n)
