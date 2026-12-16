@@ -910,9 +910,8 @@ def const2Programs : List Probe :=
 
 /-! ## TYPE-9 and MSR-1
 
-The cases of TYPE-9 and MSR-1, transcribed as programs whose places their
-signatures and typed bodies give; an exchange's operand place is the one
-fact the fixture's parameters give (`l3Fixture.exchange`). -/
+The cases of TYPE-9 and MSR-1 are transcribed as programs. Their signatures
+and typed bodies give the places, including each exchange operand. -/
 
 def stdMain (body : List StmtW) (s ret : Site) : ItemView :=
   .decl (mainView (body ++ [stdExitWith "0" ret]) s stdMainSig)

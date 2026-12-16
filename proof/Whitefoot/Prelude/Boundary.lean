@@ -42,11 +42,6 @@ private def entries : Nat → List Modules.STok → Option EffRow
     | _ => return ⟨cat, root, []⟩ :: (← entries fuel rest)
   | _, _ => none
 
-def Function.scope (f : Function) : NameScope :=
-  NameScope.of { ownStorageOnHeap := fun _ => false, partStep := fun _ => [] }
-    { opNames := [] } default default default
-    { kind := .func, name := f.name, header := f.header, site := default }
-
 -- spec PRE-1 c602848334d30c76
 -- spec PRE-1 dfa8e430f6f7b5b3
 /-- Convert a well-kinded application into the one callable boundary used

@@ -718,6 +718,13 @@ def formalSig (cx : TCtx) (g : Generic) : CallSig :=
 
 namespace Prelude
 
+/-- Read PRE-1 in its own generic scope, independent of the caller's
+aliases and type parameters. -/
+def Function.scope (f : Function) : NameScope :=
+  NameScope.of { ownStorageOnHeap := fun _ => false, partStep := fun _ => [] }
+    { opNames := [] } default default default
+    { kind := .func, name := f.name, header := f.header, site := default }
+
 def implicitHeader (name : String) : Bool :=
   name == "swap" || WinOp.all.any (·.spelling == name)
 
@@ -793,9 +800,10 @@ def callTy (cx : TCtx) (pt : Point) (c : CallW) : TM (Option (List MT) × Bool) 
     checkArgs cx pt s.params s.row c.args
     pure (some s.results, false)
   | some (.prelude n) =>
-    match cx.sc.l3.prelSig n with
-    | some sig =>
-      let psc := NameScope.of cx.sc.pr cx.sc.l3 cx.sc.p cx.sc.m cx.sc.f { kind := .func, name := n, header := sig, site := c.site }
+    match Prelude.function? n with
+    | some f =>
+      let sig := f.header
+      let psc := f.scope
       let ps := expandParams psc sig.generics
       let some xs ← Prelude.inferredArgs cx pt c n | return (none, false)
       if !kindsAgree ps xs then

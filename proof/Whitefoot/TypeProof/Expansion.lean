@@ -30,9 +30,7 @@ def nominalHeader (sc : NameScope) : DeclId → Option (List Kind)
 
 def functionHeader (sc : NameScope) : DeclRef → Option (List Kind)
   | .decl m n => (boundaryScope sc.pr sc.l3 sc.p (.decl m n)).map header
-  | .prel n =>
-    if sc.l3.exchange n then some [.ty]
-    else (sc.l3.prelSig n).map fun sig => (expandParams sc sig.generics).map kindOf
+  | .prel n => (sc.l3.prelSig n).map fun sig => (expandParams sc sig.generics).map kindOf
 
 /-- OP-10 supplies the window and exchange parameters only at direct calls.
 Both a raw function argument and a binding entry use the PRE-1 header. -/
