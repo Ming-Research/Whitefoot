@@ -445,7 +445,8 @@ def groupFaults (sc : NameScope) (d : DeclView) : List Staged :=
 -- spec FN-3 a7aace44203e02df
 -- spec FN-3 3953f7b50c0c9125
 /-- FN-3 on a binding declaration. The expanded arguments match the
-interface header in count and kind, even for an empty body. For each
+interface header in count and kind, even for an empty body. Argument
+lookups are reported at their written occurrences. For each
 member in source order it writes one entry, in that order, with the
 member's name and an explicitly selected function: an entry that is
 unknown, repeated, extra or out of order is condition 4, at the entry, and a
@@ -462,9 +463,9 @@ def bindingFaults (sc : NameScope) (d : DeclView) : List Staged :=
     | .error miss => ((missRejection use miss).map fun r => (Modules.Stage.resolution, r)).toList
     | .ok (.target (.decl _ i) _) =>
       let ps := nominalParams sc q none
-      match expandArgs sc none site args with
-      | (none, errors) => errors.map fun r => (Modules.Stage.resolution, r)
-      | (some xs, _) =>
+      match (expandArgs sc none site args).1 with
+      | none => []
+      | some xs =>
         if !kindsAgree ps xs then
           [(Modules.Stage.semantic, condRej "FN-3" 3 site [q.text, s!"{ps.map XParam.kind}", s!"{xs.map XArg.kind}"])]
         else
@@ -552,7 +553,8 @@ def extraFnArgs (sc : NameScope) (site : Site) (spelling : String) (target : FnA
 
 /-- Resolve each selected function independently of the binding's
 header and member table. Its instantiation is checked at the entry
-even when the member signature never mentions its parameters. -/
+even when the member signature never mentions its parameters. Written
+argument lookups are judged at their own occurrences. -/
 def entryArgumentFaults (sc : NameScope) (e : Modules.BindEntry) : List Staged :=
   let use := fnArgUse e.fn none e.site
   match fnArgTarget sc e.fn none e.site e.qualifier with
@@ -567,9 +569,9 @@ def entryArgumentFaults (sc : NameScope) (e : Modules.BindEntry) : List Staged :
           if sc.l3.exchange n then [XParam.ty "T" .none] else functionParams sc use
         | .source .. => functionParams sc use
         | _ => []
-      match expandArgs sc none e.site e.targs with
-      | (none, errors) => errors.map fun r => (Modules.Stage.resolution, r)
-      | (some xs, _) =>
+      match (expandArgs sc none e.site e.targs).1 with
+      | none => []
+      | some xs =>
         if kindsAgree ps xs then []
         else [(Modules.Stage.semantic, condRej "FN-2" 1 e.site
           [e.fn.text, s!"{ps.map XParam.kind}", s!"{xs.map XArg.kind}"])]
@@ -578,7 +580,9 @@ def entryArgumentFaults (sc : NameScope) (e : Modules.BindEntry) : List Staged :
 /-- A raw function argument selects a fully instantiated ordinary function,
 an in-scope function parameter, or a binding member. A failed lookup keeps
 condition 1. The exchange's written type argument takes an exchange
-operand's place, judged at the complete written argument [TYPE-9]. -/
+operand's place, judged at the complete written argument [TYPE-9]. In a
+binding, lookup failures inside the argument list are reported at their
+written occurrences. -/
 def rawArgFaults (sc : NameScope) (pt : Point) (site : Site) (q : Modules.Path) (k a : Nat) (targs : TyW) :
     List Staged :=
   let use := fnArgUse q pt site
@@ -587,7 +591,9 @@ def rawArgFaults (sc : NameScope) (pt : Point) (site : Site) (q : Modules.Path) 
   let (xs, errors) := expandArgs sc pt site items
   let check (ps : List XParam) : List Staged :=
     match xs with
-    | none => errors.map fun r => (Modules.Stage.resolution, r)
+    | none =>
+      if sc.d.kind == .binding then []
+      else errors.map fun r => (Modules.Stage.resolution, r)
     | some args =>
       if args.length != ps.length then
         [(Modules.Stage.semantic, condRej "FN-3" 6 site [q.text, s!"{args.length} of {ps.length} arguments"])]
