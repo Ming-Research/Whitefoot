@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+from pathlib import Path
 import re
 import subprocess
 import sys
@@ -84,16 +85,27 @@ def checked_batch():
     return manifest, envelope["sha256"]
 
 
+def check_dispatch(tail):
+    event = parse(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+    inputs = event["inputs"]
+    if inputs.get("commit") != tail:
+        raise ValueError("the dispatch commit must be the full batch tail SHA")
+    if not inputs.get("call"):
+        raise ValueError("a batch dispatch requires a call")
+
+
 def main():
     manifest, digest = checked_batch()
     command, *args = sys.argv[1:]
-    if command in ("base", "receipt"):
+    if command in ("dispatch-base", "receipt"):
+        check_dispatch(manifest["tail"])
+    if command in ("base", "dispatch-base", "receipt"):
         works = ", ".join(str(work["work"]) for work in manifest["works"])
         print(
             f"batch manifest {digest}: works {works}, base {manifest['base']}, checkout {manifest['tail']}",
             file=sys.stderr,
         )
-    if command == "base" and not args:
+    if command in ("base", "dispatch-base") and not args:
         print(manifest["base"])
     elif command == "boundaries" and not args:
         for previous, work in boundaries(manifest):
@@ -104,7 +116,7 @@ def main():
             "run": int(os.environ["GITHUB_RUN_ID"]),
         }))
     else:
-        raise ValueError("expected base, boundaries, or receipt WORKFLOW")
+        raise ValueError("expected base, dispatch-base, boundaries, or receipt WORKFLOW")
 
 
 if __name__ == "__main__":

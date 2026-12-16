@@ -1,5 +1,6 @@
 """Read the engine's adopted runs before reusing checks on a push to main."""
 
+from datetime import datetime
 import io
 import os
 from pathlib import Path
@@ -38,6 +39,14 @@ def only(entries, description):
     if len(entries) != 1:
         raise ValueError(f"expected one {description}, found {len(entries)}")
     return entries[0]
+
+
+def timestamp(value):
+    if isinstance(value, str):
+        date = datetime.fromisoformat(value)
+        if date.utcoffset() is not None:
+            return date.timestamp()
+    raise ValueError("a batch check or push timestamp is missing or has no time zone")
 
 
 def checked_run(entry, actor, tail, digest):
@@ -81,12 +90,19 @@ def adopted_check(workflows):
     event = parse(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
     runs = list_api(
         f"commits/{tail}/check-runs", "check_runs", "-f", f"check_name={NAME}",
-        "-F", f"app_id={app_id}", "-f", "filter=all", may_be_missing=True,
+        "-F", f"app_id={app_id}", "-f", "filter=all",
     )
     matches = [run for run in runs if (run.get("app") or {}).get("id") == int(app_id) and run.get("name") == NAME]
     found = only(matches, f"{NAME} record from the engine's GitHub App")
     if found.get("head_sha") != tail or found.get("status") != "completed" or found.get("conclusion") != "success":
         raise ValueError("the check record does not report success on the pushed commit")
+    # The original push payload survives re-runs. Its second-resolution time
+    # cannot establish whether a record completed in the same second came first.
+    pushed_at = event["repository"].get("pushed_at")
+    if not number(pushed_at):
+        pushed_at = timestamp(pushed_at)
+    if timestamp(found.get("completed_at")) >= pushed_at:
+        raise ValueError("the check record did not complete before this push")
     slug = found["app"]["slug"]
     if not isinstance(slug, str) or not re.fullmatch(r"[a-zA-Z0-9-]+", slug) or not number(found.get("id")):
         raise ValueError("the check record lacks a GitHub App slug or check run ID")

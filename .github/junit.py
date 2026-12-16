@@ -668,10 +668,10 @@ class Tests(unittest.TestCase):
         self.assertEqual(job_results("static", [], False, [("success", "static")], None),
                          [suite("static")])
 
-    def assert_batch_receipt_upload(self, step, job):
+    def assert_batch_receipt_upload(self, step):
         self.assertEqual(step[0].strip(), "- uses: actions/upload-artifact@v4")
         lines = [line.strip() for line in step]
-        self.assertIn(f"if: ${{{{ needs.{job}.outputs.lot != '' }}}}", lines)
+        self.assertIn("if: ${{ inputs.batch_manifest != '' }}", lines)
         self.assertIn("name: lot-check-${{ github.run_attempt }}", lines)
         self.assertIn("path: ${{ runner.temp }}/lot-check.json", lines)
         self.assertIn("if-no-files-found: error", lines)
@@ -705,7 +705,7 @@ class Tests(unittest.TestCase):
             self.assertIn("path: ${{ runner.temp }}/junit", results_upload)
             if name != "design-readiness.yml":
                 self.assertIn("if-no-files-found: error", results_upload)
-            self.assert_batch_receipt_upload(steps[-1], "design-readiness" if name == "design-readiness.yml" else "scope")
+            self.assert_batch_receipt_upload(steps[-1])
             runs[name] = step_run(steps[0])
             self.assertTrue(runs[name], name + " has no run text in its named step")
         self.assertEqual(len(set(runs.values())), 1, "the named steps differ between workflows")
@@ -743,12 +743,13 @@ class Tests(unittest.TestCase):
         self.assertIn("pattern: junit-*", "\n".join(merge))
         save, upload = steps[-2:]
         self.assertEqual(save[0].strip(), "- name: Save the checked batch")
-        self.assert_batch_receipt_upload(upload, "groups")
+        self.assert_batch_receipt_upload(upload)
         receipt = {"commit": "a" * 40, "sha256": "b" * 64, "workflow": "gate.yml", "run": 23}
         with tempfile.TemporaryDirectory() as directory:
-            subprocess.run(["sh", "-ec", step_run(save)], check=True,
-                           env={**os.environ, "RUNNER_TEMP": directory, "LOT_CHECK": json.dumps(receipt),
-                                "GITHUB_RUN_ATTEMPT": "3"})
+            command = ["sh", "-ec", step_run(save)]
+            env = {**os.environ, "RUNNER_TEMP": directory, "GITHUB_RUN_ATTEMPT": "3"}
+            self.assertNotEqual(subprocess.run(command, env={**env, "LOT_CHECK": ""}).returncode, 0)
+            subprocess.run(command, check=True, env={**env, "LOT_CHECK": json.dumps(receipt)})
             with open(os.path.join(directory, "lot-check.json"), encoding="utf-8") as handle:
                 self.assertEqual(json.load(handle), {**receipt, "attempt": 3})
 

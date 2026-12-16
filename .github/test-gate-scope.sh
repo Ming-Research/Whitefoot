@@ -34,6 +34,7 @@ if [ -n "$fails" ]; then
 fi
 case "$FAKE_GH_FAIL:$*" in
     404:*check-runs* | 410:*check-runs*) echo "gh: unavailable (HTTP $FAKE_GH_FAIL)" >&2; exit 1 ;;
+    missing-attempt:*/actions/runs/101/attempts/2*) echo 'gh: unavailable (HTTP 404)' >&2; exit 1 ;;
 esac
 paginate=
 method=
@@ -444,6 +445,8 @@ if grep -q 'actions/artifacts/1011/zip' "$FAKE_GH_LOG"; then
 fi
 
 cp "$FAKE_LOT/check-runs" "$work/unique-record"
+decides 'adopted attempt lookup HTTP 404' push refs/heads/main "$main_push" '[]' missing-attempt
+expect 'adopted attempt lookup HTTP 404' true 'without a verified batch check record'
 review_failed=0
 for status in 404 410; do
     (

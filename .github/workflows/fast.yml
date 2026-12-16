@@ -84,7 +84,7 @@ on:
   workflow_dispatch:
     inputs:
       batch_manifest:
-        description: Ordered batch and SHA-256 from the wf-agents engine
+        description: Ordered batch and SHA-256 from the engine, with the full tail commit SHA and call
         type: string
         required: false
         default: ''
@@ -154,7 +154,7 @@ jobs:
 
       - name: Verify the batch manifest
         if: ${{ inputs.batch_manifest != '' }}
-        run: python3 -B .github/lot_manifest.py base
+        run: python3 -B .github/lot_manifest.py dispatch-base
 
       # This workflow's own commit, alone, for the next step: a fetch with no
       # depth into the commit's checkout would bring all of its history. Then
@@ -396,7 +396,7 @@ jobs:
       - name: Select the design review base
         run: |
           if [ -n "$WHITEFOOT_LOT_MANIFEST" ]; then
-            design_review_base=$(python3 -B .github/lot_manifest.py base)
+            design_review_base=$(python3 -B .github/lot_manifest.py dispatch-base)
             echo "REVIEW_BASE=$design_review_base" >> "$GITHUB_ENV"
           else
             design_review_base=$(sh .github/merge-base.sh)
@@ -448,7 +448,7 @@ jobs:
 
       - name: Verify the batch manifest
         if: ${{ inputs.batch_manifest != '' }}
-        run: python3 -B .github/lot_manifest.py base
+        run: python3 -B .github/lot_manifest.py dispatch-base
       - name: Set up GitHub's machine
         run: |
           echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
@@ -507,7 +507,7 @@ jobs:
 
       - name: Verify the batch manifest
         if: ${{ inputs.batch_manifest != '' }}
-        run: python3 -B .github/lot_manifest.py base
+        run: python3 -B .github/lot_manifest.py dispatch-base
 
       # Scripts come from the checked commit when available. The fallback
       # driver and its cache helpers come from this workflow's commit.

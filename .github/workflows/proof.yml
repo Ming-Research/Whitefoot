@@ -81,7 +81,7 @@ on:
   workflow_dispatch:
     inputs:
       batch_manifest:
-        description: Ordered batch and SHA-256 from the wf-agents engine
+        description: Ordered batch and SHA-256 from the engine, with the full tail commit SHA and call
         type: string
         required: false
         default: ''
@@ -116,7 +116,7 @@ jobs:
   # the paths that start a pull request's run, listed above.
   scope:
     name: Choose whether to check
-    if: ${{ inputs.call }}
+    if: ${{ inputs.call || inputs.batch_manifest != '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -155,7 +155,7 @@ jobs:
     # Not for a pull request from a branch of a work of the wf-agents engine
     # (`work-<n>-<tag>`): the engine runs this workflow by hand on the commit
     # it is about to merge.
-    if: ${{ !cancelled() && (!inputs.call || needs.scope.outputs.run == 'true') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository || !startsWith(github.head_ref, 'work-')) }}
+    if: ${{ !cancelled() && (needs.scope.result == 'skipped' || needs.scope.outputs.run == 'true') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository || !startsWith(github.head_ref, 'work-')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -328,8 +328,8 @@ jobs:
           path: ${{ runner.temp }}/junit
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
-        if: ${{ needs.scope.outputs.lot != '' }}
-        continue-on-error: true
+        if: ${{ inputs.batch_manifest != '' }}
         with:
           name: lot-check-${{ github.run_attempt }}
           path: ${{ runner.temp }}/lot-check.json
+          if-no-files-found: error
