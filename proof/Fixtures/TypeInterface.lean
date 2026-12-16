@@ -280,6 +280,13 @@ example : validSig (runSig [[.fnArg (here "f") 0]]) := runWitness _ rfl
 example : validSig (runSig [tyP "unit", tyP "u64"]) := runWitness _ rfl
 example : validSig (runSig [tyP "unit"]) := runWitness _ rfl
 
+set_option maxRecDepth 4096 in
+example : validSig (runSig [tyN "Run" [tyP "unit"]]) := by
+  intro x hx
+  obtain rfl := List.mem_singleton.mp hx
+  exact ⟨.run true (.run true .unit), rfl,
+    ArgumentType.run.mpr (ArgumentType.run.mpr ArgumentType.unit)⟩
+
 -- A failing lookup must rule out the interface even when paramMT would
 -- recover with unit. Exercise the same obligation for reference results.
 private def withResult (kind : String) (ty : TyW) : L3Params :=
