@@ -147,6 +147,11 @@ Part L4's realization for several strands is built in three items, each merged o
 Part L4's first concurrent case of realization is `tests/programs/bound_context_block_end.wf` transcribed by hand into chapter 7's bodies and run through the fixtures' lowering.
 - rejected: an agent proposed first making the construct table's code realize the relation and checking the case's own code; the architect rejected it for the owner, because the generalized relation would get its first concurrent case only once that gap, which concurrency does not cause, closes.
 
+### decision l4-first-case-walk-is-checked-by-the-kernel-in-subtrees
+Part L4's walk of the transcribed first case is checked by the kernel as its top to depth 16 and 102 subtree theorems joined by a generic lemma, so its instance theorem has no premise.
+- rejected: an agent proposed checking the walk only by native evaluation and stating the theorem on the walk's truth; the architect rejected it for the owner, because the item's "proved" would not be reached and an item of its own would have to supply it.
+- rejected: an agent proposed first cutting the cost per machine by proving the environment and race checks once for the code, then choosing again; the architect rejected it for the owner, because it takes one or two more rounds and new generic lemmas, with an uncertain result.
+
 ### decision l4-checks-re-slice-bounds-at-formation
 L4 checks each re-slice against the elements available at formation after earlier bindings in the node, even if a later binding replaces its result.
 - rejected: an agent proposed requiring the upper bound at formation only as a premise of the length theorem; the architect rejected it for the owner, because the shared check would still admit a truncated slice and each use of the theorem would need a separate proof of the bound.

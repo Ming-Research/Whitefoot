@@ -72,7 +72,6 @@ import Fixtures.OwnershipAtomicRealizesWalk3
 import Fixtures.OwnershipAtomicRealizesWalk4
 import Fixtures.OwnershipAtomicRealizesWalk5
 import Fixtures.OwnershipAtomicRealizesWalk6
-import Fixtures.OwnershipAtomicRealizesProbeTable
 import Fixtures.OwnershipAtomicRealizes
 import Fixtures.NodeSteps
 import Fixtures.RelationSubstitution

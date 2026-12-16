@@ -5080,7 +5080,9 @@ have nothing to do with strands:
 
 No code other than the fixtures' lowering (`Fixtures/Lowering.lean`) has been
 shown to realize a program, and no theorem states `RealizesProgram` of any
-code. Bringing the construct table's rows and the relation together is work
+code. (Since #1224 one does, of the fixtures' lowering of the first case's
+transcription: `OwnFixture.firstAtomic_realizes`, in the section
+"Realization for several strands (#1224)" below.) Bringing the construct table's rows and the relation together is work
 of its own, which a whole program proved through parts L2 and L4 (#1222) and
 the delivery of the interface (#762) meet too.
 
@@ -5473,3 +5475,46 @@ anything, and which widens the generic bridge with a table and a premise.
   least 10% below the mean of the two without it. Otherwise the table, its
   check and the bridge's table parameter are removed, and the bridge reads the
   analysis.
+
+### The analysis table: what the probe gave
+
+The kernel's check of the largest subtree with the full test took 4646 ms and
+4838 ms with the table and 8470 ms and 8306 ms reading the analysis, in that
+alternating order (commit `b1210ee35`, run 49684686468): the table's mean,
+4742 ms, is 43% below the analysis's, 8388 ms. By the criterion the table
+stays: the lowering's rows and the test read `Lowered.ins`, which
+`firstAtomic_insAgree` checks against the analysis once, and the generic
+bridge takes the table with the premise that it is the analysis's (`hins`).
+
+### The walk as it is checked
+
+- `WalkSplit.lean` (`Whitefoot`) holds the generic split. `walkTop` walks a
+  machine to a depth as `walk` does with nothing carried, and at that depth
+  asks only that the path of successor indices that reached the machine be
+  in a list. `walk_of_split_at` gives the whole walk from a true top and a
+  true walk (`walkAt`) of the machine each listed path names (`machineAt`),
+  with the steps left. `pathsAt` computes the paths at a depth; nothing rests
+  on it, since the top asks every path it meets to be listed.
+- `Fixtures/OwnershipAtomicRealizesWalk.lean` lists the 102 paths at depth 16
+  (`firstAtomicFrontier`, computed natively by `lit%`) and defines the
+  subtree walks of the 18 steps left. `OwnershipAtomicRealizesWalk1.lean` to
+  `OwnershipAtomicRealizesWalk6.lean` hold 17 subtree theorems each, by
+  `decide +kernel`, one after another in each file (`Elab.async false`), and
+  import none of each other, so the build checks the six side by side.
+  `OwnershipAtomicRealizes.lean` checks the top (`firstAtomic_top`), joins
+  the subtrees (`firstAtomic_subtrees`) and gives `firstAtomic_walk`.
+- A guard shows that the top is false with the list's last path removed, so
+  the top reads the list.
+- `WalkRealizes.lean` holds the bridge from such a walk to `RealizesProgram`
+  (`realizes_of_walk`) and to `RunPremises` (`runPremises_of_walk`);
+  `firstAtomic_realizes` and `firstAtomic_releaseWalkOrder` apply them.
+- The control: the lowering `handleElsewhere`, whose further handle at node
+  (0,3) is written to `cell`'s binding, walks true with the test
+  `envFree && m.record` and false with `realizedAt`; the walk of `firstAtomic`
+  is false at 33 steps.
+
+All of it built in the run above, where the only error was the table probe's
+report. The job's `proof` step, with the probe, took 235 s (GitHub's step
+times for job 153042843913); the stage times inside it are in the job's log,
+which this work's tools do not read.
+
