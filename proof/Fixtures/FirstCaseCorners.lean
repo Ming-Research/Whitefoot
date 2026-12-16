@@ -716,6 +716,45 @@ private def echoLines : List String := ["fn echo(value: u8) -> result: u8 pure {
     (runText s (releasing [("main", binderName "received" [1, 0, 1]),
       ("main", binderName "cell" [1, 0, 1, 0, 0])]))
 
+-- A reference has no release action. Ending its block must still end the
+-- binding exactly once, before the callee's activation returns.
+#eval expectNone "local references end once on starts and deliveries" <|
+  let act : ActId := ([], 1)
+  let cursor := Place.binding act (binderName "cursor" [1, 0, 0])
+  let received := Place.binding act (binderName "received" [1])
+  let status := Root.binding act (binderName "status" [0])
+  let input := Root.binding act "input"
+  let result := mainBinding "result" [0]
+  let read := bindingAccess .read
+  let write := bindingAccess .write
+  let check := fun (label : String) (body : List String) (places : List Place) (steps : List EvKind) =>
+    let s := textOf (echoLines ++ giveBackLines ++ [
+      "fn probe(input: u8) -> result: u8 pure waits {",
+      "  let status = echo(value: input);"] ++ body ++ [
+      "}",
+      "fn main() -> status: std::process::ExitStatus pure waits {",
+      "  let result = probe(input: 7_u8);",
+      "  return std::process::exit_status(code: result);",
+      "}"])
+    checkScopeTrace label 7 (cursor :: result :: places) (steps ++ [write result, read result])
+      (runText s (releasing []))
+  check "whole-statement start" [
+    "  if status == 7_u8 {",
+    "    let cursor = &input;",
+    "    spawn give_back(x: cursor^);",
+    "  }",
+    "  return status;"] [] [write cursor, read cursor, .start [0], .scopeEnd [cursor.root], .join [0]] ++
+  check "call-valued delivery" [
+    "  let received = if status == 7_u8 {",
+    "    let cursor = &input;",
+    "    give echo(value: cursor^);",
+    "  } else {",
+    "    give 0_u8;",
+    "  }",
+    "  return received;"] [received]
+    [write cursor, read cursor, write received, .scopeEnd [cursor.root], read received,
+      .scopeEnd [received.root, status, input]]
+
 /-! A bound spawn joins at the block end after the last pair of calls.
 Both local handles must survive until then, including the one read by
 `shared_share`. -/
