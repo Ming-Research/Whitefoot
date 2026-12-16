@@ -178,10 +178,16 @@ def evalOp (o : String) (a b : Nat) : Option Int :=
   | "%" => if b == 0 then none else some (a % b)
   | _ => none
 
-/-- A const argument with the enclosing declaration's const parameters
-replaced by `ρ`; an operation whose two terms are then numbers is
-evaluated where its value lies in the range of `u64` [CONST-1], and kept as
-written otherwise, for CONST-1 to reject. -/
+/-- CONST-1 checks each term before the result. Even a product of zero
+can contain a literal outside the range of `u64`. -/
+def foldOp (o : String) (a b : Nat) : Option Nat :=
+  if a < 2 ^ 64 ∧ b < 2 ^ 64 then
+    (evalOp o a b).bind fun v =>
+      if 0 ≤ v ∧ v < 2 ^ 64 then some v.toNat else none
+  else none
+
+/-- Replace the enclosing declaration's const parameters by `ρ`. Keep
+failed operations with their substituted operands for CONST-1 to report. -/
 def subst (ρ : List CArg) : CArg → CArg
   | .lit n => .lit n
   | .param k => ρ.getD k (.param k)
@@ -189,9 +195,9 @@ def subst (ρ : List CArg) : CArg → CArg
   | .op o a b =>
     match subst ρ a, subst ρ b with
     | .lit x, .lit y =>
-      (match evalOp o x y with
-       | some v => if decide (0 ≤ v) && decide (v < 2 ^ 64) then .lit v.toNat else .op o (.lit x) (.lit y)
-       | none => .op o (.lit x) (.lit y))
+      match foldOp o x y with
+      | some v => .lit v
+      | none => .op o (.lit x) (.lit y)
     | a', b' => .op o a' b'
 
 /-- A const argument's spelling. -/

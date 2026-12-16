@@ -79,7 +79,7 @@ def RootWalksDecide : Prop :=
 
 /-- Part 4 supplies one schedule for all programs and fuels. -/
 def EntryChecksExact : Prop :=
-  ∃ visit, ∀ pr l3 sel p u, ModulesPass pr l3 sel p u →
+  ∃ visit, ∀ pr l3 sel p u, ModulesPass pr l3 sel p u → ExternalResults pr l3 p →
     ∀ r, Entry pr l3 p r → VisitsAt visit pr l3 p r
 
 /-- Part 5. Replacing the graph entries preserves each run, including
@@ -322,7 +322,7 @@ theorem acceptedClosureEnds_of_parts (closure : ClosureWalkExact) (heap : HeapWa
   have view := (views pr l3 sel p u passed inputs).1
   have selected := fun e he => (entries e he).1
   have walks := fun r hr => closure pr l3 p r hr ⟨enc, faithful, view⟩
-  have exactVisits := visits pr l3 sel p u passed
+  have exactVisits := visits pr l3 sel p u passed inputs
   constructor
   · intro rows
     have finite := (instances pr l3 p formed fn6 ⟨u, passed.raw.bound⟩).1

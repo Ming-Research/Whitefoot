@@ -29,16 +29,16 @@ abbrev SuccessfulEntry.inv (e : SuccessfulEntry) := Inventory.ofProgram e.pr e.l
 abbrev SuccessfulEntry.reaches (e : SuccessfulEntry) := Reachable e.pr e.l3 e.p e.r
 abbrev SuccessfulEntry.rootAt (e : SuccessfulEntry) := TypeRoot e.pr e.l3 e.p
 
-/-- The value guard is discharged at the current arguments, before
-propagating literals to the next call. Read the selected signature even
-when no body has been supplied. -/
+/-- Each const expression checks its own inputs. Recover silence of the
+whole list even before proving literal propagation. Read the selected
+signature even when no body has been supplied. -/
 def RootChecks (e : SuccessfulEntry) : Prop :=
   ∀ i, e.reaches i →
     (∀ sc, instanceScope e.pr e.l3 e.p i.fn = some sc →
       let σ := typeParts i.args
       let ρ := constants i.args
       instanceArgs e.inv (typeBinders sc.d.header.generics).length (e.enc.pack i).tys = some (σ, ρ) ∧
-      (ρ.all CArg.isValue = true → constQuestions sc ρ = []) ∧
+      constQuestions sc ρ = [] ∧
       ∀ q site, (q, site) ∈ functionQuestions (typeDecl sc e.inv).2 (some (σ, ρ)) →
         judgeType9 e.inv [q] = .accept) ∧
     ∀ d, Requested e.pr e.l3 e.p i d →

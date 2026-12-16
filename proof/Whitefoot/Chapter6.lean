@@ -109,13 +109,6 @@ def instanceArgs (inv : Inventory) (nt : Nat) (tys : List TyRef) : Option (List 
   ((tys.take nt).mapM fun r => readWhole (Ty.ofTyRef inv 0 (r.length + 1) r)).bind fun σ =>
     ((tys.drop nt).mapM fun r => readWhole (CArg.ofTyRef 0 (r.length + 1) r)).map fun ρ => (σ, ρ)
 
-/-- Whether a const argument is a value: a literal, or an operation over
-values, which `const-reject` evaluates. -/
-def CArg.isValue : CArg → Bool
-  | .lit _ => true
-  | .op _ a b => a.isValue && b.isValue
-  | _ => false
-
 mutual
 /-- A type and every type argument in it, at any depth. -/
 def Ty.withArgs : Ty → List Ty
@@ -796,8 +789,8 @@ def chapter6InstanceCheck (pr : Modules.Params) (l3 : L3Params) (p : Program) (i
     match instanceArgs inv (typeBinders sc.d.header.generics).length i.tys with
     | none => []
     | some (σ, ρ) =>
-      let consts := if ρ.all CArg.isValue then L3.constQuestions sc ρ else []
-      consts ++ placementReports inv (functionQuestions (typeDecl sc inv).2 (some (σ, ρ)))
+      L3.constQuestions sc ρ ++
+        placementReports inv (functionQuestions (typeDecl sc inv).2 (some (σ, ρ)))
 
 /-! ## The view fields typing fills -/
 
