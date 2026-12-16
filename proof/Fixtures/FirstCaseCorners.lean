@@ -1,4 +1,4 @@
-import Fixtures.Provisional
+import Fixtures.SourceStates
 import Whitefoot.FirstCase
 
 /-!
@@ -30,9 +30,8 @@ source forms and compare it with what the draft specification states:
   minimal programs, against the verdict the manifest gives, and the rule it
   names where it is one of the three the views judge.
 
-This file imports no other fixture, so its checks build and report on their
-own when another fixture's guards fail. Each check lists every case that
-disagrees and fails the module's build with them.
+Each check lists every case that disagrees and fails the module's build
+with them.
 -/
 
 namespace FirstCaseCorners
@@ -42,11 +41,14 @@ open Kernel
 /-- A program's text from its lines, each followed by its LF. -/
 def textOf (ls : List String) : String := String.join (ls.map (· ++ "\n"))
 
-/-- The derivation tree of a program's text, read as a source. -/
-def sourceOf (text : String) : Option Source :=
+/-- The derivation tree of a program's text. -/
+def treeOf (text : String) : Option Tree :=
   match judgeRecord .source (bytesOf text) with
-  | .derived t _ => some (readSource t)
+  | .derived t _ => some t
   | _ => none
+
+/-- The derivation tree of a program's text, read as a source. -/
+def sourceOf (text : String) : Option Source := (treeOf text).map readSource
 
 /-- A point of a function. -/
 def sp (fn : String) (pos : List Nat) (phase : Nat := 0) : SourcePt := { fn, pos, phase }
@@ -387,20 +389,51 @@ def checkCallScopeExit (label : String) (hasLaterStatement : Bool) (members : Li
     problem (eventsInOrder (events.takeWhile (fun e => !scopeEnds outer e)) [access .read outer])
       s!"{label}: the outer binding must still be live after the block"
 
+/-- At the final call's return, the executing frame and the symbolic code
+reach the same cleanup point and take the same edge out of the block. -/
+private def checkCallScopeState (base : SourceCodeK) (tree : Tree) : List String :=
+  let call := sp "main" [1, 0, 3]
+  let expected := [binderName "item" [1, 0, 1], binderName "cell" [1, 0, 0]]
+  let arrivals := (arrivalSteps (picked base {} 100 (Machine.start base))).map Prod.fst
+  let mainArrivals := arrivals.filter fun a => a.frame.act == ([], 0)
+  let afterCall := (mainArrivals.dropWhile fun a => a.frame.point != call).drop 1
+  match base.source.fn? "main", afterCall with
+  | some mainFn, returned :: exited :: _ =>
+    let symbolic := Fixture.sourceParams base.source (Fixture.fnInfos tree base.source)
+    let edges := symEdgesOf base.params symbolic base.source mainFn
+    let leaves := fun (acts : List (Act Fixture.sourceStateSetting)) =>
+      acts.filterMap fun
+        | .leave b => some b
+        | _ => none
+    problem (returned.how == .back && exited.how == .transfer && exited.frame.point == sp "main" [2])
+      "expected a return to cleanup followed by a transfer out of the block" ++
+      match edges call, edges returned.frame.point with
+      | [entry], [exit] =>
+        problem (entry.dst == returned.frame.point && (leaves entry.acts).isEmpty &&
+            entry.call.map (fun c => (leaves c.after).isEmpty) == some true)
+          "the symbolic call must reach the same cleanup point with all bindings still live" ++
+        problem (exit.dst == exited.frame.point && exit.call.isNone &&
+            leaves exit.acts == expected)
+          s!"the symbolic cleanup edge must leave each inner binding once, got {reprStr (leaves exit.acts)}"
+      | _, _ => ["expected one symbolic call edge and one symbolic cleanup edge"]
+  | _, _ => ["expected the final call and its cleanup in the ordinary execution"]
+
 #eval expectNone "scope exit after adjacent calls" <|
   [false, true].flatMap fun hasLaterStatement =>
     let shape := if hasLaterStatement then "same-block successor" else "block tail"
     let prm := releasing [("main", binderName "cell" [1, 0, 0])]
-    match codeFor (callsBeforeScopeExit hasLaterStatement) prm with
+    match treeOf (callsBeforeScopeExit hasLaterStatement) with
     | none => [s!"{shape}: the text derives no tree"]
-    | some base =>
+    | some tree =>
+      let base : SourceCodeK := ⟨readSource tree, prm⟩
       let code := siteCodeOf base
       let check := fun label members => checkCallScopeExit (shape ++ ", " ++ label) hasLaterStatement members
       problem (code.sites == [{ fn := "main", first := [1, 0, 2], count := 2 }])
         s!"{shape}: expected one two-call site, got {reprStr code.sites}" ++
       check "ordinary source code" [] (Kernel.run base {} 100) ++
       check "site choice declined" [false, false] (Kernel.run code {} 100) ++
-      check "site choice taken" [true, true] (Kernel.run code overlapTaken 100)
+      check "site choice taken" [true, true] (Kernel.run code overlapTaken 100) ++
+      (if hasLaterStatement then [] else checkCallScopeState base tree)
 
 /-- The first pass reaches the next iteration from the block tail. The
 second pass leaves by a break after creating a fresh owner at the same
@@ -418,7 +451,8 @@ def callsBeforeLoopBackedge (hasLaterStatement : Bool) : String := textOf ([
   "    observe(value: 2_u8);",
   "    observe(value: turn);"] ++ (if hasLaterStatement then ["    set turn = turn;"] else []) ++ [
   "  }",
-  "  return std::process::exit_status(code: turn);",
+  "  let after_loop = turn;",
+  "  return std::process::exit_status(code: after_loop);",
   "}"])
 
 #eval expectNone "scope exit before the next loop iteration" <|
@@ -428,8 +462,10 @@ def callsBeforeLoopBackedge (hasLaterStatement : Bool) : String := textOf ([
   let second : ObjId := ([], 1)
   let scopeEnd := EvKind.scopeEnd [cell.root]
   let consume := EvKind.access { kind := .consume, place := cell }
+  let afterLoop := EvKind.access { kind := .write, place := Place.binding ([], 0) (binderName "after_loop" [2]) }
   let expected := [EvKind.create first, scopeEnd, consume, .handleEnd first,
-    .endOfLife first false, .create second, scopeEnd, consume, .handleEnd second, .endOfLife second false]
+    .endOfLife first false, .create second, scopeEnd, consume, .handleEnd second, .endOfLife second false,
+    afterLoop]
   let prm := releasing [("main", binder)]
   let check := fun label members (o : Outcome SourcePt) =>
     let m := match o with
