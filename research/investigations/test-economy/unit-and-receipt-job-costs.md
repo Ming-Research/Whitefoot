@@ -418,6 +418,30 @@ per-case comparison of other sites on the existing workers. Leave the
 shared recording, classification, sorting and assertions alone. The
 576 s job included four runs and is not a single Gate sample.
 
+### Can part 1 avoid repeating the same conversion?
+
+For every other site that forms the relation, `alike_or_unbound` calls
+`at_one_version` on both sides. The original side is the same throughout
+the record. In `unversioned`, the struct update clones the read even
+though only its copyable domain is taken from that clone. Try computing
+the original side once per record, on its first successful alternative,
+and taking the domain directly. An all-refusal record must still perform
+no conversion. Keep the same comparison for each successful alternative
+and the same test of each refusal.
+
+The manifest and the checker changed since the first comparison. On one
+new executable compare the unchanged serial loop, the measured worker
+approach, the reduced serial loop and the reduction with workers, then
+reverse the order. Start a fresh process per arm. Require identical
+per-case record, comparison and successful alternative counts, the same
+classifications, limits and failures and all eleven test outcomes. Count
+original-side conversions separately. Compare the elapsed time after
+the recording, the whole test stage and its user plus system seconds.
+Prefer the reduced serial loop if it matches or beats workers alone in
+both orders on stage elapsed time with lower CPU cost. Consider combining
+the changes if that shortens the stage and the comparison in both orders
+over workers alone without adding CPU cost. Report any tradeoff.
+
 ## What goes into the whole-job comparison
 
 The selected changes are the part 1 site comparisons, module repair
@@ -452,3 +476,7 @@ push does not establish that a real batch dispatch has a valid receipt.
 Check that separately with the scope and result tests and the engine's
 pre-merge run. Publish the per-job timestamps, stage costs and all
 misses, including those outside the four unit parts and receipts.
+
+Main at `b4ac07fd6` now records the runner in `machine.csv` beside
+hosted stage timings through `.github/junit.py`. Use this when present
+for both arms and retain the logs where that optional report is absent.
