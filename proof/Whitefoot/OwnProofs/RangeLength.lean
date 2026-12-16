@@ -188,13 +188,13 @@ theorem rangeLenIsDifference : RangeLenIsDifference := by
       simp [Ev.formedPlace, ht] at hp
       subst base
       obtain ⟨q, es, hh, hlen⟩ := range_length he hs
-      exact ⟨q, es, h.selectors, by rw [hout, hh], hlen⟩
+      exact ⟨q, es, h.selectors, hout.trans (congrArg some hh), hlen⟩
   · intro r p t k hlast
     obtain ⟨h, base, now, sel, hout, hp, hbefore, he, hs⟩ := last_reference held hlast (r := r) rfl
     simp [Ev.formedPlace] at hp
     subst base
     obtain ⟨q, es, n, hh, hbase, hlen, hext⟩ := page_length he hs
-    refine ⟨q, es, n, h.selectors, by rw [hout, hh], ?_, hext⟩
+    refine ⟨q, es, n, h.selectors, hout.trans (congrArg some hh), ?_, hext⟩
     rw [Realized.stateAt_of (R := R) hb ha]
     simp [pageBaseLen, ctxAt, hbefore, hbase, hlen]
 

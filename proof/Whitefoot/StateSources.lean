@@ -773,7 +773,7 @@ def heldAt (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (xs : List Str
         | some h =>
           if ((st.readInto (st.readKey ver []) r []).singleTarget (st.readKey ver [])).isSome then
             match h with
-            | .ref q => (a.store.get? q).isSome
+            | .ref q _ => (a.store.get? q).isSome
             | _ => true
           else true
         | none => false

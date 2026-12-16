@@ -403,7 +403,21 @@ private theorem segment_step [DecidableEq Ty] {u : Ty} {i : Sym}
             | agg heap tag ps =>
               simp only [fitsF, show ([] : List Path).contains [] = false from rfl,
                 Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, he, pathsUnder, List.filterMap_nil] at fit
-              simpa [windowShaped, pathsUnder] using fit.2.1
+              have shape := fit.2
+              cases hk : tc.keyed t with
+              | false =>
+                simp only [hk, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at shape
+                simpa [windowShaped, pathsUnder] using shape.1
+              | true =>
+                -- A map's first part is not a length word. It cannot
+                -- supply the descriptor that selected this segment.
+                have hl := (ov_desc_words hd).1
+                unfold wordAt at hl
+                rw [ov_get_below hg] at hl
+                simp only [hk, ↓reduceIte] at shape
+                split at shape <;> try contradiction
+                simp [Layout.len, Owned.at?, Parts.get?] at hl
+            | keyed => simp [fitsF] at fit
             | _ =>
               have hl := (ov_desc_words hd).1
               unfold wordAt at hl
