@@ -56,9 +56,12 @@ private theorem candidate (v : InUnit u sc) {dom : NameDomain} {name : String}
     obtain ⟨c, _, eq⟩ := List.mem_map.mp hm
     cases eq
     exact Modules.name_selected v.formed v.home v.file he
-  · obtain ⟨a, _, eq⟩ := List.mem_map.mp h
-    cases eq
-    trivial
+  · cases dom with
+    | constructor | builtinBound =>
+      obtain ⟨a, _, eq⟩ := List.mem_map.mp h
+      cases eq
+      trivial
+    | _ => exact (List.not_mem_nil h).elim
 
 private theorem singleton_mem {α : Type} {l : List α} {x : α} (h : l = [x]) : x ∈ l := by
   rw [h]; simp
