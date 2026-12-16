@@ -240,6 +240,8 @@ import Whitefoot.FirstCaseDivisionWalk
 import Whitefoot.FirstCasePredicted
 import Whitefoot.FirstCaseDivisionFacts
 import Whitefoot.FirstCaseFacts
+import Whitefoot.FirstCaseProof.FactsClosure
+import Whitefoot.FirstCaseProof.DivisionClosure
 import Whitefoot.FirstCaseWhole
 import Whitefoot.SourceSites
 import Whitefoot.OverlapCase
