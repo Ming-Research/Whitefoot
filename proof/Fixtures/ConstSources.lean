@@ -1,7 +1,7 @@
 import Fixtures.Chapter6
 import Fixtures.VerdictInputs
 import Whitefoot.OpTable
-import Whitefoot.TypeProof.Sources
+import Whitefoot.TypeProof.ConstSources
 
 /-!
 # Programs at the edge of where const arguments come from
@@ -17,6 +17,19 @@ namespace Kernel.Modules.Fixtures.ConstSources
 
 open Kernel.Modules
 open Kernel.Modules.Fixtures
+
+-- Even a partial record locates the application that produced a slot.
+example (sc : Kernel.NameScope) (slot : Kernel.ConstSlot) (mem : slot ∈ sc.d.constSlots sc) :
+    ∃ pt s dom q items, Kernel.L3.ConstApplication sc slot.root slot.head pt s dom q items :=
+  Kernel.L3.constApplication_of_mem mem
+
+-- The declaration evidence comes from the same program as the verdict.
+example (sources : Kernel.ConstApplicationSources) {pr : Params} {l3 : Kernel.L3Params}
+    {sel : Select} {p : Program} {u : BoundUnit} (passed : Kernel.L3.ModulesPass pr l3 sel p u)
+    {m : ModId} (hm : m ∈ p.unitModules) {f : FileId} {d : DeclView}
+    (hd : (f, d) ∈ Kernel.moduleDecls p m) :
+    Kernel.L3.ConstApplicationFacts (Kernel.NameScope.of pr l3 p m f d) :=
+  sources pr l3 sel p u passed m hm f d hd
 
 private def noQualifiedMiss : Except Kernel.Miss Kernel.Found → Bool
   | .error .qualified => false
