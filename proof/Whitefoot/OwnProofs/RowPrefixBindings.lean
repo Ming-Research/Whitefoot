@@ -361,17 +361,11 @@ private def RowContext.designatedBindings (d : RowContext C P Ty) :
     let stop := (d.captures next).accesses
     e.boundRefs.zipIdx (stop - e.boundRefs.length) ++ d.designatedBindings next tail
 
-private theorem zipIdx_names {α : Type} (xs : List α) (i : Nat) :
-    (xs.zipIdx i).map Prod.fst = xs := by
-  induction xs generalizing i with
-  | nil => rfl
-  | cons a xs ih => simp [List.zipIdx_cons, ih]
-
 private theorem RowContext.designated_names (d : RowContext C P Ty) (pre tail : List (Ev Ty)) :
     (d.designatedBindings pre tail).map Prod.fst = tail.flatMap Ev.boundRefs := by
   induction tail generalizing pre with
   | nil => rfl
-  | cons e tail ih => simp [RowContext.designatedBindings, zipIdx_names, ih]
+  | cons e tail ih => simp [RowContext.designatedBindings, ih]
 
 private theorem RowContext.binding_start_le (d : RowContext C P Ty) {pre post : List (Ev Ty)}
     {e : Ev Ty} (he : d.node.evs = pre ++ e :: post) :
@@ -551,7 +545,7 @@ private theorem sublist_from_positions {xs ys : List Nat}
     | cons a xs => exact (by simpa using inside a (List.mem_cons_self) : False).elim
   | cons b ys ih =>
     cases xs with
-    | nil => exact List.nil_sublist
+    | nil => exact List.nil_sublist _
     | cons a xs =>
       obtain ⟨hle, hxs⟩ := List.pairwise_cons.mp hx
       obtain ⟨hgt, hys⟩ := List.pairwise_cons.mp hy
@@ -571,6 +565,47 @@ private theorem sublist_from_positions {xs ys : List Nat}
         · exact ht
 
 end OrderedLists
+
+section Alignment
+
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
+
+private theorem RowContext.designated_case (d : RowContext C P Ty) {start tail : List (Ev Ty)}
+    (he : d.node.evs = start ++ tail) {x : String} {n : Nat} (h : (x, n) ∈ d.designatedBindings start tail) :
+    ∃ (pre : List (Ev Ty)) (e : Ev Ty) (post : List (Ev Ty)) (i : Nat),
+      d.node.evs = pre ++ e :: post ∧ e.boundRefs[i]? = some x ∧
+      n = (d.captures (pre ++ [e])).accesses - e.boundRefs.length + i := by
+  induction tail generalizing start with
+  | nil => simp [RowContext.designatedBindings] at h
+  | cons e tail ih =>
+    rw [RowContext.designatedBindings] at h
+    rcases List.mem_append.mp h with here | rest
+    · obtain ⟨le, get⟩ := (Carry.mem_zipIdx_iff _ _ _ _).mp here
+      refine ⟨start, e, tail, _, he, get, ?_⟩
+      omega
+    · exact ih (by simpa [List.append_assoc] using he) rest
+
+private theorem RowContext.source_alignment (d : RowContext C P Ty)
+    (allowed : ∀ i ev, (i, ev) ∈ bindingOccurrences d.otherBinding 0 d.events →
+      ∃ x, (x, i) ∈ d.designatedBindings [] d.node.evs) :
+    (bindingOccurrences d.otherBinding 0 d.events).map Prod.fst =
+      (d.designatedBindings [] d.node.evs).map Prod.snd := by
+  have sorted := List.pairwise_map.mpr (d.ordered_source_occurrences)
+  have static := List.pairwise_map.mpr (d.designated_order [] d.node.evs (by simp)).1
+  have sub := sublist_from_positions sorted static fun i hm => by
+    obtain ⟨⟨n, ev⟩, mem, eq⟩ := List.mem_map.mp hm
+    subst i
+    obtain ⟨x, h⟩ := allowed n ev mem
+    exact List.mem_map.mpr ⟨(x, n), h, rfl⟩
+  have names := congrArg List.length (d.designated_names [] d.node.evs)
+  have captures := congrArg List.length
+    (nodeCaptures_names d.context (d.R.val d.m d.f) d.f.act d.snapshot d.input d.node.evs)
+  have count := congrArg List.length (occurrences_records d.otherBinding 0 d.events)
+  simp only [List.length_map] at names captures count
+  exact sub.eq_of_length (by simpa only [List.length_map] using count.trans (d.source_of_match.1.trans
+    (captures.trans names.symm)))
+
+end Alignment
 
 section Selections
 
@@ -613,5 +648,102 @@ private theorem cover_whole {p : Place} {r : Root} (h : p.covers ⟨r, []⟩ = t
   simp_all
 
 end Selections
+
+section StoreOrigin
+
+/-- A reference surviving a write came from the untouched root, or was
+itself the value written to that whole root. -/
+private theorem reference_after_put {s t : Store} {p : Place} {w : Option Held} {r : Root}
+    {held : Held} {ts : List Place} (put : s.put p w = some t)
+    (root : t.root? r = some held) (targets : held.targets = some ts) :
+    s.root? r = some held ∨ p = ⟨r, []⟩ ∧ w = some held := by
+  obtain ⟨dest, steps⟩ := p
+  cases steps with
+  | nil =>
+    rw [Store.put_root] at put
+    have eq := Option.some.inj put
+    subst t
+    by_cases same : r = dest
+    · subst r
+      rw [Store.root?_setRoot_self] at root
+      exact .inr ⟨rfl, root⟩
+    · rw [Store.root?_setRoot_other _ _ same] at root
+      exact .inl root
+  | cons step steps =>
+    simp only [Store.put] at put
+    split at put
+    next =>
+      obtain ⟨v, _, eq⟩ := Option.map_eq_some_iff.mp put
+      subst t
+      by_cases same : r = dest
+      · subst r
+        rw [Store.root?_setRoot_self] at root
+        cases Option.some.inj root
+        simp [Held.targets] at targets
+      · rw [Store.root?_setRoot_other _ _ same] at root
+        exact .inl root
+    next =>
+      obtain ⟨v, _, eq⟩ := Option.map_eq_some_iff.mp put
+      subst t
+      by_cases same : r = dest
+      · subst r
+        rw [Store.root?_setRoot_self] at root
+        cases Option.some.inj root
+        simp [Held.targets] at targets
+      · rw [Store.root?_setRoot_other _ _ same] at root
+        exact .inl root
+    next => contradiction
+
+variable {P : Type}
+
+private theorem RowAdvance.reference_origin {reach : StrandReach} {row next : Row P} {s t : Store}
+    {a : Access} {added : List RowEvent}
+    (step : RowAdvance reach row s a added next t)
+    (claims : ∀ a value, RowEvent.access a value ∈ added → a.claim = true →
+      (value.bind Held.targets).isNone = true)
+    {r : Root} {held : Held} {ts : List Place} (hr : t.root? r = some held)
+    (ht : held.targets = some ts) :
+    s.root? r = some held ∨ RowEvent.refBind r ts held.base ∈ added := by
+  cases step with
+  | read => exact .inl hr
+  | consume _ _ _ put =>
+    rcases reference_after_put put hr ht with prior | ⟨_, eq⟩
+    · exact .inl prior
+    · cases eq
+  | write _ _ put =>
+    rcases reference_after_put put hr ht with prior | ⟨place, eq⟩
+    · exact .inl prior
+    · cases eq
+      exact .inr (by simp [RowEvent.ofWrite, place, ht])
+  | @claim p u k s a old value t ha hd hg hu hp =>
+    cases value with
+    | none =>
+      cases hp
+      exact .inl hr
+    | some new =>
+      rcases reference_after_put hp hr ht with prior | ⟨_, eq⟩
+      · exact .inl prior
+      · cases eq
+        have hclaim : a.claim = true := by rw [ha]
+        have hnone := claims a (some new) List.mem_cons_self hclaim
+        simp [ht] at hnone
+
+private theorem RowPrefix.reference_origin {reach : StrandReach} {start row : Row P} {initial s : Store}
+    {prior : List RowEvent} (path : RowPrefix reach start initial row s prior)
+    (claims : ∀ a value, RowEvent.access a value ∈ prior → a.claim = true →
+      (value.bind Held.targets).isNone = true)
+    {r : Root} {held : Held} {ts : List Place} (hr : s.root? r = some held)
+    (ht : held.targets = some ts) :
+    initial.root? r = some held ∨ RowEvent.refBind r ts held.base ∈ prior := by
+  induction path with
+  | entry => exact .inl hr
+  | step prev step ih =>
+    rcases step.reference_origin (fun a value h => claims a value (List.mem_append.mpr (.inr h))) hr ht with before | here
+    · rcases ih (fun a value h => claims a value (List.mem_append.mpr (.inl h))) before with entry | early
+      · exact .inl entry
+      · exact .inr (List.mem_append.mpr (.inl early))
+    · exact .inr (List.mem_append.mpr (.inr here))
+
+end StoreOrigin
 
 end Kernel
