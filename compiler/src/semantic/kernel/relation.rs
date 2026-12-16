@@ -529,6 +529,7 @@ pub(crate) struct PendingRead {
     pub(crate) binding: String,
     pub(crate) read: crate::SemanticLocation,
     pub(crate) declaration: crate::SemanticLocation,
+    pub(crate) declaration_text: String,
     pub(crate) join: crate::SemanticLocation,
     pub(crate) join_text: String,
 }

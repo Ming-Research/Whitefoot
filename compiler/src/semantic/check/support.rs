@@ -140,6 +140,7 @@ impl<'unit> DeclarationInventory<'unit> {
             binding: usage.spelling().to_owned(),
             read: SemanticLocation::SourceNode(self.tree.path(node).ok()?.clone(), coordinate),
             declaration: self.node_location(declaration.origin().node()).ok()?,
+            declaration_text: self.tree.path_spelling(declaration.origin().node()).ok()?,
             join: join.clone(),
             join_text: self.tree.coordinate_spelling(join.coordinate()).ok()?,
         })
@@ -156,11 +157,12 @@ impl<'unit> DeclarationInventory<'unit> {
             .pending_reads
             .and_then(|reads| reads.get(&node))
         {
-            let coordinate = if self.rule_set() == crate::RuleSet::Draft {
-                self.pending_read(check_context, node, roles)
-                    .ok_or(SemanticCompilerFailure::InvalidResolution)?.read.coordinate()
+            let (coordinate, declared_at) = if self.rule_set() == crate::RuleSet::Draft {
+                let pending = self.pending_read(check_context, node, roles)
+                    .ok_or(SemanticCompilerFailure::InvalidResolution)?;
+                (pending.read.coordinate(), Some(pending.declaration))
             } else {
-                self.tree.coordinate(node)?
+                (self.tree.coordinate(node)?, None)
             };
             return self.issue_at(
                 *rule,
@@ -168,6 +170,7 @@ impl<'unit> DeclarationInventory<'unit> {
                 coordinate,
                 SemanticIssueKind::PendingSpawnResult {
                     binding: usage.spelling().to_owned(),
+                    declared_at,
                     join: join.clone(),
                     mechanical_fix: super::repairs::PENDING_SPAWN,
                 },

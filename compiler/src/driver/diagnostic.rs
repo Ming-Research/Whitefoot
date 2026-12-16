@@ -1365,7 +1365,7 @@ report_kind_fn!(report_semantic_kind, SEMANTIC_KINDS, SemanticIssueKind;
     InvalidRangeClause { reason, mechanical_fix };
     UndischargedRangeFact { fact, site, missing, mechanical_fix };
     UndischargedApart { pair, mechanical_fix };
-    PendingSpawnResult { binding, join, mechanical_fix };
+    PendingSpawnResult { binding, declared_at, join, mechanical_fix };
     InvalidInvariant { reason, mechanical_fix };
     InvalidTypeInvariant { reason, mechanical_fix };
     TypeInvariantWritableField { field, mechanical_fix };

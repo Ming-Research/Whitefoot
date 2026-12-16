@@ -43,6 +43,7 @@ impl Rejection {
                 lines.push(format!("condition: {}", payload.condition.describe()));
                 if let Condition::Pending(read) = &payload.condition {
                     lines.push(format!("binding: {}", read.binding));
+                    lines.push(format!("declared_at: {}", read.declaration_text));
                     lines.push(format!("join: {}", read.join_text));
                 }
                 if let Some(derivation) = &payload.derivation {
