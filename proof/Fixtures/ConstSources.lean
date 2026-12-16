@@ -5,10 +5,10 @@ import Whitefoot.TypeProof.Sources
 # Programs at the edge of where const arguments come from
 
 The coverage claim of `ConstArgumentSources` ranges over arbitrary record
-views, including views the parser never forms. The first seven examples
-check sufficient conditions for `L3.ArgumentsPass` and compare the slots
-with the written tokens, headers and expansions. A further pair isolates
-the two lookups of a binding's interface without that premise (#1261).
+views, including views the parser never forms. Seven examples satisfy
+the sufficient conditions for `L3.ArgumentsPass` below. Separate controls
+check the effect of extra prelude classes and distinguish the two lookups
+of a binding's interface without that premise (#1261).
 -/
 
 namespace Kernel.Modules.Fixtures.ConstSources
@@ -145,7 +145,7 @@ def opWithConst : Program :=
 #guard (slotsOf fixtureParams l3Fixture opWithConst "main").any fun a =>
   a.value == three && a.position == 2 && a.receiver.isNone
 
-/-! ## A receiver the lookup finds and the module resolution does not -/
+/-! ## Extra prelude classes and the final receiver -/
 
 /-- Parameters whose prelude declares no `Slots`, and part L3's parameters
 whose extra prelude names give `Slots` as a nominal type. -/
@@ -155,15 +155,13 @@ def l3SlotsExtra : Kernel.L3Params := { l3Fixture with prelExtra := ("Slots", .n
 /-- `struct Holder { x: Slots<u8, 3> }`. -/
 def slotsField := holder (tyN "Slots" [tyP "u8", [.const three]])
 
--- TYPE-6's lookup finds `Slots` among the extra prelude names and its slot
--- receives a `u64`, while `resolvePath` finds no `Slots`.
-#guard argumentsPass prelNoSlots l3SlotsExtra slotsField
-#guard (slotsOf prelNoSlots l3SlotsExtra slotsField "Holder").any (·.receiver == some Kernel.Ty.u64)
+-- An extra nominal class alone cannot introduce a target (#1278).
+#guard !(argumentsPass prelNoSlots l3SlotsExtra slotsField)
 #guard slotsField.unitModules.all fun m => (Kernel.moduleDecls slotsField m).all fun (f, _) =>
   (Kernel.Modules.resolvePath prelNoSlots slotsField m f .typeName (here "Slots")).isNone
 
--- #1278 restricts independent extra candidates to constructors and bounds.
-#guard (slotsOf prelNoSlots l3SlotsExtra slotsField "Holder").map (·.receiver) == [none]
+#guard (slotsOf prelNoSlots l3SlotsExtra slotsField "Holder").map
+  (fun a => (a.token, a.value, a.receiver)) == [(2, three, none)]
 #guard (Kernel.moduleDecls slotsField Kernel.bundleModule).any fun (f, d) =>
   let sc := Kernel.NameScope.of prelNoSlots l3SlotsExtra slotsField Kernel.bundleModule f d
   d.name == "Holder" && (Kernel.L3.argumentFaults sc).any (fun (_, r) => r.rule == "TYPE-5")
@@ -253,7 +251,7 @@ private def boundField := boundFieldWith {}
 private def extraI : Kernel.L3Params :=
   { l3Fixture with prelExtra := ("I", .nominalType) :: l3Fixture.prelExtra }
 
--- In both cases the group lookup selects I and B supplies the literal 3.
+-- In every case the group lookup selects I and B supplies the literal 3.
 -- Count the candidates admitted by the wider lookup and the parameters it reads.
 private def bindingWidths (l3 : Kernel.L3Params) (p : Program := boundField) : Option (Nat × Nat) :=
   (Kernel.moduleDecls p Kernel.bundleModule).findSome? fun (f, d) => do
@@ -273,20 +271,21 @@ private def bindingWidths (l3 : Kernel.L3Params) (p : Program := boundField) : O
 #guard (slotsOf fixtureParams l3Fixture boundField "Holder").map
   (fun a => (a.position, a.token, a.source.d.name, a.origin, a.value, a.receiver)) ==
   [(0, 1, "B", (0, 1), three, some Kernel.Ty.u8)]
-#guard bindingWidths extraI == some (2, 0)
-#guard (slotsOf fixtureParams extraI boundField "Holder").isEmpty
-
--- This is a counterexample to relying on local expansion alone. The name
--- conflict already prevents the whole program from satisfying ArgumentsPass.
 #guard (Kernel.type6Inventory fixtureParams l3Fixture boundField Kernel.bundleModule).isEmpty
+
+-- The inventory still rejects the conflict. The extra nominal class no
+-- longer contributes a second target to the parameter lookup (#1278).
+#guard bindingWidths extraI == some (1, 1)
+#guard (slotsOf fixtureParams extraI boundField "Holder").map
+  (fun a => (a.position, a.token, a.source.d.name, a.origin, a.value, a.receiver)) ==
+  [(0, 1, "B", (0, 1), three, some Kernel.Ty.u8)]
 #guard (Kernel.type6Inventory fixtureParams extraI boundField Kernel.bundleModule).any fun r =>
   r.rule == "TYPE-6" && r.payload.take 2 == ["condition 3", "I"]
 
--- After #1278 a local type parameter can still compete with the interface.
+-- A local type parameter still competes with the interface. This tests
+-- local expansion alone, since the inventory rejects the shadowing.
 private def shadowedI := boundFieldWith { generics := [{ name := "I" }] }
 
-#guard bindingWidths extraI == some (1, 1)
-#guard (slotsOf fixtureParams extraI boundField "Holder").map (·.receiver) == [some Kernel.Ty.u8]
 #guard bindingWidths l3Fixture shadowedI == some (2, 0)
 #guard (slotsOf fixtureParams l3Fixture shadowedI "Holder").isEmpty
 #guard (Kernel.type6Inventory fixtureParams l3Fixture shadowedI Kernel.bundleModule).any fun r =>
