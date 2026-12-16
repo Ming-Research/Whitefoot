@@ -129,29 +129,36 @@ private def secondElement : Program :=
 
 -- Direct and function-argument exchanges share the declaration's
 -- first placement refusal with all other applications.
-private def exchanges (earlier raw : Bool) : Program :=
+private def withExchanges (body : List StmtW) (results : List Param := [unitResult]) : Program :=
   let refs : List Param := ["first", "second"].map fun x => { name := x, kind := "&", ty := arrayW }
-  let args := [("first", rd "first" (cat 130 135)), ("second", rd "second" (cat 136 142))]
-  let swap := if raw then callW (here "apply") (cat 120 143) args [.fnArg (here "swap") 1 :: arrayW]
-              else callW (here "swap") (cat 120 143) args
-  let s := stmt (.call swap) (cat 120 144)
-  let invalid := callStmt "slots_new" [arrayW, cTerm (.num 4)] (if earlier then 103 else 150)
   let sig : FnSigW := { params := refs, results := [unitResult], row := [.lit "pure"] }
   constructed [unitGeneric "apply" [{ name := "exchange", kind := "fn", fnSig := some sig }] 40 [] refs,
-    .decl (fnView "f" { params := refs, results := [unitResult], row := [.lit "pure"] }
-      ((if earlier then [invalid, s] else [s, invalid]) ++ [returnUnit (cat 160 172)]) (cat 80 100)),
-    mainWith []]
+    .decl (fnView "f" { params := refs, results, row := [.lit "pure"] } body (cat 80 100)), mainWith []]
+
+private def exchangeCall (raw : Bool) (a : Nat) : CallW :=
+  let args := [("first", rd "first" (cat (a+10) (a+15))), ("second", rd "second" (cat (a+16) (a+22)))]
+  if raw then callW (here "apply") (cat a (a+23)) args [.fnArg (here "swap") 1 :: arrayW]
+  else callW (here "swap") (cat a (a+23)) args
 
 private def firstExchangeFault (earlier raw : Bool) : Bool :=
   let expected := if earlier then refused (cat 103 108) .element
                   else refused (cat 120 143) .exchangeOperand (if raw then "targ" else "call")
-  let p := exchanges earlier raw
+  let s := stmt (.call (exchangeCall raw 120)) (cat 120 144)
+  let invalid := callStmt "slots_new" [arrayW, cTerm (.num 4)] (if earlier then 103 else 150)
+  let p := withExchanges ((if earlier then [invalid, s] else [s, invalid]) ++ [returnUnit (cat 160 172)])
   moduleErrors p == [(.semantic, expected)] && checkF p == [expected]
 
 #guard firstExchangeFault true false
 #guard firstExchangeFault false false
 #guard firstExchangeFault true true
 #guard firstExchangeFault false true
+
+-- A later raw function argument can share the first call's statement.
+#guard
+  let ret := stmt (.ret [.call (exchangeCall false 120), .call (exchangeCall true 150)]) (cat 110 174)
+  let p := withExchanges [ret] [unitResult, { name := "other", ty := tyP "unit" }]
+  let expected := refused (cat 120 143) .exchangeOperand "call"
+  moduleErrors p == [(.semantic, expected)] && checkF p == [expected]
 
 /-! MOD-8 still requires a definition. Inspect the reached instance
 independently, including the caller and call site on the reported error. -/
