@@ -36,7 +36,7 @@ theorem Clean.bind {t : Store} {act : ActId} (h : Clean t) (fresh : act ∉ t.ac
   clear h fresh
   induction args generalizing u with
   | nil => exact base
-  | cons p rest ih => exact ih (base.set _ _)
+  | cons p rest ih => exact ih _ (base.set (.binding act p.1) (some p.2))
 
 theorem Clean.drop {t : Store} (h : Clean t) (act : ActId) : Clean (t.dropActivation act) :=
   ⟨HandleCount.drop_unique h.1 act, List.Pairwise.sublist List.filter_sublist h.2⟩
@@ -133,7 +133,7 @@ theorem replace_total {xs : List (Strand P)} (nd : (xs.map Strand.id).Nodup)
     · have eq : z = x := by simpa [e] using hx
       subst x
       rw [unchanged (st := st) (xs := zs) (by rw [← e]; exact nd.1)]
-      simp [e, Nat.add_comm, Nat.add_left_comm, Nat.add_assoc]
+      simp [e, Nat.add_comm, Nat.add_left_comm]
     · have he : (z.id == st.id) = false := by simp [e]
       simp only [he, Bool.false_eq_true, ↓reduceIte] at hx ⊢
       have := ih nd.2 hx
@@ -179,7 +179,7 @@ theorem Facts.less (h : Facts m q) {q' : ObjId → Nat} (le : ∀ i, q' i ≤ q 
 
 theorem Facts.store (h : Facts m q) {t : Store} (ht : Clean t) :
     Facts { m with store := t } q :=
-  ⟨ht, h.ids, h.2.2.2⟩
+  ⟨ht, h.2⟩
 
 theorem Facts.install (h : Facts m q) (st : Strand P)
     (le : ∀ i, total (m.setStrand st).strands i ≤ q i) : Safe (m.setStrand st) := by
@@ -225,15 +225,14 @@ theorem Facts.emit (h : Facts m q) (y : StrandId) (ks : List EvKind)
   split
   · apply h.trace
     intro i
-    simp only [ended, Array.toList_append, Array.toList_toArray, List.filter_append]
+    simp only [ended, Array.toList_append, List.toList_toArray, List.filter_append]
     congr 1
-    suffices ∀ xs ys : List Event, ys = [] → xs ++ ys = xs from this _ _ (by
-      apply List.filter_eq_nil_iff.mpr
-      intro e he
-      obtain ⟨k, hk, rfl⟩ := List.mem_map.mp he
-      have := quiet k hk
-      cases k <;> simp [EvKind.endsLife] at this ⊢)
-    simp
+    refine (congrArg (List.append _) ?_).trans (List.append_nil _)
+    apply List.filter_eq_nil_iff.mpr
+    intro e he
+    obtain ⟨k, hk, rfl⟩ := List.mem_map.mp he
+    have := quiet k hk
+    cases k <;> simp [EvKind.endsLife] at this ⊢
   · exact h
 
 theorem Safe.emit (h : Safe m) (y : StrandId) (ks : List EvKind)
@@ -297,6 +296,12 @@ theorem Facts.replace (h : Facts m q) {v : Obj} (hv : m.obj? o = some v)
       simp [e]
       exact h.balance i
 
+theorem Safe.claim (h : Safe m) {v : Obj} (hv : m.obj? o = some v) :
+    Safe (m.setObj o { v with claims := v.claims + 1 }) := by
+  have b := h.balance o
+  rw [hv] at b
+  exact h.replace hv _ (q' := total m.strands) (fun _ _ => rfl) b
+
 theorem Safe.claims (h : Safe m) (xs : List Access) : Safe (m.noteClaims xs) := by
   induction xs generalizing m with
   | nil => exact h
@@ -305,10 +310,8 @@ theorem Safe.claims (h : Safe m) (xs : List Access) : Safe (m.noteClaims xs) := 
     rw [List.foldl_cons]
     apply ih
     split <;> (try split) <;> try exact h
-    rename_i i v hv
-    have b := h.balance i
-    rw [hv] at b
-    exact h.replace hv { v with claims := v.claims + 1 } (q' := total m.strands) (fun _ _ => rfl) b
+    rename_i v hv
+    exact h.claim hv
 
 theorem Safe.increment (h : Safe m) {v : Obj} (hv : m.obj? o = some v)
     (pos : (v.handles != 0) = true) :
@@ -347,8 +350,9 @@ theorem Safe.insert (h : Safe m) {i : ObjId} (lt : i.2 < (m.counts i.1).creation
   refine ⟨h.1, h.ids, h.2.2.1, ?_, ?_, ?_⟩
   · simp only [List.map_append, List.map_cons, List.map_nil, List.nodup_append]
     refine ⟨h.2.2.2.1, by simp, ?_⟩
-    intro j hj mem
-    have zj : j = i := List.mem_singleton.mp mem
+    intro j hj l mem
+    rw [List.mem_singleton.mp mem]
+    intro zj
     subst j
     obtain ⟨⟨z, v⟩, hz, e⟩ := List.mem_map.mp hj
     change z = i at e
@@ -384,9 +388,7 @@ theorem Safe.insert (h : Safe m) {i : ObjId} (lt : i.2 < (m.counts i.1).creation
 
 theorem emit_counts (m : Machine P) (y z : StrandId) (ks : List EvKind) (c : Counts) :
     (m.emit y ks).setCounts z c = (m.setCounts z c).emit y ks := by
-  unfold Machine.emit
-  change (if m.record then _ else _).setCounts z c = if m.record then _ else _
-  split <;> rfl
+  cases he : m.record <;> simp [Machine.emit, Machine.setCounts, he] <;> rfl
 
 theorem Safe.create (h : Safe m) {hs : List ObjId} {z : StrandId} {k : ObjKind}
     {w : Owned → List ObjId} {v : Owned} {p : Place}
@@ -455,7 +457,7 @@ theorem Facts.endOne (h : Facts m q) {r : Option Place} (ok : endHandle m y o r 
         · intro i ne
           simp [add, due, Ne.symm ne]
         · have z : v.handles - 1 = 0 := by simpa using zero
-          simpa [Balance, dead, positive, live, w, pos, z, add, due] using old
+          simpa [Balance, dead, positive, live, w, pos, z, add, due, Nat.add_comm] using old
       · rename_i nz
         cases ok
         rw [add_nil]
@@ -512,12 +514,13 @@ theorem Facts.release (h : Facts m q) {p : Place} {w : Owned → List ObjId}
   · rename_i v t _ put
     have g := (h.store (h.1.put put)).emit y [.access { kind := .consume, place := p }]
       (by simp [EvKind.endsLife])
-    cases v with
-    | ref | range => cases ok; rw [add_nil]; exact g
-    | owned v =>
+    split at ok
+    · cases ok; rw [add_nil]; exact g
+    · cases ok; rw [add_nil]; exact g
+    · rename_i val _
       split at ok
       · exact g.endMany ok
-      · exact (g.emit y [.free v.allocations] (by simp [EvKind.endsLife])).endMany ok
+      · exact (g.emit y [.free val.allocations] (by simp [EvKind.endsLife])).endMany ok
   · cases ok
 
 def remove (o : ObjId) (q : ObjId → Nat) (i : ObjId) := if i = o then q i - 1 else q i
@@ -555,10 +558,10 @@ theorem Facts.finish (h : Facts m q) (pos : 0 < q o) {v : Obj}
         change ended m.trace.toList o = 0
         omega
       have look : u.obj? o = some { v with live := false } := by
-        unfold u Machine.obj? Machine.setObj
-        rw [ReleaseTrace.lookup_set]
-        simp [Machine.obj?] at hv
-        simp [hv]
+        have eq : u.obj? o = (m.obj? o).map (fun x => if o = o then { v with live := false } else x) :=
+          ReleaseTrace.lookup_set _ _ _ _
+        rw [eq, hv]
+        simp
       change ended (u.trace ++ _).toList o ≤ dead (u.obj? o)
       rw [look]
       unfold ended at zero ⊢
@@ -571,13 +574,12 @@ theorem Facts.life (h : Facts m q) (pos : 0 < q o) {r : Option Place}
     (ok : endOfLife m y o r = .ok (n, ps)) : Facts n (remove o q) ∧ NoLifeOwed ps := by
   obtain ⟨v, hv, _, alive⟩ := h.owed pos
   have g := h.finish pos hv y r.isSome
-  simp only [endOfLife, hv, alive, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at ok
-  cases r with
-  | none =>
+  cases r <;> simp only [endOfLife, hv, alive, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at ok
+  case none =>
     split at ok
     · cases ok; exact ⟨g, by simp [NoLifeOwed]⟩
     · cases ok
-  | some dest =>
+  case some dest =>
     split at ok
     · cases ok
     · split at ok
@@ -617,7 +619,7 @@ theorem Safe.pending (h : Safe m) {p : Pending} {es : List Effect}
       cases ok
       refine h.enqueue hx hid (release_strands hr) (h.release hr) ?_
       intro i
-      simp [due_append, hp, due]
+      simp [hp, due]
   | endOfLife i recv =>
     cases hr : endOfLife m st.id i recv with
     | error _ => simp [pendingStep, hr] at ok
@@ -641,9 +643,10 @@ theorem Safe.pending (h : Safe m) {p : Pending} {es : List Effect}
       rw [extra, hp] at sum
       by_cases e : j = i
       · subst j
-        simp [due] at sum
+        have head : due (Pending.endOfLife i recv :: st.pending) i = due st.pending i + 1 := by
+          simp [due]
+        rw [head] at sum
         simp only [remove, ↓reduceIte]
-        unfold due at *
         omega
       · have tail : due (Pending.endOfLife i recv :: st.pending) j = due st.pending j := by
           simp [due, Ne.symm e]
@@ -679,9 +682,10 @@ theorem Safe.append (h : Safe m) (z : Strand P) (fresh : ∀ t ∈ m.strands, t.
   refine ⟨h.1, ?_, h.2.2⟩
   simp only [List.map_append, List.map_cons, List.map_nil, List.nodup_append]
   refine ⟨h.ids, by simp, ?_⟩
-  intro i hi hz
+  intro i hi j hz
   obtain ⟨t, ht, rfl⟩ := List.mem_map.mp hi
-  exact fresh t ht (List.mem_singleton.mp hz)
+  rw [List.mem_singleton.mp hz]
+  exact fresh t ht
 
 theorem Safe.bind (h : Safe m) {act : ActId} (fresh : act ∉ m.store.acts)
     (args : List (String × Held)) : Safe { m with store := bindArgs m.store act args } :=
@@ -715,7 +719,7 @@ theorem Safe.member (h : Safe m) (inv : Inv m) (y z : StrandId) (site : Nat) (ce
 theorem Safe.launch {z : StrandId} (ho : a.originOf s = z) (hx : ∃ x, a.strand? s = some x)
     (y : StrandId) (site : Nat) (cells : List Cell) (r : StrandReach) :
     ∀ (entries : List (P × List (String × Held))) (m : Machine P) (i : Nat),
-      Rel s a m → Safe m → Safe (startMembers m y z site cells r i entries).1
+      FrameStep.Rel s a m → Safe m → Safe (startMembers m y z site cells r i entries).1
   | [], _, _, _, h => h
   | (entry, args) :: rest, m, i, rel, h => by
     rw [startMembers_cons]
@@ -724,7 +728,7 @@ theorem Safe.launch {z : StrandId} (ho : a.originOf s = z) (hx : ∃ x, a.strand
 
 theorem Safe.inOrder {z : StrandId} (ho : a.originOf s = z) (hx : ∃ x, a.strand? s = some x)
     (site : Nat) : ∀ (entries : List (P × List (String × Held))) (m : Machine P) (i : Nat),
-      Rel s a m → Safe m → Safe (inOrderMembers m z site i entries).1
+      FrameStep.Rel s a m → Safe m → Safe (inOrderMembers m z site i entries).1
   | [], _, _, _, h => h
   | (entry, args) :: rest, m, i, rel, h => by
     rw [inOrderMembers_cons]
@@ -781,7 +785,7 @@ theorem Safe.results (h : Safe m) {r : StrandReach} {ids : List StrandId}
 
 /-! ## The shared walk over all sources -/
 
-def Kept (s : StrandId) (a m : Machine P) : Prop := Rel s a m ∧ Safe m
+def Kept (s : StrandId) (a m : Machine P) : Prop := FrameStep.Rel s a m ∧ Safe m
 
 theorem walk [Code C P] (c : C) (env : Env) (s : StrandId) :
     StepWalk c env s (Kept (P := P) s) := by
@@ -858,7 +862,8 @@ theorem host (s : StrandId) : HostWalk s (Kept (P := P) s) where
     intro a m x md here h hs eq
     refine ⟨(frameHost s).produced here.1 h.1 hs eq, ?_⟩
     have curr : m.strand? s = some x := by unfold Machine.strand?; rw [eq]; exact hs
-    refine h.2.enqueue (ps := []) curr (StepWalk.found_id hs) rfl ?_ ?_
+    have hid := StepWalk.found_id hs
+    refine h.2.enqueue (ps := []) curr hid rfl ?_ ?_
     · rw [add_nil]; exact h.2
     · intro i; simp [due]
   hostEnded := by
@@ -907,7 +912,7 @@ theorem endOfLifeOnce : EndOfLifeOnce := by
   apply Nat.le_trans ((reached path).balance o).1
   cases m.obj? o with
   | none => exact Nat.zero_le _
-  | some v => unfold dead; split <;> decide
+  | some v => simp only [dead]; split <;> decide
 
 theorem reachableWellFormed : ReachableWellFormed := by
   intro C P _ c env m path
@@ -920,8 +925,8 @@ theorem reachableWellFormed : ReachableWellFormed := by
   apply Nat.lt_of_lt_of_le _ (due_le mem o)
   unfold due
   apply Nat.pos_of_ne_zero
-  rw [List.length_eq_zero_iff, List.filter_eq_nil_iff]
-  intro none
+  intro zero
+  have none := List.filter_eq_nil_iff.mp (List.length_eq_zero_iff.mp zero)
   exact none _ owed (by simp)
 
 end Kernel
