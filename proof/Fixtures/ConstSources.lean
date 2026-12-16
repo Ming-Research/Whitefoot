@@ -645,6 +645,27 @@ private def missingType : Program :=
 #guard onlyLookup missingType "condition 1" "Missing" (cat 60 67)
 #guard noCallResult missingType { l3Fixture with opResult := fun _ _ _ => some .u8 }
 
+-- FN-3 supplies both written types of cvt from one binding. The
+-- supplier returns a result only for the complete OP-7 row in order.
+private def conversionRow (grouped : Bool) : Bool :=
+  let args := [tyP "u8", tyP "u64"]
+  let group := ifaceView "Types" [] (cat 3 8) [{ name := "S" }, { name := "D" }]
+  let b := bindingView "B" "Types" args [] (cat 10 18)
+  let p := program { (convert false) with targs := if grouped then [tyN "B"] else args } [] [group, b]
+  let l3 := { l3Fixture with opResult := fun op ts operands =>
+    if op == "cvt" && ts == [.u8, .u64] && operands == [.u8] then some .u64 else none }
+  source p && VerdictInputs.clean fixtureParams l3 p &&
+    (Kernel.moduleDecls p Kernel.bundleModule).any fun (f, d) =>
+      let sc := Kernel.NameScope.of fixtureParams l3 p Kernel.bundleModule f d
+      let cx := Kernel.TCtx.of sc (Kernel.Inventory.ofProgram sc.pr sc.l3 p)
+      d.name == "f" && d.writtenCalls.any fun (i, c) =>
+        match (Id.run ((Kernel.callTy cx (some i) c).run {})).1.1 with
+        | some [.owned t] => t == Kernel.Ty.u64
+        | _ => false
+
+#guard conversionRow false
+#guard conversionRow true
+
 -- A bad application has no result, but it still has operands. Their
 -- place lookups precede the semantic rejection of the application.
 private def missingValue : Program :=
@@ -1063,13 +1084,6 @@ private def missingOperand (suffix : Bool) : Program :=
   source p && reportsAt p (Kernel.condRej "FN-5" 1 (cat 50 59) ["G", "absent"]) && noFurtherArguments p
 #guard onlyLookup (missingOperand false) "condition 2" "lost" (cat 63 67)
 #guard onlyLookup (missingOperand true) "condition 2" "lost" (cat 69 73)
-
-#eval
-  let details := fun (r : Rejection) => (r.rule, r.site.start, r.site.stop, r.payload.take 3)
-  [enumUse true, nestedSuffix, nestedLookup false true, nestedLookup true true,
-   missingOperand false, missingOperand true].map fun p =>
-    (source p, (selected p).map details, (VerdictInputs.reports fixtureParams l3Fixture p).map fun rs =>
-      rs.map fun x => (x.1.index, details x.2))
 
 -- S has a written parameter list, even though its only introduction
 -- supplies zero parameters. Its declared constant type always writes B.
