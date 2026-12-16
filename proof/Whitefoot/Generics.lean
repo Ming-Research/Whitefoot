@@ -360,6 +360,23 @@ def const1Faults (sc : NameScope) (c : ConstW) (p : Option Ty) (pt : Point) (sit
 def ConstSlot.faults (a : ConstSlot) : List Staged :=
   constSemantics a.source a.value a.receiver a.point a.sites
 
+theorem ConstSlot.faultStage (a : ConstSlot) (x : Staged) (h : x ∈ a.faults) :
+    x.1 = .semantic := by
+  simp only [ConstSlot.faults, constSemantics] at h
+  split at h
+  · rw [List.mem_singleton.mp h]
+  split at h
+  · obtain ⟨t, _, ht⟩ := List.mem_filterMap.mp (List.mem_of_mem_take h)
+    split at ht <;> try contradiction
+    split at ht <;> try contradiction
+    rw [← Option.some.inj ht]
+  split at h
+  · contradiction
+  split at h
+  · obtain ⟨_, _, rfl⟩ := List.mem_map.mp h
+    rfl
+  · contradiction
+
 /-! ## FN-3: groups -/
 
 /-- A bound's use: FN-3 states its lookup, which admits the built-in-bound
