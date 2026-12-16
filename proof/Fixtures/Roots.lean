@@ -102,15 +102,30 @@ private def resultPayload : Program :=
   let m := stmt (.matchS (.call c)
     [{ head := .variant "Ok" [] true, inner := 0, site := cat 151 154 },
      { head := .variant "Err" [] true, inner := 1, site := cat 155 159 }]) (cat 101 160)
-  constructed [.decl { fnView "f" { params := [{ name := "b", ty := boxedW }],
-            results := [unitResult], row := [.lit "pure"] }
-            [m, returnUnit (cat 161 173)] (cat 80 100) with
+  let sig : Sig := { params := [{ name := "b", ty := boxedW }], results := [unitResult], row := [.lit "pure"] }
+  let f := fnView "f" sig [m, returnUnit (cat 161 173)] (cat 80 100)
+  constructed [.decl { f with
     argumentSites := [((2, 1), { argument := cat 105 119 }), ((2, 4), { argument := cat 121 130 })] },
     mainWith []]
 
 private def errField := refused (cat 121 130) .payloadField
 #guard moduleErrors resultPayload == [(.semantic, errField)]
 #guard checkF resultPayload == [errField]
+
+-- The same ambiguity through a function returning Slots<B, 4>.
+private def secondElement : Program :=
+  let sig : Sig := { generics := [{ name := "A" }, { name := "B" }],
+                     results := [{ name := "s", ty := tyN "Slots" [tyN "B", cTerm (.num 4)] }] }
+  let c := callW (here "get") (cat 102 150) [] [boxedW, arrayW]
+  let f := fnView "f" { results := [unitResult] }
+    [stmt (.call c) (cat 102 151), returnUnit (cat 161 173)] (cat 85 100)
+  let make := callW (here "slots_new") (cat 40 68) [] [tyN "B", cTerm (.num 4)]
+  constructed [.decl (fnView "get" sig [stmt (.ret [.call make]) (cat 35 69)] (cat 20 34)),
+    .decl { f with argumentSites := [((1, 1), { argument := cat 105 119 }), ((1, 4), { argument := cat 121 130 })] },
+    mainWith []]
+
+#guard moduleErrors secondElement == [(.semantic, refused (cat 121 130) .element)]
+#guard checkF secondElement == [refused (cat 121 130) .element]
 
 -- Direct and function-argument exchanges share the declaration's
 -- first placement refusal with all other applications.
@@ -137,6 +152,12 @@ private def firstExchangeFault (earlier raw : Bool) : Bool :=
 #guard firstExchangeFault false false
 #guard firstExchangeFault true true
 #guard firstExchangeFault false true
+
+#eval moduleErrors resultPayload
+#eval moduleErrors secondElement
+#eval moduleErrors (exchanges true true)
+#eval moduleErrors (exchanges true false)
+#eval moduleErrors (rebox false)
 
 /-! MOD-8 still requires a definition. Inspect the reached instance
 independently, including the caller and call site on the reported error. -/
