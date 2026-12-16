@@ -2096,7 +2096,62 @@ the existing division of judgments. DIAG-4 can order established
 rejections only. These proposed clarifications require separate draft
 work.
 
-#### Proof obligations
+#### The four parts and their shared statements
+
+The split selected for #1379 leaves the executable corrections, regression
+cases, three statements and their conditional composition in the first
+part. The other three parts prove one statement each. They can start
+from the first merge independently. #1341 applies the composition to
+their results and supplies the result to #1342's `entryConstChecks_of`.
+#1043 discharges the remaining chapter premises of the individual
+proofs. The composition itself needs just the three statements.
+
+The proposed statements share the quantifiers of #1342's
+`ConstApplicationFacts`. Fix `ModulesPass pr l3 sel p u`, a selected
+module and a declaration of that module, and use their `NameScope.of`.
+Fix one slot whose elaboration at its own argument site succeeds with
+an open expression. Keep the disjunction of collection and
+`∃ ty, WrittenConst sc slot ty`. For **each** `ConstApplication` at the
+slot's root and head, retain its point, site, domain, path and items.
+For these same data the three obligations are as follows.
+
+| Proposed statement | Additional input for this application | Result |
+| --- | --- | --- |
+| `ConstApplicationExpansions` | None | `∃ xs, Expands sc pt s items xs` |
+| `ConstApplicationPositions` | Any such `xs` and its derivation | `ConstSourceInputs sc pt (constDeclarations sc.p) items` and `∃ c, xs[slot.position]? = some (.constant c)` |
+| `ConstApplicationReceivers` | The same derivation and the constant at that position | `ConstHeadAgrees sc pt s dom q` and, if collected, `∃ ty, ReceivesConst sc dom q slot.position ty` |
+
+Choose the witness once in the composition. Apply the second and third
+statements to it and return the four conjuncts in #1342's order. Requiring
+each part to find its own list would force another proof that the lists
+coincide. The position statement needs only the kind at the index.
+The existing site and elaboration evidence stays with the slot. On the
+written branch, `WrittenConst` already supplies `SuppliesConst` and
+uniqueness of the application at the root and head identifies its items.
+On the collected branch, piece 9b's first equivalence supplies that
+relation before receiver agreement is known.
+
+For the first part, OP-7 and OP-10 can proceed independently of the
+open attribution question O4772. The latter covers the reversed pair
+and extra lists on calls through a formal or a member. Keep those
+witnesses pending the separate decision. The additional function in the
+other construction changes the count, which TYPE-5 already addresses.
+In particular, neither an assumption about the supplier nor excluding
+slots without a receiver would close the intended implication.
+
+The parallel branches affect distinct parts of this boundary. At
+`824bdcc64` #1270 preserves the root numbering with `applicationRoots`
+and `isTypeRoot` and reads prelude signatures in `preludeScope`.
+At `632540e86` #1281 retains `expandArgs` and resolves nested functions
+with `resolveFns` for the call view. At `609c388f8` #1328 checks the
+interface record and resolves a variant through its owner. At
+`3fb527e0e` #766 checks the explicit list in `Prelude.inferredArgs`
+before inferring direct arguments. At `d264465c7` #1272 still uses
+the filtered type list in `externalAt`. Reconcile that projection with
+the operation judgment when both are present. These are branch readings,
+with no integrated proof result yet.
+
+#### Obligations of the three subsequent proofs
 
 1. Relate each root and head of `DeclView.constRoots` to its own
    judgment. Use complete item boundaries and #1283's binding and
