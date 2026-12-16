@@ -2527,6 +2527,64 @@ at `192bb1c15` had the same six original failures and the three
 initializer failures. These are Lean record checks. The compiler and
 the conformance verdicts are unchanged.
 
+#### Two checks before the joint revision
+
+These traces follow the definitions at `f645ec464`. The new pairs
+still need a hosted proof run before and after the corrections.
+
+**Selecting a bound member.** In [Typing.lean](../../../proof/Whitefoot/Typing.lean),
+`typeCallee` identifies an interface before `memberCall` looks up the
+member and selects an introduction. At present `callTy` emits FN-5
+condition 3 between these steps. With one introduction and a missing
+member, `G::missing::<u8>()` then gets condition 1 as well. With two
+distinct introductions and no qualifier, `G::pick::<u8>()` gets
+condition 2 as well. For a callee and call starting at the same byte,
+[the fixture selector](../../../proof/Fixtures/Select.lean) compares
+their end offsets before any payload field. The shorter callee of
+condition 3 wins over the whole call of condition 1 or 2.
+
+Only a selected member takes the extra-argument check [FN-5]. Check
+the failed selections both with and without the suffix, at the callee,
+including their original fields. Look for the absence of condition 3
+in the staged reports as well as the selected condition in
+`unitVerdicts`. Keep independent errors inside the suffix. Selection
+of an explicit `G<U>::pick` among the same two introductions gives
+the positive control and, with the suffix, condition 3.
+
+The callee span in `CallHeads.program` needs its actual root index.
+In `markedFormal`, the enclosing result and the result in `unitSigW`
+both precede the call in [`constHeader`](../../../proof/Whitefoot/Modules/Written.lean).
+The current `(1, 0)` marks the nested result. The first call's
+`.fnArg` head in that record is at `(2, 0)`. Check the token before
+using its span, since a call through an interface has a different
+header and the root order can change.
+
+**A generic list that expands to zero parameters.** Consider
+`interface I {}`, `binding B : I {}` and `struct S<interface I> {}`.
+FN-3 admits the empty binding. The earlier [empty-group experiment](https://github.com/Ming-Research/Whitefoot/actions/runs/49660880129)
+established the expansion of such a binding in a different scope.
+Here the introduction supplies no binders or members. In
+[`Declarations.lean`](../../../proof/Whitefoot/Declarations.lean),
+`expandParams` gives `[]`, and both `expandArgs []` and expansion of
+the single item `B` give a successful empty list. Thus the current
+`constructionFault` accepts both argument shapes. This also affects
+[`initializerArgumentFaults`](../../../proof/Whitefoot/Chapter6.lean).
+
+| Declaration | Construction | Written actual items | Expanded kinds | TYPE-5 condition 6 |
+| --- | --- | ---: | --- | --- |
+| `S<interface I>` | `S()` | 0 | `[]` | Missing list |
+| `S<interface I>` | `S<B>()` | 1 | `[]` | Pass |
+| `Plain` | `Plain()` | 0 | `[]` | Pass |
+
+Use all three rows in expressions and in constant initializers.
+Keep the declared constant type `S<B>` fixed in the first two rows.
+GRAM-2 requires at least one item in a written list. The resolved
+source declaration's unexpanded `header.generics` tells whether
+the list is required. Read that fact alongside the kinds and project
+the kinds for existing proofs. It is a spelling check on the use
+[TYPE-5]. The two expanded lists still describe the same instance
+[FN-3].
+
 #### The four parts and their shared statements
 
 The split selected for #1379 leaves the executable corrections, regression
