@@ -287,10 +287,10 @@ private theorem cleanFieldRejections (cx : TCtx) (fl : FieldView) (t : Ty)
   cases t with
   | named d ts cs =>
     by_cases h : (rowOf cx.inv (.named d ts cs)).placement == .noPlace
-    · simp [type8Faults, h] at eq
-    · simpa [type8Faults, argumentForms, noPlaceForms, h] using eq
+    · simp [type8Faults, type8Fault, h] at eq
+    · simpa [type8Faults, type8Fault, argumentForms, noPlaceForms, h] using eq
   | run paged elem =>
-    cases paged <;> simp [type8Faults, rowOf, Rows.runSlice, Rows.runPaged] at eq
+    cases paged <;> simp [type8Faults, type8Fault, rowOf, Rows.runSlice, Rows.runPaged] at eq
   | _ => rfl
 
 private def FieldOK (cx : TCtx) (fl : FieldView) : Prop :=
