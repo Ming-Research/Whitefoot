@@ -212,17 +212,32 @@ end
 def Instance.erase (i : Instance) : Instance := ⟨i.fn, eraseArgs false i.args⟩
 
 mutual
-private def keptKinds : List Argument → List Argument → Bool
+/-- Compare argument order after erasure. -/
+def keptKinds : List Argument → List Argument → Bool
   | [], [] => true
   | a :: xs, b :: ys => keptKind a b && keptKinds xs ys
   | _, _ => false
 
-private def keptKind : Argument → Argument → Bool
+def keptKind : Argument → Argument → Bool
   | .function _ xs, .function _ ys => keptKinds xs ys
   | .nominal d xs, .nominal e ys =>
     d != e || xs.length != ys.length || keptKinds xs ys
   | a, b => a.kind == b.kind
 end
+
+theorem keptKind_kind {a b : Argument} (h : keptKind a b = true) : a.kind = b.kind := by
+  cases a <;> cases b <;> first | rfl | exact beq_iff_eq.mp h
+
+theorem keptKinds_map {xs ys : List Argument} (h : keptKinds xs ys = true) :
+    xs.map Argument.kind = ys.map Argument.kind := by
+  induction xs generalizing ys with
+  | nil => cases ys <;> first | rfl | cases h
+  | cons a xs ih =>
+    cases ys with
+    | nil => cases h
+    | cons b ys =>
+      rw [keptKinds, Bool.and_eq_true] at h
+      rw [List.map_cons, List.map_cons, keptKind_kind h.1, ih h.2]
 
 /-- The kinds at corresponding positions in the instance and its function
 arguments agree. At a nominal, the projected type already distinguishes

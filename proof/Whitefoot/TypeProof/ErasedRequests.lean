@@ -1,4 +1,5 @@
 import Whitefoot.TypeProof.EntryRows
+import Whitefoot.TypeProof.ArgumentColumns
 import Whitefoot.TypeProof.PartTypes
 
 /-! # Nominal checks at one representative of each erased key
@@ -99,37 +100,10 @@ private theorem sameScope (formed : Formed pr l3 p)
 
 /-! ## What the template reads -/
 
-private theorem constantsErase (xs : List Argument) : constants (eraseArgs true xs) = constants xs := by
-  induction xs with
-  | nil => rfl
-  | cons a xs ih =>
-    unfold constants at *
-    cases a <;> simp [eraseArgs, Argument.kind, Argument.erase, ih]
-
-mutual
-private theorem typeErase (a : Argument) : typePart a.erase = typePart a := by
-  cases a with
-  | nominal id xs => simp only [Argument.erase, typePart, typesErase xs, constantsErase]
-  | _ => rfl
-
-private theorem typesErase (xs : List Argument) : typeParts (eraseArgs true xs) = typeParts xs := by
-  cases xs with
-  | nil => rfl
-  | cons a xs =>
-    rw [eraseArgs]
-    split
-    · rename_i test
-      have fn : a.kind = .fn := beq_iff_eq.mp (Bool.and_eq_true_iff.mp test).2
-      have empty : typePart a = none := by cases a <;> first | rfl | contradiction
-      rw [typeParts, empty, typesErase xs]
-      rfl
-    · rw [typeParts, typeErase a, typesErase xs, typeParts]
-end
-
 private theorem projections (h : eraseArgs true xs = eraseArgs true ys) :
     typeParts xs = typeParts ys ∧ constants xs = constants ys :=
-  ⟨(typesErase xs).symm.trans ((congrArg typeParts h).trans (typesErase ys)),
-   (constantsErase xs).symm.trans ((congrArg constants h).trans (constantsErase ys))⟩
+  ⟨(typesErase true xs).symm.trans ((congrArg typeParts h).trans (typesErase true ys)),
+   (constantsErase true xs).symm.trans ((congrArg constants h).trans (constantsErase true ys))⟩
 
 theorem faults (e : EntryCase) (formed : Formed e.pr e.l3 e.p) : SameFaults e := by
   intro i j _ _ d d' hd hd' eq
@@ -175,14 +149,6 @@ private theorem fitsKinds {sc : NameScope} {id : DeclId}
     · rw [y.trans x.symm] at n
       simp at n
     · exact List.append_cancel_right (x.trans y.symm)
-
-private theorem splitParts {α : Type} {l r u v : List α}
-    (eq : l ++ r = u ++ v) (len : l.length = u.length) : l = u ∧ r = v := by
-  have first := congrArg (List.take l.length) eq
-  simp only [List.take_left] at first
-  rw [len, List.take_left] at first
-  subst u
-  exact ⟨rfl, List.append_cancel_left eq⟩
 
 private theorem eraseCons (a : Argument) (xs : List Argument) :
     eraseArgs true (a :: xs) = eraseArgs true [a] ++ eraseArgs true xs := by
