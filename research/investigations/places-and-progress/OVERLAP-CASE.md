@@ -272,6 +272,12 @@ literal-only call. On the integrated rows at `4bd96a190`,
 passed those guards and checked the returning and looping proofs. The
 build failed on the two old closure sizes and the old expectation that
 the forced operand-read control met the simulation premises.
+At `c76ae3adb`,
+[run 49683106852](https://github.com/Ming-Research/Whitefoot/actions/runs/49683106852/job/153037347398)
+passed the full `proof` check with `SourceSiteArguments`, both exact
+closure sizes and the independent check that every final of the forced
+overlap races. The positive simulation checks still pass on the permitted
+pair.
 
 ## The variant whose first member never returns
 
