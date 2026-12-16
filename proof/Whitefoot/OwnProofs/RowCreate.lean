@@ -1397,7 +1397,7 @@ theorem survives {l : Loc Ty} (hr : Joins.Resolved l) (hn : l.known.root = .bind
         cases ss <;> simp [judge, wholeOf, judgeSteps]
       have hz : levelsOf ([] : List (StepR Ty)) = 0 := rfl
       simp only [mayProperPrefix, wholeOf, depthsUnknown_self, Bool.false_eq_true, ↓reduceIte,
-        hz, decide_eq_true pos, Bool.true_and] at hs
+        hz, decide_eq_true pos, Bool.true_or, Bool.true_and] at hs
       exact Bool.noConfusion ((hj _).symm.trans hs)
 
 theorem valid_after_write {st : AState Ty} {h : Holder Ty} {l : Loc Ty}
@@ -1714,6 +1714,31 @@ theorem bounded {p : RPlace Ty} (hs : OffState p.root) (hn : p.root ≠ .binding
   | none => rfl
   | some step => cases step <;> simp only [Query.holds, len]
 
+theorem shaped {p : RPlace Ty} (hs : OffState p.root) (hn : p.root ≠ .binding name)
+    (hd : ∀ s ∈ p.steps, s ≠ .deref) :
+    shapedAlong tc val v act p = shapedAlong tc val u act p := by
+  unfold shapedAlong
+  apply own_all_congr
+  intro n _
+  try dsimp only
+  obtain ⟨eq, roots⟩ := h.select (tc := tc) (val := val) (p := p.take n) hs hn
+    (fun x hx => hd x (List.mem_of_mem_take hx))
+  cases p.steps[n]? with
+  | none => rfl
+  | some step =>
+    simp only [eq]
+    cases he : concretize tc val u act (p.take n) with
+    | none => rfl
+    | some sel =>
+      rw [he] at roots
+      change sel.stepShaped tc val v step = sel.stepShaped tc val u step
+      cases sel with
+      | elems => cases step <;> rfl
+      | one q =>
+        have hq := roots q (.inl ⟨_, ov_mem_one.mpr rfl, ov_covers_refl _⟩)
+        have hd : descriptor v q = descriptor u q := by simp only [descriptor, h.word hq]
+        cases step <;> simp only [Sel.stepShaped, Sel.lenShaped, hd, h.get hq]
+
 theorem location {l : Loc Ty} (hr : Joins.Resolved l) (hs : OffState l.known.root)
     (he : l.known.root = .binding name → l = .path (wholeOf name))
     (hl : locHolds tc val u act l ts base = true) :
@@ -1722,13 +1747,14 @@ theorem location {l : Loc Ty} (hr : Joins.Resolved l) (hs : OffState l.known.roo
   · rw [he hn] at hl ⊢
     have hw : ts = [Place.binding act name] ∧ base = none := by
       simpa [locHolds, locSelects, wholeOf, concretize, rootSel, Loc.boundedAt,
-        Loc.known, boundedIn] using hl
+        Loc.known, boundedIn, shapedAlong] using hl
     exact ⟨hl, .inr hw⟩
   obtain ⟨eq, roots⟩ := h.select (tc := tc) (val := val) (p := l.known) hs hn hr
   have encl := encloses_of_selects (Bool.and_eq_true_iff.mp hl).1
   refine ⟨?_, .inl ⟨fun q hq => roots q (.inl (encl.1 q hq)), fun q hq => roots q (encl.2 q hq)⟩⟩
-  have boundedEq : l.boundedAt tc val v act = l.boundedAt tc val u act :=
-    h.bounded (p := l.known) hs hn hr
+  have boundedEq : l.boundedAt tc val v act = l.boundedAt tc val u act := by
+    unfold Loc.boundedAt
+    rw [h.bounded (p := l.known) hs hn hr, h.shaped (p := l.known) hs hn hr]
   unfold locHolds at hl ⊢
   rw [boundedEq]
   cases l with
