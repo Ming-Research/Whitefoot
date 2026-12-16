@@ -33,6 +33,7 @@ import Whitefoot.Prelude.Text
 import Whitefoot.Prelude.Read
 import Whitefoot.Prelude.Records
 import Whitefoot.Prelude.Boundary
+import Whitefoot.Prelude.Supplied
 import Whitefoot.SyntaxProof.Lowered
 import Whitefoot.SyntaxProof.Embedded
 import Whitefoot.SyntaxProof.FloatInterval

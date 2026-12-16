@@ -41,8 +41,7 @@ structure Subscript where
 /-- The cells of a type's row that chapter 7 reads, over a description of
 types `Ty`. `fields` are a struct's field types in declaration order and
 `variants` an enum's payload field types for each variant; `elem` is a
-storage shape's element type or the entry type reached through a map
-or its entries view. `window` says whether the row gives both `len`
+storage shape's element type or a map's owned entry type; `window` says whether the row gives both `len`
 and `cap` [WIN-1]; `handle` says whether a value of the type names an object,
 whose state is a root of its own [OWN-15]; `primitive` says whether a place of
 the type has no place under it [TYPE-1]; `releaseAction` says whether the
@@ -140,10 +139,10 @@ variable {Ty : Type}
 struct's fields, every variant's payload fields, a storage shape's element
 type or a map's entry type. A handle's type selects none: the step to the object's state reaches a
 root of its own [EXEC-2], so no handle owns the value its object holds. A
-captured Entries view owns none of the map slots its offsets reach.
-The owned parts of a type are it and, at any depth, these. -/
+reference variable holds no storage, so no type here is a reference's. The
+owned parts of a type are it and, at any depth, these. -/
 def ownedPartTypes (tc : TypeCells Ty) (t : Ty) : List Ty :=
-  if tc.handle t || (tc.entryView t).isSome then []
+  if tc.handle t then []
   else tc.fields t ++ (tc.variants t).flatten ++ (tc.elem t).toList
 
 -- spec OWN-15 f4e549bd2ffe55c5
