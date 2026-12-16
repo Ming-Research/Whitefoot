@@ -299,7 +299,7 @@ private theorem binding_batch {c : Ctx Ty} {a : AState Ty} {k : Nat} {e : Ev Ty}
       exact ⟨resolveAccesses c a (base.extend [.range t lo hi]), by simp [evAccesses, h, Ev.boundRefs, bindingWrite]⟩
   | selectRef p _ bs =>
     exact ⟨resolveAccesses c a p, by simp [evAccesses, Ev.boundRefs, List.map_map, Function.comp_def, bindingWrite]⟩
-  | _ => exact ⟨_, by simp [Ev.boundRefs]⟩
+  | _ => exact ⟨evAccesses c a k _, by simp [Ev.boundRefs]⟩
 
 variable {C P : Type} [Code C P]
 
@@ -331,9 +331,7 @@ private theorem RowContext.binding_position (d : RowContext C P Ty) {pre post : 
     simp [RowContext.captures, capturesThrough, List.foldl_append]
   obtain ⟨lead, batch⟩ := d.binding_batch he
   rw [append]
-  change (d.captures pre).accesses + e.boundRefs.length ≤
-      (d.captures pre).accesses + (evAccesses d.context (d.captures pre).input (d.captures pre).index e).length ∧ _
-  rw [batch, List.length_append, List.length_map]
+  simp only [captureEvent, batch, List.length_append, List.length_map]
   have cut : (d.captures pre).accesses + (lead.length + e.boundRefs.length) - e.boundRefs.length + i =
       (d.captures pre).accesses + lead.length + i := by omega
   have prefixLength : (nodeAccesses d.context d.input pre ++ lead).length =
@@ -351,5 +349,95 @@ private theorem RowContext.binding_position (d : RowContext C P Ty) {pre post : 
   simp [hi]
 
 end StaticPositions
+
+section Occurrences
+
+/-- Number the reference records by the write that produced them. The
+counter counts accesses and the record follows its write. -/
+private def bindingOccurrences (other : Root → List Place → Option Place → Bool) :
+    Nat → List RowEvent → List (Nat × RowEvent)
+  | _, [] => []
+  | n, .access _ _ :: rest => bindingOccurrences other (n + 1) rest
+  | n, .refBind r ts base :: rest =>
+    if other r ts base then bindingOccurrences other n rest
+    else (n - 1, .refBind r ts base) :: bindingOccurrences other n rest
+
+private theorem occurrences_records (other : Root → List Place → Option Place → Bool)
+    (n : Nat) (rows : List RowEvent) :
+    (bindingOccurrences other n rows).map Prod.snd = rows.filter (sourceRecord other) := by
+  induction rows generalizing n with
+  | nil => rfl
+  | cons ev rows ih =>
+    cases ev with
+    | access => simp [bindingOccurrences, sourceRecord, ih]
+    | refBind r ts base =>
+      cases ho : other r ts base <;> simp [bindingOccurrences, sourceRecord, ho, ih]
+
+private theorem occurrences_append (other : Root → List Place → Option Place → Bool)
+    (n : Nat) (prior rest : List RowEvent) :
+    bindingOccurrences other n (prior ++ rest) =
+      bindingOccurrences other n prior ++ bindingOccurrences other (n + (RowEvent.accesses prior).length) rest := by
+  induction prior generalizing n with
+  | nil => simp [RowEvent.accesses, bindingOccurrences]
+  | cons ev prior ih =>
+    cases ev with
+    | access =>
+      simp only [List.cons_append, bindingOccurrences, RowEvent.accesses, List.filterMap_cons,
+        List.length_cons]
+      rw [ih]
+      congr 2
+      omega
+    | refBind r ts base =>
+      cases ho : other r ts base <;>
+        simp [bindingOccurrences, ho, ih, RowEvent.accesses]
+
+variable {P : Type}
+
+/-- At most one binding record is produced by any one access. -/
+private theorem RowAdvance.binding_occurrences {r : StrandReach} {row next : Row P} {s t : Store}
+    {a : Access} {added : List RowEvent}
+    (step : RowAdvance r row s a added next t)
+    (other : Root → List Place → Option Place → Bool) (n : Nat) :
+    bindingOccurrences other n added = [] ∨
+      ∃ root ts base, RowEvent.refBind root ts base ∈ added ∧
+        bindingOccurrences other n added = [(n, .refBind root ts base)] := by
+  cases step with
+  | @write p v next s a t ha hd hp =>
+    generalize he : a.place = q
+    obtain ⟨root, path⟩ := q
+    cases path with
+    | cons k path => exact .inl (by simp [RowEvent.ofWrite, bindingOccurrences])
+    | nil =>
+      cases ht : v.targets with
+      | none => exact .inl (by simp [RowEvent.ofWrite, bindingOccurrences, ht])
+      | some ts =>
+        cases ho : other root ts v.base
+        · exact .inr ⟨root, ts, v.base, by simp [RowEvent.ofWrite, ht],
+            by simp [RowEvent.ofWrite, bindingOccurrences, ht, ho]⟩
+        · exact .inl (by simp [RowEvent.ofWrite, bindingOccurrences, ht, ho])
+  | read | consume | claim => exact .inl rfl
+
+variable {C Ty : Type} [Code C P] [DecidableEq Ty]
+
+private theorem RowContext.source_occurrence (d : RowContext C P Ty) {i : Nat} {ev : RowEvent}
+    (h : (i, ev) ∈ bindingOccurrences d.otherBinding 0 d.events) :
+    ∃ x : RowAccess d, (RowEvent.accesses x.prior).length = i ∧ ev ∈ x.added := by
+  refine execRow_induction d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store
+    d.store d.events d.ctl d.result
+    (fun _ es => (i, ev) ∈ bindingOccurrences d.otherBinding 0 es →
+      ∃ x : RowAccess d, (RowEvent.accesses x.prior).length = i ∧ ev ∈ x.added) ?_ ?_ h
+  · simp [bindingOccurrences]
+  · intro row s prior a added next t path step rest ih hm
+    rw [occurrences_append, Nat.zero_add] at hm
+    rcases List.mem_append.mp hm with old | here
+    · exact ih old
+    · rcases step.binding_occurrences d.otherBinding (RowEvent.accesses prior).length with none | ⟨rt, ts, base, bind, eq⟩
+      · rw [none] at here
+        simp at here
+      · rw [eq, List.mem_singleton] at here
+        cases here
+        exact ⟨⟨row, s, prior, a, added, next, t, path, step, rest⟩, rfl, bind⟩
+
+end Occurrences
 
 end Kernel
