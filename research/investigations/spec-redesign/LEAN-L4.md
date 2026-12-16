@@ -2626,6 +2626,11 @@ a new conjunct of `frameAgrees`.
 has none. A general ban on equal range bases would also lose disjoint
 slices of one array [OWN-7].
 
+The concurrent walk proof from #1224 uses an arbitrary answer function.
+`answersGroundedAt` supplies its covering comparisons at the machines
+that pass the walk's test. In `firstAtomic_realizes` the answer function
+is constantly false, so the theorem still has no extra hypothesis.
+
 In `emptyAtTake` the required pair is `q` and `p`. The first run has
 no entry for `q` and the two whole windows coincide. Dropping the
 unsupported answer gives the second run. The third has both entries,
@@ -2679,6 +2684,15 @@ would flag even two identical paths containing a referent step.
 `mayProperPrefix` preserves that case and uses machine depths for
 resolved paths, which have no such step. Roots of unknown relative
 depth still need separation.
+
+On `e107f1223` the [proof job](https://github.com/Ming-Research/Whitefoot/actions/runs/49704417986/job/153109398359)
+failed the old equality between `headAsField` and `headSwap`.
+The former names the head by a field step of depth one, which can be
+above an index of depth two. The latter names the measure that [WIN-2]
+separates from the slot. `headSelection` now checks the two static
+verdicts independently. Both runs must keep the captured target and
+its trace validity while the location starts selecting another slot.
+The original rejections by `callsTyped` and `measuresKept` still apply.
 
 **Two consumers on other branches.** At `07257298e` (#1136),
 `ReadsSame.step` in `OwnProofs/RowKept.lean` eliminates a segment by
