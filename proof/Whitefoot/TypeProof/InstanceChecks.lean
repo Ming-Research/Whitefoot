@@ -268,10 +268,12 @@ def EntryRequestsEnumerated : Prop :=
   ∃ build : FullReader → RequestOps, ∀ read, ReadsArguments read → ∀ e, Enumerates (build read) e
 
 /-- Part 6 follows the recorded parent links using the enumerated calls.
-The reader receives no encoder. Its correctness proof supplies one view. -/
+The reader uses one encoder across programs. Its correctness proof
+obtains that encoder's view from the original program's inputs. -/
 def EntryRowsRecovered : Prop :=
   ∃ liftRows : RequestOps → RowReader, ∀ ops, (∀ e, Enumerates ops e) →
-    ∀ e vs, CompleteRows e vs → Recovers (liftRows ops) e vs
+    ∀ e : EntryCase, ExternalResults e.pr e.l3 e.p →
+      ∀ vs, CompleteRows e vs → Recovers (liftRows ops) e vs
 
 /-- Part 7 uses closure keys in the recovery view and requires only a
 reachable source for each retained demand. The template faults are
@@ -283,12 +285,13 @@ def ErasedRequestsCovered : Prop :=
         (∀ k d, (k, d) ∈ ds → ∃ i, e.reaches i ∧ e.requests i d) →
         ∀ a, Needed e.pr e.l3 e.p e.r a → a.erase ∈ erasedKeys ds
 
-/-- Part 8 fixes one schedule for the supplied operations. It establishes
-provenance in every view for the actual inspections, even on failed entries. -/
+/-- Part 8 fixes one schedule for the supplied operations. Recovery at
+this entry suffices to establish provenance in every view for the actual
+inspections, even on failed entries. -/
 def EntryVisitsScheduled : Prop :=
   ∃ schedule : RequestOps → RowReader → NominalVisits, ∀ ops rows,
-    (∀ e, Enumerates ops e) → (∀ e vs, CompleteRows e vs → Recovers rows e vs) →
-    ∀ e : EntryCase, ∀ fuel, Modules.closureEnds e.pr fuel e.typed e.r = true →
+    (∀ e, Enumerates ops e) → ∀ e : EntryCase, (∀ vs, CompleteRows e vs → Recovers rows e vs) →
+    ∀ fuel, Modules.closureEnds e.pr fuel e.typed e.r = true →
       CompleteRows e (Modules.closure e.pr fuel e.typed e.r) → ScheduleAt (schedule ops rows) rows e fuel
 
 /-- Part 9 reads the reports of the very run whose coverage was proved. -/
@@ -374,12 +377,11 @@ theorem entryChecksExact_of_parts (views : ViewSources)
   let ops := build read
   let rows := liftRows ops
   have sources := enumerates read reads
-  have lifted := recovers ops sources
-  have visits := schedules ops rows sources lifted
   refine ⟨schedule ops rows, ?_⟩
   intro pr l3 sel p u passed inputs r entry
   obtain ⟨enc, faithful, view⟩ := views
   let e : EntryCase := ⟨pr, l3, p, r, ⟨sel, u, passed⟩, entry, enc, faithful, view pr l3 sel p u passed inputs⟩
-  exact visitsAt_of_parts consts functions erased reports _ rows e inputs (lifted e) (visits e)
+  have lifted := recovers ops sources e inputs
+  exact visitsAt_of_parts consts functions erased reports _ rows e inputs lifted (schedules ops rows sources e lifted)
 
 end Kernel
