@@ -195,8 +195,10 @@ ViewSources L3 open
 # #1272, piece 11's part 7: SuccessfulRoots
 SuccessfulRootsHold L3 open
 
+# #1263 TypeProof/ClosureWalk.lean, piece 14's part 2
+ClosureWalkExact L3 proved closureWalkExact
+
 # #1062 TypeProof/Closure.lean
-ClosureWalkExact L3 open
 RootWalksDecide L3 open
 EntryChecksExact L3 open
 AllEntryChecksIndependent L3 open
