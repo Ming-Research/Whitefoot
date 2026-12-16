@@ -823,11 +823,11 @@ walks for every entry in that list.
 
 `AcceptedClosureEnds` and `ActualEntryChecks` separate a common sufficient
 fuel for all selected entries from `EntryCoverage` at each completed fuel.
-The existence proof uses TYPE-12 rows and the
-[selection of the call targets](#instance-finiteness-1061).
-`ModulesPass` supplies the bound unit. With `CallTargetsSelected`,
-`InstancesFinite` supplies finite sets of reachable functions and needed
-nominals. Only the bounds on their walks require those sets.
+The existence proof uses TYPE-12 rows. `ModulesPass` supplies the bound
+unit, and `InstancesFinite` supplies finite sets of reachable functions
+and needed nominals. Only the bounds on their walks require those sets.
+[Selection of the call targets](#instance-finiteness-1061) is proved in
+piece 13, so neither statement asks the caller to supply it.
 For coverage, part 14.2 takes the statement of `successors_of_view`
 from piece 13, which needs no selection premise. Part 14.4 supplies
 `CheckedAt` on each reachable key independently of scheduling so the
