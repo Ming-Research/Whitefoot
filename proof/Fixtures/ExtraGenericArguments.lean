@@ -220,7 +220,12 @@ private def verify : IO Unit := do
   let takeRef : DeclRef := .decl Kernel.bundleModule "take"
   let requested := (callsRequested (forwardedMember false []) "caller", callsRequested (forwardedMember true []) "main",
     callsRequested (formalReceiver false) "caller")
-  let memberRequest : List Kernel.L3.Argument := [.function takeRef [.function helperRef [.int 8 false]]]
+  let memberRequest : List Kernel.L3.Argument → Bool
+    | [.function take [.function helper [.int 8 false]]] => take == takeRef && helper == helperRef
+    | _ => false
+  let formalRequest := match requested.2.2 with
+    | [.function take [.fnParam 0]] => take == takeRef
+    | _ => false
   let badTables := ["bogus", "m"].map fun name => Kernel.moduleStaged fixtureParams l3Fixture (invalidBinding name) Kernel.bundleModule
   let tableFault := (.semantic, Kernel.condRej "FN-3" 4 (cat 66 72) ["bogus", "unknown"])
   let tableFaultsOnly := badTables.all fun reports => reports.contains tableFault &&
@@ -229,7 +234,7 @@ private def verify : IO Unit := do
     [forwarding false "caller" "raw forwarding", forwarding true "main" "binding forwarding",
      (formal == [.func (here "recurse") [] [.formal 0]], s!"qualified formal: {repr formal}"),
      (second == [.func (here "recurse") [] [.formal 0, .formal 1]], s!"second qualified formal: {repr second}"),
-     (requested == (memberRequest, memberRequest, [.function takeRef [.fnParam 0]]), s!"instance requests: {repr requested}"),
+     (memberRequest requested.1 && memberRequest requested.2.1 && formalRequest, s!"instance requests: {repr requested}"),
      (tableFaultsOnly, s!"invalid binding tables: {repr badTables}")]
   unless results.all Prod.fst do
     throw (IO.userError (String.intercalate "\n" (results.map Prod.snd)))
