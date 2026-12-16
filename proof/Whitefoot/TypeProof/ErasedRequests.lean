@@ -265,7 +265,7 @@ private theorem callers {e : EntryCase} {enc : Encoding} {i j : Instance}
   have kinds := ki.trans kj.symm
   have len : (typeParts i.args).length = (typeParts j.args).length := by
     rw [(counts i.args).1, (counts j.args).1, kinds]
-  have read := faith.2.2.2.2.2
+  obtain ⟨_, _, _, _, _, _, read⟩ := faith
   have ri := read _ i formed.1 vi.1 vi.2.2.2.2.2.1
   have rj := read _ j formed.1 vj.1 vj.2.2.2.2.2.1
   rw [key, len, rj] at ri
