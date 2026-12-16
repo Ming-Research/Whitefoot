@@ -563,22 +563,25 @@ theorem inventoryScopeEq (pr : Modules.Params) (l3 : L3Params) (m : Modules.ModI
   | none => rfl
   | some x => cases x; rfl
 
-theorem nominalHeaderEq (id : DeclId) :
-    L3.nominalHeader (inScope es sc) id = L3.nominalHeader sc id := by
+theorem constructionHeaderEq (id : DeclId) :
+    L3.constructionHeader (inScope es sc) id = L3.constructionHeader sc id := by
   cases id with
   | program m n =>
-    simp only [L3.nominalHeader, scPr, scL3, scProgram, inventoryScopeEq,
-      Option.map_map, Function.comp_def, L3.header, scDecl, paramsEq]
-    rfl
+    simp only [L3.constructionHeader, scPr, scL3, scProgram, inventoryScopeEq,
+      Option.map_map, Function.comp_def, L3.header, scDecl, paramsEq] <;> rfl
   | _ => rfl
+
+theorem nominalHeaderEq (id : DeclId) :
+    L3.nominalHeader (inScope es sc) id = L3.nominalHeader sc id := by
+  simp only [L3.nominalHeader, constructionHeaderEq]
 
 private theorem constructEq (pt : Point) (c : CallW) (id : DeclId) (v : Option String) :
     constructionTy (inContext es cx) pt c id v = constructionTy cx pt c id v := by
-  simp only [constructionTy, cxInv, expandedArgsEq, cxScope, nominalHeaderEq, noteEq, checkArgsEq]
+  simp only [constructionTy, cxInv, expandedArgsEq, cxScope, constructionHeaderEq, noteEq, checkArgsEq]
 
-theorem memberAppEq (r : DeclRef) (c : CallW) :
-    memberApp (inScope es sc) r c = memberApp sc r c := by
-  simp only [memberApp, introductionsEq, introductionOfEq]
+theorem memberAppEq (r : DeclRef) (c : CallW) (pt : Point) :
+    memberApp (inScope es sc) r c pt = memberApp sc r c pt := by
+  simp only [memberApp, introductionsEq, introductionOfEq, scDecl]
 
 private theorem memberEq (pt : Point) (c : CallW) (r : DeclRef) (iface : DeclView) (n : String) :
     memberCall (inContext es cx) pt c r iface n = memberCall cx pt c r iface n := by
@@ -586,7 +589,7 @@ private theorem memberEq (pt : Point) (c : CallW) (r : DeclRef) (iface : DeclVie
   cases scopeOf cx.sc r iface with
   | none => rfl
   | some isc =>
-    cases memberApp cx.sc r c with
+    cases memberApp cx.sc r c pt with
     | error => rfl
     | ok x =>
       cases x

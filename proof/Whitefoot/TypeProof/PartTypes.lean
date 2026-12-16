@@ -398,7 +398,7 @@ private theorem fits_source (decls : Declarations (Inventory.ofProgram pr l3 p))
       xs.map Argument.kind = header dst := by
   obtain ⟨ref, hm, _⟩ := program_source found
   have noCapacity : hasRuntimeCapacity (.program m name) = false := by rfl
-  simp only [fitsNominal, nominalHeader, inventoryScope, prEq, l3Eq, pEq, noCapacity,
+  simp only [fitsNominal, nominalHeader, constructionHeader, inventoryScope, prEq, l3Eq, pEq, noCapacity,
     Bool.and_false, Bool.or_false] at fits
   cases get : (Modules.inventory p m).find? (fun x =>
       x.2.name == name && (x.2.kind == .struct || x.2.kind == .enum)) with

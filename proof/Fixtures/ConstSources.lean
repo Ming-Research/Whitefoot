@@ -845,7 +845,8 @@ private def noneChecks (args : List TyW) :=
 #guard mismatch (noneScope []).p (cat 1 38) (.prelude "Option") [.ty] []
 
 -- A file-local alias and the qualified path name the same public struct.
--- Inspect the constructor judgment alone, independently of CONST-2.
+-- Check the selected header and the initializer judgment separately
+-- from the module verdict, also when the private field type changes.
 private def pairHeader (viaAlias complete : Bool) (privateType := "u8") : Bool :=
   let path := pkgP ["data", "Pair"]
   let q := if viaAlias then here "Imported" else path
@@ -860,7 +861,9 @@ private def pairHeader (viaAlias complete : Bool) (privateType := "u8") : Bool :
     { rows := [row ["data"] [], row [] [pkgP ["data"]]] }
     [(dataIface, { items := [.decl { pair with isPublic := true, site := ⟨dataIface, 0, 30⟩ }] }),
      (dataSign, { items := [.decl localDecl] }),
-     (rootIface, {}), (rootMain, { items := [pathAlias "Imported" true ["data", "Pair"] rootMain 0 32, .decl d] })]
+     (rootIface, {}), (rootMain, {
+       items := [pathAlias "Imported" true ["data", "Pair"] rootMain 0 32, .decl d],
+       uses := if viaAlias then [] else [sigUse rootMain path 35 50, sigUse rootMain path 51 66] })]
   let sc := Kernel.NameScope.of fixtureParams l3Fixture p rootMod rootMain d
   let inv := Kernel.Inventory.ofProgram sc.pr sc.l3 p
   let faults := Kernel.initializerArgumentFaults sc inv
@@ -868,9 +871,12 @@ private def pairHeader (viaAlias complete : Bool) (privateType := "u8") : Bool :
   | [c] =>
     match (Id.run ((Kernel.resolveCallee (Kernel.TCtx.of sc inv) none c).run {})).1 with
     | some (.construct id none) =>
-      id == .program dataMod "Pair" && Kernel.L3.nominalHeader sc id == some [.ty, .const] &&
-      (if complete then faults.isEmpty else faults.any fun (stage, r) =>
-        stage == .semantic && r.rule == "TYPE-5" && r.site == s)
+      source p && id == .program dataMod "Pair" &&
+        (Kernel.L3.constructionHeader sc id).any (·.requiresList) &&
+        Kernel.L3.nominalHeader sc id == some [.ty, .const] &&
+        (if complete then faults.isEmpty && VerdictInputs.clean sc.pr sc.l3 p
+         else rejectedConstruction p s && faults.any fun (stage, r) =>
+           stage == .semantic && constructionReport s r)
     | _ => false
   | _ => false
 
@@ -1125,14 +1131,6 @@ private def expandedNone (sc : Kernel.NameScope) : Bool :=
 
 example : Kernel.InventoryConditionsGiveOnce → Kernel.ModuleResolutionSources :=
   Kernel.moduleResolutionSources_of_inventory
-
--- Record pre-correction candidates and choices for the boundary cases.
-#eval [missingMember [], missingMember [tyP "u8"], ambiguous [], ambiguous [tyP "u8"],
-       missingMember [tyN "Missing"], ambiguous [tyN "Missing"],
-       emptyCall "S" [], (emptyInit "S" []).p].map fun p =>
-  let brief := fun (r : Rejection) => (r.rule, r.site.start, r.site.stop, r.payload)
-  (source p, (VerdictInputs.reports fixtureParams l3Fixture p).map (fun rs => rs.map fun x => brief x.2),
-    (selected p).map brief)
 
 end CallHeads
 end Kernel.Modules.Fixtures.ConstSources

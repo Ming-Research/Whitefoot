@@ -357,8 +357,8 @@ def ConstArgumentSources : Prop :=
     (∀ slot ∈ d.constSlots sc, ∀ bad ∈ slot.faults, bad ∈ errors) ∧
     L3.ConstCoverage sc errors
 
-/-- #1379 proves the declaration inputs to part 2 of the instance checks
-from the module verdict of the same program. -/
+/-- Declaration inputs to the instance checks for the same program.
+ConstApplications combines expansion, position and receiver facts here. -/
 def ConstApplicationSources : Prop :=
   ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u → L3.ConstApplications pr l3 p
 

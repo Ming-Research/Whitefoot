@@ -626,21 +626,21 @@ def checkArgs (cx : TCtx) (pt : Point) (formals : List (String × MT)) (row : Li
         | none => pure ()
     | _, _ => pure ()
 
+-- spec TYPE-5 8e75fe8815086086
 /-- TYPE-5 compares the sequence before the nominal projection erases
 function arguments and separates types from constants. -/
-def constructionFault (c : CallW) (id : DeclId) (expected : List L3.Kind)
+def constructionFault (c : CallW) (id : DeclId) (header : L3.ConstructionHeader)
     (args : List XArg) : Option Rejection :=
   let actual := args.map XArg.kindOf
-  if !c.targs.isEmpty then
+  if !c.targs.isEmpty || (header.requiresList && c.bare.isEmpty) then
     some (condRej "TYPE-5" 6 c.site [id.text, s!"{c.bare.length} arguments after the name",
       s!"{c.targs.length} after `::`"])
-  else if expected == actual then none
-  else some (condRej "TYPE-5" 6 c.site [id.text, s!"{expected.map L3.Kind.text}", s!"{actual.map L3.Kind.text}"])
+  else if header.kinds == actual then none
+  else some (condRej "TYPE-5" 6 c.site [id.text, s!"{header.kinds.map L3.Kind.text}", s!"{actual.map L3.Kind.text}"])
 
 -- spec TYPE-2 3f5120d2fb252669
 -- spec TYPE-2 2ee863499b1c0204
 -- spec TYPE-2 97f0046ec72df990
--- spec TYPE-5 e891e5e6861db0ce
 /-- A construction: its nominal's arguments written directly after the
 nominal's name, matching its expanded parameters in count and kind, a
 prelude variant written alone; an opaque struct is never
@@ -656,8 +656,8 @@ def constructionTy (cx : TCtx) (pt : Point) (c : CallW) (id : DeclId) (variant :
       pure none
     else
       let some args ← expandedArgs cx pt c.site c.bare | return none
-      let some ks := L3.nominalHeader cx.sc id | return none
-      if let some r := constructionFault c id ks args then
+      let some header := L3.constructionHeader cx.sc id | return none
+      if let some r := constructionFault c id header args then
         emit .semantic r
         return none
       let ts := XArg.types args
@@ -671,12 +671,22 @@ def constructionTy (cx : TCtx) (pt : Point) (c : CallW) (id : DeclId) (variant :
       checkArgs cx pt formals [] c.args
       pure (some (.owned t))
 
+/-- An added list has an application root whose head spans the callee,
+including the qualifier of a member call. Without a root use the
+recorded callee span, or the call if the record has no finer site. -/
+def boundCalleeSite (d : DeclView) (pt : Point) (c : CallW) : Site :=
+  let fallback := c.calleeSite.getD c.site
+  if c.targs.isEmpty then fallback else
+  let root := appRoot pt c.site (WTok.fnArg c.callee) c.targs
+  match d.constRoots.findIdx? (· == root) with
+  | some i => (d.sitesAt i 0 fallback).argument
+  | none => fallback
+
 -- spec FN-5 8af3764c35dca219
 -- spec FN-5 cd4041c4f037b3fb
 -- spec FN-5 2d0723295fe1b9f1
 -- spec FN-5 68ec44a8e217f12c
--- spec FN-5 c7842e03180dd86b
--- spec FN-5 1e31051d6b00e46f
+-- spec FN-5 c7844103180df8b4
 /-- The introduction a qualified member call of the interface `r` names, with
 its position in the generic list: with no written application, the one
 in-scope introduction of that interface; with one, the introduction whose
@@ -684,14 +694,16 @@ binders it writes in order, selected from the written applications before
 substitution. Two in scope and none written is FN-5's condition 2; a
 written application that names no in-scope introduction, or a member call
 with none in scope, names no introduction [FN-3 condition 3]. -/
-def memberApp (sc : NameScope) (r : DeclRef) (c : CallW) : Except Rejection (Nat × Generic) :=
+def memberApp (sc : NameScope) (r : DeclRef) (c : CallW) (pt : Point := none) :
+    Except Rejection (Nat × Generic) :=
   let apps := introductions sc r
   match c.bare with
   | [] =>
     match apps with
     | [x] => .ok x
     | [] => .error (condRej "FN-3" 3 c.site [c.callee.text, "no introduction of the interface is in scope"])
-    | _ => .error (condRej "FN-5" 2 c.site [c.callee.text, s!"{apps.length} applications in scope"])
+    | _ => .error (condRej "FN-5" 2 (boundCalleeSite sc.d pt c)
+        [c.callee.text, s!"{apps.length} applications in scope"])
   | bare =>
     match introductionOf sc r bare with
     | some x => .ok x
@@ -702,14 +714,14 @@ introduction `memberApp` selects; it names its arguments by the formal's
 parameter names. Its signature is the member's, read in its interface, the
 introduction's type binders put for the interface's type parameters and its
 const binders for its const parameters. -/
-def memberCall (cx : TCtx) (_pt : Point) (c : CallW) (r : DeclRef) (iface : DeclView) (name : String) :
+def memberCall (cx : TCtx) (pt : Point) (c : CallW) (r : DeclRef) (iface : DeclView) (name : String) :
     TM (Option CallSig) := do
   match iface.members.find? (·.name == name) with
   | none =>
-    emit .semantic (condRej "FN-5" 1 c.site [c.callee.text, name])
+    emit .semantic (condRej "FN-5" 1 (boundCalleeSite cx.sc.d pt c) [c.callee.text, name])
     pure none
   | some mem =>
-    match memberApp cx.sc r c, scopeOf cx.sc r iface with
+    match memberApp cx.sc r c pt, scopeOf cx.sc r iface with
     | .error rej, _ =>
       emit .semantic rej
       pure none
@@ -744,17 +756,12 @@ def argumentSpelling (w : TyW) : String :=
     | .run => ("[" ++ xs.headD "" ++ "]") :: xs.drop 1) []
   " ".intercalate parts
 
-/-- The application head has its own span when the record supplies it.
-A member's qualifier selects an introduction and belongs to the callee. -/
+-- spec FN-5 c7163aa78721213c
+/-- Keep the member's qualifier and the written arguments before expansion. -/
 def boundArgumentFault (d : DeclView) (pt : Point) (c : CallW) : Rejection :=
-  let root := appRoot pt c.site (WTok.fnArg c.callee) c.targs
-  let fallback := c.calleeSite.getD c.site
-  let site := match d.constRoots.findIdx? (· == root) with
-    | some i => (d.sitesAt i 0 fallback).argument
-    | none => fallback
   let qualifier := if c.bare.isEmpty then "" else "<" ++ ", ".intercalate (c.bare.map argumentSpelling) ++ ">"
   let name := c.callee.text ++ qualifier ++ ((c.member.map ("::" ++ ·)).getD "")
-  condRej "FN-5" 3 site (name :: c.targs.map argumentSpelling)
+  condRej "FN-5" 3 (boundCalleeSite d pt c) (name :: c.targs.map argumentSpelling)
 
 /-- The supplier sees a type list only after complete expansion and
 agreement with the family's written arity. -/
@@ -768,6 +775,7 @@ def operationTypes (name : String) (xs : List XArg) : Option (List Ty) := do
   | none => some ts
 
 -- spec FN-2 6a11fddbc068b93a
+-- spec FN-5 3a7475cca875f430
 -- spec TYPE-5 60482e857a13aa07
 /-- A call's results: a construction's one value; a source function's
 results at its written arguments, which agree with its generic list in
@@ -792,9 +800,9 @@ def callTy (cx : TCtx) (pt : Point) (c : CallW) : TM (Option (List MT) × Bool) 
       return (none, false)
     pure (((cx.sc.l3.opResult name targs tys).map fun t => [MT.owned t]), false)
   | some (.member r iface name) =>
-    if !c.targs.isEmpty then emit .semantic (boundArgumentFault cx.sc.d pt c)
     match ← memberCall cx pt c r iface name with
     | some s =>
+      if !c.targs.isEmpty then emit .semantic (boundArgumentFault cx.sc.d pt c)
       checkArgs cx pt s.params s.row c.args
       pure (some s.results, false)
     | none => pure (none, false)

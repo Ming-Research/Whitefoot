@@ -498,9 +498,9 @@ def initializerArgumentFaults (sc : NameScope) (inv : Inventory) : List Staged :
       match expandArgs sc none c.site c.bare with
       | (none, errors) => errors.map fun r => (Modules.Stage.resolution, r)
       | (some args, _) =>
-        match L3.nominalHeader sc id with
-        | some ks =>
-          match constructionFault c id ks args with
+        match L3.constructionHeader sc id with
+        | some header =>
+          match constructionFault c id header args with
           | some r => [(Modules.Stage.semantic, r)]
           | none => []
         | none => []
