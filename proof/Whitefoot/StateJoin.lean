@@ -680,11 +680,12 @@ def State.selectorPaths {σ : StateSetting} (st : State σ) (take : RefTarget �
         | none, none => [[]]
       prefixes.map fun pre => pre ++ t.capture.steps
 
-/-- Resolve source spellings and the steps through a parent capture
-before allocating any header names. -/
+/-- Resolve the source and its parent chain under the same predicate.
+Allocation needs every path. An arrival keeps only paths whose
+conditions hold, including conditions on a joined parent. -/
 def State.summaryTargets {σ : StateSetting} (st : State σ) (ts : List RefTarget)
     (take : RefTarget → Bool := fun _ => true) : List RefTarget :=
-  ts.flatMap fun t =>
+  (ts.filter take).flatMap fun t =>
     let t := { t with
       path := t.path.canonical st.canon
       capture := t.capture.canonical st.canon
@@ -749,8 +750,8 @@ position for the final slice below it, irrespective of how many
 intermediate slices an edge carries. Its parent and both endpoints
 are inputs from this edge. -/
 def HeaderInfo.shapes {σ : StateSetting} (h : HeaderInfo) (entering : State σ)
-    (r : String) (ts : List RefTarget) : List RefTarget :=
-  (entering.summaryTargets ts).flatMap fun source =>
+    (r : String) (ts : List RefTarget) (take : RefTarget → Bool := fun _ => true) : List RefTarget :=
+  (entering.summaryTargets ts take).flatMap fun source =>
     let t := { source with coversSlices := false }
     match source.coversSlices, t.capture.mode? with
     | true, some mode =>
@@ -781,16 +782,16 @@ def HeaderInfo.choiceName (h : HeaderInfo) (r : String) (t : RefTarget) : String
   h.name ++ " choice " ++ h.pathKey r t ++ "@" ++ t.capture.key ++
     (t.projection.map fun x => " projection " ++ readComponent x).getD ""
 
-/-- Keep each known static position. A further re-slice can use only
-a declared cover whose range is a prefix of the incoming parent.
+/-- Among enabled sources, prefer the exact static position. A further
+re-slice can use only a cover whose range is a prefix of the incoming parent.
 Only the identity is folded. The operands still name the incoming
 nodes, including the immediate parent capture. -/
-def HeaderInfo.arriving (h : HeaderInfo) (r : String) (sources : List RefTarget)
+def HeaderInfo.arriving (h : HeaderInfo) (r : String) (enabledSources : List RefTarget)
     (t : RefTarget) : List RefTarget :=
-  if sources.any (fun s => h.choiceName r s == h.choiceName r t) then [t] else
+  if enabledSources.any (fun s => h.choiceName r s == h.choiceName r t) then [t] else
   match t.capture.parent?, t.parentSteps with
   | some _, some steps =>
-    let tails := sources.filterMap fun s =>
+    let tails := enabledSources.filterMap fun s =>
       if s.coversSlices && s.root == t.root && s.capture.mode? == t.capture.mode? &&
           h.indexPath r s.root s.path == h.indexPath r t.root t.path &&
           s.projection == t.projection && s.rangeAnchor.isPrefixOf steps then

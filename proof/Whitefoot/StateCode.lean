@@ -1007,7 +1007,7 @@ def summaryRange (σ : StateSetting) (st : State σ) (v : SValuation) (a : Arriv
 It is enabled once when any such guard holds. -/
 def HeaderInfo.enabled {σ : StateSetting} (h : HeaderInfo) (st : State σ)
     (v : SValuation) (r : String) (ts : List RefTarget) (key : String) : Bool :=
-  (h.shapes st r ts).any fun t => h.choiceName r t == key && v.holds t.cond
+  (h.shapes st r ts (fun t => v.holds t.cond)).any fun t => h.choiceName r t == key
 
 /-- The holder keeps its capture even when REF-2 has ended its use.
 Only a live holder must select a unique enabled target and resolve it
@@ -1064,9 +1064,9 @@ def HeaderInfo.withSummaries {σ : StateSetting} (h : HeaderInfo) (st input : St
     let actual := (a.place r).bind a.store.get?
     let live := (a.place r).any fun p => σ.refValid a.history p.root
     let incoming := (input.rootVer r).toList.flatMap (input.targetsOf input.nodes.length)
-    let selected := RefTarget.selected v memo
-    let resolved := input.summaryTargets (incoming.filter selected) selected
-    let active := resolved.flatMap (h.arriving r (st.summaryTargets ts))
+    let resolved := input.summaryTargets incoming (RefTarget.selected v memo)
+    let sources := st.summaryTargets ts (fun t => v.holds t.cond)
+    let active := resolved.flatMap (h.arriving r sources)
     let keys := (active.map (h.choiceName r)).eraseDups
     let saved := match actual with
       | some (.range ..) => (input.rootVer r).bind (contentIn memo)
