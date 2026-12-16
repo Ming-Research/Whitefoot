@@ -1149,6 +1149,29 @@ private def pageAccesses : Option (List (Bool × Bool)) := do
 #eval expectEq "page accesses, fresh, past the count, held and past the capture"
   pageAccesses (some [(true, true), (false, false), (true, true), (true, false)])
 
+-- At entry s still holds slot 4. Rebinding it to the same written page
+-- within the node captures both slots. Give only facts true at entry,
+-- and compare the static obligation with selection at the use [REF-4].
+private def pageSliceProof (rebind : Bool) (hi : Sym) (factBase : RPlace T) :
+    Option (Bool × Bool) := do
+  let (store, act, c, a) ← afterPageAppend
+  let pre : List (Ev T) := if rebind then [.formRef "s" (at_ "w" [page 1])] else []
+  let evs := pre ++ [.formRange "s" (via "s") 0 hi]
+  let body := { c.body with nodes := c.body.nodes.set c.node (nd evs [3]) }
+  let facts : List (Query T) := [.le 0 hi, .leLen hi factBase]
+  guard (facts.all fun q => q.holds cells Sym.own store act)
+  let ctx := { c with body, pr := fun _ q => facts.contains q }
+  let captures := capturesThrough ctx Sym.own act (fun _ => some store) a evs
+  let last ← captures.rev.head?
+  return ((passEvents ctx a evs).2.isEmpty, last.formed.isSome)
+
+#eval expectEq "page re-slice, proof about the captured length"
+  (pageSliceProof false 1 (via "s")) (some (true, true))
+#eval expectEq "page re-slice, proof about the extended page alone"
+  (pageSliceProof false 2 (at_ "w" [page 1])) (some (false, false))
+#eval expectEq "page re-slice, same page formed again before use"
+  (pageSliceProof true 2 (at_ "w" [page 1])) (some (true, true))
+
 private def shortRing : Owned := storage 2 1 0 [some (u 1), some (u 2)]
 
 #eval expectEq "len past cap: ring filled and last parts, slots range, paged page"
