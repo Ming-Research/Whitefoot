@@ -339,7 +339,8 @@ theorem tupleLex_wf (arity : Nat) : WellFounded (tupleLex arity) := by
   | zero => exact ⟨fun _ => .intro _ (fun _ h => False.elim h)⟩
   | succ _ ih => exact prodLex_wf Nat.lt_wfRel.wf ih
 
-def Expr.asCoordinate (e : Expr n) (domains : Fin n → IntegerDomain) (args : Fin n → Int)
+def Expr.asCoordinate {image : List Int}
+    (e : Expr n) (domains : Fin n → IntegerDomain) (args : Fin n → Int)
     (bounded : ∀ i, args i ∈ (domains i).values)
     (covered : ∀ x ∈ e.image domains, x ∈ image) : {v : Int // v ∈ image} :=
   ⟨e.eval args, covered _ (e.eval_mem_image domains args bounded)⟩
@@ -360,8 +361,8 @@ inductive ImageTuple.Lex : {images : List (List Int)} → ImageTuple images → 
   | later {current old : {v : Int // v ∈ image}} {after before : ImageTuple tail} :
       current.val = old.val → Lex after before → Lex (.cons current after) (.cons old before)
 
-theorem ImageTuple.Lex.ranked (less : ImageTuple.Lex after before) :
-    tupleLex images.length (after : ImageTuple images).ranks before.ranks := by
+theorem ImageTuple.Lex.ranked {after before : ImageTuple images} (less : ImageTuple.Lex after before) :
+    tupleLex images.length after.ranks before.ranks := by
   induction less with
   | @first image _ current _ _ _ lower =>
       exact Prod.Lex.left _ _ (commonCoordinate_lt (image := image) current.property lower)
@@ -378,9 +379,9 @@ def componentOrder (arity : Nat) : (Nat × Tuple arity) → (Nat × Tuple arity)
 theorem componentOrder_wf (arity : Nat) : WellFounded (componentOrder arity) :=
   prodLex_wf Nat.lt_wfRel.wf (tupleLex_wf arity)
 
-theorem ImageTuple.Lex.componentRanked (less : ImageTuple.Lex after before) :
-    componentOrder images.length (component, (after : ImageTuple images).ranks)
-      (component, before.ranks) :=
+theorem ImageTuple.Lex.componentRanked {after before : ImageTuple images}
+    (less : ImageTuple.Lex after before) :
+    componentOrder images.length (component, after.ranks) (component, before.ranks) :=
   Prod.Lex.right _ less.ranked
 
 end Numeric
@@ -506,7 +507,8 @@ example : ∃ r, borrowPart (Part.atEntry (.node 0 [leaf 1, leaf 3])) [0] = some
 example : ∃ part, moveField (Part.atEntry entryTree) 0 = some part ∧
     sizeOf part.value < sizeOf entryTree := by
   refine ⟨_, rfl, Part.smaller ?_⟩
-  exact Part.project_original rfl rfl (by simp) (path := [0]) rfl
+  exact Part.project_original (owner := Part.atEntry entryTree) (basePath := []) (path := [0])
+    rfl rfl (by simp) rfl
 
 -- Two transfers out of an entry window deliver separate smaller actuals.
 example : ∃ p firstRest q,
@@ -791,8 +793,10 @@ private theorem mixedMeasuresChecked :
   intro f s _ _ _
   cases f
   · exact .done (fun _ _ => True.intro)
-  · have less : ImageTuple.Lex lowTuple highTuple := .first (by decide)
-    exact .call rfl (fun _ => rfl) (fun _ _ => ⟨True.intro, less.componentRanked⟩)
+  · have less : ImageTuple.Lex lowTuple highTuple := by
+      apply ImageTuple.Lex.first
+      decide
+    exact .call rfl (by simp [mixedMeasures]) (fun _ _ => ⟨True.intro, less.componentRanked⟩)
       (fun _ _ _ _ => True.intro)
 
 example : ∃ t, Finishes mixedMeasures.body (fun _ _ => none) (.call true id) () t := by
