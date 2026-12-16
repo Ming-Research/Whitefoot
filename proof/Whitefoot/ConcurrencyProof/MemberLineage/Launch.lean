@@ -31,7 +31,7 @@ theorem countsSet (m : Machine P) (o : StrandId) (c : Counts) (x : StrandId) :
       · have keep : (d.1 != o) = true := by simp [h]
         rw [List.filter_cons, if_pos keep]
         simp only [List.find?_cons, ih]
-  simp [Machine.setCounts, Machine.counts, eq, Ne.symm eq, List.find?, filter]
+  simp [Machine.setCounts, Machine.counts, eq, Ne.symm eq, filter]
 
 def Recorded (o : StrandId) (base len site k : Nat) (taken : Bool)
     (d : StrandId × MemberKey) : Prop :=
