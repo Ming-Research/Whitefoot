@@ -999,6 +999,78 @@ private def initScope (ty : TyW) (ts : List CVTok) (extra : List DeclView := [])
 private def accepted (sc : Kernel.NameScope) (ty : Kernel.Ty) (value : Kernel.Owned) : Bool :=
   source sc.p && VerdictInputs.clean sc.pr sc.l3 sc.p && evaluated sc ty value
 
+-- FN-3 removes both empty bindings. The remaining two positions
+-- belong to the enum, even though its variant has no payload.
+private def enumUse (rev : Bool) : Program :=
+  let e := { pair with kind := .enum, name := "E", variants := ["V"] }
+  let a := if rev then symbolic else tyP "u8"
+  let b := if rev then tyP "u8" else symbolic
+  program { callee := here "E", member := some "V", site := cat 50 69,
+            bare := [tyN "B", a, tyN "B", b] } [] emptyGroup (pairDecl := e)
+
+#guard source (enumUse false) && VerdictInputs.clean fixtureParams l3Fixture (enumUse false)
+#guard positions (enumUse false) == [(1, some Kernel.Ty.u64, some (.param 0))]
+#guard source (enumUse true) && positions (enumUse true) == [(0, none, some (.param 0))]
+#guard rejectedConstruction (enumUse true) (cat 50 69)
+
+-- The outer list retains the binding's spelling for FN-5. Only g
+-- receives the constant in p::<B, fn g::<n * 2>>().
+private def nestedSuffix : Program :=
+  let twice : ConstW := { left := .name "n", op := some ("*", "", .num 2) }
+  let g := unitFnAt "g" 16 [{ kind := "const", name := "k", ty := tyP "u64" }]
+  program (callW (here "p") (cat 50 73) [] [tyN "B", [.fnArg (here "g") 1, .const twice]])
+    [{ kind := "fn", name := "p", fnSig := some unitSigW }] (g :: emptyGroup)
+    (head := some (cat 50 51)) (arg := some (cat 64 69)) (argOffset := 3)
+
+#guard source nestedSuffix && markedHead nestedSuffix 2 (cat 50 51)
+#guard (slotsOf fixtureParams l3Fixture nestedSuffix "f").map
+    (fun a => (a.head, a.position, a.token, a.receiver, a.sites.argument)) ==
+  [(2, 0, 3, some Kernel.Ty.u64, cat 64 69)]
+#guard soleRejection nestedSuffix (Kernel.condRej "FN-5" 3 (cat 50 51) ["p", "B", "fn g::<n * 2>"])
+
+-- TYPE-5 condition 1 locates Lost inside Pair<Option<Lost>, 1>().
+-- Both the outer construction and Option start before the use.
+private def nestedLookup (initializer missing : Bool) : Program :=
+  let args := [tyN "Option" [if missing then tyN "Lost" else tyP "u8"], [.const one]]
+  let site := cat 50 (if missing then 73 else 71)
+  let name := cat 62 (if missing then 66 else 64)
+  if initializer then
+    let d := constItem "item" (tyN "Pair" [tyN "Option" [tyP "u8"], [.const one]])
+      [.construct (here "Pair") args none []] (cat 21 74)
+    bundleProgram constructedFile { items := [.decl pair, .decl { d with argumentSites :=
+      [((1, 0), { argument := site }), ((1, 1), { argument := cat 55 (if missing then 67 else 65) }),
+       ((1, 2), { argument := name })] }] }
+  else
+    program { callee := here "Pair", bare := args, site } (arg := some name) (argOffset := 2)
+
+#guard VerdictInputs.clean fixtureParams l3Fixture (nestedLookup false false)
+#guard VerdictInputs.clean fixtureParams l3Fixture (nestedLookup true false)
+#guard onlyLookup (nestedLookup false true) "condition 1" "Lost" (cat 62 66)
+#guard onlyLookup (nestedLookup true true) "condition 1" "Lost" (cat 62 66)
+
+-- DIAG-4 resolves the operand even when FN-5 cannot select a member.
+-- Appending a generic argument changes neither judgment.
+private def missingOperand (suffix : Bool) : Program :=
+  let start := if suffix then 69 else 63
+  let c := callW (here "G") (cat 50 (start + 5)) [("x", rd "lost" (cat start (start + 4)))]
+    (if suffix then [tyP "u8"] else []) (some "absent")
+  program { c with calleeSite := some (cat 50 59) }
+    [{ kind := "interface", name := "G", group := some (here "G") }]
+    [ifaceView "G" [] (cat 12 15)] (head := if suffix then some (cat 50 59) else none)
+
+#guard [false, true].all fun suffix =>
+  let p := missingOperand suffix
+  source p && reportsAt p (Kernel.condRej "FN-5" 1 (cat 50 59) ["G", "absent"]) && noFurtherArguments p
+#guard onlyLookup (missingOperand false) "condition 2" "lost" (cat 63 67)
+#guard onlyLookup (missingOperand true) "condition 2" "lost" (cat 69 73)
+
+#eval
+  let details := fun (r : Rejection) => (r.rule, r.site.start, r.site.stop, r.payload.take 3)
+  [enumUse true, nestedSuffix, nestedLookup false true, nestedLookup true true,
+   missingOperand false, missingOperand true].map fun p =>
+    (source p, (selected p).map details, (VerdictInputs.reports fixtureParams l3Fixture p).map fun rs =>
+      rs.map fun x => (x.1.index, details x.2))
+
 -- S has a written parameter list, even though its only introduction
 -- supplies zero parameters. Its declared constant type always writes B.
 private def emptyDecls : List DeclView :=
