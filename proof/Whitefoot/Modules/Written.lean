@@ -75,7 +75,7 @@ def Modules.DeclView.sitesAt (d : DeclView) (root tok : Nat) (parent : Site) : M
 
 abbrev ConstRoot := Point × TyW × Site
 
-private def appRoot (pt : Point) (s : Site) (head : Nat → WTok) (args : List TyW) : ConstRoot :=
+def appRoot (pt : Point) (s : Site) (head : Nat → WTok) (args : List TyW) : ConstRoot :=
   (pt, head args.length :: args.flatten, s)
 
 /-- Header roots preceding the nested signatures. A binding supplies its
