@@ -298,17 +298,28 @@ RowLastBinding L4 open
 RowInvalidationSound L4 open
 
 # Block D, part 5c: what a target identity stands for in a frame. #1140 (part
-# 5c1) states it in OwnProofs/Interface.lean, and four items after it prove it.
+# 5c1) states it in OwnProofs/Interface.lean. #1236 (5c4a) supplies the
+# shared selection conditions and the statements for 5c4b through 5c4e.
 # Part 5c2, OwnProofs/TargetIdentities.lean
 TargetIdentitiesOwn L4 proved targetIdentitiesOwn
 EdgeKeepsSharing L4 proved edgeKeepsSharing
 StartShares L4 proved startShares
 # Part 5c3, OwnProofs/SuffixOverlap.lean
 SuffixJudgmentSound L4 proved suffixJudgmentSound
-# Part 5c4, OwnProofs/RowShares.lean
+SuffixJudgmentAtAccess L4 proved suffixJudgmentAtAccess
+# Part 5c4b, OwnProofs/RowComparison.lean
+RowComparisonSound L4 open
 SharedTargetsApart L4 open
+# Part 5c4c, OwnProofs/RowPrefixes.lean
+RowPrefixCorrespondence L4 open
+# Part 5c4d, OwnProofs/RowEdit.lean
+RowBindingShares L4 open
+RowEditShares L4 open
+# Part 5c4e, OwnProofs/RowShares.lean
+RowSharingInduction L4 open
 RowKeepsSharing L4 open
 RowCoversApart L4 open
+RowCallApart L4 open
 # Part 5c5, OwnProofs/StepShares.lean
 OwedStepShares L4 open
 GotoStepShares L4 open
