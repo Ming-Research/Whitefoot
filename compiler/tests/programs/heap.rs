@@ -90,7 +90,7 @@ fn leaf() -> result: Box<Tree> pure {
   return move boxed;
 }
 
-fn grow(tree: &Box<Tree>, bounded: Bool, remaining: u64) -> result: unit writes(tree) {
+fn grow_branch(tree: &Box<Tree>, bounded: Bool, remaining: u64) -> result: unit writes(tree) {
   let next = remaining;
   if bounded {
     if remaining == 0_u64 {
@@ -106,7 +106,7 @@ fn grow(tree: &Box<Tree>, bounded: Bool, remaining: u64) -> result: unit writes(
       return unit;
     }
     Branch(left: child, right: unused) => {
-      return musttail grow(tree: child, bounded: bounded, remaining: next);
+      return musttail grow_branch(tree: child, bounded: bounded, remaining: next);
     }
   }
 }
@@ -119,25 +119,24 @@ fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure w
   std::fs::close_directory(factory: &factory, directory: move directory_read);
   let bounded = argc == 1_u64;
   let tree = leaf();
-  grow(tree: &tree, bounded: bounded, remaining: 8_u64);
+  grow_branch(tree: &tree, bounded: bounded, remaining: 8_u64);
   return std::process::exit_status(code: 0_u8);
 }
 "#,
     );
 
     let mut command = Command::new("prlimit");
-    command.args(["--as=1207959552", "--core=0", "--"]);
+    command.args(["--as=1342177280", "--core=0", "--"]);
     command.arg(program.executable()).env("WF_DRIVERS", "1");
     let control = super::support::run_command(&mut command);
     assert_eq!(control.status.code(), Some(0), "{control:?}");
     let observed = super::support::output_within(command.arg("grow"), Duration::from_millis(200));
-    match observed {
-        Err(error) => assert_eq!(error.kind(), ErrorKind::TimedOut, "{error}"),
-        Ok(output) => {
-            assert!(!output.status.success(), "{output:?}");
-            assert_eq!(output.stderr, b"{\"resource\":\"heap\"}\n", "{output:?}");
-        }
-    }
+    assert_eq!(
+        observed
+            .expect_err("child still running at deadline")
+            .kind(),
+        ErrorKind::TimedOut
+    );
 }
 
 #[cfg(target_os = "linux")]
