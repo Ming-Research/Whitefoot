@@ -99,6 +99,11 @@ private def keySetSample : Owned := .agg true 0 (Parts.ofList [
   some (.int 64 false 0), some (.int 64 false 2), some (.int 8 false 0), some (.int 8 false 255)])
 
 #guard fitsTy tc keySetTy keySetSample
+#guard (Prelude.KeySet.mk 5 37 [[], [0, 255]]).owned == keySetSample
+#guard Prelude.KeySet.ofOwned keySetSample == some ⟨5, 37, [[], [0, 255]]⟩
+#guard !(fitsTy tc keySetTy (Prelude.KeySet.mk 3 20 [[2], [2]]).owned)
+#guard !(fitsTy tc keySetTy (Prelude.KeySet.mk 0 (2^64) []).owned)
+#guard !(fitsTy tc keySetTy (.agg true 0 .nil))
 #guard measureRead (fun _ => none) keySetTy keySetSample "len" == some (.int 64 false 2)
 #guard measureRead (fun _ => none) keySetTy keySetSample "bytes" == some (.int 64 false 37)
 #guard (measureRead (fun _ => none) keySetTy keySetSample "cap").isNone

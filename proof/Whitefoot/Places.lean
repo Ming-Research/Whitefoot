@@ -1,4 +1,5 @@
 import Whitefoot.TypeCells
+import Whitefoot.Prelude.Maps
 
 /-!
 # Resolved places and the one overlap relation (OWN-7, WIN-1, WIN-2)
@@ -905,7 +906,10 @@ def fitsF (tc : TypeCells Ty) : Nat → Ty → Owned → List Path → Bool
             | _ => false)
        | none =>
          match tc.variants t with
-         | [] => partsFitF (fitsF tc n) ps 0 (tc.fields t) parts
+         | [] =>
+           if tc.keySet t && (tc.fields t).isEmpty then
+             parts.wordsOnly && (Prelude.KeySet.ofOwned v).isSome
+           else partsFitF (fitsF tc n) ps 0 (tc.fields t) parts
          | vs =>
            match vs[tag]? with
            | some fs => partsFitF (fitsF tc n) ps 0 fs parts

@@ -95,6 +95,7 @@ def actualCells (inv : Inventory) (lengths : Owned → Option (List Nat)) : Type
     variants := payloadTypes inv
     elem := slotType inv
     keyed := fun t => (rowOf inv t).parts == .entriesOwned
+    keySet := fun t => (rowOf inv t).measures.contains .bytesBounded
     entryView := fun t => match (rowOf inv t).parts, t with
       | .entriesReached, .named _ (v :: _) _ => some (Ty.option v)
       | _, _ => none

@@ -75,6 +75,7 @@ structure TypeCells (Ty : Type) where
   /-- A map owns its keyed slots. An Entries reference reaches the slots of
   the map it was formed from without owning them. -/
   keyed : Ty → Bool := fun _ => false
+  keySet : Ty → Bool := fun _ => false
   entryView : Ty → Option Ty := fun _ => none
 
 -- spec WIN-1 a625e3ddc04d3723

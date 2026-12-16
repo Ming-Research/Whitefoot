@@ -106,7 +106,11 @@ private theorem field_fit {i : Nat} {fs : List Ty}
       | nil =>
         simp [hv] at ht
         subst fs
-        simpa only [hv] using shape
+        have nonempty : (tc.fields t).isEmpty = false := by
+          cases eq : tc.fields t with
+          | nil => simp [eq] at hi
+          | cons => rfl
+        simpa only [hv, nonempty, Bool.and_false, Bool.false_eq_true, ↓reduceIte] using shape
       | cons u us =>
         simp only [hv] at ht shape
         rw [ht] at shape

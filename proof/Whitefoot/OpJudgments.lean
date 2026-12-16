@@ -393,9 +393,6 @@ def boundsObligation (s : SubscriptSite) : Rel := rLt s.offsetTerm s.lenTerm
 /-- The run a byte-run reference `&[u8]` names. -/
 def byteRunTy : Ty := .run false Ty.u8
 
-/-- `KeySet`. -/
-def keySetTy : Ty := Ty.prelude "KeySet"
-
 /-- Whether a key subscript's offset is one its cell names [TYPE-12]: a
 byte-run reference, or a key-set place written as the complete place of a
 borrow [SHARE-2]. -/
@@ -509,7 +506,7 @@ place, so no target and no argument written through writes it, and a measure
 changes only through the rows that write its storage (the window rows'
 facts). -/
 def measureRead (lay : Layouts) (t : Ty) (w : Owned) (m : String) : Option Owned :=
-  ((lay t).bind fun L => L.measure w m).map fun z => .int 64 false z
+  (measureValue lay t m w).map fun z => .int 64 false z
 
 /-- Where a measure is read from: through a reference parameter or in a
 binding rooted in a local. -/

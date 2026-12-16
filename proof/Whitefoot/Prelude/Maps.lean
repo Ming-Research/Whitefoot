@@ -35,7 +35,53 @@ structure KeySet where
   deriving DecidableEq
 
 def KeySet.valid (ks : KeySet) : Bool :=
-  decide (ks.capacity < modulus ∧ ks.bytes < modulus ∧ ks.keys.length < modulus ∧ ks.keys.Nodup)
+  decide (ks.capacity < modulus ∧ ks.bytes < modulus ∧ ks.keys.length < modulus ∧ ks.keys.Nodup) &&
+    ks.keys.all fun k => decide (k.length < modulus)
+
+namespace KeySet
+
+private def word (n : Nat) : Owned := .int 64 false (Int.ofNat n)
+
+/-- Private storage of the opaque value. A length precedes each key,
+including an empty key. No word is a field or a reference target. -/
+def owned (ks : KeySet) : Owned :=
+  let data := ks.keys.flatMap fun k =>
+    word k.length :: k.map fun b => Owned.int 8 false (Int.ofNat b.val)
+  .agg true 0 (Parts.ofList ((word ks.keys.length :: word ks.bytes :: word ks.capacity :: data).map some))
+
+private def byte : Option Owned → Option (Fin 256)
+  | some (.int 8 false z) =>
+    if h : 0 ≤ z ∧ z.toNat < 256 then some ⟨z.toNat, h.2⟩ else none
+  | _ => none
+
+private def readKeys : Nat → List (Option Owned) → Option (List MapKey)
+  | 0, [] => some []
+  | n + 1, some (.int 64 false len) :: rest => do
+    guard (0 ≤ len)
+    let key ← (rest.take len.toNat).mapM byte
+    guard (key.length == len.toNat)
+    return key :: (← readKeys n (rest.drop len.toNat))
+  | _, _ => none
+
+/-- The same reading is used by formation, the operations and their
+measure projections. Reject holes, duplicate keys and trailing words. -/
+def ofOwned : Owned → Option KeySet
+  | .agg true 0 (.full (.int 64 false count) (.full (.int 64 false bytes)
+      (.full (.int 64 false cap) data))) => do
+    guard (0 ≤ count ∧ 0 ≤ bytes ∧ 0 ≤ cap)
+    let ks : KeySet := ⟨cap.toNat, bytes.toNat, ← readKeys count.toNat data.toList⟩
+    guard ks.valid
+    return ks
+  | _ => none
+
+def measure (v : Owned) (name : String) : Option Int := do
+  let ks ← ofOwned v
+  match name with
+  | "len" => some (Int.ofNat ks.keys.length)
+  | "bytes" => some (Int.ofNat ks.bytes)
+  | _ => none
+
+end KeySet
 
 /-- The length returned and the bytes that must be written to the output.
 The row has no writes for the remaining positions. -/

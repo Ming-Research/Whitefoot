@@ -604,8 +604,8 @@ theorem evalVal_tM {env : FactEnv} {x m : String} {w : Owned} {t : Ty} {L : Wind
   have hr := readAt_name_of (inv := inv) (ctx := ctx) (n := n) (lay := lay) hx false
   have hc : Cursor.measure (factSetting inv ctx n lay) (.held (.binding ([], 0) x) (.owned w)) t m =
       some z := by
-    show (lay t).bind (fun L => L.measure w m) = some z
-    rw [hL]
+    show measureValue lay t m w = some z
+    rw [measureValue, hL]
     exact hm
   simp only [tM, evalVal, hr, hc]
   all_goals rfl
@@ -617,8 +617,8 @@ theorem evalVal_tM_none {env : FactEnv} {x m : String} {w : Owned} {t : Ty} {L :
   have hr := readAt_name_of (inv := inv) (ctx := ctx) (n := n) (lay := lay) hx false
   have hc : Cursor.measure (factSetting inv ctx n lay) (.held (.binding ([], 0) x) (.owned w)) t m =
       none := by
-    show (lay t).bind (fun L => L.measure w m) = none
-    rw [hL]
+    show measureValue lay t m w = none
+    rw [measureValue, hL]
     exact hm
   simp only [tM, evalVal, hr, hc]
   all_goals rfl

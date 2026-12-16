@@ -177,7 +177,14 @@ private theorem walk_visits (tc : TypeCells Ty) (n : Nat) :
         cases hv : tc.variants t with
         | nil =>
           simp only [hv] at shape
-          exact walk_fields ih shape o
+          split at shape
+          · rename_i hk
+            have empty := (Bool.and_eq_true_iff.mp hk).2
+            have noHandles := words_handles ps (Bool.and_eq_true_iff.mp shape).1
+            cases eq : tc.fields t with
+            | nil => simp [walkParts, noHandles]
+            | cons => simp [eq] at empty
+          · exact walk_fields ih shape o
         | cons a ts =>
           simp only [hv] at shape
           cases ht : (a :: ts)[tag]? with

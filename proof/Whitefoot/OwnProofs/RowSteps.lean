@@ -378,7 +378,13 @@ private theorem fitsF_with_holes (tc : TypeCells Ty) (n : Nat) :
         cases hv : tc.variants t with
         | nil =>
           simp only [he, hv] at body
-          exact partsFitF_with_holes _ ih ps _ _ _ body
+          split at body
+          · rename_i isSet
+            rw [ite_eq_left isSet]
+            exact body
+          · rename_i notSet
+            rw [ite_eq_right notSet]
+            exact partsFitF_with_holes _ ih ps _ _ _ body
         | cons fields more =>
           cases hs : (fields :: more)[tag]? with
           | none => simp [he, hv, hs] at body
