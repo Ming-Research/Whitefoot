@@ -447,22 +447,19 @@ jobs:
           path: ${{ runner.temp }}/junit
           if-no-files-found: error
 
-  # The merge precondition, read from the revision's own check runs rather
-  # than from this run's matrix: every group green on the checked platforms.
-  # Unchecked revisions skip it, so its success marks a revision that may be
-  # merged. A cancelled run skips it too: a later push in its concurrency
-  # group supersedes it, and a verdict read from cancelled jobs would only
-  # stand red beside that run's answer. A run the engine asked for belongs to
-  # main's head, not to the commit it checks, so it is judged by its own group
-  # jobs instead, and puts their results in the artifact `test-results`.
+  # An ordinary Gate accepts its own green matrix and consults the revision's
+  # other runs if its matrix did not succeed. An engine-requested Gate
+  # requires its own green matrix and both timing CSVs for every selected job
+  # in the merged `test-results` artifact. The job skips unchecked revisions
+  # and cancelled runs. A later push in the same concurrency group supplies
+  # the verdict for a run it supersedes.
   platforms:
     name: Gate on both platforms
     needs: [groups, no-tmp-workflow, gate]
     if: ${{ !cancelled() && needs.groups.outputs.run == 'true' && needs.no-tmp-workflow.result == 'success' }}
     runs-on: ubuntu-24.04
-    # A run whose jobs all succeeded is judged by that result alone, with no
-    # call; only otherwise are the revision's runs listed, so what follows
-    # bounds the listing of a run with a job that did not succeed. A listing
+    # The ordinary Gate skips GitHub run queries when its own matrix succeeds.
+    # Otherwise the timeout bounds the listing of the revision's runs. A listing
     # makes one call for the runs and one per run of the revision
     # (usually one or two). With three calls, each failing four times before
     # it answers (5+10+20+40 = 75 s of waits), and 3 waits of 30 s between 4

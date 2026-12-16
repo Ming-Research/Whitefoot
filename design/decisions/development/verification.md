@@ -58,8 +58,8 @@ The budget table has a column for the Xeon 6975P-C, which took 56% of the sample
 - rejected: an agent proposed no column for it, leaving it on each row's largest class value; the owner rejected it, because the candidate-build cell would then not tighten for most runs (data: `research/investigations/test-economy/time-budgets.md`).
 
 ### decision overruns-are-judged-by-the-engine-before-a-merge
-A budget overrun is listed in CI and fails no job; the engine judges each stage's seconds against its budget in the check before a merge and names the work in an observation that does not block it.
-- replaced: Failing a Linux or Windows overrun only on main (a push, the nightly run) was on main; the owner changed it, because the last seven nightly runs were red only from budget overruns, none from a correctness fault.
+CI lists overruns without failing jobs and fails on missing budget rows or an unreadable table, and the engine reports overruns against the work before merge without blocking it.
+- replaced: Failing a Linux or Windows overrun only on main (a push, the nightly run) was on main; the owner changed it, because five of the seven nightly workflow runs reviewed for the change failed solely on budget overruns.
 - replaced: Failing the verdict on a Linux or Windows overrun in the check before a merge was on main; the owner changed it, because 9 of 82 full checks of 12-06 and 12-07 went red only from a stage 1.6% to 25% over its budget (data: `research/investigations/test-economy/time-budgets.md`).
 - replaced: Failing the verdict on a macOS overrun was on main; the owner changed it, because one macOS runner model varied 1.8 times between runs, so any fixed budget fails often or misses real slowdowns, which Linux catches (data: `research/investigations/test-economy/time-budgets.md`).
 - rejected: an agent proposed failing a stage's own command when it exceeds its budget; the owner rejected it, because a step that reads its command's status would mistake or hide the overrun, and the first overrun would stop the job's later stages.
@@ -200,7 +200,7 @@ The Windows I/O job builds native images first, then runs native checks alongsid
 A workflow of its own, `weekly.yml`, calls the I/O host checks and the sanitizers on main's head, and the engine starts it every 7 days and reads its runs as main's state.
 - replaced: A nightly run started by GitHub's schedule was on main; the owner changed it, because the schedule started it 14 to 16 hours late.
 - replaced: The gate in main's whole check was on main; the architect changed it for the owner, because the engine runs the gate whole on each commit before it merges it, so a weekly gate run would repeat that, and the owner named only the I/O host checks and the sanitizers.
-- rejected: an agent proposed no scheduled whole check, deleting the workflow; the architect rejected it for the owner, because the I/O hosts and the sanitizers would then run only where a change touches a path they read, and a changed runner image or a missing path would go unseen.
+- rejected: an agent proposed deleting the scheduled whole check; the architect rejected it for the owner, because engine merges would lose the periodic full I/O host and sanitizer checks that cover path-list omissions and runner image changes.
 - rejected: an agent proposed a run every 6 hours; the owner rejected it, because a red would be known within 6 hours but the checks would cost about four times a nightly run, and the engine's merges were already checked before they landed.
 - rejected: an agent proposed a whole run after every few merges; the owner rejected it, because the red window would be counted in merges but the push would have to count merges and find the last whole run, a new state, and the engine could no longer judge the workflow's pace by a fixed gap.
 
@@ -240,13 +240,13 @@ Linux unit parts keep readers of the same corpus or repair results together, req
 - replaced: Round robin over all sorted test names was on main; the architect changed it for the owner, because separate processes repeated setup and grouping the readers cut both the longest part and total machine time (data: `research/investigations/test-economy/merge-jobs.md`).
 
 ### decision final-gate-job-retries-github-queries
-When its own run's groups did not all succeed, the final job "Gate on both platforms" retries a failed GitHub query five times and lists again up to four times while an expected job is missing.
+When an ordinary Gate's matrix did not succeed, its final job retries a failed GitHub run query five times and lists again up to four times while an expected job is missing.
 - replaced: A single listing of the revision's runs and jobs was on main; the owner changed it, because on one pull request with every group green it failed four times in a row, twice on HTTP 502 or 504 and twice on listings that lacked passed jobs.
 - replaced: Counting a cancelled job as its result was on main; the owner changed it, because a cancelled job belongs to a superseded or stopped run, and a duplicate run cancelled one second after its twin finished a job let that cancellation decide it.
 - rejected: an agent proposed listing again after any conclusion other than success too; the owner rejected it, because a failed job is already final for its run, and waiting for it to change only delays a red verdict.
 
 ### decision final-gate-job-takes-its-own-runs-success
-The final job "Gate on both platforms" takes the result of its own run's groups as the verdict when it is success, with no GitHub call, and reads the revision's runs and jobs only when it is not.
+An ordinary Gate accepts its own green matrix and otherwise reads the revision's runs, while an engine-requested Gate requires its own green matrix and both timing CSVs per job in the merged artifact.
 - replaced: Judging every run by the revision's job listing was on main; the owner changed it, because GitHub recorded finished group jobs as complete minutes late, so a passed group read as absent (data: `research/investigations/test-economy/time-budgets.md`).
 - rejected: an agent proposed keeping the listing and counting a group it lacks as the run's success; the owner rejected it, because the final job would still need GitHub's answer, so repeated HTTP 502 would still turn a green run red, and a failure already listed would still decide.
 - rejected: an agent proposed dropping the listing and judging only by the run's own groups, deleting the summary script, its self-test and the Makefile line; the owner rejected it, because the listing still decides where a later success of another run settles a run whose groups did not succeed.
