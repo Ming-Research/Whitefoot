@@ -326,7 +326,7 @@ supply, so its row names piece 11 as a whole.
 | 7 #1055 | `Values.lean` | `EqValueIsIdentity`, `ReleaseCellCovers` | None |
 | 8 #1056 | `Constants.lean` | `ConstEvalTyped` and `InterfaceConstantsTyped` for the initial environment | None |
 | 9a #1057 | `ConstArgs.lean` | `ConstArgInRange`, `ConstArgSymbolicIdentity`, `ConstReadback` and the instance reader repair | None |
-| 9b follow-up | `ConstArgs.lean` | `ConstArgumentSources` for written arguments and their receivers | 2, 8 |
+| 9b #1261 | `ConstSources.lean` | `constArgumentSources` proves `ConstArgumentSources` for written arguments, expanded sources and receivers | No open premise. Uses 13e's merged lemma `PartTypes.type_site` for successful type readings at different sites. |
 | 10 #1058 | `Names.lean` | `LookupUnique`, `LookupByRoleOnly`, `LookupExtendsResolve`, `InventoryConditionsGiveOnce`, `InventoryOrderFree`, `InventorySources` for scope and unique lookup | 2 |
 | 11 #1059 | `Typing.lean` | Part 1: the repairs of [Typing's statements](#typings-statements-1059), `AssignStoresOnce`, `TypingFillsView`, `L3.valueType_iff`, and `typedViewSources_of_parts`, which gives `TypedViewSources` from the statements of parts 3 to 7 | None |
 | 11 #1267 | `TypingState.lean` | Part 2 proves `NoReferenceStored` (`noReferenceStored`) and `BinderTypeFunctional` (`binderTypeFunctional`) | None |
@@ -346,6 +346,7 @@ supply, so its row names piece 11 as a whole.
 | 14.2 #1263 | `ClosureWalk.lean` | `closureWalkExact` proves `ClosureWalkExact` for breadth-first order, reachable keys, termination, stability and MOD-17 report selection | 11, 13 |
 | 14.3 #1264 | `PartsWalk.lean` | `heapWalkDecides_of` and `rootWalksDecide_of` prove `HeapWalkDecides` and `RootWalksDecide` respectively | Both take 3 (`HeapProjection`), 11.4 (`ModuleVerdictSources`) and 13f (`PartTypesFinite`). The first also takes 11.7 (`SuccessfulRootsHold`), the second 11.5 (`ScopeTypeSources`). |
 | 14.4, first part #1265 | `InstanceChecks.lean` | [Instance checks](#checking-the-instances-of-one-entry-1265) in nine parts. The first corrects const checks, states the eight remaining obligations and proves their implication to `EntryChecksExact`. | 14.4 parts 2 to 9, with the view from piece 11 |
+| 14.4, part 5 #1345 | `EntryRequests.lean`, `EntryRequestTransport.lean` | `entryRequestsEnumerated` proves exact membership of the three lists and preservation of requests across entry clearing and restoration. | Any reader satisfying `ReadsArguments` |
 | 14.5 #1266 | `EntryChecks.lean` | `allEntryChecksIndependent` proves `AllEntryChecksIndependent` for MOD-9 at each fuel and schedule | 11 (#1268's `typedViewsEntryFree` and its congruence lemmas in `EntryCongruence.lean` and `EntryViews.lean` as merged lemmas) |
 | 15 #1063 | `Interfaces.lean` | `Chapter6ReadsOnlyInterfaces`, including `EntryJudgmentsIndependent` | 10, 12, and of 11 `TypedViewsEntryFree` (#1268) |
 | 16 #1064 | `Cycles.lean` | `LayoutCycleDecides` and `LayoutCyclesBelow` for TYPE-2 and its diagnostic | 4, 12, 13 |
@@ -439,17 +440,74 @@ The shared files imported by `Interface.lean` divide the remaining work.
   arguments for FN-3 condition 6. The same `argumentReports` supplies
   `ArgumentsPass` and `moduleStaged`. A complete application can still
   fail CONST-1.
-- Piece 9b follows #1057 and proves `ConstArgumentSources`, stated in
-  `Sources.lean`. `ConstLookups`
-  requires a resolution report for either missing operand independently
-  of argument formation. `SuppliesConst` follows a direct token, forwarded
-  binder or binding in its own scope. FN-3 acyclicity bounds the path to
-  a supplied position by the declaration count. `WrittenConst` uses the
-  full expanded position in the final receiver, so a value admitted by
-  an interface's `u16` parameter can still exceed a function or nominal's
-  `u8` range. `ConstCoverage` requires one slot per such position and
-  accounts for each written const. `WrittenReports` requires the semantic
-  faults at formation, including in signatures and nested applications.
+- Piece 9b follows #1057. [ConstSources.lean](../../../proof/Whitefoot/TypeProof/ConstSources.lean)
+  proves the [statement in Sources.lean](../../../proof/Whitefoot/TypeProof/Sources.lean)
+  with no premise from another piece. Even on incomplete records,
+  `ConstLookups` covers both operands, written const tokens occur in
+  roots and all slot faults reach the module. Each triple of root, head
+  and expanded position identifies at most one slot. Every typed slot has
+  `WrittenReports`. In a `ConstApplication`, direct const items and
+  const items of recognized forwarding uses have slots at their own
+  tokens with the same values, even if a sibling fails to expand.
+- For that application, `Expands` and `ConstSourceInputs` give the correspondence
+  in both directions between `SuppliesConst` with the recorded sites and
+  the slots, leaving only the receiver unspecified. A binding preserves
+  the writer's scope and original token while the use determines the
+  diagnostic sites. Every expanded const elaborates to that value in its
+  writer's scope at the slot's argument site. `Expands.atom` excludes
+  an ordinary reading of a group. Forwarding writes each
+  binder in order with the right token kind and resolves each const name
+  locally. At a binding, group and nominal lookups of its interface must
+  agree. Each descent removes one declaration occurrence from the path,
+  so the declaration count suffices. Siblings retain the same choices.
+  These inputs describe the written application. At instantiation,
+  `ConstInputs` in `Execution.lean` requires a value for each parameter
+  the elaborated expression references.
+- Independently, `ConstHeadAgrees` compares TYPE-6 and L13 targets at
+  the final head. It alone suffices within a `ConstApplication` to equate
+  a slot's receiver with `ReceivesConst`. To use the typed equivalence
+  with `WrittenConst` and its reports, callers need both this agreement
+  and the expansion and input facts above. This applies to #1270 when
+  relating slots to `ScopeTypes`, to #1062's instance checks in #1265
+  for `ConstSuccess` and `CheckedConsts`, and to #1043 when composing them.
+  The proof supplies none of those input facts from `ArgumentsPass`.
+- [Fixtures/ConstSources.lean](../../../proof/Fixtures/ConstSources.lean)
+  gives seven counterexamples to deriving all these guarantees from
+  `ArgumentsPass` alone. In `shortField` and `bareField` a const token
+  belongs to no application. In `runOfConst` the run's const has no slot,
+  and its failure to expand prevents `SuppliesConst.later` for the next
+  item even though that item has a typed slot. `constOfNominal` and
+  `opWithConst` have slots without receivers. In `namedBinder` a type-name
+  token forwards a const without a slot.
+- The seventh example, `AliasHead`, isolates the final head lookup.
+  In `A<m>`, L13 follows the alias `A` to interface `I`, whose first
+  parameter gives `ReceivesConst` at `u8`. The actual expands to const
+  parameter 0 and satisfies `ConstSourceInputs`. The collector also sees a
+  local type parameter `A`, so it finds two candidates and leaves the
+  slot's receiver empty. MOD-4 separately rejects the alias collision.
+- The lookup inside a binding affects whether the outer slot exists.
+  In `shadowedI`, group lookup selects interface `I` and the binding
+  expands to 3. A local type parameter `I` gives `nominalParams` a second
+  candidate, so it returns no parameters and the outer application has
+  no slot. TYPE-6 condition 5 rejects this shadowing.
+- The prelude controls distinguish two changes in
+  [Names.lean](../../../proof/Whitefoot/Names.lean). After #1278,
+  `moduleCandidates` ignores extra nominal entries as independent
+  targets. In `slotsField`, L13 finds no `Slots` and TYPE-5 reports the
+  failure. Token 2 retains value 3 without a receiver. In `extraI` the
+  binding keeps one candidate, one parameter and its outer `u8` slot.
+  After #1269, `prelClasses` also ignores extra classes other than
+  constructors and built-in bounds. The TYPE-6 condition 3 conflict
+  in `extraI` disappears. In `valueCall`, declaring `apply` as a value
+  leaves L13 without a callable target. OP-7 reports the call and the
+  slot retains 3 without a receiver. Declaring it as a callable with the
+  same signature makes both lookups succeed, gives the slot a `u64`
+  receiver and satisfies `ArgumentsPass`.
+- `Complete` proves the local premises for one application with a direct
+  const, a forwarded name and two uses of one binding. The uses share
+  the writer and origin but have distinct tokens, positions and diagnostic
+  sites. The value 256 fits the interface's `u16` and fails at each
+  separate `u8` use.
 - `DeclView.argumentSites` indexes a root in `constRoots` and a token
   within it. A separately recorded application head occupies offset zero.
   Record projection supplies the argument, operand, operator and concrete
@@ -1804,7 +1862,7 @@ over programs, entries and fuel, as `EntryChecksExact` requires.
 | 2. Const arguments | `CheckedConsts` for each reachable function scope and every requested nominal, including interface forwarding. |
 | 3. Function instances | Readback and equality with the template questions at each reachable key, including the case with no available scope. Together with part 2 this gives `CheckedAt` before scheduling. |
 | 4. Expansion | The ordered list returned by the full argument reader agrees in both directions with `Expands`. |
-| 5. Request sources | Using that reader, enumerate call edges, direct requests and one field step with exact membership, preserving the witnesses when entries are cleared and the program restored. |
+| 5. Request sources | `entryRequestOps` enumerates call edges, direct requests and one field step. `ReadsArguments.exactly` and transport of expansion between scopes equal after clearing entries give equal reader results, including failed reads. The mapped demand lists retain the full arguments and the original request site. |
 | 6. Closure rows | Recover reachable full instances along the recorded parent edges. One faithful view must relate the whole list to its keys. |
 | 7. Erased keys | Given genuine requests, direct keys from the recovered rows and field closure from retained representatives cover all erased `Needed` keys. Requests with equal erased keys give equal template faults. |
 | 8. Schedule | Prove the fuel bound, stability, uniqueness and closure for `inspectedNominals`. For each actual visit, prove `RequestAt` at its recorded index in every faithful view. |

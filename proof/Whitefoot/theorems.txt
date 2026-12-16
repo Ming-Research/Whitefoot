@@ -188,7 +188,7 @@ HeapProjection L3 open
 SummaryFixedPoint L3 open
 InterfaceConstantsTyped L3 open
 ConstReadback L3 proved constReadback
-ConstArgumentSources L3 open
+ConstArgumentSources L3 proved constArgumentSources
 InventorySources L3 open
 TypedViewSources L3 open
 WrittenEdges L3 open
@@ -250,7 +250,7 @@ RootWalksDecide L3 open
 EntryConstChecks L3 open
 EntryFunctionChecks L3 open
 FullArgumentsRead L3 open
-EntryRequestsEnumerated L3 open
+EntryRequestsEnumerated L3 proved entryRequestsEnumerated
 EntryRowsRecovered L3 open
 # Part 14.4.7 (#1347), TypeProof/ErasedRequests.lean proves
 # erasedRequestsCovered_of from ModuleVerdictSources.
