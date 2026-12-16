@@ -870,7 +870,7 @@ theorem rowsA' : ∀ n g, progA'.fn? n = some g → g.boundary.row = [] := rows_
   [Event.mk [] (.hostCall "exit_now" [u8 7] 0) [] false, Event.mk [] .ended [] false]
 #guard sameUpToDedup progA "h" (run twoH hGives7) (run twoHDeduped hGives7)
 
-example : OnlyCountedInputsDiffer hGives7 hGives7 := ⟨rfl, rfl, rfl, rfl, rfl⟩
+example : OnlyCountedInputsDiffer hGives7 hGives7 := ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 example (env : Env) : RealizesCalls twoH env progA realA := by
   refine realizesCalls_of twoH env progA realA layoutA (fun _ => rfl)
@@ -1100,7 +1100,7 @@ theorem rowsB' : ∀ n g, progB'.fn? n = some g → g.boundary.row = [] := rows_
     Event.mk [] .ended [] false ]
 #guard sameUpToDedup progB "h" (run fTwice gAtFour) (run fTwiceDeduped gAtTwo)
 
-example : OnlyCountedInputsDiffer gAtFour gAtTwo := ⟨rfl, rfl, rfl, rfl, rfl⟩
+example : OnlyCountedInputsDiffer gAtFour gAtTwo := ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 example (env : Env) : RealizesCalls fTwice env progB realB := by
   refine realizesCalls_of fTwice env progB realB layoutB (fun _ => rfl)
@@ -1380,7 +1380,7 @@ theorem rowsC' : ∀ n g, progC'.fn? n = some g → g.boundary.row = [] := rows_
 #guard exitOf (run gTwiceDeduped envC) == some 7
 #guard !sameUpToDedup progC "g" (run gTwice envC) (run gTwiceDeduped envC)
 
-example : OnlyCountedInputsDiffer envC envC' := ⟨rfl, rfl, rfl, rfl, rfl⟩
+example : OnlyCountedInputsDiffer envC envC' := ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 example (env : Env) : RealizesCalls gTwice env progC realC := by
   refine realizesCalls_of gTwice env progC realC layoutC (fun _ => rfl)

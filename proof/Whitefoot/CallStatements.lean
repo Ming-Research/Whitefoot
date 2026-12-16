@@ -455,7 +455,8 @@ that a deduplication shifts: the host's outcomes and writes and the order of
 host effects (by an origin's count of host calls or the count of host
 effects), where the host terminates (by the count of host effects; the
 status is the same), each input value (by an origin's count of them), and
-exhaustion (by a strand's count of steps). The implementation's choice at
+exhaustion (by a strand's count of steps). Positions and scan costs are
+independent of these counts and stay fixed. The implementation's choice at
 each overlap site is the same: it is keyed by an origin's count of sites,
 which no deduplication shifts, since a licensed callee's code starts no
 overlapped run (`LicensedStartsNone`). -/
@@ -464,6 +465,7 @@ def OnlyCountedInputsDiffer (env env' : Env) : Prop :=
     env'.inputs.handleEndOrder = env.inputs.handleEndOrder ∧
     env'.inputs.firstEnd = env.inputs.firstEnd ∧
     env'.inputs.termination.map Prod.snd = env.inputs.termination.map Prod.snd ∧
+    env'.inputs.maps = env.inputs.maps ∧
     env'.overlap = env.overlap
 
 /-- The rows of a step that copies the values of `src` to `dst`, in order,

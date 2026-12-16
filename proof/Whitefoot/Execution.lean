@@ -1,4 +1,5 @@
 import Whitefoot.Strand
+import Whitefoot.Prelude.Maps
 
 /-!
 # Events, inputs, races and stops (EXEC-4, EXEC-7, EXEC-8)
@@ -281,6 +282,9 @@ structure Inputs where
   handleEndOrder : ObjId → List StrandId := fun _ => []
   firstEnd : List StrandId := []
   inputValue : StrandId → Nat → Held := fun _ _ => .owned .unit
+  /-- Position and allocation witnesses shared by every map operation.
+  A particular scan's extent remains a counted input. -/
+  maps : Prelude.MapInputs := {}
 
 -- spec EXEC-7 94f553d0810487cb
 /-- The external history of an execution: its host execution events, each

@@ -1,0 +1,140 @@
+import Whitefoot.Value
+
+/-! # PRE-1 key sets, positions, and the storage account of a scan
+
+The map's sparse indices identify places. The execution's position function
+orders a scan. Neither depends on the other. A call obtains its extent from
+the counted inputs, while a retry consults the same cost for the same set
+and sequence of new keys. Invalid inputs give no execution of this operation.
+-/
+
+namespace Kernel.Prelude
+
+abbrev MapKey := List (Fin 256)
+
+private def modulus : Nat := 2 ^ 64
+
+/-- Read the finite support of a map, in logical slot order. A consumed
+entry or a partially moved payload cannot be scanned as if absent. -/
+def mapKeys : Owned → Option (List MapKey)
+  | .agg true 0 (.full .unit (.full (.int 64 false _) (.full .unit (.full (.keyed s) .nil)))) =>
+    (s.cells 0).mapM fun (i, ps) =>
+      match ps with
+      | .full _ .nil => some (Sparse.bytes i)
+      | _ => none
+  | _ => none
+
+def mapCount (m : Owned) : Option Nat := (mapKeys m).map List.length
+
+/-- The original capacity request, retained bytes including spare space,
+and the distinct keys in first-insertion order. -/
+structure KeySet where
+  capacity : Nat := 0
+  bytes : Nat := 0
+  keys : List MapKey := []
+  deriving DecidableEq
+
+def KeySet.valid (ks : KeySet) : Bool :=
+  decide (ks.capacity < modulus ∧ ks.bytes < modulus ∧ ks.keys.length < modulus ∧ ks.keys.Nodup)
+
+/-- The length returned and the bytes that must be written to the output.
+The row has no writes for the remaining positions. -/
+def KeySet.readKey (ks : KeySet) (i count : Nat) : Option (Nat × MapKey) := do
+  let key ← ks.keys[i]?
+  return (key.length, key.take count)
+
+/-- Every acquisition contributes its full size before a later release
+can lower the holding, including allocations used only temporarily. -/
+inductive StorageMove where
+  | acquire (bytes : Nat)
+  | free (bytes : Nat)
+
+structure StorageCost where
+  required : List Nat := []
+  moves : List StorageMove := []
+
+/-- The final holding and the peak increase over the entry holding. -/
+def StorageCost.account (c : StorageCost) (entry : Nat) : Option (Nat × Nat) := do
+  let acquired := c.moves.filterMap fun
+    | .acquire n => some n
+    | .free _ => none
+  guard (acquired == c.required)
+  let (retained, peak) ← c.moves.foldlM (fun (held, peak) move => do
+    match move with
+    | .acquire n => return (held + n, max peak (held + n))
+    | .free n =>
+      guard (n ≤ held)
+      return (held - n, peak)) (entry, entry)
+  guard (retained < modulus)
+  return (retained, retained - entry)
+
+/-- A single assignment of positions for the entire execution. Neither
+the identity of a map nor a scan's limit or count is an argument. -/
+structure MapInputs where
+  position : MapKey → Fin (2^64) := fun _ => 0
+  cost : KeySet → List MapKey → StorageCost := fun _ _ => {}
+
+inductive ScanStep where
+  | next (cursor : Nat)
+  | needs (bytes : Nat)
+  deriving DecidableEq
+
+namespace MapInputs
+
+/-- Insert a subsequence of the distinct keys of one map, or one key.
+An already present key keeps both its index and its place in the set. -/
+private def extend (input : MapInputs) (ks : KeySet) (ordered : List MapKey) :
+    Option (KeySet × Nat) := do
+  let fresh := ordered.filter fun k => !ks.keys.contains k
+  let (bytes, increase) ← (input.cost ks fresh).account ks.bytes
+  let out := { ks with keys := ks.keys ++ fresh, bytes }
+  guard out.valid
+  return (out, increase)
+
+def insert (input : MapInputs) (ks : KeySet) (key : MapKey) : Option (KeySet × Nat) := do
+  guard ks.valid
+  let (out, _) ← input.extend ks [key]
+  return (out, ks.keys.idxOf key)
+
+private def byteOrder : MapKey → MapKey → Bool
+  | [], _ => true
+  | _ :: _, [] => false
+  | a :: xs, b :: ys => if a == b then byteOrder xs ys else decide (a.val < b.val)
+
+private def orderedFrom (input : MapInputs) (cursor : Nat) (keys : List MapKey) : List MapKey :=
+  let suffix := keys.filter fun k => decide (cursor ≤ (input.position k).val)
+  suffix.mergeSort fun a b =>
+    let i := (input.position a).val
+    let j := (input.position b).val
+    if i == j then decide (Sparse.index a ≤ Sparse.index b) else decide (i < j)
+
+/-- The input extent is a mathematical endpoint. Count is a hint to its
+producer and imposes no condition on it. Only the result wraps. -/
+def scan (input : MapInputs) (m : Owned) (cursor extent : Nat) (limit : Option Nat)
+    (ks : KeySet) : Option (KeySet × ScanStep) := do
+  guard ks.valid
+  guard (cursor < extent ∧ extent ≤ modulus)
+  let suffix := input.orderedFrom cursor (← mapKeys m)
+  let step := suffix.takeWhile fun k => decide ((input.position k).val < extent)
+  let next := ScanStep.next (extent % modulus)
+  match limit with
+  | none =>
+    let (out, _) ← input.extend ks step
+    return (out, next)
+  | some bound =>
+    guard (bound < modulus)
+    let first :: _ := suffix | return (ks, .next 0)
+    let p := input.position first
+    let group := suffix.takeWhile fun k => input.position k == p
+    let (alone, need) ← input.extend ks group
+    guard (ks.bytes ≤ alone.bytes)
+    if need > bound then
+      guard (need < modulus)
+      return (ks, .needs need)
+    guard (p.val < extent)
+    let (out, peak) ← if step == group then some (alone, need) else input.extend ks step
+    guard (peak ≤ bound ∧ ks.bytes ≤ out.bytes ∧ out.bytes ≤ ks.bytes + bound)
+    return (out, next)
+
+end MapInputs
+end Kernel.Prelude
