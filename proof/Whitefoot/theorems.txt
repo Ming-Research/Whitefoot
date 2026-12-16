@@ -220,8 +220,10 @@ RootValuesConcrete L3 open
 RootFieldsConcrete L3 open
 RootCycleTransfer L3 open
 
+# #1263 TypeProof/ClosureWalk.lean, piece 14's part 2
+ClosureWalkExact L3 proved closureWalkExact
+
 # #1062 TypeProof/Closure.lean
-ClosureWalkExact L3 open
 # Part 14.3 (#1264) TypeProof/PartsWalk.lean proves rootWalksDecide_of
 # from HeapProjection, PartTypesFinite, ModuleVerdictSources and ScopeTypeSources.
 RootWalksDecide L3 open
