@@ -858,6 +858,11 @@ private def runFacts : Bool :=
 
 #guard runFacts
 #guard completeRecord runScope && (argumentFaults runScope).isEmpty
+-- TYPE-8 applies inside the declared type of a const parameter too.
+#guard
+  let bad := (Stage.semantic, plainRej "TYPE-8" runScope.d.site ["Run<u8>", "type argument"])
+  (argumentFaults runScope).contains bad &&
+    (moduleStaged fixtureParams l3Fixture runScope.p bundleModule).contains bad
 #guard
   let ordinary := constantHeader (tyP "u64")
   completeRecord ordinary && (argumentFaults ordinary).isEmpty &&
