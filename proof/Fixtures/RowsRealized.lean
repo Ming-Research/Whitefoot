@@ -222,12 +222,12 @@ def prog : Prog FTy Clause := [fnRead, fnRun, fnMain]
 construct's failure return at phase 4 at the return sink, and the position after a body's last
 statement at its normal exit. -/
 def layout : List (SourcePt × String × Nat) :=
-  [(⟨"read", [0], 0⟩, "read", 0), (⟨"read", [1], 0⟩, "read", 2),
-   (⟨"run", [0], 0⟩, "run", 0), (⟨"run", [0], 1⟩, "run", 1), (⟨"run", [0], 4⟩, "run", 3),
-   (⟨"run", [1], 0⟩, "run", 2), (⟨"run", [2], 0⟩, "run", 4),
-   (⟨"main", [0], 0⟩, "main", 0), (⟨"main", [1], 0⟩, "main", 1), (⟨"main", [1], 1⟩, "main", 2),
-   (⟨"main", [1, 0, 0], 0⟩, "main", 3), (⟨"main", [1, 1, 0], 0⟩, "main", 4),
-   (⟨"main", [1, 1, 0, 0, 0], 0⟩, "main", 5), (⟨"main", [2], 0⟩, "main", 7)]
+  [(⟨"read", [0], 0, none⟩, "read", 0), (⟨"read", [1], 0, none⟩, "read", 2),
+   (⟨"run", [0], 0, none⟩, "run", 0), (⟨"run", [0], 1, none⟩, "run", 1), (⟨"run", [0], 4, none⟩, "run", 3),
+   (⟨"run", [1], 0, none⟩, "run", 2), (⟨"run", [2], 0, none⟩, "run", 4),
+   (⟨"main", [0], 0, none⟩, "main", 0), (⟨"main", [1], 0, none⟩, "main", 1), (⟨"main", [1], 1, none⟩, "main", 2),
+   (⟨"main", [1, 0, 0], 0, none⟩, "main", 3), (⟨"main", [1, 1, 0], 0, none⟩, "main", 4),
+   (⟨"main", [1, 1, 0, 0, 0], 0, none⟩, "main", 5), (⟨"main", [2], 0, none⟩, "main", 7)]
 
 /-- The variant a value of `Res` is, by its tag. -/
 def resVariant : FTy → Owned → Option String
@@ -239,9 +239,9 @@ def resVariant : FTy → Owned → Option String
 def real : Realization FTy SourcePt where
   site := siteIn layout
   entry n :=
-    if n = "main" then some ⟨"main", [0], 0⟩
-    else if n = "run" then some ⟨"run", [0], 0⟩
-    else if n = "read" then some ⟨"read", [0], 0⟩
+    if n = "main" then some ⟨"main", [0], 0, none⟩
+    else if n = "run" then some ⟨"run", [0], 0, none⟩
+    else if n = "read" then some ⟨"read", [0], 0, none⟩
     else none
   states _ _ := overlapAt []
   val _ _ _ := 0
@@ -519,46 +519,46 @@ def innerFuel : Nat := innerStmt.tokens.length * 4 + 8
 
 def innerExpr : Tree := (innerStmt.kids.find? (·.prod == "expr")).getD default
 
-theorem read_0 (act : ActId) : NodeRealized code prog real fnRead bodyRead ⟨"read", [0], 0⟩ act 0 :=
+theorem read_0 (act : ActId) : NodeRealized code prog real fnRead bodyRead ⟨"read", [0], 0, none⟩ act 0 :=
   node_retEnds (by decide) (by decide) rfl (by unmemo; row_auto)
 
-theorem read_1 (act : ActId) : NodeRealized code prog real fnRead bodyRead ⟨"read", [1], 0⟩ act 2 :=
+theorem read_1 (act : ActId) : NodeRealized code prog real fnRead bodyRead ⟨"read", [1], 0, none⟩ act 2 :=
   node_exit rfl (by unmemo; rfl)
 
-theorem run_0 (act : ActId) : NodeRealized code prog real fnRun bodyRun ⟨"run", [0], 0⟩ act 0 :=
+theorem run_0 (act : ActId) : NodeRealized code prog real fnRun bodyRun ⟨"run", [0], 0, none⟩ act 0 :=
   node_source (by decide) (by decide) rfl rfl rfl (by unmemo; row_auto)
 
-theorem run_0_1 (act : ActId) : NodeRealized code prog real fnRun bodyRun ⟨"run", [0], 1⟩ act 1 := by
+theorem run_0_1 (act : ActId) : NodeRealized code prog real fnRun bodyRun ⟨"run", [0], 1, none⟩ act 1 := by
   apply node_propagate (by decide) (by decide) rfl
   · unmemo; rfl
   · row_auto
   · first | intro rs hlen | (unfold ReturnsWith; intro rs hlen)
     obtain ⟨h, rfl⟩ := eq_single _ (hlen.trans rfl)
     refine Or.inr ⟨[Place.binding act "%ret"], [], [(Place.binding act "buf", fun _ => [])],
-      ⟨"run", [0], 4⟩, ⟨_, rfl, rfl⟩, ?_, by simp, rfl, ⟨retOne, by unmemo; rfl, fun h => returnsHeld_one h⟩⟩
+      ⟨"run", [0], 4, none⟩, ⟨_, rfl, rfl⟩, ?_, by simp, rfl, ⟨retOne, by unmemo; rfl, fun h => returnsHeld_one h⟩⟩
     intro x hx q hq
     simp only [List.mem_singleton] at hx hq
     subst hx hq
     exact bindings_apart (by decide)
 
-theorem run_0_4 (act : ActId) : NodeRealized code prog real fnRun bodyRun ⟨"run", [0], 4⟩ act 3 :=
+theorem run_0_4 (act : ActId) : NodeRealized code prog real fnRun bodyRun ⟨"run", [0], 4, none⟩ act 3 :=
   node_sink (by decide) rfl (by unmemo; rfl) rfl
 
-theorem run_1 (act : ActId) : NodeRealized code prog real fnRun bodyRun ⟨"run", [1], 0⟩ act 2 :=
+theorem run_1 (act : ActId) : NodeRealized code prog real fnRun bodyRun ⟨"run", [1], 0, none⟩ act 2 :=
   node_retEnds (by decide) (by decide) rfl (by unmemo; row_auto)
 
-theorem run_2 (act : ActId) : NodeRealized code prog real fnRun bodyRun ⟨"run", [2], 0⟩ act 4 :=
+theorem run_2 (act : ActId) : NodeRealized code prog real fnRun bodyRun ⟨"run", [2], 0, none⟩ act 4 :=
   node_exit rfl (by unmemo; rfl)
 
-theorem main_0 (act : ActId) : NodeRealized code prog real fnMain bodyMain ⟨"main", [0], 0⟩ act 0 :=
+theorem main_0 (act : ActId) : NodeRealized code prog real fnMain bodyMain ⟨"main", [0], 0, none⟩ act 0 :=
   node_other (by decide) (by decide) rfl (by unmemo; row_auto)
 
-theorem main_1 (act : ActId) : NodeRealized code prog real fnMain bodyMain ⟨"main", [1], 0⟩ act 1 :=
+theorem main_1 (act : ActId) : NodeRealized code prog real fnMain bodyMain ⟨"main", [1], 0, none⟩ act 1 :=
   node_source (by decide) (by decide) rfl rfl rfl (by unmemo; row_auto)
 
 /-- The match on `run`'s result: a value of neither variant selects no arm, and the value of
 each variant goes on in its arm. -/
-theorem main_1_1 (act : ActId) : NodeRealized code prog real fnMain bodyMain ⟨"main", [1], 1⟩ act 2 := by
+theorem main_1_1 (act : ActId) : NodeRealized code prog real fnMain bodyMain ⟨"main", [1], 1, none⟩ act 2 := by
   apply node_matchConsume (by decide) (by decide) rfl
   · unmemo; rfl
   · intro v hv
@@ -577,12 +577,12 @@ theorem main_1_1 (act : ActId) : NodeRealized code prog real fnMain bodyMain ⟨
       all_goals row_auto
     all_goals row_auto
 
-theorem main_1_0_0 (act : ActId) : NodeRealized code prog real fnMain bodyMain ⟨"main", [1, 0, 0], 0⟩ act 3 :=
+theorem main_1_0_0 (act : ActId) : NodeRealized code prog real fnMain bodyMain ⟨"main", [1, 0, 0], 0, none⟩ act 3 :=
   node_retEnds (by decide) (by decide) rfl (by unmemo; row_auto)
 
 /-- The match on `k +wrap 1_u8`: its evaluation reads `k`, reads the literal and computes, over
 every continuation. -/
-theorem main_1_1_0 (act : ActId) : NodeRealized code prog real fnMain bodyMain ⟨"main", [1, 1, 0], 0⟩ act 4 := by
+theorem main_1_1_0 (act : ActId) : NodeRealized code prog real fnMain bodyMain ⟨"main", [1, 1, 0], 0, none⟩ act 4 := by
   apply node_matchExpr (scope := innerScope) (fuel := innerFuel) (e := innerExpr) (by decide) (by decide) rfl
   · unmemo; rfl
   · intro k
@@ -591,10 +591,10 @@ theorem main_1_1_0 (act : ActId) : NodeRealized code prog real fnMain bodyMain �
     row_auto
 
 theorem main_1_1_0_0_0 (act : ActId) :
-    NodeRealized code prog real fnMain bodyMain ⟨"main", [1, 1, 0, 0, 0], 0⟩ act 5 :=
+    NodeRealized code prog real fnMain bodyMain ⟨"main", [1, 1, 0, 0, 0], 0, none⟩ act 5 :=
   node_retEnds (by decide) (by decide) rfl (by unmemo; row_auto)
 
-theorem main_2 (act : ActId) : NodeRealized code prog real fnMain bodyMain ⟨"main", [2], 0⟩ act 7 :=
+theorem main_2 (act : ActId) : NodeRealized code prog real fnMain bodyMain ⟨"main", [2], 0, none⟩ act 7 :=
   node_exit rfl (by unmemo; rfl)
 
 /-- Every point the layout places realizes its node. -/
@@ -632,43 +632,43 @@ theorem entries_placed : ∀ (fn : String) (f : Fn FTy Clause) (b : BodyView FTy
       | (obtain rfl := (Option.some.inj he).symm; rfl)
 
 theorem read_0_s (act : ActId) :
-    RowEnds (StructuralCtl real "read" bodyRead 0) (fun _ => True) (Code.rowAt code ⟨"read", [0], 0⟩ act) := by
+    RowEnds (StructuralCtl real "read" bodyRead 0) (fun _ => True) (Code.rowAt code ⟨"read", [0], 0, none⟩ act) := by
   unmemo; row_auto
 
 theorem read_1_s (act : ActId) :
-    RowEnds (StructuralCtl real "read" bodyRead 2) (fun _ => True) (Code.rowAt code ⟨"read", [1], 0⟩ act) := by
+    RowEnds (StructuralCtl real "read" bodyRead 2) (fun _ => True) (Code.rowAt code ⟨"read", [1], 0, none⟩ act) := by
   unmemo; row_auto
 
 theorem run_0_s (act : ActId) :
-    RowEnds (StructuralCtl real "run" bodyRun 0) (fun _ => True) (Code.rowAt code ⟨"run", [0], 0⟩ act) := by
+    RowEnds (StructuralCtl real "run" bodyRun 0) (fun _ => True) (Code.rowAt code ⟨"run", [0], 0, none⟩ act) := by
   unmemo; row_auto
 
 theorem run_0_1_s (act : ActId) :
-    RowEnds (StructuralCtl real "run" bodyRun 1) (fun _ => True) (Code.rowAt code ⟨"run", [0], 1⟩ act) := by
+    RowEnds (StructuralCtl real "run" bodyRun 1) (fun _ => True) (Code.rowAt code ⟨"run", [0], 1, none⟩ act) := by
   unmemo; row_auto
 
 theorem run_0_4_s (act : ActId) :
-    RowEnds (StructuralCtl real "run" bodyRun 3) (fun _ => True) (Code.rowAt code ⟨"run", [0], 4⟩ act) := by
+    RowEnds (StructuralCtl real "run" bodyRun 3) (fun _ => True) (Code.rowAt code ⟨"run", [0], 4, none⟩ act) := by
   unmemo; row_auto
 
 theorem run_1_s (act : ActId) :
-    RowEnds (StructuralCtl real "run" bodyRun 2) (fun _ => True) (Code.rowAt code ⟨"run", [1], 0⟩ act) := by
+    RowEnds (StructuralCtl real "run" bodyRun 2) (fun _ => True) (Code.rowAt code ⟨"run", [1], 0, none⟩ act) := by
   unmemo; row_auto
 
 theorem run_2_s (act : ActId) :
-    RowEnds (StructuralCtl real "run" bodyRun 4) (fun _ => True) (Code.rowAt code ⟨"run", [2], 0⟩ act) := by
+    RowEnds (StructuralCtl real "run" bodyRun 4) (fun _ => True) (Code.rowAt code ⟨"run", [2], 0, none⟩ act) := by
   unmemo; row_auto
 
 theorem main_0_s (act : ActId) :
-    RowEnds (StructuralCtl real "main" bodyMain 0) (fun _ => True) (Code.rowAt code ⟨"main", [0], 0⟩ act) := by
+    RowEnds (StructuralCtl real "main" bodyMain 0) (fun _ => True) (Code.rowAt code ⟨"main", [0], 0, none⟩ act) := by
   unmemo; row_auto
 
 theorem main_1_s (act : ActId) :
-    RowEnds (StructuralCtl real "main" bodyMain 1) (fun _ => True) (Code.rowAt code ⟨"main", [1], 0⟩ act) := by
+    RowEnds (StructuralCtl real "main" bodyMain 1) (fun _ => True) (Code.rowAt code ⟨"main", [1], 0, none⟩ act) := by
   unmemo; row_auto
 
 theorem main_1_1_s (act : ActId) :
-    RowEnds (StructuralCtl real "main" bodyMain 2) (fun _ => True) (Code.rowAt code ⟨"main", [1], 1⟩ act) := by
+    RowEnds (StructuralCtl real "main" bodyMain 2) (fun _ => True) (Code.rowAt code ⟨"main", [1], 1, none⟩ act) := by
   unmemo
   row_step
   rename_i h
@@ -681,21 +681,21 @@ theorem main_1_1_s (act : ActId) :
 
 theorem main_1_0_0_s (act : ActId) :
     RowEnds (StructuralCtl real "main" bodyMain 3) (fun _ => True)
-      (Code.rowAt code ⟨"main", [1, 0, 0], 0⟩ act) := by
+      (Code.rowAt code ⟨"main", [1, 0, 0], 0, none⟩ act) := by
   unmemo; row_auto
 
 theorem main_1_1_0_s (act : ActId) :
     RowEnds (StructuralCtl real "main" bodyMain 4) (fun _ => True)
-      (Code.rowAt code ⟨"main", [1, 1, 0], 0⟩ act) := by
+      (Code.rowAt code ⟨"main", [1, 1, 0], 0, none⟩ act) := by
   unmemo; row_auto
 
 theorem main_1_1_0_0_0_s (act : ActId) :
     RowEnds (StructuralCtl real "main" bodyMain 5) (fun _ => True)
-      (Code.rowAt code ⟨"main", [1, 1, 0, 0, 0], 0⟩ act) := by
+      (Code.rowAt code ⟨"main", [1, 1, 0, 0, 0], 0, none⟩ act) := by
   unmemo; row_auto
 
 theorem main_2_s (act : ActId) :
-    RowEnds (StructuralCtl real "main" bodyMain 7) (fun _ => True) (Code.rowAt code ⟨"main", [2], 0⟩ act) := by
+    RowEnds (StructuralCtl real "main" bodyMain 7) (fun _ => True) (Code.rowAt code ⟨"main", [2], 0, none⟩ act) := by
   unmemo; row_auto
 
 /-- Every point the layout places goes on at its node's successors. -/
@@ -725,7 +725,7 @@ def firstAt (target : SourcePt) : Nat → Machine SourcePt → Option (Machine S
     | none => none
 
 /-- The machine at which `main` goes on once `run` has returned. -/
-def afterRun : Option (Machine SourcePt) := firstAt ⟨"main", [1], 1⟩ 200 (Machine.start code)
+def afterRun : Option (Machine SourcePt) := firstAt ⟨"main", [1], 1, none⟩ 200 (Machine.start code)
 
 -- `main` receives the failure `read` returned, unchanged.
 #guard match afterRun with
@@ -744,7 +744,7 @@ def afterRun : Option (Machine SourcePt) := firstAt ⟨"main", [1], 1⟩ 200 (Ma
   | _ => false
 
 -- The end of `main`'s body is not defined, for the reason chapter 9's judgments exclude.
-#guard match Code.rowAt code ⟨"main", [2], 0⟩ ([], 0) with
+#guard match Code.rowAt code ⟨"main", [2], 0, none⟩ ([], 0) with
   | .outside why => why == whyNormalExit
   | _ => false
 
