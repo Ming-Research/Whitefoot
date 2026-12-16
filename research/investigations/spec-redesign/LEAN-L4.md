@@ -2582,7 +2582,7 @@ leaves the selection usable. In `emptyAtTake` the unsupported answer
 fails at both running nodes. Removing it ends the holder. With distinct
 windows and the compared entries, the holder keeps its bound. These
 guards check finite inputs. The general statements for 5c4b through
-5c4e in `OwnProofs/Interface.lean` remain open.
+5c4e in `OwnProofs/Interface.lean` were open at that revision.
 
 **One step.** The segment offset cell of [TYPE-12] requires `i < len`.
 This is the same `.ltLen` question that `boundedIn` asks for an element
@@ -2651,7 +2651,7 @@ accounts for a written path beside a constant and for requirement reads
 in `comparedCovers`. Preserve the constant case [CONST-2] and keep the
 full L6 comparison, including its contract footprint, at that boundary.
 
-The following transfer is a proof obligation. At the actual cut that
+At the actual cut that
 `judge` uses, 5c4c supplies the two covering selections through
 `RowComparisons` and the window through `RowContext.endTake`.
 `AtComparedCut` allows the filled part to extend that window by one
@@ -2663,8 +2663,20 @@ Follow the checked walks in the current store, using `enclose_prefix`
 for resolved extensions. In particular, the row path covering
 `p.filled` ends at or above the window. Thus 5c4b can separate the
 window itself from the holder's places and range base in this branch.
-For the same root or a common target use [WIN-2] at the window step,
-including the empty range, and treat `atOrAbove` separately.
+**Comparison at one access (5c4b).** In
+[`RowComparison.lean`](../../../proof/Whitefoot/OwnProofs/RowComparison.lean),
+`rowComparisonSound` transfers the covering pair's answer to the two
+selections. At a common root or target, `ov_besideFrom` protects both
+range bases from one ordered judgment. Reversing an arithmetic question
+would need an answer the state need not give. The filled step [WIN-2]
+extends a selection just as a written projection does. When the holder
+is at or above the window, depth alone excludes coverage by a filled slot.
+
+`sharedTargetsApart` uses the same comparison in one store. Each holder
+contributes one candidate that both encloses the selection and agrees
+with the target map. The operand's written steps extend that candidate,
+so the static premise over every pair applies to the two witnesses.
+The correspondence, edit and row induction statements remain separate.
 
 In 5c4d a selection that reads this window's length on the way into its
 slots has a descendant target or a range base at or below the window.
