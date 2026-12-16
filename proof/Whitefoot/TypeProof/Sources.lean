@@ -213,6 +213,23 @@ def SuccessfulRoots (enc : Encoding) (pr : Params) (l3 : L3Params) (p : Program)
   ∀ r, Entry pr l3 p r → EntrySuccess enc pr l3 p r → ∀ i, Reachable pr l3 p r i →
     ∀ t, TypeRoot pr l3 p i t → Stored inv t ∧ Concrete inv t ∧ ¬ CyclicBelow inv t
 
+/-- The signature must elaborate in its own scope, including referents.
+Checking the output of `paramMT` alone would admit the recovery type
+returned by `elabTy!` on a failed lookup. -/
+def SignatureTypes (inv : Inventory) (pr : Params) (l3 : L3Params) (n : String) (sig : Modules.Sig) : Prop :=
+  let sc := preludeScope pr l3 n sig
+  ∀ x ∈ sig.params ++ sig.results, ∃ t, elabTy sc none default x.ty = .ok t ∧
+    ArgumentType inv (boundsOf sc sc.d) (constBinders sig.generics).length t
+
+/-- Chapter 6 does not supply operation rows or prelude signatures.
+The former preserve the domain of the caller, the latter introduce
+their own binders before actual arguments are substituted. -/
+def RowsInDomain (pr : Params) (l3 : L3Params) : Prop :=
+  ∀ inv, ProgramInventory inv →
+    (∀ ctx nc op ts us t, l3.opResult op ts us = some t →
+      (∀ u ∈ ts ++ us, ArgumentType inv ctx nc u) → ArgumentType inv ctx nc t) ∧
+    ∀ n sig, l3.prelSig n = some sig → SignatureTypes inv pr l3 n sig
+
 def ScopeTypes (sc : NameScope) (inv : Inventory) : Prop :=
   let cx := (typeDecl sc inv).2
   let ctx := boundsOf sc sc.d
@@ -314,10 +331,11 @@ def ModuleVerdictSources : Prop :=
       let r := Modules.entryFunction (p.typed pr l3).ownRoot e
       L3.Entry pr l3 p r ∧ ∀ sc, L3.Defined pr l3 p r sc → L3.header sc = []
 
-/-- #1270. Module acceptance gives each declaration's value types, placement
-questions and written const arguments within its scope (`ScopeTypes`). -/
+/-- #1270. Given the external rows, module acceptance gives each
+declaration's value types, placement questions and written const
+arguments within its scope (`ScopeTypes`). -/
 def ScopeTypeSources : Prop :=
-  ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u →
+  ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u → L3.RowsInDomain pr l3 →
     let inv := Inventory.ofProgram pr l3 p
     ∀ m ∈ p.unitModules, ∀ f d, (f, d) ∈ moduleDecls p m →
       L3.ScopeTypes (NameScope.of pr l3 p m f d) inv
@@ -345,8 +363,8 @@ def TypedViewSources : Prop :=
     (∀ e, L3.Selected pr l3 p e →
       let r := Modules.entryFunction (p.typed pr l3).ownRoot e
       L3.Entry pr l3 p r ∧ ∀ sc, L3.Defined pr l3 p r sc → L3.header sc = []) ∧
-    ∀ m ∈ p.unitModules, ∀ f d, (f, d) ∈ moduleDecls p m →
-      L3.ScopeTypes (NameScope.of pr l3 p m f d) inv) ∧
+    (L3.RowsInDomain pr l3 → ∀ m ∈ p.unitModules, ∀ f d, (f, d) ∈ moduleDecls p m →
+      L3.ScopeTypes (NameScope.of pr l3 p m f d) inv)) ∧
   ∃ enc, L3.EncodingFaithful enc ∧ ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u →
     L3.ViewOf enc pr l3 p ∧ L3.SuccessfulRoots enc pr l3 p
 

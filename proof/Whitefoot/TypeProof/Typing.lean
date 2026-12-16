@@ -131,7 +131,7 @@ theorem typedViewSources_of_parts (entries : TypedViewsEntryFree) (verdicts : Mo
   refine ⟨entries, ?_, enc, faithful, ?_⟩
   · intro pr l3 sel p u hp
     obtain ⟨formed, fn6, regular, selected⟩ := verdicts pr l3 sel p u hp
-    exact ⟨formed, fn6, regular, selected, scopes pr l3 sel p u hp⟩
+    exact ⟨formed, fn6, regular, selected, fun rows => scopes pr l3 sel p u hp rows⟩
   · intro pr l3 sel p u hp
     exact ⟨view pr l3 sel p u hp, roots enc faithful pr l3 sel p u hp (view pr l3 sel p u hp)⟩
 

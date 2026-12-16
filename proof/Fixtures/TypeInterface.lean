@@ -7,6 +7,172 @@ namespace Kernel.Modules.Fixtures
 
 open Kernel.L3
 
+namespace FixtureRows
+
+variable {inv : Inventory}
+
+private theorem single {ctx : List Bound} {nc : Nat} {s : String} {t : Ty} {cs : List CArg}
+    (shape : (inv.find? (.prelude s)).map (fun d => (d.tparams.length, d.cparams)) =
+      some (1, cs.length)) (ht : ArgumentType inv ctx nc t) (hc : ∀ a ∈ cs, ConstScoped nc a) :
+    ArgumentType inv ctx nc (.named (.prelude s) [t] cs) := by
+  obtain ⟨d, hd, e⟩ := Option.map_eq_some_iff.mp shape
+  obtain ⟨one, n⟩ := Prod.mk.inj e
+  exact ArgumentType.named ⟨d, hd, one.symm, .inl n.symm⟩ (by simpa using ht) hc
+
+private theorem runtimeSlots {ctx : List Bound} {nc : Nat} {t : Ty}
+    (program : ProgramInventory inv) (ht : ArgumentType inv ctx nc t) :
+    ArgumentType inv ctx nc (.named (.prelude "Slots") [t] []) := by
+  obtain ⟨own, eq⟩ := program
+  let d : Decl := { isOpaque := true, modifier := .nocopy, tparams := [.none], cparams := 1,
+    fields := [measureField "len", measureField "cap"] }
+  refine ArgumentType.named ⟨d, ?_, rfl, .inr ⟨rfl, Rows.slotsRuntime, Rows.slotsConst,
+    rfl, rfl, rfl, List.mem_cons_self⟩⟩ (by simpa using ht) (by simp)
+  unfold Inventory.find?
+  rw [eq]
+  rfl
+
+private theorem lookupSig {n : String} {sig : Sig} {xs : List (String × Sig)}
+    (h : xs.lookup n = some sig) : (n, sig) ∈ xs := by
+  induction xs with
+  | nil => simp [List.lookup] at h
+  | cons x xs ih =>
+    obtain ⟨k, v⟩ := x
+    by_cases he : n = k
+    · subst k
+      simp [List.lookup] at h
+      cases h
+      exact List.mem_cons_self
+    · exact List.mem_cons_of_mem _ (ih (by simpa [List.lookup, he] using h))
+
+-- The table is finite. Reduce the written types in the actual signature's
+-- scope, leaving the inventory of the calling program arbitrary.
+set_option maxRecDepth 4096 in
+set_option maxHeartbeats 1200000 in
+private theorem signatures (program : ProgramInventory inv) (n : String) (sig : Sig)
+    (get : l3Fixture.prelSig n = some sig) : SignatureTypes inv fixtureParams l3Fixture n sig := by
+  have mem := lookupSig (xs := prelSigs) (n := n) get
+  have box {ctx nc} {t : Ty} (ht : ArgumentType inv ctx nc t) :
+      ArgumentType inv ctx nc (.named (.prelude "Box") [t] []) := by
+    refine single ?_ ht (by simp)
+    obtain ⟨_, eq⟩ := program
+    unfold Inventory.find?
+    rw [eq]
+    rfl
+  simp only [prelSigs, List.mem_cons, List.not_mem_nil, or_false] at mem
+  rcases mem with e | e | e | e | e | e <;> cases e
+  all_goals
+    simp only [SignatureTypes]
+    intro x hx
+    simp only [List.cons_append, List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at hx
+  · rcases hx with rfl | rfl
+    · exact ⟨.param 0, rfl, ArgumentType.param (by exact Nat.zero_lt_succ 0)⟩
+    · exact ⟨.named (.prelude "Box") [.param 0] [], rfl, box (ArgumentType.param (Nat.zero_lt_succ 0))⟩
+  · subst x
+    refine ⟨.named (.prelude "Slots") [.param 0] [.param 0], rfl,
+      single ?_ (ArgumentType.param (Nat.zero_lt_succ 0)) ?_⟩
+    · obtain ⟨_, eq⟩ := program
+      unfold Inventory.find?
+      rw [eq]
+      rfl
+    · simpa only [List.mem_singleton, forall_eq, ConstScoped] using Nat.zero_lt_succ 0
+  · rcases hx with rfl | rfl
+    · exact ⟨.param 0, rfl, ArgumentType.param (by exact Nat.zero_lt_succ 0)⟩
+    · refine ⟨.named (.prelude "Frozen") [.param 0] [], rfl,
+        single ?_ (ArgumentType.param (Nat.zero_lt_succ 0)) (by simp)⟩
+      obtain ⟨_, eq⟩ := program
+      unfold Inventory.find?
+      rw [eq]
+      rfl
+  · rcases hx with rfl | rfl
+    · exact ⟨Ty.u64, rfl, ArgumentType.u64⟩
+    · exact ⟨.named (.prelude "Box") [.named (.prelude "Slots") [.param 0] []] [], rfl,
+        box (runtimeSlots program (ArgumentType.param (Nat.zero_lt_succ 0)))⟩
+  · rcases hx with rfl | rfl
+    · exact ⟨Ty.u64, rfl, ArgumentType.u64⟩
+    · refine ⟨.named (.prelude "Box") [.named (.prelude "Paged") [.param 0] []] [], rfl,
+        box (single ?_ (ArgumentType.param (Nat.zero_lt_succ 0)) (by simp))⟩
+      obtain ⟨_, eq⟩ := program
+      unfold Inventory.find?
+      rw [eq]
+      rfl
+  · subst x
+    refine ⟨.named (.prelude "Ring") [.param 0] [.param 0], rfl,
+      single ?_ (ArgumentType.param (Nat.zero_lt_succ 0)) ?_⟩
+    · obtain ⟨_, eq⟩ := program
+      unfold Inventory.find?
+      rw [eq]
+      rfl
+    · simpa only [List.mem_singleton, forall_eq, ConstScoped] using Nat.zero_lt_succ 0
+
+end FixtureRows
+
+theorem fixture_rows : RowsInDomain fixtureParams l3Fixture := by
+  intro inv program
+  refine ⟨?_, FixtureRows.signatures program⟩
+  intro ctx nc op ts us t result args
+  simp only [l3Fixture] at result
+  split at result
+  · cases result
+    exact ArgumentType.bool program
+  · split at result
+    · obtain ⟨xs, rfl⟩ := List.getLast?_eq_some_iff.mp result
+      exact args t (by simp)
+    · cases us with
+      | nil => cases result
+      | cons x xs =>
+        cases result
+        exact args _ (List.mem_append_right _ List.mem_cons_self)
+
+namespace FixtureRows
+
+-- A failing lookup must rule out the interface even when paramMT would
+-- recover with unit. Exercise the same obligation for reference results.
+private def withResult (kind : String) (ty : TyW) : L3Params :=
+  { l3Fixture with prelSig := fun _ => some { results := [{ name := "r", kind, ty }] } }
+
+private theorem resultInDomain {kind : String} {ty : TyW}
+    (h : RowsInDomain fixtureParams (withResult kind ty)) :
+    let sig : Sig := { results := [{ name := "r", kind, ty }] }
+    let sc := preludeScope fixtureParams (withResult kind ty) "place_back" sig
+    ∃ t, elabTy sc none default ty = .ok t ∧ Applied (Inventory.of []) t := by
+  let x : Param := { name := "r", kind, ty }
+  obtain ⟨t, ok, ht⟩ := (h (Inventory.of []) ⟨[], rfl⟩).2 "place_back"
+    { results := [x] } rfl x List.mem_cons_self
+  exact ⟨t, ok, ht.1⟩
+
+set_option maxRecDepth 4096 in
+private theorem unknownResult (kind : String) :
+    ¬ RowsInDomain fixtureParams (withResult kind (tyN "Unknown")) := by
+  intro h
+  obtain ⟨t, ok, _⟩ := resultInDomain h
+  have impossible := congrArg Except.toOption ok
+  change (none : Option Ty) = some t at impossible
+  cases impossible
+
+example : ¬ RowsInDomain fixtureParams (withResult "" (tyN "Unknown")) := unknownResult ""
+example : ¬ RowsInDomain fixtureParams (withResult "&" (tyN "Unknown")) := unknownResult "&"
+
+-- A successful lookup alone still admits Option with its argument missing.
+set_option maxRecDepth 4096 in
+example : ¬ RowsInDomain fixtureParams (withResult "" (tyN "Option")) := by
+  intro h
+  obtain ⟨t, ok, ht⟩ := resultInDomain h
+  change (Except.ok (.named (.prelude "Option") [] []) : Except (Option Rejection) Ty) = .ok t at ok
+  cases ok
+  obtain ⟨d, hd, arity, _⟩ := (applied_named.mp ht).1
+  have wrong := congrArg (Option.map fun d : Decl => d.tparams.length) hd
+  change some 1 = some d.tparams.length at wrong
+  rw [← arity] at wrong
+  cases wrong
+
+example : ¬ RowsInDomain fixtureParams { l3Fixture with opResult := fun _ _ _ => some (.param 5) } := by
+  intro h
+  have ht := (h (Inventory.of []) ⟨[], rfl⟩).1 [] 0 "+" [] [Ty.u64, Ty.u64] (.param 5) rfl
+    (by simpa using (ArgumentType.u64 (inv := Inventory.of []) (ctx := []) (nc := 0)))
+  exact Nat.not_lt_zero 5 (ht.2.1 5 List.mem_cons_self)
+
+end FixtureRows
+
 -- FN-3 expands Key<K> to the type and the hash function, before the
 -- following const and type. Each index counts only earlier peers.
 private def groupKinds : List Kind :=
