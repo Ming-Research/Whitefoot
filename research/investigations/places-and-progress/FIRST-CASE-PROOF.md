@@ -825,3 +825,40 @@ unclear, repeat the affected check once on the same revision and retain
 both readings. A different rebuild cannot clear the first by comparison.
 Report a failed criterion with the figures to the owner before proceeding.
 Leave the budget table unchanged.
+
+### Integration without the two kernel closures
+
+[Run 49718807457](https://github.com/Ming-Research/Whitefoot/actions/runs/49718807457/job/153157071765)
+checked the short execution at `6f6e7b684` before #1338. The correct rules
+passed. With `noLeave`, the fold caught the parent's stale root at phase 8
+while only the child moved. Filtering to arrivals gave no problem.
+
+After PR887, [the proof job on `84b326880`](https://github.com/Ming-Research/Whitefoot/actions/runs/49720813086/job/153163656504)
+built the integration with main `10b380f59`. The five new arguments of
+`StepWalk` give origins and modes. The proof that new strands have taken
+zero steps needs only the strand list and records. The comparison, trace
+and reachability properties in `MachineKey` and `FirstCaseProof.Fixed`
+have the signatures above.
+
+* AMD EPYC 7763, Lean 4.35.0, restore
+  `fast-proof-v1-Linux-01e3f23741217a5447da694625317901ceeb856ae089fe9823062f9ab416dede-w1175-`.
+  The driver projected 453 of 533 modules from 95 changed sources.
+  The linked Lake log lists 450 fresh `Whitefoot` and `Fixtures` modules
+  plus `Syntax`, `StandardAxioms`, `Theorems` and `Runs` (`Built` lines,
+  excluding C objects and executables).
+* `proof-build-cached-wide` exited 0 in 800.96 s against the 235 s
+  `proof-build` row. Its peak was 12,081 of 13,935 MiB, leaving 1,854 MiB.
+  The smallest margin remains 1,163 MiB. The job passed with overruns
+  in that build and in `proof-runs` (60.3 of 45 s).
+* Lake built `FactsClosure` in 2.1 s, `FirstCaseProof.Fixed` in 3.2 s,
+  `FirstCaseDivisionFacts` in 20 s and `Fixtures.FirstCaseStates` in 8.3 s.
+  The longest were `SyntaxProof.Select` (107 s), `FirstCaseWalk` (106 s)
+  and `OverlapCaseProof.Judged` (76 s). The latter two depend on the
+  changed `FirstCase`. This build gives no time allowance.
+
+PR888 then changed the meaning of coverage. A relation frame may supply a
+default for a value with no content. The divisor proof now uses an
+unconditional type fact to establish content, checks that the root has
+ordinary store agreement and uses only facts without a condition or a
+result route. This changes the integration base before measuring the
+closures.

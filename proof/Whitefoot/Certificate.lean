@@ -96,6 +96,7 @@ def Rel.writtenKey : Rel → String
     s!"(cmp {w.2.cmp.tag} {w.1.norm.key})"
   | .defined q a b => s!"(defined {q.quote} {a.norm.key} {b.norm.key})"
   | .isV t neg v => s!"(is {t.norm.key} {neg} {v.quote})"
+  | .paired a b => s!"(paired {a.norm.key} {b.norm.key})"
   | .unchanged t => s!"(unchanged {t.norm.key})"
   | .bare t => s!"(bare {t.norm.key})"
 
@@ -201,6 +202,9 @@ def PrfCondition.text : PrfCondition → String
 /-- What an obligation's goal states, as text. -/
 def Obligation.goalText : Obligation → String
   | .defined _ _ t => s!"(defined {t.key})"
+  | .scopedDefined _ _ bs t =>
+    let ctx := bs.map fun b => s!"({b.var.quote} {b.lo.norm.key} {b.hi.norm.key})"
+    s!"(defined {ctx} {t.key})"
   | .holds _ _ s _ => s.writtenKey
   | .routed _ _ s => s.writtenKey
   | .entails ps g => s!"(entails {ps.map Stated.writtenKey} {g.writtenKey})"

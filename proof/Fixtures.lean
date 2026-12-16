@@ -92,6 +92,7 @@ import Fixtures.MemberSteps
 import Fixtures.MemberOrigins
 import Fixtures.MemberTransfer
 import Fixtures.InvariantCounterexamples
+import Fixtures.StateCounterexamples
 import Fixtures.OpJudgmentCases
 import Fixtures.OpCounterexamples
 import Fixtures.SegmentCounterexamples

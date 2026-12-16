@@ -90,7 +90,7 @@ def Term.sameOperand : Term → Term → Bool
 `op` with the integer `k`. -/
 def State.statesCmp {σ : StateSetting} (st : State σ) (op : Cmp) (x : String) (k : Int) : Bool :=
   st.facts.any fun f =>
-    f.cond.isEmpty &&
+    f.plain &&
       match f.stated with
       | .rel (.cmp op' (.name y) (.lit _ _ k')) => op' == op && y == x && k' == k
       | _ => false
@@ -113,7 +113,7 @@ def stateDerive {σ : StateSetting} (st : State σ) (opds : List Term) : Rel →
 of the row spelled `q` over the operands `opds` [REL-1]. -/
 def stateHasFact {σ : StateSetting} (st : State σ) (q : String) (opds : List Term) : Bool :=
   st.facts.any fun f =>
-    f.cond.isEmpty &&
+    f.plain &&
       match f.stated, opds with
       | .rel (.defined q' a b), [x, y] => q' == q && a.sameOperand x && b.sameOperand y
       | _, _ => false
@@ -265,19 +265,13 @@ theorem evalNode_readWhole {v : SValuation} {memo : List (String × Option Held)
   have hk' := readWholeOf?_eq hk
   simp only at hk'
   subst hk'
-  unfold contentIn
-  cases hc : (memo.lookup ver).join with
-  | none => simp [evalNode, hc] at h
+  change (contentIn memo ver).filter (fun t => inTypeRange σ t ty) = some (.owned w) at h
+  cases hc : contentIn memo ver with
+  | none => simp [hc, Option.filter] at h
   | some hv =>
-    cases hv with
-    | owned w0 =>
-      cases ht : T ver with
-      | none => simp [evalNode, hc, ht] at h
-      | some ty' =>
-        simp [evalNode, hc, ht, walkPath, Owned.at?] at h
-        rw [h]
-    | ref _ => simp [evalNode, hc] at h
-    | range _ _ => simp [evalNode, hc] at h
+    cases ht : inTypeRange σ hv ty with
+    | false => simp [hc, Option.filter, ht] at h
+    | true => simpa [hc, Option.filter, ht] using h
 
 /-- Where the first node named `x` reads the version `ver` whole, `x` holds
 an owned value only where `ver` holds it. -/
@@ -310,24 +304,46 @@ theorem readsWhole_content {v : SValuation} {T : String → Option σ.Ty} :
       simp only [hvn', Bool.false_eq_true, ↓reduceIte]
       exact readsWhole_content ns hr hx
 
-/-- A root of a state's frame holds its value's content. -/
+/-- A frame lookup gives the value's content when the value has one.
+Without this premise the frame may supply the type's default. -/
 theorem frameOf_lookup {st : State σ} {memo : List (String × Option Held)} {entry now : Store}
     {hist : σ.History} {x : String} {e : RootEntry σ.toRelSetting}
-    (h : (frameOf σ st memo entry now hist).lookup x = some e) : contentIn memo x = some e.held := by
+    (h : (frameOf σ st memo entry now hist).lookup x = some e)
+    (existsContent : (contentIn memo x).isSome = true) : contentIn memo x = some e.held := by
   unfold RelFrame.lookup frameOf at h
   have hname := List.find?_some h
   obtain ⟨n, _, hn⟩ := List.mem_filterMap.mp (List.mem_of_find?_eq_some h)
   cases hk : n.kind with
-  | ver _ => simp [hk] at hn
+  | ver _ => simp [frameEntry, hk] at hn
   | val _ =>
-    cases hc : contentIn memo n.name with
-    | none => simp [hk, hc] at hn
+    cases hc : frameHeld σ memo n with
+    | none => simp [frameEntry, hk, hc] at hn
     | some held =>
-      simp only [hk, hc, Option.some.injEq] at hn
+      simp [frameEntry, hk, hc] at hn
       subst hn
       have hx : n.name = x := by simpa using hname
-      rw [← hx]
-      exact hc
+      rw [← hx] at existsContent ⊢
+      cases hm : contentIn memo n.name with
+      | none => simp [hm] at existsContent
+      | some _ => simpa only [frameHeld, hm] using hc
+
+/-- An unconditional type fact requires actual content at its read. -/
+theorem FactsHold.readPlain_content {st : State σ} {v : SValuation} {entry now : Store}
+    {hist : σ.History} {x : String} (h : FactsHold σ st v entry now hist)
+    (hv : st.isVal x = true) (hr : st.readPlain x = true) :
+    (contentIn (evalAll σ v st) x).isSome = true := by
+  obtain ⟨f, hf, ok⟩ := List.any_eq_true.mp hr
+  simp only [Bool.and_eq_true, Fact.plain] at ok
+  obtain ⟨⟨ht, hc, _⟩, hx⟩ := ok
+  exact (h f hf (by rw [List.isEmpty_iff.mp hc]; rfl)).2 (by simpa using ht)
+    x (List.contains_iff_mem.mp hx) hv
+
+theorem FactsHold.plain {st : State σ} {v : SValuation} {entry now : Store}
+    {hist : σ.History} (h : FactsHold σ st v entry now hist) {f : Fact} (hf : f ∈ st.facts)
+    (hp : f.plain = true) :
+    Holds σ.toRelSetting (frameOf σ st (evalAll σ v st) entry now hist) f.stated := by
+  simp only [Fact.plain, Bool.and_eq_true, List.isEmpty_iff, Option.isNone_iff_eq_none] at hp
+  exact (h f hf (by rw [hp.1]; rfl)).1 (by simp [Fact.Selected, hp.2])
 
 end Guard
 
@@ -429,17 +445,19 @@ theorem nonnegOf?_eq {s : Stated} {x : String} (h : nonnegOf? s = some x) :
     · contradiction
   · contradiction
 
-/-- Whether state `st` states, under no condition, that the value it reads
-whole of the version of root `root` is not 0, and that it is not negative,
-the version being the root's in `st`. -/
+/-- The divisor is a whole read of an ordinary root, with an unconditional
+type fact and unconditional facts that it is nonzero and nonnegative.
+For a formal referent, agreement could cover just part of its contents. -/
 def divisorGuarded (st : State firstCaseStateSetting) (root : String) : Bool :=
+  (st.formal? root).isNone &&
   match st.rootVer root with
   | some ver =>
     st.facts.any fun f =>
-      f.cond.isEmpty &&
+      f.plain &&
         match neZeroOf? f.stated with
         | some x =>
-          readsWhole st.nodes x ver && st.facts.any fun g => g.cond.isEmpty && nonnegOf? g.stated == some x
+          st.isVal x && st.readPlain x && readsWhole st.nodes x ver &&
+            st.facts.any fun g => g.plain && nonnegOf? g.stated == some x
         | none => false
   | none => false
 
@@ -459,10 +477,14 @@ theorem mem_of_rootLookup {β : Type} {a : String} {b : β} :
 
 theorem divisorGuarded_spec {st : State firstCaseStateSetting} {root : String}
     (h : divisorGuarded st root = true) :
-    ∃ ver x, (root, ver) ∈ st.roots ∧ readsWhole st.nodes x ver = true ∧
-      (∃ f ∈ st.facts, f.cond = [] ∧ ∃ b sg, f.stated = .rel (.cmp .ne (.name x) (.lit b sg 0))) ∧
-      (∃ g ∈ st.facts, g.cond = [] ∧ ∃ b sg k, 0 ≤ k ∧ g.stated = .rel (.cmp .le (.lit b sg k) (.name x))) := by
+    st.formal? root = none ∧
+    ∃ ver x, (root, ver) ∈ st.roots ∧ st.isVal x = true ∧ st.readPlain x = true ∧
+      readsWhole st.nodes x ver = true ∧
+      (∃ f ∈ st.facts, f.plain = true ∧ ∃ b sg, f.stated = .rel (.cmp .ne (.name x) (.lit b sg 0))) ∧
+      (∃ g ∈ st.facts, g.plain = true ∧ ∃ b sg k, 0 ≤ k ∧ g.stated = .rel (.cmp .le (.lit b sg k) (.name x))) := by
   unfold divisorGuarded at h
+  obtain ⟨ordinary, h⟩ := Bool.and_eq_true_iff.mp h
+  refine ⟨Option.isNone_iff_eq_none.mp ordinary, ?_⟩
   split at h
   · rename_i ver hver
     obtain ⟨f, hf, hfb⟩ := List.any_eq_true.mp h
@@ -471,13 +493,13 @@ theorem divisorGuarded_spec {st : State firstCaseStateSetting} {root : String}
     split at hm
     · rename_i x hx
       simp only [Bool.and_eq_true] at hm
-      obtain ⟨hr, hg⟩ := hm
+      obtain ⟨⟨⟨hv, hread⟩, hr⟩, hg⟩ := hm
       obtain ⟨g, hg', hgb⟩ := List.any_eq_true.mp hg
       simp only [Bool.and_eq_true] at hgb
       obtain ⟨hgc, hgx⟩ := hgb
       have hgx' : nonnegOf? g.stated = some x := by simpa using hgx
-      exact ⟨ver, x, mem_of_rootLookup hver, hr, ⟨f, hf, List.isEmpty_iff.mp hc, neZeroOf?_eq hx⟩,
-        ⟨g, hg', List.isEmpty_iff.mp hgc, nonnegOf?_eq hgx'⟩⟩
+      exact ⟨ver, x, mem_of_rootLookup hver, hv, hread, hr, ⟨f, hf, hc, neZeroOf?_eq hx⟩,
+        ⟨g, hg', hgc, nonnegOf?_eq hgx'⟩⟩
     · contradiction
   · contradiction
 
@@ -487,25 +509,27 @@ nor negative. -/
 theorem guarded_divisor {st : State firstCaseStateSetting} {root : String} (hg : divisorGuarded st root = true)
     {a : ArrivalAt firstCaseStateSetting} (hc : Covers firstCaseStateSetting st a) :
     ∃ p bits sg z, a.place root = some p ∧ a.store.get? p = some (.owned (.int bits sg z)) ∧ z ≠ 0 ∧ 0 ≤ z := by
-  obtain ⟨ver, x, hmem, hr, ⟨f, hf, hfc, b, sg, hfs⟩, ⟨g, hg', hgc, b', sg', k, hk, hgs⟩⟩ :=
+  obtain ⟨ordinary, ver, x, hmem, hv, hread, hr,
+      ⟨f, hf, hfc, b, sg, hfs⟩, ⟨g, hg', hgc, b', sg', k, hk, hgs⟩⟩ :=
     divisorGuarded_spec hg
   obtain ⟨v, _, _, _, hroots, hfacts⟩ := hc
   obtain ⟨p, hp, hpv⟩ := hroots (root, ver) hmem
-  have h1 := hfacts f hf (by rw [hfc]; rfl)
+  simp only [RootAgreement, ordinary] at hpv
+  have h1 := FactsHold.plain hfacts hf hfc
   rw [hfs] at h1
   obtain ⟨z, hz, hne⟩ := evalRel_cmp_lit_right h1
-  have h2 := hfacts g hg' (by rw [hgc]; rfl)
+  have h2 := FactsHold.plain hfacts hg' hgc
   rw [hgs] at h2
   obtain ⟨z', hz', hle⟩ := evalRel_cmp_lit_left h2
   rw [hz] at hz'
   simp only [Option.some.injEq, Val.int.injEq] at hz'
   subst hz'
   obtain ⟨e, he, bits, sg2, hh⟩ := evalVal_name_firstCase rfl hz
-  have hcx := frameOf_lookup he
+  have hcx := frameOf_lookup he (FactsHold.readPlain_content hfacts hv hread)
   rw [hh] at hcx
   have hcv := readsWhole_content (v := v) (T := st.tyOf) st.nodes hr hcx
   refine ⟨p, bits, sg2, z, hp, ?_, ?_, ?_⟩
-  · rw [hpv]
+  · rw [hpv.1]
     exact hcv
   · simpa [Cmp.eval] using hne
   · simp only [Cmp.eval, decide_eq_true_eq] at hle

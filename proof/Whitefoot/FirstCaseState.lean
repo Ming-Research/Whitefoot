@@ -223,17 +223,19 @@ def firstCaseLitTy : Owned → Option MT
 /-- The functions a call of a source may name, each by the name its callee
 resolves to: the source's functions, and `std::process::exit_status`,
 `fn exit_status(code: u8) -> result: ExitStatus pure` in appendix B
-[HOST-1]. No declaration of the first case or its variants writes a
-contract clause. -/
+[HOST-1]. Each call checks its arguments against the declared types
+even though the contracts have no clauses. -/
 def firstCaseDeclared (src : Source) (name : String) : Option (DeclaredFn firstCaseStateSetting) :=
+  let decl := fun (names : List String) (params : List (String × MT)) (r : String) (ty : Ty) =>
+    ({ params := names, contract := { params := names, result := r, requires := [], ensures := [] },
+       resultTy := MT.owned ty, ctx := { params, results := [(r, MT.owned ty)] } } : DeclaredFn firstCaseStateSetting)
   if name == "std::process::exit_status" then
-    some { params := ["code"], contract := { params := ["code"], result := "result", requires := [], ensures := [] },
-           resultTy := MT.owned exitStatusTy }
+    some (decl ["code"] [("code", .owned (.int 8 false))] "result" exitStatusTy)
   else
     match src.fn? name, firstCaseResult src name with
     | some f, some (r, t) =>
-      some { params := f.params, contract := { params := f.params, result := r, requires := [], ensures := [] },
-             resultTy := MT.owned t }
+      let params := (firstCaseParamTys src name).map fun (x, ty, _) => (x, ty)
+      some (decl f.params params r t)
     | _, _ => none
 
 /-- The type of a place, given the bindings in scope by source name: its

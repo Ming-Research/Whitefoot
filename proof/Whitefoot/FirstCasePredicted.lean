@@ -93,7 +93,7 @@ def cmpOf (st : State σ) : Rel → Option (Cmp × Side × Side)
 /-- Whether a fact of the state with no condition states `a op b`, in
 either order. -/
 def states (st : State σ) (op : Cmp) (a b : Side) : Bool :=
-  st.facts.any fun f => f.cond.isEmpty &&
+  st.facts.any fun f => f.plain &&
     match f.stated with
     | .rel r =>
       match st.cmpOf r with

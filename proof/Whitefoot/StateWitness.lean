@@ -37,7 +37,7 @@ structure Wit where
 /-- The witness after an edge: each value of its own and each version with
 no cases it makes, by the node's kind in the state it reaches, holds what
 the store holds at its root's place, none where it holds nothing. -/
-def witnessOver {σ : StateSetting} (st : State σ) (w : Wit) (x : Arrive) (place : String → Option Place)
+def witnessOver {σ : StateSetting} (st : State σ) (w : Wit) (x : Arrive σ) (place : String → Option Place)
     (store : Store) : Wit :=
   x.owns.foldl (fun (w : Wit) (nr : String × String) =>
     let (n, r) := nr
