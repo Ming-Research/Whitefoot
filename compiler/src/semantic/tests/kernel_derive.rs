@@ -88,6 +88,41 @@ fn block_id(block: usize) -> IrBlockId {
     IrBlockId(u32::try_from(block).expect("a block id"))
 }
 
+#[test]
+fn the_first_concurrent_program_refutes_a_zero_trip_loop() {
+    use crate::ir::{IrRegionId, IrRegionKind};
+    use crate::semantic::kernel::state::loops::Iterations;
+
+    let first = include_str!("../../../../tests/programs/bound_context_block_end.wf");
+    let empty = first.replacen("0_u64..1_u64", "0_u64..0_u64", 1);
+    for (source, expected) in [(first, Outcome::Refuted), (empty.as_str(), Outcome::Proved)] {
+        let recording = Recording::keeping(&["main"]);
+        with_semantics(source.as_bytes(), |outcome| {
+            assert!(matches!(outcome, super::SemanticOutcome::Complete(_)), "{outcome:?}");
+        });
+        let (_, forms) = recording.finish();
+        let [form] = forms.as_slice() else {
+            panic!("one analysis form for main");
+        };
+        let mut regions = form.form.analysis.regions.iter().enumerate().filter_map(|(index, region)| {
+            matches!(region.kind, IrRegionKind::CountedLoop(_)).then_some(index)
+        });
+        let region = IrRegionId::from_index(regions.next().expect("a counted loop")).expect("its region id");
+        assert!(regions.next().is_none(), "one counted loop in main");
+
+        let mut state = form.state().expect("main's state forms");
+        let Iterations::Counted(counted) = state.counted_loop(region).expect("the loop forms") else {
+            panic!("the loop has a backedge");
+        };
+        // Only the first test sees the lower endpoint as the binder. The
+        // same source exit is reachable after the loop body has run.
+        let zero_trips = compare(&Sum::term(counted.lower), Written::GreaterEqual, &Sum::term(counted.upper))
+            .expect("the two endpoints form a comparison");
+        let result = judge(&mut state, counted.entry, &zero_trips).expect("the comparison is judged");
+        assert_eq!(result.outcome, expected);
+    }
+}
+
 /// Runs `run` on the state of the function `name` of `items`, once for each
 /// of its local invariants, with the invariant's point, name and relation
 /// over the state's values.
