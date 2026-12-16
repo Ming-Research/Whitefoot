@@ -384,61 +384,55 @@ def intermediateQuestions (cx : TCtx) (i : Nat) (stmt : StmtW) (sub : Ty → Ty)
       exchange ++ e.atoms.flatMap (operand dest) ++ (indexed ts).flatMap fun (k, t) =>
         partQuestions cx.inv (sub t) (resultSite cx.inv c.site args templates[k]?)
 
-/-- A raw exchange takes its written type argument at the exchange
-operand's place, at the point where the function argument occurs. -/
-def rawExchanges (sc : NameScope) (sub : Ty → Ty) : List (Point × LocatedQuestion) :=
-  (L3.rawTokens sc.d).filterMap fun (pt, site, q, k, rest) => do
+/-- The rawArgSites index counts every function argument, including
+nested ones, before filtering for exchanges. In rawItems the signatures
+of function parameters immediately follow the declaration's written types.
+Only those signatures belong to positions in the generic list. -/
+private def formalOwners (d : DeclView) : Array (Option Nat) :=
+  let formals := (indexed d.header.generics).flatMap fun (i, g) =>
+    (g.fnSig.toList.flatMap L3.signatureTypes).flatMap fun w =>
+      (L3.rawIn none d.site w).map fun _ => some i
+  if formals.isEmpty then #[] else
+    let written := d.writtenTypes.flatMap fun (pt, w, s) => L3.rawIn pt s w
+    (List.replicate written.length none ++ formals).toArray
+
+/-- A raw exchange retains its statement point, its enclosing generic
+parameter if any, and the original site of the written argument. -/
+def rawExchanges (sc : NameScope) (sub : Ty → Ty) : List (Point × Option Nat × LocatedQuestion) :=
+  let owners := formalOwners sc.d
+  (indexed (L3.rawTokens sc.d)).filterMap fun (j, pt, site, q, k, rest) => do
     let .ok (.target (.prelude n _) _) := lookup sc (fnArgUse q pt site) | none
     guard (sc.l3.exchange n)
     let (items, _) ← takeItems (rest.length + 1) k rest
     let some [.ty t] := (expandArgs sc pt site items).1 | none
-    return (pt, ⟨.value (sub t), .exchangeOperand, .targ⟩, site)
-
-/-- A group path can carry its own span or have a separate use in the
-declaration or record. Match repeated paths in generic order, between
-the previous occurrence and the next explicit span. Without a span,
-keep the introduction after its predecessor in the stable sort. -/
-def introductionSites (d : DeclView) (uses : List Modules.Use) :
-    List (Nat × Modules.Generic × Site) := Id.run do
-  let mut previous : Option Site := none
-  let mut out := []
-  for (i, g) in indexed d.header.generics do
-    if g.kind == "interface" then
-      let span := match g.groupSite with
-        | some s => some s
-        | none =>
-          let start := (previous.map (·.stop)).getD d.site.start
-          let next := (d.header.generics.drop (i + 1)).findSome? (·.groupSite)
-          let stop := (next.map (·.start)).getD d.site.stop
-          let sites := (d.clientNames.map Prod.fst ++ uses).filterMap fun u => do
-            let q ← g.group
-            guard (u.kind.path? == some q && u.site.file == d.site.file)
-            guard (start ≤ u.site.start ∧ u.site.stop ≤ stop)
-            return u.site
-          (sites.mergeSort fun a b => decide (a.start ≤ b.start)).head?
-      if let some s := span then previous := some s
-      out := (i, g, previous.getD d.site) :: out
-  return out.reverse
+    return (pt, owners[j]?.getD none, ⟨.value (sub t), .exchangeOperand, .targ⟩, site)
 
 /-- FN-3 expands each introduction separately. Resolve the exchange in
 the interface, rename its binders into the enclosing declaration, then
 apply the instance substitution. Order by the introduction in this
 declaration, but report the written argument in the interface. -/
-def introducedExchanges (sc : NameScope) (sub : Ty → Ty) : List (Site × LocatedQuestion) :=
-  (introductionSites sc.d (sc.p.view sc.f).uses).flatMap fun (i, g, site) =>
+def introducedExchanges (sc : NameScope) (sub : Ty → Ty) : List (Nat × LocatedQuestion) :=
+  (indexed sc.d.header.generics).flatMap fun (i, g) =>
+    if g.kind != "interface" then [] else
     match groupScope sc g with
     | none => []
     | some (_, isc) =>
       let xs := forwardedArgs sc i g
       let rename := Ty.subst (XArg.types xs) (XArg.consts xs)
-      (rawExchanges isc (sub ∘ rename)).map fun (_, q) => (site, q)
+      (rawExchanges isc (sub ∘ rename)).map fun (_, _, q) => (i, q)
 
-private def inSourceOrder (qs : List LocatedQuestion)
-    (members : List (Site × LocatedQuestion) := []) : List LocatedQuestion :=
-  if members.isEmpty then qs.mergeSort (fun a b => decide (a.2.start ≤ b.2.start))
-  else
-    let tagged := members ++ qs.map fun q => (q.2, q)
-    (tagged.mergeSort (fun a b => decide (a.1.start ≤ b.1.start))).map Prod.snd
+private def inSourceOrder (qs : List LocatedQuestion) : List LocatedQuestion :=
+  qs.mergeSort (fun a b => decide (a.2.start ≤ b.2.start))
+
+/-- The generic list precedes ordinary parameters, results and fields.
+Use each introduction's or function parameter's ordinal there. A path
+inside a signature may forward an earlier group [FN-3]. -/
+private def headerQuestions (qs : List LocatedQuestion) (raw : List (Option Nat × LocatedQuestion))
+    (members : List (Nat × LocatedQuestion)) : List LocatedQuestion :=
+  let formals := raw.filterMap fun (owner, q) => owner.map (·, q)
+  let other := raw.filterMap fun (owner, q) => if owner.isNone then some q else none
+  let ordered := (members ++ formals).mergeSort fun a b => decide (a.1 ≤ b.1)
+  ordered.map Prod.snd ++ inSourceOrder (qs ++ other)
 
 /-- Field types lose their function arguments during elaboration. Read
 the exchanges from the declaration and substitute the same type and
@@ -449,7 +443,7 @@ def nominalPlacementQuestions (sc : NameScope) (σ : List Ty) (ρ : List CArg) :
     let t := sub (elabTy! sc none f.ty)
     let s := if f.payload then ValuePlace.payloadField else .field
     ((⟨.value t, s, .targ⟩, f.site) : LocatedQuestion)
-  inSourceOrder (fields ++ (rawExchanges sc sub).map Prod.snd) (introducedExchanges sc sub)
+  headerQuestions fields ((rawExchanges sc sub).map Prod.snd) (introducedExchanges sc sub)
 
 /-- Interleave raw function arguments with the types enclosing them
 before the body, then with the expressions of each statement. References
@@ -472,7 +466,7 @@ def declarationQuestions (cx : TCtx) (args : Option (List Ty × List CArg))
   let exchanges := rawExchanges cx.sc sub
   let rawAt := fun pt => exchanges.filterMap fun (p, q) => if pt == p then some q else none
   let members := if args.isSome then introducedExchanges cx.sc sub else []
-  let beforeBody := inSourceOrder (fields ++ header ++ rawAt none) members
+  let beforeBody := headerQuestions (fields ++ header) (rawAt none) members
   beforeBody ++ (indexed d.stmts).flatMap fun (i, stmt) =>
     -- The letValue local is recorded at the initializer, but each give
     -- supplies its binding [GIVE-1, GIVE-2]. A direct move already asks
@@ -488,7 +482,7 @@ def declarationQuestions (cx : TCtx) (args : Option (List Ty × List CArg))
         | .owned t => ask t .binding d.site
         | _ => []
     inSourceOrder (bindingSites cx i stmt.kind sub bindings ++
-      rawAt (some i) ++ intermediateQuestions cx i stmt sub)
+      (rawAt (some i)).map Prod.snd ++ intermediateQuestions cx i stmt sub)
 
 /-- Signature and body placements for a function inspection. Nominal
 fields have their own inspection at an instance. -/

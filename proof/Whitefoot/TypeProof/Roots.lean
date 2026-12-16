@@ -46,9 +46,9 @@ def RootChecks (e : SuccessfulEntry) : Prop :=
       let ρ := constants d.args
       let sub := Ty.subst (typeParts d.args) ρ
       constQuestions d.scope ρ = [] ∧
-      (∀ pt q site, (pt, q, site) ∈ rawExchanges d.scope sub →
+      (∀ pt owner q site, (pt, owner, q, site) ∈ rawExchanges d.scope sub →
         judgeType9 e.inv [q] = .accept) ∧
-      (∀ atGroup q site, (atGroup, q, site) ∈ introducedExchanges d.scope sub →
+      (∀ gi q site, (gi, q, site) ∈ introducedExchanges d.scope sub →
         judgeType9 e.inv [q] = .accept) ∧
       ∀ f ∈ d.scope.d.fields,
         let t := sub (elabTy! d.scope none f.ty)
