@@ -3365,6 +3365,26 @@ of `RealizesProgram`. For the corrected negative fixture require
 `premisesMissed` alone omits the judgment, program form and argument
 apartness that `missesOnly` also checks.
 
+#### The second address of an exchange (#1403)
+
+The [proof job on `8aceaec41`](https://github.com/Ming-Research/Whitefoot/actions/runs/49827987221/job/153528042313)
+ran `exchangeSlots` in `proof/Fixtures/OwnershipTargets.lean`. The patched
+row reads a ring and its first logical slot, then installs a replacement
+ring and writes a slot. All three variants pass the fixture's program
+premises. With the original head, the second read and write use slot 0
+and the step realizes. With the head advanced, writing the saved slot 0
+fails realization while writing the newly selected slot 1 realizes. The
+probe uses the actual row interpreter and realization checks. Its exchange
+operands are a ring and its descendant slot, which [OP-11] rules out.
+
+`evAccesses` lists the two operand reads before the two writes.
+`accessesHeldFrom` resolves each in its own snapshot. `eventSelectionsMatch`
+checks the saved selection for a take and a self-tail call, and leaves an
+exchange's two pairs of access records unconnected. Check the address of
+each exchange write against its operand read at that event's positions.
+The corrected proof can use both the address selected before the writes
+and the checked destination type at each write.
+
 ### Block E's corrections (#818)
 
 Block E's research found twelve programs the model accepts, each run through
