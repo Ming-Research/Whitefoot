@@ -510,7 +510,7 @@ private theorem callEq (pt : Point) (c : CallW) :
     callTy (inContext es cx) pt c = callTy cx pt c := by
   simp only [callTy, resolveEq, constructEq, atomEq, cxScope, tyEq, scL3, memberEq, checkArgsEq,
     formalEq, scPr, scProgram, scModule, scFile, ofEq, paramsEq, expandedArgsEq, boundFaultsEq,
-    paramEq, cxInv, sourceSigEq]
+    paramEq, sourceSigEq]
 
 private theorem exprEq (pt : Point) (e : ExprW) :
     exprTy (inContext es cx) pt e = exprTy cx pt e := by
