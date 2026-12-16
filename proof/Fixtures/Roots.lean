@@ -224,10 +224,6 @@ private def fieldExchange (first : Bool) : Program :=
 #guard moduleErrors (fieldExchange true) == [(.semantic, headerSwap)]
 #guard moduleErrors (fieldExchange false) == [(.semantic, refused (cat 108 148) .field "type")]
 
-#eval moduleErrors (delivered true false)
-#eval moduleErrors headerExchange
-#eval moduleErrors (fieldExchange true)
-
 /-! MOD-8 still requires a definition. Inspect the reached instance
 independently, including the caller and call site on the reported error. -/
 

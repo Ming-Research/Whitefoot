@@ -396,10 +396,14 @@ private def rawExchanges (sc : NameScope) (sub : Ty → Ty) : List (Point × Loc
     let some [.ty t] := (expandArgs sc pt site items).1 | none
     return (pt, ⟨.value (sub t), .exchangeOperand, .targ⟩, site)
 
-/-- The real places from fnPlaces, interleaved with intermediate parts
-in statement order. Reference parameters and reference bindings contribute
-neither a value place nor the parts of their referent. -/
-def functionQuestions (cx : TCtx) (args : Option (List Ty × List CArg)) : List LocatedQuestion :=
+private def inSourceOrder (qs : List LocatedQuestion) : List LocatedQuestion :=
+  qs.mergeSort (fun a b => decide (a.2.start ≤ b.2.start))
+
+/-- Interleave raw function arguments with the types enclosing them
+before the body, then with the expressions of each statement. References
+take no place, but their written types can still contain an exchange. -/
+private def declarationQuestions (cx : TCtx) (args : Option (List Ty × List CArg))
+    (fields : List LocatedQuestion) : List LocatedQuestion :=
   let d := cx.sc.d
   let sub := match args with | some (σ, ρ) => Ty.subst σ ρ | none => id
   let at_ := if args.isSome then Type9At.targ else .type
@@ -415,17 +419,27 @@ def functionQuestions (cx : TCtx) (args : Option (List Ty × List CArg)) : List 
     | _ => []
   let exchanges := rawExchanges cx.sc sub
   let rawAt := fun pt => exchanges.filterMap fun (p, q) => if pt == p then some q else none
-  header ++ rawAt none ++ (indexed d.stmts).flatMap fun (i, stmt) =>
-    let bindings := cx.locals.flatMap fun ((_, pt, _), lt) =>
-      if pt != some i then [] else
-      match lt.mt, stmt.kind with
-      | .owned _, .letE _ (.atom (.move _)) => [] -- the move asks at the consumed place
-      | .owned t, _ => ask t .binding d.site
-      | _, _ => []
-    -- One return can contain several expressions. Interleave written
-    -- function arguments with the other uses at their byte offsets.
-    let uses := rawAt (some i) ++ intermediateQuestions cx i stmt sub
-    bindings ++ uses.mergeSort (fun a b => decide (a.2.start ≤ b.2.start))
+  let beforeBody := inSourceOrder (fields ++ header ++ rawAt none)
+  beforeBody ++ (indexed d.stmts).flatMap fun (i, stmt) =>
+    -- The letValue local is recorded at the initializer, but each give
+    -- supplies its binding [GIVE-1, GIVE-2]. A direct move already asks
+    -- about that binding at the consumed place in intermediateQuestions.
+    let bindings := match stmt.kind with
+      | .letValue .. | .letE _ (.atom (.move _)) | .give (.atom (.move _)) => []
+      | .give e =>
+        let ts := ownedTypeOf (Id.run ((exprTy cx (some i) e).run {})).1
+        ts.flatMap fun t => ask t .binding d.site
+      | _ => cx.locals.flatMap fun ((_, pt, _), lt) =>
+        if pt != some i then [] else
+        match lt.mt with
+        | .owned t => ask t .binding d.site
+        | _ => []
+    bindings ++ inSourceOrder (rawAt (some i) ++ intermediateQuestions cx i stmt sub)
+
+/-- Signature and body placements for a function inspection. Nominal
+fields have their own inspection at an instance. -/
+def functionQuestions (cx : TCtx) (args : Option (List Ty × List CArg)) : List LocatedQuestion :=
+  declarationQuestions cx args []
 
 def type9Questions (sc : NameScope) (cx : TCtx) : List LocatedQuestion :=
   let fields := sc.d.fields.flatMap fun f =>
@@ -434,7 +448,7 @@ def type9Questions (sc : NameScope) (cx : TCtx) : List LocatedQuestion :=
     | t =>
       let s := if f.payload then ValuePlace.payloadField else .field
       [((⟨.value t, s, .type⟩, f.site) : LocatedQuestion)]
-  fields ++ functionQuestions cx none
+  declarationQuestions cx none fields
 
 def placementReports (inv : Inventory) (qs : List LocatedQuestion) : List Rejection :=
   (qs.findSome? fun (q, site) => (judgeType9 inv [q]).toRejection site).toList
