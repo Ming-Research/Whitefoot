@@ -710,9 +710,16 @@ the two controls passed.
 written-occurrence check while retaining the entry's own function lookup
 and the kind check on complete expansion. Its `proof` run passed the
 guard for one TYPE-5 at `Missing` and the guard for FN-3 when the selected
-function is absent. The #1405 guard for two distinct occurrences still
-needs a run with the repair in place.
+function is absent.
 ([candidate proof run](https://github.com/Ming-Research/Whitefoot/actions/runs/49776361225))
+
+The same #1405 regression guards failed on `4feef1b82` for both the single
+missing type and the two occurrences. On `8cd17ebdb`, with the binding
+entry correction applied, `proof` passed. Each missing type contributed
+one TYPE-5 at its own span, the valid entry contributed no report, and the
+missing function kept its FN-3 report.
+([before](https://github.com/Ming-Research/Whitefoot/actions/runs/49778345799),
+[after](https://github.com/Ming-Research/Whitefoot/actions/runs/49778340061))
 
 ### Reports for rejected binding uses
 
