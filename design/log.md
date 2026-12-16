@@ -5,6 +5,11 @@ naming every node changed and `Summary:`; the owner's agent instructions own
 the form. Older entries also record refused amendments, a mechanism since
 retired, and carry an `Owner-approved:` line, a field since retired.
 
+## 2026-12-15 Lean proves that written call targets belong to selected modules
+
+Nodes: language/soundness-proof
+
+Summary: The follow-up requested in the architect's answer to call-targets-selected replaces the temporary premise of instance finiteness. A bundle selects the standard library modules its records name in each role. The proof covers calls, function arguments, binding entries and the types of constants read by unit declarations. The rejected alternative concerned doing both pieces of work together.
 ## 2026-12-15 The first case's walk is checked by the kernel in subtrees
 
 Nodes: language/soundness-proof

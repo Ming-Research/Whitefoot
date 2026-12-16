@@ -7,8 +7,7 @@ import Whitefoot.TypeProof.PartTypes
 /-! # Instance finiteness (FN-6)
 
 Generated terms cover reachable functions and the types they request.
-For owned parts the field-only bound suffices, even when the program
-does not select every function named by its declarations.
+For owned parts the field-only bound suffices.
 -/
 
 namespace Kernel
@@ -46,18 +45,18 @@ private def functionInstance (r : Modules.DeclRef) : Argument → Instance
 
 private theorem finiteInstances {u : Modules.BoundUnit}
     (formed : Formed pr l3 p) (hu : Modules.boundUnit p = .ok u)
-    (targets : CallTargetsSelected pr l3 p) (finite : FiniteSet (Generated pr l3 p)) :
+    (finite : FiniteSet (Generated pr l3 p)) :
     FiniteInstances pr l3 p := by
   refine ⟨finite, ?_⟩
   intro r entry
-  obtain ⟨reached, edge⟩ := callsCovered pr l3 p u formed hu targets r entry
+  obtain ⟨reached, edge⟩ := callsCovered pr l3 p u formed hu r entry
   have inferred : ∀ i s a, Reachable pr l3 p r i → Inferred pr l3 p i s a →
       Generated pr l3 p a :=
     fun i s a hi ha => .inferred i s a (reached i hi) ha
   have needed : ∀ key, Needed pr l3 p r key → Generated pr l3 p key := by
     rintro _ ⟨i, d, hi, req, rfl⟩
     exact (generated_requested (reached i hi)
-      (fun _ => reachable_definition_scope hu targets entry hi) req).1
+      (fun _ => reachable_definition_scope hu entry hi) req).1
   refine ⟨?_, ?_, inferred, ?_, needed, ?_⟩
   · apply Cover.finiteSet
     apply (finite.cover.map (functionInstance r)).mono
@@ -81,11 +80,11 @@ private theorem generatedFinite_of (resolve : LookupExtendsResolve)
 
 theorem instancesFinite_of (resolve : LookupExtendsResolve)
     (acyclic : Modules.AcceptedGraphAcyclic) (edges : WrittenEdges) : InstancesFinite := by
-  intro pr l3 p formed passes bound targets
+  intro pr l3 p formed passes bound
   obtain ⟨_, typed⟩ := bound
   obtain ⟨_, raw⟩ := L3.typedUnitOk typed
-  have finite := (generatedFinite_of resolve acyclic edges pr l3 p formed passes).2 targets
-  exact ⟨L3.finiteInstances formed raw targets finite,
+  have finite := (generatedFinite_of resolve acyclic edges pr l3 p formed passes).2
+  exact ⟨L3.finiteInstances formed raw finite,
     fun _ _ view _ entry => L3.successors_of_view view entry⟩
 
 theorem partTypesFinite_of (resolve : LookupExtendsResolve)
