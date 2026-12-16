@@ -560,6 +560,7 @@ private theorem edit_below_storage {rt : Root → Option Ty} {a : Access}
       simpa [epath, ep, List.append_assoc] using paths
     exact (List.append_cancel_left splitPath).symm
 
+omit [DecidableEq Ty] in
 private theorem descriptor_apart {rt : Root → Option Ty} {a : Access}
     {uses : Place → StepR Ty → Prop} {q : Place} {step : StepR Ty} {t : Ty}
     (base : storageAt tc s rt q = some t) (here : uses q step)
@@ -810,6 +811,7 @@ private theorem encloses_one {o : Option Sel} {q : Place} {w : RowSelection Ty}
   · exact (below _ under).1
   · exact base b es he
 
+omit [DecidableEq Ty] in
 private theorem encloses_slots {q : Place} {es : List Place} {w : RowSelection Ty}
     (hen : Joins.Encloses (some (.elems q es)) w.targets w.held.base) (slots : SlotsOf q es) :
     (∀ p ∈ w.targets, q.covers p = true ∧ q.path.length < p.path.length) ∧
@@ -850,6 +852,7 @@ private theorem encloses_after_step {q : Place} {a : StepR Ty} {w : RowSelection
   · rw [h] at hen
     exact encloses_slots hen slots
 
+omit [DecidableEq Ty] in
 private theorem protected_ancestor {a : Access} {w : RowSelection Ty}
     {strand origin : StrandId} {q : Place}
     (keep : keepsTests strand origin a w = true)
@@ -1035,6 +1038,7 @@ private theorem raw_eq_steps {ss : List (StepR Ty)} {x : Sel}
     exact checks (n + 1) b z (by simpa using hb)
       (by simpa only [rawFrom, List.take_succ_cons, List.foldl_cons, step] using hz)
 
+omit [DecidableEq Ty] in
 private theorem prefix_present {start : Option Sel} {ss : List (StepR Ty)} {n : Nat}
     {a : StepR Ty} {y : Sel} (hn : ss[n]? = some a)
     (finish : rawFrom tc val s start ss = some y) :
@@ -1122,6 +1126,7 @@ private theorem held_qualified_kept {rt : Root → Option Ty} {b : Body Ty} {h :
       obtain ⟨t, mode⟩ := decl
       cases mode <;> simp [x, Held.qualified, Held.sel?, RowEdit.selectionTyped, hd, tx] at qualified ⊢ <;> exact qualified
 
+omit [DecidableEq Ty] in
 private theorem words_of_known {act : ActId} {a : Access} {h : Holder Ty} {w : RowSelection Ty}
     (bindings : RowEdit.bindingsKept act h.name w.loc.root a) (hd : .deref ∉ w.loc.known.steps)
     (safe : ∀ q step, w.loc.knownStorageStep tc val s act q step →
@@ -1458,12 +1463,12 @@ theorem selected_known {h : Holder Ty} {w : RowSelection Ty} {es : List RowEvent
 
 end
 
-/-- The access argument consumes the walk result. The row induction
-then uses the resulting access theorem and the binding theorem. -/
+/-- The proved walk discharges the access proof's premise. The row
+induction uses the resulting access theorem and the binding theorem. -/
 theorem compose (induct : RowSharingInduction) (compare : RowComparisonSound)
     (prefixes : RowPrefixCorrespondence) (binding : RowBindingShares)
-    (walk : RowEditWalk) (access : RowEditWalk → RowEditShares) :
+    (access : RowEditWalk → RowEditShares) :
     RowKeepsSharing ∧ RowCoversApart ∧ RowCallApart :=
-  (induct compare prefixes binding (access walk)).2
+  (induct compare prefixes binding (access rowEditWalk)).2
 
 end Kernel.RowEdit
