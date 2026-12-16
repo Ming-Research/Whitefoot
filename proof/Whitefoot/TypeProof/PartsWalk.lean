@@ -324,7 +324,7 @@ theorem heapWalkDecides_of (proj : HeapProjection) (parts : PartTypesFinite)
     refine ⟨stableUse, ?_⟩
     intro rows inputs success
     have reg := (verdicts pr l3 sel p u passed).2.2.1
-    have types := (view r entry i reach).2.2.2.2.2.2.2
+    have types := (view r entry i reach).2.2.2.2.2.2.2.1
     have correct (t : Ty) (ht : TypeRoot pr l3 p i t) :=
       let concrete := (roots enc faithful pr l3 sel p u passed inputs view r entry success i reach t ht).2.1
       (walksParts proj parts rows reg (t := t) ⟨concrete.1, concrete.2.1⟩ fuel).1
@@ -468,7 +468,7 @@ walks therefore finish without assuming that its layouts are valid. -/
 theorem rootWalksDecide_of (proj : HeapProjection) (parts : PartTypesFinite)
     (verdicts : ModuleVerdictSources) (scopes : ScopeTypeSources) : RootWalksDecide := by
   intro pr l3 sel p u passed inputs rows finite enc _ view r entry i reach ref mem
-  have types := (view r entry i reach).2.2.2.2.2.2.2
+  have types := (view r entry i reach).2.2.2.2.2.2.2.1
   obtain ⟨t, ht, rfl⟩ := (types ref).mp mem
   have ok := root_domain scopes passed inputs finite view entry reach ht
   have reg := (verdicts pr l3 sel p u passed).2.2.1
