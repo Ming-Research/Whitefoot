@@ -245,9 +245,9 @@ def lengthSubjects (st : AState Ty) (p : RPlace Ty) : List (Loc Ty × RPlace Ty)
 locations of the place before the step: the base type's reference-origin
 column gives a range kind, the contiguous kind or the run kind, and `lo <= hi`
 and `hi <= len` are proved in the state before the step [DER-1]; a step that
-fails either is REF-4's rejection, the rule that owns them. A held page or
-an opaque target uses its saved subject. Other cover suffixes use the
-written base. -/
+fails either is REF-4's rejection, the rule that owns them. A held page,
+a re-slice of it or an opaque target uses its saved subject. Other cover
+suffixes use the written base. -/
 def rangeRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option OwnRejection :=
   let d : Nat := (writtenSteps c p).1
   let written : List (StepR Ty) := (writtenSteps c p).2
@@ -261,7 +261,10 @@ def rangeRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option OwnRej
         let bounded := (lengthSubjects st base).all fun (target, subject) =>
           let k := match target with
             | .cover _ _ suf =>
-              if suf.isEmpty || suf.getLast?.any StepR.isPage then subject else base
+              let origin := suf.reverse.find? fun
+                | .range .. => false
+                | _ => true
+              if suf.isEmpty || origin.any StepR.isPage then subject else base
             | .path _ => subject
           c.proves (.leLen hi k)
         if c.proves (.le lo hi) && bounded then none

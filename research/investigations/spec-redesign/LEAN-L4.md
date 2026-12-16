@@ -2967,6 +2967,17 @@ These cases exercise Lean selection, binding, access and argument judgments.
 The page append is represented by the resulting store, and the proofs of
 `RowBindingShares` and `RowEditShares` remain separate work.
 
+Review found that a cover ending in a range step could still come from a
+captured page. The [proof job on `201ec7175`](https://github.com/Ming-Research/Whitefoot/actions/runs/49801106316/job/153433208913)
+checks a node where `s` and `q` name the same page with one and two captured
+elements, respectively. The node first rebinds `q` to `s^[0..1]`. For the
+next slice, the check refused the length proof about `s^[0..1]` even though
+formation succeeded. It accepted the two-element bound about entry `q^`
+even though formation failed. `rangeRejection` now follows the saved subject
+through successive range steps after a page selector. A suffix that reaches
+another storage place uses the written base as before, as do ordinary covered
+range projections.
+
 ### Block E's corrections (#818)
 
 Block E's research found twelve programs the model accepts, each run through
