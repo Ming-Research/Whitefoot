@@ -17,7 +17,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::{
     IrAnalysisInstruction, IrBlockId, IrEnumType, IrFunction, IrInstruction, IrParameterOf,
-    IrPhase, IrTerminator, IrType, IrValueId,
+    IrPhase, IrRegionKind, IrTerminator, IrType, IrValueId,
 };
 
 /// The invariant of the analysis phase a function broke.
@@ -74,41 +74,64 @@ pub(crate) fn validate_function(function: &IrFunction) -> Result<(), IrViolation
         return Ok(());
     }
     contexts(function, &definitions)?;
-    loop_inputs(function)?;
     contents(function)?;
     new_contents(function)?;
     trivial_parameters(function)
 }
 
-/// [STATE-5] A next input goes directly to its header or through the
-/// counted loop's single update. The optional body end comes last.
-fn loop_inputs(function: &IrFunction) -> Result<(), IrViolation> {
-    let mut sources = HashSet::new();
-    for (&header, plan) in &function.analysis.loops {
-        let invalid = || violation(IrInvariant::Phase, Some(header as usize), None);
-        if function.phase != IrPhase::Analysis || header as usize >= function.blocks.len() {
+/// [STATE-5] Recover the expected inputs from the CFG independently of
+/// the source-order list. The loop region's entry jumps to its header.
+/// All other predecessors return to it, through one update if counted.
+fn loop_inputs(function: &IrFunction, predecessors: &[Vec<usize>]) -> Result<(), IrViolation> {
+    let tables = &function.analysis;
+    if function.phase != IrPhase::Analysis {
+        return if tables.loops.is_empty() { Ok(()) } else { Err(violation(IrInvariant::Phase, None, None)) };
+    }
+    let jump = |block: usize| match &function.blocks.get(block)?.terminator {
+        IrTerminator::Jump { target, .. } => Some(*target),
+        _ => None,
+    };
+    let mut headers = HashSet::new();
+    let mut expected = HashSet::new();
+    for region in &tables.regions {
+        let (id, counted) = match region.kind {
+            IrRegionKind::Loop(id) => (id, false),
+            IrRegionKind::CountedLoop(id) => (id, true),
+            _ => continue,
+        };
+        let entry = region.entry.index();
+        let header = jump(entry).ok_or_else(|| violation(IrInvariant::Phase, Some(entry), None))?;
+        let invalid = || violation(IrInvariant::Phase, Some(header.index()), None);
+        let plan = tables.loops.get(&header.0).ok_or_else(invalid)?;
+        if !headers.insert(header) || plan.id != id || plan.binder.is_some() != counted {
             return Err(invalid());
         }
-        let mut update = None;
-        for (index, (from, node)) in plan.next.iter().enumerate() {
-            if !sources.insert(*from) || node.map_or(index + 1 != plan.next.len(), |node| {
-                function.analysis.nodes.get(node.index()).is_none()
-            }) {
+        expected.extend(predecessors[header.index()].iter().copied().filter(|&from| from != entry));
+        let target = if counted && !expected.is_empty() {
+            let update = *expected.iter().next().ok_or_else(invalid)?;
+            if expected.len() != 1 || jump(update) != Some(header) {
                 return Err(invalid());
             }
-            let jump = |block: IrBlockId| match &function.blocks.get(block.index())?.terminator {
-                IrTerminator::Jump { target, .. } => Some(*target),
-                _ => None,
-            };
-            let target = jump(*from).ok_or_else(invalid)?;
-            if plan.binder.is_some() {
-                if *update.get_or_insert(target) != target || jump(target) != Some(IrBlockId(header)) {
-                    return Err(invalid());
-                }
-            } else if target.0 != header {
+            expected.clear();
+            expected.extend(predecessors[update].iter().copied());
+            update
+        } else {
+            header.index()
+        };
+        for (index, (from, node)) in plan.next.iter().enumerate() {
+            if !expected.remove(&from.index())
+                || jump(from.index()).map(|to| to.index()) != Some(target)
+                || node.map_or(index + 1 != plan.next.len(), |node| node.index() >= tables.nodes.len())
+            {
                 return Err(invalid());
             }
         }
+        if !expected.is_empty() {
+            return Err(invalid());
+        }
+    }
+    if headers.len() != tables.loops.len() {
+        return Err(violation(IrInvariant::Phase, None, None));
     }
     Ok(())
 }
@@ -388,7 +411,8 @@ fn definitions(function: &IrFunction) -> Result<Vec<Option<Definition>>, IrViola
 
 /// Immediate dominators of the blocks reachable from the entry, by the
 /// iterative algorithm over reverse postorder; `None` for an unreachable block.
-fn immediate_dominators(function: &IrFunction) -> Vec<Option<usize>> {
+/// Keep the reachable predecessors for the loop input check.
+fn immediate_dominators(function: &IrFunction) -> (Vec<Option<usize>>, Vec<Vec<usize>>) {
     let count = function.blocks.len();
     let mut order = Vec::with_capacity(count);
     let mut visited = vec![false; count];
@@ -457,12 +481,12 @@ fn immediate_dominators(function: &IrFunction) -> Vec<Option<usize>> {
             }
         }
     }
-    dominators
+    (dominators, predecessors)
 }
 
 /// The dominance half of [`IrInvariant::SingleDominatingDefinition`].
 fn dominance(function: &IrFunction, definitions: &[Option<Definition>]) -> Result<(), IrViolation> {
-    let dominators = immediate_dominators(function);
+    let (dominators, predecessors) = immediate_dominators(function);
     let dominates = |definer: usize, user: usize| {
         let mut block = user;
         loop {
@@ -510,7 +534,7 @@ fn dominance(function: &IrFunction, definitions: &[Option<Definition>]) -> Resul
             check(value, index, None)?;
         }
     }
-    Ok(())
+    loop_inputs(function, &predecessors)
 }
 
 /// Every content value: entry contents, the new contents of writes, calls,
