@@ -1064,6 +1064,12 @@ private def pageBinding (len k : Nat) : Lowered :=
   ([(4, 0), (5, 1)].map fun (len, k) => OwnTesting.bindingChecks 1 (pageBinding len k))
   (List.replicate 2 (some (true, true)))
 
+#eval expectEq "last initialized page, full and partial, through formation and replay"
+  ([(4, 0), (5, 1)].map fun (len, k) =>
+    let (_, formed, bounded, replayed) := windowStep (pageWindow len) (page k)
+    (formed, bounded, replayed))
+  [(some (slotList [0, 1, 2, 3]), true, true), (some (slotList [4]), true, true)]
+
 #eval expectEq "existing page with no proof of its index bound"
   (boundedIn (fun _ => false) (at_ "w" [page 0])) false
 
@@ -1086,6 +1092,11 @@ private def unavailablePage : Bool × Bool :=
    (Loc.path p).boundedAt wrongCells Sym.own st act)
 
 #eval expectEq "a page requires available storage of positive page size" unavailablePage (false, false)
+
+#eval expectEq "a page cannot form from a descriptor with length above capacity"
+  (let (_, formed, bounded, replayed) := windowStep (storage 5 4 0 (List.replicate 4 (some (u 1)))) (page 1)
+   (formed, bounded, replayed))
+  (none, false, false)
 
 -- At length six a new page must record both slots, even though slot 4
 -- alone is the right capture for a reference formed before the append.
@@ -1180,6 +1191,35 @@ private def provedPage (st : Store) (act : ActId) (x : String) (k : Nat) : Bool 
     (wordAt st (Place.binding act x) Layout.len).any fun n =>
       decide (k < Kernel.pageCount (cells.pageSize "Paged<u64>") n)
 
+private def pageArguments : Option (List Bool) := do
+  let (store, act, c, a) ← afterPageAppend
+  let w := Place.binding act "w"
+  let slots := [w.below [Layout.slots, 4], w.below [Layout.slots, 5]]
+  guard (provedPage store act "w" 1)
+  let direct := at_ "w" [page 1]
+  let held := via "s"
+  let ctx := { c with pr := fun _ _ => false }
+  let check := fun p es => argsMatch ctx Sym.own store act a ["Range<u64>"] [.ref p] [.range w es]
+  return [check direct slots, check direct (slots.take 1),
+    (formationRejection ctx a held).isNone && check held (slots.take 1), check held slots]
+
+#eval expectEq "page argument, complete fresh selection and unextended held capture"
+  pageArguments (some [true, false, true, false])
+
+private def pageTemporaryRecords : Option (List Bool) := do
+  let (store, act, c, a) ← afterPageAppend
+  let w := Place.binding act "w"
+  let slots := [w.below [Layout.slots, 4], w.below [Layout.slots, 5]]
+  guard (provedPage store act "w" 1)
+  let check := fun p es =>
+    transferBindMatches c Sym.own store store act a [.call 0 [.ref p] [] none true] []
+      (.binding act (tempName "arg" 0)) es (some w)
+  return [check (at_ "w" [page 1]) slots, check (at_ "w" [page 1]) (slots.take 1),
+    check (via "s") (slots.take 1), check (via "s") slots]
+
+#eval expectEq "each tail argument record must match its written operand"
+  pageTemporaryRecords (some [true, false, true, false])
+
 -- At entry s still holds slot 4. Rebinding it to the same written page
 -- within the node captures both slots. Give only facts true at entry,
 -- and compare the static obligation with selection at the use [REF-4].
@@ -1234,6 +1274,48 @@ private def reboundPageSlice (oldLong : Bool) : Option (Bool × Bool) := do
 
 #eval expectEq "page through rebound r, upper bound on y or on entry r alone"
   ([false, true].map reboundPageSlice) [some (true, true), some (false, false)]
+
+private def pageAliasSlice (cover : Bool) : Option (Bool × Bool × Bool × Bool) := do
+  let (store, act, c, a) ← afterPageAppend
+  let h ← a.holders.find? (·.name == "s")
+  let h := if cover then { h with targets := [.cover (B "w") (2, "cur") [page 1]] } else h
+  let input := { a with holders := [h] }
+  guard (provedPage store act "w" 1)
+  let body := { c.body with locals := c.body.locals ++ [("q", "Range<u64>", .ref)] }
+  let prefix : List (Ev T) := [.formRef "q" (via "s"), .formRef "s" (at_ "w" [page 1])]
+  let slice : Ev T := .formRange "q" (via "q") 0 1
+  let ctx := { c with body, pr := fun _ q => q == .le 0 1 || q == .leLen 1 (via "s") }
+  guard ((Query.leLen (Ty := T) 1 (via "s")).holds cells Sym.own store act)
+  let captures := capturesThrough ctx Sym.own act (fun _ => some store) input (prefix ++ [slice])
+  let last ← captures.rev.head?
+  let before := (passEvents ctx input prefix).1
+  let next := { ctx with node := c.node + 1, pr := fun _ q => q == .le 0 1 || q == .leLen 1 (via "q") }
+  let nextEntry := (passInput next [before] []).1
+  let held ← store.root? (.binding act "s")
+  let nextStore ← store.put (Place.binding act "q") (some held)
+  let sameNode := (passEvents ctx input (prefix ++ [slice])).2.isEmpty
+  let nextNode := (passEvents next nextEntry [slice]).2.isEmpty
+  return (sameNode, last.formed.isSome, nextNode,
+    (resolveFormation next Sym.own nextStore act [] (via "q" [.range "Range<u64>" 0 1])).isSome)
+
+#eval expectEq "an alias keeps its extent after rebinding through an exact path or cover"
+  ([false, true].map pageAliasSlice) (List.replicate 2 (some (true, true, true, true)))
+
+private def pageSliceAfterDescriptorEdit : Option (Bool × Bool) := do
+  let (entry, act, c, a) ← afterPageAppend
+  let len := (Place.binding act "w").below [Layout.len]
+  let now ← entry.put len (some (.owned (u 5)))
+  let base := at_ "w" [page 1]
+  guard (provedPage now act "w" 1)
+  let facts : List (Query T) := [.le 0 2, .leLen 2 base]
+  guard (facts.all fun q => q.holds cells Sym.own entry act)
+  let ctx := { c with pr := fun _ q => facts.contains q }
+  let evs := [.formRange "s" base 0 2]
+  let capture ← (capturesThrough ctx Sym.own act (fun _ => some now) a evs).rev.head?
+  return ((passEvents ctx a evs).2.isEmpty, capture.formed.isSome)
+
+#eval expectEq "re-slicing reads the descriptor from its formation snapshot"
+  pageSliceAfterDescriptorEdit (some (true, false))
 
 private def shortRing : Owned := storage 2 1 0 [some (u 1), some (u 2)]
 

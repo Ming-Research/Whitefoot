@@ -581,8 +581,8 @@ theorem Good.exit (ha : Good allow a) (ns : List String) : Good allow (a.exit ns
   obtain ⟨hm, hn⟩ := List.mem_filter.mp hx
   exact List.mem_filter.mpr ⟨ha.liveScope x hm, hn⟩
 
-theorem Good.bindRef (ha : Good allow a) (x : String) {ls : List (Loc Ty)} (hl : Paths allow ls) :
-    Good allow (a.bindRef x ls) := by
+theorem Good.bindRef (ha : Good allow a) (x : String) {ls : List (Loc Ty)} (hl : Paths allow ls)
+    (subjects : List (Loc Ty × RPlace Ty) := []) : Good allow (a.bindRef x ls subjects) := by
   refine ⟨ha.liveScope, ha.liveNodup, (ha.holders.filter _).append ?_ ?_⟩
   · exact ⟨by simp, by simpa using hl⟩
   · intro u hu v hv
@@ -729,7 +729,7 @@ theorem Good.form (ha : Good allow a) {c : Ctx Ty} {p : RPlace Ty} (x : String)
   split
   · exact ha
   · rename_i hok
-    apply ha.bindRef
+    apply ha.bindRef (subjects := lengthSubjects a p)
     apply ha.resolve hd hn
     unfold formationRejection at hok
     split at hok
@@ -797,7 +797,7 @@ theorem Good.event (ha : Good allow a) (c : Ctx Ty) (e : Ev Ty)
       unfold selectRef
       apply fold_inv (Good allow) ha
       rintro s hs ⟨x,i⟩ _
-      apply hs.bindRef
+      apply hs.bindRef (subjects := _)
       intro l hl
       obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hl
       exact resolved_extend (ha.resolve (c := c) he.1 he.2 hok y hy) (by simp)

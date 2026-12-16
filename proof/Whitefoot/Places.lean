@@ -628,10 +628,11 @@ theorem Sel.IsPrefix.refl (x : Sel) : x.IsPrefix x := by
 
 theorem Sel.IsPrefix.places_subset {x y : Sel} (h : x.IsPrefix y) : x.places ⊆ y.places := by
   cases x <;> cases y <;> simp only [IsPrefix, places] at h ⊢
-  · rw [h]
-  · contradiction
-  · contradiction
-  · obtain ⟨rest, hr⟩ := h.2
+  case one.one =>
+    subst_vars
+    exact fun hp => hp
+  case elems.elems =>
+    obtain ⟨rest, hr⟩ := h.2
     rw [← hr]
     intro p hp
     exact List.mem_append.mpr (.inl hp)
@@ -643,7 +644,7 @@ theorem Sel.matchesCapture_prefix {x walk : Sel} {steps : List (StepR Ty)}
     (h : walk.matchesCapture steps x.places x.base? = true) : x.IsPrefix walk := by
   cases x with
   | one p =>
-    cases walk <;> simpa [matchesCapture, places, base?, IsPrefix] using h
+    cases walk <;> simp_all [matchesCapture, places, base?, IsPrefix]
   | elems p xs =>
     cases walk with
     | one q => simp [matchesCapture, places, base?] at h
@@ -651,11 +652,12 @@ theorem Sel.matchesCapture_prefix {x walk : Sel} {steps : List (StepR Ty)}
       simp only [matchesCapture, places, base?, Bool.and_eq_true, beq_iff_eq, Option.some.injEq] at h
       refine ⟨h.2, ?_⟩
       by_cases last : steps.getLast?.any StepR.isPage = true
-      · have hp : (!xs.isEmpty && xs.isPrefixOf ys) = true := by simpa only [last, if_true] using h.1
+      · have hp : (!xs.isEmpty && xs.isPrefixOf ys) = true := by simpa only [last, ite_true] using h.1
         exact List.isPrefixOf_iff_prefix.mp (Bool.and_eq_true_iff.mp hp).2
       · have eq : xs = ys := by simpa [last] using h.1
-        rw [eq]
+        exact eq ▸ List.prefix_refl xs
 
+omit [DecidableEq Ty] in
 theorem Sel.matchesCapture_self (x : Sel) (steps : List (StepR Ty))
     (nonempty : steps.getLast?.any StepR.isPage = true → x.places.isEmpty = false) :
     x.matchesCapture steps x.places x.base? = true := by
@@ -788,7 +790,7 @@ theorem selStep_prefix {tc : TypeCells Ty} {val : Valuation} {st : Store} {a : S
   | one p =>
     cases walk with
     | elems => contradiction
-    | one q => cases hp; exact ⟨y, hs, y.IsPrefix.refl⟩
+    | one q => cases hp; exact ⟨y, hs, Sel.IsPrefix.refl y⟩
   | elems p xs =>
     cases walk with
     | one => contradiction
@@ -805,7 +807,7 @@ theorem selStep_prefix {tc : TypeCells Ty} {val : Valuation} {st : Store} {a : S
         | some w =>
           have ok := (List.getElem?_eq_some_iff.mp hi).1
           obtain ⟨extra, rfl⟩ := pref
-          refine ⟨y, ?_, y.IsPrefix.refl⟩
+          refine ⟨y, ?_, Sel.IsPrefix.refl y⟩
           simpa only [selStep, List.getElem?_append_left ok] using hs
       case range t lo hi =>
         cases hs
@@ -948,7 +950,6 @@ theorem formationStep_prefix {tc : TypeCells Ty} {val : Valuation} {st : Store} 
     | elems q ys =>
       obtain ⟨rfl, extra, rfl⟩ := hp
       cases a <;> try contradiction
-      case deref => exact absurd rfl hd
       case segAll t => simp [formationStep, Sel.stepBound, Sel.stepShaped, selStep] at hs
       case index t i =>
         by_cases ok : val i < xs.length

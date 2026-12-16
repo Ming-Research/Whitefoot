@@ -219,13 +219,34 @@ def refToRefRejection (c : Ctx Ty) (p : RPlace Ty) : Option OwnRejection :=
   | .binding r, [] => if c.body.isRef r then some (c.reject "REF-1" s!"a reference formed to the reference variable {r}") else none
   | _, _ => none
 
+/-- Subjects of length proofs, paired with the resolved alternatives. A
+held page gets its length from the capture at entry, or from the subject
+its earlier binding recorded. A cover uses the subject for its unknown
+target with the written steps appended. A new exact page uses the path of
+the window selected at formation. -/
+def lengthSubjects (st : AState Ty) (p : RPlace Ty) : List (Loc Ty × RPlace Ty) :=
+  match p.root, p.steps with
+  | .binding r, .deref :: rest =>
+    match st.holders.find? (·.name == r) with
+    | none => [(.path p, p)]
+    | some h =>
+      let known := (st.refSubjects.lookup r).getD []
+      h.targets.map fun l =>
+        let target := l.extend rest
+        let captured := (known.lookup l).getD ⟨.binding r, [.deref]⟩
+        let subject := match target with
+          | .path k =>
+            if rest.isEmpty && k.steps.getLast?.any StepR.isPage then captured else k
+          | .cover .. => captured.extend rest
+        (target, subject)
+  | _, _ => [(.path p, p)]
+
 /-- The obligations of each range step a formation newly writes, over the
 locations of the place before the step: the base type's reference-origin
 column gives a range kind, the contiguous kind or the run kind, and `lo <= hi`
 and `hi <= len` are proved in the state before the step [DER-1]; a step that
-fails either is REF-4's rejection, the rule that owns them. The `len` is the
-base's: a path's, and for a summarized location, which has no path below its
-anchor, the written base's. -/
+fails either is REF-4's rejection, the rule that owns them. Each alternative
+supplies its length subject, which preserves the extent of a held page. -/
 def rangeRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option OwnRejection :=
   let d : Nat := (writtenSteps c p).1
   let written : List (StepR Ty) := (writtenSteps c p).2
@@ -236,11 +257,7 @@ def rangeRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option OwnRej
       | none => some (c.reject "REF-4" "a range step over a base whose row gives no range kind")
       | some _ =>
         let base : RPlace Ty := p.take (d + n)
-        let bounded : Loc Ty → Bool := fun l =>
-          match l with
-          | .path k => c.proves (.leLen hi k)
-          | .cover .. => c.proves (.leLen hi base)
-        if c.proves (.le lo hi) && (resolve st base).all bounded then none
+        if c.proves (.le lo hi) && (lengthSubjects st base).all (fun (_, k) => c.proves (.leLen hi k)) then none
         else some (c.reject "REF-4" "the range obligation lo <= hi <= len is not proved")
     | _ => none
 
@@ -283,8 +300,10 @@ def formationRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option Ow
         | none => selectorRejection c p
 
 /-- The state with a reference variable bound to locations, valid. -/
-def AState.bindRef (st : AState Ty) (r : String) (ls : List (Loc Ty)) : AState Ty :=
-  { st with holders := st.holders.filter (·.name != r) ++ [{ name := r, targets := ls }] }
+def AState.bindRef (st : AState Ty) (r : String) (ls : List (Loc Ty))
+    (subjects : List (Loc Ty × RPlace Ty) := []) : AState Ty :=
+  { st with holders := st.holders.filter (·.name != r) ++ [{ name := r, targets := ls }],
+            refSubjects := (r, subjects) :: st.refSubjects.filter (·.1 != r) }
 
 -- spec REF-1 defaa6c7f111bee1
 -- spec REF-1 9ec65e18f02968c4
@@ -303,7 +322,7 @@ and each newly written range step its obligations. -/
 def formRef (c : Ctx Ty) (st : AState Ty) (r : String) (p : RPlace Ty) : AState Ty × List OwnRejection :=
   match formationRejection c st p with
   | some x => (st, [x])
-  | none => (st.bindRef r (resolve st p), [])
+  | none => (st.bindRef r (resolve st p) (lengthSubjects st p), [])
 
 -- spec REF-4 2e05072e12a54198
 -- spec REF-4 255041a4e4ba6297
@@ -345,7 +364,9 @@ path extended by its payload step, so sibling binders select different
 fields of one variant and [OWN-7] separates them. The selected place stays
 valid after the arm ends: only an event of REF-2 ends it. -/
 def selectRef (st : AState Ty) (p : RPlace Ty) (v : Nat) (bs : List (String × Nat)) : AState Ty :=
-  bs.foldl (fun s (x, i) => s.bindRef x ((resolve st p).map (·.extend [.payload v i]))) st
+  bs.foldl (fun s (x, i) =>
+    let step := [.payload v i]
+    s.bindRef x ((resolve st p).map (·.extend step)) (lengthSubjects st (p.extend step))) st
 
 /-- The type of an operand, when it is a place. -/
 def leafTy (c : Ctx Ty) : Leaf Ty → Option Ty
@@ -844,14 +865,14 @@ def passInput (c : Ctx Ty) (ps : List (AState Ty)) (summary : List (Holder Ty)) 
   if c.node == 0 then
     let s := entryState c.body
     ({ s with holders := enterHolders c.node (s.holders.map (Holder.atHeader c.node (reboundAt c.body c.node)))
-                           summary }, [])
+                           summary, refSubjects := [] }, [])
   else
     let joined := joinEdges (ps.map (·.holders))
     let live := joinLive c ps
     let hs := if (heads c.body).contains c.node then
         enterHolders c.node (joined.map (Holder.atHeader c.node (reboundAt c.body c.node))) summary
       else joined
-    ({ live.1 with holders := hs }, live.2)
+    ({ live.1 with holders := hs, refSubjects := [] }, live.2)
 
 /-- The state and rejections after the events of one node. -/
 def passEvents (c : Ctx Ty) (a : AState Ty) (es : List (Ev Ty)) : AState Ty × List OwnRejection :=

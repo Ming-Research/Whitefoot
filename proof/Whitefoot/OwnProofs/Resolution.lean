@@ -489,8 +489,8 @@ theorem Declared.restrict (h : Declared b a) (hs : Restricts a s) : Declared b s
   rw [← he]
   exact h y hy
 
-theorem Declared.bindRef (h : Declared b a) {x : String} (hx : b.isRef x = true) (ls : List (Loc Ty)) :
-    Declared b (a.bindRef x ls) := by
+theorem Declared.bindRef (h : Declared b a) {x : String} (hx : b.isRef x = true) (ls : List (Loc Ty))
+    (subjects : List (Loc Ty × RPlace Ty) := []) : Declared b (a.bindRef x ls subjects) := by
   intro g hg
   rcases List.mem_append.mp hg with hm | hm
   · exact h g (List.mem_filter.mp hm).1
@@ -563,7 +563,7 @@ theorem Declared.form (h : Declared b a) (c : Ctx Ty) {x : String} (hx : b.isRef
   unfold formRef
   split
   · exact h
-  · exact h.bindRef hx _
+  · exact h.bindRef hx _ (lengthSubjects a p)
 
 theorem Declared.event {prog : Program Ty} {fn : Nat} {c : Ctx Ty} (h : Declared c.body a)
     (e : Ev Ty) (ht : evTyped c.tc prog fn c.body e = true) : Declared c.body (evStep c a e).1 := by
@@ -618,7 +618,7 @@ theorem Declared.event {prog : Program Ty} {fn : Nat} {c : Ctx Ty} (h : Declared
     · unfold selectRef
       apply Joins.fold_inv (Declared c.body) h
       rintro s hs ⟨x, i⟩ hm
-      apply hs.bindRef
+      apply hs.bindRef (subjects := _)
       simp only [evTyped] at ht
       split at ht
       · have hx := List.all_eq_true.mp ht (x, i) hm
