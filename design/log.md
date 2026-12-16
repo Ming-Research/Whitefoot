@@ -10,6 +10,11 @@ retired, and carry an `Owner-approved:` line, a field since retired.
 Nodes: language/soundness-proof
 
 Summary: For #766 the architect chose option 1 for both map-places and selection-dependencies on the owner's behalf. A lookup in an empty map needs a stable place without a write. The machine uses sparse entries so nested maps share the ordinary access and release rules. A reference carries its selecting key sets because two sets can select identical targets and only one may be written. These choices require rechecking the common store, release, handle count and reference proofs.
+## 2026-12-15 L3 proves each const argument guarantee on its own inputs
+
+Nodes: language/soundness-proof
+
+Summary: The architect chose local premises for the owner in question coverage-domain. A new decision records which conclusions need complete expansion and which need lookup agreement. Requiring a complete program for every conclusion is recorded as rejected.
 
 ## 2026-12-15 Lean proves that written call targets belong to selected modules
 
