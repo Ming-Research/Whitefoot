@@ -36,7 +36,8 @@ def atSite (s : Site) (xs : List α) := xs.map (s, ·)
 
 theorem mem_atSite {s t : Site} {xs : List α} {a : α} :
     (s, a) ∈ atSite t xs ↔ s = t ∧ a ∈ xs := by
-  simp [atSite, eq_comm, and_comm]
+  simp [atSite, eq_comm]
+  exact and_comm
 
 /-- Keep all matching indices, including in headers with repeated names. -/
 def positions (xs : List α) (f : Nat → α → List β) : List β :=
@@ -282,12 +283,12 @@ theorem mem_option {x : α} {o : Option α} : x ∈ o.toList ↔ o = some x := b
 
 theorem definition_iff {r : DeclRef} :
     definition pr l3 p r = some sc ↔ Defined pr l3 p r sc := by
-  simp only [definition, Option.map_eq_some_iff, existsPair, Defined]
+  simp only [definition, Option.map_eq_some_iff, Defined]
   constructor
-  · rintro ⟨m, f, decl, h, eq⟩
+  · rintro ⟨⟨m, f, decl⟩, h, eq⟩
     exact ⟨m, f, decl, h, eq.symm⟩
   · rintro ⟨m, f, decl, h, eq⟩
-    exact ⟨m, f, decl, h, eq.symm⟩
+    exact ⟨(m, f, decl), h, eq.symm⟩
 
 theorem function_iff : asFunction a = some j ↔ a = .function j.fn j.args := by
   cases j
@@ -363,7 +364,7 @@ theorem mem_records : d ∈ records pr l3 p s a ↔
     unfold NominalDemand.term
     rw [records]
     refine List.mem_filterMap.mpr ⟨_, hm, ?_⟩
-    simp only [↓reduceIte, ← hs, hsite]
+    simp only [↓reduceIte, ← hs, ← hsite]
 
 theorem mem_demands : d ∈ demands pr l3 p s a ↔ Demands pr l3 p a d ∧ d.request = s := by
   simp only [demands, List.mem_flatMap, mem_records, Demands]
@@ -400,7 +401,7 @@ theorem mem_inferred : (s, a) ∈ inferred read pr l3 p i ↔ Inferred pr l3 p i
     · exact .signature sc b a hb hs hsub
   · intro h
     cases h with
-    | constant sc t src b hd hc hi => exact .inl ⟨sc, hd, t, src, hc, rfl, hi⟩
+    | constant sc _ src _ hd hc hi => exact .inl ⟨sc, hd, s, src, hc, rfl, hi⟩
     | signature sc b x hb hs hsub => exact .inr ⟨sc, hb, rfl, b, hs, hsub⟩
 
 theorem mem_direct : d ∈ direct read pr l3 p i ↔ DirectRequest pr l3 p i d := by
