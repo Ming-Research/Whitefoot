@@ -107,17 +107,19 @@ end Host
 /-! ## The program's packages -/
 
 -- spec PROG-2 b0b593ac22962548
-/-- The root directory of the program's own package. A source bundle has
-none on the host; its one module, the root module `pkg`, is `⟨[], []⟩`. -/
+/-- The root directory of the program's own package. A source bundle
+has no host directory. Its synthetic root is normally `[]`, but when
+the reader starts there at the library, use a non-path component to
+keep the two packages distinct. -/
 def Program.ownRoot (p : Program) : DirId :=
   match p.main with
-  | .bundle _ => []
+  | .bundle _ => if p.stdRoot.isEmpty then ["<bundle>"] else []
   | .graph r => r
 
 /-- Whether `m` is a source bundle's one module. -/
 def Program.isBundleModule (p : Program) (m : ModId) : Bool :=
   match p.main with
-  | .bundle _ => m == ⟨[], []⟩
+  | .bundle _ => m == ⟨p.ownRoot, []⟩
   | .graph _ => false
 
 -- spec MOD-1 b1571b1053abcb04
@@ -139,7 +141,7 @@ directory `a/b`, with no ancestor or descendant registered by it; a source
 bundle's package has the root module alone. -/
 def Program.registered (p : Program) (d : DirId) : List (List String) :=
   match p.main with
-  | .bundle _ => if d == [] then [[]] else registeredIn (p.graphAt d)
+  | .bundle _ => if d == p.ownRoot then [[]] else registeredIn (p.graphAt d)
   | .graph _ => registeredIn (p.graphAt d)
 
 def Program.isRegistered (p : Program) (m : ModId) : Bool :=
@@ -573,7 +575,7 @@ def recordModules (p : Program) (m : ModId) (f : FileId) : List ModId :=
     | _ => none
 
 def bundleSeeds (p : Program) (rs : List FileId) : List (List String) :=
-  (rs.flatMap (recordModules p ⟨[], []⟩)).filterMap fun n =>
+  (rs.flatMap (recordModules p ⟨p.ownRoot, []⟩)).filterMap fun n =>
     if n.pkg == p.stdRoot then some n.path else none
 
 /-- The bound unit: the packages in package order and their labels, every
@@ -618,7 +620,7 @@ once every graph has formed. -/
 def boundUnit (p : Program) : Formed BoundUnit :=
   match p.main with
   | .bundle _ => do
-    let m : ModId := ⟨[], []⟩
+    let m : ModId := ⟨p.ownRoot, []⟩
     let rs ← moduleRecords p m
     let named := bundleSeeds p rs
     let stds := (stdClose p named).map fun c => (⟨p.stdRoot, c⟩ : ModId)
@@ -626,7 +628,7 @@ def boundUnit (p : Program) : Formed BoundUnit :=
     let recs ← stds.mapM fun n => do
       let r ← moduleRecords p n
       pure (n, r)
-    pure { walk := { order := [[]] }, modules := m :: stds, own := [m], records := (m, rs) :: recs }
+    pure { walk := { order := [p.ownRoot] }, modules := m :: stds, own := [m], records := (m, rs) :: recs }
   | .graph root => do
     let w ← graphFormation p root
     let own := w.order.flatMap fun d => (registeredIn (p.graphAt d)).map fun c => (⟨d, c⟩ : ModId)

@@ -628,6 +628,10 @@ private theorem own_dep {m n : ModId} {root : DirId} (hg : graphFormation p root
     exact List.mem_append.mpr (Or.inl (List.mem_flatMap.mpr ⟨t, horder, List.mem_map.mpr ⟨_, hc, he⟩⟩))
   | here => simp [e, Program.rootPackage] at he
 
+private theorem bundle_ne_std {files : List FileId} (h : p.main = .bundle files) :
+    p.stdRoot ≠ p.ownRoot := by
+  cases hs : p.stdRoot <;> simp [Program.ownRoot, h, hs]
+
 /-- A module a record actually names and may name belongs to the unit.
 Only the bundle's own module needs the written occurrence as evidence. -/
 theorem selected {u : BoundUnit} {m n : ModId} (hu : boundUnit p = .ok u)
@@ -646,15 +650,15 @@ theorem selected {u : BoundUnit} {m n : ModId} (hu : boundUnit p = .ok u)
     obtain ⟨recs, _, hu⟩ := bind_ok hu
     change Formed.ok _ = Formed.ok u at hu
     cases hu
-    change m ∈ (⟨[], []⟩ : ModId) :: stdList p (bundleSeeds p rs) at hm
-    change n ∈ (⟨[], []⟩ : ModId) :: stdList p (bundleSeeds p rs)
+    change m ∈ (⟨p.ownRoot, []⟩ : ModId) :: stdList p (bundleSeeds p rs) at hm
+    change n ∈ (⟨p.ownRoot, []⟩ : ModId) :: stdList p (bundleSeeds p rs)
     by_cases hb : p.isBundleModule m = true
     · obtain ⟨f, hf, hrec⟩ := written hb
       simp only [Program.isBundleModule, hmain, beq_iff_eq] at hb
       subst m
-      have bm : p.isBundleModule ⟨[], []⟩ = true := by simp [Program.isBundleModule, hmain]
+      have bm : p.isBundleModule ⟨p.ownRoot, []⟩ = true := by simp [Program.isBundleModule, hmain]
       simp only [moduleRecords, bm, ↓reduceIte] at hrs
-      cases hx : p.recordsOf ⟨[], []⟩ with
+      cases hx : p.recordsOf ⟨p.ownRoot, []⟩ with
       | nil => rw [hx] at hf; contradiction
       | cons first rest =>
         simp only [hx, Formed.ok.injEq] at hrs
@@ -664,14 +668,9 @@ theorem selected {u : BoundUnit} {m n : ModId} (hu : boundUnit p = .ok u)
         obtain ⟨c, hc, rfl⟩ := List.mem_map.mp hn
         have seed : c ∈ bundleSeeds p (first :: rest) := List.mem_filterMap.mpr
           ⟨_, List.mem_flatMap.mpr ⟨_, hf, hrec⟩, by simp⟩
-        simp only [Program.registered, hmain] at hc
-        split at hc
-        next eq =>
-          obtain rfl := List.mem_singleton.mp hc
-          simp only [beq_iff_eq] at eq
-          simp [eq]
-        · exact List.mem_cons_of_mem _ (List.mem_map.mpr
-            ⟨c, seed_selected (rs := (p.graphAt p.stdRoot).rows) seed hc, rfl⟩)
+        simp only [Program.registered, hmain, beq_iff_eq, bundle_ne_std hmain, ↓reduceIte] at hc
+        exact List.mem_cons_of_mem _ (List.mem_map.mpr
+          ⟨c, seed_selected (rs := (p.graphAt p.stdRoot).rows) seed hc, rfl⟩)
     · have mem := (List.mem_cons.mp hm).resolve_left (by
         intro e; subst m; exact hb (by simp [Program.isBundleModule, hmain]))
       exact List.mem_cons_of_mem _ (std_dep ⟨z, hs⟩ mem (by simpa using hb) hn)

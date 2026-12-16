@@ -1059,6 +1059,13 @@ backwards and prepends each selected row. `Modules/Selection.lean` proves
 the order, closure and exclusion of unrelated rows. Even on malformed
 graphs the scan is nonempty exactly when a requested row is registered.
 
+The bundle has no graph bindings. Its synthetic package uses `[]` unless
+that is the library's directory, in which case it uses `["<bundle>"]`.
+This keeps even the two root modules distinct. An alias can reach an enum
+variant only through two final TYPEIDs, so a missing lowercase submodule
+does not select its parent. The guards for both cases failed in
+[run 49680224699](https://github.com/Ming-Research/Whitefoot/actions/runs/49680224699).
+
 `Modules.closedWorld` covers the targets of aliases in their own role and
 resolved declaration uses in selected records. In `TypeProof/`,
 `SelectedNames.lean` follows lookup to the actual declaration's record.
@@ -1097,7 +1104,7 @@ nominals generate through their fields alone.
 | 13a | `WrittenCyclesStayInModule` | `LookupExtendsResolve`, `LookupByRoleOnly`, `Modules.AcceptedGraphAcyclic` | taken: the module graphs formed | 1000 to 1500 lines |
 | 13b | `WrittenUsesFinite` | `ExpandedArguments`, `LookupByRoleOnly` | not taken: with no unit module there is no scope | 600 to 1000 lines |
 | 13c | `GeneratedFinite` | 13a, 13b, `WrittenEdges` | not taken: with no unit module `Generated` and `FieldGenerated` are empty | 1500 to 2000 lines |
-| 13d | `CallsCovered` | None. `trace_written` uses `allCallTargetsSelected` and `subst_kind` proves kind preservation directly. | taken: an entry is reachable without it while `Generated` is empty | 475 lines in `Calls.lean` |
+| 13d | `CallsCovered` | None. `trace_written` uses `allCallTargetsSelected` and `subst_kind` proves kind preservation directly. | taken: an entry is reachable without it while `Generated` is empty | 474 lines in `Calls.lean` |
 | 13e | `PartTypesFromFields` | `ExpandedArguments`, `LookupByRoleOnly` | No bound unit needed. An empty unit leaves only the fixed rows in `Inventory.ofProgram`. | 1103 lines in `PartTypes.lean` plus shared lemmas in `Finite.lean` and `Subst.lean` |
 | 13f | joins `InstancesFinite` and `PartTypesFinite` | 13a to 13e, `typedUnitOk`, `successors_of_view` | from `InstancesFinite` by `typedUnitOk` | 300 to 500 lines |
 

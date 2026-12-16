@@ -298,7 +298,7 @@ private theorem interface_present {m : ModId} {rs : List FileId}
 
 private theorem bundle_module {u : BoundUnit} {files : List FileId}
     (hu : Modules.boundUnit p = .ok u) (hb : p.main = .bundle files) :
-    (⟨[], []⟩ : ModId) ∈ p.unitModules := by
+    (⟨p.ownRoot, []⟩ : ModId) ∈ p.unitModules := by
   rw [Modules.Program.unitModules, hu]
   rw [Modules.boundUnit, hb] at hu
   obtain ⟨_, _, hu⟩ := ok_bind hu
@@ -340,14 +340,13 @@ private theorem entry_scope {u : BoundUnit} {r : DeclRef}
   | bundle files =>
     simp only [Modules.namedEntries, main, List.mem_singleton] at mem
     subst e
-    simp only [Modules.Program.ownRoot, main] at invoke ⊢
-    change Invocation p (.decl ⟨[], []⟩ "main") at invoke
+    change Invocation p (.decl ⟨p.ownRoot, []⟩ "main") at invoke
     simp only [Invocation, main] at invoke
     obtain ⟨f, d, found, empty⟩ := invoke
-    refine ⟨NameScope.of pr l3 p ⟨[], []⟩ f d, definition_scope ?_ ?_, empty⟩
+    refine ⟨NameScope.of pr l3 p ⟨p.ownRoot, []⟩ f d, definition_scope ?_ ?_, empty⟩
     · exact ⟨_, f, d, found, rfl⟩
     · intro m n eq
-      change DeclRef.decl ⟨[], []⟩ "main" = .decl m n at eq
+      change DeclRef.decl ⟨p.ownRoot, []⟩ "main" = .decl m n at eq
       cases eq
       exact bundle_module hu main
   | graph root =>
