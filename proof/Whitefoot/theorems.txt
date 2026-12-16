@@ -183,7 +183,11 @@ BinderTypeFunctional L3 proved binderTypeFunctional
 # #1268, piece 11's part 3: entry independence
 TypedViewsEntryFree L3 open
 
-# #1269, piece 11's part 4: what the module verdicts give
+# #1269, piece 11's part 4a, TypeProof/ModuleVerdicts.lean.
+# moduleVerdictSources_of_parts combines InventorySources with 4b, 4c and 4d.
+ModuleReportSources L3 open
+ModuleResolutionSources L3 open
+ModuleFieldSources L3 open
 ModuleVerdictSources L3 open
 
 # #1270, piece 11's part 5: ScopeTypes

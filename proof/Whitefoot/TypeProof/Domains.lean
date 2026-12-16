@@ -69,12 +69,155 @@ def CheckedScope (sc : NameScope) (inv : Inventory) : Prop :=
   recordLocalFaults sc.pr sc.l3 ((Modules.inventory sc.p sc.m).map Prod.snd) sc.d = [] ∧
   type6Inventory sc.pr sc.l3 sc.p sc.m = [] ∧ inv = Inventory.ofProgram sc.pr sc.l3 sc.p
 
-/-- The source of the module assumptions, before entry-specific checks. -/
-def ModulesPass (pr : Modules.Params) (l3 : L3Params) (sel : Modules.Select)
-    (p : Modules.Program) (u : Modules.BoundUnit) : Prop :=
-  Modules.SelectsByContent sel ∧
-  Modules.boundUnit (p.typed pr l3) = .ok u ∧
-  Modules.unitVerdicts pr sel (chapter6Judgments pr l3) (p.typed pr l3) u.modules [] = none
+/-! ## What the syntax projection must supply
+
+All three conditions concern the shared record view. They can be read
+without a declaration inventory, a lookup result or a typing judgment. -/
+
+namespace SourceRecord
+open Modules (FileId RecordView DeclView Path TyW WTok CVTok Param FnSigW)
+
+/-- Path tokens keep a single name distinct from a qualified occurrence.
+The alias header itself already contributes its paths to RecordView.paths
+and is judged by MOD-4 and MOD-5. -/
+def covered (f : FileId) (r : RecordView) (dom : Modules.Domain) (q : Path) : Bool :=
+  q.single?.isSome || r.uses.any fun u => u.site.file == f && u.kind == .path dom q
+
+def roleCovered (f : FileId) (r : RecordView) (u : NameUse) : Bool :=
+  (u.domain.qualifiedDomains u.admits).all fun dom => covered f r dom u.path
+
+/-- A type or group and a raw function actual have different lookup
+roles even inside the same prefix stream. -/
+def tokensCovered (f : FileId) (r : RecordView) (w : TyW) : Bool :=
+  w.all fun
+    | .name q _ => roleCovered f r (typeNameUse q none default)
+    | .fnArg q _ => roleCovered f r (fnArgUse q none default)
+    | _ => true
+
+def signaturePaths (f : FileId) (r : RecordView) (row : List Modules.STok)
+    (clauses : List Modules.Clause) : Bool :=
+  (row ++ clauses.flatMap Modules.Clause.toks).all fun
+    | .path q => covered f r (if isTypeSpelling (q.comps.getLast?.getD "") then .typeName else .callable) q
+    | _ => true
+
+/-- rawItems includes the ordinary signature, fields, function formals,
+interface members, initializer constructions and every argument stream.
+Also inspect names stored apart from the arguments, even at arity zero. -/
+def paths (f : FileId) (r : RecordView) (d : DeclView) : Bool :=
+  let nominal := fun q => roleCovered f r (groupUse q none default)
+  let function := fun q => roleCovered f r (fnArgUse q none default)
+  let sig := fun (s : FnSigW) => signaturePaths f r s.row s.clauses
+  (rawItems d).all (fun (_, w, _) => tokensCovered f r w) &&
+  d.bindsTo.all (fun x => nominal x.1) &&
+  d.entries.all (fun e => function e.fn) &&
+  d.header.generics.all (fun g => g.group.all nominal && g.fnSig.all sig) &&
+  d.members.all (fun m => sig m.sig) &&
+  signaturePaths f r d.header.row d.header.clauses &&
+  d.clientNames.all (fun x => match x.1.kind with
+    | .path dom q => covered f r dom q
+    | _ => true) &&
+  d.writtenCalls.all (fun (_, c) =>
+    if c.member.isSome || isTypeSpelling (c.callee.comps.getLast?.getD "") then nominal c.callee
+    else function c.callee) &&
+  d.stmts.all fun s => match s.kind with
+    | .letDestr q _ _ _ _ _ => nominal q
+    | _ => true
+
+/-- Token shape, independently of what the name denotes. -/
+def pathShape (q : Path) : Bool :=
+  (q.root != .here || q.single?.isSome) && !q.comps.isEmpty &&
+    q.comps.all (fun x => !x.isEmpty) && q.comps.dropLast.all (fun x => !Modules.isTypeId x)
+
+def typePath (q : Path) : Bool :=
+  pathShape q && Modules.isTypeId (q.comps.getLast?.getD "")
+
+/-- The number of argument positions left in the prefix stream. A child
+is always a GRAM-3 targ. No child can start a reference parameter. -/
+def arguments : Nat → TyW → Bool
+  | 0, ts => ts.isEmpty
+  | _ + 1, [] => false
+  | n + 1, t :: ts =>
+    match t with
+    | .prim kw => (primTy kw).isSome && arguments n ts
+    | .name q k => typePath q && arguments (n + k) ts
+    | .fnArg q k => pathShape q && arguments (n + k) ts
+    | .const _ => arguments n ts
+    | .run => false
+termination_by _ ts => ts.length
+
+def typeTokens : TyW → Bool
+  | .prim kw :: ts => (primTy kw).isSome && ts.isEmpty
+  | .name q k :: ts => typePath q && arguments k ts
+  | _ => false
+
+def parameter (p : Param) : Bool :=
+  match p.ty with
+  | .run :: ts => p.kind == "&" && typeTokens ts
+  | ts => (p.kind == "" || p.kind == "&") && typeTokens ts
+
+def signature (ps rs : List Param) : Bool :=
+  ps.all parameter && rs.all fun p => p.kind == "" && typeTokens p.ty
+
+/-- A separately stored argument must fill exactly its own position.
+Flattening first would let an incomplete argument consume its neighbour. -/
+def items (xs : List TyW) : Bool := xs.all (arguments 1)
+
+/-- CONST-2's list has at least one element. A constructor has one value
+per field, and a separate stream for each of its written arguments. -/
+def values : Nat → List CVTok → Bool
+  | 0, ts => ts.isEmpty
+  | _ + 1, [] => false
+  | n + 1, t :: ts =>
+    match t with
+    | .list k => k != 0 && values (n + k) ts
+    | .construct q xs v fields =>
+      typePath q && v.all Modules.isTypeId && items xs && values (n + fields.length) ts
+    | _ => values n ts
+termination_by _ ts => ts.length
+
+def shape (d : DeclView) : Bool :=
+  let sig := fun (s : FnSigW) => signature s.params s.results
+  signature d.header.params d.header.results &&
+  d.header.generics.all (fun g =>
+    (g.kind != "const" || typeTokens g.ty) && g.fnSig.all sig && g.group.all typePath) &&
+  d.members.all (fun m => sig m.sig) &&
+  d.fields.all (fun f => typeTokens f.ty) &&
+  (if d.kind == .constDecl then typeTokens d.constTy && values 1 d.cvalue
+   else d.constTy.isEmpty && d.cvalue.isEmpty) &&
+  (d.bindsTo.isSome == (d.kind == .binding)) &&
+  d.bindsTo.all (fun (q, xs) => typePath q && items xs) &&
+  d.entries.all (fun e => pathShape e.fn && items e.targs) &&
+  d.writtenCalls.all (fun (_, c) => pathShape c.callee && items c.bare && items c.targs) &&
+  d.stmts.all fun s =>
+    (s.exprs.flatMap Modules.ExprW.atoms).all (fun
+      | .lit _ suffix _ => suffix.isEmpty || typeTokens suffix
+      | _ => true) &&
+    match s.kind with
+    | .letDestr q xs _ _ _ _ => typePath q && items xs
+    | .matchS _ arms => arms.all fun a => match a.head with
+      | .lit _ suffix => suffix.isEmpty || typeTokens suffix
+      | _ => true
+    | _ => true
+
+end SourceRecord
+
+structure SourceFormat (p : Modules.Program) : Prop where
+  unfilled : p.untyped.records = p.records
+  paths : ∀ f d, d ∈ (p.view f).decls → SourceRecord.paths f (p.view f) d = true
+  shape : ∀ f d, d ∈ (p.view f).decls → SourceRecord.shape d = true
+
+/-- Executable module acceptance, even for hand-built records. -/
+structure RawModulesPass (pr : Modules.Params) (l3 : L3Params) (sel : Modules.Select)
+    (p : Modules.Program) (u : Modules.BoundUnit) : Prop where
+  selects : Modules.SelectsByContent sel
+  bound : Modules.boundUnit (p.typed pr l3) = .ok u
+  verdict : Modules.unitVerdicts pr sel (chapter6Judgments pr l3) (p.typed pr l3) u.modules [] = none
+
+/-- Source typing additionally uses the syntax projection's evidence. -/
+structure ModulesPass (pr : Modules.Params) (l3 : L3Params) (sel : Modules.Select)
+    (p : Modules.Program) (u : Modules.BoundUnit) : Prop where
+  raw : RawModulesPass pr l3 sel p u
+  source : SourceFormat p
 
 /-- Keep the graph check separate from layout and entry checks. -/
 def PassesFN6 (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) : Prop :=
@@ -87,6 +230,36 @@ def argumentFaults (sc : NameScope) : List Staged :=
 /-- The separate module-wide check used in moduleStaged. -/
 def bindingCycleFaults (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : Modules.ModId) : List Staged :=
   bindingCycles ((moduleDecls p m).map fun (f, d) => (NameScope.of pr l3 p m f d, d))
+
+/-- Reports at a declaration before entry checks. In particular TYPE-9's
+search found no rejection at any occurrence. The separate placement
+theorem interprets that result. -/
+structure DeclarationReports (sc : NameScope) : Prop where
+  arguments : argumentFaults sc = []
+  typing : (typeDecl sc (Inventory.ofProgram sc.pr sc.l3 sc.p)).1 = []
+  slots : ∀ slot ∈ sc.d.constSlots sc, slot.faults = []
+  type9 : let inv := Inventory.ofProgram sc.pr sc.l3 sc.p
+          ∀ q s, (q, s) ∈ type9Questions sc (typeDecl sc inv).2 →
+            (judgeType9 inv [q]).toRejection s = none
+
+/-- The source module's checks, before typing extended its uses. -/
+structure ModuleReports (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program)
+    (m : Modules.ModId) : Prop where
+  aliases : Modules.mod4 pr p m = []
+  access : Modules.mod5 p m = []
+  prefixes : Modules.mod10StdPrefix p m = []
+  paths : ∀ f ∈ p.recordsOf m, ∀ use ∈ (p.view f).uses, ∀ dom q,
+    use.kind = .path dom q →
+    Modules.mod5Path p m f dom q use.site = none ∧ (q.root = .std → m.pkg ≠ p.stdRoot)
+  inventory : type6Inventory pr l3 p m = []
+  staged : moduleStaged pr l3 p m = []
+  cycles : bindingCycleFaults pr l3 p m = []
+  declarations : ∀ f d, (f, d) ∈ moduleDecls p m →
+    DeclarationReports (NameScope.of pr l3 p m f d)
+
+def OriginalReports (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program)
+    (u : Modules.BoundUnit) : Prop :=
+  ∀ m ∈ p.unitModules, m ∈ u.modules ∧ ModuleReports pr l3 p m
 
 def BindingTarget (sc : NameScope) (q : Modules.Path) (dst : NameScope) : Prop :=
   ∃ r i, groupTarget sc none (sc.d.sitesAt 0 0 sc.d.site).argument q = some (.iface r i) ∧

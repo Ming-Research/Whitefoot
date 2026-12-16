@@ -1,4 +1,5 @@
 import Fixtures.Chapter6
+import Whitefoot.TypeProof.Domains
 
 /-! # Source records and the reports behind a module verdict -/
 
@@ -321,5 +322,104 @@ def extraProgram : Program :=
   match sc.d.initializerCalls with
   | [c] => (Id.run ((Kernel.resolveCallee cx none c).run {})).1.isNone
   | _ => false
+
+/-! ## Independent source conditions -/
+
+def unfilled (p : Program) : Bool := p.untyped.records == p.records
+
+def pathsListed (p : Program) : Bool :=
+  let r := p.view mvFile
+  r.decls.all (Kernel.L3.SourceRecord.paths mvFile r)
+
+def shaped (p : Program) : Bool := (p.view mvFile).decls.all Kernel.L3.SourceRecord.shape
+
+#guard unfilled (touching true) && !unfilled prefilled
+#guard !unfilled ((touching true).typed fixtureParams l3Fixture)
+#guard pathsListed (touching true) && !pathsListed (touching false) && !pathsListed fieldOnly
+#guard !pathsListed (missingIn false) && pathsListed (missingIn true)
+#guard unfilled (missingIn true) && shaped (missingIn true) && !shaped (missingIn true 2)
+#guard pathsListed (bindingToShape false bindingPath) && shaped (bindingToShape false bindingPath)
+#guard !shaped extraProgram
+
+def checkErasure (p : Program) : Bool :=
+  let q := p.typed fixtureParams l3Fixture
+  q.untyped.records == p.records &&
+    (chapter6Judgments fixtureParams l3Fixture).all fun j =>
+      q.unitModules.all fun m => j.judge q m == j.judge p m
+
+#guard checkErasure (touching true)
+#guard chapter6Probes.all fun pr => pr.program.all checkErasure
+
+def contaminated (d : DeclView) (us : List Use := []) : Program :=
+  bundleProgram mvFile { items := [.decl d], uses := us }
+
+#guard !unfilled (contaminated { touchMain with types := [[]] })
+#guard !unfilled (contaminated { touchMain with written := [([], useSite)] })
+#guard !unfilled (contaminated touchMain [useAt mvFile (.field (.decl rootMod "S") "x") 2 3])
+
+def typeUse : Use := sigUse mvFile missingPath 16 38
+def fnUse : Use := useAt mvFile (.path .callable touchPath) 90 125
+def missingType : TyW := [.name missingPath 0]
+def nestedActual : TyW := [.fnArg touchPath 1, .name missingPath 0]
+
+def covers (d : DeclView) (us : List Use) : Bool :=
+  Kernel.L3.SourceRecord.paths mvFile { items := [.decl d], uses := us } d
+
+#guard !covers (holderType missingPath) [useAt mvFile (.path .callable missingPath) 16 38]
+#guard !covers (holderType missingPath) [sigUse rootMain missingPath 16 38]
+#guard covers (holderType missingPath) [typeUse]
+
+def actualBinding (args : List TyW) : DeclView :=
+  { boxBinding with entries := [{ member := "f", fn := touchPath, targs := args, site := useSite }] }
+
+#guard covers (actualBinding [missingType]) [fnUse, typeUse]
+#guard !covers (actualBinding [missingType]) [fnUse] && !covers (actualBinding []) [typeUse]
+#guard !covers (bindingRecord missingPath) [] && covers (bindingRecord missingPath) [typeUse]
+#guard !covers (holderType missingPath) []
+
+def signatureWith (w : TyW) : FnSigW :=
+  { unitSigW with params := [{ name := "p", ty := w }] }
+
+def signaturesWith (w : TyW) : List DeclView :=
+  [ifaceView "I" [{ name := "f", sig := signatureWith w, site := useSite }] useSite,
+   fnView "f" { generics := [{ name := "h", kind := "fn", fnSig := some (signatureWith w) }] } [] useSite]
+
+#guard (signaturesWith missingType).all fun d => covers d [typeUse] && !covers d []
+
+def withStatement (k : StmtKind) : DeclView := mainView [stmt k useSite] useSite
+
+#guard !covers (withStatement (.call (callW touchPath useSite))) []
+#guard covers (withStatement (.call (callW touchPath useSite))) [fnUse]
+#guard !covers (withStatement (.letDestr missingPath [] [] false (place "x" useSite) false)) []
+
+def ctor (xs : List TyW) : CVTok := .construct missingPath xs none ["x"]
+def constant (ts : List CVTok) : DeclView := constItem "x" missingType ts useSite
+def nested : DeclView := constItem "x" (tyP "u8") [ctor [nestedActual], .unitLit] useSite
+
+#guard covers nested [typeUse, fnUse] && !covers nested [typeUse] && !covers nested [fnUse]
+#guard !covers (constItem "x" (tyP "u8") [ctor [], .unitLit] useSite) []
+
+open Kernel.L3.SourceRecord
+
+-- These two sets of argument streams have identical concatenations.
+def splitBad : List TyW := [[.name missingPath 1], [.prim "u8", .prim "unit"]]
+def splitGood : List TyW := [[.name missingPath 1, .prim "u8"], [.prim "unit"]]
+
+#guard splitBad.flatten == splitGood.flatten && !items splitBad && items splitGood
+#guard !shape (actualBinding splitBad) && shape (actualBinding splitGood)
+#guard !shape { boxBinding with bindsTo := some (missingPath, splitBad) }
+#guard !shape (withStatement (.call (callW touchPath useSite [] splitBad)))
+#guard !shape (withStatement (.letDestr missingPath splitBad [] false (place "x" useSite) false))
+#guard !shape (constant [ctor splitBad, .unitLit]) && shape nested
+#guard shape (constant [.list 2, .unitLit, ctor [], .ident "other"])
+#guard !shape (constant [.list 0]) && !shape (constant [.list 2, .unitLit])
+#guard !shape (constant [ctor []]) && !shape (constant [.unitLit, ctor [], .unitLit])
+#guard !shape (constant []) && shape (constant [.unitLit])
+#guard !typeTokens [.prim "bogus"] && !typeTokens nestedActual && arguments 1 nestedActual
+#guard !typeTokens [.const { left := .num 1 }] && typeTokens (tyN "S" [[.const { left := .num 1 }]])
+#guard !typeTokens [.run, .prim "u8"] && !arguments 1 [.name missingPath 1, .run, .prim "u8"]
+#guard parameter { name := "p", kind := "&", ty := [.run, .prim "u8"] }
+#guard !parameter { name := "p", ty := [.run, .prim "u8"] }
+#guard (signaturesWith nestedActual).all fun d => !shape d
 
 end Kernel.Modules.Fixtures.VerdictInputs

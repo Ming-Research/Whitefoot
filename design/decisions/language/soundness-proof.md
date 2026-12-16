@@ -66,12 +66,17 @@ Part L2's proofs are split into fourteen pieces and a composition, each an item 
 - rejected: an agent proposed proving all of L2's statements in one item, one piece after another; the owner rejected it, because it is the slowest way, writes one piece at a time, and keeps one work open while other works change the files it changes.
 
 ### decision l3-proofs-share-statements-before-composition
-Part L3 has one shared interface, twenty-one proof pieces under `proof/Whitefoot/TypeProof/` that take one another's statements only as premises, piece 11 in seven parts, and one composition.
+L3 has one shared interface, 21 pieces in `proof/Whitefoot/TypeProof/` joined only by their statements as premises, seven parts of piece 11, four items for its module verdicts and one composition.
 - replaced: piece 9's four const argument proofs and the instance reader repair as one item was on main; the architect changed it for the owner, because pieces 2 and 14 would have to wait for the longest proof or work against definitions about to change.
 - rejected: an agent proposed nine pieces grouping related proofs together; the architect rejected it for the owner, because longer proofs of recursion, module composition and layout would leave fewer pieces to work on in parallel.
 - replaced: piece 11, typing's five statements, as one item was on main; the architect changed it for the owner, because its corrections would reach main only with all its proofs while pieces 13 to 15 and the composition read them, and its successful roots need pieces 6 and 16.
 - rejected: an agent proposed piece 11 in four parts, module premises with entry independence and value types with the view; the architect rejected it for the owner, because its longest part, 3,500 to 6,500 lines, would set the time and the corrections would wait for two longer proofs.
 - rejected: an agent proposed proving all of piece 11 but the successful roots in one item; the architect rejected it for the owner, because the corrections would reach main last and the other pieces would prove against definitions with counterexamples meanwhile.
+- rejected: an agent proposed proving the module verdicts in one item; the architect rejected it for the owner, because the corrections would wait for all three proofs, and other items would work on the same definitions while they change.
+
+### decision lean-source-typing-requires-source-records
+L3's module verdicts give source typing premises for records with no prefilled typing results, with qualified uses in their own records and with complete written token streams.
+- rejected: an agent proposed proving the syntax projection before stating the module result on its output; the architect rejected it for the owner, because every typing proof that reads the result would wait for the projection across chapters.
 
 ### decision lean-entry-walks-report-unfinished
 The Lean model passes fuel separately to entry walks, and both `check` and `composes` return `unfinished` without a verdict when a required walk does not finish.

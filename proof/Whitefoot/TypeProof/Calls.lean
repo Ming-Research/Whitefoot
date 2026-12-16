@@ -181,6 +181,22 @@ private theorem finds_record {α β : Type} {xs : List α} {g : α → Option β
 private theorem func_kind {k : Modules.DeclKind} (h : (k == .func) = true) : k = .func := by
   cases k <;> first | rfl | cases h
 
+/-- The very body selected by definitionOf belongs to the implementation
+records MOD-15 compares with the interface. -/
+theorem definitionRecord {n m : ModId} {name : String} {f : FileId} {d : DeclView}
+    (h : Modules.definitionOf p (.decl n name) = some (m, f, d)) :
+    n = m ∧ f ∈ p.implRecords n ∧ d ∈ (p.view f).decls ∧
+      d.name = name ∧ d.kind = .func ∧ d.body = true := by
+  rw [Modules.definitionOf] at h
+  obtain ⟨file, hf, found⟩ := finds_record h
+  obtain ⟨body, hd, eq⟩ := Option.map_eq_some_iff.mp found
+  simp only [Prod.mk.injEq] at eq
+  obtain ⟨em, ef, ed⟩ := eq
+  subst m f d
+  have ok := List.find?_some hd
+  simp only [Bool.and_eq_true, and_assoc] at ok
+  exact ⟨rfl, hf, List.mem_of_find?_eq_some hd, beq_iff_eq.mp ok.1, func_kind ok.2.1, ok.2.2⟩
+
 private theorem decl_scope {m : ModId} {f : FileId} {d : DeclView}
     (hm : m ∈ p.unitModules) (hf : f ∈ p.recordsOf m) (hd : d ∈ (p.view f).decls)
     (hk : d.kind = .func) :
@@ -196,17 +212,11 @@ private theorem definition_scope {r : DeclRef} {sc : NameScope}
   cases r with
   | prel => simp [Modules.definitionOf] at h
   | decl n name =>
-    rw [Modules.definitionOf] at h
-    obtain ⟨file, hf, found⟩ := finds_record h
-    obtain ⟨body, hd, eq⟩ := Option.map_eq_some_iff.mp found
-    simp only [Prod.mk.injEq] at eq
-    obtain ⟨em, ef, ed⟩ := eq
-    subst m f d
+    obtain ⟨eq, hf, hd, same, kind, _⟩ := definitionRecord h
+    subst m
     have hm := selected n name rfl
-    have ok := List.find?_some hd
-    simp only [Bool.and_eq_true, and_assoc] at ok
-    rw [← beq_iff_eq.mp ok.1]
-    exact decl_scope hm (List.mem_filter.mp hf).1 (List.mem_of_find?_eq_some hd) (func_kind ok.2.1)
+    rw [← same]
+    exact decl_scope hm (List.mem_filter.mp hf).1 hd kind
 
 private theorem scope_selected {r : DeclRef} {sc : NameScope} (h : ScopeOf pr l3 p r sc) :
     sc.m ∈ p.unitModules := by
@@ -330,7 +340,8 @@ private theorem bundle_module {u : BoundUnit} {files : List FileId}
   cases hu
   exact List.mem_cons_self
 
-private theorem graph_module {u : BoundUnit} {d : DirId} {e : Modules.EntryDecl}
+/-- A graph entry names a module of the formed unit, with its interface. -/
+theorem graphEntryModule {u : BoundUnit} {d : DirId} {e : Modules.EntryDecl}
     (hu : Modules.boundUnit p = .ok u) (hg : p.main = .graph d)
     (he : e ∈ (p.graphAt d).entries) :
     let m : ModId := ⟨d, e.path.comps.dropLast⟩
@@ -375,7 +386,7 @@ private theorem entry_scope {u : BoundUnit} {r : DeclRef}
       exact bundle_module hu main
   | graph root =>
     simp only [Modules.namedEntries, main] at mem
-    obtain ⟨hm, hf⟩ := graph_module hu main mem
+    obtain ⟨hm, hf⟩ := graphEntryModule hu main mem
     simp only [Modules.Program.ownRoot, main, Modules.entryFunction, Invocation] at invoke ⊢
     obtain ⟨d, hd, name, _, empty⟩ := invoke
     rw [← name]

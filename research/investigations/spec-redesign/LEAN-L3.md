@@ -303,7 +303,8 @@ boundary. Only #1043 applies the proofs to one another.
 The table assigns the 41 original statements and 17 additional statements
 registered as open in `proof/Whitefoot/theorems.txt`, #1061's five
 statements of parts 13a to 13e, the five statements of piece 11's parts
-3 to 7 in `TypeProof/Sources.lean` and the four new statements of piece
+3 to 7 and the three premises of part 4 in `TypeProof/Sources.lean`,
+and the four new statements of piece
 14's parts 2 to 5 in `TypeProof/Closure.lean`. Piece 11 is proved in seven
 parts in the rows of #1059 and #1267 to #1272. Part 4 has four items,
 [the module verdicts and their three premises](#module-verdicts-and-source-records-1269).
@@ -328,7 +329,7 @@ supply, so its row names piece 11 as a whole.
 | 11 #1059 | `Typing.lean` | Part 1: the repairs of [Typing's statements](#typings-statements-1059), `AssignStoresOnce`, `TypingFillsView`, `L3.valueType_iff`, and `typedViewSources_of_parts`, which gives `TypedViewSources` from the statements of parts 3 to 7 | None |
 | 11 #1267 | `TypingState.lean` | Part 2 proves `NoReferenceStored` (`noReferenceStored`) and `BinderTypeFunctional` (`binderTypeFunctional`) | None |
 | 11 #1268 | `EntryViews.lean` | Part 3: `TypedViewsEntryFree`, typing's view and inventory under a changed entry list | None |
-| 11 #1269 | `ModuleVerdicts.lean` | Part 4a, source record conditions, prelude and qualified lookup corrections, three shared statements, entry proof and `moduleVerdictSources_of_parts` | `InventorySources` (10) and the statements of 4b–4d |
+| 11 #1269 | `ModuleVerdicts.lean` | Part 4a, `L3.SourceFormat`, `L3.RawModulesPass`, prelude and qualified lookup corrections, `L3.selectedEntryHeader` and `moduleVerdictSources_of_parts` | `InventorySources` (10) and the statements of 4b–4d |
 | 11 report transfer | `ModuleReports.lean` | Part 4b, `ModuleReportSources`, including original TYPE-9 checks | No formation or resolution premise |
 | 11 argument resolution | `ModuleResolution.lean` | Part 4c, `ModuleResolutionSources`, the two resolution facts given the original reports | Inventory and lookup statements of 10 |
 | 11 field types | `ModuleFields.lean` | Part 4d, `ModuleFieldSources`, field application and scope given the original reports and `ArgumentsPass` | Written expansion and argument type clauses of 2, 10, `NoReferenceStored` (#1267) |
@@ -1054,8 +1055,9 @@ Two statements hold as written.
 
 `TypedViewSources` needs more than pieces 2, 5, 9 and 10 give.
 `ScopeTypes` asks that each placement question typing asks holds
-(`PlacementHolds`). `ModulesPass` gives only that `judgeType9` refuses none.
-Joining the two takes piece 6's `PlacementDecides`.
+(`PlacementHolds`). Part 4b's `ModuleReportSources` gives #1270 the
+absence of a rejection at each original question from `ModulesPass`.
+Interpreting that answer takes piece 6's `PlacementDecides`.
 
 `SuccessfulRoots` asks each type root of a successful entry to be `Stored`
 and not `CyclicBelow`, which takes piece 6's placement decision and
@@ -1181,32 +1183,26 @@ uses 641 lines of `EntryCongruence` for a change that keeps declarations
 identical. Erasure adds a pass over the records but avoids maintaining a
 congruence lemma for each typing operation.
 
-**The four items.** The architect chose source records with explicit
-format conditions and the four-way split. The names in the statement map
-are the planned interface. #1269 delivers part 4a, estimated at 500–1,000
-lines. Parts 4b, 4c and 4d can proceed independently after that. Proving
-that the syntax tree projection supplies the format conditions is another
-item.
+**The four items.** `TypeProof/ModuleVerdicts.lean` joins the open
+`InventorySources`, `ModuleReportSources`, `ModuleResolutionSources`
+and `ModuleFieldSources` statements in `moduleVerdictSources_of_parts`.
+The unconditional `ModuleVerdictSources` stays open. Parts 4b, 4c and
+4d can proceed independently. The syntax projection must separately
+establish `L3.SourceFormat`.
 
-At 22d193f7a, #1062's `check_accept_walks_end` extracts the three raw
-module facts and completion of each named entry walk from acceptance.
-Keep that implication for arbitrary records in the second direction
-of `AcceptedClosureEnds`. Acceptance cannot supply the format conditions.
-Combine the raw facts with the projection's format evidence when building
-the premise for source typing. The forward direction can project the
-bound unit from this premise. This change leaves the fuel and completion
-tests alone.
+For arbitrary records, `check_accept_walks_end` extracts `RawModulesPass`
+and completion of each named entry walk from acceptance, the second
+direction of `AcceptedClosureEnds`. `ModulesPass.mk` combines the raw
+facts with the projection's format evidence for source typing. The
+forward direction reads the bound unit through `ModulesPass.raw`.
 
-Keep the three original `ModulesPass` clauses available separately. Require
-unfilled records for erasure, occurrence coverage for qualified paths in
-their grammar-selected domain, and well-shaped token streams. Check each
-separately stored argument before flattening it. `takeItems` in
-`Declarations.lean` reads prefix lengths but cannot distinguish a type
-position from an argument position. Respect GRAM-2 and GRAM-3 there.
-For a const declaration consume exactly one value, counting the children
-of lists and the fields of constructions. Count their written arguments
-separately. These checks need neither a successful lookup nor a type.
-Retain aliases at their own headers and match uses within their own file.
+`TypeProof/Domains.lean` requires erasure to preserve source records.
+Each qualified occurrence needs a path use in its own file and domain.
+Aliases retain their paths in their headers. The GRAM-2 and GRAM-3
+checks distinguish a type from an argument and check each separately
+stored argument before flattening. A const initializer consumes one
+complete value, counting list elements and construction fields.
+These checks need neither a successful lookup nor an inferred type.
 
 The join in 4a specializes the three statements to the same source,
 inventory and verdict. Part 4b supplies module and per-declaration reports,
@@ -1219,7 +1215,7 @@ reports give `PassesFN6`. The same program witnesses `Regular`.
 
 For an existing entry definition, the bundle invocation already reads
 `definitionOf`. A graph entry belongs to the source unit by formation
-(see `graph_module` in `TypeProof/Calls.lean`). MOD-15 compares the
+(see `graphEntryModule` in `TypeProof/Calls.lean`). MOD-15 compares the
 interface to the first matching definition and reports every later one.
 Thus the definition found in `implRecords` is that first one. Normalization
 maps the generic list, preserving emptiness. A missing definition still
