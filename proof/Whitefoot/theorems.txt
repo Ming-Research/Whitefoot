@@ -352,7 +352,11 @@ SuffixJudgmentAtAccess L4 proved suffixJudgmentAtAccess
 # Part 5c4b, OwnProofs/RowComparison.lean
 RowComparisonSound L4 proved rowComparisonSound
 SharedTargetsApart L4 proved sharedTargetsApart
-# Part 5c4c, OwnProofs/RowPrefixes.lean
+# Parts 5c4c1 to 5c4c5, OwnProofs/RowPrefixPositions.lean through RowPrefixes.lean
+RowPrefixPositions L4 proved rowPrefixPositions
+RowPrefixBindings L4 open
+RowPrefixReferences L4 open
+RowPrefixWindows L4 open
 RowPrefixCorrespondence L4 open
 # Part 5c4d, OwnProofs/RowEdit.lean
 RowBindingShares L4 open
