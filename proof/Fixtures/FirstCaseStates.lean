@@ -424,4 +424,21 @@ def failsCheck (c : SrcCode σ1) (name : String) : Bool :=
      | none => false
    | none => false)
 
+#eval show IO Unit from do
+  let guarded := codeSym guardedDivisionCode
+  IO.println s!"OP-17 guarded: {repr (divisionVerdict guarded)}"
+  IO.println s!"OP-17 branch removed: {repr (divisionVerdict (noGuardBranch guarded))}"
+  for (name, c) in [("noGuardBranch", noGuardBranch firstCaseSym), ("binderSwapped", binderSwapped),
+                    ("noLeave", noLeave), ("boundAtStart", boundAtStart)] do
+    let failed := (predictedChecks c).filterMap fun (n, ok) => if ok then none else some n
+    IO.println s!"prediction {name}: {failed}"
+  for (name, c) in [("noLeave", noLeave), ("guardInverted", guardInverted),
+                    ("binderSwapped", binderSwapped), ("noAtomic", noAtomic),
+                    ("notConsumed", notConsumed), ("boundAtStart", boundAtStart)] do
+    for (order, ms) in [("first", firstMachines), ("second", secondMachines)] do
+      let F := factsOf c
+      let m :: rest := ms | throw (IO.userError "empty execution")
+      let ps := (rest.foldl (factsStep F) (factsStart F m)).problems
+      IO.println s!"fold {name} {order}: {(ps.map problemText).eraseDups.take 4}"
+
 end FirstCaseStates
