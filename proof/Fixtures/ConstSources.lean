@@ -1,12 +1,14 @@
 import Fixtures.Chapter6
+import Fixtures.VerdictInputs
 import Whitefoot.TypeProof.ConstSources
 import Whitefoot.TypeProof.FullArguments
+import Whitefoot.TypeProof.Subst
 
 /-!
 # Programs at the edge of where const arguments come from
 
 The coverage claim of `ConstArgumentSources` ranges over arbitrary record
-views, including views the parser never forms. Seven examples satisfy
+views, including views the parser never forms. Several examples satisfy
 the sufficient conditions for `L3.ArgumentsPass` below. Separate controls
 check the effect of extra prelude classes and distinguish the two lookups
 of a binding's interface without that premise (#1261).
@@ -34,10 +36,15 @@ private def noQualifiedMiss : Except Kernel.Miss Kernel.Found → Bool
   | .error .qualified => false
   | _ => true
 
-/-- These records have no initializers, bindings or raw function arguments.
-Check the qualified-name premise at every type name, including the heads. -/
+private def hasInterface (sc : Kernel.NameScope) (q : Path) : Bool :=
+  match Kernel.groupTarget sc none (sc.d.sitesAt 0 0 sc.d.site).argument q with
+  | some (.iface r i) => (Kernel.scopeOf sc r i).isSome
+  | _ => false
+
+/-- No initializers, entries or raw function arguments. Check binding
+targets and the qualified-name premise at every type name. -/
 private def simpleNames (sc : Kernel.NameScope) : Bool :=
-  sc.d.initializerCalls.isEmpty && sc.d.bindsTo.isNone &&
+  sc.d.initializerCalls.isEmpty && (sc.d.bindsTo.all fun b => hasInterface sc b.1) &&
   (Kernel.L3.rawTokens sc.d).isEmpty && sc.d.entries.isEmpty &&
   sc.d.constRoots.all fun (pt, w, s) => w.all fun
     | .name q _ => noQualifiedMiss (Kernel.lookup sc (Kernel.typeNameUse q pt s))
@@ -53,11 +60,19 @@ private def argumentsPass (pr : Params) (l3 : Kernel.L3Params) (p : Program) : B
 
 private theorem simpleNames_resolved (sc : Kernel.NameScope) (h : simpleNames sc = true) :
     Kernel.L3.InitializersResolved sc ∧ Kernel.L3.ArgumentNamesResolved sc := by
-  simp only [simpleNames, Bool.and_eq_true, List.isEmpty_iff, Option.isNone_iff_eq_none] at h
+  simp only [simpleNames, Bool.and_eq_true, List.isEmpty_iff] at h
   obtain ⟨⟨⟨⟨init, binds⟩, raw⟩, entries⟩, roots⟩ := h
   refine ⟨?_, ?_, ?_, ?_, ?_⟩
   · simp [Kernel.L3.InitializersResolved, init]
-  · simp [binds]
+  · intro q items eq
+    rw [eq] at binds
+    change hasInterface sc q = true at binds
+    unfold hasInterface at binds
+    split at binds
+    · rename_i r i found
+      obtain ⟨dst, scope⟩ := Option.isSome_iff_exists.mp binds
+      exact ⟨dst, r, i, found, scope⟩
+    · contradiction
   · intro root j pt w s q k hw ht _ _ miss
     have names := List.all_eq_true.mp roots (pt, w, s) (List.mem_of_getElem? hw)
     have ok := List.all_eq_true.mp names (.name q k) (List.mem_of_getElem? ht)
@@ -67,7 +82,8 @@ private theorem simpleNames_resolved (sc : Kernel.NameScope) (h : simpleNames sc
   · simp [raw]
   · simp [entries]
 
-example (pr : Params) (l3 : Kernel.L3Params) (p : Program) (h : argumentsPass pr l3 p = true) :
+private theorem argumentsPass_sound (pr : Params) (l3 : Kernel.L3Params) (p : Program)
+    (h : argumentsPass pr l3 p = true) :
     Kernel.L3.ArgumentsPass pr l3 p := by
   intro m hm
   have checks := List.all_eq_true.mp h m hm
@@ -80,6 +96,89 @@ example (pr : Params) (l3 : Kernel.L3Params) (p : Program) (h : argumentsPass pr
   obtain ⟨names, faults⟩ := checked
   obtain ⟨init, args⟩ := simpleNames_resolved (Kernel.NameScope.of pr l3 p m f d) names
   exact ⟨init, args, faults⟩
+
+namespace BindingScope
+open Kernel.L3
+open VerdictInputs (boxedBinding mvFile vsite boxProgram boxBinding)
+
+private def receiver (g : Bool) (d : DeclView) :=
+  Kernel.NameScope.of fixtureParams l3Fixture (boxedBinding g) Kernel.bundleModule mvFile d
+
+-- The kind at Box's first position agrees in both records. Only the
+-- handwritten binding introduces T, which escapes its declaring scope.
+#guard [true, false].all fun g =>
+  let p := boxedBinding g
+  argumentsPass fixtureParams l3Fixture p &&
+    (p.view mvFile).decls.any fun d =>
+      let sc := receiver g d
+      d.name == "Holder" && (header sc).isEmpty && d.fields.any fun f =>
+        match FullArguments.read sc none f.site [f.ty] with
+        | some [a@(.nominal (.prelude "Box") [x])] =>
+          fitsNominal sc (.prelude "Box") [x] && fullArgument sc (header sc) a == !g &&
+            match x with
+            | .typeParam 0 => g
+            | .int 8 false => !g
+            | _ => false
+        | _ => false
+
+example (g : Bool) (d : DeclView) (f : FieldView) (a : Argument)
+    (ok : argumentsPass fixtureParams l3Fixture (boxedBinding g) = true)
+    (read : FullArguments.read (receiver g d) none f.site [f.ty] = some [a]) :
+    ArgumentsPass fixtureParams l3Fixture (boxedBinding g) ∧
+      Expands (receiver g d) none f.site [f.ty] [a] :=
+  ⟨argumentsPass_sound _ _ _ ok, FullArguments.reads.1 _ _ _ _ _ read⟩
+
+example : ¬ Scoped 0 0 (.named (.prelude "Box") [.param 0] []) := by
+  intro h
+  exact Nat.lt_irrefl 0 (h.1 0 (List.mem_cons_self ..))
+
+example : Scoped 0 0 (.named (.prelude "Box") [.int 8 false] []) := by
+  rw [scoped_named]
+  simp [Scoped, Ty.paramsIn, Ty.withArgs]
+
+-- B : Box has an interface head at (0, 0). Read as a type in isolation
+-- it would expand, although Box requires one argument. Only FN-3 applies.
+#guard
+  let sc := Kernel.NameScope.of fixtureParams l3Fixture boxProgram rootMod rootMain boxBinding
+  sc.d.constRoots == [(none, tyN "Box", boxBinding.site)] &&
+    (Kernel.groupTarget sc none boxBinding.site (here "Box")).isNone &&
+    (Kernel.applicationFaults sc sc.d).isEmpty &&
+    (argumentFaults sc).map (·.2.rule) == ["FN-3"] &&
+    match FullArguments.read sc none boxBinding.site [tyN "Box"] with
+    | some [.nominal (.prelude "Box") []] => !fitsNominal sc (.prelude "Box") []
+    | _ => false
+
+-- Both branches supply the very same term. Their reports belong to
+-- different arguments at token 1 of two different binding records.
+private def branch (name : String) (n : Nat) : DeclView :=
+  { bindingView name "I" [tyN "Box"] [] (vsite n (n+12)) with
+    argumentSites := [((0, 1), { argument := vsite (n+6) (n+9) })] }
+
+private def left := branch "Left" 30
+private def right := branch "Right" 50
+private def both := bindingView "Both" "J" [tyN "Left", tyN "Right"] [] (vsite 70 90)
+private def user := bindingView "Use" "J" [tyN "Both"] [] (vsite 91 110)
+private def branches := bundleProgram mvFile { items := [
+  .decl (ifaceView "I" [] (vsite 0 10) [{ name := "X" }]),
+  .decl (ifaceView "J" [] (vsite 11 28) [{ name := "X" }, { name := "Y" }]),
+  .decl left, .decl right, .decl both, .decl user] }
+private def scope (d : DeclView) :=
+  Kernel.NameScope.of fixtureParams l3Fixture branches Kernel.bundleModule mvFile d
+
+#guard
+  Kernel.bindingDeps (scope user) user == [.decl Kernel.bundleModule "Both"] &&
+    Kernel.bindingDeps (scope both) both ==
+      [.decl Kernel.bundleModule "Left", .decl Kernel.bundleModule "Right"] &&
+    match FullArguments.read (scope user) none user.site [tyN "Both"] with
+    | some [.nominal (.prelude "Box") [], .nominal (.prelude "Box") []] => true
+    | _ => false
+
+#guard [(left, vsite 36 39), (right, vsite 56 59)].all fun (d, site) =>
+  let bad := (Stage.semantic, Kernel.condRej "FN-2" 1 site
+    [(DeclId.prelude "Box").text, s!"{["type"]}", s!"{([] : List String)}"])
+  Kernel.applicationFaults (scope d) d == [bad] && (argumentFaults (scope d)).contains bad
+
+end BindingScope
 
 /-- The const slots of the declaration `name`, each read in its own scope. -/
 def slotsOf (pr : Params) (l3 : Kernel.L3Params) (p : Program) (name : String) : List Kernel.ConstSlot :=
