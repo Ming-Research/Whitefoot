@@ -139,6 +139,9 @@ import Whitefoot.RootPlaces
 import Whitefoot.ReadyArrivals
 import Whitefoot.FirstCase
 import Whitefoot.FirstCaseState
+import Whitefoot.IntervalTheory
+import Whitefoot.SecondCase
+import Whitefoot.SecondCaseState
 import Whitefoot.FirstCaseProbe
 import Whitefoot.FirstCaseProof.Tokens
 import Whitefoot.FirstCaseProof.Items
@@ -466,7 +469,11 @@ premise in `PremiseForms.lean`, each sound by `PremiseFormsProof.lean`, a
 walk of them carried to every environment by `PremiseWalk.lean`, the
 kernel's walks of the case with them in `OverlapCasePremisesWalk.lean`, the
 premises proved in `OverlapCasePremises.lean` and the statements that take
-them applied to the case in `OverlapCaseTrees.lean`.
+them applied to the case in `OverlapCaseTrees.lean`. The second whole
+program, `tests/conformance/cases/op4-pos-subscript-bound-by-caller-requirement.wf`,
+whose subscript through a reference only its callee's requirement bounds,
+is read by the rows in `SecondCase.lean` and by part L8's symbolic code in
+`SecondCaseState.lean`, with the stand-in derivation of `IntervalTheory.lean`.
 `Whitefoot/coverage.txt` lists what each part covers, and
 `Whitefoot/theorems.txt` its statements and which are proved.
 `RaceByEvents.lean`, proof machinery over L1's traces that formalizes no
