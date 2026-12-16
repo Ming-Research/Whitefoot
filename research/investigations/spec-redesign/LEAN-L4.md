@@ -5143,7 +5143,9 @@ have nothing to do with strands:
 
 No code other than the fixtures' lowering (`Fixtures/Lowering.lean`) has been
 shown to realize a program, and no theorem states `RealizesProgram` of any
-code. Bringing the construct table's rows and the relation together is work
+code. (Since #1224 one does, of the fixtures' lowering of the first case's
+transcription: `OwnFixture.firstAtomic_realizes`, in the section
+"Realization for several strands (#1224)" below.) Bringing the construct table's rows and the relation together is work
 of its own, which a whole program proved through parts L2 and L4 (#1222) and
 the delivery of the interface (#762) meet too.
 
@@ -5441,3 +5443,196 @@ of chapter 7 writes an assignment; without it, `stepRealizes` refuses the
 node, since its control leaves the displaced value's release undone
 (`proof` check of `81880ee4a`). Confirmed by the `proof` check of
 `6c277b281`.
+
+## Realization for several strands (#1224): the first case's instance theorem
+
+The third of the three items #1221 split the work into: a theorem that the
+first case's transcription, lowered by the fixtures' lowering
+(`OwnFixture.firstAtomic`, `Fixtures/OwnershipAtomic.lean`), realizes its
+program (`RealizesProgram`) under every environment, and a proved ownership
+statement applied to it. The step clause of the relation speaks of every
+machine an execution reaches, so the kernel walks every interleaving
+(`walk`, `Walk.lean`) with a test at each machine that every running frame's
+step realizes its node.
+
+### The kernel's cost: question and criterion, written before measuring
+
+- **Question.** Can the kernel check the walk of `firstAtomic`, testing at
+  each machine that no strand reads the environment or is stuck (`checked`),
+  that the run records its trace, and that each running frame's step realizes
+  its node (`stepRealizes`, `joinsTakeUnboundStarts`), within the cost a proof
+  build can carry on every run?
+- **Comparison.** A temporary probe counts natively the machines the walk
+  passes under the empty environment with every order open and its longest
+  execution, and evaluates the walk natively. Where the count is at most
+  20 000 machines and the native walk is true, it times the kernel's check of
+  the walk (`decide +kernel`) and of the program's decidable premises by
+  elaborating each and reading the clock around it, as the relay probe of
+  [FIRST-CASE.md](../places-and-progress/FIRST-CASE.md) did. One run of the
+  `proof` check reports the numbers; the probe is removed after it.
+- **Criterion.** Over 20 000 machines, the kernel is not run: that counts as
+  over the criterion, and the work stops to ask the owner, since a
+  precomputed analysis lessens the work at each machine, not the number of
+  machines. With the kernel's check of the walk at most 60 s, the kernel walk
+  is taken. Over 60 s, the test reads the analysis through a table computed
+  once, and the probe runs again; still over, the work stops to ask the owner.
+
+### The kernel's cost: what the probes gave
+
+Each number is from one `proof` check of a probe commit, the probe removed
+after it ran.
+
+- **Native.** The walk passes 4765 machines and its longest execution takes
+  33 steps; the native walk with the full test is true, and false with 33
+  steps (commit `0bc961e31`, run 49677928407; `b11f191b9`, run 49677925745).
+- **Decidable premises.** The kernel checks the program's decidable premises
+  in 501 ms and the absence of a valid reference variable a loop rebinds in
+  333 ms (commit `1ea624b48`, run 49677027805).
+- **The whole walk.** The kernel's check of the walk with the full test
+  stopped at the build's memory limit of about 13.9 GB (commit `0185aa2b0`,
+  run 49675711468). With no test at any machine it took 46.6 s (commit
+  `b11f191b9`); with `checked`, the record of the trace and no race at each
+  end, the memory limit again (commit `0bc961e31`).
+- **The analysis read from a table.** The lowering's rows and the test then
+  read the states on entry to the nodes from a literal list
+  (`Lowered.ins`, `nodeAtIns`), which the kernel checks against the analysis
+  once; the walk with the full test (`envFree` in place of `checked`) still
+  stopped at the memory limit (commit `d9e654308`, run 49679955731).
+- **Subtrees.** At depth 16 the walk splits into 102 subtrees of at most 154
+  machines, 4574 machines together (commit `7cfd46cce`, run 49681704464).
+  The kernel checks the largest in 739 ms with no test, 3213 ms with
+  `envFree`, the record of the trace and no race at each end, and 3764 ms with
+  the realization added, within the memory limit. The realization is about a
+  seventh of the test's cost; the environment and race tests are most of it.
+- **Decision by the criterion.** The kernel's check of the whole walk is over
+  the criterion with the table as well, so the work asks the owner how to
+  carry the cost. At the subtree's rate, about 24 ms a machine, the whole walk
+  would take the kernel about 115 s split into subtrees (an estimate, not
+  measured).
+
+**What the realization compares.** A lowering whose root writes 3 to the
+shared state where the transcription writes 1 walks true with the full test
+(same run): `stepRealizes` judges the places, the accesses, the fit of what a
+step leaves and the control, not which value of a type a literal gives, so a
+control of the test must break one of those. A lowering whose further handle
+is written to another binding walks true without the realization and false
+with it, in five machines.
+
+### The analysis table: question and criterion, written before measuring
+
+The walk is split into subtree theorems (the owner's answer to the question
+of the walk's cost, option 1). The lowering's rows and the test read the
+states on entry to the nodes from a literal table checked against the
+analysis once (`Lowered.ins`), which no measurement has yet shown to save
+anything, and which widens the generic bridge with a table and a premise.
+
+- **Question.** Does reading the table in place of the analysis make the
+  kernel's check of a subtree's walk faster?
+- **Comparison.** In one file and one process, the kernel checks the walk of
+  the largest subtree at depth 16 (154 machines) with the full test four
+  times, alternating the lowering with its table and the same lowering with
+  no table (`ins := []`, so that the rows and the test read the analysis),
+  each timed by reading the clock around its elaboration. One run of the
+  `proof` check reports the four times; the probe is removed after it.
+- **Criterion.** The table stays only if the mean of its two times is at
+  least 10% below the mean of the two without it. Otherwise the table, its
+  check and the bridge's table parameter are removed, and the bridge reads the
+  analysis.
+
+### The analysis table: what the probe gave
+
+The kernel's check of the largest subtree with the full test took 4646 ms and
+4838 ms with the table and 8470 ms and 8306 ms reading the analysis, in that
+alternating order (commit `b1210ee35`, run 49684686468): the table's mean,
+4742 ms, is 43% below the analysis's, 8388 ms. By the criterion the table
+stays: the lowering's rows and the test read `Lowered.ins`, which
+`firstAtomic_insAgree` checks against the analysis once, and the generic
+bridge takes the table with the premise that it is the analysis's (`hins`).
+
+### The walk as it is checked
+
+- `WalkSplit.lean` (`Whitefoot`) holds the generic split. `walkTop` walks a
+  machine to a depth as `walk` does with nothing carried, and at that depth
+  asks only that the path of successor indices that reached the machine be
+  in a list. `walk_of_split_at` gives the whole walk from a true top and a
+  true walk (`walkAt`) of the machine each listed path names (`machineAt`),
+  with the steps left. `pathsAt` computes the paths at a depth; nothing rests
+  on it, since the top asks every path it meets to be listed.
+- `Fixtures/OwnershipAtomicRealizesWalk.lean` lists the 102 paths at depth 16
+  (`firstAtomicFrontier`, computed natively by `lit%`) and defines the
+  subtree walks of the 18 steps left. `OwnershipAtomicRealizesWalk1.lean` to
+  `OwnershipAtomicRealizesWalk6.lean` hold 17 subtree theorems each, by
+  `decide +kernel`, one after another in each file (`Elab.async false`), and
+  import none of each other, so the build checks the six side by side.
+  `OwnershipAtomicRealizes.lean` checks the top (`firstAtomic_top`), joins
+  the subtrees (`firstAtomic_subtrees`) and gives `firstAtomic_walk`.
+- A guard shows that the top is false with the list's last path removed, so
+  the top reads the list.
+- `WalkRealizes.lean` holds the bridge from such a walk to `RealizesProgram`
+  (`realizes_of_walk`) and to `RunPremises` (`runPremises_of_walk`);
+  `firstAtomic_realizes` and `firstAtomic_releaseWalkOrder` apply them.
+- The control: the lowering `handleElsewhere`, whose further handle at node
+  (0,3) is written to `cell`'s binding, walks true with the test
+  `envFree && m.record` and false with `realizedAt`; the walk of `firstAtomic`
+  is false at 33 steps.
+
+All of it built in the table probe's run (`b1210ee35`, run 49684686468),
+where the only error was that probe's report.
+
+### The walk's kernel time: what the probe gave
+
+A last probe (commit `a8aeaa1ee`, run 49685903553, removed by `77853ae84`)
+had the kernel check the top and the 102 subtree theorems one after another
+in one process, timing each by reading the clock around its elaboration. The
+six files of subtree theorems were left out of that build, so nothing ran
+beside the probe.
+
+- The top took 6221 ms.
+- The 102 subtrees took 118 050 ms in all, the longest 3368 ms.
+- The first three files' 17 subtrees each took 17 294, 20 000 and 18 814 ms.
+  The log's tail, which is all a failed job shows, ends there.
+
+So the whole walk costs the kernel about 124 s of one processor, against the
+estimate of about 115 s above. Each file takes about a sixth of that, so the
+build's wall time grows by less than the sum where processors are free for
+the six side by side (inferred from the files' independence, not measured).
+
+### The proof check's time
+
+GitHub's step times for the `proof` job of the fast workflow on this work's
+commits:
+
+| Commit | Run | `proof` step | Job |
+|---|---|---|---|
+| `77853ae84`, the probes removed | 49685908712 | 235 s | 274 s |
+| `773676006`, main merged | 49687179506 | 252 s | 293 s |
+| `990ead0b8`, main merged again | 49690133253 | 364 s | 398 s |
+| `fcefc386a`, main's part L6 merged, the bridge carried over it | 49699142053 | 223 s | 261 s |
+
+Each of these restores the Lake build main last kept and rebuilds the
+modules changed since, this work's and main's alike. Between `773676006` and
+`990ead0b8`, only main's merge changed anything (7 files of `proof/`); why
+the step grew by 112 s is not known.
+
+Main's part L6 (`863a62d5e`) gave the machine the host's steps, among them
+its termination of an execution, and removed the lemma that carried a walk
+under the empty environment to every environment: a walk under another
+environment may also take the host's termination, which the empty
+environment names none of. The bridge now reads `reaches_empty` (`WalkSafe.lean`): every
+machine an execution reaches is one the walk reaches or the host's
+termination of one. A frame runs only where the execution has not ended
+(`walk_live_node`), and the termination keeps the record of the trace
+(`terminate_record`) and adds at most its own event, which is no access, so
+the realization, the record and the race freedom hold at every machine as
+before. The walk itself, its 102 subtrees and its 34 steps, did not change:
+under the empty environment the host neither terminates nor produces an
+outcome for a strand `envFree` admits. The check of the merge before this
+change (run 49697859618) rebuilt 447 of 506 modules, as a wide build held to
+the row of `proof-build`, and failed at the removed lemma. The times of the stages inside the step, which `.github/time-budgets.txt`
+holds to its rows (`proof-build-cached`, `proof-build-cached-wide` and
+`proof-build`), are only in the job's log, which GitHub gives only to a user
+with administrator rights on the repository, and this work's tools have
+none. The check before the merge runs `proof.yml` and judges each stage
+against its row; a stage over its row is put to the owner in the pull
+request, and this work leaves the table as it is.
+
