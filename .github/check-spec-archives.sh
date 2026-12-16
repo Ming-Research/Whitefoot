@@ -425,6 +425,16 @@ self_test() {
     git checkout -q --detach "$tail"
     expect pass 'one new log entry' 'the second landing against the first' '' "$first"
     expect reject 'must gain exactly one entry; it gained 2' 'two landings without a batch manifest' '' "$base"
+    manifest=$(jq -cn --arg base "$base" --arg first "$first" --arg tail "$tail" \
+        --arg first_head "$(git rev-parse main)" --arg second_head "$(git rev-parse second^1)" \
+        '{version:1, base:$base, works:[{work:1, item:11, head:$first_head, commit:$first},
+                                      {work:2, item:12, head:$second_head, commit:$tail}], tail:$tail}')
+    digest=$(printf '%s' "$manifest" | shasum -a 256)
+    batch=$(printf '{"manifest":%s,"sha256":"%s"}' "$manifest" "${digest%% *}")
+    WHITEFOOT_LOT_MANIFEST=$batch \
+        expect pass 'one new log entry' 'two landings with a batch manifest' '' "$base"
+    WHITEFOOT_LOT_MANIFEST=$batch \
+        expect pass 'is new and complete' 'readiness of both landings with a batch manifest' --require-approval "$base"
 
     git checkout -q main
     git reset -q --hard HEAD~1
