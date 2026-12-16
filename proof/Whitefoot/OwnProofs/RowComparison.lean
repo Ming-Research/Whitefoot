@@ -62,6 +62,7 @@ theorem beside_under (h : u.beside v) (hx : Encloses (some u) x.places x.base?)
   obtain ⟨b, hb, hbz⟩ := hy.1 z hz
   exact ov_apart_of_covers (h.1 a ha b hb) haw hbz
 
+omit [DecidableEq Ty] in
 theorem query_beside (h : (Query.apart p q).holds tc val entry act = true)
     (hp : concretize tc val entry act p = some u) (hq : concretize tc val entry act q = some v) :
     u.beside v := by
@@ -95,7 +96,7 @@ theorem compared (h : RowComparisons c val entry now act) (ha : c.proves (.apart
 /-- A cut of a known path, before any unknown tail. -/
 def Cut (tc : TypeCells Ty) (val : Valuation) (now : Store) (act : ActId)
     (p : RPlace Ty) (x : Sel) : Prop :=
-  ∃ l : Loc Ty, Resolved l ∧ locHolds tc val now act l x.places x.base? = true ∧
+  ∃ l : Loc Ty, Joins.Resolved l ∧ locHolds tc val now act l x.places x.base? = true ∧
     p.root = l.known.root ∧ p.steps <+: l.known.steps
 
 theorem Cut.facts (h : Cut tc val now act p x) :
@@ -109,7 +110,7 @@ theorem Cut.facts (h : Cut tc val now act p x) :
   refine ⟨fun a ha => hd a (hp.subset ha), ?_, ov_okFrom (ov_okAlong_of hbp hsp _ rfl)⟩
   have hen := encloses_of_selects hs
   obtain ⟨ss, he⟩ := hp
-  unfold Resolved at hd
+  unfold Joins.Resolved at hd
   rw [← he] at hd
   unfold concretize at hen
   rw [← he, List.foldl_append, ← hr] at hen
@@ -132,7 +133,7 @@ theorem formation_lookups (roots : ∀ name, rootSel now act (.refParam name) =
       contradiction
     let k := Root.binding act (entryName n)
     have same : entry.root? k = now.root? k := by
-      unfold rootSel at h someRoot
+      simp only [rootSel] at h someRoot
       change (entry.root? (.binding act (entryName n))) = now.root? (.binding act (entryName n))
       cases he : entry.root? (.binding act (entryName n)) with
       | none =>
@@ -147,8 +148,8 @@ theorem formation_lookups (roots : ∀ name, rootSel now act (.refParam name) =
     change (now.setRoot k (entry.root? k)).root? r = now.root? r
     by_cases he : r = k
     · subst r
-      rw [root?_setRoot_self, same]
-    · exact root?_setRoot_other _ _ he
+      rw [Store.root?_setRoot_self, same]
+    · exact Store.root?_setRoot_other _ _ he
   | _ => rfl
 
 theorem lookups_hold {a b : Store} (h : a.root? = b.root?) (l : Loc Ty) :
@@ -163,9 +164,9 @@ theorem lookups_hold {a b : Store} (h : a.root? = b.root?) (l : Loc Ty) :
   have shape : ∀ z s, Sel.stepShaped tc val a z s = Sel.stepShaped tc val b z s := by
     intro z s
     cases s <;> cases z <;> simp only [Sel.stepShaped, Sel.lenShaped, descriptor, wordAt, Store.get?, h]
-  have len : ∀ z, Sel.len? a z = Sel.len? b z := by
-    intro z
-    cases z <;> simp only [Sel.len?, wordAt, Store.get?, h]
+  have concrete : concretizesB tc val a act = concretizesB tc val b act := by
+    funext k w
+    cases k <;> simp only [concretizesB, conc]
   have bound : ∀ p, boundedIn (fun q => q.holds tc val a act) p =
       boundedIn (fun q => q.holds tc val b act) p := by
     intro p
@@ -173,9 +174,9 @@ theorem lookups_hold {a b : Store} (h : a.root? = b.root?) (l : Loc Ty) :
     apply congrArg (List.all _)
     funext i
     split
-    all_goals simp only [Query.holds, lenOf, conc, len]
+    all_goals simp only [Query.holds, lenOf, conc, wordAt, Store.get?, h]
   simp only [locHolds, Loc.boundedAt, shapedAlong, bound, conc, shape]
-  cases l <;> simp only [locSelects, concretizesB, conc]
+  cases l <;> simp only [locSelects, concrete, conc]
 
 theorem Cut.comparedAt (roots : ∀ name, rootSel now act (.refParam name) =
     rootSel entry act (.refParam name)) (h : Cut tc val now act p x) :
@@ -198,6 +199,7 @@ structure Facts (tc : TypeCells Ty) (pr : Query Ty → Bool) (val : Valuation)
   apart : ∀ p q x y, pr (.apart p q) = true →
     Cut tc val now act p x → Cut tc val now act q y → x.beside y
 
+omit [DecidableEq Ty] in
 theorem Facts.ranges (f : Facts tc pr val entry now act) : rangesWellFormed now = true :=
   (Bool.and_eq_true_iff.mp f.held).2
 
@@ -222,7 +224,7 @@ theorem root_base (h : passedRefsOutside now act = true) (r : SRoot)
   | binding | constant => cases he
   | state =>
     simp only [rootSel] at he
-    split at he <;> contradiction
+    split at he <;> cases he
   | refParam n =>
     cases hr : now.root? (.binding act (entryName n)) with
     | none => simp [rootSel, hr] at he
@@ -290,7 +292,7 @@ theorem Facts.disjoint (f : Facts tc pr val entry now act)
 Only the anchor must be resolved for the three comparison judgments. -/
 structure Selected (tc : TypeCells Ty) (val : Valuation) (now : Store) (act : ActId)
     (G : TargetMap) (l : Loc Ty) (x : Sel) : Prop where
-  resolved : Resolved l
+  resolved : Joins.Resolved l
   holds : locHolds tc val now act l x.places x.base? = true
   mapped : match l with
     | .path _ => True
@@ -327,6 +329,7 @@ theorem Selected.apartBefore (hx : Selected tc val now act G l x)
 
 /-! ## Appending checked steps through a reference -/
 
+omit [DecidableEq Ty] in
 theorem shaped (h : stepsFrom tc val now x s = some y) : shapedFrom tc val now x s = true := by
   induction s generalizing x with
   | nil => rfl
@@ -387,15 +390,17 @@ theorem snoc_bound {a : StepR Ty} (hc : concretize tc val now act p = some x)
     simp [RPlace.take]
   simp only [boundsHold, boundedIn, shapedAlong, List.all_eq_true, List.mem_range] at hb hs ⊢
   constructor <;> intro i hi <;> by_cases lt : i < p.steps.length
-  · rw [show (p.extend [a]).steps[i]? = p.steps[i]? from List.getElem?_append_left lt, take _ lt.le]
+  · rw [show (p.extend [a]).steps[i]? = p.steps[i]? from List.getElem?_append_left lt, take _ (Nat.le_of_lt lt)]
     exact hb i lt
   · have eq : i = p.steps.length := by simp [RPlace.extend] at hi; omega
     subst i
     rw [show (p.extend [a]).steps[p.steps.length]? = some a by simp [RPlace.extend], last]
     have hb' := ok.1
+    have len : lenOf tc val now act p = x.len? now := by
+      cases x <;> simp [lenOf, hc, Sel.len?]
     cases a <;> cases hl : x.len? now <;>
-      simp [Query.holds, lenOf, hc, Sel.stepBound, hl] at hb' ⊢ <;> exact hb'
-  · rw [show (p.extend [a]).steps[i]? = p.steps[i]? from List.getElem?_append_left lt, take _ lt.le]
+      simp [Query.holds, len, Sel.stepBound, hl] at hb' ⊢ <;> exact hb'
+  · rw [show (p.extend [a]).steps[i]? = p.steps[i]? from List.getElem?_append_left lt, take _ (Nat.le_of_lt lt)]
     exact hs i lt
   · have eq : i = p.steps.length := by simp [RPlace.extend] at hi; omega
     subst i
@@ -405,7 +410,7 @@ theorem snoc_bound {a : StepR Ty} (hc : concretize tc val now act p = some x)
 theorem Selected.step {a : StepR Ty} (h : Selected tc val now act G l x)
     (hd : a ≠ .deref) (he : formationStep tc val now x a = some y) :
     Selected tc val now act G (l.extend [a]) y := by
-  have hr : Resolved (l.extend [a]) :=
+  have hr : Joins.Resolved (l.extend [a]) :=
     (resolved_extend (l := l) (ss := [a]) (allow := fun _ => True)
       ⟨h.resolved, trivial⟩ (by simpa using hd)).1
   obtain ⟨hs, hb⟩ := Bool.and_eq_true_iff.mp h.holds
@@ -465,7 +470,7 @@ theorem noPrefix (h : x.beside y) : NoPrefix x y :=
 
 theorem noPrefix_depth (sx : SibsO (some x)) (sy : SibsO (some y))
     (lt : y.pathDepth < x.pathDepth) : NoPrefix x y := by
-  refine ⟨?_, fun _ hw => ov_base_of_depth sx lt.le hw⟩
+  refine ⟨?_, fun _ hw => ov_base_of_depth sx (Nat.le_of_lt lt) hw⟩
   intro w hw z hz
   apply ov_no_cover
   rw [ov_place_depth sx hw, ov_place_depth sy hz]
@@ -524,7 +529,8 @@ theorem origins {a b : SRoot} (hd : depthsUnknown a b = false)
     subst v
     refine ⟨rfl, rfl, ?_⟩
     intro he
-    by_contra hn
+    by_cases hn : ∃ n, a = .refParam n
+    · exact hn
     have ho := ordinary_root (fun n eq => hn ⟨n, eq⟩) hu
     exact Bool.noConfusion (he.symm.trans ho.2)
   have left : ∀ n, a ≠ .refParam n := by
@@ -743,7 +749,7 @@ theorem filledPart (f : Facts tc pr val entry now act) {w : Place} {a : Ty} {fil
     obtain ⟨sf, n, hn, hf⟩ := ov_suffixDepth f.ranges (sel := .one w) trivial (by simp) step
     have en : 2 = n := Option.some.inj hn
     exact noPrefix_depth sf sy (by omega)
-  · have ext := (selected hx).step (by intro e; cases e) he
+  · have ext := (selected hx).step (a := .part a .filled) (by intro e; cases e) he
     exact noPrefix (swap ((compare f (selected hy) ext).2.2 hsep))
 
 end RowComparison
@@ -768,7 +774,7 @@ variable {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {now
 
 /-- Read the location once. A different candidate at a join may satisfy
 the anchor condition alone. -/
-theorem holder (good : Good (fun _ => True) a) (shared : targetsShared tc val now act G a = true)
+theorem holder (good : Joins.Good (fun _ => True) a) (shared : targetsShared tc val now act G a = true)
     {h : Holder Ty} (hm : h ∈ a.holders) (hv : h.invalid = none) :
     ∃ l ∈ h.targets, ∃ y, (now.root? (.binding act h.name)).bind Held.sel? = some y ∧
       Selected tc val now act G l y := by
@@ -814,12 +820,12 @@ theorem direct (hd : .deref ∉ p.steps)
   | some z =>
     rw [hr] at he
     have start : Selected tc val now act G (.path ⟨p.root, []⟩) z := by
-      refine ⟨by simp [Resolved, Loc.known], Bool.and_eq_true_iff.mpr ⟨?_, ?_⟩, trivial⟩
+      refine ⟨by simp [Joins.Resolved, Loc.known], Bool.and_eq_true_iff.mpr ⟨?_, ?_⟩, trivial⟩
       · cases z <;> simp [locSelects, concretize, hr, Sel.places, Sel.base?]
       · simp [Loc.boundedAt, Loc.known, boundedIn, shapedAlong]
     exact start.extend hd he
 
-theorem operand (good : Good (fun _ => True) a) (shared : targetsShared c.tc val now act G a = true)
+theorem operand (good : Joins.Good (fun _ => True) a) (shared : targetsShared c.tc val now act G a = true)
     (hd : .deref ∉ (writtenSteps c p).2)
     (hv : (holderOf c p).all (fun r => (a.holders.find? (·.name == r)).any (·.invalid.isNone)) = true)
     (he : resolvePlaceWith (formationStep c.tc val now) c.body now act [] p = some x) :
