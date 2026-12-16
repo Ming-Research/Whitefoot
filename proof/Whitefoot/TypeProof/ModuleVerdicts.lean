@@ -9,9 +9,9 @@ reports, name resolution and field types have separate statements. -/
 
 namespace Kernel
 namespace L3
-open Modules (Params Program ModId FileId DeclView DeclRef)
+open Modules (Params ModId FileId DeclView)
 
-variable {pr : Params} {l3 : L3Params} {p : Program}
+variable {pr : Params} {l3 : L3Params} {p : Modules.Program}
 
 /-- MOD-15 compares the first matching body and reports each additional
 body. Thus any body found by definitionOf must be that first one. -/

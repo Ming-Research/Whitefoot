@@ -226,6 +226,10 @@ private theorem pathEq (pr : Modules.Params) (m : ModId) (f : FileId) (dom : Dom
     resolvePath pr (withEntries p es) m f dom a = resolvePath pr p m f dom a := by
   simp only [resolvePath, nameEq, prefixEq, Program.mayName, depsEq, lookupInEq, ↓boolBranch]
 
+private theorem mod5PathEq (m : ModId) (f : FileId) (dom : Domain) (a : Modules.Path) (s : Site) :
+    Modules.mod5Path (withEntries p es) m f dom a s = Modules.mod5Path p m f dom a s := by
+  simp only [Modules.mod5Path, stdEq, prefixEq, Program.mayName, depsEq, lookupInEq, ↓boolBranch]
+
 private theorem declSourceEq (r : DeclRef) :
     declSource (withEntries p es) r = declSource p r := by
   simp only [declSource, (sameData p es).recordsOfEq, viewEq]
@@ -259,9 +263,13 @@ private theorem candidatesEq (u : NameUse) :
     (inScope es sc).candidates u = sc.candidates u := by
   simp only [NameScope.candidates, scLocals, scDecl, moduleCandidatesEq]
 
+private theorem qualifiedMissEq (u : NameUse) :
+    qualifiedMiss (inScope es sc) u = qualifiedMiss sc u := by
+  simp only [qualifiedMiss, scProgram, scPr, scL3, scModule, scFile, stdEq, mod5PathEq, pathEq, ↓boolBranch]
+
 private theorem lookupEq (u : NameUse) : lookup (inScope es sc) u = lookup sc u := by
   simp only [lookup, scLocals, scDecl, scProgram, scPr, scL3, scModule, scFile, pathEq,
-    candidatesEq, moduleCandidatesEq, ↓boolBranch]
+    candidatesEq, moduleCandidatesEq, qualifiedMissEq, ↓boolBranch]
 
 private theorem groupTargetEq (pt : Point) (site : Site) (a : Modules.Path) :
     groupTarget (inScope es sc) pt site a = groupTarget sc pt site a := by
