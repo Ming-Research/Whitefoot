@@ -651,18 +651,25 @@ def HeaderInfo.overlayRoots (h : HeaderInfo) : List String :=
 
 /-- The step appended by a range formation, as in StepR.tag. A formal
 starts at its own referent root. No endpoint or binding name enters this key. -/
-def Capture.stepKey : Capture → String
-  | .interval .. => "@range"
-  | .page .. => "@page"
-  | .segment .. => "@segment"
-  | .all => "@segAll"
-  | .formal _ | .plain => ""
+def Capture.steps : Capture → List RangeStep
+  | .interval .. => [.range]
+  | .page .. => [.page]
+  | .segment .. => [.segment]
+  | .all => [.segAll]
+  | .formal _ | .plain => []
+
+def RangeStep.key : RangeStep → String
+  | .range => "@range"
+  | .page => "@page"
+  | .segment => "@segment"
+  | .segAll => "@segAll"
+  | .cover => "@**"
 
 /-- Resolve each parent before appending its selector. Every parent
 is an older value, so the number of nodes bounds the walk. On an
 incoming edge follow only the alternatives selected on that edge. -/
 def State.selectorPaths {σ : StateSetting} (st : State σ) (take : RefTarget → Bool) :
-    Nat → String → List String
+    Nat → String → List (List RangeStep)
   | 0, _ => []
   | n + 1, ref =>
     let parents := (st.targetsOf (n + 1) ref).filter fun t => t.capture.mode?.isSome && take t
@@ -670,8 +677,8 @@ def State.selectorPaths {σ : StateSetting} (st : State σ) (take : RefTarget �
       let prefixes := match t.parentSteps, t.capture.parent? with
         | some steps, _ => [steps]
         | none, some parent => st.selectorPaths take n parent
-        | none, none => [""]
-      prefixes.map fun pre => pre ++ t.capture.stepKey
+        | none, none => [[]]
+      prefixes.map fun pre => pre ++ t.capture.steps
 
 /-- Resolve source spellings and the steps through a parent capture
 before allocating any header names. -/
@@ -707,25 +714,55 @@ def HeaderInfo.indices (h : HeaderInfo) : List String :=
 /-- Path to the final selector with all earlier indices converted. -/
 def HeaderInfo.pathKey (h : HeaderInfo) (r : String) (t : RefTarget) : String :=
   readComponent r ++ "@" ++ readComponent t.root ++
-    "@" ++ readComponent (h.indexPath r t.root t.path).key ++ t.parentSteps.getD ""
+    "@" ++ readComponent (h.indexPath r t.root t.path).key ++
+    String.join ((t.parentSteps.getD []).map RangeStep.key)
+
+def HeaderInfo.selectorKey (h : HeaderInfo) (r : String) (t : RefTarget) : String :=
+  h.name ++ " selector " ++ h.pathKey r t
+
+def HeaderInfo.intervalAt (h : HeaderInfo) (r : String) (t : RefTarget)
+    (mode : RangeMode) (parent : Bool) : Capture :=
+  let key := h.selectorKey r t
+  .interval mode (key ++ " range 0") (key ++ " range 1")
+    (if parent then some (key ++ " parent") else none)
 
 /-- Like StepR.atHeader, identify a terminal selector by its position
 and give the two ends of a range different names. An incoming subrange
 also supplies its earlier ordered capture. -/
 def HeaderInfo.captureAt (h : HeaderInfo) (r : String) (t : RefTarget) : Capture :=
-  let key := h.name ++ " selector " ++ h.pathKey r t
+  let key := h.selectorKey r t
   match t.capture with
-  | .interval mode _ _ parent =>
-    .interval mode (key ++ " range 0") (key ++ " range 1") (parent.map fun _ => key ++ " parent")
+  | .interval mode _ _ parent => h.intervalAt r t mode parent.isSome
   | .page _ => .page (key ++ " page 0")
   | .segment _ => .segment (key ++ " segment 0")
   | c => c
+
+/-- Like Loc.atHeader, taking another cover keeps only the known
+prefix. No projection below an earlier cover creates a nested one. -/
+def RefTarget.rangeAnchor (t : RefTarget) : List RangeStep :=
+  (t.parentSteps.getD [] ++ t.capture.steps).takeWhile (· != .cover)
+
+def RefTarget.coverSteps (t : RefTarget) : List RangeStep := t.rangeAnchor ++ [.cover]
+
+/-- A settled REF-1 cover includes its anchor. Reserve a separate
+position for the final slice below it, irrespective of how many
+intermediate slices an edge carries. Its parent and both endpoints
+are inputs from this edge. -/
+def HeaderInfo.shapes {σ : StateSetting} (h : HeaderInfo) (entering : State σ)
+    (r : String) (ts : List RefTarget) : List RefTarget :=
+  (entering.summaryTargets ts).flatMap fun source =>
+    let t := { source with coversSlices := false }
+    match source.coversSlices, t.capture.mode? with
+    | true, some mode =>
+      let tail := { t with parentSteps := some t.coverSteps }
+      [t, { tail with capture := h.intervalAt r tail mode true }]
+    | _, _ => [t]
 
 /-- Numeric inputs and parent captures have different types. -/
 def HeaderInfo.selectorNames {σ : StateSetting} (h : HeaderInfo) (entering : State σ)
     (r : String) (ts : List RefTarget) :
     List String × List String :=
-  let cs := (entering.summaryTargets ts).map (h.captureAt r)
+  let cs := (h.shapes entering r ts).map (h.captureAt r)
   ((cs.flatMap Capture.positions).eraseDups, (cs.filterMap Capture.parent?).eraseDups)
 
 /-- The source names of the operands and the order of the alternatives
@@ -744,11 +781,29 @@ def HeaderInfo.choiceName (h : HeaderInfo) (r : String) (t : RefTarget) : String
   h.name ++ " choice " ++ h.pathKey r t ++ "@" ++ t.capture.key ++
     (t.projection.map fun x => " projection " ++ readComponent x).getD ""
 
+/-- Keep each known static position. A further re-slice can use only
+a declared cover whose range is a prefix of the incoming parent.
+Only the identity is folded. The operands still name the incoming
+nodes, including the immediate parent capture. -/
+def HeaderInfo.arriving (h : HeaderInfo) (r : String) (sources : List RefTarget)
+    (t : RefTarget) : List RefTarget :=
+  if sources.any (fun s => h.choiceName r s == h.choiceName r t) then [t] else
+  match t.capture.parent?, t.parentSteps with
+  | some _, some steps =>
+    let tails := sources.filterMap fun s =>
+      if s.coversSlices && s.root == t.root && s.capture.mode? == t.capture.mode? &&
+          h.indexPath r s.root s.path == h.indexPath r t.root t.path &&
+          s.projection == t.projection && s.rangeAnchor.isPrefixOf steps then
+        some { t with parentSteps := some s.coverSteps }
+      else none
+    if tails.isEmpty then [t] else tails
+  | _, _ => [t]
+
 /-- Check the disjunction of the original guards when installing and
 checking the choice. Publish one alternative per converted target. -/
 def HeaderInfo.targets {σ : StateSetting} (h : HeaderInfo) (entering bases : State σ)
     (r : String) (ts : List RefTarget) : List RefTarget :=
-  ((entering.summaryTargets ts).map fun t =>
+  ((h.shapes entering r ts).map fun t =>
     { t with
       cond := []
       choice := some (h.choiceName r t)
@@ -758,7 +813,7 @@ def HeaderInfo.targets {σ : StateSetting} (h : HeaderInfo) (entering bases : St
 
 def HeaderInfo.choiceNames {σ : StateSetting} (h : HeaderInfo) (entering : State σ)
     (r : String) (ts : List RefTarget) : List String :=
-  ((entering.summaryTargets ts).map (h.choiceName r)).eraseDups
+  ((h.shapes entering r ts).map (h.choiceName r)).eraseDups
 
 def HeaderInfo.summaryInputNames {σ : StateSetting} (h : HeaderInfo) (entering : State σ)
     (r : String) (ts : List RefTarget) : List String :=
@@ -913,6 +968,7 @@ def HeaderInfo.formedIn {σ : StateSetting} (h : HeaderInfo) (entering : State �
       !ts.isEmpty && ts.all fun source =>
         let resolved := entering.summaryTargets [source]
         !resolved.isEmpty && resolved.all fun t =>
+          (!t.coversSlices || t.capture.mode?.isSome) &&
           (entering.versionType t.root t.path).isSome && entering.isVer t.ver &&
           t.path.subscripts.all entering.isVal && t.operands.all entering.isVal &&
           (t.capture != .plain || t.projection == entering.projectionOf t.root)) &&

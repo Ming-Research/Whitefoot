@@ -166,6 +166,12 @@ def FormalReads.rows (d : FormalReads) := d.reads ++ d.writes
 the target delivered by a live binding has a capture at this name. -/
 abbrev TargetChoice := String
 
+/-- Range selectors after the ordinary storage path. A cover retains
+its anchor and any finite suffix used to reach a further selection. -/
+inductive RangeStep where
+  | range | page | segment | segAll | cover
+  deriving DecidableEq, Repr
+
 def choiceReads (choice : Option TargetChoice) := choice.toList
 
 /-- One path of a reference's symbolic value [REF-1]: under its condition, a
@@ -183,7 +189,10 @@ structure RefTarget where
   choice : Option TargetChoice := none
   /-- A header replaces a subrange's parent with an opaque capture.
   Keep the resolved selector steps leading to it for later headers. -/
-  parentSteps : Option String := none
+  parentSteps : Option (List RangeStep) := none
+  /-- On a header's source description, L4's cover at this range
+  also admits further slices below it [REF-1]. -/
+  coversSlices : Bool := false
   deriving DecidableEq, Repr
 
 def RefTarget.operands (t : RefTarget) : List String :=

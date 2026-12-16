@@ -177,7 +177,9 @@ inductive HeaderArrival (σ : StateSetting) (entering : State σ) (h : HeaderInf
 /-- STATE-5, the skeleton's first instance of a step staying covered: an
 arbitrary iteration of a loop. Where its invariants' formation, base batch
 and every next-header batch are derived by a sound derivation, the header's
-state covers the arrival at the header in every iteration. -/
+state covers the arrival at the header in every iteration. The invariant
+reads use the output constraint of this edge, including the choices
+already made at enclosing headers. -/
 def HeaderCoversEveryIteration : Prop :=
   ∀ (σ : StateSetting) (derives : State σ → Obligation → Bool) (entering : State σ) (h : HeaderInfo)
     (formed : Option Failure) (nexts : List (State σ)) (a : ArrivalAt σ),
@@ -185,9 +187,9 @@ def HeaderCoversEveryIteration : Prop :=
     entering.WellFormed = true → (∀ s ∈ nexts, s.WellFormed = true) → h.formedIn entering nexts = true →
     (headerValues σ derives entering h).bindingsApart (h.stated.flatMap Stated.names).eraseDups = true →
     headerRejection derives h formed entering nexts = none →
-    ReadsAvailable σ (headerValues σ derives entering h) a h.stated
-      (fun w => SummaryHolds σ entering h w a) →
-    ∀ input v, HeaderArrival σ entering h nexts input a v →
+    ∀ input v (out : SValuation → Prop), out v → HeaderArrival σ entering h nexts input a v →
+      ReadsAvailable σ (headerValues σ derives entering h) a h.stated
+        (FromHeader entering input h a out) →
       ∃ w, CoversUnder σ (header σ derives entering h) a w ∧ KeepsInputs entering v w ∧
         SummaryFrom σ entering input h v w a ∧
         CarriedHold σ (header σ derives entering h) w a.entry a.store a.history

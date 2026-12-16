@@ -5368,6 +5368,15 @@ namespace SelfSlice
 
 open SlicePositions
 
+-- Each example starts at a direct interval. The ownership summary
+-- covers further descent at that anchor, including the empty range.
+def withCover (loop : HeaderInfo) : HeaderInfo :=
+  { loop with summaries := loop.summaries.map fun (r, ts) =>
+      (r, ts.map fun t => { t with coversSlices := t.capture.parent?.isNone }) }
+#guard !(withCover ConsecutiveVisits.info).formedIn ReboundSummary.entering []
+def h := withCover SlicePositions.h
+def hdr := header cx never seed h
+def first := h.withSummaries seed seed a v
 def emptyRange := RangeChoice.cap "xs" []
 def after : ArrivalAt cx :=
   { a with store := storeOf [("xs", .owned (EqualExtents.storage 7)), ("p", held), ("r", emptyRange)] }
@@ -5386,13 +5395,18 @@ def arrives (w : SValuation) :=
 
 -- A single entering slice [0..1] already needs a descendant on
 -- the very first back edge.
-def single := ReboundRange.hdr.applyAll (body "i0")
+def one := withCover ReboundRange.h
+def oneHead := header cx never ReboundRange.seed one
+def single := oneHead.applyAll (body "i0")
 def singleEnd := ReboundRange.visit emptyRange
-def singleInput := supplied ReboundRange.first
-#guard ReboundRange.h.formedIn ReboundRange.seed [single] && ReboundRange.hdr.actsFormed (body "i0") &&
-  covers single singleEnd singleInput && rangeAt cx ReboundRange.hdr singleInput
+def singleInput := supplied (one.withSummaries ReboundRange.seed ReboundRange.seed
+  (ReboundRange.visit ReboundRange.start) ReboundRange.v)
+#guard one.formedIn ReboundRange.seed [single] && oneHead.actsFormed (body "i0") &&
+  covers single singleEnd singleInput && rangeAt cx oneHead singleInput
     (ReboundRange.visit ReboundRange.start) "nextSlice" "nextSlice len" "xs" [] EqualExtents.refTy (part "i0") (lit 0)
-#guard summaryHolds ReboundRange.seed ReboundRange.h
+#guard summaryHolds ReboundRange.seed one (one.withSummaries ReboundRange.seed single singleEnd singleInput) singleEnd
+-- Omitting the cover must not silently enable a missing path.
+#guard !summaryHolds ReboundRange.seed ReboundRange.h
   (ReboundRange.h.withSummaries ReboundRange.seed single singleEnd singleInput) singleEnd
 
 -- The first two transitions have explicit static paths. The third
@@ -5405,6 +5419,13 @@ def fourth := step third
 #guard arrives once && forms once after && arrives twice && forms twice after
 #guard arrives third
 #guard forms third after && arrives fourth
+def selectedKeys (w : SValuation) :=
+  ((hdr.targetsOf hdr.nodes.length "H r").filter (RefTarget.selected w (evalAll cx w hdr))).filterMap (·.choice)
+#guard selectedKeys first != selectedKeys once && selectedKeys once != selectedKeys twice &&
+  selectedKeys twice != selectedKeys third && selectedKeys third == selectedKeys fourth
+#guard
+  let ts := (hdr.targetsOf hdr.nodes.length "H r").filter (RefTarget.selected fourth (evalAll cx fourth hdr))
+  ts.map RefTarget.coverSteps == [[.range, .cover]]
 
 -- The supplied child agrees with the binding in both cases. Slicing
 -- past the empty parent or returning a slot for [0..0] is still wrong.
@@ -5412,6 +5433,29 @@ def fourth := step third
 #guard
   let wrong := twice.supply [("nextSlice", some held), ("nextSlice len", some (o 1))]
   !summaryHolds seed h (h.withSummaries seed edge a wrong) a
+
+-- A nonempty subrange below the cover still reads and updates the
+-- selected slot. A different slot of the same length is inadmissible.
+def keep := hdr.applyAll [cut "nextSlice" (part "i1"), .write "r" [] (.value "nextSlice") "rebound"]
+def keepInput (w : SValuation) := w.supply [("nextSlice", some held), ("nextSlice len", some (o 1))]
+def keepStep (w : SValuation) := h.withSummaries seed keep a (keepInput w)
+def deep := keepStep (keepStep (keepStep first))
+#guard summaryHolds seed h deep a && selectedKeys deep == selectedKeys third &&
+  summaryHolds seed h (keepStep deep) a
+#guard
+  let (st, m) := hdr.valuesFor ["r"]
+  let w := deep.supply (m.batch cx (pointFrame cx hdr deep a))
+  sameHeld ((m.deref "r").bind (contentIn (evalAll cx w st))) (some (.owned (projV [7])))
+#guard
+  let put : Act cx := .through (h.summaryName "r") [.index "i0"] (.value "i2") "put"
+  let st := hdr.perform put
+  put.formedIn hdr && sameHeld ((st.rootVer "xs").bind (contentIn (evalAll cx deep st)))
+    (some (.owned (EqualExtents.storage 2)))
+#guard
+  let other := RangeChoice.cap "xs" [0]
+  let wrong := { a with store := storeOf [("xs", .owned (EqualExtents.storage 7)), ("p", held), ("r", other)] }
+  let input := (keepInput deep).supply [("nextSlice", some other)]
+  !summaryHolds seed h (h.withSummaries seed keep wrong input) wrong
 
 end SelfSlice
 
@@ -5653,8 +5697,8 @@ def allowed (w : SValuation) :=
   sameHeld (observation v) (some (o 3))
 #guard allowed erased && physical erased && (selected erased).isEmpty && (observation erased).isNone
 
--- With no inner summaries the restriction on the inner batch admits
--- every valuation, including one that lost the outer choice.
+-- With no inner summaries, summary agreement alone admits every
+-- valuation, including one that lost the outer choice.
 example (st : Cx) (here : ArrivalAt cx) (w : SValuation) (ver : String) (occ : ReadUse)
     (hc : CoversUnder cx st here w) (hu : occ ∈ inner.stated.flatMap Stated.readUses)
     (hs : occ.selection = some false) (hn : st.names.lookup occ.root = some "p")
@@ -5666,6 +5710,39 @@ example (st : Cx) (here : ArrivalAt cx) (w : SValuation) (ver : String) (occ : R
   unfold SameAddress.chosen at empty
   rw [one] at empty
   contradiction
+
+-- The predecessor condition preserves the outer choice even for
+-- an inner loop with no summaries of its own.
+example (st input : Cx) (here : ArrivalAt cx) (out : SValuation → Prop)
+    (n : SNode cx) (mem : n ∈ st.nodes) (w : SValuation)
+    (present : ∀ v, out v → CoversUnder cx input here v →
+      (contentIn (evalAll cx v st) n.name).isSome = true)
+    (missing : contentIn (evalAll cx w st) n.name = none) :
+    ¬ FromHeader st input inner here out w := by
+  rintro ⟨v, reached, covered, kept, _⟩
+  have ok := present v reached covered
+  rw [kept n mem, missing] at ok
+  contradiction
+
+-- Use the edge's witness both for the inner batch and for the
+-- constraint passed to the next point. The input may be a back edge.
+example (piece : HeaderCoversEveryIteration) (σ : StateSetting) (derives : State σ → Obligation → Bool)
+    (entering input : State σ) (loop : HeaderInfo) (formed : Option Failure) (nexts : List (State σ))
+    (here : ArrivalAt σ) (out : SValuation → Prop) (v : SValuation)
+    (sound : DerivesSound σ derives) (laws : StateLaws σ)
+    (wf : entering.WellFormed = true) (wn : ∀ s ∈ nexts, s.WellFormed = true)
+    (valid : loop.formedIn entering nexts = true)
+    (apart : (headerValues σ derives entering loop).bindingsApart
+      (loop.stated.flatMap Stated.names).eraseDups = true)
+    (accepted : headerRejection derives loop formed entering nexts = none)
+    (arrived : HeaderArrival σ entering loop nexts input here v)
+    (reached : out v) (covered : CoversUnder σ input here v)
+    (reads : ReadsAvailable σ (headerValues σ derives entering loop) here loop.stated
+      (FromHeader entering input loop here out)) :
+    ∃ w, CoversUnder σ (header σ derives entering loop) here w ∧ FromHeader entering input loop here out w := by
+  obtain ⟨w, hw, kept, selected, _⟩ := piece σ derives entering loop formed nexts here sound laws
+    wf wn valid apart accepted input v out reached arrived reads
+  exact ⟨w, hw, v, reached, covered, kept, selected⟩
 
 end InnerInvariant
 

@@ -814,9 +814,9 @@ def ReadSources (σ : StateSetting) (st : State σ) (v : SValuation)
 
 /-- Formation of a source relation and its reads are supplied by
 the program's typing and realization, independently of derivability.
-At a header use summary agreement. At a local invariant use the
-constraint carried by the incoming acts. Coverage of the stored
-binding alone cannot identify its live path. -/
+At a header use FromHeader, which keeps the entering nodes as well as
+the current summary. A local invariant uses the incoming acts' constraint.
+Coverage of the stored binding alone cannot identify its live path. -/
 def ReadsAvailable (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (ss : List Stated)
     (realized : SValuation → Prop := fun _ => True) : Prop :=
   (∀ s ∈ ss, ∃ ctx k, statedFailure σ.toRelSetting ctx k s = none) ∧
@@ -1007,7 +1007,7 @@ def summaryRange (σ : StateSetting) (st : State σ) (v : SValuation) (a : Arriv
 It is enabled once when any such guard holds. -/
 def HeaderInfo.enabled {σ : StateSetting} (h : HeaderInfo) (st : State σ)
     (v : SValuation) (r : String) (ts : List RefTarget) (key : String) : Bool :=
-  (st.summaryTargets ts).any fun t => h.choiceName r t == key && v.holds t.cond
+  (h.shapes st r ts).any fun t => h.choiceName r t == key && v.holds t.cond
 
 /-- The holder keeps its capture even when REF-2 has ended its use.
 Only a live holder must select a unique enabled target and resolve it
@@ -1065,7 +1065,8 @@ def HeaderInfo.withSummaries {σ : StateSetting} (h : HeaderInfo) (st input : St
     let live := (a.place r).any fun p => σ.refValid a.history p.root
     let incoming := (input.rootVer r).toList.flatMap (input.targetsOf input.nodes.length)
     let selected := RefTarget.selected v memo
-    let active := input.summaryTargets (incoming.filter selected) selected
+    let resolved := input.summaryTargets (incoming.filter selected) selected
+    let active := resolved.flatMap (h.arriving r (st.summaryTargets ts))
     let keys := (active.map (h.choiceName r)).eraseDups
     let saved := match actual with
       | some (.range ..) => (input.rootVer r).bind (contentIn memo)
@@ -1166,7 +1167,7 @@ inductive SymRun {C P : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] (c : 
         SummaryInputs σ (st.applyAll acts) (st.applyAll acts) h v a') →
       (headerValues σ derives (st.applyAll acts) h).bindingsApart (h.stated.flatMap Stated.names).eraseDups = true →
       ReadsAvailable σ (headerValues σ derives (st.applyAll acts) h) a' h.stated
-        (fun w => SummaryHolds σ (st.applyAll acts) h w a') →
+        (FromHeader (st.applyAll acts) (st.applyAll acts) h a' out) →
       ReadsHeld σ (st.applyAll acts) a' ((st.applyAll acts).valueReads h.endpoints) →
       ReadsHeld σ (baseBatchState (st.applyAll acts) h) a'
         ((baseBatchState (st.applyAll acts) h).readsFor h.stated) →
@@ -1180,7 +1181,7 @@ inductive SymRun {C P : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] (c : 
       BinderHolds σ h (est.applyAll eacts) a' true → NextBinder (est.applyAll eacts) h prev a' →
       TookKept (est.applyAll eacts) prev a' →
       ReadsAvailable σ (headerValues σ derives (est.applyAll eacts) h) a' h.stated
-        (fun w => SummaryHolds σ (est.applyAll eacts) h w a') →
+        (FromHeader (est.applyAll eacts) (st.applyAll acts) h a' out) →
       (∀ v, out v → CoversUnder σ (st.applyAll acts) a' v →
         SummaryInputs σ (est.applyAll eacts) (st.applyAll acts) h v a' ∧
         ∀ u, last u → CoversUnder σ (header σ derives (est.applyAll eacts) h) prev u →
