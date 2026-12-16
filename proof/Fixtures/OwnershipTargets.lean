@@ -1067,22 +1067,87 @@ private def pageBinding (len k : Nat) : Lowered :=
 #eval expectEq "existing page with no proof of its index bound"
   (boundedIn (fun _ => false) (at_ "w" [page 0])) false
 
-private def capturedPageAfterAppend : Option (List (List Nat) × List (List Nat) × Bool) := do
+#eval expectEq "an element bound alone cannot discharge the page bound"
+  (boundedIn (fun q => q == .ltLen 2 (B "w")) (at_ "w" [page 2])) false
+
+-- At length six a new page must record both slots, even though slot 4
+-- alone is the right capture for a reference formed before the append.
+private def shortPageRecord : Lowered :=
+  { pageBinding 6 1 with patch := [((0, 1), patchRow (fun _ h => match h with
+      | .range b es => .range b (es.take 1)
+      | _ => h) id)] }
+
+#eval expectEq "fresh page, complete and shortened binding records and final stores"
+  ([pageBinding 6 1, shortPageRecord].map (OwnTesting.bindingChecks 1))
+  [some (true, true), some (false, false)]
+
+private def afterPageAppend : Option (Store × ActId × Ctx T × AState T) := do
   let L := pageBinding 5 1
   let (_, f, .ok store _ _) ← stepAt L (0, 1) | none
   let (c, input, _) ← nodeAt? cells L.prog L.pr 0 2
-  let holder ← input.holders.find? (·.name == "s")
-  guard holder.invalid.isNone
   let w := Place.binding f.act "w"
   let grown ← store.put (w.below [Layout.slots, 5]) (some (.owned (u 5)))
   let grown ← grown.put (w.below [Layout.len]) (some (.owned (u 6)))
-  let direct ← resolveFormation c Sym.own grown f.act [] (at_ "w" [page 1])
-  let captured ← resolveFormation c Sym.own grown f.act [] (via "s")
+  return (grown, f.act, c, input)
+
+private def capturedPageAfterAppend : Option (List (List Nat) × List (List Nat) × Bool) := do
+  let (grown, act, c, input) ← afterPageAppend
+  let holder ← input.holders.find? (·.name == "s")
+  guard holder.invalid.isNone
+  let direct ← resolveFormation c Sym.own grown act [] (at_ "w" [page 1])
+  let captured ← resolveFormation c Sym.own grown act [] (via "s")
   return (direct.places.map (·.path), captured.places.map (·.path),
-    holderSelected cells Sym.own grown f.act holder)
+    holderSelected cells Sym.own grown act holder)
 
 #eval expectEq "a page held across an end placement keeps its captured extent"
   capturedPageAfterAppend (some (slotList [4, 5], slotList [4], true))
+
+-- Use the same binding first with its exact path and then with a loop
+-- target at the window and the page step in the suffix [REF-1, REF-4].
+private def pageWitnesses : Option (Bool × Bool × Bool) := do
+  let (s, act, _, a) ← afterPageAppend
+  let h ← a.holders.find? (·.name == "s")
+  guard h.invalid.isNone
+  let target := (2, "cur")
+  let g : TargetMap := fun t => if t == target then some (.one (Place.binding act "w")) else none
+  let shared := fun (k : Nat) =>
+    let l := Loc.cover (B "w") target [page k]
+    targetsShared cells Sym.own s act g { a with holders := [{ h with targets := [l] }] }
+  return (targetsShared cells Sym.own s act g a, shared 1, shared 0)
+
+#eval expectEq "page after append, exact path, cover suffix and wrong page"
+  pageWitnesses (some (true, true, false))
+
+private def pageReplayControls : Option (List (Bool × Bool)) := do
+  let (s, act, _, _) ← afterPageAppend
+  let w := Place.binding act "w"
+  let x := w.below [Layout.slots, 4]
+  let y := w.below [Layout.slots, 5]
+  let check := fun (step : StepR T) (base : Place) (ts : List Place) =>
+    let cover := Loc.cover (B "w") (2, "cur") [step]
+    (locHolds cells Sym.own s act (.path (at_ "w" [step])) ts (some base),
+     cover.readsBelow cells Sym.own s (fun _ => some (.one w)) (.range base ts))
+  return [check (page 1) w [], check (page 1) w [y], check (page 1) w [y, x],
+    check (page 1) (Place.binding act "other") [x],
+    check (.range "Paged<u64>" 4 6) w [x], check (.range "Paged<u64>" 6 6) w []]
+
+#eval expectEq "page replay, empty, shifted, reversed, wrong base, short range and empty range"
+  pageReplayControls (some (List.replicate 5 (false, false) ++ [(true, true)]))
+
+private def pageAccesses : Option (List (Bool × Bool)) := do
+  let (s, act, c, a) ← afterPageAppend
+  let readAt := fun (p : RPlace T) (i : Nat) =>
+    let read : Access := { kind := .read, place := (Place.binding act "w").below [Layout.slots, i] }
+    let sa : SAccess T := ⟨.read, resolve a p, false, some p⟩
+    (accessMatches cells Sym.own s s act [] read sa, accessHeld c Sym.own s s act [] read sa)
+  let atIndex := fun (i : Sym) => StepR.index "Range<u64>" i
+  return [readAt (at_ "w" [page 1, atIndex 1]) 5, readAt (at_ "w" [page 2, atIndex 0]) 4,
+    readAt (via "s" [atIndex 0]) 4, readAt (via "s" [atIndex 1]) 5]
+
+-- The resolved path can cover the new slot. The written access through
+-- s must still use the old extent, even when the same direct access works.
+#eval expectEq "page accesses, fresh, past the count, held and past the capture"
+  pageAccesses (some [(true, true), (false, false), (true, true), (true, false)])
 
 private def shortRing : Owned := storage 2 1 0 [some (u 1), some (u 2)]
 
