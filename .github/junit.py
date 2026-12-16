@@ -548,8 +548,8 @@ NEEDS_SAMPLE = {"scope": {"result": "success"}, "reason": {"result": "skipped"},
                 "sanitized": {}, "odd": None}
 
 
-def results_job_steps(text):
-    """The steps, each a list of lines, of every job named `Test results` in a workflow's text.
+def results_job_steps(text, name="Test results"):
+    """The steps, each a list of lines, of the named jobs in a workflow's text.
 
     Reads only the layout the repository's workflows use (jobs at two spaces,
     their keys at four, steps at six), with no YAML library."""
@@ -564,7 +564,7 @@ def results_job_steps(text):
             current.append(line)
     found = []
     for job in jobs:
-        if "    name: Test results" not in job:
+        if f"    name: {name}" not in job:
             continue
         steps = []
         for line in job[job.index("    steps:") + 1:]:
@@ -820,6 +820,36 @@ class Tests(unittest.TestCase):
             self.assertEqual(run("io-hosts-=2").returncode, 0)
             self.assertEqual(run("io-hosts-=3").returncode, 1)
             self.assertIn("missing expected job count", run("io-hosts-=").stderr)
+
+    def test_gate_checks_each_expected_pair_in_its_merged_artifact(self):
+        with open(os.path.join(WORKFLOWS, "gate.yml"), encoding="utf-8") as handle:
+            [steps] = results_job_steps(handle.read(), "Gate on both platforms")
+        checks = [step_run(step) for step in steps if step[0].strip() == "- name: Check the stage files"]
+        self.assertEqual(len(checks), 1)
+        jobs = ["static (ubuntu-24.04)", "unit 1 of 4 (ubuntu-24.04)", "static (macos-15)"]
+        with tempfile.TemporaryDirectory() as directory:
+            record = os.path.join(directory, "record")
+            with open(record + ".stages", "w", encoding="utf-8") as handle:
+                handle.write("check/example\t1.000\t10\n")
+            artifact = os.path.join(directory, "test-results")
+            for unit in [*jobs[::2], "unit 2 of 4 (ubuntu-24.04)"]:
+                write_stages("gate", unit, artifact, [record])
+            env = {**os.environ, "RUNNER_TEMP": directory, "GATE_JOBS": json.dumps(jobs)}
+            root = os.path.dirname(WORKFLOWS)
+            repo = os.path.dirname(root)
+
+            def run():
+                return subprocess.run(["sh", "-ec", checks[0]], cwd=repo, env=env, capture_output=True, text=True)
+
+            missing = run()
+            self.assertEqual(missing.returncode, 1, missing.stderr)
+            self.assertIn(jobs[1], missing.stderr)
+            write_stages("gate", jobs[1], artifact, [record])
+            self.assertEqual(run().returncode, 0)
+            os.unlink(os.path.join(artifact, "gate-static_macos-15.budgets.csv"))
+            partial = run()
+            self.assertEqual(partial.returncode, 1, partial.stderr)
+            self.assertIn(jobs[2], partial.stderr)
 
     def test_the_written_file_is_xml(self):
         import xml.etree.ElementTree as ET

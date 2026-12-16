@@ -240,8 +240,15 @@ group_record() {
     grep -q 'TIME BUDGET TABLE FAULT' "$dir/verdict.log"
     : > "$dir/empty-record"
     verdict_main "$dir/empty-record" > "$dir/verdict-empty.log" 2>&1
-    verdict_main "$dir/absent-record" > "$dir/verdict-absent.log" 2>&1
-    for arguments in "''" "'$record' extra"; do
+    mkdir "$dir/directory-record"
+    for bad in "$dir/absent-record" "$dir/directory-record"; do
+        status=0
+        verdict_main "$bad" > "$dir/verdict-bad.log" 2>&1 || status=$?
+        test "$status" -eq 1
+        grep -q '^== STAGE TIMING COLLECTION FAILED ==$' "$dir/verdict-bad.log"
+        grep -F "$bad" "$dir/verdict-bad.log"
+    done
+    for arguments in "''" "'$record' ''"; do
         status=0
         eval "perl \"\$runner\" --budget-verdict $arguments > \"\$dir/verdict-usage.log\" 2>&1" || status=$?
         test "$status" -ne 0
@@ -919,17 +926,14 @@ group_verdict_mode() {
     verdict_premerge "$dir/legacy-record" > "$dir/legacy-verdict.log" 2>&1 || status=$?
     test "$status" -eq 1
 
-    # The first line is the verdict's whether or not a stage overran or ran at
-    # all. The group runs under set -x, whose trace lines (they begin with "+")
-    # share the captured stream, so the first line is read past them.
+    # An empty readable record has no overrun. The group runs under set -x,
+    # so read the first line after the trace lines (which begin with "+").
     : > "$dir/empty-record"
-    for record in "$dir/empty-record" "$dir/absent-record"; do
-        for event in 'workflow_dispatch refs/heads/work-1' 'push refs/heads/main'; do
-            # shellcheck disable=SC2086
-            verdict_as $event "$record" > "$dir/mode-clean.log" 2>&1
-            test "$(grep -v '^+' "$dir/mode-clean.log" | sed -n 1p)" = 'time budgets: overruns are listed here and judged by the engine before a merge'
-            grep -q 'every recorded stage finished within its budget' "$dir/mode-clean.log"
-        done
+    for event in 'workflow_dispatch refs/heads/work-1' 'push refs/heads/main'; do
+        # shellcheck disable=SC2086
+        verdict_as $event "$dir/empty-record" > "$dir/mode-clean.log" 2>&1
+        test "$(grep -v '^+' "$dir/mode-clean.log" | sed -n 1p)" = 'time budgets: overruns are listed here and judged by the engine before a merge'
+        grep -q 'every recorded stage finished within its budget' "$dir/mode-clean.log"
     done
 }
 
@@ -987,6 +991,31 @@ group_stage_record_failure() {
     done
 }
 
+# The primary record can become unwritable after the command has started.
+# Restore its original empty contents before the verdict, which must still
+# detect the lost entry even when writing to either record failed.
+group_budget_record_failure() {
+    test_table
+    for expected in 0 17; do
+        record=$dir/record-$expected
+        if [ "$expected" -eq 17 ]; then mkdir "$record.stages"; fi
+        status=0
+        WHITEFOOT_TIME_BUDGET_RECORD=$record perl "$work/run-host.pl" linux "$runner" unlisted \
+            sh -c 'mv "$1" "$1.saved" && mkdir "$1" && exit "$2"' sh "$record" "$expected" \
+            > "$dir/command.log" 2>&1 || status=$?
+        test "$status" -eq "$expected"
+        grep -q '^== COULD NOT RECORD TABLE:' "$dir/command.log"
+        rmdir "$record"
+        mv "$record.saved" "$record"
+        test ! -s "$record"
+        status=0
+        verdict_main "$record" > "$dir/verdict.log" 2>&1 || status=$?
+        test "$status" -eq 1
+        grep -q '^== STAGE TIMING COLLECTION FAILED ==$' "$dir/verdict.log"
+        grep -F "$record" "$dir/verdict.log"
+    done
+}
+
 # --row ROW holds a stage to the budget row ROW instead of the row of its
 # label: the stage still starts, ends and is recorded under its label, and an
 # overrun or a missing row names the row it was held to. A stage with no --row
@@ -1033,7 +1062,7 @@ group_row() {
 running=
 for group in timeout grace cancelled signal orphan status exclusion parallelism \
     record classes macos hosts report_only record_file cpu cygwin missing_command \
-    windows_form windows_shell windows_verdict windows_join verdict_mode stages stage_record_failure row; do
+    windows_form windows_shell windows_verdict windows_join verdict_mode stages stage_record_failure budget_record_failure row; do
     mkdir "$work/$group"
     (
         dir=$work/$group
