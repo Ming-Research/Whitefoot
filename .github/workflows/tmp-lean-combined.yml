@@ -12,11 +12,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        trial: [paired, cold]
+        trial: [wide]
     env:
       BASELINE: 094788df39a1f5ec99c0ec1a41f65a844b2d8f9e
-      SEED_RUN: ''
-      SEED_COMMIT: ''
+      SEED_RUN: '49823301328'
+      SEED_COMMIT: '0d90c2a41b5989b879f8aa7780486036c2864bd3'
     steps:
       - uses: actions/checkout@v4
         with:
