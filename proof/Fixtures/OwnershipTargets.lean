@@ -1307,6 +1307,37 @@ private def pageAliasSlice (suffix : Option (List (StepR T))) : Option (Bool × 
 #eval expectEq "an alias keeps its extent after rebinding through an exact path or cover"
   ([none, some [page 1], some []].map pageAliasSlice) (List.replicate 3 (some (true, true, true, true)))
 
+-- At entry s has the old page and q has the extended page. Both covers
+-- select page 1. Rebinding q to a slice of s gives q the shorter extent.
+private def coveredPageReslice (useCapture : Bool) : Option (List String × Bool) := do
+  let (store, act, c, a) ← afterPageAppend
+  let w := Place.binding act "w"
+  let store := store.setRoot (.binding act "q")
+    (some (.range w [w.below [Layout.slots, 4], w.below [Layout.slots, 5]]))
+  guard (lenOf cells Sym.own store act (via "s") == some 1)
+  guard (lenOf cells Sym.own store act (via "q") == some 2)
+  let loc := Loc.cover (B "w") (2, "cur") [page 1]
+  let input := { a with holders := [{ name := "s", targets := [loc] }, { name := "q", targets := [loc] }] }
+  let body := { c.body with locals := c.body.locals ++ [("q", "Range<u64>", .ref)] }
+  let slice := StepR.range "Range<u64>" 0 1
+  let hi : Sym := if useCapture then 1 else 2
+  let source := if useCapture then via "s" [slice] else via "q"
+  let facts : List (Query T) := [.le 0 1, .leLen 1 (via "s"), .le 0 hi, .leLen hi source]
+  guard (facts.all fun q => q.holds cells Sym.own store act)
+  let ctx := { c with body, pr := fun _ q => facts.contains q }
+  let bind : Ev T := .formRange "q" (via "s") 0 1
+  let evs := [bind, .formRange "q" (via "q") 0 hi]
+  guard ((passEvents ctx input [bind]).2.isEmpty)
+  let [first, last] := nodeCaptures ctx Sym.own act (fun _ => some store) input evs | none
+  let (_, firstSel, _) ← first.formed
+  guard (firstSel.places == [w.below [Layout.slots, 4]])
+  return ((passEvents ctx input evs).2.map (·.rule), last.formed.isSome)
+
+#eval expectEq "a covered page re-slice uses the saved slice extent"
+  (coveredPageReslice true) (some ([], true))
+#eval expectEq "a covered page re-slice cannot use the old extent of the rebound name"
+  (coveredPageReslice false) (some (["REF-4"], false))
+
 private def pageSliceAfterDescriptorEdit : Option (Bool × Bool) := do
   let (entry, act, c, a) ← afterPageAppend
   let len := (Place.binding act "w").below [Layout.len]
