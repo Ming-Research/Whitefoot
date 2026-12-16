@@ -1203,12 +1203,13 @@ same temporaries. This is a graph of the ownership model, not a source
 return [FN-10]. Change the first write of the argument reached through
 cur. The second preparation leaves exactly the ordinary arguments. -/
 
-private def repeatFirstSlot : Row Pt → Row Pt
-  | .read p k => .read p fun h => repeatFirstSlot (k h)
+private def changeFirstArgument (sibling : Bool) : Row Pt → Row Pt
+  | .read p k => .read p fun h => changeFirstArgument sibling (k h)
   | .write p (.ref q) next =>
     let slot := q.below [Layout.slots, 0]
-    .write p (.range q [slot, slot]) next
-  | .write p h next => .write p h (repeatFirstSlot next)
+    let h := if sibling then Held.ref ⟨q.root, [1]⟩ else .range q [slot, slot]
+    .write p h next
+  | .write p h next => .write p h (changeFirstArgument sibling next)
   | row => row
 
 private def twicePrepared (change : Bool) : Lowered :=
@@ -1229,7 +1230,10 @@ private def twicePrepared (change : Bool) : Lowered :=
         nd [.transfer 1 3] [],
         nd [.formRef "cur" (via "p" [.field 1]), .scopeExit []] [] (some 2),
         nd [retUnit] []] }],
-    patch := if change then [((1, 3), repeatFirstSlot)] else [] }
+    patch := if change then [((1, 3), changeFirstArgument false)] else [] }
+
+private def otherField : Lowered :=
+  { (twicePrepared false) with patch := [((1, 3), changeFirstArgument true)] }
 
 private def preparationChecks (L : Lowered) : Option (List Bool) := do
   let pt := (1, 3)
@@ -1253,5 +1257,75 @@ private def preparationChecks (L : Lowered) : Option (List Bool) := do
   (some [true, true, true, true, true, false, true, false])
 #eval expectEq "repeated slot, first unrealized row" (firstUnrealized (twicePrepared true))
   (some "function 1 node 3: what it leaves")
+
+private def firstArgumentChecks (L : Lowered) : Option (List Bool) := do
+  let (m, f, .ok store _ _) ← stepAt L (1, 3) | none
+  let (c, a, node) ← nodeAt? cells L.prog L.pr 1 3
+  let now ← stepStoreBefore L m (nodeAccesses c a (node.evs.take 1)).length
+  let selects := fun s => tailArgsHeld c (ownAt L (1, 3)) s f.act a node.evs
+  return [tailCallsTransfer L.prog, heldWellFormed now f.act, selects now, selects store]
+
+#eval expectEq "two preparations, order, distinct slots and selection at first and last write"
+  ([twicePrepared false, twicePrepared true, otherField].map firstArgumentChecks)
+  [some [false, true, true, true], some [false, false, false, true], some [false, true, false, true]]
+#eval expectEq "other field, prefix before the second preparation" (preparationChecks otherField)
+  (some [true, true, true, true, true, true, true, false])
+#eval expectEq "other field, first unrealized row" (firstUnrealized otherField)
+  (some "function 1 node 3: what it leaves")
+
+/-! ## A take through a ring [OP-10]
+
+The lowering saves the selected window. To test the relation on other
+code, let the destination write replace the ring itself. The replacement
+holds two empty windows. With head one, following offset zero again
+selects the second window. The two length writes put the same zero. -/
+
+private def replaceRing (head slot : Nat) : Row Pt → Row Pt
+  | .read p k => .read p fun h => replaceRing head slot (k h)
+  | .consume p k mark => .consume p (fun h => replaceRing head slot (k h)) mark
+  | .write p _ (.write _ len next) =>
+    let empty := storage 0 1 0 [none]
+    .write p (.owned (storage 2 2 head [some empty, some empty]))
+      (.write (p.below [Layout.slots, slot, Layout.len]) len next)
+  | row => row
+
+private def nestedTake (change : Option (Nat × Nat)) : Lowered :=
+  let ring := "Ring<Slots<u64>>"
+  let base := at_ "w" [.index ring 0]
+  let dest := if change.isSome then "w" else "x"
+  { prog := [{
+      locals := [("w", ring, .own), ("x", "u64", .own)],
+      nodes := [
+        nd [.init "w" (.leaf (lit (full [full [u 1], full [u 2]])))] [1],
+        nd [.pop base dest] [2],
+        nd [.scopeExit [if change.isSome then ["w"] else ["w", "x"]]] [3],
+        nd [retStatus 0] []] }],
+    patch := change.toList.map fun (h, i) => ((0, 1), replaceRing h i) }
+
+private def windowChecks (L : Lowered) : Option (List Bool) := do
+  let pt := (0, 1)
+  let (m, f, .ok _ events _) ← stepAt L pt | none
+  let (c, a, node) ← nodeAt? cells L.prog L.pr 0 1
+  let [.pop p dest] := node.evs | none
+  let n := (resolveAccesses c a p).length
+  let [len, head, cap, take, put, shorten] := (RowEvent.accesses events).drop n | none
+  let some (.one q) := resolveFormation c Sym.own m.store f.act [] p | none
+  guard (len.place == q.below [Layout.len] && head.place == q.below [Layout.head] &&
+    cap.place == q.below [Layout.cap] && take.kind == .consume &&
+    take.place == q.below [Layout.slots, 0] && put.place == Place.binding f.act dest &&
+    shorten.kind == .write)
+  let before ← stepStoreBefore L m (n + 5)
+  let some (.one q') := resolveFormation c Sym.own before f.act [] p | none
+  return [premisesHold L, agreesIn L pt (fun _ s => s),
+    targetsShared cells Sym.own m.store f.act (fun _ => none) a,
+    OwnTesting.traceChecks L (checkRun L), len.place == shorten.place,
+    q'.below [Layout.len] == shorten.place, OwnTesting.runChecks L]
+
+#eval expectEq "take, lowering and replacement by head and length address"
+  ([none, some (0, 0), some (1, 0), some (1, 1)].map fun change => windowChecks (nestedTake change))
+  [some [true, true, true, true, true, true, true], some [true, true, true, true, true, true, true],
+   some [true, true, true, true, true, false, false], some [true, true, true, true, false, true, false]]
+#eval expectEq "take, changing the window at the length write"
+  (runVerdict (nestedTake (some (1, 1)))) ([], [], some "function 0 node 1: what it leaves", some 0)
 
 end OwnTargets
