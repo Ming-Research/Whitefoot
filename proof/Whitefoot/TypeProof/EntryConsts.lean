@@ -10,7 +10,7 @@ the literal arguments supplied along a successful entry.
 
 namespace Kernel
 namespace L3
-open Modules (Params Program DeclRef DeclView Generic Site ConstW CTerm Rejection)
+open Modules (Params DeclRef Generic Site ConstW CTerm Rejection)
 
 /-! ## Interface introductions -/
 
@@ -161,8 +161,8 @@ private theorem local_failure {src : NameScope} (coverage : ConstCoverage src)
         next ready =>
           obtain ⟨fault, eval, eq⟩ := (fault_iff slot ty (a.subst σ) bad written.1).mp report
           exact ⟨a, fault, elaborated, (symbolic elaborated).mp sym, (inputsReady_iff σ a).mp ready, eval, eq⟩
-        next => contradiction
-    next => contradiction
+        next => cases report
+    next => cases report
   · rintro ⟨slot, ty, written, a, fault, elaborated, sym, inputs, eval, eq⟩
     refine ⟨slot, (coverage.2.1 slot).mpr ⟨ty, written⟩, ?_⟩
     dsimp only
@@ -172,7 +172,7 @@ private theorem local_failure {src : NameScope} (coverage : ConstCoverage src)
 
 /-! ## Sources of the written slots -/
 
-variable {pr : Params} {l3 : L3Params} {p : Program} {sc : NameScope}
+variable {pr : Params} {l3 : L3Params} {p : Modules.Program} {sc : NameScope}
 
 private theorem member_source {g : Generic} {r : DeclRef} {src : NameScope}
     (h : groupScope sc g = some (r, src)) :
@@ -185,9 +185,9 @@ private theorem member_source {g : Generic} {r : DeclRef} {src : NameScope}
         cases eq
         obtain ⟨⟨m, f⟩, _, rfl⟩ := Option.map_eq_some_iff.mp hs
         rfl
-      · contradiction
-    · contradiction
-  · contradiction
+      · cases h
+    · cases h
+  · cases h
 
 private theorem context_coverage (sources : ConstArgumentSources) (args : ArgumentsPass pr l3 p)
     {m f d} (hm : m ∈ p.unitModules) (hd : (f, d) ∈ moduleDecls p m)
@@ -237,7 +237,12 @@ private theorem requested_header (once : InventoryConditionsGiveOnce) (args : Ar
   have mem : (d.scope.f, d.scope.d) ∈ Modules.inventory p d.scope.m := by
     apply List.mem_filter.mpr
     refine ⟨hd, ?_⟩
-    rcases kind with hk | hk <;> simp [hk]
+    apply Bool.or_eq_true_iff.mpr
+    left
+    apply Bool.or_eq_true_iff.mpr
+    right
+    change (d.scope.d.kind != .func) = true
+    rcases kind with hk | hk <;> rw [hk] <;> rfl
   have fits := (Bool.and_eq_true_iff.mp (show
     (fitsNominal d.scope (.program d.scope.m d.scope.d.name) d.args &&
       fullList d.scope [] d.args) = true by
@@ -252,9 +257,13 @@ private theorem requested_header (once : InventoryConditionsGiveOnce) (args : Ar
   | some pair =>
     obtain ⟨file, decl⟩ := pair
     have matched := List.find?_some get
-    simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at matched
+    simp only [Bool.and_eq_true, beq_iff_eq] at matched
     have domain : decl.kind.domain = d.scope.d.kind.domain := by
-      rcases matched.2 with h | h <;> rcases kind with k | k <;> rw [h, k] <;> rfl
+      have nominal (k : Modules.DeclKind) :
+          (k == .struct || k == .enum) = true → k.domain = .typeName := by
+        cases k <;> decide
+      rw [nominal decl.kind matched.2]
+      rcases kind with k | k <;> rw [k] <;> rfl
     have eq := once pr l3 p d.scope.m (args _ hm).1 _ (List.mem_of_find?_eq_some get)
       _ mem matched.1 domain
     cases eq
@@ -268,7 +277,7 @@ private theorem requested_header (once : InventoryConditionsGiveOnce) (args : Ar
 
 /-- Evaluation of a declaration on a full list of literal inputs. The
 receiver's range and the evaluation belong to the same written slot. -/
-def WrittenValues (pr : Params) (l3 : L3Params) (p : Program) : Prop :=
+def WrittenValues (pr : Params) (l3 : L3Params) (p : Modules.Program) : Prop :=
   ∀ m ∈ p.unitModules, ∀ f d, (f, d) ∈ moduleDecls p m →
     let sc := NameScope.of pr l3 p m f d
     ∀ ρ : List CArg, ρ.length = (constBinders d.header.generics).length →
