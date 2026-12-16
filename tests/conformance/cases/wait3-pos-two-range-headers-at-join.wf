@@ -1,0 +1,26 @@
+fn filled(value: u64) -> result: Box<Array<u64>> pure waits contract {
+  ensures forall same(k in 0_u64..result.inner.len): result.inner[k] == value;
+} {
+  let made = box_array_filled::<u64>(count: 2_u64, value: value);
+  return move made;
+}
+
+fn probe(a: u64, b: u64) -> out: unit pure waits {
+  let x = a;
+  let earlier = spawn filled(value: x);
+  set x = b;
+  let later = spawn filled(value: x);
+  for (
+    i in 0_u64..2_u64,
+    invariant forall second(j in 0_u64..later.inner.len): later.inner[j] == b,
+    invariant forall first(j in 0_u64..earlier.inner.len): earlier.inner[j] == a
+  ) {
+    let size = later.inner.len;
+    let width = earlier.inner.len;
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  return std::process::exit_status(code: 0_u8);
+}
