@@ -407,6 +407,11 @@ def write(path, value):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(value))
 
+def write_receipt(path, value):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(path, "w") as opened:
+        opened.writestr("lot-check.json", json.dumps(value))
+
 write(fixtures / "check-runs", [{"check_runs": [record]}])
 write(fixtures / "conflict", [{"check_runs": [record]}, {"check_runs": [record]}])
 for entry in [*adopted, {"workflow": "gate.yml", "run": 101, "attempt": 1},
@@ -419,12 +424,14 @@ for entry in [*adopted, {"workflow": "gate.yml", "run": 101, "attempt": 1},
     })
     artifact = run * 10 + attempt
     archive = fixtures / "artifacts" / str(artifact) / "zip"
-    archive.parent.mkdir(parents=True)
-    with zipfile.ZipFile(archive, "w") as opened:
-        opened.writestr("lot-check.json", json.dumps({"commit": tail, "sha256": digest, **entry}))
+    write_receipt(archive, {"commit": tail, "sha256": digest, **entry})
     listing = run_path / "artifacts"
     items = json.loads(listing.read_text())[0]["artifacts"] if listing.exists() else []
     write(listing, [{"artifacts": [*items, {"name": f"lot-check-{attempt}", "id": artifact, "expired": False}]}])
+
+receipt = {"commit": tail, "sha256": digest, **adopted[0]}
+write_receipt(fixtures / "wrong-commit.zip", {**receipt, "commit": base})
+write_receipt(fixtures / "wrong-sha256.zip", {**receipt, "sha256": "0" * 64})
 PY
 second_tree=$other_tree
 only_adopted_gate_run() {
@@ -497,6 +504,19 @@ for mutation in '.actor.login = "wrong[bot]"' '.path = ".github/workflows/other.
     expect "$mutation" true 'without a verified batch check record'
 done
 cp "$work/success" "$attempt"
+receipt=$FAKE_LOT/artifacts/1012/zip
+cp "$receipt" "$work/receipt.zip"
+for field in commit sha256; do
+    cp "$FAKE_LOT/wrong-$field.zip" "$receipt"
+    decides "wrong receipt $field" push refs/heads/main "$main_push" '[]'
+    expect "wrong receipt $field" true 'without a verified batch check record'
+    only_adopted_gate_run
+    grep -qxF 'repos/org/repo/actions/artifacts/1012/zip' "$FAKE_GH_ARGV" || fail 'the adopted receipt was not read'
+    if grep -qE 'actions/(runs/101/attempts/1|artifacts/1011/zip)' "$FAKE_GH_LOG"; then
+        fail 'the reader tried an older attempt after a receipt mismatch'
+    fi
+done
+cp "$work/receipt.zip" "$receipt"
 artifacts=$FAKE_LOT/runs/101/artifacts
 cp "$artifacts" "$work/both-attempts"
 jq '.[0].artifacts = []' "$work/both-attempts" > "$artifacts"

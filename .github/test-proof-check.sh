@@ -66,31 +66,58 @@ fail() {
     exit 1
 }
 
-# The engine's dispatch checks the first concurrent case's source bytes.
-python3 -B - <<'PY' > "$work/proof-scope.sh"
+# Dispatches check the first concurrent case's source bytes and reject a
+# batch without a call before either scoped workflow starts its checks.
+python3 -B - "$work" <<'PY'
 from pathlib import Path
 import runpy
+import sys
 
 junit = runpy.run_path('.github/junit.py')
-[steps] = junit['results_job_steps'](Path('.github/workflows/proof.yml').read_text(), 'Choose whether to check')
-[step] = [step for step in steps if step[0].strip() == '- name: Choose whether to check']
-print(junit['step_run'](step), end='')
+for workflow in ('proof', 'map-sanitizers'):
+    text = Path(f'.github/workflows/{workflow}.yml').read_text()
+    header = text.split('\n  scope:\n', 1)[1].split('\n    steps:', 1)[0]
+    if "    if: ${{ inputs.call || inputs.batch_manifest != '' }}" not in header.splitlines():
+        raise SystemExit(f'{workflow}: scope must run when the dispatch has a manifest and no call')
+    [steps] = junit['results_job_steps'](text, 'Choose whether to check')
+    [step] = [step for step in steps if step[0].strip() == '- name: Choose whether to check']
+    (Path(sys.argv[1]) / f'{workflow}-scope.sh').write_text(junit['step_run'](step))
 PY
 fixture=tests/programs/bound_context_block_end.wf
 mkdir "$work/proof-scope"
 (
     cd "$work/proof-scope"
     git -c init.defaultBranch=main init -q
-    git_commit() {
-        git -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false commit -q "$@"
+    git_as_test() {
+        git -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false "$@"
     }
-    git_commit --allow-empty -m base
+    git_as_test commit -q --allow-empty -m base
     git update-ref refs/remotes/origin/main HEAD
     mkdir -p "$(dirname "$fixture")"
     printf 'fixture\n' > "$fixture"
     git add -- "$fixture"
-    git_commit -m 'change the first concurrent case'
+    git_as_test commit -q -m 'change the first concurrent case'
     WHITEFOOT_LOT_MANIFEST= GITHUB_OUTPUT="$work/proof-scope.out" bash -e "$work/proof-scope.sh"
+
+    base=$(git rev-parse refs/remotes/origin/main)
+    head=$(git rev-parse HEAD)
+    tail=$(git_as_test commit-tree 'HEAD^{tree}' -p "$base" -p "$head" -m 'land the work')
+    git checkout -q --detach "$tail"
+    mkdir .github
+    cp "$(dirname "$script")/lot_manifest.py" .github/
+    manifest=$(jq -cn --arg base "$base" --arg head "$head" --arg tail "$tail" \
+        '{version:1, base:$base, works:[{work:1, item:1, head:$head, commit:$tail}], tail:$tail}')
+    digest=$(printf '%s' "$manifest" | shasum -a 256)
+    batch=$(printf '{"manifest":%s,"sha256":"%s"}' "$manifest" "${digest%% *}")
+    jq -cn --arg commit "$tail" '{inputs:{commit:$commit,call:""}}' > "$work/dispatch"
+    for workflow in proof map-sanitizers; do
+        if WHITEFOOT_LOT_MANIFEST=$batch GITHUB_EVENT_PATH="$work/dispatch" \
+            GITHUB_OUTPUT="$work/batch.out" GITHUB_RUN_ID=42 bash -e "$work/$workflow-scope.sh" > "$work/batch.log" 2>&1 ||
+            ! grep -q 'batch dispatch requires a call' "$work/batch.log"; then
+            cat "$work/batch.log" >&2
+            fail "$workflow did not reject a batch dispatch for the missing call"
+        fi
+    done
 )
 grep -qx 'run=true' "$work/proof-scope.out" || fail "the proof dispatch skipped a change to $fixture"
 

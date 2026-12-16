@@ -489,6 +489,16 @@ self_test() {
         expect reject 'SHA-256 does not match' 'a batch with an incorrect digest' '' "$base"
     WHITEFOOT_LOT_MANIFEST=$(batch_input "$(git rev-parse main)" "$tail") \
         expect reject 'incorrect landing parents' 'a batch with an incorrect boundary' '' "$base"
+    wrong_parent() {
+        landing=$(git commit-tree "$first^{tree}" -p "$2" -p "$3" -m "change the $1 parent")
+        later=$(git commit-tree "$tail^{tree}" -p "$landing" -p second^1 -m 'land second')
+        git checkout -q --detach "$later"
+        WHITEFOOT_LOT_MANIFEST=$(batch_input "$landing" "$later") \
+            expect reject 'work 1 has incorrect landing parents' "a batch with the wrong $1 parent" '' "$base"
+    }
+    second_head=$(git rev-parse second^1)
+    wrong_parent first "$second_head" main
+    wrong_parent second "$base" "$second_head"
     git checkout -q --detach "$first"
     WHITEFOOT_LOT_MANIFEST=$batch \
         expect reject 'tail differs from the checkout' 'the full batch supplied for a prefix checkout' '' "$base"
