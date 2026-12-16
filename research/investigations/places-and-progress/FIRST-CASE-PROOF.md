@@ -491,11 +491,12 @@ one of the guarded division variant, which check every ready strand's cover
 at every machine (`factsWalk`, `FactsWalk.lean`), within the proof stages'
 time budgets and memory limit?
 
-**Comparison.** `FactsProbe.lean`, in `proof/Fixtures/` for its run and
-kept beside this record once its numbers are in, follows one execution of
-the first case, each step taken by the first strand that has one, by
-`decide +kernel` three times, and reads the clock and the Lean process's
-peak resident memory (`VmHWM`) between them:
+**Comparison.** The probe's modules, each run in `proof/Fixtures/` as a
+Lean process of its own and kept in `first-case-walk/` once their numbers
+were in (`FactsProbeBase.lean` and the modules beside it), follow one
+execution of the first case, each step taken by the first strand that has
+one, by `decide +kernel`, and read the clock and the Lean process's peak
+resident memory (`VmHWM`) before and after:
 
 1. the steps alone (`K1`);
 2. the states of the first case's symbolic code alone, `statesOf`, which a
@@ -523,10 +524,59 @@ before the walks are written. The probe runs on the fast workflow's runner,
 main's figures come from `proof.yml`'s; the probe's times are taken as they
 are. A raise of a budget is the owner's decision.
 
+**Results.** Each figure is one run of the fast workflow's `proof` check
+on the commit named, the runner's CPU as `/proc/cpuinfo` gives it; the
+memory is the probe process's `VmHWM` in GiB, 1.66 GiB after its imports.
+
+| What | Commit, run | CPU | Time | Peak |
+| --- | --- | --- | --- | --- |
+| `K1`, the 28 steps of the first strand's path | `4e34d6427`, 49673839194 | EPYC 9V45 | 0.96 s | 1.79 |
+| `K2`, the code, then its 24 states | same | same | 1.05 s, then 1.24 s | 1.82, then 1.84 |
+| `K3`, the carry over 1 and 4 steps | same | same | 1.38 s, 1.88 s | 1.86, 1.92 |
+| `K3` over 8 steps | `84adef4b2`, 49679391673 | Xeon 6975P-C | 2.65 s | 2.02 |
+| `K3` over 16 steps | `7ec7cfbcf`, 49679395968 | Xeon 6973P-C | killed at the stage's limit, 13 653 MiB | |
+| `K3` over the path's 28 steps, row names split structurally | `20703e2f0`, 49682404652 | EPYC 7763 | 5.0 s | 2.20 |
+| The whole facts walk of the first case, 2595 machines, the same | `47b3cb449`, 49682406970 | EPYC 9V45 | 79.6 s | 11.32 |
+
+Natively both facts walks, the first case's and the guarded division
+variant's, are true over their 2595 machines with no problem
+(`9e6cff465`, run 49676573600).
+
+The kernel first did not reduce the walk: `decide +kernel` failed to reduce
+it in 3.5 s (`9e6cff465`), a declaration of `walkOf firstCaseCode = true`
+by `Eq.refl` was refused as a type mismatch in 3.4 s (`01d622ff0`, run
+49679387184), and the carry over 16 steps ran out of memory. Asking the
+kernel for each part of the facts step at each of the path's steps
+(`FactsProbeSteps.lean`; `63eff517c`, run 49681220640) found the parts
+equal to their native values to step 12 and the cover check's part
+different from step 13 on, the started context's arrival at its atomic
+block, the first state on the path with a row node, its guard's `!=`. A
+row node's value reads the row's name with `rowKeyParts`, which split it by
+`String.splitOn`; `decide +kernel` does not reduce `"!= x".splitOn " "`
+either (`20703e2f0`, run 49682404652). With the split made by structural
+recursion (`284a0f44f`, run 49682411564, proof and static checks green) the
+parts at steps 13 to 15 are equal and the whole walk is proved (the last
+two rows above). The earlier rows' times are of code that reaches no row
+node.
+
+**Verdict.** The criterion fails. One walk takes the kernel 79.6 s and
+11.32 GiB on EPYC 9V45, about 31 ms and 3.8 MiB a machine; the two, the
+guarded variant's having as many machines, take about 160 s, more than
+that class's whole `proof-build-cached` row, 75 s, before main's own time,
+and with main's build from nothing at 228 s on that class in run
+48967373970 ([`LEAN-L2.md`](../spec-redesign/LEAN-L2.md), on an earlier
+main) more than its `proof-build` row, 270 s. The engine's records keep no
+proof stage's time, so main's stage times at this commit are not read here.
+One walk's peak is 83% of the stage's memory limit on that runner,
+13 935 MiB, so two walks cannot run at once, and one leaves about 2.3 GiB
+for the modules the build runs beside it. The fallback's figures, checking
+at arrivals only, are below.
+
 ## What the facts wait for
 
-Nothing that is not on main. What is still unknown is the kernel's cost of
-the cover check at each machine (measurement 4); how the occurrence of
+Nothing that is not on main. What is still unknown is how the occurrence of
 `/` that OP-17 judges is read from the division variant's state, since part
 L5 judges an occurrence (`Occurrence`, with `derive` and `hasFact`) and no
-function yet reads one from a state of part L8.
+function yet reads one from a state of part L8; and, measurement 4 having
+failed its criterion, by which route the facts walk's check is made within
+the budgets.
