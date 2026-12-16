@@ -61,7 +61,6 @@ on:
       - .github/check-spec-next.py
       - .github/workflows/proof.yml
       - .github/proof-check.sh
-      - .github/proof-summary.pl
       - .github/proof-cache.pl
       - .github/proof-cache-modules.lean
       - .github/test-proof-cache.sh
@@ -76,7 +75,6 @@ on:
       - .github/check-spec-next.py
       - .github/workflows/proof.yml
       - .github/proof-check.sh
-      - .github/proof-summary.pl
       - .github/proof-cache.pl
       - .github/proof-cache-modules.lean
       - .github/test-proof-cache.sh
@@ -126,7 +124,7 @@ jobs:
         run: |
           base=$(git merge-base refs/remotes/origin/main HEAD)
           if git diff --quiet "$base" HEAD -- spec/kernel-spec.md spec/kernel-appendix.md spec/next proof tests/conformance \
-              .github/check-spec-next.py .github/workflows/proof.yml .github/proof-check.sh .github/proof-summary.pl \
+              .github/check-spec-next.py .github/workflows/proof.yml .github/proof-check.sh \
               .github/proof-cache.pl .github/proof-cache-modules.lean .github/test-proof-cache.sh; then
             echo "The change from $base touches none of the model's paths."
             echo "run=false" >> "$GITHUB_OUTPUT"
