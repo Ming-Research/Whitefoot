@@ -225,9 +225,9 @@ self_test() {
         echo 'spec archives self-test: major_successor_of reads versions as decimal' >&2
         exit 1
     }
-    expect() { # expect pass|reject PATTERN DESCRIPTION [OPTION]
+    expect() { # expect pass|reject PATTERN DESCRIPTION [OPTION [BASE]]
         outcome=pass
-        sh "$script" ${4:-} main > "$work/out" 2>&1 || outcome=reject
+        sh "$script" ${4:-} "${5:-main}" > "$work/out" 2>&1 || outcome=reject
         if test "$outcome" != "$1" || ! grep -q -- "$2" "$work/out"; then
             echo "spec archives self-test: $3: expected $1 matching '$2', got $outcome:" >&2
             cat "$work/out" >&2
@@ -415,6 +415,17 @@ self_test() {
         exit 1
     }
     expect pass 'is new and complete' 'readiness of the merged branch, its entry whole' --require-approval
+
+    # Give the same trees the parent order of consecutive engine landings.
+    base=$(git rev-parse main^)
+    first=$(git commit-tree 'main^{tree}' -p "$base" -p main -m 'land first')
+    tail=$(git commit-tree 'HEAD^{tree}' -p "$first" -p HEAD^1 -m 'land second')
+    git checkout -q --detach "$first"
+    expect pass 'one new log entry' 'the first landing against the original main' '' "$base"
+    git checkout -q --detach "$tail"
+    expect pass 'one new log entry' 'the second landing against the first' '' "$first"
+    expect reject 'must gain exactly one entry; it gained 2' 'two landings without a batch manifest' '' "$base"
+
     git checkout -q main
     git reset -q --hard HEAD~1
 
