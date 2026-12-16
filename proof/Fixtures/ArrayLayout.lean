@@ -215,4 +215,27 @@ def selectionReads (ring : Bool) : Option (List Path) := do
 #guard selectionReads false == some [[Layout.slots, 0]]
 #guard selectionReads true == some [[Layout.head], [Layout.cap], [Layout.slots, 1]]
 
+-- A caller with no subscript cell cannot choose a slot for this ring.
+-- The two slots hold distinct values so a direct read is observable.
+def missingCell : Params where
+  operation := Fixture.operation
+  callee := Fixture.callee
+  release := fun _ _ _ => []
+  step := fun _ _ => none
+  outcome := Fixture.outcome
+
+#eval show IO Unit from do
+  let src := "fn pick(a: Ring<u64, 2>) -> result: u64 pure {\n  let x = a[0_u64];\n  return x;\n}\n"
+  let .derived t _ := judgeRecord .source (bytesOf src) | throw <| IO.userError "pick did not parse"
+  let code := { codeOf (readSource t) with params := missingCell }
+  let row := Code.rowAt code { fn := "pick", pos := [0] } act
+  let w := OwnFixture.storage 2 2 1 [some (u64V 5), some (u64V 7)]
+  match execRow {} row (store.setRoot base.root (some (.owned w))) [] with
+  | .stuck why =>
+    unless why == "a subscript waits for part L4" do throw <| IO.userError why
+  | .ok s _ _ =>
+    let some (.owned (.int _ _ x)) := s.get? (Place.binding act (binderName "x" [0]))
+      | throw <| IO.userError "subscript without a cell executed"
+    throw <| IO.userError s!"subscript without a cell returned {x}"
+
 end ArrayLayoutProbe
