@@ -554,14 +554,14 @@ variable {C : Type} [Code C P] {c : C} {env : Env}
 /-- `Progress` is closed under every operation a step composes. -/
 private theorem progressWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env s (Progress (P := P)) where
   pending := by
-    intro a n x st p es h hs ok _ hp _ _
+    intro a n x st p es h hs ok _ hp _ _ _
     have owed := h.queued x (List.mem_of_find?_eq_some hs)
     rw [hp] at owed
     exact h.pending owed ok
   row := by
     intro a r code t evs ctl y h _
     exact ((h.store t).emit y _ (quiet (StepWalk.quietRows evs))).claims _
-  set := fun h _ _ owes _ _ _ => h.set owes
+  set := fun h _ _ owes _ _ _ _ => h.set owes
   emit := fun h q => h.emit _ _ (quiet q)
   ended := fun h => h.finish _
   drop := fun h => h.store _
@@ -580,15 +580,15 @@ private theorem progressWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env
       · exact quiet (StepWalk.quietArgs _ args) _ hb
   launch := fun h _ _ => h.launch _ _ _ _ _ _ _
   inOrder := fun h _ _ => h.inOrder _ _ _ _
-  create := fun h _ ok => (h.create ok).counts _ _
+  create := fun h _ ok _ => (h.create ok).counts _ _
   share := fun h ok => h.share ok
   close := by
-    intro a m n y hs h d pend x st hm ok _ _ hp _ _
+    intro a m n y hs h d pend x st hm ok _ _ hp _ _ _
     obtain ⟨g, q⟩ := hm.close ok
     exact g.install (by rw [hp]; exact q)
   begin := fun h ok => h.beginAtomic ok
   complete := by
-    intro a m n y os pend x st hm ok _ _ hp _ _
+    intro a m n y os pend x st hm ok _ _ hp _ _ _
     obtain ⟨g, q⟩ := hm.complete ok
     exact g.install (by rw [hp]; exact q)
   reduce := fun h ok => h.reduceAll ok
@@ -599,7 +599,7 @@ private theorem progressWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env
 private theorem progressHost (s : StrandId) : HostWalk s (Progress (P := P)) where
   mark := fun h => h.mark
   produced := by
-    intro a m x md here h hs _
+    intro a m x md here h hs _ _
     exact h.install (h.keeps.queued (here.queued x (List.mem_of_find?_eq_some hs)))
   hostEnded := fun h => h.termination _
 
