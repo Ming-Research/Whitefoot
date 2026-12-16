@@ -560,7 +560,7 @@ condition of a conditional version or of a reference's path. -/
 def SNode.namesJoin {σ : StateSetting} (n : SNode σ) (j : String) : Bool :=
   match n.kind with
   | .ver (.joined j' _) => j' == j
-  | .ver (.cond c _ _) => condNamesJoin c j
+  | .ver (.cond c _ _ _) => condNamesJoin c j
   | .val (.ref ts) => ts.any fun t => condNamesJoin t.cond j
   | _ => false
 
@@ -649,13 +649,51 @@ when the write list also records the rebinding. -/
 def HeaderInfo.overlayRoots (h : HeaderInfo) : List String :=
   (h.writes.map (·.1)).eraseDups.filter fun r => !h.summaries.any (·.1 == r)
 
-/-- Resolve the operands in the entering state before adding any header nodes. -/
+/-- Resolve the source spellings before allocating any header names. -/
 def State.summaryTargets {σ : StateSetting} (st : State σ) (ts : List RefTarget) : List RefTarget :=
   ts.map fun t =>
     { t with
       path := t.path.canonical st.canon
       capture := t.capture.canonical st.canon
-      projection := t.projection.map st.canon }
+      projection := t.projection.map st.canon
+      choice := none }
+
+/-- REF-1 keys an ordinary captured index by its position in the shape.
+Field and payload steps distinguish positions, earlier index values do not. -/
+def HeaderInfo.indexPath (h : HeaderInfo) (r root : String) (path : SPath) : SPath :=
+  let key := h.name ++ " index " ++ readComponent r ++ "@" ++ readComponent root
+  (path.foldl (fun (acc : String × List SStep) step =>
+    match step with
+    | .index _ =>
+      let k := acc.1 ++ "[]"
+      (k, .index k :: acc.2)
+    | s => (acc.1 ++ s.key, s :: acc.2)) (key, [])).2.reverse
+
+def HeaderInfo.indices (h : HeaderInfo) : List String :=
+  (h.summaries.flatMap fun (r, ts) => ts.flatMap fun t =>
+    if t.capture == .plain then (h.indexPath r t.root t.path).subscripts else []).eraseDups
+
+def HeaderInfo.captureName (h : HeaderInfo) (r : String) : String :=
+  h.name ++ " capture " ++ readComponent r
+
+def HeaderInfo.candidateName (h : HeaderInfo) (r : String) (t : RefTarget) : String :=
+  h.name ++ " candidate " ++ readComponent r ++ "@" ++ readComponent t.root ++ t.path.key
+
+/-- A description is instantiated against the version of this iteration.
+Every alternative reads the same snapshot of the holder. -/
+def HeaderInfo.targets {σ : StateSetting} (h : HeaderInfo) (entering bases : State σ)
+    (r : String) (ts : List RefTarget) : List RefTarget :=
+  ((entering.summaryTargets ts).map fun t =>
+    if t.capture != .plain then t else
+      let t := { t with
+        path := h.indexPath r t.root t.path
+        ver := (bases.rootVer t.root).getD t.ver }
+      { t with choice := some ⟨h.captureName r, h.candidateName r t⟩ }).eraseDups
+
+/-- Each shape needs one candidate, even if branches guard it differently. -/
+def HeaderInfo.candidates (ts : List RefTarget) : List (String × RefTarget) :=
+  (ts.filterMap fun t => t.choice.map fun c =>
+    (c.candidate, { t with cond := [], choice := none })).eraseDups
 
 /-- What a loop's invariants state, in written order. -/
 def HeaderInfo.stated (h : HeaderInfo) : List Stated :=
@@ -699,17 +737,9 @@ def nextBatchState {σ : StateSetting} (input : State σ) (h : HeaderInfo) : Sta
 -- spec STATE-5 7249828fa74b2fcc
 -- spec STATE-5 37e67becdcb3b070
 -- spec STATE-5 3f713fde3b9ba3ad
--- spec STATE-5 4f714efee0dcc223
--- spec STATE-2 6948ca64e9bcc652
-/-- The state at a loop's header: the state on entering the loop, with each
-root that a step on a path to a next-header input may write at a header
-version, one for every iteration (`Ver.header`); each reference root at its
-summary; the counted binder at a value `b` of its own, at or above the
-lower endpoint's value, and at or below the upper's where the one
-derivation proves, on entering the loop, that the lower is at or below the
-upper. No fact of a next-header input enters it. -/
-def headerValues (σ : StateSetting) (derives : State σ → Obligation → Bool) (entering : State σ)
-    (h : HeaderInfo) : State σ :=
+/-- Make the backing versions before resolving any reference. A header
+index is an opaque input, with no fact inherited from the entering index. -/
+def headerBases {σ : StateSetting} (entering : State σ) (h : HeaderInfo) : State σ :=
   let written := h.overlayRoots
   let st := written.foldl (fun (st : State σ) r =>
     match st.rootVer r with
@@ -721,13 +751,31 @@ def headerValues (σ : StateSetting) (derives : State σ → Obligation → Bool
         (st.addNode hv (.ver (.header ev pats)) ty).setRoot r hv
       | none => st
     | none => st) entering
-  let st := h.summaries.foldl (fun (st : State σ) (r, ts) =>
+  h.indices.foldl (fun st key => st.addNode key (.val .own) (σ.int 64 false)) st
+
+/-- The same nodes serve publication and the agreement judgment. -/
+def headerSummaries {σ : StateSetting} (entering : State σ) (h : HeaderInfo) : State σ :=
+  let bases := headerBases entering h
+  h.summaries.foldl (fun (st : State σ) (r, ts) =>
     match (st.rootVer r).bind st.tyOf with
     | some ty =>
       let hv := h.name ++ " " ++ r
-      let st := st.addValue (h.summaryName r) (.ref (entering.summaryTargets ts)) ty
+      let targets := h.targets entering bases r ts
+      let candidates := HeaderInfo.candidates targets
+      let st := if candidates.isEmpty then st else st.addNode (h.captureName r) (.val .own) ty
+      let st := candidates.foldl (fun st (key, t) => st.addNode key (.val (.ref [t])) ty) st
+      let st := st.addValue (h.summaryName r) (.ref targets) ty
       (st.addNode hv (.ver (.value (h.summaryName r))) ty).setRoot r hv
-    | none => st) st
+    | none => st) bases
+
+-- spec STATE-5 4f714efee0dcc223
+-- spec STATE-2 6948ca64e9bcc652
+/-- A header combines the entering state, per-iteration versions and
+summaries, and the counted binder and its endpoint facts. No fact of
+a next-header input enters it. -/
+def headerValues (σ : StateSetting) (derives : State σ → Obligation → Bool) (entering : State σ)
+    (h : HeaderInfo) : State σ :=
+  let st := headerSummaries entering h
   let st := match h.counted with
     | some b =>
       let (st, m) := st.valuesFor [b.lower, b.upper] (requests := some [])
@@ -775,7 +823,11 @@ def HeaderInfo.formedIn {σ : StateSetting} (h : HeaderInfo) (entering : State �
   let names := (h.stated.flatMap Stated.names).eraseDups
   let written := h.overlayRoots
   let versions := (written ++ h.summaries.map (·.1)).map fun r => h.name ++ " " ++ r
-  let batch := versions ++ h.summaries.map (fun p => h.summaryName p.1) ++
+  let bases := headerBases entering h
+  let captures := h.summaries.flatMap fun (r, ts) =>
+    let cs := HeaderInfo.candidates (h.targets entering bases r ts)
+    if cs.isEmpty then [] else h.captureName r :: cs.map Prod.fst
+  let batch := versions ++ h.indices ++ captures ++ h.summaries.map (fun p => h.summaryName p.1) ++
     h.counted.toList.flatMap (fun b => [b.value, b.ver])
   noRepeat batch && batch.all entering.fresh &&
     entering.bindingsApart h.endpoints &&
@@ -789,6 +841,10 @@ def HeaderInfo.formedIn {σ : StateSetting} (h : HeaderInfo) (entering : State �
       (entering.versionType t.root t.path).isSome && entering.isVer t.ver &&
       t.path.subscripts.all entering.isVal && t.operands.all entering.isVal &&
       (t.capture != .plain || t.projection == entering.projectionOf t.root)) &&
+    h.summaries.all (fun (r, ts) => (h.targets entering bases r ts).all fun t =>
+      t.capture != .plain ||
+        (bases.rootVer t.root == some t.ver && bases.isVer t.ver &&
+          (entering.versionType r []).any fun ref => bases.referencePath t.root t.path ref)) &&
     (match h.counted with
      | some b =>
        (entering.names.lookup b.lower).isSome && (entering.names.lookup b.upper).isSome

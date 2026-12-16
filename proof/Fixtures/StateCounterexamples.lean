@@ -546,17 +546,10 @@ end BranchRow
 
 /-! ## HeaderCoversEveryIteration: a summary of two paths
 
-The statement takes a header's summaries as given. A reference value takes
-the first of its paths whose condition holds, so a summary of two paths
-with no condition gives the root the first path's reference, where the root
-holds the second's on entering the loop. A header arrival now asks that each
-summary names the path its root holds (`SummaryHolds`). -/
+Without the arrival's capture neither candidate may be selected.
+With the capture only the selected root can be read or updated. -/
 
-/-- `SummaryHolds`, decided: the reference value of each summary's targets
-is what its root's place holds. -/
-def summaryHolds (st : Cx) (h : HeaderInfo) (v : SValuation) (a : ArrivalAt cx) : Bool :=
-  h.summaries.all fun (r, ts) => (a.place r).all fun p =>
-    sameHeld (a.store.get? p) (nodeContent cx v (evalAll cx v st) st.tyOf { name := h.summaryName r, kind := .val (.ref (st.summaryTargets ts)), ty := cx.truth })
+def summaryHolds := summaryAgreement cx
 
 namespace Summary
 
@@ -581,9 +574,9 @@ def v : SValuation := val a []
 def h1 : HeaderInfo :=
   { name := "L", writes := [], summaries := [("r", [{ cond := [], root := "t", ver := "t0", path := [] }])] }
 
-#guard summaryHolds entering h1 v a
+#guard summaryHolds entering h1 (h1.withSummaries a v) a
 #guard h1.formedIn entering []
-#guard covers (header cx never entering h1) a v
+#guard covers (header cx never entering h1) a (h1.withSummaries a v)
 
 -- Two enabled shapes on different roots. Only t receives the write.
 def live : ArrivalAt cx := { a with history := [rootOf "r"] }
@@ -4901,9 +4894,15 @@ def atSlot (i : Nat) : ArrivalAt cx :=
   { arriveCx [("xs", .owned EqualExtents.xs), ("r", .ref ((pl "xs").below [i]))] [("choice", i)]
     with entry := EqualExtents.a.entry }
 
+def offsetAt (h : HeaderInfo) (i : Nat) (key : String) : Option Held :=
+  if (h.indexPath "r" "xs" [.index "i"]).subscripts == [key] then some (o i) else none
+
+def atChoice (st : Cx) (h : HeaderInfo) (i : Nat) :=
+  h.atArrival st (atSlot i) (val (atSlot i) []) (offsetAt h i)
+
 #guard entering.WellFormed && covers entering (atSlot 0) (val (atSlot 0) [])
-#guard [0, 1].all fun i => summaryHolds entering loop (val (atSlot i) []) (atSlot i)
-#guard !summaryHolds entering loop (val (atSlot 0) []) (atSlot 1)
+#guard [0, 1].all fun i => summaryHolds entering loop (atChoice entering loop i) (atSlot i)
+#guard !summaryHolds entering loop (atChoice entering loop 0) (atSlot 1)
 #guard onlySummary.formedIn entering [entering] && !onlySummary.replacesBinding "xs"
 #guard onlySummary.replacesBinding "r"
 #guard loop.formedIn entering [entering]
@@ -4911,7 +4910,7 @@ def atSlot (i : Nat) : ArrivalAt cx :=
 #guard match (headerValues cx never entering loop).node? "H r" with
   | some ⟨_, .ver (.value x), _⟩ => x == loop.summaryName "r"
   | _ => false
-#guard [0, 1].all fun i => covers (header cx never entering loop) (atSlot i) (val (atSlot i) [])
+#guard [0, 1].all fun i => covers (header cx never entering loop) (atSlot i) (atChoice entering loop i)
 
 -- A source alias used in a summary must denote the same earlier node
 -- in the formation check, the concrete path and the published value.
@@ -4920,8 +4919,8 @@ def byAlias : HeaderInfo :=
   { onlySummary with summaries := [("r", [target "i" 0, target "offset" 1])] }
 #guard aliased.WellFormed && byAlias.formedIn aliased []
 #guard (header cx never aliased byAlias).WellFormed
-#guard summaryHolds aliased byAlias (val (atSlot 1) []) (atSlot 1)
-#guard covers (header cx never aliased byAlias) (atSlot 1) (val (atSlot 1) [])
+#guard summaryHolds aliased byAlias (atChoice aliased byAlias 1) (atSlot 1)
+#guard covers (header cx never aliased byAlias) (atSlot 1) (atChoice aliased byAlias 1)
 
 def sliced := CaptureStep.incoming.alias "begin" "i1"
 def interval : HeaderInfo :=
@@ -4950,7 +4949,16 @@ def start := header cx never entering info
 def rebind : Act cx := .write "r" [] (.value "second") "next"
 def rhs := start.perform (.form "second" "xs" [.index "j"] (T.ref u64) none)
 def back := rhs.perform rebind
-def supplied (i : Nat) := info.withSummaries (atHead i) (val (atHead 0) [])
+def supplied (i : Nat) := info.atArrival entering (atHead i) (val (atHead 0) []) (offsetAt info i)
+
+-- No entering join enables a guarded alternative here. Matching the
+-- capture without the right path, offset or type is insufficient.
+#guard !summaryHolds entering loop (supplied 1) (atHead 1)
+#guard !summaryHolds entering info (info.withSummaries (atHead 1) (val (atHead 0) [])) (atHead 1)
+#guard !summaryHolds entering info
+  (info.atArrival entering (atHead 1) (val (atHead 0) []) (offsetAt info 0)) (atHead 1)
+#guard !summaryHolds entering info
+  (info.atArrival entering (atHead 1) (val (atHead 0) []) (fun _ => some (.owned (.int 8 true 1)))) (atHead 1)
 
 #guard entering.joins.isEmpty && covers entering (atHead 0) (val (atHead 0) [])
 #guard rebind.formedIn rhs && back.WellFormed && covers back (atHead 1) (supplied 0)
@@ -4993,7 +5001,7 @@ def body : List (Act cx) :=
   [.lit "step" (u 1) u64, .row "offset" "+" ["i", "step"] u64,
    .form "second" "xs" [.index "offset"] (T.ref u64) none, rebind]
 def nextInput := hdr.applyAll body
-def witnessAt (i : Nat) := shape.withSummaries (atHead i) (val (atHead 0) [])
+def witnessAt (i : Nat) := shape.atArrival seed (atHead i) (val (atHead 0) []) (ReboundSummary.offsetAt shape i)
 def storeZero : Act cx := .through (shape.summaryName "r") [] (.value "i") "store"
 
 #guard seed.WellFormed && !seed.has "offset" && covers seed (atHead 0) (val (atHead 0) [])
@@ -5033,14 +5041,15 @@ def body : List (Act cx) :=
 def nextInput := hdr.applyAll body
 def initial := arriveCx [("xs", .owned (arrV [3])), ("r", .ref EqualExtents.p0)]
 def later : ArrivalAt cx := { atHead 1 with entry := initial.entry }
-def witnessAt (a : ArrivalAt cx) :=
-  loopInfo.withSummaries a ((val a []).supply [("H xs", a.store.get? (pl "xs"))])
-def w := witnessAt later
+def witnessAt (a : ArrivalAt cx) (i : Nat) :=
+  loopInfo.atArrival seed a (val initial []) (ReboundSummary.offsetAt loopInfo i)
+def w := witnessAt later 1
 
 #guard seed.WellFormed && covers seed initial (val initial []) && hdr.actsFormed body
-#guard nextInput.WellFormed && loopInfo.formedIn seed [nextInput] && covers nextInput later (witnessAt initial)
-#guard covers hdr initial (witnessAt initial)
-#guard (placeUnder cx hdr (witnessAt initial) "xs" [.index "j"]).isNone
+#guard nextInput.WellFormed && loopInfo.formedIn seed [nextInput] && covers nextInput later (witnessAt initial 0)
+#guard covers hdr initial (witnessAt initial 0)
+#guard !summaryHolds seed loopInfo (witnessAt initial 1) initial
+#guard (placeUnder cx hdr (witnessAt initial 0) "xs" [.index "j"]).isNone
 #guard placeUnder cx hdr w "xs" [.index "j"] == some EqualExtents.p1
 #guard sameHeld (contentIn (evalAll cx w hdr) "xs0") (some (.owned (arrV [3]))) &&
   sameHeld (contentIn (evalAll cx w hdr) "first") (some (.ref EqualExtents.p0))

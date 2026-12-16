@@ -241,6 +241,14 @@ theorem parent_congr {memo memo' : List (String × Option Held)} (p : Option Str
   | none => rfl
   | some x => exact h x List.mem_cons_self
 
+theorem choiceHolds_congr {memo memo' : List (String × Option Held)} (c : Option TargetChoice)
+    (h : ∀ x ∈ choiceReads c, contentIn memo x = contentIn memo' x) :
+    choiceHolds memo c = choiceHolds memo' c := by
+  cases c with
+  | none => rfl
+  | some c =>
+    simp only [choiceHolds, h c.capture (by simp [choiceReads]), h c.candidate (by simp [choiceReads])]
+
 /-- What a node's definition gives it reads only the contents and the types
 of the nodes it reads. -/
 theorem nodeContent_congr (v : SValuation) {memo memo' : List (String × Option Held)}
@@ -305,8 +313,14 @@ theorem nodeContent_congr (v : SValuation) {memo memo' : List (String × Option 
       have hr : (⟨nm, .val (.ref ts), ty⟩ : SNode σ).reads = ts.flatMap fun t => t.ver :: (t.path.subscripts ++ t.operands) :=
         rfl
       rw [hr] at hm ht hv hi
-      cases hf : ts.find? (fun t => v.holds t.cond) with
-      | none => simp only [nodeContent, hf]
+      have hs : ts.find? (RefTarget.selected v memo) = ts.find? (RefTarget.selected v memo') := by
+        apply listFind?_congr ts
+        intro t ht
+        unfold RefTarget.selected
+        rw [choiceHolds_congr (memo := memo) (memo' := memo') t.choice (fun x hx =>
+          hm x (List.mem_flatMap.2 ⟨t, ht, by simp [RefTarget.operands, hx]⟩))]
+      cases hf : ts.find? (RefTarget.selected v memo) with
+      | none => simp only [nodeContent, ← hs, hf]
       | some t =>
         have htm : t ∈ ts := List.mem_of_find?_eq_some hf
         have hrd : ∀ y ∈ t.ver :: t.path.subscripts, y ∈ ts.flatMap fun t => t.ver :: (t.path.subscripts ++ t.operands) :=
@@ -320,7 +334,7 @@ theorem nodeContent_congr (v : SValuation) {memo memo' : List (String × Option 
             walkPath σ (contentIndex memo') w ty t.path :=
           fun w ty => walkPath_congr w ty t.path (fun x hx => hi x (hrd x (List.mem_cons_of_mem _ hx)))
         cases hp : t.projection with
-        | none => simp only [nodeContent, hf, hp, h2, h3, hw]
+        | none => simp only [nodeContent, ← hs, hf, hp, h2, h3, hw]
         | some ref =>
           have mem : ref ∈ ts.flatMap (fun u => u.ver :: (u.path.subscripts ++ u.operands)) := by
             apply List.mem_flatMap.mpr
@@ -331,7 +345,7 @@ theorem nodeContent_congr (v : SValuation) {memo memo' : List (String × Option 
             address_congr (σ := σ) src b parent cap ty w t.path
               (idx := contentIndex memo) (idx' := contentIndex memo')
               (fun x hx => hi x (hrd x (List.mem_cons_of_mem _ hx)))
-          simp only [nodeContent, hf, hp, hc, hty, h3, ha]
+          simp only [nodeContent, ← hs, hf, hp, hc, hty, h3, ha]
   | ver vr =>
     cases vr with
     | base => rfl
@@ -398,12 +412,15 @@ theorem nodeContent_congr (v : SValuation) {memo memo' : List (String × Option 
         intro x hx
         rw [hi x (Or.inr (Or.inr (Or.inr hx)))]
       simp only [nodeContent, h1, h2, h3, hp, ha]
-    | cond c chosen other =>
-      have hr : (⟨nm, .ver (.cond c chosen other), ty⟩ : SNode σ).reads = [chosen, other] := rfl
+    | cond c choice chosen other =>
+      have hr : (⟨nm, .ver (.cond c choice chosen other), ty⟩ : SNode σ).reads =
+          chosen :: other :: choiceReads choice := rfl
       rw [hr] at hm
       have h1 := hm chosen List.mem_cons_self
       have h2 := hm other (List.mem_cons_of_mem _ List.mem_cons_self)
-      simp only [nodeContent, h1, h2]
+      have hc := choiceHolds_congr (memo := memo) (memo' := memo') choice
+        (fun x hx => hm x (by simp [hx]))
+      simp only [nodeContent, h1, h2, hc]
     | joined j ins =>
       have hr : (⟨nm, .ver (.joined j ins), ty⟩ : SNode σ).reads = ins := rfl
       rw [hr] at hm
@@ -1947,7 +1964,9 @@ theorem frozenIndex_eq {st st' : State σ} {memo memo' : List (String × Option 
     (hp : ∀ x ∈ d.params, st.tyOf (entryVerName x) = st'.tyOf (entryVerName x) ∧
       contentIn memo (entryVerName x) = contentIn memo' (entryVerName x)) :
     frozenIndex st entry memo d = frozenIndex st' entry memo' d := by
-  let τ : RelSetting := { σ.toRelSetting with History := Unit, refValid := fun _ _ => true,
+  let τ : RelSetting := { σ.toRelSetting with
+    History := Unit
+    refValid := fun _ _ => true
     rangeBinding := fun _ _ => none }
   let arg := fun (t : State σ) (m : List (String × Option Held)) (x : String) =>
     match t.tyOf (entryVerName x), contentIn m (entryVerName x) with
@@ -2342,17 +2361,17 @@ theorem nodeContent_retook (v : SValuation) (j : String) (k : Option Nat) (memo 
   | val sv =>
     cases sv with
     | ref ts =>
-      have hf : ts.find? (fun t => (retookV v j k).holds t.cond) = ts.find? (fun t => v.holds t.cond) := by
+      have hf : ts.find? (RefTarget.selected (retookV v j k) memo) = ts.find? (RefTarget.selected v memo) := by
         apply listFind?_congr ts
         intro t ht
-        apply holds_retook
         have h' := List.any_eq_false.1 hn t ht
-        simpa using h'
+        have hc : condNamesJoin t.cond j = false := by simpa using h'
+        simp only [RefTarget.selected, holds_retook v j k t.cond hc]
       simp only [nodeContent, hf] <;> rfl
     | _ => rfl
   | ver vr =>
     cases vr with
-    | cond c chosen other =>
+    | cond c choice chosen other =>
       have hc : (retookV v j k).holds c = v.holds c := holds_retook v j k c hn
       simp only [nodeContent, hc]
     | joined j' ins =>
@@ -3211,7 +3230,7 @@ theorem heldAt_of_readsHeld {st : State σ} {a : ArrivalAt σ} {v : SValuation} 
       have hvp : v.place r = some p := by rw [hplace]; exact hpa'
       have hm : Term.name x ∈ st.valueReads xs := by
         apply valueReads_of_mem hx
-        cases hsg : ((st.readInto (st.readKey ver []) r []).singleTarget (st.readKey ver [])).isSome <;>
+        cases hsg : (st.readInto (st.readKey ver []) r []).readsTarget (st.readKey ver []) <;>
           simp [State.valueReads, hl, hv, hsg]
       cases hs : a.store.get? p with
       | none =>
@@ -3222,7 +3241,7 @@ theorem heldAt_of_readsHeld {st : State σ} {a : ArrivalAt σ} {v : SValuation} 
         have hRl : (pointFrame σ st v a).lookup x = none := pointFrame_lookup_none hpe
         simp [readHolds, readAt, evalVal, constRead, hbound, hRl, hk x hm] at hnx
       | some hd =>
-        cases hsg : ((st.readInto (st.readKey ver []) r []).singleTarget (st.readKey ver [])).isSome with
+        cases hsg : (st.readInto (st.readKey ver []) r []).readsTarget (st.readKey ver []) with
         | false => simp [hv, hpa', hs, hsg]
         | true =>
           cases hd with

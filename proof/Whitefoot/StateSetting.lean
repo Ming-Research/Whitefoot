@@ -156,6 +156,16 @@ structure FormalReads where
 
 def FormalReads.rows (d : FormalReads) := d.reads ++ d.writes
 
+/-- At a loop header the captured reference selects the candidate
+whose resolved place is the one held at this arrival. -/
+structure TargetChoice where
+  capture : String
+  candidate : String
+  deriving DecidableEq, Repr
+
+def choiceReads (choice : Option TargetChoice) : List String :=
+  choice.toList.flatMap fun c => [c.capture, c.candidate]
+
 /-- One path of a reference's symbolic value [REF-1]: under its condition, a
 root of the state, the version that root had where the reference was formed,
 whose content the path's steps select their parts in, and the path. -/
@@ -168,10 +178,11 @@ structure RefTarget where
   /-- For a plain reference below a projected formal, the capture
   mapping the logical first step to a physical place. -/
   projection : Option String := none
+  choice : Option TargetChoice := none
   deriving DecidableEq, Repr
 
 def RefTarget.operands (t : RefTarget) : List String :=
-  t.capture.operands ++ t.projection.toList
+  t.capture.operands ++ t.projection.toList ++ choiceReads t.choice
 
 /-- A selected element is stored either under the ordinary backing
 root or at an offset of a formal's private projection. For a subrange
@@ -238,7 +249,7 @@ inductive Ver where
   | region (old : String) (src : RangeSource) (row : RowRegion)
   /-- The new version under a condition, and the old one under the others
   [STATE-3]. -/
-  | cond (c : Cond) (chosen other : String)
+  | cond (c : Cond) (choice : Option TargetChoice) (chosen other : String)
   /-- A joined version: the version the input taken passes, under that
   input's conditions [STATE-4]. -/
   | joined (join : String) (inputs : List String)

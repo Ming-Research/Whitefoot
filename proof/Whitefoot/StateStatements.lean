@@ -158,7 +158,7 @@ inductive HeaderArrival (σ : StateSetting) (entering : State σ) (h : HeaderInf
     ArrivalAt σ → SValuation → Prop
   | base (a : ArrivalAt σ) (v : SValuation) :
       CoversUnder σ entering a v → CarriedHold σ entering v a.entry a.store a.history →
-      BinderHolds σ h entering a false → SummaryHolds σ entering h (h.withSummaries a v) a →
+      BinderHolds σ h entering a false → SummaryInputs σ entering h v a →
       ReadsHeld σ entering a (entering.valueReads h.endpoints) →
       ReadsHeld σ (baseBatchState entering h) a ((baseBatchState entering h).readsFor h.stated) →
       HeaderArrival σ entering h nexts a v
@@ -167,7 +167,7 @@ inductive HeaderArrival (σ : StateSetting) (entering : State σ) (h : HeaderInf
       CoversUnder σ st a v → KeepsInputs entering u v →
       UnwrittenKept σ entering h prev a → BinderHolds σ h entering a true →
       NextBinder entering h prev a → TookKept entering prev a →
-      SummaryHolds σ entering h (h.withSummaries a v) a →
+      SummaryInputs σ entering h v a →
       ReadsHeld σ (nextBatchState st h) a
         ((nextBatchState st h).readsFor h.stated ++ (nextBatchState st h).valueReads h.endpoints) →
       HeaderArrival σ entering h nexts a v

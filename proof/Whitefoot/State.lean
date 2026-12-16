@@ -227,7 +227,7 @@ def SNode.reads {σ : StateSetting} (n : SNode σ) : List String :=
       (match w with | .value x => [x] | _ => []))
   | .ver (.region old src row) =>
     old :: src.ref :: (src.projection.toList ++ row.positions)
-  | .ver (.cond _ chosen other) => [chosen, other]
+  | .ver (.cond _ choice chosen other) => chosen :: other :: choiceReads choice
   | .ver (.joined _ ins) => ins
   | .ver (.header entering _) => [entering]
 
@@ -427,6 +427,18 @@ def contentValue (memo : List (String × Option Held)) (x : String) : Option Own
   match contentIn memo x with
   | some (.owned w) => some w
   | _ => none
+
+/-- The selected alternative is fixed at the header, even when the
+reference is later copied, projected or used after another write. -/
+def choiceHolds (memo : List (String × Option Held)) : Option TargetChoice → Bool
+  | none => true
+  | some c =>
+    match contentIn memo c.capture, contentIn memo c.candidate with
+    | some (.ref p), some (.ref q) => p == q
+    | _, _ => false
+
+def RefTarget.selected (v : SValuation) (memo : List (String × Option Held)) (t : RefTarget) : Bool :=
+  v.holds t.cond && choiceHolds memo t.choice
 
 /-- The integer a name's content is, where it is one: the value a subscript
 reads. -/
@@ -703,7 +715,7 @@ def nodeContent (σ : StateSetting) (v : SValuation) (memo : List (String × Opt
     | some w, some ty => (σ.measure ty m w).map fun z => Held.owned (.int 64 false z)
     | _, _ => none
   | .val (.ref ts) =>
-    match ts.find? (fun t => v.holds t.cond) with
+    match ts.find? (RefTarget.selected v memo) with
     | some t =>
       if t.capture != .plain then
         match v.own n.name with
@@ -758,7 +770,8 @@ def nodeContent (σ : StateSetting) (v : SValuation) (memo : List (String × Opt
     src.applyRegion σ row (row.positions.map fun x => (x, contentIndex memo x))
       (v.place src.root) (src.projection.bind (contentIn memo)) (contentIn memo src.ref)
       (tyOf src.ref) (contentValue memo old) (v.own n.name)
-  | .ver (.cond c chosen other) => if v.holds c then contentIn memo chosen else contentIn memo other
+  | .ver (.cond c choice chosen other) =>
+    if v.holds c && choiceHolds memo choice then contentIn memo chosen else contentIn memo other
   | .ver (.joined j ins) =>
     match v.took j with
     | some i =>
@@ -889,7 +902,9 @@ position. The entry premise supplies validity at the call. It cannot
 depend on whether a subsequent write has invalidated a reference. -/
 def frozenIndex {σ : StateSetting} (st : State σ) (entry : Store)
     (memo : List (String × Option Held)) (d : FormalReads) (t : Term) : Option Int :=
-  let τ : RelSetting := { σ.toRelSetting with History := Unit, refValid := fun _ _ => true,
+  let τ : RelSetting := { σ.toRelSetting with
+    History := Unit
+    refValid := fun _ _ => true
     rangeBinding := fun _ _ => none }
   let roots : List (RootEntry τ) := d.params.filterMap fun x =>
     match st.tyOf (entryVerName x), contentIn memo (entryVerName x) with
@@ -1250,7 +1265,7 @@ def writeThrough (st : State σ) (ref : String) (targets : List RefTarget) (plac
           | none => if t.capture == .plain then st.writeVersion t.root old (t.path ++ place) w
             else Ver.slots old (st.rangeSource t.root ref) place w
         let st := st.addNode fresh (.ver update) ty
-        (st.addNode chosen (.ver (.cond t.cond fresh old)) ty).setRoot t.root chosen
+        (st.addNode chosen (.ver (.cond t.cond t.choice fresh old)) ty).setRoot t.root chosen
       | none => st
     | none => st) st
 

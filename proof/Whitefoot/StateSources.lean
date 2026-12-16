@@ -629,9 +629,40 @@ def mapSelections (st : State σ) (m : ReadMap) (x ref : String) (t : RefTarget)
       length := fun y => if y == x then len else m.length y })
   | _, _ => (st, m)
 
-/-- Read the named bindings and the selections having one target at
-the requested versions. A referent of several paths has no single
-value and contributes no replacement. -/
+/-- Several ordinary header paths can name different root versions.
+Only a checked choice permits a frame observation in that case. -/
+def hasAlternatives (st : State σ) (ref : String) : Bool :=
+  match st.targetsOf st.nodes.length ref with
+  | t :: u :: ts => (t :: u :: ts).all fun a => a.capture == .plain && a.choice.isSome
+  | _ => false
+
+def readsTarget (st : State σ) (ref : String) : Bool :=
+  (st.singleTarget ref).isSome || st.hasAlternatives ref
+
+/-- A read through alternatives uses the same private input as an
+independent observation. The two stores supply separate inputs. -/
+def mapAlternatives (st : State σ) (m : ReadMap) (x ref : String)
+    (entryVers : String → Option String) : State σ × ReadMap :=
+  if !st.hasAlternatives ref then (st, m) else
+  match (st.tyOf (st.canon ref)).bind σ.referent with
+  | none => (st, m)
+  | some ty =>
+    let ts := st.targetsOf st.nodes.length ref
+    [false, true].foldl (fun (acc : State σ × ReadMap) atEntry =>
+      let (s, m) := acc
+      let version := if atEntry then entryVers else st.rootVer
+      if (m.requested x atEntry).any List.isEmpty ||
+          !ts.all (fun t => (version t.root).any st.isVer) then acc
+      else
+        let name := s.unused ("observation " ++ ref)
+        let m := { m with inputs := ⟨name, x, atEntry⟩ :: m.inputs }
+        let m := if atEntry then
+            { m with entryDeref := fun y => if y == x then some name else m.entryDeref y }
+          else { m with deref := fun y => if y == x then some name else m.deref y }
+        (s.addNode name (.val .own) ty, m)) (st, m)
+
+/-- Read a single target from its version, or a choice between
+header paths from the requested store of the frame. -/
 def valuesFor (st : State σ) (xs : List String) (entryVers : String → Option String := fun _ => none)
     (requests : Option (List ReadUse) := none) : State σ × ReadMap :=
   let m : ReadMap := { requests, shadowed := fun y => (st.names.lookup y).isSome }
@@ -652,7 +683,7 @@ def valuesFor (st : State σ) (xs : List String) (entryVers : String → Option 
             let initial := (entryVers t.root).map fun ev => (ev, versionReadName ev t.path)
             st.mapSelections m x ref t initial (versionReadName tv t.path) true
           | none => (st, m)
-        | none => (st, m)
+        | none => st.mapAlternatives m x ref entryVers
       | none => acc
     | none => acc) (st, m)
 
@@ -741,7 +772,7 @@ def valueReads (st : State σ) (xs : List String) : List Term :=
     | some r =>
       match st.rootVer r with
       | some ver =>
-        if ((st.readInto (st.readKey ver []) r []).singleTarget (st.readKey ver [])).isSome then [.name x, .deref (.name x)]
+        if (st.readInto (st.readKey ver []) r []).readsTarget (st.readKey ver []) then [.name x, .deref (.name x)]
         else [.name x]
       | none => []
     | none => []
@@ -764,7 +795,7 @@ end State
 /-- Whether the reads `valuesFor` makes of names hold values at an arrival,
 over its store and no valuation: each name in scope whose root has a version
 has a root whose place holds a content, and where `valuesFor` reads the
-name's referent, its value being a reference of one path, the place the
+name's referent, the place the
 reference held there names holds one. -/
 def heldAt (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (xs : List String) : Bool :=
   xs.all fun x =>
@@ -774,7 +805,7 @@ def heldAt (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (xs : List Str
       | some ver, some p =>
         match a.store.get? p with
         | some h =>
-          if ((st.readInto (st.readKey ver []) r []).singleTarget (st.readKey ver [])).isSome then
+          if (st.readInto (st.readKey ver []) r []).readsTarget (st.readKey ver []) then
             match h with
             | .ref q => (a.store.get? q).isSome
             | _ => true
