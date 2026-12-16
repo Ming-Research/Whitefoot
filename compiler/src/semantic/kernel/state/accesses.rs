@@ -107,7 +107,7 @@ impl State<'_> {
                     argument: None,
                 });
             }
-            IrAnalysisInstruction::Call { call, .. } => self.call_accesses(call, subscripts, &mut accesses)?,
+            IrAnalysisInstruction::Call { call, .. } | IrAnalysisInstruction::ContextStart { call, .. } => self.call_accesses(call, subscripts, &mut accesses)?,
             // Naming a referent reads and writes none of it [REF-1], a
             // compiler-derived release is no access of the construct table
             // [STOR-3, GRAM-13], and the other kinds compute from values the
@@ -121,12 +121,11 @@ impl State<'_> {
             | IrAnalysisInstruction::Project { .. }
             | IrAnalysisInstruction::Await { .. }
             | IrAnalysisInstruction::Discard { .. }
+            | IrAnalysisInstruction::ContextAwait { .. }
             | IrAnalysisInstruction::Proof(_) => {}
             // The expansion's placeholders, which the lowering rewrites put
             // in after the analysis phase this state is formed over.
-            IrAnalysisInstruction::ContextStart { .. }
-            | IrAnalysisInstruction::ContextAwait { .. }
-            | IrAnalysisInstruction::ContextJoin { .. }
+            IrAnalysisInstruction::ContextJoin { .. }
             | IrAnalysisInstruction::Atomic(_)
             | IrAnalysisInstruction::ByteProbe { .. }
             | IrAnalysisInstruction::LoopSplit { .. }

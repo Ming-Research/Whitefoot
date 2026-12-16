@@ -36,13 +36,76 @@ struct Branch<'s> {
     arms: &'s [CheckedMatchArm],
 }
 
+/// A result to define at the join chosen for this lexical block [WAIT-3].
+struct Delivery {
+    start: IrValueId,
+    binding: BindingId,
+    ty: CheckedType,
+    node: IrNodeId,
+    region: crate::IrRegionId,
+}
+
 impl Builder<'_> {
     pub(super) fn statements(&mut self, statements: &[CheckedStatement]) -> Built<()> {
-        for statement in statements {
+        let mut due = std::collections::BTreeMap::<usize, Vec<Delivery>>::new();
+        for (index, statement) in statements.iter().enumerate() {
             if self.current.is_none() {
-                break;
+                return Ok(());
             }
-            self.statement(statement)?;
+            if let Some(deliveries) = due.remove(&index) {
+                self.deliver(deliveries)?;
+            }
+            let waiting = &self.function.waiting;
+            let (node_path, value, binding, drops) = match statement {
+                CheckedStatement::Let { node_path, value, binding } => (node_path, value, Some(*binding), &[][..]),
+                CheckedStatement::Evaluate { node_path, value } => (node_path, value, None, &[][..]),
+                CheckedStatement::DropExpression { node_path, value, drops } => (node_path, value, None, drops.as_slice()),
+                _ => {
+                    self.statement(statement)?;
+                    continue;
+                }
+            };
+            if !waiting.context_starts.contains(node_path) {
+                self.statement(statement)?;
+                continue;
+            }
+            let outer = self.enter(IrRegionKind::Statement, Some(node_path))?;
+            let node = self.node(node_path)?;
+            let carrier = self.expression_node(value, node)?;
+            let call = self.call_parts(value, carrier)?;
+            let start = self.value(CheckedType::Unit)?;
+            self.emit(carrier, IrAnalysisInstruction::ContextStart {
+                start,
+                call,
+                bound: binding.is_some(),
+                drops: drops.to_vec(),
+            });
+            self.offer(node_path)?;
+            if let Some(binding) = binding {
+                let plan = waiting.context_awaits.iter().find(|plan| plan.statement == *node_path).ok_or(self.failure)?;
+                due.entry(plan.proof_index(index, statements)).or_default().push(Delivery {
+                    start,
+                    binding,
+                    ty: value.ty(),
+                    node,
+                    region: self.region,
+                });
+            }
+            self.leave(outer)?;
+        }
+        if self.current.is_some() && let Some(deliveries) = due.remove(&statements.len()) {
+            self.deliver(deliveries)?;
+        }
+        Ok(())
+    }
+
+    fn deliver(&mut self, deliveries: Vec<Delivery>) -> Built<()> {
+        for Delivery { start, binding, ty, node, region } in deliveries {
+            let outer = std::mem::replace(&mut self.region, region);
+            let result = self.value(ty)?;
+            self.emit(node, IrAnalysisInstruction::ContextAwait { result, start, statement: node });
+            self.bind(binding, result, node)?;
+            self.region = outer;
         }
         Ok(())
     }
@@ -855,4 +918,3 @@ impl Builder<'_> {
         self.leave(outer)
     }
 }
-

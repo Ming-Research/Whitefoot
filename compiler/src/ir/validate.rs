@@ -73,9 +73,44 @@ pub(crate) fn validate_function(function: &IrFunction) -> Result<(), IrViolation
     if function.phase == IrPhase::Expanded {
         return Ok(());
     }
+    contexts(function, &definitions)?;
     contents(function)?;
     new_contents(function)?;
     trivial_parameters(function)
+}
+
+/// [WAIT-3] An await consumes one bound start from its own declaration.
+/// A bound start may have no await when control never reaches the join.
+fn contexts(function: &IrFunction, definitions: &[Option<Definition>]) -> Result<(), IrViolation> {
+    let mut delivered = HashSet::new();
+    for (index, block) in function.blocks.iter().enumerate() {
+        for inst in &block.instructions {
+            match inst {
+                IrInstruction::Analysis(IrAnalysisInstruction::ContextStart { start, call, bound, drops })
+                    if !call.new_contents.is_empty() || call.arguments.iter().any(|arg| arg.reference.is_some())
+                        || (*bound && !drops.is_empty()) => {
+                    return Err(violation(IrInvariant::Phase, Some(index), Some(*start)));
+                }
+                IrInstruction::Analysis(IrAnalysisInstruction::ContextAwait { start, statement, .. }) => {
+                    let bad = || violation(IrInvariant::Phase, Some(index), Some(*start));
+                    let Some(Definition { block, position: Some(at) }) = definitions[start.index()] else {
+                        return Err(bad());
+                    };
+                    let source = &function.blocks[block];
+                    let region = source.origins[at].statement;
+                    if !matches!(source.instructions[at],
+                        IrInstruction::Analysis(IrAnalysisInstruction::ContextStart { bound: true, .. }))
+                        || function.analysis.regions.get(region.index()).and_then(|r| r.node) != Some(*statement)
+                        || !delivered.insert(*start)
+                    {
+                        return Err(bad());
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Checks a run-phase function the rewrites produced: what its phase admits,

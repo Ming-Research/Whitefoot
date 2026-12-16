@@ -407,7 +407,14 @@ impl<'c> Walk<'c> {
             }
             IrAnalysisInstruction::Borrow { place, .. } => measures::borrow(self, state, derivation, point, *place),
             IrAnalysisInstruction::Call { result, call } => {
-                contracts::call(self, state, derivation, point, *result, call)
+                contracts::launch(self, state, derivation, point, call)?;
+                contracts::deliver(self, state, derivation, point, point, *result, call)
+            }
+            IrAnalysisInstruction::ContextStart { call, .. } => contracts::launch(self, state, derivation, point, call),
+            IrAnalysisInstruction::ContextAwait { start, result, .. } => {
+                let (before, call) = contracts::started(state, *start)
+                    .ok_or_else(|| StateFailure("an await has no bound start".to_owned()))?;
+                contracts::deliver(self, state, derivation, before, point, *result, call)
             }
             IrAnalysisInstruction::Construct { result, nominal, .. } => {
                 invariant::boundary::construction(self, state, derivation, point, *result, *nominal)

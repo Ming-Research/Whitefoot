@@ -257,7 +257,7 @@ fn source_inputs(function: &CheckedFunction, form: &IrFunction, inputs: &Analysi
             .iter()
             .flat_map(|block| &block.instructions)
             .filter_map(|instruction| match instruction {
-                IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. }) => Some(call.callee),
+                IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. } | IrAnalysisInstruction::ContextStart { call, .. }) => Some(call.callee),
                 _ => None,
             }),
     );

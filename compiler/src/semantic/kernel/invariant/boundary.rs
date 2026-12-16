@@ -365,12 +365,11 @@ pub(crate) fn requirement_goal(
 /// is a draft-only goal before the call; after it, unless the build
 /// supplies the callee's definition, each carried postcondition holds of
 /// the call's result and of the new versions of the referents it writes.
-pub(crate) fn call(
+pub(crate) fn launch(
     walk: &mut Walk<'_>,
     state: &mut State<'_>,
     derivation: &mut dyn Derivation,
     point: Point,
-    result: IrValueId,
     call: &IrAnalysisCall,
 ) -> Result<(), StateFailure> {
     let after = Point {
@@ -389,14 +388,27 @@ pub(crate) fn call(
         key: (point.block.index(), point.index),
         kind: RecordKind::CarriedRequirement,
     };
-    draft_unclaimed(walk, state, derivation, &site, &owed, &before)?;
+    draft_unclaimed(walk, state, derivation, &site, &owed, &before)
+}
+
+/// [INV-2, CALL-6] A result carries its invariants from delivery on.
+pub(crate) fn deliver(
+    walk: &mut Walk<'_>,
+    state: &mut State<'_>,
+    derivation: &mut dyn Derivation,
+    before: Point,
+    point: Point,
+    result: IrValueId,
+    call: &IrAnalysisCall,
+) -> Result<(), StateFailure> {
+    let after = Point { index: point.index + 1, ..point };
     if walk.context.names.supplied.contains(&call.callee) {
         return Ok(());
     }
     let value = state.class(result)?;
     let binder = Binder::Call {
         call,
-        before: point,
+        before,
         after,
         results: Some(Results {
             value,

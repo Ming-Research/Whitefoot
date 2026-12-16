@@ -15,7 +15,7 @@ use super::obligations::{DraftKind, Formed, RecordKind};
 use super::operations::{relation, sum};
 use super::{Claim, Goal, Unsupported, Walk};
 use crate::NodePath;
-use crate::ir::IrAnalysisCall;
+use crate::ir::{IrAnalysisCall, IrAnalysisInstruction, IrInstruction};
 use crate::ir::IrValueId;
 use crate::semantic::kernel::relation::recording::{FormationRecord, Site};
 use crate::semantic::kernel::relation::{
@@ -444,7 +444,8 @@ pub(crate) fn next_call<'f>(state: &State<'f>, point: Point) -> Option<(usize, I
         .enumerate()
         .skip(point.index + 1)
         .find_map(|(index, instruction)| match instruction {
-            crate::ir::IrInstruction::Analysis(crate::ir::IrAnalysisInstruction::Call { result, call })
+            IrInstruction::Analysis(IrAnalysisInstruction::Call { result, call }
+                | IrAnalysisInstruction::ContextStart { start: result, call, .. })
                 if call
                     .arguments
                     .iter()
@@ -599,17 +600,12 @@ fn relation_of(left: ValueId, written: Written, right: ValueId) -> Option<Relati
     relation(&sum(&[(left, 1)], 0), written, &sum(&[(right, 1)], 0))
 }
 
-/// [CALL-6] after a call, the callee's postconditions hold of the
-/// arguments' values and the call's result, a routed one where the result
-/// holds its variant; a call with no requirement record of a callee that
-/// has requirements owes them as goals the walk lists as unrecorded, and
-/// every call owes its callee's range requirements as draft-only goals.
-pub(crate) fn call(
+/// [CALL-6] Requirements are owed when the arguments are transferred.
+pub(crate) fn launch(
     walk: &mut Walk<'_>,
     state: &mut State<'_>,
     derivation: &mut dyn Derivation,
     point: Point,
-    result: IrValueId,
     call: &IrAnalysisCall,
 ) -> Result<(), StateFailure> {
     if call.formal_effects.is_some() {
@@ -646,6 +642,34 @@ pub(crate) fn call(
             walk.draft(state, derivation, point, kind, formed)?;
         }
     }
+    crate::semantic::kernel::invariant::boundary::launch(walk, state, derivation, point, call)
+}
+
+/// Follow the SSA use to the particular start that the await delivers.
+pub(super) fn started<'f>(state: &State<'f>, start: IrValueId) -> Option<(Point, &'f IrAnalysisCall)> {
+    let (block, Some(index)) = state.definition(start)? else { return None };
+    let IrInstruction::Analysis(IrAnalysisInstruction::ContextStart { call, bound: true, .. }) =
+        state.form().blocks.get(block)?.instructions.get(index)? else { return None };
+    Some((Point::at(block, index).ok()?, call))
+}
+
+/// [CALL-6] The ordinary return or the normal await makes the guarantees
+/// available. Entry reads still name the values supplied at launch.
+pub(crate) fn deliver(
+    walk: &mut Walk<'_>,
+    state: &mut State<'_>,
+    derivation: &mut dyn Derivation,
+    before: Point,
+    point: Point,
+    result: IrValueId,
+    call: &IrAnalysisCall,
+) -> Result<(), StateFailure> {
+    if call.formal_effects.is_some() {
+        return Ok(());
+    }
+    let after = Point { index: point.index + 1, ..point };
+    let binder_at = |results| Binder::Call { call, before, after, results };
+    let contracts = walk.context.contracts;
     let value = state.class(result)?;
     let mut facts = Vec::new();
     for contract in contracts.postconditions(call.callee) {
@@ -693,7 +717,7 @@ pub(crate) fn call(
         });
     }
     Walk::publish(state, derivation, point, after, facts)?;
-    crate::semantic::kernel::invariant::boundary::call(walk, state, derivation, point, result, call)
+    crate::semantic::kernel::invariant::boundary::deliver(walk, state, derivation, before, point, result, call)
 }
 
 /// The value each root a range clause reads stands for under `binder`, at

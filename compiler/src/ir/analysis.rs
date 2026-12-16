@@ -488,7 +488,7 @@ pub enum IrAnalysisInstruction {
     /// The start of a context that makes the call `call` [WAIT-3], in place
     /// of the call. `start` names the start. A bound start's result is
     /// awaited by a [`Self::ContextAwait`]; an unbound one's context releases
-    /// it by `drops`. Only the expanded phase holds it.
+    /// it by `drops`.
     ContextStart {
         start: IrValueId,
         call: Box<IrAnalysisCall>,
@@ -496,8 +496,7 @@ pub enum IrAnalysisInstruction {
         drops: Vec<CheckedProjectedDrop>,
     },
     /// The result of the bound context `start`, awaited where the checker's
-    /// plan joins the spawn statement `statement` [WAIT-3]. Only the expanded
-    /// phase holds it.
+    /// plan joins the spawn statement `statement` [WAIT-3].
     ContextAwait {
         result: IrValueId,
         start: IrValueId,
@@ -864,9 +863,7 @@ impl IrAnalysisInstruction {
     pub(crate) const fn admitted_in(&self, phase: IrPhase) -> bool {
         match self {
             Self::Proof(_) => matches!(phase, IrPhase::Analysis),
-            Self::ContextStart { .. }
-            | Self::ContextAwait { .. }
-            | Self::ContextJoin { .. }
+            Self::ContextJoin { .. }
             | Self::Atomic(_)
             | Self::ByteProbe { .. }
             | Self::LoopSplit { .. }

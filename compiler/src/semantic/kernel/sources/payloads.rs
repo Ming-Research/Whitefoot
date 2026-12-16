@@ -170,7 +170,7 @@ fn instance(walk: &Walk<'_>, state: &State<'_>, formed: &Formed) -> Option<Strin
         RecordKind::CallRequirement | RecordKind::CarriedRequirement => {
             let (block, index) = formed.guarded?;
             match state.form().blocks.get(block)?.instructions.get(index)? {
-                IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. }) => {
+                IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. } | IrAnalysisInstruction::ContextStart { call, .. }) => {
                     walk.context.names.functions.get(&call.callee).cloned()
                 }
                 _ => None,
@@ -241,6 +241,10 @@ fn call_result_callee(walk: &Walk<'_>, state: &State<'_>, value: ValueId) -> Opt
     };
     match state.form().blocks.get(block)?.instructions.get(index)? {
         IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. }) => {
+            walk.context.names.functions.get(&call.callee).cloned()
+        }
+        IrInstruction::Analysis(IrAnalysisInstruction::ContextAwait { start, .. }) => {
+            let (_, call) = super::contracts::started(state, *start)?;
             walk.context.names.functions.get(&call.callee).cloned()
         }
         _ => None,
