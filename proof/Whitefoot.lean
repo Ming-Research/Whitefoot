@@ -296,6 +296,7 @@ import Whitefoot.OwnProofs.Static
 import Whitefoot.OwnProofs.RowSteps
 import Whitefoot.OwnProofs.RowPrefixPositions
 import Whitefoot.OwnProofs.RowPrefixBindings
+import Whitefoot.OwnProofs.RowPrefixWindows
 import Whitefoot.OwnProofs.RowNext
 import Whitefoot.OwnProofs.RowCreate
 import Whitefoot.OwnProofs.Joins
