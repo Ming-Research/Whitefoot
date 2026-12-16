@@ -185,7 +185,7 @@ theorem firstCase_rows_join_only (pt : SourcePt) (act : ActId) :
     rw [firstCase_no_whole_starts, whole] at pair
     simp at pair
   | joinOne _ _ =>
-    obtain ⟨f, pi, hf, hi, phase, same⟩ := hc
+    obtain ⟨f, pi, hf, hi, phase, ordinary, same⟩ := hc
     have mem := List.mem_of_find?_eq_some hf
     have name : f.name = pt.fn := by simpa using List.find?_some hf
     obtain ⟨dest, next, root⟩ := same ([], 0)
@@ -195,6 +195,8 @@ theorem firstCase_rows_join_only (pt : SourcePt) (act : ActId) :
       rfl
     have eq : ({ fn := f.name, pos := pt.pos, phase := pt.phase } : SourcePt) = pt := by
       rw [name]
+      change { pt with caller := none } = pt
+      rw [← ordinary]
     unfold firstCaseJoinPoints joinPointsOf
     refine List.mem_flatMap.mpr ⟨f, mem, List.mem_flatMap.mpr ⟨pt.pos, firstCase_position_mem mem hi, ?_⟩⟩
     refine List.mem_filterMap.mpr ⟨pt.phase, List.mem_range.mpr (by rw [phase]; decide), ?_⟩

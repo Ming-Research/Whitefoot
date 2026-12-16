@@ -332,6 +332,11 @@ example : LookupExtendsResolve → AcceptedGraphAcyclic → WrittenEdges →
     ExpandedArguments → LookupByRoleOnly → PartTypesFinite :=
   Kernel.partTypesFinite_of
 
+-- Field types follow from expansion and lookup before the module verdict
+-- proof builds the inventory's well-formedness from those same fields.
+example : ExpandedArguments → LookupByRoleOnly → ModuleFieldSources :=
+  Kernel.moduleFieldSources_of
+
 -- OP-13 fixes the lengths. The word in part one is the total element count.
 private def totalWord (n : Nat) : Owned :=
   .agg false 0 (.full (.int 64 false 0) (.full (.int 64 false n) .nil))

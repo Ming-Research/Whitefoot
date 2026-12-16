@@ -501,6 +501,30 @@ def Control.handleSelected {P : Type} (m : Machine P) (selected : ObjId → Prop
   | .atomicBegin o _ _ => selected o ∧ m.liveRoot o (.state o) = true
   | _ => True
 
+/-- A member's entry can forward a reference read from the binding
+given to it. Its first activation has the member's identity under both
+choices, including when the starter runs that frame itself. -/
+def Control.argumentReads {P : Type} (m : Machine P) (f : Frame P) (evs : List RowEvent) :
+    Control P → List Access
+  | .call _ _ [] _ =>
+    if f.act.2 == 0 && m.members.any (·.1 == f.act.1) then RowEvent.accesses evs else []
+  | _ => []
+
+/-- A plain read of a whole binding that holds exactly the passed
+reference. No access in this row changes that binding. -/
+def forwardsRead (s : Store) (reads : List Access) (v : Held) (a : Access) : Bool :=
+  v.targets.isSome && a == { kind := .read, place := a.place } && a.place.path.isEmpty &&
+    (match a.place.root with | .binding .. => true | _ => false) &&
+    !(reads.any fun b => b.writes && b.place.root == a.place.root) &&
+    s.root? a.place.root == some v
+
+/-- A passed value names its places directly or through the binding
+that supplied the entire value. Both sources must be local before the row. -/
+def Held.sources (s : Store) (reads : List Access) (v : Held) : List Place :=
+  match reads.find? (forwardsRead s reads v) with
+  | none => v.places
+  | some a => [a.place]
+
 /-- Trace each selected place back to the frame before the row. A
 reference forwarded within the row still names a place under an original
 selection. Its own write cannot justify that selection [REF-1, WAIT-3]. -/
@@ -509,7 +533,8 @@ def RowSources {P : Type} (env : Env) (m : Machine P) (st : Strand P) (f : Frame
   ctl.receivesValue env m f.origin = true ∧ evs.all (RowEvent.validOrigin f.act) = true ∧
   HandleSources m st f (RowEvent.accesses evs) ctl.guardWords ∧
   ctl.handleSelected m (SelectsHandle m.store st f (ReadIn (RowEvent.accesses evs))) ∧
-  ∀ p ∈ RowEvent.places evs ++ ctl.places ++ ctl.passes.flatMap Held.places,
+  ∀ p ∈ RowEvent.places evs ++ ctl.places ++
+      ctl.passes.flatMap (Held.sources m.store (ctl.argumentReads m f evs)),
     LocalTo [m.store] f.act st.reach.redirect p
 
 /-- Each step the execution reaching `m` took names only places its frame
@@ -518,12 +543,13 @@ binding of the frame's activation, the target or the elements of the
 reference such a binding holds, a constant, or the state of the object whose
 handle such a binding holds [REF-1, EXEC-2], and a step of code that realizes
 an accepted program makes its accesses at the places its node's locations
-select. For a row: its accesses, the places a reference it writes selects,
-the places its control names and those the values it passes on select.
+select. A row checks its accesses, the places a reference it writes
+selects, the places its control names and the sources of the values it
+passes on, including the supplying binding for a forwarded reference.
 For a waiting call, the host supplies values at production, when its
-argument writes take effect, even if the strand never resumes. For a
-guard: each word read, including a retry, and the reads of its test
-where its strand evaluates it. -/
+argument writes take effect, even if the strand never resumes. For a guard
+the checks cover each word read, including a retry, and the reads of its
+test where its strand evaluates it. -/
 def RowsStayLocalIn {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) : Prop :=
   (∀ (m₀ : Machine P) (st : Strand P) (f : Frame P) (callers : List (Frame P)) (s' : Store)
       (evs : List RowEvent) (ctl : Control P),

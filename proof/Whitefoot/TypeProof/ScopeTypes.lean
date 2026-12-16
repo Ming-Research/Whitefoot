@@ -1012,23 +1012,22 @@ private theorem boundsLength (sc : NameScope) :
   rw [← h]
   unfold header expandParams typeNames
   apply PartTypes.count_indexed
-  intro i g
+  intro i g _
   dsimp only
   split
   · cases groupScope sc g with
     | none =>
-      apply PartTypes.binder_count (b := fun s => s) (List.map_id _)
+      refine (PartTypes.binder_count (b := fun s => s) (List.map_id _) ?_).2
       intro b
-      cases Modules.isTypeId b <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> rfl
+      split <;> rfl
     | some pair =>
       obtain ⟨r, dst⟩ := pair
       rw [List.map_append, List.count_append]
       refine (congr (congrArg Nat.add ?_) ?_).trans (Nat.add_zero _)
-      · apply PartTypes.binder_count (PartTypes.indexed_snd _)
+      · refine (PartTypes.binder_count (PartTypes.indexed_snd _) ?_).2
         rintro ⟨j, b⟩
         dsimp only
-        cases Modules.isTypeId b <;> simp only [Bool.false_eq_true, ↓reduceIte]
-        all_goals repeat' split
+        repeat' split
         all_goals rfl
       · apply List.count_eq_zero_of_not_mem
         simp [List.mem_map, kindOf]
