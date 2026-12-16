@@ -23,11 +23,11 @@ theorem Preserves.history (steps : Preserves c env last)
     MemberHistory c env m last y k st := by
   have original := birth
   obtain ⟨before, s, reached, run, endPath, absent, present, taken⟩ := birth
-  have first := steps before m s reached run endPath
-    (steps.state ⟨reached, .step _ _ _ _ run endPath⟩)
+  have first := steps before m (.strand s) reached run endPath
+    (steps.state ⟨reached, .step _ _ _ (.strand s) run endPath⟩)
   have launched := first.born y k ⟨present, taken⟩ absent
   have h := first.state
-  have start := append reached (.step _ _ _ _ run (.refl _))
+  have start := append reached (.step _ _ _ (.strand s) run (.refl _))
   have all := (steps.interval start h endPath (.refl _)).2
   obtain ⟨child, hc, member⟩ := h.taken _ _ ⟨present, taken⟩
   have idChild := foundId hc

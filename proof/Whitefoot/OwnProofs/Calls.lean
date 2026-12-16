@@ -5,16 +5,25 @@ import Whitefoot.OwnProofs.Store
 # Part L4, block F, part 1 (#819): the steps a realized run does not take
 
 `OtherStepsAgree` of a sequential program
-(`otherStepsAgree_of_sequential`). A realized run of such a program has one
-strand, in the mode that runs rows, each of its frames at a point of a node
-(`reached_shape`, `OwnProofs/Strands.lean`): at the nodes of such a program
-`controlMatches` admits only `goto`, `scopeExit`, `call`, `ret` and the
-creation of a shared object (`stepRealizes_realizable`), so no step starts,
-joins or overlaps a context, or reaches a host or atomic statement. So a step that is neither a step the strand owes nor a row
-step that ends with a control is a row step of a strand with no frame or
-whose row is not defined, which gives no machine. Of a program that starts a
-strand, `OtherStepsAgree` speaks of the step of a strand that joins, which
-this proof leaves open.
+(`otherStepsAgree_of_sequential`), and `HostStepsAgree` and `HostStepsShare`
+of every program (`hostStepsAgree`, `hostStepsShare`), each a theorem of
+namespace `Kernel` whose type is the statement, listed in
+`Whitefoot/theorems.txt` under this file. A realized run of a sequential
+program has one strand, in the mode that runs rows, each of its frames at a
+point of a node (`reached_shape`, `OwnProofs/Strands.lean`): at the nodes of
+such a program `controlMatches` admits only `goto`, `scopeExit`, `call`,
+`ret` and the creation of a shared object (`stepRealizes_realizable`), so no
+step starts, joins or overlaps a context, or reaches a host or atomic
+statement. So a step that is neither a step the strand owes nor a row step
+that ends with a control is a row step of a strand with no frame or whose row
+is not defined, which gives no machine. Of a program that starts a strand,
+`OtherStepsAgree` speaks of the step of a strand that joins, which this proof
+leaves open. Every strand of a machine any realized run reaches runs rows or
+waits at a join or at an atomic statement (`reached_strands`), so the host
+produces no outcome in it
+(`produceStep` needs a strand that waits on the host), and its termination
+ends the execution, after which the invariant asks only that the machine keep
+its trace, and the second invariant (`Realized.AllShare`) nothing.
 
 Part 2 covers `WritesUnderRow` and `EffectCover` in `Cover.lean` (#929).
 Part 3 covers `CallEntryAgrees` and `ReturnAgrees` in `CallSteps.lean` (#930).
@@ -62,5 +71,36 @@ theorem otherStepsAgree_of_sequential {C P Ty : Type} [Code C P] [DecidableEq Ty
     cases hex : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
     | stuck why => simp [hfr, hex] at hss
     | ok store evs ctl => exact ⟨f, callers, store, evs, ctl, rfl, hex⟩
+
+/-- Every step of the host keeps the invariant. Every strand of a machine a
+realized run reaches runs rows or waits at a join or at an atomic statement
+(`reached_strands`), so the host produces no outcome in it (`produceStep` needs a strand that waits on the
+host); the termination ends the execution and keeps the trace's recording, so
+the invariant asks nothing more of the machine after it. -/
+theorem hostStepsAgree : HostStepsAgree := by
+  intro C P Ty _ _ R m m' src hreached hq hsrc hstep
+  obtain ⟨hreal, _, hr, _⟩ := hreached
+  cases src with
+  | strand s => exact absurd rfl (hsrc s)
+  | host s => exact (Strands.StrandsShape.no_production (reached_strands hreal hr) hstep).elim
+  | terminate =>
+    obtain ⟨_, hend, hrec, _, _, _⟩ := stepAt_terminate hstep
+    refine ⟨hrec.trans hq.1, ?_⟩
+    intro h
+    simp [hend] at h
+
+/-- Every step of the host keeps the second invariant: the host produces no
+outcome in a realized run (`reached_strands`), and the termination ends the
+execution, after which `Realized.AllShare` asks nothing. -/
+theorem hostStepsShare : HostStepsShare := by
+  intro C P Ty _ _ R m m' src hreached _ hsrc hstep
+  obtain ⟨hreal, _, hr, _⟩ := hreached
+  cases src with
+  | strand s => exact absurd rfl (hsrc s)
+  | host s => exact (Strands.StrandsShape.no_production (reached_strands hreal hr) hstep).elim
+  | terminate =>
+    obtain ⟨_, hend, _, _, _, _⟩ := stepAt_terminate hstep
+    intro h
+    simp [hend] at h
 
 end Kernel

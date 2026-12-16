@@ -84,7 +84,7 @@ theorem Preserves.recorded (steps : Preserves c env last) {b : MemberSite P} {k 
     (occ : b.Occurs c env last) (path : Reaches c env b.start m)
     (after : Reaches c env m last) (start : b.Starts x k) : (x, k) ∈ m.members := by
   obtain ⟨before, _, _, _, _, _, _, step, tail⟩ := occ
-  have reached := append before (.step _ _ _ _ step (.refl _))
+  have reached := append before (.step _ _ _ (.strand b.starter.id) step (.refl _))
   have span := (steps.interval reached (steps.state ⟨reached, tail⟩) path after).2
   exact span.records _ start.2.2.2.2.2.2
 
