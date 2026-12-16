@@ -13,7 +13,7 @@ open Kernel Kernel.WaitRestoration
 
 private def ready : ConditionName := ⟨"Watched", "ready"⟩
 
-private def nonzero : Condition := fun _ v =>
+private def nonzero : Kernel.WaitRestoration.Condition := fun _ v =>
   match v with
   | .int _ _ n => n != 0
   | _ => false
@@ -99,7 +99,7 @@ theorem observerStart (args : ValueArguments) :
 theorem relayCall : Call (fun _ => True) true [] [rootDuty] [] [rootDuty] [] := by
   simp [Call]
 
-private def prefix (c : SourceCodeK) (n : Nat) : Machine SourcePt :=
+private def machineAfter (c : SourceCodeK) (n : Nat) : Machine SourcePt :=
   firstSteps c firstCaseEnv.unordered n (Machine.start c)
 
 private def controlAt (c : SourceCodeK) (m : Machine SourcePt) (s : StrandId) : Option (Control SourcePt) := do
@@ -113,7 +113,7 @@ private def controlAt (c : SourceCodeK) (m : Machine SourcePt) (s : StrandId) : 
   | _, _ => none
 
 private def createsZero (c : SourceCodeK) (n bits : Nat) (atPlace : Place) : Bool :=
-  match controlAt c (prefix c n) [] with
+  match controlAt c (machineAfter c n) [] with
   | some (.create .shared _ v p _) => p == atPlace && v == .int bits false 0
   | _ => false
 
@@ -127,7 +127,7 @@ private def handleArgument (args : List (String × Held)) (name : String) (o : O
   ((args.find? fun a => a.1 == name).map Prod.snd) == some (.owned (.handle o))
 
 private def sharesTo (c : SourceCodeK) (n : Nat) (o : ObjId) (dest : Place) : Bool :=
-  match controlAt c (prefix c n) [] with
+  match controlAt c (machineAfter c n) [] with
   | some (.share actual p _) => actual == o && p == dest
   | _ => false
 
@@ -144,20 +144,21 @@ private def joinsEveryChild (c : SourceCodeK) (m : Machine SourcePt) : Bool :=
 /-- Both programs initialize the same cell and enter the counted body on the
 first header test, before either join. -/
 private def entersCountedBody (c : SourceCodeK) : Bool :=
-  let before := prefix c 2
-  let after := prefix c 3
+  let before := machineAfter c 2
+  let after := machineAfter c 3
   before.store.get? (.binding ([], 0) (binderName "index" [1, 0])) == some (.owned (.int 64 false 0)) &&
     before.store.get? (.binding ([], 0) (binderName "%upper" [1])) == some (.owned (.int 64 false 1)) &&
     (after.strand? []).any fun st => st.frames.head?.any fun f => f.point.pos == [1, 0, 0]
 
 theorem firstCase_rows :
-    (createsZero firstCaseCode 0 64 cell && entersCountedBody firstCaseCode &&
-      (match controlAt firstCaseCode (prefix firstCaseCode 4) [] with
+    createsZero firstCaseCode 0 64 cell = true ∧ entersCountedBody firstCaseCode = true ∧
+      (match controlAt firstCaseCode (machineAfter firstCaseCode 4) [] with
       | some (.start entry args _ _) => entry.fn == "wait_until_set" && handleArgument args "cell" ([], 0)
-      | _ => false) &&
-      holdsHandle (prefix firstCaseCode 9) cell ([], 0) &&
-      holdsState (prefix firstCaseCode 10) ([], 0) 64 1 && boundJoin firstCaseCode (prefix firstCaseCode 10)) = true := by
-  decide +kernel
+      | _ => false) = true ∧
+      holdsHandle (machineAfter firstCaseCode 9) cell ([], 0) = true ∧
+      holdsState (machineAfter firstCaseCode 10) ([], 0) 64 1 = true ∧
+      boundJoin firstCaseCode (machineAfter firstCaseCode 10) = true :=
+  ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩
 
 theorem firstCase_obligations :
     Creation conditions "Watched" cell (.int 64 false 0) [rootDuty] ∧
@@ -170,10 +171,11 @@ theorem firstCase_obligations :
 
 open FirstCaseProgressProbe in
 theorem earlyJoin_rows :
-    (createsZero earlyJoinCode 0 64 cell && entersCountedBody earlyJoinCode &&
-      boundJoin earlyJoinCode (prefix earlyJoinCode 5) && holdsState (prefix earlyJoinCode 5) ([], 0) 64 0 &&
-      !(prefix earlyJoinCode 5).trace.toList.any (isAtomicEffectOf [])) = true := by
-  decide +kernel
+    createsZero earlyJoinCode 0 64 cell = true ∧ entersCountedBody earlyJoinCode = true ∧
+      boundJoin earlyJoinCode (machineAfter earlyJoinCode 5) = true ∧
+      holdsState (machineAfter earlyJoinCode 5) ([], 0) 64 0 = true ∧
+      (machineAfter earlyJoinCode 5).trace.toList.any (isAtomicEffectOf []) = false :=
+  ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩
 
 theorem earlyJoin_refused : ¬ Join [rootDuty] := by
   intro h
@@ -183,24 +185,24 @@ theorem earlyJoin_refused : ¬ Join [rootDuty] := by
 /-- The relay's argument is a reference to the root's actual cell, and its
 join follows the atomic write on that cell. These are checks of one prefix. -/
 theorem relay_rows :
-    (createsZero relayCode 0 8 cell && createsZero relayCode 1 8 total &&
-      (match controlAt relayCode (prefix relayCode 2) [] with
+    createsZero relayCode 0 8 cell = true ∧ createsZero relayCode 1 8 total = true ∧
+      (match controlAt relayCode (machineAfter relayCode 2) [] with
       | some (.call entry args _ _) => entry.fn == "run" &&
           ((args.find? fun a => a.1 == "cell").map Prod.snd) == some (.ref cell)
-      | _ => false) &&
-      (match controlAt relayCode (prefix relayCode 5) [] with
+      | _ => false) = true ∧
+      (match controlAt relayCode (machineAfter relayCode 5) [] with
       | some (.start entry args _ _) => entry.fn == "relay" && handleArgument args "cell" ([], 0) &&
           handleArgument args "total" ([], 1)
-      | _ => false) &&
-      holdsState (prefix relayCode 11) ([], 0) 8 7 &&
-      joinsEveryChild relayCode (prefix relayCode 11)) = true := by
-  decide +kernel
+      | _ => false) = true ∧
+      holdsState (machineAfter relayCode 11) ([], 0) 8 7 = true ∧
+      joinsEveryChild relayCode (machineAfter relayCode 11) = true :=
+  ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩
 
 theorem relay_obligations :
     Creation conditions "Watched" cell (.int 8 false 0) [rootDuty] ∧
     Creation conditions "Total" total (.int 8 false 0) [] ∧
     GuardEntry conditions "Watched" (.condition ready nonzero) [] ∧
-    AtomicExit conditions (fun _ => True) "Total" total (setTo (.int 8 false 7)) [] [] ∧
+    AtomicExit conditions (fun _ => True) "Total" total (fun _ _ => True) [] [] ∧
     AtomicExit conditions (fun _ => True) "Watched" cell (setTo (.int 8 false 7)) [rootDuty] [] ∧ Join [] := by
   refine ⟨creationRecordsDuty _, totalCreatesNoDuty, guardedReader [] rfl, ?_, restores _ (by decide), rfl⟩
   constructor
@@ -227,7 +229,7 @@ theorem relayShares :
 with a hypothetical entry duty on the child's `cell` parameter. -/
 theorem copiedHandleTransfer :
     watchedShare ≠ rootDuty.place ∧
-    Start (fun p q => sameObject (prefix relayCode 5) p q = true) (fun _ => True) [(watchedShare, childCell)]
+    Start (fun p q => sameObject (machineAfter relayCode 5) p q = true) (fun _ => True) [(watchedShare, childCell)]
       [(rootDuty, childDuty)] [rootDuty] [] [childDuty] := by
   refine ⟨by decide, List.Perm.refl _, List.Perm.refl _, by simp, ?_⟩
   intro pair hp
@@ -235,17 +237,17 @@ theorem copiedHandleTransfer :
   subst pair
   exact ⟨rfl, watchedShare, by simp [childDuty], by decide +kernel⟩
 
-theorem copiedHandleReachesParameter : holdsHandle (prefix relayCode 6) childCell ([], 0) = true := by
+theorem copiedHandleReachesParameter : holdsHandle (machineAfter relayCode 6) childCell ([], 0) = true := by
   decide +kernel
 
 theorem otherObjectRefused :
-    ¬ Start (fun p q => sameObject (prefix relayCode 5) p q = true) (fun _ => True) [(summedShare, childCell)]
+    ¬ Start (fun p q => sameObject (machineAfter relayCode 5) p q = true) (fun _ => True) [(summedShare, childCell)]
       [(rootDuty, childDuty)] [rootDuty] [] [childDuty] := by
   intro h
   obtain ⟨_, q, arg, same⟩ := h.2.2.2 (rootDuty, childDuty) (by simp)
   have eq : q = summedShare := by simpa [childDuty] using arg
   subst q
-  exact (by decide +kernel : sameObject (prefix relayCode 5) rootDuty.place summedShare ≠ true) same
+  exact (by decide +kernel : sameObject (machineAfter relayCode 5) rootDuty.place summedShare ≠ true) same
 
 theorem unsupportedGuards :
     ¬ GuardEntry conditions "Watched" .helper [] ∧ ¬ GuardEntry conditions "Watched" .word [] := by

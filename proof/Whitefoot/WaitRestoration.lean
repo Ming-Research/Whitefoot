@@ -112,6 +112,8 @@ structure Judgment (P : Type) where
   edges : List (P × P × Action)
   stable : P → P → Place → Prop
   sameObject : P → Place → Place → Prop
+  callDuties : P → P → List Duty × List Duty
+  returnDuties : P → List Duty
 
 def Judgment.Passes {P : Type} (view : Judgment P) (entry : P) : Prop :=
   view.owing entry = [] ∧ ∀ a b action, (a, b, action) ∈ view.edges →
@@ -119,16 +121,20 @@ def Judgment.Passes {P : Type} (view : Judgment P) (entry : P) : Prop :=
 
 /-- Which action a row needs in the proposed source view. `leave` covers
 activation replacement as well as return, with export settled by its signature. -/
-def Action.Matches {P : Type} (action : Action) : Control P → Prop
-  | .create .shared _ v p _ => ∃ ty, action = .create ty p v
-  | .atomicBegin _ header _ => ∃ ty g, action = .guard ty g ∧ header.words = [] ∧
-    (g = .none → header.test [] = .result true)
-  | .atomicEnd _ => ∃ ty p change, action = .atomicExit ty p change
-  | .join _ | .joinOne _ _ => action = .join
-  | .start _ _ _ _ => ∃ args transfers childEntry, action = .start args transfers childEntry
-  | .call _ _ _ _ => ∃ wait retained needs gives, action = .call wait retained needs gives
-  | .ret _ | .tail _ _ _ => ∃ exported, action = .leave exported
-  | _ => action = .flow
+def Action.Matches {P : Type} (view : Judgment P) (a b : P) (action : Action) : Control P → Prop
+  | .create .shared _ v p next => b = next ∧ ∃ ty, action = .create ty p v
+  | .atomicBegin _ header next => b = next ∧ ∃ ty g, action = .guard ty g ∧ header.words = [] ∧
+      (g = .none → header.test [] = .result true)
+  | .atomicEnd next => b = next ∧ ∃ ty p change, action = .atomicExit ty p change
+  | .join next | .joinOne _ next => b = next ∧ action = .join
+  | .start entry _ _ next => b = next ∧ ∃ args transfers, action = .start args transfers (view.owing entry)
+  | .call entry _ _ resume => b = resume ∧ ∃ wait retained,
+      action = .call wait retained (view.callDuties a entry).1 (view.callDuties a entry).2
+  | .ret _ => action = .leave (view.returnDuties a)
+  | .tail _ _ _ => action = .leave []
+  | .goto next | .create _ _ _ _ next | .share _ _ next | .close _ _ next | .scopeExit _ _ next
+  | .overlap _ _ next | .host _ _ _ _ _ next | .input _ next => b = next ∧ action = .flow
+  | .endExecution _ _ _ => action = .flow
 
 /-- A coverage obligation on the adapter. Rows executed in running frames
 have a corresponding edge. The source view must also justify the edge's
@@ -138,14 +144,90 @@ def RowsCovered {C P : Type} [Code C P] (c : C) (view : Judgment P) : Prop :=
     ∀ st ∈ m.strands, st.completed = false → st.pending = [] → st.mode = .run →
     ∀ f ∈ st.frames.head?, ∀ store events ctl,
       execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store events ctl →
-      ∃ b action, (f.point, b, action) ∈ view.edges ∧ action.Matches ctl
+      ∃ b action, (f.point, b, action) ∈ view.edges ∧ action.Matches view f.point b ctl
 
-/-- Candidate SAFE-4. `viewSound` comprises the source adapter's remaining
-correspondence obligations: actual outgoing edges, declared condition tests,
-state changes (including supplied definitions), stable places, same-object
-facts and call boundaries. It must be established separately. -/
-def Safe4 {C P : Type} [Code C P] (c : C) (view : Judgment P) (viewSound : Prop) : Prop :=
-  view.Passes (Code.entry c) → RowsCovered c view → viewSound → (∀ env, SafeRuns c env) →
+def stateValue {P : Type} (m : Machine P) (o : ObjId) : Option Owned :=
+  match m.store.get? ⟨.state o, []⟩ with
+  | some (.owned v) => some v
+  | _ => none
+
+/-- The source facts that require a model of typed places and guard operands. -/
+structure Interpretation (P : Type) where
+  place : ActId → Place → Place
+  stateType : ObjId → Option String
+  guardArguments : P → ActId → Store → List Owned
+
+private def activeRow {C P : Type} [Code C P] (c : C) (m : Machine P)
+    (s : StrandId) (f : Frame P) (ctl : Control P) : Prop :=
+  ∃ st store events, m.strand? s = some st ∧ st.frames.head? = some f ∧
+    st.pending = [] ∧ st.mode = .run ∧
+    execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store events ctl
+
+private def heldBy {P : Type} (m : Machine P) (s : StrandId) (o : ObjId) : Prop :=
+  ∃ st, m.strand? s = some st ∧ o ∈ st.holding
+
+/-- The proposed view must establish each of these local obligations over
+L12. No field is a progress assumption. -/
+structure ModelAgreement {C P : Type} [Code C P] (c : C) (view : Judgment P)
+    (meaning : Interpretation P) : Prop where
+  rows : RowsCovered c view
+  aliases : ∀ (env : Env) m, Reaches c env.unordered (Machine.start c) m →
+    ∀ st ∈ m.strands, ∀ f ∈ st.frames.head?, ∀ p q, view.sameObject f.point p q →
+      ∃ o, m.store.get? (meaning.place f.act p) = some (.owned (.handle o)) ∧
+        m.store.get? (meaning.place f.act q) = some (.owned (.handle o))
+  stable : ∀ (env : Env) m m' s, Reaches c env.unordered (Machine.start c) m →
+    stepBy c env.unordered m s = some m' →
+    ∀ st f, m.strand? s = some st → f ∈ st.frames.head? →
+    ∀ b action, (f.point, b, action) ∈ view.edges →
+    ∀ st' f', m'.strand? s = some st' → f' ∈ st'.frames → f'.act = f.act → f'.point = b →
+    ∀ p, view.stable f.point b p → m.store.get? (meaning.place f.act p) = m'.store.get? (meaning.place f.act p)
+  guards : ∀ (env : Env) m, Reaches c env.unordered (Machine.start c) m →
+    ∀ st ∈ m.strands, ∀ f ∈ st.frames.head?, ∀ o h next,
+    st.mode = .atomic o h [] next →
+    ∀ ty n test, (f.point, next, .guard ty (.condition n test)) ∈ view.edges →
+      meaning.stateType o = some ty ∧
+      ∃ v reads, stateValue m o = some v ∧
+        evalTest [o] (h.test []) m.store [] = .ok (test (meaning.guardArguments f.point f.act m.store) v, reads)
+  transfers : ∀ (env : Env) m m' s, Reaches c env.unordered (Machine.start c) m →
+    stepBy c env.unordered m s = some m' →
+    ∀ f entry args dest next, activeRow c m s f (.start entry args dest next) →
+    ∀ actuals owed, (f.point, next, .start actuals owed (view.owing entry)) ∈ view.edges →
+    ∀ pair ∈ actuals, ∃ o name,
+      m.store.get? (meaning.place f.act pair.1) = some (.owned (.handle o)) ∧
+      (name, .owned (.handle o)) ∈ args ∧
+      meaning.place (f.origin ++ [(m.counts f.origin).started], 0) pair.2 =
+        Place.binding (f.origin ++ [(m.counts f.origin).started], 0) name
+  creations : ∀ (env : Env) m m' s, Reaches c env.unordered (Machine.start c) m →
+    stepBy c env.unordered m s = some m' →
+    ∀ f walk v dest next, activeRow c m s f (.create .shared walk v dest next) →
+    ∀ ty, (f.point, next, .create ty dest v) ∈ view.edges →
+      meaning.stateType (f.origin, (m.counts f.origin).creations) = some ty
+  atomicExits : ∀ (env : Env) before acquired held after s o,
+    Reaches c env.unordered (Machine.start c) before → stepBy c env.unordered before s = some acquired →
+    ¬ heldBy before s o → heldBy acquired s o →
+    Reaches c env.unordered acquired held → heldBy held s o →
+    (∀ e ∈ stepEvents acquired held, e.strand = s → e.kind ≠ .atomicEnd o) →
+    stepBy c env.unordered held s = some after →
+    ∀ f next, activeRow c held s f (.atomicEnd next) →
+    ∀ ty p change, (f.point, next, .atomicExit ty p change) ∈ view.edges →
+      meaning.stateType o = some ty ∧
+      held.store.get? (meaning.place f.act p) = some (.owned (.handle o)) ∧
+      ∃ old new, stateValue before o = some old ∧ stateValue after o = some new ∧ change old new
+  unheldWritesKeep : ∀ (env : Env) m m' src o old new,
+    Reaches c env.unordered (Machine.start c) m → stepAt c env.unordered m src = some m' →
+    (∀ s, ¬ heldBy m s o ∧ ¬ heldBy m' s o) →
+    stateValue m o = some old → stateValue m' o = some new →
+    ∀ n test, meaning.stateType o = some n.stateType → view.conditions n = some test →
+      ∀ args, test args old = true → test args new = true
+  finalReturns : ∀ (env : Env) m s f vs,
+    Reaches c env.unordered (Machine.start c) m → activeRow c m s f (.ret vs) →
+    (∀ st, m.strand? s = some st → st.frames = [f]) → view.returnDuties f.point = []
+
+/-- Candidate SAFE-4. The agreement accounts for shared effects through
+checked atomic exits or preservation by unheld writes. It also links the
+guard tests, started arguments and source edges to the machine. -/
+def Safe4 {C P : Type} [Code C P] (c : C) (view : Judgment P) (meaning : Interpretation P) : Prop :=
+  view.Passes (Code.entry c) → ModelAgreement c view meaning → (∀ env, SafeRuns c env) →
   ∀ (env : Env) m, Reaches c env.unordered (Machine.start c) m → ¬ AllWait c env.unordered m
 
 end Kernel.WaitRestoration

@@ -1,0 +1,100 @@
+# Restoration duties and an all-wait state
+
+The candidate from #1217 §8 excludes an all-wait state in the draft's
+execution model. The target is the whole execution. A closed set of waiting
+strands can still coexist with another strand doing work, as considered in
+[the closed-wait study](PROGRESS.md). The proposed rule uses conditions on
+state types and restoration duties in function signatures. It permits the
+starter to give a duty to a child at start (#1217 §5 1a).
+
+## Statement and its inputs
+
+[`Safe4`](../../../proof/Whitefoot/WaitRestoration.lean) is a Lean proposition.
+It asks that, after the candidate judgment passes and its source view agrees
+with L12, every machine reachable from `Machine.start` under `env.unordered`
+fails `AllWait`. `Reach` here is the finite-step relation `Reaches`. Opening
+the effect orders and disabling exhaustion follows the existing definition
+of `Env.unordered`. Host result values, overlap selection and host termination
+remain environmental inputs. Ordinary model safety is a separate premise.
+The proposition uses neither weak fairness nor starvation freedom.
+
+A declaration identifies a state type and a condition over the state and
+the values a waiter reads outside it. Each `keeps` or `establishes` claim
+ranges over those other values and over the permitted changes at the exit
+being checked. Creation can open a duty. A block that cannot show it keeps
+the condition is treated as a possible break. A stable handle place is
+required for an ordinary restoration. Merely having another handle of the
+same type gives no right to discharge the duty. A call's contract provides
+the duties it takes and returns after substituting the actual places. A
+start can instead transfer a duty to the corresponding value parameter of a
+child, given evidence that the argument names the same object. A strand
+carrying a duty may not start a guarded statement or reach a source join.
+An edge losing a responsible place also requires that its duty be discharged
+or transferred. The candidate guard judgment refuses helper calls and
+one-word cell reads. Draft [SHARE-2 and SHARE-3](../../../spec/next/kernel-spec.md)
+allow the latter reads today, and a claim can change what such a guard sees.
+
+## Case comparison
+
+The [Lean comparisons](../../../proof/Fixtures/WaitRestoration.lean) use the
+existing source trees and L12 rows. The fixtures as written use bare `u64`
+or `u8` states. The candidate readings give the watched state a declared
+`ready` condition, meaning nonzero, and give the unrelated total its own
+state type. The declarations and signature obligations are supplied for the
+comparison. They are not current source verdicts. The local row checks are
+evidence for the comparison, not a derivation of the complete source view.
+
+| Premise | First concurrent case | Relay | Early join |
+| --- | --- | --- | --- |
+| Guard and creation | The child tests the watched cell for nonzero, and creation at zero puts the duty on the root's cell place. | `consume` tests the watched cell for nonzero, and zero creates a duty on that cell. The total has no declared waiting condition. | The guard and creation are the same as in the first case. |
+| Call and start | The observing handle goes to `wait_until_set`. The root retains its duty. | The borrowed argument to `run` refers to the root's original cell. The candidate call contract takes the duty there and returns none. The start of `relay` passes observing handles to the child, which forwards them to `consume`. | The root retains the duty through the same start. |
+| Restoring or preserving | The unguarded write of 1 establishes the condition. The child starts without a duty and its write of 2 keeps the condition. | `run` writes 7 before joining. `consume` reads the watched state and writes the total, which carries no restoration condition. | The root's restoring atomic statement follows the first use of the bound child result. The root has not restored the condition at that use. |
+| Join and exit | The binding joins at the end of the counted body, after restoration. The row that captures `0..1` and its first header step enter the body. A proof that the general source derivation rules out the zero-iteration edge remains open. | The whole-statement start joins at activation exit after the write. The actual reference and restoration give case evidence for the borrowed argument mapping. Its source-level justification is an adapter premise. | The first use generates a source join while the root still owes restoration. The candidate excludes that edge. |
+
+The separate transfer comparison uses relay's two share steps. In the
+positive control, the starter owes `ready` on its cell place. A share of
+that cell occupies a different place and the start binds its value to the
+child's `cell` parameter. Supplying a hypothetical duty on that parameter
+checks the local transfer and the removal from the starter. The share of
+the total supplies the negative control. Both handles in the existing
+program have the same type, but their object identities differ. This local
+check concerns the start alone. The `relay` comparison in the table uses
+the observer signature. The model verifies the same-object fact for these
+steps. A general static proof of that fact from the share and the stable
+place path is still needed.
+
+## What the existing kernel evidence establishes
+
+- `firstCaseNoStall` excludes `AllWait` for every reachable first-case
+  state under each unordered environment. The proof follows the existing
+  all-interleavings walk and `firstCaseEnds`.
+- `earlyJoin_stalls` gives a reachable `AllWait` witness, and
+  `earlyJoin_stops_walk` checks all interleavings of its fixture. The extra
+  `earlyJoin_false_guard_check` shows that the child in the witness has a
+  false guard and that no strand holds the object at that point.
+- `relayWaitingChildMet` proves that one execution reaches a restoring
+  step with the child in `consume` above `relay`. For the all-interleavings
+  preservation claim the Lean implication `relayWaitingChildKept_of_walk`
+  takes a true walk as its premise. The fixture evaluates the walk natively
+  and the universal entry remains open in the theorem table. See
+  [the relay evidence](FIRST-CASE.md#the-relay-program-what-the-probe-gave).
+
+## Correspondence still to prove
+
+`AllWait` uses `Final`, which checks both strand steps and eligible host
+steps. The predicate requires an unended machine with a nonempty set of
+unfinished strands, each reporting an atomic or join wait. L12 reports the
+same atomic wait when a second strand holds the object and when the guard
+is false, so the draft EXEC-8 wording about false guards needs the argument
+about holders. If a holder is still running its block, the block has no
+waiting call or nested atomic statement. The general proof needs the
+correspondence that excludes a holder stalled for some other reason. For
+an all-join state, take a deepest waiting strand in the finite start tree.
+A source join waits for a still unfinished child, which is deeper. The
+machine also uses its joining mode for optional overlap, so a proof needs
+the corresponding facts about member lineage and joins. Waiting for a
+pending host operation is outside `AllWait`, including when a pipe's peer
+is another strand of the program. An infinite path on which a responsible
+strand keeps computing remains possible under this candidate. The judgment
+rules out crossing a disallowed boundary with a duty, which is enough for
+the intended all-wait argument when the correspondence is established.
