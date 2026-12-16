@@ -585,6 +585,8 @@ def staged := hdr.perform (.lit "replacement" (pairV 9 0 0) T.pair)
 def replace : Act cx := .through (h.summaryName "r") [] (.value "replacement") "written"
 #guard h.formedIn entering [] && replace.formedIn staged
 #guard summaryHolds entering h supplied live && covers hdr live supplied
+#guard referenceValid hdr live supplied (h.summaryName "r") &&
+  !referenceValid hdr a supplied (h.summaryName "r")
 #guard
   let (st, m) := hdr.valuesFor ["r"]
   let w := supplied.supply (m.batch cx (pointFrame cx hdr supplied live))
@@ -596,6 +598,32 @@ def replace : Act cx := .through (h.summaryName "r") [] (.value "replacement") "
   let read := fun root => (st.rootVer root).bind (contentIn memo)
   sameHeld (read "s") (some (.owned (pairV 1 0 0))) &&
     sameHeld (read "t") (some (.owned (pairV 9 0 0)))
+
+-- The callee's write and its two observations must follow the same
+-- captured root, even with values supplied for both possible effects.
+def changeCall : CallInfo cx :=
+  let check := fun (t : Term) z =>
+    ({ route := none, body := .rel (.cmp .eq (.field t "lo") (lit z)) } : Ensures)
+  { callee := "setSecond", values := [], refs := [("q", h.summaryName "r")],
+    ctx := { params := [("q", T.ref T.pair)], written := ["q"] },
+    contract := {
+      params := ["q"], result := "out", requires := [],
+      ensures := [check (.deref (.entry (.name "q"))) 2, check (.deref (.name "q")) 9] },
+    result := "returned", resultTy := u64, site := "change" }
+#guard changeCall.formedIn hdr
+#guard
+  let (st, m) := callReadMap cx hdr changeCall
+  let new := Held.owned (pairV 9 0 0)
+  let after := storeOf [("s", .owned (pairV 1 0 0)), ("t", new), ("r", .ref (pl "t"))]
+  let frame := returnFrame cx [entryOf "q" (T.ref T.pair) (.ref (pl "t"))]
+    (entryOf "out" u64 (o 0)) live.store after [rootOf "q"]
+  let w := supplied.supply (m.batch cx frame ++ [("change write 0#0", some new),
+    ("change write 0#1", some new), ("returned", some (o 0))])
+  let memo := evalAll cx w st
+  st.WellFormed && sameHeld ((st.rootVer "s").bind (contentIn memo)) (some (.owned (pairV 1 0 0))) &&
+    sameHeld ((st.rootVer "t").bind (contentIn memo)) (some new) &&
+    sameHeld ((m.entryDeref "q").bind (contentIn memo)) (some (.owned (pairV 2 0 0))) &&
+    sameHeld ((m.deref "q").bind (contentIn memo)) (some new)
 
 end Summary
 
@@ -5225,6 +5253,23 @@ def readsAsArray (st : State layout) :=
   (out.tyOf (out.canon "next")).any (layout.sameTy (T.arr u64))
 #guard (nested (T.arr u64)).WellFormed && readsAsArray (nested (T.arr u64))
 #guard !(nested T.wordStorage).WellFormed || readsAsArray (nested T.wordStorage)
+
+-- TransfersExtend also covers arbitrary well-formed input graphs.
+-- An unchecked reference descriptor must not create a mistyped reusable
+-- entry read when mapLeg takes the formal's private snapshot.
+def mapped (ty : T) : Cx :=
+  let t : RefTarget := { root := "p^", ver := entryVerName "p^", path := [], cond := [] }
+  let st := IndependentExtent.st.addValue "alt" (.ref [t]) (T.ref ty)
+  st.declare "holder" "holder" "alt" "hv"
+def mappedEntry (ty : T) :=
+  let st := mapped ty
+  st.valuesFor ["holder"] st.rootVer
+#guard (mapped T.wordStorage).WellFormed && (mapped (T.arr u64)).WellFormed
+#guard
+  let (st, m) := mappedEntry (T.arr u64)
+  st.WellFormed && (m.entryDeref "holder").any fun x =>
+    (st.tyOf x).any (cx.sameTy (T.arr u64))
+#guard (mappedEntry T.wordStorage).1.WellFormed
 
 end ReusedExtent
 
