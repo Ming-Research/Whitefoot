@@ -31,9 +31,9 @@
 # artifact `test-results`, which the engine reads. These jobs report no test
 # of their own: a test that fails under a sanitizer need not fail when the
 # engine runs it again by name without one. Every other run skips that job.
-name: W1444 wide control sanitizers
+name: W1444 wide candidate sanitizers
 
-run-name: W1444 wide control sanitizers
+run-name: W1444 wide candidate sanitizers
 
 on:
   push:

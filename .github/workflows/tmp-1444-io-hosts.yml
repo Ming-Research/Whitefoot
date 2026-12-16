@@ -31,9 +31,9 @@
 # artifact `test-results`, which the engine reads. These jobs report no test
 # of their own: a failure on Windows or under a sanitizer is not one a run of
 # the named test on Linux would show again. Every other run skips that job.
-name: W1444 wide control io-hosts
+name: W1444 wide candidate io-hosts
 
-run-name: W1444 wide control io-hosts
+run-name: W1444 wide candidate io-hosts
 
 on:
   push:

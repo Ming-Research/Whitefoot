@@ -50,9 +50,9 @@
 # `Gate on both platforms` merges those files into `test-results` for the
 # engine. Its verdict requires this run's matrix to be green and the merged
 # artifact to contain both timing CSVs for every group job.
-name: W1444 wide control gate
+name: W1444 wide candidate gate
 
-run-name: W1444 wide control gate
+run-name: W1444 wide candidate gate
 
 on:
   push:
@@ -236,8 +236,8 @@ jobs:
             test "$(git rev-parse HEAD)" = 'dc0214ea87182de8958f988de59fb707fb165822'
             mkdir -p "$RUNNER_TEMP/w1444"
             echo "WF1444_TRACE=$RUNNER_TEMP/w1444" >> "$GITHUB_ENV"
-            echo "WF1444_ARM=control" >> "$GITHUB_ENV"
-            WF1444_GROUP='${{ matrix.group }}' WF1444_ARM='control' python3 - <<'PY_W1444_INSTRUMENT'
+            echo "WF1444_ARM=candidate" >> "$GITHUB_ENV"
+            WF1444_GROUP='${{ matrix.group }}' WF1444_ARM='candidate' python3 - <<'PY_W1444_INSTRUMENT'
           SERIAL_RELATION = 'fn w1444_serial_unversioned(read: &Read) -> Read {\n    let linear = |sum: &Linear<Read>| Linear {\n        terms: sum\n            .terms\n            .iter()\n            .map(|(read, coefficient)| (w1444_serial_unversioned(read), *coefficient))\n            .collect(),\n        constant: sum.constant,\n    };\n    Read {\n        root: match &read.root {\n            Root::Apply(application) => Root::Apply(Box::new(Application {\n                row: application.row.clone(),\n                operands: application.operands.iter().map(linear).collect(),\n            })),\n            other => other.clone(),\n        },\n        steps: read\n            .steps\n            .iter()\n            .map(|step| match step {\n                Step::Index(offset) => Step::Index(linear(offset)),\n                other => other.clone(),\n            })\n            .collect(),\n        version: Version::AtPoint,\n        ..read.clone()\n    }\n}\n\n/// `formed` with every read at one version, so the formations of two sites\n/// compare by shape.\nfn w1444_serial_at_one_version(formed: &Formed<Read>) -> Formed<Read> {\n    formed\n        .map_keys(&mut |read: &Read| Linear {\n            terms: vec![(w1444_serial_unversioned(read), 1)],\n            constant: 0,\n        })\n        .expect("fits")\n}\n\n\n'
           from pathlib import Path
           from subprocess import check_output

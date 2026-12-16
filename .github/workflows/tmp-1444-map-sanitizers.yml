@@ -15,9 +15,9 @@
 # a manifest. The sanitizers run only when the change touches the paths listed
 # below. The engine run has its own concurrency group and reports each job as
 # JUnit XML in the `test-results` artifact.
-name: W1444 wide control map-sanitizers
+name: W1444 wide candidate map-sanitizers
 
-run-name: W1444 wide control map-sanitizers
+run-name: W1444 wide candidate map-sanitizers
 
 on:
   push:
