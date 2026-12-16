@@ -361,6 +361,12 @@ impl Analyzer<'_, '_> {
         else {
             unreachable!("only a bound spawn has a result to deliver");
         };
+        // A loop can be the joining statement. Its header needs the
+        // delivered integer's image before the first read in the body.
+        if judgment.reached && let Some(ty) = self.input.affine_binding_type(*binding) {
+            let image = self.vocabulary.new_affine_atom(ty);
+            state.affine.values.insert(*binding, image);
+        }
         let retain = self.input.needs_result(*binding, value.ty());
         let mut results = if retain {
             self.capture_result(node_path, value, state)
