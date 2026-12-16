@@ -75,12 +75,12 @@ All three conditions concern the shared record view. They can be read
 without a declaration inventory, a lookup result or a typing judgment. -/
 
 namespace SourceRecord
-open Modules (FileId RecordView DeclView Path TyW WTok CVTok Param FnSigW)
+open Modules (FileId RecordView DeclView TyW WTok CVTok Param FnSigW)
 
 /-- Path tokens keep a single name distinct from a qualified occurrence.
 The alias header itself already contributes its paths to RecordView.paths
 and is judged by MOD-4 and MOD-5. -/
-def covered (f : FileId) (r : RecordView) (dom : Modules.Domain) (q : Path) : Bool :=
+def covered (f : FileId) (r : RecordView) (dom : Modules.Domain) (q : Modules.Path) : Bool :=
   q.single?.isSome || r.uses.any fun u => u.site.file == f && u.kind == .path dom q
 
 def roleCovered (f : FileId) (r : RecordView) (u : NameUse) : Bool :=
@@ -124,11 +124,11 @@ def paths (f : FileId) (r : RecordView) (d : DeclView) : Bool :=
     | _ => true
 
 /-- Token shape, independently of what the name denotes. -/
-def pathShape (q : Path) : Bool :=
+def pathShape (q : Modules.Path) : Bool :=
   (q.root != .here || q.single?.isSome) && !q.comps.isEmpty &&
     q.comps.all (fun x => !x.isEmpty) && q.comps.dropLast.all (fun x => !Modules.isTypeId x)
 
-def typePath (q : Path) : Bool :=
+def typePath (q : Modules.Path) : Bool :=
   pathShape q && Modules.isTypeId (q.comps.getLast?.getD "")
 
 /-- The number of argument positions left in the prefix stream. A child

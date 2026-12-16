@@ -78,6 +78,14 @@ L3 has one shared interface, 21 pieces in `proof/Whitefoot/TypeProof/` joined on
 L3's module verdicts give source typing premises for records with no prefilled typing results, with qualified uses in their own records and with complete written token streams.
 - rejected: an agent proposed proving the syntax projection before stating the module result on its output; the architect rejected it for the owner, because every typing proof that reads the result would wait for the projection across chapters.
 
+### decision lean-type-checks-erase-typing-results
+Chapter 6 erases derived calls, types and access uses before judging each module, while chapter 5 checks access on the typed records.
+- rejected: an agent proposed proving each lookup, typing operation and check independent of the added results; the architect rejected it for the owner, because avoiding a pass over the records would require maintaining those proofs through every change to the readers.
+
+### decision lean-prelude-classes-follow-the-declarations
+L3 checks advertised prelude types against the fixed declarations and the reference kind Run, and takes extra classes only for constructors and built-in bounds.
+- rejected: an agent proposed requiring evidence that the toolchain's prelude classes agree with the language declarations; the architect rejected it for the owner, because each user of the module theorem would carry that premise through to the safety proof.
+
 ### decision lean-entry-walks-report-unfinished
 The Lean model passes fuel separately to entry walks, and both `check` and `composes` return `unfinished` without a verdict when a required walk does not finish.
 - rejected: an agent proposed well-founded walks under a structural bound from chapter 6, proved never to cut a walk after module checks pass; the architect rejected it for the owner, because chapter 6 would also state a rank bound and each of three walks would need a bound and a termination proof.
