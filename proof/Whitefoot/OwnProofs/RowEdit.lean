@@ -1,5 +1,8 @@
 import Whitefoot.OwnProofs.Joins
 import Whitefoot.OpProof.WindowFacts
+import Whitefoot.OwnProofs.RowComparison
+import Whitefoot.OwnProofs.RowSteps
+import Whitefoot.ConcurrencyProof.FrameStep
 
 /-! # Replay of a bounded walk at one edit -/
 
@@ -289,6 +292,159 @@ theorem replay (law : LawfulCells tc) (ss : List (StepR Ty)) {z y : Sel}
       intro n q b hb hq
       apply obs (n + 1) q b (by simpa using hb)
       simpa only [stepsFrom, List.take_succ_cons, List.foldl_cons, Option.bind_some, ha] using hq
+
+/-! ## What the physical edit preserves -/
+
+private theorem below_of_covers {p q : Place} (h : q.covers p = true) :
+    ∃ tail, p = q.below tail := by
+  obtain ⟨hr, tail, hp⟩ := ov_covers_iff.mp h
+  refine ⟨tail, ?_⟩
+  cases p
+  cases q
+  exact Place.mk.injEq.mpr ⟨hr, hp⟩
+
+private theorem below_append (q : Place) (p tail : Path) :
+    (q.below p).below tail = q.below (p ++ tail) := by
+  simp [Place.below, List.append_assoc]
+
+private theorem strict_below {q p : Place} {l : Path} (eq : p = q.below l) (hn : l ≠ []) :
+    q.path.length < p.path.length := by
+  rw [eq]
+  simp only [Place.below, List.length_append]
+  cases l with
+  | nil => contradiction
+  | cons j l => simp only [List.length_cons]; omega
+
+private theorem prefix_false_of_longer {p q : Place} (h : q.path.length < p.path.length) :
+    p.covers q = false := by
+  cases hc : p.covers q
+  · rfl
+  · exact False.elim (Nat.not_le_of_lt h (ov_covers_iff.mp hc).2.length_le)
+
+private theorem put_at_uncovered {p q : Place} {w : Option Held}
+    (put : s.put p w = some u) (safe : p.covers q = false) :
+    u.get? q = s.get? q ∨ ∃ v v' tail x,
+      s.get? q = some (.owned v) ∧ u.get? q = some (.owned v') ∧
+      p = q.below tail ∧ tail ≠ [] ∧ v.setAt tail x = some v' := by
+  by_cases hc : q.covers p = true
+  · obtain ⟨tail, htail⟩ := below_of_covers hc
+    have hn : tail ≠ [] := by
+      rintro rfl
+      have eq : p = q := by simpa [Place.below] using htail
+      simp [eq, ov_covers_refl] at safe
+    have hp : p.path ≠ [] := by
+      rw [htail]
+      cases tail <;> simp_all [Place.below]
+    cases ep : p.path with
+    | nil => exact (hp ep).elim
+    | cons i rest =>
+      obtain ⟨v, v', x, hv, he, eq⟩ := FrameStep.put_cons ep put
+      have hp' : p.path = q.path ++ tail := congrArg Place.path htail
+      rw [← ep, hp'] at he
+      obtain ⟨cv, cv', before, after, edit⟩ := setAt_inside hn he
+      have hr := (ov_covers_iff.mp hc).1
+      refine .inr ⟨cv, cv', tail, x, ?_, ?_, htail, hn, edit⟩
+      · cases hq : q.path <;> simpa [Store.get?, hq, ← hr, hv, Owned.at?] using congrArg (Option.map Held.owned) before
+      · cases hq : q.path <;>
+          simpa [Store.get?, hq, eq, ← hr, Store.root?_setRoot_self, Owned.at?] using
+            congrArg (Option.map Held.owned) after
+  · left
+    apply FrameStep.get?_put_apart put
+    simp [Place.overlaps, safe, show q.covers p = false by cases q.covers p <;> simp_all]
+
+/-- A proper subpath edit rebuilds its aggregate parents with the same tag. -/
+private theorem partTy_setAt {v v' : Owned} {l : Path} {w : Option Owned}
+    (hn : l ≠ []) (h : v.setAt l w = some v') (t : Ty) (i : Nat) :
+    partTy tc t v' i = partTy tc t v i := by
+  cases l with
+  | nil => contradiction
+  | cons j rest =>
+    cases rest with
+    | nil =>
+      obtain ⟨_, _, _, _, rfl, _, rfl⟩ := WinFacts.setAt_one h
+      rfl
+    | cons k rest =>
+      cases v with
+      | agg hp tag ps =>
+        simp only [Owned.setAt] at h
+        split at h <;> try contradiction
+        split at h <;> try contradiction
+        obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp h
+        rfl
+      | _ => simp [Owned.setAt] at h
+
+private def partAt (tc : TypeCells Ty) (s : Store) (q : Place) (t : Ty) (i : Nat) : Option Ty :=
+  match s.get? q with
+  | some (.owned v) => partTy tc t v i
+  | _ => none
+
+private theorem partAt_put {p q : Place} {w : Option Held} (put : s.put p w = some u)
+    (safe : p.covers q = false) (t : Ty) (i : Nat) :
+    partAt tc u q t i = partAt tc s q t i := by
+  rcases put_at_uncovered put safe with eq | ⟨_, _, _, _, before, after, _, hn, edit⟩
+  · simp [partAt, eq]
+  · simpa [partAt, before, after] using partTy_setAt (tc := tc) hn edit t i
+
+/-- A terminal position can itself be rewritten or cleared. Its type
+reads only the parents on the address. -/
+private theorem route_put {p dest : Place} {w : Option Held} (put : s.put p w = some u)
+    (safe : p.covers dest = true → dest.path.length ≤ p.path.length) :
+    ∀ (l : Path) (q : Place) (t : Ty), dest = q.below l → route tc u q t l = route tc s q t l
+  | [], _, _, _ => rfl
+  | i :: rest, q, t, eq => by
+    have hn : p.covers q = false := by
+      cases hc : p.covers q
+      · rfl
+      · have le := (ov_covers_iff.mp hc).2.length_le
+        have lt := strict_below eq (by simp)
+        have bound := safe (ov_covers_trans hc (eq ▸ ov_covers_below q (i :: rest)))
+        omega
+    simp only [route]
+    by_cases leaf : (tc.primitive t || tc.handle t) = true
+    · simp [leaf]
+    · simp only [leaf, ite_false]
+      cases el : tc.elem t with
+      | none =>
+        simp only [el]
+        have fold (st : Store) :
+            (match st.get? q with
+             | some (.owned v) => (partTy tc t v i).bind fun a => route tc st (q.below [i]) a rest
+             | _ => none) =
+              (partAt tc st q t i).bind fun a => route tc st (q.below [i]) a rest := by
+          cases h : st.get? q with
+          | none => simp [partAt, h]
+          | some v => cases v <;> simp [partAt, h]
+        rw [fold, fold, partAt_put (tc := tc) put hn]
+        congr 1
+        funext a
+        apply route_put put safe
+        rw [below_append, eq]
+        rfl
+      | some e =>
+        cases rest with
+        | nil => simp [el]
+        | cons j tail =>
+          simp only [el]
+          split
+          · apply route_put put safe
+            rw [below_append, eq]
+            rfl
+          · rfl
+termination_by l => l.length
+
+private theorem addressTy_put {p q : Place} {w : Option Held} {rt : Root → Option Ty}
+    (put : s.put p w = some u) (safe : p.covers q = true → q.path.length ≤ p.path.length) :
+    addressTy tc u rt q = addressTy tc s rt q := by
+  unfold addressTy
+  congr 1
+  funext t
+  exact route_put put safe q.path ⟨q.root, []⟩ t (by cases q; rfl)
+
+private theorem storageAt_put {p q : Place} {w : Option Held} {rt : Root → Option Ty}
+    (put : s.put p w = some u) (safe : p.covers q = true → q.path.length ≤ p.path.length) :
+    storageAt tc u rt q = storageAt tc s rt q := by
+  unfold storageAt
+  rw [addressTy_put put safe]
 
 /-- Each selected field comes from the common snapshot. Earlier
 bindings of the name do not participate in the uniqueness check. -/
