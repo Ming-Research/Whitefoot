@@ -32,6 +32,9 @@ if [ -n "$fails" ]; then
     echo "gh: stand-in refused: $*" >&2
     exit 1
 fi
+case "$FAKE_GH_FAIL:$*" in
+    404:*check-runs* | 410:*check-runs*) echo "gh: unavailable (HTTP $FAKE_GH_FAIL)" >&2; exit 1 ;;
+esac
 paginate=
 method=
 path=
@@ -368,7 +371,7 @@ publish_runs = true
 workflows = ["gate.yml", "io-hosts.yml"]
 EOF
 export WHITEFOOT_AGENTS_APP_ID=14
-main_push=$(jq -cn --arg before "$first_parent" '{before:$before}')
+main_push=$(jq -cn --arg before "$first_parent" '{before:$before, repository:{pushed_at: "2026-10-12T10:00:05Z"}}')
 printf '[{"check_runs":[]}]\n' > "$FAKE_LOT/check-runs"
 decides 'a work-shaped merge without a published record' push refs/heads/main "$main_push" '[]'
 expect 'a work-shaped merge without a published record' true 'without a verified batch check record'
@@ -394,6 +397,7 @@ adopted = [
     {"workflow": "io-hosts.yml", "run": 102, "attempt": 1},
 ]
 record = {"name": "wf-agents check", "head_sha": tail, "id": 17, "status": "completed", "conclusion": "success",
+          "completed_at": "2026-10-12T10:00:04Z",
           "app": {"id": 14, "slug": "engine"}, "output": {"text": json.dumps({
               "version": 1, "manifest": manifest, "sha256": digest, "runs": adopted,
           })}}
@@ -440,6 +444,34 @@ if grep -q 'actions/artifacts/1011/zip' "$FAKE_GH_LOG"; then
 fi
 
 cp "$FAKE_LOT/check-runs" "$work/unique-record"
+review_failed=0
+for status in 404 410; do
+    (
+        refuses "check-runs list HTTP $status" push refs/heads/main "$main_push" '[]' "$status"
+        grep -q 'batch check record query failed' "$work/err" || fail 'wrong error for check-runs listing'
+    ) || review_failed=1
+done
+for completed in null '"bad date"' '"2026-10-12T10:00:05Z"' '"2026-10-12T10:00:06Z"'; do
+    jq --argjson completed "$completed" '.[0].check_runs[0].completed_at = $completed' \
+        "$work/unique-record" > "$FAKE_LOT/check-runs"
+    (
+        decides "completion timestamp $completed" push refs/heads/main "$main_push" '[]'
+        expect "completion timestamp $completed" true 'without a verified batch check record'
+    ) || review_failed=1
+done
+for pushed in null 1791799205; do
+    push=$(printf '%s' "$main_push" | jq --argjson pushed "$pushed" '.repository.pushed_at = $pushed')
+    cp "$work/unique-record" "$FAKE_LOT/check-runs"
+    (
+        decides "push timestamp $pushed" push refs/heads/main "$push" '[]'
+        if [ "$pushed" = null ]; then
+            expect 'missing push timestamp' true 'without a verified batch check record'
+        else
+            expect 'Unix push timestamp' false 'verified batch check'
+        fi
+    ) || review_failed=1
+done
+[ "$review_failed" -eq 0 ] || fail 'batch record API and timing checks'
 jq '.[0].check_runs[0].output.text |= (fromjson | .runs[0] |= (.run = 103 | .attempt = 1) | tojson)' \
     "$work/unique-record" > "$FAKE_LOT/check-runs"
 decides 'the record chooses the other successful gate run' push refs/heads/main "$main_push" '[]'

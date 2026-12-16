@@ -465,11 +465,26 @@ self_test() {
         expect pass 'one new log entry' 'two landings with a batch manifest' '' "$base"
     WHITEFOOT_LOT_MANIFEST=$batch \
         expect pass 'is new and complete' 'readiness of both landings with a batch manifest' --require-approval "$base"
-    receipt=$(WHITEFOOT_LOT_MANIFEST=$batch GITHUB_RUN_ID=42 python3 -B "$HERE/lot_manifest.py" receipt gate.yml)
+    batch_receipt() {
+        jq -cn --arg commit "$1" --arg call "$2" '{inputs:{commit:$commit,call:$call}}' > "$work/dispatch"
+        WHITEFOOT_LOT_MANIFEST=$batch GITHUB_RUN_ID=42 GITHUB_EVENT_PATH=$work/dispatch \
+            python3 -B "$HERE/lot_manifest.py" receipt gate.yml
+    }
+    receipt=$(batch_receipt "$tail" check-42)
     digest=$(printf '%s\n' "$batch" | jq -r .sha256)
     printf '%s\n' "$receipt" | jq -e --arg commit "$tail" --arg digest "$digest" \
         '. == {commit:$commit, sha256:$digest, workflow:"gate.yml", run:42}' > /dev/null ||
         fail 'batch receipt does not identify the checked landing and workflow run'
+    for ref in '' second "$first"; do
+        if batch_receipt "$ref" check-42 > "$work/out" 2>&1 ||
+            ! grep -q 'dispatch commit must be the full batch tail SHA' "$work/out"; then
+            fail "batch receipt accepted dispatch commit '$ref' or rejected it for the wrong reason"
+        fi
+    done
+    if batch_receipt "$tail" '' > "$work/out" 2>&1 ||
+        ! grep -q 'batch dispatch requires a call' "$work/out"; then
+        fail 'batch receipt accepted a dispatch without a call or rejected it for the wrong reason'
+    fi
     WHITEFOOT_LOT_MANIFEST=$(printf '%s' "$batch" | jq -c '.sha256 = "wrong"') \
         expect reject 'SHA-256 does not match' 'a batch with an incorrect digest' '' "$base"
     WHITEFOOT_LOT_MANIFEST=$(batch_input "$(git rev-parse main)" "$tail") \

@@ -674,6 +674,8 @@ class Tests(unittest.TestCase):
         self.assertIn(f"if: ${{{{ needs.{job}.outputs.lot != '' }}}}", lines)
         self.assertIn("name: lot-check-${{ github.run_attempt }}", lines)
         self.assertIn("path: ${{ runner.temp }}/lot-check.json", lines)
+        self.assertIn("if-no-files-found: error", lines)
+        self.assertFalse(any(line.startswith("continue-on-error:") for line in lines))
 
     def test_every_results_job_writes_its_xml_without_fetching_the_repository(self):
         # The job `Test results` of a workflow says how each other job ended.

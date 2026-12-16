@@ -1,0 +1,25 @@
+name: Exercise batch review regressions
+
+on:
+  push:
+    branches: ['wf-try/**']
+
+permissions:
+  contents: read
+
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read the push timestamp
+        run: jq -c --arg sha "$GITHUB_SHA" '{pushed_at:.repository.pushed_at, matches:(.after == $sha)}' "$GITHUB_EVENT_PATH"
+      - name: Check the main push decision
+        run: sh .github/test-gate-scope.sh
+      - name: Check the exact dispatch commit and call
+        if: ${{ !cancelled() }}
+        run: sh .github/check-spec-archives.sh --self-test
+      - name: Check the results uploads
+        if: ${{ !cancelled() }}
+        run: python3 -B .github/junit.py --self-test
