@@ -241,10 +241,13 @@ def firstCaseExprTyIn (env : List (String × MT)) (e : Tree) : Option MT :=
   | [.node "call" ck] =>
     match resolveCall firstCaseParams firstCaseSource (.node "call" ck) with
     | .function g => (firstCaseResult g).map fun (_, t) => MT.owned t
-    | .object _ =>
-      match callTargs ck with
-      | [t] => (firstCaseTyOf [t]).map fun u => MT.owned (Ty.prelude "Shared" [u])
-      | _ => none
+    | .object _ => do
+      let callee ← ck.find? (·.prod == "callee")
+      let [name] := firstCaseSource.expand (calleePath (callee.tokens.length * 4 + 8) callee) | none
+      let ts ← (callTargs ck).mapM fun t => firstCaseTyOf [t]
+      let fn ← Prelude.instanceOf name ts
+      let [result] := fn.boundary.results | none
+      return MT.owned result
     | .operation row =>
       match firstCaseDeclared row with
       | some d => some d.resultTy

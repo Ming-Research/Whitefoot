@@ -136,6 +136,19 @@ inductive ObjectOp where
   | create (kind : ObjKind) (walk : Owned → List ObjId)
   | share
 
+/-- The same object operation can write a binding directly or the result
+slot of a supplied definition. The argument has already been evaluated. -/
+def ObjectOp.apply {P : Type} (op : ObjectOp) (h : Held) (dest : Place) (next : P) : Row P :=
+  match op, h with
+  | .create kind walk, .owned v => .finish (.create kind walk v dest next)
+  | .create .., _ => .outside "an object's value that is a reference"
+  | .share, .ref q =>
+    .read q fun x =>
+      match x with
+      | .owned (.handle o) => .finish (.share o dest next)
+      | _ => .outside "a share of a place that holds no handle"
+  | .share, _ => .outside "a share of a value that is no reference to a handle"
+
 /-- What a callee resolves to: a function of the source, a row of the
 operation table, a struct or variant with its tag (0 for a struct) and its
 declared fields in order, the exchange, or a prelude function that makes an
@@ -1228,23 +1241,10 @@ def sourceRowWith {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params
               .finish (.start (mk e passed) args dest r)
             | none => .outside whyNormalExit
       let makeObject : ObjectOp → List Tree → Place → Row Q := fun op as dest =>
-        match op, as, next with
-        | .create kind walk, [a], some n =>
-          withAtom prm src act scope fuel a fun h =>
-            match h with
-            | .owned v => .finish (.create kind walk v dest (point n))
-            | _ => .outside "an object's value that is a reference"
-        | .share, [a], some n =>
-          withAtom prm src act scope fuel a fun h =>
-            match h with
-            | .ref q =>
-              .read q fun x =>
-                match x with
-                | .owned (.handle o) => .finish (.share o dest (point n))
-                | _ => .outside "a share of a place that holds no handle"
-            | _ => .outside "a share of a value that is no reference to a handle"
-        | _, _, none => .outside whyNormalExit
-        | _, _, _ => .outside "an object's creation or share with other than one argument"
+        match as, next with
+        | [a], some n => withAtom prm src act scope fuel a fun h => op.apply h dest (point n)
+        | _, none => .outside whyNormalExit
+        | _, _ => .outside "an object's creation or share with other than one argument"
       -- The join site of the starting call a binding statement binds:
       -- the starting calls joined there, in order, and where control goes
       -- once they are joined [WAIT-3].

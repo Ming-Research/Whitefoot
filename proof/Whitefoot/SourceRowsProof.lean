@@ -119,7 +119,7 @@ theorem of_withExpr {e : Tree} {k : Held → Row P} (hk : ∀ h, RowFinishes Q (
     | exact hk _
     | exact of_withAtom hk
     | exact of_fromResult hk
-    | exact .consume _ _ fun _ => .consume _ _ fun _ => .write _ _ _ (.write _ _ _ (hk _))
+    | exact .read _ _ fun _ => .read _ _ fun _ => .write _ _ _ (.write _ _ _ (hk _))
     | (apply of_withAtoms; intro)
     | split
 
@@ -209,7 +209,7 @@ private theorem sourceRowWith_plain_and_joins (mk : SourcePt → List Passed →
       simp only [sourceRowWith, hf, hi]
       exact .outside _
     | some pi =>
-      simp only [sourceRowWith, hf, hi]
+      simp only [sourceRowWith, hf, hi, ObjectOp.apply]
       -- Follow the row constructors. At a start, splitting the ownedAll
       -- test gives its success equation. Reduce a value initializer's
       -- selected continuation at the value read before splitting its match.

@@ -114,4 +114,13 @@ def readFunctions (lines : List String) : Option (List Function) := do
   guard (!fs.isEmpty && names.eraseDups == names)
   return fs
 
+/-- Parse once in this module. The literal elaborator in Records takes
+small pieces of this value to stay within the compiler's recursion bound. -/
+def derivedFunctions := readFunctions functionLines
+
+def chunk (start : Nat) (size : Option Nat := none) : Option (List Function) := do
+  let fs ← derivedFunctions
+  let rest := fs.drop start
+  return (size.map fun n => rest.take n).getD rest
+
 end Kernel.Prelude

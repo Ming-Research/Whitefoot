@@ -27,14 +27,28 @@ end Modules
 namespace Prelude
 deriving instance Lean.ToExpr for Function
 
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 4000000 in
-private def parsed : Option (List Function) := lit% (readFunctions functionLines)
+set_option maxRecDepth 8192
+set_option maxHeartbeats 4000000
+
+private def group0 := lit% (chunk 0 (some 4))
+private def group1 := lit% (chunk 4 (some 4))
+private def group2 := lit% (chunk 8 (some 4))
+private def group3 := lit% (chunk 12 (some 4))
+private def group4 := lit% (chunk 16 (some 4))
+private def group5 := lit% (chunk 20 (some 4))
+private def group6 := lit% (chunk 24 (some 4))
+private def group7 := lit% (chunk 28 (some 4))
+private def group8 := lit% (chunk 32 (some 4))
+private def group9 := lit% (chunk 36 (some 4))
+private def group10 := lit% (chunk 40 (some 4))
+private def group11 := lit% (chunk 44)
+
+private def parsed := [group0, group1, group2, group3, group4, group5, group6, group7, group8, group9, group10, group11].mapM id
 
 /-- Failure of even one record stops the build. -/
 theorem complete : parsed.isSome = true := by decide
 
-def functions : List Function := parsed.get complete
+def functions : List Function := (parsed.get complete).flatten
 
 def function? (name : String) : Option Function := functions.find? (·.name == name)
 

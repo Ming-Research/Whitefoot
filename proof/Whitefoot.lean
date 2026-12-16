@@ -25,6 +25,11 @@ import Whitefoot.Rows
 import Whitefoot.Forms
 import Whitefoot.Example
 import Whitefoot.Embed
+import Whitefoot.Literal
+import Whitefoot.Prelude.Text
+import Whitefoot.Prelude.Read
+import Whitefoot.Prelude.Records
+import Whitefoot.Prelude.Boundary
 import Whitefoot.SyntaxProof.Lowered
 import Whitefoot.SyntaxProof.Embedded
 import Whitefoot.SyntaxProof.FloatInterval

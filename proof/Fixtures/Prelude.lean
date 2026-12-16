@@ -1,0 +1,59 @@
+import Whitefoot.Prelude.Boundary
+import Whitefoot.Calls
+
+/-! # PRE-1 through L13, L3, L6 and L7 -/
+
+namespace PreludeProbe
+open Kernel
+
+private def u8 := Ty.int 8 false
+private def slots := Ty.prelude "Slots" [u8] [.lit 2]
+
+#guard Prelude.functions.length == 47
+#guard Prelude.functions.all fun f => f.block.isSome
+#guard (Prelude.readFunctions ["fn f() -> result: unit pure; extra"]).isNone
+#guard (Prelude.readFunctions ["fn f() -> result: unit pure;", "fn f() -> result: unit pure;"]).isNone
+#guard (Prelude.constructor? "Open").any (·.owner == "DecisionState")
+#guard (Prelude.constructor? "Some").any fun c =>
+  c.owner == "Option" && c.variant.fields.map (·.name) == ["value"]
+#guard (Prelude.constructor? "True").any (·.tag == 1)
+#guard (Prelude.constructor? "False").any (·.tag == 0)
+#guard Prelude.preorder.contains ["box_segments_filled", "k"]
+#guard !(Prelude.moduleNames.any (·.1 == "inner"))
+
+#guard (Prelude.instanceOf "box_segments_filled" [u8]).any fun fn =>
+  let b := fn.boundary
+  b.supplied && !fn.host && fn.body.isNone &&
+  b.params.map (·.mode) == [.rangeRef, .owned] &&
+  b.results == [Ty.prelude "Box" [Ty.prelude "Segments" [u8]]] &&
+  b.row == [⟨.reads, "lengths", []⟩] &&
+  match b.ensures[2]? with
+  | some { stated := .range c, .. } =>
+    c.name == "filled" && c.binders.map (·.var) == ["d", "k"] && c.concl.length == 1
+  | _ => false
+#guard (Prelude.instanceOf "slots_new" [u8]).isNone
+#guard (Prelude.instanceOf "slots_new" [u8] [.lit 2]).any (·.boundary.results == [slots])
+#guard (Prelude.instanceOf "array_filled" [Ty.prelude "Shared" [u8]] [.lit 2]).isNone
+#guard (Prelude.direct "clear" [slots] []).any fun fn =>
+  let b := fn.boundary
+  b.row == [⟨.writes, "window", [.part .filled]⟩, ⟨.writes, "window", [.measure "len"]⟩] &&
+  match b.ensures[1]? with
+  | some { stated := .rel (.cmp .eq (.field (.deref (.name "window")) "cap")
+      (.field (.deref (.entry (.name "window"))) "cap")), .. } => true
+  | _ => false
+#guard (Prelude.direct "clear" [slots] [slots, u8]).isNone
+#guard (Prelude.direct "free_empty" [Ty.prelude "Box" [Ty.prelude "Slots" [u8]]] []).isSome
+#guard (Prelude.direct "clear" [u8] []).isNone
+#guard (Prelude.instanceOf "swap" [slots]).isSome
+#guard (Prelude.direct "swap" [slots, slots] []).isSome
+#guard (Prelude.direct "swap" [slots, u8] []).isNone
+#guard (Prelude.instanceOf "key_set_read_key" []).any fun f =>
+  let args := [CallArg.ref [⟨.binding "ks", []⟩], .byValue false none [] "i", .ref [⟨.binding "dst", []⟩]]
+  let b := f.boundary
+  (b.substRow args).map (·.access.path.root) == [.binding "ks", .binding "dst"] &&
+  (footprint b args).map (·.access.path.root) == [.binding "ks"] &&
+  match b.requires with
+  | [{ stated := .rel (.cmp .lt (.name "index") (.field (.deref (.name "keys")) "len")), .. }] => true
+  | _ => false
+
+end PreludeProbe

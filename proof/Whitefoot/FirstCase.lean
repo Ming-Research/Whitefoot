@@ -1,5 +1,6 @@
 import Whitefoot.SyntaxProof.WorkedData
 import Whitefoot.OpTable
+import Whitefoot.Prelude.Boundary
 import Whitefoot.SourceViews
 import Whitefoot.Arrivals
 import Whitefoot.Concurrency
@@ -140,17 +141,13 @@ def firstCaseParams : Params where
     match row, targs, xs with
     | "std::process::exit_status", [], [.int 8 false c] => .ok (exitStatusValue c)
     | _, _, _ => tableOperation NanRule.canonical row targs xs
-  -- Part L13's resolution (#766): a function of the source by its name;
-  -- the prelude's `shared_new`, which creates a shared object holding its
-  -- argument, whose release ends the handles its state holds (`Owned.handles`),
-  -- and `shared_share`, a further handle to the object its argument's referent
-  -- names [EXEC-2]; and `std::process::exit_status`. No other name resolves.
+  -- PRE-1 gives the object operation. For this program the only created
+  -- state is a u64, so its release walk ends no handles.
   callee := fun src path =>
     match path with
     | [n] =>
       if (src.fn? n).isSome then .function n
-      else if n == "shared_new" then .object (.create .shared Owned.handles)
-      else if n == "shared_share" then .object .share
+      else if let some op := Prelude.objectOp n Owned.handles then .object op
       else .unresolved s!"the callee {n} is outside the first case's resolution"
     | ["std", "process", "exit_status"] => .operation "std::process::exit_status"
     | p => .unresolved s!"the callee {"::".intercalate p} is outside the first case's resolution"

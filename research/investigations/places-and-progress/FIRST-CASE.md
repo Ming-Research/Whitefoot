@@ -210,12 +210,12 @@ points listed.
 | Value | Stand-in | Rule | Owner | Points used |
 | --- | --- | --- | --- | --- |
 | `operation` | part L5's `tableOperation` with the canonical NaN rule, plus the row of `std::process::exit_status` | OP-17, HOST-1 | L5; the host row with the appendices' declarations | guard `!=` at `wait_until_set [0]`; `main [2]` |
-| `callee` | functions of the source by name; `shared_new` creates a shared object; `shared_share` makes a further handle; `exit_status` is an operation | EXEC-2 | L13 (#762), the prelude (#766) | `main [0]`, `[1,0,0]`, `[1,0,1]`, `[2]` |
+| `callee` | functions of the source by name; PRE-1 resolves `shared_new` and `shared_share` to the same object operations used at supplied entries. The host operation is `exit_status` | PRE-1, EXEC-2 | L13 (#762) for the source view, L6 for the host | `main [0]`, `[1,0,0]`, `[1,0,1]`, `[2]` |
 | `release` | the return of `wait_until_set` releases `cell`, and the return of `main` releases `cell`, each with the handle walk | STOR-3 | L4 `releaseParam` over #762's body | `wait_until_set [1]`, `main [2]` |
 | `readOnlyTarget` | both handles are `Shared`, not read-only | SHARE-1, SHARE-2 | L3 | `main [1,0,2]`, `wait_until_set [0]` |
 | `step`, `outcome` | refuse | — | L4, L6 | none |
 | `firstCaseTyping` | the types `u64` and `Shared<u64>` with their property cells and owned parts; a `Shared` handle at both statements; a guard that reaches `u64`; a result with the drop property | TYPE-12, OWN-15 | L3, L4 (#762) | the views of both atomic statements and the starting call |
-| `firstCaseStateParams` | typing read from the tree: declared parameter and result types, a literal's suffix type, a binding's its initializer's, `Shared<T>` for an object `shared_new::<T>` or `shared_share::<T>` makes, a reference to the state for an atomic binding; the declared functions the source's and `exit_status` as appendix B declares it, each contract empty, as no declaration writes a clause | chapter 6, CALL-6, HOST-1 | L3, L6, L7, L13 | every point of `firstCaseSym` |
+| `firstCaseStateParams` | typing read from the tree: declared parameter and result types, a literal's suffix type, a binding's its initializer's, the instantiated PRE-1 result for creation and sharing, a reference to the state for an atomic binding; the declared functions the source's and `exit_status` as appendix B declares it, each contract empty, as no declaration writes a clause | chapter 6, CALL-6, HOST-1 | L3, L6, L7, L13 | every point of `firstCaseSym` |
 | `firstCaseStateSetting`, `firstCaseDerives` | types are L3's `MT`; the rows' values are `operation`'s, the comparison and truth rows by name and the exact `+`; the one derivation derives nothing and the theory step finds nothing contradictory | OP-17, DER-1 | L5, L9 | every state of `firstCaseSym` |
 
 ### Judgments the model does not yet run on a source
@@ -580,7 +580,7 @@ writes `cell`'s state from inside `run`.
 | Item | Uses | Dependency |
 | --- | --- | --- |
 | #1175 | the seven propositions, `firstCaseCode`, `arrivalsOf` and these premises | yes |
-| #766 | replaces the stand-ins for `shared_new` and `shared_share` | yes |
+| #766 | supplies the resolved operations and instantiated result types for creation and sharing | yes |
 | #762 | moves the views and rows to the record view, and closes `FirstCaseFacts` with L8 | inherits the views |
 | #494 | its `ChildrenJoinedBeforeLeave`; whichever merges second reconciles `Rows.lean` | none |
 | #824 to #834, #777 | nothing | none: their statements hold over any code, and this work adds no constructor of `Control`, `Mode` or `EvKind` |
