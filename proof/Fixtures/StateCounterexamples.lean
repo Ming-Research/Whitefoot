@@ -4943,6 +4943,19 @@ def supplied (i : Nat) := info.withSummaries (atHead i) (val (atHead 0) [])
 #guard summaryHolds entering info (supplied 0) (atHead 0) && covers start (atHead 0) (supplied 0)
 #guard summaryHolds entering info (supplied 1) (atHead 1)
 #guard covers start (atHead 1) (supplied 1)
+#guard !summaryHolds entering info (supplied 0) (atHead 1)
+#guard !summaryHolds entering info (supplied 2) (atHead 2)
+#guard summaryHolds entering { info with summaries := [("r", [pathTo "j", pathTo "i"])] }
+  (supplied 1) (atHead 1)
+
+-- A write through the current reference changes just the selected slot.
+def update : Act cx := .through (info.summaryName "r") [] (.value "j") "updated"
+#guard update.formedIn start
+#guard [0, 1].all fun i =>
+  let out := start.perform update
+  let expected := if i == 0 then arrV [1, 7] else arrV [3, 1]
+  (out.rootVer "xs").any fun ver =>
+    sameHeld (contentIn (evalAll cx (supplied i) out) ver) (some (.owned expected))
 
 end ConsecutiveVisits
 
@@ -5039,7 +5052,7 @@ namespace ReusedExtent
 def layout : StateSetting :=
   { cx with toRelSetting := { setting with
       measure := fun t m w =>
-        if t == T.wordStorage && m == "len" then IndexSupport.lengthWord w else tMeasure t m w } }
+        if setting.sameTy t T.wordStorage && m == "len" then IndexSupport.lengthWord w else tMeasure t m w } }
 def xs := arrV [1, 7]
 def here : ArrivalAt layout :=
   let s := storeOf [("xs", .owned xs)]
