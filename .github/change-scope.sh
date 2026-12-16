@@ -47,6 +47,8 @@ path                                      sanitizers  io-hosts
 # package's sources; it cannot tell which of the corpus test's tests a job
 # runs, so both workflows read all of them.
 compiler                                  read        read
+rust-toolchain.toml                       read        read
+.cargo/config.toml                        read        read
 lib                                       read        read
 spec/kernel-spec.md                       read        read
 spec/kernel-appendix.md                   read        read
@@ -75,7 +77,6 @@ README.zh-CN.md                           read        read
 .github/host-toolchain.sh                 read        read
 .github/run-check.pl                      read        read
 .github/time-budgets.txt                  read        read
-.github/junit.py                          read        read
 .github/toolchain/fetch-llvm-mingw.sh     -           read
 .github/toolchain/llvm-assets.json        -           read
 #

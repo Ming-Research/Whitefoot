@@ -5,6 +5,41 @@ naming every node changed and `Summary:`; the owner's agent instructions own
 the form. Older entries also record refused amendments, a mechanism since
 retired, and carry an `Owner-approved:` line, a field since retired.
 
+## 2026-12-15 L3 proves each const argument guarantee on its own inputs
+
+Nodes: language/soundness-proof
+
+Summary: The architect chose local premises for the owner in question coverage-domain. A new decision records which conclusions need complete expansion and which need lookup agreement. Requiring a complete program for every conclusion is recorded as rejected.
+
+## 2026-12-15 Lean proves that written call targets belong to selected modules
+
+Nodes: language/soundness-proof
+
+Summary: The follow-up requested in the architect's answer to call-targets-selected replaces the temporary premise of instance finiteness. A bundle selects the standard library modules its records name in each role. The proof covers calls, function arguments, binding entries and the types of constants read by unit declarations. The rejected alternative concerned doing both pieces of work together.
+## 2026-12-15 The first case's walk is checked by the kernel in subtrees
+
+Nodes: language/soundness-proof
+
+Summary: The kernel's check of the whole walk of the transcribed first case, 4765 machines with the realization test at each, ran out of a proof build's memory, with the analysis read from a table as well, so #1224 asked how to carry the cost (question kernel_walk_cost). The architect answered for the owner with option 1: the walk is checked as its top to depth 16 and 102 subtree theorems joined by a generic lemma, and the instance theorem has no premise. The new decision l4-first-case-walk-is-checked-by-the-kernel-in-subtrees records it, with native evidence under a conditional theorem and first cutting the cost per machine as rejected lines.
+
+## 2026-12-15 L3's instance finiteness is proved in parts, over a judged standard library graph and selected call targets
+
+Nodes: language/soundness-proof
+
+Summary: The research for piece 13 of part L3 found that the Lean model selected standard library modules without forming that library's graph, and that a bundle's selection could leave out the standard library modules declaring the functions its calls, function arguments, binding entries and read constants' types name. Three new decisions record the owner's choices, each answered by the architect for the owner. The model forms the standard library's graph once a program selects any of its modules (question std-graph-fix); taking ordered standard library rows as a premise is refused as a rejected line. `InstancesFinite` takes `CallTargetsSelected` (question call-targets-selected); changing part L13's selection now is refused as a rejected line. Piece 13 states five parts and a join for later items (question instances-split); proving all of it in one item is refused as a rejected line.
+
+## 2026-12-15 The first overlap case's check of the two trees' general statements has three parts
+
+Nodes: language/soundness-proof
+
+Summary: The check of part L12's two trees, #918 and #1031, on the first case of automatic overlap was found to need over a thousand lines of soundness lemmas and kernel walks for the premises at each machine, and a lemma over the row builders for the two premises over every point. A new decision records the owner's choice, answered by the architect: three parts, the deciders with the reach and premise tables first, then the per-machine premises, then the premises over every point. One item doing all three, and the deciders and tables alone with the premises left to native runs, are refused as rejected lines.
+
+## 2026-12-15 The state monitor's totals over the fragment are recorded
+
+Nodes: language/soundness-proof
+
+Summary: The Lean runner's state monitor was made generic over the state setting and now runs the first concurrent case. A new decision records that `lake exe runs` keeps the monitor's totals over the fragment's cases as a list read off the unchanged monitor, beside the check that its decided arrivals equal the machine's; the approach of keeping only the arrival check is refused as a rejected line.
+
 ## 2026-12-08 The new checker's invariants run beside the active one
 
 Nodes: compiler/checker/invariants

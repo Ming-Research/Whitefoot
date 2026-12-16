@@ -130,17 +130,19 @@ compiler/test-corpus            315        360        215        305         360
 # part builds for itself and runs a share of the group's tests, so a part
 # cannot take longer than the whole group, and each CPU column started at the
 # whole group's row above. Once a class has 20 runs of a part, the rule above
-# recomputes its row: the unit part's rows were recomputed on 2026-12-07 (below)
-# and differ from the whole group's. macOS runs each group whole, under the
-# rows above.
+# recomputes its row. The unit part rows were recomputed on 2026-12-07.
+# The receipts and rest rows were recomputed on 2026-12-12; the EPYC 9V45
+# receipts group keeps 315 s because the calculation gives a higher value
+# and its recorded maximum is 271.3 s. See time-budgets.md in the test-economy
+# investigation. macOS runs each group whole, under the rows above.
 check/unit-shard                470        565        435        565         385         -      -
 compiler/test-unit-shard        245        265        235        285         200         -      -
 check/corpus-walk               460        515        315        480         515         -      -
 compiler/test-corpus-walk       315        360        215        305         360         -      -
-check/corpus-receipts           460        515        315        480         515         -      -
-compiler/test-corpus-receipts   315        360        215        305         360         -      -
-check/corpus-rest               460        515        315        480         515         -      -
-compiler/test-corpus-rest       315        360        215        305         360         -      -
+check/corpus-receipts           440        505        315        430         325         -      -
+compiler/test-corpus-receipts   265        305        190        230         180         -      -
+check/corpus-rest               385        405        285        345         255         -      -
+compiler/test-corpus-rest       220        220        150        185         105         -      -
 
 # gate.yml, runtime group. The epyc-9v45 value was owner-set to 20 s on
 # 2026-10-13 (15 s failed eleven runs that did not touch the runtime, at most
@@ -163,8 +165,9 @@ linux-deque-tsan                10         10         10         10          10 
 linux-runtime-tsan              15         15         15         15          15          -      -
 
 # io-hosts.yml, completion-windows: every run step of the job but two runs under
-# run-check.pl and is held to the row its step id names. The Windows column
-# follows the Windows rule above on runs of the job (research/investigations/
+# run-check.pl and is held to the row its step id names. Each check within
+# windows-checks also has its own row. The Windows column follows the Windows
+# rule above on runs of the job (research/investigations/
 # test-economy/time-budgets.md, "Windows I/O host stages"): 1.25 times the
 # slowest run, rounded up to 5 s, with the 10 s floor. Seven runs set the
 # first 16 rows; windows-bounded-connect, a step main added after them, is set
@@ -172,10 +175,17 @@ linux-runtime-tsan              15         15         15         15          15 
 # The reduced windows-host diagnostic took at most 4.05 s in the 2026-12-12
 # comparison, giving the 10 s floor (time-budgets.md, "Windows host inventory
 # overrun").
+# The faster Rust build took at most 199.85 s, giving 250 s. The parallel
+# group took 262.92 s on EPYC 7763, giving 330 s (windows-io.md,
+# "Implementation validation, December 12, 2026").
+# Installing Rust before recording the host took 11 s in io-hosts run
+# 49092879586. The Windows rule gives 15 s for this new stage.
+windows-rust                    -          -          -          -           -           -      15
 windows-llvm-mingw              -          -          -          -           -           -      25
 windows-clang-identity          -          -          -          -           -           -      10
 windows-host                    -          -          -          -           -           -      10
 windows-test-images             -          -          -          -           -           -      15
+windows-checks                  -          -          -          -           -           -      330
 windows-image-imports           -          -          -          -           -           -      10
 windows-sched-deque             -          -          -          -           -           -      10
 windows-sched-cpu-policy        -          -          -          -           -           -      10
@@ -186,7 +196,7 @@ windows-bounded-send            -          -          -          -           -  
 windows-bounded-connect         -          -          -          -           -           -      65
 windows-ordinary-values         -          -          -          -           -           -      10
 windows-bridge-init             -          -          -          -           -           -      10
-windows-corpus-build            -          -          -          -           -           -      400
+windows-corpus-build            -          -          -          -           -           -      250
 windows-corpus                  -          -          -          -           -           -      65
 windows-driver-links            -          -          -          -           -           -      35
 

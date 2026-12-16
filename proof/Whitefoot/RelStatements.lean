@@ -123,7 +123,7 @@ def FormalBindingRefines : Prop :=
 
 /-- How a callee's entry frame takes its parameters from a call: each
 argument is a read of the caller, a parameter passed by value holds the
-value the argument gives, a reference parameter the place the caller's
+value the argument gives, a reference parameter the place or ordered range the caller's
 reference names, with the same validity; the callee's stores are the
 caller's at the call, it has no other root, neither frame has a bound
 variable, and no root takes a constant's name. -/
@@ -136,7 +136,8 @@ def ArgsBind (σ : RelSetting) (caller callee : RelFrame σ) (params : List Stri
     ∀ x u, (x, u) ∈ params.zip args → u.isRead = true ∧
       ∃ e, callee.lookup x = some e ∧ typeOf σ caller.tyOf u = some e.ty ∧
         ((∃ v, e.held = .owned v ∧ evalVal σ caller u = some (Val.ofOwned v)) ∨
-          ∃ p y r, u = .name y ∧ caller.lookup y = some r ∧ r.held = .ref p ∧ e.held = .ref p ∧
+          ∃ hd y r, u = .name y ∧ caller.lookup y = some r ∧ r.held = hd ∧ e.held = hd ∧
+            ((∃ p, hd = Held.ref p) ∨ (∃ b es, hd = Held.range b es)) ∧
             σ.refValid caller.history r.root = σ.refValid callee.history e.root)
 
 /-- REL-6 with STATE-1: when a sound derivation derives every obligation a
@@ -150,7 +151,7 @@ def OwedInstancesHold : Prop :=
   (∀ (σ : RelSetting) (D : Derivation σ) (st : D.State) (k : PlaceKind) (clauses : List Stated)
       (f : RelFrame σ),
     DerivationSound σ D → (∀ o ∈ owedFrom k 0 clauses, D.derives st o = true) → D.models st f →
-    ∀ s ∈ clauses, Holds σ f s ∧ ∀ t ∈ s.owedReads, t.definedIn σ f = true) ∧
+    ∀ s ∈ clauses, Holds σ f s ∧ ∀ r ∈ s.owedSelections, definedFrom σ r.term f r.binders) ∧
   ∀ (σ : RelSetting) (D : Derivation σ) (st : D.State) (c : Contract) (args : List Term)
     (caller callee : RelFrame σ) (ctx : PlaceCtx σ),
     σ.IntsHaveNoMeasure → ctx.params.map (·.1) = c.params → (∀ s ∈ c.requires, statedFailure σ ctx .requirement s = none) →

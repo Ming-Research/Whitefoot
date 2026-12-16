@@ -100,7 +100,7 @@ state on entry to its node, with no place exempt. -/
 theorem frameAgrees_running (hF : FramesAgree) {R : Realized C P Ty} {m : Machine P} {st : Strand P}
     {f : Frame P} {fn j : Nat} (hr : R.runs m st f fn j) {b : Body Ty} {a : AState Ty}
     (hb : R.prog[fn]? = some b) (ha : R.stateAt fn j = some a) :
-    frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames) b f.act [] [] a = true := by
+    frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] a = true := by
   obtain ⟨hp, ⟨s, hrun⟩, hnode⟩ := hr
   obtain ⟨_, hstacks⟩ := hF C P Ty R m hp
   obtain ⟨_, hend, hs, hpend, _, rest, hfr⟩ := hrun
@@ -224,7 +224,7 @@ theorem stepsTyped_of_callsTyped {tc : TypeCells Ty} {prog : Program Ty} {fn : N
     (ht : callsTyped tc prog = true) (hb : prog[fn]? = some b)
     (hn : node ∈ b.nodes) (he : e ∈ node.evs) (hp : p ∈ e.places) :
     stepsTyped tc b p = true :=
-  (callsTyped_at ht hb hn he).2 p hp
+  (callsTyped_at ht hb hn he).2.1 p hp
 
 /-- A slot path supplies both its root and the typing of every step
 needed to carry a value's shape down the path. -/
@@ -246,7 +246,7 @@ theorem slot_base_typed {tc : TypeCells Ty} {b : Body Ty} {p : RPlace Ty}
     refine ⟨t, rfl, ?_⟩
     cases s <;> simp [StepR.baseTy?] at hu <;> subst u <;>
       simp only [slotStepTyped, hs, h, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at ht <;>
-      first | exact ht | exact ⟨ht.1.1, Or.inr ht.1.2⟩
+      first | exact ht | exact ⟨ht.1.1, Or.inr ht.1.2⟩ | exact ⟨ht.1, ht.2.imp_right And.left⟩
 
 omit [DecidableEq Ty] in
 /-- At a local holder or a parameter entry, a fitting selection of a
@@ -407,7 +407,7 @@ theorem releaseAt_running {R : Realized C P Ty} {m : Machine P} {st : Strand P} 
   generalize hnr : nodeReleases c a node.evs = r at hcm
   obtain ⟨rels, ends'⟩ := r
   simp only [Bool.and_eq_true] at hcm
-  obtain ⟨l, t, hl, hsel, hw⟩ := releasesMatch_at hcm.1.2 hk
+  obtain ⟨l, t, hl, hsel, hw⟩ := releasesMatch_at hcm.1.2.1 hk
   subst hcq
   exact ⟨l, t, hl, hsel, hw⟩
 
@@ -495,7 +495,7 @@ theorem headerSummaryCovers_of_framesAgree (hF : FramesAgree) : HeaderSummaryCov
   exact ⟨l, hl, locHolds_concretizesB hlh q hq⟩
 
 /-- REF-3: every reference a realized step writes into a root is a binding of
-the step's own activation (`refBindMatches`). -/
+the step's own activation (`refBindsMatch`). -/
 theorem noReferenceInValues : NoReferenceInValues := by
   intro C P Ty _ _ R m st f fn j hr store evs ctl hres r ts base hmem
   obtain ⟨hp, ⟨s, hrun⟩, _⟩ := hr
@@ -507,15 +507,15 @@ theorem noReferenceInValues : NoReferenceInValues := by
   obtain ⟨c, st0, node, _, _, hleaves⟩ := stepRealizes_ok hrz
   have hrb := (stepLeaves_parts hleaves).1
   unfold refBindsMatch at hrb
-  simp only [List.all_eq_true] at hrb
-  have hx := hrb _ hmem
-  simp only at hx
-  cases r with
-  | binding a x =>
-    unfold refBindMatches at hx
-    simp only [Bool.and_eq_true, beq_iff_eq] at hx
-    exact ⟨x, by rw [hx.1]⟩
-  | _ => simp [refBindMatches] at hx
+  rcases matchRefRecords_origin (Bool.and_eq_true_iff.mp hrb).2 hmem with ⟨b, _, he, _⟩ | hx
+  · exact ⟨b.name, he⟩
+  · rcases Bool.or_eq_true_iff.mp hx with ht | ha
+    · cases r <;> simp only [transferBindMatches, Bool.false_eq_true] at ht
+      rename_i a x
+      have he := beq_iff_eq.mp (Bool.and_eq_true_iff.mp ht).1
+      exact ⟨x, by rw [he]⟩
+    · obtain ⟨x, _, _, _, he⟩ := atomicBindMatches_root ha
+      exact ⟨x, he⟩
 
 end
 

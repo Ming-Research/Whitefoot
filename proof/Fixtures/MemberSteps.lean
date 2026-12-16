@@ -12,6 +12,63 @@ namespace Probe.MemberSteps
 open Kernel Probe Probe.Concurrency Probe.ConcurrencyPremises Probe.ConcurrencyCounterexamples
   Probe.ConcurrencyLemmas
 
+/-! ## Launches in the transfer and prefix statements -/
+
+section
+variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q}
+  {den : Denotes Q} {T : Place → Owned → Prop} {m n : Machine P} {y : StrandId} {k : MemberKey}
+  {st : Strand P}
+
+-- Each transfer must still give its original step result before the turn test.
+example (ordinary : MemberStepTransfers) (facts : MemberFacts c env J V den T m)
+    (member : (y, k) ∈ m.members) (taken : k.taken = true) (live : m.ended = none)
+    {start : Machine P} (pos : MemberPosition c env m y k st start n) (running : st.completed = false)
+    (agree : ∀ p, MemberNeeds c env n y p → PlaceAgrees m.store n.store p) :
+    MemberStepResult c env m y (fun next => ∃ t, MemberComparison c env next y k t) :=
+  (ordinary C P Q c env J V den T m facts y k st start n member taken live pos running agree).comparison
+
+example (join : MemberJoinTransfers) (facts : MemberFacts c env J V den T m)
+    (member : (y, k) ∈ m.members) (taken : k.taken = true) (live : m.ended = none)
+    {b : MemberSite P} {ids : List StrandId} (wait : MemberWaiting c env m y k st b ids n)
+    (running : st.completed = false) (ready : waitingAtJoin m ids = none)
+    (safe : TargetsProtected c env m y b) :
+    MemberStepResult c env m y (fun next =>
+      ∃ t start u, MemberPosition c env next y k t start u ∧ t.completed = false ∧
+        (∃ after, stepBy c env.solo n y = some after ∧
+          StepsAlone c env.solo y (fun _ => True) after u) ∧
+        ∃ f fs, t.frames = f :: fs ∧ f.point = b.next) :=
+  (join C P Q c env J V den T m facts y k st b ids n member taken live wait running ready safe).resumed wait
+
+-- Host production can write to the store between two member steps.
+-- Both prefix obligations must apply without advancing the member's solo path.
+example (births : MemberBirths) (other : MemberOtherSteps)
+    (facts : MemberFacts c env J V den T m) (later : MemberFacts c env J V den T n)
+    (live : m.ended = none) (still : n.ended = none)
+    {s : StrandId} (produced : stepAt c env m (.host s) = some n)
+    (member : (y, k) ∈ m.members) (taken : k.taken = true)
+    {start solo : Machine P} (pos : MemberPosition c env m y k st start solo) :
+    (y, k) ∈ n.members ∧ MemberPosition c env n y k st start solo := by
+  constructor
+  · exact (births C P Q c env J V den T m n (StepSource.host s) facts later live still produced).1
+      (y, k) member
+  · exact (other C P Q c env J V den T m n (StepSource.host s) facts later live still produced
+      y k st member taken (by intro h; cases h) pos.strand).2 start solo pos
+
+-- The parent needs this particular launch, even if the child has joined a site of its own.
+example {birth : StrandId → MemberKey → Machine P} (family : MemberPrefixFamily c env m birth)
+    (member : (y, k) ∈ m.members) (taken : k.taken = true)
+    (current : m.strand? y = some st) (done : st.completed = true) :
+    ∃ u, MemberPosition c env m y k st (birth y k) u :=
+  family.completed member taken current done
+end
+
+example (places : MemberPlacesStable) (ordinary : MemberStepTransfers) (join : MemberJoinTransfers)
+    (restrict : MemberFactsRestrict) (births : MemberBirths) (other : MemberOtherSteps)
+    (induct : MemberFactsRestrict → MemberBirths → MemberOtherSteps →
+      MemberPlacesStable → MemberStepTransfers → MemberJoinTransfers → MemberPrefixPositions) :
+    TakenMemberStepsDefined :=
+  takenMemberStepsDefined_of_induction places ordinary join restrict births other induct
+
 /-- Former cover, kept only to reproduce the failed implications. A private
 view could witness a non-owned access and an unresolved view bypassed
 the exclusion of other members' roots. -/
@@ -44,15 +101,16 @@ def prefixesOk (J : Judges Path') (S : Sites) (c : Script) (env : Env) (n : Nat)
       cellsHoldAt c m && oldCover S m) &&
     oldObligations J S c env n
 
+/-- Member `y` was taken and fails at this machine for the given reason. -/
+def memberFails (c : Script) (env : Env) (m : Machine Pt) (y : StrandId) (why : String) : Bool :=
+  m.members.any (fun (s, k) => s == y && k.taken) &&
+    match stepStrand c env m y with
+    | .stop (.stuck msg) => msg == why
+    | _ => false
+
 /-- The particular failed step, after the named successful steps. -/
 def failsAt (c : Script) (env : Env) (sched : List StrandId) (y : StrandId) (why : String) : Bool :=
-  match afterSteps c env sched with
-  | none => false
-  | some m =>
-    m.members.any (fun (s, k) => s == y && k.taken) &&
-      match stepStrand c env m y with
-      | .stop (.stuck msg) => msg == why
-      | _ => false
+  (afterSteps c env sched).any fun m => memberFails c env m y why
 
 def two : List (Member Path') := [{ accesses := [] }, { accesses := [] }]
 
@@ -61,16 +119,16 @@ after an inner site. In order the inner writes leave 4. Overlapped, the
 copies hold 3 and 4 and the join adds them to 0. -/
 def innerWrites (body : ActId → Pt → Row Pt) (expected : Int) : Script := ⟨[
   [ fun _ => .finish (.overlap [((1, 0), []), ((2, 0), [("C", .owned (u8 0))])] [] (0, 1)),
-    fun _ => .finish (.ret none) ],
+    fun _ => .finish (.ret []) ],
   [ fun _ => .finish (.goto (1, 0)) ],
   [ fun a => .finish (.overlap
       [((3, 0), [("c", .ref (v a "C")), ("x", .owned (u8 3))]),
        ((3, 0), [("c", .ref (v a "C")), ("x", .owned (u8 4))])]
       [{ cell := v a "C", family := .op (u8 0) addCodes }] (2, 1)),
     fun a => .read (v a "C") fun x =>
-      if heldSame (some x) (some (.owned (u8 expected))) then .finish (.ret none)
+      if heldSame (some x) (some (.owned (u8 expected))) then .finish (.ret [])
       else .outside "unexpected sum" ],
-  [ fun a => body a (3, 1), fun _ => .finish (.ret none) ]
+  [ fun a => body a (3, 1), fun _ => .finish (.ret []) ]
 ]⟩
 
 def innerSites : Sites :=
@@ -101,9 +159,9 @@ def toJoin : List StrandId := [[], [1], [1, 0], [1, 0], [1, 1], [1, 1], [1]]
 after the first member takes its own. Alone it cannot get to the next row. -/
 def ordered : Script := ⟨[
   [ fun _ => .finish (.overlap [((1, 0), []), ((2, 0), [])] [] (0, 1)),
-    fun _ => .finish (.ret none) ],
-  [ fun a => .finish (.hostNow (v a "x") (1, 1)), fun _ => .finish (.ret none) ],
-  [ fun a => .finish (.hostNow (v a "x") (2, 1)), fun _ => .outside "after host" ]
+    fun _ => .finish (.ret []) ],
+  [ fun a => .finish (.host "read" [] false (v a "x") [] (1, 1)), fun _ => .finish (.ret []) ],
+  [ fun a => .finish (.host "read" [] false (v a "x") [] (2, 1)), fun _ => .outside "after host" ]
 ]⟩
 
 def inTurnOrder : Env := { memberOrder with overlap := fun _ _ => true }
@@ -120,12 +178,12 @@ def changed : Script := ⟨[
   [ fun a => .write (v a "C") (.owned (u8 0)) (.finish (.goto (0, 1))),
     fun a => .finish (.overlap
       [((1, 0), [("r", .ref (v a "C"))]), ((2, 0), [("r", .ref (v a "C"))])] [] (0, 2)),
-    fun _ => .finish (.ret none) ],
-  [ fun a => writeThrough a (.owned (u8 1)) (1, 1), fun _ => .finish (.ret none) ],
+    fun _ => .finish (.ret []) ],
+  [ fun a => writeThrough a (.owned (u8 1)) (1, 1), fun _ => .finish (.ret []) ],
   [ fun a => .read (v a "r") fun r =>
       match r with
       | .ref p => .read p fun x =>
-        if heldSame (some x) (some (.owned (u8 0))) then .finish (.ret none)
+        if heldSame (some x) (some (.owned (u8 0))) then .finish (.ret [])
         else .outside "changed C"
       | _ => .outside "not a reference" ]
 ]⟩
@@ -171,14 +229,14 @@ Only its successful row alone reveals the foreign access. -/
 def foreignRead : Script := ⟨[
   [ fun _ => .finish (.start (1, 0) [("x", .owned (u8 0))] none (0, 1)),
     fun _ => .finish (.overlap [((2, 0), []), ((3, 0), [])] [] (0, 2)),
-    fun _ => .finish (.join (0, 3)), fun _ => .finish (.ret none) ],
-  [ fun a => .finish (.hostNow (v a "x") (1, 1)), fun _ => .finish (.ret none) ],
-  [ fun _ => .finish (.ret none) ],
-  [ fun a => .finish (.hostNow (v a "a") (3, 1)),
+    fun _ => .finish (.join (0, 3)), fun _ => .finish (.ret []) ],
+  [ fun a => .finish (.host "read" [] false (v a "x") [] (1, 1)), fun _ => .finish (.ret []) ],
+  [ fun _ => .finish (.ret []) ],
+  [ fun a => .finish (.host "read" [] false (v a "a") [] (3, 1)),
     fun a => .read (v ([0], 0) "x") fun h =>
-      if heldSame (some h) (some (.owned (u8 0))) then .finish (.hostNow (v a "b") (3, 2))
+      if heldSame (some h) (some (.owned (u8 0))) then .finish (.host "read" [] false (v a "b") [] (3, 2))
       else .outside "foreign x",
-    fun _ => .finish (.ret none) ]
+    fun _ => .finish (.ret []) ]
 ]⟩
 
 def foreignOrder : Env :=
@@ -216,20 +274,20 @@ def noContribution (consume : Bool) : Script := ⟨[
   [ fun a => .write (v a "C") (.owned (u8 5)) (.finish (.goto (0, 1))),
     fun a => .finish (.overlap
       [((1, 0), [("r", .ref (v a "C"))]), ((2, 0), [("r", .ref (v a "C"))])] [] (0, 2)),
-    fun _ => .finish (.ret none) ],
+    fun _ => .finish (.ret []) ],
   [ fun a => .read (v a "r") fun h =>
       match h with
       | .ref p => .finish (.overlap [((3, 0), []), ((3, 0), [])]
           [{ cell := p, family := .op (u8 0) addCodes }] (1, 1))
       | _ => .outside "not a reference",
-    fun _ => .finish (.ret none) ],
+    fun _ => .finish (.ret []) ],
   [ fun a => if consume then
       .read (v a "r") fun h =>
         match h with
-        | .ref p => .consume p fun _ => .finish (.ret none)
+        | .ref p => .consume p fun _ => .finish (.ret [])
         | _ => .outside "not a reference"
-    else .finish (.ret none) ],
-  [ fun _ => .finish (.ret none) ]
+    else .finish (.ret []) ],
+  [ fun _ => .finish (.ret []) ]
 ]⟩
 
 def joinSites (outer : List (Member Path')) : Sites :=
@@ -282,8 +340,8 @@ def keptSites := joinSites [unresolvedWrite, { accesses := [] }]
 
 def launch (n : Nat) : Script := ⟨[
   [fun _ => .finish (.overlap (List.replicate n ((1, 0), [])) [] (0, 1)),
-   fun _ => .finish (.ret none)],
-  [fun _ => .finish (.ret none)]
+   fun _ => .finish (.ret [])],
+  [fun _ => .finish (.ret [])]
 ]⟩
 
 def fits (sv : SiteView Path') (n : Nat) : Bool :=
@@ -350,7 +408,7 @@ def twoStarts (c : Script) (sched : List StrandId) (y : StrandId) (family : Fami
       let a := u.store.get? p
       let b := v.store.get? p
       strandOptSame (u.strand? y) (v.strand? y) && u.trace == v.trace &&
-        sameStoreB (u.store.setRoot p.root none) (v.store.setRoot p.root none) &&
+        sameStoreTest (u.store.setRoot p.root none) (v.store.setRoot p.root none) &&
         match family, m.store.get? p with
         | .op identity combine, some (.owned z) =>
           heldSame (some (.owned z)) (some (.owned identity)) &&
@@ -441,5 +499,324 @@ def addSites := joinSites [accumulatorView, accumulatorView]
       heldSame (n.store.get? (v ([], 0) "C")) (some (.owned (u8 7)))
 #guard exitOf (run nestedAdd) == some 13
 #guard exitOf (run nestedAdd takeAll) == some 13
+
+/-! ## A cell containing a field already redirected by the starter -/
+
+namespace NestedField
+
+def whole := v ([], 0) "A"
+def firstField := at' ([], 0) "A" 0
+def outerCopy := copyPlace ([0], 0) 0
+def mark : Cell := { cell := firstField, family := .mark (u8 1) }
+def singleton : Cell := { cell := whole, family := .op (pair 1 1) (fun _ _ => pair 1 1) }
+
+/-- The abstract operation has just one possible operand at this cell.
+It exercises the quantifier over lawful families in the Lean statement. -/
+theorem singletonLawful : singleton.family.Lawful (fun x => x = pair 1 1) := by
+  exact ⟨rfl, fun _ _ _ _ => rfl, fun _ _ _ _ _ _ => rfl, fun _ _ _ _ => rfl,
+    fun _ h => h.symm⟩
+
+/-- The same write and following read with either inner cell. -/
+def script (inner : Cell) : Script := ⟨[
+  [ fun _ => .write whole (.owned (pair 1 1)) (.finish (.overlap
+      [((1, 0), [("r", .ref whole)]), ((2, 0), [])] [mark] (0, 1))),
+    fun _ => .finish (.ret []) ],
+  [ fun _ => .finish (.overlap [((3, 0), [("r", .ref whole)]), ((2, 0), [])] [inner] (1, 1)),
+    fun _ => .read firstField fun _ => .finish (.ret []) ],
+  [ fun _ => .finish (.ret []) ],
+  [ fun _ => .write firstField (.owned (u8 1)) (.finish (.ret [])) ]
+]⟩
+
+def judge := pathJudges (identities := ["singleton"])
+def marking : FootAccess Path' := { use := .markWrite 0 "one" true, place := some ["A", "0"] }
+
+def sites (inner : Cell) : Sites :=
+  let innerUse : FootAccess Path' := if inner.cell == whole then
+    { use := .opWrite 0 "singleton" true true, place := some ["A"] } else marking
+  { view := fun o n =>
+      if o == [] && n == 0 then .run [{ accesses := [marking, wr ["A"]] }, { accesses := [] }]
+      else if o == [0] && n == 0 then .run [{ accesses := [innerUse] }, { accesses := [] }]
+      else .run [],
+    place := fun _ _ _ q =>
+      if q == ["A"] then some whole else if q == ["A", "0"] then some firstField else none }
+
+def ready : List StrandId := [[], [0], [0, 0], [0, 1]]
+
+#guard [mark, singleton].all fun cl =>
+  let c := script cl
+  let S := sites cl
+  (S.view [] 0).permits judge && (S.view [0] 0).permits judge && judge.runPermits [] &&
+    targetAt c S [] [] firstField [.write] &&
+    (if cl.cell == whole then targetAt c S [[]] [0] whole [.read, .write]
+     else targetAt c S [[]] [0] outerCopy [.write]) &&
+    (machinesOf c takeAll ready.length).all fun m =>
+      sitesFaithfulAt judge S c m && rowsStayLocalAt c takeAll m && coveredInB S m &&
+        cellsHoldAt c m && m.objects.isEmpty && m.strands.all (fun st => st.pending.isEmpty)
+
+#guard [mark, singleton].all fun cl =>
+  obligationsSoundB judge (sites cl) (script cl) takeAll ready.length
+
+def sameOrigins (m n : Machine Pt) : Bool :=
+  Probe.Determinism.listSame (fun (a b : StrandId × Counts) =>
+    a.1 == b.1 && Probe.Determinism.countsSame a.2 b.2) m.origins n.origins
+
+/-- At either cell the only legal value is its constant. Compare every
+prefix with the one from the actual store, also after reinstalling the
+initial value, which can change the order of the roots. -/
+def starts (c : Script) (sched : List StrandId) (y : StrandId) (cl : Cell) : Bool :=
+  (afterSteps c takeAll sched).any fun m =>
+    let p := copyPlace (y, 0) 0
+    let init := cl.family.initialCopy
+    let value := some (Held.owned (if cl.cell == whole then pair 1 1 else u8 1))
+    let paths := fun (s : Store) => alone c takeAll.solo y 4 { m with store := s }
+    let base := paths m.store
+    heldSame (m.store.get? p) init &&
+      (base.getLast?.any fun u => (u.strand? y).any (·.completed)) &&
+      [init, value].all fun w =>
+        let vs := paths (m.store.setRoot p.root w)
+        Probe.Determinism.listSame (fun (u t : Machine Pt) =>
+          strandOptSame (u.strand? y) (t.strand? y) && u.trace == t.trace &&
+          sameOrigins u t &&
+          u.objects.isEmpty && t.objects.isEmpty && u.store.acts == t.store.acts &&
+          sameStoreTest (u.store.setRoot p.root none) (t.store.setRoot p.root none) &&
+          ((t.strand? y).any (soloLocations c takeAll.solo t)) &&
+          ((u.trace.toList.drop m.trace.size).all fun e =>
+            match e.kind with
+            | .access a => !a.place.overlaps ((m.strand? y.dropLast).map
+                (fun st => st.reached cl.cell) |>.getD cl.cell)
+            | _ => true)) base vs &&
+        twoStarts c sched y cl.family w
+
+#guard [mark, singleton].all fun cl =>
+  let c := script cl
+  starts c [[]] [0] mark && starts c [[]] [1] mark &&
+    starts c [[], [0]] [0, 0] cl && starts c [[], [0]] [0, 1] cl
+
+def resumes (m : Machine Pt) : Bool :=
+  (m.strand? [0]).any fun st =>
+    !st.completed && (st.frames.map (·.point)) == [(1, 1)] &&
+      match st.mode with
+      | .run => true
+      | _ => false
+
+def joined := ready ++ [[0]]
+
+#guard [mark, singleton].all fun cl =>
+  let c := script cl
+  (afterSteps c takeAll [[]]).any fun n =>
+    let path := alone c takeAll.solo [0] 4 n
+    (path.getLast?.any fun u => (u.strand? [0]).any (·.completed)) &&
+      match path.filter resumes with
+      | [u] => heldSame (u.store.get? outerCopy) (some (.owned (u8 1))) &&
+          (stepBy c takeAll.solo u [0]).isSome
+      | _ => false
+
+#guard [mark, singleton].all fun cl =>
+  (afterSteps (script cl) takeAll joined).any resumes
+
+/- In the whole-pair case the first child replaces 1 with 1. Even
+unconditional storage agreement with each completed child holds. -/
+#guard
+  let c := script singleton
+  (afterSteps c takeAll [[], [0]]).any fun launch =>
+    (afterSteps c takeAll ready).any fun m =>
+      let ids : List StrandId := [[0, 0], [0, 1]]
+      strandOptSame (launch.strand? [0]) (m.strand? [0]) &&
+      (m.strand? [1]).any (fun st => st.steps == 0) && (waitingAtJoin m ids).isNone &&
+      ids.all fun y =>
+        (stepBy c takeAll.solo launch y).any fun u =>
+          (u.strand? y).any (·.completed) && strandOptSame (m.strand? y) (u.strand? y) &&
+            m.store.acts == u.store.acts && sameStoreTest m.store u.store &&
+            sameOrigins m u
+
+/-- For the actual child write, compare reaching the source operand on
+the starter with replaying the suffix below the cell's reduction target. -/
+def destinations (cl : Cell) : Option (Place × Place) := do
+  let c := script cl
+  let m ← afterSteps c takeAll [[], [0]]
+  let st ← m.strand? [0]
+  let n ← stepBy c takeAll.solo m [0, 0]
+  let target := st.reached cl.cell
+  (stepEvents m n).findSome? fun e =>
+    match e.kind with
+    | .access a =>
+      if a.writes && a.place.root == (copyPlace ([0, 0], 0) 0).root then
+        some (st.reached firstField, ⟨target.root, target.path ++ a.place.path⟩)
+      else none
+    | _ => none
+
+def agrees (cl : Cell) : Bool :=
+  (afterSteps (script cl) takeAll joined).any fun m =>
+    heldSame (m.store.get? outerCopy) (some (.owned (u8 1)))
+
+#guard destinations mark == some (outerCopy, outerCopy) && agrees mark
+#guard (afterSteps (script mark) takeAll joined).any fun m => (stepBy (script mark) takeAll m [0]).isSome
+#guard destinations singleton == some (outerCopy, firstField)
+#guard (afterSteps (script singleton) takeAll joined).any fun m =>
+  (m.store.get? outerCopy).isNone && heldSame (m.store.get? whole) (some (.owned (pair 1 1)))
+#guard failsAt (script singleton) takeAll joined [0]
+  "a read of a place that does not exist, holds no value or does not admit it"
+
+/-- Both children must finish. Check the contribution premise on the
+actual accesses of each isolated execution from the nested launch. -/
+def copyAccesses (c : Script) (sched : List StrandId) (cl : Cell) : Bool :=
+  (afterSteps c takeAll sched).any fun m =>
+    (m.strand? [0]).any fun st =>
+      [[0, 0], [0, 1]].all fun y =>
+        (alone c takeAll.solo y 4 m).getLast?.any fun u =>
+          (u.strand? y).any (·.completed) && (stepEvents m u).all fun e =>
+            match e.kind with
+            | .access a => cl.copyAccess st.reach y 0 a.place
+            | _ => true
+
+#guard !copyAccesses (script singleton) [[], [0]] singleton
+#guard copyAccesses (script mark) [[], [0]] mark
+#guard copyAccesses keptTarget [[], [], [0]] { cell := v ([], 0) "C", family := addFamily }
+#guard copyAccesses nestedAdd [[], [], [0]] { cell := v ([], 0) "C", family := addFamily }
+
+/-- Only field 0 is redirected on the starter. Compare the two field
+accesses under copy 1 and the same path under a different copy. -/
+def indexedReach : StrandReach := { redirect := [(firstField, outerCopy)] }
+
+def indexedField (i d : Nat) : Place :=
+  ⟨(copyPlace ([0, 0], 0) i).root, [d]⟩
+
+#guard !singleton.copyAccess indexedReach [0, 0] 1 (indexedField 1 0)
+#guard singleton.copyAccess indexedReach [0, 0] 1 (indexedField 1 1)
+#guard singleton.copyAccess indexedReach [0, 0] 1 (indexedField 0 0)
+#guard !singleton.copyAccess indexedReach [0, 0] 1 firstField
+
+end NestedField
+
+/-! ## Returned copies in member order -/
+
+example (w : Option Held) : Family.CopyChain u8Values addFamily [] w w := rfl
+
+example : Family.CopyChain u8Values (.mark (u8 1)) [none, some (.owned (u8 1)), none]
+    none (some (.owned (u8 1))) := by
+  exact ⟨none, Or.inr ⟨rfl, rfl⟩, some (.owned (u8 1)), Or.inl ⟨rfl, rfl⟩,
+    some (.owned (u8 1)), Or.inr ⟨rfl, rfl⟩, rfl⟩
+
+example : Family.CopyChain u8Values addFamily [some (.owned (u8 1)), some (.owned (u8 2))]
+    (some (.owned (u8 7))) (some (.owned (u8 10))) := by
+  exact ⟨some (.owned (u8 8)), ⟨u8 1, ⟨1, rfl⟩, rfl, rfl⟩,
+    some (.owned (u8 10)), ⟨u8 2, ⟨2, rfl⟩, rfl, rfl⟩, rfl⟩
+
+example : ¬ Family.CopyChain u8Values (.mark (u8 1)) [none] none (some (.owned (u8 1))) := by
+  simp [Family.CopyChain, Family.Leaves, Family.initialCopy]
+
+example : ¬ Family.CopyChain u8Values addFamily [none] (some (.owned (u8 7))) (some (.owned (u8 7))) := by
+  simp [Family.CopyChain, Family.Leaves, Family.initialCopy, addFamily]
+
+/-! ## The launch used by a completed child -/
+
+-- Compare lists in order, including the whole trace. Exclude function
+-- fields (walks, pending releases, guards and cell operations) by checking
+-- that the script has none at either endpoint.
+open Probe.Determinism in
+def sameEndpoint (left right : Option (Machine Pt)) : Bool :=
+  let plain := fun (m : Machine Pt) =>
+    m.walks.isEmpty && m.strands.all fun st =>
+      st.pending.isEmpty && match st.mode with
+      | .run => true
+      | .joining _ cells _ => cells.isEmpty
+      | _ => false
+  match left, right with
+  | some m, some n =>
+    plain m && plain n && m.store.acts == n.store.acts &&
+    listSame (fun a b => a.1 == b.1 && Probe.Determinism.heldSame a.2 b.2) m.store.roots n.store.roots &&
+    listSame strandSame m.strands n.strands && m.trace == n.trace &&
+    listSame (fun a b => a.1 == b.1 && countsSame a.2 b.2) m.origins n.origins &&
+    m.objects == n.objects && m.members == n.members && m.record == n.record &&
+    optHeldSame m.ended n.ended && m.endedByHost == n.endedByHost &&
+    m.shared == n.shared && m.hostDone == n.hostDone && m.ends == n.ends
+  | _, _ => false
+
+/-- Strand [0] binds x without an event. Child [1,0] joins a site
+before its last row. Only the negative control reads the other strand's x.
+After returning, [0] visits an empty site so that both machines also
+agree on the order of the records of origin counts. -/
+def launchOrder (reads : Bool) (args : List (String × Held) := [("x", .owned (u8 1))]) : Script := ⟨[
+  [ fun _ => .finish (.overlap [((1, 0), []), ((2, 0), [])] [] (0, 1)),
+    fun _ => .finish (.ret []) ],
+  [ fun _ => .finish (.goto (1, 1)),
+    fun _ => .finish (.call (3, 0) args [] (1, 2)),
+    fun _ => .finish (.overlap [] [] (1, 3)), fun _ => .finish (.goto (1, 3)) ],
+  [ fun _ => .finish (.overlap [((4, 0), []), ((3, 0), [])] [] (2, 1)),
+    fun _ => .finish (.ret []) ],
+  [ fun _ => .finish (.ret []) ],
+  [ fun _ => .finish (.overlap [((3, 0), []), ((3, 0), [])] [] (4, 1)),
+    fun _ => if reads then .read (v ([0], 1) "x") fun _ => .finish (.ret [])
+             else .finish (.ret []) ]
+]⟩
+
+-- Isolate the source of an identical end status with recording off.
+#guard
+  let m : Machine Pt := Machine.start (launchOrder false) false
+  let terminal := { m with ended := some (.owned (u8 1)) }
+  sameEndpoint (some terminal) (some terminal) &&
+    !sameEndpoint (some terminal) (some { terminal with endedByHost := true })
+
+def throughChild : List StrandId :=
+  [[1, 0], [1, 0, 0], [1, 0, 1], [1, 0], [1, 0], [1, 1], [0], [0]]
+
+def atParent (reads : Bool) (sched : List StrandId) :=
+  afterSteps (launchOrder reads) takeAll (sched ++ throughChild)
+
+-- Commute the goto, then the call. Different starts, identical endpoints.
+#guard sameEndpoint (afterSteps (launchOrder false) takeAll [[], [1], [0]])
+  (afterSteps (launchOrder false) takeAll [[], [0], [1]])
+#guard !sameEndpoint (afterSteps (launchOrder false) takeAll [[], [1]])
+  (afterSteps (launchOrder false) takeAll [[], [0], [1]])
+#guard [false, true].all fun reads =>
+  sameEndpoint (atParent reads [[], [0], [0], [1]]) (atParent reads [[], [0], [1], [0]])
+
+-- Returning from an empty activation emits no event. The outside step
+-- between one launch and the other changes existence even without a value.
+#guard
+  let c := launchOrder false []
+  let p := v ([0], 1) "x"
+  let before := afterSteps c takeAll [[], [0], [0], [1]]
+  let after := afterSteps c takeAll [[], [0], [0], [0], [1]]
+  sameEndpoint (before.bind fun m => stepBy c takeAll m [0]) after &&
+    before.any (fun m => m.originOf [0] == [0] && m.store.placeExists p && !m.store.holds p) &&
+    after.any fun m => !m.store.placeExists p && !m.store.holds p
+
+def readyParent (reads : Bool) : Bool :=
+  (atParent reads [[], [0], [0], [1]]).any fun m =>
+    [[1, 0], [1, 1]].all (fun y => (m.strand? y).any (·.completed)) &&
+    waitingAtJoin m [[1, 0], [1, 1]] == none && (stepBy (launchOrder reads) takeAll m [1]).isSome
+
+def isolatedChild (reads : Bool) (sched : List StrandId) (steps : Nat) : Bool :=
+  let c := launchOrder reads
+  let y := [1, 0]
+  (afterSteps c takeAll sched).any fun start =>
+    (start.strand? [0]).any (·.steps == steps) &&
+    start.store.placeExists (v ([0], 1) "x") == (steps == 2) &&
+    (alone c takeAll.solo y 4 start).any fun m =>
+      (m.strand? y).any (·.completed) && (m.strand? [0]).any (·.steps == steps)
+
+#guard readyParent false && readyParent true
+#guard isolatedChild false [[], [1]] 0
+#guard isolatedChild false [[], [0], [1]] 1
+#guard isolatedChild false [[], [0], [0], [1]] 2
+#guard isolatedChild true [[], [0], [0], [1]] 2
+-- The other strand's parameter exists only after its call. The actual
+-- read succeeds on both schedules. In isolation it fails before the call,
+-- and even the successful isolated read violates the row's locality.
+#guard !isolatedChild true [[], [0], [1]] 1
+#guard (afterSteps (launchOrder true) takeAll [[], [0], [1]]).any fun start =>
+  (alone (launchOrder true) takeAll.solo [1, 0] 3 start).any fun m =>
+    match stepStrand (launchOrder true) takeAll.solo m [1, 0] with
+    | .stop (.stuck why) =>
+      why == "a read of a place that does not exist, holds no value or does not admit it"
+    | _ => false
+
+#guard [false, true].all fun reads =>
+  (afterSteps (launchOrder reads) takeAll [[], [0], [0], [1]]).any fun start =>
+    (alone (launchOrder reads) takeAll.solo [1, 0] 3 start).any fun m =>
+      (m.strand? [1, 0]).any fun st =>
+        st.frames.head?.any (·.point == (4, 1)) &&
+        soloLocations (launchOrder reads) takeAll.solo m st != reads
 
 end Probe.MemberSteps
