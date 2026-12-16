@@ -1,10 +1,127 @@
 import Whitefoot.OwnProofs.Interface
+import Whitefoot.OpProof.WindowFacts
 
 /-! # Replay of a bounded walk at one edit -/
 
 namespace Kernel.RowEdit
 
 variable {Ty : Type} {tc : TypeCells Ty} {val : Valuation} {s u : Store}
+
+/-- Walk a physical address from a declared root. Only the parents of
+fields are read, so the destination of a take can be vacant. Storage
+has elements at two components of address depth. -/
+def route (tc : TypeCells Ty) (s : Store) (q : Place) (t : Ty) : Path → Option Ty
+  | [] => some t
+  | i :: rest =>
+    if tc.primitive t || tc.handle t then none else
+    match tc.elem t with
+    | none =>
+      match s.get? q with
+      | some (.owned v) => (partTy tc t v i).bind fun a => route tc s (q.below [i]) a rest
+      | _ => none
+    | some e =>
+      match rest with
+      | [] => none
+      | j :: tail =>
+        if i == Layout.slots then route tc s (q.below [i, j]) e tail else none
+termination_by structural path => path
+
+/-- A prefix attested in the same store fixes the type from which
+the rest of the address has to continue. -/
+theorem route_cut {p tail : Path} {q : Place} {t a b : Ty}
+    (short : route tc s q t p = some a) (long : route tc s q t (p ++ tail) = some b) :
+    route tc s (q.below p) a tail = some b := by
+  cases p with
+  | nil =>
+    simp [route] at short
+    subst a
+    simpa [Place.below] using long
+  | cons i rest =>
+    rw [List.cons_append] at long
+    rw [route] at short long
+    split at short
+    · contradiction
+    · rename_i outer
+      rw [if_neg outer] at long
+      cases el : tc.elem t with
+      | none =>
+        simp only [el] at short long
+        split at short
+        · rename_i v hv
+          rw [hv] at long
+          cases f : partTy tc t v i with
+          | none => simp [f] at short
+          | some child =>
+            simp only [f, Option.bind_some] at short long
+            simpa [Place.below] using route_cut short long
+        · contradiction
+      | some child =>
+        cases rest with
+        | nil => simp [el] at short
+        | cons j rest =>
+          by_cases hi : i == Layout.slots
+          · simp only [el, List.cons_append, hi, if_true] at short long
+            simpa [Place.below] using route_cut short long
+          · simp [el, hi] at short
+termination_by p.length
+
+theorem primitive_leaf {q : Place} {t a : Ty} {p : Path}
+    (hp : tc.primitive t = true) (h : route tc s q t p = some a) : p = [] := by
+  cases p with
+  | nil => rfl
+  | cons => simp [route, hp] at h
+
+theorem storage_tail {q : Place} {t a e : Ty} {p : Path}
+    (el : tc.elem t = some e) (h : route tc s q t p = some a) (hne : p ≠ []) :
+    ∃ j rest, p = Layout.slots :: j :: rest := by
+  cases p with
+  | nil => contradiction
+  | cons i rest =>
+    cases rest with
+    | nil => simp [route, el] at h
+    | cons j rest =>
+      by_cases hi : i = Layout.slots
+      · exact ⟨j, rest, by rw [hi]⟩
+      · simp [route, el, hi] at h
+
+/-- Localize a successful nested edit, including clearing a slot. -/
+theorem setAt_inside {p tail : Path} {v v' : Owned} {w : Option Owned}
+    (hne : tail ≠ []) (edit : v.setAt (p ++ tail) w = some v') :
+    ∃ x x', v.at? p = some x ∧ v'.at? p = some x' ∧ x.setAt tail w = some x' := by
+  induction p generalizing v v' with
+  | nil => exact ⟨v, v', rfl, rfl, edit⟩
+  | cons i p ih =>
+    have ht : (p ++ tail).isEmpty = false := by
+      cases p with
+      | nil => cases tail <;> first | contradiction | rfl
+      | cons => rfl
+    cases v with
+    | agg hp tag ps =>
+      simp only [List.cons_append, Owned.setAt, ht, Bool.false_eq_true, if_false] at edit
+      cases get : ps.get? i with
+      | none => simp [get] at edit
+      | some c =>
+        cases c with
+        | none => simp [get] at edit
+        | some c =>
+          cases put : c.setAt (p ++ tail) w with
+          | none => simp [get, put] at edit
+          | some c' =>
+            simp only [get, put] at edit
+            obtain ⟨ps', new, rfl⟩ := WinFacts.map_some edit
+            have here := WinFacts.get?_set?_self ps i (some c') ps' new
+            simpa only [Owned.at?, get, here] using ih put
+    | _ => simp [Owned.setAt] at edit
+
+theorem segment_inside {p tail : Path} {q : Place} {t a b e : Ty}
+    {v v' : Owned} {w : Option Owned}
+    (short : route tc s q t p = some a) (el : tc.elem a = some e)
+    (long : route tc s q t (p ++ tail) = some b) (hne : tail ≠ [])
+    (edit : v.setAt (p ++ tail) w = some v') :
+    ∃ x x', v.at? p = some x ∧ v'.at? p = some x' ∧ SegmentSlotEdit x x' := by
+  obtain ⟨x, x', old, new, inside⟩ := setAt_inside hne edit
+  obtain ⟨j, rest, rfl⟩ := storage_tail el (route_cut short long) hne
+  exact ⟨x, x', old, new, .inr ⟨j, rest, w, inside⟩⟩
 
 /-- At one slot step from one place, replay needs the descriptor and,
 for a segment, the location of the edit within the old value. -/

@@ -1,6 +1,7 @@
 import Fixtures.OwnershipTesting
 import Fixtures.OwnershipHeaderTesting
 import Fixtures.OwnershipProbes
+import Whitefoot.OwnProofs.RowEdit
 
 /-!
 # What a target identity stands for in a frame (part L4, block D's part 5c)
@@ -988,6 +989,17 @@ private def editedSegment : Option (Bool × Bool × Bool × Bool) := do
 #eval expectEq "editing a slot keeps segment boundaries and selection"
   editedSegment (some (true, true, true, true))
 
+private def segmentPositions : Option (List (Option T)) := do
+  let q := Place.binding ([], 0) "s"
+  let st : Store := { roots := [(q.root, .owned threeSegments)] }
+  let after ← st.put (q.below [Layout.slots, 0]) none
+  let atPath := RowEdit.route (runCells [0, 2, 0]) after q "Segments<u64>"
+  return [[Layout.slots, 0], [Layout.slots, 0, 1], [Layout.len], [Layout.head],
+    [Layout.cap], [Layout.slots + 1, 0]].map atPath
+
+#eval expectEq "vacant element, child of a primitive, descriptor and boundary positions"
+  segmentPositions (some [some "u64", none, none, none, none, none])
+
 -- A table can supply an extent even where the selector must refuse it.
 private def badSegment (i : Nat) (extent : Option (Nat × Nat)) (slots : List Nat) :=
   segmentStep { runCells [0, 2, 0] with segmentExtent := fun _ _ _ => extent }
@@ -1314,6 +1326,7 @@ private def editType (L : Lowered) : Option (Bool × Bool) := do
   let xs := rowAccesses st.reach f.point (L.rowAt f.point f.act) m.store (RowEvent.accesses es).length
   let x ← xs[n - 1]?
   let u ← typeUnder cells x.before "Either" (Place.binding f.act "e") x.access.place
+  guard (RowEdit.route cells x.before (Place.binding f.act "e") "Either" x.access.place.path == some u)
   return (cells.primitive t, t == u)
 
 #eval expectEq "distinct names in the same arm"
@@ -1389,6 +1402,8 @@ private def recordEdit (actual : Bool) : Option (List Bool) := do
   guard (x.access.kind == .write && x.access.place == q.below [Layout.len] &&
     ts == [q.below [Layout.slots, 0]] && h.invalid.isNone && (evStep c a e).1.holders.contains h)
   guard (wordAt x.before q Layout.len == some 2 && wordAt x.after q Layout.len == some 0)
+  guard (RowEdit.route tc x.before root "Mixed" start.path == some (if actual then "Slots<u64>" else "Record"))
+  guard (RowEdit.route tc x.before root "Mixed" x.access.place.path == some "u64")
   return [frameAgrees tc Sym.own m.store m.trace (frameTypes L st.frames m.store) c.body f.act [] [] a,
     targetsShared tc Sym.own m.store f.act g a, locHolds tc Sym.own x.before f.act l ts held.base,
     typeUnder tc x.before "Mixed" root start == some "Slots<u64>",
