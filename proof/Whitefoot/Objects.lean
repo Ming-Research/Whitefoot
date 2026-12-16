@@ -111,13 +111,17 @@ def noteBindingEvent (ended : List Root) : EvKind → List Root
 def noteBindings (m : Machine P) (ks : List EvKind) : Machine P :=
   { m with endedBindings := ks.foldl noteBindingEvent m.endedBindings }
 
+@[simp] theorem noteBindings_trace (m : Machine P) (ks : List EvKind) :
+    (m.noteBindings ks).trace = m.trace := rfl
+
 /-- Record changes to binding lifetimes, and append the events with the
 origin of the strand's running activation when tracing is enabled. -/
 def emit (m : Machine P) (s : StrandId) (ks : List EvKind) : Machine P :=
   if m.record then
     let o := m.originOf s
-    { m.noteBindings ks with
-      trace := m.trace ++ (ks.map fun k => ({ strand := s, kind := k, origin := o } : Event)).toArray }
+    { m with
+      trace := m.trace ++ (ks.map fun k => ({ strand := s, kind := k, origin := o } : Event)).toArray
+      endedBindings := (m.noteBindings ks).endedBindings }
   else m.noteBindings ks
 
 /-- The machine with the events of its trace from index `n` on marked as

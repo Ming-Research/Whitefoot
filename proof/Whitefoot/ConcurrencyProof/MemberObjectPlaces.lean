@@ -277,11 +277,17 @@ private theorem Quiet.emit (s : StrandId) {ks : List EvKind} (safe : ∀ k ∈ k
   split <;> rename_i test
   · rw [ite_eq_left test] at log
     exact ⟨rfl, rfl, rfl, rfl, log, fun _ h => h, fun _ h => .inl h⟩
-  · exact .refl _
+  · rw [ite_eq_right test] at log
+    exact ⟨rfl, rfl, rfl, rfl, log, fun _ h => h, fun _ h => .inl h⟩
 
 private theorem Quiet.store (b : Store) (eq : b.root? r = m.store.root? r) :
     Quiet o r m {m with store := b} :=
   ⟨eq, rfl, rfl, rfl, ⟨[], by simp, by simp⟩, fun _ h => h, fun _ h => .inl h⟩
+
+private theorem Quiet.dropActivations (target : Target o r) (acts : List ActId) :
+    Quiet o r m (m.dropActivations acts) :=
+  ⟨dropRoots target m.store acts, rfl, rfl, rfl, ⟨[], by simp [Machine.dropActivations], by simp⟩,
+    fun _ h => h, fun _ h => .inl h⟩
 
 private theorem Quiet.update {x : ObjId} {ob : Obj} (lookup : m.obj? x = some ob)
     (v : Obj) (same : v.live = ob.live) : Quiet o r m (m.setObj x v) :=
@@ -774,7 +780,7 @@ private theorem pending (ok : Valid o r m) {t : Strand P} {p : Pending} {eff : L
     split at h <;> try contradiction
     cases h
     refine Quiet.action (Quiet.set ?_ _ good) ok
-    exact (Quiet.emit t.id (noEnds m act)).trans (Quiet.store _ (dropRoot ok.target _ _))
+    exact (Quiet.emit t.id (noEnds m act)).trans (Quiet.dropActivations ok.target [act])
 
 private theorem Quiet.setBoth (q : Quiet o r m n) (x : StrandId) (c : Counts) :
     Quiet o r (m.setCounts x c) (n.setCounts x c) := by
@@ -926,8 +932,8 @@ private theorem returned {env : Env} {t : Strand P} {f : Frame P} {fs : List (Fr
       | (cases move; exact Quiet.strand _ ⟨rest, owed⟩)
   | cons g gs =>
     let b := m.emit t.id (activationEnd m f.act)
-    have q : Quiet o r m {b with store := b.store.dropActivation f.act} :=
-      (Quiet.emit t.id (noEnds m f.act)).trans (Quiet.store _ (dropRoot target _ _))
+    have q : Quiet o r m (b.dropActivation f.act) :=
+      (Quiet.emit t.id (noEnds m f.act)).trans (Quiet.dropActivations target [f.act])
     simp only [applyControl] at move
     repeat' split at move
     all_goals first
@@ -1154,7 +1160,7 @@ private theorem joined {t : Strand P} {ids : List StrandId} {cells : List Cell}
     (results : joinResults u s t.reach ids = .ok v) :
     let acts := ids.map fun i => (i, 0)
     let b := v.emit s (acts.flatMap (activationEnd v))
-    let w := ({b with store := acts.foldl Store.dropActivation b.store} : Machine P)
+    let w := b.dropActivations acts
     Quiet o r m (w.setStrand (Strand.goto {t with mode := .run} next)) := by
   intro acts b w
   have joins : ∀ k ∈ ids.map EvKind.join, NoWrite r k := by
@@ -1168,7 +1174,7 @@ private theorem joined {t : Strand P} {ids : List StrandId} {cells : List Cell}
     exact noEnds _ act _ hk
   have q := ((Quiet.emit (m := m) (o := o) s joins).trans
     (Quiet.reduce target reduce)).trans (Quiet.results target results)
-  exact ((q.trans ends).trans (Quiet.store _ (dropRoots target b.store acts))).set _
+  exact ((q.trans ends).trans (Quiet.dropActivations target acts)).set _
     (Thread.goto (t := {t with mode := .run}) good next)
 
 private theorem newEvents {es : List Event} (trace : n.trace.toList = m.trace.toList ++ es) :

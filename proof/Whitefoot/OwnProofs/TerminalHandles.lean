@@ -708,7 +708,7 @@ private theorem Safe.install {st : Strand P} (h : Safe m st.frames st.pending) (
     h.table, h.older, h.roots, h.below⟩
 
 private theorem Safe.pendingDrop {a : ActId} (h : Safe m fs (.drop a :: ps)) :
-    Safe {m with store := m.store.dropActivation a} fs ps := by
+    Safe (m.dropActivation a) fs ps := by
   have roots : Roots (Retained m ps) fs m.store :=
     h.roots.mono (fun _ hq => by simpa [Retained, Owed] using hq) (fun _ ha => ha)
   refine ⟨h.running, h.one, h.solo, h.origins, fun i r hr => h.jobs i r (List.mem_cons_of_mem _ hr),
@@ -807,7 +807,7 @@ private theorem Safe.call (h : Safe m fs []) (g : Frame P) (hg : g.origin = [])
   · exact h.origins _ hf
 
 private theorem Safe.drop {f : Frame P} (h : Safe m (f :: fs) []) :
-    Safe {m with store := m.store.dropActivation f.act} fs [] := by
+    Safe (m.dropActivation f.act) fs [] := by
   have tail (a : ActId) (hm : a ∈ (f :: fs).map Frame.act) (hne : a ≠ f.act) :
       a ∈ fs.map Frame.act := (List.mem_cons.mp hm).resolve_left hne
   refine ⟨h.running, h.one, h.solo, fun g hg => h.origins g (List.mem_cons_of_mem _ hg),
