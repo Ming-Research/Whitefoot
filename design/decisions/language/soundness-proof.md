@@ -117,8 +117,8 @@ L3 proves const reports even for incomplete records, traces sources under comple
 
 ### decision const-application-sources-are-proved-separately
 L3 proves the declaration facts for symbolic const applications in parallel with the instance checks that state and use them, then combines both proofs to discharge those facts.
-- rejected: an agent proposed adding these facts to the binding and application proof, and the architect rejected it for the owner, because that proof would also have to establish lookup agreement and the kind of each receiving parameter.
-- rejected: an agent proposed proving the declaration facts together with the instance checks, and the architect rejected it for the owner, because those proofs can proceed in parallel through one shared statement.
+- rejected: an agent proposed adding these facts to the binding and application proof; the architect rejected it for the owner, because that proof would also have to establish lookup agreement and the kind of each receiving parameter.
+- rejected: an agent proposed proving the declaration facts together with the instance checks; the architect rejected it for the owner, because those proofs can proceed in parallel through one shared statement.
 
 ### decision l3-piece-14-is-proved-in-five-parts
 L3 piece 14 joins five parts through their statements as premises, covering the walk correction and composition, the closure, the parts walk, instance checks in nine parts and MOD-9.
