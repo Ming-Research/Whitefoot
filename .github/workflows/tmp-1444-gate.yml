@@ -681,7 +681,7 @@ jobs:
           runner = Path(os.environ["RUNNER_TEMP"])
           root = runner / "w1444"
           output = runner / "junit" / os.environ["JOB"]
-          arm = os.environ["WF1444_ARM"]
+          arm = os.environ.get("WF1444_ARM")
           group = os.environ["STAGE"]
           output.mkdir(parents=True, exist_ok=True)
 
@@ -935,6 +935,37 @@ jobs:
           if missing:
               raise SystemExit("stage timing collection failed: missing " + ", ".join(missing))
           PY_CHECK_STAGES
+          if [ "$MATRIX_RESULT" = success ]; then
+            python3 - <<'PY_W1444_VERDICT'
+          from collections import Counter
+          from hashlib import sha256
+          import os
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          root = Path(os.environ["RUNNER_TEMP"]) / "junit"
+          parts = sorted(root.glob("unit */w1444-unit-inventory"))
+          assert len(parts) == 4
+          inventories = [part.read_bytes() for part in parts]
+          assert all(inventory == inventories[0] for inventory in inventories)
+          unfiltered = Counter(inventories[0].decode().splitlines())
+          observed = Counter(
+              row.split("\t", 1)[0]
+              for part in parts
+              for row in part.with_name("w1444-test-outcomes").read_text().splitlines()
+          )
+          assert observed == unfiltered, (observed - unfiltered, unfiltered - observed)
+
+          results = []
+          for file in sorted(root.rglob("*.xml")):
+              for element in ET.parse(file).iter("testcase"):
+                  status = sorted(child.tag for child in element if child.tag in {"error", "failure", "skipped"})
+                  results.append((str(file.relative_to(root)), element.get("classname"), element.get("name"), status))
+          assert len(results) >= sum(unfiltered.values())
+          print("WF1444_GATE_UNIT_UNION", len(observed), sha256(inventories[0]).hexdigest())
+          print("WF1444_GATE_JUNIT", len(results), sha256(repr(sorted(results, key=repr)).encode()).hexdigest())
+          PY_W1444_VERDICT
+          fi
       - name: Require every group job of this run green
         if: ${{ github.run_id }}
         env:
