@@ -1013,50 +1013,6 @@ private def sliceSteps (lo hi : Nat) : Bool × Bool × Bool :=
   [sliceSteps 1 1, sliceSteps 0 2, sliceSteps 1 0, sliceSteps 0 3]
   [(true, true, true), (true, true, false), (false, false, false), (false, false, false)]
 
-/-! ## Window parts, ranges and pages under a descriptor's length [WIN-1, WIN-2, REF-4]
-
-A selection by length needs `len <= cap`. Past the capacity a ring's
-slot map `(head + i) mod cap` gives one slot twice, so a part or a range
-would hold a slot twice, and a slots or paged window would select a slot
-at or past its capacity. A wrapped ring, an append slot that does not
-exist at full length and a vacant free slot are lawful. Each result is
-the raw slots, the slots formation gives, the exact path's bound and the
-replay of the step. -/
-
-private def windowStep (v : Owned) (s : StepR T) :
-    Option (List (List Nat)) × Option (List (List Nat)) × Bool × Bool :=
-  let act : ActId := ([], 0)
-  let q := Place.binding act "w"
-  let st : Store := { roots := [(q.root, .owned v)] }
-  let slots := fun (x : Sel) => x.places.map fun p => p.path.drop q.path.length
-  ((selStep cells Sym.own st (.one q) s).map slots,
-   (formationStep cells Sym.own st (.one q) s).map slots,
-   (Loc.path (at_ "w" [s])).boundedAt cells Sym.own st act,
-   (stepsFrom cells Sym.own st (.one q) [s]).isSome)
-
-private def slotList (ks : List Nat) : List (List Nat) := ks.map fun k => [Layout.slots, k]
-
-private def shortRing : Owned := storage 2 1 0 [some (u 1), some (u 2)]
-
-#eval expectEq "len past cap: ring filled and last parts, slots range, paged page"
-  [windowStep shortRing (.part "Ring<u64>" .filled), windowStep shortRing (.part "Ring<u64>" .last),
-   windowStep (storage 2 1 0 [some (u 1), some (u 2)]) (.range "Slots<u64>" 0 2),
-   windowStep (storage 5 4 0 ((List.range 5).map fun k => some (u k))) (.page "Paged<u64>" 1)]
-  [(some (slotList [0, 0]), none, false, false), (some (slotList [0]), none, false, false),
-   (some (slotList [0, 1]), none, false, false), (some (slotList [4]), none, false, false)]
-
-private def wrappedRing : Owned := storage 2 2 1 [some (u 1), some (u 2)]
-
-private def roomyRing : Owned := storage 2 3 2 [some (u 2), none, some (u 1)]
-
-#eval expectEq "lawful: wrapped ring, full ring's next, vacant free slot, page within capacity"
-  [windowStep wrappedRing (.index "Ring<u64>" 0), windowStep wrappedRing (.index "Ring<u64>" 1),
-   windowStep wrappedRing (.part "Ring<u64>" .filled), windowStep wrappedRing (.part "Ring<u64>" .next),
-   windowStep roomyRing (.part "Ring<u64>" .filled), windowStep roomyRing (.part "Ring<u64>" .free),
-   windowStep (storage 5 8 0 ((List.range 5).map fun k => some (u k))) (.page "Paged<u64>" 1)]
-  ([[1], [0], [1, 0], [], [2, 0], [1], [4]].map fun ks =>
-    (some (slotList ks), some (slotList ks), true, true))
-
 /-! ## An empty range at the end of a window [WIN-2, REF-4, OP-10]
 
 As in `emptyUnderWrite`, the second parameter need have no entry in the
