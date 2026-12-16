@@ -121,41 +121,9 @@ namespace MemberScope
 open Chapter6Testing
 
 -- Inspect supporting files too. An absent record has no declarations.
-def sourceRecords (p : Program) : Bool :=
+private def sourceRecords (p : Program) : Bool :=
   p.records.all fun (f, r) => r.decls.all fun d =>
     SourceRecord.paths f r d && SourceRecord.shape d
-
-private theorem recordMem {f : FileId} {r : RecordView} {xs : List (FileId × RecordView)}
-    (get : xs.lookup f = some r) : (f, r) ∈ xs := by
-  induction xs with
-  | nil => simp [List.lookup] at get
-  | cons pair xs ih =>
-    obtain ⟨k, v⟩ := pair
-    rw [List.lookup_cons] at get
-    by_cases eq : f = k
-    · subst k
-      simp at get
-      subst r
-      exact List.mem_cons_self
-    · have ne : (f == k) = false := by simp [eq]
-      rw [ne] at get
-      exact List.mem_cons_of_mem _ (ih get)
-
-theorem formatOf {p : Program} (empty : p.untyped.records = p.records)
-    (h : sourceRecords p = true) : SourceFormat p := by
-  have checked (f : FileId) (d : DeclView) (hd : d ∈ (p.view f).decls) :
-      SourceRecord.paths f (p.view f) d = true ∧ SourceRecord.shape d = true := by
-    unfold Program.view at hd ⊢
-    cases eq : p.records.lookup f with
-    | none =>
-      rw [eq] at hd
-      change d ∈ [] at hd
-      cases hd
-    | some r =>
-      rw [eq] at hd
-      have all := List.all_eq_true.mp h (f, r) (recordMem eq)
-      exact Bool.and_eq_true_iff.mp (List.all_eq_true.mp all d hd)
-  exact ⟨empty, fun f d hd => (checked f d hd).1, fun f d hd => (checked f d hd).2⟩
 
 -- FN-3. A type binder in an interface application supplies the parameter
 -- of its member result. Replacing it with a const binder is a kind error.
@@ -185,6 +153,19 @@ private def scope (d : DeclView) := NameScope.of fixtureParams l3Fixture (progra
 
 example : (program "U").untyped.records = (program "U").records := rfl
 #guard sourceRecords (program "U")
+
+-- The guard covers the consumer's file and the process interface.
+example (checked : sourceRecords (program "U") = true) : SourceFormat (program "U") := by
+  apply SourceRecord.program_format
+  intro f r hr
+  have decls := List.all_eq_true.mp checked (f, r) hr
+  refine ⟨?_, fun d hd => Bool.and_eq_true_iff.mp (List.all_eq_true.mp decls d hd)⟩
+  rcases List.mem_cons.mp hr with eq | tail
+  · cases eq
+    rfl
+  · cases List.mem_singleton.mp tail
+    rfl
+
 #guard !SourceRecord.shape { iface with header := { generics := [{ name := "T", kind := "type" }] } }
 
 #guard

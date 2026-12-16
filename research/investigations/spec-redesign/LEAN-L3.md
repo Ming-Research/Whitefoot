@@ -1548,7 +1548,8 @@ premise is needed. The interface control checks the projected paths
 and shape in all records, including those supporting the program.
 
 **Selection and file identity after #1269.** The temporary
-`Fixtures/ScopeSelection.lean` at `b4bc89c7a` (proof run 49711939356)
+`Fixtures/ScopeSelection.lean` at `b4bc89c7a`
+([proof 49711939356](https://github.com/Ming-Research/Whitefoot/actions/runs/49711939356))
 checked five programs against the shared statement with `RowsInDomain`
 and the merged `ModulesPass`. The merge of #1330 at `4de1bbe21`
 adds a way to derive the format, leaving these inputs unchanged.
@@ -1594,12 +1595,35 @@ declaration or a wrong arity into a contradiction of the first clause.
   failed only because this control expected a program nominal.
   `DeclId.ofRef` and `Host.decls` specify its host identity.
 
-The merge of PR886 (#1262) at `33ca93c08` changed the selection and lookup
-rules underlying these examples. The unit follows paths in their
-written roles, including children of module aliases. A bundle cannot
-use a graph binding as an extra root. `declSource` checks the resolved
-declaration in the file it returns. The examples above describe the
-earlier model. They show no parser failure or nonterminating walk.
+**Replay after PR886 (#1262).** At `33ca93c08` the unit follows paths in
+their written roles, including children of module aliases. A bundle
+cannot use a graph binding as an extra root. `declSource` checks the
+resolved declaration in the file it returns.
+
+At `b553fc0dc` ([proof 49721168529](https://github.com/Ming-Research/Whitefoot/actions/runs/49721168529))
+the only failing assertion expected `direct` to pass the module checks.
+The parent now receives its own MOD-3 check. At `8a1bbc76d`
+([proof 49722883663](https://github.com/Ming-Research/Whitefoot/actions/runs/49722883663))
+the replay checked the same five records and their controls.
+
+* `direct` selects the parent and reports MOD-3 on the function at
+  offsets 12–40 with payload `pkg::snapshot::make`. Renaming only the
+  child to `child` admits the call. Both give the complete `Token`.
+  The arity check in the replay runs independently of admission.
+* `member` admits the call and selects both the parent and child.
+  The returned `Token` belongs to the child and has an inventory entry.
+* `indirect` reports MOD-4 at the alias at offsets 3–5. The `std`
+  control still admits the read and supplies the library's `Token`.
+* `fromChild` selects the child. Its unresolved const argument fails
+  elaboration and the module checks fail. The literal control passes
+  and elaborates to seven.
+* `twoFiles` admits both spellings and returns the host `ExitStatus`
+  in each. The first file's generic `Parcel` still requires one argument.
+
+The temporary replay was removed after the comparison. The permanent
+interface control in `Fixtures/TypeInterface.lean` connects its record
+checks to `SourceRecord.program_format`. These examples concern the
+Lean record view. They establish no parser failure or nonterminating walk.
 
 The scope proof uses the selection lemmas on the original records.
 `Selection.callee` retains the file and declaration from `source`.
