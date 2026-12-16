@@ -813,11 +813,9 @@ private def echoLines : List String := ["fn echo(value: u8) -> result: u8 pure {
     | some before =>
       problem ((before.store.root? cursor.root).isSome && before.endedBindings.contains cursor.root)
         "the child's ended reference must still be in the store before the join" ++
-      let forJoin := { before with endedBindings := before.endedBindings.filter (· != cursor.root) }
-      match stepBy code {} forJoin [] with
+      match stepBy code {} before [] with
       | none => ["the parent could not join the completed child"]
       | some after =>
-        let after := { after with endedBindings := cursor.root :: after.endedBindings }
         let events := after.trace.toList
         let ends := (events.filter endsCursor).map Event.strand
         problem (ends == [child]) s!"expected one cursor scope end from the child, got {reprStr ends}" ++
