@@ -2441,8 +2441,8 @@ theorem rootTy_cases {ctx : PlaceCtx σ} {B : List String} {x : String}
       | none =>
         exfalso
         first
-          | (simp only [PlaceCtx.rootTy, hb, h1, h2, Option.map_none, Option.isSome_none] at h; done)
-          | (simp [PlaceCtx.rootTy, hb, h1, h2] at h; done)
+          | (simp only [PlaceCtx.rootTy, hb, h1, h2, Option.map_none] at h; done)
+          | (simp [PlaceCtx.rootTy, h1, h2] at h; done)
           | (unfold PlaceCtx.rootTy at h; rw [hb, h1, h2] at h; simp at h)
 
 /-! ## Reads a value depends on
