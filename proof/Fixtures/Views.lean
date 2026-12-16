@@ -435,7 +435,7 @@ set_option maxRecDepth 4096 in
 example : ∃ sel, ModulesPass fixtureParams l3Fixture sel source unit := by
   obtain ⟨sel, hs⟩ := selector
   refine ⟨sel, ⟨hs, ?_, ?_⟩, format⟩
-  · rfl
+  · cbv
   · have own : (reports bundleModule).isEmpty = true := by cbv
     have std : (reports lib).isEmpty = true := by cbv
     have a := List.isEmpty_iff.mp own
@@ -443,14 +443,16 @@ example : ∃ sel, ModulesPass fixtureParams l3Fixture sel source unit := by
     unfold reports typed at a b
     simp [unitVerdicts, unit, a, b, (hs.2.2 []).mpr rfl]
 
+set_option maxHeartbeats 1500000 in
 example : Entry fixtureParams l3Fixture source entry := by
   refine ⟨{ name := "main", path := ⟨.pkg, ["main"]⟩, site := default },
     ⟨List.mem_cons_self, rfl, ?_⟩, rfl, ?_⟩
   · exact ⟨constructedFile, caller, rfl, rfl⟩
   · intro m hm
-    change m ∈ [bundleModule, lib] at hm
+    have modules : source.unitModules = [bundleModule, lib] := by cbv
+    rw [modules] at hm
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
-    rcases hm with rfl | rfl <;> rfl
+    rcases hm with rfl | rfl <;> cbv
 
 set_option maxHeartbeats 1500000 in
 example : Reachable fixtureParams l3Fixture source entry key := by
@@ -465,7 +467,8 @@ private def result (m : ModId) := Ty.prelude "Slots" [.named (.program m "Hidden
 set_option maxHeartbeats 1500000 in
 example : TypeRoot fixtureParams l3Fixture source key (result lib) := by
   let sc := NameScope.of fixtureParams l3Fixture source lib file body
-  refine ⟨sc, result lib, ⟨lib, file, body, rfl, rfl⟩, ?_, rfl⟩
+  have found : definitionOf source key.fn = some (lib, file, body) := by cbv
+  refine ⟨sc, result lib, ⟨lib, file, body, found, rfl⟩, ?_, rfl⟩
   right
   refine ⟨0, stmt (.call alloc) (loc 50 76), ?_, .inr ⟨alloc, List.mem_cons_self,
     [.owned (result lib)], ?_, List.mem_cons_self⟩⟩ <;> cbv
