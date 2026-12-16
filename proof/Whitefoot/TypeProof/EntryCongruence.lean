@@ -676,12 +676,14 @@ private theorem intermediateQuestionsEq (i : Nat) (s : StmtW) (sub : Ty → Ty) 
 private theorem rawExchangesEq (sub : Ty → Ty) :
     rawExchanges (inScope es sc) sub = rawExchanges sc sub := by
   simp only [rawExchanges, scDecl, lookupEq, scL3, expandedEq]
+  rfl
 
 theorem functionQuestionsAt (inv : Inventory) (args : Option (List Ty × List CArg)) :
     functionQuestions (typeDecl (inScope es sc) inv).2 args =
       functionQuestions (typeDecl sc inv).2 args := by
   simp only [typeDecl, typeDeclEq, functionQuestions, declarationQuestions, cxScope, scDecl,
     paramEq, rawExchangesEq, exprEq, cxLocals, intermediateQuestionsEq]
+  rfl
 
 /-! ## Data retained in the typed view -/
 
