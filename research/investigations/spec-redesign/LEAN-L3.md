@@ -1046,9 +1046,11 @@ What the three later parts owe:
 - Part 3 covers the laws `Numbering`, `parameters` and `origins`, substitution,
   arity, and `EncodingFaithful L3.encoding`. Its expansion uniqueness
   conjunct is the statement of `L3.expands_functional` in `WrittenUses.lean`.
-- Part 4: `BindingChecks`, its `Route` witness read from `bindingCycle`'s
-  path, and `ApplicationChecks`, then `ExpandedArguments` closed. Parts 3 and 4 read each other only through `ExpandedArguments`'
-  conjuncts.
+- Part 4 covers `BindingChecks`, its `Route` witness read from
+  `bindingCycle`'s path, and `ApplicationChecks`. The five items in
+  [Binding and application checks](#binding-and-application-checks-1283)
+  share the statements first and close `ExpandedArguments` in the last
+  item. Parts 3 and 4 share only the relevant conjuncts.
 
 The guards of part 1 are in `proof/Fixtures/Chapter6.lean`: the case
 transcriptions `formalInHeader`, `typeInHeader` and `pagedRunTypeArgument`,
@@ -1342,10 +1344,44 @@ compiler verdict or reachability from source.
   `PartTypes.instantiate` uses only the child-list half of fullness
   at a function node, and both halves at a nominal.
 
+#### Division of the checks
+
+The answer to #1283's split question, version 1, option 1, divides
+part 4 of #1050 into five items. The middle three can start together
+once #1283 lands. The first item must let their proofs proceed without
+depending on the completed theorem.
+
+| Item | Result |
+| --- | --- |
+| 1 (#1283) | Keep the model fixes and controls, correct the statements, supply the source evidence at both field consumers and prove the conditional composition. |
+| 2 | Prove both directions of the binding cycle check, including the reported route. |
+| 3 | Prove the application reports and their correspondence to the written occurrences. |
+| 4 | Prove existence of ordered expansions from the independent checks, using the statements of 2 and 3 where needed. |
+| 5 | Prove kinds and scope, join the proofs with the laws of #1282 and discharge the remaining premises. |
+
+In item 1, factor the first conjunct of `ExpandedArguments` into the
+four statements for items 2 through 5. The other inputs to composition
+are the numbering, parameter origins, substitution, arity and encoding
+laws. Preserve the public projections used by `ModuleFields` and
+`PartTypes`. For a binding or initializer, take the ordered list from
+the existence statement and show that the kind and scope statement
+applies to that very list. Keep lookup and rejection claims independent
+of success. Check the composition by passing its result to
+`moduleFieldSources_of` and `partTypesFinite_of` with their other
+premises unchanged. Leave the inputs without proofs and the overall
+theorem open in the registry.
+
+The merge of `b865bf960` added the optional span `Generic.site` for
+FN-3 condition 8. It covers the complete parameter. TYPE-8 cites the
+complete offending type, which can be smaller. Use distinct spans
+for the declaration, the parameter, the type and its inner argument
+in the regression. `DeclView.sitesAt` indexes the type occurrences.
+Keep the old records without spans as controls.
+
 #### Proof dependencies to test
 
 1. Retain the raw diagnostic domain, including incomplete parents.
-   For success use source evidence along with `ArgumentsPass`.
+   For expansion existence use source evidence along with `ArgumentsPass`.
    `moduleVerdictSources_of_parts` in `ModuleVerdicts.lean` obtains the latter
    from original reports and resolution before calling the field proof.
    `ModuleFields.source_field` already receives `passed.source`.
