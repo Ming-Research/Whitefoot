@@ -1095,9 +1095,8 @@ private def unpublished (members : List MemberView) (extra : List TyW) (shape : 
 #guard unpublished [{ name := "run", site := cat 10 12, sig := {} }] []
   [(.semantic, condRej "FN-3" 5 (cat 20 29) ["run"])]
 
--- DIAG-4 at a binding entry: `run = pick::<Tag<A<2>>>` owes A's FN-3
--- condition 3 alone, and no FN-2 for the argument pick then seems to lack.
-private def entryUse (args : List TyW) (shape : List Staged) : Bool :=
+private def entryUse (callee : String) (targs : List TyW) (sites : List (Nat × ArgumentSites)) :
+    Program × DeclView :=
   let hdr : Sig := { generics := [{ name := "T" }] }
   let i := ifaceView "I" [{ name := "run", site := cat 3 5, sig := {} }] (cat 2 9)
   let j := ifaceView "J" [] (cat 10 14) hdr.generics
@@ -1105,12 +1104,43 @@ private def entryUse (args : List TyW) (shape : List Staged) : Bool :=
   let tag : DeclView := { kind := .struct, name := "Tag", site := cat 20 25, header := hdr }
   let f := fnView "pick" hdr [] (cat 26 30)
   let b := bindingView "B" "I" []
-    [{ member := "run", fn := here "pick", site := cat 40 60, targs := [tyN "Tag" [tyN "A" args]] }] (cat 31 62)
-  let d := { b with argumentSites := [((1, 2), { argument := cat 48 52 })] }
-  shapeReports (constructed [.decl i, .decl j, .decl a, .decl tag, .decl f, .decl d]) d shape
+    [{ member := "run", fn := here callee, site := cat 40 72, targs }] (cat 31 74)
+  let d := { b with argumentSites := sites.map fun (j, s) => ((1, j), s) }
+  (constructed [.decl i, .decl j, .decl a, .decl tag, .decl f, .decl d], d)
 
-#guard entryUse [[.const { left := .num 2 }]] appliedBinding
-#guard entryUse [] []
+-- DIAG-4 at a binding entry: `run = pick::<Tag<A<2>>>` owes A's FN-3
+-- condition 3 alone, and no FN-2 for the argument pick then seems to lack.
+private def entryGroupUse (args : List TyW) (shape : List Staged) : Bool :=
+  let (p, d) := entryUse "pick" [tyN "Tag" [tyN "A" args]] [(2, { argument := cat 48 52 })]
+  shapeReports p d shape
+
+#guard entryGroupUse [[.const { left := .num 2 }]] appliedBinding
+#guard entryGroupUse [] []
+
+private def entryDiagnosticSites (reports : List Staged) : List (Stage × String × Site) :=
+  reports.map fun (stage, r) => (stage, r.rule, r.site)
+
+private def entryReports (callee : String) (targs : List TyW) : List (Stage × String × Site) :=
+  let (p, _) := entryUse callee targs [(1, { argument := cat 52 59 }), (2, { argument := cat 61 68 })]
+  entryDiagnosticSites (moduleStaged fixtureParams l3Fixture p bundleModule)
+
+#eval
+  let (p, d) := entryUse "pick" [tyN "Missing"] [(1, { argument := cat 52 59 })]
+  let sc := NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
+  (entryDiagnosticSites (d.entries.flatMap (entryArgumentFaults sc)),
+    entryDiagnosticSites (applicationFaults sc d),
+    entryReports "pick" [tyN "Missing"],
+    entryReports "pick" [tyP "u8"],
+    entryReports "absent" [tyP "u8"],
+    entryReports "pick" [tyN "Missing", tyN "Missing"])
+
+-- The binding has no consumer. The report belongs at the type name, and
+-- two separate uses of the same spelling each keep their own report.
+#guard entryReports "pick" [tyN "Missing"] == [(.resolution, "TYPE-5", cat 52 59)]
+#guard entryReports "pick" [tyP "u8"] == []
+#guard entryReports "absent" [tyP "u8"] == [(.resolution, "FN-3", cat 40 72)]
+#guard entryReports "pick" [tyN "Missing", tyN "Missing"] ==
+  [(.resolution, "TYPE-5", cat 52 59), (.resolution, "TYPE-5", cat 61 68)]
 
 -- The same use under a construction statement, `Outer<Tag<A<2>>>()`, and
 -- in every stage: the program differs from the one with a bare A by A's
