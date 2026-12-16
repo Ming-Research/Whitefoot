@@ -2020,6 +2020,31 @@ counting; and `ArrivalsCovered`, where `CoveredRuns` holds every arrival
 `arrivalsOf` reads is covered. The statements import no proof file, so a
 statement that reads them needs none of part L12's proofs.
 
+`arrivalRecords` keeps comparable data. The list `ArrivalState` maps each
+strand and activation to an `ArrivalRecord` with its entry store, latest
+point and a list of the predecessor indices taken at joins. These records,
+the activations' witnesses and the machine form a key in
+[`FactsClosure.lean`](../../../proof/Whitefoot/FactsClosure.lean). The key
+keeps each strand's step count to recognize arrivals and reduces the trace
+to its external history. This requires the history reading to depend only
+on those events.
+
+The closure checks every ready strand at each normalized machine and each
+outgoing strand step, using the same checks as the first case's fixture
+along one execution (`FactsStep.lean`). The comparison and normalization
+are parameters. Machines that compare alike must normalize to the same
+machine, normalization must commute with replacing the trace, and it must
+leave reachable machines unchanged. Under those premises and the check
+that steps are independent of the environment, `FactsClosureCovered`
+proves `CoveredRuns` for every environment with every order open. Running
+out of fuel makes `factsCloses` false and supplies no proof of coverage.
+The first case and its guarded division variant instantiate the theorem
+with `Machine.fixUp` and `Machine.sameKeyB`. The first case obtains
+coverage of every arrival from `covered_arrivals`. The variant uses the
+same checked keys for coverage and for the absence of redirected reads
+at its division. See
+[the proof and the distinct key count](../places-and-progress/FIRST-CASE-PROOF.md#the-facts-closure-as-built).
+
 ## What the checks cover
 
 In [run 48980342995](https://github.com/Ming-Research/Whitefoot/actions/runs/48980342995/job/150651482111)
