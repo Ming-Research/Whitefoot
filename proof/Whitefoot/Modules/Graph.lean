@@ -516,8 +516,11 @@ def aliasHome (p : Program) (m : ModId) (a : AliasView) : Option (ModId × Alias
   let outer : ModId := ⟨d, cs.dropLast⟩
   if !a.upper && p.isRegistered whole then return (whole, .module)
   if p.isRegistered outer then return (outer, .item)
-  let owner : ModId := ⟨d, cs.dropLast.dropLast⟩
-  if a.upper && p.isRegistered owner then return (owner, .variant)
+  -- Only TYPEID::TYPEID can end a variant path. A missing lowercase
+  -- module component cannot make its parent the supplying module.
+  guard (a.upper && outer.path.getLast?.any isTypeId && cs.getLast?.any isTypeId)
+  let owner : ModId := ⟨d, outer.path.dropLast⟩
+  if p.isRegistered owner then return (owner, .variant)
   none
 
 /-- Only the alias of a module can start a longer prefix. -/
