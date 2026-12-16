@@ -155,6 +155,19 @@ fn prf1(outcome: &Outcome) -> &certificate::rejection::Prf1 {
     }
 }
 
+/// Record even a rejected source that stops before building its analysis form.
+fn step_formation(source: &str, name: &str, count: usize) -> Option<Outcome> {
+    let relations = Relations::start();
+    let certificates = Certificates::start();
+    with_semantics(source.as_bytes(), |_| ());
+    let certificates = certificates.finish();
+    let relations = relations.finish();
+    let cert = certificates.certificates.iter().find(|cert| cert.name == name).expect("recorded invariant");
+    let steps = certificates.steps(&cert.invariant, &relations).expect("the written steps");
+    assert_eq!(steps.len(), count);
+    certificate::form(&steps)
+}
+
 /// [REL-3, PRF-1] The target and the comparison only read a parameter.
 /// The executable read delivers the multiplicity when it follows the proof
 /// immediately. Check formation alone, before redundancy or product folding.
@@ -176,15 +189,7 @@ fn start(a: u64) -> r: u64 pure waits {{
 }}
 {MAIN}"
         );
-        let relations = Relations::start();
-        let certificates = Certificates::start();
-        with_semantics(source.as_bytes(), |_| ());
-        let certificates = certificates.finish();
-        let relations = relations.finish();
-        let cert = certificates.certificates.iter().find(|cert| cert.name == "ready").expect("ready");
-        let steps = certificates.steps(&cert.invariant, &relations).expect("the written step");
-        assert_eq!(steps.len(), 1);
-        certificate::form(&steps)
+        step_formation(&source, "ready", 1)
     };
     assert_eq!(formation(""), None, "the multiplier is delivered");
     let outcome = formation("let other = a;\n  ").expect("the multiplier is pending");
@@ -194,6 +199,56 @@ fn start(a: u64) -> r: u64 pure waits {{
     let text = rejection.render();
     assert!(text.contains("binding: pending"), "{text}");
     assert!(text.contains("let seen = pending;"), "{text}");
+}
+
+/// [DIAG-5, PRF-1] Move only the proof to the existing executable join.
+/// Its first step reads pending without needing a product before delivery.
+/// The other two steps prove the same nonredundant target as in scaled.
+#[test]
+fn moving_the_proof_to_the_multiplier_join_holds() {
+    const PROOF: &str = "  invariant fits: base + j < span {
+    use pending times (0_u64 <= 1_u64);
+    use n times (p < k);
+    use (j < n);
+  }
+";
+    let items = |before: &str, after: &str| {
+        format!(
+            "fn worker() -> out: u64 pure waits {{
+  return 3_u64;
+}}
+
+fn inner(p: u64, k: u64, j: u64, n: u64) -> at: u64 pure waits contract {{
+  requires n <= 1000_u64;
+  requires k <= 1000_u64;
+  requires p < k;
+  requires j < n;
+}} {{
+  let span = n * k;
+  let base = n * p;
+  let pending = spawn worker();
+{before}  let at = base + j;
+{after}  let seen = pending;
+  return at;
+}}
+"
+        )
+    };
+    let applied = fixture(&items("", PROOF), "inner");
+    let (mut state, outcomes) = applied.walked();
+    assert_eq!(outcomes, vec![Outcome::Holds]);
+    let (point, _) = invariant_point(&applied.kept.form, "fits");
+    assert!(!contradictory(&mut state, point).expect("decided").0);
+
+    let rejected = format!("{}{MAIN}", items(PROOF, ""));
+    let outcome = step_formation(&rejected, "fits", 3).expect("the first multiplier is pending");
+    let Outcome::Rejected(rejection @ Rejection::Prf1(_)) = outcome else {
+        panic!("expected a repair for the pending multiplier, got {outcome:?}");
+    };
+    let text = rejection.render();
+    assert!(text.contains("binding: pending"), "{text}");
+    assert!(text.contains("let seen = pending;"), "{text}");
+    assert!(text.lines().any(|line| line.starts_with("repair: ") && line.contains("before")), "{text}");
 }
 
 /// The certificate of `fits` in `items`, as written, judged by the walk.
