@@ -12,7 +12,7 @@ open Modules (DeclView WTok TyW Site CallW BindEntry)
 variable {d : DeclView} {ts rest : TyW} {ws : List TyW} {t : WTok}
   {pt : Point} {s : Site} {c : CallW} {i : Nat}
 
-private theorem partition_items {fuel n : Nat}
+theorem partition_items {fuel n : Nat}
     (h : takeItems fuel n ts = some (ws, rest)) : ws.flatten ++ rest = ts := by
   induction fuel generalizing n ts ws rest with
   | zero =>
