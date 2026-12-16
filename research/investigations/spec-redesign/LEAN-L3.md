@@ -1869,6 +1869,25 @@ over programs, entries and fuel, as `EntryChecksExact` requires.
 | 8. Schedule | Prove the fuel bound, stability, uniqueness and closure for `inspectedNominals`. For each actual visit, prove `RequestAt` at its recorded index in every faithful view. |
 | 9. Reports and success | Given function and nominal coverage and fault equality, prove `CheckedReports` and both directions of the `EntrySuccess` equivalence for that run. |
 
+**Function readback and exchange operands (#1343, #1272).** In
+[`61f1b8c1d`, proof run 49738932995](https://github.com/Ming-Research/Whitefoot/actions/runs/49738932995/job/153222698019),
+`Fixtures/EntryChecks.lean` lines 120–121 failed. At the fixed key
+`exchange::<Slots<u64>>`, the reader decoded the argument but returned
+no reports for `swap(first: target, second: incoming)`. Removing the
+call or substituting `ConcurrentHashMap<u8>` gave no reports as expected.
+The probes inspect the key directly and make no reachability claim.
+
+Both readers use `fnPlaces`, which omits the exchange in the body.
+The references take no place [TYPE-8]. The call supplies the exchange
+operand [FN-2, TYPE-9], as in `type9-neg-generic-runtime-content-swap`.
+When integrating #1272's `functionQuestions`, keep the two controls
+and add this independent check beside them in `Fixtures/EntryChecks.lean`.
+It requires the same single diagnostic as the concrete signature.
+
+```lean
+#guard exchangeReports true slotsU64 == some [swapFault]
+```
+
 **The premise of the composition.** At `52f7cc7b2` the current
 `ViewSources` statement gives a view from `ModulesPass` alone.
 On that base, isolate the proof for a fixed program with its view

@@ -95,12 +95,14 @@ private def ordered : Program :=
 
 -- TYPE-8, TYPE-9 and FN-2. The references take no place. Only the
 -- swap in the body puts the substituted type in an exchange operand.
-private def exchangeProgram (withSwap : Bool) : Program :=
-  let refs : List Param := ["target", "incoming"].map fun x => { name := x, kind := "&", ty := tyN "T" }
+private def exchangeProgram (withSwap : Bool) (concrete : Option TyW := none) : Program :=
+  let t := concrete.getD (tyN "T")
+  let gs : List Generic := if concrete.isSome then [] else [{ name := "T", bound := some "drop" }]
+  let refs : List Param := ["target", "incoming"].map fun x => { name := x, kind := "&", ty := t }
   let call := callW (here "swap") (cat 102 118)
     [("first", rd "target" (cat 105 109)), ("second", rd "incoming" (cat 112 117))]
   let body := if withSwap then [stmt (.call call) (cat 102 119)] else []
-  constructed [unitGeneric "exchange" [{ name := "T", bound := some "drop" }] 100 body refs
+  constructed [unitGeneric "exchange" gs 100 body refs
     [.lit "writes", .binder "target", .lit "writes", .binder "incoming"], mainWith []]
 
 private def exchangeReports (withSwap : Bool) (t : Ty) : Option (List Rejection) := do
@@ -113,15 +115,27 @@ private def exchangeReports (withSwap : Bool) (t : Ty) : Option (List Rejection)
 
 private def slotsU64 := Ty.prelude "Slots" [Ty.u64]
 
+private def swapFault : Rejection :=
+  { rule := "TYPE-9", site := cat 102 118,
+    payload := ["call", reprStr (Kernel.Payload.placement slotsU64 .exchangeOperand [.cellContent])],
+    repair := some (reprStr Kernel.Repair.given) }
+
+-- With a concrete signature, typing the very same body identifies the
+-- operand and its site independently of either instance reader.
+#guard
+  let p := exchangeProgram true (some (tyN "Slots" [tyP "u64"]))
+  moduleStaged fixtureParams l3Fixture p bundleModule == [(.semantic, swapFault)]
+
 #guard cleanModules (exchangeProgram true)
 #guard (exchangeReports true slotsU64).isSome
 #guard exchangeReports false slotsU64 == some []
 #guard exchangeReports true (Ty.prelude "ConcurrentHashMap" [Ty.u8]) == some []
-#guard exchangeReports true slotsU64 != some []
-#guard exchangeReports true slotsU64 == some [
-  { rule := "TYPE-9", site := cat 102 118,
-    payload := ["call", reprStr (Kernel.Payload.placement slotsU64 .exchangeOperand [.cellContent])],
-    repair := some (reprStr Kernel.Repair.given) }]
+
+-- This compares the two readers even if both miss the exchange. The
+-- independent instance assertion belongs with functionQuestions (#1272).
+#guard
+  let k : Inst := ⟨.decl bundleModule "exchange", [slotsU64.toTyRef 0], []⟩
+  agrees (exchangeProgram true) ⟨k.fn, [.nominal (.prelude "Slots") [.int 64 false]]⟩ k
 
 private def originalFault (typed : Program) : Bool :=
   chapter6InstanceCheck fixtureParams l3Fixture typed ⟨.decl bundleModule "f", [[.const 1]], []⟩ ==
