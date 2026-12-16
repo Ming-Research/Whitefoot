@@ -19,11 +19,10 @@ target is L13's, an accessible target of the wrong class the role's.
 The key that orders events is
 DIAG-4's (part L14), for which `Select` stands.
 
-What other parts give and the view does not hold enters as `L3Params`: the
-operation table's names (OP-17, part L5), the prelude's declarations beyond
-the names part L13 holds (PRE-1), the prelude's function signatures, the
-operation rows' results (OP-7, part L5) and the effect-row subset judgment
-(EFF-2, part L6).
+The PRE-1 records supply the constructors, built-in bounds and callable
+signatures for every module. `L3Params` supplies the operation names,
+results and heap classifications (part L5) and the effect-row subset
+judgment (EFF-2, part L6).
 -/
 
 namespace Kernel
@@ -200,6 +199,8 @@ structure L3Params where
   after normalization (EFF-1, EFF-2, part L6). -/
   rowSubset : List STok → List STok → Bool := fun a b => a.all b.contains
 
+-- spec PRE-1 731706c22876c655
+-- spec PRE-1 12ac40598d6944af
 /-- Prelude entries whose class is finer than a module path's domain. -/
 def L3Params.prelExtra (_ : L3Params) : List (String × DeclClass) :=
   (Prelude.nominals.flatMap fun (n, d) =>

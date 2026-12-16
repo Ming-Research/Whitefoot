@@ -51,6 +51,7 @@ def walkParts (walk : Ty → Owned → List ObjId) (tys : List Ty) (ps : Parts) 
     | some (some w), some u => walk u w
     | _, _ => []
 
+-- spec PRE-1 796c5ea9e7251eb4
 /-- Walk each stored payload once in logical key order, independently of
 the scan positions chosen for this execution. -/
 def Sparse.walk (visit : Owned → List ObjId) : Sparse → List ObjId

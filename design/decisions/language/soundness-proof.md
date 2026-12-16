@@ -296,12 +296,12 @@ The draft's machine carries each release's type walk, holds a range reference as
 - rejected: an agent proposed leaving the machine unchanged and stating part L4's theorems over a record kept beside it; the owner rejected it, because the machine would still release in the wrong order and hold no range reference, and reference validity could not be computed from its runs.
 
 ### decision lean-map-entries-have-stable-sparse-places
-The common Lean machine gives each byte sequence a stable logical entry place in its map, with an absent entry holding `None` by default and only present entries requiring storage in a complete map.
-- rejected: an agent proposed translating logical places to dense slots in a separate layer. The architect rejected it for the owner because each lookup, growth, reference transfer and release would need a proof of correspondence between the layers.
+Each byte sequence has a stable place in the Lean machine's sparse map. Missing entries read as `None` without a write, so growth preserves references and nested maps use ordinary release.
+- rejected: an agent proposed a separate layer translating logical places to dense slots. The architect rejected it for the owner, because lookup, growth, reference transfer and release would each require a proof that the two layers agree.
 
 ### decision lean-references-carry-their-selecting-key-sets
-A reference in the Lean model carries the key-set places its selection depends on alongside its targets, through aliases, projections and calls, so a write to the selecting set invalidates even an empty selection or one whose keys stay equal.
-- rejected: an agent proposed tracking dependencies in a separate table. The architect rejected it for the owner because the table would need to follow every reference transfer, rebinding and scope exit and be proved to agree with the references.
+Lean references carry their targets and selecting key sets through aliases, projections and calls. A write to a selecting set invalidates even an empty selection or one whose keys stay equal.
+- rejected: an agent proposed tracking dependencies in a separate table. The architect rejected it for the owner, because every transfer, rebinding and scope exit would need to update the table and preserve its agreement with the references.
 
 ### decision update-target-is-marked-on-the-access
 The machine marks an in-place update's take and records the old value, realization matches its place and value to the destination and first argument, and reference validity treats the take as a write.

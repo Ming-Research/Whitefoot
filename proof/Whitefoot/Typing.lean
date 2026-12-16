@@ -134,6 +134,7 @@ def TCtx.elab (cx : TCtx) (pt : Point) (site : Site) (t : TyW) : TM (Option Ty) 
 -- spec FN-2 6830569b03d6a008
 -- spec FN-2 5a5edd6e82be8691
 -- spec FN-2 f8dc190fe9540f52
+-- spec PRE-1 12ac40598d6944af
 /-- Whether a bound admits an argument, the enclosing declaration's type
 parameters having the bounds `ctx`: no bound admits every argument; `drop`
 one with drop; `copy` one with copy; `int` and `float` the integer or the

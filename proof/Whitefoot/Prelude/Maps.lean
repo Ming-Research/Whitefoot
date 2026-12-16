@@ -24,8 +24,10 @@ def mapKeys : Owned → Option (List MapKey)
       | _ => none
   | _ => none
 
+-- spec PRE-1 1246f366fe93646e
 def mapCount (m : Owned) : Option Nat := (mapKeys m).map List.length
 
+-- spec PRE-1 2b0cf4d05c1dac7a
 /-- The original capacity request, retained bytes including spare space,
 and the distinct keys in first-insertion order. -/
 structure KeySet where
@@ -143,6 +145,8 @@ structure StorageCost where
   required : List Nat := []
   moves : List StorageMove := []
 
+-- spec PRE-1 02e5947024fa801f
+-- spec PRE-1 b4315ffb9189f251
 /-- The final holding and the peak increase over the entry holding. -/
 def StorageCost.account (c : StorageCost) (entry : Nat) : Option (Nat × Nat) := do
   let acquired := c.moves.filterMap fun
@@ -158,6 +162,7 @@ def StorageCost.account (c : StorageCost) (entry : Nat) : Option (Nat × Nat) :=
   guard (retained < modulus)
   return (retained, peak - entry)
 
+-- spec PRE-1 efa8b3c1a78d90d0
 /-- A single assignment of positions for the entire execution. Neither
 the identity of a map nor a scan's limit or count is an argument. -/
 structure MapInputs where
@@ -181,6 +186,8 @@ private def extend (input : MapInputs) (ks : KeySet) (ordered : List MapKey) :
   guard out.valid
   return (out, increase)
 
+-- spec PRE-1 2b0cf4d05c1dac7a
+-- spec PRE-1 7ec0d4b3ba396750
 def insert (input : MapInputs) (ks : KeySet) (key : MapKey) : Option (KeySet × Nat) := do
   guard ks.valid
   let (out, _) ← input.extend ks [key]
@@ -198,6 +205,12 @@ private def orderedFrom (input : MapInputs) (cursor : Nat) (keys : List MapKey) 
     let j := (input.position b).val
     if i == j then byteOrder a b else decide (i < j)
 
+-- spec PRE-1 fdbfdb160fe88bec
+-- spec PRE-1 0392250b3c777228
+-- spec PRE-1 30f005b129504fac
+-- spec PRE-1 02e5947024fa801f
+-- spec PRE-1 b4315ffb9189f251
+-- spec PRE-1 1634590e4d28f23e
 /-- The input extent is a mathematical endpoint. Count is a hint to its
 producer and imposes no condition on it. Only the result wraps. -/
 def scan (input : MapInputs) (m : Owned) (cursor extent : Nat) (limit : Option Nat)

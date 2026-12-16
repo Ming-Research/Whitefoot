@@ -1753,6 +1753,7 @@ def captureSelectors (c : Ctx Ty) (val : Valuation) (act : ActId) (s : CaptureSt
     | _ => inherited p
   | _, _ => []
 
+-- spec PRE-1 796c5ea9e7251eb4
 /-- Resolve the selecting set in the same snapshot as the map. The
 capture symbol must encode exactly the keys at the recorded read. -/
 def formationReads (c : Ctx Ty) (val : Valuation) (act : ActId) (s : CaptureState Ty)

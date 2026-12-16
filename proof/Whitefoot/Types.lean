@@ -47,6 +47,7 @@ inductive Bound where
 
 namespace Bound
 
+-- spec PRE-1 12ac40598d6944af
 /-- Whether every argument the bound admits has copy: `copy` asks for it, and
 `Int`, `Eq` and `Float` admit only copy types. -/
 def grantsCopy : Bound → Bool
@@ -333,6 +334,51 @@ def measureField (name : String) : Field := { name, ty := Ty.u64, readonly := tr
 
 namespace Prelude
 
+-- spec PRE-1 c1a962489c0554c3
+-- spec PRE-1 286039ff24f683c5
+-- spec PRE-1 07d08d2f3fa3f3f8
+-- spec PRE-1 af63f04c86020e88
+-- spec PRE-1 446c10ec41bf671b
+-- spec PRE-1 931228e866a5848f
+-- spec PRE-1 3c7bd702d4610ab0
+-- spec PRE-1 a894813677707237
+-- spec PRE-1 ad7ab2b1180fc6d0
+-- spec PRE-1 34a65ed88c92747b
+-- spec PRE-1 5d49bfab20f3758b
+-- spec PRE-1 76cf477a22294c50
+-- spec PRE-1 e987c31356bd73cd
+-- spec PRE-1 2941dbb8b7399898
+-- spec PRE-1 fb1677161fffcdd1
+-- spec PRE-1 6156a3eb5fa2a790
+-- spec PRE-1 5002ad7e4e8378f8
+-- spec PRE-1 a5826701026dfe07
+-- spec PRE-1 212b18f502ab88e0
+-- spec PRE-1 cd8d07611bd06bcf
+-- spec PRE-1 7b0f59224ee020a0
+-- spec PRE-1 59a6eddca2a5399b
+-- spec PRE-1 c9721244d28eaf01
+-- spec PRE-1 ba4bd305c2e8cebb
+-- spec PRE-1 beb2fa4d7e65f5c8
+-- spec PRE-1 e121aeba74da3314
+-- spec PRE-1 50773538a20fe239
+-- spec PRE-1 4b635a9f025cbb36
+-- spec PRE-1 724be22c7cfa628f
+-- spec PRE-1 522b42f09b549c14
+-- spec PRE-1 ee54b0f4d0dab7d3
+-- spec PRE-1 0b702c14fb86810b
+-- spec PRE-1 2f0e59cce085ce69
+-- spec PRE-1 86635385b7d725f6
+-- spec PRE-1 dc4b61a09b58b7d9
+-- spec PRE-1 6f3d74e8afc0d856
+-- spec PRE-1 8714a123efc1393a
+-- spec PRE-1 c2468b9cfa5b6504
+-- spec PRE-1 a3de3e2191f35806
+-- spec PRE-1 69ee07fc842d7270
+-- spec PRE-1 0dec7d5d5a3c4a2c
+-- spec PRE-1 40e5c97a93b8ef7e
+-- spec PRE-1 c5b24b5e26c98817
+-- spec PRE-1 cc75bcdcf63fde80
+-- spec PRE-1 923add7a0d7d36c0
 /-- The prelude's opaque structs and enums as appendix A declares them. -/
 def decls : List (DeclId × Decl) :=
   let t0 := Ty.param 0

@@ -51,6 +51,7 @@ private def arguments (starts : Bool) : List (Param Ty) → List (Actual P) →
     | _, _, _ => .outside "prelude argument mode"
   | _, _, _ => .outside "prelude argument count"
 
+-- spec PRE-1 c602848334d30c76
 /-- Each PRE-1 declaration has exactly one result. In a return expression
 the destination is the caller's temporary and the resume point returns it. -/
 def Definition.invoke (d : Definition P) (xs : List (Actual P)) (dest : Place)
@@ -125,6 +126,7 @@ private def variantResult (name : String) (vs : List Owned) : Row P :=
   | some v => ret v
   | none => .outside "unknown prelude result"
 
+-- spec PRE-1 7b31b400442cb178
 /-- A close's state can itself be None. Only vacancy means that no
 transfer occurred. The interpreter discharges end-of-life work first. -/
 private def receive (a : ActId) : Row P :=
@@ -140,6 +142,8 @@ def takeResult (a : ActId) : Row P :=
     | .owned v => ret v
     | _ => .outside "the result is a reference"
 
+-- spec PRE-1 0bbb3385d9b39366
+-- spec PRE-1 93ba87aaa1cc22bf
 /-- The binding row and the supplied definition use exactly the same
 operation. Only the supplied path needs a private result and a return. -/
 def objectDefinition (fn : Fn Ty RelClause) (p : Param Ty) (op : ObjectOp)
@@ -150,6 +154,7 @@ def objectDefinition (fn : Fn Ty RelClause) (p : Param Ty) (op : ObjectOp)
     if p.mode == .owned then Row.consume q k else Row.read q k
   { fn, entry, first, after := some takeResult }
 
+-- spec PRE-1 2b2ce4ebf8db95e4
 /-- The observation of a cell and each claim is a single word access.
 A losing claim has no new value. The continuation sees the old value
 and applies the very transition that performed the update. -/
@@ -173,12 +178,14 @@ private def decision (cell : Held) (wish : Option Owned) : Row P :=
     | _ => .outside "expected a decision cell handle"
   | _ => .outside "expected a decision cell reference"
 
+-- spec PRE-1 0bbb3385d9b39366
 /-- Frozen.inner projects the value root belonging to this same handle. -/
 def frozenInner (handle : Held) (k : Place → Row P) : Row P :=
   match handle with
   | .owned (.handle o) => k ⟨.frozen o, []⟩
   | _ => .outside "expected a frozen handle"
 
+-- spec PRE-1 14e413f0394f42ed
 /-- Keep the map allocation at its current place. Only the detached
 contents go to the leaving edge, with the map's derived traversal. -/
 private def clearMap (a : ActId) (map : Held) (walk : Owned → List ObjId) (next : P) : Row P :=
@@ -218,6 +225,8 @@ private def takeArgs (a : ActId) : List (Param Ty) → (List Held → Row P) →
     if p.mode == .owned then .consume (Place.binding a p.name) next
     else .read (Place.binding a p.name) next
 
+-- spec PRE-1 943bb8f8e1b9546e
+-- spec PRE-1 fbf3ec177c793004
 private def withReport (inputs : Inputs) (name : String) (args : List Held) (report : Held) :
     Row P :=
   match name, args with
@@ -230,6 +239,12 @@ private def withReport (inputs : Inputs) (name : String) (args : List Held) (rep
     natArg limit fun n => scan inputs m c keys (some n) report
   | _, _ => .outside "incorrect input arguments"
 
+-- spec PRE-1 2e5687a2998c681e
+-- spec PRE-1 2b2ce4ebf8db95e4
+-- spec PRE-1 60d66e0d4dd85a76
+-- spec PRE-1 93ba87aaa1cc22bf
+-- spec PRE-1 7b31b400442cb178
+-- spec PRE-1 c602848334d30c76
 /-- Link the selected PRE-1 function to its machine implementation.
 The types read here are the instantiated parameter types. No source body
 is manufactured for a supplied definition. -/

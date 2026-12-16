@@ -107,6 +107,8 @@ def parseFence (lines : List String) : Option Tree := do
   let ts ← (formSegment 0 (bytesOf ("\n".intercalate lines))).toOption
   (derive "program" ts).toOption
 
+-- spec PRE-1 ca8f153141957d29
+-- spec PRE-1 79e0b60540882cfa
 def readFunctions (lines : List String) : Option (List Function) := do
   let tree ← parseFence lines
   let fs ← tree.kids.mapM readFunction
