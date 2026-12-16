@@ -74,7 +74,16 @@ def ViewOf (enc : Encoding) (pr : Params) (l3 : L3Params) (p : Program) : Prop :
     (∀ j site, Modules.CallStep.inst j site ∈ Modules.callsOf pr typed key ↔
       ∃ dst, Requests pr l3 p i dst site ∧ j = enc.pack dst) ∧
     (∀ ref, ref ∈ Modules.typesOf typed key ↔
-      ∃ t, TypeRoot pr l3 p i t ∧ ref = t.toTyRef 0)
+      ∃ t, TypeRoot pr l3 p i t ∧ ref = t.toTyRef 0) ∧
+    key = encoding.pack i
+
+/-- A call site can name several instances. The forward key keeps the
+same requester at its row even when the typed calls admit several views. -/
+theorem ViewOf.agree {enc enc' : Encoding} {pr : Params} {l3 : L3Params}
+    {p : Program} {r : Modules.DeclRef} {i : Instance}
+    (v : ViewOf enc pr l3 p) (w : ViewOf enc' pr l3 p)
+    (entry : Entry pr l3 p r) (reach : Reachable pr l3 p r i) : enc.pack i = enc'.pack i :=
+  (v r entry i reach).2.2.2.2.2.2.2.2.trans (w r entry i reach).2.2.2.2.2.2.2.2.symm
 
 /-- Select an application by its root and head token. A nested FN-3
 group contributes to the enclosing header. The interface application
