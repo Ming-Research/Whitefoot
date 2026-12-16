@@ -14,21 +14,10 @@
 # Only host setup and job scheduling belong here; adding a correctness group
 # or changing its commands requires no second workflow inventory update.
 #
-# A run checks a revision that is about to merge: a push to main that is not
-# the engine's merge of a work (the engine checked that commit by hand before
-# it merged it), a push to a branch
-# with an open ready pull request, the opening or reopening of a ready pull
-# request, the event of marking one ready, and a manual run. A draft pull
-# request is still being written, so a push to its branch, like a push to a
-# branch with no open pull request or to a tag, ends after the first job with
-# every check skipped; while writing, a temporary workflow (`tmp-` file, see
-# AGENTS.md, "Checks") gives the author the result for what the change
-# touches, and the author starts this workflow by hand once, after the review
-# has passed. Marking the pull request ready then skips this workflow when
-# its head already has that successful manual run, and runs it when nobody
-# has. The first job decides with .github/gate-scope.sh, which io-hosts.yml
-# shares. Branch names decide nothing: research and code work share `claude/`
-# names, and a research branch with a pull request needs its gate to merge.
+# .github/gate-scope.sh defines which pushes, pull request events and
+# dispatches run the gate. While writing, a temporary workflow (`tmp-` file,
+# see AGENTS.md, "Checks") gives the author the result for what the change
+# touches. The author starts this workflow by hand after review passes.
 #
 # A checked revision runs every group on Linux only, the slowest two in parts
 # that each compile for themselves and run a share of the group's tests, so
@@ -53,9 +42,8 @@
 # The wf-agents engine runs this workflow as one of its full workflows
 # (`ci.full` of wf-agents.toml), by hand on main's file, giving the commit to
 # merge (`commit`) and a value only its request knows (`call`), which the
-# run's name holds so that the engine finds the run it asked for. Such a run
-# checks out that commit in every job, compares the design tree with the
-# commit's fork point from main, and has a concurrency group of its own.
+# run's name holds so that the engine finds the run it asked for. The run
+# checks out the requested commit and has a concurrency group of its own.
 # Its group jobs are named `<group> (<os>) of <commit>` so an ordinary run
 # can distinguish them from its own. Each group job writes JUnit XML for its
 # tests and steps, plus timing and budget CSVs (.github/junit.py).
@@ -175,8 +163,8 @@ jobs:
           selected=$(sh .github/gate-matrix.sh "$PLATFORMS")
           echo "$selected" >> "$GITHUB_OUTPUT"
           echo "Jobs: $(echo "$selected" | sed -n 's/^jobs=//p')" >> "$GITHUB_STEP_SUMMARY"
-      # Whether this revision is checked. A failed query fails the run rather
-      # than quietly skipping the gate.
+      # .github/gate-scope.sh defines when to check and how to handle GitHub
+      # query results.
       - name: Choose whether to check
         id: scope
         env:
@@ -246,7 +234,7 @@ jobs:
         # (wf-gate-no-macos, compiler/verification).
         include: ${{ fromJSON(needs.groups.outputs.matrix) }}
     steps:
-      # Only the static group reads history (the merge base, the released
+      # Only the static group reads history (the review base, the released
       # archives against main) and the design-tree skill's lint and CI base
       # script, design/skill, a submodule; no other group's recipe or test
       # runs git, so each of them takes the one commit.
@@ -279,12 +267,9 @@ jobs:
           git fetch --no-tags --prune origin +refs/heads/main:refs/remotes/origin/main
           git log --oneline -1 refs/remotes/origin/main
 
-      # A main push must compare with its previous tip, not origin/main after
-      # checkout. Work branches use their fork point; manual main runs use
-      # the first parent. Missing bases fail instead of skipping the check.
-      # A run the engine asked for checks a commit that is not main's head
-      # though the run is asked on main: its change is what it holds beyond
-      # main, so its base is its fork point from main.
+      # Batch dispatches use the verified manifest base. Engine dispatches
+      # without a manifest use the merge base with origin/main. For other
+      # events design/skill/review-base.sh selects the design review base.
       - name: Select the design review base
         if: matrix.group == 'static'
         env:

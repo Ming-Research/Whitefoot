@@ -10,14 +10,11 @@
 # The wf-agents engine runs this workflow as one of its full workflows
 # (`ci.full` of wf-agents.toml), by hand on main's file, giving the commit to
 # merge (`commit`) and a value only its request knows (`call`), which the
-# run's name holds. Such a run first asks whether the commit's change from its
-# fork point with main touches the paths below that start a pull request's
-# run, and runs the sanitizers only where it does, so that no macOS runner is
-# taken for a change that leaves the map alone; it has a concurrency group of
-# its own that no other run cancels, and ends with the job `Test results`,
-# which says how each other job ended as JUnit XML in the
-# artifact `test-results`, which the engine reads. Every other run skips the
-# first job and the last.
+# run's name holds. The scope job uses the verified manifest base for a batch
+# dispatch and the merge base with origin/main for an engine dispatch without
+# a manifest. The sanitizers run only when the change touches the paths listed
+# below. The engine run has its own concurrency group and reports each job as
+# JUnit XML in the `test-results` artifact.
 name: map-sanitizers
 
 run-name: ${{ inputs.call && format('map-sanitizers {0} on {1}', inputs.call, inputs.runner) || '' }}
@@ -68,8 +65,7 @@ env:
   WHITEFOOT_LOT_MANIFEST: ${{ inputs.batch_manifest }}
 
 jobs:
-  # Only in a run the engine asked for: whether the commit's change touches
-  # the paths that start a pull request's run, listed above.
+  # Validate any batch manifest and decide whether the dispatch needs checks.
   scope:
     name: Choose whether to check
     if: ${{ inputs.call || inputs.batch_manifest != '' }}

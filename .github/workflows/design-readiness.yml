@@ -10,11 +10,9 @@
 # The wf-agents engine runs this workflow as one of its full workflows
 # (`ci.full` of wf-agents.toml), by hand on main's file, giving the commit to
 # merge (`commit`) and a value only its request knows (`call`), which the
-# run's name holds. Such a run checks out that commit and compares it with its
-# fork point from main, has a concurrency group of its own that no other run
-# cancels, and ends with the job `Test results`, which says how the check
-# ended as JUnit XML in the artifact `test-results`, which
-# the engine reads. Every other run skips that job.
+# run's name holds. The run checks out the requested commit, has its own
+# concurrency group and ends with the job `Test results`. That job reports the
+# result as JUnit XML in the `test-results` artifact for the engine.
 name: design-readiness
 
 run-name: ${{ inputs.call && format('design-readiness {0} on {1}', inputs.call, inputs.runner) || '' }}
@@ -84,10 +82,10 @@ jobs:
         run: |
           git fetch --no-tags --prune origin +refs/heads/main:refs/remotes/origin/main
 
-      # A pull request checks out its merge commit, so the review base is
-      # main's tip; a main push compares with its previous tip. A run the
-      # engine asked for checks a commit that is not main's head though the
-      # run is asked on main: its base is its fork point from main.
+      # A batch dispatch uses the verified manifest base and the readiness
+      # check compares consecutive landings. Engine dispatches without a
+      # manifest use the merge base with origin/main. For other events
+      # design/skill/review-base.sh selects the review base.
       - name: Select the design review base
         id: base
         env:
