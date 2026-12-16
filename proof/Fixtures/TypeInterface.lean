@@ -339,7 +339,7 @@ private def entryProbe (program : Nat → Program) (n : Nat) : Option (Site × L
 -- FN-2 and TYPE-9. Holder<T> stores T directly. Only after substitution
 -- does Paged take either the field itself or the content of its Box.
 private def fieldProbe (boxed : Bool) :
-    Option (List Ty × List Rejection × List Rejection × List (Stage × Rejection) × List Rejection) :=
+    Option (List Ty × List Rejection × List Rejection × List (Stage × Rejection)) :=
   let d : DeclView := {
     kind := .struct, name := "Holder", generic := true, site := cat 2 12,
     header := { generics := [{ name := "T" }] },
@@ -363,15 +363,14 @@ private def fieldProbe (boxed : Bool) :
     match definitionOf p fn, run.checked.head? with
     | some (m, f, body), some (reports, [(task, faults)]) =>
       let sc := NameScope.of fixtureParams l3Fixture p m f body
+      -- The root has an empty key. Its function checks still see the binding.
       let expected := questionsAt sc (Inventory.ofProgram fixtureParams l3Fixture p) (root fn)
-      if task.request != cat 40 80 then none
+      if reports != expected || task.request != cat 40 80 then none
       else some ((visitKeys (inspectedNominals run)).filterMap typePart, reports, faults,
-        entryConditions fixtureParams probeFuel checks fixtureSupplied typed u e, expected)
+        entryConditions fixtureParams probeFuel checks fixtureSupplied typed u e)
     | _, _ => none
   | _, _ => none
 
--- The root has an empty key. Its function checks still see the binding.
-#guard (fieldProbe false).any fun (_, reports, _, _, expected) => reports == expected
 #guard
   let paged := Ty.prelude "Paged" [Ty.u64]
   let fault : Rejection := {
@@ -381,10 +380,10 @@ private def fieldProbe (boxed : Bool) :
     repair := some (reprStr Kernel.Repair.given) }
   let binding := { fault with site := cat 23 34, payload := fault.payload.take 2 }
   fieldProbe false == some ([Ty.named (.program bundleModule "Holder") [paged] []],
-    [binding], [fault], [(.semantic, binding), (.semantic, fault)], [binding])
+    [binding], [fault], [(.semantic, binding), (.semantic, fault)])
 
 #guard fieldProbe true == some
-  ([Ty.named (.program bundleModule "Holder") [Ty.prelude "Box" [Ty.prelude "Paged" [Ty.u64]]] []], [], [], [], [])
+  ([Ty.named (.program bundleModule "Holder") [Ty.prelude "Box" [Ty.prelude "Paged" [Ty.u64]]] []], [], [], [])
 
 -- Check the template questions and the consumer of the encoded instance.
 private def checksConsts (sc : NameScope) (ns : List Nat) (expected : List Rejection) : Bool :=
