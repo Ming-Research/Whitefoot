@@ -304,9 +304,10 @@ The table assigns the 41 original statements and 17 additional statements
 registered as open in `proof/Whitefoot/theorems.txt`, #1061's five
 statements of parts 13a to 13e, and the five statements of piece 11's parts
 3 to 7, which `TypeProof/Sources.lean` states. Piece 11 is proved in seven
-parts, each an item: the rows of #1059 and #1267 to #1272. A premise that a
-part's own research adds is another piece's or part's statement, recorded in
-the part's row. Piece 13 takes `ViewOf` and `Entry` as hypotheses
+parts, the rows of #1059 and #1267 to #1272. Part 4 has four items,
+[the module verdicts and their three premises](#module-verdicts-and-source-records-1269).
+The row for each part records the statements it takes from other pieces
+or parts. Piece 13 takes `ViewOf` and `Entry` as hypotheses
 (`successors_of_view`), which piece 11's parts 6 (#1271) and 4 (#1269)
 supply, so its row names piece 11 as a whole.
 
@@ -326,8 +327,11 @@ supply, so its row names piece 11 as a whole.
 | 11 #1059 | `Typing.lean` | Part 1: the repairs of [Typing's statements](#typings-statements-1059), `AssignStoresOnce`, `TypingFillsView`, `L3.valueType_iff`, and `typedViewSources_of_parts`, which gives `TypedViewSources` from the statements of parts 3 to 7 | None |
 | 11 #1267 | `TypingState.lean` | Part 2: `NoReferenceStored` and `BinderTypeFunctional` | None |
 | 11 #1268 | `EntryViews.lean` | Part 3: `TypedViewsEntryFree`, typing's view and inventory under a changed entry list | None |
-| 11 #1269 | `ModuleVerdicts.lean` | Part 4: `ModuleVerdictSources`, `Formed`, `PassesFN6`, `Regular` and the selected entries from module acceptance | 2, 10 |
-| 11 #1270 | `ScopeTypes.lean` | Part 5: `ScopeTypeSources` | 2, 5, 6, 9, 10, `ModuleVerdictSources` |
+| 11 #1269 | `ModuleVerdicts.lean` | Part 4a, source record conditions, lookup correction, three shared statements, entry proof and `moduleVerdictSources_of_parts` | `InventorySources` (10) and the statements of 4b–4d |
+| 11 report transfer | `ModuleReports.lean` | Part 4b, `ModuleReportSources`, including original TYPE-9 checks | No formation or resolution premise |
+| 11 argument resolution | `ModuleResolution.lean` | Part 4c, `ModuleResolutionSources`, the two resolution facts given the original reports | Inventory and lookup statements of 10 |
+| 11 field types | `ModuleFields.lean` | Part 4d, `ModuleFieldSources`, field application and scope given the original reports and `ArgumentsPass` | Written expansion and argument type clauses of 2, 10, `NoReferenceStored` (#1267) |
+| 11 #1270 | `ScopeTypes.lean` | Part 5: `ScopeTypeSources` | 2, 5, 6, 9, 10, `ModuleVerdictSources`, `ModuleReportSources` |
 | 11 #1271 | `Views.lean` | Part 6: `ViewSources`, the encoder and `ViewOf` | 2, 9, 10, `ModuleVerdictSources`, `ScopeTypeSources`; part 1's `TypingFillsView` and `L3.valueType_iff` as merged lemmas |
 | 11 #1272 | `Roots.lean` | Part 7: `SuccessfulRootsHold`, whose statement takes `ViewOf` as a hypothesis | 6, 16 |
 | 12 #1060 | `Graph.lean` | `WrittenEdges` gives the complete ordered FN-6 graph and its decision including rejection sites | 2, 9, 10 |
@@ -414,8 +418,8 @@ The shared files imported by `Interface.lean` divide the remaining work.
   actual. Module components count locally supplied callbacks directly,
   independently of the foreign body. FN-6 reports at the supplier.
   Composition resolves calls over the unit for the execution closure.
-- #1269 is to supply `InitializersResolved` and `ArgumentNamesResolved` through
-  `ModuleVerdictSources`' `Formed`. MOD-5 alone is insufficient (see
+- Part 4c supplies `InitializersResolved` and `ArgumentNamesResolved`.
+  #1269 joins these into `ModuleVerdictSources`' `Formed`. MOD-5 alone is insufficient (see
   [the module verdict probes](#module-verdicts-and-source-records-1269)). #1050
   proves `BindingApplication` and `InitializerChecks` in `ApplicationChecks`.
   A binding checks the ordered expanded kinds against the interface
@@ -1035,7 +1039,7 @@ Leave full selection to #1262. Its 4dcc11423 reads written paths **and**
 prefilled calls. Selection of all call targets does not imply preservation
 of an arbitrary prefilled record.
 
-The proposed boundary records which inputs represent source. Erasing
+The chosen boundary records which inputs represent source. Erasing
 typing output fixes the input, qualified occurrences have the corresponding
 path uses for MOD-5 and token lists represent complete syntax. These are
 obligations for the projection to L13's one record view. They say nothing
@@ -1073,6 +1077,50 @@ congruence proof would follow the readers in `Names`, `Declarations`,
 uses 641 lines of `EntryCongruence` for a change that keeps declarations
 identical. Erasure adds a pass over the records but avoids maintaining a
 congruence lemma for each typing operation.
+
+**The four items.** The architect chose source records with explicit
+format conditions and the four-way split. The names in the statement map
+are the planned interface. #1269 delivers part 4a, estimated at 500–1,000
+lines. Parts 4b, 4c and 4d can proceed independently after that. Proving
+that the syntax tree projection supplies the format conditions is another
+item. Those conditions must remain visible wherever acceptance of the
+executable check is used to construct the L3 premise, in particular in the
+second direction of `AcceptedClosureEnds`.
+
+Keep the three original `ModulesPass` clauses available separately. Require
+unfilled records for erasure, occurrence coverage for qualified paths in
+their grammar-selected domain, and well-shaped token streams. Check each
+separately stored argument before flattening it. `takeItems` in
+`Declarations.lean` reads prefix lengths but cannot distinguish a type
+position from an argument position. Respect GRAM-2 and GRAM-3 there.
+For a const declaration consume exactly one value, counting the children
+of lists and the fields of constructions. Count their written arguments
+separately. These checks need neither a successful lookup nor a type.
+Retain aliases at their own headers and match uses within their own file.
+
+The join in 4a specializes the three statements to the same source,
+inventory and verdict. Part 4b supplies module and per-declaration reports,
+including empty binding-cycle and argument lists. Part 4c uses those
+reports to supply both name facts. With the inventory check this gives
+`ArgumentsPass`, which 4d can then use. Its `Applied` and `Scoped` facts
+give the field clauses of `WellFormed` as well. Piece 10 supplies
+distinctness, the program inventory and MOD-15. Empty original module
+reports give `PassesFN6`. The same program witnesses `Regular`.
+
+For an existing entry definition, the bundle invocation already reads
+`definitionOf`. A graph entry belongs to the source unit by formation
+(see `graph_module` in `TypeProof/Calls.lean`). MOD-15 compares the
+interface to the first matching definition and reports every later one.
+Thus the definition found in `implRecords` is that first one. Normalization
+maps the generic list, preserving emptiness. A missing definition still
+belongs to the composition check.
+
+Main at b8ab24985 includes #1278's restriction of independent prelude
+candidates in `moduleCandidates` for single names. It leaves the qualified
+branch of `lookup` unchanged. Preserve its success case when repairing
+the class failure. `TypeProof/PartTypes.lean`'s `target_source` unfolds
+that branch and `Fixtures/Chapter6.lean`'s `groupFieldScope` checks the
+separate single-name case.
 
 ### Instance finiteness (#1061)
 
