@@ -917,7 +917,7 @@ private theorem named_head {sc : NameScope} {s : Site} {w : TyW}
 
 /-! ## Group names and type names -/
 
-private theorem candidate_mem (x : Found) (xs acc : List Found)
+theorem candidate_mem (x : Found) (xs acc : List Found)
     (mem : x ∈ xs.foldl (fun a y => if a.any (·.key == y.key) then a else a ++ [y]) acc) :
     x ∈ acc ∨ x ∈ xs := by
   induction xs generalizing acc with
