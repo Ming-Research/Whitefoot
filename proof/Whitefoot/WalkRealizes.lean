@@ -256,13 +256,18 @@ symbols wherever no valid reference variable is one a loop may rebind. -/
 theorem capturesKept_const {env : Env} (h : noReboundHolders tc pr prog = true) :
     CapturesKept c env tc pr prog nodeOf (fun _ _ => v) := by
   have key : ∀ fn j b a, prog[fn]? = some b → (analyzeBody tc (pr fn) b).pass.ins[j]? = some (some a) →
-      ∀ store act, CapturesCarried tc (reboundAt b j) a v v store act := by
-    intro fn j b a hb ha store act g hg hinv
-    exact ⟨fun hr _ => absurd hr (not_rebound_of_noReboundHolders h hb ha hg hinv),
-      fun _ _ _ _ _ => rfl⟩
+      ∀ store act rt, CapturesCarried tc (reboundAt b j) a v v store act ∧
+        HeaderLayouts tc (reboundAt b j) a v store rt act := by
+    intro fn j b a hb ha store act rt
+    constructor
+    · intro g hg hinv
+      exact ⟨fun hr _ => absurd hr (not_rebound_of_noReboundHolders h hb ha hg hinv),
+        fun _ _ _ _ _ => rfl⟩
+    · intro g hg hinv hr
+      exact absurd hr (not_rebound_of_noReboundHolders h hb ha hg hinv)
   intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
-  exact ⟨fun _ _ fn j b a _ hb ha => key fn j b a hb ha _ _,
-    fun _ _ _ _ _ _ fn j b a _ hb ha => key fn j b a hb ha _ _,
+  exact ⟨fun _ _ fn j b a _ hb ha => key fn j b a hb ha _ _ _,
+    fun _ _ _ _ _ _ fn j b a _ hb ha => key fn j b a hb ha _ _ _,
     fun _ _ _ _ _ _ _ _ => rfl⟩
 
 /-- A code realizes its program under every environment where its program

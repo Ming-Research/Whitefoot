@@ -3007,8 +3007,22 @@ premise to prove `RowEditShares`. Discharging it with the walk proof
 gives the statement `RowSharingInduction` consumes. None of the three
 proofs uses `RowInvalidationSound`, the row induction or survival to
 the end of the row. The table above describes the division of work.
-At the checked revision `RowBindingShares` and `RowEditShares` are
-open and the separate walk statement has yet to be added.
+The three open statements are in `OwnProofs/Interface.lean`.
+`RowEdit.compose` checks how they feed the induction. The walk takes
+one table of root declarations. The access argument must also relate
+that table to the stack lookup after the instruction, including any
+binding that supplies the type of an atomic state.
+
+**Carrying the layout at a header.** A selecting alternative alone
+does not identify the storage bases used to reach a leaf, as the
+record example shows. `HeaderLayouts` asks the arriving valuation to
+select through compatible bases whenever an assignment of the header
+offsets does so. This concerns only the known path in the arrival
+store. `TargetIdentities.known_header` transports the incoming path
+under substitution, and `stable_known` permits shortening it. The map
+is then renewed from the actual holder. For a retained identity the
+proof uses the same incoming alternative and carries its suffix under
+unchanged symbol values. Neither case asks for sharing on arrival.
 
 #### Which facts are available at the binding and at replay? (#1337)
 

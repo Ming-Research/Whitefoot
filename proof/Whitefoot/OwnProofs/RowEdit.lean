@@ -79,6 +79,33 @@ theorem slot_types {rt : Root → Option Ty} {b : Place} {es : List Place} {t e 
       simp only [Place.below, hr, Option.bind_some, route_append h, route, outer, el, beq_self_eq_true,
         ite_true, Bool.false_eq_true, ite_false]
 
+/-- The one base lookup of the range check suffices to type all the
+ordered elements. The declaration must accept a range even for an
+empty list, when element membership says nothing. -/
+theorem range_types [DecidableEq Ty] {rt : Root → Option Ty} {b : Place} {es : List Place} {want : Ty}
+    (h : selectionTyped tc s rt want (.elems b es) = true) :
+    ∃ t e, storageAt tc s rt b = some t ∧ tc.elem t = some e ∧ tc.rangeElem? want = some e ∧
+      es.Nodup ∧ ∀ p ∈ es, addressTy tc s rt p = some e := by
+  cases hb : storageAt tc s rt b with
+  | none => simp [selectionTyped, hb] at h
+  | some t =>
+    simp only [selectionTyped, hb, Option.any_some, Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨slots, unique⟩ := ov_range_ok h.2
+    have element : ∃ e, tc.elem t = some e := by
+      unfold storageAt at hb
+      cases hp : addressTy tc s rt b with
+      | none => simp [hp] at hb
+      | some a =>
+        by_cases outer : (tc.primitive a || tc.handle a) = true
+        · simp [hp, outer] at hb
+        cases he : tc.elem a with
+        | none => simp [hp, outer, he] at hb
+        | some e =>
+          have eq : a = t := by simpa [hp, outer, he] using hb
+          exact ⟨e, eq ▸ he⟩
+    obtain ⟨e, he⟩ := element
+    exact ⟨t, e, rfl, he, h.1.symm.trans he, unique, slot_types hb he slots⟩
+
 theorem fresh_fold [DecidableEq Ty] {rt : Root → Option Ty} (ss : List (StepR Ty))
     (start : Option Sel) {y : Sel}
     (ok : ss.foldl (fun o a => o.bind fun z => freshStep tc val s rt z a) start = some y) :
@@ -346,6 +373,19 @@ theorem selected_resolved {h : Holder Ty} {w : RowSelection Ty} {es : List RowEv
   simp only [Realized.outAt, Realized.analysis, d.body, Option.map_some, Option.bind_some] at ho
   exact fun he => ((pass.outGood hj ho).holders.paths h hm w.loc hs.member).known _ he rfl
 
+theorem selected_known {h : Holder Ty} {w : RowSelection Ty} {es : List RowEvent}
+    (hs : RowSelected d h s es w) :
+    w.Known d.R.tc (d.R.val d.m d.f) d.f.act s (d.R.rootTy d.st.frames s) d.b h :=
+  ⟨hs.root, hs.places, hs.member, hs.selection, hs.2⟩
+
 end
+
+/-- The access argument consumes the walk result. The row induction
+then uses the resulting access theorem and the binding theorem. -/
+theorem compose (induct : RowSharingInduction) (compare : RowComparisonSound)
+    (prefixes : RowPrefixCorrespondence) (binding : RowBindingShares)
+    (walk : RowEditWalk) (access : RowEditWalk → RowEditShares) :
+    RowKeepsSharing ∧ RowCoversApart ∧ RowCallApart :=
+  (induct compare prefixes binding (access walk)).2
 
 end Kernel.RowEdit

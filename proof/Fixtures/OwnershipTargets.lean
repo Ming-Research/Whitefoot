@@ -109,18 +109,18 @@ selects its reference and does not read below its target, beside one that
 does; `SuffixPrefix`, two of one target identity the judgment keeps apart
 whose places are not; and two counts, `cover` for a variable that reads below
 a target identity and `pair` for two of one identity. -/
-def frameTargets (tc : TypeCells T) (L : Lowered) (vals : Vals) (G : Tgts) (m : Machine Pt) (g : Frame Pt) :
-    List Finding :=
-  match stateIn tc L g.point with
-  | none => []
-  | some a =>
+def frameTargets (tc : TypeCells T) (L : Lowered) (vals : Vals) (G : Tgts) (m : Machine Pt)
+    (frames : List (Frame Pt)) (g : Frame Pt) : List Finding :=
+  match stateIn tc L g.point, L.prog[g.point.1]? with
+  | some a, some b =>
+    let rt := frameTypes L frames m.store
     let val := valOf vals g.act
     let gm := mapOf G g.act
     let here := s!"function {g.point.1} node {g.point.2}"
     let hs := holdersAt tc val m.store g.act gm a
     let pr := L.pr g.point.1 g.point.2
     let shared : List Finding := a.holders.filterMap fun h =>
-      if targetsShared tc val m.store g.act gm { a with holders := [h] } then none
+      if targetsShared tc val m.store rt b g.act gm { a with holders := [h] } then none
       else some ("TargetsShared", s!"{here}: {h.name}")
     let single : List Finding := hs.flatMap fun h =>
       (if !h.strong.isEmpty && h.strong.length != h.weak.length then [("pointwise", s!"{here}: {h.name}")]
@@ -132,6 +132,7 @@ def frameTargets (tc : TypeCells T) (L : Lowered) (vals : Vals) (G : Tgts) (m : 
       (if same then [("pair", s!"{here}: {g1.name}, {g2.name}")] else []) ++
       (if bad then [("SuffixPrefix", s!"{here}: {g1.name} above {g2.name}")] else [])
     shared ++ single ++ pairs
+  | _, _ => []
 
 /-- The identities of a frame that arrives at a loop head take what their
 reference variables hold in the store it arrives with. With `renew` false an
@@ -198,8 +199,8 @@ def edgeSharing (tc : TypeCells T) (L : Lowered) (vals vals' : Vals) (G G' : Tgt
                 let val' := valOf vals' g.act
                 let rt := stackRootTy L.prog (fun p => some p) st'.frames m'.store
                 if frameAgrees tc val m'.store m'.trace rt b g.act holes releasing o &&
-                    targetsShared tc val m'.store g.act (mapOf G g.act) o &&
-                    !targetsShared tc val' m'.store g.act (mapOf G' g.act) a then
+                    targetsShared tc val m'.store rt b g.act (mapOf G g.act) o &&
+                    !targetsShared tc val' m'.store rt b g.act (mapOf G' g.act) a then
                   some ("EdgeKeepsSharing", s!"function {fn} node {j} to {k}")
                 else none
               | _, _ => none
@@ -245,12 +246,12 @@ def rowSharing (tc : TypeCells T) (L : Lowered) (vals : Vals) (G : Tgts) (m : Ma
     let res := execRow st.reach (L.rowAt (fn, j) f.act) m.store []
     let realized := stepRealizes tc val L.prog (fun p => some p) L.pr fn j m.store f.act (rowStoreBefore L m st f) st.frames res
     let rt := stackRootTy L.prog (fun p => some p) st.frames m.store
-    if !(realized && frameAgrees tc val m.store m.trace rt b f.act [] [] a && targetsShared tc val m.store f.act gm a)
+    if !(realized && frameAgrees tc val m.store m.trace rt b f.act [] [] a && targetsShared tc val m.store rt b f.act gm a)
     then [] else
     let kept : List Finding :=
       match res, ((analyzeBody tc (L.pr fn) b).pass.outs[j]?).bind id with
       | .ok store _ _, some o =>
-        if node.transfers || targetsShared tc val store f.act gm o then [] else [("RowKeepsSharing", here)]
+        if node.transfers || targetsShared tc val store (frameTypes L st.frames store) b f.act gm o then [] else [("RowKeepsSharing", here)]
       | _, _ => []
     let pr := L.pr fn j
     let validThrough := fun (p : RPlace T) =>
@@ -289,7 +290,7 @@ def targetsFrom (tc : TypeCells T) (L : Lowered) (renew : Bool) :
       match st.mode, st.pending, st.frames with
       | .run, [], f :: _ => if st.completed then [] else rowSharing tc L now G m st f
       | _, _, _ => []
-    let acc := acc ++ m.strands.flatMap (fun st => st.frames.flatMap fun g => frameTargets tc L now G m g) ++ rows
+    let acc := acc ++ m.strands.flatMap (fun st => st.frames.flatMap fun g => frameTargets tc L now G m st.frames g) ++ rows
     match pick L {} m with
     | none => acc
     | some m' =>
@@ -738,7 +739,7 @@ private def prefixProbe (L : Lowered) (pt : Pt) (name : String) (p : RPlace T)
   let (s, holes) ← edit m.store f.act
   let rt := stackRootTy L.prog (fun q => some q) st.frames s
   guard (frameAgrees cells val s m.trace rt c.body f.act holes [] a)
-  guard (targetsShared cells val s f.act (G f.act) a)
+  guard (targetsShared cells val s rt c.body f.act (G f.act) a)
   guard (L.facts.all fun (fn, q) => fn != pt.1 || q.holds cells val s f.act)
   guard ((holderOf c p).all fun r => (a.holders.find? (·.name == r)).any (·.invalid.isNone))
   let sel ← resolvePlaceWith (formationStep cells val s) c.body s f.act [] p
@@ -913,7 +914,8 @@ private def segmentChoices (i : Nat) : Option (Bool × Bool × Bool × Bool × B
   let L := joinedSegment i
   let tc := OwnTesting.SegmentCall.table false
   let (m, _) ← arrival L (0, 8)
-  let (_, f) ← rootFrame m
+  let (st, f) ← rootFrame m
+  let b ← L.prog[0]?
   let a ← stateIn tc L (0, 8)
   let h ← a.holders.find? (·.name == "y")
   guard h.invalid.isNone
@@ -927,7 +929,7 @@ private def segmentChoices (i : Nat) : Option (Bool × Bool × Bool × Bool × B
     if t == (3, "cur") then some (.one ((Place.binding f.act "runs").below [0, 0])) else none
   return (locSelects tc Sym.own m.store f.act path ts held.base, path.boundedAt tc Sym.own m.store f.act,
     locHolds tc Sym.own m.store f.act cover ts held.base, cover.readsBelow tc Sym.own m.store g held,
-    targetsShared tc Sym.own m.store f.act g a)
+    targetsShared tc Sym.own m.store (frameTypes L st.frames m.store) b f.act g a)
 
 #eval expectEq "joined segment, acceptance and program premises"
   ([0, 1].map fun i =>
@@ -1180,6 +1182,7 @@ private def adjacentSelections : Option (Bool × Bool × Bool) := do
 
 private def takeSelection (L : Lowered) : Option (Bool × Bool × Bool × Bool × Bool) := do
   let (m, f, .ok store _ _) ← stepAt L (1, 1) | none
+  let (st, _) ← rootFrame m
   let (c, a, _) ← nodeAt? cells L.prog L.pr 1 1
   let out ← ((analyzeBody cells (L.pr 1) c.body).pass.outs[1]?).bind id
   let h ← out.holders.find? (·.name == "r")
@@ -1189,8 +1192,8 @@ private def takeSelection (L : Lowered) : Option (Bool × Bool × Bool × Bool �
   guard (q == q')
   guard (wordAt m.store p Layout.len == some 1 && wordAt store p Layout.len == some 0)
   let val := ownAt L (1, 1)
-  guard (targetsShared cells val m.store f.act (fun _ => none) a)
-  let kept := targetsShared cells val store f.act (fun _ => none) out
+  guard (targetsShared cells val m.store (frameTypes L st.frames m.store) c.body f.act (fun _ => none) a)
+  let kept := targetsShared cells val store (frameTypes L st.frames store) c.body f.act (fun _ => none) out
   return (p == q, endApart.holds cells val m.store f.act, h.invalid.isNone,
     (Loc.path endRange).boundedAt cells val store f.act, kept)
 
@@ -1264,10 +1267,10 @@ private def payloadWitness (L : Lowered) : Option (Bool × Bool × Bool × Bool)
   let ts ← held.targets
   let some (.ref q) := m.store.root? (.binding f.act "cur") | none
   let g : TargetMap := fun t => if t == (3, "cur") then some (.one q) else none
-  guard (h.invalid.isNone && isCover l && targetsShared cells Sym.own m.store f.act g a)
+  guard (h.invalid.isNone && isCover l && targetsShared cells Sym.own m.store (frameTypes L st.frames m.store) c.body f.act g a)
   guard (held == .ref (q.below [Layout.slots, 0, 0]))
   return (locHolds cells Sym.own store f.act l ts held.base, (resolve a p).contains l,
-    l.readsBelow cells Sym.own store g held, targetsShared cells Sym.own store f.act g out)
+    l.readsBelow cells Sym.own store g held, targetsShared cells Sym.own store (frameTypes L st.frames store) c.body f.act g out)
 
 private def selectionChecks (L : Lowered) : Option (Bool × Bool × Bool) := do
   let (c, _, node) ← nodeAt? cells L.prog L.pr 0 4
@@ -1309,7 +1312,10 @@ private def successiveBindings : Option (List Bool) := do
     let p ← e.formedPlace c "r"
     let held := Held.ref (Place.binding f.act name)
     let (_, sel, _) ← captureSelection c Sym.own f.act pre (before pre.accesses) e "r"
+    let (t, .ref) ← c.body.decl? "r" | none
+    let check := sourceTyped c Sym.own m.store x.before (frameTypes L st.frames x.before) f.act
     return held.selects sel &&
+      check pre.refs p t && check (boundSoFar f.act x.prior) p t &&
       (resolveFormation c Sym.own x.before f.act (boundSoFar f.act x.prior) p).any held.selects
 
 #eval expectEq "successive bindings resolve through the earlier records"
@@ -1367,13 +1373,13 @@ private def payloadEdit (other : Bool) : Option (Bool × Bool × Bool × Bool) :
   let held ← x.before.root? (.binding f.act h.name)
   let ts ← held.targets
   let g : TargetMap := fun _ => none
-  guard (x.access.kind == .write && h.invalid.isNone && targetsShared cells Sym.own m.store f.act g a)
+  guard (x.access.kind == .write && h.invalid.isNone && targetsShared cells Sym.own m.store (frameTypes L st.frames m.store) c.body f.act g a)
   guard (locHolds cells Sym.own x.before f.act l ts held.base && l.readsBelow cells Sym.own x.before g held)
   guard (store.root? (.binding f.act "e") == some (.owned eitherWindow))
   return ((evStep c a e).1.holders.contains h,
     keepsAccess cells Sym.own x.before f.act st.id (m.originOf st.id) h.name x.access ⟨held, ts, l⟩,
     locHolds cells Sym.own x.after f.act l ts held.base,
-    targetsShared cells Sym.own x.after f.act g (evStep c a e).1)
+    targetsShared cells Sym.own x.after (frameTypes L st.frames x.after) c.body f.act g (evStep c a e).1)
 
 #eval expectEq "primitive write, program premises, entry frame and execution"
   ([false, true].map fun other =>
@@ -1493,12 +1499,12 @@ private def recordEdit (actual : Bool) : Option (List Bool) := do
   guard (RowEdit.route tc x.before root "Mixed" start.path == some (if actual then "Slots<u64>" else "Record"))
   guard (RowEdit.route tc x.before root "Mixed" x.access.place.path == some "u64")
   return [frameAgrees tc Sym.own m.store m.trace (frameTypes L st.frames m.store) c.body f.act [] [] a,
-    targetsShared tc Sym.own m.store f.act g a, locHolds tc Sym.own x.before f.act l ts held.base,
+    targetsShared tc Sym.own m.store (frameTypes L st.frames m.store) c.body f.act g a, locHolds tc Sym.own x.before f.act l ts held.base,
     typeUnder tc x.before "Mixed" root start == some "Slots<u64>",
     l.readsBelow tc Sym.own x.before g held, p.readsBelow tc Sym.own x.before g held,
     keepsAccess tc Sym.own x.before f.act st.id (m.originOf st.id) h.name x.access ⟨held, ts, l⟩,
     l.readsBelow tc Sym.own x.after g held, p.readsBelow tc Sym.own x.after g held,
-    targetsShared tc Sym.own x.after f.act g (evStep c a e).1]
+    targetsShared tc Sym.own x.after (frameTypes L st.frames x.after) c.body f.act g (evStep c a e).1]
 
 #eval expectEq "record field write, map at the window or at the record"
   ([true, false].map recordEdit)
@@ -1517,7 +1523,7 @@ private def capturedRange (t : T) (hi : Nat) : Bool × Bool :=
     [.path ⟨.refParam "p", [.range "Range<u64>" 0 hi]⟩] }] }
   let rootTy := fun r => if r == q.root then some t else none
   (bindingTyped recordCells s rootTy act "Range<u64>" "r",
-    targetsShared recordCells Sym.own s act (fun _ => none) a)
+    targetsShared recordCells Sym.own s rootTy {locals := [("r", "Range<u64>", .ref)]} act (fun _ => none) a)
 
 #eval expectEq "range element positions and sharing, including an empty re-slice"
   ([("Array<u64>", 1), ("Paged<u64>", 1), ("Paged<u64>", 0), ("Array<u8>", 0), ("Record", 0)].map
@@ -1601,14 +1607,17 @@ private def pairFormation (L : Lowered) : Option (List Bool) := do
   guard (pre.accesses == 1 && now.root? r == none && h.invalid.isNone &&
     (resolve pre.input p).contains l && (resolveAccesses c pre.input p).isEmpty &&
     atBind.access.place == Place.binding f.act "r" && atBind.after.root? r == some (.ref field) &&
-    targetsShared cells Sym.own now f.act G pre.input &&
+    targetsShared cells Sym.own now (frameTypes L st.frames now) c.body f.act G pre.input &&
     finalStore.root? q.root == some (.owned (strct [u 1, u 2])))
   let typed := fun s => RowEdit.route cells s q "Pair" field.path == some "u64"
   let captured := captureSelection c Sym.own f.act pre (some now) binding "r"
   let source := resolveFormation c Sym.own now f.act (boundSoFar f.act atBind.prior) p
+  let check := sourceTyped c Sym.own m.store now (frameTypes L st.frames now) f.act
+  guard (check pre.refs p "u64" == typed now &&
+    check (boundSoFar f.act atBind.prior) p "u64" == typed now)
   return [captured.any (fun (_, sel, _) => (Held.ref field).selects sel),
     source.any (fun sel => (Held.ref field).selects sel),
-    targetsShared cells Sym.own atBind.after f.act G out,
+    targetsShared cells Sym.own atBind.after (frameTypes L st.frames atBind.after) c.body f.act G out,
     typed now, typed atBind.after, typed finalStore, fitsAfter c finalStore f.act a node.evs ctl.pendingDest]
 
 #eval expectEq "field binding between writes, program premises, entry and execution"
@@ -1632,18 +1641,22 @@ private def referentWalks : List (List Bool) :=
   let p := q.below [0]
   let s : Store := { roots := [(q.root, .owned (strct [u 1, u 2])), (.binding oneAct "r", .ref p)] }
   let G : TargetMap := fun _ => some (.one q)
+  let rt := fun r => if r == q.root then some "Pair" else none
+  let body : Body T := {locals := [("x", "Pair", .own), ("r", "u64", .ref)]}
   let write : Access := { kind := .write, place := p }
   let locs : List (Loc T) := [.path (at_ "x" [.field 0]), .path (at_ "x" [.field 0, .deref]),
     .cover (B "x") (1, "cur") [.field 0], .cover (B "x") (1, "cur") [.field 0, .deref]]
   locs.map fun l =>
     let w : RowSelection T := ⟨.ref p, [p], l⟩
     [locHolds cells Sym.own s oneAct l [p] none, l.readsBelow cells Sym.own s G w.held,
+      w.held.qualified cells s rt body "r" && l.knownTyped cells Sym.own s rt oneAct &&
+        l.typedBelow cells Sym.own s rt G w.held,
       keepsTests [] [] write w, wordsKept cells Sym.own s oneAct "r" write w,
       argLocHolds cells Sym.own s oneAct l [p] none]
 
-#eval expectEq "known and mapped fields, selection, replay, target tests, reads and resolution"
+#eval expectEq "known and mapped fields, selection, replay, types, target tests, reads and resolution"
   referentWalks
-  [[true, true, true, true, true], [true, true, true, false, false],
-   [true, true, true, true, true], [true, true, true, true, false]]
+  [[true, true, true, true, true, true], [true, true, true, true, false, false],
+   [true, true, true, true, true, true], [true, true, true, true, true, false]]
 
 end OwnTargets

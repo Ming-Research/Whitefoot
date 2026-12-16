@@ -452,13 +452,17 @@ theorem RowAccess.matched {d : RowContext C P Ty} (x : RowAccess d) : x.Matched 
 /-! ## The last binding and the accesses after it -/
 
 /-- No binding in the row. Read the actual selection from the entry
-agreement, with the very same valuation and stack root types: the frame
-invariant holds the typed position, and the shape with no hole. -/
+agreement and target sharing, with the same valuation and stack root
+types. Sharing chooses the qualified location. Agreement supplies
+existence, validity, the typed position and the shape with no hole. -/
 private theorem selected_on_entry (d : RowContext C P Ty) (h : Holder Ty)
     (hin : h ∈ d.input.holders) (hv : h.invalid = none) :
     ∃ w, RowSelected d h d.m.store [] w := by
-  obtain ⟨v, ts, root, targets, anyLoc, existsAt, valid, fit⟩ := holder_of_frameAgrees d.agrees hin hv
-  obtain ⟨loc, mem, selected⟩ := List.any_eq_true.mp anyLoc
+  obtain ⟨v, ts, root, targets, _, existsAt, valid, fit⟩ := holder_of_frameAgrees d.agrees hin hv
+  obtain ⟨G, shared⟩ := d.shares
+  have hit := List.all_eq_true.mp shared h hin
+  simp only [hv, Option.isSome_none, Bool.false_or, root, targets, Bool.and_eq_true, List.any_eq_true] at hit
+  obtain ⟨qualified, loc, mem, ⟨selected, known⟩, _⟩ := hit
   have empty : (d.m.afterRow d.strand d.m.store []).trace = d.m.trace := by
     cases hr : d.m.record <;>
       simp [Machine.afterRow, Machine.emit, Machine.noteClaims, RowEvent.accesses, hr]
@@ -471,7 +475,7 @@ private theorem selected_on_entry (d : RowContext C P Ty) (h : Holder Ty)
     simp only [hv, Option.isSome_none, Bool.false_or] at t
     exact t
   refine ⟨⟨v, ts, loc⟩, RowSelected.intro root targets mem selected existsAt ?_ typed
-    (fun _ => heldFitsWithHoles Ty _ _ _ _ _ _ fit)⟩
+    (fun _ => heldFitsWithHoles Ty _ _ _ _ _ _ fit) qualified known⟩
   rw [empty]
   exact valid
 

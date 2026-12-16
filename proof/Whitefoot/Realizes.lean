@@ -1681,6 +1681,28 @@ def editTyped (c : Ctx Ty) (now : Store) (rt : Root → Option Ty) (a : Access) 
 
 end RowEdit
 
+/-- Check storage bases during replay. The actual parent of a new
+payload step is checked only at formation. Replay reads the captured
+offset and leaves bounds and existence to the selection judgment. -/
+def basesTyped (tc : TypeCells Ty) (val : Valuation) (s : Store) (rt : Root → Option Ty) :
+    Option Sel → List (StepR Ty) → Bool
+  | _, [] => true
+  | none, _ :: _ => false
+  | some z, a :: rest =>
+    RowEdit.slotBase tc s rt z a && basesTyped tc val s rt (selStep tc val s z a) rest
+
+def Loc.knownTyped (tc : TypeCells Ty) (val : Valuation) (s : Store) (rt : Root → Option Ty)
+    (act : ActId) (l : Loc Ty) : Bool :=
+  basesTyped tc val s rt (rootSel s act l.known.root) l.known.steps
+
+/-- A holder's physical destination has the type of its declaration,
+including the base and element type of a range of length zero. -/
+def Held.qualified (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty)
+    (b : Body Ty) (name : String) (held : Held) : Bool :=
+  match b.decl? name, held.sel? with
+  | some (t, .ref), some sel => RowEdit.selectionTyped tc s rt t sel
+  | _, _ => false
+
 /-- Whether an access a step makes after the records `prior` of its row is
 at the written place of the static access it realizes, resolved as the step
 makes it [REF-1, EXEC-5]: a referent step through a reference variable reads
@@ -2406,12 +2428,32 @@ may rebind, names opaque identities the head gives its captured offsets
 `v'` makes one of its locations select what it holds wherever some valuation
 does. Every other valid variable keeps the value its formation read for
 each symbol in its locations [REF-1]. This includes a cover's anchor and
-its suffix, which the target sharing invariant reads from the target. -/
+its suffix, which the target sharing invariant reads from the target.
+`HeaderLayouts` checks the same substitution for typed known paths. -/
 def CapturesCarried (tc : TypeCells Ty) (rebound : List String) (a : AState Ty) (v v' : Valuation)
     (store : Store) (act : ActId) : Prop :=
   ∀ g ∈ a.holders, g.invalid = none →
     (g.name ∈ rebound → (∃ w, holderSelected tc w store act g = true) → holderSelected tc v' store act g = true) ∧
     (g.name ∉ rebound → ∀ l ∈ g.targets, ∀ i ∈ l.syms, v' i = v i)
+
+/-- For a rebound variable the offsets must select its actual places
+through compatible storage bases whenever some assignment of the
+offsets does so. This condition reads only the known path in one
+store, independently of any target identity or map. -/
+def holderLocated (tc : TypeCells Ty) (val : Valuation) (s : Store) (rt : Root → Option Ty)
+    (act : ActId) (g : Holder Ty) : Bool :=
+  match s.root? (.binding act g.name) with
+  | some held =>
+    match held.targets with
+    | some ts => g.targets.any fun l =>
+      locHolds tc val s act l ts held.base && l.knownTyped tc val s rt act
+    | none => false
+  | none => false
+
+def HeaderLayouts (tc : TypeCells Ty) (rb : List String) (a : AState Ty) (v : Valuation)
+    (s : Store) (rt : Root → Option Ty) (act : ActId) : Prop :=
+  ∀ g ∈ a.holders, g.invalid = none → g.name ∈ rb →
+    (∃ w, holderLocated tc w s rt act g = true) → holderLocated tc v s rt act g = true
 
 /-- A step of a run carries the values of the captured symbols a frame's
 valid references name (`CapturesCarried`), against the frame of the same activation
@@ -2432,11 +2474,13 @@ def CapturesKept {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
     m.strand? t = some st → g ∈ st.frames → m'.strand? t' = some st' → g'.act = g.act →
     (∀ rest, st'.frames = g' :: rest → ∀ fn j b a, nodeOf g'.point = some (fn, j) → prog[fn]? = some b →
       (analyzeBody tc (pr fn) b).pass.ins[j]? = some (some a) →
-      CapturesCarried tc (reboundAt b j) a (val m g) (val m' g') m'.store g'.act) ∧
+      CapturesCarried tc (reboundAt b j) a (val m g) (val m' g') m'.store g'.act ∧
+      HeaderLayouts tc (reboundAt b j) a (val m' g') m'.store (stackRootTy prog nodeOf st'.frames m'.store) g'.act) ∧
     (∀ rest g0 rest', st.frames = g :: rest → st'.frames = g0 :: rest' → g' ∈ rest' →
       ∀ fn j b a, nodeOf g'.point = some (fn, j) → prog[fn]? = some b →
       (analyzeBody tc (pr fn) b).pass.ins[j]? = some (some a) →
-      CapturesCarried tc (reboundAt b j) a (val m g) (val m' g') m'.store g'.act) ∧
+      CapturesCarried tc (reboundAt b j) a (val m g) (val m' g') m'.store g'.act ∧
+      HeaderLayouts tc (reboundAt b j) a (val m' g') m'.store (stackRootTy prog nodeOf st'.frames m'.store) g'.act) ∧
     (∀ g0 rest g1 rest', st.frames = g0 :: rest → g ∈ rest → st'.frames = g1 :: rest' → g' ∈ rest' →
       val m' g' = val m g)
 
