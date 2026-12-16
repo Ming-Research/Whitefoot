@@ -60,8 +60,7 @@ Both read the receiving header in the scope of the selected declaration. -/
 def functionParams (sc : NameScope) (u : NameUse) : List XParam :=
   match lookup sc u with
   | .ok (.target (.decl r cd) _) => ((scopeOf sc r cd).map fun csc => expandParams csc cd.header.generics).getD []
-  | .ok (.target (.prelude n _) _) =>
-    ((sc.l3.prelSig n).map fun s => expandParams (preludeScope sc.pr sc.l3 n s) s.generics).getD []
+  | .ok (.target (.prelude n _) _) => ((sc.l3.prelSig n).map fun s => expandParams sc s.generics).getD []
   | _ => []
 
 /-- The atoms an expression writes. -/
@@ -111,9 +110,10 @@ def Modules.DeclView.initializerCalls (d : DeclView) : List CallW :=
   (indexed ctors).map fun (i, q, args, v) =>
     { callee := q, bare := args, member := v, site := (d.sitesAt (start + i) 0 d.site).argument }
 
-/-- The applications between the header types and the const formal types
-in argumentSites order. Their outer heads have separate judgments. -/
-def Modules.DeclView.applicationRoots (d : DeclView) : List ConstRoot :=
+/-- The roots in argumentSites order. Join names and lists stored
+separately before walking their tokens. A literal suffix has no enclosing
+application of its own. -/
+def Modules.DeclView.constRoots (d : DeclView) : List ConstRoot :=
   let calls := d.writtenCalls.flatMap fun (i, c) =>
     (if c.targs.isEmpty then [] else [appRoot (some i) c.site (WTok.fnArg c.callee) c.targs]) ++
     (if c.bare.isEmpty then [] else [appRoot (some i) c.site (WTok.name c.callee) c.bare])
@@ -121,25 +121,12 @@ def Modules.DeclView.applicationRoots (d : DeclView) : List ConstRoot :=
     match s.kind with
     | .letDestr q args _ _ _ _ => [appRoot (some i) s.site (WTok.name q) args]
     | _ => []
-  d.initializerCalls.map (fun c => appRoot none c.site (WTok.name c.callee) c.bare) ++
-    calls ++ destructures ++ d.entries.map (fun e => appRoot none e.site (WTok.fnArg e.fn) e.targs)
-
-/-- FN-2 checks the outer name of a written type too. A const formal's
-type and a literal suffix follow the applications, at their original sites. -/
-def Modules.DeclView.isTypeRoot (d : DeclView) : Nat → Bool :=
-  let first := d.constHeader.length
-  let after := first + d.applicationRoots.length
-  fun root => root < first || after ≤ root
-
-/-- The roots in argumentSites order. Join names and lists stored
-separately before walking their tokens. A literal suffix has no enclosing
-application of its own. -/
-def Modules.DeclView.constRoots (d : DeclView) : List ConstRoot :=
   let suffixes : List ConstRoot := (indexed d.stmts).flatMap fun (i, s) =>
     (s.exprs.flatMap Modules.ExprW.atoms).filterMap fun
       | .lit _ sfx site => if sfx.isEmpty then none else some (some i, sfx, site)
       | _ => none
-  d.constHeader ++ d.applicationRoots ++
+  d.constHeader ++ d.initializerCalls.map (fun c => appRoot none c.site (WTok.name c.callee) c.bare) ++
+    calls ++ destructures ++ d.entries.map (fun e => appRoot none e.site (WTok.fnArg e.fn) e.targs) ++
     (d.header.generics.filter (·.kind == "const")).map (fun g => (none, g.ty, d.site)) ++ suffixes
 
 /-- One entry for each expanded position. Follow a binding by the
@@ -255,7 +242,7 @@ def ctermTy (sc : NameScope) (pt : Point) (site : Site) : CTerm → Option Ty
   | .name s =>
     match lookup sc (constNameUse s pt site) with
     | .ok (.local l) => constParamTy sc l.name
-    | .ok (.target (.decl (.decl m n) _) .namedConst) => namedConstTy sc m n
+    | .ok (.target (.decl _ d) _) => some (elabTy! sc none d.constTy)
     | _ => none
 
 /-- Whether a term names a const generic, whose value an instance fixes. -/

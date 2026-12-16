@@ -10,6 +10,13 @@ open Modules (DeclRef Site TyW Inst)
 def header (sc : NameScope) : List Kind :=
   (expandParams sc sc.d.header.generics).map kindOf
 
+/-- Resolve in the declaration's domain. A published function contributes
+its interface even when that module has no definition for it yet. -/
+def inventoryScope (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program)
+    (m : Modules.ModId) (n : String) (accept : Modules.DeclKind → Bool) : Option NameScope := do
+  let (file, d) ← (Modules.inventory p m).find? fun (_, d) => d.name == n && accept d.kind
+  return NameScope.of pr l3 p m file d
+
 def boundaryScope (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) :
     DeclRef → Option NameScope
   | .decl m n => inventoryScope pr l3 p m n (· == .func)
@@ -25,8 +32,7 @@ def functionHeader (sc : NameScope) : DeclRef → Option (List Kind)
   | .decl m n => (boundaryScope sc.pr sc.l3 sc.p (.decl m n)).map header
   | .prel n =>
     if sc.l3.exchange n then some [.ty]
-    else (sc.l3.prelSig n).map fun sig =>
-      (expandParams (preludeScope sc.pr sc.l3 n sig) sig.generics).map kindOf
+    else (sc.l3.prelSig n).map fun sig => (expandParams sc sig.generics).map kindOf
 
 /-- OP-10 supplies the exchange parameter only at a direct call.
 Both a raw function argument and a binding entry use the PRE-1 header. -/

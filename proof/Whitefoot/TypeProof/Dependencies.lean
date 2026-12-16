@@ -179,7 +179,7 @@ have an FN-2 obligation. -/
 def NominalAt (sc : NameScope) (parent site : Site) (id : DeclId) (xs : List Argument) : Prop :=
   ∃ root : Nat, ∃ pre : Modules.TyW, ∃ pt q k rest items tail,
     sc.d.constRoots[root]? = some (pt, pre ++ (Modules.WTok.name q k :: rest), parent) ∧
-    (pre ≠ [] ∨ sc.d.isTypeRoot root = true) ∧ groupTarget sc pt parent q = none ∧
+    (pre ≠ [] ∨ root < sc.d.constHeader.length) ∧ groupTarget sc pt parent q = none ∧
     takeItems (rest.length + 1) k rest = some (items, tail) ∧
     site = (sc.d.sitesAt root pre.length parent).argument ∧
     Expands sc pt site [Modules.WTok.name q k :: items.flatten] [.nominal id xs]
@@ -396,7 +396,7 @@ def constantSources (sc : NameScope) : List (Site × NameScope) :=
     roots.filterMap fun pl =>
       match lookup sc (placeBaseUse pl (some i)) with
       | .ok (.target (.decl (.decl m n) _) .namedConst) =>
-        (constantScope sc m n).map fun source => (pl.site, source)
+        (inventoryScope sc.pr sc.l3 sc.p m n (· == .constDecl)).map fun source => (pl.site, source)
       | _ => none
 
 /-- The applications in the type of a constant a declaration reads,

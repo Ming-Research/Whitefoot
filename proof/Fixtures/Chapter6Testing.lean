@@ -948,9 +948,10 @@ private def passField (ty : String) : Program :=
 #guard boundX (passField "u8") pairMain 1 == some Kernel.Ty.u8
 #guard accepted (passField "u8")
 -- TYPE-5 condition 4 (line 951) reports the actual substituted type.
+-- A value's mode is written by its type alone, a reference with &.
 #guard match runProbe (passField "u16") with
   | .reject r => r.rule == "TYPE-5" && r.site == cat 122 123 &&
-      r.payload == ["condition 4", "own u16", "own u8"]
+      r.payload == ["condition 4", "u16", "u8"]
   | _ => false
 
 private def packet : ItemView :=
