@@ -1,0 +1,48 @@
+name: Check for unused Lean simp arguments
+
+on:
+  push:
+    branches: ['wf-try/**']
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install the pinned Lean toolchain
+        working-directory: proof
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lake" --version
+      - name: Restore main's Lake build
+        id: lake-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: proof/.lake
+          key: proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-${{ hashFiles('proof/**/*.lean', '!proof/.lake/**') }}
+          restore-keys: |
+            proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-
+      - name: Name the restored Lake build
+        if: ${{ steps.lake-cache.outputs.cache-matched-key != '' }}
+        run: echo "WHITEFOOT_PROOF_CACHE=restored" >> "$GITHUB_ENV"
+      - name: Run the proof stages
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 900
+        run: bash .github/proof-check.sh "$RUNNER_TEMP/proof-logs"
+      - name: Check for unused simp arguments in the proof logs
+        run: |
+          awk '
+            /^warning: .*: This simp argument is unused:$/ { count++ }
+            END {
+              printf "Unused simp argument warnings: %d\n", count
+              if (count) exit 1
+            }
+          ' "$RUNNER_TEMP/proof-logs/"*.log
