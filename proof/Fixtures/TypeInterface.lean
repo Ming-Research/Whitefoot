@@ -846,7 +846,7 @@ private def completeRecord (src : NameScope) : Bool :=
 private def constantHeader (ty : TyW) : NameScope :=
   writer (unitFnAt "f" 20 [{ name := "n", kind := "const", ty }]) [tag]
 
-private def runTy := tyN "Run" [tyP "u8", tyP "u8"]
+private def runTy := tyN "Run" [tyN "Run" [tyP "u8"]]
 private def runScope := constantHeader runTy
 
 private def runFacts : Bool :=
@@ -857,6 +857,11 @@ private def runFacts : Bool :=
     [referentBody runScope none runScope.d.site runTy]).isNone
 
 #guard runFacts
+#guard completeRecord runScope && (argumentFaults runScope).isEmpty
+#guard
+  let ordinary := constantHeader (tyP "u64")
+  completeRecord ordinary && (argumentFaults ordinary).isEmpty &&
+    (FullArguments.read ordinary none ordinary.d.site [tyP "u64"]).isSome
 
 -- The program has only one implementation file and no interface record.
 set_option maxRecDepth 4096 in
