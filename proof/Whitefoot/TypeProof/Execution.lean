@@ -67,7 +67,7 @@ def nominalQuestions (inv : Inventory) (fn : DeclRef) (d : NominalDemand) : List
   (nominalFaults inv d).map fun bad =>
     { bad with payload := bad.payload ++ [d.scope.m.text, d.scope.d.name, fn.text, reprStr d.request] }
 
-private def requestingCall (pr : Params) (typed : Program)
+def requestingCall (pr : Params) (typed : Program)
     (vs : List (Inst × Option Nat)) (k : Nat) : Option (DeclRef × Modules.Site) := do
   let (callee, parent) ← vs[k]?
   let j ← parent
