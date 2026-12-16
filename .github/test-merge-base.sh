@@ -266,7 +266,8 @@ git add -A; git commit -q -m candidate
 candidate=$(git rev-parse HEAD)
 git update-ref refs/remotes/origin/main "$intervening"
 same "$intervening" "$(ci_base 2>/dev/null)" 'a fresh lookup sees the newer base'
-expect pass '' 'the static checkout verifies the selected base' sh "$script" --verify "$candidate" "$selected"
+expect pass "review base: $selected (pinned for $candidate)" 'the static checkout verifies the selected base' \
+    sh "$script" --verify "$candidate" "$selected"
 expect reject 'expected checkout' 'a different checkout cannot use the selected base' sh "$script" --verify "$intervening" "$selected"
 expect reject 'full commit ID' 'a ref cannot replace the pinned base' sh "$script" --verify "$candidate" refs/remotes/origin/main
 expect reject 'is not an ancestor' 'a commit outside the candidate history cannot be the base' sh "$script" --verify "$candidate" "$old_tip"

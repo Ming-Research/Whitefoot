@@ -64,6 +64,7 @@ verify() {
     base=$(git rev-parse --verify --quiet --end-of-options "$2^{commit}") || fail "cannot read pinned base $2"
     [ "$2" = "$base" ] || fail "pinned base $2 must be a full commit ID"
     git merge-base --is-ancestor "$base" "$head" || fail "pinned base $base is not an ancestor of $head"
+    printf 'review base: %s (pinned for %s)\n' "$base" "$head" >&2
 }
 
 self_test() {
