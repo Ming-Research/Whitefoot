@@ -74,8 +74,10 @@ structure RelSetting where
   referent : Ty → Option Ty
   /-- The element type of a type a subscript selects in (L3). -/
   element : Ty → Option Ty
-  /-- TYPE-12's slot map: the part a subscript value selects in a value of
-  the type, when that slot exists (L3). -/
+  /-- Path to the slot aggregate. A private logical projection uses the
+  aggregate itself, while storage puts its slots beside the descriptor. -/
+  slotsPath : Ty → Path := fun _ => [Layout.slots]
+  /-- TYPE-12's physical index within that aggregate, when the slot exists. -/
   slot : Ty → Owned → Int → Option Nat
   /-- Whether a type has a measure of a name, TYPE-12's measures column (L3). -/
   hasMeasure : Ty → String → Bool
@@ -117,5 +119,9 @@ structure RelSetting where
   /-- The invariants a type carries, in the carried set's order: by path, a
   shorter path first, then in the declaring type's order [INV-2] (L11). -/
   carries : Ty → List Carried
+
+/-- The nonempty machine path to a physical slot of this type. -/
+def RelSetting.slotPath (σ : RelSetting) (ty : σ.Ty) (i : Nat) : Path :=
+  σ.slotsPath ty ++ [i]
 
 end Kernel
