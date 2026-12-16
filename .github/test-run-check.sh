@@ -988,9 +988,17 @@ group_stages() {
     # The host's own column gives the budget: Windows holds `within` to 0 s.
     WHITEFOOT_TIME_BUDGET_RECORD=$dir/windows-record perl "$work/run-host.pl" MSWin32 "$runner" within true > "$dir/windows.log" 2>&1
     awk -F '\t' '$1 == "within" && $3 == "0" { found = 1 } END { exit !found }' "$dir/windows-record.stages"
-    # A run with no record writes no file.
-    perl "$work/run-host.pl" linux "$runner" within true > "$dir/unrecorded.log" 2>&1
-    test "$(ls "$dir" | grep -c 'stages$')" -eq 2
+    # Start in an empty directory so a stray .stages file is visible.
+    mkdir "$dir/unrecorded"
+    (
+        cd "$dir/unrecorded"
+        perl "$work/run-host.pl" linux "$runner" within true
+    ) > "$dir/unrecorded.log" 2>&1
+    new_files=$(ls -A "$dir/unrecorded")
+    if [ -n "$new_files" ]; then
+        printf 'a stage without a record wrote these files:\n%s\n' "$new_files" >&2
+        return 1
+    fi
 }
 
 group_stage_record_failure() {
