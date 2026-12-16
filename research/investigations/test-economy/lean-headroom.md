@@ -811,3 +811,38 @@ the two Select commands against the same criteria and measure both
 Recognize commands too, building their imports separately. Reject a
 change that moves the missing 2,048 MiB to Recognize. The previous
 result alone does not identify the costly reduction.
+
+### The table as the only supplied argument (2026-12-16)
+
+[Run 49808897695](https://github.com/Ming-Research/Whitefoot/actions/runs/49808897695/job/153460352635)
+at `8f41a5dbf` started from proof tree `a8347a348` with Lean 4.35.0
+on four EPYC 7763 processors. The temporary workflow applied the
+parameterization in the checkout after checking the original sources.
+This time `chooseArm` was defined as `chooseArmWith arms`, with the
+remaining arguments named in the function type. Both proofs used
+the same specialization by reflexivity as in the previous trial.
+The two modules kept their original imports.
+
+| Command | Wall (s) | User (s) | System (s) | Peak (bytes) |
+| --- | ---: | ---: | ---: | ---: |
+| Original imports, main cache ending in `8741259a` | 0.49 | 0.23 | 0.17 | 107,839,488 |
+| Original Recognize | 2.11 | 2.95 | 0.56 | 323,706,880 |
+| Original Select | 57.02 | 62.40 | 2.36 | 8,392,671,232 |
+| Rebuild imports after editing Derive | 10.80 | 12.87 | 2.19 | 450,371,584 |
+| Parameterized Recognize | 2.09 | 2.99 | 0.56 | 323,719,168 |
+| Parameterized Select | 17.43 | 23.98 | 1.02 | 2,815,045,632 |
+
+All six commands exited 0 under the 14,612,836,352-byte cap with
+swap disabled and zero max, OOM and OOM-kill events. Select saved
+5,319.24 MiB and 69.4% of elapsed time. Recognize used 0.01 MiB
+more. The import commands show the cost of preparing each comparison,
+with the second rebuilding dependencies of the edited source.
+The explicit application trial and this one ran on different hosts
+and revisions. Only the comparison within each run measures a change.
+
+Use the last definition for the combined build. Keep the original
+algorithm once, prove the choice for any table and apply it to the
+grammar's table. Retain the 2,048 MiB requirement inside the existing
+limit for both builds. A module's isolated peak saving cannot be
+subtracted from the peak of parallel jobs. The combined replay must
+show that both Select and FirstCaseWalk actually built in each run.
