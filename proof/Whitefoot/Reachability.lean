@@ -156,6 +156,9 @@ def positive : Option Obj → Nat
   | some v => if v.handles = 0 then 0 else 1
   | none => 0
 
+/-- Only a dead object can have a recorded end. A live object can owe
+one end, and only once its last handle has gone. An absent object has
+neither kind of end. -/
 def Balance (v : Option Obj) (e p : Nat) : Prop :=
   e ≤ dead v ∧ p + positive v ≤ live v
 
@@ -169,12 +172,14 @@ def Facts (m : Machine P) (q : ObjId → Nat) : Prop :=
 abbrev Safe (m : Machine P) := Facts m (total m.strands)
 
 theorem Facts.ids (h : Facts m q) : (m.strands.map Strand.id).Nodup := h.2.1
+theorem Facts.originKeys (h : Facts m q) : (m.origins.map Prod.fst).Nodup := h.2.2.1
+theorem Facts.objectKeys (h : Facts m q) : (m.objects.map Prod.fst).Nodup := h.2.2.2.1
 theorem Facts.bound (h : Facts m q) : ReleaseTrace.bounded m := h.2.2.2.2.1
 theorem Facts.balance (h : Facts m q) (i : ObjId) :
     Balance (m.obj? i) (ended m.trace.toList i) (q i) := h.2.2.2.2.2 i
 
 theorem Facts.less (h : Facts m q) {q' : ObjId → Nat} (le : ∀ i, q' i ≤ q i) : Facts m q' := by
-  refine ⟨h.1, h.ids, h.2.2.1, h.2.2.2.1, h.bound, fun i => ⟨(h.balance i).1, ?_⟩⟩
+  refine ⟨h.1, h.ids, h.originKeys, h.objectKeys, h.bound, fun i => ⟨(h.balance i).1, ?_⟩⟩
   exact Nat.le_trans (Nat.add_le_add_right (le i) _) (h.balance i).2
 
 theorem Facts.store (h : Facts m q) {t : Store} (ht : Clean t) :
@@ -214,7 +219,7 @@ theorem Safe.quietSet (h : Safe m) (st : Strand P) (quiet : NoLifeOwed st.pendin
 
 theorem Facts.trace (h : Facts m q) {t : Array Event}
     (eq : ∀ i, ended t.toList i = ended m.trace.toList i) : Facts { m with trace := t } q := by
-  refine ⟨h.1, h.ids, h.2.2.1, h.2.2.2.1, h.bound, fun i => ?_⟩
+  refine ⟨h.1, h.ids, h.originKeys, h.objectKeys, h.bound, fun i => ?_⟩
   change Balance _ (ended t.toList i) _
   rw [eq]
   exact h.balance i
@@ -254,9 +259,9 @@ theorem Safe.write {hs : List ObjId} {p : Place} {v : Held} (h : Safe m)
 
 theorem Safe.counts (h : Safe m) (z : StrandId) (k : Counts)
     (le : (m.counts z).creations ≤ k.creations) : Safe (m.setCounts z k) := by
-  refine ⟨h.1, h.ids, ?_, h.2.2.2.1, ?_, h.balance⟩
+  refine ⟨h.1, h.ids, ?_, h.objectKeys, ?_, h.balance⟩
   · apply List.nodup_cons.mpr
-    refine ⟨?_, List.Pairwise.sublist (List.Sublist.map _ List.filter_sublist) h.2.2.1⟩
+    refine ⟨?_, List.Pairwise.sublist (List.Sublist.map _ List.filter_sublist) h.originKeys⟩
     intro mem
     obtain ⟨v, hv, eq⟩ := List.mem_map.mp mem
     have := (List.mem_filter.mp hv).2
@@ -275,7 +280,7 @@ theorem Facts.replace (h : Facts m q) {v : Obj} (hv : m.obj? o = some v)
     (w : Obj) {q' : ObjId → Nat} (same : ∀ i, i ≠ o → q' i = q i)
     (atKey : Balance (some w) (ended m.trace.toList o) (q' o)) :
     Facts (m.setObj o w) q' := by
-  refine ⟨h.1, h.ids, h.2.2.1, ?_, ReleaseTrace.bounded_set h.bound o w, ?_⟩
+  refine ⟨h.1, h.ids, h.originKeys, ?_, ReleaseTrace.bounded_set h.bound o w, ?_⟩
   · have eq : (m.setObj o w).objects.map Prod.fst = m.objects.map Prod.fst := by
       simp only [Machine.setObj, List.map_map]
       apply List.map_congr_left
@@ -283,7 +288,7 @@ theorem Facts.replace (h : Facts m q) {v : Obj} (hv : m.obj? o = some v)
       simp only [Function.comp_apply]
       split <;> rfl
     rw [eq]
-    exact h.2.2.2.1
+    exact h.objectKeys
   · intro i
     have eq : (m.setObj o w).obj? i =
         (m.obj? i).map (fun b => if i = o then w else b) := ReleaseTrace.lookup_set _ _ _ _
@@ -347,9 +352,9 @@ theorem Safe.beginAtomic (h : Safe m) (ok : beginStatement m y o = .ok n) : Safe
 theorem Safe.insert (h : Safe m) {i : ObjId} (lt : i.2 < (m.counts i.1).creations)
     (fresh : ∀ v, (i, v) ∉ m.objects) (k : ObjKind) :
     Safe { m with objects := m.objects ++ [(i, { kind := k, handles := 1 })] } := by
-  refine ⟨h.1, h.ids, h.2.2.1, ?_, ?_, ?_⟩
+  refine ⟨h.1, h.ids, h.originKeys, ?_, ?_, ?_⟩
   · simp only [List.map_append, List.map_cons, List.map_nil, List.nodup_append]
-    refine ⟨h.2.2.2.1, by simp, ?_⟩
+    refine ⟨h.objectKeys, by simp, ?_⟩
     intro j hj l mem
     rw [List.mem_singleton.mp mem]
     intro zj
@@ -550,7 +555,7 @@ theorem Facts.finish (h : Facts m q) (pos : 0 < q o) {v : Obj}
     omega
   unfold Machine.emit
   split
-  · refine ⟨g.1, g.ids, g.2.2.1, g.2.2.2.1, g.bound, fun i => ⟨?_, (g.balance i).2⟩⟩
+  · refine ⟨g.1, g.ids, g.originKeys, g.objectKeys, g.bound, fun i => ⟨?_, (g.balance i).2⟩⟩
     have eq := (g.balance i).1
     by_cases e : i = o
     · subst i
@@ -899,13 +904,15 @@ end Reachability
 
 open Reachability
 
+/-- In addition to the bound in `ReachableWellFormed`, every activation
+in the store has an identity distinct from the others. -/
 theorem activationIds_nodup {C P : Type} [Code C P] {c : C} {env : Env} {m : Machine P}
     (path : Reaches c env (Machine.start c) m) : m.store.acts.Nodup :=
   (reached path).1.2
 
 theorem creationFresh : CreationFresh := by
   intro C P _ c env m path
-  exact (reached path).2.2.2.1
+  exact (reached path).objectKeys
 
 theorem endOfLifeOnce : EndOfLifeOnce := by
   intro C P _ c env m path o
@@ -918,7 +925,7 @@ theorem reachableWellFormed : ReachableWellFormed := by
   intro C P _ c env m path
   have h := reached path
   have inv := FrameStep.inv_reaches path (FrameStep.inv_start c)
-  refine ⟨strandIds_nodup path, h.1.1, h.2.2.1, fun st mem => reserved_id (inv.ids st mem),
+  refine ⟨strandIds_nodup path, h.1.1, h.originKeys, fun st mem => reserved_id (inv.ids st mem),
     h.bound, fun act mem => (inv.acts act mem).1, ?_⟩
   intro st mem o r owed
   apply h.owed

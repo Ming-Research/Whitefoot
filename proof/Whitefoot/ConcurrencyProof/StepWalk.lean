@@ -32,11 +32,12 @@ the same operations and three of their own (`HostWalk`), and
 earlier accesses and the trace, `ConcurrencyProof/FrameStep.lean` for the
 frame statements, `OwnProofs/ConstantsKept.lean` for the named constants no
 step changes, and `ConcurrencyProof/OwnStep.lean` for the stepping strand's
-own record and the distinct identities of the strands. A new kind of step
+own record and the distinct identities of the strands. `Reachability.lean` uses the walk
+for the remaining identity and lifetime invariants. A new kind of step
 adds its case here and an obligation each instance proves.
 
 Nothing here formalizes a sentence of the specification: it is proof
-machinery over part L1's machine, for parts L12 and L4.
+machinery over part L1's machine, for parts L1, L4 and L12.
 -/
 
 namespace Kernel
