@@ -94,6 +94,19 @@ def intMatch (x : String) : String :=
 #guard exitOf ("fn main() -> status: std::process::ExitStatus pure {\n  let x = 1_u8;\n  let y = 2_u8;\n" ++
   "  swap(left: &x, right: &y);\n  let s = x *wrap 10_u8;\n  let t = s +wrap y;\n" ++ exitWith "t") == some 21
 
+-- OP-11 admits equal targets. Move both owners afterwards to observe both
+-- the values and the liveness of the bindings, including the untouched one.
+def exchangeOwners (second : String) : String :=
+  "nocopy struct Ticket {\n  value: u8;\n}\n\n" ++
+  "fn main() -> status: std::process::ExitStatus pure {\n" ++
+  "  let x = Ticket(value: 1_u8);\n  let y = Ticket(value: 2_u8);\n" ++
+  "  swap(first: &x, second: &" ++ second ++ ");\n" ++
+  "  let Ticket(value: a) = move x;\n  let Ticket(value: b) = move y;\n" ++
+  "  let s = a *wrap 10_u8;\n  let t = s +wrap b;\n" ++ exitWith "t"
+
+#guard exitOf (exchangeOwners "y") == some 21
+#guard exitOf (exchangeOwners "x") == some 12
+
 -- An in-place `set` by an operation call, a truth application, and a `move`.
 #guard exitOf ("fn main() -> status: std::process::ExitStatus pure {\n  let x = 5_i8;\n" ++
   "  set x = ineg.wrap(x);\n  let negated = x == -5_i8;\n  let small = x < 0_i8;\n" ++
