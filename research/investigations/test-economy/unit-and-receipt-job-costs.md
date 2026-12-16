@@ -192,3 +192,69 @@ change unless the module section, initializer and whole test stage all
 shorten and the ordered pair results, printed repairs and libtest
 outcomes agree. Keep the test instrumentation identical for the build
 comparison. Repeat successful comparisons in the opposite order.
+
+## Second stage trials on December 16
+
+Both jobs of [run 49806075158](https://github.com/Ming-Research/Whitefoot/actions/runs/49806075158)
+passed on `edbf6fda5`. The source and manifest for the checks were
+unchanged from the first trials. The image was again `20261129.29.1`.
+
+The [receipt repeat](https://github.com/Ming-Research/Whitefoot/actions/runs/49806075158/job/153450423081)
+on EPYC 7763 ran overlap first after a 139.81 s cold build.
+
+| Arm in execution order | Reverse | Forward | Forward trials | Writable retries | Test stage | Test user + system |
+|---|---:|---:|---:|---:|---:|---:|
+| Overlap before receipt access | 56.440 | 42.127 | 40.735 | 0 | 99.13 | 315.71 |
+| Current | 105.536 | 41.261 | 39.909 | 0 | 147.33 | 266.65 |
+
+Both stages exited 0 with the first trial's exact trace digest and counts
+at both boundaries. All 21 forward batches again completed without a
+writable retry. The stage saved 48.20 elapsed seconds while using 49.06
+more CPU seconds across threads. The merge-round runner total counts the
+time each job occupies its runner. The ordered reverse walk meets both
+stage criteria in both orders. Keep it for the whole-job comparison.
+
+The [unit job](https://github.com/Ming-Research/Whitefoot/actions/runs/49806075158/job/153450423571)
+on Xeon 6975P-C ran the current assignment of part 2. Cargo's unfiltered
+lists matched across builds, with the executable under
+`gate/build/whitefoot/<hash>/out/`. All three test commands exited 0
+and agreed on 1,268 results out of 3,728 listed tests, ordered repair
+results and printed diagnostics. Both scheduling arms used one executable.
+
+| Arm in execution order | Cold build | Active sources | 43 module pairs | Active initializer | Test stage |
+|---|---:|---:|---:|---:|---:|
+| Current | 136.71 | 26.63 | 34.34 | 60.97 | 89.31 |
+| Ordered workers for module pairs | shared | 25.78 | 17.10 | 42.89 | 85.18 |
+| 64 code generation units, serial pairs | 133.77 | 27.03 | 33.77 | 60.80 | 89.03 |
+
+Overlapping module checks saved 17.24 s in those checks and 4.13 s in
+the whole stage. With 64 code generation units the cold build saved
+2.94 s and build plus tests saved 3.22 s. Repeat both with the other arm
+first. These differences alone are smaller than the historical 30 s
+miss of the slowest part.
+
+### Repeated native builds in unit tests
+
+In `compiler/src/backend/tests.rs` an ordinary link already uses the
+[per-process library objects](../ordinary-host-values/BACKEND-TESTS.md#reusing-identical-native-objects-in-integration-tests).
+A scripted link compiles the runtime sources again even where several
+calls supply identical definitions. For example, the three malformed
+records in `enumeration_records.rs` have different observers and the
+same facility definitions. In `deterministic_target.rs` the substitutions
+apply only to the ordinary library body.
+
+Can the remaining immutable units be built once per ordered list of global
+definitions in the test process? Compare current and reused builds in
+parts 2–4 on one hosted executable with fresh processes and directories.
+Keep part 1's corpus-only assignment unchanged. Alternate the order across
+parts. Keep the same toolchain, C11 options, headers, unit language, heap
+selection, input order and cleanup. Keep the restricted child units, floor,
+custom library body, each emitted module, observer, link and execution
+fresh. Count requests and actual constructions of eligible units, and
+compare the existing helper's native build and run counts per test.
+The native build times include parallel work and cannot give the stage
+elapsed time. Require fewer constructions, identical per-test counts of
+requests, builds and runs, the same names and results including repair
+checks, a shorter longest affected test stage and no increase in their
+sum. Repeat a positive comparison in reverse order. Use independent cold
+builds including setup and reporting to judge a selected combination.

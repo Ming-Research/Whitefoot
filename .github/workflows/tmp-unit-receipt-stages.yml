@@ -1,5 +1,5 @@
 # Stage comparisons for #1444. Remove after the focused trials.
-name: Unit and receipt stage trials
+name: Unit stage trials
 on:
   push:
     branches: ['wf-try/**']
@@ -11,11 +11,7 @@ env:
   LC_ALL: C
 jobs:
   trial:
-    strategy:
-      fail-fast: false
-      matrix:
-        family: [unit, receipts]
-    name: ${{ matrix.family }}
+    name: unit
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -39,8 +35,7 @@ jobs:
           sh .github/host-toolchain.sh wait
           echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/budgets" >> "$GITHUB_ENV"
 
-      - name: Compare cold builds and module repair checks
-        if: matrix.family == 'unit'
+      - name: Compare part 2 builds, module checks and repeated native construction
         run: |
           set -euo pipefail
           work="$RUNNER_TEMP/unit"
@@ -77,27 +72,90 @@ jobs:
                   std::fs::write(dir.join("pairs"), format!("{results:?}\\n{printed:?}")).unwrap();
           ''' + text[start:]
           path.write_text(text)
+          path = Path('compiler/src/backend/tests.rs')
+          text = path.read_text()
+          def change(old, new):
+              global text
+              assert text.count(old) == 1, old
+              text = text.replace(old, new)
+          change('fn append_runtime_units_with_library_defines(\n', '''
+          fn scripted_object(
+              name: &'static str, directory: &Path, defines: &[String], object: &Path
+          ) {
+              use std::collections::HashMap;
+              use std::sync::{Arc, LazyLock, Mutex, OnceLock};
+              type Table = HashMap<(&'static str, Vec<String>), Arc<OnceLock<Vec<u8>>>>;
+              static TABLE: LazyLock<Mutex<Table>> = LazyLock::new(Mutex::default);
+              let entry = TABLE.lock().unwrap().entry((name, defines.to_vec())).or_default().clone();
+              let bytes = entry.get_or_init(|| crate::native_test_support::timed("script-object", || {
+                  let mut compile = clang();
+                  compile.arg("-std=c11");
+                  for define in defines { compile.arg(format!("-D{define}")); }
+                  let result = compile.arg("-pthread").arg("-I").arg(directory)
+                      .arg("-I").arg(directory.join("completion"))
+                      .arg("-x").arg(if name.ends_with(".ll") { "ir" } else { "c" })
+                      .arg(directory.join(name)).args(HOST_OPTIMIZATION_ARGUMENTS)
+                      .arg("-c").arg("-o").arg(object).output().unwrap();
+                  assert!(result.status.success(), "{name}: {}", String::from_utf8_lossy(&result.stderr));
+                  std::fs::read(object).unwrap()
+              }));
+              std::fs::write(object, bytes).unwrap();
+          }
+
+          fn append_runtime_units_with_library_defines(
+              defines: &[String],
+              staged: &mut Vec<PathBuf>,
+          ''')
+          change('if let Some(names) = append_runtime_units_with_library_defines(\n',
+                 'if let Some(names) = append_runtime_units_with_library_defines(\n            defines, &mut staged_units,\n')
+          change('''        command
+                      .arg("-x")
+                      .arg(if name.ends_with(".ll") { "ir" } else { "c" })''',
+                 '''        crate::native_test_support::timed("script-request", || ());
+                  if std::env::var_os("REUSE_NATIVE").is_some() {
+                      let object = directory.join(format!("{name}.o"));
+                      scripted_object(name, directory, defines, &object);
+                      command.arg("-x").arg("none").arg(&object);
+                      staged.push(object);
+                      continue;
+                  }
+                  command
+                      .arg("-x")
+                      .arg(if name.ends_with(".ll") { "ir" } else { "c" })''')
+          path.write_text(text)
           PY
           unit_part() {
-            local arm=$1 run="$work/$1"
-            unset PARALLEL_MODULES
+            local arm=$1 part=$2 run="$work/$1-$2"
+            unset PARALLEL_MODULES REUSE_NATIVE
+            if [ "$arm" = objects ]; then export REUSE_NATIVE=1; fi
+            export WHITEFOOT_TEST_TIMINGS="$run/times"
             if [ "$arm" = modules ]; then export PARALLEL_MODULES=1; fi
             mkdir "$run"
             export TMPDIR="$run" WHITEFOOT_SCRATCH_ROOT="$run/whitefoot" TRACE_DIR="$run"
-            echo "== $arm part 2 target $CARGO_TARGET_DIR =="
-            make check-group GROUP=unit SHARD=2/4 > "$run/log" 2>&1 || {
+            echo "== $arm part $part target $CARGO_TARGET_DIR =="
+            make check-group GROUP=unit SHARD="$part/4" > "$run/log" 2>&1 || {
               status=$?
               tail -100 "$run/log"
               exit "$status"
             }
             grep -E '^(== END|real |user |sys |test shards:|test result:| *(Finished|Running|Executable) )' "$run/log"
             sed -nE 's/^test ([^ ]+) \.\.\. (ok|ignored)( .*)?$/\1 \2/p' "$run/log" | sort > "$run/tests"
-            test "$(wc -l < "$run/tests")" = "$(awk '/^test shards: unit 2\/4 selects / {print $6}' "$run/log")"
-            cat "$run/sections"
-            sha256sum "$run/tests" "$run/pairs"
+            test "$(wc -l < "$run/tests")" = "$(awk '/^test shards: unit [234]\/4 selects / {print $6}' "$run/log")"
+            sha256sum "$run/tests"
+            if [ "$part" = 2 ]; then
+              cat "$run/sections"
+              sha256sum "$run/pairs"
+            fi
+            awk -F '\t' '$3 ~ /^(native-build|native-run|script-request)$/ {print $2, $3}' "$run/times" | sort | uniq -c > "$run/events"
+            test -s "$run/events"
+            awk -F '\t' '$3 ~ /^(native-build|native-run|script-request|script-object)$/ {n[$3]++; t[$3]+=$4}
+              END {for (p in n) print p, n[p], t[p]}' "$run/times" | sort
+            if [ "$arm" = objects ]; then
+              awk -F '\t' '$3 == "script-request" {r++} $3 == "script-object" {c++} END {exit !(c>0 && r>c)}' "$run/times"
+            fi
           }
           list_unit() {
-            local arm=$1
+            local arm=$1-2
             CARGO_PROFILE_GATE_LTO=off perl .github/run-check.pl --row compiler/test-unit-shard unit-list \
               cargo test --manifest-path compiler/Cargo.toml --profile gate --lib --locked --offline -- --list --format terse \
               > "$work/$arm/list.log" 2>&1 || {
@@ -107,161 +165,34 @@ jobs:
               }
             grep -E '^(== END| *(Finished|Running) )' "$work/$arm/list.log"
             sed -nE 's/^([^ ]+): (test|benchmark)$/\1/p' "$work/$arm/list.log" | sort > "$work/$arm/all"
-            test "$(wc -l < "$work/$arm/all")" = "$(awk '/^test shards: unit 2\/4 selects / {print $8}' "$work/$arm/log")"
+            test "$(wc -l < "$work/$arm/all")" = "$(awk '/^test shards: unit [234]\/4 selects / {print $8}' "$work/$arm/log")"
             sha256sum "$work/$arm/all"
           }
-          export CARGO_TARGET_DIR="$work/default"
-          unit_part current
-          list_unit current
-          unit_part modules
-          cmp "$work/current/pairs" "$work/modules/pairs"
-          diff -u "$work/current/tests" "$work/modules/tests"
+          compare_part() {
+            local arm=$1 part=$2
+            diff -u "$work/current-$part/tests" "$work/$arm-$part/tests"
+            diff -u "$work/current-$part/events" "$work/$arm-$part/events"
+            if [ "$part" = 2 ]; then cmp "$work/current-2/pairs" "$work/$arm-2/pairs"; fi
+          }
           export CARGO_TARGET_DIR="$work/cgu64" CARGO_PROFILE_GATE_CODEGEN_UNITS=64
-          unit_part cgu64
+          unit_part cgu64 2
           list_unit cgu64
-          diff -u "$work/current/tests" "$work/cgu64/tests"
-          cmp "$work/current/pairs" "$work/cgu64/pairs"
-          diff -u "$work/current/all" "$work/cgu64/all"
-
-      - name: Instrument the two walks in this checkout only
-        if: matrix.family == 'receipts'
-        run: |
-          set -euo pipefail
-          cat >> compiler/src/driver/cache.rs <<'RUST'
-
-          struct Turn<'a> {
-              before: &'a std::sync::OnceLock<()>,
-              after: &'a std::sync::OnceLock<()>,
-              cache: &'a BuildCache,
-          }
-
-          impl Drop for Turn<'_> {
-              fn drop(&mut self) {
-                  self.before.wait();
-                  self.after.set(()).unwrap();
-              }
-          }
-
-          impl crate::semantic::ProofReceipts for Turn<'_> {
-              fn load(&self, key: &[u8]) -> Option<Vec<u8>> {
-                  self.before.wait();
-                  crate::semantic::ProofReceipts::load(self.cache, key)
-              }
-              fn store(&self, key: &[u8], receipt: &[u8]) {
-                  self.before.wait();
-                  crate::semantic::ProofReceipts::store(self.cache, key, receipt);
-              }
-              fn missed(&self, keyed: bool) {
-                  self.before.wait();
-                  crate::semantic::ProofReceipts::missed(self.cache, keyed);
-              }
-          }
-
-          fn ordered_checks(
-              inputs: &[SourceInput<'_>],
-              limits: CompilerLimits,
-              cache: &BuildCache,
-          ) -> Vec<Result<(), CompilationFailure>> {
-              let done = (0..=inputs.len()).map(|_| std::sync::OnceLock::new()).collect::<Vec<_>>();
-              done[0].set(()).unwrap();
-              let indexes = (0..inputs.len()).collect::<Vec<_>>();
-              crate::in_parallel(&indexes, |&i| {
-                  let turn = Turn { before: &done[i], after: &done[i+1], cache };
-                  check_with_proof_receipts(&inputs[i..=i], limits, &turn)
-              })
-          }
-          RUST
-          # Keep the control loop, all reports, the module path and the writable retry.
-          python3 - <<'PY'
-          from pathlib import Path
-          def change(old, new):
-              global text
-              assert text.count(old) == 1, old
-              text = text.replace(old, new)
-          path = Path('compiler/src/driver/cache.rs')
-          text = path.read_text()
-          change('    check_receipt_batch_using(inputs, limits, cache, || {})',
-                 '''    if reverse { return ordered_checks(inputs, limits, cache); }
-              let start = std::time::Instant::now();
-              let mut retry = None;
-              let results = check_receipt_batch_using(inputs, limits, cache, || {
-                  retry.get_or_insert_with(std::time::Instant::now);
-              });
-              let end = std::time::Instant::now();
-              eprintln!("trial batch {} read {:.6} retries {} writable {:.6}", inputs.len(),
-                  (retry.unwrap_or(end) - start).as_secs_f64(), u8::from(retry.is_some()),
-                  (end - retry.unwrap_or(end)).as_secs_f64());
-              results''')
-          change('pub fn check_receipt_batch(\n', 'pub fn check_receipt_batch(\n    reverse: bool,\n')
-          path.write_text(text)
-
-          path = Path('compiler/tests/conformance/adapter.rs')
-          text = path.read_text()
-          change('    let mut report = |case: &Case, reached: Verdict| {',
-                 '''    let mut trace = std::io::BufWriter::new(std::fs::File::create(std::env::var_os("TRACE").unwrap()).unwrap());
-              let mut report = |case: &Case, reached: Verdict| {
-                  writeln!(trace, "{}\\t{:?}", case.id, reached).unwrap();''')
-          change('''    for (case, root) in cases.iter().rev() {
-                  report(case, reach_with_receipts(case, root.as_deref(), &cache));
-              }
-              let mut remaining = cases.as_slice();''',
-                 '''    let mut cases = cases;
-              for reverse in [true, false] {
-              let start = std::time::Instant::now();
-              if reverse && std::env::var_os("OVERLAP").is_none() {
-                  for (case, root) in cases.iter().rev() {
-                      report(case, reach_with_receipts(case, root.as_deref(), &cache));
-                  }
-              } else {
-              if reverse { cases.reverse(); }
-              let mut remaining = cases.as_slice();''')
-          change('check_receipt_batch(&inputs,', 'check_receipt_batch(reverse, &inputs,')
-          change('''    let _ = std::fs::remove_dir_all(&directory);
-              let (reused, recorded) = cache.receipt_counts();''',
-                 '''    if reverse { cases.reverse(); }
-              }
-              eprintln!("trial reverse={reverse} seconds {:.6}", start.elapsed().as_secs_f64());
-              eprintln!("trial counts reverse={reverse} {:?} {:?}", cache.receipt_counts(), cache.receipt_misses());
-              }
-              trace.flush().unwrap();
-              let _ = std::fs::remove_dir_all(&directory);
-              let (reused, recorded) = cache.receipt_counts();''')
-          path.write_text(text)
-          PY
-
-      - name: Compare the reverse walk and check both traces
-        if: matrix.family == 'receipts'
-        run: |
-          set -euo pipefail
-          work="$RUNNER_TEMP/receipts"
-          export CARGO_TARGET_DIR="$work/target"
-          mkdir "$work"
-          sed -E '/^[[:space:]]*(#|$)/d' tests/conformance/manifest.jsonl |
-            jq -r 'select(has("id") and .expect.kind != "unsupported") | .id' > "$work/ids"
-          test -s "$work/ids"
-          { tac "$work/ids"; cat "$work/ids"; } > "$work/expected"
-          for arm in overlap current; do
-            echo "== $arm =="
-            run="$work/$arm"
-            mkdir "$run"
-            export TMPDIR="$run" WHITEFOOT_SCRATCH_ROOT="$run/whitefoot" TRACE="$run/trace"
-            unset OVERLAP
-            if [ "$arm" = overlap ]; then export OVERLAP=1; fi
-            make check-group GROUP=corpus SHARD=receipts > "$run/log" 2>&1 || {
-              status=$?
-              tail -100 "$run/log"
-              exit "$status"
-            }
-            grep -E '^(== END|real |user |sys |test shards:|test result:| *Finished |proof receipts:|trial )' "$run/log"
-            grep '^trial counts ' "$run/log" > "$run/counts"
-            test "$(wc -l < "$run/counts")" -eq 2
-            cut -f1 "$run/trace" > "$run/ids"
-            diff -u "$work/expected" "$run/ids"
-            wc -l "$run/ids"
-            sha256sum "$run/trace"
-          done
-          diff -u "$work/current/counts" "$work/overlap/counts"
-          cmp "$work/current/trace" "$work/overlap/trace"
+          unset CARGO_PROFILE_GATE_CODEGEN_UNITS
+          export CARGO_TARGET_DIR="$work/default"
+          unit_part modules 2
+          unit_part current 2
+          list_unit current
+          diff -u "$work/current-2/all" "$work/cgu64-2/all"
+          compare_part cgu64 2
+          compare_part modules 2
+          unit_part objects 2
+          compare_part objects 2
+          unit_part objects 3
+          unit_part current 3
+          compare_part objects 3
+          unit_part current 4
+          unit_part objects 4
+          compare_part objects 4
 
       - name: Check stage records
         if: always()
