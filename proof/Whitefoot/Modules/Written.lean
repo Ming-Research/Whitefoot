@@ -208,27 +208,26 @@ private def Use.pathSite? (u : Use) : Option (Path × Site) :=
 private def CallW.writesPath (c : CallW) (q : Path) : Bool :=
   c.callee == q || c.targs.any fun ts => ts.any fun t => t.path? == some q
 
-/-- MOD-10 uses the same two token indices as typing. The application
-roots include binding heads, constructors, bare calls and destructurings.
-Their synthetic function heads are located on the call or entry itself.
-A template alone has only its call site. Where the written call is present,
-its raw tokens retain the individual function argument spans. -/
+/-- MOD-10 uses the same two token indices as typing. A binding entry or
+a call with arguments has a head at offset zero of its application root.
+Only a call without arguments lacks such a root. Nested function arguments
+use their own raw token spans, which a typed template does not retain. -/
 def DeclView.pathSites (d : DeclView) : List (Path × Site) :=
   let calls := d.writtenCalls
   let templates := d.calls.flatMap fun c =>
     c.callee.paths.filterMap fun q =>
       if calls.any (fun w => w.2.site == c.site && w.2.writesPath q) then none
       else some (q, c.site)
-  let names := (indexed d.constRoots).flatMap fun (root, _, ts, parent) =>
+  let applications := (indexed d.constRoots).flatMap fun (root, _, ts, parent) =>
     (indexed ts).filterMap fun (j, t) =>
-      match t with
-      | .name q _ => some (q, (d.sitesAt root j parent).argument)
-      | _ => none
+      match j, t with
+      | _, .name q _ | 0, .fnArg q _ => some (q, (d.sitesAt root j parent).argument)
+      | _, _ => none
   templates ++
-    (calls.filterMap fun (_, c) => if c.bare.isEmpty then some (c.callee, c.site) else none) ++
-    d.entries.map (fun e => (e.fn, e.site)) ++
+    (calls.filterMap fun (_, c) =>
+      if c.bare.isEmpty && c.targs.isEmpty then some (c.callee, c.site) else none) ++
     d.header.generics.filterMap (fun g => g.group.map (·, d.site)) ++
-    d.clientNames.filterMap (fun u => u.1.pathSite?) ++ names ++
+    d.clientNames.filterMap (fun u => u.1.pathSite?) ++ applications ++
     (L3.rawTokens d).map (fun (_, s, q, _, _) => (q, s))
 
 /-- Keep each occurrence with its own source coordinate in either role. -/
