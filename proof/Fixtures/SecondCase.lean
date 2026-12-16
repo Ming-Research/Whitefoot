@@ -127,13 +127,6 @@ private def indirectCount (n : Nat) (rebind : Bool := false) : Option Tree := do
   return tree
 
 #guard (indirectCount 4).isSome && (indirectCount 5).isSome
-#eval [indirectCount 4, indirectCount 5, indirectCount 4 true].map fun parsed => parsed.map fun tree =>
-  let c := secondCaseSymOf (readSource tree)
-  let calls := c.order.filterMap fun q =>
-    match SymCode.into c q with
-    | .continuation p _ info _ => some (p.fn, info.site, info.callee)
-    | _ => none
-  (calls, (callRejections c secondCaseDerives).map (·.site))
 #guard (indirectCount 4).any fun tree =>
   let c := secondCaseSymOf (readSource tree)
   (c.order.any fun q =>
@@ -147,13 +140,16 @@ private def indirectCount (n : Nat) (rebind : Bool := false) : Option Tree := do
   | _ => false
 #guard (indirectCount 5).any fun tree =>
   let states := statesOf (secondCaseSymOf (readSource tree)) secondCaseDerives
-  !(secondCaseChecks tree (secondCasePrIn states)).accepts
+  let d := secondCaseChecks tree (secondCasePrIn states)
+  d.missingCalls.isEmpty && !d.accepts
 
 -- Rebinding p makes the initializer's target unusable for this call.
+-- The incomplete projection must identify the call that owes the bound.
 #guard (indirectCount 4 true).isSome
 #guard (indirectCount 4 true).any fun tree =>
   let states := statesOf (secondCaseSymOf (readSource tree)) secondCaseDerives
-  !(secondCaseChecks tree (secondCasePrIn states)).accepts
+  let d := secondCaseChecks tree (secondCasePrIn states)
+  !d.accepts && d.missingCalls.contains ({ fn := "main", pos := [5] }, "fill")
 
 -- A written block can parse even though the relation reader cannot read
 -- a unit literal. Losing the postcondition must not erase the requirement.

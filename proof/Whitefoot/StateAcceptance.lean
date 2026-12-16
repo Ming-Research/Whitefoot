@@ -1,4 +1,4 @@
-import Whitefoot.StateCode
+import Whitefoot.StateSourceCode
 
 /-!
 # The requirements a call owes, derived in the caller's state (REL-6, part L8)
@@ -8,14 +8,43 @@ with the call's arguments for the callee's parameters, derived by the one
 derivation in the state at the call [REL-6, DER-1]. Part L8's symbolic code
 records each call at its continuation point (`Into.continuation`): the
 call's point, the acts that evaluate its arguments, and what the call is
-given. `callRejections` reads every such point of a symbolic code and
-derives what the call owes in the state its arguments are evaluated in, so
-a program whose calls each derive their requirements has none.
+given. `callRejections` checks the requirements of those continuations.
+Before using it for source acceptance, `missingCalls` checks that every
+source function call and every operation with a requirement reached the
+symbolic code. An incomplete projection gives no source verdict.
 -/
 
 namespace Kernel
 
 variable {σ : StateSetting}
+
+/-- Calls missing from the order that `callRejections` visits [REL-3, REL-6].
+Read the sites from each statement's own syntax, independently of the
+edges that argument evaluation can project. A function needs a continuation
+even when its declaration could not be read. Operations executed directly
+by the rows owe a check here only if their declaration has requirements.
+Match each occurrence once by caller, position and resolved callee. -/
+def missingCalls (prm : Params) (sp : SourceStateParams σ) (src : Source) (c : SrcCode σ) :
+    List (SPt × String) :=
+  let written : List (SPt × String) := src.fns.flatMap fun f =>
+    (fnPositions f).flatMap fun pos =>
+      match stmtAt f.body pos with
+      | none => []
+      | some s =>
+        let p : SPt := { fn := f.name, pos }
+        s.stmt.own.filterMap fun call =>
+          if call.prod != "call" then none
+          else
+            match resolveCall prm src call with
+            | .function g => some (p, g)
+            | .operation row =>
+              if (sp.declared row).any (fun d => !d.contract.requires.isEmpty) then some (p, row) else none
+            | .unresolved why => some (p, why)
+            | _ => none
+  c.order.foldl (fun (pending : List (SPt × String)) q =>
+    match SymCode.into c q with
+    | .continuation p _ info _ => pending.erase (p, info.callee)
+    | _ => pending) written
 
 /-- The caller's view and the terms substituted at the call [REL-3, REL-6].
 `State.valuesFor` reads binding names. Give each nonliteral a fresh binding

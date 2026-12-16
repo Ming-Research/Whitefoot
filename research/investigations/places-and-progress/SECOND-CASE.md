@@ -232,17 +232,19 @@ under the run's valuation. The scope of each premise matters, as the
 
 The translation from a question to an obligation is by rule, with no
 per-node map:
-- a captured symbol becomes the source name of the binding `Body.syms`
-  names, turned back through the state's `names`;
+- a symbol formed in the first event becomes the source name of the
+  binding `Body.syms` names, read through the state's `names`. The state
+  cannot supply an earlier capture from the current binding.
 - a resolved place becomes its root and steps.
 
 The native comparison at the two lowered subscript nodes checks agreement
 in both directions. The construct rows have no map to chapter 7 nodes.
 Their own check is coverage.
 
-**The state table's acceptance over a source.** A decider walks the
-symbolic code and checks each call's `owedAtCall` in the caller's state with
-part L7's `firstUnderived`.
+**The state table's acceptance over a source.** The source check first
+matches calls against symbolic continuations. The decider walks those
+continuations and checks each call's `owedAtCall` in the caller's state
+with part L7's `firstUnderived`.
 
 **The two proof goals.**
 - By a kernel walk of the rows' code: no stuck strand or race, every end
@@ -501,6 +503,37 @@ The grammar admits the block, but the relation reader cannot read the
 unit literal. `secondCaseChecks` checks every declaration before judging
 the symbolic code. The guard requires it to name `total` and verifies that
 neither the function entry nor the call receives an empty contract.
+
+### Captured endpoints and calls through local references
+
+In [proof run 49768347932](https://github.com/Ming-Research/Whitefoot/actions/runs/49768347932/job/153320434469)
+on `7f7dfd1ce`, five guards failed. The state retained the reads of
+`i` as 3 and 1, but translating both occurrences through the current
+binding proved the old endpoint at most the new one. `rangesApart`
+therefore separated [0, 3) and [1, 4), contrary to REF-1 and OWN-7.
+Both sources passing `p^` after `let p = &n;` parsed. Neither had any
+continuations or rejections, and the combined judgment accepted 5.
+
+`symTerm` now requires the occurrence in the first event's written
+operands. Range formation contributes both endpoints. Substituted call
+writes contribute none. An older endpoint needs the value it captured,
+and a later event needs the acts leading to it. Neither can be inferred
+from the node's entering state alone.
+
+In [proof run 49772323329](https://github.com/Ming-Research/Whitefoot/actions/runs/49772323329/job/153333963517)
+on `e2d3c19ae`, all five guards passed. The current endpoint still
+compared with itself. Both calls to `fill` appeared at `[3].0 call`,
+with requirement 0 rejected only for 5. `localReferent` resolves a
+whole binding at the borrow's declaration when the reference is never
+reassigned. The only failing guard rebound `p` from a binding holding
+4 to one holding 5. The projection had no calls and acceptance still
+succeeded.
+
+`missingCalls` compares each statement's calls with the continuations
+visited by `callRejections`, using the caller, source position and callee.
+It covers source functions and operations whose declarations require
+proofs. The rebinding guard requires an incomplete projection naming
+`fill` at `main [5]`. This gives no REL-6 verdict for that source.
 
 ### Points of the lowered run
 

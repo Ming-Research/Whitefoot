@@ -23,16 +23,17 @@ open SecondCaseBody
 def SecondCaseParses : Prop :=
   ∃ toks, judgeRecord .source secondCaseBytes = .derived secondCaseTree toks
 
-/-- Report unreadable contracts before constructing the symbolic code.
-Keep the ordered OP-4 failures separate from the other judgments. -/
+/-- Report incomplete contract and call projections separately from a
+failed judgment. Keep OP-4 failures in occurrence order. -/
 structure SecondCaseJudgment where
   unreadableContracts : List String := []
+  missingCalls : List (SPt × String) := []
   others : Bool
-  failures : List (IndexUse × IndexFailure)
+  failures : List (IndexUse × IndexFailure) := []
 
 /-- All components of the judgment after parsing must pass. -/
 def SecondCaseJudgment.accepts (d : SecondCaseJudgment) : Bool :=
-  d.unreadableContracts.isEmpty && d.others && d.failures.isEmpty
+  d.unreadableContracts.isEmpty && d.missingCalls.isEmpty && d.others && d.failures.isEmpty
 
 /-- Identify every failed occurrence and require the OP-4 payload and
 disposition for an underived bound. -/
@@ -47,21 +48,23 @@ def SecondCaseJudgment.onlyUnprovedAt (d : SecondCaseJudgment) (sites : List (Na
 are identical. Each tree gives its own views, contracts and states.
 Chapter 8 judges indexed reads and targets [OP-4, SET-1]. Chapter 9's
 calls owe their instantiated requirements in the caller [REL-6]. -/
-def secondCaseChecks (tree : Tree) (pr : Nat → Nat → Query String → Bool) : SecondCaseJudgment :=
+def secondCaseChecks (tree : Tree) (pr : Nat → Nat → Query String → Bool) : SecondCaseJudgment := Id.run do
   let src := readSource tree
   let unreadableContracts := src.decls.filterMap fun decl =>
     if decl.prod == "fn_decl" && (secondCaseContractOf decl).isNone then some (readFn decl).name else none
   if !unreadableContracts.isEmpty then
-    { unreadableContracts, others := false, failures := [] }
-  else
-    let sym := secondCaseSymOf src
-    let states := statesOf sym secondCaseDerives
-    let others := (giveFailures tree).isEmpty &&
-      (sourceRejections secondCaseParams src secondCaseTyping).isEmpty &&
-      accepted secondCaseCells pr secondCaseProg &&
-      (callRejections sym secondCaseDerives).isEmpty
-    let failures := secondCaseIndices.filterMap fun u => (u.failure states pr).map (u, ·)
-    { others, failures }
+    return { unreadableContracts, others := false }
+  let sym := secondCaseSymOf src
+  let missing := missingCalls secondCaseParams (secondCaseStateParams src) src sym
+  if !missing.isEmpty then
+    return { missingCalls := missing, others := false }
+  let states := statesOf sym secondCaseDerives
+  let others := (giveFailures tree).isEmpty &&
+    (sourceRejections secondCaseParams src secondCaseTyping).isEmpty &&
+    accepted secondCaseCells pr secondCaseProg &&
+    (callRejections sym secondCaseDerives).isEmpty
+  let failures := secondCaseIndices.filterMap fun u => (u.failure states pr).map (u, ·)
+  return { others, failures }
 
 /-- The combined judgment for W. -/
 def secondCaseDecision : SecondCaseJudgment := secondCaseChecks secondCaseTree secondCasePr
