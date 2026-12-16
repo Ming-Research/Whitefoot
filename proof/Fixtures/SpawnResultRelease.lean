@@ -1,5 +1,6 @@
 import Fixtures.Examples
 import Fixtures.FirstCaseCorners
+import Fixtures.LoweringWalks
 import Fixtures.OwnershipCases
 import Whitefoot.Realize
 import Whitefoot.Summaries
@@ -193,6 +194,12 @@ private def ringStartMatches (walk : Option (Owned → List ObjId)) : Bool :=
 
 #guard ringStartMatches (some (releaseWalk OwnFixture.cells "Ring<Shared>"))
 #guard !(ringStartMatches none)
+
+/-- The ring's start meets the local release contract for its actual
+lowered row. -/
+example : RowFinishes (StartWalkAgrees OwnFixture.cells discardedRing.prog (fun p : OwnFixture.Pt => some p))
+    (Code.rowAt discardedRing (0, 0) ([], 0)) :=
+  (OwnFixture.lowering_walkAt discardedRing rfl (0, 0) ([], 0)).mono fun _ walks => walks.2
 
 /-- The ownership realization cannot substitute physical order for the
 callee's derived release order. -/

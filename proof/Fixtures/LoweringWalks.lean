@@ -231,28 +231,19 @@ theorem fin_nodeRow (L : Lowered) (fn j : Nat) (act : ActId) :
            exact (fin_evsRow L _ _ fn act _ _ _ _ _ _).mono (walkAt_of_last L fn j ‹_› ‹_›))
     · exact .outside _
 
+/-- The creation and start walks the lowering gives at a single row. -/
+theorem lowering_walkAt (L : Lowered) (hL : L.patch = []) (pt : Pt) (act : ActId) :
+    RowFinishes (WalkAt L pt.1 pt.2) (Code.rowAt L pt act) := by
+  change RowFinishes (WalkAt L pt.1 pt.2) (L.rowAt pt act)
+  simpa [Lowered.rowAt, hL] using fin_nodeRow L pt.1 pt.2 act
+
 /-- The lowering, with no row patched, carries at every creation the derived
 walk of the type its node's sharing names. -/
 theorem lowering_creationsWalkTheirType (L : Lowered) (hL : L.patch = []) (env : Env) :
     CreationsWalkTheirType L env cells L.prog (fun p => some p) := by
   intro m s st f store evs k w v d n _ hx
-  have hrow : Code.rowAt L f.point f.act = nodeRow L f.point.1 f.point.2 f.act := by
-    show L.rowAt f.point f.act = _
-    simp [Lowered.rowAt, hL]
-  rw [hrow] at hx
   obtain ⟨b, node, x, src, t, hb, hn, he, hw⟩ :=
-    (own_execRow_finishes st.reach (fin_nodeRow L f.point.1 f.point.2 f.act) hx).1 k w v d n rfl
+    (own_execRow_finishes st.reach (lowering_walkAt L hL f.point f.act) hx).1 k w v d n rfl
   exact ⟨f.point.1, f.point.2, b, node, x, src, t, rfl, hb, hn, he, hw⟩
-
-/-- The lowering carries the derived walk of the callee's result at every
-whole-statement start, as an equality of functions. -/
-theorem lowering_startsWalkTheirType (L : Lowered) (hL : L.patch = []) (env : Env) :
-    StartsWalkTheirType L env cells L.prog (fun p => some p) := by
-  intro m s st f store evs ctl _ hx
-  have hrow : Code.rowAt L f.point f.act = nodeRow L f.point.1 f.point.2 f.act := by
-    show L.rowAt f.point f.act = _
-    simp [Lowered.rowAt, hL]
-  rw [hrow] at hx
-  exact (own_execRow_finishes st.reach (fin_nodeRow L f.point.1 f.point.2 f.act) hx).2
 
 end OwnFixture
