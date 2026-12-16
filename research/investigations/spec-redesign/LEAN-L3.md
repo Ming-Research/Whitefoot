@@ -291,7 +291,9 @@ investigation](LEAN-L4.md) on the lawfulness premise.
 The split puts all common definitions and statements in #505.
 Each file below is under `proof/Whitefoot/TypeProof/`. The last column
 names the sources of premises by piece number. Use only the needed
-statements from #505 as hypotheses, even if the other proof has merged.
+statements from #505 as hypotheses of a piece that has not merged; a part
+that starts after the piece it reads has merged may use that piece's
+lemmas, and its row says so.
 Within L3, pieces 2–21 use the shared statements of #505. Pieces 2 and
 14 need the instance reader repair in 9a. A reference to piece 9 in the
 premises column covers its two parts. Piece 14 (#1062) also
@@ -339,7 +341,7 @@ supply, so its row names piece 11 as a whole.
 | 14.2 #1263 | `ClosureWalk.lean` | `closureWalkExact` proves `ClosureWalkExact` for breadth-first order, reachable keys, termination, stability and MOD-17 report selection | 11, 13 |
 | 14.3 #1264 | `PartsWalk.lean` | `heapWalkDecides_of` and `rootWalksDecide_of` prove `HeapWalkDecides` and `RootWalksDecide` respectively | Both take 3 (`HeapProjection`), 11.4 (`ModuleVerdictSources`) and 13f (`PartTypesFinite`). The first also takes 11.7 (`SuccessfulRootsHold`), the second 11.5 (`ScopeTypeSources`). |
 | 14.4 #1265 | `Closure.lean` | `EntryChecksExact` supplies the schedule and proves `VisitsAt` for coverage, reports and success | 9, 11, 13, 14.2 |
-| 14.5 #1266 | `Closure.lean` | `AllEntryChecksIndependent` for MOD-9 at each fuel and schedule | 11 (`TypedViewsEntryFree`, #1268), 15 |
+| 14.5 #1266 | `EntryChecks.lean` | `allEntryChecksIndependent` proves `AllEntryChecksIndependent` for MOD-9 at each fuel and schedule | 11 (#1268's `typedViewsEntryFree` and its congruence lemmas in `EntryCongruence.lean` and `EntryViews.lean` as merged lemmas) |
 | 15 #1063 | `Interfaces.lean` | `Chapter6ReadsOnlyInterfaces`, including `EntryJudgmentsIndependent` | 10, 12, and of 11 `TypedViewsEntryFree` (#1268) |
 | 16 #1064 | `Cycles.lean` | `LayoutCycleDecides` and `LayoutCyclesBelow` for TYPE-2 and its diagnostic | 4, 12, 13 |
 | 17 #1065 | `Layout.lean` | `LayoutDecides`, `LayoutAcyclicWellFormed`, `CeilingWellFormed`, `AllocSizeTotal` | 3, 4, 16 |
@@ -502,11 +504,13 @@ The shared files imported by `Interface.lean` divide the remaining work.
   `entryChecks` clears the entry list of a module program's own graph
   and leaves a source bundle unchanged. Each inspection uses the
   declaration's scope in the original program. For the two separately
-  built `entryChecks`, #1266 must prove
+  built `entryChecks`, #1266 proves
   equality of the function and parent rows, the instance keys, request
   sites, individual results and reports, including successful visits
-  with no diagnostic. The runs must also agree on whether the schedule
-  ended within the given fuel.
+  with no diagnostic, and that the runs agree on whether the schedule
+  ended within the given fuel (`allEntryChecksIndependent` in
+  `EntryChecks.lean`). It uses #1268's congruence lemmas, extended to the
+  const argument slots an instance check reads, and no module judgment.
   #1043 derives the TYPE-12 parameters on each side in
   `EntryInputsIndependent` and supplies `Modules.EntryInputsAgree` through
   `ActualEntryChecks`. #515 applies L13's `EntriesIndependent` to these
