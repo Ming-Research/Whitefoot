@@ -1414,6 +1414,31 @@ verdict. The following comparisons failed in the Lean build.
   scoped resolution as typing and consults the kind only for a
   prelude call other than the exchange.
 
+#### One implementation file in two modules
+
+In `proof/Fixtures/Views.lean`, `Shared.source` puts the implementation
+file `library/x/g.wf` in a bundle [PROG-2]. The bundle's `main` calls
+`std::x::g`. This selects the library module [MOD-10], which reads that
+same file [MOD-2]. Each module declares its own private `Hidden` [MOD-3].
+The body of `g` evaluates `slots_new::<Hidden, 4>()`.
+
+[Run 49788430421](https://github.com/Ming-Research/Whitefoot/actions/runs/49788430421/job/153389477320)
+at `74041f3c1` checked the Lean examples for `ModulesPass`, `Entry`,
+`Reachable` and the library instance's `TypeRoot`. The bundle's record
+contained the bundle type. The only two errors were the guards at
+lines 477 and 478. The library's record lacked its own `Slots<Hidden, 4>`
+and contained the bundle's instead. The build exited 1. This run used
+the statement before the external-result premise of #1272.
+
+`Program.typed` in `Whitefoot/Chapter6.lean` uses the first module
+containing the file as the scope of `typedDecl`. The instance readers
+`callsOf` and `typesOf` in `Whitefoot/Modules/Composition.lean` select
+a definition by module, but read the single set of fields in the file.
+The last conjunct of `ViewOf` fixes the key of this reachable instance
+to `encoding.pack key`, so a different encoder cannot supply the missing
+record. This example checks type membership. It does not exercise a
+difference in call targets or field accessibility between the modules.
+
 ### Typing under a change of entries (#1268)
 
 A source bundle starts at `main` (PROG-3). It has no graph whose entries
