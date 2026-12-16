@@ -139,7 +139,7 @@ A loop can initialize a binding at the same root after its scope ended. -/
 private def endedBindings (trace : Array Event) : Nat → List Root → List Root
   | 0, _ | _, [] => []
   | i + 1, roots =>
-    match trace[i]?.map (·.kind) with
+    match (trace[i]?).map Event.kind with
     | some (.scopeEnd ended) =>
       roots.filter ended.contains ++ endedBindings trace i (roots.filter fun r => !ended.contains r)
     | some (.access a) =>
@@ -161,7 +161,7 @@ def activationEnd (m : Machine P) (act : ActId) : List EvKind :=
 
 theorem activationEnd_scope {m : Machine P} {act : ActId} {k : EvKind}
     (h : k ∈ activationEnd m act) : ∃ roots, k = .scopeEnd roots := by
-  unfold activationEnd at h
+  simp only [activationEnd] at h
   split at h
   · simp at h
   · exact ⟨_, List.mem_singleton.mp h⟩

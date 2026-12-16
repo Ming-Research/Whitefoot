@@ -133,8 +133,8 @@ private theorem forget_activationEnds (m : Machine P) (s : StrandId) (acts : Lis
       obtain ⟨k, hk, rfl⟩ := List.mem_map.mp he
       obtain ⟨_, _, hx⟩ := List.mem_flatMap.mp hk
       obtain ⟨_, rfl⟩ := activationEnd_scope hx
-      rfl
-    simp [Machine.forget, history, Array.toList_append, internal]
+      simp [Event.host]
+    simp [Machine.forget, history, Array.toList_append, List.filter_append, internal]
   · rfl
 
 private theorem Agree.activationEnds (h : Agree a b) (s : StrandId) (acts : List ActId) :

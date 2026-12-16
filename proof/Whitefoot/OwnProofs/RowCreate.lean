@@ -628,8 +628,9 @@ theorem Safe.drop (h : Safe m) (s : StrandId) (act : ActId) :
     Safe { (m.emit s (activationEnd m act)) with
       store := (m.emit s (activationEnd m act)).store.dropActivation act } := by
   have hs := h.emit s (activationEnd m act) (by
-    unfold activationEnd
-    split <;> simp)
+    intro k hk
+    obtain ⟨_, rfl⟩ := activationEnd_scope hk
+    simp)
   exact ⟨hs.record, hs.strands, fun o ho => (hs.tracked o ho).drop act⟩
 
 theorem Safe.pending (h : Safe m) {st : Strand P} {p : Pending} {eff : List Effect}
