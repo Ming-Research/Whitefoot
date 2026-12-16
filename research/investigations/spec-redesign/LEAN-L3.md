@@ -1108,6 +1108,48 @@ nominal's check but `Slots` itself has no such request. Checking the
 available signature at the instance would preserve the separate MOD-8
 requirement and the ability to check a module against an interface alone.
 
+**Which inspection found the refusal.**
+[`proof` run 49681103726](https://github.com/Ming-Research/Whitefoot/actions/runs/49681103726)
+passed the [separate placement probes at `e407697ad`](https://github.com/Ming-Research/Whitefoot/blob/e407697ad6e877173d86a7f193ff4ba3056d2b2b/proof/Fixtures/PlacementInputsProbe.lean).
+In `Modules/Composition.lean`, `check` and `composes` return a module
+error before asking the entry's conditions. The two observations below
+are therefore needed even when the whole program is rejected.
+
+* For the unbound `None` and `slots_new` results above, both
+  `moduleStaged` and the direct `chapter6InstanceCheck` on `main` with
+  empty arguments returned no errors. The boxed element passed both
+  checks too. After repair each negative case should give one TYPE-9
+  from each check in isolation, and the boxed case none.
+* In `Fixtures/TypeInterface.lean`'s `fieldProbe`, `main` binds
+  `Slots<Holder<Paged<u64>>, 1>`. The first row of `runEntry.checked`
+  gave no function report and exactly one nominal report. Applying
+  `instQuestions` to the binding at empty arguments gave a TYPE-9
+  refusal of `Paged<u64>` at the field. Putting the pages in a box
+  cleared both the binding question and the nominal report.
+
+Keep one ordered TYPE-9 decision per declaration or function inspection
+for its placement questions. The binding and intermediate paths can
+lead to the same refusal. In particular a call can occur in both
+`StmtW.exprs` and `StmtW.calls` (`Generics.lean`). A second report
+from the same function for that occurrence adds no information.
+The scheduled nominal inspection has a different obligation.
+`CheckedReports` in `TypeProof/Execution.lean` requires the reports of
+each inspection separately. In the unboxed case check one function
+report and one nominal report, then check that `entryConditions` keeps
+them in that order. Preserve the nominal key, field site 20–21,
+request site 40–80, requesting function, payload and repair.
+
+**A pending signature with a type parameter.** The same run tried
+`make<T>()` returning `T` with no body and a caller discarding its
+result. The closure visited the precise instance in each case. The
+direct instance check returned no reports for either actual, while
+the signature's `fnPlaces` substituted through `instQuestions` refused
+`Array<u8>` at the result with only cell content admitted and accepted
+`Box<Array<u8>>`. Both compositions reported MOD-8. Check the reached
+instance itself for TYPE-9 and the pending declarations independently
+for MOD-8. The earlier numeric example alone could pass after a repair
+that evaluated consts and still omitted result placement.
+
 **External results before entry success.**
 [`proof` run 49679597707](https://github.com/Ming-Research/Whitefoot/actions/runs/49679597707)
 passed the [guards at `ca5e857b7`](https://github.com/Ming-Research/Whitefoot/blob/ca5e857b72d819619ac89a0f7f2faa4b8be75012/proof/Fixtures/RootInputsProbe.lean).
