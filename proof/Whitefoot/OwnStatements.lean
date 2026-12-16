@@ -127,6 +127,11 @@ def rangeHeldOk : Root × Held → Bool
   | (_, .range b es) => es.all (fun e => e == b.below [Layout.slots, e.path.getLastD 0]) && distinctPlaces es
   | _ => true
 
+/-- A captured selection has the same distinct slots as a stored range. -/
+def Sel.wellFormed : Sel → Bool
+  | .one _ => true
+  | .elems b es => rangeHeldOk (b.root, .range b es)
+
 /-- Whether every range reference the store holds holds distinct slots of its
 base: each element is a slot under the base's slots part, as a range, a page,
 a segment and `all` select them [REF-4], and no two are one slot. -/
@@ -155,19 +160,24 @@ than as the state proves them. -/
 def boundsHold (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (p : RPlace Ty) : Bool :=
   boundedIn (fun q => q.holds tc val st act) p
 
-/-- Whether the value at the one place a store's selection of `p` gives has
+/-- Whether the value at a selected place has
 [WIN-1]'s shape of storage type `t` (`windowShaped`), a type other than a run
 of segments, whose `len` counts segments and whose elements a segment index
 or `all` selects [REF-4]; a selection of elements steps relative to its
 range, whose base the earlier step judged. -/
-def shapedAt (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (t : Ty) (p : RPlace Ty) :
-    Bool :=
-  match concretize tc val st act p with
-  | some (.one q) =>
+def Sel.lenShaped (tc : TypeCells Ty) (st : Store) (t : Ty) : Sel → Bool
+  | .one q =>
     (match st.get? q with
      | some (.owned v) => !tc.segmented t && windowShaped tc t v
      | _ => false)
-  | _ => true
+  | .elems .. => true
+
+/-- The length-based shape check at the selection of a path. -/
+def shapedAt (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (t : Ty) (p : RPlace Ty) :
+    Bool :=
+  match concretize tc val st act p with
+  | some sel => sel.lenShaped tc st t
+  | none => true
 
 /-- Whether the storage each step that selects slots by offsets below its
 `len` steps from has [WIN-1]'s shape in a store (`shapedAt`), so that its

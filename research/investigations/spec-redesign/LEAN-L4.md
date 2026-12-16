@@ -117,7 +117,7 @@ it only through its statement as a premise.
 | 5b (item 1139), the judgment's soundness | `OwnProofs/RowInvalidation.lean` | `RowInvalidationSound` gives the absence of invalidation of the selected places and the range path at one access, with the case of two covers of one target identity as a premise | B's, `OverlapSound` with its bounds read from the store; part 5c4's `RowCoversApart` |
 | 5c1 (item 1140), the access bound and the statements | `Realizes.lean`, `Places.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowSteps.lean`, `OwnProofs/RowNext.lean`, `OwnProofs/RowCreate.lean`, `Fixtures/OwnershipTargets.lean` | the bound on each written step of an access ("Block D's part 5c" below); the second invariant, what each target identity of a frame stands for (`targetsShared`, `Realized.AllShare`), beside the frame invariant; `RowEventsAgreeShared`; the statements of parts 5c2 to 5c5; the induction of both invariants (`allAgree_of_reached`); and the harness's checks of them | none |
 | 5c2 (item 1238), heads and edges | `OwnProofs/TargetIdentities.lean`, `OwnProofs/Joins.lean` | `TargetIdentitiesOwn`, then `EdgeKeepsSharing` over the two valuations related by `CapturesCarried` as in `EdgeKeepsAgreement` (#1149), and `StartShares` | E's lemmas, including #1149's `locHolds_atHeader` and `Retains.atHeader` |
-| 5c3, suffixes from one selection | `OwnProofs/SuffixOverlap.lean` | `SuffixJudgmentSound` | B's lemmas of one step (`OwnProofs/Overlap.lean`) |
+| 5c3 (item 1237), suffixes from one selection | `OwnProofs/SuffixOverlap.lean`, `OwnProofs/Overlap.lean` | `SuffixJudgmentSound` | B's walk from a common selection (`ov_walkFrom`) |
 | 5c4, a node's row | `OwnProofs/RowShares.lean` | `SharedTargetsApart`, `RowKeepsSharing` and `RowCoversApart`, the premise part 5b takes | part 5c3's `SuffixJudgmentSound`; part 5b's lemmas for two paths and for a path against a cover |
 | 5c5, the other steps | `OwnProofs/StepShares.lean` | the nine obligations from `OwedStepShares` to `JoinStepShares`, and `RowInvalidationSound` without `RowCoversApart` as a premise | parts 5c2 and 5c4; the lemmas of the items of block E's scope exit and block F's calls and waiting frames, and the proofs of `StartStepAgrees`, `JoinStepAgrees` and `OtherStepsAgree` (a strand that joins), once merged |
 | 6a (item 923), the row parts' corrections | `Realizes.lean`, `Places.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowSteps.lean` | the five corrections of "What one access preserves (#923)" below, the statement `RowHeldFit`, and the harness's checks of parts 4 to 6 (`rowFindings`) | none |
@@ -991,9 +991,10 @@ rule already says.
 `boundsHold` excludes a place with a segment step. `LawfulCells` bounds
 each successful `TypeCells.segmentExtent` on a shaped run by its element
 total (`storedTotal`, the `cap` word; the `len` word counts segments since
-#1068). Disjointness of distinct segments does not follow from that bound
-or from stability under element edits. `OverlapSound` therefore excludes
-such paths. The bounds used by `locHolds` and `accessesMatch` apply to a
+#1068). Neither that bound nor stability under element edits implies
+disjointness of distinct segments. Part 5c3 added ordered extents to
+`LawfulCells` for suffixes, leaving `OverlapSound`'s path bounds unchanged.
+The bounds used by `locHolds` and `accessesMatch` apply to a
 location's known prefix. A cover can have a segment in its suffix, as in
 "A segment selected after a loop summary" below.
 
@@ -2274,15 +2275,9 @@ counterexample, read from the definitions and not run: a cover of an
 identity no valid reference variable reads below, with an anchor apart from
 the variable's path, so that the judgment answers no, reads under the map to
 whatever the map gives that identity, a proper prefix of the variable's
-place among them. `SuffixJudgmentSound` takes the judgment's answers as holding in
-the store; a question the judgment asks of two suffixes from the cover's
-anchor or from an empty root (`partIndex`, `elemsDistinct` in `stepJudge`)
-speaks of another place than the walk's (a guess: no run tried it, and no
-program names a window part). Part 5c3's research reads those questions
-first; where one speaks of another place, it restates the statement with the
-question's base at the walk's start, and where the checker's answer itself
-can be wrong there, it reports a defect of the judgment for an item of its
-own.
+place among them. `SuffixJudgmentSound` takes the judgment's answers as
+holding in the store. Part 5c3 checked which of those answers concern the
+anchor or the empty binding and what the walk needs at its actual start.
 
 The checks, in `Fixtures/OwnershipTargets.lean`, judge with the model's
 definitions: `targetsShared` at every frame of every machine, and three
@@ -2302,7 +2297,7 @@ x`, and the check of an edge at `function 0 node 14 to 8`, the backedge after
 `x` is rebound: the checks see a map that is not taken anew.
 `SuffixJudgmentSound`, `TargetIdentitiesOwn` (beside `identityFaults`) and
 `RowCoversApart` (beside `RowInvalidationSound`'s check in `rowFindings`)
-have no check of their own.
+had no check of their own in part 5c1.
 
 #### What part 5c2 proved
 
@@ -2331,6 +2326,88 @@ For part 5c5's self transfer, `Joins.entry_transfer` gives
 `Transfer.shares` takes `Joins.entry_good`, the second conclusion of
 `TargetIdentities.analysis_input` at node zero, `CapturesCarried` and
 agreement and sharing for the parameter bindings in the new store.
+
+#### What part 5c3 found
+
+Item 1237 tested the three conclusions of `SuffixJudgmentSound` in
+`Fixtures/SuffixCounterexamples.lean`. Each witness used `Query.holds`
+itself for the judgment's answers. These are counterexamples to a statement
+over selections, stores and type cells. No accepted source program is
+known to exhibit them.
+
+**Separation.** On `d78e059d9`
+([run 49638035997](https://github.com/Ming-Research/Whitefoot/actions/runs/49638035997))
+Lean proved the negation of the original statement three ways. In each
+case two suffixes judged disjoint selected the same slot.
+
+| Witness | Missing fact | Where the corrected statement gets it |
+| --- | --- | --- |
+| Indices 0 and 1 in a captured list containing slot 0 twice | The anchor's steps can satisfy `elemsDistinct` whatever the target map holds. | `Sel.wellFormed` requires distinct slots of the base, as for a stored range. `Loc.readsBelow` carries this fact in the second invariant. |
+| Segments 0 and 1 both with extent [0, 1) | The two extents fit the total and survive slot edits. | `LawfulCells` requires the earlier segment to end at or before the later one starts [OP-13]. Empty segments can share a boundary. |
+| Ordinary indices 0 and 2 in a run of three segments over two elements | Both indices are below the segment count, but the slot map wraps at two. | Paths and suffixes use `Sel.lenShaped` for index, range, page and window part steps. A segment step from one place requires a shaped run of segments. |
+
+The fixture keeps the actual selections and disjoint answers and checks
+the failed premise in each case. In L3, `extent_ordered` follows by
+removing one length from the common list and shifting both extents by that
+length. In `TypeProof/Cells.lean`, `checkedExtent_ordered` gives the new
+clause for `rowCells` and `actualCells`. The row proof from item 1069
+discharges it with the same length reader and retains its two premises,
+`SlotMapInjective` and `ExtentBounds`. Their composition belongs to L3.
+
+At a loop head, `TargetIdentities.reads_renewed` gets the well-formedness
+of a newly captured range from `heldWellFormed` in the frame before the
+edge. An older identity keeps the same selection and its proof through
+`ReadsAway.carried`. The statement of `EdgeKeepsSharing` stays the same.
+
+Observation O4327 also asked about `partIndex` and `partRange`. A length
+query can concern the anchor or even the binding named `""`. In
+`0028904ac` ([run 49650460801](https://github.com/Ming-Research/Whitefoot/actions/runs/49650460801))
+that binding holds a window of length one and `partIndex` separates its
+append slot from index 0. The proof gets each bound from `formationStep`
+at the selection actually reached. The window part cases of `ov_sep`
+therefore need no length fact about the anchor or the empty binding.
+
+**Ancestry.** On `1de07584f`
+([run 49648518403](https://github.com/Ming-Research/Whitefoot/actions/runs/49648518403))
+Lean proved three more negations. The logical level count in the prefix
+tests can miss an equal place, a proper ancestor or a range base.
+
+* From a captured range, index 0 selects a slot the empty suffix already
+  selects. A re-slice to [0, 1) followed by index 0 has the same effect.
+* From a window, the field at `Layout.slots` adds one machine path
+  component and an index adds two. Both count as one logical level.
+* A binding can hold an empty range based at itself. The empty suffix
+  selects the base and a referent step reaches the range at logical level
+  zero. REF-2 protects the base even when the range has no elements.
+
+On `35a8c3418` ([run 49651895476](https://github.com/Ming-Research/Whitefoot/actions/runs/49651895476))
+the four guards asking for possible ancestry failed, including the re-slice.
+The controls also check a field below the slot, the reverse comparison,
+equal depth after re-slicing and a disjoint empty subrange that keeps its
+base.
+On `6b0f7ac9b` ([run 49656156783](https://github.com/Ming-Research/Whitefoot/actions/runs/49656156783))
+the four guards, the controls and the proof of all three conclusions passed.
+
+For covers of one identity, both prefix tests retain every positive
+answer (`ov_suffix_preserves`). If logical levels would rule out the
+comparison, `suffixMayReach` also compares machine path lengths from
+each possible common start, one place or captured elements. Selecting
+among existing elements adds no components. A remaining referent step
+can switch roots, so only a separating answer can exclude ancestry
+there. This finite check can report more possible ancestors. It leaves
+the path and different-identity cases and the overlap judgment unchanged.
+
+**Proof.** `ov_stepsFrom` supplies the same step bounds as the path proof
+to `ov_walkFrom`, which starts from any common selection. A segment step
+now enters `OkO`. Ordered extents and injectivity below the element total
+separate different segments. Equal segment indices select the same range.
+After a separating pair, `ov_apart_tails` also protects the right range's
+base through any further steps. In `ov_prefixWalkFrom`, a separation
+against a prefix cut persists on the full walk. Otherwise
+`ov_suffixDepth` relates the computed depth to each selected place,
+counting a range at two components below its base even when empty.
+Both walks take the start and judgment base separately, so part 5b can
+reuse the walk lemmas where its path hypotheses supply their premises.
 
 ### Block E's corrections (#818)
 
