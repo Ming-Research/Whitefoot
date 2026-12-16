@@ -326,6 +326,38 @@ private def loopWrites (t : Tree) : Option (List (String × SPath)) := do
   let d := checkTree t
   !d.accepts && d.unformedCalls.isEmpty && d.missingCalls.isEmpty && d.incompleteFlow.isEmpty
 
+-- The call precedes a write through q. Only a path back to the header
+-- can make that write change the count seen by the call [STATE-5].
+private def aliasLoop (leaves : Bool) := replaceFill [
+  "  let n = 4_u64;", "  let p = &n;", "  let q = p;",
+  "  for (j in 0_u64..2_u64) {",
+  "    fill(values: &values, count: n, base: 3_u64);",
+  "    set q^ = 5_u64;", if leaves then "    break;" else "    continue;", "  }"]
+
+private def countVersionKept (t : Tree) : Option Bool := do
+  let c := secondCaseSymOf (readSource t)
+  let states := statesOf c secondCaseDerives
+  let loopPt : SPt := { fn := "main", pos := [4] }
+  let h := { loopPt with tag := "header" }
+  let .header _ _ info := SymCode.into c h | none
+  let n := binderName "n" [1]
+  let before ← (← states.lookup loopPt).rootVer n
+  let atHead ← (← states.lookup h).rootVer n
+  let atCall ← (← states.lookup { fn := "main", pos := [4, 0, 0] }).rootVer n
+  guard (atCall == atHead)
+  guard (atHead == if info.writes.contains (n, []) then info.name ++ " " ++ n else before)
+  return atHead == before
+
+#guard (aliasLoop true).bind countVersionKept == some true
+#guard (aliasLoop true).any fun t => (checkTree t).accepts
+#guard (aliasLoop false).bind countVersionKept == some false
+#guard (aliasLoop false).any fun t =>
+  let d := checkTree t
+  !d.accepts && d.unformedCalls.isEmpty && d.missingCalls.isEmpty && d.incompleteFlow.isEmpty &&
+    match callRejections (secondCaseSymOf (readSource t)) secondCaseDerives with
+    | [⟨"[4, 0, 0].0 call", .holds .requirement 0 _ none, .semantic⟩] => true
+    | _ => false
+
 -- A written block can parse even though the relation reader cannot read
 -- a unit literal. Losing the postcondition must not erase the requirement.
 private def unreadableContractTree : Option Tree := do
