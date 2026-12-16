@@ -288,7 +288,7 @@ def reduceCells (m : Machine P) (s : StrandId) (r : StrandReach) (acts : List Ac
     | .ok m => reduceCells m s r acts (i + 1) cs
     | .error e => .error e
 
--- spec WAIT-3 56f899d4e4d1ff11
+-- spec WAIT-3 9dd439ed7b3159fa
 /-- At a join, write the result of each joined context that a binding
 statement started to that binding, which holds it from the join on; the
 joining strand's step reaches `r`. A join at a block's end is a step the
