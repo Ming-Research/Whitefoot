@@ -561,7 +561,7 @@ def SNode.namesJoin {σ : StateSetting} (n : SNode σ) (j : String) : Bool :=
   match n.kind with
   | .ver (.joined j' _) => j' == j
   | .ver (.cond c _ _ _) => condNamesJoin c j
-  | .val (.summary ts) | .val (.ref ts) => ts.any fun t => condNamesJoin t.cond j
+  | .val (.guarded ts _) | .val (.summary ts) | .val (.ref ts) => ts.any fun t => condNamesJoin t.cond j
   | _ => false
 
 namespace State
@@ -673,25 +673,43 @@ def HeaderInfo.indices (h : HeaderInfo) : List String :=
   (h.summaries.flatMap fun (r, ts) => ts.flatMap fun t =>
     (h.indexPath r t.root t.path).subscripts).eraseDups
 
-/-- Distinguish ranges on one base, including the endpoint nodes and
-the parent of a subrange. Source aliases are already resolved. -/
-def Capture.key (c : Capture) : String :=
-  let kind := match c with
-    | .plain => "plain"
-    | .formal .contiguous => "formal"
-    | .formal .run => "formal run"
-    | .interval .contiguous .. => "interval"
-    | .interval .run .. => "run"
-    | .page .. => "page"
-    | .segment .. => "segment"
-    | .all => "all"
-  kind ++ String.join (c.operands.map fun x => "@" ++ readComponent x)
+/-- Path to the final selector with all earlier indices converted. -/
+def HeaderInfo.pathKey (h : HeaderInfo) (r : String) (t : RefTarget) : String :=
+  readComponent r ++ "@" ++ readComponent t.root ++
+    "@" ++ readComponent (h.indexPath r t.root t.path).key
 
-/-- This identity ignores branch order and the version number of
-the incoming edge. Physical equality cannot identify a formal root. -/
+/-- Like StepR.atHeader, identify a terminal selector by its position
+and give the two ends of a range different names. An incoming subrange
+also supplies its earlier ordered capture. -/
+def HeaderInfo.captureAt (h : HeaderInfo) (r : String) (t : RefTarget) : Capture :=
+  let key := h.name ++ " selector " ++ h.pathKey r t
+  match t.capture with
+  | .interval mode _ _ parent =>
+    .interval mode (key ++ " range 0") (key ++ " range 1") (parent.map fun _ => key ++ " parent")
+  | .page _ => .page (key ++ " page 0")
+  | .segment _ => .segment (key ++ " segment 0")
+  | c => c
+
+/-- Numeric inputs and parent captures have different types. -/
+def HeaderInfo.selectorNames (h : HeaderInfo) (r : String) (ts : List RefTarget) :
+    List String × List String :=
+  let cs := ts.map (h.captureAt r)
+  ((cs.flatMap Capture.positions).eraseDups, (cs.filterMap Capture.parent?).eraseDups)
+
+/-- The source names of the operands and the order of the alternatives
+are irrelevant to matching the incoming shape. -/
+def Capture.key : Capture → String
+  | .plain => "plain"
+  | .formal .contiguous => "formal"
+  | .formal .run => "formal run"
+  | .interval mode _ _ parent =>
+    (if mode == .run then "run" else "interval") ++ (if parent.isSome then " slice" else "")
+  | .page .. => "page"
+  | .segment .. => "segment"
+  | .all => "all"
+
 def HeaderInfo.choiceName (h : HeaderInfo) (r : String) (t : RefTarget) : String :=
-  h.name ++ " choice " ++ readComponent r ++ "@" ++ readComponent t.root ++
-    "@" ++ readComponent (h.indexPath r t.root t.path).key ++ "@" ++ t.capture.key ++
+  h.name ++ " choice " ++ h.pathKey r t ++ "@" ++ t.capture.key ++
     (t.projection.map fun x => " projection " ++ readComponent x).getD ""
 
 /-- Check the disjunction of the original guards when installing and
@@ -702,12 +720,18 @@ def HeaderInfo.targets {σ : StateSetting} (h : HeaderInfo) (entering bases : St
     { t with
       cond := []
       choice := some (h.choiceName r t)
+      capture := h.captureAt r t
       path := h.indexPath r t.root t.path
       ver := (bases.rootVer t.root).getD t.ver }).eraseDups
 
 def HeaderInfo.choiceNames {σ : StateSetting} (h : HeaderInfo) (entering : State σ)
     (r : String) (ts : List RefTarget) : List String :=
   ((entering.summaryTargets ts).map (h.choiceName r)).eraseDups
+
+def HeaderInfo.summaryInputNames {σ : StateSetting} (h : HeaderInfo) (entering : State σ)
+    (r : String) (ts : List RefTarget) : List String :=
+  let (positions, parents) := h.selectorNames r ts
+  positions ++ parents ++ h.choiceNames entering r ts
 
 /-- What a loop's invariants state, in written order. -/
 def HeaderInfo.stated (h : HeaderInfo) : List Stated :=
@@ -765,7 +789,14 @@ def headerBases {σ : StateSetting} (entering : State σ) (h : HeaderInfo) : Sta
         (st.addNode hv (.ver (.header ev pats)) ty).setRoot r hv
       | none => st
     | none => st) entering
-  h.indices.foldl (fun st key => st.addNode key (.val .own) (σ.int 64 false)) st
+  let addIndex := fun (s : State σ) key => s.addNode key (.val .own) (σ.int 64 false)
+  h.summaries.foldl (fun st (r, ts) =>
+    let (positions, parents) := h.selectorNames r ts
+    let st := positions.foldl addIndex st
+    match entering.versionType r [] with
+    | none => st
+    | some ty => parents.foldl (fun s key => s.addNode key (.val .own) ty) st)
+    (h.indices.foldl addIndex st)
 
 /-- The same nodes serve publication and the agreement judgment. -/
 def headerSummaries {σ : StateSetting} (entering : State σ) (h : HeaderInfo) : State σ :=
@@ -836,7 +867,7 @@ def HeaderInfo.formedIn {σ : StateSetting} (h : HeaderInfo) (entering : State �
   let written := h.overlayRoots
   let versions := (written ++ h.summaries.map (·.1)).map fun r => h.name ++ " " ++ r
   let bases := headerBases entering h
-  let captures := h.summaries.flatMap fun (r, ts) => h.choiceNames entering r ts
+  let captures := h.summaries.flatMap fun (r, ts) => h.summaryInputNames entering r ts
   let batch := versions ++ h.indices ++ captures ++ h.summaries.map (fun p => h.summaryName p.1) ++
     h.counted.toList.flatMap (fun b => [b.value, b.ver])
   noRepeat batch && batch.all entering.fresh &&
@@ -853,7 +884,7 @@ def HeaderInfo.formedIn {σ : StateSetting} (h : HeaderInfo) (entering : State �
       (t.capture != .plain || t.projection == entering.projectionOf t.root)) &&
     h.summaries.all (fun (r, ts) => (h.targets entering bases r ts).all fun t =>
       bases.rootVer t.root == some t.ver && bases.isVer t.ver && bases.capturePath t.root t.path &&
-        (t.capture != .plain ||
+        t.capture.operands.all bases.isVal && (t.capture != .plain ||
           (entering.versionType r []).any fun ref => bases.referencePath t.root t.path ref)) &&
     (match h.counted with
      | some b =>

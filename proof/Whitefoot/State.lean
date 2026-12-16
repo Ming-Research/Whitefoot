@@ -214,7 +214,7 @@ def SNode.reads {σ : StateSetting} (n : SNode σ) : List String :=
   | .val (.projection ver src) => ver :: src.ref :: src.projection.toList
   | .val (.extent ref) => [ref]
   | .val (.measure x _) => [x]
-  | .val (.guarded cs src) => cs ++ src.toList
+  | .val (.guarded ts src) => (ts.flatMap fun t => choiceReads t.choice) ++ src.toList
   | .val (.summary ts) | .val (.ref ts) => ts.flatMap fun t => t.ver :: (t.path.subscripts ++ t.operands)
   | .ver .base => []
   | .ver (.value x) => [x]
@@ -435,11 +435,11 @@ def choiceHolds (memo : List (String × Option Held)) : Option TargetChoice → 
   | none => true
   | some c => (contentIn memo c).isSome
 
-def activeChoice (memo : List (String × Option Held)) (cs : List TargetChoice) : Bool :=
-  (cs.filter fun c => (contentIn memo c).isSome).length == 1
-
 def RefTarget.selected (v : SValuation) (memo : List (String × Option Held)) (t : RefTarget) : Bool :=
   v.holds t.cond && choiceHolds memo t.choice
+
+def activeChoice (v : SValuation) (memo : List (String × Option Held)) (ts : List RefTarget) : Bool :=
+  (ts.filter (RefTarget.selected v memo)).length == 1
 
 /-- The integer a name's content is, where it is one: the value a subscript
 reads. -/
@@ -716,8 +716,8 @@ def nodeContent (σ : StateSetting) (v : SValuation) (memo : List (String × Opt
     | some w, some ty => (σ.measure ty m w).map fun z => Held.owned (.int 64 false z)
     | _, _ => none
   | .val (.summary _) => v.own n.name
-  | .val (.guarded cs src) =>
-    if activeChoice memo cs then
+  | .val (.guarded ts src) =>
+    if activeChoice v memo ts then
       match src with
       | some x => contentIn memo x
       | none => v.own n.name

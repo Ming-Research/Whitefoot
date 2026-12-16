@@ -5188,7 +5188,8 @@ def single (sel : Capture) (held : Held) : Bool :=
   let a := visit held
   let source := operands.applyAll
     [formSlice sel (if sel == whole then 2 else 1), .declare "r" "r" "r" "binding"]
-  summaryHolds seed one (one.withSummaries seed source a v) a
+  let incoming := v.supply [("r", some held), ("size", some (o (if sel == whole then 2 else 1)))]
+  summaryHolds seed one (one.withSummaries seed source a incoming) a
 #guard single whole (cap "xs" [0, 1]) && !single whole (cap "xs" [1, 0])
 #guard !single right (cap "xs" [0]) && !single right (cap "ys")
 
@@ -5491,6 +5492,19 @@ example (st : Cx) (here : ArrivalAt cx) (w : SValuation) (ver : String) (occ : R
   unfold SameAddress.chosen at empty
   rw [one] at empty
   contradiction
+
+-- The composition step can use exactly the witness of the preceding
+-- acts. It must return that same predecessor in the FromInput chain.
+example (piece : LocalInvariantHolds) (σ : StateSetting) (st : State σ) (here : ArrivalAt σ)
+    (deriveAt : State σ → Obligation → Bool) (out : SValuation → Prop) (w : SValuation)
+    (laws : StateLaws σ) (sound : DerivesSound σ deriveAt) (formed : st.WellFormed = true)
+    (apart : st.bindingsApart (Stated.rel inv.rel).names = true)
+    (reads : ReadsAvailable σ st here [.rel inv.rel] out)
+    (held : ReadsHeld σ st here (st.readsFor [.rel inv.rel])) (realized : out w)
+    (covered : CoversUnder σ st here w) :
+    ∃ u, CoversUnder σ (st.localInvariant deriveAt inv "local") here u ∧ FromInput st here out u := by
+  obtain ⟨u, hu, kept⟩ := piece σ deriveAt st inv "local" here out laws sound formed apart reads held w realized covered
+  exact ⟨u, hu, w, realized, covered, kept⟩
 
 end LocalAfterHeader
 

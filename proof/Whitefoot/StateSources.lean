@@ -612,13 +612,13 @@ def mapLeg (st : State σ) (m : ReadMap) (x ref : String) (t : RefTarget)
 
 /-- A header binding may still have its old contents after invalidation.
 Expose a read only while the binding has a selected target. -/
-def guardRead (st : State σ) (cs : List TargetChoice) (src : Option String) : State σ × Option String :=
-  match cs, src.bind st.tyOf with
+def guardRead (st : State σ) (ts : List RefTarget) (src : Option String) : State σ × Option String :=
+  match ts, src.bind st.tyOf with
   | [], _ => (st, src)
   | _, none => (st, none)
   | _, some ty =>
     let key := st.unused ("guarded " ++ src.getD "")
-    (st.addNode key (.val (.guarded cs src)) ty, some key)
+    (st.addNode key (.val (.guarded ts src)) ty, some key)
 
 /-- The two legs are independent. Only an explicit entry version
 can authorize an entry read. The length belongs to the capture. -/
@@ -634,9 +634,10 @@ def mapSelections (st : State σ) (m : ReadMap) (x ref : String) (t : RefTarget)
       else
         let z := st.unused ("length " ++ ref)
         (st.addValue z (.extent (st.canon ref)) (σ.int 64 false), some z)
-    let (st, current) := st.guardRead t.choice.toList current
-    let (st, initial) := st.guardRead t.choice.toList initial
-    let (st, len) := st.guardRead t.choice.toList len
+    let guards := if t.choice.isNone && t.cond.isEmpty then [] else [t]
+    let (st, current) := st.guardRead guards current
+    let (st, initial) := st.guardRead guards initial
+    let (st, len) := st.guardRead guards len
     (st, { m with
       deref := fun y => if y == x then current else m.deref y
       entryDeref := fun y => if y == x then initial else m.entryDeref y
@@ -662,7 +663,6 @@ def mapAlternatives (st : State σ) (m : ReadMap) (x ref : String)
   | none => (st, m)
   | some ty =>
     let ts := st.targetsOf st.nodes.length ref
-    let choices := (ts.filterMap (·.choice)).eraseDups
     let isRange := ts.all (·.capture != .plain)
     let ty := if isRange then σ.projectionTy ty else ty
     let (s, m) := [false, true].foldl (fun (acc : State σ × ReadMap) atEntry =>
@@ -676,12 +676,12 @@ def mapAlternatives (st : State σ) (m : ReadMap) (x ref : String)
         let m := if atEntry then
             { m with entryDeref := fun y => if y == x then some name else m.entryDeref y }
           else { m with deref := fun y => if y == x then some name else m.deref y }
-        (s.addNode name (.val (.guarded choices none)) ty, m)) (st, m)
+        (s.addNode name (.val (.guarded ts none)) ty, m)) (st, m)
     if !isRange || ((m.deref x).isNone && (m.entryDeref x).isNone) then (s, m)
     else
       let z := s.unused ("length " ++ ref)
       let s := s.addNode z (.val (.extent (s.canon ref))) (σ.int 64 false)
-      let (s, len) := s.guardRead choices (some z)
+      let (s, len) := s.guardRead ts (some z)
       (s, { m with length := fun y => if y == x then len else m.length y })
 
 /-- Read a single target from its version, or a choice between

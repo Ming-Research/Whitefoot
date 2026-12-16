@@ -99,10 +99,16 @@ inductive Capture where
   | all
   deriving DecidableEq, Repr
 
-def Capture.operands : Capture → List String
-  | .interval _ l h parent => l :: h :: parent.toList
+def Capture.positions : Capture → List String
+  | .interval _ l h _ => [l, h]
   | .page i | .segment i => [i]
   | _ => []
+
+def Capture.parent? : Capture → Option String
+  | .interval _ _ _ parent => parent
+  | _ => none
+
+def Capture.operands (c : Capture) : List String := c.positions ++ c.parent?.toList
 
 def Capture.mode? : Capture → Option RangeMode
   | .plain => none
@@ -215,8 +221,9 @@ inductive SVal where
   | ref (targets : List RefTarget)
   /-- The binding survives invalidation, independently of its usable paths. -/
   | summary (targets : List RefTarget)
-  /-- A read of an active summary, from a version or an observation. -/
-  | guarded (choices : List TargetChoice) (source : Option String)
+  /-- A mapped read requires the same active target as a write. The
+  conditions include every join between the header and the read. -/
+  | guarded (targets : List RefTarget) (source : Option String)
   deriving DecidableEq
 
 /-- What a write leaves at and below the place it writes [STATE-3]: a written

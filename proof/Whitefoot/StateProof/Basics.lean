@@ -248,17 +248,12 @@ theorem choiceHolds_congr {memo memo' : List (String × Option Held)} (c : Optio
   | none => rfl
   | some c => simp only [choiceHolds, h c (by simp [choiceReads])]
 
-theorem activeChoice_congr {memo memo' : List (String × Option Held)} (cs : List TargetChoice)
-    (h : ∀ x ∈ cs, contentIn memo x = contentIn memo' x) :
-    activeChoice memo cs = activeChoice memo' cs := by
+theorem activeChoice_congr {v v' : SValuation} {memo memo' : List (String × Option Held)}
+    (ts : List RefTarget) (h : ∀ t ∈ ts, t.selected v memo = t.selected v' memo') :
+    activeChoice v memo ts = activeChoice v' memo' ts := by
+  have eq : ts.filter (RefTarget.selected v memo) = ts.filter (RefTarget.selected v' memo') :=
+    List.filter_congr h
   unfold activeChoice
-  have eq : cs.filter (fun c => (contentIn memo c).isSome) =
-      cs.filter (fun c => (contentIn memo' c).isSome) := by
-    induction cs with
-    | nil => rfl
-    | cons x xs ih =>
-      simp only [List.filter_cons, h x List.mem_cons_self,
-        ih (fun y hy => h y (List.mem_cons_of_mem _ hy))]
   rw [eq]
 
 /-- What a node's definition gives it reads only the contents and the types
@@ -279,10 +274,15 @@ theorem nodeContent_congr (v : SValuation) {memo memo' : List (String × Option 
   | val sv =>
     cases sv with
     | own | summary _ => rfl
-    | guarded cs src =>
-      change ∀ x ∈ cs ++ src.toList, contentIn memo x = contentIn memo' x at hm
-      have hc := activeChoice_congr (memo := memo) (memo' := memo') cs
-        (fun x hx => hm x (List.mem_append_left _ hx))
+    | guarded ts src =>
+      change ∀ x ∈ (ts.flatMap fun t => choiceReads t.choice) ++ src.toList,
+        contentIn memo x = contentIn memo' x at hm
+      have hc : activeChoice v memo ts = activeChoice v memo' ts := by
+        apply activeChoice_congr
+        intro t ht
+        unfold RefTarget.selected
+        rw [choiceHolds_congr (memo := memo) (memo' := memo') t.choice (fun x hx =>
+          hm x (List.mem_append_left _ (List.mem_flatMap.2 ⟨t, ht, hx⟩)))]
       cases src with
       | none => simp only [nodeContent, hc]
       | some x => simp only [nodeContent, hc, hm x (by simp)]
@@ -2376,6 +2376,14 @@ theorem nodeContent_retook (v : SValuation) (j : String) (k : Option Nat) (memo 
   cases kind with
   | val sv =>
     cases sv with
+    | guarded ts src =>
+      have hc : activeChoice (retookV v j k) memo ts = activeChoice v memo ts := by
+        apply activeChoice_congr
+        intro t ht
+        have h' := List.any_eq_false.1 hn t ht
+        have hcond : condNamesJoin t.cond j = false := by simpa using h'
+        simp only [RefTarget.selected, holds_retook v j k t.cond hcond]
+      simp only [nodeContent, hc] <;> rfl
     | ref ts =>
       have hf : ts.find? (RefTarget.selected (retookV v j k) memo) = ts.find? (RefTarget.selected v memo) := by
         apply listFind?_congr ts

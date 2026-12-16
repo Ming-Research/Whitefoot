@@ -814,8 +814,9 @@ def ReadSources (σ : StateSetting) (st : State σ) (v : SValuation)
 
 /-- Formation of a source relation and its reads are supplied by
 the program's typing and realization, independently of derivability.
-At a header the valuation must also realize the incoming summaries.
-Coverage of the stored binding alone cannot identify its live path. -/
+At a header use summary agreement. At a local invariant use the
+constraint carried by the incoming acts. Coverage of the stored
+binding alone cannot identify its live path. -/
 def ReadsAvailable (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (ss : List Stated)
     (realized : SValuation → Prop := fun _ => True) : Prop :=
   (∀ s ∈ ss, ∃ ctx k, statedFailure σ.toRelSetting ctx k s = none) ∧
@@ -970,19 +971,36 @@ the loop. -/
 def TookKept {σ : StateSetting} (st : State σ) (prev a : ArrivalAt σ) : Prop :=
   ∀ e ∈ st.joins, a.took e.2.1 = prev.took e.2.1
 
-/-- For an ordinary range, check the ordered projection made by the
-selector on its backing store. A formal range already has an immutable
-capture from entry. Checking the empty list also checks its base. -/
+/-- REF-4 fixes the page's extent when it is formed. The current
+descriptor checks that this extent is still within the window and
+that its slots still correspond in order. A later append can fill
+the rest of the page without changing this capture. -/
+def savedPage {Ty : Type} (tc : TypeCells Ty) (ty : Ty) (s : Store) (base : Place)
+    (index : Option Int) (saved : Held) : Bool := Id.run do
+  let some k := index | return false
+  let .range b es := saved | return false
+  let some (n, head, cap) := descriptor s base | return false
+  let width := tc.pageSize ty
+  let lo := k.toNat * width
+  let hi := lo + es.length
+  return b == base && decide (0 ≤ k ∧ 0 < es.length ∧ es.length ≤ width ∧ hi ≤ n ∧ n ≤ cap) &&
+    es == slotPlaces (tc.subscript ty) base head cap (offsets lo hi)
+
+/-- Compare the incoming ordered capture with the selected descriptor.
+A formal range keeps its entry capture, including the base when empty. -/
 def summaryRange (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ)
-    (t : RefTarget) (actual : Held) : Bool := Id.run do
+    (t : RefTarget) (saved : Held) : Bool := Id.run do
   if let .formal _ := t.capture then
     let some d := st.formal? t.root | return false
-    return sameHeld (a.capture d) (some actual)
+    return sameHeld (a.capture d) (some saved)
   let some tc := σ.rangeCells | return false
   let some ty := st.versionType t.root t.path | return false
   let base := if t.path.isEmpty then v.place t.root else placeAtPath σ st v t.root t.path
   let some b := base | return false
-  return sameHeld (selectionAt tc a.store b ty (contentIn (evalAll σ v st)) t.capture) (some actual)
+  let memo := evalAll σ v st
+  if let .page i := t.capture then
+    return savedPage tc ty a.store b (contentIndex memo i) saved
+  return sameHeld (selectionAt tc a.store b ty (contentIn memo) t.capture) (some saved)
 
 /-- The same normalized target may occur under several source guards.
 It is enabled once when any such guard holds. -/
@@ -1009,17 +1027,30 @@ def summaryAgreement (σ : StateSetting) (st : State σ) (h : HeaderInfo) (v : S
       return selected.isEmpty && (match actual with | .ref _ | .range .. => true | _ => false)
     let [t] := selected | return false
     let some key := t.choice | return false
-    if !h.enabled st v r ts key || !sameHeld (contentIn memo key) (some actual) then return false
-    if !t.path.subscripts.all (fun x => match contentIn memo x with
+    let some saved := contentIn memo key | return false
+    if !h.enabled st v r ts key || !saved.same actual then return false
+    if !(t.path.subscripts ++ t.capture.positions).all (fun x => match contentIn memo x with
       | some (.owned (.int 64 false z)) => typedHeld σ (.owned (.int 64 false z)) (σ.int 64 false)
       | _ => false) then return false
     if !targetAt σ s v a.store t actual ty then return false
-    if t.capture != .plain then return summaryRange σ s v a t actual
+    if t.capture != .plain then return summaryRange σ s v a t saved
     return sameHeld (some actual)
       (nodeContent σ v memo s.tyOf { name, kind := .val (.ref [t]), ty := refTy })
 
 def SummaryHolds (σ : StateSetting) (st : State σ) (h : HeaderInfo) (v : SValuation) (a : ArrivalAt σ) : Prop :=
   summaryAgreement σ st h v a = true
+
+/-- A selector name can be shared by repeated descriptions. Every
+active occurrence must supply the same operand, even on a back edge
+where the source itself uses the previous header's input names. -/
+def HeaderInfo.selectorValues (h : HeaderInfo) (r : String) (ts active : List RefTarget)
+    (memo : List (String × Option Held)) : List (String × Option Held) :=
+  let values := active.flatMap fun t =>
+    ((h.captureAt r t).operands.zip t.capture.operands).map fun (key, x) => (key, contentIn memo x)
+  let (positions, parents) := h.selectorNames r ts
+  (positions ++ parents).map fun key =>
+    let candidates := ((values.filter (·.1 == key)).map Prod.snd).eraseDups
+    (key, match candidates with | [value] => value | _ => none)
 
 /-- Read the incoming symbolic target before replacing any header
 inputs. Clear every unused choice, including a previous iteration's.
@@ -1033,8 +1064,13 @@ def HeaderInfo.withSummaries {σ : StateSetting} (h : HeaderInfo) (st input : St
     let incoming := (input.rootVer r).toList.flatMap (input.targetsOf input.nodes.length)
     let active := input.summaryTargets (incoming.filter (RefTarget.selected v memo))
     let keys := (active.map (h.choiceName r)).eraseDups
-    (h.summaryName r, actual) :: ((h.choiceNames st r ts).map fun key =>
-      (key, if live && keys == [key] && h.enabled st v r ts key then actual else none)))
+    let saved := match actual with
+      | some (.range ..) => (input.rootVer r).bind (contentIn memo)
+      | _ => actual
+    let selectors := h.selectorValues r ts (if live then active else []) memo
+    let choices := (h.choiceNames st r ts).map fun key =>
+      (key, if live && keys == [key] && h.enabled st v r ts key then saved else none)
+    (h.summaryName r, actual) :: (selectors ++ choices))
 
 /-- The iteration supplies the written roots and the offsets of its
 chosen paths. It cannot reassign entering operands or join decisions. -/
@@ -1058,7 +1094,7 @@ descriptions name the same physical place. -/
 def SummaryFrom (σ : StateSetting) (st input : State σ) (h : HeaderInfo) (v w : SValuation)
     (a : ArrivalAt σ) : Prop :=
   SummaryHolds σ st h w a ∧
-    ∀ r ts, (r, ts) ∈ h.summaries → ∀ key ∈ h.choiceNames st r ts,
+    ∀ r ts, (r, ts) ∈ h.summaries → ∀ key ∈ h.summaryInputNames st r ts,
       w.own key = (h.withSummaries st input a v).own key
 
 /-- A transfer may add new inputs, without reassigning any of the
@@ -1167,7 +1203,7 @@ inductive SymRun {C P : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] (c : 
       SymCode.into c q = .invariant p acts inv site → stateAt c derives p = some st →
       SymRun σ c derives p a prior → ActsTaken σ st acts a a' prior out →
       (st.applyAll acts).bindingsApart (Stated.rel inv.rel).names = true →
-      ReadsAvailable σ (st.applyAll acts) a' [.rel inv.rel] →
+      ReadsAvailable σ (st.applyAll acts) a' [.rel inv.rel] out →
       ReadsHeld σ (st.applyAll acts) a' ((st.applyAll acts).readsFor [.rel inv.rel]) →
       SymRun σ c derives q a' (FromInput (st.applyAll acts) a' out)
 

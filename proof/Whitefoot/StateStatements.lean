@@ -90,15 +90,16 @@ def SourceFactsHold : Prop :=
 
 /-- STATE-2's local invariant row: a local invariant's relation, once
 derived by a sound derivation, holds at its point, where what it reads holds
-values there. -/
+values there. Use the same input constraint for the read sources and
+the witness that the preceding acts delivered to this point. -/
 def LocalInvariantHolds : Prop :=
   ∀ (σ : StateSetting) (derives : State σ → Obligation → Bool) (st : State σ) (inv : LocalInvariant)
-    (site : String) (a : ArrivalAt σ),
+    (site : String) (a : ArrivalAt σ) (out : SValuation → Prop),
     StateLaws σ → DerivesSound σ derives → st.WellFormed = true →
     st.bindingsApart (Stated.rel inv.rel).names = true →
-    ReadsAvailable σ st a [.rel inv.rel] →
+    ReadsAvailable σ st a [.rel inv.rel] out →
     ReadsHeld σ st a (st.readsFor [.rel inv.rel]) →
-    ∀ v, CoversUnder σ st a v →
+    ∀ v, out v → CoversUnder σ st a v →
       ∃ w, CoversUnder σ (st.localInvariant derives inv site) a w ∧ KeepsInputs st v w
 
 /-- The forms a state carries hold under a valuation, in the frame of the
