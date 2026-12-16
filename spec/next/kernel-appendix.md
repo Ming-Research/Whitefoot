@@ -257,6 +257,7 @@ fn free_empty<W>(window: W) -> result: unit pure contract {
   requires window.len == 0_u64;
 };
 fn release<T: drop>(value: T) -> result: unit pure;
+fn decision_cell_new() -> result: DecisionCell pure;
 fn decision_cell_share(cell: &DecisionCell) -> result: DecisionCell reads(cell);
 fn decision_cell_read(cell: &DecisionCell) -> result: DecisionState reads(cell);
 fn claim_written(cell: &DecisionCell) -> result: DecisionState reads(cell);
