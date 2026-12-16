@@ -543,9 +543,9 @@ The shared files imported by `Interface.lean` divide the remaining work.
   including function bindings. Binding `make::<m>()` can thus require
   `Buffer<m>` inside `Option<Buffer<m>>`. At zero its field
   `Array<u8, n - 1>` must still give CONST-1. #1271 relates inferred
-  types to these full keys before projection. In particular it must
-  reconcile the caller's scope in `Typing.lean`'s `placeTy` for named
-  constants with the declaration scope for imported items. Parts 13c, 13d
+  types to these full keys before projection. For a named constant,
+  `placeTy` and `constantSources` both look up the name at the use and
+  obtain the declaring record through `constantScope`. Parts 13c, 13d
   and 13f of #1061 prove finiteness of the inferred terms, their subterms in `Generated` and
   the `Needed` keys across all functions reachable from one entry.
 - Part 8 of 14.4 supplies `NominalVisits` grouped by requesting function in the

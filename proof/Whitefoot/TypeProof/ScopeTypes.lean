@@ -256,7 +256,7 @@ private theorem fromNil (m : BindingMemo) : fromMemo sc pt s m [] = some [] := b
   all_goals rfl
 
 private theorem fromCons {m m' : BindingMemo} {w : TyW}
-    {v : Except (Option Rejection) (List XArg)}
+    {v : Except (Option Modules.Rejection) (List XArg)}
     (step : (expandItemAt (declCount sc.p + 1) sc pt s w).run m = (v, m')) (ws : List TyW) :
     fromMemo sc pt s m (w :: ws) =
       v.toOption.bind (fun xs => (fromMemo sc pt s m' ws).map (xs ++ ·)) := by
