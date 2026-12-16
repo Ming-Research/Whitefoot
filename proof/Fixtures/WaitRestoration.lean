@@ -314,6 +314,25 @@ theorem scopeReleaseIsPending :
     (returnPrefix 5).store.get? callerResult = none := by
   decide +kernel
 
+private def directPlaces : Interpretation Probe.Pt where
+  place := fun _ _ p => p
+  stateType := fun _ => some "Watched"
+  guardArguments := fun _ _ _ => []
+
+theorem releasedPlaceCannotKeepDuty (view : Judgment Probe.Pt)
+    (owes : ⟨callerResult, ready⟩ ∈ view.owing (0, 2)) :
+    ¬ ModelAgreement freshResultCode view directPlaces := by
+  intro agreement
+  let st := ((returnPrefix 4).strand? []).getD { id := [], frames := [] }
+  let f : Frame Probe.Pt := { point := (0, 2), act := ([], 0), origin := [] }
+  have kept := agreement.pendingStable firstCaseEnv (returnPrefix 4) (returnPrefix 5) (.strand [])
+    (reaches_firstSteps freshResultCode firstCaseEnv.unordered 4 (Machine.start freshResultCode))
+    (by rfl) st (List.Mem.head _) (List.cons_ne_nil _ _) f (by rfl) ⟨callerResult, ready⟩ owes
+  have same := kept.2
+  change (returnPrefix 4).store.get? callerResult = (returnPrefix 5).store.get? callerResult at same
+  rw [scopeReleaseIsPending.1, scopeReleaseIsPending.2.2] at same
+  cases same
+
 #standard_axioms_only Probe.WaitRestoration.firstCase_rows Probe.WaitRestoration.firstCase_obligations
   Probe.WaitRestoration.earlyJoin_rows Probe.WaitRestoration.skippedRestoreRefused
   Probe.WaitRestoration.relay_rows Probe.WaitRestoration.relay_obligations
@@ -322,5 +341,6 @@ theorem scopeReleaseIsPending :
   Probe.WaitRestoration.otherObjectRefused Probe.WaitRestoration.unsupportedGuards
   Probe.WaitRestoration.waitingOverlapRefused Probe.WaitRestoration.tailKeepsWaitSignature
   Probe.WaitRestoration.freshDutyCanMoveAtReturn Probe.WaitRestoration.scopeReleaseIsPending
+  Probe.WaitRestoration.releasedPlaceCannotKeepDuty
 
 end Probe.WaitRestoration

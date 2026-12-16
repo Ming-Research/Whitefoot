@@ -86,33 +86,46 @@ place path is still needed.
 
 ## Correspondence still to prove
 
-The source agreement links the reachable rows to the marked exits, the
-guards to their evaluated tests, and substituted duties to the handles in
-the call's activations. It requires a shared-state change to be accounted
-for at creation or at an atomic exit, or to keep the declared conditions
-when it happens outside a hold. A supplied implementation with an unheld
-change therefore needs preservation evidence from its shared effects.
-The comparisons give local evidence for these premises. A general source
-adapter establishing them remains open. The call agreement currently
-compares both signature lists against handles already present at entry to
-the callee. A duty exported on a handle first created in the callee would
-need agreement at the actual return edge. Relay's empty return list does
-not exercise that case.
+The source agreement links each shared creation's destination to the
+handle and state just written for the new object. An atomic exit checks
+the identity of the held object through its responsible place. A stable
+place keeps both its resolved location and its value. That requirement
+also covers each queued release step, including any further cleanup it
+queues, and each state of an ordinary call while the caller retains a
+duty. A state change outside a hold must keep the declared conditions.
+A supplied implementation with an unheld change therefore needs
+preservation evidence from its shared effects.
+
+Call entry compares the input duties through the actual arguments. On
+return the output duties link the callee's places before `.ret` to the
+caller places after the results are written. The latter lie under actual
+result destinations or keep an existing handle in place. The same
+signature applies through a self-tail replacement. Relay returns an
+empty duty list. The separate `freshDutyCanMoveAtReturn` fixture follows a
+handle first created by the callee into the caller's result binding.
+`scopeReleaseIsPending` shows that this binding keeps the handle when the
+scope exit queues its release. `releasedPlaceCannotKeepDuty` checks that
+the agreement refuses an outstanding duty there when that release runs.
+A general source adapter establishing the premises remains open.
 
 `AllWait` uses `Final`, which checks both strand steps and eligible host
 steps. The predicate requires an unended machine with a nonempty set of
 unfinished strands, each reporting an atomic or join wait. L12 reports the
 same atomic wait when a second strand holds the object and when the guard
-is false, so the draft EXEC-8 wording about false guards needs the argument
-about holders. If a holder is still running its block, the block has no
-waiting call or nested atomic statement. The general proof needs the
-correspondence that excludes a holder stalled for some other reason. For
-an all-join state, take a deepest waiting strand in the finite start tree.
-A source join waits for a still unfinished child, which is deeper. The
-machine also uses its joining mode for optional overlap, so a proof needs
-the corresponding facts about member lineage and joins. Waiting for a
-pending host operation is outside `AllWait`, including when a pipe's peer
-is another strand of the program. An infinite path on which a responsible
-strand keeps computing remains possible under this candidate. The judgment
-rules out crossing a disallowed boundary with a duty, which is enough for
-the intended all-wait argument when the correspondence is established.
+is false. The agreement requires that holders stay live, and excludes
+source waiting operations in holders and overlap members. An overlap
+site's entries must have nonwaiting signatures under either execution
+choice. A holder or member may still enter the scheduler's joining mode
+for an overlap site. The agreement requires its join targets to be members
+it started, and all joins to lead to deeper strands. In an `AllWait`
+state with a holder, following its overlap joins would have to reach a
+member that can neither take a source wait nor join a deeper member.
+With holders excluded, the atomic wait in EXEC-8 can be related to the
+guard test. A state with only source and overlap joins also has a deepest
+waiting strand whose join requires a still deeper one. These arguments
+still need to be proved for the candidate statement.
+
+Waiting for a pending host operation is outside `AllWait`, including
+when a pipe's peer is another strand of the program. An infinite path on
+which a responsible strand keeps computing remains possible under this
+candidate.
