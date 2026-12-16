@@ -324,7 +324,7 @@ supply, so its row names piece 11 as a whole.
 | 9b follow-up | `ConstArgs.lean` | `ConstArgumentSources` for written arguments and their receivers | 2, 8 |
 | 10 #1058 | `Names.lean` | `LookupUnique`, `LookupByRoleOnly`, `LookupExtendsResolve`, `InventoryConditionsGiveOnce`, `InventoryOrderFree`, `InventorySources` for scope and unique lookup | 2 |
 | 11 #1059 | `Typing.lean` | Part 1: the repairs of [Typing's statements](#typings-statements-1059), `AssignStoresOnce`, `TypingFillsView`, `L3.valueType_iff`, and `typedViewSources_of_parts`, which gives `TypedViewSources` from the statements of parts 3 to 7 | None |
-| 11 #1267 | `TypingState.lean` | Part 2: `NoReferenceStored` and `BinderTypeFunctional` | None |
+| 11 #1267 | `TypingState.lean` | Part 2 proves `NoReferenceStored` (`noReferenceStored`) and `BinderTypeFunctional` (`binderTypeFunctional`) | None |
 | 11 #1268 | `EntryViews.lean` | Part 3: `TypedViewsEntryFree`, typing's view and inventory under a changed entry list | None |
 | 11 #1269 | `ModuleVerdicts.lean` | Part 4: `ModuleVerdictSources`, `Formed`, `PassesFN6`, `Regular` and the selected entries from module acceptance | 2, 10 |
 | 11 #1270 | `ScopeTypes.lean` | Part 5: `ScopeTypeSources` | 2, 5, 6, 9, 10, `ModuleVerdictSources` |
@@ -937,13 +937,8 @@ Two statements hold as written.
 - `AssignStoresOnce`: `assignSteps` adds only `offset` and `referent`
   steps between `[.rhs, .base]` and `[.store]`, so a list computation
   proves it.
-- `NoReferenceStored`: `noPlaceForms` lists every `.run` form whatever the
-  row table says (`Declarations.lean`). A field type with no TYPE-8
-  rejection therefore holds no reference kind at any depth, and the proof
-  needs no statement of piece 3. It needs two more facts. Typing's state
-  only grows: in `Typing.lean`, `emit`, `note` and the two `constWrites`
-  updates append to it, and nothing else writes it. And the header faults
-  are emitted before the body is walked.
+- `TypingState.lean` proves `NoReferenceStored` with `noReferenceStored`
+  and the corrected `BinderTypeFunctional` with `binderTypeFunctional`.
 
 `TypedViewSources` needs more than pieces 2, 5, 9 and 10 give.
 `ScopeTypes` asks that each placement question typing asks holds
