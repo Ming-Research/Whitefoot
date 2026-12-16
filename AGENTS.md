@@ -386,13 +386,12 @@ use the stage's largest Linux budget, with a note. macOS overruns are
 report-only, and so are the stages named in `WHITEFOOT_BUDGET_REPORT_ONLY`
 (comma-separated labels, for a stage whose time a change of the runner's image
 moves); Windows rows keep their rule.
-The final CI verdict fails on a missing row or an unreadable table for any host
-and on no overrun: it lists the overrun in the summary and passes, on `main`
-too. Each job uploads the seconds of its stages and their budgets
-(`.github/junit.py stages`), and the wf-agents engine judges them in the check
-before a merge and names the work in an observation that does not block the
-merge. On a
-self-hosted runner, inspect an existing lock owner's PID
+CI lists overruns in the budget step log. Gate also includes them in its job
+summary. A missing row, an unreadable table or a timing collection error
+fails the job. In a check requested by the engine, each stage job uploads
+its stage seconds and budgets (`.github/junit.py stages`). The engine reports
+overruns against the work before merge. Those reports do not block a merge.
+On a self-hosted runner, inspect an existing lock owner's PID
 instead of starting another heavy command, and after an uncatchable stop
 inspect the recorded PID and command before removing a stale lock.
 

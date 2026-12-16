@@ -197,7 +197,7 @@ if (defined $status && $host ne 'windows') {
     printf STDERR "real %.2f\nuser %.2f\nsys %.2f\n", $completed - $started, $user, $system;
 }
 printf "== END %s: %.2f s, exit %d ==\n", $label, $elapsed, $code;
-check_budget($label, $elapsed) if !defined $cancelled;
+check_budget($label, $elapsed);
 exit $code;
 
 # Linux budgets select an exact CPU model's class; unknown models use the
@@ -243,21 +243,32 @@ sub check_budget {
 
 # One line for every stage that ends, tab-separated: its label, its seconds and
 # its budget in seconds (empty when it has none), in the file beside the
-# overrun record. The file is the engine's input, not part of the verdict.
+# overrun record. A failed append is reported both here and in the job's
+# final verdict, leaving the command's status intact.
 sub record_stage {
     my ($stage, $seconds, $budget) = @_;
     return if $budget_record eq '';
-    open my $record, '>>', "$budget_record.stages" or die "record stage in $budget_record.stages: $!\n";
-    printf {$record} "%s\t%.3f\t%s\n", $stage, $seconds, $budget;
-    close $record;
+    my $problem = append_record("$budget_record.stages", sprintf "%s\t%.3f\t%s\n", $stage, $seconds, $budget);
+    if (defined $problem) {
+        warn "== STAGE TIMING COLLECTION FAILED: $problem ==\n";
+        record_budget('COLLECTION', "$stage: $problem");
+    }
 }
 
 sub record_budget {
     my ($kind, $message) = @_;
     return if $budget_record eq '';
-    open my $record, '>>', $budget_record or die "record budget result in $budget_record: $!\n";
-    print {$record} "  $kind: $message\n";
-    close $record;
+    my $problem = append_record($budget_record, "  $kind: $message\n");
+    warn "== COULD NOT RECORD $kind: $problem ==\n" if defined $problem;
+}
+
+sub append_record {
+    my ($path, $line) = @_;
+    open my $record, '>>', $path or return "open $path: $!";
+    my $written = print {$record} $line;
+    my $problem = $written ? undef : "write $path: $!";
+    close $record or $problem //= "close $path: $!";
+    return $problem;
 }
 
 # Returns a budget (undef for no row), a table problem, and a fallback note.
@@ -310,8 +321,8 @@ sub budget_for {
 # The final verdict of a job. An overrun of a stage's budget is listed and
 # never fails the job, wherever the job runs: the engine judges the budgets in
 # the check before a merge and names the work. A budget that is missing or a
-# table that cannot be read is a fault, not noise, and fails everywhere, as does
-# an entry of a kind this script does not write.
+# table that cannot be read, a collection failure and an unrecognized entry
+# are faults that fail the verdict everywhere.
 sub budget_verdict {
     my ($record) = @_;
     print "time budgets: overruns are listed here and judged by the engine before a merge\n";
@@ -321,16 +332,18 @@ sub budget_verdict {
         exit 0;
     }
     my @entries = grep { /\S/ } split /\n/, $over;
-    my @fixed = grep { !/^  (?:REPORT-ONLY|NOTE|ENFORCED): / } @entries;
-    if (!@fixed) {
+    my @collection = grep { /^  COLLECTION: / } @entries;
+    my @fixed = grep { !/^  (?:REPORT-ONLY|NOTE|ENFORCED|COLLECTION): / } @entries;
+    if (!@fixed && !@collection) {
         my $overruns = grep { /^  (?:REPORT-ONLY|ENFORCED): / } @entries;
         print(($overruns
             ? "time budgets: overruns are listed and do not fail the job\n"
             : "time budgets: no overruns; notes follow\n"), $over);
         exit 0;
     }
-    print "== TIME BUDGET TABLE FAULT ==\n$over",
-        "A budget row is missing or the table cannot be read; fix .github/time-budgets.txt.\n",
-        "Overruns themselves are judged by the engine before a merge, not here.\n";
+    print "== STAGE TIMING COLLECTION FAILED ==\n" if @collection;
+    print "== TIME BUDGET TABLE FAULT ==\n" if @fixed;
+    print $over;
+    print "A budget row is missing or the table cannot be read; fix .github/time-budgets.txt.\n" if @fixed;
     exit 1;
 }

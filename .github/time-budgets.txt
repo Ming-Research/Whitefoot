@@ -42,7 +42,7 @@
 # budget in the check before a merge and names the work: each job uploads the
 # seconds of its stages and their budgets, in this table's cell for the job's
 # host and CPU model, as the files `.github/junit.py stages` writes. A missing
-# row or an unreadable table fails the job on every host and event.
+# row, unreadable table or timing collection failure fails the job.
 # run-check.pl preserves the command's status and records these results, and the
 # seconds of every stage in a file beside the record, when
 # WHITEFOOT_TIME_BUDGET_RECORD is set. Without a record it prints the

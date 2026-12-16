@@ -196,7 +196,7 @@ case "$GITHUB_EVENT_NAME" in
             merged=$(engine_merge)
             if [ -n "$merged" ]; then
                 set -- $merged
-                decide false "push to main, the merge of $1, a work of the wf-agents engine, which checked its commit $(printf '%.12s' "$2") by hand and whose tree the merge keeps; the weekly run checks main whole"
+                decide false "push to main, the merge of $1, a work of the wf-agents engine, which checked its commit $(printf '%.12s' "$2") by hand and whose tree the merge keeps; the weekly run checks I/O hosts and sanitizers on main"
             else
                 decide true 'push to main'
             fi
