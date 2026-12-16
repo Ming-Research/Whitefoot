@@ -7,8 +7,8 @@ import Whitefoot.SecondCaseStatements
 # The second whole program's runs
 
 `Whitefoot/SecondCase.lean` gives the second whole program's rows and
-`Whitefoot/SecondCaseState.lean` its symbolic code. The recorded execution under the empty
-environment supplies every machine for the safety checks, the exit and
+`Whitefoot/SecondCaseState.lean` its symbolic code. The recorded execution
+under the empty environment supplies every machine for the safety checks, the exit and
 the STATE-1 walk. Chapter 7 checks ownership, chapter 8 the indexed read
 and write, and chapter 9's calls owe REL-6 requirements. On the lowered
 walk we check the scalar values and the actual named frames at the two
@@ -28,9 +28,6 @@ def secondMachines : List (Machine SourcePt) :=
 -- [SAFE-1]. A conflict requires distinct strand IDs [SAFE-3, EXEC-4].
 #guard secondMachines.all (noneStuck secondCaseCode ({} : Env).unordered)
 #guard secondMachines.all fun m => m.record && m.trace.all (fun e => e.strand == [])
--- Temporary opposite expectations for the safety checks.
-#guard !(secondMachines.all (noneStuck secondCaseCode ({} : Env).unordered))
-#guard !(secondMachines.all fun m => m.record && m.trace.all (fun e => e.strand == []))
 
 -- The execution ends with status 0.
 #guard (secondMachines.getLast?.bind (·.ended)) == some (.owned (exitStatusValue 0))
@@ -311,11 +308,12 @@ def advances : List (Nat × Nat) := [(0, 3), (1, 7), (2, 12), (3, 18)]
 #guard returnAligned (1, 7) [lowerF, upperF, iF, moreF, "count", "base"] true
 #guard returnAligned (2, 8) [lowerT, upperT, iT, moreT] true
 
--- Reverse the two alignment controls for the first CI run.
+-- The preheader lacks the current iteration's binder, and the state
+-- before cleanup still names the parameters that have left scope.
 #guard match secondCaseStates.lookup { fn := "total", pos := [1] } with
-  | some st => loopValues (2, 5) st advances
+  | some st => !loopValues (2, 5) st advances
   | none => false
-#guard returnAligned (1, 7) [lowerF, upperF, iF, moreF, "count", "base"] false
+#guard !returnAligned (1, 7) [lowerF, upperF, iF, moreF, "count", "base"] false
 
 /-- The finite local soundness and agreement checks. Equal false answers
 alone would not establish truth of a derived obligation. -/
@@ -361,10 +359,10 @@ def missingOffset : Option (Bool × Bool) := do
           answersHold u b st missing v.frame.act val)
 
 #guard visitsAgree
--- Reverse the missing-name and missing-record controls for the first CI run.
-#guard missingOffset == some (true, true)
+#guard missingOffset == some (true, false)
+-- Even at the start, the current store cannot replace a missing record.
 #guard match readyOf (Machine.start secondCaseLowered) with
-  | [(s, f)] => ((secondCaseReading (P := Pt)).readAt (fun _ _ => none) s f (Machine.start secondCaseLowered)).isSome
+  | [(s, f)] => ((secondCaseReading (P := Pt)).readAt (fun _ _ => none) s f (Machine.start secondCaseLowered)).isNone
   | _ => false
 
 /-! ## Controls -/
@@ -374,16 +372,16 @@ def missingOffset : Option (Bool × Bool) := do
   | .derived tree _ => tree.same secondCaseUnboundTree
   | _ => false
 #guard secondCaseUnboundDecision.others
-#guard secondCaseUnboundDecision.accepts
-#guard !secondCaseUnboundDecision.onlyUnprovedAt [(1, 3, true)]
+#guard !secondCaseUnboundDecision.accepts
+#guard secondCaseUnboundDecision.onlyUnprovedAt [(1, 3, true)]
 
 -- (2) Negative answers lose both bounds. Keep ownership and REL-6 fixed.
 def noAnswers : Nat → Nat → Query String → Bool := fun _ _ _ => false
 def noAnswerDecision : SecondCaseJudgment := secondCaseChecks secondCaseTree noAnswers
 
 #guard noAnswerDecision.others
-#guard noAnswerDecision.accepts
-#guard !noAnswerDecision.onlyUnprovedAt [(1, 3, true), (2, 3, false)]
+#guard !noAnswerDecision.accepts
+#guard noAnswerDecision.onlyUnprovedAt [(1, 3, true), (2, 3, false)]
 
 -- (3) Passing the count 5, the call's requirement is not derived, and the
 -- rows' run stops at `fill`'s subscript, its fifth offset past the end.
@@ -393,11 +391,11 @@ def noAnswerDecision : SecondCaseJudgment := secondCaseChecks secondCaseTree noA
 /-- The machines of the run of the variant passing 5. -/
 def overMachines : List (Machine SourcePt) :=
   FirstCaseProbe.picked secondCaseOverCode {} 2000 (Machine.start secondCaseOverCode)
-#guard overMachines.getLast?.any (noneStuck secondCaseOverCode ({} : Env).unordered)
 #guard match overMachines.getLast? with
   | some m =>
     match readyOf m, stepStrand secondCaseOverCode {} m [] with
     | [([], f)], .stop (.stuck why) =>
+      !noneStuck secondCaseOverCode ({} : Env).unordered m &&
       f.point == FirstCaseProbe.sp "fill" [0, 0, 1] &&
       m.store.get? (Place.binding f.act iF) == some (.owned (cU64 4)) &&
       why == whyWriteUndefined
@@ -424,7 +422,7 @@ def falseEntryProblem : String :=
   "fill at [0], phase 0: the fact entry requirement 0 (a function's entry) is not true"
 
 -- Isolate the inconsistent entry fact from other possible coverage errors.
-#guard wrongProblems.head? != some falseEntryProblem
+#guard wrongProblems.head? == some falseEntryProblem
 #guard wrongProblems.all fun p => p.startsWith "fill at" &&
   FirstCaseStates.has p "the fact entry requirement 0 (a function's entry) is not true"
 
@@ -441,19 +439,6 @@ def writtenFill : Query String := .ltLen iSymF (via "values")
 def missingFill : List (Nat × Query String) := secondCaseFacts.filter (· != (1, writtenFill))
 
 #guard analysesAgree secondCasePr missingFill
-#guard mismatches missingFill != [((1, 3), writtenFill)]
-
--- Diagnostic for the run with reversed controls.
-#eval show IO Unit from do
-  for d in [secondCaseDecision, secondCaseUnboundDecision, noAnswerDecision] do
-    IO.println s!"other judgments {d.others}, combined {d.accepts}"
-    for (u, reason) in d.failures do
-      let why := match reason with
-        | .projection => "projection"
-        | .op4 v => reprStr v
-        | .selection => "selection"
-      IO.println s!"{u.fn}, {u.node}, target {u.inTarget}, {why}"
-  IO.println s!"recorded {visits?.isSome}, agreement {visitsAgree}, missing offset {repr missingOffset}"
-  IO.println s!"changed requirement {repr wrongProblems.head?}, missing answer {repr (mismatches missingFill)}"
+#guard mismatches missingFill == [((1, 3), writtenFill)]
 
 end SecondCaseRuns
