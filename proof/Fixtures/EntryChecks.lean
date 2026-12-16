@@ -305,6 +305,25 @@ example : holderAt "a" ≠ holderAt "b" := by
     | _ => ""
   exact (by decide : "a" ≠ "b") (congrArg target h)
 
+-- Read the two rows with the executable encoding and request enumerator.
+-- The request site is the construction in g, distinct from the shared call site.
+#guard
+  let p := withHolder.typed fixtureParams l3Fixture
+  let q := withEntries withHolder []
+  let vs := closure fixtureParams probeFuel p (.decl bundleModule "main")
+  let ops := entryRequestOps FullArguments.read
+  let read := EntryRows.liftRows encoding ops fixtureParams l3Fixture q vs
+  let checkRow := fun (k : Nat) (name : String) =>
+    (vs[k]?).map Prod.fst == some (callbackKey name) &&
+      (read k).any fun i =>
+        encoding.pack i == callbackKey name &&
+          (ops.direct fixtureParams l3Fixture q i).any fun d =>
+            match d.term with
+            | .nominal id [.function fn []] =>
+              id == holderId && fn == .decl bundleModule name && d.request == cat 205 215
+            | _ => false
+  checkRow 1 "a" && checkRow 2 "b"
+
 -- Finite inputs for the row reader. The outer function argument is
 -- enough to distinguish the keys here. The two Tag arguments share one.
 private def rowEncoding : Encoding := ⟨fun i =>

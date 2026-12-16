@@ -2413,17 +2413,19 @@ recovered at its index.
    reconstructed from the key. The equation concerns the forward map
    only. It has no finiteness or entry-success premise.
 
-The second approach preserves the stronger interface. The separate
-proposal in #1281 (`TypeProof/Expansion.lean` at `5fd88c479`) provides a
-concrete `L3.encoding`. Its callback law excludes exchanging the two
-concrete keys in this example (`exchangeFails` in that revision's
-`Fixtures/EntryChecks.lean`). The old contradiction
-is specific to the earlier laws. Readback alone does not establish
+The second approach was selected for #1348. The merged #1281
+(`TypeProof/Expansion.lean` at `92f4c7f6d`) provides a concrete
+`L3.encoding`. Its callback law excludes exchanging the two concrete
+keys in this example (`exchangeFails` in `Fixtures/EntryChecks.lean`).
+The `withHolder` guard now uses `FullArguments.read`, `entryRequestOps`
+and `EntryRows.liftRows` with that encoding to look for the corresponding
+full demand at the construction site in each of rows 1 and 2.
+The old contradiction is specific to the earlier laws. Readback alone does not establish
 equality of token lists. The comparison proves that the primitive heads
 `u8` with arities 0 and 1 both decode to the same type, without claiming
 that the typed view emits the second spelling.
 
-The proposed connection is to require `enc.pack i = encoding.pack i`
+The selected connection requires `enc.pack i = encoding.pack i`
 in `ViewOf` at each reachable `i`. It is reflexive for the concrete
 encoder. It leaves `EncodingFaithful` for arbitrary inputs, the erased
 identity of nominals, the call and type equivalences, and the schedule
