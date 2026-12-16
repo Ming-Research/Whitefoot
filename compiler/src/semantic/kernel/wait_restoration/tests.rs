@@ -567,7 +567,7 @@ fn waiter(cell: Shared<u64>) -> result: unit pure waits {
   return unit;
 }
 "#;
-    let broken = source.replace("  finish(cell: move cell);\n", "");
+    let broken = source.replace("  finish(cell: move cell);", "  let skipped = 0_u64;");
     let guard_line = source.lines().position(|line| line.contains(" when ")).expect("guard line") as u64 + 1;
     let annotations = ["finish", "forward"].map(|callable| super::RestorationAnnotation {
         callable, parameter: "cell", guard_function: "waiter", guard_line,

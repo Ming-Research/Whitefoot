@@ -50,8 +50,10 @@ ran the census on compiler revision
 `bd836be8c32f044155c9030f220134420942415d`. After correcting the atomic
 exit recorded for a trailing `give`, [CI run 49797187852](https://github.com/Ming-Research/Whitefoot/actions/runs/49797187852)
 produced byte-identical TSVs on `d319d6a5aba62d23b927180329c17f8a634c214e`.
-Each row in the table counts original sources with test declarations.
-The Firn unit is the pinned server
+[CI run 49805300088](https://github.com/Ming-Research/Whitefoot/actions/runs/49805300088)
+re-ran the census after review on `29a492172e32b59e35f45ceb146349d1a8747dc8`.
+The baseline totals were the same. Each row in the table counts original
+sources with test condition declarations. The Firn unit is the pinned server
 entry and its dependency closure. The program units are standalone files
 with a `main` and the entries of the program module graphs. The conformance
 units are the 3,241 runnable manifest cases. Its 13 coverage notes own no
@@ -67,23 +69,26 @@ The ordinary active and draft checks accepted 1 and 0 Firn entries, 143
 and 127 whole programs, and 1,579 and 1,494 conformance cases. Of the
 undetermined inputs, the draft check stopped on the Firn entry, all 21
 whole programs and 1,747 conformance cases. The remaining three conformance
-cases reached `cancel_fire`: the prototype cannot link the opaque
-cancellation source it takes to the held state a guard reads. Those sites
-are in the [site table](WAIT-RESTORATION-SITES.tsv).
+cases use cancellation state. The supplied declaration creates an unfired
+state behind a `CancelSource`. The prototype cannot link that creation or
+the `cancel_fire` transition to the state exposed by `cancel_state`, so it
+records undetermined results at the affected calls. The [site table](WAIT-RESTORATION-SITES.tsv)
+includes those locations.
 
 The experiment takes a test condition from each single-state predicate it
-can read in the analysis form. The declaration applies to every instance
-of its resolved state type, including bare types used in these sources.
-The condition table gives the guard site and predicate, with zero-based
-field and waiter ordinals. A callable's initial trial signature has no
-restoration obligations. Its guard and join capability is the transitive
-closure of the recorded direct events and ordinary calls. An annotation
-control supplies explicit restoration obligations at the relevant call.
-Counts for the three corpora exclude that control and its rewrite.
+can read in the analysis form. Each guard selects the condition declared
+for it. A helper call or one-word cell read is a rule rejection. A form
+outside the predicate representation, such as Boolean negation of a
+held-state read, is undetermined. The declaration applies to every
+instance of its resolved state type, including the bare types. The
+condition table gives the guard site and predicate, with zero-based field
+and waiter ordinals. Baseline trial signatures have empty restoration
+clauses. Their guard and join capability is the transitive closure of
+the recorded direct events and ordinary calls.
 
-The [Firn TSV](https://github.com/Ming-Research/Whitefoot/actions/runs/49797187852/artifacts/16999052250),
-[program TSV](https://github.com/Ming-Research/Whitefoot/actions/runs/49797187852/artifacts/16998134043)
-and [conformance TSV](https://github.com/Ming-Research/Whitefoot/actions/runs/49797187852/artifacts/16998739321)
+The [Firn TSV](https://github.com/Ming-Research/Whitefoot/actions/runs/49805300088/artifacts/17004448859),
+[program TSV](https://github.com/Ming-Research/Whitefoot/actions/runs/49805300088/artifacts/17002553718)
+and [conformance TSV](https://github.com/Ming-Research/Whitefoot/actions/runs/49805300088/artifacts/17002574069)
 record each input, both front-end results, the declarations and each
 finding. The TSV's detail column uses `\t` and `\n` escapes for its
 internal fields and newlines. The committed site table retains the
@@ -91,6 +96,25 @@ locations, predicates and origins from those artifacts, collapsing repeated
 observations that share the same source coordinates and payload. A row
 marked `Undetermined` can carry a rejection observation from the active
 analysis path. Its verdict uses the draft front-end outcome.
+
+## Signature annotation trials
+
+The [annotation catalog](../../../compiler/src/driver/tests/wait_restoration_census.rs)
+pairs a callee's parameter with the condition selected at a guard in the
+original program. The census runs those annotations on the original
+sources and records `annotated-result` and `signature` rows. One whole
+program and one conformance case pass in this trial. Four conformance
+cases still reject. Firn contributes no signature trial because its
+entry stops in the draft front end.
+
+| Input | Signature obligation | Result |
+| --- | --- | --- |
+| `lone_timer_writer.wf` | `timer_writer.started` owes `main:34`. | Accepted. The started function sets `ready` before its loop. |
+| `share-pos-guard` | `produce.cell` owes `main:13`. | Accepted. The started function establishes readiness. |
+| `share-pos-guard-admits-requirement` | `fill.queue` owes `main:14`. | Rejected. The child reaches a guard while it owes restoration. |
+| `share-pos-guard-progress-bound-result` | `run.cell` owes `consume:3`. | Rejected. The checker cannot prove the counted additions establish the condition before the join at line 17. |
+| `share-pos-guard-progress-through-relay` | `run.cell` owes `consume:3`. | Rejected. The main call leaves the obligation for `total` with its caller. |
+| `share-pos-guard-waits-for-starter` | `run.cell` owes `consume:3`. | Rejected. The main call also leaves the obligation for `total` with its caller. |
 
 ## Rewrites and remaining limits
 
@@ -111,7 +135,7 @@ control passed in [CI run 49794386985](https://github.com/Ming-Research/Whitefoo
 on `96da173c1d3dc0fa5dbdc59013263773b743be84`.
 
 Firn reached active analysis for 2,868 function forms, of which the
-recorder kept 175 with atomic or creation sites. The first draft stop is
+recorder kept 176 with atomic or supplied state operations. The first draft stop is
 `SHARE-2` at `connection_events/owners.wf:188:49`, where the active guard
 holds an inbox and cancellation state together. The seven declaration sites
 in the active observation cover AOF rewrite state, script engine pool state
@@ -129,7 +153,7 @@ claim about the host operations.
 
 ## Reproduce in CI
 
-The [trial workflow at the measured revision](https://github.com/Ming-Research/Whitefoot/blob/d319d6a5aba62d23b927180329c17f8a634c214e/.github/workflows/tmp-wait-restoration.yml)
+The [trial workflow at the measured revision](https://github.com/Ming-Research/Whitefoot/blob/29a492172e32b59e35f45ceb146349d1a8747dc8/.github/workflows/tmp-wait-restoration.yml)
 sets up the pinned Firn checkout with `.github/measure-firn.py source firn-test`
 and runs one job for each `WHITEFOOT_WAIT_CORPUS` value (`firn`, `programs`
 and `conformance`). Set `WHITEFOOT_WAIT_REPORT` to the desired report path
