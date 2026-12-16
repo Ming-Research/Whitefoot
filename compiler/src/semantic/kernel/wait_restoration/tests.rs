@@ -139,6 +139,27 @@ fn host_pipe_operations_create_no_guard_restoration_obligation() {
 }
 
 #[test]
+fn an_unfired_cancellation_source_is_reported_at_creation() {
+    let source = include_str!("../../../../../tests/conformance/cases/cancel-guard-run-fired-before-entry.wf")
+        .replace("  std::time::cancel_fire(source: &source);\n", "");
+    let forms = forms(&source, &[]);
+    let assessment = super::assess(&forms, forms.iter().map(|form| wait_summary(&form.function, &form.form)));
+    assert!(assessment.undetermined.iter().any(|finding| {
+        finding.starts_with("wait_restoration.wf:2\t") && finding.contains("cancellation declaration creates")
+    }), "{:?}", assessment.undetermined);
+}
+
+#[test]
+fn a_boolean_guard_with_no_prototype_predicate_is_undetermined() {
+    let source = "fn wait(cell: Shared<Bool>) -> result: unit pure waits {\n  atomic value = &cell when bnot(value^) {\n  }\n  return unit;\n}\n";
+    let forms = forms(source, &["wait"]);
+    let findings = judge(&forms[0], &Protocol::default()).expect("the guard is examined");
+    assert_eq!(findings.len(), 1, "{findings:?}");
+    assert_eq!(findings[0].disposition, Disposition::Undetermined, "{findings:?}");
+    assert!(findings[0].reason.contains("Boolean"), "{findings:?}");
+}
+
+#[test]
 fn a_fixed_turn_cannot_establish_progress_for_every_waiter() {
     let source = include_str!("../../../../../tests/programs/busy_contexts.wf");
     let keep = source.replace("      set turns^.turn = next;\n", "");
@@ -441,6 +462,55 @@ fn a_start_transfers_an_obligation_only_with_the_same_object() {
             assert!(parent_result.is_empty(), "{parent_result:?}");
         }
     }
+}
+
+#[test]
+fn a_start_requires_the_transferred_obligation_on_every_path() {
+    let source = HANDOFF.replace("fn main() -> status: std::process::ExitStatus", "fn main(repair: Bool) -> result: unit")
+        .replace("  let other =", "  if repair {\n    atomic value = &cell {\n      set value^ = 1_u64;\n    }\n  }\n  let other =")
+        .replace("return std::process::exit_status(code: 0_u8);", "return unit;")
+        .replace("fn main(repair", "fn launch(repair");
+    let forms = forms(&source, &["launch", "open"]);
+    let child = forms.iter().find(|form| form.function.name == "open").expect("child form");
+    let parent = forms.iter().find(|form| form.function.name == "launch").expect("parent form");
+    let protocol = Protocol {
+        conditions: vec![integer_condition(Written::NotEqual, 0)],
+        signatures: [(child.function.id, Signature { enters: vec![(0, 0)], ..Signature::default() })].into(),
+        ..Protocol::default()
+    };
+    let findings = judge(parent, &protocol).expect("the transfer is checked");
+    assert!(findings.iter().any(|finding| finding.reason == "callee requires a restoration obligation for this handle"), "{findings:?}");
+}
+
+#[test]
+fn call_effects_distinguish_the_obligated_field_from_its_sibling() {
+    let source = r#"struct Frame {
+  cell: Shared<u64>;
+  scratch: u64;
+}
+
+fn mark(frame: &Frame) -> result: unit writes(frame.scratch) {
+  set frame^.scratch = 1_u64;
+  return unit;
+}
+
+fn action() -> result: unit pure waits {
+  let cell = shared_new::<u64>(value: 1_u64);
+  let frame = Frame(cell: move cell, scratch: 0_u64);
+  atomic value = &frame.cell {
+    set value^ = 0_u64;
+  }
+  mark(frame: &frame);
+  atomic value = &frame.cell {
+    set value^ = 1_u64;
+  }
+  return unit;
+}
+"#;
+    let forms = forms(source, &["action"]);
+    let protocol = Protocol { conditions: vec![integer_condition(Written::NotEqual, 0)], ..Protocol::default() };
+    let findings = judge(&forms[0], &protocol).expect("the call is checked");
+    assert!(findings.is_empty(), "{findings:?}");
 }
 
 const WAIT_WITH_DEBT: &str = r#"fn other(cell: &Shared<u64>) -> result: unit reads(cell) waits {
