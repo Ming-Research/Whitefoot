@@ -5286,6 +5286,58 @@ def later := h.withSummaries seed back (visit finish) arrived
 
 end ReboundRange
 
+/-! ## REF-1. Each range step contributes to the endpoint position -/
+namespace SlicePositions
+
+open EqualExtents
+
+-- All four selections reach slot 1. Their resolved paths have one,
+-- two, two and three range steps respectively.
+def cut (name : String) (c : Capture) (size : Int := 1) : Act cx :=
+  .formRange name (name ++ " len") "xs" [] refTy c (lit size)
+def childOf (p : String) := slice "i0" "i1" (some p)
+def acts : List (Act cx) :=
+  [cut "p" right, .declare "p" "p" "p" "p0",
+   cut "q" whole 2, cut "viaP" (childOf "p"), cut "viaQ" (slice "i1" "i2" (some "q")),
+   cut "deeper" (childOf "viaP"), .declare "r" "r" "p" "r0"]
+def seed := operands.applyAll acts
+def shapes (names : List String) :=
+  names.flatMap (seed.targetsOf seed.nodes.length)
+def info (names : List String) : HeaderInfo :=
+  { name := "H", writes := [("r", [])], summaries := [("r", shapes names)] }
+def positions (names : List String) :=
+  let h := info names
+  let ts := h.targets seed (headerBases seed h) "r" (shapes names)
+  (ts.flatMap fun t => t.capture.positions).eraseDups
+
+def h := info ["p", "viaP", "viaQ", "deeper"]
+def hdr := header cx never seed h
+def bind : Act cx := .write "r" [] (.value "viaP") "next"
+def back := hdr.perform bind
+def held := RangeChoice.cap "xs" [1]
+def a : ArrivalAt cx :=
+  { arriveCx [("xs", .owned (storage 7)), ("p", held), ("r", held)] with history := [rootOf "p", rootOf "r"] }
+def v := val a [] [("p", held), ("p len", o 1), ("q", RangeChoice.cap "xs" [0, 1]), ("q len", o 2),
+  ("viaP", held), ("viaP len", o 1), ("viaQ", held), ("viaQ len", o 1),
+  ("deeper", held), ("deeper len", o 1)]
+def first := h.withSummaries seed seed a v
+def later := h.withSummaries seed back a first
+
+#guard operands.actsFormed acts && seed.WellFormed && h.formedIn seed [back] && hdr.WellFormed &&
+  bind.formedIn hdr && covers seed a v && covers back a first
+#guard summaryHolds seed h first a && summaryHolds seed h later a && covers hdr a later
+#guard (positions ["p", "viaP"]).length == 4
+#guard (positions ["viaP"]).length == 2 && positions ["viaP"] == positions ["viaQ"]
+#guard (positions ["p", "viaP", "viaQ", "deeper"]).length == 6
+-- The live endpoints move from [1,2) to [0,1). Clear the unused pair
+-- even though the physical capture is unchanged.
+#guard
+  let values := fun w names => (positions names).map (contentIndex (evalAll cx w hdr))
+  values first ["p"] == [some 1, some 2] && values first ["viaP"] == [none, none] &&
+    values later ["p"] == [none, none] && values later ["viaP"] == [some 0, some 1]
+
+end SlicePositions
+
 /-! ## Page and segment indices supplied on a back edge -/
 namespace TerminalIndex
 
