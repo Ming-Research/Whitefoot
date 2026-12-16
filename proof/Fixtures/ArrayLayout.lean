@@ -204,7 +204,7 @@ def selectionReads (ring : Bool) : Option (List Path) := do
   let w ← r.windows.head?
   let src := "fn pick(a: " ++ name ++ "<u64, 2>) -> result: u64 pure {\n  let x = a[0_u64];\n  return x;\n}\n"
   let .derived t _ := judgeRecord .source (bytesOf src) | none
-  let prm := { Fixture.params with subscript := fun _ _ => OwnFixture.cells.subscript (name ++ "<u64>") }
+  let prm := { Fixture.params with subscript := fun _ _ => some (OwnFixture.cells.subscript (name ++ "<u64>")) }
   let code := { codeOf (readSource t) with params := prm }
   let row := Code.rowAt code { fn := "pick", pos := [0] } act
   let .ok s es _ := execRow {} row (store.setRoot base.root (some (.owned w))) [] | none

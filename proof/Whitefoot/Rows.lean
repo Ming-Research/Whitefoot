@@ -23,9 +23,10 @@ activation started.
 What the later parts own enters as parameters (`Params`): the value of an
 operation table row (part L5), what a callee resolves to (part L13), the
 places an edge releases with the walk of each (part L4), the path step of a
-field selection (part L4), the outcome a `propagate` operand gives (part
-L6, [ERR-3]) and whether an atomic statement's handle is read-only (part
-L3). A row reads through a reference by `derefStep`, which part L4 gives
+field selection and the subscript cell of a base (part L4), the outcome a
+`propagate` operand gives (part L6, [ERR-3]) and whether an atomic statement's
+handle is read-only (part L3). A row reads through a reference by
+`derefStep`, which part L4 gives
 (`Interface/Deref.lean`), and an edge that leaves scopes names the bindings
 that leave them, which the machine records [REF-2]. Every row that
 cannot go on without one of them, and every construct whose execution waits
@@ -189,10 +190,9 @@ structure Params where
   release : SourcePt → ActId → List String → List (Place × (Owned → List ObjId))
   /-- Part L4, places: the path step of a field or payload selection. -/
   step : Source → FieldStep → Option Nat
-  /-- The subscript cell for the type of the base at this source step.
-  Ordinary arrays map offsets directly and read no descriptor words. -/
-  subscript : Source → Tree → Subscript :=
-    fun _ _ => { reads := false, injective := true, slot := fun _ _ i => i }
+  /-- Part L4's subscript cell for the base type at this source step.
+  Without the cell the row cannot determine which places to read. -/
+  subscript : Source → Tree → Option Subscript := fun _ _ => none
   /-- Part L6, `propagate` [ERR-3]: whether an operand's value is a success,
   and its payload on success or the failure to return; part L6's
   `forwardOutcome` with the enum's two tags, on which the forwarding row
@@ -920,7 +920,9 @@ def withSteps {Q : Type} (prm : Params) (src : Source) (act : ActId) (scope : Li
         withAtom prm src act scope fuel a fun h =>
           match h with
           | .owned (.int 64 false i) =>
-            withSlot (prm.subscript src s) p i.toNat fun q => withSteps prm src act scope fuel q rest k
+            match prm.subscript src s with
+            | some sub => withSlot sub p i.toNat fun q => withSteps prm src act scope fuel q rest k
+            | none => .outside "a subscript waits for part L4"
           | _ => .outside "a subscript offset that is no u64"
     | _ => .outside "a place step of no form"
 end
