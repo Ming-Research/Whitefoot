@@ -156,37 +156,37 @@ theorem fin_lastRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : Act
   unfold lastRow
   dsimp only
   split <;> first
-    | exact .finish _ ⟨by intro _ _ _ _ _ h; cases h, True.intro⟩
-    | exact fin_argsRow _ _ fun _ => .finish _ ⟨by intro _ _ _ _ _ h; cases h, True.intro⟩
+    | exact .finish _ ⟨(by intro _ _ _ _ _ h; cases h), True.intro⟩
+    | exact fin_argsRow _ _ fun _ => .finish _ ⟨(by intro _ _ _ _ _ h; cases h), True.intro⟩
     | exact fin_resolveRow fun _ => fin_onePlace fun _ => by
         try dsimp only
         split <;> first
-          | exact .consume _ _ fun _ => fin_argsRow _ _ fun _ => .finish _ ⟨by intro _ _ _ _ _ h; cases h, True.intro⟩
-          | exact .read _ _ fun _ => fin_argsRow _ _ fun _ => .finish _ ⟨by intro _ _ _ _ _ h; cases h, True.intro⟩
+          | exact .consume _ _ fun _ => fin_argsRow _ _ fun _ => .finish _ ⟨(by intro _ _ _ _ _ h; cases h), True.intro⟩
+          | exact .read _ _ fun _ => fin_argsRow _ _ fun _ => .finish _ ⟨(by intro _ _ _ _ _ h; cases h), True.intro⟩
     | exact fin_leavesRow _ _ fun _ => by
         split <;> first
-          | exact .finish _ ⟨by intro _ _ _ _ _ h; cases h, True.intro⟩
+          | exact .finish _ ⟨(by intro _ _ _ _ _ h; cases h), True.intro⟩
           | exact .outside _
     | exact fin_leavesRow _ _ fun _ =>
-        .finish _ ⟨by intro _ _ _ _ _ h; cases h; exact ⟨_, _, _, rfl, rfl⟩, True.intro⟩
+        .finish _ ⟨(by intro _ _ _ _ _ h; cases h; exact ⟨_, _, _, rfl, rfl⟩), True.intro⟩
     | (rename_i f args dest
        exact fin_leavesRow _ _ fun _ =>
-         .finish _ ⟨by intro _ _ _ _ _ h; cases h, by intro g hg; cases hg; cases dest <;> rfl⟩)
-    | exact fin_leavesRow _ _ fun _ => .finish _ ⟨by intro _ _ _ _ _ h; cases h, True.intro⟩
+         .finish _ ⟨(by intro _ _ _ _ _ h; cases h), by intro g hg; cases hg; cases dest <;> rfl⟩)
+    | exact fin_leavesRow _ _ fun _ => .finish _ ⟨(by intro _ _ _ _ _ h; cases h), True.intro⟩
     | exact fin_resolveRow fun _ => fin_onePlace fun _ =>
-        .read _ _ fun _ => .finish _ ⟨by intro _ _ _ _ _ h; cases h, True.intro⟩
-    | exact fin_evRow (.finish _ ⟨by intro _ _ _ _ _ h; cases h, True.intro⟩)
+        .read _ _ fun _ => .finish _ ⟨(by intro _ _ _ _ _ h; cases h), True.intro⟩
+    | exact fin_evRow (.finish _ ⟨(by intro _ _ _ _ _ h; cases h), True.intro⟩)
     | (rename_i f n
        generalize List.range n = l
        induction l with
-       | nil => exact .finish _ ⟨by intro _ _ _ _ _ h; cases h, True.intro⟩
+       | nil => exact .finish _ ⟨(by intro _ _ _ _ _ h; cases h), True.intro⟩
        | cons _ _ ih => exact .consume _ _ fun _ => fin_writesRow _ _ ih)
     | exact fin_resolveRow fun _ => fin_onePlace fun _ => .read _ _ fun _ => by
         split <;> first
-          | exact .finish _ ⟨by intro _ _ _ _ _ h; cases h, True.intro⟩
+          | exact .finish _ ⟨(by intro _ _ _ _ _ h; cases h), True.intro⟩
           | exact .outside _
           | (split <;> first
-              | exact .write _ _ _ (.finish _ ⟨by intro _ _ _ _ _ h; cases h, True.intro⟩)
+              | exact .write _ _ _ (.finish _ ⟨(by intro _ _ _ _ _ h; cases h), True.intro⟩)
               | exact .outside _)
 
 /-- A node's events create only at their last, a `share` event, with the
@@ -196,7 +196,7 @@ theorem fin_evsRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActI
     ∀ (k : Nat) (st : AState T) (evs : List (Ev T)),
       RowFinishes (fun ctl => CreatesLast evs ctl ∧ StartWalkAgrees cells L.prog (fun p : Pt => some p) ctl)
         (evsRow L c b fn act node rel ends k st evs)
-  | _, _, [] => .finish _ ⟨by intro _ _ _ _ _ h; cases h, True.intro⟩
+  | _, _, [] => .finish _ ⟨(by intro _ _ _ _ _ h; cases h), True.intro⟩
   | i, st, [e] => (fin_lastRow L c b fn act node st rel ends i e).mono fun _ hc =>
       ⟨fun k w v d n h =>
         let ⟨x, s, t, he, hw⟩ := hc.1 k w v d n h
