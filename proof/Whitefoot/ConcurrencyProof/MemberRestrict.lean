@@ -424,8 +424,8 @@ private theorem Progress.pending (h : Progress m m) {st : Strand P} {p : Pending
     split at ok
     · cases ok
     · cases ok
-      let b := m.emit st.id (activationEnd m.store act)
-      have g := (h.emit st.id (activationEnd m.store act) (quiet (StepWalk.quietExit _ _))).store
+      let b := m.emit st.id (activationEnd m act)
+      have g := (h.emit st.id (activationEnd m act) (quiet (StepWalk.quietExit _ _))).store
         (b.store.dropActivation act)
       exact g.install (g.keeps.queued tail)
 

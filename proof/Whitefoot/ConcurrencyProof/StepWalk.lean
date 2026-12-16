@@ -457,15 +457,16 @@ theorem quietArgs (act : ActId) (args : List (String × Held)) :
   obtain ⟨⟨x, v⟩, _, he⟩ := List.mem_filterMap.mp hk
   cases v <;> simp [Held.targets] at he <;> subst k <;> rfl
 
-theorem quietExit (t : Store) (act : ActId) : ∀ k ∈ activationEnd t act, k.endsLife = false := by
-  unfold activationEnd
-  split <;> simp [EvKind.endsLife]
+theorem quietExit (m : Machine P) (act : ActId) : ∀ k ∈ activationEnd m act, k.endsLife = false := by
+  intro k hk
+  obtain ⟨_, rfl⟩ := activationEnd_scope hk
+  rfl
 
-theorem quietExits (t : Store) (acts : List ActId) :
-    ∀ k ∈ acts.flatMap (activationEnd t), k.endsLife = false := by
+theorem quietExits (m : Machine P) (acts : List ActId) :
+    ∀ k ∈ acts.flatMap (activationEnd m), k.endsLife = false := by
   intro k hk
   obtain ⟨act, _, mem⟩ := List.mem_flatMap.mp hk
-  exact quietExit t act k mem
+  exact quietExit m act k mem
 
 variable [Code C P] {c : C} {env : Env} {s : StrandId} {R : Machine P → Machine P → Prop}
   {a m n : Machine P} {st x : Strand P} {es : List Effect}
@@ -521,7 +522,7 @@ theorem controls (w : StepWalk c env s R) (h : R a m) (hs : a.strand? s = some x
     cases ok
     exact w.set (w.call h ho ⟨x, hs⟩) hs hid owesNone (.cons e rfl (.here e rfl)) admitted (adv rfl) (.run running hp)
   case ret results =>
-    have exit := w.emit (y := st.id) (ks := activationEnd m.store f.act) h (quietExit _ _)
+    have exit := w.emit (y := st.id) (ks := activationEnd m f.act) h (quietExit _ _)
     repeat' split at ok
     all_goals first
       | (cases ok; done)

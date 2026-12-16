@@ -731,7 +731,7 @@ private theorem pending {st : Strand P} {p : Pending} {eff : List Effect} (hc : 
     split at he
     · cases he
     · cases he
-      exact Safe.install (st := st) (h.emit (activationEnd m.store act)).pendingDrop hc
+      exact Safe.install (st := st) (h.emit (activationEnd m act)).pendingDrop hc
   | release q w =>
     cases hr : release w m st.id q with
     | error err => simp [pendingStep, hr] at he
@@ -907,7 +907,7 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {ctl : Control
       · cases he
         exact h.finish (clear _ rfl) _
     | cons g rest =>
-      have hd := (h.emit (activationEnd m.store f.act)).drop
+      have hd := (h.emit (activationEnd m f.act)).drop
       have pairs : (if !f.dests.isEmpty then (f.dests.map st.reached).zip (result.map Held.owned)
                     else []) = (f.dests.map st.reached).zip (result.map Held.owned) := by
         cases f.dests <;> rfl

@@ -122,6 +122,29 @@ private theorem Agree.emit (h : Agree a b) (s : StrandId) (ks : List EvKind) :
   · rw [ite_eq_right ha, ite_eq_right (fun hb : b.record = true => ha (hr.trans hb))]
     exact h
 
+private theorem forget_activationEnds (m : Machine P) (s : StrandId) (acts : List ActId) :
+    (m.emit s (acts.flatMap (activationEnd m))).forget = m.forget := by
+  unfold Machine.emit
+  split
+  · have internal : (((acts.flatMap (activationEnd m)).map fun k =>
+        ({ strand := s, kind := k, origin := m.originOf s } : Event)).filter Event.host) = [] := by
+      apply List.filter_eq_nil_iff.mpr
+      intro e he
+      obtain ⟨k, hk, rfl⟩ := List.mem_map.mp he
+      obtain ⟨_, _, hx⟩ := List.mem_flatMap.mp hk
+      obtain ⟨_, rfl⟩ := activationEnd_scope hx
+      rfl
+    simp [Machine.forget, history, Array.toList_append, internal]
+  · rfl
+
+private theorem Agree.activationEnds (h : Agree a b) (s : StrandId) (acts : List ActId) :
+    Agree (a.emit s (acts.flatMap (activationEnd a))) (b.emit s (acts.flatMap (activationEnd b))) := by
+  simpa only [Agree, forget_activationEnds] using h
+
+private theorem Agree.activationEnd (h : Agree a b) (s : StrandId) (act : ActId) :
+    Agree (a.emit s (Kernel.activationEnd a act)) (b.emit s (Kernel.activationEnd b act)) := by
+  simpa using h.activationEnds s [act]
+
 private theorem Agree.claims (h : Agree a b) (xs : List Access) :
     Agree (a.noteClaims xs) (b.noteClaims xs) := by
   unfold Machine.noteClaims
@@ -467,8 +490,8 @@ private theorem Agree.control (h : Agree a b) (env : Env) (st : Strand P) (k : N
         | exact h.install rfl
         | rfl
     | cons g rest =>
-      have he := h.emit st.id (activationEnd b.store f.act)
-      have hd := he.withStore ((b.emit st.id (activationEnd b.store f.act)).store.dropActivation f.act)
+      have he := h.activationEnd st.id f.act
+      have hd := he.withStore ((b.emit st.id (activationEnd b f.act)).store.dropActivation f.act)
       simp only [applyControl, h.store, he.store, List.isEmpty_cons, Bool.and_false,
         Bool.false_eq_true, ↓reduceIte]
       repeat' split
@@ -612,7 +635,7 @@ private theorem Agree.pending (h : Agree a b) (st : Strand P) (k : Nat) (p : Pen
     · rfl
     · exact he.install rfl
   | drop act =>
-    have he := h.emit st.id (activationEnd b.store act)
+    have he := h.activationEnd st.id act
     simp only [pendingStep, h.store, he.store]
     split
     · rfl
@@ -677,7 +700,7 @@ private theorem Agree.step [Code C P] (h : Agree a b) (c : C) (env : Env) (s : S
                 rcases (hr.results s st.reach ids).out with
                   ⟨_, hm, hn⟩ | ⟨m, n, hj, hm, hn⟩ <;> simp only [hm, hn]
                 · rfl
-                · have he := hj.emit s ((ids.map fun i => (i, 0)).flatMap (activationEnd n.store))
+                · have he := hj.activationEnds s (ids.map fun i => (i, 0))
                   simp only [hj.store, he.store]
                   exact (he.withStore _).install (goto_unstep rfl)
           · rename_i call dest _ p produced _

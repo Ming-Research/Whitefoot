@@ -134,12 +134,37 @@ argument, the places its parameter selects [REF-1]. -/
 def bindEvents (act : ActId) (args : List (String × Held)) : List EvKind :=
   args.filterMap fun (n, v) => v.targets.map fun ts => EvKind.refBind (.binding act n) ts v.base
 
-/-- The event of an activation's bindings leaving scope at its return or its
-join [REF-2]; none when no binding holds a value. -/
-def activationEnd (store : Store) (act : ActId) : List EvKind :=
-  match store.activationRoots act with
+/-- Scan back to the last scope end or initialization of each candidate root.
+A loop can initialize a binding at the same root after its scope ended. -/
+private def endedBindings (trace : Array Event) : Nat → List Root → List Root
+  | 0, _ | _, [] => []
+  | i + 1, roots =>
+    match trace[i]?.map (·.kind) with
+    | some (.scopeEnd ended) =>
+      roots.filter ended.contains ++ endedBindings trace i (roots.filter fun r => !ended.contains r)
+    | some (.access a) =>
+      if a.kind == .write && a.place.path.isEmpty then
+        endedBindings trace i (roots.filter (· != a.place.root))
+      else endedBindings trace i roots
+    | some (.refBind r _ _) => endedBindings trace i (roots.filter (· != r))
+    | _ => endedBindings trace i roots
+
+/-- Record the remaining bindings leaving an activation at return or join
+[REF-2]. A binding without release work can still occupy storage after its
+lexical scope ends. -/
+def activationEnd (m : Machine P) (act : ActId) : List EvKind :=
+  let roots := m.store.activationRoots act
+  let ended := endedBindings m.trace m.trace.size roots
+  match roots.filter (fun r => !ended.contains r) with
   | [] => []
   | roots => [.scopeEnd roots]
+
+theorem activationEnd_scope {m : Machine P} {act : ActId} {k : EvKind}
+    (h : k ∈ activationEnd m act) : ∃ roots, k = .scopeEnd roots := by
+  unfold activationEnd at h
+  split at h
+  · simp at h
+  · exact ⟨_, List.mem_singleton.mp h⟩
 
 /-- The values of an activation's bindings that the program holds: every
 binding but the copies `copies`, those of the cells an overlapped member
@@ -377,7 +402,7 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
     else
       match callers with
       | g :: rest =>
-        let m : Machine P := m.emit s (activationEnd m.store f.act)
+        let m : Machine P := m.emit s (activationEnd m f.act)
         let m : Machine P := { m with store := m.store.dropActivation f.act }
         match writePairs m s st.writes (if received then (dests.map st.reached).zip (results.map Held.owned) else []) with
         | .ok m => .next (m.setStrand { st with frames := g :: rest }) eff
@@ -539,7 +564,7 @@ def pendingStep (m : Machine P) (st : Strand P) : Pending → StrandStep P
     if (m.store.activation act).any Held.releaseWork then
       .stop (.stuck whyTailRelease)
     else
-      let m : Machine P := m.emit st.id (activationEnd m.store act)
+      let m : Machine P := m.emit st.id (activationEnd m act)
       .next (({ m with store := m.store.dropActivation act } : Machine P).setStrand st) []
 
 /-- Whether the execution has met exhaustion: the trusted base says that the
@@ -636,7 +661,7 @@ def stepStrand [Code C P] (c : C) (env : Env) (m : Machine P) (s : StrandId) : S
               | .ok m' =>
                 match joinResults m' s st.reach ids with
                 | .ok m' =>
-                  let m' := m'.emit s (acts.flatMap (activationEnd m'.store))
+                  let m' := m'.emit s (acts.flatMap (activationEnd m'))
                   let m'' : Machine P := { m' with store := acts.foldl Store.dropActivation m'.store }
                   .next (m''.setStrand (Strand.goto { st with mode := .run } next)) []
                 | .error e => .stop (.stuck e)

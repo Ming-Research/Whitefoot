@@ -1516,12 +1516,12 @@ private theorem return_write {st : Strand P} {f : Frame P} {fs : List (Frame P)}
     (hn : (m.store.held f.act []).any Held.releaseWork = false)
     (he : ∀ a x, p.root = .binding a x → a ∈ fs.map Frame.act → EmptyAt m.store p)
     (hw : lifecycleWrite
-      {m.emit s (activationEnd m.store f.act) with store := m.store.dropActivation f.act}
+      {m.emit s (activationEnd m f.act) with store := m.store.dropActivation f.act}
       s [] p (.owned v) = .ok m') :
     Account m' ∧ m'.strands = [st] ∧ Covered m'.store fs := by
-  let t := m.emit s (activationEnd m.store f.act)
+  let t := m.emit s (activationEnd m f.act)
   have ht : t.store = m.store := by simp [t, Machine.emit, h.record]
-  have hdrop := drop_carried (h.emit s (activationEnd m.store f.act)) f.act (by rw [ht]; exact hn)
+  have hdrop := drop_carried (h.emit s (activationEnd m f.act)) f.act (by rw [ht]; exact hn)
   change Carried {t with store := t.store.dropActivation f.act} v.handles at hdrop
   rw [ht] at hdrop
   have hcov := covered_drop hc
@@ -1578,7 +1578,7 @@ private theorem return_ok {st : Strand P} {f : Frame P} {fs : List (Frame P)}
       · change Ready m.store st.pending
         rw [hp]; trivial
   | cons g rest =>
-    let t := m.emit st.id (activationEnd m.store f.act)
+    let t := m.emit st.id (activationEnd m f.act)
     have ht : t.store = m.store := by simp [t, Machine.emit, h.record]
     have hs' : t.strands = [st] := (Machine.emit_strands _ _ _).trans hs
     have hr : ({st with steps := st.steps + 1} : Strand P).writes = [] := hw

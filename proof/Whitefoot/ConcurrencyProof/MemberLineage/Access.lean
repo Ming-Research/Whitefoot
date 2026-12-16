@@ -112,10 +112,11 @@ theorem survivesJoin (present : ∀ x ∈ ids, Present m x) (done : Clear m ids)
     exact done _ joined (eq ▸ live)
   exact (keep _ ne).mp mem
 
-theorem scopeKinds (store : Store) (a : ActId) :
-    ∀ k ∈ activationEnd store a, Kind o ids k := by
-  unfold activationEnd
-  split <;> simp [Kind]
+theorem scopeKinds (m : Machine P) (a : ActId) :
+    ∀ k ∈ activationEnd m a, Kind o ids k := by
+  intro k hk
+  obtain ⟨_, rfl⟩ := activationEnd_scope hk
+  simp [Kind]
 
 theorem dropMany (acts : List ActId) (store : Store) (h : Roots store) :
     Roots (acts.foldl Store.dropActivation store) ∧
@@ -142,10 +143,10 @@ theorem join {r : StrandReach} {cells : List Cell} {u v : Machine P}
     (reduce : reduceCells (m.emit s (ids.map EvKind.join)) s r (ids.map fun j => (j, 0))
       0 cells = .ok u) (deliver : joinResults u s r ids = .ok v) :
     let acts := ids.map fun j => ((j, 0) : ActId)
-    let w := v.emit s (acts.flatMap (activationEnd v.store))
+    let w := v.emit s (acts.flatMap (activationEnd v))
     Joined m { w with store := acts.foldl Store.dropActivation w.store } o ids := by
   let acts := ids.map fun j => ((j, 0) : ActId)
-  let w := v.emit s (acts.flatMap (activationEnd v.store))
+  let w := v.emit s (acts.flatMap (activationEnd v))
   have red : Quiet o ids m u := by
     refine .trans (.emit _ _ _ ?_) (.reductions targets reduce)
     intro k hk

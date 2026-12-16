@@ -354,7 +354,7 @@ private theorem pending_ok (hm : ReleaseTrace m) {st : Strand P} {p : Pending} {
     split at h
     · cases h
     · cases h
-      exact emit_quiet hm st.id (activationEnd m.store act)
+      exact emit_quiet hm st.id (activationEnd m act)
         (by unfold activationEnd; split <;> simp [quiet])
 
 private theorem bind_quiet (act : ActId) (args : List (String × Held)) :
@@ -378,7 +378,7 @@ private theorem control_ok (hm : ReleaseTrace m) (hb : bounded m) {env : Env} {s
     let act : ActId := (f.origin, (m.counts f.origin).acts)
     exact emit_quiet (m := {m with store := bindArgs m.store act args}) hm st.id _ (bind_quiet act args)
   case ret r =>
-    have ht := emit_quiet hm st.id (activationEnd m.store f.act)
+    have ht := emit_quiet hm st.id (activationEnd m f.act)
       (by unfold activationEnd; split <;> simp [quiet])
     cases callers <;> simp only [applyControl] at h
     all_goals repeat' split at h

@@ -753,7 +753,18 @@ private def echoLines : List String := ["fn echo(value: u8) -> result: u8 pure {
     "  }",
     "  return received;"] [received]
     [write cursor, read cursor, write received, .scopeEnd [cursor.root], read received,
-      .scopeEnd [received.root, status, input]]
+      .scopeEnd [received.root, status, input]] ++
+  check "a reference redeclared on loop reentry" [
+    "  loop {",
+    "    let cursor = &input;",
+    "    if status == 7_u8 {",
+    "      set status = 0_u8;",
+    "      continue;",
+    "    }",
+    "    return cursor^;",
+    "  }"] []
+    [write cursor, .scopeEnd [cursor.root], write cursor, read cursor,
+      .scopeEnd [cursor.root, status, input]]
 
 /-! A bound spawn joins at the block end after the last pair of calls.
 Both local handles must survive until then, including the one read by

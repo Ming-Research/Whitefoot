@@ -227,10 +227,11 @@ private theorem noBindings (act : ActId) (args : List (String × Held)) :
   intro _ he
   cases he
 
-private theorem noEnds (a : Store) (act : ActId) :
+private theorem noEnds (a : Machine P) (act : ActId) :
     ∀ k ∈ activationEnd a act, NoWrite r k := by
-  unfold activationEnd
-  split <;> simp [NoWrite]
+  intro k hk
+  obtain ⟨_, rfl⟩ := activationEnd_scope hk
+  simp [NoWrite]
 
 /-- Changes that preserve the observation of a single root, including
 frame changes and steps affecting the count of outstanding handles. -/
@@ -773,7 +774,7 @@ private theorem pending (ok : Valid o r m) {t : Strand P} {p : Pending} {eff : L
     split at h <;> try contradiction
     cases h
     refine Quiet.action (Quiet.set ?_ _ good) ok
-    exact (Quiet.emit t.id (noEnds m.store act)).trans (Quiet.store _ (dropRoot ok.target _ _))
+    exact (Quiet.emit t.id (noEnds m act)).trans (Quiet.store _ (dropRoot ok.target _ _))
 
 private theorem Quiet.setBoth (q : Quiet o r m n) (x : StrandId) (c : Counts) :
     Quiet o r (m.setCounts x c) (n.setCounts x c) := by
@@ -924,9 +925,9 @@ private theorem returned {env : Env} {t : Strand P} {f : Frame P} {fs : List (Fr
       | (cases move; exact Quiet.endRun _ _)
       | (cases move; exact Quiet.strand _ ⟨rest, owed⟩)
   | cons g gs =>
-    let b := m.emit t.id (activationEnd m.store f.act)
+    let b := m.emit t.id (activationEnd m f.act)
     have q : Quiet o r m {b with store := b.store.dropActivation f.act} :=
-      (Quiet.emit t.id (noEnds m.store f.act)).trans (Quiet.store _ (dropRoot target _ _))
+      (Quiet.emit t.id (noEnds m f.act)).trans (Quiet.store _ (dropRoot target _ _))
     simp only [applyControl] at move
     repeat' split at move
     all_goals first
@@ -1152,7 +1153,7 @@ private theorem joined {t : Strand P} {ids : List StrandId} {cells : List Cell}
       (ids.map fun i => (i, 0)) 0 cells = .ok u)
     (results : joinResults u s t.reach ids = .ok v) :
     let acts := ids.map fun i => (i, 0)
-    let b := v.emit s (acts.flatMap (activationEnd v.store))
+    let b := v.emit s (acts.flatMap (activationEnd v))
     let w := ({b with store := acts.foldl Store.dropActivation b.store} : Machine P)
     Quiet o r m (w.setStrand (Strand.goto {t with mode := .run} next)) := by
   intro acts b w

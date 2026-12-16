@@ -663,12 +663,12 @@ theorem Safe.pending (h : Safe m) {p : Pending} {es : List Effect}
     split at ok
     · cases ok
     · cases ok
-      have g := h.emit st.id _ (StepWalk.quietExit m.store act)
-      let b := m.emit st.id (activationEnd m.store act)
+      have g := h.emit st.id _ (StepWalk.quietExit m act)
+      let b := m.emit st.id (activationEnd m act)
       have eq : ({ b with store := b.store.dropActivation act } : Machine P).strands = m.strands :=
         Machine.emit_strands _ _ _
       refine h.enqueue (ps := []) hx hid eq ?_ ?_
-      · rw [add_nil, ← Machine.emit_strands m st.id (activationEnd m.store act)]
+      · rw [add_nil, ← Machine.emit_strands m st.id (activationEnd m act)]
         exact g.store (g.1.drop act)
       · intro i
         simp [hp, due]
