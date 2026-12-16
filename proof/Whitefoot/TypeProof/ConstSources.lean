@@ -148,7 +148,8 @@ private theorem written_type {d : DeclView} {x : ConstRoot} (h : x ∈ d.written
   simp only [Modules.DeclView.writtenTypes, List.mem_append] at h
   rcases h with ((((param | gen) | field) | constTy) | stmt) | call
   · apply header_root
-    simp only [Modules.DeclView.constHeader, List.mem_append, param, true_or, or_true]
+    simp only [Modules.DeclView.constHeader, Modules.DeclView.constHeaderPrefix,
+      List.mem_append, param, true_or, or_true]
   · apply whole
     simp only [Modules.DeclView.constRoots, List.mem_append, gen, true_or, or_true]
   · apply header_root
@@ -173,24 +174,40 @@ private theorem written_type {d : DeclView} {x : ConstRoot} (h : x ∈ d.written
     obtain ⟨w, hw, rfl⟩ := List.mem_map.mp mem
     exact call_item hc hw
 
+-- Both a function formal and an interface member contribute a signature.
+-- The result flag distinguishes their parameters from their results in
+-- signatureTypeRoots. Both keep the signature's site in constHeader.
+private theorem signature_root {d : DeclView} {s : Site} {sig : Modules.FnSigW} {w : TyW}
+    (hw : w ∈ signatureTypes sig)
+    (includeSig : ∀ x ∈ (sig.params.map fun p => (s, p, false)) ++
+      (sig.results.map fun p => (s, p, true)), x ∈ d.signatureTypeRoots) :
+    Rooted d (none, w, s) := by
+  obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hw
+  apply header_root
+  simp only [Modules.DeclView.constHeader, List.mem_append]
+  refine .inl (.inl (.inr ?_))
+  rcases List.mem_append.mp hp with param | result
+  · exact List.mem_map.mpr ⟨(s, p, false), includeSig _ (List.mem_append_left _
+      (List.mem_map.mpr ⟨p, param, rfl⟩)), rfl⟩
+  · exact List.mem_map.mpr ⟨(s, p, true), includeSig _ (List.mem_append_right _
+      (List.mem_map.mpr ⟨p, result, rfl⟩)), rfl⟩
+
 private theorem raw_item {d : DeclView} {x : ConstRoot} (h : x ∈ rawItems d) : Rooted d x := by
   simp only [rawItems, List.mem_append] at h
   rcases h with ((((types | formal) | member) | entry) | binding) | init
   · exact written_type types
   · obtain ⟨w, hw, rfl⟩ := List.mem_map.mp formal
     obtain ⟨sig, hs, mem⟩ := List.mem_flatMap.mp hw
-    obtain ⟨arg, ha, rfl⟩ := List.mem_map.mp mem
-    apply header_root
-    simp only [Modules.DeclView.constHeader, List.mem_append]
-    exact .inl (.inl (.inl (.inr
-      (List.mem_flatMap.mpr ⟨sig, hs, List.mem_map.mpr ⟨arg, ha, rfl⟩⟩))))
+    apply signature_root mem
+    intro x hx
+    unfold Modules.DeclView.signatureTypeRoots
+    exact List.mem_append_left _ (List.mem_flatMap.mpr ⟨sig, hs, hx⟩)
   · obtain ⟨mem, hm, item⟩ := List.mem_flatMap.mp member
     obtain ⟨w, hw, rfl⟩ := List.mem_map.mp item
-    obtain ⟨arg, ha, rfl⟩ := List.mem_map.mp hw
-    apply header_root
-    simp only [Modules.DeclView.constHeader, List.mem_append]
-    exact .inl (.inl (.inr
-      (List.mem_flatMap.mpr ⟨mem, hm, List.mem_map.mpr ⟨arg, ha, rfl⟩⟩)))
+    apply signature_root hw
+    intro x hx
+    unfold Modules.DeclView.signatureTypeRoots
+    exact List.mem_append_right _ (List.mem_flatMap.mpr ⟨mem, hm, hx⟩)
   · obtain ⟨e, he, item⟩ := List.mem_flatMap.mp entry
     obtain ⟨w, hw, rfl⟩ := List.mem_map.mp item
     exact argument_root _ hw (entry_root he)
@@ -202,7 +219,7 @@ private theorem raw_item {d : DeclView} {x : ConstRoot} (h : x ∈ rawItems d) :
       obtain ⟨w, hw, rfl⟩ := List.mem_map.mp binding
       apply argument_root (WTok.name q) hw
       have hdr : appRoot none d.site (WTok.name q) args ∈ d.constHeader := by
-        simp [Modules.DeclView.constHeader, hb]
+        simp [Modules.DeclView.constHeader, Modules.DeclView.constHeaderPrefix, hb]
       simp only [Modules.DeclView.constRoots, List.mem_append, hdr, true_or]
   · obtain ⟨c, hc, rfl⟩ := List.mem_map.mp init
     apply whole
