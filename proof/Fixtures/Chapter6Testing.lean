@@ -825,6 +825,18 @@ private def runResultSig : FnSigW :=
 #eval expectRunRejection (constructed [.decl (runMemberDecl runResultSig), mainWith []])
   (runMemberDecl runResultSig) "result" (some (cat 136 143))
 
+-- The first value parameter is admitted. TYPE-8 also checks the second,
+-- where `fn g(first: u8, bad: Run<u8>) -> r: unit pure` writes the form.
+#guard
+  let d := runFormalDecl { unitSig with params := [{ name := "first", ty := tyP "u8" }] }
+  let p := constructed [.decl d, mainWith []]
+  accepted p && (type8Reports p d).isEmpty
+
+#eval do
+  let d := runFormalDecl { unitSig with
+    params := [{ name := "first", ty := tyP "u8" }, { name := "bad", ty := runU8 }] }
+  expectRunRejection (constructed [.decl d, mainWith []]) d "value parameter" (some (cat 112 119))
+
 /-- The second function formal returns `(r: unit, bad: Run<u8>)`. -/
 private def laterFormalResult : DeclView :=
   let second := { unitSig with results := unitSig.results ++ [{ name := "bad", ty := runU8 }] }
