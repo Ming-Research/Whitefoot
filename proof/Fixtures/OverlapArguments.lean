@@ -96,6 +96,32 @@ def parameter := Place.binding ([], 1) "p"
 #guard checkCalls nested {} parameter (· == [[0], [1]])
 #guard checkCalls nested overlapTaken parameter eitherOrder
 
+-- At launch the repeated operand refers only to the inner binding.
+-- The second statement's literals need no binding at all.
+def repeated : SiteCode := siteCodeOf {
+  params := overlapCaseParams
+  source := readSource (.node "program" (judgedItems (linesBytes [
+    "fn pair(a: u64, b: u64) -> result: unit pure { return unit; }",
+    "fn main() -> status: std::process::ExitStatus pure {",
+    "  let x = 0_u64;",
+    "  if true {",
+    "    let x = 1_u64;",
+    "    pair(a: x, b: x);",
+    "    pair(a: 2_u64, b: 3_u64);",
+    "  }",
+    "  return std::process::exit_status(code: 0_u8);",
+    "}"
+  ]))) }
+
+#guard repeated.sites == [{ fn := "main", first := [1, 0, 1], count := 2 }]
+#guard
+  let pt : SourcePt := { fn := "main", pos := [1, 0, 1] }
+  let act : ActId := ([3], 2)
+  match Code.rowAt repeated pt act with
+  | .finish (.overlap [(_, [(_, .ref p)]), (_, [])] [] _) =>
+    p == Place.binding act (binderName "x" [1, 0, 0])
+  | _ => false
+
 -- The later call reads an independent binding. Its absence in the trace
 -- is meaningful even when the first member never returns.
 def delayed : SiteCode := siteCodeOf {
