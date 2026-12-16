@@ -180,12 +180,8 @@ end
 
 private theorem functionsEq (h : xs.map Argument.kind = ys.map Argument.kind) :
     (fnArgs xs).length = (fnArgs ys).length := by
-  have count (zs : List Argument) : (fnArgs zs).length = (zs.map Argument.kind).count .fn := by
-    unfold fnArgs
-    induction zs with
-    | nil => rfl
-    | cons a zs ih => cases a <;> simp [Argument.kind, ih]
-  rw [count xs, count ys, h]
+  simpa only [fnArgs, List.filter_map, List.length_map, Function.comp_def] using
+    congrArg (fun ks : List Kind => (ks.filter (· == Kind.fn)).length) h
 
 private theorem parents {e : EntryCase} {i j : Instance} (formed : Formed e.pr e.l3 e.p)
     (hi : e.reaches i) (hj : e.reaches j) (hd : e.requests i d) (hd' : e.requests j d')
