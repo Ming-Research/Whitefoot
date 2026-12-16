@@ -288,6 +288,31 @@ ran on a different CPU. The paired isolated measurements establish the
 reduction's effect, not the size of a whole-build saving. These runs had
 the original case runner (46.88 and 46.50 s of 45 s, 177 and 182 MiB).
 
+### Where the longest import chain ran
+
+Use the imports at `92f4c7f6d`. For each built Lean module add its
+rounded job time to the largest total of its built direct imports, zero
+if none. Take the largest total in the build. The result excludes native
+targets, idle time, scheduler edges and work from an earlier stage. It
+describes the observed dependency chain, not a saving to expect.
+
+| Sample | Modules | Longest chain (s) | Three large jobs on the chain (s) |
+| --- | ---: | ---: | --- |
+| Xeon cold control | 554 | 235.01 | Select 89, OwnershipCounterexamples 34, OwnershipTargets 37 |
+| EPYC grouped cold | 554 | 261.18 | Select 91, OwnershipCounterexamples 40, OwnershipTargets 46 |
+| EPYC grouped wide | 472 | 243.30 | Select 82, OwnershipCounterexamples 39, OwnershipTargets 42 |
+| EPYC original theorem edit | 88 | 177.65 | OwnershipCounterexamples 56, OwnershipTesting 25, OwnershipTargets 71 |
+
+The first three run from `Modules.View` through `SyntaxProof.Select`,
+`SyntaxProof.Compose` and `FirstCaseProof.Division` to the model root.
+The fourth reaches that root from `TypeProof.ModuleVerdicts`. All four
+continue through `Fixtures.Lowering`, `OwnershipCases`,
+`OwnershipCounterexamples`, `OwnershipTesting`, `OwnershipTargets`
+and the fixture root. The original theorem edit spends more than 125 s
+on that chain alone. The phase-carrying walk is off these chains.
+Reducing its peak solves a different problem from cutting unnecessary
+dependencies or reducing total CPU work across hundreds of modules.
+
 ## A single library for native modules and fixtures
 
 In the pinned Lake source,
@@ -311,3 +336,34 @@ walk, misses the 10% time margin for the narrow row or reaches the
 memory target's last 2 GiB. Report the cold time and additional native
 jobs. With different machines or sources do not quote a speed ratio
 against the earlier job. No budget is changed by the probe.
+
+### Native closure of the library
+
+[Job 153360603969](https://github.com/Ming-Research/Whitefoot/actions/runs/49780035697/job/153360603969)
+at `6faf894c0` rejects grouping just the draft model with the fixtures.
+Coverage and conformance passed. The build and three other commands
+failed loading the new library with an unresolved
+`Whitefoot_instDecidableEqTy_decEq___boxed`. The failed build took
+906.88 s and 10,403 of 13,934 MiB. Neither number qualifies the candidate.
+There were no edit results. In particular, 906.88 s is beyond the
+900 s command deadline of the fast check, even though this trial used
+the driver's 1,800 s default. Increasing a time budget cannot fix that.
+
+`WhitefootProof/Syntax.lean` derives this equality for `Whitefoot.Ty`.
+The draft's type is in `Kernel`. Both `Fixtures.CallFragment` and
+`Fixtures.FragmentRelations` import active-model modules. Test one
+correction on the same proof tree. Put all three module roots in the
+native library, keeping both model roots, the complete fixture glob and
+the separate axiom check. This includes the active model's objects in
+the shared image. It also ties consumers of the active model to changes
+of that image. Count this additional work, including conformance, and
+reject a build that cannot load every target. Keep the earlier criteria
+and run all six commands after **each** edit. Keep the ordinary fast
+deadline as a separate comparison. Capture the case selection and
+module counts even on a failed build.
+
+The merge of `79b57a05c` leaves the proof tree and budget cells intact.
+It restricts the Linux sample to exit-0 stages and delegates warranted
+raises to the architect. W1226 still reserves increases for the owner.
+Do not derive a replacement budget from a failed build or from the
+focused commands under temporary labels.
