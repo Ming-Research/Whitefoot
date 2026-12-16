@@ -303,9 +303,11 @@ theorem untypedEntries (p : Program) :
   cases h : p.main <;> simp [withEntries, Modules.Program.untyped, h]
 
 theorem untypedForms {p : Program} (h : L3.GraphForms p) : L3.GraphForms p.untyped := by
-  cases main : p.main <;>
-    simpa only [L3.GraphForms, show p.untyped.main = p.main from rfl, main,
-      ReportModules.formation] using h
+  have same : L3.GraphForms p.untyped = L3.GraphForms p := by
+    cases main : p.main <;>
+      simp only [L3.GraphForms, show p.untyped.main = p.main from rfl, main,
+        ReportModules.formation]
+  exact same.symm ▸ h
 
 /-- The instance check of a function reads its definition, its scope and
 the inventory, none of which the entry list changes. -/

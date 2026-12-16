@@ -78,7 +78,7 @@ theorem functionCheck_typed (pr : Params) (l3 : L3Params) (p : Modules.Program) 
 theorem functionReadback (src : SourceFormat p)
     (decls : Declarations (Inventory.ofProgram pr l3 p))
     (faithful : EncodingFaithful enc) (view : ViewOf enc pr l3 p)
-    (entry : Entry pr l3 p r) (reach : Reachable pr l3 p r i)
+    (entry : Entry pr l3 p r) (reach : Reachable pr l3 p r i) :
     FunctionReadback enc pr l3 p i := by
   dsimp only [FunctionReadback]
   rw [functionCheck_typed, chapter6InstanceCheck, src.untyped_eq, faithful.2.1 i]
