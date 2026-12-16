@@ -493,6 +493,30 @@ def elabTy (sc : NameScope) (pt : Point) (site : Site) (t : TyW) : Except (Optio
   | .ok _ => .error none
   | .error e => .error e
 
+/-- At the head of a type, group expansion is off. The outer name
+therefore comes from the lookup at the type's own point and site. -/
+theorem elabTy_name {sc : NameScope} {pt : Point} {site : Site} {q : Modules.Path}
+    {k : Nat} {rest : TyW} {t : Ty}
+    (h : elabTy sc pt site (.name q k :: rest) = .ok t) :
+    ∃ found args, lookup sc (typeNameUse q pt site) = .ok found ∧ t = namedTy found args sc := by
+  unfold elabTy at h
+  split at h <;> try contradiction
+  rename_i ty he
+  cases h
+  simp only [elabArgs, List.length_cons, elabItems, Bool.false_eq_true, ↓reduceIte] at he
+  split at he
+  · cases he
+  · rename_i found hl
+    rw [StateT.run_bind] at he
+    let read := fun r b => bindingItems (declCount sc.p) sc r b
+    cases ha : (elabItems read sc pt site true (rest.length + 1) k rest).run [] with
+    | error => rw [ha] at he; cases he
+    | ok result =>
+      rcases result with ⟨⟨args, tail⟩, memo⟩
+      rw [ha] at he
+      cases he
+      exact ⟨found, args, hl, rfl⟩
+
 /-- A written type's elaboration where its lookups have already been judged:
 the unit type when it does not elaborate. -/
 def elabTy! (sc : NameScope) (pt : Point) (t : TyW) : Ty :=
