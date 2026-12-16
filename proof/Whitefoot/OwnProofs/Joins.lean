@@ -1631,7 +1631,10 @@ theorem boundedIn_atHeader {tc : TypeCells Ty} {v w : Valuation} {st : Store} {a
       have hi : w (.header h g p.root ((p.steps.take n).map StepR.tag ++ [.segment]) 0) = v i := hat 0 i rfl
       simp only [StepR.atHeader, Query.holds, hlenOf, hi]
     | segAll _ => rfl
-    | page _ _ => rfl
+    | page t i =>
+      have hi : w (.header h g p.root ((p.steps.take n).map StepR.tag ++ [.page]) 0) = v i := hat 0 i rfl
+      simp only [StepR.atHeader, Query.holds, take_atHeader,
+        concretize_atHeader (p.take n) (HeaderAgree.take [] p.steps n hag), hi]
     | part _ _ => rfl
     | measure _ => rfl
 

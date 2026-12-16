@@ -141,11 +141,10 @@ def mixedFails : List String :=
 
 /-! ## A page selector and an element of the same window [TYPE-12, OP-4] -/
 
--- Supply the same base and offset for both sites. The current interface
--- lets a caller give the element length to a page selector too.
+-- Both sites select from the same base. The judgment supplies its measure.
 private def pagedSite (run : Bool) : SubscriptSite :=
   { base := Ty.prelude "Paged" [Ty.u64], offset := Ty.u64, run, use := .borrowPlace,
-    offsetTerm := .name "k", lenTerm := tM "w" "len" }
+    offsetTerm := .name "k", baseTerm := .name "w" }
 
 private def answerBound (measure : String) (answer : DerivedAs) : Rel → DerivedAs
   | .cmp .lt (.name "k") (.measure (.name "w") m) => if m == measure then answer else .unproved
@@ -168,13 +167,31 @@ private def answerBound (measure : String) (answer : DerivedAs) : Rel → Derive
 #guard (judgeOp4 inv0 (answerBound "len" .derived)
   { pagedSite true with base := Ty.prelude "Segments" [Ty.u64] }).accepts
 
+private def projectedPageBound : Bool :=
+  let base := Term.field (.deref (.name "boxed")) "inner"
+  let page := Term.index (.field base "pages") (.name "k")
+  let first : SubscriptSite := { pagedSite true with baseTerm := base }
+  let second : SubscriptSite :=
+    { first with base := .run false Ty.u64, baseTerm := page, offsetTerm := .name "i",
+                 run := false, inTarget := true }
+  let derive : Rel → DerivedAs := fun
+    | .cmp .lt (.name "k") (.measure (.field (.deref (.name "boxed")) "inner") "pages.len") => .derived
+    | .cmp .lt (.name "i") (.measure (.index (.field (.field (.deref (.name "boxed")) "inner") "pages") (.name "k")) "len") => .derived
+    | _ => .unproved
+  ([RunUse.borrowPlace, .lengthBase, .subscriptBase].all fun use =>
+    (judgeOp4 inv0 derive { first with use }).accepts) &&
+    !(judgeOp4 inv0 derive { first with use := .other }).accepts &&
+    (judgeOp4 inv0 derive second).accepts
+
+#guard projectedPageBound
+
 /-! ## A key subscript's offset (OP-4) -/
 
 /-- A subscript of a `ConcurrentHashMap<u64>`, whose cell holds an entry under
 every key, with an offset of the given type. -/
 def keySite (offset : Ty) : SubscriptSite :=
   { base := Ty.prelude "ConcurrentHashMap" [Ty.u64], offset := offset, offsetTerm := .name "k",
-    lenTerm := .name "n" }
+    baseTerm := .name "map" }
 
 -- A `u64` offset is outside the key cell's offset types, and is refused at the
 -- offset whatever the derivation gives.

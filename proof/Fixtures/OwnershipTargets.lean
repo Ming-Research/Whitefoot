@@ -1070,6 +1070,23 @@ private def pageBinding (len k : Nat) : Lowered :=
 #eval expectEq "an element bound alone cannot discharge the page bound"
   (boundedIn (fun q => q == .ltLen 2 (B "w")) (at_ "w" [page 2])) false
 
+#eval expectEq "a page bound is asked of its immediate base"
+  (let p := at_ "box" [.field 0, page 1]
+   let answer := Query.ltPageCount "Paged<u64>" 1
+   (boundedIn (· == answer (p.take 1)) p, boundedIn (· == answer (B "box")) p))
+  (true, false)
+
+private def unavailablePage : Bool × Bool :=
+  let act : ActId := ([], 0)
+  let p := at_ "w" [page 0]
+  let root := Place.binding act "w"
+  let wrongCells := { cells with pageSize := fun _ => 0 }
+  let st : Store := { roots := [(root.root, .owned (pageWindow 1))] }
+  ((Loc.path p).boundedAt cells Sym.own {} act,
+   (Loc.path p).boundedAt wrongCells Sym.own st act)
+
+#eval expectEq "a page requires available storage of positive page size" unavailablePage (false, false)
+
 -- At length six a new page must record both slots, even though slot 4
 -- alone is the right capture for a reference formed before the append.
 private def shortPageRecord : Lowered :=
@@ -1154,7 +1171,7 @@ private def pageAccesses : Option (List (Bool × Bool)) := do
 private def provedPage (st : Store) (act : ActId) (x : String) (k : Nat) : Bool :=
   let site : SubscriptSite :=
     { base := Ty.prelude "Paged" [Ty.u64], offset := Ty.u64, run := true, use := .borrowPlace,
-      offsetTerm := .lit 64 false k, lenTerm := tM x "pages.len" }
+      offsetTerm := .lit 64 false k, baseTerm := .name x }
   let answer : Rel → DerivedAs := fun
     | .cmp .lt (.lit 64 false i) (.measure (.name b) "pages.len") =>
       if b == x && i == (k : Int) then .derived else .unproved

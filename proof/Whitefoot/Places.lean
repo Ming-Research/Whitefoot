@@ -1,4 +1,5 @@
 import Whitefoot.TypeCells
+import Whitefoot.PropertyTable
 
 /-!
 # Resolved places and the one overlap relation (OWN-7, WIN-1, WIN-2)
@@ -125,10 +126,10 @@ inductive Loc (Ty : Type) where
 
 /-- A question the overlap judgment asks of the state at the point it judges:
 two captured values are distinct, one is below another or at most another, a
-captured value is below or at most a base's `len`, the enum at a place holds a
+captured value is below or at most a base's `len` or below its page count, the enum at a place holds a
 variant, or two places with different roots that no root separates select
 disjoint storage, and neither covers the base of a range the other selects
-(`Query.holds`). The state and the one derivation answer the first five
+(`Query.holds`). The state and the one derivation answer the questions about values
 (parts L8 and L9); here the answer is a parameter, `pr`. At a node of a
 function the last, `apart`, is answered by that function's effect row and
 contract, part L6's `rowApart`: each place a reference parameter's referent
@@ -146,6 +147,7 @@ inductive Query (Ty : Type) where
   | le (a b : Sym)
   | ltLen (i : Sym) (base : RPlace Ty)
   | leLen (i : Sym) (base : RPlace Ty)
+  | ltPageCount (t : Ty) (i : Sym) (base : RPlace Ty)
   | variant (p : RPlace Ty) (v : Nat)
   | apart (p q : RPlace Ty)
   deriving DecidableEq, Repr
@@ -711,6 +713,13 @@ def Sel.len? (st : Store) : Sel → Option Nat
   | .one q => wordAt st q Layout.len
   | .elems _ es => some es.length
 
+/-- A page selects an initialized part of a paged storage place. -/
+def Sel.pageBound (tc : TypeCells Ty) (st : Store) (t : Ty) (k : Nat) : Sel → Bool
+  | .one q =>
+    let b := tc.pageSize t
+    decide (0 < b) && (wordAt st q Layout.len).any (fun n => decide (k < pageCount b n))
+  | .elems .. => false
+
 /-- The `len` of the storage or range a place selects. -/
 def lenOf (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (b : RPlace Ty) :
     Option Nat :=
@@ -738,6 +747,7 @@ def Query.holds (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId)
     match lenOf tc val st act b with
     | some n => decide (val i ≤ n)
     | none => false
+  | .ltPageCount t i b => (concretize tc val st act b).any (Sel.pageBound tc st t (val i))
   | .variant p v =>
     match concretize tc val st act p with
     | some (.one q) =>
@@ -752,14 +762,15 @@ def Query.holds (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId)
       (ps.all fun a => !(((concretize tc val st act q).bind Sel.base?).any a.covers)) &&
       (qs.all fun b => !(((concretize tc val st act p).bind Sel.base?).any b.covers))
 
-/-- Whether every subscript of a place is below its base's `len` and every
-range step's end at most it, by the answers `pr` gives [OP-4, REF-4].
-The length at a segment index counts segments [TYPE-12]. -/
+/-- Whether each subscript is below the bound its base supplies and each
+range ends at or below the base's length, by `pr` [OP-4, REF-4].
+Segment offsets use the segment count and page offsets the page count [TYPE-12]. -/
 def boundedIn (pr : Query Ty → Bool) (p : RPlace Ty) : Bool :=
   (List.range p.steps.length).all fun n =>
     match p.steps[n]? with
     | some (.index _ i) | some (.segment _ i) => pr (.ltLen i (p.take n))
     | some (.range _ _ hi) => pr (.leLen hi (p.take n))
+    | some (.page t i) => pr (.ltPageCount t i (p.take n))
     | _ => true
 
 /-- At a length-based slot selection the slot map needs just the bound
@@ -788,15 +799,16 @@ def Sel.stepShaped (tc : TypeCells Ty) (val : Valuation) (st : Store) (sel : Sel
 
 /-- The offset bound on the actual base [OP-4, REF-4]. A captured
 range supplies its own length, including for a re-slice. -/
-def Sel.stepBound (val : Valuation) (st : Store) (sel : Sel) : StepR Ty → Bool
+def Sel.stepBound (tc : TypeCells Ty) (val : Valuation) (st : Store) (sel : Sel) : StepR Ty → Bool
   | .index _ i | .segment _ i => (sel.len? st).any fun n => decide (val i < n)
   | .range _ _ hi => (sel.len? st).any fun n => decide (val hi ≤ n)
+  | .page t i => sel.pageBound tc st t (val i)
   | _ => true
 
 /-- Formation and replay check the same step in the store before it. -/
 def formationStep (tc : TypeCells Ty) (val : Valuation) (st : Store) (sel : Sel)
     (s : StepR Ty) : Option Sel :=
-  if sel.stepBound val st s && sel.stepShaped tc val st s then selStep tc val st sel s else none
+  if sel.stepBound tc val st s && sel.stepShaped tc val st s then selStep tc val st sel s else none
 
 /-- At each prefix the shape comes from the selection reached there.
 A failed prefix supplies no selection to the overlap walk. -/

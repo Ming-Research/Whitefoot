@@ -744,7 +744,9 @@ theorem boundedIn_holds_congr {tc : TypeCells Ty} {v w : Valuation} {st : Store}
       have hh : v hi = w hi := hsyms hi (by simp [StepR.syms])
       simp only [Query.holds, hlen, hh]
     | segAll _ => rfl
-    | page _ _ => rfl
+    | page t i =>
+      have hi : v i = w i := hsyms i (by simp [StepR.syms])
+      simp only [Query.holds, concretize_congr (p.take n) hpre, hi]
     | part _ _ => rfl
     | measure _ => rfl
 

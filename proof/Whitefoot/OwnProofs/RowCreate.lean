@@ -1712,7 +1712,19 @@ theorem bounded {p : RPlace Ty} (hs : OffState p.root) (hn : p.root ≠ .binding
       | one q => exact h.word (roots q (.inl ⟨_, ov_mem_one.mpr rfl, ov_covers_refl _⟩)) _
   cases p.steps[n]? with
   | none => rfl
-  | some step => cases step <;> simp only [Query.holds, len]
+  | some step =>
+    cases step <;> simp only [Query.holds, len]
+    case page t i =>
+      rw [eq]
+      cases he : concretize tc val u act (p.take n) with
+      | none => rfl
+      | some z =>
+        rw [he] at roots
+        cases z with
+        | elems => rfl
+        | one q =>
+          have hq := roots q (.inl ⟨_, ov_mem_one.mpr rfl, ov_covers_refl _⟩)
+          simp only [Option.any_some, Sel.pageBound, h.word hq]
 
 theorem shaped {p : RPlace Ty} (hs : OffState p.root) (hn : p.root ≠ .binding name)
     (hd : ∀ s ∈ p.steps, s ≠ .deref) :

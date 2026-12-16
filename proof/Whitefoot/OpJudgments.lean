@@ -356,7 +356,7 @@ inductive RunUse where
 /-- A subscript: the base place's type, the offset's type and whether its value
 mode is exact, whether the offset is a place written as the complete place of
 a borrow, whether it selects a run, how a run selector is used, the offset's
-and the base length's terms for the bounds obligation, and whether it is an
+and the base's terms for the bounds obligation, and whether it is an
 assignment target, whose place it forms without reading its value. A
 reference offset has its referent's type, so a byte-run reference `&[u8]` has
 the run's (`byteRunTy`). -/
@@ -368,7 +368,7 @@ structure SubscriptSite where
   run : Bool := false
   use : RunUse := .other
   offsetTerm : Term
-  lenTerm : Term
+  baseTerm : Term
   inTarget : Bool := false
 
 /-- The base a subscript selects in: a cell's content, which the field step
@@ -382,13 +382,15 @@ def subscriptBase (inv : Inventory) (t : Ty) : Ty :=
 -- spec OP-4 98885602a15b9de6
 -- spec OP-4 f370190adba446e8
 /-- The bounds obligation of a subscript whose cell bounds it by the base's
-length: its logical offset is below the length, the runtime length for a
-runtime-capacity or paged base, and never the capacity. The slot map's
+length: its logical offset is below the base's element or segment length, or
+below the initialized page count for a page selector. The slot map's
 injectivity carries it to storage (`SubscriptInBoundsSelectsFilled`), so
 there is no other, and a chain owes one per subscript. A derived bound is a
 fact about the offset's value and changes neither its type, `u64`, nor any
 offset derived from it; how an address is formed is STOR-6's (part L14). -/
-def boundsObligation (s : SubscriptSite) : Rel := rLt s.offsetTerm s.lenTerm
+def boundsObligation (cells : List SubscriptCell) (s : SubscriptSite) : Rel :=
+  let measure := if s.run && cells.contains .page then MeasureCell.pageCount.name else "len"
+  rLt s.offsetTerm (.measure s.baseTerm measure)
 
 /-- The run a byte-run reference `&[u8]` names. -/
 def byteRunTy : Ty := .run false Ty.u8
@@ -438,7 +440,7 @@ def judgeOp4 (inv : Inventory) (derive : Rel → DerivedAs) (s : SubscriptSite) 
     if keyOffsetAdmitted s then .accept else reject "offset" (.offset [byteRunTy, keySetTy])
   else if !(s.offset == Ty.u64) || !s.exact then reject "offset" (.offset [Ty.u64])
   else
-    match derive (boundsObligation s) with
+    match derive (boundsObligation cells s) with
     | .derived => .accept
     | .refuted => reject "offset" (.bounds .refuted)
     | .unproved => reject "offset" (.bounds .unproved)

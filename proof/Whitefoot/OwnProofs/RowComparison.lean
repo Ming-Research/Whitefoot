@@ -168,6 +168,10 @@ theorem lookups_hold {a b : Store} (h : a.root? = b.root?) (l : Loc Ty) :
   have concrete : concretizesB tc val a act = concretizesB tc val b act := by
     funext k w
     cases k <;> simp only [concretizesB, conc]
+  have page : ∀ t k, Sel.pageBound tc a t k = Sel.pageBound tc b t k := by
+    intro t k
+    funext z
+    cases z <;> simp only [Sel.pageBound, wordAt, Store.get?, h]
   have bound : ∀ p, boundedIn (fun q => q.holds tc val a act) p =
       boundedIn (fun q => q.holds tc val b act) p := by
     intro p
@@ -175,7 +179,7 @@ theorem lookups_hold {a b : Store} (h : a.root? = b.root?) (l : Loc Ty) :
     apply congrArg (List.all _)
     funext i
     split
-    all_goals simp only [Query.holds, lenOf, conc, wordAt, Store.get?, h]
+    all_goals simp only [Query.holds, lenOf, conc, wordAt, Store.get?, h, page]
   simp only [locHolds, Loc.boundedAt, shapedAlong, bound, conc, shape]
   cases l <;> simp only [locSelects, concrete, conc]
 
@@ -383,7 +387,7 @@ theorem snoc_bound {a : StepR Ty} (hc : concretize tc val now act p = some x)
     (hs : shapedAlong tc val now act p = true) :
     boundsHold tc val now act (p.extend [a]) = true ∧
     shapedAlong tc val now act (p.extend [a]) = true := by
-  have ok : x.stepBound val now a = true ∧ x.stepShaped tc val now a = true := by
+  have ok : x.stepBound tc val now a = true ∧ x.stepShaped tc val now a = true := by
     unfold formationStep at he
     split at he
     · exact Bool.and_eq_true_iff.mp ‹_›
@@ -404,7 +408,7 @@ theorem snoc_bound {a : StepR Ty} (hc : concretize tc val now act p = some x)
     have len : lenOf tc val now act p = x.len? now := by
       cases x <;> simp [lenOf, hc, Sel.len?]
     cases a <;> cases hl : x.len? now <;>
-      simp [Query.holds, len, Sel.stepBound, hl] at hb' ⊢ <;> exact hb'
+      simp [Query.holds, len, Sel.stepBound, hl, hc] at hb' ⊢ <;> exact hb'
   · rw [show (p.extend [a]).steps[i]? = p.steps[i]? from List.getElem?_append_left lt, take _ (Nat.le_of_lt lt)]
     exact hs i lt
   · have eq : i = p.steps.length := by simp [RPlace.extend] at hi; omega
