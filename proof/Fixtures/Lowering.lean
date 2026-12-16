@@ -831,7 +831,12 @@ def frameChecks (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
     let rows : List Finding := if realized && !transfers && entryAgrees then rowFindings cells L vals m st f else []
     let joins : List Finding :=
       if joinsTakeUnboundStarts m f res then [] else [("JoinsTakeUnboundStarts", here)]
+    let grounded := L.facts.all fun (g, query) =>
+      match query with
+      | .apart p q => g != fn || apartGround cells (L.pr fn j) b.row (valOf vals f.act) m.store f.act p q
+      | _ => true
     let r1 : List Finding :=
+      (if grounded then [] else [("ApartGround", here)]) ++
       (if realized then [] else [("realizes", if acts then s!"{here}: what it leaves" else here)]) ++ joins ++
         lostOwners f.act here res ++ premiseFindings cells L m f here res ++
         stackChecksWith cells L vals m st.frames st.frames [] (pendingPlaces st.pending) none ++ afterRow ++ rows

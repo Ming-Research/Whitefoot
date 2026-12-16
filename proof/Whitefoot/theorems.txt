@@ -292,6 +292,7 @@ EdgeKeepsSharing L4 proved edgeKeepsSharing
 StartShares L4 proved startShares
 # Part 5c3, OwnProofs/SuffixOverlap.lean
 SuffixJudgmentSound L4 proved suffixJudgmentSound
+SuffixJudgmentAtAccess L4 proved suffixJudgmentAtAccess
 # Part 5c4, OwnProofs/RowShares.lean
 SharedTargetsApart L4 open
 RowKeepsSharing L4 open

@@ -432,14 +432,16 @@ checks at each step from the old map's selection. -/
 theorem formation_congr (sel : Sel) (s : StepR Ty) (h : ∀ i ∈ s.syms, val' i = val i) :
     formationStep tc val' store sel s = formationStep tc val store sel s := by
   have he := selStep_congr (tc := tc) (st := store) sel s h
+  unfold formationStep
+  rw [he, stepShaped_congr sel s h]
   cases s with
-  | index t i =>
+  | index t i | segment t i =>
     have hi := h i (by simp [StepR.syms])
-    cases sel <;> simp only [formationStep, hi, he]
+    simp only [Sel.stepBound, hi]
   | range t lo hi =>
     have hh := h hi (by simp [StepR.syms])
-    cases sel <;> simp only [formationStep, hh, he]
-  | _ => cases sel <;> exact he
+    simp only [Sel.stepBound, hh]
+  | _ => rfl
 
 theorem stepsFrom_congr (sel : Sel) (ss : List (StepR Ty))
     (h : ∀ i ∈ ss.flatMap StepR.syms, val' i = val i) :

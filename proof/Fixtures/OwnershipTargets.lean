@@ -1072,6 +1072,26 @@ private def takeGround (L : Lowered) : Option (Bool × Bool × Bool × Bool) := 
   ((takeCases ++ [emptyAtTake true true true]).map fun L => (checkRun L).of "ApartGround")
   [["function 1 node 0", "function 1 node 1"], [], [], ["function 1 node 0", "function 1 node 1"]]
 
+-- A shorter cut cannot borrow the comparison of two longer paths.
+-- At a constant the compared parameter must be written [CONST-2].
+private def comparedCuts : List Bool :=
+  let act : ActId := ([], 1)
+  let x := Place.binding ([], 0) "x"
+  let st : Store := { roots := [(.binding act (entryName "p"), .ref x),
+    (.binding act (entryName "q"), .ref x)] }
+  let p : RPlace T := ⟨.refParam "p", []⟩
+  let q : RPlace T := ⟨.refParam "q", [.field 1]⟩
+  let k : RPlace T := ⟨.constant "k", []⟩
+  let w := p.extend [.field 0]
+  let row := [rowWrites "p" [.field 0], rowReads "q" [.field 1]]
+  let reads := [rowReads "p" [.field 0], rowReads "q" [.field 1]]
+  let test := fun r => apartGround cells (fun _ => false) r Sym.own st act
+  [test row w q, test row q w, test row p q, test row (p.extend [.field 1]) q,
+   test reads w q, test row w k, test row k w, test reads k w, test row w ⟨.state "s", []⟩]
+
+#eval expectEq "separation grounds at cuts, read pairs, constants and state" comparedCuts
+  [true, true, false, false, false, true, true, false, false]
+
 -- Two slices of one array have a common base. The caller compares the
 -- actual slices, and the parameters name just the captured elements.
 private def adjacentRanges : Lowered :=

@@ -154,41 +154,12 @@ variable {Ty : Type} [DecidableEq Ty]
 
 /-- Whether, in a store and under the values of the captured symbols, every
 subscript of a place is below its base's `len` and every range step's end at
-most it, and the place has no segment step: `boundedIn` with the questions'
+most it, including the index bound on a segment: `boundedIn` with the questions'
 meaning in the store (`Query.holds`), the bounds as they hold there rather
 than as the state proves them. -/
 def boundsHold (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (p : RPlace Ty) : Bool :=
   boundedIn (fun q => q.holds tc val st act) p
 
-/-- Whether the value at a selected place has
-[WIN-1]'s shape of storage type `t` (`windowShaped`), a type other than a run
-of segments, whose `len` counts segments and whose elements a segment index
-or `all` selects [REF-4]; a selection of elements steps relative to its
-range, whose base the earlier step judged. -/
-def Sel.lenShaped (tc : TypeCells Ty) (st : Store) (t : Ty) : Sel → Bool
-  | .one q =>
-    (match st.get? q with
-     | some (.owned v) => !tc.segmented t && windowShaped tc t v
-     | _ => false)
-  | .elems .. => true
-
-/-- The length-based shape check at the selection of a path. -/
-def shapedAt (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (t : Ty) (p : RPlace Ty) :
-    Bool :=
-  match concretize tc val st act p with
-  | some sel => sel.lenShaped tc st t
-  | none => true
-
-/-- Whether the storage each step that selects slots by offsets below its
-`len` steps from has [WIN-1]'s shape in a store (`shapedAt`), so that its
-`len` is at most its capacity. `all` selects every slot below the capacity
-and needs no shape. -/
-def shapedAlong (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (p : RPlace Ty) : Bool :=
-  (List.range p.steps.length).all fun n =>
-    match p.steps[n]? with
-    | some (.index t _) | some (.range t _ _) | some (.page t _) | some (.part t _) =>
-      shapedAt tc val st act t (p.take n)
-    | _ => true
 
 end
 

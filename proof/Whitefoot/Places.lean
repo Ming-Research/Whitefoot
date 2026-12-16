@@ -498,29 +498,42 @@ def suffixDepth : Bool → List (StepR Ty) → Option Nat
   | true, _ :: _ => none
   | false, s :: ss => (suffixDepth s.selectsElems ss).map ((if s.isSlot then 2 else 1) + ·)
 
+/-- Compare machine depths from a common starting kind. Failure to
+walk from that kind cannot witness ancestry. -/
+def depthAt (cmp : Nat → Nat → Bool) (s t : List (StepR Ty)) (elems : Bool) : Bool :=
+  match suffixDepth elems s, suffixDepth elems t with
+  | some m, some n => cmp m n
+  | _, _ => false
+
+/-- A parameter can start at captured elements. Other resolved roots
+start at a single place (`rootSel`). -/
+def pathDepthMayReach (cmp : Nat → Nat → Bool) (r : SRoot) (s t : List (StepR Ty)) : Bool :=
+  depthAt cmp s t false || match r with
+    | .refParam _ => depthAt cmp s t true
+    | _ => false
+
 /-- The target of two covers may be one place or captured elements.
 Exclude ancestry by depth only if the logical levels and both possible
 machine depths exclude it. A remaining referent step leaves depth unknown. -/
 def suffixMayReach (cmp : Nat → Nat → Bool) (s t : List (StepR Ty)) : Bool :=
-  let atStart (elems : Bool) :=
-    match suffixDepth elems s, suffixDepth elems t with
-    | some m, some n => cmp m n
-    | _, _ => false
   cmp (levelsOf s) (levelsOf t) || s.contains .deref || t.contains .deref ||
-    atStart false || atStart true
+    depthAt cmp s t false || depthAt cmp s t true
 
 /-- Whether `w` may be a proper prefix of `t`, a destructive write's question
 [REF-2]: possible proper ancestry, a judgment distinct from overlap. Ancestry
 is depth in storage, not the count of written steps: `x[lo..hi][i]` is the
 element `x[lo + i]`, one level below `x`, so `w` is compared with `t`'s place
-at `w`'s own depth (`levelsOf`, `takeLevels`). Below roots whose depths are
+at `w`'s logical depth (`levelsOf`, `takeLevels`). A machine slot descends
+through the slots field too. A syntactic extension on one root is always
+a content write, including when it still has a referent step. Below roots whose depths are
 unknown to each other (`depthsUnknown`) the judgment is conservative, as
 [REF-2] asks: `w` may be a proper prefix of `t` unless the two are disjoint. -/
 def mayProperPrefix (tc : TypeCells Ty) (pr : Query Ty → Bool) : Loc Ty → Loc Ty → Bool
   | .path w, .path t =>
     if depthsUnknown w.root t.root then judge tc pr w t != .disjoint
     else
-      decide (levelsOf w.steps < levelsOf t.steps) &&
+      (decide (levelsOf w.steps < levelsOf t.steps) ||
+        (!t.steps.isPrefixOf w.steps && pathDepthMayReach (fun m n => decide (m < n)) w.root w.steps t.steps)) &&
         judge tc pr w { t with steps := takeLevels t.steps (levelsOf w.steps) } != .disjoint
   | .cover _ t s, .cover _ u s' =>
     if t == u then
@@ -535,7 +548,8 @@ def mayPrefixOrSelf (tc : TypeCells Ty) (pr : Query Ty → Bool) : Loc Ty → Lo
   | .path c, .path t =>
     if depthsUnknown c.root t.root then judge tc pr c t != .disjoint
     else
-      decide (levelsOf c.steps ≤ levelsOf t.steps) &&
+      (decide (levelsOf c.steps ≤ levelsOf t.steps) ||
+        pathDepthMayReach (fun m n => decide (m ≤ n)) c.root c.steps t.steps) &&
         judge tc pr c { t with steps := takeLevels t.steps (levelsOf c.steps) } != .disjoint
   | .cover _ t s, .cover _ u s' =>
     if t == u then
@@ -740,21 +754,62 @@ def Query.holds (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId)
 
 /-- Whether every subscript of a place is below its base's `len` and every
 range step's end at most it, by the answers `pr` gives [OP-4, REF-4].
-A segment step fails this test. `Loc.boundedAt` tests the exact path or
-a cover's anchor, so a segment in the cover's suffix is outside the test. -/
+The length at a segment index counts segments [TYPE-12]. -/
 def boundedIn (pr : Query Ty → Bool) (p : RPlace Ty) : Bool :=
   (List.range p.steps.length).all fun n =>
     match p.steps[n]? with
-    | some (.index _ i) => pr (.ltLen i (p.take n))
+    | some (.index _ i) | some (.segment _ i) => pr (.ltLen i (p.take n))
     | some (.range _ _ hi) => pr (.leLen hi (p.take n))
-    | some (.segment ..) => false
     | _ => true
 
-/-- Whether the known prefix of a location is bounded (`boundedIn`) in a
-store, under the values its captured symbols have: each subscript below the
-`len` its base has there, each range's end at most it. -/
+/-- At a length-based slot selection the slot map needs just the bound
+on the descriptor. Occupancy of other slots is checked by value fit. -/
+def Sel.lenShaped (tc : TypeCells Ty) (st : Store) (t : Ty) : Sel → Bool
+  | .one q => !tc.segmented t && (descriptor st q).any fun (n, _, c) => decide (n ≤ c)
+  | .elems .. => true
+
+/-- Shape and order at this selection. For a run of segments the
+descriptor's capacity counts elements. Empty segments are ordinary
+extents, even when there are more segments than elements. -/
+def Sel.stepShaped (tc : TypeCells Ty) (val : Valuation) (st : Store) (sel : Sel) : StepR Ty → Bool
+  | .index t _ | .part t _ => sel.lenShaped tc st t
+  | .range t lo hi => sel.lenShaped tc st t && decide (val lo ≤ val hi)
+  | .page t _ => sel.lenShaped tc st t && decide (0 < tc.pageSize t)
+  | .segment t i =>
+    match sel with
+    | .one q =>
+      match st.get? q, descriptor st q with
+      | some (.owned v), some (_, _, total) =>
+        tc.segmented t && (tc.segmentExtent t v (val i)).any fun (lo, hi) => decide (lo ≤ hi ∧ hi ≤ total)
+      | _, _ => false
+    | .elems .. => false
+  | .segAll t => tc.segmented t
+  | _ => true
+
+/-- The offset bound on the actual base [OP-4, REF-4]. A captured
+range supplies its own length, including for a re-slice. -/
+def Sel.stepBound (val : Valuation) (st : Store) (sel : Sel) : StepR Ty → Bool
+  | .index _ i | .segment _ i => (sel.len? st).any fun n => decide (val i < n)
+  | .range _ _ hi => (sel.len? st).any fun n => decide (val hi ≤ n)
+  | _ => true
+
+/-- Formation and replay check the same step in the store before it. -/
+def formationStep (tc : TypeCells Ty) (val : Valuation) (st : Store) (sel : Sel)
+    (s : StepR Ty) : Option Sel :=
+  if sel.stepBound val st s && sel.stepShaped tc val st s then selStep tc val st sel s else none
+
+/-- At each prefix the shape comes from the selection reached there.
+A failed prefix supplies no selection to the overlap walk. -/
+def shapedAlong (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (p : RPlace Ty) : Bool :=
+  (List.range p.steps.length).all fun n =>
+    match p.steps[n]? with
+    | some s => (concretize tc val st act (p.take n)).all fun sel => sel.stepShaped tc val st s
+    | none => true
+
+/-- The exact path or a cover's anchor meets both the offset bounds and
+the shape requirements of its selections in this store. -/
 def Loc.boundedAt (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (l : Loc Ty) : Bool :=
-  boundedIn (fun q => q.holds tc val st act) l.known
+  boundedIn (fun q => q.holds tc val st act) l.known && shapedAlong tc val st act l.known
 
 /-- The captured symbols a step of a resolved place names: a subscript's, a
 segment's or a page's index, and a range's two ends. -/

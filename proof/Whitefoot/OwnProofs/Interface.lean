@@ -299,26 +299,11 @@ def targetsShared (tc : TypeCells Ty) (val : Valuation) (store : Store) (act : A
           | none => false)
        | none => false)
 
-/-- A step using the length shares the path's shape test. A segment reads
-its extent from a shaped run of segments, whose capacity counts elements. -/
-def Sel.stepShaped (tc : TypeCells Ty) (store : Store) (sel : Sel) (s : StepR Ty) : Bool :=
-  match s with
-  | .index t _ | .range t _ _ | .page t _ | .part t _ => sel.lenShaped tc store t
-  | .segment t _ | .segAll t =>
-    match sel with
-    | .elems .. => true
-    | .one q =>
-      match store.get? q with
-      | some (.owned v) =>
-        (match s with | .segment .. => tc.segmented t | _ => true) && windowShaped tc t v
-      | _ => false
-  | _ => true
-
 /-- Shape at each bounded step of a suffix from a captured selection. -/
 def shapedFrom (tc : TypeCells Ty) (val : Valuation) (store : Store) : Sel → List (StepR Ty) → Bool
   | _, [] => true
   | sel, x :: rest =>
-    sel.stepShaped tc store x &&
+    sel.stepShaped tc val store x &&
       match formationStep tc val store sel x with
       | some y => shapedFrom tc val store y rest
       | none => true
@@ -1297,15 +1282,16 @@ suffixes is sound. Where the judgment answers that the first's suffix `s` may
 not be a proper prefix of, may not be a prefix of or equal to, or does not
 overlap the second's `s'`, and both suffixes step, each step bounded
 (`stepsFrom`), from one well-formed selection `sel` through storage of [WIN-1]'s shape
-(`shapedFrom`), in a store where the judgment's answers hold, its ranges are
-well formed and the cells are lawful, no place the first selects is a proper
+(`shapedFrom`), in a store whose ranges are
+well formed and the cells are lawful, using answers from the entry store
+under the same valuation, no place the first selects is a proper
 prefix of, a prefix of or equal to, or overlaps a place the second selects,
 and none covers the second's range base [OWN-7, REF-2]. -/
-def SuffixJudgmentSound : Prop :=
-  ∀ (Ty : Type) [DecidableEq Ty] (tc : TypeCells Ty) (pr : Query Ty → Bool) (val : Valuation)
-    (store : Store) (act : ActId) (sel x y : Sel) (a b : RPlace Ty) (t : Nat × String)
+def SuffixComparison {Ty : Type} [DecidableEq Ty] (tc : TypeCells Ty) (pr : Query Ty → Bool)
+    (val : Valuation) (entry store : Store) : Prop :=
+  ∀ (act : ActId) (sel x y : Sel) (a b : RPlace Ty) (t : Nat × String)
     (s s' : List (StepR Ty)),
-    LawfulCells tc → rangesWellFormed store = true → (∀ q, pr q = true → q.holds tc val store act = true) →
+    LawfulCells tc → rangesWellFormed store = true → (∀ q, pr q = true → q.holds tc val entry act = true) →
     sel.wellFormed = true →
     shapedFrom tc val store sel s = true → shapedFrom tc val store sel s' = true →
     stepsFrom tc val store sel s = some x → stepsFrom tc val store sel s' = some y →
@@ -1316,6 +1302,16 @@ def SuffixJudgmentSound : Prop :=
       ∀ w ∈ x.places, (∀ q ∈ y.places, w.covers q = false) ∧ ∀ c ∈ y.base?, w.covers c = false) ∧
     (overlapsLoc tc pr (.cover a t s) (.cover b t s') = false →
       ∀ w ∈ x.places, (∀ q ∈ y.places, w.overlaps q = false) ∧ ∀ c ∈ y.base?, w.covers c = false)
+
+/-- The answer store and the store used to select the two suffixes may differ. -/
+def SuffixJudgmentAtAccess : Prop :=
+  ∀ (Ty : Type) [DecidableEq Ty] (tc : TypeCells Ty) (pr : Query Ty → Bool) (val : Valuation)
+    (entry store : Store), SuffixComparison tc pr val entry store
+
+/-- Comparison in the store where the questions were answered. -/
+def SuffixJudgmentSound : Prop :=
+  ∀ (Ty : Type) [DecidableEq Ty] (tc : TypeCells Ty) (pr : Query Ty → Bool) (val : Valuation)
+    (store : Store), SuffixComparison tc pr val store store
 
 /-- Part 5c4: at a frame that agrees with the state on entry to its node and
 reads below its target identities under `G` in a store where the judgment's
