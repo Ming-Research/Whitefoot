@@ -258,3 +258,55 @@ requests, builds and runs, the same names and results including repair
 checks, a shorter longest affected test stage and no increase in their
 sum. Repeat a positive comparison in reverse order. Use independent cold
 builds including setup and reporting to judge a selected combination.
+
+## Unit repeats on December 16
+
+The [EPYC 9V74 job](https://github.com/Ming-Research/Whitefoot/actions/runs/49808827332/job/153460105937)
+at `3d1c6bf65` ran the 64-unit build first, then the default build
+with parallel module pairs first. All commands exited 0. The unfiltered
+lists and part 2's test and pair results matched. The job used four
+logical processors on the same Ubuntu image. Times are seconds.
+
+| Part 2 | Build | Active sources | Module pairs | Active initializer | Test stage | Build + tests |
+|---|---:|---:|---:|---:|---:|---:|
+| 64 code generation units | 131.73 | 29.02 | 38.04 | 67.06 | 99.30 | 231.03 |
+| Default, module workers | 133.36 | 28.98 | 19.23 | 48.21 | 92.50 | 225.86 |
+| Current, same default build | 133.36 | 28.07 | 38.10 | 66.17 | 97.45 | 230.81 |
+
+The 64-unit build failed the combined criterion by 0.22 s. The module
+workers shortened both the initializer and the test stage in both orders.
+Keep the default build for the comparison combining the two test changes.
+
+The same job tried reusing objects with module pairs serial in both arms.
+Part 3 ran reuse first. The test stages exited 0 with matching test names
+and outcomes, per-test helper counts and part 2 repair results.
+
+| Part | Current tests | Reuse tests | Eligible requests | Object builds with reuse | Native build / run helper calls per arm |
+|---|---:|---:|---:|---:|---:|
+| 2 | 97.45 | 91.69 | 169 | 53 | 164 / 120 |
+| 3 | 60.28 | 54.85 | 166 | 53 | 196 / 128 |
+| 4 | 68.71 | 61.07 | 179 | 40 | 162 / 117 |
+
+The longest stage fell from 97.45 to 91.69 s, the sum from 226.44 to
+207.61 s. There were 146 object constructions for 514 requests. The
+helper counts cover calls through the timed helpers, a subset of native
+executions. The ordinary libtest outcomes still decide each test.
+
+### Combined part 2 and cold build question
+
+Repeat the object comparison in reverse order. On the same default build,
+also measure part 2 with object reuse and module workers together. Keep
+the combination only if it improves the test stage over each change alone
+with the same evidence. The effects may overlap.
+
+The [earlier optimization trial](time-budgets.md#kept-optimization-level-3-for-the-gate-profile)
+did not justify a change to the gate profile. The hosted unit parts now
+build the library tests separately with local ThinLTO off. Would level 1
+for these parts alone recover enough construction time to help with
+the remaining margin? Screen the combined part 2 on fresh targets at
+levels 3 and 1, level 3 first. Keep the same assertions, overflow checks,
+locked dependencies and test selection. Reject level 1 if the cold build
+or build plus tests fails to shorten, if the test stage grows by more
+than the earlier trial's 25% limit, or if the lists, results or helper
+counts differ. A positive screen needs the reverse order and evidence
+over all four parts before recommending a change to hosted settings.

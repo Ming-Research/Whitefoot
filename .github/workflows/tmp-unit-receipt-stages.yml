@@ -127,7 +127,10 @@ jobs:
           unit_part() {
             local arm=$1 part=$2 run="$work/$1-$2"
             unset PARALLEL_MODULES REUSE_NATIVE
-            if [ "$arm" = objects ]; then export REUSE_NATIVE=1; fi
+            case "$arm" in
+              objects) export REUSE_NATIVE=1 ;;
+              combined|level1) export REUSE_NATIVE=1 PARALLEL_MODULES=1 ;;
+            esac
             export WHITEFOOT_TEST_TIMINGS="$run/times"
             if [ "$arm" = modules ]; then export PARALLEL_MODULES=1; fi
             mkdir "$run"
@@ -150,7 +153,7 @@ jobs:
             test -s "$run/events"
             awk -F '\t' '$3 ~ /^(native-build|native-run|script-request|script-object)$/ {n[$3]++; t[$3]+=$4}
               END {for (p in n) print p, n[p], t[p]}' "$run/times" | sort
-            if [ "$arm" = objects ]; then
+            if [ -n "${REUSE_NATIVE:-}" ]; then
               awk -F '\t' '$3 == "script-request" {r++} $3 == "script-object" {c++} END {exit !(c>0 && r>c)}' "$run/times"
             fi
           }
@@ -174,25 +177,26 @@ jobs:
             diff -u "$work/current-$part/events" "$work/$arm-$part/events"
             if [ "$part" = 2 ]; then cmp "$work/current-2/pairs" "$work/$arm-2/pairs"; fi
           }
-          export CARGO_TARGET_DIR="$work/cgu64" CARGO_PROFILE_GATE_CODEGEN_UNITS=64
-          unit_part cgu64 2
-          list_unit cgu64
-          unset CARGO_PROFILE_GATE_CODEGEN_UNITS
           export CARGO_TARGET_DIR="$work/default"
+          unit_part objects 2
+          unit_part combined 2
           unit_part modules 2
           unit_part current 2
           list_unit current
-          diff -u "$work/current-2/all" "$work/cgu64-2/all"
-          compare_part cgu64 2
           compare_part modules 2
-          unit_part objects 2
+          compare_part combined 2
           compare_part objects 2
-          unit_part objects 3
           unit_part current 3
+          unit_part objects 3
           compare_part objects 3
-          unit_part current 4
           unit_part objects 4
+          unit_part current 4
           compare_part objects 4
+          export CARGO_TARGET_DIR="$work/level1" CARGO_PROFILE_GATE_OPT_LEVEL=1
+          unit_part level1 2
+          list_unit level1
+          diff -u "$work/current-2/all" "$work/level1-2/all"
+          compare_part level1 2
 
       - name: Check stage records
         if: always()
