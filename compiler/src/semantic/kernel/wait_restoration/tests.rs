@@ -96,6 +96,57 @@ fn integer_condition(op: Written, value: i128) -> Condition {
     }
 }
 
+#[test]
+fn a_guard_must_match_a_condition_declared_for_its_state() {
+    let forms = forms(FIRST, &["wait_until_set"]);
+    let [form] = forms.as_slice() else { panic!("one waiting function") };
+    for conditions in [
+        vec![integer_condition(Written::NotEqual, 1)],
+        vec![integer_condition(Written::NotEqual, 1), integer_condition(Written::NotEqual, 0)],
+    ] {
+        let matches = conditions.len() == 2;
+        let findings = judge(form, &Protocol { conditions, ..Protocol::default() })
+            .expect("the guard is checked against the declared conditions");
+        assert_eq!(findings.iter().any(|finding| {
+            finding.disposition == Disposition::Rejected && finding.reason == "guard does not match a declared condition"
+        }), !matches, "{findings:?}");
+    }
+}
+
+#[test]
+fn a_fixed_turn_cannot_establish_progress_for_every_waiter() {
+    let source = include_str!("../../../../../tests/programs/busy_contexts.wf");
+    let keep = source.replace("      set turns^.turn = next;\n", "");
+    let fixed = source.replace("set turns^.turn = next;", "set turns^.turn = 1_u64;");
+    for (source, keeps) in [(keep, true), (fixed, false)] {
+        let forms = forms(&source, &["play"]);
+        let [form] = forms.as_slice() else { panic!("one player function") };
+        let sites = wait_sites(&form.form, &form.function).expect("the player's wait sites");
+        let mut state = prepared_state(form).expect("the player's fact state");
+        let atomics = atomics(&mut state, &sites).expect("the player has a guarded atomic");
+        let [atomic] = atomics.as_slice() else { panic!("one atomic in the player") };
+        let predicate = guard_predicate(&mut state, atomic).expect("the guard forms").expect("the guard can be declared");
+        assert!(matches!(predicate, Predicate::Compare {
+            left: Operand::State(_), op: Written::Equal,
+            right: Operand::Waiter { index: 0, ty: IntegerType::U64 },
+        }), "{predicate:?}");
+        let condition = Condition { name: "my_turn".to_owned(), state: atomic.ty, predicate };
+        assert_eq!(prove_block(&mut state, atomic, &condition).expect("the block is judged"),
+            Proof { keeps, establishes: false });
+    }
+}
+
+#[test]
+fn a_queue_obligation_reaches_the_join_inside_the_starting_loop() {
+    let source = include_str!("../../../../../tests/programs/deadlock_loop_join.wf");
+    let forms = forms(source, &[]);
+    let assessment = super::assess(&forms);
+    assert!(assessment.rejected.iter().any(|finding| {
+        finding.contains("\tmain\t") && finding.contains("bound context join")
+            && finding.contains("wait_restoration.wf:21")
+    }), "{:?}", assessment.rejected);
+}
+
 const WHOLE_START: &str = r#"fn waiter(cell: Shared<u64>) -> result: unit pure waits {
   atomic v = &cell when v^ != 1_u64 {
   }

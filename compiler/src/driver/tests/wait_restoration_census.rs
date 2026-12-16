@@ -49,13 +49,55 @@ impl Report {
 #[ignore = "research census run on demand with a pinned Firn checkout"]
 fn wait_restoration_census() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("repository root");
-    let firn = PathBuf::from(std::env::var_os("WHITEFOOT_WAIT_FIRN").expect("pinned Firn source directory"));
     let out = PathBuf::from(std::env::var_os("WHITEFOOT_WAIT_REPORT").expect("output TSV path"));
-    let mut inputs = vec![Input {
-        corpus: "firn", id: "firn".to_owned(), path: firn.join("firn/modules.wfg"), entry: Some("firn".to_owned()),
-    }];
-    program_inputs(&root.join("tests/programs"), &root.join("tests/programs"), &mut inputs);
-    let conformance = root.join("tests/conformance");
+    let corpus = std::env::var("WHITEFOOT_WAIT_CORPUS").expect("corpus to count");
+    let mut inputs = Vec::new();
+    match corpus.as_str() {
+        "firn" => {
+            let firn = PathBuf::from(std::env::var_os("WHITEFOOT_WAIT_FIRN").expect("pinned Firn source directory"));
+            inputs.push(Input {
+                corpus: "firn",
+                id: "firn".to_owned(),
+                path: firn.join("firn/modules.wfg"),
+                entry: Some("firn".to_owned()),
+            });
+        }
+        "programs" => {
+            let programs = root.join("tests/programs");
+            program_inputs(&programs, &programs, &mut inputs);
+        }
+        "conformance" => conformance_inputs(&root.join("tests/conformance"), &mut inputs),
+        _ => panic!("unknown wait restoration corpus {corpus}"),
+    }
+    inputs.sort_by(|left, right| left.id.cmp(&right.id));
+    assert!(inputs.windows(2).all(|pair| pair[0].id != pair[1].id), "each input is counted once");
+    assert!(!inputs.is_empty(), "no inputs for {corpus}");
+    println!("WAIT CENSUS {corpus} inventory={}", inputs.len());
+
+    let mut report = BufWriter::new(fs::File::create(out).expect("the report opens"));
+    writeln!(report, "kind\tcorpus\tinput\tresult\tdetail").expect("the report writes");
+    report.flush().expect("the report header is written");
+    let mut totals = BTreeMap::new();
+    for batch in inputs.chunks(32) {
+        for record in crate::in_parallel(batch, run_input) {
+            let verdict = record.verdict();
+            *totals.entry(verdict).or_insert(0_usize) += 1;
+            row(&mut report, "result", &record.input, &format!("{verdict:?}"), &format!("{} guarded statements recorded", record.assessment.guards));
+            for (rules, outcome) in [("active", record.active), ("draft", record.draft)] {
+                row(&mut report, "frontend", &record.input, rules, outcome.as_deref().unwrap_or("accepted"));
+            }
+            for (kind, findings) in [("rejected", record.assessment.rejected), ("undetermined", record.assessment.undetermined), ("condition", record.assessment.annotations)] {
+                for finding in findings { row(&mut report, kind, &record.input, "", &finding); }
+            }
+        }
+        report.flush().expect("the batch is written");
+    }
+    let counts = [Verdict::Accepted, Verdict::Rejected, Verdict::Undetermined].map(|status| totals.get(&status).copied().unwrap_or(0));
+    assert_eq!(counts.iter().sum::<usize>(), inputs.len());
+    println!("WAIT CENSUS {corpus} accepted={} rejected={} undetermined={}", counts[0], counts[1], counts[2]);
+}
+
+fn conformance_inputs(conformance: &Path, inputs: &mut Vec<Input>) {
     let manifest = fs::read_to_string(conformance.join("manifest.jsonl")).expect("the conformance manifest reads");
     for (index, line) in manifest.lines().map(str::trim).enumerate() {
         if line.is_empty() || line.starts_with('#') { continue }
@@ -69,31 +111,6 @@ fn wait_restoration_census() {
         let path = if directory.is_dir() { directory.join("modules.wfg") } else { directory.with_extension("wf") };
         assert!(path.is_file(), "missing conformance input {id}");
         inputs.push(Input { corpus: "conformance", id, path, entry: None });
-    }
-    inputs.sort_by(|left, right| (left.corpus, &left.id).cmp(&(right.corpus, &right.id)));
-    assert!(inputs.windows(2).all(|pair| (pair[0].corpus, &pair[0].id) != (pair[1].corpus, &pair[1].id)), "each input is counted once");
-
-    let mut report = BufWriter::new(fs::File::create(out).expect("the report opens"));
-    writeln!(report, "kind\tcorpus\tinput\tresult\tdetail").expect("the report writes");
-    let reports = crate::in_parallel(&inputs, run_input);
-    let mut totals = BTreeMap::new();
-    for record in reports {
-        let verdict = record.verdict();
-        *totals.entry((record.input.corpus, verdict)).or_insert(0_usize) += 1;
-        row(&mut report, "result", &record.input, &format!("{verdict:?}"), &format!("{} guarded statements recorded", record.assessment.guards));
-        for (rules, outcome) in [("active", record.active), ("draft", record.draft)] {
-            row(&mut report, "frontend", &record.input, rules, outcome.as_deref().unwrap_or("accepted"));
-        }
-        for (kind, findings) in [("rejected", record.assessment.rejected), ("undetermined", record.assessment.undetermined), ("condition", record.assessment.annotations)] {
-            for finding in findings { row(&mut report, kind, &record.input, "", &finding); }
-        }
-    }
-    report.flush().expect("the report is complete");
-    assert_eq!(totals.values().sum::<usize>(), inputs.len());
-    for corpus in ["firn", "programs", "conformance"] {
-        let counts = [Verdict::Accepted, Verdict::Rejected, Verdict::Undetermined].map(|status| totals.get(&(corpus, status)).copied().unwrap_or(0));
-        assert!(counts.iter().sum::<usize>() > 0, "no inputs for {corpus}");
-        println!("WAIT CENSUS {corpus} accepted={} rejected={} undetermined={}", counts[0], counts[1], counts[2]);
     }
 }
 
@@ -178,14 +195,18 @@ fn could_have_guards(source: &[u8]) -> bool {
 }
 
 fn compare_inputs(input: &Input, could_have_guards: bool, check: impl Fn(RuleSet, bool) -> Result<(), CompilationFailure>) -> Report {
+    if input.corpus == "firn" { println!("WAIT CENSUS firn active front end"); }
     let active = check(RuleSet::Active, false).err().map(|error| error.to_string());
+    if input.corpus == "firn" { println!("WAIT CENSUS firn draft front end"); }
     let draft = check(RuleSet::Draft, false).err().map(|error| error.to_string());
     let mut assessment = Assessment::default();
     if could_have_guards {
+        if input.corpus == "firn" { println!("WAIT CENSUS firn record analysis forms"); }
         let recording = Recording::wait_restoration(&[]);
         let rules = if draft.is_some() && active.is_none() { RuleSet::Active } else { RuleSet::Draft };
         let recorded = check(rules, true);
         let (failures, forms) = recording.finish();
+        if input.corpus == "firn" { println!("WAIT CENSUS firn judge {} recorded functions", forms.len()); }
         assessment = assess(&forms);
         if let Err(error) = recorded { assessment.undetermined.insert(format!("recording stopped: {error}")); }
         for failure in failures {
