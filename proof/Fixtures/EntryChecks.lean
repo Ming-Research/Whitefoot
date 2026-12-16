@@ -181,6 +181,41 @@ private def callbackKey (name : String) : Inst :=
 private def callback (name : String) : Kernel.L3.Instance :=
   ⟨g, [.function (.decl bundleModule name) []]⟩
 
+-- A callback keeps its own actuals during substitution, even when the
+-- key forgets the function inside its nominal argument.
+private def wrapped (name : String) : Kernel.L3.Instance :=
+  ⟨g, [.function (.decl bundleModule "inner")
+    [.nominal (.program bundleModule "Tag") [.function (.decl bundleModule name) []]]]⟩
+
+example : (wrapped "a").erase = (wrapped "b").erase := rfl
+
+example (name : String) :
+    substitute (wrapped name).args (.fnParam 0) =
+      some (.function (.decl bundleModule "inner")
+        [.nominal (.program bundleModule "Tag") [.function (.decl bundleModule name) []]]) := rfl
+
+-- Two distinct call sites contribute one child, which is itself the
+-- recorded parent of the callback it invokes.
+private def repeated : Program :=
+  constructed [unitGeneric "a" [] 100,
+    unitGeneric "g" [{ name := "work", kind := "fn", fnSig := some unitSig }] 200
+      [callStmt "work" [] 205],
+    mainWith [callStmt "g" [[.fnArg (here "a") 0]] 800,
+              callStmt "g" [[.fnArg (here "a") 0]] 820]]
+
+#guard cleanModules repeated
+#guard
+  let p := repeated.typed fixtureParams l3Fixture
+  let entry : Inst := ⟨.decl bundleModule "main", [], []⟩
+  let leaf : Inst := ⟨.decl bundleModule "a", [], []⟩
+  let status : Inst := ⟨.decl ⟨Reader.stdDir, ["process"]⟩ "exit_status", [], []⟩
+  let calls := (callsOf fixtureParams p entry).filterMap fun
+    | .inst key site => some (key, site)
+    | .op .. => none
+  calls == [(callbackKey "a", cat 800 805), (callbackKey "a", cat 820 825), (status, cat 900 930)] &&
+    closure fixtureParams probeFuel p entry.fn ==
+      [(entry, none), (callbackKey "a", some 0), (status, some 0), (leaf, some 1)]
+
 #guard cleanModules sameSite
 #guard
   let p := sameSite.typed fixtureParams l3Fixture
@@ -191,6 +226,57 @@ private def callback (name : String) : Kernel.L3.Instance :=
   calls == [callbackKey "a", callbackKey "b"] &&
     calls.all (fun key => reached sameSite entry.fn key && (callsOf fixtureParams p key).isEmpty) &&
     typesOf p (callbackKey "a") == typesOf p (callbackKey "b")
+
+-- Finite inputs for the row reader. The outer function argument is
+-- enough to distinguish the keys here. The two Tag arguments share one.
+private def rowEncoding : Encoding := ⟨fun i =>
+  match i.args with
+  | [.function fn _] => ⟨i.fn, [], [⟨fn, []⟩]⟩
+  | _ => ⟨i.fn, [], []⟩⟩
+
+private def rowCalls (seeds : List (Site × Kernel.L3.Instance)) : RequestOps where
+  calls := fun _ _ _ i =>
+    if i.fn == .decl bundleModule "main" then seeds
+    else match i.args with
+      | [.function fn xs] => [(cat 205 210, ⟨fn, xs⟩)]
+      | _ => []
+  direct := fun _ _ _ _ => []
+  fields := fun _ => []
+
+#guard
+  let p := repeated.typed fixtureParams l3Fixture
+  let r := DeclRef.decl bundleModule "main"
+  let ops := rowCalls [(cat 800 805, callback "a"), (cat 820 825, callback "a"),
+    (cat 900 930, root (.decl ⟨Reader.stdDir, ["process"]⟩ "exit_status"))]
+  let read := EntryRows.liftRows rowEncoding ops fixtureParams l3Fixture (withEntries repeated [])
+    (closure fixtureParams probeFuel p r)
+  (read 0).any (fun i => i.fn == r && i.args.isEmpty) &&
+    (read 3).any (fun i => i.fn == .decl bundleModule "a" && i.args.isEmpty) && (read 4).isNone
+
+-- The first call has the right function but the wrong key. The next
+-- two have equal keys. Follow the first match through another call.
+#guard
+  let ops := rowCalls [(cat 800 805, callback "b"), (cat 800 805, wrapped "a"),
+    (cat 820 825, wrapped "b")]
+  let inner := DeclRef.decl bundleModule "inner"
+  let vs : ClosureRows := [(⟨.decl bundleModule "main", [], []⟩, none),
+    (callbackKey "b", some 0), (callbackKey "inner", some 0), (⟨inner, [], []⟩, some 2)]
+  let read := EntryRows.liftRows rowEncoding ops fixtureParams l3Fixture sameSite vs
+  match read 2, read 3 with
+  | some ⟨_, [.function f [.nominal _ [.function x []]]]⟩, some ⟨h, [.nominal _ [.function y []]]⟩ =>
+    f == inner && h == inner && x == .decl bundleModule "a" && y == x
+  | _, _ => false
+
+-- An absent key and a forward parent both leave holes. The final
+-- callback still refers to the fourth row.
+#guard
+  let ops := rowCalls [(cat 800 805, callback "a")]
+  let vs : ClosureRows := [(⟨.decl bundleModule "main", [], []⟩, none),
+    (callbackKey "b", some 0), (callbackKey "a", some 3), (callbackKey "a", some 0),
+    (⟨.decl bundleModule "a", [], []⟩, some 3)]
+  let read := EntryRows.liftRows rowEncoding ops fixtureParams l3Fixture sameSite vs
+  (read 1).isNone && (read 2).isNone &&
+    (read 4).any (fun i => i.fn == .decl bundleModule "a" && i.args.isEmpty)
 
 private def exchange (key : Inst) : Inst :=
   if key = callbackKey "a" then callbackKey "b"

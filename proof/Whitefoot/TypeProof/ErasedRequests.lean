@@ -1,4 +1,4 @@
-import Whitefoot.TypeProof.InstanceChecks
+import Whitefoot.TypeProof.EntryRows
 import Whitefoot.TypeProof.PartTypes
 
 /-! # Nominal checks at one representative of each erased key
@@ -440,12 +440,8 @@ private theorem seeded (run : Run e ds) (hi : e.reaches i) :
       (∀ sc, Defined e.pr e.l3 e.p i.fn sc ∨ boundaryScope e.pr e.l3 e.p i.fn = some sc →
         Agree i.args j.args) ∧
       ∀ d, DirectRequest e.pr e.l3 e.p j d → d.term.erase ∈ erasedKeys ds := by
-  obtain ⟨enc, faith, view, rows⟩ := run.recoveredRows
-  have mem := (run.complete.2 enc faith view (enc.pack i)).mpr ⟨i, hi, rfl⟩
-  obtain ⟨⟨key, parent⟩, hm, eq⟩ := List.mem_map.mp mem
-  obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp hm
-  obtain ⟨j, read, hj, packed, _⟩ := rows k key parent hk
-  have same : enc.pack i = enc.pack j := eq.symm.trans packed
+  obtain ⟨enc, faith, view, representatives⟩ := run.recoveredRows.representatives run.complete
+  obtain ⟨k, _, j, hk, read, hj, same⟩ := representatives i hi
   have fn := (faith.2.1 i).symm.trans ((congrArg Modules.Inst.fn same).trans (faith.2.1 j))
   exact ⟨j, fn, callers run.formed faith view hi hj same fn, run.closed.seeds k _ hk j read⟩
 
