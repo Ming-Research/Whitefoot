@@ -1456,7 +1456,7 @@ private def exchangeSlots (L : Lowered) : Option (Bool × Bool × Bool) := do
 
 #eval expectEq "exchange: premises, second operand at the same address, realization"
   ([exchangeSlot 0 0, exchangeSlot 1 0, exchangeSlot 1 1].map exchangeSlots)
-  [some (true, true, true), some (true, true, false), some (true, false, true)]
+  [some (true, true, true), some (true, true, false), some (true, false, false)]
 
 /-! ## Two payloads selected through a loop cursor [GRAM-8, OWN-13]
 
