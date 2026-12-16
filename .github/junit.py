@@ -49,18 +49,6 @@ JUnit; this script reads what libtest and cargo print and writes it.
     the binaries the stop ended or kept from running are then not said to
     be not built.
 
-  junit.py needs --out FILE
-
-    The results of the jobs a job needs, read from the JSON of the `needs`
-    context in the variable NEEDS: a testsuite of each job's key, with an
-    error where the job did not pass. The jobs `Test results` of the
-    workflows no longer call it: each writes the same file itself, so that
-    it fetches nothing from the repository. It stays while the workflows on
-    main still call it, since the engine runs main's workflow file against
-    the scripts of the commit it checks, and that commit would fail main's
-    `Test results` job without it. Delete it, with `needs_results` and its
-    test, once main's workflows no longer name it.
-
   junit.py --self-test
 
     The script's own tests.
@@ -381,17 +369,6 @@ def job_results(job, logs, stamped, steps, tests_step,
     return suites
 
 
-def needs_results(needs):
-    suites = []
-    for key, value in needs.items():
-        result = (value or {}).get("result") or "unknown"
-        if result in ("success", "skipped"):
-            suites.append(suite(key))
-        else:
-            suites.append(suite(key, error=f"the job {key} ended in {result}; the run's list of jobs says which step"))
-    return suites
-
-
 def write(path, suites):
     directory = os.path.dirname(path)
     if directory:
@@ -418,17 +395,12 @@ def main(argv):
     job.add_argument("--listed", action="append", default=[])
     job.add_argument("--cases-log")
     job.add_argument("--budget-out", type=int)
-    needs = commands.add_parser("needs")
-    needs.add_argument("--out", required=True)
     args = parser.parse_args(argv)
-    if args.command == "job":
-        named = [name for name in lines_of([args.named], False) if name] if args.named else []
-        refused = [tuple(line.split("\t", 1)) for line in lines_of([args.refused], False)
-                   if "\t" in line] if args.refused else []
-        write(args.out, job_results(args.job, args.log, args.stamped, args.step, args.tests_step,
-                                    named, listed(args.listed), args.cases_log, args.budget_out, refused))
-    else:
-        write(args.out, needs_results(json.loads(os.environ.get("NEEDS") or "{}")))
+    named = [name for name in lines_of([args.named], False) if name] if args.named else []
+    refused = [tuple(line.split("\t", 1)) for line in lines_of([args.refused], False)
+               if "\t" in line] if args.refused else []
+    write(args.out, job_results(args.job, args.log, args.stamped, args.step, args.tests_step,
+                                named, listed(args.listed), args.cases_log, args.budget_out, refused))
     return 0
 
 
@@ -642,22 +614,6 @@ class Tests(unittest.TestCase):
                              ("sanitized", "unknown"), ("odd", "unknown")]:
             self.assertEqual(suites[name].find("error").get("message"), failed.format(name, result))
         self.assertEqual(text, NEEDS_XML)
-
-    def test_the_needs_command_writes_what_the_results_jobs_write(self):
-        # The workflows on main that still call `junit.py needs` run it from
-        # the commit being checked, so its file is the one the inline step writes.
-        path = os.path.join(tempfile.mkdtemp(), "junit", "Test results.xml")
-        saved = os.environ.get("NEEDS")
-        os.environ["NEEDS"] = json.dumps(NEEDS_SAMPLE)
-        try:
-            self.assertEqual(main(["needs", "--out", path]), 0)
-        finally:
-            if saved is None:
-                del os.environ["NEEDS"]
-            else:
-                os.environ["NEEDS"] = saved
-        with open(path, encoding="utf-8") as handle:
-            self.assertEqual(handle.read(), NEEDS_XML)
 
     def test_the_written_file_is_xml(self):
         import xml.etree.ElementTree as ET
