@@ -1471,20 +1471,48 @@ def layoutCycle : Program :=
   | .reject r => r.rule == "TYPE-2" && r.site == cat 41 49
   | _ => false
 
-/-- `fn grow<T>() -> r: unit pure { return grow::<Option<T>>(); }`, which
-`main` calls at `u8`. -/
-def growing : Program :=
+/-- A recursive function called at `u8` whose recursive call wraps its
+type parameter in `Option`. -/
+def growingAs (name : String) : Program :=
   constructed
-    [.decl (fnView "grow"
+    [.decl (fnView name
       { generics := [{ name := "T" }], results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] }
-      [stmt (.ret [.call (callW (here "grow") (cat 20 40) [] [tyN "Option" [tyN "T"]])]) (cat 13 41)] (cat 10 12)),
+      [stmt (.ret [.call (callW (here name) (cat 20 40) [] [tyN "Option" [tyN "T"]])]) (cat 13 41)] (cat 10 12)),
      .decl (mainView
-      [stmt (.call (callW (here "grow") (cat 60 75) [] [tyP "u8"])) (cat 60 76), exitWith "0" (cat 80 110)]
+      [stmt (.call (callW (here name) (cat 60 75) [] [tyP "u8"])) (cat 60 76), exitWith "0" (cat 80 110)]
       (cat 50 59))]
 
--- FN-6 rejects a recursion whose type argument grows the caller's parameter.
-#guard match runProbe growing with
+-- The old probe's name competes with the PRE-1 window function. Keep that
+-- collision and reach FN-6 with the very same recursion under a fresh name.
+#guard match runProbe (growingAs "grow") with
+  | .reject r => r.rule == "TYPE-6" && r.site == cat 10 12 && r.payload.contains "prelude::grow"
+  | _ => false
+#guard match runProbe (growingAs "wrap_again") with
   | .reject r => r.rule == "FN-6" && r.site == cat 20 40
+  | _ => false
+
+-- A source struct also adds a constructor. A bare prelude variant of
+-- the same spelling competes with it in that domain.
+#guard match runProbe (constructed
+    [.decl { kind := .struct, name := "Open", site := cat 10 20 },
+     .decl (mainView [exitWith "0" (cat 30 60)] (cat 21 29))]) with
+  | .reject r => r.rule == "TYPE-6" && r.site == cat 10 20 && r.payload.contains "prelude::Open"
+  | _ => false
+
+-- The same constructor lookup must recover the generic payload's owner.
+-- Only the literal suffix changes in the second program.
+private def preludeVariants (suffix : String) : Program :=
+  constructed [.decl (mainView
+    [letCall "d" (callW (here "Open") (cat 30 36)) (cat 22 37),
+     letCall "yes" (callW (here "True") (cat 50 56)) (cat 40 57),
+     letCall "no" (callW (here "False") (cat 69 76)) (cat 60 77),
+     letCall "item" { callW (here "Some") (cat 90 112)
+       [("value", lit "1" suffix (cat 106 111))] with bare := [tyP "u8"] } (cat 80 113),
+     exitWith "0" (cat 120 150)] (cat 10 19))]
+
+#guard runProbe (preludeVariants "u8") == .accept
+#guard match runProbe (preludeVariants "u16") with
+  | .reject r => r.rule == "TYPE-5" && r.site == cat 106 111
   | _ => false
 
 -- FN-6's table: at position 0, the caller's parameter 0 forwarded unchanged
