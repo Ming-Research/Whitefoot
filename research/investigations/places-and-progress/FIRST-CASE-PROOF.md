@@ -639,7 +639,8 @@ What on main already serves it:
 
 ## Measurement 5: how many distinct states the closure would check
 
-Written before the run.
+Commit `c1be8cae6` recorded the question, comparison and criterion at
+01:00:15 UTC on 2026-12-16, before the run.
 
 **Question.** Over every interleaving of the first case and of the guarded
 division variant, how many distinct keys do the nodes reach, a key being the
@@ -657,9 +658,11 @@ each program.
 nodes in each program; otherwise the numbers go to the owner. The
 transitions are recorded for measurement 6 and decide nothing.
 
-**Results.** One run of the fast workflow's `proof` check on `d359f81b1`
-(run 49696376601, AMD EPYC 9V74), the probe `first-case-walk/ClosureCounts.lean`
-built in `proof/Fixtures/` for that run only:
+**Results.** At 01:53:34 UTC that day,
+[CI job 153082554306](https://github.com/Ming-Research/Whitefoot/actions/runs/49696376601/job/153082554306)
+printed both counts on `d359f81b1` (AMD EPYC 9V74). The temporary copy of
+`first-case-walk/ClosureCounts.lean` in `proof/Fixtures/` reported each
+count by throwing an error. The build exited 1.
 
 | Program | Nodes | Depth | Machines | Keys | Keys, lists as sets | Transitions |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -670,10 +673,14 @@ At every node of both trees the list records agreed with the walk's
 records, and no node had a join that reduces into cells, so a comparison
 that declines such joins loses nothing here.
 
-**Verdict.** The criterion holds: 113 keys are 4.4% of 2595 nodes in each
-program. The closure is built. Comparing the records and witnesses in order
-rather than as sets adds 30 keys, which the closure keeps: it compares them
-in order.
+**Verdict.** Each program had 113 keys for 2595 nodes (4.4%), below the
+10% limit. The closure keeps records and witnesses in order, accounting
+for 30 more keys than the comparison as sets.
+
+At 02:24:57 UTC that day, commit `d0fb762ca` added both this results table
+and the first implementation of `proof/Whitefoot/FactsClosure.lean`.
+CI reported the counts before that commit. Committing both together missed
+the separate requirement to commit the results before the implementation.
 
 ## The facts closure as built
 
