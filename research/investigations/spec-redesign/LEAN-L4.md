@@ -2717,6 +2717,46 @@ run stays the same. For an edit within a slot,
 `len`. Use the common bound and `ov_segment_facts` for the element total
 when adapting that branch. These are integration points in the named revisions.
 
+#### Page bounds and capture after an end placement (#1372)
+
+[TYPE-12] and [OP-4] require a proof that the page index is below
+`pageCount B len`, which counts initialized pages. [REF-4] captures the
+page's initialized extent at formation, and [OP-10] preserves that
+reference across an end placement. The existing `L3.pageCount` computes
+the rounded-up quotient from the element length.
+
+The [proof job on `1a5b724b4`](https://github.com/Ming-Research/Whitefoot/actions/runs/49738325724/job/153220722455)
+ran `Fixtures.OwnershipTargets` against the definitions from #1236.
+With the fixture's page length of four and capacity of eight, lengths
+and page indices `(0, 0)`, `(4, 1)` and `(5, 2)` all formed empty
+selections, passed `Loc.boundedAt` and replayed through `stepsFrom`.
+Both checks of the binding record and final store also passed for each
+invalid formation. The full last page `(4, 0)` and partial last page
+`(5, 1)` passed their binding checks. `boundedIn` also accepted page 0
+when its answer function returned false for every question.
+
+`boundedIn` and `Sel.stepBound` take their default `true` branch on a
+page. `Sel.stepShaped` checks length against capacity and a positive page
+size. When the start is at or beyond the length, `selStep` uses a
+truncated `Nat` subtraction in `offsets`, so it returns an empty
+selection. Both formation and replay use `formationStep`, which reaches
+that selection. `accessHeld` also uses `formationStep` for written paths.
+An element access into an empty selection can fail at the subsequent
+element index. In L8, `StateCode.selectionAt` already checks a positive
+page size and `k * B < len`. The observed failures are in L4's judgments.
+
+The same run checked a page formed at length five and then extended the
+store by one slot and updated the length word. Fresh selection found
+slots 4 and 5. Resolving the held reference gave slot 4, which it had
+captured. `holderSelected` returned false because `locSelects` compares
+the recorded ordered slots with the selection recomputed at the new
+length. This check uses the model's binding row and subsequent holder
+judgment on the post-placement store. It exercises no compiler verdict.
+The shared frame and row proofs use `locHolds`, and the common-target
+invariant also replays cover suffixes through `Loc.readsBelow`. A repair
+must retain the formation-time extent in those checks and still require
+the exact current extent at a fresh formation.
+
 ### Block E's corrections (#818)
 
 Block E's research found twelve programs the model accepts, each run through
