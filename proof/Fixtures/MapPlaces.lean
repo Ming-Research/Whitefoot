@@ -144,10 +144,10 @@ private def afterCall (v : Held) (after : List EvKind) : Bool :=
   refValid ((kinds.map fun e => Event.mk [] e [] false).toArray) (.binding act "argument")
 
 #guard !(afterCall (element first) [.scopeEnd [first.root]])
-#guard !(afterCall (captured first) [.access ⟨.consume, first⟩])
-#guard afterCall (captured first) [.access ⟨.write, entry⟩]
-#guard !(afterCall (emptyView first) [.access ⟨.write, base⟩])
+#guard !(afterCall (captured first) [.access { kind := .consume, place := first }])
+#guard afterCall (captured first) [.access { kind := .write, place := entry }]
+#guard !(afterCall (emptyView first) [.access { kind := .write, place := base }])
 #guard afterCall (captured first)
-  (bindEvents act [("argument", captured second)] ++ [.access ⟨.write, first⟩])
+  (bindEvents act [("argument", captured second)] ++ [.access { kind := .write, place := first }])
 
 end MapPlacesProbe
