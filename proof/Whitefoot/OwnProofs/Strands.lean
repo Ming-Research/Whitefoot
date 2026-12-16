@@ -826,7 +826,8 @@ theorem ret_strands {r : List Owned}
       | (cases h
          refine .inr (.inr ⟨g, rest, rfl, ?_⟩)
          have hs := writePairs_strands ‹writePairs _ _ _ _ = .ok _›
-         simp only [setStrand_strands, hs, Machine.emit_strands])
+         simp only [setStrand_strands, hs, Machine.dropActivation, Machine.dropActivations,
+           Machine.emit_strands])
 
 theorem ctlCreate_strands {kind : ObjKind} {walk : Owned → List ObjId} {value : Owned} {dest : Place} {n : P}
     (h : applyControl env m1 st f callers (.create kind walk value dest n) accs eff = .next m₂ e) :
@@ -973,7 +974,7 @@ theorem joining_strands {C : Type} [Code C P] {c : C} {env : Env} {m m₂ : Mach
     split at h
     · rename_i m₄ h₄
       cases h
-      exact pick (by simp only [Machine.emit_strands, joinResults_strands _ _ _ h₄,
+      exact pick (by simp only [Machine.dropActivations, Machine.emit_strands, joinResults_strands _ _ _ h₄,
         reduceCells_strands _ _ _ _ h₃]) (by unfold Strand.goto; simp [hfr])
     · cases h
   · cases h
@@ -1112,7 +1113,7 @@ theorem step_shape {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
       · cases hss
       · cases hss
         unfold StrandsShape
-        simp only [setStrand_strands, Machine.emit_strands]
+        simp only [setStrand_strands, Machine.dropActivation, Machine.dropActivations, Machine.emit_strands]
         exact hsh'.step hst hmem rfl rfl rfl rfl rfl hcomp hcomp rfl rfl hshape.frames hshape.mode kids
   | nil =>
     rcases hshape.mode with hmode | ⟨g, rest, ids, next, hfr, hmode, hjoin⟩ |
