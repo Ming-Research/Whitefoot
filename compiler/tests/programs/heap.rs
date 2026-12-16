@@ -127,7 +127,26 @@ fn termination_research_marked_controls() {
 #[cfg(target_os = "linux")]
 #[test]
 fn termination_research_concrete_callback_cycles() {
-    for name in ["termination-probe/callback", "termination-probe/callback-recursive"] {
+    use std::path::Path;
+    use std::process::Command;
+
+    let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/programs");
+    let names = [
+        "termination-probe/callback",
+        "termination-probe/callback-recursive",
+    ];
+    let local = names.map(|name| {
+        let output = super::support::run_command(
+            Command::new(crate::compiler_under_test())
+                .arg("--graph")
+                .arg(corpus.join(name).join("modules.wfg"))
+                .args(["--check-module", "pkg::library"]),
+        );
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        (output.stdout, output.stderr)
+    });
+    assert_eq!(local[0], local[1], "the library's local verdict must agree");
+    for name in names {
         let llvm = super::support::compile_corpus_module_program(name, "callback");
         let output = compile_and_run(&llvm);
         assert_eq!(output.status.code(), Some(0), "{name}: {output:?}");

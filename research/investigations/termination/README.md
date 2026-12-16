@@ -42,3 +42,304 @@ The original R5 sketch left its target unnamed. The first
 also chose `grow`, which the active prelude already declares. The probe above
 uses `grow_branch` and records the heap outcome first observed in the
 [rerun after renaming](https://github.com/Ming-Research/Whitefoot/actions/runs/49773399645).
+
+## Candidate rules
+
+The spellings `decreases` and `diverges` stand for the proposed measure
+and signature marker. The rules below describe the second-step candidate.
+Examples use current Whitefoot after erasing those annotations.
+
+1. **Ordinary loops.** A measure states one fixed integer expression or
+   a fixed-length tuple compared in written lexicographic order. Evaluate
+   each component over the iteration's header versions. At every edge
+   returning to that header, prove that the tuple in the edge's delivered
+   state is strictly smaller than the header tuple. The end of the body
+   and every `continue` resolved to that loop are continuing edges. A
+   transfer out of the loop owes the obligations of its own destination.
+   A counted loop takes finitely many binder values from its captured
+   bounds. Its body and calls still need coverage. An ordinary loop with
+   no measure is a marking cause. Failure to prove a supplied measure
+   rejects at the failed obligation, including in a marked function.
+2. **Recursion.** A recursive edge is an actual transfer whose caller and
+   callee are in the same cyclic component of the finite concrete call
+   graph. Direct self transfers, including `musttail`, are edges of that
+   graph. At a measured edge, compare the callee's measure instantiated
+   with the actuals after their evaluation against the caller's measure
+   at activation entry. Both sides use one ordered schema for the
+   component. Components with integer tuples fix the arity and comparison
+   order. A structural schema compares a proper owned subvalue against
+   the entry value by the rule below. A component can use a different
+   schema from a component it calls. When an endpoint supplies no measure,
+   the edge is unmeasured and is a marking cause for its caller. When
+   both supply measures, a mismatched schema or unproved decrease rejects
+   at the edge.
+3. **May-not-return marker.** A body must carry the marker exactly when a
+   loop or edge gives it a marking cause, it calls through a marked
+   formal, or it calls a marked function, with direct and spawned calls
+   treated alike. Spawned results can delay the starter at an implicit
+   join. Each body mark has a finite chain of such calls to an
+   unmeasured site or a call through a marked formal. A cycle of body
+   marks with no such root fails. A formal declaration permits actuals
+   with at most its stated behavior. A marked actual requires a marked
+   formal, and an unmarked actual fits either. Ordinary interface
+   correspondence includes the marker. Prelude and host definitions use
+   their ordinary declared boundary, with finite ordinary work under the
+   trusted base and waiting outcomes under the premises below.
+4. **Atomic regions.** Each optional guard evaluation and each block run
+   is a finite region. Within each, every ordinary loop has a valid
+   measure and every callable boundary used by a call is unmarked.
+   Counted loops and their bodies follow rule 1. The existing prohibition
+   on waiting calls and nested atomic statements remains part of the
+   admission. The containing function's marker supplies no permission
+   inside these regions.
+
+### Two readings of an integer measure
+
+Draft STATE-5 provides the loop header versions and next-header inputs.
+REL-3's loop invariant row substitutes each input's values into the same
+relation. It supplies no relation comparing that input with the prior
+header. MSR-3 supplies entry parameter reads. Its explicit `entry(...)`
+former is confined to postconditions over written reference parameters.
+The candidate needs two precise binding sites for one obligation. The
+checker would retain the read of the measure at the header or activation
+entry and compare it to the edge read, with no runtime copy. Each side
+proves its read domains in its own state by REL-3 and REL-4. No new
+arithmetic derivation is needed for the two examples below.
+
+- **Scan in A2.** Write (L) for the length from the unchanged read-only
+  reference and (h) for the header's `at`. The continuing path has
+  (h<L), so the subscript is defined and (h+1) is within the unsigned
+  64-bit range. Its next `at` is exactly (h+1), after the increment and
+  before the labeled transfer. The header invariant (h\le L) is a
+  fact of the header, and the edge proves `at <= text^.len` again for
+  its new value. With the same (L) in both reads, DER-1 refutes the
+  negation of (L-(h+1)<L-h) by the equality for the increment. The
+  two exits owe no decrease. A bound on the next `at` by itself cannot
+  prove descent.
+- **Halving in A3.** The entry `n` is a by-value parameter. The recursive
+  edge follows `n > 1`. The positive literal divisor discharges the
+  unsigned division domain. The draft operation row for `/` with
+  unsigned input and constant divisor publishes (2r\le n), where
+  (r) is the value bound to `rest`. Read (r) from the evaluated actual
+  and (n) from entry. Under the negation (r\ge n), the inequalities
+  yield (2n\le n), inconsistent with (n\ge 2); DER-1 can use the
+  published linear bound directly. Comparing a decremented replacement
+  against its immediate predecessor would miss an activation that resets
+  the counter before making every call.
+
+Each formed expression has finitely many reads of fixed-width integers and
+a fixed expression tree. A product of their operand domains is finite and
+the image under the expression is finite, even when a mathematical
+arithmetic result exceeds the operands' widths. A component comparing
+different expressions takes the union of their images per coordinate.
+Subtract a lower bound of the common image and read the offset as a
+natural number. This preserves order and equality, so it also preserves
+lexicographic comparisons. The finite image argument supplies the lower
+bound without a separate source obligation. Lean's `Expr.fixedWidthFinite`,
+`commonCoordinate_lt`, `ExprLex.componentRanked` and `componentOrder_wf`
+check these steps. The component order is the lexicographic product of
+acyclic component order and the fixed-length tuple order.
+
+### Which owned value is delivered
+
+The entry snapshot for a structural measure is the finite tree of values
+owned by the parameter or its selected referent at entry. Follow fields,
+occupied enum payloads, Box contents and occupied element positions.
+References are selectors and do not add owning edges. The state reached
+through a shared handle is also outside the handle's owning tree. Index
+handles into pools can describe cyclic logical graphs without making
+ownership cyclic. The ordinary ownership rules maintain this boundary
+through moves and exclude exchanges between a proper ancestor and its
+descendant. In the small model, a tree is inductive, and Lean proves that
+a nonempty selection and a preserved transfer give a smaller tree.
+
+For each feasible incoming history at a call, the actual must deliver
+the same retained value as the selection of a nonempty owning path of the
+entry tree. Verify both origin and preservation. A candidate origin
+records the selected entry part when the operation selects or moves it.
+Replacement, reconstruction and loss of the proof of identity end that
+origin. An effect overlapping the selected value also ends its unchanged
+entry-content proof, unless ordinary state facts prove the relevant
+selection and contents are kept. Keep every alternative at a join and
+require the condition on each. This is evidence about the state and
+value, checked at the transfer. It requires no runtime ancestry tags.
+
+| Form | Candidate evidence | Runnable example |
+| --- | --- | --- |
+| Interior reference | A valid path rooted at the measured referent, followed by a nonempty owning projection to the entry part. Preserve the captured selection and its contents through rebinding, writes and calls. A change to a disjoint sibling can preserve both. | [Borrowed tree count](../../../tests/programs/recursive_tree.wf) |
+| Destructuring and move | The operation takes the old part of the owner, gives it to its new binding and invalidates any reference into the consumed owner as usual. The origin denotes the moved value and does not retarget those references. | [Owned list drain](../../../tests/programs/tail_list.wf) |
+| Window removal | Removal transfers the actual old element. Prove that the removed position names an entry element and preserve its origin through later moves or destructuring. A current index can name a different value after a shift, insertion or exchange. For successive `take_back` on an entry window, each removal leaves the remaining prefix with its former entries. | [Owned window descent](examples/window.wf) |
+
+The active kernel describes `take_back` as moving the last filled slot
+and reducing the length, and its location walk records the removed value
+from the version before the operation. That relationship is local to the
+operation. The candidate still needs the connection to the activation's
+entry window. The model checks origin transport for two successive
+removals, a sibling replacement, a same-value root selection, a shifted
+selection and a freshly allocated child. A frame which first recurses and
+then updates the returned child can satisfy the descent obligation before
+the update. A later call must separately establish the entry origin and
+preservation of its own actual.
+
+### Callbacks and the composition boundary
+
+Module checks keep the declared callee or formal, the actual mapping and
+the result of checking the decrease against the declared boundaries. A
+formal whose measure must be used at a recursive transfer supplies a
+compatible measure interface. Binding must preserve the rank that proof
+uses. An absent declaration or a comparison the local module cannot
+establish remains an explicit outcome of its edge check. This evidence
+can be produced without reading another implementation. Keep the
+conservative generic reach of draft CALL-6 for its local summary analysis.
+At composition use the resolved edges, including those from nested
+function actuals and interface-group members, to decide which concrete
+transfers owe a decrease. Composition accepts a cyclic unmeasured edge
+only with the caller mark required by rule 3. A cyclic edge with a
+written measure and a failed comparison rejects. The mark check walks
+the finite graph of calls to marked boundaries and requires a grounded
+reason for every body mark. A local module's judgment uses declared
+interfaces, as under draft MOD-8.
+
+In [the callback bundle](examples/callback/modules.wfg), the library's
+`apply` calls a formal with the same argument. The client's first
+version returns immediately. The [second body](examples/callback/client-recursive.wf.in)
+preserves the callback's signature and the instantiation at the entry,
+but calls `apply` with a smaller actual. The library checks the same
+symbolic edge and produces the same evidence in both versions. The
+acyclic instance owes no decrease at that edge. The recursive instance
+owes a decrease on both transfers and fails at the unchanged transfer
+from `apply`. A separate pair in the same bundle decreases on both
+transfers. Lean's composition examples use one equal library record and
+vary the client edge. The native builds of both versions exercise the
+current Whitefoot compiler, including the finite execution of a cycle
+that the candidate refuses because one edge forwards unchanged.
+
+## Arguments and scope
+
+**A.** Assume that every wait this call and its transitive work needs
+is satisfied, each required computation is scheduled, primitives do
+finite ordinary work, and external resources remain available. The
+entry and all its synchronous and spawned callees are unmarked. Their
+ordinary loops decrease, and every recursive transfer decreases in its
+component. All outgoing calls to different components decrease in the
+acyclic component order. By well-founded induction on those orders,
+each required callee at that entry finishes. In one activation, follow
+its finite control structure. For a measured loop, induct on the
+header rank for the continuation of that loop, and use the same
+finite-region argument for its body, inner loops and calls. Counted
+loops give a finite induction on trips. This proves finite completion
+from the entry through return, propagated exits and finite cleanup.
+Even a self-tail transfer is a logical recursive edge. Each completed
+wait contributes finite work and a return to the continuation, so the
+finite execution uses only finitely many of them. A host outcome that
+never arrives or a join whose child never completes violates the wait
+premise. Process termination and exhaustion are the separate external
+ends described by WAIT-2 and SCOPE-3.
+
+**B.** Apply the same finite-region argument to each guard evaluation
+and each block. Their calls are unmarked and cannot wait. A false guard
+ends that evaluation and can leave the statement waiting. It can be
+evaluated again after a relevant change, and there need be no bound on
+the number of evaluations over the whole lifetime of the statement.
+A selected block reaches its exit, which releases the held objects.
+The statement's progress before selection still depends on its guard
+and the applicable WAIT-2 premises. For R5 the first context keeps
+stepping in the loop and never releases the object. A competing
+unguarded statement cannot take effect while that hold persists.
+
+**C.** Take a program without any marked function. From a point of an
+active strand, either it reaches a legal wait, or the remaining prefix
+of ordinary work falls under the induction for A and B and finishes.
+Include a suspended caller's join as a wait and treat a permitted
+overlap member as its own strand, as draft WAIT-2 does. The model of
+finite regions excludes an infinite *own-step* segment with no legal
+wait or completion. To turn this into a claim about global turns,
+enabled strands must receive their steps. A schedule that stutters
+forever while a strand is ready is a counterexample to that stronger
+claim without a scheduling premise. The main Lean model separates
+`ReachesWaits`, `Fair` and `StarvationFree` in
+[Interpreter.lean](../../../proof/Whitefoot/Interpreter.lean).
+The local termination argument does not establish unconditional fairness
+or prove that a runtime discharges it. A group which waits forever for
+false guards can still satisfy the local premise.
+
+**D.** Consider an infinite sequence of a strand's own steps with no
+legal wait. Assume it takes only finitely many unmeasured loop backedges
+or unmeasured recursive edges, then start after the last. A finite
+nesting of active source frames is present at that point. At each new
+call, component order decreases, or a measured edge within a component
+decreases in the entry rank. An infinite chain of such calls is
+impossible. With finitely branching activation bodies, infinite total
+work then requires some activation with infinite local work, hence an
+infinite ordinary loop or infinite work in an entered body. Descend
+through the finite nesting of loops in that activation. The innermost
+infinite repetition has infinitely many continuing edges, which either
+are unmeasured or contradict well-founded decrease. The same argument
+applies to a loop that repeatedly calls a terminating helper. Thus some
+unmeasured site of a marked function is taken infinitely often, even if
+several sites participate. A marked `spin` gives a one-site example.
+Marked code still can spin continuously. This step imposes no
+requirement to wait on an unmeasured backedge.
+
+The [standalone model](Model.lean) defines small steps independently of
+rank checking. A finite path to a halted command excludes an infinite
+path with the same outcomes by step determinism. `finiteRegion` proves
+that path from `Checked`, and `A` and `B` specialize it to an unmarked
+call and a wait-free region. `B` needs only the checked book of
+nonwaiting functions. The model resolves a host operation, join or
+successful atomic grant through an explicit outcome function. Each
+grant used by A supplies a state in which the checked guard returns
+true. Earlier guard attempts use the separately checked region from B.
+The model does not run a scheduler or represent host release failures,
+source parsing, lock implementation, or machine allocation. Structured
+regions stand for already checked normal and abrupt continuations.
+Ownership is modeled as a finite tree with a checked relation to its
+selected parts. Its correspondence to every Whitefoot storage operation,
+the modular evidence interface, and C and D are paper arguments.
+
+## Runnable examples
+
+Each row lists a current Whitefoot entry with success or an observation
+boundary, and the verdict after attaching the candidate annotations
+described in the row. The native executables use the candidate probe
+inputs only to select a case.
+
+| Case | Current entry and observation | Candidate judgment |
+| --- | --- | --- |
+| A1 | [Finite](examples/finite.wf), sum of eight indices is 28 | Accept counted iteration with no measure. |
+| A2 | [Finite](examples/finite.wf), scan finds two spaces | Accept scan with `decreases text^.len - at`. |
+| A3 | [Finite](examples/finite.wf), halving eight takes three steps | Accept `halve` with `decreases n`. |
+| A4 | [Tree count](../../../tests/programs/recursive_tree.wf), [list drain](../../../tests/programs/tail_list.wf), [window](examples/window.wf) return status zero | Accept the entry-tree measures. The window loop uses remaining length. |
+| A5 | [Service](examples/service.wf), one item in the queue and no argument returns zero. An extra argument leaves the service waiting for another item and the starter joining. | Accept the unmeasured pump and its starter with both signature marks. |
+| A6 | [Finite](examples/finite.wf), block counts three iterations and calls the scan, then reads back five | Accept the counted block and call through the unmarked, proved scan. |
+| R1 | [Unmeasured](examples/unmeasured.wf), one argument enters `spin_forever` | Reject its unmeasured loop with the function unmarked. |
+| R2 | [Unmeasured](examples/unmeasured.wf), two arguments enter `wait_zero` with one | Reject `decreases remaining` at the unchanged continuing edge. |
+| R3 | [Unmeasured](examples/unmeasured.wf), three arguments enter `self_forever` | Reject the unmarked unmeasured self transfer. |
+| R4 spawn | [Service](examples/service.wf), use the same entry as A5 | With the pump marked and starter unmarked, reject the starter at its propagation obligation. |
+| R4 binding | [Unmeasured](examples/unmeasured.wf), four arguments exercise the instantiated formal | With `spin_forever` marked and the function formal unmarked, reject its binding. |
+| R5 | [Atomic loop](examples/atomic-loop.wf), zero arguments returns zero, one enters the unmeasured loop | Reject the loop inside the atomic block even when the enclosing function is marked. |
+| R6 | [Fresh child](examples/fresh-child.wf), zero arguments returns zero after eight transfers, one grows until the cap | Reject the structural measure at the recursive transfer into the new child. |
+| R7 | [Unmeasured](examples/unmeasured.wf), zero arguments calls `ordinary_return` and returns zero | Reject a marker on `ordinary_return` with no marking cause. |
+| Marked spin | [Unmeasured](examples/unmeasured.wf), one argument reaches the same loop as R1 | Accept the loop with `spin_forever` marked and its call chain marked. |
+
+The controls and finite cases ran in [native CI](https://github.com/Ming-Research/Whitefoot/actions/runs/49780427405)
+on `1a510c8df850040f602f7f525abfada9f3b55337` through
+`termination_research_finite_programs`, `termination_research_marked_controls`
+and `termination_research_concrete_callback_cycles` in the compiler's
+program suite. Each of the four nonreturning argument modes in
+`unmeasured.wf` hit the test's 200 ms deadline. The service's waiting
+mode reported an unresolved guard and an implicit join. The corresponding
+native observations for R5 and R6 are above. These processes were
+separately bounded and the expected outcomes of the finite controls were
+checked independently.
+
+A reproduction can select those named tests on that revision in the fast
+workflow. Under a hosted probe with the current compiler available,
+compile a single-file entry by passing its source path and `-o OUTPUT`.
+For the callback pair use `--graph PATH/modules.wfg --entry callback -o OUTPUT`.
+In a scratch copy of that graph, replace only `client.wf` with
+`client-recursive.wf.in` and repeat. The diverging modes need a process
+deadline and the fresh-child mode needs the address-space ceiling given
+above. For the standalone model run the Lean version pinned in
+`proof/lean-toolchain` on `Model.lean` in hosted CI. It imports only
+Lean's standard library.

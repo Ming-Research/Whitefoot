@@ -245,6 +245,13 @@ structure IntegerDomain where
 def IntegerDomain.values (d : IntegerDomain) : List Int :=
   (List.range (2 ^ d.bits)).map (fun i => Int.ofNat i - d.offset)
 
+def IntegerDomain.read (d : IntegerDomain) (bits : Fin (2 ^ d.bits)) : Int :=
+  Int.ofNat bits.val - d.offset
+
+theorem IntegerDomain.read_mem_values (d : IntegerDomain) (bits : Fin (2 ^ d.bits)) :
+    d.read bits ∈ d.values :=
+  List.mem_map.mpr ⟨bits.val, List.mem_range.mpr bits.isLt, rfl⟩
+
 inductive Expr (n : Nat) where
   | constant (value : Int)
   | read (operand : Fin n)
@@ -269,6 +276,12 @@ theorem Expr.eval_mem_image (e : Expr n) (domains : Fin n → IntegerDomain)
   | binary op l r hl hr =>
       exact List.mem_flatMap.mpr ⟨l.eval args, hl, List.mem_map.mpr ⟨r.eval args, hr, rfl⟩⟩
 
+theorem Expr.fixedWidthFinite (e : Expr n) (domains : Fin n → IntegerDomain) :
+    ∃ image : List Int, ∀ bits : (i : Fin n) → Fin (2 ^ (domains i).bits),
+      e.eval (fun i => (domains i).read (bits i)) ∈ image :=
+  ⟨e.image domains, fun bits => e.eval_mem_image domains _
+    (fun i => (domains i).read_mem_values (bits i))⟩
+
 def imageFloor : List Int → Int := List.foldr min 0
 
 theorem imageFloor_le {xs : List Int} (present : x ∈ xs) : imageFloor xs ≤ x := by
@@ -284,13 +297,17 @@ def Expr.coordinate (domains : Fin n → IntegerDomain) (e : Expr n) (args : Fin
     Nat :=
   (e.eval args - imageFloor (e.image domains)).toNat
 
+theorem commonCoordinate_lt {image : List Int} {old current : Int}
+    (currentInImage : current ∈ image) (decreases : current < old) :
+    (current - imageFloor image).toNat < (old - imageFloor image).toNat := by
+  have lower := imageFloor_le currentInImage
+  omega
+
 theorem Expr.coordinate_lt (e : Expr n) (domains : Fin n → IntegerDomain)
     (args nextArgs : Fin n → Int) (nextBounded : ∀ i, nextArgs i ∈ (domains i).values)
     (decreases : e.eval nextArgs < e.eval args) :
     e.coordinate domains nextArgs < e.coordinate domains args := by
-  have lower := imageFloor_le (e.eval_mem_image domains nextArgs nextBounded)
-  unfold coordinate
-  omega
+  exact commonCoordinate_lt (e.eval_mem_image domains nextArgs nextBounded) decreases
 
 theorem Expr.coordinate_eq (e : Expr n) (domains : Fin n → IntegerDomain)
     (args nextArgs : Fin n → Int) (equal : e.eval nextArgs = e.eval args) :
@@ -487,7 +504,7 @@ def LocalEdge.resolve (binding : Fin formals → Fin functions)
 /-- Each round extends known paths by one edge. A reachable node has a simple
 path, so the size of the concrete inventory suffices. -/
 def reaches (edges : List (Edge n)) (goal : Fin n → Bool) : Fin n → Bool :=
-  Nat.rec goal (fun _ prior source =>
+  Nat.rec (motive := fun _ => Fin n → Bool) goal (fun _ prior source =>
     prior source || edges.any (fun e => e.caller == source && prior e.callee)) n
 
 def recursive (edges : List (Edge n)) (edge : Edge n) : Bool :=
@@ -664,6 +681,7 @@ end ExecutionExamples
 
 #print axioms A
 #print axioms B
+#print axioms Expr.fixedWidthFinite
 #print axioms ExprLex.componentRanked
 #print axioms Part.smaller
 
