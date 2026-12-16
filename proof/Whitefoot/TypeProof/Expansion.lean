@@ -139,7 +139,8 @@ contribute positions to a use. The application fills the interface's
 written header, which holds only type and const parameters [FN-3]. The
 declaration checks its own items even when that list does not match the
 header. A name in an argument list names a group before a type, as
-`expandItemAt` reads it, so at most one rule derives each item. -/
+`expandItemAt` reads it. An item has at most one expanded list even
+though `append` with an empty tail can repeat a derivation. -/
 inductive Expands : NameScope → Point → Site → List TyW → List Argument → Prop where
   | nil (sc pt site) : Expands sc pt site [] []
   | append (sc pt site x xs ys zs) :
