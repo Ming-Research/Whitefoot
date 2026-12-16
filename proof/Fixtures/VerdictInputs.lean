@@ -361,6 +361,18 @@ def contaminated (d : DeclView) (us : List Use := []) : Program :=
 
 def typeUse : Use := sigUse mvFile missingPath 16 38
 def fnUse : Use := useAt mvFile (.path .callable touchPath) 90 125
+
+-- Splitting the written uses across the two items must preserve the
+-- original record, including the order within the function's uses.
+#guard Kernel.L3.SourceRecord.assemble [] == ({} : RecordView)
+#guard
+  let field := sigUse mvFile tallyPath 16 38
+  let result := sigUse mvFile (stdP ["process", "ExitStatus"]) 60 85
+  let exitCall := useAt mvFile (.path .callable (stdP ["process", "exit_status"])) 130 175
+  Kernel.L3.SourceRecord.assemble
+    [(.decl (holderType tallyPath), [field]), (.decl touchMain, [result, fnUse, exitCall])] ==
+      (touching true).view mvFile
+
 def missingType : TyW := [.name missingPath 0]
 def nestedActual : TyW := [.fnArg touchPath 1, .name missingPath 0]
 
