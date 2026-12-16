@@ -107,6 +107,10 @@ Chapter 6 erases derived calls, types and access uses before judging each module
 L3 checks advertised prelude types against fixed declarations and Run. It admits extra classes only for constructors and built-in bounds. A fixed prelude enum must declare each extra variant.
 - rejected: an agent proposed requiring evidence that the toolchain's prelude classes agree with the language declarations; the architect rejected it for the owner, because each user of the module theorem would carry that premise through to the safety proof.
 
+### decision l3-successful-roots-are-proved-in-seven-parts
+L3's successful root types have one item for the model corrections, six shared statements and their composition, and one item for each proof, using the other statements only as premises.
+- rejected: an agent proposed merging the corrections and all six proofs together; the architect rejected it for the owner, because the corrections would wait for the longest proof while other proofs could still rely on definitions with counterexamples.
+
 ### decision lean-entry-walks-report-unfinished
 The Lean model passes fuel separately to entry walks, and both `check` and `composes` return `unfinished` without a verdict when a required walk does not finish.
 - rejected: an agent proposed well-founded walks under a structural bound from chapter 6, proved never to cut a walk after module checks pass; the architect rejected it for the owner, because chapter 6 would also state a rank bound and each of three walks would need a bound and a termination proof.

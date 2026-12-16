@@ -238,8 +238,15 @@ ScopeTypeSources L3 open
 # #1271, piece 11's part 6: ViewOf
 ViewSources L3 open
 
-# #1272, piece 11's part 7: SuccessfulRoots
+# #1272 TypeProof/Roots.lean, piece 11's part 7. successfulRootsHold_of_parts
+# derives SuccessfulRootsHold from the following six open statements.
 SuccessfulRootsHold L3 open
+RootInstanceChecks L3 open
+WrittenConstsEvaluate L3 open
+RootArgumentsLiteral L3 open
+RootValuesConcrete L3 open
+RootFieldsConcrete L3 open
+RootCycleTransfer L3 open
 
 # #1263 TypeProof/ClosureWalk.lean, piece 14's part 2
 ClosureWalkExact L3 proved closureWalkExact
@@ -255,7 +262,7 @@ RootWalksDecide L3 open
 # for one program's declaration facts and written evaluation, including
 # pending signatures. Part 9 (#1341) applies entryConstChecks_of with
 # ConstApplicationSources (#1379), ModuleVerdictSources,
-# InventoryConditionsGiveOnce and written evaluation.
+# InventoryConditionsGiveOnce and WrittenConstsEvaluate (#1318).
 EntryConstChecks L3 open
 EntryFunctionChecks L3 open
 FullArgumentsRead L3 proved fullArgumentsRead
