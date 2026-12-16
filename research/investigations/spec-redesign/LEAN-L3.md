@@ -1259,6 +1259,111 @@ type and const readback proof in `ErasedRequests`, both `proof` and
 `static` passed on `a522c29ed`
 ([run 49733335138](https://github.com/Ming-Research/Whitefoot/actions/runs/49733335138)).
 
+### Binding and application checks (#1283)
+
+At `816da9e4c`, the first conjunct of `ExpandedArguments` in
+`TypeProof/Dependencies.lean` starts with a module of the unit and an
+empty TYPE-6 report. Several parts concern *rejected* declarations.
+The success clauses start with `ArgumentsPass`. These quantifiers also
+cover hand-built records. None of the following probes establishes a
+compiler verdict or reachability from source.
+
+#### Two changes to the executable model
+
+* In `Fixtures/TypeInterface.lean`, `ArgumentOrigins.sameName` puts a
+  function B before or after a binding B that uses itself. Both pass
+  TYPE-6, and both bindings have the same edge. Only the function-first
+  guard for FN-3 condition 7 with payload `["B"]` failed in
+  [run 49768551171](https://github.com/Ming-Research/Whitefoot/actions/runs/49768551171/job/153321131441).
+  GRAM-2 distinguishes the spellings available in source. In
+  `58609a177`, restricting the lookup in `bindingCycles` in `Generics.lean` to
+  bindings left traversal and payload unchanged. Both orders passed
+  [proof](https://github.com/Ming-Research/Whitefoot/actions/runs/49771714413/job/153331907795).
+* A const parameter whose type is `Run<Run<u8>>` has one argument at
+  each head. Stripping the outer referent leaves an inner Run in an
+  argument position. At `d516c68c2`, `runFacts` evaluated to true. The
+  accompanying Lean implication derives `SourceFormat`, `ArgumentsPass`,
+  `WrittenItem` and absence of an expansion from that Boolean equality.
+  The separate `completeRecord` guard includes `VerdictInputs.judgedClean`
+  on a one-file bundle. This tests the executable reports and verdict
+  with the fixture selector. The guard does not prove `ModulesPass`.
+  Only the expected TYPE-8 report failed in
+  [run 49773917570](https://github.com/Ming-Research/Whitefoot/actions/runs/49773917570/job/153339434838).
+  Thus token shape alone cannot repair the success statement.
+  In `b80c8a7b7` both that guard and the one for an outer `Run<u8>`
+  failed in [run 49774656458](https://github.com/Ming-Research/Whitefoot/actions/runs/49774656458/job/153341979161).
+  In `86e5bbdd4` the only change was to apply TYPE-8 to const parameter
+  types in `writtenType8Faults` in `Chapter6.lean`. Both guards and the `u64`
+  control passed [proof](https://github.com/Ming-Research/Whitefoot/actions/runs/49774661198/job/153341997668).
+  They use the declaration site. Test distinct token sites when joining
+  the trailing roots from #1270, including a raw function argument whose
+  children already have their own pass.
+
+#### Which statement needs which evidence
+
+* In `Fixtures/ConstSources.lean`, `shortField` promises two children and writes
+  one. It passes the executable sufficient test for `ArgumentsPass`,
+  fails `SourceRecord.shape` and gives `none` on the referent.
+  `FullArguments.absent` rules out any other derivation.
+  `FullArguments.reads` relates a successful read to `Expands` in both
+  directions. Existence from independent checks is still owed.
+* `ArgumentOrigins` proves a `MemberUse` of bare `Tag` where the
+  declaration requires `Tag<T>`. The introducing function has no raw
+  items, entries or argument reports. The interface and module cite
+  FN-2 condition 1 at the member. Preserve that site under DIAG-4.
+  Trace the nominal subterm back through `forwards` to the very member
+  and occurrence before substitution. A forwarded parameter only
+  renames an index. For a binding-supplied subterm require the path
+  from the supplying token to the binding that wrote the occurrence.
+  An arbitrary report elsewhere in that interface would prove too little.
+* Other temporary guards at `d516c68c2` passed the same executable
+  bundle test. They include bare `Tag` as a const parameter type, a
+  constructor missing a function argument and its supplied control,
+  and a direct exchange carrying a written type. The last record is a
+  call probe without operands. Recheck these against the parallel
+  changes when they land. In #1270 at `db2a361a9`, `isTypeRoot` includes
+  the trailing type roots. In #1379 at `c8242c67e`, `constructionFault`
+  compares ordered kinds and the direct exchange checks the written
+  list. In that version `rawItems` keeps constructor heads for paths
+  and positions, and `WrittenItem` uses `expansionItems` for the actual
+  children. A variant spelling need not itself resolve as a type.
+* In the same probes the fixture allowed `place_back` to be selected
+  as a function actual. The reader returned the function with no
+  actuals and `functionHeader` returned `none`. A missing signature
+  differs from a known empty header. Require availability from the
+  prelude provider for the function-header equality where needed.
+  Keep field projection independent of that equality.
+  `PartTypes.instantiate` uses only the child-list half of fullness
+  at a function node, and both halves at a nominal.
+
+#### Proof dependencies to test
+
+1. Retain the raw diagnostic domain, including incomplete parents.
+   For success use source evidence along with `ArgumentsPass`.
+   `moduleVerdictSources_of_parts` in `ModuleVerdicts.lean` obtains the latter
+   from original reports and resolution before calling the field proof.
+   `ModuleFields.source_field` already receives `passed.source`.
+   Carry that evidence in `Formed` for `PartTypes.projected_fields`.
+   Derive any needed agreement of selected declarations from inventory
+   and module lookup facts available before fields. Requiring
+   `Declarations` at the first call would require its result as input.
+2. Relate `bindingDeps` to `BindingStep` before expansion. Use the
+   module-row lemmas of `WrittenCycles` on a returning walk. Bound a
+   shortest return by local declarations, allowing imported successors
+   outside that bound. Prove the reverse path carried in each frontier
+   is a witness and that suppression of seen heads preserves reachability.
+3. Prove report inclusion and origins separately from existence.
+   For existence, partition complete prefixes and decrease on child
+   tokens or on the remaining acyclic binding path in the writer's
+   scope. Recover the ordered list before using the projection laws
+   of #1282. Check kinds and scope before projecting to `ArgumentType`.
+   #1383 can use the list result at the applications it recovers.
+   Position and receiver proofs for const slots remain separate.
+
+These are proof obligations. A green fixture run leaves
+`ExpandedArguments` open until the checks and the laws compose and
+all premises have proofs.
+
 ### Typing's statements (#1059)
 
 #1059's research read piece 11's five statements against the model of
