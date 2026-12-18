@@ -616,7 +616,7 @@ MemberJoinLaunch L12 open
 # #1128 ConcurrencyProof/JoinAvailable.lean
 MemberJoinAvailable L12 open
 # #1129 ConcurrencyProof/JoinReduce.lean
-MemberJoinReduce L12 open
+MemberJoinReduce L12 proved memberJoinReduce
 # #1130 ConcurrencyProof/JoinReplay.lean
 MemberJoinReplay L12 open
 # #1131 ConcurrencyProof/JoinOrder.lean
