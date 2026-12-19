@@ -342,11 +342,12 @@ private theorem deepEdit {v v' : Owned} {i j : Nat} {rest : Path} {x : Option Ow
       w.setAt (j :: rest) x = some w' ∧ ps.set? i (some w') = some ps' ∧ v' = .agg h t ps' := by
   cases v <;> simp only [Owned.setAt] at h <;> try contradiction
   split at h <;> try contradiction
-  rename_i w old
+  split at h <;> try contradiction
+  rename_i w get
   split at h <;> try contradiction
   rename_i w' edit
   obtain ⟨ps', put, rfl⟩ := rel_map_some h
-  exact ⟨_, _, _, _, _, _, rfl, old, edit, put, rfl⟩
+  exact ⟨_, _, _, _, _, _, rfl, get, edit, put, rfl⟩
 
 /-- Follow the two paths until they separate or one ends. Equal old
 subtrees are needed only when the observed path ends first. -/
@@ -740,6 +741,9 @@ private theorem dropAll (h : Keeps m n) (acts : List ActId) : Keeps m (n.dropAct
   exact ⟨⟨h.valid.record, roots, fun a ha => h.valid.acts a (sub a ha), h.valid.strands⟩, h.up,
     h.members, h.live, h.log⟩
 
+private theorem dropOne (h : Keeps m n) (act : ActId) : Keeps m (n.dropActivation act) :=
+  h.dropAll [act]
+
 private theorem count (h : Keeps m n) (x : StrandId) (c : Counts)
     (le : (n.counts x).started ≤ c.started) : Keeps m (n.setCounts x c) := by
   have w : Wider n (n.setCounts x c) := by
@@ -1063,29 +1067,33 @@ private theorem returned {results : List Owned} (ok : Valid m) (id : Used m t.id
     (step : applyControl env m t f fs (.ret results) accs eff = .next n e) :
     ControlFacts env m n t f (.ret results) := by
   have h := Keeps.refl ok
-  have done : Thread m { t with frames := [] } := ⟨id, fun _ mem => by cases mem⟩
+  simp only [applyControl] at step
+  split at step
+  · cases step
+  split at step
+  · rename_i root
+    cases step
+    exact stopped ok _ (.inl (List.isEmpty_iff.mp (Bool.and_eq_true_iff.mp root).1))
   cases fs with
   | nil =>
-    simp only [applyControl] at step
-    repeat' split at step
+    simp only [List.isEmpty_nil, eq_self_iff_true, ↓reduceIte] at step
+    repeat' (split at step <;> try (rename_i hc; simp at hc; done))
     all_goals first
-      | contradiction
+      | (cases step; done)
       | (cases step
-         apply stopped ok
-         left
-         simpa using (Bool.and_eq_true_iff.mp ‹(_ && _) = true›).1)
-      | (cases step; exact (h.set _ done).control)
-      | (cases step; exact ((h.write ‹_›).set _ done).control)
+         refine Keeps.control (Keeps.set h _ ?_)
+         exact ⟨id, fun _ mem => by cases mem⟩)
+      | (cases step
+         refine Keeps.control (Keeps.set (h.write ‹_›) _ ?_)
+         exact ⟨id, fun _ mem => by cases mem⟩)
   | cons g gs =>
-    simp only [applyControl] at step
-    repeat' split at step
+    simp only [List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte] at step
+    repeat' (split at step <;> try (rename_i hc; simp at hc; done))
     all_goals first
-      | contradiction
+      | (cases step; done)
       | (cases step
-         apply stopped ok
-         left
-         simpa using (Bool.and_eq_true_iff.mp ‹(_ && _) = true›).1)
-      | (cases step; exact ((((h.emit _ _).dropAll [f.act]).writes ‹_›).set _ ⟨id, rest⟩).control)
+         refine Keeps.control (Keeps.set (((h.emit _ _).dropOne f.act).writes ‹_›) _ ?_)
+         exact ⟨id, rest⟩)
 
 private def incrementSite (m : Machine P) (o : StrandId) :=
   m.setCounts o {m.counts o with sites := (m.counts o).sites + 1}
@@ -1271,10 +1279,11 @@ private theorem control (ok : Valid m) (ht : Thread m t) (frames : t.frames = f 
     all_goals first
       | contradiction
       | (cases step
-         refine (((h.count _ _ ?_).emit _ _).set _ ht).control
+         refine Keeps.control (Keeps.set ((h.count _ _ ?_).emit _ _) _ ht)
          exact Nat.le_refl _)
       | (cases step
-         refine (((((h.count _ _ ?_).emit _ _).writes ‹_›).write ‹_›).set _ (here next)).control
+         refine Keeps.control
+           (Keeps.set ((((h.count _ _ ?_).emit _ _).writes ‹_›).write ‹_›) _ (here next))
          exact Nat.le_refl _)
   | input dest next =>
     simp only [applyControl] at step
@@ -1481,16 +1490,18 @@ private theorem progressAt {src : StepSource} (ok : Valid m) (step : stepAt c en
     rename_i st found
     split at step <;> try contradiction
     split at step <;> try contradiction
+    dsimp only at step
     split at step <;> try contradiction
     rename_i u made
     cases step
     obtain ⟨valid, up, members⟩ := produced ok made
     have ht := (ok.strands st (List.mem_of_find?_eq_some found)).later up
-    refine ⟨(valid.set _ ht).commit _, ?_⟩
-    intro p hp
-    change p ∈ u.members
-    rw [members]
-    exact hp
+    refine ⟨Valid.commit (Valid.set valid _ ?_) _, ?_⟩
+    · exact ht
+    · intro p hp
+      change p ∈ u.members
+      rw [members]
+      exact hp
   | terminate =>
     simp only [stepAt] at step
     split at step <;> try contradiction
@@ -1865,10 +1876,8 @@ private theorem orderedStep (choice : env.overlap f.origin (m.counts f.origin).s
     ∃ ks, applyControl env m t f fs (.overlap es cells next) accs eff =
       .next ((out.1.emit t.id ks).setStrand { t with frames := out.2 ++ { f with point := next } :: fs })
         eff := by
-  intro out
-  refine ⟨?_, ?_⟩
-  swap
-  · simp only [applyControl, choice, Bool.false_eq_true, ↓reduceIte, incrementSite, out] <;> rfl
+  simp only [applyControl, choice, Bool.false_eq_true, ↓reduceIte, incrementSite]
+  exact ⟨_, rfl⟩
 
 private theorem takenLaunch (ok : Valid m)
     (run : Running c env m t f fs store evs (.overlap es cells next))
@@ -1894,8 +1903,9 @@ private theorem takenLaunch (ok : Valid m)
   have siteEq : site = (m.counts f.origin).sites :=
     congrArg Counts.sites (Machine.afterRow_counts m t.id store evs f.origin)
   obtain ⟨batch, strands, names⟩ := started v t.id f.origin site cells t.reach 0 es
-  have d : (v.counts f.origin).started = (m.counts f.origin).started :=
-    congrArg Counts.started (preparedCount m t.id f.origin store evs)
+  have d : (v.counts f.origin).started = (m.counts f.origin).started := by
+    have count := congrArg Counts.started (preparedCount m t.id f.origin store evs)
+    exact count
   have old : v.strands = m.strands := Machine.afterRow_strands _ _ _ _
   change out.1.strands = _ at strands
   change out.2 = _ at names
@@ -1933,8 +1943,9 @@ private theorem orderedLaunch (ok : Valid m)
   have siteEq : site = (m.counts f.origin).sites :=
     congrArg Counts.sites (Machine.afterRow_counts m t.id store evs f.origin)
   obtain ⟨batch, strands, frames⟩ := ordered v f.origin site 0 es
-  have d : (v.counts f.origin).started = (m.counts f.origin).started :=
-    congrArg Counts.started (preparedCount m t.id f.origin store evs)
+  have d : (v.counts f.origin).started = (m.counts f.origin).started := by
+    have count := congrArg Counts.started (preparedCount m t.id f.origin store evs)
+    exact count
   change out.2 = _ at frames
   rw [d] at frames
   have present : t ∈ noted.strands := by
@@ -1979,8 +1990,7 @@ private theorem launch (restrict : MemberFactsRestrict) (places : MemberPlacesSt
   refine ⟨by rw [names, columnSize], by rw [names]; exact distinct .., ?_, ?_⟩
   · refine ⟨_, additions, fs, frames, parent, rfl, reach, solo.mode, solo.empty, solo.active,
       ?_, ?_⟩
-    · rw [names, columnSize]
-      exact columnSize _ _ _
+    · rw [names, columnSize, columnSize]
     intro j z entry args hz ha
     rw [names, columnAt _ _ ha] at hz
     have eqz : b.frame.origin ++ [d + j] = z := Option.some.inj hz
