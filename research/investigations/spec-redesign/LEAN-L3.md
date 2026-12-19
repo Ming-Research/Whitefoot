@@ -3393,7 +3393,10 @@ passes, the result of `operationTypes` on a complete expansion. Where
 that list is absent, `callTy` asks the supplier nothing, so the premise
 has nothing to check. The filtered list could name types `callTy` never
 passes: for `cvt::<u8, Missing>` it kept `[u8]`, while `callTy` passes
-no list. The exchange's TYPE-9 placement question now comes from
+no list. The guards after `conversionRow` in
+`Fixtures/ConstSources.lean` check both directions: a supplier wrong
+only at the list a binding supplies to `cvt::<B>` fails the premise,
+and one wrong only at that surviving `[u8]` passes it. The exchange's TYPE-9 placement question now comes from
 `intermediateQuestions` in `Chapter6.lean`. It is still asked when
 OP-10 rejects written arguments on a direct `swap`, as a separate
 question about the operand's type. The example after

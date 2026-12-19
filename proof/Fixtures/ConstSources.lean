@@ -666,6 +666,23 @@ private def conversionRow (grouped : Bool) : Bool :=
 #guard conversionRow false
 #guard conversionRow true
 
+-- The supplier premise reads the list callTy passes. A supplier wrong
+-- only at the binding's complete list fails it. One wrong only at a list
+-- that no call passes, as the failed expansion's surviving `u8`, does not.
+private def suppliedAt (wrong : List Kernel.Ty) (p : Program) : Kernel.L3Params :=
+  let inv := Kernel.Inventory.ofProgram fixtureParams l3Fixture p
+  { l3Fixture with opResult := fun op ts operands =>
+      if op == "cvt" && ts == wrong then some .u8 else Kernel.opRowType inv [] op ts operands }
+
+private def groupedConversion : Program :=
+  program { (convert false) with targs := [tyN "B"] } []
+    [ifaceView "Types" [] (cat 3 8) [{ name := "S" }, { name := "D" }],
+     bindingView "B" "Types" [tyP "u8", tyP "u64"] [] (cat 10 18)]
+
+#guard Kernel.L3.externalResults fixtureParams (suppliedAt [.int 16 false] groupedConversion) groupedConversion
+#guard !Kernel.L3.externalResults fixtureParams (suppliedAt [.u8, .u64] groupedConversion) groupedConversion
+#guard Kernel.L3.externalResults fixtureParams (suppliedAt [.u8] missingType) missingType
+
 -- A bad application has no result, but it still has operands. Their
 -- place lookups precede the semantic rejection of the application.
 private def missingValue : Program :=
