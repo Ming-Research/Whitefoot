@@ -485,3 +485,7 @@ Each arrival of the Lean model's symbolic code lists the values of its own its e
 ### decision prepared-lean-rows-prove-their-lookup
 The Lean case runner proves each lookup equals direct row construction for the full source point and actual activation, using an equality stored with each prepared row.
 - rejected: an agent proposed using a plain table with targeted checks and full case comparisons; the architect rejected it for the owner, because those checks cannot establish equality at points and activations the cases never reach.
+
+### decision row-edit-takes-the-access-selection-as-a-premise
+L4's `RowEditShares` takes the selection of the access's own location in the store before the access as a premise, which the node induction supplies access by access within an event.
+- rejected: an agent proposed proving that selection inside `RowEditShares` by induction on the access's place in its event; the owner rejected it, because the statement receives the correspondence facts of one access only and cannot prove facts about earlier accesses.

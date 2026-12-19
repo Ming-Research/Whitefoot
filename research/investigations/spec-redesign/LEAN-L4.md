@@ -3684,27 +3684,43 @@ and the checked destination type at each write.
 event and `CompareAt` at the store `x.before` before the access. The
 comparison `CompareAt.2.1` asks `Loc.selectsUnder` of the access's own
 location at `x.before`. For an operand that names no reference variable
-(`holderOf = none`) `RowComparison.direct` gives it from `x.operandAt` and
-`x.before` alone. For an operand written through a reference variable `r`,
-`RowComparison.operand` reads `r`'s selection through `holder`, which asks
-`targetsShared` in the store of the access. The statement supplies it only at
-`s`.
+`RowComparison.direct` gives it from `x.operandAt` and `x.before` alone. For
+an operand written through a reference variable `r`, `RowComparison.operand`
+reads `r`'s selection through `holder`, which asks `targetsShared` in the
+store of the access, and the statement supplies it only at `s`.
 
 An access after the first of its event sees a store the earlier accesses
 changed: an assignment consumes its operands before it writes, a call or
 `init` consumes its operands in order, and an update takes its target before
-it evaluates the other arguments. Reads leave the store as it is, so the
-operands of the reads of an event, and of an exchange's writes through the
-address saved at its reads (`RowContext.swap_positions`), are resolved at `s`.
-For a later consumption or write through `r`, `r`'s selection must be kept
-across the earlier accesses of the event, which is `RowEditWalk` for `r` at
-each of them, and its tests for those accesses come from `evStep` surviving
-`r`. That is an induction on the access's place in the event, inside this
-statement's proof and before #1334's induction over events.
+it evaluates the other arguments. Keeping `r`'s selection across those
+accesses is `RowEditWalk` for `r` at each of them, with tests from `evStep`
+surviving `r`. `RowEditShares` receives the correspondence facts of one
+access only, so it cannot prove facts about the earlier ones. The statement
+therefore takes the selection of the access's own location at `x.before` as
+a premise, and the row induction (#1334) supplies it by advancing through the
+accesses of an event and applying `RowEditShares` to each earlier access.
+Per kind of access, in accepted programs:
+
+- After reads only the store is the boundary store, and `targetsShared` with
+  `RowComparison.operand` gives the selection. #1334 takes it from its
+  boundary invariant.
+- An assignment's write follows the consumption of its operands. The holder of
+  the written place survived them (`evStep` checks `accessRejection` after
+  `useLeaves`), so each consumption passed the tests for it and left the
+  descriptor words its selection reads (`wordsKept`). #1334 applies the
+  theorem to each consumption for that holder.
+- An end take's length write follows the take and the write of its target.
+  Its address is the one the first length read saved (`takeAddresses`), and
+  the write of the target is a binding that no selection reads.
+- An exchange's second write follows the first. Both reads leave the store
+  as it is, [OP-11] with decision `swap-excludes-possible-ancestry` excludes
+  the first target being a proper ancestor of the second, so the second
+  target still selects the address its read saved.
+
 `proof/Whitefoot/OwnProofs/RowEditAccess.lean` proves what does not depend on
-it: the tests `keepsTests` of a write, a marked take and a consumption from
-the static comparison (`keeps_write`, `keeps_consume`, `write_tests`,
-`consume_tests`), the typing of every selected place and base
+the premise: the tests `keepsTests` of a write, a marked take and a
+consumption from the static comparison (`keeps_write`, `keeps_consume`,
+`write_tests`, `consume_tests`), the typing of every selected place and base
 (`targets_typed`), the primitive-write case of `writeEffect`
 (`primitive_no_proper`), roots with no declared type (`untyped_root_apart`)
 and the length word of a storage (`word_apart`).

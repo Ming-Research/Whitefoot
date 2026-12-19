@@ -1806,7 +1806,24 @@ def RowBindingShares : Prop :=
 /-- No final survival hypothesis. The holder may be ended or rebound
 in the very next event. For a pop the tests protect the last slot and
 the later length write separately. A marked take uses the write test.
-Neither the tests nor the equality of descriptors are inputs. -/
+Neither the tests nor the equality of descriptors are inputs.
+
+The selection of the access's own location in the store before the access
+is a premise (`CompareAt` asks for it), supplied by the row induction
+(#1334), which advances through the accesses of one event and applies this
+statement to each earlier one. It holds in an accepted program for four
+kinds of access:
+- an access after reads only, where the store is the boundary store, by
+  `targetsShared` and `RowComparison.operand`;
+- an assignment's write, after the consumption of its operands, which leave
+  every descriptor word the selection reads as it was, because the holder of
+  the written place survived them [OP-12, REF-2];
+- an end take's length write, after the take and the write of its target:
+  its address is the one its first read saved (`takeAddresses`) and the
+  write of the target is a binding;
+- an exchange's second write: both reads leave the store as it is, and
+  [OP-11] excludes the first target being a proper ancestor of the second,
+  so the second target still selects the address saved by its read. -/
 def RowEditShares : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty)
     (pre : List (Ev Ty)) (e : Ev Ty) (s : Store) (prior : List RowEvent) (G : TargetMap)
@@ -1816,6 +1833,8 @@ def RowEditShares : Prop :=
     d.boundary pre s prior → d.prefixFacts pre s prior →
     x.atEvent pre e sa → x.factsAt sa →
     CompareAt d.context val d.m.store x.before d.f.act →
+    (∃ (l : Loc Ty) (y : Sel), l ∈ sa.locs ∧ l.selectsUnder d.R.tc val x.before d.f.act G y ∧
+      x.access.place ∈ y.places) →
     targetsShared d.R.tc val s (d.R.rootTy d.st.frames s) d.b d.f.act G a = true →
     h ∈ a.holders → h ∈ (evStep d.context a e).1.holders → h.invalid = none → h.name ∉ e.boundRefs →
     w.Witness d.R.tc val d.f.act G x.before (d.R.rootTy d.st.frames x.before) d.b h →
