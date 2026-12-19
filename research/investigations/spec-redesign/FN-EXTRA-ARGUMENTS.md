@@ -7,13 +7,15 @@ constructions and calls through function formals or interface members.
 ## Before the draft and model changes
 
 [Proof CI on `42552d08a`](https://github.com/Ming-Research/Whitefoot/actions/runs/49776348251/job/153347864859)
-ran the program records in `proof/Fixtures/ExtraGenericArguments.lean`
-through the draft Lean model's full module verdict. The fixture printed
-the selected rule, stage, byte span and payload. It also checked that the
-typed calls of the accepting member-forwarding programs retain their
-actual function. The fixture exits with an error when any expectation
-differs, which is the reported build failure on this revision. Coverage
-and syntax checks passed in the same run.
+built `proof/Fixtures/ExtraGenericArguments.lean` against the draft Lean
+model's full module verdict, and its build failed. The fixture throws an
+error that lists every case when any expectation differs. The record kept
+of that run has no Lean error lines, so a [replay on a trial commit](https://github.com/Ming-Research/Whitefoot/actions/runs/50481385072/job/155764002397)
+built the same tree with one workflow file added and printed the fixture's
+message beside the fixture's own `examples` list. The replay ends with
+`lake exit status: 1`, and its only error is the fixture's `#eval` at line
+139. The table is that message: the stage, rule, byte span and payload of
+each case before the change.
 
 | Written form | Verdict before the change |
 | --- | --- |
@@ -38,7 +40,9 @@ For members, `Declarations.fnTarget` reads the ordinary function lookup
 and `resolveFnsAt` has no result for a binding member. The report
 producers also use that lookup, and the qualified lookup failure yields
 no FN-3 report from `Names.missRejection`. The missing typed call in
-both positive probes exposes the lost target independently of the verdict.
+both positive probes exposes the lost target independently of the verdict;
+the fixture's message printed `raw forwarding: []` and `binding forwarding: []`
+where it expects the call to `take` with `f`.
 
 ## Qualified interface formals
 
@@ -52,9 +56,11 @@ in-scope interface introduction. This run exercised the active manifest.
 ## Lean model results
 
 The [strengthened baseline on `1b158b44b`](https://github.com/Ming-Research/Whitefoot/actions/runs/49782186079/job/153367971990)
-failed the callable fixture. Both forwarding paths lost the typed call
-and the edge to the selected second member, and the qualified interface
-formal was missing from the typed call.
+failed the callable fixture. Its workflow printed
+`raw forwarding: calls [], edges []` and `binding forwarding: calls [], edges []`:
+both forwarding paths lost the typed call and the edge to the selected
+second member. It also printed `qualified formal: []`, so the qualified
+interface formal was missing from the typed call.
 
 The [proof check on `06618990`](https://github.com/Ming-Research/Whitefoot/actions/runs/49789755543/job/153394017375)
 passed the same assertions. The new direct-call reports mark the callee
@@ -65,17 +71,30 @@ suffix at their own sites. The fixture also checks the selected
 interface formal at a nonzero position, the two refinement failures, and
 the member-forwarding cycle.
 
-The [joint proof trial on `215c6b73`](https://github.com/Ming-Research/Whitefoot/actions/runs/49790340766/job/153395998889)
-checked this work with #1379 at `4436fc115`. The trial used one argument
-renderer and one callee-span helper for both sets of diagnostics.
+The [joint proof trial on `215c6b732`](https://github.com/Ming-Research/Whitefoot/actions/runs/49790340766/job/153395998889)
+ran `static` and `proof` on a merge of this work with the branch of #1379
+at `4436fc115`. That commit is not in this branch's history. In the merged
+source, `extraCallArgs` reads the callee's span through #1379's
+`boundCalleeSite`, and both branches render written arguments with
+`argumentSpelling` (`git show --cc 215c6b732`). The run shows only that the
+merged tree passes both checks, with both branches' fixtures; it prints
+nothing about the shared helpers. This branch still has its own
+`calleeArgumentSite`, and whichever branch lands second resolves that
+name as the trial did.
 
 ## Review regressions
 
 The [review baseline on `69ef40dfd`](https://github.com/Ming-Research/Whitefoot/actions/runs/49794275499/job/153409549099)
-accepted the two mismatching receiver signatures, dropped the selected
-actuals from instance requests, and reported condition 9 on uses of an
-invalid binding table. The record view could not express a callable's
-qualified interface application in that baseline.
+failed its build, and the record kept of it has no error lines. A [replay
+of that tree](https://github.com/Ming-Research/Whitefoot/actions/runs/50481385250/job/155764002913)
+printed the fixture's message. It accepted the mismatching interface
+receiver and the mismatching qualified formal, where the fixture expects
+FN-4 condition 1 at the raw argument. Its instance requests printed as
+`([], [exit_status …], [])`, with none of the three calls to `take` the
+fixture expects. A use of an invalid binding table carried FN-3 condition 9
+(`A::bogus` or `A::m` with `u8`) beside the table's condition 4 reports.
+In that tree `WTok.fnArg` held only a path and an argument count, so the
+record view could not express a callable's qualified interface application.
 
 The [proof check on `65ce580be`](https://github.com/Ming-Research/Whitefoot/actions/runs/49806995341/job/153453633230)
 accepted `fn Work<T>::run` and `fn Work<U>::run` in the same scope and kept
@@ -89,11 +108,16 @@ diagnostic when a use named either its undeclared entry or a declared
 member alongside that entry.
 
 The [second review baseline on `7a8b3e26a`](https://github.com/Ming-Research/Whitefoot/actions/runs/49828325196/job/153529236335)
-accepted `fn Work<u8>::run` when only `Work<T>` was in scope. It also
-accepted a nested function actual with a mismatching signature. The
-three local qualified uses failed the source record checks. A binding
-missing its interface type argument gave condition 3 at its declaration
-and also condition 9 at the suffixed use of its member.
+also failed its build without recorded error lines. Two replays of that
+tree, [one](https://github.com/Ming-Research/Whitefoot/actions/runs/50481384972/job/155764001921)
+and [one that printed the whole message](https://github.com/Ming-Research/Whitefoot/actions/runs/50482606498/job/155767728285),
+show that it accepted `fn Work<u8>::run` when only `Work<T>` was in scope
+and accepted a nested function actual with a mismatching signature. The
+fixture's check of the three local qualified uses printed
+`source records for member uses: [false, false, false]`. A binding missing
+its interface type argument gave condition 3 at its declaration, bytes
+50–65, and also condition 9 at the suffixed use of its member, bytes
+810–830.
 
 The [proof check on `12a708bd6`](https://github.com/Ming-Research/Whitefoot/actions/runs/49840563059/job/153572752005)
 passed the same fixture after the module model changed. `fn Work<u8>::run`
