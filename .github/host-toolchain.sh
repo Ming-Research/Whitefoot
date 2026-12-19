@@ -260,19 +260,23 @@ EOF
 case $(cat "$TOOLCHAIN_TEST_CLOCK") in
 120)
     # Return with the installer pending so the waiter must poll again.
-    printf '%s
-' 122 > "$TOOLCHAIN_TEST_CLOCK"
+    printf '%s\n' 122 > "$TOOLCHAIN_TEST_CLOCK"
     ;;
 122)
-    printf '%s
-' 125 > "$TOOLCHAIN_TEST_CLOCK" || exit 1
+    printf '%s\n' 125 > "$TOOLCHAIN_TEST_CLOCK" || exit 1
     : > "$HOST_TOOLCHAIN_DIR/release" || exit 1
     await-file "$HOST_TOOLCHAIN_DIR/status"
     ;;
-*)
+125)
     # A missing publication ends the wait at its simulated deadline.
-    printf '%s
-' 132 > "$TOOLCHAIN_TEST_CLOCK"
+    printf '%s\n' 132 > "$TOOLCHAIN_TEST_CLOCK"
+    ;;
+*)
+    # A sanitizer wait past its deadline must not poll. Let the installer
+    # finish so even a waiter that ignores the deadline can return.
+    : > "$HOST_TOOLCHAIN_DIR/unexpected-poll" || exit 1
+    : > "$HOST_TOOLCHAIN_DIR/release" || exit 1
+    await-file "$HOST_TOOLCHAIN_DIR/status"
     ;;
 esac
 EOF
@@ -291,12 +295,10 @@ EOF
         # after a budget from install start would already have expired.
         HOST_TOOLCHAIN_DIR=$work/default
         HOST_TOOLCHAIN_LIMIT=12
-        printf '%s
-' 100 > "$TOOLCHAIN_TEST_CLOCK" || exit 1
+        printf '%s\n' 100 > "$TOOLCHAIN_TEST_CLOCK" || exit 1
         sh "$me" start > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
         [ ! -f "$HOST_TOOLCHAIN_DIR/status" ] || { echo 'self-test: start waited for the install' >&2; exit 1; }
-        printf '%s
-' 120 > "$TOOLCHAIN_TEST_CLOCK" || exit 1
+        printf '%s\n' 120 > "$TOOLCHAIN_TEST_CLOCK" || exit 1
         sh "$me" wait > "$work/out" 2>&1 || {
             echo 'self-test: the background wait failed' >&2
             cat "$work/out" >&2
@@ -308,8 +310,7 @@ EOF
             cat "$work/out" >&2
             exit 1
         }
-        printf '%s
-' 140 > "$TOOLCHAIN_TEST_CLOCK" || exit 1
+        printf '%s\n' 140 > "$TOOLCHAIN_TEST_CLOCK" || exit 1
         sh "$me" wait > "$work/out" 2>&1 || {
             echo 'self-test: a delayed default wait rejected a successful install' >&2
             cat "$work/out" >&2
@@ -320,36 +321,46 @@ EOF
         # pending install and then its completed status past that deadline.
         HOST_TOOLCHAIN_DIR=$work/late-sanitizer
         HOST_TOOLCHAIN_LIMIT=1
-        printf '%s
-' 1000 > "$TOOLCHAIN_TEST_CLOCK" || exit 1
+        printf '%s\n' 1000 > "$TOOLCHAIN_TEST_CLOCK" || exit 1
         sh "$me" start sanitizers > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
-        printf '%s
-' 2001 > "$TOOLCHAIN_TEST_CLOCK" || exit 1
+        printf '%s\n' 2001 > "$TOOLCHAIN_TEST_CLOCK" || exit 1
         expect_sanitizer_timeout() {
-            if sh "$me" wait sanitizers > "$work/out" 2>&1 ||
-                ! grep -qx 'host toolchain: the install did not end in 1 s' "$work/out" ||
-                [ -f "$HOST_TOOLCHAIN_DIR/unexpected-poll" ]; then
+            wait_code=0
+            sh "$me" wait sanitizers > "$work/out" 2>&1 || wait_code=$?
+            if [ -f "$HOST_TOOLCHAIN_DIR/unexpected-poll" ]; then
+                echo "self-test: the $1 sanitizer wait polled past its deadline" >&2
+                cat "$work/out" >&2
+                return 1
+            fi
+            if [ "$wait_code" -eq 0 ] || ! grep -qx 'host toolchain: the install did not end in 1 s' "$work/out"; then
                 echo "self-test: the $1 sanitizer install did not time out" >&2
                 cat "$work/out" >&2
                 return 1
             fi
         }
         expect_sanitizer_timeout pending || exit 1
+        if [ -f "$HOST_TOOLCHAIN_DIR/status" ]; then
+            echo 'self-test: the sanitizer installer finished before release' >&2
+            cat "$HOST_TOOLCHAIN_DIR/status" "$HOST_TOOLCHAIN_DIR/log" >&2
+            exit 1
+        fi
         : > "$HOST_TOOLCHAIN_DIR/release" || exit 1
         await-file "$HOST_TOOLCHAIN_DIR/status" || exit 1
+        if ! grep -qx '0 2001' "$HOST_TOOLCHAIN_DIR/status"; then
+            echo 'self-test: the released sanitizer installer failed to publish a successful late completion' >&2
+            cat "$HOST_TOOLCHAIN_DIR/status" "$HOST_TOOLCHAIN_DIR/log" >&2
+            exit 1
+        fi
         expect_sanitizer_timeout late || exit 1
 
         # Completion at the deadline is timely even when the caller is late.
         HOST_TOOLCHAIN_DIR=$work/timely-sanitizer
-        printf '%s
-' 1000 > "$TOOLCHAIN_TEST_CLOCK" || exit 1
+        printf '%s\n' 1000 > "$TOOLCHAIN_TEST_CLOCK" || exit 1
         sh "$me" start sanitizers > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
-        printf '%s
-' 2000 > "$TOOLCHAIN_TEST_CLOCK" || exit 1
+        printf '%s\n' 2000 > "$TOOLCHAIN_TEST_CLOCK" || exit 1
         : > "$HOST_TOOLCHAIN_DIR/release" || exit 1
         await-file "$HOST_TOOLCHAIN_DIR/status" || exit 1
-        printf '%s
-' 5000 > "$TOOLCHAIN_TEST_CLOCK" || exit 1
+        printf '%s\n' 5000 > "$TOOLCHAIN_TEST_CLOCK" || exit 1
         sh "$me" wait sanitizers > "$work/out" 2>&1 || {
             echo 'self-test: a delayed sanitizer wait rejected an on-time install' >&2
             cat "$work/out" >&2
