@@ -152,8 +152,8 @@ ran commit `06125e7d6dd512f767ef7620ad2af5fe9b9efef0` on GitHub's
 173.63 s and the sample 0.06 s, both exit 0. The scratch copy built with
 `rustc 1.100.1`, not the repository's pinned nightly, because the archive
 left out `rust-toolchain.toml`. [prepare.sh](prepare.sh) now copies it
-and `.cargo`; no run has yet shown the pinned toolchain in the copy. The
-report gave these SHA-256 digests.
+and `.cargo`. The [first sweep](RESULTS.md) confirmed the pin in the
+scratch copy. The earlier sample gave these SHA-256 digests.
 
 | File | SHA-256 |
 | --- | --- |
@@ -187,6 +187,9 @@ not formed instead of stopping the walk, so the row case checks that
 listing.
 
 ## Extraction, graph tool and calibration
+
+The [first results](RESULTS.md) include the failed growth criteria, the
+coverage gaps and the job that produced each table.
 
 These carry the comparison past the pilot, as
 [Where each comparison runs](../../investigations/carried-invariants/README.md#where-each-comparison-runs)

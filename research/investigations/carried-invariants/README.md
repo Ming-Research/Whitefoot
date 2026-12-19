@@ -277,3 +277,13 @@ as direct range controls. Check a separate derived composition with a
 field containing their declaring type, and the existing
 [nested range fixture](../../../compiler/src/semantic/kernel/sources/tests/invariants/adversarial.rs).
 Keep real workloads, unmodified fixtures and these derived inputs separate.
+
+## First observations
+
+The [first comparison](../../experiments/carried-invariants/RESULTS.md)
+found matching ordered items on 52 small graphs. At the fork, 21 of 27
+refusal comparisons crossed the 1.2 limit. In the checker the facts,
+goals and nonzero derivation counters doubled with the items, while
+five allocation series crossed 2.2. This falsifies the joint linearity
+hypothesis at depths already measured. The first observations leave
+deeper checker runs, downstream coverage and the choice of limit open.
