@@ -1422,7 +1422,7 @@ theorem select_source (st : AState Ty) (p : RPlace Ty) (v : Nat) (bs : List (Str
       exact ⟨j, by simp [hx, hj], hts⟩
 
 section
-variable {C P : Type} [Code C P] [DecidableEq Ty] {d : RowContext C P Ty}
+variable {C P : Type} [Code C P] [DecidableEq Ty] {d : RowRun C P Ty}
 
 /-- The static description immediately before an event has resolved both
 walks. No assumption about its survival at the end of the node is needed. -/
@@ -1434,7 +1434,7 @@ theorem prefix_good {pre : List (Ev Ty)} (hp : pre <+: d.node.evs) :
   rw [(pass.atNode hj).before] at hi
   have good : Joins.Good (fun _ => True) d.input :=
     Option.some.inj (Option.some.inj hi) ▸ (pass.goodAt hj).1
-  unfold RowContext.captures capturesThrough
+  unfold RowRun.captures capturesThrough
   apply Joins.fold_inv (fun s : CaptureState Ty => Joins.Good (fun _ => True) s.input) good
   intro s hs e he
   have mem : e ∈ ((d.b.nodes[d.j]?).getD {}).evs := by
