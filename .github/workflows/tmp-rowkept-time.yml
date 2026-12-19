@@ -1,0 +1,40 @@
+# Temporary: the build time of proof/Whitefoot/OwnProofs/RowKept.lean alone,
+# over main's kept Lake build, to attribute a proof-build-cached overrun.
+name: tmp-rowkept-time
+on:
+  push:
+    branches: ['wf-try/**']
+jobs:
+  time:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install the pinned Lean toolchain
+        working-directory: proof
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Restore main's kept Lake build directory
+        uses: actions/cache/restore@v4
+        with:
+          path: proof/.lake
+          key: proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-${{ hashFiles('proof/**/*.lean', '!proof/.lake/**') }}
+          restore-keys: |
+            proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-
+      - name: Build the module's imports
+        working-directory: proof
+        run: |
+          grep -m1 'model name' /proc/cpuinfo
+          perl ../.github/run-check.pl --row proof-build-cached rowkept-imports lake build \
+            Whitefoot.OwnProofs.RowCreate Whitefoot.OwnProofs.Cover Whitefoot.OwnProofs.RowEdit \
+            Whitefoot.OwnProofs.RowPrefixBindings Whitefoot.OwnProofs.RowPrefixReferences \
+            Whitefoot.OpProof.WindowFacts 2>&1 | grep -E '^== |Built|error' | tail -60
+      - name: Build the module alone
+        working-directory: proof
+        run: |
+          perl ../.github/run-check.pl --row proof-build-cached rowkept-alone lake build \
+            Whitefoot.OwnProofs.RowKept 2>&1 | grep -E '^== |Built|error|RowKept' | grep -v 'warning' | tail -40
