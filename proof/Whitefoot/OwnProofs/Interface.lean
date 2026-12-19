@@ -583,6 +583,11 @@ def slotFilled (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (q : Pl
       | none => false
   | _ => true
 
+/-- The result position of a waiting call, judged in the current store
+under the root types of the waiting stack [FN-3, OP-12]. -/
+def pendingPosition (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (t : Ty) (d : Place) : Bool :=
+  typedAt tc s rt t d
+
 /-- The places a row of activation `act` of body `b` may leave without a value
 of its type's shape outside the activation: the places `dests` its control
 writes later, and the targets each reference parameter its row reaches was
@@ -723,7 +728,7 @@ def PendingHeld (R : Realized C P Ty) (m : Machine P) (g : Frame P) (rest : List
     ∀ z ∈ a.holders, z.invalid = none → ∀ x, m.store.root? (.binding g.act z.name) = some x →
       holes.all (fun d => !x.selectsInside d) = true) ∧
   ∀ d ∈ above.dests, ∃ fa ja b t, R.nodeOf above.point = some (fa, ja) ∧ R.prog[fa]? = some b ∧
-    b.result = some t ∧ typedAt R.tc m.store (R.rootTy (g :: rest) m.store) t d = true
+    b.result = some t ∧ pendingPosition R.tc m.store (R.rootTy (g :: rest) m.store) t d = true
 
 /-- The frames of the stack `frames` below `above` wait on calls and agree,
 each but at the places `holes` the frames above it write on their return, and

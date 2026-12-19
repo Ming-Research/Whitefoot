@@ -7353,6 +7353,50 @@ def payloadUpdateResumed (L : Lowered) (tag : Nat) : Bool :=
 #guard !selectionAgrees payloadCells (replaceThenUpdatePayload 1) (0, 2)
 #guard !selectionRealizes payloadCells (replaceThenUpdatePayload 1) 1
 
+/-- Move the only box out of slot zero for an in-place update. The
+callee returns it unchanged [OP-12]. -/
+def updateSlot : Lowered :=
+  { prog := [{
+      locals := [("w", "Slots<Box<u64>>", .own)],
+      nodes := [
+        nd [.init "w" (.leaf (lit (full [boxed (u 4)])))] [1],
+        nd [.update (at_ "w" [.index "Slots<Box<u64>>" 0]) 1 [] []] [2],
+        nd [.scopeExit [["w"]]] [3], nd [retStatus 0] []] },
+    { params := [("v", "Box<u64>", .own)], result := some "Box<u64>",
+      nodes := [nd [.ret (some (.leaf (mv (B "v")))) none] []] }],
+    facts := [(0, .ltLen 0 (B "w"))] }
+
+/-- Test the local implication at writeback. Compare the waiting
+store to one with only its length changed to zero. The latter is a
+constructed state, with no claim that a run reaches it. Both have
+the same vacant physical slot and the same declared element type. -/
+def slotResultChecks : Option (List (Bool × Bool × Bool)) := do
+  let some (m, f, .ok s _ (.ret [v])) := stepAt updateSlot (1, 0) | none
+  let [_, g] := (← m.strands.head?).frames | none
+  let [d] := f.dests | none
+  let (c, a, _) ← nodeAt? cells updateSlot.prog updateSlot.pr 0 2
+  let root := Place.binding g.act "w"
+  let original := s.dropActivation f.act
+  guard (g.point == (0, 2) && d == root.below (Layout.slotPath 0) && a.holders.isEmpty &&
+    wordAt original root Layout.len == some 1 && fitsTy cells "Box<u64>" v)
+  let shorter ← original.put (root.below [Layout.len]) (some (.owned (u 0)))
+  [original, shorter].mapM fun before => do
+    let rt := frameTypes updateSlot [g] before
+    let agrees := fun (st : Store) (holes : List Place) =>
+      frameAgrees cells (valOf [] g.act) st m.trace (frameTypes updateSlot [g] st) c.body g.act holes [] a
+    guard ((before.get? d).isNone && typedAt cells before rt "Box<u64>" d && agrees before [d])
+    let after ← before.put d (some (.owned v))
+    guard (after.get? d == some (.owned v))
+    return (slotFilled cells before rt d, pendingPosition cells before rt "Box<u64>" d, agrees after [])
+
+#guard premisesHold updateSlot
+#eval expectEq "slot update with a marked take and a successful return"
+  (let r := checkRun updateSlot
+   (r.exit, r.of "realizes" ++ r.of "RowEventsAgree" ++ r.of "FrameAgrees" ++ r.of "StaticValidityIsRefValid"))
+  (some 0, [])
+#eval expectEq "slot counted by the window, pending position, agreement after writeback"
+  slotResultChecks (some [(true, true, true), (false, false, false)])
+
 /-- Remove the last element, then select a reference argument in the same node. -/
 def popThenSelect (steps : List (StepR T)) : Lowered :=
   { prog := [{
