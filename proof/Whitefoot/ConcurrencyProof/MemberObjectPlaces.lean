@@ -227,10 +227,11 @@ private theorem noBindings (act : ActId) (args : List (String × Held)) :
   intro _ he
   cases he
 
-private theorem noEnds (a : Store) (act : ActId) :
+private theorem noEnds (a : Machine P) (act : ActId) :
     ∀ k ∈ activationEnd a act, NoWrite r k := by
-  unfold activationEnd
-  split <;> simp [NoWrite]
+  intro k hk
+  obtain ⟨_, rfl⟩ := activationEnd_scope hk
+  simp [NoWrite]
 
 /-- Changes that preserve the observation of a single root, including
 frame changes and steps affecting the count of outstanding handles. -/
@@ -276,11 +277,17 @@ private theorem Quiet.emit (s : StrandId) {ks : List EvKind} (safe : ∀ k ∈ k
   split <;> rename_i test
   · rw [ite_eq_left test] at log
     exact ⟨rfl, rfl, rfl, rfl, log, fun _ h => h, fun _ h => .inl h⟩
-  · exact .refl _
+  · rw [ite_eq_right test] at log
+    exact ⟨rfl, rfl, rfl, rfl, log, fun _ h => h, fun _ h => .inl h⟩
 
 private theorem Quiet.store (b : Store) (eq : b.root? r = m.store.root? r) :
     Quiet o r m {m with store := b} :=
   ⟨eq, rfl, rfl, rfl, ⟨[], by simp, by simp⟩, fun _ h => h, fun _ h => .inl h⟩
+
+private theorem Quiet.dropActivations (target : Target o r) (acts : List ActId) :
+    Quiet o r m (m.dropActivations acts) :=
+  ⟨dropRoots target m.store acts, rfl, rfl, rfl, ⟨[], by simp [Machine.dropActivations], by simp⟩,
+    fun _ h => h, fun _ h => .inl h⟩
 
 private theorem Quiet.update {x : ObjId} {ob : Obj} (lookup : m.obj? x = some ob)
     (v : Obj) (same : v.live = ob.live) : Quiet o r m (m.setObj x v) :=
@@ -773,7 +780,7 @@ private theorem pending (ok : Valid o r m) {t : Strand P} {p : Pending} {eff : L
     split at h <;> try contradiction
     cases h
     refine Quiet.action (Quiet.set ?_ _ good) ok
-    exact (Quiet.emit t.id (noEnds m.store act)).trans (Quiet.store _ (dropRoot ok.target _ _))
+    exact (Quiet.emit t.id (noEnds m act)).trans (Quiet.dropActivations ok.target [act])
 
 private theorem Quiet.setBoth (q : Quiet o r m n) (x : StrandId) (c : Counts) :
     Quiet o r (m.setCounts x c) (n.setCounts x c) := by
@@ -803,11 +810,11 @@ private theorem created (ok : Valid o r m) (origin : m.originOf s = x)
   refine Action.post ?_ (write.setBoth x c)
   have orig : b.originOf s = x := origin
   have recd : b.record = true := ok.records
-  have shape : u = {b with trace := b.trace ++ #[⟨s, .create i, x, false⟩, ⟨s, .access w, x, false⟩]} := by
-    simp [u, Machine.emit, recd, orig]
-  rw [shape]
   let es : List Event := [⟨s, .create i, x, false⟩, ⟨s, .access w, x, false⟩]
-  let a := ({b with trace := b.trace ++ es.toArray} : Machine P).setCounts x c
+  have shape : u = { b.noteBindings [.create i, .access w] with trace := b.trace ++ es.toArray } := by
+    simp [u, Machine.emit, Machine.noteBindings, recd, orig, es]
+  rw [shape]
+  let a := ({ b.noteBindings [.create i, .access w] with trace := b.trace ++ es.toArray }).setCounts x c
   change Action o r x m a
   have trace : a.trace.toList = m.trace.toList ++ es := by
     simp [a, Machine.setCounts, b, addObject]
@@ -922,11 +929,18 @@ private theorem returned {env : Env} {t : Strand P} {f : Frame P} {fs : List (Fr
     all_goals first
       | (cases move; done)
       | (cases move; exact Quiet.endRun _ _)
+      | (rename_i write; obtain q := Quiet.write target write; cases move
+         refine q.set _ ⟨rest, ?_⟩
+         intro p hp
+         simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
+         rcases hp with rfl | rfl
+         · exact fun eq => (target.binding f.act "%spawn-result" eq).elim
+         · trivial)
       | (cases move; exact Quiet.strand _ ⟨rest, owed⟩)
   | cons g gs =>
-    let b := m.emit t.id (activationEnd m.store f.act)
-    have q : Quiet o r m {b with store := b.store.dropActivation f.act} :=
-      (Quiet.emit t.id (noEnds m.store f.act)).trans (Quiet.store _ (dropRoot target _ _))
+    let b := m.emit t.id (activationEnd m f.act)
+    have q : Quiet o r m (b.dropActivation f.act) :=
+      (Quiet.emit t.id (noEnds m f.act)).trans (Quiet.dropActivations target [f.act])
     simp only [applyControl] at move
     repeat' split at move
     all_goals first
@@ -1011,7 +1025,7 @@ private theorem control {env : Env} {t : Strand P} {f : Frame P} {fs : List (Fra
       simpa only [Queue] using (owed.append releases).append drop⟩
     refine Quiet.counts ?_ _ _ rfl
     exact (Quiet.store _ (bindRoot ok.target _ _ _)).trans (Quiet.emit t.id (noBindings _ _))
-  | start entry args dest next =>
+  | start entry args dest next walk =>
     simp only [applyControl] at move
     cases move
     refine Quiet.action ?_ ok
@@ -1152,8 +1166,8 @@ private theorem joined {t : Strand P} {ids : List StrandId} {cells : List Cell}
       (ids.map fun i => (i, 0)) 0 cells = .ok u)
     (results : joinResults u s t.reach ids = .ok v) :
     let acts := ids.map fun i => (i, 0)
-    let b := v.emit s (acts.flatMap (activationEnd v.store))
-    let w := ({b with store := acts.foldl Store.dropActivation b.store} : Machine P)
+    let b := v.emit s (acts.flatMap (activationEnd v))
+    let w := b.dropActivations acts
     Quiet o r m (w.setStrand (Strand.goto {t with mode := .run} next)) := by
   intro acts b w
   have joins : ∀ k ∈ ids.map EvKind.join, NoWrite r k := by
@@ -1167,7 +1181,7 @@ private theorem joined {t : Strand P} {ids : List StrandId} {cells : List Cell}
     exact noEnds _ act _ hk
   have q := ((Quiet.emit (m := m) (o := o) s joins).trans
     (Quiet.reduce target reduce)).trans (Quiet.results target results)
-  exact ((q.trans ends).trans (Quiet.store _ (dropRoots target b.store acts))).set _
+  exact ((q.trans ends).trans (Quiet.dropActivations target acts)).set _
     (Thread.goto (t := {t with mode := .run}) good next)
 
 private theorem newEvents {es : List Event} (trace : n.trace.toList = m.trace.toList ++ es) :
@@ -1213,8 +1227,10 @@ private theorem rowState (ok : Valid o r m) (s : StrandId) (store : Store) (evs 
       u.trace.toList = m.trace.toList ++ events s (m.originOf s) evs := by
   let b := ({m with store} : Machine P).emit s (evs.map RowEvent.toEvKind)
   have shape : b = {m with
-      store, trace := m.trace ++ (events s (m.originOf s) evs).toArray} := by
-    simp [b, Machine.emit, ok.records, events, Function.comp_def, Machine.originOf, Machine.strand?]
+      store, trace := m.trace ++ (events s (m.originOf s) evs).toArray
+      endedBindings := (m.noteBindings (evs.map RowEvent.toEvKind)).endedBindings } := by
+    simp [b, Machine.emit, Machine.noteBindings, ok.records, events, Function.comp_def,
+      Machine.originOf, Machine.strand?]
   have valid : Valid o r b := by
     rw [shape]
     refine ⟨ok.target, ok.records, ok.bound, ?_, ok.threads⟩

@@ -79,8 +79,10 @@ inductive Control (P : Type) where
   | tail (entry : P) (args : List (String × Held)) (rel : List (Place × (Owned → List ObjId)))
   /-- Start a context executing the call at `entry` [WAIT-3]; `dest` is the
   binding of a binding statement, which holds the call's result from the
-  join on, and `none` for a whole statement. -/
+  join on. For a whole statement, `resultRelease` gives the child's
+  derived walk for releasing the result before the child completes. -/
   | start (entry : P) (args : List (String × Held)) (dest : Option Place) (next : P)
+      (resultRelease : Option (Owned → List ObjId) := none)
   /-- Wait for every context this activation started, then go on. -/
   | join (next : P)
   /-- Wait for the context this activation started whose result goes to the

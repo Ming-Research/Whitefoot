@@ -73,7 +73,7 @@ termination_by structural ty
 descriptor and slots. A projection has no machine type cell. -/
 def arrayCells : TypeCells T where
   copy _ := false
-  drop _ := false
+  dropStatus _ := .unavailable
   fields _ := []
   variants _ := []
   elem := tElement

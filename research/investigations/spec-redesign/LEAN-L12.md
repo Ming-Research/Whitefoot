@@ -196,15 +196,23 @@ a step (item 823).
 rest, and `theorems.txt` groups the rows by block.
 
 The five place statements are premises of `memberPlacesStable_of` in
-`ConcurrencyProof/MemberPlaces.lean`. `ConcurrencyProof/MemberLineage.lean`
+`ConcurrencyProof/MemberPlaces.lean`. The proof of `MemberPlaceFrame` in
+`ConcurrencyProof/MemberPlaceFrame.lean` shows that a step from a reachable
+state preserves the existence and subtree contents of every place outside
+its write footprint. `ConcurrencyProof/MemberLineage.lean`
 proves `MemberLineage` directly from the actual execution and
-`MemberFacts` (#1119). The proof of `MemberObjectPlaces` in
+`MemberFacts` (#1119). `ConcurrencyProof/MemberPlaceSources.lean` proves
+`MemberPlaceSources` from the member facts, history, position and
+agreement on the current bindings (#1120). The proof of
+`MemberObjectPlaces` in
 `ConcurrencyProof/MemberObjectPlaces.lean` follows the handle reads through
 frozen objects and rules out outside claims on a private word. The other
-three premises and `MemberPlacesStable` remain open.
+two premises and `MemberPlacesStable` remain open.
 
 For a nested overlap, `ConcurrencyProof/MemberJoin.lean` derives
-`MemberJoinTransfers` from five open statements. Each paused start
+`MemberJoinTransfers` from five statements. `ConcurrencyProof/JoinReduce.lean`
+proves `MemberJoinReduce` from the available targets and copies, including
+removal of the child activations and resumption of the starter. Each paused start
 retains its own interval of protection. `JoinSegments.chain` connects
 the replayed values at child boundaries to the actual column of copies.
 `memberJoinFirstStep_of` also needs the place and ordinary step statements

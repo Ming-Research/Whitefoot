@@ -70,7 +70,7 @@ open Kernel
 structure TRow where
   name : String
   copy : Bool := false
-  drop : Bool := true
+  dropStatus : DropStatus := .allowed
   fields : List String := []
   variants : List (List String) := []
   elem : Option String := none
@@ -99,11 +99,13 @@ def rows : List TRow := [
   { name := "Slots<Box<u64>>", elem := some "Box<u64>", window := true,
     rangeKind := some .contiguous },
   { name := "Array<u64>", copy := true, elem := some "u64", rangeKind := some .contiguous },
+  { name := "ArrayPair", copy := true, fields := ["Array<u64>", "Array<u64>"] },
   { name := "Array<u8>", copy := true, elem := some "u8", rangeKind := some .contiguous },
   { name := "Range<u8>", copy := true, elem := some "u8", rangeKind := some .contiguous },
   { name := "Range<u64>", copy := true, elem := some "u64", rangeKind := some .contiguous },
   { name := "Range<Slots<u8>>", elem := some "Slots<u8>", rangeKind := some .contiguous },
   { name := "Paged<u64>", elem := some "u64", window := true, rangeKind := some .run, pageSize := 4 },
+  { name := "PagedPair", fields := ["Paged<u64>", "Paged<u64>"] },
   { name := "Run<u64>", elem := some "u64", rangeKind := some .run },
   { name := "Ring<u64>", elem := some "u64", window := true, ring := true },
   { name := "Ring<Shared>", elem := some "Shared", window := true, ring := true },
@@ -111,18 +113,20 @@ def rows : List TRow := [
   { name := "RingPair", fields := ["Ring<u64>", "Ring<u64>"] },
   { name := "Ring<Outer>", elem := some "Outer", window := true, ring := true },
   { name := "Rings", fields := ["Ring<Outer>", "Ring<Outer>"] },
-  { name := "Ticket", drop := false, fields := ["u64"] },
+  { name := "Ticket", dropStatus := .declaredNodrop, fields := ["u64"] },
   { name := "Token", fields := ["u64"] },
   { name := "Cell", fields := ["u64"] },
   { name := "Owner", fields := ["Array<u64>"] },
   { name := "Holder", fields := ["Box<u64>"] },
-  { name := "Guard", drop := false, fields := ["Box<u64>"] },
-  { name := "Keeper", drop := false, fields := ["Ticket", "Box<u64>"] },
+  { name := "Guard", dropStatus := .declaredNodrop, fields := ["Box<u64>"] },
+  { name := "Parcel", dropStatus := .declaredNodrop, variants := [["Box<u64>"]] },
+  { name := "Wrapper", dropStatus := .unavailable, fields := ["Guard"] },
+  { name := "Keeper", dropStatus := .unavailable, fields := ["Ticket", "Box<u64>"] },
   { name := "Slots<u64>", elem := some "u64", window := true, rangeKind := some .contiguous },
   { name := "Pair", copy := true, fields := ["u64", "u64"] },
-  { name := "Slots<Ticket>", drop := false, elem := some "Ticket", window := true,
+  { name := "Slots<Ticket>", dropStatus := .unavailable, elem := some "Ticket", window := true,
     rangeKind := some .contiguous },
-  { name := "Chunk", drop := false, fields := ["Slots<u8>", "Slots<Ticket>"] },
+  { name := "Chunk", dropStatus := .unavailable, fields := ["Slots<u8>", "Slots<Ticket>"] },
   { name := "Inner", fields := ["u64"] },
   { name := "Outer", fields := ["Inner", "u64"] },
   { name := "Array<Outer>", elem := some "Outer", rangeKind := some .contiguous },
@@ -131,8 +135,12 @@ def rows : List TRow := [
   { name := "Slots<E>", elem := some "E", window := true, rangeKind := some .contiguous },
   { name := "Top", fields := ["Slots<E>", "Slots<E>"] },
   { name := "BoxHandle", fields := ["Box<u64>", "Shared"] },
+  { name := "NestedHandles", fields := ["BoxHandle", "Shared"] },
   { name := "Either", variants := [["Slots<u8>"], ["u64"]] },
-  { name := "Ring<Slots<u64>>", elem := some "Slots<u64>", window := true, ring := true }]
+  { name := "Ring<Slots<u64>>", elem := some "Slots<u64>", window := true, ring := true },
+  { name := "PairE", fields := ["E", "E"] },
+  { name := "EB", variants := [["Box<u64>"], ["u64"]] },
+  { name := "PairEB", fields := ["EB", "EB"] }]
 
 /-- The row of a type, or the default row. -/
 def row (t : T) : TRow := (rows.find? (·.name == t)).getD { name := t }
@@ -147,7 +155,7 @@ def subscriptOf (t : T) : Subscript :=
 /-- The cells chapter 7 reads, from `rows`. -/
 def cells : TypeCells T where
   copy t := (row t).copy
-  drop t := (row t).drop
+  dropStatus t := (row t).dropStatus
   fields t := (row t).fields
   variants t := (row t).variants
   elem t := (row t).elem
@@ -229,13 +237,16 @@ abbrev Pt := Nat × Nat
 
 /-- A program with the derivation's answers, which the lowering reads, the
 changes `patch` makes to the lowering's rows at some points: the code of a
-counterexample, which departs from the lowering there, the value the code
+counterexample, which departs from the lowering there, or the value of an
+operation chapter 7's events do not model, written where a node writes the
+aggregate of its operands (`Fixtures/SecondCase.lean`), the value the code
 gives each named constant, whose release does no work and whose names are
 distinct (`Code.consts`), and the tests of atomic statements' guards, which
 the program's events name only by the places they read. -/
 structure Lowered where
   prog : Program T
   facts : List (Nat × Query T) := []
+  nodeFacts : List (Pt × Query T) := []
   patch : List (Pt × (Row Pt → Row Pt)) := []
   consts : List (String × Owned) := []
   /-- The test of the guard of the atomic statement whose binding is the
@@ -261,8 +272,10 @@ def patchRow (f : Place → Held → Held) (g : Control Pt → Control Pt) : Row
   | .outside why => .outside why
   | .finish c => .finish (g c)
 
-/-- The derivation at node `j` of function `fn`: the facts listed for `fn`. -/
-def Lowered.pr (L : Lowered) (fn : Nat) (_ : Nat) (q : Query T) : Bool := L.facts.contains (fn, q)
+/-- The derivation gives the function's facts and those specific to this node.
+A bound on a reference may hold only at the node where it is used. -/
+def Lowered.pr (L : Lowered) (fn j : Nat) (q : Query T) : Bool :=
+  L.facts.contains (fn, q) || L.nodeFacts.contains ((fn, j), q)
 
 /-- Go on from the value of a captured symbol: the binding it is read from,
 or, for a literal, its own number. -/
@@ -449,6 +462,11 @@ def evRow (c : Ctx T) (b : Body T) (act : ActId) (st : AState T) (k : Nat) (e : 
         | .displaces =>
           .read q fun old => .write (Place.binding act (tempName "old" k)) old (.write q (srcValue s hs) next)
         | _ => .write q (srcValue s hs) next
+  | .swap p q =>
+    if e.valueWrites.any b.isRef then .outside "an exchange of reference bindings" else
+    resolveRow b act p fun left => onePlace left fun x =>
+      resolveRow b act q fun right => onePlace right fun y =>
+        .read x fun a => .read y fun d => .write x d (.write y a next)
   | .read p => resolveRow b act p fun sel => onePlace sel fun q => .read q fun _ => next
   | .formRef r p => resolveRow b act p fun sel => .write (Place.binding act r) (heldOf sel) next
   | .formRange r base lo hi =>
@@ -509,7 +527,8 @@ def lastRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (nod
       .finish (.create .shared (releaseWalk cells t) (ownedOf (srcValue s hs)) (Place.binding act x) next)
   | .start f args dest =>
     leavesRow b act args fun hs =>
-      .finish (.start (f, 0) (bindingsOf L.prog[f]? hs) (dest.map (Place.binding act)) next)
+      let walk := startResultWalk cells L.prog[f]? dest.isSome
+      .finish (.start (f, 0) (bindingsOf L.prog[f]? hs) (dest.map (Place.binding act)) next walk)
   | .join => .finish (.join next)
   | .joinOne x => .finish (.joinOne (Place.binding act x) next)
   | .handle x h =>

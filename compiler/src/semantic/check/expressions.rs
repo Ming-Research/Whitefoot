@@ -1078,15 +1078,13 @@ impl<'unit> Checker<'_, 'unit> {
                 } else {
                     AccessKind::Move
                 };
-                // [PROV-6] a whole-owner consume may leave only droppable
-                // residual parts; the selected field is moved, not released.
+                // [PROV-6] Check the enclosing declarations separately
+                // from the parts left behind by the move.
                 if !copy && !read_out && !fields.is_empty() {
-                    self.types.reject_partial_consume(
-                        check_context,
-                        local.ty,
-                        &fields,
-                        use_node,
-                    )?;
+                    self.types
+                        .reject_nodrop_projection(check_context, place.nodrop_owner, node)?;
+                    self.types
+                        .reject_partial_consume(check_context, local.ty, &fields, node)?;
                 }
                 let residual_drops = if copy || read_out || fields.is_empty() {
                     Vec::new()

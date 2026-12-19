@@ -844,8 +844,8 @@ A release of a full container needs no emptiness premise [STOR-3].
 A type whose executable release graph has a cycle makes that walk's depth a runtime quantity rather than a compile-time constant, and is admitted: the derived release of such a type is one release action per node type, entering itself where the graph closes, and the walk's depth is the value's own.
 Every compile-time judgment of this rule reads each type once in its corresponding type-ownership closure or executable release graph, so its traversal terminates on cyclic type descriptions.
 
-A consume of a proper sub-place of a value one of whose remaining parts is linear is a partial consume [WIN-3].
-A partial consume is a hard error citing PROV-6 at the complete consumed `place`, naming the residual linear part, with a repair [DIAG-1].
+A consume out of a field or variant payload that ends the owner [WIN-3] requires that every proper prefix of the consumed place, starting at the binding, has a type whose declaration carries no `nodrop` and that each owned part neither on the path nor under the consumed place has drop [OWN-1].
+Failure is a partial consume, a hard error citing PROV-6 at the complete consumed `place`, naming the first enclosing type declared `nodrop` in that order or, when all prefixes pass, the residual linear part, with a repair [DIAG-1].
 The refusal is stated over the consume, so it reaches every consuming use of that sub-place [OWN-1].
 
 A type parameter's bound is a capability filter on its argument [GRAM-2]: `T: copy` requires an argument that can be copied, `T: drop` requires one that can be dropped, and a parameter written with no bound requires nothing; every judgment of this rule inside that declaration's body reads the bound.
@@ -882,7 +882,7 @@ Parts are vocabulary for effect rows and the overlap judgment only: no program f
 This vocabulary is ordinary: a user function may declare the same rows a built-in operation declares.
 
 [WIN-3] There is no take operation and no hole.
-A move out of a field or out of `Box` content consumes the whole owner: the owner ceases to exist, its other affine parts take their compiler-derived release [STOR-3], and a remaining linear part is a hard error citing WIN-3 at the complete consumed `place`, with a repair [DIAG-1].
+A move out of a field, a variant payload field or `Box` content, judged by [PROV-6], consumes the whole owner. The owner ceases to exist and its other affine parts take their compiler-derived release [STOR-3].
 A destructuring consume binds the fields it names and covers the rest with `..` [GRAM-4], and an own-place `arm` does the same [GRAM-10].
 A move out of a window slot or an array element is a hard error citing WIN-3 at that `place`, with a repair [DIAG-1].
 Assigning over a live owned place releases the old value when it is affine and is a hard error citing WIN-3 at the target `place` when it is linear.

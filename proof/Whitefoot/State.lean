@@ -1266,6 +1266,10 @@ def write (st : State σ) (root : String) (place : SPath) (w : WriteKind) (ver :
     | none => st
   | none => st
 
+/-- The version that holds target `i`'s new content under its condition
+[STATE-3]. An effect write takes this version's value from the arrival. -/
+def writtenVersion (ver : String) (i : Nat) : String := ver ++ "#" ++ toString i
+
 -- spec STATE-3 079f469e2396537b
 /-- A write through a reference whose value is several paths: each target's
 root gets the new version under the condition that selects that target, and
@@ -1277,7 +1281,7 @@ def writeThrough (st : State σ) (ref : String) (targets : List RefTarget) (plac
     | some old =>
       match st.tyOf old with
       | some ty =>
-        let fresh := ver ++ "#" ++ toString i
+        let fresh := writtenVersion ver i
         let chosen := ver ++ "?" ++ toString i
         let update := match region with
           | some row => Ver.region old (st.rangeSource t.root ref) row

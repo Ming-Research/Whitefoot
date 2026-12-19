@@ -253,7 +253,8 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
         let recorded = recorded.lock().unwrap_or_else(PoisonError::into_inner);
         let annotated = !recorded.wait_signatures.is_empty() && (recorded.wait_signatures.contains(&function.name.as_str())
             || form.blocks.iter().flat_map(|block| &block.instructions).any(|instruction| {
-                matches!(instruction, IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. })
+                matches!(instruction, IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. }
+                    | IrAnalysisInstruction::ContextStart { call, .. })
                     if (inputs.names.function)(call.callee).is_some_and(|name| name.rsplit("::").next()
                         .is_some_and(|part| recorded.wait_signatures.contains(&part))))
             }));
@@ -373,12 +374,7 @@ pub(crate) fn wait_summary(function: &CheckedFunction, form: &IrFunction) -> Wai
                         path: form.analysis.nodes[origin.node.index()].clone(), location: None,
                     });
                 }
-                IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. }) => {
-                    let start = form.analysis.regions[origin.statement.index()].node.is_some_and(|node| {
-                        function.waiting.context_starts.contains(&form.analysis.nodes[node.index()])
-                    });
-                    if !start { summary.callees.push(call.callee); }
-                }
+                IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. }) => summary.callees.push(call.callee),
                 _ => {}
             }
         }
@@ -405,7 +401,7 @@ fn source_inputs(function: &CheckedFunction, form: &IrFunction, inputs: &Analysi
             .iter()
             .flat_map(|block| &block.instructions)
             .filter_map(|instruction| match instruction {
-                IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. }) => Some(call.callee),
+                IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. } | IrAnalysisInstruction::ContextStart { call, .. }) => Some(call.callee),
                 _ => None,
             }),
     );

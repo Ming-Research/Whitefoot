@@ -194,7 +194,7 @@ def Control.waits {P : Type} : Control P → Bool
   | .endExecution _ _ _ => true
   | .atomicBegin _ _ _ => true
   | .close _ _ _ => true
-  | .start _ _ _ _ => true
+  | .start _ _ _ _ _ => true
   | .join _ => true
   | .joinOne _ _ => true
   | _ => false
@@ -368,7 +368,7 @@ def Control.places {P : Type} : Control P → List Place
   | .call _ _ dests _ => dests
   | .ret _ => []
   | .tail _ _ rel => rel.map (·.1)
-  | .start _ _ dest _ => dest.toList
+  | .start _ _ dest _ _ => dest.toList
   | .join _ => []
   | .joinOne dest _ => [dest]
   | .overlap _ cells _ => cells.map (·.cell)
@@ -389,7 +389,7 @@ def Control.passes {P : Type} : Control P → List Held
   | .call _ args _ _ => args.map (·.2)
   | .ret results => results.map Held.owned
   | .tail _ args _ => args.map (·.2)
-  | .start _ args _ _ => args.map (·.2)
+  | .start _ args _ _ _ => args.map (·.2)
   | .overlap members _ _ => members.flatMap fun x => x.2.map (·.2)
   | _ => []
 
@@ -609,8 +609,8 @@ def HandlesCountedIn {P : Type} (m : Machine P) : Prop :=
 `siteCode_startArgsAreValues` proves this for every `SiteCode`. -/
 def StartArgsAreValues {C P : Type} [Code C P] (c : C) : Prop :=
   ∀ (pt : P) (act : ActId) (r : StrandReach) (s s' : Store) (accs : List RowEvent) (entry : P)
-    (args : List (String × Held)) (dest : Option Place) (next : P),
-    execRow r (Code.rowAt c pt act) s [] = .ok s' accs (.start entry args dest next) →
+    (args : List (String × Held)) (dest : Option Place) (next : P) (walk : Option (Owned → List ObjId)),
+    execRow r (Code.rowAt c pt act) s [] = .ok s' accs (.start entry args dest next walk) →
     ∀ a ∈ args, ∃ v, a.2 = .owned v
 
 /-- What the execution under `env` reaching `m` gives chapter 12's
@@ -680,7 +680,7 @@ def Control.outsideCopies {P : Type} (ctl : Control P) : Bool :=
   let namesOk := fun (args : List (String × Held)) => args.all fun a => !a.1.startsWith copyPrefix
   (ctl.places ++ ctl.passes.flatMap Held.places).all Place.outsideCopies &&
     match ctl with
-    | .call _ args _ _ | .start _ args _ _ | .tail _ args _ => namesOk args
+    | .call _ args _ _ | .start _ args _ _ _ | .tail _ args _ => namesOk args
     | .overlap entries _ _ => entries.all fun e => namesOk e.2
     | .atomicBegin _ h _ => h.words.all Place.outsideCopies
     | _ => true
