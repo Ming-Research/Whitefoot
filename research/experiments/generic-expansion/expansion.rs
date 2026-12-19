@@ -44,6 +44,10 @@ pub(super) struct Names {
     // A supply site written at an argument position of a parent site.
     pub supplies: BTreeMap<usize, BTreeSet<(usize, usize)>>,
     pub bindings: BTreeSet<usize>,
+    // The template a nominal site is written in, which requests it.
+    pub owners: BTreeMap<usize, usize>,
+    // Each const parameter's written type, read before template formation.
+    pub const_types: HashMap<DeclarationId, IntegerType>,
     pub positions: BTreeMap<usize, (String, u64)>,
     // Written dependency edges this comparison does not model.
     pub unmodeled: BTreeMap<&'static str, usize>,
@@ -86,10 +90,12 @@ struct Phase {
     // each reached instance names, and the binding roots.
     expected: BTreeSet<Arrival>,
     supplied: BTreeSet<Arrival>,
+    nominals: BTreeSet<Arrival>,
     materialize: BTreeSet<Arrival>,
     roots: BTreeSet<(usize, Key)>,
     // Observer: the same relations from the compiler's requests.
     actual: BTreeSet<Arrival>,
+    observed_nominals: BTreeSet<Arrival>,
     materialized: BTreeSet<Arrival>,
     bound_roots: BTreeSet<(usize, Key)>,
     seeds: Vec<(Origin, Key)>,
@@ -116,11 +122,11 @@ impl Phase {
         for (caller, edges) in &full.requests {
             for edge in edges {
                 let arrival = (caller.clone(), edge.site, edge.key.clone());
-                if phase.names.kinds.get(&edge.site) == Some(&"supply") {
-                    phase.supplied.insert(arrival);
-                } else {
-                    phase.expected.insert(arrival);
-                }
+                match phase.names.kinds.get(&edge.site) {
+                    Some(&"supply") => phase.supplied.insert(arrival),
+                    Some(&"nominal") => phase.nominals.insert(arrival),
+                    _ => phase.expected.insert(arrival),
+                };
             }
             // Every instance with a function argument materializes it.
             for (slot, arg) in caller.args.iter().enumerate() {
@@ -235,19 +241,23 @@ impl Phase {
     fn arguments(&mut self, cx: &TypeContext<'_>, values: &GenericSubstitution)
         -> Result<Vec<Id>, CheckStop>
     {
-        assert!(values.region_arguments().is_empty(), "region axis in trace");
+        // A key has no region axis. Count where the compiler's has one.
+        if !values.region_arguments().is_empty() {
+            *self.names.unmodeled.entry("region axis").or_default() += 1;
+        }
         let mut result = Vec::new();
         for (key, value) in values.entries() {
             result.push(match value {
                 GenericArgument::Type(ty) => self.ty(cx, *ty)?,
                 GenericArgument::Function(function) => self.function(cx, *function)?,
                 GenericArgument::Const(value) => {
-                    match key {
-                        GenericParameterKey::Source(declaration) => {
-                            let ty = cx.const_generic_type(*declaration)?;
-                            self.constant(cx, *value, ty)?
-                        }
-                        GenericParameterKey::Member { .. } => self.names.opaque(&mut self.terms, "observed const"),
+                    let ty = match key {
+                        GenericParameterKey::Source(declaration) => self.names.const_types.get(declaration).copied(),
+                        GenericParameterKey::Member { .. } => None,
+                    };
+                    match ty {
+                        Some(ty) => self.constant(cx, *value, ty)?,
+                        None => self.names.opaque(&mut self.terms, "observed const"),
                     }
                 }
             });
@@ -296,7 +306,7 @@ impl Phase {
     fn observed_origins(&self, supplies: &BTreeSet<Arrival>) -> Counts {
         let mut incoming = BTreeMap::<&Key, BTreeSet<Origin>>::new();
         let mut outgoing = BTreeMap::<&Key, Vec<(usize, &Key)>>::new();
-        for (caller, site, callee) in self.actual.iter().chain(supplies) {
+        for (caller, site, callee) in self.actual.iter().chain(supplies).chain(&self.observed_nominals) {
             outgoing.entry(caller).or_default().push((*site, callee));
         }
         let mut work: VecDeque<_> = self.seeds.iter().map(|(origin, key)| (key, *origin)).collect();
@@ -369,6 +379,7 @@ impl Phase {
         let supplies = self.supplies();
         self.compare(output, phase, "request", &self.actual, &self.expected);
         self.compare(output, phase, "supply", &supplies, &self.supplied);
+        self.compare(output, phase, "nominal", &self.observed_nominals, &self.nominals);
         self.compare(output, phase, "materialized", &self.materialized, &self.materialize);
         let as_arrivals = |roots: &BTreeSet<(usize, Key)>| -> BTreeSet<Arrival> {
             roots.iter().map(|(site, key)| (Key { target: usize::MAX, args: vec![] }, *site, key.clone())).collect()
@@ -386,7 +397,8 @@ impl Phase {
             *instances.entry(key.clone()).or_insert(next)
         };
         let relations: Vec<(&str, &BTreeSet<Arrival>)> =
-            vec![("call", &self.actual), ("supply", &supplies), ("materialize", &self.materialized)];
+            vec![("call", &self.actual), ("supply", &supplies), ("nominal", &self.observed_nominals),
+                 ("materialize", &self.materialized)];
         for (_, relation) in &relations {
             for (caller, _, callee) in relation.iter() {
                 number(caller);
@@ -580,6 +592,22 @@ pub(super) fn supply(cx: &TypeContext<'_>, owner: &FunctionSignature, key: Gener
         let Some(&(_, slot)) = phase.names.parameters.get(&key) else { return Ok(()) };
         phase.requests += 1;
         phase.materialized.insert((instance, slot, function));
+        Ok(())
+    })
+}
+
+// A nominal instance requested where its type or constructor is written.
+pub(super) fn nominal(cx: &TypeContext<'_>, site: NodeId, target: DeclarationId,
+                      caller: &GenericSubstitution, instance: &GenericSubstitution) -> Result<(), CheckStop> {
+    observe(|phase| {
+        let Some(&owner) = phase.names.owners.get(&site.index()) else {
+            *phase.names.unmodeled.entry("observed nominal site").or_default() += 1;
+            return Ok(());
+        };
+        let source = Key { target: owner, args: phase.arguments(cx, caller)? };
+        let destination = Key { target: target.index(), args: phase.arguments(cx, instance)? };
+        phase.requests += 1;
+        phase.observed_nominals.insert((source, site.index(), destination));
         Ok(())
     })
 }

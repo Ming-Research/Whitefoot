@@ -272,14 +272,28 @@ def check_pilot_graph(phase, reading):
     if not all(type(site) is int and 0 <= site < reading["syntax_nodes"] for site in (left, right, root)):
         raise Mismatch("site outside syntax")
 
+    # The key table also lists every seed of the unit, the prelude's and the
+    # library interfaces' included. Judge the keys the pilot's rows name.
+    referenced = {edge[4] for edge in reading["edges"]} | {edge[5] for edge in reading["edges"]}
+    referenced |= {origin[2] for origin in reading["origins"]}
+    # Main is an ordinary seed in every phase, named by no edge if its call is lost.
+    referenced |= {key[0] for key in reading["keys"] if key[2] == "main" and not key[3]}
+    keys = [key for key in reading["keys"] if key[0] in referenced]
+    table = {index: values for index, *values in reading["nodes"]}
+    expect("node IDs", len(table), len(reading["nodes"]))
+    reached, pending = set(), [arg for *_, args in keys for arg in args]
+    while pending:
+        index = pending.pop()
+        if index not in reached:
+            reached.add(index)
+            pending.extend(term_children(*table[index]))
     declarations = {}
-    for _, decl, name, _ in reading["keys"]:
+    for _, decl, name, _ in keys:
         expect("declaration identity", declarations.setdefault(name, decl), decl)
     same_members("declarations", set(declarations), {"main", "fork", "leaf"})
     expect("declaration count", len(set(declarations.values())), 3)
     fork = declarations["fork"]
-    nodes = {index: tuple(value) for index, *value in reading["nodes"]}
-    expect("node IDs", len(nodes), len(reading["nodes"]))
+    nodes = {index: tuple(table[index]) for index in reached}
     if not all(type(i) is int and 0 <= i < reading["terms"] for i in nodes):
         raise Mismatch("term outside table")
     by_value = {value: index for index, value in nodes.items()}
@@ -293,9 +307,9 @@ def check_pilot_graph(phase, reading):
             expected.add(("leaf", (by_value["Box", term],)))
     except KeyError as error:
         raise Mismatch(f"argument identity: missing {error}") from error
-    instances = {(name, tuple(args)): i for i, _, name, args in reading["keys"]}
+    instances = {(name, tuple(args)): i for i, _, name, args in keys}
     same_members("instance key", set(instances), expected)
-    expect("shared keys", len(reading["keys"]), len(instances))
+    expect("shared keys", len(keys), len(instances))
     expect("key IDs", len(set(instances.values())), len(instances))
     edges = [(root, "main", "fork", instances["main", ()], instances["fork", (concrete,)])]
     origins = []
@@ -438,6 +452,16 @@ def probe_controls():
             raise Mismatch(f"missed probe control {label}")
 
 
+def term_children(tag, *rest):
+    if tag in ("param", "value"):
+        return []
+    if tag.startswith("op"):
+        return list(rest[2:4])
+    if tag in ("nominal", "function"):
+        return list(rest[1:])
+    return list(rest)
+
+
 def number(value):
     return int(value) if value.isdigit() else value
 
@@ -540,11 +564,13 @@ def offset(file, text):
     return (HERE / file).read_bytes().index(text)
 
 
-def concrete_unit(units, file):
-    # A module's logical paths may carry its directory.
-    named = lambda label: any(path == file or path.endswith("/" + file) for path in label.split(","))
-    matching = [unit for unit in units if named(unit["label"]) and unit["outcome"] != "retry"]
-    expect(f"units for {file}", len(matching), 1)
+def concrete_unit(units, file, without=None):
+    # A module's logical paths may carry its directory. A composition unit
+    # holds every module's bodies; a module verdict holds its own.
+    named = lambda label, name: any(path == name or path.endswith("/" + name) for path in label.split(","))
+    matching = [unit for unit in units if named(unit["label"], file) and unit["outcome"] != "retry"
+                and not (without and named(unit["label"], without))]
+    expect(f"units for {file}" + (f" without {without}" if without else ""), len(matching), 1)
     return matching[0]
 
 
@@ -557,14 +583,18 @@ def check_fixtures(results):
             for phase, reading in unit["phases"].items():
                 if reading["mismatches"]:
                     raise Mismatch(f"{name} {phase} mismatch rows: {reading['mismatches'][0]}")
-    origins = lambda result, file: readable(concrete_unit(result["units"], file)["phases"]["concrete"])
+    # Each oracle states the origins of the fixture's own functions. Nominal
+    # keys and the library's seeds have their own rows.
+    def origins(result, file, functions):
+        keys, found = readable(concrete_unit(result["units"], file)["phases"]["concrete"])
+        return keys, {row for row in found if row[2].split("<")[0] in functions}
 
-    keys, found = origins(results["sources"], "sources.wf")
+    keys, found = origins(results["sources"], "sources.wf", {"leaf", "two", "one"})
     s, t = offset("small/sources.wf", b"two::<"), offset("small/sources.wf", b"one::<")
     same_members("sources origins", found,
                  {("site", s, "leaf<U8>"), ("site", s, "leaf<U16>"), ("site", t, "leaf<U8>")})
 
-    keys, found = origins(results["reset"], "reset.wf")
+    keys, found = origins(results["reset"], "reset.wf", {"reset"})
     r = offset("small/reset.wf", b"reset::<u8")
     same_members("reset origins", found,
                  {("site", r, "reset<U16,U8>"), ("site", r, "reset<U8,U16>"), ("site", r, "reset<U16,U16>")})
@@ -573,6 +603,7 @@ def check_fixtures(results):
 
     reading = concrete_unit(results["repeated"]["units"], "repeated.wf")["phases"]["concrete"]
     keys, found = readable(reading)
+    found = {row for row in found if row[2].split("<")[0] in {"start", "middle", "leaf"}}
     pairs = [values for _, tag, *values in reading["nodes"] if tag == "nominal"]
     expect("pair declaration", len({decl for decl, *_ in pairs}), 1)
     n = f"N{pairs[0][0]}"
@@ -584,7 +615,7 @@ def check_fixtures(results):
     expect("shared pair links", all(len(children) == 2 and len(set(children)) == 1
                                     for _, *children in pairs), True)
 
-    keys, found = origins(results["circuit"], "circuit.wf")
+    keys, found = origins(results["circuit"], "circuit.wf", {"assignments", "evaluate", "product", "terminal", "get"})
     m = offset("small/circuit.wf", b"assignments::<")
     expected = {("site", m, f"evaluate<{x},{y}>") for x, y in ((0, 0), (0, 1), (1, 1), (1, 0))}
     expected |= {("site", m, "product<0,1>"), ("site", m, "product<1,0>"),
@@ -604,17 +635,28 @@ def check_fixtures(results):
     supplied = {}
     for variant, called in (("callback-uncalled", False), ("callback-called", True)):
         result = results[variant]
-        expect(f"{variant} module verdicts", result["stock"]["exit"], 0)
-        entry = result["entry"]
+        # MOD-8: each module's verdict reads only the interfaces it names.
+        lines = result["stock"]["stdout"].splitlines()
+        expect(f"{variant} module verdicts", [line for line in lines if line.startswith(("pkg::relay:", "pkg:"))],
+               ["pkg::relay: accepted", "pkg: accepted"])
+        entry = (result["entry"]["stdout"].splitlines() or [""])[0]
         if called:
-            if entry["exit"] == 0 or "STOR-8" not in entry["stdout"] + entry["stderr"]:
-                raise Mismatch("callback entry: called actual passed no_heap")
+            if not entry.startswith("small: rejected") or "error[STOR-8]" not in entry:
+                raise Mismatch(f"callback entry: called actual passed no_heap: {entry}")
         else:
-            expect("callback entry", entry["exit"], 0)
-        reading = concrete_unit(result["units"], "main.wf")["phases"]["concrete"]
-        supplied[variant] = sorted((kind, name, callee) for kind, _, name, callee, _, _ in reading["edges"])
-        if ("supply", "main", "allocate") not in supplied[variant]:
+            expect("callback entry", entry, "small: accepted")
+        edges = lambda reading: sorted((kind, keys[caller], keys[callee])
+                                       for kind, _, _, _, caller, callee in reading["edges"])
+        reading = concrete_unit(result["units"], "main.wf", without="relay.wf")["phases"]["concrete"]
+        keys, _ = readable(reading)
+        supplied[variant] = edges(reading)
+        if ("supply", "main<>", "allocate<>") not in supplied[variant]:
             raise Mismatch(f"{variant}: no supply edge from main to allocate")
+        composed = [unit for unit in result["units"] if "relay.wf" in unit["label"]]
+        reading = concrete_unit(composed, "main.wf")["phases"]["concrete"]
+        keys, _ = readable(reading)
+        executed = ("bound", "forward<allocate>", "allocate<>") in edges(reading)
+        expect(f"{variant} execution edge", executed, called)
     expect("caller graph across implementations", supplied["callback-called"], supplied["callback-uncalled"])
 
 
@@ -654,7 +696,13 @@ def fixture_controls(results):
                 row[2] = evaluate[0]
 
     def caller_graph(data):
-        concrete(data, "callback-called", "main.wf")["edges"].append(["call", 0, "main", "extra", 0, 0])
+        edges = concrete_unit(data["callback-called"]["units"], "main.wf", without="relay.wf")["phases"]["concrete"]["edges"]
+        edges.append(["bound", *edges[0][1:]])
+
+    def lost_execution(data):
+        units = [unit for unit in data["callback-called"]["units"] if "relay.wf" in unit["label"]]
+        reading = concrete_unit(units, "main.wf")["phases"]["concrete"]
+        reading["edges"] = [edge for edge in reading["edges"] if edge[0] != "bound"]
 
     def missing_unit(data):
         data["sources"]["units"] = []
@@ -666,6 +714,7 @@ def fixture_controls(results):
                           ("shared pair nodes", lost_sharing), ("terminal error", missed_error),
                           ("circuit origins", merged_vectors),
                           ("caller graph across implementations", caller_graph),
+                          ("callback-called execution edge", lost_execution),
                           ("units for sources.wf", missing_unit), ("reset concrete mismatch rows", mismatch)):
         changed = deepcopy(results)
         change(changed)

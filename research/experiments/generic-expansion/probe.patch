@@ -117,6 +117,22 @@ index c917647a0..66103276d 100644
 +            written::capture(self, check_context, &templates, &edges)?;
 +        }
          Ok(())
+diff --git a/compiler/src/semantic/check/nominal_instances.rs b/compiler/src/semantic/check/nominal_instances.rs
+index 9e4c25e9c..231aa32ab 100644
+--- a/compiler/src/semantic/check/nominal_instances.rs
++++ b/compiler/src/semantic/check/nominal_instances.rs
+@@ -400,2 +400,3 @@ impl<'unit> Checker<'_, 'unit> {
+                 )?;
++                super::expansion::nominal(self.types, node, template.declaration, substitution, &instance)?;
+                 self.ensure_source_nominal_instance(check_context, template_index, instance)?;
+@@ -481,2 +482,3 @@ impl<'unit> Checker<'_, 'unit> {
+         )?;
++        super::expansion::nominal(self.types, node, template.declaration, caller, &substitution)?;
+         self.ensure_source_nominal_instance(check_context, template_index, substitution)?;
+@@ -842,2 +844,3 @@ impl<'unit> Checker<'_, 'unit> {
+             .declaration;
++        super::expansion::nominal(self.types, node, declaration, caller, &substitution)?;
+         if let Some(existing) = self
 diff --git a/compiler/src/semantic/check/schedule.rs b/compiler/src/semantic/check/schedule.rs
 index ae66b9497..fd7c5e789 100644
 --- a/compiler/src/semantic/check/schedule.rs

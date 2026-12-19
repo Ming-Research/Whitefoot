@@ -1,6 +1,6 @@
 //! Expand only resolved, written arguments. This runs before either
 //! declaration or instance inventory can supply a substituted vector.
-use super::{Argument, CheckContext, CheckStop, DeclarationClass, DeclarationId, Dependency,
+use super::{Argument, CheckContext, CheckStop, DeclarationClass, DeclarationId, DeclarationRole, Dependency,
             GenericParameterKey, LexicalUseRole, NodeId, ParameterKind, Production, ResolvedTarget,
             Template, TypeContext};
 use crate::semantic::check::expansion::{self, Head, Names, integer_max,
@@ -55,12 +55,15 @@ impl<'a> Reader<'a, '_> {
                 Argument::Constructed(child) => match self.cx.declarations.tree.production(child)? {
                     Production::Type => self.ty(scope, child)?,
                     Production::Const => {
-                        match parameters.get(index).copied() {
+                        let ty = match parameters.get(index).copied() {
                             Some((GenericParameterKey::Source(declaration), ParameterKind::Const)) => {
-                                let ty = self.cx.const_generic_type(declaration)?;
-                                self.constant(scope, child, ty)?
+                                self.names.const_types.get(&declaration).copied()
                             }
-                            _ => self.names.opaque(&mut self.graph.terms, "written const"),
+                            _ => None,
+                        };
+                        match ty {
+                            Some(ty) => self.constant(scope, child, ty)?,
+                            None => self.names.opaque(&mut self.graph.terms, "written const"),
                         }
                     }
                     _ => self.names.opaque(&mut self.graph.terms, "written argument"),
@@ -175,6 +178,22 @@ pub(super) fn capture(cx: &TypeContext<'_>, scope: &CheckContext<'_>, templates:
         graph: Graph::new(cx.declarations.resolved.declarations().len()),
         errors: Vec::new(),
     };
+    // The checker forms each template's parameters after this graph, so read
+    // a const parameter's type where it is written.
+    for template in templates {
+        let Some(generics) = tree.first_child_with(template.node, Production::Generics)? else { continue };
+        for node in tree.children_with(generics, Production::Gparam)? {
+            if !tree.has_fixed(node, FixedTerminal::Const)? {
+                continue;
+            }
+            let declaration = cx.declarations.declaration_at(node, DeclarationRole::ConstGeneric)?.id();
+            if let Some(ty) = tree.first_child_with(node, Production::Type)?
+                && let Some(integer) = cx.declarations.integer_type(ty)?
+            {
+                reader.names.const_types.insert(declaration, integer);
+            }
+        }
+    }
     let mut symbolic = Vec::new();
     for template in templates {
         let target = template.declaration.index();
@@ -183,8 +202,8 @@ pub(super) fn capture(cx: &TypeContext<'_>, scope: &CheckContext<'_>, templates:
             reader.names.parameters.insert(parameter, (target, slot));
             args.push(reader.graph.terms.param(target, slot));
         }
+        reader.names.functions.insert(target, template.name.clone());
         if matches!(tree.production(template.node)?, Production::FnDecl | Production::FnSig) {
-            reader.names.functions.insert(target, template.name.clone());
             if args.is_empty() {
                 reader.graph.root(Origin::Ordinary(target), Key { target, args });
             } else {
@@ -220,10 +239,13 @@ pub(super) fn capture(cx: &TypeContext<'_>, scope: &CheckContext<'_>, templates:
             let production = tree.production(node)?;
             let postcondition =
                 production == Production::Call && cx.declarations.call_is_inside_postcondition(node)?;
+            let nominal = matches!(tree.production(templates[group[0].target].node)?,
+                                   Production::StructDecl | Production::EnumDecl);
             let unmodeled = match production {
                 Production::Call if postcondition => Some("postcondition"),
                 Production::Call | Production::FunctionArg => None,
-                _ => Some("nominal"),
+                _ if nominal => None,
+                _ => Some("other use"),
             };
             if let Some(kind) = unmodeled {
                 *reader.names.unmodeled.entry(kind).or_default() += group.len();
@@ -253,17 +275,30 @@ pub(super) fn capture(cx: &TypeContext<'_>, scope: &CheckContext<'_>, templates:
                     *reader.names.unmodeled.entry("operand").or_default() += 1;
                     continue;
                 }
+                // A nongeneric nominal has its one instance. A constructor that
+                // writes no arguments takes them from its operands.
+                if nominal && template.parameters.is_empty() {
+                    continue;
+                }
                 if !sites.insert((caller.declaration, site, target)) {
                     continue;
                 }
                 let args = reader.arguments(scope, node, &template.parameters)?;
                 if args.len() != template.parameters.len() {
-                    *reader.names.unmodeled.entry("arity").or_default() += 1;
+                    *reader.names.unmodeled.entry(if nominal { "nominal arity" } else { "arity" }).or_default() += 1;
                     continue;
                 }
                 reader.closed(scope, caller, node)?;
                 reader.position(node)?;
-                reader.names.kinds.insert(site, if production == Production::Call { "call" } else { "supply" });
+                let kind = match production {
+                    Production::Call => "call",
+                    Production::FunctionArg => "supply",
+                    _ => "nominal",
+                };
+                if kind == "nominal" {
+                    reader.names.owners.insert(site, caller.declaration.index());
+                }
+                reader.names.kinds.insert(site, kind);
                 reader.graph.apply(caller.declaration.index(), site, Key { target, args });
             }
         }
