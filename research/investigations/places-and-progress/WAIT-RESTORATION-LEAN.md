@@ -73,46 +73,41 @@ place path is still needed.
 
 ## Guards the judgment refuses
 
-A header of `Control.atomicBegin` holds a guard as `words`, the one-word cells
-it reads before the statement's point, and a `test`. It has no form for a
-call. The row table gives a guard that calls a helper the test `outside`
-(`withExpr` returns "a function call outside a call position" for a function
-call that is not at a statement), and `rowTest` keeps it. The source rows
-never fill `words`, so a one-word read in a source guard reaches the machine
-only as a test that reads a place whose root is a word, which `evalTest`
-refuses. Each header below runs through three places that can refuse it. The
-fixtures in [Fixtures/WaitRestoration.lean](../../../proof/Fixtures/WaitRestoration.lean)
-build the headers by hand over a script that creates an object and begins an
-atomic statement on it.
+A header of `Control.atomicBegin` has `words` for one-word cell reads
+before the statement's point and a `test` to evaluate at that point.
+`Test` can read a place, return a Boolean or report `outside`. For a
+resolved helper call in a guard, `withExpr` produces `outside` and
+`rowTest` preserves it. The source rows leave `words` empty. The
+[Lean fixtures](../../../proof/Fixtures/WaitRestoration.lean) construct
+the headers below by hand to check the row match, the label and, for
+the two unsupported tests, the agreement at a begun atomic statement.
 
 | Header | Label `none` | Label `helper` or `word` | Label `condition` |
 | --- | --- | --- | --- |
-| A test that is a call (`callHeader`) | `unguardedTestRefused`: the test is not `true` outright. | `unadmittedGuardLabelRefused`: the view fails `Passes`. | `callGuardLacksAgreement`: the evaluator errors where the agreement needs a value. |
+| An `outside` test representing a helper call (`callHeader`) | `unguardedTestRefused`: the test is not `true` outright. | `unadmittedGuardLabelRefused`: the view fails `Passes`. | `callGuardLacksAgreement`: the evaluator errors where the agreement needs a value. |
 | A test that reads a word place (`wordTestHeader`) | `unguardedTestRefused`, as above. | `unadmittedGuardLabelRefused`. | `wordTestGuardLacksAgreement`, for the same reason. |
 | A header with `words` (`wordsHeader`) | `wordReadingGuardHasNoEdge`: no action matches, whatever its label. | The same theorem. | The same theorem. |
 
-`plainGuardMatches` and `plainGuardEvaluates` check the same shapes without a
-call or a word read: the edge matches, the statement begins and the evaluator
-returns a value. Each refusal therefore comes from the call or the word read.
-A mutated copy of the judgment shows that each refusal depends on its own
-premise. The copy drops the `words` conjunct of the row match, the test
-conjunct of the unguarded label, the refusal of `helper` and `word` in
-`GuardAdmitted`, and the evaluation requirement of the guard premise. The
-[proof run on it](https://github.com/Ming-Research/Whitefoot/actions/runs/50516687003)
-fails in `wordReadingGuardHasNoEdge`, `unguardedTestRefused`,
-`unadmittedGuardLabelRefused` and, through the generic guard-premise lemma,
-`callGuardLacksAgreement` and `wordTestGuardLacksAgreement`. The same run
-leaves `plainGuardMatches` and the evaluation facts passing. The unmutated
-revision passes [the same check](https://github.com/Ming-Research/Whitefoot/actions/runs/50516688523).
+`plainGuardMatches` and `plainGuardEvaluates` use an empty `words` list
+and a test that returns true. The edge matches and the begun statement's
+test evaluates successfully. The fixture builds with the original judgment
+before and after the four mutations below. Each mutation was run separately,
+and each build exits 1 with the indicated proof failing in the fixture.
+[Mutation run](https://github.com/Ming-Research/Whitefoot/actions/runs/50518738907/job/155879068041)
 
-What is still open. The headers are written by hand. No source program with a
-helper guard has been run through `atomicHeader`, so the claim that the row
-table gives such a guard the test `outside` rests on reading `withExpr`.
-The `condition` check applies at a reachable state where the strand has begun
-the statement, and it refuses only a test the evaluator cannot evaluate at
-that state. A call in a branch the state does not take is not refused there.
-A source judgment that refuses every helper call and one-word read in a guard
-still has to be stated and related to these premises.
+| Change to the judgment | Proof that fails |
+| --- | --- |
+| Drop the empty `words` requirement in `Action.Matches`. | `wordReadingGuardHasNoEdge` |
+| Drop the requirement that an edge marked `none` tests true outright. | `unguardedTestRefused` |
+| Admit `helper` and `word` in `GuardAdmitted`. | `unadmittedGuardLabelRefused` |
+| Drop successful test evaluation from the guard agreement. | `guardEvaluationRefused`, used for both tests labelled `condition` |
+
+The helper result covers the hand-written `outside` header. Its connection
+to a parsed helper call comes from reading `withExpr` and `rowTest`.
+The `condition` check covers evaluation at a reachable state where a strand
+has begun the statement. A general source judgment that refuses every helper
+call and one-word read in a guard, including in a branch evaluation never
+takes, and its correspondence to the L12 premises remain open.
 
 ## What the existing kernel evidence establishes
 
