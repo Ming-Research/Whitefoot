@@ -401,7 +401,10 @@ ShareStepShares L4 open
 AtomicBeginStepShares L4 open
 AtomicEndStepShares L4 open
 
-# #1136 OwnProofs/RowKept.lean, block D, part 6b
+# #1136 OwnProofs/RowKept.lean, block D, part 6b.
+# rowSelectionKept_of_sequential gives RowSelectionKept for each sequential
+# program; of a program that is not sequential it is still to be proved
+# (#1221).
 RowSelectionKept L4 open
 
 # #1137 OwnProofs/RowHeldFit.lean, block D, part 6c
