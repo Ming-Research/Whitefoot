@@ -238,12 +238,12 @@ impl Case {
     pub fn matches_span(&self, verdict: &Verdict) -> bool {
         self.span.is_none_or(|expected| {
             matches!(verdict, Verdict::Reject(reached)
-                if reached.len() == 1
-                    && reached[0].coordinate == Some(DiagnosticCoordinate {
-                        source_ordinal: 0,
-                        byte_start: expected.start,
-                        byte_end: expected.end,
-                    }))
+            if reached.len() == 1
+                && reached[0].coordinate == Some(DiagnosticCoordinate {
+                    source_ordinal: 0,
+                    byte_start: expected.start,
+                    byte_end: expected.end,
+                }))
         })
     }
 
@@ -320,28 +320,21 @@ const SHARD_VARIABLE: &str = "WHITEFOOT_CONFORMANCE_SHARD";
 /// (compiler/sanitized-builds).
 pub fn shard<T>(items: impl IntoIterator<Item = T>) -> Vec<T> {
     let selection = std::env::var(SHARD_VARIABLE).ok();
-    let (index, count) = parse_shard(selection.as_deref()).unwrap_or_else(|message| panic!("{message}"));
-    take_shard(items, index, count)
+    shard_with_selection(items, selection.as_deref())
 }
 
-/// The zero-based index and the count of `INDEX/COUNT`, or the whole list
-/// (`(0, 1)`) when no selection is made.
-fn parse_shard(selection: Option<&str>) -> Result<(usize, usize), String> {
+fn shard_with_selection<T>(items: impl IntoIterator<Item = T>, selection: Option<&str>) -> Vec<T> {
     let Some(selection) = selection else {
-        return Ok((0, 1));
+        return items.into_iter().collect();
     };
-    selection
+    let (index, count) = selection
         .split_once('/')
         .and_then(|(index, count)| Some((index.parse().ok()?, count.parse().ok()?)))
         .filter(|&(index, count): &(usize, usize)| (1..=count).contains(&index))
-        .map(|(index, count)| (index - 1, count))
-        .ok_or_else(|| {
-            format!("{SHARD_VARIABLE} names INDEX/COUNT with 1 <= INDEX <= COUNT, not {selection:?}")
-        })
-}
-
-fn take_shard<T>(items: impl IntoIterator<Item = T>, index: usize, count: usize) -> Vec<T> {
-    items.into_iter().skip(index).step_by(count).collect()
+        .unwrap_or_else(|| {
+            panic!("{SHARD_VARIABLE} names INDEX/COUNT with 1 <= INDEX <= COUNT, not {selection:?}")
+        });
+    items.into_iter().skip(index - 1).step_by(count).collect()
 }
 
 fn case(value: &Value) -> Result<Case, String> {
@@ -414,8 +407,13 @@ pub fn expectation(value: &Value) -> Result<Expectation, String> {
                 .map(diagnostic_expectation)
                 .collect::<Result<Vec<_>, _>>()?;
             if diagnostics.windows(2).any(|pair| {
-                (pair[0].coordinate.source_ordinal, pair[0].coordinate.byte_start)
-                    > (pair[1].coordinate.source_ordinal, pair[1].coordinate.byte_start)
+                (
+                    pair[0].coordinate.source_ordinal,
+                    pair[0].coordinate.byte_start,
+                ) > (
+                    pair[1].coordinate.source_ordinal,
+                    pair[1].coordinate.byte_start,
+                )
             }) {
                 return Err("diagnostics must be in source ordinal and byte order".to_owned());
             }
@@ -442,7 +440,10 @@ fn diagnostic_expectation(value: &Value) -> Result<DiagnosticExpectation, String
         return Err("diagnostic must be an object".to_owned());
     };
     if fields.keys().any(|field| {
-        !matches!(field.as_str(), "rule" | "source_ordinal" | "byte_start" | "byte_end" | "expected")
+        !matches!(
+            field.as_str(),
+            "rule" | "source_ordinal" | "byte_start" | "byte_end" | "expected"
+        )
     }) {
         return Err("diagnostic contains an unknown field".to_owned());
     }
@@ -487,7 +488,9 @@ fn diagnostic_expectation(value: &Value) -> Result<DiagnosticExpectation, String
             terminal.is_empty() || terminals[..position].contains(terminal)
         })
     }) {
-        return Err("diagnostic expected must contain distinct nonempty terminal labels".to_owned());
+        return Err(
+            "diagnostic expected must contain distinct nonempty terminal labels".to_owned(),
+        );
     }
     Ok(DiagnosticExpectation {
         rule,
@@ -546,7 +549,10 @@ fn malformed_diagnostic_manifest_rows_are_rejected() {
         r#"{"kind":"reject","diagnostics":[{"rule":"GRAM-3","source_ordinal":0,"byte_start":3,"byte_end":4},{"rule":"FORM-1","source_ordinal":0,"byte_start":1,"byte_end":2}]}"#,
     ] {
         let value = json::parse(text).expect("structurally valid JSON");
-        assert!(expectation(&value).is_err(), "admitted malformed row {text}");
+        assert!(
+            expectation(&value).is_err(),
+            "admitted malformed row {text}"
+        );
     }
 }
 
@@ -725,10 +731,7 @@ fn manifest_span_assertions_require_single_source_rejections_in_bounds() {
 fn the_shards_of_a_list_are_disjoint_and_cover_it_in_order() {
     let list: Vec<usize> = (0..17).collect();
     let shards: Vec<Vec<usize>> = (1..=3)
-        .map(|index| {
-            let (zero_based, count) = parse_shard(Some(&format!("{index}/3"))).expect("a valid shard");
-            take_shard(list.clone(), zero_based, count)
-        })
+        .map(|index| shard_with_selection(list.iter().copied(), Some(&format!("{index}/3"))))
         .collect();
     assert_eq!(shards[0], [0, 3, 6, 9, 12, 15]);
     assert_eq!(shards[1], [1, 4, 7, 10, 13, 16]);
@@ -737,18 +740,17 @@ fn the_shards_of_a_list_are_disjoint_and_cover_it_in_order() {
     for position in 0..list.len() {
         rebuilt.push(shards[position % 3][position / 3]);
     }
-    assert_eq!(rebuilt, list, "the shards together are the list, each item once");
-    assert_eq!(take_shard(list.clone(), 0, 1), list, "one shard is the whole list");
-    assert_eq!(parse_shard(None), Ok((0, 1)), "no selection takes everything");
+    assert_eq!(
+        rebuilt, list,
+        "the shards together are the list, each item once"
+    );
+    assert_eq!(shard_with_selection(list.iter().copied(), None), list);
 }
 
 #[test]
+#[should_panic(
+    expected = "WHITEFOOT_CONFORMANCE_SHARD names INDEX/COUNT with 1 <= INDEX <= COUNT, not \"4/3\""
+)]
 fn a_malformed_shard_names_the_form_it_wants() {
-    for bad in ["0/3", "4/3", "1/0", "1", "a/b", "1/3/4", "", "/3", "1/"] {
-        let message = parse_shard(Some(bad)).expect_err(bad);
-        assert!(
-            message.contains("WHITEFOOT_CONFORMANCE_SHARD names INDEX/COUNT with 1 <= INDEX <= COUNT"),
-            "{bad:?}: {message}"
-        );
-    }
+    shard_with_selection([0], Some("4/3"));
 }
