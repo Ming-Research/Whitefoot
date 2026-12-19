@@ -330,6 +330,7 @@ import Whitefoot.OwnProofs.Cover
 import Whitefoot.OwnProofs.CallSteps
 import Whitefoot.OwnProofs.StackOrder
 import Whitefoot.OwnProofs.Waiting
+import Whitefoot.OwnProofs.CallCover
 import Whitefoot.OwnProofs.Aliasing
 import Whitefoot.OwnProofs.Consequences
 import Whitefoot.OwnProofs.Resolution
