@@ -297,7 +297,7 @@ The nested join proof has six parts, shared premises and composition, launch cor
 - rejected: an agent proposed proving all six parts in one change; the architect rejected it for the owner, because the other concurrency proofs would wait for the corrected premises and the five proofs could not be reviewed and merged independently.
 
 ### decision ordered-replay-proof-has-seven-parts
-The ordered replay at a nested join has seven parts: the corrected comparison, six statements and their composition, then one proof each of launch, paths, inputs, objects, segments and storage.
+The ordered replay at a nested join has seven parts: the counterexample to the old comparison, six statements and their composition, then proofs of launch, paths, inputs, objects, segments, storage.
 - rejected: an agent proposed proving the whole ordered replay with the correction in one item; the architect rejected it for the owner, because the correction would reach main only with every proof, and a stalled part would hold up the others.
 
 ### decision member-transfers-keep-the-launch
