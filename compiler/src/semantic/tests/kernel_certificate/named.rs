@@ -2,40 +2,43 @@
 //! states its fact's instance at its written values, vacuous outside the
 //! fact's range; a range requirement's step reads the requirement where the
 //! state holds it, so a write after it changes nothing of what the step
-//! says; a type invariant's step reads the first written value; and the
-//! steps are derived even where the target is derived without them.
+//! says; a type invariant's step reads the first written value as its
+//! binder; and the steps are derived even where the target is derived
+//! without them.
 
 use super::{fixture, prf1, verdict};
 use crate::semantic::kernel::certificate::rejection::{Condition, Disposition};
-use crate::semantic::kernel::certificate::{Outcome, Premise, Step};
+use crate::semantic::kernel::certificate::{Named, Outcome, Premise, Step};
 use crate::semantic::kernel::derive::Outcome as Derived;
-use crate::semantic::kernel::relation::{Linear, Operand};
+use crate::semantic::kernel::relation::{Atom, Linear, Operand, Read, Relation, Root};
 use crate::semantic::model::{CheckedType, IntegerType};
 
-/// A sorted array: each element at most the next, and an invariant `far`
-/// of `x <= y` for the elements 0 and 5 read before `between`, with
-/// `steps` as its certificate. Step 1 forms instances at `a^[0]`, `a^[5]`
-/// and, in its second round, at the reads the first formed: the chain
-/// from 0 to 5 then lacks the link at 2 [DER-1].
-fn sorted(between: &str, steps: &str) -> String {
+/// Three range requirements chained from `a` through `b` to `c`, bounding
+/// `c`, and an invariant `small` of `x <= 10` for the element of `a` at `i`,
+/// with `steps` as its certificate and `between` before it. Step 1 forms
+/// `up`'s instance at the read `a^[i]` and, in its second round, `mid`'s at
+/// the read `b^[i]` the first formed: the chain then lacks `cap`'s link at
+/// `c^[i]` [DER-1]. The body writes `c` only where `between` is written.
+fn chain(between: &str, steps: &str) -> String {
+    let effects = if between.is_empty() { "reads(a)" } else { "reads(a), writes(c)" };
     let certificate = if steps.is_empty() {
         ";".to_owned()
     } else {
         format!(" {{\n{steps}  }}")
     };
     format!(
-        "fn touch(b: &Array<u64, 8>) -> r: unit writes(b) {{\n  set b^[0_u64] = 1_u64;\n  return unit;\n}}\n\nfn inner(a: &Array<u64, 8>) -> r: u64 writes(a) contract {{\n  requires forall sorted(j in 0_u64..7_u64): a^[j] <= a^[j + 1_u64];\n}} {{\n  let x = a^[0_u64];\n  let y = a^[5_u64];\n{between}  invariant far: x <= y{certificate}\n  return x;\n}}\n"
+        "fn touch(t: &Array<u64, 8>) -> r: unit writes(t) {{\n  set t^[0_u64] = 11_u64;\n  return unit;\n}}\n\nfn inner(a: &Array<u64, 8>, b: &Array<u64, 8>, c: &Array<u64, 8>, i: u64) -> r: u64 {effects} contract {{\n  requires i < 8_u64;\n  requires forall up(k in 0_u64..8_u64): a^[k] <= b^[k];\n  requires forall mid(k in 0_u64..8_u64): b^[k] <= c^[k];\n  requires forall cap(k in 0_u64..8_u64): c^[k] <= 10_u64;\n}} {{\n  let x = a^[i];\n{between}  invariant small: x <= 10_u64{certificate}\n  return x;\n}}\n"
     )
 }
 
-/// [PRF-2, DER-1] `use sorted(2);` states the link step 1 does not form,
-/// and with it the target is derived; with no certificate the target is
-/// not proved.
+/// [PRF-2, DER-1] `use cap(i);` states the link step 1 does not form, and
+/// with it the target is derived; with no certificate the target is not
+/// proved.
 #[test]
 fn a_named_step_states_the_instance_step_1_does_not_form() {
-    let open = fixture(&sorted("", ""), "inner");
-    assert!(matches!(open.invariant_outcome("far"), Derived::Open { .. }), "{:?}", open.invariant_outcome("far"));
-    assert_eq!(verdict(&sorted("", "    use sorted(2_u64);\n")), Outcome::Holds);
+    let open = fixture(&chain("", ""), "inner");
+    assert!(matches!(open.invariant_outcome("small"), Derived::Open { .. }), "{:?}", open.invariant_outcome("small"));
+    assert_eq!(verdict(&chain("", "    use cap(i);\n")), Outcome::Holds);
 }
 
 /// [PRF-2] a range requirement's instance at a value outside its range
@@ -43,37 +46,37 @@ fn a_named_step_states_the_instance_step_1_does_not_form() {
 /// the local invariant rejects [REL-6].
 #[test]
 fn an_instance_outside_the_range_is_vacuous() {
-    let fixture = fixture(&sorted("", "    use sorted(2_u64);\n"), "inner");
-    let (outcome, _) = fixture.judge("far", |steps| at_value(steps, 9));
+    let fixture = fixture(&chain("", "    use cap(i);\n"), "inner");
+    let (outcome, _) = fixture.judge("small", |steps| at_value(steps, 9));
     assert!(matches!(outcome, Outcome::TargetNotDerived(_)), "{outcome:?}");
 }
 
 /// [PRF-2, STATE-1] the lexical lookup's instance reads the range
 /// requirement where the state holds it, at the function's entry: the
-/// write `touch` makes to `a` after `x` and `y` are read changes nothing of
-/// what `use sorted(2);` says of them.
+/// write `touch` makes to `c` after `x` is read changes nothing of what
+/// `use cap(i);` says of the entry's `c`, through which `x` is bounded.
 #[test]
 fn a_write_after_the_fact_leaves_its_instance_alone() {
-    let between = "  touch(b: a);\n";
-    let open = fixture(&sorted(between, ""), "inner");
-    assert!(matches!(open.invariant_outcome("far"), Derived::Open { .. }), "{:?}", open.invariant_outcome("far"));
-    assert_eq!(verdict(&sorted(between, "    use sorted(2_u64);\n")), Outcome::Holds);
+    let between = "  touch(t: c);\n";
+    let open = fixture(&chain(between, ""), "inner");
+    assert!(matches!(open.invariant_outcome("small"), Derived::Open { .. }), "{:?}", open.invariant_outcome("small"));
+    assert_eq!(verdict(&chain(between, "    use cap(i);\n")), Outcome::Holds);
 }
 
 /// [PRF-1] a named step written twice at one value states one instance:
 /// the later rejects as repeated.
 #[test]
 fn a_repeated_named_step_rejects_at_the_later() {
-    let fixture = fixture(&sorted("", "    use sorted(2_u64);\n"), "inner");
-    let (outcome, _) = fixture.judge("far", |steps| {
+    let fixture = fixture(&chain("", "    use cap(i);\n"), "inner");
+    let (outcome, _) = fixture.judge("small", |steps| {
         let mut later = steps[0].clone();
-        later.spelling = "use sorted(2_u64 + 0_u64);".to_owned();
+        later.spelling = "use cap(i + 0_u64);".to_owned();
         steps.push(later);
     });
     assert_eq!(
         prf1(&outcome).condition,
         Condition::Repeated {
-            earlier: "use sorted(2_u64);".to_owned()
+            earlier: "use cap(i);".to_owned()
         },
         "{outcome:?}"
     );
@@ -105,21 +108,69 @@ fn every_step_is_derived_where_the_target_needs_none() {
     );
 }
 
-/// A struct whose range invariant bounds every cell, and a function that
-/// reads a cell of `strip`, a parameter, or of the result of a call.
-fn strip(read: &str) -> String {
-    format!(
-        "struct Strip {{\n  cells: Array<u64, 4>;\n  invariant(run): forall low(k in 0_u64..run^.cells.len): run^.cells[k] <= 9_u64;\n}}\n\nfn made(strip: Strip) -> out: Strip pure {{\n  return strip;\n}}\n\nfn inner(strip: Strip, i: u64) -> r: u64 pure contract {{\n  requires i < 4_u64;\n}} {{\n{read}  let cell = s.cells[i];\n  invariant small: cell <= 9_u64 {{\n    use low(s, i);\n  }}\n  return cell;\n}}\n"
-    )
-}
+/// A struct whose range invariant `low` bounds every cell, and a chain of
+/// two range requirements from `a` through `b` to `strip`'s cells: step 1
+/// forms `up`'s instance at `a^[i]` and `mid`'s at `b^[i]`, and `low`'s at
+/// `strip.cells[i]` only in a third round, which it does not make [DER-1].
+/// The active resolver resolves no type invariant's name in a step, so the
+/// certificate's one step is replaced by the named step its test states.
+const STRIP: &str = "struct Strip {\n  cells: Array<u64, 4>;\n  invariant(run): forall low(k in 0_u64..run^.cells.len): run^.cells[k] <= 9_u64;\n}\n\nfn inner(strip: Strip, other: Strip, a: &Array<u64, 4>, b: &Array<u64, 4>, i: u64) -> r: u64 reads(a) contract {\n  requires i < 4_u64;\n  requires forall up(k in 0_u64..4_u64): a^[k] <= b^[k];\n  requires forall mid(k in 0_u64..4_u64): b^[k] <= strip.cells[k];\n} {\n  let x = a^[i];\n  invariant small: x <= 9_u64 {\n    use (i < 4_u64);\n  }\n  return x;\n}\n";
 
-/// [PRF-2, FN-2] the type lookup's instance reads the first written value,
-/// a parameter or a call's result, as the invariant's binder: the step
-/// `use low(s, i);` is derived and the certificate holds.
+/// [PRF-2, INV-2] the type lookup's instance reads the first written value
+/// as the invariant's binder: `use low(strip, i);` states `strip`'s cell at
+/// `i`, the link step 1 does not form, and the target is derived; `use
+/// low(other, i);` states `other`'s, derived as well, and the target is not.
 #[test]
 fn the_type_lookup_s_instance_reads_its_first_value() {
-    assert_eq!(verdict(&strip("  let s = strip;\n")), Outcome::Holds);
-    assert_eq!(verdict(&strip("  let s = made(strip: strip);\n")), Outcome::Holds);
+    let fixture = fixture(STRIP, "inner");
+    let (outcome, _) = fixture.judge("small", |_| ());
+    assert!(matches!(outcome, Outcome::TargetNotDerived(_)), "without the type's instance: {outcome:?}");
+    let declaration = fixture
+        .certificates
+        .type_invariants
+        .iter()
+        .find(|declared| declared.name == "low")
+        .expect("`low` is recorded")
+        .declaration;
+    let by_type = fixture.kept.contracts.type_invariant("low", declaration);
+    assert!(matches!(by_type, Some(Ok(_))), "the table forms `low`: {by_type:?}");
+    let parameters = &fixture.kept.function.parameters;
+    let low = |first: u32, spelling: &str| {
+        let by_type = by_type.clone();
+        let ty = parameters[first as usize].ty;
+        let spelling = spelling.to_owned();
+        move |steps: &mut Vec<Step>| {
+            let Premise::Comparison {
+                relation: Ok(Relation::Atom(Atom::Compare(atom))),
+                ..
+            } = &steps[0].premise
+            else {
+                panic!("the written step compares `i`: {:?}", steps[0]);
+            };
+            let [(index, _)] = atom.terms() else {
+                panic!("one read: {atom:?}");
+            };
+            let value = Read {
+                root: Root::Parameter(first),
+                ..index.clone()
+            };
+            let premise = Premise::Named(Named {
+                name: "low".to_owned(),
+                values: Ok(vec![
+                    Operand::Place(value, ty),
+                    Operand::Place(index.clone(), CheckedType::Integer(IntegerType::U64)),
+                ]),
+                lexical: None,
+                by_type,
+            });
+            steps[0].spelling = spelling;
+            steps[0].premise = premise;
+        }
+    };
+    let (outcome, _) = fixture.judge("small", low(0, "use low(strip, i);"));
+    assert_eq!(outcome, Outcome::Holds);
+    let (outcome, _) = fixture.judge("small", low(1, "use low(other, i);"));
+    assert!(matches!(outcome, Outcome::TargetNotDerived(_)), "another value's instance: {outcome:?}");
 }
 
 /// The first step of `steps`, a named step, at the one value `value`.

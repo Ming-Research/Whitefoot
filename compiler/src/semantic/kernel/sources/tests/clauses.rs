@@ -111,7 +111,7 @@ fn a_guarded_range_clause_holds_only_through_its_arm() {
 /// and one over 257 is over the instances ceiling.
 #[test]
 fn a_range_clause_with_257_instances_is_over_the_instances_ceiling() {
-    let items = "fn inner(a: &Array<u64, 300>) -> r: u64 reads(a) contract {\n  requires forall small(k in 0_u64..300_u64): a^[k] <= 10_u64;\n} {\n  return 0_u64;\n}\n";
+    let items = "fn inner(a: &Array<u64, 300>) -> r: u64 reads(a) contract {\n  requires forall small(k in 0_u64..300_u64): a^[k] <= 10_u64;\n} {\n  let x = a^[0_u64];\n  return x;\n}\n";
     let forms = forms_of(items, &["inner"]);
     let inner = kept(&forms, "inner");
     let clause = range_requirement(inner);
@@ -127,6 +127,11 @@ fn a_range_clause_with_257_instances_is_over_the_instances_ceiling() {
     let elements = (0..257)
         .map(|index| element(&mut state, entry, read, index))
         .collect::<Vec<_>>();
+    let held = Fact::Clause {
+        clause: clause.clone(),
+        at: entry,
+        roots: Vec::new(),
+    };
     for (count, over) in [(256, false), (257, true)] {
         let goal = Relation::And(
             elements[..count]
@@ -134,7 +139,7 @@ fn a_range_clause_with_257_instances_is_over_the_instances_ceiling() {
                 .map(|value| atom(&[(*value, 1)], Written::LessEqual, &[], 10))
                 .collect(),
         );
-        let outcome = derive::judge_with(&mut state, entry, &[], &goal, Shortcuts::On)
+        let outcome = derive::judge_with(&mut state, entry, std::slice::from_ref(&held), &goal, Shortcuts::On)
             .expect("judged")
             .outcome;
         if over {

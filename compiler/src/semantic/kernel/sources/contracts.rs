@@ -503,16 +503,31 @@ pub(crate) fn entry_requirement(
                 Err(unsupported) => walk.sources.unformed.push(unsupported),
             }
         }
-        Ok(FormedRelation::Forall(clause)) => state.add(
-            after,
-            Fact::Clause {
-                clause: clause.clone(),
-                at: point,
-                roots: Vec::new(),
-            },
-        ),
+        // A range clause holds from the entry, which [`range_requirements`]
+        // gives every range requirement.
+        Ok(FormedRelation::Forall(_)) => {}
     }
     Ok(())
+}
+
+/// [REL-3] the function's range requirements hold from `at`, the point after
+/// its written requirements, in source order: each a range clause read at
+/// `at`, its reads of the parameters at their entry versions. A range
+/// requirement has no requirement record of its own, so the walk adds them
+/// where it adds the requirements each parameter's type carries.
+pub(crate) fn range_requirements(walk: &Walk<'_>, state: &mut State<'_>, at: Point) {
+    for contract in walk.context.contracts.requirements(walk.context.function.id) {
+        if let Ok(FormedRelation::Forall(clause)) = &contract.formed {
+            state.add(
+                at,
+                Fact::Clause {
+                    clause: clause.clone(),
+                    at,
+                    roots: Vec::new(),
+                },
+            );
+        }
+    }
 }
 
 /// The first call after `point` whose arguments are all defined before it.

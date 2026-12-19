@@ -10,7 +10,8 @@
 //! [DER-1]. Every other read is the atom of the value it names at the
 //! clause's point. Each conclusion holds where its own reads and the reads of
 //! the ranges and guards are defined [REL-4]: each subscript within its
-//! length, each payload read where its variant is held.
+//! length, the constant the length's cell fixes where it fixes one [MSR-1],
+//! and each payload read where its variant is held.
 //!
 //! A clause whose read names a value the state gives no such read for, such
 //! as an element of storage some subscripts of which a write has replaced
@@ -26,7 +27,8 @@ use super::super::instances::{Clause, Conclusion, Key, Template, TemplateLiteral
 use super::super::literal::{Lin, Literal, Rel};
 use super::super::number::Num;
 use super::{AtomKey, Former, Guards};
-use crate::semantic::model::{CheckedMeasure, MeasureCell};
+use super::super::super::state::fixed_measure;
+use crate::semantic::model::{CheckedMeasure, CheckedType, MeasureCell};
 
 /// The clauses step 1 instantiates, and the instances the facts state at
 /// written values, each with its values' expressions.
@@ -198,14 +200,19 @@ impl Former<'_, '_> {
                 let mut owed = Vec::new();
                 match step {
                     ReadStep::Index(offset) => {
-                        if !self.measurable(at, roots, &prefix)? {
+                        let Some(measured) = self.measured(at, roots, &prefix)? else {
                             return Ok(None);
-                        }
-                        let mut measured = prefix;
-                        measured.steps.push(ReadStep::Measure(CheckedMeasure::Length));
-                        let (Some(subscript), Some(length)) =
-                            (self.linear(at, roots, offset)?, self.read(at, roots, &measured)?)
-                        else {
+                        };
+                        // [MSR-1] a length its cell fixes is that constant.
+                        let length = match fixed_measure(measured, CheckedMeasure::Length) {
+                            Some(constant) => Some(Template::constant(Num::from(i128::from(constant)))),
+                            None => {
+                                let mut length = prefix;
+                                length.steps.push(ReadStep::Measure(CheckedMeasure::Length));
+                                self.read(at, roots, &length)?
+                            }
+                        };
+                        let (Some(subscript), Some(length)) = (self.linear(at, roots, offset)?, length) else {
                             return Ok(None);
                         };
                         // `0 <= s` and `s < length`, that is `s - length + 1 <= 0`.
@@ -239,17 +246,16 @@ impl Former<'_, '_> {
         Ok(Some(defined))
     }
 
-    /// Whether what `read` names has a length [REL-4], read with every
-    /// subscript of unknown value.
-    fn measurable(&mut self, at: Point, roots: &ClauseRoots, read: &Read) -> Result<bool, StateFailure> {
+    /// The type of what `read` names, read with every subscript of unknown
+    /// value, where it has a length [REL-4].
+    fn measured(&mut self, at: Point, roots: &ClauseRoots, read: &Read) -> Result<Option<CheckedType>, StateFailure> {
         let Some(value) = self.unbound_read(at, roots, read)? else {
-            return Ok(false);
+            return Ok(None);
         };
-        Ok(self
-            .state
-            .type_of(value)
-            .and_then(|ty| ty.measured())
-            .is_some_and(|measured| CheckedMeasure::Length.cell(measured) != MeasureCell::Absent))
+        Ok(self.state.type_of(value).filter(|ty| {
+            ty.measured()
+                .is_some_and(|measured| CheckedMeasure::Length.cell(measured) != MeasureCell::Absent)
+        }))
     }
 
     /// The value `read` names at `at` with every subscript of unknown value.

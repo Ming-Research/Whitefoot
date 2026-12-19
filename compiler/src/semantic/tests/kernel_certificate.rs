@@ -6,7 +6,7 @@
 //! point, and a test judges one again there with its steps edited.
 
 use crate::ir::{
-    IrAnalysisInstruction, IrBlockId, IrFunction, IrInstruction, IrIntegerOperation, IrOperation, IrProof,
+    IrAnalysisInstruction, IrBlockId, IrInstruction, IrIntegerOperation, IrOperation, IrProof,
 };
 use crate::semantic::kernel::certificate::recording::{
     NotPosed, Records, Recording as Certificates, Retired, TypeInvariantName, WrittenPremise,
@@ -23,6 +23,7 @@ use crate::semantic::kernel::relation::{
     Formed, FormationFailure, Linear, Operand, Read, Refusal, Relation, Sum, Written, WrittenComparison, compare,
 };
 use crate::semantic::kernel::sources::derivation::{Derivation, Judged, One};
+use crate::semantic::kernel::sources::obligations::{self, RecordKind};
 use crate::semantic::kernel::sources::operations::integer_domain;
 use crate::semantic::kernel::sources::{Goal, Slot, Sources};
 use crate::semantic::kernel::state::recording::{KeptForm, Recording};
@@ -102,15 +103,9 @@ impl Fixture {
 
     /// The outcome the walk answered the local invariant named `name` with.
     fn invariant_outcome(&self, name: &str) -> Derived {
-        let (_, node) = invariant_point(&self.kept.form, name);
+        let (_, node) = invariant_point(&self.kept, name);
         let (_, sources) = self.sources();
-        let record = self
-            .kept
-            .function
-            .obligations
-            .iter()
-            .position(|record| record.site == node)
-            .unwrap_or_else(|| panic!("{name} has a record"));
+        let record = local_record(&self.kept, &node);
         let Slot::One(answer) = &sources.answers[record] else {
             panic!("{name} is answered: {:?}", sources.answers[record]);
         };
@@ -130,7 +125,7 @@ impl Fixture {
     /// its target.
     fn judge(&self, invariant: &str, edit: impl FnOnce(&mut Vec<Step>)) -> (Outcome, Target) {
         let (mut state, _) = self.walked();
-        let (point, node) = invariant_point(&self.kept.form, invariant);
+        let (point, node) = invariant_point(&self.kept, invariant);
         let target = self.target(&mut state, point, &node);
         let mut steps = self.steps(&node).expect("the steps are posed");
         edit(&mut steps);
@@ -169,18 +164,45 @@ impl Fixture {
     }
 }
 
-fn invariant_point(form: &IrFunction, name: &str) -> (Point, NodePath) {
-    for (block, body) in form.blocks.iter().enumerate() {
+/// Where the walk judges the local invariant named `name` of `kept`, its
+/// record's point, and its statement.
+fn invariant_point(kept: &KeptForm, name: &str) -> (Point, NodePath) {
+    let node = kept
+        .form
+        .blocks
+        .iter()
+        .flat_map(|body| &body.instructions)
+        .find_map(|instruction| match instruction {
+            IrInstruction::Analysis(IrAnalysisInstruction::Proof(IrProof::SourceProof(proof))) if proof.name == name => {
+                Some(proof.node_path.clone())
+            }
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("{name} is a local invariant of the form"));
+    let record = local_record(kept, &node);
+    for (block, body) in kept.form.blocks.iter().enumerate() {
         for (index, instruction) in body.instructions.iter().enumerate() {
-            if let IrInstruction::Analysis(IrAnalysisInstruction::Proof(IrProof::SourceProof(proof))) = instruction
-                && proof.name == name
+            if let IrInstruction::Analysis(IrAnalysisInstruction::Proof(IrProof::Obligation { record: placed })) =
+                instruction
+                && *placed as usize == record
             {
                 let block = IrBlockId(u32::try_from(block).expect("a block id"));
-                return (Point { block, index }, proof.node_path.clone());
+                return (Point { block, index }, node);
             }
         }
     }
-    panic!("{name} is a local invariant of the form");
+    panic!("{name}'s record has a proof instruction");
+}
+
+/// The index of the local invariant record of the statement at `node`.
+fn local_record(kept: &KeptForm, node: &NodePath) -> usize {
+    kept.function
+        .obligations
+        .iter()
+        .position(|record| {
+            record.site == *node && obligations::kind(&kept.function, record) == RecordKind::LocalInvariant
+        })
+        .unwrap_or_else(|| panic!("the invariant at {node:?} has a record"))
 }
 
 fn prf1(outcome: &Outcome) -> &certificate::rejection::Prf1 {
@@ -337,7 +359,7 @@ fn inner(p: u64, k: u64, j: u64, n: u64) -> at: u64 pure waits contract {{
     let applied = fixture(&items("", PROOF), "inner");
     let (mut state, outcomes) = applied.walked();
     assert_eq!(outcomes, vec![Outcome::Holds]);
-    let (point, _) = invariant_point(&applied.kept.form, "fits");
+    let (point, _) = invariant_point(&applied.kept, "fits");
     assert!(!contradictory(&mut state, point).expect("decided").0);
 
     let rejected = format!("{}{MAIN}", items(PROOF, ""));
@@ -404,7 +426,7 @@ fn a_redundant_certificate_rejects_before_a_repeated_step() {
     );
     assert_eq!(applied.invariant_outcome("fits"), Derived::Proved);
     let (mut state, _) = applied.sources();
-    let (point, _) = invariant_point(&applied.kept.form, "fits");
+    let (point, _) = invariant_point(&applied.kept, "fits");
     assert!(!contradictory(&mut state, point).expect("decided").0);
 }
 
@@ -496,7 +518,7 @@ fn a_step_that_does_not_form_rejects_before_redundancy() {
             multiplicity: None,
         },
     };
-    let (_, node) = invariant_point(&fixture.kept.form, "fits");
+    let (_, node) = invariant_point(&fixture.kept, "fits");
     let mut steps = fixture.steps(&node).expect("the steps are posed");
     assert_eq!(certificate::form(&steps), None, "the written steps form");
     steps.push(unformed.clone());
@@ -631,7 +653,7 @@ fn a_repeated_step_rejects_at_the_later() {
     );
     assert_eq!(payload.step.as_deref(), Some("use (n > j);"));
     let fixture = fixture(&scaled("    use n times (p < k);\n    use (j < n);\n    use (n > j);\n"), "inner");
-    let (_, node) = invariant_point(&fixture.kept.form, "fits");
+    let (_, node) = invariant_point(&fixture.kept, "fits");
     let written = fixture.certificates.certificate(&node).expect("recorded");
     assert_eq!(payload.node, written.steps[2].node, "at the later step's node");
     assert_eq!(
@@ -693,7 +715,7 @@ fn an_unproved_step_is_established_first() {
     let applied = fixture(&scaled("    use n times (p < k);\n    use (j < n);\n"), "inner");
     let (mut state, outcomes) = applied.walked();
     assert_eq!(outcomes, vec![Outcome::Holds]);
-    let (point, _) = invariant_point(&applied.kept.form, "fits");
+    let (point, _) = invariant_point(&applied.kept, "fits");
     assert!(!contradictory(&mut state, point).expect("decided").0);
 }
 
@@ -833,7 +855,7 @@ fn a_certificate_holds_at_most_4096_steps() {
 #[test]
 fn a_retired_spelling_is_not_posed() {
     let fixture = fixture(&scaled("    use 2 times (p < k);\n    use (j < n);\n"), "inner");
-    let (_, node) = invariant_point(&fixture.kept.form, "fits");
+    let (_, node) = invariant_point(&fixture.kept, "fits");
     assert_eq!(
         fixture.steps(&node).map(|steps| steps.len()),
         Err(NotPosed::Retired(Retired::DecimalMultiplicity))
@@ -853,8 +875,8 @@ fn a_step_s_comparison_forms_as_an_invariant() {
     let items = scaled("    use n times (p < k);\n    use (j < n);\n")
         .replace("  invariant fits:", "  invariant less: j < n;\n  invariant fits:");
     let fixture = fixture(&items, "inner");
-    let (_, fits) = invariant_point(&fixture.kept.form, "fits");
-    let (_, less) = invariant_point(&fixture.kept.form, "less");
+    let (_, fits) = invariant_point(&fixture.kept, "fits");
+    let (_, less) = invariant_point(&fixture.kept, "less");
     let written = fixture.certificates.certificate(&fits).expect("recorded");
     let WrittenPremise::Comparison { formed: Ok(step), .. } = &written.steps[1].premise else {
         panic!("a comparison step: {:?}", written.steps[1].premise);
@@ -1004,7 +1026,7 @@ fn every_certificate_rejection_carries_a_repair() {
         let applied = fixture(&applied, "inner");
         let (mut state, outcomes) = applied.walked();
         assert_eq!(outcomes, vec![Outcome::Holds], "the {kind} repair carried out holds");
-        let (point, _) = invariant_point(&applied.kept.form, "fits");
+        let (point, _) = invariant_point(&applied.kept, "fits");
         assert!(!contradictory(&mut state, point).expect("decided").0, "{kind}");
     }
 }
