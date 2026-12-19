@@ -142,30 +142,179 @@ theorem keeps_read {a : Access} (kind : a.kind = .read) (w : RowSelection Ty)
     (strand origin : StrandId) : keepsTests strand origin a w = true := by
   simp [keepsTests, invEvOf, kind]
 
+private theorem any_false {α : Type} {f : α → Bool} {l : List α} (h : ∀ x ∈ l, f x = false) :
+    l.any f = false := by
+  cases hl : l.any f with
+  | false => rfl
+  | true =>
+    obtain ⟨x, hx, hfx⟩ := List.any_eq_true.mp hl
+    exact absurd ((h x hx).symm.trans hfx) (by decide)
+
+private theorem keepsTests_of {strand origin : StrandId} {a : Access} {w : RowSelection Ty}
+    {inv : InvEv Place Root}
+    (ev : invEvOf (fun _ => none) ⟨strand, .access a, origin, false⟩ = some inv)
+    (targets : w.targets.any (invalidates machineRel inv) = false)
+    (base : w.held.base.any (rangePathEnds inv) = false) :
+    keepsTests strand origin a w = true := by
+  unfold keepsTests
+  rw [ev]
+  simp [targets, base]
+
+/-- A write, or the marked take of an update, passes REF-2's test of every
+selected place and of a range's base. -/
 theorem keeps_write {a : Access} (kind : a.kind = .write ∨ a.kind = .consume ∧ a.updateTarget = true)
     (w : RowSelection Ty) (strand origin : StrandId)
     (targets : ∀ q ∈ w.targets, machineRel.properPrefix a.place q = false)
     (base : ∀ b ∈ w.held.base, a.place.covers b = false) :
     keepsTests strand origin a w = true := by
-  have noTargets := List.any_eq_false.mpr targets
-  have noBase : w.held.base.any (a.place.covers ·) = false := by
-    cases he : w.held.base with
-    | none => rfl
-    | some b => exact base b (by simp [he])
-  rcases kind with write | ⟨take, marked⟩ <;>
-    simp [keepsTests, invEvOf, *, rangePathEnds, invalidates, rangePathRel]
+  have ev : invEvOf (fun _ => none) ⟨strand, .access a, origin, false⟩ = some (.write a.place) := by
+    rcases kind with write | ⟨take, marked⟩
+    · simp [invEvOf, write]
+    · simp [invEvOf, take, marked]
+  exact keepsTests_of ev (any_false fun q hq => targets q hq) (any_false fun b hb => base b hb)
 
+/-- An unmarked consumption passes the test of every selected place and of
+a range's base. -/
 theorem keeps_consume {a : Access} (kind : a.kind = .consume) (mark : a.updateTarget = false)
     (w : RowSelection Ty) (strand origin : StrandId)
     (targets : ∀ q ∈ w.targets, a.place.covers q = false)
     (base : ∀ b ∈ w.held.base, a.place.covers b = false) :
     keepsTests strand origin a w = true := by
-  have noTargets := List.any_eq_false.mpr targets
-  have noBase : w.held.base.any (a.place.covers ·) = false := by
-    cases he : w.held.base with
-    | none => rfl
-    | some b => exact base b (by simp [he])
-  simp [keepsTests, invEvOf, kind, mark, rangePathEnds, invalidates, rangePathRel, machineRel,
-    noTargets, noBase]
+  have ev : invEvOf (fun _ => none) ⟨strand, .access a, origin, false⟩ = some (.consume a.place) := by
+    simp [invEvOf, kind, mark]
+  exact keepsTests_of ev (any_false fun q hq => targets q hq) (any_false fun b hb => base b hb)
+
+/-! ## The comparison at the access, read as the tests of the selected places -/
+
+/-- The comparison of the location of an access with a surviving location,
+where the static test of a proper prefix passes. -/
+theorem write_tests {c : Ctx Ty} {val : Valuation} {entry now : Store} {act : ActId}
+    {G : TargetMap} (cmp : CompareAt c val entry now act) {l : Loc Ty} {xs y : Sel}
+    {w : RowSelection Ty} (hx : l.selectsUnder c.tc val now act G xs)
+    (hy : w.loc.selectsUnder c.tc val now act G y)
+    (yt : y.places = w.targets) (yb : y.base? = w.held.base)
+    (static : mayProperPrefix c.tc c.proves l w.loc = false) {p : Place} (hp : p ∈ xs.places) :
+    (∀ q ∈ w.targets, machineRel.properPrefix p q = false) ∧
+      ∀ b ∈ w.held.base, p.covers b = false := by
+  obtain ⟨apart, missing⟩ := (cmp.2.1 G l w.loc xs y hx hy).1 static
+  exact ⟨fun q hq => apart p hp q (by rw [yt]; exact hq),
+    fun b hb => missing p hp b (by rw [yb]; exact hb)⟩
+
+/-- The same for a consumption, where the test is the covering of a place. -/
+theorem consume_tests {c : Ctx Ty} {val : Valuation} {entry now : Store} {act : ActId}
+    {G : TargetMap} (cmp : CompareAt c val entry now act) {l : Loc Ty} {xs y : Sel}
+    {w : RowSelection Ty} (hx : l.selectsUnder c.tc val now act G xs)
+    (hy : w.loc.selectsUnder c.tc val now act G y)
+    (yt : y.places = w.targets) (yb : y.base? = w.held.base)
+    (static : mayPrefixOrSelf c.tc c.proves l w.loc = false) {p : Place} (hp : p ∈ xs.places) :
+    (∀ q ∈ w.targets, p.covers q = false) ∧ ∀ b ∈ w.held.base, p.covers b = false := by
+  obtain ⟨apart, missing⟩ := (cmp.2.1 G l w.loc xs y hx hy).2.1 static
+  exact ⟨fun q hq => apart p hp q (by rw [yt]; exact hq),
+    fun b hb => missing p hp b (by rw [yb]; exact hb)⟩
+
+/-! ## What the types of the selected places leave to the tests -/
+
+/-- Every place a selection holds is typed from its root, and so is the base
+of a range. -/
+theorem targets_typed {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {b : Body Ty}
+    {h : Holder Ty} {w : RowSelection Ty} (ht : w.held.targets = some w.targets)
+    (hq : w.held.qualified tc s rt b h.name = true) :
+    (∀ q ∈ w.targets, ∃ t, RowEdit.addressTy tc s rt q = some t) ∧
+    (∀ c ∈ w.held.base, ∃ t, RowEdit.addressTy tc s rt c = some t) := by
+  obtain ⟨sel, hsel, places, base⟩ := selection_of_targets ht
+  unfold Held.qualified at hq
+  rw [hsel] at hq
+  cases hd : b.decl? h.name with
+  | none => simp [hd] at hq
+  | some pr =>
+    obtain ⟨t, m⟩ := pr
+    cases m with
+    | own => simp [hd] at hq
+    | ref =>
+      simp only [hd] at hq
+      cases sel with
+      | one q =>
+        simp only [RowEdit.selectionTyped, beq_iff_eq] at hq
+        refine ⟨fun x hx => ?_, fun c hc => ?_⟩
+        · rw [← places] at hx
+          have : x = q := by simpa [Sel.places] using hx
+          exact ⟨t, by rw [this]; exact hq⟩
+        · rw [← base] at hc
+          simp [Sel.base?] at hc
+      | elems q es =>
+        obtain ⟨t', e, hs, _, _, _, typed⟩ := RowEdit.range_types hq
+        refine ⟨fun x hx => ?_, fun c hc => ?_⟩
+        · rw [← places] at hx
+          exact ⟨e, typed x (by simpa [Sel.places] using hx)⟩
+        · rw [← base] at hc
+          have : c = q := by simpa [Sel.base?] using hc
+          subst this
+          exact ⟨t', (RowEdit.storage_facts hs).1⟩
+
+/-- A write at a primitive place changes nothing a typed place lies under. -/
+theorem primitive_no_proper {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty}
+    {a q : Place} {t tq : Ty} (prim : tc.primitive t = true)
+    (ha : RowEdit.addressTy tc s rt a = some t) (hq : RowEdit.addressTy tc s rt q = some tq) :
+    machineRel.properPrefix a q = false := by
+  by_contra hne
+  have hp : machineRel.properPrefix a q = true := by simpa using hne
+  simp only [machineRel, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq,
+    List.isPrefixOf_iff_prefix] at hp
+  obtain ⟨⟨root, lt⟩, tail, htail⟩ := hp
+  unfold RowEdit.addressTy at ha hq
+  cases h0 : rt a.root with
+  | none => simp [h0] at ha
+  | some t0 =>
+    rw [h0, Option.bind_some] at ha
+    rw [← htail] at lt
+    rw [← root, h0, Option.bind_some, ← htail, RowEdit.route_append ha tail] at hq
+    cases tail with
+    | nil => simp at lt
+    | cons i rest => simp [RowEdit.route, prim] at hq
+
+/-- A place whose root has no declared type holds nothing a selection uses. -/
+theorem untyped_root_apart {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty}
+    {w : RowSelection Ty} {a : Place} (untyped : rt a.root = none)
+    (targets : ∀ q ∈ w.targets, ∃ t, RowEdit.addressTy tc s rt q = some t)
+    (base : ∀ c ∈ w.held.base, ∃ t, RowEdit.addressTy tc s rt c = some t) :
+    (∀ q ∈ w.targets, machineRel.properPrefix a q = false ∧ a.covers q = false) ∧
+      ∀ b ∈ w.held.base, a.covers b = false := by
+  have differs : ∀ x : Place, (∃ t, RowEdit.addressTy tc s rt x = some t) → (x.root == a.root) = false := by
+    intro x ⟨t, hx⟩
+    cases e : (x.root == a.root) with
+    | false => rfl
+    | true =>
+      have same : x.root = a.root := beq_iff_eq.mp e
+      unfold RowEdit.addressTy at hx
+      rw [same, untyped] at hx
+      simp at hx
+  refine ⟨fun q hq => ?_, fun b hb => ?_⟩
+  · have d := differs q (targets q hq)
+    have d' : (a.root == q.root) = false := by
+      cases e : (a.root == q.root) with
+      | false => rfl
+      | true => rw [beq_iff_eq.mp e, beq_self_eq_true] at d; exact absurd d (by decide)
+    refine ⟨by simp [machineRel, d'], by simp [Place.covers, d]⟩
+  · simp [Place.covers, differs b (base b hb)]
+
+/-- A word of a storage that is no slot lies under no typed place. -/
+theorem word_apart {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {q x : Place} {t ty : Ty}
+    (st : RowEdit.storageAt tc s rt q = some t) {i : Nat} (hi : i ≠ Layout.slots)
+    (hx : RowEdit.addressTy tc s rt x = some ty) : (q.below [i]).covers x = false := by
+  by_contra hne
+  have hc : (q.below [i]).covers x = true := by simpa using hne
+  simp only [Place.covers, Place.below, Bool.and_eq_true, beq_iff_eq,
+    List.isPrefixOf_iff_prefix] at hc
+  obtain ⟨root, extra, hextra⟩ := hc
+  obtain ⟨hq, _, e, el⟩ := RowEdit.storage_facts st
+  unfold RowEdit.addressTy at hq hx
+  cases h0 : rt q.root with
+  | none => simp [h0] at hq
+  | some t0 =>
+    rw [h0, Option.bind_some] at hq
+    rw [root, h0, Option.bind_some, ← hextra, List.append_assoc,
+      RowEdit.route_append hq ([i] ++ extra)] at hx
+    obtain ⟨j, rest, eq⟩ := RowEdit.storage_tail el hx (by simp)
+    exact hi (by simpa using congrArg List.head? eq)
 
 end Kernel.RowEditAccess
