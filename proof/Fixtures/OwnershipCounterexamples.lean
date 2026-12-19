@@ -4790,7 +4790,11 @@ def displacedField (ty : T) : Lowered :=
 #guard premisesHold (displacedField "Holder") && realizedThroughout (checkRun (displacedField "Holder"))
 #guard rowOwnership (displacedField "Holder") (0, 0) == some true
 #guard agreesIn (displacedField "u64") (0, 0) (fun _ s => s)
-#guard realizedThroughout (checkRun (displacedField "u64"))
+-- A fresh field step's parent is checked against its declared type
+-- (`RowEdit.parentFits`), and `parcel` is declared `u64`, so the step
+-- does not realize its node; the old value it leaves is still unreleased.
+#eval expectEq "the field step of a u64 binding" (firstUnrealized (displacedField "u64"))
+  (some "function 0 node 0")
 #guard rowOwnership (displacedField "u64") (0, 0) == some false
 #guard (match stepAt (displacedField "u64") (0, 0) with
   | some (_, f, .ok store _ ctl) =>
@@ -4839,8 +4843,11 @@ def onlyNodeFormation (L : Lowered) : Bool :=
   (onlyNodeFormation structArm, unformedNodes structArm) (true, [(0, 1)])
 #eval expectEq "a covered temporary without a struct field type"
   (onlyNodeFormation missingStructField, unformedNodes missingStructField) (true, [(0, 1)])
+-- The layout premise of `callsTyped` [TYPE-2] refuses the field step of
+-- a `u64` binding too, so only the two covers above lack a field type
+-- that node formation alone refuses.
 #eval expectEq "a displaced temporary without a field type"
-  (onlyNodeFormation (displacedField "u64"), unformedNodes (displacedField "u64")) (true, [(0, 0)])
+  (premisesMissed (displacedField "u64"), unformedNodes (displacedField "u64")) (["callsTyped"], [(0, 0)])
 #eval expectEq "a box awaiting overwrite by a call" (firstUnrealized boxBeforeCall)
   (some "function 0 node 0: what it leaves")
 
@@ -4927,7 +4934,10 @@ def coverWritesBinding : Lowered := swapThroughCover false true
   | _, _ => false)
 #eval expectEq "a handle written to the reference binding through a cover"
   (premisesHold coverWritesBinding && realizedThroughout (checkRun coverWritesBinding)) false
-#guard realizedThroughout (checkRun coverWritesBinding)
+-- The exchange's write must be at a place `r^` selects (`accessHeld`),
+-- and the binding `pair` is none.
+#eval expectEq "the write of the reference binding" (firstUnrealized coverWritesBinding)
+  (some "function 0 node 4")
 -- The analysis holds no reference variable live, so the header's summary
 -- of `r`, a cover of `pair`, also holds `r` invalid there [REF-1] and the
 -- exchange through it is refused; node formation refuses the two
@@ -5024,8 +5034,7 @@ def validTargetDead (L : Lowered) (j : Nat) (x y : String) : Bool × Bool :=
 the second body. The machine enters that body once. With `redirect`, the
 assignment's write goes to `y`, a location the header's summary of `x`
 holds, instead of the payload `x` names. With `both`, the derivation also
-proves the variant of `e.0`, so no pass refuses a formation and the
-summary never holds `y`. -/
+proves the variant of `e.0`. -/
 def staleWrite (redirect : Bool) (both : Bool := false) : Lowered :=
   let root := Place.binding ([], 0)
   let src := (root "e").below [0, 0]
@@ -5058,48 +5067,35 @@ def staleWrite (redirect : Bool) (both : Bool := false) : Lowered :=
 #eval expectEq "the assignment through x^ after the stale summary"
   (rejectionsOf (staleWrite true), validAt (staleWrite true) 0 5 "x") (["REF-2 at node 6"], false)
 
--- With both variant facts the header holds `x` valid, its summary names
--- no `y`, and the unredirected assignment keeps ownership.
-#eval expectEq "the same loops with the variant of e.0 proved"
-  (premisesHold (staleWrite false true), validAt (staleWrite false true) 0 5 "x",
-    validTargetDead (staleWrite false true) 5 "x" "y", rowOwnership (staleWrite false true) (0, 6),
-    ((checkRun (staleWrite false true)).of "realizes").contains "function 0 node 6")
-  (true, true, (false, false), some true, false)
-
--- TEMPORARY DIAGNOSTICS
-def diagAt (L : Lowered) (pt : Pt) (x : String) : String :=
-  match L.prog[pt.1]? with
-  | some b =>
-    match ((analyzeBody cells (L.pr pt.1) b).pass.ins[pt.2]?).bind id with
-    | some a => s!"{pt.2}: {(a.holders.find? (·.name == x)).map (·.invalid)} {rootsAt L pt x} live {a.live}"
-    | none => s!"{pt.2}: none"
-  | none => "no body"
-
-def diagSummary (L : Lowered) (j : Nat) : String :=
+/-- Why the analysis holds reference `x` invalid on entry to node `j` of
+function 0. -/
+def invalidAt (L : Lowered) (j : Nat) (x : String) : Option String :=
   match L.prog[0]? with
   | some b =>
-    let ex := (settle cells (L.pr 0) b (summaryFuel b) []).2.1
-    toString (repr (summaryAt ex j))
-  | none => ""
+    (((analyzeBody cells (L.pr 0) b).pass.ins[j]?).bind id).bind fun a =>
+      (a.holders.find? (·.name == x)).bind (·.invalid)
+  | none => none
 
-#eval expectEq "diag sw x" ((List.range 10).map fun j => diagAt (staleWrite false true) (0, j) "x") []
-#eval expectEq "diag sw q" ((List.range 10).map fun j => diagAt (staleWrite false true) (0, j) "q") []
-#eval expectEq "diag sw1 x" ((List.range 10).map fun j => diagAt (staleWrite false) (0, j) "x") []
-#eval expectEq "diag sw sum" (diagSummary (staleWrite false true) 5, diagSummary (staleWrite false true) 2) ("", "")
-#eval expectEq "diag sw prem" (rejectionsOf (staleWrite false true), premisesMissed (staleWrite false true),
-  judgedPremisesHold (staleWrite false true), unformedNodes (staleWrite false true),
-  (checkRun (staleWrite false true)).of "realizes") ([], [], true, [], [])
-#eval expectEq "diag displaced" (rejectionsOf (displacedField "u64"), premisesMissed (displacedField "u64"),
-  accepted cells (displacedField "u64").pr (displacedField "u64").prog,
-  programArgsApart cells (displacedField "u64").pr (displacedField "u64").prog,
-  (displacedField "u64").prog.all Body.edgesFormed,
-  scopesClosed cells (displacedField "u64").pr (displacedField "u64").prog,
-  resultsLandDead cells (displacedField "u64").pr (displacedField "u64").prog,
-  rowsOnRefParams (displacedField "u64").prog,
-  (checkRun (displacedField "u64")).of "realizes") ([], [], true, true, true, true, true, true, [])
-#eval expectEq "diag cover" (rejectionsOf coverWritesBinding, premisesMissed coverWritesBinding,
-  (checkRun coverWritesBinding).of "realizes",
-  (checkRun (swapThroughCover false false)).of "realizes") ([], [], [], [])
+/-- `staleSummary` with the variant of `e.0` proved too. -/
+def staleSummaryBoth : Lowered :=
+  { staleSummary with facts := staleSummary.facts ++ [(0, .variant (at_ "e" [.field 0]) 0)] }
+
+-- With both variant facts no pass refuses a formation of `x`, so the
+-- header holds `x` valid and its summary names no `y`.
+#eval expectEq "the stale summary's loops with the variant of e.0 proved"
+  (premisesHold staleSummaryBoth, validAt staleSummaryBoth 0 5 "x",
+    validTargetDead staleSummaryBoth 5 "x" "y", firstUnrealized staleSummaryBoth)
+  (true, true, (false, false), none)
+
+-- The second header holds `x`, which its loop rebinds, as a cover of `e`
+-- with no suffix [REF-1]. The write through `x^` may then write a proper
+-- prefix of `q`'s target and ends `q`'s validity, so the formation
+-- through `q` at node 7 is refused and `x` comes back from the backedge
+-- ended by `y`'s scope exit. The unredirected assignment keeps ownership.
+#eval expectEq "the same loops with the variant of e.0 proved"
+  (rejectionsOf (staleWrite false true), validAt (staleWrite false true) 0 5 "q",
+    invalidAt (staleWrite false true) 5 "x", rowOwnership (staleWrite false true) (0, 6))
+  (["REF-2 at node 6", "REF-2 at node 7"], false, some "its root left scope", some true)
 
 /-! ### The value and destination of an update -/
 

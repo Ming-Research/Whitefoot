@@ -2142,6 +2142,27 @@ the same walk (`dead_quiet`). A live one has a primitive type
 update's consumed target is vacant (`vacant_run`); otherwise its type
 is primitive.
 
+Premises merged later refuse three of the witnesses above earlier than
+node formation or ownership. `callsTyped` checks each step against its
+base type's layout (`layoutTyped`, `1c5c8bff7`) [TYPE-2]. Realization
+checks a fresh field step's parent against its declared type and
+requires each access at a place its written place selects
+(`accessHeld`, `RowEdit.parentFits`, `1c5c8bff7` and `4e875a83a`). A
+loop head holds a rebound variable's cover with no suffix (`Loc.atHeader`,
+`fedce8e93`) [REF-1]. On `8fc5fbab6`
+([`proof` run 50484529935](https://github.com/Ming-Research/Whitefoot/actions/runs/50484529935))
+`displacedField` declared `u64` misses `callsTyped`, its step does not
+realize (0, 0), and it still has the unformed node (0, 0). So only the
+covered fields of `structArm` and `missingStructField` lack a type that
+node formation alone refuses. `coverWritesBinding`'s exchange does not
+realize (0, 4), since `pair` is no place `r^` selects. In `staleWrite`
+with both variant facts the second header holds `x` as the cover `e.**`.
+The write through `x^` then ends `q`'s validity. The formation through
+`q` at node 7 is refused, and `x` comes back from the backedge invalid
+after `y`'s scope exit. The analysis refuses nodes 6 and 7 (REF-2). The
+control with both facts is now `staleSummary`, which has no write in the
+second loop.
+
 ### Block D's part 5: the corrections of `RowInvalidationSound`'s instances (#922)
 
 Item 922's research, on 2026-12-12, ran three programs against
