@@ -636,6 +636,25 @@ EPYC 7763, the one model that ran both arms, the control took 314 and 318 s
 and the candidate 269 and 259 s, a median of 52 s less. The two focused
 trials above saved 34.68 and 48.20 s of test stage.
 
+### Job-time sums by pair
+
+Job-time sums split between the four unit parts with the receipt job,
+which the changes touch, and all other jobs, which run identical code in
+both arms. Seconds, from [the per-job table](unit-and-receipt-job-rounds-2026-12.tsv).
+
+| Scope | Pair | Unit parts and receipts, control | Candidate | Difference | Other jobs, control | Candidate | Difference | Whole round difference |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Wide | 1 | 1,421 | 1,252 | −169 | 3,470 | 3,482 | +12 | −157 |
+| Wide | 2 | 1,339 | 1,145 | −194 | 3,285 | 3,674 | +389 | +195 |
+| Wide | 3 | 1,244 | 1,138 | −106 | 3,429 | 3,416 | −13 | −119 |
+| Narrow | 1 | 1,249 | 1,182 | −67 | 1,150 | 1,098 | −52 | −119 |
+| Narrow | 2 | 1,385 | 1,104 | −281 | 1,135 | 1,254 | +119 | −162 |
+| Narrow | 3 | 1,236 | 1,050 | −186 | 1,088 | 1,254 | +166 | −20 |
+
+The five changed jobs used less in all six pairs. The other jobs turn the
+whole-round difference positive in wide pair 2 and offset most of the
+saving in narrow pair 3 (−20 s of the −186 s).
+
 ### Workload evidence
 
 The counters identify the paths each arm took. All twelve rounds agree.
@@ -664,6 +683,11 @@ where it expects 1, and the shipped code passes. [Run 49830032445][fast]
 passes the twelve tests of the change at `dc0214ea8`.
 
 ### Criteria
+
+The receipt job difference is the condition for adopting the receipt
+change. The longest job, the job-time sum and the elapsed time are the
+targets of the item. Each miss is reported with its job, host and
+control times.
 
 | Criterion | Wide | Narrow |
 |---|---|---|
