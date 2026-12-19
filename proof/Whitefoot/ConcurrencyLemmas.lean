@@ -389,12 +389,13 @@ def HeldObjectsLive : Prop :=
 
 /-- Two machines hold the same state apart from how their lists are ordered
 and how their histories interleave the strands: the same value at each root,
-the same activations, objects, walks, strands, counts and members, the same
+the same activations, binding ends, objects, walks, strands, counts and members, the same
 end and counts of ordered effects, and each strand's events alike
 (`EventsAlike`). -/
 structure Machine.Alike {P : Type} (m n : Machine P) : Prop where
   store : SameStore m.store n.store
   acts : ∀ a, a ∈ m.store.acts ↔ a ∈ n.store.acts
+  bindingEnds : ∀ r, r ∈ m.endedBindings ↔ r ∈ n.endedBindings
   objects : ∀ o, m.obj? o = n.obj? o
   walks : ∀ o, m.walk? o = n.walk? o
   strands : ∀ s, m.strand? s = n.strand? s
@@ -408,12 +409,13 @@ structure Machine.Alike {P : Type} (m n : Machine P) : Prop where
   events : ∀ s, EventsAlike (strandEvents m.trace s) (strandEvents n.trace s)
 
 theorem Machine.Alike.refl (m : Machine P) : Machine.Alike m m :=
-  ⟨fun _ => rfl, fun _ => Iff.rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl,
+  ⟨fun _ => rfl, fun _ => Iff.rfl, fun _ => Iff.rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl,
     fun _ => Iff.rfl, rfl, rfl, rfl, rfl, rfl, fun _ => EventsAlike.refl _⟩
 
 theorem Machine.Alike.trans {m n k : Machine P} (h₁ : Machine.Alike m n) (h₂ : Machine.Alike n k) :
     Machine.Alike m k :=
   ⟨fun r => (h₁.store r).trans (h₂.store r), fun a => (h₁.acts a).trans (h₂.acts a),
+    fun r => (h₁.bindingEnds r).trans (h₂.bindingEnds r),
     fun o => (h₁.objects o).trans (h₂.objects o), fun o => (h₁.walks o).trans (h₂.walks o),
     fun s => (h₁.strands s).trans (h₂.strands s), fun o => (h₁.counts o).trans (h₂.counts o),
     fun x => (h₁.members x).trans (h₂.members x), h₁.record.trans h₂.record, h₁.ended.trans h₂.ended,
