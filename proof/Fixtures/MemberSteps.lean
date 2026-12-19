@@ -819,4 +819,39 @@ def isolatedChild (reads : Bool) (sched : List StrandId) (steps : Nat) : Bool :=
         st.frames.head?.any (·.point == (4, 1)) &&
         soloLocations (launchOrder reads) takeAll.solo m st != reads
 
+/-! ## A ready join after the members ended their first activations -/
+
+/-- A site with no cells. Each member makes a self-tail transfer from its
+first frame, whose owed drop ends the member's first activation before the
+member returns. -/
+def tailMembers : Script := ⟨[
+  [ fun _ => .finish (.overlap [((1, 0), []), ((1, 0), [])] [] (0, 1)),
+    fun _ => .finish (.ret []) ],
+  [ fun _ => .finish (.tail (2, 0) [] []) ],
+  [ fun _ => .finish (.ret []) ]
+]⟩
+
+/-- The launch, then each member's transfer, owed drop and return. -/
+def tailReady : List StrandId := [[], [0], [0], [0], [1], [1], [1]]
+
+/-- The starter can join both members, and neither first activation exists. -/
+def joinsWithout (m : Machine Pt) : Bool :=
+  waitingAtJoin m [[0], [1]] == none &&
+    (match m.strand? [] with
+     | some st =>
+       match st.mode with
+       | .joining ids _ _ => ids == [[0], [1]]
+       | _ => false
+     | none => false) &&
+    !m.store.acts.contains ([0], 0) && !m.store.acts.contains ([1], 0)
+
+#guard obligationsSoundB pathJudges privateSites tailMembers takeAll 8
+#guard takenMembersDefined pathJudges privateSites tailMembers takeAll 8
+-- `JoinAvailable.children` once required each `(z, 0)` to exist here.
+#guard (afterSteps tailMembers takeAll tailReady).any joinsWithout
+-- The join is defined without them and resumes the starter after the site.
+#guard (afterSteps tailMembers takeAll tailReady).any fun m =>
+  (stepBy tailMembers takeAll m []).any fun n =>
+    (n.strand? []).any fun st => st.frames.head?.any (·.point == (0, 1))
+
 end Probe.MemberSteps

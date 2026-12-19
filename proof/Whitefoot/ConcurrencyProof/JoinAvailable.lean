@@ -220,7 +220,7 @@ private theorem bindApart {act : ActId} (s : Store) (args : List (String × Held
   cases hp : p.root with
   | binding a name =>
     have ne : act ≠ a := fun eq => apart name (eq.symm ▸ hp)
-    simp [Store.rootExists, acts, ne, Ne.symm ne]
+    simp [Store.rootExists, acts, Ne.symm ne]
   | _ => rfl
 
 private theorem bindActs (s : Store) (act : ActId) (args : List (String × Held)) :
@@ -250,7 +250,7 @@ private theorem dropApart (s : Store) (act : ActId)
     | binding a name =>
       have ne : a ≠ act := fun h => apart name (by rw [hp, h])
       apply Bool.eq_iff_iff.mpr
-      simp [Store.rootExists, Store.dropActivation, List.contains_iff_mem, ne]
+      simp [Store.rootExists, Store.dropActivation, ne]
     | _ => rfl
 
 private theorem dropMany (s : Store) (acts : List ActId)
@@ -1077,7 +1077,7 @@ private theorem incompatible (facts : MemberFacts c env J V den T m)
 preserve the place. -/
 private theorem changed {start : Machine P} (path : Reaches c env start m)
     (bad : ¬ PlaceAgrees start.store m.store p) :
-    ∃ u v (s : StepSource), Reaches c env start u ∧ stepAt c env u s = some v ∧ Reaches c env v m ∧
+    ∃ (u v : Machine P) (s : StepSource), Reaches c env start u ∧ stepAt c env u s = some v ∧ Reaches c env v m ∧
       ¬ PlaceAgrees u.store v.store p := by
   induction path with
   | refl => exact (bad (identical _ _)).elim
@@ -1197,17 +1197,18 @@ private theorem lawful (facts : MemberFacts c env J V den T m)
   exact facts.lawful _ _ _ _ _ _ _ _ _ _ ⟨pre, .step _ _ _ (.strand b.starter.id) step rest⟩
     (List.mem_of_find?_eq_some current) run pending stack row hc
 
-private theorem targetStorage {u : Machine P} {t : Strand P} {cl : Cell}
+private theorem targetStorage {w u : Machine P} {t : Strand P} {cl : Cell}
     (targets : b.Targets V den T) (hc : cl ∈ b.cells)
     (holds : t.reach.holding = b.starter.reach.holding) :
-    MemberStorage u t (b.starter.reached cl.cell) := by
+    MemberRetained w u t (b.starter.reached cl.cell) := by
   have write := ((targets.2 cl hc).2 _ (writeAt _ _)).2.1
   have admit : (Access.mk .write (b.starter.reached cl.cell) false false).admitted
       b.starter.writes = true := (Bool.and_eq_true_iff.mp write).2
-  unfold MemberStorage
+  unfold MemberRetained MemberStorage
   cases root : (b.starter.reached cl.cell).root with
-  | binding => trivial
+  | binding => exact trivial
   | state o =>
+    show o ∈ t.reach.holding
     rw [holds]
     simp only [Access.admitted, root, Strand.writes, StrandReach.writeHolding] at admit
     split at admit
@@ -1226,7 +1227,6 @@ private structure Interval (c : C) (env : Env) (V : Views Q) (den : Denotes Q)
   bound : ∀ cl ∈ b.cells, PlaceAgrees b.start.store b.store (b.starter.reached cl.cell)
   separate : ∀ cl ∈ b.cells, ∀ z ∈ ids, ∀ name,
     (b.starter.reached cl.cell).root ≠ .binding (z, 0) name
-  active : ∀ z ∈ ids, (z, 0) ∈ m.store.acts
   copies : ∀ z ∈ ids, ∀ i, OutsidePreserves c env b.start m z (copyPlace (z, 0) i)
   internal : ∀ cl ∈ b.cells, ∀ u v (s : StepSource), Reaches c env b.start u → stepAt c env u s = some v →
     Reaches c env v m → y <+: u.originOf s.concerns →
@@ -1272,7 +1272,7 @@ private theorem inputs (facts : MemberFacts c env J V den T m)
       exact agree
   · intro z hz
     obtain ⟨key, child, u, h⟩ := returned facts ready z hz
-    refine ⟨interval.active z hz, child, key, u, h.done, h.result, h.newKey, h.position, ?_⟩
+    refine ⟨child, key, u, h.done, h.result, h.newKey, h.position, ?_⟩
     intro i cl hi
     have hc := List.mem_of_getElem? hi
     obtain ⟨t, _, _, compare⟩ := h.position.control
