@@ -255,12 +255,21 @@ esac
             self.assertEqual(unreadable.read(), b"{")
         shutil.rmtree(self.lock)
 
-        # Without a usable user bus even the first claimant must refuse before
-        # touching its payload or publishing a reservation.
-        env = self.env | {"DBUS_SESSION_BUS_ADDRESS": f"unix:path={self.root}/missing-bus"}
-        self.assert_status(self.guard("touch", "unexpected-write", env=env), 75, "scope setup")
-        self.assertFalse(self.lock.exists())
-        self.assertFalse((self.root / "unexpected-write").exists())
+        # Inject both a scope launch failure and a launch that leaves its
+        # command outside the scope. Other tests use the real user manager.
+        tools = self.root / "tools"
+        tools.mkdir()
+        manager = tools / "systemd-run"
+        env = self.env | {"PATH": f"{tools}:{self.env['PATH']}"}
+        for script, diagnostic in (
+            ("exit 1", "scope setup"),
+            ('while [ "$1" != -- ]; do shift; done; shift; exec "$@"', "invalid scope path"),
+        ):
+            manager.write_text(f"#!/bin/sh\n{script}\n")
+            manager.chmod(0o700)
+            self.assert_status(self.guard("touch", "unexpected-write", env=env), 75, diagnostic)
+            self.assertFalse(self.lock.exists())
+            self.assertFalse((self.root / "unexpected-write").exists())
 
     def test_competing_fresh_guards(self):
         payload = "import sys; open('entered-' + sys.argv[1], 'x').close(); sys.stdin.buffer.read(1)"
