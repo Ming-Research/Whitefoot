@@ -201,7 +201,10 @@ The five place statements are premises of `memberPlacesStable_of` in
 state preserves the existence and subtree contents of every place outside
 its write footprint. `ConcurrencyProof/MemberLineage.lean`
 proves `MemberLineage` directly from the actual execution and
-`MemberFacts` (#1119). The proof of `MemberObjectPlaces` in
+`MemberFacts` (#1119). `ConcurrencyProof/MemberPlaceSources.lean` proves
+`MemberPlaceSources` from the member facts, history, position and
+agreement on the current bindings (#1120). The proof of
+`MemberObjectPlaces` in
 `ConcurrencyProof/MemberObjectPlaces.lean` follows the handle reads through
 frozen objects and rules out outside claims on a private word. The other
 two premises and `MemberPlacesStable` remain open.

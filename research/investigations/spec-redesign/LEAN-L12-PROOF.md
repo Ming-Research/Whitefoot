@@ -1585,7 +1585,7 @@ Section 4 records which local implications Lean has already checked.
 | --- | --- | --- |
 | #1118 | `MemberPlaceFrame` (proved) | A reachable actual step preserves whether a place outside `InFootprint` exists and the lookup at every path it covers (`PlaceAgrees`). |
 | #1119 | `MemberLineage` (proved) | From a taken member's birth to its unfinished position, recover the launch and index, joining starters, inherited redirects, holders and activation lifetimes. Identify an outside step by a separate started context or distinct branches at a common taken launch. Exclude outside accesses to the member's private bindings and outside changes of their activation membership. |
-| #1120 | `MemberPlaceSources` | Given that history and agreement on the current frame's bindings, locate each `MemberNeeds` place in the frame, a solo access or a change of activation. Supply program covers, the sources of saved destinations and releases, and the earlier reads selecting handles, distinguishing fresh creation. |
+| #1120 | `MemberPlaceSources` (proved) | Given that history and agreement on the current frame's bindings, locate each `MemberNeeds` place in the frame, a solo access or a change of activation. Supply program covers, the sources of saved destinations and releases, and the earlier reads selecting handles, distinguishing fresh creation. |
 | #1121 | `MemberOrdinaryPlaces` | Use the history with #1120 for binding, constant and held-state needs, and with `MemberSite.Targets` for waiting cells. Exclude each such place from each outside step's footprint, including activation changes. |
 | #1122 | `MemberObjectPlaces` (proved) | Given the history, sources and agreement on the ordinary needs of this same position, give `OutsidePreserves` for frozen and private word needs and `FrozenRetained` for each frozen need. |
 
@@ -1647,6 +1647,14 @@ At a read, the concrete handle and the isolated `liveRoot` give
 end of that identity on either side, allowing absent records. For other
 roots `agrees` keeps the storage test from the need. No step of the
 actual member at the endpoint is assumed.
+
+The proof of #1120 uses the origin counters to exclude an earlier use of
+the launched strand identity and to identify a fresh creation. On the
+actual path it retains the selecting row with each call destination and
+queued program release. On the solo path a non-receiving end of life
+puts object cleanup first in the queue. Its consumption precedes any
+further program access on that strand. This supplies the trace condition
+for `ObligationsSound` at the extended prefix.
 
 In `MemberObjectPlaces.lean`, `stepLaw` covers strand steps in both
 executions. It tracks the creation event, the creating origin's count
