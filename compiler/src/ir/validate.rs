@@ -17,7 +17,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::{
     IrAnalysisInstruction, IrBlockId, IrEnumType, IrFunction, IrInstruction, IrParameterOf,
-    IrPhase, IrTerminator, IrType, IrValueId,
+    IrPhase, IrRegionKind, IrTerminator, IrType, IrValueId,
 };
 
 /// The invariant of the analysis phase a function broke.
@@ -73,9 +73,101 @@ pub(crate) fn validate_function(function: &IrFunction) -> Result<(), IrViolation
     if function.phase == IrPhase::Expanded {
         return Ok(());
     }
+    contexts(function, &definitions)?;
     contents(function)?;
     new_contents(function)?;
     trivial_parameters(function)
+}
+
+/// [STATE-5] Recover the expected inputs from the CFG independently of
+/// the source-order list. The loop region's entry jumps to its header.
+/// All other predecessors return to it, through one update if counted.
+fn loop_inputs(function: &IrFunction, predecessors: &[Vec<usize>]) -> Result<(), IrViolation> {
+    let tables = &function.analysis;
+    if function.phase != IrPhase::Analysis {
+        return if tables.loops.is_empty() { Ok(()) } else { Err(violation(IrInvariant::Phase, None, None)) };
+    }
+    let jump = |block: usize| match &function.blocks.get(block)?.terminator {
+        IrTerminator::Jump { target, .. } => Some(*target),
+        _ => None,
+    };
+    let mut headers = HashSet::new();
+    let mut expected = HashSet::new();
+    for region in &tables.regions {
+        let (id, counted) = match region.kind {
+            IrRegionKind::Loop(id) => (id, false),
+            IrRegionKind::CountedLoop(id) => (id, true),
+            _ => continue,
+        };
+        let entry = region.entry.index();
+        let header = jump(entry).ok_or_else(|| violation(IrInvariant::Phase, Some(entry), None))?;
+        let invalid = || violation(IrInvariant::Phase, Some(header.index()), None);
+        let plan = tables.loops.get(&header.0).ok_or_else(invalid)?;
+        if !headers.insert(header) || plan.id != id || plan.binder.is_some() != counted {
+            return Err(invalid());
+        }
+        expected.extend(predecessors[header.index()].iter().copied().filter(|&from| from != entry));
+        let target = if counted && !expected.is_empty() {
+            let update = *expected.iter().next().ok_or_else(invalid)?;
+            if expected.len() != 1 || jump(update) != Some(header) {
+                return Err(invalid());
+            }
+            expected.clear();
+            expected.extend(predecessors[update].iter().copied());
+            update
+        } else {
+            header.index()
+        };
+        for (index, (from, node)) in plan.next.iter().enumerate() {
+            if !expected.remove(&from.index())
+                || jump(from.index()).map(|to| to.index()) != Some(target)
+                || node.map_or(index + 1 != plan.next.len(), |node| node.index() >= tables.nodes.len())
+            {
+                return Err(invalid());
+            }
+        }
+        if !expected.is_empty() {
+            return Err(invalid());
+        }
+    }
+    if headers.len() != tables.loops.len() {
+        return Err(violation(IrInvariant::Phase, None, None));
+    }
+    Ok(())
+}
+
+/// [WAIT-3] An await consumes one bound start from its own declaration.
+/// A bound start may have no await when control never reaches the join.
+fn contexts(function: &IrFunction, definitions: &[Option<Definition>]) -> Result<(), IrViolation> {
+    let mut delivered = HashSet::new();
+    for (index, block) in function.blocks.iter().enumerate() {
+        for inst in &block.instructions {
+            match inst {
+                IrInstruction::Analysis(IrAnalysisInstruction::ContextStart { start, call, bound, drops })
+                    if !call.new_contents.is_empty() || call.arguments.iter().any(|arg| arg.reference.is_some())
+                        || (*bound && !drops.is_empty()) => {
+                    return Err(violation(IrInvariant::Phase, Some(index), Some(*start)));
+                }
+                IrInstruction::Analysis(IrAnalysisInstruction::ContextAwait { start, statement, .. }) => {
+                    let bad = || violation(IrInvariant::Phase, Some(index), Some(*start));
+                    let Some(Some(Definition { block, position: Some(at) })) = definitions.get(start.index()).copied() else {
+                        return Err(bad());
+                    };
+                    let source = &function.blocks[block];
+                    let region = source.origins[at].statement;
+                    if !matches!(source.instructions[at],
+                        IrInstruction::Analysis(IrAnalysisInstruction::ContextStart { bound: true, .. }))
+                        || function.analysis.regions.get(region.index()).and_then(|r| r.node) != Some(*statement)
+                        || !delivered.insert(*start)
+                    {
+                        return Err(bad());
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Checks a run-phase function the rewrites produced: what its phase admits,
@@ -319,7 +411,8 @@ fn definitions(function: &IrFunction) -> Result<Vec<Option<Definition>>, IrViola
 
 /// Immediate dominators of the blocks reachable from the entry, by the
 /// iterative algorithm over reverse postorder; `None` for an unreachable block.
-fn immediate_dominators(function: &IrFunction) -> Vec<Option<usize>> {
+/// Keep the reachable predecessors for the loop input check.
+fn immediate_dominators(function: &IrFunction) -> (Vec<Option<usize>>, Vec<Vec<usize>>) {
     let count = function.blocks.len();
     let mut order = Vec::with_capacity(count);
     let mut visited = vec![false; count];
@@ -388,12 +481,12 @@ fn immediate_dominators(function: &IrFunction) -> Vec<Option<usize>> {
             }
         }
     }
-    dominators
+    (dominators, predecessors)
 }
 
 /// The dominance half of [`IrInvariant::SingleDominatingDefinition`].
 fn dominance(function: &IrFunction, definitions: &[Option<Definition>]) -> Result<(), IrViolation> {
-    let dominators = immediate_dominators(function);
+    let (dominators, predecessors) = immediate_dominators(function);
     let dominates = |definer: usize, user: usize| {
         let mut block = user;
         loop {
@@ -441,7 +534,7 @@ fn dominance(function: &IrFunction, definitions: &[Option<Definition>]) -> Resul
             check(value, index, None)?;
         }
     }
-    Ok(())
+    loop_inputs(function, &predecessors)
 }
 
 /// Every content value: entry contents, the new contents of writes, calls,

@@ -74,34 +74,11 @@ pub(super) fn check_case(path: &Path) -> Option<String> {
     refusal
 }
 
-/// `each` over every case, on as many threads as the host gives, in case
-/// order.
+/// Cases vary in cost. Let each free worker take the next case while
+/// keeping the records in input order.
 pub(super) fn over_cases<T: Send>(
     cases: &[PathBuf],
     each: impl Fn(&Path) -> T + Sync,
 ) -> Vec<(PathBuf, T)> {
-    let threads = std::thread::available_parallelism().map_or(4, usize::from);
-    let chunk = cases.len().div_ceil(threads).max(1);
-    let each = &each;
-    std::thread::scope(|scope| {
-        cases
-            .chunks(chunk)
-            .map(|chunk| {
-                // As deep as the compiler driver's own stack: each thread
-                // runs the same recursive checks.
-                std::thread::Builder::new()
-                    .stack_size(crate::WORKER_STACK_BYTES)
-                    .spawn_scoped(scope, move || {
-                        chunk
-                            .iter()
-                            .map(|case| (case.clone(), each(case)))
-                            .collect::<Vec<_>>()
-                    })
-                    .expect("the host starts a checking thread")
-            })
-            .collect::<Vec<_>>()
-            .into_iter()
-            .flat_map(|handle| handle.join().expect("a case's check does not panic"))
-            .collect()
-    })
+    crate::in_parallel(cases, |case| (case.clone(), each(case)))
 }

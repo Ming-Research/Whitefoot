@@ -147,16 +147,41 @@ def valueOf (st : State σ) (ver : String) : Option String :=
       | .val (.read u []) => u == ver
       | _ => false).map (·.name)
 
-/-- The value a node names a measure of, where it is a measure. -/
-def measureOf? (st : State σ) (x m : String) : Option String :=
+/-- The measures a state names of reads of a version: each with the path it
+is read along, the empty one for the version's whole value. -/
+def measuresOfVer (st : State σ) (ver : String) : List (SPath × String) :=
+  st.nodes.filterMap fun n =>
+    match n.kind with
+    | .val (.measure y m) =>
+      if st.valueOf ver == some y then some ([], m)
+      else
+        match st.node? y with
+        | some ⟨_, .val (.read u p), _⟩ => if u == ver && !p.isEmpty then some (p, m) else none
+        | _ => none
+    | _ => none
+
+/-- The value a state names that is the measure `m` of the read of a version
+along a path, where it names one. -/
+def measureAt? (st : State σ) (ver : String) (p : SPath) (m : String) : Option String :=
   (st.nodes.find? fun n =>
     match n.kind with
-    | .val (.measure y m') => y == x && m' == m
+    | .val (.measure y m') =>
+      m' == m &&
+        if p.isEmpty then st.valueOf ver == some y
+        else
+          match st.node? y with
+          | some ⟨_, .val (.read u q), _⟩ => u == ver && q == p
+          | _ => false
     | _ => false).map (·.name)
+
+/-- Whether a state holds, with no condition, a fact of a value's type that
+names a value: the state read it on every path to its point. -/
+def readPlain (st : State σ) (x : String) : Bool :=
+  st.facts.any fun f => f.source == FactSource.type && f.plain && f.stated.names.contains x
 
 /-- The facts of a state with no condition, as relations. -/
 def plainRels (st : State σ) : List Rel :=
-  (st.facts.filter (·.cond.isEmpty)).filterMap fun f =>
+  (st.facts.filter (·.plain)).filterMap fun f =>
     match f.stated with
     | .rel r => some r
     | _ => none
@@ -164,7 +189,7 @@ def plainRels (st : State σ) : List Rel :=
 /-- The facts of a state with no condition that `keep` admits, as
 relations. -/
 def plainRelsWhere (st : State σ) (keep : Fact → Bool) : List Rel :=
-  (st.facts.filter fun f => f.cond.isEmpty && keep f).filterMap fun f =>
+  (st.facts.filter fun f => f.plain && keep f).filterMap fun f =>
     match f.stated with
     | .rel r => some r
     | _ => none
@@ -177,22 +202,27 @@ def unionNodes (fork : State σ) (inputs : List (State σ)) : List (SNode σ) :=
 end State
 
 -- spec STATE-4 f133be9e0896d35d
-/-- The state forms: each fact of the state at the fork other than a join's
-bound, and each form carried by a join that dominates the fork, which are
-the forms the fork's state carries, that names `x0` of a bounded place with
-the coefficient 1 or -1, with the joined value `v` in place of `x0` for
-every bounded place; a fact or form that names `x0` of a bounded place with
-any other coefficient gives none. A carried form's state form reads it in
-its supremum. -/
-def stateForms (σ : StateSetting) (fork : State σ) (bs : List Bounded) : List Form :=
+/-- The state forms: each fact of the state at the fork with no condition
+other than a join's bound, and each form carried by a join that dominates
+the fork, which are the forms the fork's state carries, that names `x0` of a
+bounded place with the coefficient 1 or -1, with the joined value `v` in
+place of `x0` for every bounded place; a fact or form that names `x0` of a
+bounded place with any other coefficient gives none, and so does one that
+names the value at the fork of a place no joined value was made for
+(`barred`). A carried form's state form reads it in its supremum. A fact
+under a condition holds only where an earlier join took that input, while a
+state form's bound and a carried form have no condition, so it gives none;
+the new checker reads STATE-4 so. -/
+def stateForms (σ : StateSetting) (fork : State σ) (bs : List Bounded) (barred : List String) : List Form :=
   let ofRel := fun (r : Rel) (sources : List Rel) =>
     (r.asBounds σ.toRelSetting).filterMap fun l =>
       let named := bs.filterMap fun b => b.x0.map fun x => (x, b.v, l.coeffOf x)
       let hits := named.filter (·.2.2 != 0)
-      if hits.isEmpty || hits.any (fun (_, _, c) => c != 1 && c != -1) then none
+      if hits.isEmpty || hits.any (fun (_, _, c) => c != 1 && c != -1) ||
+          barred.any (fun x => l.coeffOf x != 0) then none
       else some ({ F := Lin.rename (hits.map fun (x, v, _) => (x, Term.name v)) { l with k := 0 },
                    state := true, const := -l.k, sources } : Form)
-  ((fork.facts.filter fun f => f.source != FactSource.join).flatMap fun f =>
+  ((fork.facts.filter fun f => f.source != FactSource.join && f.plain).flatMap fun f =>
     match f.stated with
     | .rel r => ofRel r []
     | _ => []) ++
@@ -244,7 +274,7 @@ over values that all exist at the fork, the bounds of a join nested in that
 input among them. -/
 def armForms (σ : StateSetting) (fork : State σ) (inputs : List (Nat × State σ)) : List Form :=
   inputs.flatMap fun (_, st) =>
-    (st.facts.filter fun f => f.cond.isEmpty && !fork.facts.any (·.id == f.id)).flatMap fun f =>
+    (st.facts.filter fun f => f.plain && !fork.facts.any (·.id == f.id)).flatMap fun f =>
       match f.stated with
       | .rel r =>
         if r.names.all fork.has then
@@ -258,9 +288,9 @@ def armForms (σ : StateSetting) (fork : State σ) (inputs : List (Nat × State 
 transition, interval or arm form is a state form, and a state form that
 several facts and carried forms give has the least constant they state and
 reads each of those carried forms. -/
-def joinForms (σ : StateSetting) (fork : State σ) (inputs : List (Nat × State σ)) (bs : List Bounded) :
-    List Form :=
-  let states := (stateForms σ fork bs).foldl (fun (acc : List Form) f =>
+def joinForms (σ : StateSetting) (fork : State σ) (inputs : List (Nat × State σ)) (bs : List Bounded)
+    (barred : List String) : List Form :=
+  let states := (stateForms σ fork bs barred).foldl (fun (acc : List Form) f =>
     if acc.any (·.F.sameAtoms f.F) then
       (acc.map fun g =>
         if g.F.sameAtoms f.F then { g with const := min g.const f.const, sources := g.sources ++ f.sources }
@@ -285,11 +315,12 @@ def rangeRels (σ : StateSetting) (st : State σ) (names : List String) : List R
 step finds `F >= c + 1` contradictory with the input's facts connected to
 `F`, the carried forms the form comes from among them, and the ranges of the
 types of the connected values, with the input's values in place of the
-joined values, with no case split and no definition of a joined value
+joined values, each as a fact reads it (`State.termOf`, a literal as the
+constant it is), with no case split and no definition of a joined value
 opened. A join's bound is connected where it names a connected value, and
 connects no value further. -/
 def inputSup (σ : StateSetting) (st : State σ) (i : Nat) (bs : List Bounded) (f : Form) : Option Int :=
-  let m := bs.filterMap fun b => (b.ends.lookup i).map fun e => (b.v, Term.name e)
+  let m := bs.filterMap fun b => (b.ends.lookup i).map fun e => (b.v, st.termOf e)
   let Fi := (Lin.rename m f.F).toTerm
   let (names, facts) := connected (st.plainRelsWhere (fun g => g.source != FactSource.join) ++ f.sources)
     (st.plainRelsWhere fun g => g.source == FactSource.join) Fi.names
@@ -353,8 +384,8 @@ value `F` names is one of the join's joined values and `k + m` is below what
 the type ranges give `F`. Every other state form is bounded, and the join
 also carries its `F <= c` where `c` is at most `k`. -/
 def joinBounds (σ : StateSetting) (j : String) (fork : State σ) (inputs : List (Nat × State σ))
-    (bs : List Bounded) (st : State σ) : State σ :=
-  let forms := joinForms σ fork inputs bs
+    (bs : List Bounded) (barred : List String) (st : State σ) : State σ :=
+  let forms := joinForms σ fork inputs bs barred
   let atMost := fun (f : Form) (c : Int) => Rel.cmp .le f.F.toTerm (.lit 128 true c)
   let bounded : Form → Option Int × Option Int := fun f =>
     match greatestSup σ inputs bs f with
@@ -399,9 +430,20 @@ fact of a remaining input holds under that input's literal. A form every
 input carries stays carried: the joins that carry it dominate every input,
 so they dominate this join. The places the join bounds are each binding
 whose value is an integer or a truth value and whose remaining inputs pass
-different versions, and each measure an input reads of such a binding's
-value. A join splits no case, and its joined versions are opened only by
-the one derivation, which probes them. -/
+different versions, and each measure that some remaining input reads of the
+read of a joined root's version along a path, the whole value among them,
+whatever the root's type. Where every remaining input has at its end a value
+of the place whose type's facts it holds with no condition (`readPlain`),
+the join makes the place's joined value, the read of the joined version or
+the measure of its read along the path; where some has none, it makes none,
+and a fact or carried form of the fork that names the place's value there
+gives no state form, the rule recording no bound of that place. A joined
+value's type facts enter with no condition, so it must have a content at
+each arrival [STATE-2's type row]: the input taken gives it one where that
+input read the place on every path, and nothing gives one where it did not,
+a consumed binding or a part the arrival does not have. A join splits no
+case, and its joined versions are opened only by the one derivation, which
+probes them. -/
 def join (σ : StateSetting) (j : String) (fork : State σ) (inputs : List (State σ)) : State σ :=
   let all := inputs.zipIdx.map fun (st, i) => (i, st)
   let remaining := all.filter fun (_, st) => !basisContradictory σ st
@@ -425,7 +467,7 @@ def join (σ : StateSetting) (j : String) (fork : State σ) (inputs : List (Stat
         joins := ([], j, remaining.map (·.1)) :: first.joins.filter commonJoin ++
           live.flatMap fun (i, st) =>
             (st.joins.filter (!commonJoin ·)).map fun (c, j', ins) => ({ join := j, input := i } :: c, j', ins),
-        known := (live.flatMap fun (_, st) => st.known).eraseDups,
+        known := fork.known,
         carried := first.carried.filter fun c => all.all fun (_, st) => st.carried.any (·.id == c.id) }
     let base := joined.foldl (fun (st : State σ) (r, ver) =>
       match st.tyOf ver with
@@ -434,39 +476,136 @@ def join (σ : StateSetting) (j : String) (fork : State σ) (inputs : List (Stat
         let vers := inputs.map fun s => (s.rootVer r).getD ver
         (st.addNode jv (.ver (.joined j vers)) ty).setRoot r jv
       | none => st) base
-    -- The places the join bounds, with their values.
-    let bounded := joined.foldl (fun (acc : State σ × List Bounded) (r, ver) =>
-      let (st, bs) := acc
+    -- The places the join bounds, with their values, and the values at the
+    -- fork of the places no joined value is made for.
+    let bounded := joined.foldl (fun (acc : State σ × List Bounded × List String) (r, ver) =>
+      let (st, bs, barred) := acc
       match st.tyOf ver with
       | some ty =>
-        if σ.isInteger ty || σ.sameTy ty σ.truth then
-          let vName := j ++ " " ++ r ++ " value"
-          let st := st.readInto vName r []
-          let v := st.canon vName
-          let x0 := (fork.rootVer r).bind fork.valueOf
-          let ends := remaining.filterMap fun (i, s) =>
-            ((s.rootVer r).bind s.valueOf).map fun e => (i, e)
-          let b : Bounded := { x0, v, ends }
-          let ms := (ends.flatMap fun (i, e) =>
-            match all.lookup i with
-            | some s => s.nodes.filterMap fun n =>
-                match n.kind with
-                | .val (.measure y m) => if y == e then some m else none
-                | _ => none
-            | none => []).eraseDups
-          let (st, mbs) := ms.foldl (fun (acc : State σ × List Bounded) m =>
-            let (st, mbs) := acc
-            let vm := v ++ "." ++ m
-            let st := st.measureRead vm v m
-            let x0m := x0.bind fun x => fork.measureOf? x m
-            let endsM := ends.filterMap fun (i, e) =>
-              (all.lookup i).bind fun s => (s.measureOf? e m).map fun y => (i, y)
-            (st, mbs ++ [{ x0 := x0m, v := st.canon vm, ends := endsM }])) (st, [])
-          (st, bs ++ b :: mbs)
-        else (st, bs)
-      | none => (st, bs)) (base, [])
-    let (st, bs) := bounded
-    if remaining.isEmpty then st else joinBounds σ j fork remaining bs st
+        -- The binding's own place.
+        let (st, bs, barred) :=
+          if σ.isInteger ty || σ.sameTy ty σ.truth then
+            let x0 := (fork.rootVer r).bind fork.valueOf
+            let ends := remaining.filterMap fun (i, s) =>
+              ((s.rootVer r).bind s.valueOf).bind fun e => if s.readPlain e then some (i, e) else none
+            if ends.length == remaining.length then
+              let vName := st.unused (j ++ " " ++ r ++ " value")
+              let st := st.readInto vName r []
+              (st, bs ++ [({ x0, v := st.canon vName, ends } : Bounded)], barred)
+            else (st, bs, barred ++ x0.toList)
+          else (st, bs, barred)
+        -- Each measure some remaining input reads of a read of the root's version.
+        let ms := (remaining.flatMap fun (_, s) => ((s.rootVer r).map s.measuresOfVer).getD []).eraseDups
+        let atFork := fun (p : SPath) (m : String) => (fork.rootVer r).bind fun fv => fork.measureAt? fv p m
+        ms.foldl (fun (acc : State σ × List Bounded × List String) (p, m) =>
+          let (st, bs, barred) := acc
+          let endsM := remaining.filterMap fun (i, s) =>
+            ((s.rootVer r).bind fun e => s.measureAt? e p m).bind fun y =>
+              if s.readPlain y then some (i, y) else none
+          if endsM.length == remaining.length then
+            let rName := st.unused (j ++ " " ++ r ++ SPath.key p ++ " value")
+            let st := st.readInto rName r p
+            let vm := st.unused (rName ++ "." ++ m)
+            let st := st.measureRead vm rName m
+            (st, bs ++ [({ x0 := atFork p m, v := st.canon vm, ends := endsM } : Bounded)], barred)
+          else (st, bs, barred ++ (atFork p m).toList)) (st, bs, barred)
+      | none => (st, bs, barred)) (base, [], [])
+    let (st, bs, barred) := bounded
+    if remaining.isEmpty then st else joinBounds σ j fork remaining bs barred st
+
+/-- Whether two relations are written identically. -/
+def Rel.same : Rel → Rel → Bool
+  | .truth1 k a, .truth1 k' a' => k == k' && Rel.same a a'
+  | .truth2 k a b, .truth2 k' a' b' => k == k' && Rel.same a a' && Rel.same b b'
+  | .cmp op a b, .cmp op' a' b' => op == op' && a.beq a' && b.beq b'
+  | .defined q a b, .defined q' a' b' => q == q' && a.beq a' && b.beq b'
+  | .isV t n v, .isV t' n' v' => t.beq t' && n == n' && v == v'
+  | .paired a b, .paired a' b' => a.beq a' && b.beq b'
+  | .unchanged t, .unchanged t' => t.beq t'
+  | .bare t, .bare t' => t.beq t'
+  | _, _ => false
+
+def FormalReads.same (a b : FormalReads) : Bool :=
+  a.parameter == b.parameter && a.capture == b.capture && a.mode == b.mode && a.params == b.params &&
+    a.byValue == b.byValue && a.result == b.result && a.reads == b.reads && a.writes == b.writes &&
+    State.listSame ReadUse.same a.requirements b.requirements &&
+    State.listSame ReadUse.same a.postconditions b.postconditions
+
+def State.sameFormals {σ : StateSetting} (a b : State σ) : Bool :=
+  State.listSame (fun (x y : String × FormalReads) => x.1 == y.1 && x.2.same y.2) a.known b.known
+
+/-- Whether two clauses are written identically. -/
+def Stated.same : Stated → Stated → Bool
+  | .rel r, .rel r' => r.same r'
+  | .range c, .range c' =>
+    c.name == c'.name &&
+      State.listSame (fun (b b' : Binder) => b.var == b'.var && b.lo.beq b'.lo && b.hi.beq b'.hi) c.binders c'.binders &&
+      State.listSame Rel.same c.guards c'.guards && State.listSame Rel.same c.concl c'.concl
+  | _, _ => false
+
+/-- Whether two facts are one. -/
+def Fact.same (f g : Fact) : Bool :=
+  f.id == g.id && f.cond == g.cond && f.stated.same g.stated && f.source == g.source && f.route == g.route
+
+/-- Whether two nodes are one: one name, one form and one type. -/
+def SNode.same {σ : StateSetting} (n m : SNode σ) : Bool :=
+  n.name == m.name && n.kind == m.kind && σ.sameTy n.ty m.ty
+
+/-- Whether a condition names a join. -/
+def condNamesJoin (c : Cond) (j : String) : Bool :=
+  c.any (·.join == j)
+
+/-- Whether a node names a join: as a joined version's join, or in the
+condition of a conditional version or of a reference's path. -/
+def SNode.namesJoin {σ : StateSetting} (n : SNode σ) (j : String) : Bool :=
+  match n.kind with
+  | .ver (.joined j' _) => j' == j
+  | .ver (.cond c _ _ _) => condNamesJoin c j
+  | .val (.guarded ts _) | .val (.summary ts) | .val (.ref ts) => ts.any fun t => condNamesJoin t.cond j
+  | _ => false
+
+namespace State
+
+variable {σ : StateSetting}
+
+/-- Whether a state names a join: in a join it records, in a condition of a
+join, a fact or a node, or as a joined version's join. -/
+def namesJoin (st : State σ) (j : String) : Bool :=
+  st.joins.any (fun e => e.2.1 == j || condNamesJoin e.1 j) || st.facts.any (fun f => condNamesJoin f.cond j) ||
+    st.nodes.any fun n => n.namesJoin j
+
+end State
+
+-- spec STATE-4 73dcbbad95f56c9a
+/-- Whether a join's inputs are formed for it: there is an input; each
+input extends the fork's nodes and retains its facts, carried forms and
+join choices. Nodes, facts, joins, aliases and carried
+forms of one name in two inputs are one; two inputs give a root they share versions of one
+type; no input names the join, in a join, a condition or a joined version;
+and no input has a node of a name the join gives what it makes, each of which
+begins with the join's name. The join of no inputs is the fork, while
+STATE-4's join is a point two or more edges reach; one input is enough for
+every statement of part L8. -/
+def joinFormed {σ : StateSetting} (j : String) (fork : State σ) (inputs : List (State σ)) : Bool :=
+  !inputs.isEmpty && !State.madeByTransfer (j ++ " ") &&
+    inputs.all (fun s => s.sameFormals fork && noRepeat (s.roots.map (·.1)) &&
+      s.aliases.all (fun a => !a.1.startsWith (j ++ " "))) &&
+    inputs.all (fun s => fork.facts.all (fun f => s.facts.any (Fact.same f)) &&
+      fork.carried.all (fun c => s.carried.any fun d => c.id == d.id && c.rel.same d.rel) &&
+      fork.joins.all (fun e => s.joins.contains e)) &&
+    inputs.all (fun s => State.listSame SNode.same (s.nodes.drop (s.nodes.length - fork.nodes.length)) fork.nodes) &&
+    inputs.all (fun s => inputs.all fun t =>
+      (s.nodes.take (s.nodes.length - fork.nodes.length)).all (fun n => (t.node? n.name).all (SNode.same n)) &&
+      s.facts.all (fun f => (t.facts.find? (·.id == f.id)).all (Fact.same f)) &&
+      s.joins.all (fun e => (t.joins.find? (·.2.1 == e.2.1)).all (· == e)) &&
+      s.aliases.all (fun p => !t.has p.1 && (t.aliases.lookup p.1).all (· == p.2)) &&
+      s.carried.all (fun c => (t.carried.find? (·.id == c.id)).all fun d => d.rel.same c.rel) &&
+      s.roots.all (fun p => (t.rootVer p.1).all fun ver' =>
+        s.isVer p.2 && t.isVer ver' &&
+        match s.tyOf p.2, t.tyOf ver' with
+        | some a, some b => σ.sameTy a b
+        | _, _ => false)) &&
+    inputs.all (fun s => !s.namesJoin j && s.nodes.all fun n => !n.name.startsWith (j ++ " "))
 
 /-- What a loop's header reads of a counted loop: the name its binder is read
 by and its root, the names of the binder's value at the header and of its
@@ -496,10 +635,221 @@ structure HeaderInfo where
   counted : Option Counted := none
   invariants : List HeaderInvariant := []
 
+/-- The summary value is distinct from the version that holds it. -/
+def HeaderInfo.summaryName (h : HeaderInfo) (r : String) : String :=
+  h.name ++ " " ++ r ++ " summary"
+
 /-- What a header invariant states. -/
 def HeaderInvariant.stated : HeaderInvariant → Stated
   | .rel _ r => .rel r
   | .range c => .range c
+
+/-- A summarized binding gets its version from the summary, including
+when the write list also records the rebinding. -/
+def HeaderInfo.overlayRoots (h : HeaderInfo) : List String :=
+  (h.writes.map (·.1)).eraseDups.filter fun r => !h.summaries.any (·.1 == r)
+
+/-- The step appended by a range formation, as in StepR.tag. A formal
+starts at its own referent root. No endpoint or binding name enters this key. -/
+def Capture.steps : Capture → List RangeStep
+  | .interval .. => [.range]
+  | .page .. => [.page]
+  | .segment .. => [.segment]
+  | .all => [.segAll]
+  | .formal _ | .plain => []
+
+def RangeStep.key : RangeStep → String
+  | .range => "@range"
+  | .page => "@page"
+  | .segment => "@segment"
+  | .segAll => "@segAll"
+  | .cover => "@**"
+
+/-- Process older nodes first, sharing each parent's distinct paths
+across all its uses. A join unions already resolved paths. Only an
+interval can extend a parent, so each path consists of a stored prefix
+and at most one additional range step per node. -/
+def State.selectorPaths {σ : StateSetting} (st : State σ)
+    (holds : Cond → Bool) (take : RefTarget → Bool) : List (String × List (List RangeStep)) :=
+  st.nodes.foldr (fun node (memo : List (String × List (List RangeStep))) =>
+    let get := fun x => (memo.lookup (st.canon x)).getD []
+    let extend := fun (t : RefTarget) =>
+      if t.capture.mode?.isNone || !take t then [] else
+      let prefixes := match t.parentSteps, t.capture.parent? with
+        | some steps, _ => [steps]
+        | none, some parent => get parent
+        | none, none => [[]]
+      prefixes.map fun pre => pre ++ t.capture.steps
+    let paths := State.targetInputs node.kind (fun ts => ts.flatMap extend)
+      (fun c x => if holds c then get x else [])
+    if paths.isEmpty then memo else (node.name, paths.eraseDups) :: memo) []
+
+/-- Resolve a batch with one parent table. Static allocation keeps
+all alternatives. At an arrival, check both join inputs and enclosing
+header choices on the source and every parent. Keep an empty group
+for each unresolved source so formation checks every description. -/
+def State.summaryGroups {σ : StateSetting} (st : State σ) (ts : List RefTarget)
+    (arrival : Option (SValuation × List (String × Option Held)) := none) :
+    List (List RefTarget) :=
+  let holds := fun c => arrival.all fun (v, _) => v.holds c
+  let take := fun t => arrival.all fun (v, memo) => RefTarget.selected v memo t
+  let sources := ts.filter take
+  let paths :=
+    if sources.any (fun t => t.parentSteps.isNone && t.capture.parent?.isSome) then
+      st.selectorPaths holds take
+    else []
+  sources.map fun t =>
+    let t := { t with
+      path := t.path.canonical st.canon
+      capture := t.capture.canonical st.canon
+      projection := t.projection.map st.canon
+      choice := none }
+    match t.parentSteps, t.capture.parent? with
+    | none, some parent =>
+      ((paths.lookup parent).getD []).map fun steps =>
+        { t with parentSteps := some steps }
+    | _, _ => [t]
+
+/-- A live source uses the choices in the memo of its own state. -/
+def State.summaryTargets {σ : StateSetting} (st : State σ) (ts : List RefTarget)
+    (v : SValuation) (memo : List (String × Option Held)) : List RefTarget :=
+  (st.summaryGroups ts (some (v, memo))).flatten
+
+/-- REF-1 keys an ordinary captured index by its position in the shape.
+Field and payload steps distinguish positions, earlier index values do not. -/
+def HeaderInfo.indexPath (h : HeaderInfo) (r root : String) (path : SPath) : SPath :=
+  let key := h.name ++ " index " ++ readComponent r ++ "@" ++ readComponent root
+  (path.foldl (fun (acc : String × List SStep) step =>
+    match step with
+    | .index _ =>
+      let k := acc.1 ++ "[]"
+      (k, .index k :: acc.2)
+    | s => (acc.1 ++ s.key, s :: acc.2)) (key, [])).2.reverse
+
+def HeaderInfo.indices (h : HeaderInfo) : List String :=
+  (h.summaries.flatMap fun (r, ts) => ts.flatMap fun t =>
+    (h.indexPath r t.root t.path).subscripts).eraseDups
+
+/-- Path to the final selector with all earlier indices converted. -/
+def HeaderInfo.pathKey (h : HeaderInfo) (r : String) (t : RefTarget) : String :=
+  readComponent r ++ "@" ++ readComponent t.root ++
+    "@" ++ readComponent (h.indexPath r t.root t.path).key ++
+    String.join ((t.parentSteps.getD []).map RangeStep.key)
+
+def HeaderInfo.selectorKey (h : HeaderInfo) (r : String) (t : RefTarget) : String :=
+  h.name ++ " selector " ++ h.pathKey r t
+
+def HeaderInfo.intervalAt (h : HeaderInfo) (r : String) (t : RefTarget)
+    (mode : RangeMode) (parent : Bool) : Capture :=
+  let key := h.selectorKey r t
+  .interval mode (key ++ " range 0") (key ++ " range 1")
+    (if parent then some (key ++ " parent") else none)
+
+/-- Like StepR.atHeader, identify a terminal selector by its position
+and give the two ends of a range different names. An incoming subrange
+also supplies its earlier ordered capture. -/
+def HeaderInfo.captureAt (h : HeaderInfo) (r : String) (t : RefTarget) : Capture :=
+  let key := h.selectorKey r t
+  match t.capture with
+  | .interval mode _ _ parent => h.intervalAt r t mode parent.isSome
+  | .page _ => .page (key ++ " page 0")
+  | .segment _ => .segment (key ++ " segment 0")
+  | c => c
+
+/-- Like Loc.atHeader, taking another cover keeps only the known
+prefix. No projection below an earlier cover creates a nested one. -/
+def RefTarget.rangeAnchor (t : RefTarget) : List RangeStep :=
+  (t.parentSteps.getD [] ++ t.capture.steps).takeWhile (· != .cover)
+
+def RefTarget.coverSteps (t : RefTarget) : List RangeStep := t.rangeAnchor ++ [.cover]
+
+/-- A settled REF-1 cover includes its anchor. Reserve a separate
+position for the final slice below it, irrespective of how many
+intermediate slices an edge carries. Its parent and both endpoints
+are inputs from this edge. -/
+def HeaderInfo.expandShapes (h : HeaderInfo) (r : String) (sources : List RefTarget) : List RefTarget :=
+  sources.flatMap fun source =>
+    let t := { source with coversSlices := false }
+    match source.coversSlices, t.capture.mode? with
+    | true, some mode =>
+      let tail := { t with parentSteps := some t.coverSteps }
+      [t, { tail with capture := h.intervalAt r tail mode true }]
+    | _, _ => [t]
+
+/-- Reserve the shapes of every source, before choosing an arrival. -/
+def HeaderInfo.shapes {σ : StateSetting} (h : HeaderInfo) (entering : State σ)
+    (r : String) (ts : List RefTarget) : List RefTarget :=
+  h.expandShapes r (entering.summaryGroups ts).flatten
+
+/-- Numeric inputs and parent captures have different types. -/
+def HeaderInfo.selectorNames {σ : StateSetting} (h : HeaderInfo) (entering : State σ)
+    (r : String) (ts : List RefTarget) :
+    List String × List String :=
+  let cs := (h.shapes entering r ts).map (h.captureAt r)
+  ((cs.flatMap Capture.positions).eraseDups, (cs.filterMap Capture.parent?).eraseDups)
+
+/-- The source names of the operands and the order of the alternatives
+are irrelevant to matching the incoming shape. -/
+def Capture.key : Capture → String
+  | .plain => "plain"
+  | .formal .contiguous => "formal"
+  | .formal .run => "formal run"
+  | .interval mode _ _ parent =>
+    (if mode == .run then "run" else "interval") ++ (if parent.isSome then " slice" else "")
+  | .page .. => "page"
+  | .segment .. => "segment"
+  | .all => "all"
+
+def HeaderInfo.choiceName (h : HeaderInfo) (r : String) (t : RefTarget) : String :=
+  h.name ++ " choice " ++ h.pathKey r t ++ "@" ++ t.capture.key ++
+    (t.projection.map fun x => " projection " ++ readComponent x).getD ""
+
+/-- Among enabled sources, prefer the exact static position. A further
+re-slice can use only a cover whose range is a prefix of the incoming parent.
+Only the identity is folded. The operands still name the incoming
+nodes, including the immediate parent capture. -/
+def HeaderInfo.arriving (h : HeaderInfo) (r : String) (enabledSources : List RefTarget)
+    (t : RefTarget) : List RefTarget :=
+  if enabledSources.any (fun s => h.choiceName r s == h.choiceName r t) then [t] else
+  match t.capture.parent?, t.parentSteps with
+  | some _, some steps =>
+    let tails := enabledSources.filterMap fun s =>
+      if s.coversSlices && s.root == t.root && s.capture.mode? == t.capture.mode? &&
+          h.indexPath r s.root s.path == h.indexPath r t.root t.path &&
+          s.projection == t.projection && s.rangeAnchor.isPrefixOf steps then
+        some { t with parentSteps := some s.coverSteps }
+      else none
+    if tails.isEmpty then [t] else tails
+  | _, _ => [t]
+
+/-- Check the disjunction of the original guards when installing and
+checking the choice. Publish one alternative per converted target. -/
+def HeaderInfo.targets {σ : StateSetting} (h : HeaderInfo) (entering bases : State σ)
+    (r : String) (ts : List RefTarget) : List RefTarget :=
+  ((h.shapes entering r ts).map fun t =>
+    { t with
+      cond := []
+      choice := some (h.choiceName r t)
+      capture := h.captureAt r t
+      path := h.indexPath r t.root t.path
+      ver := (bases.rootVer t.root).getD t.ver }).eraseDups
+
+def HeaderInfo.choiceNames {σ : StateSetting} (h : HeaderInfo) (entering : State σ)
+    (r : String) (ts : List RefTarget) : List String :=
+  ((h.shapes entering r ts).map (h.choiceName r)).eraseDups
+
+def HeaderInfo.summaryInputNames {σ : StateSetting} (h : HeaderInfo) (entering : State σ)
+    (r : String) (ts : List RefTarget) : List String :=
+  let (positions, parents) := h.selectorNames entering r ts
+  positions ++ parents ++ h.choiceNames entering r ts
+
+/-- What a loop's invariants state, in written order. -/
+def HeaderInfo.stated (h : HeaderInfo) : List Stated :=
+  h.invariants.map HeaderInvariant.stated
+
+/-- The names that read a counted loop's endpoints, which the header reads. -/
+def HeaderInfo.endpoints (h : HeaderInfo) : List String :=
+  h.counted.toList.flatMap fun b => [b.lower, b.upper]
 
 /-- The obligations the loop's invariants owe at one input, as one batch. -/
 def HeaderInfo.batch (h : HeaderInfo) : List Obligation :=
@@ -535,21 +885,10 @@ def nextBatchState {σ : StateSetting} (input : State σ) (h : HeaderInfo) : Sta
 -- spec STATE-5 7249828fa74b2fcc
 -- spec STATE-5 37e67becdcb3b070
 -- spec STATE-5 3f713fde3b9ba3ad
--- spec STATE-5 4f714efee0dcc223
--- spec STATE-2 6948ca64e9bcc652
-/-- The state at a loop's header: the state on entering the loop, with each
-root that a step on a path to a next-header input may write at a header
-version, one for every iteration (`Ver.header`); each reference root at its
-summary; the counted binder at a value `b` of its own, at or above the
-lower endpoint's value, and at or below the upper's where the one
-derivation proves, on entering the loop, that the lower is at or below the
-upper; and the loop's invariants over the header's values, once the base
-batch is derived. No fact of a next-header input enters it. Every fact of
-the header is a fact of the header's values, so it holds on each edge that
-leaves the loop, and the loop's exits join as STATE-4 states. -/
-def header (σ : StateSetting) (derives : State σ → Obligation → Bool) (entering : State σ)
-    (h : HeaderInfo) : State σ :=
-  let written := (h.writes.map (·.1)).eraseDups
+/-- Make the backing versions before resolving any reference. A header
+index is an opaque input, with no fact inherited from the entering index. -/
+def headerBases {σ : StateSetting} (entering : State σ) (h : HeaderInfo) : State σ :=
+  let written := h.overlayRoots
   let st := written.foldl (fun (st : State σ) r =>
     match st.rootVer r with
     | some ev =>
@@ -557,19 +896,42 @@ def header (σ : StateSetting) (derives : State σ → Obligation → Bool) (ent
       | some ty =>
         let hv := h.name ++ " " ++ r
         let pats := (h.writes.filter (·.1 == r)).map (·.2)
-        (st.addNode hv (.ver (.header ev pats)) ty).setRoot r hv
+        (st.addNode hv (.ver (.header ev pats (entering.projectionOf r).isSome)) ty).setRoot r hv
       | none => st
     | none => st) entering
-  let st := h.summaries.foldl (fun (st : State σ) (r, ts) =>
+  let addIndex := fun (s : State σ) key => s.addNode key (.val .own) (σ.int 64 false)
+  h.summaries.foldl (fun st (r, ts) =>
+    let (positions, parents) := h.selectorNames entering r ts
+    let st := positions.foldl addIndex st
+    match entering.versionType r [] with
+    | none => st
+    | some ty => parents.foldl (fun s key => s.addNode key (.val .own) ty) st)
+    (h.indices.foldl addIndex st)
+
+/-- The same nodes serve publication and the agreement judgment. -/
+def headerSummaries {σ : StateSetting} (entering : State σ) (h : HeaderInfo) : State σ :=
+  let bases := headerBases entering h
+  h.summaries.foldl (fun (st : State σ) (r, ts) =>
     match (st.rootVer r).bind st.tyOf with
     | some ty =>
       let hv := h.name ++ " " ++ r
-      let st := st.addValue (hv ++ " summary") (.ref ts) ty
-      (st.addNode hv (.ver (.value (hv ++ " summary"))) ty).setRoot r hv
-    | none => st) st
+      let targets := h.targets entering bases r ts
+      let st := (h.choiceNames entering r ts).foldl (fun st key => st.addNode key (.val .own) ty) st
+      let st := st.addValue (h.summaryName r) (.summary targets) ty
+      (st.addNode hv (.ver (.value (h.summaryName r))) ty).setRoot r hv
+    | none => st) bases
+
+-- spec STATE-5 4f714efee0dcc223
+-- spec STATE-2 6948ca64e9bcc652
+/-- A header combines the entering state, per-iteration versions and
+summaries, and the counted binder and its endpoint facts. No fact of
+a next-header input enters it. -/
+def headerValues (σ : StateSetting) (derives : State σ → Obligation → Bool) (entering : State σ)
+    (h : HeaderInfo) : State σ :=
+  let st := headerSummaries entering h
   let st := match h.counted with
     | some b =>
-      let (st, m) := st.valuesFor [b.lower, b.upper]
+      let (st, m) := st.valuesFor [b.lower, b.upper] (requests := some [])
       match m.name b.lower, m.name b.upper with
       | some lo, some hi =>
         match st.tyOf lo with
@@ -584,11 +946,68 @@ def header (σ : StateSetting) (derives : State σ → Obligation → Bool) (ent
         | none => st
       | _, _ => st
     | none => st
+  st
+
+/-- Once the base batch is derived, publish its invariants over the
+header's values. The loop's exits join as STATE-4 states. -/
+def header (σ : StateSetting) (derives : State σ → Obligation → Bool) (entering : State σ)
+    (h : HeaderInfo) : State σ :=
+  let st := headerValues σ derives entering h
   if h.batch.all (derives (baseBatchState entering h)) then
     let ss := h.invariants.map HeaderInvariant.stated
-    let (st, m) := st.valuesFor (ss.flatMap Stated.names).eraseDups
-    ss.zipIdx.foldl (fun st (s, i) => st.addFact s!"{h.name} invariant {i}" [] (s.toValues m) .header) st
+    let (st, m) := st.valuesFor (ss.flatMap Stated.names).eraseDups (requests := some (ss.flatMap Stated.readUses))
+    ss.zipIdx.foldl (fun st (s, i) => st.addMapped s!"{h.name} invariant {i}" s m .header) st
   else st
+
+/-- Whether a loop's header is formed for the state on entering the loop and
+its next-header inputs: the roots it writes are roots of the entering state
+or its counted binder's, the roots it summarizes are roots of the entering
+state, each summary's targets read its roots, versions and values,
+and its counted binder's endpoints are names in scope there; the binder's
+value and version are new to it, and no node of it has a name the header
+gives what it makes, each of which begins with the header's name; each
+next-header input gives each root of the entering state a version of the
+type it has there; and the loop's invariants read, in each next-header
+input, the roots they read on entering the loop. -/
+def HeaderInfo.formedIn {σ : StateSetting} (h : HeaderInfo) (entering : State σ) (nexts : List (State σ)) :
+    Bool :=
+  let reads := ((h.invariants.flatMap fun i => i.stated.names).eraseDups).filter fun x =>
+    (h.counted.map (·.name != x)).getD true
+  let names := (h.stated.flatMap Stated.names).eraseDups
+  let written := h.overlayRoots
+  let versions := (written ++ h.summaries.map (·.1)).map fun r => h.name ++ " " ++ r
+  let bases := headerBases entering h
+  let captures := h.summaries.flatMap fun (r, ts) => h.summaryInputNames entering r ts
+  let batch := versions ++ h.indices ++ captures ++ h.summaries.map (fun p => h.summaryName p.1) ++
+    h.counted.toList.flatMap (fun b => [b.value, b.ver])
+  noRepeat batch && batch.all entering.fresh &&
+    entering.bindingsApart h.endpoints &&
+    (baseBatchState entering h).bindingsApart names &&
+    nexts.all (fun s => s.sameFormals entering && (nextBatchState s h).bindingsApart names &&
+      (nextBatchState s h).bindingsApart h.endpoints) &&
+    h.writes.all (fun w => (entering.versionType w.1 w.2).isSome ||
+      ((entering.rootVer w.1).isNone && h.counted.any (·.root == w.1))) &&
+    h.summaries.all (fun (r, ts) => ((entering.versionType r []).bind σ.referent).isSome &&
+      !ts.isEmpty && (entering.summaryGroups ts).all fun resolved =>
+        !resolved.isEmpty && resolved.all fun t =>
+          (!t.coversSlices || t.capture.mode?.isSome) &&
+          (entering.versionType t.root t.path).isSome && entering.isVer t.ver &&
+          t.path.subscripts.all entering.isVal && t.operands.all entering.isVal &&
+          (t.capture != .plain || t.projection == entering.projectionOf t.root)) &&
+    h.summaries.all (fun (r, ts) => (h.targets entering bases r ts).all fun t =>
+      bases.rootVer t.root == some t.ver && bases.isVer t.ver && bases.capturePath t.root t.path &&
+        t.capture.operands.all bases.isVal && (t.capture != .plain ||
+          (entering.versionType r []).any fun ref => bases.referencePath t.root t.path ref)) &&
+    (match h.counted with
+     | some b =>
+       (entering.names.lookup b.lower).isSome && (entering.names.lookup b.upper).isSome
+     | none => true) &&
+    entering.nodes.all (fun n => !n.name.startsWith (h.name ++ " ")) &&
+    nexts.all (fun s => entering.roots.all fun (r, ver) =>
+      match s.rootVer r, entering.tyOf ver with
+      | some ver', some ty => entering.isVer ver && s.isVer ver' && (s.tyOf ver').any (σ.sameTy ty)
+      | _, _ => false) &&
+    nexts.all (fun s => reads.all fun x => s.names.lookup x == entering.names.lookup x)
 
 -- spec STATE-5 3f713fde3b9ba3ad
 /-- The judgment of a loop's invariants, in its order: their names and

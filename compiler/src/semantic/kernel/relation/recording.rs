@@ -14,8 +14,6 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use super::{FormationFailure, Formed, Read};
 use crate::NodePath;
-use crate::semantic::model::{CheckedType, FunctionId};
-use crate::semantic::postcondition::PayloadRoute;
 
 /// The place a relation is written.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -49,29 +47,10 @@ pub(crate) enum OldOutcome {
     Stopped,
 }
 
-/// The function and clause a relation of a contract belongs to.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct ContractOrigin {
-    pub(crate) function: FunctionId,
-    /// The node the relation is formed from: a requirement's expression or
-    /// range clause, or a postcondition's block.
-    pub(crate) node: NodePath,
-    /// A routed postcondition's variant field.
-    pub(crate) route: Option<PayloadRoute>,
-    /// The result ordinal a postcondition's route restricts; 0 for any
-    /// other relation.
-    pub(crate) ordinal: u32,
-    /// Whether the function writes an ordered result list, whose result at
-    /// ordinal `k` is field `k` of the value it returns [CALL-4].
-    pub(crate) result_list: bool,
-}
-
 /// One relation as both formations formed it.
 #[derive(Clone, Debug)]
 pub(crate) struct FormationRecord {
     pub(crate) site: Site,
-    /// The function and clause, for a relation a function's contract writes.
-    pub(crate) origin: Option<ContractOrigin>,
     /// The standard library module, below `std`, and the function whose
     /// relation this is, for a function a `std` module declares.
     pub(crate) home: Option<(String, String)>,
@@ -82,9 +61,6 @@ pub(crate) struct FormationRecord {
     pub(crate) spelling: String,
     /// The node the relation is formed at.
     pub(crate) node: Option<NodePath>,
-    /// The type a type invariant's binder is a value of: the type that
-    /// declares it [REL-3].
-    pub(crate) binder: Option<CheckedType>,
     pub(crate) old: OldOutcome,
     pub(crate) new: Result<Formed<Read>, FormationFailure>,
     /// The same relation, in the same scope, under each other site's
@@ -106,7 +82,7 @@ pub(crate) struct Sink(Arc<Mutex<Records>>);
 
 impl Sink {
     /// What `read` gives of the records the check under way formed so far: a
-    /// function id names a function of one check only.
+    /// node path names a node of one check's unit only.
     #[cfg(test)]
     pub(crate) fn read<T>(&self, read: impl FnOnce(&[FormationRecord]) -> T) -> T {
         let records = self.0.lock().unwrap_or_else(PoisonError::into_inner);
@@ -183,9 +159,9 @@ pub(crate) fn with_records<T>(read: impl FnOnce(&[FormationRecord]) -> T) -> Opt
 }
 
 /// Marks where one check of a unit begins: from here on, [`Sink::read`]
-/// gives only the relations this check forms, so the contracts of an
-/// earlier check, whose function ids name other functions, are not read as
-/// this check's.
+/// gives only the relations this check forms, so the relations of an
+/// earlier check, whose node paths name another unit's nodes, are not read
+/// as this check's.
 #[cfg(test)]
 pub(crate) fn begin_check() {
     if let Some(Sink(records)) = current() {
@@ -203,25 +179,5 @@ pub(crate) fn formed_at(site: Site, node: &NodePath) -> Option<Formed<Read>> {
         .iter()
         .rev()
         .find(|record| record.site == site && record.node.as_ref() == Some(node))
-        .and_then(|record| record.new.clone().ok())
-}
-
-/// The relation this thread's recording last formed at `site` at a node at
-/// or below `node`: a postcondition's relation is formed at its clause's
-/// expression, below the clause its selector names.
-pub(crate) fn formed_below(site: Site, node: &NodePath) -> Option<Formed<Read>> {
-    let Sink(records) = current()?;
-    let records = records.lock().unwrap_or_else(PoisonError::into_inner);
-    records
-        .all
-        .iter()
-        .rev()
-        .find(|record| {
-            record.site == site
-                && record
-                    .node
-                    .as_ref()
-                    .is_some_and(|formed| formed.components.starts_with(&node.components))
-        })
         .and_then(|record| record.new.clone().ok())
 }
