@@ -28,7 +28,10 @@ mod pinned_repairs;
 mod pinned_sentences;
 
 use cache::Fields;
-pub use cache::{BuildCache, check_receipt_batch, content_digest, running_compiler_identity};
+pub use cache::{
+    BuildCache, check_ordered_receipt_batch, check_receipt_batch, content_digest,
+    running_compiler_identity,
+};
 use draft_rules::FrontEnd;
 pub use draft_rules::{check_module_entry_under, check_module_program_under, check_under};
 pub use lowering_comparison::{

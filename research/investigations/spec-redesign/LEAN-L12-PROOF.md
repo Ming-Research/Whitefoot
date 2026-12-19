@@ -795,8 +795,8 @@ left two goals in the final slot comparison. The [second check](https://github.c
 passed after expressing that comparison through the parent's width.
 The [checked lemmas](https://github.com/Ming-Research/Whitefoot/blob/b48b927a47dedae2abba41b2b9c8972e0f4f6be8/proof/Whitefoot/ConcurrencyProof/MemberPlaces.lean)
 are in `Kernel.MemberPlaceProbe` at that revision. They prove the local
-implications below. The applications to arbitrary reachable steps are
-proof proposals. No instance here refutes `MemberPlacesStable`.
+implications below. At that revision the applications to arbitrary reachable
+steps were proposals. No instance here refutes `MemberPlacesStable`.
 
 **Two machines.** `different_runs` takes two `AccessCovered` proofs.
 Each machine must list the other direct member of the common launch.
@@ -820,14 +820,43 @@ control and `startMembers` for the destinations. Keep the inherited
 suffix through nested launches. At a waiting starter the relevant
 redirect list is the starter's, before the new children.
 
-The application still needs the actual common launch and the two
-indices. Extract `pairOk` from `runPermits` using the launch length,
-or from `loopPermits`. For a certified loop use
+**Ordinary places (#1121).** In `MemberOrdinaryPlaces.lean`, `protect`
+gets the common launch and the two indices from `MemberHistory.outside`.
+`differentRuns` compares the prospective cover with the cover of the
+actual write or consumption at that launch. `permittedPairs` extracts
+`pairOk` from `runPermits` using the launch length, or from `loopPermits`.
+For a certified loop it uses
 `steps_hold_of_certificate` and `pairOk_of_firstOverlapping_none`
 in `ConcurrencyProof/Judgments.lean`, with the same relations in
 `SeparationSound`. Obtain the cell and its denotation from
 `SitesFaithfulIn`. Specializing `PermissionSeparates` would require
 both events to occur in one trace, which a launch target need never do.
+
+An activation can start or end without a write to the observed binding.
+`advances` in `MemberOrdinaryControl.lean` accounts for each successful
+step of a strand or of the host, including a starter dropping completed
+children's activations and a discarded result's queued activation drop.
+The host's production writes only at places the waiting strand's row
+selected, which `RowsStayLocalIn` makes local to that strand. A
+termination cannot lie on the path, because the member's endpoint has not
+ended. Each changed activation's origin extends the stepping origin. In
+the sibling case this makes the binding private to the other branch,
+which the prospective cover excludes.
+
+Across contexts, `onPath` in `MemberOrdinaryPath.lean` first proves that
+member records and context identities persist. A second induction uses
+the contexts at the endpoint to classify references, saved destinations,
+queued releases and redirects along the path. A started context receives
+only values. The proof tracks the holder of shared state, uses the handle
+count at each step to keep held objects live and rules out a second
+holder at atomic entry. Thus an outside context can neither change an
+ordinary binding the member can reach nor write its held state.
+
+`pending` selects the possible write in each cell's reduction accesses
+at the launch, using the starter's redirects. It applies `protect` to
+every outside step from the launch result to the waiting position.
+This covers the old value read by an operation with no contributions
+and a mark that issues no write.
 
 **An empty slot.** The example after `put_exists` reads slot 1 of
 aggregates with two vacant slots and with just one. Both lookups give
@@ -840,13 +869,24 @@ the last index proves `put_exists` without assuming the parent value
 unchanged. It uses the single-part update lemmas in
 `OpProof/WindowFacts.lean`.
 
-For a step outside the footprint, `FrameWrites` gives equality of
-lookups below the place by downward closure of separation. To give the
-other conjunct of `PlaceAgrees`, compose `put_exists` along the actual
-updates, keeping their emitted writes. Account separately for
-`setRoot`, argument binding and activation drops. At a binding root
-compare activation membership even if no value is present. This leaves
-the three existing frame statements unchanged.
+In `ConcurrencyProof/MemberPlaceFrame.lean`, `put_shape` also preserves the
+full lookup on a separate branch. Separation passes to every descendant
+by `ov_apart_of_covers`. This gives both parts of `PlaceAgrees` without
+assuming `FrameWrites`.
+
+`Progress` follows the trace suffix from the start of one step. Each
+store update preserves agreement away from the writes and consumptions
+in that suffix for roots live at both ends. Within a step the activation
+and child counters only grow. Each binding that a call, a tail transfer,
+a start or a member begins is therefore outside the set live on entry,
+even after an earlier drop in the same step. A return, a join or an owed
+drop removes only bindings of the activations it drops. Outside the
+footprint activation membership is unchanged, and `RootsExist` ensures
+that a binding absent at both ends holds no value at either end. The walk
+over every kind of step (`StepWalk`, `HostWalk`) carries `Progress`
+through a step of any source. This includes the host's production of an
+outcome, whose writes are recorded events marked as the host's, and its
+termination, which changes no store.
 
 **Earlier reads.** `selected_live` inducts on `SelectsHandle`. Its base
 requires agreement at the selected binding or held state. Its frozen
@@ -1572,10 +1612,10 @@ Section 4 records which local implications Lean has already checked.
 
 | Item | Statement and proof file (add `.lean`) | What the composition uses |
 | --- | --- | --- |
-| #1118 | `MemberPlaceFrame` | A reachable actual step preserves whether a place outside `InFootprint` exists and the lookup at every path it covers (`PlaceAgrees`). |
+| #1118 | `MemberPlaceFrame` (proved) | A reachable actual step preserves whether a place outside `InFootprint` exists and the lookup at every path it covers (`PlaceAgrees`). |
 | #1119 | `MemberLineage` (proved) | From a taken member's birth to its unfinished position, recover the launch and index, joining starters, inherited redirects, holders and activation lifetimes. Identify an outside step by a separate started context or distinct branches at a common taken launch. Exclude outside accesses to the member's private bindings and outside changes of their activation membership. |
-| #1120 | `MemberPlaceSources` | Given that history and agreement on the current frame's bindings, locate each `MemberNeeds` place in the frame, a solo access or a change of activation. Supply program covers, the sources of saved destinations and releases, and the earlier reads selecting handles, distinguishing fresh creation. |
-| #1121 | `MemberOrdinaryPlaces` | Use the history with #1120 for binding, constant and held-state needs, and with `MemberSite.Targets` for waiting cells. Exclude each such place from each outside step's footprint, including activation changes. |
+| #1120 | `MemberPlaceSources` (proved) | Given that history and agreement on the current frame's bindings, locate each `MemberNeeds` place in the frame, a solo access or a change of activation. Supply program covers, the sources of saved destinations and releases, and the earlier reads selecting handles, distinguishing fresh creation. |
+| #1121 | `MemberOrdinaryPlaces` (proved) | `memberOrdinaryPlaces` proves footprint exclusion, including activation changes, given the history and either the sources of ordinary needs or `MemberSite.Targets` for waiting cells. |
 | #1122 | `MemberObjectPlaces` (proved) | Given the history, sources and agreement on the ordinary needs of this same position, give `OutsidePreserves` for frozen and private word needs and `FrozenRetained` for each frozen need. |
 
 **Launches and frame lifetimes (#1119).** `memberLineage` proves
@@ -1636,6 +1676,14 @@ At a read, the concrete handle and the isolated `liveRoot` give
 end of that identity on either side, allowing absent records. For other
 roots `agrees` keeps the storage test from the need. No step of the
 actual member at the endpoint is assumed.
+
+The proof of #1120 uses the origin counters to exclude an earlier use of
+the launched strand identity and to identify a fresh creation. On the
+actual path it retains the selecting row with each call destination and
+queued program release. On the solo path a non-receiving end of life
+puts object cleanup first in the queue. Its consumption precedes any
+further program access on that strand. This supplies the trace condition
+for `ObligationsSound` at the extended prefix.
 
 In `MemberObjectPlaces.lean`, `stepLaw` covers strand steps in both
 executions. It tracks the creation event, the creating origin's count
