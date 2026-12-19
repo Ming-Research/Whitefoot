@@ -121,11 +121,16 @@ private theorem argument_root {d : DeclView} {pt : Point} {s : Site} {xs : List 
   refine ⟨head xs.length :: xs.flatten, s, h, List.mem_cons_of_mem _ ?_⟩
   exact List.mem_flatten.mpr ⟨w, hw, hc⟩
 
+private theorem application_root {d : DeclView} {x : ConstRoot} (h : x ∈ d.applicationRoots) :
+    x ∈ d.constRoots := by
+  simp only [Modules.DeclView.constRoots, List.mem_append, h, or_true, true_or]
+
 private theorem entry_root {d : DeclView} {e : Modules.BindEntry} (he : e ∈ d.entries) :
     appRoot none e.site (fun _ => WTok.fnArg e.fn e.targs.length e.qualifier.length)
       (e.qualifier ++ e.targs) ∈ d.constRoots := by
-  simp only [Modules.DeclView.constRoots, List.mem_append]
-  exact .inl (.inl (.inr (List.mem_map.mpr ⟨e, he, rfl⟩)))
+  apply application_root
+  simp only [Modules.DeclView.applicationRoots, List.mem_append]
+  exact .inr (List.mem_map.mpr ⟨e, he, rfl⟩)
 
 private theorem call_item {d : DeclView} {i : Nat} {c : Modules.CallW} (h : (i, c) ∈ d.writtenCalls)
     {w : TyW} (hw : w ∈ c.bare ++ c.targs) : Rooted d (some i, w, c.site) := by
@@ -135,13 +140,15 @@ private theorem call_item {d : DeclView} {i : Nat} {c : Modules.CallW} (h : (i, 
     | cons => rfl
   rcases List.mem_append.mp hw with bare | targs
   · apply argument_root (WTok.name c.callee) bare
-    simp only [Modules.DeclView.constRoots, List.mem_append]
-    refine .inl (.inl (.inl (.inl (.inr (List.mem_flatMap.mpr ⟨(i, c), h, ?_⟩)))))
+    apply application_root
+    simp only [Modules.DeclView.applicationRoots, List.mem_append]
+    refine .inl (.inl (.inr (List.mem_flatMap.mpr ⟨(i, c), h, ?_⟩)))
     apply List.mem_append_right
     simp [nonempty bare]
   · apply argument_root (fun n => WTok.fnArg c.callee n) targs
-    simp only [Modules.DeclView.constRoots, List.mem_append]
-    refine .inl (.inl (.inl (.inl (.inr (List.mem_flatMap.mpr ⟨(i, c), h, ?_⟩)))))
+    apply application_root
+    simp only [Modules.DeclView.applicationRoots, List.mem_append]
+    refine .inl (.inl (.inr (List.mem_flatMap.mpr ⟨(i, c), h, ?_⟩)))
     apply List.mem_append_left
     simp [nonempty targs]
 
@@ -167,8 +174,9 @@ private theorem written_type {d : DeclView} {x : ConstRoot} (h : x ∈ d.written
       · rename_i q args _ _ _ _ kind
         obtain ⟨w, hw, rfl⟩ := List.mem_map.mp destr
         apply argument_root (WTok.name q) hw
-        simp only [Modules.DeclView.constRoots, List.mem_append]
-        refine .inl (.inl (.inl (.inr (List.mem_flatMap.mpr ⟨(i, t), ht, ?_⟩))))
+        apply application_root
+        simp only [Modules.DeclView.applicationRoots, List.mem_append]
+        refine .inl (.inr (List.mem_flatMap.mpr ⟨(i, t), ht, ?_⟩))
         simp [kind]
       · contradiction
   · obtain ⟨⟨i, c⟩, hc, mem⟩ := List.mem_flatMap.mp call
@@ -224,8 +232,9 @@ private theorem raw_item {d : DeclView} {x : ConstRoot} (h : x ∈ rawItems d) :
       simp only [Modules.DeclView.constRoots, List.mem_append, hdr, true_or]
   · obtain ⟨c, hc, rfl⟩ := List.mem_map.mp init
     apply whole
-    simp only [Modules.DeclView.constRoots, List.mem_append]
-    exact .inl (.inl (.inl (.inl (.inl (.inr (List.mem_map.mpr ⟨c, hc, rfl⟩))))))
+    apply application_root
+    simp only [Modules.DeclView.applicationRoots, List.mem_append]
+    exact .inl (.inl (.inl (List.mem_map.mpr ⟨c, hc, rfl⟩)))
 
 private theorem written_root (sc : NameScope) (pt : Point) (s : Site) (w : TyW)
     (hw : WrittenItem sc pt s w) : Rooted sc.d (pt, w, s) := by

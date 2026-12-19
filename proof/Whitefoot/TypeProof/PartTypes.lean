@@ -447,43 +447,43 @@ private theorem instantiate (ea : ExpandedArguments) (decls : Declarations (Inve
     {sc : NameScope} (prEq : sc.pr = pr) (l3Eq : sc.l3 = l3) (pEq : sc.p = p)
     {xs : List Argument} (kinds : xs.map Argument.kind = header sc)
     (ready : ∀ x ∈ xs, Ready pr l3 p x) (a : Argument) :
-    fullArgument sc (header sc) a = true →
+    Projectable sc a →
     ∃ b, substitute xs a = some b ∧ Ready pr l3 p b := by
   refine @Argument.rec
-    (fun x => fullArgument sc (header sc) x = true →
+    (fun x => Projectable sc x →
       ∃ b, substitute xs x = some b ∧ Ready pr l3 p b)
-    (fun ys => fullList sc (header sc) ys = true →
+    (fun ys => (∀ x ∈ ys, Projectable sc x) →
       ∃ zs, substituteList xs ys = some zs ∧ zs.map Argument.kind = ys.map Argument.kind ∧
         ∀ z ∈ zs, Ready pr l3 p z)
     ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ a
   · intro j
-    exact formal_actual ea kinds ready .ty j
+    exact fun h => formal_actual ea kinds ready .ty j (h _ (.self _))
   · intro j
-    exact formal_actual ea kinds ready .fn j
+    exact fun h => formal_actual ea kinds ready .fn j (h _ (.self _))
   · exact fun c _ => ⟨_, rfl, ready_const _⟩
   · exact fun _ _ _ => ⟨_, rfl, by intro _ _ _ sub; cases sub⟩
   · exact fun _ _ => ⟨_, rfl, by intro _ _ _ sub; cases sub⟩
   · exact fun _ => ⟨_, rfl, by intro _ _ _ sub; cases sub⟩
   · intro i ys ih full
-    rw [fullArgument, Bool.and_eq_true] at full
-    obtain ⟨zs, eq, same, prepared⟩ := ih full.2
+    obtain ⟨zs, eq, same, prepared⟩ := ih fun x hx b hb =>
+      full b (.nominal _ _ _ _ hx hb)
     refine ⟨.nominal i zs, by simp [substitute, eq], ?_⟩
     intro m n us sub d found
     cases sub with
     | self =>
       rw [same]
-      exact fits_source decls prEq l3Eq pEq full.1 found
+      exact fits_source decls prEq l3Eq pEq (full _ (.self _)) found
     | nominal _ _ z _ mem nested => exact prepared z mem m n us nested d found
   · intro r ys ih full
-    rw [fullArgument, Bool.and_eq_true] at full
-    obtain ⟨zs, eq, _, prepared⟩ := ih full.2
+    obtain ⟨zs, eq, _, prepared⟩ := ih fun x hx b hb =>
+      full b (.function _ _ _ _ hx hb)
     refine ⟨.function r zs, by simp [substitute, eq], ?_⟩
     intro m n us sub
     cases sub with
     | function _ _ z _ mem nested => exact prepared z mem m n us nested
   · exact fun _ => ⟨[], rfl, rfl, by simp⟩
   · intro x ys head tail full
-    rw [fullList, Bool.and_eq_true] at full
+    rw [List.forall_mem_cons] at full
     obtain ⟨b, hb, rb⟩ := head full.1
     obtain ⟨zs, hz, same, rz⟩ := tail full.2
     exact ⟨b :: zs, by simp [substituteList, hb, hz],
@@ -1081,10 +1081,13 @@ private theorem projected_fields (ea : ExpandedArguments) (lr : LookupByRoleOnly
   obtain ⟨x, _, item, eq⟩ := written_field hf
   have checked : ApplicationChecks sc ∧ sc.pr = pr ∧ sc.l3 = l3 ∧ sc.p = p := by
     obtain ⟨mod, hm, file, decl, hd, _, _, rfl⟩ := src
-    exact ⟨(ea.1 pr l3 p mod hm (formed.2 mod hm).1).2 file decl hd, rfl, rfl, rfl⟩
+    exact ⟨(ea.1 pr l3 p mod hm (formed.arguments mod hm).1).2 file decl hd, rfl, rfl, rfl⟩
   obtain ⟨checks, prEq, l3Eq, pEq⟩ := checked
-  have full := checks.1 (by rw [prEq, l3Eq, pEq]; exact formed.2)
-  obtain ⟨ys, hy⟩ := full.1 none x.site x.ty item
+  have args : ArgumentsPass sc.pr sc.l3 sc.p := by
+    rw [prEq, l3Eq, pEq]
+    exact formed.arguments
+  have source : SourceFormat sc.p := by rw [pEq]; exact formed.source
+  obtain ⟨ys, hy⟩ := (checks.complete args source.shape).1 none x.site x.ty item
   rw [eq]
   rcases read_field (inv := Inventory.ofProgram pr l3 p) ea lr hy with
     leaf | ⟨j, param⟩ | ⟨a, ha, part⟩
@@ -1099,7 +1102,12 @@ private theorem projected_fields (ea : ExpandedArguments) (lr : LookupByRoleOnly
   have use : ArgumentUse sc x.site a := .inr (.inl ⟨none, x.ty, item, ys, hy, ha⟩)
   have ready (v : Argument) (hv : v ∈ xs) : Ready pr l3 p v :=
     fun i n us sub => prepared i n us (.nominal _ _ _ _ hv sub)
-  obtain ⟨b, hb, rb⟩ := instantiate ea formed.1 prEq l3Eq pEq kinds ready a (full.2.2.1 _ _ use)
+  have mem : (sc.f, sc.d) ∈ moduleDecls sc.p sc.m := by
+    obtain ⟨mod, _, file, decl, hd, _, _, rfl⟩ := src
+    exact hd
+  have scope := source.useBindings (sc := sc) (source.genericParams (sc := sc) mem) x.site a
+  have projected := (checks.kinds args).uses.projection _ _ use scope
+  obtain ⟨b, hb, rb⟩ := instantiate ea formed.declarations prEq l3Eq pEq kinds ready a projected
   refine .inl ⟨b, .field m name sc xs x.site a b src gen (.inr use) hb, rb, ?_⟩
   rw [(ea.2.2.2.1 xs a b hb).2, part, Option.map_some]
 
@@ -1115,10 +1123,10 @@ theorem partTypesFromFields_of (ea : ExpandedArguments) (lr : LookupByRoleOnly) 
     PartTypesFromFields := by
   intro pr l3 p formed finite t applied
   apply L3.Cover.finiteSet
-  refine all_parts formed.1 ?_ applied
+  refine all_parts formed.declarations ?_ applied
   intro m name us ds arity
   obtain ⟨root, ok, gen, eq⟩ := seed ea arity
-  refine ⟨root, ok, projected_cover formed.1.1 (projected_finite finite) ?_ ?_ gen, eq⟩
+  refine ⟨root, ok, projected_cover formed.declarations.1 (projected_finite finite) ?_ ?_ gen, eq⟩
   · exact fun _ _ _ h _ mem => projected_args h mem
   · exact fun _ _ _ _ _ h hd _ hf => projected_fields ea lr formed h hd hf
 
