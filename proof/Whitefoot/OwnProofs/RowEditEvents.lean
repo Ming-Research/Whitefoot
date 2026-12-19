@@ -531,7 +531,6 @@ theorem prim_binder {c : Ctx Ty} {y : String} (h : Prim c (wholeOf y)) :
     | own => exact Or.inr ⟨t, rfl, hp⟩
     | ref =>
       refine Or.inl fun t' h' => ?_
-      rw [hd] at h'
       cases h'
 
 /-- The write of a whole binding of the event, whose effect was `evs`. -/
@@ -717,7 +716,7 @@ theorem cert_init (c : Ctx Ty) (a : AState Ty) (k : Nat) (x : String) (s : Src T
       ((writeEffect c (useLeaves c a s.leaves).1 (wholeOf x)).bind x, (useLeaves c a s.leaves).2) := rfl
   rw [step] at clean
   obtain ⟨evsU, sU, infoU⟩ := useLeaves_steps c a s.leaves clean
-  obtain ⟨evsW, sW, wInfo⟩ := writeEffect_steps c (useLeaves c a s.leaves).1 (wholeOf x)
+  obtain ⟨evsW, sW, wInfo⟩ := writeInfo_steps c (useLeaves c a s.leaves).1 (wholeOf x)
   have total : Steps c a (evStep c a (.init x s)).1 (evsU ++ evsW) := by
     rw [step]
     exact (sU.trans sW).bind x
@@ -740,7 +739,7 @@ theorem cert_share (c : Ctx Ty) (a : AState Ty) (k : Nat) (x : String) (s : Src 
       ((writeEffect c (useLeaves c a s.leaves).1 (wholeOf x)).bind x, (useLeaves c a s.leaves).2) := rfl
   rw [step] at clean
   obtain ⟨evsU, sU, infoU⟩ := useLeaves_steps c a s.leaves clean
-  obtain ⟨evsW, sW, _⟩ := writeEffect_steps c (useLeaves c a s.leaves).1 (wholeOf x)
+  obtain ⟨evsW, sW, _⟩ := writeInfo_steps c (useLeaves c a s.leaves).1 (wholeOf x)
   have total : Steps c a (evStep c a (.share x s t)).1 (evsU ++ evsW) := by
     rw [step]
     exact (sU.trans sW).bind x
@@ -790,30 +789,33 @@ theorem assign_shape (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) (s : Src Ty)
     (useLeaves c a s.leaves).2 = [] ∧
     ∃ st'', (evStep c a (.assign p s)).1 = writeEffect c st'' p ∧
       (st'' = (useLeaves c a s.leaves).1 ∨ ∃ x, st'' = ((useLeaves c a s.leaves).1).bind x) := by
-  unfold evStep at clean ⊢
-  generalize hU : useLeaves c a s.leaves = U at clean ⊢
-  obtain ⟨st, rs⟩ := U
-  dsimp only at clean ⊢
   revert clean
+  unfold evStep
+  rcases hU : useLeaves c a s.leaves with ⟨st, rs⟩
+  dsimp only
   cases hh : (if (holderOf c p).isSome then accessRejection c st p else none) with
   | some r =>
     intro clean
-    simp only [hh] at clean
-    exact absurd clean (by simp)
+    first
+      | exact absurd (List.append_eq_nil_iff.mp clean).2 (by simp)
+      | (simp only [hh] at clean; exact absurd clean (by simp))
   | none =>
     cases hj : targetJudgment c st p with
     | rejected r =>
       intro clean
-      simp only [hh, hj] at clean
-      exact absurd clean (by simp)
+      first
+        | exact absurd (List.append_eq_nil_iff.mp clean).2 (by simp)
+        | (simp only [hh, hj] at clean; exact absurd clean (by simp))
     | reinit x =>
       intro clean
-      simp only [hh, hj] at clean ⊢
-      exact ⟨clean, st.bind x, rfl, Or.inr ⟨x, rfl⟩⟩
+      first
+        | exact ⟨clean, st.bind x, rfl, Or.inr ⟨x, rfl⟩⟩
+        | (simp only [hh, hj] at clean ⊢; exact ⟨clean, st.bind x, rfl, Or.inr ⟨x, rfl⟩⟩)
     | displaces =>
       intro clean
-      simp only [hh, hj] at clean ⊢
-      exact ⟨clean, st, rfl, Or.inl rfl⟩
+      first
+        | exact ⟨clean, st, rfl, Or.inl rfl⟩
+        | (simp only [hh, hj] at clean ⊢; exact ⟨clean, st, rfl, Or.inl rfl⟩)
 
 /-- A write of a place, from the effects that ended at a state with the place's resolution. -/
 theorem place_cert {c : Ctx Ty} {a : AState Ty} {e : Ev Ty} {p : RPlace Ty}
@@ -863,7 +865,7 @@ theorem cert_assign (c : Ctx Ty) (a : AState Ty) (k : Nat) (p : RPlace Ty) (s : 
     rcases hst with rfl | ⟨x, rfl⟩
     · exact sU
     · exact sU.bind x
-  obtain ⟨evsW, sW, wInfo⟩ := writeEffect_steps c st'' p
+  obtain ⟨evsW, sW, wInfo⟩ := writeInfo_steps c st'' p
   have total : Steps c a (evStep c a (.assign p s)).1 (evsU ++ evsW) := by
     rw [hstate]
     exact S''.trans sW
@@ -914,8 +916,8 @@ theorem cert_swap (c : Ctx Ty) (a : AState Ty) (k : Nat) (p q : RPlace Ty)
     ∃ evs, Survives c a (.swap p q) evs ∧
       ∀ sa ∈ evAccesses c a k (.swap p q), ∀ l' ∈ sa.locs, AnswersIn c (.swap p q) sa l' evs := by
   have step := swap_shape c a p q clean
-  obtain ⟨e1, t1, w1⟩ := writeEffect_steps c a p
-  obtain ⟨e2, t2, w2⟩ := writeEffect_steps c (writeEffect c a p) q
+  obtain ⟨e1, t1, w1⟩ := writeInfo_steps c a p
+  obtain ⟨e2, t2, w2⟩ := writeInfo_steps c (writeEffect c a p) q
   have total : Steps c a (evStep c a (.swap p q)).1 (e1 ++ e2) := by
     rw [step]
     exact t1.trans t2
@@ -958,7 +960,8 @@ theorem update_shape (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) (f : Nat) (arg
     | none =>
       intro clean
       simp only [h2] at clean ⊢
-      exact ⟨clean, rfl⟩
+      refine ⟨clean, ?_⟩
+      first | rfl | trivial
 
 theorem cert_update (c : Ctx Ty) (a : AState Ty) (k : Nat) (p : RPlace Ty) (f : Nat)
     (args : List (Arg Ty)) (writes : List (RPlace Ty))
@@ -969,7 +972,7 @@ theorem cert_update (c : Ctx Ty) (a : AState Ty) (k : Nat) (p : RPlace Ty) (f : 
         AnswersIn c (.update p f args writes) sa l' evs := by
   obtain ⟨cleanC, hstate⟩ := update_shape c a p f args writes clean
   obtain ⟨evsC, sC, infoC, _⟩ := callStep_steps c a args writes none cleanC
-  obtain ⟨evsW, sW, wInfo⟩ := writeEffect_steps c (callStep c a args writes none).1 p
+  obtain ⟨evsW, sW, wInfo⟩ := writeInfo_steps c (callStep c a args writes none).1 p
   have total : Steps c a (evStep c a (.update p f args writes)).1 (evsC ++ evsW) := by
     rw [hstate]
     exact sC.trans sW
@@ -1032,7 +1035,7 @@ theorem binders_steps (c : Ctx Ty) (bs : List (String × Nat)) :
   | cons b bs ih =>
     intro s
     obtain ⟨x, i⟩ := b
-    obtain ⟨e1, t1, w1⟩ := writeEffect_steps c s (wholeOf x)
+    obtain ⟨e1, t1, w1⟩ := writeInfo_steps c s (wholeOf x)
     obtain ⟨e2, t2, info2⟩ := ih ((writeEffect c s (wholeOf x)).bind x)
     refine ⟨e1 ++ e2, (t1.bind x).trans t2, fun y hy => ?_⟩
     simp only [List.map_cons, List.mem_cons] at hy
@@ -1045,9 +1048,6 @@ theorem select_shape (c : Ctx Ty) (a : AState Ty) (l : Leaf Ty) (v : Nat) (bs : 
     (useLeaf c a l).2 = [] ∧ (evStep c a (.select l v bs cov)).1 =
       bs.foldl (fun s (x, _) => (writeEffect c s (wholeOf x)).bind x) (useLeaf c a l).1 := by
   unfold evStep at clean ⊢
-  generalize hU : useLeaf c a l = U at clean ⊢
-  obtain ⟨st, rs⟩ := U
-  dsimp only at clean ⊢
   exact ⟨(List.append_eq_nil_iff.mp clean).1, rfl⟩
 
 theorem destructure_shape (c : Ctx Ty) (a : AState Ty) (l : Leaf Ty) (bs : List (String × Nat))
@@ -1055,9 +1055,6 @@ theorem destructure_shape (c : Ctx Ty) (a : AState Ty) (l : Leaf Ty) (bs : List 
     (useLeaf c a l).2 = [] ∧ (evStep c a (.destructure l bs cov)).1 =
       bs.foldl (fun s (x, _) => (writeEffect c s (wholeOf x)).bind x) (useLeaf c a l).1 := by
   unfold evStep at clean ⊢
-  generalize hU : useLeaf c a l = U at clean ⊢
-  obtain ⟨st, rs⟩ := U
-  dsimp only at clean ⊢
   exact ⟨(List.append_eq_nil_iff.mp clean).1, rfl⟩
 
 /-- The accesses of an operand's binders, written one whole binding each. -/
