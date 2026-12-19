@@ -1658,9 +1658,11 @@ private def emptyPasses (name : String) (args : List TyW) : Bool :=
   | _ => false
 
 -- const2-pos-prelude-enum-consts.wf and the empty variant of Option.
+-- A constant `True` is the run-time truth value: PRE-1's Bool takes its
+-- truth as its tag, whatever its declaration order.
 #guard accepted (noneScope [tyP "u8"]) (.option .u8) (.agg false 0 .nil)
 #guard accepted (initScope (tyN "Bool") [.construct (here "True") [] none []])
-  .bool (.agg false 0 .nil)
+  .bool (Kernel.Owned.bool true)
 
 private def someScope (label : String) (suffix := "u8") : Kernel.NameScope :=
   initScope (tyN "Option" [tyP "u8"])

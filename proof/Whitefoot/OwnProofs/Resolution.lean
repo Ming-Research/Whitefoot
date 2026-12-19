@@ -636,7 +636,8 @@ theorem Declared.event {prog : Program Ty} {fn : Nat} {c : Ctx Ty} (h : Declared
       simp only [evTyped, Bool.and_eq_true] at ht
       obtain ⟨_, ht⟩ := ht
       split at ht
-      · have hx := List.all_eq_true.mp ht (x, i) hm
+      · try simp only [Bool.and_eq_true] at ht
+        have hx := List.all_eq_true.mp ht.2 (x, i) hm
         split at hx
         · rename_i t hd
           simp [Body.isRef, hd]
