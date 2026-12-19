@@ -460,11 +460,15 @@ private theorem Agree.control (h : Agree a b) (env : Env) (st : Strand P) (k : N
   | ret results =>
     cases fs with
     | nil =>
-      simp only [applyControl, h.store, List.isEmpty_nil, Bool.and_true, ↓reduceIte]
+      simp only [applyControl, h.store, List.isEmpty_nil, Bool.and_true, ↓reduceIte, changeSteps_writes]
       repeat' split
       all_goals first
         | exact (((h.withStore b.store).finish _).emit _ _).next _
         | exact h.install rfl
+        | (rename_i hx _ _ hy; exact ((h.write _ _ _ _).ok_ok hx hy).install rfl)
+        | (rename_i hx _ _ hy; exact ((h.write _ _ _ _).ok_error hx hy).elim)
+        | (rename_i hx _ _ hy; exact ((h.write _ _ _ _).error_ok hx hy).elim)
+        | (rename_i hx _ _ hy; obtain rfl := (h.write _ _ _ _).error_error hx hy; rfl)
         | rfl
     | cons g rest =>
       have he := h.emit st.id (activationEnd b.store f.act)

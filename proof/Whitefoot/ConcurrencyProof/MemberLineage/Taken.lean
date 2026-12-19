@@ -24,7 +24,7 @@ theorem New.sound {s : StrandId} {reach : StrandReach} (h : New s cells reach t)
   obtain ⟨entry, eq⟩ := h
   rw [eq]
   refine ⟨⟨used, ?_, ?_, ?_, ?_, singleton entry positive used live,
-    fun _ => ⟨_, _, rfl⟩, ?_, ?_, ?_, ?_, ?_⟩, rfl⟩
+    by simp, ?_, ?_, ?_, ?_, ?_⟩, rfl⟩
   · simp [Result]
   · intro d hd
     exact (List.mem_append.mp hd).elim (copies_local _ _ d) (inherited d)
@@ -78,7 +78,7 @@ theorem Executing.take
   have sound : Sound n parent := by
     have old := r.turn.ok.move g (fun _ => a.keep _)
     refine ⟨old.used, old.result, old.redirects, old.within, old.empty, old.stack,
-      old.running, old.finished, by simp [parent, suspended, running, Queue],
+      by simp [parent, suspended, running, r.frames], old.finished, by simp [parent, suspended, running, Queue],
       by simp [parent, suspended, running], by simp [parent, suspended, running], ?_⟩
     intro js cs next mode
     change Mode.joining ids cells pt = Mode.joining js cs next at mode

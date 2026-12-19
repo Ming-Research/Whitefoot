@@ -2410,7 +2410,7 @@ theorem scopeTypeSources_of (ea : ExpandedArguments) (unique : LookupUnique)
     (lr : LookupByRoleOnly) (res : LookupExtendsResolve) (decides : PlacementDecides)
     (consts : ConstArgumentSources) (inventory : InventorySources)
     (reports : ModuleReportSources) (verdicts : ModuleVerdictSources) : ScopeTypeSources := by
-  intro pr l3 sel p u passed rows
+  intro pr l3 sel p u passed _ rows
   exact fun _ hm _ _ hd =>
     L3.Scope.ofReports ea unique lr res decides consts inventory reports verdicts
       passed rows hm hd

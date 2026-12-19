@@ -159,6 +159,9 @@ private theorem growsMember {cx pt c r iface name} : Grows (memberCall cx pt c r
   unfold memberCall
   repeat' grow_step
 
+private theorem growsDiscard {m : TM α} (h : Grows m) : Grows (discard m) :=
+  growsMap (fun _ => PUnit.unit) h
+
 set_option maxHeartbeats 1000000 in
 private theorem growsCall {cx pt c} : Grows (callTy cx pt c) := by
   unfold callTy
@@ -166,6 +169,7 @@ private theorem growsCall {cx pt c} : Grows (callTy cx pt c) := by
     | with_reducible exact growsResolve
     | with_reducible exact growsConstruction
     | with_reducible exact growsAtom
+    | with_reducible exact growsDiscard growsAtom
     | with_reducible exact growsMember
     | with_reducible exact growsExpanded
     | with_reducible exact growsArgs
@@ -210,9 +214,6 @@ private theorem growsDestr {cx i scope site q binds rest src} :
     | with_reducible exact growsPlace
     | with_reducible exact growsOperand
     | grow_step
-
-private theorem growsDiscard {m : TM α} (h : Grows m) : Grows (discard m) :=
-  growsMap (fun _ => PUnit.unit) h
 
 set_option maxHeartbeats 1000000 in
 private theorem growsBody {cx} : Grows (bodyTy cx) := by

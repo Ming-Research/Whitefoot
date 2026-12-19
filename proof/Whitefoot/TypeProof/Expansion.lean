@@ -10,11 +10,6 @@ open Modules (DeclRef Site TyW Inst)
 def header (sc : NameScope) : List Kind :=
   (expandParams sc sc.d.header.generics).map kindOf
 
-def boundaryScope (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) :
-    DeclRef → Option NameScope
-  | .decl m n => inventoryScope pr l3 p m n (· == .func)
-  | .prel _ => none
-
 def nominalHeader (sc : NameScope) : DeclId → Option (List Kind)
   | .program m n =>
     (inventoryScope sc.pr sc.l3 sc.p m n (fun k => k == .struct || k == .enum)).map header

@@ -11,6 +11,11 @@ Nodes: language/soundness-proof
 
 Summary: In #1270 the architect chose to transfer the original program's TYPE-9 reports once in the module verdict proof so the scope proof can reuse them (question module-reports, decision l3-scope-uses-original-module-reports). An operation returned a free parameter and a prelude signature supplied an incomplete type. The architect chose to require valid interface types for the sufficient-fuel proof (question walk-domain, decision entry-walk-completion-uses-typed-interfaces). The decisions record the alternatives of duplicating the transfer and proving completion separately for malformed types.
 
+## 2026-12-15 The second whole program exercises a subscript through a reference
+
+Nodes: language/soundness-proof
+
+Summary: The architect chose a counted array fill and sum for #1222. The real candidates stop before the model reaches the subscript. Decision second-whole-program-is-a-written-subscript-program records the choice. Decision second-whole-program-proof-has-four-parts records how the shared statements let acceptance and execution proceed independently of the ownership instance, which uses the first realization proof and the shared array layout.
 ## 2026-12-16 A spawned call delivers its guarantees at its implicit join
 
 Nodes: language/parallelism, runtime/waiting-contexts
