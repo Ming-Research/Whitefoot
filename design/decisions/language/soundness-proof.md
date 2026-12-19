@@ -302,6 +302,10 @@ The ordinary and join statements keep the member's launch through steps and nest
 - replaced: allowing the successor to choose a launch anew was on main; the architect changed it for the owner, because paths to one machine can have different launches (data: `research/investigations/spec-redesign/LEAN-L12-PROOF.md`).
 - rejected: an agent proposed proving a separate replay from the required launch; the architect rejected it for the owner, because replay would revisit locality, outside steps, releases and nested joins throughout the isolated execution.
 
+### decision the-isolated-member-run-ignores-host-termination
+The Lean model's isolated run of a member (`Env.solo`) does not stop at the host's termination, whose count of host effects includes those of strands that take no step in it.
+- rejected: an agent proposed keeping the termination there and also protecting the places of an isolated step that is defined but not in turn; the architect rejected it for the owner, because that shared statement would change and the merged proofs of access sources and object places be redone.
+
 ### decision member-prefix-proof-has-five-parts
 The finite-prefix proof has five parts, the interfaces and projections, restriction to earlier machines, member births, preservation by other strands and the induction.
 - replaced: one item for the entire prefix proof was on main; the architect changed it for the owner, because the interfaces would wait for all three independent machine proofs and their review would fall on one change.
