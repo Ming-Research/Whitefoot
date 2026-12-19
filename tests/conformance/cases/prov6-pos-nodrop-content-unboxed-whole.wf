@@ -18,11 +18,15 @@ fn open(guard: Guard) -> result: u64 pure {
 }
 
 fn main() -> status: std::process::ExitStatus pure {
-  let boxed = box_new::<Guard>(value: Guard(value: box_new::<u64>(value: 3_u64)));
+  let cell = box_new::<u64>(value: 3_u64);
+  let made = Guard(value: move cell);
+  let boxed = box_new::<Guard>(value: move made);
   let first = move boxed.inner;
-  let wrap = Wrap<Guard>(item: move first, spare: box_new::<u64>(value: 4_u64));
+  let four = box_new::<u64>(value: 4_u64);
+  let wrap = Wrap<Guard>(item: move first, spare: move four);
   let second = unwrap::<Guard>(wrap: move wrap);
-  let again = Wrap<Guard>(item: move second, spare: box_new::<u64>(value: 5_u64));
+  let five = box_new::<u64>(value: 5_u64);
+  let again = Wrap<Guard>(item: move second, spare: move five);
   let third = move again.item;
   let n = open(guard: move third);
   let code = cvt.wrap::<u64, u8>(n);

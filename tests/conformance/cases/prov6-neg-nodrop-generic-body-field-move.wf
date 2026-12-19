@@ -2,8 +2,8 @@ nodrop struct Held<T> {
   value: T;
 }
 
-fn take<T>(held: Held<T>) -> value: T pure {
-  return move held.value;
+fn take<T>(stored: Held<T>) -> value: T pure {
+  return move stored.value;
 }
 
 fn main() -> status: std::process::ExitStatus pure {

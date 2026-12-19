@@ -7,7 +7,8 @@ fn rebuild(value: Box<u64>) -> guard: Guard pure {
 }
 
 fn main() -> status: std::process::ExitStatus pure {
-  let guard = Guard(value: box_new::<u64>(value: 1_u64));
+  let cell = box_new::<u64>(value: 1_u64);
+  let guard = Guard(value: move cell);
   set guard = rebuild(value: move guard.value);
   let Guard(..) = move guard;
   return std::process::exit_status(code: 0_u8);
