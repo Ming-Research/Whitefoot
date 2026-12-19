@@ -67,9 +67,13 @@ a join; part L1's machine did each of these in a narrower form.
   (`Control.start`'s `dest`); `Control.joinOne` joins the one strand whose
   result goes to that binding and writes it (`joinResults`). `Control.join`
   still joins every strand an activation started, at its exit.
-- **A host call that does not wait.** `Control.hostNow` is one step and one
-  host effect, its outcome from the inputs by origin, and a member may make
-  one; the waiting `Control.host` stays stuck in a member (WAIT-2 line 6).
+- **A host call that does not wait.** It is one step and one host effect,
+  one event (`EvKind.hostNow`) carrying its step's accesses, its outcome from
+  the inputs by origin, and a member may make one; a waiting call stays stuck
+  in a member (WAIT-2 line 6). This part wrote it as a control of its own,
+  `Control.hostNow`; part L6, which merged after it, made it
+  `Control.host` with `waits` false, the one host call control, which names
+  the function, its arguments and the places the host writes.
 - **A close's place.** A close gives the state to a place whose root admits
   that write as it admits a row's (EXEC-2), judged at the close; L1's close
   wrote the place at the end of life unchecked, so a close could change a
@@ -83,7 +87,8 @@ Whichever merges second aligns at these places: `Event` has a third field,
 `origin`, filled in one place (`Machine.emit`); `Frame` has `origin`; the
 counters moved from `Strand` to `Machine.origins`; `Control.start`,
 `Control.atomicBegin` and `Mode.atomic` changed their arguments, and
-`Control.joinOne` and `Control.hostNow` are new; `execRow` takes a
+`Control.joinOne` and `Control.hostNow` are new (part L6, merging second,
+folded `Control.hostNow` into its `Control.host`); `execRow` takes a
 `StrandReach` instead of a list of held objects. Item 492's three changes (a release's
 type walk, a range reference form, two scope events) touch none of these
 fields; its new events go through `emit` like every other.
@@ -194,14 +199,17 @@ The five place statements are premises of `memberPlacesStable_of` in
 `ConcurrencyProof/MemberPlaces.lean`. The proof of `MemberPlaceFrame` in
 `ConcurrencyProof/MemberPlaceFrame.lean` shows that a step from a reachable
 state preserves the existence and subtree contents of every place outside
-its write footprint.
-The proof of `MemberObjectPlaces` in
+its write footprint. `ConcurrencyProof/MemberLineage.lean`
+proves `MemberLineage` directly from the actual execution and
+`MemberFacts` (#1119). The proof of `MemberObjectPlaces` in
 `ConcurrencyProof/MemberObjectPlaces.lean` follows the handle reads through
 frozen objects and rules out outside claims on a private word. The other
-three premises and `MemberPlacesStable` remain open.
+two premises and `MemberPlacesStable` remain open.
 
 For a nested overlap, `ConcurrencyProof/MemberJoin.lean` derives
-`MemberJoinTransfers` from five open statements. Each paused start
+`MemberJoinTransfers` from five statements. `ConcurrencyProof/JoinReduce.lean`
+proves `MemberJoinReduce` from the available targets and copies, including
+removal of the child activations and resumption of the starter. Each paused start
 retains its own interval of protection. `JoinSegments.chain` connects
 the replayed values at child boundaries to the actual column of copies.
 `memberJoinFirstStep_of` also needs the place and ordinary step statements
@@ -212,7 +220,8 @@ the join itself open in the table.
 from `MemberPrefixPositions`. `ConcurrencyProof/MemberRestrict.lean`
 proves `MemberFactsRestrict`, the induction's premise that the same
 source facts hold at earlier machines. The premises for member births
-and steps by other strands and the induction itself remain open.
+and steps other than the member's own strand step, including host
+production, remain open along with the induction.
 
 The statement that taking a permission changes no observable,
 `PermissionKeepsInOrder`, has two directions. Each final execution that

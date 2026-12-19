@@ -36,6 +36,9 @@ structure Machine (P : Type) where
   record : Bool := true
   /-- The status the execution ended with, once it has ended. -/
   ended : Option Held := none
+  /-- The host supplied the status by terminating the execution [HOST-2].
+  Handle counts need its source even when recording is off. -/
+  endedByHost : Bool := false
   /-- The shared effects so far. -/
   shared : Nat := 0
   /-- The host outcomes produced so far. -/
@@ -51,6 +54,9 @@ structure Machine (P : Type) where
   origins : List (StrandId × Counts) := []
   /-- Each member of an overlap site reached so far, by its origin. -/
   members : List (StrandId × MemberKey) := []
+  /-- Bindings whose current lifetime has ended in an activation still in
+  the store. A whole-root write begins a new lifetime at a reused root. -/
+  endedBindings : List Root := []
 
 namespace Machine
 
@@ -90,13 +96,51 @@ def originOf (m : Machine P) (s : StrandId) : StrandId :=
   | some st => st.origin
   | none => s
 
-/-- The machine with events of a strand appended to its trace, each with the
-origin of the strand's running activation. -/
+/-- Update binding lifetimes from the events a step makes. -/
+def noteBindingEvent (ended : List Root) : EvKind → List Root
+  | .scopeEnd roots => roots.foldl (fun ended r => match r with
+      | .binding .. => if ended.contains r then ended else r :: ended
+      | _ => ended) ended
+  | .access a =>
+    if a.kind == .write && a.place.path.isEmpty then ended.filter (· != a.place.root)
+    else ended
+  | .refBind r _ _ => ended.filter (· != r)
+  | _ => ended
+
+/-- Keep binding lifetimes even when tracing is disabled. -/
+def noteBindings (m : Machine P) (ks : List EvKind) : Machine P :=
+  { m with endedBindings := ks.foldl noteBindingEvent m.endedBindings }
+
+@[simp] theorem noteBindings_trace (m : Machine P) (ks : List EvKind) :
+    (m.noteBindings ks).trace = m.trace := rfl
+
+/-- Record changes to binding lifetimes, and append the events with the
+origin of the strand's running activation when tracing is enabled. -/
 def emit (m : Machine P) (s : StrandId) (ks : List EvKind) : Machine P :=
   if m.record then
     let o := m.originOf s
-    { m with trace := m.trace ++ (ks.map fun k => ({ strand := s, kind := k, origin := o } : Event)).toArray }
-  else m
+    { m with
+      trace := m.trace ++ (ks.map fun k => ({ strand := s, kind := k, origin := o } : Event)).toArray
+      endedBindings := (m.noteBindings ks).endedBindings }
+  else m.noteBindings ks
+
+/-- The machine with the events of its trace from index `n` on marked as
+made by a step of the host (`Event.byHost`). -/
+def markHost (m : Machine P) (n : Nat) : Machine P :=
+  { m with trace := m.trace.extract 0 n ++
+      (m.trace.extract n m.trace.size).map fun e => { e with byHost := true } }
+
+/-- Production keeps the earlier trace and changes only the source of
+the events appended by the host. -/
+theorem markHost_append {m n : Machine P} {es : List Event}
+    (tr : n.trace.toList = m.trace.toList ++ es) :
+    (n.markHost m.trace.size).trace.toList =
+      m.trace.toList ++ es.map fun e => { e with byHost := true } := by
+  simp only [markHost, Array.toList_append, Array.toList_map,
+    Array.toList_extract, ← Array.length_toList, List.extract_eq_take_drop,
+    List.drop_zero, Nat.sub_zero]
+  rw [tr, List.take_left, List.drop_left, List.length_append,
+    Nat.add_sub_cancel_left, List.take_length]
 
 /-- The machine with the claims of each one-word cell an access claims
 counted. -/
@@ -120,7 +164,7 @@ def lifecycleWrite (m : Machine P) (s : StrandId) (holding : List ObjId) (dest :
   let a : Access := { kind := .write, place := dest }
   match a.defined m.store holding, m.store.put dest (some v) with
   | true, some store => .ok (({ m with store } : Machine P).emit s (EvKind.ofWrite a dest v))
-  | _, _ => .error "a write of a place that does not exist or does not admit it"
+  | _, _ => .error whyWriteUndefined
 
 -- spec EXEC-2 90d389c0876859d6
 /-- The creation of an object, a step of its own: it makes an object distinct
@@ -184,12 +228,15 @@ def endHandles (m : Machine P) (s : StrandId) : List ObjId → Except String (Ma
       | .error e => .error e
       | .ok (m, q) => .ok (m, p ++ q)
 
--- spec EXEC-2 d992e6fb53cef45d
+-- spec EXEC-2 9e7de7b46a976671
 /-- An object's end of life, a step of its own after the end of its last
 handle: when that end was a close of a shared object, the close receives the
 state, which moves to the close's place and belongs to its caller; otherwise
 the object's state or value is released once, by the release step it owes,
-which walks it as its creation said.
+which walks it as its creation said. The strand whose step ended that last
+handle takes this step from its `pending` list before its next row
+(`stepStrand`), so a step that ends the last handles of two objects leaves
+both ends of life to that strand.
 -/
 def endOfLife (m : Machine P) (s : StrandId) (o : ObjId) (receiver : Option Place) :
     Except String (Machine P × List Pending) :=

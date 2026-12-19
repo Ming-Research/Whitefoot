@@ -41,7 +41,7 @@ Rejection: none.
 An operation's classification is fixed by its row of the operation table [OP-17] and the obligations attached to it, never by a call site.
 Rejection: none.
 
-[EFF-4] An execution ends by its own source only at the return of its entry [PROG-3] or at a context's end event [HOST-2], and neither is taken because a proof or a check failed: accepted source has no writer-reachable abort, exception, unwinding edge or runtime proof fallback.
+[EFF-4] An execution ends by its own source only when the return of its entry [PROG-3] ends it as [EXEC-8] states or at a context's end event [HOST-2], and neither is taken because a proof or a check failed: accepted source has no writer-reachable abort, exception, unwinding edge or runtime proof fallback.
 Rejection: none.
 
 [META-2] No rule's meaning depends on the context around what it judges, and no rule supplies a default.
@@ -64,7 +64,7 @@ The value of a reference variable is a path [REF-1], and in one execution a refe
 A handle is a value that names one object: a shared object, whose root is its state; a frozen object, whose root is its value; or a one-word cell.
 The creation of an object is a step of its own: it makes an object distinct from every object that exists, moves the value it receives into the object's root, and gives one handle to the object; a share gives a further handle to the object its argument names.
 A handle ends when it is consumed, by a close or by its release [EXEC-6]. An atomic statement on an object counts as one handle of it from the step that begins the statement until the step that completes it, and its completion ends that handle. The handles of one object end in one total order, an input of the execution [EXEC-7].
-The end of the last handle of an object is followed by the object's end of life, a step of its own: when that last end is a close of a shared object, the close receives the state, which then belongs to its caller; otherwise the object's state or value is released once [EXEC-6].
+The end of the last handle of an object is followed by the object's end of life, a step of its own, which the strand whose step ended that last handle takes before its next step of a construct table row: when that last end is a close of a shared object, the close receives the state, which then belongs to its caller; otherwise the object's state or value is released once [EXEC-6].
 The admitted accesses govern the steps of construct table rows only; the creation and the end of life of an object are steps of this rule.
 Rejection: none.
 
@@ -81,6 +81,7 @@ Rejection: none.
 [WAIT-2] A strand is a sequence of steps that executes one step at a time, in the order its constructs define: each context is a strand, the entry [PROG-3] executing in the root context and each start [WAIT-3] beginning one further context, which executes the started call; and each member of a run of statements, or of the iterations of a counted loop, that an implementation overlaps under [PAR-1, PAR-2] is a strand, the members starting together after the step before the run and joined before the step after it.
 A call that does not start a context executes in its caller's strand, in order, and the steps of different strands interleave.
 A strand waits legally at a host call until the host has produced its outcome [HOST-2], at an atomic statement until the statement takes effect [SHARE-3], and at a join until the strand it joins has completed.
+A strand reaches a legal wait at each waiting host call, atomic statement and join it begins, also where that wait ends at once.
 An overlapped member accesses, for each cell it accumulates [PAR-4], a copy of its own, a binding new to that member: for an operation accumulation the copy starts at the row's accumulation identity [OP-17] and the join combines the members' copies into the cell in member order; for a mark the copy records whether the member marked the cell, starting unmarked, and the join writes the mark to each cell some member marked and to no other.
 While every strand, from every point of its execution, reaches in finitely many steps its completion or a legal wait, each strand that does not wait, or waits for a host outcome that has been produced or for a strand that has completed, eventually takes its next step, and each atomic statement that has begun, and that has no guard or whose guard is true in its object's state and in the one-word cells it reads [SHARE-3] at every point from some point on, eventually takes effect.
 No overlapped strand contains a waiting call [PAR-1, PAR-2], so an overlapped strand never waits for the host.
@@ -96,13 +97,14 @@ Where a program's releases are and on which edges they execute is [STOR-3] and [
 Rejection: none.
 
 [EXEC-7] The inputs of an execution are exactly: the outcome the host produces for each host call [HOST-2]; which of several outstanding host operations has its outcome produced first, and how the host effects of different strands interleave; the one total order of shared effects [SHARE-3]; the order in which the handles of each object end [EXEC-2]; which of several ends of the execution executes first [EXEC-8]; and each value a row of the operation table or a declaration of appendix A or B states to be an input of the execution.
+Each order among these inputs is the order in which an execution's effects of that kind take place, read from that execution: a list that no execution of the program, with the other inputs, takes those effects in is the order of no execution, and no strand waits for its place in such a list, a strand waiting only as [WAIT-2] states.
 The interleaving of steps that are neither host effects nor shared effects is not an input, and where a strand executes, and whether two strands execute at the same time, are not observable.
 The observable behavior of an execution is its external history of host execution events [HOST-2] and the way it ends [EXEC-8].
 Of a program no execution of which has a race [EXEC-4] or a stuck strand [EXEC-8], two executions that receive the same inputs in the same order and meet no resource exhaustion [SCOPE-3] have the same observable behavior and execute every context alike: the steps of each context in one are a prefix of its steps in the other, and the same where the context completed in both.
 Rejection: none.
 
 [EXEC-8] A strand that has not completed and takes no further step is in exactly one of four stops: it waits legally [WAIT-2]; it has met resource exhaustion [SCOPE-3]; its execution has ended; or it is stuck, which is every other case, its next step not being defined [EXEC-5].
-An execution ends at the return of its entry [PROG-3], at a context's end event or at the host's termination of it [HOST-2], with the status the end carries, which the build reports as it reports a status the entry returns: no strand takes a step after it, so no join, release or other scope exit executes, every host operation whose outcome was produced keeps the effect it took, and an outstanding host operation has taken effect wholly, in part or not at all. When several contexts end the execution, the first end to execute ends it.
+An execution ends when its entry's return reaches the function's return sink, after the joins and releases that return owes [PROG-3, GRAM-13, WAIT-3], at a context's end event or at the host's termination of it [HOST-2], with the status the end carries, which the build reports as it reports a status the entry returns: no strand takes a step after it, so no join, release or other scope exit executes, every host operation whose outcome was produced keeps the effect it took, and an outstanding host operation has taken effect wholly, in part or not at all. When several contexts end the execution, the first end to execute ends it.
 An execution in which every strand that has not completed waits for an atomic statement whose guard is false or for another strand, and no host operation is outstanding, takes no further step and does not complete; an implementation may stop it with a report, which is not a program outcome [SCOPE-3].
 Rejection: none.
 
@@ -504,7 +506,7 @@ A row's first column names its form: a production that the form is, or a product
 | `break_stmt`, written `break` | none | none | none | from its accesses | from its accesses | from its accesses | an edge to the normal successor of its resolved target loop, ordinary or counted, after the cleanup of the scopes it leaves [STOR-3]; it diverges for a value initializer that loop encloses [GIVE-1] | it resolves to an enclosing loop [TYPE-6] | GRAM-13 |
 | `continue_stmt`, written `continue` | none | none | none | from its accesses | from its accesses | from its accesses | only the next-iteration edge of its resolved target loop: the body entry of an ordinary loop, or the update of a counted loop, carrying the current values of that loop's carried bindings after cleanup [STOR-3], with no intervening inner counted loop updated; each atomic block the edge leaves completes its ordinary exit, its invariant obligations included [REL-6], and its atomic statement completes there, ending its exclusive access to its object's state [SHARE-3]; it diverges for a value initializer that loop encloses [GIVE-1] | it resolves to an enclosing loop [TYPE-6]; liveness agrees on the state it delivers [OWN-11] | GRAM-13 |
 | `atomic_stmt`, written `atomic` | its handle's place, read as the statement begins, and its guard [SHARE-2] | one binding, a reference to the whole state of the object its handle names [SHARE-2] | a read of its handle; the guard's and the block's, with every path that starts at that state removed [SHARE-2] | from its accesses | from its accesses | from its accesses | a waiting step [WAIT-1]: the guard and the block, taking effect at one point [SHARE-3]; then an edge to its normal successor [FN-11]; it delivers when its block delivers [GIVE-1] | [SHARE-2]'s handle, guard and block conditions | SHARE-2 |
-| `invariant_stmt`, written `invariant` | none; it is erased proof syntax | none | none [EFF-2] | from its accesses | from its accesses | from its accesses | an edge to its normal successor [FN-11]; it is erased before lowering | its relation is derived at its point [REL-6, DER-1]; a certificate [PRF-1] | REL-6 |
+| `invariant_stmt`, written `invariant` | none; it is erased proof syntax | none | none [EFF-2] | from its accesses | from its accesses | from its accesses | an edge to its normal successor [FN-11]; it is erased before lowering | its relation is derived at its REL-3 point [REL-6, DER-1]; a certificate [PRF-1] | REL-6 |
 | `proof_use`, written `use` | none; it is erased proof syntax | none | none [EFF-2] | from its accesses | from its accesses | from its accesses | the next step | each step's relation, derived in the certificate's entering state [PRF-1, PRF-2] | PRF-1 |
 | `literal` | none | the literal's value [FORM-5] | none | from its accesses | from its accesses | from its accesses | the enclosing evaluation | [FORM-7] | FORM-5 |
 | `atom: "move" place`, written `move` | the place's offsets | the place's value | a consumption of the place [OWN-1]; handing the value over adds no other access | from its accesses | from its accesses | from its accesses | the enclosing evaluation | the place's type lacks copy [OWN-16]; its root is a live own-mode binding [OWN-1, OWN-17]; a consumption out of a field consumes the whole owner, and one out of an element is refused [WIN-3]; the parts it leaves behind [PROV-7] | OWN-16 |
@@ -1144,7 +1146,8 @@ The rejected conditions:
 4. a binding entry that is unknown, repeated, extra or out of order, in the semantic stage, at that entry;
 5. a member with no binding entry, in the semantic stage, at the binding declaration;
 6. a raw function argument that denotes no fully instantiated ordinary function and no in-scope function parameter, in the semantic stage, at the argument;
-7. a cycle of binding expansions, in the semantic stage, at the binding or the application that supplies it, payload the cycle.
+7. a cycle of binding expansions, in the semantic stage, at the binding or the application that supplies it, payload the cycle;
+8. an interface header parameter that is a group introduction or a function parameter, in the semantic stage, at that parameter.
 
 Rejection: [FN-3] at the failed condition's site, payload the condition, the spelling and the origins, with the payload that the condition names.
 
@@ -1304,13 +1307,13 @@ A binding whose value's type lacks drop and that is live on an edge leaving its 
 This rule is judged in the semantic stage [DIAG-4].
 Rejection: [PROV-6] at that edge's statement, payload the binding and the declaration that removes drop or the written bound that withholds it, with a repair offering exactly the routes that remain.
 
-[PROV-7] A consumption that leaves owned parts of a value behind is admitted exactly when none of the parts it leaves lacks drop. A consumption of a proper owned part [OWN-15] of the value a binding holds leaves every owned part of that value that is neither on the path from the binding to the consumed place nor under that place; an own-place arm or a destructuring consume [OWN-13] leaves the fields its final `..` covers.
-The refusal is stated over the consumption, so it reaches every consuming use of that part [OWN-1], a consumption out of a field [WIN-3] included.
+[PROV-7] A consumption [OWN-1] that ends the owner [WIN-3] requires that every proper prefix of the consumed place, starting at the binding, has a type whose declaration carries no `nodrop` [TYPE-2]. Each owned part left behind by a consumption must have drop [TYPE-12].
+A consumption of a proper owned part [OWN-15] leaves every owned part of the binding's value that is neither on the path to the consumed place nor under that place. An own-place arm or a destructuring consume [OWN-13] also leaves the fields its final `..` covers.
 This rule is judged in the semantic stage [DIAG-4].
-Rejection: [PROV-7] at the complete consumed `place`, or at the arm or destructuring whose `..` covers the part, payload the remaining owned part that lacks drop, with a repair.
+Rejection: [PROV-7] at the complete consumed `place`, payload the first enclosing type declared `nodrop` in that order or, when all prefixes pass, the remaining owned part that lacks drop, with a repair. For a part covered by `..` the site is the arm or destructuring that covers it.
 
 [WIN-3] There is no take operation and no hole: a consumption out of a field consumes the whole owner, and a consumption out of an element is refused.
-When a field is consumed the owner ceases to exist, and each of its other owned parts [OWN-15] takes its derived release [STOR-3]; a remaining owned part that lacks drop refuses the consumption by [PROV-7].
+When a field or variant payload field is consumed under [PROV-7] the owner ceases to exist and each owned part left behind takes its derived release [STOR-3].
 A destructuring consume and an own-place arm bind the fields they name and cover the rest with `..` [OWN-13], a covered part that lacks drop refusing them by [PROV-7].
 A value leaves a window slot, or a slot of a type with no window, only by a window operation that moves a boundary or relocates slots [OP-10], by the atomic in-place update [OP-12], or by the exchange [OP-11]; a consumption out of such a slot is the rejection.
 This rule is judged in the semantic stage [DIAG-4].
@@ -1867,8 +1870,10 @@ Rejection: none.
 | postcondition | the roots of a requirement, each result binder, and a route's field binders in place of its routed result binder | a parameter by [MSR-3]; a result binder at the exit | the selected exit's state; a read at the entry version in the function's entry state | at an exit, the body's values there; at a call, the arguments' values before the call, the result and the written referents after it | each exit of the body its route selects [REL-6]; each clause in written order, and for each clause its selected exits in source order |
 | type invariant | its binder, a value of the type that declares it | the value the site gives | the state of a function whose one parameter is the binder, after the declaring type's earlier invariants | the value at the site | each formation of a value of the declaring type; as a requirement after the written requirements, each parameter whose type, or whose referent's type, carries the invariant [INV-2]; as a postcondition after the written postconditions, each result whose type carries it and the exit version of each written reference whose referent's type carries it; and each edge leaving a block that holds a value whose type carries it as a shared object's state [SHARE-2]; at a function's boundary in parameter or result order, then in the carried set's order [INV-2] |
 | loop header invariant | the bindings live before the loop and a counted loop's binder | the header's current values | each input of the header: its entry and each next-header input | the input's values | the header's base input and each next-header input, all of its invariants as one batch [STATE-5]; the inputs in source order and the invariants in written order |
-| local invariant | the bindings live where it is written | the current values | the entering state | the current values | its point |
+| local invariant | the bindings live where it is written | the current values | the entering state | the current values | its point below |
 
+- Each maximal sequence of local invariants in one block is owed in written order on entry to the next executable statement of that block, after the joins there [WAIT-3] complete normally and before the statement is judged. With no such statement the point is the normal block end after its joins and before releases [STOR-3]. Each derived target enters the state for the next invariant [STATE-2].
+- A proof can read a binding of a starting call only once its own join has completed [WAIT-3], even where the target follows from the type alone. This availability condition leaves name lookup unchanged.
 - A definition reads the roots of the requirement row and the earlier definitions of its block.
 - A range clause's bound variables join the roots of the place it is written in; each is in scope in the ranges after its own, in the guards and in the conclusions. Its name is a fact's name: a requirement's or a postcondition's in the function's signature scope, a loop header invariant's in the header's scope, and a type invariant's among its declaring type's invariant names.
 - A range clause's bound variable is an integer with no integer type, so it appears only where REL-2 reads a value as its mathematical value: as an end of a later range, as a side of a comparison, as a term of an affine expression that so appears, or as a subscript; neither it nor an affine expression over it is an operand of an operation table row, whether the row's types are written or come from its operands [TYPE-5].
@@ -1890,7 +1895,7 @@ Rejection: none.
 Rejection: none.
 
 [REL-5] A relation written at a place is formed exactly when every condition below holds:
-1. each form is one REL-1 and REL-2 admit, each read begins at a root the place's REL-3 row admits, and each field selection is accessible [MOD-5];
+1. each form is one REL-1 and REL-2 admit, each read begins at a root the place's REL-3 row admits and that is available at its point, and each field selection is accessible [MOD-5];
 2. a variant atom's operand is a read whose type has variants and V is one of them, a value equality's two sides have one type, an equality type [OP-16], and the entry former and `unchanged` read a referent with two versions [MSR-3];
 3. a route names one result of the function whose type after substitution has variants, one variant V of that type and distinct declared fields of V, each bound to a fresh name; it may leave out the result's binder exactly when one result has that type;
 4. a type invariant's declaring type is not opaque and has each field private or public and readonly [MOD-6]; its invariant names are distinct, and its relation reads its binder;
@@ -1898,7 +1903,7 @@ Rejection: none.
 6. a contract block holds at least one requirement or postcondition;
 7. at an instance whose entry state is not contradictory [STATE-1], each written postcondition and each unrouted type invariant postcondition is selected by at least one exit of the body.
 Condition 6 is judged in the contract presence stage, the distinct invariant names of condition 4 in the inventory stage, a route of condition 3 in the resolution stage before the reads of its clause, the lookup of the root name of an invariant's read of condition 1 in the resolution stage, and every other condition in the semantic stage [DIAG-4].
-Rejection: [REL-5] at the smallest node whose condition fails, payload the place, the condition it fails and the form.
+Rejection: [REL-5] at the smallest node whose condition fails, payload the place, the condition it fails and the form. For an unavailable binding name the binding and its join site and explain that a proof cannot place a join.
 
 [REL-6] At each point where a place's REL-3 row owes a relation, its instance, with the row's substitution made, is an obligation derived in the state at that point [DER-1], and so is the definedness of each read REL-4 owes there.
 - A requirement derived at a call adds no fact for a later requirement; a call owes every requirement of its callee, a contradictory one included, and nothing reaches the callee's transfer before all of them are derived.
@@ -1927,6 +1932,8 @@ Rejection: none.
 - A write through a reference whose value is several paths [REF-1] gives each target's root such a new version under the condition that selects that target, and its old version under the others.
 - A write removes no fact: a fact about a value of an old version stays a fact about that value, and the one derivation opens a version's cases where a problem reaches a read of it [DER-1].
 - A constant's root [CONST-2] holds at every point the one version its declaration gives.
+- At each arrival at an atomic statement [SHARE-2], the state of its object is a root of its own, as a reference parameter's referent is at a function's entry [STATE-6], known along no path: a fact from before the statement, about an earlier statement on that object among them, stays a fact about the values it names and none about this version, which the guard and the block's entry read.
+- A root that leaves scope [REF-2] has no version in the state from then on.
 - The referent of a payload binder that a selection binds through a reference [OWN-13] is the read of the scrutinee's version along the scrutinee's path followed by the arm's payload step.
 Rejection: none.
 
@@ -1943,13 +1950,14 @@ Rejection: none.
 | an application of an operation table row | the step that applies it | the row's result facts at its operands [OP-17] |
 | a branch's condition [GRAM-6] | each edge the branch takes | on the edge its condition's value selects as true, the relation that value states, and on the other edge that relation's negation: the result of a comparison row states its comparison, of a domain query row its domain atom [REL-1], and of a truth row that row's combination of the relations its operands state, and any other value states the variant atom that it holds the true variant |
 | a selection's arm | the edge that enters the arm | its scrutinee's value holds the arm's variant or equals the arm's literal; for an arm that names neither, it holds no variant and equals no literal that an earlier arm names |
+| an atomic statement [SHARE-2] | the entry of its block | the relation its guard's value states, as a branch's condition states it on its true edge, and each invariant the type of its object's state carries [INV-2], over the version [STATE-3] gives that state there |
 | a function's entry | the body's entry | each requirement of the function [REL-3], the type invariants its parameters carry among them [INV-2], in the order REL-3's rows give |
 | a reference's formation | the step that forms it | the length of the reference it forms is the extent its formation captures [REF-4] |
 | a read of a constant | the read | the value lies between the least and the greatest integer that the constant's declaration gives at the positions the read may select [CONST-2] |
 | a join | after the join | the bounds the join records [STATE-4] |
 | a loop header | the header and the edges that leave it | its counted binder's facts and its invariants [STATE-5] |
-| a call | its normal continuation | each postcondition the call's route selects [CALL-6] |
-| a local invariant | its point, once its relation is derived [REL-6] | its relation alone, its certificate's steps adding nothing [PRF-1] |
+| a call | its establishment point [CALL-6], if any | each postcondition the call's route selects [CALL-6] |
+| a local invariant | its REL-3 point, once its relation is derived [REL-6] | its relation alone, its certificate's steps adding nothing [PRF-1] |
 
 Rejection: none.
 
@@ -2001,9 +2009,10 @@ Rejection: none.
 
 ### Calls
 
-[CALL-6] At a call's normal continuation each postcondition of the callee that the call's route selects [REL-6] holds as a fact, with the arguments' values before the call in place of the parameters read at entry, the results' values in place of the result binders, and the new version of each referent the call writes in place of a read at the exit [MSR-3], a routed postcondition holding where its result holds its variant.
+[CALL-6] A call establishes postconditions for its caller on its normal continuation for an ordinary call, only on normal completion of that instance's join [WAIT-3] for a starting call in a binding statement, and never for a starting call standing as a whole statement.
+At that point each postcondition of the callee that the call's route selects [REL-6] holds as a fact, with the arguments' values captured before transfer at the call in place of the parameters read at entry, the results' values in place of the result binders, and the new version of each referent the call writes in place of a read at the exit [MSR-3], a routed postcondition holding where its result holds its variant.
 - The call's writes are the entries its callee's row writes with the actual paths substituted [EFF-5], each giving its root a new version [STATE-3] before the postconditions are added; an effect path grants no write that the ownership rules do not admit [SET-1].
-- The postconditions of one component of the call graph, the type invariants REL-3 gives as postconditions among them, are induction hypotheses at each call to a member of that component: they hold at its continuation as at any call, by induction on the order in which the component's calls return, and they hold for the program only when every instance of every member derives them at each exit its route selects [REL-6]. This is partial correctness: a call that never returns hands back nothing. The graph counts a call of another module's generic instance as reaching every function-kind actual that instance was given [MOD-8], and no order of declarations or judgments changes the outcome.
+- The postconditions of one component of the call graph, the type invariants REL-3 gives as postconditions among them, are induction hypotheses at each call to a member of that component: they hold at the same establishment point, if any, as at any call, by induction on the order in which the component's calls return, and they hold for the program only when every instance of every member derives them at each exit its route selects [REL-6]. This is partial correctness: a call that never returns hands back nothing. The graph counts a call of another module's generic instance as reaching every function-kind actual that instance was given [MOD-8], and no order of declarations or judgments changes the outcome.
 - A contract whose postconditions of one route, with its requirements, are contradictory [DER-1] while its requirements alone are not rejects at its function's declaration, a route being a result's variant and every unrouted postcondition belonging to each route; a contract whose requirements are contradictory makes its instance uninhabited [STATE-1].
 This rule is judged in the semantic stage [DIAG-4].
 Rejection: [CALL-6] at the function's declaration, payload the route and its postconditions, with a repair [DIAG-5].
@@ -2011,7 +2020,7 @@ Rejection: [CALL-6] at the function's declaration, payload the route and its pos
 ### Certificates
 
 [PRF-1] A certificate is a list of steps written after a local invariant or in a separation certificate [PAR-3], each step is derived in the entering state without the relations of the other steps, and each step's relation is then added to the problem of the certificate's target [DER-1].
-- The entering state is the state before the local invariant, and for a separation certificate the loop's state after its endpoints are evaluated [PAR-2].
+- The entering state is the state before the local invariant at its REL-3 point, and for a separation certificate the loop's state after its endpoints are evaluated [PAR-2].
 - A step written as a comparison in parentheses is derived by the one derivation, and its relation is that comparison.
 - A step written as a name applied to values states the instance [PRF-2] gives, is derived as a comparison is, and its relation is that instance.
 - A step written as a multiplicity, a name, and then a comparison in parentheses is derived as a comparison is; its comparison is one of `<`, `<=`, `==`, `>=` and `>`, and its multiplicity names a live binding or a named const [CONST-2] whose type is an unsigned integer type, and whose value is n. Its relation is n * e <= 0, or n * e == 0, for the comparison written as e <= 0 or e == 0 [DER-1], in which each product of n with a value w of e is the value of the exact multiplication row [OP-17] at n and w and is folded to the result of an application of that row on every path to the step whose operands are one with n and w, in either order [STATE-3], and whose domain is derived; a product that folds to no such result fails.
@@ -2098,7 +2107,8 @@ Rejection: none.
 A starting call is a call whose construct-table row starts a strand in its control column [GRAM-13]. It stands as a whole statement or as the whole right-hand side of a binding statement; its callee may wait [WAIT-1]; every parameter of its callee is a value parameter; and, as a whole statement, its callee's result type has the drop property [TYPE-12].
 Executing it evaluates its arguments in the starting strand, moving or copying each into the call, starts a strand that executes the call, and continues the starting strand with the next statement.
 The started strand's accesses are the storage its arguments moved or copied into it and, for a binding statement, the binding, so no member of the starting strand overlaps it, and its host effects follow [HOST-1].
-The starting strand joins the started one, a wait [WAIT-2] that completes when the started strand has completed: for a whole statement, when the activation that executed the call leaves by any edge, the started strand having released the call's result; for a binding statement, at the beginning of the first later statement of the binding statement's block that names the binding or contains an edge leaving that block, and otherwise at that block's end, the binding holding the call's result from the join on.
+Determine join sites from executable code alone, ignoring all proof annotations recursively, including local invariants, certificates and loop annotations.
+The starting strand joins the started one, a wait [WAIT-2] that completes when the started strand has completed: for a whole statement, when the activation that executed the call leaves by any edge, the started strand having released the call's result; for a binding statement, at the beginning of the first later executable statement of the binding statement's block whose executable subtree names that binding or contains an edge leaving that block, and otherwise at that block's end, before the releases of that block's scope exit [STOR-3], the binding holding the call's result only once the join completes normally.
 An execution that ends [EXEC-8] before the started strand completes leaves the join uncompleted, and that end is no abort [EFF-4].
 This rule is judged in the semantic stage [DIAG-4].
 Rejection: [WAIT-3] at the call, payload the failed condition and its repair.

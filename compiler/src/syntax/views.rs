@@ -384,6 +384,30 @@ impl<'unit> SyntaxView<'unit> {
         ConditionalBlocks::read(self.topology(), node)
     }
 
+    /// The statement sequence and closing brace of the block containing
+    /// `statement`. A braced alternative shares its parent with the then
+    /// block. A chained conditional owns its own statement sequences.
+    pub(crate) fn statement_block(
+        &self,
+        owner: NodeId,
+        statement: NodeId,
+    ) -> Result<(Vec<NodeId>, SyntaxCoordinate), SyntaxViewFailure> {
+        let statements = match self.production(owner)? {
+            Production::IfStmt | Production::ValueIf => {
+                let blocks = self.conditional_blocks(owner)?;
+                if let ConditionalAlternative::Block(alternative) = blocks.alternative
+                    && alternative.contains(&statement)
+                {
+                    let close = self.topology().node(owner).and_then(|node| node.else_close);
+                    return Ok((alternative, self.brace_coordinate(close)?));
+                }
+                blocks.then_statements
+            }
+            _ => self.children_with(owner, Production::Stmt)?,
+        };
+        Ok((statements, self.closing_brace_coordinate(owner)?))
+    }
+
     pub(crate) fn path(&self, node: NodeId) -> Result<&NodePath, SyntaxViewFailure> {
         self.paths()?
             .get(node.index())
@@ -448,7 +472,11 @@ impl<'unit> SyntaxView<'unit> {
     /// Copies the exact canonical source spelling owned by one production
     /// node. It is not a portable source identity or a second parser.
     pub(crate) fn source_spelling(&self, node: NodeId) -> Result<String, SyntaxViewFailure> {
-        let coordinate = self.coordinate(node)?;
+        self.coordinate_spelling(self.coordinate(node)?)
+    }
+
+    /// The cited bytes of a source location, including a block's closing brace.
+    pub(crate) fn coordinate_spelling(&self, coordinate: SyntaxCoordinate) -> Result<String, SyntaxViewFailure> {
         let bundle = self.syntax.classified_bundle().source_bundle();
         let span = bundle
             .span(coordinate.source(), coordinate.start(), coordinate.end())
@@ -524,10 +552,11 @@ impl<'unit> SyntaxView<'unit> {
         &self,
         node: NodeId,
     ) -> Result<SyntaxCoordinate, SyntaxViewFailure> {
-        let terminal = self
-            .topology()
-            .node(node)
-            .and_then(|record| record.body_close)
+        self.brace_coordinate(self.topology().node(node).and_then(|record| record.body_close))
+    }
+
+    fn brace_coordinate(&self, close: Option<u64>) -> Result<SyntaxCoordinate, SyntaxViewFailure> {
+        let terminal = close
             .and_then(|index| usize::try_from(index).ok())
             .and_then(|index| self.syntax.classified_bundle().tokens().get(index))
             .ok_or(SyntaxViewFailure::InvalidCanonicalTree)?
