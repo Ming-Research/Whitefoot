@@ -1120,9 +1120,10 @@ The rejected conditions, each judged in the semantic stage [DIAG-4]:
 
 1. a written instantiation of a generic function or nominal whose arguments differ from its parameters in count or in kind, a construction's excepted, which [TYPE-5] judges, at the call or the type that writes it;
 2. an argument that its parameter's bound does not admit, a forwarded type parameter being judged by its own bound, at the call or the type that writes the instantiation, payload the parameter, its bound and the argument;
-3. a generic numeric literal whose type parameter has no numeric bound, at the literal, payload its spelling and the parameter's bound.
+3. a generic numeric literal whose type parameter has no numeric bound, at the literal, payload its spelling and the parameter's bound;
+4. a call of a nongeneric ordinary function that supplies generic arguments, at the callee, payload the callee and the written generic arguments in order.
 
-Rejection: [FN-2] at the failed condition's site, payload the condition, the parameter, its kind or bound, and the argument or the literal, with a repair [DIAG-5].
+Rejection: [FN-2] at the failed condition's site, payload the condition and its specified fields. For conditions 1 to 3 the payload identifies the parameter, its kind or bound, and the argument or the literal, and the rejection carries a repair [DIAG-5].
 
 [FN-3] A function parameter of a generic list is one function signature [GRAM-2], an ordered callable signature with its own effect row, requirements and postconditions, and an interface or binding group abbreviates an ordered list of such parameters with type and const parameters, expanded hygienically before instantiation and the IR.
 A function parameter is a compile-time parameter, never a value, field, receiver or implicit argument.
@@ -1147,9 +1148,10 @@ The rejected conditions:
 5. a member with no binding entry, in the semantic stage, at the binding declaration;
 6. a raw function argument that denotes no fully instantiated ordinary function and no in-scope function parameter, in the semantic stage, at the argument;
 7. a cycle of binding expansions, in the semantic stage, at the binding or the application that supplies it, payload the cycle;
-8. an interface header parameter that is a group introduction or a function parameter, in the semantic stage, at that parameter.
+8. an interface header parameter that is a group introduction or a function parameter, in the semantic stage, at that parameter;
+9. a raw function argument or binding entry that supplies further generic arguments to a nongeneric ordinary function, an in-scope function parameter or an already bound member, in the semantic stage, at the argument or entry, payload the resolved target and the additional written arguments in order.
 
-Rejection: [FN-3] at the failed condition's site, payload the condition, the spelling and the origins, with the payload that the condition names.
+Rejection: [FN-3] at the failed condition's site, payload the condition and its specified fields. Conditions 1 to 8 give the spelling and the origins with the payload that the condition names.
 
 [FN-4] Every function argument and binding entry is checked against its instantiated formal signature before it is used, a group's entries at its declaration and a raw argument where it is written, and the supplied function may refine the formal.
 Parameter and result counts, modes and exact types agree in order, and parameter and result binder spellings take no part.
