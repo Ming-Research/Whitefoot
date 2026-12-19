@@ -882,10 +882,10 @@ plan above unchanged and reads them only on units that ran while the rest of
 the host was quiet, by this rule, written before any of its results:
 
 - Base is the main revision last merged into the change, and candidate is
-  the change's head. It was first main 1d961ddab; it is now main a6accf207,
-  because main has since moved Firn out of this repository, and the run
-  builds the firn-test that `.github/measure-programs.pin` names, whose source
-  is written for main's compilers from 2026-12-06 on, as both sides now are.
+  the change's head. It was first main 1d961ddab. Main has since moved Firn
+  out of this repository, so the run builds the firn-test that
+  `.github/measure-programs.pin` names, whose source is written for main's
+  compilers from 2026-12-06 on.
 - Before each unit the scripts wait until every CPU together was at most 5
   percent busy over two seconds, for at most ten minutes, and record the
   wait. The units are: each image's Firn pass, the fixed-cost run as a whole,
@@ -919,6 +919,14 @@ the host was quiet, by this rule, written before any of its results:
   and reassignment counts are read there for every pass, clean or not. A
   one-driver server whose counters are all zero prints no driver line, so a
   pass whose server exited with status 0 and printed none counted zero.
+
+No second run has data. On 2026-12-19, run
+[50509131149](https://github.com/Ming-Research/Whitefoot/actions/runs/50509131149)
+of the temporary workflow on 56fa861a0 never got a 14900K runner, and the
+engine cancelled it after 25 minutes, the limit it gives a requested
+workflow. The engine's job records show no job on that host after 2026-12-12
+21:24 UTC. That limit is also shorter than the run: the first run took 34
+minutes with no quiet waits.
 
 ### The runtime test fails on each removed condition
 
