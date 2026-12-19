@@ -1,6 +1,6 @@
 import Std.Data.HashMap
 import Fixtures.FragmentRelations
-import Fixtures.IntervalTheory
+import Whitefoot.IntervalTheory
 
 /-!
 # The fragment's states over part L2's rows, by part L8's rules
@@ -18,7 +18,7 @@ The setting extends part L7's `fragmentSetting` with what chapter 11 reads:
 the ranges of the fragment's integer types, the provisional rows'
 (`Provisional.lean`) values as the rows' Result values, the exact `+` and
 `-` rows' result facts, the comparison rows, the truth rows, and the stand-in
-theory step and derivation of `IntervalTheory.lean`. The fragment has one
+theory step and derivation of `Whitefoot/IntervalTheory.lean`. The fragment has one
 strand and no references, so no version here is written through a reference
 or by a call's effect row, and no header has a binder; `Runs.lean` reports
 such kinds as zero.
@@ -37,16 +37,21 @@ def srcRange : Whitefoot.Ty → Option (Int × Int)
     else some (0, (2 : Int) ^ t.bits - 1)
   | _ => none
 
-/-- Whether a value is a value of a type. -/
-def srcTyped : Owned → Whitefoot.Ty → Bool
-  | .int b s z, .int t =>
+private def integerTyped (t : Whitefoot.IntTy) : Owned → Bool
+  | .int b s z =>
     b == t.bits && s == t.signed &&
       match srcRange (.int t) with
       | some (lo, hi) => decide (lo ≤ z) && decide (z ≤ hi)
       | none => false
+  | _ => false
+
+/-- An array has the declared length and a value of its element type in every slot. -/
+def srcTyped : Owned → Whitefoot.Ty → Bool
+  | w, .int t => integerTyped t w
   | .agg false k .nil, .bool => decide (k ≤ 1)
   | .unit, .unit => true
-  | .agg _ _ ps, .array _ n => ps.length == n
+  | w, .array t n => w.arraySlots.any fun ps =>
+    ps.length == n && ps.toList.all fun p => p.any (integerTyped t)
   | _, .named _ => true
   | _, _ => false
 
@@ -186,7 +191,7 @@ def kindOf {σ : StateSetting} (st : State σ) (ver : String) : String :=
     | .write _ _ _ | .slots .. => "write"
     | .cond _ _ _ => "write through a reference"
     | .joined _ _ => "join"
-    | .header _ _ => "header"
+    | .header .. => "header"
   | _ => "none"
 
 /-- The kinds `kindOf` names, in a report's order. -/

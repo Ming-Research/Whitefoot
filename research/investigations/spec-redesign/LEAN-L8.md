@@ -12,8 +12,9 @@ every piece reads and the two statements proved so far, each piece has a
 file for its proofs, and `proof/Whitefoot/CoverCheck.lean` proves that a
 cover check reporting no problem gives cover. Its fixtures are
 `proof/Fixtures/States.lean`, `SourceStates.lean`, `FirstCaseStates.lean`,
-`IntervalTheory.lean` and `StateCounterexamples.lean`, and `proof/Runs.lean`
-decides STATE-1, and the premises the statements take, during the runs of
+`SecondCase.lean` and `StateCounterexamples.lean`. The fixtures share
+`proof/Whitefoot/IntervalTheory.lean` with the second whole program.
+`proof/Runs.lean` decides STATE-1 and the premises the statements take during the runs of
 the fragment's cases on part L2's construct-table rows and of the first
 concurrent case's two schedules. This note records how the part meets the
 other parts, the readings it makes where the text leaves a choice, the
@@ -1880,6 +1881,31 @@ counting; and `ArrivalsCovered`, where `CoveredRuns` holds every arrival
 `arrivalsOf` reads is covered. The statements import no proof file, so a
 statement that reads them needs none of part L12's proofs.
 
+`arrivalRecords` keeps comparable data. The list `ArrivalState` maps each
+strand and activation to an `ArrivalRecord` with its entry store, latest
+point and a list of the predecessor indices taken at joins. These records,
+the activations' witnesses and the machine form a key in
+[`FactsClosure.lean`](../../../proof/Whitefoot/FactsClosure.lean). The key
+keeps each strand's step count to recognize arrivals and reduces the trace
+to its external history. This requires the history reading to depend only
+on those events.
+
+The closure checks every ready strand at each normalized machine and each
+outgoing strand step, using the same checks as the first case's fixture
+along one execution (`FactsStep.lean`). The comparison and normalization
+are parameters. Machines that compare alike must normalize to the same
+machine, normalization must commute with replacing the trace, and it must
+leave reachable machines unchanged. Under those premises and the check
+that steps are independent of the environment, `FactsClosureCovered`
+proves `CoveredRuns` for every environment with every order open. Running
+out of fuel makes `factsCloses` false and supplies no proof of coverage.
+The first case and its guarded division variant instantiate the theorem
+with `Machine.fixUp` and `Machine.sameKeyB`. The first case obtains
+coverage of every arrival from `covered_arrivals`. The variant uses the
+same checked keys for coverage and for the absence of redirected reads
+at its division. See
+[the proof and the distinct key count](../places-and-progress/FIRST-CASE-PROOF.md#the-facts-closure-as-built).
+
 ## What the checks cover
 
 In [run 48980342995](https://github.com/Ming-Research/Whitefoot/actions/runs/48980342995/job/150651482111)
@@ -2255,15 +2281,22 @@ the header [STATE-5] (commit f20d581d0).
 
 ### The stand-in derivation
 
-`IntervalTheory.lean` stands in for DER-1 in both fixtures until L9's
-derivation runs through `toProblem`. Its theory step gives each atom the
+`proof/Whitefoot/IntervalTheory.lean` stands in for DER-1 in the state and
+source fixtures and in the second whole program until L9's derivation runs
+through `toProblem`. Its theory step gives each atom the
 interval its one-atom bounds give and finds a set contradictory when an
 interval is empty or a bound of several atoms has a least value above zero
 over that box. Its derivation derives a goal when the state's facts with no
 condition, its literal values' equalities with their constants and the
 premises are contradictory with the goal's negation. It derives no `defined`
-obligation but a measure of a name whose type has it. It is sound and finds
-less than DER-1. That leaves unchecked:
+obligation but a measure of a name whose type has it. It finds less than
+DER-1. The [second whole program](../places-and-progress/SECOND-CASE.md#which-frame-the-proof-needs)
+checks its derived bounds in the named frames of the actual arrivals.
+Item 510's `ModelsUnder` requires each readable name with a content in the
+frame. The second case leaves soundness on arbitrary states and frames
+to the general derivation proof.
+
+The stand-in leaves the following checks open.
 - that the bound a join records is the one the specification names: the
   runs check that each recorded bound holds, not that it is the supremum
   DER-1's theory step gives;

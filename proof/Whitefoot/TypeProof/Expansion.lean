@@ -10,18 +10,6 @@ open Modules (DeclRef Site TyW Inst)
 def header (sc : NameScope) : List Kind :=
   (expandParams sc sc.d.header.generics).map kindOf
 
-/-- Resolve in the declaration's domain. A published function contributes
-its interface even when that module has no definition for it yet. -/
-def inventoryScope (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program)
-    (m : Modules.ModId) (n : String) (accept : Modules.DeclKind → Bool) : Option NameScope := do
-  let (file, d) ← (Modules.inventory p m).find? fun (_, d) => d.name == n && accept d.kind
-  return NameScope.of pr l3 p m file d
-
-def boundaryScope (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) :
-    DeclRef → Option NameScope
-  | .decl m n => inventoryScope pr l3 p m n (· == .func)
-  | .prel _ => none
-
 def nominalHeader (sc : NameScope) : DeclId → Option (List Kind)
   | .program m n =>
     (inventoryScope sc.pr sc.l3 sc.p m n (fun k => k == .struct || k == .enum)).map header

@@ -14,18 +14,17 @@ runner=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/run-check.pl
 work=$(mktemp -d "${TMPDIR:-/tmp}/whitefoot-check-test.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 unset WHITEFOOT_CHECK_OWNER WHITEFOOT_CHECK_STAGE_GROUP WHITEFOOT_TIME_BUDGET_RECORD WHITEFOOT_TIME_BUDGET_FILE WHITEFOOT_CPUINFO
-# The final verdict reads the CI event, the workflow's name and the ref, and
-# this test itself runs in CI, in a push to main and in nightly.yml's run among
-# them: no case may inherit the event it runs in. Every case that runs the
-# verdict names the event and ref it stands for, and the workflow where it
-# stands for the nightly run.
+# The final verdict does not read the CI event, the workflow's name or the ref:
+# an overrun never fails a job wherever it runs. The test itself runs in CI, in
+# a push to main among others, so a case that names an event names it itself
+# and no case may inherit the one it runs in.
 unset GITHUB_EVENT_NAME GITHUB_REF GITHUB_WORKFLOW
 
 # The final verdict of a record, as the event and ref name it.
 verdict_as() {
     env GITHUB_EVENT_NAME="$1" GITHUB_REF="$2" perl "$runner" --budget-verdict "$3"
 }
-# As a push to main judges it, and as the check before a merge does (the
+# As a push to main runs it, and as the check before a merge does (the
 # engine's manual run of a workflow on a work's branch).
 verdict_main() { verdict_as push refs/heads/main "$1"; }
 verdict_premerge() { verdict_as workflow_dispatch refs/heads/work-1 "$1"; }
@@ -111,13 +110,17 @@ group_parallelism() {
 # shortest the wrapper takes, 1 s, and there is no grace before KILL: a group
 # that honours TERM is gone either way, and the grace has the next case.
 group_timeout() {
+    test_table
     status=0
-    WHITEFOOT_CHECK_TIMEOUT=1 WHITEFOOT_CHECK_KILL_AFTER=0 perl "$runner" timeout sh -c \
+    WHITEFOOT_TIME_BUDGET_RECORD=$dir/record WHITEFOOT_CHECK_TIMEOUT=1 WHITEFOOT_CHECK_KILL_AFTER=0 \
+        perl "$work/run-host.pl" linux "$runner" --row over timeout sh -c \
         'sleep 30 & echo $! > "$1"; wait' sh "$dir/child" \
         > "$dir/timeout.log" 2>&1 || status=$?
     test "$status" -eq 124
     test ! -e "$dir/lock"
     gone "$dir/child"
+    awk -F '\t' 'NR == 1 && $1 == "timeout" && $2 >= 1 && $3 == "0" { found = 1 }
+        END { exit !(found && NR == 1) }' "$dir/record.stages"
 }
 
 # A group that ignores TERM is killed once its grace has passed: at once with
@@ -230,14 +233,22 @@ group_record() {
     WHITEFOOT_TIME_BUDGET_RECORD=$record perl "$work/run-host.pl" linux "$runner" malformed true > "$dir/malformed.log" 2>&1
     grep -q "malformed needs seconds or - for fast" "$record"
 
+    # The record holds table faults beside the overruns: it fails, and says so.
     status=0
     verdict_main "$record" > "$dir/verdict.log" 2>&1 || status=$?
     test "$status" -eq 1
-    grep -q 'TIME BUDGETS EXCEEDED' "$dir/verdict.log"
+    grep -q 'TIME BUDGET TABLE FAULT' "$dir/verdict.log"
     : > "$dir/empty-record"
     verdict_main "$dir/empty-record" > "$dir/verdict-empty.log" 2>&1
-    verdict_main "$dir/absent-record" > "$dir/verdict-absent.log" 2>&1
-    for arguments in "''" "'$record' extra"; do
+    mkdir "$dir/directory-record"
+    for bad in "$dir/absent-record" "$dir/directory-record"; do
+        status=0
+        verdict_main "$bad" > "$dir/verdict-bad.log" 2>&1 || status=$?
+        test "$status" -eq 1
+        grep -q '^== STAGE TIMING COLLECTION FAILED ==$' "$dir/verdict-bad.log"
+        grep -F "$bad" "$dir/verdict-bad.log"
+    done
+    for arguments in "''" "'$record' ''"; do
         status=0
         eval "perl \"\$runner\" --budget-verdict $arguments > \"\$dir/verdict-usage.log\" 2>&1" || status=$?
         test "$status" -ne 0
@@ -315,24 +326,23 @@ group_macos() {
     test "$status" -eq 1
 }
 
-# Linux and Windows overruns fail the verdict of a push to main.
+# Linux and Windows overruns are listed and fail no job, on main too.
 group_hosts() {
     test_table
     WHITEFOOT_TIME_BUDGET_RECORD=$dir/linux-record perl "$work/run-host.pl" linux "$runner" over true > "$dir/linux.log" 2>&1
     WHITEFOOT_TIME_BUDGET_RECORD=$dir/windows-record perl "$work/run-host.pl" MSWin32 "$runner" over true > "$dir/windows.log" 2>&1
     for platform in linux windows; do
         grep -q '^  ENFORCED: over took' "$dir/$platform-record"
-        status=0
-        verdict_main "$dir/$platform-record" > "$dir/$platform-verdict.log" 2>&1 || status=$?
-        test "$status" -eq 1
+        verdict_main "$dir/$platform-record" > "$dir/$platform-verdict.log" 2>&1
+        grep -q '^  ENFORCED: over took' "$dir/$platform-verdict.log"
     done
 
     # Both Linux columns oppose the host's value, so selecting either Linux
-    # column fails even when the macOS final verdict would still report success.
+    # column would record an overrun here that the host's own column does not.
     for budget_host in macos windows; do
         case "$budget_host" in
-            macos) platform=darwin; kind=REPORT-ONLY; mode=report-only; expected=0 ;;
-            windows) platform=MSWin32; kind=ENFORCED; mode=enforced; expected=1 ;;
+            macos) platform=darwin; kind=REPORT-ONLY; mode=report-only ;;
+            windows) platform=MSWin32; kind=ENFORCED; mode=enforced ;;
         esac
         WHITEFOOT_TIME_BUDGET_RECORD=$dir/$budget_host-within-record \
             perl "$work/run-host.pl" "$platform" "$runner" host-within true > "$dir/$budget_host-within.log" 2>&1
@@ -344,16 +354,14 @@ group_hosts() {
         grep -q "== OVER BUDGET: $mode: host-over took [0-9.]* s, over its 0 s $budget_host budget ==" "$dir/$budget_host-over.log"
         grep -q "^  $kind: host-over took [0-9.]* s, over its 0 s $budget_host budget$" "$dir/$budget_host-over-record"
         if grep -q '^  NOTE:' "$dir/$budget_host-over-record"; then exit 1; fi
-        status=0
-        verdict_main "$dir/$budget_host-over-record" > "$dir/$budget_host-over-verdict.log" 2>&1 || status=$?
-        test "$status" -eq "$expected"
+        verdict_main "$dir/$budget_host-over-record" > "$dir/$budget_host-over-verdict.log" 2>&1
         grep -q "^  $kind: host-over took" "$dir/$budget_host-over-verdict.log"
     done
 }
 
-# WHITEFOOT_BUDGET_REPORT_ONLY reports only the labels it names, on Linux too;
-# an unnamed label's overrun stays enforced, and so does a named label with no
-# budget (a table fault).
+# WHITEFOOT_BUDGET_REPORT_ONLY records the labels it names as report-only, on
+# Linux too; an unnamed label's overrun stays an enforced entry, and a named
+# label with no budget is still a table fault. No such overrun fails the job.
 group_report_only() {
     test_table
     WHITEFOOT_BUDGET_REPORT_ONLY=over WHITEFOOT_TIME_BUDGET_RECORD=$dir/named-record \
@@ -361,12 +369,11 @@ group_report_only() {
     grep -q '== OVER BUDGET: report-only: over took' "$dir/named.log"
     grep -q '^  REPORT-ONLY: over took' "$dir/named-record"
     verdict_main "$dir/named-record" > "$dir/named-verdict.log" 2>&1
-    status=0
     WHITEFOOT_BUDGET_REPORT_ONLY=other WHITEFOOT_TIME_BUDGET_RECORD=$dir/unnamed-record \
         perl "$work/run-host.pl" linux "$runner" over true > "$dir/unnamed.log" 2>&1
     grep -q '^  ENFORCED: over took' "$dir/unnamed-record"
-    verdict_main "$dir/unnamed-record" > "$dir/unnamed-verdict.log" 2>&1 || status=$?
-    test "$status" -eq 1
+    verdict_main "$dir/unnamed-record" > "$dir/unnamed-verdict.log" 2>&1
+    grep -q '^  ENFORCED: over took' "$dir/unnamed-verdict.log"
     WHITEFOOT_BUDGET_REPORT_ONLY=unlisted WHITEFOOT_TIME_BUDGET_RECORD=$dir/nowhere-record \
         perl "$work/run-host.pl" linux "$runner" unlisted true > "$dir/nowhere.log" 2>&1
     grep -q '^  TABLE: unlisted has no linux budget' "$dir/nowhere-record"
@@ -464,6 +471,206 @@ repo=$(CDPATH= cd -- "$(dirname -- "$runner")/.." && pwd)
 workflow=$repo/.github/workflows/io-hosts.yml
 table=$repo/.github/time-budgets.txt
 
+# Read each job's entire tool check, including any self-hosted preparation
+# between the interpreter's hosted installation and its tool check.
+comparison_preparation() {
+    case "$1" in
+        interpreter)
+            job=compare
+            file=interpreter-compare.yml
+            ;;
+        compare-firn|scale-echo)
+            job=$1
+            file=io-bench.yml
+            ;;
+    esac
+    awk -v job="  $job:" '
+        /^  [a-z][a-z-]*:$/ { if (in_job) exit; in_job = ($0 == job) }
+        !in_job { next }
+        /^      - / {
+            if (tools) exit
+            tools = ($0 == "      - name: Check the host\047s tools")
+            selected = (tools || after_install)
+            collect = 0
+            if (job == "  compare:" && $0 == "      - name: Install perf (GitHub, sample)") {
+                after_install = 1
+            }
+        }
+        selected && /^        run: [|]$/ { collect = 1; found = tools; next }
+        selected && /^        run: / { print substr($0, 14); found = tools; next }
+        collect && /^          / { print substr($0, 11); next }
+        collect && /^$/ { print; next }
+        { collect = 0 }
+        END { if (!found) exit 1 }
+    ' "$repo/.github/workflows/$file"
+}
+
+run_comparison_preparation() (
+    cd "$dir"
+    RUNNER_KIND=14900k RUNNER_ENVIRONMENT=self-hosted RUNNER_TEMP=$dir \
+        HOME=$dir/tool-home GITHUB_ENV=$dir/github-env GITHUB_PATH=$dir/github-path \
+        BASH_ENV=$dir/scope CHECK_TEST_PID=$1 bash -eo pipefail isolated-preparation
+) > "$dir/preparation.log" 2>&1
+
+comparison_lock_identity() {
+    stat -c '%d:%i' "$WHITEFOOT_CHECK_LOCK_DIR"
+}
+
+comparison_lock_excludes() {
+    status=0
+    perl "$runner" competing true > "$dir/competing.log" 2>&1 || status=$?
+    if [ "$status" -ne 75 ]; then
+        echo "$1 preparation allowed another check to take the lock (exit $status)" >&2
+        return 1
+    fi
+}
+
+start_comparison_holder() {
+    WHITEFOOT_CHECK_KILL_AFTER=0 perl "$runner" "$1" perl "$dir/hold.pl" \
+        "$dir/$1-child" > "$dir/$1.log" 2>&1 &
+    holder=$!
+    appears "$dir/$1-child"
+    test "$(cat "$WHITEFOOT_CHECK_LOCK_DIR/pid")" = "$holder"
+}
+
+stop_comparison_fixtures() {
+    if [ -n "$holder" ]; then
+        kill -TERM "$holder" 2>/dev/null || :
+        wait "$holder" 2>/dev/null || :
+    fi
+    if [ -n "$child" ]; then
+        kill -TERM "$child" 2>/dev/null || :
+    fi
+    kill -TERM "$target" 2>/dev/null || :
+    wait "$target" 2>/dev/null || :
+}
+
+group_comparison_preparation() {
+    # The workflows with a process scan run on the self-hosted Linux runner.
+    [ "$(uname -s)" = Linux ] || return 0
+    comparison_preparation "$1" > "$dir/preparation"
+    test -s "$dir/preparation"
+    mkdir -p "$dir/tool-home/.cargo/bin"
+    for tool in clang ld.lld cargo rustc redis-benchmark redis-cli taskset; do
+        ln -s /bin/true "$dir/tool-home/.cargo/bin/$tool"
+    done
+    cat > "$dir/hold.pl" <<'HOLD'
+open my $out, '>', shift or die $!;
+print {$out} "$$\n";
+close $out;
+sleep 30;
+HOLD
+    # Run the workflow shell against the private lock and let the real process
+    # listings expose only the process started by this test.
+    cat > "$dir/scope" <<'SCOPE'
+bash() {
+    case "$1" in
+        */interpreter-compare/run.sh)
+            # The tool probe belongs to the diagnostic. Supply its result in
+            # the scratch shell so the preparation test reads no research input.
+            [ "$#" = 2 ] && [ "$2" = tools ] && [ "$OUT" = "$RUNNER_TEMP/out" ] || return 1
+            touch "$RUNNER_TEMP/tools-checked"
+            ;;
+        *) command bash "$@" ;;
+    esac
+}
+pgrep() { command pgrep "$@" | awk -v pid="$CHECK_TEST_PID" '$1 == pid'; }
+ps() { command ps "$@" | awk -v pid="$CHECK_TEST_PID" '$1 == pid'; }
+nproc() { printf '1\n'; }
+ls() {
+    case "$1" in
+        /usr/lib/linux-tools/*/perf|/usr/lib/linux-tools-*/perf) printf '/fixture/perf\n' ;;
+        *) command ls "$@" ;;
+    esac
+}
+rm() {
+    [ "$#" = 2 ] && [ "$1" = -rf ] && [ "$2" = "$WHITEFOOT_CHECK_LOCK_DIR" ] || return 1
+    command rm "$@"
+}
+SCOPE
+    sed 's@^ *lock=/tmp/whitefoot-check-\$(id -u)\.lock$@lock=$WHITEFOOT_CHECK_LOCK_DIR@' \
+        "$dir/preparation" > "$dir/isolated-preparation"
+
+    # Leave a real check command running after its wrapper dies. A separate
+    # unrelated process has arguments that resemble all three comparisons.
+    holder=
+    child=
+    matching_args='interpreter-compare/run redis-bench.sh compare echo-scale/netload'
+    perl "$dir/hold.pl" "$dir/target-ready" "$matching_args" &
+    target=$!
+    trap stop_comparison_fixtures EXIT
+    start_comparison_holder independent
+    child=$(cat "$dir/independent-child")
+    kill -KILL "$holder"
+    wait "$holder" 2>/dev/null || :
+    holder=
+    kill -0 "$child"
+    appears "$dir/target-ready"
+    test "$(cat "$dir/target-ready")" = "$target"
+    ps -p "$target" -o args= | grep -Fq "$matching_args"
+
+    run_comparison_preparation "$target" || { cat "$dir/preparation.log" >&2; return 1; }
+    case "$1" in
+        interpreter) test -e "$dir/tools-checked" ;;
+        *) grep -Fxq "$dir/tool-home/.cargo/bin" "$dir/github-path" ;;
+    esac
+
+    failed=0
+    comparison_lock_excludes "$1 (live check, dead wrapper)" || failed=1
+    if ! kill -0 "$target" 2>/dev/null; then
+        echo "$1 preparation stopped an unrelated matching process" >&2
+        failed=1
+    fi
+    kill -0 "$child"
+    if [ "$1" != scale-echo ]; then
+        for state in missing-pid empty-pid; do
+            rm -rf "$WHITEFOOT_CHECK_LOCK_DIR"
+            mkdir "$WHITEFOOT_CHECK_LOCK_DIR"
+            identity=$(comparison_lock_identity)
+            pid_file=$WHITEFOOT_CHECK_LOCK_DIR/pid
+            if [ "$state" = empty-pid ]; then
+                : > "$pid_file"
+            fi
+            if ! run_comparison_preparation 0; then
+                echo "$1 ($state) preparation aborted" >&2
+                failed=1
+            fi
+            if [ "$(comparison_lock_identity 2>/dev/null)" != "$identity" ]; then
+                echo "$1 ($state) preparation changed the lock directory" >&2
+                failed=1
+            fi
+            if [ "$state" = missing-pid ]; then
+                if [ -e "$pid_file" ] || [ -L "$pid_file" ]; then
+                    echo "$1 preparation published a PID for another check" >&2
+                    failed=1
+                fi
+            elif [ ! -f "$pid_file" ] || [ -s "$pid_file" ]; then
+                echo "$1 preparation changed the empty PID record" >&2
+                failed=1
+            fi
+            comparison_lock_excludes "$1 ($state)" || failed=1
+        done
+
+        # Another check acquired the lock before preparation began.
+        rm -rf "$WHITEFOOT_CHECK_LOCK_DIR"
+        start_comparison_holder new-owner
+        identity=$(comparison_lock_identity)
+        cp "$pid_file" "$dir/owner-pid"
+        run_comparison_preparation 0
+        if [ "$(comparison_lock_identity 2>/dev/null)" != "$identity" ] ||
+            ! cmp -s "$pid_file" "$dir/owner-pid" || ! kill -0 "$holder" 2>/dev/null; then
+            echo "$1 preparation disturbed the new lock holder" >&2
+            failed=1
+        fi
+        comparison_lock_excludes "$1 (new owner)" || failed=1
+    fi
+    test "$failed" -eq 0
+}
+
+group_comparison_interpreter() { group_comparison_preparation interpreter; }
+group_comparison_firn() { group_comparison_preparation compare-firn; }
+group_comparison_echo() { group_comparison_preparation scale-echo; }
+
 # Read an actual run block from the Windows job. The step key is either an id
 # or the name of its untimed budget step.
 windows_step() {
@@ -521,9 +728,12 @@ group_windows_form() {
     ' "$workflow" > "$dir/windows-steps"
     test -s "$dir/windows-steps"
     if grep -qx noid "$dir/windows-steps"; then exit 1; fi
-    test "$(grep -c '^untimed ' "$dir/windows-steps")" -eq 2
+    test "$(grep -c '^untimed ' "$dir/windows-steps")" -eq 3
     grep -qx 'untimed r' "$dir/windows-steps"
     grep -qx 'untimed vao' "$dir/windows-steps"
+    # The step that writes the stage seconds for the engine states no flag: it
+    # reads the records and is not timed.
+    grep -qx 'untimed ' "$dir/windows-steps"
     sed -n 's/^timed //p' "$dir/windows-steps" | sort > "$dir/windows-step-ids"
     test -s "$dir/windows-step-ids"
 
@@ -640,46 +850,6 @@ group_windows_shell() {
     test ! -e "$dir/lock"
 }
 
-# The nightly run on main judges a stage over its budget. The push to main of
-# an engine merge starts no gate (.github/gate-scope.sh), so the time budgets of
-# main are judged in nightly.yml's run, whose called workflows read the
-# caller's event (`schedule`, or `workflow_dispatch` of nightly.yml) and its
-# name in GITHUB_WORKFLOW, however the verdict does not fail the check before a
-# merge. A run of nightly.yml on another ref is a person's check of that
-# revision and is not judged; a missing budget fails it as it fails every run.
-group_nightly_verdict() {
-    printf '  ENFORCED: over took 99.0 s, over its 10 s linux budget\n' > "$dir/over-record"
-    printf '  TABLE: unlisted has no linux budget in the table\n' > "$dir/table-record"
-    : > "$dir/clean-record"
-    for event in schedule workflow_dispatch; do
-        status=0
-        env GITHUB_EVENT_NAME=$event GITHUB_WORKFLOW=nightly GITHUB_REF=refs/heads/main \
-            perl "$runner" --budget-verdict "$dir/over-record" > "$dir/$event-over.log" 2>&1 || status=$?
-        test "$status" -eq 1
-        grep -q 'TIME BUDGETS EXCEEDED' "$dir/$event-over.log"
-        grep -q "^time budgets judged as: nightly run on main (event $event, workflow nightly, ref refs/heads/main)\$" "$dir/$event-over.log"
-        env GITHUB_EVENT_NAME=$event GITHUB_WORKFLOW=nightly GITHUB_REF=refs/heads/main \
-            perl "$runner" --budget-verdict "$dir/clean-record" > "$dir/$event-clean.log" 2>&1
-        grep -q '^time budgets judged as: nightly run on main ' "$dir/$event-clean.log"
-        # By hand on a branch it is reported, not judged; a missing budget
-        # fails there too.
-        env GITHUB_EVENT_NAME=$event GITHUB_WORKFLOW=nightly GITHUB_REF=refs/heads/work-1 \
-            perl "$runner" --budget-verdict "$dir/over-record" > "$dir/$event-branch.log" 2>&1
-        grep -q "^time budgets judged as: report only (event $event, workflow nightly, ref refs/heads/work-1)\$" "$dir/$event-branch.log"
-        grep -q '^  ENFORCED: over took' "$dir/$event-branch.log"
-        status=0
-        env GITHUB_EVENT_NAME=$event GITHUB_WORKFLOW=nightly GITHUB_REF=refs/heads/work-1 \
-            perl "$runner" --budget-verdict "$dir/table-record" > "$dir/$event-table.log" 2>&1 || status=$?
-        test "$status" -eq 1
-    done
-    # The mode is the workflow's, not the event's: the same event and ref in
-    # another workflow's run, as a person's manual run of the gate on main
-    # is, is reported only.
-    env GITHUB_EVENT_NAME=workflow_dispatch GITHUB_WORKFLOW=gate GITHUB_REF=refs/heads/main \
-        perl "$runner" --budget-verdict "$dir/over-record" > "$dir/gate-over.log" 2>&1
-    grep -q '^time budgets judged as: report only (event workflow_dispatch, workflow gate, ref refs/heads/main)$' "$dir/gate-over.log"
-}
-
 run_windows_verdict() {
     env "$@" bash --noprofile --norc -eo pipefail "$dir/verdict-step.sh"
 }
@@ -697,7 +867,7 @@ group_windows_verdict() {
     status=0
     run_windows_verdict GITHUB_EVENT_NAME=push GITHUB_REF=refs/heads/main WHITEFOOT_TIME_BUDGET_RECORD="$dir/no-such-record" > "$dir/verdict-gone.log" 2>&1 || status=$?
     test "$status" -eq 1
-    grep -q 'no stage ran under run-check.pl' "$dir/verdict-gone.log"
+    grep -F "cannot read budget record $dir/no-such-record" "$dir/verdict-gone.log"
     record=$dir/verdict-record
     export WHITEFOOT_TIME_BUDGET_RECORD="$record"
     : > "$record"
@@ -705,18 +875,26 @@ group_windows_verdict() {
     printf '  ENFORCED: windows-checks took 99.0 s, over its 10 s windows budget\n' > "$record"
     printf '  ENFORCED: windows-image-imports took 99.0 s, over its 10 s windows budget\n' > "$record.native"
     printf '  ENFORCED: windows-corpus took 99.0 s, over its 10 s windows budget\n' > "$record.programs"
-    status=0
-    run_windows_verdict WINDOWS_CHECKS_OUTCOME=success GITHUB_EVENT_NAME=push GITHUB_REF=refs/heads/main > "$dir/verdict-over.log" 2>&1 || status=$?
-    test "$status" -eq 1
-    grep -q 'TIME BUDGETS EXCEEDED' "$dir/verdict-over.log"
-    # The same record in the check before a merge is reported, not judged.
+    # The overruns of the three records are listed whatever the event, and
+    # fail nothing.
+    run_windows_verdict WINDOWS_CHECKS_OUTCOME=success GITHUB_EVENT_NAME=push GITHUB_REF=refs/heads/main > "$dir/verdict-over.log" 2>&1
     run_windows_verdict WINDOWS_CHECKS_OUTCOME=success GITHUB_EVENT_NAME=workflow_dispatch GITHUB_REF=refs/heads/work-1 > "$dir/verdict-premerge.log" 2>&1
-    grep -q '^time budgets judged as: report only (event workflow_dispatch, workflow unset, ref refs/heads/work-1)$' "$dir/verdict-premerge.log"
+    grep -q '^time budgets: overruns are listed and do not fail the job$' "$dir/verdict-premerge.log"
     for log in "$dir/verdict-over.log" "$dir/verdict-premerge.log"; do
         for label in windows-checks windows-image-imports windows-corpus; do
             test "$(grep -c "^  ENFORCED: $label took" "$log")" -eq 1
         done
     done
+
+    # The native chain's failed write remains visible even though the primary
+    # and both chain records can be read.
+    mkdir "$record.native.pending"
+    : > "$record.native.pending/stage-interrupted"
+    status=0
+    run_windows_verdict WINDOWS_CHECKS_OUTCOME=success > "$dir/verdict-incomplete.log" 2>&1 || status=$?
+    test "$status" -eq 1
+    grep -F "$record.native: incomplete timing records" "$dir/verdict-incomplete.log"
+    unlink "$record.native.pending/stage-interrupted"
 
     # A missing child and an unreadable input both fail before a merge, and
     # the remaining records still reach the budget verdict.
@@ -734,7 +912,7 @@ group_windows_verdict() {
     status=0
     run_windows_verdict WINDOWS_CHECKS_OUTCOME=failure > "$dir/verdict-unreadable.log" 2>&1 || status=$?
     test "$status" -eq 1
-    grep -q 'no stage ran under run-check.pl' "$dir/verdict-unreadable.log"
+    grep -F "cannot read budget record $record:" "$dir/verdict-unreadable.log"
     grep -q '^  ENFORCED: windows-image-imports took' "$dir/verdict-unreadable.log"
     grep -q '^  ENFORCED: windows-corpus took' "$dir/verdict-unreadable.log"
 }
@@ -788,8 +966,9 @@ case "$stage_label" in
         ;;
 esac
 PAYLOAD
-    # Keep the original launches. For the timeout control, wait for the
-    # completed native stage's budget entry before starting the short timer.
+    # Keep the original launches. In the deadline case, let the native chain
+    # finish first and give the stopped program stage time to record its
+    # seconds before the owner sends KILL to the launcher group.
     for mode in ordinary timeout interrupt; do
         awk -v mode="$mode" '
         $1 == "stage_script" {
@@ -800,13 +979,18 @@ PAYLOAD
             next
         }
         body { if ($0 == "STAGE") { print; body = 0 }; next }
+        mode == "timeout" && $1 == "stage" && $2 == "windows-bridge-init" {
+            print
+            print "echo done > \"$WINDOWS_TEST_NATIVE_DONE\""
+            next
+        }
         mode == "timeout" && $2 == "stage" && $3 == "windows-corpus-build" {
             print "for ((attempt = 0; attempt < 200; attempt++)); do"
-            print "  if grep -Eq \"^  (ENFORCED|REPORT-ONLY): windows-image-imports took\" \"${WHITEFOOT_TIME_BUDGET_RECORD%.programs}.native\" 2>/dev/null; then break; fi"
+            print "  if [ -s \"$WINDOWS_TEST_NATIVE_DONE\" ]; then break; fi"
             print "  sleep 0.02"
             print "done"
             print "test \"$attempt\" -lt 200"
-            sub(/WHITEFOOT_CHECK_TIMEOUT=480/, "WHITEFOOT_CHECK_TIMEOUT=1")
+            sub(/WHITEFOOT_CHECK_TIMEOUT=480/, "WHITEFOOT_CHECK_KILL_AFTER=0 WHITEFOOT_CHECK_TIMEOUT=1")
         }
         mode == "interrupt" && $2 == "stage" && $3 == "windows-corpus-build" {
             sub(/WHITEFOOT_CHECK_TIMEOUT=480/, "WHITEFOOT_CHECK_KILL_AFTER=60 WHITEFOOT_CHECK_TIMEOUT=480")
@@ -869,11 +1053,14 @@ PAYLOAD
 
     write_join_table 0 > "$WHITEFOOT_TIME_BUDGET_FILE"
     export orphan_native=no timeout_program=yes WHITEFOOT_TIME_BUDGET_RECORD="$dir/join-timeout"
+    export WINDOWS_TEST_NATIVE_DONE="$dir/native-done"
     run_windows_join timeout
     test "$status" -ne 0
     grep -q '^== STOP windows-corpus-build: deadline exceeded ==$' "$log"
     gone "$WINDOWS_TEST_PROGRAM_PID"
     if grep -q 'windows-corpus-build' "$WHITEFOOT_TIME_BUDGET_RECORD.programs"; then exit 1; fi
+    awk -F '\t' '$1 == "windows-corpus-build" && $2 >= 1 && $3 == 60 { found = 1 }
+        END { exit !found }' "$WHITEFOOT_TIME_BUDGET_RECORD.programs.stages"
     run_windows_verdict WINDOWS_CHECKS_OUTCOME=failure > "$dir/verdict-timeout.log" 2>&1
     test "$(grep -Ec '^  (ENFORCED|REPORT-ONLY): windows-image-imports took' "$dir/verdict-timeout.log")" -eq 1
     if grep -q 'windows-corpus-build' "$dir/verdict-timeout.log"; then exit 1; fi
@@ -905,54 +1092,44 @@ PAYLOAD
     test "$remaining" -eq 0
     test "$status" -eq 143
     test ! -e "$dir/lock"
+    status=0
+    run_windows_verdict WINDOWS_CHECKS_OUTCOME=failure > "$dir/verdict-interrupt.log" 2>&1 || status=$?
+    test "$status" -eq 1
+    for chain in native programs; do
+        grep -F "$WHITEFOOT_TIME_BUDGET_RECORD.$chain: incomplete timing records" "$dir/verdict-interrupt.log"
+    done
 }
 
-# The final verdict fails on an overrun only on main: in a push to main, and in
-# the nightly run on main (group nightly_verdict). In the check before a merge
-# it lists the overrun and passes, a missing budget or an unreadable table fails
-# everywhere, and the first line names the mode in every case, with or without
-# an overrun.
+# The final verdict fails on no overrun, on whatever event and ref the job
+# runs, main included: the engine judges the budgets before a merge. A missing
+# budget or an unreadable table fails everywhere, and the first line says where
+# overruns are judged whether or not a stage overran.
 group_verdict_mode() {
     test_table
     for host in linux MSWin32; do
         record=$dir/$host-record
         WHITEFOOT_TIME_BUDGET_RECORD=$record perl "$work/run-host.pl" "$host" "$runner" over true > "$dir/$host.log" 2>&1
         grep -q '^  ENFORCED: over took' "$record"
-        verdict_premerge "$record" > "$dir/$host-premerge.log" 2>&1
-        grep -q '^time budgets judged as: report only (event workflow_dispatch, workflow unset, ref refs/heads/work-1)$' "$dir/$host-premerge.log"
-        grep -q 'overruns are reported and not judged here' "$dir/$host-premerge.log"
-        grep -q '^  ENFORCED: over took' "$dir/$host-premerge.log"
-        if grep -q 'TIME BUDGETS EXCEEDED' "$dir/$host-premerge.log"; then exit 1; fi
-        # An event on main without the nightly run's workflow name is reported
-        # only, as a person's manual run of a workflow on main is.
-        for event in 'pull_request refs/pull/7/merge' 'push refs/heads/work-1' 'push refs/heads/mainline' \
-            'push refs/tags/main' 'workflow_dispatch refs/heads/main' 'schedule refs/heads/main'; do
+        # The same overrun passes on every event, among them the events that
+        # failed it before the engine judged the budgets: a push to main, and
+        # a scheduled or by-hand run on main.
+        for event in 'workflow_dispatch refs/heads/work-1' 'pull_request refs/pull/7/merge' 'push refs/heads/work-1' \
+            'push refs/heads/main' 'workflow_dispatch refs/heads/main' 'schedule refs/heads/main' 'push refs/tags/main'; do
             # shellcheck disable=SC2086
-            verdict_as $event "$record" > "$dir/$host-other.log" 2>&1
-            grep -q '^time budgets judged as: report only (event ' "$dir/$host-other.log"
+            verdict_as $event "$record" > "$dir/$host-event.log" 2>&1
+            grep -q '^time budgets: overruns are listed and do not fail the job$' "$dir/$host-event.log"
+            grep -q '^  ENFORCED: over took' "$dir/$host-event.log"
+            if grep -q 'TABLE FAULT' "$dir/$host-event.log"; then exit 1; fi
         done
-        status=0
-        verdict_main "$record" > "$dir/$host-main.log" 2>&1 || status=$?
-        test "$status" -eq 1
-        grep -q '^time budgets judged as: push to main (event push, workflow unset, ref refs/heads/main)$' "$dir/$host-main.log"
-        grep -q 'TIME BUDGETS EXCEEDED' "$dir/$host-main.log"
-        status=0
-        env GITHUB_EVENT_NAME=schedule GITHUB_WORKFLOW=nightly GITHUB_REF=refs/heads/main \
-            perl "$runner" --budget-verdict "$record" > "$dir/$host-nightly.log" 2>&1 || status=$?
-        test "$status" -eq 1
-        grep -q '^time budgets judged as: nightly run on main (event schedule, workflow nightly, ref refs/heads/main)$' "$dir/$host-nightly.log"
-        grep -q 'TIME BUDGETS EXCEEDED' "$dir/$host-nightly.log"
-        # The variables of the event this test runs in change nothing: the
-        # case names its own event.
-        status=0
+        # The workflow's name changes nothing either.
+        env GITHUB_EVENT_NAME=schedule GITHUB_WORKFLOW=weekly GITHUB_REF=refs/heads/main \
+            perl "$runner" --budget-verdict "$record" > "$dir/$host-weekly.log" 2>&1
+        grep -q '^  ENFORCED: over took' "$dir/$host-weekly.log"
+        # The variables of the event this test runs in change nothing.
         env GITHUB_EVENT_NAME=push GITHUB_REF=refs/heads/main \
-            env GITHUB_EVENT_NAME=workflow_dispatch GITHUB_REF=refs/heads/work-1 \
-            perl "$runner" --budget-verdict "$record" > "$dir/$host-inherited.log" 2>&1 || status=$?
-        test "$status" -eq 0
-        grep -q '^time budgets judged as: report only' "$dir/$host-inherited.log"
-        # No variables at all, as on a contributor's machine: reported only.
+            perl "$runner" --budget-verdict "$record" > "$dir/$host-inherited.log" 2>&1
         env -u GITHUB_EVENT_NAME -u GITHUB_REF -u GITHUB_WORKFLOW perl "$runner" --budget-verdict "$record" > "$dir/$host-unset.log" 2>&1
-        grep -q '^time budgets judged as: report only (event unset, workflow unset, ref unset)$' "$dir/$host-unset.log"
+        grep -q '^time budgets: overruns are listed and do not fail the job$' "$dir/$host-unset.log"
     done
 
     # A missing budget and an unreadable table are faults, not noise.
@@ -974,16 +1151,101 @@ group_verdict_mode() {
     verdict_premerge "$dir/legacy-record" > "$dir/legacy-verdict.log" 2>&1 || status=$?
     test "$status" -eq 1
 
-    # The mode line is the verdict's first line whether or not a stage overran
-    # or ran at all. The group runs under set -x, whose trace lines (they begin
-    # with "+") share the captured stream, so the first line is read past them.
+    # An empty readable record has no overrun. The group runs under set -x,
+    # so read the first line after the trace lines (which begin with "+").
     : > "$dir/empty-record"
-    for record in "$dir/empty-record" "$dir/absent-record"; do
-        verdict_premerge "$record" > "$dir/mode-clean.log" 2>&1
-        test "$(grep -v '^+' "$dir/mode-clean.log" | sed -n 1p)" = 'time budgets judged as: report only (event workflow_dispatch, workflow unset, ref refs/heads/work-1)'
+    for event in 'workflow_dispatch refs/heads/work-1' 'push refs/heads/main'; do
+        # shellcheck disable=SC2086
+        verdict_as $event "$dir/empty-record" > "$dir/mode-clean.log" 2>&1
+        test "$(grep -v '^+' "$dir/mode-clean.log" | sed -n 1p)" = 'time budgets: overruns are listed here and judged by the engine before a merge'
         grep -q 'every recorded stage finished within its budget' "$dir/mode-clean.log"
-        verdict_main "$record" > "$dir/mode-clean.log" 2>&1
-        test "$(grep -v '^+' "$dir/mode-clean.log" | sed -n 1p)" = 'time budgets judged as: push to main (event push, workflow unset, ref refs/heads/main)'
+    done
+}
+
+# Every stage that ends appends its label, seconds and budget to the file
+# beside the overrun record: a stage within its budget, one over it, one with a
+# "-" or no row for the host, one held to another row. The overrun record itself
+# holds no line of it, and without a record nothing is written.
+group_stages() {
+    test_table
+    record=$dir/stage-record
+    WHITEFOOT_TIME_BUDGET_RECORD=$record perl "$work/run-host.pl" linux "$runner" within true > "$dir/within.log" 2>&1
+    WHITEFOOT_TIME_BUDGET_RECORD=$record perl "$work/run-host.pl" linux "$runner" over true > "$dir/over.log" 2>&1
+    WHITEFOOT_TIME_BUDGET_RECORD=$record perl "$work/run-host.pl" linux "$runner" unlisted true > "$dir/unlisted.log" 2>&1
+    WHITEFOOT_TIME_BUDGET_RECORD=$record perl "$work/run-host.pl" linux "$runner" nowhere true > "$dir/nowhere.log" 2>&1
+    WHITEFOOT_TIME_BUDGET_RECORD=$record perl "$work/run-host.pl" linux "$runner" --row within other true > "$dir/row.log" 2>&1
+    test "$(wc -l < "$record.stages")" -eq 5
+    awk -F '\t' '
+        NF != 3 { bad = 1 }
+        $1 == "within" && $2 ~ /^[0-9]+\.[0-9][0-9][0-9]$/ && $3 == "600" { within = 1 }
+        $1 == "over" && $3 == "0" { over = 1 }
+        $1 == "unlisted" && $3 == "" { unlisted = 1 }
+        $1 == "nowhere" && $3 == "" { nowhere = 1 }
+        $1 == "other" && $3 == "600" { row = 1 }
+        END { exit (bad || !(within && over && unlisted && nowhere && row)) }
+    ' "$record.stages"
+    if grep -q 'within\|other' "$record"; then exit 1; fi
+    # The host's own column gives the budget: Windows holds `within` to 0 s.
+    WHITEFOOT_TIME_BUDGET_RECORD=$dir/windows-record perl "$work/run-host.pl" MSWin32 "$runner" within true > "$dir/windows.log" 2>&1
+    awk -F '\t' '$1 == "within" && $3 == "0" { found = 1 } END { exit !found }' "$dir/windows-record.stages"
+    # Start in an empty directory so a stray .stages file is visible.
+    mkdir "$dir/unrecorded"
+    (
+        cd "$dir/unrecorded"
+        perl "$work/run-host.pl" linux "$runner" within true
+    ) > "$dir/unrecorded.log" 2>&1
+    new_files=$(ls -A "$dir/unrecorded")
+    if [ -n "$new_files" ]; then
+        printf 'a stage without a record wrote these files:\n%s\n' "$new_files" >&2
+        return 1
+    fi
+}
+
+group_stage_record_failure() {
+    test_table
+    mkdir "$dir/blocked.stages"
+    if [ -c /dev/full ]; then
+        ln -s /dev/full "$dir/full.stages"
+    fi
+    for stages in "$dir"/*.stages; do
+        record=${stages%.stages}
+        for expected in 0 17; do
+            status=0
+            WHITEFOOT_TIME_BUDGET_RECORD=$record perl "$work/run-host.pl" linux "$runner" within \
+                sh -c 'exit "$1"' sh "$expected" > "$dir/command.log" 2>&1 || status=$?
+            test "$status" -eq "$expected"
+            grep -q '^== STAGE TIMING COLLECTION FAILED: .*\.stages:' "$dir/command.log"
+        done
+        status=0
+        verdict_premerge "$record" > "$dir/verdict.log" 2>&1 || status=$?
+        test "$status" -eq 1
+        grep -q '^== STAGE TIMING COLLECTION FAILED ==$' "$dir/verdict.log"
+        if grep -q 'TIME BUDGET TABLE FAULT' "$dir/verdict.log"; then exit 1; fi
+    done
+}
+
+# The primary record can become unwritable after the command has started.
+# Restore its original empty contents before the verdict, which must still
+# detect the lost entry even when writing to either record failed.
+group_budget_record_failure() {
+    test_table
+    for expected in 0 17; do
+        record=$dir/record-$expected
+        if [ "$expected" -eq 17 ]; then mkdir "$record.stages"; fi
+        status=0
+        WHITEFOOT_TIME_BUDGET_RECORD=$record perl "$work/run-host.pl" linux "$runner" unlisted \
+            sh -c 'mv "$1" "$1.saved" && mkdir "$1" && exit "$2"' sh "$record" "$expected" \
+            > "$dir/command.log" 2>&1 || status=$?
+        test "$status" -eq "$expected"
+        grep -q '^== COULD NOT RECORD TABLE:' "$dir/command.log"
+        rmdir "$record"
+        mv "$record.saved" "$record"
+        test ! -s "$record"
+        status=0
+        verdict_main "$record" > "$dir/verdict.log" 2>&1 || status=$?
+        test "$status" -eq 1
+        grep -q '^== STAGE TIMING COLLECTION FAILED ==$' "$dir/verdict.log"
+        grep -F "$record" "$dir/verdict.log"
     done
 }
 
@@ -1031,9 +1293,10 @@ group_row() {
 # Each group runs in a subshell of its own in the background, with its trace
 # kept, so that a failure names the group and the commands it ran last.
 running=
-for group in timeout grace cancelled signal orphan status exclusion parallelism nightly_verdict \
+for group in timeout grace cancelled signal orphan status exclusion parallelism \
+    comparison_interpreter comparison_firn comparison_echo \
     record classes macos hosts report_only record_file cpu cygwin missing_command \
-    windows_form windows_shell windows_verdict windows_join verdict_mode row; do
+    windows_form windows_shell windows_verdict windows_join verdict_mode stages stage_record_failure budget_record_failure row; do
     mkdir "$work/$group"
     (
         dir=$work/$group
@@ -1053,8 +1316,11 @@ done
 if [ -n "$failed" ]; then
     for group in $failed; do
         echo "check runner: the cases of group $group failed; its last commands:" >&2
-        tail -n 12 "$work/$group/trace" >&2
+        case "$group" in
+            comparison_*) sed '/^+ /d' "$work/$group/trace" >&2 ;;
+            *) tail -n 12 "$work/$group/trace" >&2 ;;
+        esac
     done
     exit 1
 fi
-echo 'check runner: status, nesting, exclusion, limits, timeout, cancellation, orphan cleanup and time budgets pass'
+echo 'check runner: status, nesting, exclusion, limits, timeout, cancellation, orphan cleanup, comparison preparation and time budgets pass'

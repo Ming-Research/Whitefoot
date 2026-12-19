@@ -1,6 +1,7 @@
 import Fixtures.OwnershipTesting
 import Fixtures.OwnershipHeaderTesting
 import Fixtures.OwnershipProbes
+import Whitefoot.OwnProofs.RowEdit
 
 /-!
 # What a target identity stands for in a frame (part L4, block D's part 5c)
@@ -108,18 +109,18 @@ selects its reference and does not read below its target, beside one that
 does; `SuffixPrefix`, two of one target identity the judgment keeps apart
 whose places are not; and two counts, `cover` for a variable that reads below
 a target identity and `pair` for two of one identity. -/
-def frameTargets (tc : TypeCells T) (L : Lowered) (vals : Vals) (G : Tgts) (m : Machine Pt) (g : Frame Pt) :
-    List Finding :=
-  match stateIn tc L g.point with
-  | none => []
-  | some a =>
+def frameTargets (tc : TypeCells T) (L : Lowered) (vals : Vals) (G : Tgts) (m : Machine Pt)
+    (frames : List (Frame Pt)) (g : Frame Pt) : List Finding :=
+  match stateIn tc L g.point, L.prog[g.point.1]? with
+  | some a, some b =>
+    let rt := frameTypes L frames m.store
     let val := valOf vals g.act
     let gm := mapOf G g.act
     let here := s!"function {g.point.1} node {g.point.2}"
     let hs := holdersAt tc val m.store g.act gm a
     let pr := L.pr g.point.1 g.point.2
     let shared : List Finding := a.holders.filterMap fun h =>
-      if targetsShared tc val m.store g.act gm { a with holders := [h] } then none
+      if targetsShared tc val m.store rt b g.act gm { a with holders := [h] } then none
       else some ("TargetsShared", s!"{here}: {h.name}")
     let single : List Finding := hs.flatMap fun h =>
       (if !h.strong.isEmpty && h.strong.length != h.weak.length then [("pointwise", s!"{here}: {h.name}")]
@@ -131,6 +132,7 @@ def frameTargets (tc : TypeCells T) (L : Lowered) (vals : Vals) (G : Tgts) (m : 
       (if same then [("pair", s!"{here}: {g1.name}, {g2.name}")] else []) ++
       (if bad then [("SuffixPrefix", s!"{here}: {g1.name} above {g2.name}")] else [])
     shared ++ single ++ pairs
+  | _, _ => []
 
 /-- The identities of a frame that arrives at a loop head take what their
 reference variables hold in the store it arrives with. With `renew` false an
@@ -197,8 +199,8 @@ def edgeSharing (tc : TypeCells T) (L : Lowered) (vals vals' : Vals) (G G' : Tgt
                 let val' := valOf vals' g.act
                 let rt := stackRootTy L.prog (fun p => some p) st'.frames m'.store
                 if frameAgrees tc val m'.store m'.trace rt b g.act holes releasing o &&
-                    targetsShared tc val m'.store g.act (mapOf G g.act) o &&
-                    !targetsShared tc val' m'.store g.act (mapOf G' g.act) a then
+                    targetsShared tc val m'.store rt b g.act (mapOf G g.act) o &&
+                    !targetsShared tc val' m'.store rt b g.act (mapOf G' g.act) a then
                   some ("EdgeKeepsSharing", s!"function {fn} node {j} to {k}")
                 else none
               | _, _ => none
@@ -242,14 +244,14 @@ def rowSharing (tc : TypeCells T) (L : Lowered) (vals : Vals) (G : Tgts) (m : Ma
     let gm := mapOf G f.act
     let here := s!"function {fn} node {j}"
     let res := execRow st.reach (L.rowAt (fn, j) f.act) m.store []
-    let realized := stepRealizes tc val L.prog (fun p => some p) L.pr fn j m.store f.act (rowStoreBefore L m st f) res
+    let realized := stepRealizes tc val L.prog (fun p => some p) L.pr fn j m.store f.act (rowStoreBefore L m st f) st.frames res
     let rt := stackRootTy L.prog (fun p => some p) st.frames m.store
-    if !(realized && frameAgrees tc val m.store m.trace rt b f.act [] [] a && targetsShared tc val m.store f.act gm a)
+    if !(realized && frameAgrees tc val m.store m.trace rt b f.act [] [] a && targetsShared tc val m.store rt b f.act gm a)
     then [] else
     let kept : List Finding :=
       match res, ((analyzeBody tc (L.pr fn) b).pass.outs[j]?).bind id with
       | .ok store _ _, some o =>
-        if node.transfers || targetsShared tc val store f.act gm o then [] else [("RowKeepsSharing", here)]
+        if node.transfers || targetsShared tc val store (frameTypes L st.frames store) b f.act gm o then [] else [("RowKeepsSharing", here)]
       | _, _ => []
     let pr := L.pr fn j
     let validThrough := fun (p : RPlace T) =>
@@ -288,7 +290,7 @@ def targetsFrom (tc : TypeCells T) (L : Lowered) (renew : Bool) :
       match st.mode, st.pending, st.frames with
       | .run, [], f :: _ => if st.completed then [] else rowSharing tc L now G m st f
       | _, _, _ => []
-    let acc := acc ++ m.strands.flatMap (fun st => st.frames.flatMap fun g => frameTargets tc L now G m g) ++ rows
+    let acc := acc ++ m.strands.flatMap (fun st => st.frames.flatMap fun g => frameTargets tc L now G m st.frames g) ++ rows
     match pick L {} m with
     | none => acc
     | some m' =>
@@ -737,7 +739,7 @@ private def prefixProbe (L : Lowered) (pt : Pt) (name : String) (p : RPlace T)
   let (s, holes) ← edit m.store f.act
   let rt := stackRootTy L.prog (fun q => some q) st.frames s
   guard (frameAgrees cells val s m.trace rt c.body f.act holes [] a)
-  guard (targetsShared cells val s f.act (G f.act) a)
+  guard (targetsShared cells val s rt c.body f.act (G f.act) a)
   guard (L.facts.all fun (fn, q) => fn != pt.1 || q.holds cells val s f.act)
   guard ((holderOf c p).all fun r => (a.holders.find? (·.name == r)).any (·.invalid.isNone))
   let sel ← resolvePlaceWith (formationStep cells val s) c.body s f.act [] p
@@ -912,7 +914,8 @@ private def segmentChoices (i : Nat) : Option (Bool × Bool × Bool × Bool × B
   let L := joinedSegment i
   let tc := OwnTesting.SegmentCall.table false
   let (m, _) ← arrival L (0, 8)
-  let (_, f) ← rootFrame m
+  let (st, f) ← rootFrame m
+  let b ← L.prog[0]?
   let a ← stateIn tc L (0, 8)
   let h ← a.holders.find? (·.name == "y")
   guard h.invalid.isNone
@@ -926,7 +929,7 @@ private def segmentChoices (i : Nat) : Option (Bool × Bool × Bool × Bool × B
     if t == (3, "cur") then some (.one ((Place.binding f.act "runs").below [0, 0])) else none
   return (locSelects tc Sym.own m.store f.act path ts held.base, path.boundedAt tc Sym.own m.store f.act,
     locHolds tc Sym.own m.store f.act cover ts held.base, cover.readsBelow tc Sym.own m.store g held,
-    targetsShared tc Sym.own m.store f.act g a)
+    targetsShared tc Sym.own m.store (frameTypes L st.frames m.store) b f.act g a)
 
 #eval expectEq "joined segment, acceptance and program premises"
   ([0, 1].map fun i =>
@@ -987,6 +990,17 @@ private def editedSegment : Option (Bool × Bool × Bool × Bool) := do
 
 #eval expectEq "editing a slot keeps segment boundaries and selection"
   editedSegment (some (true, true, true, true))
+
+private def segmentPositions : Option (List (Option T)) := do
+  let q := Place.binding ([], 0) "s"
+  let st : Store := { roots := [(q.root, .owned threeSegments)] }
+  let after ← st.put (q.below [Layout.slots, 0]) none
+  let atPath := RowEdit.route (runCells [0, 2, 0]) after q "Segments<u64>"
+  return [[Layout.slots, 0], [Layout.slots, 0, 1], [Layout.len], [Layout.head],
+    [Layout.cap], [Layout.slots + 1, 0]].map atPath
+
+#eval expectEq "vacant element, child of a primitive, descriptor and boundary positions"
+  segmentPositions (some [some "u64", none, none, none, none, none])
 
 -- A table can supply an extent even where the selector must refuse it.
 private def badSegment (i : Nat) (extent : Option (Nat × Nat)) (slots : List Nat) :=
@@ -1168,6 +1182,7 @@ private def adjacentSelections : Option (Bool × Bool × Bool) := do
 
 private def takeSelection (L : Lowered) : Option (Bool × Bool × Bool × Bool × Bool) := do
   let (m, f, .ok store _ _) ← stepAt L (1, 1) | none
+  let (st, _) ← rootFrame m
   let (c, a, _) ← nodeAt? cells L.prog L.pr 1 1
   let out ← ((analyzeBody cells (L.pr 1) c.body).pass.outs[1]?).bind id
   let h ← out.holders.find? (·.name == "r")
@@ -1177,8 +1192,8 @@ private def takeSelection (L : Lowered) : Option (Bool × Bool × Bool × Bool �
   guard (q == q')
   guard (wordAt m.store p Layout.len == some 1 && wordAt store p Layout.len == some 0)
   let val := ownAt L (1, 1)
-  guard (targetsShared cells val m.store f.act (fun _ => none) a)
-  let kept := targetsShared cells val store f.act (fun _ => none) out
+  guard (targetsShared cells val m.store (frameTypes L st.frames m.store) c.body f.act (fun _ => none) a)
+  let kept := targetsShared cells val store (frameTypes L st.frames store) c.body f.act (fun _ => none) out
   return (p == q, endApart.holds cells val m.store f.act, h.invalid.isNone,
     (Loc.path endRange).boundedAt cells val store f.act, kept)
 
@@ -1195,5 +1210,785 @@ private def takeSelection (L : Lowered) : Option (Bool × Bool × Bool × Bool �
 #eval expectEq "end take: rows losing the last witness"
   (takeCases.map fun L => findingsOfKind (targetFindings L) "RowKeepsSharing")
   [["function 1 node 1"], [], []]
+
+/-! ## A temporary overwritten before handoff
+
+The loop gives cur a cover of p. Two preparations in one node write the
+same temporaries. This is a graph of the ownership model, not a source
+return [FN-10]. Change the first write of the argument reached through
+cur. The second preparation leaves exactly the ordinary arguments. -/
+
+private def changeFirstArgument (sibling : Bool) : Row Pt → Row Pt
+  | .read p k => .read p fun h => changeFirstArgument sibling (k h)
+  | .write p (.ref q) next =>
+    let slot := q.below [Layout.slots, 0]
+    let h := if sibling then Held.ref ⟨q.root, [1]⟩ else .range q [slot, slot]
+    .write p h next
+  | .write p h next => .write p h (changeFirstArgument sibling next)
+  | row => row
+
+private def twicePrepared (change : Bool) (rebind : Bool := false) : Lowered :=
+  let prepare : Ev T := .call 1 [.own (lit (bool false)), .ref (via "cur"), .ref (via "p")] [] none true
+  let between : List (Ev T) := if rebind then [.formRef "cur" (via "p" [.field 1])] else []
+  { prog := [{
+      locals := [("x", "Pair", .own)],
+      nodes := [
+        nd [.init "x" (.agg false 0 [lit (u 1), lit (u 2)])] [1],
+        nd [.call 1 [.own (lit (bool true)), .ref (at_ "x" [.field 0]), .ref (B "x")] [] none false] [2],
+        nd [.scopeExit [["x"]]] [3], nd [retStatus 0] []] },
+    { params := [("more", "bool", .own), ("r", "u64", .ref), ("p", "Pair", .ref)],
+      locals := [("cur", "u64", .ref)], row := [rowReads "p"],
+      nodes := [
+        nd [.branch (B "more")] [1, 6],
+        nd [.formRef "cur" (via "p" [.field 0])] [2],
+        nd [.branch (B "more")] [3, 5],
+        nd ([prepare] ++ between ++ [prepare, .scopeExit [["more", "r", "p", "cur"]]]) [4],
+        nd [.transfer 1 3] [],
+        nd [.formRef "cur" (via "p" [.field 1]), .scopeExit []] [] (some 2),
+        nd [retUnit] []] }],
+    patch := if change then [((1, 3), changeFirstArgument false)] else [] }
+
+private def otherField : Lowered :=
+  { (twicePrepared false) with patch := [((1, 3), changeFirstArgument true)] }
+
+private def preparationChecks (L : Lowered) : Option (List Bool) := do
+  let pt := (1, 3)
+  let (m, f, .ok store events _) ← stepAt L pt | none
+  let (st, _) ← rootFrame m
+  let (c, a, node) ← nodeAt? cells L.prog L.pr 1 3
+  let cur ← (m.store.root? (.binding f.act "cur")).bind Held.sel?
+  let G : TargetMap := fun t => if t == (2, "cur") then some cur else none
+  let n := (nodeAccesses c a (node.evs.take 1)).length
+  let now ← stepStoreBefore L m n
+  let next ← (RowEvent.accesses events)[n]?
+  return [premisesHold L, coveredAt L 1 3 "cur", agreesIn L pt (fun _ s => s),
+    targetsShared cells (ownAt L pt) m.store (frameTypes L st.frames m.store) c.body f.act G a,
+    next.place == Place.binding f.act "cur", heldWellFormed now f.act, heldWellFormed store f.act,
+    OwnTesting.runChecks L]
+
+#eval expectEq "argument preparations, program and execution" (runVerdict (twicePrepared false))
+  ([], [], none, some 0)
+#eval expectEq "argument preparations, ordinary prefix" (preparationChecks (twicePrepared false))
+  (some [true, true, true, true, true, true, true, true])
+#eval expectEq "repeated slot, prefix before the second preparation" (preparationChecks (twicePrepared true))
+  (some [true, true, true, true, true, false, true, false])
+#eval expectEq "repeated slot, first unrealized row" (firstUnrealized (twicePrepared true))
+  (some "function 1 node 3: what it leaves")
+
+private def firstArgumentChecks (L : Lowered) : Option (List Bool) := do
+  let (m, f, .ok store _ _) ← stepAt L (1, 3) | none
+  let (c, a, node) ← nodeAt? cells L.prog L.pr 1 3
+  let now ← stepStoreBefore L m (nodeAccesses c a (node.evs.take 1)).length
+  let selects := fun s => tailArgsHeld c (ownAt L (1, 3)) s f.act a node.evs
+  return [tailCallsTransfer L.prog, heldWellFormed now f.act, selects now, selects store]
+
+#eval expectEq "two preparations, order, distinct slots and selection at first and last write"
+  ([twicePrepared false, twicePrepared true, otherField].map firstArgumentChecks)
+  [some [false, true, true, true], some [false, false, false, true], some [false, true, false, true]]
+#eval expectEq "other field, prefix before the second preparation" (preparationChecks otherField)
+  (some [true, true, true, true, true, true, true, false])
+#eval expectEq "other field, first unrealized row" (firstUnrealized otherField)
+  (some "function 1 node 3: what it leaves")
+
+-- A check against the last temporary alone would conflate the two
+-- selections when a source binding changes between preparations.
+private def differentPreparations : Option (List Bool) := do
+  let L := twicePrepared false true
+  let (m, f, .ok store _ _) ← stepAt L (1, 3) | none
+  let (c, a, node) ← nodeAt? cells L.prog L.pr 1 3
+  let now ← stepStoreBefore L m (nodeAccesses c a (node.evs.take 1)).length
+  let r := Root.binding f.act (tempName "arg" 1)
+  let some (.ref first) := now.root? r | none
+  let some (.ref last) := store.root? r | none
+  return [first.root == last.root, first.path == [0], last.path == [1],
+    premisesHold L, OwnTesting.runChecks L]
+
+#eval expectEq "rebind between preparations" differentPreparations
+  (some [true, true, true, true, true])
+
+-- Under the loop cover of sliceArgument, prepare cur^[0..1], cur^[2..2],
+-- cur^[0..2] and cur^[0..1] in one node. Only the middle two writes can
+-- change. Each must keep its own base and element order [REF-4, FN-10].
+private def rangePreparations (moveBase reverseSlots : Bool) : IO Unit := do
+  let l := sliceArgument .tail 2
+  let b := l.prog.getD 1 {}
+  let prepare (lo hi : Nat) : Ev T :=
+    .call 1 [.own (lit (bool false)), .ref (via "cur" [.range "Range<u64>" lo hi])] [] none true
+  let node := nd [prepare 0 1, prepare 2 2, prepare 0 2, prepare 0 1,
+    .scopeExit [["x", "cur"], ["more", "p"]]] [5]
+  let change (_ : Place) (h : Held) : Held := match h with
+    | .range base [] => if moveBase then .range (base.below [Layout.slots, 0]) [] else h
+    | .range base [x, y] => if reverseSlots then .range base [y, x] else h
+    | _ => h
+  let l := { l with
+    prog := l.prog.set 1 { b with nodes := b.nodes.set 4 node }
+    facts := (1, .le 2 2) :: l.facts
+    patch := [((1, 4), patchRow change id)] }
+  expectEq "covered range preparations" (premisesHold l, coveredAt l 1 4 "cur", factsHoldAt l (· == 4))
+    (true, true, true)
+  let some (m, f, .ok store rows _) := stepAt l (1, 4) | throw (IO.userError "no preparation step")
+  let some (.range base [x, y]) := m.store.root? (.binding f.act "cur") |
+    throw (IO.userError "expected the two input slots")
+  let arg := Root.binding f.act (tempName "arg" 1)
+  let writes := rows.filterMap fun
+    | .refBind r es (some q) => if r == arg then some (q, es) else none
+    | _ => none
+  let emptyBase := if moveBase then x else base
+  let both := if reverseSlots then [y, x] else [x, y]
+  expectEq "all four temporary records"
+    (writes == [(base, [x]), (emptyBase, []), (base, both), (base, [x])]) true
+  let some (.range q es) := store.root? arg | throw (IO.userError "no final range")
+  let run := checkRun l
+  expectEq "unchanged handoff" (q == base && es == [x], run.exit) (true, some 0)
+  expectEq "range preparation at an interior event" (run.of "realizes").head?
+    (if moveBase || reverseSlots then some "function 1 node 4: what it leaves" else none)
+
+#eval rangePreparations false false
+#eval rangePreparations true false
+#eval rangePreparations false true
+
+/-! ## A take through a ring [OP-10]
+
+The lowering saves the selected window. To test the relation on other
+code, let the destination write replace the ring itself. The replacement
+holds two empty windows. With head one, following offset zero again
+selects the second window. The two length writes put the same zero. -/
+
+private def replaceRing (head slot : Nat) : Row Pt → Row Pt
+  | .read p k => .read p fun h => replaceRing head slot (k h)
+  | .consume p k mark => .consume p (fun h => replaceRing head slot (k h)) mark
+  | .write p _ (.write _ len next) =>
+    let empty := storage 0 1 0 [none]
+    .write p (.owned (storage 2 2 head [some empty, some empty]))
+      (.write (p.below [Layout.slots, slot, Layout.len]) len next)
+  | row => row
+
+private def nestedTake (change : Option (Nat × Nat)) : Lowered :=
+  let ring := "Ring<Slots<u64>>"
+  let base := at_ "w" [.index ring 0]
+  let dest := if change.isSome then "w" else "x"
+  { prog := [{
+      locals := [("w", ring, .own), ("x", "u64", .own)],
+      nodes := [
+        nd [.init "w" (.leaf (lit (full [full [u 1], full [u 2]])))] [1],
+        nd [.pop base dest] [2],
+        nd [.scopeExit [if change.isSome then ["w"] else ["w", "x"]]] [3],
+        nd [retStatus 0] []] }],
+    patch := change.toList.map fun (h, i) => ((0, 1), replaceRing h i) }
+
+private def windowChecks (L : Lowered) : Option (List Bool) := do
+  let pt := (0, 1)
+  let (m, f, .ok _ events _) ← stepAt L pt | none
+  let (st, _) ← rootFrame m
+  let (c, a, node) ← nodeAt? cells L.prog L.pr 0 1
+  let [.pop p dest] := node.evs | none
+  let n := (resolveAccesses c a p).length
+  let [len, head, cap, take, put, shorten] := (RowEvent.accesses events).drop n | none
+  let some (.one q) := resolveFormation c Sym.own m.store f.act [] p | none
+  guard (len.place == q.below [Layout.len] && head.place == q.below [Layout.head] &&
+    cap.place == q.below [Layout.cap] && take.kind == .consume &&
+    take.place == q.below [Layout.slots, 0] && put.place == Place.binding f.act dest &&
+    shorten.kind == .write)
+  let before ← stepStoreBefore L m (n + 5)
+  let some (.one q') := resolveFormation c Sym.own before f.act [] p | none
+  return [premisesHold L, agreesIn L pt (fun _ s => s),
+    targetsShared cells Sym.own m.store (frameTypes L st.frames m.store) c.body f.act (fun _ => none) a,
+    OwnTesting.traceChecks L (checkRun L), len.place == shorten.place,
+    q'.below [Layout.len] == shorten.place, OwnTesting.runChecks L]
+
+#eval expectEq "take, lowering and replacement by head and length address"
+  ([none, some (0, 0), some (1, 0), some (1, 1)].map fun change => windowChecks (nestedTake change))
+  [some [true, true, true, true, true, true, true], some [true, true, true, true, true, true, true],
+   some [true, true, true, true, true, false, false], some [true, true, true, true, false, true, false]]
+#eval expectEq "take, changing the window at the length write"
+  (runVerdict (nestedTake (some (1, 1)))) ([], [], some "function 0 node 1: what it leaves", some 0)
+
+-- Read the other window's length first. That event itself reads the
+-- ring's head and capacity. Its length address must not be used for
+-- the take, even when it matches the final write [OP-10].
+private def takeAfterRead (i : Nat) : Lowered :=
+  let l := nestedTake (some (i, i))
+  let b := l.prog.getD 0 {}
+  let ring := "Ring<Slots<u64>>"
+  let node := nd [.read (at_ "w" [.index ring 1, .measure Layout.len]),
+    .pop (at_ "w" [.index ring 0]) "w"] [2]
+  { l with prog := [{ b with nodes := b.nodes.set 1 node }] }
+
+#eval expectEq "take after a length read of the other window"
+  (runVerdict (takeAfterRead 0)) ([], [], none, some 0)
+#eval expectEq "take writing the length read by the preceding event"
+  (runVerdict (takeAfterRead 1)) ([], [], some "function 0 node 1: what it leaves", some 0)
+
+-- Logical slots 0 and 1 of roomyRing occupy physical slots 2 and 0.
+-- The length reads on either side delimit the take within the row.
+private def wrappedTake : Lowered :=
+  let len := at_ "w" [.measure Layout.len]
+  { prog := [{
+      locals := [("w", "Ring<u64>", .own), ("x", "u64", .own)],
+      nodes := [
+        nd [.init "w" (.leaf (lit roomyRing))] [1],
+        nd [.read len, .pop (B "w") "x", .read len] [2],
+        nd [.scopeExit [["w", "x"]]] [3],
+        nd [retStatus 0] []] }] }
+
+private def wrappedTakeAccesses : Bool :=
+  match stepAt wrappedTake (0, 1) with
+  | some (m, f, .ok after events _) =>
+    let w := Place.binding f.act "w"
+    let len := w.below [Layout.len]
+    let last := w.below [Layout.slots, 0]
+    let first := w.below [Layout.slots, 2]
+    decide (RowEvent.accesses events = [
+      ⟨.read, len, false, false⟩,
+      ⟨.read, len, false, false⟩,
+      ⟨.read, w.below [Layout.head], false, false⟩,
+      ⟨.read, w.below [Layout.cap], false, false⟩,
+      ⟨.consume, last, false, false⟩,
+      ⟨.write, Place.binding f.act "x", false, false⟩,
+      ⟨.write, len, false, false⟩,
+      ⟨.read, len, false, false⟩]) &&
+      wordAt m.store w Layout.len == some 2 && wordAt after w Layout.len == some 1 &&
+      after.holds first && !after.holds last
+  | _ => false
+
+#eval expectEq "take inside a row: six accesses of a wrapped take" wrappedTakeAccesses true
+#eval expectEq "take inside a row: the wrapped take realizes its node"
+  (runVerdict wrappedTake) ([], [], none, some 0)
+
+/-! ## Two payloads selected through a loop cursor [GRAM-8, OWN-13]
+
+The fixture lowering has no selectRef row. Read the cursor once and
+write the two payload references from that snapshot. When both fields
+name r, give both records the field that formedPlace finds first. -/
+
+private def payloadNames (same : Bool) : Lowered :=
+  let second := if same then "r" else "s"
+  let win := full [strct [u 7, u 9]]
+  let bind : Row Pt := .read (Place.binding oneAct "cur") fun
+    | .ref q =>
+      let field := fun i => Held.ref (q.below [Layout.slots, 0, i])
+      .write (Place.binding oneAct "r") (field 0)
+        (.write (Place.binding oneAct second) (field (if same then 0 else 1)) (.finish (.goto (0, 5))))
+    | _ => .outside "expected a window reference"
+  { prog := [{
+      locals := [("x", "Top", .own), ("again", "bool", .own), ("cur", "Slots<E>", .ref),
+        ("r", "u64", .ref), ("s", "u64", .ref)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (strct [win, win])))] [1],
+        nd [.init "again" (.leaf (lit (bool true)))] [2],
+        nd [.formRef "cur" (at_ "x" [.field 0])] [3],
+        nd [.branch (B "again")] [4, 8],
+        nd [.selectRef (via "cur" [.index "Slots<E>" 0]) 0 [("r", 0), (second, 1)]] [5],
+        nd [.scopeExit [if same then ["r"] else ["r", "s"]]] [6],
+        nd [.formRef "cur" (at_ "x" [.field 1])] [7],
+        nd [.assign (B "again") (.leaf (lit (bool false))), .scopeExit []] [] (some 3),
+        nd [.scopeExit [["x", "again", "cur"]]] [9],
+        nd [retStatus 0] []] }],
+    patch := [((0, 4), fun _ => bind)] }
+
+private def payloadWitness (L : Lowered) : Option (Bool × Bool × Bool × Bool) := do
+  let (m, f, .ok store events _) ← stepAt L (0, 4) | none
+  let (c, a, node) ← nodeAt? cells L.prog L.pr 0 4
+  let [e] := node.evs | none
+  let (st, _) ← rootFrame m
+  let before := rowStoreBefore L m st f
+  let first := capturesThrough c Sym.own f.act before a []
+  let last := capturesThrough c Sym.own f.act before a [e]
+  guard (last.accesses == (RowEvent.accesses events).length)
+  guard (e.boundRefs.all fun name =>
+    match e.formedPlace c name, captureSelection c Sym.own f.act first (some m.store) e name with
+    | some source, some (_, sel, _) =>
+      let same := fun (other : Sel) => other.places == sel.places && other.base? == sel.base?
+      (resolveFormation c Sym.own m.store f.act (boundSoFar f.act []) source).any same &&
+        (last.refs.lookup name).any (·.any same) &&
+        ((boundSoFar f.act events).lookup name).any (·.any same)
+    | _, _ => false)
+  let out := (evStep c a e).1
+  let h ← out.holders.find? (·.name == "r")
+  let [l] := h.targets | none
+  let p ← e.formedPlace c "r"
+  let held ← store.root? (.binding f.act "r")
+  let ts ← held.targets
+  let some (.ref q) := m.store.root? (.binding f.act "cur") | none
+  let g : TargetMap := fun t => if t == (3, "cur") then some (.one q) else none
+  guard (h.invalid.isNone && isCover l && targetsShared cells Sym.own m.store (frameTypes L st.frames m.store) c.body f.act g a)
+  guard (held == .ref (q.below [Layout.slots, 0, 0]))
+  return (locHolds cells Sym.own store f.act l ts held.base, (resolve a p).contains l,
+    l.readsBelow cells Sym.own store g held, targetsShared cells Sym.own store (frameTypes L st.frames store) c.body f.act g out)
+
+private def selectionChecks (L : Lowered) : Option (Bool × Bool × Bool) := do
+  let (c, _, node) ← nodeAt? cells L.prog L.pr 0 4
+  let [e] := node.evs | none
+  return (evTyped cells L.prog 0 c.body e, e.places.all (stepsTyped cells c.body),
+    e.places.all (layoutTyped cells c.body))
+
+#eval expectEq "selection names, slot paths and operand layouts"
+  ([false, true].map fun same => selectionChecks (payloadNames same))
+  [some (true, true, true), some (false, true, true)]
+#eval expectEq "payload bindings through a cover, program premises and raw execution"
+  ([false, true].map fun same =>
+    let L := payloadNames same
+    (missesOnly L (if same then ["callsTyped"] else []), runVerdict L, findingsOf L))
+  [(true, ([], [], none, some 0), []), (true, ([], ["callsTyped"], none, some 0), [])]
+#eval expectEq "payload bindings through a cover, anchor, source, suffix and sharing"
+  ([false, true].map fun same => payloadWitness (payloadNames same))
+  [some (true, true, true, true), some (true, false, false, false)]
+#eval expectEq "payload bindings through a cover, rows losing sharing"
+  ([false, true].map fun same => findingsOfKind (targetFindings (payloadNames same)) "RowKeepsSharing")
+  [[], ["function 0 node 4"]]
+
+-- The second formation reads the reference written by the first.
+-- There is no r on entry, and the final binding names y instead.
+private def successiveBindings : Option (List Bool) := do
+  let b ← OwnTesting.bindTwice.prog[0]?
+  let binds := nd [.formRef "r" (B "x"), .formRef "r" (via "r"), .formRef "r" (B "y")] [2]
+  let L : Lowered := { prog := [{ b with nodes := b.nodes.set 1 binds }] }
+  let (m, f, .ok _ events _) ← stepAt L (0, 1) | none
+  let (st, _) ← rootFrame m
+  let (c, a, node) ← nodeAt? cells L.prog L.pr 0 1
+  let before := rowStoreBefore L m st f
+  let xs := rowAccesses st.reach f.point (L.rowAt f.point f.act) m.store (RowEvent.accesses events).length
+  guard ((m.store.root? (.binding f.act "r")).isNone && premisesHold L && firstUnrealized L == none)
+  ["x", "x", "y"].zipIdx.mapM fun (name, i) => do
+    let e ← node.evs[i]?
+    let pre := capturesThrough c Sym.own f.act before a (node.evs.take i)
+    let x ← xs[pre.accesses]?
+    let p ← e.formedPlace c "r"
+    let held := Held.ref (Place.binding f.act name)
+    let (_, sel, _) ← captureSelection c Sym.own f.act pre (before pre.accesses) e "r"
+    let (t, .ref) ← c.body.decl? "r" | none
+    let check := sourceTyped c Sym.own m.store x.before (frameTypes L st.frames x.before) f.act
+    return held.selects sel &&
+      check pre.refs p t && check (boundSoFar f.act x.prior) p t &&
+      (resolveFormation c Sym.own x.before f.act (boundSoFar f.act x.prior) p).any held.selects
+
+#eval expectEq "successive bindings resolve through the earlier records"
+  successiveBindings (some [true, true, true])
+
+/-! ## A primitive write under a variant [REF-1, REF-2]
+
+Variant zero holds a window. Variant one would hold a word at the
+same offset. Replace the whole enum after the assignment so both rows
+leave the same well-shaped value and both end the reference. -/
+
+private def payloadWrite (other : Bool) : Lowered :=
+  let L := armThenRead eitherWindow
+  let dst := if other then at_ "e" [.payload 1 0] else via "r" [.index "Slots<u8>" 0]
+  let v := if other then u 7 else Owned.int 8 false 7
+  { L with prog := L.prog.map fun b =>
+    { b with locals := b.locals ++ [("elt", "u8", .ref)]
+             nodes := b.nodes.take 3 ++ [
+               nd [.formRef "elt" (via "r" [.index "Slots<u8>" 0])] [4],
+               nd [.assign dst (.leaf (lit v)), .assign (B "e") (.leaf (lit eitherWindow)), .scopeExit []] [5],
+               nd [.scopeExit [["e", "p", "r", "elt"]]] [6],
+               nd [retStatus 0] []] } }
+
+-- For the requested write, the only change since entry is an owned
+-- temporary. The roots supplying any reference parameter are unchanged.
+private def editPremises (L : Lowered) (m : Machine Pt) (st : Strand Pt) (f : Frame Pt)
+    (ctl : Control Pt) (c : Ctx T) (a : AState T) (e : Ev T) (x : RowStepAt)
+    (admitted : Bool) : Bool := Id.run do
+  let accesses := evAccesses c a 0 e
+  let n := (RowEvent.accesses x.prior).length
+  let some sa := accesses[n]? | return false
+  let some snapshot := rowStoreBefore L m st f n | return false
+  let root := Root.binding f.act (tempName "old" 0)
+  let some (.owned old) := x.before.root? root | return false
+  let expected := m.store.setRoot root (some (.owned old))
+  return n + 1 == accesses.length && snapshot.roots == x.before.roots && snapshot.acts == x.before.acts &&
+    m.store.root? root == none && x.before.roots == expected.roots && x.before.acts == expected.acts &&
+    heldWellFormed m.store f.act && heldWellFormed x.before f.act &&
+    (boundSoFar f.act x.prior).isEmpty &&
+    accessMatches c.tc Sym.own m.store x.before f.act ctl.pendingDest x.access sa &&
+    accessHeld c Sym.own m.store x.before (frameTypes L st.frames x.before) f.act x.prior x.access sa == admitted
+
+private def payloadEdit (other : Bool) : Option (Bool × Bool × Bool × Bool) := do
+  let L := payloadWrite other
+  let (m, f, .ok store es ctl) ← stepAt L (0, 4) | none
+  let (st, _) ← rootFrame m
+  let (c, a, node) ← nodeAt? cells L.prog L.pr 0 4
+  let some e := node.evs.head? | none
+  let h ← a.holders.find? (·.name == "elt")
+  let [l] := h.targets | none
+  let n := (evAccesses c a 0 e).length
+  let xs := rowAccesses st.reach f.point (L.rowAt f.point f.act) m.store (RowEvent.accesses es).length
+  let x ← xs[n - 1]?
+  guard (editPremises L m st f ctl c a e x (!other))
+  let held ← x.before.root? (.binding f.act h.name)
+  let ts ← held.targets
+  let g : TargetMap := fun _ => none
+  guard (x.access.kind == .write && h.invalid.isNone && targetsShared cells Sym.own m.store (frameTypes L st.frames m.store) c.body f.act g a)
+  guard (locHolds cells Sym.own x.before f.act l ts held.base && l.readsBelow cells Sym.own x.before g held)
+  guard (store.root? (.binding f.act "e") == some (.owned eitherWindow))
+  return ((evStep c a e).1.holders.contains h,
+    keepsAccess cells Sym.own x.before f.act st.id (m.originOf st.id) h.name x.access ⟨held, ts, l⟩,
+    locHolds cells Sym.own x.after f.act l ts held.base,
+    targetsShared cells Sym.own x.after (frameTypes L st.frames x.after) c.body f.act g (evStep c a e).1)
+
+#eval expectEq "primitive write, program premises, entry frame and execution"
+  ([false, true].map fun other =>
+    let L := payloadWrite other
+    (premisesHold L, agreesIn L (0, 4) (fun _ s => s), runVerdict L))
+  [(true, true, ([], [], none, some 0)), (true, true, ([], [], some "function 0 node 4", some 0))]
+#eval expectEq "primitive write, holder retained, access kept, location and sharing before replacement"
+  ([false, true].map payloadEdit)
+  [some (true, true, true, true), some (true, false, false, false)]
+
+private def editType (L : Lowered) : Option (Bool × Bool) := do
+  let (m, f, .ok _ es _) ← stepAt L (0, 4) | none
+  let (st, _) ← rootFrame m
+  let (c, a, node) ← nodeAt? cells L.prog L.pr 0 4
+  let some (.assign dst src) := node.evs.head? | none
+  let t ← c.body.placeTy cells dst
+  let n := (evAccesses c a 0 (.assign dst src)).length
+  let xs := rowAccesses st.reach f.point (L.rowAt f.point f.act) m.store (RowEvent.accesses es).length
+  let x ← xs[n - 1]?
+  let u ← typeUnder cells x.before "Either" (Place.binding f.act "e") x.access.place
+  guard (RowEdit.route cells x.before (Place.binding f.act "e") "Either" x.access.place.path == some u)
+  return (cells.primitive t, t == u)
+
+#eval expectEq "distinct names in the same arm"
+  ([false, true].map fun same => ((payloadNames same).prog[0]?.bind fun b =>
+    b.nodes[4]?.bind fun node => node.evs.head?.map fun e => decide e.boundRefs.Nodup))
+  [some true, some false]
+#eval expectEq "declared primitive and type at the physical destination before the write"
+  ([false, true].map fun other => editType (payloadWrite other))
+  [some (true, true), some (true, false)]
+
+-- Both variants of E have a u64 at offset zero. Access through p after
+-- changing the tag in this very row, then restore the entry value.
+private def sameTypeWrite (tag : Nat) : Lowered :=
+  let value := fun v => Owned.agg false v (Parts.ofList [some (u 1), some (u 2)])
+  { prog := [{
+      locals := [("e", "E", .own), ("p", "E", .ref)],
+      nodes := [
+        nd [.init "e" (.leaf (lit (value 0)))] [1],
+        nd [.formRef "p" (B "e")] [2],
+        nd [.assign (B "e") (.leaf (lit (value 1))),
+            .assign (via "p" [.payload tag 0]) (.leaf (lit (u 7))),
+            .assign (B "e") (.leaf (lit (value 0))), .scopeExit []] [3],
+        nd [.scopeExit [["e", "p"]]] [4],
+        nd [retStatus 0] []] }] }
+
+#eval expectEq "same field type through a reference, variant after the earlier assignment"
+  ([1, 0].map fun tag => runVerdict (sameTypeWrite tag))
+  [([], [], none, some 0), ([], [], some "function 0 node 2", some 0)]
+
+/-! ## A joined location that reads a field as a length
+
+The third and fourth fields of x are records. Each ends in a pair at
+the same offsets as two slots. The branch taken binds y through recRef
+to the first member of the pair. The other branch would bind y through
+cur to a slot. Both cursors are rebound before the write. Compare
+the actual map with one that gives cur's old identity a record and
+leaves recRef's old identity undefined. -/
+
+private def recordCells : TypeCells T :=
+  { cells with fields := fun t =>
+      if t == "Mixed" then ["Slots<u64>", "Slots<u64>", "Record", "Record"]
+      else if t == "Record" then ["u64", "u64", "u64", "Pair"]
+      else cells.fields t }
+
+private def joinedRecord : Lowered :=
+  let win := full [u 5, u 6]
+  let recVal := strct [u 2, u 2, u 0, strct [u 7, u 8]]
+  { prog := [{
+      locals := [("x", "Mixed", .own), ("more", "bool", .own), ("cur", "Slots<u64>", .ref),
+        ("y", "u64", .ref), ("count", "u64", .ref), ("recRef", "Record", .ref)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (strct [win, win, recVal, recVal])))] [1],
+        nd [.init "more" (.leaf (lit (bool true)))] [2],
+        nd [.formRef "cur" (at_ "x" [.field 0]), .formRef "recRef" (at_ "x" [.field 2])] [3],
+        nd [.branch (B "more")] [4, 12],
+        nd [.branch (B "more")] [5, 6],
+        nd [.formRef "y" (via "recRef" [.field 3, .field 0])] [7],
+        nd [.formRef "y" (via "cur" [.index "Slots<u64>" 0])] [7],
+        nd [.formRef "cur" (at_ "x" [.field 1]), .formRef "recRef" (at_ "x" [.field 3])] [8],
+        nd [.formRef "count" (at_ "x" [.field 2, .field 0])] [9],
+        nd [.assign (via "count") (.leaf (lit (u 0))), .scopeExit []] [10],
+        nd [.scopeExit [["y", "count"]]] [11],
+        nd [.assign (B "more") (.leaf (lit (bool false))), .scopeExit []] [] (some 3),
+        nd [.scopeExit [["x", "more", "cur", "recRef"]]] [13],
+        nd [retStatus 0] []] }] }
+
+private def recordEdit (actual : Bool) : Option (List Bool) := do
+  let L := joinedRecord
+  let tc := recordCells
+  let (m, f, .ok _ es ctl) ← stepAt L (0, 9) | none
+  let (st, _) ← rootFrame m
+  let (c, a, node) ← nodeAt? tc L.prog L.pr 0 9
+  let e ← node.evs.head?
+  let h ← a.holders.find? (·.name == "y")
+  let l ← h.targets.find? fun
+    | .cover _ t _ => t == (3, "cur")
+    | _ => false
+  let p ← h.targets.find? fun
+    | .cover _ t _ => t == (3, "recRef")
+    | _ => false
+  let held ← m.store.root? (.binding f.act h.name)
+  let ts ← held.targets
+  let n := (evAccesses c a 0 e).length
+  let xs := rowAccesses st.reach f.point (L.rowAt f.point f.act) m.store (RowEvent.accesses es).length
+  let x ← xs[n - 1]?
+  guard (editPremises L m st f ctl c a e x true)
+  let root := Place.binding f.act "x"
+  let q := root.below [2]
+  let start := if actual then root.below [0] else q
+  let g : TargetMap := fun t =>
+    if t == (3, "cur") then some (.one start)
+    else if actual && t == (3, "recRef") then some (.one q) else none
+  guard (x.access.kind == .write && x.access.place == q.below [Layout.len] &&
+    ts == [q.below [Layout.slots, 0]] && h.invalid.isNone && (evStep c a e).1.holders.contains h)
+  guard (wordAt x.before q Layout.len == some 2 && wordAt x.after q Layout.len == some 0)
+  guard (RowEdit.route tc x.before root "Mixed" start.path == some (if actual then "Slots<u64>" else "Record"))
+  guard (RowEdit.route tc x.before root "Mixed" x.access.place.path == some "u64")
+  return [frameAgrees tc Sym.own m.store m.trace (frameTypes L st.frames m.store) c.body f.act [] [] a,
+    targetsShared tc Sym.own m.store (frameTypes L st.frames m.store) c.body f.act g a, locHolds tc Sym.own x.before f.act l ts held.base,
+    typeUnder tc x.before "Mixed" root start == some "Slots<u64>",
+    l.readsBelow tc Sym.own x.before g held, p.readsBelow tc Sym.own x.before g held,
+    keepsAccess tc Sym.own x.before f.act st.id (m.originOf st.id) h.name x.access ⟨held, ts, l⟩,
+    l.readsBelow tc Sym.own x.after g held, p.readsBelow tc Sym.own x.after g held,
+    targetsShared tc Sym.own x.after (frameTypes L st.frames x.after) c.body f.act g (evStep c a e).1]
+
+#eval expectEq "record field write, map at the window or at the record"
+  ([true, false].map recordEdit)
+  [some [true, true, true, true, false, true, true, false, true, true],
+   some [true, false, true, false, true, false, true, false, false, false]]
+
+-- The entry range can be a page or an array slice. Even when the
+-- re-slice is empty, its base must supply the declared element type.
+private def capturedRange (t : T) (hi : Nat) : Bool × Bool :=
+  let q := Place.binding ([], 0) "base"
+  let act : ActId := ([], 1)
+  let es := (List.range 2).map fun k => q.below [Layout.slots, k]
+  let s : Store := { roots := [(q.root, .owned (full [u 1, u 2])),
+    (.binding act (entryName "p"), .range q es), (.binding act "r", .range q (es.take hi))] }
+  let a : AState T := { holders := [{ name := "r", targets :=
+    [.path ⟨.refParam "p", [.range "Range<u64>" 0 hi]⟩] }] }
+  let rootTy := fun r => if r == q.root then some t else none
+  (bindingTyped recordCells s rootTy act "Range<u64>" "r",
+    targetsShared recordCells Sym.own s rootTy {locals := [("r", "Range<u64>", .ref)]} act (fun _ => none) a)
+
+#eval expectEq "range element positions and sharing, including an empty re-slice"
+  ([("Array<u64>", 1), ("Paged<u64>", 1), ("Paged<u64>", 0), ("Array<u8>", 0), ("Record", 0)].map
+    fun (t, hi) => capturedRange t hi)
+  [(true, true), (true, true), (true, true), (true, false), (true, false)]
+
+/-! ## Premises beyond a single run
+
+Use the walk of all schedules with the same valuation at every node.
+For a holder rebound at a loop head, selection is independent of that
+valuation when its known steps mention no symbols (locHolds_congr).
+Check the absence of creations separately from stepRealizes. -/
+
+private def rowWalk (tc : TypeCells T) (L : Lowered) : List Bool :=
+  let ins := fun fn b => (analyzeBody tc (L.pr fn) b).pass.ins
+  let nodes := fun m =>
+    envFree L m && m.record && realizedAt L tc L.prog L.pr (fun p => some p) Sym.own ins m &&
+    m.strands.all fun st => st.frames.all fun f =>
+      match execRow st.reach (L.rowAt f.point f.act) m.store [] with
+      | .ok _ _ (.create ..) => false
+      | _ => true
+  let stable := (List.range L.prog.length).all fun fn =>
+    match L.prog[fn]? with
+    | none => false
+    | some b =>
+      (List.range (ins fn b).length).all fun j =>
+        match (ins fn b)[j]? with
+        | some (some a) => a.holders.all fun h =>
+          h.invalid.isSome || !(reboundAt b j).contains h.name ||
+            h.targets.all fun l => (l.known.steps.flatMap StepR.syms).isEmpty
+        | _ => true
+  [staticPremises tc L.pr L.prog, L.facts.isEmpty, constantsHeld tc L.prog (Machine.start L).store,
+    stable, walk L ({} : Env).unordered nodes (fun _ _ => ()) (fun _ _ => true) 24 () (Machine.start L)]
+
+#eval expectEq "payload binding and write, program, answers, constants, captures and walk"
+  ([payloadNames false, payloadNames true, payloadWrite false, payloadWrite true].map (rowWalk cells))
+  [List.replicate 5 true, [false, true, true, true, true],
+   List.replicate 5 true, [true, true, true, true, false]]
+#eval expectEq "payload binding, entry agreement at the selection"
+  ([false, true].map fun same => agreesIn (payloadNames same) (0, 4) (fun _ s => s)) [true, true]
+#eval expectEq "record field write, program, answers, constants, captures and walk"
+  (rowWalk recordCells joinedRecord) (List.replicate 5 true)
+#eval expectEq "record field write, run findings" (checkRun joinedRecord (cells := recordCells)).findings []
+
+/-! ## The parent at formation
+
+Both executions run the same declared program. Change only the first
+write of x. The binding of r selects x.0 before the row restores x. -/
+
+private def middlePair (wrong : Bool) : Lowered :=
+  let pair : Src T := .agg false 0 [lit (u 1), lit (u 2)]
+  { prog := [{
+      locals := [("x", "Pair", .own), ("r", "u64", .ref)],
+      nodes := [
+        nd [.init "x" pair, .formRef "r" (at_ "x" [.field 0]),
+          .assign (B "x") pair, .scopeExit []] [1],
+        nd [.scopeExit [["x", "r"]]] [2],
+        nd [retStatus 0] []] }],
+    patch := if wrong then [((0, 0), fun
+      | .write q _ next => .write q (.owned (u 7)) next
+      | row => row)] else [] }
+
+private def pairFormation (L : Lowered) : Option (List Bool) := do
+  let (m, f, .ok finalStore events ctl) ← stepAt L (0, 0) | none
+  let (st, _) ← rootFrame m
+  let (c, a, node) ← nodeAt? cells L.prog L.pr 0 0
+  let first :: binding :: _ := node.evs | none
+  let before := rowStoreBefore L m st f
+  let pre := capturesThrough c Sym.own f.act before a [first]
+  let now ← before pre.accesses
+  let xs := rowAccesses st.reach f.point (L.rowAt f.point f.act) m.store (RowEvent.accesses events).length
+  let atBind ← xs[pre.accesses]?
+  let p ← binding.formedPlace c "r"
+  let q := Place.binding f.act "x"
+  let field := q.below [0]
+  let r := Root.binding f.act "r"
+  let out := (evStep c pre.input binding).1
+  let h ← out.holders.find? (·.name == "r")
+  let [l] := h.targets | none
+  let G : TargetMap := fun _ => none
+  guard (pre.accesses == 1 && now.root? r == none && h.invalid.isNone &&
+    (resolve pre.input p).contains l && (resolveAccesses c pre.input p).isEmpty &&
+    atBind.access.place == Place.binding f.act "r" && atBind.after.root? r == some (.ref field) &&
+    targetsShared cells Sym.own now (frameTypes L st.frames now) c.body f.act G pre.input &&
+    finalStore.root? q.root == some (.owned (strct [u 1, u 2])))
+  let typed := fun s => RowEdit.route cells s q "Pair" field.path == some "u64"
+  let captured := captureSelection c Sym.own f.act pre (some now) binding "r"
+  let source := resolveFormation c Sym.own now f.act (boundSoFar f.act atBind.prior) p
+  let check := sourceTyped c Sym.own m.store now (frameTypes L st.frames now) f.act
+  guard (check pre.refs p "u64" == typed now &&
+    check (boundSoFar f.act atBind.prior) p "u64" == typed now)
+  return [captured.any (fun (_, sel, _) => (Held.ref field).selects sel),
+    source.any (fun sel => (Held.ref field).selects sel),
+    targetsShared cells Sym.own atBind.after (frameTypes L st.frames atBind.after) c.body f.act G out,
+    typed now, typed atBind.after, typed finalStore, fitsAfter c finalStore f.act a node.evs ctl.pendingDest]
+
+#eval expectEq "field binding between writes, program premises, entry and execution"
+  ([false, true].map fun wrong =>
+    let L := middlePair wrong
+    (premisesHold L, agreesIn L (0, 0) (fun _ s => s), runVerdict L, rowWalk cells L))
+  [(true, true, ([], [], none, some 0), List.replicate 5 true),
+   (true, true, ([], [], some "function 0 node 0: what it forms", some 0), [true, true, true, true, false])]
+#eval expectEq "capture, resolution, sharing, type before and after binding, final type and fit"
+  ([false, true].map fun wrong => pairFormation (middlePair wrong))
+  [some [true, true, true, true, true, true, true],
+   some [true, true, false, false, false, true, true]]
+
+/-! ## Replay requires resolved steps
+
+Compare an ordinary field with a trailing referent step in its
+known path or in a mapped suffix. These are inputs to the local walk. -/
+
+private def referentWalks : List (List Bool) :=
+  let q := Place.binding oneAct "x"
+  let p := q.below [0]
+  let s : Store := { roots := [(q.root, .owned (strct [u 1, u 2])), (.binding oneAct "r", .ref p)] }
+  let G : TargetMap := fun _ => some (.one q)
+  let rt := fun r => if r == q.root then some "Pair" else none
+  let body : Body T := {locals := [("x", "Pair", .own), ("r", "u64", .ref)]}
+  let write : Access := { kind := .write, place := p }
+  let locs : List (Loc T) := [.path (at_ "x" [.field 0]), .path (at_ "x" [.field 0, .deref]),
+    .cover (B "x") (1, "cur") [.field 0], .cover (B "x") (1, "cur") [.field 0, .deref]]
+  locs.map fun l =>
+    let w : RowSelection T := ⟨.ref p, [p], l⟩
+    [locHolds cells Sym.own s oneAct l [p] none, l.readsBelow cells Sym.own s G w.held,
+      w.held.qualified cells s rt body "r" && l.knownTyped cells Sym.own s rt oneAct &&
+        l.typedBelow cells Sym.own s rt G w.held,
+      keepsTests [] [] write w, wordsKept cells Sym.own s oneAct "r" write w,
+      argLocHolds cells Sym.own s oneAct l [p] none]
+
+#eval expectEq "known and mapped fields, selection, replay, types, target tests, reads and resolution"
+  referentWalks
+  [[true, true, true, true, true, true], [true, true, true, true, false, false],
+   [true, true, true, true, true, true], [true, true, true, true, true, false]]
+
+/-! ## Fresh payloads with identical physical positions [REF-1]
+
+The static answer names variant one. Change only the tag in the store.
+Both variants of E have two u64 fields at the same offsets. -/
+
+private def pairVariant (tag : Nat) : Owned :=
+  .agg false tag (Parts.ofList [some (u 7), some (u 9)])
+
+-- p is already bound in this row when r is formed. The last write
+-- to r removes all evidence of its first target from the final store.
+private def replacedPayload (tag : Nat) : Lowered :=
+  let elem := at_ "w" [.index "Slots<E>" 1]
+  { prog := [{
+      locals := [("w", "Slots<E>", .own), ("p", "E", .ref), ("r", "u64", .ref), ("y", "u64", .own)],
+      nodes := [
+        nd [.init "w" (.leaf (lit (full [pairVariant 0, pairVariant tag]))),
+            .init "y" (.leaf (lit (u 3)))] [1],
+        nd [.formRef "p" elem, .formRef "r" (via "p" [.payload 1 0]), .formRef "r" (B "y")] [2],
+        nd [.scopeExit [["w", "p", "r", "y"]]] [3],
+        nd [retStatus 0] []] }],
+    facts := [(0, .variant elem 1)] }
+
+private def payloadRecords (L : Lowered) : Option (List (String × Path)) := do
+  let (_, f, .ok s es _) ← stepAt L (0, 1) | none
+  guard (s.root? (.binding f.act "r") == some (.ref (Place.binding f.act "y")))
+  return es.filterMap fun
+    | .refBind (.binding _ "r") [⟨.binding _ x, path⟩] none => some (x, path)
+    | _ => none
+
+-- The reference follows the take of the old value [OP-12]. Its
+-- parameter is second even though it is the first explicit argument.
+private def updatePayload (tag : Nat) : Lowered :=
+  let field := at_ "e" [.payload 1 0]
+  { prog := {
+      locals := [("o", "Inner", .own), ("e", "E", .own)],
+      nodes := [
+        nd [.init "o" (.leaf (lit (strct [u 1]))), .init "e" (.leaf (lit (pairVariant tag)))] [1],
+        nd [.update (B "o") 1 [.ref field] [field]] [2],
+        nd [.scopeExit [["o", "e"]]] [3],
+        nd [retStatus 0] []] } :: OwnTesting.updateWithWrite.prog.drop 1,
+    facts := [(0, .variant (B "e") 1)] }
+
+#guard [0, 1].all fun tag =>
+  let bind := replacedPayload tag
+  let update := updatePayload tag
+  premisesHold bind && premisesHold update &&
+    payloadRecords bind == some [("w", [Layout.slots, 1, 0]), ("y", [])] &&
+    OwnTesting.exactArgument update (0, 1) 0 == some (true, true)
+
+#eval expectEq "current payload before rebinding and in an update argument"
+  ([replacedPayload 1, updatePayload 1].map runVerdict)
+  (List.replicate 2 ([], [], none, some 0))
+#eval expectEq "wrong payload before rebinding"
+  (runVerdict (replacedPayload 0)) ([], [], some "function 0 node 1: what it forms", some 0)
+#eval expectEq "wrong payload in an update argument"
+  (runVerdict (updatePayload 0)) ([], [], some "function 0 node 1: what it forms", some 0)
+
+/-! ## One location must justify both walks [REF-1, REF-4]
+
+An array holds a window. Both inner types give the same addresses and
+element type. Only Slots agrees with the declared inner storage. The
+two partial matches disagree on which walk uses Array instead. -/
+
+private def nestedAlternatives (empty : Bool) : List Bool :=
+  let outer := "Array<Slots<u64>>"
+  let tc := { cells with elem := fun t => if t == outer then some "Slots<u64>" else cells.elem t }
+  let q := Place.binding oneAct "a"
+  let inner := q.below [Layout.slots, 0]
+  let ts := if empty then [] else [inner.below [Layout.slots, 0]]
+  let held := if empty then Held.range inner [] else Held.ref (inner.below [Layout.slots, 0])
+  let s : Store := { roots := [(q.root, .owned (full [full [u 4]])), (.binding oneAct "r", held)] }
+  let rt := fun root => if root == q.root then some outer else none
+  let ty := if empty then "Range<u64>" else "u64"
+  let b : Body T := { locals := [("a", outer, .own), ("r", ty, .ref)] }
+  let G : TargetMap := fun _ => some (.one q)
+  let steps := fun t => [StepR.index outer 0, if empty then .range t 1 1 else .index t 0]
+  let alternative := fun t u => Loc.cover (at_ "a" (steps t)) (1, "cur") (steps u)
+  let partials := [alternative "Slots<u64>" "Array<u64>", alternative "Array<u64>" "Slots<u64>"]
+  let good := alternative "Slots<u64>" "Slots<u64>"
+  let shared := fun ls => targetsShared tc Sym.own s rt b oneAct G
+    { holders := [{ name := "r", targets := ls }] }
+  [(good :: partials).all fun l =>
+      locHolds tc Sym.own s oneAct l ts held.base && l.readsBelow tc Sym.own s G held,
+    shared (partials ++ [good]), shared partials]
+
+#eval expectEq "nested element and empty range need one compatible alternative"
+  ([false, true].map nestedAlternatives) (List.replicate 2 [true, true, false])
 
 end OwnTargets

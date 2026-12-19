@@ -4,14 +4,13 @@
 # $GITHUB_OUTPUT, after .github/gate-scope.sh has decided by the event that
 # the run checks.
 #
-# A revision on main is checked whole: a push to main, a nightly run of
-# nightly.yml and a manual run on main. Any other revision is a change: what
-# differs between its merge base with origin/main and itself. The workflow
-# checks a change only where the change touches a path that the workflow's
-# jobs read, and says so where it does not (AGENTS.md, "Branch and main
-# boundary", item 4). What a change left unchecked, the nightly run on main
-# checks, and so does the push to main of a change that is not an engine merge
-# (.github/gate-scope.sh).
+# A batch dispatch reads the change from its verified manifest base to HEAD,
+# including when the batch tail is already on main. An ordinary branch run
+# reads the change from the merge base of origin/main and HEAD. Each checks
+# only if its change touches a path the workflow's jobs read (AGENTS.md,
+# "Branch and main boundary", item 4). An ordinary run of a revision on main
+# checks it whole, including the weekly run on main's head and each main push
+# selected by .github/gate-scope.sh.
 #
 # The table below names what each workflow's jobs read. An entry names a file
 # or a directory and everything under it. A changed path takes the row of the
@@ -73,9 +72,12 @@ README.zh-CN.md                           read        read
 .github/workflows/io-hosts.yml            -           read
 .github/gate-scope.sh                     read        read
 .github/change-scope.sh                   read        read
+.github/lot-check.py                      read        read
+.github/lot_manifest.py                   read        read
 .github/llvm-major                        read        read
 .github/host-toolchain.sh                 read        read
 .github/run-check.pl                      read        read
+.github/junit.py                          read        read
 .github/time-budgets.txt                  read        read
 .github/toolchain/fetch-llvm-mingw.sh     -           read
 .github/toolchain/llvm-assets.json        -           read
@@ -97,7 +99,7 @@ proof                                     -           -
 research                                  -           -
 spec                                      -           -
 tests                                     -           -
-wf-agents.toml                            -           -
+wf-agents.toml                            read        read
 EOF
 }
 
@@ -188,19 +190,24 @@ case "${1:-}" in
     *)
         [ "$#" = 1 ] || fail 'usage: change-scope.sh WORKFLOW'
         workflow=$1
-        main=$(git rev-parse --verify --quiet 'refs/remotes/origin/main^{commit}') ||
-            fail 'refs/remotes/origin/main does not exist; check out with fetch-depth 0'
         head=$(git rev-parse --verify --quiet 'HEAD^{commit}') ||
             fail 'HEAD is not a commit'
-        if git merge-base --is-ancestor "$head" "$main"; then
-            # The table is read here too, so a broken table fails every run.
-            decide "$workflow" "$head" < /dev/null > /dev/null
-            printf 'needed=true\nwhy=%s.yml checks %s whole, a revision on main\n' \
-                "$workflow" "$(printf '%.12s' "$head")"
-            exit 0
+        if [ -n "${WHITEFOOT_LOT_MANIFEST:-}" ]; then
+            here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+            base=$(python3 -B "$here/lot_manifest.py" base)
+        else
+            main=$(git rev-parse --verify --quiet 'refs/remotes/origin/main^{commit}') ||
+                fail 'refs/remotes/origin/main does not exist; check out with fetch-depth 0'
+            if git merge-base --is-ancestor "$head" "$main"; then
+                # The table is read here too, so a broken table fails every run.
+                decide "$workflow" "$head" < /dev/null > /dev/null
+                printf 'needed=true\nwhy=%s.yml checks %s whole, a revision on main\n' \
+                    "$workflow" "$(printf '%.12s' "$head")"
+                exit 0
+            fi
+            base=$(git merge-base "$main" "$head") ||
+                fail "origin/main $(printf '%.12s' "$main") and HEAD $(printf '%.12s' "$head") have no merge base"
         fi
-        base=$(git merge-base "$main" "$head") ||
-            fail "origin/main $(printf '%.12s' "$main") and HEAD $(printf '%.12s' "$head") have no merge base"
         changes=$(git -c core.quotePath=false diff --name-only --no-renames "$base" "$head") ||
             fail "cannot list the change from $(printf '%.12s' "$base")"
         printf 'change-scope: the change from %s to %s, for %s.yml:\n' \

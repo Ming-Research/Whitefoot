@@ -260,6 +260,14 @@ impl<'f> State<'f> {
         self.values.note_type(value, ty)
     }
 
+    #[cfg(test)]
+    pub(crate) fn wait_parameter(&mut self, ty: CheckedType) -> Result<ValueId, StateFailure> {
+        let ordinal = u32::try_from(self.values.nodes().len()).map_err(|_| StateFailure("too many values".to_owned()))?;
+        let value = self.values.intern(Node::WaitParameter(ordinal));
+        self.note_type(value, ty)?;
+        Ok(value)
+    }
+
     /// The checked type an analysis-phase type names.
     pub(crate) fn checked(&self, ty: IrType) -> Option<CheckedType> {
         match ty {

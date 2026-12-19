@@ -76,6 +76,17 @@ theorem functionCheck_typed (pr : Params) (l3 : L3Params) (p : Modules.Program) 
     chapter6InstanceCheck pr l3 (p.typed pr l3) k = chapter6InstanceCheck pr l3 p k := by
   simp only [chapter6InstanceCheck, untypedTyped]
 
+/-- A definition supplies the scope, and otherwise the callable
+declaration does [MOD-8]. -/
+theorem selectedScope (selected : instanceScope pr l3 p r = some sc) :
+    Defined pr l3 p r sc ∨ boundaryScope pr l3 p r = some sc := by
+  cases defn : Modules.definitionOf p r with
+  | some src =>
+    obtain ⟨m, f, d⟩ := src
+    simp only [instanceScope, defn, Option.some.injEq] at selected
+    exact .inl ⟨m, f, d, defn, selected.symm⟩
+  | none => exact .inr (by simpa only [instanceScope, defn] using selected)
+
 theorem functionReadback (src : SourceFormat p)
     (decls : Declarations (Inventory.ofProgram pr l3 p))
     (faithful : EncodingFaithful enc) (view : ViewOf enc pr l3 p)
@@ -86,12 +97,10 @@ theorem functionReadback (src : SourceFormat p)
   constructor
   · intro absent
     simp only [absent]
-  · rintro _ ⟨m, f, d, body, rfl⟩
-    have defined : Defined pr l3 p i.fn (NameScope.of pr l3 p m f d) := ⟨m, f, d, body, rfl⟩
-    have read := readFunctionArguments src decls faithful view entry reach (.inl defined)
+  · intro sc selected
+    have read := readFunctionArguments src decls faithful view entry reach (selectedScope selected)
     refine ⟨read, ?_⟩
-    change instanceArgs _ (typeBinders d.header.generics).length _ = _ at read
-    simp only [body, read]
+    simp only [selected, read]
     rfl
 
 end L3

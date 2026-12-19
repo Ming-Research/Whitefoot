@@ -1,10 +1,80 @@
 import Whitefoot.TypeProof.Dependencies
+import Whitefoot.OpTable
 
 /-! # Sources of the premises supplied to type and instance judgments -/
 
 namespace Kernel
 namespace L3
 open Modules (Program Params Site Inst DeclRef TyRef Rejection)
+
+/-- A PRE-1 result before substitution. Only the signature's own binders
+can supply variable parts. Thus a program nominal at any depth must come
+from a type actual, and literal substitution leaves no const expression. -/
+def resultTemplate (inv : Inventory) (nt nc : Nat) (t : Ty) : Bool :=
+  t.withArgs.all fun
+    | .param k => decide (k < nt)
+    | .run .. | .named (.program ..) .. => false
+    | .named id ts cs =>
+      (inv.find? id).any fun d =>
+        ts.length == d.tparams.length &&
+        (cs.length == d.cparams || (cs.isEmpty && hasRuntimeCapacity id)) &&
+        cs.all fun
+          | .param k => decide (k < nc)
+          | .lit n => decide (n < 2 ^ 64)
+          | _ => false
+    | x => primTy x.text == some x
+
+def preludeResults (cx : TCtx) (n : String) (site : Site) (sig : Modules.Sig) : Bool :=
+  let sc := NameScope.of cx.sc.pr cx.sc.l3 cx.sc.p cx.sc.m cx.sc.f
+    { kind := .func, name := n, header := sig, site }
+  sig.results.all fun x =>
+    x.kind != "&" && (elabTy sc none default x.ty).toOption.any
+      (resultTemplate cx.inv (typeBinders sig.generics).length (constBinders sig.generics).length)
+
+/-- Check the inputs at the same uses as callTy and exprTy. A table
+disagreement is a failed premise about the supplier, never a diagnostic. -/
+def externalAt (cx : TCtx) (i : Nat) (e : Modules.ExprW) : Bool :=
+  let pt := some i
+  let operand := fun a => (Id.run ((atomTy cx pt a).run {})).1.bind MT.ownedTy?
+  let agrees := fun name args ts =>
+    cx.sc.l3.opResult name args ts == opRowType cx.inv cx.bounds name args ts
+  match e with
+  | .atom _ => true
+  | .infix op l r _ =>
+    match operand l, operand r with
+    | some x, some y => agrees op [] [x, y]
+    | _, _ => true
+  | .call c =>
+    match (Id.run ((resolveCallee cx pt c).run {})).1 with
+    | some (.op n) =>
+      let args := c.targs.filterMap fun w => (elabTy cx.sc pt c.site w).toOption
+      agrees n args (c.args.filterMap fun x => operand x.2)
+    | some (.prelude n) =>
+      match cx.sc.l3.prelSig n with
+      | some sig => preludeResults cx n c.site sig
+      | none => true
+    | _ => true
+
+/-- CONST-1 reads the receiving header independently of the result
+template. A literal has no name whose type could expose a noninteger
+receiver. Include raw function arguments and introduced interfaces. -/
+private def integerReceivers (sc : NameScope) : Bool :=
+  (sc.d.constSlots sc).all fun slot =>
+    match slot.receiver with
+    | some ty => ty.intRange?.isSome
+    | none => true
+
+def externalResults (pr : Params) (l3 : L3Params) (p : Program) : Bool :=
+  let inv := Inventory.ofProgram pr l3 p
+  p.unitModules.all fun m => (moduleDecls p m).all fun (f, d) =>
+    let sc := NameScope.of pr l3 p m f d
+    let cx := (typeDecl sc inv).2
+    integerReceivers sc && (d.header.generics.all fun g =>
+      g.kind != "interface" || (groupScope sc g).toList.all fun (_, src) => integerReceivers src) &&
+    (Modules.indexed d.stmts).all fun (i, s) => s.exprs.all (externalAt cx i)
+
+def ExternalResults (pr : Params) (l3 : L3Params) (p : Program) : Prop :=
+  externalResults pr l3 p = true
 
 def OwnHeap (inv : Inventory) (t : Ty) : Prop :=
   let storage := (rowOf inv t).storage
@@ -74,7 +144,16 @@ def ViewOf (enc : Encoding) (pr : Params) (l3 : L3Params) (p : Program) : Prop :
     (∀ j site, Modules.CallStep.inst j site ∈ Modules.callsOf pr typed key ↔
       ∃ dst, Requests pr l3 p i dst site ∧ j = enc.pack dst) ∧
     (∀ ref, ref ∈ Modules.typesOf typed key ↔
-      ∃ t, TypeRoot pr l3 p i t ∧ ref = t.toTyRef 0)
+      ∃ t, TypeRoot pr l3 p i t ∧ ref = t.toTyRef 0) ∧
+    key = encoding.pack i
+
+/-- A call site can name several instances. The forward key keeps the
+same requester at its row even when the typed calls admit several views. -/
+theorem ViewOf.agree {enc enc' : Encoding} {pr : Params} {l3 : L3Params}
+    {p : Program} {r : Modules.DeclRef} {i : Instance}
+    (v : ViewOf enc pr l3 p) (w : ViewOf enc' pr l3 p)
+    (entry : Entry pr l3 p r) (reach : Reachable pr l3 p r i) : enc.pack i = enc'.pack i :=
+  (v r entry i reach).2.2.2.2.2.2.2.2.trans (w r entry i reach).2.2.2.2.2.2.2.2.symm
 
 /-- Select an application by its root and head token. A nested FN-3
 group contributes to the enclosing header. The interface application
@@ -292,11 +371,7 @@ request to the report after choosing one visit for this key. -/
 def nominalFaults (inv : Inventory) (d : NominalDemand) : List Rejection :=
   let sc := d.scope
   let ρ := constants d.args
-  let fields := sc.d.fields.filterMap fun f =>
-    let t := (elabTy! sc none f.ty).subst (typeParts d.args) ρ
-    let place := if f.payload then ValuePlace.payloadField else ValuePlace.field
-    (judgeType9 inv [⟨.value t, place, .targ⟩]).toRejection f.site
-  constQuestions sc ρ ++ fields
+  constQuestions sc ρ ++ placementReports inv (nominalPlacementQuestions sc (typeParts d.args) ρ)
 
 /-- A caller may infer a type from a successor whose concrete field
 check fails. Only success across this entry justifies layout queries. -/
@@ -439,7 +514,7 @@ def ModuleVerdictSources : Prop :=
 /-- #1270. Module acceptance gives each declaration's value types, placement
 questions and written const arguments within its scope (`ScopeTypes`). -/
 def ScopeTypeSources : Prop :=
-  ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u →
+  ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u → L3.ExternalResults pr l3 p →
     let inv := Inventory.ofProgram pr l3 p
     ∀ m ∈ p.unitModules, ∀ f d, (f, d) ∈ moduleDecls p m →
       L3.ScopeTypes (NameScope.of pr l3 p m f d) inv
@@ -447,14 +522,15 @@ def ScopeTypeSources : Prop :=
 /-- #1271. One faithful instance encoder relates the typed view of every
 accepted program to its instances (`ViewOf`). -/
 def ViewSources : Prop :=
-  ∃ enc, L3.EncodingFaithful enc ∧ ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u → L3.ViewOf enc pr l3 p
+  ∃ enc, L3.EncodingFaithful enc ∧ ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u →
+    L3.ExternalResults pr l3 p → L3.ViewOf enc pr l3 p
 
 /-- #1272. Under a faithful encoder that relates an accepted program's typed
 view to its instances, each type root of a successful entry is stored,
 concrete and on no layout cycle. -/
 def SuccessfulRootsHold : Prop :=
   ∀ enc, L3.EncodingFaithful enc → ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u →
-    L3.ViewOf enc pr l3 p → L3.SuccessfulRoots enc pr l3 p
+    L3.ExternalResults pr l3 p → L3.ViewOf enc pr l3 p → L3.SuccessfulRoots enc pr l3 p
 
 /-- In particular, module acceptance supplies the FN-6 premise at
 the original records. The instance encoder is common to all programs and
@@ -467,9 +543,9 @@ def TypedViewSources : Prop :=
     (∀ e, L3.Selected pr l3 p e →
       let r := Modules.entryFunction (p.typed pr l3).ownRoot e
       L3.Entry pr l3 p r ∧ ∀ sc, L3.Defined pr l3 p r sc → L3.header sc = []) ∧
-    ∀ m ∈ p.unitModules, ∀ f d, (f, d) ∈ moduleDecls p m →
-      L3.ScopeTypes (NameScope.of pr l3 p m f d) inv) ∧
+    (L3.ExternalResults pr l3 p → ∀ m ∈ p.unitModules, ∀ f d, (f, d) ∈ moduleDecls p m →
+      L3.ScopeTypes (NameScope.of pr l3 p m f d) inv)) ∧
   ∃ enc, L3.EncodingFaithful enc ∧ ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u →
-    L3.ViewOf enc pr l3 p ∧ L3.SuccessfulRoots enc pr l3 p
+    L3.ExternalResults pr l3 p → L3.ViewOf enc pr l3 p ∧ L3.SuccessfulRoots enc pr l3 p
 
 end Kernel

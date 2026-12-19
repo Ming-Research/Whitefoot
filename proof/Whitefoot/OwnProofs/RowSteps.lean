@@ -203,14 +203,14 @@ private theorem access_at {tc : TypeCells Ty} {val : Valuation} {entry : Store} 
 /-- The access a step makes after the records `acc ++ pre` is at the written
 place of the static access at its index (`accessHeld`), in the store before
 it, given the walk of the held accesses from the records `acc` on. -/
-private theorem held_at [DecidableEq Ty] {c : Ctx Ty} {val : Valuation} {entry : Store}
+private theorem held_at [DecidableEq Ty] {rt : Store → Root → Option Ty} {c : Ctx Ty} {val : Valuation} {entry : Store}
     {before : Nat → Option Store} {act : ActId}
     {a : Access} {v : Option Held} {post : List RowEvent} {sa : SAccess Ty} (pre : List RowEvent) :
     ∀ (acc : List RowEvent) (ss : List (SAccess Ty)),
-      accessesHeldFrom c val entry before act acc (pre ++ .access a v :: post) ss = true →
+      accessesHeldFrom c val entry before rt act acc (pre ++ .access a v :: post) ss = true →
       ss[(RowEvent.accesses pre).length]? = some sa →
       (before (RowEvent.accesses (acc ++ pre)).length).any
-        (fun now => accessHeld c val entry now act (acc ++ pre) a sa) = true := by
+        (fun now => accessHeld c val entry now (rt now) act (acc ++ pre) a sa) = true := by
   induction pre with
   | nil =>
     intro acc ss h hi
@@ -407,20 +407,29 @@ theorem heldFitsWithHoles : HeldFitsWithHoles := by
 section
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
-/-- The static access at this point is determined by the row's complete
-realization and the number of preceding accesses. -/
-theorem RowAccess.matched {d : RowContext C P Ty} (x : RowAccess d) : x.Matched := by
+/-- The action and result checks with the context and input of this row. -/
+theorem RowContext.stepChecks (d : RowContext C P Ty) :
+    stepActs d.context d.fn d.R.prog d.R.nodeOf d.st.frames (d.R.val d.m d.f) d.m.store d.f.act d.snapshot
+      d.input d.node d.store d.events d.ctl = true ∧
+    stepLeaves d.context d.R.prog (d.R.val d.m d.f) d.m.store d.f.act d.snapshot
+      d.input d.node d.store d.events d.ctl = true := by
   obtain ⟨fn, j, point, real⟩ := realizes_at d.reached.1 d.running
   rw [d.point] at point
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
   have ok := d.result
   unfold Realized.result at ok
   rw [ok] at real
-  obtain ⟨c, st, node, atNode, acts, _⟩ := stepRealizes_ok real
+  obtain ⟨c, st, node, atNode, acts, leaves⟩ := stepRealizes_ok real
   have ins := Realized.ins_of_stateAt d.body d.state
   simp only [nodeAt?, d.body, ins, Option.bind_some, id, d.atNode, Option.some.injEq, Prod.mk.injEq] at atNode
   obtain ⟨rfl, rfl, rfl⟩ := atNode
-  unfold stepActs at acts
+  exact ⟨acts, leaves⟩
+
+/-- The static access at this point is determined by the row's complete
+realization and the number of preceding accesses. -/
+theorem RowAccess.matched {d : RowContext C P Ty} (x : RowAccess d) : x.Matched := by
+  have acts := d.stepChecks.1
+  unfold RowContext.snapshot RowContext.context stepActs at acts
   simp only [Bool.and_eq_true] at acts
   have hm := acts.1.2
   have hheld := acts.1.1.2
@@ -452,13 +461,17 @@ theorem RowAccess.matched {d : RowContext C P Ty} (x : RowAccess d) : x.Matched 
 /-! ## The last binding and the accesses after it -/
 
 /-- No binding in the row. Read the actual selection from the entry
-agreement, with the very same valuation and stack root types: the frame
-invariant holds the typed position, and the shape with no hole. -/
+agreement and target sharing, with the same valuation and stack root
+types. Sharing chooses the qualified location. Agreement supplies
+existence, validity, the typed position and the shape with no hole. -/
 private theorem selected_on_entry (d : RowContext C P Ty) (h : Holder Ty)
     (hin : h ∈ d.input.holders) (hv : h.invalid = none) :
     ∃ w, RowSelected d h d.m.store [] w := by
-  obtain ⟨v, ts, root, targets, anyLoc, existsAt, valid, fit⟩ := holder_of_frameAgrees d.agrees hin hv
-  obtain ⟨loc, mem, selected⟩ := List.any_eq_true.mp anyLoc
+  obtain ⟨v, ts, root, targets, _, existsAt, valid, fit⟩ := holder_of_frameAgrees d.agrees hin hv
+  obtain ⟨G, shared⟩ := d.shares
+  have hit := List.all_eq_true.mp shared h hin
+  simp only [hv, Option.isSome_none, Bool.false_or, root, targets, Bool.and_eq_true, List.any_eq_true] at hit
+  obtain ⟨qualified, loc, mem, ⟨selected, known⟩, _⟩ := hit
   have empty : (d.m.afterRow d.strand d.m.store []).trace = d.m.trace := by
     cases hr : d.m.record <;>
       simp [Machine.afterRow, Machine.emit, Machine.noteClaims, RowEvent.accesses, hr]
@@ -471,7 +484,7 @@ private theorem selected_on_entry (d : RowContext C P Ty) (h : Holder Ty)
     simp only [hv, Option.isSome_none, Bool.false_or] at t
     exact t
   refine ⟨⟨v, ts, loc⟩, RowSelected.intro root targets mem selected existsAt ?_ typed
-    (fun _ => heldFitsWithHoles Ty _ _ _ _ _ _ fit)⟩
+    (fun _ => heldFitsWithHoles Ty _ _ _ _ _ _ fit) qualified known⟩
   rw [empty]
   exact valid
 

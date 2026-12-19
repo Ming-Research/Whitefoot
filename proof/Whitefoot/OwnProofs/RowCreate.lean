@@ -435,8 +435,8 @@ theorem finish {R : Realized C P Ty} {m m' : Machine P} {st : Strand P} (hseq : 
   have eqb := Option.some.inj (hb.symm.trans body)
   subst b'
   have carried : CapturesCarried R.tc (reboundAt b k) a' (R.val m f) (R.val m' g) m'.store f.act :=
-    (capturesKept_of_realizes real m m' s s s st z f g reach step hs (by rw [hfr]; exact List.mem_cons_self)
-      here rfl).1 callers rfl fn k b a' hk hb (Realized.ins_of_stateAt hb input)
+    ((capturesKept_of_realizes real m m' s s s st z f g reach step hs (by rw [hfr]; exact List.mem_cons_self)
+      here rfl).1 callers rfl fn k b a' hk hb (Realized.ins_of_stateAt hb input)).1
   have next := edgeKeepsAgreement C P Ty R fn j k b node out a' _ _ _ _ _ _ [] []
     real.1 real.2.1 hb hn he ho input carried top
   have types : R.rootTy (g :: callers) = R.rootTy st.frames := by
@@ -625,11 +625,11 @@ theorem Safe.life (h : Safe m) {q : ObjId}
     | (cases he; exact ⟨(h.replace _ _).emit _ _ (by simp), by simp [Jobs, NoReceiver]⟩)
 
 theorem Safe.drop (h : Safe m) (s : StrandId) (act : ActId) :
-    Safe { (m.emit s (activationEnd m.store act)) with
-      store := (m.emit s (activationEnd m.store act)).store.dropActivation act } := by
-  have hs := h.emit s (activationEnd m.store act) (by
-    unfold activationEnd
-    split <;> simp)
+    Safe ((m.emit s (activationEnd m act)).dropActivation act) := by
+  have hs := h.emit s (activationEnd m act) (by
+    intro k hk
+    obtain ⟨_, rfl⟩ := activationEnd_scope hk
+    simp)
   exact ⟨hs.record, hs.strands, fun o ho => (hs.tracked o ho).drop act⟩
 
 theorem Safe.pending (h : Safe m) {st : Strand P} {p : Pending} {eff : List Effect}
@@ -728,9 +728,14 @@ theorem Safe.control (h : Safe m) {st : Strand P} {env : Env} {f : Frame P} {fs 
       exact ⟨h.record, h.strands, h.tracked⟩
     cases fs with
     | nil =>
-      simp only [applyControl] at he
+      simp only [applyControl, hw] at he
       repeat' split at he
-      all_goals first | (cases he; done) | (cases he; exact ended) | (cases he; exact h.install hw hj)
+      all_goals first
+        | (cases he; done)
+        | (cases he; exact ended)
+        | (rename_i write; have saved := h.write write; cases he
+           exact saved.install hw (by simp [Jobs, NoReceiver]))
+        | (cases he; exact h.install hw hj)
     | cons g rest =>
       have pairs : (if !f.dests.isEmpty then (f.dests.map st.reached).zip (result.map Held.owned)
                     else []) = (f.dests.map st.reached).zip (result.map Held.owned) := by
@@ -892,6 +897,10 @@ theorem formation_roots (hseq : prog.sequential = true) (ht : callsTyped tc prog
   cases e <;> try exact True.intro
   case atomicBegin =>
     exact absurd (Program.sequential_mem hseq (List.mem_of_getElem? hb) hn he) (by simp [Ev.concurrent])
+  case selectRef =>
+    simp only [evTyped, Bool.and_eq_true] at h
+    obtain ⟨_, h⟩ := h
+    split at h <;> first | contradiction | exact typed_root (b := b) (tc := tc) (by assumption)
   all_goals
     simp only [evTyped] at h
     split at h <;> first | contradiction | exact typed_root (b := b) (tc := tc) (by assumption)
@@ -1075,7 +1084,7 @@ theorem Checked.captures (h : Checked c evs) {s : CaptureState Ty}
     rcases hb with here | old
     · obtain ⟨x, _, rfl⟩ := List.mem_map.mp here
       cases he : (evStep c s.input e).1.holders.find? (·.name == x) with
-      | none => simp [he, Paths]
+      | none => simp [Paths]
       | some g =>
         simpa [he] using hg'.holders.paths g (List.mem_of_find?_eq_some he)
     · exact prior cap old
@@ -1310,7 +1319,7 @@ theorem origins_at {R : Realized C P Ty} (hseq : R.prog.sequential = true)
       split at hm
       · contradiction
       · obtain ⟨l, hl, hit⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp hm).1
-        obtain ⟨hd, hr⟩ := check.bound hg hb l hl
+        obtain ⟨hd, hr, _⟩ := check.bound hg hb l hl
         exact h.formation hd (by rw [known_root]; exact hr) hit
     · rcases Bool.or_eq_true_iff.mp ht with ht | ht
       · exact h.transferBind check hg ht
@@ -2160,7 +2169,7 @@ theorem createStepAgrees_of_obligations
   subst b'
   subst a'
   have after := row C P Ty R m s st f fn j b node input _ store es _ hf.1 run point hb hn
-    (ordinary form last) state out hag (Realized.shares_of_running hf.2.2.2.2 run point state) res
+    (ordinary form last) state out hag (Realized.shares_of_running hf.2.2.2.2 run point hb state) res
   obtain ⟨ty', dest⟩ := destination (R := R) (callers := callers) (store := store) hseq real point hb hn form last state out
   rw [← hfr] at dest
   have outside : passedRefsOutside store f.act = true := by

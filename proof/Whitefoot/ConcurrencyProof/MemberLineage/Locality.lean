@@ -193,11 +193,11 @@ theorem Quiet.emit (m : Machine P) (s : StrandId) (ks : List EvKind)
   split
   · refine ⟨rfl, rfl, rfl, fun h => ⟨h, rfl⟩,
       ⟨ks.map (fun k => (⟨s, k, m.originOf s, false⟩ : Event)), ?_, ?_⟩⟩
-    · simp only [Array.toList_append, List.toList_toArray]
+    · simp only [Array.toList_append]
     · intro e mem
       obtain ⟨k, hk, rfl⟩ := List.mem_map.mp mem
       exact ok k hk
-  · exact .refl _
+  · exact ⟨rfl, rfl, rfl, fun h => ⟨h, rfl⟩, .same rfl⟩
 
 theorem Quiet.mark (h : Quiet o ids m n) : Quiet o ids m (n.markHost m.trace.size) := by
   obtain ⟨es, trace, localEvents⟩ := h.trace
