@@ -352,24 +352,25 @@ def arrivalCalls (L : Lowered) (pt : Pt) :
         (callsAfter m' ((callAt L m vals).toList ++ calls))
     | none => none
 
-/-- Whether a place one of the call's written paths selects covers `q`. -/
-def callCovers (cells : TypeCells T) (c : CallMade) (m : Machine Pt) (vals : Vals) (q : Place) : Bool :=
-  c.writes.any fun w => (selPlaces cells (valOf vals c.caller.act) m.store c.caller.act w).any (·.covers q)
+/-- Whether a place one of the call's written paths selects, in the store its
+calling row left and under the values of the symbols there, covers `q`. -/
+def callCovers (cells : TypeCells T) (c : CallMade) (q : Place) : Bool :=
+  c.writes.any fun w => (selPlaces cells (valOf c.vals c.caller.act) c.store c.caller.act w).any (·.covers q)
 
 /-- For each external write among the events `evs` of the running frame `f`
 at depth `depth`, whether the call one frame below, whose callee's frame `f`
 is, covers it. -/
-def coveredBy (cells : TypeCells T) (m : Machine Pt) (vals : Vals) (calls : List CallMade) (depth : Nat)
-    (f : Frame Pt) (evs : List RowEvent) : List Bool :=
+def coveredBy (cells : TypeCells T) (calls : List CallMade) (depth : Nat) (f : Frame Pt)
+    (evs : List RowEvent) : List Bool :=
   let call := calls.find? (·.depth + 1 == depth)
-  (externalWrites f evs).map fun q => call.any (callCovers cells · m vals q)
+  (externalWrites f evs).map fun q => call.any (callCovers cells · q)
 
 /-- `coveredBy` at the first step at `pt`. -/
 def callCovered (L : Lowered) (pt : Pt) (cells : TypeCells T := OwnFixture.cells) : Option (List Bool) := do
-  let (m, vals, calls) ← arrivalCalls L pt 400 0 (Machine.start L) [] []
+  let (m, _, calls) ← arrivalCalls L pt 400 0 (Machine.start L) [] []
   let (st, f) ← rootFrame m
   let .ok _ evs _ := execRow st.reach (L.rowAt pt f.act) m.store [] | none
-  return coveredBy cells m vals calls st.frames.length f evs
+  return coveredBy cells calls st.frames.length f evs
 
 /-- Agreement before the step, whether the call covers each external write
 (`coveredBy`), and failures in the exact stack suffix of
@@ -383,7 +384,7 @@ def waitingAt (L : Lowered) (pt : Pt) : Option (Bool × List Bool × List String
   let before := stackChecks L vals m st.frames st.frames [] [] none
   let after := stackChecks L vals (m.afterRow st.id store evs) st.frames (g :: rest)
     (ctl.pendingDest ++ f.dests) [] (some f)
-  return (before.isEmpty, coveredBy cells m vals calls st.frames.length f evs, after.map Prod.snd)
+  return (before.isEmpty, coveredBy cells calls st.frames.length f evs, after.map Prod.snd)
 
 /-- Does argument i hold the selected reference, including a range's base
 and ordered elements, in the store before and after the events? -/
