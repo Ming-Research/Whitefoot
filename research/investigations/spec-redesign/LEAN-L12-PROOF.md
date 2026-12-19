@@ -1233,7 +1233,7 @@ of a link are optional held values. This uses precisely the relation
 the comparison from two starts gives at a child's return.
 
 The actual join must succeed from the available locations and values
-alone. In addition, #1129 must show that for **every** such chain starting
+alone. In addition, #1129 shows that for **every** such chain starting
 at the target's value before reduction the joined target holds its last
 value. For an operation, the identity law identifies the returned copy
 with the contribution. For a mark, an absent copy keeps the previous
@@ -1250,8 +1250,7 @@ machines. `JoinSegments.chain` projects a column of these links.
 and applies `JoinReduced.endpoint` to recover the storage comparison.
 
 This leaves separate obligations to establish availability from
-`MemberWaiting`, execute the actual reduction and removal of activations,
-transfer the child's steps between the two stacks, and assemble the
+`MemberWaiting`, transfer the child's steps between the two stacks, and assemble the
 storage and origin comparison after all the children. They meet at a
 single committed successor. The first ordinary step uses the restored
 position and the source premises at that successor. A successful
@@ -1705,7 +1704,7 @@ exact statements have proofs.
 owner. #1034 keeps the field witness of section 4, corrects the shared
 premise and proves the composition and first-step implication conditional
 on the statements below and, for the first step, the ordinary step and
-place statements. The five proofs are open. Each can proceed from the
+place statements. Each component can proceed from the
 statements in `ConcurrencyLemmas.lean`. Only the single-child statement
 enters another of the five, as a premise of the ordered replay.
 The files are under `proof/Whitefoot/ConcurrencyProof/`.
@@ -1714,9 +1713,18 @@ The files are under `proof/Whitefoot/ConcurrencyProof/`.
 | --- | --- | --- |
 | #1127 | `JoinLaunch.lean`, `MemberJoinLaunch` | From the paused position and the actual launch, give the first step on the starter in isolation. Match the ordered entries, ids, keys, argument bindings, fresh activations, frames and origins. Keep the continuation below those frames, also for an empty list. |
 | #1128 | `JoinAvailable.lean`, `MemberJoinAvailable` | From the waiting comparison, readiness and outside protection, give the live, separate targets with their rights and initial contents, and the copies still available from the completed children. Match each copy to its child's isolated return. Include an absent mark, and an operation copy even with no contribution. |
-| #1129 | `JoinReduce.lean`, `MemberJoinReduce` | Given those locations and values, produce the actual raw step with empty effects. Show that each target agrees with the endpoint of every corresponding chain of `Family.Leaves` from section 4. Preserve other storage, remove exactly the child activations and restore the starter, its continuation, membership and counts. |
+| #1129 | `JoinReduce.lean`, `MemberJoinReduce` (proved) | Given those locations and values, produce the actual raw step with empty effects. Show that each target agrees with the endpoint of every corresponding chain of `Family.Leaves` from section 4. Preserve other storage, remove exactly the child activations and restore the starter, its continuation, membership and counts. |
 | #1130 | `JoinReplay.lean`, `MemberJoinReplay` | Transfer a completed child's execution from varied legal copies to its frame on the starter, given the corresponding inputs after earlier siblings. Give a finite segment, the values it leaves, its changes outside the copies and its remaining stack. Include return cleanup and origin counts. |
 | #1131 | `JoinOrder.lean`, `MemberJoinOrder` | From the launch, available copies, reduction description and one-child transfer, compose the segments in entry order. Give their links, initial values, control, descendant counts and the protected storage comparison given agreement at the reduced targets. |
+
+The proof of `memberJoinReduce` applies the lemma `suffix` to the whole
+list of cells at column zero. The lemma proves that `reduceCells` succeeds
+for any suffix at its starting column. Writing the first target preserves
+every later target, including a sibling field under the same aggregate,
+and every copy in a child activation. Reducing the remaining cells
+preserves the first result. The children have no result destinations to
+fill, and dropping their activations keeps every target. The proof uses
+the chain only to identify the final value.
 
 `memberJoinFrom_of` proves `MemberResume` for **each** start witnessing
 the paused position at the given isolated machine. Choosing a different
@@ -1738,8 +1746,8 @@ Given an actual join transition, `memberJoinFirstStep_of` uses
 successor, the running position and the place and ordinary transfers
 exclude a stuck first step. Neither
 the join nor the first-step proof takes the prefix induction as a premise.
-Section 8 keeps the five statements and the join open until their
-unconditional proofs are available.
+Section 8 keeps each remaining statement and the join open until its
+unconditional proof is available.
 
 **How the frame lemmas divide.** A strand's step is not only a row's
 control: `stepStrand` also steps by an owed release or end of life and by

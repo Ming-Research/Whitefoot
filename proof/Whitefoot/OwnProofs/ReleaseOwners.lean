@@ -1807,7 +1807,7 @@ private def SafePending (ps : List Pending) : Prop :=
 
 private def Valid (R : Realized C P Ty) (m : Machine P) : Prop :=
   m.ended = none → ∀ st, m.strands = [st] →
-    st.redirect = [] ∧ SafePending st.pending ∧ Stack R m.store st.frames
+    st.id = [] ∧ st.redirect = [] ∧ SafePending st.pending ∧ Stack R m.store st.frames
 
 section
 omit [DecidableEq Ty] [Code C P]
@@ -1819,11 +1819,12 @@ private theorem SafePending.append {qs : List Pending} (h : SafePending ps) (h' 
   exact (List.mem_append.mp hr).elim (h p) (h' p)
 
 private theorem valid_set (hs : m.strands = [x]) (hid : st.id = x.id) (hd : st.redirect = [])
-    (hp : SafePending st.pending) (h : Stack R m.store st.frames) : Valid R (m.setStrand st) := by
+    (root : st.id = []) (hp : SafePending st.pending) (h : Stack R m.store st.frames) :
+    Valid R (m.setStrand st) := by
   intro _ y hy
   have eq : st = y := by simpa [Machine.setStrand, hs, hid] using hy
   subst y
-  exact ⟨hd, hp, h⟩
+  exact ⟨root, hd, hp, h⟩
 
 private theorem emit_store (m : Machine P) (s : StrandId) (ks : List EvKind) :
     (m.emit s ks).store = m.store := by unfold Machine.emit; split <;> rfl
@@ -1918,7 +1919,7 @@ private theorem life_keeps {o : ObjId} (h : endOfLife m s o none = .ok (m', ps))
 
 private theorem pending_keeps {p : Pending} {eff : List Effect}
     (hs : m.strands = [x]) (hid : st.id = x.id) (hd : st.redirect = [])
-    (hp : SafePending (p :: st.pending)) (stack : Stack R m.store st.frames)
+    (root : st.id = []) (hp : SafePending (p :: st.pending)) (stack : Stack R m.store st.frames)
     (h : pendingStep m st p = .next m' eff) : Valid R m' := by
   have ht : SafePending st.pending := fun q hm => hp q (.tail _ hm)
   cases p with
@@ -1930,7 +1931,7 @@ private theorem pending_keeps {p : Pending} {eff : List Effect}
       simp only [pendingStep, hr] at h
       cases h
       obtain ⟨kept, clean⟩ := release_keeps hr
-      exact valid_set ((release_strands hr).trans hs) hid hd (clean.append ht) (stack.keep kept)
+      exact valid_set ((release_strands hr).trans hs) hid hd root (clean.append ht) (stack.keep kept)
   | drop act => exact (show False from hp _ (.head _)).elim
   | endOfLife o r =>
     have he : r = none := hp _ (.head _)
@@ -1942,7 +1943,7 @@ private theorem pending_keeps {p : Pending} {eff : List Effect}
       simp only [pendingStep, hr] at h
       cases h
       obtain ⟨kept, clean⟩ := life_keeps hr
-      exact valid_set ((endOfLife_strands hr).trans hs) hid hd (clean.append ht) (kept.symm ▸ stack)
+      exact valid_set ((endOfLife_strands hr).trans hs) hid hd root (clean.append ht) (kept.symm ▸ stack)
 
 private theorem reached_dest (hd : st.redirect = []) (p : Place) : st.reached p = p := by
   unfold Strand.reached Strand.reach
@@ -1980,7 +1981,7 @@ private theorem returned {hs : List ObjId} (ds : List Place) (vs : List Owned)
           (stack.keep (lifecycle_preserves (hd d (.head _)) hw)) h
 
 private theorem return_keeps (hs : m.strands = [x]) (hid : st.id = x.id)
-    (hd : st.redirect = []) (hp : SafePending st.pending)
+    (hd : st.redirect = []) (root : st.id = []) (hp : SafePending st.pending)
     (ha : Active R m.store (f :: callers)) (row : RowBindings before m.store f.act b node)
     (ht : ¬HasTail node) {r : List Owned}
     (h : applyControl env m st f callers (.ret r) accs eff = .next m' e) : Valid R m' := by
@@ -1988,7 +1989,7 @@ private theorem return_keeps (hs : m.strands = [x]) (hid : st.id = x.id)
       y.redirect = st.redirect → y.pending = st.pending → Stack R m0.store y.frames →
       Valid R (m0.setStrand y) := by
     intro m0 y h0 hy hr hpend stack
-    exact valid_set (h0.trans hs) (hy.trans hid) (hr.trans hd) (hpend.symm ▸ hp) stack
+    exact valid_set (h0.trans hs) (hy.trans hid) (hr.trans hd) (hy.trans root) (hpend.symm ▸ hp) stack
   have dest := ha.dest f (.head _)
   cases callers with
   | nil =>
@@ -1996,7 +1997,7 @@ private theorem return_keeps (hs : m.strands = [x]) (hid : st.id = x.id)
       refine ⟨⟨by simp, by simp, by simp, ha.allocated, by simp⟩, ?_⟩
       intro _ _ _ _ _ he
       cases he
-    simp only [applyControl] at h
+    simp only [applyControl, root, List.isEmpty_nil, Bool.true_and, ↓reduceIte] at h
     repeat' split at h
     all_goals first
       | (cases h; done)
@@ -2026,15 +2027,16 @@ private theorem return_keeps (hs : m.strands = [x]) (hid : st.id = x.id)
     · rename_i m2 hw
       have hs' : m2.strands = m.strands := by
         rw [writePairs_strands hw]
-        simp only [Machine.emit_strands]
+        simp only [Machine.dropActivation, Machine.dropActivations, Machine.emit_strands]
       have stack := returned (f.dests.map st.reached) r safe (callers := g :: rest)
-        (by simp only [emit_store]; exact popped) hw
+        (by simp only [Machine.dropActivation, Machine.dropActivations, List.foldl_cons,
+          List.foldl_nil, emit_store]; exact popped) hw
       cases h
       exact hset _ _ hs' rfl rfl rfl stack
     · cases h
 
 private theorem control_keeps (hs : m.strands = [x]) (hid : st.id = x.id)
-    (hd : st.redirect = []) (hp : SafePending st.pending)
+    (hd : st.redirect = []) (root : st.id = []) (hp : SafePending st.pending)
     (hn : R.nodeOf f.point = some (fn, j)) (hb : R.prog[fn]? = some b)
     (ha : Active R m.store (f :: callers)) (row : RowBindings before m.store f.act b node)
     (fresh : (f.origin, (m.counts f.origin).acts) ∉ m.store.acts)
@@ -2044,7 +2046,7 @@ private theorem control_keeps (hs : m.strands = [x]) (hid : st.id = x.id)
       y.redirect = st.redirect → SafePending y.pending → Stack R m0.store y.frames →
       Valid R (m0.setStrand y) := by
     intro m0 y h0 hy hr hpend stack
-    exact valid_set (h0.trans hs) (hy.trans hid) (hr.trans hd) hpend stack
+    exact valid_set (h0.trans hs) (hy.trans hid) (hr.trans hd) (hy.trans root) hpend stack
   cases ctl
   case goto p =>
     simp only [applyControl] at h
@@ -2080,7 +2082,7 @@ private theorem control_keeps (hs : m.strands = [x]) (hid : st.id = x.id)
     refine hset _ _ (by simp only [Machine.setCounts, Machine.emit_strands]) rfl rfl hp ?_
     simp only [Machine.setCounts, emit_store]
     exact stack
-  case ret r => exact return_keeps hs hid hd hp ha row route h
+  case ret r => exact return_keeps hs hid hd root hp ha row route h
   case create kind w v d p =>
     cases kind
     case shared =>
@@ -2106,7 +2108,7 @@ private theorem valid_start (R : Realized C P Ty) : Valid R (Machine.start R.cod
   intro _ st he
   simp only [Machine.start, List.cons.injEq] at he
   obtain rfl := he.1
-  refine ⟨rfl, by simp [SafePending], ⟨?_, ?_, ?_, ?_, ?_⟩, ?_⟩
+  refine ⟨rfl, rfl, by simp [SafePending], ⟨?_, ?_, ?_, ?_, ?_⟩, ?_⟩
   · simp [Machine.start]
   · simp
   · simp [SafeDest]
@@ -2149,13 +2151,13 @@ private theorem valid_reached (hseq : R.prog.sequential = true) (wf : ReachableW
   obtain ⟨hend, ⟨st, hs, hcomp⟩, hexh⟩ := stepStrand_next_shape hss
   have hstx := RunShape.strand_eq hsts hs
   subst x
-  obtain ⟨hd, clean, stack⟩ := ih hend st hsts
+  obtain ⟨root, hd, clean, stack⟩ := ih hend st hsts
   cases hp : st.pending with
   | cons p rest =>
     rw [stepStrand_pending hend hs hcomp hexh hp] at hss
     rw [hp] at clean
     exact pending_keeps (st := {st with steps := st.steps + 1, pending := rest})
-      hsts rfl hd clean stack hss
+      hsts rfl hd root clean stack hss
   | nil =>
     rw [stepStrand_row hend hs hcomp hexh hp mode] at hss
     have hreach : ({st with steps := st.steps + 1} : Strand P).reach = st.reach := rfl
@@ -2176,7 +2178,7 @@ private theorem valid_reached (hseq : R.prog.sequential = true) (wf : ReachableW
         obtain ⟨hstore, horig, hstr⟩ := after_row y st.id store evs
         refine control_keeps (m := y.afterRow st.id store evs) (before := y.store)
           (st := {st with steps := st.steps + 1, frames := f :: callers})
-          (hstr.trans hsts) rfl hd clean hn facts.body ?_ ?_ ?_ facts.route hss
+          (hstr.trans hsts) rfl hd root clean hn facts.body ?_ ?_ ?_ facts.route hss
         · rw [hstore]
           exact active
         · rw [hstore]
@@ -2206,7 +2208,7 @@ theorem scopeAndReturn {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized
   subst x
   have hg := Bool.and_eq_true_iff.mp graph
   have tails := (Bool.and_eq_true_iff.mp hg.1).2
-  have stack := (valid_reached hseq wf row frames tails hr run.2.1 st hsts).2.2
+  have stack := (valid_reached hseq wf row frames tails hr run.2.1 st hsts).2.2.2
   obtain ⟨b, node, a, facts⟩ := row_facts hseq row frames tails hr run hn stack result
   constructor
   · intro ends rel n he
