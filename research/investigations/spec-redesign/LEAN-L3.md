@@ -2689,6 +2689,33 @@ over programs, entries and fuel, as `EntryChecksExact` requires.
 | 8. Schedule | Prove the fuel bound, stability, uniqueness and closure for `inspectedNominals`. For each actual visit, prove `RequestAt` at its recorded index in every faithful view. |
 | 9. Reports and success | Given function and nominal coverage and fault equality, prove `CheckedReports` and both directions of the `EntrySuccess` equivalence for that run. |
 
+**Function readback and exchange operands (#1343, #1272).** In
+[`61f1b8c1d`, proof run 49738932995](https://github.com/Ming-Research/Whitefoot/actions/runs/49738932995/job/153222698019),
+`Fixtures/EntryChecks.lean` lines 120–121 failed. At the fixed key
+`exchange::<Slots<u64>>`, the reader decoded the argument but returned
+no reports for `swap(first: target, second: incoming)`. Removing the
+call or substituting `ConcurrentHashMap<u8>` gave no reports as expected.
+The probes inspect the key directly and make no reachability claim.
+
+Both readers then used `fnPlaces`, which omits the exchange in the body.
+The references take no place [TYPE-8]. The call supplies the exchange
+operand [FN-2, TYPE-9], as in `type9-neg-generic-runtime-content-swap`.
+The same two assertions failed again at lines 136–137 on `463b09cb0`
+in [proof run 49773272476](https://github.com/Ming-Research/Whitefoot/actions/runs/49773272476/job/153337215587).
+#1272's `functionQuestions` collects the exchange operand of a call
+for both readers. `Fixtures/EntryChecks.lean` keeps the two controls
+and checks the instance against the diagnostic of the concrete
+signature, independently of the readers' agreement:
+
+```lean
+#guard exchangeReports true slotsU64 == some [swapFault]
+```
+
+The two assertions failed once more on `463b09cb0` in
+[proof run 50478162136](https://github.com/Ming-Research/Whitefoot/actions/runs/50478162136/job/155754164891)
+and passed, with both controls, after the merge of #1272 on `e031ea63a`
+in [proof run 50478164466](https://github.com/Ming-Research/Whitefoot/actions/runs/50478164466/job/155754173545).
+
 **The premise of the composition.** At `52f7cc7b2` the current
 `ViewSources` statement gives a view from `ModulesPass` alone.
 On that base, isolate the proof for a fixed program with its view

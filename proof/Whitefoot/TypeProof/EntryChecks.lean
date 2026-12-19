@@ -1,5 +1,6 @@
 import Whitefoot.TypeProof.Closure
 import Whitefoot.TypeProof.EntryViews
+import Whitefoot.TypeProof.ModuleReports
 
 /-!
 # Entry checks under a change of entries, L3 piece 14's part 5
@@ -294,6 +295,17 @@ theorem placesAt (inv : Inventory) :
   rw [typeDeclEq]
   exact placesEq es _
 
+theorem untypedEntries (p : Program) :
+    (withEntries p es).untyped = withEntries p.untyped es := by
+  cases h : p.main <;> simp [withEntries, Modules.Program.untyped, h]
+
+theorem untypedForms {p : Program} (h : L3.GraphForms p) : L3.GraphForms p.untyped := by
+  have same : L3.GraphForms p.untyped = L3.GraphForms p := by
+    cases main : p.main <;>
+      simp only [L3.GraphForms, show p.untyped.main = p.main from rfl, main,
+        ReportModules.formation]
+  exact same.symm ▸ h
+
 theorem instanceScopeEq (p : Program) (pr : Params) (l3 : L3Params) (r : DeclRef) :
     L3.instanceScope pr l3 (withEntries p es) r =
       (L3.instanceScope pr l3 p r).map (inScope es) := by
@@ -305,10 +317,11 @@ theorem instanceScopeEq (p : Program) (pr : Params) (l3 : L3Params) (r : DeclRef
 /-- The instance selects the same definition or callable declaration.
 Both its const checks and its ordered placement questions agree. -/
 theorem instanceCheckEq (p : Program) (pr : Params) (l3 : L3Params)
-    (hi : Inventory.ofProgram pr l3 (withEntries p es) = Inventory.ofProgram pr l3 p) (i : Inst) :
+    (hi : Inventory.ofProgram pr l3 (withEntries p.untyped es) = Inventory.ofProgram pr l3 p.untyped)
+    (i : Inst) :
     chapter6InstanceCheck pr l3 (withEntries p es) i = chapter6InstanceCheck pr l3 p i := by
-  simp only [chapter6InstanceCheck, instanceScopeEq, hi]
-  cases L3.instanceScope pr l3 p i.fn with
+  simp only [chapter6InstanceCheck, untypedEntries, instanceScopeEq, hi]
+  cases L3.instanceScope pr l3 p.untyped i.fn with
   | none => rfl
   | some src => simp only [Option.map_some, scDecl, constQuestionsEq, functionQuestionsAt]
 
@@ -418,11 +431,13 @@ theorem allEntryChecksIndependent : AllEntryChecksIndependent := by
   intro hp hq
   have views := typedViewsEntryFree pr l3 p es hp hq
   try dsimp only at views
-  obtain ⟨hi, ht, hu⟩ := views
-  rw [ht] at hu
-  have hT : Inventory.ofProgram pr l3 (Modules.withEntries (p.typed pr l3) es) =
-      Inventory.ofProgram pr l3 (p.typed pr l3) :=
-    programInventoryEq _ es pr l3 (by simp only [Modules.Program.unitModules, ← hu])
+  obtain ⟨hi, ht, _⟩ := views
+  have hT : Inventory.ofProgram pr l3 (Modules.withEntries (p.typed pr l3).untyped es) =
+      Inventory.ofProgram pr l3 (p.typed pr l3).untyped := by
+    rw [L3.untypedTyped]
+    have forms := untypedForms hq
+    rw [untypedEntries] at forms
+    exact (typedViewsEntryFree pr l3 p.untyped es (untypedForms hp) forms).1.symm
   rw [ht, runIs, runIs, endsIs, endsIs, ownRootEq, closureEq, scheduleIs, scheduleIs, twice]
   generalize Modules.closure pr fuel (p.typed pr l3)
     (Modules.entryFunction (p.typed pr l3).ownRoot e) = vs
