@@ -298,6 +298,8 @@ import Whitefoot.OwnProofs.NodeAcceptance
 import Whitefoot.OwnProofs.Interface
 import Whitefoot.OwnProofs.RowEdit
 import Whitefoot.OwnProofs.RowEditAccess
+import Whitefoot.OwnProofs.RowEditFacts
+import Whitefoot.OwnProofs.RowEditClass
 import Whitefoot.OwnProofs.RowEditEvents
 import Whitefoot.OwnProofs.RowEditShares
 import Whitefoot.OwnProofs.Overlap

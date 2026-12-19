@@ -483,7 +483,7 @@ def AnswersIn (c : Ctx Ty) (e : Ev Ty) (sa : SAccess Ty) (l' : Loc Ty)
 
 theorem AnswersIn.of_read {c : Ctx Ty} {e : Ev Ty} {sa : SAccess Ty} {l' : Loc Ty}
     {evs : List (InvEv (Loc Ty) String)} (h : sa.kind = .read) : AnswersIn c e sa l' evs := by
-  refine ⟨?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_⟩
   · intro w
     exfalso
     rcases w with w | ⟨w, _⟩ <;> (rw [h] at w; cases w)
@@ -1236,5 +1236,49 @@ theorem ev_cert (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty) (facts : EvFa
   | atomicBegin x h g => exact cert_atomicBegin c a k x h g facts
   | atomicEnd x => exact cert_reads c a k _ AllRead.nil
 
-end Kernel.RowEditEvents
+/-- An end take, for the accesses of it that are reads or write a whole binding:
+its destination is written after every reference into its window was ended. -/
+theorem cert_pop (c : Ctx Ty) (a : AState Ty) (k : Nat) (b : RPlace Ty) (x : String)
+    (facts : EvFacts c a (.pop b x)) (clean : (evStep c a (.pop b x)).2 = []) :
+    ∃ evs, Survives c a (.pop b x) evs ∧
+      ∀ sa ∈ evAccesses c a k (.pop b x), (sa.kind = .read ∨ sa.place = none) →
+        ∀ l' ∈ sa.locs, AnswersIn c (.pop b x) sa l' evs := by
+  have step : evStep c a (.pop b x) = popStep c a b x := rfl
+  rw [step] at clean
+  have chk : accessRejection c a b = none := by
+    cases hr : accessRejection c a b with
+    | none => rfl
+    | some r => simp [popStep, hr] at clean
+  obtain ⟨st'', evs0, s0, hstep⟩ : ∃ (st'' : AState Ty) (evs0 : List (InvEv (Loc Ty) String)),
+      Steps c a st'' evs0 ∧ (evStep c a (.pop b x)).1 = (writeEffect c st'' (wholeOf x)).bind x := by
+    cases hp : c.body.placeTy c.tc b with
+    | some w =>
+      obtain ⟨evsE, sE⟩ := endWindowRefs_steps c a b w (fun _ _ => false)
+      exact ⟨_, evsE, sE, by simp [step, popStep, chk, hp]⟩
+    | none =>
+      exact ⟨_, _, (Steps.refl (c := c) (a := a)).invalidate
+        (.other fun t => (resolve a b).any (overlapsLoc c.tc c.proves t))
+        "a window operation destroyed its selection", by simp [step, popStep, chk, hp]⟩
+  obtain ⟨evsW, sW, wInfo⟩ := writeInfo_steps c st'' (wholeOf x)
+  have total : Steps c a (evStep c a (.pop b x)).1 (evs0 ++ evsW) := by
+    rw [hstep]
+    exact (s0.trans sW).bind x
+  refine ⟨evs0 ++ evsW, total.survives, ?_⟩
+  intro sa hs hkind l' hl'
+  simp only [evAccesses, List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hs
+  rcases hs with hs | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact .of_read (allRead_resolveAccesses c a b sa hs)
+  · exact .of_read rfl
+  · exact .of_read rfl
+  · exact .of_read rfl
+  · rcases hkind with hk | hk
+    · simp at hk
+    · have hpn : c.body.placeTy c.tc b = none := by simpa using hk
+      simp [hpn] at hl'
+  · have wi : WriteInfo c a (wholeOf x) (evs0 ++ evsW) :=
+      (wInfo.resolve s0).mono fun e he => List.mem_append.mpr (.inr he)
+    obtain ⟨t, hd⟩ := isOwn_decl (facts.own x (by simp [Ev.valueWrites]))
+    exact binder_cert wi (Or.inr (Or.inr (Or.inl ⟨t, hd⟩))) _ rfl l' hl'
+  · rcases hkind with hk | hk <;> simp at hk
 
+end Kernel.RowEditEvents
