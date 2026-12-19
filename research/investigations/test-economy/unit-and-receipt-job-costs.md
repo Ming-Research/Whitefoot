@@ -679,8 +679,14 @@ receipt load, no completion signal on unwind, and a panic injected into
 the final receipt input. [Run 50477434939][conversion] at `352bbb840` adds
 the control for repeated original conversion: with the original converted at
 every successful alternative, the relation test fails with 3 conversions
-where it expects 1, and the shipped code passes. [Run 49830032445][fast]
-passes the twelve tests of the change at `dc0214ea8`.
+where it expects 1, and the shipped code passes. [Run 50480886570][order]
+counts how often the ordering tests fail without ordering, six runs each.
+With the receipt load unordered, and again with load, store and miss
+reporting all unordered, the three-input serial-walk test failed in all 12
+runs and the reader test in all 12. A variant of the serial-walk test over
+36 inputs failed in none of its 12 runs, and it takes 2.9 s, so it was
+removed. With the ordering in place all three passed in all 6 runs.
+[Run 49830032445][fast] passes the twelve tests of the change at `dc0214ea8`.
 
 ### Criteria
 
@@ -763,3 +769,4 @@ This record does not claim the whole-round target is met in the wide scope.
 [controls]: https://github.com/Ming-Research/Whitefoot/actions/runs/49830032760
 [fast]: https://github.com/Ming-Research/Whitefoot/actions/runs/49830032445
 [conversion]: https://github.com/Ming-Research/Whitefoot/actions/runs/50477434939
+[order]: https://github.com/Ming-Research/Whitefoot/actions/runs/50480886570
