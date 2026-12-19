@@ -69,7 +69,11 @@ source types and different object identities. This local check concerns
 the start alone. The `relay` comparison in the table uses
 the observer signature. The model verifies the same-object fact for these
 steps. A general static proof of that fact from the share and the stable
-place path is still needed.
+place path is still needed. The agreement checks the child's parameter
+after binding all arguments. `overwrittenParameterCannotTakeDuty` shows
+why membership in the argument list is insufficient. In the L12 probe,
+two arguments use the same parameter name and the second handle replaces
+the first.
 
 ## Guards the judgment refuses
 
@@ -81,6 +85,13 @@ resolved helper call in a guard, `withExpr` produces `outside` and
 [Lean fixtures](../../../proof/Fixtures/WaitRestoration.lean) construct
 the headers below by hand to check the row match, the label and, for
 the two unsupported tests, the agreement at a begun atomic statement.
+
+The adapter also projects the presence of `when` from the source
+statement. An explicit guard and a statement with no guard can give the
+same test result. The fixture parses both forms with a constant comparison
+in the guarded one. Both headers test true, but the guarded row cannot
+match an edge labelled `none`, and its condition edge requires an empty
+duty list.
 
 | Header | Label `none` | Label `helper` or `word` | Label `condition` |
 | --- | --- | --- | --- |
@@ -128,16 +139,24 @@ takes, and its correspondence to the L12 premises remain open.
 ## Correspondence still to prove
 
 The source agreement links each shared creation's destination to the
-handle and state just written for the new object. An atomic exit checks
-the identity of the held object through its responsible place. A stable
-place keeps both its resolved location and its value. That requirement
-applies to a live strand's top frame while another strand or the host
-steps, including host production for that strand. It also covers each
-queued release step, including any further cleanup it queues, and each
-state of an ordinary call while the caller retains a duty. The comparison
+handle and state just written for the new object. Every annotated atomic
+exit must end a continuous hold of the object named by its responsible
+place. Its declared change relates the object's state before acquisition
+to its state after the end. `emptyEndCannotDischarge` checks the agreement
+against an L12 row that advances through `.atomicEnd` with nothing held.
+
+A stable place keeps both its resolved location and its value. That
+requirement covers row accesses made before a waiting guard or host
+call advances the active frame. It covers the saved continuation of an
+overlap site while its members run in order, including their return to
+the continuation. It also covers a live strand's top frame while another
+strand or the host steps, each queued release and its further cleanup,
+and an ordinary call while the caller retains a duty. The comparison
 `otherStrandCannotRetargetDuty` checks that a child's write to its own
-binding cannot make the agreement count the parent's duty on another
-object. A state change outside a hold must keep the declared conditions.
+binding cannot make the agreement count the parent's duty on another object.
+`inOrderMemberCannotRetargetDuty` checks the corresponding write by a
+member running on the same strand. A state change outside a hold must keep
+the declared conditions.
 A supplied implementation with an unheld change therefore needs
 preservation evidence from its shared effects.
 

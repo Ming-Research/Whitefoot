@@ -267,12 +267,12 @@ private def waitSignatures : Judgment Bool where
   mayWaitInternally := id
 
 theorem waitingOverlapRefused :
-    ¬ Action.Matches waitSignatures false false .flow (.overlap [(true, [])] [] false) := by
+    ¬ Action.Matches waitSignatures (fun _ => false) false false .flow (.overlap [(true, [])] [] false) := by
   simp [Action.Matches, waitSignatures]
 
 theorem tailKeepsWaitSignature :
-    ¬ Action.Matches waitSignatures false false (.leave []) (.tail true [] []) ∧
-    ¬ Action.Matches waitSignatures true true (.leave []) (.tail false [] []) := by
+    ¬ Action.Matches waitSignatures (fun _ => false) false false (.leave []) (.tail true [] []) ∧
+    ¬ Action.Matches waitSignatures (fun _ => false) true true (.leave []) (.tail false [] []) := by
   simp [Action.Matches, waitSignatures]
 
 private def freshResultCode : Probe.Script := ⟨[
@@ -315,6 +315,7 @@ private def directPlaces : Interpretation Probe.Pt where
   place := fun _ _ p => p
   stateType := fun _ => some "Watched"
   guardArguments := fun _ _ _ => []
+  hasWhen := fun _ => false
 
 private theorem takesScopeRelease :
     stepAt freshResultCode firstCaseEnv.unordered (returnPrefix 4) (.strand []) = some (returnPrefix 5) := by
@@ -376,6 +377,7 @@ private def retargeting : Interpretation Probe.Pt where
   place := fun store _ p => if p = watchedPlace ([], 0) then retargetedPlace store else p
   stateType := fun _ => some "Watched"
   guardArguments := fun _ _ _ => []
+  hasWhen := fun _ => false
 
 private def interleavingStep : Option (Machine Probe.Pt) :=
   stepAt interleavingCode firstCaseEnv.unordered interleavingStart (.strand [0])
@@ -437,24 +439,24 @@ private def wordTestHeader : Atomic := { test := fun _ => .read wordCell fun _ =
 
 /-- Without a word read or a call, the same statement is matched. -/
 theorem plainGuardMatches (o : ObjId) :
-    Action.Matches waitSignatures true true (.guard "Watched" .none) (.atomicBegin o {} true) := by
+    Action.Matches waitSignatures (fun _ => false) true true (.guard "Watched" .none) (.atomicBegin o {} true) := by
   simp [Action.Matches, ControlMayWait, waitSignatures]
 
 /-- A header that reads a word has no edge, whatever the view. -/
-theorem wordReadingGuardHasNoEdge {P : Type} (view : Judgment P) (a b : P) (o : ObjId)
+theorem wordReadingGuardHasNoEdge {P : Type} (view : Judgment P) (hasWhen : P → Bool) (a b : P) (o : ObjId)
     (action : Action) :
-    ¬ Action.Matches view a b action (.atomicBegin o wordsHeader b) := by
+    ¬ Action.Matches view hasWhen a b action (.atomicBegin o wordsHeader b) := by
   intro matched
   simp [Action.Matches, wordsHeader] at matched
 
 /-- An unguarded edge needs a test that is true outright, which neither a call
 nor a read of a word is. -/
 theorem unguardedTestRefused {P : Type} (view : Judgment P) (a b : P) (o : ObjId) (ty : String) :
-    ¬ Action.Matches view a b (.guard ty .none) (.atomicBegin o callHeader b) ∧
-    ¬ Action.Matches view a b (.guard ty .none) (.atomicBegin o wordTestHeader b) := by
+    ¬ Action.Matches view (fun _ => false) a b (.guard ty .none) (.atomicBegin o callHeader b) ∧
+    ¬ Action.Matches view (fun _ => false) a b (.guard ty .none) (.atomicBegin o wordTestHeader b) := by
   refine ⟨?_, ?_⟩ <;> intro matched <;>
-    simp [Action.Matches, callHeader, wordTestHeader] at matched <;>
-    obtain ⟨_, _, _, g, ⟨_, same⟩, differs⟩ := matched <;> exact differs same.symm
+    obtain ⟨_, _, actionEq, _, noGuard, omitted⟩ := matched.2.2 <;>
+    have impossible := (noGuard (omitted rfl)).2 <;> cases impossible
 
 /-- A view that labels any edge as a helper call or a word read fails. -/
 theorem unadmittedGuardLabelRefused {P : Type} (view : Judgment P) (entry a b : P) (ty : String)
@@ -559,6 +561,15 @@ theorem wordTestGuardLacksAgreement (view : Judgment Probe.Pt) (meaning : Interp
 private def scriptAfter (c : Probe.Script) (n : Nat) : Machine Probe.Pt :=
   firstSteps c firstCaseEnv.unordered n (Machine.start c)
 
+private theorem scriptStep (c : Probe.Script) (n : Nat)
+    (chosen : firstStepper c firstCaseEnv.unordered (scriptAfter c n) = .strand [])
+    (takes : (stepBy c firstCaseEnv.unordered (scriptAfter c n) []).isSome = true) :
+    stepBy c firstCaseEnv.unordered (scriptAfter c n) [] = some (scriptAfter c (n + 1)) := by
+  obtain ⟨next, step⟩ := Option.isSome_iff_exists.mp takes
+  have nextPrefix : scriptAfter c (n + 1) = stepFirst c firstCaseEnv.unordered (scriptAfter c n) :=
+    firstSteps_succ c firstCaseEnv.unordered n (Machine.start c)
+  rw [nextPrefix, stepFirst, chosen, step] <;> rfl
+
 private def emptyEndCode : Probe.Script := ⟨[
   [fun a => .finish (.create .shared Owned.handles (Probe.u8 0) (watchedPlace a) (0, 1)),
    fun _ => .finish (.atomicEnd (0, 2)),
@@ -570,6 +581,27 @@ theorem emptyEndAdvancesWithoutRestoring :
       (fun st => st.frames.head?.any fun f => f.point == (0, 2)) = true ∧
     stateValue (scriptAfter emptyEndCode 2) ([], 0) = some (Probe.u8 0) := by
   decide +kernel
+
+/-- The edge claims to restore the condition, but the row ends no hold. -/
+theorem emptyEndCannotDischarge (view : Judgment Probe.Pt)
+    (edge : ((0, 1), (0, 2), Action.atomicExit "Watched" (watchedPlace ([], 0))
+      (setTo (Probe.u8 1))) ∈ view.edges) :
+    ¬ ModelAgreement emptyEndCode view directPlaces := by
+  intro agreement
+  let held := scriptAfter emptyEndCode 1
+  let f : Frame Probe.Pt := { point := (0, 1), act := ([], 0), origin := [] }
+  let st := (held.strand? []).getD { id := [], frames := [] }
+  have lookup : held.strand? [] = some st := by rfl
+  have exit := agreement.atomicExits firstCaseEnv held (scriptAfter emptyEndCode 2) []
+    (reaches_firstSteps emptyEndCode firstCaseEnv.unordered 1 (Machine.start emptyEndCode))
+    (scriptStep emptyEndCode 1 (by decide +kernel) (by decide +kernel))
+    f (0, 2) (by exact ⟨st, held.store, [], lookup, rfl, rfl, rfl, rfl⟩)
+    "Watched" (watchedPlace ([], 0)) (setTo (Probe.u8 1)) edge
+  obtain ⟨o, _, _, _, _, _, _, _, _, _, ⟨holder, atStrand, holds⟩, _⟩ := exit
+  rw [lookup] at atStrand
+  cases atStrand
+  have nothing : st.holding = [] := by decide +kernel
+  simp [nothing] at holds
 
 private def consumesBeforeWait (atomic : Bool) : Probe.Script := ⟨[
   [fun a => .finish (.create .shared Owned.handles (Probe.u8 0) (watchedPlace a) (0, 1)),
@@ -591,6 +623,32 @@ theorem waitEntryConsumesBeforeAdvancing :
       (scriptAfter (consumesBeforeWait atomic) 2).store.get? (watchedPlace ([], 0)) = none) := by
   intro atomic
   cases atomic <;> decide +kernel
+
+theorem waitEntryCannotDropDuty (atomic : Bool) (view : Judgment Probe.Pt)
+    (owes : ⟨watchedPlace ([], 0), ready⟩ ∈ view.owing (0, 1)) :
+    ¬ ModelAgreement (consumesBeforeWait atomic) view directPlaces := by
+  intro agreement
+  have refuse (atomic : Bool) (agreement : ModelAgreement (consumesBeforeWait atomic) view directPlaces)
+      (takes : stepBy (consumesBeforeWait atomic) firstCaseEnv.unordered
+        (scriptAfter (consumesBeforeWait atomic) 1) [] = some (scriptAfter (consumesBeforeWait atomic) 2))
+      (keeps : ∃ st, (scriptAfter (consumesBeforeWait atomic) 2).strand? [] = some st ∧ st.frames.head? =
+          some { point := (0, 1), act := ([], 0), origin := [] }) : False := by
+    let before := scriptAfter (consumesBeforeWait atomic) 1
+    let after := scriptAfter (consumesBeforeWait atomic) 2
+    let f : Frame Probe.Pt := { point := (0, 1), act := ([], 0), origin := [] }
+    let st := (before.strand? []).getD { id := [], frames := [] }
+    have lookup : before.strand? [] = some st := by rfl
+    obtain ⟨st', lookup', atHead'⟩ := keeps
+    have same := (agreement.pausedStable firstCaseEnv before after []
+      (reaches_firstSteps (consumesBeforeWait atomic) firstCaseEnv.unordered 1
+        (Machine.start (consumesBeforeWait atomic))) takes st f st' f lookup rfl lookup' atHead'
+      rfl rfl ⟨watchedPlace ([], 0), ready⟩ owes).2
+    change before.store.get? (watchedPlace ([], 0)) = after.store.get? (watchedPlace ([], 0)) at same
+    have was : before.store.get? (watchedPlace ([], 0)) = some (.owned (.handle ([], 0))) := by rfl
+    rw [was, (waitEntryConsumesBeforeAdvancing atomic).2] at same
+    cases same
+  cases atomic <;> exact refuse _ agreement (scriptStep _ 1 (by decide +kernel) (by decide +kernel))
+    ⟨_, rfl, rfl⟩
 
 private def inOrderCode : Probe.Script := ⟨[
   [fun a => .finish (.create .shared Owned.handles (Probe.u8 0) (watchedPlace a) (0, 1)),
@@ -614,6 +672,26 @@ theorem inOrderMemberStepRetargetsPlace :
       some (.owned (.handle ([], 1))) := by
   decide +kernel
 
+theorem inOrderMemberCannotRetargetDuty (view : Judgment Probe.Pt)
+    (owes : ⟨watchedPlace ([], 0), ready⟩ ∈ view.owing (0, 3)) :
+    ¬ ModelAgreement inOrderCode view retargeting := by
+  intro agreement
+  let before := scriptAfter inOrderCode 3
+  let after := scriptAfter inOrderCode 4
+  let caller : Frame Probe.Pt := { point := (0, 3), act := ([], 0), origin := [] }
+  let member : Frame Probe.Pt := { point := (1, 0), act := ([0], 0), origin := [0] }
+  let st := (before.strand? []).getD { id := [], frames := [] }
+  have present : st ∈ before.strands := List.mem_cons_self
+  have under : inOrderMemberAbove before st caller :=
+    ⟨[], member, [], { origin := [], site := 0, index := 0, taken := false }, rfl, rfl, rfl, rfl⟩
+  have same := (agreement.inOrderStable firstCaseEnv before after (.strand [])
+    (reaches_firstSteps inOrderCode firstCaseEnv.unordered 3 (Machine.start inOrderCode))
+    (scriptStep inOrderCode 3 (by decide +kernel) (by decide +kernel)) st present caller under
+    ⟨watchedPlace ([], 0), ready⟩ owes).2
+  change before.store.get? (retargetedPlace before.store) = after.store.get? (retargetedPlace after.store) at same
+  rw [inOrderMemberStepRetargetsPlace.2.1, inOrderMemberStepRetargetsPlace.2.2] at same
+  cases same
+
 private def startArgs (a b : ObjId) : List (String × Held) :=
   [("cell", .owned (.handle a)), ("cell", .owned (.handle b))]
 
@@ -632,6 +710,21 @@ theorem laterArgumentOverwritesEarlier :
     (scriptAfter duplicateStartCode 3).store.get? childCell = some (.owned (.handle ([], 1))) := by
   decide +kernel
 
+theorem overwrittenParameterCannotTakeDuty :
+    ¬ StartedArgument directPlaces (scriptAfter duplicateStartCode 2).store
+      (scriptAfter duplicateStartCode 3).store ([], 0) ([0], 0)
+      (startArgs ([], 0) ([], 1)) (watchedPlace ([], 0), childCell) := by
+  rintro ⟨o, _, actual, _, _, received⟩
+  change (scriptAfter duplicateStartCode 2).store.get? (watchedPlace ([], 0)) =
+    some (.owned (.handle o)) at actual
+  have was : (scriptAfter duplicateStartCode 2).store.get? (watchedPlace ([], 0)) =
+    some (.owned (.handle ([], 0))) := by decide +kernel
+  rw [was] at actual
+  cases actual
+  change (scriptAfter duplicateStartCode 3).store.get? childCell = some (.owned (.handle ([], 0))) at received
+  rw [laterArgumentOverwritesEarlier.2] at received
+  cases received
+
 private def guardSource (whenClause : String) : Option Source :=
   FirstCaseProbe.sourceOf (String.intercalate "\n" [
     "fn main() -> result: unit pure waits {",
@@ -649,13 +742,18 @@ private def constantTrueTest (src : Source) : Bool :=
   | .result true => true
   | _ => false
 
-#guard (guardSource " when 0_u8 == 0_u8").map constantTrueTest == some true
-#guard (guardSource "").map constantTrueTest == some true
+#guard (guardSource " when 0_u8 == 0_u8").map (fun src => (sourceHasWhen src guardPoint, constantTrueTest src)) ==
+  some (true, true)
+#guard (guardSource "").map (fun src => (sourceHasWhen src guardPoint, constantTrueTest src)) == some (false, true)
 
 /-- Explicit `when true` must take the candidate guard path. -/
 theorem trueWhenCannotMatchAsUnguarded (o : ObjId) :
-    ¬ Action.Matches waitSignatures true true (.guard "Watched" .none) (.atomicBegin o {} true) := by
+    ¬ Action.Matches waitSignatures (fun _ => true) true true (.guard "Watched" .none) (.atomicBegin o {} true) := by
   simp [Action.Matches, ControlMayWait, waitSignatures]
+
+theorem trueWhenWithOutstandingDutyRefused :
+    ¬ GuardEntry conditions "Watched" (.condition ready nonzero) [rootDuty] := by
+  simp [GuardEntry]
 
 #standard_axioms_only Probe.WaitRestoration.firstCase_rows Probe.WaitRestoration.firstCase_obligations
   Probe.WaitRestoration.earlyJoin_rows Probe.WaitRestoration.skippedRestoreRefused
@@ -671,5 +769,10 @@ theorem trueWhenCannotMatchAsUnguarded (o : ObjId) :
   Probe.WaitRestoration.callGuardFailsToEvaluate Probe.WaitRestoration.wordTestFailsToEvaluate
   Probe.WaitRestoration.plainGuardEvaluates Probe.WaitRestoration.callGuardLacksAgreement
   Probe.WaitRestoration.wordTestGuardLacksAgreement
+  Probe.WaitRestoration.emptyEndAdvancesWithoutRestoring Probe.WaitRestoration.emptyEndCannotDischarge
+  Probe.WaitRestoration.waitEntryConsumesBeforeAdvancing Probe.WaitRestoration.waitEntryCannotDropDuty
+  Probe.WaitRestoration.inOrderMemberStepRetargetsPlace Probe.WaitRestoration.inOrderMemberCannotRetargetDuty
+  Probe.WaitRestoration.laterArgumentOverwritesEarlier Probe.WaitRestoration.overwrittenParameterCannotTakeDuty
+  Probe.WaitRestoration.trueWhenCannotMatchAsUnguarded Probe.WaitRestoration.trueWhenWithOutstandingDutyRefused
 
 end Probe.WaitRestoration

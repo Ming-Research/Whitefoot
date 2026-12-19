@@ -131,14 +131,16 @@ def ControlMayWait {P : Type} (waits : P → Bool) : Control P → Prop
 
 /-- Which action a row needs in the proposed source view. `leave` covers
 activation replacement as well as return, with export settled by its signature. -/
-def Action.Matches {P : Type} (view : Judgment P) (a b : P) (action : Action) (ctl : Control P) : Prop :=
+def Action.Matches {P : Type} (view : Judgment P) (hasWhen : P → Bool)
+    (a b : P) (action : Action) (ctl : Control P) : Prop :=
   let continues (next : P) := b = next ∧ view.returnDuties b = view.returnDuties a ∧
     view.mayWaitInternally b = view.mayWaitInternally a
   (ControlMayWait view.mayWaitInternally ctl → view.mayWaitInternally a = true) ∧
   match ctl with
   | .create .shared _ v p next => continues next ∧ ∃ ty, action = .create ty p v
   | .atomicBegin _ header next => continues next ∧ ∃ ty g, action = .guard ty g ∧ header.words = [] ∧
-      (g = .none → header.test [] = .result true)
+      (g = .none → hasWhen a = false ∧ header.test [] = .result true) ∧
+      (hasWhen a = false → g = .none)
   | .atomicEnd next => continues next ∧ ∃ ty p change, action = .atomicExit ty p change
   | .join next | .joinOne _ next => continues next ∧ action = .join
   | .start entry _ _ next _ => continues next ∧ ∃ args transfers, action = .start args transfers (view.owing entry)
@@ -154,26 +156,33 @@ def Action.Matches {P : Type} (view : Judgment P) (a b : P) (action : Action) (c
   | .host _ _ _ _ _ next | .input _ next => continues next ∧ action = .flow
   | .endExecution _ _ _ => action = .flow
 
+/-- The presence of a guard is read from the statement before its test is
+evaluated into a header. -/
+def sourceHasWhen (src : Source) (pt : SourcePt) : Bool :=
+  ((src.fn? pt.fn).bind fun f => posInfo f pt.pos).any fun info => (atomicGuard? info.stmt).isSome
+
 /-- A coverage obligation on the adapter. Rows executed in running frames
 have a corresponding edge. The source view must also justify the edge's
 successor, guard, state change, handle facts and signature substitution. -/
-def RowsCovered {C P : Type} [Code C P] (c : C) (view : Judgment P) : Prop :=
+def RowsCovered {C P : Type} [Code C P] (c : C) (view : Judgment P) (hasWhen : P → Bool) : Prop :=
   ∀ (env : Env) m, Reaches c env.unordered (Machine.start c) m →
     ∀ st ∈ m.strands, st.completed = false → st.pending = [] → st.mode = .run →
     ∀ f ∈ st.frames.head?, ∀ store events ctl,
       execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store events ctl →
-      ∃ b action, (f.point, b, action) ∈ view.edges ∧ action.Matches view f.point b ctl
+      ∃ b action, (f.point, b, action) ∈ view.edges ∧ action.Matches view hasWhen f.point b ctl
 
 def stateValue {P : Type} (m : Machine P) (o : ObjId) : Option Owned :=
   match m.store.get? ⟨.state o, []⟩ with
   | some (.owned v) => some v
   | _ => none
 
-/-- The source facts that require a model of typed places and guard operands. -/
+/-- Source facts about typed places and guards. For source points the adapter
+supplies `sourceHasWhen`, independently of the proposed edge actions. -/
 structure Interpretation (P : Type) where
   place : Store → ActId → Place → Place
   stateType : ObjId → Option String
   guardArguments : P → ActId → Store → List Owned
+  hasWhen : P → Bool
 
 private def activeRow {C P : Type} [Code C P] (c : C) (m : Machine P)
     (s : StrandId) (f : Frame P) (ctl : Control P) : Prop :=
@@ -201,6 +210,15 @@ private def keepsDutyPlaces {P : Type} (meaning : Interpretation P) (before afte
     (act : ActId) (duties : List Duty) : Prop :=
   ∀ d ∈ duties, keepsPlace meaning before after act d.place
 
+/-- The corresponding child's parameter actually contains the argument's
+handle after the start has bound all its arguments. -/
+def StartedArgument {P : Type} (meaning : Interpretation P) (before after : Store)
+    (parentAct childAct : ActId) (args : List (String × Held)) (pair : Place × Place) : Prop :=
+  ∃ o name, handleAt meaning before parentAct pair.1 o ∧
+    (name, .owned (.handle o)) ∈ args ∧
+    meaning.place after childAct pair.2 = Place.binding childAct name ∧
+    handleAt meaning after childAct pair.2 o
+
 /-- The substituted signature lists the same duties in parameter order.
 Each entry resolves to the same object on either side of the call. -/
 private def dutiesAgree {P : Type} (meaning : Interpretation P)
@@ -220,6 +238,12 @@ private def returnedDutiesAgree {P : Type} (meaning : Interpretation P)
 private def callerSuspended {P : Type} (m : Machine P) (s : StrandId) (caller : Frame P) : Prop :=
   ∃ st, m.strand? s = some st ∧ caller ∈ st.frames.tail
 
+/-- An overlap site executed in order keeps its continuation below the
+member frames on the same strand. -/
+def inOrderMemberAbove {P : Type} (m : Machine P) (st : Strand P) (caller : Frame P) : Prop :=
+  ∃ above member rest key, st.frames = above ++ member :: caller :: rest ∧
+    m.members.lookup member.origin = some key ∧ key.origin = caller.origin ∧ key.taken = false
+
 private def excludesSourceWaits {P : Type} (st : Strand P) : Prop :=
   st.holding ≠ [] ∨ st.member = true
 
@@ -227,7 +251,7 @@ private def excludesSourceWaits {P : Type} (st : Strand P) : Prop :=
 L12. No field is a progress assumption. -/
 structure ModelAgreement {C P : Type} [Code C P] (c : C) (view : Judgment P)
     (meaning : Interpretation P) : Prop where
-  rows : RowsCovered c view
+  rows : RowsCovered c view meaning.hasWhen
   aliases : ∀ (env : Env) m, Reaches c env.unordered (Machine.start c) m →
     ∀ st ∈ m.strands, ∀ f ∈ st.frames.head?, ∀ p q, view.sameObject f.point p q →
       ∃ o, handleAt meaning m.store f.act p o ∧ handleAt meaning m.store f.act q o
@@ -238,6 +262,22 @@ structure ModelAgreement {C P : Type} [Code C P] (c : C) (view : Judgment P)
     ∀ st' f', m'.strand? s = some st' → f' ∈ st'.frames → f'.act = f.act → f'.point = b →
     ∀ p, view.stable f.point b p →
       keepsPlace meaning m.store m'.store f.act p
+  /-- Starting a guard or a host wait can perform row accesses while the
+  active frame remains at the same point. The duties at that point stay
+  with it through these steps and any steps before it advances. -/
+  pausedStable : ∀ (env : Env) m m' s, Reaches c env.unordered (Machine.start c) m →
+    stepBy c env.unordered m s = some m' →
+    ∀ st f st' f', m.strand? s = some st → st.frames.head? = some f →
+    m'.strand? s = some st' → st'.frames.head? = some f' →
+    f'.act = f.act → f'.point = f.point →
+      keepsDutyPlaces meaning m.store m'.store f.act (view.owing f.point)
+  /-- In-order members keep the continuation's duties through their steps,
+  including the return that resumes it. The entry step is an ordinary
+  carried edge checked by `stable`. -/
+  inOrderStable : ∀ (env : Env) m m' src, Reaches c env.unordered (Machine.start c) m →
+    stepAt c env.unordered m src = some m' →
+    ∀ st ∈ m.strands, ∀ caller, inOrderMemberAbove m st caller →
+      keepsDutyPlaces meaning m.store m'.store caller.act (view.owing caller.point)
   /-- A live strand's top frame keeps its duty places through another
   strand's step or a host step, including production for its own call. -/
   interleavedStable : ∀ (env : Env) m m' src, Reaches c env.unordered (Machine.start c) m →
@@ -278,11 +318,8 @@ structure ModelAgreement {C P : Type} [Code C P] (c : C) (view : Judgment P)
     stepBy c env.unordered m s = some m' →
     ∀ f entry args dest next walk, activeRow c m s f (.start entry args dest next walk) →
     ∀ actuals owed, (f.point, next, .start actuals owed (view.owing entry)) ∈ view.edges →
-    ∀ pair ∈ actuals, ∃ o name,
-      handleAt meaning m.store f.act pair.1 o ∧
-      (name, .owned (.handle o)) ∈ args ∧
-      meaning.place m'.store (f.origin ++ [(m.counts f.origin).started], 0) pair.2 =
-        Place.binding (f.origin ++ [(m.counts f.origin).started], 0) name
+    ∀ pair ∈ actuals,
+      StartedArgument meaning m.store m'.store f.act (f.origin ++ [(m.counts f.origin).started], 0) args pair
   /-- Input duties agree at entry. A prefix keeps the same caller suspended
   even if the callee replaces its activation. Output duties agree when the
   return pops that callee and writes the results [FN-1, FN-10]. -/
@@ -311,14 +348,20 @@ structure ModelAgreement {C P : Type} [Code C P] (c : C) (view : Judgment P)
       let o := (f.origin, (m.counts f.origin).creations)
       ∃ st, m.strand? s = some st ∧ meaning.place m'.store f.act dest = st.reached dest ∧
         handleAt meaning m'.store f.act dest o ∧ meaning.stateType o = some ty ∧ stateValue m' o = some v
-  atomicExits : ∀ (env : Env) before acquired held after s o,
-    Reaches c env.unordered (Machine.start c) before → stepBy c env.unordered before s = some acquired →
-    ¬ heldBy before s o → heldBy acquired s o →
-    Reaches c env.unordered acquired held → heldBy held s o →
-    (∀ e ∈ stepEvents acquired held, e.strand = s → e.kind ≠ .atomicEnd o) →
+  /-- Every annotated exit of an executed atomic row ends a continuous
+  hold of the object named by the responsible place. The change relates
+  that object's state at acquisition to its state after the exit. -/
+  atomicExits : ∀ (env : Env) held after s, Reaches c env.unordered (Machine.start c) held →
     stepBy c env.unordered held s = some after →
     ∀ f next, activeRow c held s f (.atomicEnd next) →
     ∀ ty p change, (f.point, next, .atomicExit ty p change) ∈ view.edges →
+    ∃ o before acquired sources,
+      Reaches c env.unordered (Machine.start c) before ∧ stepBy c env.unordered before s = some acquired ∧
+      ¬ heldBy before s o ∧ heldBy acquired s o ∧
+      Confluence.Path (stepAt c env.unordered) acquired sources held ∧
+      OnReturnPath c env.unordered acquired sources held (fun u _ u' => heldBy u s o ∧ heldBy u' s o) ∧
+      heldBy held s o ∧
+      (∃ e ∈ stepEvents held after, e.strand = s ∧ e.kind = .atomicEnd o) ∧
       meaning.stateType o = some ty ∧
       handleAt meaning held.store f.act p o ∧
       ∃ old new, stateValue before o = some old ∧ stateValue after o = some new ∧ change old new
