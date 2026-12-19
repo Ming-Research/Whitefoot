@@ -11,16 +11,11 @@ namespace Kernel.L3.ExpansionMemo
 
 open Modules (DeclRef DeclView TyW)
 
-def kindName : Kind → String
-  | .ty => "type"
-  | .const => "const"
-  | .fn => "fn"
-
 /-- All three observations the checker makes of an expansion. -/
 structure Projects (as : List XArg) (xs : List Argument) : Prop where
   types : XArg.types as = typeParts xs
   consts : XArg.consts as = constants xs
-  kinds : as.map XArg.kind = xs.map (fun a => kindName a.kind)
+  kinds : as.map XArg.kind = xs.map (fun a => a.kind.text)
 
 def Resolved (as : List XArg) : Prop :=
   ∀ a ∈ as, ∀ q ws, a ≠ .raw q ws

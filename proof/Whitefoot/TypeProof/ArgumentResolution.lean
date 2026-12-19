@@ -76,7 +76,7 @@ theorem Done.mark (h : Done as xs) (r : DeclRef) : Done (markEntries r as) xs :=
     | cons row rows ih =>
       obtain ⟨j, a⟩ := row
       unfold XArg.types XArg.consts at *
-      cases a <;> simp only [List.map_cons, marked, List.filterMap_cons, XArg.kind,
+      cases a <;> simp only [List.map_cons, marked, List.filterMap_cons, XArg.kind, XArg.kindOf,
         ih.1, ih.2.1, ih.2.2, and_self]
   have eq : markEntries r as = (Modules.indexed as).map (marked r) := by
     unfold markEntries

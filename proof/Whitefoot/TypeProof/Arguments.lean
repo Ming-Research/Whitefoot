@@ -320,8 +320,7 @@ theorem argument_projection (sc : NameScope) (pt : Point) (site : Modules.Site)
     (ws : List Modules.TyW) (xs : List Argument) (h : Expands sc pt site ws xs) :
     ∃ expanded, expandArgs sc pt site ws = (some expanded, []) ∧
     XArg.types expanded = typeParts xs ∧ XArg.consts expanded = constants xs ∧
-    expanded.map XArg.kind = xs.map fun a => match a.kind with
-      | .ty => "type" | .const => "const" | .fn => "fn" := by
+    expanded.map XArg.kind = xs.map fun a => a.kind.text := by
   obtain ⟨as, read, types, consts, kinds⟩ := ExpansionMemo.projects h
   exact ⟨as, read, types, consts, kinds⟩
 
