@@ -363,10 +363,10 @@ theorem evalVal_name (env : FactEnv) (x : String) :
   cases hk : List.lookup x env with
   | none =>
     rw [hk] at hl
-    simp [evalVal, hb, hl, List.lookup, constRead, factSetting_constant]
+    simp [evalVal, hb, hl, constRead, factSetting_constant]
   | some p =>
     rw [hk] at hl
-    simp [evalVal, hb, hl, List.lookup]
+    simp [evalVal, hb, hl]
 
 theorem evalVal_name_int {env : FactEnv} {x : String} {z : Int} (h : envInt env x = some z) :
     evalVal (factSetting inv ctx n lay) (factFrame inv ctx n lay env) (.name x) = some (.int z) := by

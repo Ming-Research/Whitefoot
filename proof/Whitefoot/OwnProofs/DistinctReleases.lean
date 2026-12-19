@@ -54,6 +54,25 @@ theorem Separate.append (h : Separate d rs P) (g : Separate d ss Q)
     · exact left q (h.bound r hm q hq)
     · exact right q (g.bound r hm q hq)
 
+/-- Put the recursive releases at the moved field's position. Only the
+order of the recursive releases relative to the later siblings changes. -/
+theorem Separate.insertAt (h : Separate d (rs ++ ss) P) (i : Nat) :
+    Separate d (rs.take i ++ ss ++ rs.drop i) P := by
+  obtain ⟨siblings, inner, apart⟩ := List.pairwise_append.mp h.apart
+  rw [← List.take_append_drop i rs] at siblings
+  obtain ⟨before, after, across⟩ := List.pairwise_append.mp siblings
+  refine ⟨List.pairwise_append.mpr ⟨List.pairwise_append.mpr ⟨before, inner, ?_⟩, after, ?_⟩, ?_⟩
+  · exact fun r hr => apart r (List.mem_of_mem_take hr)
+  · intro r hr s hs
+    rcases List.mem_append.mp hr with hl | hi
+    · exact across r hl s hs
+    · exact fun q hq hq' => apart s (List.mem_of_mem_drop hs) r hi q hq' hq
+  · intro r hr
+    refine h.bound r ?_
+    rcases List.mem_append.mp hr with hl | ht
+    · exact List.mem_append.mpr ((List.mem_append.mp hl).imp_left List.mem_of_mem_take)
+    · exact List.mem_append.mpr (.inl (List.mem_of_mem_drop ht))
+
 /-- Each selected place determines the index that produced it, even
 when some indices produce no release. -/
 theorem indexed {α : Type} {xs : List α} {f : α → Option (Release Ty)}
@@ -151,14 +170,15 @@ theorem descendants (c : Ctx Ty) (x : String) (t : Ty) (pre steps : List (StepR 
       have h := children hp (c.tc.fields t) i StepR.field (fun _ => rfl)
       cases hw : stepTy c.tc t (.field i) <;> simp only [siblingReleases.go, hw]
       · exact next _ h
-      · exact levels h (tail _ i rfl)
+      · exact (levels h (tail _ i rfl)).insertAt i
     | payload v i =>
       have h := children hp (((c.tc.variants t)[v]?).getD []) i (StepR.payload v) (fun _ => rfl)
       cases hw : stepTy c.tc t (.payload v i) <;> simp only [siblingReleases.go, hw]
       · exact next _ h
-      · exact levels h (tail _ i rfl)
+      · exact (levels h (tail _ i rfl)).insertAt i
     | measure i =>
-      cases hw : stepTy c.tc t (.measure i) <;> simp only [siblingReleases.go, hw]
+      cases hw : stepTy c.tc t (.measure i) <;>
+        simp only [siblingReleases.go, hw, List.take_zero, List.drop_zero, List.append_nil]
       · exact Separate.nil
       · exact levels Separate.nil (tail _ i rfl)
     | _ => simp [StepR.isSlot] at hs
@@ -631,7 +651,11 @@ theorem event (ha : Good a) (names : SourceNames c.body) (e : Ev Ty)
     apply EventParts.empty
     simp only [evStep]
     split <;> first | exact Adds.same _ _ | exact Adds.of_live (by simp only [writes_live])
-  | read | test | branch | storeRef | transfer => exact .empty (Adds.same _ _)
+  | start _ args _ => exact (leaves names ha args hw ok).only (Adds.same _ _)
+  | joinOne x => exact .empty (Adds.bind c a x)
+  | handle x _ => exact .empty (Adds.bind c a x)
+  | atomicBegin | atomicEnd => exact .empty (Adds.of_live rfl)
+  | read | test | branch | storeRef | transfer | join => exact .empty (Adds.same _ _)
   | formRef =>
     apply EventParts.empty
     simp only [evStep, formRef]
@@ -667,6 +691,7 @@ theorem event (ha : Good a) (names : SourceNames c.body) (e : Ev Ty)
 
 /-! ## Combining the events and final scope exit -/
 
+omit [DecidableEq Ty] in
 /-- The exit filters each scope in reverse order. Its input has no
 repetition even between two distinct scopes. -/
 theorem exit (body : Body Ty) (names : SourceNames body) (a : AState Ty)
@@ -756,9 +781,12 @@ theorem inputs_cons (e : Ev Ty) (es : List (Ev Ty)) :
         | _ => true) &&
         e.operands.all (protectedMove (e.valueWrites ++ es.flatMap Ev.valueWrites))) &&
         releaseEventsFormed es) := by
-  cases e with
-  | call _ _ _ _ tail => cases tail <;> rfl
-  | _ => rfl
+  have writes (x : String) : writesBinding (e :: es) x =
+      (e.valueWrites ++ es.flatMap Ev.valueWrites).contains x := by
+    rw [Bool.eq_iff_iff, writesBinding_iff, List.flatMap_cons]
+  simp only [releaseEventsFormed, writes] <;> cases e with
+    | call _ _ _ _ tail => cases tail <;> rfl
+    | _ => rfl
 
 theorem node (d : Site Ty) (c : Ctx Ty) (names : SourceNames c.body)
     (k : Nat) (a : AState Ty) (es : List (Ev Ty)) (ha : Good a)

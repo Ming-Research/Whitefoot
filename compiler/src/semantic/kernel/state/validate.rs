@@ -159,6 +159,8 @@ impl State<'_> {
             Node::Select { join, .. } => anchors.push(Anchor::Join(join.index())),
             Node::Offset { value, .. } => self.anchors(*value, anchors),
             Node::Constant(_) | Node::Unspecified => {}
+            #[cfg(test)]
+            Node::WaitParameter(_) => {}
         }
     }
 

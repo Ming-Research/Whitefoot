@@ -13,10 +13,6 @@ machine's overlap (`Place.overlaps`).
 
 namespace Kernel
 
-/-- A captured value: an index offset, a range endpoint or a page index, fixed
-at the formation that captured it [REF-1]. -/
-abbrev Sym := Nat
-
 /-- The four named parts of a window [WIN-2]. -/
 inductive WinPart where
   | next
@@ -24,6 +20,56 @@ inductive WinPart where
   | filled
   | free
   deriving DecidableEq, Repr
+
+-- spec OWN-7 b6799f31406b5c15
+/-- The root of a place: a binding of the body, a reference parameter's
+target as the callee sees it, a named constant, or the state of the object an
+atomic statement holds, named by the statement's binding, whose path is that
+state [SHARE-2]: the statement reads its handle once, as it begins, so the
+handle forms no path, and the root leaves scope with the binding. A resolved
+place has each referent step through a local reference variable replaced by
+the path the variable names [REF-1], so its root is never a local reference
+variable. -/
+inductive SRoot where
+  | binding (name : String)
+  | refParam (name : String)
+  | constant (name : String)
+  | state (binder : String)
+  deriving DecidableEq, Repr
+
+/-- The kind of a step with its captured values left out: what a static path
+shape keeps of the step [REF-1]. -/
+inductive StepTag where
+  | deref
+  | field (i : Nat)
+  | payload (variant i : Nat)
+  | index
+  | segment
+  | range
+  | segAll
+  | page
+  | part (w : WinPart)
+  | measure (m : Nat)
+  deriving DecidableEq, Repr
+
+/-- A captured value: an index offset, a range endpoint or a page index, fixed
+at the formation that captured it [REF-1]. `at n` is the value the source's
+occurrence `n` captured. `header` is the opaque identity a loop header gives a
+captured value of a reference variable its body may rebind, distinguished by
+the loop's head, the variable, the path of the step that holds the value (its
+root and the kinds of the steps down to that step) and the endpoint [REF-1]. -/
+inductive Sym where
+  | at (n : Nat)
+  | header (loop : Nat) (holder : String) (root : SRoot) (path : List StepTag) (endpoint : Nat)
+  deriving DecidableEq, Repr
+
+/-- A numeral names the source occurrence of that number. -/
+instance {n : Nat} : OfNat Sym n := ⟨.at n⟩
+
+instance : ToString Sym where
+  toString
+    | .at n => toString n
+    | .header l h _ p e => s!"header({l}, {h}, {p.length}, {e})"
 
 -- spec OWN-7 8f6de7c35169de31
 /-- A step of a path. A written place may hold the referent step `deref`
@@ -47,18 +93,20 @@ inductive StepR (Ty : Type) where
   | measure (m : Nat)
   deriving DecidableEq, Repr
 
--- spec OWN-7 b6799f31406b5c15
-/-- The root of a place: a binding of the body, a reference parameter's
-target as the callee sees it, a named constant, or the state of the object the
-handle in a binding names. A resolved place has each referent step through a
-local reference variable replaced by the path the variable names [REF-1], so
-its root is never a local reference variable. -/
-inductive SRoot where
-  | binding (name : String)
-  | refParam (name : String)
-  | constant (name : String)
-  | state (handle : String)
-  deriving DecidableEq, Repr
+/-- The kind of a step: the step with its base type and its captured values
+left out. Two resolved places of one root whose steps have the same kinds, in
+order, have one static path shape [REF-1]. -/
+def StepR.tag {Ty : Type} : StepR Ty → StepTag
+  | .deref => .deref
+  | .field i => .field i
+  | .payload v i => .payload v i
+  | .index .. => .index
+  | .segment .. => .segment
+  | .range .. => .range
+  | .segAll _ => .segAll
+  | .page .. => .page
+  | .part _ w => .part w
+  | .measure m => .measure m
 
 /-- A place: a root and its steps. -/
 structure RPlace (Ty : Type) where
@@ -79,7 +127,8 @@ inductive Loc (Ty : Type) where
 two captured values are distinct, one is below another or at most another, a
 captured value is below or at most a base's `len`, the enum at a place holds a
 variant, or two places with different roots that no root separates select
-disjoint storage. The state and the one derivation answer the first five
+disjoint storage, and neither covers the base of a range the other selects
+(`Query.holds`). The state and the one derivation answer the first five
 (parts L8 and L9); here the answer is a parameter, `pr`. At a node of a
 function the last, `apart`, is answered by that function's effect row and
 contract, part L6's `rowApart`: each place a reference parameter's referent
@@ -438,22 +487,57 @@ def depthsUnknown : SRoot → SRoot → Bool
   | .refParam _, _ | _, .refParam _ => true
   | _, _ => false
 
+/-- Extra machine path components below a captured target. A slot is under
+the slots part. Within already selected elements only an index or a range
+can step, and neither descends. A referent can change roots. -/
+def suffixDepth : Bool → List (StepR Ty) → Option Nat
+  | _, [] => some 0
+  | _, .deref :: _ => none
+  | true, .index _ _ :: ss => suffixDepth false ss
+  | true, .range _ _ _ :: ss => suffixDepth true ss
+  | true, _ :: _ => none
+  | false, s :: ss => (suffixDepth s.selectsElems ss).map ((if s.isSlot then 2 else 1) + ·)
+
+/-- Compare machine depths from a common starting kind. Failure to
+walk from that kind cannot witness ancestry. -/
+def depthAt (cmp : Nat → Nat → Bool) (s t : List (StepR Ty)) (elems : Bool) : Bool :=
+  match suffixDepth elems s, suffixDepth elems t with
+  | some m, some n => cmp m n
+  | _, _ => false
+
+/-- A parameter can start at captured elements. Other resolved roots
+start at a single place (`rootSel`). -/
+def pathDepthMayReach (cmp : Nat → Nat → Bool) (r : SRoot) (s t : List (StepR Ty)) : Bool :=
+  depthAt cmp s t false || match r with
+    | .refParam _ => depthAt cmp s t true
+    | _ => false
+
+/-- The target of two covers may be one place or captured elements.
+Exclude ancestry by depth only if the logical levels and both possible
+machine depths exclude it. A remaining referent step leaves depth unknown. -/
+def suffixMayReach (cmp : Nat → Nat → Bool) (s t : List (StepR Ty)) : Bool :=
+  cmp (levelsOf s) (levelsOf t) || s.contains .deref || t.contains .deref ||
+    depthAt cmp s t false || depthAt cmp s t true
+
 /-- Whether `w` may be a proper prefix of `t`, a destructive write's question
 [REF-2]: possible proper ancestry, a judgment distinct from overlap. Ancestry
 is depth in storage, not the count of written steps: `x[lo..hi][i]` is the
 element `x[lo + i]`, one level below `x`, so `w` is compared with `t`'s place
-at `w`'s own depth (`levelsOf`, `takeLevels`). Below roots whose depths are
+at `w`'s logical depth (`levelsOf`, `takeLevels`). A machine slot descends
+through the slots field too. A syntactic extension on one root is always
+a content write, including when it still has a referent step. Below roots whose depths are
 unknown to each other (`depthsUnknown`) the judgment is conservative, as
 [REF-2] asks: `w` may be a proper prefix of `t` unless the two are disjoint. -/
 def mayProperPrefix (tc : TypeCells Ty) (pr : Query Ty → Bool) : Loc Ty → Loc Ty → Bool
   | .path w, .path t =>
     if depthsUnknown w.root t.root then judge tc pr w t != .disjoint
     else
-      decide (levelsOf w.steps < levelsOf t.steps) &&
+      (decide (levelsOf w.steps < levelsOf t.steps) ||
+        (!t.steps.isPrefixOf w.steps && pathDepthMayReach (fun m n => decide (m < n)) w.root w.steps t.steps)) &&
         judge tc pr w { t with steps := takeLevels t.steps (levelsOf w.steps) } != .disjoint
   | .cover _ t s, .cover _ u s' =>
     if t == u then
-      decide (levelsOf s < levelsOf s') &&
+      suffixMayReach (fun m n => decide (m < n)) s s' &&
         judgeSteps tc pr ⟨.binding "", []⟩ s (takeLevels s' (levelsOf s)) true != .disjoint
     else true
   | w, t => judgeLoc tc pr w t != .disjoint
@@ -464,11 +548,12 @@ def mayPrefixOrSelf (tc : TypeCells Ty) (pr : Query Ty → Bool) : Loc Ty → Lo
   | .path c, .path t =>
     if depthsUnknown c.root t.root then judge tc pr c t != .disjoint
     else
-      decide (levelsOf c.steps ≤ levelsOf t.steps) &&
+      (decide (levelsOf c.steps ≤ levelsOf t.steps) ||
+        pathDepthMayReach (fun m n => decide (m ≤ n)) c.root c.steps t.steps) &&
         judge tc pr c { t with steps := takeLevels t.steps (levelsOf c.steps) } != .disjoint
   | .cover _ t s, .cover _ u s' =>
     if t == u then
-      decide (levelsOf s ≤ levelsOf s') &&
+      suffixMayReach (fun m n => decide (m ≤ n)) s s' &&
         judgeSteps tc pr ⟨.binding "", []⟩ s (takeLevels s' (levelsOf s)) true != .disjoint
     else true
   | c, t => judgeLoc tc pr c t != .disjoint
@@ -489,7 +574,7 @@ def wordAt (st : Store) (p : Place) (i : Nat) : Option Nat :=
 
 /-- The slot places of logical offsets of the storage at `q`. -/
 def slotPlaces (sub : Subscript) (q : Place) (head cap : Nat) (offs : List Nat) : List Place :=
-  offs.map fun j => q.below [Layout.slots, sub.slot head cap j]
+  offs.map fun j => q.below (Layout.slotPath (sub.slot head cap j))
 
 /-- The offsets from `lo` up to `hi`, `hi` excluded. -/
 def offsets (lo hi : Nat) : List Nat := (List.range (hi - lo)).map (· + lo)
@@ -507,6 +592,12 @@ def Sel.places : Sel → List Place
   | .one p => [p]
   | .elems _ es => es
 
+/-- The base of the elements a selection holds: the place its range step
+applies to. -/
+def Sel.base? : Sel → Option Place
+  | .one _ => none
+  | .elems b _ => some b
+
 /-- The binding of an activation that holds the reference its reference
 parameter `x` was passed on entry. The parameter's own binding is a reference
 variable, which an assignment may rebind [REF-1], while a path rooted at the
@@ -515,7 +606,9 @@ def entryName (x : String) : String := s!"$in{x}"
 
 /-- The machine's places a root selects: a binding's own place, the target
 or elements a reference parameter was passed on entry (`entryName`), a
-constant, or the state of the object a binding's handle names. -/
+constant, or the state of the object an atomic statement holds, which the
+statement's binding `x` names: the reference the statement wrote to `x` as it
+began, from the handle it read then [SHARE-2]. -/
 def rootSel (st : Store) (act : ActId) : SRoot → Option Sel
   | .binding x => some (.one (Place.binding act x))
   | .refParam x =>
@@ -524,9 +617,9 @@ def rootSel (st : Store) (act : ActId) : SRoot → Option Sel
     | some (.range b es) => some (.elems b es)
     | _ => none
   | .constant c => some (.one ⟨.constant c, []⟩)
-  | .state h =>
-    match st.root? (.binding act h) with
-    | some (.owned (.handle o)) => some (.one ⟨.state o, []⟩)
+  | .state x =>
+    match st.root? (.binding act x) with
+    | some (.ref ⟨.state o, []⟩) => some (.one ⟨.state o, []⟩)
     | _ => none
 
 /-- The slot places of a window's named part, from its `len`, `head` and
@@ -554,7 +647,7 @@ stored `head` and `cap`, or the element of a range at that offset; a range its
 elements from `lo` up to `hi`; a page the elements of its extent
 `[k * B, min((k + 1) * B, len))` from the `len` read at formation, a
 contiguous range of page k's initialized elements; `all` every element, in
-segment order; a segment the offsets its extent gives; and a window's named
+segment order, the element total `cap` of a run of segments; a segment the offsets its extent gives; and a window's named
 part the slots `partOffsets` gives. A referent step through a binding that
 holds a reference selects what the reference holds, its place or its
 elements, as [REF-1] replaces it by the path the variable names; so a question
@@ -583,7 +676,7 @@ def selStep (tc : TypeCells Ty) (val : Valuation) (st : Store) : Sel → StepR T
       let b := tc.pageSize t
       .elems q (slotPlaces (tc.subscript t) q h c (offsets (val k * b) (min ((val k + 1) * b) n)))
   | .one q, .segAll t =>
-    (descriptor st q).map fun (n, h, c) => .elems q (slotPlaces (tc.subscript t) q h c (offsets 0 n))
+    (descriptor st q).map fun (_, h, c) => .elems q (slotPlaces (tc.subscript t) q h c (offsets 0 c))
   | .one q, .segment t i =>
     match st.get? q, descriptor st q with
     | some (.owned v), some (_, h, c) =>
@@ -613,6 +706,11 @@ def Concretizes (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId)
     (q : Place) : Prop :=
   concretizesB tc val st act l q = true
 
+/-- The length of a selected storage or of a range's captured elements. -/
+def Sel.len? (st : Store) : Sel → Option Nat
+  | .one q => wordAt st q Layout.len
+  | .elems _ es => some es.length
+
 /-- The `len` of the storage or range a place selects. -/
 def lenOf (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (b : RPlace Ty) :
     Option Nat :=
@@ -622,7 +720,12 @@ def lenOf (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (b : 
   | none => none
 
 /-- What a query means in a store, under a valuation: the answer the state
-must give where it proves the query (`ProvesHolds`). -/
+must give where it proves the query (`ProvesHolds`). Two places are apart
+when no place one selects overlaps a place the other selects, and no place
+one selects covers the base of a range the other selects: a write that covers
+a range's base ends the range (`rangePathEnds`) though it selects none of the
+range's elements, an empty range's too. The answer's ground is the function's
+row, whose entries every caller compared as whole paths [EFF-5]. -/
 def Query.holds (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) : Query Ty → Bool
   | .ne a b => val a != val b
   | .lt a b => decide (val a < val b)
@@ -645,25 +748,68 @@ def Query.holds (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId)
   | .apart p q =>
     let ps := ((concretize tc val st act p).map Sel.places).getD []
     let qs := ((concretize tc val st act q).map Sel.places).getD []
-    ps.all fun a => qs.all fun b => !a.overlaps b
+    (ps.all fun a => qs.all fun b => !a.overlaps b) &&
+      (ps.all fun a => !(((concretize tc val st act q).bind Sel.base?).any a.covers)) &&
+      (qs.all fun b => !(((concretize tc val st act p).bind Sel.base?).any b.covers))
 
 /-- Whether every subscript of a place is below its base's `len` and every
 range step's end at most it, by the answers `pr` gives [OP-4, REF-4].
-A segment step fails this test. `Loc.boundedAt` tests the exact path or
-a cover's anchor, so a segment in the cover's suffix is outside the test. -/
+The length at a segment index counts segments [TYPE-12]. -/
 def boundedIn (pr : Query Ty → Bool) (p : RPlace Ty) : Bool :=
   (List.range p.steps.length).all fun n =>
     match p.steps[n]? with
-    | some (.index _ i) => pr (.ltLen i (p.take n))
+    | some (.index _ i) | some (.segment _ i) => pr (.ltLen i (p.take n))
     | some (.range _ _ hi) => pr (.leLen hi (p.take n))
-    | some (.segment ..) => false
     | _ => true
 
-/-- Whether the known prefix of a location is bounded (`boundedIn`) in a
-store, under the values its captured symbols have: each subscript below the
-`len` its base has there, each range's end at most it. -/
+/-- At a length-based slot selection the slot map needs just the bound
+on the descriptor. Occupancy of other slots is checked by value fit. -/
+def Sel.lenShaped (tc : TypeCells Ty) (st : Store) (t : Ty) : Sel → Bool
+  | .one q => !tc.segmented t && (descriptor st q).any fun (n, _, c) => decide (n ≤ c)
+  | .elems .. => true
+
+/-- Shape and order at this selection. For a run of segments the
+descriptor's capacity counts elements. Empty segments are ordinary
+extents, even when there are more segments than elements. -/
+def Sel.stepShaped (tc : TypeCells Ty) (val : Valuation) (st : Store) (sel : Sel) : StepR Ty → Bool
+  | .index t _ | .part t _ => sel.lenShaped tc st t
+  | .range t lo hi => sel.lenShaped tc st t && decide (val lo ≤ val hi)
+  | .page t _ => sel.lenShaped tc st t && decide (0 < tc.pageSize t)
+  | .segment t i =>
+    match sel with
+    | .one q =>
+      match st.get? q, descriptor st q with
+      | some (.owned v), some (_, _, total) =>
+        tc.segmented t && (tc.segmentExtent t v (val i)).any fun (lo, hi) => decide (lo ≤ hi ∧ hi ≤ total)
+      | _, _ => false
+    | .elems .. => false
+  | .segAll t => tc.segmented t
+  | _ => true
+
+/-- The offset bound on the actual base [OP-4, REF-4]. A captured
+range supplies its own length, including for a re-slice. -/
+def Sel.stepBound (val : Valuation) (st : Store) (sel : Sel) : StepR Ty → Bool
+  | .index _ i | .segment _ i => (sel.len? st).any fun n => decide (val i < n)
+  | .range _ _ hi => (sel.len? st).any fun n => decide (val hi ≤ n)
+  | _ => true
+
+/-- Formation and replay check the same step in the store before it. -/
+def formationStep (tc : TypeCells Ty) (val : Valuation) (st : Store) (sel : Sel)
+    (s : StepR Ty) : Option Sel :=
+  if sel.stepBound val st s && sel.stepShaped tc val st s then selStep tc val st sel s else none
+
+/-- At each prefix the shape comes from the selection reached there.
+A failed prefix supplies no selection to the overlap walk. -/
+def shapedAlong (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (p : RPlace Ty) : Bool :=
+  (List.range p.steps.length).all fun n =>
+    match p.steps[n]? with
+    | some s => (concretize tc val st act (p.take n)).all fun sel => sel.stepShaped tc val st s
+    | none => true
+
+/-- The exact path or a cover's anchor meets both the offset bounds and
+the shape requirements of its selections in this store. -/
 def Loc.boundedAt (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (l : Loc Ty) : Bool :=
-  boundedIn (fun q => q.holds tc val st act) l.known
+  boundedIn (fun q => q.holds tc val st act) l.known && shapedAlong tc val st act l.known
 
 /-- The captured symbols a step of a resolved place names: a subscript's, a
 segment's or a page's index, and a range's two ends. -/
@@ -671,6 +817,27 @@ def StepR.syms : StepR Ty → List Sym
   | .index _ i | .segment _ i | .page _ i => [i]
   | .range _ lo hi => [lo, hi]
   | _ => []
+
+/-- All captured symbols of a location [REF-1]. A cover records the anchor's
+symbols and those of the projections from its selected target. -/
+def Loc.syms : Loc Ty → List Sym
+  | .path p => p.steps.flatMap StepR.syms
+  | .cover a _ suf => a.steps.flatMap StepR.syms ++ suf.flatMap StepR.syms
+
+/-- Whether parts hold only integer words. -/
+def Parts.wordsOnly : Parts → Bool
+  | .nil => true
+  | .full (.int ..) rest => rest.wordsOnly
+  | _ => false
+
+/-- Whether the parts after a storage value's slots are those of its type:
+none, for a storage whose `len` is at most its `cap`, which a type with no
+window stores equal; or, for a run of segments, whose `len` counts segments
+and `cap` elements, one aggregate of words, its boundaries [OP-13]. -/
+def afterSlots (tc : TypeCells Ty) (t : Ty) (len cap : Int) : Parts → Bool
+  | .nil => !tc.segmented t && (tc.window t || len == cap)
+  | .full (.agg _ _ bounds) .nil => tc.segmented t && bounds.wordsOnly
+  | _ => false
 
 -- spec WIN-1 52d4f3ea111da7fb
 -- spec WIN-1 a8f113fb095a55e0
@@ -680,16 +847,18 @@ slots `free` names, which may hold anything or nothing: of its `cap` logical
 slots, the initialized storage is exactly the `len` from `head`, so `len` is
 at most `cap`, each at the slot the subscript cell gives, and every other slot
 holds no value. A type with no window stores `cap = len`, so each of its `len`
-slots holds a value. The shape is the whole state of the window: no slot
-carries a tag, and a slot at a logical offset below `len` always holds a
-value. -/
+slots holds a value. A run of segments holds an element in each of its `cap`
+slots (`filledEnd`), and its boundaries after them (`afterSlots`). The shape
+is the whole state of the window: no slot carries a tag, and a slot at a
+logical offset below `len` always holds a value. -/
 def windowShapedExcept (tc : TypeCells Ty) (t : Ty) (v : Owned) (free : Nat → Bool) : Bool :=
   match v with
   | .agg _ _ (.full (.int _ _ len) (.full (.int _ _ cap) (.full (.int _ _ head)
-      (.full (.agg _ _ slots) .nil)))) =>
+      (.full (.agg _ _ slots) rest)))) =>
     let sub := tc.subscript t
-    let filled := (offsets 0 len.toNat).map (sub.slot head.toNat cap.toNat)
-    decide (slots.length = cap.toNat) && decide (len.toNat ≤ cap.toNat) && (tc.window t || len == cap) &&
+    let filled := (offsets 0 (filledEnd tc t len.toNat cap.toNat)).map (sub.slot head.toNat cap.toNat)
+    decide (slots.length = cap.toNat) && decide (filledEnd tc t len.toNat cap.toNat ≤ cap.toNat) &&
+      afterSlots tc t len cap rest &&
       (List.range cap.toNat).all fun j =>
         free j ||
         match slots.get? j with
@@ -765,7 +934,7 @@ def fitsF (tc : TypeCells Ty) : Nat → Ty → Owned → List Path → Bool
          let sl := pathsUnder ps Layout.slots
          windowShapedExcept tc t v (fun j => (pathsUnder sl j).contains []) &&
            (match parts with
-            | .full _ (.full _ (.full _ (.full (.agg _ _ slots) .nil))) => slotsFitF (fitsF tc n e) sl 0 slots
+            | .full _ (.full _ (.full _ (.full (.agg _ _ slots) _))) => slotsFitF (fitsF tc n e) sl 0 slots
             | _ => false)
        | none =>
          match tc.variants t with
