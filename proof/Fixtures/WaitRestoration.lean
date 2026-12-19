@@ -2,6 +2,7 @@ import Whitefoot.WaitRestoration
 import Whitefoot.FirstCaseProof.Joins
 import Whitefoot.WaitingChildKept
 import Fixtures.FirstCaseSafety
+import Fixtures.FirstCase
 import Fixtures.Examples
 
 /-! Local evidence for the proposed wait judgment. The fixtures' source rows
@@ -554,6 +555,107 @@ theorem wordTestGuardLacksAgreement (view : Judgment Probe.Pt) (meaning : Interp
     (edge : ((0, 1), (0, 2), Action.guard n.stateType (.condition n test)) ∈ view.edges) :
     ¬ ModelAgreement (beginCode fun _ => wordTestHeader) view meaning :=
   guardEvaluationRefused _ view meaning wordTestFailsToEvaluate n test edge
+
+private def scriptAfter (c : Probe.Script) (n : Nat) : Machine Probe.Pt :=
+  firstSteps c firstCaseEnv.unordered n (Machine.start c)
+
+private def emptyEndCode : Probe.Script := ⟨[
+  [fun a => .finish (.create .shared Owned.handles (Probe.u8 0) (watchedPlace a) (0, 1)),
+   fun _ => .finish (.atomicEnd (0, 2)),
+   fun _ => .finish (.ret [.unit])]]⟩
+
+theorem emptyEndAdvancesWithoutRestoring :
+    ((scriptAfter emptyEndCode 1).strand? []).any (fun st => st.holding.isEmpty) = true ∧
+    ((scriptAfter emptyEndCode 2).strand? []).any
+      (fun st => st.frames.head?.any fun f => f.point == (0, 2)) = true ∧
+    stateValue (scriptAfter emptyEndCode 2) ([], 0) = some (Probe.u8 0) := by
+  decide +kernel
+
+private def consumesBeforeWait (atomic : Bool) : Probe.Script := ⟨[
+  [fun a => .finish (.create .shared Owned.handles (Probe.u8 0) (watchedPlace a) (0, 1)),
+   fun a => .consume (watchedPlace a) (Probe.handleOf fun o =>
+     .finish (if atomic then .atomicBegin o {} (0, 2) else
+       .host "clock" [] true (.binding a "got") [] (0, 2))),
+   fun _ => .finish (.ret [.unit])]]⟩
+
+private def waitingAtOrigin (c : Probe.Script) (atomic : Bool) : Bool :=
+  ((scriptAfter c 2).strand? []).any fun st =>
+    st.frames.head?.any (fun f => f.point == (0, 1)) &&
+      match st.mode with
+      | .atomic .. => atomic
+      | .host .. => !atomic
+      | _ => false
+
+theorem waitEntryConsumesBeforeAdvancing :
+    (∀ atomic, waitingAtOrigin (consumesBeforeWait atomic) atomic = true ∧
+      (scriptAfter (consumesBeforeWait atomic) 2).store.get? (watchedPlace ([], 0)) = none) := by
+  intro atomic
+  cases atomic <;> decide +kernel
+
+private def inOrderCode : Probe.Script := ⟨[
+  [fun a => .finish (.create .shared Owned.handles (Probe.u8 0) (watchedPlace a) (0, 1)),
+   fun a => .finish (.create .shared Owned.handles (Probe.u8 0) (otherPlace a) (0, 2)),
+   fun _ => .finish (.overlap [((1, 0), [])] [] (0, 3)),
+   fun _ => .finish (.ret [.unit])],
+  [fun a => .write (flagPlace a) (.owned .unit) (.finish (.goto (1, 1))),
+   fun _ => .finish (.ret [])]]⟩
+
+private def receiverBelowMember (m : Machine Probe.Pt) : Bool :=
+  (m.strand? []).any fun st =>
+    match st.frames with
+    | member :: owner :: _ => member.origin == [0] && owner.point == (0, 3) && owner.act == ([], 0)
+    | _ => false
+
+theorem inOrderMemberStepRetargetsPlace :
+    receiverBelowMember (scriptAfter inOrderCode 3) = true ∧
+    (scriptAfter inOrderCode 3).store.get? (retargetedPlace (scriptAfter inOrderCode 3).store) =
+      some (.owned (.handle ([], 0))) ∧
+    (scriptAfter inOrderCode 4).store.get? (retargetedPlace (scriptAfter inOrderCode 4).store) =
+      some (.owned (.handle ([], 1))) := by
+  decide +kernel
+
+private def startArgs (a b : ObjId) : List (String × Held) :=
+  [("cell", .owned (.handle a)), ("cell", .owned (.handle b))]
+
+private def duplicateStartCode : Probe.Script := ⟨[
+  [fun a => .finish (.create .shared Owned.handles (Probe.u8 0) (watchedPlace a) (0, 1)),
+   fun a => .finish (.create .shared Owned.handles (Probe.u8 0) (otherPlace a) (0, 2)),
+   fun a => .read (watchedPlace a) (Probe.handleOf fun o =>
+     .read (otherPlace a) (Probe.handleOf fun p =>
+       .finish (.start (1, 0) (startArgs o p) none (0, 3) none))),
+   fun _ => .finish (.join (0, 4)),
+   fun _ => .finish (.ret [.unit])],
+  [fun _ => .finish (.ret [])]]⟩
+
+theorem laterArgumentOverwritesEarlier :
+    ("cell", .owned (.handle ([], 0))) ∈ startArgs ([], 0) ([], 1) ∧
+    (scriptAfter duplicateStartCode 3).store.get? childCell = some (.owned (.handle ([], 1))) := by
+  decide +kernel
+
+private def guardSource (whenClause : String) : Option Source :=
+  FirstCaseProbe.sourceOf (String.intercalate "\n" [
+    "fn main() -> result: unit pure waits {",
+    "  let cell = shared_new::<u8>(value: 0_u8);",
+    "  atomic value = &cell" ++ whenClause ++ " {",
+    "    set value^ = 1_u8;",
+    "  }",
+    "  return unit;",
+    "}", ""])
+
+private def guardPoint : SourcePt := FirstCaseProbe.sp "main" [1]
+
+private def constantTrueTest (src : Source) : Bool :=
+  match (atomicHeaderAt firstCaseParams src guardPoint ([], 0)).test [] with
+  | .result true => true
+  | _ => false
+
+#guard (guardSource " when 0_u8 == 0_u8").map constantTrueTest == some true
+#guard (guardSource "").map constantTrueTest == some true
+
+/-- Explicit `when true` must take the candidate guard path. -/
+theorem trueWhenCannotMatchAsUnguarded (o : ObjId) :
+    ¬ Action.Matches waitSignatures true true (.guard "Watched" .none) (.atomicBegin o {} true) := by
+  simp [Action.Matches, ControlMayWait, waitSignatures]
 
 #standard_axioms_only Probe.WaitRestoration.firstCase_rows Probe.WaitRestoration.firstCase_obligations
   Probe.WaitRestoration.earlyJoin_rows Probe.WaitRestoration.skippedRestoreRefused
