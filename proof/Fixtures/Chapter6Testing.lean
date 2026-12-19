@@ -1734,33 +1734,33 @@ private def checkFn2Sites (items : List ItemView) (expected : List (Site × Stri
   unless reports == want do
     throw (IO.userError s!"Expected {reprStr want}\nGot {reprStr reports}")
 
--- `struct H { item: Option<N<bool>> }`: N<bool> is written at [61,70).
+-- `struct H { item: Option<N<f64>> }`: N<f64> is written at [61,70).
 #eval checkFn2Sites [.decl {
     kind := .struct, name := "H", site := cat 32 76,
-    fields := [{ name := "item", ty := tyN "Option" [tyN "N" [tyP "bool"]], site := cat 48 72 }],
+    fields := [{ name := "item", ty := tyN "Option" [tyN "N" [tyP "f64"]], site := cat 48 72 }],
     argumentSites := [((0, 0), { argument := cat 54 71 }), ((0, 1), { argument := cat 61 70 }),
       ((0, 2), { argument := cat 63 67 })] }]
   [(cat 61 70, "condition 2")]
 
--- `fn f(x: N<bool>) pure {}`: at the written N<bool>, not at f.
+-- `fn f(x: N<f64>) pure {}`: at the written N<f64>, not at f.
 #eval checkFn2Sites [.decl {
     kind := .func, name := "f", body := true, site := cat 32 70,
-    header := { params := [{ name := "x", ty := tyN "N" [tyP "bool"] }], row := [.lit "pure"] },
+    header := { params := [{ name := "x", ty := tyN "N" [tyP "f64"] }], row := [.lit "pure"] },
     argumentSites := [((0, 0), { argument := cat 43 50 }), ((0, 1), { argument := cat 45 49 })] }]
   [(cat 43 50, "condition 2")]
 
--- `interface I<T> {}` and `binding Arg : I<N<bool>> {}`: the binding
--- writes N<bool> at [108,115), so it is rejected there, used or not.
+-- `interface I<T> {}` and `binding Arg : I<N<f64>> {}`: the binding
+-- writes N<f64> at [108,115), so it is rejected there, used or not.
 private def badBinding : List ItemView :=
   let i := ifaceView "I" [] (cat 72 90) [{ name := "T" }]
-  let b := { bindingView "Arg" "I" [tyN "N" [tyP "bool"]] [] (cat 92 120) with
+  let b := { bindingView "Arg" "I" [tyN "N" [tyP "f64"]] [] (cat 92 120) with
     argumentSites := [((0, 0), { argument := cat 106 116 }), ((0, 1), { argument := cat 108 115 }),
       ((0, 2), { argument := cat 110 114 })] }
   [.decl i, .decl b]
 
 #eval checkFn2Sites badBinding [(cat 108 115, "condition 2")]
 
--- `struct H { item: Option<Arg> }` writes no N<bool> of its own.
+-- `struct H { item: Option<Arg> }` writes no N<f64> of its own.
 #eval checkFn2Sites (.decl {
     kind := .struct, name := "H", site := cat 32 70,
     fields := [{ name := "item", ty := tyN "Option" [tyN "Arg"], site := cat 48 66 }],
