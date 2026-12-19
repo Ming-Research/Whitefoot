@@ -92,7 +92,7 @@ roles even inside the same prefix stream. -/
 def tokensCovered (f : FileId) (r : RecordView) (w : TyW) : Bool :=
   w.all fun
     | .name q _ => roleCovered f r (typeNameUse q none default)
-    | .fnArg q _ => roleCovered f r (fnArgUse q none default)
+    | .fnArg q .. => roleCovered f r (fnArgNameUse q none default)
     | _ => true
 
 def signaturePaths (f : FileId) (r : RecordView) (row : List Modules.STok)
@@ -110,7 +110,7 @@ def paths (f : FileId) (r : RecordView) (d : DeclView) : Bool :=
   let sig := fun (s : FnSigW) => signaturePaths f r s.row s.clauses
   (rawItems d).all (fun (_, w, _) => tokensCovered f r w) &&
   d.bindsTo.all (fun x => nominal x.1) &&
-  d.entries.all (fun e => function e.fn) &&
+  d.entries.all (fun e => roleCovered f r (fnArgNameUse e.fn none default)) &&
   d.header.generics.all (fun g => g.group.all nominal && g.fnSig.all sig) &&
   d.members.all (fun m => sig m.sig) &&
   signaturePaths f r d.header.row d.header.clauses &&
@@ -146,6 +146,13 @@ def pathShape (q : Modules.Path) : Bool :=
 def typePath (q : Modules.Path) : Bool :=
   pathShape q && Modules.isTypeId (q.comps.getLast?.getD "")
 
+/-- A qualified member has a type path before its last component.
+Only the qualifier is a module or lexical name use. -/
+def callablePath (q : Modules.Path) : Bool :=
+  match q.memberQualifier? with
+  | some group => typePath group && q.comps.getLast?.any (token [.ident, .typeid])
+  | none => pathShape q
+
 def constTerm : Modules.CTerm → Bool
   | .num _ => true
   | .name s => token [.ident] s
@@ -166,7 +173,7 @@ def arguments : Nat → TyW → Bool
     match t with
     | .prim kw => (primTy kw).isSome && arguments n ts
     | .name q k => typePath q && arguments (n + k) ts
-    | .fnArg q k => pathShape q && arguments (n + k) ts
+    | .fnArg q k a => callablePath q && arguments (n + (a + k)) ts
     | .const c => constArgument c && arguments n ts
     | .run => false
 termination_by _ ts => ts.length
@@ -256,7 +263,7 @@ def shape (d : DeclView) : Bool :=
    else d.constTy.isEmpty && d.cvalue.isEmpty) &&
   (d.bindsTo.isSome == (d.kind == .binding)) &&
   d.bindsTo.all (fun (q, xs) => typePath q && items xs) &&
-  d.entries.all (fun e => token [.ident] e.member && pathShape e.fn && items e.targs) &&
+  d.entries.all (fun e => token [.ident] e.member && callablePath e.fn && items (e.qualifier ++ e.targs)) &&
   d.writtenCalls.all (fun (_, c) =>
     (if c.bare.isEmpty && c.member.isNone then pathShape c.callee else typePath c.callee) &&
     c.member.all (token [.ident, .typeid]) && items c.bare && items c.targs) &&
@@ -359,9 +366,9 @@ def ArgumentNamesResolved (sc : NameScope) : Prop :=
   (∀ (root j : Nat) pt w s q k, sc.d.constRoots[root]? = some (pt, w, s) →
     w[j]? = some (Modules.WTok.name q k) → (j ≠ 0 ∨ root < sc.d.constHeader.length) →
     groupTarget sc pt s q = none → lookup sc (typeNameUse q pt s) ≠ .error .qualified) ∧
-  (∀ pt s q k rest, (pt, s, q, k, rest) ∈ rawTokens sc.d →
-    lookup sc (fnArgUse q pt s) ≠ .error .qualified) ∧
-  ∀ e ∈ sc.d.entries, lookup sc (fnArgUse e.fn none e.site) ≠ .error .qualified
+  (∀ pt s q k a rest, (pt, s, q, k, a, rest) ∈ rawTokens sc.d →
+    lookup sc (fnArgNameUse q pt s) ≠ .error .qualified) ∧
+  ∀ e ∈ sc.d.entries, lookup sc (fnArgNameUse e.fn none e.site) ≠ .error .qualified
 
 /-- Expansion can read other bindings, including their entry arguments. -/
 def ArgumentsPass (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) : Prop :=
