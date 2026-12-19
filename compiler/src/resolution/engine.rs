@@ -268,6 +268,8 @@ impl From<ResolutionCompilerFailure> for BuildStop {
 /// Resolves every active-specification declaration and lexical use in canonical syntax.
 #[must_use]
 pub fn resolve(syntax: CanonicalSyntaxUnit) -> ResolutionOutcome {
+    #[cfg(test)]
+    let _phase = crate::unit_phase::enter(crate::unit_phase::Phase::Resolve);
     match build_tables(&syntax) {
         Ok(tables) => ResolutionOutcome::Complete(ResolvedSyntaxUnit {
             syntax,

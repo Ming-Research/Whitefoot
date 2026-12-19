@@ -22,6 +22,8 @@ impl Checker<'_, '_> {
     /// boundary.
     #[cfg(test)]
     fn open_permission_group(&self, functions: &[CheckedFunctionInventory], callees: &[EntailmentCallee]) {
+        #[cfg(test)]
+        let _phase = crate::unit_phase::enter(crate::unit_phase::Phase::OpenGroup);
         use super::super::kernel::permission::{Boundary, recording};
         if !recording::active() {
             return;
@@ -63,6 +65,8 @@ impl Checker<'_, '_> {
         allow_receipts: bool,
         judged: Option<&[bool]>,
     ) -> Result<PostconditionSchedule, CheckStop> {
+        #[cfg(test)]
+        let _phase = crate::unit_phase::enter(crate::unit_phase::Phase::Analysis);
         #[cfg(test)]
         self.open_permission_group(functions, callees);
         let selected = |index: usize| analyzed.is_none_or(|analyzed| analyzed[index]);
@@ -106,12 +110,16 @@ impl Checker<'_, '_> {
         // Every contract the inventory's calls read was formed before its
         // first analysis: the signatures' in their own pass, the bodies' in
         // their checks.
+        #[cfg(test)]
+        let snapshot = crate::unit_phase::enter(crate::unit_phase::Phase::ContractsSnapshot);
         let contracts = self
             .types
             .contracts
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
+        #[cfg(test)]
+        drop(snapshot);
         self.analysis.renamed_summaries = vec![false; functions.len()];
         let contract_queries = self.analysis.contract_queries.clone();
         // [MOD-8] the concrete inventory's analyses may stand on receipts;

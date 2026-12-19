@@ -106,6 +106,8 @@ impl Recording {
     }
 
     pub(crate) fn finish(self) -> Vec<FormationRecord> {
+        #[cfg(test)]
+        let _phase = crate::unit_phase::enter(crate::unit_phase::Phase::FinishRelations);
         let mut records = (self.0).0.lock().unwrap_or_else(PoisonError::into_inner);
         records.check = 0;
         std::mem::take(&mut records.all)
@@ -142,6 +144,8 @@ pub(crate) const fn active() -> bool {
 }
 
 pub(crate) fn record(record: FormationRecord) {
+    #[cfg(test)]
+    let _phase = crate::unit_phase::enter(crate::unit_phase::Phase::SaveRelation);
     if let Some(Sink(records)) = current() {
         records
             .lock()

@@ -22,6 +22,8 @@ impl Checker<'_, '_> {
     /// Spells the concrete group's nodes and records each separation
     /// certificate's verdict.
     pub(super) fn record_apart_verdicts(&self, functions: &[CheckedFunction], ranges: &[RangeJudgment]) {
+        #[cfg(test)]
+        let _phase = crate::unit_phase::enter(crate::unit_phase::Phase::Apart);
         if !recording::active() {
             return;
         }
@@ -51,6 +53,8 @@ impl Checker<'_, '_> {
 
     /// Records each adjacent pair's and counted loop's permission.
     pub(super) fn record_permission_verdicts(&self, functions: &[CheckedFunction], permission: &PermissionMetadata) {
+        #[cfg(test)]
+        let _phase = crate::unit_phase::enter(crate::unit_phase::Phase::PermissionOld);
         if !recording::active() {
             return;
         }
@@ -85,6 +89,8 @@ impl Checker<'_, '_> {
     /// A node's module source and its text with its line, as the active
     /// checker's range diagnostics spell an access.
     fn spelling(&self, node: &NodePath) -> Option<Spelling> {
+        #[cfg(test)]
+        let _phase = crate::unit_phase::enter(crate::unit_phase::Phase::Spell);
         let tree = &self.types.declarations.tree;
         let text = tree.path_spelling(node).ok()?;
         let text = text.split_whitespace().collect::<Vec<_>>().join(" ");

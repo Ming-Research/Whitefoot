@@ -3272,6 +3272,8 @@ fn canonical_syntax(
     limits: CompilerLimits,
     graph: bool,
 ) -> Result<CanonicalSyntaxUnit, CompilationFailure> {
+    #[cfg(test)]
+    let _phase = crate::unit_phase::enter(crate::unit_phase::Phase::Syntax);
     let parsed = segment_syntax(bundle, limits, graph)??;
     finish_syntax(bundle, parsed, limits)
 }
@@ -3302,6 +3304,8 @@ fn derive_syntax(
     graph: bool,
     graph_segment: bool,
 ) -> Result<crate::ParsedBundle, CompilationFailure> {
+    #[cfg(test)]
+    let _phase = crate::unit_phase::enter(crate::unit_phase::Phase::LexParse);
     let lexed = match lex(bundle, limits.lexer) {
         LexOutcome::Complete(complete) => complete,
         LexOutcome::SourceIssue(issue) => {
@@ -3434,6 +3438,8 @@ fn finish_syntax(
     parsed: crate::ParsedBundle,
     limits: CompilerLimits,
 ) -> Result<CanonicalSyntaxUnit, CompilationFailure> {
+    #[cfg(test)]
+    let _phase = crate::unit_phase::enter(crate::unit_phase::Phase::Finalize);
     let finalized = finalize_syntax(parsed, limits)?;
     let canonical = match audit_canonical(finalized, limits.canonical) {
         CanonicalOutcome::Complete(complete) => complete,

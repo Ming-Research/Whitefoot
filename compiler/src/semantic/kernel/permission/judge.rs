@@ -35,6 +35,8 @@ pub(crate) fn permissions(
     body: &Body,
     summaries: &mut Summaries<'_, '_>,
 ) -> Result<Permissions, StateFailure> {
+    #[cfg(test)]
+    let _phase = crate::unit_phase::enter(crate::unit_phase::Phase::Permissions);
     let form = &body.form;
     let mut state = State::new(form, body.function.id, program.callees, program.types)?;
     let tree = Tree::new(form, &body.function, &state);

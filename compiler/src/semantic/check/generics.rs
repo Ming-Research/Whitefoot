@@ -1229,6 +1229,8 @@ impl<'unit> Checker<'_, 'unit> {
         &mut self,
         check_context: &CheckContext<'_>,
     ) -> Result<Option<CheckStop>, CheckStop> {
+        #[cfg(test)]
+        let _phase = crate::unit_phase::enter(crate::unit_phase::Phase::Templates);
         if !self.analysis.generic_requirements.is_empty() {
             return Err(SemanticCompilerFailure::InvalidResolution.into());
         }

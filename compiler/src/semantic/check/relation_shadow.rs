@@ -191,6 +191,8 @@ impl Checker<'_, '_> {
         node: NodeId,
         key: Option<(crate::NodePath, Option<PayloadRoute>, u32)>,
     ) -> Option<Shadow> {
+        #[cfg(test)]
+        let _phase = crate::unit_phase::enter(crate::unit_phase::Phase::Relation);
         let draft = self.types.declarations.rule_set() == crate::RuleSet::Draft;
         let recording = recording::active();
         if !draft && !recording {
@@ -215,11 +217,15 @@ impl Checker<'_, '_> {
         let record = if recording {
             // The same scope under every other site's environment, which
             // differs only in the versions and results it binds.
+            #[cfg(test)]
+            let other_sites = crate::unit_phase::enter(crate::unit_phase::Phase::OtherSites);
             let elsewhere = Site::ALL
                 .into_iter()
                 .filter(|other| *other != site.site)
                 .map(|other| (other, formed_at(&RelationSite { site: other, ..site })))
                 .collect();
+            #[cfg(test)]
+            drop(other_sites);
             Some(self.recorded_relation(site, node, new, elsewhere))
         } else {
             None
@@ -238,6 +244,8 @@ impl Checker<'_, '_> {
         key: Option<(crate::NodePath, Option<PayloadRoute>, u32)>,
         new: &Result<Formed<Read>, FormationFailure>,
     ) {
+        #[cfg(test)]
+        let _phase = crate::unit_phase::enter(crate::unit_phase::Phase::KeepContract);
         let tree = &self.types.declarations.tree;
         let Ok(path) = tree.path(node) else {
             return;
@@ -280,6 +288,8 @@ impl Checker<'_, '_> {
         new: Result<Formed<Read>, FormationFailure>,
         elsewhere: Vec<(Site, Result<Formed<Read>, FormationFailure>)>,
     ) -> Recorded {
+        #[cfg(test)]
+        let _phase = crate::unit_phase::enter(crate::unit_phase::Phase::RelationDetails);
         let tree = &self.types.declarations.tree;
         let range = tree
             .production(node)

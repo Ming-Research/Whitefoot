@@ -948,6 +948,8 @@ fn check_semantics_attempt(
     receipts: Option<&dyn receipts::ProofReceipts>,
     repair_mode: effect_repairs::RepairMode,
 ) -> Result<CheckedProgramData, CheckStop> {
+    #[cfg(test)]
+    let _phase = crate::unit_phase::enter(crate::unit_phase::Phase::Semantic);
     // The certificate comparison a compiler test runs reads only the
     // relations this attempt forms: its node paths are this unit's.
     #[cfg(test)]
@@ -1347,6 +1349,8 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         &mut self,
         check_context: &CheckContext<'_>,
     ) -> Result<CheckedProgramData, CheckStop> {
+        #[cfg(test)]
+        let _phase = crate::unit_phase::enter(crate::unit_phase::Phase::Program);
         self.types.declarations.check_documentation_text()?;
         self.check_musttail_positions()?;
         self.check_spawn_positions()?;

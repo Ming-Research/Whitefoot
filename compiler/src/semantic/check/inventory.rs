@@ -219,6 +219,8 @@ impl Checker<'_, '_> {
         context: &CheckContext<'_>,
         prior: Vec<CheckedFunctionInventory>,
     ) -> Result<Vec<CheckedFunctionInventory>, CheckStop> {
+        #[cfg(test)]
+        let _phase = crate::unit_phase::enter(crate::unit_phase::Phase::CheckBodies);
         let mut functions = prior.into_iter().map(Some).collect::<Vec<_>>();
         let mut cursor = 0;
         while cursor < self.types.view.functions.len() {

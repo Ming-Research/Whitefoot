@@ -67,6 +67,8 @@ pub(crate) fn exercise(
     callees: &[EntailmentCallee],
     types: Types<'_>,
 ) -> Result<Summary, StateFailure> {
+    #[cfg(test)]
+    let _phase = crate::unit_phase::enter(crate::unit_phase::Phase::Derivation);
     let first = summarize(form, function, callees, types)?;
     let second = summarize(form, function, callees, types)?;
     if first != second {
