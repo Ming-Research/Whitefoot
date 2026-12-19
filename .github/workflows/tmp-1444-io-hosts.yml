@@ -31,9 +31,9 @@
 # artifact `test-results`, which the engine reads. These jobs report no test
 # of their own: a failure on Windows or under a sanitizer is not one a run of
 # the named test on Linux would show again. Every other run skips that job.
-name: W1444 wide candidate io-hosts
+name: W1444 narrow candidate io-hosts
 
-run-name: W1444 wide candidate io-hosts
+run-name: W1444 narrow candidate io-hosts
 
 on:
   push:
@@ -112,7 +112,7 @@ jobs:
           echo "$scope" >> "$GITHUB_OUTPUT"
           echo "$scope" | sed -n 's/^reason=/io-hosts: /p' >> "$GITHUB_STEP_SUMMARY"
           if [ "$(echo "$scope" | sed -n 's/^run=//p')" = true ]; then
-            needed=$(cd checked && printf '%s\n' 'compiler/tests/conformance/adapter.rs' | sh ../.github/change-scope.sh --decide io-hosts 'defb41eaa087905985b58023b42490094be5e7e8')
+            needed=$(cd checked && printf '%s\n' 'research/investigations/test-economy/unit-and-receipt-job-costs.md' | sh ../.github/change-scope.sh --decide io-hosts 'defb41eaa087905985b58023b42490094be5e7e8')
             echo "$needed"
             echo "$needed" >> "$GITHUB_OUTPUT"
             echo "$needed" | sed -n 's/^why=/io-hosts: /p' >> "$GITHUB_STEP_SUMMARY"

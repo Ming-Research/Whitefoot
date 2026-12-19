@@ -50,9 +50,9 @@
 # `Gate on both platforms` merges those files into `test-results` for the
 # engine. Its verdict requires this run's matrix to be green and the merged
 # artifact to contain both timing CSVs for every group job.
-name: W1444 wide candidate gate
+name: W1444 narrow candidate gate
 
-run-name: W1444 wide candidate gate
+run-name: W1444 narrow candidate gate
 
 on:
   push:

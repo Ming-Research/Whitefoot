@@ -31,9 +31,9 @@
 # artifact `test-results`, which the engine reads. These jobs report no test
 # of their own: a test that fails under a sanitizer need not fail when the
 # engine runs it again by name without one. Every other run skips that job.
-name: W1444 wide candidate sanitizers
+name: W1444 narrow candidate sanitizers
 
-run-name: W1444 wide candidate sanitizers
+run-name: W1444 narrow candidate sanitizers
 
 on:
   push:
@@ -106,7 +106,7 @@ jobs:
           echo "$scope" >> "$GITHUB_OUTPUT"
           echo "$scope" | sed -n 's/^reason=/sanitizers: /p' >> "$GITHUB_STEP_SUMMARY"
           if [ "$(echo "$scope" | sed -n 's/^run=//p')" = true ]; then
-            needed=$(cd checked && printf '%s\n' 'compiler/tests/conformance/adapter.rs' | sh ../.github/change-scope.sh --decide sanitizers 'defb41eaa087905985b58023b42490094be5e7e8')
+            needed=$(cd checked && printf '%s\n' 'research/investigations/test-economy/unit-and-receipt-job-costs.md' | sh ../.github/change-scope.sh --decide sanitizers 'defb41eaa087905985b58023b42490094be5e7e8')
             echo "$needed"
             echo "$needed" >> "$GITHUB_OUTPUT"
             echo "$needed" | sed -n 's/^why=/sanitizers: /p' >> "$GITHUB_STEP_SUMMARY"
