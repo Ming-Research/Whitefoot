@@ -1314,6 +1314,22 @@ def releasesMatch (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActI
       releasesMatch tc val st act ls rs
   | _, _ => false
 
+/-- The walk a start takes from the resolved callee's result type. A bound
+start delivers its result to the starter [WAIT-3]. -/
+def startResultWalk (tc : TypeCells Ty) (callee : Option (Body Ty)) (bound : Bool) :
+    Option (Owned → List ObjId) :=
+  if bound then none else (callee.bind Body.result).map (releaseWalk tc)
+
+/-- The local result-release contract of a start [WAIT-3]. It compares
+the walk as a function. `controlMatches` checks the entry, destination
+and presence of the walk. -/
+def StartWalkAgrees {P : Type} (tc : TypeCells Ty) (prog : Program Ty)
+    (nodeOf : P → Option (Nat × Nat)) : Control P → Prop
+  | .start entry _ dest _ walk =>
+    ∀ fn, nodeOf entry = some (fn, 0) →
+      walk = startResultWalk tc prog[fn]? dest.isSome
+  | _ => True
+
 /-- The control a node's events end with, going on at a successor of the
 node or at the loop head its backedge returns to; a call binds the names
 `Body.boundNames` gives, and a return carries a value exactly where its
@@ -1370,11 +1386,13 @@ def controlMatches {P : Type} (c : Ctx Ty) (fn : Nat) (prog : Program Ty) (nodeO
      | some (.share x _ t) =>
        w v == releaseWalk c.tc t v && fitsTy c.tc t v && dest == Place.binding act x && next n
      | _ => false)
-  | .start entry args dest n =>
+  | .start entry args dest n walk =>
     rels.isEmpty &&
     (match evs.getLast? with
      | some (.start f _ d) =>
-       nodeOf entry == some (f, 0) && args.map (·.1) == ((prog[f]?).map Body.boundNames).getD [] &&
+       nodeOf entry == some (f, 0) &&
+         (args.map (·.1) == ((prog[f]?).map Body.boundNames).getD [] &&
+           walk.isSome == (startResultWalk c.tc prog[f]? d.isSome).isSome) &&
          dest == d.map (Place.binding act) && next n
      | _ => false)
   | .join n =>
@@ -2129,7 +2147,7 @@ def callArgsMatch {P : Type} (c : Ctx Ty) (prog : Program Ty) (val : Valuation) 
          argsMatch c val store act sa ts eargs (rest.map (·.2))
      | _, _ => false) && entries f args
   | .call .., _ => false
-  | .start _ args _ _, some (.start f eargs _) =>
+  | .start _ args _ _ _, some (.start f eargs _) =>
     argsMatch c val store act sa (paramTys prog f) (eargs.map Arg.own) (args.map (·.2))
   | _, _ => true
 

@@ -136,6 +136,10 @@ A new test that compiles WF or runs its output names the missing coverage and th
 A compiler test checks every accepted conformance case twice, the second time under other display paths with only the first check's proof receipts, and requires no analysis to run afresh.
 - rejected: an agent proposed only targeted tests of key spelling and path independence, keeping the gate's time; the owner rejected it, because they cover only the shapes written into them, so another function with no key or a moving key stays unseen until a downstream is measured.
 
+### decision reverse-receipt-walk-overlaps-preparation
+The shared receipt test prepares reverse-walk single-source cases concurrently and lets each access the cache only after its predecessor completes.
+- replaced: Serial reverse checking was on main; the architect changed it for the owner, because ordered cache access preserved the checks while overlapping preparation shortened the test in both trials (data: `research/investigations/test-economy/unit-and-receipt-job-costs.md`).
+
 ### decision paired-timing-builds-each-revisions-workload
 Each side of a paired measurement compiles its own commit's version of this repository's workload with its own compiler, after its kernels, oracle interface and oracle names match the candidate's.
 - rejected: an agent proposed compiling the current sources with both revisions' compilers; the owner rejected it, because a syntax or ABI change can leave the merge-base compiler unable to build an equivalent workload, giving no comparison at all.

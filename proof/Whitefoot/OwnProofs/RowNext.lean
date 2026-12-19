@@ -169,7 +169,8 @@ theorem noRedirect_pendingStep {m m'' : Machine P} {st : Strand P} {p : Pending}
     split at h
     · cases h
     · cases h
-      exact NoRedirect.setStrand (NoRedirect.of_strands (by simp [Machine.emit_strands]) hm) hst
+      exact NoRedirect.setStrand (NoRedirect.of_strands
+        (by simp only [Machine.dropActivation_strands, Machine.emit_strands]) hm) hst
 
 /-- A control that goes on at points of nodes keeps every strand from
 redirecting: it replaces the running strand by one of its own redirection,
@@ -200,6 +201,7 @@ theorem noRedirect_applyControl {nodeOf : P → Option (Nat × Nat)} {env : Env}
       all_goals first
         | (cases h; done)
         | (cases h; exact hsame _ (by simp [Machine.emit_strands]))
+        | (rename_i hw; have same := lifecycleWrite_strands hw; cases h; exact hset _ _ same hst)
         | (cases h; exact hset _ _ rfl hst)
     | cons g rest =>
       simp only [applyControl] at h
@@ -207,7 +209,7 @@ theorem noRedirect_applyControl {nodeOf : P → Option (Nat × Nat)} {env : Env}
       all_goals first
         | (cases h; done)
         | (cases h; refine hset _ _ ?_ hst; rw [writePairs_strands (by assumption)]
-           (try simp [Machine.emit_strands]); done)
+           simp only [Machine.dropActivation_strands, Machine.emit_strands])
         | (cases h; refine hset _ _ ?_ hst; (try simp [Machine.emit_strands]); done)
         | (cases h; refine hsame _ ?_; (try simp [Machine.emit_strands]); done)
   case scopeExit es rs n =>
@@ -407,7 +409,8 @@ theorem pending {st : Strand P} {owed : Pending} {e : List Effect}
     | (cases h; done)
     | (rename_i he; cases h; simp only [Machine.setStrand]; exact hs.released he)
     | (rename_i he; cases h; simp only [Machine.setStrand]; exact hs.life he)
-    | (cases h; simp only [Machine.setStrand, Machine.emit_store]; exact hs.drop _)
+    | (cases h; simp only [Machine.setStrand, Machine.dropActivation_store, Machine.emit_store]
+       exact hs.drop _)
 
 theorem control {nodeOf : P → Option (Nat × Nat)} {env : Env} {st : Strand P}
     {f : Frame P} {callers : List (Frame P)} {ctl : Control P} {accs : List Access}
@@ -428,8 +431,10 @@ theorem control {nodeOf : P → Option (Nat × Nat)} {env : Env} {st : Strand P}
       | (cases h; exact hs)
       | (cases h; simp only [Machine.setStrand, Machine.emit_store]; exact hs)
       | (cases h; simp only [Machine.setStrand]; exact hs.drop _)
+      | (rename_i hw; have roots := RootsExist.lifecycle hs hw; cases h
+         simpa only [Machine.setStrand] using roots)
       | (rename_i hw; cases h; apply RootsExist.writes _ hw
-         simp only [Machine.emit_store]; exact hs.drop _)
+         simp only [Machine.dropActivation_store, Machine.emit_store]; exact hs.drop _)
   case scopeExit =>
     simp only [applyControl] at h
     repeat' split at h

@@ -70,7 +70,7 @@ open Kernel
 structure TRow where
   name : String
   copy : Bool := false
-  drop : Bool := true
+  dropStatus : DropStatus := .allowed
   fields : List String := []
   variants : List (List String) := []
   elem : Option String := none
@@ -111,18 +111,20 @@ def rows : List TRow := [
   { name := "RingPair", fields := ["Ring<u64>", "Ring<u64>"] },
   { name := "Ring<Outer>", elem := some "Outer", window := true, ring := true },
   { name := "Rings", fields := ["Ring<Outer>", "Ring<Outer>"] },
-  { name := "Ticket", drop := false, fields := ["u64"] },
+  { name := "Ticket", dropStatus := .declaredNodrop, fields := ["u64"] },
   { name := "Token", fields := ["u64"] },
   { name := "Cell", fields := ["u64"] },
   { name := "Owner", fields := ["Array<u64>"] },
   { name := "Holder", fields := ["Box<u64>"] },
-  { name := "Guard", drop := false, fields := ["Box<u64>"] },
-  { name := "Keeper", drop := false, fields := ["Ticket", "Box<u64>"] },
+  { name := "Guard", dropStatus := .declaredNodrop, fields := ["Box<u64>"] },
+  { name := "Parcel", dropStatus := .declaredNodrop, variants := [["Box<u64>"]] },
+  { name := "Wrapper", dropStatus := .unavailable, fields := ["Guard"] },
+  { name := "Keeper", dropStatus := .unavailable, fields := ["Ticket", "Box<u64>"] },
   { name := "Slots<u64>", elem := some "u64", window := true, rangeKind := some .contiguous },
   { name := "Pair", copy := true, fields := ["u64", "u64"] },
-  { name := "Slots<Ticket>", drop := false, elem := some "Ticket", window := true,
+  { name := "Slots<Ticket>", dropStatus := .unavailable, elem := some "Ticket", window := true,
     rangeKind := some .contiguous },
-  { name := "Chunk", drop := false, fields := ["Slots<u8>", "Slots<Ticket>"] },
+  { name := "Chunk", dropStatus := .unavailable, fields := ["Slots<u8>", "Slots<Ticket>"] },
   { name := "Inner", fields := ["u64"] },
   { name := "Outer", fields := ["Inner", "u64"] },
   { name := "Array<Outer>", elem := some "Outer", rangeKind := some .contiguous },
@@ -147,7 +149,7 @@ def subscriptOf (t : T) : Subscript :=
 /-- The cells chapter 7 reads, from `rows`. -/
 def cells : TypeCells T where
   copy t := (row t).copy
-  drop t := (row t).drop
+  dropStatus t := (row t).dropStatus
   fields t := (row t).fields
   variants t := (row t).variants
   elem t := (row t).elem
@@ -229,7 +231,9 @@ abbrev Pt := Nat × Nat
 
 /-- A program with the derivation's answers, which the lowering reads, the
 changes `patch` makes to the lowering's rows at some points: the code of a
-counterexample, which departs from the lowering there, the value the code
+counterexample, which departs from the lowering there, or the value of an
+operation chapter 7's events do not model, written where a node writes the
+aggregate of its operands (`Fixtures/SecondCase.lean`), the value the code
 gives each named constant, whose release does no work and whose names are
 distinct (`Code.consts`), and the tests of atomic statements' guards, which
 the program's events name only by the places they read. -/
@@ -509,7 +513,8 @@ def lastRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (nod
       .finish (.create .shared (releaseWalk cells t) (ownedOf (srcValue s hs)) (Place.binding act x) next)
   | .start f args dest =>
     leavesRow b act args fun hs =>
-      .finish (.start (f, 0) (bindingsOf L.prog[f]? hs) (dest.map (Place.binding act)) next)
+      let walk := startResultWalk cells L.prog[f]? dest.isSome
+      .finish (.start (f, 0) (bindingsOf L.prog[f]? hs) (dest.map (Place.binding act)) next walk)
   | .join => .finish (.join next)
   | .joinOne x => .finish (.joinOne (Place.binding act x) next)
   | .handle x h =>

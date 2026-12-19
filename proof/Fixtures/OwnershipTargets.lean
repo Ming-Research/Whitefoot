@@ -1309,7 +1309,7 @@ private def differentPreparations : Option (List Bool) := do
 -- Under the loop cover of sliceArgument, prepare cur^[0..1], cur^[2..2],
 -- cur^[0..2] and cur^[0..1] in one node. Only the middle two writes can
 -- change. Each must keep its own base and element order [REF-4, FN-10].
-private def rangePreparations (moveBase reverseSlots : Bool) : IO Unit := do
+private def rangePreparations (moveBase reverseSlots repeatSlot : Bool) : IO Unit := do
   let l := sliceArgument .tail 2
   let b := l.prog.getD 1 {}
   let prepare (lo hi : Nat) : Ev T :=
@@ -1318,7 +1318,8 @@ private def rangePreparations (moveBase reverseSlots : Bool) : IO Unit := do
     .scopeExit [["x", "cur"], ["more", "p"]]] [5]
   let change (_ : Place) (h : Held) : Held := match h with
     | .range base [] => if moveBase then .range (base.below [Layout.slots, 0]) [] else h
-    | .range base [x, y] => if reverseSlots then .range base [y, x] else h
+    | .range base [x, y] =>
+      if repeatSlot then .range base [x, x] else if reverseSlots then .range base [y, x] else h
     | _ => h
   let l := { l with
     prog := l.prog.set 1 { b with nodes := b.nodes.set 4 node }
@@ -1334,18 +1335,27 @@ private def rangePreparations (moveBase reverseSlots : Bool) : IO Unit := do
     | .refBind r es (some q) => if r == arg then some (q, es) else none
     | _ => none
   let emptyBase := if moveBase then x else base
-  let both := if reverseSlots then [y, x] else [x, y]
+  let both := if repeatSlot then [x, x] else if reverseSlots then [y, x] else [x, y]
   expectEq "all four temporary records"
     (writes == [(base, [x]), (emptyBase, []), (base, both), (base, [x])]) true
+  let some (c, a, _) := nodeAt? cells l.prog l.pr 1 4 |
+    throw (IO.userError "no preparation node")
+  let some wellFormed := ([1, 2, 3, 4] : List Nat).mapM (fun n => do
+    let count := (nodeAccesses c a (node.evs.take n)).length
+    let s ← stepStoreBefore l m count
+    return heldWellFormed s f.act)
+    | throw (IO.userError "no preparation prefix store")
+  expectEq "held ranges after each preparation" wellFormed [true, true, !repeatSlot, true]
   let some (.range q es) := store.root? arg | throw (IO.userError "no final range")
   let run := checkRun l
   expectEq "unchanged handoff" (q == base && es == [x], run.exit) (true, some 0)
   expectEq "range preparation at an interior event" (run.of "realizes").head?
-    (if moveBase || reverseSlots then some "function 1 node 4: what it leaves" else none)
+    (if moveBase || reverseSlots || repeatSlot then some "function 1 node 4: what it leaves" else none)
 
-#eval rangePreparations false false
-#eval rangePreparations true false
-#eval rangePreparations false true
+#eval rangePreparations false false false
+#eval rangePreparations true false false
+#eval rangePreparations false true false
+#eval rangePreparations false false true
 
 /-! ## A take through a ring [OP-10]
 
