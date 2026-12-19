@@ -395,7 +395,7 @@ def script : Script := ⟨[
     fun _ => .finish (.ret []) ],
   [ fun a => .read (v a "r") fun r =>
       match r with
-      | .ref p => .finish (.scopeExit [] [(p, Owned.handles)] (2, 1))
+      | .ref p _ => .finish (.scopeExit [] [(p, Owned.handles)] (2, 1))
       | _ => .outside "missing reference to b",
     fun _ => .finish (.ret []) ],
   [ fun a => .finish (.scopeExit [] [(v a "h", Owned.handles)] (3, 1)),
