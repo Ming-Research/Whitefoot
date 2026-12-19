@@ -379,7 +379,7 @@ SharedTargetsApart L4 proved sharedTargetsApart
 # Parts 5c4c1 to 5c4c5, OwnProofs/RowPrefixPositions.lean through RowPrefixes.lean
 RowPrefixPositions L4 proved rowPrefixPositions
 RowPrefixBindings L4 proved rowPrefixBindings
-RowPrefixReferences L4 open
+RowPrefixReferences L4 proved rowPrefixReferences
 RowPrefixWindows L4 proved rowPrefixWindows
 RowPrefixCorrespondence L4 open
 # Part 5c4d, OwnProofs/Interface.lean and OwnProofs/RowEdit.lean.
