@@ -4869,6 +4869,90 @@ def deadRooted (L : Lowered) : List String :=
     if (deadRooted L).isEmpty then none else some (n, deadRooted L))
   ([] : List (String × List String))
 
+/-! ### The six instances on main's realization
+
+Main now resolves a formation, a reference argument and its typed route in
+the store just before its event (`rowStoreBefore`, `formationStep`,
+`rowSources`). Each instance with whether it meets the judged premises, the
+premises it misses, its first unrealized step, its findings on the rows'
+statements, the nodes after whose rows its frame does not agree, and the
+frames that do not agree. The expected values are those the instances gave
+before these checks reached the branch. -/
+
+/-- What a run of `L` shows of part 4's statements. -/
+def instanceStatus (L : Lowered) :
+    Bool × List String × Option String × List Finding × List String × List String :=
+  let r := checkRun L
+  (judgedPremisesHold L, premisesMissed L, (r.of "realizes").head?, r.rowStatements, r.of "RowEventsAgree",
+    r.of "FrameAgrees")
+
+#eval expectEq "the six instances' status on main's realization"
+  ([("bindAfterPop", bindAfterPop 1), ("selectWordArm", selectWordArm eitherWindow),
+    ("indexThroughCover", indexThroughCover 3), ("structArm", structArm),
+    ("directEntryTarget", directEntryTarget), ("callAfterPop", callAfterPop 1)].map fun (n, L) =>
+    (n, instanceStatus L))
+  [("bindAfterPop", (true, [], none, [("RowLastBinding", "function 0 node 1: r")], [], [])),
+   ("selectWordArm", (true, [], none, [("RowLastBinding", "function 0 node 2: r")], [], [])),
+   ("indexThroughCover", (true, [], none, [("RowLastBinding", "function 0 node 4: seen")],
+     ["function 0 node 4"], ["function 0 node 5"])),
+   ("structArm", (true, [], none, [], ["function 0 node 1"], [])),
+   ("directEntryTarget", (true, [], none, [("RowLastBinding", "function 1 node 1: s")], [],
+     ["function 1 node 2"])),
+   ("callAfterPop", (true, [], none, [], [], ["function 1 node 0"]))]
+
+/-! ### A write after a self-tail call prepared its arguments
+
+`RowEntriesTyped`. `TokenOrCell`'s two variants hold a `Token` and a `Cell`,
+two types of one shape. `main` passes `f` its `e`, holding the `Token`
+variant, and a reference to that payload; `f`'s row writes `p` and does not
+reach `r`. `f`'s self-tail call prepares `r`'s argument temporary, then, in the
+same node (`writeAfterPrepare`) or in a node between the call and its
+transfer (`writeBetweenPrepare`), assigns the `Cell` variant through `p`. The
+temporary still selects the payload, now a `Cell`, which fits `Token`'s shape
+(`temporariesFit`) and is not of its type (`entriesTyped`). -/
+
+/-- `TokenOrCell`'s first variant. -/
+def tokenIn : Owned := .agg false 0 (Parts.ofList [some (strct [u 1])])
+
+/-- `TokenOrCell`'s second variant. -/
+def cellIn : Owned := .agg false 1 (Parts.ofList [some (strct [u 2])])
+
+/-- `main` calls `f(true, &e, &e.0)`; `f` makes a self-tail call with
+`(false, p, r)` and assigns `p^ = cellIn`, after the call in its node or in a
+node of its own before the transfer. -/
+def writeAroundPrepare (between : Bool) : Lowered :=
+  let call : Ev T := .call 1 [.own (lit (bool false)), .ref (via "p"), .ref (via "r")] [via "p"] none true
+  let write : Ev T := .assign (via "p") (.leaf (lit cellIn))
+  let exit : Ev T := .scopeExit [["more", "p", "r"]]
+  { prog := [{
+      locals := [("e", "TokenOrCell", .own)],
+      nodes := [
+        nd [.init "e" (.leaf (lit tokenIn))] [1],
+        nd [.call 1 [.own (lit (bool true)), .ref (B "e"), .ref (at_ "e" [.payload 0 0])] [B "e"] none false] [2],
+        nd [.scopeExit [["e"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("more", "bool", .own), ("p", "TokenOrCell", .ref), ("r", "Token", .ref)],
+      row := [rowWrites "p"],
+      nodes := if between then [
+        nd [.branch (B "more")] [1, 4],
+        nd [call] [2],
+        nd [write, exit] [3],
+        nd [.transfer 1 3] [],
+        nd [exit] [5],
+        nd [retUnit] []]
+      else [
+        nd [.branch (B "more")] [1, 3],
+        nd [call, write, exit] [2],
+        nd [.transfer 1 3] [],
+        nd [exit] [4],
+        nd [retUnit] []] }],
+    facts := [(0, .variant (B "e") 0)] }
+
+#eval expectEq "a write after a self-tail call's preparation, in its node and in a node between"
+  ([false, true].map fun between => instanceStatus (writeAroundPrepare between))
+  [(true, [], none, [], ["function 1 node 1"], ["function 1 node 0"]),
+   (true, [], none, [], ["function 1 node 2"], ["function 1 node 0"])]
+
 /-! ### A leaf write inside an unused range argument
 
 The caller passes both slots to p and the second slot to q. Only the
