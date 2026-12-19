@@ -2437,9 +2437,17 @@ value these questions place is in the domain. The operand of a raw
 exchange is the type `expandArgs` gives for the declaration's raw
 tokens, not a type of the typed body. The open statement
 `RawExchangeSources` in `TypeProof/Sources.lean` states that this type
-is in the domain. Its proof belongs with the argument expansion proofs. The type invariant
-includes owned types, single referents and run elements, and holds
-through the body fold and the final reevaluation of expressions.
+is in the domain. Its proof belongs with the argument expansion
+proofs. The type invariant includes owned types, single referents and
+run elements, and holds through the body fold and the final
+reevaluation of expressions.
+
+Since PR943, a construction compares the kinds of its expanded
+arguments with the construction header instead of counting them
+against the inventory's declaration. `PartTypes.construction_arity`
+counts the header's type and const parameters for the declaration
+the inventory gives under the same identity, so a constructed value
+is still fully applied.
 
 ### Successful roots (#1272)
 
