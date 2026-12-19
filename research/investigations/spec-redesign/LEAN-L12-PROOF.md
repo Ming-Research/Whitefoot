@@ -1445,6 +1445,8 @@ the old position at this join. The actual step fixes the successor by
 an implication premise. Exhibiting the replay here does not prove that
 premise or formally negate the implication. The example exhibits no
 program read of a dead object and no defect in [PAR-1] or [EXEC-2].
+Section 7 records the Lean proof of these premises and of the
+contradiction to the old statement (`old_fails`).
 
 **Proposed comparison.** Keep a protected frozen value comparable
 while neither machine records that object's life as ended. Test
@@ -2011,6 +2013,42 @@ splitting on `OrdinaryRoot` under the target equality hypothesis of
 projection in `MemberJoin.lean` unchanged. Each proof can take the
 other statements it needs as premises. Section 8 applies to the
 composition as well as to the six statements.
+
+**What #1131 states and checks.** `ConcurrencyLemmas.lean` states the
+six parts over one context of the join, `JoinOrderInputs`, and one
+inductive prefix, `JoinPrefix`, which starts at `after` and is extended
+by a completed child's position, one replay and its links:
+`MemberJoinStart` (#1159), `MemberJoinPaths` (#1160),
+`MemberJoinInputs` (#1161), `MemberJoinObjects` (#1162),
+`MemberJoinSegments` (#1163) and `MemberJoinStorage` (#1164). #1161
+and #1162 compare the prefix's machine with the actual launch store
+`b.start.store` at the accesses of the child's isolated return from
+that launch. #1162 takes #1161's conclusion, and its completed-prefix
+part covers every frozen place `MemberRetained` keeps, a value a child
+created and left alive included, selected or not. #1163 takes both
+input conclusions. `memberJoinOrder_of` in `JoinOrder.lean` proves that
+the six give `MemberJoinOrder`, and `Fixtures/JoinOrderParts.lean` uses
+it through `memberJoinTransfers_of`. These are implications; the seven
+statements stay open.
+
+`Fixtures/JoinHandleProof.lean` walks, in the kernel (`decide +kernel`),
+every machine reached from the start whose trace is a prefix of the
+committed join's (`prefixWalk_reaches`), and proves `MemberFacts` at the
+ready join from that walk. The walk also tests that every step outside
+the starter from the outer launch on keeps the frozen root.
+`Fixtures/JoinHandlePositions.lean` proves at the actual machines the
+starter's paused position, the child's completed position,
+`MemberWaiting`, `JoinReady`, `JoinLaunch`, `JoinAvailable`, the
+committed `JoinReduced` (through `memberJoinReduce`), and
+`JoinReplayInput` and `JoinReplayed` for the child on the starter's
+stack. It states the four definitions as they were before #1131 in
+`Old`. Every machine of the starter's run alone after its launch that
+matches the resumed control selects the frozen object through `r` and
+holds a frozen value the committed join does not (`mismatch`), and every
+step outside the starter keeps that value (`frozen_outside`), so the old
+`MemberJoinTransfers` is contradicted (`old_fails`). Under
+`MemberRetained`, `MemberResume` holds at the same join (`resumes`).
+This refutes the old statement, not the implication `MemberJoinOrder`.
 
 **How the frame lemmas divide.** A strand's step is not only a row's
 control: `stepStrand` also steps by an owed release or end of life and by

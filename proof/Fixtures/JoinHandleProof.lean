@@ -103,7 +103,8 @@ theorem foldl_reaches {c : C} {env : Env} : ∀ (sched : List StrandId) {a b : M
     subst h
     exact .refl _
   | s :: rest, a, b, h => by
-    simp only [List.foldl_cons, Option.bind] at h
+    change List.foldl (fun (m : Option (Machine P)) s => m.bind fun x => stepBy c env x s)
+      (stepBy c env a s) rest = some b at h
     cases e : stepBy c env a s with
     | none =>
       rw [e, foldl_none] at h
@@ -473,7 +474,7 @@ theorem stayLocal : RowsStayLocalIn prog takeEnv (mach readyS) := by
     obtain ⟨reach, m₁, step, rest⟩ := took
     have parts := node_parts (passes ⟨reach, .step _ _ _ (.strand st.id) step rest⟩)
     have h1 := List.all_eq_true.mp parts.2.2.2.2.2.2.1 st hst
-    simp [noAtomic, hmode] at h1
+    simp [hmode] at h1
   · intro m₀ st f callers o hd seen next b reads pass hst hmode _ _ _
     have h1 := List.all_eq_true.mp (node_parts (passes pass)).2.2.2.2.2.2.1 st hst
     simp [hmode] at h1
@@ -504,10 +505,14 @@ theorem resources_of {m : Machine Pt} (h : resourcesAt m = true) {st : Strand Pt
         · unfold Machine.obj? at ho
           obtain ⟨⟨q, x⟩, found, rfl⟩ := Option.map_eq_some_iff.mp ho
           have id : q = o := by simpa using List.find?_some found
-          have hm := hobj (q, x) (List.mem_of_find?_eq_some found)
-          simp only [id, dead, root, bne_self_eq_false, Bool.false_or] at hm
+          have hm : (x.live || p.root != x.kind.root q || (m.store.root? p.root).isSome) = true :=
+            hobj (q, x) (List.mem_of_find?_eq_some found)
+          change x.live = false at dead
+          change p.root = x.kind.root o at root
+          rw [← id] at root
           intro e
-          simp [e] at hm
+          rw [dead, ← root, bne_self_eq_false, e] at hm
+          simp at hm
       | endOfLife o r =>
         intro hs
         simp only [Bool.and_eq_true] at hs
@@ -564,7 +569,7 @@ theorem obligations : ObligationsSound prog judges caseViews casePlaces takeEnv 
         have h1 := List.all_eq_true.mp hinput st (mem_of_strand? hs)
         simp only [Bool.and_eq_true, Bool.not_eq_true'] at h1
         exact h1.2
-      have row := soloRow_of_soloLocations (takeEnv := takeEnv) hloc
+      have row := soloRow_of_soloLocations (env := takeEnv) hloc
         (copyNamesApart_of_copyNamesAt hnames st.id) (hid.symm ▸ hs) hin
       rw [hid] at row
       exact row
@@ -608,7 +613,7 @@ theorem readyFacts : MemberFacts prog takeEnv judges caseViews casePlaces anyVal
   separation := separation
   obligations := obligations
   permitted := permitted
-  startValues := startValues
+  values := startValues
   inexhaustible := fun _ _ => rfl
   reached := ready_reached
   faithful :=
@@ -623,7 +628,7 @@ theorem readyFacts : MemberFacts prog takeEnv judges caseViews casePlaces anyVal
     obtain ⟨reach, m₁, step, rest⟩ := took
     exact copyNamesApart_of_copyNamesAt
       (node_parts (passes ⟨reach, .step _ _ _ (.strand y) step rest⟩)).2.2.2.2.1 y
-  views := siteFacts
+  sites := siteFacts
   resources := fun _ pass _ hst _ => resources_of (node_parts (passes pass)).2.2.2.2.2.2.2.1 hst
 
 #print axioms walked
