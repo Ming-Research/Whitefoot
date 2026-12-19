@@ -4216,7 +4216,7 @@ def checkReferentArg (update : Bool) : IO Unit := do
     r.of "realizes", (r.of "FrameAgrees").head?, (r.of "ValidReferenceExists").head?)
     (true, ["callsTyped"], ["function 0 node 3: what it leaves"], some "function 1 node 0",
       some "function 1 node 0: p")
-  expectEq (label ++ " through a dead owner") (premisesHold L, unformedNodes L) (true, [])
+  expectEq (label ++ " through a dead owner") (premisesHold L, unformedNodes L) (false, [])
   checkRebuild (label ++ " through a valid alias") (referentArg update false) []
 
 #eval checkReferentArg false
@@ -6062,7 +6062,9 @@ def repeatedParam : Lowered :=
 
 /-! ### Passing a range through a loop summary
 
-The loop gives `cur` two possible ranges. The changed calls alter both
+The loop gives `cur` two possible ranges. The loop head describes it by
+one path of its static shape with opaque captured offsets, not by a cover
+(`Holder.atHeader`, fedce8e93, #1149). The changed calls alter both
 the parameter and its entry binding. Each slot lies under the summary
 but the list differs from the argument's selection. -/
 
@@ -6101,7 +6103,20 @@ def repeatedRangeSlot : Lowered := changeRangeSlots fun
 /-- Even a permutation with no duplicates changes what the callee indexes. -/
 def reversedRangeSlots : Lowered := changeRangeSlots List.reverse
 
-#guard premisesHold passCoveredRange && coveredAt passCoveredRange 0 4 "cur"
+/-- Whether `x` is invalid on entry to node `j`, and each of its locations as
+a path or a cover. -/
+def locationKinds (L : Lowered) (fn j : Nat) (x : String) : Option (Bool × List String) :=
+  match L.prog[fn]? with
+  | some b =>
+    match ((analyzeBody cells (L.pr fn) b).pass.ins[j]?).bind id with
+    | some a => (a.holders.find? (·.name == x)).map fun h =>
+        (h.invalid.isSome, h.targets.map fun | .cover .. => "cover" | .path _ => "path")
+    | none => none
+  | none => none
+
+#guard premisesHold passCoveredRange
+#eval expectEq "cur on entry to the loop's call" (locationKinds passCoveredRange 0 4 "cur")
+  (some (false, ["path"]))
 #guard realizedThroughout (checkRun passCoveredRange)
 #guard ((checkRun passCoveredRange).of "FrameAgrees").isEmpty
 #guard premisesHold repeatedRangeSlot
@@ -6163,7 +6178,13 @@ def pointsToField (L : Lowered) (x : String) (present : Bool) : Bool :=
 #guard premisesHold throughPairArg && realizedThroughout (checkRun throughPairArg)
 #guard pointsToField throughPairArg "x" true
 #guard ((checkRun throughPairArg).of "FrameAgrees").isEmpty && (checkRun throughPairArg).exit == some 0
-#guard judgedPremisesHold missingDerefArg && realizedThroughout (checkRun missingDerefArg)
+/- Node formation refuses a projection through a reference binding that does
+not start at its referent (`Ev.projectionsFormed`, 2c3913127), and main's
+check of the argument's fresh selection (`rowSources`) refuses the call's step. -/
+#eval expectEq "missingDerefArg's unformed nodes and unrealized steps"
+  (judgedPremisesHold missingDerefArg, unformedNodes missingDerefArg,
+    (checkRun missingDerefArg).of "realizes")
+  (false, [(0, 2)], ["function 0 node 2: what it forms"])
 #guard pointsToField missingDerefArg "r" false
 #eval expectEq "missingDerefArg's first frame disagreement"
   ((checkRun missingDerefArg).of "FrameAgrees").head? (some "function 1 node 0")
@@ -6181,13 +6202,21 @@ def deadPairArg (steps : List (StepR T)) : Lowered :=
 def extraDerefArg : Lowered := deadPairArg [.deref, .field 0]
 def lateDerefArg : Lowered := deadPairArg [.field 0, .deref]
 
+/- Main's argument check reads only resolved locations (`argLocHolds` in
+`callArgsMatch`, 52e46fe07), so neither call's step leaves what its node
+gives. -/
+
 #guard !accepted cells (deadPairArg [.field 0]).pr (deadPairArg [.field 0]).prog
-#guard judgedPremisesHold extraDerefArg && realizedThroughout (checkRun extraDerefArg)
+#guard judgedPremisesHold extraDerefArg
+#eval expectEq "extraDerefArg's unrealized steps" ((checkRun extraDerefArg).of "realizes")
+  ["function 0 node 0: what it leaves"]
 #guard pointsToField extraDerefArg "x" false
 #eval expectEq "extraDerefArg's first frame disagreement"
   ((checkRun extraDerefArg).of "FrameAgrees").head? (some "function 1 node 0")
 #eval expectEq "extraDerefArg's missing premises" (premisesMissed extraDerefArg) ["callsTyped"]
-#guard judgedPremisesHold lateDerefArg && realizedThroughout (checkRun lateDerefArg)
+#guard judgedPremisesHold lateDerefArg
+#eval expectEq "lateDerefArg's unrealized steps" ((checkRun lateDerefArg).of "realizes")
+  ["function 0 node 0: what it leaves"]
 #guard pointsToField lateDerefArg "x" false
 #eval expectEq "lateDerefArg's first frame disagreement"
   ((checkRun lateDerefArg).of "FrameAgrees").head? (some "function 1 node 0")
