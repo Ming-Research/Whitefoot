@@ -331,3 +331,166 @@ mod accept_case {
         case_726 = 726
     );
 }
+
+/// What every mode gives for accepted `path`: each module's text, or its
+/// failure, one line per mode.
+fn generated(path: &Path) -> Vec<String> {
+    let limits = CompilerLimits::default();
+    let mut given = Vec::new();
+    let mut record =
+        |label: String, result: Result<crate::LlvmModule, crate::CompilationFailure>| {
+            given.push(match result {
+                Ok(module) => format!("{label}\n{}", module.into_string()),
+                Err(failure) => format!("{label} failed: {failure}"),
+            });
+        };
+    if path.is_dir() {
+        let Ok(graph) = crate::form_module_program_graph(&path.join("modules.wfg"), limits) else {
+            return given;
+        };
+        let Ok(sources) = crate::discover_module_sources(path, &graph) else {
+            return given;
+        };
+        let inputs = sources
+            .iter()
+            .map(|source| {
+                SourceInput::new(&source.logical_path, &source.bytes)
+                    .in_module(source.module, source.role)
+            })
+            .collect::<Vec<_>>();
+        for entry in graph.entries() {
+            let named = crate::ModuleEntry::Named(entry.name());
+            if crate::check_module_entry(&graph, &inputs, named, limits).is_err() {
+                continue;
+            }
+            for mode in MODES {
+                record(
+                    format!("{} {mode:?}", entry.name()),
+                    crate::compile_module_program(&graph, &inputs, named, limits, mode),
+                );
+            }
+        }
+    } else {
+        let name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("case.wf");
+        let Ok(bytes) = std::fs::read(path) else {
+            return given;
+        };
+        let inputs = [SourceInput::new(name, &bytes)];
+        if crate::check(&inputs, limits).is_err() {
+            return given;
+        }
+        for mode in MODES {
+            record(
+                format!("{mode:?}"),
+                crate::compile_with_overlap(&inputs, limits, mode),
+            );
+        }
+    }
+    given
+}
+
+fn fnv(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+        (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+/// The digest of everything the part's sources generate, each source on a
+/// thread with a large stack, shown by failing.
+fn part_digest(sources: &[PathBuf], part: usize, parts: usize) {
+    let mine: Vec<PathBuf> = sources.iter().skip(part).step_by(parts).cloned().collect();
+    let digests = crate::in_parallel(&mine, |path| {
+        let path = path.clone();
+        std::thread::Builder::new()
+            .stack_size(64 * 1024 * 1024)
+            .spawn(move || {
+                let text = generated(&path).join("\n");
+                (text.len(), fnv(text.as_bytes()))
+            })
+            .expect("the source's thread starts")
+            .join()
+            .unwrap_or((0, 0))
+    });
+    let whole = digests.iter().fold(0_u64, |hash, (length, digest)| {
+        fnv(&[
+            hash.to_le_bytes(),
+            (*length as u64).to_le_bytes(),
+            digest.to_le_bytes(),
+        ]
+        .concat())
+    });
+    let generating = digests.iter().filter(|(length, _)| *length > 0).count();
+    panic!(
+        "digest {whole:016x} of {generating} generating sources of {}",
+        mine.len()
+    );
+}
+
+macro_rules! digests {
+    ($sources:expr, $parts:literal, $($name:ident = $part:literal),* $(,)?) => {
+        $(
+            #[test]
+            fn $name() {
+                part_digest(&$sources, $part, $parts);
+            }
+        )*
+    };
+}
+
+mod accept_digest {
+    use super::*;
+    digests!(
+        accept_cases(),
+        8,
+        part_0 = 0,
+        part_1 = 1,
+        part_2 = 2,
+        part_3 = 3,
+        part_4 = 4,
+        part_5 = 5,
+        part_6 = 6,
+        part_7 = 7
+    );
+}
+
+mod research_digest {
+    use super::*;
+    digests!(
+        files_below("research"),
+        32,
+        part_0 = 0,
+        part_1 = 1,
+        part_2 = 2,
+        part_3 = 3,
+        part_4 = 4,
+        part_5 = 5,
+        part_6 = 6,
+        part_7 = 7,
+        part_8 = 8,
+        part_9 = 9,
+        part_10 = 10,
+        part_11 = 11,
+        part_12 = 12,
+        part_13 = 13,
+        part_14 = 14,
+        part_15 = 15,
+        part_16 = 16,
+        part_17 = 17,
+        part_18 = 18,
+        part_19 = 19,
+        part_21 = 21,
+        part_22 = 22,
+        part_23 = 23,
+        part_24 = 24,
+        part_25 = 25,
+        part_26 = 26,
+        part_27 = 27,
+        part_28 = 28,
+        part_29 = 29,
+        part_30 = 30,
+        part_31 = 31
+    );
+}
