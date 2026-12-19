@@ -2281,7 +2281,7 @@ None assumes the conclusion of the induction.
    whose test for object cleanup reads the object record as well as
    the trace. Extending a suffix suffices for the premises already
    quantified over paths through the endpoint.
-3. **Birth (#1134, `MemberBirths`).** Each `stepAt` on the path retains
+3. **Birth (#1134, `MemberBirths`, proved).** Each `stepAt` on the path retains
    every old member pair. A host production adds none.
    Each new taken pair has a fresh strand identity,
    an incomplete running strand and a `MemberPosition` with both
@@ -2289,7 +2289,7 @@ None assumes the conclusion of the induction.
    At a taken launch every new pair is taken. In particular this
    supplies the key's taken bit for each child of the new waiting
    starter. Entries added in order have no such strand obligation.
-4. **Other steps (#1135, `MemberOtherSteps`).** In an unended prefix,
+4. **Other steps (#1135, `MemberOtherSteps`, proved).** In an unended prefix,
    every step except the taken member's own must retain its lookup and
    carry each of its `MemberPosition` witnesses to the successor
    with the same birth and solo endpoint, including completed
@@ -2405,8 +2405,46 @@ axioms. The statement now covers steps of any source (`stepAt`), and the
 proof follows the walk instead of its own case analysis of the step
 function.
 
-`MemberOtherSteps` and the induction supplying `MemberPrefixPositions`
-remain open.
+**Preservation by other steps.** In `ConcurrencyProof/MemberOtherSteps.lean`,
+`memberOtherSteps` keeps the existing strand lookup before it asks for
+a position. This also covers a starter waiting for children. The step
+concerns another strand: a production for the member would need it to
+wait at a host call, and the lineage invariant's `Sound.host` says a
+strand waiting at one is not a member; the host's termination ends the
+execution. `frameRecords` then keeps the lookup. The position gives
+running mode even for a completed member. To compare counts and
+storage we need to exclude a step by any origin below that member,
+including the origin of an in-order frame.
+
+The proof reuses the lineage invariant of #1119, built from the rows
+as `memberLineage` builds it. The stepping strand is unfinished
+(`Advance.stepping`), and the owner of its running origin is the
+longest strand prefix of that origin, so a member prefixing the origin
+prefixes the strand. `State.climb` follows the waiting starters from
+that strand. A context has only contexts above it, and a starter's
+child is either the member itself or below the starter. Reaching the
+member as a starter would put it at a join, contradicting running
+mode. Thus `frameRecords` leaves the member's counts unchanged.
+Restrict the successor's `OutsidePreserves` to the earlier prefix and
+apply it to the last step itself to carry conditional storage
+agreement from the same launch to the same isolated endpoint.
+
+An unchanged queue can still be filtered against different object
+records. The proof's own instance of `StepWalk` keeps, at every
+reachable machine, that each release a strand owes is cleanup of a
+dead object with zero handles, or one admitted under the strand's
+writes while it has not completed; every owed end of life has zero
+handles. For that the walk now states both facts at the record it
+sets (`ReleasesAdmitted`) and runs an owed step from a record that has
+not completed and keeps the strand's reach (`PendingRecord`). Cleanup
+persists. An admitted state release could become cleanup only at an
+end of life with zero handles. `State.holder` finds the atomic holder
+up the starter links, and `HandlesCountedIn` counts its handle at that
+step, ruling this out. The argument covers the whole queue, including
+releases behind its head. The same object progress carries a frozen
+value's unended life back to the earlier machine.
+
+The induction supplying `MemberPrefixPositions` remains open.
 
 ## 8. The table
 
@@ -2419,6 +2457,7 @@ proofs fills nothing, and the table's format does not change. Block Z
 (#822) fills the rows that depend on part L1's `ReachableWellFormed`
 once that statement (#777) and their other premises are proved.
 Proofs that discharge all their own premises, such as `memberObjectPlaces`,
-`memberFactsRestrict` and `memberBirths`, fill their rows directly.
+`memberFactsRestrict`, `memberBirths` and `memberOtherSteps`, fill their rows
+directly.
 Block A groups the rows of part L12 by block under comment lines that
 name each block's item and file, as part L9's rows are grouped.

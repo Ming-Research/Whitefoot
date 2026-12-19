@@ -293,6 +293,7 @@ import Whitefoot.PremiseWalk
 import Whitefoot.OverlapCasePremisesWalk
 import Whitefoot.OverlapCasePremises
 import Whitefoot.OverlapCaseTrees
+import Whitefoot.ConcurrencyProof.MemberOtherSteps
 import Whitefoot.ConcurrencyProof.MemberPrefixes
 import Whitefoot.ConcurrencyProof.MemberDefined
 import Whitefoot.ConcurrencyProof.Theorems
