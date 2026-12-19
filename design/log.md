@@ -10,6 +10,11 @@ retired, and carry an `Owner-approved:` line, a field since retired.
 Nodes: language/soundness-proof
 
 Summary: For #766 the architect chose option 1 for both map-places and selection-dependencies on the owner's behalf. A lookup in an empty map needs a stable place without a write. The machine uses sparse entries so nested maps share the ordinary access and release rules. A reference carries its selecting key sets because two sets can select identical targets and only one may be written. These choices require rechecking the common store, release, handle count and reference proofs.
+## 2026-12-10 Code is generated from the rewrites of the analysis phase
+
+Nodes: compiler/ir, development/measurements
+
+Summary: The compiler emits the rewrites of each function's analysis phase. The decision the-ir-has-an-analysis-phase reflects the switch and debug-assertion-builds-compare-the-rewrites-with-lowering is retired with the comparator. The decision the-run-phase-is-rewritten-in-steps adds a final numbering pass and records why the architect rejected keeping unused ids and reordering slots in the backend. The new decision generation-builds-the-analysis-phase-again records the cost of passing the checker's form to generation. The decision compiler-build-is-measured-on-the-downstream-programs adds Snowghost's layout oracle and records why the architect rejected a one-off timing on hosted machines.
 ## 2026-12-19 Part L4's part 4 is split in four, and only a self-tail call's node leaves prepared references
 
 Nodes: language/soundness-proof
