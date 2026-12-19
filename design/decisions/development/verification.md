@@ -276,6 +276,11 @@ The backend tests of indexed marks and fields run the host clang's LLVM verifier
 Fast checks may keep one cold or broad Lean build per work and configuration, and only main supplies the builds formal checks restore.
 - replaced: Saving Lean builds only from main was on main; the owner changed it, because fast checks rebuilt the same modules when a work changed a common import (data: `research/investigations/test-economy/proof-build-cache.md`).
 
+### decision fast-lean-build-has-its-own-time-limit
+The fast check stops its Lean build command at 21 minutes in a job of 24, and each other Lean command at 15; `proof.yml` keeps its own 30-minute limits.
+- replaced: One 15-minute limit for every Lean command in a 20-minute job was on main; the owner changed it, because a broad rebuild was stopped at 900 s with no module failing on AMD EPYC 7763 hosts and took 617 to 801 s on others (data: `research/investigations/test-economy/proof-build-cache.md`).
+- rejected: an agent proposed 21 minutes for every command of the step; the owner rejected it, because the other commands would then also run longer, and a stuck one would be found later.
+
 ### decision lean-build-budget-follows-rebuild-size
 A restore uses the cold budget without a source record or above a third by count or estimated time, the larger of work per processor and the longest dependency chain.
 - replaced: Classifying a restore solely by module count was on main; the architect changed it for the owner, because a small set of costly modules overran the narrow budget (data: `research/investigations/test-economy/proof-build-cache.md`).
