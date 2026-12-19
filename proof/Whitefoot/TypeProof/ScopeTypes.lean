@@ -588,10 +588,16 @@ private def HeaderArity (sc : NameScope) (inv : Inventory) : Prop :=
 /-- An accepted application names the same introduction at every site. -/
 private theorem memberOk {r : Modules.DeclRef} {c : CallW} {pt : Point} {x : Nat × Modules.Generic}
     (h : memberApp sc r c pt = .ok x) : memberApp sc r c = .ok x := by
-  revert h
-  unfold memberApp
-  repeat' split
-  all_goals first | exact id | (intro h; cases h)
+  unfold memberApp at h ⊢
+  cases hb : c.bare with
+  | nil =>
+    cases ha : introductions sc r with
+    | nil => simp [hb, ha] at h
+    | cons y ys =>
+      cases ys with
+      | nil => simpa [hb, ha] using h
+      | cons z zs => simp [hb, ha] at h
+  | cons w ws => simpa [hb] using h
 
 variable {c : CallW}
 
