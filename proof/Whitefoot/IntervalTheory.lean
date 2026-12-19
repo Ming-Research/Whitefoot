@@ -1,4 +1,4 @@
-import Whitefoot
+import Whitefoot.StateJoin
 
 /-!
 # A stand-in for the one derivation, for part L8's fixtures
@@ -10,6 +10,8 @@ Part L9's derivation reads its own literals, and the normalization from part
 L7's relations to them is an item of its own
 (`research/investigations/spec-redesign/LEAN-L9.md`), so until it exists the
 fixtures of part L8 (`States.lean`, `SourceStates.lean`) use this stand-in.
+The second whole program (`SecondCaseState.lean`) uses it too, until the
+derivation that replaces it exists (#1205).
 
 Its theory step writes each comparison as bounds `e <= 0` (`Rel.asBounds`),
 gives each atom the interval its one-atom bounds give, and finds a set
@@ -22,8 +24,9 @@ state's facts with no condition and its literal values' equalities with
 their constants, with the obligation's premises, are contradictory with the
 obligation's negation, or contradictory alone; it
 derives no `defined` obligation but that of a measure of a name whose type
-has that measure. It is sound and finds less than DER-1's derivation; what
-that leaves unchecked is in `research/investigations/spec-redesign/LEAN-L8.md`.
+has that measure. It finds less than DER-1's derivation. For the limits
+of the checks and the premises on reads of named goals, see
+`research/investigations/spec-redesign/LEAN-L8.md`.
 It is removed when the fixtures run part L9's derivation.
 -/
 

@@ -23,7 +23,7 @@ theorem Sound.resumed (h : Sound m st) (live : st.completed = false)
     (g : Growth m n) (stack : Stack n st.id (f :: fs)) :
     Sound n (resumeWith st (f :: fs)) := by
   refine ⟨g.reserved h.used, h.result, h.redirects, h.within, h.empty, stack,
-    fun _ => ⟨f, fs, rfl⟩, ?_, ?_, ?_, ?_, ?_⟩
+    by simp [resumeWith], ?_, ?_, ?_, ?_, ?_⟩
   · intro done
     exact False.elim (Bool.false_ne_true (live.symm.trans done))
   · simp [Queue, resumeWith, Lineage.running]
@@ -38,10 +38,10 @@ theorem Stack.nextAct {s : StrandId} (stack : Stack m s fs) (o : StrandId) :
   rw [← ok.origin, eq] at lt
   exact Nat.lt_irrefl _ lt
 
-theorem Sound.withPending (h : Sound m st) {ps : List Pending}
+theorem Sound.withPending (h : Sound m st) {ps : List Pending} (frames : st.frames = f :: fs)
     (queue : Queue st.origin (st.frames.map Frame.act) ps) :
     Sound m { st with pending := ps } :=
-  ⟨h.used, h.result, h.redirects, h.within, h.empty, h.stack, h.running, h.finished,
+  ⟨h.used, h.result, h.redirects, h.within, h.empty, h.stack, by simp [frames], h.finished,
    queue, h.host, h.atomic, h.joining⟩
 
 theorem Executing.enter (r : Executing c env last m n u st f fs ctl)
@@ -115,7 +115,7 @@ theorem Executing.enter (r : Executing c env last m n u st f fs ctl)
     rw [r.quiet.count]
     exact callers.nextAct o
   have sound : Sound n t :=
-    (r.turn.ok.resumed r.turn.live g ((callers.move g (keep _)).cons frame fresh)).withPending queue
+    (r.turn.ok.resumed r.turn.live g ((callers.move g (keep _)).cons frame fresh)).withPending rfl queue
   have members : n.members = m.members := by
     rw [run]
     exact q.members.trans r.quiet.members
@@ -270,6 +270,36 @@ theorem ownedPairs (ps : List Place) (vs : List Owned) :
       · rfl
       · exact ih vs _ tail
 
+private theorem discardedResultLocal (o : StrandId) (act : ActId) (origin : act.1 = o) :
+    Local o (discardedResultPlace act) := by
+  intro a name eq
+  change Root.binding act "%spawn-result" = .binding a name at eq
+  cases eq
+  rw [origin]
+  exact self _
+
+theorem Executing.discardResult {results : List Owned} {walk : Owned → List ObjId}
+    {v : Owned} {w : Machine P}
+    (r : Executing c env last m n u st f [] (.ret results)) (origin : f.act.1 = st.id)
+    (write : lifecycleWrite u st.id st.writes (discardedResultPlace f.act) (.owned v) = .ok w)
+    (eq : n = commit (w.setStrand { running st with
+      frames := []
+      resultRelease := none
+      pending := [.release (discardedResultPlace f.act) walk, .drop f.act] }) eff) :
+    Advance c env last m n st.id := by
+  have localSlot := discardedResultLocal st.origin f.act (r.stack.head.origin.trans r.origin.symm)
+  have q := r.quiet.trans (Quiet.write (.inl localSlot) rfl write)
+  refine r.turn.quiet q ?_ eq
+  have ok := r.turn.ok
+  refine ⟨⟨rfl, rfl, id, fun _ => rfl, rfl⟩, ok.used, ok.result, ok.redirects, ok.within,
+    ok.empty, ⟨by simp, by simp⟩, ?_, by simp, ?_, by simp [running], by simp [running], by simp [running]⟩
+  · exact fun _ _ => ⟨[.release (discardedResultPlace f.act) walk], f.act, rfl⟩
+  · intro p hp
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
+    rcases hp with rfl | rfl
+    · exact discardedResultLocal st.id f.act origin
+    · exact ⟨origin, by simp⟩
+
 theorem Executing.ret {results : List Owned}
     (r : Executing c env last m n u st f fs (.ret results)) (openEnd : last.ended = none)
     (run : Yields n (applyControl env u (running st) f fs (.ret results) accs eff)) :
@@ -281,6 +311,7 @@ theorem Executing.ret {results : List Owned}
     all_goals first
       | (cases run; done)
       | exact False.elim (endedImpossible (r.turn.notEnded openEnd) run)
+      | exact r.discardResult (by assumption) (by assumption) run
       | exact r.turn.quiet r.quiet (.complete r.turn.ok _ (firstOwned results)) run
       | exact r.turn.quiet r.quiet (.complete r.turn.ok _ (firstOwnedIf _ results)) run
       | exact r.turn.quiet r.quiet (.complete r.turn.ok none (fun _ h => by cases h)) run

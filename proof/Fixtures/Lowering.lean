@@ -229,7 +229,9 @@ abbrev Pt := Nat × Nat
 
 /-- A program with the derivation's answers, which the lowering reads, the
 changes `patch` makes to the lowering's rows at some points: the code of a
-counterexample, which departs from the lowering there, the value the code
+counterexample, which departs from the lowering there, or the value of an
+operation chapter 7's events do not model, written where a node writes the
+aggregate of its operands (`Fixtures/SecondCase.lean`), the value the code
 gives each named constant, whose release does no work and whose names are
 distinct (`Code.consts`), and the tests of atomic statements' guards, which
 the program's events name only by the places they read. -/
@@ -509,7 +511,8 @@ def lastRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (nod
       .finish (.create .shared (releaseWalk cells t) (ownedOf (srcValue s hs)) (Place.binding act x) next)
   | .start f args dest =>
     leavesRow b act args fun hs =>
-      .finish (.start (f, 0) (bindingsOf L.prog[f]? hs) (dest.map (Place.binding act)) next)
+      let walk := startResultWalk cells L.prog[f]? dest.isSome
+      .finish (.start (f, 0) (bindingsOf L.prog[f]? hs) (dest.map (Place.binding act)) next walk)
   | .join => .finish (.join next)
   | .joinOne x => .finish (.joinOne (Place.binding act x) next)
   | .handle x h =>

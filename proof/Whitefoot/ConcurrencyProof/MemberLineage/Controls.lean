@@ -50,7 +50,8 @@ theorem Executing.waitHost {fn : HostFn} {args : List Owned} {dest : Place}
     Edit m st { running st with mode := .host k dest writes pt none } := by
   have ok := r.turn.ok
   refine ⟨⟨rfl, rfl, fun h => h, fun _ => rfl, rfl⟩, ok.used, ok.result, ok.redirects, ok.within,
-    ok.empty, ok.stack, ok.running, ok.finished, by simp [running, Queue], ?_, by simp, by simp⟩
+    ok.empty, ok.stack, by simp [running, r.frames], ok.finished,
+    by simp [running, Queue], ?_, by simp, by simp⟩
   intro _ _ _ _ _ eq
   cases eq
   refine ⟨?_, ?_, by simp⟩

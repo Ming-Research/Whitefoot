@@ -929,6 +929,13 @@ private theorem returned {env : Env} {t : Strand P} {f : Frame P} {fs : List (Fr
     all_goals first
       | (cases move; done)
       | (cases move; exact Quiet.endRun _ _)
+      | (rename_i write; obtain q := Quiet.write target write; cases move
+         refine q.set _ ⟨rest, ?_⟩
+         intro p hp
+         simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
+         rcases hp with rfl | rfl
+         · exact fun eq => (target.binding f.act "%spawn-result" eq).elim
+         · trivial)
       | (cases move; exact Quiet.strand _ ⟨rest, owed⟩)
   | cons g gs =>
     let b := m.emit t.id (activationEnd m f.act)
@@ -1018,7 +1025,7 @@ private theorem control {env : Env} {t : Strand P} {f : Frame P} {fs : List (Fra
       simpa only [Queue] using (owed.append releases).append drop⟩
     refine Quiet.counts ?_ _ _ rfl
     exact (Quiet.store _ (bindRoot ok.target _ _ _)).trans (Quiet.emit t.id (noBindings _ _))
-  | start entry args dest next =>
+  | start entry args dest next walk =>
     simp only [applyControl] at move
     cases move
     refine Quiet.action ?_ ok

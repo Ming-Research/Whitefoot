@@ -819,14 +819,14 @@ theorem Rel.call (h : Rel s a m) {o : StrandId} (ho : a.originOf s = o) (hx : �
       · exact Nat.le_refl _)
 
 theorem Rel.start (h : Rel s a m) {o : StrandId} (ho : a.originOf s = o) (hx : ∃ x, a.strand? s = some x)
-    (y : StrandId) (entry : P) (args : List (String × Held)) (dest : Option Place) :
+    (y : StrandId) (entry : P) (args : List (String × Held)) (dest : Option Place) (walk : Option (Owned → List ObjId)) :
     Rel s a ((({ m with
                   store := bindArgs m.store (o ++ [(m.counts o).started], 0) args,
                   strands := m.strands ++
                     [{ id := o ++ [(m.counts o).started],
                        frames := [{ point := entry, act := (o ++ [(m.counts o).started], 0),
                                     origin := o ++ [(m.counts o).started] }],
-                       resultTo := dest }] } : Machine P).setCounts o
+                       resultTo := dest, resultRelease := walk }] } : Machine P).setCounts o
         { m.counts o with started := (m.counts o).started + 1 }).emit y
         (.start (o ++ [(m.counts o).started]) :: bindEvents (o ++ [(m.counts o).started], 0) args)) := by
   obtain ⟨x, hs⟩ := hx
@@ -836,7 +836,7 @@ theorem Rel.start (h : Rel s a m) {o : StrandId} (ho : a.originOf s = o) (hx : �
                     [{ id := o ++ [(m.counts o).started],
                        frames := [{ point := entry, act := (o ++ [(m.counts o).started], 0),
                                     origin := o ++ [(m.counts o).started] }],
-                       resultTo := dest }] } : Machine P).setCounts o
+                       resultTo := dest, resultRelease := walk }] } : Machine P).setCounts o
         { m.counts o with started := (m.counts o).started + 1 }
   have hr : N.record = true := h.now.record
   show Rel s a (N.emit y _)
@@ -1325,7 +1325,7 @@ theorem Rel.row (h : Rel s a a) {r : StrandReach} {code : Row P} {t : Store} {ev
 
 theorem frameWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) : StepWalk c env s (Rel (P := P) s) where
   pending := by
-    intro a n x st p es h hs ok hid _ hfr _ _
+    intro a n x st p es h hs ok hid _ hfr _ _ _
     cases p with
     | release q w =>
       cases hr : Kernel.release w a st.id q with
@@ -1357,15 +1357,15 @@ theorem frameWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) : Ste
   write := fun h ok => h.write ok
   counts := fun h ho ha hs _ => h.setCounts ho _ ha hs
   call := fun h ho hx => h.call ho hx _ _
-  start := fun h ho hx => h.start ho hx _ _ _ _
+  start := fun h ho hx _ => h.start ho hx _ _ _ _ _
   launch := fun h ho hx => Rel.launch ho hx _ _ _ _ _ _ _ h
   inOrder := fun h ho hx => Rel.inOrder ho hx _ _ _ _ h
   create := fun h ho ok _ => (h.create ok).setCounts ho _ (by simp [StepWalk.create_counts ok])
     (by simp [StepWalk.create_counts ok])
   share := fun h ok => h.share ok
-  close := fun h ok hs hid _ fr _ _ => (h.close ok).set hs hid fr
+  close := fun h ok hs hid _ fr _ _ _ => (h.close ok).set hs hid fr
   begin := fun h ok => h.begin ok
-  complete := fun h ok hs hid _ fr _ _ => (Rel.complete h ok).set hs hid fr
+  complete := fun h ok hs hid _ fr _ _ _ => (Rel.complete h ok).set hs hid fr
   reduce := fun h ok => Rel.reduceAll h ok
   results := fun h ok => Rel.results h ok
   commit := fun h => h.congr rfl rfl rfl rfl rfl rfl rfl

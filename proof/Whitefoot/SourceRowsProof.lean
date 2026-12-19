@@ -210,7 +210,7 @@ end RowFinishes
 
 /-- What a source row guarantees at a start and at an overlap site. -/
 def Control.Plain : Control P → Prop
-  | .start _ args _ _ => ∀ a ∈ args, ∃ v, a.2 = .owned v
+  | .start _ args _ _ _ => ∀ a ∈ args, ∃ v, a.2 = .owned v
   | .overlap _ cells _ => cells = []
   | _ => True
 
@@ -243,8 +243,12 @@ private theorem ownedAll_some {args : List (String × Held)} {vs : List Owned}
 
 /-- Besides the start and overlap properties, record where each function
 carried by a control came from, before considering any particular program. -/
-def Control.FromSource (prm : Params) (src : Source) (info : PosLookup)
+def Control.FromSource (mk : SourcePt → List Passed → P) (prm : Params) (src : Source) (info : PosLookup)
     (pt : SourcePt) (act : ActId) : Control P → Prop
+  | .start entry args dest _ walk =>
+    (∀ a ∈ args, ∃ v, a.2 = .owned v) ∧
+      ∃ f, entry = mk (entryWith f).1 (entryWith f).2 ∧
+        walk = if dest.isNone then prm.resultRelease pt f else none
   | .atomicBegin _ h _ => h = atomicHeaderBy info prm src pt act
   | .create k w _ _ _ => ∃ path, prm.callee src path = .object (.create k w)
   | .scopeExit _ rel _ => ∃ q gone, rel = prm.release q act gone
@@ -275,7 +279,7 @@ private theorem creation_source {prm : Params} {src : Source} {e : Tree} {k : Ob
 set_option maxHeartbeats 4000000 in
 private theorem sourceRowWith_origin_and_joins (mk : SourcePt → List Passed → P) (prm : Params) (src : Source)
     (info : PosLookup) (pt : SourcePt) (act : ActId) :
-    RowFinishes (fun c => Control.FromSource prm src info pt act c ∧ Control.SourceJoins mk prm src info pt c)
+    RowFinishes (fun c => Control.FromSource mk prm src info pt act c ∧ Control.SourceJoins mk prm src info pt c)
       (sourceRowWith mk prm src info pt act) := by
   cases ordinary : pt.caller
   case some =>
@@ -301,7 +305,7 @@ private theorem sourceRowWith_origin_and_joins (mk : SourcePt → List Passed �
         | (apply RowFinishes.finish
            refine ⟨?_, True.intro⟩
            first
-             | (apply ownedAll_some; assumption)
+             | exact ⟨ownedAll_some (by assumption), ⟨_, rfl, rfl⟩⟩
              | exact Exists.intro _ (Exists.intro _ rfl)
              | (apply header_eq <;> assumption)
              | (apply creation_source <;> assumption))
@@ -329,7 +333,7 @@ private theorem sourceRowWith_origin_and_joins (mk : SourcePt → List Passed �
 
 theorem sourceRowWith_fromSource (mk : SourcePt → List Passed → P) (prm : Params) (src : Source)
     (info : PosLookup) (pt : SourcePt) (act : ActId) :
-    RowFinishes (Control.FromSource prm src info pt act) (sourceRowWith mk prm src info pt act) :=
+    RowFinishes (Control.FromSource mk prm src info pt act) (sourceRowWith mk prm src info pt act) :=
   (sourceRowWith_origin_and_joins mk prm src info pt act).mono fun _ h => h.1
 
 /-- The construct rows can start a call only through the check in
@@ -340,7 +344,7 @@ theorem sourceRowWith_finishes (mk : SourcePt → List Passed → P) (prm : Para
     RowFinishes Control.Plain (sourceRowWith mk prm src info pt act) := by
   apply (sourceRowWith_fromSource mk prm src info pt act).mono
   intro ctl h
-  cases ctl <;> first | exact h | exact True.intro
+  cases ctl <;> first | exact h | exact h.1 | exact True.intro
 
 /-- The join controls of a construct row, including those in its read and
 consumption continuations, satisfy the source's join conditions. -/
@@ -380,7 +384,7 @@ theorem SiteCode.rowAt_finishes (c : SiteCode) (pt : SourcePt) (act : ActId) :
 /-! ## Part L12's premises -/
 
 theorem siteCode_startArgsAreValues (c : SiteCode) : StartArgsAreValues c := by
-  intro pt act r s s' accs entry args dest next h
+  intro pt act r s s' accs entry args dest next walk h
   exact own_execRow_finishes r (c.rowAt_finishes pt act) h
 
 theorem siteCode_cellsAccumulate (c : SiteCode) (T : Place → Owned → Prop) : CellsAccumulate c T := by

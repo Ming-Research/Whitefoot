@@ -393,6 +393,7 @@ private theorem control_ok (hm : ReleaseTrace m) (hb : bounded m) {env : Env} {s
       | (cases h; exact hm)
       | (cases h; exact ht)
       | (cases h; apply emit_quiet; exact hm; simp [quiet])
+      | (rename_i hw; have hwr := write_ok hm hw; cases h; exact hwr)
       | (rename_i _ hw; have hwr := writes_ok (by exact ht) hw; cases h; exact hwr)
   case scopeExit ends rel n =>
     simp only [applyControl] at h

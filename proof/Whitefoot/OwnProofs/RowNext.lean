@@ -201,6 +201,7 @@ theorem noRedirect_applyControl {nodeOf : P → Option (Nat × Nat)} {env : Env}
       all_goals first
         | (cases h; done)
         | (cases h; exact hsame _ (by simp [Machine.emit_strands]))
+        | (rename_i hw; have same := lifecycleWrite_strands hw; cases h; exact hset _ _ same hst)
         | (cases h; exact hset _ _ rfl hst)
     | cons g rest =>
       simp only [applyControl] at h
@@ -430,6 +431,8 @@ theorem control {nodeOf : P → Option (Nat × Nat)} {env : Env} {st : Strand P}
       | (cases h; exact hs)
       | (cases h; simp only [Machine.setStrand, Machine.emit_store]; exact hs)
       | (cases h; simp only [Machine.setStrand]; exact hs.drop _)
+      | (rename_i hw; have roots := RootsExist.lifecycle hs hw; cases h
+         simpa only [Machine.setStrand] using roots)
       | (rename_i hw; cases h; apply RootsExist.writes _ hw
          simp only [Machine.dropActivation_store, Machine.emit_store]; exact hs.drop _)
   case scopeExit =>

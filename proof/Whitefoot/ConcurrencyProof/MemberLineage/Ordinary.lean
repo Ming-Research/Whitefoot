@@ -23,10 +23,24 @@ structure Edit (m : Machine P) (st t : Strand P) : Prop where
   same : Continues st t
   sound : Sound m t
 
-theorem Edit.pending (h : Sound m st) (ps : List Pending) (ok : Queue st.origin (st.frames.map Frame.act) ps) :
-    Edit m st { st with steps := st.steps + 1, pending := ps } :=
-  ⟨⟨rfl, rfl, fun e => e, fun _ => rfl, rfl⟩, h.used, h.result, h.redirects, h.within, h.empty,
-    h.stack, h.running, h.finished, ok, h.host, h.atomic, h.joining⟩
+theorem Edit.pending (h : Sound m st) (ps : List Pending) (done : Bool)
+    (wasLive : done = false → st.completed = false)
+    (finished : done = true → st.frames = [])
+    (draining : done = false → st.frames = [] → ∃ qs act, ps = qs ++ [.drop act])
+    (ok : Queue st.origin (st.frames.map Frame.act) ps) :
+    Edit m st { st with steps := st.steps + 1, pending := ps, completed := done } :=
+  ⟨⟨rfl, rfl, wasLive, fun _ => rfl, rfl⟩, h.used, h.result, h.redirects, h.within, h.empty,
+    h.stack, draining, finished, ok, h.host, h.atomic, h.joining⟩
+
+theorem Edit.prependPending (h : Sound m st) {p : Pending} (work : st.pending = p :: ps)
+    (keepsDrop : ∀ act, p ≠ .drop act) (new : List Pending)
+    (ok : Queue st.origin (st.frames.map Frame.act) (new ++ ps)) :
+    Edit m st { st with steps := st.steps + 1, pending := new ++ ps } := by
+  refine Edit.pending h _ _ id h.finished ?_ ok
+  intro live frames
+  rcases h.pendingTail work live frames with ⟨qs, act, eq⟩ | ⟨act, eq, _⟩
+  · exact ⟨new ++ qs, act, by rw [eq, List.append_assoc]⟩
+  · exact (keepsDrop act eq).elim
 
 theorem Edit.go (h : Sound m st) (frames : st.frames = f :: fs) (next : P)
     (queue : Queue f.origin ((f :: fs).map Frame.act) ps) :
@@ -36,16 +50,16 @@ theorem Edit.go (h : Sound m st) (frames : st.frames = f :: fs) (next : P)
   have stack := h.stack
   rw [frames] at stack
   refine ⟨⟨rfl, rfl, fun e => e, fun _ => rfl, rfl⟩, h.used, h.result, h.redirects, h.within,
-    h.empty, stack.point next, fun _ => ⟨_, _, rfl⟩, ?_, queue, ?_, ?_, ?_⟩
+    h.empty, stack.point next, by simp, ?_, queue, ?_, ?_, ?_⟩
   · intro done
     have bad := h.finished done
     rw [frames] at bad
     contradiction
   all_goals intros; contradiction
 
-theorem Edit.resume (h : Sound m st) (live : st.completed = false) (next : P) :
+theorem Edit.resume (h : Sound m st) (live : st.completed = false) (ready : st.pending = []) (next : P) :
     Edit m st (Strand.goto { st with steps := st.steps + 1, mode := .run } next) := by
-  obtain ⟨f, fs, frames⟩ := h.running live
+  obtain ⟨f, fs, frames⟩ := h.running live ready
   have queue := h.pending
   rw [Strand.origin, frames] at queue
   unfold Strand.goto
@@ -62,7 +76,7 @@ theorem Edit.mode (h : Sound m st) (mode : Mode P)
       (∀ j ∈ js, Child m st.origin j) ∧ (∀ cl ∈ cells, Local st.origin cl.cell)) :
     Edit m st { st with steps := st.steps + 1, mode := mode } :=
   ⟨⟨rfl, rfl, fun e => e, fun _ => rfl, rfl⟩, h.used, h.result, h.redirects, h.within, h.empty,
-    h.stack, h.running, h.finished, h.pending, host, atomic, joining⟩
+    h.stack, h.draining, h.finished, h.pending, host, atomic, joining⟩
 
 theorem Edit.atomic (h : Sound m st) (ctx : st.member = false) (o : ObjId)
     (header : Atomic) (seen : List (Held × Nat)) (next : P)
@@ -81,7 +95,7 @@ theorem Edit.hold (h : Sound m st) (frames : st.frames = f :: fs)
       frames := { f with point := next } :: fs } := by
   have go := (Edit.go h frames next queue).sound
   refine ⟨⟨rfl, rfl, fun e => e, ?_, rfl⟩, h.used, h.result, h.redirects, h.within, empty,
-    go.stack, go.running, go.finished, queue, go.host, go.atomic, go.joining⟩
+    go.stack, go.draining, go.finished, queue, go.host, go.atomic, go.joining⟩
   intro mem
   simp [Strand.reach, empty mem, h.empty mem]
 
@@ -151,21 +165,24 @@ theorem Turn.pending (d : Turn c env last m n st) {p : Pending}
     split at run
     · rename_i u qs release
       obtain ⟨q, safe⟩ := Quiet.releasePlace (stack := st.frames.map Frame.act) (o := st.origin) head release
-      exact d.quiet q (.pending d.ok _ (safe.append tail)) run
+      exact d.quiet q (.prependPending d.ok pending (by simp) _ (safe.append tail)) run
     · cases run
   | endOfLife obj dest =>
     simp only [pendingStep] at run
     split at run
     · rename_i u qs life
       obtain ⟨q, safe⟩ := Quiet.life (stack := st.frames.map Frame.act) (o := st.origin) head life
-      exact d.quiet q (.pending d.ok _ (safe.append tail)) run
+      exact d.quiet q (.prependPending d.ok pending (by simp) _ (safe.append tail)) run
     · cases run
   | drop act =>
     simp only [pendingStep] at run
     split at run
     · cases run
     · let b := m.emit st.id (activationEnd m act)
-      let t := { st with steps := st.steps + 1, pending := ps }
+      let t := { st with
+        steps := st.steps + 1
+        pending := ps
+        completed := st.completed || (st.frames.isEmpty && ps.isEmpty) }
       change n = commit ((b.dropActivation act).setStrand t) [] at run
       have q : Quiet st.origin [] m b := .emit _ _ _ (scopeKinds _ _)
       have pre := q.store d.state.roots
@@ -191,7 +208,16 @@ theorem Turn.pending (d : Turn c env last m n st) {p : Pending}
         intro f hf
         have old := d.ok.stack.frame f hf
         exact old.move growth ((keep f.act (fun eq => gone (List.mem_map.mpr ⟨f, hf, eq⟩))).mp old.live)
-      have edit := Edit.pending d.ok ps tail
+      have live : t.completed = false → st.completed = false := fun h => (Bool.or_eq_false_iff.mp h).1
+      have done : t.completed = true → st.frames = [] := by
+        simp only [t, Bool.or_eq_true, Bool.and_eq_true, List.isEmpty_iff]
+        exact fun h => h.elim d.ok.finished And.left
+      have edit : Edit m st t := by
+        refine Edit.pending d.ok ps t.completed live done ?_ tail
+        intro active frames
+        rcases d.ok.pendingTail pending (live active) frames with prior | ⟨_, _, empty⟩
+        · exact prior
+        · simp [t, frames, empty] at active
       have owner : Owner m st.id act.1 := by rw [origin]; exact d.ok.owner
       refine d.finish upd edit.same (fun a ha => by rw [members]; exact ha) growth
         (by rw [run]; exact pre.1.drop act) (edit.sound.moveStack growth stack)
