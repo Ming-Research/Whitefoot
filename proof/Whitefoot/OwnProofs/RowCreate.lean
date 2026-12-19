@@ -1988,7 +1988,7 @@ def WholeTargets (tc : TypeCells Ty) (val : Valuation) (u : Store) (act : ActId)
 omit [DecidableEq Ty] in
 theorem selected_whole (sel : locHolds tc val u act (.path (wholeOf name)) ts base = true) :
     ts = [Place.binding act name] ∧ base = none := by
-  simpa [locHolds, locSelects, wholeOf, concretize, rootSel, Loc.boundedAt,
+  simpa [locHolds, locSelects, Sel.matchesCapture, wholeOf, concretize, rootSel, Loc.boundedAt,
     Loc.known, boundedIn, shapedAlong] using sel
 
 omit [DecidableEq Ty] in
