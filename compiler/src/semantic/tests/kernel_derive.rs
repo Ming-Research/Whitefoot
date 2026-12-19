@@ -199,17 +199,27 @@ fn wait_restoration_reads_the_checked_bound_join_locations() {
         let exit = sites.iter().find(|site| matches!(site.kind, WaitSiteKind::AtomicExit { .. })).expect("an atomic exit");
         assert_eq!(start.region, join.region);
         assert_eq!(join.block, exit.block);
+        // [WAIT-3] The join is this start's own delivery. Its instructions
+        // carry the starting statement's region, and the first instruction
+        // after them is the one the plan joins before.
+        let launch = &kept.form.blocks[start.block.index()].instructions[start.index];
+        let body = &kept.form.blocks[join.block.index()];
+        assert!(matches!((launch, body.instructions.get(join.index)), (
+            IrInstruction::Analysis(IrAnalysisInstruction::ContextStart { start: launched, .. }),
+            Some(IrInstruction::Analysis(IrAnalysisInstruction::ContextAwait { start: awaited, .. })),
+        ) if launched == awaited), "the join site is the start's delivery");
+        let after = (join.index..body.instructions.len())
+            .find(|&index| body.origins[index].statement != join.region)
+            .expect("an instruction follows the delivery");
         if statement == Some(2) {
-            let body = &kept.form.blocks[join.block.index()];
             let read = body.instructions.iter().zip(&body.origins).position(|(instruction, origin)| {
                 matches!(instruction, IrInstruction::Analysis(IrAnalysisInstruction::Read { .. }))
                     && kept.names.nodes[origin.node.index()].as_deref() == Some("pending")
             }).expect("the first use reads pending");
-            assert_eq!(join.index, read, "join before the first read of pending");
+            assert_eq!(after, read, "join before the first read of pending");
         } else {
-            let body = &kept.form.blocks[join.block.index()];
             assert_eq!(join.index, exit.index);
-            assert!(matches!(body.instructions.get(join.index), Some(IrInstruction::Analysis(IrAnalysisInstruction::Release { .. }))));
+            assert!(matches!(body.instructions.get(after), Some(IrInstruction::Analysis(IrAnalysisInstruction::Release { .. }))));
         }
     }
 }

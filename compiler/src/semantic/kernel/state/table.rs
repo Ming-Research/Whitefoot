@@ -145,6 +145,8 @@ impl State<'_> {
         instruction: &IrAnalysisInstruction,
     ) -> Result<ValueId, StateFailure> {
         match instruction {
+            IrAnalysisInstruction::ContextStart { .. }
+            | IrAnalysisInstruction::ContextAwait { .. } => Ok(self.values.intern(Node::Opaque(value))),
             IrAnalysisInstruction::EntryContent { .. }
             | IrAnalysisInstruction::Write { .. }
             | IrAnalysisInstruction::Rebind { .. }
@@ -220,9 +222,7 @@ impl State<'_> {
             ))),
             // The expansion's placeholders, which the lowering rewrites put
             // in after the analysis phase this state is formed over.
-            IrAnalysisInstruction::ContextStart { .. }
-            | IrAnalysisInstruction::ContextAwait { .. }
-            | IrAnalysisInstruction::ContextJoin { .. }
+            IrAnalysisInstruction::ContextJoin { .. }
             | IrAnalysisInstruction::Atomic(_)
             | IrAnalysisInstruction::ByteProbe { .. }
             | IrAnalysisInstruction::LoopSplit { .. }
@@ -436,7 +436,7 @@ impl State<'_> {
                     IrAnalysisInstruction::Write { place, value, .. } => {
                         self.written(content, root, previous, (point, *place), *value, path)
                     }
-                    IrAnalysisInstruction::Call { call, .. } => {
+                    IrAnalysisInstruction::Call { call, .. } | IrAnalysisInstruction::ContextStart { call, .. } => {
                         self.called(content, root, previous, point, call, path)
                     }
                     IrAnalysisInstruction::Rebind { value, .. } => {
