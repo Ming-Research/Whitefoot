@@ -308,6 +308,7 @@ import Whitefoot.OwnProofs.RowPrefixWindows
 import Whitefoot.OwnProofs.RowEstablished
 import Whitefoot.OwnProofs.RowNext
 import Whitefoot.OwnProofs.RowCreate
+import Whitefoot.OwnProofs.RowKept
 import Whitefoot.OwnProofs.Joins
 import Whitefoot.OwnProofs.TargetIdentities
 import Whitefoot.OwnProofs.RowComparison
