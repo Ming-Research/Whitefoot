@@ -46,6 +46,22 @@ theorem ArgumentType.element (h : ArgumentType inv ctx nc t) :
   · exact ArgumentType.run.mp h
   · exact ArgumentType.unit
 
+theorem ArgumentType.option (program : ProgramInventory inv) (h : ArgumentType inv ctx nc t) :
+    ArgumentType inv ctx nc (Ty.option t) := by
+  obtain ⟨own, eq⟩ := program
+  have found : (inv.find? (.prelude "Option")).map (fun d => (d.tparams.length, d.cparams)) =
+      some (1, 0) := by
+    unfold Inventory.find?
+    rw [eq]
+    rfl
+  obtain ⟨d, hd, e⟩ := Option.map_eq_some_iff.mp found
+  obtain ⟨nt, nc'⟩ := Prod.mk.inj e
+  show ArgumentType inv ctx nc (.named (.prelude "Option") [t] [])
+  refine ArgumentType.named ⟨d, hd, nt.symm, .inl nc'.symm⟩ ?_ (by simp)
+  intro u hu
+  obtain rfl := List.mem_singleton.mp hu
+  exact h
+
 namespace Scope
 
 open Modules (Param TyW Site)
@@ -113,6 +129,41 @@ theorem field {name : String} {variant : Option String} {u : Ty} {ro : Bool} {ow
     · rw [runtimeField decls.1 form hd hf]
       exact ArgumentType.u64
   | _ => cases get
+
+/-- A field of the declaration a nominal names, at the nominal's arguments. -/
+theorem declFields {id : DeclId} {ts : List Ty} {cs : List CArg} {u : Ty}
+    (decls : Declarations inv) (h : ArgumentType inv ctx nc (.named id ts cs))
+    (mem : u ∈ declFieldTys inv (.named id ts cs) ts cs) : ArgumentType inv ctx nc u := by
+  obtain ⟨⟨d, hd, nt, hc⟩, args⟩ := applied_named.mp h.1
+  obtain ⟨types, consts⟩ := scoped_named.mp h.2
+  simp only [declFieldTys, Inventory.declOf, hd, List.mem_map] at mem
+  obtain ⟨f, hf, rfl⟩ := mem
+  rcases hc with count | ⟨rfl, form⟩
+  · obtain ⟨ap, scope⟩ := decls.2.2.2 _ d (find_mem hd) f hf
+    rw [← nt, ← count] at scope
+    exact ⟨ap.subst args cs, scope.subst types consts⟩
+  · rw [runtimeField decls.1 form hd hf]
+    exact ArgumentType.u64
+
+/-- Each type one TYPE-9 step below a type of the domain is in the domain. -/
+theorem part (decls : Declarations inv) (h : ArgumentType inv ctx nc t)
+    {u : Ty} {s : ValuePlace} (mem : (u, s) ∈ placeStepTys inv t) : ArgumentType inv ctx nc u := by
+  cases t with
+  | named id ts cs =>
+    have arg : ∀ v ∈ ts.take 1, ArgumentType inv ctx nc v := fun v hv =>
+      ⟨(applied_named.mp h.1).2 v (List.mem_of_mem_take hv),
+        (scoped_named.mp h.2).1 v (List.mem_of_mem_take hv)⟩
+    simp only [placeStepTys] at mem
+    split at mem
+    all_goals first
+      | exact nomatch mem
+      | (obtain ⟨v, hv, e⟩ := List.mem_map.mp mem
+         cases e
+         first
+           | exact arg v hv
+           | exact ArgumentType.option decls.1 (arg v hv)
+           | exact declFields decls h hv)
+  | _ => simp [placeStepTys] at mem
 
 /-- Include the referent while following a reference. A referent can
 become the type of a value through a place step. -/
@@ -1000,37 +1051,294 @@ private theorem values (decls : Declarations inv) (rows : RowsInDomain sc.pr sc.
   intro t value
   exact valuesAt decls rows h locals value
 
+/-! ## The values TYPE-9 asks about -/
+
+private abbrev PlacedIn (P : Ty → Prop) (qs : List LocatedQuestion) : Prop :=
+  ∀ x ∈ qs, ∀ u, x.1.placed = .value u → P u
+
+private theorem PlacedIn.append {P : Ty → Prop} {xs ys : List LocatedQuestion}
+    (l : PlacedIn P xs) (r : PlacedIn P ys) : PlacedIn P (xs ++ ys) := fun x hx =>
+  (List.mem_append.mp hx).elim (l x) (r x)
+
+private theorem PlacedIn.flatMap {P : Ty → Prop} {xs : List α} {f : α → List LocatedQuestion}
+    (h : ∀ a ∈ xs, PlacedIn P (f a)) : PlacedIn P (xs.flatMap f) := fun x hx => by
+  obtain ⟨a, ha, hx⟩ := List.mem_flatMap.mp hx
+  exact h a ha x hx
+
+private theorem PlacedIn.sorted {P : Ty → Prop} {xs : List LocatedQuestion} (h : PlacedIn P xs) :
+    PlacedIn P (inSourceOrder xs) := fun x hx => h x (List.mem_mergeSort.mp hx)
+
+private theorem ofIndexed {xs : List α} {k : Nat} {a : α} (h : (k, a) ∈ indexed xs) : a ∈ xs :=
+  (List.of_mem_zip h).2
+
+/-- The header list reorders its inputs and keeps their questions. -/
+private theorem PlacedIn.header {P : Ty → Prop} {qs : List LocatedQuestion}
+    {raw : List (Option Nat × LocatedQuestion)} {members : List (Nat × LocatedQuestion)}
+    (hq : PlacedIn P qs) (hr : PlacedIn P (raw.map Prod.snd)) (hm : PlacedIn P (members.map Prod.snd)) :
+    PlacedIn P (headerQuestions qs raw members) := by
+  intro x hx u eq
+  simp only [headerQuestions, List.mem_append] at hx
+  rcases hx with hx | hx
+  · obtain ⟨⟨k, y⟩, hy, rfl⟩ := List.mem_map.mp hx
+    rcases List.mem_append.mp (List.mem_mergeSort.mp hy) with m | f
+    · exact hm _ (List.mem_map.mpr ⟨_, m, rfl⟩) u eq
+    · obtain ⟨⟨owner, z⟩, hz, e⟩ := List.mem_filterMap.mp f
+      cases owner <;> simp at e
+      obtain ⟨rfl, rfl⟩ := e
+      exact hr _ (List.mem_map.mpr ⟨_, hz, rfl⟩) u eq
+  · rcases List.mem_append.mp (List.mem_mergeSort.mp hx) with q | o
+    · exact hq x q u eq
+    · obtain ⟨⟨owner, z⟩, hz, e⟩ := List.mem_filterMap.mp o
+      cases owner <;> simp at e
+      subst e
+      exact hr _ (List.mem_map.mpr ⟨_, hz, rfl⟩) u eq
+
+/-- A binding keeps each question and changes only its site and origin. -/
+private theorem PlacedIn.bindings {P : Ty → Prop} {cx : TCtx} {i : Nat} {kind : Modules.StmtKind}
+    {sub : Ty → Ty} {bindings : List LocatedQuestion} (h : PlacedIn P bindings) :
+    PlacedIn P (bindingSites cx i kind sub bindings) := by
+  intro x hx u eq
+  unfold bindingSites at hx
+  repeat' split at hx
+  all_goals first
+    | exact h x hx u eq
+    | (obtain ⟨⟨k, q, site⟩, hk, rfl⟩ := List.mem_map.mp hx
+       revert eq
+       try dsimp only
+       split
+       all_goals exact fun eq => h (q, site) (ofIndexed hk) u eq)
+
+private theorem partsPlaced (decls : Declarations inv) {t : Ty} (h : ArgumentType inv ctx nc t)
+    {locate : Nat → Ty → ValuePlace → Type9At × Site} :
+    PlacedIn (ArgumentType inv ctx nc) (partQuestions inv t locate) := by
+  intro x hx u eq
+  obtain ⟨⟨j, v, s⟩, hv, rfl⟩ := List.mem_map.mp hx
+  revert eq
+  try dsimp only
+  cases locate j v s
+  intro eq
+  first
+    | (cases eq; exact part decls h (ofIndexed hv))
+    | (simp only [Placed.value.injEq] at eq; subst eq; exact part decls h (ofIndexed hv))
+
+private theorem ownedIn {m : Option MT} {u : Ty} (hm : WhenSome (modes sc inv) m)
+    (hu : u ∈ ownedTypeOf m) : domain sc inv u := by
+  cases m with
+  | none => simp [ownedTypeOf] at hu
+  | some m =>
+    cases m with
+    | owned v =>
+      simp only [ownedTypeOf, List.mem_singleton] at hu
+      subst hu
+      exact hm
+    | ref k => simp [ownedTypeOf] at hu
+
+private theorem resultIn {rs : Option (List MT)} {u : Ty} (hr : WhenSome (Results sc inv) rs)
+    (hu : u ∈ ownedResultTypes rs) : domain sc inv u := by
+  cases rs with
+  | none => simp [ownedResultTypes] at hu
+  | some ms =>
+    obtain ⟨m, hm, e⟩ := List.mem_filterMap.mp hu
+    have v := hr m hm
+    cases m with
+    | owned w =>
+      cases e
+      exact v
+    | ref k => cases e
+
+/-- A moved operand asks about its own type at the destination. -/
+private theorem movePlaced {m : Option MT} {dest : ValuePlace} {site : Site}
+    (hm : WhenSome (modes sc inv) m) :
+    PlacedIn (domain sc inv) ((ownedTypeOf m).map fun t => (moveQuestion t dest, site)) := by
+  intro x hx u eq
+  obtain ⟨t, ht, rfl⟩ := List.mem_map.mp hx
+  cases eq
+  exact ownedIn hm ht
+
+/-- Another operand asks about the parts of its type. -/
+private theorem otherPlaced (decls : Declarations inv) {m : Option MT}
+    {locate : Nat → Ty → ValuePlace → Type9At × Site} (hm : WhenSome (modes sc inv) m) :
+    PlacedIn (domain sc inv) ((ownedTypeOf m).flatMap fun t => partQuestions inv t locate) := by
+  intro x hx u eq
+  obtain ⟨t, ht, hx⟩ := List.mem_flatMap.mp hx
+  exact partsPlaced decls (ownedIn hm ht) x hx u eq
+
+/-- Every value a TYPE-9 question of the declaration places is in its
+domain: fields, signature values, raw exchanges, bindings, moved and
+other operands, their parts and the parts of call results. -/
+private theorem questions (decls : Declarations inv) (rows : RowsInDomain sc.pr sc.l3) (h : Inputs sc inv)
+    (fields : ∀ f ∈ sc.d.fields, domain sc inv (elabTy! sc none f.ty))
+    (raw : ∀ pt owner q site, (pt, owner, q, site) ∈ rawExchanges sc id →
+      ∀ u, q.placed = .value u → domain sc inv u) :
+    PlacedIn (domain sc inv) (type9Questions sc (typeDecl sc inv).2) := by
+  have ok : Good sc inv (typeDecl sc inv).2 :=
+    (body decls rows h).run ((headerFaults (TCtx.of sc inv)).run {}).2
+  generalize (typeDecl sc inv).2 = cx at ok ⊢
+  obtain ⟨rfl, rfl, locals⟩ := ok
+  have atomAt : ∀ i s, (i, s) ∈ indexed cx.sc.d.stmts → ∀ e ∈ s.exprs, ∀ a ∈ e.atoms,
+      WhenSome (modes cx.sc cx.inv) (Id.run ((atomTy cx (some i) a).run {})).1 :=
+    fun i s hi e he a ha => (atom decls locals ((h.expr i s hi e he).atoms a ha)).run {}
+  have exprAt : ∀ i s, (i, s) ∈ indexed cx.sc.d.stmts → ∀ e ∈ s.exprs,
+      WhenSome (modes cx.sc cx.inv) (Id.run ((exprTy cx (some i) e).run {})).1 :=
+    fun i s hi e he => (expression decls rows locals (h.expr i s hi e he)).run {}
+  have callAt : ∀ i s, (i, s) ∈ indexed cx.sc.d.stmts → ∀ c, ExprW.call c ∈ s.exprs →
+      CallResult cx.sc cx.inv (Id.run ((callTy cx (some i) c).run {})).1 :=
+    fun i s hi c hc => (callExpr decls rows locals (h.expr i s hi _ hc)).run {}
+  simp only [type9Questions, declarationQuestions]
+  refine PlacedIn.append (PlacedIn.header (PlacedIn.append ?_ ?_) ?_ ?_) (PlacedIn.flatMap ?_)
+  · refine PlacedIn.flatMap fun f hf => ?_
+    have hv := fields f hf
+    try dsimp only
+    generalize elabTy! cx.sc none f.ty = v at hv ⊢
+    intro x hx u eq
+    split at hx
+    · exact nomatch hx
+    · obtain rfl := List.mem_singleton.mp hx
+      cases eq
+      exact hv
+  · refine PlacedIn.flatMap fun ⟨j, x⟩ hjx => ?_
+    have hx := h.header x (ofIndexed hjx)
+    try dsimp only
+    generalize paramMT cx.sc x = m at hx ⊢
+    intro y hy u eq
+    cases m with
+    | owned t =>
+      try dsimp only at hy
+      split at hy
+      · exact nomatch hy
+      · obtain rfl := List.mem_singleton.mp hy
+        cases eq
+        exact hx
+    | ref k => first | exact nomatch hy | simp at hy
+  · intro y hy u eq
+    obtain ⟨⟨o, z⟩, hz, rfl⟩ := List.mem_map.mp hy
+    obtain ⟨⟨p, o', q', site⟩, hq, e⟩ := List.mem_filterMap.mp hz
+    try dsimp only at e
+    split at e
+    · cases e
+      exact raw _ _ _ _ hq u eq
+    · cases e
+  · intro y hy
+    simp at hy
+  · intro ⟨i, stmt⟩ hi
+    have giveAt : ∀ e, stmt.kind = .give e →
+        WhenSome (modes cx.sc cx.inv) (Id.run ((exprTy cx (some i) e).run {})).1 :=
+      fun e k => exprAt i stmt hi e (by simp [Modules.StmtW.exprs, k])
+    try dsimp only
+    refine PlacedIn.sorted (PlacedIn.append (PlacedIn.append (PlacedIn.bindings ?_) ?_) ?_)
+    · intro y hy u eq
+      split at hy
+      all_goals first
+        | exact nomatch hy
+        | (obtain ⟨t, ht, hy⟩ := List.mem_flatMap.mp hy
+           have hv := ownedIn (giveAt _ (by assumption)) ht
+           split at hy
+           · exact nomatch hy
+           · obtain rfl := List.mem_singleton.mp hy
+             cases eq
+             exact hv)
+        | (obtain ⟨⟨⟨n, pt, key⟩, lt⟩, hl, hy⟩ := List.mem_flatMap.mp hy
+           have hv : modes cx.sc cx.inv lt.mt := locals _ hl
+           try dsimp only at hy
+           split at hy
+           · exact nomatch hy
+           · generalize lt.mt = m at hv hy
+             cases m with
+             | owned t =>
+               try dsimp only at hy
+               split at hy
+               · exact nomatch hy
+               · obtain rfl := List.mem_singleton.mp hy
+                 cases eq
+                 exact hv
+             | ref k => first | exact nomatch hy | simp at hy)
+    · intro y hy u eq
+      obtain ⟨⟨o, z⟩, hz, rfl⟩ := List.mem_map.mp hy
+      obtain ⟨⟨p, o', q', site⟩, hq, e⟩ := List.mem_filterMap.mp hz
+      try dsimp only at e
+      split at e
+      · cases e
+        exact raw _ _ _ _ hq u eq
+      · cases e
+    · simp only [intermediateQuestions]
+      intro y hy u eq
+      split at hy
+      · obtain ⟨q, b, bs, r, p, hk⟩ : ∃ q b bs r p, stmt.kind = .letDestr q b bs r p true :=
+          ⟨_, _, _, _, _, by assumption⟩
+        have hm := (atom (a := .move p) decls locals (h.destr i stmt hi q b bs r p true hk)).run {}
+        first
+          | exact movePlaced hm y hy u eq
+          | (simp only at hy; exact movePlaced hm y hy u eq)
+      · obtain ⟨e, he, hy⟩ := List.mem_flatMap.mp hy
+        have atoms := atomAt i stmt hi e he
+        cases e with
+        | atom a =>
+          have hm := atoms a List.mem_cons_self
+          try simp only at hy
+          (cases a <;> (try simp only at hy) <;> first
+                | exact movePlaced hm y hy u eq
+                | exact otherPlaced decls hm y hy u eq)
+        | «infix» op l r site =>
+          try simp only at hy
+          rcases List.mem_append.mp hy with hy | hy
+          · rcases List.mem_append.mp hy with hy | hy
+            · have hm := atoms l (by simp [Modules.ExprW.atoms])
+              generalize l = a at hm hy
+              (cases a <;> (try simp only at hy) <;> first
+                | exact movePlaced hm y hy u eq
+                | exact otherPlaced decls hm y hy u eq)
+            · have hm := atoms r (by simp [Modules.ExprW.atoms])
+              generalize r = a at hm hy
+              (cases a <;> (try simp only at hy) <;> first
+                | exact movePlaced hm y hy u eq
+                | exact otherPlaced decls hm y hy u eq)
+          · obtain ⟨t, ht, hy⟩ := List.mem_flatMap.mp hy
+            exact partsPlaced decls (ownedIn (exprAt i stmt hi _ he) ht) y hy u eq
+        | call c =>
+          try simp only at hy
+          rcases List.mem_append.mp hy with hy | hy
+          · rcases List.mem_append.mp hy with hy | hy
+            · split at hy
+              all_goals first
+                | exact nomatch hy
+                | (split at hy
+                   · exact nomatch hy
+                   · obtain ⟨t, ht, rfl⟩ := List.mem_map.mp hy
+                     cases eq
+                     rw [Option.mem_toList] at ht
+                     obtain ⟨⟨_, a⟩, ha, get⟩ := List.exists_of_findSome?_eq_some ht
+                     have hm := atoms a (List.mem_map.mpr ⟨_, ha, rfl⟩)
+                     try dsimp only at get
+                     split at get
+                     · rename_i eqa
+                       rw [eqa] at hm
+                       cases get
+                       exact hm
+                     · cases get)
+            · obtain ⟨a, ha, hy⟩ := List.mem_flatMap.mp hy
+              have hm := atoms a ha
+              (cases a <;> (try simp only at hy) <;> first
+                | exact movePlaced hm y hy u eq
+                | exact otherPlaced decls hm y hy u eq)
+          · obtain ⟨⟨k, t⟩, hkt, hy⟩ := List.mem_flatMap.mp hy
+            have ht := resultIn (callAt i stmt hi c he) (ofIndexed hkt)
+            exact partsPlaced decls ht y hy u eq
+
 /-! ## TYPE-9 -/
 
 theorem placements (decides : PlacementDecides) (decls : Declarations inv) {sc : NameScope} {cx : TCtx}
-    (values : ∀ u, ValueType cx u → ArgumentType inv ctx nc u)
-    (fields : ∀ f ∈ sc.d.fields, ArgumentType inv ctx nc (elabTy! sc none f.ty))
+    (valid : ∀ q s, (q, s) ∈ type9Questions sc cx → ∀ u, q.placed = .value u → ArgumentType inv ctx nc u)
     (clear : ∀ q s, (q, s) ∈ type9Questions sc cx → (judgeType9 inv [q]).toRejection s = none) :
     ∀ q s, (q, s) ∈ type9Questions sc cx → ∀ u, q.placed = .value u →
       ArgumentType inv ctx nc u ∧ PlacementHolds inv u q.site := by
   intro q s mem u eq
   have ok := clear q s mem
-  have valid : ArgumentType inv ctx nc u := by
-    simp only [type9Questions, List.mem_append, List.mem_flatMap] at mem
-    rcases mem with ⟨f, hf, ask⟩ | ⟨⟨v, site⟩, hv, ask⟩
-    · have h := fields f hf
-      generalize elabTy! sc none f.ty = v at ask h
-      split at ask
-      · contradiction
-      · obtain ⟨rfl, rfl⟩ := Prod.mk.inj (List.mem_singleton.mp ask)
-        cases eq
-        exact h
-    · have h := values v (.inl ⟨site, hv⟩)
-      split at ask
-      · contradiction
-      · obtain ⟨rfl, rfl⟩ := Prod.mk.inj (List.mem_singleton.mp ask)
-        cases eq
-        exact h
-  refine ⟨valid, ((decides inv decls).2 u q.site valid.1).mp ?_⟩
+  have v := valid q s mem u eq
+  refine ⟨v, ((decides inv decls).2 u q.site v.1).mp ?_⟩
   cases e : (placeSumAt inv u q.site).refused with
   | none => simp [decidePlacement, e]
-  | some v =>
-    obtain ⟨x, site⟩ := v
+  | some w =>
+    obtain ⟨x, site⟩ := w
     simp [judgeType9, firstReject, eq, e, Verdict.toRejection] at ok
 
 /-! ## The two parameter numberings -/
@@ -2387,7 +2695,8 @@ theorem ofReports (ea : ExpandedArguments) (unique : LookupUnique) (lr : LookupB
       exact (known _ (callRecord v hc get)).1
   have typed := values decls rows localInputs
   have clear := ((original m hm).2.declarations f d hd).type9
-  refine ⟨typed, placements decides decls typed reads.field clear,
+  have valid := questions decls rows localInputs reads.field (rawExchangeTypes ea reads)
+  refine ⟨typed, placements decides decls (fun q s mem => valid (q, s) mem) clear,
     writtenConst (inv := inv) lr unique current ?_⟩
   intro dst selected src
   by_cases eq : dst = sc

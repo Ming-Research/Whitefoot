@@ -210,7 +210,7 @@ abbrev LocatedQuestion := PlaceQuestion × Site
 
 /-- Apply the instance substitution before looking at Parts. The position
 in the list identifies the same field in the result template. -/
-private def partQuestions (inv : Inventory) (t : Ty)
+def partQuestions (inv : Inventory) (t : Ty)
     (locate : Nat → Ty → ValuePlace → Type9At × Site) : List LocatedQuestion :=
   (indexed (placeStepTys inv t)).map fun (j, u, s) =>
     let (at_, site) := locate j u s
@@ -369,13 +369,15 @@ def intermediateQuestions (cx : TCtx) (i : Nat) (stmt : StmtW) (sub : Ty → Ty)
         | some (.construct _ none) => ValuePlace.field
         | some (.construct _ (some _)) => .payloadField
         | _ => .valueParam
-      let exchange : List LocatedQuestion := Id.run do
-        let some (.prelude n) := callee | return []
-        if !cx.sc.l3.exchange n || (cx.sc.l3.prelSig n).isSome then return []
-        for (_, a) in c.args do
-          if let some (.ref (.one t)) := atom a then
-            return [(⟨.value (sub t), .exchangeOperand, .call⟩, c.site)]
-        return []
+      -- The first reference operand supplies the exchanged type.
+      let exchange : List LocatedQuestion :=
+        match callee with
+        | some (.prelude n) =>
+          if !cx.sc.l3.exchange n || (cx.sc.l3.prelSig n).isSome then [] else
+          (c.args.findSome? fun (_, a) => match atom a with
+            | some (.ref (.one t)) => some t
+            | _ => none).toList.map fun t => (⟨.value (sub t), .exchangeOperand, .call⟩, c.site)
+        | _ => []
       let ts := ownedResultTypes (Id.run ((callTy cx (some i) c).run {})).1.1
       let templates := resultTemplates cx callee
       let args := callTypeSites cx i c sub
@@ -419,13 +421,13 @@ def introducedExchanges (sc : NameScope) (sub : Ty → Ty) : List (Nat × Locate
       let rename := Ty.subst (XArg.types xs) (XArg.consts xs)
       (rawExchanges isc (sub ∘ rename)).map fun (_, _, q) => (i, q)
 
-private def inSourceOrder (qs : List LocatedQuestion) : List LocatedQuestion :=
+def inSourceOrder (qs : List LocatedQuestion) : List LocatedQuestion :=
   qs.mergeSort (fun a b => decide (a.2.start ≤ b.2.start))
 
 /-- The generic list precedes ordinary parameters, results and fields.
 Use each introduction's or function parameter's ordinal there. A path
 inside a signature may forward an earlier group [FN-3]. -/
-private def headerQuestions (qs : List LocatedQuestion) (raw : List (Option Nat × LocatedQuestion))
+def headerQuestions (qs : List LocatedQuestion) (raw : List (Option Nat × LocatedQuestion))
     (members : List (Nat × LocatedQuestion)) : List LocatedQuestion :=
   let formals := raw.filterMap fun (owner, q) => owner.map (·, q)
   let other := raw.filterMap fun (owner, q) => if owner.isNone then some q else none
@@ -869,13 +871,6 @@ def chapter6Judgments (pr : Modules.Params) (l3 : L3Params) : List Modules.Modul
      judge := fun p m => ((moduleStaged pr l3 p.untyped m).filter (·.1 == .semantic)).map (·.2) }]
 
 namespace L3
-
-/-- Resolve in the declaration's domain. A published function contributes
-its interface even when that module has no definition for it yet. -/
-def inventoryScope (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program)
-    (m : Modules.ModId) (n : String) (accept : Modules.DeclKind → Bool) : Option NameScope := do
-  let (file, d) ← (Modules.inventory p m).find? fun (_, d) => d.name == n && accept d.kind
-  return NameScope.of pr l3 p m file d
 
 def boundaryScope (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) :
     DeclRef → Option NameScope
