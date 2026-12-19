@@ -1506,8 +1506,14 @@ independently of graph validity (`FullArguments.source_key` and
 `key_count`). The same paths occur in interface lookup, TYPE-9 call
 sites, FN-4 argument expansion and member resolution, and FN-6 member
 edges. The guards beside `sharedFileScope` exercise each reader with
-the same two records. The count of stored declarations still serves the separate
-const trace, whose `ConstSourceInputs.binding` removes a stored declaration.
+the same two records. The count of stored declarations still serves
+the separate const trace, whose `ConstSourceInputs.binding` removes a
+stored declaration.
+
+With the old depths and header cutoff, the [control at `9fb337a80`](https://github.com/Ming-Research/Whitefoot/actions/runs/50554744342/job/155991532282)
+failed all five reader guards and gave no FN-2 report for the const
+formal in **Bounds** above. The [same probes at `58ab03b54`](https://github.com/Ming-Research/Whitefoot/actions/runs/50554746345/job/155991536892)
+passed with the binding bound and the shared type root test.
 
 **Alternative.** The [source identity proof](https://github.com/Ming-Research/Whitefoot/blob/15d1b6589e2f5533425f3e84b5e8095667617444/proof/Fixtures/Chapter6Testing.lean#L1545-L1581)
 uses `Selection.InUnit`, a written path, `ArgumentsPass` and
