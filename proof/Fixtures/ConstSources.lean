@@ -1,17 +1,20 @@
 import Fixtures.Chapter6
 import Fixtures.VerdictInputs
 import Whitefoot.OpTable
+import Whitefoot.TypeProof.ArgumentChecks
 import Whitefoot.TypeProof.ConstSources
 import Whitefoot.TypeProof.EntryRequests
 import Whitefoot.TypeProof.FullArguments
 import Whitefoot.TypeProof.ModuleResolution
+import Whitefoot.TypeProof.Subst
 
 /-!
 # Programs at the edge of where const arguments come from
 
 The coverage claim of `ConstArgumentSources` ranges over arbitrary record
-views, including views the parser never forms. The examples distinguish
-slot collection from the conditions for `L3.ArgumentsPass`. Separate controls
+views, including views the parser never forms. Several examples satisfy
+the sufficient conditions for `L3.ArgumentsPass` below, and others
+distinguish slot collection from them. Separate controls
 check the effect of extra prelude classes and distinguish the two lookups
 of a binding's interface without that premise (#1261).
 -/
@@ -38,10 +41,24 @@ private def noQualifiedMiss : Except Kernel.Miss Kernel.Found → Bool
   | .error .qualified => false
   | _ => true
 
-/-- These records have no initializers, bindings or raw function arguments.
-Check the qualified-name premise at every type name, including the heads. -/
+private def hasInterface (sc : Kernel.NameScope) (q : Path) : Bool :=
+  match Kernel.groupTarget sc none (sc.d.sitesAt 0 0 sc.d.site).argument q with
+  | some (.iface r i) => (Kernel.scopeOf sc r i).isSome
+  | _ => false
+
+private theorem hasInterface_target (sc : Kernel.NameScope) (q : Path) (h : hasInterface sc q = true) :
+    ∃ dst, Kernel.L3.BindingTarget sc q dst := by
+  unfold hasInterface at h
+  split at h
+  · rename_i r i found
+    obtain ⟨dst, scope⟩ := Option.isSome_iff_exists.mp h
+    exact ⟨dst, r, i, found, scope⟩
+  · cases h
+
+/-- No initializers, entries or raw function arguments. Check binding
+targets and the qualified-name premise at every type name. -/
 private def simpleNames (sc : Kernel.NameScope) : Bool :=
-  sc.d.initializerCalls.isEmpty && sc.d.bindsTo.isNone &&
+  sc.d.initializerCalls.isEmpty && (sc.d.bindsTo.all fun b => hasInterface sc b.1) &&
   (Kernel.L3.rawTokens sc.d).isEmpty && sc.d.entries.isEmpty &&
   sc.d.constRoots.all fun (pt, w, s) => w.all fun
     | .name q _ => noQualifiedMiss (Kernel.lookup sc (Kernel.typeNameUse q pt s))
@@ -57,21 +74,25 @@ private def argumentsPass (pr : Params) (l3 : Kernel.L3Params) (p : Program) : B
 
 private theorem simpleNames_resolved (sc : Kernel.NameScope) (h : simpleNames sc = true) :
     Kernel.L3.InitializersResolved sc ∧ Kernel.L3.ArgumentNamesResolved sc := by
-  simp only [simpleNames, Bool.and_eq_true, List.isEmpty_iff, Option.isNone_iff_eq_none] at h
+  simp only [simpleNames, Bool.and_eq_true, List.isEmpty_iff] at h
   obtain ⟨⟨⟨⟨init, binds⟩, raw⟩, entries⟩, roots⟩ := h
   refine ⟨?_, ?_, ?_, ?_, ?_⟩
   · simp [Kernel.L3.InitializersResolved, init]
-  · simp [binds]
+  · intro q items eq
+    rw [eq] at binds
+    exact hasInterface_target sc q binds
   · intro root j pt w s q k hw ht _ _ miss
     have names := List.all_eq_true.mp roots (pt, w, s) (List.mem_of_getElem? hw)
     have ok := List.all_eq_true.mp names (.name q k) (List.mem_of_getElem? ht)
     change noQualifiedMiss (Kernel.lookup sc (Kernel.typeNameUse q pt s)) = true at ok
     rw [miss] at ok
-    contradiction
+    change false = true at ok
+    cases ok
   · simp [raw]
   · simp [entries]
 
-example (pr : Params) (l3 : Kernel.L3Params) (p : Program) (h : argumentsPass pr l3 p = true) :
+private theorem argumentsPass_sound (pr : Params) (l3 : Kernel.L3Params) (p : Program)
+    (h : argumentsPass pr l3 p = true) :
     Kernel.L3.ArgumentsPass pr l3 p := by
   intro m hm
   have checks := List.all_eq_true.mp h m hm
@@ -84,6 +105,378 @@ example (pr : Params) (l3 : Kernel.L3Params) (p : Program) (h : argumentsPass pr
   obtain ⟨names, faults⟩ := checked
   obtain ⟨init, args⟩ := simpleNames_resolved (Kernel.NameScope.of pr l3 p m f d) names
   exact ⟨init, args, faults⟩
+
+namespace BindingScope
+open Kernel.L3
+open Kernel.Modules.Fixtures.VerdictInputs (boxedBinding mvFile vsite boxProgram boxBinding)
+
+-- groupScope can find I even when the record declares a type parameter
+-- X. Only an interface introduction binds T in the receiving header.
+namespace Forwarding
+
+private def member : MemberView :=
+  { name := "get", site := vsite 10 18, sig := { params := [{ name := "x", ty := tyN "T" }] } }
+private def iface := ifaceView "I" [member] (vsite 1 9) [{ name := "T" }]
+private def param (valid : Bool) : Generic :=
+  { name := if valid then "I" else "X", kind := if valid then "interface" else "",
+    group := some (here "I"), binders := ["T"] }
+private def caller (valid : Bool) :=
+  fnView "f" { generics := [param valid] } [] (vsite 20 30)
+private def program (valid : Bool) :=
+  bundleProgram mvFile { items := [.decl iface, .decl (caller valid)] }
+private def context (valid : Bool) (d : DeclView) :=
+  Kernel.NameScope.of fixtureParams l3Fixture (program valid) Kernel.bundleModule mvFile d
+
+#guard [false, true].all fun valid =>
+  let sc := context valid (caller valid)
+  argumentsPass fixtureParams l3Fixture (program valid) &&
+    SourceRecord.genericParam (param valid) == valid &&
+    match substitute (forwards sc 0 (param valid)) (.typeParam 0) with
+    | some (.typeParam j) => j == (if valid then 0 else 1) &&
+        fullArgument sc (header sc) (.typeParam j) == valid
+    | _ => false
+
+set_option maxRecDepth 4096 in
+private theorem written (valid : Bool) :
+    ItemAt (context valid iface) none member.site (tyN "T") (.typeParam 0) := by
+  refine ⟨[.typeParam 0], ?_, List.mem_cons_self ..⟩
+  exact .atom _ _ _ (tyN "T") (.param 0) (.typeParam 0)
+    (by intro q k rest eq; cases eq; rfl) rfl (by intro _ _ _ h; cases h) rfl
+
+set_option maxRecDepth 4096 in
+example : MemberUse (context false (caller false)) (caller false).site (.typeParam 1) :=
+  ⟨rfl, 0, param false, rfl, .decl Kernel.bundleModule "I", context false iface, rfl,
+    member, List.mem_cons_self .., tyN "T", .typeParam 0, List.mem_cons_self .., written false, rfl⟩
+
+set_option maxRecDepth 4096 in
+example : ¬ UseBindings (context false (caller false)) (caller false).site (.typeParam 1) := by
+  intro h
+  have valid := (h.member rfl 0 (param false) (.decl Kernel.bundleModule "I") (context false iface)
+    rfl rfl member (List.mem_cons_self ..) (tyN "T") (List.mem_cons_self ..)
+    (.typeParam 0) (written false) rfl).1
+  exact (by decide : (param false).kind ≠ "interface") valid
+
+set_option maxRecDepth 4096 in
+example : (param true).kind = "interface" ∧
+    MemberUse (context true (caller true)) (caller true).site (.typeParam 0) :=
+  ⟨rfl, rfl, 0, param true, rfl, .decl Kernel.bundleModule "I", context true iface, rfl,
+    member, List.mem_cons_self .., tyN "T", .typeParam 0, List.mem_cons_self .., written true, rfl⟩
+
+end Forwarding
+
+private def receiver (g : Bool) (d : DeclView) :=
+  Kernel.NameScope.of fixtureParams l3Fixture (boxedBinding g) Kernel.bundleModule mvFile d
+
+-- The kind at Box's first position agrees in both records. Only the
+-- handwritten binding introduces T, which escapes its declaring scope.
+#guard [true, false].all fun g =>
+  let p := boxedBinding g
+  argumentsPass fixtureParams l3Fixture p &&
+    (p.view mvFile).decls.any fun d =>
+      let sc := receiver g d
+      d.name == "Holder" && (header sc).isEmpty && d.fields.any fun f =>
+        match FullArguments.read sc none f.site [f.ty] with
+        | some [a@(.nominal (.prelude "Box") [x])] =>
+          fitsNominal sc (.prelude "Box") [x] && fullArgument sc (header sc) a == !g &&
+            match x with
+            | .typeParam 0 => g
+            | .int 8 false => !g
+            | _ => false
+        | _ => false
+
+example (g : Bool) (d : DeclView) (f : FieldView) (a : Argument)
+    (ok : argumentsPass fixtureParams l3Fixture (boxedBinding g) = true)
+    (read : FullArguments.read (receiver g d) none f.site [f.ty] = some [a]) :
+    ArgumentsPass fixtureParams l3Fixture (boxedBinding g) ∧
+      Expands (receiver g d) none f.site [f.ty] [a] :=
+  ⟨argumentsPass_sound _ _ _ ok, FullArguments.reads.1 _ _ _ _ _ read⟩
+
+example : ¬ Scoped 0 0 (.named (.prelude "Box") [.param 0] []) := by
+  intro h
+  exact Nat.lt_irrefl 0 (h.1 0 (List.mem_cons_self ..))
+
+example : Scoped 0 0 (.named (.prelude "Box") [.int 8 false] []) := by
+  rw [scoped_named]
+  simp [Scoped, Ty.paramsIn, Ty.withArgs]
+
+private def boxDecl (generic : Bool) (i : Nat) : DeclView :=
+  ((boxedBinding generic).view mvFile).decls.getD i default
+
+private def boxScope (generic : Bool) := receiver generic (boxDecl generic 2)
+private def boxItems := [tyN "Box" [tyN "B"]]
+
+set_option maxRecDepth 4096 in
+example : ¬ ClosedBindings (boxScope true) none (vsite 56 70) boxItems := by
+  intro closed
+  have selected : SelectsBinding (boxScope true) none (vsite 56 70) boxItems
+      (.decl Kernel.bundleModule "B") (boxDecl true 1) (receiver true (boxDecl true 1)) :=
+    ⟨_, List.mem_cons_self .., here "B", List.mem_cons_of_mem _ (List.mem_cons_self ..), rfl, rfl⟩
+  have empty := closed _ (.here _ _ _ _ _ _ _ selected)
+  change [({ name := "T" } : Generic)] = [] at empty
+  cases empty
+
+-- The scope premise reads only the binding headers, even in the
+-- presence of a generic interface and the fixture's process file.
+set_option maxRecDepth 4096 in
+example : ClosedBindings (boxScope false) none (vsite 56 70) boxItems := by
+  apply closedBindings_of_headers
+  intro f d hd kind
+  let valid (x : DeclView) := if x.kind = .binding then x.header.generics.isEmpty else true
+  have ok : ((boxedBinding false).view f).decls.all valid = true := by
+    unfold Program.view
+    rw [show (boxedBinding false).records =
+      [(mvFile, (boxedBinding false).view mvFile), (processFile, processInterface)] from rfl,
+      List.lookup_cons]
+    split
+    · rfl
+    · rw [List.lookup_cons]
+      split <;> rfl
+  have good := List.all_eq_true.mp ok d hd
+  simpa only [valid, kind, ite_true, List.isEmpty_iff] using good
+
+-- B : Box has an interface head at (0, 0). Read as a type in isolation
+-- it would expand, although Box requires one argument. Only FN-3 applies.
+private def headScope := Kernel.NameScope.of fixtureParams l3Fixture boxProgram rootMod rootMain boxBinding
+
+set_option maxRecDepth 4096 in
+example : Expands headScope none boxBinding.site [tyN "Box"] [.nominal (.prelude "Box") []] := by
+  exact .nominal _ _ _ (here "Box") 0 [] [] (.prelude "Box") [] [] [] rfl rfl rfl (.nil ..)
+
+example : ¬ NominalAt headScope boxBinding.site boxBinding.site (.prelude "Box") [] := by
+  rintro ⟨pt, root, tok, q, items, _, pre, rest, tail, stream, len, role, _⟩
+  change ([(none, tyN "Box", boxBinding.site)] : List Kernel.ConstRoot)[root]? =
+    some (pt, pre ++ (.name q items.length :: rest), boxBinding.site) at stream
+  cases root with
+  | succ n => simp at stream
+  | zero =>
+    have e := congrArg (fun x : Kernel.ConstRoot => x.2.1.length) (Option.some.inj stream)
+    change 1 = (pre ++ (.name q items.length :: rest)).length at e
+    simp only [List.length_append, List.length_cons] at e
+    change pre.length = tok at len
+    have ht : tok = 0 := by omega
+    rcases role with ne | ⟨_, ne | empty⟩
+    · exact ne ht
+    · exact ne rfl
+    · cases empty
+
+#guard
+  let sc := headScope
+  sc.d.constRoots == [(none, tyN "Box", boxBinding.site)] &&
+    (Kernel.groupTarget sc none boxBinding.site (here "Box")).isNone &&
+    (Kernel.applicationFaults sc sc.d).isEmpty &&
+    (argumentFaults sc).map (·.2.rule) == ["FN-3"] &&
+    match FullArguments.read sc none boxBinding.site [tyN "Box"] with
+    | some [.nominal (.prelude "Box") []] => !fitsNominal sc (.prelude "Box") []
+    | _ => false
+
+-- Both branches supply the very same term. Their reports belong to
+-- different arguments at token 1 of two different binding records.
+private def branch (name : String) (n : Nat) : DeclView :=
+  { bindingView name "I" [tyN "Box"] [] (vsite n (n+12)) with
+    argumentSites := [((0, 1), { argument := vsite (n+6) (n+9) })] }
+
+private def left := branch "Left" 30
+private def right := branch "Right" 50
+private def both := bindingView "Both" "J" [tyN "Left", tyN "Right"] [] (vsite 70 90)
+-- The extra field is possible in a raw binding record. Its use of
+-- Left has a supplier but contributes no dependency of Use.
+private def fieldSite := vsite 98 102
+private def user := { bindingView "Use" "J" [tyN "Both"] [] (vsite 91 110) with
+  fields := [{ name := "x", ty := tyN "Left", site := fieldSite }] }
+private def single := ifaceView "I" [] (vsite 0 10) [{ name := "X" }]
+private def pair := ifaceView "J" [] (vsite 11 28) [{ name := "X" }, { name := "Y" }]
+private def branches := bundleProgram mvFile { items :=
+  [.decl single, .decl pair, .decl left, .decl right, .decl both, .decl user] }
+private def scope (d : DeclView) :=
+  Kernel.NameScope.of fixtureParams l3Fixture branches Kernel.bundleModule mvFile d
+
+#guard
+  Kernel.bindingDeps (scope user) user == [.decl Kernel.bundleModule "Both"] &&
+    Kernel.bindingDeps (scope both) both ==
+      [.decl Kernel.bundleModule "Left", .decl Kernel.bundleModule "Right"] &&
+    match FullArguments.read (scope user) none user.site [tyN "Both"] with
+    | some [.nominal (.prelude "Box") [], .nominal (.prelude "Box") []] => true
+    | _ => false
+
+#guard [(left, vsite 36 39), (right, vsite 56 59)].all fun (d, site) =>
+  let bad := (Stage.semantic, Kernel.condRej "FN-2" 1 site
+    [(DeclId.prelude "Box").text, s!"{["type"]}", s!"{([] : List String)}"])
+  Kernel.applicationFaults (scope d) d == [bad] && (argumentFaults (scope d)).contains bad
+
+private def pos (d : DeclView) (tok : Nat := 1) : ArgumentPosition :=
+  ⟨scope d, none, d.site, 0, tok⟩
+
+private def box := Argument.nominal (.prelude "Box") []
+private def siblings := [tyN "Left", tyN "Right"]
+private def fieldPos : ArgumentPosition := ⟨scope user, none, fieldSite, 1, 0⟩
+
+#guard (Kernel.type6Inventory fixtureParams l3Fixture branches Kernel.bundleModule).isEmpty &&
+  user.constRoots[1]? == some (none, tyN "Left", fieldSite) &&
+  match FullArguments.read (scope user) none fieldSite [tyN "Left"] with
+  | some [.nominal (.prelude "Box") []] => true
+  | _ => false
+
+set_option maxRecDepth 4096 in
+private theorem fieldHop : BindingHop fieldPos (here "Left") (.decl bundleModule "Left") left (scope left) :=
+  ⟨rfl, rfl, fun _ role => False.elim (Nat.lt_irrefl 0 role.1)⟩
+
+set_option maxRecDepth 4096 in
+private theorem boxRead (d : DeclView) (s : Site)
+    (plain : Kernel.groupTarget (scope d) none s (here "Box") = none)
+    (typed : Kernel.elabTy (scope d) none s (tyN "Box") = .ok (.named (.prelude "Box") [] [])) :
+    Expands (scope d) none s [tyN "Box"] [box] :=
+  .nominal _ _ _ (here "Box") 0 [] [] (.prelude "Box") [] [] [] plain rfl typed (.nil ..)
+
+set_option maxRecDepth 4096 in
+private theorem leftRead : Expands (scope both) none both.site [tyN "Left"] [box] :=
+  .binding _ _ _ (here "Left") (.decl bundleModule "Left") left (scope left)
+    (here "I") [tyN "Box"] (scope single) [box] [] rfl rfl rfl
+    ⟨.decl bundleModule "I", single, rfl, rfl⟩ (boxRead left left.site rfl rfl) rfl rfl (.nil ..)
+
+set_option maxRecDepth 4096 in
+private theorem rightRead : Expands (scope both) none both.site [tyN "Right"] [box] :=
+  .binding _ _ _ (here "Right") (.decl bundleModule "Right") right (scope right)
+    (here "I") [tyN "Box"] (scope single) [box] [] rfl rfl rfl
+    ⟨.decl bundleModule "I", single, rfl, rfl⟩ (boxRead right right.site rfl rfl) rfl rfl (.nil ..)
+
+private theorem siblingsRead : Expands (scope both) none both.site siblings [box, box] :=
+  .append _ _ _ _ _ [box] [box] leftRead rightRead
+
+set_option maxRecDepth 4096 in
+private theorem bothRead : Expands (scope user) none user.site [tyN "Both"] [box, box] :=
+  .binding _ _ _ (here "Both") (.decl bundleModule "Both") both (scope both)
+    (here "J") siblings (scope pair) [box, box] [] rfl rfl rfl
+    ⟨.decl bundleModule "J", pair, rfl, rfl⟩ siblingsRead rfl rfl (.nil ..)
+
+private def supplies (j : Nat) (out : ArgumentPosition) :=
+  SuppliesNominal out (pos user) user.site [tyN "Both"] j []
+
+set_option maxRecDepth 4096 in
+private theorem inUnit : bundleModule ∈ branches.unitModules := List.mem_cons_self ..
+
+-- Invert the same two steps used to construct the trace. Neither
+-- inversion uses the report list to decide which occurrence to take.
+set_option maxRecDepth 4096 in
+private theorem branchTrace (j tok : Nat) (d : DeclView) (lt : j < 2)
+    (choice : Picks (scope both) none both.site 1 siblings j tok (tyN d.name) 0)
+    (hop : BindingHop (pos both tok) (here d.name) (.decl bundleModule d.name) d (scope d))
+    (head : d.bindsTo = some (here "I", [tyN "Box"]))
+    (iface : BindingTarget (scope d) (here "I") (scope single))
+    (span : (d.sitesAt 0 0 d.site).argument = d.site)
+    (plain : Kernel.groupTarget (scope d) none d.site (here "Box") = none)
+    (read : Expands (scope d) none d.site [tyN "Box"] [box]) (out : ArgumentPosition) :
+    supplies j out ↔ out = pos d := by
+  have first : Picks (scope user) none user.site 1 [tyN "Both"] j 1 (tyN "Both") j :=
+    .first _ _ _ _ _ bothRead lt
+  have start : BindingHop (pos user) (here "Both") (.decl bundleModule "Both") both (scope both) := by
+    refine ⟨rfl, rfl, fun _ _ => ⟨rfl, inUnit, ?_, rfl, tyN "Both",
+      .inl ⟨rfl, here "J", [tyN "Both"], rfl, List.mem_cons_self ..⟩, List.mem_cons_self ..⟩⟩
+    change (mvFile, user) ∈ [(mvFile, single), (mvFile, pair), (mvFile, left), (mvFile, right),
+      (mvFile, both), (mvFile, user)]
+    simp
+  have binding : both.bindsTo = some (here "J", siblings) := rfl
+  have dst : BindingTarget (scope both) (here "J") (scope pair) :=
+    ⟨.decl bundleModule "J", pair, rfl, rfl⟩
+  have ex : Expands (scope d) none (d.sitesAt 0 0 d.site).argument [tyN "Box"] [box] :=
+    by rw [span]; exact read
+  have last : Picks (scope d) none (d.sitesAt 0 0 d.site).argument 1 [tyN "Box"] 0 1 (tyN "Box") 0 :=
+    .first _ _ _ _ _ ex (by decide)
+  constructor
+  · intro h
+    have inner := SuppliesNominal.in_args h first start binding siblingsRead lt
+    have leaf := inner.in_args choice hop head ex (by decide)
+    exact leaf.written_eq last plain
+  · rintro rfl
+    exact SuppliesNominal.binding _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ first start binding dst siblingsRead lt
+      (.binding _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ choice hop head iface ex (by decide)
+        (.written _ _ _ _ _ _ _ _ last plain rfl))
+
+private theorem toBranch (tok : Nat) (d : DeclView) (mem : tyN d.name ∈ siblings)
+    (target : Kernel.groupTarget (scope both) none both.site (here d.name) =
+      some (.binding (.decl bundleModule d.name) d))
+    (src : Kernel.scopeOf (scope both) (.decl bundleModule d.name) d = some (scope d)) :
+    BindingHop (pos both tok) (here d.name) (.decl bundleModule d.name) d (scope d) := by
+  refine ⟨target, src, fun _ _ => ⟨rfl, inUnit, ?_, rfl, tyN d.name,
+    .inl ⟨rfl, here "J", siblings, rfl, mem⟩, List.mem_cons_self ..⟩⟩
+  change (mvFile, both) ∈ [(mvFile, single), (mvFile, pair), (mvFile, left), (mvFile, right),
+    (mvFile, both), (mvFile, user)]
+  simp
+
+set_option maxRecDepth 4096 in
+example : BindingStep fixtureParams l3Fixture branches
+    (.decl bundleModule "Both") (.decl bundleModule "Left") :=
+  (toBranch 1 left (List.mem_cons_self ..) rfl rfl).step rfl ⟨by decide, .inl ⟨rfl, rfl⟩⟩
+
+set_option maxRecDepth 4096 in
+example : supplies 0 (pos left) ∧ supplies 1 (pos right) ∧
+    ¬ supplies 0 (pos right) ∧ ¬ supplies 1 (pos left) := by
+  have l := branchTrace 0 1 left (by decide) (.first _ _ _ _ _ leftRead (by decide))
+    (toBranch 1 left (List.mem_cons_self ..) rfl rfl) rfl
+    ⟨.decl bundleModule "I", single, rfl, rfl⟩ rfl rfl (boxRead left left.site rfl rfl)
+  have r := branchTrace 1 2 right (by decide)
+    (.later 1 _ _ [box] 0 _ _ _ leftRead (.first _ _ _ _ _ rightRead (by decide)))
+    (toBranch 2 right (List.mem_cons_of_mem _ (List.mem_cons_self ..)) rfl rfl) rfl
+    ⟨.decl bundleModule "I", single, rfl, rfl⟩ rfl rfl (boxRead right right.site rfl rfl)
+  have ne : pos left ≠ pos right := by
+    intro eq
+    exact (by decide : vsite 36 39 ≠ vsite 56 59) (congrArg ArgumentPosition.site eq)
+  exact ⟨(l _).mpr rfl, (r _).mpr rfl, fun h => ne ((l _).mp h).symm, fun h => ne ((r _).mp h)⟩
+
+-- Compute the two lookups once, independently of the token and its span.
+set_option maxRecDepth 4096 in
+private theorem branchFault (name : String) (n : Nat) (s : Site) :
+    Kernel.typeApplicationFault (scope (branch name n)) none s (here "Box") [] =
+      some (nominalRejection s (.prelude "Box") [.ty] []) := by
+  have found : Kernel.lookup (scope (branch name n)) (Kernel.typeNameUse (here "Box") none s) =
+      .ok (.target (.prelude "Box" .typeName) .nominalType) := rfl
+  have params : Kernel.nominalParams (scope (branch name n)) (here "Box") none =
+      [.ty "" .none] := rfl
+  simp only [Kernel.typeApplicationFault, found, params, Kernel.expandArgs, Kernel.expandArgsAt,
+    List.mapM_nil] <;> rfl
+
+set_option maxRecDepth 4096 in
+private theorem branchReport (name : String) (n : Nat) :
+    NominalReport (argumentFaults (scope (branch name n))) (pos (branch name n))
+      (.prelude "Box") [.ty] [] := by
+  refine NominalReport.of_fault (o := pos (branch name n)) (q := here "Box") (items := []) rfl
+    ⟨[.name (here "I") 1], [], [], rfl, rfl, .inl (by decide : (1 : Nat) ≠ 0), rfl, rfl,
+      boxRead (branch name n) (pos (branch name n)).site rfl rfl⟩ (branchFault name n _)
+
+example : ∀ d ∈ [left, right],
+    NominalReport (argumentFaults (scope d)) (pos d) (.prelude "Box") [.ty] [] := by
+  intro d hd
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hd
+  rcases hd with rfl | rfl
+  · exact branchReport "Left" 30
+  · exact branchReport "Right" 50
+
+-- The field has a selected occurrence and a report at Left, although
+-- Use's only graph successor is Both.
+private def fieldSelection : Selection := ⟨fieldPos, [tyN "Left"], 0, [], box, none⟩
+
+set_option maxRecDepth 4096 in
+example : SelectedUse (scope user) fieldSite box (.prelude "Box") [] fieldSelection ∧
+    fieldSelection.report (.prelude "Box") [.ty] [] := by
+  have dst : BindingTarget (scope left) (here "I") (scope single) :=
+    ⟨.decl bundleModule "I", single, rfl, rfl⟩
+  have leaf := boxRead left left.site rfl rfl
+  have read : Expands (scope user) none fieldSite [tyN "Left"] [box] :=
+    .binding _ _ _ (here "Left") (.decl bundleModule "Left") left (scope left)
+      (here "I") [tyN "Box"] (scope single) [box] [] fieldHop.target fieldHop.scope rfl dst leaf
+      rfl rfl (.nil ..)
+  refine ⟨.written fieldPos (tyN "Left") [box] 0 [] rfl rfl (.inl (List.mem_cons_self ..))
+    ⟨[], [], rfl, rfl⟩ (.inr (.inl ⟨by decide, .inl (by decide)⟩)) read rfl (.self _),
+    pos left, [], .self _, rfl, ?_, branchReport "Left" 30⟩
+  exact .binding fieldPos fieldSite [tyN "Left"] 0 0 (here "Left") 0
+    (.decl bundleModule "Left") left (scope left) (here "I") [tyN "Box"] (scope single) [box] []
+    (.first _ _ _ _ _ read (by decide)) fieldHop rfl dst leaf (by decide)
+    (.written _ _ _ _ 1 (here "Box") 0 [] (.first _ _ _ _ _ leaf (by decide)) rfl rfl)
+
+-- The second item starts after one written token and two outputs.
+example : Picks (scope user) none user.site 1 [tyN "Both", tyN "Both"] 3 2 (tyN "Both") 1 :=
+  .later 1 _ _ [box, box] 1 _ _ _ bothRead (.first _ _ _ _ _ bothRead (by decide))
+
+end BindingScope
 
 /-- The const slots of the declaration `name`, each read in its own scope. -/
 def slotsOf (pr : Params) (l3 : Kernel.L3Params) (p : Program) (name : String) : List Kernel.ConstSlot :=
@@ -119,8 +512,28 @@ def shortField := holder [.name (here "Slots") 2, .const one]
 def bareField := holder [.const one]
 
 #guard argumentsPass fixtureParams l3Fixture shortField
+-- A passing argument report alone cannot supply an expansion of this
+-- incomplete field. FullArguments.reads is exact for Expands.
+#guard shortField.unitModules.any fun m => (Kernel.moduleDecls shortField m).any fun (f, d) =>
+  let sc := Kernel.NameScope.of fixtureParams l3Fixture shortField m f d
+  d.name == "Holder" && !Kernel.L3.SourceRecord.shape d &&
+    (Kernel.L3.rawItems d).any fun (pt, w, s) =>
+      w == [.name (here "Slots") 2, .const one] &&
+        (Kernel.L3.FullArguments.read sc pt s [Kernel.L3.referentBody sc pt s w]).isNone
 #guard constTokensOf shortField "Holder" == [(0, 1)]
 #guard (slotsOf fixtureParams l3Fixture shortField "Holder").isEmpty
+
+private def shortScope := Kernel.NameScope.of fixtureParams l3Fixture shortField
+  Kernel.bundleModule constructedFile ((shortField.view constructedFile).decls.getD 0 default)
+
+set_option maxRecDepth 4096 in
+example : ¬ Kernel.L3.WrittenExpansions shortScope := by
+  intro written
+  have miss : Kernel.L3.FullArguments.read shortScope none (cat 20 30)
+      [[.name (here "Slots") 2, .const one]] = none := rfl
+  exact (Kernel.L3.FullArguments.absent.mp miss)
+    (written none (cat 20 30) [.name (here "Slots") 2, .const one] (.inl (List.mem_cons_self ..)))
+
 #guard argumentsPass fixtureParams l3Fixture bareField
 #guard constTokensOf bareField "Holder" == [(0, 0)]
 #guard (slotsOf fixtureParams l3Fixture bareField "Holder").isEmpty
