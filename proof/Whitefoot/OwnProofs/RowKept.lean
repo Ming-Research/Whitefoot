@@ -771,9 +771,9 @@ theorem at_start (hseq : d.R.prog.sequential = true) (s : Store) :
     d.R.rootTy d.st.frames s = startTy d :=
   Realized.rootTy_store hseq d.st.frames s d.m.store
 
+omit [DecidableEq Ty] [Code C P] in
 /-- No statement of a sequential program holds an object's state, so no
 state root has a declared type. -/
-omit [DecidableEq Ty] [Code C P] in
 theorem state_untyped {R : Realized C P Ty} (hseq : R.prog.sequential = true) (frames : List (Frame P))
     (s : Store) (o : ObjId) : R.rootTy frames s (.state o) = none := by
   unfold Realized.rootTy stackRootTy
@@ -1134,6 +1134,7 @@ omit [DecidableEq Ty] in
 theorem bound_word (ls : List (Loc Ty)) (p : RPlace Ty) (n : Nat) : Bound (wordRead ls p n) :=
   fun h => by simp [wordRead] at h
 
+omit [DecidableEq Ty] in
 theorem bound_sym (b : Body Ty) (i : Sym) : AllBound (symRead b i) := by
   unfold symRead
   split
@@ -1300,6 +1301,7 @@ theorem fold_none (tc : TypeCells Ty) (val : Valuation) (st : Store) (xs : List 
   | nil => rfl
   | cons _ _ ih => exact ih
 
+omit [DecidableEq Ty] in
 theorem root_some {tc : TypeCells Ty} {val : Valuation} {st : Store} {act : ActId} {p : RPlace Ty}
     {z : Sel} (h : concretize tc val st act p = some z) : ∃ y, rootSel st act p.root = some y := by
   unfold concretize at h
@@ -1307,9 +1309,9 @@ theorem root_some {tc : TypeCells Ty} {val : Valuation} {st : Store} {act : ActI
   | none => rw [hr, fold_none] at h; cases h
   | some y => exact ⟨y, rfl⟩
 
+omit [DecidableEq Ty] in
 /-- A held reference's location selects in the store, even when it holds
 no element: its base is then selected. -/
-omit [DecidableEq Ty] in
 theorem known_some {tc : TypeCells Ty} {val : Valuation} {st : Store} {act : ActId} {l : Loc Ty}
     {held : Held} {ts : List Place} (places : held.targets = some ts)
     (sel : locSelects tc val st act l ts held.base = true) :
