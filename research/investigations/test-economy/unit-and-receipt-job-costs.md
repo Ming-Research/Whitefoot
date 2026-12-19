@@ -657,8 +657,11 @@ The regression controls ran in [run 49830032760][controls] on `05ec06f76`.
 Each deliberate defect fails its test with the intended cause: an unequal
 formation, an unguarded module pair, no scripted object reuse, an unordered
 receipt load, no completion signal on unwind, and a panic injected into
-the final receipt input. [Run 49830032445][fast] passes the twelve tests of
-the change at `dc0214ea8`.
+the final receipt input. [Run 50477434939][conversion] at `352bbb840` adds
+the control for repeated original conversion: with the original converted at
+every successful alternative, the relation test fails with 3 conversions
+where it expects 1, and the shipped code passes. [Run 49830032445][fast]
+passes the twelve tests of the change at `dc0214ea8`.
 
 ### Criteria
 
@@ -717,3 +720,4 @@ This record does not claim the whole-round target is met in the wide scope.
 [excluded]: https://github.com/Ming-Research/Whitefoot/actions/runs/49832185064
 [controls]: https://github.com/Ming-Research/Whitefoot/actions/runs/49830032760
 [fast]: https://github.com/Ming-Research/Whitefoot/actions/runs/49830032445
+[conversion]: https://github.com/Ming-Research/Whitefoot/actions/runs/50477434939
