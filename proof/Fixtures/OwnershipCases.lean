@@ -60,7 +60,7 @@ def releaseFn (t : T) : Body T :=
 def empty (c : Nat) : Owned := storage 0 c 0 (List.replicate c none)
 
 /-- A full storage of `vs`. -/
-def full (vs : List Owned) : Owned := storage vs.length vs.length 0 (vs.map some)
+def full (vs : List Owned) : Owned := .fullArray vs
 
 /-- An effect row's `reads` entry: reference parameter `x`'s target and the
 steps below it. -/
@@ -610,7 +610,7 @@ def ringRelease (shared : Bool) : Case where
   modelRule := none
   low := { prog := [{
     locals := [("x1", "Shared", .own), ("x2", "Shared", .own), ("slots", "RingSlots", .own),
-      ("r", "Ring<Shared>", .own), ("holder", "Shared", .own)],
+      ("r", "Ring<Shared>", .own), ("holder", "Shared<Ring<Shared>>", .own)],
     nodes := [
       nd [.share "x1" (.leaf (lit (u 0))) "u64"] [1],
       nd [.share "x2" (.leaf (lit (u 0))) "u64"] [2],
@@ -1143,8 +1143,8 @@ def unsettled : List String :=
 #eval expectNone "accepted cases whose calls do not keep a consumed argument apart" unapart
 
 /-- The premises of `RealizesProgram` and `RunPremises` beside the
-judgment, the nodes' form and the consumed arguments' apartness that part L6
-discharges, each with whether program `L` meets it: events and the steps of
+judgment, the nodes' form and the consumed arguments' apartness.
+These checks cover events and the steps of
 their places typed (`callsTyped`), self-tail calls that pass no storage
 of their own activation (`tailArgsFromParams`), rows that cover what the
 bodies reach (`rowsCover`), calls that record their callees' substituted
@@ -1165,14 +1165,13 @@ def dischargedPremises (L : Lowered) (cells : TypeCells T := OwnFixture.cells) :
 def premisesMissed (L : Lowered) : List String :=
   (dischargedPremises L).filterMap fun (p, ok) => if ok then none else some p
 
-/-- The accepted cases that miss a premise part L6 discharges, with the
-premises they miss (`premisesMissed`). -/
+/-- The accepted cases and the premises they miss (`premisesMissed`). -/
 def untyped : List String :=
   labeled.filterMap fun (n, c) =>
     let missed := premisesMissed c.low
     if c.kind == "accept" && !missed.isEmpty then some s!"{n}: {missed}" else none
 
-#eval expectNone "accepted cases that miss a premise part L6 discharges" untyped
+#eval expectNone "accepted cases that miss a realization or run premise" untyped
 
 /-! ## Runs of the accepted cases
 
@@ -1263,7 +1262,7 @@ def agreesAt (c : Case) (pt : Pt) (edit : ActId → Store → Store) : Bool :=
     match ((analyzeBody cells (c.low.pr pt.1) b).pass.ins[pt.2]?).bind id with
     | some a =>
       f.point == pt && frameAgrees cells (valOf [] f.act) (edit f.act m.store) m.trace
-        (stackRootTy c.low.prog (fun p => some p) st.frames) b f.act [] [] a
+        (stackRootTy c.low.prog (fun p => some p) st.frames (edit f.act m.store)) b f.act [] [] a
     | none => false
   | _, _ => false
 
@@ -1291,7 +1290,7 @@ def afterRowAgreesAt (c : Case) (pt : Pt) : Bool :=
         execRow st.reach (c.low.rowAt pt f.act) m.store [] with
     | some o, .ok store evs ctl =>
       f.point == pt && frameAgrees cells (valOf [] f.act) store (m.afterRow st.id store evs).trace
-        (stackRootTy c.low.prog (fun p => some p) st.frames) b f.act ctl.pendingDest.toList ctl.releasedPlaces o
+        (stackRootTy c.low.prog (fun p => some p) st.frames store) b f.act ctl.pendingDest ctl.releasedPlaces o
     | _, _ => false
   | _, _ => false
 
@@ -1430,10 +1429,11 @@ not under entries of two different reference parameters of the function's
 row, one of them a `writes` entry: only such a pair has every caller compared
 [EFF-5]. -/
 def apartOffRowIn (L : Lowered) : Nat :=
-  (L.facts.filter fun (fn, q) =>
+  let answers := (L.facts.map fun (fn, q) => ((fn, 0), q)) ++ L.nodeFacts
+  (answers.filter fun ((fn, j), q) =>
     match q, L.prog[fn]? with
     | .apart p p', some b =>
-      let under := fun (w : Bool) (r : RPlace T) => underRow cells (L.pr fn 0) b.row w (.path r)
+      let under := fun (w : Bool) (r : RPlace T) => underRow cells (L.pr fn j) b.row w (.path r)
       let differ :=
         match p.root, p'.root with
         | .refParam x, .refParam y => x != y
