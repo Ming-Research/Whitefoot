@@ -816,13 +816,15 @@ private theorem matchArms {i scope e arms}
               if decl.kind == DeclKind.enum then some (d, decl) else none
           | _ => none) = enumDecl
         split
-        · refine returnsIf (returnsAfter fun _ => returnsPure ok) (returnsYield (loop ok ?_))
-          rintro ⟨fld, b⟩ _ acc valid
-          try dsimp only
-          split
-          · rename_i ft ro owner get
-            exact returnsPure (valid.append (Valid.one (field decls ht get)))
-          · exact returnsAfter fun _ => returnsPure valid
+        · split
+          · exact returnsAfter fun _ => returnsPure ok
+          · refine returnsYield (loop ok ?_)
+            rintro ⟨fld, b⟩ _ acc valid
+            try dsimp only
+            split
+            · rename_i ft ro owner get
+              exact returnsPure (valid.append (Valid.one (field decls ht get)))
+            · exact returnsAfter fun _ => returnsPure valid
         · exact returnsPure ok
       | _ =>
         repeat' first
