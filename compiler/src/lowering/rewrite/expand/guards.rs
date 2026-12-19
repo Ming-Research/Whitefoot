@@ -3,8 +3,7 @@
 //! a guard function, which takes the condition and the call's arguments
 //! ([`guarded_call`]). Its arms and join go: the arguments are evaluated
 //! after the condition, where the statement stands, a placeholder makes the
-//! guarded call, and what followed the join goes on in the same block, as
-//! today's lowering builds it.
+//! guarded call, and what followed the join goes on in the same block.
 
 use std::collections::{HashMap, HashSet};
 
@@ -24,8 +23,8 @@ pub(super) struct Guards {
     pub(super) removed: HashSet<IrBlockId>,
 }
 
-/// Expands every conditional statement of `function` that today's lowering
-/// lowers as a guarded call under `overlap` and `permissions`.
+/// Expands every conditional statement of `function` that is handed out as a
+/// guarded call under `overlap` and `permissions` ([`guarded_call`]).
 pub(super) fn guards(
     function: &mut crate::IrFunction,
     regions: &Regions,
@@ -67,6 +66,7 @@ pub(super) fn guards(
 /// blocks then drops.
 const fn emptied() -> IrBlock {
     IrBlock {
+        sources: Vec::new(),
         parameters: Vec::new(),
         instructions: Vec::new(),
         terminator: IrTerminator::Unreachable,
@@ -103,7 +103,7 @@ fn guard(
     let own = &regions.own[region.index()];
     // The two arms' blocks, then the join.
     let [first, second, join] = own.as_slice() else {
-        return Err(RewriteFailure::Unsupported("a guarded call no arm continues from"));
+        return Err(RewriteFailure::unsupported("a guarded call no arm continues from"));
     };
     // The condition is evaluated in the statement's first block, which
     // dispatches on it to the arms.
@@ -118,7 +118,7 @@ fn guard(
         }
         _ => None,
     };
-    let condition = dispatch.ok_or(RewriteFailure::Unsupported("a guarded call's condition"))?;
+    let condition = dispatch.ok_or(RewriteFailure::unsupported("a guarded call's condition"))?;
     let nodes = &function.analysis.nodes;
     let is_call = |instruction: &IrInstruction| {
         matches!(
@@ -139,7 +139,7 @@ fn guard(
         .position(is_call)
         .ok_or(RewriteFailure::malformed())?;
     if at + 1 != arm.instructions.len() || !function.blocks[other.index()].instructions.is_empty() {
-        return Err(RewriteFailure::Unsupported("a guarded call's arm"));
+        return Err(RewriteFailure::unsupported("a guarded call's arm"));
     }
     let carried = |block: IrBlockId| match &function.blocks[block.index()].terminator {
         IrTerminator::Jump {
@@ -147,7 +147,7 @@ fn guard(
             arguments,
             drops,
         } if target == join && drops.is_empty() => Ok(arguments.clone()),
-        _ => Err(RewriteFailure::Unsupported("a guarded call's arm")),
+        _ => Err(RewriteFailure::unsupported("a guarded call's arm")),
     };
     // After the guard the call may have written what it writes, so each
     // content the join takes is the one the calling arm gives it.

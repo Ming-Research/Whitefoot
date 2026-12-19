@@ -122,6 +122,17 @@ def Modules.DeclView.applicationRoots (d : DeclView) : List ConstRoot :=
     calls ++ destructures ++ d.entries.map (fun e =>
       (none, WTok.fnArg e.fn e.targs.length e.qualifier.length :: (e.qualifier ++ e.targs).flatten, e.site))
 
+/-- FN-2 checks the outer name of a written type too. A const formal's
+type and a literal suffix follow the applications, at their original sites. -/
+def Modules.DeclView.isTypeRoot (d : DeclView) : Nat → Bool :=
+  let first := d.constHeader.length
+  let after := first + d.applicationRoots.length
+  fun root => root < first || after ≤ root
+
+theorem Modules.DeclView.isTypeRoot_of_header {d : DeclView} {root : Nat}
+    (h : root < d.constHeader.length) : d.isTypeRoot root = true := by
+  simp [Modules.DeclView.isTypeRoot, h]
+
 /-- The roots in argumentSites order. Join names and lists stored
 separately before walking their tokens. A literal suffix has no enclosing
 application of its own. -/
