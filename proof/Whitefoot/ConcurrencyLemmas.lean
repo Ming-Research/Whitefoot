@@ -1466,8 +1466,9 @@ belongs to a frame, a queued drop or a context a frame started. -/
 structure ReplayRunning (b : MemberSite P) (z : StrandId) (q : Machine P) (current : Strand P)
     (rest : List (Frame P)) (u w : Machine P) (t : Strand P) : Prop where
   stack : ∃ s, w.strand? b.starter.id = some s ∧
-    s = { current with frames := t.frames ++ rest, mode := t.mode, pending := s.pending,
-      holding := s.holding, readOnly := s.readOnly, steps := s.steps } ∧
+    s = { current with
+      frames := t.frames ++ rest, mode := t.mode, pending := s.pending, holding := s.holding,
+      readOnly := s.readOnly, steps := s.steps } ∧
     s.reach.holding = t.reach.holding ∧ s.reach.readOnly = t.reach.readOnly ∧
     s.pending.filter (Pending.replayed z w) = t.pending.filter (Pending.replayed z u)
   member : t.member = true

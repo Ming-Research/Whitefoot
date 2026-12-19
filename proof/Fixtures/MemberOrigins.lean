@@ -899,7 +899,7 @@ def dropHandle (next : Pt) (a : ActId) : Row Pt :=
 
 def script (initial : Int) : Script := ⟨[
   [ fun _ => .finish (.overlap [((1, 0), [("C", .owned (u8 initial))])] [] (0, 1)),
-    fun _ => .finish (.ret none) ],
+    fun _ => .finish (.ret []) ],
   [ fun a => .finish (.create .frozen Owned.handles (u8 7) (v a "i") (1, 1)),
     fun a => .consume (v a "i") fun h =>
       match h with
@@ -909,11 +909,11 @@ def script (initial : Int) : Script := ⟨[
     fun a => .consume (v a "a") fun h => .consume (v a "b") fun k =>
       .finish (.overlap [((2, 0), [("h", h)]), ((3, 0), [("h", k), ("c", .ref target)])]
         [cell] (1, 4)),
-    fun a => .consume (v a "C") fun _ => .finish (.ret none) ],
-  [ dropHandle (2, 1), fun _ => .finish (.ret none) ],
+    fun a => .consume (v a "C") fun _ => .finish (.ret []) ],
+  [ dropHandle (2, 1), fun _ => .finish (.ret []) ],
   [ dropHandle (3, 1), fun a => .read (v a "c") fun h =>
       match h with
-      | .ref p => .read p (writeCombined plus p (u8 1) (.ret none))
+      | .ref p => .read p (writeCombined plus p (u8 1) (.ret []))
       | _ => .outside "missing target" ]
 ]⟩
 
@@ -957,7 +957,7 @@ def copies (c : Script) (y : StrandId) : Bool :=
         Probe.Determinism.listSame (fun (a b : Machine Pt) =>
           strandOptSame (a.strand? y) (b.strand? y) && a.trace == b.trace &&
             NestedField.sameOrigins a b && a.objects == b.objects && a.store.acts == b.store.acts &&
-            sameStoreB (a.store.setRoot p.root none) (b.store.setRoot p.root none) &&
+            sameStoreTest (a.store.setRoot p.root none) (b.store.setRoot p.root none) &&
             (b.strand? y).any (soloLocations c takeAll.solo b)) base path
 
 #guard [0, 1].all fun i =>
@@ -1087,11 +1087,11 @@ def earlierEnd : Script := ⟨[
     fun a => .read (v a "a") (handleOf fun o => .finish (.share o (v a "b") (0, 2))),
     fun a => .consume (v a "a") fun h => .consume (v a "b") fun k =>
       .finish (.overlap [((1, 0), [("h", h)]), ((2, 0), [("h", k)])] [] (0, 3)),
-    fun _ => .finish (.ret none) ],
+    fun _ => .finish (.ret []) ],
   [ fun a => .consume (v a "h") fun h =>
       .finish (.overlap [((2, 0), [("h", h)]), ((2, 1), [])] [] (1, 1)),
-    fun _ => .finish (.ret none) ],
-  [ dropHandle (2, 1), fun _ => .finish (.ret none) ]
+    fun _ => .finish (.ret []) ],
+  [ dropHandle (2, 1), fun _ => .finish (.ret []) ]
 ]⟩
 
 def noCells : Sites :=
