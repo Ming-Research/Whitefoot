@@ -140,7 +140,7 @@ private theorem raw {n : Nat} {rest : TyW} {target : FnArgTarget}
       | _ =>
         simp only [FnArgTarget.ordinaryRef, Option.some.injEq] at ref
         subst ref
-        simp only [found, empty, FnArgTarget.ordinaryRef, Bool.false_eq_true, ↓reduceIte, bind_assoc,
+        simp only [found, empty, FnArgTarget.ordinaryRef, Bool.false_eq_true, ↓reduceIte,
           pure_bind, run_bind expand, run_bind resolve, run_bind more]
         rfl
 
@@ -191,7 +191,7 @@ private theorem member {j : Nat} {selected : Argument}
       refine ⟨x :: cs, final, ?_, ready, doneX.append rest⟩
       rw [List.singleton_append, resolveFnsAt]
       simp only [found, FnArgTarget.takesArguments, List.isEmpty_nil, Bool.not_false, Bool.not_true,
-        Bool.and_false, Bool.false_eq_true, ↓reduceIte, bind_assoc, pure_bind, run_bind run, pickX,
+        Bool.and_false, Bool.false_eq_true, ↓reduceIte, pure_bind, run_bind run, pickX,
         run_bind more]
       rfl
 

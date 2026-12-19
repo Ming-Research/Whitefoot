@@ -315,7 +315,7 @@ theorem parsed (h : Expands sc pt s ws xs) (site : Site) :
     rw [project_function fn]
     apply parsed_of (m := []) (m' := []) (fuel := 2)
     simp only [scan, List.flatten_cons, List.flatten_nil, List.append_nil,
-      List.length_cons, List.length_nil, elabItems, Nat.add_zero, takeItems, ↓reduceIte]
+      List.length_cons, List.length_nil, elabItems, takeItems, ↓reduceIte]
     rfl
   | group sc pt s q n rest items r d gi g target take introEq =>
     change groupTarget sc pt site q = some (.iface r d) at target
