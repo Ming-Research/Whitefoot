@@ -1,0 +1,24 @@
+# Prints the rows of the certificate comparison over both case directories
+# (`every_certificate_is_judged_beside_the_old_checker_and_its_target`), for
+# the C6 comparison record. Removed before the work's full check.
+name: tmp-c6-rows
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  rows:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch the dependencies
+        run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: Run the certificate comparison and print its rows
+        run: |
+          perl .github/run-check.pl c6-rows cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib driver::tests::kernel_corpus::every_certificate_is_judged_beside_the_old_checker_and_its_target -- --exact --nocapture
