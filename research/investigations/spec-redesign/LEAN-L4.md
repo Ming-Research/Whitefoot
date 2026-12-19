@@ -3096,8 +3096,7 @@ that revision still lists `RowPrefixWindows` as open.
 
 #### One binding's witness at the next boundary (#1401)
 
-`OwnProofs/RowBinding.lean` proves the statement of `RowBindingShares` for
-one new binder, apart from one premise. The location of its source is chosen
+`OwnProofs/RowBinding.lean` proves `RowBindingShares` for one new binder. The location of its source is chosen
 in the incoming store: the formation, the earlier records of the row and the
 captured selections all read that store for every binder of the event, a
 name the event rebinds included (`binding_formation`, `binding_ready`,
@@ -3111,19 +3110,32 @@ lookup the source location needs. The location and its known and mapped
 walks stay typed in the next store because the roots a walk reads are
 untouched (`known_eq`, `binding_finish`).
 
-The premise of `rowBindingShares_of_distinct` is that the frames of a stack
-holding the running frame's activation are that frame. `stackRootTy` finds
-the declared type of an atomic state by searching every frame of the stack
-for a binder holding it, so the write to the event's binders could change the
-search through another frame of the same activation. No proved statement in
-`proof/` gives the premise: `ReleaseOwners.lean` has it as a private
-invariant of sequential programs (`Active.distinct`, under `hseq`), and
-`ConcurrencyProof/MemberLineage` has `Stack.nodup` under premises of its own.
-`RowBindingShares` therefore stays open in `theorems.txt`. The check on
-`523c82a00` ([run 50486401415](https://github.com/Ming-Research/Whitefoot/actions/runs/50486401415))
-built `RowBinding.lean`; its only failure was the theorem table asking for
-the definition that stated the premise, which is now the theorem's own
-hypothesis.
+`RowBindingShares` takes one hypothesis, `FramesDistinct`: the frames of a
+reached strand's stack that share the running frame's activation are that
+frame. `stackRootTy` finds the declared type of an atomic state by searching
+every frame of the stack for a binder holding it, so the write to the event's
+binders could change the search through another frame of the same
+activation. `FramesDistinct` is a statement about a reached machine and its
+running frame, not about a row, and is listed `open` in `theorems.txt`;
+`RowSharingInduction` and `RowEdit.compose` carry it as a premise.
+
+No proved statement in `proof/` gives it for `Realized.Reached`, but the
+repository holds grounds for its truth. For sequential programs,
+`ReleaseOwners.lean` proves the whole-stack form `(fs.map Frame.act).Nodup`
+as the private field `Active.distinct` (line 1549), kept by `Active.push`
+and `Active.pop` and obtained for reached machines in `valid_reached`, under
+`hseq`. For the concurrent machine, `Lineage.Stack.nodup`
+(`ConcurrencyProof/MemberLineage/Origins.lean`) is the same form, the
+activation a call takes is fresh (`Stack.nextAct`, `Frames.lean`), and
+`Preserves.state` (`Paths.lean`) obtains the stack invariant for the machines
+on a path under `Preserves`, which `memberLineage` builds with
+`preservesOfRows` from the concurrency proof's `RowsStayLocalIn`. The item
+that proves `FramesDistinct` still owes either those premises or a proof from
+`Realized.Reached` alone; the whole-strand `Nodup` form implies the
+statement. The check on `523c82a00`
+([run 50486401415](https://github.com/Ming-Research/Whitefoot/actions/runs/50486401415))
+built `RowBinding.lean`; its only failure was the theorem table asking for a
+closed `Prop` it did not list.
 
 #### Binding and edit witnesses at one event (#1337)
 

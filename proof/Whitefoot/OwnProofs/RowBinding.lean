@@ -1358,18 +1358,12 @@ private theorem binding_witness {pre : List (Ev Ty)} {e : Ev Ty} {s u : Store} {
 
 end Binding
 
-/-- A new binding of an event is witnessed in the next store, for a stack
-whose frames that share the running frame's activation are that frame.
-`stackRootTy` searches every frame of the stack for the state an atomic
-binding names, so the declared types of states stay the same across the
-event only under this premise. -/
-theorem rowBindingShares_of_distinct
-    (distinct : ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
-      ∀ g ∈ d.st.frames, g.act = d.f.act → g = d.f) : RowBindingShares := by
-  intro C P Ty instCode instEq d pre e s s' prior later G
+/-- A new binding of an event is witnessed in the next store. -/
+theorem rowBindingShares : RowBindingShares := by
+  intro distinct C P Ty instCode instEq d pre e s s' prior later G
   intro val a before after _ forms shared h member _ bound
   exact binding_witness before after forms (rowPrefixBindings C P Ty d).1 shared member bound
-    (distinct C P Ty d)
+    (distinct C P Ty d.R d.m d.strand d.st d.f d.reached d.running)
 
 end RowBinding
 end Kernel
