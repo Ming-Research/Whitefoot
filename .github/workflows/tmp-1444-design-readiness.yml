@@ -13,9 +13,9 @@
 # run's name holds. The run checks out the requested commit, has its own
 # concurrency group and ends with the job `Test results`. That job reports the
 # result as JUnit XML in the `test-results` artifact for the engine.
-name: W1444 narrow candidate design-readiness
+name: W1444 narrow control design-readiness
 
-run-name: W1444 narrow candidate design-readiness
+run-name: W1444 narrow control design-readiness
 
 on:
   push:

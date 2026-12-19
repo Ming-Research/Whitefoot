@@ -42,9 +42,9 @@
 # a manifest. It checks whether the change touches the paths listed below.
 # The engine run has its own concurrency group and ends with `Test results`,
 # which reports each job as JUnit XML in the `test-results` artifact.
-name: W1444 narrow candidate proof
+name: W1444 narrow control proof
 
-run-name: W1444 narrow candidate proof
+run-name: W1444 narrow control proof
 
 on:
   push:
