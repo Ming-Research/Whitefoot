@@ -22,7 +22,7 @@ structure Case (d : RowContext C P Ty) where
   s : Store
   prior : List RowEvent
   G : TargetMap
-  x : RowAccess d
+  x : RowAccess d.toRowRun
   sa : SAccess Ty
   h : Holder Ty
   w : RowSelection Ty
