@@ -236,9 +236,11 @@ from `MemberPrefixPositions`. `ConcurrencyProof/MemberRestrict.lean`
 proves `MemberFactsRestrict`, the induction's premise that the same
 source facts hold at earlier machines. `ConcurrencyProof/MemberBirths.lean`
 proves `MemberBirths`, which supplies fresh identities and initial
-comparisons for new taken members. The premise for steps other than the
-member's own strand step, including host production, remains open along
-with the [induction](LEAN-L12-PROOF.md#five-parts-of-the-prefix-proof).
+comparisons for new taken members. `ConcurrencyProof/MemberOtherSteps.lean`
+proves `MemberOtherSteps`, which preserves existing comparisons across
+every step other than the member's own strand step, including host
+production. The [induction](LEAN-L12-PROOF.md#five-parts-of-the-prefix-proof)
+remains open.
 
 The statement that taking a permission changes no observable,
 `PermissionKeepsInOrder`, has two directions. Each final execution that
