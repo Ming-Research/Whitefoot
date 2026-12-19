@@ -1,4 +1,4 @@
-import Whitefoot.OwnProofs.RowEditAccess
+import Whitefoot.OwnProofs.RowEditFacts
 
 /-!
 # Part L4, block D, part 5c4d. The tests an event's effects pass
@@ -478,7 +478,8 @@ def AnswersIn (c : Ctx Ty) (e : Ev Ty) (sa : SAccess Ty) (l' : Loc Ty)
       InvEv.consume (Loc.path (wholeOf y)) ∈ evs) ∧
   (sa.kind ≠ .read → ∀ y, sa.place = none → l' = bindingLoc y →
     y ∈ e.boundRefs ∨ y ∈ c.body.atomicBinders ∨
-    (∃ t, c.body.decl? y = some (t, .own)) ∨ c.body.decl? y = none)
+    (∃ t, c.body.decl? y = some (t, .own)) ∨ (c.body.decl? y = none ∧ isEntryName y = false)) ∧
+  (sa.kind = .write → ∀ p, sa.place = some p → ∀ i, p.steps.getLast? ≠ some (.measure i))
 
 theorem AnswersIn.of_read {c : Ctx Ty} {e : Ev Ty} {sa : SAccess Ty} {l' : Loc Ty}
     {evs : List (InvEv (Loc Ty) String)} (h : sa.kind = .read) : AnswersIn c e sa l' evs := by
@@ -493,6 +494,10 @@ theorem AnswersIn.of_read {c : Ctx Ty} {e : Ev Ty} {sa : SAccess Ty} {l' : Loc T
     cases k
   · intro w
     exact absurd h w
+  · intro w
+    exfalso
+    rw [h] at w
+    cases w
 
 theorem resolve_own {c : Ctx Ty} {a : AState Ty} {p : RPlace Ty} {y : String}
     (h : ownRoot c p = some y) : resolve a p = [Loc.path p] := by
@@ -537,14 +542,14 @@ theorem prim_binder {c : Ctx Ty} {y : String} (h : Prim c (wholeOf y)) :
 theorem binder_cert {c : Ctx Ty} {a : AState Ty} {e : Ev Ty} {y : String}
     {evs : List (InvEv (Loc Ty) String)} (info : WriteInfo c a (wholeOf y) evs)
     (kind : y ∈ e.boundRefs ∨ y ∈ c.body.atomicBinders ∨
-      (∃ t, c.body.decl? y = some (t, .own)) ∨ c.body.decl? y = none) :
+      (∃ t, c.body.decl? y = some (t, .own)) ∨ (c.body.decl? y = none ∧ isEntryName y = false)) :
     ∀ sa : SAccess Ty, sa = ⟨.write, [bindingLoc y], false, none⟩ →
       ∀ l' ∈ sa.locs, AnswersIn c e sa l' evs := by
   intro sa hsa l' hl'
   subst hsa
   have eq : l' = bindingLoc y := List.mem_singleton.mp hl'
   subst eq
-  refine ⟨?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_⟩
   · intro _
     by_cases hp : Prim c (wholeOf y)
     · exact Or.inr (Or.inr ⟨y, rfl, rfl, prim_binder hp⟩)
@@ -557,20 +562,22 @@ theorem binder_cert {c : Ctx Ty} {a : AState Ty} {e : Ev Ty} {y : String}
     have same : y = y' := by simpa [bindingLoc] using hy
     subst same
     exact kind
+  · intro _ p hp
+    simp at hp
 
 /-- A binder written whose name has no declaration or a reference declaration. -/
 theorem untyped_binder_cert {c : Ctx Ty} {e : Ev Ty} {y : String}
     {evs : List (InvEv (Loc Ty) String)}
     (nonown : ∀ t, c.body.decl? y ≠ some (t, .own))
     (kind : y ∈ e.boundRefs ∨ y ∈ c.body.atomicBinders ∨
-      (∃ t, c.body.decl? y = some (t, .own)) ∨ c.body.decl? y = none) :
+      (∃ t, c.body.decl? y = some (t, .own)) ∨ (c.body.decl? y = none ∧ isEntryName y = false)) :
     ∀ sa : SAccess Ty, sa = ⟨.write, [bindingLoc y], false, none⟩ →
       ∀ l' ∈ sa.locs, AnswersIn c e sa l' evs := by
   intro sa hsa l' hl'
   subst hsa
   have eq : l' = bindingLoc y := List.mem_singleton.mp hl'
   subst eq
-  refine ⟨?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_⟩
   · intro _
     exact Or.inr (Or.inr ⟨y, rfl, rfl, Or.inl nonown⟩)
   · intro w
@@ -581,6 +588,8 @@ theorem untyped_binder_cert {c : Ctx Ty} {e : Ev Ty} {y : String}
     have same : y = y' := by simpa [bindingLoc] using hy
     subst same
     exact kind
+  · intro _ p hp
+    simp at hp
 
 theorem leaf_cert (c : Ctx Ty) (a : AState Ty) (e : Ev Ty) (l : Leaf Ty)
     (evs : List (InvEv (Loc Ty) String)) (info : ∀ p, l = .use p .move → ConsumeInfo c a p evs) :
@@ -601,7 +610,7 @@ theorem leaf_cert (c : Ctx Ty) (a : AState Ty) (e : Ev Ty) (l : Leaf Ty)
       · exact .of_read (allRead_resolveAccesses c a p sa hs)
       · subst hs
         have inf := info p rfl
-        refine ⟨?_, ?_, ?_⟩
+        refine ⟨?_, ?_, ?_, ?_⟩
         · intro w
           exfalso
           rcases w with w | ⟨_, w⟩ <;> simp at w
@@ -615,6 +624,9 @@ theorem leaf_cert (c : Ctx Ty) (a : AState Ty) (e : Ev Ty) (l : Leaf Ty)
           | none => left; exact inf.2 hr l' hl'
         · intro _ y hy
           simp at hy
+        · intro w
+          exfalso
+          simp at w
 
 theorem leaves_cert (c : Ctx Ty) (a : AState Ty) (e : Ev Ty) (ls : List (Leaf Ty))
     (evs : List (InvEv (Loc Ty) String))
@@ -632,10 +644,6 @@ def Survives (c : Ctx Ty) (a : AState Ty) (e : Ev Ty) (evs : List (InvEv (Loc Ty
 theorem Steps.survives {c : Ctx Ty} {a : AState Ty} {e : Ev Ty} {evs : List (InvEv (Loc Ty) String)}
     (s : Steps c a (evStep c a e).1 evs) : Survives c a e evs :=
   fun _ v kp => (s.survive v kp).2
-
-/-- No measure is on any location a place resolves to. -/
-def Kept (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) : Prop :=
-  ∀ l ∈ resolve a p, l.throughMeasure = false
 
 theorem any_measure_of_last {l : List (StepR Ty)} {i : Nat} (h : l.getLast? = some (.measure i)) :
     l.any StepR.isMeasure = true := by
@@ -688,17 +696,6 @@ theorem nonmeasure_of_kept {c : Ctx Ty} {a : AState Ty} {p : RPlace Ty} (k : Kep
   have := through_of_last (a := a) hi l' hl
   rw [k l' hl] at this
   cases this
-
-/-- What the program's form says of one event. -/
-structure EvFacts (c : Ctx Ty) (a : AState Ty) (e : Ev Ty) : Prop where
-  own : ∀ x ∈ e.valueWrites, c.body.isOwn x = true
-  machine : ∀ x, machineName x = true → c.body.decl? x = none
-  refs : ∀ x ∈ e.boundRefs, ∃ t, c.body.decl? x = some (t, .ref)
-  begin : ∀ x h g, e = .atomicBegin x h g → ∃ t, c.body.decl? x = some (t, .ref)
-  beginMem : ∀ x h g, e = .atomicBegin x h g → x ∈ c.body.atomicBinders
-  keptAssign : ∀ p s, e = .assign p s → Kept c a p
-  keptUpdate : ∀ p f args ws, e = .update p f args ws → Kept c a p
-  keptSwap : ∀ p q, e = .swap p q → Kept c a p ∧ Kept c a q
 
 /-! ## The events -/
 
@@ -830,7 +827,7 @@ theorem place_cert {c : Ctx Ty} {a : AState Ty} {e : Ev Ty} {p : RPlace Ty}
     ∀ l' ∈ sa.locs, AnswersIn c e sa l' evs := by
   intro l' hl'
   have hl'' := hlocs l' hl'
-  refine ⟨fun _ => ?_, fun w => ?_, fun _ y hy => ?_⟩
+  refine ⟨fun _ => ?_, fun w => ?_, fun _ y hy => ?_, fun _ p' hp' => ?_⟩
   · by_cases hp : Prim c p
     · right; left
       unfold Prim at hp
@@ -850,6 +847,19 @@ theorem place_cert {c : Ctx Ty} {a : AState Ty} {e : Ev Ty} {p : RPlace Ty}
       cases k2
   · rw [hplace] at hy
     cases hy
+  · rw [hplace] at hp'
+    obtain rfl := Option.some.inj hp'
+    exact nonmeasure_of_kept kept hl''
+
+theorem temp_not_entry (kind : String) (i : Nat) (c : Char) (rest : List Char)
+    (hk : kind.toList = c :: rest) (hc : c ≠ 'i') : isEntryName (tempName kind i) = false := by
+  have eq : (tempName kind i).toList = '$' :: c :: (rest ++ (toString i).toList) := by
+    change ("$" ++ kind ++ toString i).toList = _
+    simp only [String.toList_append, hk] <;> rfl
+  have e3 : "$in".toList = ['$', 'i', 'n'] := rfl
+  unfold isEntryName
+  rw [eq, e3]
+  simp [hc]
 
 theorem machine_tempName (kind : String) (i : Nat) : machineName (tempName kind i) = true := by
   have h (x : String) : ("$" ++ x).startsWith "$" = true := by
@@ -889,7 +899,7 @@ theorem cert_assign (c : Ctx Ty) (a : AState Ty) (k : Nat) (p : RPlace Ty) (s : 
       · subst hs
         have hnone := facts.machine _ (machine_tempName "old" k)
         exact untyped_binder_cert (fun t h => by rw [hnone] at h; cases h)
-          (Or.inr (Or.inr (Or.inr hnone))) _ rfl l' hl'
+          (Or.inr (Or.inr (Or.inr ⟨hnone, temp_not_entry "old" k 'o' ['l', 'd'] rfl (by decide)⟩))) _ rfl l' hl'
     · simp at hs
   · subst hs
     exact place_cert _ rfl (fun l' hl' => by rwa [sU.resolve_eq p] at hl') (Or.inl rfl) wi
@@ -1027,7 +1037,7 @@ theorem cert_call (c : Ctx Ty) (a : AState Ty) (k : Nat) (f : Nat) (args : List 
     · obtain ⟨i, _, rfl⟩ := List.mem_map.mp hs
       have hnone := facts.machine _ (machine_tempName "arg" i)
       exact untyped_binder_cert (fun t h => by rw [hnone] at h; cases h)
-        (Or.inr (Or.inr (Or.inr hnone))) _ rfl l' hl'
+        (Or.inr (Or.inr (Or.inr ⟨hnone, temp_not_entry "arg" i 'a' ['r', 'g'] rfl (by decide)⟩))) _ rfl l' hl'
     · simp at hs
 
 theorem binders_steps (c : Ctx Ty) (bs : List (String × Nat)) :
@@ -1086,8 +1096,11 @@ theorem binders_cert (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty) (l : Lea
   · split at hs
     · obtain ⟨i, _, rfl⟩ := List.mem_map.mp hs
       have hnone := facts.machine _ (machine_tempName s!"cov{k}_" i)
+      have hcov : (s!"cov{k}_").toList = 'c' :: (['o', 'v'] ++ ((toString k).toList ++ "_".toList)) := by
+        change ("cov" ++ toString k ++ "_").toList = _
+        simp only [String.toList_append] <;> rfl
       exact untyped_binder_cert (fun t h => by rw [hnone] at h; cases h)
-        (Or.inr (Or.inr (Or.inr hnone))) _ rfl l' hl'
+        (Or.inr (Or.inr (Or.inr ⟨hnone, temp_not_entry s!"cov{k}_" i 'c' _ hcov (by decide)⟩))) _ rfl l' hl'
     · simp at hs
 
 theorem cert_select (c : Ctx Ty) (a : AState Ty) (k : Nat) (l : Leaf Ty) (v : Nat)
