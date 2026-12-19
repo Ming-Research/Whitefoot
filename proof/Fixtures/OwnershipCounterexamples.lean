@@ -5066,6 +5066,41 @@ def staleWrite (redirect : Bool) (both : Bool := false) : Lowered :=
     ((checkRun (staleWrite false true)).of "realizes").contains "function 0 node 6")
   (true, true, (false, false), some true, false)
 
+-- TEMPORARY DIAGNOSTICS
+def diagAt (L : Lowered) (pt : Pt) (x : String) : String :=
+  match L.prog[pt.1]? with
+  | some b =>
+    match ((analyzeBody cells (L.pr pt.1) b).pass.ins[pt.2]?).bind id with
+    | some a => s!"{pt.2}: {(a.holders.find? (·.name == x)).map (·.invalid)} {rootsAt L pt x} live {a.live}"
+    | none => s!"{pt.2}: none"
+  | none => "no body"
+
+def diagSummary (L : Lowered) (j : Nat) : String :=
+  match L.prog[0]? with
+  | some b =>
+    let ex := (settle cells (L.pr 0) b (summaryFuel b) []).2.1
+    toString (repr (summaryAt ex j))
+  | none => ""
+
+#eval expectEq "diag sw x" ((List.range 10).map fun j => diagAt (staleWrite false true) (0, j) "x") []
+#eval expectEq "diag sw q" ((List.range 10).map fun j => diagAt (staleWrite false true) (0, j) "q") []
+#eval expectEq "diag sw1 x" ((List.range 10).map fun j => diagAt (staleWrite false) (0, j) "x") []
+#eval expectEq "diag sw sum" (diagSummary (staleWrite false true) 5, diagSummary (staleWrite false true) 2) ("", "")
+#eval expectEq "diag sw prem" (rejectionsOf (staleWrite false true), premisesMissed (staleWrite false true),
+  judgedPremisesHold (staleWrite false true), unformedNodes (staleWrite false true),
+  (checkRun (staleWrite false true)).of "realizes") ([], [], true, [], [])
+#eval expectEq "diag displaced" (rejectionsOf (displacedField "u64"), premisesMissed (displacedField "u64"),
+  accepted cells (displacedField "u64").pr (displacedField "u64").prog,
+  programArgsApart cells (displacedField "u64").pr (displacedField "u64").prog,
+  (displacedField "u64").prog.all Body.edgesFormed,
+  scopesClosed cells (displacedField "u64").pr (displacedField "u64").prog,
+  resultsLandDead cells (displacedField "u64").pr (displacedField "u64").prog,
+  rowsOnRefParams (displacedField "u64").prog,
+  (checkRun (displacedField "u64")).of "realizes") ([], [], true, true, true, true, true, true, [])
+#eval expectEq "diag cover" (rejectionsOf coverWritesBinding, premisesMissed coverWritesBinding,
+  (checkRun coverWritesBinding).of "realizes",
+  (checkRun (swapThroughCover false false)).of "realizes") ([], [], [], [])
+
 /-! ### The value and destination of an update -/
 
 /-- The update in `updateRuns` takes the old value of `cell` and then
