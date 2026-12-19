@@ -850,7 +850,7 @@ def typeApplicationBounds (cx : TCtx) (pt : Point) (site : Site)
     match namedTy found [] cx.sc with
     | .named id _ _ =>
       let ps := nominalParams cx.sc q pt
-      if kindsAgree ps xs || (hasRuntimeCapacity id && xs.map XArg.kind ++ ["const"] == ps.map XParam.kind) then
+      if kindsAgree ps xs || (hasRuntimeCapacity id && xs.map XArg.kindOf ++ [.const] == ps.map L3.kindOf) then
         boundFaults cx site ps xs
       else []
     | _ => []
@@ -861,12 +861,12 @@ condition 1, at the same site. A binding reports the nominals its own
 application writes, whether or not a use expands it. -/
 def applicationBoundFaults (sc : NameScope) (inv : Inventory) (d : DeclView) : List Staged :=
   let cx : TCtx := { sc, inv, bounds := boundsOf sc sc.d }
-  let headerCount := d.constHeader.length
+  let isTypeRoot := d.isTypeRoot
   let reports := (Modules.indexed d.constRoots).flatMap fun (root, pt, t, site) =>
     (List.range t.length).flatMap fun j =>
       match t.drop j with
       | .name q k :: rest =>
-        if (root == 0 && j == 0 && d.bindsTo.isSome) || (j == 0 && root ≥ headerCount) then [] else
+        if (root == 0 && j == 0 && d.bindsTo.isSome) || (j == 0 && !isTypeRoot root) then [] else
         match groupTarget sc pt site q, takeItems (rest.length + 1) k rest with
         | none, some (items, _) => typeApplicationBounds cx pt (d.sitesAt root j site).argument q items
         | _, _ => []

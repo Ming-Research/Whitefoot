@@ -1442,6 +1442,11 @@ condition 2” failed in the same way before and after the count correction
 `applicationBoundFaults` now judges condition 2 at the heads
 `applicationFaults` reads, with the same site and `boundFaults` in the
 writing declaration's bounds. Header types give only TYPE-8 reports.
+Both checks use `DeclView.isTypeRoot` for the outer name. The header
+length alone misses types after the application roots. In the
+`Chapter6Testing` record for `struct H<const n: N<f64>> {}`, the
+type of `n` is such a root. The guard requires exactly one FN-2
+report, condition 2 at `N<f64>`.
 `instantiationFaults` remains the judgment of one elaborated type, with
 both conditions, and the arity and bound statements read it.
 When the counts or kinds disagree, no argument is paired with a bound,
