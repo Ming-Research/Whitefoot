@@ -1389,7 +1389,7 @@ theorem bindings_kept (before : RowSelected d h x.before x.prior w) {v : Option 
 
 /-! ## Joining the clauses of the same selection -/
 
-theorem preserve (hseq : d.R.prog.sequential = true) (replay : RowEditWalk)
+theorem preserve (hseq : d.R.prog.sequential = true)
     (matched : x.Matched) (survives : x.Survives h) (before : RowSelected d h x.before x.prior w)
     (free : ¬ BindsRoot (.binding d.f.act h.name) x.added) (keep : x.Keeps h w) :
     RowSelected d h x.after (x.prior ++ x.added) w := by
@@ -1415,7 +1415,7 @@ theorem preserve (hseq : d.R.prog.sequential = true) (replay : RowEditWalk)
     exact law
   have wf : rangesWellFormed x.before = true :=
     (Bool.and_eq_true_iff.mp (rowPrefixReferences C P Ty d (rowPrefixBindings C P Ty d).1 x).2).2
-  obtain ⟨_, _, after⟩ := (replay P Ty d.R.tc (d.R.val d.m d.f) (d.R.rootTy d.st.frames x.before) d.b
+  obtain ⟨_, _, after⟩ := (RowEdit.rowEditWalk P Ty d.R.tc (d.R.val d.m d.f) (d.R.rootTy d.st.frames x.before) d.b
     d.f.act d.strand (d.m.originOf d.strand) d.st.reach x.row x.next x.before x.after x.access x.added
     h w law wf x.advance (RowEdit.selected_resolved survives.1 before)
     (bindings_kept before hput words) tests).1 (RowEdit.selected_known before) (classify x matched words)
@@ -1439,22 +1439,20 @@ theorem preserve (hseq : d.R.prog.sequential = true) (replay : RowEditWalk)
 
 end RowKept
 
-/-- `RowSelectionKept` for each sequential program, from the replay of an
-edit along the known path (`RowEditWalk`). -/
-theorem rowSelectionKept_of_obligations (replay : RowEditWalk) :
+/-- `RowSelectionKept` for each sequential program. -/
+theorem rowSelectionKept_of_sequential :
     ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty), d.R.prog.sequential = true →
       ∀ (x : RowAccess d) (h : Holder Ty) (w : RowSelection Ty), x.Matched → x.Survives h →
       ¬ BindsRoot (.binding d.f.act h.name) x.added →
       RowSelected d h x.before x.prior w → x.Keeps h w →
       RowSelected d h x.after (x.prior ++ x.added) w := by
   intro C P Ty _ _ d hseq x h w matched survives free before keep
-  exact RowKept.preserve hseq replay matched survives before free keep
+  exact RowKept.preserve hseq matched survives before free keep
 
 /-- The conclusion is `RowSelectionKept`'s, for every sequential program. -/
-example (replay : RowEditWalk)
-    (hseq : ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
+example (hseq : ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
       d.R.prog.sequential = true) :
     RowSelectionKept :=
-  fun C P Ty _ _ d => rowSelectionKept_of_obligations replay C P Ty d (hseq C P Ty d)
+  fun C P Ty _ _ d => rowSelectionKept_of_sequential C P Ty d (hseq C P Ty d)
 
 end Kernel
