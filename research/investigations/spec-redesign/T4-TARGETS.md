@@ -34,7 +34,8 @@ The cases the item owed an entry are those that cite a rule id with several dest
 
 ## 2. What the ledger holds
 
-`tests/conformance/next/ledger/t4.jsonl` has 275 entries: 269 manifest cases of the six families and six cases new to
+`tests/conformance/next/ledger/t4.jsonl` had 275 entries when this item wrote it (four of them, which #796's new
+checker does not reach yet, are in `NEW-CHECKER-PENDING.md` until a later work brings them back): 269 manifest cases of the six families and six cases new to
 the redesigned language (`type11-neg-atomic-rebound-binder` and `type11-neg-range-atomic-rebound-binder`, item 487's
 hand-off; `stor3-pos-release-cell-parts`; `type9-neg-ring-field`; `type9-neg-runtime-array-field`; and item 490's
 `x-base64-rfc-vectors-exact-product-run`, which replaces `x-base64-rfc-vectors-run`). The ledger test judged each entry under the draft's rules and found it at its

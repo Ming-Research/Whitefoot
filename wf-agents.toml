@@ -147,6 +147,8 @@ start_every = { "weekly.yml" = "7d" }
 # CPUs `cores` counts. The workflow, the declaration and the scripts are read
 # from main, so a change to one of them is first measured by a request after it
 # merges.
+# A request may set `publish_details` to `yes` to download the research files
+# selected by the measurement script as a separate artifact for each slice.
 #
 # The values of `resolution` and `too_long` of `firn-build` and `firn-bytes` come
 # from their readings on the NUC (`research/experiments/measure-firn-first-run/`),
@@ -178,8 +180,8 @@ sides = ["base", "twin", "candidate"]
 reference = "base"
 twin = "twin"
 resolution = { wall = 0.02 }
-inputs = { commit = "{commit}", base = "{base}", call = "{call}", runner = "{runner}", measure = "compute-regression", first = "{first}", rounds = "{rounds}", pieces = "{pieces}" }
-open = ["arguments"]
+inputs = { commit = "{commit}", base = "{base}", call = "{call}", runner = "{runner}", measure = "compute-regression", first = "{first}", rounds = "{rounds}", pieces = "{pieces}", deadline_ms = "{deadline_ms}" }
+open = ["arguments", "publish_details"]
 artifact = "measurement"
 file = "measurement.csv"
 # The median over the five recorded calls of one launch: its wall seconds and the CPU seconds of every thread.
@@ -196,8 +198,8 @@ sides = ["base", "twin", "candidate"]
 reference = "base"
 twin = "twin"
 resolution = { wall = 0.02 }
-inputs = { commit = "{commit}", base = "{base}", call = "{call}", runner = "{runner}", measure = "compute-placement", first = "{first}", rounds = "{rounds}", pieces = "{pieces}" }
-open = ["arguments"]
+inputs = { commit = "{commit}", base = "{base}", call = "{call}", runner = "{runner}", measure = "compute-placement", first = "{first}", rounds = "{rounds}", pieces = "{pieces}", deadline_ms = "{deadline_ms}" }
+open = ["arguments", "publish_details"]
 artifact = "measurement"
 file = "measurement.csv"
 metrics = { wall = "s", cpu = "s" }
@@ -212,8 +214,8 @@ sides = ["base", "twin", "candidate"]
 reference = "base"
 twin = "twin"
 resolution = { wall = 0.02 }
-inputs = { commit = "{commit}", base = "{base}", call = "{call}", runner = "{runner}", measure = "compiler-compare", first = "{first}", rounds = "{rounds}", pieces = "{pieces}" }
-open = ["arguments"]
+inputs = { commit = "{commit}", base = "{base}", call = "{call}", runner = "{runner}", measure = "compiler-compare", first = "{first}", rounds = "{rounds}", pieces = "{pieces}", deadline_ms = "{deadline_ms}" }
+open = ["arguments", "publish_details"]
 artifact = "measurement"
 file = "measurement.csv"
 metrics = { wall = "s" }
@@ -228,8 +230,8 @@ sides = ["base", "twin", "candidate"]
 reference = "base"
 twin = "twin"
 resolution = { wall = 0.02 }
-inputs = { commit = "{commit}", base = "{base}", call = "{call}", runner = "{runner}", measure = "hash-map-bench", first = "{first}", rounds = "{rounds}", pieces = "{pieces}" }
-open = ["arguments"]
+inputs = { commit = "{commit}", base = "{base}", call = "{call}", runner = "{runner}", measure = "hash-map-bench", first = "{first}", rounds = "{rounds}", pieces = "{pieces}", deadline_ms = "{deadline_ms}" }
+open = ["arguments", "publish_details"]
 artifact = "measurement"
 file = "measurement.csv"
 metrics = { wall = "s" }
@@ -244,8 +246,8 @@ sides = ["base", "twin", "candidate"]
 reference = "base"
 twin = "twin"
 resolution = { wall = 0.02 }
-inputs = { commit = "{commit}", base = "{base}", call = "{call}", runner = "{runner}", measure = "interpreter-compare", first = "{first}", rounds = "{rounds}", pieces = "{pieces}" }
-open = ["arguments"]
+inputs = { commit = "{commit}", base = "{base}", call = "{call}", runner = "{runner}", measure = "interpreter-compare", first = "{first}", rounds = "{rounds}", pieces = "{pieces}", deadline_ms = "{deadline_ms}" }
+open = ["arguments", "publish_details"]
 artifact = "measurement"
 file = "measurement.csv"
 # The launch's wall seconds, and the CPU seconds (user and system) the kernel accounted to it.
@@ -261,8 +263,8 @@ sides = ["base", "twin", "candidate"]
 reference = "base"
 twin = "twin"
 resolution = { wall = 0.02 }
-inputs = { commit = "{commit}", base = "{base}", call = "{call}", runner = "{runner}", measure = "firn-check-time", first = "{first}", rounds = "{rounds}", pieces = "{pieces}" }
-open = ["arguments"]
+inputs = { commit = "{commit}", base = "{base}", call = "{call}", runner = "{runner}", measure = "firn-check-time", first = "{first}", rounds = "{rounds}", pieces = "{pieces}", deadline_ms = "{deadline_ms}" }
+open = ["arguments", "publish_details"]
 artifact = "measurement"
 file = "measurement.csv"
 metrics = { wall = "s" }
@@ -279,8 +281,8 @@ reference = "base"
 twin = "twin"
 # The rate decides; the server's CPU time per request is reported.
 resolution = { rps = 0.02 }
-inputs = { commit = "{commit}", base = "{base}", call = "{call}", runner = "{runner}", measure = "compare-firn", first = "{first}", rounds = "{rounds}", pieces = "{pieces}" }
-open = ["arguments"]
+inputs = { commit = "{commit}", base = "{base}", call = "{call}", runner = "{runner}", measure = "compare-firn", first = "{first}", rounds = "{rounds}", pieces = "{pieces}", deadline_ms = "{deadline_ms}" }
+open = ["arguments", "publish_details"]
 artifact = "measurement"
 file = "measurement.csv"
 metrics = { rps = "requests/s", us_per_request = "us" }
@@ -298,8 +300,8 @@ sides = ["base", "twin", "candidate"]
 reference = "base"
 twin = "twin"
 resolution = { wall = 0.01 }
-inputs = { commit = "{commit}", base = "{base}", call = "{call}", runner = "{runner}", measure = "firn-build", first = "{first}", rounds = "{rounds}", pieces = "{pieces}" }
-open = ["arguments"]
+inputs = { commit = "{commit}", base = "{base}", call = "{call}", runner = "{runner}", measure = "firn-build", first = "{first}", rounds = "{rounds}", pieces = "{pieces}", deadline_ms = "{deadline_ms}" }
+open = ["arguments", "publish_details"]
 artifact = "measurement"
 file = "measurement.csv"
 metrics = { wall = "s", front_end = "s", split = "s", clang = "s", link = "s" }
@@ -317,8 +319,8 @@ reference = "base"
 twin = "twin"
 # Bytes do not vary between rounds, so no metric decides and each is reported.
 resolution = {}
-inputs = { commit = "{commit}", base = "{base}", call = "{call}", runner = "{runner}", measure = "firn-bytes", first = "{first}", rounds = "{rounds}", pieces = "{pieces}" }
-open = ["arguments"]
+inputs = { commit = "{commit}", base = "{base}", call = "{call}", runner = "{runner}", measure = "firn-bytes", first = "{first}", rounds = "{rounds}", pieces = "{pieces}", deadline_ms = "{deadline_ms}" }
+open = ["arguments", "publish_details"]
 artifact = "measurement"
 file = "measurement.csv"
 metrics = { bytes = "bytes" }
@@ -339,8 +341,8 @@ sides = ["base", "twin", "candidate"]
 reference = "base"
 twin = "twin"
 resolution = { wall = 0.02 }
-inputs = { commit = "{commit}", base = "{base}", call = "{call}", runner = "{runner}", measure = "fast-check", first = "{first}", rounds = "{rounds}", pieces = "{pieces}" }
-open = ["arguments"]
+inputs = { commit = "{commit}", base = "{base}", call = "{call}", runner = "{runner}", measure = "fast-check", first = "{first}", rounds = "{rounds}", pieces = "{pieces}", deadline_ms = "{deadline_ms}" }
+open = ["arguments", "publish_details"]
 artifact = "measurement"
 file = "measurement.csv"
 # `wall` decides; `build`, `tests` and `cpu` are reported with it.
