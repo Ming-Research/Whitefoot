@@ -210,8 +210,6 @@ structure Holder (Ty : Type) where
   name : String
   targets : List (Loc Ty)
   invalid : Option String := none
-  /-- A target can be a page or a re-slice of one. It can be hidden in a cover. -/
-  pageExtent : Bool := false
   deriving DecidableEq, Repr
 
 /-- The state at a program point: the own-mode bindings in scope in

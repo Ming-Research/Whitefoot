@@ -77,6 +77,11 @@ def rowsMissed (L : Lowered) : List String := (rowPremises L).filterMap fun (n, 
 constants premise of the start's store (`premisesMissed`). -/
 def premisesHold (L : Lowered) : Bool := judgedPremisesHold L && (premisesMissed L).isEmpty
 
+/-- The premises `premisesHold` reads but the judgment's acceptance, for a
+program the judgment refuses where the concrete check is still to be read. -/
+def premisesBesideAcceptance (L : Lowered) : Bool :=
+  programFormed cells L.pr L.prog && programArgsApart cells L.pr L.prog && (premisesMissed L).isEmpty
+
 /-- Whether program `L` meets every premise `premisesHold` reads but those of
 `missed`, which it misses. -/
 def missesOnly (L : Lowered) (missed : List String) : Bool := judgedPremisesHold L && premisesMissed L == missed
@@ -6008,9 +6013,12 @@ the backedge's `cur = &cur^[0..1]` adds a second static shape under `a`. Its
 length on entry to node 4 is two. Shorten it to one, take a slice, then
 optionally replace that slice. The first round of the summaries asks REF-4's
 bound of the re-slice of the head's path, which the facts state over the
-identities. The fixture's facts are checked at node 4 only. -/
+identities. The slice is of what `cur` holds after the shortening, `cur^[0..1]`
+on entry, so only a bound of at most one is stated of it [REF-4: `hi <= len`
+in the state before the step]. The fixture's facts are checked at node 4 only. -/
 def sliceAfterShortening (lo hi : Nat) (again : Bool) : Lowered :=
   let last : List (Ev T) := if again then [.formRange "view" (via "cur") 0 1] else []
+  let shortened : RPlace T := via "cur" [.range "Range<u64>" 0 1]
   { prog := [{
       locals := [("a", "Array<u64>", .own), ("more", "bool", .own),
         ("cur", "Range<u64>", .ref), ("view", "Range<u64>", .ref)],
@@ -6026,31 +6034,34 @@ def sliceAfterShortening (lo hi : Nat) (again : Bool) : Lowered :=
         nd [retStatus 0] []] }],
     facts := [(0, .le 0 1), (0, .le 0 2), (0, .leLen 2 (B "a")),
       (0, .leLen 1 (at_ "a" [headRange 3 "cur" (.binding "a") "Array<u64>"])),
-      (0, .le lo hi), (0, .leLen 1 (via "cur")), (0, .leLen hi (via "cur"))] }
+      (0, .le lo hi), (0, .leLen 1 (via "cur")), (0, .leLen hi (via "cur")),
+      (0, .leLen 1 shortened)] ++ (if hi ≤ 1 then [(0, .leLen hi shortened)] else []) }
 
 /-- Check the actual length independently of whether the formation is
 valid. Even an empty slice needs both endpoints within the input. -/
-def shorteningChecks (l : Lowered) (len : Nat) : Option (Bool × Option String) := do
-  guard (premisesHold l && coveredAt l 0 4 "cur" && factsHoldAt l (· == 4))
+def shorteningChecks (l : Lowered) (len : Nat) : Option (Bool × Bool × Option String) := do
+  guard (premisesBesideAcceptance l && coveredAt l 0 4 "cur" && factsHoldAt l (· == 4))
   guard (rangeLenAfter l (0, 4) "view" == some len)
   let (m, f, .ok store _ _) ← stepAt l (0, 4) | none
   let (c, a, node) ← nodeAt? cells l.prog l.pr 0 4
   let val := ownAt l (0, 4)
   let captures := nodeCaptures c val f.act (stepStoreBefore l m) a node.evs
-  return (boundRefsHeld cells val m.store f.act store captures, firstUnrealized l)
+  return (accepted cells l.pr l.prog, boundRefsHeld cells val m.store f.act store captures, firstUnrealized l)
 
+-- The judgment accepts exactly the slices the machine can form, since the
+-- bound it asks is of what `cur` holds after the shortening.
 #eval expectEq "shortened range, common prefix" (shorteningChecks (sliceAfterShortening 0 1 false) 1)
-  (some (true, none))
+  (some (true, true, none))
 #eval expectEq "shortened range, longer prefix" (shorteningChecks (sliceAfterShortening 0 2 false) 1)
-  (some (false, some "function 0 node 4: what it leaves"))
+  (some (false, false, some "function 0 node 4: what it leaves"))
 #eval expectEq "legal prefix rebound" (shorteningChecks (sliceAfterShortening 0 1 true) 1)
-  (some (true, none))
+  (some (true, true, none))
 #eval expectEq "longer prefix rebound" (shorteningChecks (sliceAfterShortening 0 2 true) 1)
-  (some (false, some "function 0 node 4: what it leaves"))
+  (some (false, false, some "function 0 node 4: what it leaves"))
 #eval expectEq "empty slice at end" (shorteningChecks (sliceAfterShortening 1 1 false) 0)
-  (some (true, none))
+  (some (true, true, none))
 #eval expectEq "empty slice beyond end" (shorteningChecks (sliceAfterShortening 2 2 false) 0)
-  (some (false, some "function 0 node 4: what it leaves"))
+  (some (false, false, some "function 0 node 4: what it leaves"))
 
 /-- Change only the first range write. The next formation reads the
 reference the machine actually wrote. -/
@@ -6063,8 +6074,9 @@ def changeFirstRange (change : Place → List Place → Place × List Place) : R
 
 /-- Re-slice a covered reference twice and then restore it from its
 owner. The final binding cannot distinguish the first two writes. The
-backedge's re-slice is then of the path `a[0..2]`, whose bound the facts
-state. -/
+second slice is of what the first left in `cur`, `cur^[0..2]` on entry, whose
+bound the facts state, as they state the bound of the backedge's re-slice of
+the path `a[0..2]`. -/
 def coveredWrites (change : Place → List Place → Place × List Place) (valid : Bool) : IO Unit := do
   let l := sliceAfterShortening 0 2 false
   let b := l.prog.getD 0 {}
@@ -6073,7 +6085,8 @@ def coveredWrites (change : Place → List Place → Place × List Place) (valid
   let l := { l with
     prog := [{ b with nodes := b.nodes.set 4 node }]
     patch := [((0, 4), changeFirstRange change)]
-    facts := l.facts ++ [(0, .leLen 1 (at_ "a" [.range "Array<u64>" 0 2]))] }
+    facts := l.facts ++ [(0, .leLen 1 (at_ "a" [.range "Array<u64>" 0 2])),
+      (0, .leLen 2 (via "cur" [.range "Range<u64>" 0 2]))] }
   expectEq "covered bindings and node facts"
     (premisesHold l && coveredAt l 0 4 "cur" && factsHoldAt l (· == 4)) true
   let some (m, f, .ok store rows _) := stepAt l (0, 4) | throw (IO.userError "no formation step")
@@ -6105,9 +6118,12 @@ inductive SliceCall where
 head's range `p[ι0..ι1]`: the backedge's `cur = &cur^[0..1]` adds a second
 static shape, whose first-round bound the facts state over the identities. At
 node 4, shorten cur to one element and pass a slice directly as an argument
-[REF-4]. The self-tail call transfers once, passing false for more. -/
+[REF-4]. The slice is of what cur holds after the shortening, so the facts
+state at most one of it. The self-tail call transfers once, passing false for
+more. -/
 def sliceArgument (kind : SliceCall) (hi : Nat) : Lowered :=
   let arg : Arg T := .ref (via "cur" [.range "Range<u64>" 0 hi])
+  let shortened : RPlace T := via "cur" [.range "Range<u64>" 0 1]
   let leave := [["x", "cur"], ["more", "p"]]
   let call : List (Ev T) := match kind with
     | .ordinary => [.call 2 [.own (lit (u 0)), arg] [] (some "x") false]
@@ -6140,13 +6156,16 @@ def sliceArgument (kind : SliceCall) (hi : Nat) : Lowered :=
         nd [retUnit] []] }] ++ callee,
     facts := [(0, .le 0 2), (0, .leLen 2 (B "a")), (1, .le 0 1), (1, .le 0 2),
       (1, .leLen 1 ⟨.refParam "p", [headRange 2 "cur" (.refParam "p") "Range<u64>"]⟩),
-      (1, .leLen 2 ⟨.refParam "p", []⟩), (1, .leLen 1 (via "cur")), (1, .leLen hi (via "cur"))] }
+      (1, .leLen 2 ⟨.refParam "p", []⟩), (1, .leLen 1 (via "cur")), (1, .leLen hi (via "cur")),
+      (1, .leLen 1 shortened)] ++ (if hi ≤ 1 then [(1, .leLen hi shortened)] else []) }
 
 /-- The named binding and static locations must still match. Inspect the
 actual argument or temporary and the argument check at the call node. -/
 def sliceArgumentChecks (kind : SliceCall) (hi : Nat) : IO Unit := do
   let l := sliceArgument kind hi
-  expectEq "argument program premises" (premisesHold l) true
+  expectEq "argument program premises" (premisesBesideAcceptance l) true
+  expectEq "the slice's bound is proved of what cur holds after shortening"
+    (accepted cells l.pr l.prog) (decide (hi ≤ 1))
   expectEq "cover and facts at node 4" (coveredAt l 1 4 "cur", factsHoldAt l (· == 4)) (true, true)
   let some (m, f, .ok store rows ctl) := stepAt l (1, 4) | throw (IO.userError "no call step")
   let some (c, a, node) := nodeAt? cells l.prog l.pr 1 4 | throw (IO.userError "no call node")

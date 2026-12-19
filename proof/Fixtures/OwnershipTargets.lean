@@ -1399,8 +1399,8 @@ private def pageSliceAfterDescriptorEdit : Option (Bool × Bool) := do
 #eval expectEq "re-slicing reads the descriptor from its formation snapshot"
   pageSliceAfterDescriptorEdit (some (true, false))
 
--- A loop cover with no page step, so the held-page record is false. At
--- entry q holds two slots and s and u four. In the node s is rebound to a
+-- A loop cover with no page step. At entry q holds two slots and s and u
+-- four. In the node s is rebound to a
 -- slice of q (and u to an alias of s), then sliced again. The upper bound
 -- is a fact true at entry about the old name, or about the slice the name
 -- now holds [REF-4: `hi <= len` in the state before the step].
@@ -1420,7 +1420,7 @@ private def coverRebindSlice (viaAlias : Bool) (hi : Sym) (entryProof : Bool) :
   let seed := (passEvents { c with body } a
     [.formRef "s" direct, .formRef "q" direct, .formRef "u" direct]).1
   let holders := seed.holders.map fun h =>
-    { h with targets := [.cover (B "w") (2, h.name) []], pageExtent := false }
+    { h with targets := [.cover (B "w") (2, h.name) []] }
   let input := { seed with holders, refSubjects := [] }
   let sliced := if viaAlias then "u" else "s"
   let slice := StepR.range "Range<u64>" 0 2

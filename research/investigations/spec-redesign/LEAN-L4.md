@@ -2960,11 +2960,11 @@ the standard-axiom check and the three model runs passed. The full build
 failed on the existing covered-array re-slice and argument tests in
 `Fixtures/OwnershipCounterexamples.lean`. The first version of subject
 transport also substituted a saved source for a covered ordinary re-slice.
-Those fixtures ask for the written base after an explicit range step. Keep
-that question for a cover with a non-page suffix. An opaque target may be a
-captured page, so a cover with an empty suffix still needs the subject held at
-its binding. `Fixtures/OwnershipTargets.lean` checks aliasing with an exact
-page and both forms of cover.
+Those fixtures ask for the written base after an explicit range step, which
+is the entry value of a name the node has already rebound. That version kept
+the question for a cover with a non-page suffix; the rule of the ordinary
+covers below replaced the split. `Fixtures/OwnershipTargets.lean` checks
+aliasing with an exact page and both forms of cover.
 
 The [proof job on `8d4f1b971`](https://github.com/Ming-Research/Whitefoot/actions/runs/49775273749/job/153344174933)
 built the covered-array regression fixtures. The tail-argument record probe
@@ -2997,28 +2997,56 @@ checks a node where `s` and `q` name the same page with one and two captured
 elements, respectively. The node first rebinds `q` to `s^[0..1]`. For the
 next slice, the check refused the length proof about `s^[0..1]` even though
 formation succeeded. It accepted the two-element bound about entry `q^`
-even though formation failed. `rangeRejection` now follows the saved subject
-through successive range steps after a page selector. A suffix that reaches
-another storage place uses the written base as before, as do ordinary covered
-range projections. The [proof job on `e35c427a7`](https://github.com/Ming-Research/Whitefoot/actions/runs/49803845797/job/153442673996)
+even though formation failed. `rangeRejection` then followed the saved subject
+through successive range steps after a page selector and used the written base
+for the other covers; the rule of the ordinary covers below replaced that
+split. The [proof job on `e35c427a7`](https://github.com/Ming-Research/Whitefoot/actions/runs/49803845797/job/153442673996)
 accepted the first bound and refused the second, with the concrete formation
 results unchanged.
 
 The [proof job on `f41f75ef1`](https://github.com/Ming-Research/Whitefoot/actions/runs/49824771311/job/153516627399)
 reproduced both static errors when each page was held by a cover with an
 empty suffix. In that case the appended range step reveals nothing about the
-mapped target's origin. The reference holder now records whether one of its
-targets can carry a page extent. Aliases and re-slices preserve that fact,
-and joins keep it when either input supplies it. It is independent of path
-identity and adds at most one change per holder in a head's summary. A field
-or element projection gets its own extent source. The regression now also
-constructs the opaque targets through the header summary machinery. The
+mapped target's origin. A record on the reference holder of whether a target
+could carry a page extent, kept by aliases, re-slices and joins, made the
+check use the saved subject there. The
 [proof job on `ffc90bc6f`](https://github.com/Ming-Research/Whitefoot/actions/runs/49840639219/job/153573031974)
-passed the complete Lean check with that field. With the empty suffix the
+passed the complete Lean check with that record. With the empty suffix the
 fixture accepts the bound about the saved slice and refuses the bound about
-the entry `q^`, as it does for the cover that still shows the page step. This tests the Lean
-static judgment and the concrete formation of one node, not an append call
-or a loop run.
+the entry `q^`, as it does for the cover that still shows the page step. This
+tests the Lean static judgment and the concrete formation of one node, not an
+append call or a loop run. The rule of the ordinary covers below made the
+record unnecessary and removed it.
+
+**Ordinary covers.** The test review added `coverRebindSlice` in
+`Fixtures/OwnershipTargets.lean`: at entry `q` holds two slots and `s` and `u`
+four, each by a cover with no page step. The node rebinds `s` to `q^[0..2]`
+(and `u` to an alias of `s`), then slices `s^` (or `u^`) to three elements
+with a fact about the entry `s^`, which holds. The judgment accepted the slice
+and the formation failed, the same pair as the page case with the page step
+left out of the cover. The cause is the one the page cases found:
+`rangeRejection` asked about the written base `s^` for a cover without a page
+step, and a fact is read at node entry, where `s` is not the slice it holds
+once the node has rebound it. REF-4 asks `hi <= x.len` in the state before the
+step. The rule is now that of an exact path: `rangeRejection` asks about the
+base's subject, the place its variable holds in the state before the step
+(`lengthSubjects`), which is the written base where the node has not bound the
+variable and the saved source where it has. The split by the cover's
+suffix and the holder record are gone.
+
+The earlier `sliceAfterShortening` finding above (the fixture states only that
+the node check agrees) was this gap in the same function. Its two fixtures
+and `sliceArgument`, which accepted `view = &cur^[0..2]` and the argument
+`cur^[0..2]` after `cur` was shortened to one element, now state the bound of
+`cur^[0..1]`, the slice `cur` holds, as a fact true at entry where it is true.
+Where the request is longer than one element no true fact states it, and the
+judgment refuses it. `shorteningChecks` and `sliceArgumentChecks` return the
+judgment's verdict beside the concrete formation check and the first unrealized
+step: the verdict is `true` exactly where the formation check holds and `false`
+where it fails. `coveredWrites` states `cur^[0..2]` for its second slice. The
+concrete checks of those fixtures are unchanged; they no longer rely on the
+judgment accepting an overlong slice, so they read the premises beside the
+judgment's acceptance (`premisesBesideAcceptance`).
 
 After merging #1336, the [proof job on `a518b34d9`](https://github.com/Ming-Research/Whitefoot/actions/runs/49814905029/job/153481478489)
 reported two failures in `OwnershipTargets`. `transferBindMatches` compared
@@ -4396,7 +4424,8 @@ formation argument was being adapted to the new binding order.
   only. `Lowered.pr` in `proof/Fixtures/Lowering.lean` ignores the node
   number and supplies the same facts even before `cur` is bound. This
   example tests the node check and cannot establish `ProvesHolds` for
-  the whole run.
+  the whole run. (`rangeRejection` now asks about the slice `cur` holds
+  after the first event, so the judgment refuses the longer request.)
 
 To test whether a later binding hides an invalid formation, repeat both
 prefix requests with a final legal one-element binding of the same

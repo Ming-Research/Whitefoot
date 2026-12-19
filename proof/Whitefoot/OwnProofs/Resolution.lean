@@ -490,8 +490,8 @@ theorem Declared.restrict (h : Declared b a) (hs : Restricts a s) : Declared b s
   exact h y hy
 
 theorem Declared.bindRef (h : Declared b a) {x : String} (hx : b.isRef x = true) (ls : List (Loc Ty))
-    (subjects : List (Loc Ty × RPlace Ty) := []) (pageExtent : Bool := false) :
-    Declared b (a.bindRef x ls subjects pageExtent) := by
+    (subjects : List (Loc Ty × RPlace Ty) := []) :
+    Declared b (a.bindRef x ls subjects) := by
   intro g hg
   rcases List.mem_append.mp hg with hm | hm
   · exact h g (List.mem_filter.mp hm).1
@@ -564,7 +564,7 @@ theorem Declared.form (h : Declared b a) (c : Ctx Ty) {x : String} (hx : b.isRef
   unfold formRef
   split
   · exact h
-  · exact h.bindRef hx _ (lengthSubjects a p) _
+  · exact h.bindRef hx _ (lengthSubjects a p)
 
 theorem Declared.event {prog : Program Ty} {fn : Nat} {c : Ctx Ty} (h : Declared c.body a)
     (e : Ev Ty) (ht : evTyped c.tc prog fn c.body e = true) : Declared c.body (evStep c a e).1 := by
