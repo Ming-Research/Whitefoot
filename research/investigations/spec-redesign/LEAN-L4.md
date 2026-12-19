@@ -3094,6 +3094,37 @@ The [proof check on `4bdc13f2c`](https://github.com/Ming-Research/Whitefoot/acti
 passed the new fixture and the existing controls. The theorem table on
 that revision still lists `RowPrefixWindows` as open.
 
+#### One binding's witness at the next boundary (#1401)
+
+`OwnProofs/RowBinding.lean` proves the statement of `RowBindingShares` for
+one new binder, apart from one premise. The location of its source is chosen
+in the incoming store: the formation, the earlier records of the row and the
+captured selections all read that store for every binder of the event, a
+name the event rebinds included (`binding_formation`, `binding_ready`,
+`binding_location`). The event's reads leave the store alone and each
+binder's whole-binding write fixes its root at its own ordinal, so the next
+boundary holds the captured selection in the binder and every other root as
+it was (`binding_lookups`, `binding_stored`; the records come from
+`rowPrefixBindings`). `prefix_newest` shows that the newest record of a name
+in a row prefix binds what the store holds there, which gives the captured
+lookup the source location needs. The location and its known and mapped
+walks stay typed in the next store because the roots a walk reads are
+untouched (`known_eq`, `binding_finish`).
+
+The premise of `rowBindingShares_of_distinct` is that the frames of a stack
+holding the running frame's activation are that frame. `stackRootTy` finds
+the declared type of an atomic state by searching every frame of the stack
+for a binder holding it, so the write to the event's binders could change the
+search through another frame of the same activation. No proved statement in
+`proof/` gives the premise: `ReleaseOwners.lean` has it as a private
+invariant of sequential programs (`Active.distinct`, under `hseq`), and
+`ConcurrencyProof/MemberLineage` has `Stack.nodup` under premises of its own.
+`RowBindingShares` therefore stays open in `theorems.txt`. The check on
+`523c82a00` ([run 50486401415](https://github.com/Ming-Research/Whitefoot/actions/runs/50486401415))
+built `RowBinding.lean`; its only failure was the theorem table asking for
+the definition that stated the premise, which is now the theorem's own
+hypothesis.
+
 #### Binding and edit witnesses at one event (#1337)
 
 Can the two statements of part 5c4d follow from the current binding
