@@ -1,0 +1,33 @@
+fn at_least(value: u64, limit: u64) -> result: unit pure contract {
+  requires value >= limit;
+} {
+  return unit;
+}
+
+fn probe(y1: u64, y2: u64, other: u64) -> result: unit pure contract {
+  requires other <= 10_u64;
+} {
+  doc "invariant-meaning: flags set from y, an invariant about another value, then the tests; the invariant is a fact and cuts nothing.";
+  let ok1 = if y1 >= 5_u64 {
+    give 1_u64;
+  } else {
+    give 0_u64;
+  }
+  let ok2 = if y2 >= 5_u64 {
+    give 1_u64;
+  } else {
+    give 0_u64;
+  }
+  invariant other_bound: other <= 10_u64;
+  if ok1 >= 1_u64 {
+    if ok2 >= 1_u64 {
+      at_least(value: y1, limit: 5_u64);
+      at_least(value: y2, limit: 5_u64);
+    }
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

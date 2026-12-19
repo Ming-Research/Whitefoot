@@ -30,7 +30,9 @@ of those is probably not the next work.
 
 ## Authority and reading
 
-The active specification `spec/kernel-spec.md`, including its normative worked
+The active specification, `spec/kernel-spec.md` followed by
+`spec/kernel-appendix.md` ([specification and test
+integrity](#specification-and-test-integrity)), including its normative worked
 example, defines the language and toolchain judgments, and the conformance
 results state what the compiler implements. Compiler behavior, tests, the
 Lean model under `proof/`, archived code and design prose do not define the
@@ -58,6 +60,9 @@ describe evidence, not a workflow step.
 - The completion report also shows every specification change rule by rule,
   with its before and after behavior and the card that selected it or why it
   needed none.
+- A change that makes some form pass or fail changes that entry of the manual
+  (`docs/manual/`) in the same change, and the completion report names the
+  entries changed (review item V4).
 - Programs in this repository were written to exercise the compiler
   (decision `language-choices-are-made-on-merits` in
   `design/decisions/language.md`): a program that fails still witnesses a
@@ -78,22 +83,33 @@ Whitefoot's extra merge preconditions:
    checks, maintained compiler/runtime/program tests, specification and
    guidance checks, conformance structure and coverage, and the full native
    conformance adapter. Formatting and Rust API documentation are authoring
-   commands, performance comparison has its own workflow, and research is
-   never a gate dependency. `make check-groups` lists the groups and
+   commands, performance comparison is the measurements of `measure.yml`, and
+   research is never a gate dependency. `make check-groups` lists the groups and
    [Checks](#checks) says where each runs.
 2. Each specification change is recorded in `spec/log.md`.
 3. When the merge changes the concurrent map's runtime or its test,
    `map-sanitizers.yml` passes on the exact revision being merged.
-4. `sanitizers.yml` passes on the exact revision being merged: no sanitizer
-   reports on an accepted program
+4. `sanitizers.yml` and `io-hosts.yml` pass on the exact revision being
+   merged wherever its change from its merge base with `main` touches a path
+   their jobs read; `.github/change-scope.sh` names those paths and decides,
+   and a run whose change touches none passes saying so. The sanitizers
+   report nothing on an accepted program
    ([sanitized builds](design/decisions/compiler/command-line/sanitized-builds.md), decision
-   `sanitizers-run-in-their-own-workflow`).
-5. If the merge changes `spec/kernel-spec.md` or conformance evidence, the
+   `sanitizers-run-in-their-own-workflow`). Both run whole on each push to
+   `main` that is not an engine merge and every week in `weekly.yml`, which the
+   engine starts and which covers an engine merge, since the engine checked its
+   commit by hand before merging it. The owner decided the narrowing on
+   2026-11-26, because the sanitizers had failed in none of 38 merge checks,
+   each check spent 6 to 7 minutes on each of the two workflows, and two of
+   every three merges changed no compiler code.
+5. If the merge changes the active specification or conformance evidence, the
    pull request states what changed and its selection ground, answered
    against the exact revision being merged. The specification's bytes are its
    identity, the released archives are immutable, and git is the history.
-6. When the merge changes `spec/kernel-spec.md`, `proof/` or the conformance
-   cases, `proof.yml` passes on the exact revision being merged.
+6. When the merge changes the active specification, `spec/next/`, `proof/`,
+   the conformance cases, `tests/programs/bound_context_block_end.wf`, whose
+   bytes the Lean model states, or `.github/check-spec-next.py`, whose overlay
+   `proof.yml` reads, `proof.yml` passes on the exact revision being merged.
 
 **Conformance evidence** is `tests/conformance` case source and manifest
 content, its runner and adapter, gate-integrity tests, and any collection or
@@ -102,12 +118,14 @@ read.
 
 ## Specification and test integrity
 
-- The active specification `spec/kernel-spec.md` is editable on a work branch;
-  released `spec/kernel-spec-vN.md` archives are immutable, and
-  `compiler/build.rs` derives the active identity from its bytes. The file
-  carries no version and an amendment adds no archive, so two branches never
-  write the same line to claim a version. A branch's amendment lands as one
-  change:
+- The active specification is `spec/kernel-spec.md` followed by its appendix
+  file `spec/kernel-appendix.md`, which stays empty until the redesign's
+  appendices replace it; its bytes are the two files' concatenation. It is
+  editable on a work branch; released `spec/kernel-spec-vN.md` archives are
+  immutable, and `compiler/build.rs` derives the active identity from those
+  bytes. Neither file carries a version and an amendment adds no archive, so
+  two branches never write the same line to claim a version. A branch's
+  amendment lands as one change:
   1. Edit the rules under the bullets below.
   2. In the same change, add the `spec/log.md` entry at the top, headed
      `## <date> <title>` with no version, naming every rule added, changed or
@@ -121,12 +139,18 @@ read.
   names a version only to start a major version such as `v1.0`). Cite a new
   amendment by its date and title until it merges and by its version after.
   A milestone is archived by a separate change that edits no rule and adds
-  `spec/kernel-spec-<version>.md`, a copy of the active file.
+  `spec/kernel-spec-<version>.md`, a copy of the active specification's bytes.
 
   `make static` verifies the title, the log's entries and the archives, and
   `make design-ready` requires the new entry. A spec/compiler discrepancy is
   a technical defect; implementation convenience never selects language
   behavior.
+- `spec/next/` drafts the redesigned specification beside the active one and
+  has no authority until the one merge that makes it active
+  ([its README](spec/next/README.md)). A change to it needs no `spec/log.md`
+  entry; that merge's entry records every rule's change. `tests/conformance/next/`
+  holds the draft's verdict ledger and new cases, and a change to it states
+  its selection ground, as conformance evidence does.
 - State each normative fact once; use rule-ID cross-references elsewhere.
   Rule IDs have one definition and bracketed references resolve. Express
   conditions as total positive rules or table data, without exception clauses.
@@ -178,8 +202,12 @@ read.
 - `spec/kernel-spec.md`: normative syntax, semantics, judgments, boundaries
   and examples; not compiler convenience presented as law or editing history.
   `spec/log.md` holds its change log.
-- Whitefoot-kit's [writing guide](https://github.com/Ming-Research/Whitefoot-kit/blob/main/docs/writing.md): writer
-  problems, usable forms, examples, applicability and costs, for agents.
+- `docs/manual/`: the language manual, which says what Whitefoot code may and
+  may not be written and shows each boundary with an accepted and a rejected
+  program the gate checks; for the owner reviewing a change and for agents
+  writing Whitefoot programs. It is in Chinese, the owner's one exception to
+  English repository artifacts, under ASCII file names; it is the only such
+  manual, and `docs/manual/README.md` indexes it and gives an entry's shape.
 - `docs/safety-claims.md`: each safety claim with the specification rules and
   conformance cases it rests on, what the specification does not promise, and
   the trusted base; not a claim the specification does not state.
@@ -218,17 +246,24 @@ program execution.
 - `make static`, run by the static group of `gate.yml`, which adds the
   conformance structure, the performance instrument and the compiler's
   lint check: repository invariants, the specification
-  archives, the README and its translation changed together, prose
-  integrity, guidance references, Rust sources under `compiler/src/` over
+  archives, the draft specification's form, its rule map and its verdict
+  ledger, the README and its translation changed together, prose
+  integrity, guidance references, the manual's size limits (an example of 20
+  lines, a file of 16 KiB, the whole of 160 KiB; the owner raises them), Rust
+  sources under `compiler/src/` over
   4,000 lines listed in `.github/oversized-sources.txt`, the safety claims
   page against the specification and the conformance manifest, and the
   `design/skill` submodule's own tests. The wf-agents engine checks the design
   tree's form before it merges a work.
 - `make check`, on the revision to merge: the static group plus the compiler
   build, tests, the conformance adapter and the runtime. Its corpus group
-  compiles the example programs in `docs/guide/` and both READMEs under the
+  compiles the example programs in `docs/guide/`, `docs/manual/` and both
+  READMEs under the
   [guide's convention](docs/guide/README.md#writing-examples). `make check-groups`
-  lists the groups. `gate.yml` and `io-hosts.yml` check a push to `main`, a
+  lists the groups. `gate.yml` and `io-hosts.yml` check a push to `main` that
+  is not the merge of a work of the wf-agents engine (a commit with two
+  parents whose tree is its second parent's, from a `work-*` branch of this
+  repository: the engine checked that commit by hand before merging it), a
   push to a branch with an open ready pull request, the opening or reopening
   of a ready pull request, the event of marking one ready and a manual run;
   any other push, a draft pull request's included, skips their checks, and
@@ -242,46 +277,74 @@ program execution.
   exists in the checked head, and while it fails the correctness groups and
   `Gate on both platforms` do not run. The success of `Gate on both platforms`
   on the exact revision to be merged, a head current with `main`, is that
-  revision's `make check`. It needs `python3`, `jq`, LLD on Linux (`ld.lld`)
-  and the `time` utility.
-- Writing and the full check: a push to a draft pull request starts no gate,
-  so the result for what a change touches comes from a temporary workflow
-  (below). Once the review has passed, delete the `tmp-` file, merge `main`
-  into the branch, push, and start the full check on that head by hand:
+  revision's `make check`. It needs `python3`, `jq` and LLD on Linux
+  (`ld.lld`).
+- A push to a draft pull request skips the full check. While writing, use the
+  focused checks below. After review passes, remove any `tmp-` workflow files
+  before the full check. For a merge outside the engine, merge `main` into
+  the branch, push, and start the full check on that exact head with the
+  following commands.
   `gh workflow run gate.yml --ref <branch>`, `gh workflow run io-hosts.yml
   --ref <branch>` and `gh workflow run sanitizers.yml --ref <branch>`. Green
-  on that head is the last run: marking the pull request ready then starts no
-  second gate, I/O or sanitizer run for it. A red is fixed
-  with a temporary workflow again, and the full check is started again once
-  the review has seen the fix; a push after a green needs its own run.
-  `compute-regression.yml` runs when the pull request is marked ready and
-  skips no earlier hand-started run.
+  on that head is reused when marking the pull request ready. If a full check
+  fails, verify the fix with a focused check as needed, have it reviewed, and
+  run the full check on the new head. Each new head needs its own full check.
+- When a task calls for a performance measurement, use the affected build
+  or check's own timings for compiler or CI speed. If the task needs fresh
+  timings of generated programs on the compute kernels, request
+  `compute-regression` through `run_tests` before merge and report the result
+  in the pull request.
 - `make design-ready` runs in `design-readiness.yml`.
-- CI only: `io-hosts.yml`, on the same revisions as the gate (Linux io_uring
-  and Windows IOCP),
-  `sanitizers.yml` on the same revisions as the gate (the corpus target's
-  programs and running conformance cases, the cases also with `--par`, under
-  AddressSanitizer with UndefinedBehaviorSanitizer and under ThreadSanitizer;
-  any report fails it),
-  `map-sanitizers.yml` on every push to a PR that changes the concurrent
-  map's runtime or its test (that test under AddressSanitizer and
-  ThreadSanitizer, on the PR's head),
-  `proof.yml` on every push to a PR that changes the specification, `proof/`,
-  the conformance cases or that workflow, drafts included, and on such a push
-  to `main` (the Lean model's sentence coverage, its proofs and its run over
-  the conformance cases in its fragment, on the PR's head),
-  `compute-regression.yml` on ready PRs that touch measured inputs (paired
-  WF-to-WF timing; a draft shows it skipped; each push to `main` there only
-  builds and caches that commit's compiler for later PRs' merge-base
-  baselines), and `io-bench.yml`, `compute-bench.yml` and
-  `firn-check-time.yml` (Firn's check on the 14900K runner) on request, which
-  are experiments and never a gate.
+- CI only: `io-hosts.yml` (Linux io_uring and Windows IOCP) and
+  `sanitizers.yml` (the corpus target's programs and running conformance
+  cases, the cases also with `--par`, under AddressSanitizer with
+  UndefinedBehaviorSanitizer and under ThreadSanitizer; any report fails it),
+  each on the same revisions as the gate where the change touches a path its
+  jobs read (`.github/change-scope.sh`), and whole on each push to `main`
+  that is not an engine merge and in `weekly.yml`, which calls `io-hosts.yml`
+  and `sanitizers.yml` on `main`'s head and which the engine starts once a
+  week (`start_every` of `ci.nightly` in `wf-agents.toml`); the engine reads
+  its runs and says `main` is red while the latest fails,
+  `map-sanitizers.yml` on every push to a PR that changes the concurrent map's
+  runtime or its test (that test under AddressSanitizer and ThreadSanitizer, on
+  the PR's head),
+  `proof.yml` on every push to a PR that changes the specification, its draft
+  in `spec/next/`, `proof/`, the conformance cases,
+  `tests/programs/bound_context_block_end.wf`, the overlay's script
+  `.github/check-spec-next.py`, that workflow or its scripts for proof checking
+  and cache cleanup, drafts included,
+  and on such a push to `main` (both Lean models' sentence coverage, their
+  proofs, the draft model's theorem table, each model's run over the
+  conformance cases in its fragment, and the draft model's grammar data
+  against the draft's fences and its lexical, grammar and GIVE-1 judgment of
+  every case against the overlay, and the restored-cache regression with Lake
+  artifacts, on the PR's head),
+  the measurements `[ci.measure.<name>]` of `wf-agents.toml`
+  (`compiler-compare`, `compare-firn`, `compute-placement`,
+  `compute-regression`, `fast-check`, `firn-build`, `firn-bytes`,
+  `firn-check-time`, `hash-map-bench` and `interpreter-compare`: paired
+  timing, run by `measure.yml` on the engine-only NUC when an agent or the
+  owner names one, never on a push or a pull request; each is the file
+  `measure/<name>`, and a compiler it builds is kept by
+  `.github/measure-build-cache.sh`), and
+  `io-bench.yml`,
+  `compute-bench.yml` and `par-default-accept.yml` on request, which are
+  experiments and never a gate. The runs of the last three on the 14900K
+  (`par-suite`, `par-default-accept`, the competitor and echo sweeps) take the
+  whole machine and start only with the owner's nod.
 - The wf-agents engine (`wf-agents.toml`) starts `fast.yml` by hand to run
-  the Rust tests an agent names, and the `static` and `runtime` groups when
-  named. Before it merges a work, it starts `gate.yml`, `io-hosts.yml`,
+  the Rust tests and conformance cases an agent names, and the `static` and
+  `runtime` groups and the Lean check `proof` (the stages of `proof.yml`, run
+  on GitHub's machine and, where one fails, listing each Lean error's file,
+  line and column) when named; a request names the commit to check, so an
+  earlier commit of a branch is checked by a request of its own. GitHub restores
+  separate test and lint builds that `fast-state.yml` saves on each push to `main`.
+  A fast Lean check can also reuse the first successful cold or broad build
+  of its work for the same Lean configuration. Formal checks use only main's cache.
+  Before it merges a work, it starts `gate.yml`, `io-hosts.yml`,
   `sanitizers.yml`, `proof.yml`, `map-sanitizers.yml` and
   `design-readiness.yml` by hand on the commit to merge. Each such run reports
-  its results as JUnit XML (`.github/junit.py`); each file's header says how.
+  its results as JUnit XML; each file's header says how.
 - Compiler releases: `compiler-release.yml`, dispatched when a downstream
   project needs a main commit that has a successful gate run with macOS jobs
   (started by `gh workflow run gate.yml --ref <branch whose tip is the commit>
@@ -290,47 +353,76 @@ program execution.
   `wf-<12 hex digits>-bundled`, which carries clang and lld, or an unmerged
   commit's as experiment release `wf-exp-<12 hex digits>`, and
   `compiler-release-cleanup.yml` removes releases older than 30 days each
-  week, keeping the newest lightweight release of main and every bundled
-  release of main; each file's header gives the commands and contents
+  week, keeping the newest lightweight release of main, every bundled
+  release of main and each release `.github/compiler-release-keep.txt` names;
+  each file's header gives the commands and contents
   ([downstream releases](design/decisions/development/releases.md), decisions
-  `releases-are-made-by-hand-and-expire` and `bundled-main-releases-never-expire`).
-Every build, check, test and measurement runs in CI, never on a
-contributor's workstation. A focused result the existing workflows do not
-give, such as one test filter or a compiler probe over a set of cases, comes
-from a temporary workflow on the work branch: a file named `tmp-<name>.yml`
-that a push triggers, removed before the full check, which fails while one
-exists; such a step runs its command under `perl .github/run-check.pl`, for
+  `releases-are-made-by-hand-and-expire`, `bundled-main-releases-never-expire`
+  and `pinned-releases-are-kept-by-name`).
+Every build, check, test and measurement runs in CI. Use the existing named
+tests, checks and measurements where they give the result, including the
+`proof` check for the Lean models. For a focused result they cannot give,
+such as a compiler probe over a set of cases, commit a
+`.github/workflows/tmp-<name>.yml` file with a push trigger that matches the
+engine's trial branches.
+
+```yaml
+on:
+  push:
+    branches: ['wf-try/**']
+```
+
+Name the file in `run_tests`, for example `{"workflows":["tmp-example.yml"]}`.
+GitHub starts matching workflows when the engine pushes the commit to a
+trial branch covered by the filter above. The request names which results
+the engine reads. A matching push can start the workflow even if the request
+omits its name.
+The engine returns the first attempt's conclusion, job and step durations,
+and printed logs. Print what the work needs to the log, including anything
+also written to `$GITHUB_STEP_SUMMARY`.
+
+Run heavy commands in the temporary workflow under
+`perl .github/run-check.pl`, for
 example `perl .github/run-check.pl <label> cargo test --manifest-path
 compiler/Cargo.toml --profile gate --locked --offline --lib <filter>`.
 
 CI runs heavy commands under `perl .github/run-check.pl <label> <command> ...`,
 as the `make` targets do. It holds one host-wide lock,
 leaves Cargo and the test harness at every available processor unless
-`CARGO_BUILD_JOBS` or `RUST_TEST_THREADS` names fewer, prints wall, user and
-system time every 30 seconds, and stops a command after 30 minutes unless
+`CARGO_BUILD_JOBS` or `RUST_TEST_THREADS` names fewer, prints the wall time
+every 30 seconds and when the command ends, with the command's user and system
+time on Linux and macOS, and stops a command after 30 minutes unless
 `WHITEFOOT_CHECK_TIMEOUT` gives another limit in seconds. It compares each
 labeled stage with its budget in `.github/time-budgets.txt` without changing
-the command's status. Linux budgets are per CPU model: 1.1 times the maximum of
-at least its 20 most recent recorded runs, plus that maximum's distance above
-their median, rounded up to 5 s, with a 10 s floor.
-Models with fewer runs have no column unless the owner adds one; unknown models
-use the stage's largest Linux budget, with a note. macOS overruns are
-report-only, and so are the stages named in `WHITEFOOT_BUDGET_REPORT_ONLY`
-(comma-separated labels; the merge-base compiler build uses it, since its cache
-misses after a runner image change); Windows rows keep their rule.
-The final CI verdict fails on Linux and Windows overruns and on a missing row
-for any host. On a self-hosted runner, inspect an existing lock owner's PID
+the command's status. For each Linux stage and CPU model, count only runs of
+that stage on that model that ended with `exit 0`. Once at least 20 such runs
+are recorded, use the latest 50 or all available if fewer. Add 1.1 times the
+maximum to its distance above the median, round up to 5 s, and apply a 10 s floor.
+Models with fewer than 20 eligible runs have no column unless the owner adds
+one. Unknown models use the stage's largest Linux budget, with a note.
+macOS overruns and the stages named in `WHITEFOOT_BUDGET_REPORT_ONLY`
+(comma-separated labels, for a stage whose time a change of the runner's image
+moves) are report-only. Windows rows keep their rule.
+CI lists overruns in the budget step log. Gate also includes them in its job
+summary. A missing row, an unreadable table or a timing collection error
+fails the job. In a check requested by the engine, each stage job uploads
+its stage seconds and budgets (`.github/junit.py stages`). The engine reports
+overruns against the work before merge. Those reports do not block a merge.
+On a self-hosted runner, inspect an existing lock owner's PID
 instead of starting another heavy command, and after an uncatchable stop
 inspect the recorded PID and command before removing a stale lock.
 
-When a stage exceeds its budget, look at what the change adds to it and at the
-job's slowest cases and host; fix a cause you find or bring the raise to the
-owner, and re-run once when you cannot tell; an overrun the change plainly
-cannot cause is reported as runner variance, and an enforced overrun is
-cleared by a passing re-run. A raise is the owner's decision; recompute Linux
-values by the rule above; Windows raises add 10 s to the stage and its group,
-if any. Lower a budget when a change makes its stage much faster, and give a
-new labeled stage a budget. The `gate` Cargo profile builds the Rust compiler
+The architect is authorized to handle slow checks, timeouts and budget
+changes under these rules. Examine what the change adds to the stage, the
+job's slowest cases and its host. Fix any cause you can, and re-run once when
+the cause is unclear. Report an overrun as runner variance when the change
+plainly cannot account for it. Raise a budget only when the evidence justifies
+the new value, and keep actual slowdowns visible. Recompute Linux values from
+the recorded runs by the rule above. Windows raises add 10 s to the stage
+and its group, if any. Lower a budget when a change makes its stage much
+faster, and give a new labeled stage a budget.
+
+The `gate` Cargo profile builds the Rust compiler
 with optimization, debug assertions and overflow checks; it does not change
 how WF source is compiled. `WHITEFOOT_TEST_TIMINGS=<scratch TSV>`
 records the phases of the shared test helpers for a slow compiler test.

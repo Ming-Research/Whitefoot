@@ -35,7 +35,10 @@ import unittest
 
 PAGE = "docs/safety-claims.md"
 MANIFEST = "tests/conformance/manifest.jsonl"
-SPEC = "spec/kernel-spec.md"
+# The active specification's files, the core and then its appendix; its text
+# is their bytes in this order.
+SPEC = ("spec/kernel-spec.md", "spec/kernel-appendix.md")
+SPEC_NAME = " + ".join(SPEC)
 MAKEFILE = "Makefile"
 DRIVER = "compiler/src/bin/whitefootc.rs"
 BACKEND = "compiler/src/backend"
@@ -162,7 +165,7 @@ def claim_findings(root):
         findings.append(f"{PAGE}:{number}: {message}")
 
     page = (root / PAGE).read_text()
-    rules = spec_rules((root / SPEC).read_text())
+    rules = spec_rules("".join((root / part).read_text() for part in SPEC))
     cases, annotations = manifest_records((root / MANIFEST).read_text())
     makefile = (root / MAKEFILE).read_text()
     claims, headings, not_claimed, make_targets, problems = parse_page(page)
@@ -190,7 +193,7 @@ def claim_findings(root):
                 continue
             rule = named[1]
             if rule not in rules:
-                add(number, f"{rule} is not defined in {SPEC}")
+                add(number, f"{rule} is not defined in {SPEC_NAME}")
                 continue
             rejects, accepts, others = (CODE.findall(cell) for cell in cells[2:5])
             if not (rejects or accepts or others):
@@ -252,7 +255,7 @@ def claim_findings(root):
         rule = named[1]
         stated.add((cells[0], rule))
         if rule not in rules:
-            add(number, f"{rule} is not defined in {SPEC}")
+            add(number, f"{rule} is not defined in {SPEC_NAME}")
         elif " ".join(quote[1].split()) not in rules[rule]:
             add(number, f"the quotation does not occur verbatim in {rule}")
     for topic, rule in NOT_CLAIMED.items():
@@ -427,12 +430,13 @@ MAKEFILE_FIXTURE = "conformance-run:\n\t@true\n"
 
 
 class ClaimTests(unittest.TestCase):
-    def fixture(self, page=None, manifest=None, spec=None, makefile=None, files=None):
+    def fixture(self, page=None, manifest=None, spec=None, makefile=None, files=None, appendix=""):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         root = Path(temporary.name)
         for name, text in ((PAGE, page or page_fixture()), (MANIFEST, manifest or MANIFEST_FIXTURE),
-                           (SPEC, spec or SPEC_FIXTURE), (MAKEFILE, makefile or MAKEFILE_FIXTURE),
+                           (SPEC[0], spec or SPEC_FIXTURE), (SPEC[1], appendix),
+                           (MAKEFILE, makefile or MAKEFILE_FIXTURE),
                            *(FIXTURE_FILES if files is None else files).items()):
             path = root / name
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -517,19 +521,29 @@ class ClaimTests(unittest.TestCase):
         spec = SPEC_FIXTURE.replace("leaves resource availability", "leaves\nresource  availability")
         self.assertEqual(self.findings(spec=spec), [])
 
+    def test_rule_the_appendix_defines_resolves(self):
+        # The specification is the core followed by its appendix, so a row may
+        # cite a rule only the appendix defines, and one neither defines fails.
+        block = "[OP-4] A subscript carries\nthe bound i < len.\n\n"
+        self.assertIn(block, SPEC_FIXTURE)
+        core = SPEC_FIXTURE.replace(block, "")
+        self.assertEqual(self.findings(spec=core, appendix="# Kernel Specification Appendices\n\n" + block), [])
+        findings = self.findings(spec=core)
+        self.assertTrue(any("OP-4 is not defined in" in finding for finding in findings), findings)
+
     def test_missing_make_target(self):
         self.assertOne(self.findings(makefile="other:\n"), "`make conformance-run` is not a Makefile target")
 
     def test_real_page_goes_red_when_a_cited_case_changes(self):
         real = Path(__file__).resolve().parent.parent
-        page, manifest, spec, makefile = (
-            (real / name).read_text() for name in (PAGE, MANIFEST, SPEC, MAKEFILE))
+        page, manifest, spec, appendix, makefile = (
+            (real / name).read_text() for name in (PAGE, MANIFEST, *SPEC, MAKEFILE))
         claims = parse_page(page).claims
         rows = [cells for entries in claims.values() for _, cells in entries]
         tests = {path: (real / path).read_text(errors="replace")
                  for cells in rows for path in CODE.findall(cells[4])[1:]}
         self.assertTrue(tests)
-        self.assertEqual(claim_findings(self.fixture(page, manifest, spec, makefile, tests)), [])
+        self.assertEqual(claim_findings(self.fixture(page, manifest, spec, makefile, tests, appendix)), [])
         row = next(cells for cells in rows if CODE.findall(cells[3]))
         rule, case_id = CODE.fullmatch(row[0])[1], CODE.findall(row[3])[0]
         changed = []
@@ -539,7 +553,7 @@ class ClaimTests(unittest.TestCase):
                 record["rules"] = [other for other in record["rules"] if base_rule(other) != rule] or ["SCOPE-2"]
                 line = json.dumps(record)
             changed.append(line)
-        findings = claim_findings(self.fixture(page, "\n".join(changed) + "\n", spec, makefile, tests))
+        findings = claim_findings(self.fixture(page, "\n".join(changed) + "\n", spec, makefile, tests, appendix))
         self.assertTrue(any(f"{case_id} no longer cites {rule}" in f for f in findings), findings)
 
     def test_deleted_table_header(self):

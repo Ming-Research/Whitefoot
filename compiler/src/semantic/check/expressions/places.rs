@@ -6,6 +6,7 @@
 //! a reference step substitutes the path that reference names; every
 //! [OWN-7] judgment reads that same resolved place [REF-1].
 
+use crate::diagnostic_repairs::described;
 use crate::semantic::check::CheckContext;
 use crate::semantic::check::{DeclarationInventory, TypeContext};
 use std::collections::HashMap;
@@ -18,7 +19,7 @@ use crate::{
 
 use super::super::super::model::{
     CheckedContainerRoot, CheckedExpression, CheckedMeasure, CheckedMode, CheckedNominalKind,
-    CheckedOwnedTakeCleanup, CheckedPlaceStep, CheckedType, IntegerType,
+    CheckedOwnedTakeCleanup, CheckedPlaceStep, CheckedType, IntegerType, NominalId,
 };
 use super::super::super::places::{
     CapturedTerm, CapturedValue, PlaceRoot, PlaceStep, ResolvedPlace, WindowPart,
@@ -109,7 +110,7 @@ impl crate::semantic::place_render::PlaceNames for CheckerPlaceNames<'_, '_> {
                 .source
                 .and_then(|node| self.types.source_spellings.get(&node))
                 .cloned()
-                .unwrap_or_else(|| "?".to_owned())),
+                .unwrap_or_else(|| described("a computed value with no source spelling"))),
             _ => self.types.render_captured_offset(value, self.bindings),
         }
     }
@@ -124,18 +125,18 @@ pub(in crate::semantic::check) enum PlaceMember {
     /// A readonly field the prelude declares [TYPE-2, OP-15].
     Measure(CheckedMeasure),
     Field {
-        nominal: super::super::super::model::NominalId,
+        nominal: NominalId,
         index: u32,
         ty: CheckedType,
     },
     Payload {
-        nominal: super::super::super::model::NominalId,
+        nominal: NominalId,
         variant: u32,
         field: u32,
         ty: CheckedType,
     },
     BoxContent {
-        nominal: super::super::super::model::NominalId,
+        nominal: NominalId,
         ty: CheckedType,
     },
 }
@@ -183,6 +184,9 @@ pub(super) struct ElaboratedPlace {
     pub(super) mode: CheckedMode,
     pub(super) expression: CheckedExpression,
     pub(super) resolved: ResolvedPlaceSet,
+    /// [PROV-6] The first enclosing nodrop declaration from the root.
+    /// Reads and atomic updates use the same place without ending its owner.
+    pub(super) nodrop_owner: Option<NominalId>,
     /// [OP-15, MSR-1] the measure a trailing `.len`, `.cap` or
     /// `.head` reads. A measure selects no storage below itself, so it is
     /// always the last written suffix and the place it is read over is the
@@ -395,62 +399,43 @@ impl<'unit> Checker<'_, 'unit> {
                         },
                     );
                 }
-                // [OWN-1, WIN-3] an own-root payload consume requires the
-                // active variant's residual release judgment. The owned-take
-                // path and cleanup currently cover structs and Box shells
-                // only, so this judgment is incomplete for enum payloads.
-                // Keep element takes outside this compiler capability stop.
-                if place
-                    .resolved
-                    .identity
-                    .path
-                    .iter()
-                    .any(|step| matches!(step, PlaceStep::Payload { .. }))
-                    && place.resolved.identity.path.iter().all(|step| {
-                        matches!(
-                            step,
-                            PlaceStep::Field(_) | PlaceStep::Deref | PlaceStep::Payload { .. }
-                        )
-                    })
-                {
+                // [TYPE-9, PROV-6] judge owned projections before the
+                // capability stop for payload cleanup. Slot moves stay
+                // under [WIN-3] even if they also cross a field or a Box.
+                let path = &place.resolved.identity.path;
+                if path.iter().all(|step| {
+                    matches!(
+                        step,
+                        PlaceStep::Field(_) | PlaceStep::Deref | PlaceStep::Payload { .. }
+                    )
+                }) {
                     self.types.reject_runtime_content_move(
                         check_context,
                         use_node,
                         place.declaration,
                         place.ty,
-                        &place.resolved.identity.path,
+                        path,
                         bindings,
                     )?;
-                    return self
-                        .types
-                        .declarations
-                        .unsupported(UnsupportedSemanticFeature::CompositeValues, use_node);
-                }
-                // [TYPE-9, WIN-3] an owned path through Box content consumes
-                // its complete root. Keep the selected value separate from
-                // the residual fields and enclosing cells to be released.
-                if place
-                    .resolved
-                    .identity
-                    .path
-                    .iter()
-                    .any(|step| matches!(step, PlaceStep::Deref))
-                    && place
-                        .resolved
-                        .identity
-                        .path
-                        .iter()
-                        .all(|step| matches!(step, PlaceStep::Field(_) | PlaceStep::Deref))
-                {
-                    return self.types.check_box_unbox(
-                        check_context,
-                        use_node,
-                        node,
-                        place.declaration,
-                        place.ty,
-                        &place.resolved.identity.path,
-                        bindings,
-                    );
+                    self.types
+                        .reject_nodrop_projection(check_context, place.nodrop_owner, node)?;
+                    if path.iter().any(|step| matches!(step, PlaceStep::Payload { .. })) {
+                        return self
+                            .types
+                            .declarations
+                            .unsupported(UnsupportedSemanticFeature::CompositeValues, use_node);
+                    }
+                    if path.contains(&PlaceStep::Deref) {
+                        return self.types.check_box_unbox(
+                            check_context,
+                            use_node,
+                            node,
+                            place.declaration,
+                            place.ty,
+                            path,
+                            bindings,
+                        );
+                    }
                 }
                 // [WIN-3] there is no take operation and no hole: a move out
                 // of a place a reference names would leave storage no owner
@@ -718,6 +703,7 @@ impl<'unit> Checker<'_, 'unit> {
                 consume_root: false,
             },
             resolved: ResolvedPlaceSet::one(ResolvedPlace::binding(local.binding)),
+            nodrop_owner: None,
             measure: None,
             range_referent: false,
         })
@@ -908,6 +894,13 @@ impl<'unit> Checker<'_, 'unit> {
             let member = self
                 .types
                 .elaborate_place_member(check_context, suffix, place.ty)?;
+            if place.nodrop_owner.is_none()
+                && let PlaceMember::Field { nominal, .. } | PlaceMember::Payload { nominal, .. } =
+                    member
+                && self.types.nominal(nominal)?.linear
+            {
+                place.nodrop_owner = Some(nominal);
+            }
             place.expression = match member {
                 PlaceMember::Measure(measure) => {
                     place.measure = Some(measure);
@@ -1182,7 +1175,7 @@ impl<'unit> TypeContext<'unit> {
                 .tree
                 .first_child_with(place, Production::Pbase)?
                 .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
-            let usage = self.declarations.use_at_roles(
+            let usage = self.declarations.resolved_use_at_roles(
                 check_context,
                 base,
                 &[
@@ -1616,14 +1609,6 @@ impl<'unit> TypeContext<'unit> {
             .get(&declaration)
             .cloned()
             .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-        self.reject_runtime_content_move(
-            check_context,
-            use_node,
-            declaration,
-            referent,
-            resolved_path,
-            bindings,
-        )?;
         let path = self.checked_owned_take_path(local.ty, resolved_path)?;
         let mut cleanup = Vec::new();
         for action in self.owned_take_cleanup(check_context, local.ty, &path)? {
@@ -2207,7 +2192,7 @@ impl<'unit> TypeContext<'unit> {
                             (name, Some(local.ty))
                         }
                     }
-                    None => ("?".to_owned(), None),
+                    None => (described("a binding with no source spelling"), None),
                 }
             }
             PlaceRoot::Constant(constant) => {
@@ -2339,14 +2324,26 @@ impl<'unit> TypeContext<'unit> {
             CapturedTerm::Binding(binding) => {
                 match bindings.values().find(|local| local.binding == binding) {
                     Some(local) => self.declarations.declaration_spelling(local.declaration)?,
-                    None => "?".to_owned(),
+                    None => described("a binding with no source spelling"),
                 }
             }
             // The binding's spelling names a later value than the one this
-            // index read, and no source spelling names that one.
-            CapturedTerm::Superseded(_)
-            | CapturedTerm::SupersededPlace(_)
-            | CapturedTerm::Opaque => "?".to_owned(),
+            // index read, and no source spelling names that one, so the
+            // value is described.
+            CapturedTerm::Superseded(binding) => {
+                match bindings.values().find(|local| local.binding == binding) {
+                    Some(local) => described(&format!(
+                        "the value of {} before it was rewritten",
+                        self.declarations.declaration_spelling(local.declaration)?
+                    )),
+                    None => described("a binding with no source spelling"),
+                }
+            }
+            CapturedTerm::SupersededPlace(id) => described(&format!(
+                "the value of {} before it was rewritten",
+                self.render_resolved_place(&self.captured_places.get(id), bindings)?
+            )),
+            CapturedTerm::Opaque => described("a computed value with no source spelling"),
             CapturedTerm::Place(id) => {
                 self.render_resolved_place(&self.captured_places.get(id), bindings)?
             }

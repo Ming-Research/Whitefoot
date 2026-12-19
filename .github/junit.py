@@ -9,11 +9,16 @@ JUnit; this script reads what libtest and cargo print and writes it.
 
   junit.py job --job NAME --out FILE [--log FILE]... [--stamped]
                [--tests-step NAME] [--step OUTCOME NAME]...
+               [--named FILE] [--refused FILE] [--listed FILE] [--cases-log FILE]
+               [--budget-out SECONDS]
 
     The results of one job. Each Rust test a log reports is a testcase named
     as libtest names it (`programs::wfgrep::wfgrep_searches_a_real_tree_and_agrees_with_grep`),
     in a testsuite named for its test binary as cargo describes it
-    (`tests/corpus.rs`); a failed test holds what libtest printed for it. A
+    (`tests/corpus.rs`); a failed test holds what libtest printed for it.
+    Where libtest ran with `--report-time` its result line ends in the
+    test's seconds (`test a::b ... ok <1.234s>`), which the testcase's `time`
+    holds; a log without them gives no time. A
     test binary that cargo built (`Executable`) but never ran, or that ended
     before libtest printed its result line, is a testsuite with no testcase
     and an error, which the engine reads as a unit not built. Each step given
@@ -23,12 +28,49 @@ JUnit; this script reads what libtest and cargo print and writes it.
     name. `--stamped` reads logs whose lines begin with a time and a space,
     as gate.yml writes its stage log.
 
-  junit.py needs --out FILE
+    The fast workflow also gives the names it was asked for, one a line
+    (`--named`), the names it refused with the reason, a name and the reason
+    apart by a tab a line (`--refused`; each is a failed testcase of its name
+    that says the reason, so that the agent who named it is told the part to
+    name instead), what libtest listed of them in each binary before the run
+    (`--listed`, a log of `cargo test -- --list`), and the log of its run of
+    named conformance cases (`--cases-log`). That run is the corpus test
+    walking only the cases named, and the ledger test judging only the
+    entries named; each case is a testcase named `conformance/<id>`, and each
+    entry one named `ledger/<id>`, from the lines the adapter prints for it
+    (compiler/tests/conformance/adapter.rs and adapter/ledger.rs), and the
+    corpus test's own and the ledger test's own result there is not one.
+    `--budget-out SECONDS` says the run's time for its tests, that many seconds, was used up and the test running then was
+    stopped. Each named test that was running then, its binary stopped
+    before it gave a result, is a testcase with an error whose message
+    begins `stopped: the fast check's time ran out`, and each named test
+    that had not started is a skipped testcase whose message begins
+    `not run: the fast check's time was used up`, as the engine reads them;
+    the binaries the stop ended or kept from running are then not said to
+    be not built.
 
-    The results of the jobs a job needs, read from the JSON of the `needs`
-    context in the variable NEEDS: a testsuite of each job's key, with an
-    error where the job did not pass. For workflows whose jobs report no test
-    of their own, so that every run uploads results the engine can read.
+  junit.py stages --command NAME --job JOB --unit UNIT --out-dir DIR --record FILE... [--require-records]
+
+    The seconds each stage of one job took and the budget it was held to, as the
+    two files the engine reads from the artifact: `<JOB>/<NAME>.seconds.csv`
+    with the columns `command,step,unit,seconds`, a row for each stage that
+    ended, and `<JOB>/<NAME>.budgets.csv` with `command,step,unit,budget`, a
+    row for each stage that had a budget (the last when a label ran twice, so
+    that no key is given two budgets: the engine refuses the whole artifact
+    then). `command` is NAME, the workflow, `step` the stage's label and
+    `unit` UNIT, which distinguishes jobs with different budgets. The engine
+    displays JOB, the GitHub job name, from the directory. Each FILE is a record of overruns
+    (WHITEFOOT_TIME_BUDGET_RECORD of .github/run-check.pl); the stages are
+    read from `FILE.stages`, which run-check.pl writes one line a stage in:
+    label, seconds and budget in seconds, apart by tabs. After a successful
+    job, --require-records requires a nonempty stage file with budgets for
+    every FILE. After a failed job, the available stage data is still written.
+    A record with no stage file gives no row, and no budget row means no
+    budgets file.
+
+    A GitHub-hosted job with stage rows also writes `<JOB>/machine.csv` with
+    `cpu,architecture,vcpus,image,version` and one row for its runner. A
+    failure to record the machine is reported without affecting the timings.
 
   junit.py --self-test
 
@@ -36,12 +78,18 @@ JUnit; this script reads what libtest and cargo print and writes it.
 """
 
 import argparse
+import csv
+import io
 import json
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
+from contextlib import redirect_stderr
+from unittest.mock import patch
 from xml.sax.saxutils import escape, quoteattr
 
 # The most characters kept of what one failed test printed: its end, where
@@ -52,15 +100,31 @@ COLOUR = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 # Characters XML 1.0 cannot hold.
 NOT_XML = re.compile("[^\x09\x0a\x0d\x20-퟿-�\U00010000-\U0010ffff]")
 # Cargo's lines for a test binary it built and one it runs, each with the
-# binary's path under the target directory's `deps/`.
-RUNNING = re.compile(r"^\s+Running (\S.*) \(([^()]*deps[/\\][^()]*)\)$")
-EXECUTABLE = re.compile(r"^\s+Executable (\S.*) \(([^()]*deps[/\\][^()]*)\)$")
+# binary's path under the target directory's `deps/` or, in Cargo's
+# build-directory layout, its `build/<package>/<hash>/out/`.
+BINARY_PATH = r"[^()]*(?:deps|build[/\\][^()/\\]+[/\\][^()/\\]+[/\\]out)[/\\][^()]*"
+RUNNING = re.compile(r"^\s+Running (\S.*) \((" + BINARY_PATH + r")\)$")
+EXECUTABLE = re.compile(r"^\s+Executable (\S.*) \((" + BINARY_PATH + r")\)$")
 RESULT = re.compile(r"(?:^|\s)test (\S+)(?: - should panic)? \.\.\. (ok|FAILED|ignored(?:, .*)?)$")
+# The seconds `--report-time` ends a result line with, taken off before RESULT
+# reads the line, so that a log with them and a log without read the same.
+TIME = re.compile(r" <(\d+(?:\.\d+)?)s>$")
 OUTPUT = re.compile(r"^---- (\S+)(?: - should panic)? stdout ----$")
 LISTED = re.compile(r"^    (\S+)(?: - should panic)?$")
 SUMMARY = re.compile(r"^test result: (ok|FAILED)\.")
 COMPILE_ERROR = re.compile(r"^error(\[E\d+\])?: (?!test failed|\d+ targets? failed)")
 EXITED = re.compile(r"process didn't exit successfully")
+LIST_ENTRY = re.compile(r"^(\S+): test$")
+# The lines the conformance adapter prints of a case, and the ledger test of an
+# entry, it was asked for by name: `conformance/<id>` and `ledger/<id>`.
+CASE_PREFIXES = ("conformance/", "ledger/")
+CASE_NAME = r"((?:conformance|ledger)/\S+)"
+CASE_STARTED = re.compile(r"(?:^|\s)case " + CASE_NAME + r" started$")
+CASE_SAID = re.compile(r"(?:^|\s)case " + CASE_NAME + r" said (.*)$")
+CASE_UNKNOWN = re.compile(
+    r"(?:^|\s)case " + CASE_NAME + r": no (?:case of the manifest|entry of the ledger) has this id$")
+STOPPED = "stopped: the fast check's time ran out"
+NOT_RUN = "not run: the fast check's time was used up"
 
 
 def clean(text):
@@ -87,10 +151,13 @@ class Binary:
         self.name = name
         self.key = key
         self.cases = {}
+        self.times = {}
         self.outputs = {}
         self.listed = []
         self.ended = False
         self.why = None
+        self.started = []
+        self.unknown = []
 
 
 def parse(lines):
@@ -121,6 +188,18 @@ def parse(lines):
             if binary.why is None and EXITED.search(line):
                 binary.why = line.strip()
             continue
+        case = CASE_STARTED.search(line)
+        if case:
+            binary.started.append(case.group(1))
+            continue
+        case = CASE_SAID.search(line)
+        if case:
+            binary.outputs.setdefault(case.group(1), []).append(case.group(2))
+            continue
+        case = CASE_UNKNOWN.search(line)
+        if case:
+            binary.unknown.append(case.group(1))
+            continue
         if SUMMARY.match(line):
             binary.ended = True
             output = None
@@ -142,11 +221,14 @@ def parse(lines):
             if listed:
                 binary.listed.append(listed.group(1))
             continue
-        result = RESULT.search(line)
+        taken = TIME.search(line)
+        result = RESULT.search(TIME.sub("", line) if taken else line)
         if result:
             word = result.group(2)
             outcome = "passed" if word == "ok" else "failed" if word == "FAILED" else "skipped"
             binary.cases[result.group(1)] = outcome
+            if taken:
+                binary.times[result.group(1)] = taken.group(1)
             continue
         if EXITED.search(line):
             binary.why = line.strip()
@@ -156,17 +238,42 @@ def parse(lines):
     return built, ran, first_error
 
 
-def suite(name, cases=(), error=None):
+def listed(paths):
+    """Each name libtest listed, with the keys of the binaries that hold it."""
+    held = {}
+    key = None
+    for line in lines_of(paths, False):
+        running = RUNNING.match(line)
+        if running:
+            key = running.group(1) + " " + running.group(2)
+            continue
+        entry = LIST_ENTRY.match(line)
+        if entry and key is not None:
+            held.setdefault(entry.group(1), []).append(key)
+    return held
+
+
+def suite(name, cases=(), error=None, times=None):
+    """A testsuite. `times` maps a case to the seconds libtest reported."""
+    times = times or {}
     out = [f"  <testsuite name={quoteattr(clean(name))} tests=\"{len(cases)}\""
            f" failures=\"{sum(1 for _, o, _ in cases if o == 'failed')}\""
-           f" errors=\"{1 if error else 0}\""
-           f" skipped=\"{sum(1 for _, o, _ in cases if o == 'skipped')}\">"]
+           f" errors=\"{(1 if error else 0) + sum(1 for _, o, _ in cases if o == 'stopped')}\""
+           f" skipped=\"{sum(1 for _, o, _ in cases if o in ('skipped', 'not run'))}\">"]
     for case, outcome, said in cases:
         head = f"    <testcase name={quoteattr(clean(case))} classname={quoteattr(clean(name))}"
-        if outcome == "passed":
+        if case in times:
+            head += f' time="{times[case]}"'
+        if outcome == "passed" and said:
+            out.append(head + "><system-out>" + escape(clean(said)) + "</system-out></testcase>")
+        elif outcome == "passed":
             out.append(head + "/>")
         elif outcome == "skipped":
             out.append(head + "><skipped/></testcase>")
+        elif outcome == "not run":
+            out.append(head + f"><skipped message={quoteattr(clean(said))}/></testcase>")
+        elif outcome == "stopped":
+            out.append(head + f"><error message={quoteattr(clean(said))}/></testcase>")
         else:
             out.append(head + "><failure message=\"failed\">"
                        + escape(clean(said)) + "</failure></testcase>")
@@ -178,8 +285,61 @@ def suite(name, cases=(), error=None):
     return "\n".join(out)
 
 
-def job_results(job, logs, stamped, steps, tests_step):
+def job_results(job, logs, stamped, steps, tests_step,
+                named=(), held=None, cases_log=None, budget_out=None, refused=()):
     built, ran, first_error = parse(lines_of(logs, stamped))
+    # A run of named cases alone runs no binary of the ordinary run.
+    ordinary_ran = bool(ran) or not cases_log
+    case_run = None
+    if cases_log:
+        _, case_ran, _ = parse(lines_of([cases_log], stamped))
+        for binary in case_ran:
+            # The corpus test walked only the named cases: its own result is
+            # theirs, said case by case.
+            binary.cases = {k: v for k, v in binary.cases.items() if k.startswith(CASE_PREFIXES)}
+        case_run = case_ran[-1] if case_ran else None
+        ran = ran + case_ran
+    held = held or {}
+    # Under a stop for time, the binary that was running then, and every
+    # binary built and not started, is the stop's and not a unit not built.
+    stopped_key = None
+    if budget_out is not None and ran and not ran[-1].ended:
+        stopped_key = ran[-1].key
+    stopped_message = (f"{STOPPED}: the tests had {budget_out} s, used up while this test ran"
+                       if budget_out is not None else None)
+    not_run_message = (f"{NOT_RUN}: the tests had {budget_out} s, used up before this test started"
+                       if budget_out is not None else None)
+    added = {binary.key: [] for binary in ran}
+    reported = {case for binary in ran for case in binary.cases}
+    started_keys = {binary.key for binary in ran}
+    for name in named:
+        if name in reported:
+            continue
+        if name.startswith(CASE_PREFIXES):
+            if case_run is None:
+                if budget_out is not None:
+                    added.setdefault(None, []).append((name, "not run", not_run_message))
+                continue
+            if name in case_run.unknown:
+                continue
+            began = name in case_run.started
+            if budget_out is not None and case_run.key == stopped_key:
+                outcome = ("stopped", stopped_message) if began else ("not run", not_run_message)
+                added[case_run.key].append((name,) + outcome)
+            elif began or not case_run.ended or case_run.why:
+                said = ("the corpus test ended while it ran this case, before its verdict; the job's log says why"
+                        if began else "the corpus test ended before it reached this case; the job's log says why")
+                added[case_run.key].append((name, "failed", said))
+            continue
+        if budget_out is None:
+            continue
+        keys = held.get(name, [])
+        if not keys:
+            continue
+        if stopped_key in keys:
+            added[stopped_key].append((name, "stopped", stopped_message))
+        elif not any(key in started_keys for key in keys):
+            added.setdefault(None, []).append((name, "not run", not_run_message))
     suites = []
     problems = False
     any_failed = False
@@ -191,18 +351,28 @@ def job_results(job, logs, stamped, steps, tests_step):
                 any_failed = True
                 said = "\n".join(binary.outputs.get(case, [])).strip()[-KEPT:]
                 said = said or "the test failed; libtest printed nothing for it"
+            elif outcome == "passed":
+                # What the adapter said of a case that passed, such as an
+                # entry the draft's rules cannot yet judge.
+                said = "\n".join(binary.outputs.get(case, [])).strip()[-KEPT:]
             cases.append((case, outcome, said))
-        suites.append(suite(binary.name, cases))
-        if not binary.ended:
+        for case in added.get(binary.key, []):
+            any_failed = any_failed or case[1] == "failed"
+            cases.append(case)
+        suites.append(suite(binary.name, cases, times=binary.times))
+        if not binary.ended and binary.key != stopped_key:
             problems = True
             why = binary.why or "cargo printed no reason"
             suites.append(suite(binary.name, error=f"the test binary ended before libtest printed its result: {why}"))
-    started = {binary.key for binary in ran}
     for name, key in built:
-        if key not in started:
+        if key not in started_keys and budget_out is None and ordinary_ran:
             problems = True
             suites.append(suite(name, error="the test binary was built but did not run: cargo stopped before it"))
-    explained = any_failed and not problems
+    if added.get(None):
+        suites.append(suite(job, added[None]))
+    if refused:
+        suites.append(suite(job, [(name, "failed", why) for name, why in refused]))
+    explained = (any_failed or budget_out is not None) and not problems
     reasons = []
     for outcome, name in steps:
         if outcome in ("success", "skipped") and not (name == tests_step and outcome == "skipped"):
@@ -226,17 +396,6 @@ def job_results(job, logs, stamped, steps, tests_step):
     return suites
 
 
-def needs_results(needs):
-    suites = []
-    for key, value in needs.items():
-        result = (value or {}).get("result") or "unknown"
-        if result in ("success", "skipped"):
-            suites.append(suite(key))
-        else:
-            suites.append(suite(key, error=f"the job {key} ended in {result}; the run's list of jobs says which step"))
-    return suites
-
-
 def write(path, suites):
     directory = os.path.dirname(path)
     if directory:
@@ -248,9 +407,125 @@ def write(path, suites):
         handle.write("</testsuites>\n")
 
 
+def stage_rows(records, require_records):
+    """The stages the records name, each (label, seconds, budget), the budget a text, empty for none."""
+    rows = []
+    for record in records:
+        path = record + ".stages"
+        try:
+            with open(path, encoding="utf-8") as handle:
+                lines = handle.read().splitlines()
+        except FileNotFoundError:
+            if require_records:
+                raise
+            continue
+        first = len(rows)
+        for line in lines:
+            if not line.strip():
+                continue
+            fields = line.split("\t")
+            if len(fields) != 3 or not fields[0]:
+                raise ValueError("%s: not a stage line: %r" % (path, line))
+            float(fields[1])
+            if fields[2]:
+                float(fields[2])
+            rows.append(tuple(fields))
+        if require_records and (len(rows) == first or any(not budget for _, _, budget in rows[first:])):
+            raise ValueError(f"{path}: expected at least one stage and a budget for each stage")
+    return rows
+
+
+def write_stages(command, job, unit, out_dir, records, require_records=False):
+    """Write the timing files and return their directory if there are stage rows."""
+    rows = stage_rows(records, require_records)
+    for name in (command, job):
+        if name in ("", ".", "..") or re.search(r'[\\/:*?"<>|]', name):
+            raise ValueError(f"{name!r} cannot be used in a stage artifact path")
+    directory = os.path.join(out_dir, job)
+    os.makedirs(directory, exist_ok=True)
+    budgets = {}
+    for label, _, budget in rows:
+        if budget:
+            budgets[label] = budget
+    with open(os.path.join(directory, command + ".seconds.csv"), "w", encoding="utf-8", newline="") as handle:
+        out = csv.writer(handle, lineterminator="\n")
+        out.writerow(["command", "step", "unit", "seconds"])
+        for label, seconds, _ in rows:
+            out.writerow([command, label, unit, seconds])
+    budget_path = os.path.join(directory, command + ".budgets.csv")
+    if budgets:
+        with open(budget_path, "w", encoding="utf-8", newline="") as handle:
+            out = csv.writer(handle, lineterminator="\n")
+            out.writerow(["command", "step", "unit", "budget"])
+            for label, budget in budgets.items():
+                out.writerow([command, label, unit, budget])
+    elif os.path.exists(budget_path):
+        os.unlink(budget_path)
+    return directory if rows else None
+
+
+def runner_cpu():
+    if sys.platform == "linux":
+        with open("/proc/cpuinfo", encoding="utf-8") as handle:
+            info = handle.read()
+        models = re.findall(r"^model name[ \t]*:[ \t]*(.*)$", info, re.MULTILINE)
+        vcpus = len(re.findall(r"^processor[ \t]*:", info, re.MULTILINE))
+    elif sys.platform == "darwin":
+        cpu, count = subprocess.check_output(
+            ["sysctl", "-n", "machdep.cpu.brand_string", "hw.logicalcpu"],
+            encoding="utf-8", timeout=10).splitlines()
+        models = [cpu]
+        vcpus = int(count)
+    elif sys.platform == "win32":
+        *models, count = subprocess.check_output(
+            ["pwsh", "-NoProfile", "-NonInteractive", "-Command",
+             "$ErrorActionPreference = 'Stop'; "
+             "$processors = Get-CimInstance Win32_Processor; "
+             "$processors.Name; "
+             "($processors | Measure-Object -Property NumberOfLogicalProcessors -Sum).Sum"],
+            encoding="utf-8", timeout=10).splitlines()
+        vcpus = int(count)
+    else:
+        raise ValueError(f"no CPU probe for {sys.platform}")
+
+    models = {model.strip() for model in models}
+    if len(models) != 1:
+        raise ValueError("expected one CPU model")
+    cpu = models.pop()
+    if not cpu or re.search(r"[\x00-\x1f\x7f-\x9f]", cpu):
+        raise ValueError("invalid CPU model")
+    if vcpus <= 0:
+        raise ValueError("expected a positive number of logical processors")
+    return cpu, vcpus
+
+
+def write_machine(directory):
+    fields = {}
+    for name in ("RUNNER_ARCH", "ImageOS", "ImageVersion"):
+        value = os.environ.get(name, "").strip()
+        if not value or re.search(r"[\s\x00-\x1f\x7f-\x9f]", value):
+            raise ValueError(f"{name} is missing or invalid")
+        fields[name] = value
+    cpu, vcpus = runner_cpu()
+    with tempfile.TemporaryDirectory(dir=directory) as scratch:
+        path = os.path.join(scratch, "machine.csv")
+        with open(path, "w", encoding="utf-8", newline="") as handle:
+            out = csv.writer(handle, lineterminator="\n")
+            out.writerow(["cpu", "architecture", "vcpus", "image", "version"])
+            out.writerow([cpu, fields["RUNNER_ARCH"], vcpus, fields["ImageOS"], fields["ImageVersion"]])
+        os.replace(path, os.path.join(directory, "machine.csv"))
+
+
 def main(argv):
     parser = argparse.ArgumentParser(description="write JUnit XML for the wf-agents engine")
     commands = parser.add_subparsers(dest="command", required=True)
+    stages = commands.add_parser("stages")
+    stages.add_argument("--command", dest="stage_command", required=True)
+    stages.add_argument("--job", required=True)
+    stages.add_argument("--unit", required=True)
+    stages.add_argument("--out-dir", required=True)
+    stages.add_argument("--record", action="append", default=[], required=True)
+    stages.add_argument("--require-records", action="store_true")
     job = commands.add_parser("job")
     job.add_argument("--job", required=True)
     job.add_argument("--out", required=True)
@@ -258,13 +533,30 @@ def main(argv):
     job.add_argument("--stamped", action="store_true")
     job.add_argument("--tests-step")
     job.add_argument("--step", nargs=2, action="append", default=[], metavar=("OUTCOME", "NAME"))
-    needs = commands.add_parser("needs")
-    needs.add_argument("--out", required=True)
+    job.add_argument("--named")
+    job.add_argument("--refused")
+    job.add_argument("--listed", action="append", default=[])
+    job.add_argument("--cases-log")
+    job.add_argument("--budget-out", type=int)
     args = parser.parse_args(argv)
-    if args.command == "job":
-        write(args.out, job_results(args.job, args.log, args.stamped, args.step, args.tests_step))
-    else:
-        write(args.out, needs_results(json.loads(os.environ.get("NEEDS") or "{}")))
+    if args.command == "stages":
+        try:
+            directory = write_stages(args.stage_command, args.job, args.unit, args.out_dir, args.record,
+                                     args.require_records)
+        except (OSError, ValueError) as error:
+            print(f"stage timing collection failed: {error}", file=sys.stderr)
+            return 1
+        if directory and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted":
+            try:
+                write_machine(directory)
+            except (OSError, ValueError, subprocess.SubprocessError) as error:
+                print(f"stage timing machine unavailable for {args.job}: {error}", file=sys.stderr)
+        return 0
+    named = [name for name in lines_of([args.named], False) if name] if args.named else []
+    refused = [tuple(line.split("\t", 1)) for line in lines_of([args.refused], False)
+               if "\t" in line] if args.refused else []
+    write(args.out, job_results(args.job, args.log, args.stamped, args.step, args.tests_step,
+                                named, listed(args.listed), args.cases_log, args.budget_out, refused))
     return 0
 
 
@@ -297,8 +589,81 @@ test result: FAILED. 3 passed; 1 failed; 1 ignored; 0 measured; 0 filtered out; 
 error: test failed, to rerun pass `--lib`
 """
 
+WORKFLOWS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "workflows")
+
+NEEDS_XML = """\
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites>
+  <testsuite name="scope" tests="0" failures="0" errors="0" skipped="0">
+  </testsuite>
+  <testsuite name="reason" tests="0" failures="0" errors="0" skipped="0">
+  </testsuite>
+  <testsuite name="completion-linux" tests="0" failures="0" errors="1" skipped="0">
+    <error message="the job completion-linux ended in failure; the run's list of jobs says which step">the job completion-linux ended in failure; the run's list of jobs says which step</error>
+  </testsuite>
+  <testsuite name="completion-windows" tests="0" failures="0" errors="1" skipped="0">
+    <error message="the job completion-windows ended in cancelled; the run's list of jobs says which step">the job completion-windows ended in cancelled; the run's list of jobs says which step</error>
+  </testsuite>
+  <testsuite name="sanitized" tests="0" failures="0" errors="1" skipped="0">
+    <error message="the job sanitized ended in unknown; the run's list of jobs says which step">the job sanitized ended in unknown; the run's list of jobs says which step</error>
+  </testsuite>
+  <testsuite name="odd" tests="0" failures="0" errors="1" skipped="0">
+    <error message="the job odd ended in unknown; the run's list of jobs says which step">the job odd ended in unknown; the run's list of jobs says which step</error>
+  </testsuite>
+</testsuites>
+"""
+
+NEEDS_SAMPLE = {"scope": {"result": "success"}, "reason": {"result": "skipped"},
+                "completion-linux": {"result": "failure"}, "completion-windows": {"result": "cancelled"},
+                "sanitized": {}, "odd": None}
+
+
+def results_job_steps(text, name="Test results"):
+    """The steps, each a list of lines, of jobs with the given name or ID.
+
+    Reads only the layout the repository's workflows use (jobs at two spaces,
+    their keys at four, steps at six), with no YAML library."""
+    jobs, current = [], None
+    for line in text.split("\n"):
+        if re.match(r"  [A-Za-z0-9_-]+:\s*$", line):
+            current = []
+            jobs.append(current)
+        elif re.match(r"\S", line):
+            current = None
+        if current is not None:
+            current.append(line)
+    found = []
+    for job in jobs:
+        if f"    name: {name}" not in job and job[0] != f"  {name}:":
+            continue
+        steps = []
+        for line in job[job.index("    steps:") + 1:]:
+            if line.startswith("      - "):
+                steps.append([])
+            if steps:
+                steps[-1].append(line)
+        found.append(steps)
+    return found
+
+
+def step_run(step):
+    """The text of the `run: |` block of a step, without its indentation."""
+    if "        run: |" not in step:
+        return ""
+    body = []
+    for line in step[step.index("        run: |") + 1:]:
+        if line.strip() and not line.startswith(" " * 10):
+            break
+        body.append(line[10:])
+    return "\n".join(body).rstrip("\n") + "\n"
+
 
 class Tests(unittest.TestCase):
+    def setUp(self):
+        runner = patch.dict(os.environ, {"RUNNER_ENVIRONMENT": ""})
+        runner.start()
+        self.addCleanup(runner.stop)
+
     def log(self, text):
         handle = tempfile.NamedTemporaryFile("w", suffix=".log", delete=False)
         handle.write(text)
@@ -374,10 +739,517 @@ class Tests(unittest.TestCase):
         self.assertEqual(job_results("static", [], False, [("success", "static")], None),
                          [suite("static")])
 
-    def test_needs_say_each_job_that_did_not_pass(self):
-        text = "\n".join(needs_results({"scope": {"result": "success"}, "sanitized": {"result": "failure"}}))
-        self.assertIn('name="scope"', text)
-        self.assertIn('message="the job sanitized ended in failure', text)
+    def assert_batch_receipt_upload(self, step):
+        self.assertEqual(step[0].strip(), "- uses: actions/upload-artifact@v4")
+        lines = [line.strip() for line in step]
+        self.assertIn("if: ${{ inputs.batch_manifest != '' }}", lines)
+        self.assertIn("name: lot-check-${{ github.run_attempt }}", lines)
+        self.assertIn("path: ${{ runner.temp }}/lot-check.json", lines)
+        self.assertIn("if-no-files-found: error", lines)
+        self.assertFalse(any(line.startswith("continue-on-error:") for line in lines))
+
+    def test_fast_proof_uploads_its_stage_times_with_junit(self):
+        with open(os.path.join(WORKFLOWS, "fast.yml"), encoding="utf-8") as handle:
+            workflow = handle.read()
+        [proof] = results_job_steps(workflow, "proof")
+        [results] = results_job_steps(workflow, "results")
+        publishers = [step for step in proof if step[0].strip() == "- name: Write the stage seconds"]
+        self.assertEqual(len(publishers), 1, "the fast proof job must publish its stage seconds")
+        [budget_step] = [step for step in proof if step[0].strip() == "- name: Hold the proof stages to their budgets"]
+        [report_step] = [step for step in proof if step[0].strip() == "- name: Name the results"]
+        self.assertLess(proof.index(publishers[0]), proof.index(budget_step))
+        self.assertLess(proof.index(budget_step), proof.index(report_step))
+        self.assertIn("          TIMING: ${{ steps.timing.outcome }}", report_step)
+        self.assertIn("          BUDGET: ${{ steps.budget.outcome }}", report_step)
+        [upload] = [step for step in proof if "          name: junit-proof" in step]
+        self.assertIn("          path: ${{ runner.temp }}/junit", upload)
+        [merge] = [step for step in results if "          name: test-results" in step]
+        self.assertIn("          pattern: junit-*", merge)
+
+        with tempfile.TemporaryDirectory() as directory:
+            record = os.path.join(directory, "time-budget-overruns.txt")
+            output = os.path.join(directory, "junit")
+            os.mkdir(output)
+            os.mkdir(record + ".pending")
+            tools = os.path.join(directory, "proof-check")
+            os.mkdir(tools)
+            with open(record, "w", encoding="utf-8") as handle:
+                handle.write("  ENFORCED: proof-build-cached-wide took 558.0 s, over its 290 s linux budget\n")
+            with open(record + ".stages", "w", encoding="utf-8") as handle:
+                handle.write("proof-build-cached-wide\t558.020\t290\nproof-syntax\t1.000\t10\n")
+            xml = os.path.join(output, "proof.xml")
+            write(xml, [suite("proof")])
+            with open(xml, "rb") as handle:
+                before = handle.read()
+
+            def run(step, checkout=os.path.dirname(os.path.dirname(WORKFLOWS)), **env):
+                return subprocess.run(["bash", "-ec", step_run(step)], capture_output=True, text=True,
+                                      cwd=checkout,
+                                      env={**os.environ, "RUNNER_TEMP": directory, "PROOF_CHECK": tools,
+                                           "GITHUB_SHA": "HEAD", "GITHUB_OUTPUT": os.path.join(directory, "outputs"),
+                                           "STAGE": "success", "WHITEFOOT_TIME_BUDGET_RECORD": record, **env})
+
+            def report(stage, timing, budget, scratch=directory):
+                result = run(report_step, STAGE=stage, TIMING=timing, BUDGET=budget, RUNNER_TEMP=scratch)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                return ET.parse(os.path.join(scratch, "junit", "proof.xml")).find("testsuite/error")
+
+            def check_published(stage, scratch):
+                published = run(publishers[0], STAGE=stage, RUNNER_TEMP=scratch, RUNNER_ENVIRONMENT="github-hosted",
+                                RUNNER_ARCH="X64", ImageOS="proof-image", ImageVersion="20261216.42.0")
+                self.assertEqual(published.returncode, 0, published.stderr)
+                files = os.path.join(scratch, "junit", "proof")
+                for kind, values in (("seconds", ("558.020", "1.000")), ("budgets", ("290", "10"))):
+                    with open(os.path.join(files, f"proof.{kind}.csv"), encoding="utf-8") as handle:
+                        column = "budget" if kind == "budgets" else kind
+                        self.assertEqual(list(csv.reader(handle)), [
+                            ["command", "step", "unit", column],
+                            ["proof", "proof-build-cached-wide", "proof", values[0]],
+                            ["proof", "proof-syntax", "proof", values[1]],
+                        ])
+                with open(os.path.join(files, "machine.csv"), encoding="utf-8") as handle:
+                    header, machine = csv.reader(handle)
+                self.assertEqual(header, ["cpu", "architecture", "vcpus", "image", "version"])
+                cpu, architecture, vcpus, image, version = machine
+                self.assertTrue(cpu.strip())
+                self.assertGreater(int(vcpus), 0)
+                self.assertEqual((architecture, image, version), ("X64", "proof-image", "20261216.42.0"))
+
+            check_published("success", directory)
+            with open(xml, "rb") as handle:
+                self.assertEqual(handle.read(), before)
+            overrun = run(budget_step)
+            self.assertEqual(overrun.returncode, 0, overrun.stderr)
+            self.assertIn("overruns are listed and do not fail the job", overrun.stdout)
+            self.assertIsNone(report("success", "success", "success"))
+
+            failed = os.path.join(directory, "failed-proof")
+            check_published("failure", failed)
+            self.assertEqual(report("failure", "success", "success", failed).get("message"),
+                             "the step proof failed")
+
+            with open(record, "w", encoding="utf-8") as handle:
+                handle.write("  TABLE: missing proof-build budget\n")
+            bad_budget = run(budget_step)
+            self.assertEqual(bad_budget.returncode, 1, bad_budget.stdout + bad_budget.stderr)
+            self.assertIn("TIME BUDGET TABLE FAULT", bad_budget.stdout)
+            self.assertEqual(report("success", "success", "failure").get("message"),
+                             "the step Hold the proof stages to their budgets failed")
+
+            os.unlink(record + ".stages")
+            missing = run(publishers[0])
+            self.assertEqual(missing.returncode, 1, missing.stderr)
+            self.assertIn(record + ".stages", missing.stderr)
+            self.assertEqual(report("success", "failure", "success").get("message"),
+                             "the step Write the stage seconds failed")
+            self.assertEqual(report("failure", "failure", "failure").get("message").splitlines()[0],
+                             "the step proof failed")
+
+            os.rmdir(record + ".pending")
+            with open(record, "w", encoding="utf-8") as handle:
+                handle.write("  COLLECTION: proof-build-cached: could not create the stage record\n")
+            verdict_flag = os.path.join(directory, "verdict-output")
+            missing = run(publishers[0], GITHUB_OUTPUT=verdict_flag)
+            self.assertEqual(missing.returncode, 1, missing.stderr)
+            self.assertIn(record + ".stages", missing.stderr)
+            with open(verdict_flag, encoding="utf-8") as handle:
+                self.assertEqual(handle.read(), "recorded=true\n")
+            collection = run(budget_step)
+            self.assertEqual(collection.returncode, 1, collection.stdout + collection.stderr)
+            self.assertIn("STAGE TIMING COLLECTION FAILED", collection.stdout)
+            self.assertEqual(report("success", "failure", "failure").get("message"),
+                             "the step Write the stage seconds failed")
+
+            legacy_checkout = os.path.join(directory, "legacy-checkout")
+            os.makedirs(os.path.join(legacy_checkout, ".github"))
+            with open(os.path.join(legacy_checkout, ".github", "run-check.pl"), "w", encoding="utf-8") as handle:
+                handle.write("# Reports budget overruns only.\n")
+            with open(record, "w", encoding="utf-8") as handle:
+                handle.write("  ENFORCED: proof-build-cached exceeded its budget\n")
+            legacy = os.path.join(directory, "legacy")
+            skipped = run(publishers[0], checkout=legacy_checkout, RUNNER_TEMP=legacy, GITHUB_SHA="")
+            self.assertEqual(skipped.returncode, 0, skipped.stderr)
+            self.assertFalse(os.path.exists(legacy))
+            self.assertIsNone(report("success", "success", "skipped"))
+
+    def test_every_results_job_writes_its_xml_without_fetching_the_repository(self):
+        # The job `Test results` of a workflow says how each other job ended.
+        # It reads no file of the repository: a checkout of one needs github.com,
+        # and a runner that cannot reach it stalls the job to its time limit
+        # with no job of the run failed, as run 49665386792 of io-hosts.yml did.
+        found = {}
+        for name in sorted(os.listdir(WORKFLOWS)):
+            if name.endswith(".yml"):
+                with open(os.path.join(WORKFLOWS, name), encoding="utf-8") as handle:
+                    for steps in results_job_steps(handle.read()):
+                        found[name] = steps
+        self.assertTrue({"io-hosts.yml", "sanitizers.yml", "proof.yml", "design-readiness.yml",
+                         "map-sanitizers.yml"} <= set(found), sorted(found))
+        runs = {}
+        for name, steps in found.items():
+            heads = [step[0].strip() for step in steps]
+            expected = ["- name: Name the results"]
+            if name != "design-readiness.yml":
+                expected += ["- uses: actions/download-artifact@v4", "- name: Check the stage files"]
+                self.assertIn("pattern: stages-*", "\n".join(steps[1]))
+                self.assertIn("path: ${{ runner.temp }}/junit", "\n".join(steps[1]))
+            expected += ["- uses: actions/upload-artifact@v4"] * 2
+            self.assertEqual(heads, expected, name)
+            results_upload = "\n".join(steps[-2])
+            self.assertIn("name: test-results", results_upload)
+            self.assertIn("path: ${{ runner.temp }}/junit", results_upload)
+            if name != "design-readiness.yml":
+                self.assertIn("if-no-files-found: error", results_upload)
+            self.assert_batch_receipt_upload(steps[-1])
+            runs[name] = step_run(steps[0])
+            self.assertTrue(runs[name], name + " has no run text in its named step")
+        self.assertEqual(len(set(runs.values())), 1, "the named steps differ between workflows")
+        needs = NEEDS_SAMPLE
+        temp = tempfile.mkdtemp()
+        subprocess.run(["sh", "-c", next(iter(runs.values()))], check=True,
+                       env={**os.environ, "NEEDS": json.dumps(needs), "RUNNER_TEMP": temp, "LOT_CHECK": ""})
+        receipt_path = os.path.join(temp, "lot-check.json")
+        self.assertFalse(os.path.exists(receipt_path))
+        with open(os.path.join(temp, "junit", "Test results.xml"), encoding="utf-8") as handle:
+            text = handle.read()
+        suites = {each.get("name"): each for each in ET.fromstring(text).iter("testsuite")}
+        self.assertEqual(list(suites), list(needs))
+        self.assertEqual([name for name, each in suites.items() if each.find("error") is None],
+                         ["scope", "reason"])
+        failed = "the job {} ended in {}; the run's list of jobs says which step"
+        for name, result in [("completion-linux", "failure"), ("completion-windows", "cancelled"),
+                             ("sanitized", "unknown"), ("odd", "unknown")]:
+            self.assertEqual(suites[name].find("error").get("message"), failed.format(name, result))
+        self.assertEqual(text, NEEDS_XML)
+        receipt = {"commit": "a" * 40, "sha256": "b" * 64, "workflow": "proof.yml", "run": 23}
+        subprocess.run(["sh", "-c", next(iter(runs.values()))], check=True,
+                       env={**os.environ, "NEEDS": json.dumps(needs), "RUNNER_TEMP": temp,
+                            "LOT_CHECK": json.dumps(receipt), "GITHUB_RUN_ATTEMPT": "3"})
+        with open(receipt_path, encoding="utf-8") as handle:
+            self.assertEqual(json.load(handle), {**receipt, "attempt": 3})
+        with open(os.path.join(temp, "junit", "Test results.xml"), encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), NEEDS_XML)
+
+    def test_gate_uploads_the_receipt_separately_from_merged_results(self):
+        with open(os.path.join(WORKFLOWS, "gate.yml"), encoding="utf-8") as handle:
+            [steps] = results_job_steps(handle.read(), "Gate on both platforms")
+        [merge] = [step for step in steps if step[0].strip() == "- uses: actions/upload-artifact/merge@v4"]
+        self.assertIn("name: test-results", "\n".join(merge))
+        self.assertIn("pattern: junit-*", "\n".join(merge))
+        save, upload = steps[-2:]
+        self.assertEqual(save[0].strip(), "- name: Save the checked batch")
+        self.assert_batch_receipt_upload(upload)
+        receipt = {"commit": "a" * 40, "sha256": "b" * 64, "workflow": "gate.yml", "run": 23}
+        with tempfile.TemporaryDirectory() as directory:
+            command = ["sh", "-ec", step_run(save)]
+            env = {**os.environ, "RUNNER_TEMP": directory, "GITHUB_RUN_ATTEMPT": "3"}
+            self.assertNotEqual(subprocess.run(command, env={**env, "LOT_CHECK": ""}).returncode, 0)
+            subprocess.run(command, check=True, env={**env, "LOT_CHECK": json.dumps(receipt)})
+            with open(os.path.join(directory, "lot-check.json"), encoding="utf-8") as handle:
+                self.assertEqual(json.load(handle), {**receipt, "attempt": 3})
+
+    def stage_files(self, lines_by_record, command="gate", unit="unit-part-1 (ubuntu-24.04)"):
+        directory = tempfile.mkdtemp()
+        records = []
+        for index, lines in enumerate(lines_by_record):
+            record = os.path.join(directory, "record%d" % index)
+            if lines is not None:
+                with open(record + ".stages", "w", encoding="utf-8") as handle:
+                    handle.write("".join(line + "\n" for line in lines))
+            records.append(record)
+        out = os.path.join(directory, "out")
+        write_stages(command, unit, unit, out, records)
+        return os.path.join(out, unit)
+
+    def test_stages_write_the_seconds_and_the_budgets_the_engine_reads(self):
+        out = self.stage_files([["compiler/lint\t12.500\t120", "check/unit\t70.000\t", "compiler/lint\t11.000\t100"],
+                                None, ["windows-corpus\t3.250\t60"]])
+        self.assertEqual(sorted(os.listdir(out)),
+                         ["gate.budgets.csv", "gate.seconds.csv"])
+        with open(os.path.join(out, "gate.seconds.csv"), encoding="utf-8") as handle:
+            seconds = handle.read()
+        unit = "unit-part-1 (ubuntu-24.04)"
+        self.assertEqual(seconds, "command,step,unit,seconds\n"
+                         "gate,compiler/lint,%s,12.500\ngate,check/unit,%s,70.000\n"
+                         "gate,compiler/lint,%s,11.000\ngate,windows-corpus,%s,3.250\n" % ((unit,) * 4))
+        # One budget a stage, the last of a label that ran twice, none for a
+        # stage without one: the engine refuses an artifact that gives a step
+        # two budgets.
+        with open(os.path.join(out, "gate.budgets.csv"), encoding="utf-8") as handle:
+            budgets = handle.read()
+        self.assertEqual(budgets, "command,step,unit,budget\ngate,compiler/lint,%s,100\n"
+                         "gate,windows-corpus,%s,60\n" % (unit, unit))
+
+    def test_stage_artifact_directory_names_the_github_job(self):
+        with tempfile.TemporaryDirectory() as directory:
+            record = os.path.join(directory, "record")
+            with open(record + ".stages", "w", encoding="utf-8") as handle:
+                handle.write("conformance\t1.000\t5\n")
+            out = os.path.join(directory, "artifact")
+            job = "asan conformance 1 of 3"
+            unit = "asan conformance 1/3"
+            run = subprocess.run([sys.executable, "-B", __file__, "stages", "--command", "sanitizers",
+                                  "--job", job, "--unit", unit, "--out-dir", out, "--record", record],
+                                 capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertEqual(os.listdir(out), [job])
+            with open(os.path.join(out, job, "sanitizers.seconds.csv"), encoding="utf-8") as handle:
+                self.assertEqual(handle.read(), f"command,step,unit,seconds\nsanitizers,conformance,{unit},1.000\n")
+
+    def test_stages_without_a_budget_or_a_record_write_a_header_only_seconds_file(self):
+        out = self.stage_files([["compiler/lint\t1.000\t"]])
+        self.assertEqual(os.listdir(out), ["gate.seconds.csv"])
+        out = self.stage_files([None, None])
+        with open(os.path.join(out, "gate.seconds.csv"), encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), "command,step,unit,seconds\n")
+        self.assertEqual(len(os.listdir(out)), 1)
+
+    def test_a_unit_with_a_comma_is_quoted_and_a_stage_line_that_is_none_is_refused(self):
+        out = self.stage_files([["a\t1.000\t5"]], unit="x, y")
+        with open(os.path.join(out, "gate.budgets.csv"), encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), 'command,step,unit,budget\ngate,a,"x, y",5\n')
+        for bad in ("only-a-label", "a\tsoon\t5", "a\t1.000\tlater", "\t1.000\t5"):
+            with self.assertRaises(ValueError, msg=bad):
+                self.stage_files([[bad]])
+
+    def test_the_stages_command_writes_into_the_directory_it_is_given(self):
+        directory = tempfile.mkdtemp()
+        with open(os.path.join(directory, "record.stages"), "w", encoding="utf-8") as handle:
+            handle.write("compiler/lint\t2.000\t30\n")
+        out = os.path.join(directory, "junit")
+        self.assertEqual(main(["stages", "--command", "sanitizers", "--job", "asan", "--unit", "asan", "--out-dir", out,
+                               "--record", os.path.join(directory, "record")]), 0)
+        self.assertEqual(sorted(os.listdir(os.path.join(out, "asan"))), ["sanitizers.budgets.csv", "sanitizers.seconds.csv"])
+
+    def test_missing_machine_information_keeps_the_timing_files(self):
+        version = "20261216.42.0"
+        cases = (
+            ("missing image version", "", True, None, "ImageVersion"),
+            ("failed CPU probe", version, True, subprocess.CalledProcessError(1, "pwsh"), "pwsh"),
+            ("conflicting CPU models", version, True, "Model A\nModel B\n4\n", "expected one CPU model"),
+            ("no stage rows", version, False, None, ""),
+        )
+        for case, image_version, has_stage, response, message in cases:
+            with self.subTest(case), tempfile.TemporaryDirectory() as directory:
+                record = os.path.join(directory, "record")
+                if has_stage:
+                    with open(record + ".stages", "w", encoding="utf-8") as handle:
+                        handle.write("test/example\t1.000\t10\n")
+                out = os.path.join(directory, "out")
+                env = {"RUNNER_ENVIRONMENT": "github-hosted", "RUNNER_ARCH": "X64",
+                       "ImageOS": "win25", "ImageVersion": image_version}
+                error = io.StringIO()
+                with (patch.dict(os.environ, env), patch.object(sys, "platform", "win32"),
+                      patch.object(subprocess, "check_output", side_effect=[response]) as probe,
+                      redirect_stderr(error)):
+                    self.assertEqual(main(["stages", "--command", "gate", "--job", "job", "--unit", "unit",
+                                           "--out-dir", out, "--record", record]), 0)
+                self.assertEqual(probe.called, response is not None)
+                files = {"gate.seconds.csv": "command,step,unit,seconds\n"}
+                if has_stage:
+                    files["gate.seconds.csv"] += "gate,test/example,unit,1.000\n"
+                    files["gate.budgets.csv"] = "command,step,unit,budget\ngate,test/example,unit,10\n"
+                job_dir = os.path.join(out, "job")
+                self.assertEqual(set(os.listdir(job_dir)), set(files))
+                for name, expected in files.items():
+                    with open(os.path.join(job_dir, name), encoding="utf-8") as handle:
+                        self.assertEqual(handle.read(), expected)
+                if message:
+                    self.assertIn(message, error.getvalue())
+                else:
+                    self.assertEqual(error.getvalue(), "")
+
+    def test_a_successful_job_requires_every_stage_record(self):
+        with tempfile.TemporaryDirectory() as directory:
+            record = os.path.join(directory, "record")
+            chain = record + ".native"
+            out = os.path.join(directory, "out")
+            with open(record + ".stages", "w", encoding="utf-8") as handle:
+                handle.write("within\t1.000\t5\n")
+            command = [sys.executable, "-B", __file__, "stages", "--command", "io-hosts", "--job", "windows", "--unit", "windows",
+                       "--out-dir", out, "--record", record, "--record", chain, "--require-records"]
+            for lines in (None, "", "within\t1.000\t\n"):
+                if lines is not None:
+                    with open(chain + ".stages", "w", encoding="utf-8") as handle:
+                        handle.write(lines)
+                run = subprocess.run(command, capture_output=True, text=True)
+                self.assertEqual(run.returncode, 1, run.stderr)
+                self.assertIn("stage timing collection failed", run.stderr)
+                self.assertIn(chain + ".stages", run.stderr)
+            with open(chain + ".stages", "w", encoding="utf-8") as handle:
+                handle.write("native\t1.000\t5\n")
+            subprocess.run(command, check=True)
+            self.assertEqual(sorted(os.listdir(os.path.join(out, "windows"))), ["io-hosts.budgets.csv", "io-hosts.seconds.csv"])
+
+    def stage_check(self, workflows):
+        scripts = []
+        for workflow in workflows:
+            job = "Gate on both platforms" if workflow == "gate" else "Test results"
+            with open(os.path.join(WORKFLOWS, workflow + ".yml"), encoding="utf-8") as handle:
+                [steps] = results_job_steps(handle.read(), job)
+            [check] = [step for step in steps if step[0].strip() == "- name: Check the stage files"]
+            self.assertNotIn(".result == 'success'", next((line for line in check if "if:" in line), ""))
+            scripts.append(step_run(check))
+        self.assertTrue(scripts[0])
+        self.assertEqual(len(set(scripts)), 1)
+        return scripts[0]
+
+    def test_gate_downloads_the_artifact_it_just_merged(self):
+        import contextlib
+        import hashlib
+        import io
+        from pathlib import Path
+        import time
+        from unittest.mock import patch
+        import zipfile
+
+        workflow = Path(WORKFLOWS, "gate.yml").read_text(encoding="utf-8")
+        [steps] = results_job_steps(workflow, "Gate on both platforms")
+        downloads = [step for step in steps if step[0].strip() == "- name: Download merged test results"]
+        self.assertEqual(len(downloads), 1, "Gate needs a download step that uses its own merge output")
+        [download] = downloads
+        self.assertIn("          ARTIFACT_ID: ${{ steps.merge-results.outputs.artifact-id }}", download)
+        self.assertIn("          ARTIFACT_DIGEST: ${{ steps.merge-results.outputs.artifact-digest }}", download)
+        script = step_run(download).splitlines()
+        self.assertEqual(script[0], "python3 -B - <<'PY_DOWNLOAD_RESULTS'")
+        self.assertEqual(script[-1], "PY_DOWNLOAD_RESULTS")
+        code = compile("\n".join(script[1:-1]), "gate.yml download step", "exec")
+
+        paths = {"static.xml": "<testsuites/>", "static/gate.seconds.csv": "seconds\n",
+                 "static/machine.csv": "cpu,architecture,vcpus,image,version\nXeon,X64,4,ubuntu24,20261216.42.0\n",
+                 "static/gate.budgets.csv": "budgets\n"}
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w") as zipped:
+            for name, contents in paths.items():
+                zipped.writestr(name, contents)
+        good_zip = archive.getvalue()
+        bad_zip = b"incomplete ZIP"
+        # Change the last stored member without updating its CRC or size.
+        bad_crc_zip = good_zip.replace(b"budgets\n", b"corrupt\n", 1)
+        filename = "résultat.xml"
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w") as zipped:
+            zipped.writestr(filename, "<testsuites/>")
+        # Preserve the ZIP headers and UTF-8 flag while corrupting the filename.
+        bad_name_zip = archive.getvalue().replace(filename.encode(), b"\xff" + filename.encode()[1:])
+        command = ["gh", "api", "repos/test/repo/actions/artifacts/42/zip"]
+        missing = subprocess.CalledProcessError(1, command, stderr=b"gh: HTTP 404")
+        timeout = subprocess.TimeoutExpired(command, 20)
+        cases = (
+            ("first read", [good_zip], good_zip, ""),
+            ("temporary absence", [missing, good_zip], good_zip, ""),
+            ("temporary timeout", [timeout, good_zip], good_zip, ""),
+            ("persistent absence", [missing] * 4, good_zip, "42.*404"),
+            ("wrong bytes", [bad_zip] * 4, good_zip, "42.*digest"),
+            ("invalid ZIP", [bad_zip], bad_zip, "42.*ZIP"),
+            ("invalid UTF-8 filename", [bad_name_zip], bad_name_zip, "42.*ZIP.*utf-8"),
+            ("CRC failure after successful members", [bad_crc_zip], bad_crc_zip, "42.*ZIP.*Bad CRC-32"),
+        )
+        for name, answers, expected_bytes, error in cases:
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as directory:
+                env = {"RUNNER_TEMP": directory, "GITHUB_REPOSITORY": "test/repo",
+                       "GITHUB_RUN_ID": "1", "GITHUB_RUN_ATTEMPT": "2", "ARTIFACT_ID": "42",
+                       "ARTIFACT_DIGEST": hashlib.sha256(expected_bytes).hexdigest()}
+                responses = [subprocess.CompletedProcess(command, 0, stdout=answer) if isinstance(answer, bytes)
+                             else answer for answer in answers]
+                with (patch.dict(os.environ, env), patch.object(subprocess, "run", side_effect=responses) as call,
+                      patch.object(time, "sleep") as wait, contextlib.redirect_stdout(io.StringIO())):
+                    if error:
+                        with self.assertRaisesRegex(SystemExit, error):
+                            exec(code, {})
+                    else:
+                        exec(code, {})
+                self.assertEqual(call.call_count, len(answers))
+                self.assertEqual(wait.call_count, len(answers) - 1)
+                for attempted in call.call_args_list:
+                    self.assertEqual(attempted.args[0], command)
+                    self.assertGreater(attempted.kwargs["timeout"], 0)
+                result = Path(directory, "junit")
+                if error:
+                    self.assertFalse(result.exists())
+                else:
+                    self.assertEqual({path: (result / path).read_text(encoding="utf-8") for path in paths}, paths)
+
+    def test_stage_check_distinguishes_missing_pairs_from_a_scope_skip(self):
+        script = self.stage_check(("io-hosts", "proof"))
+        with tempfile.TemporaryDirectory() as directory:
+            out = os.path.join(directory, "junit")
+            record = os.path.join(directory, "record")
+            with open(record + ".stages", "w", encoding="utf-8") as handle:
+                handle.write("check/example\t1.000\t10\n")
+            linux = "completion-linux (ubuntu-24.04)"
+            windows = "completion-windows (windows-latest)"
+            write_stages("io-hosts", linux, linux, out, [record])
+
+            def run(jobs):
+                return subprocess.run(["sh", "-ec", script], capture_output=True, text=True,
+                                      env={**os.environ, "RUNNER_TEMP": directory, "STAGE_COMMAND": "io-hosts",
+                                           "STAGE_JOBS": json.dumps(dict.fromkeys(jobs, "success"))})
+
+            self.assertEqual(run([]).returncode, 0)
+            missing = run([windows])
+            self.assertEqual(missing.returncode, 1, missing.stderr)
+            self.assertIn(windows + "/io-hosts.seconds.csv", missing.stderr)
+            write_stages("io-hosts", windows, windows, out, [record])
+            self.assertEqual(run([linux, windows]).returncode, 0)
+            os.unlink(os.path.join(out, windows, "io-hosts.budgets.csv"))
+            partial = run([linux, windows])
+            self.assertEqual(partial.returncode, 1, partial.stderr)
+            self.assertIn(windows + "/io-hosts.budgets.csv", partial.stderr)
+
+    def test_a_failed_matrix_checks_each_successful_job_even_with_another_complete_pair(self):
+        script = self.stage_check(("gate", "sanitizers", "map-sanitizers"))
+        matrices = {
+            "gate": (["static (ubuntu-24.04)", "unit 1 of 4 (ubuntu-24.04)", "static (macos-15)"],
+                     " of abc", ""),
+            "sanitizers": (["asan conformance 1 of 3", "tsan programs", "asan programs"], "", "asan |tsan "),
+            "map-sanitizers": (["map sanitizers (ubuntu-24.04)", "map sanitizers (macos-15)"], "", "map sanitizers ("),
+        }
+        for command, (jobs, suffix, prefixes) in matrices.items():
+            with self.subTest(command=command), tempfile.TemporaryDirectory() as directory:
+                out = os.path.join(directory, "junit")
+                record = os.path.join(directory, "record")
+                with open(record + ".stages", "w", encoding="utf-8") as handle:
+                    handle.write("check/example\t1.000\t10\n")
+                complete, missing = jobs[0] + suffix, jobs[1] + suffix
+                write_stages(command, complete, jobs[0], out, [record])
+                # For the three-job matrices a failed job also supplied a full pair.
+                # It cannot stand in for the successful job whose files were lost.
+                outcomes = ["success", "success", "failure"] if len(jobs) == 3 else ["failure", "success"]
+                if len(jobs) == 3:
+                    write_stages(command, jobs[2] + suffix, jobs[2], out, [record])
+                listed = [{"name": job + suffix, "conclusion": conclusion} for job, conclusion in zip(jobs, outcomes)]
+                response = os.path.join(directory, "response.json")
+                gh = os.path.join(directory, "gh")
+                with open(gh, "w", encoding="utf-8") as handle:
+                    handle.write('#!/bin/sh\n[ "$1 $2 $3" = "api --paginate --slurp" ] || exit 2\n'
+                                 '[ "$4" = "repos/test/repo/actions/runs/1/jobs?filter=latest&per_page=100" ] || exit 2\n'
+                                 'cat "$JOBS_RESPONSE"\n')
+                os.chmod(gh, 0o755)
+                env = {**os.environ, "RUNNER_TEMP": directory, "STAGE_COMMAND": command,
+                       "GATE_JOBS": json.dumps(jobs if command == "gate" else []), "STAGE_JOB_SUFFIX": suffix,
+                       "MATRIX_RESULT": "failure", "MATRIX_SIZE": str(len(jobs)), "MATRIX_JOB_PREFIXES": prefixes,
+                       "GITHUB_REPOSITORY": "test/repo", "GITHUB_RUN_ID": "1", "JOBS_RESPONSE": response,
+                       "PATH": directory + os.pathsep + os.environ["PATH"]}
+
+                def run(listing, **overrides):
+                    with open(response, "w", encoding="utf-8") as handle:
+                        json.dump([{"jobs": listing[:1]}, {"jobs": listing[1:]}], handle)
+                    return subprocess.run(["sh", "-ec", script], capture_output=True, text=True,
+                                          env={**env, **overrides})
+
+                lost = run(listed)
+                self.assertEqual(lost.returncode, 1, lost.stderr)
+                self.assertIn(missing + f"/{command}.seconds.csv", lost.stderr)
+                write_stages(command, missing, jobs[1], out, [record])
+                # A failed job may leave only the timing file or no directory.
+                failed = (jobs[2] if len(jobs) == 3 else jobs[0]) + suffix
+                os.unlink(os.path.join(out, failed, f"{command}.budgets.csv"))
+                self.assertEqual(run(listed).returncode, 0)
+                self.assertIn("job conclusions are incomplete", run(listed[:-1]).stderr)
+                self.assertEqual(run([], MATRIX_RESULT="skipped").returncode, 0)
+                if command == "gate":
+                    self.assertIn(failed + f"/{command}.budgets.csv", run([], MATRIX_RESULT="success").stderr)
 
     def test_the_written_file_is_xml(self):
         import xml.etree.ElementTree as ET
@@ -387,6 +1259,173 @@ class Tests(unittest.TestCase):
         root = ET.parse(path).getroot()
         self.assertEqual(root.tag, "testsuites")
         self.assertEqual(len(root.findall("./testsuite/testcase")), 5)
+
+    LISTED_LOG = """\
+     Running unittests src/lib.rs (target/gate/deps/whitefoot-0a1b)
+lexer::tests::reads_a_word: test
+backend::tests::slow: test
+
+1 tests, 0 benchmarks
+     Running unittests src/bin/whitefootc.rs (target/gate/deps/whitefootc-2c3d)
+
+0 tests, 0 benchmarks
+     Running tests/corpus.rs (target/gate/deps/corpus-4e5f)
+programs::a: test
+
+1 tests, 0 benchmarks
+"""
+
+    def named(self, *names):
+        return self.log("".join(name + "\n" for name in names))
+
+    def cases(self, result):
+        root = ET.fromstring("<testsuites>" + "".join(result) + "</testsuites>")
+        return {case.get("name"): case for case in root.iter("testcase")}
+
+    def test_a_stop_for_time_says_the_running_test_stopped_and_the_rest_not_run(self):
+        log = self.log("  Executable unittests src/lib.rs (target/gate/deps/whitefoot-0a1b)\n"
+                       "  Executable unittests src/bin/whitefootc.rs (target/gate/deps/whitefootc-2c3d)\n"
+                       "  Executable tests/corpus.rs (target/gate/deps/corpus-4e5f)\n"
+                       "     Running unittests src/lib.rs (target/gate/deps/whitefoot-0a1b)\n"
+                       "running 2 tests\ntest lexer::tests::reads_a_word ... ok\n")
+        names = ["lexer::tests::reads_a_word", "backend::tests::slow", "programs::a",
+                 "conformance/some-case", "no::such::test"]
+        result = job_results("tests", [log], False, [("failure", "Run the named tests")],
+                             "Run the named tests", names, listed([self.log(self.LISTED_LOG)]),
+                             None, 600)
+        cases = self.cases(result)
+        self.assertIsNone(cases["lexer::tests::reads_a_word"].find("*"))
+        self.assertTrue(cases["backend::tests::slow"].find("error").get("message").startswith(STOPPED))
+        for name in ("programs::a", "conformance/some-case"):
+            self.assertTrue(cases[name].find("skipped").get("message").startswith(NOT_RUN))
+        self.assertNotIn("no::such::test", cases)
+        text = "\n".join(result)
+        self.assertNotIn("did not run: cargo stopped", text)
+        self.assertNotIn("ended before libtest", text)
+        self.assertNotIn("the step Run the named tests failed", text)
+
+    def test_named_cases_are_tests_of_their_own(self):
+        cases_log = self.log("     Running tests/corpus.rs (target/gate/deps/corpus-4e5f)\n"
+                             "case conformance/nope: no case of the manifest has this id\n"
+                             "case conformance/good started\ntest conformance/good ... ok\n"
+                             "case conformance/bad started\ncase conformance/bad said   Fail bad want Accept\n"
+                             "test conformance/bad ... FAILED\n"
+                             "test conformance::adapter::the_corpus ... FAILED\n"
+                             "test result: FAILED. 0 passed; 1 failed\n")
+        build = self.log("  Executable tests/corpus.rs (target/gate/deps/corpus-4e5f)\n")
+        result = job_results("tests", [build], False, [("failure", "Run the named tests")],
+                             "Run the named tests", ["conformance/good", "conformance/bad", "conformance/nope"],
+                             {}, cases_log, None)
+        cases = self.cases(result)
+        self.assertEqual(set(cases), {"conformance/good", "conformance/bad"})
+        self.assertIn("want Accept", cases["conformance/bad"].find("failure").text)
+        self.assertNotIn("<error", "\n".join(result))
+
+    def test_a_stop_in_the_cases_stops_the_case_running(self):
+        cases_log = self.log("     Running tests/corpus.rs (target/gate/deps/corpus-4e5f)\n"
+                             "case conformance/one started\ntest conformance/one ... ok\n"
+                             "case conformance/two started\n")
+        result = job_results("tests", [], False, [("failure", "Run the named tests")], "Run the named tests",
+                             ["conformance/one", "conformance/two", "conformance/three"], {}, cases_log, 60)
+        cases = self.cases(result)
+        self.assertIsNone(cases["conformance/one"].find("*"))
+        self.assertTrue(cases["conformance/two"].find("error").get("message").startswith(STOPPED))
+        self.assertTrue(cases["conformance/three"].find("skipped").get("message").startswith(NOT_RUN))
+
+    def test_a_result_line_with_its_seconds_gives_the_testcase_a_time(self):
+        log = self.log("     Running unittests src/lib.rs (target/gate/deps/whitefoot-0a1b)\n"
+                       "test a::fast ... ok <0.012s>\n"
+                       "test a::slow ... ok <61.5s>\n"
+                       "test a::broken ... FAILED <0.300s>\n"
+                       "test a::waits ... ignored, needs io_uring <0.000s>\n"
+                       "test a::bare ... ok\n"
+                       "test a::idle ... ignored, needs io_uring\n"
+                       "test result: FAILED. 3 passed; 1 failed\n")
+        _, ran, _ = parse(lines_of([log], False))
+        self.assertEqual(ran[0].cases, {"a::fast": "passed", "a::slow": "passed", "a::broken": "failed",
+                                        "a::waits": "skipped", "a::bare": "passed",
+                                        "a::idle": "skipped"})
+        cases = self.cases(job_results("tests", [log], False, [], None))
+        self.assertEqual(cases["a::fast"].get("time"), "0.012")
+        self.assertEqual(cases["a::slow"].get("time"), "61.5")
+        self.assertEqual(cases["a::broken"].get("time"), "0.300")
+        self.assertEqual(cases["a::waits"].get("time"), "0.000")
+        self.assertIsNone(cases["a::bare"].get("time"))
+        # libtest gives an ignored test no seconds: it is a skipped test, with no time.
+        self.assertIsNotNone(cases["a::idle"].find("skipped"))
+        self.assertIsNone(cases["a::idle"].get("time"))
+
+    def test_the_seconds_of_a_stamped_line_are_read(self):
+        log = self.log("1.000      Running unittests src/lib.rs (target/gate/deps/whitefoot-0a1b)\n"
+                       "1.100 test a::b ... ok <2.5s>\n2.000 test result: ok. 1 passed\n")
+        cases = self.cases(job_results("unit", [log], True, [], None))
+        self.assertEqual(cases["a::b"].get("time"), "2.5")
+
+    def test_named_ledger_entries_are_tests_of_their_own(self):
+        cases_log = self.log("     Running tests/corpus.rs (target/gate/deps/corpus-4e5f)\n"
+                             "case ledger/nope: no entry of the ledger has this id\n"
+                             "case ledger/good started\ntest ledger/good ... ok\n"
+                             "case ledger/gap started\n"
+                             "case ledger/gap said unsupported: a capability the draft lacks\n"
+                             "test ledger/gap ... ok\n"
+                             "case ledger/bad started\ncase ledger/bad said   bad want Accept\n"
+                             "test ledger/bad ... FAILED\n"
+                             "case conformance/one started\ntest conformance/one ... ok\n"
+                             "test conformance::adapter::ledger::the_ledger_reaches ... FAILED\n"
+                             "test result: FAILED. 0 passed; 1 failed\n")
+        build = self.log("  Executable tests/corpus.rs (target/gate/deps/corpus-4e5f)\n")
+        names = ["ledger/good", "ledger/gap", "ledger/bad", "ledger/nope", "conformance/one"]
+        result = job_results("tests", [build], False, [("failure", "Run the named tests")],
+                             "Run the named tests", names, {}, cases_log, None)
+        cases = self.cases(result)
+        self.assertEqual(set(cases), {"ledger/good", "ledger/gap", "ledger/bad", "conformance/one"})
+        self.assertIsNone(cases["ledger/good"].find("*"))
+        # An entry the draft's rules cannot judge yet passes, and says why.
+        self.assertIsNone(cases["ledger/gap"].find("failure"))
+        self.assertIn("unsupported", cases["ledger/gap"].find("system-out").text)
+        self.assertIn("want Accept", cases["ledger/bad"].find("failure").text)
+        self.assertNotIn("<error", "\n".join(result))
+
+    def test_a_stop_in_the_entries_stops_the_entry_running_and_not_runs_the_rest(self):
+        cases_log = self.log("     Running tests/corpus.rs (target/gate/deps/corpus-4e5f)\n"
+                             "case ledger/one started\ntest ledger/one ... ok\n"
+                             "case ledger/two started\n")
+        result = job_results("tests", [], False, [("failure", "Run the named tests")], "Run the named tests",
+                             ["ledger/one", "ledger/two", "ledger/three"], {}, cases_log, 60)
+        cases = self.cases(result)
+        self.assertIsNone(cases["ledger/one"].find("*"))
+        self.assertTrue(cases["ledger/two"].find("error").get("message").startswith(STOPPED))
+        self.assertTrue(cases["ledger/three"].find("skipped").get("message").startswith(NOT_RUN))
+
+    def test_a_refused_name_is_a_failed_test_that_says_what_to_name(self):
+        why = "m::walk walks every case; name conformance/<id> for the part you changed"
+        refused = self.log("m::walk\t" + why + "\nnot-a-line\n")
+        written = os.path.join(tempfile.mkdtemp(), "tests.xml")
+        main(["job", "--job", "tests", "--out", written, "--refused", refused])
+        root = ET.parse(written).getroot()
+        cases = {case.get("name"): case for case in root.iter("testcase")}
+        self.assertEqual(set(cases), {"m::walk"})
+        self.assertEqual(cases["m::walk"].find("failure").text, why)
+        # Beside tests that ran, the refusal is one more failed test of the job.
+        log = self.log("     Running unittests src/lib.rs (target/gate/deps/whitefoot-0a1b)\n"
+                       "test a::b ... ok <0.1s>\ntest result: ok. 1 passed\n")
+        result = job_results("tests", [log], False, [("success", "Run the named tests")],
+                             "Run the named tests", [], {}, None, None, [("m::walk", why)])
+        cases = self.cases(result)
+        self.assertEqual(set(cases), {"a::b", "m::walk"})
+        self.assertIsNone(cases["a::b"].find("failure"))
+        self.assertIn("conformance/<id>", cases["m::walk"].find("failure").text)
+
+    def test_a_binary_under_the_build_directory_layout_is_read(self):
+        # Cargo's build-directory layout puts each test binary under
+        # `build/<package>/<hash>/out/` rather than `deps/`.
+        log = ("  Executable unittests src/lib.rs (target/gate/build/whitefoot/4d53a794b74de38a/out/whitefoot-4d53a794b74de38a)\n"
+               "     Running unittests src/lib.rs (target/gate/build/whitefoot/4d53a794b74de38a/out/whitefoot-4d53a794b74de38a)\n"
+               "\nrunning 1 test\ntest driver::tests::reads_a_receipt ... ok\n\n"
+               "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3176 filtered out\n")
+        built, ran, _ = parse(lines_of([self.log(log)], False))
+        self.assertEqual([name for name, _ in built], ["unittests src/lib.rs"])
+        self.assertEqual([binary.cases for binary in ran], [{"driver::tests::reads_a_receipt": "passed"}])
 
 
 if __name__ == "__main__":

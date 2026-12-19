@@ -5,10 +5,15 @@ This manual experiment answers one question for a change to the ordinary
 or does the map hold more memory, after the change than before it? It serves
 the high-bit-home representation's performance acceptance (status board
 item coord-wfbl-02-01) and any later change to the same library, such as
-shrinking (wf-need-firn-hash-shrink). `.github/workflows/hash-map-bench.yml`
-runs it on request, on a hosted runner or on the owner's i9-14900K; it is
-never a gate. Keep these files while a hash-map change still needs this
-comparison; remove them with the workflow when none does.
+shrinking (wf-need-firn-hash-shrink). The seconds per operation and the
+removal tail's 99th percentile and maximum are the measurement
+`hash-map-bench` of `wf-agents.toml` (`measure/hash-map-bench`, run by the
+engine on the NUC, which takes `compare.py`'s launch and row checks and its
+tail sizes); the memory and hold cells, the time of each removal that changed
+the capacity and the paired rounds of `compare.py` itself, which the retired
+`hash-map-bench.yml` ran, run from a temporary workflow on a work branch; it
+is never a gate. Keep these files while a hash-map change still
+needs this comparison; remove them with the measurement when none does.
 
 ## What is compared
 
@@ -179,8 +184,9 @@ python3 -B compare.py reduce --out OUT [--floor "lookup-hit:1000=0.0123,..."]
 ```
 
 `OUT/manifest.txt` records the revisions, compiler and image digests, CPU,
-sizes and rounds; `raw.tsv`, `memory.tsv`, `hold.tsv`, `tail.tsv` and `shrink.tsv` hold every row;
-`summary.txt` is the reduction. The workflow uploads them with the images.
+sizes and rounds; `raw.tsv`, `memory.tsv`, `hold.tsv`, `tail.tsv` and
+`shrink.tsv` hold every row; `summary.txt` is the reduction. The workflow
+that runs it uploads them with the images.
 On the 14900K the default CPU is 2, one hyperthread of a P core other than
 CPU 0. A hosted runner shares its host, so its runs show the instrument
 working and decide nothing.

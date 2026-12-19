@@ -1,0 +1,107 @@
+import Whitefoot.ConcurrencyProof.MemberLineage.Ordinary
+
+/-! # The row of a running strand
+
+The machine increments the step count before evaluating a row. The
+source premises and launch records refer to the strand before that
+increment. A waiting control would contradict the view that permitted
+this strand's own launch.
+-/
+
+namespace Kernel.Lineage
+
+variable {C P Q : Type} [Code C P] {c : C} {env : Env} {last m n u : Machine P}
+  {st : Strand P} {f : Frame P} {fs : List (Frame P)} {ctl : Control P}
+  {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : Place → Owned → Prop}
+
+def running (st : Strand P) : Strand P :=
+  { st with steps := st.steps + 1, mode := .run, pending := [] }
+
+structure Executing (c : C) (env : Env) (last m n u : Machine P) (st : Strand P)
+    (f : Frame P) (fs : List (Frame P)) (ctl : Control P) : Prop where
+  turn : Turn c env last m n st
+  frames : st.frames = f :: fs
+  pending : st.pending = []
+  quiet : Quiet st.origin [] m u
+  operands : Operands env m f.origin ctl
+  waits : ctl.waits = true → st.member = false
+  launch : ∀ entries cells next, ctl = .overlap entries cells next →
+    env.overlap f.origin (m.counts f.origin).sites = true →
+    ∃ store, (⟨m, st, f, entries, cells, next, store, n⟩ : MemberSite P).Occurs c env last
+
+theorem Executing.origin (r : Executing c env last m n u st f fs ctl) : st.origin = f.origin := by
+  rw [Strand.origin, r.frames]
+
+theorem Executing.stack (r : Executing c env last m n u st f fs ctl) :
+    Stack m st.id (f :: fs) := by
+  rw [← r.frames]
+  exact r.turn.ok.stack
+
+theorem Executing.safe (r : Executing c env last m n u st f fs ctl) :
+    Redirects f.origin st.reach.redirect := by
+  rw [← r.origin]
+  exact r.turn.ok.safe
+
+theorem Executing.target (r : Executing c env last m n u st f fs ctl) (p : Place)
+    (hp : p ∈ ctl.places) : Local st.origin (st.reached p) := by
+  rw [r.origin]
+  exact (r.operands.places p hp).redirect r.safe
+
+theorem Executing.go (r : Executing c env last m n u st f fs ctl) (pt : P) :
+    Edit m st { running st with frames := { f with point := pt } :: fs } :=
+  Edit.go (ps := []) r.turn.ok r.frames pt (by simp [Queue])
+
+theorem Turn.contextOfWait (d : Turn c env last m n st) (facts : MemberFacts c env J V den T last)
+    (mode : st.mode = .run) (pending : st.pending = []) (frames : st.frames = f :: fs)
+    {store : Store} {evs : List RowEvent}
+    (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl)
+    (wait : ctl.waits = true) : st.member = false := by
+  cases member : st.member with
+  | false => rfl
+  | true =>
+    obtain ⟨key, tk⟩ := d.state.marked _ d.get member
+    obtain ⟨b, occurs, starts, _⟩ := d.state.launch _ d.get d.live _ tk
+    have sub := (d.ok.stack.frame f (by rw [frames]; exact List.mem_cons_self)).owner.under
+    have barred := facts.faithful.sites.2.1 m st f fs store evs ctl st.id key d.path
+      (List.mem_of_find?_eq_some d.get) mode pending frames row wait tk.1 sub
+    obtain ⟨origin, site, _, index, _⟩ := starts
+    have ok := MemberSite.unbarred occurs facts.faithful.sites facts.permitted index
+    rw [site, origin] at barred
+    simp [Member.barred, barred] at ok
+
+/-- Each case of applyControl sees the same pre-row strand and the
+accesses emitted by the successful row. -/
+def Controls (c : C) (env : Env) (last : Machine P) : Prop :=
+  ∀ m n u st f fs ctl accs eff, Executing c env last m n u st f fs ctl →
+    Yields n (applyControl env u (running st) f fs ctl accs eff) →
+      Advance c env last m n st.id
+
+theorem Turn.row (d : Turn c env last m n st) (facts : MemberFacts c env J V den T last)
+    (controls : Controls c env last) (mode : st.mode = .run) (pending : st.pending = [])
+    (run : Yields n (rowStep c env m { st with steps := st.steps + 1 })) :
+    Advance c env last m n st.id := by
+  obtain ⟨f, fs, frames⟩ := d.ok.running d.live pending
+  have current : { st with steps := st.steps + 1 } = running st := by
+    unfold running
+    rw [← mode, ← pending]
+  have currentFrames : (running st).frames = f :: fs := frames
+  rw [current, rowStep, currentFrames] at run
+  dsimp only at run
+  split at run
+  · cases run
+  · rename_i store evs control row
+    have src := facts.faithful.stayLocal.1 m st f fs store evs control (d.taken mode)
+      (List.mem_of_find?_eq_some d.get) mode pending frames row
+    have act := (d.ok.stack.frame f (by rw [frames]; exact List.mem_cons_self)).origin
+    have origin : st.origin = f.origin := by rw [Strand.origin, frames]
+    have safe := d.ok.safe
+    rw [origin] at safe
+    obtain ⟨ops, q⟩ := rowQuiet d.state.roots act safe row src
+    rw [← origin] at q
+    refine controls m n _ st f fs control _ _
+      ⟨d, frames, pending, q, ops, d.contextOfWait facts mode pending frames row, ?_⟩ run
+    intro entries cells next eq take
+    subst control
+    exact ⟨store, d.before, d.get, mode, pending, ⟨fs, frames⟩, ⟨evs, row⟩, take, d.rowRun mode, d.after⟩
+
+end Kernel.Lineage

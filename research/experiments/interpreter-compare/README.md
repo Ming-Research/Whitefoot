@@ -3,12 +3,17 @@
 This manual experiment answers one question for a change to the wasm
 interpreter v2h (`research/experiments/match-dispatch/wasm`): does the new
 source run CoreMark faster or slower than the old, with the same compiler, and
-which instructions' handlers take the time? `.github/workflows/
-interpreter-compare.yml` runs it on request, on the owner's i9-14900K or on a
-hosted runner; it is never a gate. `compiler-compare` answers the other
-question, one program under two compilers; keep these files while an
-interpreter change still needs this comparison, and remove them with the
-workflow when none does.
+which instructions' handlers take the time? The measurement
+`interpreter-compare` of `wf-agents.toml` (`measure/interpreter-compare`, run by
+the engine on the NUC) answers the first with the seconds of CoreMark on the
+two sources and on a twin of the base; `.github/workflows/interpreter-compare.yml`
+runs the second, the handlers' shares of the samples, on request, on the owner's
+i9-14900K or on a hosted runner; it is never a gate. The `time` stage of
+`run.sh`, which the workflow ran with its own rounds and floor, remains callable
+from a temporary workflow. `compiler-compare` answers the other question, one
+program under two compilers; keep these files while an interpreter change still
+needs this comparison, and remove them with the measurement and the workflow when
+none does.
 
 ## What is compared
 
@@ -67,10 +72,11 @@ ambiguous addresses and the rows for samples outside the handlers.
 
 ```sh
 gh workflow run interpreter-compare.yml --ref main -f candidate=BRANCH
-gh workflow run interpreter-compare.yml --ref main -f candidate=BRANCH -f mode=sample
 ```
 
-`rounds`, `iterations`, `cpu`, `floor` and `residual_limit` are inputs. The job
+The workflow takes the sample mode only (the inputs `candidate`, `base`,
+`runner` and `iterations`); the timing mode and its inputs `rounds`, `cpu`,
+`floor` and `residual_limit` went to the measurement. The job
 summary holds the run's summary; the artifact holds the manifest (resolved
 commits, compiler, CPU), `time.tsv` (every run's wall, user and sys time),
 `handler-shares.tsv` and the perf data. On a hosted runner the workflow

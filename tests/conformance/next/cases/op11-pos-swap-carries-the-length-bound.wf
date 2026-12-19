@@ -1,0 +1,12 @@
+fn exchange(active: &Slots<u64, 8>, saved: &Slots<u64, 8>) -> result: unit writes(active), writes(saved) contract {
+  requires saved^.len >= 3_u64;
+  ensures active^.len >= 3_u64;
+} {
+  doc "After the exchange active holds the value saved held, so the requirement's length is the length of active.";
+  swap(first: active, second: saved);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

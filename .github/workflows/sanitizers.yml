@@ -7,37 +7,60 @@
 # the compiler or the runtime, and fails its job whatever the case's own
 # verdict (compiler/Makefile, test-corpus-asan and test-corpus-tsan).
 #
-# The conformance walk is one sequential test, so each sanitizer splits it
-# into three shards beside a job for the rest of the corpus target.
+# Each sanitizer splits the conformance walk into three shards that each
+# run independent cases in parallel, beside a job for the rest of the corpus
+# target. That job leaves out the source-only tests: the verdict ledger,
+# the shared proof-receipt cache, the canonical re-rendering, the
+# checker-work instrument and the receipt coverage. The gate's corpus parts
+# run them, and a sanitizer instruments only a program's emitted code and the
+# C runtime, so it has nothing to report on them.
 #
-# These checks run on the revisions gate.yml checks, decided the same way by
-# .github/gate-scope.sh: a push to main, a push to a branch with an open ready
-# pull request, the opening or reopening of a ready pull request, the event of
-# marking one ready, which skips when its head already has a successful manual
-# run of this workflow, and a manual run. Any other push, a draft pull
-# request's included, ends after the first job with every check skipped; the
-# author starts this workflow by hand once, after the review has passed
-# (AGENTS.md, "Checks").
+# .github/gate-scope.sh defines which revisions this workflow checks.
+# The weekly call checks main's head in full. .github/change-scope.sh defines
+# the base and path scope for ordinary runs and batch dispatches (AGENTS.md,
+# "Branch and main boundary", item 4). The first job reads both deciding
+# scripts from this workflow's own revision. The scope decision is reported
+# even when it calls for no checks.
 #
 # The wf-agents engine runs this workflow as one of its full workflows
 # (`ci.full` of wf-agents.toml), by hand on main's file, giving the commit to
 # merge (`commit`) and a value only its request knows (`call`), which the
 # run's name holds. Such a run checks out that commit, has a concurrency group
 # of its own that no other run cancels, and ends with the job `Test results`,
-# which says how each other job ended as JUnit XML (.github/junit.py) in the
+# which says how each other job ended as JUnit XML in the
 # artifact `test-results`, which the engine reads. These jobs report no test
 # of their own: a test that fails under a sanitizer need not fail when the
 # engine runs it again by name without one. Every other run skips that job.
 name: sanitizers
 
-run-name: ${{ inputs.call && format('sanitizers {0}', inputs.call) || '' }}
+run-name: ${{ inputs.call && format('sanitizers {0} on {1}', inputs.call, inputs.runner) || '' }}
 
 on:
   push:
   pull_request:
     types: [opened, reopened, ready_for_review]
+  # weekly.yml calls this workflow on main's head, once a week.
+  workflow_call:
+    inputs:
+      commit:
+        type: string
+        required: false
+        default: ''
+      call:
+        type: string
+        required: false
+        default: ''
+      runner:
+        type: string
+        required: false
+        default: 'github'
   workflow_dispatch:
     inputs:
+      batch_manifest:
+        description: Ordered batch and SHA-256 from the engine, with the full tail commit SHA and call
+        type: string
+        required: false
+        default: ''
       commit:
         description: The commit to check, for the wf-agents engine; empty for the branch the run is asked on
         required: false
@@ -46,24 +69,33 @@ on:
         description: A value only the engine's request knows, which the run's name holds; empty otherwise
         required: false
         default: ''
+      runner:
+        description: The machine the engine picked for the run, which the run's name holds; this workflow's jobs run on GitHub's machines
+        # The default is there only so that an engine installed before wf-agents PR694 can dispatch this workflow; it is removed once the installed engine is at or after PR694.
+        required: false
+        default: 'github'
 
 permissions:
   actions: read
+  checks: read
   contents: read
   pull-requests: read
 
 # As in io-hosts.yml: pushes to one branch share a group, and the opening or
-# reopening of a pull request, the event of marking one ready and a manual run
-# each have a group of their own. Each main commit gets its own group, as in
-# gate.yml: a shared main group would cancel the run of every merge but the
-# last of a quick succession, and the cancelled commit would show red on the
-# main line. A run the engine asked for has a group of its own, named by its
-# `call`, and is never cancelled: the engine waits for it.
+# reopening of a pull request, the event of marking one ready, and a manual run
+# each have a group of their own. Each main commit gets
+# its own group, as in gate.yml: a shared main group would cancel the run of
+# every merge but the last of a quick succession, and the cancelled commit
+# would show red on the main line. A run the engine asked for has a group of
+# its own, named by its `call`, and is never cancelled: the engine waits for
+# it. A run called by weekly.yml has a group of its own too, marked by that
+# workflow's name (`github.workflow` is the caller's in a called workflow).
 concurrency:
-  group: sanitizers-${{ inputs.call && format('call-{0}-', inputs.call) || '' }}${{ github.event.action == 'ready_for_review' && 'ready-' || github.event_name == 'pull_request' && 'opened-' || github.event_name == 'workflow_dispatch' && 'manual-' || '' }}${{ github.head_ref && format('refs/heads/{0}', github.head_ref) || github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.sha) || '' }}
+  group: sanitizers-${{ inputs.call && format('call-{0}-', inputs.call) || '' }}${{ github.workflow == 'weekly' && 'weekly-' || '' }}${{ github.event.action == 'ready_for_review' && 'ready-' || github.event_name == 'pull_request' && 'opened-' || github.event_name == 'workflow_dispatch' && 'manual-' || '' }}${{ github.head_ref && format('refs/heads/{0}', github.head_ref) || github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.sha) || '' }}
   cancel-in-progress: ${{ !inputs.call }}
 
 env:
+  WHITEFOOT_LOT_MANIFEST: ${{ inputs.batch_manifest }}
   CARGO_TERM_COLOR: never
   # A fresh checkout gains nothing from incremental state (compiler/Cargo.toml).
   CARGO_INCREMENTAL: 0
@@ -72,40 +104,77 @@ jobs:
   scope:
     name: Choose whether to check
     runs-on: ubuntu-24.04
-    timeout-minutes: 2
+    timeout-minutes: 5
     outputs:
       run: ${{ steps.scope.outputs.run }}
+      lot: ${{ steps.scope.outputs.lot }}
+      needed: ${{ steps.scope.outputs.needed }}
+      why: ${{ steps.scope.outputs.why }}
     steps:
+      # The deciding scripts, from this workflow's own revision.
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github
+          persist-credentials: false
+      # The revision checked, with the history of every branch, for its change
+      # from main.
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.commit || github.event.pull_request.head.sha || github.sha }}
+          path: checked
+          fetch-depth: 0
           sparse-checkout: .github
-      # A failed query fails the run rather than quietly skipping the checks.
+          persist-credentials: false
+      # .github/gate-scope.sh defines when to check and how to handle GitHub
+      # query results.
       - name: Choose whether to check
         id: scope
         env:
           GH_TOKEN: ${{ github.token }}
+          WHITEFOOT_AGENTS_APP_ID: ${{ vars.WF_AGENTS_APP_ID }}
         run: |
-          if [ ! -f .github/gate-scope.sh ]; then
-            echo "::error::.github/gate-scope.sh is missing from the checked-out head: the branch was cut from main before main gained it. Merge main into the branch and push again."
-            exit 1
+          if [ -n "$WHITEFOOT_LOT_MANIFEST" ]; then
+            lot=$(cd checked && python3 -B ../.github/lot_manifest.py receipt sanitizers.yml)
+            echo "lot=$lot" >> "$GITHUB_OUTPUT"
           fi
           scope=$(sh .github/gate-scope.sh)
           echo "$scope"
           echo "$scope" >> "$GITHUB_OUTPUT"
           echo "$scope" | sed -n 's/^reason=/sanitizers: /p' >> "$GITHUB_STEP_SUMMARY"
+          if [ "$(echo "$scope" | sed -n 's/^run=//p')" = true ]; then
+            needed=$(cd checked && sh ../.github/change-scope.sh sanitizers)
+            echo "$needed"
+            echo "$needed" >> "$GITHUB_OUTPUT"
+            echo "$needed" | sed -n 's/^why=/sanitizers: /p' >> "$GITHUB_STEP_SUMMARY"
+          fi
 
-  sanitized:
-    name: ${{ matrix.sanitizer }} ${{ matrix.part }}
+  # The decision of .github/change-scope.sh as this job's name, which the
+  # engine reads beside each job's result.
+  reason:
+    name: ${{ needs.scope.outputs.why }}
     needs: scope
     if: needs.scope.outputs.run == 'true'
     runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Say what the change asks of this workflow
+        env:
+          WHY: ${{ needs.scope.outputs.why }}
+        run: echo "$WHY"
+
+  sanitized:
+    name: ${{ matrix.sanitizer }} ${{ matrix.part == 'programs' && matrix.part || format('conformance {0} of 3', matrix.part) }}
+    needs: scope
+    if: needs.scope.outputs.run == 'true' && needs.scope.outputs.needed == 'true'
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
+    outputs:
+      stage-jobs: ${{ strategy.job-total }}
     strategy:
       fail-fast: false
       matrix:
         sanitizer: [asan, tsan]
-        part: [conformance 1/3, conformance 2/3, conformance 3/3, programs]
+        part: [1, 2, 3, programs]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -116,24 +185,34 @@ jobs:
           echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
           echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/time-budget-overruns.txt" >> "$GITHUB_ENV"
 
-      # The LLVM major the gate pins, as /usr/bin/clang and ld.lld, with its
-      # sanitizer runtimes, which the apt.llvm.org installer leaves out.
-      - name: Install the host toolchain
+      # The LLVM major the gate pins, as /usr/bin/clang, ld.lld and
+      # llvm-symbolizer, with the sanitizer runtimes: the host toolchain
+      # script's sanitizers mode installs clang, lld, llvm and the runtimes
+      # without recommended packages, so no lldb or clangd
+      # (.github/host-toolchain.sh holds the command and its check).
+      - name: Start the host toolchain installation
         run: |
-          curl -fsSL https://apt.llvm.org/llvm.sh -o "$RUNNER_TEMP/llvm.sh"
-          version=$(tr -d '[:space:]' < .github/llvm-major)
-          sudo bash "$RUNNER_TEMP/llvm.sh" "$version"
-          sudo apt-get install -y --no-install-recommends "libclang-rt-$version-dev"
-          sudo ln -sf "/usr/bin/clang-$version" /usr/bin/clang
-          sudo ln -sf "/usr/bin/ld.lld-$version" /usr/bin/ld.lld
-          /usr/bin/clang --version
-          rustup default stable
+          sh .github/host-toolchain.sh start sanitizers
+          rustup show active-toolchain
           cargo --version
           nproc
           grep -m 1 'model name' /proc/cpuinfo
 
       - name: Fetch locked compiler dependencies
         run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+
+      - name: Build the corpus test executable
+        shell: bash
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 1500
+        run: |
+          began=$SECONDS
+          make -C compiler test-build-sanitized-corpus
+          remaining=$((WHITEFOOT_CHECK_TIMEOUT - (SECONDS - began)))
+          echo "WHITEFOOT_CHECK_TIMEOUT=$remaining" >> "$GITHUB_ENV"
+
+      - name: Wait for and check the host toolchain
+        run: sh .github/host-toolchain.sh wait sanitizers
 
       # As in gate.yml: cases that prove programs die must not each wait for
       # systemd-coredump.
@@ -144,8 +223,7 @@ jobs:
 
       - name: Sanitized corpus
         env:
-          PART: ${{ matrix.part }}
-          WHITEFOOT_CHECK_TIMEOUT: 1500
+          PART: ${{ matrix.part == 'programs' && matrix.part || format('conformance {0}/3', matrix.part) }}
         run: |
           case "$PART" in
             conformance\ *)
@@ -154,7 +232,15 @@ jobs:
               stage=conformance
               ;;
             programs)
+              # Every test of the target but the conformance walk, which the
+              # shards above run, and the tests that only check source and
+              # build no program, which the gate's corpus parts run and a
+              # sanitizer has nothing to report on.
               filter="--skip the_corpus_reaches_its_declared_verdict"
+              for source_only in conformance::adapter::ledger:: a_shared_proof_receipt_cache_reaches \
+                  canonical_corpus:: checker_work:: receipt_coverage::; do
+                filter="$filter --skip $source_only"
+              done
               stage=programs
               ;;
           esac
@@ -168,25 +254,136 @@ jobs:
         if: always()
         run: perl .github/run-check.pl --budget-verdict "$WHITEFOOT_TIME_BUDGET_RECORD"
 
+      # Only in a run the engine asked for: the seconds and the budget of each
+      # stage of this job, as the two files of CSV the engine reads beside the
+      # results (.github/junit.py stages), with this runner's machine.csv.
+      # Their unit distinguishes this job's stages. The job `Test results`
+      # puts them in the artifact `test-results`.
+      - name: Write the stage seconds
+        id: stages
+        if: ${{ !cancelled() && inputs.call }}
+        env:
+          JOB: ${{ matrix.sanitizer }} ${{ matrix.part == 'programs' && matrix.part || format('conformance {0} of 3', matrix.part) }}
+          UNIT: ${{ matrix.sanitizer }} ${{ matrix.part == 'programs' && matrix.part || format('conformance {0}/3', matrix.part) }}
+        run: |
+          python3 -B .github/junit.py stages --command sanitizers --job "$JOB" --unit "$UNIT" \
+            --out-dir "$RUNNER_TEMP/stages" ${{ job.status == 'success' && '--require-records' || '' }} \
+            --record "$WHITEFOOT_TIME_BUDGET_RECORD"
+          echo "artifact=stages-sanitizers-$(printf '%s' "$UNIT" | tr -c 'A-Za-z0-9._-' '-')" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && inputs.call && steps.stages.outcome == 'success' }}
+        with:
+          name: ${{ steps.stages.outputs.artifact }}
+          path: ${{ runner.temp }}/stages
+          if-no-files-found: error
+
   # Only in a run the engine asked for: how each other job ended, as JUnit XML
-  # in the artifact `test-results`, which the engine reads (.github/junit.py).
+  # in the artifact `test-results`, which the engine reads.
+  # The job writes the XML itself from the `needs` JSON and fetches nothing
+  # from the repository: a checkout needs github.com, and a runner that cannot
+  # reach it stalls the job to its time limit with no other job failed.
   results:
     name: Test results
-    needs: [scope, sanitized]
+    needs: [scope, reason, sanitized]
     if: ${{ !cancelled() && inputs.call }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.commit }}
-          sparse-checkout: .github
-          persist-credentials: false
       - name: Name the results
         env:
           NEEDS: ${{ toJSON(needs) }}
-        run: python3 -B .github/junit.py needs --out "$RUNNER_TEMP/junit/Test results.xml"
+          LOT_CHECK: ${{ needs.scope.outputs.lot }}
+        run: |
+          python3 -B - <<'PY'
+          import json, os
+          from xml.sax.saxutils import escape, quoteattr
+          out = ['<?xml version="1.0" encoding="UTF-8"?>', '<testsuites>']
+          for key, value in json.loads(os.environ.get("NEEDS") or "{}").items():
+              result = (value or {}).get("result") or "unknown"
+              failed = result not in ("success", "skipped")
+              out.append(f'  <testsuite name={quoteattr(key)} tests="0" failures="0" errors="{int(failed)}" skipped="0">')
+              if failed:
+                  text = f"the job {key} ended in {result}; the run's list of jobs says which step"
+                  out.append(f"    <error message={quoteattr(text)}>{escape(text)}</error>")
+              out.append("  </testsuite>")
+          out.append("</testsuites>")
+          path = os.path.join(os.environ["RUNNER_TEMP"], "junit", "Test results.xml")
+          os.makedirs(os.path.dirname(path), exist_ok=True)
+          with open(path, "w", encoding="utf-8") as handle:
+              handle.write("\n".join(out) + "\n")
+          batch = os.environ.get("LOT_CHECK")
+          if batch:
+              receipt = json.loads(batch)
+              receipt["attempt"] = int(os.environ["GITHUB_RUN_ATTEMPT"])
+              with open(os.path.join(os.environ["RUNNER_TEMP"], "lot-check.json"), "w", encoding="utf-8") as handle:
+                  json.dump(receipt, handle)
+          PY
+      - uses: actions/download-artifact@v4
+        if: ${{ needs.sanitized.result != 'skipped' }}
+        with:
+          pattern: stages-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/junit
+      # Check the pairs for successful jobs, even when another job failed.
+      - name: Check the stage files
+        env:
+          STAGE_COMMAND: sanitizers
+          MATRIX_RESULT: ${{ needs.sanitized.result }}
+          MATRIX_SIZE: ${{ needs.sanitized.outputs.stage-jobs }}
+          MATRIX_JOB_PREFIXES: "asan |tsan "
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -B - <<'PY_CHECK_STAGES'
+          import json
+          import os
+          from pathlib import Path
+          import subprocess
+
+          directory = Path(os.environ["RUNNER_TEMP"]) / "junit"
+          command = os.environ["STAGE_COMMAND"]
+          suffix = os.environ.get("STAGE_JOB_SUFFIX", "")
+          expected = {name + suffix for name in json.loads(os.environ.get("GATE_JOBS") or "[]")}
+          matrix = os.environ.get("MATRIX_RESULT")
+          if matrix == "skipped":
+              expected = set()
+          elif matrix:
+              prefixes = tuple(os.environ.get("MATRIX_JOB_PREFIXES", "").split("|"))
+              size = len(expected) or int(os.environ.get("MATRIX_SIZE") or "0")
+              if not size:
+                  raise SystemExit("stage timing collection failed: missing matrix size")
+              if matrix == "success" and not expected:
+                  expected = {path.name for path in directory.glob("*")
+                              if path.is_dir() and path.name.startswith(prefixes)}
+                  if len(expected) != size:
+                      raise SystemExit(f"stage timing collection failed: expected {size} job directories, found {len(expected)}")
+              elif matrix != "success":
+                  # A matrix's needs result cannot identify its successful jobs.
+                  endpoint = f'repos/{os.environ["GITHUB_REPOSITORY"]}/actions/runs/{os.environ["GITHUB_RUN_ID"]}/jobs'
+                  try:
+                      pages = json.loads(subprocess.check_output(
+                          ["gh", "api", "--paginate", "--slurp", endpoint + "?filter=latest&per_page=100"],
+                          text=True, timeout=45))
+                  except (subprocess.SubprocessError, ValueError) as error:
+                      raise SystemExit(f"stage timing collection failed: could not list job conclusions: {error}")
+                  jobs = {job["name"]: job["conclusion"] for page in pages for job in page["jobs"]
+                          if (job["name"] in expected if expected else job["name"].startswith(prefixes))}
+                  if len(jobs) != size or any(not result for result in jobs.values()):
+                      raise SystemExit("stage timing collection failed: matrix job conclusions are incomplete")
+                  expected = {name for name, result in jobs.items() if result == "success"}
+          missing = [f"{name}/{command}.{kind}.csv" for name in sorted(expected) for kind in ("seconds", "budgets")
+                     if not (directory / name / f"{command}.{kind}.csv").is_file()]
+          if missing:
+              raise SystemExit("stage timing collection failed: missing " + ", ".join(missing))
+          PY_CHECK_STAGES
       - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
         with:
           name: test-results
           path: ${{ runner.temp }}/junit
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: ${{ inputs.batch_manifest != '' }}
+        with:
+          name: lot-check-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/lot-check.json
+          if-no-files-found: error

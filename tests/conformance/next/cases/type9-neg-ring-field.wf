@@ -1,0 +1,11 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+struct Holder {
+  window: Ring<u8>;
+}
+
+fn main() -> status: ExitStatus pure {
+  doc "TYPE-9 refuses a runtime-capacity Ring as a field: the Placement cell of its row is cell content, so the field's type is refused at the type.";
+  return exit_status(code: 0_u8);
+}

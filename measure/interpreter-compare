@@ -1,0 +1,96 @@
+# research-boundary: manual-only
+# The measurement `interpreter-compare`: CoreMark on the wasm interpreter v2h
+# built from the base's source and from the candidate's, both by the candidate's
+# compiler, so that what differs is the interpreter's source and nothing else
+# (research/experiments/interpreter-compare/README.md). The piece is `coremark`;
+# each side's own checkout holds the generator of its source; the twin's source
+# is the base's, so its ratio to the base is this run's noise. A run is one
+# launch pinned to $MEASURE_CORE, which `interp.py` of compiler-compare checks
+# against the CoreMark CRCs; the metrics are the launch's wall seconds and the
+# CPU seconds (user + sys) the kernel accounted to it.
+#
+# What the request may say (`arguments`): `iterations=N`, the CoreMark
+# iterations, 2000 by default; 2000 and 20000 have a known final CRC. The
+# harness is `ci/measure.py`, and this file is run by it in each side's checkout
+# (`measure/` of the measure workflow, `.github/workflows/measure.yml`).
+set -euo pipefail
+export PATH="$HOME/.cargo/bin:$PATH"
+
+generator=research/experiments/match-dispatch/wasm/gen.py
+silverfir_revision=5f248e4420102356be7edadbdb4db2ae105d3270
+coremark_blob=70b4d2165e7fbbd797e47b43032fc06302c1774f
+module=benchmarks/wasi/coremark/coremark.wasm
+
+iterations=2000
+for word in ${MEASURE_ARGUMENTS:-}; do
+  case "$word" in
+    iterations=*[!0-9]* | iterations= | iterations=0*)
+      echo "interpreter-compare: $word is not a positive iteration count" >&2
+      exit 1
+      ;;
+    iterations=*) iterations=${word#iterations=} ;;
+    *)
+      echo "interpreter-compare: the request may say iterations=N only, not $word" >&2
+      exit 1
+      ;;
+  esac
+done
+
+case "$MEASURE_PHASE" in
+  pieces)
+    echo coremark > "$MEASURE_ROWS"
+    ;;
+
+  prepare)
+    # shellcheck disable=SC1091
+    . "$MEASURE_CANDIDATE/.github/measure-build-cache.sh"
+    export MEASURE_REPO=$MEASURE_CANDIDATE
+    # One compiler builds every side's interpreter: the candidate's.
+    tree=$(measure_tree "$(git -C "$MEASURE_CANDIDATE" rev-parse HEAD)")
+    measure_log_compiler "$MEASURE_SIDE" "$tree"
+    if [ ! -f "$generator" ]; then
+      echo "interpreter-compare: the $MEASURE_SIDE checkout ($(git rev-parse HEAD)) has no $generator, so it cannot be compared" >&2
+      exit 1
+    fi
+    # The pinned Silverfir-nano checkout holds the CoreMark module; it is kept
+    # beside the builds, since every slice needs it.
+    silverfir=$(measure_cache_root)/silverfir-$silverfir_revision
+    if [ ! -f "$silverfir/.done" ]; then
+      rm -rf "$silverfir"
+      git clone --quiet https://github.com/mbbill/Silverfir-nano "$silverfir"
+      git -C "$silverfir" checkout --quiet "$silverfir_revision"
+      test "$(git -C "$silverfir" rev-parse "HEAD:$module")" = "$coremark_blob"
+      test "$(git hash-object "$silverfir/$module")" = "$coremark_blob"
+      : > "$silverfir/.done"
+    fi
+    run=$MEASURE_SCRATCH/run
+    rm -rf "$run"
+    mkdir -p "$run/images" "$run/inputs" "$MEASURE_SCRATCH/build"
+    cp "$silverfir/$module" "$run/inputs/coremark.wasm"
+    printf '%s' "$iterations" > "$run/inputs/coremark-iterations"
+    # Built under the same relative names in every side, so that the sides'
+    # images differ only where their sources do.
+    (
+      cd "$MEASURE_SCRATCH/build"
+      rm -rf cache
+      python3 -B "$OLDPWD/$generator" v2h.wf
+      if ! "$tree/compiler/target/gate/whitefootc" v2h.wf --cache cache -o "$run/images/v2h-candidate" > compile.log 2>&1; then
+        echo "interpreter-compare: the candidate's compiler does not accept the $MEASURE_SIDE side's interpreter source (a change of the language between the base and the candidate); the first lines of its output:" >&2
+        head -n 8 compile.log >&2
+        exit 1
+      fi
+    )
+    chmod 755 "$run/images/v2h-candidate"
+    echo "measure-image side=$MEASURE_SIDE source=$(measure_hash < "$MEASURE_SCRATCH/build/v2h.wf") image=$(measure_image_digest "$run/images/v2h-candidate")"
+    ;;
+
+  time)
+    python3 -B "$MEASURE_CANDIDATE/research/experiments/compiler-compare/measure_run.py" interp \
+      "$MEASURE_SCRATCH/run" coremark "$MEASURE_CORE" "$MEASURE_ROWS" --with-cpu
+    ;;
+
+  *)
+    echo "interpreter-compare: no phase $MEASURE_PHASE" >&2
+    exit 1
+    ;;
+esac

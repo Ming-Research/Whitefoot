@@ -1,5 +1,6 @@
 #!/bin/bash
-# Replays the new judgment (tests/performance/decide.awk) on the retained
+# Replays the judgment of decide.awk (the instrument's, in this directory since the
+# instrument's own judgment was retired) on the retained
 # artifacts of past compute-regression runs, one directory per run
 # (`gh run download <id> -n compute-regression-ubuntu-24.04 -D DIR/<id>`).
 #   replay.sh identity DIR   a kernel whose images match is not timed; the artifacts
@@ -18,7 +19,7 @@
 set -eo pipefail
 mode=$1; dir=$2
 here=$(cd -- "$(dirname -- "$0")" && pwd)
-decide=$here/../../../tests/performance/decide.awk
+decide=$here/decide.awk
 kernels="mandelbrot records fir quadrature stencil"
 same_program() {
     local a=$1/performance-baseline b=$1/performance-candidate k=$2 f

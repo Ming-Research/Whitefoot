@@ -708,6 +708,9 @@ struct BundleData {
     total_bytes: u64,
     modules: Vec<ModuleRecord>,
     module_program: bool,
+    /// The rules the unit is formed and judged under; its prelude records
+    /// are that rule set's.
+    rule_set: crate::RuleSet,
 }
 
 impl fmt::Debug for SourceBundle {
@@ -718,6 +721,7 @@ impl fmt::Debug for SourceBundle {
             .field("total_bytes", &self.data.total_bytes)
             .field("modules", &self.data.modules)
             .field("module_program", &self.data.module_program)
+            .field("rule_set", &self.data.rule_set)
             .finish()
     }
 }
@@ -770,6 +774,11 @@ fn find_duplicate_paths(
 }
 
 impl SourceBundle {
+    /// The rules this unit is formed and judged under.
+    pub(crate) fn rule_set(&self) -> crate::RuleSet {
+        self.data.rule_set
+    }
+
     pub(crate) fn includes_prelude(&self) -> bool {
         self.data
             .files
@@ -792,40 +801,52 @@ impl SourceBundle {
         inputs: &[SourceInput<'_>],
         limits: SourceLimits,
     ) -> Result<Self, SourceBundleError> {
+        Self::with_prelude_under(inputs, limits, crate::RuleSet::Active)
+    }
+
+    /// [`Self::with_prelude`] formed under `rule_set`, whose prelude records
+    /// it carries.
+    pub(crate) fn with_prelude_under(
+        inputs: &[SourceInput<'_>],
+        limits: SourceLimits,
+        rule_set: crate::RuleSet,
+    ) -> Result<Self, SourceBundleError> {
         if inputs.is_empty() {
             return Err(SourceBundleError::EmptySourceSequence);
         }
         match crate::library::bundle_part(inputs) {
             Some((records, modules)) => {
-                let mut bundle = Self::with_prelude_records(&records, limits)?;
+                let mut bundle = Self::with_prelude_records(&records, limits, rule_set)?;
                 bundle.modules = modules;
                 Ok(bundle.into())
             }
-            None => Self::with_prelude_records(inputs, limits).map(Self::from),
+            None => Self::with_prelude_records(inputs, limits, rule_set).map(Self::from),
         }
     }
 
-    /// `inputs` followed by the PRE-1 records, without a library part.
+    /// `inputs` followed by `rule_set`'s PRE-1 records, without a library
+    /// part.
     fn with_prelude_records(
         inputs: &[SourceInput<'_>],
         limits: SourceLimits,
+        rule_set: crate::RuleSet,
     ) -> Result<BundleData, SourceBundleError> {
         if inputs.is_empty() {
             return Err(SourceBundleError::EmptySourceSequence);
         }
         let mut complete = inputs.to_vec();
         complete.extend(
-            crate::prelude::DECLARATIONS
-                .iter()
+            crate::prelude::declarations(rule_set)
                 .map(|(path, _, text)| SourceInput::new(path, text.as_bytes())),
         );
         let mut bundle = Self::from_inputs(&complete, limits, inputs.len())?;
         for (file, (_, kind, _)) in bundle.files[inputs.len()..]
             .iter_mut()
-            .zip(crate::prelude::DECLARATIONS)
+            .zip(crate::prelude::declarations(rule_set))
         {
             file.prelude = Some(*kind);
         }
+        bundle.rule_set = rule_set;
         Ok(bundle)
     }
 
@@ -980,6 +1001,7 @@ impl SourceBundle {
             total_bytes,
             modules: vec![ModuleRecord::new(Vec::new(), Vec::new())],
             module_program: false,
+            rule_set: crate::RuleSet::Active,
         })
     }
 
@@ -992,13 +1014,24 @@ impl SourceBundle {
         modules: Vec<ModuleRecord>,
         limits: SourceLimits,
     ) -> Result<Self, SourceBundleError> {
+        Self::with_prelude_and_modules_under(inputs, modules, limits, crate::RuleSet::Active)
+    }
+
+    /// [`Self::with_prelude_and_modules`] formed under `rule_set`, whose
+    /// prelude records it carries.
+    pub(crate) fn with_prelude_and_modules_under(
+        inputs: &[SourceInput<'_>],
+        modules: Vec<ModuleRecord>,
+        limits: SourceLimits,
+        rule_set: crate::RuleSet,
+    ) -> Result<Self, SourceBundleError> {
         if inputs
             .iter()
             .any(|input| input.module.index() >= modules.len())
         {
             return Err(SourceBundleError::UnknownModule);
         }
-        let mut bundle = Self::with_prelude_records(inputs, limits)?;
+        let mut bundle = Self::with_prelude_records(inputs, limits, rule_set)?;
         bundle.modules = modules;
         bundle.module_program = true;
         Ok(bundle.into())

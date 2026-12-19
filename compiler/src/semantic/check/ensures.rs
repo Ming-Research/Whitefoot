@@ -745,6 +745,18 @@ impl<'unit> Checker<'_, 'unit> {
         bindings: &mut HashMap<DeclarationId, LocalBinding>,
         counters: &mut ControlCounters<'_>,
     ) -> Result<(RelationTemplate, Vec<PostconditionFormedPlace>), CheckStop> {
+        let shadow = self.shadow_postcondition(context, selector, bindings);
+        let formed = self.form_postcondition_clause(context, selector, bindings, counters);
+        super::relation_shadow::recorded(shadow, formed)
+    }
+
+    fn form_postcondition_clause(
+        &mut self,
+        context: FunctionContext<'_, '_>,
+        selector: &CheckedPostconditionSelector,
+        bindings: &mut HashMap<DeclarationId, LocalBinding>,
+        counters: &mut ControlCounters<'_>,
+    ) -> Result<(RelationTemplate, Vec<PostconditionFormedPlace>), CheckStop> {
         let (expanded, places) =
             self.expand_postcondition_clause(context, selector, bindings, counters)?;
         let clause = self

@@ -28,28 +28,31 @@
 //! executable. It obtains every case's verdict and executes each run case.
 //! `make conformance-run` selects it for focused use; the full gate reaches
 //! it once through the normal corpus tests, with no ignored opt-in. The
-//! adapter excludes no case, weakens no expectation, and skips nothing;
-//! running it prints the complete tally.
+//! adapter prints the complete tally of its selection. The Linux gate
+//! partitions the ordinary walk with `WHITEFOOT_CONFORMANCE_SHARD`. A focused
+//! caller can name cases by id with `WHITEFOOT_CONFORMANCE_CASES`. The shared
+//! proof-receipt test walks its whole selection in one test process.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use whitefoot::{
     BuildCache, CheckOutcome, CompilationFailure, CompilationFailureKind, CompilerLimits,
     DiagnosticFormat, HOST_LINK_LIBRARIES, HOST_OPTIMIZATION_ARGUMENTS, ModuleEntry,
-    ModuleProgramFailure, OverlapLowering, SourceInput, check, check_module_entry,
-    check_module_program, check_module_program_with_cache, check_with_cache, compile,
-    compile_module_program, compile_with_overlap, discover_module_sources, entry_verdict,
-    form_module_program_graph,
+    ModuleProgramFailure, OverlapLowering, SourceInput, check, check_module_program_with_cache,
+    check_ordered_receipt_batch, check_receipt_batch, compile, compile_with_overlap,
+    discover_module_sources, entry_verdict, form_module_program_graph, rejection_kinds,
 };
 
 use crate::support::{
-    PROGRAM_DEADLINE, ProgramChild, append_runtime_objects, require_sanitized, sanitized, sanitizer,
+    LoadFailure, PROGRAM_DEADLINE, ProgramChild, append_runtime_objects, clang_link,
+    load_module_program, require_sanitized, sanitized, sanitizer,
 };
 
 use super::corpus::{
@@ -57,6 +60,9 @@ use super::corpus::{
     Verdict,
 };
 use super::json;
+
+mod ledger;
+mod uncalled_readers;
 
 static NEXT_INVOCATION: AtomicU64 = AtomicU64::new(0);
 
@@ -68,6 +74,43 @@ static NEXT_INVOCATION: AtomicU64 = AtomicU64::new(0);
 struct Reached {
     verdict: Verdict,
     note: Option<String>,
+    /// What the rejection's words show, for a case that stopped as a source
+    /// rejection.
+    text: RejectionText,
+}
+
+/// The words of a source rejection as the compiler printed them: the defects
+/// of its text and the kind each diagnostic names.
+#[derive(Default)]
+struct RejectionText {
+    defects: Vec<String>,
+    kinds: Vec<String>,
+}
+
+impl Reached {
+    fn of(verdict: Verdict, note: Option<String>) -> Self {
+        Self {
+            verdict,
+            note,
+            text: RejectionText::default(),
+        }
+    }
+}
+
+/// The text defects and the kinds of a source rejection's diagnostics; any
+/// other stop prints no kind a writer repairs and is not read.
+fn rejection_text(failure: &CompilationFailure) -> RejectionText {
+    let mut text = RejectionText::default();
+    if failure.kind() != CompilationFailureKind::Source {
+        return text;
+    }
+    for diagnostic in failure.diagnostics() {
+        text.defects.extend(diagnostic.text_defects());
+        if let Some(kind) = diagnostic.kind_name() {
+            text.kinds.push(kind.to_owned());
+        }
+    }
+    text
 }
 
 /// Drives a module-form case through the ordinary module program path
@@ -79,42 +122,19 @@ fn reach_module_program(
     root: &Path,
     overlap: OverlapLowering,
 ) -> Result<Option<whitefoot::LlvmModule>, CompilationFailure> {
-    let graph =
-        match form_module_program_graph(&root.join("modules.wfg"), CompilerLimits::default()) {
-            Ok(graph) => graph,
-            Err(ModuleProgramFailure::Compilation(failure)) => return Err(failure),
-            Err(ModuleProgramFailure::Discovery(failure)) => panic!("{}: {failure}", case.id),
-        };
-    let sources = discover_module_sources(root, &graph)
-        .unwrap_or_else(|failure| panic!("{}: {failure}", case.id));
-    let inputs: Vec<_> = sources
-        .iter()
-        .map(|source| {
-            SourceInput::new(&source.logical_path, &source.bytes)
-                .in_module(source.module, source.role)
-        })
-        .collect();
+    let limits = CompilerLimits::default();
+    let program = match load_module_program(root, limits) {
+        Ok(program) => program,
+        Err(LoadFailure::Source(failure)) => return Err(failure),
+        Err(LoadFailure::Input(failure)) => panic!("{}: {failure}", case.id),
+    };
     match &case.expect {
         Expectation::Accept | Expectation::Reject(_) | Expectation::RejectDiagnostics(_) => {
-            check_module_program(&graph, &inputs, CompilerLimits::default())?;
-            for entry in graph.entries() {
-                check_module_entry(
-                    &graph,
-                    &inputs,
-                    ModuleEntry::Named(entry.name()),
-                    CompilerLimits::default(),
-                )?;
-            }
-            Ok(None)
+            program.check(limits).map(|()| None)
         }
-        Expectation::Run(_) | Expectation::Unsupported => compile_module_program(
-            &graph,
-            &inputs,
-            ModuleEntry::Named("main"),
-            CompilerLimits::default(),
-            overlap,
-        )
-        .map(Some),
+        Expectation::Run(_) | Expectation::Unsupported => {
+            program.compile("main", limits, overlap).map(Some)
+        }
     }
 }
 
@@ -152,14 +172,16 @@ fn reach(case: &Case) -> Reached {
         Err(failure) => {
             let note = Some(failure.to_string());
             let verdict = failure_verdict(&failure);
-            return Reached { verdict, note };
+            let text = rejection_text(&failure);
+            return Reached {
+                verdict,
+                note,
+                text,
+            };
         }
     };
     if !case.expect.needs_execution() {
-        return Reached {
-            verdict: Verdict::Accept,
-            note: None,
-        };
+        return Reached::of(Verdict::Accept, None);
     }
     let module = module.expect("a run expectation uses the complete compiler path");
     let verdict = execute(&sanitized(module), case.arrange.as_ref());
@@ -174,18 +196,15 @@ fn reach(case: &Case) -> Reached {
             Err(failure) => Verdict::Stopped(format!("the --par build failed: {failure}")),
         };
         if parallel != verdict {
-            return Reached {
-                verdict: Verdict::Stopped(format!(
+            return Reached::of(
+                Verdict::Stopped(format!(
                     "the --par build reached {parallel:?}, the ordinary build {verdict:?}"
                 )),
-                note: None,
-            };
+                None,
+            );
         }
     }
-    Reached {
-        verdict,
-        note: None,
-    }
+    Reached::of(verdict, None)
 }
 
 /// Links and runs one emitted module under the case's own arrangement.
@@ -316,6 +335,16 @@ fn shard() -> (usize, usize) {
     (index - 1, count)
 }
 
+/// The cases this process walks when a caller names them:
+/// `WHITEFOOT_CONFORMANCE_CASES` holds case ids apart by white space, and
+/// only the cases with one of them are walked, in manifest order. The fast
+/// workflow of the wf-agents engine names one case as `conformance/<id>` this
+/// way (.github/workflows/fast.yml). Unset, every case is walked.
+fn named_cases() -> Option<Vec<String>> {
+    let names = std::env::var("WHITEFOOT_CONFORMANCE_CASES").ok()?;
+    Some(names.split_whitespace().map(str::to_owned).collect())
+}
+
 fn invocation_directory() -> PathBuf {
     let sequence = NEXT_INVOCATION.fetch_add(1, Ordering::Relaxed);
     let directory = std::env::temp_dir().join(format!(
@@ -331,7 +360,7 @@ fn link(module: &str, directory: &Path) -> PathBuf {
     let executable = directory.join("case");
     require_sanitized(module);
     std::fs::write(&assembly, module).expect("write the case's emitted module");
-    let mut command = Command::new("/usr/bin/clang");
+    let mut command = clang_link();
     command.arg("-x").arg("ir").arg(&assembly);
     command.arg("-pthread");
     let needs_heap = whitefoot::module_requires_heap_runtime(module);
@@ -421,6 +450,67 @@ fn outcome(case: &Case, reached: &Verdict) -> Outcome {
     }
 }
 
+/// Workers take the next case when free, with one result slot per case.
+fn run_cases<T: Sync, R: Send + Sync>(
+    cases: &[T],
+    workers: usize,
+    run: impl Fn(&T) -> R + Sync,
+) -> Vec<R> {
+    let workers = workers.min(cases.len());
+    if workers <= 1 {
+        return cases.iter().map(run).collect();
+    }
+
+    let results: Vec<_> = cases.iter().map(|_| OnceLock::new()).collect();
+    let next = AtomicUsize::new(0);
+    let check_cases = || {
+        loop {
+            let index = next.fetch_add(1, Ordering::Relaxed);
+            let Some(case) = cases.get(index) else { break };
+            assert!(results[index].set(run(case)).is_ok(), "case checked twice");
+        }
+    };
+    std::thread::scope(|scope| {
+        for _ in 1..workers {
+            scope.spawn(check_cases);
+        }
+        check_cases();
+    });
+
+    results
+        .into_iter()
+        .map(|result| result.into_inner().expect("every selected case was checked"))
+        .collect()
+}
+
+#[test]
+fn sanitizer_case_workers_overlap_and_return_results_in_selection_order() {
+    use std::sync::{Mutex, mpsc};
+    use std::time::Duration;
+
+    let (started, third_case) = mpsc::channel();
+    let third_case = Mutex::new(third_case);
+    let cases = [21, 7, 13];
+    let reached = run_cases(&cases, 2, |&case| {
+        if case == cases[0] {
+            // The other worker has stored the second result before it can
+            // take the third case and release this one.
+            third_case
+                .lock()
+                .expect("the case notification lock is available")
+                .recv_timeout(Duration::from_secs(2))
+                .expect("the third case starts while the first is running");
+        } else if case == cases[2] {
+            started
+                .send(())
+                .expect("the first case waits for the third");
+        }
+        case
+    });
+
+    assert_eq!(reached, cases);
+}
+
 #[test]
 fn the_corpus_reaches_its_declared_verdict_through_the_ordinary_compiler_path() {
     let cases = corpus::load();
@@ -430,9 +520,61 @@ fn the_corpus_reaches_its_declared_verdict_through_the_ordinary_compiler_path() 
     );
     let mut tally: BTreeMap<Outcome, usize> = BTreeMap::new();
     let mut reports = Vec::new();
+    // The words of every source rejection the corpus reaches, read from the
+    // compile that gave the verdict: none holds a `?` for a value or marks
+    // as source a stretch the lexer does not read, and each kind a record
+    // prints is one the compiler lists.
+    let listed = rejection_kinds();
+    let mut text_defects = Vec::new();
+    let mut unlisted = BTreeSet::new();
+    // Where cases are named, each one's verdict is also printed as libtest
+    // prints a test's, under the name `conformance/<id>`, after a line that
+    // says it started; .github/junit.py reads these lines as one test each.
+    let named = named_cases();
+    if let Some(named) = &named {
+        for id in named {
+            if !cases.iter().any(|case| &case.id == id) {
+                println!("case conformance/{id}: no case of the manifest has this id");
+            }
+        }
+    }
     let (shard, shards) = shard();
-    for case in cases.iter().skip(shard).step_by(shards) {
-        let reached = reach(case);
+    let walked: Vec<_> = cases
+        .iter()
+        .filter(|case| named.as_ref().is_none_or(|named| named.contains(&case.id)))
+        .skip(shard)
+        .step_by(shards)
+        .collect();
+    let mut checked = (named.is_none() && sanitizer().is_some()).then(|| {
+        // The cases can also use threads inside their --par executables.
+        let workers = std::thread::available_parallelism()
+            .map_or(1, usize::from)
+            .div_ceil(2);
+        run_cases(&walked, workers, |case| reach(case)).into_iter()
+    });
+    for case in walked {
+        if named.is_some() {
+            println!("case conformance/{} started", case.id);
+        }
+        let reached = match &mut checked {
+            Some(checked) => checked.next().expect("one result per selected case"),
+            None => reach(case),
+        };
+        text_defects.extend(
+            reached
+                .text
+                .defects
+                .iter()
+                .map(|defect| format!("  {}: {defect}", case.id)),
+        );
+        unlisted.extend(
+            reached
+                .text
+                .kinds
+                .iter()
+                .filter(|kind| !listed.contains(&kind.as_str()))
+                .cloned(),
+        );
         let outcome = outcome(case, &reached.verdict);
         *tally.entry(outcome).or_default() += 1;
         if outcome == Outcome::Fail {
@@ -440,10 +582,24 @@ fn the_corpus_reaches_its_declared_verdict_through_the_ordinary_compiler_path() 
                 .note
                 .or_else(|| case.reason.clone())
                 .unwrap_or_default();
-            reports.push(format!(
+            let report = format!(
                 "  {outcome:?} {} want {:?} reached {:?}  {note}",
                 case.id, case.expect, reached.verdict
-            ));
+            );
+            if named.is_some() {
+                for line in report.lines() {
+                    println!("case conformance/{} said {line}", case.id);
+                }
+            }
+            reports.push(report);
+        }
+        if named.is_some() {
+            let word = if outcome == Outcome::Pass {
+                "ok"
+            } else {
+                "FAILED"
+            };
+            println!("test conformance/{} ... {word}", case.id);
         }
     }
     let summary = tally
@@ -457,6 +613,16 @@ fn the_corpus_reaches_its_declared_verdict_through_the_ordinary_compiler_path() 
     println!("conformance adapter: {summary}");
     let failed = tally.get(&Outcome::Fail).copied().unwrap_or_default();
     assert_eq!(failed, 0, "conformance adapter: {summary}");
+    assert!(
+        text_defects.is_empty(),
+        "{} rejection texts are unsound:\n{}",
+        text_defects.len(),
+        text_defects.join("\n")
+    );
+    assert!(
+        unlisted.is_empty(),
+        "rejections print kinds the compiler does not list: {unlisted:?}"
+    );
 }
 
 /// One failure's corpus verdict, as `reach` reduces it: every reported
@@ -508,26 +674,17 @@ fn rejected_diagnostic(failure: &CompilationFailure) -> RejectedDiagnostic {
     }
 }
 
-/// [MOD-8] one case's source verdict reached with proof receipts from
-/// `cache`: a one-record case through the cached check, a module-form case
-/// through the cached program check, which admits syntax across every module
-/// before judging module verdicts, and then each named entry's composition.
-fn reach_with_receipts(case: &Case, cache: &BuildCache) -> Verdict {
+/// [MOD-8] a module program's source verdict reached with proof receipts.
+/// The cached check admits syntax across every module, then judges module
+/// verdicts and each named entry's composition.
+fn reach_module_with_receipts(case: &Case, root: &Path, cache: &BuildCache) -> Verdict {
     let limits = CompilerLimits::default();
-    let Some(root) = case.module_root() else {
-        let source = case.source();
-        let path = case.logical_path();
-        return match check_with_cache(&[SourceInput::new(&path, &source)], limits, cache) {
-            Ok(()) => Verdict::Accept,
-            Err(failure) => failure_verdict(&failure),
-        };
-    };
     let graph = match form_module_program_graph(&root.join("modules.wfg"), limits) {
         Ok(graph) => graph,
         Err(ModuleProgramFailure::Compilation(failure)) => return failure_verdict(&failure),
         Err(ModuleProgramFailure::Discovery(failure)) => panic!("{}: {failure}", case.id),
     };
-    let sources = discover_module_sources(&root, &graph)
+    let sources = discover_module_sources(root, &graph)
         .unwrap_or_else(|failure| panic!("{}: {failure}", case.id));
     let inputs: Vec<_> = sources
         .iter()
@@ -577,10 +734,57 @@ fn reach_with_receipts(case: &Case, cache: &BuildCache) -> Verdict {
         .unwrap_or(Verdict::Accept)
 }
 
+fn receipt_verdict(result: Result<(), CompilationFailure>) -> Verdict {
+    match result {
+        Ok(()) => Verdict::Accept,
+        Err(failure) => failure_verdict(&failure),
+    }
+}
+
+/// Keeps module programs in place, passing each intervening run of
+/// single-source cases to the walk's batch check in traversal order.
+fn walk_with_receipts<'a>(
+    cases: impl Iterator<Item = &'a (Case, Option<PathBuf>)>,
+    cache: &BuildCache,
+    check_batch: impl Fn(
+        &[SourceInput<'_>],
+        CompilerLimits,
+        &BuildCache,
+    ) -> Vec<Result<(), CompilationFailure>>,
+    report: &mut impl FnMut(&Case, Verdict),
+) {
+    let mut cases = cases.peekable();
+    while let Some((case, root)) = cases.next() {
+        if let Some(root) = root {
+            report(case, reach_module_with_receipts(case, root, cache));
+            continue;
+        }
+        let mut batch = vec![case];
+        while let Some((case, _)) = cases.next_if(|(_, root)| root.is_none()) {
+            batch.push(case);
+        }
+        let sources: Vec<_> = batch
+            .iter()
+            .map(|case| (case.logical_path(), case.source()))
+            .collect();
+        let inputs: Vec<_> = sources
+            .iter()
+            .map(|(path, bytes)| SourceInput::new(path, bytes))
+            .collect();
+        let results = check_batch(&inputs, CompilerLimits::default(), cache);
+        assert_eq!(batch.len(), results.len(), "one verdict per receipt input");
+        for (case, result) in batch.into_iter().zip(results) {
+            report(case, receipt_verdict(result));
+        }
+    }
+}
+
 /// [MOD-8] proof receipts change the work a check does and never its
 /// verdict. The whole corpus is checked through one receipt cache, in
-/// reverse manifest order and then in manifest order, so every case is
-/// checked both after and before the receipts its neighbours record: a key
+/// reverse manifest order and then in manifest order. The reverse walk
+/// overlaps preparation for single-source cases and orders their receipt
+/// access. The forward walk can share a read-only batch when none publishes
+/// a receipt. Every case is checked before and after its neighbours: a key
 /// that missed an input a case's analysis reads would carry a neighbour's
 /// acceptance into it. Every source verdict must be the declared one; a run
 /// case must be accepted, since executing it reads no receipt, and an
@@ -588,7 +792,14 @@ fn reach_with_receipts(case: &Case, cache: &BuildCache) -> Verdict {
 /// the ordinary run.
 #[test]
 fn a_shared_proof_receipt_cache_reaches_every_declared_source_verdict() {
-    let cases = corpus::load();
+    let cases: Vec<_> = corpus::load()
+        .into_iter()
+        .filter(|case| !matches!(case.expect, Expectation::Unsupported))
+        .map(|case| {
+            let root = case.module_root();
+            (case, root)
+        })
+        .collect();
     let directory = std::env::temp_dir().join(format!(
         "whitefoot-conformance-receipts-{}",
         std::process::id()
@@ -597,30 +808,34 @@ fn a_shared_proof_receipt_cache_reaches_every_declared_source_verdict() {
     let cache = BuildCache::open(&directory, [0x5a; 32]).expect("the receipt cache opens");
     let mut reports = Vec::new();
     let mut checked = 0_usize;
-    for case in cases.iter().rev().chain(cases.iter()) {
-        let expected = match &case.expect {
-            Expectation::Accept | Expectation::Run(_) => Expectation::Accept,
-            Expectation::Reject(rule) => Expectation::Reject(rule.clone()),
-            Expectation::RejectDiagnostics(diagnostics) => {
-                Expectation::RejectDiagnostics(diagnostics.clone())
-            }
-            Expectation::Unsupported => continue,
+    let mut report = |case: &Case, reached: Verdict| {
+        let expected = if matches!(case.expect, Expectation::Run(_)) {
+            &Expectation::Accept
+        } else {
+            &case.expect
         };
         checked += 1;
-        let reached = reach_with_receipts(case, &cache);
         if !expected.matched_by(&reached) || !case.matches_span(&reached) {
             reports.push(format!(
                 "  {} want {expected:?} reached {reached:?}",
                 case.id
             ));
         }
-    }
+    };
+    walk_with_receipts(
+        cases.iter().rev(),
+        &cache,
+        check_ordered_receipt_batch,
+        &mut report,
+    );
+    walk_with_receipts(cases.iter(), &cache, check_receipt_batch, &mut report);
     let _ = std::fs::remove_dir_all(&directory);
     let (reused, recorded) = cache.receipt_counts();
     for report in &reports {
         println!("{report}");
     }
     println!("proof receipts: {checked} checks, {reused} analyses reused, {recorded} recorded");
+    assert_eq!(checked, cases.len() * 2, "both walks check every case");
     assert!(
         reports.is_empty(),
         "{} of {checked} checks through shared proof receipts missed their declared verdict",

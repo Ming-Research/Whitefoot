@@ -1,0 +1,204 @@
+//! C9, the overlap permission [PAR-1, PAR-2, PAR-3, PAR-4]: which members
+//! of a strand may be executed overlapped, judged by accesses and by values.
+//!
+//! A member is one statement of a block or one iteration of a counted loop.
+//! Its accesses are the state's access list of each instruction it holds
+//! (`state::accesses`), a call's being its callee's declared row with the
+//! actual paths substituted. Two accesses of which one writes are disjoint
+//! where the one comparison of paths (`state::compare`) separates them, or
+//! where the one derivation (`derive::meeting`) finds the conditions under
+//! which they meet contradictory; two iterations are judged in one problem,
+//! each value of the loop named once per iteration. A pair that is not
+//! disjoint may still be a pair of accumulating accesses of one cell, which
+//! `accumulate` judges by values [PAR-4].
+//!
+//! - [`members`] reads the statement tree: adjacent statements, counted
+//!   loops, and what excludes a member.
+//! - [`judge`] judges every adjacent pair [PAR-1] and every counted loop
+//!   [PAR-2] of a function, and the obligation of a loop's separation
+//!   certificate [PAR-3].
+//! - [`accumulate`] finds the accumulating accesses of a set of members.
+//! - [`apart`] judges a counted loop's separation certificate [PAR-3].
+//! - [`report`] writes the permissions a function was given.
+//!
+//! The permission runs beside the active one, which stays the acceptance
+//! path and the one lowering reads; until the new checker becomes active the
+//! compiler's tests are its only consumer.
+
+pub(crate) mod accumulate;
+pub(crate) mod apart;
+pub(crate) mod judge;
+pub(crate) mod members;
+#[cfg(test)]
+pub(crate) mod recording;
+pub(crate) mod report;
+
+use std::collections::BTreeMap;
+
+use super::state::Types;
+use super::state::accesses::AccessKind;
+use crate::NodePath;
+use crate::ir::IrFunction;
+use crate::semantic::entailment::EntailmentCallee;
+use crate::semantic::model::{CheckedConstant, CheckedFunction, CheckedType};
+
+/// What the permission reads of one analyzed inventory: its callee rows, its
+/// types and const items, every function's analysis phase where one was
+/// formed, and what each function's declared boundary reaches.
+pub(crate) struct Program<'p> {
+    pub(crate) callees: &'p [EntailmentCallee],
+    pub(crate) types: Types<'p>,
+    pub(crate) constants: &'p [CheckedConstant],
+    /// Each function's checked form and analysis phase, by function id.
+    pub(crate) bodies: &'p BTreeMap<u32, Body>,
+    /// Each function's boundary, by function id.
+    pub(crate) boundaries: &'p [Boundary],
+}
+
+/// One function's checked form and analysis phase.
+#[derive(Clone, Debug)]
+pub(crate) struct Body {
+    pub(crate) function: CheckedFunction,
+    pub(crate) form: IrFunction,
+}
+
+/// What one function's declared boundary gives a call of it.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) struct Boundary {
+    /// It reaches a type whose shared-access cell is one-word cell [PAR-1].
+    pub(crate) one_word: bool,
+    /// It states a postcondition, a fact source the permission's state does
+    /// not read.
+    pub(crate) postconditions: bool,
+}
+
+/// The permissions of one function.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(crate) struct Permissions {
+    /// Each ordered pair of adjacent statements, in source order [PAR-1].
+    pub(crate) pairs: Vec<PairPermission>,
+    /// Each counted loop, in source order [PAR-2].
+    pub(crate) loops: Vec<LoopPermission>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct PairPermission {
+    pub(crate) first: NodePath,
+    pub(crate) second: NodePath,
+    pub(crate) verdict: Verdict,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct LoopPermission {
+    /// The `for_stmt`.
+    pub(crate) node: NodePath,
+    pub(crate) verdict: Verdict,
+    /// The cells the iterations accumulate, each with the access that
+    /// writes it first [PAR-4].
+    pub(crate) cells: Vec<Cell>,
+    /// The loop's separation certificate's verdict, where it carries one
+    /// [PAR-3].
+    pub(crate) apart: Option<Apart>,
+}
+
+/// Whether two members may be executed overlapped.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum Verdict {
+    Granted,
+    /// A pair of accesses is left overlapping: the first refuted pair, or
+    /// the first pair where none is refuted.
+    NotGranted(Overlapping),
+    /// A member has no permission [PAR-1].
+    Excluded(Exclusion),
+}
+
+/// A pair of accesses of two members that is not disjoint, and why.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct Overlapping {
+    pub(crate) first: AccessSite,
+    pub(crate) second: AccessSite,
+    pub(crate) disposition: Disposition,
+}
+
+/// One access, by the source node of its instruction.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct AccessSite {
+    pub(crate) node: NodePath,
+    pub(crate) kind: AccessKind,
+}
+
+/// Why a pair of accesses is not disjoint.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Disposition {
+    /// The derivation proves that the two places meet, or the comparison
+    /// meets them with no condition.
+    Refuted,
+    /// Neither disjointness nor meeting is derived, or a place is not
+    /// resolved.
+    Open,
+    /// The problem is over a ceiling of the one derivation [DER-2].
+    OverCeiling,
+}
+
+/// Why a member has no permission [PAR-1].
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Exclusion {
+    /// It may wait [WAIT-1].
+    MayWait,
+    /// The declared boundary of a call in it reaches a one-word cell.
+    OneWordCell,
+    /// A construct in it has an edge that leaves the member other than by
+    /// its normal continuation.
+    Leaves,
+}
+
+/// One accumulated cell [PAR-4].
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct Cell {
+    /// The source node of the first write that accumulates it.
+    pub(crate) node: NodePath,
+    pub(crate) accumulation: Accumulation,
+}
+
+/// How a cell is accumulated.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(crate) enum Accumulation {
+    /// By one row of the operation table, by its spelling.
+    Row(&'static str),
+    /// By one mark, a value that reads no storage.
+    Mark(Marked),
+}
+
+/// The value a mark writes, compared by value equality [EXEC-1].
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(crate) enum Marked {
+    /// A scalar constant, written as a literal or as a const item: its type
+    /// and its bits.
+    Scalar(CheckedType, u64),
+    /// Any other value, by its value in the state.
+    Value(super::state::values::ValueId),
+}
+
+/// A separation certificate's verdict [PAR-3].
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum Apart {
+    /// The obligation is proved: the certificate holds.
+    Holds,
+    /// The certificate rejects, at its node, with the first pair of accesses
+    /// left overlapping in the order the pairs are judged, refuted or not,
+    /// and whether any pair is refuted, which the comparison with the active
+    /// checker reads.
+    Rejects {
+        at: NodePath,
+        overlapping: Overlapping,
+        refuted: bool,
+    },
+    /// The certificate has no steps, and the function has a fact source the
+    /// permission's state does not read: a requirement, a type invariant at
+    /// entry, a postcondition of a call or an invariant of the loop or one
+    /// around it.
+    NotPosed,
+    /// The certificate has proof steps, which this block does not check
+    /// [PRF-1], so no verdict is given.
+    NotYetJudgeable,
+}

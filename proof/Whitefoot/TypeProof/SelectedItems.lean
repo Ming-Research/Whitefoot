@@ -1,0 +1,151 @@
+import Whitefoot.TypeProof.Dependencies
+
+/-! # Paths retained while reading an argument
+
+Reading prefix notation partitions the original tokens. This lets every
+nested application use the path list of the record that wrote it. -/
+
+namespace Kernel.L3.Selection
+
+open Modules (DeclView WTok TyW Site CallW BindEntry)
+
+variable {d : DeclView} {ts rest : TyW} {ws : List TyW} {t : WTok}
+  {pt : Point} {s : Site} {c : CallW} {i : Nat}
+
+theorem partition_items {fuel n : Nat}
+    (h : takeItems fuel n ts = some (ws, rest)) : ws.flatten ++ rest = ts := by
+  induction fuel generalizing n ts ws rest with
+  | zero =>
+    cases n <;> simp [takeItems] at h
+    obtain ⟨rfl, rfl⟩ := h
+    rfl
+  | succ fuel ih =>
+    cases n with
+    | zero =>
+      simp [takeItems] at h
+      obtain ⟨rfl, rfl⟩ := h
+      rfl
+    | succ n =>
+      cases ts with
+      | nil => contradiction
+      | cons tok more =>
+        simp only [takeItems] at h
+        split at h
+        · contradiction
+        next subs r hfirst =>
+          split at h
+          · contradiction
+          next others tail hrest =>
+            cases h
+            simp only [List.flatten_cons, List.cons_append, List.append_assoc, ih hrest, ih hfirst]
+
+def Written (d : DeclView) (ts : TyW) : Prop :=
+  ∀ t ∈ ts, ∀ q, q ∈ t.paths → q ∈ d.paths
+
+theorem Written.tail (h : Written d (t :: ts)) : Written d ts :=
+  fun x hx => h x (List.mem_cons_of_mem _ hx)
+
+theorem Written.nested {fuel n : Nat} (hw : Written d (t :: ts))
+    (h : takeItems fuel n ts = some (ws, [])) : Written d ws.flatten := by
+  have e := partition_items h
+  rw [List.append_nil] at e
+  rw [e]
+  exact hw.tail
+
+theorem Written.single (h : Written d ts) : Written d [ts].flatten := by
+  simpa using h
+
+theorem Written.referent (h : Written d ts) (sc : NameScope) (pt : Point) (s : Site) :
+    Written d (referentBody sc pt s ts) := by
+  unfold referentBody
+  split
+  · exact h.tail
+  · split
+    · exact h.tail
+    · exact h
+  · exact h
+
+private theorem written_list (h : ∀ w ∈ ws, Written d w) : Written d ws.flatten := by
+  intro x hx
+  obtain ⟨w, hw, hm⟩ := List.mem_flatten.mp hx
+  exact h w hw x hm
+
+theorem written_raw (h : (pt, ts, s) ∈ rawItems d) : Written d ts := by
+  intro x hx q hq
+  exact List.mem_append.mpr (Or.inr (List.mem_flatMap.mpr
+    ⟨(pt, ts, s), h, List.mem_flatMap.mpr ⟨x, hx, hq⟩⟩))
+
+private theorem written_type (h : (pt, ts, s) ∈ d.writtenTypes) : Written d ts := by
+  apply written_raw (pt := pt) (s := s)
+  simp only [rawItems, nonInitializerItems, List.mem_append]
+  exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inl h))))
+
+theorem written_const (d : DeclView) : Written d d.constTy := by
+  by_cases e : d.constTy.isEmpty = true
+  · intro x hx
+    simp [List.isEmpty_iff.mp e] at hx
+  · apply written_type (pt := none) (s := d.site)
+    simp only [Modules.DeclView.writtenTypes, List.mem_append]
+    exact Or.inl (Or.inl (Or.inr (by simp [e])))
+
+theorem written_callee (h : (i, c) ∈ d.writtenCalls) : c.callee ∈ d.paths := by
+  simp only [Modules.DeclView.paths, List.mem_append]
+  exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inr
+    (List.mem_map.mpr ⟨(i, c), h, rfl⟩)))))))
+
+theorem written_call (h : (i, c) ∈ d.writtenCalls) :
+    Written d c.bare.flatten ∧ Written d c.targs.flatten := by
+  have part : ∀ w ∈ c.bare ++ c.targs, Written d w := by
+    intro w hw
+    apply written_type (pt := some i) (s := c.site)
+    exact List.mem_append.mpr (Or.inr (List.mem_flatMap.mpr
+      ⟨(i, c), h, List.mem_map.mpr ⟨w, hw, rfl⟩⟩))
+  exact ⟨written_list fun w hw => part w (List.mem_append.mpr (Or.inl hw)),
+    written_list fun w hw => part w (List.mem_append.mpr (Or.inr hw))⟩
+
+theorem written_ctor (h : c ∈ d.initializerCalls) : Written d c.bare.flatten := by
+  apply Written.tail (t := .name c.callee c.bare.length)
+  apply written_raw (pt := none) (s := c.site)
+  exact List.mem_append.mpr (Or.inr (List.mem_map.mpr ⟨c, h, rfl⟩))
+
+theorem written_expansion (h : (pt, ts, s) ∈ expansionItems d) : Written d ts := by
+  rcases List.mem_append.mp h with ordinary | init
+  · exact written_raw (List.mem_append.mpr (.inl ordinary))
+  obtain ⟨c, hc, mem⟩ := List.mem_flatMap.mp init
+  obtain ⟨w, hw, eq⟩ := List.mem_map.mp mem
+  cases eq
+  intro x hx
+  exact written_ctor hc x (List.mem_flatten.mpr ⟨ts, hw, hx⟩)
+
+theorem written_entry {e : BindEntry} (h : e ∈ d.entries) : Written d (entryItem e) := by
+  intro x hx q hq
+  rcases List.mem_cons.mp hx with rfl | hx
+  · change q ∈ e.fn.callablePaths at hq
+    simp only [Modules.DeclView.paths, List.mem_append]
+    exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inr (List.mem_flatMap.mpr ⟨e, h, hq⟩))))))
+  · obtain ⟨w, hw, hm⟩ := List.mem_flatten.mp hx
+    refine written_raw (d := d) (pt := none) (ts := w) (s := e.site) ?_ x hm q hq
+    simp only [rawItems, nonInitializerItems, List.mem_append]
+    exact Or.inl (Or.inl (Or.inr (List.mem_flatMap.mpr ⟨e, h, List.mem_map.mpr ⟨w, hw, rfl⟩⟩)))
+
+theorem written_entries (d : DeclView) : Written d (d.entries.map entryItem).flatten := by
+  apply written_list
+  intro w hw
+  obtain ⟨e, he, rfl⟩ := List.mem_map.mp hw
+  exact written_entry he
+
+theorem written_binding {q : Modules.Path} (h : d.bindsTo = some (q, ws)) :
+    Written d ws.flatten := by
+  apply written_list
+  intro w hw
+  apply written_raw (pt := none) (s := d.site)
+  simp only [rawItems, nonInitializerItems, List.mem_append, h, Option.map_some, Option.getD_some]
+  exact Or.inl (Or.inr (List.mem_map.mpr ⟨w, hw, rfl⟩))
+
+theorem written_member {m : Modules.MemberView} (h : m ∈ d.members) (hw : ts ∈ signatureTypes m.sig) :
+    Written d ts := by
+  apply written_raw (pt := none) (s := m.site)
+  simp only [rawItems, nonInitializerItems, List.mem_append]
+  exact Or.inl (Or.inl (Or.inl (Or.inr (List.mem_flatMap.mpr ⟨m, h, List.mem_map.mpr ⟨ts, hw, rfl⟩⟩))))
+
+end Kernel.L3.Selection

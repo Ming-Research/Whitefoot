@@ -9,6 +9,10 @@
 
 use std::collections::HashMap;
 
+use super::super::kernel::certificate::recording::{self as certificate_recording, TypeInvariantName};
+use super::super::kernel::relation::Selected;
+use super::super::kernel::relation::recording::Site;
+use super::relation_shadow::{RelationSite, recorded};
 use super::requires::{ClauseKind, ExpandedClauseDatum, ExpandedClauseExpression};
 use super::*;
 use crate::semantic::goal::{
@@ -150,14 +154,50 @@ impl<'unit> Checker<'_, 'unit> {
                     );
                 }
                 names.push(name.clone());
+                if certificate_recording::active()
+                    && let Ok(node) = self.types.declarations.tree.path(invariant)
+                {
+                    certificate_recording::record_type_invariant(TypeInvariantName {
+                        declaration: template.declaration,
+                        name: name.clone(),
+                        node: node.clone(),
+                    });
+                }
+                let binder = self
+                    .types
+                    .declarations
+                    .declaration_at(invariant, DeclarationRole::InvariantBinder)
+                    .ok()
+                    .map(|binder| binder.id());
+                let shadow = self.shadow_relation(
+                    RelationSite {
+                        site: Site::TypeInvariant,
+                        check_context,
+                        function: None,
+                        bindings: None,
+                        binder: binder.map(|binder| {
+                            let ty = CheckedType::Nominal(nominal);
+                            (
+                                binder,
+                                if range.is_some() {
+                                    Selected::Holder { ty, range: false }
+                                } else {
+                                    Selected::Value(ty)
+                                },
+                            )
+                        }),
+                    },
+                    invariant,
+                );
                 if let Some(range) = range {
-                    let clause = self.form_range_type_invariant(
+                    let formed = self.form_range_type_invariant(
                         check_context,
                         template.declaration,
                         invariant,
                         range,
                         nominal,
-                    )?;
+                    );
+                    let clause = recorded(shadow, formed)?;
                     self.types
                         .range_type_invariants
                         .entry(nominal)
@@ -165,13 +205,14 @@ impl<'unit> Checker<'_, 'unit> {
                         .push(clause);
                     continue;
                 }
-                formed.push(self.form_type_invariant(
+                let template_invariant = self.form_type_invariant(
                     check_context,
                     template.declaration,
                     invariant,
                     name,
                     nominal,
-                )?);
+                );
+                formed.push(recorded(shadow, template_invariant)?);
             }
             if !formed.is_empty()
                 && let Some(record) = self.types.nominals.get_mut(nominal.0 as usize)
@@ -373,19 +414,7 @@ impl<'unit> Checker<'_, 'unit> {
         &self,
         signature: &FunctionSignature,
     ) -> Result<bool, CheckStop> {
-        let host = self
-            .types
-            .declarations
-            .declaration_home(signature.declaration)
-            .is_some_and(|(package, path)| {
-                *package == crate::PackageKey::Standard && crate::library::is_host_module(path)
-            });
-        let prelude = self
-            .types
-            .declarations
-            .tree
-            .is_prelude_node(signature.node)?;
-        Ok(host || prelude)
+        self.types.supplied_definition(signature)
     }
 
     /// [TYPE-11] each type invariant over the parameter at `ordinal`, or over
@@ -1227,5 +1256,20 @@ pub(super) fn substitute_expanded(
                 .collect(),
         },
         other => other.clone(),
+    }
+}
+
+impl TypeContext<'_> {
+    /// [FN-8] whether the build supplies a callable's definition, as it does
+    /// for a [PRE-1] declaration and a [PRE-2] host function [SCOPE-3].
+    pub(super) fn supplied_definition(&self, signature: &FunctionSignature) -> Result<bool, CheckStop> {
+        let host = self
+            .declarations
+            .declaration_home(signature.declaration)
+            .is_some_and(|(package, path)| {
+                *package == crate::PackageKey::Standard && crate::library::is_host_module(path)
+            });
+        let prelude = self.declarations.tree.is_prelude_node(signature.node)?;
+        Ok(host || prelude)
     }
 }

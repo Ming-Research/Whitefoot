@@ -794,6 +794,7 @@ impl<'a> SnapshotFacts<'a> {
                 .iter()
                 .any(|drop| self.may_alias(drop.operand(), root)),
             IrInstruction::IndexedMark { .. } => true,
+            IrInstruction::Analysis(_) => return Err(BackendFailure::InvalidIr),
             IrInstruction::Define {
                 result, operation, ..
             } => match operation {

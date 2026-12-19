@@ -19,6 +19,8 @@ use super::super::super::places::CaptureId;
 use super::super::references::{
     InvalidationEvent, LoopReferenceToken, ReferenceValidity, RequiredReferent,
 };
+use super::super::super::kernel::relation::recording::Site;
+use super::super::relation_shadow::{RelationSite, recorded, recorded_optional};
 use super::super::{CheckStop, Checker, EffectSet, LocalBinding, TypedExpression};
 use super::proofs::AffineProofOwner;
 use super::{ControlCounters, ControlScope, StatementResult};
@@ -480,7 +482,20 @@ impl<'unit> Checker<'_, 'unit> {
                 .tree
                 .first_child_with(invariant, Production::RangeClause)?
             {
-                Some(clause) => ranges.extend(self.check_range_clause(context, clause, bindings)?),
+                Some(clause) => {
+                    let shadow = self.shadow_relation(
+                        RelationSite {
+                            site: Site::HeaderInvariant,
+                            check_context: context.check_context,
+                            function: Some(context.function),
+                            bindings: Some(bindings),
+                            binder: None,
+                        },
+                        clause,
+                    );
+                    let formed = self.check_range_clause(context, clause, bindings);
+                    ranges.extend(recorded_optional(shadow, formed)?);
+                }
                 None => affine.push(invariant),
             }
         }
@@ -499,7 +514,17 @@ impl<'unit> Checker<'_, 'unit> {
         let mut names = HashSet::new();
         let mut invariants = Vec::with_capacity(nodes.len());
         for node in nodes {
-            invariants.push(self.check_loop_invariant(
+            let shadow = self.shadow_relation(
+                RelationSite {
+                    site: Site::HeaderInvariant,
+                    check_context: context.check_context,
+                    function: Some(context.function),
+                    bindings: Some(bindings),
+                    binder: None,
+                },
+                node,
+            );
+            let formed = self.check_loop_invariant(
                 context,
                 node,
                 loop_id,
@@ -507,7 +532,8 @@ impl<'unit> Checker<'_, 'unit> {
                 allowed_values,
                 loop_depth,
                 &mut names,
-            )?);
+            );
+            invariants.push(recorded(shadow, formed)?);
         }
         Ok(invariants)
     }

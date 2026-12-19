@@ -1,0 +1,769 @@
+#!/usr/bin/env bash
+# Exercise .github/proof-check.sh with a stand-in for `lake`: it runs the six
+# stages in order and all of them even after a failure, keeps each stage's
+# output and exit status, prints one line naming the failed stages last and
+# exits 1 when any failed, and prints no such line and exits 0 when none did. The
+# stand-in fails the commands that FAKE_LAKE_FAILS names, joined by commas, and prints Lake's
+# progress lines and an error for a failed `lake build`, and runs a child that
+# needs FAKE_LAKE_HOG MiB in the build. The build stage's
+# label and budget row follow how much of the model a restored directory
+# rebuilds. Small models with a budget table of their own check this with and
+# without prior module timings. The memory limit of each stage, which costs
+# five sudo calls a stage on a host that gives it, is checked in its own
+# section at the end; the cases before it run with no limit.
+set -euo pipefail
+script=$(cd -- "$(dirname -- "$0")" && pwd)/proof-check.sh
+work=$(mktemp -d "${TMPDIR:-/tmp}/whitefoot-proof-check.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+# A checkout of its own: `proof/` to run in, and the real .github beside it.
+mkdir -p "$work/checkout/proof" "$work/bin"
+ln -s "$(dirname "$script")" "$work/checkout/.github"
+export WHITEFOOT_CHECK_LOCK_DIR=$work/lock
+unset WHITEFOOT_CHECK_OWNER WHITEFOOT_TIME_BUDGET_RECORD WHITEFOOT_PROOF_CACHE
+cat > "$work/bin/lake" <<'STANDIN'
+#!/usr/bin/env bash
+stage="$*"
+echo "$stage" >> "$FAKE_LAKE_LOG"
+if [ "$stage" = build ]; then
+    echo "✔ [1/3] Built WhitefootProof.Syntax (0.2s)"
+    if [ -n "${FAKE_LAKE_HOG:-}" ]; then
+        # A `lean` that needs FAKE_LAKE_HOG MiB, as a child, as Lake runs it.
+        perl -e 'my $mib = shift; my $held = "x" x ($mib << 20); sleep 1' "$FAKE_LAKE_HOG"
+        code=$?
+        if [ "$code" -gt 128 ]; then
+            echo "✖ [2/3] Building Fixtures.Hog (3s)"
+            echo "trace: .> LEAN_PATH=/proof/.lake/build/lib/lean lean /proof/Fixtures/Hog.lean --json"
+            echo "error: Lean exited with code $code"
+            echo "Some required targets logged failures:"
+            echo "- Fixtures.Hog"
+            echo "error: build failed"
+            exit 1
+        fi
+        echo "✔ [2/3] Built Fixtures.Hog (3s)"
+    fi
+fi
+case ",$FAKE_LAKE_FAILS," in
+*",$stage,"*)
+    if [ "$stage" = build ]; then
+        echo "trace: .> LEAN_PATH=/proof/.lake/build/lib/lean lean /proof/WhitefootProof/Sealing.lean --json"
+        echo "error: ././././WhitefootProof/Sealing.lean:12:3: unsolved goals"
+        echo "Some required targets logged failures:"
+        echo "- WhitefootProof.Sealing"
+        echo "error: build failed"
+    else
+        echo "the stage $stage failed"
+    fi
+    exit 1
+    ;;
+esac
+exit 0
+STANDIN
+chmod +x "$work/bin/lake"
+export PATH=$work/bin:$PATH FAKE_LAKE_LOG=$work/lake.log
+cd "$work/checkout"
+fail() {
+    echo "test-proof-check: $*" >&2
+    exit 1
+}
+
+# Dispatches check the first concurrent case's source bytes and reject a
+# batch without a call before either scoped workflow starts its checks.
+python3 -B - "$work" <<'PY'
+from pathlib import Path
+import runpy
+import sys
+
+junit = runpy.run_path('.github/junit.py')
+for workflow in ('proof', 'map-sanitizers'):
+    text = Path(f'.github/workflows/{workflow}.yml').read_text()
+    header = text.split('\n  scope:\n', 1)[1].split('\n    steps:', 1)[0]
+    if "    if: ${{ inputs.call || inputs.batch_manifest != '' }}" not in header.splitlines():
+        raise SystemExit(f'{workflow}: scope must run when the dispatch has a manifest and no call')
+    [steps] = junit['results_job_steps'](text, 'Choose whether to check')
+    [step] = [step for step in steps if step[0].strip() == '- name: Choose whether to check']
+    (Path(sys.argv[1]) / f'{workflow}-scope.sh').write_text(junit['step_run'](step))
+PY
+fixture=tests/programs/bound_context_block_end.wf
+mkdir "$work/proof-scope"
+(
+    cd "$work/proof-scope"
+    git -c init.defaultBranch=main init -q
+    git_as_test() {
+        git -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false "$@"
+    }
+    git_as_test commit -q --allow-empty -m base
+    git update-ref refs/remotes/origin/main HEAD
+    mkdir -p "$(dirname "$fixture")"
+    printf 'fixture\n' > "$fixture"
+    git add -- "$fixture"
+    git_as_test commit -q -m 'change the first concurrent case'
+    WHITEFOOT_LOT_MANIFEST= GITHUB_OUTPUT="$work/proof-scope.out" bash -e "$work/proof-scope.sh"
+
+    base=$(git rev-parse refs/remotes/origin/main)
+    head=$(git rev-parse HEAD)
+    tail=$(git_as_test commit-tree 'HEAD^{tree}' -p "$base" -p "$head" -m 'land the work')
+    git checkout -q --detach "$tail"
+    mkdir .github
+    cp "$(dirname "$script")/lot_manifest.py" .github/
+    manifest=$(jq -cn --arg base "$base" --arg head "$head" --arg tail "$tail" \
+        '{version:1, base:$base, works:[{work:1, item:1, head:$head, commit:$tail}], tail:$tail}')
+    digest=$(printf '%s' "$manifest" | shasum -a 256)
+    batch=$(printf '{"manifest":%s,"sha256":"%s"}' "$manifest" "${digest%% *}")
+    jq -cn --arg commit "$tail" '{inputs:{commit:$commit,call:""}}' > "$work/dispatch"
+    for workflow in proof map-sanitizers; do
+        if WHITEFOOT_LOT_MANIFEST=$batch GITHUB_EVENT_PATH="$work/dispatch" \
+            GITHUB_OUTPUT="$work/batch.out" GITHUB_RUN_ID=42 bash -e "$work/$workflow-scope.sh" > "$work/batch.log" 2>&1 ||
+            ! grep -q 'batch dispatch requires a call' "$work/batch.log"; then
+            cat "$work/batch.log" >&2
+            fail "$workflow did not reject a batch dispatch for the missing call"
+        fi
+    done
+)
+grep -qx 'run=true' "$work/proof-scope.out" || fail "the proof dispatch skipped a change to $fixture"
+
+# The cases up to the memory section check the stage order, the labels, the
+# budget rows, the rebuild classification and the failed-stages line, none of which depends
+# on the memory limit. They run with a sudo that asks for a password, so no stage
+# makes a cgroup, as on any host that cannot give the limit; with the limit each
+# stage costs five sudo calls, about a third of this test's time on a hosted
+# runner. The memory section restores the real sudo.
+mkdir -p "$work/nosudo"
+printf '#!/bin/sh\nexit 1\n' > "$work/nosudo/sudo"
+chmod +x "$work/nosudo/sudo"
+with_sudo=$PATH
+PATH=$work/nosudo:$PATH
+
+# Every stage passes: six stages in order, no failed-stages line, status 0.
+: > "$FAKE_LAKE_LOG"
+FAKE_LAKE_FAILS= bash "$script" "$work/logs-ok" > "$work/ok.txt" 2>&1 || fail "a check whose stages pass exited non-zero"
+[ "$(tr '\n' ',' < "$FAKE_LAKE_LOG")" = "exe coverage,build,exe theorems,exe conformance,exe runs,exe syntax," ] \
+    || fail "the stages did not run in order: $(tr '\n' ',' < "$FAKE_LAKE_LOG")"
+[ "$(cat "$work/logs-ok/stages")" = "proof-coverage 0
+proof-build 0
+proof-theorems 0
+proof-conformance 0
+proof-runs 0
+proof-syntax 0" ] || fail "the stages file of a passing check is wrong"
+! grep -q "proof check failed" "$work/ok.txt" || fail "a passing check printed the failed-stages line"
+
+# The workflows set WHITEFOOT_PROOF_CACHE=restored after restoring the kept
+# Lake build directory: the build stage then runs under its own label (here the
+# directory has no record of its sources, so it is the wide one), the other
+# stages and their order do not change, and any other value, or a stray
+# `proof/.lake` with the variable unset, keeps the label `proof-build`.
+mkdir -p proof/.lake/build/lib/lean/Sub proof/.lake/build/ir/Sub proof/Sub
+: > proof/Kept.lean
+: > proof/Sub/Kept2.lean
+for f in Gone.olean Gone.ilean Gone.trace Sub/Gone2.olean Kept.olean Kept.hash Sub/Kept2.olean; do
+    : > "proof/.lake/build/lib/lean/$f"
+done
+for f in Gone.c Sub/Gone2.c Kept.c Sub/Kept2.c.hash; do
+    : > "proof/.lake/build/ir/$f"
+done
+: > "$FAKE_LAKE_LOG"
+WHITEFOOT_PROOF_CACHE=restored FAKE_LAKE_FAILS= bash "$script" "$work/logs-cached" > "$work/cached.txt" 2>&1 || fail "a check with a restored cache exited non-zero"
+[ "$(cat "$work/logs-cached/stages")" = "proof-coverage 0
+proof-build-cached-wide 0
+proof-theorems 0
+proof-conformance 0
+proof-runs 0
+proof-syntax 0" ] || fail "a restored cache did not give the build stage its own label"
+grep -q '^== START proof-build-cached-wide ' "$work/cached.txt" || fail "run-check.pl did not run the build under proof-build-cached-wide"
+[ -s "$work/logs-cached/proof-build-cached-wide.log" ] || fail "the cached build's output was not kept"
+# A restored directory loses the built files of modules with no source and keeps the others.
+for gone in lib/lean/Gone.olean lib/lean/Gone.ilean lib/lean/Gone.trace lib/lean/Sub/Gone2.olean ir/Gone.c ir/Sub/Gone2.c; do
+    [ ! -e "proof/.lake/build/$gone" ] || fail "the built file $gone of a module with no source was kept"
+done
+for kept in lib/lean/Kept.olean lib/lean/Kept.hash lib/lean/Sub/Kept2.olean ir/Kept.c ir/Sub/Kept2.c.hash; do
+    [ -e "proof/.lake/build/$kept" ] || fail "the built file $kept of a module with a source was deleted"
+done
+grep -q '^proof-check: deleted 6 built files of modules with no source$' "$work/cached.txt" || fail "the deletion was not reported"
+: > "$FAKE_LAKE_LOG"
+for f in lib/lean/Gone.olean ir/Gone.c; do : > "proof/.lake/build/$f"; done
+WHITEFOOT_PROOF_CACHE=none FAKE_LAKE_FAILS= bash "$script" "$work/logs-other" > "$work/other.txt" 2>&1 || fail "a check with another cache value exited non-zero"
+grep -q '^proof-build 0$' "$work/logs-other/stages" || fail "a value other than restored changed the build label"
+: > "$FAKE_LAKE_LOG"
+FAKE_LAKE_FAILS= bash "$script" "$work/logs-stray" > "$work/stray.txt" 2>&1 || fail "a check with a stray proof/.lake exited non-zero"
+grep -q '^proof-build 0$' "$work/logs-stray/stages" || fail "a stray proof/.lake changed the build label"
+for f in lib/lean/Gone.olean ir/Gone.c; do
+    [ -e "proof/.lake/build/$f" ] || fail "a directory the variable does not name as restored lost $f"
+done
+rm -rf proof/.lake
+
+# How much a restored build rebuilds sets its label and its budget row. A model
+# of nine modules (the arrows are imports, Sub.C and Sub.D are in a directory):
+#
+#   A <- B <- Sub.C        F <- G <- H        I
+#   A <- Sub.D <- E
+#
+# The stand-in table holds the row of the build from nothing at 600 s and the
+# row of the cached build at 0 s, so that a stage held to the second always
+# overruns and one held to the first never does, and no row for the wide
+# label, so that a stage not held to another row would be a table fault.
+tree=$work/tree
+mkdir -p "$tree/proof"
+ln -s "$(dirname "$script")" "$tree/.github"
+cat > "$work/proof-budgets" <<'BUDGETS'
+cpu fast  Test Fast CPU
+label fast macos windows
+proof-coverage 600 600 600
+proof-build 600 600 600
+proof-build-cached 0 0 0
+proof-theorems 600 600 600
+proof-conformance 600 600 600
+proof-runs 600 600 600
+proof-syntax 600 600 600
+BUDGETS
+printf 'model name\t: Test Fast CPU\n' > "$work/proof-cpuinfo"
+module() {
+    # module PATH [IMPORT ...]: a module file that imports the others named.
+    path=$1
+    shift
+    mkdir -p "$(dirname "$tree/proof/$path")"
+    { for imported in "$@"; do echo "import $imported"; done; echo "def $(basename "$path" .lean) := 1"; } > "$tree/proof/$path"
+}
+model() {
+    rm -rf "$tree/proof"
+    mkdir -p "$tree/proof"
+    module A.lean
+    module B.lean A
+    module Sub/C.lean B
+    module Sub/D.lean A
+    module E.lean Sub.D
+    module F.lean
+    module G.lean F
+    module H.lean G
+    module I.lean
+    echo "-- not a module of the model" > "$tree/proof/lakefile.lean"
+}
+# The check, run in the model's checkout: check NAME [FAKE_LAKE_FAILS] with
+# WHITEFOOT_PROOF_CACHE as the caller sets it; the output is $work/NAME.txt,
+# the stages' file $work/logs-NAME/stages and the budget record $work/NAME-record.
+run_model() {
+    local name=$1
+    (
+        cd "$tree"
+        WHITEFOOT_TIME_BUDGET_FILE=$work/proof-budgets WHITEFOOT_CPUINFO=$work/proof-cpuinfo \
+            WHITEFOOT_TIME_BUDGET_RECORD=$work/$name-record FAKE_LAKE_FAILS=${2:-} \
+            bash "$script" "$work/logs-$name" > "$work/$name.txt" 2>&1
+    ) || true
+}
+# Restore the source record from the cold build of the same nine-module model.
+keep_build() {
+    model
+    mkdir -p "$tree/proof/.lake"
+    cp "$work/model-sources" "$record"
+}
+# What a restored run printed and ran: expect_build NAME LABEL "K of N modules ... built)"
+expect_build() {
+    name=$1 label=$2 line=$3
+    grep -q "^proof-check: $line; the build runs as $label, held to " "$work/$name.txt" \
+        || fail "$name did not report '$line' and the label $label: $(grep '^proof-check:' "$work/$name.txt" | tr '\n' '|')"
+    grep -q "^$label 0\$" "$work/logs-$name/stages" || fail "$name did not run the build as $label"
+    grep -q "^== START $label " "$work/$name.txt" || fail "run-check.pl did not start the build as $label in $name"
+}
+
+expect_recorded_build() {
+    local name=$1 label=$2 budget=$3
+    awk -F '\t' -v label="$label" -v budget="$budget" '
+        /^proof-build(\t|-)/ {
+            count++
+            matched = (NF == 3 && $1 == label && $3 != "" && $3 == budget)
+        }
+        END { exit !(count == 1 && matched) }
+    ' "$work/$name-record.stages" || fail "$name did not record $label with a $budget s budget"
+}
+
+# Nothing restored: the build is held to its own row, whatever proof/.lake
+# holds, and a passing one leaves the record of every module file (and not the
+# lakefile) in it, with the hash of its bytes.
+model
+unset WHITEFOOT_PROOF_CACHE
+run_model fresh
+grep -q '^proof-check: nothing restored; the build runs as proof-build$' "$work/fresh.txt" || fail "a build with nothing restored did not say so"
+grep -q '^proof-build 0$' "$work/logs-fresh/stages" || fail "a build with nothing restored was not labelled proof-build"
+grep -q '^== BUDGET proof-build: [0-9.]* s of 600 s ([a-z]*) ==$' "$work/fresh.txt" || fail "a build with nothing restored was not held to its own row"
+expect_recorded_build fresh proof-build 600
+record=$tree/proof/.lake/whitefoot-sources
+[ "$(wc -l < "$record" | tr -d ' ')" -eq 9 ] || fail "the record does not hold one line for each of the nine module files: $(cat "$record")"
+[ "$(cut -d' ' -f2 "$record" | tr '\n' ' ')" = "A.lean B.lean E.lean F.lean G.lean H.lean I.lean Sub/C.lean Sub/D.lean " ] \
+    || fail "the record names the wrong files or not in order: $(cut -d' ' -f2 "$record" | tr '\n' ' ')"
+[ "$(grep ' Sub/C.lean$' "$record" | cut -d' ' -f1)" = "$(perl -MDigest::SHA=sha1_hex -0777 -ne 'print sha1_hex($_)' "$tree/proof/Sub/C.lean")" ] \
+    || fail "the record's hash of Sub/C.lean is not the SHA-1 of the file"
+grep -q '^model name' "$work/fresh.txt" && grep -q 'Test Fast CPU' "$work/fresh.txt" || fail "the check did not print the CPU model line of WHITEFOOT_CPUINFO"
+[ "$(head -n 1 "$work/fresh.txt")" = "$(printf 'model name\t: Test Fast CPU')" ] || fail "the CPU model line is not the first line of the output"
+test ! -s "$work/fresh-record" || fail "a build within its row left an entry in the budget record: $(cat "$work/fresh-record")"
+cp "$record" "$work/model-sources"
+
+# A restored run that changes one module nothing imports rebuilds one of nine:
+# it runs as proof-build-cached, held to its own row (0 s here, so it
+# overruns), with no change in the stages that follow.
+export WHITEFOOT_PROOF_CACHE=restored
+keep_build
+echo "-- changed" >> "$tree/proof/Sub/C.lean"
+run_model leaf
+expect_build leaf proof-build-cached "1 of 9 modules to rebuild (1 changed since the kept directory was built)"
+grep -q 'held to proof-build-cached$' "$work/leaf.txt" || fail "a narrow build was not reported held to its own row"
+grep -q '^  [A-Z-]*: proof-build-cached took [0-9.]* s, over its 0 s [a-z]* budget$' "$work/leaf-record" || fail "a narrow build was not held to the row of proof-build-cached: $(cat "$work/leaf-record")"
+expect_recorded_build leaf proof-build-cached 0
+[ "$(wc -l < "$work/logs-leaf/stages" | tr -d ' ')" -eq 6 ] || fail "a narrow build changed the stages"
+
+# The count follows imports through every step: a change of A rebuilds A, B,
+# Sub.C, Sub.D and E, 5 of 9, which is more than a third, so the build is held
+# to the row of a build from nothing. It keeps the label proof-build-cached-wide,
+# the record names that row and no entry says the label has none.
+keep_build
+echo "-- changed" >> "$tree/proof/A.lean"
+run_model wide
+expect_build wide proof-build-cached-wide "5 of 9 modules to rebuild (1 changed since the kept directory was built)"
+grep -q 'held to proof-build$' "$work/wide.txt" || fail "a wide build was not reported held to proof-build"
+grep -q '^== BUDGET proof-build-cached-wide: [0-9.]* s of 600 s ([a-z]*, held to row proof-build) ==$' "$work/wide.txt" || fail "a wide build was not held to the row of proof-build"
+expect_recorded_build wide proof-build-cached-wide 600
+test ! -s "$work/wide-record" || fail "a wide build within the row of proof-build left an entry in the budget record: $(cat "$work/wide-record")"
+
+# A third exactly is narrow and one module over it is wide: a change of F
+# rebuilds F, G and H, 3 of 9 and then 3 of 8 once I is gone.
+keep_build
+echo "-- changed" >> "$tree/proof/F.lean"
+run_model third
+expect_build third proof-build-cached "3 of 9 modules to rebuild (1 changed since the kept directory was built)"
+keep_build
+echo "-- changed" >> "$tree/proof/F.lean"
+rm "$tree/proof/I.lean"
+run_model over
+expect_build over proof-build-cached-wide "3 of 8 modules to rebuild (1 changed since the kept directory was built)"
+
+# A new module is changed, and a deleted one adds nothing by itself.
+keep_build
+module J.lean A
+run_model new
+expect_build new proof-build-cached "1 of 10 modules to rebuild (1 changed since the kept directory was built)"
+keep_build
+rm "$tree/proof/I.lean"
+run_model deleted
+expect_build deleted proof-build-cached "0 of 8 modules to rebuild (0 changed since the kept directory was built)"
+
+# No change at all rebuilds nothing; a lakefile or a file that is not a module
+# does not count as a module or as a change.
+keep_build
+echo "-- changed" >> "$tree/proof/lakefile.lean"
+run_model same
+expect_build same proof-build-cached "0 of 9 modules to rebuild (0 changed since the kept directory was built)"
+
+# A restored directory with no record of its sources, as one saved before
+# the record, or after a failed build, is wide, held to the row of a build from
+# nothing.
+keep_build
+rm -f "$tree/proof/.lake/whitefoot-sources"
+echo "-- changed" >> "$tree/proof/Sub/C.lean"
+run_model norecord
+grep -q '^proof-check: the kept directory has no record of its sources; the build runs as proof-build-cached-wide, held to proof-build$' "$work/norecord.txt" \
+    || fail "a restored directory with no record was not reported wide"
+grep -q '^proof-build-cached-wide 0$' "$work/logs-norecord/stages" || fail "a restored directory with no record was not labelled wide"
+
+# The record stays only where the build passed: a failed build deletes it, so
+# the next restore of that directory is wide; the stages after it still run.
+keep_build
+echo "-- changed" >> "$tree/proof/Sub/C.lean"
+run_model failed build
+grep -q '^proof-build-cached 1$' "$work/logs-failed/stages" || fail "the failed narrow build was not in the stages file"
+grep -q '^proof-syntax 0$' "$work/logs-failed/stages" || fail "the stages after a failed build did not run"
+[ ! -e "$tree/proof/.lake/whitefoot-sources" ] || fail "a failed build left the record of its sources"
+run_model after-failed
+grep -q 'the kept directory has no record of its sources' "$work/after-failed.txt" || fail "the restore of a directory a build failed in was not wide"
+[ -s "$tree/proof/.lake/whitefoot-sources" ] || fail "the passing build after it did not write the record again"
+
+# The cases above run every stage through run-check.pl. The timing cases need
+# its real budget and exit handling for the build stage only.
+basic_tree=$tree
+tree=$work/timing-tree
+mkdir -p "$tree/.github"
+ln -s "$(dirname "$script")/run-check.pl" "$tree/.github/run-build-check.pl"
+cat > "$tree/.github/run-check.pl" <<'STANDIN'
+use strict;
+use warnings;
+use FindBin qw($Bin);
+exit 0 if $ARGV[0] =~ /\Aproof-(?:coverage|theorems|conformance|runs|syntax)\z/;
+exec $^X, "$Bin/run-build-check.pl", @ARGV or die "run build check: $!";
+STANDIN
+record=$tree/proof/.lake/whitefoot-sources
+
+# Use exact historical weights and control the processors independently of the
+# runner. The stand-in Lake leaves those weights alone.
+cat > "$work/bin/nproc" <<'STANDIN'
+#!/usr/bin/env bash
+printf '%s\n' "$FAKE_PROCESSORS"
+STANDIN
+chmod +x "$work/bin/nproc"
+export FAKE_PROCESSORS=4
+time_pairs() {
+    perl -MTime::HiRes=utime -e '
+        my ($dir, $duration, @stems) = @ARGV;
+        for my $stem (@stems) {
+            my $start = 1700000000;
+            for my $path ("ir/$stem.setup.json", "lib/lean/$stem.trace") {
+                my $file = "$dir/$path";
+                open my $out, ">", $file or die "$file: $!";
+                close $out or die "$file: $!";
+                utime($start, $start, $file) == 1 or die "$file: $!";
+                $start += $duration;
+            }
+        }
+    ' -- "$tree/proof/.lake/build" "$@" || fail 'could not write timing fixture'
+}
+timed_model() {
+    local count=$1 index stem
+    local -a stems=()
+    rm -rf "$tree/proof"
+    mkdir -p "$tree/proof/.lake/build/ir" "$tree/proof/.lake/build/lib/lean"
+    for ((index = 1; index <= count; index++)); do
+        printf -v stem 'M%02d' "$index"
+        printf 'def %s := 1\n' "$stem" > "$tree/proof/$stem.lean"
+        stems+=("$stem")
+    done
+    time_pairs 1 "${stems[@]}"
+}
+keep_timed() {
+    # The cold-build tests already check record creation. Prepare just the
+    # previous hashes here so each fixture runs the six stages only once.
+    ( cd "$tree/proof" && perl -MDigest::SHA=sha1_hex -0777 -ne 'print sha1_hex($_), " $ARGV\n"' *.lean ) \
+        > "$record" || fail "$1 could not write a source record"
+}
+edit_modules() {
+    local stem
+    for stem in "$@"; do
+        echo "-- changed" >> "$tree/proof/$stem.lean"
+    done
+}
+check_estimate() {
+    local name=$1 kind=$2 rebuilt=$3 changed=$4 count=$5 diagnostic=$6
+    local label=proof-build-cached
+    [ "$kind" != wide ] || label=proof-build-cached-wide
+    run_model "$name"
+    expect_build "$name" "$label" "$rebuilt of $count modules to rebuild ($changed changed since the kept directory was built)"
+    grep -Fxq "proof-check: $diagnostic" "$work/$name.txt" || fail "$name did not report '$diagnostic'"
+    if [ "$kind" = wide ]; then
+        grep -q '^== BUDGET proof-build-cached-wide: [0-9.]* s of 600 s ([a-z]*, held to row proof-build) ==$' "$work/$name.txt" \
+            || fail "$name was not held to the wide budget: $(grep '^== BUDGET proof-build-cached-wide:' "$work/$name.txt")"
+        test ! -s "$work/$name-record" || fail "$name left an unexpected overrun"
+    else
+        [ -s "$work/$name-record" ] \
+            && grep -q '^  [A-Z-]*: proof-build-cached took [0-9.]* s, over its 0 s [a-z]* budget$' "$work/$name-record" \
+            || fail "$name did not record an overrun of the narrow budget"
+    fi
+}
+
+# Run independent cases in subshells so an old classifier exposes every case
+# that distinguishes it in the same CI run.
+timing_failures=0
+timing_case() {
+    ( "$@" ) || timing_failures=$((timing_failures + 1))
+}
+serial() {
+    local name=$1 kind=$2 whole=$3 reason=$4
+    timed_model 16
+    module M02.lean M01
+    keep_timed "$name"
+    edit_modules M01
+    check_estimate "$name" "$kind" 2 1 16 \
+        "estimated rebuild 2.000 s of $whole s ($FAKE_PROCESSORS processors, 16 of 16 previous module timings); $reason"
+}
+timing_case serial serial-four wide 4.000 'wide by estimated time'
+FAKE_PROCESSORS=2 timing_case serial serial-two narrow 8.000 'narrow by count and estimated time'
+
+independent() {
+    timed_model 16
+    module M02.lean M01
+    keep_timed independent
+    edit_modules M03 M04
+    check_estimate independent narrow 2 2 16 \
+        'estimated rebuild 1.000 s of 4.000 s (4 processors, 16 of 16 previous module timings); narrow by count and estimated time'
+}
+timing_case independent
+
+meta_import() {
+    # Lean's module header accepts `public meta import`. Lake still builds
+    # the imported module first, so the two rebuilt modules form a chain.
+    timed_model 16
+    printf 'module\n' > "$tree/proof/M01.lean"
+    printf 'module\npublic meta import M01\n' > "$tree/proof/M02.lean"
+    keep_timed meta-import
+    edit_modules M01
+    check_estimate meta-import wide 2 1 16 \
+        'estimated rebuild 2.000 s of 4.000 s (4 processors, 16 of 16 previous module timings); wide by estimated time'
+}
+timing_case meta_import
+
+commented_import() {
+    # Lean skips block comments. The old count rule kept this build narrow,
+    # and the example inside the comment cannot add a serial build step.
+    timed_model 16
+    cat > "$tree/proof/M02.lean" <<'LEAN'
+/-
+/- Nested comment. -/
+import M01
+-/
+def exampleText := r#"
+import M01
+"#
+LEAN
+    keep_timed commented-import
+    edit_modules M01
+    check_estimate commented-import narrow 1 1 16 \
+        'estimated rebuild 1.000 s of 4.000 s (4 processors, 16 of 16 previous module timings); narrow by count and estimated time'
+}
+timing_case commented_import
+
+unicode_import() {
+    local name=$1 edited=$2 kind=$3 rebuilt=$4 reason=$5
+    timed_model 16
+    mv "$tree/proof/M02.lean" "$tree/proof/M01℘.lean"
+    mv "$tree/proof/M05.lean" "$tree/proof/all℘.lean"
+    mv "$tree/proof/M06.lean" "$tree/proof/℘.lean"
+    time_pairs 1 'M01℘' 'all℘' '℘'
+    # Lake consumes the `all` prefix in its header parser and schedules ℘.
+    printf 'module\nimport M01℘\nimport all℘\nimport M04\n' > "$tree/proof/M03.lean"
+    keep_timed "$name"
+    edit_modules "$edited"
+    check_estimate "$name" "$kind" "$rebuilt" 1 16 \
+        "estimated rebuild $rebuilt.000 s of 4.000 s (4 processors, 16 of 16 previous module timings); $reason"
+}
+timing_case unicode_import unicode-name 'M01℘' wide 2 'wide by estimated time'
+timing_case unicode_import unicode-prefix M01 narrow 1 'narrow by count and estimated time'
+timing_case unicode_import after-unicode M04 wide 2 'wide by estimated time'
+timing_case unicode_import keyword-dependency '℘' wide 2 'wide by estimated time'
+timing_case unicode_import keyword-prefix 'all℘' narrow 1 'narrow by count and estimated time'
+
+full_chain() {
+    local index predecessor name
+    timed_model 12
+    for ((index = 2; index <= 8; index++)); do
+        printf -v predecessor 'M%02d' "$((index - 1))"
+        printf -v name 'M%02d' "$index"
+        module "$name.lean" "$predecessor"
+    done
+    keep_timed full-chain
+    edit_modules M07
+    # The whole chain costs eight seconds, but six members are already built.
+    check_estimate full-chain narrow 2 1 12 \
+        'estimated rebuild 2.000 s of 8.000 s (4 processors, 12 of 12 previous module timings); narrow by count and estimated time'
+}
+timing_case full_chain
+
+parallel_work() {
+    timed_model 18
+    time_pairs 2 M01 M02 M03 M04 M05 M06
+    keep_timed parallel-work
+    edit_modules M01 M02 M03 M04 M05 M06
+    check_estimate parallel-work wide 6 6 18 \
+        'estimated rebuild 3.000 s of 6.000 s (4 processors, 18 of 18 previous module timings); wide by estimated time'
+}
+timing_case parallel_work
+
+time_boundary() {
+    local name=$1 duration=$2 kind=$3 rebuild=$4 whole=$5 reason=$6
+    timed_model 12
+    time_pairs "$duration" M01
+    keep_timed "$name"
+    edit_modules M01
+    check_estimate "$name" "$kind" 1 1 12 \
+        "estimated rebuild $rebuild s of $whole s (4 processors, 12 of 12 previous module timings); $reason"
+}
+timing_case time_boundary time-third 1 narrow 1.000 3.000 'narrow by count and estimated time'
+timing_case time_boundary time-over 1.004 wide 1.004 3.001 'wide by estimated time'
+
+shared_predecessor() {
+    timed_model 12
+    module M02.lean M01
+    module M03.lean M01
+    module M04.lean M02 M03 M02
+    keep_timed shared
+    edit_modules M01
+    FAKE_PROCESSORS=1 check_estimate shared narrow 4 1 12 \
+        'estimated rebuild 4.000 s of 12.000 s (1 processors, 12 of 12 previous module timings); narrow by count and estimated time'
+}
+timing_case shared_predecessor
+
+partial_history() {
+    timed_model 8
+    time_pairs 4 M01
+    time_pairs 2 M02
+    time_pairs 0.5 M03
+    time_pairs -1 M05
+    time_pairs 0 M06
+    time_pairs 60 M07
+    rm "$tree/proof/.lake/build/ir/M04.setup.json" "$tree/proof/.lake/build/lib/lean/M08.trace"
+    keep_timed partial
+    edit_modules M01
+    rm "$tree/proof/M07.lean"
+    module M09.lean
+    FAKE_PROCESSORS=1 check_estimate partial wide 2 2 8 \
+        'estimated rebuild 6.000 s of 17.000 s (1 processors, 3 of 8 previous module timings); wide by estimated time'
+}
+timing_case partial_history
+
+count_wide() {
+    timed_model 12
+    time_pairs 100 M12
+    keep_timed count-wide
+    edit_modules M01 M02 M03 M04 M05
+    check_estimate count-wide wide 5 5 12 \
+        'estimated rebuild 1.250 s of 100.000 s (4 processors, 12 of 12 previous module timings); wide by module count'
+}
+timing_case count_wide
+
+no_history() {
+    keep_build
+    edit_modules Sub/C
+    check_estimate no-history narrow 1 1 9 'using module count only; no positive previous module timings'
+}
+timing_case no_history
+
+no_processors() {
+    timed_model 9
+    keep_timed no-processors
+    edit_modules M01
+    FAKE_PROCESSORS=0 check_estimate no-processors narrow 1 1 9 \
+        'using module count only; could not determine the available processor count'
+}
+timing_case no_processors
+
+cyclic_imports() {
+    timed_model 9
+    module M01.lean M02
+    module M02.lean M01
+    keep_timed cycle
+    edit_modules M01
+    check_estimate cycle narrow 2 1 9 'using module count only; the import graph has a cycle'
+}
+timing_case cyclic_imports
+[ "$timing_failures" -eq 0 ] || fail "$timing_failures timing cases failed"
+tree=$basic_tree
+record=$tree/proof/.lake/whitefoot-sources
+
+# Without a CPU file the check prints no model line and goes on.
+keep_build
+( cd "$tree" && WHITEFOOT_CPUINFO=$work/absent WHITEFOOT_TIME_BUDGET_FILE=$work/proof-budgets \
+    bash "$script" "$work/logs-nocpu" > "$work/nocpu.txt" 2>&1 ) || fail "a check without a CPU file failed"
+if grep -q 'model name' "$work/nocpu.txt"; then fail "the check printed a model line with no CPU file"; fi
+unset WHITEFOOT_PROOF_CACHE
+
+# The build and the theorem table fail: the stages after them still run, the
+# line naming the failed stages is the last of the output, and the status is 1.
+: > "$FAKE_LAKE_LOG"
+status=0
+FAKE_LAKE_FAILS="build,exe theorems" bash "$script" "$work/logs-bad" > "$work/bad.txt" 2>&1 || status=$?
+[ "$status" -eq 1 ] || fail "a failed check exited $status, not 1"
+[ "$(wc -l < "$FAKE_LAKE_LOG")" -eq 6 ] || fail "a failed stage stopped the ones after it: $(tr '\n' ',' < "$FAKE_LAKE_LOG")"
+grep -q '^proof-build 1$' "$work/logs-bad/stages" || fail "the failed build is not in the stages file"
+grep -q '^proof-syntax 0$' "$work/logs-bad/stages" || fail "the last stage after the failure did not run"
+last_end=$(grep -n '^== END proof-syntax' "$work/bad.txt" | cut -d: -f1 || true)
+last_line=$(wc -l < "$work/bad.txt")
+[ -n "$last_end" ] && [ "$last_end" -lt "$last_line" ] || fail "the line naming the failed stages is not after the last stage's output"
+[ "$(tail -n 1 "$work/bad.txt")" = "proof check failed in: proof-build (exit 1), proof-theorems (exit 1)" ] \
+    || fail "the last line of a failed check does not name the failed stages: $(tail -n 1 "$work/bad.txt")"
+[ -s "$work/logs-bad/proof-build.log" ] || fail "the build's output was not kept"
+
+# The memory limit of each stage. Where the host can give it (Linux with
+# cgroup v2, the memory controller enabled for the root's children and sudo
+# without a password), each stage runs in a cgroup whose limit
+# WHITEFOOT_PROOF_MEMORY_MAX sets, here 128 MiB. A build whose child needs
+# more fails with Lake's report of the stopped module and the line that says
+# the limit was reached, and the other stages still run and say how much they
+# used. The same holds on a hosted runner, which this section requires to give
+# the limit; elsewhere it is skipped with its reason.
+PATH=$with_sudo
+cgroup_reason=
+if [ "$(uname -s)" != Linux ]; then
+    cgroup_reason="not Linux"
+elif [ "$(stat -fc %T /sys/fs/cgroup 2>/dev/null)" != cgroup2fs ]; then
+    cgroup_reason="no cgroup v2"
+elif ! grep -qw memory /sys/fs/cgroup/cgroup.subtree_control 2>/dev/null; then
+    cgroup_reason="the root's children have no memory controller"
+elif ! sudo -n true 2>/dev/null; then
+    cgroup_reason="sudo asks for a password"
+fi
+if [ -n "$cgroup_reason" ]; then
+    [ "${RUNNER_ENVIRONMENT:-}" != github-hosted ] || fail "a hosted runner cannot give the memory limit: $cgroup_reason"
+    echo "test-proof-check: the memory limit is skipped: $cgroup_reason"
+else
+    leftover() { find /sys/fs/cgroup -maxdepth 1 -name 'whitefoot-proof-*' | grep . || true; }
+    status=0
+    : > "$FAKE_LAKE_LOG"
+    WHITEFOOT_PROOF_MEMORY_MAX=134217728 FAKE_LAKE_HOG=512 bash "$script" "$work/logs-hog" > "$work/hog.txt" 2>&1 || status=$?
+    [ "$status" -eq 1 ] || fail "a build that needs more than its memory limit exited $status, not 1"
+    [ "$(cat "$work/logs-hog/stages")" = "proof-coverage 0
+proof-build 1
+proof-theorems 0
+proof-conformance 0
+proof-runs 0
+proof-syntax 0" ] || fail "the stages file of a build over its memory limit is wrong: $(tr '\n' ',' < "$work/logs-hog/stages")"
+    grep -q '^✖ \[2/3\] Building Fixtures.Hog' "$work/hog.txt" || fail "the output does not name the stopped module"
+    grep -q '^error: Lean exited with code 137$' "$work/hog.txt" || fail "the output does not say Lean was stopped"
+    grep -q '^proof-check: proof-build reached its memory limit of 128 MiB: ' "$work/hog.txt" || fail "the output does not say the limit was reached"
+    [ "$(tail -n 1 "$work/hog.txt")" = "proof check failed in: proof-build (exit 1)" ] || fail "the last line of a check over its memory limit does not name the failed stage"
+    for label in proof-coverage proof-theorems proof-conformance proof-runs proof-syntax; do
+        grep -q "^proof-check: $label used at most [0-9]* MiB of its memory limit of 128 MiB\$" "$work/logs-hog/$label.log" \
+            || fail "the stage $label did not say how much of its memory limit it used"
+    done
+    [ -z "$(leftover)" ] || fail "a cgroup of the check was left: $(leftover)"
+
+    # A child that fits its limit passes, and its stage says how much it used.
+    : > "$FAKE_LAKE_LOG"
+    WHITEFOOT_PROOF_MEMORY_MAX=134217728 FAKE_LAKE_HOG=16 bash "$script" "$work/logs-fits" > "$work/fits.txt" 2>&1 || fail "a build that fits its memory limit failed"
+    grep -q '^proof-build 0$' "$work/logs-fits/stages" || fail "a build that fits its memory limit did not pass"
+    grep -q '^proof-check: proof-build used at most [0-9]* MiB of its memory limit of 128 MiB$' "$work/logs-fits/proof-build.log" \
+        || fail "the build that fits did not say how much it used"
+    ! grep -q 'proof check failed' "$work/fits.txt" || fail "a build that fits printed the failed-stages line"
+    [ -z "$(leftover)" ] || fail "a cgroup of the check was left after a passing check: $(leftover)"
+
+    # The budget row and a failure of a stage that is not the build also hold
+    # under the limit: a restored directory with no record of its sources runs
+    # the build as the wide one, held to the row of a build from nothing, and a
+    # failing theorem table is the one failed stage. The cases above that check
+    # these run with no limit.
+    rm -rf proof/.lake
+    mkdir -p proof/.lake
+    : > "$FAKE_LAKE_LOG"
+    status=0
+    WHITEFOOT_PROOF_CACHE=restored WHITEFOOT_PROOF_MEMORY_MAX=134217728 WHITEFOOT_TIME_BUDGET_FILE=$work/proof-budgets \
+        WHITEFOOT_CPUINFO=$work/proof-cpuinfo FAKE_LAKE_FAILS='exe theorems' bash "$script" "$work/logs-limit-row" > "$work/limit-row.txt" 2>&1 || status=$?
+    [ "$status" -eq 1 ] || fail "a failed theorem table under the memory limit exited $status, not 1: $(tail -n 5 "$work/limit-row.txt" | tr '\n' '|')"
+    grep -q '^proof-check: the kept directory has no record of its sources; the build runs as proof-build-cached-wide, held to proof-build$' "$work/limit-row.txt" \
+        || fail "the restored directory under the memory limit was not the wide build: $(grep '^proof-check:' "$work/limit-row.txt" | tr '\n' '|')"
+    [ "$(cat "$work/logs-limit-row/stages")" = "proof-coverage 0
+proof-build-cached-wide 0
+proof-theorems 1
+proof-conformance 0
+proof-runs 0
+proof-syntax 0" ] || fail "the stages file of a failed theorem table under the memory limit is wrong: $(tr '\n' ',' < "$work/logs-limit-row/stages")"
+    grep -q '^== BUDGET proof-build-cached-wide: [0-9.]* s of 600 s ([a-z]*, held to row proof-build) ==$' "$work/limit-row.txt" \
+        || fail "the build under the memory limit was not held to the row of proof-build"
+    for label in proof-coverage proof-build-cached-wide proof-theorems proof-conformance proof-runs proof-syntax; do
+        grep -q "^proof-check: $label used at most [0-9]* MiB of its memory limit of 128 MiB\$" "$work/logs-limit-row/$label.log" \
+            || fail "the stage $label under the memory limit did not say how much it used"
+    done
+    [ "$(tail -n 1 "$work/limit-row.txt")" = "proof check failed in: proof-theorems (exit 1)" ] || fail "the last line after a failed theorem table under the memory limit does not name it"
+    [ -z "$(leftover)" ] || fail "a cgroup of the check was left after a failed stage: $(leftover)"
+    rm -rf proof/.lake
+
+    # A setting that is no positive integer stops the check before any stage.
+    : > "$FAKE_LAKE_LOG"
+    status=0
+    WHITEFOOT_PROOF_MEMORY_MAX=lots bash "$script" "$work/logs-bad-max" > "$work/bad-max.txt" 2>&1 || status=$?
+    [ "$status" -eq 1 ] || fail "a memory limit that is no number exited $status, not 1"
+    [ ! -s "$FAKE_LAKE_LOG" ] || fail "a memory limit that is no number still ran stages"
+    grep -q 'WHITEFOOT_PROOF_MEMORY_MAX' "$work/bad-max.txt" || fail "a memory limit that is no number was not named"
+fi
+
+# Where sudo needs a password the stages run with no limit, as before.
+: > "$FAKE_LAKE_LOG"
+PATH=$work/nosudo:$PATH FAKE_LAKE_HOG=512 WHITEFOOT_PROOF_MEMORY_MAX=134217728 bash "$script" "$work/logs-nosudo" > "$work/nosudo.txt" 2>&1 || fail "a check where sudo asks for a password failed"
+grep -q '^proof-check: no memory limit: ' "$work/nosudo.txt" || fail "the check did not say it ran with no memory limit"
+if [ -z "$cgroup_reason" ]; then
+    grep -q '^proof-check: no memory limit: .*sudo' "$work/nosudo.txt" || fail "the check did not name sudo as the reason"
+fi
+[ "$(wc -l < "$FAKE_LAKE_LOG")" -eq 6 ] || fail "a check with no memory limit did not run six stages"
+grep -q '^proof-build 0$' "$work/logs-nosudo/stages" || fail "a check with no memory limit did not run the build as before"
+! grep -q 'memory limit of' "$work/logs-nosudo/proof-build.log" || fail "a check with no memory limit reported a use of one"
+echo "test-proof-check: ok"

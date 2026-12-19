@@ -6,11 +6,19 @@
 # branch's fork is not a deletion here. The Makefile passes the commit
 # .github/merge-base.sh chose, the merge base of origin/main and HEAD, so the
 # merge base taken here is that commit itself; a ref that is not an ancestor of
-# HEAD is reduced to the one that is. The specification carries no version,
+# HEAD is reduced to the one that is. An engine batch is checked at each
+# landing against the previous landing, starting at the manifest's base.
+# The specification carries no version,
 # so two branches that amend it write no line in common to claim one; the
-# version of an entry is derived from spec/log.md (spec-version.sh). Rules:
+# version of an entry is derived from spec/log.md (spec-version.sh). The
+# active specification is spec/kernel-spec.md followed by
+# spec/kernel-appendix.md, and its bytes are their concatenation: that is what
+# "changed", "unchanged" and "a copy" below compare, so an appendix that is
+# added empty changes nothing. Rules:
 #   - spec/kernel-spec.md starts with the line `# Kernel Specification` and
 #     names no version;
+#   - spec/kernel-appendix.md exists, and is empty or starts with the line
+#     `# Kernel Specification Appendices`;
 #   - no released spec/kernel-spec-v*.md is modified, renamed or removed;
 #   - a changed active specification adds no archive and exactly one
 #     spec/log.md entry; an unchanged one adds no entry;
@@ -20,7 +28,7 @@
 #   - a new entry names a version only to start the next major version;
 #   - an archive is a milestone: it is added with the specification unchanged,
 #     named for the version of the newest entry, and is a copy of the active
-#     file.
+#     specification's bytes.
 # A green run says only that; it does not judge the amendment's content.
 #
 # `--require-approval BASE` is the readiness check, named like the tree lint's
@@ -38,6 +46,7 @@ LC_ALL=C
 export LC_ALL
 
 TITLE='# Kernel Specification'
+APPENDIX_TITLE='# Kernel Specification Appendices'
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 
 usage() {
@@ -53,6 +62,48 @@ fail() {
 # awk reads the major part as decimal, so a zero-padded one stays decimal.
 major_successor_of() {
     printf '%s\n' "${1#v}" | awk -F . '{ printf "v%d.0\n", $1 + 1 }'
+}
+
+spec_file() { # spec_file PATH [COMMIT]
+    if test -n "${2:-}"; then
+        git show "$2:$1"
+    else
+        cat "$1"
+    fi
+}
+
+spec_exists() { # spec_exists PATH [COMMIT]
+    if test -n "${2:-}"; then
+        test "$(git cat-file -t "$2:$1" 2>/dev/null)" = blob
+    else
+        test -f "$1"
+    fi
+}
+
+# The active specification is the core followed by the appendix. An absent
+# appendix reads as empty when comparing with an older commit.
+active_text() { # active_text [COMMIT]
+    spec_file spec/kernel-spec.md "${1:-}" || return
+    if spec_exists spec/kernel-appendix.md "${1:-}"; then
+        spec_file spec/kernel-appendix.md "${1:-}"
+    fi
+}
+
+# Whether the active specification differs from its bytes at COMMIT.
+active_changed_since() { # active_changed_since COMMIT SCRATCH-DIRECTORY [HEAD]
+    active_text "$1" > "$2/base-spec" || fail "cannot read the specification at $1"
+    active_text "${3:-}" > "$2/head-spec" || fail 'cannot read the specification being checked'
+    ! cmp -s "$2/base-spec" "$2/head-spec"
+}
+
+archives() { # archives [COMMIT]
+    if test -n "${1:-}"; then
+        git ls-tree --name-only "$1" -- spec/ | grep '^spec/kernel-spec-v.*\.md$' || :
+    else
+        for file in spec/kernel-spec-v*.md; do
+            test ! -e "$file" || printf '%s\n' "$file"
+        done
+    fi
 }
 
 # The entries of a log on standard input, each without its trailing blank
@@ -74,31 +125,34 @@ canonical_entries() {
 
 check() {
     base_ref=$1
+    tip=${2:-}
     git rev-parse --verify --quiet "$base_ref^{commit}" >/dev/null ||
         fail "$base_ref must name a commit (.github/merge-base.sh prints the one to use)"
-    base=$(git merge-base "$base_ref" HEAD) || fail "no merge base with $base_ref"
+    base=$(git merge-base "$base_ref" "${tip:-HEAD}") || fail "no merge base with $base_ref"
     short=$(git rev-parse --short "$base")
 
-    test "$(head -n 1 spec/kernel-spec.md)" = "$TITLE" ||
+    test "$(spec_file spec/kernel-spec.md "$tip" | head -n 1)" = "$TITLE" ||
         fail "spec/kernel-spec.md must start with the line '$TITLE' and name no version; its version is derived from spec/log.md by .github/spec-version.sh (a branch written under the earlier procedure drops the version from the title, from its log entry heading and its kernel-spec-vN.md archive)"
-
-    changed=$(git diff --name-status --diff-filter=MDRCT "$base" -- 'spec/kernel-spec-v*.md')
+    spec_exists spec/kernel-appendix.md "$tip" ||
+        fail "spec/kernel-appendix.md is missing; the active specification is spec/kernel-spec.md followed by it, and it is empty until the appendices are written"
+    changed=$(git diff --name-status --diff-filter=MDRCT "$base" ${tip:+"$tip"} -- 'spec/kernel-spec-v*.md')
     test -z "$changed" ||
         fail "released specifications changed since $short:
 $changed"
 
     tmp=$(mktemp -d "${TMPDIR:-/tmp}/spec-archives.XXXXXX")
     trap 'rm -rf "$tmp"' EXIT
-    git ls-tree --name-only "$base" -- spec/ | grep '^spec/kernel-spec-v.*\.md$' |
-        sort > "$tmp/base" || :
-    for file in spec/kernel-spec-v*.md; do
-        test -e "$file" && printf '%s\n' "$file"
-    done | sort | comm -13 "$tmp/base" - > "$tmp/added"
+    spec_file spec/kernel-appendix.md "$tip" > "$tmp/appendix"
+    test ! -s "$tmp/appendix" || test "$(head -n 1 "$tmp/appendix")" = "$APPENDIX_TITLE" ||
+        fail "spec/kernel-appendix.md must be empty or start with the line '$APPENDIX_TITLE'"
+    archives "$base" | sort > "$tmp/base"
+    archives "$tip" | sort | comm -13 "$tmp/base" - > "$tmp/added"
     added=$(cat "$tmp/added")
 
-    test -f spec/log.md || fail "spec/log.md is missing"
+    spec_exists spec/log.md "$tip" || fail "spec/log.md is missing"
     git show "$base:spec/log.md" 2>/dev/null | canonical_entries > "$tmp/base-log" || :
-    canonical_entries < spec/log.md > "$tmp/head-log"
+    spec_file spec/log.md "$tip" > "$tmp/log.md"
+    canonical_entries < "$tmp/log.md" > "$tmp/head-log"
     base_count=$(grep -c '^## ' "$tmp/base-log" || :)
     head_count=$(grep -c '^## ' "$tmp/head-log" || :)
     new=$((head_count - base_count))
@@ -108,19 +162,19 @@ $changed"
     tail -n "$base_lines" "$tmp/head-log" | cmp -s - "$tmp/base-log" ||
         fail "spec/log.md changes or reorders an entry that exists at $short; an entry stays as written and a new one goes first"
 
-    if git diff --quiet "$base" -- spec/kernel-spec.md; then
+    if ! active_changed_since "$base" "$tmp" "$tip"; then
         test "$new" -eq 0 ||
             fail "the active specification is unchanged since $short, but spec/log.md gained $new entries"
         if test -z "$added"; then
             echo "spec archives: no released archive changed; the active specification is unchanged since $short"
             return
         fi
-        version=$(sh "$HERE/spec-version.sh" spec/log.md) || exit 1
+        version=$(sh "$HERE/spec-version.sh" "$tmp/log.md") || exit 1
         archive="spec/kernel-spec-$version.md"
         test "$added" = "$archive" ||
             fail "an archive of a milestone adds exactly $archive, named for the version of the newest log entry; added archives are:
 $added"
-        cmp -s spec/kernel-spec.md "$archive" ||
+        spec_file "$archive" "$tip" | cmp -s - "$tmp/head-spec" ||
             fail "$archive differs from the active specification"
         echo "spec archives: $version archived byte for byte; the active specification is unchanged since $short"
         return
@@ -147,23 +201,27 @@ $added"
 
 readiness() {
     base=$1
+    tip=${2:-}
     git rev-parse --verify --quiet "$base^{commit}" >/dev/null ||
         fail "$base must name a commit"
     short=$(git rev-parse --short "$base")
-    if git diff --quiet "$base" -- spec/kernel-spec.md; then
+    tmp=$(mktemp -d "${TMPDIR:-/tmp}/spec-readiness.XXXXXX")
+    trap 'rm -rf "$tmp"' EXIT
+    if ! active_changed_since "$base" "$tmp" "$tip"; then
         echo "spec readiness: the active specification is unchanged since $short"
         return
     fi
-    test -f spec/log.md ||
+    spec_exists spec/log.md "$tip" ||
         fail "the active specification changed since $short, but spec/log.md is missing"
-    heading=$(grep -m 1 '^## ' spec/log.md) ||
+    spec_file spec/log.md "$tip" > "$tmp/log.md"
+    heading=$(grep -m 1 '^## ' "$tmp/log.md") ||
         fail "the active specification changed since $short, but spec/log.md has no entry"
     printf '%s\n' "$heading" | grep -q '^## [0-9]\{4\}-[0-9]\{2\}-[0-9]\{2\} [^ ]' ||
         fail "the newest spec/log.md heading must be '## YYYY-MM-DD <title>'"
     if git show "$base:spec/log.md" 2>/dev/null | grep -qxF -- "$heading"; then
         fail "the active specification changed since $short, but the newest spec/log.md entry is not new"
     fi
-    entry=$(awk 'found && /^## / { exit } /^## / { found = 1 } found' spec/log.md)
+    entry=$(awk 'found && /^## / { exit } /^## / { found = 1 } found' "$tmp/log.md")
     for field in Rules: Summary:; do
         printf '%s\n' "$entry" | grep -q "^$field[[:space:]]*[^[:space:]]" ||
             fail "the newest spec/log.md entry lacks a nonempty $field field"
@@ -172,6 +230,7 @@ readiness() {
 }
 
 self_test() {
+    unset WHITEFOOT_LOT_MANIFEST
     work=$(mktemp -d "${TMPDIR:-/tmp}/spec-archives-test.XXXXXX")
     trap 'rm -rf "$work"' EXIT
     script=$HERE/$(basename -- "$0")
@@ -182,6 +241,7 @@ self_test() {
     mkdir spec
     printf 'spec/log.md merge=union\n' > .gitattributes
     printf '%s\nrules 1\nrules 2\nrules 3\nrules 4\nrules 5\nrules 6\n' "$TITLE" > spec/kernel-spec.md
+    : > spec/kernel-appendix.md
     printf '%s v0.0\nrules zero\n' "$TITLE" > spec/kernel-spec-v0.0.md
     printf '# Specification change log\n\nPreface.\n\n## 2026-01-01 v0.1: Base\n\nRules: X-1\n\nSummary: Base.\n' > spec/log.md
     git add -A && git commit -qm base
@@ -192,9 +252,9 @@ self_test() {
         echo 'spec archives self-test: major_successor_of reads versions as decimal' >&2
         exit 1
     }
-    expect() { # expect pass|reject PATTERN DESCRIPTION [OPTION]
+    expect() { # expect pass|reject PATTERN DESCRIPTION [OPTION [BASE]]
         outcome=pass
-        sh "$script" ${4:-} main > "$work/out" 2>&1 || outcome=reject
+        sh "$script" ${4:-} "${5:-main}" > "$work/out" 2>&1 || outcome=reject
         if test "$outcome" != "$1" || ! grep -q -- "$2" "$work/out"; then
             echo "spec archives self-test: $3: expected $1 matching '$2', got $outcome:" >&2
             cat "$work/out" >&2
@@ -224,6 +284,14 @@ self_test() {
         amend "$1"
         entry "${2:-2026-01-02 Second}" "${3:-Rules: X-2}" "${4:-Summary: Amend.}"
     }
+    batch_input() {
+        manifest=$(jq -cn --arg base "$base" --arg first "$1" --arg tail "$2" \
+            --arg first_head "$(git rev-parse main)" --arg second_head "$(git rev-parse second^1)" \
+            '{version:1, base:$base, works:[{work:1, item:11, head:$first_head, commit:$first},
+                                          {work:2, item:12, head:$second_head, commit:$tail}], tail:$tail}')
+        digest=$(printf '%s' "$manifest" | shasum -a 256)
+        printf '{"manifest":%s,"sha256":"%s"}' "$manifest" "${digest%% *}"
+    }
 
     branch unchanged
     expect pass 'is unchanged' 'an unchanged branch'
@@ -245,6 +313,36 @@ self_test() {
     branch undated
     amend_logged 2 'Second'
     expect reject "must be '## YYYY-MM-DD <title>'" 'an entry heading without a date'
+
+    amend_appendix() { printf '%s\n\nappendix rules\n' "$APPENDIX_TITLE" > spec/kernel-appendix.md; }
+    branch appendix-amended
+    amend_appendix
+    entry '2026-01-02 Second' 'Rules: X-2' 'Summary: Amend.'
+    expect pass 'one new log entry' 'an amendment of the appendix alone, logged'
+    branch appendix-unlogged
+    amend_appendix
+    expect reject 'gained 0' 'an amendment of the appendix alone with no new entry'
+    branch appendix-missing
+    rm spec/kernel-appendix.md
+    expect reject 'spec/kernel-appendix.md is missing' 'a missing appendix'
+    branch appendix-untitled
+    printf 'appendix rules\n' > spec/kernel-appendix.md
+    entry '2026-01-02 Second' 'Rules: X-2' 'Summary: Amend.'
+    expect reject "must be empty or start with the line '# Kernel Specification Appendices'" 'an appendix without its title'
+
+    # A main from before the appendix: adding it empty changes no byte of the
+    # specification, so it needs no entry and is ready as it is.
+    git reset -q --hard
+    git clean -q -f -d
+    git checkout -q main
+    git rm -q spec/kernel-appendix.md
+    git commit -qm 'main before the appendix'
+    branch appendix-arrives
+    : > spec/kernel-appendix.md
+    expect pass 'is unchanged' 'an empty appendix added to a main that had none'
+    expect pass 'is unchanged' 'readiness of an empty appendix added to a main that had none' --require-approval
+    git checkout -q main
+    git reset -q --hard HEAD~1
 
     branch versioned-title
     amend_logged 2
@@ -352,6 +450,87 @@ self_test() {
         exit 1
     }
     expect pass 'is new and complete' 'readiness of the merged branch, its entry whole' --require-approval
+
+    # Give the same trees the parent order of consecutive engine landings.
+    base=$(git rev-parse main^)
+    first=$(git commit-tree 'main^{tree}' -p "$base" -p main -m 'land first')
+    tail=$(git commit-tree 'HEAD^{tree}' -p "$first" -p HEAD^1 -m 'land second')
+    git checkout -q --detach "$first"
+    expect pass 'one new log entry' 'the first landing against the original main' '' "$base"
+    git checkout -q --detach "$tail"
+    expect pass 'one new log entry' 'the second landing against the first' '' "$first"
+    expect reject 'must gain exactly one entry; it gained 2' 'two landings without a batch manifest' '' "$base"
+    batch=$(batch_input "$first" "$tail")
+    WHITEFOOT_LOT_MANIFEST=$batch \
+        expect pass 'one new log entry' 'two landings with a batch manifest' '' "$base"
+    WHITEFOOT_LOT_MANIFEST=$batch \
+        expect pass 'is new and complete' 'readiness of both landings with a batch manifest' --require-approval "$base"
+    batch_receipt() {
+        jq -cn --arg commit "$1" --arg call "$2" '{inputs:{commit:$commit,call:$call}}' > "$work/dispatch"
+        WHITEFOOT_LOT_MANIFEST=$batch GITHUB_RUN_ID=42 GITHUB_EVENT_PATH=$work/dispatch \
+            python3 -B "$HERE/lot_manifest.py" receipt gate.yml
+    }
+    receipt=$(batch_receipt "$tail" check-42)
+    digest=$(printf '%s\n' "$batch" | jq -r .sha256)
+    printf '%s\n' "$receipt" | jq -e --arg commit "$tail" --arg digest "$digest" \
+        '. == {commit:$commit, sha256:$digest, workflow:"gate.yml", run:42}' > /dev/null ||
+        fail 'batch receipt does not identify the checked landing and workflow run'
+    for ref in '' second "$first"; do
+        if batch_receipt "$ref" check-42 > "$work/out" 2>&1 ||
+            ! grep -q 'dispatch commit must be the full batch tail SHA' "$work/out"; then
+            fail "batch receipt accepted dispatch commit '$ref' or rejected it for the wrong reason"
+        fi
+    done
+    if batch_receipt "$tail" '' > "$work/out" 2>&1 ||
+        ! grep -q 'batch dispatch requires a call' "$work/out"; then
+        fail 'batch receipt accepted a dispatch without a call or rejected it for the wrong reason'
+    fi
+    WHITEFOOT_LOT_MANIFEST=$(printf '%s' "$batch" | jq -c '.sha256 = "wrong"') \
+        expect reject 'SHA-256 does not match' 'a batch with an incorrect digest' '' "$base"
+    WHITEFOOT_LOT_MANIFEST=$(batch_input "$(git rev-parse main)" "$tail") \
+        expect reject 'incorrect landing parents' 'a batch with an incorrect boundary' '' "$base"
+    wrong_parent() {
+        landing=$(git commit-tree "$first^{tree}" -p "$2" -p "$3" -m "change the $1 parent")
+        later=$(git commit-tree "$tail^{tree}" -p "$landing" -p second^1 -m 'land second')
+        git checkout -q --detach "$later"
+        WHITEFOOT_LOT_MANIFEST=$(batch_input "$landing" "$later") \
+            expect reject 'work 1 has incorrect landing parents' "a batch with the wrong $1 parent" '' "$base"
+    }
+    second_head=$(git rev-parse second^1)
+    wrong_parent first "$second_head" main
+    wrong_parent second "$base" "$second_head"
+    git checkout -q --detach "$first"
+    WHITEFOOT_LOT_MANIFEST=$batch \
+        expect reject 'tail differs from the checkout' 'the full batch supplied for a prefix checkout' '' "$base"
+
+    for field in Rules Summary; do
+        git checkout -q --detach "$first"
+        sed "/^$field: .*first\.$/d; /^$field: X-2$/d" spec/log.md > "$work/missing-field"
+        mv "$work/missing-field" spec/log.md
+        git add spec/log.md && git commit -q --amend -m "first landing without $field"
+        incomplete=$(git rev-parse HEAD)
+        later=$(git commit-tree "$tail^{tree}" -p "$incomplete" -p second^1 -m 'land second')
+        git checkout -q --detach "$later"
+        WHITEFOOT_LOT_MANIFEST=$(batch_input "$incomplete" "$later") \
+            expect reject "lacks a nonempty $field:" "readiness of a batch missing the first $field" --require-approval "$base"
+    done
+
+    git checkout -q --detach "$first"
+    git show "$base:spec/log.md" > spec/log.md
+    git add spec/log.md && git commit -q --amend -m 'first landing without an entry'
+    unlogged=$(git rev-parse HEAD)
+    later=$(git commit-tree "$tail^{tree}" -p "$unlogged" -p second^1 -m 'land second')
+    git checkout -q --detach "$later"
+    WHITEFOOT_LOT_MANIFEST=$(batch_input "$unlogged" "$later") \
+        expect reject 'must gain exactly one entry; it gained 0' 'an early landing with no entry' '' "$base"
+
+    git checkout -q --detach "$tail"
+    sed 's/^Rules: X-2$/Rules: X-8/' spec/log.md > "$work/rewritten"
+    mv "$work/rewritten" spec/log.md
+    git add spec/log.md && git commit -q --amend -m 'second landing rewrites the first entry'
+    WHITEFOOT_LOT_MANIFEST=$(batch_input "$first" "$(git rev-parse HEAD)") \
+        expect reject 'changes or reorders an entry' 'a later landing rewrites the first entry' '' "$base"
+
     git checkout -q main
     git reset -q --hard HEAD~1
 
@@ -380,6 +559,9 @@ self_test() {
     amend 2
     log_entry 'Rules:   X-1' 'Summary:   Amend.'
     expect pass 'is new and complete' 'readiness with spaces after the field names' --require-approval
+    branch readiness-appendix-unlogged
+    amend_appendix
+    expect reject 'is not new' 'readiness with an amendment of the appendix alone and no new entry' --require-approval
     branch readiness-blank
     amend 2
     log_entry 'Rules:   ' 'Summary: Amend.'
@@ -388,9 +570,23 @@ self_test() {
     echo "spec archives self-test: $passed cases pass"
 }
 
+check_change() { # check_change MODE BASE
+    if test -z "${WHITEFOOT_LOT_MANIFEST:-}"; then
+        "$1" "$2"
+        return
+    fi
+    boundaries=$(python3 -B "$HERE/lot_manifest.py" boundaries)
+    while read -r before landing; do
+        # Each check owns and removes a scratch directory.
+        ("$1" "$before" "$landing")
+    done <<EOF
+$boundaries
+EOF
+}
+
 case "${1:-}" in
     --self-test) test "$#" -eq 1 || usage; self_test ;;
-    --require-approval) test "$#" -eq 2 || usage; readiness "$2" ;;
+    --require-approval) test "$#" -eq 2 || usage; check_change readiness "$2" ;;
     ''|-*) usage ;;
-    *) test "$#" -eq 1 || usage; check "$1" ;;
+    *) test "$#" -eq 1 || usage; check_change check "$1" ;;
 esac

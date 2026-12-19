@@ -1,6 +1,6 @@
 # Compiler
 
-The compiler: front end, checker, diagnostics, lowering, incremental builds, the command line.
+The compiler: front end, checker, diagnostics, the IR, lowering, incremental builds, the command line.
 
 ### decision one-safe-rust-crate-with-persistent-results
 The compiler is one safe-Rust crate with private interfaces, and it keeps compiler-version-private query results across runs through the same checker.
@@ -10,10 +10,21 @@ The compiler is one safe-Rust crate with private interfaces, and it keeps compil
 - rejected: an agent proposed hardening the front end against hostile input and checking a previous stage's result again in the trusted path; the owner rejected it, because this compiler exists to iterate the language and will be replaced by a self-hosted one, so defense in depth here buys nothing.
 
 ### decision acceptance-follows-numbered-rules
-Acceptance and proof discharge follow only the specification's numbered rules, through one semantic path; each names its rule and, on failure, the first missing fact.
+Acceptance and proof discharge follow only the active specification's numbered rules, through one semantic path naming each rule and first missing fact; the draft's rules are judged beside it.
 - rejected: an agent proposed special cases that match the shape of a function, a project or the corpus in hand; the owner rejected it, because a capability made by recognizing a particular program is a special case the language does not have.
 - rejected: an agent proposed letting conformance cases, staging plans or profiles select acceptance; the owner rejected it, because it would let tests and corpora define the language in place of the specification.
 - replaced: Keeping superseded system-inventory states behind compile-time switches for differential tests was on main; the owner changed it, because the compiler implements one specification, the active one, so such a switch has no consumer and only adds code paths.
+
+### decision draft-shared-state-rules-run-beside-the-active-ones
+The front end forms and judges a unit under the active rules or the draft's shared-state and relation-formation rules; acceptance, the command line and build caches use the active rules alone.
+- rejected: an agent proposed bringing the draft's shared-state rules to the front end, lowering, emitter and runtime in one work, as pull request 523 did; the owner rejected it, because six to seven thousand lines across four modules take long to review and to hold the merge order.
+- rejected: an agent proposed merging only the research record and bringing the one-object statement with its lowering after the new checker's state table, derivation and invariants; the owner rejected it, because its lowering would be rewritten and the ledger would have no checker until then.
+- rejected: an agent proposed building the relation block's rejection with its payload and repair, unprinted until the switch; the owner rejected it, because the existing pair, rejection-text and ledger checks would not reach it, and a second set would be dropped at the switch.
+
+### decision active-copy-walk-keeps-runtime-arrays-out-of-bindings
+The active copy walk gives a runtime-capacity Array no copy, and the type property comparison excuses that one answer where the draft's table gives it its element's copy.
+- rejected: an agent proposed giving it its element's copy, with a TYPE-9 check at each binding and in each generic instance's body and an active-spec amendment naming where it is reported; the owner rejected it, because the work would grow and the new checker deletes that code at the switch.
+- rejected: an agent proposed a draft in which a runtime-capacity form has no copy; the owner rejected it, because it changes the language: such an Array could never meet a copy bound, even read only through a reference, and copying one cell's content over another's would go.
 
 ### decision unimplemented-source-stops-as-unsupported
 Valid source that the compiler has not implemented stops as an explicit unsupported capability and is never reported as invalid source.

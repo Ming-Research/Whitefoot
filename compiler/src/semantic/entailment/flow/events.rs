@@ -674,7 +674,7 @@ impl Input<'_, '_> {
                                     element,
                                     source: call.clone(),
                                     relocation: formal_effects.is_none()
-                                        && callee.is_some_and(|callee| callee.relocation)
+                                        && callee.is_some_and(|callee| callee.relocation())
                                         && index == 0,
                                     narrowed: narrowed.clone(),
                                 });
@@ -684,7 +684,7 @@ impl Input<'_, '_> {
                                     element,
                                     source: call.clone(),
                                     relocation: formal_effects.is_none()
-                                        && callee.is_some_and(|callee| callee.relocation)
+                                        && callee.is_some_and(|callee| callee.relocation())
                                         && index == 0,
                                     narrowed: narrowed.clone(),
                                 });

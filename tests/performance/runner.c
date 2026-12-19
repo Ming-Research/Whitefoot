@@ -2,6 +2,7 @@
  * checking, final release, printing and shutdown are outside the interval.
  * The explicit slowdown control is used only to calibrate the instrument. */
 #define _POSIX_C_SOURCE 200809L
+#define _DEFAULT_SOURCE
 #include "../programs/compute/oracle.h"
 #include <inttypes.h>
 #include <stdint.h>
@@ -16,16 +17,20 @@ static uint64_t clock_ns(clockid_t clock) {
     return (uint64_t)value.tv_sec * UINT64_C(1000000000) + (uint64_t)value.tv_nsec;
 }
 
+static int known_width(const char *width) {
+    return !strcmp(width, "1") || !strcmp(width, "2") || !strcmp(width, "4");
+}
+
 int wf__main_body(int argc, char **argv) {
     if (argc == 2 && !strcmp(argv[1], "verify")) {
         printf("%s oracle PASS: compared=%zu\n", wf_oracle_name, wf_oracle_verify());
         return 0;
     }
     if (argc != 5 && argc != 6)
-        wf_oracle_fail("usage: image measure baseline|candidate WIDTH PASS [slow]");
+        wf_oracle_fail("usage: image verify | measure baseline|candidate WIDTH PASS [slow]");
     if (strcmp(argv[1], "measure") ||
         (strcmp(argv[2], "baseline") && strcmp(argv[2], "candidate")) ||
-        (strcmp(argv[3], "1") && strcmp(argv[3], "2") && strcmp(argv[3], "4")) ||
+        !known_width(argv[3]) ||
         strlen(argv[4]) != 1 || argv[4][0] < '0' || argv[4][0] > '4' ||
         (argc == 6 && strcmp(argv[5], "slow")))
         wf_oracle_fail("invalid performance process identity");
@@ -53,4 +58,7 @@ int wf__main_body(int argc, char **argv) {
     wf_oracle_finish();
     return 0;
 }
-int main(int argc, char **argv) { return wf__floor_run(argc, argv); }
+
+int main(int argc, char **argv) {
+    return wf__floor_run(argc, argv);
+}

@@ -20,9 +20,13 @@ mod match_diagnostics;
 mod nominal_instances;
 mod nominals;
 mod obligations;
+#[cfg(test)]
+mod permission_shadow;
+mod property_shadow;
 pub(crate) mod publication;
 mod range_clauses;
 mod range_type_invariants;
+mod relation_shadow;
 mod receipts;
 mod references;
 pub(in crate::semantic) mod repairs;
@@ -40,6 +44,8 @@ mod wait_report_sources;
 
 #[cfg(test)]
 pub(super) use match_diagnostics::capture_match_sites;
+#[cfg(test)]
+pub(super) use nominal_instances::judged as object_judgments;
 pub(crate) use receipts::ProofReceipts;
 pub(crate) use repairs::{
     executable_caller_repair, executable_runner_repair, header_invariant_scope_repair,
@@ -121,6 +127,7 @@ struct CheckContext<'scope> {
     template_spelling_authority: bool,
     active_postcondition: Option<PostconditionCheckContext>,
     active_result_datums: &'scope [(String, u32, CheckedType)],
+    pending_reads: Option<&'scope spawn::PendingReads>,
 }
 
 /// A lexical checking context paired with the callable being judged.
@@ -603,6 +610,14 @@ struct TypeContext<'unit> {
     element_ids: HashMap<CheckedType, CheckedElement>,
     nominal_nodes: Vec<Option<NodeId>>,
     nominal_states: Vec<u8>,
+    /// The object instances whose [SHARE-1] judgment accepted them once
+    /// nothing it reads of them could change, so it is not made again: a
+    /// shared object's, judged while every nominal its state reaches was
+    /// complete and no postcondition context was active, since the judgment
+    /// reads a type parameter's bound through the context; and a frozen
+    /// object's, judged while every nominal its content reaches was complete,
+    /// since that judgment reads no context.
+    accepted_object_instances: HashSet<NominalId>,
     source_nominal_instances: Vec<Option<(usize, GenericSubstitution)>>,
     box_nominals: HashMap<CheckedType, NominalId>,
     /// The compiler-owned result-list nominal of a `fn_decl` that declares an
@@ -796,10 +811,11 @@ pub fn check_semantics(resolved: &ResolvedSyntaxUnit) -> SemanticOutcome {
 /// analysis would read exactly what a recorded accepted analysis read takes
 /// that analysis's conclusions instead of running it again, and every
 /// function analyzed afresh and accepted is recorded. The judgments are the
-/// same; only the work differs. The checked program keeps no entailment
-/// detail for a reused function, so a caller that reads more than acceptance,
-/// publication, body dispositions and allocation ceilings, such as the
-/// permission table, checks without receipts.
+/// same; only the work differs. A reused function keeps what later stages
+/// read of its analysis: acceptance, publication, body dispositions,
+/// allocation ceilings, the operand intervals the range judgment reads and
+/// the permission evidence the permission table is judged from. So a check
+/// takes receipts whether the overlap lowering is on or off.
 #[must_use]
 pub(crate) fn check_semantics_with_receipts(
     resolved: &ResolvedSyntaxUnit,
@@ -915,6 +931,10 @@ fn check_semantics_attempt(
     receipts: Option<&dyn receipts::ProofReceipts>,
     repair_mode: effect_repairs::RepairMode,
 ) -> Result<CheckedProgramData, CheckStop> {
+    // The new checker's contract table a compiler test forms reads only the
+    // relations this attempt forms: its function ids are this unit's.
+    #[cfg(test)]
+    super::kernel::relation::recording::begin_check();
     DeclarationInventory::new(resolved).and_then(|declarations| {
         declarations.check_entry_positions()?;
         let mut types = TypeContext::new(&declarations);
@@ -948,7 +968,11 @@ fn check_semantics_attempt(
         );
         let result = checker.check_program(&CheckContext::default());
         let result = checker.analysis.match_diagnostics.finish(result);
-        checker.analysis.finish_musttail_checks(result)
+        let result = checker.analysis.finish_musttail_checks(result);
+        // A test's recording of type properties reads what this attempt
+        // formed, on a stop as on success.
+        types.record_property_types();
+        result
     })
 }
 
@@ -1008,6 +1032,16 @@ impl<'unit> DeclarationInventory<'unit> {
             .source_bundle()
             .file(record.origin().coordinate().source())
             .is_some_and(|file| file.prelude().is_some()))
+    }
+    /// The rules the unit is judged under: the active specification's, or
+    /// the draft's shared-state and relation-formation rules beside them
+    /// [`crate::RuleSet`].
+    pub(in crate::semantic::check) fn rule_set(&self) -> crate::RuleSet {
+        self.resolved
+            .syntax()
+            .classified_bundle()
+            .source_bundle()
+            .rule_set()
     }
     /// The symbol base of one source function [MOD-3]: its plain name in the
     /// root module, its module path joined by `.` before the name in every
@@ -1430,6 +1464,8 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             super::range_judgment::JudgmentScope::Concrete,
             self.types.declarations.resolved,
         );
+        #[cfg(test)]
+        self.record_apart_verdicts(&functions, &ranges);
         if self.reject_entailment {
             let mut rejections = Vec::new();
             let mut rejected = vec![false; baseline_functions.len()];
@@ -1544,20 +1580,14 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             function.range_facts.certified = judged.certified;
         }
         let mut permission = analyze_permission(&functions, &permission_signatures, &ordinary);
+        #[cfg(test)]
+        self.record_permission_verdicts(&functions, &permission);
         prepare_storage_ledger(
             &mut permission,
             &PermissionLedgerSource {
                 tree: &self.types.declarations.tree,
             },
         )?;
-        // [WAIT-2] each started waiting `let` is joined where the table found
-        // its binding's first use; lowering reads the plan from the function.
-        for (function, permissions) in functions.iter_mut().zip(&permission.functions) {
-            function
-                .waiting
-                .context_awaits
-                .clone_from(&permissions.context_awaits);
-        }
         // The ledger is rendered here because only the checker still holds the
         // syntax tree the citations name. It is pure presentation over the
         // table above and reaches no decision.
@@ -2083,6 +2113,16 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                 .declarations
                 .tree
                 .children_with(signature.node, Production::Stmt)?
+        };
+        // Resolve WAIT-3 before a proof can fail formation. The statement
+        // that joins a result can be later in the same source block.
+        let pending_reads = self
+            .types
+            .declarations
+            .plan_joins(&statements, &mut self.body.waiting.context_awaits)?;
+        let check_context = &CheckContext {
+            pending_reads: (!pending_reads.is_empty()).then_some(&pending_reads),
+            ..*check_context
         };
         let mut checked = self.check_block(
             FunctionContext {
@@ -2982,20 +3022,21 @@ impl<'unit> TypeContext<'unit> {
             if signature.id.0 as usize != index {
                 return Err(SemanticCompilerFailure::InvalidResolution.into());
             }
-            let mut callee = EntailmentCallee::from_signature(
+            callees.push(EntailmentCallee::of_signature(
                 signature
                     .parameters
                     .iter()
                     .map(|parameter| (parameter.declaration, parameter.mode, parameter.ty)),
                 &signature.declared_effects.writes,
                 self.exhibited_writes.get(&signature.id).map(Vec::as_slice),
-            );
-            callee.relocation = matches!(signature.name.as_str(), "grow" | "grow_paged")
-                && self.declarations.tree.is_prelude_node(signature.node)?;
-            callees.push(callee);
+                &signature.name,
+                || self.declarations.tree.is_prelude_node(signature.node),
+            )?
+            .with_reads(&signature.declared_effects.reads));
         }
         for (callee, checked) in callees.iter_mut().zip(functions) {
             callee.range_boundary = checked.function.range_facts.has_boundary();
+            callee.range_requirements = !checked.function.range_facts.requirements.is_empty();
         }
         Ok(callees)
     }
@@ -3602,6 +3643,7 @@ impl<'unit> TypeContext<'unit> {
             nominal_templates_by_declaration: Default::default(),
             instance_requests: Default::default(),
             nominal_states: Default::default(),
+            accepted_object_instances: Default::default(),
             prelude_types: Default::default(),
             result_list_nominals: Default::default(),
             nominal_generation: Default::default(),

@@ -1,5 +1,7 @@
 # Whitefoot
 
+> **`main` 正在换成重新设计的规范。** 重新设计直接在 `main` 上进行。换规范之前的 `main`（规范 v0.176）是 git 标签 `pre-spec-redesign`，`main` 可以重置到这个标签。下文描述的是该标签处的语言。
+
 本文译自 [README.md](README.md)，如有出入，以英文版为准。文中链接的文档均为英文。
 
 Whitefoot 是一门研究性质的系统编程语言，围绕三个特性设计：
@@ -161,7 +163,7 @@ C 程序员一眼就能读懂其中大部分。不同之处在于，Whitefoot �
 ### 进行中
 
 - **不用 async 的并发 I/O。** 语言里没有 `async`、`await`、future 或回调：文件和套接字都是普通的值，I/O 操作就是普通的调用。做 I/O 的函数在效应行后面声明 `waits`，只有同样声明了 `waits` 的函数才能调用它，所以程序可能暂停的每个地方都写在函数签名上。等待调用在操作完成后才返回；调用按顺序执行，除非用 `spawn` 启动：`spawn serve(…);` 让这个调用在自己的上下文里运行，与启动它的函数并发执行，一个上下文等待时，线程去运行别的上下文，于是服务器可以同时服务每一个连接（`tests/programs/tcp_contexts.wf`）。启动上下文的函数要等它结束才返回。`spawn` 也可以绑定结果，写成 `let a = spawn fetch(…);`，函数在第一条用到 `a` 或可能离开该块的语句处才等它，所以几个请求可以同时进行（`tests/programs/tcp_gather.wf`）。等待函数把状态保存在一个帧里，帧的大小就是它跨越等待所持有的数据，而不是一整条自己的栈，所以一个上下文的开销大致就是它自己的变量，也不增加内核映射。编译出的程序通过基于完成通知的运行时（completion runtime；Linux 上是 io_uring，Windows 上是 I/O 完成端口）执行 I/O。`--par` 让计算重叠，但被重叠的计算从不等待 I/O。在 Linux 上，上下文运行在每个 CPU 一个的驱动线程上，每个驱动线程有自己的 ring；上下文在启动它的线程上开始运行，空闲的驱动线程会从繁忙的线程那里接过就绪的上下文。尚未完成的是：在没有 ring 的主机上以及在 Windows 上使用多个驱动线程。
-- **多个上下文共享的状态。** `Shared<T>` 句柄指向一个可以被多个上下文同时持有的对象，它的值只能在 `atomic s = &handle { … }` 里访问：块独占这个对象运行，并在某一个时刻整体生效。块里不能等待，所以任何上下文都不会在等待主机或等待另一个对象时占着对象，因加锁顺序而产生的死锁根本写不出来。`when` 让语句等到值满足某个条件再执行，块里可以直接依赖这个条件，例如队列的消费者只在有元素时才取（`tests/programs/shared_objects.wf`）。语句在 `when` 上等待时，其他上下文以及启动它的函数会继续执行，所以先于生产者启动的消费者也能正常结束。用这种方式写的一个 Redis 子集——在一个共享键空间上实现 `PING`、`SET`、`GET`、`DEL` 和 `INCR`——在一台四核主机上用 `redis-benchmark` 测试、与 `redis-server` 占用相同的两个核时，无论是否流水线，`SET` 和 `GET` 都至少与 `redis-server` 一样快（[实验 7](research/investigations/io-model/SHARED.md#experiment-7-a-redis-subset)）。这个子集后来发展成 firn（`apps/firn`），一个兼容 Redis 协议的服务端；有了列表、集合、哈希和有序集合，它能跑完 `redis-benchmark` 默认套件的每一项测试（[firn](research/investigations/firn/DESIGN.md)）。尚未完成的是：一条语句同时操作多个对象，以及让只读的语句同时运行。
+- **多个上下文共享的状态。** `Shared<T>` 句柄指向一个可以被多个上下文同时持有的对象，它的值只能在 `atomic s = &handle { … }` 里访问：块独占这个对象运行，并在某一个时刻整体生效。块里不能等待，所以任何上下文都不会在等待主机或等待另一个对象时占着对象，因加锁顺序而产生的死锁根本写不出来。`when` 让语句等到值满足某个条件再执行，块里可以直接依赖这个条件，例如队列的消费者只在有元素时才取（`tests/programs/shared_objects.wf`）。语句在 `when` 上等待时，其他上下文以及启动它的函数会继续执行，所以先于生产者启动的消费者也能正常结束。用这种方式写的一个 Redis 子集——在一个共享键空间上实现 `PING`、`SET`、`GET`、`DEL` 和 `INCR`——在一台四核主机上用 `redis-benchmark` 测试、与 `redis-server` 占用相同的两个核时，无论是否流水线，`SET` 和 `GET` 都至少与 `redis-server` 一样快（[实验 7](research/investigations/io-model/SHARED.md#experiment-7-a-redis-subset)）。这个子集后来发展成 firn（[Firn-wf](https://github.com/Ming-Research/Firn-wf)），一个兼容 Redis 协议的服务端；有了列表、集合、哈希和有序集合，它能跑完 `redis-benchmark` 默认套件的每一项测试（[firn](research/investigations/firn/DESIGN.md)）。尚未完成的是：一条语句同时操作多个对象，以及让只读的语句同时运行。
 
 ### 计划中
 
@@ -202,7 +204,7 @@ C 程序员一眼就能读懂其中大部分。不同之处在于，Whitefoot �
 
 先读[入门指南](docs/guide/getting-started.md)，安装编译器并运行第一个程序。
 
-你需要 Rust stable（版本不低于 [compiler/Cargo.toml](compiler/Cargo.toml) 中的 `rust-version`）和 clang：Linux 和 macOS 上是 `/usr/bin/clang`，Windows 上是 `PATH` 中 [llvm-mingw](https://github.com/mstorsjo/llvm-mingw) 发布包自带的 `clang`，因为编译器的目标是 `x86_64-w64-windows-gnu`。
+你需要 rustup 提供的[固定版本 Rust nightly](rust-toolchain.toml) 和 clang：Linux 和 macOS 上是 `/usr/bin/clang`，Windows 上是 `PATH` 中 [llvm-mingw](https://github.com/mstorsjo/llvm-mingw) 发布包自带的 `clang`，因为编译器的目标是 `x86_64-w64-windows-gnu`。
 
 ```sh
 git clone https://github.com/Ming-Research/Whitefoot.git && cd Whitefoot

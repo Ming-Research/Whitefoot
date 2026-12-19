@@ -1,0 +1,13 @@
+fn probe(x: u8, y: u8) -> result: u8 pure contract {
+  requires x + y <= 25_u8;
+  requires 9_u8 <= x;
+  requires 9_u8 <= y;
+} {
+  doc "Each operand's interval is [9, 16], so the greatest corner product is 256, which does not fit u8; the domain is not proved.";
+  let area = x * y;
+  return area;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

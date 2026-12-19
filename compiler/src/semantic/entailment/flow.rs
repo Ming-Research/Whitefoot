@@ -63,6 +63,7 @@ use relations::*;
 use walk::*;
 
 use sources::{bound_place, capture_counted_preheader};
+use super::reliance;
 
 use results::{ResultDemand, ResultEvidence};
 pub(crate) use sources::computed_integer_image;
@@ -124,7 +125,7 @@ use super::{
     LoopInvariantProof, MeasureKillNote, ObligationFamily, ObligationOutcome,
     PostconditionAggregate, PostconditionDisposition, PostconditionEntryImage,
     PostconditionEntryImageOutcome, PostconditionExit, RangeEndpointReading, RangeLengthReading,
-    SourceProofCertificateFailure, SourceProofCheck, SourceProofOutcome,
+    ReboundBinding, SourceProofCertificateFailure, SourceProofCheck, SourceProofOutcome,
     VerifiedPostconditionSummaryRef, fragment_type, overflow_conjuncts_for_values,
 };
 
@@ -274,6 +275,10 @@ struct AtomicFrame {
     loop_depth: usize,
     give_depth: usize,
     invariants: Vec<crate::semantic::goal::CheckedCallRequirement>,
+    /// Under the draft's rules, the first `set` of the block that rebinds the
+    /// statement's binding; in such a block each invariant is unproved at
+    /// every leaving edge.
+    rebound: Option<ReboundBinding>,
 }
 
 /// A value initializer collecting give-edge states for its continuation.
@@ -1436,6 +1441,8 @@ fn analyze_candidate_inner(
 }
 
 fn entailment_from_run(function: &CheckedFunction, run: AnalysisRun) -> FunctionEntailment {
+    let permission_evidence =
+        super::PermissionEvidence::of(&run.obligations, &run.permission_separations);
     let mut entailment = FunctionEntailment {
         conditions: run.conditions,
         body_disposition: run.body_disposition,
@@ -1449,6 +1456,7 @@ fn entailment_from_run(function: &CheckedFunction, run: AnalysisRun) -> Function
         joined_source_proofs: run.joined_source_proofs,
         postconditions: run.postconditions,
         boolean_decompositions: run.boolean_decompositions,
+        permission_evidence,
         permission_separations: run.permission_separations,
         answers: Vec::new(),
         unrecorded: Vec::new(),
@@ -1456,6 +1464,7 @@ fn entailment_from_run(function: &CheckedFunction, run: AnalysisRun) -> Function
         inventory: run.inventory,
     };
     (entailment.answers, entailment.unrecorded) = super::answer_records(function, &entailment);
+    reliance::record(function, &run.walked, &mut entailment);
     entailment
 }
 
@@ -1475,6 +1484,7 @@ struct AnalysisRun {
     permission_separations: Vec<PermissionSeparationProof>,
     derivations: DerivationLedger,
     inventory: DerivationInventory,
+    walked: reliance::Walk,
 }
 
 fn run(function: &CheckedFunction, context: &EntailmentContext<'_>) -> AnalysisRun {
@@ -1564,6 +1574,24 @@ fn run_analyzer(mut analyzer: Analyzer<'_, '_>) -> AnalysisRun {
         measure_bounds,
         goals: analyzer.vocabulary.goals.into_inventory(),
     };
+    // [RANGE-3] the calls whose callee's range requirements the range
+    // judgment proves after this walk, from facts this ledger does not
+    // record. A callee's range postcondition is owed at its own exits, so a
+    // call to a callee with no range requirement owes no range fact here.
+    let mut range_calls = Vec::new();
+    super::super::range_judgment::for_each_call(
+        function.body.as_deref().unwrap_or_default(),
+        &mut |callee, call| {
+            if analyzer
+                .input
+                .context
+                .callee(callee)
+                .is_some_and(|callee| callee.range_requirements)
+            {
+                range_calls.push(call.clone());
+            }
+        },
+    );
     AnalysisRun {
         diagnostic_contradiction: analyzer
             .input
@@ -1582,6 +1610,12 @@ fn run_analyzer(mut analyzer: Analyzer<'_, '_>) -> AnalysisRun {
         postconditions: analyzer.output.postconditions,
         boolean_decompositions: analyzer.output.boolean_decompositions,
         permission_separations,
+        walked: reliance::Walk {
+            marks: analyzer.output.statement_marks,
+            invariant_events: analyzer.vocabulary.invariant_events,
+            source_proof_derivations: analyzer.output.source_proof_derivations,
+            range_calls,
+        },
         derivations: analyzer.vocabulary.derivations,
         inventory,
     }
@@ -1628,6 +1662,7 @@ impl<'check, 'unit> Analyzer<'check, 'unit> {
                 header_relation_roots: 0,
                 loop_induction_roots: 0,
                 fact_preservation_roots: 0,
+                invariant_events: Vec::new(),
             },
             output: Output {
                 conditions: Vec::new(),
@@ -1652,6 +1687,8 @@ impl<'check, 'unit> Analyzer<'check, 'unit> {
                     })
                     .collect(),
                 judged_separations: HashSet::new(),
+                statement_marks: Vec::new(),
+                source_proof_derivations: Vec::new(),
             },
             frames: Frames {
                 branches: Vec::new(),
@@ -2232,6 +2269,9 @@ struct Vocabulary {
     header_relation_roots: u32,
     loop_induction_roots: u32,
     fact_preservation_roots: u32,
+    /// [ENT-3.S16] each event that published a proved invariant's
+    /// conclusion, with the invariant it concludes [PAR-1, PAR-2].
+    invariant_events: Vec<(FlowEventId, reliance::InvariantSource)>,
 }
 
 impl Vocabulary {
@@ -2264,6 +2304,7 @@ impl Vocabulary {
             header_relation_roots: self.header_relation_roots,
             loop_induction_roots: self.loop_induction_roots,
             fact_preservation_roots: self.fact_preservation_roots,
+            invariant_events: self.invariant_events.clone(),
         }
     }
 }
@@ -2290,6 +2331,11 @@ struct Output {
     /// The effect and demanded reference-preservation questions already
     /// judged, distinguished by query even when they share a write event.
     judged_separations: HashSet<usize>,
+    /// [PAR-1, PAR-2] where each statement's walk began, in walk order.
+    statement_marks: Vec<reliance::StatementMark>,
+    /// For each local invariant by source ordinal, the proofs of its AUTO
+    /// target, or none where a certificate or a later judgment proves it.
+    source_proof_derivations: Vec<Vec<DerivationId>>,
 }
 
 /// The walk's own frames: open scopes, loops and value initializers, and the

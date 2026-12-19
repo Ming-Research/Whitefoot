@@ -27,6 +27,7 @@
 //   There is no successor rule; a pool or an arena is ordinary `Slots` usage
 //   under [OP-13] over the one heap [STOR-8].
 mod aggregate_postconditions;
+mod analysis_form;
 mod arithmetic_obligations;
 mod arrays;
 mod atomic_reads;
@@ -51,14 +52,20 @@ mod floating;
 mod frozen;
 mod generics;
 mod infix;
+mod inspected_elements;
 mod integer_absolute;
 mod integer_conversion;
 mod integer_extended;
 mod integer_matches;
 mod integer_negation;
+mod kernel_certificate;
+pub(crate) mod kernel_derive;
+mod kernel_permission;
+mod kernel_state;
 mod loop_invariants;
 mod loop_permission;
 mod match_sites;
+mod object_judgments;
 mod operation_table;
 mod options;
 mod ordinary_effects;
@@ -274,8 +281,9 @@ fn run_resolved_semantics(
     ) else {
         panic!("semantic test source must classify");
     };
-    let ParseOutcome::Complete(parsed) = parse(classified, PARSE_LIMITS) else {
-        panic!("semantic test source must parse");
+    let parsed = parse(classified, PARSE_LIMITS);
+    let ParseOutcome::Complete(parsed) = parsed else {
+        panic!("semantic test source must parse: {parsed:?}");
     };
     let FinalizeOutcome::Complete(finalized) = finalize(parsed, FINALIZE_LIMITS) else {
         panic!("semantic test derivation must finalize");
@@ -316,8 +324,9 @@ fn with_semantics_dark<ResultValue>(
     ) else {
         panic!("semantic test source must classify");
     };
-    let ParseOutcome::Complete(parsed) = parse(classified, PARSE_LIMITS) else {
-        panic!("semantic test source must parse");
+    let parsed = parse(classified, PARSE_LIMITS);
+    let ParseOutcome::Complete(parsed) = parsed else {
+        panic!("semantic test source must parse: {parsed:?}");
     };
     let FinalizeOutcome::Complete(finalized) = finalize(parsed, FINALIZE_LIMITS) else {
         panic!("semantic test derivation must finalize");
@@ -1807,5 +1816,34 @@ fn definition_rank_matches_the_active_specification() {
             specified.id(),
             "definition_rank disagrees with the active specification order"
         );
+    }
+}
+
+/// A rule only the draft's rules cite is a rule of the draft in `spec/next/`
+/// and of no active specification, outside the active definition order and
+/// ranked after every active rule; every rule of that order is a rule of the
+/// active specification, as the test above shows.
+#[test]
+fn a_draft_only_rule_is_a_rule_of_the_draft_alone() {
+    const DRAFT: &str = include_str!("../../../spec/next/kernel-spec.md");
+    let defines = |text: &str, rule: SemanticRule| {
+        let prefix = format!("[{}] ", rule.id());
+        text.lines().any(|line| line.starts_with(&prefix))
+    };
+    let mut active = Vec::new();
+    let mut rule = Some(SemanticRule::FIRST);
+    while let Some(current) = rule {
+        active.push(current);
+        rule = current.next_in_definition_order();
+    }
+    for rule in SemanticRule::DRAFT_ONLY {
+        assert!(defines(DRAFT, rule), "the draft defines {}", rule.id());
+        assert!(
+            !defines(ACTIVE_KERNEL_SPEC_TEXT, rule),
+            "the active specification defines {}",
+            rule.id()
+        );
+        assert!(!active.contains(&rule), "{} is in the active order", rule.id());
+        assert!(rule.definition_rank() >= active.len(), "{}", rule.id());
     }
 }

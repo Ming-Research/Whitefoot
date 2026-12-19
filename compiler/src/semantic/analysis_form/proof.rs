@@ -1,0 +1,82 @@
+//! Where each obligation record of the checked function is owed.
+//!
+//! A record becomes one [`IrProof::Obligation`] placed where the build first
+//! reaches the record's site: before the instruction whose node is that site,
+//! after the operands it is judged over. A postcondition record is owed at
+//! every return instead, as [`IrProof::Postcondition`]. A record whose site
+//! the body never reaches, such as a subscript a requirement forms at body
+//! entry, is placed at the entry, after the requirements.
+
+use std::collections::HashMap;
+
+use super::super::SemanticCompilerFailure;
+use super::super::model::CheckedFunction;
+use super::super::obligations::ObligationSubject;
+use super::Builder;
+use crate::NodePath;
+use crate::ir::{IrAnalysisInstruction, IrInstruction, IrOrigin, IrProof, IrRegionId};
+
+/// The records by site, and the postcondition records apart.
+pub(super) fn record_sites(function: &CheckedFunction) -> (HashMap<&NodePath, Vec<u32>>, Vec<u32>) {
+    let mut sites: HashMap<&NodePath, Vec<u32>> = HashMap::new();
+    let mut postconditions = Vec::new();
+    for (index, record) in function.obligations.iter().enumerate() {
+        let Ok(index) = u32::try_from(index) else {
+            break;
+        };
+        match record.subject {
+            ObligationSubject::Postcondition { .. } => postconditions.push(index),
+            ObligationSubject::Condition
+            | ObligationSubject::Source { .. }
+            | ObligationSubject::CallRequirement { .. }
+            | ObligationSubject::LoopInvariant { .. }
+            | ObligationSubject::SourceProof => sites.entry(&record.site).or_default().push(index),
+        }
+    }
+    (sites, postconditions)
+}
+
+impl Builder<'_> {
+    /// Owes here every record whose site is `site` and is not yet placed.
+    pub(super) fn offer(&mut self, site: &NodePath) -> Result<(), SemanticCompilerFailure> {
+        if self.current.is_none() {
+            return Ok(());
+        }
+        if let Some(records) = self.sites.remove(site) {
+            let node = self.node(site)?;
+            for record in records {
+                self.emit(node, IrAnalysisInstruction::Proof(IrProof::Obligation { record }));
+            }
+        }
+        Ok(())
+    }
+
+    /// Places every record the body did not reach at the entry, in record
+    /// order.
+    pub(super) fn place_remaining_records(&mut self) -> Result<(), SemanticCompilerFailure> {
+        let function = self.function;
+        let mut remaining = self.sites.drain().flat_map(|(_, records)| records).collect::<Vec<_>>();
+        remaining.sort_unstable();
+        let mut instructions = Vec::with_capacity(remaining.len());
+        let mut origins = Vec::with_capacity(remaining.len());
+        for record in remaining {
+            let site = &function
+                .obligations
+                .get(record as usize)
+                .ok_or(self.failure)?
+                .site;
+            origins.push(IrOrigin {
+                node: self.node(site)?,
+                statement: IrRegionId(0),
+            });
+            instructions.push(IrInstruction::Analysis(IrAnalysisInstruction::Proof(
+                IrProof::Obligation { record },
+            )));
+        }
+        let entry = self.blocks.first_mut().ok_or(self.failure)?;
+        let at = self.entry_records;
+        entry.instructions.splice(at..at, instructions);
+        entry.origins.splice(at..at, origins);
+        Ok(())
+    }
+}

@@ -1,0 +1,293 @@
+# The measurement `fast-check`: the seconds one request to the fast check takes, the build of the tests it names after a
+# small edit of the source, and the run of those tests (decision `fast-builds-reuse-mains-cache`; the question it serves is
+# whether a change of the fast check's cargo settings, .github/fast-cargo.toml, makes a request faster or slower). Each side
+# builds and runs with the `.github/fast-state.sh` and the settings file of its own commit, so the candidate's setting is
+# what is measured; the twin's commit is the base's, so its ratio to the base is this run's noise.
+#
+# The pieces are the classes of request an agent sends, each a set of named tests:
+#   few   three tests of the library, which build the library's test program.
+#   case  one conformance case (`conformance/<id>`), which builds the corpus program and walks that case.
+#   many  twenty-four tests of the library and one test of the corpus program.
+# Whole-corpus and whole-ledger walks are not a class: the fast check refuses them (decision
+# `fast-checks-never-run-a-whole-walk`). Every piece does the same edit: one reachable function appended to
+# compiler/src/lib.rs. The edit is the same whatever the class, so the classes differ only in what is built and run.
+#
+# What a side keeps. A request's state is a warm build: a clone of the side's commit with every test program built by
+# `fast-state.sh build --lib --bins --test '*'`, as `fast-state.sh refresh` leaves main's directory, kept on the machine
+# under $HOME/.cache/whitefoot-measure/fast-check by the commit, the Rust toolchain, the LLVM major and clang, the digests of
+# the side's fast-state.sh and settings file, and the box's path. The measure workflow keeps nothing from one slice to the
+# next, so this one cache is what keeps a slice from building every test program of every side again; the base and the
+# twin, one commit, share an entry. Each timed run starts from a copy of the entry in the scratch directory (in memory):
+# rustc's incremental cache is good only at the path it was made at, and fast-state.sh shows every directory at one path
+# in its box.
+#
+# A run is the edit, then `fast-state.sh build` of the programs the piece's tests are in, then those tests through
+# `fast-state.sh box cargo test`, both held to the CPU $MEASURE_CORE (or the CPUs 0 to 3 with `cpus=4`). Its metrics are
+# `build` and `tests`, their seconds, `wall`, their sum, and `cpu`, the user and system seconds of both. A test that fails,
+# or a run whose tests do not all pass, fails the measurement and says which side and what the tests printed.
+#
+# What the request may say (`arguments`): `cpus=1|4` (one CPU, the default, or the CPUs 0 to 3) and `control=slow`, the
+# known-slowdown control: the candidate's clone has `lto = "off"` of its settings file turned into `lto = "thin"` before
+# its warm build, which makes every build in it slower, and the measurement fails where that line is not there. A request
+# with the control is no evidence of the change measured.
+set -euo pipefail
+export PATH="$HOME/.cargo/bin:$PATH"
+
+few_names=(
+  lexer::tests::lexical::recognizes_every_shape_without_keyword_or_operation_resolution
+  lexer::tests::lexical::operator_forms_take_their_maximal_lowercase_suffix
+  lexer::tests::lexical::compound_punctuation_beats_its_single_byte_prefixes
+)
+
+many_names=(
+  lexer::tests::lexical::recognizes_every_shape_without_keyword_or_operation_resolution
+  lexer::tests::lexical::operator_forms_take_their_maximal_lowercase_suffix
+  lexer::tests::lexical::compound_punctuation_beats_its_single_byte_prefixes
+  lexer::tests::lexical::dotted_mode_boundary_is_exact_and_dotless_ops_remain_words
+  lexer::tests::lexical::all_fixed_symbols_preserve_longest_two_byte_forms
+  lexer::tests::lexical::counted_range_numeric_and_dot_seams_are_partitioned_exactly
+  lexer::tests::lexical::strings_retain_quotes_and_exact_escape_bytes
+  lexer::tests::lexical::token_identity_is_source_bound_and_coordinate_visible
+  lexer::tests::lexical::equal_coordinates_read_each_bundles_own_bytes
+  lexer::tests::lexical::token_and_trivia_kinds_are_shape_only
+  lexer::tests::lexical::every_closed_operation_suffix_and_near_miss_has_the_expected_shape
+  lexer::tests::lexical::arrow_and_borrow_seams_do_not_change_neighboring_shapes
+  lexer::tests::edge_cases::invalid_bytes_and_comment_markers_fail_without_a_partial_tape
+  lexer::tests::edge_cases::upper_word_underscore_fix_keeps_the_form1_byte
+  lexer::tests::edge_cases::boolean_disjunction_fix_keeps_the_first_illegal_pipe
+  lexer::tests::edge_cases::active_spec_pre_tree_defects_use_the_exact_specified_spans
+  lexer::tests::edge_cases::malformed_prefixed_names_report_the_marker
+  lexer::tests::edge_cases::an_apostrophe_opens_a_character_form
+  lexer::tests::edge_cases::strings_reject_unknown_escapes_raw_controls_unicode_and_eof
+  lexer::tests::edge_cases::noncanonical_spacing_and_terminal_lfs_remain_complete_lexical_inputs
+  lexer::tests::edge_cases::source_boundaries_prevent_cross_file_tokens
+  lexer::tests::edge_cases::every_complete_source_is_reconstructible_byte_for_byte
+  lexer::tests::edge_cases::repeated_scans_are_deterministic
+  lexer::tests::edge_cases::every_single_top_level_byte_has_a_controlled_lossless_outcome
+  programs::driver_count::inputs_report_one_driver_without_the_kernel_ring
+)
+case_id=type11-pos-formal-written-length-publication
+walk=conformance::adapter::the_corpus_reaches_its_declared_verdict_through_the_ordinary_compiler_path
+# The edit every piece makes, appended to the library's root.
+probe='
+/// The edit the measurement `fast-check` makes.
+#[doc(hidden)]
+pub fn measure_probe() -> u64 {
+    1
+}'
+# What a warm entry and the scratch directory's copy of it need free, in kilobytes: more than twice main's directory of
+# builds, which is 1.8 GB (.github/fast-state.sh), and the run's own numbers say what an entry takes.
+entry_kb=$((6 * 1024 * 1024))
+work_kb=$((4 * 1024 * 1024))
+# How many warm entries stay.
+keep=${MEASURE_FAST_CHECK_KEEP:-4}
+
+cpus=1
+control=
+for word in ${MEASURE_ARGUMENTS:-}; do
+  case "$word" in
+    cpus=1 | cpus=4) cpus=${word#cpus=} ;;
+    control=slow) control=slow ;;
+    *)
+      echo "fast-check: the request may say cpus=1, cpus=4 and control=slow only, not $word" >&2
+      exit 1
+      ;;
+  esac
+done
+
+fail() {
+  echo "fast-check: $MEASURE_SIDE side: $*" >&2
+  exit 1
+}
+
+# The kilobytes free on the file system of the directory $1.
+free_kb() { df -Pk "$1" | awk 'NR == 2 { print $4 }'; }
+
+# The class $1's tests: the names in `names`, the case ids in `cases`, and what libtest is given in `filter`.
+define_piece() {
+  names=()
+  cases=()
+  case "$1" in
+    few) names=("${few_names[@]}") ;;
+    case) cases=("$case_id") ;;
+    many) names=("${many_names[@]}") ;;
+    *) fail "no piece $1" ;;
+  esac
+  filter=(${names[@]+"${names[@]}"})
+  if [ ${#cases[@]} -gt 0 ]; then filter+=("$walk"); fi
+}
+
+# The lines of the file $1: the items $2..., one a line, and an empty file for none.
+write_list() {
+  local file=$1 item
+  shift
+  : > "$file"
+  for item in "$@"; do printf '%s\n' "$item" >> "$file"; done
+}
+
+# Fails where a test of the cargo test log $1 failed, or the tests that passed are not the $2 named.
+count_passed() {
+  local log=$1 expected=$2 passed
+  if grep -Eq '^test result: FAILED|; [1-9][0-9]* failed' "$log"; then
+    tail -n 30 "$log" >&2
+    fail "a named test failed"
+  fi
+  passed=$(awk '/^test result: ok\./ { for (i = 1; i <= NF; i++) if ($i == "passed;") n += $(i - 1) } END { print n + 0 }' "$log")
+  if [ "$passed" -ne "$expected" ]; then
+    tail -n 30 "$log" >&2
+    fail "$passed tests passed, not the $expected named"
+  fi
+}
+
+# Runs the command $2... with its standard output and error in the file $1, and sets run_wall, run_cpu (user and system) and
+# run_status.
+timed() {
+  local log=$1 stamp
+  shift
+  stamp=$(mktemp "$MEASURE_SCRATCH/stamp.XXXXXX")
+  TIMEFORMAT='%3R %3U %3S'
+  run_status=0
+  { time "$@" > "$log" 2>&1; } 2> "$stamp" || run_status=$?
+  read -r run_wall user sys < "$stamp"
+  run_cpu=$(awk -v u="$user" -v s="$sys" 'BEGIN { printf "%.3f", u + s }')
+}
+
+case "$MEASURE_PHASE" in
+  pieces)
+    printf '%s\n' few case many > "$MEASURE_ROWS"
+    ;;
+
+  prepare)
+    # shellcheck disable=SC1091
+    . "$MEASURE_CANDIDATE/.github/measure-build-cache.sh"
+    side=$MEASURE_SIDE
+    commit=$(git rev-parse HEAD)
+    missing=
+    for tool in bwrap taskset cargo rustc git flock ld.lld; do
+      command -v "$tool" > /dev/null || missing="$missing $tool"
+    done
+    [ -x /usr/bin/clang ] || missing="$missing /usr/bin/clang"
+    [ -z "$missing" ] || fail "the machine lacks:$missing"
+    llvm=$(tr -d '[:space:]' < .github/llvm-major)
+    /usr/bin/clang --version | head -n 1 | grep -q "clang version $llvm\." ||
+      fail "/usr/bin/clang is not LLVM $llvm, which .github/llvm-major pins: $(/usr/bin/clang --version | head -n 1)"
+    [ -f .github/fast-cargo.toml ] || fail "commit $commit has no .github/fast-cargo.toml, the fast builds' cargo settings"
+    bash .github/fast-state.sh cargo-args > /dev/null || fail "commit $commit's .github/fast-state.sh has no cargo-args"
+    box=$HOME/fast-state/Whitefoot/box
+    cache=$(measure_cache_root)/fast-check
+    mkdir -p "$cache"
+    echo "measure-machine side=$side processors=$(nproc) model=$(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2 | xargs)"
+    echo "measure-space side=$side shm_free_kb=$(free_kb "$MEASURE_SCRATCH") cache_free_kb=$(free_kb "$cache") entry_needs_kb=$entry_kb work_needs_kb=$work_kb"
+    [ "$(free_kb "$MEASURE_SCRATCH")" -ge "$work_kb" ] ||
+      fail "the scratch directory has $(free_kb "$MEASURE_SCRATCH") kB free; a timed run's copy of the warm entry takes $work_kb kB"
+
+    # The entry's source is a clone of the commit; the control changes the candidate's settings file in it, and the key holds
+    # the file's digest after that change.
+    stage=$MEASURE_SCRATCH/stage
+    rm -rf "$stage"
+    mkdir -p "$stage"
+    git init --quiet "$stage/src"
+    git -C "$stage/src" fetch --quiet --no-tags --depth 1 "$PWD" "$commit"
+    git -C "$stage/src" checkout --quiet --force --detach FETCH_HEAD
+    if [ "$control" = slow ] && [ "$side" = candidate ]; then
+      grep -qx 'lto = "off"' "$stage/src/.github/fast-cargo.toml" ||
+        fail "the control turns 'lto = \"off\"' of .github/fast-cargo.toml into thin, and the file has no such line"
+      sed -i 's/^lto = "off"$/lto = "thin"/' "$stage/src/.github/fast-cargo.toml"
+    fi
+    settings=$(measure_hash < "$stage/src/.github/fast-cargo.toml")
+    script=$(measure_hash < "$stage/src/.github/fast-state.sh")
+    toolchain=$(
+      cat "$stage/src/compiler/rust-toolchain.toml" 2> /dev/null
+      cd "$stage/src/compiler" && rustc -vV
+    )
+    key=$(printf 'commit=%s\nsettings=%s\nscript=%s\nbox=%s\nllvm=%s\nclang=%s\ntoolchain=%s\narch=%s\n' \
+      "$commit" "$settings" "$script" "$box" "$llvm" "$(/usr/bin/clang --version | head -n 1)" "$toolchain" "$(uname -m)" |
+      measure_hash | awk -v commit="$commit" '{ print substr(commit, 1, 12) "-" substr($1, 1, 16) }')
+    entry=$cache/$key
+    echo "measure-settings side=$side commit=$commit settings=${settings:0:12} script=${script:0:12} entry=$key"
+    if [ -f "$entry/done" ]; then
+      echo "measure-fast-check: the warm entry $key exists already"
+      touch "$entry/done"
+    else
+      [ "$(free_kb "$cache")" -ge "$entry_kb" ] ||
+        fail "$cache has $(free_kb "$cache") kB free; a warm entry takes $entry_kb kB"
+      rm -rf "$entry"
+      mkdir -p "$entry"
+      mv "$stage/src" "$entry/src"
+      start=$(date +%s)
+      (cd "$entry/src" && cargo fetch --locked --manifest-path compiler/Cargo.toml) ||
+        fail "cargo fetch failed"
+      FAST_STATE=$entry bash "$entry/src/.github/fast-state.sh" build --lib --bins --test '*' ||
+        fail "the build of every test program failed"
+      echo "measure-fast-check: built the warm entry $key in $(($(date +%s) - start)) s, $(du -sk "$entry" | cut -f1) kB"
+      : > "$entry/done"
+      measure_cache_trim "$cache" "$keep"
+    fi
+    rm -rf "$stage"
+    echo "$entry" > "$MEASURE_SCRATCH/entry"
+
+    # Every named test is one this side's tests list. A test that the side lacks fails the measurement; none is skipped.
+    for piece in few case many; do
+      define_piece "$piece"
+      write_list "$MEASURE_SCRATCH/names" ${names[@]+"${names[@]}"}
+      write_list "$MEASURE_SCRATCH/cases" ${cases[@]+"${cases[@]}"}
+      mapfile -t selection < <(cd "$entry/src" && bash .github/fast-state.sh select "$MEASURE_SCRATCH/names" "$MEASURE_SCRATCH/cases")
+      mapfile -t cargo_args < <(bash "$entry/src/.github/fast-state.sh" cargo-args)
+      FAST_STATE=$entry bash -c 'cd "$FAST_STATE/src" && bash .github/fast-state.sh box cargo test --manifest-path compiler/Cargo.toml "$@" --locked --offline -- --list' \
+        _ "${cargo_args[@]}" "${selection[@]}" > "$MEASURE_SCRATCH/list" 2> "$MEASURE_SCRATCH/list.err" ||
+        { tail -n 20 "$MEASURE_SCRATCH/list.err" >&2; fail "the tests of piece $piece could not be listed"; }
+      for name in ${filter[@]+"${filter[@]}"}; do
+        grep -qxF "$name: test" "$MEASURE_SCRATCH/list" || fail "the named test $name of piece $piece is not one this side's tests list"
+      done
+      if [ ${#cases[@]} -gt 0 ]; then
+        grep -q "\"id\":\"$case_id\"" tests/conformance/manifest.jsonl || fail "the case $case_id is not in this side's conformance manifest"
+      fi
+    done
+    ;;
+
+  time)
+    piece=$MEASURE_PIECE
+    entry=$(cat "$MEASURE_SCRATCH/entry")
+    work=$MEASURE_SCRATCH/work
+    define_piece "$piece"
+    if [ "$cpus" = 4 ]; then hold=(taskset -c 0-3); else hold=(taskset -c "${MEASURE_CORE:?}"); fi
+    rm -rf "$work"
+    cp -a "$entry" "$work"
+    rm -f "$work/done"
+    write_list "$MEASURE_SCRATCH/names" ${names[@]+"${names[@]}"}
+    write_list "$MEASURE_SCRATCH/cases" ${cases[@]+"${cases[@]}"}
+    mapfile -t selection < <(cd "$work/src" && bash .github/fast-state.sh select "$MEASURE_SCRATCH/names" "$MEASURE_SCRATCH/cases")
+    mapfile -t cargo_args < <(bash "$work/src/.github/fast-state.sh" cargo-args)
+    [ ${#selection[@]} -gt 0 ] && [ ${#cargo_args[@]} -gt 0 ] || fail "no program or no cargo arguments for piece $piece"
+    printf '%s\n' "$probe" >> "$work/src/compiler/src/lib.rs"
+
+    timed "$MEASURE_SCRATCH/build.log" "${hold[@]}" env FAST_STATE="$work" bash "$work/src/.github/fast-state.sh" build "${selection[@]}"
+    build_wall=$run_wall
+    build_cpu=$run_cpu
+    if [ "$run_status" -ne 0 ]; then
+      tail -n 30 "$MEASURE_SCRATCH/build.log" >&2
+      fail "the build of piece $piece failed"
+    fi
+    if [ ${#cases[@]} -gt 0 ]; then export WHITEFOOT_CONFORMANCE_CASES="${cases[*]}"; fi
+    ulimit -c 0
+    timed "$MEASURE_SCRATCH/tests.log" "${hold[@]}" env FAST_STATE="$work" bash -c 'cd "$FAST_STATE/src" && exec bash .github/fast-state.sh box "$@"' _ \
+      cargo test --manifest-path compiler/Cargo.toml "${cargo_args[@]}" --locked --offline "${selection[@]}" --no-fail-fast \
+      -- --exact --include-ignored "${filter[@]}"
+    tests_wall=$run_wall
+    tests_cpu=$run_cpu
+    if [ "$run_status" -ne 0 ]; then
+      tail -n 30 "$MEASURE_SCRATCH/tests.log" >&2
+      fail "the tests of piece $piece failed"
+    fi
+    count_passed "$MEASURE_SCRATCH/tests.log" "${#filter[@]}"
+    rm -rf "$work"
+    awk -v b="$build_wall" -v t="$tests_wall" -v bc="$build_cpu" -v tc="$tests_cpu" -v out="$MEASURE_ROWS" 'BEGIN {
+      printf "wall,%.3f\nbuild,%.3f\ntests,%.3f\ncpu,%.3f\n", b + t, b, t, bc + tc > out
+    }'
+    ;;
+
+  *)
+    echo "fast-check: no phase $MEASURE_PHASE" >&2
+    exit 1
+    ;;
+esac

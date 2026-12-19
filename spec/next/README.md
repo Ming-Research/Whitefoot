@@ -1,0 +1,380 @@
+# The redesigned specification, in draft
+
+This directory drafts the redesigned kernel specification beside the active one,
+`spec/kernel-spec.md` followed by `spec/kernel-appendix.md`, which stays empty
+until the switch. It has no authority: the compiler, the conformance cases and
+the Lean model `proof/WhitefootProof/` follow the active specification until
+one merge, the switch, moves `kernel-spec.md` and `kernel-appendix.md` from
+here to `spec/` over the two files there, writes the ledger's overlay into the
+manifest, and deletes the rest of this directory and of
+`tests/conformance/next/`. The same merge
+names `spec/kernel-appendix.md` beside `spec/kernel-spec.md` in the scope of
+group T of `docs/review-checklist.md`, so a change to the appendix alone is
+reviewed as one to the core is. A change here needs no `spec/log.md` entry;
+the switch's entry records every rule's change, read from the rule map and the
+ledger below. The plan behind this layout, the checker's blocks and the Lean
+partition are in `research/investigations/spec-redesign/SKELETON.md`. The Lean
+model of this draft, `proof/Whitefoot/`, follows it, and `proof.yml` checks that
+model on every change here.
+
+`make static` runs `.github/check-spec-next.py` on this directory and on the
+ledger. This file defines the formats that check holds.
+
+## Files and who edits them
+
+| Path | Holds | Edited by |
+| --- | --- | --- |
+| `kernel-spec.md` | the core: title `# Kernel Specification` and chapters 1 to 13 | each chapter by its S item |
+| `kernel-appendix.md` | title `# Kernel Specification Appendices` and appendices A, B and C | S11 |
+| `rules/01.tsv` to `rules/13.tsv`, `rules/A.tsv`, `rules/B.tsv`, `rules/C.tsv` | the rule map rows of one chapter or appendix | that chapter's S item |
+| `rules/retired.tsv` | the rule map rows of retired rules | the S item each row names |
+| `tests/conformance/next/ledger/t1.jsonl` to `t8.jsonl` | the verdict ledger of one T item | that T item |
+| `tests/conformance/next/cases/` | sources of cases new to the redesigned language | the T items |
+| `proof/Whitefoot/coverage.txt` | one entry for each rule of the two files and for each of the two table blocks below | the S item that adds the rule or the table's first row, then the L item that models it |
+
+The headings of both files are fixed: the check requires exactly the chapter
+and appendix headings, in order, that the skeleton set. A chapter or appendix
+may add `###` headings of its own.
+
+## Rule blocks
+
+A rule's block is cut as the Lean coverage check cuts it (`parseSpec` in
+`proof/Coverage.lean`), in the active specification and in the draft alike. A
+block starts at a line that opens a bracketed rule id, a sub-id such as
+`[ENT-3.S7]` or `[ENT-4.OT]` included, and runs to the next such line or the
+next heading outside a code fence. Its counted lines leave out blank lines and
+the fence lines themselves; the lines inside a fence are counted. The line that
+opens the block is line 1. The active specification has 152 rules and 13
+sub-ids, each with its own block.
+
+## The Lean model's coverage list
+
+Every block of the two files has exactly one entry in
+`proof/Whitefoot/coverage.txt`, which `lake exe coverage` checks on every
+change here (`proof.yml`). The blocks are the rules, cut as above, and two
+blocks of table rows: `TABLE.construct`, the data rows of the table under
+`### Construct table`, and `TABLE.operation`, those of the table under
+`### Operation table`. A data row belongs to its table's block and to no rule's,
+and a table's header and separator rows belong to no block.
+
+A line under a heading before its first rule belongs to no rule, so it forms a
+lead block, `LEAD.<slug>`, the slug being the heading's text in lowercase with
+each run of characters other than letters and digits one hyphen:
+`LEAD.b-host-module-interfaces` holds appendix B's row of the type property
+table. A lead block leaves out the sentence that opens a chapter or an
+appendix by saying what it owns, and a table's header and separator rows. Two
+headings whose slugs are equal would make two blocks of one name, which the
+check refuses, so a heading with lines before its first rule has a title no
+other such heading has.
+
+An S item that adds a rule, or a lead block, adds `pending ID Lk` in the same
+change, `Lk` being the part of the Lean model that SKELETON.md's table gives
+the block's chapter, or, for a block of an appendix, which that table does not
+list, the part whose subject the block states.
+An L item that models a block turns its entry into `rule ID`, after which every
+counted line of the block, a table's data rows included, is marked or listed
+outside like a rule's line: a row added to a table whose block is `rule` needs
+its mark or its listing in the same change. The list's own header gives the
+entries' forms.
+
+## The fixed rule form
+
+A rule's first sentence names its subject and states its condition as a total,
+positive rule. The last counted line of its block is its one rejection:
+
+```
+[FAM-N] Subject, with the condition as a positive, total sentence.
+...body...
+Rejection: [FAM-N] at <location>, payload <fields>.
+```
+
+or, for a rule that rejects nothing, `Rejection: none.` A rule owns at most one
+rejection, so the line names the rule's own id. Its location and payload use
+the designators and fields that DIAG-1 defines, and a rule that rejects states
+in its text the stage that judges it (DIAG-4). Outside the three tables and
+the grammar, a rule's text names no construct, type or host declaration.
+
+The check holds that naming condition for constructs and types. Its
+vocabulary is read from the tables: each backticked span of a construct row's
+first cell after its form key is a construct, and each backticked span in the
+first column of the type property table is a type. A backticked span equal to
+one of them in a rule block of `kernel-spec.md` is an error, except inside a
+code fence and in the rows of a table whose first header cell is `Construct`,
+`Access`, `Type form` or `Operation` or begins with `Production`, or of the type
+property table's table of values (below), whose meanings name the types a value
+selects; the grammar counts such a production- or token-keyed table as its own
+data.
+Within chapter 6, condition 5 of the type property table (below) also holds
+it for a type's name written inside a longer span or in plain prose.
+
+## The construct table
+
+Every construct form the grammar derives has a row of the construct table
+[GRAM-13], and the check holds it. A row's form key is the first backticked
+span of its first cell. The forms are read from the `wf-ebnf` fences of
+`kernel-spec.md`:
+
+- For each of `stmt`, `let_stmt`, `atom`, `psuffix` and `call`, the first `|`
+  group of its right-hand side in written order, at any depth, is walked. Each
+  alternative gives the nonterminal it is, or that nonterminal's own forms
+  when it is one of those five; else, when it holds a nested group that is not
+  optional and whose alternatives are each one nonterminal, those
+  nonterminals; else the key `production: <the alternative's text>`, its
+  whitespace collapsed to single spaces. When that first group is optional,
+  the production itself is a form too.
+- `infix_tail`, `truth_apply` and `proof_use` are forms whole.
+
+Each form has a row whose key is that form, and each row's key is a form. A
+form with several rows, which a condition such as the callee's resolution
+tells apart, says in each row, after `where`, what selects it. A `|` inside a
+key is written `\|` in the table.
+
+## The type property table
+
+TYPE-12 in chapter 6 holds the type property table and its table of values.
+The property table's header is fixed:
+
+```
+| Type form | Parts | Copy | Drop | `==` | Placement | Storage | Subscript (slot map injective; contiguous) | Measures | Release does work | Changes by itself | Shared access (shared handle; one-word cell; host handle) | Layout ceiling | Reference origin |
+```
+
+A row's Type form cell either names type forms, each in backticks with its
+arguments, such as `` `Array<T, N>` ``, or names a class of types in words with
+nothing in backticks, such as "an enum". A named row may name several forms
+whose other cells are the same, and `Array<T, N>` and `Array<T>` are two forms.
+Appendix B holds, before its rule `[PRE-2]`, a second table with the same
+header, whose one row names the fieldless opaque structs of the host modules.
+A Changes by itself cell `by host table` is read from the module tables that
+the section "Appendix B" below describes, which are the one statement of each
+host opaque struct's `yes` or `no`.
+
+The table of values, with the header `Column | Value | Meaning`, is in
+TYPE-12's block: one row per value of a column, its `Column` a header cell of
+the property table, its `Value` in backticks, and its `Meaning` the one
+statement of what the value means. In a value, `N` stands for a decimal number.
+Each other cell of either property table is one value of its column, or several
+joined by `; `. The check reads the values from that table and holds none of
+its own.
+
+The check holds:
+
+1. Chapter 6 has a table whose header starts with `Type form`, and every such
+   table in chapter 6 or appendix B has the header above.
+2. TYPE-12's block holds the table of values; each of its `Column` cells is a
+   header cell of the property table, each `Value` is in backticks, and every
+   column but Type form has a value. Every row of either property table has one
+   cell per column, and each cell is made of values the table of values gives
+   its column.
+3. No type form, as written with its arguments, is in two rows of the two
+   tables.
+4. Each opaque struct declared in a code fence under appendix A, and each
+   opaque struct with no fields declared in a code fence under appendix B, is
+   named by a row: some form in a Type form cell has its name, its last path
+   segment for a form such as `std::time::Clock`. A class row names none.
+5. No rule block of chapter 6 writes, outside a table line or a code fence, a
+   name of two or more letters starting with a capital that a form in a Type
+   form cell holds, or writes in inline code the name of a form that starts
+   with a small letter, such as `u64` or `unit`; such a name outside inline
+   code, as in "a unit literal", is a word.
+
+## Appendix B
+
+Appendix B is one rule, `[PRE-2]`, with no heading of its own inside it, so
+its one `Rejection:` line ends it. Its first fence holds the host modules' rows
+of the standard library's graph. For each module of those rows, in their
+order, it has:
+
+- the marker line ``std::<m>`, the record `<m>/module.wfm`:``;
+- the record's fence, equal byte for byte to `lib/std/<m>/module.wfm`;
+- the module's host calls, each stated as the outcomes the host may produce and
+  the histories of chapter 9's host execution events the module permits;
+- a table headed `| Opaque struct | Changes by itself |` with one row
+  `` | `Name` | yes | `` or `` | `Name` | no | `` for each opaque struct the
+  record declares, which is that type's cell in the type property table's
+  column of the same name.
+
+The check holds:
+
+- Every graph row is a row of `lib/std/modules.wfg`, and the markers name the
+  graph rows' modules, in their order.
+- Each record's fence equals its `lib/std` record, so the compiler's own check
+  of the library's records judges the appendix's text.
+- Each opaque struct of a record has exactly one row in its module's table,
+  every row names one, and its cell is `yes` or `no`.
+- Outside the three tables and the grammar, `kernel-spec.md` names no struct,
+  enum or function the records declare. The rows of the tables that the
+  construct and type check above exempts, and a grammar fence (one whose info
+  string begins `wf-ebnf`), are not read; a prose line or another table's row
+  is read inside its backticks, and every other fence is read whole.
+
+### What the switch changes for appendix B
+
+- The doc strings of `exit_now` and `release_map_reserve` in
+  `lib/std/process/module.wfm` cite WAIT-2 and SHARE-1, whose sentences on them
+  appendix B now states. The switch changes them to cite PRE-2, in
+  `lib/std/process/module.wfm` and in appendix B together, so the two stay
+  equal.
+- The compiler's tests that read PRE-2 from the active specification,
+  `the_host_modules_are_the_specification_text` and
+  `the_self_changing_host_handles_are_the_specification_table` in
+  `compiler/src/library.rs`, read the six markers and the per-module tables in
+  place of the seven records and the table of self-changing host handles.
+
+## The rule map
+
+Each `rules/*.tsv` file has the header `old	part	disposition	new	item	note`,
+tab separated, and one row per destination of a block of the active
+specification:
+
+| `disposition` | `old` | `part` | `new` | Reserves `new` |
+| --- | --- | --- | --- | --- |
+| `keep` | an active rule id or sub-id | `all` or `FIRST-LAST` | the same id | yes |
+| `renumber` | an active rule id or sub-id | `all` or `FIRST-LAST` | its new id | yes |
+| `merge` | an active rule id or sub-id | `all` or `FIRST-LAST` | the id of the rule that receives it | no |
+| `retire` | an active rule id or sub-id | `all` or `FIRST-LAST` | `-` | no |
+| `new` | `-` | `-` | the new id | yes |
+
+`part` is `all` for a block with one destination. A block with several
+destinations has one row for each, its `part` the range of counted lines, from
+`FIRST` to `LAST`, that goes there. `item` is the S item that writes the row's
+rule, `S1` to `S11`. `note` says what the row's text becomes. A list that
+becomes cells of a table, such as a column of the type property table, leaves
+its row whole: the rule keeps its judgment and its rejection and reads the
+cells. A row is split into part rows only where a part's judgment moves to
+another rule, by the S item that writes the receiving rule.
+
+The check holds:
+
+- Every block of the active specification, each sub-id's included, is covered
+  by its rows: one `all` row, or part rows that together cover each of its
+  counted lines exactly once and none past its end. Every `old` is an id of the
+  active specification.
+- `retire` rows are in `retired.tsv` and only there.
+- An id is reserved by the rows of one source only: the `keep` or `renumber`
+  rows of one old id, which its part rows may share, or one `new` row. A
+  reserved id is no other row's `old`, so an id never changes its meaning.
+- A `merge` row's `new` is an id some `keep`, `renumber` or `new` row reserves.
+- Every rule defined in the two files is reserved, by a row of the file of the
+  chapter or appendix that defines it.
+
+Before the switch a bracketed reference resolves when its id is defined in the
+two files or reserved in the map, so a chapter can cite a rule another chapter
+has not yet written. At the switch the existing strict check of
+`spec/kernel-spec.md` takes over.
+
+### A case's rules
+
+A manifest case's cited ids map through the rows of each cited id itself, so a
+case that cites `ENT-3.S7` maps by `ENT-3.S7`'s rows, not by `ENT-3`'s. An id's
+destinations are the distinct `new` values of its rows that do not retire, a
+`keep` row's being the id itself:
+
+- an id with one destination maps to it;
+- an id whose rows all retire is dropped;
+- an id with several destinations is ambiguous. A case that cites it needs a
+  ledger entry whose `rules` names the new ids the case exercises, and until it
+  has one it is owed. It is never spread over every destination, so a case does
+  not count as covering a part of a rule it does not exercise.
+
+## The verdict ledger
+
+The ledger records, in the redesigned language, each case whose verdict or
+cited rules change, one JSON object per line:
+
+```
+{"id": ID, "target": EXPECT, "rules": [RULE...]?, "obligations": [PAIR...]?, "class": CLASS, "why": TEXT}
+{"id": ID, "removed": true, "replaced_by": [ID...], "obligations": [PAIR...]?, "class": CLASS, "why": TEXT}
+```
+
+- `id` is a case of `tests/conformance/manifest.jsonl`, or, for class
+  `new-case`, a case whose source is in `tests/conformance/next/cases/`. A case
+  has at most one entry in all the ledger files.
+- An entry has exactly one of `target` and `removed`. `target` is an EXPECT of
+  the manifest's own grammar (`tests/conformance/runner.py`), the `diagnostics`
+  form included. `removed: true` deletes the case at the switch, and
+  `replaced_by` lists the `new-case` entries that take its place.
+- `rules`, with a `target` only, replaces the case's mapped list. An entry for
+  a case that cites an ambiguous id must give it.
+- `obligations` pairs an obligation of the old checker with one of the new, for
+  the side-by-side comparison of SKELETON.md: `{"old": KEY, "new": KEY, "why":
+  TEXT}`, where one of `old` and `new`, not both, may be `null`. A pair whose
+  role is `PAR-1`, `PAR-2` or `PAR-3` is a permission or a separation
+  certificate both checkers judge: its two ends are one KEY, neither `null`,
+  and its `why` says how the two conclusions differ and by which rule.
+- `class` is one of:
+
+| `class` | The case's change |
+| --- | --- |
+| `renumbered` | only its cited rule ids change |
+| `transfer-keeps-facts` | a value moved, copied or passed no longer loses its facts |
+| `relation-shape-widened` | a relation shape the old rules refused is admitted |
+| `derivation-stronger` | the one derivation proves what the old steps did not |
+| `property-cell` | a cell of the type property table decides it |
+| `now-redundant` | a test or certificate is now provable, so redundant |
+| `over-ceiling` | a problem is over a ceiling of the one derivation |
+| `tightened` | the language admits less, such as one shared object per atomic statement |
+| `capability-retired` | a capability leaves the language, such as snapshot export |
+| `run-behavior` | what the program does when run changes |
+| `new-case` | a case new to the redesigned language |
+
+- `why` says why the target is what the redesigned rules give.
+
+An obligation's KEY is DIAG-2's terminal-root identity, each component stated
+once and all five required:
+
+```
+{"module": TEXT, "fn": TEXT, "node": TEXT, "role": TEXT, "n": INT}
+```
+
+| Field | Holds |
+| --- | --- |
+| `module` | the module source of the function |
+| `fn` | the function instance |
+| `node` | the operation's or the call's NodePath, the postcondition block, or for a permission the pair's first statement or the counted loop |
+| `role` | the operation's rule family; `requires:<callee>:<requirement NodePath>`; or `ensures`, through the rule map |
+| `n` | the conjunct, the relation ordinal, or 0 for a call requirement, numbered by the source's structure |
+
+A removed entry with an empty `replaced_by` is legal exactly when its class is
+`capability-retired` and the case cites at least one id whose rows all retire:
+a case of a retired capability also cites the kept rules it exercises, such as
+PRE-2 or SHARE-2. Any other removed entry needs a nonempty `replaced_by`, so a
+case that is still a valid check of a kept rule is not deleted.
+
+### The overlay
+
+No entry restates today's verdict: the manifest holds it. Laid over the
+manifest the ledger gives the complete verdict table of the redesigned
+language, and the switch writes it into the manifest:
+
+- A case's `rules` is its entry's `rules` when it has one, and otherwise its
+  mapped list, with repeats removed and the first order kept. A case's `expect`
+  is its entry's `target`, or else the manifest's.
+- A removed case leaves the manifest, and its replacements enter it.
+- A coverage annotation's `rule` maps the same way; an annotation of a retired
+  rule is dropped.
+
+`.github/check-spec-next.py --overlay FILE` writes this table, one JSON line
+per case, and the Lean model reads it through `proof/Overlay.lean` alone.
+
+The check validates each entry's overlaid case with the runner's own
+`expectation_errors`, over the ids defined in the two files or reserved in the
+map, and prints how many manifest cases are owed: those with no entry whose
+overlay fails it or cites an ambiguous id. Before the switch that count is
+information. At the switch the written-back manifest goes through the runner's
+ordinary validation against the then active specification, which needs it to be
+zero.
+
+The self-test of `.github/check-spec-next.py` holds one fixture for each row:
+
+| Case | Cites | Entry | Overlay or error |
+| --- | --- | --- | --- |
+| unchanged | a kept rule | none | its manifest verdict, the rule as cited |
+| renumbered | a merged and a kept rule | a target naming the receiver | the receiver and the kept rule |
+| ambiguous split, chosen | a rule split between two destinations | a target with `rules` | exactly the chosen ids |
+| ambiguous split, not chosen | the same | none | owed, and counted among the ambiguous |
+| sub-id | a sub-id | none | the sub-id's own destination |
+| real replacement | a kept rule | removed, `replaced_by` a `new-case` entry | the case leaves, the new case enters |
+| legal empty replacement | a retired and a kept rule | removed, empty `replaced_by`, `capability-retired` | the case leaves |
+| wrong deletion | only kept rules | removed, empty `replaced_by` | error: needs a cited rule that retires whole |
+| wrong class | a retired rule | removed, empty `replaced_by`, `tightened` | error: needs class `capability-retired` |
+| wrong obligation pair | any | a pair with both ends `null`, or a key without a field | error naming the pair or the field |

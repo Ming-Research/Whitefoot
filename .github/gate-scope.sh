@@ -3,18 +3,24 @@
 # revision. Prints `run=` and `reason=` lines for $GITHUB_OUTPUT; every one of
 # them calls it, so they make one decision.
 #
-# A run checks what is about to merge: a push to main, a push to a branch with
-# an open ready pull request, the opening or reopening of a ready pull
-# request, the event of marking one ready, and a manual run. A draft pull
-# request is still being written, and its author gets results from a temporary
-# workflow (AGENTS.md, "Checks"), then starts the full check by hand once the
-# review has passed. So a push to a draft pull request's branch and the opening
-# or reopening of a draft skip, as does any other push, to a branch with no
-# open pull request or to a tag. The event of marking a pull request ready
+# A run checks what is about to merge: a push to main that is not the merge of
+# a work of the wf-agents engine, a push to a branch with an open ready pull
+# request, the opening or reopening of a ready pull request, the event of
+# marking one ready, and a manual run. A draft pull request is still being
+# written, and its author gets results from a temporary workflow (AGENTS.md,
+# "Checks"), then starts the full check by hand once the review has passed. So
+# a push to a draft pull request's branch and the opening or reopening of a
+# draft skip, as does any other push, to a branch with no open pull request or
+# to a tag. The event of marking a pull request ready
 # skips when its head already has a successful manual run of the same
 # workflow, which checked the same revision a moment ago, and runs otherwise.
-# A manual run never skips, so a successful one always checked everything; the
-# runs of other events do not count, because a run that skipped also succeeds.
+# A manual run never skips here, so a successful one checked what the change
+# needs (.github/change-scope.sh); the runs of other events do not count,
+# because a run that skipped also succeeds. The weekly run of weekly.yml, which
+# the engine starts and which calls io-hosts.yml and sanitizers.yml on main's
+# head, is a manual run to them, and so checks main whole: it is what checks
+# an engine merge's push, skipped below, for those two (the gate needs no such
+# run: it is not narrowed, and the engine checked the merged commit with it).
 #
 # A pull request opened after a push starts its own run on its head, so the
 # push run counts only pull requests created no later than itself: a branch
@@ -44,15 +50,31 @@
 # second time. A pull request from a fork's branch of that name is not the
 # engine's, and is decided as any other.
 #
+# With run publication enabled, a push to main skips only after lot-check.py
+# verifies the engine's adopted runs from a successful record completed before
+# the push. A missing or unverified record makes the push check. Before publication
+# is enabled, an engine merge is a commit with two parents, the tree of its
+# second parent, and a merged pull request onto main from a `work-*` branch
+# of this repository. The three conditions show that the push holds a pull
+# request's head and that the pull request is the engine's; that the engine
+# checked that head is trusted, as it is for a push to a work's branch. A
+# `work-*` pull request merged by hand on the web is skipped as well, and the
+# weekly run covers it for the I/O hosts and the sanitizers. Anything the
+# queries do not show (another branch name, a fork, a head with one parent or
+# another tree, a commit with no pull request yet recorded) is checked as a
+# push to main always was, so a doubtful push errs toward checking.
+#
 # It reads GITHUB_EVENT_NAME, GITHUB_EVENT_PATH, GITHUB_REF, GITHUB_REF_NAME,
-# GITHUB_REPOSITORY, GITHUB_REPOSITORY_OWNER, GITHUB_RUN_ID and
+# GITHUB_REPOSITORY, GITHUB_REPOSITORY_OWNER, GITHUB_RUN_ID, GITHUB_SHA and
 # GITHUB_WORKFLOW_REF, as Actions sets them, and queries GitHub with `gh`
-# (GH_TOKEN) for a push to a branch other than main and the engine's, for the
-# opening of a pull request from this repository and for the marking of one
-# ready, but not from the engine's branches. A failed
-# query fails the step rather than quietly skipping the checks.
+# (GH_TOKEN) for a push to main, for a push to a branch other than main and the
+# engine's, for the opening of a pull request from this repository and for the
+# marking of one ready, but not from the engine's branches. A 404 or 410 for
+# a named batch attempt or receipt means the push runs its checks. Other
+# query errors, including a failed check-run listing, fail the step and run.
 # .github/test-gate-scope.sh exercises it.
 set -eu
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 
 event() {
     jq -r "$1" "$GITHUB_EVENT_PATH"
@@ -60,6 +82,39 @@ event() {
 
 decide() {
     printf 'run=%s\nreason=%s\n' "$1" "$2"
+}
+
+# Prints `<branch> <second parent>` when the push to main is the merge of a
+# work of the engine (the three conditions in the header), and nothing when it
+# is not. It is called only as the value of an assignment, so a failed query
+# stops the script instead of reading as no merge. The filter of the first
+# query is the one place that counts parents: it answers nothing for a commit
+# with other than two, and its tree and its second parent for one with two.
+engine_merge() {
+    commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA" \
+        --jq 'if (.parents | length) == 2 then [.commit.tree.sha, .parents[1].sha] | @tsv else empty end') || exit 1
+    [ -n "$commit" ] || return 0
+    set -- $commit
+    [ "$#" = 2 ] || { echo "unexpected commit $GITHUB_SHA: $commit" >&2; exit 1; }
+    tree=$1
+    second=$2
+    case "$tree$second" in
+        *[!0-9a-f]*) echo "unexpected commit $GITHUB_SHA: $commit" >&2; exit 1 ;;
+    esac
+    second_tree=$(gh api "repos/$GITHUB_REPOSITORY/commits/$second" --jq .commit.tree.sha) || exit 1
+    case "$second_tree" in
+        '' | *[!0-9a-f]*) echo "unexpected tree of $second: $second_tree" >&2; exit 1 ;;
+    esac
+    [ "$tree" = "$second_tree" ] || return 0
+    pulls=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls") || exit 1
+    branches=$(printf '%s' "$pulls" | jq -r --arg repo "$GITHUB_REPOSITORY" --arg base "$GITHUB_REF_NAME" \
+        '.[] | select(.merged_at != null and .base.ref == $base and .head.repo.full_name == $repo) | .head.ref')
+    for branch in $branches; do
+        if engine_branch "$branch"; then
+            echo "$branch $second"
+            return 0
+        fi
+    done
 }
 
 # Whether a branch name is one of the wf-agents engine's works.
@@ -139,7 +194,20 @@ case "$GITHUB_EVENT_NAME" in
         ;;
     push)
         if [ "$GITHUB_REF" = refs/heads/main ]; then
-            decide true 'push to main'
+            record=$(python3 -B "$here/lot-check.py")
+            if [ -z "$record" ]; then
+                decide true 'push to main without a verified batch check record'
+            elif [ "$record" != disabled ]; then
+                decide false "push to main with the verified batch check $record; the weekly run checks I/O hosts and sanitizers on main"
+            else
+                merged=$(engine_merge)
+                if [ -n "$merged" ]; then
+                    set -- $merged
+                    decide false "push to main, the merge of $1, a work of the wf-agents engine, which checked its commit $(printf '%.12s' "$2") by hand and whose tree the merge keeps; the weekly run checks I/O hosts and sanitizers on main"
+                else
+                    decide true 'push to main'
+                fi
+            fi
         elif [ "${GITHUB_REF#refs/heads/}" = "$GITHUB_REF" ]; then
             decide false "push to $GITHUB_REF, which is not a branch"
         elif engine_branch "${GITHUB_REF#refs/heads/}"; then

@@ -763,7 +763,7 @@ fn install_empty(target: &Envelope, value: Array<u64, 0>) -> result: unit writes
 }
 
 fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure waits {
-  let std::process::Inputs(args: unused_args, drivers: unused_driver_count, cwd: unused_cwd_directory, stdout: out, stderr: unused_stderr, handles: entry_factory, stdin: unused_stdin, clock: unused_clock, wall_clock: unused_wall_clock, stops: unused_stops, memory_meter: unused_memory_meter, host_paths: unused_host_paths, process_id: unused_process_id) = move inputs;
+  let std::process::Inputs(args: unused_args, drivers: unused_driver_count, cwd: unused_cwd_directory, stdout: out, stderr: unused_stderr, handles: entry_factory, stdin: unused_stdin, clock: unused_clock, wall_clock: unused_wall_clock, stops: unused_stops, memory_meter: unused_memory_meter, host_paths: unused_host_paths, process_id: unused_process_id, exit: unused_exit) = move inputs;
   let std::fs::Directory(read: unused_cwd, write: unused_cwd_write) = move unused_cwd_directory;
   std::fs::close_directory_write(factory: &entry_factory, directory: move unused_cwd_write);
   std::fs::close_directory(factory: &entry_factory, directory: move unused_cwd);
@@ -2314,22 +2314,29 @@ fn main() -> status: std::process::ExitStatus pure {
             .iter()
             .find(|function| function.name() == "release_after_match")
             .expect("cleanup function");
-        let cleanup_carries = function
+        // Every arm of the match hands the join the same owner, so the join
+        // keeps no parameter for it: the one return cleanup releases the owner
+        // value itself, and an edge transfer carries nothing to release.
+        assert!(
+            function
+                .blocks()
+                .iter()
+                .all(|block| block.parameters().is_empty()),
+            "no block carries the owner as a parameter"
+        );
+        let return_cleanups = function
             .blocks()
             .iter()
-            .flat_map(|block| {
-                let drops = match block.terminator() {
-                    crate::IrTerminator::Return { drops, .. } => drops.as_slice(),
-                    _ => &[],
-                };
-                block.parameters().iter().filter(move |(parameter, _)| {
-                    drops.iter().any(|drop| drop.operand() == *parameter)
-                })
+            .filter(|block| {
+                matches!(
+                    block.terminator(),
+                    crate::IrTerminator::Return { drops, .. } if !drops.is_empty()
+                )
             })
             .count();
         assert_eq!(
-            cleanup_carries, 1,
-            "the owner reaches its return cleanup through the join"
+            return_cleanups, 1,
+            "the owner reaches its one return cleanup through the join"
         );
     });
     for overlap in [super::OverlapLowering::Off, super::OverlapLowering::On] {

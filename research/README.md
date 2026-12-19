@@ -35,6 +35,11 @@ the work-branch and merge boundary.
 - [Decision workflow investigation](investigations/decision-workflow/DESIGN.md):
   external practices, the constitutional reassessment and index migration,
   and the evidence still needed to assess the selected workflow.
+- [Places and progress](investigations/places-and-progress/DESIGN.md)
+  [plans a Lean proof from one concurrent program to reusable rules](investigations/places-and-progress/PROOF.md)
+  and [predicts that program's behaviour from the draft alone](investigations/places-and-progress/PREDICTION.md).
+  It compares alternative bindings and execution models against current
+  Whitefoot programs and Firn's needs.
 - [Prior compute-runtime bundle](investigations/compute-runtime/PRIOR-BUNDLE.md):
   the two-runtime comparison behind the 2026-09-09 current-stack selection, the
   grain panel and recursion-frontier evidence, and what the compute scoreboard
@@ -167,10 +172,26 @@ the work-branch and merge boundary.
   concurrent module verdicts, closure seeds and implicit-only snapshots that
   removed most of it with unchanged verdicts and LLVM, and the costs that
   remain.
+- [Checks whose cost follows the change](investigations/checks-follow-the-change/DESIGN.md):
+  a design with no code yet, for after the redesigned specification and its
+  checker land: tests as kept calls that run from the start with a cache and
+  stop where an output is unchanged, the store, the interpreter of the
+  checked program, the merge rule, the batch class, the rules for the shape
+  of a project, the order up to a compiler written in Whitefoot, the six
+  numbers measured first, and three principles proposed to the owner.
 - [Wide-match checking cost](investigations/check-time/DESIGN.md): the Q140
   attribution, Q155 comparison of join reduction, affine-index reuse and
   backward proof queries, the lazy-index differentials, historical M5 reuse results, and the
   manual base/twin/head timing panel on the CI 14900K runner.
+- [SHARE-1 object judgments judged again](investigations/object-judgment-repeats/README.md):
+  how often the shared-state and frozen-content judgments ran in Firn's
+  rebuild after a one-line change, and the processor seconds and output of
+  keeping each accepted instance once its types are complete.
+- [Proof receipts for every function](investigations/proof-receipt-coverage/README.md):
+  why Firn's rebuild after a one-line change analyzed hundreds of functions
+  afresh, the key spelling and permission evidence that let every analysis
+  be taken from its receipt, the cause of keys that missed under another
+  path, and one run's reference figures for phase B, output and receipt size.
 - [Machine-checked soundness of the specification](investigations/spec-proof/DESIGN.md):
   the rule-level defects that motivate a proof, which rules carry each safety
   claim, three proof assistants and five modeling approaches compared, the
@@ -181,6 +202,47 @@ the work-branch and merge boundary.
   repaired the change log each time another merged (112 of 307 merges of main
   over 62 amendments), the alternatives compared, and what would reject the
   version derived from the log.
+- [Data placement and the regression comparison](investigations/data-placement/README.md):
+  why `stencil` runs 26 to 43 percent slower on Zen 3 and Zen 4 hosts when
+  its two grids lie 128 MiB less 4 KiB apart, how a program's startup order
+  decides how often that happens, which moves of data alone show it, and the
+  control `compute-regression` ran until the measurement replaced it, with its confirmation on 20 hosted jobs.
+- [Chunk building in the stable scatter](investigations/scatter-chunk-building/DESIGN.md):
+  which whole-block clears and copies the scatter's optimized code still
+  holds, the lowerings that would remove them and the criteria fixed before
+  measuring; on 2026-11-26 none resolved a gain at eight workers, where the
+  `--par` call took about four times the sequential build's.
+- [The IR's analysis phase](investigations/ir-analysis-phase/DESIGN.md):
+  whether the analysis phase's validator passes on the corpus and the three
+  downstream programs, the run that shows it can fail there, and the time
+  building and validating the form add to a downstream check, against a
+  criterion fixed before timing.
+- [One relation formation for the five sites](investigations/relation-formation/README.md):
+  the shared formation of the draft's REL-1 compared with the active checker's over the
+  conformance corpus, the relations each refuses, the three compiler limits,
+  and notes for chapter 10 on the shapes the shared formation takes.
+- [One derivation for every obligation](investigations/derivation-ceiling/DESIGN.md):
+  today's range derivation posed at every obligation record, what it fails
+  to prove and why, the owner's join rule for the redesign measured on the
+  corpus, `apps/firn` and chains of joins against the study's predictions,
+  and the build time against Redis.
+- [The one derivation on values](investigations/one-derivation-on-values/README.md):
+  the draft's derivation as the new checker's block on values, run beside the
+  active checker over the corpus, the study's probes and chains of joins, and
+  the T2 record's derivation problems.
+- [Redundancy judged on values](investigations/redundancy-on-values/README.md):
+  the draft's redundancy rules judged by the new checker's basis beside the
+  active checker over the corpus, against the targets the redesign's works
+  handed to the redundancy block.
+- [The join rule's revision and its cost on long chains](investigations/join-carry-cost/README.md):
+  [STATE-4]'s four changes from #783, measured one at a time on five chains
+  of joins, the derivation study's probes and new witnesses, and the corpus.
+- [Shortcuts of the one derivation](investigations/derivation-shortcuts/README.md):
+  what the difference closure, AUTO and MSR-4 are once facts are about
+  values, whether the one derivation proves what each proves, where the
+  derivation's time goes per obligation over the corpus and `tests/programs`
+  with stand-in facts, and what cheaper procedures prove of the same
+  problems.
 
 Open research questions and evidence links are in [ideas](../docs/ideas.md);
 known compiler defects and implementation costs are on the

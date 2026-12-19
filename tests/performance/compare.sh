@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Explicit Linux measurement entry, consumed by compute-regression only.
-# This is never called by make check or routine correctness CI.
+# Explicit Linux paired measurement of two image sets, for research runs (the
+# par-suite baseline, `research/investigations/data-placement/probe.sh`). Neither make check nor the
+# measurement `compute-regression` calls it: the engine pairs and judges there.
 set -euo pipefail
 if [[ $# != 3 && $# != 4 ]]; then
     echo 'usage: compare.sh BASELINE_IMAGES CANDIDATE_IMAGES RESULTS [slow]' >&2
@@ -16,8 +17,7 @@ cpus=$(nproc)
 ((cpus >= 2)) || { echo 'at least two available CPUs required' >&2; exit 2; }
 widths=(1 2)
 if ((cpus >= 4)); then widths+=(4); fi
-# The kernels are the Makefile's; KERNELS in the environment names fewer for a
-# retest round (judge.sh).
+# The kernels are the Makefile's; KERNELS in the environment names fewer.
 read -r -a kernels <<< "${KERNELS:-$(sed -n 's/^KERNELS := //p' "$here/Makefile")}"
 ((${#kernels[@]} > 0)) || { echo 'no kernels named' >&2; exit 2; }
 cpu_model=$(sh "$here/cpu-model.sh")

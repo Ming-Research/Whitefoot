@@ -930,6 +930,9 @@ fn ceiling_pair(
         IrType::Address(_) => (Finite(8), 8),
         // This compiler-only task capture has no source layout ceiling.
         IrType::RuntimeBoxPayload { .. } => return None,
+        // An analysis-phase type has no layout; every caller in lowering
+        // reports the missing ceiling as an invalid program.
+        IrType::Checked(_) => return None,
         IrType::Array { element, length } => {
             if length == 0 {
                 return Some((Finite(0), 1));

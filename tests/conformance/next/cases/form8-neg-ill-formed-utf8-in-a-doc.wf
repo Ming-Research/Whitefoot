@@ -1,0 +1,4 @@
+fn ill_formed() -> result: u8 pure {
+  doc "aÃz";
+  return 1_u8;
+}

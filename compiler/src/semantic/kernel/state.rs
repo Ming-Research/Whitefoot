@@ -1,0 +1,440 @@
+//! C2, the state [STATE-1]: the value each place holds at each point of a
+//! function's analysis phase, and the facts that hold there, about values.
+//!
+//! The analysis phase gives each root (a binding, the storage an incoming
+//! reference names, the path a reference variable holds) one content value
+//! per definition: entry, a write, a call's write effect, a rebinding, an
+//! atomic hold or a join's parameter. The state adds the layer below: the
+//! value a content holds at a path, looked up on demand from how the content
+//! was defined (`table`), every rule that asks whether two paths overlap
+//! reading one comparison (`compare`), and each instruction's accesses
+//! (`accesses`), which a loop header's write set and the overlap permission
+//! both read. Facts name values, never places, so
+//! a write changes the table and no fact. A value the rules cannot relate to
+//! another is a new value, which is always sound, so the state answers every
+//! form.
+//!
+//! The new checker is built beside the active one; until it reads the state,
+//! the compiler's tests are its only consumer.
+
+pub(crate) mod accesses;
+pub(crate) mod compare;
+pub(crate) mod facts;
+mod graph;
+pub(crate) mod loops;
+mod point;
+#[cfg(test)]
+pub(crate) mod recording;
+pub(crate) mod rows;
+mod table;
+pub(crate) mod types;
+mod validate;
+pub(crate) mod values;
+
+use std::collections::{HashMap, HashSet};
+
+pub(crate) use rows::StorageRow;
+pub(crate) use point::ReadBase;
+pub(crate) use types::Types;
+
+use facts::Fact;
+use values::{Node, Path, ValueId};
+
+use super::super::entailment::EntailmentCallee;
+use super::super::model::{CheckedMode, CheckedNominalKind, CheckedType, FunctionId, IntegerType};
+use crate::ir::{
+    IrBlockId, IrCheckedType, IrConstant, IrFunction, IrOperation, IrRootId, IrRootKey, IrType, IrValueId,
+};
+use crate::semantic::CheckedPlaceRoot;
+
+/// Why a state cannot be formed or fails its own checks: a defect of the
+/// analysis phase or of the state, never a property of the program.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct StateFailure(pub(crate) String);
+
+/// A point of a function: before instruction `index` of `block`, or before
+/// its terminator where `index` is the block's length.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(crate) struct Point {
+    pub(crate) block: IrBlockId,
+    pub(crate) index: usize,
+}
+
+/// One edge of a function: its source block and its position among the
+/// targets of the source's terminator.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(crate) struct EdgeId {
+    pub(crate) from: IrBlockId,
+    pub(crate) slot: usize,
+}
+
+impl Point {
+    pub(crate) fn at(block: usize, index: usize) -> Result<Self, StateFailure> {
+        let block = u32::try_from(block).map_err(|_| StateFailure("too many blocks".to_owned()))?;
+        Ok(Self {
+            block: IrBlockId(block),
+            index,
+        })
+    }
+}
+
+/// The state of one analysis-phase function under its program's callee
+/// rows and type declarations.
+pub(crate) struct State<'f> {
+    form: &'f IrFunction,
+    callees: &'f [EntailmentCallee],
+    types: Types<'f>,
+    /// The storage roots that name a run of elements: those of the
+    /// function's range-reference parameters [REF-4].
+    runs: HashSet<IrRootId>,
+    graph: graph::Graph,
+    values: values::Values,
+    classes: HashMap<IrValueId, ValueId>,
+    leaves: HashMap<(IrValueId, Path), ValueId>,
+    /// The paths each loop header's loop writes of a root.
+    loop_written: HashMap<(usize, IrRootId), Option<Vec<Path>>>,
+    /// Classes and lookups under way, to stop a cycle.
+    classing: HashSet<IrValueId>,
+    looking: HashSet<(IrValueId, Path)>,
+    /// Each block's facts where it begins, formed for the first blocks of
+    /// the reverse postorder, and the bounds each join recorded.
+    cache: facts::Cache,
+    /// The facts later sources added in each block, each with the index of
+    /// the instruction it holds before.
+    added: Vec<Vec<(usize, Fact)>>,
+    /// The facts later sources added on each edge.
+    edge_added: HashMap<EdgeId, Vec<Fact>>,
+    /// The binder content of a counted loop no backedge returns to, which
+    /// this state names as one iteration's value [`State::free_binder`].
+    freed_binder: Option<IrValueId>,
+}
+
+impl<'f> State<'f> {
+    /// The state of `form`, the analysis phase of `function`.
+    pub(crate) fn new(
+        form: &'f IrFunction,
+        function: FunctionId,
+        callees: &'f [EntailmentCallee],
+        types: Types<'f>,
+    ) -> Result<Self, StateFailure> {
+        if form.phase != crate::ir::IrPhase::Analysis {
+            return Err(StateFailure(format!("{} is not in the analysis phase", form.name)));
+        }
+        let blocks = form.blocks.len();
+        let mut state = Self {
+            form,
+            callees,
+            types,
+            runs: HashSet::new(),
+            graph: graph::Graph::new(form)?,
+            values: values::Values::default(),
+            classes: HashMap::new(),
+            leaves: HashMap::new(),
+            loop_written: HashMap::new(),
+            classing: HashSet::new(),
+            looking: HashSet::new(),
+            cache: facts::Cache::default(),
+            added: vec![Vec::new(); blocks],
+            edge_added: HashMap::new(),
+            freed_binder: None,
+        };
+        let modes = &callees
+            .get(function.0 as usize)
+            .ok_or_else(|| StateFailure(format!("{} has no callee row", form.name)))?
+            .parameter_modes;
+        for (position, mode) in modes.iter().enumerate() {
+            if !matches!(mode, CheckedMode::Range | CheckedMode::Run) {
+                continue;
+            }
+            let binding = u32::try_from(position)
+                .ok()
+                .and_then(|position| state.parameter_binding(position))
+                .ok_or_else(|| StateFailure(format!("{}'s parameter {position} has no entry", form.name)))?;
+            if let Some(root) = state.root_of(IrRootKey::Storage(CheckedPlaceRoot::Binding(binding))) {
+                state.runs.insert(root);
+            }
+        }
+        Ok(state)
+    }
+
+    pub(crate) fn node(&self, value: ValueId) -> &Node {
+        self.values.node(value)
+    }
+
+    /// Whether `value` is a root's content.
+    pub(crate) fn is_content(&self, value: IrValueId) -> bool {
+        self.graph.content_roots.contains_key(&value)
+    }
+
+    /// Whether the state interned `value`.
+    pub(crate) fn interned(&self, value: ValueId) -> bool {
+        value.index() < self.values.nodes().len()
+    }
+
+    /// Whether `block` is reached from the function's entry.
+    pub(crate) fn reachable(&self, block: IrBlockId) -> bool {
+        self.graph.reachable(block.index())
+    }
+
+    /// The function's analysis phase.
+    pub(crate) const fn form(&self) -> &'f IrFunction {
+        self.form
+    }
+
+    /// The blocks `block`'s terminator may go to.
+    pub(crate) fn successors(&self, block: IrBlockId) -> Vec<IrBlockId> {
+        self.form.blocks.get(block.index()).map_or_else(Vec::new, |body| {
+            graph::successors(&body.terminator)
+                .into_iter()
+                .filter_map(|successor| u32::try_from(successor).ok().map(IrBlockId))
+                .collect()
+        })
+    }
+
+    /// The reachable blocks in reverse postorder.
+    pub(crate) fn order(&self) -> &[usize] {
+        &self.graph.order
+    }
+
+    /// The edges into `block` that are not backedges, from reachable blocks:
+    /// a join's arms, numbered by position.
+    pub(crate) fn arm_edges(&self, block: IrBlockId) -> Vec<EdgeId> {
+        self.graph
+            .arms(block.index())
+            .iter()
+            .filter_map(|edge| {
+                Some(EdgeId {
+                    from: IrBlockId(u32::try_from(edge.from).ok()?),
+                    slot: edge.slot,
+                })
+            })
+            .collect()
+    }
+
+    /// The backedges into the loop header `block`, from reachable blocks,
+    /// in the order of `block`'s incoming edges. A counted loop's shared
+    /// update has one such edge for all its next-header inputs.
+    #[cfg(test)]
+    pub(crate) fn back_edges(&self, block: IrBlockId) -> Vec<EdgeId> {
+        self.graph
+            .incoming
+            .get(block.index())
+            .into_iter()
+            .flatten()
+            .filter(|edge| edge.back && self.graph.reachable(edge.from))
+            .filter_map(|edge| {
+                Some(EdgeId {
+                    from: IrBlockId(u32::try_from(edge.from).ok()?),
+                    slot: edge.slot,
+                })
+            })
+            .collect()
+    }
+
+    /// The program's type declarations.
+    pub(crate) const fn types(&self) -> Types<'f> {
+        self.types
+    }
+
+    /// The callee row of `function`.
+    pub(crate) fn callee(&self, function: FunctionId) -> Option<&'f EntailmentCallee> {
+        self.callees.get(function.0 as usize)
+    }
+
+    /// Whether `block` is a loop's header.
+    pub(crate) fn is_header(&self, block: IrBlockId) -> bool {
+        self.graph.is_header(block.index())
+    }
+
+    /// Whether `block` lies inside some loop.
+    pub(crate) fn in_loop(&self, block: IrBlockId) -> bool {
+        self.graph.in_loop(block.index())
+    }
+
+    /// The checked type a value is read at, where the table records one.
+    pub(crate) fn type_of(&self, value: ValueId) -> Option<CheckedType> {
+        self.values.ty(value)
+    }
+
+    /// Records the checked type a value a source formed is read at.
+    pub(crate) fn note_type(&mut self, value: ValueId, ty: CheckedType) -> Result<(), StateFailure> {
+        self.values.note_type(value, ty)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn wait_parameter(&mut self, ty: CheckedType) -> Result<ValueId, StateFailure> {
+        let ordinal = u32::try_from(self.values.nodes().len()).map_err(|_| StateFailure("too many values".to_owned()))?;
+        let value = self.values.intern(Node::WaitParameter(ordinal));
+        self.note_type(value, ty)?;
+        Ok(value)
+    }
+
+    /// The checked type an analysis-phase type names.
+    pub(crate) fn checked(&self, ty: IrType) -> Option<CheckedType> {
+        match ty {
+            IrType::Checked(ty) => self.form.analysis.types.get(ty.index()).copied(),
+            _ => None,
+        }
+    }
+
+    /// The shared operation row an [`values::Node::Operation`] names, its
+    /// operands cleared.
+    pub(crate) fn operation_row(&self, row: u32) -> Option<&IrOperation> {
+        self.values.row_at(row)
+    }
+
+    /// How many variants a value of `ty` may hold: two for `Bool`, an
+    /// enum's variants; none for any other type.
+    pub(crate) fn variants(&self, ty: CheckedType) -> Option<u32> {
+        match ty {
+            CheckedType::Bool => Some(2),
+            CheckedType::Nominal(nominal) => match &self.types.nominals.get(nominal.0 as usize)?.kind {
+                CheckedNominalKind::Enum { variants } => u32::try_from(variants.len()).ok(),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// The name of the variant `tag` selects of a value of `ty`, and whether
+    /// it has no fields: `True` and `False` for `Bool`, an enum's declared
+    /// variant; none for any other type.
+    pub(crate) fn variant(&self, ty: CheckedType, tag: u32) -> Option<(String, bool)> {
+        match ty {
+            CheckedType::Bool => Some(((if tag == 1 { "True" } else { "False" }).to_owned(), true)),
+            CheckedType::Nominal(nominal) => match &self.types.nominals.get(nominal.0 as usize)?.kind {
+                CheckedNominalKind::Enum { variants } => variants
+                    .iter()
+                    .find(|variant| variant.tag == tag)
+                    .map(|variant| (variant.name.clone(), variant.fields.is_empty())),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// The value of `row` applied to `operands` [OP-17]: a row applied to
+    /// equal operands gives one value [EXEC-1], so it is the value of the
+    /// program's own application of the row to those operands, wherever the
+    /// program applies it.
+    pub(crate) fn apply_row(&mut self, row: &IrOperation, operands: Vec<ValueId>) -> ValueId {
+        let mut cleared = row.clone();
+        for operand in cleared.operands_mut() {
+            *operand = IrValueId(0);
+        }
+        let row = self.values.row(cleared);
+        self.values.intern(Node::Operation { row, operands })
+    }
+
+    /// The row `value` is an application of, its operands cleared.
+    pub(crate) fn row(&self, value: ValueId) -> Option<&IrOperation> {
+        match self.values.node(value) {
+            Node::Operation { row, .. } => self.values.row_at(*row),
+            _ => None,
+        }
+    }
+
+    /// The operands of the application `value` is.
+    pub(crate) fn operands(&self, value: ValueId) -> &[ValueId] {
+        match self.values.node(value) {
+            Node::Operation { operands, .. } => operands,
+            _ => &[],
+        }
+    }
+
+    /// The analysis-phase type of the checked type `ty`, where the phase
+    /// names it.
+    pub(crate) fn ir_type(&self, ty: CheckedType) -> Option<IrType> {
+        let position = self.form.analysis.types.iter().position(|known| *known == ty)?;
+        IrCheckedType::from_index(position).map(IrType::Checked)
+    }
+
+    /// The integer constant `value` of type `ty`, the value the program's own
+    /// constant of that type and value is; `None` where the phase names no
+    /// such type or `value` is outside it.
+    pub(crate) fn constant(&mut self, ty: IntegerType, value: i128) -> Result<Option<ValueId>, StateFailure> {
+        let checked = CheckedType::Integer(ty);
+        let Some(ir) = self.ir_type(checked) else {
+            return Ok(None);
+        };
+        let (least, greatest) = integer_range(ty);
+        if !(least..=greatest).contains(&value) {
+            return Ok(None);
+        }
+        let width = u32::from(ty.width());
+        let mask = if width == 64 { u64::MAX } else { (1_u64 << width) - 1 };
+        let bits = (value as u64) & mask;
+        let constant = self.apply_row(&IrOperation::Constant(IrConstant::Integer { ty: ir, bits }), Vec::new());
+        self.values.note_type(constant, checked)?;
+        Ok(Some(constant))
+    }
+
+    /// The number of the variant named `name` of the enum `ty`.
+    pub(crate) fn variant_tag(&self, ty: CheckedType, name: &str) -> Option<u32> {
+        match self.types.nominal(ty)? {
+            crate::semantic::model::CheckedNominalKind::Enum { variants } => variants
+                .iter()
+                .find(|variant| variant.name == name)
+                .map(|variant| variant.tag),
+            _ => None,
+        }
+    }
+
+    /// Whether `value` is defined before `point`: by an earlier instruction
+    /// of its block, or in another block.
+    pub(crate) fn defined_before(&self, value: IrValueId, point: Point) -> bool {
+        match self.graph.defs.get(value.index()).copied().flatten() {
+            Some(graph::Def::Instruction { block, index }) => {
+                block != point.block.index() || index < point.index
+            }
+            Some(graph::Def::Parameter { .. }) => true,
+            None => false,
+        }
+    }
+
+    /// Where `value` is defined: its block and, for an instruction, its index.
+    pub(crate) fn definition(&self, value: IrValueId) -> Option<(usize, Option<usize>)> {
+        match self.graph.defs.get(value.index()).copied().flatten()? {
+            graph::Def::Instruction { block, index } => Some((block, Some(index))),
+            graph::Def::Parameter { block, .. } => Some((block, None)),
+        }
+    }
+
+    /// A block's place in the function's reverse postorder: a later block
+    /// has a greater one.
+    pub(crate) fn rank(&self, block: IrBlockId) -> usize {
+        self.graph.rank(block.index()).unwrap_or(usize::MAX)
+    }
+
+    /// Whether `dominator` dominates `block`, both reached.
+    pub(crate) fn dominates(&self, dominator: IrBlockId, block: IrBlockId) -> bool {
+        self.graph.dominates(dominator.index(), block.index())
+    }
+
+    /// The source block of each arm of the join at `block`, in arm order.
+    pub(crate) fn arm_sources(&self, block: IrBlockId) -> Vec<IrBlockId> {
+        self.graph
+            .arms(block.index())
+            .iter()
+            .filter_map(|edge| u32::try_from(edge.from).ok().map(IrBlockId))
+            .collect()
+    }
+
+    /// The block where the arms of the join at `block` fork: its immediate
+    /// dominator.
+    pub(crate) fn fork(&self, block: IrBlockId) -> Option<IrBlockId> {
+        self.graph
+            .idom_of(block.index())
+            .and_then(|parent| u32::try_from(parent).ok().map(IrBlockId))
+    }
+}
+
+/// The least and greatest value of an integer type [TYPE-12].
+pub(crate) const fn integer_range(ty: IntegerType) -> (i128, i128) {
+    let width = ty.width() as u32;
+    if ty.signed() {
+        (-(1_i128 << (width - 1)), (1_i128 << (width - 1)) - 1)
+    } else {
+        (0, (1_i128 << width) - 1)
+    }
+}
