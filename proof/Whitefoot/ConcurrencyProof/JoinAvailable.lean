@@ -1238,6 +1238,12 @@ private theorem otherKeeps {u v : Machine P} {src : StepSource} {x : StrandId} {
     cases gone
   exact keep.trans get
 
+/-- The commit of a step keeps the record a step set. -/
+private theorem setLookup (M : Machine P) {R x : Strand P} {s : StrandId} (e : List Effect)
+    (hid : R.id = s) (kept : M.strand? s = some x) :
+    (commit (M.setStrand R) e).strand? s = some R :=
+  FrameStep.strand?_setStrand_self M hid kept
+
 /-- The host's production changes only the mode of the strand it concerns. -/
 private theorem hostSteps {u v : Machine P} {s : StrandId} {t : Strand P}
     (step : stepAt c env u (.host s) = some v) (get : u.strand? s = some t) :
@@ -1266,7 +1272,8 @@ private theorem hostSteps {u v : Machine P} {s : StrandId} {t : Strand P}
       change w.strands.find? (·.id == s) = some x
       rw [writePairs_strands hpairs, Machine.emit_strands]
       exact hx
-    exact ⟨_, FrameStep.strand?_setStrand_self _ (strand?_id hx) kept, Nat.le_refl _⟩
+    have hid : x.id = s := strand?_id hx
+    exact ⟨_, setLookup _ _ hid kept, Nat.le_refl _⟩
 
 /-- No step lowers the count of steps of a strand that exists. -/
 private theorem stepCount {u v : Machine P} {src : StepSource} {x : StrandId} {t : Strand P}
