@@ -114,6 +114,34 @@ to exercise missing, duplicated, misnumbered, failed and altered checks.
 A missing details artifact leaves the diagnostic
 observations unverified even when the timing job succeeds.
 
+On 2026-12-19 the `workflow_dispatch` run `50511185345` timed candidate
+`546ea27232d45a6f9e7f64470a82eec7a042395f` against base and twin
+`a6accf207b1e555ce6c99c7f86861e3027355a54` with both inputs above. The
+engine's result names no detail files. A trial workflow on a commit
+outside the branch downloaded both artifacts of that run with the
+repository's token and printed each file with its SHA-256 and size (run
+`50512207262`). The four rebuilt files match the printed digests and
+sizes and are kept in [delivered/50511185345](delivered/50511185345).
+`check-download` on them with the run's revisions, first round 1 and
+6 rounds exits 0.
+
+| Side | Self-test | LLVM bytes | Public entries | Median wall (s) |
+| --- | --- | ---: | --- | ---: |
+| Base | 17 reader controls, 18 delivery controls, 6 model tests | 26337 | fork 1, leaf 1 | 0.039046 |
+| Twin | 17 reader controls, 18 delivery controls | 26337 | fork 1, leaf 1 | 0.039912 |
+| Candidate | 17 reader controls, 18 delivery controls | 26337 | fork 1, leaf 1 | 0.041050 |
+
+All three LLVM texts have the same SHA-256, which begins `0e714a67c9bf3ce3`.
+The compiler of every side is the gate profile, built with
+`rustc 1.102.0-nightly (e25a27c33 2026-12-10)`. Each side checked
+without a cache on core 2. The engine's 95% interval for the median
+paired change was −0.42% to +6.15% for the candidate and −1.13% to
++11.02% for the twin. The base's refusal record gives 3 discovered keys,
+1 expanded key, 1 expansion and 1 queued pair for A, B(1) and C(1).
+Run `49029089180` at `6094d579afaf372fb27cc1802e5953f52275f0fa` failed
+the same model test with 1 discovered key, because the count read the
+expansion cache.
+
 ### Request probe on the same input and the small fixtures
 
 After reconciling the delivery pilot, use `arguments=generic-expansion=probe`
