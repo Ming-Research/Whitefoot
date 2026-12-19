@@ -72,9 +72,9 @@ defect of a rule of `spec/next/` itself is amended there as a draft rule is.
 Item 817 estimated about four thousand lines of Lean from its count of
 lemmas. Each constructor of `Ev` in `proof/Whitefoot/Ownership.lean` is judged
 against every conjunct of the invariant. The three statements were false as
-written at six places ("Block D's instances" below). The proof plan has twenty-seven
-parts, each an item. Parts 2 and 3a follow part 1. Parts 4, 5a and 6a
-follow part 2, parts 3b and 3c follow 3a, and parts 6b and 6c follow 6a.
+written at six places ("Block D's instances" below). The proof plan has thirty
+parts, each an item. Parts 2 and 3a follow part 1. Parts 4a, 5a and 6a
+follow part 2, parts 4b to 4d follow 4a, parts 3b and 3c follow 3a, and parts 6b and 6c follow 6a.
 Parts 5b and 5c1 follow 5a, parts 5c2 and 5c3 follow 5c1, and part 5c4a
 follows 5c3. Parts 5c4b, 5c4c1 and the corrections of 5c4d follow 5c4a.
 Parts 5c4c2 through 5c4c4 follow 5c4c1 in parallel. Part 5c4c5 joins
@@ -117,7 +117,12 @@ part 5c4d in four for the owner (item 1337's question `split`, option 1). The
 binding and edit both depend on the type of the chosen location
 ("Which addresses need a type at one edit?" below). One change to their
 shared condition and its existing proofs lets the binding, walk and
-access proofs use the same witness. A part uses a merged part's lemmas
+access proofs use the same witness. Part 4 was one item, 921, until its
+research found two shared premises that admit a row after which
+`RowOwnersLive` or `RowEntriesTyped` is false ("Block D's new bindings and
+owners after a row (#921)" below); the architect split it in four for the
+owner (item 921's question `split`, option 1), so that the corrections reach
+main first and three of its proofs are written at once. A part uses a merged part's lemmas
 and takes a parallel part's statement as a premise.
 
 | Part | File | What it does | Premises it may take |
@@ -127,7 +132,10 @@ and takes a parallel part's statement as a premise.
 | 3a (item 920), the steps' corrections | `Realizes.lean`, `OwnStatements.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowNext.lean` | the five corrections of the handoff (item 920's section below), the statement `CreateKeepsSuspended`, and the lemmas parts 3b and 3c share | none |
 | 3b (item 1084), a step to a node of its function | `OwnProofs/RowNext.lean`, `OwnProofs/Joins.lean`, `Realizes.lean` | `gotoStepAgrees_of_obligations` derives `GotoStepAgrees`, including the transfer to node 0 | `RowEventsAgreeShared`, E's `EdgeKeepsAgreement`, F's `SuspendedFramesAgree` |
 | 3c, a creation | `OwnProofs/RowCreate.lean` | `CreateStepAgrees` | `RowEventsAgreeShared`, E's `EdgeKeepsAgreement`, F's `SuspendedFramesAgree` and `CreateKeepsSuspended`, part L1's `ReachableWellFormed` |
-| 4 (item 921), what a node's events establish | `OwnProofs/RowEstablished.lean` | the four corrections of "Block D's new bindings and owners after a row (#921)" below; `RowLiveFit`, `RowEntryTargetsFit` and `RowTemporariesFit` from `fitsAfter`, then `RowOwnersLive`, `RowEntriesApart`, `RowEntriesTyped`, `RowHeldWellFormed` (conjunct 9), `RowEntryHolder` and `RowLastBinding` | B's lemmas; the merged lemmas of parts 5c3, 5c4b and 5c4c2; part 5c4c3's `RowPrefixReferences` |
+| 4a (item 921), the corrections and the fits | `Realizes.lean`, `OwnStatements.lean`, `OwnProofs/Interface.lean`, `OwnProofs/Common.lean`, `OwnProofs/RowEstablished.lean`, `Fixtures/Lowering.lean`, the affected proofs and fixtures | the four corrections of "Block D's new bindings and owners after a row (#921)" below, the harness's check of each of part 4's statements, `RowLiveFit`, `RowEntryTargetsFit` and `RowTemporariesFit` from `fitsAfter`, and `RowHeldWellFormed` (conjunct 9) from `RowPrefixReferences` | part 5c4c3's `RowPrefixReferences` |
+| 4b, owners and entry holders | `OwnProofs/RowOwners.lean` | `RowOwnersLive` and `RowEntryHolder` | 4a; B's lemmas; part 5c4c2's `RowPrefixBindings` |
+| 4c, the last binding | `OwnProofs/RowLastBinding.lean` | `RowLastBinding` | 4a; part 5c4c2's `RowPrefixBindings` |
+| 4d, entries and temporaries | `OwnProofs/RowEntries.lean` | `RowEntriesTyped` and `RowEntriesApart` | 4a; the merged lemmas of parts 5c3 and 5c4b; part 5c4c3's `RowPrefixReferences` |
 | 5a (item 922), the judgment's corrections | `Places.lean`, `References.lean`, `OwnProofs/Overlap.lean`, `OwnProofs/Joins.lean` | the two corrections of "Block D's part 5" below: `.apart` speaks of a range's base, and a header takes a delivered cover of a new root as its holder's own | none |
 | 5b (item 1139), the judgment's soundness | `OwnProofs/RowInvalidation.lean` | `RowInvalidationSound` gives the absence of invalidation of the selected places and the range path at one access, with the case of two covers of one target identity as a premise | B's, `OverlapSound` with its bounds read from the store; part 5c4's `RowCoversApart` |
 | 5c1 (item 1140), the access bound and the statements | `Realizes.lean`, `Places.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowSteps.lean`, `OwnProofs/RowNext.lean`, `OwnProofs/RowCreate.lean`, `Fixtures/OwnershipTargets.lean` | the bound on each written step of an access ("Block D's part 5c" below); the second invariant, what each target identity of a frame stands for (`targetsShared`, `Realized.AllShare`), beside the frame invariant; `RowEventsAgreeShared`; the statements of parts 5c2 to 5c5; the induction of both invariants (`allAgree_of_reached`); and the harness's checks of them | none |
@@ -2065,14 +2073,17 @@ each is a lemma its proof owes.
   node and not among those on entry was bound by an event of the node, and
   `sourceRecords` gives each such binding a record.
 
-**The parts proposed.** The corrections reach `evTyped`, `nodeFormed`,
-`stepLeaves` and `RowPrefixReferences`, which other blocks read, so they
-merge first, as parts 1, 3a, 5a, 5c1, 5c4a, 5c4c1, 5c4d and 6a did. Item
-921's question `split` proposes four items: 4a (item 921), the four
-corrections, the fixtures and instance theorems they reach, the harness's
-check of each of the nine statements, the three fits and `RowHeldWellFormed`
-from the extended `RowPrefixReferences`; then, beside each other, 4b,
-`RowOwnersLive` and `RowEntryHolder`; 4c, `RowLastBinding`; and 4d,
+**The choices and the parts.** The architect chose corrections 2 and 3 for
+the owner (item 921's question `tail-call-form`, option 1): the release
+statement still takes `tailCallsTransfer` whole. The corrections reach
+`evTyped`, `nodeFormed`, `stepLeaves` and `RowPrefixReferences`, which other
+blocks read, so they merge first, as parts 1, 3a, 5a, 5c1, 5c4a, 5c4c1, 5c4d
+and 6a did: the architect split part 4 in four for the owner (question
+`split`, option 1). Part 4a (item 921) makes the four corrections, brings the
+fixtures and instance theorems they reach to them, has the harness check each
+of the nine statements, and proves the three fits and `RowHeldWellFormed`
+from the extended `RowPrefixReferences`. Then, beside each other, 4b proves
+`RowOwnersLive` and `RowEntryHolder`, 4c `RowLastBinding`, and 4d
 `RowEntriesTyped` and `RowEntriesApart`. Their sizes are not measured.
 
 ### Block D's part 5: the corrections of `RowInvalidationSound`'s instances (#922)
