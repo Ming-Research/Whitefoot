@@ -195,13 +195,17 @@ theorem tests_of (k : Case d)
           simpa [ht] using typed
         exact RowEditAccess.write_primitive (tc := d.R.tc) prim addr typedT typedB
       · subst hloc
-        have conc := (RowComparison.selected hx).exactPath
-        have one : xs = Sel.one (Place.binding d.f.act y0) := by
-          simp [concretize, rootSel] at conc
-          exact conc.symm
-        subst one
+        obtain ⟨walk, hwalk, conc⟩ := (RowComparison.selected hx).exactPath
+        have hone : walk = Sel.one (Place.binding d.f.act y0) := by
+          simp [bindingLoc, wholeOf, concretize, rootSel] at hwalk
+          first | exact hwalk.symm | exact hwalk
+        subst hone
+        have hplaces : xs.places = [Place.binding d.f.act y0] := by
+          simp only [Sel.matchesCapture, Bool.and_eq_true, beq_iff_eq] at conc
+          exact conc.1
         have hplace : k.x.access.place = Place.binding d.f.act y0 := by
-          simpa [Sel.places] using mem
+          rw [hplaces] at mem
+          simpa using mem
         rcases cls with untyped | ⟨t, decl, prim⟩
         · have u := RowEditAccess.untyped_root_apart (w := k.w) (a := k.x.access.place)
             (tc := d.R.tc) (s := k.x.before) (rt := d.R.rootTy d.st.frames k.x.before)
