@@ -1,8 +1,11 @@
 //! The words of the repairs the new checker's goals carry [DIAG-5]: a
 //! refuted goal's changes what reaches the construct; an unproved goal's
 //! offers the routes what it reads admits (decision
-//! `repair-routes-follow-the-goal`). The construct and the goal are spelled
-//! by the caller, each value as written or described in words.
+//! `repair-routes-follow-the-goal`); a goal over a ceiling of the derivation
+//! moves the computation that reaches it out (decision
+//! `over-ceiling-goal-moves-its-computation-out`). The construct and the
+//! goal are spelled by the caller, each value as written or described in
+//! words.
 
 /// A refuted goal's repair: what reaches the construct changes.
 pub(crate) fn change_what_reaches(construct: &str, goal: &str) -> String {
@@ -30,4 +33,13 @@ pub(crate) fn add_callee_ensures(callee: &str, goal: &str) -> String {
 /// holds.
 pub(crate) fn add_guard(construct: &str, goal: &str) -> String {
     format!("guard `{construct}` with `if {goal} {{ ... }}`, so that it is reached only where `{goal}` holds")
+}
+
+/// A goal over a ceiling of the derivation [DER-2]: the computation that
+/// reaches the construct moves into a function of its own, whose `ensures`
+/// hands over only what the goal reads, so that fewer facts reach it.
+pub(crate) fn move_computation_out(construct: &str, goal: &str) -> String {
+    format!(
+        "move the computation whose values reach `{construct}` into a function of its own whose `ensures` gives only what `{goal}` reads of its result, and call that function in its place, so that fewer facts reach the goal"
+    )
 }
