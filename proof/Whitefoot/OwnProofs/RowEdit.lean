@@ -1470,10 +1470,10 @@ end
 
 /-- The proved walk discharges the access proof's premise. The row
 induction uses the resulting access theorem and the binding theorem. -/
-theorem compose (induct : RowSharingInduction) (compare : RowComparisonSound)
-    (prefixes : RowPrefixCorrespondence) (binding : RowBindingShares)
-    (access : RowEditWalk → RowEditShares) :
+theorem compose (induct : RowSharingInduction) (distinct : FramesDistinct)
+    (compare : RowComparisonSound) (prefixes : RowPrefixCorrespondence)
+    (binding : RowBindingShares) (access : RowEditWalk → RowEditShares) :
     RowKeepsSharing ∧ RowCoversApart ∧ RowCallApart :=
-  (induct compare prefixes binding (access rowEditWalk)).2
+  (induct distinct compare prefixes binding (access rowEditWalk)).2
 
 end Kernel.RowEdit
