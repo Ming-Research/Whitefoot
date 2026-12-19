@@ -83,7 +83,7 @@ def coverAnchors : List (RPlace T) := [B "a", at_ "a" [.field 0], B "g"]
 
 /-- The valuations of the two symbols. -/
 def oracleVals : List Valuation :=
-  [0, 1, 2].flatMap fun x => [0, 1, 2].map fun y => fun s => if s == 0 then x else if s == 1 then y else s
+  [0, 1, 2].flatMap fun x => [0, 1, 2].map fun y => fun s => if s == 0 then x else if s == 1 then y else s.own
 
 /-- The state at a valuation: exactly the queries true in the store. -/
 def oraclePr (val : Valuation) (x : Query T) : Bool := x.holds cells val oracleStore oracleAct
