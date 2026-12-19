@@ -1024,6 +1024,60 @@ def preserved (s : Segment) : Bool :=
 #guard (segment 0).any fun s => preserved s && storedLive s.out
 #guard (segment 1).any fun s => !preserved s && !storedLive s.out
 
+/-! ### The corrected premise
+
+`storedLive` decides `StoredHandlesLive`, which `MemberFacts.soloHandles`
+requires at every machine of a member's run alone from its actual launch,
+with `HandlesCountedIn`. By the guards above, Y's run from its birth keeps
+both at input 0 and reaches a machine storing a handle of the dead inner
+object at input 1, while the live counts hold at both. So at input 1 no
+machine whose prefix holds Y's birth and that machine has `MemberFacts`, and
+the failed comparison is outside the premises; at input 0 they hold. -/
+
+theorem storedLive_iff (m : Machine Pt) : storedLive m = true ↔ StoredHandlesLive m := by
+  constructor
+  · intro h x hx o ho
+    obtain ⟨r, w⟩ := x
+    have found : (m.obj? o).any (·.live) = true :=
+      List.all_eq_true.mp (List.all_eq_true.mp h (r, w) hx) o ho
+    cases e : m.obj? o with
+    | none => rw [e] at found; contradiction
+    | some ob =>
+      rw [e] at found
+      exact ⟨ob, rfl, found⟩
+  · intro h
+    refine List.all_eq_true.mpr fun x hx => ?_
+    obtain ⟨r, w⟩ := x
+    refine List.all_eq_true.mpr fun o ho => ?_
+    obtain ⟨ob, found, live⟩ := h (r, w) hx o ho
+    have selected : (m.obj? o).any (·.live) = true := by
+      rw [found]
+      exact live
+    exact selected
+
+/-- Both facts at an arbitrary isolated prefix of an actual member, through
+its cleanup and its return. -/
+example {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q}
+    {den : Denotes Q} {T : Place → Owned → Prop} {m : Machine P} (facts : MemberFacts c env J V den T m)
+    {y : StrandId} {k : MemberKey} {start n : Machine P} (birth : MemberStart c env m y k start)
+    (path : StepsAlone c env.solo y (fun _ => True) start n) : StoredHandlesLive n :=
+  (facts.soloHandles y k start birth n path).1
+
+example {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q}
+    {den : Denotes Q} {T : Place → Owned → Prop} {m : Machine P} (facts : MemberFacts c env J V den T m)
+    {y : StrandId} {k : MemberKey} {start n : Machine P} (birth : MemberStart c env m y k start)
+    (path : StepsAlone c env.solo y (fun _ => True) start n) : HandlesCountedIn n :=
+  (facts.soloHandles y k start birth n path).2
+
+/-- A prefix that stores a dead object's handle has no `MemberFacts` at any
+machine an execution passes on to from the member's birth. -/
+example {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q}
+    {den : Denotes Q} {T : Place → Owned → Prop} {m : Machine P}
+    {y : StrandId} {k : MemberKey} {start n : Machine P} (birth : MemberStart c env m y k start)
+    (path : StepsAlone c env.solo y (fun _ => True) start n) (dead : ¬ StoredHandlesLive n) :
+    ¬ MemberFacts c env J V den T m :=
+  fun facts => dead (facts.soloHandles y k start birth n path).1
+
 /-- The opposite order. The outer sibling releases its handle before
 the nested launch. Only the isolated child consumes the frozen value.
 Its consumption is in the footprint and is an object release. -/
