@@ -132,14 +132,6 @@ private theorem growsResolve {cx pt c} : Grows (resolveCallee cx pt c) := by
   unfold resolveCallee
   repeat' grow_step
 
-private theorem growsExpanded {cx pt site ts} : Grows (expandedArgs cx pt site ts) := by
-  unfold expandedArgs
-  repeat' grow_step
-
-private theorem growsWritten {cx pt site ts} : Grows (writtenCallArgs cx pt site ts) := by
-  unfold writtenCallArgs
-  repeat' first | with_reducible exact growsExpanded | grow_step
-
 private theorem growsArgs {cx pt ps row args} : Grows (checkArgs cx pt ps row args) := by
   unfold checkArgs
   repeat' first
@@ -148,10 +140,14 @@ private theorem growsArgs {cx pt ps row args} : Grows (checkArgs cx pt ps row ar
     | with_reducible exact growsPlace
     | grow_step
 
+private theorem growsOperands {cx pt args} : Grows (checkOperands cx pt args) := by
+  unfold checkOperands
+  repeat' first | with_reducible exact growsAtom | grow_step
+
 private theorem growsConstruction {cx pt c id v} : Grows (constructionTy cx pt c id v) := by
   unfold constructionTy
   repeat' first
-    | with_reducible exact growsWritten
+    | with_reducible exact growsOperands
     | with_reducible exact growsArgs
     | grow_step
 
@@ -171,7 +167,7 @@ private theorem growsCall {cx pt c} : Grows (callTy cx pt c) := by
     | with_reducible exact growsAtom
     | with_reducible exact growsDiscard growsAtom
     | with_reducible exact growsMember
-    | with_reducible exact growsExpanded
+    | with_reducible exact growsOperands
     | with_reducible exact growsArgs
     | grow_step
 
@@ -208,7 +204,6 @@ private theorem growsDestr {cx i scope site q bare binds rest src} :
   unfold destrTy
   repeat' first
     | with_reducible exact growsPlace
-    | with_reducible exact growsWritten
     | grow_step
 
 set_option maxHeartbeats 1000000 in
