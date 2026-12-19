@@ -57,7 +57,7 @@ theorem RowPrefix.same_cut {P : Type} {r : StrandReach} {start row row' : Row P}
   simp only [Row.beforeAccess, execRow, RowResult.ok.injEq] at eq
   exact ⟨eq.1, eq.2.1⟩
 
-private theorem matched_length {Ty : Type} {tc : TypeCells Ty} {val : Valuation}
+theorem accessesMatch_length {Ty : Type} {tc : TypeCells Ty} {val : Valuation}
     {entry : Store} {before : Nat → Option Store} {act : ActId} {dest : List Place}
     {xs : List Access} {ys : List (SAccess Ty)}
     (h : accessesMatch tc val entry before act dest xs ys = true) : xs.length = ys.length := by
@@ -92,7 +92,7 @@ theorem RowRun.access_count (d : RowRun C P Ty) :
     (RowEvent.accesses d.events).length = (nodeAccesses d.context d.input d.node.evs).length := by
   have acts := d.stepChecks.1
   simp only [stepActs, Bool.and_eq_true] at acts
-  exact matched_length acts.1.2
+  exact accessesMatch_length acts.1.2
 
 /-- Retain every preceding witness. The new instruction supplies the
 witness at the old count, including the rest of this same execution. -/

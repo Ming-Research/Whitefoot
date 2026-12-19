@@ -6288,10 +6288,20 @@ as fixtures):
   same root needs the walk below that root to carry the exemption.
 - An update's copy target needs the value that `updateMatches` reads at
   the call.
-- The cover case of the separation needs a sharing map in the store the
-  row leaves. Only the open row induction gives one.
-- A live result binding of primitive type, passed by reference to its own
-  call, needs a fit that no permitted statement gives.
+- Separation for a cover needs the same target identity for both walks.
+  The boundary before the last event in `RowSharingInduction` gives
+  witnesses before argument evaluation. The `evAccesses` of a call
+  can still move an operand, and an update reads or takes its target.
+  Applying the comparison in the store that `callArgsMatch` reads
+  therefore also needs a proof that these accesses preserve the walks
+  used by the comparison.
+- A live result binding passed by reference to its own call needs the
+  old value to fit. `resultsLandDead` makes the binding primitive and
+  `pendingFit` checks the shape of a present value. Presence is a
+  separate obligation. The argument comparison rules out moving that
+  root, and the row's ordered writes and consumptions track its occupancy.
+  Removing the exemption for every ordinary result would require even
+  a newly bound result to hold a value before the callee returns.
 
 ### Block H's instances in item 942
 

@@ -4,6 +4,7 @@ import Whitefoot.OwnProofs.ConstantsKept
 import Whitefoot.OwnProofs.Joins
 import Whitefoot.OwnProofs.LiveTargets
 import Whitefoot.OwnProofs.NodeAcceptance
+import Whitefoot.OwnProofs.OccupiedReleases
 import Whitefoot.OwnProofs.Overlap
 import Whitefoot.OwnProofs.RowCreate
 import Whitefoot.OwnProofs.Store
@@ -5823,17 +5824,9 @@ variable [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P}
 private theorem pass_last {c : Ctx Ty} {a : AState Ty} {es : List (Ev Ty)} {e : Ev Ty}
     (he : es.getLast? = some e) :
     (passEvents c a es).1 = (evStep c (stateBeforeLast c a es) e).1 := by
-  have states (xs : List (Ev Ty)) (u : AState Ty) (rs : List OwnRejection) :
-      (xs.foldl (fun acc d =>
-        let next := evStep c acc.1 d
-        (next.1, acc.2 ++ next.2)) (u, rs)).1 = xs.foldl (fun s d => (evStep c s d).1) u := by
-    induction xs generalizing u rs with
-    | nil => rfl
-    | cons d ds ih => exact ih _ _
   conv =>
     lhs
-    unfold passEvents
-    rw [states, split_last he, List.foldl_append, List.foldl_cons, List.foldl_nil]
+    rw [Joins.passEvents_fst, split_last he, List.foldl_append, List.foldl_cons, List.foldl_nil]
   rfl
 
 private theorem Realized.Reached.edgeStates {fn j k : Nat} {b : Body Ty} {node : Node Ty}
@@ -6065,6 +6058,54 @@ private theorem Realized.Reached.comparedArguments (h : R.Reached m)
   simp only [hb] at hf
   have hj := List.all_eq_true.mp hf j (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hn).1)
   simpa only [ctxAt, Realized.ins_of_stateAt hb ha, hn, Option.bind_some, id] using hj
+
+/-- When a call passes a reference rooted at its own result binding,
+the previous value has to fit even though the result has yet to arrive.
+The argument comparison preserves occupancy, and the result-landing
+rule makes the live binding primitive, so `pendingFit` checks its shape.
+This applies to a reference passed through a holder too. -/
+private theorem callResultArgumentFit (d : RowContext C P Ty)
+    {fa : Nat} {actuals : List (Arg Ty)} {writes : List (RPlace Ty)} {name : String}
+    {t : Ty} {p : RPlace Ty} {l : Loc Ty}
+    (last : d.node.evs.getLast? = some (.call fa actuals writes (some name) false))
+    (pending : Place.binding d.f.act name ∈ d.ctl.pendingDest)
+    (decl : d.b.decl? name = some (t, .own))
+    (live : name ∈ (stateBeforeLast d.context d.input d.node.evs).live)
+    (passed : Arg.ref p ∈ actuals)
+    (loc : l ∈ resolve (stateBeforeLast d.context d.input d.node.evs) p)
+    (root : l.root = .binding name) :
+    holdsFitExcept d.R.tc d.store t (Place.binding d.f.act name) [] = true := by
+  have formed := Creation.formed_at d.reached.1.2.1 d.body (Realized.ins_of_stateAt d.body d.state) d.atNode
+  have apart := d.reached.comparedArguments d.body d.atNode d.state
+  obtain ⟨pairs, empty⟩ := lastCallChecks formed apart last (fn := fa) (ws := writes) rfl
+  have notTaken := notMoved pairs empty passed loc root
+  have tail := call_no_tail formed last (fa := fa) (ws := writes) rfl
+  have present := Occupancy.present_at_call d (split_last last) tail live notTaken
+  have land : resultsLandDead d.R.tc d.R.pr d.R.prog = true :=
+    (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp d.reached.1.2.1).1).2
+  unfold resultsLandDead at land
+  have site := atLastEvent (R := d.R) land d.body d.atNode d.state last
+  have alive := List.contains_iff_mem.mpr live
+  have prim : d.R.tc.primitive t = true := by
+    change name ∈ (stateBeforeLast (ctxAt d.R.tc (d.R.pr d.fn) d.b d.j) d.input d.node.evs).live at live
+    simpa [live, decl] using site
+  have leaves := d.toRowRun.stepChecks.2
+  simp only [stepLeaves, Bool.and_eq_true] at leaves
+  have checked := leaves.2
+  have hd : d.context.body.decl? name = some (t, .own) := decl
+  have hp : d.context.tc.primitive t = true := prim
+  simp only [pendingFit, last, alive, Bool.not_true, Bool.false_or, hd, Option.any, hp,
+    List.all_eq_true] at checked
+  have fit := checked _ pending
+  cases hg : d.store.get? (Place.binding d.f.act name) with
+  | none => simp [Store.holds, hg] at present
+  | some x =>
+    cases x with
+    | ref | range => simp [hg] at fit
+    | owned v =>
+      rw [hg] at fit
+      simpa [holdsFitExcept, exemptUnder, hg, fitsTyExcept, fitsTy] using
+        (show fitsTy d.R.tc t v = true from fit)
 
 private theorem Realized.Reached.attributedWrites (h : R.Reached m)
     {fn j : Nat} {b cb : Body Ty} {node : Node Ty} {a : AState Ty}
@@ -7455,12 +7496,83 @@ private theorem Realized.StepFrom.callResultTyped {fn j k fa : Nat} {b cb : Body
           simp [typedAt, typeUnder, Place.binding, Realized.rootTy, stackRootTy, hk, hb, de,
             ov_covers_refl]
 
+/-- The last boundary is the store returned by the row, including
+the records of the final access. Its surviving holders therefore have
+the physical types of their declarations in that store. -/
+private theorem RowContext.qualifiedAfter (d : RowContext C P Ty) {G : TargetMap}
+    (witnesses : ∀ pre u prior, d.boundary pre u prior →
+      ∀ h ∈ (d.captures pre).input.holders, h.invalid = none →
+        ∃ w : RowSelection Ty, w.Witness d.R.tc (d.R.val d.m d.f) d.f.act G u
+          (d.R.rootTy d.st.frames u) d.b h) :
+    ∀ y ∈ d.output.holders, y.invalid = none →
+      ∀ v, d.store.root? (.binding d.f.act y.name) = some v →
+        v.qualified d.R.tc d.store (d.R.rootTy d.st.frames d.store) d.b y.name = true := by
+  have cut : d.boundary d.node.evs d.store d.events := by
+    refine ⟨List.prefix_refl _, d.toRowRun.access_count, ?_⟩
+    refine execRow_induction d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store
+      d.store d.events d.ctl d.result
+      (fun u prior => ∃ row,
+        RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row u prior ∧
+          execRow d.st.reach row u prior = .ok d.store d.events d.ctl)
+      ⟨_, .entry, d.result⟩ ?_
+    intro row u prior a added next t path move rest _
+    exact ⟨next, .step path move, rest⟩
+  obtain ⟨_, pass⟩ := Joins.final_pass d.reached.1.1 d.reached.1.2.1 d.body
+  have atJ := pass.atNode (List.getElem?_eq_some_iff.mp d.atNode).1
+  have eq := Option.some.inj (Option.some.inj
+    (atJ.before.symm.trans (Realized.ins_of_stateAt d.body d.state)))
+  have out := Option.some.inj (d.out.symm.trans (Realized.outAt_of (R := d.R) d.body atJ.after))
+  have final : d.output = (d.captures d.node.evs).input := by
+    rw [out, (d.toRowRun.capturePositions d.node.evs).2.2.1]
+    simp only [Joins.output, eq, d.atNode, Option.getD_some, Joins.passEvents_fst, RowRun.context]
+  intro y hy hv v hv'
+  rw [final] at hy
+  obtain ⟨w, hw⟩ := witnesses _ _ _ cut y hy hv
+  have same := Option.some.inj (hv'.symm.trans hw.1.1)
+  rw [same]
+  exact hw.1.2.2.2.2.1
+
+omit [Code C P] in
+/-- A primitive has no field or slot. Checking the base of a range here
+matters even when the range has no elements. -/
+private theorem primitiveClear {tc : TypeCells Ty} {rt : Root → Option Ty}
+    {b : Body Ty} {act : ActId} {name holder : String} {t : Ty} {x : Held}
+    (root : rt (.binding act name) = some t) (prim : tc.primitive t = true)
+    (qualified : x.qualified tc store rt b holder = true) :
+    x.selectsInside (Place.binding act name) = false := by
+  cases hd : b.decl? holder with
+  | none => simp [Held.qualified, hd] at qualified
+  | some pair =>
+    obtain ⟨u, mode⟩ := pair
+    cases mode with
+    | own => simp [Held.qualified, hd] at qualified
+    | ref =>
+      cases x with
+      | owned => rfl
+      | ref q =>
+        obtain ⟨r, path⟩ := q
+        by_cases same : r = .binding act name
+        · subst r
+          cases path with
+          | nil => simp [Held.selectsInside, Place.binding]
+          | cons =>
+            simp [Held.qualified, hd, Held.sel?, RowEdit.selectionTyped, RowEdit.addressTy,
+              root, RowEdit.route, prim] at qualified
+        · simp [Held.selectsInside, Place.covers, Place.binding, same]
+      | range q es =>
+        obtain ⟨r, path⟩ := q
+        by_cases same : r = .binding act name
+        · subst r
+          cases path <;>
+            simp [Held.qualified, hd, Held.sel?, RowEdit.selectionTyped, RowEdit.storageAt,
+              RowEdit.addressTy, root, RowEdit.route, prim] at qualified
+        · simp [Held.selectsInside, Place.covers, Place.binding, same]
+
 /-- No reference the caller holds valid at its resume node selects
-strictly inside the result binding of a call whose result type is not
-primitive. The call's write of the whole binding leaves valid, after the
-node, only references whose location is the binding itself, and an edge
-carries a valid reference variable only from a valid one of the same name,
-which holds the same reference. -/
+strictly inside the result binding. For a primitive the physical route
+rules this out. For any other result the call's write of the whole
+binding invalidates proper descendants. The edge carries each valid
+reference from one of the same name holding the same selection. -/
 private theorem Realized.StepFrom.callResultClear {fn j k fa : Nat} {b : Body Ty}
     {node : Node Ty} {o u : AState Ty} {name : String} {t : Ty} {actuals : List (Arg Ty)}
     {writes : List (RPlace Ty)} {fresh : ActId} {entry resume : P} {args : List (String × Held)}
@@ -7473,7 +7585,10 @@ private theorem Realized.StepFrom.callResultClear {fn j k fa : Nat} {b : Body Ty
     (he : node.evs.getLast? = some (.call fa actuals writes (some name) false))
     (hk : R.nodeOf resume = some (fn, k)) (hu : R.stateAt fn k = some u)
     (ho : R.outAt fn j = some o)
-    (decl : b.decl? name = some (t, .own)) (np : R.tc.primitive t = false)
+    (decl : b.decl? name = some (t, .own)) (point : R.nodeOf f.point = some (fn, j))
+    (qualified : R.tc.primitive t = true → ∀ y ∈ o.holders, y.invalid = none →
+      ∀ v, store.root? (.binding f.act y.name) = some v →
+        v.qualified R.tc store (R.rootTy st.frames store) b y.name = true)
     (hag : frameAgrees R.tc (R.val m f) store (m.afterRow st.id store evs).trace
       (R.rootTy st.frames store) b f.act dests [] o = true)
     (bound : m'.store = bindArgs store fresh args) (hlt : f.act.2 < fresh.2) :
@@ -7491,6 +7606,11 @@ private theorem Realized.StepFrom.callResultClear {fn j k fa : Nat} {b : Body Ty
   have hx0 : store.root? (.binding f.act y0.name) = some x := by
     rw [ny, ← hx, bound]
     exact ((BelowView.bind store fresh args).root (.binding f.act z.name) hlt).symm
+  cases np : R.tc.primitive t
+  case true =>
+    have root : R.rootTy st.frames store (.binding f.act name) = some t := by
+      simp [Realized.rootTy, stackRootTy, hs, point, hb, decl]
+    exact primitiveClear root np (qualified np y0 hy0 vy x hx0)
   obtain ⟨x', ts, hx', ht, locs, _, _, _⟩ := holder_of_frameAgrees hag hy0 vy
   obtain rfl := Option.some.inj (hx0.symm.trans hx')
   obtain ⟨l, hl, sel⟩ := List.any_eq_true.mp locs
@@ -7525,7 +7645,7 @@ private theorem Realized.StepFrom.callResultClear {fn j k fa : Nat} {b : Body Ty
     subst eq
     rcases prot with ⟨ap, _⟩ | ⟨eq, _⟩
     · have ne := (ap q List.mem_cons_self).2
-      simp [Held.selectsInside, Place.covers, Place.binding, ne, Ne.symm ne]
+      simp [Held.selectsInside, Place.covers, Place.binding, ne]
     · obtain rfl := (List.cons.inj eq).1
       simp [Held.selectsInside]
   | range q es =>
@@ -7533,7 +7653,7 @@ private theorem Realized.StepFrom.callResultClear {fn j k fa : Nat} {b : Body Ty
     subst eq
     rcases prot with ⟨_, ap⟩ | ⟨_, hb'⟩
     · have ne := (ap q rfl).2
-      simp [Held.selectsInside, Place.covers, Place.binding, ne, Ne.symm ne]
+      simp [Held.selectsInside, Place.covers, Place.binding, ne]
     · simp [Held.base] at hb'
 
 /-- A single-place holder can keep naming the binding. A range with
