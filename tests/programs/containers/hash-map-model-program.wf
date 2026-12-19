@@ -27,6 +27,7 @@ struct ModelState {
   count: u64;
   consistent: Bool;
   failures: u64;
+  first: u64;
   given: u64;
   given_keys: u64;
   given_values: u64;
@@ -42,8 +43,12 @@ struct ModelState {
   rng: u64;
 }
 
-fn model_fail(state: &ModelState) -> result: unit writes(state) {
+fn model_fail(state: &ModelState, why: u64) -> result: unit writes(state) {
+  doc "Counts a failed check and keeps the number of the first one, which the exit status reports.";
   set state^.failures = state^.failures +wrap 1_u64;
+  if state^.first == 0_u64 {
+    set state^.first = why;
+  }
   return unit;
 }
 
@@ -116,11 +121,11 @@ fn model_visit(env: &ModelState, key: &u64, value: &u64) -> result: unit reads(k
     set env^.hits[k] = env^.hits[k] +wrap 1_u64;
     if env^.consistent {
       if env^.values[k] != value^ {
-        model_fail(state: env);
+        model_fail(state: env, why: 1_u64);
       }
     }
   } else {
-    model_fail(state: env);
+    model_fail(state: env, why: 2_u64);
   }
   return unit;
 }
@@ -146,25 +151,25 @@ fn model_shrunk(live: u64) -> result: u64 pure {
 fn model_shape<const ceiling: u64>(map: &HashMap<u64, u64, ceiling>, buckets: u64, length: u64, state: &ModelState) -> result: unit reads(map), writes(state) {
   let actual_buckets = map^.cells.inner.len;
   if actual_buckets != buckets {
-    model_fail(state: state);
+    model_fail(state: state, why: 3_u64);
   }
   let actual_length = hash_map_len::<u64, u64, ceiling>(map: map);
   if actual_length != length {
-    model_fail(state: state);
+    model_fail(state: state, why: 4_u64);
   }
   if state^.consistent {
     if actual_length != state^.count {
-      model_fail(state: state);
+      model_fail(state: state, why: 5_u64);
     }
   }
   let room = model_room(buckets: actual_buckets);
   let capacity = hash_map_capacity::<u64, u64, ceiling>(map: map);
   if room > ceiling {
     if capacity != ceiling {
-      model_fail(state: state);
+      model_fail(state: state, why: 6_u64);
     }
   } else if capacity != room {
-    model_fail(state: state);
+    model_fail(state: state, why: 7_u64);
   }
   return unit;
 }
@@ -206,21 +211,21 @@ fn model_put<const ceiling: u64>(map: &HashMap<u64, u64, ceiling>, key: u64, val
     HashMapInserted() => {
       set after_length = length +wrap 1_u64;
       if length >= ceiling {
-        model_fail(state: state);
+        model_fail(state: state, why: 8_u64);
       }
       if state^.consistent {
         if previous != 0_u64 {
-          model_fail(state: state);
+          model_fail(state: state, why: 9_u64);
         }
       }
       let now_vacated = map^.vacated;
       if now_vacated != after_vacated {
         let reused = after_vacated -wrap 1_u64;
         if now_vacated != reused {
-          model_fail(state: state);
+          model_fail(state: state, why: 10_u64);
         }
         if after_vacated == 0_u64 {
-          model_fail(state: state);
+          model_fail(state: state, why: 11_u64);
         }
       }
     }
@@ -229,36 +234,36 @@ fn model_put<const ceiling: u64>(map: &HashMap<u64, u64, ceiling>, key: u64, val
         HashMapReplaced() => {
           if state^.consistent {
             if previous == 0_u64 {
-              model_fail(state: state);
+              model_fail(state: state, why: 12_u64);
             }
             if returned.key != key {
-              model_fail(state: state);
+              model_fail(state: state, why: 13_u64);
             }
             if returned.value != previous {
-              model_fail(state: state);
+              model_fail(state: state, why: 14_u64);
             }
           }
         }
         HashMapFull() => {
           set state^.fulls = state^.fulls +wrap 1_u64;
           if length < ceiling {
-            model_fail(state: state);
+            model_fail(state: state, why: 15_u64);
           }
           if returned.key != key {
-            model_fail(state: state);
+            model_fail(state: state, why: 16_u64);
           }
           if returned.value != value {
-            model_fail(state: state);
+            model_fail(state: state, why: 17_u64);
           }
           if state^.consistent {
             if previous != 0_u64 {
-              model_fail(state: state);
+              model_fail(state: state, why: 18_u64);
             }
           }
         }
       }
       if map^.vacated != after_vacated {
-        model_fail(state: state);
+        model_fail(state: state, why: 19_u64);
       }
       hash_map_pair_consume::<ModelConsume>(pair: returned, env: state);
     }
@@ -293,13 +298,13 @@ fn model_remove<const ceiling: u64>(map: &HashMap<u64, u64, ceiling>, key: u64, 
     Some(value: pair) => {
       if state^.consistent {
         if previous == 0_u64 {
-          model_fail(state: state);
+          model_fail(state: state, why: 20_u64);
         }
         if pair.key != key {
-          model_fail(state: state);
+          model_fail(state: state, why: 21_u64);
         }
         if pair.value != previous {
-          model_fail(state: state);
+          model_fail(state: state, why: 22_u64);
         }
         if key < state^.values.len {
           set state^.values[key] = 0_u64;
@@ -324,18 +329,18 @@ fn model_remove<const ceiling: u64>(map: &HashMap<u64, u64, ceiling>, key: u64, 
         set state^.shrinks = state^.shrinks +wrap 1_u64;
       }
       if map^.vacated != left {
-        model_fail(state: state);
+        model_fail(state: state, why: 23_u64);
       }
       model_shape::<ceiling>(map: map, buckets: target, length: live, state: state);
     }
     None() => {
       if state^.consistent {
         if previous != 0_u64 {
-          model_fail(state: state);
+          model_fail(state: state, why: 24_u64);
         }
       }
       if map^.vacated != vacated {
-        model_fail(state: state);
+        model_fail(state: state, why: 25_u64);
       }
       model_shape::<ceiling>(map: map, buckets: buckets, length: length, state: state);
     }
@@ -351,12 +356,12 @@ fn model_lookup<const ceiling: u64>(map: &HashMap<u64, u64, ceiling>, key: u64, 
       match found {
         Ok(value: seen) => {
           if seen != expected {
-            model_fail(state: state);
+            model_fail(state: state, why: 26_u64);
           }
         }
         Err(error: absent) => {
           if expected != 0_u64 {
-            model_fail(state: state);
+            model_fail(state: state, why: 27_u64);
           }
         }
       }
@@ -385,7 +390,7 @@ fn model_end_pass(state: &ModelState) -> result: unit writes(state) {
     for (k in 0_u64..512_u64) {
       if state^.stable[k] != 0_u64 {
         if state^.hits[k] == 0_u64 {
-          model_fail(state: state);
+          model_fail(state: state, why: 28_u64);
         }
       }
     }
@@ -405,7 +410,7 @@ fn model_run<const ceiling: u64>(mode: u64, loose: Bool, universe: u64, steps: u
   let values = array_filled::<u64, 512>(value: 0_u64);
   let stable = array_filled::<u64, 512>(value: 0_u64);
   let hits = array_filled::<u64, 512>(value: 0_u64);
-  let state = ModelState(values: values, stable: stable, hits: hits, count: 0_u64, consistent: consistent, failures: 0_u64, given: 0_u64, given_keys: 0_u64, given_values: 0_u64, back: 0_u64, back_keys: 0_u64, back_values: 0_u64, backings: 1_u64, shrinks: 0_u64, releases: 0_u64, fulls: 0_u64, passes: 0_u64, lent: 0_u64, rng: seed);
+  let state = ModelState(values: values, stable: stable, hits: hits, count: 0_u64, consistent: consistent, failures: 0_u64, first: 0_u64, given: 0_u64, given_keys: 0_u64, given_values: 0_u64, back: 0_u64, back_keys: 0_u64, back_values: 0_u64, backings: 1_u64, shrinks: 0_u64, releases: 0_u64, fulls: 0_u64, passes: 0_u64, lent: 0_u64, rng: seed);
   let env = ModelEnv(mode: mode, salt: 0_u64, loose: loose);
   let map = hash_map_new::<u64, u64, ceiling>(capacity: 0_u64);
   let width = universe;
@@ -428,7 +433,7 @@ fn model_run<const ceiling: u64>(mode: u64, loose: Bool, universe: u64, steps: u
       set calls = 0_u64;
     }
     if calls > 16384_u64 {
-      model_fail(state: &state);
+      model_fail(state: &state, why: 29_u64);
       set cursor = 0_u64;
       set calls = 0_u64;
       model_begin_pass(state: &state);
@@ -465,42 +470,52 @@ fn model_run<const ceiling: u64>(mode: u64, loose: Bool, universe: u64, steps: u
   hash_map_free::<ModelConsume, ceiling>(map: move map, env: &state);
   let freed = state.back -wrap before_free;
   if freed != remaining {
-    model_fail(state: &state);
+    model_fail(state: &state, why: 30_u64);
   }
   if state.back != state.given {
-    model_fail(state: &state);
+    model_fail(state: &state, why: 31_u64);
   }
   if state.back_keys != state.given_keys {
-    model_fail(state: &state);
+    model_fail(state: &state, why: 32_u64);
   }
   if state.back_values != state.given_values {
-    model_fail(state: &state);
+    model_fail(state: &state, why: 33_u64);
   }
   return state;
 }
 
 fn model_report(state: &ModelState, shrinks: u64, passes: u64, fulls: u64) -> result: u64 reads(state) {
-  doc "The run's failures, plus one when it did not exercise what it is for: at least the given shrinks, completed scan passes and full refusals, and under a consistent protocol a release of every bucket.";
-  let failures = state^.failures;
+  doc "Zero when the run passed; otherwise the number of its first failed check, or 35 to 38 when it did not exercise what it is for: at least the given shrinks, a release of every bucket under a consistent protocol, the given completed scan passes and full refusals.";
+  if state^.first != 0_u64 {
+    return state^.first;
+  }
   if state^.shrinks < shrinks {
-    set failures = failures +wrap 1_u64;
+    return 35_u64;
   }
   if state^.consistent {
     if state^.releases == 0_u64 {
-      set failures = failures +wrap 1_u64;
+      return 36_u64;
     }
   }
   if state^.passes < passes {
-    set failures = failures +wrap 1_u64;
+    return 37_u64;
   }
   if state^.fulls < fulls {
-    set failures = failures +wrap 1_u64;
+    return 38_u64;
   }
-  return failures;
+  return 0_u64;
+}
+
+fn model_status(run: u64, reason: u64) -> result: u8 pure {
+  doc "Exit status 40 times the run's position plus the reason, so one status names the trace and its first failed check.";
+  let base = run *wrap 40_u64;
+  let code = base +wrap reason;
+  let narrow = cvt.wrap::<u64, u8>(code);
+  return narrow;
 }
 
 fn main() -> status: ExitStatus pure {
-  doc "Six seeded random traces of the HashMap through public operations and its read-only shape fields, against an array model and the growth and shrink policy decisions: identity hashing, four shared homes, wrapping runs at a ceiling of 40 pairs, identity hashing at that ceiling, an inconsistent salted hash and an inconsistent equality. The backing count each trace's policy predicts is summed and compared with the count the allocation observer reports.";
+  doc "Six seeded random traces of the HashMap through public operations and its read-only shape fields, against an array model and the growth and shrink policy decisions: identity hashing, four shared homes, wrapping runs at a ceiling of 40 pairs, identity hashing at that ceiling, an inconsistent salted hash and an inconsistent equality. A failing trace exits with 40 times its position plus the number of its first failed check.";
   let false_value = False();
   let true_value = True();
   let identity = model_run::<1024>(mode: 0_u64, loose: false_value, universe: 512_u64, steps: 20000_u64, seed: 88172645463325252_u64);
@@ -511,27 +526,33 @@ fn main() -> status: ExitStatus pure {
   let loose = model_run::<40>(mode: 0_u64, loose: true_value, universe: 512_u64, steps: 12000_u64, seed: 7046029254386353131_u64);
   let identity_failures = model_report(state: &identity, shrinks: 20_u64, passes: 20_u64, fulls: 0_u64);
   if identity_failures != 0_u64 {
-    return exit_status(code: 21_u8);
+    let identity_status = model_status(run: 0_u64, reason: identity_failures);
+    return exit_status(code: identity_status);
   }
   let crowded_failures = model_report(state: &crowded, shrinks: 10_u64, passes: 10_u64, fulls: 0_u64);
   if crowded_failures != 0_u64 {
-    return exit_status(code: 22_u8);
+    let crowded_status = model_status(run: 1_u64, reason: crowded_failures);
+    return exit_status(code: crowded_status);
   }
   let wrapping_failures = model_report(state: &wrapping, shrinks: 5_u64, passes: 10_u64, fulls: 10_u64);
   if wrapping_failures != 0_u64 {
-    return exit_status(code: 23_u8);
+    let wrapping_status = model_status(run: 2_u64, reason: wrapping_failures);
+    return exit_status(code: wrapping_status);
   }
   let bounded_failures = model_report(state: &bounded, shrinks: 5_u64, passes: 10_u64, fulls: 10_u64);
   if bounded_failures != 0_u64 {
-    return exit_status(code: 24_u8);
+    let bounded_status = model_status(run: 3_u64, reason: bounded_failures);
+    return exit_status(code: bounded_status);
   }
   let salted_failures = model_report(state: &salted, shrinks: 1_u64, passes: 1_u64, fulls: 0_u64);
   if salted_failures != 0_u64 {
-    return exit_status(code: 25_u8);
+    let salted_status = model_status(run: 4_u64, reason: salted_failures);
+    return exit_status(code: salted_status);
   }
   let loose_failures = model_report(state: &loose, shrinks: 1_u64, passes: 1_u64, fulls: 0_u64);
   if loose_failures != 0_u64 {
-    return exit_status(code: 26_u8);
+    let loose_status = model_status(run: 5_u64, reason: loose_failures);
+    return exit_status(code: loose_status);
   }
   return exit_status(code: 0_u8);
 }
