@@ -7,13 +7,30 @@ L1's values (`Whitefoot/OpRows.lean`, `OpRowsFloat.lean`, `OpWindows.lean`,
 (`OpFacts.lean`, `OpMeaning.lean`), and the judgments of operations,
 subscripts, conditions, measures and window operations (`OpJudgments.lean`).
 Its statements are in `Whitefoot/OpStatements.lean` and
-`Whitefoot/OpProof/Groups.lean`, 35 rows of part L5 in
+`Whitefoot/OpProof/Groups.lean`, 36 rows of part L5 in
 `Whitefoot/theorems.txt`. Item 493 proved eight of the original statements.
 Item 507 split the remaining proofs into pieces that could be written at
 the same time, the owner's choice (its question `split`, option 1). This
 note records the statement corrections, the sample checks and how the
 proofs were split and joined. The note is deleted with `spec/next/` at the
 switch (C13).
+
+## Domain failures
+
+`TableDomainFailure` (#1257), proved in
+`Whitefoot/OpProof/DomainFailure.lean`, identifies exactly when
+`tableOperation` gives `domainFailureText` for the spelling it was passed.
+The spelling must resolve to an operation, the written type arguments must
+resolve, and the operation must give no value and report a false Domain
+[OP-17]. Each other error adds fewer characters to that same spelling.
+
+`divisionDomainFailure` specializes this equivalence to `/` with no type
+arguments. The operands must be in-range integers of one type, and the
+divisor must be zero or the operands must be the signed minimum and -1.
+`divDomain_unsigned` gives the zero criterion for unsigned integers.
+`signedMin_domainFails` and `not_onlyZeroForSigned` refute that criterion
+for `i64`. [Part L2](LEAN-L2.md#reading-an-infix-operand-through-a-reference)
+connects the operand to the machine's store.
 
 ## Two statements restated
 
@@ -110,7 +127,7 @@ graph LR
 | 860 | `Accumulate.lean` | the five `AccumulationIdentity…` statements, `AccumulationIdentityLaws` | none | `Family.ofRow` ties the combination to `row.eval` (`OpTable.lean`:178-185); `wrap_add_wrap` and `wrap_mul_wrap` give the wrap rows' associativity, and the bit rows go through `bitwiseK` (`Numeric.lean`:206) by induction on the bits |
 | 861 | `WindowFacts.lean` | `WindowRowFactsSound`, proved; `Layouts.HeadsFollowShapes` and `Layouts.ReadsBack` of the machine's layout | none | each row's facts from the view its layout reads back after the row stores it (`stored_view`): the stored view keeps the length at most the capacity, the head below a positive capacity and, outside a ring, at 0. The machine's layout reads back what it stores (`machine_readsBack`): the measures are read as written, and the slots `View.slots` lays out from the head are read back as the elements, exactly the length's number of them filled, since the rotation by the head is one to one (`viewCore_slots`, `count_rot`). A measure is the view's by `WindowLayout.measure`'s definition, so `LayoutMeasuresAgree` is not needed, nor `SubscriptInBoundsSelectsFilled`, which no fact reads |
 | 862 | `Windows.lean` | `PagedReplacementCopiesBounded`, `PageLengthBound`, `SubscriptInBoundsSelectsFilled`, `LayoutMeasuresAgree`, `ClearReleasesInOrder`, `FreeEmptyReleasesNoElement` | none | unfolding `pagedGrowthCopies`, `pageLength`, `WindowLayout.view` and the two rows |
-| 855 | `Compose.lean` | `ResultFactsSoundExact`, `ResultFactsSoundIntOther` and `ResultFactsSound`. All 35 L5 rows are `proved` | none | Apply the two integer-group implications to `cornerHullExact` and combine their results with `resultFactsSoundRest` by `resultFactsSound_of_groups` |
+| 855 | `Compose.lean` | `ResultFactsSoundExact`, `ResultFactsSoundIntOther` and `ResultFactsSound`. This completed the original 35 L5 rows | none | Apply the two integer-group implications to `cornerHullExact` and combine their results with `resultFactsSoundRest` by `resultFactsSound_of_groups` |
 
 `ResultFactsSound` is proved from three statements of
 `Whitefoot/OpProof/Groups.lean`, each `ResultFactsSound` restricted to one

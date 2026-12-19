@@ -1,0 +1,58 @@
+name: Rust builds for hosted fast checks
+description: Keep one archive per build and input revision. Only main publishes.
+inputs:
+  role:
+    description: The build to restore, static or tests.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Identify compatible builds of the requested revision
+      id: build
+      shell: bash
+      env:
+        ROLE: ${{ inputs.role }}
+        SETTINGS: ${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', '.github/fast-cargo.toml', 'compiler/Cargo.toml', 'compiler/Cargo.lock') }}
+      run: |
+        # A Git tree includes file names as well as bytes. In particular,
+        # renaming a rule table must give main a new key.
+        sources=$(git ls-tree HEAD -- compiler/src compiler/tests compiler/build.rs compiler/clippy.toml \
+          spec/kernel-spec.md spec/kernel-appendix.md spec/next/kernel-spec.md \
+          spec/next/kernel-appendix.md spec/next/rules | git hash-object --stdin)
+        prefix="fast-v2-$RUNNER_OS-$RUNNER_ARCH-$ROLE-${SETTINGS:?}-"
+        echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
+        echo "key=$prefix${sources:?}" >> "$GITHUB_OUTPUT"
+
+    - uses: actions/cache/restore@v4
+      id: cache
+      with:
+        path: compiler/target
+        key: ${{ steps.build.outputs.key }}
+        restore-keys: ${{ steps.build.outputs.prefix }}
+
+    - name: Match the files watched by Cargo's build script
+      shell: bash
+      run: python3 "$GITHUB_ACTION_PATH/input_times.py"
+
+    # A dispatch on main can check out an arbitrary work. Never write on
+    # that event. Warm each build with the same arguments as fast.yml.
+    - name: Update the build on main
+      id: warm
+      if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        ROLE: ${{ inputs.role }}
+      run: |
+        test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+        cargo fetch --locked --manifest-path compiler/Cargo.toml
+        case "$ROLE" in
+          static) make -C compiler lint ;;
+          tests) cargo test --manifest-path compiler/Cargo.toml --profile gate --config .github/fast-cargo.toml --no-run --locked --offline ;;
+          *) echo "Unknown build: $ROLE" >&2; exit 1 ;;
+        esac
+
+    - uses: actions/cache/save@v4
+      if: steps.warm.outcome == 'success'
+      with:
+        path: compiler/target
+        key: ${{ steps.build.outputs.key }}

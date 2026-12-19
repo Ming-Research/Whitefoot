@@ -28,6 +28,13 @@ pub(crate) enum ReadBase {
 }
 
 impl State<'_> {
+    #[cfg(test)]
+    pub(crate) fn reference_path(&mut self, value: IrValueId) -> Result<Option<(IrRootId, Path)>, StateFailure> {
+        let Some(targets) = self.path_targets(value, &mut Vec::new())? else { return Ok(None) };
+        let [(root, raw)] = targets.as_slice() else { return Ok(None) };
+        let named = self.root_named(*root)?;
+        Ok(self.convert(named, raw, Subscripts::Classes, None)?.map(|path| (*root, path)))
+    }
     /// The value at a place at `point`, where it names one place; a place
     /// through a reference that names several, or none known, has none.
     pub(crate) fn place_value(&mut self, point: Point, place: IrPlaceId) -> Result<Option<ValueId>, StateFailure> {
@@ -121,6 +128,11 @@ impl State<'_> {
                 subscripts.push(index);
             }
         }
+        self.read_binding(point, read, &subscripts)
+    }
+
+    /// Read with subscripts already resolved by the input's binder.
+    pub(crate) fn read_binding(&mut self, point: Point, read: &Read, subscripts: &[ValueId]) -> Result<Option<ValueId>, StateFailure> {
         let (binding, parameter) = match &read.root {
             Root::Parameter(position) => (self.parameter_binding(*position), true),
             Root::Local(binding) => (Some(*binding), false),
@@ -136,7 +148,7 @@ impl State<'_> {
                 else {
                     return Ok(None);
                 };
-                return self.read_from(ReadBase::Value(applied), &read.steps, &subscripts);
+                return self.read_from(ReadBase::Value(applied), &read.steps, subscripts);
             }
             _ => (None, false),
         };
@@ -150,7 +162,7 @@ impl State<'_> {
             (_, Some(ReadStep::Referent)) => &read.steps[1..],
             _ => read.steps.as_slice(),
         };
-        self.read_from(base, steps, &subscripts)
+        self.read_from(base, steps, subscripts)
     }
 
     /// Where a read of `binding` begins: for a read through a reference

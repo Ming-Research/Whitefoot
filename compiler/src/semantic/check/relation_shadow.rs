@@ -357,8 +357,13 @@ impl Checker<'_, '_> {
         site: Site,
         new: &Result<Formed<Read>, FormationFailure>,
     ) -> Option<DraftStop> {
-        let Err(FormationFailure::Refused { node, reason }) = new else {
-            return None;
+        let (node, reason, pending) = match new {
+            Err(FormationFailure::Refused { node, reason }) => (node, *reason, None),
+            Err(FormationFailure::Pending(read)) => {
+                let SemanticLocation::SourceNode(node, _) = &read.read;
+                (node, Refusal::PendingSpawnResult, Some(read))
+            }
+            _ => return None,
         };
         let tree = &self.types.declarations.tree;
         let Some(refused) = tree.node_with_path(node) else {
@@ -381,9 +386,12 @@ impl Checker<'_, '_> {
             SemanticIssueKind::RelationNotFormed {
                 place,
                 condition: reason.condition(),
-                reason: *reason,
+                reason,
                 form: relation_spelling(tree, refused),
-                mechanical_fix: super::repairs::relation_not_formed(*reason).to_owned(),
+                binding: pending.map(|read| read.binding.clone()),
+                declared_at: pending.map(|read| read.declaration.clone()),
+                join: pending.map(|read| read.join.clone()),
+                mechanical_fix: super::repairs::relation_not_formed(reason).to_owned(),
             },
         );
         Some(DraftStop {
@@ -542,7 +550,7 @@ impl Environment<'_, '_> {
         let usage = self
             .types
             .declarations
-            .use_at_roles(self.site.check_context, node, roles)
+            .resolved_use_at_roles(self.site.check_context, node, roles)
             .ok()?;
         match usage.target() {
             ResolvedTarget::Source { declaration, class } => Some((declaration, class)),
@@ -948,6 +956,10 @@ impl Env for Environment<'_, '_> {
 
     fn used_declaration(&self, pbase: NodeId) -> Option<DeclarationId> {
         self.used(pbase, &VALUE_ROLES).map(|(declaration, _)| declaration)
+    }
+
+    fn pending_read(&self, pbase: NodeId) -> Option<super::super::kernel::relation::PendingRead> {
+        self.types.declarations.pending_read(self.site.check_context, pbase, &VALUE_ROLES)
     }
 
     fn name(&self, place: NodeId, pbase: NodeId) -> Result<Name, Unanswered> {

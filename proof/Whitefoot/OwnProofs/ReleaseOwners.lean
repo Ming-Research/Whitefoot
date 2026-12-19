@@ -68,7 +68,7 @@ private theorem sibling_paths (c : Ctx Ty) (x : String) (t : Ty) (pre ss : List 
     intro a h
     have deeper (w : Ty) := ih w _ hpre (fun h => hs (List.mem_cons_of_mem _ h)) a
     cases hw : stepTy c.tc t s <;> cases s <;>
-      simp only [siblingReleases.go, hw, List.mem_append, List.not_mem_nil, false_or] at h
+      simp only [siblingReleases.go, hw, mem_sibling_walk, List.not_mem_nil, false_or] at h
     all_goals try exact deeper _ h
     all_goals try
       refine Or.elim h ?_ (deeper _)
@@ -289,7 +289,7 @@ variable {C P : Type} [Code C P] {R : Realized C P Ty} {m : Machine P}
 private theorem running_agrees (frames : R.ReachableFrames) (hr : R.Reached m)
     (run : RunningFrame R.code R.env m s st f) (hn : R.nodeOf f.point = some (fn, j))
     (hb : R.prog[fn]? = some b) (ha : R.stateAt fn j = some a) :
-    frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames) b f.act [] [] a = true := by
+    frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] a = true := by
   obtain ⟨_, hend, hs, hp, _, rest, he⟩ := run
   have stack := (frames m hr).2 hend s st hs
   rw [hp, he] at stack
@@ -310,9 +310,9 @@ private theorem agree_after (row : RowEventsAgree) (frames : R.ReachableFrames)
     (hj : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a)
     (hres : R.result m st f = .ok store evs ctl) (hnt : node.transfers = false) :
     let o := afterEvents (ctxAt R.tc (R.pr fn) b j) a node.evs
-    fitsIn R.tc store b f.act ctl.pendingDest.toList o = true ∧
-    ownersLive store b f.act ctl.pendingDest.toList ctl.releasedPlaces o = true ∧
-    refsTyped R.tc store (R.rootTy st.frames) b f.act o = true := by
+    fitsIn R.tc store b f.act ctl.pendingDest o = true ∧
+    ownersLive store b f.act ctl.pendingDest ctl.releasedPlaces o = true ∧
+    refsTyped R.tc store (R.rootTy st.frames store) b f.act o = true := by
   obtain ⟨ex, hp⟩ := Joins.final_pass hr.1.1 hr.1.2.1 hb
   obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp hj
   have hrec := hp.atNode lt
@@ -369,11 +369,12 @@ private theorem exit_releases (row : RowEventsAgree) (frames : R.ReachableFrames
       rw [hrel] at h
       exact h
     rw [← hroot]
-    exact whole_root hc.1.2 hcomp q hq
+    exact whole_root hc.1.2.1 hcomp q hq
 
 /-! ## Returns -/
 
-private theorem check_at (ok : Nat → Body Ty → Ctx Ty → AState Ty → Ev Ty → Bool)
+/-- A successful program-wide event check holds at each event in the state left by its prefix. -/
+theorem check_at (ok : Nat → Body Ty → Ctx Ty → AState Ty → Ev Ty → Bool)
     (hg : programEvsAll R.tc R.pr R.prog ok = true)
     (hb : R.prog[fn]? = some b) (hj : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a)
     {pre post : List (Ev Ty)} {e : Ev Ty} (h : node.evs = pre ++ e :: post) :
@@ -410,11 +411,11 @@ private theorem check_at (ok : Nat → Body Ty → Ctx Ty → AState Ty → Ev T
 omit [DecidableEq Ty] in
 private theorem primitive_quiet (law : LawfulCells tc) {t : Ty} (ht : tc.primitive t = true)
     {v : Owned} (hv : fitsTyExcept tc t v [] = true) : v.releaseWork = false := by
-  have hh := law.2.2.2.2 t ht
+  have hh := law.primitive_not_handle t ht
   cases v <;> first | rfl | simp [fitsTyExcept, fitsF, ht, hh] at hv
 
 private theorem return_last {c : Ctx Ty} {prog : Program Ty} {nodeOf : P → Option (Nat × Nat)}
-    {h : Option Owned} {es : List (Ev Ty)}
+    {h : List Owned} {es : List (Ev Ty)}
     (hc : controlMatches c fn prog nodeOf val a es store act (.ret h) = true) :
     ∃ pre src ref, es = pre ++ [.ret src ref] := by
   unfold controlMatches at hc
@@ -433,7 +434,7 @@ private theorem return_quiet (row : RowEventsAgree) (frames : R.ReachableFrames)
     (run : RunningFrame R.code R.env m s st f) (hn : R.nodeOf f.point = some (fn, j))
     (hb : R.prog[fn]? = some b) (hj : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a)
     (hf : nodeFormed (ctxAt R.tc (R.pr fn) b j) a node.evs = true)
-    {h : Option Owned} (hres : R.result m st f = .ok store evs (.ret h))
+    {h : List Owned} (hres : R.result m st f = .ok store evs (.ret h))
     (hc : controlMatches (ctxAt R.tc (R.pr fn) b j) fn R.prog R.nodeOf (R.val m f) a node.evs store
       f.act (.ret h) = true)
     (noArgs : ∀ i < b.params.length, store.root? (.binding f.act (tempName "arg" i)) = none)
@@ -487,7 +488,7 @@ private theorem ordinary_decl {prog : Program Ty} (hn : namesFormed prog = true)
 
 private theorem typed_ordinary {prog : Program Ty} {nodeOf : P → Option (Nat × Nat)}
     {frames : List (Frame P)} {t : Ty} {p : Place} (hn : namesFormed prog = true)
-    (ht : typedAt tc store (stackRootTy prog nodeOf frames) t p = true) : Ordinary p.root := by
+    (ht : typedAt tc store (stackRootTy prog nodeOf frames store) t p = true) : Ordinary p.root := by
   intro act x hx
   unfold typedAt at ht
   rw [hx] at ht
@@ -508,7 +509,7 @@ private theorem typed_ordinary {prog : Program Ty} {nodeOf : P → Option (Nat �
 
 private theorem entry_ordinary {prog : Program Ty} {nodeOf : P → Option (Nat × Nat)}
     {frames : List (Frame P)} (hn : namesFormed prog = true) (entries : Entries b store act)
-    (ht : refsTyped tc store (stackRootTy prog nodeOf frames) b act a = true)
+    (ht : refsTyped tc store (stackRootTy prog nodeOf frames store) b act a = true)
     {x : String} (hx : b.inRow x = true) {q : Place}
     (hq : q ∈ heldTargets store (.binding act (entryName x))) : Ordinary q.root := by
   unfold heldTargets at hq
@@ -537,14 +538,18 @@ private theorem entry_ordinary {prog : Program Ty} {nodeOf : P → Option (Nat �
         exact typed_ordinary hn (List.all_eq_true.mp held q mem)
 
 /-- A row check rules out a residual dereference. Thus even a cover can
-reach a reserved root only if the static location names it directly. -/
+reach a reserved root only if the static location names it directly. The
+location may select in a store `w` that holds `store`'s entry binding for a
+reference parameter it is rooted at. -/
 private theorem selected_root {prog : Program Ty} {nodeOf : P → Option (Nat × Nat)}
     {frames : List (Frame P)} (hn : namesFormed prog = true) (entries : Entries b store act)
-    (ht : refsTyped tc store (stackRootTy prog nodeOf frames) b act a = true)
-    {pr : Query Ty → Bool} {l : Loc Ty} {p : Place}
-    (hu : underRow tc pr b.row true l = true) (hc : concretizesB tc val store act l p = true) :
+    (ht : refsTyped tc store (stackRootTy prog nodeOf frames store) b act a = true)
+    {pr : Query Ty → Bool} {l : Loc Ty} {p : Place} {w : Store}
+    (hu : underRow tc pr b.row true l = true) (hc : concretizesB tc val w act l p = true)
+    (hentry : ∀ x, l.root = .refParam x →
+      w.root? (.binding act (entryName x)) = store.root? (.binding act (entryName x))) :
     Ordinary p.root ∨ ∃ x, l.root = .binding x ∧ p.root = .binding act x := by
-  have hsel : ∃ q ∈ selPlaces tc val store act l.known, q.covers p = true := by
+  have hsel : ∃ q ∈ selPlaces tc val w act l.known, q.covers p = true := by
     cases l with
     | path path => exact ⟨p, List.contains_iff_mem.mp hc, ov_covers_refl p⟩
     | cover anchor _ _ => exact List.any_eq_true.mp hc
@@ -580,8 +585,8 @@ private theorem selected_root {prog : Program Ty} {nodeOf : P → Option (Nat ×
     have hx : b.inRow x = true := List.any_eq_true.mpr ⟨e, he,
       (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp hw).1).1).1⟩
     have heq : heldTargets store (.binding act (entryName x)) =
-        ovPlaces (rootSel store act (.refParam x)) := by
-      simp only [heldTargets, rootSel]
+        ovPlaces (rootSel w act (.refParam x)) := by
+      simp only [heldTargets, rootSel, hentry x h]
       cases store.root? (.binding act (entryName x)) with
       | none => rfl
       | some v => cases v <;> rfl
@@ -593,7 +598,8 @@ private theorem selected_root {prog : Program Ty} {nodeOf : P → Option (Nat ×
 private abbrev Written (x : String) := machineName x = false
 
 omit [DecidableEq Ty] in
-private theorem event_names {prog : Program Ty} (hn : namesFormed prog = true) (hb : b ∈ prog) :
+/-- The source names of an event satisfy the program's reserved-name check. -/
+theorem event_names {prog : Program Ty} (hn : namesFormed prog = true) (hb : b ∈ prog) :
     ∀ n ∈ b.nodes, ∀ e ∈ n.evs, ∀ x ∈ e.names, Written x := by
   intro n hn' e he x hx
   have hall := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp hn b hb)).2
@@ -609,7 +615,9 @@ private theorem formation_names {prog : Program Ty} (hn : namesFormed prog = tru
   cases e <;> try exact True.intro
   all_goals
     intro x hx
-    exact h x (by simp [Ev.names, hx, SRoot.name?])
+    first
+      | cases hx
+      | exact h x (by simp [Ev.names, hx, SRoot.name?])
 
 private theorem good_in (hr : R.Reached m) (hb : R.prog[fn]? = some b) (hj : b.nodes[j]? = some node)
     (ha : R.stateAt fn j = some a) : Joins.Good (Joins.Allowed Written) a := by
@@ -655,7 +663,7 @@ the row, so the typing of entry targets must hold in that store. -/
 private theorem update_dest (hr : R.Reached m) (hb : R.prog[fn]? = some b)
     (hj : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a)
     (entries : Entries b store f.act) {o : AState Ty}
-    (ht : refsTyped R.tc store (R.rootTy st.frames) b f.act o = true)
+    (ht : refsTyped R.tc store (R.rootTy st.frames store) b f.act o = true)
     {pre : List (Ev Ty)} {p : RPlace Ty} {callee : Nat} {args : List (Arg Ty)} {ws : List (RPlace Ty)}
     (he : node.evs = pre ++ [.update p callee args ws]) {d : Place}
     (hd : (resolve (stateBeforeLast (ctxAt R.tc (R.pr fn) b j) a node.evs) p).any
@@ -672,7 +680,7 @@ private theorem update_dest (hr : R.Reached m) (hb : R.prog[fn]? = some b)
   unfold stateBeforeLast at hl
   rw [he, drop_last] at hl
   have hrow := List.all_eq_true.mp (Bool.and_eq_true_iff.mp hu).2 l hl
-  rcases selected_root names entries ht hrow hs with h | ⟨x, hx, heq⟩
+  rcases selected_root names entries ht hrow hs (fun _ _ => rfl) with h | ⟨x, hx, heq⟩
   · exact h
   · intro act y hy
     rw [heq] at hy
@@ -687,29 +695,29 @@ private def isTail : Ev Ty → Bool
 
 private def HasTail (node : Node Ty) := ∃ e ∈ node.evs, isTail e = true
 
-private inductive Destination (b : Body Ty) (node : Node Ty) : String → Prop
-  | source {x} : Written x → Destination b node x
-  | old (k) : Destination b node (tempName "old" k)
-  | covered (k i) : Destination b node (coverName k i)
-  | entry {x t} : (x, t, BindMode.ref) ∈ b.params → Destination b node (entryName x)
-  | arg {i} : HasTail node → i < b.params.length → Destination b node (tempName "arg" i)
+private inductive Destination (b : Body Ty) (e : Ev Ty) : String → Prop
+  | source {x} : Written x → Destination b e x
+  | old (k) : Destination b e (tempName "old" k)
+  | covered (k i) : Destination b e (coverName k i)
+  | entry {x t} : e.isTransfer = true → (x, t, BindMode.ref) ∈ b.params → Destination b e (entryName x)
+  | arg {i} : isTail e = true → i < b.params.length → Destination b e (tempName "arg" i)
 
 /-- Consumption removes a value. Only an actual write can introduce one. -/
-private def Targets (ok : String → Prop) (xs : List (SAccess Ty)) : Prop :=
-  ∀ z ∈ xs, z.kind = .write → ∀ l ∈ z.locs, Joins.Allowed ok l.root
+private def Targets (ok : String → Prop) (xs : List (SAccess Ty)) (kind : AccessKind := .write) : Prop :=
+  ∀ z ∈ xs, z.kind = kind → ∀ l ∈ z.locs, Joins.Allowed ok l.root
 
 section
 omit [DecidableEq Ty]
-variable {ok : String → Prop} {xs ys : List (SAccess Ty)}
+variable {ok : String → Prop} {xs ys : List (SAccess Ty)} {kind : AccessKind}
 
-private theorem targets_nil : Targets (Ty := Ty) ok [] := by simp [Targets]
+private theorem targets_nil : Targets (Ty := Ty) ok [] kind := by simp [Targets]
 
-private theorem targets_cons {k : AccessKind} {ls : List (Loc Ty)} {mark : Bool} :
-    Targets ok (⟨k, ls, mark⟩ :: xs) ↔
-    (k = .write → ∀ l ∈ ls, Joins.Allowed ok l.root) ∧ Targets ok xs := by
+private theorem targets_cons {k : AccessKind} {ls : List (Loc Ty)} {mark : Bool} {pl : Option (RPlace Ty)} :
+    Targets ok (⟨k, ls, mark, pl⟩ :: xs) kind ↔
+    (k = kind → ∀ l ∈ ls, Joins.Allowed ok l.root) ∧ Targets ok xs kind := by
   simp [Targets]
 
-private theorem targets_append : Targets ok (xs ++ ys) ↔ Targets ok xs ∧ Targets ok ys := by
+private theorem targets_append : Targets ok (xs ++ ys) kind ↔ Targets ok xs kind ∧ Targets ok ys kind := by
   constructor
   · exact fun h => ⟨fun z hz => h z (List.mem_append.mpr (.inl hz)),
       fun z hz => h z (List.mem_append.mpr (.inr hz))⟩
@@ -719,7 +727,7 @@ private theorem targets_append : Targets ok (xs ++ ys) ↔ Targets ok xs ∧ Tar
     · exact h.2 z hm
 
 private theorem targets_flatMap {α : Type} {ls : List α} {g : α → List (SAccess Ty)} :
-    Targets ok (ls.flatMap g) ↔ ∀ i ∈ ls, Targets ok (g i) := by
+    Targets ok (ls.flatMap g) kind ↔ ∀ i ∈ ls, Targets ok (g i) kind := by
   constructor
   · exact fun h i hi z hz => h z (List.mem_flatMap.mpr ⟨i, hi, hz⟩)
   · intro h z hz
@@ -728,7 +736,7 @@ private theorem targets_flatMap {α : Type} {ls : List α} {g : α → List (SAc
 
 private theorem targets_bindings {α : Type} {ls : List α} {name : α → String}
     (h : ∀ i ∈ ls, ok (name i)) :
-    Targets (Ty := Ty) ok (ls.map fun i => ⟨.write, [bindingLoc (name i)], false⟩) := by
+    Targets (Ty := Ty) ok (ls.map fun i => ⟨.write, [bindingLoc (name i)], false, none⟩) := by
   intro z hz _ l hl
   obtain ⟨i, hi, rfl⟩ := List.mem_map.mp hz
   rw [List.mem_singleton.mp hl]
@@ -793,11 +801,8 @@ private theorem targets_args (c : Ctx Ty) (a : AState Ty) (args : List (Arg Ty))
 
 private theorem typed_event {prog : Program Ty} (ht : callsTyped tc prog = true)
     (hb : prog[fn]? = some b) (hj : b.nodes[j]? = some node) {e : Ev Ty} (he : e ∈ node.evs) :
-    evTyped tc prog fn b e = true := by
-  obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp hb
-  have h := List.all_eq_true.mp ht fn (List.mem_range.mpr lt)
-  simp only [hb] at h
-  exact List.all_eq_true.mp (List.all_eq_true.mp h node (List.mem_of_getElem? hj)) e he
+    evTyped tc prog fn b e = true :=
+  (callsTyped_at ht hb (List.mem_of_getElem? hj) he).1
 
 private theorem tail_length {prog : Program Ty} (hb : prog[fn]? = some b)
     {g : Nat} {args : List (Arg Ty)} {ws : List (RPlace Ty)} {d : Option String}
@@ -815,27 +820,27 @@ private theorem tail_length {prog : Program Ty} (hb : prog[fn]? = some b)
   · contradiction
 
 omit [DecidableEq Ty] in
-private theorem targets_resolved (hg : Joins.Good (Joins.Allowed Written) a) {p : RPlace Ty}
+private theorem targets_resolved {e : Ev Ty} (hg : Joins.Good (Joins.Allowed Written) a) {p : RPlace Ty}
     (hp : Joins.Allowed Written p.root) :
-    ∀ l ∈ resolve a p, Joins.Allowed (Destination b node) l.root :=
+    ∀ l ∈ resolve a p, Joins.Allowed (Destination b e) l.root :=
   fun _ hl x hx => .source (resolved_name hg hp hl x hx)
 
 omit [DecidableEq Ty] in
-private theorem targets_binders {bs : List (String × Nat)} (hs : ∀ x ∈ bs.map Prod.fst, Written x) :
-    Targets (Ty := Ty) (Destination b node) (bs.map fun (x, _) => ⟨.write, [bindingLoc x], false⟩) :=
+private theorem targets_binders {e : Ev Ty} {bs : List (String × Nat)} (hs : ∀ x ∈ bs.map Prod.fst, Written x) :
+    Targets (Ty := Ty) (Destination b e) (bs.map fun (x, _) => ⟨.write, [bindingLoc x], false, none⟩) :=
   targets_bindings (name := Prod.fst) fun i hi => .source (hs _ (List.mem_map.mpr ⟨i, hi, rfl⟩))
 
 omit [DecidableEq Ty] in
-private theorem targets_covered (k : Nat) (cov : List Nat) (take : Bool) :
-    Targets (Ty := Ty) (Destination b node)
-      (if take then cov.map fun i => ⟨.write, [bindingLoc (coverName k i)], false⟩ else []) := by
+private theorem targets_covered {e : Ev Ty} (k : Nat) (cov : List Nat) (take : Bool) :
+    Targets (Ty := Ty) (Destination b e)
+      (if take then cov.map fun i => ⟨.write, [bindingLoc (coverName k i)], false, none⟩ else []) := by
   split
   · exact targets_bindings (name := coverName k) fun i _ => .covered k i
   · exact targets_nil
 
 private theorem targets_transfer {prog : Program Ty} (hn : namesFormed prog = true)
     (hb : c.body ∈ prog) (g n k : Nat) :
-    Targets (Destination c.body node) (evAccesses c a k (.transfer g n)) := by
+    Targets (Destination c.body (.transfer g n)) (evAccesses c a k (.transfer g n)) := by
   simp only [evAccesses, targets_flatMap]
   intro i _
   cases h : c.body.params[i]? with
@@ -843,10 +848,10 @@ private theorem targets_transfer {prog : Program Ty} (hn : namesFormed prog = tr
   | some p =>
     obtain ⟨x, t, mode⟩ := p
     have hm := List.mem_of_getElem? h
-    have hx : Destination c.body node x := .source (param_written hn hb hm)
+    have hx : Destination c.body (.transfer g n) x := .source (param_written hn hb hm)
     cases mode with
     | own => simp [hx]
-    | ref => simp [hx, Destination.entry (node := node) hm]
+    | ref => simp [hx, Destination.entry (e := .transfer g n) rfl hm]
 
 attribute [local simp] targets_covered
 
@@ -854,21 +859,21 @@ private theorem event_targets {prog : Program Ty} (hn : namesFormed prog = true)
     (ht : callsTyped c.tc prog = true) (hb : prog[fn]? = some c.body)
     (hj : c.body.nodes[j]? = some node) (hg : Joins.Good (Joins.Allowed Written) a)
     (k : Nat) (e : Ev Ty) (he : e ∈ node.evs) :
-    Targets (Destination c.body node) (evAccesses c a k e) := by
+    Targets (Destination c.body e) (evAccesses c a k e) := by
   have hs := event_names hn (List.mem_of_getElem? hb) node (List.mem_of_getElem? hj) e he
   have typed := typed_event ht hb hj he
   cases e with
   | init x _ | formRef x _ =>
-    simp [evAccesses, Destination.source (b := c.body) (node := node) (hs x (by simp [Ev.names]))]
+    simp [evAccesses, Destination.source (b := c.body) (hs x (by simp [Ev.names]))]
   | formRange x p lo hi =>
     simp only [evAccesses]
-    split <;> simp [Destination.source (b := c.body) (node := node) (hs x (by simp [Ev.names]))]
+    split <;> simp [Destination.source (b := c.body) (hs x (by simp [Ev.names]))]
   | assign p s =>
     have hp : Joins.Allowed Written p.root := fun x hx => hs x (by simp [Ev.names, hx, SRoot.name?])
     simp only [evAccesses, targets_append]
     refine ⟨⟨⟨by simp, targets_resolve c _ p⟩, ?_⟩, ?_⟩
     · split <;> simp [Destination.old]
-    · simpa using targets_resolved (b := c.body) (node := node) (hg.leaves c s.leaves) hp
+    · simpa using targets_resolved (b := c.body) (e := .assign p s) (hg.leaves c s.leaves) hp
   | update p g args ws =>
     simp only [evAccesses, targets_append]
     refine ⟨?_, targets_args c a args⟩
@@ -876,14 +881,18 @@ private theorem event_targets {prog : Program Ty} (hn : namesFormed prog = true)
   | swap p q =>
     have hp : Joins.Allowed Written p.root := fun x hx => hs x (by simp [Ev.names, hx, SRoot.name?])
     have hq : Joins.Allowed Written q.root := fun x hx => hs x (by simp [Ev.names, hx, SRoot.name?])
-    simpa [evAccesses] using And.intro (targets_resolved (b := c.body) (node := node) hg hp)
-      (targets_resolved (b := c.body) (node := node) hg hq)
-  | selectRef _ _ bs | select _ _ bs _ =>
-    have h := targets_binders (b := c.body) (node := node) (bs := bs)
+    simpa [evAccesses] using And.intro (targets_resolved (b := c.body) (e := .swap p q) hg hp)
+      (targets_resolved (b := c.body) (e := .swap p q) hg hq)
+  | selectRef p v bs =>
+    have h := targets_binders (b := c.body) (e := .selectRef p v bs) (bs := bs)
+      (fun x hx => hs x (by simp [Ev.names, hx]))
+    simp [evAccesses, h]
+  | select l v bs cov =>
+    have h := targets_binders (b := c.body) (e := .select l v bs cov) (bs := bs)
       (fun x hx => hs x (by simp [Ev.names, hx]))
     simp [evAccesses, h]
   | destructure l bs cov =>
-    have h := targets_binders (b := c.body) (node := node) (bs := bs)
+    have h := targets_binders (b := c.body) (e := .destructure l bs cov) (bs := bs)
       (fun x hx => hs x (by simp [Ev.names, hx]))
     simp [evAccesses, h]
   | call g args ws d tail =>
@@ -893,22 +902,24 @@ private theorem event_targets {prog : Program Ty} (hn : namesFormed prog = true)
       exact ⟨targets_args c a args, by simp⟩
     | true =>
       have len := tail_length hb typed
-      have ht' : HasTail node := ⟨_, he, rfl⟩
       simp only [evAccesses, ite_true, targets_append]
       refine ⟨targets_args c a args, targets_bindings (name := tempName "arg") ?_⟩
       intro i hi
-      exact .arg ht' (len ▸ List.mem_range.mp hi)
+      exact .arg rfl (len ▸ List.mem_range.mp hi)
   | pop p x =>
     have hp : Joins.Allowed Written p.root := fun y hy => hs y (by simp [Ev.names, hy, SRoot.name?])
-    have hx : Destination c.body node x := .source (hs x (by simp [Ev.names]))
+    have hx : Destination c.body (.pop p x) x := .source (hs x (by simp [Ev.names]))
     simp only [evAccesses, targets_append]
     refine ⟨targets_resolve c a p, ?_⟩
     simp [wordRead, hx]
     intro l hl
-    have h := targets_resolved (b := c.body) (node := node) hg hp l hl
+    have h := targets_resolved (b := c.body) (e := .pop p x) hg hp l hl
     cases l <;> exact h
   | transfer g n => exact targets_transfer hn (List.mem_of_getElem? hb) g n k
-  | read | test | branch | ret | share | scopeExit | storeRef => simp [evAccesses]
+  | atomicBegin x p g =>
+    simp [evAccesses, Destination.source (b := c.body) (hs x (by simp [Ev.names]))]
+  | read | test | branch | ret | share | scopeExit | storeRef | start | join | joinOne | handle | atomicEnd =>
+    simp [evAccesses]
 
 end
 
@@ -924,27 +935,33 @@ private theorem access_event (c : Ctx Ty) {k : Nat} {es : List (Ev Ty)} {z : SAc
     · obtain ⟨pre, d, post, i, eq, hd⟩ := ih h
       exact ⟨e :: pre, d, post, i, congrArg (List.cons e) eq, hd⟩
 
-private theorem recorded_write {dest : Option Place} (hr : R.Reached m)
+private theorem recorded_write {dest : List Place} {before : Nat → Option Store} (hr : R.Reached m)
     (hb : R.prog[fn]? = some b) (hj : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a)
     (entries : Entries b m.store f.act)
-    (ht : refsTyped R.tc m.store (R.rootTy st.frames) b f.act a = true)
-    (hm : accessesMatch R.tc (R.val m f) m.store f.act dest (RowEvent.accesses evs)
+    (ht : refsTyped R.tc m.store (R.rootTy st.frames m.store) b f.act a = true)
+    (hm : accessesMatch R.tc (R.val m f) m.store before f.act dest (RowEvent.accesses evs)
       (nodeAccesses (ctxAt R.tc (R.pr fn) b j) a node.evs) = true)
     {acc : Access} (hac : acc ∈ RowEvent.accesses evs) (hw : acc.kind = .write) :
     Ordinary acc.place.root ∨
-      ∃ x, acc.place.root = .binding f.act x ∧ Destination b node x := by
+      ∃ x e, acc.place.root = .binding f.act x ∧ e ∈ node.evs ∧ Destination b e x := by
   obtain ⟨_, _, _, typed, _, rows, _, _, names, _⟩ := hr.1
   let c := ctxAt R.tc (R.pr fn) b j
   have hat : nodeAt? R.tc R.prog R.pr fn j = some (c, a, node) := by
     simp only [nodeAt?, hb, Realized.ins_of_stateAt hb ha, Option.bind_some, id, hj] <;> rfl
-  obtain ⟨z, hz, hk, l, hl, hu, hc⟩ :=
+  obtain ⟨z, hz, hk, l, hl, hu, now, hc⟩ :=
     matchedNodeWrite hat rows hm hac (by simp [Access.writes, hw])
-  rcases selected_root names entries ht hu hc with h | ⟨x, hx, he⟩
+  have hentry : ∀ x, l.root = .refParam x →
+      (formationStore m.store now f.act l.known.root).root? (.binding f.act (entryName x)) =
+        m.store.root? (.binding f.act (entryName x)) := fun x h => by
+    rw [Joins.known_root, h]
+    exact Store.root?_setRoot_self _ _ _
+  rcases selected_root names entries ht hu hc hentry with h | ⟨x, hx, he⟩
   · exact .inl h
   obtain ⟨pre, e, post, k, hevs, hacc⟩ := access_event c hz
   have hg := good_before hr hb hj ha hevs
-  have dest := event_targets (c := c) names typed hb hj hg k e (by simp [hevs])
-  exact .inr ⟨x, he, dest z hacc (hk.symm.trans hw) l hl x hx⟩
+  have mem : e ∈ node.evs := by simp [hevs]
+  have dest := event_targets (c := c) names typed hb hj hg k e mem
+  exact .inr ⟨x, e, he, mem, dest z hacc (hk.symm.trans hw) l hl x hx⟩
 
 /-! ## Distinguishing the machine's names -/
 
@@ -967,7 +984,8 @@ private theorem entry_reserved (x : String) : ¬Written (entryName x) := by
 private theorem entry_inj {x y : String} (h : entryName x = entryName y) : x = y :=
   (String.append_right_inj "$in").mp h
 
-private theorem arg_inj {i j : Nat} (h : tempName "arg" i = tempName "arg" j) : i = j :=
+/-- Each argument in a preparation has its own temporary. -/
+theorem arg_inj {i j : Nat} (h : tempName "arg" i = tempName "arg" j) : i = j :=
   Nat.repr_inj.mp ((String.append_right_inj ("$" ++ "arg")).mp h)
 
 /-- The character immediately after the reserved prefix distinguishes
@@ -1001,23 +1019,189 @@ section
 omit [DecidableEq Ty]
 attribute [local simp] tag_arg tag_old tag_covered tag_entry
 
-private theorem Destination.arg_only {x : String} {i : Nat} (h : Destination b node x)
-    (he : x = tempName "arg" i) : HasTail node ∧ i < b.params.length := by
+private theorem Destination.arg_only {e : Ev Ty} {x : String} {i : Nat} (h : Destination b e x)
+    (he : x = tempName "arg" i) : isTail e = true ∧ i < b.params.length := by
   have ht := congrArg tag he
   cases h with
   | source hw => exact absurd (he ▸ hw) (arg_reserved i)
   | arg ht' hi => exact ⟨ht', arg_inj he ▸ hi⟩
   | old | entry | covered => simp at ht
 
-private theorem Destination.entry_only {x y : String} (h : Destination b node x)
-    (he : x = entryName y) : ∃ t, (y, t, BindMode.ref) ∈ b.params := by
+private theorem Destination.entry_only {e : Ev Ty} {x y : String} (h : Destination b e x)
+    (he : x = entryName y) : e.isTransfer = true ∧ ∃ t, (y, t, BindMode.ref) ∈ b.params := by
   have ht := congrArg tag he
   cases h with
   | source hw => exact absurd (he ▸ hw) (entry_reserved y)
-  | entry hm => exact ⟨_, entry_inj he ▸ hm⟩
+  | entry transfer hm => exact ⟨transfer, _, entry_inj he ▸ hm⟩
   | old | arg | covered => simp at ht
 
 end
+
+omit [DecidableEq Ty] in
+private theorem tail_event {e : Ev Ty} (h : isTail e = true) :
+    ∃ fn args writes dest, e = .call fn args writes dest true := by
+  cases e <;> try contradiction
+  case call fn args writes dest tail =>
+    cases tail <;> first | contradiction | exact ⟨_, _, _, _, rfl⟩
+
+/-- The reserved names an ordinary row can write are determined by the
+event containing the static access, even when several events share an argument slot. -/
+theorem ordinary_write_names {C P : Type} [Code C P] (d : RowContext C P Ty)
+    {pre post : List (Ev Ty)} {e : Ev Ty} {sa : SAccess Ty} {l : Loc Ty}
+    (events : d.node.evs = pre ++ e :: post)
+    (access : sa ∈ evAccesses d.context (pre.foldl (fun a ev => (evStep d.context a ev).1) d.input)
+      pre.length e) (write : sa.kind = .write) (loc : l ∈ sa.locs) :
+    (∀ x, l.root ≠ .binding (entryName x)) ∧
+    ∀ i, l.root = .binding (tempName "arg" i) → ∃ fn args writes dest, e = .call fn args writes dest true := by
+  obtain ⟨_, _, _, typed, _, _, _, _, names, _⟩ := d.reached.1
+  have mem : e ∈ d.node.evs := by simp [events]
+  have good := good_before d.reached d.body d.atNode d.state events
+  have targets := event_targets (c := d.context) names typed d.body d.atNode good pre.length e mem
+  have allowed := targets sa access write l loc
+  refine ⟨fun x hx => ?_, fun i hi => tail_event ((allowed _ hi).arg_only rfl).1⟩
+  exact List.any_eq_false.mp d.ordinary e mem ((allowed _ hx).entry_only rfl).1
+
+/-- Only the final suffix of a self-tail event writes arguments, in argument order. -/
+theorem tail_write_index (c : Ctx Ty) (a : AState Ty) (k fn : Nat) (args : List (Arg Ty))
+    (writes : List (RPlace Ty)) (dest : Option String) {offset i : Nat} {sa : SAccess Ty} {l : Loc Ty}
+    (atAccess : (evAccesses c a k (.call fn args writes dest true))[offset]? = some sa)
+    (write : sa.kind = .write) (loc : l ∈ sa.locs) (binding : l.root = .binding (tempName "arg" i)) :
+    let operands := args.flatMap fun | .own v => leafAccesses c a v | .ref p => resolveAccesses c a p
+    offset = operands.length + i ∧ i < args.length := by
+  let operands := args.flatMap fun | .own v => leafAccesses c a v | .ref p => resolveAccesses c a p
+  change (operands ++ (List.range args.length).map (fun j =>
+    (⟨.write, [bindingLoc (tempName "arg" j)], false, none⟩ : SAccess Ty)))[offset]? = some sa at atAccess
+  by_cases h : offset < operands.length
+  · rw [List.getElem?_append_left h] at atAccess
+    exact ((targets_args (ok := fun _ => False) c a args) _ (List.mem_of_getElem? atAccess) write _ loc _ binding).elim
+  · rw [List.getElem?_append_right (Nat.le_of_not_gt h), List.getElem?_map] at atAccess
+    cases hidx : (List.range args.length)[offset - operands.length]? with
+    | none => simp [hidx] at atAccess
+    | some j =>
+      simp only [hidx, Option.map_some, Option.some.injEq] at atAccess
+      subst sa
+      have index := (List.getElem?_eq_some_iff.mp hidx)
+      have hj : j = offset - operands.length := by simpa using index.2.symm
+      rw [List.mem_singleton.mp loc] at binding
+      have he : j = i := arg_inj (SRoot.binding.inj binding)
+      have lt := List.mem_range.mp (List.mem_of_getElem? hidx)
+      change offset = operands.length + i ∧ i < args.length
+      omega
+
+section
+variable {c : Ctx Ty} {ok : String → Prop}
+
+omit [DecidableEq Ty] in
+private theorem consumes_sym (b : Body Ty) (i : Sym) : Targets ok (symRead b i) .consume := by
+  unfold symRead
+  split <;> simp [Targets]
+
+attribute [local simp] targets_nil targets_cons targets_append targets_flatMap consumes_sym
+
+omit [DecidableEq Ty] in
+private theorem consumes_resolve (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) :
+    Targets ok (resolveAccesses c a p) .consume := by
+  obtain ⟨d, ss, he⟩ : ∃ d ss, writtenSteps c p = (d, ss) :=
+    ⟨(writtenSteps c p).1, (writtenSteps c p).2, rfl⟩
+  simp only [resolveAccesses, he, targets_append, targets_flatMap]
+  constructor
+  · split <;> simp
+  · intro n _
+    split <;> simp [wordRead] <;> split <;> simp
+
+attribute [local simp] consumes_resolve
+
+omit [DecidableEq Ty] in
+private theorem consumes_leaf (h : Joins.Good (Joins.Allowed Written) a) (l : Leaf Ty)
+    (names : ∀ x ∈ l.names, Written x) : Targets Written (leafAccesses c a l) .consume := by
+  cases l with
+  | lit => simp [leafAccesses]
+  | use p mode =>
+    have hp : Joins.Allowed Written p.root := fun x hx => names x (by simp [Leaf.names, SRoot.name?, hx])
+    cases mode <;> simp [leafAccesses]
+    exact fun _ hl => resolved_name h hp hl
+
+omit [DecidableEq Ty] in
+private theorem consumes_args (h : Joins.Good (Joins.Allowed Written) a) (args : List (Arg Ty))
+    (names : ∀ x ∈ args.flatMap Arg.names, Written x) :
+    Targets Written (args.flatMap fun | .own l => leafAccesses c a l | .ref p => resolveAccesses c a p) .consume := by
+  rw [targets_flatMap]
+  intro arg mem
+  cases arg with
+  | ref => simp
+  | own l =>
+    exact consumes_leaf h l fun x hx => names x (List.mem_flatMap.mpr ⟨_, mem, hx⟩)
+
+omit [DecidableEq Ty] in
+private theorem consumes_binders {α : Type} (xs : List α) (name : α → String) :
+    Targets (Ty := Ty) ok (xs.map fun x => ⟨.write, [bindingLoc (name x)], false, none⟩) .consume := by
+  intro sa mem
+  obtain ⟨x, _, rfl⟩ := List.mem_map.mp mem
+  intro h
+  cases h
+
+attribute [local simp] consumes_binders
+
+private theorem event_consumes (good : Joins.Good (Joins.Allowed Written) a) (k : Nat) (e : Ev Ty)
+    (names : ∀ x ∈ e.names, Written x) (ordinary : e.isTransfer = false) :
+    Targets Written (evAccesses c a k e) .consume := by
+  have root (p : RPlace Ty) (mem : ∀ x ∈ p.root.name?.toList, x ∈ e.names) : Joins.Allowed Written p.root :=
+    fun x hx => names x (mem x (by simp [hx, SRoot.name?]))
+  have leaves (ls : List (Leaf Ty)) (mem : ∀ x ∈ ls.flatMap Leaf.names, x ∈ e.names) :
+      Targets Written (ls.flatMap (leafAccesses c a)) .consume := by
+    rw [targets_flatMap]
+    exact fun l hl => consumes_leaf good l fun x hx => names x (mem x (List.mem_flatMap.mpr ⟨l, hl, hx⟩))
+  cases e with
+  | init x s | share x s _ =>
+    have h := leaves s.leaves (fun y hy => List.mem_cons_of_mem _ hy)
+    simpa [evAccesses] using h
+  | assign p s =>
+    have h := leaves s.leaves (fun y hy => List.mem_append.mpr (.inr hy))
+    simp only [evAccesses, targets_append, h, true_and]
+    split <;> simp
+  | ret s r =>
+    simpa only [evAccesses] using leaves ((s.map Src.leaves).getD []) (fun y hy => List.mem_append.mpr (.inl hy))
+  | select l _ _ _ | destructure l _ _ =>
+    have h := consumes_leaf (c := c) good l fun x hx => names x (by simp [Ev.names, hx])
+    simp only [evAccesses, targets_append, h, true_and]
+    split <;> simp
+  | call fn args ws dest tail =>
+    simp only [evAccesses, targets_append]
+    exact ⟨consumes_args good args fun x hx => names x (by simp [Ev.names, hx]), by split <;> simp⟩
+  | update p fn args ws =>
+    have hp := root p (fun y hy => List.mem_append.mpr (.inl (List.mem_append.mpr (.inl hy))))
+    simp only [evAccesses, targets_append, consumes_resolve, true_and]
+    refine ⟨?_, consumes_args good args fun x hx => names x (by simp [Ev.names, hx])⟩
+    cases targetConsumed c p <;> simp
+    exact fun _ hl => resolved_name good hp hl
+  | pop p dest =>
+    have hp := root p (fun y hy => List.mem_cons_of_mem _ hy)
+    simp [evAccesses, wordRead]
+    split <;> simp
+    intro l hl
+    have h := resolved_name good hp hl
+    cases l <;> exact h
+  | start fn args dest => simpa only [evAccesses] using leaves args (fun y hy => List.mem_append.mpr (.inl hy))
+  | transfer => cases ordinary
+  | formRange => simp only [evAccesses]; split <;> simp
+  | _ => simp [evAccesses]
+
+end
+
+/-- An ordinary event consumes through source names. The self transfer is the event that consumes argument temporaries. -/
+theorem ordinary_consume_names {C P : Type} [Code C P] (d : RowContext C P Ty)
+    {pre post : List (Ev Ty)} {e : Ev Ty} {sa : SAccess Ty} {l : Loc Ty}
+    (events : d.node.evs = pre ++ e :: post)
+    (access : sa ∈ evAccesses d.context (pre.foldl (fun a ev => (evStep d.context a ev).1) d.input)
+      pre.length e) (consume : sa.kind = .consume) (loc : l ∈ sa.locs) :
+    ∀ x, l.root ≠ .binding (entryName x) := by
+  obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := d.reached.1
+  have mem : e ∈ d.node.evs := by simp [events]
+  have good := good_before d.reached d.body d.atNode d.state events
+  have allowed := event_consumes (c := d.context) good pre.length e
+    (event_names names (List.mem_of_getElem? d.body) d.node (List.mem_of_getElem? d.atNode) e mem)
+    (Bool.eq_false_iff.mpr (List.any_eq_false.mp d.ordinary e mem))
+  exact fun x hx => entry_reserved x (allowed sa access consume l loc _ hx)
 
 /-! ## From the execution record to the store
 
@@ -1172,28 +1356,32 @@ private def TransferOnly (b : Body Ty) (node : Node Ty) :=
   ∃ g, node.evs = [.transfer g b.params.length]
 
 omit [DecidableEq Ty] in
-private theorem matched_consume {dest : Option Place} {as : List Access} {ss : List (SAccess Ty)}
-    (hm : accessesMatch tc val store act dest as ss = true) {x : String}
-    (hc : (⟨.consume, [bindingLoc x], false⟩ : SAccess Ty) ∈ ss) :
+private theorem matched_consume {entry : Store} {before : Nat → Option Store} {dest : List Place}
+    {as : List Access} {ss : List (SAccess Ty)}
+    (hm : accessesMatch tc val entry before act dest as ss = true) {x : String}
+    (hc : (⟨.consume, [bindingLoc x], false, none⟩ : SAccess Ty) ∈ ss) :
     ∃ z ∈ as, z.kind = .consume ∧ z.place = Place.binding act x := by
-  induction as generalizing ss with
+  induction as generalizing ss before with
   | nil => cases ss <;> simp [accessesMatch] at hm hc
   | cons z zs ih =>
     cases ss with
     | nil => contradiction
     | cons y ys =>
-      simp only [accessesMatch, accessMatches, Bool.and_eq_true] at hm
+      simp only [accessesMatch, Bool.and_eq_true] at hm
       rcases List.mem_cons.mp hc with he | he
       · subst y
-        obtain ⟨l, hl, hw⟩ := List.any_eq_true.mp hm.1.2
+        obtain ⟨_, _, hm1⟩ := any_witness hm.1
+        simp only [accessMatches, Bool.and_eq_true] at hm1
+        obtain ⟨l, hl, hw⟩ := List.any_eq_true.mp hm1.2
         rw [List.mem_singleton.mp hl] at hw
-        exact ⟨z, .head _, beq_iff_eq.mp hm.1.1.1.1,
+        exact ⟨z, .head _, beq_iff_eq.mp hm1.1.1.1,
           List.mem_singleton.mp (List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp hw).1)⟩
       · obtain ⟨a, ha, h⟩ := ih hm.2 he
         exact ⟨a, .tail _ ha, h⟩
 
-private theorem transfer_consumes {pr : Nat → Query Ty → Bool} {dest : Option Place} {as : List Access}
-    (hm : accessesMatch tc val store act dest as (nodeAccesses (ctxAt tc pr b j) a node.evs) = true)
+private theorem transfer_consumes {pr : Nat → Query Ty → Bool} {entry : Store} {before : Nat → Option Store}
+    {dest : List Place} {as : List Access}
+    (hm : accessesMatch tc val entry before act dest as (nodeAccesses (ctxAt tc pr b j) a node.evs) = true)
     (ht : TransferOnly b node) {i : Nat} (hi : i < b.params.length) :
     ∃ z ∈ as, z.kind = .consume ∧ z.place = Place.binding act (tempName "arg" i) := by
   obtain ⟨g, he⟩ := ht
@@ -1215,8 +1403,8 @@ private theorem row_bindings (frames : R.ReachableFrames) (hr : R.Reached m)
     (entries : Entries b m.store f.act)
     (args : ∀ act i, m.store.root? (.binding act (tempName "arg" i)) ≠ none →
       act = f.act ∧ i < b.params.length ∧ TransferOnly b node)
-    (hres : R.result m st f = .ok store evs ctl)
-    (hm : accessesMatch R.tc (R.val m f) m.store f.act ctl.pendingDest (RowEvent.accesses evs)
+    (hres : R.result m st f = .ok store evs ctl) {before : Nat → Option Store}
+    (hm : accessesMatch R.tc (R.val m f) m.store before f.act ctl.pendingDest (RowEvent.accesses evs)
       (nodeAccesses (ctxAt R.tc (R.pr fn) b j) a node.evs) = true) :
     RowBindings m.store store f.act b node := by
   have agree := running_agrees frames hr run hn hb ha
@@ -1226,18 +1414,18 @@ private theorem row_bindings (frames : R.ReachableFrames) (hr : R.Reached m)
   refine ⟨effect.acts, ?_, ?_⟩
   · intro act x hx
     rcases effect.kept _ hx with ⟨z, hz, hw, he⟩ | ⟨h, _⟩
-    · rcases recorded_write hr hb hj ha entries ht hm hz hw with h | ⟨y, hy, dest⟩
+    · rcases recorded_write hr hb hj ha entries ht hm hz hw with h | ⟨y, _, hy, _, dest⟩
       · exact absurd (h _ _ he) (entry_reserved x)
       · obtain ⟨heq, hname⟩ := Root.binding.inj (hy.symm.trans he)
-        exact .inr ⟨heq.symm, dest.entry_only hname⟩
+        exact .inr ⟨heq.symm, (dest.entry_only hname).2⟩
     · exact .inl h
   · intro act i hi
     rcases effect.kept _ hi with ⟨z, hz, hw, he⟩ | ⟨old, kept⟩
-    · rcases recorded_write hr hb hj ha entries ht hm hz hw with h | ⟨y, hy, dest⟩
+    · rcases recorded_write hr hb hj ha entries ht hm hz hw with h | ⟨y, e, hy, mem, dest⟩
       · exact absurd (h _ _ he) (arg_reserved i)
       · obtain ⟨heq, hname⟩ := Root.binding.inj (hy.symm.trans he)
         obtain ⟨tail, lt⟩ := dest.arg_only hname
-        exact ⟨heq.symm, lt, tail⟩
+        exact ⟨heq.symm, lt, e, mem, tail⟩
     · obtain ⟨rfl, lt, ht'⟩ := args act i old
       obtain ⟨z, hz, hc, he⟩ := transfer_consumes hm ht' lt
       exact absurd he (kept z hz hc)
@@ -1354,12 +1542,12 @@ An entry binding is local to a live activation and names a reference
 parameter of that frame's function. Only the top frame can have captured
 arguments, and its next row must be a transfer. -/
 
-private def SafeDest (dest : Option Place) := ∀ d, dest = some d → Ordinary d.root
+private def SafeDest (dests : List Place) := ∀ d ∈ dests, Ordinary d.root
 
 private structure Active (R : Realized C P Ty) (store : Store) (fs : List (Frame P)) : Prop where
   live : ∀ g ∈ fs, g.act ∈ store.acts
   distinct : (fs.map Frame.act).Nodup
-  dest : ∀ g ∈ fs, SafeDest g.dest
+  dest : ∀ g ∈ fs, SafeDest g.dests
   allocated : ∀ a x, store.root? (.binding a (entryName x)) ≠ none → a ∈ store.acts
   entries : ∀ g ∈ fs, ∀ fn j b, R.nodeOf g.point = some (fn, j) → R.prog[fn]? = some b →
     Entries b store g.act
@@ -1586,7 +1774,7 @@ private theorem callee_names {g : Nat} {args : List (String × Held)}
       · exact ⟨t, entry_inj he ▸ hm⟩
 
 private theorem Active.push (h : Active R store fs) {g : Frame P} {args : List (String × Held)}
-    (fresh : g.act ∉ store.acts) (dest : SafeDest g.dest) (callee : Callee R g.point args)
+    (fresh : g.act ∉ store.acts) (dest : SafeDest g.dests) (callee : Callee R g.point args)
     (empty : ∀ a i, store.root? (.binding a (tempName "arg" i)) = none) :
     Stack R (bindArgs store g.act args) (g :: fs) := by
   obtain ⟨ha, hk⟩ := bind_effect store g.act args
@@ -1642,14 +1830,23 @@ private theorem not_tail (tails : HasTail node → TailFacts b node) {e : Ev Ty}
     (he : node.evs.getLast? = some e) (hn : (isTail e || isExit e) = false) : ¬HasTail node :=
   fun ht => Bool.false_ne_true (hn.symm.trans ((tails ht).last e he))
 
-private theorem route (hg : tailCallsTransfer R.prog = true) (hr : R.Reached m)
+private theorem route (hseq : R.prog.sequential = true) (hg : tailCallsTransfer R.prog = true)
+    (hr : R.Reached m)
     (hb : R.prog[fn]? = some b) (hj : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a)
     (hf : nodeFormed (ctxAt R.tc (R.pr fn) b j) a node.evs = true)
     (entries : Entries b store f.act)
-    (ht : node.transfers = false → refsTyped R.tc store (R.rootTy st.frames) b f.act
+    (ht : node.transfers = false → refsTyped R.tc store (R.rootTy st.frames store) b f.act
       (afterEvents (ctxAt R.tc (R.pr fn) b j) a node.evs) = true)
     (hc : controlMatches (ctxAt R.tc (R.pr fn) b j) fn R.prog R.nodeOf (R.val m f) a node.evs
       store f.act ctl = true) : Route R fn b node ctl := by
+  have hnc : ctl.concurrent = false := by
+    cases hcon : ctl.concurrent with
+    | false => rfl
+    | true =>
+      obtain ⟨e, he, hce⟩ := controlMatches_concurrent hc hcon
+      have := Program.sequential_node hseq hb hj e (Ev.mem_of_getLast? he)
+      rw [hce] at this
+      cases this
   obtain ⟨_, _, _, typed, _, _, _, _, names, _⟩ := hr.1
   have tails := tail_facts hg typed hb hj
   have hs := event_names names (List.mem_of_getElem? hb) node (List.mem_of_getElem? hj)
@@ -1672,7 +1869,7 @@ private theorem route (hg : tailCallsTransfer R.prog = true) (hr : R.Reached m)
       have eq : g = fn := beq_iff_eq.mp (Bool.and_eq_true_iff.mp ty).1
       subst g
       exact ⟨0, beq_iff_eq.mp h, fun ht' => (not_tail tails hl rfl ht').elim⟩
-    · exact next p h
+    · exact next p (Bool.and_eq_true_iff.mp h).2
   case scopeExit es rs p => exact next p (Bool.and_eq_true_iff.mp hc).2
   case call entry args dest resume =>
     have h := (Bool.and_eq_true_iff.mp hc).2
@@ -1683,7 +1880,10 @@ private theorem route (hg : tailCallsTransfer R.prog = true) (hr : R.Reached m)
       refine ⟨not_tail tails hl rfl, next resume h.2, callee_names names h.1.1.1 h.1.1.2, ?_⟩
       intro q hq
       rw [h.1.2] at hq
-      obtain ⟨x, hx, rfl⟩ := Option.map_eq_some_iff.mp hq
+      obtain ⟨x, hx, rfl⟩ : ∃ x, d = some x ∧ Place.binding f.act x = q := by
+        cases d with
+        | none => cases hq
+        | some x => exact ⟨x, rfl, (List.mem_singleton.mp hq).symm⟩
       have hw := hs (.call g actual ws d false) (by simp [he]) x (by simp [Ev.names, hx])
       intro act y eq
       exact (Root.binding.inj eq).2 ▸ hw
@@ -1693,9 +1893,15 @@ private theorem route (hg : tailCallsTransfer R.prog = true) (hr : R.Reached m)
       refine ⟨not_tail tails hl rfl, next resume h.1.2, callee_names names h.1.1.1 h.1.1.2, ?_⟩
       intro q hq
       have hd := h.2
-      rw [hq] at hd
-      have hnt := no_transfer hf he (by intro _ _ eq; cases eq)
-      exact update_dest hr hb hj ha entries (ht hnt) he hd
+      cases dest with
+      | nil => cases hq
+      | cons d ds =>
+        cases ds with
+        | cons => contradiction
+        | nil =>
+          obtain rfl := List.mem_singleton.mp hq
+          have hnt := no_transfer hf he (by intro _ _ eq; cases eq)
+          exact update_dest hr hb hj ha entries (ht hnt) he hd
     · contradiction
   case ret =>
     have h := (Bool.and_eq_true_iff.mp hc).2
@@ -1717,7 +1923,9 @@ private theorem route (hg : tailCallsTransfer R.prog = true) (hr : R.Reached m)
       intro act y hy
       exact (Root.binding.inj hy).2 ▸ hw
     · contradiction
-  all_goals contradiction
+  all_goals first
+    | contradiction
+    | simp [Control.concurrent] at hnc
 
 /-- The same row facts are used before committing a control and in
 preservation by a step which can commit it. -/
@@ -1732,8 +1940,8 @@ private structure RowFacts (R : Realized C P Ty) (m : Machine P) (f : Frame P)
   bindings : RowBindings m.store store f.act b node
   route : Route R fn b node ctl
 
-private theorem row_facts (row : RowEventsAgree) (frames : R.ReachableFrames)
-    (hg : tailCallsTransfer R.prog = true)
+private theorem row_facts (hseq : R.prog.sequential = true) (row : RowEventsAgree)
+    (frames : R.ReachableFrames) (hg : tailCallsTransfer R.prog = true)
     (hr : R.Reached m) (run : RunningFrame R.code R.env m s st f)
     (hn : R.nodeOf f.point = some (fn, j)) (hs : Stack R m.store st.frames)
     (hres : R.result m st f = .ok store evs ctl) :
@@ -1757,33 +1965,39 @@ private theorem row_facts (row : RowEventsAgree) (frames : R.ReachableFrames)
   rw [he] at active
   have post := (active.row hn hb bindings).entries f (.head _) fn j b hn hb
   exact ⟨b, node, a, hb, hj, ha, hf, hc, bindings,
-    route (st := st) hg hr hb hj ha hf post
+    route (st := st) hseq hg hr hb hj ha hf post
       (fun hnt => (agree_after row frames hr run hn hb hj ha hres hnt).2.2) hc⟩
 
 /-! ## Pending releases and lifecycle writes -/
 
-private def NoReceivers (ps : List Pending) : Prop :=
-  ∀ o r, Pending.endOfLife o r ∈ ps → r = none
+-- Scope exits queue releases and those can end objects without a receiver.
+-- Only Control.tail queues a drop, and Route implements transfers by goto.
+private def SafePending (ps : List Pending) : Prop :=
+  ∀ p ∈ ps, match p with
+    | .release .. => True
+    | .endOfLife _ r => r = none
+    | .drop _ => False
 
 private def Valid (R : Realized C P Ty) (m : Machine P) : Prop :=
   m.ended = none → ∀ st, m.strands = [st] →
-    st.redirect = [] ∧ NoReceivers st.pending ∧ Stack R m.store st.frames
+    st.id = [] ∧ st.redirect = [] ∧ SafePending st.pending ∧ Stack R m.store st.frames
 
 section
 omit [DecidableEq Ty] [Code C P]
 variable {m' : Machine P} {ps : List Pending} {x : Strand P}
 
-private theorem NoReceivers.append {qs : List Pending} (h : NoReceivers ps) (h' : NoReceivers qs) :
-    NoReceivers (ps ++ qs) := by
-  intro o r hr
-  exact (List.mem_append.mp hr).elim (h o r) (h' o r)
+private theorem SafePending.append {qs : List Pending} (h : SafePending ps) (h' : SafePending qs) :
+    SafePending (ps ++ qs) := by
+  intro p hr
+  exact (List.mem_append.mp hr).elim (h p) (h' p)
 
 private theorem valid_set (hs : m.strands = [x]) (hid : st.id = x.id) (hd : st.redirect = [])
-    (hp : NoReceivers st.pending) (h : Stack R m.store st.frames) : Valid R (m.setStrand st) := by
+    (root : st.id = []) (hp : SafePending st.pending) (h : Stack R m.store st.frames) :
+    Valid R (m.setStrand st) := by
   intro _ y hy
   have eq : st = y := by simpa [Machine.setStrand, hs, hid] using hy
   subst y
-  exact ⟨hd, hp, h⟩
+  exact ⟨root, hd, hp, h⟩
 
 private theorem emit_store (m : Machine P) (s : StrandId) (ks : List EvKind) :
     (m.emit s ks).store = m.store := by unfold Machine.emit; split <;> rfl
@@ -1824,17 +2038,17 @@ private theorem create_preserves {hs : List ObjId} {o : ObjId} {w : Owned → Li
   rwa [Store.root?_setRoot_other _ _ (by intro h; cases h)] at hx
 
 private theorem handle_end {o : ObjId} (h : endHandle m s o none = .ok (m', ps)) :
-    m'.store = m.store ∧ NoReceivers ps := by
+    m'.store = m.store ∧ SafePending ps := by
   simp only [endHandle] at h
   repeat' split at h
   all_goals first
     | (cases h; done)
-    | (cases h; exact ⟨emit_store _ _ _, by simp [NoReceivers]⟩)
+    | (cases h; exact ⟨emit_store _ _ _, by simp [SafePending]⟩)
 
 private theorem handles_end {os : List ObjId} (h : endHandles m s os = .ok (m', ps)) :
-    m'.store = m.store ∧ NoReceivers ps := by
+    m'.store = m.store ∧ SafePending ps := by
   induction os generalizing m m' ps with
-  | nil => cases h; exact ⟨rfl, by simp [NoReceivers]⟩
+  | nil => cases h; exact ⟨rfl, by simp [SafePending]⟩
   | cons o os ih =>
     cases h1 : endHandle m s o none with
     | error _ => simp [endHandles, h1] at h
@@ -1851,7 +2065,7 @@ private theorem handles_end {os : List ObjId} (h : endHandles m s os = .ok (m', 
         exact ⟨hs'.trans hs, hp.append hq⟩
 
 private theorem release_keeps {w : Owned → List ObjId} {p : Place}
-    (h : release w m s p = .ok (m', ps)) : Preserves m.store m'.store ∧ NoReceivers ps := by
+    (h : release w m s p = .ok (m', ps)) : Preserves m.store m'.store ∧ SafePending ps := by
   simp only [release] at h
   split at h
   · rename_i v store _ hp
@@ -1860,7 +2074,7 @@ private theorem release_keeps {w : Owned → List ObjId} {p : Place}
     | ref | range =>
       cases h
       rw [emit_store]
-      exact ⟨kept, by simp [NoReceivers]⟩
+      exact ⟨kept, by simp [SafePending]⟩
     | owned v =>
       obtain ⟨he, hn⟩ := handles_end h
       rw [he]
@@ -1869,18 +2083,18 @@ private theorem release_keeps {w : Owned → List ObjId} {p : Place}
   · cases h
 
 private theorem life_keeps {o : ObjId} (h : endOfLife m s o none = .ok (m', ps)) :
-    m'.store = m.store ∧ NoReceivers ps := by
+    m'.store = m.store ∧ SafePending ps := by
   simp only [endOfLife] at h
   repeat' split at h
   all_goals first
     | (cases h; done)
-    | (cases h; exact ⟨emit_store _ _ _, by simp [NoReceivers]⟩)
+    | (cases h; exact ⟨emit_store _ _ _, by simp [SafePending]⟩)
 
 private theorem pending_keeps {p : Pending} {eff : List Effect}
     (hs : m.strands = [x]) (hid : st.id = x.id) (hd : st.redirect = [])
-    (hp : NoReceivers (p :: st.pending)) (stack : Stack R m.store st.frames)
+    (root : st.id = []) (hp : SafePending (p :: st.pending)) (stack : Stack R m.store st.frames)
     (h : pendingStep m st p = .next m' eff) : Valid R m' := by
-  have ht : NoReceivers st.pending := fun o r hm => hp o r (.tail _ hm)
+  have ht : SafePending st.pending := fun q hm => hp q (.tail _ hm)
   cases p with
   | release q w =>
     cases hr : release w m st.id q with
@@ -1890,9 +2104,10 @@ private theorem pending_keeps {p : Pending} {eff : List Effect}
       simp only [pendingStep, hr] at h
       cases h
       obtain ⟨kept, clean⟩ := release_keeps hr
-      exact valid_set ((release_strands hr).trans hs) hid hd (clean.append ht) (stack.keep kept)
+      exact valid_set ((release_strands hr).trans hs) hid hd root (clean.append ht) (stack.keep kept)
+  | drop act => exact (show False from hp _ (.head _)).elim
   | endOfLife o r =>
-    have he := hp o r (.head _)
+    have he : r = none := hp _ (.head _)
     subst r
     cases hr : endOfLife m st.id o none with
     | error _ => simp [pendingStep, hr] at h
@@ -1901,7 +2116,7 @@ private theorem pending_keeps {p : Pending} {eff : List Effect}
       simp only [pendingStep, hr] at h
       cases h
       obtain ⟨kept, clean⟩ := life_keeps hr
-      exact valid_set ((endOfLife_strands hr).trans hs) hid hd (clean.append ht) (kept.symm ▸ stack)
+      exact valid_set ((endOfLife_strands hr).trans hs) hid hd root (clean.append ht) (kept.symm ▸ stack)
 
 private theorem reached_dest (hd : st.redirect = []) (p : Place) : st.reached p = p := by
   unfold Strand.reached Strand.reach
@@ -1920,22 +2135,34 @@ private theorem valid_ended {v : Held} :
   unfold Machine.emit at he
   split at he <;> contradiction
 
-private theorem returned {d : Place} {v : Owned} {hs : List ObjId}
-    (hd : Ordinary d.root) (stack : Stack R m.store callers)
-    (h : lifecycleWrite m s hs d (.owned v) = .ok m') :
-    Stack R m'.store callers :=
-  stack.keep (lifecycle_preserves hd h)
+private theorem returned {hs : List ObjId} (ds : List Place) (vs : List Owned)
+    (hd : SafeDest ds) (stack : Stack R m.store callers)
+    (h : writePairs m s hs (ds.zip (vs.map Held.owned)) = .ok m') :
+    Stack R m'.store callers := by
+  induction vs generalizing m ds with
+  | nil => cases ds <;> cases h <;> exact stack
+  | cons v vs ih =>
+    cases ds with
+    | nil => cases h; exact stack
+    | cons d ds =>
+      change writePairs m s hs ((d, .owned v) :: ds.zip (vs.map Held.owned)) = .ok m' at h
+      cases hw : lifecycleWrite m s hs d (.owned v) with
+      | error _ => simp [writePairs, hw] at h
+      | ok z =>
+        simp only [writePairs, hw] at h
+        exact ih (m := z) (ds := ds) (fun p hp => hd p (.tail _ hp))
+          (stack.keep (lifecycle_preserves (hd d (.head _)) hw)) h
 
 private theorem return_keeps (hs : m.strands = [x]) (hid : st.id = x.id)
-    (hd : st.redirect = []) (hp : NoReceivers st.pending)
+    (hd : st.redirect = []) (root : st.id = []) (hp : SafePending st.pending)
     (ha : Active R m.store (f :: callers)) (row : RowBindings before m.store f.act b node)
-    (ht : ¬HasTail node) {r : Option Owned}
+    (ht : ¬HasTail node) {r : List Owned}
     (h : applyControl env m st f callers (.ret r) accs eff = .next m' e) : Valid R m' := by
   have hset : ∀ (m0 : Machine P) (y : Strand P), m0.strands = m.strands → y.id = st.id →
       y.redirect = st.redirect → y.pending = st.pending → Stack R m0.store y.frames →
       Valid R (m0.setStrand y) := by
     intro m0 y h0 hy hr hpend stack
-    exact valid_set (h0.trans hs) (hy.trans hid) (hr.trans hd) (hpend.symm ▸ hp) stack
+    exact valid_set (h0.trans hs) (hy.trans hid) (hr.trans hd) (hy.trans root) (hpend.symm ▸ hp) stack
   have dest := ha.dest f (.head _)
   cases callers with
   | nil =>
@@ -1943,7 +2170,7 @@ private theorem return_keeps (hs : m.strands = [x]) (hid : st.id = x.id)
       refine ⟨⟨by simp, by simp, by simp, ha.allocated, by simp⟩, ?_⟩
       intro _ _ _ _ _ he
       cases he
-    simp only [applyControl] at h
+    simp only [applyControl, root, List.isEmpty_nil, Bool.true_and, ↓reduceIte] at h
     repeat' split at h
     all_goals first
       | (cases h; done)
@@ -1951,34 +2178,48 @@ private theorem return_keeps (hs : m.strands = [x]) (hid : st.id = x.id)
       | (cases h; exact hset _ _ rfl rfl rfl rfl empty)
   | cons g rest =>
     have popped := ha.pop row ht
-    simp only [applyControl] at h
-    repeat' split at h
-    all_goals first
-      | (cases h; done)
-      | (cases h; exact valid_ended)
-      | (cases h; exact hset _ _ (Machine.emit_strands _ _ _) rfl rfl rfl
-          (by simp only [emit_store]; exact popped))
-      | (rename_i m2 hw
-         have hw' := lifecycleWrite_strands hw
-         have hs' : m2.strands = m.strands := by rw [hw']; simp only [Machine.emit_strands]
-         rw [reached_dest hd] at hw
-         have stack := returned (dest _ (by assumption)) (callers := g :: rest)
-           (by simp only [emit_store]; exact popped) hw
-         cases h
-         exact hset _ _ hs' rfl rfl rfl stack)
+    have pairs : (if !f.dests.isEmpty then (f.dests.map st.reached).zip (r.map Held.owned)
+                  else []) = (f.dests.map st.reached).zip (r.map Held.owned) := by
+      cases f.dests <;> rfl
+    have safe : SafeDest (f.dests.map st.reached) := by
+      intro p hp
+      obtain ⟨d, hmem, rfl⟩ := List.mem_map.mp hp
+      rw [reached_dest hd]
+      exact dest d hmem
+    simp only [applyControl, List.isEmpty_cons, Bool.and_false, Bool.false_eq_true,
+      ↓reduceIte, pairs] at h
+    split at h
+    · cases h
+    split at h
+    · cases h
+    split at h
+    · cases h
+    split at h
+    · cases h
+    split at h
+    · rename_i m2 hw
+      have hs' : m2.strands = m.strands := by
+        rw [writePairs_strands hw]
+        simp only [Machine.dropActivation, Machine.dropActivations, Machine.emit_strands]
+      have stack := returned (f.dests.map st.reached) r safe (callers := g :: rest)
+        (by simp only [Machine.dropActivation, Machine.dropActivations, List.foldl_cons,
+          List.foldl_nil, emit_store]; exact popped) hw
+      cases h
+      exact hset _ _ hs' rfl rfl rfl stack
+    · cases h
 
 private theorem control_keeps (hs : m.strands = [x]) (hid : st.id = x.id)
-    (hd : st.redirect = []) (hp : NoReceivers st.pending)
+    (hd : st.redirect = []) (root : st.id = []) (hp : SafePending st.pending)
     (hn : R.nodeOf f.point = some (fn, j)) (hb : R.prog[fn]? = some b)
     (ha : Active R m.store (f :: callers)) (row : RowBindings before m.store f.act b node)
     (fresh : (f.origin, (m.counts f.origin).acts) ∉ m.store.acts)
     (route : Route R fn b node ctl)
     (h : applyControl env m st f callers ctl accs eff = .next m' e) : Valid R m' := by
   have hset : ∀ (m0 : Machine P) (y : Strand P), m0.strands = m.strands → y.id = st.id →
-      y.redirect = st.redirect → NoReceivers y.pending → Stack R m0.store y.frames →
+      y.redirect = st.redirect → SafePending y.pending → Stack R m0.store y.frames →
       Valid R (m0.setStrand y) := by
     intro m0 y h0 hy hr hpend stack
-    exact valid_set (h0.trans hs) (hy.trans hid) (hr.trans hd) hpend stack
+    exact valid_set (h0.trans hs) (hy.trans hid) (hr.trans hd) (hy.trans root) hpend stack
   cases ctl
   case goto p =>
     simp only [applyControl] at h
@@ -1987,11 +2228,11 @@ private theorem control_keeps (hs : m.strands = [x]) (hid : st.id = x.id)
   case scopeExit es rs p =>
     have stack := ha.advance hn hb row (p := p) route
     have clean (qs : Releases) :
-        NoReceivers (st.pending ++ qs.map fun (q, w) => Pending.release q w) := by
+        SafePending (st.pending ++ qs.map fun (q, w) => Pending.release q w) := by
       apply hp.append
-      intro o r hm
-      obtain ⟨_, _, he⟩ := List.mem_map.mp hm
-      cases he
+      intro p hm
+      obtain ⟨⟨q, w⟩, _, rfl⟩ := List.mem_map.mp hm
+      exact True.intro
     simp only [applyControl] at h
     repeat' split at h
     all_goals first
@@ -2007,14 +2248,14 @@ private theorem control_keeps (hs : m.strands = [x]) (hid : st.id = x.id)
         m.store.root? (.binding a (tempName "arg" i)) = none := by
       exact Classical.byContradiction fun hx => ht (row.arg a i hx).2.2
     let g : Frame P := { point := entry, act := (f.origin, (m.counts f.origin).acts),
-                         dest, origin := f.origin }
+                         dests := dest, origin := f.origin }
     have stack := (ha.resume hn hr).push (g := g) fresh safe callee empty
     simp only [applyControl] at h
     cases h
     refine hset _ _ (by simp only [Machine.setCounts, Machine.emit_strands]) rfl rfl hp ?_
     simp only [Machine.setCounts, emit_store]
     exact stack
-  case ret r => exact return_keeps hs hid hd hp ha row route h
+  case ret r => exact return_keeps hs hid hd root hp ha row route h
   case create kind w v d p =>
     cases kind
     case shared =>
@@ -2040,20 +2281,37 @@ private theorem valid_start (R : Realized C P Ty) : Valid R (Machine.start R.cod
   intro _ st he
   simp only [Machine.start, List.cons.injEq] at he
   obtain rfl := he.1
-  refine ⟨rfl, by simp [NoReceivers], ⟨?_, ?_, ?_, ?_, ?_⟩, ?_⟩
+  refine ⟨rfl, rfl, by simp [SafePending], ⟨?_, ?_, ?_, ?_, ?_⟩, ?_⟩
   · simp [Machine.start]
   · simp
   · simp [SafeDest]
-  · simp [Machine.start, Store.root?]
-  · simp [Entries, Machine.start, Store.root?]
-  · simp [Ready, Machine.start, Store.root?]
+  · intro a x h
+    exact absurd (Machine.start_root?_none (fun _ e => by cases e)) h
+  · intro g _ fn j b _ _
+    unfold Entries
+    intro x h hx
+    rw [Machine.start_root?_none (fun _ e => by cases e)] at hx
+    cases hx
+  · unfold Ready
+    intro a i h
+    exact absurd (Machine.start_root?_none (fun _ e => by cases e)) h
 
-private theorem valid_reached (wf : ReachableWellFormed) (row : RowEventsAgree) (frames : R.ReachableFrames)
+private theorem valid_reached (hseq : R.prog.sequential = true) (wf : ReachableWellFormed)
+    (row : RowEventsAgree) (frames : R.ReachableFrames)
     (hg : tailCallsTransfer R.prog = true) (hr : R.Reached m) : Valid R m := by
   refine reaches_invariant (Valid R) (valid_start R) ?_ hr.2.2.1
-  intro y y' s hy ih step
+  intro y y' src hy ih step
   have reached : R.Reached y := ⟨hr.1, hr.2.1, hy, hr.2.2.2⟩
-  obtain ⟨x, hsts, mode, _⟩ := reached_shape hr.1 hy
+  obtain ⟨x, hsts, mode, _⟩ := reached_shape hseq hr.1 hy
+  cases src
+  case host => exact (RunShape.no_production hsts mode step).elim
+  case terminate =>
+    obtain ⟨_, hend, _⟩ := stepAt_terminate step
+    intro he
+    rw [hend] at he
+    contradiction
+  rename_i s
+  change stepBy R.code R.env y s = some y' at step
   obtain ⟨z, e, hss⟩ := stepBy_next step
   have eq : y' = commit z e := by
     unfold stepBy at step
@@ -2066,13 +2324,13 @@ private theorem valid_reached (wf : ReachableWellFormed) (row : RowEventsAgree) 
   obtain ⟨hend, ⟨st, hs, hcomp⟩, hexh⟩ := stepStrand_next_shape hss
   have hstx := RunShape.strand_eq hsts hs
   subst x
-  obtain ⟨hd, clean, stack⟩ := ih hend st hsts
+  obtain ⟨root, hd, clean, stack⟩ := ih hend st hsts
   cases hp : st.pending with
   | cons p rest =>
     rw [stepStrand_pending hend hs hcomp hexh hp] at hss
     rw [hp] at clean
     exact pending_keeps (st := {st with steps := st.steps + 1, pending := rest})
-      hsts rfl hd clean stack hss
+      hsts rfl hd root clean stack hss
   | nil =>
     rw [stepStrand_row hend hs hcomp hexh hp mode] at hss
     have hreach : ({st with steps := st.steps + 1} : Strand P).reach = st.reach := rfl
@@ -2087,13 +2345,13 @@ private theorem valid_reached (wf : ReachableWellFormed) (row : RowEventsAgree) 
       | stuck why => simp [hfr, hex] at hss
       | ok store evs ctl =>
         simp only [hfr, hex] at hss
-        obtain ⟨b, node, a, facts⟩ := row_facts row frames hg reached run hn stack hex
+        obtain ⟨b, node, a, facts⟩ := row_facts hseq row frames hg reached run hn stack hex
         rw [hfr] at stack
         have active := stack.active.row hn facts.body facts.bindings
         obtain ⟨hstore, horig, hstr⟩ := after_row y st.id store evs
         refine control_keeps (m := y.afterRow st.id store evs) (before := y.store)
           (st := {st with steps := st.steps + 1, frames := f :: callers})
-          (hstr.trans hsts) rfl hd clean hn facts.body ?_ ?_ ?_ facts.route hss
+          (hstr.trans hsts) rfl hd root clean hn facts.body ?_ ?_ ?_ facts.route hss
         · rw [hstore]
           exact active
         · rw [hstore]
@@ -2115,16 +2373,16 @@ accounts for every exiting owner, including at an entry return or when
 the input order does not let the control commit. -/
 theorem scopeAndReturn {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) :
     R.ScopeAndReturn := by
-  intro wf row _ frames _ _ graph m premises st f fn j runs store evs ctl result
+  intro hseq wf row _ frames _ _ graph m premises st f fn j runs store evs ctl result
   have hr := Realized.reached_of_premises premises
   obtain ⟨_, ⟨s, run⟩, hn⟩ := runs
-  obtain ⟨x, hsts, _, _⟩ := reached_shape hr.1 hr.2.2.1
+  obtain ⟨x, hsts, _, _⟩ := reached_shape hseq hr.1 hr.2.2.1
   have eq := RunShape.strand_eq hsts run.2.2.1
   subst x
   have hg := Bool.and_eq_true_iff.mp graph
   have tails := (Bool.and_eq_true_iff.mp hg.1).2
-  have stack := (valid_reached wf row frames tails hr run.2.1 st hsts).2.2
-  obtain ⟨b, node, a, facts⟩ := row_facts row frames tails hr run hn stack result
+  have stack := (valid_reached hseq wf row frames tails hr run.2.1 st hsts).2.2.2
+  obtain ⟨b, node, a, facts⟩ := row_facts hseq row frames tails hr run hn stack result
   constructor
   · intro ends rel n he
     subst ctl

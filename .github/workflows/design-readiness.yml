@@ -10,11 +10,9 @@
 # The wf-agents engine runs this workflow as one of its full workflows
 # (`ci.full` of wf-agents.toml), by hand on main's file, giving the commit to
 # merge (`commit`) and a value only its request knows (`call`), which the
-# run's name holds. Such a run checks out that commit and compares it with its
-# fork point from main, has a concurrency group of its own that no other run
-# cancels, and ends with the job `Test results`, which says how the check
-# ended as JUnit XML (.github/junit.py) in the artifact `test-results`, which
-# the engine reads. Every other run skips that job.
+# run's name holds. The run checks out the requested commit, has its own
+# concurrency group and ends with the job `Test results`. That job reports the
+# result as JUnit XML in the `test-results` artifact for the engine.
 name: design-readiness
 
 run-name: ${{ inputs.call && format('design-readiness {0} on {1}', inputs.call, inputs.runner) || '' }}
@@ -26,6 +24,11 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
+      batch_manifest:
+        description: Ordered batch and SHA-256 from the engine, with the full tail commit SHA and call
+        type: string
+        required: false
+        default: ''
       commit:
         description: The commit to check, for the wf-agents engine; empty for the branch the run is asked on
         required: false
@@ -49,6 +52,9 @@ concurrency:
   group: design-readiness-${{ inputs.call && format('call-{0}-', inputs.call) || '' }}${{ github.event.pull_request.number || github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.sha) || '' }}
   cancel-in-progress: ${{ !inputs.call }}
 
+env:
+  WHITEFOOT_LOT_MANIFEST: ${{ inputs.batch_manifest }}
+
 jobs:
   design-readiness:
     name: Design readiness
@@ -58,6 +64,8 @@ jobs:
     if: github.event_name != 'pull_request' || (!github.event.pull_request.draft && (github.event.pull_request.head.repo.full_name != github.repository || !startsWith(github.head_ref, 'work-')))
     runs-on: ubuntu-24.04
     timeout-minutes: 2
+    outputs:
+      lot: ${{ steps.base.outputs.lot }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -74,16 +82,21 @@ jobs:
         run: |
           git fetch --no-tags --prune origin +refs/heads/main:refs/remotes/origin/main
 
-      # A pull request checks out its merge commit, so the review base is
-      # main's tip; a main push compares with its previous tip. A run the
-      # engine asked for checks a commit that is not main's head though the
-      # run is asked on main: its base is its fork point from main.
+      # A batch dispatch uses the verified manifest base and the readiness
+      # check compares consecutive landings. Engine dispatches without a
+      # manifest use the merge base with origin/main. For other events
+      # design/skill/review-base.sh selects the review base.
       - name: Select the design review base
+        id: base
         env:
           PUSH_BEFORE: ${{ github.event.before }}
           ENGINE_COMMIT: ${{ inputs.commit }}
         run: |
-          if [ -n "$ENGINE_COMMIT" ]; then
+          if [ -n "$WHITEFOOT_LOT_MANIFEST" ]; then
+            lot=$(python3 -B .github/lot_manifest.py receipt design-readiness.yml)
+            echo "lot=$lot" >> "$GITHUB_OUTPUT"
+            design_review_base=$(python3 -B .github/lot_manifest.py base)
+          elif [ -n "$ENGINE_COMMIT" ]; then
             design_review_base=$(sh .github/merge-base.sh)
           else
             design_review_base=$(sh design/skill/review-base.sh "$GITHUB_EVENT_NAME" "$GITHUB_REF" "$PUSH_BEFORE")
@@ -95,7 +108,10 @@ jobs:
         run: make design-ready
 
   # Only in a run the engine asked for: how the check ended, as JUnit XML in
-  # the artifact `test-results`, which the engine reads (.github/junit.py).
+  # the artifact `test-results`, which the engine reads.
+  # The job writes the XML itself from the `needs` JSON and fetches nothing
+  # from the repository: a checkout needs github.com, and a runner that cannot
+  # reach it stalls the job to its time limit with no other job failed.
   results:
     name: Test results
     needs: [design-readiness]
@@ -103,16 +119,42 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.commit }}
-          sparse-checkout: .github
-          persist-credentials: false
       - name: Name the results
         env:
           NEEDS: ${{ toJSON(needs) }}
-        run: python3 -B .github/junit.py needs --out "$RUNNER_TEMP/junit/Test results.xml"
+          LOT_CHECK: ${{ needs.design-readiness.outputs.lot }}
+        run: |
+          python3 -B - <<'PY'
+          import json, os
+          from xml.sax.saxutils import escape, quoteattr
+          out = ['<?xml version="1.0" encoding="UTF-8"?>', '<testsuites>']
+          for key, value in json.loads(os.environ.get("NEEDS") or "{}").items():
+              result = (value or {}).get("result") or "unknown"
+              failed = result not in ("success", "skipped")
+              out.append(f'  <testsuite name={quoteattr(key)} tests="0" failures="0" errors="{int(failed)}" skipped="0">')
+              if failed:
+                  text = f"the job {key} ended in {result}; the run's list of jobs says which step"
+                  out.append(f"    <error message={quoteattr(text)}>{escape(text)}</error>")
+              out.append("  </testsuite>")
+          out.append("</testsuites>")
+          path = os.path.join(os.environ["RUNNER_TEMP"], "junit", "Test results.xml")
+          os.makedirs(os.path.dirname(path), exist_ok=True)
+          with open(path, "w", encoding="utf-8") as handle:
+              handle.write("\n".join(out) + "\n")
+          batch = os.environ.get("LOT_CHECK")
+          if batch:
+              receipt = json.loads(batch)
+              receipt["attempt"] = int(os.environ["GITHUB_RUN_ATTEMPT"])
+              with open(os.path.join(os.environ["RUNNER_TEMP"], "lot-check.json"), "w", encoding="utf-8") as handle:
+                  json.dump(receipt, handle)
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: test-results
           path: ${{ runner.temp }}/junit
+      - uses: actions/upload-artifact@v4
+        if: ${{ inputs.batch_manifest != '' }}
+        with:
+          name: lot-check-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/lot-check.json
+          if-no-files-found: error

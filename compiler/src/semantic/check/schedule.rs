@@ -81,6 +81,8 @@ impl Checker<'_, '_> {
         let const_parameter_types: HashMap<_, _> = self.types.const_generic_types().collect();
         let type_spellings = self.types.diagnostic_constant_type_spellings();
         let copy_type_parameters = self.types.copy_type_parameters();
+        #[cfg(test)]
+        let cancel_state = if records_states() { standard_cancel_state(self.types) } else { None };
         let supplied_definitions = if records_states() {
             self.types
                 .signatures
@@ -163,6 +165,8 @@ impl Checker<'_, '_> {
                 let functions = &*functions;
                 let names = CheckerNames::new(types, functions, &supplied_definitions);
                 let node = |path: &crate::NodePath| names.node(path);
+                #[cfg(test)]
+                let location = |path: &crate::NodePath| names.tree.source_line(path).ok();
                 let function = |id: crate::semantic::model::FunctionId| names.function(id);
                 let module = |id: crate::ModuleId| names.module(id);
                 let supplied = |id: crate::semantic::model::FunctionId| names.supplied(id);
@@ -171,10 +175,14 @@ impl Checker<'_, '_> {
                     contracts: &contracts,
                     rule_set: types.declarations.rule_set(),
                     constants: &types.checked_constants,
+                    #[cfg(test)]
+                    cancel_state,
                     nominals: &types.nominals,
                     elements: &types.elements,
                     names: SourceNames {
                         node: &node,
+                        #[cfg(test)]
+                        location: &location,
                         function: &function,
                         module: &module,
                         supplied: &supplied,
@@ -430,6 +438,8 @@ impl Checker<'_, '_> {
                     let functions = &*functions;
                     let names = CheckerNames::new(types, functions, &supplied_definitions);
                     let node = |path: &crate::NodePath| names.node(path);
+                    #[cfg(test)]
+                    let location = |path: &crate::NodePath| names.tree.source_line(path).ok();
                     let function = |id: crate::semantic::model::FunctionId| names.function(id);
                     let module = |id: crate::ModuleId| names.module(id);
                     let supplied = |id: crate::semantic::model::FunctionId| names.supplied(id);
@@ -438,10 +448,14 @@ impl Checker<'_, '_> {
                         contracts: &contracts,
                         rule_set: types.declarations.rule_set(),
                         constants: &types.checked_constants,
+                        #[cfg(test)]
+                        cancel_state,
                         nominals: &types.nominals,
                         elements: &types.elements,
                         names: SourceNames {
                             node: &node,
+                            #[cfg(test)]
+                            location: &location,
                             function: &function,
                             module: &module,
                             supplied: &supplied,
@@ -638,6 +652,19 @@ impl Checker<'_, '_> {
 #[cfg(test)]
 fn records_states() -> bool {
     super::super::kernel::state::recording::current().is_some()
+}
+
+/// Resolves the cancellation state declaration in the standard time module
+/// for the wait restoration experiments.
+#[cfg(test)]
+fn standard_cancel_state(types: &super::TypeContext<'_>) -> Option<crate::semantic::model::CheckedType> {
+    use crate::semantic::model::CheckedType;
+    let bundle = types.declarations.resolved.syntax().classified_bundle().source_bundle();
+    types.nominals.iter().filter(|nominal| nominal.name == "CancelState").find_map(|nominal| {
+        let module = bundle.module(types.nominal_module(nominal.id)?)?;
+        (module.package() == crate::Package::Standard && module.path() == ["time"])
+            .then_some(CheckedType::Nominal(nominal.id))
+    })
 }
 
 /// Never outside the compiler's own tests.

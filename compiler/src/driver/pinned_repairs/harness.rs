@@ -9,6 +9,7 @@ use super::super::{
 };
 use super::super::diagnostic::{DRAFT_ONLY_KINDS, relation_refusal_labels};
 use super::RepairPair;
+use super::module_pairs::{MODULE_PAIRS, ModulePair, check_module_pair};
 use crate::{CompilationStage, RelationRefusal, RuleSet, SourceInput};
 
 /// Every function a source declares, by the name its `fn` introduces.
@@ -299,6 +300,38 @@ fn checked<'pairs>(
         .collect()
 }
 
+fn checked_module_pairs(
+    pairs: &[&ModulePair],
+    check: impl Fn(&ModulePair) -> Result<String, String> + Sync,
+) -> Vec<Result<String, String>> {
+    crate::in_parallel(pairs, |pair| guarded(pair.name, || check(pair)))
+}
+
+#[test]
+fn module_pair_checks_report_failures_and_keep_later_results() {
+    let pair = |name| ModulePair {
+        name,
+        ..MODULE_PAIRS[0]
+    };
+    let error = pair("error");
+    let panic = pair("panic");
+    let later = pair("later");
+    let pairs = [&error, &panic, &later];
+    let results = checked_module_pairs(&pairs, |pair| match pair.name {
+        "error" => Err("not repaired".to_owned()),
+        "panic" => panic!("pair fixture panic"),
+        name => Ok(name.to_owned()),
+    });
+    assert_eq!(
+        results,
+        [
+            Err("not repaired".to_owned()),
+            Err("panic: the check panicked: pair fixture panic".to_owned()),
+            Ok("later".to_owned()),
+        ],
+    );
+}
+
 /// Checks every pinned pair under the active rules once for the whole test
 /// binary: each pair compiles several programs, and two tests read its
 /// result.
@@ -307,12 +340,11 @@ pub(super) fn run() -> &'static Run {
     RUN.get_or_init(|| {
         let mut printed = Vec::new();
         let mut results = checked(all_pairs(), RuleSet::Active, &mut printed);
-        results.extend(
-            super::module_pairs::MODULE_PAIRS
-                .iter()
-                .chain(super::module_kind_pairs::MODULE_KIND_PAIRS)
-                .map(|pair| guarded(pair.name, || super::module_pairs::check_module_pair(pair))),
-        );
+        let module_pairs: Vec<_> = MODULE_PAIRS
+            .iter()
+            .chain(super::module_kind_pairs::MODULE_KIND_PAIRS)
+            .collect();
+        results.extend(checked_module_pairs(&module_pairs, check_module_pair));
         results.extend(super::module_pairs::LIBRARY_GRAPH_PAIRS.iter().map(|pair| {
             guarded(pair.name, || {
                 super::module_pairs::check_library_graph_pair(pair)
@@ -457,6 +489,7 @@ const fn reason_label(reason: RelationRefusal) -> &'static str {
         RelationRefusal::NotARelation => "NotARelation",
         RelationRefusal::NoSuchStep => "NoSuchStep",
         RelationRefusal::UnboundRoot => "UnboundRoot",
+        RelationRefusal::PendingSpawnResult => "PendingSpawnResult",
         RelationRefusal::NoTwoVersions => "NoTwoVersions",
         RelationRefusal::NotAVariant => "NotAVariant",
         RelationRefusal::NotAnEqualityType => "NotAnEqualityType",

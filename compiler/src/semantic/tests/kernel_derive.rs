@@ -88,6 +88,142 @@ fn block_id(block: usize) -> IrBlockId {
     IrBlockId(u32::try_from(block).expect("a block id"))
 }
 
+#[test]
+fn the_first_concurrent_program_refutes_a_zero_trip_loop() {
+    use crate::ir::{IrRegionId, IrRegionKind};
+    use crate::semantic::kernel::state::loops::Iterations;
+
+    let first = include_str!("../../../../tests/programs/bound_context_block_end.wf");
+    let empty = first.replacen("0_u64..1_u64", "0_u64..0_u64", 1);
+    for (source, expected) in [(first, Outcome::Refuted), (empty.as_str(), Outcome::Proved)] {
+        let recording = Recording::keeping(&["main"]);
+        with_semantics(source.as_bytes(), |outcome| {
+            assert!(matches!(outcome, super::SemanticOutcome::Complete(_)), "{outcome:?}");
+        });
+        let (_, forms) = recording.finish();
+        let [form] = forms.as_slice() else {
+            panic!("one analysis form for main");
+        };
+        let mut regions = form.form.analysis.regions.iter().enumerate().filter_map(|(index, region)| {
+            matches!(region.kind, IrRegionKind::CountedLoop(_)).then_some(index)
+        });
+        let region = IrRegionId::from_index(regions.next().expect("a counted loop")).expect("its region id");
+        assert!(regions.next().is_none(), "one counted loop in main");
+
+        let mut state = form.state().expect("main's state forms");
+        let Iterations::Counted(counted) = state.counted_loop(region).expect("the loop forms") else {
+            panic!("the loop has a backedge");
+        };
+        // Only the first test sees the lower endpoint as the binder. The
+        // same source exit is reachable after the loop body has run.
+        let zero_trips = compare(&Sum::term(counted.lower), Written::GreaterEqual, &Sum::term(counted.upper))
+            .expect("the two endpoints form a comparison");
+        let result = judge(&mut state, counted.entry, &zero_trips).expect("the comparison is judged");
+        assert_eq!(result.outcome, expected);
+    }
+}
+
+#[test]
+fn the_first_concurrent_program_has_its_guard_at_atomic_body_entry() {
+    use crate::semantic::kernel::{sources::branches, wait_restoration::prepared_state};
+
+    let source = include_bytes!("../../../../tests/programs/bound_context_block_end.wf");
+    let recording = Recording::keeping(&["wait_until_set"]);
+    with_semantics(source, |outcome| {
+        assert!(matches!(outcome, super::SemanticOutcome::Complete(_)), "{outcome:?}");
+    });
+    let (_, forms) = recording.finish();
+    let [kept] = forms.as_slice() else {
+        panic!("one analysis form for the waiting context");
+    };
+    let (before, guard) = kept
+        .form
+        .blocks
+        .iter()
+        .enumerate()
+        .find_map(|(block, body)| {
+            body.instructions.iter().enumerate().find_map(|(index, instruction)| {
+                let IrInstruction::Analysis(IrAnalysisInstruction::Await { guard }) = instruction else {
+                    return None;
+                };
+                Some((Point::at(block, index).expect("the guard's point"), *guard))
+            })
+        })
+        .expect("the program has an atomic guard");
+    let mut state = prepared_state(kept).expect("the state and facts form");
+    let guard = state.class(guard).expect("the guard has a value");
+    let facts = branches::truth(&mut state, guard, true).expect("the guard forms a relation");
+    let [Fact::Relation(condition)] = facts.as_slice() else {
+        panic!("one condition for the guard: {facts:?}");
+    };
+    let after = Point { index: before.index + 1, ..before };
+    assert_ne!(judge(&mut state, before, condition).expect("entry query").outcome, Outcome::Proved);
+    assert_eq!(judge(&mut state, after, condition).expect("body query").outcome, Outcome::Proved);
+}
+
+#[test]
+fn wait_restoration_reads_the_checked_bound_join_locations() {
+    use crate::lowering::{WaitSite, WaitSiteKind, wait_sites};
+
+    let source = include_str!("../../../../tests/programs/bound_context_block_end.wf").replace(
+        "    atomic value = &cell {",
+        "    let retained = shared_share::<u64>(shared: &cell);\n    atomic value = &cell {",
+    );
+    let early = source.replace("    atomic value = &cell {", "    let observed = pending;\n    atomic value = &cell {");
+    let leaving = source.replace("      set value^ = 1_u64;\n    }", "      set value^ = 1_u64;\n    }\n    break @once;");
+    let unreachable = source.replace("      set value^ = 1_u64;\n    }", "      set value^ = 1_u64;\n    }\n    loop @forever {\n    }");
+    for (source, before) in [
+        (source.as_str(), Some(None)),
+        (early.as_str(), Some(Some(2))),
+        (leaving.as_str(), Some(Some(3))),
+        (unreachable.as_str(), None),
+    ] {
+        let recording = Recording::keeping(&["main"]);
+        with_semantics(source.as_bytes(), |outcome| {
+            assert!(matches!(outcome, super::SemanticOutcome::Complete(_)), "{outcome:?}");
+        });
+        let (_, forms) = recording.finish();
+        let [kept] = forms.as_slice() else { panic!("one analysis form for main") };
+        let sites = wait_sites(&kept.form, &kept.function).expect("the checked join plan has locations");
+        let joined = |kind| {
+            sites.iter().copied().find(|site: &WaitSite| site.kind == kind).expect("one site of this kind")
+        };
+        let start = joined(WaitSiteKind::Start { bound: true });
+        let plan = &kept.function.waiting.context_awaits[0];
+        assert_eq!(plan.before, before.flatten());
+        let Some(statement) = before else {
+            assert!(!sites.iter().any(|site| site.kind == WaitSiteKind::JoinBound));
+            continue;
+        };
+        let join = joined(WaitSiteKind::JoinBound);
+        let exit = sites.iter().find(|site| matches!(site.kind, WaitSiteKind::AtomicExit { .. })).expect("an atomic exit");
+        assert_eq!(start.region, join.region);
+        assert_eq!(join.block, exit.block);
+        // [WAIT-3] The join is this start's own delivery. Its instructions
+        // carry the starting statement's region, and the first instruction
+        // after them is the one the plan joins before.
+        let launch = &kept.form.blocks[start.block.index()].instructions[start.index];
+        let body = &kept.form.blocks[join.block.index()];
+        assert!(matches!((launch, body.instructions.get(join.index)), (
+            IrInstruction::Analysis(IrAnalysisInstruction::ContextStart { start: launched, .. }),
+            Some(IrInstruction::Analysis(IrAnalysisInstruction::ContextAwait { start: awaited, .. })),
+        ) if launched == awaited), "the join site is the start's delivery");
+        let after = (join.index..body.instructions.len())
+            .find(|&index| body.origins[index].statement != join.region)
+            .expect("an instruction follows the delivery");
+        if statement == Some(2) {
+            let read = body.instructions.iter().zip(&body.origins).position(|(instruction, origin)| {
+                matches!(instruction, IrInstruction::Analysis(IrAnalysisInstruction::Read { .. }))
+                    && kept.names.nodes[origin.node.index()].as_deref() == Some("pending")
+            }).expect("the first use reads pending");
+            assert_eq!(after, read, "join before the first read of pending");
+        } else {
+            assert_eq!(join.index, exit.index);
+            assert!(matches!(body.instructions.get(after), Some(IrInstruction::Analysis(IrAnalysisInstruction::Release { .. }))));
+        }
+    }
+}
+
 /// Runs `run` on the state of the function `name` of `items`, once for each
 /// of its local invariants, with the invariant's point, name and relation
 /// over the state's values.

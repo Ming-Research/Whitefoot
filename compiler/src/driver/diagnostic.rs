@@ -1163,7 +1163,7 @@ variant_names! {
         Requirement, Postcondition, TypeInvariant, LoopHeaderInvariant, LocalInvariant,
     }
     RelationRefusal {
-        Product, NotAValue, NotAnInteger, NotARelation, NoSuchStep, UnboundRoot,
+        Product, NotAValue, NotAnInteger, NotARelation, NoSuchStep, UnboundRoot, PendingSpawnResult,
         NoTwoVersions, NotAVariant, NotAnEqualityType, BinderUnread, ManyBinders,
         ConflictingVariants,
     }
@@ -1367,10 +1367,11 @@ report_kind_fn!(report_semantic_kind, SEMANTIC_KINDS, SemanticIssueKind;
     InvalidRangeClause { reason, mechanical_fix };
     UndischargedRangeFact { fact, site, missing, mechanical_fix };
     UndischargedApart { pair, mechanical_fix };
+    PendingSpawnResult { binding, declared_at, join, mechanical_fix };
     InvalidInvariant { reason, mechanical_fix };
     InvalidTypeInvariant { reason, mechanical_fix };
     TypeInvariantWritableField { field, mechanical_fix };
-    RelationNotFormed { place, condition, reason, form: source, mechanical_fix };
+    RelationNotFormed { place, condition, reason, form: source, binding, declared_at, join, mechanical_fix };
     UnprovedObligation { obligation: source, disposition, mechanical_fix };
     UndischargedRelation { place, clause, instance: source, atom: source, disposition, mechanical_fix };
     UndischargedTypeInvariant { type_invariant, instantiated_goal: source, disposition, mechanical_fix };

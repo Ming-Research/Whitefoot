@@ -126,7 +126,18 @@ pub(crate) fn judge_with(
 /// One whose problem is over a ceiling is not [DER-2].
 pub(crate) fn contradictory(state: &mut State<'_>, point: Point) -> Result<(bool, Work), StateFailure> {
     let facts = state.facts(point)?;
-    match form(state, point, &facts, None)? {
+    contradictory_from(state, point, &facts)
+}
+
+#[cfg(test)]
+pub(crate) fn contradictory_with(state: &mut State<'_>, point: Point, extra: &[Fact]) -> Result<bool, StateFailure> {
+    let mut facts = state.facts(point)?;
+    facts.extend_from_slice(extra);
+    Ok(contradictory_from(state, point, &facts)?.0)
+}
+
+fn contradictory_from(state: &mut State<'_>, point: Point, facts: &[Fact]) -> Result<(bool, Work), StateFailure> {
+    match form(state, point, facts, None)? {
         Formed::Over(_) => Ok((false, Work::default())),
         Formed::Problems(problems) => Ok(problems.negation.contradictory()),
     }

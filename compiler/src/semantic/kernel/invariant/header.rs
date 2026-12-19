@@ -9,17 +9,19 @@
 //! entered.
 //!
 //! The base batch is judged as the walk enters the header, every entering
-//! arm's block walked before it; each next-header batch as the walk ends a
-//! block with a backedge to the header. The answers are put in the header's
-//! input order once the walk ends: the base input, then each next-header
-//! input in source order.
+//! arm's block walked before it. Once the last next input has been
+//! walked, judge those inputs in source order, before any shared update.
 //!
 //! The active checker records a loop's affine header invariants; one
 //! written as a range clause its range judgment judges with no record, so
 //! the walk owes it as a draft-only goal ([`DraftKind::RangeHeaderInvariant`])
 //! in the same batch.
 
-use std::cmp::Ordering;
+use crate::ir::analysis::LoopInputs;
+use crate::semantic::model::BindingId;
+use super::super::sources::operations::{relation, sum};
+use super::super::sources::contracts::clause_roots;
+use super::super::relation::{DomainSide, Root, Version, Written};
 
 use super::super::derive::Outcome;
 use super::super::relation::{Formed as FormedRelation, Read};
@@ -30,8 +32,8 @@ use super::super::sources::{Claim, Goal, Slot, Unsupported, Walk, payloads};
 use super::super::state::facts::Fact;
 use super::super::state::{EdgeId, Point, State, StateFailure};
 use crate::NodePath;
-use crate::ir::{IrAnalysisInstruction, IrBlockId, IrInstruction, IrProof, IrRegionKind};
-use crate::semantic::model::{CheckedLoopId, CheckedStatement};
+use crate::ir::{IrAnalysisInstruction, IrBlockId, IrInstruction, IrProof};
+use crate::semantic::model::CheckedLoopId;
 
 /// One member of a loop's batch: its record, where the active checker
 /// forms one, the node it is owed at, its clause as written and its
@@ -44,86 +46,19 @@ pub(crate) struct Member {
     relation: FormedRelation<Read>,
 }
 
-/// A loop's header invariants, in written order, and the points of its
-/// header's inputs in the order their answers are given: each base input,
-/// then each next-header input in source order.
-#[derive(Clone, Debug, Default)]
+/// The inputs of one batch are the cleaned-up, unmerged predecessors
+/// in source order. They each end with an unconditional jump.
 pub(crate) struct Batch {
     members: Vec<Member>,
-    inputs: Vec<Point>,
-}
-
-/// The loop whose header is `header`: the innermost loop region whose
-/// blocks hold it.
-fn loop_of(state: &State<'_>, header: IrBlockId) -> Option<CheckedLoopId> {
-    state
-        .form()
-        .analysis
-        .regions
-        .iter()
-        .filter_map(|region| match region.kind {
-            IrRegionKind::Loop(id) | IrRegionKind::CountedLoop(id) if region.blocks.contains(&header.0) => {
-                Some((region.blocks.start, id))
-            }
-            _ => None,
-        })
-        .max_by_key(|(start, _)| *start)
-        .map(|(_, id)| id)
-}
-
-/// The `continue` statements of `statements` to the loop `target`, in
-/// source order.
-fn continues_to(statements: &[CheckedStatement], target: CheckedLoopId, found: &mut Vec<NodePath>) {
-    for statement in statements {
-        match statement {
-            CheckedStatement::Continue { node_path, target: to, .. } if *to == target => found.push(node_path.clone()),
-            CheckedStatement::Match { arms, .. } | CheckedStatement::ValueMatchLet { arms, .. } => {
-                for arm in arms {
-                    continues_to(&arm.body, target, found);
-                }
-            }
-            CheckedStatement::Loop { body, .. }
-            | CheckedStatement::CountedRange { body, .. }
-            | CheckedStatement::Atomic { body, .. } => continues_to(body, target, found),
-            _ => {}
-        }
-    }
-}
-
-/// [STATE-5] the next-header inputs of the loop `id` whose header is
-/// `header`, in source order: each `continue` to the loop as written, then
-/// the end of its body. A backedge is a `continue`'s where the statement
-/// region of that `continue` starts in the backedge's block, which the
-/// `continue` ends.
-fn next_inputs(walk: &Walk<'_>, state: &State<'_>, header: IrBlockId, id: Option<CheckedLoopId>) -> Vec<EdgeId> {
-    let mut continues = Vec::new();
-    if let (Some(id), Some(body)) = (id, &walk.context.function.body) {
-        continues_to(body, id, &mut continues);
-    }
-    let form = state.form();
-    let position = |edge: &EdgeId| -> Option<&NodePath> {
-        form.analysis
-            .regions
-            .iter()
-            .filter(|region| region.kind == IrRegionKind::Statement && region.entry == edge.from)
-            .filter_map(|region| form.analysis.nodes.get(region.node?.index()))
-            .find(|node| continues.contains(*node))
-    };
-    let mut edges = state.back_edges(header);
-    edges.sort_by(|left, right| match (position(left), position(right)) {
-        (Some(left), Some(right)) => left.components().cmp(right.components()),
-        (Some(_), None) => Ordering::Less,
-        (None, Some(_)) => Ordering::Greater,
-        (None, None) => Ordering::Equal,
-    });
-    edges
+    inputs: Vec<EdgeId>,
+    binder: Option<BindingId>,
 }
 
 /// The header invariants the header `header` of the loop `id` owes, in
 /// written order: each record's, and each range invariant's, which has
 /// none. One whose relation the walk cannot form is stopped with why, or
 /// counted as unformed where it has no record.
-fn members(walk: &mut Walk<'_>, state: &State<'_>, header: IrBlockId, id: Option<CheckedLoopId>) -> Vec<Member> {
+fn members(walk: &mut Walk<'_>, state: &State<'_>, header: IrBlockId, id: CheckedLoopId) -> Vec<Member> {
     let (function, contracts) = (walk.context.function, walk.context.contracts);
     let Some(ir) = state.form().blocks.get(header.index()) else {
         return Vec::new();
@@ -152,7 +87,7 @@ fn members(walk: &mut Walk<'_>, state: &State<'_>, header: IrBlockId, id: Option
             },
         }
     }
-    let ranges = id.and_then(|id| function.range_facts.loops.get(&id));
+    let ranges = function.range_facts.loops.get(&id);
     for clause in ranges.into_iter().flat_map(|range| &range.invariants) {
         match contracts.header_invariant(function.id, &clause.node) {
             None => walk.sources.unformed.push(Unsupported::NoContract),
@@ -178,16 +113,20 @@ fn input_goal(
     member: &Member,
     point: Point,
     assuming: &[Fact],
+    binder: &Binder<'_>,
 ) -> Result<Result<Goal, Unsupported>, StateFailure> {
     let claim = match &member.relation {
-        FormedRelation::Plain(relation) => match (Binder::Body { at: point, results: None }).instance(state, relation)? {
+        FormedRelation::Plain(relation) => match binder.instance(state, relation)? {
             Ok(instance) => Claim::Relation(instance),
             Err(unsupported) => return Ok(Err(unsupported)),
         },
         FormedRelation::Forall(clause) => Claim::Clause {
             clause: clause.clone(),
             at: point,
-            roots: Vec::new(),
+            roots: match clause_roots(state, binder, clause)? {
+                Ok(roots) => roots,
+                Err(why) => return Ok(Err(why)),
+            },
         },
     };
     Ok(Ok(Goal {
@@ -203,14 +142,33 @@ fn judge_input(
     walk: &mut Walk<'_>,
     state: &mut State<'_>,
     derivation: &mut dyn Derivation,
-    batch: &Batch,
+    members: &[Member],
     edge: EdgeId,
+    counter: Option<BindingId>,
 ) -> Result<bool, StateFailure> {
     let point = state.end(edge.from);
-    let assuming = state.edge_facts(edge)?;
+    let mut assuming = state.edge_facts(edge)?;
+    let binder = if let Some(id) = counter {
+        // The body edge gives b < upper, so this is an exact successor.
+        // Keep the defining equality local to this input.
+        let read = Read {
+            root: Root::Local(id),
+            steps: Vec::new(),
+            version: Version::AtPoint,
+            domain: DomainSide::ProvedBefore,
+        };
+        let current = state.value_of(point, &read)?.ok_or_else(|| StateFailure("missing loop binder".to_owned()))?;
+        let value = state.affine(&[(current, 1)], 1)?.ok_or_else(|| StateFailure("missing successor".to_owned()))?;
+        let equality = relation(&sum(&[(value, 1)], 0), Written::Equal, &sum(&[(current, 1)], 1))
+            .ok_or_else(|| StateFailure("missing binder equation".to_owned()))?;
+        assuming.push(Fact::Relation(equality));
+        Binder::Next { at: point, binder: id, value }
+    } else {
+        Binder::Body { at: point, results: None }
+    };
     let mut proved = true;
-    for member in &batch.members {
-        let goal = match input_goal(state, member, point, &assuming)? {
+    for member in members {
+        let goal = match input_goal(state, member, point, &assuming, &binder)? {
             Ok(goal) => goal,
             Err(unsupported) => {
                 match member.record {
@@ -261,27 +219,21 @@ pub(crate) fn base(
     state: &mut State<'_>,
     derivation: &mut dyn Derivation,
     header: IrBlockId,
+    plan: &LoopInputs,
 ) -> Result<(), StateFailure> {
-    let id = loop_of(state, header);
-    let members = members(walk, state, header, id);
+    let members = members(walk, state, header, plan.id);
     if members.is_empty() {
         return Ok(());
     }
     let arms = state.arm_edges(header);
-    let inputs = arms
-        .iter()
-        .chain(&next_inputs(walk, state, header, id))
-        .map(|edge| state.end(edge.from))
-        .collect();
-    let batch = Batch { members, inputs };
     let mut derived = true;
     for edge in arms {
-        derived &= judge_input(walk, state, derivation, &batch, edge)?;
+        derived &= judge_input(walk, state, derivation, &members, edge, None)?;
     }
     if derived {
         let at = Point { block: header, index: 0 };
         let mut facts = Vec::new();
-        for member in &batch.members {
+        for member in &members {
             match &member.relation {
                 FormedRelation::Plain(relation) => {
                     match (Binder::Body { at, results: None }).instance(state, relation)? {
@@ -298,57 +250,29 @@ pub(crate) fn base(
         }
         Walk::publish(state, at, facts);
     }
-    walk.batches.insert(header.index(), batch);
+    let inputs = plan.next.iter()
+        .filter(|(from, _)| state.reachable(*from))
+        .map(|(from, _)| EdgeId { from: *from, slot: 0 })
+        .collect::<Vec<_>>();
+    if let Some(last) = inputs.iter().max_by_key(|edge| state.rank(edge.from)) {
+        walk.batches.entry(last.from.index()).or_default().push(Batch { members, inputs, binder: plan.binder });
+    }
     Ok(())
 }
 
-/// [STATE-5] the batch of each header whose next-header input `block`
-/// ends with, judged on that input; it adds no fact.
+/// Every predecessor now has its facts. No judgment adds to another input.
 pub(crate) fn next(
     walk: &mut Walk<'_>,
     state: &mut State<'_>,
     derivation: &mut dyn Derivation,
     block: IrBlockId,
 ) -> Result<(), StateFailure> {
-    let mut headers = walk.batches.keys().copied().collect::<Vec<_>>();
-    headers.sort_unstable();
-    for header in headers {
-        let Some(id) = IrBlockId::from_index(header) else {
-            continue;
-        };
-        let edges = state
-            .back_edges(id)
-            .into_iter()
-            .filter(|edge| edge.from == block)
-            .collect::<Vec<_>>();
-        if edges.is_empty() {
-            continue;
-        }
-        let Some(batch) = walk.batches.get(&header).cloned() else {
-            continue;
-        };
-        for edge in edges {
-            judge_input(walk, state, derivation, &batch, edge)?;
-        }
-    }
-    Ok(())
-}
-
-/// [STATE-5, REL-3] puts each header invariant record's answers in its
-/// header's input order: each base input, then each next-header input in
-/// source order, whatever order the walk reached them in.
-pub(crate) fn order_answers(walk: &mut Walk<'_>) {
-    for batch in walk.batches.values() {
-        for record in batch.members.iter().filter_map(|member| member.record) {
-            if let Some(Slot::Inputs(inputs)) = walk.sources.answers.get_mut(record as usize) {
-                inputs.sort_by_key(|(point, _)| {
-                    batch
-                        .inputs
-                        .iter()
-                        .position(|input| input == point)
-                        .unwrap_or(usize::MAX)
-                });
+    if let Some(batches) = walk.batches.remove(&block.index()) {
+        for batch in batches {
+            for edge in batch.inputs {
+                judge_input(walk, state, derivation, &batch.members, edge, batch.binder)?;
             }
         }
     }
+    Ok(())
 }

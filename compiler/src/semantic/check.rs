@@ -132,6 +132,7 @@ struct CheckContext<'scope> {
     template_spelling_authority: bool,
     active_postcondition: Option<PostconditionCheckContext>,
     active_result_datums: &'scope [(String, u32, CheckedType)],
+    pending_reads: Option<&'scope spawn::PendingReads>,
 }
 
 /// A lexical checking context paired with the callable being judged.
@@ -1604,14 +1605,6 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                 tree: &self.types.declarations.tree,
             },
         )?;
-        // [WAIT-2] each started waiting `let` is joined where the table found
-        // its binding's first use; lowering reads the plan from the function.
-        for (function, permissions) in functions.iter_mut().zip(&permission.functions) {
-            function
-                .waiting
-                .context_awaits
-                .clone_from(&permissions.context_awaits);
-        }
         // The ledger is rendered here because only the checker still holds the
         // syntax tree the citations name. It is pure presentation over the
         // table above and reaches no decision.
@@ -2144,6 +2137,16 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                 .declarations
                 .tree
                 .children_with(signature.node, Production::Stmt)?
+        };
+        // Resolve WAIT-3 before a proof can fail formation. The statement
+        // that joins a result can be later in the same source block.
+        let pending_reads = self
+            .types
+            .declarations
+            .plan_joins(&statements, &mut self.body.waiting.context_awaits)?;
+        let check_context = &CheckContext {
+            pending_reads: (!pending_reads.is_empty()).then_some(&pending_reads),
+            ..*check_context
         };
         let mut checked = self.check_block(
             FunctionContext {
