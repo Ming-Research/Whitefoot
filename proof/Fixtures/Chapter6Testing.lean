@@ -2071,4 +2071,12 @@ private def badBinding : List ItemView :=
       ((0, 2), { argument := cat 63 67 }), ((0, 3), { argument := cat 69 73 })] }]
   [(cat 61 76, "condition 1")]
 
+-- `struct H<const n: N<f64>> {}`: the const formal's type is a root
+-- after the applications. Its own argument violates T's Int bound.
+#eval checkFn2Sites [.decl {
+    kind := .struct, name := "H", site := cat 32 60,
+    header := { generics := [{ name := "n", kind := "const", ty := tyN "N" [tyP "f64"] }] },
+    argumentSites := [((0, 0), { argument := cat 50 56 }), ((0, 1), { argument := cat 52 55 })] }]
+  [(cat 50 56, "condition 2")]
+
 end Kernel.Modules.Fixtures.Chapter6Testing
