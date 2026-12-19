@@ -566,6 +566,99 @@ selection or a failed control would rule out this example. Test the
 proposed correction by requiring failure of realization only at the
 second formation that selects the wrong variant.
 
+**Result.** With main's definitions (the `proof` check of `f1cbec5c7`,
+[run 50484942994](https://github.com/Ming-Research/Whitefoot/actions/runs/50484942994),
+2026-12-19), both runs meet the premises the section names, the final
+selection and the output shapes hold at node 5 in both, and the reference
+of the moved cursor names a vacant slot. Only that run's step at node 5
+fails realization (`choiceMissed`). The formation's checks in the store
+before it [REF-1, OP-4] exclude it, and no fact at the row's end does.
+
+#### What the end of a row cannot give, on main (#1137)
+
+Main changed since the probes above. Realization now judges each access,
+formation and reference argument in the store the step's earlier accesses
+leave (decision `l4-realization-judges-each-access-in-the-store-before-it`),
+and `formationStep` checks each subscript against the actual base's `len`,
+below a cover too. A formation may therefore follow a write in its node.
+So the "input store" of the proof route's step 1 above is not the store a
+binding's fit can be stated in. The binding's own store is.
+
+The `proof` check of `f1cbec5c7` (run 50484942994) held every expectation of
+the sections "A window passed to a parameter the row does not reach, over a
+reached slot" and "Facts proposed beside `RowSelected`, over runs" of
+`proof/Fixtures/OwnershipCounterexamples.lean`. Runs 50482459701,
+50484028337 and 50484533355 failed only at expectations of the probe's own
+form. The node of its write first lacked the scope exit an assignment's
+node ends with (`controlMatches`).
+
+1. `RowHeldFit` is false on main. In `slotAtEntry 1` the callee shortens the
+   window through `p`. Then its row forms `s` directly at the entry target
+   of `r`, which its row does not reach. The run meets every premise
+   (`premisesMissed` is empty), realizes every step and agrees on entry to
+   function 1 node 1. `RowSelected` and `fitsIn` hold at the row's end, and
+   the target of `s` is vacant. `rowHoles` exempts it, since it lies under
+   `p`'s reached target. The formation has no subscript, so
+   `formationStep` checks nothing. The trial of `82b0f6ead` above applied
+   `slotRootTyped` to formation roots, and that judgment refuses the run
+   (`formationRootsTyped`). No accepted case of `labeled` fails it on main
+   ("accepted cases either clause refuses").
+2. A reference can lie outside the activation, under no reached entry
+   target, and contain one the row writes. In `windowOverSlot`, the caller
+   passes `&w` to `p`, which the row does not name, and `&w[1]` to `s`,
+   which it writes. The callee forms `r = &p^` and writes `s^`, in one node
+   or two. Both runs meet the premises, realize every step and have no
+   finding. The step's only row hole is `w`'s slot 1, and `r`'s final
+   selection fits. Forming a reference is not an access [EFF-2], so the
+   row need not name `p`. Together with `windowAboveEntry`, this shows the
+   proof must read how `w`'s length counted the slot before the row's end.
+3. Four facts hold in every step that realizes its node, does not transfer
+   and agrees on entry, over the accepted cases' runs, the seven runs of the
+   row statements and this section's runs. Each is reported where it fails
+   (`rowFitFindings`, `deadRooted`):
+   - at the last binding of a valid output holder, its selection fits with
+     no place exempt in the store the binding leaves. This fails only at
+     `slotAtEntry 1`, function 1 node 1;
+   - after each later access, or from the row's start, each selected place
+     holds a value or lies under the pending destination. This never fails;
+   - after each access, each target a reached reference parameter was passed
+     holds a value or lies under the pending destination. This never fails;
+   - in no state of any function's pass does a valid reference variable
+     have a location rooted at an own-mode binding the state holds dead.
+
+   The selection's fit in the store on entry to the node fails only at
+   `slotAtEntry 1` as well. Since a formation may follow a write, these runs
+   do not make it a fact.
+
+**What a proof of `RowHeldFit` reads.** For each place `q` a valid holder
+selects at the end, where no pending destination covers `q`:
+
+- in the activation, `q` lies in an own-mode binding `x`. Its fit is
+  projected from `x`'s (`RowLiveFit`) along `q`'s typed position. This
+  needs `x` live in the output state, the fourth fact, and `q` holding a
+  value, the second. A typed position does not ask that a slot be occupied
+  (`typeAtPath`, `RowEdit.route`);
+- under a reached entry target `e` not rooted at a constant, the fit is
+  projected from `e`'s (`RowEntryTargetsFit`). The two typed positions are
+  composed from the common root (`RowEntriesTyped`, `holderTyped`). `q`
+  must hold a value;
+- otherwise, outside the activation, every write of the row lies under a
+  reached `writes` entry (`writesUnderRow`). `q` keeps its value from where
+  the walk starts, the binding or the row's entry, except under the
+  outermost reached targets inside it. There the end's fit of `q` but at
+  the row holes (`RowSelected`) is completed by each target's own fit. A
+  target that is a window's slot needs the slot counted as filled. The
+  window's descriptor words lie under no reached target, so they are those
+  of the walk's start. There `q` fits whole, and the target holds a value
+  by the third fact, so the slot was filled. A constant is never written,
+  and its places keep their start values.
+
+The second fact is kept access by access by what `RowAccess.Keeps` already
+says. `keepsTests` excludes a consumption of the place or an ancestor and
+a write of a proper ancestor. A marked take lies at the pending destination
+(`accessMatches`). A write at or under the place leaves it holding a value.
+It starts from entry agreement or from the first fact.
+
 ## The frame invariant
 
 `frameAgrees` (`OwnProofs/Interface.lean`) says that one frame of an activation
