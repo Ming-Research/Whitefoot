@@ -992,3 +992,76 @@ and `oom_kill` events. Cold headroom was 5,013.55 MiB. Wide headroom was
 machines differed, so their times and peaks do not measure the effect of
 restoring a build. The wide job also passed the restored-artifact cleanup
 regression. [Wide job log](https://github.com/Ming-Research/Whitefoot/actions/runs/49826181798/job/153521662168)
+
+### Cold and wide trials on the merged proof tree (2026-12-19)
+
+Main's later Lean changes (the second whole program, L4 row prefixes, nested
+join cleanup) changed 98 files under `proof/`, so the combined trials were
+repeated on the tree to merge. The monitored runner of `cd03f1099` and the
+mixed-case rejection had passed their paired check in
+[run 49835323004](https://github.com/Ming-Research/Whitefoot/actions/runs/49835323004/job/153554050996)
+at `b42ec21f0`, whose `proof/` tree
+(`b4e6ab03ae12734d378bdc2935c3fcebe4b53575`) equals that of `b461c30ac`: the
+91 case records matched, the case stage took 22.63 s against 38.82 s and its
+peak was 1.93 MiB lower. The only change to `proof/Runs.lean` since then
+adds the second program's comparison to `main`; `watchRun` and `Watched` are
+untouched, and the cold build's `proof-runs` stage ran the whole runner on
+the merged tree with zero problems.
+
+Both builds checked `bc5fba3d081ae7280cc3f9d4e7223bf7c7f533e1`, `proof/` tree
+`3a9943381f5e5cd1d9ef7effc9a5ca66f6edb228`, with Lean 4.35.0
+(`eb6cafb7290e8bd5f2937522d8d804f58f02bafc`) and four processors per job. The
+cold build ([run 50474399397](https://github.com/Ming-Research/Whitefoot/actions/runs/50474399397/job/155742434739))
+ran on EPYC 7763 under a no-swap cap of 14,612,836,352 bytes with nothing
+restored, and archived `.lake` with digest
+`8c44b1df306dec96467a5a7c15487343d2a99afb5fb8fad79ddeb1e7e84e47e9`.
+The wide build ([run 50476174494](https://github.com/Ming-Research/Whitefoot/actions/runs/50476174494/job/155747984217),
+workflow commit `ca8f00cf1`, which checked out the cold source revision)
+ran on Xeon Platinum 8573C under a cap of 14,611,800,064 bytes. It verified
+that digest, restored the products and source record, added the same
+`headroomViewChange` theorem to `Whitefoot.Modules.View`, and predicted 498
+of 582 modules to rebuild (an estimate of 786.5 s of 864.75 s, wide by
+module count, nothing deleted). Its job also passed the restored-artifact
+cleanup regression `.github/test-proof-cache.sh`. Lake's counters give
+positions, not counts of built targets, because the logs print only the
+position of the modules these trials check:
+
+| Start | `Recognize` | `Select` | `FirstCaseWalk` |
+| --- | --- | --- | --- |
+| Cold | 4.4 s at 532 of 1356 | 39 s at 565 of 1356 | 107 s at 1010 of 1356 |
+| Wide | 3.9 s at 541 of 1528 | 34 s at 601 of 1528 | 111 s at 1085 of 1528 |
+
+| Start | Stage | Exit | Wall / budget (s) | User (s) | System (s) | Peak (bytes) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Cold | `proof-coverage` | 0 | 4.05 / 10 | 4.18 | 0.58 | 225,656,832 |
+| Cold | `proof-build` | 0 | 1,018.67 / 235 | 3,595.73 | 224.36 | 11,130,286,080 |
+| Cold | `proof-theorems` | 0 | 3.14 / 10 | 2.72 | 0.59 | 275,107,840 |
+| Cold | `proof-conformance` | 0 | 5.08 / 10 | 4.76 | 0.23 | 133,120,000 |
+| Cold | `proof-runs` | 0 | 36.17 / 45 | 35.94 | 0.41 | 185,102,336 |
+| Cold | `proof-syntax` | 0 | 4.80 / 10 | 4.64 | 0.39 | 175,886,336 |
+| Wide | `proof-coverage` | 0 | 1.14 / 10 | 0.92 | 0.12 | 125,173,760 |
+| Wide | `proof-build-cached-wide` | 0 | 712.84 / 235 | 2,486.59 | 130.84 | 10,154,471,424 |
+| Wide | `proof-theorems` | 0 | 2.75 / 10 | 2.44 | 0.45 | 283,881,472 |
+| Wide | `proof-conformance` | 0 | 4.82 / 10 | 4.33 | 0.15 | 140,455,936 |
+| Wide | `proof-runs` | 0 | 30.97 / 45 | 30.78 | 0.27 | 191,971,328 |
+| Wide | `proof-syntax` | 0 | 4.30 / 10 | 4.12 | 0.26 | 177,938,432 |
+
+Every stage of both builds exited 0 and recorded zero `max`, `oom` and
+`oom_kill` events. The cold build left 3,321.22 MiB and the wide build
+4,250.84 MiB inside their caps, against the 2,048 MiB criterion. Both build
+stages exceeded their 235 s budget; the table's other rows were met. The
+cold build took longer than the 900 s command limit of the fast Lean check,
+which the limit extension of the later work addresses. The fast `proof` and
+`static` checks on the same commit also passed
+([run 50474397665](https://github.com/Ming-Research/Whitefoot/actions/runs/50474397665));
+its build stage `proof-build-cached-wide` took 681.10 s of a 205 s budget.
+
+The previous revision of this proof tree, `c02f4c846` (`proof/` tree
+`8db1d54ab33045989361e0d1156a54e798ad31ad`, before the merge above), had
+a cold build on the same CPU model
+([run 49840182265](https://github.com/Ming-Research/Whitefoot/actions/runs/49840182265/job/153571399827)):
+1,023.64 s, a peak of 8,827,510,784 bytes and 5,517.32 MiB spare, with
+`Recognize` 4.3 s, `Select` 38 s and `FirstCaseWalk` 115 s. Its wide replay
+was not run because main moved before it. Between the two cold builds the
+peak rose by 2,196 MiB with the added modules. The module that sets the
+peak was not isolated here, so the growth is not attributed.
