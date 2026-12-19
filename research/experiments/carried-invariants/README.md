@@ -31,9 +31,20 @@ the analysis forms. For each pair, the pilot checks the carried paths
 against field ordinals 0 and 1, the entry facts against the original
 values and the call goals against each field's current value after both
 writes. It compares the claims in a walk with a fixed answer and a fresh
-walk calling `derive::judge_with` at the actual point with the actual
-assumptions. Only the latter supplies relation outcomes. The adapter
-stops if asked for an operation interval or a clause judgment.
+walk judged by the derivation the compiler gives the fact sources. Only
+the latter supplies relation outcomes. At the trial commit that was the
+pilot's own call of `derive::judge_with`, which stopped at an operation
+interval or a clause. Since `06125e7d6dd512f767ef7620ad2af5fe9b9efef0`
+it is the compiler's own adapter
+[`One`](../../../compiler/src/semantic/kernel/sources/derivation.rs),
+which the draft's rules also use, wrapped only to count the goals asked
+and declined.
+
+The same preparation runs outside a measurement. The temporary workflow
+`.github/workflows/tmp-carry-pilot.yml` of commit `06125e7d6` ran it on a
+GitHub machine, printed the report, ran the negative request and
+downloaded an earlier slice's artifact. It was removed after that run;
+`git show 06125e7d6:.github/workflows/tmp-carry-pilot.yml` gives it.
 
 ## Negative control on 2026-12-12
 
@@ -90,10 +101,9 @@ single invocation for timing. Use batches, repeat with the instrument
 absent and compare the same inputs before attributing any cost.
 
 The [harness](../../../ci/measure.py) returns the tail of a failure and
-discards a successful command's output. The successful path writes to
-the job summary. The [workflow](../../../.github/workflows/measure.yml)
-uploads the timing CSV alone. Verify retrieval of the complete diagnostic
-rows independently of the timing verdict before expanding the run.
+discards a successful command's output. At the trial commit the report
+went to the job summary only, which no session could read. See the
+retrieval routes below.
 
 ## Independent controls on 2026-12-12
 
@@ -116,3 +126,77 @@ passed. The latter provide two kinds of evidence.
   with exit status 0.
 
 Neither group ran the research adapter or proved a draft clause at a call.
+
+## Ordinary sample in the measurement on 2026-12-12
+
+[Slice 1, run 49006517325](https://github.com/Ming-Research/Whitefoot/actions/runs/49006517325/job/150735291459)
+ran the trial commit with `arguments=carry-pilot=sample` on the NUC and
+passed in 406 s. Its preparation exits nonzero unless the unaltered
+observations match and each altered one gives exactly its mismatch, so
+the pass establishes both. The report itself went to the job summary
+and was not recovered. The timing CSV (SHA-256
+`3933a42a3c5eb0c5ec8df2770518ab1666400fc744345fd0185cd83d56ce1a1c`)
+times `whitefootc --check pilot.wf` from compilers built from identical
+compiler sources: medians 0.0425 s base, 0.0443 s twin and 0.0433 s
+candidate over six rounds. It is a control of the vehicle, not a reading
+of the pilot.
+[Slice 2, run 49034727700](https://github.com/Ming-Research/Whitefoot/actions/runs/49034727700/job/150826758415)
+stopped in 14 s at the host check lock left by a process that the
+cleanup of another work's cancelled run had ended (observation 4022).
+
+## Sample with the compiler's derivation on 2026-12-19
+
+[Job 155861334028 of run 50513032454](https://github.com/Ming-Research/Whitefoot/actions/runs/50513032454/job/155861334028)
+ran commit `06125e7d6dd512f767ef7620ad2af5fe9b9efef0` on GitHub's
+`ubuntu-24.04` machine (AMD EPYC 9V45, four processors). The build took
+173.63 s and the sample 0.06 s, both exit 0. The scratch copy built with
+`rustc 1.100.1`, not the repository's pinned nightly, because the archive
+left out `rust-toolchain.toml`. [prepare.sh](prepare.sh) now copies it
+and `.cargo`; no run has yet shown the pinned toolchain in the copy. The
+report gave these SHA-256 digests.
+
+| File | SHA-256 |
+| --- | --- |
+| pilot.wf | `23e4d8aa0f4858ec48d628462a35e73c7f9f648b78516af407c820d0a0dd91e4` |
+| pilot.rs | `170ecd3ae42446a88e62a7c1479511e3ed8fe0e526278a1c4e12e7c9a13f1018` |
+| meter.rs | `7b75b35ae2db143e4c6dfb10a2b4c928b1a454c9bd36b6a81229b70b0dce4d98` |
+
+| Input | Goals asked | Declined | Draft carried answers (walk order) | First not proved | Shortcut proofs | Theory calls | Theory literals |
+| --- | ---: | ---: | --- | --- | ---: | ---: | ---: |
+| Empty pair | 0 | 0 | none | none | 0 | 0 | 0 |
+| Two slots under one index | 1 | 1 | none; `unformed = [RangeClause]` | none | | | |
+| 7, 8 | 2 | 0 | 1, 2 | none | 2 | 2 | 2 |
+| 7, 31 | 2 | 0 | 1, 2 | right, ordinal 1 | 1 | 4 | 16 |
+| 30, 31 | 2 | 0 | 1, 2 | left, ordinal 0 | 0 | 6 | 30 |
+
+The payload for 7, 31 is unchanged from the trial: REL-6 at
+`need(pair: &pair)`, clause `leaf.v <= 9_u64`, atom `31_u64 <= 9_u64`,
+`Refuted`. The derivation's work counters are deterministic, so they can
+compare arms on any machine. Allocation counts were the same as on the
+NUC for enumeration (30 requests, 3,746 bytes) and lifting (305, 7,872).
+The fresh walk with derivation took 1,598 requests and 69,607 bytes
+against 1,580 and 68,407 at the trial; main's sources changed between
+them and no removal control isolates the difference. Elapsed samples on
+this shared machine (lift 3,816, 3,575 and 3,546 ns) only size later
+batches.
+
+The negative request in the same job exited 101 with `rejected altered
+observations [Err("missing or extra path"), Err("wrong field"),
+Err("wrong outcome")]`. The derivation now lists a clause it declines as
+not formed instead of stopping the walk, so the row case checks that
+listing.
+
+## Retrieval routes
+
+A deterministic reading needs no measurement. A temporary workflow on a
+GitHub machine prints it to the log, which the engine returns. An
+elapsed reading on the NUC needs a measurement request with
+`publish_details=yes`. [prepare.sh](prepare.sh) writes the report to
+`$MEASURE_SCRATCH/../details/carry-pilot-base-prepare.txt`, which the
+[workflow](../../../.github/workflows/measure.yml) publishes as
+`measurement-details` after timing succeeds. A job of this repository
+with `actions: read` can download another run's artifact by run ID:
+[job 155861333697](https://github.com/Ming-Research/Whitefoot/actions/runs/50513032454/job/155861333697)
+downloaded slice 1's `measurement` artifact and printed the same CSV and
+digest as above. No run has yet published and downloaded this pilot's
+details file.

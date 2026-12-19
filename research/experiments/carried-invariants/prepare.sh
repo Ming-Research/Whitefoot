@@ -4,7 +4,10 @@ set -euo pipefail
 input="$MEASURE_CANDIDATE/research/experiments/carried-invariants"
 root="$MEASURE_SCRATCH/probe"
 mkdir -p "$root"
-git -C "$MEASURE_CANDIDATE" archive HEAD compiler lib spec tests docs .github README.md > "$MEASURE_SCRATCH/src.tar"
+# The toolchain pin and cargo settings come too, so the copy builds with the
+# repository's own toolchain rather than the machine's default.
+git -C "$MEASURE_CANDIDATE" archive HEAD compiler lib spec tests docs .github .cargo rust-toolchain.toml README.md \
+    > "$MEASURE_SCRATCH/src.tar"
 tar -xf "$MEASURE_SCRATCH/src.tar" -C "$root"
 cd "$root"
 module=compiler/src/semantic/kernel/sources/tests/invariants

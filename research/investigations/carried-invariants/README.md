@@ -110,8 +110,11 @@ them. An unsupported clause or absent proof record has no reading.
 Deliberately omit a path, merge siblings and substitute a fixed answer.
 Require the respective checks to fail before trusting a passing sample.
 
-Use the manual measurement workflow only. Verify that complete rows
-can be recovered before increasing scale. Separate builds, extraction,
+Read deterministic counts (paths, prefixes, allocation requests, the
+derivation's work counters, outcomes and payloads) from a temporary
+workflow's log. Time elapsed samples only in the manual measurement
+workflow on the NUC, with its published details. Verify that complete
+rows can be recovered before increasing scale. Separate builds, extraction,
 whole-source checks and program execution. Measure allocation requests
 and requested bytes separately from elapsed samples. Calibrate against
 known allocations and an empty interval. Repeat small runs and inspect
@@ -125,16 +128,20 @@ only if removing the suspected work also moves the measured cost.
 ## Feasibility and design implications
 
 The [pilot and raw observations](../../experiments/carried-invariants/README.md)
-show what a relation-only adapter can distinguish on two fields.
+show what the compiler's derivation distinguishes on two fields.
 [KeptForm](../../../compiler/src/semantic/kernel/state/recording.rs)
-can replay on fresh state, but its ordinary audit uses
-[TypeRanges](../../../compiler/src/semantic/kernel/sources/derivation.rs).
-The two walks can agree on all claims while disagreeing on both outcomes.
-The [derivation](../../../compiler/src/semantic/kernel/derive.rs) takes
-a relation over values. A subscript or payload can turn a plain
-declaration into a clause in
-[lift](../../../compiler/src/semantic/kernel/invariant.rs).
-Even a single such obligation is outside this adapter.
+can replay on fresh state. The corpus audit judges it under
+[TypeRanges](../../../compiler/src/semantic/kernel/sources/derivation.rs),
+the draft's rules under that file's `One`. The two walks can agree on
+all claims while disagreeing on both outcomes. `One` judges a relation
+over values and declines a range clause. A subscript or payload turns a
+plain declaration into such a clause in
+[lift](../../../compiler/src/semantic/kernel/invariant.rs), and the walk
+then lists it as not formed. Under the draft's rules a carried kind
+decides no verdict, and a function whose parameter owes a type invariant
+at entry keeps the active verdict
+([draft acceptance](../../../compiler/src/semantic/check/draft_acceptance.rs)).
+No draft rejection of a carried obligation exists to compare against.
 
 The [source walk](../../../compiler/src/semantic/kernel/sources.rs) stores
 draft-only answers apart from its record keys. Neither a successful answer
