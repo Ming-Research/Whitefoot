@@ -10,6 +10,11 @@ retired, and carry an `Owner-approved:` line, a field since retired.
 Nodes: language/soundness-proof
 
 Summary: For #1282 the architect chose option 1 of nominal-order for the owner. The decision lean-instance-identity-assumes-nominal-argument-order records the order premise and the rejected alternative of storing kind order in the key. The premise still permits comparison of both capacity forms.
+## 2026-12-15 The second whole program exercises a subscript through a reference
+
+Nodes: language/soundness-proof
+
+Summary: The architect chose a counted array fill and sum for #1222. The real candidates stop before the model reaches the subscript. Decision second-whole-program-is-a-written-subscript-program records the choice. Decision second-whole-program-proof-has-four-parts records how the shared statements let acceptance and execution proceed independently of the ownership instance, which uses the first realization proof and the shared array layout.
 ## 2026-12-16 A spawned call delivers its guarantees at its implicit join
 
 Nodes: language/parallelism, runtime/waiting-contexts
