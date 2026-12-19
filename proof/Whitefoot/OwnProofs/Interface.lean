@@ -1973,9 +1973,10 @@ step of the window's storage, which the static test of a surviving holder,
 location being at or above the window, does not give: a location that ends in
 the window's part `next` or `free` is judged apart from the filled slots,
 and an empty range at the window selects no place, so `CompareAt` separates
-nothing from it. A row induction supplies the missing fact from the typing of
-a holder's locations or from the soundness of the invalidation at the window
-(item 1139). -/
+nothing from it. The typing of a holder's locations gives it for a location that
+ends in `next` or `free` (no declared type admits such a reference); the
+induction step may not take it from the soundness of the invalidation at the
+window (`RowInvalidationSound`), and the empty range has no source yet. -/
 def RowPopShares : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty)
     (pre : List (Ev Ty)) (e : Ev Ty) (s : Store) (prior : List RowEvent) (G : TargetMap)

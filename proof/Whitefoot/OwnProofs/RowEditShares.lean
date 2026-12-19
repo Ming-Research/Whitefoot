@@ -383,7 +383,7 @@ theorem binder_ne (k : Case d) {y0 : String}
   · intro eq
     rcases clause with m | m | ⟨t, hd⟩ | ⟨hd, _⟩
     · exact k.named (eq ▸ m)
-    · exact atomicNo _ m eq
+    · exact atomicNo y0 m rfl
     · rw [eq, hdecl] at hd
       cases hd
     · rw [eq, hdecl] at hd
@@ -395,7 +395,7 @@ theorem binder_ne (k : Case d) {y0 : String}
       have hd' : d.b.decl? (entryName x) = some (t, .ref) := hd
       rw [nodecl] at hd'
       cases hd'
-    · exact atomicNo _ m eq
+    · exact atomicNo y0 m rfl
     · rw [eq, nodecl] at hd
       cases hd
     · rw [eq, ov_isEntryName] at hn

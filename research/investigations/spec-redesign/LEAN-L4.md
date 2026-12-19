@@ -160,7 +160,7 @@ and takes a parallel part's statement as a premise.
 | 5c4d, conditions and statements (item 1337) | `Realizes.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowEdit.lean`, the affected proofs and fixtures | Distinct binders per selection, payload checks at each new selection, a single typed witness on both walks, and the three statements below | none of the three proofs |
 | 5c4d, one binding | `OwnProofs/` | `RowBindingShares` extends the incoming witness at one event | the two event boundaries and formation facts |
 | 5c4d, one walk | `OwnProofs/` | `RowEditWalk` derives the observations and transports the witness, with a known-path result for 5b and 6b | the edit and local protection conditions |
-| 5c4d, the accesses | `OwnProofs/` | derive those conditions and apply `RowEditWalk` to prove `RowEditShares` | the comparison and access facts, with `RowEditWalk` as a premise while parallel |
+| 5c4d, the accesses | `OwnProofs/` | derive those conditions and apply `RowEdit.rowEditWalk` to prove `RowEditShares` (`RowEditEvents.lean`, `RowEditClass.lean`, `RowEditShares.lean`); the end take's two window accesses are `RowPopShares`, open | the comparison and access facts |
 | 5c4e, the row induction (item 1334) | `OwnProofs/RowShares.lean` | `RowSharingInduction`, `RowKeepsSharing`, `RowCoversApart` for part 5b and `RowCallApart` for 5c5 | parts 5c4b, 5c4c5 and 5c4d |
 | 5c5, the other steps | `OwnProofs/StepShares.lean` | the nine obligations from `OwedStepShares` to `JoinStepShares`, and `RowInvalidationSound` without `RowCoversApart` as a premise | parts 5c2 and 5c4e, the lemmas of the items of block E's scope exit and block F's calls and waiting frames, and the proofs of `StartStepAgrees`, `JoinStepAgrees` and `OtherStepsAgree` (a strand that joins), once merged |
 | 6a (item 923), the row parts' corrections | `Realizes.lean`, `Places.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowSteps.lean` | the five corrections of "What one access preserves (#923)" below, the statement `RowHeldFit`, and the harness's checks of parts 4a to 6c (`rowFindings`) | none |
@@ -4718,6 +4718,56 @@ consumption from the static comparison (`keeps_write`, `keeps_consume`,
 (`targets_typed`), the primitive-write case of `writeEffect`
 (`primitive_no_proper`), roots with no declared type (`untyped_root_apart`)
 and the length word of a storage (`word_apart`).
+
+#### How `RowEditShares` is proved, and the end take's two accesses (#1403)
+
+The proof reads the tests an access passed from the event's judgment and
+not from the store. `evStep` of the event is a sequence of invalidations,
+bindings and deaths (`RowEditEvents.Steps`); a reference that is valid
+after it passed the test of every invalidating event on the way
+(`Steps.survive`), and the event raises no rejection in an accepted program.
+`RowEditEvents.cert_event` gives, for each access of the event's static list,
+what the judgment answered a surviving reference's location: the write test
+(`mayProperPrefix`, a marked take included), the consumption test
+(`mayPrefixOrSelf`, or the test at the whole binding for a consumption of a
+place of an own binding), or no question, for a place of a primitive type that
+is no measure and for a whole binding with no own-mode or a primitive
+declaration. `RowEditShares.lean` turns those answers and the selection
+premise (`CompareAt` asks the access's own location to select its place) into
+the tests `keepsTests` reads (`Apart`, `tests_of`), the descriptor words an
+access leaves (`slotWordsKept`), the bindings it leaves (`bindingsKept`) and
+its classification (`classified`), a typed address or a whole binding of a
+name that is a bound reference, an atomic binder, an own-mode declaration or
+an undeclared name that is no entry name. It then applies
+`RowEdit.rowEditWalk`. The pop clause is `pop_survives`. The proof uses no
+post-edit validity, no equality of descriptors, no `RowInvalidationSound` and
+no induction over nodes.
+
+The end take's consumption of its last slot and its length write are the
+statement `RowPopShares`, registered as open. Every other access of an end
+take, its reads and the write of its destination included, is covered by
+`RowEditShares`, which assumes of an end take only that its accesses are
+reads or write a whole binding (`popOnly`). The length write needs a fact
+that neither the static answer nor `CompareAt` gives. A surviving reference
+whose location ends in the window's part `next` or `free` is judged apart
+from the filled slots, so its test says nothing against a write of the
+length, and an empty range at the window selects no place, so `CompareAt`
+separates nothing from its base. The fact to supply is that no step of a
+surviving reference's location is a slot step of the window's storage at the
+place of the length write. Two sources were weighed. The facts #1334 holds
+before the access (`wordsKept` of the state before it) describe the
+descriptor words a reference reads, not whether its location can end in a
+part the judgment compares by other tests; it was judged not to give the
+fact (inferred, not proved). The soundness of the invalidation at the window
+(`RowInvalidationSound`) is unavailable to #1334's induction step, and #1139
+uses what #1334 delivers, so supplying it that way is circular. What remains
+for a location that ends in `next` or `free` is typing: `partLocal` in
+`Fixtures/OwnershipCounterexamples.lean` forms `&w.next` and `&w.free` of a
+`Slots<u64>` into a reference binding of each of seven declared types
+(`u64`, `bool`, `Slots<u64>`, `Ring<u64>`, `Paged<u64>`, `Range<u64>`,
+`Array<u64>`) and guards that `callsTyped` refuses every one, so a program
+that forms such a reference is not accepted with those types. The empty
+range at the window has no source yet, and `RowPopShares` stays open.
 
 ### Block E's corrections (#818)
 
