@@ -1821,7 +1821,7 @@ private theorem frozenKept (reached : Reaches c env (Machine.start c) n) {env' :
     (before : Reaches c env' n u) (after : Reaches c env' u v)
     (present : u.obj? o ≠ none) (alive : (v.obj? o).all Obj.live = true) :
     v.store.root? (.frozen o) = u.store.root? (.frozen o) := by
-  have law := stepLaw (P := P) c
+  have law : StepLaw (P := P) c := stepLaw c
   have target : Target o (.frozen o) := .inl rfl
   have atU := (along law (along law (initial c target) reached).1 before).1
   refine kept law atU after ?_ ?_
