@@ -26,13 +26,14 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock};
 
 use sha2::{Digest, Sha256};
 
 use super::{CompilationFailure, CompilerLimits, check_with_cache, check_with_proof_receipts};
 use crate::SourceInput;
+use crate::semantic::ProofReceipts;
 
 /// Runtime hashing uses the host implementation behind a safe API; the
 /// specification's constant-evaluation SHA-256 remains independent.
@@ -353,6 +354,165 @@ impl crate::semantic::ProofReceipts for ReadOnlyProofReceipts<'_> {
         } else {
             self.keyless.fetch_add(1, Ordering::Relaxed);
         }
+    }
+}
+
+/// Holds one input's turn on the shared cache, including inputs that never
+/// reach the cache. Completion passes from one input to the next in order.
+struct OrderedProofReceipts<'a> {
+    cache: &'a BuildCache,
+    predecessor: &'a OnceLock<()>,
+    complete: &'a OnceLock<()>,
+}
+
+impl Drop for OrderedProofReceipts<'_> {
+    fn drop(&mut self) {
+        self.predecessor.wait();
+        self.complete
+            .set(())
+            .expect("each receipt input completes once");
+    }
+}
+
+impl ProofReceipts for OrderedProofReceipts<'_> {
+    fn load(&self, key: &[u8]) -> Option<Vec<u8>> {
+        self.predecessor.wait();
+        ProofReceipts::load(self.cache, key)
+    }
+
+    fn store(&self, key: &[u8], receipt: &[u8]) {
+        self.predecessor.wait();
+        ProofReceipts::store(self.cache, key, receipt);
+    }
+
+    fn missed(&self, keyed: bool) {
+        self.predecessor.wait();
+        ProofReceipts::missed(self.cache, keyed);
+    }
+}
+
+/// Checks separate single-source programs with overlapping preparation and
+/// ordered access to one writable receipt cache. The caller excludes outside
+/// writes until the batch returns.
+#[doc(hidden)]
+pub fn check_ordered_receipt_batch(
+    inputs: &[SourceInput<'_>],
+    limits: CompilerLimits,
+    cache: &BuildCache,
+) -> Vec<Result<(), CompilationFailure>> {
+    let completion: Vec<_> = std::iter::once(OnceLock::from(()))
+        .chain(std::iter::repeat_with(OnceLock::new).take(inputs.len()))
+        .collect();
+    let turns: Vec<_> = inputs.iter().zip(completion.windows(2)).collect();
+    // in_parallel claims inputs by increasing index. A worker waiting here
+    // holds no cache lock, and its predecessor was already claimed. Even a
+    // rejection or panic drops its turn and releases its successor in order.
+    crate::in_parallel(&turns, |&(input, slots)| {
+        let receipts = OrderedProofReceipts {
+            cache,
+            predecessor: &slots[0],
+            complete: &slots[1],
+        };
+        check_with_proof_receipts(std::slice::from_ref(input), limits, &receipts)
+    })
+}
+
+#[cfg(test)]
+mod ordered_receipt_tests {
+    use std::panic::catch_unwind;
+    use std::sync::mpsc::{RecvTimeoutError, channel};
+    use std::time::Duration;
+
+    use super::super::tests::CacheDirectory;
+    use super::{OnceLock, OrderedProofReceipts, ProofReceipts};
+
+    #[test]
+    fn a_receipt_reader_waits_for_its_predecessor() {
+        let directory = CacheDirectory::new("receipt-turn-reader");
+        let cache = directory.open();
+        let start = OnceLock::from(());
+        let published = OnceLock::new();
+        let read = OnceLock::new();
+        let publisher = OrderedProofReceipts {
+            cache: &cache,
+            predecessor: &start,
+            complete: &published,
+        };
+        let reader = OrderedProofReceipts {
+            cache: &cache,
+            predecessor: &published,
+            complete: &read,
+        };
+        let (preparing, preparation_started) = channel();
+        let (result, observed) = channel();
+        std::thread::scope(|scope| {
+            scope.spawn(move || {
+                preparing.send(()).expect("announce prepared input");
+                result
+                    .send(reader.load(b"key"))
+                    .expect("report loaded receipt");
+            });
+            preparation_started.recv().expect("reader started");
+            let premature = observed.recv_timeout(Duration::from_millis(25));
+            publisher.store(b"key", b"receipt");
+            drop(publisher);
+            assert_eq!(premature, Err(RecvTimeoutError::Timeout));
+            assert_eq!(
+                observed.recv().expect("reader finishes").as_deref(),
+                Some(&b"receipt"[..])
+            );
+        });
+        assert_eq!(cache.receipt_counts(), (1, 1));
+        assert_eq!(read.get(), Some(&()));
+    }
+
+    #[test]
+    fn an_unwinding_receipt_input_releases_its_successor_in_order() {
+        let directory = CacheDirectory::new("receipt-turn-unwind");
+        let cache = directory.open();
+        let start = OnceLock::from(());
+        let before = OnceLock::new();
+        let after = OnceLock::new();
+        let end = OnceLock::new();
+        let previous = OrderedProofReceipts {
+            cache: &cache,
+            predecessor: &start,
+            complete: &before,
+        };
+        let panicking = OrderedProofReceipts {
+            cache: &cache,
+            predecessor: &before,
+            complete: &after,
+        };
+        let (began, entered) = channel();
+        let (caught, completed) = channel();
+        std::thread::scope(|scope| {
+            scope.spawn(move || {
+                let error = catch_unwind(move || {
+                    let _turn = panicking;
+                    began.send(()).expect("announce panicking input");
+                    panic!("receipt input panic");
+                })
+                .expect_err("the input's panic escapes");
+                caught.send(error).expect("report original panic");
+            });
+            entered.recv().expect("panicking input starts");
+            let premature = completed.recv_timeout(Duration::from_millis(25));
+            drop(previous);
+            assert!(matches!(premature, Err(RecvTimeoutError::Timeout)));
+            let error = completed.recv().expect("unwind finishes");
+            assert_eq!(error.downcast_ref::<&str>(), Some(&"receipt input panic"));
+        });
+        assert_eq!(after.get(), Some(&()), "unwind completed the turn");
+        let next = OrderedProofReceipts {
+            cache: &cache,
+            predecessor: &after,
+            complete: &end,
+        };
+        next.missed(false);
+        drop(next);
+        assert_eq!(end.get(), Some(&()));
+        assert_eq!(cache.receipt_misses(), (0, 1));
     }
 }
 
