@@ -228,7 +228,9 @@ The isolated step supplies the accesses to protect before comparing
 the rows. This covers entries and arguments selected by reads, even
 after earlier writes in the row. Each entry's index identifies both
 its strand and its in-order frame. With no entries the continuation
-is on top immediately. The launch row still needs the place proof.
+is on top immediately. With `memberFactsRestrict` and
+`memberPlacesStable_of` over the five proved place statements the
+implication gives `MemberJoinLaunch` outright. Block Z (#822) fills both rows.
 The solo execution (`Env.solo`) no longer stops at the host's
 termination, whose count includes host effects of absent strands.
 Otherwise a defined isolated host call could be untaken, and

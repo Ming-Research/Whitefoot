@@ -1854,10 +1854,12 @@ theorem memberJoinLaunch_of (restrict : MemberFactsRestrict)
 ```
 
 Restriction (#1133) is proved by `memberFactsRestrict`. Protection
-(#1032) remains open. Neither statement assumes join transfer.
-Under section 8 the conditional proof leaves the launch row open.
-`proof/Fixtures/MemberSteps.lean` passes the implication's result to
-`memberJoinTransfers_of`. Proving these inputs again
+(#1032) follows by `memberPlacesStable_of` from its five parts, all of
+them proved, though its row is still open. Neither statement assumes
+join transfer. `proof/Fixtures/MemberSteps.lean` passes the
+implication's result to `memberJoinTransfers_of`. It also composes the
+three proofs into `MemberJoinLaunch` itself. Block Z (#822) fills the
+`MemberPlacesStable` and `MemberJoinLaunch` rows under section 8. Proving these inputs again
 inside the launch proof would repeat the treatment of object cleanup in
 earlier prefixes and of outside writes through references and handles.
 The waiting-target conclusion of protection only concerns reductions.
