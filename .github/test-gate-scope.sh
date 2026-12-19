@@ -16,7 +16,6 @@
 # fail alone and a wrong expression changes an answer.
 set -eu
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-script=$here/gate-scope.sh
 work=$(mktemp -d "${TMPDIR:-/tmp}/whitefoot-gate-scope.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
