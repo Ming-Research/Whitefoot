@@ -12,56 +12,58 @@ namespace Kernel
 
 section
 variable {Ty : Type} {v : Valuation}
-  {st store : Store} {act : ActId} {c : Ctx Ty} {a : AState Ty} {rows : List RowEvent}
+  {st store : Store} {act : ActId} {c : Ctx Ty} {a : AState Ty}
 
-/-- A final selector acts on the selection of its prefix, including
-when the leading referent step reads a binding made in this row. -/
-private theorem resolve_final_step (step : Sel → StepR Ty → Option Sel) (b : Body Ty)
-    (st : Store) (act : ActId) (refs : String → Option (Option Sel)) (p : RPlace Ty)
-    (s : StepR Ty) (hs : s ≠ .deref) :
-    resolvePlaceWith step b st act refs (p.extend [s]) =
-      (resolvePlaceWith step b st act refs p).bind (fun x => step x s) := by
-  rcases p with ⟨root, steps⟩
-  cases root with
-  | refParam | constant | state => simp [resolvePlaceWith, RPlace.extend, List.foldl_append]
-  | binding r =>
-    cases steps with
-    | nil => cases s <;> first | contradiction | rfl
-    | cons x rest =>
-      cases x <;> simp [resolvePlaceWith, RPlace.extend, List.foldl_append]
-      split <;> rfl
+/-- Earlier writes cannot satisfy the final capture's store check. -/
+private theorem last_held [DecidableEq Ty] {tc : TypeCells Ty} {bs : List (RefCapture Ty)}
+    {cap : RefCapture Ty} (held : boundRefsHeld tc v st act store (bs ++ [cap]) = true) :
+    ∃ h now sel reads, store.root? (.binding act cap.name) = some h ∧
+      cap.formed = some (now, sel, reads) ∧ h.selects sel = true := by
+  induction bs with
+  | cons b bs ih =>
+    rw [List.cons_append, boundRefsHeld] at held
+    exact ih (Bool.and_eq_true_iff.mp held).2
+  | nil =>
+    rw [List.nil_append, boundRefsHeld] at held
+    have ok := (Bool.and_eq_true_iff.mp held).1
+    cases hf : cap.formed with
+    | none => simp [hf] at ok
+    | some w =>
+      obtain ⟨now, sel, reads⟩ := w
+      cases hx : store.root? (.binding act cap.name) with
+      | none => simp [hf, hx] at ok
+      | some h =>
+        simp [hf, hx] at ok
+        exact ⟨h, now, sel, reads, rfl, rfl, ok.1⟩
 
-/-- The reference left in the store matches the selection of the
-last binding. Earlier bindings of the same name cannot supply it. -/
+/-- The last binding resolves its source against earlier captures and
+the descriptor store just before this event. -/
 private theorem last_reference [DecidableEq Ty] {evs : List (Ev Ty)} {e : Ev Ty} {r : String}
-    (held : boundRefsHeld c v st act a evs store (formedRefs c v st store act a evs rows) = true)
+    {before : Nat → Option Store}
+    (held : boundRefsHeld c.tc v st act store (nodeCaptures c v act before a evs) = true)
     (he : evs.getLast? = some e) (hr : e.boundRefs = [r]) :
-    let pre := refsBefore c v st store act a (RowEvent.accesses rows) evs.dropLast
-    ∃ h p sel, store.root? (.binding act r) = some h ∧ e.formedPlace c r = some p ∧
-      formationBase c v st store act pre p = some sel ∧ h.selects sel = true := by
-  let pre := refsBefore c v st store act a (RowEvent.accesses rows) evs.dropLast
-  have hf : ((formedRefs c v st store act a evs rows).find? (·.name == r)).bind PendingRef.selection =
-      (e.formedPlace c r).bind (formationBase c v st store act pre) := by
-    simp [formedRefs, he, eventRefs, hr, pre]
-  have mem : e ∈ evs := by
-    obtain ⟨xs, rfl⟩ := List.getLast?_eq_some_iff.mp he
-    simp
-  simp only [boundRefsHeld, Bool.and_eq_true] at held
-  have hx := List.all_eq_true.mp held.2 r (List.mem_flatMap.mpr ⟨e, mem, by simp [hr]⟩)
-  cases hout : store.root? (.binding act r) with
-  | none => simp [hout] at hx
-  | some h =>
-    cases ht : boundTargets c r a evs with
-    | none => simp [hout, ht] at hx
-    | some ls =>
-      simp only [hout, ht, hf, Bool.and_eq_true] at hx
-      have hs := hx.2
-      cases hp : e.formedPlace c r with
-      | none => simp [hp] at hs
-      | some p =>
-        cases hc : formationBase c v st store act pre p with
-        | none => simp [hp, hc] at hs
-        | some sel => exact ⟨h, p, sel, rfl, rfl, hc, by simpa [hp, hc] using hs⟩
+    let pre := capturesThrough c v act before a evs.dropLast
+    ∃ h p now sel, store.root? (.binding act r) = some h ∧ e.formedPlace c r = some p ∧
+      before pre.accesses = some now ∧ resolveFormation c v now act pre.refs p = some sel ∧
+      h.selects sel = true := by
+  obtain ⟨xs, rfl⟩ := List.getLast?_eq_some_iff.mp he
+  let pre := capturesThrough c v act before a xs
+  let targets := (((evStep c pre.input e).1.holders.find? (·.name == r)).map (·.targets)).getD []
+  let cap : RefCapture Ty := ⟨r, targets, captureSelection c v act pre (before pre.accesses) e r⟩
+  have eq : nodeCaptures c v act before a (xs ++ [e]) = pre.rev.reverse ++ [cap] := by
+    simp [nodeCaptures, cap, targets, pre, capturesThrough, List.foldl_append, captureEvent, hr]
+  rw [eq] at held
+  obtain ⟨h, now, sel, reads, hout, formed, hs⟩ := last_held held
+  change captureSelection c v act pre (before pre.accesses) e r = some (now, sel, reads) at formed
+  unfold captureSelection at formed
+  obtain ⟨s, hb, formed⟩ := Option.bind_eq_some_iff.mp formed
+  obtain ⟨p, hp, formed⟩ := Option.bind_eq_some_iff.mp formed
+  obtain ⟨sel', hr', formed⟩ := Option.bind_eq_some_iff.mp formed
+  obtain ⟨rs, _, formed⟩ := Option.bind_eq_some_iff.mp formed
+  have same : (s, sel', rs) = (now, sel, reads) := Option.some.inj formed
+  cases same
+  rw [show (xs ++ [e]).dropLast = xs by simp]
+  exact ⟨h, p, _, _, hout, hp, hb, hr', hs⟩
 
 private theorem held_elems {h : Held} {q : Place} {es : List Place}
     (hs : h.selects (.elems q es) = true) : h = .range q es := by
@@ -69,70 +71,74 @@ private theorem held_elems {h : Held} {q : Place} {es : List Place}
   obtain ⟨rfl, rfl⟩ := hs
   rfl
 
-private theorem formation_extend (c : Ctx Ty) (v : Valuation) (st store : Store) (act : ActId)
-    (pre : RefPrefix Ty) (p : RPlace Ty) (s : StepR Ty) (hs : s ≠ .deref) :
-    formationBase c v st store act pre (p.extend [s]) =
-      (formationBase c v st store act pre p).bind (fun x => formationStep c.tc v store x s) :=
-  resolve_final_step (formationStep c.tc v store) c.body st act
-    pre.lookup p s hs
+private theorem formation_extend (c : Ctx Ty) (v : Valuation) (st : Store) (act : ActId)
+    (refs : List (String × Option Sel)) (p : RPlace Ty) (s : StepR Ty) (hs : s ≠ .deref) :
+    resolveFormation c v st act refs (p.extend [s]) =
+      (resolveFormation c v st act refs p).bind (fun x => formationStep c.tc v st x s) :=
+  resolve_final_step (formationStep c.tc v st) c.body st act
+    refs p s hs
 
 /-- A descriptor supplies one place per offset. On a re-slice the
 checked upper bound ensures that taking from the suffix loses nothing. -/
-private theorem range_length {pre : RefPrefix Ty} {p : RPlace Ty} {t : Ty}
+private theorem range_length {refs : List (String × Option Sel)} {p : RPlace Ty} {t : Ty}
     {lo hi : Sym} {h : Held} {sel : Sel}
-    (he : formationBase c v st store act pre (p.extend [.range t lo hi]) = some sel)
+    (he : resolveFormation c v st act refs (p.extend [.range t lo hi]) = some sel)
     (hs : h.selects sel = true) :
     ∃ q es, h = .range q es ∧ es.length = v hi - v lo := by
-  rw [formation_extend c v st store act pre p (.range t lo hi) (by simp)] at he
-  cases hc : formationBase c v st store act pre p with
+  rw [formation_extend c v st act refs p (.range t lo hi) (by simp)] at he
+  cases hc : resolveFormation c v st act refs p with
   | none => simp [hc] at he
   | some s =>
     rw [hc] at he
-    change formationStep c.tc v store s (.range t lo hi) = some sel at he
-    cases s with
-    | one q =>
-      simp only [formationStep] at he
-      split at he
-      · cases hd : descriptor store q with
+    change formationStep c.tc v st s (.range t lo hi) = some sel at he
+    unfold formationStep at he
+    split at he
+    · rename_i ok
+      cases s with
+      | one q =>
+        cases hd : descriptor st q with
         | none => simp [selStep, hd] at he
         | some w =>
           obtain ⟨n, head, cap⟩ := w
           simp only [selStep, hd, Option.map_some, Option.some.injEq] at he
           subst sel
           exact ⟨_, _, held_elems hs, by simp [slotPlaces, offsets]⟩
-      · contradiction
-    | elems q es =>
-      by_cases hb : v hi ≤ es.length
-      · simp [formationStep, Sel.len?, hb, selStep] at he
+      | elems q es =>
+        have hb : v hi ≤ es.length := by
+          simpa [Sel.stepBound, Sel.len?] using (Bool.and_eq_true_iff.mp ok).1
+        simp only [selStep, Option.some.injEq] at he
         subst sel
         refine ⟨_, _, held_elems hs, ?_⟩
         rw [List.length_take, List.length_drop]
         omega
-      · simp [formationStep, Sel.len?, hb] at he
+    · contradiction
 
 /-- The descriptor used to form a page also supplies the base's
 length at formation, including on a partially filled final page. -/
-private theorem page_length {pre : RefPrefix Ty} {p : RPlace Ty} {t : Ty}
+private theorem page_length {refs : List (String × Option Sel)} {p : RPlace Ty} {t : Ty}
     {k : Sym} {h : Held} {sel : Sel}
-    (he : formationBase c v st store act pre (p.extend [.page t k]) = some sel)
+    (he : resolveFormation c v st act refs (p.extend [.page t k]) = some sel)
     (hs : h.selects sel = true) :
-    ∃ q es n, h = .range q es ∧ formationBase c v st store act pre p = some (.one q) ∧
-      wordAt store q Layout.len = some n ∧
+    ∃ q es n, h = .range q es ∧ resolveFormation c v st act refs p = some (.one q) ∧
+      wordAt st q Layout.len = some n ∧
       es.length = min ((v k + 1) * c.tc.pageSize t) n - v k * c.tc.pageSize t := by
-  rw [formation_extend c v st store act pre p (.page t k) (by simp)] at he
-  cases hc : formationBase c v st store act pre p with
+  rw [formation_extend c v st act refs p (.page t k) (by simp)] at he
+  cases hc : resolveFormation c v st act refs p with
   | none => simp [hc] at he
   | some s =>
     rw [hc] at he
-    change formationStep c.tc v store s (.page t k) = some sel at he
+    change formationStep c.tc v st s (.page t k) = some sel at he
+    unfold formationStep at he
+    split at he
+    case isFalse => contradiction
     cases s with
     | elems => contradiction
     | one q =>
-      cases hd : descriptor store q with
-      | none => simp [formationStep, selStep, hd] at he
+      cases hd : descriptor st q with
+      | none => simp [selStep, hd] at he
       | some w =>
         obtain ⟨n, head, cap⟩ := w
-        simp only [formationStep, selStep, hd, Option.map_some, Option.some.injEq] at he
+        simp only [selStep, hd, Option.map_some, Option.some.injEq] at he
         subst sel
         exact ⟨_, _, n, held_elems hs, rfl, (ov_desc_words hd).1, by simp [slotPlaces, offsets]⟩
 
@@ -157,7 +163,7 @@ theorem rangeLenIsDifference : RangeLenIsDifference := by
   have held := (stepLeaves_parts hl).2.1
   constructor
   · intro r p lo hi hlast
-    obtain ⟨h, base, sel, hout, hp, he, hs⟩ := last_reference held hlast (r := r) rfl
+    obtain ⟨h, base, now, sel, hout, hp, _, he, hs⟩ := last_reference held hlast (r := r) rfl
     cases ht : b.placeTy R.tc p with
     | none => simp [Ev.formedPlace, ht] at hp
     | some t =>
@@ -166,11 +172,12 @@ theorem rangeLenIsDifference : RangeLenIsDifference := by
       obtain ⟨q, es, hh, hlen⟩ := range_length he hs
       exact ⟨q, es, by rw [hout, hh], hlen⟩
   · intro r p t k hlast
-    obtain ⟨h, base, sel, hout, hp, he, hs⟩ := last_reference held hlast (r := r) rfl
+    obtain ⟨h, base, now, sel, hout, hp, hbefore, he, hs⟩ := last_reference held hlast (r := r) rfl
     simp [Ev.formedPlace] at hp
     subst base
     obtain ⟨q, es, n, hh, hbase, hlen, hext⟩ := page_length he hs
-    exact ⟨a, q, es, n, by simp [Realized.stateAt, Realized.analysis, hb, ha],
-      by rw [hout, hh], hbase, hlen, hext⟩
+    refine ⟨q, es, n, by rw [hout, hh], ?_, hext⟩
+    rw [Realized.stateAt_of (R := R) hb ha]
+    simp [pageBaseLen, ctxAt, hbefore, hbase, hlen]
 
 end Kernel

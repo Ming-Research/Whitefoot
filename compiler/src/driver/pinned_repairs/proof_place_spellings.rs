@@ -2,7 +2,40 @@
 
 use super::RepairPair;
 
+pub(super) const PENDING: RepairPair = RepairPair {
+        name: "pending-spawn-result.wf",
+        rejected: br#"fn worker() -> out: u8 pure waits {
+  return 3_u8;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let pending = spawn worker();
+  invariant ready: pending >= 0_u8;
+  let other = 1_u8;
+  let seen = pending;
+  return std::process::exit_status(code: seen);
+}
+"#,
+        rule: "INV-1",
+        sentences: &[
+            "\n  mechanical_fix: a proof does not join a spawned call. Use its result in the proof only where executable code has joined it, moving a local invariant immediately before that statement if its other operands are available there\n",
+        ],
+        repaired: &[br#"fn worker() -> out: u8 pure waits {
+  return 3_u8;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let pending = spawn worker();
+  let other = 1_u8;
+  invariant ready: pending >= 0_u8;
+  let seen = pending;
+  return std::process::exit_status(code: seen);
+}
+"#],
+    };
+
 pub(super) const PROOF_PLACE_SPELLINGS: &[RepairPair] = &[
+    PENDING,
     RepairPair {
         name: "proof-range-literal-repair-source-spellings.wf",
         rejected: br#"fn need(out: &[u8], src: &[u8]) -> result: unit pure contract {

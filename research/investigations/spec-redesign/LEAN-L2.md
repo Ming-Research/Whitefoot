@@ -42,6 +42,40 @@ graph LR
   programs through the construct rows; `Fixtures/Provisional.lean` holds the
   parameters parts L4, L5 and L13 will give.
 
+## Reading an infix operand through a reference
+
+`Whitefoot/ReferentOperand.lean` states three further results for the
+construct rows (#1257), proved in `Whitefoot/SyntaxProof/ReferentOperand.lean`.
+`InfixReadsReferent` follows `withExpr` on `a op x^` [GRAM-13, TYPE-7].
+Either evaluation stops before the operation with a different reason
+from any Domain error, or running `a` alone with `finishAtom` gives the
+first operand and the store in which two reads supply the second operand.
+The induction pairs two continuations of the same atom, place or path.
+Both receive the same value, store and events, including after a move.
+The first read selects the binding of `x`, the second the place
+it names. Each goes through the executing member's copies [WAIT-2].
+`atomKeepsStore` checks for consumption in the first atom, including in
+subscript offsets. When it holds, the reads see the initial store.
+
+`StepStuckAtDomain` follows a ready strand at a phase-zero `set` with
+that right side, a first atom that keeps the store and an operation
+implemented by `tableOperation`. The first operand is the value obtained
+by `firstOperandAt` from the source at the running frame's point. That
+evaluation leaves the initial store intact. With no copies, the second operand is
+`rootHeld` at the binding's referent root [STATE-1]. A stop with the
+operation's Domain error implies the selected row's Domain is false there,
+since neither writing the target nor taking the assignment's edge can
+report that error. Other statement continuations are outside this result.
+`DivisionStuckOnlyAtZero` specializes it to division. An unsigned referent
+known to be nonzero thus rules out this stop without a premise about the
+whole run. [Part L5](LEAN-L5.md#domain-failures) gives the signed case.
+
+`Whitefoot/FirstCaseProof/DivisorRead.lean` checks the site at the started
+context's assignment in the guarded division variant and its absence in
+the original program. In the unguarded variant it derives a zero divisor
+from the stop on `divisionStuckSchedule` and compares it with a direct
+read of the same root.
+
 ## The draft's gaps the work filled
 
 The owner's answer draft-defects (option 1) filled the draft's gaps by the
@@ -88,9 +122,11 @@ active specification's meaning:
   first computed integers with the older model's operations and `==` and
   `!=` by part L3's value equality (`eqValue`, OP-16); part L5 (item 493),
   which merged later, replaced the operations by its table's rows
-  (`tableOperation`). They still resolve the callees the fragment's cases
-  call, release nothing, give no field a step and read a propagated value's
-  outcome, until parts L13, L4 and L6 give theirs.
+  (`tableOperation`), and part L6 (item 494), which merged later, gives a
+  propagated value's outcome by its reading `forwardOutcome`, with the
+  prelude's `Result` tags until parts L3 and L13 resolve the enum. They
+  still resolve the callees the fragment's cases call, release nothing and
+  give no field a step, until parts L13 and L4 give theirs.
 - Part L4 (item 492) changed L1's machine in three places (decision
   machine-records-what-ownership-reads), and this work, which merged second,
   fitted the rows to them, as the owner directed. An edge that leaves scopes
@@ -317,6 +353,18 @@ What the times show of the kernel's evaluation:
 Item 878's rows are of 2026-12-10, runs 48539895636 and 48537524558 of the
 check `proof` of the fast workflow, at commits whose checks are those
 merged; the two runs give each module's time in that order.
+
+Since item #1192, the worked example's proof goes through lemmas that hold
+of any literal source record (`SyntaxProof/LiteralRecord.lean`, `LitFacts`),
+shared with the two programs of the first concurrent case
+(`FirstCaseProof/`). `WorkedSegments` now checks the lines by the words
+they begin with and the segments of each choice as `segsBy` gives them,
+where item 878's sorted lines into word classes and compared the starts of
+each choice with a literal; its row above is item 878's. The first case's
+modules have no row: their times were not read. The whole `proof` job of
+the fast workflow, with a restored cache, took 159 s on commit `ec849a0a9`
+(run 49488449945) and 212 s on commits `9cbdc2a98` and `1f915e2eb` (runs
+49489266961 and 49489893016).
 
 The literal tables are not kept as files. A term elaborator (`nats%`, first
 in `l2-proof-probes/L2Ms.lean`) evaluates a term of type `List Nat` natively

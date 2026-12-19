@@ -651,7 +651,11 @@ theorem event (ha : Good a) (names : SourceNames c.body) (e : Ev Ty)
     apply EventParts.empty
     simp only [evStep]
     split <;> first | exact Adds.same _ _ | exact Adds.of_live (by simp only [writes_live])
-  | read | test | branch | storeRef | transfer => exact .empty (Adds.same _ _)
+  | start _ args _ => exact (leaves names ha args hw ok).only (Adds.same _ _)
+  | joinOne x => exact .empty (Adds.bind c a x)
+  | handle x _ => exact .empty (Adds.bind c a x)
+  | atomicBegin | atomicEnd => exact .empty (Adds.of_live rfl)
+  | read | test | branch | storeRef | transfer | join => exact .empty (Adds.same _ _)
   | formRef =>
     apply EventParts.empty
     simp only [evStep, formRef]
