@@ -10,9 +10,8 @@ import Whitefoot.SecondCaseStatements
 `Whitefoot/SecondCaseState.lean` its symbolic code. The recorded execution
 under the empty environment supplies every machine for the safety checks, the exit and
 the STATE-1 walk. Chapter 7 checks ownership, chapter 8 the indexed read
-and write, and chapter 9's calls owe REL-6 requirements. On the lowered
-walk we check the scalar values and the actual named frames at the two
-accesses. Coverage of all lowered positions remains a separate obligation.
+and write, and chapter 9's calls owe REL-6 requirements. The lowered walk
+checks the state at each running frame, including the two access sites.
 -/
 
 namespace SecondCaseRuns
@@ -586,6 +585,58 @@ def visits? : Option (List Visit) := do
 def visitsTo (p : Pt) : List Visit :=
   (visits?.getD []).filter (·.frame.point == p)
 
+/-- The source edge supplies fresh versions once, even where successive
+lowered nodes share a header or split cleanup from a return. A returning
+row supplies the value even when the caller discards it. -/
+private def loweredWitness (st : State secondCaseStateSetting) (a : ArrivalAt secondCaseStateSetting)
+    (pt : SourcePt) (prev : Option Wit) (result : Option Owned) : Option Wit := do
+  let some w := prev | return { last := pt }
+  if w.last == pt then return w
+  let [edge] := secondCaseSym.arrive w.last pt | none
+  let mut next := witnessOver st w edge a.place a.store
+  if let some name := edge.result then
+    let v ← result
+    next := { next with own := (name, .owned v) :: next.own.filter (·.1 != name) }
+  return { next with last := pt }
+
+/-- STATE-1 on the transcription. Check each running frame against the
+arrival of this prefix, with witnesses indexed by activation. -/
+private def loweredProblems : List String := Id.run do
+  let mut prior : List (Machine Pt) := []
+  let mut wits : List (ActId × Wit) := []
+  let mut result : Option Owned := none
+  let mut problems : List String := []
+  for m in loweredMachines do
+    if m.ended.isNone then
+      for strand in m.strands do
+        let ([], .run, f :: _) := (strand.pending, strand.mode, strand.frames) | continue
+        let here := s!"machine {prior.length} at ({f.point.1}, {f.point.2})"
+        let some (fn, j, st, a) := (secondCaseReading (P := Pt)).aligned some secondCaseStateAt m strand.id f prior
+          | return [here ++ ": missing arrival"]
+        let some p := secondCasePointOf (fn, j) | return [here ++ ": missing source point"]
+        let pt : SourcePt := { fn := p.fn, pos := p.pos, phase := p.phase }
+        let some w := loweredWitness st a pt (wits.lookup f.act) result
+          | return [here ++ ": missing edge or result"]
+        wits := (f.act, w) :: wits.filter (·.1 != f.act)
+        let v := witnessValuation secondCaseSource a f.act pt w
+        let report := checkCovers secondCaseStateSetting st a v id
+        problems := problems ++ report.problems.map (fun msg => here ++ ": " ++ msg)
+        let val := valOf (readSyms secondCaseLowered m [] f.act fn j) f.act
+        if !frameRealizedB secondCaseLowered secondCaseCells secondCaseProg secondCasePr some val
+            (fun k b => (analyzeBody secondCaseCells (secondCasePr k) b).pass.ins) m strand f then
+          problems := problems ++ [here ++ ": step does not realize node"]
+        result := match execRow strand.reach (Code.rowAt secondCaseLowered f.point f.act) m.store [] with
+          | .ok _ _ (.ret [v]) => some v
+          | _ => none
+    prior := m :: prior
+  return problems
+
+#guard staticPremises secondCaseCells secondCasePr secondCaseProg
+#guard noReboundHolders secondCaseCells secondCasePr secondCaseProg
+#eval show IO Unit from do
+  unless loweredProblems.isEmpty do
+    throw (IO.userError ("lowered walk: " ++ " | ".intercalate loweredProblems))
+
 /-- The expected scalar in the recorded activation and in the relation's
 named frame, after applying the transcription's hidden-name mapping. -/
 def Visit.hasValue (v : Visit) (st : State secondCaseStateSetting) (x binding : String) (n : Nat) : Bool :=
@@ -663,7 +714,8 @@ def answersHold (u : IndexUse) (b : Body String) (st : State secondCaseStateSett
     (u.questions.all fun q =>
       secondCasePr u.fn u.node q &&
       match q.toObligation b u.node st with
-      | some o => o.decideIn secondCaseRelSetting (a.frameOf st)
+      | some o => frameReads secondCaseStateSetting (a.frameOf st) o.rootReads &&
+                  o.decideIn secondCaseRelSetting (a.frameOf st)
       | none => false) &&
     queryAgreesAt secondCaseCells b u.node st a val a.store act u.questions
 
@@ -686,7 +738,7 @@ def visitsAgree : Bool :=
 
 /-- Remove the named offset and supply an out-of-bounds valuation. Both
 readers now answer false. The obligation must fail even though they agree. -/
-def missingOffset : Option (Bool × Bool) := do
+def missingOffset : Option (Bool × Bool × Bool × Bool) := do
   let u ← secondCaseIndices.head?
   let b ← secondCaseProg[u.fn]?
   let st ← secondCaseStateAt u.fn u.node
@@ -694,12 +746,17 @@ def missingOffset : Option (Bool × Bool) := do
   let x ← st.names.lookup "i"
   let a := v.arrival
   let missing := { a with place := fun r => if r == x then none else a.place r }
+  let q ← u.questions.head?
+  let o ← q.toObligation b u.node st
+  guard (secondCaseDerives st o)
   let val : Valuation := fun _ => 4
-  return (queryAgreesAt secondCaseCells b u.node st missing val a.store v.frame.act u.questions,
+  return (frameReads secondCaseStateSetting (missing.frameOf st) o.rootReads,
+          o.decideIn secondCaseRelSetting (missing.frameOf st),
+          queryAgreesAt secondCaseCells b u.node st missing val a.store v.frame.act u.questions,
           answersHold u b st missing v.frame.act val)
 
 #guard visitsAgree
-#guard missingOffset == some (true, false)
+#guard missingOffset == some (true, true, true, false)
 -- Even at the start, the current store cannot replace a missing record.
 #guard match readyOf (Machine.start secondCaseLowered) with
   | [(s, f)] => ((secondCaseReading (P := Pt)).readAt [] s f (Machine.start secondCaseLowered)).isNone
