@@ -69,7 +69,7 @@ theorem Edit.resume (h : Sound m st) (live : st.completed = false) (ready : st.p
 theorem Edit.mode (h : Sound m st) (mode : Mode P)
     (host : ∀ k d writes next produced, mode = .host k d writes next produced →
     Local st.origin d ∧ (∀ p ∈ writes, Local st.origin p) ∧
-    (∀ v, produced = some v → v.targets = none))
+    (∀ v, produced = some v → v.targets = none) ∧ st.member = false)
     (atomic : ∀ o header seen next, mode = .atomic o header seen next →
       st.member = false ∧ seen.length ≤ header.words.length)
     (joining : ∀ js cells next, mode = .joining js cells next →
