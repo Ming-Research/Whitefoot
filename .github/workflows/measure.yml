@@ -147,18 +147,20 @@ jobs:
           path: harness
           sparse-checkout: |
             ci/measure.py
+            ci/measure-lock.py
             .github/stage-measurement-details.sh
           sparse-checkout-cone-mode: false
           persist-credentials: false
-      # The two checkouts of the base, and the scratch directory the measurement keeps its files under. The directory
-      # is named by the runner, and a runner runs one job at a time, so what this runner's directory holds when a job
-      # begins was left by a job that has ended (one stopped before it could remove it) and is removed. Another
-      # runner's directory, which a job of the same machine may be using, is never touched, whatever else runs there.
+      # Each runner keeps its own scratch. A cancelled job may still have writers when
+      # the next job begins, so take the host reservation before reusing these paths.
       - name: Make the checkouts of the base and the scratch directory
         working-directory: candidate
         run: |
-          set -euo pipefail
+          exec python3 -I ../harness/ci/measure-lock.py run setup bash -euo pipefail -s <<'SETUP'
           git rev-parse --verify --quiet "$BASE^{commit}" > /dev/null || { echo "::error::$BASE is no commit of this repository"; exit 1; }
+          git worktree remove --force "$RUNNER_TEMP/base" 2>/dev/null || true
+          git worktree remove --force "$RUNNER_TEMP/twin" 2>/dev/null || true
+          git worktree prune
           git worktree add --detach -q "$RUNNER_TEMP/base" "$BASE"
           git worktree add --detach -q "$RUNNER_TEMP/twin" "$BASE"
           scratch="$SCRATCH_ROOT/whitefoot-measure-$RUNNER_NAME"
@@ -167,20 +169,23 @@ jobs:
           mkdir -p "$scratch"
           echo "SCRATCH=$scratch" >> "$GITHUB_ENV"
           printf 'base %s\ncandidate %s\nrounds %s to %s\npieces %s\nrunner %s, %s processors\n' "$BASE" "$COMMIT" "$FIRST" "$((FIRST + ROUNDS - 1))" "${PIECES:-all}" "$(uname -srm)" "$(nproc)"
+          SETUP
       - name: Prepare the measurement
         run: |
           set -euo pipefail -f
-          python3 -I harness/ci/measure.py prepare "$MEASURE" --base "$RUNNER_TEMP/base" --twin "$RUNNER_TEMP/twin" \
+          exec python3 -I harness/ci/measure-lock.py run prepare python3 -I harness/ci/measure.py prepare \
+            "$MEASURE" --base "$RUNNER_TEMP/base" --twin "$RUNNER_TEMP/twin" \
             --candidate candidate --scratch "$SCRATCH" --arguments="$ARGUMENTS" --pieces="$PIECES"
       - name: Time the measurement
         id: time
         run: |
-          set -euo pipefail -f
+          exec python3 -I harness/ci/measure-lock.py run time bash -euo pipefail -f -s <<'TIME'
           mkdir -p "$RUNNER_TEMP/measurement"
           rm -f "$RUNNER_TEMP/measurement/measurement.csv"
           python3 -I harness/ci/measure.py time "$MEASURE" --base "$RUNNER_TEMP/base" --twin "$RUNNER_TEMP/twin" \
             --candidate candidate --scratch "$SCRATCH" --arguments="$ARGUMENTS" --pieces="$PIECES" \
             --first "$FIRST" --rounds "$ROUNDS" --out "$RUNNER_TEMP/measurement/measurement.csv"
+          TIME
       # The engine reads this CSV. Upload it before spending time on optional details.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
@@ -224,7 +229,8 @@ jobs:
             exit 0
           fi
           staging=$(mktemp -d "$RUNNER_TEMP/measurement-details.XXXXXX")
-          bash harness/.github/stage-measurement-details.sh "$SCRATCH/$MEASURE" "$staging/files"
+          python3 -I harness/ci/measure-lock.py run details \
+            bash harness/.github/stage-measurement-details.sh "$SCRATCH/$MEASURE" "$staging/files"
           if [[ -d "$staging/files" ]]; then
             if have_time_for 1; then
               printf 'path=%s\n' "$staging/files" >> "$GITHUB_OUTPUT"
@@ -254,7 +260,9 @@ jobs:
         if: ${{ always() }}
         working-directory: candidate
         run: |
+          exec python3 -I ../harness/ci/measure-lock.py cleanup cleanup bash -euo pipefail -s <<'CLEANUP'
           git worktree remove --force "$RUNNER_TEMP/base" || true
           git worktree remove --force "$RUNNER_TEMP/twin" || true
           git worktree prune
           if [ -n "${SCRATCH:-}" ]; then rm -rf "$SCRATCH"; fi
+          CLEANUP

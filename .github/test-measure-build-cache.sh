@@ -267,6 +267,12 @@ MEASUREMENT
     [ "$status" -ne 0 ] || die "prepare succeeded while a check owned the host lock"
     grep -Fq "$WHITEFOOT_CHECK_LOCK_DIR" "$workflow/prepare.log" ||
         die "prepare failed without identifying the host lock: $(cat "$workflow/prepare.log")"
+
+    touch -t 202001010000 "$entry/done" "$workflow/original-done"
+    status=0
+    (cd "$workflow" && bash prepare) > "$workflow/prepare.log" 2>&1 || status=$?
+    [ ! "$entry/done" -nt "$workflow/original-done" ] || die "blocked prepare refreshed the completion marker"
+    [ "$status" -ne 0 ] || die "prepare used a completed entry while a check owned the host lock"
 )
 
 if [ -z "${TEST_HELPER:-}" ] && [ "$(uname -s)" = Linux ]; then

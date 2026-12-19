@@ -1,0 +1,336 @@
+#!/usr/bin/env python3
+"""Check the workflow reservation on hosted Linux with real scopes and checks."""
+
+import importlib.util
+import json
+import os
+from pathlib import Path
+import select
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[1]
+GUARD = ROOT / "ci/measure-lock.py"
+LEGACY = "5f2a0b2710d783e37e6590804ddda4b884d37fe6"
+PYTHON = [sys.executable, "-IB"]
+WRITER = """
+import os, sys
+from pathlib import Path
+Path('writer.ready').write_text(str(os.getpid()))
+if sys.stdin.buffer.read(1) == b'x':
+    for path in sys.argv[1:]:
+        Path(path).write_text('late write')
+"""
+LAUNCHER = """
+import os, subprocess, sys
+from pathlib import Path
+Path('launcher.pid').write_text(str(os.getpid()))
+writer = subprocess.Popen([sys.executable, '-IB', '-c', *sys.argv[1:]],
+                          close_fds=True, start_new_session=True)
+raise SystemExit(writer.wait())
+"""
+
+
+def load_guard():
+    spec = importlib.util.spec_from_file_location("measure_lock", GUARD)
+    guard = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = guard
+    spec.loader.exec_module(guard)
+    return guard
+
+
+def step(name):
+    text = (ROOT / ".github/workflows/measure.yml").read_text()
+    block = text.split(f"      - name: {name}\n", 1)[1].split("\n      - ", 1)[0]
+    _, body = block.split("        run: |\n", 1)
+    return "\n".join(line[10:] for line in body.splitlines() if line.startswith("          "))
+
+
+def stop(pid):
+    fd = os.pidfd_open(pid)
+    try:
+        signal.pidfd_send_signal(fd, signal.SIGKILL)
+    finally:
+        os.close(fd)
+
+
+class ReservationTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.lock = self.root / "host.lock"
+        self.env = os.environ.copy()
+        for key in ("WHITEFOOT_CHECK_OWNER", "WHITEFOOT_CHECK_PGID", "WHITEFOOT_CHECK_STAGE_GROUP",
+                    "WHITEFOOT_TIME_BUDGET_RECORD"):
+            self.env.pop(key, None)
+        self.env.update(WHITEFOOT_CHECK_LOCK_DIR=str(self.lock), WHITEFOOT_CHECK_KILL_AFTER="0",
+                        WHITEFOOT_TIME_BUDGET_FILE=str(ROOT / ".github/time-budgets.txt"),
+                        GITHUB_RUN_ID="original", RUNNER_NAME="first")
+
+    def invoke(self, *command, cwd=None, env=None):
+        return subprocess.run(command, cwd=cwd or self.root, env=env or self.env,
+                              text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=10)
+
+    def guard(self, *command, **kwargs):
+        return self.invoke(*PYTHON, str(GUARD), "run", "prepare", *command, **kwargs)
+
+    def assert_status(self, result, status, message=""):
+        self.assertEqual(result.returncode, status, result.stdout)
+        self.assertIn(message, result.stdout)
+
+    def ready(self, path, process):
+        for _ in range(200):
+            if path.exists() and (content := path.read_text()):
+                return int(content)
+            self.assertIsNone(process.poll(), "the launcher exited before the writer was ready")
+            time.sleep(0.02)
+        self.fail(f"the writer did not publish {path}")
+
+    def files(self):
+        return {path.name: (path.lstat().st_ino, stat.S_IMODE(path.lstat().st_mode), path.read_bytes())
+                for path in self.lock.iterdir() if path.is_file()}
+
+    def refuse_marker(self, reason):
+        before = self.files()
+        self.assert_status(self.guard("touch", "unexpected-write"), 75, reason)
+        self.assertEqual(self.files(), before)
+        self.assertFalse((self.root / "unexpected-write").exists())
+
+    def workflow(self, wrapper):
+        # Use the workflow's actual step commands and the actual harness. Only
+        # the measured payload is small enough to run under the process test.
+        candidate = self.root / "candidate"
+        candidate.mkdir()
+        (self.root / "harness").symlink_to(ROOT)
+        (self.root / "tmp").mkdir()
+        scratch = self.root / "whitefoot-measure-first"
+        (candidate / "measure").mkdir()
+        (candidate / "tracked").write_text("original checkout\n")
+        (candidate / "measure/fixture").write_text('''set -eu
+case "$MEASURE_PHASE" in
+    pieces) echo fixture > "$MEASURE_ROWS" ;;
+    prepare) perl "$TEST_WRAPPER" compiler/build true && touch "$SCRATCH/prepared" ;;
+esac
+''')
+        for args in (["init", "-q"], ["add", "."], ["-c", "user.name=Fixture", "-c", "user.email=ci@example.com",
+                                                 "commit", "-qm", "fixture"]):
+            self.assert_status(self.invoke("git", *args, cwd=candidate), 0)
+        revision = self.invoke("git", "rev-parse", "HEAD", cwd=candidate).stdout.strip()
+        self.env.update(BASE=revision, COMMIT=revision, RUNNER_TEMP=str(self.root / "tmp"),
+                        SCRATCH_ROOT=str(self.root), SCRATCH=str(scratch), GITHUB_ENV=str(self.root / "github.env"),
+                        MEASURE="fixture", ARGUMENTS="", PIECES="", FIRST="1", ROUNDS="1", TEST_WRAPPER=str(wrapper))
+        setup = step("Make the checkouts of the base and the scratch directory")
+        cleanup = step("Take the checkouts of the base and the scratch directory away")
+        prepare = step("Prepare the measurement")
+        self.assert_status(self.invoke("bash", "-c", setup, cwd=candidate), 0)
+        return candidate, scratch, setup, cleanup, prepare
+
+    def test_killed_guard_and_nested_checks(self):
+        historical = self.root / "old-run-check.pl"
+        old = self.invoke("git", "show", f"{LEGACY}:.github/run-check.pl", cwd=ROOT)
+        self.assert_status(old, 0)
+        historical.write_text(old.stdout)
+        for wrapper in (historical, ROOT / ".github/run-check.pl"):
+            with self.subTest(wrapper=wrapper.name), tempfile.TemporaryDirectory(dir=self.root) as case:
+                original_root = self.root
+                original_env = self.env.copy()
+                self.root = Path(case)
+                self.lock = self.root / "host.lock"
+                self.env["WHITEFOOT_CHECK_LOCK_DIR"] = str(self.lock)
+                try:
+                    self.check_surviving_writer(wrapper, check_bad_records=wrapper == historical)
+                finally:
+                    self.root, self.env = original_root, original_env
+
+    def check_surviving_writer(self, wrapper, *, check_bad_records):
+        candidate, scratch, setup, cleanup, prepare = self.workflow(wrapper)
+        base = self.root / "tmp/base"
+        targets = (base / "late", scratch / "late", self.root / "cache-entry/late")
+        targets[-1].parent.mkdir()
+        (targets[-1].parent / "in-progress").touch()
+        with tempfile.TemporaryFile() as log, subprocess.Popen(
+            [*PYTHON, str(GUARD), "run", "prepare", "perl", str(wrapper), "compiler/build",
+             *PYTHON, "-c", LAUNCHER, WRITER, *map(str, targets)], cwd=self.root, env=self.env,
+            stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT,
+        ) as process:
+            writer = None
+            try:
+                writer = self.ready(self.root / "writer.ready", process)
+                nested = int((self.lock / "check/pid").read_text())
+                launcher = int((self.root / "launcher.pid").read_text())
+                snapshot = self.files()
+                old = json.loads((self.lock / "measurement.json").read_text())
+                self.assert_status(self.invoke("perl", str(wrapper), "compiler/build", "true"), 75)
+                process.kill()
+                process.wait(timeout=5)
+                stop(nested)
+                stop(launcher)
+                # Even two independent workflow operations see the same old
+                # reservation. The child can write after both attempts finish.
+                next_env = self.env | {"GITHUB_RUN_ID": "next", "RUNNER_NAME": "second"}
+                self.assert_status(self.invoke("bash", "-c", prepare, env=next_env), 75, "live processes")
+                self.assert_status(self.invoke("bash", "-c", setup, cwd=candidate), 75, "live processes")
+                self.assert_status(self.invoke("bash", "-c", cleanup, cwd=candidate), 0, "deferred cleanup")
+                self.assertEqual(self.files(), snapshot)
+                self.assertTrue((targets[-1].parent / "in-progress").is_file())
+                self.assertFalse((scratch / "prepared").exists())
+                fd = os.pidfd_open(writer)
+                try:
+                    process.stdin.write(b"x")
+                    process.stdin.flush()
+                    self.assertTrue(select.select([fd], [], [], 5)[0], "writer did not exit")
+                finally:
+                    os.close(fd)
+                writer = None
+                for path in targets:
+                    self.assertEqual(path.read_text(), "late write")
+                if check_bad_records:
+                    self.check_changed_records(old)
+                recovered = self.invoke("bash", "-c", prepare, env=next_env)
+                self.assert_status(recovered, 0, "recovered")
+                self.assertIn(old["id"], recovered.stdout)
+                self.assertIn('"claimant_runner": "second"', recovered.stdout)
+                self.assertIn("released", recovered.stdout)
+                self.assertTrue((scratch / "prepared").is_file())
+                self.assert_status(self.invoke("bash", "-c", cleanup, cwd=candidate), 0)
+                self.assertFalse(base.exists())
+                self.assertFalse(scratch.exists())
+                self.assert_status(self.invoke("bash", "-c", setup, cwd=candidate), 0)
+                self.assertTrue((base / "tracked").is_file())
+                self.assert_status(self.invoke("bash", "-c", cleanup, cwd=candidate), 0)
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                if writer is not None:
+                    try:
+                        stop(writer)
+                    except ProcessLookupError:
+                        pass
+                log.seek(0)
+                if sys.exc_info()[0] is not None:
+                    sys.stderr.write(log.read().decode(errors="replace"))
+
+    def check_changed_records(self, original):
+        marker = self.lock / "measurement.json"
+        pid = self.lock / "pid"
+        text = marker.read_text()
+        pid.write_text(f"{os.getpid()}\n")
+        self.refuse_marker("PID and measurement record disagree")
+        marker.write_text(json.dumps(original | {"pid": os.getpid(), "start": "0"}))
+        self.refuse_marker("has been reused")
+        pid.write_text(f"{original['pid']}\n")
+        marker.write_text(json.dumps(original | {"scope": original["scope"] | {"parent": "0:0"}}))
+        self.refuse_marker("cgroup parent was replaced")
+        marker.write_text(text)
+        saved = self.root / "original.lock"
+        self.lock.rename(saved)
+        shutil.copytree(saved, self.lock)
+        self.refuse_marker("reservation directory was replaced")
+        shutil.rmtree(self.lock)
+        saved.rename(self.lock)
+
+    def test_ambiguous_reservations_and_missing_scope(self):
+        self.lock.mkdir(0o700)
+        self.refuse_marker("no measurement marker")
+        marker = self.lock / "measurement.json"
+        marker.write_text("{")
+        (self.lock / "pid").write_text("1\n")
+        (self.lock / "command").write_text("fixture\n")
+        self.refuse_marker("incomplete measurement reservation")
+        marker.chmod(0)
+        self.refuse_marker("reservation file" if os.getuid() == 0 else "Permission denied")
+        shutil.rmtree(self.lock)
+
+        # Without a usable user bus even the first claimant must refuse before
+        # touching its payload or publishing a reservation.
+        env = self.env | {"DBUS_SESSION_BUS_ADDRESS": f"unix:path={self.root}/missing-bus"}
+        self.assert_status(self.guard("touch", "unexpected-write", env=env), 75, "scope setup")
+        self.assertFalse(self.lock.exists())
+        self.assertFalse((self.root / "unexpected-write").exists())
+
+    def test_transition_interruption_and_replacement(self):
+        guard = load_guard()
+        pending_script = """
+import os, runpy, signal, sys
+from pathlib import Path
+guard = runpy.run_path(sys.argv[1])
+with guard['transitions'](Path(sys.argv[2])) as state:
+    (state / 'pending').mkdir(0o700)
+    (state / 'pending' / 'pid').write_text('partial')
+    os.kill(os.getpid(), signal.SIGKILL)
+"""
+        stopped = self.invoke(*PYTHON, "-c", pending_script, str(GUARD), str(self.lock))
+        self.assert_status(stopped, -signal.SIGKILL)
+        self.assert_status(self.guard("true"), 0, "released")
+        state = self.lock.with_name(self.lock.name + ".measure")
+        self.assertFalse((state / "pending").exists())
+
+        # The legacy mkdir wins even when it has not yet published its PID.
+        with guard.transitions(self.lock) as state:
+            pending = state / "pending"
+            pending.mkdir(0o700)
+            self.lock.mkdir(0o700)
+            inode = self.lock.stat().st_ino
+            with self.assertRaisesRegex(guard.Refusal, "another check acquired"):
+                guard.move_to_vacant(pending, self.lock)
+            self.assertEqual(self.lock.stat().st_ino, inode)
+            self.assertEqual(list(self.lock.iterdir()), [])
+            self.assert_status(self.guard("true"), 75, "no measurement marker")
+            self.lock.rmdir()
+            self.assertTrue(pending.exists())
+        self.assert_status(self.guard("true"), 0, "released")
+
+    def test_interrupted_retirement_preserves_successor(self):
+        entered = "import os, sys; open('ready', 'w').write(str(os.getpid())); sys.stdin.buffer.read(1)"
+        with tempfile.TemporaryFile() as log, subprocess.Popen(
+            [*PYTHON, str(GUARD), "run", "prepare", *PYTHON, "-c", entered], env=self.env, cwd=self.root,
+            stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT,
+        ) as process:
+            pid = self.ready(self.root / "ready", process)
+            fd = os.pidfd_open(pid)
+            try:
+                process.kill()
+                process.wait(timeout=5)
+                process.stdin.write(b"x")
+                process.stdin.flush()
+                self.assertTrue(select.select([fd], [], [], 5)[0], "scope member did not exit")
+            finally:
+                os.close(fd)
+        cut = """
+import os, runpy, shutil, signal, sys
+from pathlib import Path
+guard = runpy.run_path(sys.argv[1])
+lock = Path(sys.argv[2])
+with guard['transitions'](lock) as state:
+    old = guard['read_reservation'](lock)
+    guard['drained'](old.record)
+    guard['owner_exited'](old.record)
+    shutil.rmtree = lambda path: os.kill(os.getpid(), signal.SIGKILL)
+    guard['retire'](lock, state, old)
+"""
+        self.assert_status(self.invoke(*PYTHON, "-c", cut, str(GUARD), str(self.lock)), -signal.SIGKILL)
+        retired = self.lock.with_name(self.lock.name + ".measure") / "retired"
+        self.assertTrue(retired.is_dir())
+        self.assertFalse(self.lock.exists())
+        guard = load_guard()
+        old = guard.read_reservation(retired)
+        with guard.transitions(self.lock) as state:
+            self.lock.mkdir(0o700)
+            (self.lock / "pid").write_text("successor\n")
+            before = self.files()
+            with self.assertRaisesRegex(guard.Refusal, "no measurement marker"):
+                guard.retire(self.lock, state, old)
+            self.assertEqual(self.files(), before)
+        self.assertFalse(retired.exists())
+        shutil.rmtree(self.lock)
+        self.assert_status(self.guard("true"), 0, "released")
+
+
+if __name__ == "__main__":
+    unittest.main()
