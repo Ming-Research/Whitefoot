@@ -31,14 +31,14 @@ private theorem bindingsAgree (frame : MemberPlaceFrame) {start m n : Machine P}
     {y : StrandId} {k : MemberKey} {st : Strand P} (hist : MemberHistory c env start m y k st)
     (pos : MemberPosition c env m y k st start n) : MemberBindingsAgree m n st := by
   intro f fs frames name
-  obtain ⟨_, _, path, step, rest, _⟩ := pos.birth
+  obtain ⟨_, starter, path, step, rest, _⟩ := pos.birth
   obtain ⟨t, ht, _, _, acts, _⟩ := hist.live m rest (.refl m)
   have eq : t = st := Option.some.inj (ht.symm.trans pos.strand)
   subst t
   have own := (acts f (by rw [frames]; exact List.mem_cons_self)).1
   obtain ⟨solo, _, _, agree⟩ := pos.control
   apply agree (Place.binding f.act name) (by trivial)
-  apply preserves frame (path.tail step)
+  apply preserves frame (path.tail (s := .strand starter) step)
   intro u v s before move after outside
   obtain ⟨same, apart⟩ := (hist.outside u v s before move after outside).2 f.act own
   rintro (⟨e, he, a, ha, _, overlap⟩ | ⟨act, label, root, changed⟩)
@@ -52,12 +52,17 @@ private theorem bindingsAgree (frame : MemberPlaceFrame) {start m n : Machine P}
 isolated strand, even if the need has no access event. -/
 private theorem agrees {start m n : Machine P} {y : StrandId} {k : MemberKey} {st : Strand P}
     (pos : MemberPosition c env m y k st start n) {p : Place} (need : MemberNeeds c env n y p)
-    (kept : OutsidePreserves c env start m y p) : PlaceAgrees m.store n.store p := by
+    (kept : OutsidePreserves c env start m y p ∧
+      ∀ o, p.root = .frozen o → FrozenRetained m n o) : PlaceAgrees m.store n.store p := by
   obtain ⟨t, ht, _, agree⟩ := pos.control
   obtain ⟨r, hr, storage, _⟩ := need
   have eq : r = t := Option.some.inj (hr.symm.trans ht)
   subst r
-  exact agree p storage kept
+  refine agree p ?_ kept.1
+  unfold MemberRetained
+  cases root : p.root with
+  | frozen o => exact kept.2 o root
+  | _ => exact storage
 
 /-- A mark can write and an operation also reads, even with no
 contributions. Both use the target selected by the starter. -/
@@ -79,10 +84,13 @@ theorem memberPlacesStable_of (frame : MemberPlaceFrame) (lineage : MemberLineag
     have src := sources C P Q c env J V den T m facts y k st start n hist pos
       (bindingsAgree frame hist pos)
     have apart := (ordinary C P Q c env J V den T m facts y k st start hist).1 n pos src
-    obtain ⟨_, _, path, step, _⟩ := pos.birth
+    obtain ⟨_, starter, path, step, _⟩ := pos.birth
     have base : OrdinaryNeedsAgree c env m n y := by
       intro p need kind
-      exact agrees pos need (preserves frame (path.tail step) (apart p need kind))
+      refine agrees pos need ⟨preserves frame (path.tail (s := .strand starter) step) (apart p need kind), ?_⟩
+      intro o root
+      rw [root] at kind
+      exact False.elim kind
     have kept := objects C P Q c env J V den T m facts y k st start n hist pos src base
     intro p need
     cases root : p.root with
@@ -94,13 +102,14 @@ theorem memberPlacesStable_of (frame : MemberPlaceFrame) (lineage : MemberLineag
     obtain ⟨before, s, path, first, through, fresh, born, _⟩ := paused.birth
     obtain ⟨entry, _, _, _, _, _, _, launch, rest⟩ := wait.launch
     have birth : MemberStart c env m y k start :=
-      ⟨before, s, path, first, appendPath through (.step _ _ _ _ launch rest), fresh, born, taken⟩
+      ⟨before, s, path, first, appendPath through (.step _ _ _ (.strand b.starter.id) launch rest),
+        fresh, born, taken⟩
     have hist := lineage C P Q c env J V den T m facts y k st start member taken running
       wait.current unfinished birth
     have apart := (ordinary C P Q c env J V den T m facts y k st start hist).2 b ids n wait
       through (facts.sites b wait.launch).1
     intro cl listed a access
     rw [reductionPlace b.starter cl a access]
-    exact preserves frame (entry.tail launch) (apart cl listed)
+    exact preserves frame (entry.tail (s := .strand b.starter.id) launch) (apart cl listed)
 
 end Kernel

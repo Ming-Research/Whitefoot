@@ -216,11 +216,18 @@ pub(crate) fn form(
     derivation: &mut dyn Derivation,
     context: &Context<'_>,
 ) -> Result<Sources, StateFailure> {
+    Walk::new(state, context)?.run(state, derivation)
+}
+
+#[cfg(test)]
+pub(crate) fn form_for_wait_restoration(
+    state: &mut State<'_>,
+    derivation: &mut dyn Derivation,
+    context: &Context<'_>,
+) -> Result<Sources, StateFailure> {
     let mut walk = Walk::new(state, context)?;
-    for block in state.order().to_vec() {
-        walk.block(state, derivation, block)?;
-    }
-    walk.finish(state)
+    walk.atomic_guard_facts = true;
+    walk.run(state, derivation)
 }
 
 /// The spelling of `value` at `point` once the walk has gone over the
@@ -289,12 +296,20 @@ pub(crate) struct Walk<'c> {
     /// and index, and the invariant's position in the site's list
     /// [`invariant::boundary`].
     pub(crate) carried: HashSet<(usize, usize, usize)>,
-    /// Each loop header's invariants, by header block, once its base batch
-    /// is judged [STATE-5].
-    pub(crate) batches: HashMap<usize, invariant::header::Batch>,
+    /// Pending batches keyed by the last input block the walk visits [STATE-5].
+    pub(crate) batches: HashMap<usize, Vec<invariant::header::Batch>>,
+    #[cfg(test)]
+    atomic_guard_facts: bool,
 }
 
 impl<'c> Walk<'c> {
+    fn run(mut self, state: &mut State<'_>, derivation: &mut dyn Derivation) -> Result<Sources, StateFailure> {
+        for block in state.order().to_vec() {
+            self.block(state, derivation, block)?;
+        }
+        self.finish(state)
+    }
+
     fn new(state: &State<'_>, context: &'c Context<'c>) -> Result<Self, StateFailure> {
         let function = context.function;
         // A record owes an answer at each reachable exit, the exits the walk
@@ -337,6 +352,8 @@ impl<'c> Walk<'c> {
             checked: HashMap::new(),
             carried: HashSet::new(),
             batches: HashMap::new(),
+            #[cfg(test)]
+            atomic_guard_facts: false,
         })
     }
 
@@ -349,9 +366,9 @@ impl<'c> Walk<'c> {
         // The carried requirements hold after the written ones, which the
         // walk adds as it reaches their instructions.
         let entry = (state.order().first() == Some(&block)).then(|| invariant::boundary::entry_index(ir));
-        if state.is_header(id) {
+        if let Some(inputs) = form.analysis.loops.get(&id.0) {
             loops::header(state, derivation, block)?;
-            invariant::header::base(self, state, derivation, id)?;
+            invariant::header::base(self, state, derivation, id, inputs)?;
         }
         for (index, instruction) in ir.instructions.iter().enumerate() {
             let point = Point::at(block, index)?;
@@ -407,14 +424,35 @@ impl<'c> Walk<'c> {
             }
             IrAnalysisInstruction::Borrow { place, .. } => measures::borrow(self, state, derivation, point, *place),
             IrAnalysisInstruction::Call { result, call } => {
-                contracts::call(self, state, derivation, point, *result, call)
+                contracts::launch(self, state, derivation, point, call)?;
+                contracts::deliver(self, state, derivation, point, point, *result, call)
+            }
+            IrAnalysisInstruction::ContextStart { call, .. } => contracts::launch(self, state, derivation, point, call),
+            IrAnalysisInstruction::ContextAwait { start, result, .. } => {
+                let (before, call) = contracts::started(state, *start)
+                    .ok_or_else(|| StateFailure("an await has no bound start".to_owned()))?;
+                contracts::deliver(self, state, derivation, before, point, *result, call)
             }
             IrAnalysisInstruction::Construct { result, nominal, .. } => {
                 invariant::boundary::construction(self, state, derivation, point, *result, *nominal)
             }
             IrAnalysisInstruction::Hold { new_content, .. } => {
                 invariant::boundary::hold(self, state, *new_content);
+                #[cfg(test)]
+                if self.atomic_guard_facts {
+                    let after = Point { index: point.index + 1, ..point };
+                    let facts = invariant::boundary::held_entry_facts(self, state, after, *new_content)?;
+                    Self::publish(state, derivation, point, after, facts)?;
+                }
                 Ok(())
+            }
+            #[cfg(test)]
+            IrAnalysisInstruction::Await { guard } if self.atomic_guard_facts => {
+                let value = state.class(*guard)?;
+                let mut facts = branches::truth(state, value, true)?;
+                facts.push(Fact::Selection { value, selected: super::state::facts::Selected::Tag(1) });
+                let after = Point { index: point.index + 1, ..point };
+                Self::publish(state, derivation, point, after, facts)
             }
             _ => Ok(()),
         }
@@ -793,7 +831,6 @@ impl<'c> Walk<'c> {
 
     /// The sources, each record of this block's kinds answered or listed.
     fn finish(mut self, state: &State<'_>) -> Result<Sources, StateFailure> {
-        invariant::header::order_answers(&mut self);
         let form = state.form();
         let origin_of = |point: Point| -> Option<&NodePath> {
             let node = form

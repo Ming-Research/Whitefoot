@@ -118,7 +118,70 @@ impl<'unit> DeclarationInventory<'unit> {
         uses.sort_by_key(|usage| usage.origin().role_ordinal());
         Ok(uses)
     }
+    /// [REL-3, PRF-1] Preserve the resolved binding and its own join.
+    /// A multiplicity is a direct token of a whole proof step.
+    pub(super) fn pending_read(
+        &self,
+        context: &CheckContext<'_>,
+        node: NodeId,
+        roles: &[LexicalUseRole],
+    ) -> Option<crate::semantic::kernel::relation::PendingRead> {
+        let (_, join) = context.pending_reads?.get(&node)?;
+        let usage = self.resolved_use_at_roles(context, node, roles).ok()?;
+        let crate::ResolvedTarget::Source { declaration, .. } = usage.target() else { return None };
+        let declaration = self.resolved.declaration(declaration)?;
+        let coordinate = if self.tree.production(node).ok()? == crate::Production::ProofUse {
+            let token = *self.tree.direct_identifiers(node).ok()?.first()?;
+            self.tree.token_subcoordinate(token, 0, self.tree.token_bytes(token).ok()?.len()).ok()?
+        } else {
+            self.tree.coordinate(node).ok()?
+        };
+        Some(crate::semantic::kernel::relation::PendingRead {
+            binding: usage.spelling().to_owned(),
+            read: SemanticLocation::SourceNode(self.tree.path(node).ok()?.clone(), coordinate),
+            declaration: self.node_location(declaration.origin().node()).ok()?,
+            declaration_text: self.tree.path_spelling(declaration.origin().node()).ok()?,
+            join: join.clone(),
+            join_text: self.tree.coordinate_spelling(join.coordinate()).ok()?,
+        })
+    }
+
     pub(super) fn use_at_roles(
+        &self,
+        check_context: &CheckContext<'_>,
+        node: NodeId,
+        roles: &[LexicalUseRole],
+    ) -> Result<&'unit crate::LexicalUseRecord, CheckStop> {
+        let usage = self.resolved_use_at_roles(check_context, node, roles)?;
+        if let Some((rule, join)) = check_context
+            .pending_reads
+            .and_then(|reads| reads.get(&node))
+        {
+            let (coordinate, declared_at) = if self.rule_set() == crate::RuleSet::Draft {
+                let pending = self.pending_read(check_context, node, roles)
+                    .ok_or(SemanticCompilerFailure::InvalidResolution)?;
+                (pending.read.coordinate(), Some(pending.declaration))
+            } else {
+                (self.tree.coordinate(node)?, None)
+            };
+            return self.issue_at(
+                *rule,
+                node,
+                coordinate,
+                SemanticIssueKind::PendingSpawnResult {
+                    binding: usage.spelling().to_owned(),
+                    declared_at,
+                    join: join.clone(),
+                    mechanical_fix: super::repairs::PENDING_SPAWN,
+                },
+            );
+        }
+        Ok(usage)
+    }
+
+    /// Lookup for inspecting a declaration before forming an operand.
+    /// Only formation checks the operand's availability [INV-1].
+    pub(super) fn resolved_use_at_roles(
         &self,
         check_context: &CheckContext<'_>,
         node: NodeId,

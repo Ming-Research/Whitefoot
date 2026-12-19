@@ -83,8 +83,19 @@ impl Walker<'_> {
     }
 
     pub(super) fn eval(&mut self, state: &mut State, expression: &CheckedExpression) -> Value {
+        self.eval_with(state, expression, calls::Publication::Continuation)
+    }
+
+    /// The disposition belongs only to this outer expression. Its operands
+    /// have their own ordinary evaluation and read scopes.
+    pub(super) fn eval_with(
+        &mut self,
+        state: &mut State,
+        expression: &CheckedExpression,
+        publication: calls::Publication<'_>,
+    ) -> Value {
         let previous = self.goal_reads.replace(Vec::new());
-        let value = self.eval_inner(state, expression);
+        let value = self.eval_inner(state, expression, publication);
         self.last_reads = self.finish_read_scope(previous);
         value
     }

@@ -213,7 +213,7 @@ def relIndexValue (σ : RelSetting) (z : Int) (c : Cursor) (ty : σ.Ty) (e : Boo
   match σ.element ty, c.value? with
   | some ty', some w =>
     match σ.slot ty w z with
-    | some k => (c.part k).map fun c' => (c', ty', e)
+    | some k => (c.part k (σ.slotsPath ty)).map fun c' => (c', ty', e)
     | none => none
   | _, _ => none
 
@@ -236,7 +236,7 @@ theorem rel_indexValue_flagFree (σ : RelSetting) (z : Int) (c : Cursor) (ty : �
       cases hs : σ.slot ty w z with
       | none => simp [relIndexValue, hel, hv, hs]
       | some k =>
-        cases hp : c.part k with
+        cases hp : c.part k (σ.slotsPath ty) with
         | none => simp [relIndexValue, hel, hv, hs, hp]
         | some c' => simp [relIndexValue, hel, hv, hs, hp, relFlag]
 

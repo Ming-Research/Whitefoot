@@ -536,6 +536,8 @@ impl Checker<'_, '_> {
                 "write `use NAME(arguments);` with one term per bound variable",
             );
         };
+        self.types
+            .check_range_referent_places(context.check_context, list, bindings)?;
         if self.body.unformed_range_facts.contains(&declaration) {
             return Ok(None);
         }

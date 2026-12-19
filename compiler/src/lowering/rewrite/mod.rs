@@ -24,6 +24,8 @@ mod storage;
 pub(crate) use attach::attach;
 pub(crate) use complete::complete;
 pub(crate) use expand::expand;
+#[cfg(test)]
+pub(crate) use expand::{WaitSite, WaitSiteKind, wait_sites};
 pub(crate) use order::order;
 pub(crate) use overlaps::Groups;
 pub(crate) use report::LoweringComparison;
