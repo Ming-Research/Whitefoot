@@ -1147,15 +1147,6 @@ at node 1 and then PROV-6 for the binding still live at node 2, while
 `shellOfKeeper` keeps its run, release order and strengthened predicate
 (`5b8cbe4a8`, proof job of run 48972962754).
 
-The compiler remembers the enclosing declaration during member resolution.
-To check the cost of this choice, compare the same pinned Firn program's
-single-thread check time on the base and candidate with `firn-check-time`.
-Compare generated code on the five kernels at each worker count with
-`compute-regression`. A reproducible wall-time increase beyond the declared
-2% resolution with the twin within resolution calls for isolating the cost
-by repeating the comparison without the change before accepting the
-implementation.
-
 What a header's summary holds, and `summaryFuel`, changed with the first
 correction; neither change has an instance among the statements.
 
