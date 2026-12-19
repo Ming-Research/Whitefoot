@@ -214,6 +214,33 @@ fn main() -> status: std::process::ExitStatus pure {
     assert_partial_consume(source, "outer.nested.value", "Outer");
 }
 
+/// [PROV-6] The prefixes are judged from the root, across a payload step:
+/// the nodrop enum is reported before the nodrop struct in its payload.
+#[test]
+fn a_payload_path_reports_the_enclosing_nodrop_enum_first() {
+    let source = br#"nodrop struct Guard {
+  value: Box<u64>;
+}
+
+nodrop enum Parcel {
+  Packed(guard: Guard);
+}
+
+fn take(parcel: Parcel) -> result: Box<u64> pure {
+  match &parcel {
+    Packed(..) => {
+      return move parcel.Packed.guard.value;
+    }
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+    assert_partial_consume(source, "parcel.Packed.guard.value", "Parcel");
+}
+
 fn assert_partial_consume(source: &[u8], place: &str, expected_obligation: &str) {
     with_semantics(source, |outcome| {
         let crate::SemanticOutcome::SourceIssue { issue, .. } = outcome else {

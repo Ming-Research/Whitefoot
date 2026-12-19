@@ -1,0 +1,30 @@
+nodrop struct Guard {
+  value: Box<u64>;
+}
+
+struct Wrap<T> {
+  item: T;
+  spare: Box<u64>;
+}
+
+fn unwrap<T>(wrap: Wrap<T>) -> item: T pure {
+  return move wrap.item;
+}
+
+fn open(guard: Guard) -> result: u64 pure {
+  let Guard(value: cell) = move guard;
+  let n = cell.inner;
+  return n;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let boxed = box_new::<Guard>(value: Guard(value: box_new::<u64>(value: 3_u64)));
+  let first = move boxed.inner;
+  let wrap = Wrap<Guard>(item: move first, spare: box_new::<u64>(value: 4_u64));
+  let second = unwrap::<Guard>(wrap: move wrap);
+  let again = Wrap<Guard>(item: move second, spare: box_new::<u64>(value: 5_u64));
+  let third = move again.item;
+  let n = open(guard: move third);
+  let code = cvt.wrap::<u64, u8>(n);
+  return std::process::exit_status(code: code);
+}
