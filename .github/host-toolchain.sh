@@ -229,19 +229,133 @@ self_test() {
     me=$here/host-toolchain.sh
     n=0
     bad=0
-    # The bound stops a broken installer from hanging the self-test.
-    await_status() {
-        attempts=0
-        while [ ! -f "$1/status" ]; do
-            attempts=$((attempts + 1))
-            if [ "$attempts" -ge 500 ]; then
-                echo "self-test: the install did not publish its status in $1" >&2
-                cat "$1/log" >&2
+    # The clock and poll stand-ins only run in these timing cases. The
+    # installer and waiter still coordinate through the real status file.
+    mkdir -p "$work/timing" || return 1
+    cat > "$work/timing/await-file" <<'EOF' || return 1
+#!/bin/sh
+# The bound keeps a broken start, release or publication from hanging a case.
+attempts=0
+while [ ! -f "$1" ]; do
+    attempts=$((attempts + 1))
+    if [ "$attempts" -ge 500 ] || [ ! -d "${1%/*}" ]; then
+        echo "self-test: $1 was not published" >&2
+        exit 1
+    fi
+    "$TOOLCHAIN_TEST_NATIVE_SLEEP" 0.01 || exit 1
+done
+EOF
+    cat > "$work/timing/date" <<'EOF' || return 1
+#!/bin/sh
+[ "$#" = 1 ] && [ "$1" = +%s ] || exit 2
+exec cat "$TOOLCHAIN_TEST_CLOCK"
+EOF
+    cat > "$work/timing/perl" <<'EOF' || return 1
+#!/bin/sh
+[ "$#" = 3 ] && [ "$1" = -MTime::HiRes=clock_gettime,CLOCK_MONOTONIC ] && [ "$2" = -e ] || exit 2
+exec cat "$TOOLCHAIN_TEST_CLOCK"
+EOF
+    cat > "$work/timing/sleep" <<'EOF' || return 1
+#!/bin/sh
+case $(cat "$TOOLCHAIN_TEST_CLOCK") in
+120)
+    # Return with the installer pending so the waiter must poll again.
+    printf '%s
+' 122 > "$TOOLCHAIN_TEST_CLOCK"
+    ;;
+122)
+    printf '%s
+' 125 > "$TOOLCHAIN_TEST_CLOCK" || exit 1
+    : > "$HOST_TOOLCHAIN_DIR/release" || exit 1
+    await-file "$HOST_TOOLCHAIN_DIR/status"
+    ;;
+*)
+    # A missing publication ends the wait at its simulated deadline.
+    printf '%s
+' 132 > "$TOOLCHAIN_TEST_CLOCK"
+    ;;
+esac
+EOF
+    chmod +x "$work/timing/await-file" "$work/timing/date" "$work/timing/perl" "$work/timing/sleep" || return 1
+    (
+        TOOLCHAIN_TEST_NATIVE_SLEEP=$(command -v sleep) || exit 1
+        TOOLCHAIN_TEST_CLOCK=$work/clock
+        HOST_TOOLCHAIN_INSTALL='await-file "$HOST_TOOLCHAIN_DIR/release"'
+        HOST_TOOLCHAIN_CHECK=true
+        RUNNER_OS=Linux
+        PATH=$work/timing:$PATH
+        export TOOLCHAIN_TEST_NATIVE_SLEEP TOOLCHAIN_TEST_CLOCK HOST_TOOLCHAIN_DIR HOST_TOOLCHAIN_INSTALL
+        export HOST_TOOLCHAIN_CHECK HOST_TOOLCHAIN_LIMIT RUNNER_OS PATH
+
+        # Start returns while the installer is held. The next wait begins
+        # after a budget from install start would already have expired.
+        HOST_TOOLCHAIN_DIR=$work/default
+        HOST_TOOLCHAIN_LIMIT=12
+        printf '%s
+' 100 > "$TOOLCHAIN_TEST_CLOCK" || exit 1
+        sh "$me" start > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
+        [ ! -f "$HOST_TOOLCHAIN_DIR/status" ] || { echo 'self-test: start waited for the install' >&2; exit 1; }
+        printf '%s
+' 120 > "$TOOLCHAIN_TEST_CLOCK" || exit 1
+        sh "$me" wait > "$work/out" 2>&1 || {
+            echo 'self-test: the background wait failed' >&2
+            cat "$work/out" >&2
+            exit 1
+        }
+        [ -f "$HOST_TOOLCHAIN_DIR/status" ] || { echo 'self-test: wait returned before the install ended' >&2; exit 1; }
+        grep -qx 'host toolchain: waited 5 s for the install' "$work/out" || {
+            echo 'self-test: the wait did not report five clock seconds' >&2
+            cat "$work/out" >&2
+            exit 1
+        }
+        printf '%s
+' 140 > "$TOOLCHAIN_TEST_CLOCK" || exit 1
+        sh "$me" wait > "$work/out" 2>&1 || {
+            echo 'self-test: a delayed default wait rejected a successful install' >&2
+            cat "$work/out" >&2
+            exit 1
+        }
+
+        # The sanitizer deadline is measured from install start. Check a
+        # pending install and then its completed status past that deadline.
+        HOST_TOOLCHAIN_DIR=$work/late-sanitizer
+        HOST_TOOLCHAIN_LIMIT=1
+        printf '%s
+' 1000 > "$TOOLCHAIN_TEST_CLOCK" || exit 1
+        sh "$me" start sanitizers > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
+        printf '%s
+' 2001 > "$TOOLCHAIN_TEST_CLOCK" || exit 1
+        expect_sanitizer_timeout() {
+            if sh "$me" wait sanitizers > "$work/out" 2>&1 ||
+                ! grep -qx 'host toolchain: the install did not end in 1 s' "$work/out" ||
+                [ -f "$HOST_TOOLCHAIN_DIR/unexpected-poll" ]; then
+                echo "self-test: the $1 sanitizer install did not time out" >&2
+                cat "$work/out" >&2
                 return 1
             fi
-            sleep 0.01
-        done
-    }
+        }
+        expect_sanitizer_timeout pending || exit 1
+        : > "$HOST_TOOLCHAIN_DIR/release" || exit 1
+        await-file "$HOST_TOOLCHAIN_DIR/status" || exit 1
+        expect_sanitizer_timeout late || exit 1
+
+        # Completion at the deadline is timely even when the caller is late.
+        HOST_TOOLCHAIN_DIR=$work/timely-sanitizer
+        printf '%s
+' 1000 > "$TOOLCHAIN_TEST_CLOCK" || exit 1
+        sh "$me" start sanitizers > "$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }
+        printf '%s
+' 2000 > "$TOOLCHAIN_TEST_CLOCK" || exit 1
+        : > "$HOST_TOOLCHAIN_DIR/release" || exit 1
+        await-file "$HOST_TOOLCHAIN_DIR/status" || exit 1
+        printf '%s
+' 5000 > "$TOOLCHAIN_TEST_CLOCK" || exit 1
+        sh "$me" wait sanitizers > "$work/out" 2>&1 || {
+            echo 'self-test: a delayed sanitizer wait rejected an on-time install' >&2
+            cat "$work/out" >&2
+            exit 1
+        }
+    ) || return 1
     # run_case NAME EXPECT RUNNER_OS INSTALL CHECK LIMIT [MODE] starts then waits.
     # EXPECT is ok or fail, and the output is in $work/out.
     run_case() {
@@ -263,21 +377,17 @@ self_test() {
         fi
     }
     # The install is waited for and its output is shown.
-    run_case 'a finished install passes' ok Linux 'echo installed-marker' true 2 sanitizers || return 1
-    early_install=$HOST_TOOLCHAIN_DIR
+    run_case 'a finished install passes' ok Linux 'echo installed-marker' true 60 sanitizers || return 1
     grep -q installed-marker "$work/out" || { echo 'self-test: the install output is not shown' >&2; return 1; }
     # The wait says how long it waited.
     grep -q 'host toolchain: waited [0-9][0-9]* s' "$work/out" || { echo 'self-test: the wait does not say how long it waited' >&2; return 1; }
     # An install that fails fails the wait, whatever the check says.
-    run_case 'a failed install fails' fail Linux 'echo broken; exit 3' true 5 || return 1
+    run_case 'a failed install fails' fail Linux 'echo broken; exit 3' true 60 || return 1
     grep -q 'status 3' "$work/out" || { echo 'self-test: the failed install is not named' >&2; return 1; }
     grep -qx broken "$work/out" || { echo 'self-test: the failed install output is not shown' >&2; bad=1; }
-    # An install that outlasts the limit fails the wait.
-    run_case 'a slow install fails' fail Linux 'sleep 3' true 1 sanitizers || return 1
-    late_install=$HOST_TOOLCHAIN_DIR
-    grep -q 'did not end' "$work/out" || { echo 'self-test: the timeout is not named' >&2; return 1; }
     # A finished install with a toolchain that fails the check fails.
-    run_case 'a failed check fails' fail Linux 'true' false 5 || return 1
+    run_case 'a failed check fails' fail Linux 'true' false 60 || return 1
+    grep -qx 'host toolchain: the check failed' "$work/out" || { echo 'self-test: the failed check is not named' >&2; return 1; }
     # Where nothing is installed the check alone decides.
     run_case 'macOS installs nothing and checks' ok macOS 'exit 9' true 5 || return 1
     [ ! -e "$work/d$n/log" ] || { echo 'self-test: macOS started an install' >&2; return 1; }
@@ -298,82 +408,6 @@ self_test() {
     RUNNER_OS=macOS
     export RUNNER_OS
     sh "$me" wait > "$work/out" 2>&1 || { echo 'self-test: a macOS wait without a start failed' >&2; cat "$work/out" >&2; return 1; }
-    # `start` returns while the install still runs, and the wait then outlasts it.
-    HOST_TOOLCHAIN_DIR=$work/background
-    HOST_TOOLCHAIN_INSTALL='sleep 1'
-    HOST_TOOLCHAIN_CHECK=true
-    HOST_TOOLCHAIN_LIMIT=5
-    RUNNER_OS=Linux
-    export HOST_TOOLCHAIN_DIR HOST_TOOLCHAIN_INSTALL HOST_TOOLCHAIN_CHECK HOST_TOOLCHAIN_LIMIT RUNNER_OS
-    sh "$me" start > /dev/null 2>&1 || { echo 'self-test: the background start failed' >&2; return 1; }
-    [ ! -f "$work/background/status" ] || { echo 'self-test: start waited for the install' >&2; return 1; }
-    sh "$me" wait > /dev/null 2>&1 || { echo 'self-test: the background wait failed' >&2; return 1; }
-    [ -f "$work/background/status" ] || { echo 'self-test: wait returned before the install ended' >&2; return 1; }
-    # The printed wait is read from the clock: it agrees with an outside clock
-    # read around the same wait. Each reading is whole seconds, so each of the
-    # two differences can be a second off: the bound is two seconds. The polls
-    # of this wait run through a sleep that costs 0.3 s more than it is asked
-    # for, as the shell's own work does on a busy machine, so a count of polls
-    # falls far short of the clock and this case fails it on any host.
-    real_sleep=$(command -v sleep) || return 1
-    mkdir -p "$work/slow-poll" || return 1
-    printf '#!/bin/sh\n%s "$1"\n%s 0.3\n' "$real_sleep" "$real_sleep" > "$work/slow-poll/sleep" || return 1
-    chmod +x "$work/slow-poll/sleep" || return 1
-    HOST_TOOLCHAIN_DIR=$work/clock
-    HOST_TOOLCHAIN_INSTALL='sleep 4'
-    HOST_TOOLCHAIN_CHECK=true
-    HOST_TOOLCHAIN_LIMIT=12
-    RUNNER_OS=Linux
-    export HOST_TOOLCHAIN_DIR HOST_TOOLCHAIN_INSTALL HOST_TOOLCHAIN_CHECK HOST_TOOLCHAIN_LIMIT RUNNER_OS
-    sh "$me" start > /dev/null 2>&1 || { echo 'self-test: the clock case failed to start' >&2; return 1; }
-    t0=$(date +%s)
-    PATH=$work/slow-poll:$PATH sh "$me" wait > "$work/clock-out" 2>&1 || { echo 'self-test: the clock case wait failed' >&2; cat "$work/clock-out" >&2; return 1; }
-    t1=$(date +%s)
-    printed=$(sed -n 's/^host toolchain: waited \([0-9][0-9]*\) s for the install$/\1/p' "$work/clock-out")
-    [ -n "$printed" ] || { echo 'self-test: the wait prints no waited time' >&2; return 1; }
-    outside=$((t1 - t0))
-    if [ "$printed" -gt $((outside + 2)) ] || [ "$printed" -lt $((outside - 2)) ]; then
-        echo "self-test: the wait says $printed s, an outside clock says $outside s" >&2
-        return 1
-    fi
-    # A delayed sanitizer wait distinguishes timely and late completions.
-    HOST_TOOLCHAIN_DIR=$early_install HOST_TOOLCHAIN_LIMIT=2 sh "$me" wait sanitizers > "$work/out" 2>&1 || {
-        echo 'self-test: a delayed wait rejected an on-time install' >&2
-        cat "$work/out" >&2
-        return 1
-    }
-    [ -f "$late_install/status" ] || { echo 'self-test: the late install has not finished' >&2; return 1; }
-    if HOST_TOOLCHAIN_DIR=$late_install HOST_TOOLCHAIN_LIMIT=1 sh "$me" wait sanitizers > "$work/out" 2>&1 ||
-        ! grep -q 'the install did not end in 1 s' "$work/out"; then
-        echo 'self-test: a delayed wait did not reject a completed late install as a timeout' >&2
-        cat "$work/out" >&2
-        return 1
-    fi
-    # Gate and fast give the waiter its own timeout, even after a long build.
-    mkdir -p "$work/default-clock" || return 1
-    cat > "$work/default-clock/date" <<'EOF' || return 1
-#!/bin/sh
-[ "$1" = +%s ] || exit 2
-exec cat "$TOOLCHAIN_TEST_SECONDS"
-EOF
-    chmod +x "$work/default-clock/date" || return 1
-    (
-        HOST_TOOLCHAIN_DIR=$work/late-default
-        HOST_TOOLCHAIN_INSTALL=true
-        HOST_TOOLCHAIN_LIMIT=1
-        TOOLCHAIN_TEST_SECONDS=$work/default-seconds
-        PATH=$work/default-clock:$PATH
-        export HOST_TOOLCHAIN_DIR HOST_TOOLCHAIN_INSTALL HOST_TOOLCHAIN_LIMIT TOOLCHAIN_TEST_SECONDS PATH
-        printf '%s\n' 100 > "$TOOLCHAIN_TEST_SECONDS" || exit 1
-        sh "$me" start || exit 1
-        await_status "$HOST_TOOLCHAIN_DIR" || exit 1
-        printf '%s\n' 103 > "$TOOLCHAIN_TEST_SECONDS" || exit 1
-        sh "$me" wait
-    ) > "$work/out" 2>&1 || {
-        echo 'self-test: a delayed default wait rejected a successful install' >&2
-        cat "$work/out" >&2
-        return 1
-    }
     # The sanitizer mode's install is a valid command that names the packages
     # its job runs, and none of lldb, clangd or the libipt2 chain they bring.
     # The assertions below name every failing part, so one run shows each part
