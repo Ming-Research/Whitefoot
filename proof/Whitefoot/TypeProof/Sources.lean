@@ -525,7 +525,7 @@ declaration within its scope. -/
 def RawExchangeSources : Prop :=
   ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u →
     ∀ m ∈ p.unitModules, ∀ f d, (f, d) ∈ moduleDecls p m →
-      L3.RawExchangeTypes (NameScope.of pr l3 p m f d) (Inventory.ofProgram pr l3 p)
+      RawExchangeTypes (NameScope.of pr l3 p m f d) (Inventory.ofProgram pr l3 p)
 
 /-- Part 4c resolves initializers and actual names before ArgumentsPass
 is available. -/
