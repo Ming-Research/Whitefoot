@@ -3514,7 +3514,7 @@ theorem Realized.StepFrom.control {rest : List (Frame P)} {ctl : Control P}
 
 /-- A return from the last frame either ends execution or leaves the
 one strand with an empty stack. Neither case has a caller to restore. -/
-theorem returnAgrees_last {r : Option Owned} (h : R.StepFrom m s st m') (hseq : R.prog.sequential = true)
+theorem returnAgrees_last {r : List Owned} (h : R.StepFrom m s st m') (hseq : R.prog.sequential = true)
     (hp : st.pending = []) (hm : st.mode = .run) (hs : st.frames = [f])
     (hr : R.result m st f = .ok store evs (.ret r)) : R.AllAgree m' := by
   obtain ⟨x, hxs, _, _⟩ := reached_shape hseq h.1.1 h.1.2.2.1
@@ -6402,7 +6402,7 @@ private theorem Realized.StepFrom.callBelow {entry resume : P} {args : List (Str
 
 /-- Pop the callee before writing a result. The caller and its callers
 still allow exactly the same pending destinations as before the pop. -/
-private theorem Realized.StepFrom.afterDrop {r : Option Owned} {y : Machine P}
+private theorem Realized.StepFrom.afterDrop {r : List Owned} {y : Machine P}
     (h : R.StepFrom m s st m') (hseq : R.prog.sequential = true) (hw : SuspendedFramesAgree)
     (hp : st.pending = []) (hm : st.mode = .run) (hs : st.frames = f :: g :: fs)
     (hr : R.result m st f = .ok store evs (.ret r))
@@ -6478,7 +6478,7 @@ private theorem resultWrite {n u : Machine P} {d : Place} {v : Owned} {holding :
 
 /-- A return to an older frame first drops the returning activation.
 Only a recorded destination causes a write, to precisely that place. -/
-private theorem Realized.StepFrom.returnControl {r : Option Owned} (h : R.StepFrom m s st m') (hseq : R.prog.sequential = true)
+private theorem Realized.StepFrom.returnControl {r : List Owned} (h : R.StepFrom m s st m') (hseq : R.prog.sequential = true)
     (hp : st.pending = []) (hm : st.mode = .run) (hs : st.frames = f :: g :: fs)
     (hr : R.result m st f = .ok store evs (.ret r)) :
     let row := m.afterRow st.id store evs
@@ -6599,7 +6599,7 @@ private theorem resultTrace {ended : Machine P} {d : Place}
 /-- A return to a binding of the caller, or to a part of that binding,
 discharges the pending destination throughout the older stack. Earlier
 activations cannot refer into the caller, even through a range base. -/
-private theorem Realized.StepFrom.localReturnBelow {r : Option Owned} {d : Place} {name : String}
+private theorem Realized.StepFrom.localReturnBelow {r : List Owned} {d : Place} {name : String}
     (h : R.StepFrom m s st m') (hseq : R.prog.sequential = true) (hw : SuspendedFramesAgree)
     (hp : st.pending = []) (hm : st.mode = .run) (hs : st.frames = f :: g :: fs)
     (hr : R.result m st f = .ok store evs (.ret r)) (hd : f.dests = [d])
@@ -6777,7 +6777,7 @@ private theorem Realized.StepFrom.bindingReturn {fi j k fn : Nat} {node : Node T
     {name : String} {t : Ty} {args : List (Arg Ty)} {ws : List (RPlace Ty)} {v : Owned}
     (h : R.StepFrom m s st m') (hseq : R.prog.sequential = true) (hw : SuspendedFramesAgree)
     (hp : st.pending = []) (hm : st.mode = .run) (hs : st.frames = f :: g :: fs)
-    (hr : R.result m st f = .ok store evs (.ret (some v)))
+    (hr : R.result m st f = .ok store evs (.ret [v]))
     (hd : f.dests = [Place.binding g.act name])
     (point : R.nodeOf g.point = some (fi, k)) (hb : R.prog[fi]? = some b)
     (hn : b.nodes[j]? = some node) (hed : k ∈ node.succ ∨ node.back = some k)
@@ -6851,7 +6851,7 @@ private theorem Realized.StepFrom.bindingReturn {fi j k fn : Nat} {node : Node T
 
 /-- A call without a destination resumes immediately after the pop,
 whether the returned value is absent or discarded. -/
-theorem returnAgrees_discard {r : Option Owned} (hw : SuspendedFramesAgree)
+theorem returnAgrees_discard {r : List Owned} (hw : SuspendedFramesAgree)
     (h : R.StepFrom m s st m') (hseq : R.prog.sequential = true) (hp : st.pending = []) (hm : st.mode = .run)
     (hs : st.frames = f :: g :: fs) (hr : R.result m st f = .ok store evs (.ret r))
     (hd : f.dests = []) : R.AllAgree m' := by
