@@ -5,6 +5,12 @@ naming every node changed and `Summary:`; the owner's agent instructions own
 the form. Older entries also record refused amendments, a mechanism since
 retired, and carry an `Owner-approved:` line, a field since retired.
 
+## 2026-12-19 L3's scope proof takes raw exchange operand types as a premise
+
+Nodes: language/soundness-proof
+
+Summary: In #1270 the architect chose for the owner to state the types of `swap` operands written as function arguments as an open shared statement, which the argument expansion proofs prove, so the scope proof can be delivered now (question raw-exchanges, decision l3-scope-takes-raw-exchange-operand-types). The decision records the alternative of proving the correspondence between written and expanded arguments in the scope work.
+
 ## 2026-12-15 L3 reads placement reports on the original unit and checks interface types before proving completion
 
 Nodes: language/soundness-proof

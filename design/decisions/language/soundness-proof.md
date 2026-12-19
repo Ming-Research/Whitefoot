@@ -111,6 +111,10 @@ L3 checks advertised prelude types against fixed declarations and Run. It admits
 L3's module verdict proof supplies the scope proof with the original program's TYPE-9 placement reports.
 - rejected: an agent proposed proving the transfer of placement reports in the scope work; the architect rejected it for the owner, because that would repeat the module selection proof.
 
+### decision l3-scope-takes-raw-exchange-operand-types
+L3's scope proof takes the types of raw exchange operands as an open shared statement, for the argument expansion proofs to prove.
+- rejected: an agent proposed proving in the scope work that raw exchange arguments correspond to their expanded arguments; the architect rejected it for the owner, because that correspondence belongs to the argument expansion proofs and would add an estimated 600 to 1200 lines here.
+
 ### decision l3-successful-roots-are-proved-in-seven-parts
 L3's successful root types have one item for the model corrections, six shared statements and their composition, and one item for each proof, using the other statements only as premises.
 - rejected: an agent proposed merging the corrections and all six proofs together; the architect rejected it for the owner, because the corrections would wait for the longest proof while other proofs could still rely on definitions with counterexamples.
