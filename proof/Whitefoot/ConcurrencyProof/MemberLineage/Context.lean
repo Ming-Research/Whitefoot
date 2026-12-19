@@ -14,14 +14,16 @@ variable {C P : Type} [Code C P] {c : C} {env : Env} {last m n u : Machine P}
   {accs : List Access} {eff : List Effect}
 
 theorem Executing.start {entry pt : P} {args : List (String × Held)} {dest : Option Place}
-    (r : Executing c env last m n u st f fs (.start entry args dest pt))
-    (run : Yields n (applyControl env u (running st) f fs (.start entry args dest pt) accs eff)) :
+    {walk : Option (Owned → List ObjId)}
+    (r : Executing c env last m n u st f fs (.start entry args dest pt walk))
+    (run : Yields n (applyControl env u (running st) f fs (.start entry args dest pt walk) accs eff)) :
     Advance c env last m n st.id := by
   let o := f.origin
   let counts := u.counts o
   let x := o ++ [counts.started]
   let child : Strand P := {
-    id := x, frames := [{ point := entry, act := (x, 0), origin := x }], resultTo := dest }
+    id := x, frames := [{ point := entry, act := (x, 0), origin := x }], resultTo := dest,
+    resultRelease := walk }
   let v : Machine P := { u with
     store := bindArgs u.store (x, 0) args, strands := u.strands ++ [child] }
   let w := v.setCounts o { counts with started := counts.started + 1 }
@@ -107,7 +109,7 @@ theorem Executing.start {entry pt : P} {args : List (String × Held)} {dest : Op
   have stack := singleton entry (Nat.lt_of_lt_of_le (r.turn.state.positive x) (growth.numbers x))
     used (by rw [acts]; exact List.mem_cons_self)
   have childOk : Sound n child := by
-    refine ⟨used, result, ?_, fun _ => rfl, fun _ => rfl, stack, fun _ => ⟨_, _, rfl⟩,
+    refine ⟨used, result, ?_, fun _ => rfl, fun _ => rfl, stack, by simp [child],
       ?_, ?_, ?_, ?_, ?_⟩
     all_goals simp [child, Redirects, Queue]
   have members : n.members = m.members := by
@@ -146,7 +148,7 @@ theorem Executing.joinMode (r : Executing c env last m n u st f fs ctl)
   have stack := r.stack.change frame rfl
   have ok := r.turn.ok
   refine ⟨⟨rfl, rfl, fun h => h, fun _ => rfl, rfl⟩, ok.used, ok.result, ok.redirects, ok.within,
-    ok.empty, stack, fun _ => ⟨_, _, rfl⟩, ?_, ?_, ?_, ?_, ?_⟩
+    ok.empty, stack, by simp, ?_, ?_, ?_, ?_, ?_⟩
   · intro done
     exact False.elim (Bool.false_ne_true (r.turn.live.symm.trans done))
   · simp [running, Queue]
