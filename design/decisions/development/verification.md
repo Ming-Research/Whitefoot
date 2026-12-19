@@ -242,7 +242,8 @@ On Linux the gate runs the unit group as four parts and the corpus group as five
 - rejected: an agent proposed hashing test names into parts; the owner rejected it, because hashing can leave uneven test counts, while round robin over sorted names balances them.
 
 ### decision unit-parts-keep-readers-of-shared-results-together
-Linux unit parts keep readers of the same corpus or repair results together, require every named reader in the test list and distribute other tests by sorted name.
+Linux unit parts require and group shared readers, place slow ordinary tests longest first on the lightest eligible part by recorded time, and cycle the rest by name.
+- replaced: Cycling all ordinary tests by sorted name was on main; recorded test times account for the repair setup that had pushed part 2 above five minutes (data: `research/investigations/test-economy/corpus-walk-and-unit-part-balance.md`).
 - replaced: Round robin over all sorted test names was on main; the architect changed it for the owner, because separate processes repeated setup and grouping the readers cut both the longest part and total machine time (data: `research/investigations/test-economy/merge-jobs.md`).
 
 ### decision final-gate-job-retries-github-queries

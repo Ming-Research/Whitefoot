@@ -104,81 +104,80 @@ sub parse_corpus_part {
 }
 
 # Ordinary library tests that took 2.5 s or more in one full run of the Linux
-# unit group, with the seconds libtest reported for each. They are
-# test-seconds with four test threads running, so they say how much of a
-# part's work a test is, not how long it takes alone. Source and the
-# arithmetic of `$repair_start`:
+# unit group, using the libtest durations recorded in milliseconds.
+# Tests ran concurrently, so the durations estimate relative work within
+# the suite. The source and the repair group's calculation are in
 # research/investigations/test-economy/corpus-walk-and-unit-part-balance.md.
 # A name that is no longer listed is ignored and a new slow test is placed with
 # the other tests by the cycle below; either only moves the balance of the
-# parts, never which tests run. Refresh the seconds from the engine's
+# parts, never which tests run. Refresh the durations from the engine's
 # per-test times of a full run when the parts drift apart.
 my @heavy = (
-    ['semantic::entailment::state::tests::generated_flows_close_incrementally_like_the_complete_closure', 24.6],
-    ['driver::tests::doc_edit_differential::a_walk_of_doc_and_code_edits_agrees_with_fresh_builds_and_reuses_over_docs_alone', 22.3],
-    ['semantic::tests::kernel_derive::probes::a_guarded_chain_with_a_goal_at_each_join_grows_at_most_five_fold_when_it_doubles', 17.9],
-    ['semantic::tests::kernel_derive::probes::a_chain_with_an_invariant_at_each_step_grows_at_most_five_fold_when_it_doubles', 17.1],
-    ['semantic::tests::kernel_derive::probes::a_symmetric_chain_s_work_grows_at_most_five_fold_when_it_doubles', 15.2],
-    ['driver::tests::doc_edit_differential::every_doc_text_gets_the_verdict_a_fresh_build_gives', 14.6],
-    ['semantic::tests::kernel_derive::probes::a_guarded_chain_s_work_grows_at_most_five_fold_when_it_doubles', 10.9],
-    ['semantic::tests::kernel_derive::probes::a_flag_chain_s_work_grows_at_most_five_fold_when_it_doubles', 10.4],
-    ['backend::tests::ranges::compute_oracle_rejects_wrong_values_and_missing_worker_observations', 9.0],
-    ['semantic::kernel::derive::tests::a_bound_over_more_than_4096_atoms_is_computed', 8.4],
-    ['backend::tests::ranges::irregular_compute_matches_independent_sort_and_graph_oracles', 7.8],
-    ['driver::tests::kernel_corpus::every_certificate_is_judged_beside_the_old_checker_and_its_target', 7.7],
-    ['backend::tests::ranges::blocked_compute_matches_independent_oracles_at_runtime_dimensions', 7.0],
-    ['semantic::kernel::derive::tests::a_problem_over_4096_atoms_is_over_the_atoms_ceiling', 6.8],
-    ['backend::tests::enumeration_records::a_record_that_contradicts_its_family_layout_ends_the_walk', 6.2],
-    ['backend::tests::cost_shape::the_output_batch_costs_one_host_write_per_full_batch', 5.7],
-    ['backend::tests::ranges::stable_scatter_matches_an_independent_oracle_and_hands_out_output_work', 5.6],
-    ['backend::tests::completion::linked_enum_results_preserve_narrow_tags_payloads_and_destinations', 5.5],
-    ['backend::tests::ranges::formal_compute_mandelbrot_shapes_preserve_all_escape_counts_on_a_worker', 5.3],
-    ['backend::tests::ranges::stencil_matches_an_independent_dimension_and_step_matrix', 5.3],
-    ['backend::tests::deterministic_target::a_forced_short_write_reports_the_absolute_endpoint_after_the_host_prefix', 5.3],
-    ['backend::tests::enumeration_records::a_batch_that_fills_the_range_decodes_every_record_it_holds', 5.0],
-    ['driver::tests::doc_edit_differential::an_edit_of_code_is_never_taken_for_a_doc_edit', 4.9],
-    ['backend::tests::enumeration_records::every_native_entry_kind_maps_into_the_closed_portable_set', 4.8],
-    ['backend::tests::parallel::recursive_controls_preserve_scalar_and_destination_results', 4.8],
-    ['backend::tests::deterministic_target::a_host_that_accepts_nothing_reaches_source_as_write_zero', 4.7],
-    ['semantic::tests::entailment::real_sources_retain_complete_proof_roots_without_counted_false_positives', 4.5],
-    ['driver::tests::doc_edit_differential::a_doc_edit_in_each_record_of_a_multi_module_program_reuses_the_module', 4.3],
-    ['backend::tests::arrays::full_arrays_preserve_boxed_element_ownership_through_generic_helpers', 4.2],
-    ['backend::tests::arrays::constant_typed_places_execute_shared_calls_and_nested_projections', 4.2],
-    ['backend::tests::ranges::formal_compute_fir_preserves_ordered_rounding_and_inputs_on_a_worker', 4.1],
-    ['backend::tests::arrays::general_run_elements_preserve_array_places_and_standing_extents', 4.1],
-    ['backend::tests::ranges::formal_compute_records_preserve_utf8_and_range_results_on_a_worker', 4.1],
-    ['semantic::tests::range_facts::the_instance_ceiling_counts_both_rounds_without_recounting_duplicates', 4.0],
-    ['backend::tests::arrays::indexed_set_has_no_bounds_branch_and_updates_the_run', 3.9],
-    ['backend::tests::enumeration_records::a_batch_of_only_self_and_parent_entries_asks_the_host_again', 3.8],
-    ['backend::tests::ranges::formal_compute_quadrature_matches_postorder_and_analytic_oracles_on_a_worker', 3.8],
-    ['backend::tests::deterministic_target::a_mid_stream_read_failure_stops_the_drain_after_the_bytes_it_delivered', 3.7],
-    ['backend::tests::deterministic_target::a_nonregular_result_survives_a_failed_provisional_close', 3.6],
-    ['backend::tests::arrays::full_owning_arrays_preserve_insert_order_exchange_and_exact_cleanup', 3.5],
-    ['backend::tests::arrays::abandoned_full_array_construction_releases_each_initialized_prefix_once', 3.4],
-    ['backend::tests::arrays::full_array_zero_extents_and_zero_byte_elements_execute_without_payload_access', 3.4],
-    ['backend::tests::completion::unknown_description_never_enters_the_allocating_glibc_lookup', 3.4],
-    ['semantic::tests::float_conversion::only_whole_type_conversion_domains_need_no_operand_evidence', 3.3],
-    ['backend::tests::arrays::general_run_elements_close_recursive_descriptor_layout_and_cleanup', 3.3],
-    ['backend::tests::arrays::general_run_elements_preserve_nested_owners_across_generic_calls', 3.3],
-    ['backend::tests::deterministic_target::an_affine_output_drop_does_not_call_a_close', 3.3],
-    ['driver::pinned_sentences::every_diagnostic_sentence_is_pinned_by_a_probe', 3.3],
-    ['backend::tests::arrays::const_runs_are_immutable_globals_and_execute_through_index_and_len', 3.3],
-    ['backend::tests::deterministic_target::an_inspection_error_survives_a_failed_provisional_close', 3.2],
-    ['backend::tests::arrays::a_long_loop_over_a_dynamically_indexed_run_keeps_the_frame_bounded', 3.0],
-    ['backend::tests::arrays::filled_arrays_cross_function_boundaries_and_keep_a_checked_read', 3.0],
-    ['driver::tests::lowering_corners::corpus_programs_compile_under_the_budget_and_refusal_controls', 3.0],
-    ['backend::tests::enumeration_records::an_empty_batch_is_the_end_of_the_enumeration', 3.0],
-    ['backend::tests::enumeration_records::the_self_and_parent_entries_are_left_out', 3.0],
-    ['backend::tests::enumeration_records::names_of_every_admitted_length_decode_to_the_portable_record', 2.8],
-    ['semantic::tests::float_conversion::rounding_conversion_admits_exactly_the_float_destination_pairs', 2.7],
-    ['backend::tests::windows::measure_references_project_actual_descriptor_words', 2.5],
-    ['backend::tests::deterministic_target::an_explicit_close_that_fails_is_attempted_once_and_never_retried', 2.5],
+    ['semantic::entailment::state::tests::generated_flows_close_incrementally_like_the_complete_closure', 24576],
+    ['driver::tests::doc_edit_differential::a_walk_of_doc_and_code_edits_agrees_with_fresh_builds_and_reuses_over_docs_alone', 22334],
+    ['semantic::tests::kernel_derive::probes::a_guarded_chain_with_a_goal_at_each_join_grows_at_most_five_fold_when_it_doubles', 17891],
+    ['semantic::tests::kernel_derive::probes::a_chain_with_an_invariant_at_each_step_grows_at_most_five_fold_when_it_doubles', 17134],
+    ['semantic::tests::kernel_derive::probes::a_symmetric_chain_s_work_grows_at_most_five_fold_when_it_doubles', 15243],
+    ['driver::tests::doc_edit_differential::every_doc_text_gets_the_verdict_a_fresh_build_gives', 14588],
+    ['semantic::tests::kernel_derive::probes::a_guarded_chain_s_work_grows_at_most_five_fold_when_it_doubles', 10858],
+    ['semantic::tests::kernel_derive::probes::a_flag_chain_s_work_grows_at_most_five_fold_when_it_doubles', 10407],
+    ['backend::tests::ranges::compute_oracle_rejects_wrong_values_and_missing_worker_observations', 8961],
+    ['semantic::kernel::derive::tests::a_bound_over_more_than_4096_atoms_is_computed', 8450],
+    ['backend::tests::ranges::irregular_compute_matches_independent_sort_and_graph_oracles', 7830],
+    ['driver::tests::kernel_corpus::every_certificate_is_judged_beside_the_old_checker_and_its_target', 7679],
+    ['backend::tests::ranges::blocked_compute_matches_independent_oracles_at_runtime_dimensions', 7043],
+    ['semantic::kernel::derive::tests::a_problem_over_4096_atoms_is_over_the_atoms_ceiling', 6795],
+    ['backend::tests::enumeration_records::a_record_that_contradicts_its_family_layout_ends_the_walk', 6155],
+    ['backend::tests::cost_shape::the_output_batch_costs_one_host_write_per_full_batch', 5732],
+    ['backend::tests::ranges::stable_scatter_matches_an_independent_oracle_and_hands_out_output_work', 5570],
+    ['backend::tests::completion::linked_enum_results_preserve_narrow_tags_payloads_and_destinations', 5501],
+    ['backend::tests::ranges::formal_compute_mandelbrot_shapes_preserve_all_escape_counts_on_a_worker', 5350],
+    ['backend::tests::ranges::stencil_matches_an_independent_dimension_and_step_matrix', 5330],
+    ['backend::tests::deterministic_target::a_forced_short_write_reports_the_absolute_endpoint_after_the_host_prefix', 5303],
+    ['backend::tests::enumeration_records::a_batch_that_fills_the_range_decodes_every_record_it_holds', 5018],
+    ['driver::tests::doc_edit_differential::an_edit_of_code_is_never_taken_for_a_doc_edit', 4915],
+    ['backend::tests::enumeration_records::every_native_entry_kind_maps_into_the_closed_portable_set', 4825],
+    ['backend::tests::parallel::recursive_controls_preserve_scalar_and_destination_results', 4756],
+    ['backend::tests::deterministic_target::a_host_that_accepts_nothing_reaches_source_as_write_zero', 4732],
+    ['semantic::tests::entailment::real_sources_retain_complete_proof_roots_without_counted_false_positives', 4550],
+    ['driver::tests::doc_edit_differential::a_doc_edit_in_each_record_of_a_multi_module_program_reuses_the_module', 4330],
+    ['backend::tests::arrays::full_arrays_preserve_boxed_element_ownership_through_generic_helpers', 4233],
+    ['backend::tests::arrays::constant_typed_places_execute_shared_calls_and_nested_projections', 4197],
+    ['backend::tests::ranges::formal_compute_fir_preserves_ordered_rounding_and_inputs_on_a_worker', 4141],
+    ['backend::tests::arrays::general_run_elements_preserve_array_places_and_standing_extents', 4102],
+    ['backend::tests::ranges::formal_compute_records_preserve_utf8_and_range_results_on_a_worker', 4070],
+    ['semantic::tests::range_facts::the_instance_ceiling_counts_both_rounds_without_recounting_duplicates', 4040],
+    ['backend::tests::arrays::indexed_set_has_no_bounds_branch_and_updates_the_run', 3903],
+    ['backend::tests::enumeration_records::a_batch_of_only_self_and_parent_entries_asks_the_host_again', 3807],
+    ['backend::tests::ranges::formal_compute_quadrature_matches_postorder_and_analytic_oracles_on_a_worker', 3797],
+    ['backend::tests::deterministic_target::a_mid_stream_read_failure_stops_the_drain_after_the_bytes_it_delivered', 3674],
+    ['backend::tests::deterministic_target::a_nonregular_result_survives_a_failed_provisional_close', 3630],
+    ['backend::tests::arrays::full_owning_arrays_preserve_insert_order_exchange_and_exact_cleanup', 3451],
+    ['backend::tests::arrays::abandoned_full_array_construction_releases_each_initialized_prefix_once', 3434],
+    ['backend::tests::arrays::full_array_zero_extents_and_zero_byte_elements_execute_without_payload_access', 3394],
+    ['backend::tests::completion::unknown_description_never_enters_the_allocating_glibc_lookup', 3380],
+    ['semantic::tests::float_conversion::only_whole_type_conversion_domains_need_no_operand_evidence', 3344],
+    ['backend::tests::arrays::general_run_elements_close_recursive_descriptor_layout_and_cleanup', 3339],
+    ['backend::tests::arrays::general_run_elements_preserve_nested_owners_across_generic_calls', 3304],
+    ['backend::tests::deterministic_target::an_affine_output_drop_does_not_call_a_close', 3283],
+    ['driver::pinned_sentences::every_diagnostic_sentence_is_pinned_by_a_probe', 3275],
+    ['backend::tests::arrays::const_runs_are_immutable_globals_and_execute_through_index_and_len', 3254],
+    ['backend::tests::deterministic_target::an_inspection_error_survives_a_failed_provisional_close', 3243],
+    ['backend::tests::arrays::a_long_loop_over_a_dynamically_indexed_run_keeps_the_frame_bounded', 3050],
+    ['backend::tests::arrays::filled_arrays_cross_function_boundaries_and_keep_a_checked_read', 3048],
+    ['driver::tests::lowering_corners::corpus_programs_compile_under_the_budget_and_refusal_controls', 3030],
+    ['backend::tests::enumeration_records::an_empty_batch_is_the_end_of_the_enumeration', 3001],
+    ['backend::tests::enumeration_records::the_self_and_parent_entries_are_left_out', 2969],
+    ['backend::tests::enumeration_records::names_of_every_admitted_length_decode_to_the_portable_record', 2787],
+    ['semantic::tests::float_conversion::rounding_conversion_admits_exactly_the_float_destination_pairs', 2676],
+    ['backend::tests::windows::measure_references_project_actual_descriptor_words', 2544],
+    ['backend::tests::deterministic_target::an_explicit_close_that_fails_is_attempted_once_and_never_retried', 2524],
 );
 
 # The work of the pinned repair group (its readers' shared initializer and
-# what follows it), in the same test-seconds, which part 2 carries before it
+# what follows it), in the same milliseconds, which part 2 carries before it
 # is given any of `@heavy`.
-my $repair_start = 180;
+my $repair_start = 121_391;
 
 exit main(@ARGV);
 
@@ -194,7 +193,7 @@ sub partition {
     return @names[grep { $_ % $count == $index - 1 } 0 .. $#names] unless $count >= 4;
 
     my %reader = (map({ $_ => 1 } @corpus_readers), map({ $_ => 2 } @repair_readers));
-    my %seconds = map { $_->[0] => $_->[1] } @heavy;
+    my %duration = map { $_->[0] => $_->[1] } @heavy;
     my (%part, @slow);
     my $next = 0;
     for my $name (@names) {
@@ -203,7 +202,7 @@ sub partition {
             $part{$name} = $reading;
         } elsif ($name =~ /^driver::pinned_repairs::/) {
             $part{$name} = 2;
-        } elsif (exists $seconds{$name}) {
+        } elsif (exists $duration{$name}) {
             push @slow, $name;
         } else {
             $part{$name} = 2 + $next++ % ($count - 1);
@@ -212,10 +211,10 @@ sub partition {
     die "test shards: unit: missing reader '$_'\n" for sort keys %reader;
     my %load = map { $_ => 0 } 2 .. $count;
     $load{2} = $repair_start;
-    for my $name (sort { $seconds{$b} <=> $seconds{$a} || $a cmp $b } @slow) {
+    for my $name (sort { $duration{$b} <=> $duration{$a} || $a cmp $b } @slow) {
         my ($lightest) = sort { $load{$a} <=> $load{$b} || $a <=> $b } 2 .. $count;
         $part{$name} = $lightest;
-        $load{$lightest} += $seconds{$name};
+        $load{$lightest} += $duration{$name};
     }
     return grep { $part{$_} == $index } @names;
 }
@@ -440,7 +439,8 @@ sub self_test {
         local $ENV{SELF_TEST_FAILURE} = 1;
         check(run_unit('cargo', 1, 3, $runner) == 101, 'a failing test gives cargo\'s own status');
     }
-    dies_with(sub { run_unit('cargo', 11, 11, $runner) },
+    %listing_of = ('--lib' => ['m::t0']);
+    dies_with(sub { run_unit('cargo', 2, 3, $runner) },
         qr/selects none/, 'a shard past the test count');
     %listing_of = ('--lib' => ['m::t0', 'm::t0']);
     dies_with(sub { run_unit('cargo', 1, 1, $runner) }, qr/listed twice/, 'a name listed twice');
@@ -512,11 +512,11 @@ sub self_test {
         check(!(grep { $assigned{$_} != 2 } @repairs), "weighted unit $count keeps the repairs together");
         my @load = (0, 0, $repair_start, (0) x ($count - 2));
         for my $record (@recorded) {
-            my ($name, $seconds) = @$record;
+            my ($name, $duration) = @$record;
             my $part = $assigned{$name};
             check($part >= 2 && !(grep { $load[$_] < $load[$part] } 2 .. $count),
                 "weighted unit $count places '$name' in a lightest part");
-            $load[$part] += $seconds;
+            $load[$part] += $duration;
         }
         for my $index (0 .. $#ordinary) {
             my $name = $ordinary[$index];
