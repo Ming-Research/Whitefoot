@@ -1716,7 +1716,8 @@ private theorem suppliedToken {a : ConstSlot} {root start j pos : Nat} {ws : Lis
       (List.mem_flatten.mpr ⟨_, mem, List.mem_cons_self⟩))
   | binding sc pt s root start q r b src target args rest j inner group source app child ih =>
     obtain ⟨u, v⟩ := origin.selected
-    have hq := paths (.name q 0) (by simp) q rfl
+    have hq := paths (.name q 0) (by simp) q
+      (by first | exact List.mem_cons_self | simp [Modules.WTok.paths, Modules.WTok.path?])
     have selected := origin.follow source (v.scope (v.binding hq group) source)
     have decl : src.d = b := by
       obtain ⟨⟨m, f⟩, _, rfl⟩ := Option.map_eq_some_iff.mp source
