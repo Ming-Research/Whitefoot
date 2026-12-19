@@ -600,7 +600,6 @@ GuardChangesOnlyByWrites L12 open
 
 # #829 ConcurrencyProof/Holding.lean
 ReadOnlyNeverWrites L12 open
-FrozenNeverChanges L12 open
 AtomicExclusive L12 open
 
 # #830 ConcurrencyProof/Separation.lean
@@ -656,7 +655,19 @@ MemberJoinLaunch L12 open
 MemberJoinAvailable L12 open
 # #1129 ConcurrencyProof/JoinReduce.lean
 MemberJoinReduce L12 proved memberJoinReduce
-# #1130 ConcurrencyProof/JoinReplay.lean
+# #1165 One child on the starter's stack. #1130 corrects the shared premise
+# (MemberFacts.soloHandles), proves the frozen roots in
+# ConcurrencyProof/MemberObjectPlaces.lean and composes the five statements
+# below in ConcurrencyProof/JoinReplay.lean (memberJoinReplay_of).
+FrozenRootKept L12 proved frozenRootKept
+FrozenNeverChanges L12 proved frozenNeverChanges
+# #1166 to #1170, in ConcurrencyProof/ReplayEntry.lean, ReplayAccess.lean,
+# ReplayControl.lean, ReplayCleanup.lean and ReplayStorage.lean
+MemberReplayEntry L12 open
+MemberReplayAccess L12 open
+MemberReplayControl L12 open
+MemberReplayCleanup L12 open
+MemberReplayStorage L12 open
 MemberJoinReplay L12 open
 # #1131 ConcurrencyProof/JoinOrder.lean composes it from the six statements
 # below (`memberJoinOrder_of`).
