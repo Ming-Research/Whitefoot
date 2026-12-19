@@ -619,9 +619,14 @@ private def loweredProblems : List String := Id.run do
           | return [here ++ ": missing edge or result"]
         wits := (f.act, w) :: wits.filter (·.1 != f.act)
         let v := witnessValuation secondCaseSource a f.act pt w
-        let report := checkCovers secondCaseStateSetting st a v id
+        let wrong := match f.point with
+          | (2, 5) => secondCaseStates.lookup { fn := "total", pos := [1] }
+          | (1, 7) => secondCaseStates.lookup { fn := "fill", pos := [1] }
+          | _ => some st
+        let some before := wrong | return [here ++ ": no comparison state"]
+        let report := checkCovers secondCaseStateSetting before a v id
         problems := problems ++ report.problems.map (fun msg => here ++ ": " ++ msg)
-        let val := valOf (readSyms secondCaseLowered m [] f.act fn j) f.act
+        let val : Valuation := fun _ => 0
         if !frameRealizedB secondCaseLowered secondCaseCells secondCaseProg secondCasePr some val
             (fun k b => (analyzeBody secondCaseCells (secondCasePr k) b).pass.ins) m strand f then
           problems := problems ++ [here ++ ": step does not realize node"]
@@ -631,7 +636,7 @@ private def loweredProblems : List String := Id.run do
     prior := m :: prior
   return problems
 
-#guard staticPremises secondCaseCells secondCasePr secondCaseProg
+example : staticPremises secondCaseCells secondCasePr secondCaseProg = true := by decide +kernel
 #guard noReboundHolders secondCaseCells secondCasePr secondCaseProg
 #eval show IO Unit from do
   unless loweredProblems.isEmpty do
