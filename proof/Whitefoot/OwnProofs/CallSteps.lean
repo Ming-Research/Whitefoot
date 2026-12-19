@@ -1120,6 +1120,7 @@ private theorem filled_le_cap {tc : TypeCells Ty} {t : Ty} {v : Owned} {q : Plac
     exact hw.1.1.2
   · cases hw
 
+omit [DecidableEq Ty] in
 /-- The slot law gives allocation and the unexempted shape gives occupancy.
 Injectivity is only needed to distinguish different offsets. -/
 private theorem window_slot {tc : TypeCells Ty} {t : Ty} {v : Owned} {q : Place}
@@ -3883,6 +3884,7 @@ private theorem RefsBelow.transfer (h : RefsBelow n st) (ha : act.2 < n)
         exact (selection_targets hv.1).mp (h.get hg)
   | _ => cases hm
 
+omit [DecidableEq Ty] in
 /-- An atomic statement's begin records a reference to an object's state. -/
 private theorem atomic_targets {evs : List (Ev Ty)} {r : Root} {ts : List Place}
     {base : Option Place} (h : atomicBindMatches act evs r ts base = true) :
@@ -4472,6 +4474,7 @@ private theorem typedAt_eq [DecidableEq Ty] {rt rt' : Root → Option Ty}
   have hrt := ht r hd
   cases r <;> simp only [typedAt, typeUnder, hrt, hg]
 
+omit h in
 private theorem findSome?_congr_mem {α β : Type} {l : List α} {f g : α → Option β}
     (e : ∀ a ∈ l, f a = g a) : l.findSome? f = l.findSome? g := by
   induction l with
@@ -4597,6 +4600,7 @@ private theorem len (p : RPlace Ty) : lenOf tc val v act p = lenOf tc val u act 
       rw [he] at ho
       exact h.word (q := q) ho Layout.len
 
+omit [DecidableEq Ty] in
 private theorem stepShaped {sel : Sel} (hs : SelectionBelow n (some sel)) (s : StepR Ty) :
     sel.stepShaped tc val v s = sel.stepShaped tc val u s := by
   cases sel with
@@ -5697,6 +5701,58 @@ private theorem call_not_transfer [DecidableEq Ty] {c : Ctx Ty} {a : AState Ty}
       subst ev
       cases e <;> simp [Ev.isTransfer, Ev.callee] at hv hcall
 
+/-- Only scope exits come after a self-tail call (`tailCallEnds`), so a list
+whose last event is neither a self-tail call nor a scope exit holds none. -/
+private theorem no_tail_of_ends [DecidableEq Ty] {e : Ev Ty} (nt : e.isTailCall = false)
+    (ne : e.isScopeExit = false) {evs : List (Ev Ty)} (ends : tailCallEnds evs = true)
+    (last : evs.getLast? = some e) : evs.any Ev.isTailCall = false := by
+  induction evs with
+  | nil => rfl
+  | cons x xs ih =>
+    cases hx : x.isTailCall with
+    | true =>
+      have exits : xs.all Ev.isScopeExit = true := by
+        simpa [tailCallEnds, List.findIdx?_cons, hx] using ends
+      cases xs with
+      | nil =>
+        have : x = e := by simpa using last
+        subst this
+        rw [hx] at nt
+        cases nt
+      | cons y ys =>
+        rw [List.getLast?_cons_cons] at last
+        rw [List.all_eq_true.mp exits e (Ev.mem_of_getLast? last)] at ne
+        cases ne
+    | false =>
+      have ends' : tailCallEnds xs = true := by
+        cases hi : xs.findIdx? Ev.isTailCall with
+        | none => simp [tailCallEnds, hi]
+        | some i => simpa [tailCallEnds, List.findIdx?_cons, hx, hi] using ends
+      cases xs with
+      | nil => simp [hx]
+      | cons y ys =>
+        rw [List.getLast?_cons_cons] at last
+        rw [List.any_cons, hx, Bool.false_or]
+        exact ih ends' last
+
+/-- A node whose last event calls and resumes makes no self-tail call: only
+scope exits come after one (`tailCallEnds`), and that event is neither. -/
+private theorem call_no_tail [DecidableEq Ty] {c : Ctx Ty} {a : AState Ty}
+    {node : Node Ty} {e : Ev Ty} {fa : Nat} {ws : List (RPlace Ty)}
+    (hf : nodeFormed c a node.evs = true) (he : node.evs.getLast? = some e)
+    (hcall : e.callee = some (fa, ws)) : node.evs.any Ev.isTailCall = false := by
+  have ends : tailCallEnds node.evs = true := by
+    cases h : tailCallEnds node.evs with
+    | true => rfl
+    | false => simp [nodeFormed, h] at hf
+  refine no_tail_of_ends ?_ ?_ ends he
+  · cases e with
+    | call f x w y tail => cases tail <;> simp_all [Ev.callee, Ev.isTailCall]
+    | _ => rfl
+  · cases e with
+    | scopeExit _ => simp [Ev.callee] at hcall
+    | _ => rfl
+
 private theorem edge_lt [DecidableEq Ty] {tc : TypeCells Ty} {prog : Program Ty}
     {pr : Nat → Nat → Query Ty → Bool} {fn j k : Nat} {b : Body Ty} {node : Node Ty}
     (hf : programFormed tc pr prog = true) (hb : prog[fn]? = some b)
@@ -6241,7 +6297,9 @@ private theorem Realized.StepFrom.waitsForCall {fn j k fa : Nat} {b cb : Body Ty
   obtain ⟨node', hn', formed, ctrl, leaves⟩ := h.realizedNode hp hm hs hr hfn hb ha
   have nodeEq := Option.some.inj (hn'.symm.trans hn)
   subst node'
-  have ready : noPreparedRefs store f.act = true := (stepLeaves_parts leaves).2.2.2.2.2.2.2.2
+  have ready : noPreparedRefs store f.act = true := by
+    have h := (stepLeaves_parts leaves).2.2.2.2.2.2.2.2
+    rwa [call_no_tail formed he hc, Bool.false_or] at h
   have localLive : ∀ q ∈ writeEntryPlaces (bindArgs store fresh args) cb fresh,
       ∀ name, q.root = .binding f.act name → name ∈ before.live ∧ name ∈ u.live := by
     intro q hq name root
@@ -6642,7 +6700,7 @@ private theorem rootTy_state (hseq : R.prog.sequential = true) (frames : List (F
   apply List.findSome?_eq_none_iff.mpr
   intro h _
   cases hp : (R.nodeOf h.point).bind fun (fn, _) => R.prog[fn]? with
-  | none => simp [hp]
+  | none => simp
   | some b =>
     have hb : b ∈ R.prog := by
       cases hn : R.nodeOf h.point with
@@ -6650,7 +6708,7 @@ private theorem rootTy_state (hseq : R.prog.sequential = true) (frames : List (F
       | some idx =>
         simp only [hn, Option.bind_some] at hp
         exact List.mem_of_getElem? hp
-    simp [hp, atomicBinders_of_sequential hseq hb]
+    simp [atomicBinders_of_sequential hseq hb]
 
 omit [Code C P] [DecidableEq Ty] in
 /-- The same lookup equality applies when pushing a frame and when
