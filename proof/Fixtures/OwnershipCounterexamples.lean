@@ -7380,6 +7380,19 @@ def popThenPass (i : Sym) : Lowered := popThenSelect [.index "Slots<u64>" i]
 #eval expectEq "popThenPass 2's first unrealized step" (firstUnrealized (popThenPass 2))
   (some "function 0 node 1: what it leaves")
 
+/-- At the call, the call's argument check (`callArgsMatch`) and, within
+it, the bound of the full written path in the store the row leaves
+(`boundedIn`): the pop has shortened `w` to length 2. -/
+private def popArgChecks (i : Sym) : Option (Bool × Bool) := do
+  let L := popThenPass i
+  let (_, f, .ok store es ctl) ← stepAt L (0, 1) | none
+  let (c, a, node) ← nodeAt? cells L.prog L.pr 0 1
+  return (callArgsMatch c L.prog Sym.own store f.act a node.evs es ctl,
+    boundedIn (fun q => q.holds c.tc Sym.own store f.act) (at_ "w" [.index "Slots<u64>" i]))
+
+#eval expectEq "popThenPass 1's argument check and bound at the call" (popArgChecks 1) (some (true, true))
+#eval expectEq "popThenPass 2's argument check and bound at the call" (popArgChecks 2) (some (false, false))
+
 /-- Both arguments end at slot 1. Only the shorter intermediate range
 ends within the length at the call [REF-4]. -/
 def popThenSlice (hi : Sym) : Lowered :=

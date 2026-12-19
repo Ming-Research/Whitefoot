@@ -6177,6 +6177,78 @@ exit. For the three malformed arguments the list must contain both
 would lose the distinction. These expectations apply to the lowered
 examples and say nothing about rejection of a source program.
 
+#### The port to main's model
+
+The call proof was last green on `10020f87e` (run 49094903981), with
+main up to `5f2a0b271`. After the branch merged main up to PR935, the
+`proof` check on `700e45ac4`
+([run 50482938315](https://github.com/Ming-Research/Whitefoot/actions/runs/50482938315))
+failed first in `RowCreate`: main's `Event` has a fourth field, `byHost`.
+With that fixed, the check on `9f01e6017`
+([run 50485023475](https://github.com/Ming-Research/Whitefoot/actions/runs/50485023475))
+stopped at Lean's limit of 100 errors, all in `OwnProofs/CallSteps.lean`.
+A temporary workflow elaborated `CallSteps` alone with every error printed.
+The port follows main's definitions, reusing main's facts where they exist:
+
+* a call's destinations and a return's results are lists, and a return
+  writes through `writePairs` after `Machine.dropActivation`;
+* `stepActs`, `stepLeaves` and `stepRealizes` take the stores before each
+  access and the frames, and `refBindsMatch` reads captures
+  (`matchRefRecords_origin`);
+* `argsMatch` checks an argument's location in the store the row leaves
+  (`argLocHolds`), and the bound and selection lemmas read that store;
+* segments are separated through `LawfulCells.segmentIndex_eq`, windows
+  through `filledEnd` and `LawfulCells.slot_lt`;
+* main's step now says a node that makes no self-tail call leaves no
+  prepared reference (`noPreparedRefs`, PR956). A node whose last event
+  calls and resumes makes none, since only scope exits follow one
+  (`tailCallEnds`), which `call_no_tail` reads.
+
+Every lemma that reads the call stack takes `R.prog.sequential = true`, as
+`reached_shape` does since `4396eb749`. On `d5f78e0af`
+([run 50507740209](https://github.com/Ming-Research/Whitefoot/actions/runs/50507740209))
+one error was left. On `6e5ece36b` the elaboration reported none
+([run 50509263752](https://github.com/Ming-Research/Whitefoot/actions/runs/50509263752)),
+and the `proof` check passed
+([run 50509261908](https://github.com/Ming-Research/Whitefoot/actions/runs/50509261908)):
+the build, the theorem table, the runs and the syntax stages, with every
+fixture of this section. Where a fixture's expected value changed with
+main's model, its comment names the definition that gives the new value:
+
+| Fixtures | Main's definition |
+| --- | --- |
+| `ringArg "Slots<u64>"`, `ringLenArg`, `unusedSlotsArg`, `wordLenArg` | the argument's fresh selection checked against its parameter's type where the call forms it (`rowSources`, `argumentSources`, `4e875a83a`) |
+| `missingDerefArg` | node formation of a projection through a reference binding (`Ev.projectionsFormed`, `2c3913127`) and `rowSources` |
+| `extraDerefArg`, `lateDerefArg` | the argument check reads only resolved locations (`argLocHolds`, `52e46fe07`) |
+| `passCoveredRange` | the loop head's header path for a rebound range (`Holder.atHeader`, `fedce8e93`) |
+| `lengthFieldUpdate`, `replaceThenUpdatePayload` | a fresh step's parent layout and variant (`RowEdit.parentFits`, `4e875a83a`) |
+| main's extra-referent and wrong-payload fixtures, the dead-owner argument | this work's `argumentReferentTyped` and `variantsProved` in `argsMatch` |
+
+The fixtures check named predicates on lowered machines. They do not prove
+the quantified premises of `RealizesProgram`.
+
+Main's ordered segment extents (`OrderedExtents` in `LawfulCells`,
+`3c47023f7`) are the shared storage premise that `call-segment-uniqueness`
+option 1 selected, so the conjunct of `a49c60f6a` is not added again. The
+order comes from the draft's [REF-4], segment i being the elements from
+boundary i to boundary i + 1, and [OP-13], which builds segment k from the
+k-th of a list of lengths, so the boundaries do not decrease. Under the
+order, Lean proves `¬ LawfulCells repeatedExtent` from
+`segmentExtent_ordered`: segment 1 repeats segment 0's extent [0, 1), so
+the later segment starts before the earlier one ends. `segmentEntries`
+still gives `(some (true, true))` for the fixed table and
+`(some (false, false))` for `repeatedExtent`.
+
+`popThenPass 2` removes the last element of `w` and then passes `w[2]` in
+the same node. On the integrated main it satisfies `premisesHold`, its
+first unrealized step is still `function 0 node 1: what it leaves`, the
+callee's frame first disagrees at function 1 node 0, and the read gets
+stuck. `popThenPass 1` is realized throughout, agrees and exits with 0.
+`popArgChecks` reads the refusing premise at the call: the argument check
+(`callArgsMatch`) and, within it, the bound of the full written path in
+the store the row leaves (`boundedIn` in `argsMatch`) hold for index 1 and
+fail for index 2.
+
 ### Block H's instances in item 942
 
 The Lean model admitted two inputs that the draft excludes. The `proof`
