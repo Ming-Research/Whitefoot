@@ -131,4 +131,95 @@ theorem slot_words_kept {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty
         rw [base b (by simpa using hb)] at covers
         exact absurd covers (by decide)
 
+
+
+/-- A place that covers no place also is no proper prefix of it. -/
+theorem proper_of_covers {a q : Place} (h : a.covers q = false) :
+    machineRel.properPrefix a q = false := by
+  cases hp : machineRel.properPrefix a q with
+  | false => rfl
+  | true =>
+    exfalso
+    simp only [machineRel, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq,
+      List.isPrefixOf_iff_prefix] at hp
+    have : a.covers q = true := by
+      simp only [Place.covers, Bool.and_eq_true, beq_iff_eq, List.isPrefixOf_iff_prefix]
+      exact ⟨hp.1.1, hp.2⟩
+    rw [h] at this
+    exact absurd this (by decide)
+
+/-- An access that writes or consumes a written place the program types is at a typed address
+of the place's type, but for a write of a measure's length word. -/
+theorem typed_address {c : Ctx Ty} {now : Store} {rt : Root → Option Ty} {a : Access} {p : RPlace Ty}
+    (typed : RowEdit.editTyped c now rt a p = true) (nr : a.kind ≠ .read)
+    (nm : a.kind = .write → ∀ i, p.steps.getLast? ≠ some (.measure i)) :
+    ∃ t, c.body.placeTy c.tc p = some t ∧ RowEdit.addressTy c.tc now rt a.place = some t := by
+  have nr' : (a.kind == .read) = false := by
+    cases hk : a.kind with
+    | read => exact absurd hk nr
+    | write => first | rfl | decide | simp
+    | consume => first | rfl | decide | simp
+  simp only [RowEdit.editTyped, nr', Bool.false_eq_true, ite_false] at typed
+  split at typed
+  · rename_i i heq
+    simp only [Bool.and_eq_true, beq_iff_eq] at typed
+    exact absurd heq (nm typed.1 i)
+  · cases hp : c.body.placeTy c.tc p with
+    | none => simp [hp] at typed
+    | some t => exact ⟨t, rfl, by simpa [hp] using typed⟩
+
+/-- A holder's binding is a reference variable. -/
+theorem qualified_ref {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {b : Body Ty}
+    {name : String} {held : Held} (h : held.qualified tc s rt b name = true) :
+    ∃ t, b.decl? name = some (t, .ref) := by
+  unfold Held.qualified at h
+  cases hd : b.decl? name with
+  | none => simp [hd] at h
+  | some pr =>
+    obtain ⟨t, m⟩ := pr
+    cases m with
+    | ref => exact ⟨t, rfl⟩
+    | own => cases hs : held.sel? <;> simp [hd, hs] at h
+
+/-- The root of a place with an owner is the owner's binding. -/
+theorem ownRoot_root {c : Ctx Ty} {p : RPlace Ty} {y : String} (h : ownRoot c p = some y) :
+    p.root = SRoot.binding y := by
+  unfold ownRoot at h
+  cases hr : p.root with
+  | binding x =>
+    simp only [hr] at h
+    split at h
+    · cases h
+      rfl
+    · cases h
+  | refParam x => simp [hr] at h
+  | constant x => simp [hr] at h
+  | state x => simp [hr] at h
+
+/-- A binding's location selects the binding's place. -/
+theorem bindingLoc_selects (tc : TypeCells Ty) (val : Valuation) (now : Store) (act : ActId)
+    (G : TargetMap) (y : String) :
+    (bindingLoc y : Loc Ty).selectsUnder tc val now act G (Sel.one (Place.binding act y)) := by
+  unfold bindingLoc
+  refine ⟨?_, ?_, True.intro⟩
+  · simp [Loc.known, RPlace.hasDeref]
+  · simp [locHolds, locSelects, concretize, rootSel, Sel.matchesCapture, Sel.base?, Sel.places,
+      Loc.boundedAt, Loc.known, boundedIn, shapedAlong]
+
+/-- Where a binding's location is selected, the place selected is the binding's. -/
+theorem whole_place {tc : TypeCells Ty} {val : Valuation} {now : Store} {act : ActId} {G : TargetMap}
+    {y0 : String} {xs : Sel} {p : Place}
+    (hx : (bindingLoc y0 : Loc Ty).selectsUnder tc val now act G xs) (mem : p ∈ xs.places) :
+    p = Place.binding act y0 := by
+  obtain ⟨walk, hwalk, conc⟩ := (RowComparison.selected hx).exactPath
+  have hone : walk = Sel.one (Place.binding act y0) := by
+    simp [bindingLoc, wholeOf, concretize, rootSel] at hwalk
+    first | exact hwalk.symm | exact hwalk
+  subst hone
+  have hplaces : xs.places = [Place.binding act y0] := by
+    simp only [Sel.matchesCapture, Bool.and_eq_true, beq_iff_eq] at conc
+    exact conc.1
+  rw [hplaces] at mem
+  simpa using mem
+
 end Kernel.RowEditClass

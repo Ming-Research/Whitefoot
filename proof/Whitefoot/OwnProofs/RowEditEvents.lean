@@ -1270,4 +1270,19 @@ theorem cert_pop (c : Ctx Ty) (a : AState Ty) (k : Nat) (b : RPlace Ty) (x : Str
     exact binder_cert wi (Or.inr (Or.inr (Or.inl ⟨t, hd⟩))) _ rfl l' hl'
   · rcases hkind with hk | hk <;> simp at hk
 
+
+/-- Every event of an ordinary node: the accesses of an end take that write a place of its window
+are left to `RowPopShares`. -/
+theorem cert_event (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty) (facts : EvFacts c a e)
+    (clean : (evStep c a e).2 = []) (notTransfer : ∀ f n, e ≠ .transfer f n) :
+    ∃ evs, Survives c a e evs ∧
+      ∀ sa ∈ evAccesses c a k e, (∀ b x, e = .pop b x → sa.kind = .read ∨ sa.place = none) →
+        ∀ l' ∈ sa.locs, AnswersIn c e sa l' evs := by
+  by_cases hp : ∃ b x, e = .pop b x
+  · obtain ⟨b, x, rfl⟩ := hp
+    obtain ⟨evs, sv, ans⟩ := cert_pop c a k b x facts clean
+    exact ⟨evs, sv, fun sa hs pop => ans sa hs (pop b x rfl)⟩
+  · obtain ⟨evs, sv, ans⟩ := ev_cert c a k e facts clean (fun b x h => hp ⟨b, x, h⟩) notTransfer
+    exact ⟨evs, sv, fun sa hs _ => ans sa hs⟩
+
 end Kernel.RowEditEvents

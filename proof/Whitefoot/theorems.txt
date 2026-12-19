@@ -395,7 +395,7 @@ RowPrefixCorrespondence L4 open
 FramesDistinct L4 open
 RowBindingShares L4 proved RowBinding.rowBindingShares
 RowEditWalk L4 proved RowEdit.rowEditWalk
-RowEditShares L4 open
+RowEditShares L4 proved RowEditProof.rowEditShares
 RowPopShares L4 open
 # Part 5c4e, OwnProofs/RowShares.lean
 RowSharingInduction L4 open
