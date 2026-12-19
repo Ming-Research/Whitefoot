@@ -260,13 +260,18 @@ def check_pilot_graph(phase, reading):
     source = (HERE / "pilot.wf").read_bytes()
     first = source.index(b"leaf::<")
     offsets = [first, source.index(b"leaf::<", first + 1), source.index(b"fork::<")]
-    sites = sorted(reading["sites"], key=lambda row: row[4])
+    # The unit also holds the prelude's and the library's sites. The rest of
+    # the unit is judged by its mismatch rows.
+    sites = sorted((row for row in reading["sites"] if row[3] == "pilot.wf"), key=lambda row: row[4])
     expect("written position", [(file, start) for *_, file, start in sites],
            [("pilot.wf", offset) for offset in offsets])
     expect("site kind", [kind for _, kind, *_ in sites], ["call"] * 3)
     # FN-6's lexical test: only the call in main is closed as written.
     expect("closed site", [closed for _, _, closed, *_ in sites], [0, 0, 1])
-    expect("written calls", reading["written_calls"], len(sites))
+    # Each written request has one site row; a bound call and a binding are
+    # counted apart.
+    expect("written calls", reading["written_calls"],
+           sum(row[1] not in ("bound", "binding") for row in reading["sites"]))
     left, right, root = [site for site, *_ in sites]
     expect("distinct sites", len({left, right, root}), 3)
     if not all(type(site) is int and 0 <= site < reading["syntax_nodes"] for site in (left, right, root)):
@@ -274,8 +279,10 @@ def check_pilot_graph(phase, reading):
 
     # The key table also lists every seed of the unit, the prelude's and the
     # library interfaces' included. Judge the keys the pilot's rows name.
-    referenced = {edge[4] for edge in reading["edges"]} | {edge[5] for edge in reading["edges"]}
-    referenced |= {origin[2] for origin in reading["origins"]}
+    written = {row[0] for row in sites}
+    pilot_edges = [edge for edge in reading["edges"] if edge[1] in written]
+    referenced = {edge[4] for edge in pilot_edges} | {edge[5] for edge in pilot_edges}
+    pilot_origins = [origin for origin in reading["origins"] if origin[2] in {edge[5] for edge in pilot_edges}]
     # Main is an ordinary seed in every phase, named by no edge if its call is lost.
     referenced |= {key[0] for key in reading["keys"] if key[2] == "main" and not key[3]}
     keys = [key for key in reading["keys"] if key[0] in referenced]
@@ -320,13 +327,15 @@ def check_pilot_graph(phase, reading):
             edges.extend((site, "fork", "leaf", caller, target) for site in (left, right))
             origin = ("site", root) if args == (concrete,) else ("symbolic", fork)
             origins.append((*origin, target))
-    expect("edge kind", sorted({kind for kind, *_ in reading["edges"]}), ["call"])
-    actual = [tuple(edge[1:]) for edge in reading["edges"]]
+    expect("edge kind", sorted({kind for kind, *_ in pilot_edges}), ["call"])
+    actual = [tuple(edge[1:]) for edge in pilot_edges]
     expect("duplicate edge", len(set(actual)), len(actual))
     reconcile(actual, edges)
-    expect("edge coverage", reading["distinct_edges"], len(actual))
-    expect("pilot requests", reading["requests"], len(actual))
-    expect("implicit origins", sorted(map(tuple, reading["origins"])), sorted(origins))
+    # The call relation's rows are the kinds an observed call takes. A request
+    # count may exceed it: the compiler may request one instance more than once.
+    expect("edge coverage", reading["distinct_edges"],
+           sum(edge[0] in ("call", "bound", "unwritten") for edge in reading["edges"]))
+    expect("implicit origins", sorted(map(tuple, pilot_origins)), sorted(origins))
     return sites, declarations, reading["syntax_nodes"]
 
 
@@ -507,6 +516,8 @@ def trace_units(paths):
             elif kind == "error":
                 site, file, offset, value = values
                 row["errors"].append([int(site), file, int(offset), value])
+            elif kind == "fields":
+                row["fields"] = list(map(int, values))
             elif kind == "unmodeled":
                 row["unmodeled"][values[0]] = int(values[1])
             elif kind == "counts" and "syntax_nodes" not in row:
@@ -828,7 +839,7 @@ def probe_pilot(scratch, stock, instrument, module):
             units.append({"label": unit_row["label"], "outcome": unit_row["outcome"], "phases": {
                 phase: {key: reading.get(key) for key in ("requests", "distinct_edges", "terms", "bodies",
                                                          "renamed", "analyses", "proof_roots", "unmodeled",
-                                                         "mismatches", "errors")}
+                                                         "fields", "mismatches", "errors")}
                 for phase, reading in unit_row["phases"].items()}})
         summary[name] = dict({k: v for k, v in result.items() if k != "units"}, units=units)
     record = {"stock_trace": "absent", "trace_sha256": traced["sha256"], "outcome": unit["outcome"],

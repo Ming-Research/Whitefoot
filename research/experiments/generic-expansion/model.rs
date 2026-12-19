@@ -49,6 +49,10 @@ impl Terms {
         &self.nodes[id.0]
     }
 
+    pub fn is_open(&self, id: Id) -> bool {
+        self.open[id.0]
+    }
+
     pub fn len(&self) -> usize {
         self.nodes.len()
     }

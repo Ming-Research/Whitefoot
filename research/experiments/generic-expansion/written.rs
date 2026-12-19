@@ -204,11 +204,14 @@ pub(super) fn capture(cx: &TypeContext<'_>, scope: &CheckContext<'_>, templates:
         }
         reader.names.functions.insert(target, template.name.clone());
         if matches!(tree.production(template.node)?, Production::FnDecl | Production::FnSig) {
-            if args.is_empty() {
-                reader.graph.root(Origin::Ordinary(target), Key { target, args });
-            } else {
-                symbolic.push(Key { target, args });
-            }
+            reader.names.callables.insert(target);
+        }
+        // A nominal's own declaration roots its field requests, as a function's
+        // roots its calls.
+        if args.is_empty() {
+            reader.graph.root(Origin::Ordinary(target), Key { target, args });
+        } else {
+            symbolic.push(Key { target, args });
         }
     }
     // A binding group's member is materialized where the binding is written.
@@ -230,6 +233,7 @@ pub(super) fn capture(cx: &TypeContext<'_>, scope: &CheckContext<'_>, templates:
     }
     let mut sites = BTreeSet::new();
     for (caller, outgoing) in templates.iter().zip(edges) {
+        let in_nominal = matches!(tree.production(caller.node)?, Production::StructDecl | Production::EnumDecl);
         let mut start = 0;
         while start < outgoing.len() {
             let node = outgoing[start].node;
@@ -268,10 +272,11 @@ pub(super) fn capture(cx: &TypeContext<'_>, scope: &CheckContext<'_>, templates:
                 // An ordinary call adds no instance, and an operand-directed
                 // operation writes no arguments. A supplied function is always
                 // a request, even with no parameters.
-                if production == Production::Call && template.parameters.is_empty() {
+                // A constructor written as a call is a nominal use.
+                if !nominal && production == Production::Call && template.parameters.is_empty() {
                     continue;
                 }
-                if production == Production::Call && tree.argument_list(node)?.is_none() {
+                if !nominal && production == Production::Call && tree.argument_list(node)?.is_none() {
                     *reader.names.unmodeled.entry("operand").or_default() += 1;
                     continue;
                 }
@@ -280,22 +285,24 @@ pub(super) fn capture(cx: &TypeContext<'_>, scope: &CheckContext<'_>, templates:
                 if nominal && template.parameters.is_empty() {
                     continue;
                 }
-                if !sites.insert((caller.declaration, site, target)) {
-                    continue;
-                }
                 let args = reader.arguments(scope, node, &template.parameters)?;
                 if args.len() != template.parameters.len() {
                     *reader.names.unmodeled.entry(if nominal { "nominal arity" } else { "arity" }).or_default() += 1;
                     continue;
                 }
+                if !sites.insert((caller.declaration, site, target)) {
+                    continue;
+                }
                 reader.closed(scope, caller, node)?;
                 reader.position(node)?;
+                // A field's type is requested by the nominal it is written in.
                 let kind = match production {
+                    _ if nominal && in_nominal => "field",
+                    _ if nominal => "nominal",
                     Production::Call => "call",
-                    Production::FunctionArg => "supply",
-                    _ => "nominal",
+                    _ => "supply",
                 };
-                if kind == "nominal" {
+                if nominal {
                     reader.names.owners.insert(site, caller.declaration.index());
                 }
                 reader.names.kinds.insert(site, kind);

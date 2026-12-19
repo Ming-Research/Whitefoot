@@ -46,6 +46,8 @@ pub(super) struct Names {
     pub bindings: BTreeSet<usize>,
     // The template a nominal site is written in, which requests it.
     pub owners: BTreeMap<usize, usize>,
+    // Function templates, whose targets' origins the observer can rebuild.
+    pub callables: BTreeSet<usize>,
     // Each const parameter's written type, read before template formation.
     pub const_types: HashMap<DeclarationId, IntegerType>,
     pub positions: BTreeMap<usize, (String, u64)>,
@@ -91,11 +93,14 @@ struct Phase {
     expected: BTreeSet<Arrival>,
     supplied: BTreeSet<Arrival>,
     nominals: BTreeSet<Arrival>,
+    fields: BTreeSet<Arrival>,
     materialize: BTreeSet<Arrival>,
     roots: BTreeSet<(usize, Key)>,
     // Observer: the same relations from the compiler's requests.
     actual: BTreeSet<Arrival>,
     observed_nominals: BTreeSet<Arrival>,
+    observed_fields: BTreeSet<Arrival>,
+    name: &'static str,
     materialized: BTreeSet<Arrival>,
     bound_roots: BTreeSet<(usize, Key)>,
     seeds: Vec<(Origin, Key)>,
@@ -109,8 +114,8 @@ struct Phase {
 }
 
 impl Phase {
-    fn predict(graph: &Graph, names: Names, sites: usize, errors: &[ConstError]) -> Self {
-        let mut phase = Self { names, sites, seeds: graph.seeds().to_vec(), ..Self::default() };
+    fn predict(graph: &Graph, names: Names, sites: usize, errors: &[ConstError], name: &'static str) -> Self {
+        let mut phase = Self { names, sites, name, seeds: graph.seeds().to_vec(), ..Self::default() };
         let full = match errors.first().cloned().map_or_else(|| graph.complete(), Err) {
             Ok(full) => full,
             Err(error) => {
@@ -125,6 +130,7 @@ impl Phase {
                 match phase.names.kinds.get(&edge.site) {
                     Some(&"supply") => phase.supplied.insert(arrival),
                     Some(&"nominal") => phase.nominals.insert(arrival),
+                    Some(&"field") => phase.fields.insert(arrival),
                     _ => phase.expected.insert(arrival),
                 };
             }
@@ -386,7 +392,17 @@ impl Phase {
         };
         self.compare(output, phase, "binding", &as_arrivals(&self.bound_roots), &as_arrivals(&self.roots));
         let observed = self.observed_origins(&supplies);
-        if observed != self.predicted {
+        // Origins are compared on function targets: no path through a field
+        // request reaches one, so the field requests, reported as counts,
+        // cannot change them.
+        let callable = |counts: &Counts| Counts {
+            by_origin: counts.by_origin.iter().filter(|((target, _), _)| self.names.callables.contains(target))
+                .map(|(key, vectors)| (*key, vectors.clone())).collect(),
+            union: counts.union.iter().filter(|(target, _)| self.names.callables.contains(target))
+                .map(|(key, vectors)| (*key, vectors.clone())).collect(),
+        };
+        writeln!(output, "fields\t{phase}\t{}\t{}", self.fields.len(), self.observed_fields.len()).unwrap();
+        if callable(&observed) != callable(&self.predicted) {
             writeln!(output, "mismatch\t{phase}\torigins\tdiffer\t{}\t{}",
                      observed.by_origin.len(), self.predicted.by_origin.len()).unwrap();
         }
@@ -539,13 +555,13 @@ pub(super) fn select(phase: &'static str) {
 pub(super) fn written(mut graph: Graph, names: Names, sites: usize, symbolic: Vec<Key>, errors: Vec<ConstError>) {
     AUDIT.with_borrow_mut(|audit| {
         let unit = audit.as_mut().unwrap();
-        let phase = Phase::predict(&graph, names.clone(), sites, &errors);
+        let phase = Phase::predict(&graph, names.clone(), sites, &errors, unit.current);
         assert!(unit.phases.insert(unit.current, phase).is_none());
         if unit.current == "concrete" && !symbolic.is_empty() {
             for key in symbolic {
                 graph.root(Origin::Symbolic(key.target), key);
             }
-            let phase = Phase::predict(&graph, names, sites, &errors);
+            let phase = Phase::predict(&graph, names, sites, &errors, "symbolic");
             assert!(unit.phases.insert("symbolic", phase).is_none());
         }
     });
@@ -600,6 +616,10 @@ pub(super) fn supply(cx: &TypeContext<'_>, owner: &FunctionSignature, key: Gener
 pub(super) fn nominal(cx: &TypeContext<'_>, site: NodeId, target: DeclarationId,
                       caller: &GenericSubstitution, instance: &GenericSubstitution) -> Result<(), CheckStop> {
     observe(|phase| {
+        // A nominal without parameters has its one instance.
+        if instance.entries().is_empty() {
+            return Ok(());
+        }
         let Some(&owner) = phase.names.owners.get(&site.index()) else {
             *phase.names.unmodeled.entry("observed nominal site").or_default() += 1;
             return Ok(());
@@ -607,7 +627,16 @@ pub(super) fn nominal(cx: &TypeContext<'_>, site: NodeId, target: DeclarationId,
         let source = Key { target: owner, args: phase.arguments(cx, caller)? };
         let destination = Key { target: target.index(), args: phase.arguments(cx, instance)? };
         phase.requests += 1;
-        phase.observed_nominals.insert((source, site.index(), destination));
+        let arrival = (source, site.index(), destination);
+        if phase.names.kinds.get(&site.index()) == Some(&"field") {
+            phase.observed_fields.insert(arrival);
+        } else if phase.name == "preflight" && arrival.0.args.iter().any(|t| phase.terms.is_open(*t)) {
+            // Selector preflight forms each postcondition's symbolic
+            // signature; its discovery itself takes concrete instances only.
+            *phase.names.unmodeled.entry("preflight symbolic nominal").or_default() += 1;
+        } else {
+            phase.observed_nominals.insert(arrival);
+        }
         Ok(())
     })
 }
