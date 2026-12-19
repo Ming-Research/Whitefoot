@@ -503,14 +503,15 @@ define i32 @wf__main_body(i32 %argc, ptr %argv) {
   ret i32 %status
 }
 "#;
-    let defines = ["WF_TEST_SCRIPTED_BODY_MARKER=1".to_owned()];
+    // Empty definitions share the object table with every other scripted test
+    // that interposes only the library body, so the units are built once.
     for value in [17, 39] {
         let directory = test_directory();
         let fixture = format!("int wf_test_scripted_body(void) {{ return {value}; }}");
         let executable = build_linked_executable_with_library_fixture(
             llvm,
             None,
-            &defines,
+            &[],
             &[],
             &fixture,
             &directory,
