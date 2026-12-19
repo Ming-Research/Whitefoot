@@ -284,9 +284,20 @@ theorem mode_joining {md : Mode Pt} {ids : List StrandId} {nx : Pt} (h : joining
     md = .joining ids [] nx := by
   cases md <;> simp_all [joiningAt]
 
-/-- Two strands agree in every field, each running with nothing owed. -/
+/-- Two modes both running, or both waiting for the child at the inner join. -/
+def sameMode (a b : Mode Pt) : Bool :=
+  ((a matches .run) && (b matches .run)) ||
+    (joiningAt a [childId] (1, 1) && joiningAt b [childId] (1, 1))
+
+theorem mode_eq {a b : Mode Pt} (h : sameMode a b = true) : a = b := by
+  simp only [sameMode, Bool.or_eq_true, Bool.and_eq_true] at h
+  rcases h with ⟨ha, hb⟩ | ⟨ha, hb⟩
+  · rw [mode_run ha, mode_run hb]
+  · rw [mode_joining ha, mode_joining hb]
+
+/-- Two strands agree in every field, with nothing owed. -/
 def sameStrand (s t : Strand Pt) : Bool :=
-  s.id == t.id && s.frames == t.frames && (s.mode matches .run) && (t.mode matches .run) &&
+  s.id == t.id && s.frames == t.frames && sameMode s.mode t.mode &&
     s.pending.isEmpty && t.pending.isEmpty && s.holding == t.holding && s.readOnly == t.readOnly &&
     s.completed == t.completed && s.member == t.member && s.starter == t.starter &&
     s.redirect == t.redirect && s.within == t.within && s.withinReadOnly == t.withinReadOnly &&
@@ -300,11 +311,10 @@ theorem eq_of_sameStrand {s t : Strand Pt} (h : sameStrand s t = true) : s = t :
     redirect', within', withinReadOnly', resultTo', result', resultRelease', steps'⟩ := t
   simp only [sameStrand, Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff,
     Option.isNone_iff_eq_none] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hid, hfr⟩, hm⟩, hm'⟩, hp⟩, hp'⟩, hh⟩, hr⟩, hc⟩, hmem⟩, hs⟩, hred⟩,
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hid, hfr⟩, hm⟩, hp⟩, hp'⟩, hh⟩, hr⟩, hc⟩, hmem⟩, hs⟩, hred⟩,
     hw⟩, hwr⟩, hrt⟩, hres⟩, hrr⟩, hrr'⟩, hst⟩ := h
-  have e₁ := mode_run hm
-  have e₂ := mode_run hm'
-  subst hid hfr e₁ e₂ hp hp' hh hr hc hmem hs hred hw hwr hrt hres hrr hrr' hst
+  have e := mode_eq hm
+  subst hid hfr e hp hp' hh hr hc hmem hs hred hw hwr hrt hres hrr hrr' hst
   rfl
 
 /-- The fields `MemberControl` compares, both strands running with nothing owed. -/
@@ -318,7 +328,7 @@ theorem control_of {m n : Machine Pt} {st t : Strand Pt} (h : controlB st t = tr
   simp only [controlB, Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff,
     Option.isNone_iff_eq_none] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hf, hc⟩, hr⟩, hs⟩, ht⟩, rs⟩, rt⟩, hid⟩, ms⟩, mt⟩, os⟩, ot⟩ := h
-  exact ⟨hf, hc, hr, by rw [hs, ht], by simp [ht], mode_run rs, mode_run rt, hid, ms, mt, os, ot⟩
+  exact ⟨hf, hc, hr, by rw [hs, ht]; simp, by simp [ht], mode_run rs, mode_run rt, hid, ms, mt, os, ot⟩
 
 /-! ## The machines and strands of the example -/
 
@@ -680,7 +690,7 @@ theorem replayed :
     intro t _ p _ hp _
     refine ⟨fun _ => agree_except (by decide +kernel) hp, ?_⟩
     intro i e a hi he hk _ hw hc
-    obtain ⟨name, root⟩ := writes_in (by decide +kernel) hi he hk hw hc
+    obtain ⟨name, root⟩ := writes_in (x := (childId, 0)) (by decide +kernel) hi he hk hw hc
     exact absurd root (hp name)
 
 /-! ## The comparison by lifetime resumes -/
@@ -909,15 +919,6 @@ theorem old_fails : ¬ Old.JoinTransfers := by
   obtain ⟨s, present, control, compare⟩ := pos.control
   obtain ⟨storage, differs⟩ := mismatch alone present control running
   exact differs ((compare objectValue storage frozen_outside).2 objectValue (by decide))
-
--- Diagnostics of the decided facts, for the first runs only.
-#eval (differing (mach readyS).store childEnd.store, differing (mach joinedS).store soloResumed.store,
-  differing soloLaunch.store soloResumed.store)
-#eval (actsAgree (mach readyS).store childEnd.store, actsAgree (mach joinedS).store soloResumed.store,
-  countsAgree (mach readyS) childEnd childId, countsAgree (mach joinedS) soloResumed starterId,
-  controlB childAt childEndAt, controlB resumedAt soloAt, (childEnd.strand? childId).map (·.completed),
-  (soloResumed.strand? starterId).map (·.frames.length), ((mach readyS).obj? firstObject).all Obj.live,
-  launchAt.frames.length)
 
 #print axioms paused
 #print axioms child_position
