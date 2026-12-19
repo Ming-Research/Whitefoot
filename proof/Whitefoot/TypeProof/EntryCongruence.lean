@@ -464,7 +464,7 @@ theorem forwardedEq (i : Nat) (g : Generic) :
 
 private theorem bindingInterfaceEq (r : DeclRef) (b : DeclView) :
     bindingInterface (inScope es sc) r b = bindingInterface sc r b := by
-  simp only [bindingInterface, scopeOfEq, scProgram, countEq, bindingItemsEq]
+  simp only [bindingInterface, scopeOfEq, scProgram, bindingBoundEq, bindingItemsEq]
   cases scopeOf sc r b with
   | none => rfl
   | some src =>
@@ -764,8 +764,8 @@ theorem typeDeclEq (inv : Inventory) :
 
 private theorem callTypeSitesEq (i : Nat) (c : CallW) (sub : Ty → Ty) :
     callTypeSites (inContext es cx) i c sub = callTypeSites cx i c sub := by
-  simp only [callTypeSites, cxScope, scDecl, scProgram, countEq,
-    (expansionAtEq es (declCount cx.sc.p + 1) cx.sc).1]
+  simp only [callTypeSites, cxScope, scDecl, scProgram, bindingBoundEq,
+    (expansionAtEq es (bindingBound cx.sc.p + 1) cx.sc).1]
 
 private theorem resultTemplatesEq (callee : Option CalleeIs) :
     resultTemplates (inContext es cx) callee = resultTemplates cx callee := by

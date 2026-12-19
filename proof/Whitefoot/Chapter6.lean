@@ -222,7 +222,7 @@ def callTypeSites (cx : TCtx) (i : Nat) (c : CallW) (sub : Ty → Ty) :
     List (Ty × Site) := Id.run do
   let d := cx.sc.d
   let root := d.constRoots.findIdx fun (pt, _, site) => pt == some i && site == c.site
-  let depth := declCount cx.sc.p + 1
+  let depth := bindingBound cx.sc.p + 1
   let mut memo : BindingMemo := []
   let mut tok := 1
   let mut out := []

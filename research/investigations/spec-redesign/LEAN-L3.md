@@ -1503,7 +1503,10 @@ entries. The default depths 6 and 7 failed in the build linked above.
 `n` directory components there are `n + 1` package/module splits and
 one bundle identity. This bound covers every successful `scopeOf`
 independently of graph validity (`FullArguments.source_key` and
-`key_count`). The count of stored declarations still serves the separate
+`key_count`). The same paths occur in interface lookup, TYPE-9 call
+sites, FN-4 argument expansion and member resolution, and FN-6 member
+edges. The guards beside `sharedFileScope` exercise each reader with
+the same two records. The count of stored declarations still serves the separate
 const trace, whose `ConstSourceInputs.binding` removes a stored declaration.
 
 **Alternative.** The [source identity proof](https://github.com/Ming-Research/Whitefoot/blob/15d1b6589e2f5533425f3e84b5e8095667617444/proof/Fixtures/Chapter6Testing.lean#L1545-L1581)

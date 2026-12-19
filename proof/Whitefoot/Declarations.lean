@@ -730,7 +730,7 @@ def bindingInterface (sc : NameScope) (r : DeclRef) (b : DeclView) : Option Decl
   let src ← scopeOf sc r b
   let (q, _) ← b.bindsTo
   let some (.iface _ i) := groupTarget src none (b.sitesAt 0 0 b.site).argument q | none
-  let .ok _ := (bindingItems (declCount sc.p + 1) sc r b).run [] | none
+  let .ok _ := (bindingItems (bindingBound sc.p) sc r b).run [] | none
   return i
 
 def ordinaryFnArgTarget (sc : NameScope) (q : Modules.Path) (pt : Point) (site : Site) :
