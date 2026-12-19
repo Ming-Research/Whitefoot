@@ -595,10 +595,10 @@ def entryArgumentFaults (sc : NameScope) (e : Modules.BindEntry) : List Staged :
 -- spec FN-3 5b34dd31d0c3e0a8
 /-- A raw function argument selects a fully instantiated ordinary function,
 an in-scope function parameter, or a binding member. A failed lookup keeps
-condition 1. The exchange's written type argument takes an exchange
-operand's place, judged at the complete written argument [TYPE-9]. In a
-binding, lookup failures inside the argument list are reported at their
-written occurrences. -/
+condition 1. In a binding, lookup failures inside the argument list are
+reported at their written occurrences. Chapter6 checks an exchange's type
+argument at the exchange operand's place and reports the complete written
+argument [TYPE-9]. -/
 def rawArgFaults (sc : NameScope) (pt : Point) (site : Site) (q : Modules.Path) (k a : Nat) (targs : TyW)
     (qualifierSite : Option Site := none) :
     List Staged :=
@@ -626,14 +626,7 @@ def rawArgFaults (sc : NameScope) (pt : Point) (site : Site) (q : Modules.Path) 
     if let some r := extraFnArgs sc site spelling target items then [(.semantic, r)]
     else match target with
     | .prelude n =>
-      if sc.l3.exchange n then
-        let faults := check [.ty "T" .none]
-        if !faults.isEmpty then faults else
-        match xs with
-        | some [.ty u] =>
-          ((judgeType9 (Inventory.ofProgram sc.pr sc.l3 sc.p) [⟨.value u, .exchangeOperand, .targ⟩]).toRejection
-            site).toList.map fun r => (Modules.Stage.semantic, r)
-        | _ => []
+      if sc.l3.exchange n then check [.ty "T" .none]
       else check (functionParams sc use)
     | .source .. => check (functionParams sc use)
     | .formal _ | .member .. => []
