@@ -15,7 +15,7 @@ use crate::semantic::kernel::derive::search::Work;
 use crate::semantic::kernel::derive::{Outcome, Shortcuts};
 
 use super::checked;
-use crate::semantic::kernel::stand_in::{Walked, walk};
+use super::invariants::{Walked, walk};
 
 const CALLEES: &str = "fn at_most(value: u64, limit: u64) -> result: unit pure contract {\n  requires value <= limit;\n} {\n  return unit;\n}\n\nfn at_least(value: u64, limit: u64) -> result: unit pure contract {\n  requires value >= limit;\n} {\n  return unit;\n}\n\nfn below(value: u64, limit: u64) -> result: unit pure contract {\n  requires value < limit;\n} {\n  return unit;\n}\n\nfn coin(seed: u64) -> result: Bool pure {\n  return True();\n}\n\n";
 
@@ -532,12 +532,12 @@ fn flagscut() -> (String, usize) {
     probe.finish()
 }
 
-/// The stand-in's walk over the probe, with the shortcut as `shortcuts`
+/// The fact sources' walk over the probe, with the shortcut as `shortcuts`
 /// says.
 fn judged(source: &str, shortcuts: Shortcuts) -> Walked {
-    let (kept, records) = checked(source, "probe");
+    let (kept, _) = checked(source, "probe");
     let mut state = kept.state().expect("the state forms");
-    walk(&kept.form, &kept.function, &records, &mut state, shortcuts)
+    walk(&kept, &mut state, shortcuts)
 }
 
 /// Whether every goal of the probe is proved, and the walk's outcomes, the
