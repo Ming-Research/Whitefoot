@@ -54,6 +54,7 @@ inductive Head where
   | ready (xs : List Argument)
   | node (build : List Argument → Argument) (items : List TyW)
   | binding (k : Key)
+  | member (k : Key) (b : DeclView) (ordinal : Nat)
   | invalid
 
 def typed (sc : NameScope) (pt : Point) (s : Site) (w : TyW) : Head :=
@@ -87,20 +88,38 @@ def named (sc : NameScope) (pt : Point) (s : Site) (q : Modules.Path) (n : Nat) 
       | none => .invalid
     else .invalid
 
-def callable (sc : NameScope) (pt : Point) (s : Site) (q : Modules.Path) (n : Nat) (rest : TyW) : Head :=
-  match q.single?.bind fun nm => (fnBinders sc).findIdx? (· == nm) with
-  | some j => if n = 0 ∧ rest = [] then .ready [.fnParam j] else .invalid
-  | none =>
-    match fnTarget sc q pt s, takeItems (rest.length + 1) n rest with
-    | some r, some (items, []) => .node (.function r) items
-    | _, _ => .invalid
+def callable (sc : NameScope) (pt : Point) (s : Site) (q : Modules.Path) (n a : Nat) (rest : TyW) : Head :=
+  if a == 0 then
+    match fnArgTarget sc q pt s with
+    | .ok (.formal j) => if n = 0 ∧ rest = [] then .ready [.fnParam j] else .invalid
+    | .ok (.member r b j) =>
+      if n = 0 ∧ rest = [] then
+        match scopeOf sc r b with
+        | some src => .member (key src) b j
+        | none => .invalid
+      else .invalid
+    | .ok target =>
+      if target.takesArguments sc || n == 0 then
+        match target.ordinaryRef, takeItems (rest.length + 1) n rest with
+        | some r, some (items, []) => .node (.function r) items
+        | _, _ => .invalid
+      else .invalid
+    | .error _ => .invalid
+  else if n == 0 then
+    match takeItems (rest.length + 1) a rest with
+    | some (qualifier, []) =>
+      match fnArgTarget sc q pt s qualifier with
+      | .ok (.formal j) => .ready [.fnParam j]
+      | _ => .invalid
+    | _ => .invalid
+  else .invalid
 
 def decode (sc : NameScope) (pt : Point) (s : Site) : TyW → Head
   | [.const c] =>
     match elabConst sc pt s c with
     | .ok a => .ready [.constant a]
     | .error _ => .invalid
-  | .fnArg q n :: rest => callable sc pt s q n rest
+  | .fnArg q n a :: rest => callable sc pt s q n a rest
   | .name q n :: rest => named sc pt s q n rest
   | w => typed sc pt s w
 
@@ -111,6 +130,13 @@ def Head.run (h : Head) (t : Table) (children : List TyW → Answer) : Answer :=
   | .binding k =>
     match t.get k with
     | some xs => .ok xs
+    | none => .need k
+  | .member k b j =>
+    match t.get k with
+    | some xs =>
+      match bindingMemberArg b j xs with
+      | some x => if x.kind = .fn then .ok [x] else .bad
+      | none => .bad
     | none => .need k
   | .invalid => .bad
 
@@ -401,21 +427,63 @@ private theorem named_valid {q : Modules.Path} {n : Nat} {rest : TyW} {children 
       · trivial
     · trivial
 
-private theorem callable_valid {q : Modules.Path} {n : Nat} {rest : TyW} {children : List TyW → Answer}
-    (hc : ∀ vs, Valid sc (Expands sc pt s vs) (children vs)) :
-    Valid sc (Expands sc pt s [.fnArg q n :: rest]) ((callable sc pt s q n rest).run t children) := by
+private theorem callable_valid {q : Modules.Path} {n a : Nat} {rest : TyW} {children : List TyW → Answer}
+    (ok : Sound sc t) (hc : ∀ vs, Valid sc (Expands sc pt s vs) (children vs)) :
+    Valid sc (Expands sc pt s [.fnArg q n a :: rest]) ((callable sc pt s q n a rest).run t children) := by
   unfold callable
   split
-  next j hj =>
+  next ha =>
+    have ea : a = 0 := eq_of_beq ha
+    subst a
     split
-    next h =>
-      obtain ⟨rfl, rfl⟩ := h
-      exact Expands.formal _ _ _ _ _ hj
+    next j ht =>
+      split
+      next h =>
+        obtain ⟨rfl, rfl⟩ := h
+        exact Expands.formal _ _ _ _ _ _ _ _ rfl ht
+      · trivial
+    next r b j ht =>
+      split
+      next h =>
+        obtain ⟨rfl, rfl⟩ := h
+        split
+        next src hs =>
+          simp only [Head.run]
+          split
+          next zs hz =>
+            split
+            next x hx =>
+              split
+              next kind =>
+                have hb := ok _ _ hz
+                rw [(source_key hs).2.1] at hb
+                exact Expands.boundMember _ _ _ _ _ _ _ _ _ _ ht hs
+                  (binding_expands (fnArgTarget_member_prefix ht).2 hs hb) hx kind
+              · trivial
+            · trivial
+          · exact (source_key hs).2.2
+        · trivial
+      · trivial
+    next target ht =>
+      split
+      next valid =>
+        split
+        next r vs hr hv =>
+          exact bind_valid (hc vs) fun _ he => Expands.function _ _ _ _ _ _ _ _ _ _ ht hr valid hv he
+        · trivial
+      · trivial
     · trivial
-  next hj =>
+  next =>
     split
-    next r vs hr hv =>
-      exact bind_valid (hc vs) fun _ he => Expands.function _ _ _ _ _ _ _ _ _ hj hr hv he
+    next hn =>
+      have en : n = 0 := eq_of_beq hn
+      subst n
+      split
+      next qualifier hq =>
+        split
+        next j ht => exact Expands.formal _ _ _ _ _ _ _ _ hq ht
+        · trivial
+      · trivial
     · trivial
 
 private theorem decode_valid {children : List TyW → Answer}
@@ -426,7 +494,7 @@ private theorem decode_valid {children : List TyW → Answer}
   | cons tok rest =>
     cases tok with
     | name => exact named_valid ok hc
-    | fnArg => exact callable_valid hc
+    | fnArg => exact callable_valid ok hc
     | const c =>
       cases rest with
       | nil =>
@@ -662,7 +730,7 @@ private theorem decode_atom {w : TyW} {ty : Ty} {a : Argument}
       cases rest with
       | nil => exact (elabTy_const_ne_ok _ _ _ _ _ ht).elim
       | cons => exact eq
-    | fnArg => exact (elabTy_fnArg_ne_ok _ _ _ _ _ _ _ ht).elim
+    | fnArg => exact (elabTy_fnArg_ne_ok _ _ _ _ _ _ _ _ ht).elim
     | name q n => simpa only [decode, named, hn q n rest rfl] using eq
     | _ => exact eq
 
@@ -735,13 +803,18 @@ private theorem complete_items (ex : Expands sc pt s ws xs) (ok : Sound sc t)
       rw [items_single]
       simp only [decode, named, hn, typed, ht, atomOf, hv, Head.run]
       exact child.node (.nominal d)
-  | formal sc pt s q j hj =>
+  | formal sc pt s q a rest qualifier j hq hj =>
     cases depth with
     | zero => omega
     | succ n =>
       left
-      simp [items_single, decode, callable, hj, Head.run]
-  | function sc pt s q k rest vs r args hj hr hv _ ih =>
+      by_cases ha : a = 0
+      · subst a
+        simp [takeItems] at hq
+        obtain ⟨rfl, rfl⟩ := hq
+        simp [items_single, decode, callable, hj, Head.run]
+      · simp [items_single, decode, callable, ha, hq, hj, Head.run]
+  | function sc pt s q k rest vs target r args ht hr valid hv _ ih =>
     cases depth with
     | zero => omega
     | succ n =>
@@ -749,8 +822,26 @@ private theorem complete_items (ex : Expands sc pt s ws xs) (ok : Sound sc t)
       simp only [List.append_nil] at partition
       have child := ih ok n (by rw [partition]; simp at enough; omega)
       rw [items_single]
-      simp only [decode, callable, hj, hr, hv, Head.run]
-      exact child.node (.function r)
+      cases target <;> simp only [FnArgTarget.ordinaryRef] at hr
+      all_goals try contradiction
+      all_goals
+        cases hr
+        simpa only [decode, callable, beq_self_eq_true, ↓reduceIte, ht, valid, hv,
+          FnArgTarget.ordinaryRef, Head.run] using child.node (.function _)
+  | boundMember sc pt s q r b j src args selected ht hs _ hp kind ih =>
+    cases depth with
+    | zero => omega
+    | succ n =>
+      have hb := ih ok (n + 1) (by simpa using enough)
+      have hg := (fnArgTarget_member_prefix ht).2
+      simp only [items_single, decode, named, hg, and_self, ↓reduceIte, hs, Head.run] at hb
+      simp only [items_single, decode, callable, beq_self_eq_true, ↓reduceIte, ht, and_self, hs, Head.run]
+      cases get : t.get (key src) <;> simp only [get] at hb ⊢
+      · obtain ⟨k, eq, fresh⟩ := hb.resolve_left (by intro eq; cases eq)
+        exact .inr ⟨k, eq, fresh⟩
+      · rcases hb with eq | ⟨_, ne, _⟩
+        · cases eq; exact .inl (by simp [hp, kind])
+        · cases ne
   | binding sc pt s q r b src target vs dst as es hg hs ha ht hx hk hm he app entries =>
     cases depth with
     | zero => omega

@@ -117,30 +117,49 @@ private theorem cycleStages (ds : List (NameScope × DeclView)) : Stages (bindin
   unfold bindingCycles
   repeat' stage_step
 
+private theorem fnArgNameStages (sc : NameScope) (q : Modules.Path) (pt : Point)
+    (s qual : Modules.Site) (args : List Modules.TyW) (miss : Miss) :
+    Stages (fnArgNameFaults sc q pt s qual args miss) := by
+  unfold fnArgNameFaults
+  repeat' stage_step
+
 private theorem entryArgStages (sc : NameScope) (e : Modules.BindEntry) :
     Stages (entryArgumentFaults sc e) := by
   unfold entryArgumentFaults
-  repeat' stage_step
+  repeat' first | with_reducible exact fnArgNameStages _ _ _ _ _ _ _ | stage_step
 
 private theorem entryStages (sc : NameScope) (d : DeclView) : Stages (entryFaults sc d) := by
   unfold entryFaults
   repeat' stage_step
 
 private theorem rawStages (sc : NameScope) (pt : Point) (s : Modules.Site)
-    (q : Modules.Path) (k : Nat) (ts : Modules.TyW) : Stages (rawArgFaults sc pt s q k ts) := by
+    (q : Modules.Path) (k a : Nat) (ts : Modules.TyW) (qual : Option Modules.Site) :
+    Stages (rawArgFaults sc pt s q k a ts qual) := by
   unfold rawArgFaults
+  repeat' first | with_reducible exact fnArgNameStages _ _ _ _ _ _ _ | stage_step
+
+private theorem refineArgumentsStages (sc csc : NameScope) (pt : Point) (args : List (Modules.TyW × Modules.Site)) :
+    Stages (refineArguments sc csc pt args) := by
+  unfold refineArguments
   repeat' stage_step
 
 private theorem refinementStages (sc : NameScope) (i : Nat) (c : Modules.CallW) :
     Stages (rawArgRefinement sc i c) := by
   unfold rawArgRefinement
-  repeat' stage_step
+  repeat' first | with_reducible exact refineArgumentsStages _ _ _ _ | stage_step
+
+private theorem nestedRefinementStages (sc : NameScope) (pt : Point) (ordinal : Nat)
+    (s : Modules.Site) (q : Modules.Path) (k a : Nat) (rest : Modules.TyW) :
+    Stages (nestedArgRefinement sc pt ordinal s q k a rest) := by
+  unfold nestedArgRefinement
+  repeat' first | with_reducible exact refineArgumentsStages _ _ _ _ | stage_step
 
 private theorem rawAll (sc : NameScope) (d : DeclView) : Stages (rawArgsOf sc d) := by
   unfold rawArgsOf
   repeat' first
-    | with_reducible exact rawStages _ _ _ _ _ _
+    | with_reducible exact rawStages _ _ _ _ _ _ _ _
     | with_reducible exact refinementStages _ _ _
+    | with_reducible exact nestedRefinementStages _ _ _ _ _ _ _ _
     | stage_step
 
 private theorem writtenStages (sc : NameScope) (inv : Inventory) :

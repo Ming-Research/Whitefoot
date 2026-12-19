@@ -126,7 +126,8 @@ private theorem application_root {d : DeclView} {x : ConstRoot} (h : x ∈ d.app
   simp only [Modules.DeclView.constRoots, List.mem_append, h, or_true, true_or]
 
 private theorem entry_root {d : DeclView} {e : Modules.BindEntry} (he : e ∈ d.entries) :
-    appRoot none e.site (WTok.fnArg e.fn) e.targs ∈ d.constRoots := by
+    appRoot none e.site (fun _ => WTok.fnArg e.fn e.targs.length e.qualifier.length)
+      (e.qualifier ++ e.targs) ∈ d.constRoots := by
   apply application_root
   simp only [Modules.DeclView.applicationRoots, List.mem_append]
   exact .inr (List.mem_map.mpr ⟨e, he, rfl⟩)
@@ -144,7 +145,7 @@ private theorem call_item {d : DeclView} {i : Nat} {c : Modules.CallW} (h : (i, 
     refine .inl (.inl (.inr (List.mem_flatMap.mpr ⟨(i, c), h, ?_⟩)))
     apply List.mem_append_right
     simp [nonempty bare]
-  · apply argument_root (WTok.fnArg c.callee) targs
+  · apply argument_root (fun n => WTok.fnArg c.callee n) targs
     apply application_root
     simp only [Modules.DeclView.applicationRoots, List.mem_append]
     refine .inl (.inl (.inr (List.mem_flatMap.mpr ⟨(i, c), h, ?_⟩)))
@@ -559,14 +560,17 @@ theorem constApplication_of_mem {a : ConstSlot} (mem : a ∈ sc.d.constSlots sc)
   obtain ⟨hr, hh⟩ := (head_block sc pt s root pre.length t rest).2 a here
   rw [hr, hh]
   cases t with
-  | fnArg q k =>
-    cases take : takeItems (rest.length + 1) k rest with
-    | none => simp [slotsAt, take] at here
-    | some pair =>
-      obtain ⟨items, tail⟩ := pair
-      obtain rfl := taken_count take
-      exact ⟨pt, s, .callable, q, items, _, pre, rest, tail, indexed_iff.mp listed,
-        rfl, take, .inl ⟨rfl, rfl⟩⟩
+  | fnArg q k a =>
+    cases a with
+    | succ => simp [slotsAt] at here
+    | zero =>
+      cases take : takeItems (rest.length + 1) k rest with
+      | none => simp [slotsAt, take] at here
+      | some pair =>
+        obtain ⟨items, tail⟩ := pair
+        obtain rfl := taken_count take
+        exact ⟨pt, s, .callable, q, items, _, pre, rest, tail, indexed_iff.mp listed,
+          rfl, take, .inl ⟨rfl, rfl⟩⟩
   | name q k =>
     cases take : takeItems (rest.length + 1) k rest with
     | none => simp [slotsAt, take] at here
@@ -857,9 +861,11 @@ private theorem expansion_at (e : Expands sc pt s items xs) (t : Site) :
   | nominal sc pt s q n rest _ _ _ _ _ plain take read _ ih =>
     rw [group_site] at plain
     exact .nominal _ _ _ _ _ _ _ _ _ _ _ ((group_site _ _ _ _).trans plain) take (elabTy_at_site read t) ih
-  | formal _ _ _ _ _ found => exact .formal _ _ _ _ _ found
-  | function _ _ _ _ _ _ _ _ _ missing found take _ ih =>
-    exact .function _ _ _ _ _ _ _ _ _ missing found take ih
+  | formal _ _ _ _ _ _ _ _ take found => exact .formal _ _ _ _ _ _ _ _ take found
+  | function _ _ _ _ _ _ _ _ _ _ found ref valid take _ ih =>
+    exact .function _ _ _ _ _ _ _ _ _ _ found ref valid take ih
+  | boundMember _ _ _ _ _ _ _ _ _ _ found src _ selected kind ih =>
+    exact .boundMember _ _ _ _ _ _ _ _ _ _ found src ih selected kind
   | binding _ _ _ _ _ _ _ _ _ _ _ _ group scope target dst nested kinds members entries _ _ =>
     rw [group_site] at group
     exact .binding _ _ _ _ _ _ _ _ _ _ _ _ ((group_site _ _ _ _).trans group)
@@ -943,6 +949,11 @@ private theorem single_of (e : Expands sc pt s items xs) :
     rintro _ ⟨⟩
     exact .other (by intro _ _ _ h; cases h)
       (by intro _ h; cases h) (by intro _ h; cases h)
+  | boundMember _ _ _ _ _ _ _ _ _ _ _ _ _ _ kind _ =>
+    rintro _ ⟨⟩
+    refine .other (by intro _ _ _ h; cases h) (by intro _ h; cases h) ?_
+    rintro c rfl
+    cases kind
   | binding _ _ _ _ _ _ _ _ _ _ _ _ group scope target dst nested kinds _ entries _ _ =>
     rintro _ ⟨⟩
     rw [group_site] at group
