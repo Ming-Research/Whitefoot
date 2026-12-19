@@ -3047,6 +3047,28 @@ for lookup. Formation extends the selection supplied by that lookup
 through the checked steps, preserving the ordered elements and the
 base of an empty range.
 
+#### Range preparation control (#1394)
+
+`rangePreparations` in
+`proof/Fixtures/OwnershipTargets.lean` reads the machine store after each
+of four preparations that reuse one temporary. The unmodified row has
+`heldWellFormed` at all four cuts. Writing the same slot twice in the third
+preparation gives `[true, true, false, true]`, while the final handoff and
+exit agree with the unmodified run. The realization check reports the
+changed row at function 1 node 4. The empty-range base and reversed-slot
+controls keep `heldWellFormed` at all four cuts, but changing either
+selection also fails realization. The
+[proof check on `2ff232077`](https://github.com/Ming-Research/Whitefoot/actions/runs/49814510344/job/153480100678)
+passed these expectations. These executions exercise the model's checks.
+
+`RowPrefixReferences` is proved by strong induction on the number of
+completed accesses. Each cut derives the unchanged entry selections and
+`heldWellFormed` from the preceding access and the facts at the cuts where
+its references were formed, so the final store's frame invariant is not a
+premise. A temporary's write is tied to its own preparation batch, which
+keeps a later write to the same temporary from hiding an earlier wrong
+selection.
+
 #### A wrapped last slot inside a row (#1395)
 
 The `wrappedTake` fixture in `proof/Fixtures/OwnershipTargets.lean` puts a
