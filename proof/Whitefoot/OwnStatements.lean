@@ -377,7 +377,7 @@ row are or hold: a call's and a starting call's arguments, a return's values
 and a creation's value. -/
 def Control.carriedHandles {P : Type} : Control P → List ObjId
   | .call _ args _ _ => args.flatMap fun a => a.2.handleList
-  | .start _ args _ _ => args.flatMap fun a => a.2.handleList
+  | .start _ args _ _ _ => args.flatMap fun a => a.2.handleList
   | .ret rs => rs.flatMap Owned.handles
   | .create _ _ v _ _ => v.handles
   | _ => []
