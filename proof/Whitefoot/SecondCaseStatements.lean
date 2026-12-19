@@ -5,10 +5,11 @@ import Whitefoot.OwnStatements
 /-!
 # The second whole program's statements
 
-Part 2 is to prove parsing and acceptance, and part 3 safety, exit and
-coverage of the rows. Part 4 uses the lowered transcription to instantiate
-the conditional ownership statement. Both codes use the machine array
-layout [WIN-1]. The lowered walk still needs an offset valuation for each
+The parsing and acceptance proofs in `SecondCaseProof/` use the source
+with and without the requirement. Safety, exit and coverage concern the
+rows. The conditional ownership statement applies to the lowered
+transcription. Both codes use the machine array layout [WIN-1].
+The lowered walk needs an offset valuation for each
 visit and coverage of the actual recorded arrivals, including the
 intermediate loop and cleanup nodes.
 See `research/investigations/places-and-progress/SECOND-CASE.md`.
