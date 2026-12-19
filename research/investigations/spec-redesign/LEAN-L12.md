@@ -203,11 +203,14 @@ its write footprint. `ConcurrencyProof/MemberLineage.lean`
 proves `MemberLineage` directly from the actual execution and
 `MemberFacts` (#1119). `ConcurrencyProof/MemberPlaceSources.lean` proves
 `MemberPlaceSources` from the member facts, history, position and
-agreement on the current bindings (#1120). The proof of
+agreement on the current bindings (#1120).
+`ConcurrencyProof/MemberOrdinaryPlaces.lean` proves `MemberOrdinaryPlaces`
+for the ordinary needs of a member and the reduction targets of a waiting
+starter, including cells with no contribution (#1121). The proof of
 `MemberObjectPlaces` in
 `ConcurrencyProof/MemberObjectPlaces.lean` follows the handle reads through
-frozen objects and rules out outside claims on a private word. The other
-two premises and `MemberPlacesStable` remain open.
+frozen objects and rules out outside claims on a private word. All five
+premises are proved, and `MemberPlacesStable` remains open in the table.
 
 For a nested overlap, `ConcurrencyProof/MemberJoin.lean` derives
 `MemberJoinTransfers` from five statements. `ConcurrencyProof/JoinReduce.lean`
@@ -222,9 +225,11 @@ the join itself open in the table.
 `ConcurrencyProof/MemberPrefixes.lean` derives `MemberPrefixesMatch`
 from `MemberPrefixPositions`. `ConcurrencyProof/MemberRestrict.lean`
 proves `MemberFactsRestrict`, the induction's premise that the same
-source facts hold at earlier machines. The premises for member births
-and steps other than the member's own strand step, including host
-production, remain open along with the induction.
+source facts hold at earlier machines. `ConcurrencyProof/MemberBirths.lean`
+proves `MemberBirths`, which supplies fresh identities and initial
+comparisons for new taken members. The premise for steps other than the
+member's own strand step, including host production, remains open along
+with the [induction](LEAN-L12-PROOF.md#five-parts-of-the-prefix-proof).
 
 The statement that taking a permission changes no observable,
 `PermissionKeepsInOrder`, has two directions. Each final execution that

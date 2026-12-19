@@ -211,6 +211,13 @@ import Whitefoot.ConcurrencyProof.MemberLineage.Divergence
 import Whitefoot.ConcurrencyProof.MemberLineage.History
 import Whitefoot.ConcurrencyProof.MemberLineage
 import Whitefoot.ConcurrencyProof.MemberPlaceSources
+import Whitefoot.ConcurrencyProof.MemberOrdinaryMachine
+import Whitefoot.ConcurrencyProof.MemberOrdinaryData
+import Whitefoot.ConcurrencyProof.MemberOrdinaryPath
+import Whitefoot.ConcurrencyProof.MemberOrdinaryStep
+import Whitefoot.ConcurrencyProof.MemberOrdinaryModes
+import Whitefoot.ConcurrencyProof.MemberOrdinaryLaunch
+import Whitefoot.ConcurrencyProof.MemberOrdinaryControl
 import Whitefoot.ConcurrencyProof.MemberOrdinaryPlaces
 import Whitefoot.ConcurrencyProof.MemberObjectPlaces
 import Whitefoot.ConcurrencyProof.MemberPlaces
@@ -225,6 +232,7 @@ import Whitefoot.ConcurrencyProof.JoinOrder
 import Whitefoot.ConcurrencyProof.MemberJoin
 import Whitefoot.ConcurrencyProof.StepWalk
 import Whitefoot.ConcurrencyProof.MemberRestrict
+import Whitefoot.ConcurrencyProof.MemberBirths
 import Whitefoot.ConcurrencyProof.FrameStep
 import Whitefoot.ConcurrencyProof.OwnStep
 import Whitefoot.ReadyArrivalsProof
@@ -306,6 +314,7 @@ import Whitefoot.OwnProofs.RowPrefixBindings
 import Whitefoot.OwnProofs.RowPrefixReferences
 import Whitefoot.OwnProofs.RowBinding
 import Whitefoot.OwnProofs.RowPrefixWindows
+import Whitefoot.OwnProofs.RowEstablished
 import Whitefoot.OwnProofs.RowNext
 import Whitefoot.OwnProofs.RowCreate
 import Whitefoot.OwnProofs.RowKept

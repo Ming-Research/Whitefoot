@@ -795,8 +795,8 @@ left two goals in the final slot comparison. The [second check](https://github.c
 passed after expressing that comparison through the parent's width.
 The [checked lemmas](https://github.com/Ming-Research/Whitefoot/blob/b48b927a47dedae2abba41b2b9c8972e0f4f6be8/proof/Whitefoot/ConcurrencyProof/MemberPlaces.lean)
 are in `Kernel.MemberPlaceProbe` at that revision. They prove the local
-implications below. The applications to arbitrary reachable steps are
-proof proposals. No instance here refutes `MemberPlacesStable`.
+implications below. At that revision the applications to arbitrary reachable
+steps were proposals. No instance here refutes `MemberPlacesStable`.
 
 **Two machines.** `different_runs` takes two `AccessCovered` proofs.
 Each machine must list the other direct member of the common launch.
@@ -820,14 +820,43 @@ control and `startMembers` for the destinations. Keep the inherited
 suffix through nested launches. At a waiting starter the relevant
 redirect list is the starter's, before the new children.
 
-The application still needs the actual common launch and the two
-indices. Extract `pairOk` from `runPermits` using the launch length,
-or from `loopPermits`. For a certified loop use
+**Ordinary places (#1121).** In `MemberOrdinaryPlaces.lean`, `protect`
+gets the common launch and the two indices from `MemberHistory.outside`.
+`differentRuns` compares the prospective cover with the cover of the
+actual write or consumption at that launch. `permittedPairs` extracts
+`pairOk` from `runPermits` using the launch length, or from `loopPermits`.
+For a certified loop it uses
 `steps_hold_of_certificate` and `pairOk_of_firstOverlapping_none`
 in `ConcurrencyProof/Judgments.lean`, with the same relations in
 `SeparationSound`. Obtain the cell and its denotation from
 `SitesFaithfulIn`. Specializing `PermissionSeparates` would require
 both events to occur in one trace, which a launch target need never do.
+
+An activation can start or end without a write to the observed binding.
+`advances` in `MemberOrdinaryControl.lean` accounts for each successful
+step of a strand or of the host, including a starter dropping completed
+children's activations and a discarded result's queued activation drop.
+The host's production writes only at places the waiting strand's row
+selected, which `RowsStayLocalIn` makes local to that strand. A
+termination cannot lie on the path, because the member's endpoint has not
+ended. Each changed activation's origin extends the stepping origin. In
+the sibling case this makes the binding private to the other branch,
+which the prospective cover excludes.
+
+Across contexts, `onPath` in `MemberOrdinaryPath.lean` first proves that
+member records and context identities persist. A second induction uses
+the contexts at the endpoint to classify references, saved destinations,
+queued releases and redirects along the path. A started context receives
+only values. The proof tracks the holder of shared state, uses the handle
+count at each step to keep held objects live and rules out a second
+holder at atomic entry. Thus an outside context can neither change an
+ordinary binding the member can reach nor write its held state.
+
+`pending` selects the possible write in each cell's reduction accesses
+at the launch, using the starter's redirects. It applies `protect` to
+every outside step from the launch result to the waiting position.
+This covers the old value read by an operation with no contributions
+and a mark that issues no write.
 
 **An empty slot.** The example after `put_exists` reads slot 1 of
 aggregates with two vacant slots and with just one. Both lookups give
@@ -1586,7 +1615,7 @@ Section 4 records which local implications Lean has already checked.
 | #1118 | `MemberPlaceFrame` (proved) | A reachable actual step preserves whether a place outside `InFootprint` exists and the lookup at every path it covers (`PlaceAgrees`). |
 | #1119 | `MemberLineage` (proved) | From a taken member's birth to its unfinished position, recover the launch and index, joining starters, inherited redirects, holders and activation lifetimes. Identify an outside step by a separate started context or distinct branches at a common taken launch. Exclude outside accesses to the member's private bindings and outside changes of their activation membership. |
 | #1120 | `MemberPlaceSources` (proved) | Given that history and agreement on the current frame's bindings, locate each `MemberNeeds` place in the frame, a solo access or a change of activation. Supply program covers, the sources of saved destinations and releases, and the earlier reads selecting handles, distinguishing fresh creation. |
-| #1121 | `MemberOrdinaryPlaces` | Use the history with #1120 for binding, constant and held-state needs, and with `MemberSite.Targets` for waiting cells. Exclude each such place from each outside step's footprint, including activation changes. |
+| #1121 | `MemberOrdinaryPlaces` (proved) | `memberOrdinaryPlaces` proves footprint exclusion, including activation changes, given the history and either the sources of ordinary needs or `MemberSite.Targets` for waiting cells. |
 | #1122 | `MemberObjectPlaces` (proved) | Given the history, sources and agreement on the ordinary needs of this same position, give `OutsidePreserves` for frozen and private word needs and `FrozenRetained` for each frozen need. |
 
 **Launches and frame lifetimes (#1119).** `memberLineage` proves
@@ -2099,7 +2128,31 @@ termination event. Neither step creates a cleanup event.
 The [table check before the proof](https://github.com/Ming-Research/Whitefoot/actions/runs/49013971251/job/150759620516)
 reported the missing theorem. The [proof check](https://github.com/Ming-Research/Whitefoot/actions/runs/49015436709/job/150764349760)
 accepted the original statement and checked the standard axiom bound.
-`MemberBirths`, `MemberOtherSteps` and the induction remain open.
+
+**Birth proof (#1134).** `ConcurrencyProof/MemberBirths.lean` proves
+`MemberBirths` directly. `ReachableWellFormed` bounds each non-root
+strand id below its origin's start count, so the next id is free,
+including when the running frame's origin differs from the strand
+executing it. The walk over every kind of step (`StepWalk`) carries the
+old keys and each new taken member's record through a step of any
+source. Appending the rest of the batch preserves a new child's lookup.
+Updating the starter preserves it too because the starter was already
+present. The committed successor supplies both endpoints of the child's
+zero-step solo execution. The host's production and termination add no
+key, so each new taken key comes from a strand's step, as `MemberStart`
+requires. At the step in `MemberSite.Occurs` the overlap choice is
+taken, and that step adds only taken keys.
+
+The [table check before the proof](https://github.com/Ming-Research/Whitefoot/actions/runs/49013973970/job/150759624696)
+reported only the missing `Kernel.memberBirths`. The
+[proof check](https://github.com/Ming-Research/Whitefoot/actions/runs/49015644987/job/150764999152)
+passed with the statement over strand steps and only the standard Lean
+axioms. The statement now covers steps of any source (`stepAt`), and the
+proof follows the walk instead of its own case analysis of the step
+function.
+
+`MemberOtherSteps` and the induction supplying `MemberPrefixPositions`
+remain open.
 
 ## 8. The table
 
@@ -2109,9 +2162,9 @@ statements it rests on and leaves `X` open, as `inputsDetermineContexts_of`
 does; block Z writes `theorem x : X := x_of s₁ …` when the premises are
 proved. No row is filled by a conditional proof, so a cycle of conditional
 proofs fills nothing, and the table's format does not change. Block Z
-(item 822) fills the rows that depend on part L1's `ReachableWellFormed`
-once item 777 proves it and the other premises hold. A proof that discharges
-all its own premises, such as `memberObjectPlaces` or `memberFactsRestrict`,
-fills its row directly. Block A groups the rows of part L12 by block under
-comment lines that name each block's item and file, as part L9's rows
-are grouped.
+(#822) fills the rows that depend on part L1's `ReachableWellFormed`
+once that statement (#777) and their other premises are proved.
+Proofs that discharge all their own premises, such as `memberObjectPlaces`,
+`memberFactsRestrict` and `memberBirths`, fill their rows directly.
+Block A groups the rows of part L12 by block under comment lines that
+name each block's item and file, as part L9's rows are grouped.

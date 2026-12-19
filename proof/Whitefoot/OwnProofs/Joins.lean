@@ -33,6 +33,16 @@ def output (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty)
     (extra : Summaries Ty) (po : PassOut Ty) (j : Nat) :=
   passEvents (ctxAt tc pr b j) (input tc pr b extra po j).1 ((b.nodes[j]?).getD {}).evs
 
+/-- The state a node's events leave, apart from their rejections, is each
+event's step in turn from the state on entry. -/
+theorem passEvents_fst (c : Ctx Ty) (a : AState Ty) (es : List (Ev Ty)) :
+    (passEvents c a es).1 = es.foldl (fun s e => (evStep c s e).1) a := by
+  unfold passEvents
+  generalize ([] : List OwnRejection) = rs
+  induction es generalizing a rs with
+  | nil => rfl
+  | cons e es ih => exact ih _ _
+
 structure Recorded (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty)
     (extra : Summaries Ty) (po : PassOut Ty) (j : Nat) : Prop where
   before : po.ins[j]? = some (some (input tc pr b extra po j).1)
