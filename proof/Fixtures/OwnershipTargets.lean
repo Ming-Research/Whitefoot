@@ -1399,6 +1399,83 @@ private def pageSliceAfterDescriptorEdit : Option (Bool × Bool) := do
 #eval expectEq "re-slicing reads the descriptor from its formation snapshot"
   pageSliceAfterDescriptorEdit (some (true, false))
 
+-- A loop cover with no page step, so the held-page record is false. At
+-- entry q holds two slots and s and u four. In the node s is rebound to a
+-- slice of q (and u to an alias of s), then sliced again. The upper bound
+-- is a fact true at entry about the old name, or about the slice the name
+-- now holds [REF-4: `hi <= len` in the state before the step].
+private def coverRebindSlice (viaAlias : Bool) (hi : Sym) (entryProof : Bool) :
+    Option (List String × Bool) := do
+  let (store, act, c, a) ← afterPageAppend
+  let w := Place.binding act "w"
+  let slots := fun (ks : List Nat) => ks.map fun k => w.below [Layout.slots, k]
+  let store := store.setRoot (.binding act "q") (some (.range w (slots [4, 5])))
+  let store := store.setRoot (.binding act "s") (some (.range w (slots [0, 1, 2, 3])))
+  let store := store.setRoot (.binding act "u") (some (.range w (slots [0, 1, 2, 3])))
+  guard (lenOf cells Sym.own store act (via "q") == some 2)
+  guard (lenOf cells Sym.own store act (via "s") == some 4)
+  let body := { c.body with locals := c.body.locals ++
+    [("q", "Range<u64>", .ref), ("u", "Range<u64>", .ref), ("t", "Range<u64>", .ref)] }
+  let direct := at_ "w" [page 1]
+  let seed := (passEvents { c with body } a
+    [.formRef "s" direct, .formRef "q" direct, .formRef "u" direct]).1
+  let holders := seed.holders.map fun h =>
+    { h with targets := [.cover (B "w") (2, h.name) []], pageExtent := false }
+  let input := { seed with holders, refSubjects := [] }
+  let sliced := if viaAlias then "u" else "s"
+  let slice := StepR.range "Range<u64>" 0 2
+  let source : RPlace T := if entryProof then via sliced else via "q" [slice]
+  let facts : List (Query T) := [.le 0 2, .leLen 2 (via "q"), .le 0 hi, .leLen hi source]
+  guard (facts.all fun f => f.holds cells Sym.own store act)
+  let ctx := { c with body, pr := fun _ f => facts.contains f }
+  let evs : List (Ev T) := [.formRange "s" (via "q") 0 2] ++
+    (if viaAlias then [.formRef "u" (via "s")] else []) ++
+    [.formRange "t" (via sliced) 0 hi]
+  let last ← (capturesThrough ctx Sym.own act (fun _ => some store) input evs).rev.head?
+  return ((passEvents ctx input evs).2.map (·.rule), last.formed.isSome)
+
+#eval expectEq "an ordinary cover re-slice cannot use the entry extent of a name rebound in the node"
+  ([false, true].map fun viaAlias => coverRebindSlice viaAlias 3 true)
+  (List.replicate 2 (some (["REF-4"], false)))
+#eval expectEq "an ordinary cover re-slice may use the extent of the slice the name now holds"
+  ([false, true].map fun viaAlias => coverRebindSlice viaAlias 2 false)
+  (List.replicate 2 (some ([], true)))
+
+-- Two edges join, one holding s as it was at entry and one holding the
+-- page formed afresh with both slots. The proof about the direct page
+-- is true on both and cannot support the entry capture of the join.
+private def joinedPageSlice (hi : Sym) (source : RPlace T) : Option (List String) := do
+  let (store, act, c, a) ← afterPageAppend
+  guard (provedPage store act "w" 1)
+  let fresh := (passEvents c a [.formRef "s" (at_ "w" [page 1])]).1
+  let facts : List (Query T) := [.le 0 hi, .leLen hi source]
+  guard (facts.all fun f => f.holds cells Sym.own store act)
+  let ctx := { c with node := c.node + 1, pr := fun _ f => facts.contains f }
+  let (entry, _) := passInput ctx [fresh, a] []
+  guard (entry.refSubjects.isEmpty)
+  return (passEvents ctx entry [.formRange "s" (via "s") 0 hi]).2.map (·.rule)
+
+#eval expectEq "a join of a fresh page and a held page asks the extent held at its entry"
+  [joinedPageSlice 2 (at_ "w" [page 1]), joinedPageSlice 1 (via "s")]
+  [some ["REF-4"], some []]
+
+-- s is bound to the whole page, sliced to one slot and sliced again to
+-- two. The fact is about the whole page, which no longer is its extent.
+private def repeatedRebind : Option (List String × Bool) := do
+  let (store, act, c, a) ← afterPageAppend
+  guard (provedPage store act "w" 1)
+  let direct := at_ "w" [page 1]
+  let evs : List (Ev T) :=
+    [.formRef "s" direct, .formRange "s" (via "s") 0 1, .formRange "s" (via "s") 0 2]
+  let facts : List (Query T) := [.le 0 1, .leLen 1 direct, .le 0 2, .leLen 2 direct]
+  guard (facts.all fun f => f.holds cells Sym.own store act)
+  let ctx := { c with pr := fun _ f => facts.contains f }
+  let last ← (capturesThrough ctx Sym.own act (fun _ => some store) a evs).rev.head?
+  return ((passEvents ctx a evs).2.map (·.rule), last.formed.isSome)
+
+#eval expectEq "a slice rebound twice keeps the extent of its last binding"
+  repeatedRebind (some (["REF-4"], false))
+
 private def shortRing : Owned := storage 2 1 0 [some (u 1), some (u 2)]
 
 #eval expectEq "len past cap: ring filled and last parts, slots range, paged page"

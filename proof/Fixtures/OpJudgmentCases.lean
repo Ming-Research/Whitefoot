@@ -161,6 +161,20 @@ private def answerBound (measure : String) (answer : DerivedAs) : Rel → Derive
   | .reject "OP-4" .semantic "offset" (.subscript (.bounds .refuted)) _ => true
   | _ => false
 
+-- A type-fixed length term is for a base with a fixed length: a page
+-- selector over Paged owes the page count whatever term the site carries.
+#guard (judgeOp4 inv0 (answerBound "pages.len" .derived)
+  { pagedSite true with lenTerm := some (.lit 64 false 4) }).accepts
+#guard match judgeOp4 inv0 (answerBound "pages.len" .refuted)
+    { pagedSite true with lenTerm := some (.lit 64 false 4) } with
+  | .reject "OP-4" .semantic "offset" (.subscript (.bounds .refuted)) _ => true
+  | _ => false
+-- The page count is owed at the selector alone: an offset of another
+-- type is refused at the offset before any derivation is asked.
+#guard match judgeOp4 inv0 (answerBound "pages.len" .derived) { pagedSite true with offset := Ty.u8 } with
+  | .reject "OP-4" .semantic "offset" (.subscript (.offset _)) _ => true
+  | _ => false
+
 -- A flat element and a segment index both owe a bound against len.
 #guard (judgeOp4 inv0 (answerBound "len" .derived) (pagedSite false)).accepts
 #guard !(judgeOp4 inv0 (answerBound "pages.len" .derived) (pagedSite false)).accepts
