@@ -55,7 +55,12 @@ their lines are back in `t1.jsonl` and `t6.jsonl` and their rows are gone
 from here. Neither reaches its target on 9d4e5c46f, the commit before that
 change with only their two lines back (fast run 48143352947), so the change brought
 them: the conversion `cvt.defined::<u64, u8>(seen)` each missed reads a
-range's length after a call writes through the range.
+range's length after a call writes through the range. They were judged a
+sixth time on commit 4888b992d, which is 8f6bf8f55 with the 80 lines back,
+after the merges of main at c7c0c1d50 and 9659a5b33 changed the active
+checker's walk and the IR's analysis phase the new checker reads: each of the 79 missed again at the rule and
+with the target its row gives (fast run 50503258307), and
+`share-pos-map-callee-key-and-set` passed, as before.
 
 ## What the new checker does not derive
 
