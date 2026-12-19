@@ -381,11 +381,11 @@ The draft's machine carries each release's type walk, holds a range reference as
 - rejected: an agent proposed leaving the machine unchanged and stating part L4's theorems over a record kept beside it; the owner rejected it, because the machine would still release in the wrong order and hold no range reference, and reference validity could not be computed from its runs.
 
 ### decision lean-map-entries-have-stable-sparse-places
-Each byte sequence has a stable place in the Lean machine's sparse map. Missing entries read as `None` without a write, so growth preserves references and nested maps use ordinary release.
+Each byte sequence has a stable place in the Lean machine's sparse map, read as `None` without a write until set, so growth keeps references and nested maps use ordinary release.
 - rejected: an agent proposed a separate layer translating logical places to dense slots; the architect rejected it for the owner, because lookup, growth, reference transfer and release would each require a proof that the two layers agree.
 
 ### decision lean-references-carry-their-selecting-key-sets
-Lean references carry their targets and selecting key sets through aliases, projections and calls. A write to a selecting set invalidates even an empty selection or one whose keys stay equal.
+Lean references carry their targets and selecting key sets through aliases, projections and calls, so a write to a selecting set invalidates even an empty or unchanged selection.
 - rejected: an agent proposed tracking dependencies in a separate table; the architect rejected it for the owner, because every transfer, rebinding and scope exit would need to update the table and preserve its agreement with the references.
 
 ### decision update-target-is-marked-on-the-access
