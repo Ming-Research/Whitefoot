@@ -134,12 +134,37 @@ argument, the places its parameter selects [REF-1]. -/
 def bindEvents (act : ActId) (args : List (String × Held)) : List EvKind :=
   args.filterMap fun (n, v) => v.targets.map fun ts => EvKind.refBind (.binding act n) ts v.support
 
-/-- The event of an activation's bindings leaving scope at its return or its
-join [REF-2]; none when no binding holds a value. -/
-def activationEnd (store : Store) (act : ActId) : List EvKind :=
-  match store.activationRoots act with
+/-- Record the remaining bindings leaving an activation at return or join
+[REF-2]. A binding without release work can still occupy storage after its
+lexical scope ends. -/
+def activationEnd (m : Machine P) (act : ActId) : List EvKind :=
+  match (m.store.activationRoots act).filter (fun r => !m.endedBindings.contains r) with
   | [] => []
   | roots => [.scopeEnd roots]
+
+theorem activationEnd_scope {m : Machine P} {act : ActId} {k : EvKind}
+    (h : k ∈ activationEnd m act) : ∃ roots, k = .scopeEnd roots := by
+  simp only [activationEnd] at h
+  split at h
+  · simp at h
+  · exact ⟨_, List.mem_singleton.mp h⟩
+
+/-- Remove finished activations and the scope ends kept for their bindings. -/
+def Machine.dropActivations (m : Machine P) (acts : List ActId) : Machine P :=
+  { m with
+    store := acts.foldl Store.dropActivation m.store
+    endedBindings := acts.foldl (fun ended act => ended.filter fun
+      | .binding a _ => a != act
+      | _ => true) m.endedBindings }
+
+def Machine.dropActivation (m : Machine P) (act : ActId) : Machine P :=
+  m.dropActivations [act]
+
+theorem Machine.dropActivation_store (m : Machine P) (act : ActId) :
+    (m.dropActivation act).store = m.store.dropActivation act := rfl
+
+theorem Machine.dropActivation_strands (m : Machine P) (act : ActId) :
+    (m.dropActivation act).strands = m.strands := rfl
 
 /-- The values of an activation's bindings that the program holds: every
 binding but the copies `copies`, those of the cells an overlapped member
@@ -405,8 +430,8 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
     else
       match callers with
       | g :: rest =>
-        let m : Machine P := m.emit s (activationEnd m.store f.act)
-        let m : Machine P := { m with store := m.store.dropActivation f.act }
+        let m : Machine P := m.emit s (activationEnd m f.act)
+        let m := m.dropActivation f.act
         match writePairs m s st.writes (if received then (dests.map st.reached).zip (results.map Held.owned) else []) with
         | .ok m => .next (m.setStrand { st with frames := g :: rest }) eff
         | .error e => .stop (.stuck e)
@@ -568,9 +593,9 @@ def pendingStep (m : Machine P) (st : Strand P) : Pending → StrandStep P
     if (m.store.activation act).any Held.releaseWork then
       .stop (.stuck whyTailRelease)
     else
-      let m : Machine P := m.emit st.id (activationEnd m.store act)
+      let m : Machine P := m.emit st.id (activationEnd m act)
       let st := { st with completed := st.completed || (st.frames.isEmpty && st.pending.isEmpty) }
-      .next (({ m with store := m.store.dropActivation act } : Machine P).setStrand st) []
+      .next ((m.dropActivation act).setStrand st) []
 
 /-- Whether the execution has met exhaustion: the trusted base says that the
 next step of some strand that has not completed meets it. -/
@@ -666,8 +691,8 @@ def stepStrand [Code C P] (c : C) (env : Env) (m : Machine P) (s : StrandId) : S
               | .ok m' =>
                 match joinResults m' s st.reach ids with
                 | .ok m' =>
-                  let m' := m'.emit s (acts.flatMap (activationEnd m'.store))
-                  let m'' : Machine P := { m' with store := acts.foldl Store.dropActivation m'.store }
+                  let m' := m'.emit s (acts.flatMap (activationEnd m'))
+                  let m'' := m'.dropActivations acts
                   .next (m''.setStrand (Strand.goto { st with mode := .run } next)) []
                 | .error e => .stop (.stuck e)
               | .error e => .stop (.stuck e)

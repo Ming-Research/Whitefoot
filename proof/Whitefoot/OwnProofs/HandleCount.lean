@@ -751,9 +751,7 @@ private theorem emitted_ends {m₁ : Machine P} {s : StrandId} {es : List EvKind
     {os : List ObjId} {ps : List Pending} (h : Ends (m₁.emit s es) m' os ps) :
     Ends m₁ m' os ps := by
   unfold Machine.emit at h
-  split at h
-  · exact ⟨h.balance, h.kinds, h.store, h.walks, h.strands, h.ended, h.source, h.insert⟩
-  · exact h
+  split at h <;> exact ⟨h.balance, h.kinds, h.store, h.walks, h.strands, h.ended, h.source, h.insert⟩
 
 private def walked (w : Owned → List ObjId) : Held → List ObjId
   | .owned x => w x
@@ -1501,7 +1499,7 @@ theorem create_result {o : ObjId} {w : Owned → List ObjId} {v : Owned} {d : Pl
 
 theorem drop_carried {os : List ObjId} (h : Carried m os) (a : ActId)
     (hn : (m.store.held a []).any Held.releaseWork = false) :
-    Carried {m with store := m.store.dropActivation a} os := by
+    Carried (m.dropActivation a) os := by
   refine ⟨h.table.keep (fun _ => rfl) rfl ?_, drop_active h.active a,
     drop_unique h.unique a, h.bound, ?_, h.openRun, h.record, h.program⟩
   · intro o v hv
@@ -1589,15 +1587,14 @@ private theorem return_write {st : Strand P} {f : Frame P} {fs : List (Frame P)}
     (h : Carried m v.handles) (hs : m.strands = [st]) (hc : Covered m.store (f :: fs))
     (hn : (m.store.held f.act []).any Held.releaseWork = false)
     (he : ∀ a x, p.root = .binding a x → a ∈ fs.map Frame.act → EmptyAt m.store p)
-    (hw : lifecycleWrite
-      {m.emit s (activationEnd m.store f.act) with store := m.store.dropActivation f.act}
+    (hw : lifecycleWrite ((m.emit s (activationEnd m f.act)).dropActivation f.act)
       s [] p (.owned v) = .ok m') :
     Account m' ∧ m'.strands = [st] ∧ Covered m'.store fs := by
-  let t := m.emit s (activationEnd m.store f.act)
+  let t := m.emit s (activationEnd m f.act)
   have ht : t.store = m.store := by simp [t, Machine.emit, h.record]
-  have hdrop := drop_carried (h.emit s (activationEnd m.store f.act)) f.act (by rw [ht]; exact hn)
-  change Carried {t with store := t.store.dropActivation f.act} v.handles at hdrop
-  rw [ht] at hdrop
+  have hd : ((m.emit s (activationEnd m f.act)).dropActivation f.act).store =
+      m.store.dropActivation f.act := congrArg (·.dropActivation f.act) ht
+  have hdrop := drop_carried (h.emit s (activationEnd m f.act)) f.act (by rw [ht]; exact hn)
   have hcov := covered_drop hc
   have hempty : ∀ a x, p.root = .binding a x → a ∈ (m.store.dropActivation f.act).acts →
       EmptyAt (m.store.dropActivation f.act) p := by
@@ -1606,11 +1603,11 @@ private theorem return_write {st : Strand P} {f : Frame P} {fs : List (Frame P)}
     have hk : keep f.act p.root = true := by rw [hx]; exact hn'
     rw [drop_get _ _ _ hk] at hy
     exact he a x hx (hcov a ha) y hy
-  have hr := write_result hdrop hempty hw
+  have hr := write_result hdrop (by rw [hd]; exact hempty) hw
   refine ⟨hr.account, ?_, ?_⟩
   · exact hr.strands.trans ((Machine.emit_strands _ _ _).trans hs)
   · intro a ha
-    rw [hr.acts] at ha
+    rw [hr.acts, hd] at ha
     exact hcov a ha
 
 private theorem write_one (m : Machine P) (s : StrandId) (d : Place) (v : Held) :
@@ -1652,7 +1649,7 @@ private theorem return_ok {st : Strand P} {f : Frame P} {fs : List (Frame P)}
       · change Ready m.store st.pending
         rw [hp]; trivial
   | cons g rest =>
-    let t := m.emit st.id (activationEnd m.store f.act)
+    let t := m.emit st.id (activationEnd m f.act)
     have ht : t.store = m.store := by simp [t, Machine.emit, h.record]
     have hs' : t.strands = [st] := (Machine.emit_strands _ _ _).trans hs
     have hr : ({st with steps := st.steps + 1} : Strand P).writes = [] := hw
@@ -1674,7 +1671,7 @@ private theorem return_ok {st : Strand P} {f : Frame P} {fs : List (Frame P)}
     rename_i hrecv
     have hcov := covered_drop hc
     have hzero : (Control.ret (P := P) r).carriedHandles = [] →
-        Account {t with store := t.store.dropActivation f.act} := by
+        Account (t.dropActivation f.act) := by
       intro hz
       exact (drop_carried (h.emit _ _) _ (by rw [ht]; exact hk)).done hz
     have finish : ∀ u : Machine P, Account u → u.strands = [st] → Covered u.store (g :: rest) →
@@ -1716,9 +1713,7 @@ private theorem return_ok {st : Strand P} {f : Frame P} {fs : List (Frame P)}
             show [d].zip [Held.owned v] = [(d, Held.owned v)] from rfl, write_one] at hx
           split at hx
           · rename_i u hl
-            have hl' : lifecycleWrite {t with store := m.store.dropActivation f.act}
-                st.id [] d (.owned v) = .ok u := by rw [← ht]; exact hl
-            obtain ⟨hu, hus, huc⟩ := return_write (v := v) hv hs hc hk (hempty d (by simp [hdest])) hl'
+            obtain ⟨hu, hus, huc⟩ := return_write (v := v) hv hs hc hk (hempty d (by simp [hdest])) hl
             cases hx
             exact finish _ hu hus huc
           · cases hx
