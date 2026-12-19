@@ -1717,4 +1717,63 @@ private def sharedFileScope (entries : Bool) : NameScope :=
     ((expandArgsAt 8 sc none default [tyN "A"]).run' []).1.isSome
 #guard (expandArgs (sharedFileScope true) none default [tyN "A"]).1.isSome
 
+/-! ## FN-2 report sites of condition 2 and nested condition 1 -/
+
+-- FN-2 conditions 1 and 2 are reported "at the call or the type that
+-- writes the instantiation", once each [DIAG-4]. These cases sit
+-- beside `struct N<T: Int> {}` and `struct K<const n: u64> {}`.
+private def checkFn2Sites (items : List ItemView) (expected : List (Site × String)) : IO Unit := do
+  let n : DeclView := {
+    kind := .struct, name := "N", site := cat 2 14, header := { generics := [{ name := "T", bound := some "Int" }] } }
+  let k : DeclView := {
+    kind := .struct, name := "K", site := cat 15 30, header := { generics := [{ name := "n", kind := "const", ty := tyP "u64" }] } }
+  let p := constructed (.decl n :: .decl k :: items)
+  let reports := (moduleStaged fixtureParams l3Fixture p bundleModule).filterMap fun (stage, r) =>
+    if r.rule == "FN-2" then some (stage, r.site, r.payload.head?) else none
+  let want := expected.map fun (s, c) => (Stage.semantic, s, some c)
+  unless reports == want do
+    throw (IO.userError s!"Expected {reprStr want}\nGot {reprStr reports}")
+
+-- `struct H { item: Option<N<bool>> }`: N<bool> is written at [61,70).
+#eval checkFn2Sites [.decl {
+    kind := .struct, name := "H", site := cat 32 76,
+    fields := [{ name := "item", ty := tyN "Option" [tyN "N" [tyP "bool"]], site := cat 48 72 }],
+    argumentSites := [((0, 0), { argument := cat 54 71 }), ((0, 1), { argument := cat 61 70 }),
+      ((0, 2), { argument := cat 63 67 })] }]
+  [(cat 61 70, "condition 2")]
+
+-- `fn f(x: N<bool>) pure {}`: at the written N<bool>, not at f.
+#eval checkFn2Sites [.decl {
+    kind := .func, name := "f", body := true, site := cat 32 70,
+    header := { params := [{ name := "x", ty := tyN "N" [tyP "bool"] }], row := [.lit "pure"] },
+    argumentSites := [((0, 0), { argument := cat 43 50 }), ((0, 1), { argument := cat 45 49 })] }]
+  [(cat 43 50, "condition 2")]
+
+-- `interface I<T> {}` and `binding Arg : I<N<bool>> {}`: the binding
+-- writes N<bool> at [108,115), so it is rejected there, used or not.
+private def badBinding : List ItemView :=
+  let i := ifaceView "I" [] (cat 72 90) [{ name := "T" }]
+  let b := { bindingView "Arg" "I" [tyN "N" [tyP "bool"]] [] (cat 92 120) with
+    argumentSites := [((0, 0), { argument := cat 106 116 }), ((0, 1), { argument := cat 108 115 }),
+      ((0, 2), { argument := cat 110 114 })] }
+  [.decl i, .decl b]
+
+#eval checkFn2Sites badBinding [(cat 108 115, "condition 2")]
+
+-- `struct H { item: Option<Arg> }` writes no N<bool> of its own.
+#eval checkFn2Sites (.decl {
+    kind := .struct, name := "H", site := cat 32 70,
+    fields := [{ name := "item", ty := tyN "Option" [tyN "Arg"], site := cat 48 66 }],
+    argumentSites := [((0, 0), { argument := cat 54 65 }), ((0, 1), { argument := cat 61 64 })] } ::
+  badBinding) [(cat 108 115, "condition 2")]
+
+-- `struct H { item: Option<Option<K>> }`: only the innermost K, at
+-- [68,69), misses its const argument [FN-2 condition 1].
+#eval checkFn2Sites [.decl {
+    kind := .struct, name := "H", site := cat 32 76,
+    fields := [{ name := "item", ty := tyN "Option" [tyN "Option" [tyN "K"]], site := cat 48 72 }],
+    argumentSites := [((0, 0), { argument := cat 54 71 }), ((0, 1), { argument := cat 61 70 }),
+      ((0, 2), { argument := cat 68 69 })] }]
+  [(cat 68 69, "condition 1")]
+
 end Kernel.Modules.Fixtures.Chapter6Testing
