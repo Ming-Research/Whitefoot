@@ -229,6 +229,19 @@ self_test() {
     me=$here/host-toolchain.sh
     n=0
     bad=0
+    # The bound stops a broken installer from hanging the self-test.
+    await_status() {
+        attempts=0
+        while [ ! -f "$1/status" ]; do
+            attempts=$((attempts + 1))
+            if [ "$attempts" -ge 500 ]; then
+                echo "self-test: the install did not publish its status in $1" >&2
+                cat "$1/log" >&2
+                return 1
+            fi
+            sleep 0.01
+        done
+    }
     # run_case NAME EXPECT RUNNER_OS INSTALL CHECK LIMIT [MODE] starts then waits.
     # EXPECT is ok or fail, and the output is in $work/out.
     run_case() {
@@ -312,8 +325,6 @@ self_test() {
     HOST_TOOLCHAIN_LIMIT=12
     RUNNER_OS=Linux
     export HOST_TOOLCHAIN_DIR HOST_TOOLCHAIN_INSTALL HOST_TOOLCHAIN_CHECK HOST_TOOLCHAIN_LIMIT RUNNER_OS
-    HOST_TOOLCHAIN_DIR=$work/late-default HOST_TOOLCHAIN_INSTALL='sleep 3' HOST_TOOLCHAIN_LIMIT=1 \
-        sh "$me" start > "$work/out" 2>&1 || { cat "$work/out" >&2; return 1; }
     sh "$me" start > /dev/null 2>&1 || { echo 'self-test: the clock case failed to start' >&2; return 1; }
     t0=$(date +%s)
     PATH=$work/slow-poll:$PATH sh "$me" wait > "$work/clock-out" 2>&1 || { echo 'self-test: the clock case wait failed' >&2; cat "$work/clock-out" >&2; return 1; }
@@ -339,8 +350,26 @@ self_test() {
         return 1
     fi
     # Gate and fast give the waiter its own timeout, even after a long build.
-    [ -f "$work/late-default/status" ] || { echo 'self-test: the default install has not finished' >&2; return 1; }
-    HOST_TOOLCHAIN_DIR=$work/late-default HOST_TOOLCHAIN_LIMIT=1 sh "$me" wait > "$work/out" 2>&1 || {
+    mkdir -p "$work/default-clock" || return 1
+    cat > "$work/default-clock/date" <<'EOF' || return 1
+#!/bin/sh
+[ "$1" = +%s ] || exit 2
+exec cat "$TOOLCHAIN_TEST_SECONDS"
+EOF
+    chmod +x "$work/default-clock/date" || return 1
+    (
+        HOST_TOOLCHAIN_DIR=$work/late-default
+        HOST_TOOLCHAIN_INSTALL=true
+        HOST_TOOLCHAIN_LIMIT=1
+        TOOLCHAIN_TEST_SECONDS=$work/default-seconds
+        PATH=$work/default-clock:$PATH
+        export HOST_TOOLCHAIN_DIR HOST_TOOLCHAIN_INSTALL HOST_TOOLCHAIN_LIMIT TOOLCHAIN_TEST_SECONDS PATH
+        printf '%s\n' 100 > "$TOOLCHAIN_TEST_SECONDS" || exit 1
+        sh "$me" start || exit 1
+        await_status "$HOST_TOOLCHAIN_DIR" || exit 1
+        printf '%s\n' 103 > "$TOOLCHAIN_TEST_SECONDS" || exit 1
+        sh "$me" wait
+    ) > "$work/out" 2>&1 || {
         echo 'self-test: a delayed default wait rejected a successful install' >&2
         cat "$work/out" >&2
         return 1
