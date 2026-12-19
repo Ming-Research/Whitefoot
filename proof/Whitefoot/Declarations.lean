@@ -197,10 +197,20 @@ def scopeOf (sc : NameScope) (r : DeclRef) (d : DeclView) : Option NameScope :=
 
 /-- Resolve in the declaration's domain. A published function contributes
 its interface even when that module has no definition for it yet. -/
-def L3.inventoryScope (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program)
-    (m : Modules.ModId) (n : String) (accept : Modules.DeclKind → Bool) : Option NameScope := do
+def L3.inventoryScope (pr : Modules.Params) (l3 : L3Params) (p : Program)
+    (m : ModId) (n : String) (accept : Modules.DeclKind → Bool) : Option NameScope := do
   let (file, d) ← (Modules.inventory p m).find? fun (_, d) => d.name == n && accept d.kind
   return NameScope.of pr l3 p m file d
+
+/-- An alias names the constant, while the type written on the constant
+sees the aliases and declarations of its own record [MOD-3, MOD-4]. -/
+def constantScope (sc : NameScope) (m : ModId) (n : String) : Option NameScope :=
+  L3.inventoryScope sc.pr sc.l3 sc.p m n (· == .constDecl)
+
+/-- A prelude signature sees the prelude and its own binders. It has no
+source record whose declarations or aliases participate in lookup. -/
+def preludeScope (pr : Modules.Params) (l3 : L3Params) (n : String) (sig : Modules.Sig) : NameScope :=
+  NameScope.of pr l3 default bundleModule default { kind := .func, name := n, header := sig, site := default }
 
 /-- The interface a group introduction names, with the scope it is read in. -/
 def groupScope (sc : NameScope) (g : Generic) : Option (DeclRef × NameScope) :=
@@ -652,6 +662,10 @@ def constParamTy (sc : NameScope) (name : String) : Option Ty :=
   (expandParams sc sc.d.header.generics).findSome? fun
     | .c n t => if n == name then some t else none
     | _ => none
+
+/-- The declared type of a named constant in a place or a const term. -/
+def namedConstTy (sc : NameScope) (m : ModId) (n : String) : Option Ty :=
+  (constantScope sc m n).map fun source => elabTy! source none source.d.constTy
 
 /-- A declaration's function parameters after FN-3's expansion, in order, by
 their identities: a function parameter of an introduction is its function

@@ -248,8 +248,15 @@ ModuleResolutionSources L3 open
 ModuleFieldSources L3 open
 ModuleVerdictSources L3 open
 
-# #1270, piece 11's part 5: ScopeTypes
+# #1270 TypeProof/ScopeTypes.lean, piece 11's part 5. scopeTypeSources_of
+# gives ScopeTypeSources from ExpandedArguments, LookupUnique, LookupByRoleOnly,
+# LookupExtendsResolve, PlacementDecides, ConstArgumentSources, InventorySources,
+# ModuleReportSources, ModuleVerdictSources and RawExchangeSources. Open until
+# composition.
 ScopeTypeSources L3 open
+# The written type of each raw exchange argument, a TYPE-9 question since
+# #1272, lies in its declaration's domain. Open for the argument expansion.
+RawExchangeSources L3 open
 
 # #1271, piece 11's part 6: ViewOf
 ViewSources L3 open

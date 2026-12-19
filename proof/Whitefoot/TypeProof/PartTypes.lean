@@ -507,7 +507,7 @@ private theorem projected_named (h : Projected pr l3 p (.named id ts cs)) :
   obtain ⟨rfl, rfl, rfl⟩ := eq
   exact ⟨_, gen, prepared, rfl, rfl⟩
 
-private theorem mem_typeParts {xs : List Argument} (h : t ∈ typeParts xs) :
+theorem mem_typeParts {xs : List Argument} (h : t ∈ typeParts xs) :
     ∃ x ∈ xs, typePart x = some t := by
   induction xs with
   | nil => cases h
@@ -640,6 +640,61 @@ theorem header_types (sc : NameScope) :
   | cons x xs ih =>
     cases x <;> simp only [List.map_cons, kindOf, List.count_cons, List.filterMap_cons,
       List.length_cons, ih] <;> rfl
+
+private theorem fixed_arity (decls : Declarations (Inventory.ofProgram pr l3 p))
+    {id : DeclId} {d : Decl} {hdr : ConstructionHeader} {g : Decl → ConstructionHeader}
+    (found : (Inventory.ofProgram pr l3 p).find? id = some d)
+    (h : ((Inventory.of []).find? id).map g = some hdr)
+    (kinds : ∀ e, (g e).kinds = List.replicate e.tparams.length Kind.ty ++ List.replicate e.cparams Kind.const) :
+    hdr.kinds.count .ty = d.tparams.length ∧ hdr.kinds.count .const = d.cparams := by
+  obtain ⟨e, get, rfl⟩ := Option.map_eq_some_iff.mp h
+  have mem := find_mem get
+  have same : d = e := by
+    apply unique_decl decls.2.1.1 (find_mem found)
+    rw [Inventory.ofProgram]
+    simp only [Inventory.of, List.map_nil, List.append_nil] at mem
+    exact List.mem_append_left _ mem
+  subst same
+  rw [kinds]
+  simp [List.count_append, List.count_replicate]
+
+/-- A construction header counts the parameters of the declaration the
+inventory gives for the same identity. -/
+theorem construction_arity (decls : Declarations (Inventory.ofProgram pr l3 p))
+    {sc : NameScope} (prEq : sc.pr = pr) (l3Eq : sc.l3 = l3) (pEq : sc.p = p)
+    {id : DeclId} {d : Decl} {hdr : ConstructionHeader}
+    (found : (Inventory.ofProgram pr l3 p).find? id = some d)
+    (h : constructionHeader sc id = some hdr) :
+    hdr.kinds.count .ty = d.tparams.length ∧ hdr.kinds.count .const = d.cparams := by
+  cases id with
+  | prelude n =>
+    simp only [constructionHeader] at h
+    exact fixed_arity decls found h fun _ => rfl
+  | host n =>
+    simp only [constructionHeader] at h
+    exact fixed_arity decls found h fun _ => rfl
+  | program m' name' =>
+    obtain ⟨ref, hm, _⟩ := program_source found
+    simp only [constructionHeader, inventoryScope, prEq, l3Eq, pEq] at h
+    cases get : (Modules.inventory p m').find? (fun x =>
+        x.2.name == name' && (x.2.kind == .struct || x.2.kind == .enum)) with
+    | none => simp [get] at h
+    | some entry =>
+      obtain ⟨file, decl⟩ := entry
+      have hd := List.mem_of_find?_eq_some get
+      have matched := List.find?_some get
+      simp only [Bool.and_eq_true, beq_iff_eq, nominal_iff] at matched
+      have source : (file, decl) ∈ moduleDecls p m' := (List.mem_filter.mp hd).1
+      obtain ⟨rfl, kind⟩ := matched
+      have same : d = elaborate (NameScope.of pr l3 p m' file decl) decl := by
+        apply unique_decl decls.2.1.1 (find_mem found)
+        apply List.mem_append.mpr
+        right
+        exact List.mem_filterMap.mpr ⟨(m', file, decl), nominal_source.mpr ⟨hm, source, kind⟩,
+          by simp only [ref, NameScope.of]⟩
+      simp [get] at h
+      rw [← h, same]
+      exact ⟨header_types _, header_consts _⟩
 
 private theorem vars_subst (us : List Ty) (ds : List CArg) :
     Ty.substList us ds ((List.range us.length).map Ty.param) = us ∧
@@ -1002,12 +1057,12 @@ theorem target_source {sc : NameScope} {u : NameUse}
 /-- A type and a group read the same nominal target. A declaration
 cannot have both an ordinary type class and a group class. -/
 theorem ordinary_target {sc : NameScope}
-    {q : Modules.Path} {s : Site} {dst : Modules.Target} {c : DeclClass}
-    (get : lookup sc (typeNameUse q none s) = .ok (.target dst c)) :
-    groupTarget sc none s q = none := by
+    {q : Modules.Path} {pt : Point} {s : Site} {dst : Modules.Target} {c : DeclClass}
+    (get : lookup sc (typeNameUse q pt s) = .ok (.target dst c)) :
+    groupTarget sc pt s q = none := by
   have type := target_source rfl get
   unfold groupTarget
-  cases h : lookup sc (groupUse q none s) with
+  cases h : lookup sc (groupUse q pt s) with
   | error => rfl
   | ok found =>
     cases found with

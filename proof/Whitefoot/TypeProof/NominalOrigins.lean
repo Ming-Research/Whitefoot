@@ -49,7 +49,7 @@ def NominalToken (o : ArgumentPosition) (q : Modules.Path) (items : List TyW)
     o.sc.d.constRoots[o.root]? =
       some (o.pt, pre ++ (Modules.WTok.name q items.length :: rest), o.parent) ∧
     pre.length = o.tok ∧
-    (o.tok ≠ 0 ∨ (o.root < o.sc.d.constHeader.length ∧ (o.root ≠ 0 ∨ o.sc.d.bindsTo = none))) ∧
+    (o.tok ≠ 0 ∨ (o.sc.d.isTypeRoot o.root = true ∧ (o.root ≠ 0 ∨ o.sc.d.bindsTo = none))) ∧
     groupTarget o.sc o.pt o.parent q = none ∧
     takeItems (rest.length + 1) items.length rest = some (items, tail) ∧
     Expands o.sc o.pt o.site [Modules.WTok.name q items.length :: items.flatten] [.nominal id xs]
@@ -101,10 +101,10 @@ theorem NominalReport.of_fault {o : ArgumentPosition} {q items id ks xs}
     · simp [nz]
     · simp [nz]
     · simp [empty]
-  have typeRole : (o.tok == 0 && o.root ≥ o.sc.d.constHeader.length) = false := by
-    rcases role with nz | ⟨lt, _⟩
+  have typeRole : (o.tok == 0 && !o.sc.d.isTypeRoot o.root) = false := by
+    rcases role with nz | ⟨typed, _⟩
     · simp [nz]
-    · simp [Nat.not_le.mpr lt]
+    · simp [typed]
   have report : nominalRejection o.site id ks xs ∈ applicationFaults o.sc o.sc.d := by
     unfold applicationFaults
     refine List.mem_flatMap.mpr ⟨_, listed, List.mem_filterMap.mpr ⟨o.tok, List.mem_range.mpr ?_, ?_⟩⟩

@@ -383,7 +383,7 @@ private theorem reached_scope (passed : ModulesPass pr l3 sel p u)
   exact mem
 
 private theorem root_domain (scopes : ScopeTypeSources) (passed : ModulesPass pr l3 sel p u)
-    (inputs : ExternalResults pr l3 p)
+    (inputs : ExternalResults pr l3 p) (interfaces : RowsInDomain pr l3)
     (finite : FiniteInstances pr l3 p) (view : ViewOf enc pr l3 p)
     (entry : Entry pr l3 p r) (reach : Reachable pr l3 p r i)
     {t : Ty} (ht : TypeRoot pr l3 p i t) :
@@ -391,7 +391,7 @@ private theorem root_domain (scopes : ScopeTypeSources) (passed : ModulesPass pr
   obtain ⟨sc, w, defined, value, rfl⟩ := ht
   have source : ScopeTypes sc (Inventory.ofProgram pr l3 p) := by
     obtain ⟨m, hm, f, d, hd, _, _, rfl⟩ := reached_scope passed finite entry reach defined
-    exact scopes pr l3 sel p u passed inputs m hm f d hd
+    exact scopes pr l3 sel p u passed inputs interfaces m hm f d hd
   obtain ⟨applied, inScope⟩ := source.1 w value
   obtain ⟨closed, headers, _, _, _, args, _, _⟩ := view r entry i reach
   have kinds := (headers sc (.inl defined)).1
@@ -409,10 +409,10 @@ end PartsWalk
 walks therefore finish without assuming that its layouts are valid. -/
 theorem rootWalksDecide_of (proj : HeapProjection) (parts : PartTypesFinite)
     (verdicts : ModuleVerdictSources) (scopes : ScopeTypeSources) : RootWalksDecide := by
-  intro pr l3 sel p u passed inputs rows finite enc _ view r entry i reach ref mem
+  intro pr l3 sel p u passed inputs rows domain finite enc _ view r entry i reach ref mem
   have types := (view r entry i reach).2.2.2.2.2.2.2.1
   obtain ⟨t, ht, rfl⟩ := (types ref).mp mem
-  have ok := root_domain scopes passed inputs finite view entry reach ht
+  have ok := root_domain scopes passed inputs domain finite view entry reach ht
   have reg := (verdicts pr l3 sel p u passed).2.2.1
   obtain ⟨xs, _, _, complete⟩ := (walksParts proj parts rows reg ok 0).2.1
   obtain ⟨b, ans⟩ := Option.isSome_iff_exists.mp complete
