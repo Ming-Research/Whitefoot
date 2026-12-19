@@ -198,12 +198,13 @@ private theorem firstFrame (m : Machine P) (s : StrandId) (entry : P) :
 
 theorem Current.spawn (cur : Current m u a) (stage : Stage m u a v)
     (same : v.strands = u.strands) (origin : u.originOf a.id = o) (entry : P)
-    (args : List (String × Held)) (dest : Option Place)
+    (args : List (String × Held)) (dest : Option Place) (walk : Option (Owned → List ObjId))
     (values : ∀ arg ∈ args, ∃ val, arg.2 = .owned val)
     (loc : ∀ p, dest = some p → Local m a.id p) :
     let child := childId v o
     let started : Strand P :=
-      { id := child, frames := [{ point := entry, act := (child, 0), origin := child }], resultTo := dest }
+      { id := child, frames := [{ point := entry, act := (child, 0), origin := child }], resultTo := dest,
+        resultRelease := walk }
     let withChild := { v with
       store := bindArgs v.store (child, 0) args
       strands := v.strands ++ [started] }

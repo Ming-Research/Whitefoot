@@ -185,9 +185,9 @@ theorem Current.finish (cur : Current m u a) (stage : Stage m u a v)
     · exact fresh.ok
   · intro d hd p hp
     rcases replacement hd with rfl | ⟨mem, _⟩
-    · exact (resume.pending p hp).move (fun _ z => z) rfl rfl
+    · exact (resume.pending p hp).move (fun _ z => z) rfl rfl rfl
     rcases added d mem with old | fresh
-    · exact (cur.state.pending d old p hp).move stage.zero rfl rfl
+    · exact (cur.state.pending d old p hp).move stage.zero rfl rfl rfl
     · rw [fresh.pending] at hp
       cases hp
   · intro d hd plain
@@ -338,7 +338,7 @@ theorem Move.commit (h : Move m u v x) (eff : List Effect) : Move m u (Kernel.co
   have state := h.state
   exact ⟨⟨state.index.data rfl rfl (fun _ => Nat.le_refl _) state.index.objects,
     state.refs, state.strands,
-    fun d hd p hp => (state.pending d hd p hp).move (fun _ z => z) rfl rfl,
+    fun d hd p hp => (state.pending d hd p hp).move (fun _ z => z) rfl rfl rfl,
     state.parent, state.within, state.live, state.exclusive⟩,
     h.members, h.contexts, h.trace, h.acts⟩
 

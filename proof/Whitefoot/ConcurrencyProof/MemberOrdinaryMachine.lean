@@ -19,6 +19,16 @@ theorem appendPath {u v t : Machine P} (p : Reaches c env u v) (q : Reaches c en
   | refl => exact q
   | step _ _ _ _ step _ ih => exact .step _ _ _ _ step (ih q)
 
+/-- No step leaves an ended machine, so every machine on a path to an
+unended endpoint is unended. This excludes the host's termination. -/
+theorem openBefore {u v : Machine P} (path : Reaches c env u v) (running : v.ended = none) :
+    u.ended = none := by
+  cases h : u.ended with
+  | none => rfl
+  | some _ =>
+    rw [reaches_from_ended path (by simp [h]), h] at running
+    cases running
+
 def Same (m : Machine P) (y z : StrandId) : Prop :=
   ∀ x, IsContext m x → (x <+: y ↔ x <+: z)
 
@@ -46,9 +56,11 @@ structure AtPoint (m u : Machine P) : Prop where
   live : ∀ t ∈ u.strands, t.completed = false → ∀ o ∈ t.reach.holding,
     ∃ ob, u.obj? o = some ob ∧ ob.live = true
 
-/-- Facts about a single actual step, with its events still present at
-the endpoint. A context may start or join a child whose own context
-differs, but no unfinished strand of that child is then running. -/
+/-- Facts about a single actual step of a source concerning strand `s`,
+with its events still present at the endpoint. A context may start or join
+a child whose own context differs, but no unfinished strand of that child is
+then running. A host production writes only places its waiting strand
+selected, at that strand's origin. -/
 structure During (m u v : Machine P) (s : StrandId) : Prop where
   recorded : ∀ e ∈ stepEvents u v, e.origin = u.originOf s ∧ ∃ i : Nat, m.trace[i]? = some e
   acts : ∀ act, ¬ (act ∈ u.store.acts ↔ act ∈ v.store.acts) →
@@ -60,8 +72,8 @@ structure During (m u v : Machine P) (s : StrandId) : Prop where
 
 structure OnPath (c : C) (env : Env) (m : Machine P) : Prop where
   point : ∀ u, PassesThrough c env m u → AtPoint m u
-  step : ∀ u v s, Reaches c env (Machine.start c) u → stepBy c env u s = some v →
-    Reaches c env v m → During m u v s
+  step : ∀ u v src, Reaches c env (Machine.start c) u → stepAt c env u src = some v →
+    Reaches c env v m → During m u v src.concerns
   members : ∀ u v, Reaches c env (Machine.start c) u → Reaches c env u v → Reaches c env v m →
     ∀ x ∈ u.members, x ∈ v.members
 

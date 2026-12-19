@@ -134,7 +134,7 @@ private theorem awayFromCell {start m : Machine P} {y z : StrandId} {key k : Mem
   have originals := originalCell facts site
   obtain ⟨path, present, mode, pending, ⟨fs, frames⟩, ⟨evs, row⟩, _, step, rest⟩ := site
   have valid := facts.faithful.sites.1 b.before b.starter b.frame fs b.store evs b.entries
-    b.cells b.next ⟨path, .step _ _ _ _ step rest⟩ (List.mem_of_find?_eq_some present)
+    b.cells b.next ⟨path, .step _ _ _ (.strand _) step rest⟩ (List.mem_of_find?_eq_some present)
     mode pending frames row
   rw [birth.2.1, birth.1] at cell mem ⊢
   rw [valid.2.1] at cell
@@ -198,7 +198,7 @@ private theorem differentRuns {start m n : Machine P} {y z w : StrandId}
   obtain ⟨_, v, hv, vn, vw, vc⟩ := actual.resolve_left notRight
   obtain ⟨path, present, mode, pending, ⟨fs, frames⟩, ⟨evs, row⟩, taken, step, rest⟩ := site
   have fits := (facts.faithful.sites.1 b.before b.starter b.frame fs b.store evs b.entries
-    b.cells b.next ⟨path, .step _ _ _ _ step rest⟩ (List.mem_of_find?_eq_some present)
+    b.cells b.next ⟨path, .step _ _ _ (.strand _) step rest⟩ (List.mem_of_find?_eq_some present)
     mode pending frames row).1
   rw [taken] at fits
   have ok := facts.permitted _ _ taken
@@ -245,20 +245,20 @@ private theorem notCleanup {m : Machine P} {a : Access} {e : Event} {i : Nat}
       obtain ⟨ob, look, alive⟩ := live o root
       simp [look, alive]
   cases e with
-  | mk s k origin =>
+  | mk s k origin byHost =>
     change k = .access a at kind
     subst k
     rcases a with ⟨ak, p, claim, mark⟩
     change m.cleanupObject? p = none at noCleanup
-    cases ak <;> cases claim <;> cases mark <;>
+    cases ak <;> cases claim <;> cases mark <;> cases byHost <;>
       simp [Machine.objectReleaseAt, record, noCleanup]
 
 private theorem privateBinding {start m : Machine P} {y : StrandId}
     {key : MemberKey} {st : Strand P} (hist : MemberHistory c env start m y key st)
     {act : ActId} (own : y <+: act.1) (name : String) :
     OutsideFootprint c env start m y (Place.binding act name) := by
-  intro u v s before step after outside
-  obtain ⟨same, apart⟩ := (hist.outside u v s before step after outside).2 act own
+  intro u v src before step after outside
+  obtain ⟨same, apart⟩ := (hist.outside u v src before step after outside).2 act own
   rintro (⟨e, he, a, ha, _, overlap⟩ | ⟨act', label, root, changed⟩)
   · rw [apart e he a ha name] at overlap
     cases overlap
@@ -282,16 +282,16 @@ private theorem protect {start m n : Machine P} {y : StrandId} {key : MemberKey}
     (path : OnPath c env m) (hist : MemberHistory c env start m y key st)
     (sel : Selected V den start m n y st a) :
     OutsideFootprint c env start m y a.place := by
-  obtain ⟨_, _, init, first, tail, _⟩ := hist.birth
-  have base := init.tail first
+  obtain ⟨_, s₀, init, first, tail, _⟩ := hist.birth
+  have base := init.tail (s := .strand s₀) first
   have last := path.point m ⟨facts.reached, .refl _⟩
   have here := List.mem_of_find?_eq_some hist.current
-  intro u v s before step after outside
+  intro u v src before step after outside
   have reach := appendPath base before
   have rest := Reaches.step _ _ _ _ step after
   have atU := path.point u ⟨reach, rest⟩
-  have move := path.step u v s reach step after
-  have div := (hist.outside u v s before step after outside).1
+  have move := path.step u v src reach step after
+  have div := (hist.outside u v src before step after outside).1
   rintro (⟨e, he, d, hd, write, overlap⟩ | ⟨act, name, root, changed⟩)
   · have eq : d.place.root = a.place.root := by
       apply Classical.byContradiction
@@ -342,8 +342,8 @@ private theorem selectedSource {start m n next : Machine P} {y : StrandId}
     (control : MemberControl m n st t)
     (source : MemberRowPlace c m n next t a ∨ MemberSavedPlace c env start m y t a) :
     ((∃ p, a.place = st.reached p) ∨ OwnRoot y a.place.root) ∧ Local m y a.place := by
-  obtain ⟨_, _, init, first, tail, _⟩ := hist.birth
-  have last := path.point m ⟨appendPath (init.tail first) tail, .refl _⟩
+  obtain ⟨_, s₀, init, first, tail, _⟩ := hist.birth
+  have last := path.point m ⟨appendPath (init.tail (s := .strand s₀) first) tail, .refl _⟩
   have here := List.mem_of_find?_eq_some hist.current
   rcases source with row | saved
   · obtain ⟨f, fs, _, _, _, frames, _, _, place⟩ := row
@@ -372,7 +372,7 @@ private theorem selectedSource {start m n next : Machine P} {y : StrandId}
         cases kind <;> cases eq
   · obtain ⟨u, r, f, fs, _, _, _, p, before, ⟨reach, v, step, rest⟩, lookup, frames,
       _, _, _, loc, eq, _⟩ := saved
-    have tail := Reaches.step _ _ _ _ step rest
+    have tail := Reaches.step _ _ _ (.strand y) step rest
     obtain ⟨t', found, _, same, _⟩ := hist.live u before tail
     have identical := Option.some.inj (found.symm.trans lookup)
     subst t'
@@ -427,7 +427,7 @@ private theorem pending {m start n : Machine P} {y : StrandId} {k : MemberKey} {
     OutsideFootprint c env b.start m y (b.starter.reached cl.cell) := by
   obtain ⟨_, paused⟩ := wait.paused
   obtain ⟨before, present, _, _, ⟨fs, frames⟩, _, _, step, after⟩ := wait.launch
-  have tail := Reaches.step _ _ _ _ step after
+  have tail := Reaches.step _ _ _ (.strand _) step after
   have pt := path.point b.before ⟨before, tail⟩
   have starter := List.mem_of_find?_eq_some present
   have frame : b.frame ∈ b.starter.frames := by rw [frames]; exact List.mem_cons_self
@@ -449,14 +449,15 @@ private theorem pending {m start n : Machine P} {y : StrandId} {k : MemberKey} {
     exact admit.2
   have localAt := pt.selected _ starter _ frame _ loc
   rw [paused.id] at localAt
-  obtain ⟨_, _, init, first, _⟩ := hist.birth
+  obtain ⟨_, s₀, init, first, _⟩ := hist.birth
   have sel : Selected V den start m b.before y st a :=
-    ⟨path.members _ _ (init.tail first) through tail,
+    ⟨path.members _ _ (init.tail (s := .strand s₀) first) through tail,
       fun z key hz taken pre => covered z key hz taken (ov_prefix_trans pre above),
       .inl ⟨cl.cell, by change b.starter.reached _ = _; unfold Strand.reached; rw [same]⟩,
       localAt, ord, held⟩
-  intro u v s pre move post outside
-  exact protect facts path hist sel u v s (appendPath (through.tail step) pre) move post outside
+  intro u v src pre move post outside
+  exact protect facts path hist sel u v src (appendPath (through.tail (s := .strand _) step) pre)
+    move post outside
 
 end Kernel.Ordinary
 
@@ -465,7 +466,7 @@ namespace Kernel
 open Ordinary in
 theorem memberOrdinaryPlaces : MemberOrdinaryPlaces := by
   intro C P Q _ c env J V den T m facts y k st start hist
-  have path := onPath facts (advances facts)
+  have path := onPath facts (advances facts hist.running)
   exact ⟨fun _ pos src => ordinary facts path hist pos src,
     fun b ids _ wait => pending facts path hist b ids wait⟩
 

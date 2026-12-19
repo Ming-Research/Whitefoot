@@ -3,10 +3,12 @@ import Whitefoot.ConcurrencyProof.MemberOrdinaryModes
 
 /-! # Control after a successful row
 
-Keep the pre-row strand for all selections, including a saved return
-destination. A call creates a binding in the running origin. A start
-creates a distinct context and can send only values. At a taken site
-the starter waits for all the strands that inherited its reach.
+Keep the pre-row strand for all selections, including the saved result
+destinations. A call or a tail transfer creates a binding in the running
+origin. A start creates a distinct context and can send only values. At a
+taken site the starter waits for all the strands that inherited its reach.
+A waiting host call keeps the places its row selected, through which the
+host later writes values.
 -/
 
 namespace Kernel.Ordinary
@@ -52,7 +54,9 @@ theorem owed (r : RowStart m u a f fs) (stage : Stage m u a v)
       frames := { f with point := k } :: fs
       pending := ps }) a.id := by
   simp only [r.mode]
-  exact r.cur.finish stage (r.cur.resumeRun stage ((r.stack stage).here k) safe) (.none same)
+  refine r.cur.finish stage (r.cur.resumeRun stage ((r.stack stage).here k) ?_) (.none same)
+  intro p hp
+  exact (safe p hp).move (fun _ z => z) rfl rfl (by simp [Strand.origin, r.frames])
 
 theorem counts (r : RowStart m u a f fs) (data : Built m u a v)
     (c : Counts) (started : c.started = (v.counts f.origin).started)
@@ -61,42 +65,27 @@ theorem counts (r : RowStart m u a f fs) (data : Built m u a v)
       { a with steps := a.steps + 1, frames := { f with point := k } :: fs }) a.id :=
   r.go ((data.stage r.cur.state.index).counts f.origin c started created) data.strands k
 
-theorem ending (r : RowStart m u a f fs) (data : Built m u a v) (status : Held) :
-    Move m u (({ v with ended := some status } : Machine P).emit a.id [.ended]) a.id := by
-  have body : Built m u a { v with ended := some status } :=
-    ⟨data.strands, data.members, data.origins, data.refs, data.acts, data.log,
-      data.absent, data.zero, data.live⟩
-  have result := body.emit [.ended] (by simp [Checks])
-  have unchanged {t : Machine P} (h : Built m u a t) : Move m u t a.id := by
-    have stage := h.stage r.cur.state.index
-    have resume : Resume m u a t a :=
-      r.cur.noChange stage (r.cur.known stage) r.cur.ok (by simp [r.pending])
-        rfl rfl rfl rfl (fun _ x => x)
-    have move := r.cur.finish stage resume (.none h.strands)
-    have eq : t.setStrand a = t := by
-      have same : (t.strands.map fun b => if b.id == a.id then a else b) = t.strands := by
-        refine (List.map_congr_left (g := id) ?_).trans (List.map_id _)
-        intro b hb
-        split
-        · rename_i id
-          exact stage.index.unique (stage.keep _ r.cur.mem) hb (beq_iff_eq.mp id).symm
-        · rfl
-      unfold Machine.setStrand
-      rw [same]
-    rw [eq] at move
-    exact move
-  exact unchanged result
+/-- Neither an emission nor a count changes whether the execution ended.
+A step that ends the execution therefore lies on no path to an unended
+endpoint. -/
+theorem emitKeepsEnded (m : Machine P) (s : StrandId) (ks : List EvKind) :
+    (m.emit s ks).ended = m.ended := by
+  unfold Machine.emit
+  split <;> rfl
+
+theorem setCountsEnded (m : Machine P) (o : StrandId) (c : Counts) :
+    (m.setCounts o c).ended = m.ended := rfl
 
 theorem bind (r : RowStart m u a f fs) (data : Built m u a v)
-    (entry : P) (args : List (String × Held)) (dest : Option Place) (k : P)
-    (loc : RowLocal m a f es (.call entry args dest k)) :
+    (entry : P) (args : List (String × Held)) (dests : List Place) (k : P)
+    (loc : RowLocal m a f es (.call entry args dests k)) :
     let act : ActId := (f.origin, (v.counts f.origin).acts)
     let entered := ({ v with store := bindArgs v.store act args } : Machine P).emit a.id
       (bindEvents act args)
     let result := entered.setCounts f.origin { v.counts f.origin with acts := (v.counts f.origin).acts + 1 }
     Move m u (result.setStrand { a with
       steps := a.steps + 1
-      frames := { point := entry, act, dest, origin := f.origin } :: { f with point := k } :: fs }) a.id := by
+      frames := { point := entry, act, dests, origin := f.origin } :: { f with point := k } :: fs }) a.id := by
   intro act entered result
   obtain ⟨refs, acts⟩ := data.refs.bind act args (by
     intro arg ha p hp
@@ -118,11 +107,58 @@ theorem bind (r : RowStart m u a f fs) (data : Built m u a v)
   · intro g hg
     rcases List.mem_cons.mp hg with eq | caller
     · subst g
-      refine ⟨(stack f List.mem_cons_self).1, rfl, r.frame.above, r.frame.same, ?_, by simp⟩
-      intro p found
-      change dest = some p at found
-      exact loc.control p (by simp [Control.places, found])
+      exact ⟨(stack f List.mem_cons_self).1, rfl, r.frame.above, r.frame.same,
+        fun p hp => loc.control p hp, by simp⟩
     · exact stack.here k g caller
+  · change entered.strands = u.strands
+    unfold entered
+    rw [Machine.emit_strands]
+    exact data.strands
+
+/-- A self-tail transfer binds the new activation in the running origin,
+keeps the result destinations, and owes the releases its row selected and
+the drop of the replaced activation. -/
+theorem tail (r : RowStart m u a f fs) (data : Built m u a v)
+    (entry : P) (args : List (String × Held)) {rel : List (Place × (Owned → List ObjId))}
+    {ps : List Pending} (loc : RowLocal m a f es (.tail entry args rel))
+    (owed : ∀ p ∈ ps, Owed m u a p ∨ p = .drop f.act) :
+    let act : ActId := (f.origin, (v.counts f.origin).acts)
+    let entered := ({ v with store := bindArgs v.store act args } : Machine P).emit a.id
+      (bindEvents act args)
+    let result := entered.setCounts f.origin { v.counts f.origin with acts := (v.counts f.origin).acts + 1 }
+    Move m u (result.setStrand { a with
+      steps := a.steps + 1
+      frames := { point := entry, act, dests := f.dests, origin := f.origin } :: fs
+      pending := ps }) a.id := by
+  intro act entered result
+  obtain ⟨refs, acts⟩ := data.refs.bind act args (by
+    intro arg ha p hp
+    exact (loc.passing arg.2 (List.mem_map.mpr ⟨arg, ha, rfl⟩) p hp).change r.frame.same.symm)
+  have stage := data.stage r.cur.state.index
+  have start := stage.store refs (by
+    intro b ne
+    rw [acts, List.mem_cons] at ne
+    by_cases eq : b = act
+    · exact .inl (by rw [eq, r.origin])
+    · simp [eq] at ne)
+  have logged : Stage m u a entered := start.emit r.cur _ (bindChecks _ _ _)
+  have same : entered.counts f.origin = v.counts f.origin := by
+    unfold entered Machine.emit
+    split <;> rfl
+  have final : Stage m u a result := logged.counts f.origin _ (by rw [same]) (by rw [same])
+  have stack := r.stack final
+  refine r.cur.finish final (r.cur.running ?_ r.mode rfl rfl rfl rfl rfl r.cur.ok.result ?_
+    (fun _ ho => r.cur.holder final r.cur.mem (.inl ho))
+    (fun d hd o ha hb => r.cur.state.exclusive _ r.cur.mem d hd o ha hb)) (.none ?_)
+  · intro g hg
+    rcases List.mem_cons.mp hg with eq | caller
+    · subst g
+      exact ⟨(stack f List.mem_cons_self).1, rfl, r.frame.above, r.frame.same, r.frame.dests, by simp⟩
+    · exact stack.tail g caller
+  · intro p hp
+    rcases owed p hp with old | rfl
+    · exact old.move final.zero rfl rfl (by simp [Strand.origin, r.frames])
+    · exact r.frame.act
   · change entered.strands = u.strands
     unfold entered
     rw [Machine.emit_strands]
@@ -130,11 +166,13 @@ theorem bind (r : RowStart m u a f fs) (data : Built m u a v)
 
 theorem spawn (r : RowStart m u a f fs) (data : Built m u a v)
     (entry : P) (args : List (String × Held)) (dest : Option Place) (k : P)
-    (loc : RowLocal m a f es (.start entry args dest k))
+    (walk : Option (Owned → List ObjId))
+    (loc : RowLocal m a f es (.start entry args dest k walk))
     (values : ∀ arg ∈ args, ∃ val, arg.2 = .owned val) :
     let child := childId v f.origin
     let started : Strand P :=
-      { id := child, frames := [{ point := entry, act := (child, 0), origin := child }], resultTo := dest }
+      { id := child, frames := [{ point := entry, act := (child, 0), origin := child }], resultTo := dest,
+        resultRelease := walk }
     let born := { v with
       store := bindArgs v.store (child, 0) args
       strands := v.strands ++ [started] }
@@ -145,14 +183,14 @@ theorem spawn (r : RowStart m u a f fs) (data : Built m u a v)
       frames := { f with point := k, children := f.children ++ [child] } :: fs }) a.id := by
   intro child started born result
   obtain ⟨stage, added⟩ := r.cur.spawn (data.stage r.cur.state.index) data.strands
-    r.origin entry args dest values (fun p eq => loc.control p (by simp [Control.places, eq]))
+    r.origin entry args dest walk values (fun p eq => loc.control p (by simp [Control.places, eq]))
   refine r.cur.finish stage (r.resume stage ?_) (added _)
   have stack := r.stack stage
   intro g hg
   rcases List.mem_cons.mp hg with eq | caller
   · subst g
     refine ⟨(stack _ List.mem_cons_self).1, r.frame.act, r.frame.above,
-      r.frame.same, r.frame.dest, ?_⟩
+      r.frame.same, r.frame.dests, ?_⟩
     intro x hx
     rcases List.mem_append.mp hx with old | fresh
     · exact r.frame.children _ old
@@ -188,7 +226,7 @@ theorem join (r : RowStart m u a f fs) (data : Built m u a v) (ids keep : List S
     rcases List.mem_cons.mp hg with eq | old
     · subst g
       exact ⟨(stack _ List.mem_cons_self).1, r.frame.act, r.frame.above, r.frame.same,
-        r.frame.dest, fun i hi => r.frame.children _ (kept i hi)⟩
+        r.frame.dests, fun i hi => r.frame.children _ (kept i hi)⟩
     · exact stack.tail g old
   · exact fun i hi => r.frame.children i (joining i hi)
 
@@ -261,87 +299,114 @@ theorem overlap {out : List Effect} {accs : List Access}
       · rw [Machine.emit_strands, strands]
         exact data.strands
 
-private theorem receive (r : RowStart m u a f fs) (stage : Stage m u a v)
-    {p : Place} {val : Owned} (loc : Local m a.id p)
-    (ok : lifecycleWrite v a.id a.writes (a.reached p) (.owned val) = .ok w) :
-    Stage m u a w ∧ w.strands = v.strands := by
-  simp only [lifecycleWrite] at ok
-  split at ok
-  · rename_i s defined put
-    cases ok
-    obtain ⟨refs, acts⟩ := stage.refs.put put (by
-      rintro _ _ eq
-      cases eq
-      exact .owned _ _ _)
-    have same := stage.store refs (by rw [acts]; exact fun _ ne => (ne Iff.rfl).elim)
-    have writable : Writable m u a (a.reached p) :=
-      Writable.admitted (a := { kind := .write, place := a.reached p })
-        (r.cur.reached loc) rfl (Bool.and_eq_true_iff.mp defined).2
-    refine ⟨same.emit r.cur _ ?_, Machine.emit_strands _ _ _⟩
-    cases hp : (a.reached p).path <;>
-      simp [EvKind.ofWrite, RowEvent.ofWrite, Held.targets, hp, RowEvent.toEvKind, Checks, Issued, writable]
-  · cases ok
-
 private theorem pop {g : Frame P} {gs : List (Frame P)}
     (r : RowStart m u a f (g :: gs)) (stage : Stage m u a v) (same : v.strands = u.strands) :
     Move m u (v.setStrand { a with steps := a.steps + 1, frames := g :: gs }) a.id :=
   r.cur.finish stage (r.resume stage (r.stack stage).tail) (.none same)
 
-theorem ret (r : RowStart m u a f fs) (data : Built m u a v) (result : Option Owned)
-    {out : List Effect} {accs : List Access}
-    (step : applyControl env v { a with steps := a.steps + 1 } f fs (.ret result) accs eff = .next w out) :
+/-- The last return of a context with no caller completes its strand; a
+result it keeps is a value. -/
+theorem complete (r : RowStart m u a f []) (data : Built m u a v) (res : Option Held)
+    (owned : ∀ val, res = some val → val.targets = none) :
+    Move m u (v.setStrand { a with steps := a.steps + 1, completed := true, frames := [],
+      result := res }) a.id := by
+  have stage := data.stage r.cur.state.index
+  refine r.cur.finish stage (r.cur.running (by simp [Stack]) r.mode rfl rfl rfl rfl rfl owned
+    (by simp [r.pending]) ?_ ?_) (.none data.strands)
+  · exact fun _ h => r.cur.holder stage r.cur.mem (.inl h)
+  · exact fun d hd o ha hb => r.cur.state.exclusive _ r.cur.mem d hd o ha hb
+
+theorem firstOwned (results : List Owned) :
+    ∀ v, results.head?.map Held.owned = some v → v.targets = none := by
+  intro v hv
+  obtain ⟨x, _, rfl⟩ := Option.map_eq_some_iff.mp hv
+  rfl
+
+theorem firstOwnedIf (received : Bool) (results : List Owned) :
+    ∀ v, (if received = true then results.head?.map Held.owned else none) = some v →
+      v.targets = none := by
+  intro v hv
+  split at hv
+  · exact firstOwned results v hv
+  · cases hv
+
+/-- A whole-statement context whose results nothing receives keeps them
+in a binding of its own last activation, then owes their release and the
+drop of that activation. -/
+theorem discard (r : RowStart m u a f []) (data : Built m u a v) {walk : Owned → List ObjId}
+    {val : Owned} (own : f.act.1 = a.id)
+    (write : lifecycleWrite v a.id a.writes (discardedResultPlace f.act) (.owned val) = .ok w) :
+    Move m u (w.setStrand { a with
+      steps := a.steps + 1
+      frames := []
+      resultRelease := none
+      pending := [.release (discardedResultPlace f.act) walk, .drop f.act] }) a.id := by
+  have slot : Local m a.id (discardedResultPlace f.act) := by
+    intro act name eq
+    change Root.binding f.act "%spawn-result" = .binding act name at eq
+    cases eq
+    rw [own]
+    exact .refl
+  have done := data.write slot rfl write
+  have stage := done.stage r.cur.state.index
+  refine r.cur.finish stage (r.cur.running (by simp [Stack]) r.mode rfl rfl rfl rfl rfl
+    r.cur.ok.result ?_ ?_ ?_) (.none done.strands)
+  · intro p hp
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
+    rcases hp with rfl | rfl
+    · exact Writable.admitted (a := { kind := .consume, place := discardedResultPlace f.act })
+        slot rfl rfl
+    · exact own
+  · exact fun _ h => r.cur.holder stage r.cur.mem (.inl h)
+  · exact fun d hd o ha hb => r.cur.state.exclusive _ r.cur.mem d hd o ha hb
+
+/-- A return with a caller drops its activation and writes its results,
+one to each saved destination. The return of the entry ends the
+execution, which an unended endpoint excludes. -/
+theorem ret (r : RowStart m u a f fs) (data : Built m u a v) (results : List Owned)
+    {out : List Effect} {accs : List Access} (running : w.ended = none)
+    (step : applyControl env v { a with steps := a.steps + 1 } f fs (.ret results) accs eff = .next w out) :
     Move m u w a.id := by
   simp only [applyControl] at step
-  split at step
-  · cases step
-  split at step
-  · cases step
-    exact r.ending data _
-  split at step
-  · cases step
-  split at step
-  · cases step
   cases fs with
   | nil =>
-    dsimp only at step
-    cases step
-    have stage := data.stage r.cur.state.index
-    refine r.cur.finish stage (r.cur.running (by simp [Stack]) r.mode rfl rfl rfl rfl rfl ?_
-      (by simp [r.pending]) ?_ ?_) (.none data.strands)
-    · intro val found
-      split at found
-      · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp found
-        rfl
-      · cases found
-    · exact fun _ h => r.cur.holder stage r.cur.mem (.inl h)
-    · exact fun d hd o ha hb => r.cur.state.exclusive _ r.cur.mem d hd o ha hb
+    repeat' (split at step <;> try (rename_i hc; simp at hc; done))
+    all_goals cases step
+    all_goals first
+      | (rw [emitKeepsEnded] at running; cases running)
+      | exact r.discard data (by assumption) (by assumption)
+      | exact r.complete data _ (firstOwned results)
+      | exact r.complete data _ (firstOwnedIf _ results)
+      | exact r.complete data none (fun _ h => by cases h)
   | cons g gs =>
-    let logged := v.emit a.id (activationEnd v.store f.act)
-    let dropped := { logged with store := logged.store.dropActivation f.act }
-    have first : Built m u a logged := data.emit _ (scopeNoWrite _ _ _)
-    have stage : Stage m u a dropped :=
-      (first.stage r.cur.state.index).drop (acts := [f.act]) (by
-        intro act mem
-        have eq := List.mem_singleton.mp mem
-        exact .inl (by rw [eq, r.origin, r.frame.act]))
-    dsimp only at step
-    cases dest : f.dest with
-    | none =>
-      cases result <;> simp only [dest] at step <;> cases step <;> exact r.pop stage first.strands
-    | some p =>
-      cases result with
-      | none =>
-        simp only [dest] at step
-        cases step
-        exact r.pop stage first.strands
-      | some val =>
-        simp only [dest] at step
-        split at step
-        · rename_i after write
-          cases step
-          obtain ⟨final, same⟩ := r.receive (val := val) stage (r.frame.dest p dest) write
-          exact r.pop final (same.trans first.strands)
-        · cases step
+    simp only [List.isEmpty_cons, Bool.and_false, Bool.false_eq_true, ↓reduceIte] at step
+    generalize hw : writePairs _ _ _ _ = wr at step
+    cases wr with
+    | error =>
+      dsimp only at step
+      repeat' split at step
+      all_goals cases step
+    | ok w' =>
+      dsimp only at step
+      have eq : w = w'.setStrand { a with steps := a.steps + 1, frames := g :: gs } := by
+        repeat' split at step
+        all_goals first
+          | (cases step; done)
+          | (cases step; rfl)
+      subst eq
+      have first : Built m u a (v.emit a.id (activationEnd v f.act)) :=
+        data.emit _ (scopeNoWrite _ _ _)
+      have stage : Stage m u a ((v.emit a.id (activationEnd v f.act)).dropActivation f.act) :=
+        (first.stage r.cur.state.index).drop (by
+          intro act mem
+          cases List.mem_singleton.mp mem
+          exact .inl (by rw [r.origin, r.frame.act]))
+      split at hw
+      · obtain ⟨final, same⟩ := stage.pairs r.cur
+          (pairsLocal (fun p hp => r.frame.dests p hp) r.cur.ok.copies (ownedPairs _ results)) hw
+        exact r.pop final (same.trans first.strands)
+      · obtain ⟨final, same⟩ := stage.pairs r.cur (by simp) hw
+        exact r.pop final (same.trans first.strands)
 
 theorem scope (r : RowStart m u a f fs) (data : Built m u a v)
     (ends : List Root) (rel : List (Place × (Owned → List ObjId))) (k : P)
@@ -443,31 +508,35 @@ theorem atomicBegin (r : RowStart m u a f fs) (data : Built m u a v)
         exact (Nat.ne_of_gt active.2) zero
   · exact fun d hd o ha hb => r.cur.state.exclusive _ r.cur.mem d hd o ha hb
 
-theorem host (r : RowStart m u a f fs) (data : Built m u a v) (dest : Place) (k : P)
-    (loc : Local m a.id dest) :
-    let updated := (v.emit a.id [.hostCall]).setCounts f.origin
-      { v.counts f.origin with hostCalls := (v.counts f.origin).hostCalls + 1 }
-    Move m u (updated.setStrand { a with steps := a.steps + 1, mode := .host dest k }) a.id := by
-  intro updated
-  have logged := data.emit [.hostCall] (by simp [Checks])
-  have same : (v.emit a.id [.hostCall]).counts f.origin = v.counts f.origin := by
-    unfold Machine.emit
-    split <;> rfl
-  have stage : Stage m u a updated :=
-    (logged.stage r.cur.state.index).counts f.origin _ (by rw [same]) (by rw [same])
+/-- A waiting host call advances the origin's count of host calls and
+keeps, in the strand's mode, the places its row selected. -/
+theorem hostWait (r : RowStart m u a f fs) (data : Built m u a v) (cnt : Counts)
+    (started : cnt.started = (v.counts f.origin).started)
+    (created : cnt.creations = (v.counts f.origin).creations)
+    {ks : List EvKind} (events : ∀ k ∈ ks, Checks (Issued m u a) k)
+    (k : Nat) (dest : Place) (writes : List Place) (pt : P)
+    (places : ∀ p ∈ dest :: writes, Local m a.id p) :
+    Move m u (((v.setCounts f.origin cnt).emit a.id ks).setStrand
+      { a with steps := a.steps + 1, mode := .host k dest writes pt none }) a.id := by
+  have counted : Stage m u a (v.setCounts f.origin cnt) :=
+    (data.stage r.cur.state.index).counts f.origin cnt started created
+  have stage := counted.emit r.cur ks events
   refine r.cur.finish stage (r.cur.noChange stage (r.cur.known stage) ?_ (by simp [r.pending])
-    rfl rfl rfl rfl (by simp [Mode.begun])) (.none logged.strands)
-  refine ⟨r.cur.ok.frames, r.cur.ok.copies, ?_, by simp, r.cur.ok.resultTo, r.cur.ok.result⟩
-  intro p j eq
-  cases eq
-  exact loc
+    rfl rfl rfl rfl (by simp [Mode.begun])) (.none ?_)
+  · refine ⟨r.cur.ok.frames, r.cur.ok.copies, ?_, by simp, r.cur.ok.resultTo, r.cur.ok.result⟩
+    intro k' p ws pt' produced eq
+    cases eq
+    exact ⟨places _ List.mem_cons_self, fun x hx => places x (List.mem_cons_of_mem _ hx), by simp⟩
+  · rw [Machine.emit_strands]
+    exact data.strands
 
 theorem control {ctl : Control P} {accs : List Access} {out : List Effect}
     (r : RowStart m u a f fs) (data : Built m u a v) (loc : RowLocal m a f es ctl)
     (src : RowSources env u a f es ctl)
-    (values : ∀ e args d k, ctl = .start e args d k → ∀ arg ∈ args, ∃ val, arg.2 = .owned val)
+    (values : ∀ e args d k walk, ctl = .start e args d k walk →
+      ∀ arg ∈ args, ∃ val, arg.2 = .owned val)
     (step : applyControl env v { a with steps := a.steps + 1 } f fs ctl accs eff = .next w out)
-    (compat : Compatible m w) : Move m u w a.id := by
+    (compat : Compatible m w) (running : w.ended = none) : Move m u w a.id := by
   cases ctl with
   | goto k =>
     simp only [applyControl] at step
@@ -477,11 +546,40 @@ theorem control {ctl : Control P} {accs : List Access} {out : List Effect}
     simp only [applyControl] at step
     cases step
     exact r.bind data e args d k loc
-  | ret result => exact r.ret data result step
-  | start e args d k =>
+  | ret results => exact r.ret data results running step
+  | tail e args rel =>
+    simp only [applyControl] at step
+    split at step
+    · cases step
+    split at step
+    · cases step
+    rename_i admit
+    cases step
+    generalize hX : List.all _ _ = X at admit
+    have yes : X = true := by
+      cases X
+      · simp at admit
+      · rfl
+    rw [yes] at hX
+    refine r.tail data e args loc ?_
+    intro p hp
+    simp only [r.pending, List.nil_append] at hp
+    rcases List.mem_append.mp hp with mid | last
+    · left
+      obtain ⟨⟨q, walk⟩, hq, rfl⟩ := List.mem_map.mp mid
+      have ok := List.all_eq_true.mp hX _ hq
+      obtain ⟨⟨q', wq⟩, hq', eq⟩ := List.mem_map.mp hq
+      change (a.reached q', wq) = (q, walk) at eq
+      have selected := loc.control q' (List.mem_map.mpr ⟨(q', wq), hq', rfl⟩)
+      have localQ : Local m a.id q := by
+        rw [← (Prod.mk.inj eq).1]
+        exact r.cur.reached selected
+      exact Writable.admitted (a := { kind := .consume, place := q }) localQ rfl ok
+    · exact .inr (List.mem_singleton.mp last)
+  | start e args d k walk =>
     simp only [applyControl] at step
     cases step
-    exact r.spawn data e args d k loc (values _ _ _ _ rfl)
+    exact r.spawn data e args d k walk loc (values _ _ _ _ _ rfl)
   | join k =>
     simp only [applyControl] at step
     cases step
@@ -549,25 +647,35 @@ theorem control {ctl : Control P} {accs : List Access} {out : List Effect}
       cases step
       exact r.atomicEnd data run k
     · cases step
-  | host dest k =>
-    simp only [applyControl] at step
-    split at step
-    · cases step
-    · cases step
-      exact r.host data dest k (loc.control dest (by simp [Control.places]))
-  | hostNow dest k =>
-    simp only [applyControl] at step
-    split at step
-    · rename_i after run
-      cases step
-      have received : (env.inputs.hostOutcome f.origin (v.counts f.origin).hostCalls).targets = none :=
-        by simpa [Control.receivesValue, data.counts] using src.1
-      have logged := data.emit [.hostNow accs] (by simp [Checks])
-      have done := logged.write (r.cur.reached (loc.control dest (by simp [Control.places])))
-        received run
-      exact r.counts done { v.counts f.origin with hostCalls := (v.counts f.origin).hostCalls + 1 }
-        (by rw [done.counts, data.counts]) (by rw [done.counts, data.counts]) k
-    · cases step
+  | host fn args waits dest writes pt =>
+    cases waits with
+    | true =>
+      simp only [applyControl, ↓reduceIte] at step
+      split at step
+      · cases step
+      · cases step
+        exact r.hostWait data _ (by rfl) (by rfl) (by simp [Checks]) _ dest writes pt loc.control
+    | false =>
+      simp only [applyControl, Bool.false_eq_true, ↓reduceIte] at step
+      split at step
+      · cases step
+      · rename_i x wrote
+        split at step
+        · rename_i y received
+          cases step
+          have values : env.inputs.hostValues f.origin (v.counts f.origin).hostCalls writes = true := by
+            simpa [Control.receivesValue, data.counts] using src.1
+          obtain ⟨outcome, argVals⟩ := hostValue values
+          have counted : Stage m u a (v.setCounts f.origin
+              { v.counts f.origin with hostCalls := (v.counts f.origin).hostCalls + 1 }) :=
+            (data.stage r.cur.state.index).counts f.origin _ rfl rfl
+          obtain ⟨args', same₁⟩ := (counted.emit r.cur _ (by simp [Checks])).pairs r.cur
+            (pairsLocal (fun p hp => loc.control p (List.mem_cons_of_mem _ hp)) r.cur.ok.copies argVals)
+            wrote
+          obtain ⟨final, same₂⟩ := args'.write r.cur
+            (r.cur.reached (loc.control dest List.mem_cons_self)) outcome received
+          exact r.go final (same₂.trans (same₁.trans ((Machine.emit_strands _ _ _).trans data.strands))) pt
+        · cases step
   | input dest k =>
     simp only [applyControl] at step
     split at step
@@ -580,10 +688,13 @@ theorem control {ctl : Control P} {accs : List Access} {out : List Effect}
       exact r.counts done { v.counts f.origin with inputs := (v.counts f.origin).inputs + 1 }
         (by rw [done.counts, data.counts]) (by rw [done.counts, data.counts]) k
     · cases step
-  | endExecution status =>
+  | endExecution fn args status =>
     simp only [applyControl] at step
-    cases step
-    exact r.ending data status
+    split at step
+    · cases step
+    · cases step
+      rw [setCountsEnded, emitKeepsEnded] at running
+      cases running
 
 end RowStart
 
@@ -594,7 +705,7 @@ private theorem rowMove (facts : MemberFacts c env J V den T last)
     (taken : StepTaken c env last u a.id) (cur : Current m u a)
     (pending : a.pending = []) (mode : a.mode = .run)
     (step : rowStep c env u { a with steps := a.steps + 1 } = .next v eff)
-    (compat : Compatible m v) : Move m u v a.id := by
+    (compat : Compatible m v) (running : v.ended = none) : Move m u v a.id := by
   simp only [rowStep] at step
   split at step
   · cases step
@@ -607,72 +718,143 @@ private theorem rowMove (facts : MemberFacts c env J V den T last)
   have src := facts.faithful.stayLocal.1 u a g gs store events ctl taken cur.mem mode pending frames exec
   have loc := RowLocal.ofSources src cur.state.refs (by rw [r.frame.act]; exact r.frame.same)
     cur.ok.copies
-  refine r.control (Built.row cur.state.refs loc exec) loc src ?_ step compat
-  intro e args d k eq
+  refine r.control (Built.row cur.state.refs loc exec) loc src ?_ step compat running
+  intro e args d k walk eq
   subst ctl
-  exact facts.values g.point g.act a.reach _ _ _ e args d k exec
+  exact facts.values g.point g.act a.reach _ _ _ e args d k walk exec
 
 private theorem strandMove (facts : MemberFacts c env J V den T last)
     (taken : StepTaken c env last u a.id) (state : State m u)
     (counted : HandlesCountedIn u) (found : u.strand? a.id = some a)
     (active : a.completed = false)
-    (step : stepStrand c env u a.id = .next v eff) (compat : Compatible m v) : Move m u v a.id := by
+    (step : stepStrand c env u a.id = .next v eff) (compat : Compatible m v)
+    (running : v.ended = none) : Move m u v a.id := by
   have cur := currentOfStep state counted step found active
-  obtain ⟨running, _, fuel⟩ := stepStrand_next_shape step
+  obtain ⟨ready, _, fuel⟩ := stepStrand_next_shape step
   cases pending : a.pending with
   | cons p rest =>
     apply cur.pendingStep (eff := eff) pending
-    simpa only [stepStrand, running, found, active, fuel, Bool.false_eq_true, ↓reduceIte,
+    simpa only [stepStrand, ready, found, active, fuel, Bool.false_eq_true, ↓reduceIte,
       pending] using step
   | nil =>
     cases mode : a.mode with
     | run =>
-      refine rowMove (eff := eff) facts taken cur pending mode ?_ compat
-      simpa only [stepStrand, running, found, active, fuel, Bool.false_eq_true, ↓reduceIte,
+      refine rowMove (eff := eff) facts taken cur pending mode ?_ compat running
+      simpa only [stepStrand, ready, found, active, fuel, Bool.false_eq_true, ↓reduceIte,
         pending, mode] using step
-    | host dest k =>
-      simp only [stepStrand, running, found, active, fuel, Bool.false_eq_true, ↓reduceIte,
+    | host k dest writes pt produced =>
+      simp only [stepStrand, ready, found, active, fuel, Bool.false_eq_true, ↓reduceIte,
         pending, mode] at step
       split at step
-      · rename_i after write
-        cases step
-        have value := facts.faithful.stayLocal.2.1 u a dest k taken cur.mem mode pending
-        simpa only [pending, active] using cur.host mode pending value write
       · cases step
+      · split at step
+        · rename_i after write
+          cases step
+          simpa only [pending, active] using cur.host mode pending write
+        · cases step
     | atomic o h seen k =>
       refine cur.atomicStep (eff := eff) mode pending ?_
-      simpa only [stepStrand, running, found, active, fuel, Bool.false_eq_true, ↓reduceIte,
+      simpa only [stepStrand, ready, found, active, fuel, Bool.false_eq_true, ↓reduceIte,
         pending, mode] using step
     | joining ids cells k =>
-      simp only [stepStrand, running, found, active, fuel, Bool.false_eq_true, ↓reduceIte,
+      simp only [stepStrand, ready, found, active, fuel, Bool.false_eq_true, ↓reduceIte,
         pending, mode] at step
       split at step
       · cases step
-      rename_i ready
+      rename_i wait
       split at step
       · rename_i reduced first
         split at step
         · rename_i joined second
           cases step
-          simpa only [pending, active] using cur.join mode pending ready first second
+          simpa only [pending, active] using cur.join mode pending wait first second
         · cases step
       · cases step
 
-theorem advances (facts : MemberFacts c env J V den T last) : Advances c env last := by
-  intro r u v s before step after state compat
-  have taken : StepTaken c env last u s := ⟨before, v, step, after⟩
+/-- The host produces a waiting strand's outcome and writes through the
+call's arguments at the places the strand's row selected. A host call
+waits only outside a member, so the strand starts no join here. -/
+private theorem produceMove (facts : MemberFacts c env J V den T last) {s : StrandId}
+    (before : Reaches c env (Machine.start c) u) (step : stepAt c env u (.host s) = some v)
+    (after : Reaches c env v last) (state : State m u) (counted : HandlesCountedIn u) :
+    Move m u v s := by
+  have run := step
+  simp only [stepAt] at run
+  split at run <;> try contradiction
+  unfold produceStep at run
+  split at run <;> try contradiction
+  rename_i a found
+  split at run <;> try contradiction
+  rename_i k dest writes pt mode
+  split at run <;> try contradiction
+  rename_i allowed
+  have active : a.completed = false := by
+    simp only [Bool.and_eq_true] at allowed
+    simpa using allowed.1
+  have id := idOf found
+  subst id
+  have values := facts.faithful.stayLocal.2.1 u v a k dest writes pt before step after found mode
+  obtain ⟨outcome, argVals⟩ := hostValue values
+  have cur : Current m u a := by
+    refine ⟨state, counted, List.mem_of_find?_eq_some found, active, ?_⟩
+    intro d _ _ par
+    obtain ⟨ids, cs, nx, joining, _⟩ := par.waiting
+    rw [mode] at joining
+    cases joining
+  obtain ⟨target, places, _⟩ := cur.ok.host _ _ _ _ _ mode
+  dsimp only at run
+  split at run <;> try contradiction
+  rename_i b made
+  unfold produce at made
+  generalize hw : writePairs _ _ _ _ = result at made
+  cases result with
+  | error => contradiction
+  | ok x =>
+    change (Except.ok (x.markHost u.trace.size) : Except String (Machine P)) = .ok b at made
+    cases made
+    have args := (cur.base.emit _ (by simp [Checks])).pairs (pairsLocal places cur.ok.copies argVals) hw
+    have marked := args.mark
+    have stage := marked.stage cur.state.index
+    have ok : StrandOK m { a with mode := .host k dest writes pt (some (env.inputs.hostOutcome a.origin k)) } := by
+      refine ⟨cur.ok.frames, cur.ok.copies, ?_, by simp, cur.ok.resultTo, cur.ok.result⟩
+      intro k' p ws pt' produced eq
+      cases eq
+      exact ⟨target, places, fun val h => by cases h; exact outcome⟩
+    have move := cur.finish stage (cur.noChange stage (cur.known stage) ok
+      (fun p hp => (cur.state.pending a cur.mem p hp).move stage.zero rfl rfl rfl) rfl rfl rfl rfl
+      (by simp [Mode.begun])) (.none marked.strands)
+    cases run
+    exact move.commit [.host]
+
+theorem advances (facts : MemberFacts c env J V den T last) (running : last.ended = none) :
+    Advances c env last := by
+  intro r u v src before step after state compat
   have counted := facts.faithful.counted u ⟨before, .step _ _ _ _ step after⟩
-  unfold stepBy at step
-  cases inner : stepStrand c env u s with
-  | next t eff =>
-    simp only [inner] at step
-    split at step
-    · cases step
-      obtain ⟨_, ⟨a, found, active⟩, _⟩ := stepStrand_next_shape inner
-      have id := idOf found
-      subst s
-      exact (strandMove facts taken state counted found active inner compat).commit eff
-    · cases step
-  | _ => simp [inner] at step
+  have unended : v.ended = none := openBefore after running
+  cases src with
+  | strand s =>
+    change stepBy c env u s = some v at step
+    have taken : StepTaken c env last u s := ⟨before, v, step, after⟩
+    unfold stepBy at step
+    cases inner : stepStrand c env u s with
+    | next t eff =>
+      simp only [inner] at step
+      split at step
+      · cases step
+        obtain ⟨_, ⟨a, found, active⟩, _⟩ := stepStrand_next_shape inner
+        have id := idOf found
+        subst s
+        exact (strandMove facts taken state counted found active inner compat unended).commit eff
+      · cases step
+    | _ => simp [inner] at step
+  | host s => exact produceMove facts before step after state counted
+  | terminate =>
+    simp only [stepAt] at step
+    split at step <;> try contradiction
+    unfold terminateStep at step
+    split at step <;> try contradiction
+    split at step <;> try contradiction
+    cases step
+    cases unended
 
 end Kernel.Ordinary

@@ -834,10 +834,14 @@ both events to occur in one trace, which a launch target need never do.
 
 An activation can start or end without a write to the observed binding.
 `advances` in `MemberOrdinaryControl.lean` accounts for each successful
-interpreter step, including a starter dropping completed children's
-activations. Each changed activation's origin extends the stepping
-origin. In the sibling case this makes the binding private to the other
-branch, which the prospective cover excludes.
+step of a strand or of the host, including a starter dropping completed
+children's activations and a discarded result's queued activation drop.
+The host's production writes only at places the waiting strand's row
+selected, which `RowsStayLocalIn` makes local to that strand. A
+termination cannot lie on the path, because the member's endpoint has not
+ended. Each changed activation's origin extends the stepping origin. In
+the sibling case this makes the binding private to the other branch,
+which the prospective cover excludes.
 
 Across contexts, `onPath` in `MemberOrdinaryPath.lean` first proves that
 member records and context identities persist. A second induction uses

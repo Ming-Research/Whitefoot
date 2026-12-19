@@ -56,13 +56,17 @@ structure FrameOK (m : Machine P) (s : StrandId) (f : Frame P) : Prop where
   act : f.act.1 = f.origin
   above : s <+: f.origin
   same : Same m s f.origin
-  dest : ∀ p, f.dest = some p → Local m s p
+  dests : ∀ p ∈ f.dests, Local m s p
   children : ∀ y ∈ f.children, ∃ i, y = f.origin ++ [i]
 
+/-- A waiting host call keeps the places its row selected: the outcome's
+destination and those the host writes through the arguments. A produced
+outcome is a value [HOST-3]. -/
 structure StrandOK (m : Machine P) (st : Strand P) : Prop where
   frames : ∀ f ∈ st.frames, FrameOK m st.id f
   copies : Copies m st.id st.reach
-  host : ∀ p next, st.mode = .host p next → Local m st.id p
+  host : ∀ k p ws next produced, st.mode = .host k p ws next produced →
+    Local m st.id p ∧ (∀ w ∈ ws, Local m st.id w) ∧ ∀ val, produced = some val → val.targets = none
   joining : ∀ ids cells next, st.mode = .joining ids cells next →
     (∀ y ∈ ids, ∃ i, y = st.origin ++ [i]) ∧ (∀ cl ∈ cells, Local m st.id cl.cell)
   resultTo : ∀ x i, st.id = x ++ [i] → ∀ p, st.resultTo = some p → Local m x p
@@ -118,7 +122,9 @@ theorem State.initial (m : Machine P) (c : C) : State m (Machine.start c) := by
     · simp [Compatible, Machine.start]
     · simp [Machine.start, Machine.obj?]
   refine ⟨idx, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · simp [Refs, Machine.start]
+  · intro r h mem
+    obtain ⟨_, v, _, _, rfl⟩ := Machine.start_root_mem mem
+    exact .owned _ _ _
   · intro a ha
     cases List.mem_singleton.mp ha
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
@@ -314,9 +320,12 @@ theorem Move.during (h : Move m u v s) (prior : State m u) (counted : HandlesCou
     exact prior.write counted (List.mem_of_find?_eq_some look) active (ok write)
       hb unfinished ord loc held
 
+/-- A step of a strand, or the host's production of a waiting strand's
+outcome, concerns that strand. The host's termination ends the execution,
+so it lies on no path to an unended endpoint. -/
 def Advances (c : C) (env : Env) (m : Machine P) : Prop :=
-  ∀ (r u v : Machine P) s, Reaches c env (Machine.start c) u → stepBy c env u s = some v →
-    Reaches c env v m → State r u → Compatible r v → Move r u v s
+  ∀ (r u v : Machine P) src, Reaches c env (Machine.start c) u → stepAt c env u src = some v →
+    Reaches c env v m → State r u → Compatible r v → Move r u v src.concerns
 
 private theorem along (adv : Advances c env m) (r : Machine P)
     (compat : ∀ t, PassesThrough c env m t → Compatible r t)
@@ -324,10 +333,10 @@ private theorem along (adv : Advances c env m) (r : Machine P)
     (post : Reaches c env v m) (start : State r u) : State r v ∧ Keeps u v := by
   induction path with
   | refl => exact ⟨start, .refl⟩
-  | step a b d y step tail ih =>
+  | step a b d src step tail ih =>
     have reach := pre.tail step
     have suffix := appendPath tail post
-    have one := adv r a b y pre step suffix start (compat b ⟨reach, suffix⟩)
+    have one := adv r a b src pre step suffix start (compat b ⟨reach, suffix⟩)
     obtain ⟨last, keep⟩ := ih reach post one.state
     exact ⟨last, one.keeps.trans keep⟩
 
@@ -350,10 +359,10 @@ theorem onPath (facts : MemberFacts c env J V den T m) (adv : Advances c env m) 
   refine ⟨?_, ?_, fun a b p q r => (keep a b p q r).members⟩
   · rintro a ⟨pre, post⟩
     exact (prior a pre post).point (keep a m pre post (.refl _)).contexts
-  · intro a b y pre step post
+  · intro a b src pre step post
     have suffix := Reaches.step _ _ _ _ step post
     have state := prior a pre suffix
-    have one := adv m a b y pre step post state (compat b ⟨pre.tail step, post⟩)
+    have one := adv m a b src pre step post state (compat b ⟨pre.tail step, post⟩)
     exact one.during state (facts.faithful.counted a ⟨pre, suffix⟩)
       (keep b m (pre.tail step) post (.refl _))
 

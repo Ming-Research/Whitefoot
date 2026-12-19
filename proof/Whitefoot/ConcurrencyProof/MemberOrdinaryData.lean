@@ -72,6 +72,26 @@ theorem Refs.selected {act : ActId} {reach : StrandReach} {p : Place}
     cases root
     exact (sel.change same).under cover a n eq
 
+/-- A passed value names its places directly or through the binding that
+holds the whole forwarded reference. Either source is local before the
+row, so every place the value selects is local too. -/
+theorem Refs.passed {act : ActId} {reach : StrandReach} {reads : List Access} {v : Held}
+    (refs : Refs m s) (same : Same m y act.1) (copies : Copies m y reach)
+    (loc : ∀ q ∈ Held.sources s reads v, LocalTo [s] act reach.redirect q) :
+    ∀ p ∈ v.places, Local m y p := by
+  unfold Held.sources at loc
+  split at loc
+  · exact fun p hp => refs.selected same copies (loc p hp)
+  · rename_i a found
+    have fw := List.find?_some found
+    unfold forwardsRead at fw
+    simp only [Bool.and_eq_true] at fw
+    have look : s.root? a.place.root = some v := by simpa using fw.2
+    have binding := refs.selected same copies (loc a.place List.mem_cons_self)
+    intro p hp
+    obtain ⟨act', name, root, sel⟩ := refs.get look p hp
+    exact sel.change (binding act' name root)
+
 theorem Refs.set (refs : Refs m s) (val : ∀ h, w = some h → ValueAt m r h) :
     Refs m (s.setRoot r w) := by
   intro q v hv
@@ -200,6 +220,16 @@ theorem keeps (log : Emits o W l r) : ∀ e ∈ l.toList, e ∈ r.toList := by
   rw [eq]
   exact fun _ h => List.mem_append_left _ h
 
+/-- Marking the host's events changes neither their origins nor their
+kinds. -/
+theorem mark {u v : Machine P} (log : Emits o W u.trace v.trace) :
+    Emits o W u.trace (v.markHost u.trace.size).trace := by
+  obtain ⟨more, eq, ok⟩ := log
+  refine ⟨more.map fun e => { e with byHost := true }, Machine.markHost_append eq, ?_⟩
+  intro e he
+  obtain ⟨x, hx, rfl⟩ := List.mem_map.mp he
+  exact ok x hx
+
 end Emits
 
 section
@@ -225,8 +255,8 @@ theorem RowLocal.ofSources {env : Env} {es : List RowEvent} {ctl : Control P}
       (List.mem_append_left _ (List.mem_append_left _ hp)))
   · exact fun p hp => refs.selected frame copies (loc p
       (List.mem_append_left _ (List.mem_append_right _ hp)))
-  · exact fun v hv p hp => refs.selected frame copies (loc p
-      (List.mem_append_right _ (List.mem_flatMap.mpr ⟨v, hv, hp⟩)))
+  · exact fun v hv => refs.passed frame copies (fun q hq => loc q
+      (List.mem_append_right _ (List.mem_flatMap.mpr ⟨v, hv, hq⟩)))
 
 variable {es : List RowEvent} {ctl : Control P}
 
@@ -312,9 +342,13 @@ variable {P : Type} {m u v t : Machine P} {st : Strand P} {o : ObjId}
 def Issued (m u : Machine P) (st : Strand P) (p : Place) : Prop :=
   Writable m u st p ∨ ∃ k : ObjKind, ∃ o, p.root = k.root o ∧ u.obj? o = none
 
+/-- A release or an end of life keeps the right it was queued with. The
+activation a tail transfer replaced, or a returning context's last one,
+has the strand's running origin until the pending work drains. -/
 def Owed (m u : Machine P) (st : Strand P) : Pending → Prop
   | .release p _ => Writable m u st p
   | .endOfLife o r => Zero u o ∧ ∀ p, r = some p → Writable m u st p
+  | .drop act => act.1 = st.origin
 
 /-- What the data operations establish before control replaces the strand.
 Only creation can extend the domain of the object table. -/
@@ -513,13 +547,16 @@ theorem Writable.move {p : Place} {st' : Strand P} (h : Writable m u st p)
   exact (h.held o root).imp_right (zero o)
 
 theorem Owed.move {p : Pending} {st' : Strand P} (h : Owed m u st p)
-    (zero : ∀ o, Zero u o → Zero v o) (id : st'.id = st.id) (reach : st'.reach = st.reach) :
-    Owed m v st' p := by
+    (zero : ∀ o, Zero u o → Zero v o) (id : st'.id = st.id) (reach : st'.reach = st.reach)
+    (origin : st'.origin = st.origin) : Owed m v st' p := by
   cases p with
   | release => exact Writable.move h zero id reach
   | endOfLife o r =>
     change Zero u o ∧ _ at h
     exact ⟨zero o h.1, fun _ eq => (h.2 _ eq).move zero id reach⟩
+  | drop act =>
+    change act.1 = st.origin at h
+    exact h.trans origin.symm
 
 namespace Built
 
@@ -604,7 +641,7 @@ private theorem finishEnds {os : List ObjId} (announce : Bool) (h : Built m u st
     refine ⟨final, fun o z => stays o (zero o z), ?_⟩
     intro x hx
     rcases List.mem_append.mp hx with left | right
-    · exact (prefixOwed x left).move stays rfl rfl
+    · exact (prefixOwed x left).move stays rfl rfl rfl
     · exact suffixOwed x right
 
 theorem complete (h : Built m u st v) {os : List ObjId}
@@ -775,6 +812,28 @@ theorem results (h : Built m u st v) {ids : List StrandId}
           · rename_i v' step
             exact ih (h.write localDest owned step) tail run
           · cases run
+
+/-- Ordered result delivery and the host's writes through arguments put
+values at places the strand selected. -/
+theorem pairs (h : Built m u st v new) {ws : List (Place × Held)}
+    (ok : ∀ w ∈ ws, Local m st.id w.1 ∧ w.2.targets = none)
+    (run : Kernel.writePairs v st.id st.writes ws = .ok t) : Built m u st t new := by
+  induction ws generalizing v with
+  | nil =>
+    change (Except.ok v : Except String (Machine P)) = .ok t at run
+    cases run
+    exact h
+  | cons w rest ih =>
+    obtain ⟨p, val⟩ := w
+    rw [Kernel.writePairs] at run
+    split at run
+    · rename_i mid write
+      have here := ok (p, val) List.mem_cons_self
+      exact ih (h.write here.1 here.2 write) (fun x hx => ok x (List.mem_cons_of_mem _ hx)) run
+    · cases run
+
+theorem mark (h : Built m u st v new) : Built m u st (v.markHost u.trace.size) new :=
+  ⟨h.strands, h.members, h.origins, h.refs, h.acts, h.log.mark, h.absent, h.zero, h.live⟩
 
 end Built
 
