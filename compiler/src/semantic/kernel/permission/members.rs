@@ -155,7 +155,7 @@ impl<'f> Tree<'f> {
             if waits {
                 return Some(Exclusion::MayWait);
             }
-            if let IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. }) = instruction {
+            if let IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. } | IrAnalysisInstruction::ContextStart { call, .. }) = instruction {
                 one_word |= program
                     .boundaries
                     .get(call.callee.0 as usize)

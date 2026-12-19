@@ -498,7 +498,7 @@ jobs:
   proof:
     if: ${{ contains(fromJSON(inputs.checks || '[]'), 'proof') }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 24
     steps:
       - uses: actions/checkout@v4
         with:
@@ -566,10 +566,14 @@ jobs:
       - name: Name the time-budget record
         run: echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/time-budget-overruns.txt" >> "$GITHUB_ENV"
 
+      # Every stage may take 15 minutes and the build 21, in a job of 24
+      # (research/investigations/test-economy/proof-build-cache.md, "The
+      # build's time limit in the fast check").
       - name: proof
         id: stage
         env:
           WHITEFOOT_CHECK_TIMEOUT: 900
+          WHITEFOOT_PROOF_BUILD_TIMEOUT: 1260
         run: |
           bash "$PROOF_CHECK/proof-check.sh" "$RUNNER_TEMP/proof-logs"
           if grep -Eq '^proof-build(-cached-wide)? 0$' "$RUNNER_TEMP/proof-logs/stages"; then

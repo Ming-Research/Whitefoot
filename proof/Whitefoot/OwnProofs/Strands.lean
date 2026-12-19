@@ -754,9 +754,7 @@ theorem retFits_of_leaves {cx : Ctx Ty} {val : Valuation} {st : Store} {act : Ac
     {before : Nat → Option Store} {st0 : AState Ty} {node : Node Ty} {store : Store}
     {evs : List RowEvent} {ctl : Control P}
     (h : stepLeaves cx prog val st act before st0 node store evs ctl = true) : retFits cx ctl = true := by
-  unfold stepLeaves at h
-  simp only [Bool.and_eq_true] at h
-  exact h.1.1.2
+  exact (stepLeaves_parts h).2.2.2.2.2.2.1
 
 /-! ## The strands each step leaves -/
 
@@ -832,7 +830,8 @@ theorem ret_strands {r : List Owned}
       | (cases h
          refine .inr (.inr (.inr ⟨g, rest, rfl, ?_⟩))
          have hs := writePairs_strands ‹writePairs _ _ _ _ = .ok _›
-         simp only [setStrand_strands, hs, Machine.emit_strands])
+         simp only [setStrand_strands, hs, Machine.dropActivation, Machine.dropActivations,
+           Machine.emit_strands])
 
 theorem ctlCreate_strands {kind : ObjKind} {walk : Owned → List ObjId} {value : Owned} {dest : Place} {n : P}
     (h : applyControl env m1 st f callers (.create kind walk value dest n) accs eff = .next m₂ e) :
@@ -980,7 +979,7 @@ theorem joining_strands {C : Type} [Code C P] {c : C} {env : Env} {m m₂ : Mach
     split at h
     · rename_i m₄ h₄
       cases h
-      exact pick (by simp only [Machine.emit_strands, joinResults_strands _ _ _ h₄,
+      exact pick (by simp only [Machine.dropActivations, Machine.emit_strands, joinResults_strands _ _ _ h₄,
         reduceCells_strands _ _ _ _ h₃]) (by unfold Strand.goto; simp [hfr])
     · cases h
   · cases h
@@ -1119,7 +1118,8 @@ theorem step_shape {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
       · cases hss
       · cases hss
         unfold StrandsShape
-        simp only [setStrand_strands, Machine.emit_strands]
+        simp only [setStrand_strands, Machine.dropActivation, Machine.dropActivations,
+          Machine.emit_strands]
         by_cases done : (st.frames.isEmpty && rest.isEmpty) = true
         · have empty := List.isEmpty_iff.mp (Bool.and_eq_true_iff.mp done).1
           have mode : st.mode = .run := by simpa [empty] using hshape.mode
