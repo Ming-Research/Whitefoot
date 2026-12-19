@@ -13,7 +13,7 @@ namespace Kernel.RowEditProof
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- The data and hypotheses of one `RowEditShares` instance. -/
-structure Case (d : RowContext C P Ty) where
+structure Case (d : RowRun C P Ty) where
   pre : List (Ev Ty)
   e : Ev Ty
   s : Store
@@ -30,6 +30,7 @@ structure Case (d : RowContext C P Ty) where
   compare : CompareAt d.context (d.R.val d.m d.f) d.m.store x.before d.f.act
   select : ∃ (l : Loc Ty) (y : Sel), l ∈ sa.locs ∧
     l.selectsUnder d.R.tc (d.R.val d.m d.f) x.before d.f.act G y ∧ x.access.place ∈ y.places
+  roots : d.R.rootTy d.st.frames x.after = d.R.rootTy d.st.frames x.before
   shared : targetsShared d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.b d.f.act G
     (d.captures pre).input = true
   member : h ∈ (d.captures pre).input.holders
@@ -38,14 +39,14 @@ structure Case (d : RowContext C P Ty) where
   named : h.name ∉ e.boundRefs
   witness : w.Witness d.R.tc (d.R.val d.m d.f) d.f.act G x.before (d.R.rootTy d.st.frames x.before) d.b h
 
-theorem lawful (d : RowContext C P Ty) : LawfulCells d.R.tc := by
+theorem lawful (d : RowRun C P Ty) : LawfulCells d.R.tc := by
   have all := d.reached.1
   unfold RealizesProgram at all
   exact all.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
 
 namespace Case
 
-variable {d : RowContext C P Ty}
+variable {d : RowRun C P Ty}
 
 theorem ranges (k : Case d) : rangesWellFormed k.x.before = true := by
   obtain ⟨_, _, _, _, _, held, _⟩ := k.facts
@@ -55,7 +56,7 @@ theorem resolved (k : Case d) :
     .deref ∉ k.w.loc.known.steps ∧ k.w.loc.suffixResolved :=
   RowEdit.witness_resolved k.boundary.1 k.member k.witness.1.2.2.1
 
-theorem node_at (d : RowContext C P Ty) :
+theorem node_at (d : RowRun C P Ty) :
     nodeAt? d.R.tc d.R.prog d.R.pr d.fn d.j = some (d.context, d.input, d.node) := by
   simp only [nodeAt?, d.body, Realized.ins_of_stateAt d.body d.state, Option.bind_some, id, d.atNode]
   rfl
@@ -106,14 +107,14 @@ def Answers (c : Ctx Ty) (h : Holder Ty) (sa : SAccess Ty) (l' : Loc Ty) : Prop 
     ∀ l ∈ h.targets, mayPrefixOrSelf c.tc c.proves l' l = false)
 
 /-- The type of a binding of the running activation is the type of its own-mode declaration. -/
-theorem rootTy_own (d : RowContext C P Ty) (s : Store) {y : String} {t : Ty}
+theorem rootTy_own (d : RowRun C P Ty) (s : Store) {y : String} {t : Ty}
     (decl : d.b.decl? y = some (t, .own)) :
     d.R.rootTy d.st.frames s (.binding d.f.act y) = some t := by
   obtain ⟨rest, frames⟩ := d.running.2.2.2.2.2
   simp [Realized.rootTy, stackRootTy, frames, d.point, d.body, decl]
 
 /-- A binding that is no own-mode declaration of the activation has no type from its root. -/
-theorem rootTy_none (d : RowContext C P Ty) (s : Store) {y : String}
+theorem rootTy_none (d : RowRun C P Ty) (s : Store) {y : String}
     (decl : ∀ t, d.b.decl? y ≠ some (t, .own)) :
     d.R.rootTy d.st.frames s (.binding d.f.act y) = none := by
   obtain ⟨rest, frames⟩ := d.running.2.2.2.2.2
@@ -126,15 +127,12 @@ theorem rootTy_none (d : RowContext C P Ty) (s : Store) {y : String}
     | ref => simp [Realized.rootTy, stackRootTy, frames, d.point, d.body, hd]
 
 /-- The access's tests, bindings and classification give `RowEditShares` through the proved walk.
-The pop clause and the typing of the roots after the access are the other inputs. -/
-theorem assemble (walk : RowEditWalk) {d : RowContext C P Ty} (k : Case d)
+The pop clause is the other input. -/
+theorem assemble (walk : RowEditWalk) {d : RowRun C P Ty} (k : Case d)
     (tests : keepsTests d.strand (d.m.originOf d.strand) k.x.access k.w = true)
     (binds : RowEdit.bindingsKept d.f.act k.h.name k.w.loc.root k.x.access)
     (classified : RowEdit.classified d.R.tc k.x.before (d.R.rootTy d.st.frames k.x.before) k.x.access
       (k.w.loc.storageStep d.R.tc (d.R.val d.m d.f) k.x.before d.f.act k.G))
-    (roots : k.w.Witness d.R.tc (d.R.val d.m d.f) d.f.act k.G k.x.after (d.R.rootTy d.st.frames k.x.before)
-      d.b k.h →
-      k.w.Witness d.R.tc (d.R.val d.m d.f) d.f.act k.G k.x.after (d.R.rootTy d.st.frames k.x.after) d.b k.h)
     (pop : ∀ p dest, k.e = .pop p dest → ∀ l ∈ resolve (d.captures k.pre).input p, ∀ t,
       d.b.placeTy d.R.tc p = some t →
       atOrAbove k.w.loc l = true ∨
@@ -151,12 +149,13 @@ theorem assemble (walk : RowEditWalk) {d : RowContext C P Ty} (k : Case d)
     (d.m.originOf d.strand) d.st.reach k.x.row k.x.next k.x.before k.x.after k.x.access k.x.added k.h k.w
     (lawful d) k.ranges k.x.advance noDeref binds tests
   obtain ⟨kept, observed, witness⟩ := step.2 k.G k.witness suffix classified
-  exact ⟨by simp only [RowAccess.Keeps, keepsAccess, Bool.and_eq_true]; exact ⟨tests, kept⟩, observed, pop, roots witness⟩
+  exact ⟨by simp only [RowAccess.Keeps, keepsAccess, Bool.and_eq_true]; exact ⟨tests, kept⟩, observed, pop,
+    by rw [k.roots]; exact witness⟩
 
 
 namespace Case
 
-variable {d : RowContext C P Ty}
+variable {d : RowRun C P Ty}
 
 /-- The tests of the access from the answers of the event's judgment. -/
 theorem tests_of (k : Case d)

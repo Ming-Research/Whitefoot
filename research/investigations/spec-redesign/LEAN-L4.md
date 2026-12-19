@@ -3765,8 +3765,22 @@ Per kind of access, in accepted programs:
   the first target being a proper ancestor of the second, so the second
   target still selects the address its read saved.
 
+The conclusion about the store after the access is stated under
+`rootTy` of that store, and the proved walk gives it under `rootTy` of the
+store before. The two differ only for the state of an atomic statement:
+`stackRootTy` reads its declared type from the binders of the stack's frames
+that hold it. The begin of a statement writes its own binder, and a write to a
+binder of another frame of the same activation, which `FramesDistinct` rules
+out, would also change it. Neither is provable from the premises of the
+statement, which holds no fact about which bindings an atomic statement of
+another frame or an earlier iteration left. `RowEditShares` therefore takes
+the equality of the two as a second premise. #1334 supplies it with
+`FramesDistinct` for every access whose place is no atomic binder and treats
+the atomic begin's own write by itself; `FramesDistinct` follows from
+`waitingStackOrder` (#1146).
+
 `proof/Whitefoot/OwnProofs/RowEditAccess.lean` proves what does not depend on
-the premise: the tests `keepsTests` of a write, a marked take and a
+the premises: the tests `keepsTests` of a write, a marked take and a
 consumption from the static comparison (`keeps_write`, `keeps_consume`,
 `write_tests`, `consume_tests`), the typing of every selected place and base
 (`targets_typed`), the primitive-write case of `writeEffect`
