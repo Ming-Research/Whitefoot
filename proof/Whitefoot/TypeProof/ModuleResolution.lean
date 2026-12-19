@@ -129,11 +129,6 @@ private theorem signature_sound {ps rs : List Modules.Param} (h : signature ps r
     · exact type_sound (Bool.and_eq_true_iff.mp good).2
   · exact type_sound (Bool.and_eq_true_iff.mp (List.all_eq_true.mp results a hr)).2
 
-private theorem generic_ok (h : genericHeader d = true) {g : Modules.Generic}
-    (hg : g ∈ d.header.generics) : genericParam g = true := by
-  unfold genericHeader at h
-  cases e : d.kind <;> rw [e] at h <;> first | exact List.all_eq_true.mp h g hg | rw [List.isEmpty_iff.mp h] at hg; contradiction
-
 private theorem formal_ok {g : Modules.Generic} {sig : Modules.FnSigW}
     (h : genericParam g = true) (e : g.fnSig = some sig) :
     signature sig.params sig.results = true := by
@@ -377,8 +372,8 @@ private theorem from_root {root j k : Nat} {w : TyW}
     exact from_header (List.mem_of_getElem? hw) hmem
   have nz := pos.resolve_right early
   have mem := List.mem_of_getElem? hw
-  simp only [Modules.DeclView.constRoots, List.mem_append] at mem
-  rcases mem with ((((((header | ctor) | call) | destr) | entry) | const) | lit)
+  simp only [Modules.DeclView.constRoots, Modules.DeclView.applicationRoots, List.mem_append] at mem
+  rcases mem with (((header | (((ctor | call) | destr) | entry)) | const) | lit)
   · exact from_header header hmem
   · obtain ⟨c,hc,eq⟩ := List.mem_map.mp ctor
     cases eq
