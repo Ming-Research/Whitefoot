@@ -228,13 +228,13 @@ private theorem Kept.member (h : Kept a m) (o : StrandId) (t : Strand P) (key : 
     (running : t.completed = false ∧ t.pending = [] ∧ t.mode = .run ∧
       t.member = true ∧ t.resultTo = none) :
     Kept a (({ m with store, strands := m.strands ++ [t],
-        members := m.members ++ [(t.id, key)] } : Machine P).setCounts o
+                      members := m.members ++ [(t.id, key)] } : Machine P).setCounts o
       { m.counts o with started := (m.counts o).started + 1 }) := by
   have miss : t.id ∉ ids m := by rw [id]; exact fresh h.bound o
   have lookup : (m.strands ++ [t]).find? (·.id == t.id) = some t := by
-    have none := absent miss
-    unfold Machine.strand? at none
-    simp [List.find?_append, none]
+    have gone := absent miss
+    unfold Machine.strand? at gone
+    simp [List.find?_append, gone]
   refine ⟨reserve h.bound o (by rfl) (by
       intro y mem
       simp only [ids, List.map_append, List.map_cons, List.map_nil, List.mem_append,
@@ -629,7 +629,10 @@ private theorem launchTaken {b : MemberSite P} (occ : b.Occurs c env u) {y : Str
   simp only [applyControl, chosen, ite_true] at control
   generalize hb : startMembers _ _ _ _ _ _ _ _ = batch at control
   obtain ⟨z, ids⟩ := batch
-  have hw : z.members = w.members := congrArg Machine.members (StrandStep.next.inj control).1
+  -- Replacing the starter's record keeps the keys `startMembers` built.
+  have hw : z.members = w.members := by
+    have e := congrArg Machine.members (StrandStep.next.inj control).1
+    exact e
   have here : (y, k) ∈ z.members := by
     rw [hw]
     rw [start] at mem
