@@ -1175,7 +1175,7 @@ impl<'unit> TypeContext<'unit> {
                 .tree
                 .first_child_with(place, Production::Pbase)?
                 .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
-            let usage = self.declarations.use_at_roles(
+            let usage = self.declarations.resolved_use_at_roles(
                 check_context,
                 base,
                 &[

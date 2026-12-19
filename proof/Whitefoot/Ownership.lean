@@ -91,7 +91,25 @@ inductive Arg (Ty : Type) where
   first, each listed in declaration order.
 - `branch p`: the node's first successor when the Bool at `p` is true.
 - `transfer f n`: a guaranteed self-tail transfer to function `f`, whose `n`
-  parameters take the arguments its `call` with `tail` captured [FN-10]. -/
+  parameters take the arguments its `call` with `tail` captured [FN-10].
+- `start f args dest`: a starting call of function `f` starts a strand that
+  executes the call, each argument an owned operand moved or copied into it
+  [WAIT-3]; `dest` is the binding of a binding statement, which holds the
+  call's result from its join on.
+- `join`: the activation joins every strand it started by a whole statement,
+  as it leaves [WAIT-3].
+- `joinOne x`: the activation joins the strand whose result goes to the
+  binding `x`, where [WAIT-3] places that join; `x` holds the result from here
+  on.
+- `handle x h`: `x` is bound to a further handle to the object the handle at
+  `h` names, a share of the object [EXEC-2].
+- `atomicBegin x h guard`: an atomic statement begins on the object the
+  handle at `h` names: it reads the handle once, and binds `x` to a reference
+  to the object's whole state, the path `⟨.state x, []⟩` [SHARE-2]; `guard`
+  are the places its guard reads, through `x` [SHARE-3].
+- `atomicEnd x`: the atomic statement whose binding is `x` completes, ending
+  its exclusive access to the state [SHARE-3]; `x` leaves scope at the scope
+  exit that follows it. -/
 inductive Ev (Ty : Type) where
   | init (x : String) (s : Src Ty)
   | assign (p : RPlace Ty) (s : Src Ty)
@@ -113,6 +131,12 @@ inductive Ev (Ty : Type) where
   | scopeExit (scopes : List (List String))
   | branch (p : RPlace Ty)
   | transfer (f n : Nat)
+  | start (f : Nat) (args : List (Leaf Ty)) (dest : Option String)
+  | join
+  | joinOne (x : String)
+  | handle (x : String) (h : RPlace Ty)
+  | atomicBegin (x : String) (h : RPlace Ty) (guard : List (RPlace Ty))
+  | atomicEnd (x : String)
 
 /-- A node of the structural graph: its events, its forward successors, the
 loop head its backedge returns to, if any, and, at a counted loop's head, the
@@ -256,7 +280,9 @@ def Body.boundNames (b : Body Ty) : List String :=
   b.params.map (·.1) ++ (b.params.filter (·.2.2 == .ref)).map fun p => entryName p.1
 
 /-- The type of a written place: its root's declared type, through its
-steps. -/
+steps. No written place is rooted at an object's state, which a source reaches
+only through its atomic statement's binding, a reference variable declared
+with the state's type [SHARE-2] (`Body.atomicsFormed`). -/
 def Body.placeTy (b : Body Ty) (tc : TypeCells Ty) (p : RPlace Ty) : Option Ty :=
   let root : Option Ty :=
     match p.root with

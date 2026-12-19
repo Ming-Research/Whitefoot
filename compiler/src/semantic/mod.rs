@@ -1255,6 +1255,12 @@ pub enum SemanticIssueKind {
         pair: String,
         mechanical_fix: &'static str,
     },
+    /// A proof reads the binding before its own join [WAIT-3].
+    PendingSpawnResult {
+        binding: String,
+        join: SemanticLocation,
+        mechanical_fix: &'static str,
+    },
     /// A header or local invariant violates INV-1 name or target formation.
     InvalidInvariant {
         reason: &'static str,

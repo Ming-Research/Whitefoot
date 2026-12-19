@@ -158,6 +158,42 @@ def toList : Parts → List (Option Owned)
 
 end Parts
 
+-- spec WIN-1 a625e3ddc04d3723
+/-- The model's layout of a storage value: `len` is a runtime number stored
+as the value's part 0, beside `cap` and `head`, and the slots are its part 3
+[WIN-1]. Only the operations of the operation table change these words
+[OP-10, OP-13], which part L5 models. -/
+def Layout.len : Nat := 0
+
+/-- The stored capacity: a window's `cap`, or `len` for a type with no window. -/
+def Layout.cap : Nat := 1
+
+/-- The stored `head`, zero for a type whose row gives no `head` [WIN-1]. -/
+def Layout.head : Nat := 2
+
+/-- The part that holds the slots, one part per slot. -/
+def Layout.slots : Nat := 3
+
+/-- Path of a physical slot in machine storage. -/
+def Layout.slotPath (i : Nat) : Path := [Layout.slots, i]
+
+/-- A `u64` holding n. -/
+def u64V (n : Nat) : Owned := .int 64 false n
+
+/-- A full array stores all its elements in order, starting at slot zero. -/
+def Owned.arrayParts (n : Nat) (ps : Parts) : Owned :=
+  .agg false 0 (.full (u64V n) (.full (u64V n) (.full (u64V 0) (.full (.agg false 0 ps) .nil))))
+
+def Owned.fullArray (vs : List Owned) : Owned :=
+  .arrayParts vs.length (Parts.ofList (vs.map some))
+
+/-- The slot aggregate of a machine array, including the empty array. -/
+def Owned.arraySlots : Owned → Option Parts
+  | .agg false 0 (.full len (.full cap (.full head (.full (.agg false 0 ps) .nil)))) =>
+    let n := u64V ps.length
+    if len == n && cap == n && head == u64V 0 then some ps else none
+  | _ => none
+
 namespace Owned
 
 /-- The value `false` or `true` of the prelude's `Bool`, a variant with no
@@ -179,17 +215,20 @@ def at? : Owned → Path → Option Owned
   | _, _ :: _ => none
 
 /-- The value with the place at a nonempty path holding `w`, or `none` when
-the path names no part. -/
+the path names no part. It recurses structurally on the path, so the kernel
+reduces it, as a proof about a run that writes a part of a value needs. -/
 def setAt : Owned → Path → Option Owned → Option Owned
-  | .agg h t ps, [i], w => (ps.set? i w).map (Owned.agg h t)
-  | .agg h t ps, i :: rest@(_ :: _), w =>
-    match ps.get? i with
-    | some (some c) =>
-      match setAt c rest w with
-      | some c' => (ps.set? i (some c')).map (Owned.agg h t)
-      | none => none
-    | _ => none
+  | .agg h t ps, i :: rest, w =>
+    if rest.isEmpty then (ps.set? i w).map (Owned.agg h t)
+    else
+      match ps.get? i with
+      | some (some c) =>
+        match setAt c rest w with
+        | some c' => (ps.set? i (some c')).map (Owned.agg h t)
+        | none => none
+      | _ => none
   | _, _, _ => none
+termination_by structural _ path _ => path
 
 end Owned
 

@@ -12,7 +12,10 @@ for every table L3 gives.
 
 The model lays out a storage value in one way, `Layout`: the descriptor words
 `len`, `cap` and `head` as parts 0, 1 and 2, and the slots as part 3, a node of
-`cap` parts. A storage type with no window stores `cap = len` and `head = 0`.
+`cap` parts. A storage type with no window stores `cap = len` and `head = 0`,
+except a run of segments: its `len` counts its segments, its `cap` is its
+element total, every slot holds an element, and its boundaries follow the
+slots as part 4, an aggregate of words [OP-13].
 The operation table (part L5) states how its operations change these words,
 reading a window content through this layout (`WindowLayout.machine`).
 -/
@@ -46,7 +49,7 @@ inductive DropStatus where
 /-- The cells of a type's row that chapter 7 reads, over a description of
 types `Ty`. `fields` are a struct's field types in declaration order and
 `variants` an enum's payload field types for each variant; `elem` is a
-storage shape's element type; `window` says whether the row gives both `len`
+storage shape's element type or a map's owned entry type; `window` says whether the row gives both `len`
 and `cap` [WIN-1]; `handle` says whether a value of the type names an object,
 whose state is a root of its own [OWN-15]; `primitive` says whether a place of
 the type has no place under it [TYPE-1]; `releaseAction` says whether the
@@ -56,7 +59,10 @@ word. `segmentExtent` gives, from a run of segments' value, the logical offsets
 from boundary `i` to boundary `i + 1` [OP-4], and `segmented` says whether the
 type is such a run, whose Subscript value is `segment offset`, so that a segment
 index and the selector `all` go over it [REF-4]; a type is paged, so that a page
-selection goes over it, where its `pageSize` is positive. -/
+selection goes over it, where its `pageSize` is positive. `state` is the
+state type of a shared object a handle of the type names, and `none` for a
+type that names no shared object [SHARE-1]: the type of the place an atomic
+statement's binding names [SHARE-2]. -/
 structure TypeCells (Ty : Type) where
   copy : Ty → Bool
   dropStatus : Ty → DropStatus
@@ -73,6 +79,7 @@ structure TypeCells (Ty : Type) where
   primitive : Ty → Bool
   releaseAction : Ty → Bool
   word : Ty
+  state : Ty → Option Ty := fun _ => none
 
 def TypeCells.drop {Ty : Type} (tc : TypeCells Ty) (t : Ty) : Bool :=
   tc.dropStatus t == .allowed
@@ -85,29 +92,50 @@ theorem TypeCells.declaredNodrop_excludes_drop {Ty : Type} (tc : TypeCells Ty) (
   unfold TypeCells.declaredNodrop TypeCells.drop
   cases tc.dropStatus t <;> decide
 
--- spec WIN-1 a625e3ddc04d3723
-/-- The model's layout of a storage value: `len` is a runtime number stored
-as the value's part 0, beside `cap` and `head`, and the slots are its part 3
-[WIN-1]. Only the operations of the operation table change these words
-[OP-10, OP-13], which part L5 models. -/
-def Layout.len : Nat := 0
+/-- The element total of a run of segments: its `cap` word, part 1, which
+counts the elements of its run apart from the segment count its `len` holds
+[OP-13]. -/
+def storedTotal : Owned → Option Nat
+  | .agg _ _ (.full _ (.full (.int _ _ n) _)) => some n.toNat
+  | _ => none
 
-/-- The stored capacity: a window's `cap`, or `len` for a type with no window. -/
-def Layout.cap : Nat := 1
+/-- The end of the logical offsets whose slots hold a storage's elements: its
+`len`, or the element total `cap` of a run of segments, whose `len` counts
+segments and whose every slot holds an element [WIN-1, OP-13]. -/
+def filledEnd {Ty : Type} (tc : TypeCells Ty) (t : Ty) (len cap : Nat) : Nat :=
+  if tc.segmented t then cap else len
 
-/-- The stored `head`, zero for a type whose row gives no `head` [WIN-1]. -/
-def Layout.head : Nat := 2
+namespace L3
 
-/-- The part that holds the slots, one part per slot. -/
-def Layout.slots : Nat := 3
+/-- Logical element offsets of segment i [OP-13]. A zero length still
+occupies one position in the list. -/
+def extent : List Nat → Nat → Option (Nat × Nat)
+  | [], _ => none
+  | n :: _, 0 => some (0, n)
+  | n :: ns, i + 1 => (extent ns i).map fun (a, b) => (n + a, n + b)
+
+/-- OP-13 fixes boundaries independently of the elements. Hide the slot
+part before reading lengths, so an edit below it cannot change the
+reader's input. A value without that part already exposes no slots. -/
+def segmentMetadata (v : Owned) : Owned :=
+  (v.setAt [Layout.slots] none).getD v
+
+/-- Read the boundaries only when they account for the whole element run. -/
+def checkedExtent (lengths : Owned → Option (List Nat)) (v : Owned) (i : Nat) :
+    Option (Nat × Nat) := do
+  let ns ← lengths (segmentMetadata v)
+  let total ← storedTotal v
+  if ns.sum == total then extent ns i else none
+
+end L3
 
 variable {Ty : Type}
 
 -- spec OWN-15 658d358f0d396390
 -- spec OWN-15 30bfaafc3b80d927
 /-- The types the steps below a place of type `t` select, one step down: a
-struct's fields, every variant's payload fields, and a storage shape's element
-type. A handle's type selects none: the step to the object's state reaches a
+struct's fields, every variant's payload fields, a storage shape's element
+type or a map's entry type. A handle's type selects none: the step to the object's state reaches a
 root of its own [EXEC-2], so no handle owns the value its object holds. A
 reference variable holds no storage, so no type here is a reference's. The
 owned parts of a type are it and, at any depth, these. -/

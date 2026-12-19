@@ -2013,3 +2013,5 @@ pub(in crate::semantic) fn certificate_repair(
         ),
     }
 }
+
+pub(super) const PENDING_SPAWN: &str = "a proof does not join a spawned call. Use its result in the proof only where executable code has joined it, moving a local invariant immediately before that statement if its other operands are available there";
