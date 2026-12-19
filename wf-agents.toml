@@ -364,12 +364,12 @@ metrics = { wall = "s", build = "s", tests = "s", cpu = "s" }
 [pull_request]
 merge_method = "merge"
 delete_branch = false
-# The most works one lot holds. To return to one work per check, set it back to
-# 1 or delete the line: that undoes a lot that merged the wrong works or missed
-# one. If the records themselves are wrong, also set `publish_runs` of
-# [ci.full] to false; if the engine cannot write the record (the GitHub App
-# lacks the Checks permission) no lot merges, and the return must be merged by
-# the owner outside the engine or the permission fixed first.
+# The most works one lot holds. Set it to 1 or delete this line to check and
+# merge one work at a time in future lots. Repair any incorrect merge already
+# pushed to main separately. If the records themselves are wrong, also set
+# `publish_runs` of [ci.full] to false. If the engine cannot write the record
+# (for example, the GitHub App lacks Checks write permission), no lot merges.
+# Fix publication or have the owner merge the rollback outside the engine.
 lot_most = 2
 
 # The paths that govern the project's agents and checks, which the owner
