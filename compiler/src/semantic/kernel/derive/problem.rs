@@ -14,8 +14,8 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use super::super::relation::{Atom, CompareOp, DomainAtom, Linear, Relation, SelectedRow};
-use super::super::state::facts::{Fact, FamilySum, Selected};
+use super::super::relation::{Atom, CompareOp, DomainAtom, Linear, RangeClause, Read, Relation, SelectedRow};
+use super::super::state::facts::{ClauseRoots, Fact, FamilySum, Instance, Selected};
 use super::super::state::loops::CountedLoop;
 use super::super::state::values::{Condition, Node, Step, ValueId};
 use super::super::state::{Point, State, StateFailure};
@@ -27,6 +27,8 @@ use super::theory::AtomKind;
 use crate::IrOperation;
 use crate::ir::{IrBlockId, IrConstant, IrValueId};
 use crate::semantic::model::{CheckedType, IntegerType};
+
+mod clauses;
 
 /// What one atom of a formed problem stands for.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -167,6 +169,13 @@ pub(crate) struct Former<'s, 'f> {
     /// Whether step 1 formed more than [`INSTANCES`] instances of one
     /// family [DER-2].
     pub(crate) over_instances: bool,
+    /// Each range clause of the state's facts, with the joins whose
+    /// conditions guard it, for step 1 to instantiate once the problem's
+    /// reads are known ([`Self::range_clauses`]).
+    range_facts: Vec<(Guards, RangeClause<Read>, Point, ClauseRoots)>,
+    /// Each instance a fact states at written values [PRF-2], with the joins
+    /// whose conditions guard it.
+    instances: Vec<(Guards, Instance)>,
     opened: usize,
     /// The counted loop two of whose iterations the problem judges.
     iterations: Option<CountedLoop>,
@@ -190,6 +199,8 @@ impl<'s, 'f> Former<'s, 'f> {
             joins: BTreeMap::new(),
             families: Vec::new(),
             over_instances: false,
+            range_facts: Vec::new(),
+            instances: Vec::new(),
             opened: 0,
             iterations: None,
             copy: 0,
@@ -278,22 +289,45 @@ impl<'s, 'f> Former<'s, 'f> {
             AtomKey::Tag(value) => (true, value),
             AtomKey::Selector(_) => return Ok(AtomKind::Plain),
         };
+        let Some((base, indexes)) = self.read_base(copy, tag, value) else {
+            return Ok(AtomKind::Plain);
+        };
+        let mut subscripts = Vec::with_capacity(indexes.len());
+        for index in indexes {
+            subscripts.push(self.lin_at(copy, AtomKey::Value(index))?);
+        }
+        Ok(AtomKind::Read {
+            base: self.base_id(base),
+            subscripts,
+        })
+    }
+
+    /// The number of a read's base, given where the problem has none.
+    fn base_id(&mut self, base: Base) -> u32 {
+        let next = u32::try_from(self.bases.len()).unwrap_or(u32::MAX);
+        *self.bases.entry(base).or_insert(next)
+    }
+
+    /// Where `value` is a read of a version along a path with integer
+    /// subscripts, its base, the subscripts left out, and the value of each
+    /// subscript in path order; `None` for any other value.
+    fn read_base(&mut self, copy: u8, tag: bool, value: ValueId) -> Option<(Base, Vec<ValueId>)> {
         let (version, path) = match self.state.node(value).clone() {
             Node::Leaf { content, path } => (Version::Content(0, content), path),
             Node::Header { content, path } => (Version::Content(1, content), path),
             Node::Fresh { content, path } => (Version::Content(2, content), path),
             Node::Entry { root, path } => (Version::Entry(root), path),
             Node::Sub { value, path } => (Version::Below(value), path),
-            _ => return Ok(AtomKind::Plain),
+            _ => return None,
         };
         if !path.iter().any(|step| matches!(step, Step::Index(_))) {
-            return Ok(AtomKind::Plain);
+            return None;
         }
         let mut subscripts = Vec::new();
         let mut holed = Vec::with_capacity(path.len());
         for step in &path {
             if let Step::Index(index) = step {
-                subscripts.push(self.lin_at(copy, AtomKey::Value(*index))?);
+                subscripts.push(*index);
                 holed.push(Step::Index(HOLE));
             } else {
                 holed.push(*step);
@@ -312,19 +346,15 @@ impl<'s, 'f> Former<'s, 'f> {
                 Version::Entry(_) => false,
                 Version::Below(value) => self.varies(value),
             } || self.path_varies(&unsubscripted));
-        let base = Base {
-            copy: if varies {
-                copy
-            } else {
-                0
+        Some((
+            Base {
+                copy: if varies { copy } else { 0 },
+                tag,
+                version,
+                path: holed,
             },
-            tag,
-            version,
-            path: holed,
-        };
-        let next = u32::try_from(self.bases.len()).unwrap_or(u32::MAX);
-        let base = *self.bases.entry(base).or_insert(next);
-        Ok(AtomKind::Read { base, subscripts })
+            subscripts,
+        ))
     }
 
     /// The integer a constant key stands for: an integer literal's value at
@@ -466,10 +496,19 @@ impl<'s, 'f> Former<'s, 'f> {
                 self.families.push((guards, when.clone(), then.clone()));
                 return Ok(());
             }
-            // A range clause is a fact step 1 instantiates [DER-1]; its
-            // instances are the certificates' block's (C6), so it adds no
-            // literal and no rule here.
-            Fact::Guarded { .. } | Fact::Clause { .. } => return Ok(()),
+            // A range clause is a fact step 1 instantiates at the reads of
+            // the whole problem [DER-1], and an instance one it forms at its
+            // written values [PRF-2]: each adds its rules once the problem's
+            // definitions are open ([`Self::range_clauses`]).
+            Fact::Clause { clause, at, roots } => {
+                self.range_facts.push((guards, clause.clone(), *at, roots.clone()));
+                return Ok(());
+            }
+            Fact::Instance(instance) => {
+                self.instances.push((guards, instance.clone()));
+                return Ok(());
+            }
+            Fact::Guarded { .. } => return Ok(()),
             plain => match self.plain(plain)? {
                 Some(plain) => plain,
                 None => return Ok(()),
@@ -541,7 +580,11 @@ impl<'s, 'f> Former<'s, 'f> {
             }
             Fact::Relation(relation) => (self.alternatives(relation, true)?, true),
             Fact::Bound { relation, .. } => (self.alternatives(relation, true)?, false),
-            Fact::Guarded { .. } | Fact::When { .. } | Fact::Family { .. } | Fact::Clause { .. } => return Ok(None),
+            Fact::Guarded { .. }
+            | Fact::When { .. }
+            | Fact::Family { .. }
+            | Fact::Clause { .. }
+            | Fact::Instance(_) => return Ok(None),
         }))
     }
 

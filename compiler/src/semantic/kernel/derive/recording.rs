@@ -8,21 +8,18 @@
 //! difference is a failure. Each obligation is judged with the shortcut on,
 //! so each answer the shortcut gives is judged again by the whole problem's
 //! search in a build with debug assertions (`derive::decide_with`). Every
-//! other obligation is the fact sources' to pose (`sources::judged`).
-//!
-//! A local invariant with a certificate is judged with its certificate
-//! [PRF-1] on the facts the stand-in gives, for every function with one;
-//! its target alone is posed as any other invariant's.
+//! other obligation is the fact sources' to pose (`sources::judged`), a
+//! local invariant's certificate included [PRF-1]: its target alone is
+//! posed here as any other invariant's.
 
 use super::super::certificate::over_values;
-use super::super::certificate::recording::{self as certificates, Records};
-use super::super::relation::recording::{self as relations, FormationRecord, Site, formed_at};
+use super::super::certificate::recording as certificates;
+use super::super::relation::recording::{Site, formed_at};
 use super::super::relation::{Formed, Relation};
-use super::super::stand_in::{self, Certified, Mode, Sources};
 use super::super::state::facts::Fact;
 use super::super::state::values::ValueId;
 use super::super::state::{Point, State, StateFailure, Types};
-use super::{Interval, Outcome, Shortcuts, contradictory, interval, judge};
+use super::{Interval, Outcome, contradictory, interval, judge};
 use crate::ir::{IrAnalysisInstruction, IrBlockId, IrFunction, IrInstruction, IrProof};
 use crate::semantic::entailment::EntailmentCallee;
 use crate::semantic::model::{CheckedFunction, CheckedSourceProof, CheckedType};
@@ -38,11 +35,6 @@ pub(crate) struct Summary {
     pub(crate) contradictory: usize,
     pub(crate) intervals: Vec<Option<Interval>>,
     pub(crate) invariants: Vec<Posed>,
-    /// Each local invariant with a certificate, in program order, judged
-    /// with it on the stand-in's facts.
-    pub(crate) certified: Vec<Certified>,
-    /// The stand-in's facts the certificates' walk skipped.
-    pub(crate) skipped: usize,
     /// The judgments the shortcut proved, of every obligation judged.
     pub(crate) shortcut: usize,
 }
@@ -53,7 +45,8 @@ pub(crate) struct Posed {
     pub(crate) name: String,
     pub(crate) node: crate::NodePath,
     /// Whether a certificate is written after it: its outcome then is the
-    /// target's with no step, and its verdict is among the certified.
+    /// target's with no step, and the fact sources' walk judges its
+    /// certificate.
     pub(crate) certificate: bool,
     /// `None` where the new formation formed no plain relation, or the state
     /// names no value for one of its reads.
@@ -119,34 +112,7 @@ fn summarize(
             }
         }
     }
-    (summary.certified, summary.skipped) = certified(form, function, &mut State::new(form, function.id, callees, types)?);
     Ok(summary)
-}
-
-/// Each local invariant of `form` with a certificate, judged with it on the
-/// stand-in's facts, in its lenient mode, and the facts it skipped.
-fn certified(form: &IrFunction, function: &CheckedFunction, state: &mut State<'_>) -> (Vec<Certified>, usize) {
-    let mut walk = |relations: &[FormationRecord], certificates: &Records| {
-        let has_certificate = form.blocks.iter().flat_map(|body| &body.instructions).any(|instruction| {
-            matches!(
-                instruction,
-                IrInstruction::Analysis(IrAnalysisInstruction::Proof(IrProof::SourceProof(proof)))
-                    if certificates.certificate(&proof.node_path).is_some()
-            )
-        });
-        if !has_certificate {
-            return (Vec::new(), 0);
-        }
-        let sources = Sources {
-            relations,
-            certificates,
-        };
-        let walked = stand_in::walk_with(form, function, sources, state, Mode::Lenient, Shortcuts::On);
-        (walked.certified, walked.skipped)
-    };
-    relations::with_records(|relations| certificates::with_records(|certificates| walk(relations, certificates)))
-        .flatten()
-        .unwrap_or_default()
 }
 
 /// The outcome of `goal` at `point`, counting it in `shortcut` where the

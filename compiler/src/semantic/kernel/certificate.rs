@@ -5,37 +5,42 @@
 //!
 //! [`judge`] takes a target and its steps at the entering point, the steps
 //! formed by the relation formation (C5) and their reads named by the state
-//! (C2). It returns whether the certificate holds, the first rejection in
-//! PRF-1's order, or the target not derived with the steps, which the place
-//! that owes the target rejects with its own rule [REL-6, PAR-3]. [`form`]
-//! judges, with no state, what comes first in that order: each step's
-//! formation and multiplicity and a named step's lookups. Neither entry
-//! depends on which place owes the target; a local invariant is the one
-//! caller today.
+//! (C2), and derives each through the walk's derivation (C3). It returns
+//! whether the certificate holds, the first rejection in PRF-1's order, or
+//! the target not derived with the steps, which the place that owes the
+//! target rejects with its own rule [REL-6, PAR-3]. [`form`] judges, with no
+//! state, what comes first in that order: each step's formation and
+//! multiplicity and a named step's lookups. Neither entry depends on which
+//! place owes the target; the walk's local invariant (`invariant::local`) is
+//! the one caller today.
 //!
-//! A named step's instance is not formed: it is derived over the range fact
-//! or type invariant it names as a fact of the state. The fact sources
-//! (#471, #474) add such facts to the state unnamed, and finding the one a
-//! step names is #807's, so a certificate with a named step whose lookups
-//! pass stops as unsupported after its count of steps.
+//! A named step states the instance of the fact its name is found for, at
+//! its written values [PRF-2]. A range fact the lexical lookup finds is the
+//! fact of the state at the step that the relation formation formed for it,
+//! read at the point and over the versions the state holds it at, so a write
+//! after it does not change what its instance says. A type invariant is read
+//! over the first written value at the step.
 //!
-//! - [`recording`] keeps each certificate the active checker meets, as
-//!   written, for the compiler's tests.
+//! - [`recording`] holds each certificate the active checker meets, as
+//!   written, which the unit's contract table keeps for the walk and a
+//!   recording for the compiler's tests.
 //! - [`rejection`] holds the payloads PRF-1, PRF-2 and REL-6 carry, and each
 //!   condition's repair.
 
 pub(crate) mod recording;
 pub(crate) mod rejection;
 
-use super::derive::domain::{Domain, row_domain};
+use super::derive::Outcome as Derived;
 use super::derive::number::Num;
 use super::derive::problem::integer_constant;
-use super::derive::{Judgment, Outcome as Derived, Shortcuts, basis, judge as derive_one, judge_with};
 use super::relation::{
-    Bound, CompareOp, Exact, Formed, FormationFailure, Linear, Operand, OverI128, Read, Relation, Sum, Written,
+    Bound, CompareOp, Exact, Formed, FormationFailure, Linear, Operand, OverI128, Read, Relation, Root, Sum, Written,
     WrittenComparison, compare,
 };
-use super::state::facts::Fact;
+use super::sources::derivation::{Derivation as Deriving, Judged};
+use super::sources::operations::integer_domain;
+use super::sources::{Claim, Goal};
+use super::state::facts::{ClauseRoots, Fact, Instance, relation_keys};
 use super::state::values::ValueId;
 use super::state::{Point, State, StateFailure};
 use crate::NodePath;
@@ -137,7 +142,7 @@ pub(crate) enum Outcome {
     Rejected(Rejection),
     /// The steps hold and the target is not derived with them: the place
     /// that owes the target rejects [REL-6, PAR-3].
-    TargetNotDerived(Judgment),
+    TargetNotDerived(Judged),
     /// A form the new checker cannot judge yet: a compiler capability gap,
     /// never a source verdict.
     Unsupported(String),
@@ -153,14 +158,19 @@ enum Shape<'s> {
         multiplicity: Option<&'s Multiplicity>,
     },
     /// A named step whose name one lookup found, at as many values as its
-    /// instance takes; its instance is not formed.
-    Named,
+    /// instance takes: what the lookup found, whether it is the type
+    /// lookup, and the written values.
+    Named {
+        found: &'s Formed<Read>,
+        by_type: bool,
+        values: &'s [Operand],
+    },
 }
 
-/// A comparison step formed over the values of the entering state.
+/// A step formed over the values of the entering state.
 struct FormedStep {
-    /// The comparison the step derives.
-    derived: Relation<ValueId>,
+    /// What the step derives: a comparison, or a named step's instance.
+    claim: Claim,
     /// The comparison as DER-1 writes it over the entering values, where
     /// both sides are integers: what a multiplied step scales, and what a
     /// repeated step is compared by [PRF-1].
@@ -170,14 +180,25 @@ struct FormedStep {
 }
 
 impl FormedStep {
-    /// Whether two steps state one comparison once each is written as
-    /// DER-1 writes it, whatever their multiplicities [PRF-1]: a comparison
-    /// of integers by its bound, any other by its formed relation.
+    /// Whether two steps state one comparison or instance once each is
+    /// written as DER-1 writes it, whatever their multiplicities [PRF-1]: a
+    /// comparison of integers by its bound, any other comparison by its
+    /// formed relation, and an instance by its fact and values.
     fn repeats(&self, earlier: &Self) -> bool {
         match (&self.bound, &earlier.bound) {
             (Some(bound), Some(other)) => bound == other,
-            (None, None) => self.derived == earlier.derived,
+            (None, None) => self.claim == earlier.claim,
             _ => false,
+        }
+    }
+
+    /// The relation the step adds to its target's problem once derived,
+    /// before any fold.
+    fn fact(&self) -> Option<Fact> {
+        match &self.claim {
+            Claim::Relation(relation) => Some(Fact::Relation(relation.clone())),
+            Claim::Instance(instance) => Some(Fact::Instance(instance.clone())),
+            Claim::Clause { .. } => None,
         }
     }
 }
@@ -243,8 +264,8 @@ fn shapes(steps: &[Step]) -> Result<Vec<Shape<'_>>, Fault> {
                 })
             }
             Premise::Named(named) => {
-                lookup(step, named)?;
-                Ok(Shape::Named)
+                let (found, by_type, values) = lookup(step, named)?;
+                Ok(Shape::Named { found, by_type, values })
             }
             Premise::Unread(why) => Err(Fault::Unsupported(format!("the step {} is not read: {why}", step.spelling))),
         })
@@ -252,30 +273,22 @@ fn shapes(steps: &[Step]) -> Result<Vec<Shape<'_>>, Fault> {
 }
 
 /// Judges the certificate `steps` written for `target` at `point`, the
-/// entering state [PRF-1].
-pub(crate) fn judge(state: &mut State<'_>, point: Point, target: &Target, steps: &[Step]) -> Result<Outcome, StateFailure> {
+/// entering state [PRF-1], by `derivation`.
+pub(crate) fn judge(
+    state: &mut State<'_>,
+    derivation: &mut dyn Deriving,
+    point: Point,
+    target: &Target,
+    steps: &[Step],
+) -> Result<Outcome, StateFailure> {
     // 1. Each step's formation and its multiplicity, in source order; a
     // named step's lookups and count are judged as it forms [PRF-2].
     let shapes = match shapes(steps) {
         Ok(shapes) => shapes,
         Err(fault) => return Ok(fault.outcome()),
     };
-    let mut formed = Vec::with_capacity(steps.len());
-    for shape in &shapes {
-        formed.push(match shape {
-            Shape::Comparison {
-                relation,
-                bound,
-                multiplicity,
-            } => match on_values(state, point, relation, *bound, *multiplicity) {
-                Ok(formed) => Some(formed),
-                Err(fault) => return Ok(fault.outcome()),
-            },
-            Shape::Named => None,
-        });
-    }
     // 2. Redundancy: the basis decides the target with no step [DER-3].
-    if !steps.is_empty() && basis(state, point, Some(&target.goal))? {
+    if !steps.is_empty() && derivation.basis(state, point, &target.goal)? {
         return Ok(rejected(Prf1 {
             node: target.node.clone(),
             step: None,
@@ -300,13 +313,25 @@ pub(crate) fn judge(state: &mut State<'_>, point: Point, target: &Target, steps:
             repair: vec![Alternative::SplitTarget],
         }));
     }
-    // A named step's instance is neither compared nor derived (see the
-    // module's documentation).
-    let Some(formed) = formed.into_iter().collect::<Option<Vec<_>>>() else {
-        return Ok(Outcome::Unsupported(
-            "a named step's instance needs its range fact or type invariant as a fact of the state, and the new state holds neither yet".to_owned(),
-        ));
-    };
+    // Each step over the values of the entering state: a comparison's reads,
+    // and a named step's instance at its written values [PRF-2]. A read the
+    // state names no value for is the compiler's gap, after every condition
+    // that needs no value.
+    let mut formed = Vec::with_capacity(steps.len());
+    for shape in &shapes {
+        let step = match shape {
+            Shape::Comparison {
+                relation,
+                bound,
+                multiplicity,
+            } => on_values(state, point, relation, *bound, *multiplicity),
+            Shape::Named { found, by_type, values } => named(state, point, found, *by_type, values),
+        };
+        match step {
+            Ok(step) => formed.push(step),
+            Err(fault) => return Ok(fault.outcome()),
+        }
+    }
     for (later, step) in formed.iter().enumerate() {
         if let Some(earlier) = formed[..later].iter().position(|other| step.repeats(other)) {
             return Ok(rejected(Prf1 {
@@ -326,22 +351,34 @@ pub(crate) fn judge(state: &mut State<'_>, point: Point, target: &Target, steps:
     // in source order.
     let mut added = Vec::with_capacity(formed.len());
     for (step, written) in formed.iter().zip(steps) {
-        let judgment = derive_one(state, point, &step.derived)?;
-        if judgment.outcome != Derived::Proved {
-            return Ok(rejected(step_not_derived(state, written, &judgment)));
+        let posed = Goal {
+            claim: step.claim.clone(),
+            assuming: Vec::new(),
+        };
+        let Some(judged) = derivation.judge(state, point, &posed)? else {
+            return Ok(Outcome::Unsupported(format!(
+                "the derivation forms no problem of the step {}",
+                written.spelling
+            )));
+        };
+        if judged.outcome != Derived::Proved {
+            return Ok(rejected(step_not_derived(state, written, &judged)));
         }
-        let relation = match &step.multiplied {
-            None => step.derived.clone(),
+        let fact = match &step.multiplied {
+            None => match step.fact() {
+                Some(fact) => fact,
+                None => return Ok(Outcome::Unsupported(format!("the step {} states a range clause", written.spelling))),
+            },
             Some((factor, multiplicity)) => {
                 // A side that is no integer has no exact multiplication with
                 // the multiplicity: the product with its first value folds
                 // to nothing, and no binding can give one.
                 let folded = match &step.bound {
-                    Some(bound) => fold(state, point, bound, factor)?,
+                    Some(bound) => fold(state, derivation, point, bound, factor)?,
                     None => Folded::Unfolded { term: 1 },
                 };
                 match folded {
-                    Folded::Relation(relation) => relation,
+                    Folded::Relation(relation) => Fact::Relation(relation),
                     Folded::Unfolded { term } => {
                         let repair = if step.bound.is_some() {
                             Alternative::BindProduct {
@@ -366,14 +403,20 @@ pub(crate) fn judge(state: &mut State<'_>, point: Point, target: &Target, steps:
                 }
             }
         };
-        added.push(Fact::Relation(relation));
+        added.push(fact);
     }
     // 5. The target, with every step's relation added to its problem.
-    let judgment = judge_with(state, point, &added, &target.goal, Shortcuts::On)?;
-    Ok(if judgment.outcome == Derived::Proved {
+    let posed = Goal {
+        claim: Claim::Relation(target.goal.clone()),
+        assuming: added,
+    };
+    let Some(judged) = derivation.judge(state, point, &posed)? else {
+        return Ok(Outcome::Unsupported("the derivation forms no problem of the target".to_owned()));
+    };
+    Ok(if judged.outcome == Derived::Proved {
         Outcome::Holds
     } else {
-        Outcome::TargetNotDerived(judgment)
+        Outcome::TargetNotDerived(judged)
     })
 }
 
@@ -387,7 +430,7 @@ fn rejected(payload: Prf1) -> Outcome {
 /// An open step's residual names, after the step, each join whose choice
 /// the derivation left undecided, described in words: a join has no source
 /// spelling.
-fn step_not_derived(state: &State<'_>, step: &Step, judgment: &Judgment) -> Prf1 {
+fn step_not_derived(state: &State<'_>, step: &Step, judgment: &Judged) -> Prf1 {
     let (disposition, repair) = match &judgment.outcome {
         Derived::Refuted => (
             Disposition::Refuted,
@@ -458,10 +501,124 @@ fn on_values(
         Some(multiplicity) => Some((factor(state, point, multiplicity)?, multiplicity.spelling().to_owned())),
     };
     Ok(FormedStep {
-        derived,
+        claim: Claim::Relation(derived),
         bound,
         multiplied,
     })
+}
+
+/// Forms a named step's instance at its written values in the entering
+/// state [PRF-2]: of the range fact of the state its lexical lookup finds,
+/// read where the state holds it, or of the invariant the first value's
+/// type declares, over that value.
+fn named(
+    state: &mut State<'_>,
+    point: Point,
+    found: &Formed<Read>,
+    by_type: bool,
+    values: &[Operand],
+) -> Result<FormedStep, Fault> {
+    let mut written = Vec::with_capacity(values.len());
+    for operand in values {
+        let value = match operand {
+            Operand::Place(read, _) => state.value_of(point, read)?,
+            Operand::Integer(linear, CheckedType::Integer(ty)) if linear.terms.is_empty() => {
+                state.constant(*ty, linear.constant)?
+            }
+            Operand::Integer(linear, _) => state.linear_value(point, linear)?,
+        };
+        written.push(value.ok_or_else(|| Fault::Unsupported("the state names no value for a named step's value".to_owned()))?);
+    }
+    let claim = if by_type {
+        let Some((first, rest)) = written.split_first() else {
+            return Err(Fault::Unsupported("a named step found by its first value's type has no value".to_owned()));
+        };
+        let roots = binder_roots(found, *first);
+        match found {
+            Formed::Plain(relation) => Claim::Relation(
+                over_values(relation, &mut |read| state.clause_value(point, &roots, &[], read))?.ok_or_else(|| {
+                    Fault::Unsupported("the state names no value for a read of a type invariant".to_owned())
+                })?,
+            ),
+            Formed::Forall(clause) => Claim::Instance(Instance {
+                clause: clause.clone(),
+                at: point,
+                roots,
+                values: rest.to_vec(),
+            }),
+        }
+    } else {
+        let Formed::Forall(clause) = found else {
+            return Err(Fault::Unsupported("the lexical lookup found no range fact".to_owned()));
+        };
+        let Some((at, roots)) = held_clause(state, point, clause)? else {
+            return Err(Fault::Unsupported(
+                "the range fact a named step names is no fact of the state at the step".to_owned(),
+            ));
+        };
+        Claim::Instance(Instance {
+            clause: clause.clone(),
+            at,
+            roots,
+            values: written,
+        })
+    };
+    Ok(FormedStep {
+        claim,
+        bound: None,
+        multiplied: None,
+    })
+}
+
+/// Where the state holds the range clause `clause` at `point`, under any
+/// join's condition: the point its reads are read at, and its roots.
+fn held_clause(
+    state: &mut State<'_>,
+    point: Point,
+    clause: &super::relation::RangeClause<Read>,
+) -> Result<Option<(Point, ClauseRoots)>, StateFailure> {
+    for fact in state.facts(point)? {
+        let mut inner = &fact;
+        while let Fact::Guarded { fact, .. } = inner {
+            inner = fact.as_ref();
+        }
+        if let Fact::Clause { clause: held, at, roots } = inner
+            && held == clause
+        {
+            return Ok(Some((*at, roots.clone())));
+        }
+    }
+    Ok(None)
+}
+
+/// The roots a type invariant's binder, the parameter 0, stands for: `first`
+/// at every version the invariant reads it at [PRF-2].
+fn binder_roots(found: &Formed<Read>, first: ValueId) -> ClauseRoots {
+    let mut reads = Vec::new();
+    match found {
+        Formed::Plain(relation) => relation_keys(relation, &mut reads),
+        Formed::Forall(clause) => {
+            for (lower, upper) in &clause.binders {
+                reads.extend(lower.terms.iter().chain(&upper.terms).map(|(read, _)| read.clone()));
+            }
+            for relation in clause.guards.iter().chain(&clause.conclusions) {
+                relation_keys(relation, &mut reads);
+            }
+        }
+    }
+    let mut roots: ClauseRoots = Vec::new();
+    let mut pending = reads;
+    while let Some(read) = pending.pop() {
+        for step in &read.steps {
+            if let super::relation::Step::Index(offset) = step {
+                pending.extend(offset.terms.iter().map(|(read, _)| read.clone()));
+            }
+        }
+        if read.root == Root::Parameter(0) && !roots.iter().any(|(_, version, _)| *version == read.version) {
+            roots.push((Root::Parameter(0), read.version, first));
+        }
+    }
+    roots
 }
 
 /// `bound` over the values its reads name at `point`, terms that name one
@@ -614,7 +771,13 @@ enum Folded {
 /// of e is the result of an exact multiplication of n and w, in either
 /// order, applied on every path to the step [STATE-3] where its domain is
 /// derived [OP-17].
-fn fold(state: &mut State<'_>, point: Point, bound: &Bound<ValueId>, factor: &Factor) -> Result<Folded, StateFailure> {
+fn fold(
+    state: &mut State<'_>,
+    derivation: &mut dyn Deriving,
+    point: Point,
+    bound: &Bound<ValueId>,
+    factor: &Factor,
+) -> Result<Folded, StateFailure> {
     let written = match bound.op {
         CompareOp::Eq => Written::Equal,
         CompareOp::Le => Written::LessEqual,
@@ -629,7 +792,7 @@ fn fold(state: &mut State<'_>, point: Point, bound: &Bound<ValueId>, factor: &Fa
         Factor::Const(value) => sum.add_scaled(&Sum::constant(Exact::from(e.constant)), &value.exact()),
     }
     for (term, (value, coefficient)) in e.terms.iter().enumerate() {
-        match product(state, point, factor, *value)? {
+        match product(state, derivation, point, factor, *value)? {
             Product::Result(result) => sum.add_term(result, &Exact::from(*coefficient)),
             Product::Missing => return Ok(Folded::Unfolded { term: term + 1 }),
             Product::Two => {
@@ -662,7 +825,13 @@ enum Product {
 /// one. Applications are grouped by their result, which their operands'
 /// order selects [STATE-3], and each group covers the paths or not on its
 /// own; an application that lies on no path to the point covers nothing.
-fn product(state: &mut State<'_>, point: Point, factor: &Factor, value: ValueId) -> Result<Product, StateFailure> {
+fn product(
+    state: &mut State<'_>,
+    derivation: &mut dyn Deriving,
+    point: Point,
+    factor: &Factor,
+    value: ValueId,
+) -> Result<Product, StateFailure> {
     let form = state.form();
     let mut applied = std::collections::BTreeMap::<ValueId, Vec<Point>>::new();
     for (block, body) in form.blocks.iter().enumerate() {
@@ -674,7 +843,7 @@ fn product(state: &mut State<'_>, point: Point, factor: &Factor, value: ValueId)
             let IrInstruction::Define {
                 result,
                 operation:
-                    operation @ IrOperation::Integer {
+                    IrOperation::Integer {
                         operation: IrIntegerOperation::MultiplyExact,
                         arguments,
                         ..
@@ -698,7 +867,20 @@ fn product(state: &mut State<'_>, point: Point, factor: &Factor, value: ValueId)
                 continue;
             }
             let at = Point { block, index };
-            if row_domain(state, at, operation, &operands)? == Domain::Derived {
+            // [OP-17] the row's domain, derived at the application.
+            let domain = match state.type_of(operands[0]) {
+                Some(ty @ CheckedType::Integer(_)) => {
+                    integer_domain(IrIntegerOperation::MultiplyExact, ty, &operands)
+                }
+                _ => None,
+            };
+            let Some(domain) = domain else {
+                continue;
+            };
+            let derived = derivation
+                .judge(state, at, &Goal::relation(domain))?
+                .is_some_and(|judged| judged.outcome == Derived::Proved);
+            if derived {
                 applied.entry(state.class(*result)?).or_default().push(at);
             }
         }
@@ -745,8 +927,9 @@ fn covers(state: &State<'_>, applications: &[Point], point: Point) -> bool {
 }
 
 /// A named step's lookups [PRF-2]: its name found by exactly one lookup, at
-/// as many values as the instance takes.
-fn lookup(step: &Step, named: &Named) -> Result<(), Fault> {
+/// as many values as the instance takes; what the lookup found, whether it
+/// is the type lookup, and the values.
+fn lookup<'s>(step: &Step, named: &'s Named) -> Result<(&'s Formed<Read>, bool, &'s [Operand]), Fault> {
     let mut found_by = Vec::new();
     if named.lexical.is_some() {
         found_by.push(Lookup::Lexical);
@@ -804,7 +987,7 @@ fn lookup(step: &Step, named: &Named) -> Result<(), Fault> {
             },
         ));
     }
-    Ok(())
+    Ok((found, by_type, values))
 }
 
 /// A relation over the values `value` names for its reads; `None` where a

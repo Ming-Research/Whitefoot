@@ -1,7 +1,7 @@
 //! One check of every conformance case with the new checker's recordings on,
 //! shared by the tests that read them: the type properties (C11), the
 //! relation formation (C5), the state (C2), the fact sources over it (C4),
-//! the derivation over it with each certificate it records (C3, C6), the
+//! which judge each certificate (C6), the derivation over it (C3), the
 //! overlap permission (C9) and the redundancy judgments over the forms it
 //! keeps (C8), each beside the active checker, which stays the acceptance
 //! path.
@@ -60,14 +60,16 @@ fn case_records(path: &Path) -> CaseRecords {
     let relations = Relations::start();
     let states = States::with_sources_and_forms();
     let permissions = Permissions::start();
+    // Recorded while the case is checked, for the derivation's recording to
+    // read whether a certificate is written after each local invariant.
     let certificates = Certificates::start();
     let refusal = check_case(path);
     let (properties, relations, permissions) = (properties.finish(), relations.finish(), permissions.finish());
-    let certificates = certificates.finish();
+    drop(certificates);
     let (states, kept) = states.finish();
     // Judged once every recording has finished, so that forming the kept
     // forms' states again records nothing.
-    let redundancy = judge_forms(&kept, &relations, &certificates, 2).map_err(|failure| failure.0);
+    let redundancy = judge_forms(&kept, &relations, 2).map_err(|failure| failure.0);
     CaseRecords {
         case: path.to_path_buf(),
         refusal,
@@ -317,10 +319,13 @@ fn no_obligation_the_old_checker_refutes_is_proved_by_the_new() {
             if at_invariant && let Ok(summary) = &record.derivation {
                 for posed in &summary.invariants {
                     let holds = if posed.certificate {
-                        summary
-                            .certified
-                            .iter()
-                            .any(|row| row.node == posed.node && row.verdict == Ok(Certified::Holds))
+                        record.judged.iter().flatten().any(|judged| {
+                            judged
+                                .sources
+                                .certificates
+                                .iter()
+                                .any(|row| row.node == posed.node && row.verdict == Ok(Certified::Holds))
+                        })
                     } else {
                         posed.outcome == Some(Outcome::Proved)
                     };
@@ -435,7 +440,7 @@ fn certificate_corpus() -> &'static [CertificateCase] {
         }
         over_cases(&cases, |path| {
             let relations = Relations::start();
-            let states = States::keeping(&[]);
+            let states = States::with_sources_and_forms();
             let certificates = Certificates::start();
             let refusal = check_case(path);
             let (states, _) = states.finish();
@@ -591,10 +596,10 @@ fn verdict_words(verdict: &Result<Certified, NotPosed>) -> String {
 
 /// [PRF-1, PRF-2] every certificate of both case directories is judged
 /// beside the active checker and against its target: each local
-/// invariant's certificate is judged on the stand-in's facts twice, the
+/// invariant's certificate is judged by the fact sources' walk, twice, the
 /// second time on a state formed again, with no internal failure and the
-/// same verdict, and one whose function has no state by its formation
-/// alone; and no case whose ledger target rejects citing PRF-1 or PRF-2
+/// same verdict (the state recording's `judge_twice`), and one whose
+/// function has no state by its formation alone; and no case whose ledger target rejects citing PRF-1 or PRF-2
 /// has every certificate it judges holding. A row per certificate gives its
 /// case, function, invariant, the active checker's conclusion, the target
 /// and the new verdict, and a case that writes a step and records no
@@ -607,7 +612,7 @@ fn every_certificate_is_judged_beside_the_old_checker_and_its_target() {
     let mut rows = BTreeSet::new();
     let mut failures = Vec::new();
     let mut tally = BTreeMap::<String, usize>::new();
-    let (mut judged, mut skipped) = (0_usize, 0_usize);
+    let mut judged = 0_usize;
     for case in certificate_corpus() {
         let id = case_id(&case.case);
         let target = targets.get(&id);
@@ -623,16 +628,15 @@ fn every_certificate_is_judged_beside_the_old_checker_and_its_target() {
         let mut reached = BTreeSet::new();
         let mut recorded = 0_usize;
         for record in &case.states {
-            let summary = match &record.derivation {
-                Ok(summary) => summary,
-                Err(failure) if record.outcome.is_ok() => {
+            let sources = match &record.judged {
+                Some(Ok(walked)) => &walked.sources,
+                Some(Err(failure)) if record.outcome.is_ok() => {
                     failures.push(format!("{id}\t{}\tthe judgment fails: {}", record.function, failure.0));
                     continue;
                 }
-                Err(_) => continue,
+                Some(Err(_)) | None => continue,
             };
-            skipped += summary.skipped;
-            for row in &summary.certified {
+            for row in &sources.certificates {
                 reached.insert(row.node.clone());
                 let words = verdict_words(&row.verdict);
                 *tally
@@ -699,7 +703,7 @@ fn every_certificate_is_judged_beside_the_old_checker_and_its_target() {
         }
     }
     eprintln!(
-        "certificates over the corpus: {} cases, {} rows, {judged} judged, {skipped} stand-in facts skipped, {tally:?}\ncase\tfunction\tinvariant\tactive checker\ttarget\tnew checker\n{}",
+        "certificates over the corpus: {} cases, {} rows, {judged} judged, {tally:?}\ncase\tfunction\tinvariant\tactive checker\ttarget\tnew checker\n{}",
         certificate_corpus().len(),
         rows.len(),
         rows.iter().cloned().collect::<Vec<_>>().join("\n")

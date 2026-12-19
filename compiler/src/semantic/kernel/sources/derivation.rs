@@ -38,7 +38,7 @@ impl Judged {
     #[cfg_attr(not(test), expect(dead_code, reason = "the exhaustive audit runs answer a goal as a whole"))]
     pub(crate) fn whole(outcome: Outcome, goal: &Goal) -> Self {
         let residual = match (&outcome, &goal.claim) {
-            (Outcome::Proved, _) | (_, Claim::Clause { .. }) => Vec::new(),
+            (Outcome::Proved, _) | (_, Claim::Clause { .. } | Claim::Instance(_)) => Vec::new(),
             (_, Claim::Relation(relation)) => vec![relation.clone()],
         };
         Self { outcome, residual }
@@ -58,14 +58,19 @@ pub(crate) trait Derivation {
 
     /// The outcome of `goal` in the state at `point`, with what remains of
     /// it [DER-1]; `None` where the derivation declines the goal, as the one
-    /// derivation declines a range clause's, whose instances it does not
-    /// form yet (C6).
+    /// derivation declines a range clause's: it derives a clause's instance
+    /// at given values, never the clause at every value of its range, and an
+    /// instance whose clause forms over none of the problem's atoms.
     fn judge(&mut self, state: &mut State<'_>, point: Point, goal: &Goal) -> Result<Option<Judged>, StateFailure>;
 
     /// Whether the facts at `point` are contradictory by the theory step
     /// with no branch split [OP-18], where an operation row publishes
     /// nothing [OP-17].
     fn contradictory_with_no_split(&mut self, state: &mut State<'_>, point: Point) -> Result<bool, StateFailure>;
+
+    /// Whether the basis at `point` decides `relation` [DER-3], which makes
+    /// a certificate written for it redundant [PRF-1].
+    fn basis(&mut self, state: &mut State<'_>, point: Point, relation: &Relation<ValueId>) -> Result<bool, StateFailure>;
 
     /// Whether the state at `point` is contradictory [STATE-1].
     fn contradictory(&mut self, state: &mut State<'_>, point: Point) -> Result<bool, StateFailure>;
@@ -177,10 +182,23 @@ impl Derivation for One {
     }
 
     /// The goal's positive domain atoms are derived by their rows' Domain
-    /// cells as well [OP-17]; what remains is spelled as the goal is.
+    /// cells as well [OP-17]; what remains is spelled as the goal is. An
+    /// instance of a range clause at written values is derived whole [PRF-2].
     fn judge(&mut self, state: &mut State<'_>, point: Point, goal: &Goal) -> Result<Option<Judged>, StateFailure> {
-        let Claim::Relation(relation) = &goal.claim else {
-            return Ok(None);
+        let relation = match &goal.claim {
+            Claim::Relation(relation) => relation,
+            Claim::Instance(instance) => {
+                let Some(judgment) = derive::judge_instance(state, point, &goal.assuming, instance, self.shortcuts)?
+                else {
+                    return Ok(None);
+                };
+                self.work = derive::add(self.work, judgment.work);
+                return Ok(Some(Judged {
+                    outcome: judgment.outcome,
+                    residual: Vec::new(),
+                }));
+            }
+            Claim::Clause { .. } => return Ok(None),
         };
         let parts = match relation {
             Relation::And(parts) => parts.clone(),
@@ -222,6 +240,13 @@ impl Derivation for One {
         self.work = derive::add(self.work, work);
         Ok(contradictory)
     }
+
+    fn basis(&mut self, state: &mut State<'_>, point: Point, relation: &Relation<ValueId>) -> Result<bool, StateFailure> {
+        let facts = state.facts(point)?;
+        let (decided, theory) = derive::basis_with(state, point, &facts, Some(relation))?;
+        self.work = derive::add(self.work, Work { theory, ..Work::default() });
+        Ok(decided)
+    }
 }
 
 /// The derivation the corpus test runs the sources under: each integer value
@@ -252,6 +277,11 @@ impl Derivation for TypeRanges {
     }
 
     fn contradictory(&mut self, _: &mut State<'_>, _: Point) -> Result<bool, StateFailure> {
+        Ok(false)
+    }
+
+    /// The types' ranges alone decide no target of a certificate.
+    fn basis(&mut self, _: &mut State<'_>, _: Point, _: &Relation<ValueId>) -> Result<bool, StateFailure> {
         Ok(false)
     }
 }

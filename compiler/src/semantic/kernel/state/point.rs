@@ -2,9 +2,10 @@
 //! there.
 
 use super::super::relation::{Linear, Read, Root, Step as ReadStep, Version};
+use super::facts::ClauseRoots;
 use super::table::Subscripts;
 use super::types::Named;
-use super::values::{Path, Step, ValueId};
+use super::values::{Node, Path, Step, ValueId};
 use super::{Point, State, StateFailure};
 use crate::ir::{
     IrAnalysisInstruction, IrInstruction, IrIntegerOperation, IrOperation, IrPlaceId, IrRootId, IrRootKey,
@@ -274,6 +275,111 @@ impl State<'_> {
             } => self.entry_value(root, &path),
             ReadBase::Root { root, at: point, .. } => self.value_at(point, root, &path),
         }
+    }
+
+    /// A subscript of unknown value: the value a range clause's subscripts
+    /// are read at to find the version and path its read selects below
+    /// (`derive::problem`), no condition on it deciding where a write
+    /// meets it.
+    pub(crate) fn unspecified(&mut self) -> ValueId {
+        self.values.intern(Node::Unspecified)
+    }
+
+    /// The value a range clause's `read` names, read at `at`, `subscripts`
+    /// holding the value of each of its subscripts in order: a root in
+    /// `roots` at the read's version stands for its value there, its
+    /// referent's where the read begins with `^`, as [`super::facts::Fact::Clause`]
+    /// reads one; a row's application at its operands' values; and every
+    /// other root as [`Self::read_binding`] reads it at `at`. A bound
+    /// variable names no value here.
+    pub(crate) fn clause_read(
+        &mut self,
+        at: Point,
+        roots: &ClauseRoots,
+        read: &Read,
+        subscripts: &[ValueId],
+    ) -> Result<Option<ValueId>, StateFailure> {
+        if let Some((_, _, value)) = roots
+            .iter()
+            .find(|(root, version, _)| *root == read.root && *version == read.version)
+        {
+            let steps = match read.steps.first() {
+                Some(ReadStep::Referent) => &read.steps[1..],
+                _ => read.steps.as_slice(),
+            };
+            return self.read_from(ReadBase::Value(*value), steps, subscripts);
+        }
+        match &read.root {
+            Root::Bound(_) => Ok(None),
+            Root::Apply(application) => {
+                let mut operands = Vec::with_capacity(application.operands.len());
+                for operand in &application.operands {
+                    let Some(value) = self.clause_linear(at, roots, &[], operand)? else {
+                        return Ok(None);
+                    };
+                    operands.push(value);
+                }
+                let Some(applied) = super::super::sources::operations::application(self, &application.row, operands)?
+                else {
+                    return Ok(None);
+                };
+                self.read_from(ReadBase::Value(applied), &read.steps, subscripts)
+            }
+            _ => self.read_binding(at, read, subscripts),
+        }
+    }
+
+    /// The value a range clause's `read` names at the values `bound` of its
+    /// bound variables, each subscript read as [`Self::clause_linear`] reads
+    /// it, as [`Self::clause_read`] reads the rest.
+    pub(crate) fn clause_value(
+        &mut self,
+        at: Point,
+        roots: &ClauseRoots,
+        bound: &[ValueId],
+        read: &Read,
+    ) -> Result<Option<ValueId>, StateFailure> {
+        if let Root::Bound(position) = read.root {
+            return Ok(if read.steps.is_empty() {
+                bound.get(position as usize).copied()
+            } else {
+                None
+            });
+        }
+        let mut subscripts = Vec::new();
+        for step in &read.steps {
+            if let ReadStep::Index(offset) = step {
+                let Some(index) = self.clause_linear(at, roots, bound, offset)? else {
+                    return Ok(None);
+                };
+                subscripts.push(index);
+            }
+        }
+        self.clause_read(at, roots, read, &subscripts)
+    }
+
+    /// The value of an affine sum of a range clause's reads at the values
+    /// `bound` of its bound variables: a constant sum the program's constant
+    /// of the subscript type `u64`, and any other through the exact `+` and
+    /// `-` rows, as [`Self::affine`] gives one.
+    pub(crate) fn clause_linear(
+        &mut self,
+        at: Point,
+        roots: &ClauseRoots,
+        bound: &[ValueId],
+        linear: &Linear<Read>,
+    ) -> Result<Option<ValueId>, StateFailure> {
+        if linear.terms.is_empty() {
+            return self.constant(crate::semantic::model::IntegerType::U64, linear.constant);
+        }
+        let mut terms = Vec::with_capacity(linear.terms.len());
+        for (read, coefficient) in &linear.terms {
+            let Some(value) = self.clause_value(at, roots, bound, read)? else {
+                return Ok(None);
+            };
+            terms.push((value, *coefficient));
+        }
+        self.affine(&terms, linear.constant)
     }
 
     /// The value of an affine sum of reads at `point`.

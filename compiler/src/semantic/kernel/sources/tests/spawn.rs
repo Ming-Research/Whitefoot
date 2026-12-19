@@ -55,6 +55,10 @@ impl Derivation for Relations {
     fn contradictory(&mut self, state: &mut State<'_>, point: Point) -> Result<bool, StateFailure> {
         Ok(derive::contradictory(state, point)?.0)
     }
+
+    fn basis(&mut self, state: &mut State<'_>, point: Point, relation: &Relation<ValueId>) -> Result<bool, StateFailure> {
+        derive::basis(state, point, Some(relation))
+    }
 }
 
 fn source(case: &str) -> String {

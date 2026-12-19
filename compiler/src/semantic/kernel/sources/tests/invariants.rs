@@ -15,11 +15,12 @@ use crate::ir::{
     IrOperation, IrPlaceId, IrProof, IrRootId, IrRootKey, IrTerminator, IrValueId,
 };
 use crate::semantic::CheckedPlaceRoot;
+use crate::semantic::kernel::certificate::{self, rejection::{Condition, Rejection}};
 use crate::semantic::kernel::derive::Outcome;
 use crate::semantic::kernel::derive::instances::Ceiling;
 use crate::semantic::kernel::invariant::{Subject, carried, lift};
 use crate::semantic::kernel::relation::{
-    DomainSide, Formed, Linear, Read, Root, Step as ReadStep, Version, Written,
+    DomainSide, Formed, Linear, Read, Relation, Root, Step as ReadStep, Version, Written,
 };
 use crate::semantic::kernel::sources::audit::audit;
 use crate::semantic::kernel::sources::derivation::{Derivation, Judged, type_interval};
@@ -693,25 +694,42 @@ fn a_local_invariant_is_a_fact_only_once_derived() {
     }
 }
 
-/// [PRF-1] a local invariant with a written certificate that is not
-/// derived without it is listed, the walk handing the certificate block
-/// no certificate; derived without it, it is answered and a fact.
+/// [PRF-1] a local invariant with a written certificate is judged by it at
+/// its point: answered as proved and a fact from the next point where every
+/// step and the target are derived, and answered as not proved, its
+/// certificate rejected at the step not derived and no fact, where a step
+/// is not.
 #[test]
-fn a_certificate_not_needed_is_answered_and_one_needed_is_listed() {
-    for (outcome, derived) in [(Outcome::Proved, true), (Outcome::Open { undecided: Vec::new() }, false)] {
-        with_sources_of(PROBE, "probe", &mut Scripted::all(outcome), |kept, _, sources| {
+fn a_certificate_is_judged_by_its_steps() {
+    for (outcome, holds) in [(Outcome::Proved, true), (Outcome::Open { undecided: Vec::new() }, false)] {
+        with_sources_of(PROBE, "probe", &mut Scripted::all(outcome), |kept, state, sources| {
             let records = records_of(kept, RecordKind::LocalInvariant);
             let [record] = records.as_slice() else {
                 panic!("one local invariant: {records:?}");
             };
-            let listed = sources.unanswered.contains(&(*record, Unsupported::Certificate));
-            assert_eq!(listed, !derived, "{:?}", sources.unanswered);
-            assert_eq!(
-                matches!(sources.answers[*record as usize], Slot::One(_)),
-                derived,
-                "{:?}",
-                sources.answers[*record as usize]
-            );
+            let [certified] = sources.certificates.as_slice() else {
+                panic!("one certificate judged: {:?}", sources.certificates);
+            };
+            assert_eq!(certified.name, "bounded");
+            match &certified.verdict {
+                Ok(certificate::Outcome::Holds) => assert!(holds, "{certified:?}"),
+                Ok(certificate::Outcome::Rejected(Rejection::Prf1(payload))) => {
+                    assert!(!holds, "{certified:?}");
+                    assert_eq!(payload.condition, Condition::Derivation, "{payload:?}");
+                    assert_eq!(payload.step.as_deref(), Some("use valid(i);"), "{payload:?}");
+                }
+                other => panic!("a verdict of the steps: {other:?}"),
+            }
+            let Slot::One(answer) = &sources.answers[*record as usize] else {
+                panic!("answered: {:?}", sources.answers[*record as usize]);
+            };
+            assert_eq!(answer.outcome == Outcome::Proved, holds, "{answer:?}");
+            let Claim::Relation(relation) = &answer.goal.claim else {
+                panic!("a relation: {answer:?}");
+            };
+            let at = record_point(kept, RecordKind::LocalInvariant);
+            let fact = Fact::Relation(relation.clone());
+            assert_eq!(state.facts(next(at)).expect("facts").contains(&fact), holds, "from the next point");
         });
     }
 }
@@ -744,6 +762,10 @@ impl Derivation for Watching {
     }
 
     fn contradictory(&mut self, _: &mut State<'_>, _: Point) -> Result<bool, StateFailure> {
+        Ok(false)
+    }
+
+    fn basis(&mut self, _: &mut State<'_>, _: Point, _: &Relation<ValueId>) -> Result<bool, StateFailure> {
         Ok(false)
     }
 }

@@ -8,7 +8,7 @@
 
 #[cfg_attr(
     not(test),
-    expect(dead_code, reason = "certificates are judged beside the active checker, and only the compiler's tests read their verdicts; the checker records them as written")
+    expect(dead_code, reason = "the walk judges certificates beside the active checker, and only the compiler's tests read their verdicts, their formation with no state and their recording")
 )]
 pub(crate) mod certificate;
 pub(crate) mod derive;

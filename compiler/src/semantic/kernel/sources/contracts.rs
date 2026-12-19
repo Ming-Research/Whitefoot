@@ -14,9 +14,11 @@ use std::collections::HashMap;
 use super::obligations::{DraftKind, Formed, RecordKind};
 use super::operations::{relation, sum};
 use super::{Claim, Goal, Unsupported, Walk};
-use crate::NodePath;
 use crate::ir::{IrAnalysisCall, IrAnalysisInstruction, IrInstruction};
 use crate::ir::IrValueId;
+use crate::semantic::kernel::certificate::Step as CertificateStep;
+use crate::semantic::kernel::certificate::recording::{Lookups, NotPosed, TypeInvariantName, WrittenCertificate};
+use crate::{DeclarationId, NodePath};
 use crate::semantic::kernel::relation::{
     Formed as FormedRelation, Linear, RangeClause, Read, Relation, Root, Step as ReadStep, Version, Written,
 };
@@ -58,8 +60,10 @@ pub(crate) enum ClauseKind {
 
 /// Every function's formed requirements, postconditions and loop header and
 /// local invariants, and every type's declared invariants, each in source
-/// order: one table per checked unit, which the relation formation fills as
-/// it forms each relation, before any body's sources read it.
+/// order, with the certificate written after each local invariant and each
+/// type invariant's name: one table per checked unit, which the relation
+/// formation fills as it forms each relation, before any body's sources read
+/// it.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct ContractTable {
     requires: HashMap<FunctionId, Vec<Contract>>,
@@ -69,6 +73,10 @@ pub(crate) struct ContractTable {
     /// Each type's declared invariants, formed over their binder
     /// `Parameter(0)` [REL-3].
     invariants: HashMap<NominalId, Vec<Contract>>,
+    /// Each local invariant's certificate as written [PRF-1], by function.
+    certificates: HashMap<FunctionId, Vec<WrittenCertificate>>,
+    /// Each type invariant's name, by the struct that declares it [PRF-2].
+    invariant_names: Vec<TypeInvariantName>,
 }
 
 impl ContractTable {
@@ -89,6 +97,67 @@ impl ContractTable {
     /// `Parameter(0)`, unless it has one already.
     pub(crate) fn add_invariant(&mut self, nominal: NominalId, contract: Contract) {
         keep(self.invariants.entry(nominal).or_default(), contract);
+    }
+
+    /// Keeps the certificate written after a local invariant of `function`,
+    /// unless one is kept for that invariant already.
+    pub(crate) fn add_certificate(&mut self, function: FunctionId, certificate: WrittenCertificate) {
+        let certificates = self.certificates.entry(function).or_default();
+        if !certificates.iter().any(|kept| kept.invariant == certificate.invariant) {
+            certificates.push(certificate);
+        }
+    }
+
+    /// Keeps a type invariant's name, unless it is kept already.
+    pub(crate) fn add_invariant_name(&mut self, name: TypeInvariantName) {
+        if !self
+            .invariant_names
+            .iter()
+            .any(|kept| kept.declaration == name.declaration && kept.name == name.name)
+        {
+            self.invariant_names.push(name);
+        }
+    }
+
+    /// The certificate written after the local invariant of `function` at
+    /// `invariant`, its statement.
+    pub(crate) fn certificate(&self, function: FunctionId, invariant: &NodePath) -> Option<&WrittenCertificate> {
+        self.certificates
+            .get(&function)?
+            .iter()
+            .find(|certificate| certificate.invariant == *invariant)
+    }
+
+    /// The steps of `certificate`, written in `function`, with what each
+    /// named step's lookups find in this table [PRF-2].
+    pub(crate) fn steps(&self, function: FunctionId, certificate: &WrittenCertificate) -> Result<Vec<CertificateStep>, NotPosed> {
+        certificate.steps(&TableLookups { table: self, function })
+    }
+
+    /// The invariant named `name` that the struct `declaration` declares,
+    /// formed over its binder as the parameter 0, or why it is not formed;
+    /// `None` where it declares none of that name [PRF-2].
+    pub(crate) fn type_invariant(
+        &self,
+        name: &str,
+        declaration: DeclarationId,
+    ) -> Option<Result<FormedRelation<Read>, String>> {
+        let named = self
+            .invariant_names
+            .iter()
+            .find(|named| named.declaration == declaration && named.name == name)?;
+        // Every instance of the struct declares the invariant at one node,
+        // substituted [FN-2]; the instance of the least type is read.
+        let mut nominals = self.invariants.keys().copied().collect::<Vec<_>>();
+        nominals.sort_unstable();
+        Some(
+            nominals
+                .iter()
+                .flat_map(|nominal| self.invariants(*nominal))
+                .find(|contract| contract.node == named.node)
+                .ok_or_else(|| "the new formation formed no invariant for the name".to_owned())
+                .and_then(|contract| contract.formed.clone()),
+        )
     }
 
     /// The invariants the type `nominal` declares, in declaration order.
@@ -130,6 +199,28 @@ impl ContractTable {
         self.postconditions(function)
             .iter()
             .find(|contract| contract.node == *block)
+    }
+}
+
+/// A certificate's lookups in the contract table of the unit, for a step
+/// written in `function`.
+struct TableLookups<'t> {
+    table: &'t ContractTable,
+    function: FunctionId,
+}
+
+impl Lookups for TableLookups<'_> {
+    fn range_fact(&self, node: &NodePath) -> Option<FormedRelation<Read>> {
+        self.table
+            .requirements(self.function)
+            .iter()
+            .chain(self.table.headers.get(&self.function).into_iter().flatten())
+            .find(|contract| contract.node == *node)
+            .and_then(|contract| contract.formed.clone().ok())
+    }
+
+    fn type_invariant(&self, name: &str, declaration: DeclarationId) -> Option<Result<FormedRelation<Read>, String>> {
+        self.table.type_invariant(name, declaration)
     }
 }
 

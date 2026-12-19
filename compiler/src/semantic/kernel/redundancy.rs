@@ -511,6 +511,7 @@ pub(crate) fn spell_fact(state: &State<'_>, form: &IrFunction, function: &Checke
             crate::diagnostic_repairs::described("a fact a row's result states for each integer from zero up")
         }
         Fact::Clause { .. } => crate::diagnostic_repairs::described("a range clause of the contract"),
+        Fact::Instance(_) => crate::diagnostic_repairs::described("an instance of a range clause a certificate step names"),
     }
 }
 

@@ -84,9 +84,9 @@ impl<'unit> Checker<'_, 'unit> {
         }
 
         let allowed_values = bindings.keys().copied().collect::<HashSet<_>>();
-        // Every step is recorded before the active checker judges the
-        // target or any step, since it stops at the first that fails.
-        if certificate_recording::active() {
+        // Every step is kept before the active checker judges the target or
+        // any step, since it stops at the first that fails.
+        if certificate_recording::active() || self.keeps_contracts() {
             self.shadow_certificate(context, node, &name, bindings);
         }
         let shadow = self.shadow_relation(
@@ -206,8 +206,9 @@ impl<'unit> Checker<'_, 'unit> {
         ))
     }
 
-    /// Records the certificate written after the local invariant at `node`
-    /// as the new checker reads it [PRF-1, PRF-2], where a test records.
+    /// Keeps the certificate written after the local invariant at `node` as
+    /// the new checker reads it [PRF-1, PRF-2]: in the unit's contract table
+    /// where it is filled, and in a test's recording.
     fn shadow_certificate(
         &self,
         context: FunctionContext<'_, '_>,
@@ -247,11 +248,15 @@ impl<'unit> Checker<'_, 'unit> {
             });
             steps.push(written);
         }
-        certificate_recording::record_certificate(WrittenCertificate {
+        let certificate = WrittenCertificate {
             invariant: invariant.clone(),
             name: name.to_owned(),
             steps,
-        });
+        };
+        if self.keeps_contracts() {
+            self.keep_certificate(context.function.id, certificate.clone());
+        }
+        certificate_recording::record_certificate(certificate);
     }
 
     /// One `proof_use` as written: its premise formed in the local

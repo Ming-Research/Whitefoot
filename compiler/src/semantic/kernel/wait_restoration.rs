@@ -10,6 +10,7 @@ pub(crate) use tests::check_annotated_forwarder;
 
 use super::derive::{self, Outcome, Shortcuts};
 use super::sources::derivation::{Derivation, Judged};
+use super::relation::Relation;
 use super::sources::{self, Claim, Context, Goal, Vacuity};
 use super::state::recording::KeptForm;
 use super::state::values::ValueId;
@@ -62,5 +63,9 @@ impl Derivation for Proofs {
 
     fn contradictory(&mut self, state: &mut State<'_>, point: Point) -> Result<bool, StateFailure> {
         Ok(derive::contradictory(state, point)?.0)
+    }
+
+    fn basis(&mut self, state: &mut State<'_>, point: Point, relation: &Relation<ValueId>) -> Result<bool, StateFailure> {
+        derive::basis(state, point, Some(relation))
     }
 }

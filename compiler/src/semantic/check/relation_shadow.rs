@@ -31,6 +31,7 @@ use crate::{
 use super::super::entailment::integer_value;
 use super::super::goal::{GoalOperation, widening_integer_conversion};
 use super::super::kernel::relation::recording::{self, FormationRecord, OldOutcome, Site};
+use super::super::kernel::certificate::recording::{TypeInvariantName, WrittenCertificate};
 use super::super::kernel::sources::contracts::{ClauseKind, Contract};
 use super::super::kernel::relation::{
     CallForm, Connective, DomainSide, Env, Exact, FormationFailure, Formed, Limit, Literal, Name,
@@ -225,6 +226,33 @@ impl Checker<'_, '_> {
             None
         };
         Some(Shadow { record, draft })
+    }
+
+    /// Whether the unit's contract table is filled for the new checker's
+    /// sources: under the draft's rules, or where a test records the
+    /// relation formation.
+    pub(super) fn keeps_contracts(&self) -> bool {
+        self.types.declarations.rule_set() == crate::RuleSet::Draft || recording::active()
+    }
+
+    /// Keeps the certificate written after a local invariant of `function`
+    /// in the unit's contract table [PRF-1].
+    pub(super) fn keep_certificate(&self, function: crate::semantic::model::FunctionId, certificate: WrittenCertificate) {
+        self.types
+            .contracts
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .add_certificate(function, certificate);
+    }
+
+    /// Keeps a type invariant's name in the unit's contract table, for a
+    /// named step's type lookup [PRF-2].
+    pub(super) fn keep_invariant_name(&self, name: TypeInvariantName) {
+        self.types
+            .contracts
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .add_invariant_name(name);
     }
 
     /// Keeps a contract's or an invariant's relation `new`, formed at

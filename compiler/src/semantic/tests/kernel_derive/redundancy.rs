@@ -1,7 +1,7 @@
 //! [OP-5, PRF-1, EFF-1, EFF-2, DER-3] the new checker's redundancy
 //! judgments on the stand-in's facts: a condition is redundant when its
 //! basis decides it, never because a join probe does, and a certificate when
-//! the certificate check finds it so; a contradictory state admits its
+//! the fact sources' walk finds it so; a contradictory state admits its
 //! condition; a condition whose edges no fact source states is not posed;
 //! and the repair names the statements its deletion leaves unreachable.
 //!
@@ -13,7 +13,6 @@
 use crate::NodePath;
 use crate::ir::{IrAnalysisInstruction, IrInstruction, IrProof};
 use crate::semantic::kernel::certificate::Outcome as Certificate;
-use crate::semantic::kernel::certificate::recording::{Records as CertificateRecords, Recording as Certificates};
 use crate::semantic::kernel::derive::{Outcome, Shortcuts, contradictory, judge};
 use crate::semantic::kernel::redundancy::{
     self, Decided, Deletion, Instance, NotPosed, Posed, Redundant, entry_deletion,
@@ -57,27 +56,17 @@ pub(crate) struct Judged {
 pub(crate) fn judge_unit(check: impl FnOnce()) -> Result<Judged, StateFailure> {
     let states = Recording::keeping_all();
     let relations = Relations::start();
-    let certificates = Certificates::start();
     check();
-    let (records, certificates) = (relations.finish(), certificates.finish());
+    let records = relations.finish();
     let (_, kept) = states.finish();
-    judge_forms(&kept, &records, &certificates, 1)
+    judge_forms(&kept, &records, 1)
 }
 
 /// Judges each function of the forms one check `kept`, over the relations
-/// it formed and the certificates it recorded, `times` times, each on a
-/// state formed again: a judgment that differs is a failure. A function a
-/// check built more than once is judged once.
-pub(crate) fn judge_forms(
-    kept: &[KeptForm],
-    records: &[FormationRecord],
-    certificates: &CertificateRecords,
-    times: usize,
-) -> Result<Judged, StateFailure> {
-    let sources = Sources {
-        relations: records,
-        certificates,
-    };
+/// it formed, `times` times, each on a state formed again: a judgment that
+/// differs is a failure. A function a check built more than once is judged
+/// once.
+pub(crate) fn judge_forms(kept: &[KeptForm], records: &[FormationRecord], times: usize) -> Result<Judged, StateFailure> {
     let mut forms: Vec<&KeptForm> = Vec::new();
     for form in kept {
         if !forms.iter().any(|known| known.function.id == form.function.id) {
@@ -88,7 +77,7 @@ pub(crate) fn judge_forms(
     for round in 0..times {
         let mut judged = Judged::default();
         for form in &forms {
-            if let Err(stop) = judge_form(form, instance(&forms, form), sources, &mut judged) {
+            if let Err(stop) = judge_form(form, instance(&forms, form), records, &mut judged) {
                 judged.stopped.push(format!("{}: {}", form.function.name, stop.0));
             }
         }
@@ -122,8 +111,30 @@ pub(crate) fn instance(forms: &[&KeptForm], form: &KeptForm) -> Instance {
     }
 }
 
-fn judge_form(kept: &KeptForm, instance: Instance, sources: Sources<'_>, judged: &mut Judged) -> Result<(), StateFailure> {
+fn judge_form(
+    kept: &KeptForm,
+    instance: Instance,
+    relations: &[FormationRecord],
+    judged: &mut Judged,
+) -> Result<(), StateFailure> {
     let name = &kept.function.name;
+    // Each certificate as the fact sources' walk judged it, for a form that
+    // writes one [PRF-1].
+    let writes_a_certificate = kept.form.blocks.iter().flat_map(|body| &body.instructions).any(|instruction| {
+        matches!(
+            instruction,
+            IrInstruction::Analysis(IrAnalysisInstruction::Proof(IrProof::SourceProof(proof))) if !proof.uses.is_empty()
+        )
+    });
+    let certified = if writes_a_certificate {
+        kept.judged(&mut kept.state()?, Shortcuts::On)?.0.certificates
+    } else {
+        Vec::new()
+    };
+    let sources = Sources {
+        relations,
+        certified: &certified,
+    };
     let mut state = kept.state()?;
     let walked = try_walk_with(&kept.form, &kept.function, sources, &mut state, Mode::Lenient, Shortcuts::On)?;
     judged.unposed += walked.skipped;
@@ -167,9 +178,9 @@ fn judge_form(kept: &KeptForm, instance: Instance, sources: Sources<'_>, judged:
             if proof.uses.is_empty() {
                 continue;
             }
-            // The walk judged the certificate in its entering state with
-            // the certificate check [PRF-1].
-            let Some(certified) = walked.certified.iter().find(|certified| certified.node == proof.node_path) else {
+            // The fact sources' walk judged the certificate in its entering
+            // state with the certificate check [PRF-1].
+            let Some(certified) = certified.iter().find(|certified| certified.node == proof.node_path) else {
                 return Err(StateFailure(format!(
                     "the certificate of `{}` was not recorded",
                     proof.name

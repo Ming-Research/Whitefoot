@@ -21,8 +21,6 @@
 //! A problem's two structural ceilings [DER-2] are the only bounds; nothing
 //! counts the derivation's work to select an outcome.
 
-#[cfg_attr(not(test), expect(dead_code, reason = "a certificate's exact multiplication is judged by its domain only where certificates are judged beside the active checker, and only the compiler's tests read their verdicts"))]
-pub(crate) mod domain;
 pub(crate) mod instances;
 pub(crate) mod join;
 pub(crate) mod literal;
@@ -38,12 +36,12 @@ pub(crate) mod theory;
 mod tests;
 
 use super::relation::Relation;
-use super::state::facts::Fact;
+use super::state::facts::{Fact, Instance};
 use super::state::loops::CountedLoop;
 use super::state::values::{Condition, ValueId};
 use super::state::{Point, State, StateFailure};
 use crate::ir::IrBlockId;
-use instances::Ceiling;
+use instances::{Ceiling, Clause};
 use literal::{Lin, Literal};
 use number::Num;
 use problem::{AtomKey, Former, hold};
@@ -74,7 +72,7 @@ pub(crate) struct Judgment {
 }
 
 /// Derives `goal` at `point` [DER-1], the shortcut tried first.
-#[cfg_attr(not(test), expect(dead_code, reason = "the derivation's tests and the certificate comparison judge a relation at a point; the checker judges through the fact sources' adapter"))]
+#[cfg_attr(not(test), expect(dead_code, reason = "the derivation's tests and recording judge a relation at a point; the checker judges through the fact sources' adapter"))]
 pub(crate) fn judge(state: &mut State<'_>, point: Point, goal: &Relation<ValueId>) -> Result<Judgment, StateFailure> {
     judge_with(state, point, &[], goal, Shortcuts::On)
 }
@@ -98,13 +96,14 @@ pub(crate) fn judge_with(
             facts.push(fact.clone());
         }
     }
-    let (outcome, mut work) = decide_with(state, point, &facts, Some(goal), shortcuts)?;
+    let (outcome, mut work) = decided(decide_with(state, point, &facts, Some(Posed::Relation(goal)), shortcuts)?)?;
     let residual = match (&outcome, goal) {
         (Outcome::Proved, _) => Vec::new(),
         (_, Relation::And(parts)) if parts.len() > 1 => {
             let mut left = Vec::new();
             for part in parts {
-                let (part_outcome, more) = decide_with(state, point, &facts, Some(part), shortcuts)?;
+                let (part_outcome, more) =
+                    decided(decide_with(state, point, &facts, Some(Posed::Relation(part)), shortcuts)?)?;
                 work = add(work, more);
                 if part_outcome != Outcome::Proved {
                     left.push(part.clone());
@@ -119,6 +118,46 @@ pub(crate) fn judge_with(
         residual,
         work,
     })
+}
+
+/// Derives the instance `instance` at `point` [PRF-2] with every fact of
+/// `extra` holding as well as the state's, as [`judge_with`] derives a
+/// relation: proved where it holds wherever the problem's facts do, refuted
+/// where it fails wherever they do. Its residual is empty, as no relation
+/// over values states it. `None` where its clause forms over none of the
+/// problem's atoms ([`problem::Former::instance_goal`]).
+pub(crate) fn judge_instance(
+    state: &mut State<'_>,
+    point: Point,
+    extra: &[Fact],
+    instance: &Instance,
+    shortcuts: Shortcuts,
+) -> Result<Option<Judgment>, StateFailure> {
+    let mut facts = state.facts(point)?;
+    for fact in extra {
+        if !facts.contains(fact) {
+            facts.push(fact.clone());
+        }
+    }
+    Ok(decide_with(state, point, &facts, Some(Posed::Instance(instance)), shortcuts)?.map(|(outcome, work)| {
+        Judgment {
+            outcome,
+            residual: Vec::new(),
+            work,
+        }
+    }))
+}
+
+/// A relation goal's decision, which every relation has.
+fn decided(decision: Option<(Outcome, Work)>) -> Result<(Outcome, Work), StateFailure> {
+    decision.ok_or_else(|| StateFailure("a relation's goal forms no problem".to_owned()))
+}
+
+/// What a problem is formed to derive.
+#[derive(Clone, Copy, Debug)]
+enum Posed<'g> {
+    Relation(&'g Relation<ValueId>),
+    Instance(&'g Instance),
 }
 
 /// Whether the state at `point` is contradictory to the derivation: its
@@ -138,8 +177,8 @@ pub(crate) fn contradictory_with(state: &mut State<'_>, point: Point, extra: &[F
 
 fn contradictory_from(state: &mut State<'_>, point: Point, facts: &[Fact]) -> Result<(bool, Work), StateFailure> {
     match form(state, point, facts, None)? {
-        Formed::Over(_) => Ok((false, Work::default())),
-        Formed::Problems(problems) => Ok(problems.negation.contradictory()),
+        None | Some(Formed::Over(_)) => Ok((false, Work::default())),
+        Some(Formed::Problems(problems)) => Ok(problems.negation.contradictory()),
     }
 }
 
@@ -157,54 +196,80 @@ struct Problems {
     negated: Vec<Vec<Literal>>,
 }
 
-/// The problems of `goal`, or of none, over these facts at `point`.
-fn form(
-    state: &mut State<'_>,
-    point: Point,
-    facts: &[Fact],
-    goal: Option<&Relation<ValueId>>,
-) -> Result<Formed, StateFailure> {
+/// The problems of `goal`, or of none, over these facts at `point`; `None`
+/// for an instance whose clause forms over none of the problem's atoms.
+fn form(state: &mut State<'_>, point: Point, facts: &[Fact], goal: Option<Posed<'_>>) -> Result<Option<Formed>, StateFailure> {
     let mut former = Former::new(state, point);
     for fact in facts {
         former.fact(fact)?;
     }
-    let sides = match goal {
-        Some(goal) => Some((former.alternatives(goal, false)?, former.alternatives(goal, true)?)),
-        None => None,
+    let closing = match goal {
+        Some(Posed::Relation(goal)) => Closing::Sides((former.alternatives(goal, false)?, former.alternatives(goal, true)?)),
+        Some(Posed::Instance(instance)) => match former.instance_goal(instance)? {
+            Some((clause, tuple)) => Closing::Instance(clause, tuple),
+            None => return Ok(None),
+        },
+        None => Closing::Alone,
     };
-    close(former, sides)
+    close(former, closing).map(Some)
 }
 
 /// A goal's alternatives where it fails, and where it holds.
 type Sides = (Vec<Vec<Literal>>, Vec<Vec<Literal>>);
 
+/// What a formed problem is closed with.
+enum Closing {
+    /// No goal: the problem alone.
+    Alone,
+    /// A relation's alternatives where it fails and where it holds.
+    Sides(Sides),
+    /// An instance of a clause at its values' expressions, whose
+    /// alternatives are formed once the problem's atoms are.
+    Instance(Clause, Vec<Lin>),
+}
+
 /// A formed problem's two problems: with the alternatives where its goal
 /// fails, and with those where it holds; with no goal, the problem alone.
-fn close(mut former: Former<'_, '_>, sides: Option<Sides>) -> Result<Formed, StateFailure> {
-    let (negated, held) = match sides {
-        Some((negated, held)) => (negated, Some(held)),
-        None => (vec![Vec::new()], None),
-    };
+/// Step 1 forms the instances of the state's range clauses in both, at the
+/// reads each holds, and the instances its facts state at written values.
+fn close(mut former: Former<'_, '_>, closing: Closing) -> Result<Formed, StateFailure> {
+    let (clauses, instances) = former.range_clauses()?;
     // Step 1's families are instantiated at the values the goal's literals
     // compare too, its negation's and its own alike; the state's clauses
-    // "when G:" are rules already (`Former::fact`), and its range clauses
-    // form no instance (C6).
-    let mut compared = negated.clone();
-    compared.extend(held.iter().flatten().cloned());
+    // "when G:" are rules already (`Former::fact`).
+    let compared = match &closing {
+        Closing::Sides((negated, held)) => negated.iter().chain(held).cloned().collect(),
+        Closing::Alone | Closing::Instance(..) => Vec::new(),
+    };
     former.open_with(&compared)?;
     let over_instances = former.over_instances;
-    let base = former.problem;
+    let mut base = former.problem;
+    for (clause, tuple) in &instances {
+        let rules = base.instance(clause, tuple);
+        base.rules.extend(rules);
+    }
+    let (negated, held) = match closing {
+        Closing::Alone => (vec![Vec::new()], None),
+        Closing::Sides((negated, held)) => (negated, Some(held)),
+        Closing::Instance(clause, tuple) => {
+            let negated = base.instance_fails(&clause, &tuple);
+            let held = base.instance_holds(&clause, &tuple);
+            (negated, Some(held))
+        }
+    };
     let mut negation = base.clone();
     hold(&mut negation, negated.clone(), true);
-    match negation.ceiling(&[]) {
+    match negation.ceiling(&clauses) {
         Some(ceiling) => return Ok(Formed::Over(ceiling)),
         None if over_instances => return Ok(Formed::Over(Ceiling::Instances)),
         None => {}
     }
-    let affirmed = held.map(|held| {
+    // The goal's own literals select other reads, so the problem where it
+    // holds forms its own instances; one over the ceiling refutes nothing.
+    let affirmed = held.and_then(|held| {
         let mut affirmed = base;
         hold(&mut affirmed, held, true);
-        affirmed
+        affirmed.instantiate(&clauses).ok().map(|_| affirmed)
     });
     Ok(Formed::Problems(Box::new(Problems {
         negation,
@@ -227,13 +292,16 @@ fn decide_with(
     state: &mut State<'_>,
     point: Point,
     facts: &[Fact],
-    goal: Option<&Relation<ValueId>>,
+    goal: Option<Posed<'_>>,
     shortcuts: Shortcuts,
-) -> Result<(Outcome, Work), StateFailure> {
-    let formed = form(state, point, facts, goal)?;
+) -> Result<Option<(Outcome, Work)>, StateFailure> {
+    let Some(formed) = form(state, point, facts, goal)? else {
+        return Ok(None);
+    };
     decide_formed(formed, shortcuts == Shortcuts::On && goal.is_some(), || {
         format!("{goal:?} at {point:?}")
     })
+    .map(Some)
 }
 
 /// A formed problem decided: proved where the problem with the goal's
@@ -347,7 +415,7 @@ pub(crate) fn meeting(
         failing.extend(former.condition(*copies, condition, false)?);
     }
     let goal = || format!("the meeting of {conditions:?} at {point:?}");
-    decide_formed(close(former, Some((all, failing)))?, true, goal)
+    decide_formed(close(former, Closing::Sides((all, failing)))?, true, goal)
 }
 
 /// The work of two decisions together.
@@ -417,7 +485,7 @@ pub(crate) fn contradictory_with_no_split(state: &mut State<'_>, point: Point) -
 /// finds its negation contradictory with the facts that hold there with no
 /// case and the type ranges of the values they name, no definition opened.
 /// With no relation, whether the basis finds the state contradictory.
-#[cfg_attr(not(test), expect(dead_code, reason = "the corpus recording and the certificate comparison read the basis; the checker judges through the fact sources' adapter"))]
+#[cfg_attr(not(test), expect(dead_code, reason = "the redundancy judgments and the derivation's tests read the basis; the checker reads it through the fact sources' adapter"))]
 pub(crate) fn basis(state: &mut State<'_>, point: Point, relation: Option<&Relation<ValueId>>) -> Result<bool, StateFailure> {
     let facts = state.facts(point)?;
     Ok(basis_with(state, point, &facts, relation)?.0)
