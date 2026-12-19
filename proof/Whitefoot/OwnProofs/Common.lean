@@ -574,7 +574,8 @@ theorem stepLeaves_parts {P : Type} {c : Ctx Ty} {prog : Program Ty} {val : Valu
       callArgsMatch c prog val store act st0 node.evs evs ctl = true ∧ entryHeld c store act node.evs = true ∧
       transferLeaves c st store act node.evs = true ∧
       fitsAfter c store act st0 node.evs ctl.pendingDest = true ∧ retFits c ctl = true ∧
-      tailArgsHeld c val store act st0 node.evs = true ∧ ctl.canSuspend store act = true := by
+      tailArgsHeld c val store act st0 node.evs = true ∧
+      (node.evs.any Ev.isTailCall || noPreparedRefs store act) = true := by
   unfold stepLeaves at h
   simp only [Bool.and_eq_true] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨_, h1⟩, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩ := h

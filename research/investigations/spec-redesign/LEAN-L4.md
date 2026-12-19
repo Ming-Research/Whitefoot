@@ -2037,7 +2037,8 @@ would need an induction over runs.
    code that the temporaries stay typed would ask for the statement itself.
 3. `writeAroundPrepare` with a node between: realization asks that a step
    whose node makes no self-tail call leave no prepared reference
-   (`noPreparedRefs`), the check `Control.canSuspend` makes at a call. The
+   (`noPreparedRefs`), the check realization made only at a suspending call
+   (`Control.canSuspend`, which this replaces). The
    other way, `tailCallsTransfer`'s successor clause in the program's form,
    still leaves `RowEntriesTyped` needing that no prepared reference is held
    on entry to a node that is no transfer's, a statement over runs by kind of

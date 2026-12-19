@@ -1145,7 +1145,11 @@ def HeldFitsWithHoles : Prop :=
     (b : Body Ty) (x : String) (v : Held),
     heldFits tc s [] b x v = true → heldFits tc s holes b x v = true
 
-/-! ### Part 4 (#921), the facts the row establishes -/
+/-! ### Part 4 (#921), the facts the row establishes
+
+Part 4a (`OwnProofs/RowEstablished.lean`) proves the three fits and
+`RowHeldWellFormed` from `RowPrefixReferences`; parts 4b to 4d prove the
+others. -/
 
 /-- Each live own-mode binding fits its declared type after the row, apart
 from the pending destination [OWN-17, WIN-1, OP-12]. -/
@@ -1187,7 +1191,9 @@ def RowEntriesTyped : Prop :=
 /-- After the row, the targets entry bindings and argument temporaries pass,
 and a passed range's base, lie outside the current activation
 (`passedRefsOutside`), and every stored range selects distinct slots of its
-base [REF-1, REF-4, FN-10]. -/
+base [REF-1, REF-4, FN-10]. It follows from part 5c4c3's
+`RowPrefixReferences` at the row's end
+(`rowHeldWellFormed_of_prefixReferences`). -/
 def RowHeldWellFormed : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
     heldWellFormed d.store d.f.act = true
@@ -1202,7 +1208,7 @@ def RowEntryHolder : Prop :=
 /-- The last binding of a valid output holder establishes its selection,
 bounds, existence, trace validity and typed position, and the shape of what
 it selects outside the activation (`RowSelected`) [REF-1, REF-2, REF-4, OP-4,
-TYPE-2]. Item 921 proves it, the typed position of a payload selection from
+TYPE-2]. Part 4c proves it, the typed position of a payload selection from
 the variant the scrutinee holds. -/
 def RowLastBinding : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
@@ -1671,12 +1677,17 @@ def RowPrefixBindings : Prop :=
         (boundSoFar d.f.act prior).lookup name = (d.captures pre).refs.lookup name) ∧
       (∀ e post, d.node.evs = pre ++ e :: post → d.formations pre e s prior)
 
-/-- Part 5c4c3 needs only the record clause from part 5c4c2. -/
+/-- Part 5c4c3 needs only the record clause from part 5c4c2. The entry
+selections and `heldWellFormed` hold in the store before every access and
+in the store the row leaves, which part 4's `RowHeldWellFormed`,
+`RowEntriesApart` and `RowEntriesTyped` read. -/
 def RowPrefixReferences : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty), d.sourceRecords →
-    ∀ x : RowAccess d,
+    (∀ x : RowAccess d,
       (∀ name, rootSel x.before d.f.act (.refParam name) = rootSel d.m.store d.f.act (.refParam name)) ∧
-      heldWellFormed x.before d.f.act = true
+      heldWellFormed x.before d.f.act = true) ∧
+    (∀ name, rootSel d.store d.f.act (.refParam name) = rootSel d.m.store d.f.act (.refParam name)) ∧
+    heldWellFormed d.store d.f.act = true
 
 /-- Part 5c4c4. Compare in each intermediate store and after the row. -/
 def RowPrefixWindows : Prop :=

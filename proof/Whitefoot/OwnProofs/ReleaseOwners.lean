@@ -199,12 +199,8 @@ private def afterEvents (c : Ctx Ty) (a : AState Ty) (es : List (Ev Ty)) :=
   es.foldl (fun s e => (evStep c s e).1) a
 
 private theorem pass_after (c : Ctx Ty) (a : AState Ty) (es : List (Ev Ty)) :
-    (passEvents c a es).1 = afterEvents c a es := by
-  unfold passEvents afterEvents
-  generalize ([] : List OwnRejection) = rs
-  induction es generalizing a rs with
-  | nil => rfl
-  | cons e es ih => exact ih _ _
+    (passEvents c a es).1 = afterEvents c a es :=
+  Joins.passEvents_fst c a es
 
 private theorem last_split {α : Type} {xs : List α} {e : α} (h : xs.getLast? = some e) :
     ∃ pre, xs = pre ++ [e] := by
@@ -687,11 +683,7 @@ private theorem update_dest (hr : R.Reached m) (hb : R.prog[fn]? = some b)
 
 /-! ## Which events can write a reserved binding -/
 
-private def isTail : Ev Ty → Bool
-  | .call _ _ _ _ true => true
-  | _ => false
-
-private def HasTail (node : Node Ty) := ∃ e ∈ node.evs, isTail e = true
+private def HasTail (node : Node Ty) := ∃ e ∈ node.evs, Ev.isTailCall e = true
 
 private inductive Destination (b : Body Ty) (node : Node Ty) : String → Prop
   | source {x} : Written x → Destination b node x
@@ -1257,26 +1249,21 @@ private theorem row_bindings (frames : R.ReachableFrames) (hr : R.Reached m)
       obtain ⟨z, hz, hc, he⟩ := transfer_consumes hm ht' lt
       exact absurd he (kept z hz hc)
 
-private def isExit (e : Ev Ty) : Bool :=
-  match e with
-  | .scopeExit _ => true
-  | _ => false
-
 private structure TailFacts (b : Body Ty) (node : Node Ty) : Prop where
-  last : ∀ e, node.evs.getLast? = some e → (isTail e || isExit e) = true
+  last : ∀ e, node.evs.getLast? = some e → (Ev.isTailCall e || Ev.isScopeExit e) = true
   forward : node.back = none
   transfer : ∀ k ∈ node.succ, ∃ dst, b.nodes[k]? = some dst ∧ TransferOnly b dst
 
 section
 omit [DecidableEq Ty]
 
-private theorem find_tail {es : List (Ev Ty)} (h : ∃ e ∈ es, isTail e = true) :
-    ∃ pre e post, es = pre ++ e :: post ∧ isTail e = true ∧
-      es.findIdx? isTail = some pre.length := by
+private theorem find_tail {es : List (Ev Ty)} (h : ∃ e ∈ es, Ev.isTailCall e = true) :
+    ∃ pre e post, es = pre ++ e :: post ∧ Ev.isTailCall e = true ∧
+      es.findIdx? Ev.isTailCall = some pre.length := by
   induction es with
   | nil => simp at h
   | cons x xs ih =>
-    cases hx : isTail x with
+    cases hx : Ev.isTailCall x with
     | true => exact ⟨[], x, xs, rfl, hx, by simp [List.findIdx?_cons, hx]⟩
     | false =>
       obtain ⟨e, he, ht⟩ := h
@@ -1287,8 +1274,8 @@ private theorem find_tail {es : List (Ev Ty)} (h : ∃ e ∈ es, isTail e = true
       exact ⟨x :: pre, y, post, congrArg (List.cons x) heq, hy, by simp [List.findIdx?_cons, hx, hf]⟩
 
 private theorem tail_last (pre : List (Ev Ty)) {e : Ev Ty} {post : List (Ev Ty)}
-    (ht : isTail e = true) (hs : post.all isExit = true) (y : Ev Ty)
-    (hy : (pre ++ e :: post).getLast? = some y) : (isTail y || isExit y) = true := by
+    (ht : Ev.isTailCall e = true) (hs : post.all Ev.isScopeExit = true) (y : Ev Ty)
+    (hy : (pre ++ e :: post).getLast? = some y) : (Ev.isTailCall y || Ev.isScopeExit y) = true := by
   have he : (pre ++ e :: post).getLast? = (e :: post).getLast? := by
     clear hy
     induction pre with
@@ -1310,21 +1297,14 @@ private theorem tail_facts {prog : Program Ty} (hg : tailCallsTransfer prog = tr
     (List.mem_of_getElem? hj)
   obtain ⟨pre, e, post, he, ht', hf⟩ := find_tail ht
   dsimp only at check
-  split at check
-  · rename_i idx
-    change node.evs.findIdx? isTail = none at idx
-    rw [hf] at idx
-    contradiction
-  rename_i i idx
-  change node.evs.findIdx? isTail = some i at idx
-  rw [hf] at idx
-  obtain rfl := Option.some.inj idx
-  simp only [Bool.and_eq_true] at check
-  have exits : post.all isExit = true := by
-    have hs := check.1.1.1
+  obtain ⟨ends, check⟩ := Bool.and_eq_true_iff.mp check
+  have exits : post.all Ev.isScopeExit = true := by
+    have hs : (node.evs.drop (pre.length + 1)).all Ev.isScopeExit = true := by
+      simpa only [tailCallEnds, hf] using ends
     rw [he, ← List.drop_drop, List.drop_append_length] at hs
     exact hs
-  refine ⟨?_, Option.isNone_iff_eq_none.mp check.1.1.2, ?_⟩
+  simp only [hf, Bool.and_eq_true] at check
+  refine ⟨?_, Option.isNone_iff_eq_none.mp check.1.1, ?_⟩
   · rw [he]
     exact tail_last pre ht' exits
   · intro k hk
@@ -1654,7 +1634,7 @@ private def Route (R : Realized C P Ty) (fn : Nat) (b : Body Ty) (node : Node Ty
 
 omit [DecidableEq Ty] in
 private theorem not_tail (tails : HasTail node → TailFacts b node) {e : Ev Ty}
-    (he : node.evs.getLast? = some e) (hn : (isTail e || isExit e) = false) : ¬HasTail node :=
+    (he : node.evs.getLast? = some e) (hn : (Ev.isTailCall e || Ev.isScopeExit e) = false) : ¬HasTail node :=
   fun ht => Bool.false_ne_true (hn.symm.trans ((tails ht).last e he))
 
 private theorem route (hseq : R.prog.sequential = true) (hg : tailCallsTransfer R.prog = true)

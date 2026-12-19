@@ -1216,7 +1216,10 @@ private def takeSelection (L : Lowered) : Option (Bool × Bool × Bool × Bool �
 The loop gives cur a cover of p. Two preparations in one node write the
 same temporaries. This is a graph of the ownership model, not a source
 return [FN-10]. Change the first write of the argument reached through
-cur. The second preparation leaves exactly the ordinary arguments. -/
+cur. The second preparation leaves exactly the ordinary arguments. The
+node's form lets only scope exits come after a self-tail call
+(`tailCallEnds`), so these graphs are not formed (`premisesHold` false); the
+realization checks below are read of their steps all the same. -/
 
 private def changeFirstArgument (sibling : Bool) : Row Pt → Row Pt
   | .read p k => .read p fun h => changeFirstArgument sibling (k h)
@@ -1268,10 +1271,12 @@ private def preparationChecks (L : Lowered) : Option (List Bool) := do
 
 #eval expectEq "argument preparations, program and execution" (runVerdict (twicePrepared false))
   ([], [], none, some 0)
+#eval expectEq "argument preparations, the nodes not formed"
+  ([twicePrepared false, twicePrepared false true].map unformedNodes) [[(1, 3)], [(1, 3)]]
 #eval expectEq "argument preparations, ordinary prefix" (preparationChecks (twicePrepared false))
-  (some [true, true, true, true, true, true, true, true])
+  (some [false, true, true, true, true, true, true, true])
 #eval expectEq "repeated slot, prefix before the second preparation" (preparationChecks (twicePrepared true))
-  (some [true, true, true, true, true, false, true, false])
+  (some [false, true, true, true, true, false, true, false])
 #eval expectEq "repeated slot, first unrealized row" (firstUnrealized (twicePrepared true))
   (some "function 1 node 3: what it leaves")
 
@@ -1286,7 +1291,7 @@ private def firstArgumentChecks (L : Lowered) : Option (List Bool) := do
   ([twicePrepared false, twicePrepared true, otherField].map firstArgumentChecks)
   [some [false, true, true, true], some [false, false, false, true], some [false, true, false, true]]
 #eval expectEq "other field, prefix before the second preparation" (preparationChecks otherField)
-  (some [true, true, true, true, true, true, true, false])
+  (some [false, true, true, true, true, true, true, false])
 #eval expectEq "other field, first unrealized row" (firstUnrealized otherField)
   (some "function 1 node 3: what it leaves")
 
@@ -1304,11 +1309,12 @@ private def differentPreparations : Option (List Bool) := do
     premisesHold L, OwnTesting.runChecks L]
 
 #eval expectEq "rebind between preparations" differentPreparations
-  (some [true, true, true, true, true])
+  (some [true, true, true, false, true])
 
 -- Under the loop cover of sliceArgument, prepare cur^[0..1], cur^[2..2],
 -- cur^[0..2] and cur^[0..1] in one node. Only the middle two writes can
 -- change. Each must keep its own base and element order [REF-4, FN-10].
+-- The node's form refuses the later preparations (`tailCallEnds`).
 private def rangePreparations (moveBase reverseSlots : Bool) : IO Unit := do
   let l := sliceArgument .tail 2
   let b := l.prog.getD 1 {}
@@ -1324,8 +1330,8 @@ private def rangePreparations (moveBase reverseSlots : Bool) : IO Unit := do
     prog := l.prog.set 1 { b with nodes := b.nodes.set 4 node }
     facts := (1, .le 2 2) :: l.facts
     patch := [((1, 4), patchRow change id)] }
-  expectEq "covered range preparations" (premisesHold l, coveredAt l 1 4 "cur", factsHoldAt l (· == 4))
-    (true, true, true)
+  expectEq "covered range preparations" (premisesHold l, unformedNodes l, coveredAt l 1 4 "cur",
+    factsHoldAt l (· == 4)) (false, [(1, 4)], true, true)
   let some (m, f, .ok store rows _) := stepAt l (1, 4) | throw (IO.userError "no preparation step")
   let some (.range base [x, y]) := m.store.root? (.binding f.act "cur") |
     throw (IO.userError "expected the two input slots")
