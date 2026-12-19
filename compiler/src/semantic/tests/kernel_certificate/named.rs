@@ -41,6 +41,39 @@ fn a_named_step_states_the_instance_step_1_does_not_form() {
     assert_eq!(verdict(&chain("", "    use cap(i);\n")), Outcome::Holds);
 }
 
+/// [GRAM-5] Each subscript is an atom, so the guard selects adjacent
+/// indices. The goal reads only 0 and 3. The step supplies 1 and 2,
+/// which also select the other two links of the chain [DER-1, PRF-2].
+#[test]
+fn a_written_pair_connects_the_first_and_fourth_sorted_elements() {
+    let items = "fn inner(a: &Array<u64, 4>) -> r: u64 reads(a) contract {
+  requires forall sorted(j in 0_u64..4_u64, k in 0_u64..4_u64) when j + 1_u64 == k: a^[j] <= a^[k];
+} {
+  let x = a^[0_u64];
+  let y = a^[3_u64];
+  invariant far: x <= y {
+    use sorted(1_u64, 2_u64);
+  }
+  return x;
+}
+";
+    let fixture = fixture(items, "inner");
+    let (without, _) = fixture.judge("far", Vec::clear);
+    assert!(matches!(without, Outcome::TargetNotDerived(_)), "{without:?}");
+    let (_, outcomes) = fixture.walked();
+    assert_eq!(outcomes, [Outcome::Holds]);
+    // Both values lie in range, but the guard fails for (0, 3).
+    let (nonadjacent, _) = fixture.judge("far", |steps| {
+        let Premise::Named(named) = &mut steps[0].premise else {
+            panic!("a named step");
+        };
+        named.values = Ok([0, 3]
+            .map(|index| Operand::Integer(Linear::constant(index), CheckedType::Integer(IntegerType::U64)))
+            .to_vec());
+    });
+    assert!(matches!(nonadjacent, Outcome::TargetNotDerived(_)), "{nonadjacent:?}");
+}
+
 /// [PRF-2] a range requirement's instance at a value outside its range
 /// asserts nothing: the step at 9 is derived and the target is not, which
 /// the local invariant rejects [REL-6].
