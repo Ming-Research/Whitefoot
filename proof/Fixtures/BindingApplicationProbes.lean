@@ -38,8 +38,8 @@ private def cyclePick : DeclView :=
 
 /-- A binding of `I<u8>` whose entry selects `pick::<arg>`. -/
 private def pickBinding (name arg : String) (a : Nat) : DeclView :=
-  bindingView name "I" [tyP "u8"] [{ member := "run", fn := here "pick", site := cat (a + 2) (a + 6),
-    targs := [tyN arg] }] (cat a (a + 1))
+  let e : BindEntry := { member := "run", fn := here "pick", site := cat (a + 2) (a + 6), targs := [tyN arg] }
+  bindingView name "I" [tyP "u8"] [e] (cat a (a + 1))
 
 /-- The bindings with functions of the spellings `fns`, written before
 the bindings when `first`, after them otherwise. -/
@@ -74,26 +74,27 @@ private def cond7 (p : Program) : List Staged :=
 
 -- With no path back, no binding is on a cycle, functions or not.
 #guard [true, false].all fun first =>
-  let leafB := bindingView "B" "I" [tyP "u8"] [{ member := "run", fn := here "leaf", site := cat 212 216 }]
-    (cat 210 211)
+  let leaf : BindEntry := { member := "run", fn := here "leaf", site := cat 212 216 }
+  let leafB := bindingView "B" "I" [tyP "u8"] [leaf] (cat 210 211)
   (cond7 (shadowed first ["A", "B"] [pickBinding "A" "B" 200, leafB])).isEmpty
 
 /-! ## TYPE-8 at const parameter types -/
 
 /-- `struct S<const n: ty> { f: u8 }`. Its field is header root 0, so
 the const parameter type is root 1. -/
-private def constStruct (ty : TyW) (sites : List ((Nat × Nat) × ArgumentSites)) : DeclView :=
-  { kind := .struct, name := "S", site := cat 2 40, header := { generics := [{ name := "n", kind := "const", ty }] },
-    fields := [{ name := "f", ty := tyP "u8", site := cat 20 25 }], argumentSites := sites }
+private def constS (ty : TyW) (sites : List ((Nat × Nat) × ArgumentSites)) : DeclView :=
+  let field : FieldView := { name := "f", ty := tyP "u8", site := cat 20 25 }
+  let header : Sig := { generics := [{ name := "n", kind := "const", ty }] }
+  { kind := .struct, name := "S", site := cat 2 40, header, fields := [field], argumentSites := sites }
 
 #guard
-  let d := constStruct runU8 [((1, 0), { argument := cat 8 15 })]
+  let d := constS runU8 [((1, 0), { argument := cat 8 15 })]
   reports8 (constructed [.decl d]) d [at8 (cat 8 15) "Run<u8>" "const parameter"]
 #guard
-  let d := constStruct runU8 []
+  let d := constS runU8 []
   reports8 (constructed [.decl d]) d [at8 (cat 2 40) "Run<u8>" "const parameter"]
 #guard
-  let d := constStruct (tyP "u64") [((1, 0), { argument := cat 8 15 })]
+  let d := constS (tyP "u64") [((1, 0), { argument := cat 8 15 })]
   reports8 (constructed [.decl d]) d []
 
 /-- `interface I<const n: ty> { fn pick(x: u8); }`. The member's parameter
@@ -114,8 +115,8 @@ private def constIface (ty : TyW) : DeclView :=
 
 /-- `struct Tag<fn h, T>` and `helper<A>`, whose raw use takes one item. -/
 private def fnTag : DeclView :=
-  { kind := .struct, name := "Tag", site := cat 2 9, header := { generics :=
-    [{ name := "h", kind := "fn", fnSig := some unitSigW }, { name := "T" }] } }
+  let header : Sig := { generics := [{ name := "h", kind := "fn", fnSig := some unitSigW }, { name := "T" }] }
+  { kind := .struct, name := "Tag", site := cat 2 9, header }
 
 /-- `fn f<const n: Tag<helper<Run<u8>>, u8>>() -> r: Tag<helper<Run<u8>>, u8>`
 whose body calls `take::<helper<Run<u8>>>()`. The result, the const type and
@@ -124,9 +125,11 @@ The result and the call are roots 0 and 1, the const type root 2. -/
 private def rawThree (precise : Bool) : Program × DeclView :=
   let raw := WTok.fnArg (here "helper") 1 :: runU8
   let ty := tyN "Tag" [raw, tyP "u8"]
-  let d := fnView "f" { generics := [{ name := "n", kind := "const", ty }],
-      results := [{ name := "r", ty }], row := [.lit "pure"] }
-    [unitCallAt "take" [raw] 90] (cat 10 100)
+  let header : Sig := {
+    generics := [{ name := "n", kind := "const", ty }]
+    results := [{ name := "r", ty }]
+    row := [.lit "pure"] }
+  let d := fnView "f" header [unitCallAt "take" [raw] 90] (cat 10 100)
   let d := { d with
     rawArgSites := [(0, cat 15 22), (1, cat 30 40), (2, cat 91 94)]
     argumentSites := if precise then [((2, 2), { argument := cat 33 38 })] else [] }
@@ -161,9 +164,12 @@ private def zeroRaw (precise : Bool) : Program × DeclView :=
 -- A value parameter and a const parameter that both write Run: each at its
 -- own position, once.
 #guard
-  let d := fnView "f" { generics := [{ name := "n", kind := "const", ty := runU8 }],
-      params := [{ name := "x", ty := runU8 }], results := [{ name := "r", ty := tyP "unit" }],
-      row := [.lit "pure"] } [] (cat 10 40)
+  let header : Sig := {
+    generics := [{ name := "n", kind := "const", ty := runU8 }]
+    params := [{ name := "x", ty := runU8 }]
+    results := [{ name := "r", ty := tyP "unit" }]
+    row := [.lit "pure"] }
+  let d := fnView "f" header [] (cat 10 40)
   let d := { d with argumentSites := [((2, 0), { argument := cat 14 21 })] }
   reports8 (constructed [.decl d]) d
     [at8 (cat 10 40) "Run<u8>" "value parameter", at8 (cat 14 21) "Run<u8>" "const parameter"]
