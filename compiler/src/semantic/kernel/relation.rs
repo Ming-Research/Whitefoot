@@ -522,9 +522,22 @@ pub(crate) struct Read {
     pub(crate) domain: DomainSide,
 }
 
+/// [REL-3] A proof read for which resolution succeeded, but delivery
+/// belongs to a later executable point.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct PendingRead {
+    pub(crate) binding: String,
+    pub(crate) read: crate::SemanticLocation,
+    pub(crate) declaration: crate::SemanticLocation,
+    pub(crate) declaration_text: String,
+    pub(crate) join: crate::SemanticLocation,
+    pub(crate) join_text: String,
+}
+
 /// Why a relation is not formed.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum FormationFailure {
+    Pending(Box<PendingRead>),
     /// The written form fails a condition of [REL-5]: the smallest node
     /// whose condition fails, and how it fails it.
     Refused { node: NodePath, reason: Refusal },
@@ -597,6 +610,8 @@ pub enum Refusal {
     /// postcondition or in place of its route's field binders, or a
     /// binding not live where the relation is written [REL-3].
     UnboundRoot,
+    /// The root is bound, but a spawn has not delivered it yet [REL-3].
+    PendingSpawnResult,
     /// An entry former or `unchanged` over a read with no second version:
     /// outside a postcondition, or not below a reference parameter whose
     /// effect row writes it [MSR-3].
@@ -619,13 +634,14 @@ pub enum Refusal {
 impl Refusal {
     /// Every reason, in declaration order.
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 12] = [
+    pub(crate) const ALL: [Self; 13] = [
         Self::Product,
         Self::NotAValue,
         Self::NotAnInteger,
         Self::NotARelation,
         Self::NoSuchStep,
         Self::UnboundRoot,
+        Self::PendingSpawnResult,
         Self::NoTwoVersions,
         Self::NotAVariant,
         Self::NotAnEqualityType,
@@ -643,7 +659,7 @@ impl Refusal {
             | Self::NotAnInteger
             | Self::NotARelation
             | Self::NoSuchStep
-            | Self::UnboundRoot => 1,
+            | Self::UnboundRoot | Self::PendingSpawnResult => 1,
             Self::NoTwoVersions | Self::NotAVariant | Self::NotAnEqualityType => 2,
             Self::BinderUnread => 4,
             Self::ManyBinders | Self::ConflictingVariants => 5,
@@ -666,6 +682,7 @@ impl Refusal {
             Self::NotAnInteger | Self::UnboundRoot => &["TYPE-5"],
             Self::NoSuchStep => &["TYPE-5", "TYPE-7", "REF-4", "OP-4"],
             Self::Product
+            | Self::PendingSpawnResult
             | Self::NotARelation
             | Self::NoTwoVersions
             | Self::NotAVariant
@@ -681,6 +698,6 @@ impl Refusal {
     /// under another place's environment may form.
     #[cfg(test)]
     pub(crate) const fn follows_from_place(self) -> bool {
-        matches!(self, Self::UnboundRoot | Self::NoTwoVersions | Self::BinderUnread)
+        matches!(self, Self::UnboundRoot | Self::PendingSpawnResult | Self::NoTwoVersions | Self::BinderUnread)
     }
 }
