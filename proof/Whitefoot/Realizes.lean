@@ -715,7 +715,9 @@ def argsTyped (tc : TypeCells Ty) (b cb : Body Ty) (args : List (Arg Ty)) (off :
 /-- Whether a selection's or a destructuring's operand `l` has the fields its
 binders and covered indices name: the fields of variant `v` of the operand's
 type, for a selection, or, for a destructuring (`v` none), of the struct the
-operand's type is, a type with no variant and no element [OWN-13, TYPE-8].
+operand's type is [OWN-13, TYPE-8]. A struct's cells are those of a type with
+no variant, no element and no release action of its own that is neither a
+handle nor primitive; a box, whose release frees its cell, is not one.
 Each binder is an own-mode binding of its field's type, the binders are
 distinct names [GRAM-8, TYPE-6], and each covered index is below the number
 of fields. A literal operand has no type here, so it names no fields. -/
@@ -727,7 +729,9 @@ def armFieldsTyped (tc : TypeCells Ty) (b : Body Ty) (l : Leaf Ty) (v : Option N
       (b.placeTy tc q).bind fun t =>
         match v with
         | some v => (tc.variants t)[v]?
-        | none => if (tc.elem t).isNone && (tc.variants t).isEmpty then some (tc.fields t) else none
+        | none =>
+          if (tc.elem t).isNone && (tc.variants t).isEmpty && !tc.releaseAction t && !tc.handle t &&
+              !tc.primitive t then some (tc.fields t) else none
     | .lit _ => none
   match fields with
   | none => false

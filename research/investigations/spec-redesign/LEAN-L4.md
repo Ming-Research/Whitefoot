@@ -2103,7 +2103,12 @@ from the extended `RowPrefixReferences`. Then, beside each other, 4b proves
 
 - Correction 1: `armFieldsTyped` types a selection and a destructuring in
   `evTyped`, and `premisesMissed structArm = ["callsTyped"]`; main gave `[]`
-  (run 50479121370).
+  (run 50479121370). Review then found that a box, whose release frees its
+  cell, and a handle passed the destructuring's first test, a type with no
+  element and no variant. The test now also asks for no release action of
+  its own, no handle and no primitive, and the fixture checks a struct, a
+  box, a handle and a primitive, and `boxDestructure` misses `callsTyped`
+  (the fixture's commit without the test, `26648e390`, fails them).
 - Correction 2: `tailCallEnds` is a conjunct of `nodeFormed`, and
   `tailCallsTransfer` reads it for its clause within the node.
   `unformedNodes (writeAroundPrepare false) = [(1, 1)]`. It also refuses
