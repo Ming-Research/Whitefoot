@@ -133,7 +133,7 @@ prefix, and keeps it across a write of the contents.
   of this language, read by `evalRel` in `factSetting` (`OpMeaning.lean`),
   whose `hasMeasure` and `measure` read a window's `len`, `cap` and `head`
   through a window layout (`OpLayout.lean`); the machine's is L4's
-  (`WindowLayout.machine`, after `Layout` in `TypeCells.lean`).
+  (`WindowLayout.machine`, after `Layout` in `Value.lean`).
 
 ## Readings the model makes
 
