@@ -336,7 +336,7 @@ supply, so its row names piece 11 as a whole.
 | 11 #1327 | `ModuleReports.lean`, `ReportModules.lean`, `ReportStages.lean` | Part 4b, `moduleReportSources`, including original TYPE-9 checks | No formation or resolution premise |
 | 11 #1328 | `InitializerValues.lean`, `ModuleResolution.lean` | Part 4c, `moduleResolutionSources_of_inventory` gives `ModuleResolutionSources` | `InventoryConditionsGiveOnce` of 10 |
 | 11 field types | `ModuleFields.lean` | Part 4d, `ModuleFieldSources`, field application and scope given the original reports and `ArgumentsPass` | Written expansion and argument type clauses of 2, 10, `NoReferenceStored` (#1267) |
-| 11 #1270 | `ScopeTypes.lean` | Part 5, `scopeTypeSources_of` gives `ScopeTypeSources` for [value types, placements and written const arguments](#value-types-in-their-declaration-scopes-1270) under the [external result condition](#successful-roots-1272) and `RowsInDomain` | 2, 6, 9b, 10, `ModuleReportSources`, `ModuleVerdictSources` |
+| 11 #1270 | `ScopeTypes.lean` | Part 5, `scopeTypeSources_of` gives `ScopeTypeSources` for [value types, placements and written const arguments](#value-types-in-their-declaration-scopes-1270) under the [external result condition](#successful-roots-1272) and `RowsInDomain` | 2, 6, 9b, 10, `ModuleReportSources`, `ModuleVerdictSources`, `RawExchangeSources` |
 | 11 #1271 | `Views.lean` | Part 6: `ViewSources`, one encoder and `ViewOf` under the same input condition | 2, 9, 10, `ModuleVerdictSources`, `ScopeTypeSources` and part 1's merged lemmas `TypingFillsView` and `L3.valueType_iff` |
 | 11 #1272 | `Roots.lean` | Part 7, first item. Repair the judgments, state the input conditions and prove the implication to `SuccessfulRootsHold` given the [six statements](#successful-roots-1272) | The six statements of part 7 |
 | 12 #1060 | `Graph.lean` | `WrittenEdges` gives the complete ordered FN-6 graph and its decision including rejection sites | 2, 9, 10 |
@@ -2134,13 +2134,24 @@ follows each binding to the record that wrote the token. Part 9b's
 lookups without requiring a separate receiver check or complete expansion.
 These facts discharge the record obligations inside the proof.
 The scope clause of `TypedViewSources`
-and `ScopeTypeSources` only add `RowsInDomain` to the module inputs.
+and `ScopeTypeSources` add the external result condition of #1272 and
+`RowsInDomain` to the module inputs. The proof reads only `RowsInDomain`.
 
 `scopeTypeSources_of` applies `Scope.ofReports` in `TypeProof/ScopeTypes.lean`
 with `ExpandedArguments`, `LookupUnique`, `LookupByRoleOnly`,
 `LookupExtendsResolve`, `PlacementDecides`, `ConstArgumentSources`,
-`InventorySources`, `ModuleReportSources` and `ModuleVerdictSources`.
-The statement stays open for the final composition. The type invariant
+`InventorySources`, `ModuleReportSources`, `ModuleVerdictSources` and
+`RawExchangeSources`. The statement stays open for the final composition.
+
+Since #1272, `type9Questions` asks in source order about the header's
+owned parameters and results, the raw exchanges of the declaration,
+the bindings, moved operands, the parts of places and call results,
+and the operands of exchange calls. `Scope.questions` proves that each
+value these questions place is in the domain. The operand of a raw
+exchange is the type `expandArgs` gives for the declaration's raw
+tokens, not a type of the typed body. The open statement
+`RawExchangeSources` in `TypeProof/Sources.lean` states that this type
+is in the domain. The type invariant
 includes owned types, single referents and run elements, and holds
 through the body fold and the final reevaluation of expressions.
 
