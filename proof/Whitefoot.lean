@@ -319,9 +319,12 @@ import Whitefoot.OwnProofs.RowPrefixReferences
 import Whitefoot.OwnProofs.RowPrefixWindows
 import Whitefoot.OwnProofs.RowNext
 import Whitefoot.OwnProofs.RowCreate
+import Whitefoot.OwnProofs.RowKept
 import Whitefoot.OwnProofs.Joins
 import Whitefoot.OwnProofs.TargetIdentities
 import Whitefoot.OwnProofs.RowComparison
+import Whitefoot.OwnProofs.LiveTargets
+import Whitefoot.OwnProofs.RowOwners
 import Whitefoot.OwnProofs.Exits
 import Whitefoot.OwnProofs.Calls
 import Whitefoot.OwnProofs.Cover

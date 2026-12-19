@@ -312,8 +312,8 @@ theorem TargetsAt.add {ls : List (Loc Ty)} (h : TargetsAt j rb name ls) (l : Loc
     · rw [List.mem_singleton.mp hm]
       exact ⟨Nat.le_refl _, fun _ => ⟨rfl, rfl⟩, fun _ => rfl⟩
 
-theorem enter (h : OnEntry j rb xs) (summary : List (Holder Ty)) :
-    OnEntry j rb (enterHolders j xs summary) := by
+theorem enter (h : OnEntry j rb xs) (live : List String) (summary : List (Holder Ty)) :
+    OnEntry j rb (enterHolders j live xs summary) := by
   intro x hx
   obtain ⟨e, he, eq⟩ := List.mem_map.mp hx
   cases hf : summary.find? (·.name == e.name) with
@@ -332,14 +332,14 @@ theorem input_ids (c : Ctx Ty) {ps : List (AState Ty)} (summary : List (Holder T
   unfold passInput
   split
   · have seed : HoldersBelow c.node (entryState c.body).holders := entry c.body c.node
-    exact enter (seed.atHeader _) summary
+    exact enter (seed.atHeader _) _ summary
   · have hj : HoldersBelow c.node (joinEdges (ps.map (·.holders))) := by
       apply joined
       intro hs hm
       obtain ⟨s, hs, rfl⟩ := List.mem_map.mp hm
       exact h s hs
     split
-    · exact enter (hj.atHeader _) summary
+    · exact enter (hj.atHeader _) _ summary
     · rename_i hh
       have hrb : reboundAt c.body c.node = [] := by
         unfold reboundAt
