@@ -68,7 +68,7 @@ private theorem sibling_paths (c : Ctx Ty) (x : String) (t : Ty) (pre ss : List 
     intro a h
     have deeper (w : Ty) := ih w _ hpre (fun h => hs (List.mem_cons_of_mem _ h)) a
     cases hw : stepTy c.tc t s <;> cases s <;>
-      simp only [siblingReleases.go, hw, List.mem_append, List.not_mem_nil, false_or] at h
+      simp only [siblingReleases.go, hw, mem_sibling_walk, List.not_mem_nil, false_or] at h
     all_goals try exact deeper _ h
     all_goals try
       refine Or.elim h ?_ (deeper _)

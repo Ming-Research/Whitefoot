@@ -23,6 +23,16 @@ no step changes them is `ConstantsKept.lean`'s.
 
 namespace Kernel
 
+/-- The nested walk runs at the moved field's position. Its members and
+the siblings on either side account for the whole walk. -/
+theorem mem_sibling_walk {α : Type} {a : α} {xs ys : List α} {i : Nat} :
+    a ∈ xs.take i ++ ys ++ xs.drop i ↔ a ∈ xs ∨ a ∈ ys := by
+  have h : a ∈ xs ↔ a ∈ xs.take i ∨ a ∈ xs.drop i := by
+    rw [← List.mem_append, List.take_append_drop]
+  simp only [List.mem_append]
+  rw [h]
+  grind
+
 section
 variable {C P : Type}
 
