@@ -268,7 +268,7 @@ private def helperScope : NameScope :=
 example {sc : NameScope} (reports : ApplicationReports sc) (i : Nat) (c : Modules.CallW)
     (n : String) (a : Argument) (exchange : sc.l3.exchange n = true)
     (mem : (i, c) ∈ sc.d.writtenCalls)
-    (generic : (match (Id.run ((resolveCallee (TCtx.of sc (Inventory.ofProgram sc.pr sc.l3 sc.p))
+    (generic : (match (Id.run ((_root_.Kernel.resolveCallee (TCtx.of sc (Inventory.ofProgram sc.pr sc.l3 sc.p))
         (some i) c).run {})).1 with
       | some (.source _ _ d) => some d.header.generics
       | some (.prelude n) => (sc.l3.prelSig n).map (·.generics)
