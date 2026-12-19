@@ -1469,7 +1469,6 @@ private theorem tail_facts {prog : Program Ty} (hg : tailCallsTransfer prog = tr
   have check := List.all_eq_true.mp (List.all_eq_true.mp hg b (List.mem_of_getElem? hb)) node
     (List.mem_of_getElem? hj)
   obtain ⟨pre, e, post, he, ht', hf⟩ := find_tail ht
-  dsimp only at check
   obtain ⟨ends, check⟩ := Bool.and_eq_true_iff.mp check
   have exits : post.all Ev.isScopeExit = true := by
     have hs : (node.evs.drop (pre.length + 1)).all Ev.isScopeExit = true := by
