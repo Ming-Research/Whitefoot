@@ -585,7 +585,7 @@ theorem callArgsMatch_update {P : Type} {c : Ctx Ty} {prog : Program Ty} {val : 
     · contradiction
   · contradiction
 
-/-- The reference, control and value checks of `stepLeaves`. -/
+/-- The clauses of `stepLeaves` independent of the old value at a pending result. -/
 theorem stepLeaves_parts {P : Type} {c : Ctx Ty} {prog : Program Ty} {val : Valuation} {st : Store}
     {act : ActId} {st0 : AState Ty} {node : Node Ty} {store : Store} {evs : List RowEvent} {ctl : Control P}
     {before : Nat → Option Store}
@@ -598,7 +598,7 @@ theorem stepLeaves_parts {P : Type} {c : Ctx Ty} {prog : Program Ty} {val : Valu
       tailArgsHeld c val store act st0 node.evs = true ∧ ctl.canSuspend store act = true := by
   unfold stepLeaves at h
   simp only [Bool.and_eq_true] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨_, h1⟩, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨_, h1⟩, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩ := h.1
   exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9⟩
 
 /-- A record an atomic statement's begin accounts for writes the statement's
