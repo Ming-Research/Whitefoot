@@ -195,6 +195,13 @@ def groupTarget (sc : NameScope) (pt : Point) (site : Site) (q : Modules.Path) :
 def scopeOf (sc : NameScope) (r : DeclRef) (d : DeclView) : Option NameScope :=
   (declSource sc.p r d).map fun (m, f) => NameScope.of sc.pr sc.l3 sc.p m f d
 
+/-- Resolve in the declaration's domain. A published function contributes
+its interface even when that module has no definition for it yet. -/
+def L3.inventoryScope (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program)
+    (m : Modules.ModId) (n : String) (accept : Modules.DeclKind → Bool) : Option NameScope := do
+  let (file, d) ← (Modules.inventory p m).find? fun (_, d) => d.name == n && accept d.kind
+  return NameScope.of pr l3 p m file d
+
 /-- The interface a group introduction names, with the scope it is read in. -/
 def groupScope (sc : NameScope) (g : Generic) : Option (DeclRef × NameScope) :=
   match g.group with
@@ -553,10 +560,12 @@ def L3.kindOf : XParam → L3.Kind
   | .c .. => .const
   | .fn .. => .fn
 
-def XParam.kind : XParam → String
-  | .ty .. => "type"
-  | .c .. => "const"
-  | .fn .. => "fn"
+def L3.Kind.text : L3.Kind → String
+  | .ty => "type"
+  | .const => "const"
+  | .fn => "fn"
+
+def XParam.kind (p : XParam) : String := (L3.kindOf p).text
 
 -- spec FN-2 a26f179ad8738792
 -- spec FN-3 4a176a3ab99ea6e2
@@ -587,6 +596,30 @@ def expandParams (sc : NameScope) (gs : List Generic) : List XParam :=
     else if g.kind == "const" then [XParam.c g.name (elabTy! sc none g.ty)]
     else if g.kind == "fn" then [XParam.fn g.name g.fnSig]
     else [XParam.ty g.name (Bound.ofWritten g.bound)]
+
+namespace L3
+
+def header (sc : NameScope) : List Kind :=
+  (expandParams sc sc.d.header.generics).map kindOf
+
+/-- A group introduction may contribute no parameters. Its presence
+still makes a generic argument list mandatory at a construction. -/
+structure ConstructionHeader where
+  requiresList : Bool
+  kinds : List Kind
+
+def constructionHeader (sc : NameScope) : DeclId → Option ConstructionHeader
+  | .program m n =>
+    (inventoryScope sc.pr sc.l3 sc.p m n (fun k => k == .struct || k == .enum)).map fun decl =>
+      ⟨!decl.d.header.generics.isEmpty, header decl⟩
+  | id => ((Inventory.of []).find? id).map fun d =>
+      ⟨!d.tparams.isEmpty || d.cparams != 0,
+       List.replicate d.tparams.length Kind.ty ++ List.replicate d.cparams Kind.const⟩
+
+def nominalHeader (sc : NameScope) (id : DeclId) : Option (List Kind) :=
+  (constructionHeader sc id).map ConstructionHeader.kinds
+
+end L3
 
 /-- The bounds of a declaration's type parameters after FN-3's expansion, in
 order, a group introduction's type binders taking its interface's bounds. -/
@@ -631,10 +664,12 @@ inductive XArg where
   | formal (k : Nat)
   | entry (r : DeclRef) (args : List XArg) (origin : Option EntryId)
 
-def XArg.kind : XArg → String
-  | .ty _ => "type"
-  | .c .. => "const"
-  | _ => "fn"
+def XArg.kindOf : XArg → L3.Kind
+  | .ty _ => .ty
+  | .c _ => .const
+  | .raw .. | .formal .. | .entry .. => .fn
+
+def XArg.kind (x : XArg) : String := x.kindOf.text
 
 /-- Elaborated items as expanded type and const arguments. -/
 def TArg.toXArg : TArg → XArg

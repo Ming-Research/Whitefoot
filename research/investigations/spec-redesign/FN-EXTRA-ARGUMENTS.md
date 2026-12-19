@@ -78,9 +78,9 @@ source, `extraCallArgs` reads the callee's span through #1379's
 `boundCalleeSite`, and both branches render written arguments with
 `argumentSpelling` (`git show --cc 215c6b732`). The run shows only that the
 merged tree passes both checks, with both branches' fixtures; it prints
-nothing about the shared helpers. This branch still has its own
-`calleeArgumentSite`, and whichever branch lands second resolves that
-name as the trial did.
+nothing about the shared helpers. #1379 has since reached `main`; after
+merging it this branch calls `boundCalleeSite` for FN-2 condition 4 and no
+longer defines a `calleeArgumentSite` of its own.
 
 ## Review regressions
 

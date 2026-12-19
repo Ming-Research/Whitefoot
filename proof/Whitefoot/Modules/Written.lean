@@ -162,13 +162,24 @@ def formalTypes (d : Modules.DeclView) : List Modules.TyW :=
 
 /-- Inspect raw tokens before group expansion. A binding entry has a
 callee of its own. Only the arguments it writes can contain raw tokens. -/
-def rawItems (d : Modules.DeclView) : List (Point × Modules.TyW × Site) :=
+def nonInitializerItems (d : Modules.DeclView) : List (Point × Modules.TyW × Site) :=
   let atSite (s : Site) (items : List Modules.TyW) := items.map fun w => ((none : Point), w, s)
   d.writtenTypes ++ atSite d.site (formalTypes d) ++
     d.members.flatMap (fun mem => atSite mem.site (signatureTypes mem.sig)) ++
     d.entries.flatMap (fun e => atSite e.site (e.qualifier ++ e.targs)) ++
-    atSite d.site ((d.bindsTo.map Prod.snd).getD []) ++
+    atSite d.site ((d.bindsTo.map Prod.snd).getD [])
+
+/-- Keep the constructor spelling for path coverage and the original
+prefix stream for raw token positions. -/
+def rawItems (d : Modules.DeclView) : List (Point × Modules.TyW × Site) :=
+  nonInitializerItems d ++
     d.initializerCalls.map fun c => (none, Modules.WTok.name c.callee c.bare.length :: c.bare.flatten, c.site)
+
+/-- A variant name need not be a type. Its application belongs to
+construction lookup, and each written actual expands in its own right. -/
+def expansionItems (d : Modules.DeclView) : List (Point × Modules.TyW × Site) :=
+  nonInitializerItems d ++ d.initializerCalls.flatMap fun c =>
+    c.bare.map fun w => (none, w, c.site)
 
 def rawIn (pt : Point) (s : Site) :
     Modules.TyW → List (Point × Site × Modules.Path × Nat × Nat × Modules.TyW)

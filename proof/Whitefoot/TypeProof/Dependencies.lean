@@ -55,7 +55,7 @@ def ItemAt (sc : NameScope) (pt : Point) (s : Site) (w : Modules.TyW) (a : Argum
   ∃ xs, Expands sc pt s [referentBody sc pt s w] xs ∧ a ∈ xs
 
 def WrittenItem (sc : NameScope) (pt : Point) (s : Site) (w : Modules.TyW) : Prop :=
-  (pt, w, s) ∈ rawItems sc.d ∨
+  (pt, w, s) ∈ expansionItems sc.d ∨
     (pt = none ∧ ∃ entry ∈ sc.d.entries, s = entry.site ∧ w = entryItem entry)
 
 /-- Read a member in its interface and rename the interface parameters
@@ -145,7 +145,7 @@ def DirectChecks (sc : NameScope) (errors : List Staged) : Prop :=
       | some (.prelude n) => (sc.l3.prelSig n).map (·.generics)
       | _ => none
     (generics = some [] → c.targs ≠ [] →
-      (Modules.Stage.semantic, condRej "FN-2" 4 (calleeArgumentSite sc.d (some i) c)
+      (Modules.Stage.semantic, condRej "FN-2" 4 (boundCalleeSite sc.d (some i) c)
         (c.callee.text :: c.targs.map argumentSpelling)) ∈ errors) ∧
     ∀ r xs ks, TargetOf sc i c (.function r xs) → directHeader sc r = some ks →
       xs.map Argument.kind ≠ ks → generics ≠ some [] →

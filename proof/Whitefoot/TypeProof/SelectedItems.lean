@@ -77,7 +77,7 @@ theorem written_raw (h : (pt, ts, s) ∈ rawItems d) : Written d ts := by
 
 private theorem written_type (h : (pt, ts, s) ∈ d.writtenTypes) : Written d ts := by
   apply written_raw (pt := pt) (s := s)
-  simp only [rawItems, List.mem_append]
+  simp only [rawItems, nonInitializerItems, List.mem_append]
   exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inl h))))
 
 theorem written_const (d : DeclView) : Written d d.constTy := by
@@ -108,6 +108,15 @@ theorem written_ctor (h : c ∈ d.initializerCalls) : Written d c.bare.flatten :
   apply written_raw (pt := none) (s := c.site)
   exact List.mem_append.mpr (Or.inr (List.mem_map.mpr ⟨c, h, rfl⟩))
 
+theorem written_expansion (h : (pt, ts, s) ∈ expansionItems d) : Written d ts := by
+  rcases List.mem_append.mp h with ordinary | init
+  · exact written_raw (List.mem_append.mpr (.inl ordinary))
+  obtain ⟨c, hc, mem⟩ := List.mem_flatMap.mp init
+  obtain ⟨w, hw, eq⟩ := List.mem_map.mp mem
+  cases eq
+  intro x hx
+  exact written_ctor hc x (List.mem_flatten.mpr ⟨ts, hw, hx⟩)
+
 theorem written_entry {e : BindEntry} (h : e ∈ d.entries) : Written d (entryItem e) := by
   intro x hx q hq
   rcases List.mem_cons.mp hx with rfl | hx
@@ -116,7 +125,7 @@ theorem written_entry {e : BindEntry} (h : e ∈ d.entries) : Written d (entryIt
     exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inr (List.mem_flatMap.mpr ⟨e, h, hq⟩))))))
   · obtain ⟨w, hw, hm⟩ := List.mem_flatten.mp hx
     refine written_raw (d := d) (pt := none) (ts := w) (s := e.site) ?_ x hm q hq
-    simp only [rawItems, List.mem_append]
+    simp only [rawItems, nonInitializerItems, List.mem_append]
     exact Or.inl (Or.inl (Or.inr (List.mem_flatMap.mpr ⟨e, h, List.mem_map.mpr ⟨w, hw, rfl⟩⟩)))
 
 theorem written_entries (d : DeclView) : Written d (d.entries.map entryItem).flatten := by
@@ -130,13 +139,13 @@ theorem written_binding {q : Modules.Path} (h : d.bindsTo = some (q, ws)) :
   apply written_list
   intro w hw
   apply written_raw (pt := none) (s := d.site)
-  simp only [rawItems, List.mem_append, h, Option.map_some, Option.getD_some]
+  simp only [rawItems, nonInitializerItems, List.mem_append, h, Option.map_some, Option.getD_some]
   exact Or.inl (Or.inr (List.mem_map.mpr ⟨w, hw, rfl⟩))
 
 theorem written_member {m : Modules.MemberView} (h : m ∈ d.members) (hw : ts ∈ signatureTypes m.sig) :
     Written d ts := by
   apply written_raw (pt := none) (s := m.site)
-  simp only [rawItems, List.mem_append]
+  simp only [rawItems, nonInitializerItems, List.mem_append]
   exact Or.inl (Or.inl (Or.inl (Or.inr (List.mem_flatMap.mpr ⟨m, h, List.mem_map.mpr ⟨ts, hw, rfl⟩⟩))))
 
 end Kernel.L3.Selection
