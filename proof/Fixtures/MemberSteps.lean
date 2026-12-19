@@ -909,8 +909,4 @@ def joinsWithout (m : Machine Pt) : Bool :=
   (stepBy tailMembers takeAll m [0]).any fun n =>
     (n.strand? [0]).any fun st => st.frames.head?.any (·.point == (1, 1))
 
--- The former conjunct of JoinAvailable.children at this ready join.
-#guard (afterSteps tailMembers takeAll tailReady).all fun m =>
-  ([[0, 0], [0, 1]] : List StrandId).all fun z => m.store.acts.contains (z, 0)
-
 end Probe.MemberSteps

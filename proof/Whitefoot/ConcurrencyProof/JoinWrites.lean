@@ -429,7 +429,8 @@ theorem gotoDests {t : Strand P} (h : ∀ f ∈ t.frames, ∀ d ∈ f.dests, d.o
 theorem startLog {W : Place → Prop} (m : Machine P) (s o : StrandId) (site : Nat) (cells : List Cell)
     (r : StrandReach) (k : Nat) (entries : List (P × List (String × Held))) :
     Log W m.trace (startMembers m s o site cells r k entries).1.trace ∧
-      ∀ x ∈ (startMembers m s o site cells r k entries).1.strands, x ∈ m.strands ∨ Blank x := by
+      ∀ x ∈ (startMembers m s o site cells r k entries).1.strands,
+        x ∈ m.strands ∨ (Blank x ∧ x.reach.holding = r.holding) := by
   induction entries generalizing m k with
   | nil => exact ⟨Log.refl, fun x hx => Or.inl hx⟩
   | cons e rest ih =>
@@ -452,7 +453,7 @@ theorem startLog {W : Place → Prop} (m : Machine P) (s o : StrandId) (site : N
       rcases List.mem_append.mp old with old | added
       · exact Or.inl old
       · obtain rfl := List.mem_singleton.mp added
-        exact Or.inr ⟨by simp, rfl, rfl, rfl⟩
+        exact Or.inr ⟨⟨by simp, rfl, rfl, rfl⟩, rfl⟩
     · exact Or.inr new
 
 theorem inOrderSame (m : Machine P) (o : StrandId) (site k : Nat)
@@ -723,7 +724,7 @@ theorem controlMoves {env : Env} {m1 w : Machine P} {st : Strand P} {f : Frame P
           fun cl hc => h.place (List.mem_map.mpr ⟨cl, hc, rfl⟩)⟩, h.good.queue, h.good.result⟩
       · rcases news x old with old | blank
         · exact Or.inl old
-        · exact Or.inr blank.good
+        · exact Or.inr blank.1.good
     · cases step
       obtain ⟨tr, sm, ds⟩ := inOrderSame (m1.setCounts f.origin
         { m1.counts f.origin with sites := (m1.counts f.origin).sites + 1 }) f.origin

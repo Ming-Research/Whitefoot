@@ -217,9 +217,14 @@ path from a machine at which its object exists while the object lives, and
 and `MemberPlacesStable` remains open in the table.
 
 For a nested overlap, `ConcurrencyProof/MemberJoin.lean` derives
-`MemberJoinTransfers` from five statements. `ConcurrencyProof/JoinReduce.lean`
-proves `MemberJoinReduce` from the available targets and copies, including
-removal of the child activations and resumption of the starter. Each paused start
+`MemberJoinTransfers` from five statements. `ConcurrencyProof/JoinAvailable.lean`
+proves `MemberJoinAvailable` (#1128). The targets keep their shape, contents
+and access rights, and the copies agree with the children's isolated returns.
+A child's first activation may already be gone after a tail transfer, as
+`tailMembers` in `Fixtures/MemberSteps.lean` shows.
+`ConcurrencyProof/JoinReduce.lean` proves `MemberJoinReduce` from the available
+targets and copies, including removal of the remaining child activations
+and resumption of the starter. Each paused start
 retains its own interval of protection. `JoinSegments.chain` connects
 the replayed values at child boundaries to the actual column of copies.
 `memberJoinFirstStep_of` also needs the place and ordinary step statements

@@ -2143,10 +2143,31 @@ The files are under `proof/Whitefoot/ConcurrencyProof/`.
 | Item | File and statement | Evidence to pass on |
 | --- | --- | --- |
 | #1127 | `JoinLaunch.lean`, `MemberJoinLaunch` | From the paused position and the actual launch, give the first step on the starter in isolation. Match the ordered entries, ids, keys, argument bindings, fresh activations, frames and origins. Keep the continuation below those frames, also for an empty list. |
-| #1128 | `JoinAvailable.lean`, `MemberJoinAvailable` | From the waiting comparison, readiness and outside protection, give the live, separate targets with their rights and initial contents, and the copies still available from the completed children. Match each copy to its child's isolated return. Include an absent mark, and an operation copy even with no contribution. |
+| #1128 | `JoinAvailable.lean`, `MemberJoinAvailable` (proved) | From the waiting comparison, readiness and outside protection, give the live, separate targets with their rights and initial contents. Match each copy lookup to its child's isolated return. Include an absent mark, and an operation copy even with no contribution. |
 | #1129 | `JoinReduce.lean`, `MemberJoinReduce` (proved) | Given those locations and values, produce the actual raw step with empty effects. Show that each target agrees with the endpoint of every corresponding chain of `Family.Leaves` from section 4. Preserve other storage, remove exactly the child activations and restore the starter, its continuation, membership and counts. |
 | #1165 | `JoinReplay.lean`, `MemberJoinReplay` | Transfer a completed child's execution from varied legal copies to its frame on the starter, given the corresponding inputs after earlier siblings. Give a finite segment, the values it leaves, its changes outside the copies and its remaining stack. The six parts below include return cleanup and origin counts. |
 | #1158 | `JoinOrder.lean`, `MemberJoinOrder` | From the launch, available copies, reduction description and one-child transfer, compose the segments in entry order. Give their links, initial values, control, descendant counts and the protected storage comparison given agreement at the reduced targets. |
+
+The proof of `memberJoinAvailable` compares two steps at the same endpoint.
+If a target changed, outside protection puts a changing step below one
+child. That child's isolated execution keeps the target. Its comparison
+would therefore give agreement unless a step outside its branch also
+changed the target. Both steps leave events in the endpoint trace, even
+if witnessed on different paths. `JoinWrites.lean` tracks saved destinations,
+queued releases and writes through nested launches. A write to a private
+root excludes the sibling's cover. Otherwise redirection leaves only
+writes covering the target from above, which the pair judgment excludes.
+The argument also applies when the target is itself in an outer copy.
+
+The former `JoinAvailable.children` also required each child's initial
+activation to remain live. In `tailMembers` in `proof/Fixtures/MemberSteps.lean`,
+an outer member starts two children with no cells to reduce. Each transfers
+to a new activation, drops the old one and returns. The starter can join
+them with neither initial activation in the store. The corrected statement
+keeps the comparison of each indexed lookup and its type. An operation
+requires an owned value even for the identity contribution. A mark can
+be absent. Steps outside a child's branch preserve its copy bindings
+until the starter joins, including the absence of a binding.
 
 The proof of `memberJoinReduce` applies the lemma `suffix` to the whole
 list of cells at column zero. The lemma proves that `reduceCells` succeeds
