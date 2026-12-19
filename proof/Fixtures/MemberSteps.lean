@@ -694,15 +694,15 @@ def recordValue (first : Option Owned) (second : Int) : Held :=
 def besideMark : Script := ⟨[
   [ fun _ => .write whole (recordValue none 4) (.finish (.overlap
       [((1, 0), [("r", .ref whole)]), ((2, 0), [])] [] (0, 1))),
-    fun _ => .finish (.ret none) ],
+    fun _ => .finish (.ret []) ],
   [ fun _ => .finish (.overlap [((3, 0), [("r", .ref whole)]),
       ((4, 0), [("r", .ref whole)])] [mark] (1, 1)),
-    fun _ => .finish (.ret none) ],
-  [ fun _ => .finish (.ret none) ],
+    fun _ => .finish (.ret []) ],
+  [ fun _ => .finish (.ret []) ],
   [ fun _ => .write firstField (.owned (u8 1))
-      (.write (at' ([], 0) "A" 1) (.owned (u8 9)) (.finish (.ret none))) ],
+      (.write (at' ([], 0) "A" 1) (.owned (u8 9)) (.finish (.ret []))) ],
   [ fun _ => .read (at' ([], 0) "A" 2) fun h =>
-      if heldSame (some h) (some (.owned (u8 5))) then .finish (.ret none)
+      if heldSame (some h) (some (.owned (u8 5))) then .finish (.ret [])
       else .outside "the sibling changed the field read" ]
 ]⟩
 

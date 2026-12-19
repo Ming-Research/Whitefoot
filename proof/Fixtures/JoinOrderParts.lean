@@ -39,8 +39,8 @@ theorem atOneJoin {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {
   obtain ⟨u, ordered⟩ := memberJoinOrder_of begun paths inputs objects segments storage replay
     C P Q c env J V den T m ctx.facts y k st b ids n start after next t ctx.ready ctx.paused
     ctx.launch ctx.launched ctx.available ctx.step ctx.reduced
-  obtain ⟨s, present, control, protected⟩ := ordered.control
-  refine ⟨u, s, fun i cl hi => ?_, ordered.counts, present, control, protected⟩
+  obtain ⟨s, present, control, held⟩ := ordered.control
+  refine ⟨u, s, fun i cl hi => ?_, ordered.counts, present, control, held⟩
   rw [ordered.initial i cl hi]
   exact ordered.segments.chain i cl hi
 

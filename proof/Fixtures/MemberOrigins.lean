@@ -389,17 +389,17 @@ def script : Script := ⟨[
     fun a => .consume (v a "h") fun h =>
       .finish (.overlap [((1, 0), [("h", h), ("r", .ref other)]),
                          ((2, 0), [("r", .ref other)])] [] (0, 3)),
-    fun _ => .finish (.ret none) ],
+    fun _ => .finish (.ret []) ],
   [ fun a => .consume (v a "h") fun h =>
       .finish (.overlap [((3, 0), [("h", h)])] [] (1, 1)),
-    fun _ => .finish (.ret none) ],
+    fun _ => .finish (.ret []) ],
   [ fun a => .read (v a "r") fun r =>
       match r with
       | .ref p => .finish (.scopeExit [] [(p, Owned.handles)] (2, 1))
       | _ => .outside "missing reference to b",
-    fun _ => .finish (.ret none) ],
+    fun _ => .finish (.ret []) ],
   [ fun a => .finish (.scopeExit [] [(v a "h", Owned.handles)] (3, 1)),
-    fun _ => .finish (.ret none) ]
+    fun _ => .finish (.ret []) ]
 ]⟩
 
 def sites : Sites :=

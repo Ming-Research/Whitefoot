@@ -118,6 +118,44 @@ theorem reaches_append {c : C} {env : Env} {a b d : Machine P} (ab : Reaches c e
   | refl => exact bd
   | step _ _ _ _ h _ ih => exact .step _ _ _ _ h (ih bd)
 
+/-- Strand `y`'s steps alone from `m` while `inside` holds, at most `n`. -/
+def runWhile (c : C) (env : Env) (y : StrandId) (inside : Machine P → Bool) :
+    Nat → Machine P → Machine P
+  | 0, m => m
+  | n + 1, m =>
+    if inside m then
+      match stepBy c env m y with
+      | some m' => runWhile c env y inside n m'
+      | none => m
+    else m
+
+theorem runWhile_alone {c : C} {env : Env} {y : StrandId} {inside : Machine P → Bool} :
+    ∀ (n : Nat) (m : Machine P),
+      StepsAlone c env y (fun a => inside a = true) m (runWhile c env y inside n m)
+  | 0, m => .refl m
+  | n + 1, m => by
+    simp only [runWhile]
+    split
+    · rename_i hin
+      split
+      · rename_i m' hstep
+        exact .step _ _ _ hin hstep (runWhile_alone n m')
+      · exact .refl m
+    · exact .refl m
+
+theorem alone_weaken {c : C} {env : Env} {y : StrandId} {p q : Machine P → Prop}
+    (pq : ∀ a, p a → q a) {m u : Machine P} (h : StepsAlone c env y p m u) :
+    StepsAlone c env y q m u := by
+  induction h with
+  | refl => exact .refl _
+  | step _ _ _ hin hstep _ ih => exact .step _ _ _ (pq _ hin) hstep ih
+
+theorem alone_append {c : C} {env : Env} {y : StrandId} {p : Machine P → Prop} {a b d : Machine P}
+    (ab : StepsAlone c env y p a b) (bd : StepsAlone c env y p b d) : StepsAlone c env y p a d := by
+  induction ab with
+  | refl => exact bd
+  | step _ _ _ hin hstep _ ih => exact .step _ _ _ hin hstep (ih bd)
+
 end
 
 /-! ## The example -/
@@ -135,12 +173,18 @@ def starterId : StrandId := [0]
 def siblingId : StrandId := [1]
 def childId : StrandId := [0, 0]
 
-/-- The outer launch, the inner launch, the ready join with the sibling's
-end of `b` first, and the committed join. -/
-def outerS : List StrandId := JoinHandle.outer
-def innerS : List StrandId := JoinHandle.inner
-def readyS : List StrandId := JoinHandle.beforeJoin true
+/-- The schedules: before the outer launch, the outer launch, the inner
+launch, the sibling's two steps that end its reference to `b`, the child's
+steps to the ready join, and the committed join. -/
+def bornS : List StrandId := [[], []]
+def outerS : List StrandId := bornS ++ [[]]
+def innerS : List StrandId := outerS ++ [starterId]
+def relBeforeS : List StrandId := innerS ++ [siblingId]
+def releaseS : List StrandId := relBeforeS ++ [siblingId]
+def readyS : List StrandId := releaseS ++ List.replicate 5 childId
 def joinedS : List StrandId := readyS ++ [starterId]
+
+#guard outerS == JoinHandle.outer && innerS == JoinHandle.inner && readyS == JoinHandle.beforeJoin true
 
 /-- The machine after a schedule; only schedules the inputs allow are used. -/
 def mach (sched : List StrandId) : Machine Pt := (afterSteps prog takeEnv sched).getD {}
@@ -165,6 +209,23 @@ theorem step_mach {sched : List StrandId} {s : StrandId}
   unfold afterSteps at e₁ e₂
   rw [List.foldl_append, e₁] at e₂
   simpa only [List.foldl_cons, List.foldl_nil, Option.bind] using e₂
+
+theorem reaches_between {s₁ s₂ : List StrandId} (h₁ : (afterSteps prog takeEnv s₁).isSome = true)
+    (h₂ : (afterSteps prog takeEnv (s₁ ++ s₂)).isSome = true) :
+    Reaches prog takeEnv (mach s₁) (mach (s₁ ++ s₂)) := by
+  have e₁ := mach_eq h₁
+  have e₂ := mach_eq h₂
+  unfold afterSteps at e₁ e₂
+  rw [List.foldl_append, e₁] at e₂
+  exact foldl_reaches s₂ e₂
+
+theorem some_born : (afterSteps prog takeEnv bornS).isSome = true := by decide +kernel
+theorem some_outer : (afterSteps prog takeEnv outerS).isSome = true := by decide +kernel
+theorem some_inner : (afterSteps prog takeEnv innerS).isSome = true := by decide +kernel
+theorem some_relBefore : (afterSteps prog takeEnv relBeforeS).isSome = true := by decide +kernel
+theorem some_release : (afterSteps prog takeEnv releaseS).isSome = true := by decide +kernel
+theorem some_ready : (afterSteps prog takeEnv readyS).isSome = true := by decide +kernel
+theorem some_joined : (afterSteps prog takeEnv joinedS).isSome = true := by decide +kernel
 
 /-- The committed join's trace and the outer launch's length. -/
 def joinTrace : List Event := (mach joinedS).trace.toList
@@ -262,10 +323,10 @@ theorem soloNode_parts {y : StrandId} {m : Machine Pt} (h : soloNode y m = true)
 /-! ## Every machine on a path to the ready join -/
 
 theorem ready_reached : Reaches prog takeEnv (Machine.start prog) (mach readyS) :=
-  reaches_mach (by decide +kernel)
+  reaches_mach some_ready
 
 theorem ready_step : stepBy prog takeEnv (mach readyS) starterId = some (mach joinedS) :=
-  step_mach (by decide +kernel) (by decide +kernel)
+  step_mach (sched := readyS) (s := starterId) some_ready some_joined
 
 theorem joined_reached : Reaches prog takeEnv (Machine.start prog) (mach joinedS) :=
   ready_reached.tail (s := .strand starterId) ready_step
