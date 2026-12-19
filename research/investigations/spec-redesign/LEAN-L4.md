@@ -155,7 +155,7 @@ and takes a parallel part's statement as a premise.
 | 5c5, the other steps | `OwnProofs/StepShares.lean` | the nine obligations from `OwedStepShares` to `JoinStepShares`, and `RowInvalidationSound` without `RowCoversApart` as a premise | parts 5c2 and 5c4e, the lemmas of the items of block E's scope exit and block F's calls and waiting frames, and the proofs of `StartStepAgrees`, `JoinStepAgrees` and `OtherStepsAgree` (a strand that joins), once merged |
 | 6a (item 923), the row parts' corrections | `Realizes.lean`, `Places.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowSteps.lean` | the five corrections of "What one access preserves (#923)" below, the statement `RowHeldFit`, and the harness's checks of parts 4 to 6 (`rowFindings`) | none |
 | 6b (item 1136), what an access keeps | `OwnProofs/RowKept.lean` | `RowSelectionKept` transports the same reference and location across an access | part 5b supplies `RowAccess.Keeps` at each use |
-| 6c1 (item 1137), the shape's corrections and statements | `Realizes.lean`, `OwnProofs/Resolution.lean`, `OwnProofs/Interface.lean`, `Fixtures/Lowering.lean`, `Fixtures/OwnershipCounterexamples.lean` | the two corrections of "What the end of a row cannot give, on main (#1137)" below, a formation's root judged as a slot path's (`slotRootTyped`) and the descriptor words of a selected slot's storage kept (`wordsKept`); the statements `RowBindingOccupied`, which item 1516 proves with `RowLastBinding`, and `ValidRootsLive`; and the harness's checks of both | none |
+| 6c1 (item 1137), the shape's corrections and statements | `Realizes.lean`, `OwnProofs/Resolution.lean`, `OwnProofs/Interface.lean`, `Fixtures/Lowering.lean`, `Fixtures/OwnershipCounterexamples.lean` | the two corrections of "What the end of a row cannot give, on main (#1137)" below, a formation's root judged as a slot path's (`slotRootTyped`) and the descriptor words of a slot a cover selects kept (`slotWordsKept`, a conjunct of `keepsAccess` beside `wordsKept`); the statements `RowBindingOccupied`, which item 1516 proves with `RowLastBinding`, and `ValidRootsLive`; and the harness's checks of both | none |
 | 6c2 (item 1518), the shape at the row's end | `OwnProofs/RowHeldFit.lean` | `RowHeldFit` gives the shape of what a valid holder selects at the row's end | part 4's `RowLiveFit`, `RowEntryTargetsFit`, `RowEntriesTyped`, `RowEntryHolder`, `RowLastBinding` and `RowBindingOccupied`, part 5b's `RowInvalidationSound` and 6c3's `ValidRootsLive` |
 | 6c3 (item 1519), live roots | `OwnProofs/ValidRootsLive.lean` | `ValidRootsLive`: a valid reference variable's location rooted at an own-mode binding has that binding live, in every state of the analysis's pass | none |
 
@@ -715,8 +715,16 @@ makes `filledEnd` count the slot is inferred for each storage kind. So
 `RowLastBinding`, `RowSelectionKept` and `rowSelected_at_finish` already
 carry occupancy to the end for such a slot. A cover is bounded only along
 its anchor, so a slot below a cover's known prefix needs
-`RowBindingOccupied` and the descriptor words that `wordsKept` adds. A slot
-that is itself an entry target needs no occupancy.
+`RowBindingOccupied` and the descriptor words that `slotWordsKept` keeps. A
+slot that is itself an entry target needs no occupancy.
+
+That test is a conjunct of `keepsAccess` of its own, and `wordsKept` stays as
+it is. Part 5c4d's walk concludes `wordsKept` for every location, covers
+included, from what it observes along the known prefix (`rowEditKnown`,
+`words_of_known` in `OwnProofs/RowEdit.lean`). It observes nothing below a
+cover's anchor, so a `wordsKept` widened to those words would no longer follow
+from it. Part 6b's `RowKept.preserve` reads `keepsAccess` as its two tests
+and is the one merged proof the third conjunct changes.
 
 Live roots are needed on entry as well as at the end. A holder the row does
 not bind has its slot counted filled on entry from its window's shape,
