@@ -43,7 +43,8 @@ theorem TargetsLive.bind {a : AState Ty} (ha : TargetsLive a) (x : String) : Tar
   · exact List.mem_append_left _ hy
 
 theorem TargetsLive.bindRef {a : AState Ty} (ha : TargetsLive a) (x : String) {ls : List (Loc Ty)}
-    (hl : ∀ l ∈ ls, LiveRoot a.live l.root) : TargetsLive (a.bindRef x ls) := by
+    (hl : ∀ l ∈ ls, LiveRoot a.live l.root) (subjects : List (Loc Ty × RPlace Ty) := []) :
+    TargetsLive (a.bindRef x ls subjects) := by
   intro h hm hv l hl'
   simp only [AState.bindRef, List.mem_append, List.mem_filter, List.mem_singleton] at hm
   rcases hm with ⟨hm, _⟩ | rfl
@@ -311,7 +312,7 @@ theorem TargetsLive.form {a : AState Ty} (ha : TargetsLive a) {c : Ctx Ty} {p : 
       cases h : accessRejection c a p with
       | none => rfl
       | some r => simp [formationRejection, hrr, h] at hok
-    apply ha.bindRef
+    apply ha.bindRef (subjects := _)
     apply resolve_live ha hacc hd
     intro y hy
     rcases hdecl y hy with h | ⟨hr, hs⟩
@@ -450,7 +451,7 @@ theorem TargetsLive.event {a : AState Ty} (ha : TargetsLive a) (c : Ctx Ty) {pro
       unfold selectRef
       apply fold_inv (fun s : AState Ty => TargetsLive s ∧ s.live = a.live) ⟨ha, rfl⟩ ?_ |>.1
       rintro s ⟨hs, he⟩ ⟨x, i⟩ _
-      refine ⟨hs.bindRef x ?_, he⟩
+      refine ⟨hs.bindRef x ?_ (subjects := _), he⟩
       intro l hm
       obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hm
       rw [root_extend, he]
