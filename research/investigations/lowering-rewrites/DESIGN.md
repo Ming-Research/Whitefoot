@@ -757,6 +757,29 @@ does not lower, so the numbering moves nothing there.
   +2.08 (the twin -1.67 to +1.60), not told apart, the engine estimating 72
   rounds more. Its low mode, below 310,000 requests/s, came in 5 of the
   base's rounds, 7 of the twin's and 3 of the candidate's.
+- After the review of the run phase's sources. Each instruction now takes
+  the node of the instruction it rewrites, stores, releases, moved offsets
+  and the instructions a split inserts included, and pruning a chunk's
+  captures drops the sources of the reconstructions it removes. Only overlap
+  selection and the allocation diagnostic read these sources, and both
+  read calls, whose sites were already kept, so no emitted byte should move.
+  The temporary workflow compared 361f86690, whose compiler tree is
+  93c0b75b3's (main at 8ca18f0b3 merged in), with 9633bbe10, C1 merged with
+  the same main (run 50505103371): the 2,026 corpus LLVM texts, the kernels'
+  20 comparisons, firn-test's 6 (three modes, text and image), halo-e2e's 4
+  and Snowghost's 104 are byte-identical. Main changed nothing under
+  `compiler/`, `lib/` and `runtime/` from 8ca18f0b3 to a6accf207. The front
+  end was read again: on eb54148fe against main at 6a840c081, firn-test
+  56.16 against 56.60 s, -1.31 to -0.54 in a hundred (run 48998098701;
+  `wall` lower, -0.50 to -0.03), and halo-e2e 29.34 against 29.67 s, -1.44
+  to -1.06 (run 49012782050; `wall` lower, -0.94 to -0.47). Snowghost's
+  request on that commit stopped while preparing the base, whose compiler
+  build found the host's check lock held by another command (run
+  49034830563); on 93c0b75b3 against main at 8ca18f0b3 it read 51.82
+  against 52.42 s, -1.47 to +0.93 (run 50505449372; `wall` within 1 in a
+  hundred). No front end is told higher, so criterion 4 still holds.
+  Firn's and Halo's readings come before main at 8ca18f0b3 was merged,
+  which changed the checker on both sides, and were not repeated after it.
 
 ### Decision on Firn's depth-16 throughput
 
