@@ -7244,6 +7244,48 @@ def partAcrossTake (part : WinPart) : Lowered :=
     rejectionsOf (partAcrossTake part) == ["TYPE-10 at node 1", "REF-2 at node 3"] &&
     !premisesHold (partAcrossTake part)
 
+/-- A window of one filled slot, `n` holding `off`, the empty range
+`r = &w[n..n]` of type `rt` at that offset of the window, the end take of the
+window, then a read through `r`. -/
+def emptyRangeAcrossTake (rt : T) (off : Nat) : Lowered :=
+  { prog := [{
+      locals := [("w", "Slots<u64>", .own), ("n", "u64", .own), ("r", rt, .ref), ("x", "u64", .own)]
+      syms := [(100, "n")]
+      nodes := [
+        nd [.init "w" (.leaf (lit (full [u 7])))] [1],
+        nd [.init "n" (.leaf (lit (u off)))] [2],
+        nd [.formRange "r" (B "w") 100 100] [3],
+        nd [.pop (B "w") "x"] [4],
+        nd [.read (via "r")] [5],
+        nd [.scopeExit [["w", "n", "r", "x"]]] [6],
+        nd [retStatus 0] []] }],
+    facts := [(0, .le 100 100), (0, .leLen 100 (B "w"))] }
+
+#guard callsTyped cells (emptyRangeAcrossTake "Range<u64>" 0).prog
+#guard (rejectionsOf (emptyRangeAcrossTake "Range<u64>" 0)).isEmpty
+#guard premisesHold (emptyRangeAcrossTake "Range<u64>" 0)
+#guard realizedThroughout (checkRun (emptyRangeAcrossTake "Range<u64>" 0))
+#guard (checkRun (emptyRangeAcrossTake "Range<u64>" 0)).rowStatements.isEmpty
+#guard (checkRun (emptyRangeAcrossTake "Range<u64>" 0)).exit == some 0
+#guard (checkRun (emptyRangeAcrossTake "Range<u64>" 0)).findings.isEmpty
+#guard callsTyped cells (emptyRangeAcrossTake "Range<u64>" 1).prog
+#guard (rejectionsOf (emptyRangeAcrossTake "Range<u64>" 1)).isEmpty
+#guard premisesHold (emptyRangeAcrossTake "Range<u64>" 1)
+#guard realizedThroughout (checkRun (emptyRangeAcrossTake "Range<u64>" 1))
+#guard (checkRun (emptyRangeAcrossTake "Range<u64>" 1)).rowStatements.isEmpty
+#guard (checkRun (emptyRangeAcrossTake "Range<u64>" 1)).exit == some 0
+#guard (checkRun (emptyRangeAcrossTake "Range<u64>" 1)).findings.isEmpty
+#guard callsTyped cells (emptyRangeAcrossTake "Slots<u64>" 1).prog
+#guard (rejectionsOf (emptyRangeAcrossTake "Slots<u64>" 1)).isEmpty
+
+def emptyRangeProbe :=
+  [0, 1].map fun n => ["Range<u64>", "Slots<u64>"].map fun t =>
+    let L := emptyRangeAcrossTake t n
+    let r := checkRun L
+    (callsTyped cells L.prog, rejectionsOf L, premisesHold L, r.exit, realizedThroughout r, r.findings)
+
+#eval IO.println s!"emptyRange probe: {emptyRangeProbe}"
+
 /-- A reference to the whole paged window survives the end take. After
 the slot is emptied, the length write is still to come [OP-10]. -/
 def wholeDuringTake : Option (Bool × Bool) := do
