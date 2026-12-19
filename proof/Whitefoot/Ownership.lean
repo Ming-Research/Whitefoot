@@ -231,6 +231,8 @@ structure AState (Ty : Type) where
   scope : List String := []
   live : List String := []
   holders : List (Holder Ty) := []
+  /-- The entry-relative subjects for length proofs through bindings made in this node. -/
+  refSubjects : List (String × List (Loc Ty × RPlace Ty)) := []
   deriving DecidableEq, Repr
 
 /-- What a judgment reads: the type property table's cells, the state's
@@ -514,7 +516,8 @@ consumes an empty window [OP-14] has consumed it. -/
 def AState.exit (st : AState Ty) (names : List String) : AState Ty :=
   { st with scope := st.scope.filter (!names.contains ·),
             live := st.live.filter (!names.contains ·),
-            holders := st.holders.filter (!names.contains ·.name) }
+            holders := st.holders.filter (!names.contains ·.name),
+            refSubjects := st.refSubjects.filter (!names.contains ·.1) }
 
 -- spec WIN-3 628288e4f8f5ca22
 -- spec WIN-3 c1eae6724f59332c

@@ -259,8 +259,8 @@ theorem replay_step (law : LawfulCells tc) {z y : Sel} {a : StepR Ty}
       have desc : descriptor u q = descriptor s q := by rw [descriptor, len, head, cap, descriptor]
       suffices formationStep tc val u (.one q) a = formationStep tc val s (.one q) a by
         exact this.trans ok
-      suffices ((Sel.one q).stepBound val u a && (Sel.one q).stepShaped tc val u a) =
-          ((Sel.one q).stepBound val s a && (Sel.one q).stepShaped tc val s a) ∧
+      suffices ((Sel.one q).stepBound tc val u a && (Sel.one q).stepShaped tc val u a) =
+          ((Sel.one q).stepBound tc val s a && (Sel.one q).stepShaped tc val s a) ∧
           selStep tc val u (.one q) a = selStep tc val s (.one q) a by
         unfold formationStep
         rw [this.1, this.2]
@@ -281,7 +281,7 @@ theorem replay_step (law : LawfulCells tc) {z y : Sel} {a : StepR Ty}
           cases hdsc : descriptor s q <;>
             simp [Sel.stepBound, Sel.len?, Sel.stepShaped, selStep, len, desc, hdsc, h, h', ← he]
         | deref => contradiction
-        | _ => simp [Sel.stepBound, Sel.len?, Sel.stepShaped, Sel.lenShaped, selStep, len, desc]
+        | _ => simp [Sel.stepBound, Sel.len?, Sel.pageBound, Sel.stepShaped, Sel.lenShaped, selStep, len, desc]
     · cases a <;> first | contradiction | exact ok
 
 /-- A known path starts at its resolved root. A suffix starts at the
@@ -824,10 +824,10 @@ private theorem checks_of_known {act : ActId} {p : RPlace Ty} {endSel : Sel}
   have hs := List.all_eq_true.mp shape n (List.mem_range.mpr lt)
   change concretize tc val s act (p.take n) = some x at hx
   have hs' : x.stepShaped tc val s a = true := by simpa [hn, hx] using hs
-  have bound : x.stepBound val s a = true := by
+  have bound : x.stepBound tc val s a = true := by
     have len : lenOf tc val s act (p.take n) = x.len? s := by cases x <;> simp [lenOf, hx, Sel.len?]
     rw [hn] at hb
-    cases a <;> cases k : x.len? s <;> simp [Query.holds, Sel.stepBound, len, k] at hb ⊢ <;> exact hb
+    cases a <;> cases k : x.len? s <;> simp [Query.holds, Sel.stepBound, len, k, hx] at hb ⊢ <;> exact hb
   have splitAt := cut_steps hn
   change rawFrom tc val s (rootSel s act p.root) (p.steps.take n) = some x at hx
   change rawFrom tc val s (rootSel s act p.root) p.steps = some endSel at endOk
@@ -842,7 +842,7 @@ private theorem checks_of_known {act : ActId} {p : RPlace Ty} {endSel : Sel}
 omit [DecidableEq Ty] in
 private theorem checked_to_bound {s : Store} {x y : Sel} {a : StepR Ty}
     (ok : formationStep tc val s x a = some y) :
-    x.stepBound val s a = true ∧ x.stepShaped tc val s a = true := by
+    x.stepBound tc val s a = true ∧ x.stepShaped tc val s a = true := by
   unfold formationStep at ok
   split at ok
   · exact Bool.and_eq_true_iff.mp ‹_›
@@ -1199,7 +1199,7 @@ private theorem bounded_of_checks {act : ActId} {p : RPlace Ty} {l : Loc Ty} {y 
   rw [Loc.boundedAt, ← hp, Bool.and_eq_true]
   have localCheck (n : Nat) (hn : n < p.steps.length) :
       ∃ z, concretize tc val s act (p.take n) = some z ∧
-        z.stepBound val s p.steps[n] = true ∧ z.stepShaped tc val s p.steps[n] = true := by
+        z.stepBound tc val s p.steps[n] = true ∧ z.stepShaped tc val s p.steps[n] = true := by
     have ha : p.steps[n]? = some p.steps[n] := List.getElem?_eq_getElem hn
     obtain ⟨z, hz⟩ := prefix_present ha finish
     obtain ⟨_, ok⟩ := checks n _ z ha hz
@@ -1211,7 +1211,7 @@ private theorem bounded_of_checks {act : ActId} {p : RPlace Ty} {l : Loc Ty} {y 
     have len : lenOf tc val s act (p.take n) = z.len? s := by cases z <;> simp [lenOf, hz, Sel.len?]
     rw [List.getElem?_eq_getElem hn]
     generalize p.steps[n] = a at *
-    cases a <;> cases k : z.len? s <;> simp [Query.holds, Sel.stepBound, len, k] at hb ⊢ <;> exact hb
+    cases a <;> cases k : z.len? s <;> simp [Query.holds, Sel.stepBound, len, k, hz] at hb ⊢ <;> exact hb
   · simp only [shapedAlong, List.all_eq_true, List.mem_range]
     intro n hn
     obtain ⟨z, hz, _, hs⟩ := localCheck n hn
@@ -1477,14 +1477,18 @@ private theorem suffix_kept {rt : Root → Option Ty} {act : ActId} {w : RowSele
           | one => trivial
           | elems q es => exact (ov_range_ok (r := q.root) (keys := []) well).1
         obtain ⟨x, hx, hp, hb⟩ := held_selection hold
-        have xy : x = y := Option.some.inj (hx.symm.trans (selects_iff.mp rd))
-        subst x
+        have captured : y.matchesCapture ss x.places x.base? = true := by
+          have kept := rd
+          rw [hold, Option.any_some, ← hp, ← hb] at kept
+          exact kept
+        have pre : x.IsPrefix y := Sel.matchesCapture_prefix captured
         have hen : Joins.Encloses (rawFrom tc val s (some start) ss) w.targets w.held.base := by
           rw [raw, ← hp, ← hb]
-          exact ⟨fun q hq => ⟨q, hq, ov_covers_refl _⟩, fun q hq => by
-            cases y with
-            | one => cases hq
-            | elems b es => cases hq; exact .inr ⟨es, rfl⟩⟩
+          refine ⟨fun q hq => ⟨q, pre.places_subset hq, ov_covers_refl _⟩, fun q hq => ?_⟩
+          rw [pre.base_eq] at hq
+          cases y with
+          | one => cases hq
+          | elems b es => cases hq; exact .inr ⟨es, rfl⟩
         have incl (q : Place) (a : StepR Ty) (use : Uses tc val s (some start) ss q a) :
             w.loc.storageStep tc val s act G q a := by
           obtain ⟨slot, n, hn, hq⟩ := use
@@ -1534,14 +1538,15 @@ end
 
 /-- Each selected field comes from the common snapshot. Earlier
 bindings of the name do not participate in the uniqueness check. -/
-theorem select_source (st : AState Ty) (p : RPlace Ty) (v : Nat) (bs : List (String × Nat))
+theorem select_source [DecidableEq Ty] (st : AState Ty) (p : RPlace Ty) (v : Nat) (bs : List (String × Nat))
     (unique : (bs.map Prod.fst).Nodup) (h : Holder Ty)
     (member : h ∈ (selectRef st p v bs).holders) (name : h.name ∈ bs.map Prod.fst) :
     ∃ i, bs.find? (·.1 == h.name) = some (h.name, i) ∧
       h.targets = (resolve st p).map (·.extend [.payload v i]) := by
   let put := fun (s : AState Ty) (b : String × Nat) =>
-    s.bindRef b.1 ((resolve st p).map (·.extend [.payload v b.2]))
-      (dependenciesOf st (p.extend [.payload v b.2]))
+    let step := [.payload v b.2]
+    s.bindRef b.1 ((resolve st p).map (·.extend step)) (lengthSubjects st (p.extend step))
+      (dependenciesOf st (p.extend step))
   have untouched : ∀ (xs : List (String × Nat)) (s : AState Ty), h.name ∉ xs.map Prod.fst →
       h ∈ (xs.foldl put s).holders → h ∈ s.holders := by
     intro xs

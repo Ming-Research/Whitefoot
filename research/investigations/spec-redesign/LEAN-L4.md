@@ -2982,6 +2982,322 @@ run stays the same. For an edit within a slot,
 `len`. Use the common bound and `ov_segment_facts` for the element total
 when adapting that branch. These are integration points in the named revisions.
 
+#### Page bounds and capture after an end placement (#1372)
+
+[TYPE-12] and [OP-4] require a proof that the page index is below
+`pageCount B len`, which counts initialized pages. [REF-4] captures the
+page's initialized extent at formation, and [OP-10] preserves that
+reference across an end placement. The existing `Kernel.pageCount` computes
+the rounded-up quotient from the element length.
+
+The [proof job on `1a5b724b4`](https://github.com/Ming-Research/Whitefoot/actions/runs/49738325724/job/153220722455)
+ran `Fixtures.OwnershipTargets` against the definitions from #1236.
+With the fixture's page length of four and capacity of eight, lengths
+and page indices `(0, 0)`, `(4, 1)` and `(5, 2)` all formed empty
+selections, passed `Loc.boundedAt` and replayed through `stepsFrom`.
+Both checks of the binding record and final store also passed for each
+invalid formation. The full last page `(4, 0)` and partial last page
+`(5, 1)` passed their binding checks. `boundedIn` also accepted page 0
+when its answer function returned false for every question.
+
+`boundedIn` and `Sel.stepBound` take their default `true` branch on a
+page. `Sel.stepShaped` checks length against capacity and a positive page
+size. When the start is at or beyond the length, `selStep` uses a
+truncated `Nat` subtraction in `offsets`, so it returns an empty
+selection. Both formation and replay use `formationStep`, which reaches
+that selection. `accessHeld` also uses `formationStep` for written paths.
+An element access into an empty selection can fail at the subsequent
+element index. In L8, `StateCode.selectionAt` already checks a positive
+page size and `k * B < len`. The observed failures are in L4's judgments.
+
+The same run checked a page formed at length five and then extended the
+store by one slot and updated the length word. Fresh selection found
+slots 4 and 5. Resolving the held reference gave slot 4, which it had
+captured. `holderSelected` returned false because `locSelects` compares
+the recorded ordered slots with the selection recomputed at the new
+length. This check uses the model's binding row and subsequent holder
+judgment on the post-placement store. It exercises no compiler verdict.
+The shared frame and row proofs use `locHolds`, and the common-target
+invariant also replays cover suffixes through `Loc.readsBelow`. A repair
+must retain the formation-time extent in those checks and still require
+the exact current extent at a fresh formation.
+
+**Which selection is needed?** The
+[proof job on `9ca4ee8f4`](https://github.com/Ming-Research/Whitefoot/actions/runs/49739656311/job/153225082473)
+ran the additional comparisons in `Fixtures/OwnershipTargets.lean`.
+The build exited 1 with six expectation failures. In addition to the
+four above, `boundedIn` accepted an answer function proving only
+`2 < w.len`, and `pageWitnesses` returned three false answers. The first
+two should be true. Each asks `targetsShared` about the same stored
+reference to slot 4 after the append. One uses the holder's exact path.
+The other gives it a cover with the window as mapped target and page 1
+as suffix. The third changes only the suffix to page 0.
+
+The following controls met their expectations in that job.
+
+| Check | Result |
+| --- | --- |
+| Fresh page 1 at length six, then the same row with the range write shortened to slot 4 | `bindingChecks` accepted both the record and final binding for slots 4 and 5 and rejected both for slot 4 alone. |
+| `pageReplayControls` on a path and a mapped suffix | Both refused an empty page, a shifted start, reversed slots, a different base and a truncated ordinary range. Both admitted the empty range from 6 to 6. |
+| `pageAccesses` after the append | Both access checks accepted slot 5 directly and slot 4 through the holder. Both refused the first element of page 2. For slot 5 through the holder, `accessMatches` succeeded on the resolved path and `accessHeld` failed on the written operand. |
+
+These are checks of a binding row, an edited store and individual
+judgments. The mapped target is supplied to the judgment. The fixture
+does not execute a loop or an append call. A failure at the element
+lookup alone cannot show that a page formation checked its bound.
+
+**Repair proposed.** Give `boundedIn` a question about the page count
+at the prefix before the step. Its store interpretation and the page
+case of `Sel.stepBound` can use the same `Kernel.pageCount` with the
+base type's page size. The question distinguishes evidence about the
+page count from evidence about the element count. The latter can hold
+even for the first absent page. L5's `judgeOp4` in `OpJudgments.lean`
+distinguishes an unproved obligation from a refuted one. L4 takes
+answers as input and checks concrete selections in the store.
+
+Consider two holders formed on either side of the append. Both can
+have the same root and page index, yet their ordered lists must be
+`[4]` and `[4, 5]`. Putting the extent in `StepR.page` would make
+replay exact from the path alone. It would need a separate capture per
+formation and transport through `StepR.atHeader` and cover suffixes,
+keeping the extent out of page identity [OWN-7]. The machine already
+stores the distinguishing information in `Held.range` [REF-4].
+
+Use the held list as the extent. Only for a walk ending in a page,
+check that the base agrees and the list is a nonempty ordered prefix
+of the current page. Use this one test for the exact path in
+`locSelects` and the suffix from the map in `Loc.readsBelow` and
+`Loc.selectsUnder`. An empty suffix still denotes the mapped selection
+exactly. This checks continued coverage of an existing capture. A
+shortened fresh record would pass that test too, so keep exact agreement
+with `resolveFormation` at the source binding and argument, including
+the independent record and final-store checks in `Realizes.lean`.
+
+The proof cost is local to how the walk is used. In
+`OwnProofs/Resolution.lean`, `exact_selection` would be false for the
+first holder. For the raw walk in `extend_selection`, indices found in
+a prefix agree and dropping and taking preserve the prefix. For a
+checked extension, the upper bound on a re-slice ensures that the two
+slices agree exactly. An access through the holder must first succeed
+on the captured list. For #1335 the full walks still give separation
+for every retained member with the same base, so `SuffixJudgmentAtAccess`
+can stay as stated. For #1336 retain the actual selections at the
+event and access cuts. For #1337 extend from those selections on a
+binding and preserve the same held list through a surviving edit.
+These are proof obligations for the repair. The CI comparisons above
+establish only the finite cases.
+
+**Which length must the proof name?** [REF-4] requires the end of a
+re-slice to be at most the length of its input. In the same store after
+the append, `pageSliceProof` in `Fixtures/OwnershipTargets.lean` supplied
+the endpoint order and one upper bound. It checked both facts with
+`Query.holds` in the entry store. The [proof job on
+`644310992`](https://github.com/Ming-Research/Whitefoot/actions/runs/49741704810/job/153231701147)
+exited 1. The first two rows below failed their static expectations.
+The last met both expectations.
+
+| Selection before the slice | Upper bound supplied | Static pass (`passEvents`) | Formation (`capturesThrough`) |
+| --- | --- | --- | --- |
+| Held page, slot 4 | 1 at the holder | refused | succeeded |
+| Same | 2 at the direct page | admitted | failed |
+| Form the same page again in the node, slots 4 and 5 | 2 at the direct page | admitted | succeeded |
+
+The fixture supplies a constant store for the snapshots and uses the
+earlier bindings in the capture fold. This isolates the effect of
+rebinding. In `References.lean`, `rangeRejection` asks `leLen` of the
+resolved path for an exact target. Both bindings resolve to the same
+page step. Always asking about the written holder would lose the last
+row, since `ProvesHolds` in `Realizes.lean` interprets answers at node
+entry, when the holder still has one slot.
+
+The proposed repair keeps the subject of the length proof separate
+from the path used for overlap. For a page already held at entry use
+the entry reference. For a new page in the node use its formation
+base and selector. A bare alias takes the source's subject before
+rebinding, so a later change of the source name cannot retarget it.
+Only the current node's preceding bindings are needed. At the next
+entry the stored reference supplies the captured length again.
+This identifies the question to ask. Earlier descriptor writes still
+require the concrete checks at the formation snapshot, as in
+`pageAfterPop` in `Fixtures/OwnershipTesting.lean`.
+
+**Who chooses the bound?** [TYPE-12] gives the same paged type both
+an element offset and a page selector. The [proof job on
+`9606273ed`](https://github.com/Ming-Research/Whitefoot/actions/runs/49744303295/job/153240157196)
+exited 1 with the eight earlier failures in `Fixtures/OwnershipTargets.lean`
+and three in `Fixtures/OpJudgmentCases.lean`. The new OP-4 probe gave
+both sites the same offset and the same element length term, which
+`SubscriptSite` permits. Its answer function recognizes only the exact
+comparison named in each row.
+
+| Answer supplied for a page selector | Current OP-4 result | Required result |
+| --- | --- | --- |
+| None | Unproved | Unproved |
+| Derive only `k < w.len` | Accept | Unproved |
+| Derive only `k < w.pages.len` | Unproved | Accept |
+| Refute only `k < w.pages.len` | Unproved | Refuted |
+
+The failing guards and the definition of `boundsObligation` explain
+these results. In `OpJudgments.lean`, `judgeOp4` passes the caller's
+`lenTerm` to the derivation unchanged. The flat element and segment
+controls passed. So did the fresh binding in `pageSliceProof` with
+`provedPage` supplying the page count term, a derivation for just that
+comparison and a separate check against the store. This probes the
+interface between a site and its judgment. The Lean fixtures construct
+the sites themselves. No compiler lowering or general derivation ran
+in these probes.
+
+Supply the base term before the selector and let OP-4 choose the
+measure. A run selector on a row with the page cell needs
+`MeasureCell.pageCount.name`. Flat elements, segment indices and
+elements of a selected page still need the length of their own base.
+This keeps the failure disposition in OP-4. In L4, `selectorRejection`
+checks the storage kind and `Loc.boundedAt` checks the concrete
+selection. Neither derives a subscript obligation. Passing a held
+page introduces no page selector.
+
+**Which window was selected?** In the same job `reboundPageSlice`
+extended `OwnTesting.pageAfterRebind` with a slice from 0 to 2 in the
+same node. On entry `r` names `x`. The node binds `r` to `y`, takes
+page 0 through `r` and slices the new reference. Both cases supplied
+the page bound on `y` and checked the slice facts at entry. With one
+element in `x` and two in `y`, the bound on `y.pages[0]` passed both
+`passEvents` and `capturesThrough`. With the lengths reversed, the
+bound on `r^.pages[0]` held at entry and both judgments refused the
+slice. The fixture uses the actual row prefixes for the captures.
+
+These two controls already pass because `resolve` uses the earlier
+binding of `r`. Preserve that behavior when separating proof subjects
+from paths. At a new page formation freeze the base selected by the
+preceding bindings, then append the selector. A saved spelling through
+`r` alone would read `x` under `ProvesHolds` in both cases.
+
+**Comparison after #1335.** At `fa067216b` the theorem table lists
+`RowComparisonSound` and `SharedTargetsApart` as proved. In
+`OwnProofs/RowComparison.lean` the exact path and mapped suffix proofs
+use equality with the full walk. For a retained page prefix, membership
+implies membership in the full walk and the base determines the same
+`Sel.pathDepth`. Use those facts for `path_depth`, `sameTarget` and
+`above`. For `Selected.step` first check the extension on the capture.
+A successful index or bounded re-slice gives the same result on the
+full page. These are proposed changes to the proofs. The job above
+predates this merge.
+
+The [proof job on `5e0606b01`](https://github.com/Ming-Research/Whitefoot/actions/runs/49773264084/job/153337184708)
+built the adjusted model and the OP-4 fixtures. Coverage, the theorem table,
+the standard-axiom check and the three model runs passed. The full build
+failed on the existing covered-array re-slice and argument tests in
+`Fixtures/OwnershipCounterexamples.lean`. The first version of subject
+transport also substituted a saved source for a covered ordinary re-slice.
+Those fixtures ask for the written base after an explicit range step, which
+is the entry value of a name the node has already rebound. That version kept
+the question for a cover with a non-page suffix; the rule of the ordinary
+covers below replaced the split. `Fixtures/OwnershipTargets.lean` checks
+aliasing with an exact page and both forms of cover.
+
+The [proof job on `8d4f1b971`](https://github.com/Ming-Research/Whitefoot/actions/runs/49775273749/job/153344174933)
+built the covered-array regression fixtures. The tail-argument record probe
+in `Fixtures/OwnershipTargets.lean` accepted all four inputs. It accepted
+the full fresh page and the one-element capture as expected, but also
+accepted shortening the fresh page and extending the old capture.
+`transferBindMatches` checked the resolved location for each record, while
+`tailArgsHeld` checked only the final binding. The record check now compares
+each write with the checked formation of the actual operand in the call
+store. The fixture also compares two traces ending with the same correct
+binding, with only the first write shortened in one trace.
+
+The [proof job on `89cd216c8`](https://github.com/Ming-Research/Whitefoot/actions/runs/49777429236/job/153351595870)
+passed the complete Lean check. The page, slice and argument fixtures kept
+their positive and negative cases, and `RowComparisonSound` and
+`SharedTargetsApart` remained proved. A page count is now a separate query
+at the selected storage in `boundedIn` and supplies `formationStep`'s concrete
+bound. Path and suffix replay use `Sel.matchesCapture`. The overlap proof
+compares full walks and restricts the result to the held members and their
+bases. A checked extension of a held prefix selects the same place or slice
+as that extension of the full walk. `lengthSubjects` keeps entry-relative
+length queries beside the node's bindings, independently of path identity.
+These cases exercise Lean selection, binding, access and argument judgments.
+The page append is represented by the resulting store, and the proofs of
+`RowBindingShares` and `RowEditShares` remain separate work.
+
+Review found that a cover ending in a range step could still come from a
+captured page. The [proof job on `201ec7175`](https://github.com/Ming-Research/Whitefoot/actions/runs/49801106316/job/153433208913)
+checks a node where `s` and `q` name the same page with one and two captured
+elements, respectively. The node first rebinds `q` to `s^[0..1]`. For the
+next slice, the check refused the length proof about `s^[0..1]` even though
+formation succeeded. It accepted the two-element bound about entry `q^`
+even though formation failed. `rangeRejection` then followed the saved subject
+through successive range steps after a page selector and used the written base
+for the other covers; the rule of the ordinary covers below replaced that
+split. The [proof job on `e35c427a7`](https://github.com/Ming-Research/Whitefoot/actions/runs/49803845797/job/153442673996)
+accepted the first bound and refused the second, with the concrete formation
+results unchanged.
+
+The [proof job on `f41f75ef1`](https://github.com/Ming-Research/Whitefoot/actions/runs/49824771311/job/153516627399)
+reproduced both static errors when each page was held by a cover with an
+empty suffix. In that case the appended range step reveals nothing about the
+mapped target's origin. A record on the reference holder of whether a target
+could carry a page extent, kept by aliases, re-slices and joins, made the
+check use the saved subject there. The
+[proof job on `ffc90bc6f`](https://github.com/Ming-Research/Whitefoot/actions/runs/49840639219/job/153573031974)
+passed the complete Lean check with that record. With the empty suffix the
+fixture accepts the bound about the saved slice and refuses the bound about
+the entry `q^`, as it does for the cover that still shows the page step. This
+tests the Lean static judgment and the concrete formation of one node, not an
+append call or a loop run. The rule of the ordinary covers below made the
+record unnecessary and removed it.
+
+**Ordinary covers.** The test review added `coverRebindSlice` in
+`Fixtures/OwnershipTargets.lean`: at entry `q` holds two slots and `s` and `u`
+four, each by a cover with no page step. The node rebinds `s` to `q^[0..2]`
+(and `u` to an alias of `s`), then slices `s^` (or `u^`) to three elements
+with a fact about the entry `s^`, which holds. The judgment accepted the slice
+and the formation failed, the same pair as the page case with the page step
+left out of the cover. The cause is the one the page cases found:
+`rangeRejection` asked about the written base `s^` for a cover without a page
+step, and a fact is read at node entry, where `s` is not the slice it holds
+once the node has rebound it. REF-4 asks `hi <= x.len` in the state before the
+step. The rule is now that of an exact path: `rangeRejection` asks about the
+base's subject, the place its variable holds in the state before the step
+(`lengthSubjects`), which is the written base where the node has not bound the
+variable and the saved source where it has. The split by the cover's
+suffix and the holder record are gone.
+
+The earlier `sliceAfterShortening` finding above (the fixture states only that
+the node check agrees) was this gap in the same function. Its two fixtures
+and `sliceArgument`, which accepted `view = &cur^[0..2]` and the argument
+`cur^[0..2]` after `cur` was shortened to one element, now state the bound of
+`cur^[0..1]`, the slice `cur` holds, as a fact true at entry where it is true.
+Where the request is longer than one element no true fact states it, and the
+judgment refuses it. `shorteningChecks` and `sliceArgumentChecks` return the
+judgment's verdict beside the concrete formation check and the first unrealized
+step: the verdict is `true` exactly where the formation check holds and `false`
+where it fails. `coveredWrites` states `cur^[0..2]` for its second slice. The
+concrete checks of those fixtures are unchanged; they no longer rely on the
+judgment accepting an overlong slice, so they read the premises beside the
+judgment's acceptance (`premisesBesideAcceptance`).
+
+After merging #1336, the [proof job on `a518b34d9`](https://github.com/Ming-Research/Whitefoot/actions/runs/49814905029/job/153481478489)
+reported two failures in `OwnershipTargets`. `transferBindMatches` compared
+each temporary with the first call's operand in the final store. The
+comparison refused a valid preparation before a source rebind and valid
+interior preparations with different extents. Exact selection now uses
+#1336's `eventSelectionsMatch`, where `preparedRefsMatch` reads the written
+operand and temporary at each preparation's own cuts. `transferBindMatches`
+supplies the resolved location check. The page fixture checks the complete
+fresh page, the original held extent and a shortened first preparation
+followed by the same correct final temporary.
+
+After merging main's second whole program, the [proof job on `34833ddd6`](https://github.com/Ming-Research/Whitefoot/actions/runs/50474376546/job/155742369262)
+failed in `StateAnswers`: `Query.toObligation` had no case for the page-count
+question, and the modules built on it were not reached. The second program's
+sites also give the length term its fixed-length arrays state, the literal
+`i < 4`, which only a state setting knows. `SubscriptSite` therefore keeps
+the base term for the page count and takes an optional `lenTerm` for the
+length a type fixes; the judgment still chooses the measure from the base's
+cell. The page-count question translates to `i < base.pages.len` only for a
+type that has that measure, and a fixture checks the type with and without it.
+
 #### Which records fix a prefix? (#1336)
 
 Two questions about `RowPrefixCorrespondence` in
@@ -3392,6 +3708,18 @@ selection, its base and its targets. An entry selection reads the map's and
 the key set's places and then the key set before its binder write
 (`binder_accesses`), and its holder's targets are the map's locations
 extended by the key-set step (`formed_source`).
+
+With the page bounds of #1372 the proof reads a binder's selection as a
+captured prefix of the walk the location selects (`Selected.exactPath` and the
+mapped suffix walk return both). `TypedLocation.extend` types the steps added
+to a location along the full walk: `fresh_bases_prefix` shows that a step
+checked from the capture selects the same result from the walk
+(`formationStep_prefix`) and that the two have the same base type
+(`slot_prefix`). `known_eq` has a case for the page-count question, which
+`boundedIn` now asks of a page step, and `Sel.stepBound` takes the type cells.
+`bind_targets` holds for any saved length subjects. `StackOrder.location_of`
+reads the base a path location selects from the walk's capture: a single place
+is no range base, and a range keeps its base.
 
 #### Binding and edit witnesses at one event (#1337)
 
@@ -4281,7 +4609,11 @@ hold in the store where `ProvesHolds` interprets the queries, on entry
 to the row. At the second formation the source has only one element.
 `selStep` uses `List.take`, which returns that element. The cover's
 anchor passes `locHolds`, yet the length is one where
-`RangeLenIsDifference` requires two.
+`RangeLenIsDifference` requires two. This was the judgment's reading
+before the rule of the ordinary covers (see "Ordinary covers" above): it
+now asks about what `r` holds after the first formation, `r^[0..1]`, so
+only a bound of at most one element is stated of it and the judgment
+refuses the longer request.
 
 For each range step, named formations and arguments use `resolvePlaceWith`
 with `formationStep` to check the upper bound against the actual selection
@@ -4289,7 +4621,11 @@ before applying `selStep` [REF-4]. `Sel.len?` reads the length of a
 range's captured list or the selected storage's length word. This also
 distinguishes `[1..1]` at the new end from `[2..2]` past it, even
 though both results are empty. `sliceAfterArrayChange` checks that
-distinction when the new source is a shorter array. `callAfterShortening`
+distinction when the new source is a shorter array. It states the bound of
+`p^`, which `r` is rebound to, only where it holds at entry (one element),
+beside the bound of the entry `r^` (two elements), which holds and
+authorizes neither slice; the judgment refuses exactly the slice past the
+end. `callAfterShortening`
 passes the slice directly to a callee. Both `[0..1]` and `[0..2]` pass
 the same single element in the raw execution. Only the first fits the
 range at the call. The fixtures give
@@ -4303,7 +4639,20 @@ In `sliceWithSwap` the loop joins `a.0` and `a.1` in the cover for
 `s`. At node 4, `s` names `a.0` and `r` names the two-element `c`.
 The row exchanges `s^` and `b` [OP-11], binds `r = &s^`, then forms
 `z = &r^[2..2]` [REF-4]. The bound on `r^` holds at row entry in
-both runs. Following the new binding gives the right place, `a.0`.
+both runs, but `r` holds `s^` when the slice is formed, so the judgment
+asks the bound of `s^`. The fixture states it only where `a.0` has two
+elements at entry and no exchange precedes the rebinding: a fact is read at row
+entry, across the exchange, and would admit the exchange from two to one that
+puts the slice past the end, as `directSliceAfterSwap` shows for an exact path.
+There the judgment accepts exactly the slice the machine can form. Where `a.0`
+has one element at entry no true bound of two is stated of it, and the judgment
+refuses a slice the machine can form after the exchange from one to two. The
+fixtures read the premises beside the judgment's acceptance and check its
+verdict apart. A refused formation leaves its reference unbound in the
+analysis' state, so the run reports node 4 as unrealized for every refused
+slice, whether or not the machine forms it; only the accepted slice and the
+page pass the run with no finding.
+Following the new binding gives the right place, `a.0`.
 Reading its entry descriptor would still give the wrong length.
 The exchange from one to two makes the slice legal, and the exchange
 from two to one puts it past the end. Both capture the same base and
@@ -4956,7 +5305,9 @@ formation argument was being adapted to the new binding order.
   same facts even before `cur` was bound, so the fixture checked them
   only at node 4. The [shared shortening fixture](#a-slice-formed-after-shortening-a-covered-range)
   names the source `r`, gives the length queries at the nodes using them
-  and checks the facts throughout the run.
+  and checks the facts throughout the run. (`rangeRejection` now asks
+  about the slice `cur` holds after the first event, so the judgment
+  refuses the longer request.)
 
 To test whether a later binding hides an invalid formation, repeat both
 prefix requests with a final legal one-element binding of the same

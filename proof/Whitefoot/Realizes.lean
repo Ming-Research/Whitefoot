@@ -1517,8 +1517,8 @@ def controlMatches {P : Type} (c : Ctx Ty) (fn : Nat) (prog : Program Ty) (nodeO
   | _ => false
 
 /-- Whether a reference with targets `ts` and range base `base` is one that a
-location selects in a store: the place, or the elements with their base, a
-path selects, or places under a cover's anchor, with a range's base under the
+location selects in a store: the place or range a path selects, allowing a
+held page's original prefix, or places under a cover's anchor, with a range's base under the
 anchor too or, where the anchor is itself a range, that range's base, which a
 range formed again below the anchor's elements keeps (`selStep`). -/
 def locSelects (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (l : Loc Ty)
@@ -1526,8 +1526,7 @@ def locSelects (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) 
   match l with
   | .path p =>
     match concretize tc val st act p with
-    | some (.one q) => ts == [q] && base.isNone
-    | some (.elems b es) => ts == es && base == some b
+    | some walk => walk.matchesCapture p.steps ts base
     | none => false
   | .cover a _ _ =>
     ts.all (concretizesB tc val st act l) &&
@@ -1589,10 +1588,9 @@ def pathSelectors (st : Store) (act : ActId) (prior : String → Option (List Pl
   | .refParam r, _ => ((st.root? (.binding act (entryName r))).map Held.selectors).getD []
   | _, _ => []
 
-/-- A self-tail temporary must stay under a resolved parameter path
-[REF-1, FN-10]. Read its bounds in the call store, as in `tailArgsHeld`,
-which checks its exact selection. A transfer copies a value read from
-its input store. -/
+/-- A self-tail temporary stays under a resolved parameter path [REF-1,
+FN-10]. `eventSelectionsMatch` checks the exact selection at each
+preparation. A transfer copies a value read from its input store. -/
 def transferBindMatches (c : Ctx Ty) (val : Valuation) (st store : Store) (act : ActId) (st0 : AState Ty)
     (evs : List (Ev Ty)) (accs : List Access) (r : Root) (ts : List Place) (support : RefSupport) : Bool :=
   match r with
@@ -2143,10 +2141,8 @@ def preparedRefsMatch (c : Ctx Ty) (val : Valuation) (act : ActId) (args : List 
 /-- Whether, after a step whose node makes a self-tail call, each argument
 temporary of a reference argument holds exactly what the run-time resolution
 of the argument's place selects (`resolveFormation`, `Held.selects`). An argument
-passes the reference its place names [REF-1, REF-4, FN-10]. A location of the
-argument may be one a join gave a reference variable for an edge the run did
-not take, so the location alone (`transferBindMatches`) does not fix the
-reference, as it does not fix a formation's (`boundRefsHeld`). The place is
+passes the reference its place names [REF-1, REF-4, FN-10].
+`eventSelectionsMatch` checks each preparation separately. The place is
 resolved in the store `store` the step leaves, as a call's argument is read
 where its row has run: a reference variable an event of the node binds
 before the call holds its new reference there, and only scope exits, which

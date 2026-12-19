@@ -295,12 +295,14 @@ private theorem location_of {act : ActId} {l : Loc Ty} {ts : List Place} {base :
     change Selected a (concretize tc val s act p) at hp
     simp only [locSelects] at hs
     split at hs
-    · simp at hs
-    · rename_i b' es he
+    · rename_i walk he
       rw [he] at hp
-      have eq := Option.some.inj (beq_iff_eq.mp (Bool.and_eq_true_iff.mp hs).2)
-      rw [eq]
-      exact hp.1
+      cases walk with
+      | one q => simp [Sel.matchesCapture] at hs
+      | elems b' es =>
+        have eq := Option.some.inj (beq_iff_eq.mp (Bool.and_eq_true_iff.mp hs).2)
+        rw [eq]
+        exact hp.1
     · cases hs
   | cover p _ _ =>
     simp only [locSelects, Bool.and_eq_true] at hs

@@ -19,8 +19,8 @@ variable {Ty : Type} [DecidableEq Ty]
 
 omit [DecidableEq Ty] in
 private theorem bind_targets {a : AState Ty} {name : String} {ls : List (Loc Ty)}
-    {deps : List (SelectionDep Ty)} {h : Holder Ty} (hm : h ∈ (a.bindRef name ls deps).holders)
-    (hn : h.name = name) :
+    {subjects : List (Loc Ty × RPlace Ty)} {deps : List (SelectionDep Ty)}
+    {h : Holder Ty} (hm : h ∈ (a.bindRef name ls subjects deps).holders) (hn : h.name = name) :
     h.targets = ls := by
   simp only [AState.bindRef, List.mem_append, List.mem_filter, List.mem_singleton] at hm
   rcases hm with ⟨_, other⟩ | rfl
@@ -157,6 +157,12 @@ private theorem formed_source {c : Ctx Ty} {a : AState Ty} {e : Ev Ty}
         apply read.2 x
         simpa only [FirstEvent.owner_extend _ _ _ (by simp : .deref ∉ ([.payload tag i] : List (StepR Ty)))] using hx
   | _ => simp [Ev.boundRefs] at hn
+
+private theorem capture_targets (sel : Sel) (ks : List Place) : (sel.capture ks).targets = some sel.places := by
+  cases sel <;> rfl
+
+private theorem capture_base (sel : Sel) (ks : List Place) : (sel.capture ks).base = sel.base? := by
+  cases sel <;> rfl
 
 /-- A reference is its selection with the key sets it depends on. -/
 private theorem record_held {held : Held} {ts : List Place} {sel : Sel}
@@ -487,7 +493,7 @@ private theorem step_eq (same : ∀ r, (rt r).isSome = true → u.root? r = s.ro
     {z : Sel} {step : StepR Ty} (nd : step ≠ .deref)
     (typed : RowEdit.slotBase tc s rt z step = true) :
     selStep tc val u z step = selStep tc val s z step ∧
-    z.stepBound val u step = z.stepBound val s step ∧
+    z.stepBound tc val u step = z.stepBound tc val s step ∧
     z.stepShaped tc val u step = z.stepShaped tc val s step := by
   cases z with
   | elems b es => cases step <;> exact ⟨rfl, rfl, rfl⟩
@@ -515,7 +521,8 @@ private theorem step_eq (same : ∀ r, (rt r).isSome = true → u.root? r = s.ro
       simp only [selStep, Sel.stepBound, Sel.stepShaped, get, and_self]
     all_goals
       obtain ⟨get, desc, len⟩ := observe rfl
-      simp only [selStep, Sel.stepBound, Sel.stepShaped, Sel.len?, Sel.lenShaped, get, desc, len, and_self]
+      simp only [selStep, Sel.stepBound, Sel.stepShaped, Sel.len?, Sel.lenShaped, Sel.pageBound, get, desc,
+        len, and_self]
 
 /-- The first projection is the check for raw concretization, the second
 for a formation walk. Both use the same typed slot bases. -/
@@ -608,7 +615,7 @@ private theorem known_eq (same : ∀ r, (rt r).isSome = true → u.root? r = s.r
     exact (walk_eq same _ start no hp).1
   have stepInfo {i : Nat} {step : StepR Ty} (atStep : p.steps[i]? = some step) : ∃ z,
       concretize tc val s act (p.take i) = some z ∧
-      z.stepBound val u step = z.stepBound val s step ∧
+      z.stepBound tc val u step = z.stepBound tc val s step ∧
       z.stepShaped tc val u step = z.stepShaped tc val s step := by
     obtain ⟨z, before, slot⟩ := typed_step_at p.steps start typed' atStep
     exact ⟨z, before, (step_eq same (fun eq => nd (eq ▸ List.mem_of_getElem? atStep)) slot).2⟩
@@ -649,6 +656,16 @@ private theorem known_eq (same : ∀ r, (rt r).isSome = true → u.root? r = s.r
         change (Query.leLen hi (p.take i)).holds tc val s act = true at old
         change (Query.leLen hi (p.take i)).holds tc val u act = true
         have eq : (z.len? u).any (fun n => decide (val hi ≤ n)) = (z.len? s).any (fun n => decide (val hi ≤ n)) := bound
+        rw [hu, eq, ← hs]
+        exact old
+      | page t j =>
+        have hu : (Query.ltPageCount t j (p.take i)).holds tc val u act = Sel.pageBound tc u t (val j) z := by
+          simp only [Query.holds, after, Option.any_some]
+        have hs : (Query.ltPageCount t j (p.take i)).holds tc val s act = Sel.pageBound tc s t (val j) z := by
+          simp only [Query.holds, before, Option.any_some]
+        have eq : Sel.pageBound tc u t (val j) z = Sel.pageBound tc s t (val j) z := bound
+        change (Query.ltPageCount t j (p.take i)).holds tc val s act = true at old
+        change (Query.ltPageCount t j (p.take i)).holds tc val u act = true
         rw [hu, eq, ← hs]
         exact old
       | _ => rfl
@@ -709,6 +726,60 @@ private theorem fresh_bases (steps : List (StepR Ty)) (start : Option Sel) {sel 
         rw [ov_step_some] at raw
         exact Bool.and_eq_true_iff.mpr ⟨slot, by rw [raw]; exact ih _ fresh⟩
 
+private theorem slot_of_parent (z : Sel) (a : StepR Ty)
+    (parent : RowEdit.parentFits tc s rt z a = true) : RowEdit.slotBase tc s rt z a = true := by
+  cases z <;> cases a <;> first | rfl | exact parent
+
+/-- A captured prefix and the walk it was taken from have the same base. -/
+private theorem slot_prefix {x walk : Sel} (pre : x.IsPrefix walk) (a : StepR Ty) :
+    RowEdit.slotBase tc s rt walk a = RowEdit.slotBase tc s rt x a := by
+  cases x with
+  | one p =>
+    cases walk with
+    | one q => cases pre; rfl
+    | elems => contradiction
+  | elems p xs =>
+    cases walk with
+    | one => contradiction
+    | elems q ys =>
+      obtain ⟨rfl, _⟩ := pre
+      unfold RowEdit.slotBase
+      cases a.baseTy? <;> rfl
+
+/-- The steps formed from a captured prefix are typed along the full walk:
+a checked step selects the same result there. -/
+private theorem fresh_bases_prefix (steps : List (StepR Ty)) {x walk out : Sel}
+    (pre : x.IsPrefix walk) (nd : .deref ∉ steps)
+    (fresh : steps.foldl (fun o a => o.bind fun z => RowEdit.freshStep tc val s rt z a) (some x) = some out) :
+    basesTyped tc val s rt (some walk) steps = true := by
+  have impossible (ss : List (StepR Ty)) :
+      ss.foldl (fun o b => o.bind fun z => RowEdit.freshStep tc val s rt z b) none = none := by
+    induction ss with
+    | nil => rfl
+    | cons b ss h => exact h
+  induction steps generalizing x walk with
+  | nil => rfl
+  | cons a steps ih =>
+    have hd : a ≠ .deref := fun eq => nd (eq ▸ List.mem_cons_self)
+    have tail : .deref ∉ steps := fun h => nd (List.mem_cons_of_mem _ h)
+    simp only [List.foldl_cons, Option.bind_some] at fresh
+    have head : RowEdit.freshStep tc val s rt x a ≠ none := by
+      intro missing
+      rw [missing, impossible] at fresh
+      contradiction
+    have parent : RowEdit.parentFits tc s rt x a = true := by
+      cases hp : RowEdit.parentFits tc s rt x a with
+      | true => rfl
+      | false => exact (head (by simp [RowEdit.freshStep, hp])).elim
+    cases hf : formationStep tc val s x a with
+    | none => simp [RowEdit.freshStep, parent, hf] at head
+    | some w =>
+      rw [show RowEdit.freshStep tc val s rt x a = some w by simp [RowEdit.freshStep, parent, hf]] at fresh
+      have raw := (formation_ok (formationStep_prefix pre hd hf)).1
+      rw [ov_step_some] at raw
+      exact Bool.and_eq_true_iff.mpr
+        ⟨(slot_prefix pre a).trans (slot_of_parent x a parent), by rw [raw]; exact ih (x := w) (walk := w) (Sel.IsPrefix.refl w) tail fresh⟩
+
 private theorem bases_append (head tail : List (StepR Ty)) (z : Option Sel)
     (first : basesTyped tc val s rt z head = true)
     (last : basesTyped tc val s rt (head.foldl (fun o a => o.bind fun x => selStep tc val s x a) z) tail = true) :
@@ -755,22 +826,19 @@ variable {act : ActId} {G : TargetMap} {l : Loc Ty} {sel : Sel}
 private theorem selects_held (sel : Sel) (ks : List Place) : (sel.capture ks).selects sel = true := by
   cases sel <;> simp [Sel.capture, Held.selects]
 
-private theorem selects_eq {x y : Sel} {ks : List Place} (h : (x.capture ks).selects y = true) : x = y := by
-  cases x <;> cases y <;> simp_all [Sel.capture, Held.selects, Bool.and_eq_true]
-
 private theorem TypedLocation.extend (h : TypedLocation tc val s rt act G l sel)
     {steps : List (StepR Ty)} {out : Sel} (nd : .deref ∉ steps)
     (fresh : steps.foldl (fun o a => o.bind fun x => RowEdit.freshStep tc val s rt x a) (some sel) = some out) :
     TypedLocation tc val s rt act G (l.extend steps) out := by
   have formed := RowEdit.fresh_fold steps _ fresh
-  have typed := fresh_bases steps _ fresh
   refine ⟨h.selection.extend nd formed, ?_, ?_, ?_⟩
   · cases l with
     | path p =>
-      have raw := h.selection.exactPath
-      change p.steps.foldl _ _ = some sel at raw
+      obtain ⟨walk, raw, captured⟩ := h.selection.exactPath
+      change p.steps.foldl _ _ = some walk at raw
       change basesTyped tc val s rt (rootSel s act p.root) (p.steps ++ steps) = true
-      exact bases_append p.steps steps (rootSel s act p.root) h.known (by rwa [raw])
+      exact bases_append p.steps steps (rootSel s act p.root) h.known
+        (by rw [raw]; exact fresh_bases_prefix steps (Sel.matchesCapture_prefix captured) nd fresh)
     | cover => exact h.known
   · cases l with
     | path => trivial
@@ -779,10 +847,11 @@ private theorem TypedLocation.extend (h : TypedLocation tc val s rt act G l sel)
   · cases l with
     | path => trivial
     | cover anchor id tail =>
-      obtain ⟨start, map, _, walk⟩ := h.selection.mapped
+      obtain ⟨start, map, _, full, walk, captured⟩ := h.selection.mapped
       have raw := formation_raw tail (some start) walk
       have head : basesTyped tc val s rt (G id) tail = true := h.suffix
-      exact bases_append tail steps (G id) head (by rwa [map, raw])
+      exact bases_append tail steps (G id) head
+        (by rw [map, raw]; exact fresh_bases_prefix steps (Sel.matchesCapture_prefix captured) nd fresh)
 
 private theorem TypedLocation.finish (h : TypedLocation tc val s rt act G l sel)
     (same : ∀ r, (rt r).isSome = true → u.root? r = s.root? r)
@@ -801,13 +870,14 @@ private theorem TypedLocation.finish (h : TypedLocation tc val s rt act G l sel)
   · cases l with
     | path => rfl
     | cover anchor id tail =>
-      obtain ⟨start, map, shape, before⟩ := h.selection.mapped
+      obtain ⟨start, map, shape, full, before, captured⟩ := h.selection.mapped
       have slots : basesTyped tc val s rt (some start) tail = true := by
         have hs : basesTyped tc val s rt (G id) tail = true := h.suffix
         rwa [map] at hs
       have ⟨_, slots', after⟩ := walk_eq same tail (some start) h.resolved slots
-      have next : stepsFrom tc val u start tail = some sel := after.trans before
-      simp only [Loc.typedBelow, Loc.readsBelow, map, shape, Bool.true_and, next, selects_held, slots']
+      have next : stepsFrom tc val u start tail = some full := after.trans before
+      simp only [Loc.typedBelow, Loc.readsBelow, map, shape, Bool.true_and, next, targets, base,
+        Option.any_some, captured, slots']
 
 private theorem typed_holder {a : AState Ty} {b : Body Ty} {holder : Holder Ty}
     (good : Joins.Good (fun _ => True) a) (shared : targetsShared tc val s rt b act G a = true)
@@ -846,8 +916,8 @@ private theorem typed_holder {a : AState Ty} {b : Body Ty} {holder : Holder Ty}
             cases walk : stepsFrom tc val s start tail with
             | none => simp [map, walk] at h
             | some out =>
-              simp only [map, walk, Bool.and_eq_true] at h
-              exact ⟨start, map, h.1, walk.trans (congrArg some (selects_eq h.2).symm)⟩
+              simp only [map, walk, Bool.and_eq_true, capture_targets, capture_base, Option.any_some] at h
+              exact ⟨start, map, h.1, out, walk, h.2⟩
       · cases l with
         | path => trivial
         | cover => exact (Bool.and_eq_true_iff.mp below).2
