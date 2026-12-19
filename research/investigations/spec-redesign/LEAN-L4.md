@@ -72,8 +72,8 @@ defect of a rule of `spec/next/` itself is amended there as a draft rule is.
 Item 817 estimated about four thousand lines of Lean from its count of
 lemmas. Each constructor of `Ev` in `proof/Whitefoot/Ownership.lean` is judged
 against every conjunct of the invariant. The three statements were false as
-written at six places ("Block D's instances" below). The proof plan has twenty-nine
-parts, each an item. Parts 2 and 3a follow part 1. Parts 4, 5a and 6a
+written at six places ("Block D's instances" below). The proof plan has thirty
+parts, each an item. Parts 2 and 3a follow part 1. Parts 4a, 4b, 5a and 6a
 follow part 2, parts 3b and 3c follow 3a, parts 6b and 6c1 follow 6a, and
 parts 6c2 and 6c3 follow 6c1.
 Parts 5b and 5c1 follow 5a, parts 5c2 and 5c3 follow 5c1, and part 5c4a
@@ -130,11 +130,12 @@ and takes a parallel part's statement as a premise.
 | Part | File | What it does | Premises it may take |
 | --- | --- | --- | --- |
 | 1 (item 817) | `Realizes.lean`, `References.lean`, `OwnProofs/Interface.lean`, `OwnProofs/Common.lean` | the six corrections of "Block D's instances", and the shared lemmas: a frame's agreement is the same under the valuations before and after a step of a realized run (`frameAgrees_of_capturesKept`), and the agreement of a frame and of the frames that wait depends on a machine only through its store, its trace and the frames' valuations | none |
-| 2, the skeleton | `OwnProofs/RowSteps.lean` | Proves `HeldFitsWithHoles` and derives `RowEventsAgreeShared`, `RowEventsAgree` with the running frame's map of its target identities as a hypothesis, from the twelve statements below, `RowHeldFit` among them, by `rowEventsAgree_of_obligations`; `RowEventsAgree` follows at reached machines (`rowEventsAgree_of_shared`) | parts 4 to 6 |
+| 2, the skeleton | `OwnProofs/RowSteps.lean` | Proves `HeldFitsWithHoles` and derives `RowEventsAgreeShared`, `RowEventsAgree` with the running frame's map of its target identities as a hypothesis, from the twelve statements below, `RowHeldFit` among them, by `rowEventsAgree_of_obligations`; `RowEventsAgree` follows at reached machines (`rowEventsAgree_of_shared`) | parts 4a to 6c3 |
 | 3a (item 920), the steps' corrections | `Realizes.lean`, `OwnStatements.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowNext.lean` | the five corrections of the handoff (item 920's section below), the statement `CreateKeepsSuspended`, and the lemmas parts 3b and 3c share | none |
 | 3b (item 1084), a step to a node of its function | `OwnProofs/RowNext.lean`, `OwnProofs/Joins.lean`, `Realizes.lean` | `gotoStepAgrees_of_obligations` derives `GotoStepAgrees`, including the transfer to node 0 | `RowEventsAgreeShared`, E's `EdgeKeepsAgreement`, F's `SuspendedFramesAgree` |
 | 3c, a creation | `OwnProofs/RowCreate.lean` | `CreateStepAgrees` | `RowEventsAgreeShared`, E's `EdgeKeepsAgreement`, F's `SuspendedFramesAgree` and `CreateKeepsSuspended`, part L1's `ReachableWellFormed` |
-| 4 (item 921), what a node's events establish | `OwnProofs/RowEstablished.lean` | `RowLiveFit`, `RowEntryTargetsFit` and `RowTemporariesFit` from `fitsAfter`, then `RowOwnersLive`, `RowEntriesApart`, `RowEntriesTyped`, `RowHeldWellFormed` (conjunct 9) and `RowEntryHolder`; item 1516 proves `RowLastBinding` and `RowBindingOccupied` | B's |
+| 4a (item 921), what a node's events establish | `OwnProofs/RowEstablished.lean` | `RowLiveFit`, `RowEntryTargetsFit` and `RowTemporariesFit` from `fitsAfter`, then `RowEntriesApart`, `RowEntriesTyped`, `RowHeldWellFormed` (conjunct 9) and `RowEntryHolder`; item 1516 proves `RowLastBinding` and `RowBindingOccupied` | B's |
+| 4b (item 1013), ownership after a row | `OwnProofs/RowOwners.lean`, `OwnProofs/LiveTargets.lean`, `References.lean`, `Realizes.lean` | `rowOwnersLive` proves `RowOwnersLive`, both the binding roots and the pending destination, with the header rule and the exchange's typing of "Block D's ownership after a row" below | none |
 | 5a (item 922), the judgment's corrections | `Places.lean`, `References.lean`, `OwnProofs/Overlap.lean`, `OwnProofs/Joins.lean` | the two corrections of "Block D's part 5" below: `.apart` speaks of a range's base, and a header takes a delivered cover of a new root as its holder's own | none |
 | 5b (item 1139), the judgment's soundness | `OwnProofs/RowInvalidation.lean` | `RowInvalidationSound` gives the absence of invalidation of the selected places and the range path at one access, with the case of two covers of one target identity as a premise | B's, `OverlapSound` with its bounds read from the store; part 5c4's `RowCoversApart` |
 | 5c1 (item 1140), the access bound and the statements | `Realizes.lean`, `Places.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowSteps.lean`, `OwnProofs/RowNext.lean`, `OwnProofs/RowCreate.lean`, `Fixtures/OwnershipTargets.lean` | the bound on each written step of an access ("Block D's part 5c" below); the second invariant, what each target identity of a frame stands for (`targetsShared`, `Realized.AllShare`), beside the frame invariant; `RowEventsAgreeShared`; the statements of parts 5c2 to 5c5; the induction of both invariants (`allAgree_of_reached`); and the harness's checks of them | none |
@@ -153,10 +154,10 @@ and takes a parallel part's statement as a premise.
 | 5c4d, the accesses | `OwnProofs/` | derive those conditions and apply `RowEditWalk` to prove `RowEditShares` | the comparison and access facts, with `RowEditWalk` as a premise while parallel |
 | 5c4e, the row induction (item 1334) | `OwnProofs/RowShares.lean` | `RowSharingInduction`, `RowKeepsSharing`, `RowCoversApart` for part 5b and `RowCallApart` for 5c5 | parts 5c4b, 5c4c5 and 5c4d |
 | 5c5, the other steps | `OwnProofs/StepShares.lean` | the nine obligations from `OwedStepShares` to `JoinStepShares`, and `RowInvalidationSound` without `RowCoversApart` as a premise | parts 5c2 and 5c4e, the lemmas of the items of block E's scope exit and block F's calls and waiting frames, and the proofs of `StartStepAgrees`, `JoinStepAgrees` and `OtherStepsAgree` (a strand that joins), once merged |
-| 6a (item 923), the row parts' corrections | `Realizes.lean`, `Places.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowSteps.lean` | the five corrections of "What one access preserves (#923)" below, the statement `RowHeldFit`, and the harness's checks of parts 4 to 6 (`rowFindings`) | none |
+| 6a (item 923), the row parts' corrections | `Realizes.lean`, `Places.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowSteps.lean` | the five corrections of "What one access preserves (#923)" below, the statement `RowHeldFit`, and the harness's checks of parts 4a to 6c (`rowFindings`) | none |
 | 6b (item 1136), what an access keeps | `OwnProofs/RowKept.lean` | `RowSelectionKept` transports the same reference and location across an access | part 5b supplies `RowAccess.Keeps` at each use |
 | 6c1 (item 1137), the shape's corrections and statements | `Realizes.lean`, `OwnProofs/Resolution.lean`, `OwnProofs/Interface.lean`, `Fixtures/Lowering.lean`, `Fixtures/OwnershipCounterexamples.lean` | the two corrections of "What the end of a row cannot give, on main (#1137)" below, a formation's root judged as a slot path's (`slotRootTyped`) and the descriptor words of a slot a cover selects kept (`slotWordsKept`, a conjunct of `keepsAccess` beside `wordsKept`); the statements `RowBindingOccupied`, which item 1516 proves with `RowLastBinding`, and `ValidRootsLive`; and the harness's checks of both | none |
-| 6c2 (item 1518), the shape at the row's end | `OwnProofs/RowHeldFit.lean` | `RowHeldFit` gives the shape of what a valid holder selects at the row's end | part 4's `RowLiveFit`, `RowEntryTargetsFit`, `RowEntriesTyped`, `RowEntryHolder`, `RowLastBinding` and `RowBindingOccupied`, part 5b's `RowInvalidationSound` and 6c3's `ValidRootsLive` |
+| 6c2 (item 1518), the shape at the row's end | `OwnProofs/RowHeldFit.lean` | `RowHeldFit` gives the shape of what a valid holder selects at the row's end | part 4a's `RowLiveFit`, `RowEntryTargetsFit`, `RowEntriesTyped` and `RowEntryHolder`, item 1516's `RowLastBinding` and `RowBindingOccupied`, part 5b's `RowInvalidationSound` and 6c3's `ValidRootsLive` |
 | 6c3 (item 1519), live roots | `OwnProofs/ValidRootsLive.lean` | `ValidRootsLive`: a valid reference variable's location rooted at an own-mode binding has that binding live, in every state of the analysis's pass | none |
 
 Part 2 packages precisely the hypotheses of `RowEventsAgree` in
@@ -170,9 +171,9 @@ update mark (default `false`). Ordinary rows still use `.consume p k`.
 Patterns that handle both kinds of consumption use `.consume p k mark`.
 
 For each valid output holder, `rowSelected_at_finish` follows those prefixes
-whose suffix contains no binding of the holder. On entry, part 4 gives
+whose suffix contains no binding of the holder. On entry, part 4a gives
 membership in the input holders and the input agreement gives the selection.
-At a last binding, part 4 supplies a new selection. At each later access the
+At a last binding, part 4a supplies a new selection. At each later access the
 proof passes part 5b's result (`RowAccess.Keeps`, `keepsAccess`) to part 6b.
 `RowSelected` (`selectedIn`) keeps the same held value, targets, range base
 and static location, with bounds and existence in the current store,
@@ -851,12 +852,14 @@ scope in every predecessor of a join and in the scope that enters a loop, and
 a self transfer rejects nothing, so a binding in scope on one path only, a
 body's binding live on a backedge, or a local live at a transfer would hold an
 owner the state holds dead. Its second clause rests on the three parts of
-`resultsLandDead` in `programFormed`, with the first clause and the fit
-conjunct at the node's entry: a `.share` binder or a non-tail call's
-destination is dead before the event, so it holds no owner by the first
-clause, or is primitive, so its value does no release work by its fit; an
-update's target is consumed by the update's first argument, so it is vacant
-from the row on, or is primitive. A callee writes no hole of its caller
+`resultsLandDead` in `programFormed` together with ownership during the row
+and the check of what the step leaves. A `.share` binder or a non-tail
+call's destination is dead before the event or has primitive type. An
+update takes its target as the first argument or copies a primitive.
+The take leaves the target vacant. Where the graph relies on primitive
+type, `pendingFit` checks the shape of any value remaining there. The
+entry fit alone cannot justify an earlier write in the same row.
+A callee writes no hole of its caller
 (block F's `WritesUnderRow`, `CallAliasing` and `waitsHeld`, as for the fit
 conjunct). Both clauses are the owner's answer to item 821's question
 `scope-agreement` (option 1): the facts are of the graph, which part L2's
@@ -2324,6 +2327,217 @@ claim's update in its row access, and `stepActs` rejects a plain or range
 reference there. The trace still records just the access. The two changed
 assignments must fail at function 0 node 0 and the scalar assignment in
 the same row must still realize its node.
+
+### Block D's ownership after a row (#1013)
+
+Do the program and step premises imply both clauses of `RowOwnersLive`?
+In `proof/Fixtures/OwnershipCounterexamples.lean`, compare `structArm`
+with `structCover`, changing only the selection of a nonexistent variant
+to a destructuring of the same struct field [OWN-13]. Compare
+`scalarBeforeCall` with `boxBeforeCall`, changing only the machine's
+initial write to a primitive destination in the call's own row. The
+return would overwrite that value [STOR-3].
+
+Check entry agreement, run the actual row and evaluate `ownersLive` with
+the control's pending destination and releases. A failed ownership check
+with program premises and realization intact refutes the implication.
+For the second pair also remove only the pending destination from the
+check to isolate that clause. A correction must exclude the ill-formed
+selection and the incorrect machine write while preserving both controls.
+
+On `034c42a4f` (`proof` run 48994253825) both controls passed. The
+two expected exclusions failed. The program premises admitted `structArm`
+and all its steps realized their nodes. At node 1 the ownership check
+failed, while the destructuring passed. For `boxBeforeCall` every step
+realized its node. At node 0 the destination held the box and the check
+failed only with that destination included. The primitive declaration
+in `resultsLandDead` does not establish the shape of an earlier write
+in that row, since `fitsAfter` exempts the pending destination.
+
+The old value of an assignment is another temporary [WIN-4]. Compare
+`displacedField` with the same declaration changed from `Holder` to
+`u64`. If both rows realize their nodes but the latter leaves the box
+in the old-value temporary without a release, a correction confined to
+covered fields would miss this case.
+
+On `4eb05944d` (`proof` run 48994615687) both declarations passed the
+program and step checks. With `Holder` the ownership check passed. With
+`u64` it failed, and the executed row left the first box in `$old1`
+with no release there. The two earlier exclusions still failed. In
+`Realizes.lean` the displacing assignment in `evAccesses` names the
+old-value temporary even when `Body.placeTy` gives no type, and a
+consuming selection names every covered temporary. In both cases
+`evTempReleases` lists only those for which it finds a type.
+These are gaps in the premises on the graph and its execution. The
+fixtures do not establish that any source program has such a lowering.
+
+On `f4e9bae52` (`proof` run 48996441877) the five exclusions failed,
+including a missing struct field and a box left at a copied update's
+target. The controls include a consuming arm of `Either`. It selects
+variant 0's field 0, checks the payload in the temporary and requires
+the control to list its release even when the payload has no release
+work. Rejecting every consuming arm with a covered field on the trial
+revision `7280e2e88` failed this control (`proof` run 48996438886).
+
+The graph now requires each covered field's type and the type of
+every displaced value. The assignment uses liveness after its right
+side, so a whole reinitialization creates no such obligation. This also
+excludes the displacement through undeclared `z` at (1, 1) in
+`unresolvedWrite`, in addition to its initialization at (1, 0).
+On `96d5d0258` (`proof` run 48996841692) checking the pending value
+even for a nonprimitive declaration also excluded the two handle
+overwrite examples at execution. Their graph already fails
+`resultsLandDead`. The step's check now covers just the primitive case,
+preserving the independent evidence for the graph requirement.
+
+Can an indirect write reach the storage of a reference binding itself
+[REF-1, OWN-17]? In `swapThroughCover`, the two backedges project
+different fields of a pair of handles. Compare taking the referent
+step before the projections with projecting from the binding directly.
+For each graph, run the exchange at (0, 4) with the first write to the
+selected field, then with only that write redirected to the reference
+binding. The machine takes neither backedge. Check agreement on entry,
+the actual handle after the write and the control's releases. If the
+program and step premises both hold while `rowOwnership` fails, matching
+the root of a resolved location alone cannot establish that it is
+owned by a live binding.
+
+On `a172ce96e` (`proof` run 48999326588) the earlier corrections and
+their controls passed. On `7bdf1e6ee` the only failure in
+[run 48999324257](https://github.com/Ming-Research/Whitefoot/actions/runs/48999324257/job/150712011412)
+was the expected exclusion of `coverWritesBinding`. The program premises
+held and every executed step realized its node. The frame agreed on
+entry to (0, 4). The exchange left the second field's handle at
+`pair`, which had held a reference to `slots`. The control owed no
+release there and ownership failed. Writing the field instead restored
+ownership. On the same machine row, adding the referent step to both
+backedges made (0, 4) the first failure of realization. With that step
+and a write to the field, the graph, execution and ownership all passed.
+
+In `Realizes.lean`, `Ev.referentFormed` excludes an extra referent step
+but allows a field projection that omits the required one. The
+`slotRootTyped` check in `stepsTyped` applies only to slot paths.
+The two projections then give the loop a cover anchored at the binding
+itself. A cover includes its anchor [REF-1], and `accessMatches`
+allows either alternative of the reference. The draft already requires
+the referent step before a field [TYPE-7, REF-1]. The counterexample
+concerns the model's premises on a graph and its code.
+
+`Ev.projectionsFormed` checks the first step at node formation.
+It reads each event's places, counting the implicit range, payload
+and last-slot steps of a range binding, a selection through a reference
+and an end take. Passing a reference argument alone adds no projection.
+The graph check should reject precisely the two backedge nodes, leaving
+the exchange and its execution as witnesses. Checking only the resolved
+targets of writes for local ownership and liveness would miss malformed
+projections on a path that no write uses.
+
+Is a valid holder's local location live at a loop header when the location
+comes from the settled summary [REF-1, REF-2, OWN-17]? `settle` stops
+once a pass adds nothing. It keeps every contribution of earlier passes
+(`keepHolders`), and `addBack` contributes a backedge's locations even
+while the header holds the holder invalid. A pass can differ from the
+last one where a judgment depends on the summaries. `payloadRejection`
+asks for the variant of the resolved path when the reference names a
+path and for the variant of the written place when it names a cover.
+`formRef` keeps the old binding when it refuses. The hypothesis is that
+an earlier pass can leave a location rooted at a binding that the last
+pass holds dead at the header.
+
+In `staleSummary` (`proof/Fixtures/OwnershipCounterexamples.lean`) the
+derivation proves the variant of `q^` and not of `e.0`. In the first
+pass `q` names `e.0` and both payload formations of `x` are refused.
+`x` reaches the second header invalid, and its backedge brings `y`.
+In the last pass `q` is the cover `e.**` and the formations pass.
+`staleWrite` adds an assignment through `x^` at the start of the second
+body over boxes. The patched row writes the location `y` that the
+header's description holds instead of the payload. The program must be
+accepted with every program premise. The patched step must realize its
+node from an agreeing frame. If ownership still holds, the hypothesis is
+refuted. Without the patch, ownership must hold.
+
+On `66cae3c5b` (`proof` run 49009093134) the hypothesis held. Both
+programs are accepted, meet every program premise and have no unformed
+node. At node 5 the last pass holds `x` valid with a location rooted at
+`y`, and `y` is not live there. The settled summary holds that location
+valid. The frame agrees on entry to (0, 6), and the redirected step
+realizes its node. The step leaves the box at `y` with no release owed
+there, and ownership fails. The unredirected assignment keeps ownership.
+
+So the model's analysis is not monotone across its passes, and the
+settled summary keeps a location that the last pass's backedges do not
+deliver. A static statement that a valid header holder's summary
+locations name live bindings is false for an accepted program. It cannot
+serve as the premise of `RowOwnersLive`, and no proof of monotonicity
+exists to give. Correcting this changes the draft's loop rule or the
+rejection behaviour of formations.
+
+The owner chose the loop rule (item 1013's question
+`stale-header-summary`, option 1). A reference whose header summary names
+a binding not live at the header is invalid there [REF-1]. `enterHolders`
+in `References.lean` applies it, and the Lean check reads only the
+header's summary (`namesDeadLocal`). On `c2f6e9cc9`
+(`proof` run 49015230881) the fixtures give the rule's effect. The
+redirected `staleWrite` is refused at node 6 (REF-2). `staleSummary`
+remains accepted with every program premise, and `x` is invalid at
+node 5. With both variant facts the header holds `x` valid, its summary
+names no `y`, and the assignment keeps ownership. The same rule makes
+`coverWritesBinding` refuse the exchange at node 4, since `r`'s summary
+names the cover of `pair` and no reference variable is live there. Node
+formation refuses exactly its two backedge nodes, (0, 5) and (0, 6). Its
+other program premises hold. With the referent step on both backedges
+the program is still accepted, realizes every step and keeps ownership
+at (0, 4).
+
+Proving the binding clause found one more gap. An exchange writes into
+existing storage, yet no premise typed its places. An exchange at a field
+of a binding the body does not declare met every premise
+(`swapUndeclared`), and no judgment reads that root's liveness. No run
+holds such a binding, but only an invariant over the whole run shows it.
+Ownership after a row reads only the frame the row starts from. On
+`faa4907e1` (`proof` run 49015225016) the only failure was that this
+fixture met `callsTyped`. `evTyped` now requires an exchange's two places
+to have one type [OP-11]. On `c2f6e9cc9` (`proof` run 49015230881) the
+fixture misses only `callsTyped`, and every other check passed.
+
+The proof of `rowOwnersLive` (`OwnProofs/RowOwners.lean`) follows one
+binding through the row. The concrete accesses that reach the binding
+are tracked in execution order (`tracked`). Either a write reached it,
+or it held release work on entry and no access took it whole. A walk
+over the node's events matches these accesses with the static ones
+(`walk`, `walk_prefix`). Each event leaves the binding in one of four
+states: live; released by a temporary's or the closing scope exit's
+release; bound as a reference, which `boundRefsHeld` excludes; or an
+argument temporary (`event_step`, `writes_owned`). An access through a
+valid reference resolves to a live local root by the header rule.
+`LiveTargets.pass_live` proves this for every state of the settled pass,
+which the walk reads. For the pending destination, a call's or a
+sharing's binding that is dead before the last event holds nothing by
+the same walk (`dead_quiet`). A live one has a primitive type
+(`resultsLandDead`), and its value fits that type (`pendingFit`). An
+update's consumed target is vacant (`vacant_run`); otherwise its type
+is primitive.
+
+Premises merged later refuse three of the witnesses above earlier than
+node formation or ownership. `callsTyped` checks each step against its
+base type's layout (`layoutTyped`, `1c5c8bff7`) [TYPE-2]. Realization
+checks a fresh field step's parent against its declared type and
+requires each access at a place its written place selects
+(`accessHeld`, `RowEdit.parentFits`, `1c5c8bff7` and `4e875a83a`). A
+loop head holds a rebound variable's cover with no suffix (`Loc.atHeader`,
+`fedce8e93`) [REF-1]. On `8fc5fbab6`
+([`proof` run 50484529935](https://github.com/Ming-Research/Whitefoot/actions/runs/50484529935))
+`displacedField` declared `u64` misses `callsTyped`, its step does not
+realize (0, 0), and it still has the unformed node (0, 0). So only the
+covered fields of `structArm` and `missingStructField` lack a type that
+node formation alone refuses. `coverWritesBinding`'s exchange does not
+realize (0, 4), since `pair` is no place `r^` selects. In `staleWrite`
+with both variant facts the second header holds `x` as the cover `e.**`.
+The write through `x^` then ends `q`'s validity. The formation through
+`q` at node 7 is refused, and `x` comes back from the backedge invalid
+after `y`'s scope exit. The analysis refuses nodes 6 and 7 (REF-2). The
+control with both facts is now `staleSummary`, which has no write in the
+second loop.
 
 ### Block D's part 5: the corrections of `RowInvalidationSound`'s instances (#922)
 
