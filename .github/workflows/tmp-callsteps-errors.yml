@@ -32,6 +32,7 @@ jobs:
           WHITEFOOT_CHECK_TIMEOUT: 1500
         run: |
           mods=$(sed -n 's/^import //p' proof/Whitefoot/OwnProofs/CallSteps.lean | tr '\n' ' ')
+          mods="$mods Whitefoot.OwnProofs.RowPrefixBindings"
           echo "imports: $mods"
           perl .github/run-check.pl tmp-callsteps-imports bash -c "cd proof && lake build $mods"
       - name: Elaborate CallSteps with every error printed
