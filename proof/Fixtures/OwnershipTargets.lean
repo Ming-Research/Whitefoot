@@ -1354,7 +1354,7 @@ private def coveredPageReslice (suffix : List (StepR T)) (useCapture : Bool) : O
         .formRange "q" (via "q") 0 1]).1
       let entries := (seed.atHeader 2 names).holders
       let backs := [(back.atHeader 2 names)]
-      (enterHolders 2 entries (headerHolders [] entries 2 backs)).map (Holder.atHeader 2 names)
+      (enterHolders 2 ("w" :: seed.live) entries (headerHolders [] entries 2 backs)).map (Holder.atHeader 2 names)
     else seed.holders.map fun h => { h with targets := [.cover (B "w") (2, h.name) suffix] }
   let expected := names.map fun n =>
     let anchor := if suffix.isEmpty then direct.atHeader 2 n else B "w"
