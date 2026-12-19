@@ -36,6 +36,7 @@ def rowSel (o : Option Sel) (s : RowStep) : Option Sel :=
 /-- What a row path's steps select from a selection. -/
 def rowSels (steps : List RowStep) (o : Option Sel) : Option Sel := steps.foldl rowSel o
 
+omit [DecidableEq Ty] in
 theorem ovStep_rowStep (o : Option Sel) (s : RowStep) :
     ovStep tc val st o (RowStep.toStepR s) = rowSel o s := by
   cases o with
@@ -70,6 +71,7 @@ theorem concretize_entry (path : RowPath) :
   | none => rfl
   | some h => cases h <;> rfl
 
+omit [DecidableEq Ty] in
 private theorem fold_none (f : Sel → StepR Ty → Option Sel) :
     ∀ steps : List (StepR Ty), steps.foldl (fun acc s => acc.bind fun x => f x s) none = none
   | [] => rfl
@@ -196,6 +198,7 @@ private theorem drop_names {α : Type} {ys : List String} :
 section
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
+omit [DecidableEq Ty] in
 /-- The event of a node that calls a function and resumes after it: a call
 that is not a self-tail transfer, or an atomic update. -/
 theorem Ev.callee_some {e : Ev Ty} {f : Nat} {ws : List (RPlace Ty)} (h : e.callee = some (f, ws)) :
@@ -254,11 +257,12 @@ theorem argsMatch_ref {c : Ctx Ty} {val : Valuation} {store : Store} {act : ActI
               simp at hsel
             | some sel =>
               rw [hr] at hsel
-              exact ⟨p, sel, by simp, rfl, hsel⟩
+              exact ⟨p, sel, by simp, hr, hsel⟩
           | succ i =>
             simp only [List.getElem?_cons_succ] at hi ⊢
             exact ih rest hi
 
+omit [DecidableEq Ty] in
 /-- The value a call binds to a reference parameter's entry binding is the
 same reference as the value it binds to the parameter (`entryArgsMatch`),
 over the parameters `ps`, their values `A` and the entry bindings `E`. -/
@@ -323,6 +327,7 @@ private theorem entry_sameRef {g : (String × Ty × BindMode) × (String × Held
           obtain ⟨y, hk, he', hA, hm, hs⟩ := ih A E hlen' hn hall' gRef gOwn hsr k x t hp
           exact ⟨y, hk, he', by simpa using hA, hm, hs⟩
 
+omit [DecidableEq Ty] in
 /-- A substituted entry of a callee's row is in the call's substituted row. -/
 theorem substRow_mem {cb : Body Ty} {args : List (Arg Ty)} {off i : Nat} {p : RPlace Ty} {x : String}
     {t : Ty} {mode : BindMode} {r : RowEntry} (ha : args[i]? = some (.ref p))
@@ -396,8 +401,8 @@ private theorem ref_param_arg {c : Ctx Ty} {prog : Program Ty} {val : Valuation}
     obtain ⟨y, hk', h, hAk, hmem, hsame⟩ := entry_sameRef cb.params (args.take cb.params.length)
       (args.drop cb.params.length) (by omega) hE hall (by intro p y h hp; simp [hp])
       (by intro p y h hp; simp [hp]) (by intro a b; rfl) k x t hk
-    obtain ⟨p, sel, hea, hres, hsel⟩ := argsMatch_ref hargs (i := k) (by simp [hAk])
-      (Held.isSome_of_sameRef hsame)
+    obtain ⟨p, sel, hea, hres, hsel⟩ := argsMatch_ref hargs (i := k)
+      (by rw [List.getElem?_map, hAk] <;> rfl) (Held.isSome_of_sameRef hsame)
     refine ⟨h, p, sel, substRow cb eargs 0, List.mem_of_mem_drop hmem, ?_, hres,
       by simp [Ev.calledRow, hcb], ?_⟩
     · rw [Held.sel?_of_sameRef hsame]
@@ -560,8 +565,8 @@ theorem call_machine {c : C} {env : Env} {m₀ m₁ : Machine P} {s : StrandId} 
     simp only [Machine.afterRow, Machine.noteClaims_strands, Machine.emit_strands]
   have hstore : (m₀.afterRow s store₀ evs₀).store = store₀ := by
     simp only [Machine.afterRow, Machine.noteClaims_store, Machine.emit_store]
-  have h₁ : (commit m'' e).strand? s = some { { st₀ with steps := st₀.steps + 1, frames := g₀ :: callers } with
-      frames := { point := entry, act := (g₀.origin, ((m₀.afterRow s store₀ evs₀).counts g₀.origin).acts),
+  have h₁ : (commit m'' e).strand? s = some { st₀ with steps := st₀.steps + 1, frames :=
+      { point := entry, act := (g₀.origin, ((m₀.afterRow s store₀ evs₀).counts g₀.origin).acts),
         dests := dests, origin := g₀.origin } :: { g₀ with point := resume } :: callers } := by
     show Strands.strandAt m''.strands s = _
     rw [Strands.call_strands hac, hstrands]
