@@ -9,7 +9,7 @@ retired, and carry an `Owner-approved:` line, a field since retired.
 
 Nodes: development/verification
 
-Summary: The engine checks works in lots here, each once on its last commit, and the declaration's lot size sets how many works a lot holds. The new decision works-are-merged-in-lots-the-declaration-sizes records it, with one work at a time as replaced and a first trial of real lots in a repository apart from main as rejected.
+Summary: The engine checks works in lots here, each once on its last commit, and the declaration's lot size sets how many works a lot holds. The new decision works-are-merged-in-lots-the-declaration-sizes records it, with one work at a time as replaced, and a merge queue that pre-runs works and a first trial of real lots in a repository apart from main as rejected.
 
 ## 2026-12-10 Code is generated from the rewrites of the analysis phase
 
