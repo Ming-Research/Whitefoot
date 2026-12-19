@@ -748,6 +748,48 @@ The probe `deadRooted` checked every state of each function's pass, the
 input states included, so `ValidRootsLive` is stated over all of them
 (`Realized.stateAt` and `Realized.outAt`).
 
+**Applied, in part 6c1.** Part 6c1 makes both corrections and states the
+two facts; the fixtures are in `proof/Fixtures/OwnershipCounterexamples.lean`'s
+section "What a valid holder selects at the row's end (#1137)".
+
+- C1: `evTyped` judges the place of a formation and of a selection through a
+  reference by `slotRootTyped`. `callsTyped` refuses both `slotAtEntry`
+  programs: "direct entry target, premises missed" reads `[[], []]` on the
+  corrections' parent
+  ([run 50492963224](https://github.com/Ming-Research/Whitefoot/actions/runs/50492963224),
+  a trial commit on `00b02925a` that only aligns one fixture's store) and
+  `[["callsTyped"], ["callsTyped"]]` with them (`4cfe50651`,
+  [run 50494215257](https://github.com/Ming-Research/Whitefoot/actions/runs/50494215257)).
+  The control `slotAtReachedEntry` forms `s` at the entry target of `p`,
+  which its row writes, and meets every premise, runs to status 0 with no
+  finding, and its final selection fits (same run). C1 also refuses the two
+  formations of `coverWritesBinding` rooted at the reference variable `pair`
+  with no referent step, which node formation already refuses.
+- C2: `keepsAccess` takes the roots' declared types and adds `slotWordsKept`
+  beside `wordsKept`. In "a window's len written under a cover's slot and
+  range", REF-2's tests, `wordsKept` and `keepsAccess` read `[true, true,
+  true]` for both selections on the parent (run 50492963224) and `[true, true,
+  false]` with C2 (run 50494215257). In `coveredElement true false`, a step
+  that realizes no node, `keepsAccess` now refuses the redirected write of the
+  ring's head word for the cover `r` as well as for `s`. With the storage type
+  test dropped (a trial commit on `4cfe50651`,
+  [run 50494213398](https://github.com/Ming-Research/Whitefoot/actions/runs/50494213398)),
+  `joinedRecord`'s "record field write, run findings" reports
+  `RowInvalidationSound` at `y` and the map expectation's `keepsAccess`
+  entries turn false; with it both hold (run 50494215257).
+- The statements: `RowBindingOccupied`, with `RowLastBinding`'s quantifiers,
+  for the slots of a storage in the activation or strictly under a reached
+  parameter's entry target, and `ValidRootsLive` over every state of the
+  pass. `slotFilled` passes a place under a record at a slot's offsets,
+  which the probe's form counted unfilled. The harness reports
+  `RowBindingOccupied` at `slotAtEntry 1`'s function 1 node 1 and in no other
+  run of the harness, and `rootFaults` finds no dead root in the accepted
+  cases, the accepted and formed cursor programs, the run programs and the
+  row statements' runs, while it reports a constructed state that holds one
+  (run 50494215257). The probe's `rowFitFindings`, `fitRunFindings`,
+  `deadRooted`, `paramTargetRootFree` and `formationRootsTyped` are removed;
+  their results stay above.
+
 ## The frame invariant
 
 `frameAgrees` (`OwnProofs/Interface.lean`) says that one frame of an activation

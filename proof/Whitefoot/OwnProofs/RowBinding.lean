@@ -891,7 +891,8 @@ private theorem binding_declared {e : Ev Ty} {name : String} (ev : e ∈ d.node.
     simp only [evTyped, Bool.and_eq_true] at typed
     have checks := typed.2
     split at checks
-    · have check := List.all_eq_true.mp checks (name, i) mem
+    · try simp only [Bool.and_eq_true] at checks
+      have check := List.all_eq_true.mp checks.2 (name, i) mem
       split at check <;> first | contradiction | exact ⟨_, ‹_›⟩
     · contradiction
   | _ => simp [Ev.boundRefs] at member
