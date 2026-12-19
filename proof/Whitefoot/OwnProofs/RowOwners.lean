@@ -1965,12 +1965,8 @@ private theorem split_last {α : Type} {e : α} (xs : List α) (h : xs.getLast? 
     | cons b l => exact congrArg (List.cons a) (ih h)
 
 private theorem pass_after (c : Ctx Ty) (a : AState Ty) (es : List (Ev Ty)) :
-    (passEvents c a es).1 = es.foldl (fun u e => (evStep c u e).1) a := by
-  unfold passEvents
-  generalize ([] : List OwnRejection) = rs
-  induction es generalizing a rs with
-  | nil => rfl
-  | cons e es ih => exact ih _ _
+    (passEvents c a es).1 = es.foldl (fun u e => (evStep c u e).1) a :=
+  Joins.passEvents_fst c a es
 
 /-- `ok` at an event of a reached node, in the state its predecessors leave. -/
 private theorem evs_check {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : Program Ty}
@@ -2479,7 +2475,7 @@ private theorem live {C P : Type} [Code C P] (d : RowContext C P Ty) :
   rw [eqi] at htl
   have hf := Creation.formed_at hform d.body ins d.atNode
   simp only [nodeFormed, Bool.and_eq_true, List.all_eq_true] at hf
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨hmid, -⟩, -⟩, htt⟩, hproj⟩, -⟩, hvals⟩, -⟩, href⟩, hlive⟩ := hf
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hmid, -⟩, -⟩, -⟩, htt⟩, hproj⟩, -⟩, hvals⟩, -⟩, href⟩, hlive⟩ := hf
   -- The facts the walk over the node's events reads.
   have hinv : RInv (ctxAt d.R.tc (d.R.pr d.fn) d.b d.j) d.input :=
     ⟨htl, hlive, FirstEvent.declared_at hnames htyped d.body hj ins⟩
