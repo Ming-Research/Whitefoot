@@ -309,6 +309,13 @@ private def pendingSign : Program :=
 #guard (definitionOf pendingSign (.decl dataMod "sign_of")).isNone
 #guard (boundaryScope fixtureParams l3Fixture pendingSign (.decl dataMod "sign_of")).map
   (fun sc => (sc.f, sc.d.header.results.map (·.ty))) == some (dataIface, [tyN "Sign"])
+#guard
+  let p := pendingSign.typed fixtureParams l3Fixture
+  let r := DeclRef.decl dataMod "sign_of"
+  (definitionOf p r).isNone &&
+    (boundaryScope fixtureParams l3Fixture p r).any (fun sc =>
+      sc.f == dataIface && sc.d.header.results.map (·.ty) == [tyN "Sign"]) &&
+    (chapter6InstanceCheck fixtureParams l3Fixture p ⟨r, [], []⟩).isEmpty
 
 -- The pending result requests Sign at the function declaration even
 -- when discovery reads the graph without its entries.
@@ -506,13 +513,17 @@ private def fieldProbe (boxed : Bool) :
   let checks := entryChecks visit fixtureParams l3Fixture p
   match boundUnit typed, namedEntries typed with
   | .ok u, [e] =>
-    let run := runEntry fixtureParams probeFuel checks typed (entryFunction typed.ownRoot e)
-    match run.checked.head? with
-    | some (fn, [(task, reports)]) =>
-      if task.request != cat 40 80 then none
-      else some ((visitKeys (inspectedNominals run)).filterMap typePart, fn, reports,
+    let fn := entryFunction typed.ownRoot e
+    let run := runEntry fixtureParams probeFuel checks typed fn
+    match definitionOf p fn, run.checked.head? with
+    | some (m, f, body), some (reports, [(task, faults)]) =>
+      let sc := NameScope.of fixtureParams l3Fixture p m f body
+      -- The root has an empty key. Its function checks still see the binding.
+      let expected := questionsAt sc (Inventory.ofProgram fixtureParams l3Fixture p) (root fn)
+      if reports != expected || task.request != cat 40 80 then none
+      else some ((visitKeys (inspectedNominals run)).filterMap typePart, reports, faults,
         entryConditions fixtureParams probeFuel checks fixtureSupplied typed u e)
-    | _ => none
+    | _, _ => none
   | _, _ => none
 
 #guard

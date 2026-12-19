@@ -901,7 +901,10 @@ instance's const arguments, under `const-reject` [CONST-1]; a const generic
 is fixed at instantiation, so the instance reads a mathematical constant.
 And TYPE-9 at the instance: a type argument takes every place its parameter
 takes in the instantiated function's signature and typed body. -/
-def chapter6InstanceCheck (pr : Modules.Params) (l3 : L3Params) (p : Program) (i : Inst) : List Rejection :=
+def chapter6InstanceCheck (pr : Modules.Params) (l3 : L3Params) (typed : Program) (i : Inst) : List Rejection :=
+  -- As in chapter6Judgments, look up and type the written declaration.
+  -- Derived calls belong to the walk that selected this instance.
+  let p := typed.untyped
   match L3.instanceScope pr l3 p i.fn with
   | none => []
   | some sc =>
