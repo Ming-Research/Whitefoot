@@ -72,9 +72,10 @@ defect of a rule of `spec/next/` itself is amended there as a draft rule is.
 Item 817 estimated about four thousand lines of Lean from its count of
 lemmas. Each constructor of `Ev` in `proof/Whitefoot/Ownership.lean` is judged
 against every conjunct of the invariant. The three statements were false as
-written at six places ("Block D's instances" below). The proof plan has twenty-seven
+written at six places ("Block D's instances" below). The proof plan has twenty-nine
 parts, each an item. Parts 2 and 3a follow part 1. Parts 4, 5a and 6a
-follow part 2, parts 3b and 3c follow 3a, and parts 6b and 6c follow 6a.
+follow part 2, parts 3b and 3c follow 3a, parts 6b and 6c1 follow 6a, and
+parts 6c2 and 6c3 follow 6c1.
 Parts 5b and 5c1 follow 5a, parts 5c2 and 5c3 follow 5c1, and part 5c4a
 follows 5c3. Parts 5c4b, 5c4c1 and the corrections of 5c4d follow 5c4a.
 Parts 5c4c2 through 5c4c4 follow 5c4c1 in parallel. Part 5c4c5 joins
@@ -117,7 +118,13 @@ part 5c4d in four for the owner (item 1337's question `split`, option 1). The
 binding and edit both depend on the type of the chosen location
 ("Which addresses need a type at one edit?" below). One change to their
 shared condition and its existing proofs lets the binding, walk and
-access proofs use the same witness. A part uses a merged part's lemmas
+access proofs use the same witness. Part 6c was one item, 1137, until its
+research found `RowHeldFit` false under the shared definitions ("What the
+end of a row cannot give, on main (#1137)" below); the architect split it in
+four for the owner (item 1137's question `split`, option 1), so that its
+corrections reach main first. Three of the four are parts 6c1 to 6c3. The
+fourth, the proof of `RowBindingOccupied`, joins item 1516's proof of
+`RowLastBinding`. A part uses a merged part's lemmas
 and takes a parallel part's statement as a premise.
 
 | Part | File | What it does | Premises it may take |
@@ -148,7 +155,9 @@ and takes a parallel part's statement as a premise.
 | 5c5, the other steps | `OwnProofs/StepShares.lean` | the nine obligations from `OwedStepShares` to `JoinStepShares`, and `RowInvalidationSound` without `RowCoversApart` as a premise | parts 5c2 and 5c4e, the lemmas of the items of block E's scope exit and block F's calls and waiting frames, and the proofs of `StartStepAgrees`, `JoinStepAgrees` and `OtherStepsAgree` (a strand that joins), once merged |
 | 6a (item 923), the row parts' corrections | `Realizes.lean`, `Places.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowSteps.lean` | the five corrections of "What one access preserves (#923)" below, the statement `RowHeldFit`, and the harness's checks of parts 4 to 6 (`rowFindings`) | none |
 | 6b (item 1136), what an access keeps | `OwnProofs/RowKept.lean` | `RowSelectionKept` transports the same reference and location across an access | part 5b supplies `RowAccess.Keeps` at each use |
-| 6c (item 1137), the shape at the row's end | `OwnProofs/RowHeldFit.lean` | `RowHeldFit` gives the shape of what a valid holder selects at the row's end | part 4's `RowLiveFit`, `RowEntryTargetsFit` and `RowEntriesTyped` |
+| 6c1 (item 1137), the shape's corrections and statements | `Realizes.lean`, `OwnProofs/Resolution.lean`, `OwnProofs/Interface.lean`, `Fixtures/Lowering.lean`, `Fixtures/OwnershipCounterexamples.lean` | the two corrections of "What the end of a row cannot give, on main (#1137)" below, a formation's root judged as a slot path's (`slotRootTyped`) and the descriptor words of a selected slot's storage kept (`wordsKept`); the statements `RowBindingOccupied`, which item 1516 proves with `RowLastBinding`, and `ValidRootsLive`; and the harness's checks of both | none |
+| 6c2 (item 1518), the shape at the row's end | `OwnProofs/RowHeldFit.lean` | `RowHeldFit` gives the shape of what a valid holder selects at the row's end | part 4's `RowLiveFit`, `RowEntryTargetsFit`, `RowEntriesTyped`, `RowEntryHolder`, `RowLastBinding` and `RowBindingOccupied`, part 5b's `RowInvalidationSound` and 6c3's `ValidRootsLive` |
+| 6c3 (item 1519), live roots | `OwnProofs/ValidRootsLive.lean` | `ValidRootsLive`: a valid reference variable's location rooted at an own-mode binding has that binding live, in every state of the analysis's pass | none |
 
 Part 2 packages precisely the hypotheses of `RowEventsAgree` in
 `RowContext`. Each `RowAccess` carries a path from the actual start and the
@@ -173,7 +182,7 @@ but at the row's holes (`rowHoles`): the pending destination and the entry
 targets of the parameters the row reaches, under which every write outside
 the activation lies. The fit of the rest is asked at the end, where the
 output shapes are available, by a statement of its own (`RowHeldFit`, part
-6c): within the activation a row writes part of a value before the rest
+6c2): within the activation a row writes part of a value before the rest
 (`wholeDuringTake`). On entry the selection's fit is the entry fit with the
 holes exempt; `heldFitsWithHoles` proves this relaxation by induction on the
 fuel of `fitsF`, including fields, variant payloads and occupied window
