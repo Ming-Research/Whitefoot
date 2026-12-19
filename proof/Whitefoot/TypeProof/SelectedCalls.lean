@@ -64,7 +64,7 @@ private theorem argument (v : InUnit u sc) (h : ArgumentUse sc s a) : Covered u 
     exact (item vi (written_member hm hw) hi).substitution (forwarded u sc gi g) he
   · apply item v _ hi
     rcases written with hr | ⟨_, e, he, _, rfl⟩
-    · exact written_raw hr
+    · exact written_expansion hr
     · exact written_entry he
   · obtain ⟨pt, c, hw, _, _, he⟩ := hc
     refine .nominal _ _ (expansion he v ?_)
@@ -82,32 +82,28 @@ theorem callee {cx : TCtx} {c : CallW} {m f d}
     m ∈ u.modules ∧ f ∈ cx.sc.p.recordsOf m ∧ d ∈ (cx.sc.p.view f).decls := by
   simp only [resolveCallee] at h
   split at h
+  · cases hl : lookup cx.sc (typeCalleeUse c.callee pt c.member c.site) with
+    | error miss =>
+      simp only [typeCallee, hl] at h
+      split at h <;> change none = some (CalleeIs.source m f d) at h <;> cases h
+    | ok x =>
+      simp only [typeCallee, hl, pure_result] at h
+      repeat' split at h
+      all_goals cases h
   · split at h
     · split at h <;> simp only [pure_result] at h <;> cases h
+    next r b cls hl =>
+      split at h
+      next n g hg =>
+        simp only [pure_result] at h
+        cases h
+        exact source hg (v.declaration (Or.inr hq) hl)
+      · simp only [pure_result] at h; cases h
     · simp only [pure_result] at h; cases h
     · simp only [pure_result] at h; cases h
-    · split at h <;> change none = some (CalleeIs.source m f d) at h <;> cases h
-  · split at h
     · split at h
-      · simp only [pure_result] at h; cases h
-      · split at h <;> simp only [pure_result] at h <;> cases h
-      · simp only [pure_result] at h; cases h
       · simp only [pure_result] at h; cases h
       · split at h <;> change none = some (CalleeIs.source m f d) at h <;> cases h
-    · split at h
-      · split at h <;> simp only [pure_result] at h <;> cases h
-      next r b cls hl =>
-        split at h
-        next n g hg =>
-          simp only [pure_result] at h
-          cases h
-          exact source hg (v.declaration (Or.inr hq) hl)
-        · simp only [pure_result] at h; cases h
-      · simp only [pure_result] at h; cases h
-      · simp only [pure_result] at h; cases h
-      · split at h
-        · simp only [pure_result] at h; cases h
-        · split at h <;> change none = some (CalleeIs.source m f d) at h <;> cases h
 
 private theorem call (v : InUnit u sc) (h : Call sc s a) : Covered u a := by
   obtain ⟨i, c, hc, _, ht⟩ := h

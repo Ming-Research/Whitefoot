@@ -236,15 +236,6 @@ def evalConstArg (p : Option Ty) (named : String → Option Int) (a : CArg) : Op
       | none => .ok n
     | none => .ok n
 
-/-- A const argument's spelling, as CONST-1's fence writes it. -/
-def Modules.ConstW.spelling (c : ConstW) : String :=
-  let term : CTerm → String := fun
-    | .num n => toString n
-    | .name s => s
-  match c.op with
-  | none => term c.left
-  | some (o, mode, r) => s!"{term c.left} {o}{mode} {term r}"
-
 /-- CONST-1's condition 4 on the const argument `c`, elaborated as `a`: its
 value under `const-reject`, each named const read at the value CONST-2
 gives it; the payload is the written spelling and, for a value, the value

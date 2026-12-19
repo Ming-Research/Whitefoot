@@ -556,10 +556,12 @@ def L3.kindOf : XParam → L3.Kind
   | .c .. => .const
   | .fn .. => .fn
 
-def XParam.kind : XParam → String
-  | .ty .. => "type"
-  | .c .. => "const"
-  | .fn .. => "fn"
+def L3.Kind.text : L3.Kind → String
+  | .ty => "type"
+  | .const => "const"
+  | .fn => "fn"
+
+def XParam.kind (p : XParam) : String := (L3.kindOf p).text
 
 -- spec FN-2 a26f179ad8738792
 -- spec FN-3 4a176a3ab99ea6e2
@@ -590,6 +592,30 @@ def expandParams (sc : NameScope) (gs : List Generic) : List XParam :=
     else if g.kind == "const" then [XParam.c g.name (elabTy! sc none g.ty)]
     else if g.kind == "fn" then [XParam.fn g.name g.fnSig]
     else [XParam.ty g.name (Bound.ofWritten g.bound)]
+
+namespace L3
+
+def header (sc : NameScope) : List Kind :=
+  (expandParams sc sc.d.header.generics).map kindOf
+
+/-- A group introduction may contribute no parameters. Its presence
+still makes a generic argument list mandatory at a construction. -/
+structure ConstructionHeader where
+  requiresList : Bool
+  kinds : List Kind
+
+def constructionHeader (sc : NameScope) : DeclId → Option ConstructionHeader
+  | .program m n =>
+    (inventoryScope sc.pr sc.l3 sc.p m n (fun k => k == .struct || k == .enum)).map fun decl =>
+      ⟨!decl.d.header.generics.isEmpty, header decl⟩
+  | id => ((Inventory.of []).find? id).map fun d =>
+      ⟨!d.tparams.isEmpty || d.cparams != 0,
+       List.replicate d.tparams.length Kind.ty ++ List.replicate d.cparams Kind.const⟩
+
+def nominalHeader (sc : NameScope) (id : DeclId) : Option (List Kind) :=
+  (constructionHeader sc id).map ConstructionHeader.kinds
+
+end L3
 
 /-- The bounds of a declaration's type parameters after FN-3's expansion, in
 order, a group introduction's type binders taking its interface's bounds. -/
@@ -638,10 +664,12 @@ inductive XArg where
   | formal (k : Nat)
   | entry (r : DeclRef) (args : List XArg) (origin : Option EntryId)
 
-def XArg.kind : XArg → String
-  | .ty _ => "type"
-  | .c .. => "const"
-  | _ => "fn"
+def XArg.kindOf : XArg → L3.Kind
+  | .ty _ => .ty
+  | .c _ => .const
+  | .raw .. | .formal .. | .entry .. => .fn
+
+def XArg.kind (x : XArg) : String := x.kindOf.text
 
 /-- Elaborated items as expanded type and const arguments. -/
 def TArg.toXArg : TArg → XArg
@@ -794,6 +822,15 @@ def resolveFns (sc : NameScope) (pt : Point) (site : Site) (items : List TyW) :
   let depth := declCount sc.p + 1
   let (some xs, _) ← expandArgsAt depth sc pt site items | return none
   resolveFnsAt depth sc pt site (tokensOf items + 1) xs
+
+/-- A const argument's spelling, as CONST-1's fence writes it. -/
+def Modules.ConstW.spelling (c : ConstW) : String :=
+  let term : CTerm → String := fun
+    | .num n => toString n
+    | .name s => s
+  match c.op with
+  | none => term c.left
+  | some (o, mode, r) => s!"{term c.left} {o}{mode} {term r}"
 
 /-- The type and const arguments of an expanded list, in order. -/
 def XArg.types (as : List XArg) : List Ty := as.filterMap fun | .ty t => some t | _ => none
