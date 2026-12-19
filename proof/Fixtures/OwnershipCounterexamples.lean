@@ -6659,7 +6659,10 @@ def updateReturnAt (L : Lowered) (path : List Nat) : Bool :=
 
 The same field list can coexist with an element cell. Both executions
 save the exact field they read. Only the second value has a length
-at that field, which must equal its capacity. -/
+at that field, which must equal its capacity. A freshly written field
+step needs a parent type without an element cell (`RowEdit.parentFits`,
+4e875a83a), so the second update's read is not held at the place it
+writes (`accessHeld`) and its step is not realized. -/
 
 def pairStorageCells : TypeCells T :=
   { selectionCells 0 false with
@@ -6686,6 +6689,15 @@ def zeroFirstField (v : Owned) : Lowered :=
 
 def pairFieldUpdate := zeroFirstField (strct [u 1, u 1])
 def lengthFieldUpdate := zeroFirstField (storage 1 1 0 [some (u 1)])
+
+/-- Whether a fresh step from binding `x` of the update's frame fits its
+parent in the store the call is made in (`RowEdit.parentFits`). -/
+def updateParentFits (tc : TypeCells T) (L : Lowered) (x : String) (a : StepR T) : Bool :=
+  match stepAt L (0, 1) with
+  | some (m, f, .ok store _ _) =>
+    let frames := (rootFrame m).map (·.1.frames) |>.getD []
+    RowEdit.parentFits tc store (stackRootTy L.prog some frames store) (.one (Place.binding f.act x)) a
+  | _ => false
 
 /-- Program checks other than call typing, using the same cells as
 the frame and step checks below. -/
@@ -6741,6 +6753,7 @@ def fieldUpdateResumed (tc : TypeCells T) (L : Lowered) (fit : Bool) : Bool :=
 #guard selectionAgrees (selectionCells 0 false) pairFieldUpdate (0, 1)
 #guard fieldUpdateCall (selectionCells 0 false) pairFieldUpdate true
 #guard selectionRealizes (selectionCells 0 false) pairFieldUpdate 1
+#guard updateParentFits (selectionCells 0 false) pairFieldUpdate "w" (.field 0)
 #guard selectionAgrees (selectionCells 0 false) pairFieldUpdate (1, 0)
 #guard fieldUpdateReturn (selectionCells 0 false) pairFieldUpdate
 #guard fieldUpdateResumed (selectionCells 0 false) pairFieldUpdate true
@@ -6750,7 +6763,8 @@ def fieldUpdateResumed (tc : TypeCells T) (L : Lowered) (fit : Bool) : Bool :=
 #guard selectionRealizes pairStorageCells lengthFieldUpdate 0
 #guard selectionAgrees pairStorageCells lengthFieldUpdate (0, 1)
 #guard fieldUpdateCall pairStorageCells lengthFieldUpdate false
-#guard selectionRealizes pairStorageCells lengthFieldUpdate 1
+#guard !updateParentFits pairStorageCells lengthFieldUpdate "w" (.field 0)
+#guard !selectionRealizes pairStorageCells lengthFieldUpdate 1
 #guard selectionAgrees pairStorageCells lengthFieldUpdate (1, 0)
 #guard fieldUpdateReturn pairStorageCells lengthFieldUpdate
 #guard fieldUpdateResumed pairStorageCells lengthFieldUpdate false
@@ -6761,7 +6775,10 @@ def fieldUpdateResumed (tc : TypeCells T) (L : Lowered) (fit : Bool) : Bool :=
 
 The full storage fits either payload. The result, with one vacant
 slot, fits only the first. A marked take and an exact destination
-both identify field 0 even when it belongs to the second variant. -/
+both identify field 0 even when it belongs to the second variant. A
+freshly written payload step needs the parent's current variant
+(`RowEdit.parentFits`, 4e875a83a), so the update's accesses are held only
+while the first variant is current. -/
 
 def payloadCells : TypeCells T :=
   { selectionCells 0 false with
@@ -6799,7 +6816,7 @@ def payloadUpdateCall (L : Lowered) (active : Bool) : Bool :=
       (resolvePlace payloadCells c.body val store f.act p).any (Held.ref d).selects &&
       updateArgMatches evs (full [.int 8 false 1]) &&
       stepActs c 0 L.prog some ((rootFrame m).map (·.1.frames) |>.getD []) val m.store f.act (stepStoreBefore L m) a node
-        store evs ctl &&
+        store evs ctl == active &&
       fitsAfter c store f.act a node.evs [d]
   | _, _ => false
 
@@ -6833,6 +6850,7 @@ def payloadUpdateResumed (L : Lowered) (tag : Nat) : Bool :=
 #guard selectionRealizes payloadCells (replaceThenUpdatePayload 0) 0
 #guard selectionAgrees payloadCells (replaceThenUpdatePayload 0) (0, 1)
 #guard payloadUpdateCall (replaceThenUpdatePayload 0) true
+#guard updateParentFits payloadCells (replaceThenUpdatePayload 0) "e" (.payload 0 0)
 #guard selectionRealizes payloadCells (replaceThenUpdatePayload 0) 1
 #guard selectionAgrees payloadCells (replaceThenUpdatePayload 0) (1, 0)
 #guard selectionRealizes payloadCells (replaceThenUpdatePayload 0) 0 (fn := 1)
@@ -6846,6 +6864,7 @@ def payloadUpdateResumed (L : Lowered) (tag : Nat) : Bool :=
 #guard selectionRealizes payloadCells (replaceThenUpdatePayload 1) 0
 #guard selectionAgrees payloadCells (replaceThenUpdatePayload 1) (0, 1)
 #guard payloadUpdateCall (replaceThenUpdatePayload 1) false
+#guard !updateParentFits payloadCells (replaceThenUpdatePayload 1) "e" (.payload 0 0)
 #guard selectionAgrees payloadCells (replaceThenUpdatePayload 1) (1, 0)
 #guard selectionRealizes payloadCells (replaceThenUpdatePayload 1) 0 (fn := 1)
 #guard selectionAgrees payloadCells (replaceThenUpdatePayload 1) (1, 1)
