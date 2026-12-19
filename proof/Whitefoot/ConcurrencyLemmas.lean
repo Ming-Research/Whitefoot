@@ -785,6 +785,16 @@ supplies prospective accesses. A suspended starter keeps its position
 section
 variable [Code C P]
 
+/-- Whether a read gives a keyed component. -/
+def keyedRead : Option Held → Bool
+  | some (.owned (.keyed _)) => true
+  | _ => false
+
+/-- Whether the last step of a place selects into a keyed component. Such
+an entry holds only `Option` values [PRE-1]. -/
+def Store.selectsEntry (s : Store) (p : Place) : Bool :=
+  !p.path.isEmpty && keyedRead (s.get? ⟨p.root, p.path.dropLast⟩)
+
 /-- A place has the same shape and contents down its whole subtree. -/
 def PlaceAgrees (s t : Store) (p : Place) : Prop :=
   s.placeExists p = t.placeExists p ∧
@@ -1208,6 +1218,12 @@ structure JoinReady [Code C P] (c : C) (env : Env) (m : Machine P) (y : StrandId
   ready : waitingAtJoin m ids = none
   targets : TargetsProtected c env m y b
 
+/-- The values a family can write to a cell of type `T` are entries: an
+accumulation writes values of `T`, a mark its constant. -/
+def Family.WritesEntries (T : Owned → Prop) : Family → Prop
+  | .op _ _ => ∀ v, T v → ∃ e, Sparse.pack (some v) = some e
+  | .mark x => ∃ e, Sparse.pack (some x) = some e
+
 /-- The inputs the machine needs for reduction. Each target is separate
 from the child activations, including their copies. The cells refer to
 the store just after the launch row and before binding the children. -/
@@ -1230,6 +1246,9 @@ structure JoinAvailable [Code C P] (c : C) (env : Env) (T : Place → Owned → 
     (∀ z ∈ ids, ∀ name, p.root ≠ .binding (z, 0) name) ∧
     ∀ a ∈ cl.reductionAccesses st.reach,
       a.defined m.store (if a.writes then st.writes else st.reach.holding) = true
+  /-- A target that is a map entry receives only entries [PRE-1, PAR-4]. -/
+  entries : ∀ cl ∈ b.cells, m.store.selectsEntry (st.reached cl.cell) = true →
+    cl.family.WritesEntries (T cl.cell)
   children : ∀ z ∈ ids, (z, 0) ∈ m.store.acts ∧
     ∃ (child : Strand P) (key : MemberKey) (u : Machine P), child.completed = true ∧ child.resultTo = none ∧
       (z, key) ∉ b.before.members ∧ MemberPosition c env m z key child b.start u ∧
