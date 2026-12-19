@@ -928,6 +928,46 @@ workflow. The engine's job records show no job on that host after 2026-12-12
 21:24 UTC. That limit is also shorter than the run: the first run took 34
 minutes with no quiet waits.
 
+### NUC measurements (written before any request)
+
+The owner chose, in the question `measurement_host` of item 159, to measure on
+the NUC instead of the 14900K. The NUC is the engine's own measurement machine,
+and the engine empties it before each slice, so every attempt counts and no
+attempt is chosen by how busy the host was. A pass shows the bound and the
+throughput for the NUC, not for the 14900K. In each measurement, base is the
+commit the change began from, as the engine gives it, twin is a second
+checkout of that commit, and candidate is the change's head.
+
+1. Firn (item 4 of the plan above) is the declared measurement `compare-firn`
+   with its defaults. It measures GET, SET and MSET at 1 and 2 server CPUs and
+   pipeline depths 16 and 1, on the pinned firn-test built by each side's
+   compiler. The harness decides each piece by its paired timing of `rps`,
+   whose resolution is 2 percent; `us_per_request` is reported.
+   - A piece where the candidate is told apart as slower than the base
+     rejects the claim that ordinary I/O pays nothing for the change.
+   - A piece found within the resolution passes.
+   - A piece that ends with neither, when the hour the declaration gives is
+     used up, is undecided. It is reported to the owner with the candidate's
+     and the twin's ratios to the base.
+2. The latencies and the fixed cost (items 1 to 3) are a measurement
+   `handoff-latency`. The engine reads a measurement's declaration and
+   scripts from main, so this measurement is declared by a work that merges
+   before this one requests it.
+   - Its pieces are `ready-1`, `ready-2`, `poll-ring-1`, `poll-noring-1`,
+     `poll-ring-2`, `turn-1`, `own-c1`, `own-c2`, `take-c1`, `take-c2` and
+     `firn-counts`, each run once per side and round. Its metrics are
+     `attempts`, `over3`, `max_ms`, `median_ms`, `reassigned`, `ns`, `yields`
+     and `reassignments`.
+   - The harness rotates which side runs first in each round. That replaces
+     latency.py's alternation of base and candidate attempt by attempt, which
+     this measurement gives up.
+   - Item 1 holds when, in every round, the candidate's `ready-1` row has at
+     least 64 attempts and none over 3 ms, and its `ready-2` row has at least
+     64 attempts with a reassignment and none over 3 ms.
+   - The CPUs each piece is pinned to are written here from the NUC's
+     topology, which that work's first request prints, before this change's
+     request is read.
+
 ### The runtime test fails on each removed condition
 
 `driver_service_test.c` was built and run on mutants of `bridge.c`, each
