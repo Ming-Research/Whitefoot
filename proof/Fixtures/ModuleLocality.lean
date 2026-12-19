@@ -19,13 +19,14 @@ namespace Kernel.Modules.Fixtures
 
 open Kernel.Modules
 
-/-- `mod8-pos-pending-declaration-checks` with the definition of `later` added
-to `data/sign.wf`. -/
+/-- `mod8-pos-pending-declaration-checks` with a definition of `later`, which
+returns its parameter, added to `data/sign.wf`. -/
 def pendingDefined : Program :=
   { pendingChecks with
     records := pendingChecks.records.map fun fr =>
       if fr.1 == dataSign then
-        (fr.1, { items := [.decl signOfDef, .decl (fnDef "later" dataSign 147 190 [] [prim "i32"] laterSig)] })
+        (fr.1, { items := [.decl signOfDef, .decl (fnDef "later" dataSign 147 190
+          [retAtom (rd "value" (signAt 185 190)) (signAt 178 191)] laterSig)] })
       else fr }
 
 /-- A module's verdict with the fixture choice and no other chapter's
@@ -37,9 +38,11 @@ def verdictOf (p : Program) (m : ModId) : Option Rejection :=
 def callerEntry : EntryDecl := entryOf "caller" ["caller"] false
 
 /-- An entry's composition, when the program's bound unit forms. -/
-def composesOf (p : Program) (e : EntryDecl) : Option (Option Rejection) :=
-  match boundUnit p with
-  | .ok u => some (composes fixtureParams (selectFor p) [] (fun _ _ => []) fixtureSupplied p u e)
+def composesOf (p : Program) (e : EntryDecl) : Option Verdict :=
+  let typed := p.typed fixtureParams l3Fixture
+  match boundUnit typed with
+  | .ok u => some (composes fixtureParams probeFuel (selectFor p) [] (perFunction (fun _ _ => []))
+      fixtureSupplied typed u e)
   | _ => none
 
 /-! ## Pair 1: another module's implementation record -/
@@ -49,8 +52,10 @@ def composesOf (p : Program) (e : EntryDecl) : Option (Option Rejection) :=
 #guard verdictOf pendingDefined rootMod == none
 -- Composition reads the implementation record: `later` is pending in the
 -- first program and defined in the second.
-#guard (composesOf pendingChecks callerEntry).map (fun r => r.map (·.rule)) == some (some "MOD-8")
-#guard composesOf pendingDefined callerEntry == some none
+#guard match composesOf pendingChecks callerEntry with
+  | some (.reject r) => r.rule == "MOD-8"
+  | _ => false
+#guard composesOf pendingDefined callerEntry == some .accept
 
 /-! ## Pair 2: a named module's interface -/
 

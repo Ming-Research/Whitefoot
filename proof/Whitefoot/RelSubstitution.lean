@@ -32,6 +32,7 @@ variable {σ : RelSetting}
 def relNames : Rel → List String
   | .truth1 _ a => relNames a
   | .truth2 _ a b => relNames a ++ relNames b
+  | .paired a b => Frames.occ a ++ Frames.occ b
   | .cmp _ a b => Frames.occ a ++ Frames.occ b
   | .defined _ a b => Frames.occ a ++ Frames.occ b
   | .isV t _ _ => Frames.occ t
@@ -64,6 +65,7 @@ end
 def mapR (φ : String → Term) : Rel → Rel
   | .truth1 k a => .truth1 k (mapR φ a)
   | .truth2 k a b => .truth2 k (mapR φ a) (mapR φ b)
+  | .paired a b => .paired (mapT φ a) (mapT φ b)
   | .cmp op a b => .cmp op (mapT φ a) (mapT φ b)
   | .defined q a b => .defined q (mapT φ a) (mapT φ b)
   | .isV t neg v => .isV (mapT φ t) neg v
@@ -99,6 +101,7 @@ end
 theorem substR_eq_map (m : List (String × Term)) : ∀ R : Rel, R.substMany m = mapR (img m) R
   | .truth1 _ a => by simp only [Rel.substMany, mapR, substR_eq_map m a]
   | .truth2 _ a b => by simp only [Rel.substMany, mapR, substR_eq_map m a, substR_eq_map m b]
+  | .paired a b => by simp only [Rel.substMany, mapR, subst_eq_map m a, subst_eq_map m b]
   | .cmp _ a b => by simp only [Rel.substMany, mapR, subst_eq_map m a, subst_eq_map m b]
   | .defined _ a b => by simp only [Rel.substMany, mapR, subst_eq_map m a, subst_eq_map m b]
   | .isV t _ _ => by simp only [Rel.substMany, mapR, subst_eq_map m t]
@@ -129,6 +132,7 @@ end
 theorem mapR_map (φ χ : String → Term) : ∀ R : Rel, mapR χ (mapR φ R) = mapR (fun y => mapT χ (φ y)) R
   | .truth1 _ a => by simp only [mapR, mapR_map φ χ a]
   | .truth2 _ a b => by simp only [mapR, mapR_map φ χ a, mapR_map φ χ b]
+  | .paired a b => by simp only [mapR, map_map φ χ a, map_map φ χ b]
   | .cmp _ a b => by simp only [mapR, map_map φ χ a, map_map φ χ b]
   | .defined _ a b => by simp only [mapR, map_map φ χ a, map_map φ χ b]
   | .isV t _ _ => by simp only [mapR, map_map φ χ t]
@@ -194,6 +198,7 @@ too begins at no name. -/
 def RelOk : Rel → Prop
   | .truth1 _ a => RelOk a
   | .truth2 _ a b => RelOk a ∧ RelOk b
+  | .paired a b => EntryOk a ∧ EntryOk b
   | .cmp _ a b => EntryOk a ∧ EntryOk b
   | .defined _ a b => EntryOk a ∧ EntryOk b
   | .isV t _ _ => EntryOk t
@@ -226,6 +231,7 @@ end
 def RelNoEntry : Rel → Prop
   | .truth1 _ a => RelNoEntry a
   | .truth2 _ a b => RelNoEntry a ∧ RelNoEntry b
+  | .paired a b => NoEntry a ∧ NoEntry b
   | .cmp _ a b => NoEntry a ∧ NoEntry b
   | .defined _ a b => NoEntry a ∧ NoEntry b
   | .isV t _ _ => NoEntry t
@@ -288,6 +294,7 @@ theorem relOk_of_relNoEntry : ∀ R : Rel, RelNoEntry R → RelOk R
   | .truth1 _ a, h => relOk_of_relNoEntry a h
   | .truth2 _ a b, h =>
     And.intro (relOk_of_relNoEntry a (And.left h)) (relOk_of_relNoEntry b (And.right h))
+  | .paired a b, h => And.intro (entryOk_of_noEntry a (And.left h)) (entryOk_of_noEntry b (And.right h))
   | .cmp _ a b, h => And.intro (entryOk_of_noEntry a (And.left h)) (entryOk_of_noEntry b (And.right h))
   | .defined _ a b, h =>
     And.intro (entryOk_of_noEntry a (And.left h)) (entryOk_of_noEntry b (And.right h))
@@ -383,6 +390,13 @@ theorem relNames_root : ∀ R : Rel, ∀ y ∈ relNames R, ∃ r ∈ R.reads, r.
       exact ⟨r, by simp [Rel.reads, hr], h⟩
     · obtain ⟨r, hr, h⟩ := relNames_root b y hy
       exact ⟨r, by simp [Rel.reads, hr], h⟩
+  | .paired a b, y, hy => by
+    simp only [relNames, List.mem_append] at hy
+    rcases hy with hy | hy
+    · obtain ⟨r, hr, h⟩ := Frames.occ_formed a false y hy
+      exact ⟨r, by simp [Rel.reads, Term.reads, Term.norm, hr], h⟩
+    · obtain ⟨r, hr, h⟩ := Frames.occ_formed b false y hy
+      exact ⟨r, by simp [Rel.reads, Term.reads, Term.norm, hr], h⟩
   | .cmp _ a b, y, hy => by
     simp only [relNames, List.mem_append] at hy
     rcases hy with hy | hy
@@ -590,55 +604,11 @@ end
 
 /-! ## Values, parts and places -/
 
-theorem get?_snoc (s : Store) (p : Place) (w : Owned) (i : Nat) (h : s.get? p = some (.owned w)) :
-    s.get? ⟨p.root, p.path ++ [i]⟩ = (w.at? [i]).map Held.owned := by
-  obtain ⟨r, path⟩ := p
-  cases path with
-  | nil =>
-    simp [Store.get?] at h
-    simp [Store.get?, h]
-  | cons j rest =>
-    rcases hr : s.root? r with _ | (v | q | ⟨b, es⟩)
-    · simp [Store.get?, hr] at h
-    · simp [Store.get?, hr] at h ⊢
-      have := rel_at?_append v (j :: rest) [i]
-      simp [h] at this
-      simp [this]
-    · simp [Store.get?, hr] at h
-    · simp [Store.get?, hr] at h
-
-theorem part_value (c : Cursor) (w : Owned) (i : Nat) (h : c.value? = some w) :
-    (c.part i).map Cursor.value? = (w.at? [i]).map some := by
-  cases c with
-  | held x hd =>
-    cases hd with
-    | owned v =>
-      simp only [Cursor.value?, Option.some.injEq] at h
-      subst h
-      simp only [Cursor.part]
-      rcases v.at? [i] with _ | u <;> rfl
-    | ref p => simp [Cursor.value?] at h
-    | range b es => simp [Cursor.value?] at h
-  | value v =>
-    simp only [Cursor.value?, Option.some.injEq] at h
-    subst h
-    simp only [Cursor.part]
-    rcases v.at? [i] with _ | u <;> rfl
-  | place s p =>
-    have hg : s.get? p = some (.owned w) := by
-      simp only [Cursor.value?] at h
-      split at h <;> simp_all
-    have hq := get?_snoc s p w i hg
-    rcases hw : w.at? [i] with _ | u
-    · simp [Cursor.part, hq, hw]
-    · simp [Cursor.part, Cursor.value?, hq, hw]
-  | through s hd => simp [Cursor.value?] at h
-
-theorem part_of_valued {c : Cursor} {w : Owned} (h : c.value? = some w) (i : Nat) :
-    (c.part i = none ∧ w.at? [i] = none) ∨
-      ∃ c' w', c.part i = some c' ∧ c'.value? = some w' ∧ w.at? [i] = some w' := by
-  have hp := part_value c w i h
-  rcases hc : c.part i with _ | c' <;> rcases hw : w.at? [i] with _ | w'
+theorem part_of_valued {c : Cursor} {w : Owned} (h : c.value? = some w) (i : Nat) (pre : Path) :
+    (c.part i pre = none ∧ w.at? (pre ++ [i]) = none) ∨
+      ∃ c' w', c.part i pre = some c' ∧ c'.value? = some w' ∧ w.at? (pre ++ [i]) = some w' := by
+  have hp := rel_part_value c w i pre h
+  rcases hc : c.part i pre with _ | c' <;> rcases hw : w.at? (pre ++ [i]) with _ | w'
   · exact Or.inl ⟨rfl, rfl⟩
   · rw [hc, hw] at hp; simp at hp
   · rw [hc, hw] at hp; simp at hp
@@ -647,15 +617,13 @@ theorem part_of_valued {c : Cursor} {w : Owned} (h : c.value? = some w) (i : Nat
     exact Or.inr ⟨c', w', rfl, hp, rfl⟩
 
 theorem part_of_int {c : Cursor} {b : Nat} {s : Bool} {z : Int} (h : c.value? = some (.int b s z))
-    (i : Nat) : c.part i = none := by
-  rcases part_of_valued h i with ⟨hn, _⟩ | ⟨c', w', _, _, hw⟩
+    (i : Nat) (pre : Path) : c.part i pre = none := by
+  rcases part_of_valued h i pre with ⟨hn, _⟩ | ⟨c', w', _, _, hw⟩
   · exact hn
-  · first
-      | simp [Owned.at?] at hw
-      | cases hw
+  · cases pre <;> simp [Owned.at?] at hw
 
-theorem place_part {s : Store} {p : Place} {k : Nat} {c' : Cursor}
-    (h : (Cursor.place s p).part k = some c') : ∃ q, c' = .place s q := by
+theorem place_part {s : Store} {p : Place} {k : Nat} {pre : Path} {c' : Cursor}
+    (h : (Cursor.place s p).part k pre = some c') : ∃ q, c' = .place s q := by
   simp only [Cursor.part] at h
   split at h
   · exact ⟨_, (Option.some.inj h).symm⟩
@@ -765,9 +733,9 @@ theorem strong_curVal {h1 h2 : σ.History} {o1 o2 : Option (ReadSoFar σ)} (h : 
 
 /-- A step that takes a part of what a read reads, chosen from the read's type
 and value. -/
-def partStep (sel : σ.Ty → Option Owned → Option (Nat × σ.Ty)) (r : ReadSoFar σ) :
+def partStep (parents : σ.Ty → Path) (sel : σ.Ty → Option Owned → Option (Nat × σ.Ty)) (r : ReadSoFar σ) :
     Option (ReadSoFar σ) :=
-  (sel r.2.1 r.1.value?).bind fun p => (r.1.part p.1).map fun c => (c, p.2, r.2.2)
+  (sel r.2.1 r.1.value?).bind fun p => (r.1.part p.1 (parents r.2.1)).map fun c => (c, p.2, r.2.2)
 
 /-- The part a payload selection takes. -/
 def selPayload (σ : RelSetting) (v fl : String) (ty : σ.Ty) (vo : Option Owned) :
@@ -791,17 +759,17 @@ def plainIndex (σ : RelSetting) (z : Int) (r : ReadSoFar σ) : Option (ReadSoFa
   match σ.element ty, c.value? with
   | some ty', some w =>
     match σ.slot ty w z with
-    | some k => (c.part k).map fun c' => (c', ty', e)
+    | some k => (c.part k (σ.slotsPath ty)).map fun c' => (c', ty', e)
     | none => none
   | _, _ => none
 
-theorem stepField_eq (fl : String) : stepField σ fl = partStep (fun ty _ => σ.field ty fl) := by
+theorem stepField_eq (fl : String) : stepField σ fl = partStep (fun _ => []) (fun ty _ => σ.field ty fl) := by
   funext r
   obtain ⟨c, ty, e⟩ := r
   simp only [stepField, partStep]
   rcases σ.field ty fl with _ | ⟨i, ty'⟩ <;> rfl
 
-theorem stepPayload_eq (v fl : String) : stepPayload σ v fl = partStep (selPayload σ v fl) := by
+theorem stepPayload_eq (v fl : String) : stepPayload σ v fl = partStep (fun _ => []) (selPayload σ v fl) := by
   funext r
   obtain ⟨c, ty, e⟩ := r
   cases h1 : σ.variants ty with
@@ -832,7 +800,7 @@ theorem stepIndex_plain (z : Int) (c : Cursor) (ty : σ.Ty) (e : Bool) (hc : ∀
   | value v => first | rfl | simp only [stepIndex, plainIndex]
   | place s p => first | rfl | simp only [stepIndex, plainIndex]
 
-theorem plainIndex_eq (z : Int) : plainIndex σ z = partStep (selIndex σ z) := by
+theorem plainIndex_eq (z : Int) : plainIndex σ z = partStep σ.slotsPath (selIndex σ z) := by
   funext r
   obtain ⟨c, ty, e⟩ := r
   cases h1 : σ.element ty with
@@ -845,33 +813,33 @@ theorem plainIndex_eq (z : Int) : plainIndex σ z = partStep (selIndex σ z) := 
       | none => simp [plainIndex, partStep, selIndex, h1, h2, h3]
       | some k => simp [plainIndex, partStep, selIndex, h1, h2, h3]
 
-theorem partStep_none {sel : σ.Ty → Option Owned → Option (Nat × σ.Ty)} {c : Cursor}
-    (hc : ∀ i, c.part i = none) (ty : σ.Ty) (e : Bool) : partStep sel (c, ty, e) = none := by
+theorem partStep_none {parents : σ.Ty → Path} {sel : σ.Ty → Option Owned → Option (Nat × σ.Ty)} {c : Cursor}
+    (hc : ∀ i pre, c.part i pre = none) (ty : σ.Ty) (e : Bool) : partStep parents sel (c, ty, e) = none := by
   simp only [partStep]
   rcases sel ty c.value? with _ | ⟨k, t⟩
   · rfl
-  · show (c.part k).map _ = none
-    rw [hc k]
+  · show (c.part k (parents ty)).map _ = none
+    rw [hc k (parents ty)]
     rfl
 
-theorem intCur_partStep {sel : σ.Ty → Option Owned → Option (Nat × σ.Ty)}
-    {o : Option (ReadSoFar σ)} (h : IntCur o) : o.bind (partStep sel) = none := by
+theorem intCur_partStep {parents : σ.Ty → Path} {sel : σ.Ty → Option Owned → Option (Nat × σ.Ty)}
+    {o : Option (ReadSoFar σ)} (h : IntCur o) : o.bind (partStep parents sel) = none := by
   rcases o with _ | ⟨c, ty, e⟩
   · rfl
   · obtain ⟨b, s, z, hv⟩ := h c ty e rfl
-    show partStep sel (c, ty, e) = none
-    exact partStep_none (fun i => part_of_int hv i) ty e
+    show partStep parents sel (c, ty, e) = none
+    exact partStep_none (fun i pre => part_of_int hv i pre) ty e
 
-theorem partStep_valued {c1 c2 : Cursor} {w : Owned} (hw1 : c1.value? = some w)
+theorem partStep_valued {parents : σ.Ty → Path} {c1 c2 : Cursor} {w : Owned} (hw1 : c1.value? = some w)
     (hw2 : c2.value? = some w) (sel : σ.Ty → Option Owned → Option (Nat × σ.Ty)) (ty : σ.Ty)
     (e1 e2 : Bool) (h1 h2 : σ.History) :
-    Strong h1 h2 (partStep sel (c1, ty, e1)) (partStep sel (c2, ty, e2)) := by
+    Strong h1 h2 (partStep parents sel (c1, ty, e1)) (partStep parents sel (c2, ty, e2)) := by
   simp only [partStep, hw1, hw2]
   rcases sel ty (some w) with _ | ⟨k, ty'⟩
   · exact trivial
-  · show Strong h1 h2 ((c1.part k).map _) ((c2.part k).map _)
-    rcases part_of_valued hw1 k with ⟨n1, a1⟩ | ⟨c1', w1, p1, v1, a1⟩ <;>
-      rcases part_of_valued hw2 k with ⟨n2, a2⟩ | ⟨c2', w2, p2, v2, a2⟩
+  · show Strong h1 h2 ((c1.part k (parents ty)).map _) ((c2.part k (parents ty)).map _)
+    rcases part_of_valued hw1 k (parents ty) with ⟨n1, a1⟩ | ⟨c1', w1, p1, v1, a1⟩ <;>
+      rcases part_of_valued hw2 k (parents ty) with ⟨n2, a2⟩ | ⟨c2', w2, p2, v2, a2⟩
     · rw [n1, n2]; exact trivial
     · rw [a1] at a2; cases a2
     · rw [a1] at a2; cases a2
@@ -880,15 +848,15 @@ theorem partStep_valued {c1 c2 : Cursor} {w : Owned} (hw1 : c1.value? = some w)
       cases a2
       exact strong_mk (Or.inl ⟨w1, v1, v2⟩)
 
-theorem partStep_strong (h1 h2 : σ.History) (sel : σ.Ty → Option Owned → Option (Nat × σ.Ty))
+theorem partStep_strong (h1 h2 : σ.History) (parents : σ.Ty → Path) (sel : σ.Ty → Option Owned → Option (Nat × σ.Ty))
     {o1 o2 : Option (ReadSoFar σ)} (h : Weak h1 h2 o1 o2) :
-    Strong h1 h2 (o1.bind (partStep sel)) (o2.bind (partStep sel)) := by
+    Strong h1 h2 (o1.bind (partStep parents sel)) (o2.bind (partStep parents sel)) := by
   rcases h with hs | ⟨i1, i2⟩
   · rcases o1 with _ | ⟨c1, ty1, e1⟩ <;> rcases o2 with _ | ⟨c2, ty2, e2⟩
     · exact trivial
     · exact hs.elim
     · exact hs.elim
-    · show Strong h1 h2 (partStep sel (c1, ty1, e1)) (partStep sel (c2, ty2, e2))
+    · show Strong h1 h2 (partStep parents sel (c1, ty1, e1)) (partStep parents sel (c2, ty2, e2))
       obtain ⟨hty, hcr⟩ := hs
       subst hty
       rcases hcr with ⟨w, hw1, hw2⟩ | ⟨x1, x2, hd, rfl, rfl, -, -, -⟩ | ⟨rfl, hpl⟩
@@ -896,21 +864,21 @@ theorem partStep_strong (h1 h2 : σ.History) (sel : σ.Ty → Option Owned → O
       · cases hd with
         | owned v => exact partStep_valued (w := v) rfl rfl sel ty1 e1 e2 h1 h2
         | ref p =>
-          rw [partStep_none (fun i => rfl), partStep_none (fun i => rfl)]
+          rw [partStep_none (fun _ _ => rfl), partStep_none (fun _ _ => rfl)]
           exact trivial
         | range b es =>
-          rw [partStep_none (fun i => rfl), partStep_none (fun i => rfl)]
+          rw [partStep_none (fun _ _ => rfl), partStep_none (fun _ _ => rfl)]
           exact trivial
       · rcases hpl with ⟨s, p, rfl⟩ | ⟨s, hd, rfl⟩
         · simp only [partStep]
           rcases sel ty1 (Cursor.place s p).value? with _ | ⟨k, t⟩
           · exact trivial
-          · show Strong h1 h2 (((Cursor.place s p).part k).map _) (((Cursor.place s p).part k).map _)
-            rcases hq : (Cursor.place s p).part k with _ | c'
+          · show Strong h1 h2 (((Cursor.place s p).part k (parents ty1)).map _) (((Cursor.place s p).part k (parents ty1)).map _)
+            rcases hq : (Cursor.place s p).part k (parents ty1) with _ | c'
             · exact trivial
             · obtain ⟨q, rfl⟩ := place_part hq
               exact strong_mk (Or.inr (Or.inr ⟨rfl, Or.inl ⟨s, q, rfl⟩⟩))
-        · rw [partStep_none (fun i => rfl), partStep_none (fun i => rfl)]
+        · rw [partStep_none (fun _ _ => rfl), partStep_none (fun _ _ => rfl)]
           exact trivial
   · rw [intCur_partStep i1, intCur_partStep i2]
     exact trivial
@@ -918,20 +886,20 @@ theorem partStep_strong (h1 h2 : σ.History) (sel : σ.Ty → Option Owned → O
 theorem field_strong (h1 h2 : σ.History) (fl : String) {o1 o2 : Option (ReadSoFar σ)}
     (h : Weak h1 h2 o1 o2) : Strong h1 h2 (o1.bind (stepField σ fl)) (o2.bind (stepField σ fl)) := by
   rw [stepField_eq]
-  exact partStep_strong h1 h2 _ h
+  exact partStep_strong h1 h2 _ _ h
 
 theorem payload_strong (h1 h2 : σ.History) (v fl : String) {o1 o2 : Option (ReadSoFar σ)}
     (h : Weak h1 h2 o1 o2) :
     Strong h1 h2 (o1.bind (stepPayload σ v fl)) (o2.bind (stepPayload σ v fl)) := by
   rw [stepPayload_eq]
-  exact partStep_strong h1 h2 _ h
+  exact partStep_strong h1 h2 _ _ h
 
 theorem bind_index (z : Int) (o : Option (ReadSoFar σ))
     (h : ∀ c ty e, o = some (c, ty, e) → ∀ s hd, c ≠ .through s hd) :
-    o.bind (stepIndex σ z) = o.bind (partStep (selIndex σ z)) := by
+    o.bind (stepIndex σ z) = o.bind (partStep σ.slotsPath (selIndex σ z)) := by
   rcases o with _ | ⟨c, ty, e⟩
   · rfl
-  · show stepIndex σ z (c, ty, e) = partStep (selIndex σ z) (c, ty, e)
+  · show stepIndex σ z (c, ty, e) = partStep σ.slotsPath (selIndex σ z) (c, ty, e)
     rw [stepIndex_plain z c ty e (h c ty e rfl), plainIndex_eq]
 
 theorem index_through (h1 h2 : σ.History) (z : Int) (s : Store) (hd : Held) (ty : σ.Ty) (e1 e2 : Bool) :
@@ -1000,7 +968,7 @@ theorem index_strong (h1 h2 : σ.History) (z : Int) {o1 o2 : Option (ReadSoFar �
       · obtain ⟨b, s', z', hv⟩ := i2 _ ty e rfl
         simp [Cursor.value?] at hv
     rw [bind_index z o1 nt1, bind_index z o2 nt2]
-    exact partStep_strong h1 h2 _ h
+    exact partStep_strong h1 h2 _ _ h
 
 /-- A referent selection from a root, as a function of the root's validity
 and the store it reads. -/
@@ -1509,8 +1477,8 @@ theorem read_of_val (g : RelFrame σ) :
   | .sub .., _, hi, _ => by simp [Term.isRead] at hi
   | .mul .., _, hi, _ => by simp [Term.isRead] at hi
 
-theorem partStep_ty {sel : σ.Ty → Option Owned → Option (Nat × σ.Ty)} {c0 : Cursor} {ty0 : σ.Ty}
-    {e0 : Bool} {c : Cursor} {ty : σ.Ty} {e : Bool} (h : partStep sel (c0, ty0, e0) = some (c, ty, e)) :
+theorem partStep_ty {parents : σ.Ty → Path} {sel : σ.Ty → Option Owned → Option (Nat × σ.Ty)} {c0 : Cursor} {ty0 : σ.Ty}
+    {e0 : Bool} {c : Cursor} {ty : σ.Ty} {e : Bool} (h : partStep parents sel (c0, ty0, e0) = some (c, ty, e)) :
     ∃ k, sel ty0 c0.value? = some (k, ty) := by
   simp only [partStep] at h
   obtain ⟨⟨k, t'⟩, h1, h2⟩ := rel_bind_some h
@@ -1853,6 +1821,10 @@ theorem simRel (hmeas : σ.IntsHaveNoMeasure) {g1 g2 : RelFrame σ} {φ : String
     have hb := simRel hmeas hnow b (And.right h) (fun y hy => hN y (by simp [relNames, hy]))
     simp only [mapR]
     cases k <;> first | rfl | simp only [evalRel, ha, hb]
+  | .paired a b, h, hN => by
+    obtain ⟨ha, -, -⟩ := sim hmeas hnow a (And.left h) (fun y hy => hN y (by simp [relNames, hy]))
+    obtain ⟨hb, -, -⟩ := sim hmeas hnow b (And.right h) (fun y hy => hN y (by simp [relNames, hy]))
+    simp only [mapR, evalRel, ha, hb]
   | .cmp op a b, h, hN => by
     obtain ⟨ha, -, -⟩ := sim hmeas hnow a (And.left h) (fun y hy => hN y (by simp [relNames, hy]))
     obtain ⟨hb, -, -⟩ := sim hmeas hnow b (And.right h) (fun y hy => hN y (by simp [relNames, hy]))
@@ -1948,6 +1920,9 @@ theorem relOk_of_reads : ∀ R : Rel, (∀ t ∈ R.reads, t.hasEntry = false) �
   | .truth2 _ a b, h =>
     ⟨relOk_of_reads a (fun t ht => h t (by simp [Rel.reads, ht])),
       relOk_of_reads b (fun t ht => h t (by simp [Rel.reads, ht]))⟩
+  | .paired a b, h =>
+    ⟨(ok_of_reads false a (fun t ht => h t (by simp [Rel.reads, Term.reads, Term.norm, ht]))).1,
+      (ok_of_reads false b (fun t ht => h t (by simp [Rel.reads, Term.reads, Term.norm, ht]))).1⟩
   | .cmp _ a b, h =>
     ⟨(ok_of_reads false a (fun t ht => h t (by simp [Rel.reads, Term.reads, Term.norm, ht]))).1,
       (ok_of_reads false b (fun t ht => h t (by simp [Rel.reads, Term.reads, Term.norm, ht]))).1⟩
@@ -2043,9 +2018,9 @@ theorem nameRel_value {g1 g2 : RelFrame σ} {φ : String → Term} {y : String} 
 /-- A root that holds a reference, against a root that holds the same
 reference with the same validity. -/
 theorem nameRel_ref {g1 g2 : RelFrame σ} {φ : String → Term} {y y' : String} {r1 r2 : RootEntry σ}
-    {p : Place} (hφ : φ y = .name y') (hb1 : List.lookup y g1.bound = none)
+    {hd : Held} (hφ : φ y = .name y') (hb1 : List.lookup y g1.bound = none)
     (hb2 : List.lookup y' g2.bound = none) (hl1 : g1.lookup y = some r1) (hl2 : g2.lookup y' = some r2)
-    (hh1 : r1.held = .ref p) (hh2 : r2.held = .ref p) (hty : r1.ty = r2.ty)
+    (hh1 : r1.held = hd) (hh2 : r2.held = hd) (hty : r1.ty = r2.ty)
     (hv : σ.refValid g1.history r1.root = σ.refValid g2.history r2.root) : NameRel g1 g2 φ y := by
   refine ⟨?_, ?_, ?_, by simp [hφ, Term.isRead]⟩
   · rw [hφ]
@@ -2325,6 +2300,7 @@ theorem formed_rel {ctx : PlaceCtx σ} {B : List String} :
       rcases hy with hy | hy
       · exact b1 y hy
       · exact b2 y hy
+  | .paired _ _, h => by simp [relFailure] at h
   | .cmp _ a b, h => by
     cases ha : termFailure σ ctx .requirement B a with
     | some e => simp [relFailure, ha] at h
@@ -2465,8 +2441,8 @@ theorem rootTy_cases {ctx : PlaceCtx σ} {B : List String} {x : String}
       | none =>
         exfalso
         first
-          | (simp only [PlaceCtx.rootTy, hb, h1, h2, Option.map_none, Option.isSome_none] at h; done)
-          | (simp [PlaceCtx.rootTy, hb, h1, h2] at h; done)
+          | (simp only [PlaceCtx.rootTy, hb, h1, h2, Option.map_none] at h; done)
+          | (simp [PlaceCtx.rootTy, h1, h2] at h; done)
           | (unfold PlaceCtx.rootTy at h; rw [hb, h1, h2] at h; simp at h)
 
 /-! ## Reads a value depends on
@@ -2798,7 +2774,7 @@ theorem base_argRel {c : Contract} {args : List Term} {caller callee : RelFrame 
   cases hl : List.lookup y (c.params.zip args) with
   | some u =>
     have himg : img (c.params.zip args) y = u := img_some hl
-    obtain ⟨hu, e, he, hty, hval | ⟨p, y', r, rfl, hr, hrp, hep, hv⟩⟩ := hpa y u (mem_of_lookup hl)
+    obtain ⟨hu, e, he, hty, hval | ⟨hd, y', r, rfl, hr, hrp, hep, -, hv⟩⟩ := hpa y u (mem_of_lookup hl)
     · obtain ⟨v, hev, hvv⟩ := hval
       refine ⟨nameRel_value hb1 he hev (by rw [himg]; exact hu) (by rw [himg]; exact hvv)
         (by rw [himg]; exact hty), Or.inr ?_⟩
@@ -2916,6 +2892,13 @@ theorem defined_transferR (hmeas : σ.IntsHaveNoMeasure) {F1 F2 : RelFrame σ} {
     · exact defined_transferR hmeas hnow a hne.1 (fun y hy => hN y (by simp [relNames, hy]))
         (fun s hs => hd s (by simp [Rel.reads, hs])) t' ht
     · exact defined_transferR hmeas hnow b hne.2 (fun y hy => hN y (by simp [relNames, hy]))
+        (fun s hs => hd s (by simp [Rel.reads, hs])) t' ht
+  | .paired a b, hne, hN, hd, t', ht => by
+    simp only [mapR, Rel.reads, List.mem_append] at ht
+    rcases ht with ht | ht
+    · exact defined_transfer hmeas hnow a hne.1 (fun y hy => hN y (by simp [relNames, hy]))
+        (fun s hs => hd s (by simp [Rel.reads, hs])) t' ht
+    · exact defined_transfer hmeas hnow b hne.2 (fun y hy => hN y (by simp [relNames, hy]))
         (fun s hs => hd s (by simp [Rel.reads, hs])) t' ht
   | .cmp _ a b, hne, hN, hd, t', ht => by
     simp only [mapR, Rel.reads, List.mem_append] at ht
@@ -3399,14 +3382,18 @@ reads defined. -/
 theorem owed_point (D : Derivation σ) (st : D.State) (k : PlaceKind) (f : RelFrame σ)
     (hD : DerivationSound σ D) (hm : D.models st f) :
     ∀ (i : Nat) (clauses : List Stated), (∀ o ∈ owedFrom k i clauses, D.derives st o = true) →
-      ∀ s ∈ clauses, Holds σ f s ∧ ∀ t ∈ s.owedReads, t.definedIn σ f = true
+      ∀ s ∈ clauses, Holds σ f s ∧ ∀ r ∈ s.owedSelections, definedFrom σ r.term f r.binders
   | _, [], _, s, hs => by simp at hs
   | i, c :: rest, h, s, hs => by
     rcases List.mem_cons.1 hs with hsc | hs
     · rw [hsc]
-      refine ⟨hD st (.holds k i c none) f (h _ ?_) hm, fun t ht => hD st (.defined k i t) f (h _ ?_) hm⟩
+      refine ⟨hD st (.holds k i c none) f (h _ ?_) hm, ?_⟩
       · exact List.mem_append.2 (Or.inl (List.mem_append.2 (Or.inr (List.mem_singleton.2 rfl))))
-      · exact List.mem_append.2 (Or.inl (List.mem_append.2 (Or.inl (List.mem_map.2 ⟨t, ht, rfl⟩))))
+      · rintro ⟨bs, t⟩ ht
+        have hread := hD st (ScopedRead.obligation k i ⟨bs, t⟩) f
+          (h _ (List.mem_append.2 (Or.inl (List.mem_append.2
+            (Or.inl (List.mem_map.2 ⟨⟨bs, t⟩, ht, rfl⟩)))))) hm
+        cases bs <;> exact hread
     · exact owed_point D st k f hD hm (i + 1) rest (fun o ho => h o (List.mem_append.2 (Or.inr ho))) s hs
 
 /-- At a call, each requirement of the callee holds in its entry frame. -/

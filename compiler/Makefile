@@ -226,6 +226,7 @@ SANITIZER_REPORTS := $(WHITEFOOT_SCRATCH_ROOT)/sanitizer-reports
 SANITIZER_FILTER ?=
 SANITIZER_STAGE ?=
 SANITIZER_LOG := log_path=$(SANITIZER_REPORTS)/report:exitcode=86
+SANITIZER_CORPUS_TEST := $(CARGO) test --profile gate --test corpus --locked --offline
 # AddressSanitizer's notice that it leaves a stack larger than its 64 MiB
 # cleanup limit poisoned at a call that does not return. Every runtime thread
 # runs on a 1 GiB stack, so the notice is a limit of the tool, not a report on
@@ -240,7 +241,7 @@ define sanitized_corpus
 	ASAN_OPTIONS=detect_leaks=0:detect_stack_use_after_return=0:$(SANITIZER_LOG) \
 	UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:$(SANITIZER_LOG) \
 	TSAN_OPTIONS=halt_on_error=1:$(SANITIZER_LOG) \
-	$(CHECK_RUN) compiler/$(2)$(if $(SANITIZER_STAGE),-$(SANITIZER_STAGE)) $(CARGO) test --profile gate --test corpus --locked --offline -- $(SANITIZER_FILTER) \
+	$(CHECK_RUN) compiler/$(2)$(if $(SANITIZER_STAGE),-$(SANITIZER_STAGE)) $(SANITIZER_CORPUS_TEST) -- $(SANITIZER_FILTER) \
 		|| status=$$?; \
 	for report in "$(SANITIZER_REPORTS)"/*; do \
 		[ -e "$$report" ] || continue; \
@@ -251,7 +252,10 @@ define sanitized_corpus
 	exit $$status
 endef
 
-.PHONY: test-corpus-asan test-corpus-tsan
+.PHONY: test-build-sanitized-corpus test-corpus-asan test-corpus-tsan
+test-build-sanitized-corpus:
+	$(CHECK_RUN) compiler/test-build-sanitized-corpus $(SANITIZER_CORPUS_TEST) --no-run
+
 test-corpus-asan:
 	$(call sanitized_corpus,address,corpus-asan)
 test-corpus-tsan:
