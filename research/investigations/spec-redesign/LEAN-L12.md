@@ -201,13 +201,16 @@ The five place statements are premises of `memberPlacesStable_of` in
 state preserves the existence and subtree contents of every place outside
 its write footprint. `ConcurrencyProof/MemberLineage.lean`
 proves `MemberLineage` directly from the actual execution and
-`MemberFacts` (#1119). `ConcurrencyProof/MemberOrdinaryPlaces.lean`
-proves `MemberOrdinaryPlaces` for the ordinary needs of a member and the
-reduction targets of a waiting starter, including cells with no contribution.
-The proof of `MemberObjectPlaces` in
+`MemberFacts` (#1119). `ConcurrencyProof/MemberPlaceSources.lean` proves
+`MemberPlaceSources` from the member facts, history, position and
+agreement on the current bindings (#1120).
+`ConcurrencyProof/MemberOrdinaryPlaces.lean` proves `MemberOrdinaryPlaces`
+for the ordinary needs of a member and the reduction targets of a waiting
+starter, including cells with no contribution (#1121). The proof of
+`MemberObjectPlaces` in
 `ConcurrencyProof/MemberObjectPlaces.lean` follows the handle reads through
-frozen objects and rules out outside claims on a private word. The last
-premise, `MemberPlaceSources` (#1120), and `MemberPlacesStable` remain open.
+frozen objects and rules out outside claims on a private word. All five
+premises are proved, and `MemberPlacesStable` remains open in the table.
 
 For a nested overlap, `ConcurrencyProof/MemberJoin.lean` derives
 `MemberJoinTransfers` from five statements. `ConcurrencyProof/JoinReduce.lean`
