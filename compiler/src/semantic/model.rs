@@ -1,5 +1,8 @@
 use crate::{BuiltinPreludeId, DeclarationId, NodePath};
 
+mod atomic;
+pub(crate) use atomic::{CheckedTarget, CheckedTargetKind, first_rebinding};
+
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct FunctionId(pub(crate) u32);
 
@@ -293,14 +296,14 @@ pub(crate) enum ValueInitializerKind {
     ValueMatch,
 }
 
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) struct NominalId(pub(crate) u32);
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct CheckedConstantId(pub(crate) u32);
 
 /// One checker-interned symbolic const operation [`DerivedConst`].
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) struct DerivedConstId(pub(crate) u32);
 
 /// The five bare const-expression operations of the CONST-1 candidate
@@ -361,7 +364,7 @@ pub(crate) const fn evaluate_const_operation(
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) enum CheckedConst {
     Value(u64),
     Parameter(DeclarationId),
@@ -415,7 +418,7 @@ impl IntegerType {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) enum FloatType {
     F32,
     F64,
@@ -560,7 +563,7 @@ pub(crate) enum CheckedReleaseClass {
 /// the checked program.
 /// Structural children precede parents; recursive ownership graphs pass through
 /// nominal identities. The handle keeps every checked type compact and Copy.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) struct CheckedElement(pub(crate) u32);
 
 impl CheckedElement {
@@ -569,7 +572,7 @@ impl CheckedElement {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) enum CheckedType {
     Unit,
     Bool,
@@ -1055,58 +1058,6 @@ pub(crate) enum CheckedNominalKind {
         state: CheckedType,
         shape: CheckedShared,
     },
-}
-
-/// One target of an atomic statement, in written order [SHARE-2].
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct CheckedTarget {
-    pub(crate) lock_order: Vec<String>,
-    pub(crate) node_path: NodePath,
-    /// Source presentation for the non-normative lowering lock ledger.
-    pub(crate) ledger_name: String,
-    pub(crate) ledger_state: String,
-    pub(crate) binding: BindingId,
-    pub(crate) handle: Box<CheckedExpression>,
-    /// [SHARE-1] whether the handle place keeps the object live until the
-    /// statement completes, because neither its guard nor its block may
-    /// write, move or release that place and no other context reaches it,
-    /// so the statement counts no handle of its own.
-    pub(crate) kept_by_place: bool,
-    pub(crate) state: CheckedType,
-    pub(crate) kind: CheckedTargetKind,
-    pub(crate) referent: CheckedType,
-    pub(crate) reads: bool,
-    /// Conservative permission to replace a map entry variant.
-    pub(crate) inserts: bool,
-    pub(crate) invariants: Vec<super::goal::CheckedCallRequirement>,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) enum CheckedTargetKind {
-    Object,
-    MapWhole,
-    MapEntry(Box<CheckedExpression>),
-    MapSet(Box<CheckedExpression>),
-}
-
-impl CheckedTarget {
-    pub(crate) fn expressions(&self) -> Vec<&CheckedExpression> {
-        let mut result = vec![self.handle.as_ref()];
-        if let CheckedTargetKind::MapEntry(index) | CheckedTargetKind::MapSet(index) = &self.kind {
-            result.push(index);
-        }
-        result
-    }
-
-    pub(crate) fn expressions_mut(&mut self) -> Vec<&mut CheckedExpression> {
-        let mut result = vec![self.handle.as_mut()];
-        if let CheckedTargetKind::MapEntry(index) | CheckedTargetKind::MapSet(index) =
-            &mut self.kind
-        {
-            result.push(index.as_mut());
-        }
-        result
-    }
 }
 
 /// [SHARE-1] which shared nominal a `Shared` kind is.
@@ -2087,8 +2038,10 @@ pub(crate) struct CheckedContainerRoot {
     /// [ENT-2] where `root` is a reference variable whose description is
     /// exact at this occurrence [REF-1], that description: the place's proof
     /// path is it followed by `path`, so the term is the one every other
-    /// spelling of that storage forms. `None` keeps the written root. Only
-    /// proof identity reads it; addressing and effects read `root`.
+    /// spelling of that storage forms. `None` keeps the written root. Proof
+    /// identity reads it, and so does the IR analysis phase, for the roots a
+    /// write through the reference reaches; addressing and effects read
+    /// `root`.
     pub(crate) proof_base: Option<super::places::ResolvedPlace>,
 }
 
@@ -3122,6 +3075,29 @@ pub(crate) enum CheckedStatement {
 }
 
 impl CheckedStatement {
+    /// The statement's own node, which holds every node inside it. A proof
+    /// statement is named by its `invariant` statement node.
+    pub(crate) const fn statement_path(&self) -> &NodePath {
+        match self {
+            Self::Let { node_path, .. }
+            | Self::DestructuringLet { node_path, .. }
+            | Self::PropagateLet { node_path, .. }
+            | Self::Set { node_path, .. }
+            | Self::Evaluate { node_path, .. }
+            | Self::DropExpression { node_path, .. }
+            | Self::Return { node_path, .. }
+            | Self::Match { node_path, .. }
+            | Self::ValueMatchLet { node_path, .. }
+            | Self::Give { node_path, .. }
+            | Self::Loop { node_path, .. }
+            | Self::CountedRange { node_path, .. }
+            | Self::Break { node_path, .. }
+            | Self::Continue { node_path, .. }
+            | Self::Atomic { node_path, .. } => node_path,
+            Self::Proof(proof) => &proof.node_path,
+        }
+    }
+
     /// Source presentation for the non-normative lowering lock ledger.
     /// Proof statements are erased and have no executable first-use site.
     pub(crate) fn ledger_path(&self) -> Option<&NodePath> {
@@ -3318,8 +3294,7 @@ pub(crate) struct CheckedFunction {
 /// [WAIT-1, WAIT-3] the waiting facts of one function body, in source order.
 ///
 /// Permission reads `calls` to deny overlap to a statement that waits, and
-/// plans the joins of `context_starts`. Lowering reads `waits`,
-/// `context_starts` and `context_awaits`; nothing else here reaches it.
+/// the proof walks and lowering share the source join plan.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(crate) struct CheckedWaiting {
     /// Whether the declaration writes `waits` [WAIT-1].
@@ -3330,12 +3305,10 @@ pub(crate) struct CheckedWaiting {
     /// Every `expr_stmt` or `let_stmt` whose call is a spawn, which starts a
     /// context [WAIT-3].
     pub(crate) context_starts: Vec<NodePath>,
-    /// Where each `let_stmt` of `context_starts` waits for its context: the
-    /// number of statements after it in its block at which the binding is
-    /// first named or the block may be left, or `None` when no later
-    /// statement of the block is either, so the context is joined at the
-    /// block's end, as [WAIT-3] places the join. The permission analysis
-    /// fills it after the checker.
+    /// Each bound start joins before the first later executable statement
+    /// in its block whose executable subtree names the binding or can leave
+    /// the block, or at block end [WAIT-3]. Proof annotations at any depth
+    /// have no part in choosing the site.
     pub(crate) context_awaits: Vec<CheckedContextAwait>,
 }
 
@@ -3344,9 +3317,26 @@ pub(crate) struct CheckedWaiting {
 pub(crate) struct CheckedContextAwait {
     /// The started `let_stmt`.
     pub(crate) statement: NodePath,
-    /// How many statements after it the join stands before, within its
-    /// block; `None` joins at the block's end.
+    /// Offset from the starting `let_stmt` to the joining statement in the
+    /// same block, counting all source statements including local proofs.
+    /// `None` denotes the block's end.
     pub(crate) before: Option<u32>,
+    /// Whether executable code at the site names the binding.
+    pub(crate) named: bool,
+}
+
+impl CheckedContextAwait {
+    /// [WAIT-3, INV-1] An uninterrupted run of local proofs belongs to the
+    /// following executable statement (or to the end of this block). Both
+    /// proof walks deliver the result before the first such proof. Lowering
+    /// keeps the executable position in `before`.
+    pub(crate) fn proof_index(&self, start: usize, block: &[CheckedStatement]) -> usize {
+        let mut index = self.before.map_or(block.len(), |n| start + n as usize);
+        while index > start + 1 && matches!(block[index - 1], CheckedStatement::Proof(_)) {
+            index -= 1;
+        }
+        index
+    }
 }
 
 /// One position question the checker could not settle by syntax.

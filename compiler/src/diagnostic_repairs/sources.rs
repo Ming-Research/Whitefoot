@@ -1,0 +1,33 @@
+//! The words of the repairs the new checker's goals carry [DIAG-5]: a
+//! refuted goal's changes what reaches the construct; an unproved goal's
+//! offers the routes what it reads admits (decision
+//! `repair-routes-follow-the-goal`). The construct and the goal are spelled
+//! by the caller, each value as written or described in words.
+
+/// A refuted goal's repair: what reaches the construct changes.
+pub(crate) fn change_what_reaches(construct: &str, goal: &str) -> String {
+    format!(
+        "change what reaches `{construct}`: its operands, arguments or returned value, or the statements and requirements that fix them, so that `{goal}` holds there, or change the operation or clause that poses it"
+    )
+}
+
+/// An unproved goal over the parameters' entry values: a requirement.
+pub(crate) fn add_requirement(goal: &str) -> String {
+    format!("add `requires {goal};` to the function, so that each caller establishes it")
+}
+
+/// An unproved goal inside a loop: a loop invariant.
+pub(crate) fn add_loop_invariant(goal: &str) -> String {
+    format!("add an invariant that gives `{goal}` to the enclosing loop, so that each iteration establishes it")
+}
+
+/// An unproved goal that reads a call's result: the callee's `ensures`.
+pub(crate) fn add_callee_ensures(callee: &str, goal: &str) -> String {
+    format!("add an `ensures` to `{callee}` that gives what `{goal}` needs of its result")
+}
+
+/// An unproved goal: a guard that reaches the construct only where it
+/// holds.
+pub(crate) fn add_guard(construct: &str, goal: &str) -> String {
+    format!("guard `{construct}` with `if {goal} {{ ... }}`, so that it is reached only where `{goal}` holds")
+}

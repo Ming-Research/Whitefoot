@@ -7,7 +7,8 @@
 #   spec-version.sh --self-test
 #
 # LOG is a spec/log.md file (default spec/log.md, `-` reads standard input).
-# `spec/kernel-spec.md` carries no version, so a branch never claims one: the
+# The specification, `spec/kernel-spec.md` followed by `spec/kernel-appendix.md`,
+# carries no version, so a branch never claims one: the
 # version is the position of an entry in the log, which only ever grows at the
 # top. An entry heading is `## YYYY-MM-DD <title>`. An entry whose title begins
 # `vA.B` names that version (every entry written under the earlier procedure

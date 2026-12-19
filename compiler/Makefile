@@ -1,6 +1,18 @@
 CARGO := cargo
 .DELETE_ON_ERROR:
 CHECK_RUN := perl $(abspath ../.github/run-check.pl)
+# `all` runs a group's tests whole. Any other value is one part of the group,
+# named in the root Makefile and run by shard-tests.pl, with its own stage
+# label and so its own time budget.
+SHARD ?= all
+SHARD_RUN := perl $(abspath ../.github/shard-tests.pl)
+# A run of the tests asks libtest for each test's seconds, which stable
+# libtest allows only under `-Z unstable-options` and where RUSTC_BOOTSTRAP is
+# set. The variable goes to the process that runs a test binary alone, through
+# cargo's target runner, so rustc never sees it and the build stays stable and
+# cached; shard-tests.pl asks the same.
+TEST_RUNNER := --config "target.'cfg(unix)'.runner=['env','RUSTC_BOOTSTRAP=1']"
+TEST_TIMES := -Z unstable-options --report-time
 CC ?= cc
 LLVM_CC ?= clang
 WINDOWS_CC ?= x86_64-w64-mingw32-gcc
@@ -48,7 +60,14 @@ SCHED_DIR := src/backend/sched
 # The core owns current-stack join/help/steal, entry.c owns configuration and
 # startup policy, and the native leaf supplies threads and per-lane waiting.
 SCHED_SOURCES := $(SCHED_DIR)/core.c $(SCHED_DIR)/prim_host.c $(SCHED_DIR)/entry.c
-COMPLETION_TMP ?= $(WHITEFOOT_SCRATCH_ROOT)/whitefoot-completion-test
+# The executables here are compared with their sources by modification time,
+# so one that another checkout built a moment later would count as up to date
+# and run in place of this checkout's own. The default directory therefore lies
+# inside the checkout, git-ignored (/compiler/.scratch/ in .gitignore) and
+# removed with the checkout, and a hosted job's `git clean -x` clears it as it
+# clears the rest of what a run leaves. A caller that names COMPLETION_TMP
+# (io-hosts.yml does on Windows) gets that directory as given.
+COMPLETION_TMP ?= $(CURDIR)/.scratch/completion-test
 COMPLETION_DEFINES := \
 	-DWF_COMPLETION_GETDIRENTRIES64=wf_completion_test_getdirentries64 \
 	-DWF_COMPLETION_GETDENTS64=wf_completion_test_getdents64 \
@@ -177,14 +196,22 @@ _test: test-build test-unit test-corpus
 
 # Private compiler obligations in the library's own test modules.
 test-unit:
-	$(NO_CORE_DUMPS) $(CHECK_RUN) compiler/test-unit $(CARGO) test --profile gate --lib --locked --offline
+ifeq ($(SHARD),all)
+	$(NO_CORE_DUMPS) $(CHECK_RUN) compiler/test-unit $(CARGO) test --profile gate --lib --locked --offline $(TEST_RUNNER) -- $(TEST_TIMES)
+else
+	$(NO_CORE_DUMPS) $(CHECK_RUN) compiler/test-unit-shard $(SHARD_RUN) unit "$(SHARD)" "$(CARGO)"
+endif
 
 # Every integration target is discovered by Cargo, so adding one cannot fall
 # out of a copied target list. The shared corpus owns programs, conformance,
 # canonical rendering and the CLI's own tests; no baseline compiler or timed
 # comparison is involved.
 test-corpus:
-	$(NO_CORE_DUMPS) $(CHECK_RUN) compiler/test-corpus $(CARGO) test --profile gate --bins --test '*' --locked --offline
+ifeq ($(SHARD),all)
+	$(NO_CORE_DUMPS) $(CHECK_RUN) compiler/test-corpus $(CARGO) test --profile gate --bins --test '*' --locked --offline $(TEST_RUNNER) -- $(TEST_TIMES)
+else
+	$(NO_CORE_DUMPS) $(CHECK_RUN) compiler/test-corpus-$(firstword $(subst -, ,$(SHARD))) $(SHARD_RUN) corpus "$(SHARD)" "$(CARGO)"
+endif
 
 # The corpus target again with every program it builds, its running
 # conformance cases also with the `--par` lowering, compiled and linked under
@@ -199,6 +226,7 @@ SANITIZER_REPORTS := $(WHITEFOOT_SCRATCH_ROOT)/sanitizer-reports
 SANITIZER_FILTER ?=
 SANITIZER_STAGE ?=
 SANITIZER_LOG := log_path=$(SANITIZER_REPORTS)/report:exitcode=86
+SANITIZER_CORPUS_TEST := $(CARGO) test --profile gate --test corpus --locked --offline
 # AddressSanitizer's notice that it leaves a stack larger than its 64 MiB
 # cleanup limit poisoned at a call that does not return. Every runtime thread
 # runs on a 1 GiB stack, so the notice is a limit of the tool, not a report on
@@ -213,7 +241,7 @@ define sanitized_corpus
 	ASAN_OPTIONS=detect_leaks=0:detect_stack_use_after_return=0:$(SANITIZER_LOG) \
 	UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:$(SANITIZER_LOG) \
 	TSAN_OPTIONS=halt_on_error=1:$(SANITIZER_LOG) \
-	$(CHECK_RUN) compiler/$(2)$(if $(SANITIZER_STAGE),-$(SANITIZER_STAGE)) $(CARGO) test --profile gate --test corpus --locked --offline -- $(SANITIZER_FILTER) \
+	$(CHECK_RUN) compiler/$(2)$(if $(SANITIZER_STAGE),-$(SANITIZER_STAGE)) $(SANITIZER_CORPUS_TEST) -- $(SANITIZER_FILTER) \
 		|| status=$$?; \
 	for report in "$(SANITIZER_REPORTS)"/*; do \
 		[ -e "$$report" ] || continue; \
@@ -224,7 +252,10 @@ define sanitized_corpus
 	exit $$status
 endef
 
-.PHONY: test-corpus-asan test-corpus-tsan
+.PHONY: test-build-sanitized-corpus test-corpus-asan test-corpus-tsan
+test-build-sanitized-corpus:
+	$(CHECK_RUN) compiler/test-build-sanitized-corpus $(SANITIZER_CORPUS_TEST) --no-run
+
 test-corpus-asan:
 	$(call sanitized_corpus,address,corpus-asan)
 test-corpus-tsan:
@@ -235,8 +266,10 @@ docs:
 
 # Construction is shared by local, focused and host-CI callers; phony test
 # targets always rerun assertions. Distinct hook/sanitizer flags name distinct
-# objects. The stamp prevents a shared scratch root reusing another checkout
-# or compiler/flag configuration, without caching a previous test verdict.
+# objects. The default directory belongs to one checkout; the stamp keeps a
+# directory that a caller shares between checkouts, or reuses under another
+# compiler or flag configuration, from serving executables built under the
+# other one, without caching a previous test verdict.
 COMPLETION_HEADERS := $(wildcard src/backend/*.h $(SCHED_DIR)/*.h $(COMPLETION_DIR)/*.h)
 COMPLETION_CONFIG := $(COMPLETION_TMP)/configuration.txt
 .PHONY: completion-configuration-force
@@ -549,24 +582,24 @@ concurrent-map-test: $(foreach v,$(CONCURRENT_MAP_VARIANTS),$(COMPLETION_TMP)/co
 			"$(COMPLETION_TMP)/concurrent-map-refusal-continues-$$kind.log" || { \
 			echo "concurrent-map-test: without the refusals, read-hold write selection $$kind was not caught as a failure (exit $$status)"; exit 1; }; \
 	done
-$(COMPLETION_TMP)/concurrent-map-test-copy-out: $(CONCURRENT_MAP_SOURCES) Makefile
+$(COMPLETION_TMP)/concurrent-map-test-copy-out: $(CONCURRENT_MAP_SOURCES) Makefile $(COMPLETION_CONFIG)
 	@mkdir -p "$(dir $@)"
 	$(CC) $(COMPLETION_BASE_CFLAGS) src/backend/concurrent_map_test.c -o "$@"
-$(COMPLETION_TMP)/concurrent-map-test-locked: $(CONCURRENT_MAP_SOURCES) Makefile
+$(COMPLETION_TMP)/concurrent-map-test-locked: $(CONCURRENT_MAP_SOURCES) Makefile $(COMPLETION_CONFIG)
 	@mkdir -p "$(dir $@)"
 	$(CC) $(COMPLETION_BASE_CFLAGS) -DWF_CMAP_LOCKED_READ src/backend/concurrent_map_test.c -o "$@"
 # Entries' hashes narrowed to four bits, so that most keys share one.
-$(COMPLETION_TMP)/concurrent-map-test-collide: $(CONCURRENT_MAP_SOURCES) Makefile
+$(COMPLETION_TMP)/concurrent-map-test-collide: $(CONCURRENT_MAP_SOURCES) Makefile $(COMPLETION_CONFIG)
 	@mkdir -p "$(dir $@)"
 	$(CC) $(COMPLETION_BASE_CFLAGS) -DWF_CMAP_TAG_MASK=15 src/backend/concurrent_map_test.c -o "$@"
 # The write selections under a read-only whole hold must each fail when the
 # runtime's refusal of them is let go by.
-$(COMPLETION_TMP)/concurrent-map-test-refusal-continues: $(CONCURRENT_MAP_SOURCES) Makefile
+$(COMPLETION_TMP)/concurrent-map-test-refusal-continues: $(CONCURRENT_MAP_SOURCES) Makefile $(COMPLETION_CONFIG)
 	@mkdir -p "$(dir $@)"
 	$(CC) $(COMPLETION_BASE_CFLAGS) -DWF_CMAP_REFUSAL_CONTINUES src/backend/concurrent_map_test.c -o "$@"
 # The retired-table regression must reject ignoring statement activity.
 # Only its focused path runs: an unrelated failure is not a passing control.
-$(COMPLETION_TMP)/concurrent-map-test-ignore-activity: $(CONCURRENT_MAP_SOURCES) Makefile
+$(COMPLETION_TMP)/concurrent-map-test-ignore-activity: $(CONCURRENT_MAP_SOURCES) Makefile $(COMPLETION_CONFIG)
 	@mkdir -p "$(dir $@)"
 	$(CC) $(COMPLETION_BASE_CFLAGS) -DWF_CMAP_IGNORE_ACTIVITY src/backend/concurrent_map_test.c -o "$@"
 

@@ -90,10 +90,38 @@ pub fn split_module(
     split_emission(&llvm.model, granularity)
 }
 
+/// [`split_module`] with each fragment's name: the key of its group of
+/// externally visible functions, or the symbol that owns it. A name stays the
+/// same across an edit that leaves its function or module in the program, so
+/// it identifies the fragment for a cache that keeps one object of each.
+///
+/// # Errors
+///
+/// Returns the failures [`split_module`] returns.
+pub fn split_module_named(
+    llvm: &LlvmModule,
+    granularity: FragmentGranularity,
+) -> Result<Vec<(String, String)>, SplitFailure> {
+    if llvm.threaded_layout {
+        return Err(failure(
+            "whole-program handler-word layout: recompile with compile_for_emission or build_module_entry_for_emission and fragments=true",
+        ));
+    }
+    split_named(&llvm.model, granularity)
+}
+
 fn split_emission(
     module: &Module,
     granularity: FragmentGranularity,
 ) -> Result<Vec<String>, SplitFailure> {
+    split_named(module, granularity)
+        .map(|fragments| fragments.into_iter().map(|(_, text)| text).collect())
+}
+
+fn split_named(
+    module: &Module,
+    granularity: FragmentGranularity,
+) -> Result<Vec<(String, String)>, SplitFailure> {
     if let Some(name) = module.repeated_declaration() {
         return Err(failure(format!("@{name} is declared or defined twice")));
     }
@@ -148,7 +176,7 @@ fn split_emission(
             keys.entry(key).or_default().push(index);
         }
     }
-    let groups = keys.into_values().collect::<Vec<_>>();
+    let (group_keys, groups): (Vec<_>, Vec<_>) = keys.into_iter().unzip();
     let owners = owners(module, &groups, &references);
     // One fragment per group, then one per shared local definition.
     let mut members = vec![Vec::new(); groups.len()];
@@ -165,10 +193,15 @@ fn split_emission(
                 .push(index),
         }
     }
-    members
+    let names = group_keys
         .iter()
-        .chain(roots.values())
-        .map(|members| fragment(module, &owners, &references, members))
+        .map(|key| format!("group {key}"))
+        .chain(roots.keys().map(|root| format!("root {root}")));
+    names
+        .zip(members.iter().chain(roots.values()))
+        .map(|(name, members)| {
+            fragment(module, &owners, &references, members).map(|text| (name, text))
+        })
         .collect()
 }
 
@@ -482,7 +515,7 @@ fn fragment_module(symbol: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{FragmentGranularity, fragment_module, split_emission};
+    use super::{FragmentGranularity, fragment_module, split_emission, split_named};
     use crate::backend::emission::{
         FunctionBody, Linkage, Module, Parameter, References, Signature,
     };
@@ -964,6 +997,36 @@ mod tests {
                 .filter(|(before, after)| before != after)
                 .count();
             assert_eq!(changed, 1, "{granularity:?}: {before:#?} {after:#?}");
+        }
+    }
+
+    /// A fragment's name does not change with an edit of its body, and no two
+    /// fragments share a name, so a cache can keep one object for each name.
+    #[test]
+    fn fragment_names_survive_an_edit_and_tell_the_fragments_apart() {
+        for granularity in [FragmentGranularity::Function, FragmentGranularity::Module] {
+            let before = split_named(&module("  %v9 = add i32 %v0, 1"), granularity)
+                .expect("the module splits");
+            let after = split_named(&module("  %v9 = mul i32 %v0, 3"), granularity)
+                .expect("the module splits");
+            let names = |fragments: &[(String, String)]| {
+                fragments
+                    .iter()
+                    .map(|(name, _)| name.clone())
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(names(&before), names(&after), "{granularity:?}");
+            let distinct = names(&before)
+                .into_iter()
+                .collect::<std::collections::BTreeSet<_>>();
+            assert_eq!(distinct.len(), before.len(), "{granularity:?}: {before:#?}");
+            let changed = before
+                .iter()
+                .zip(&after)
+                .filter(|(before, after)| before.1 != after.1)
+                .map(|(before, _)| before.0.clone())
+                .collect::<Vec<_>>();
+            assert_eq!(changed.len(), 1, "{granularity:?}: {changed:?}");
         }
     }
 

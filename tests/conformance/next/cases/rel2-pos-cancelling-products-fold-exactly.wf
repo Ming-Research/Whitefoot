@@ -1,0 +1,11 @@
+fn bump(x: i64) -> result: i64 pure contract {
+  requires x <= -9223372036854775808_i64 * -9223372036854775808_i64 + -9223372036854775808_i64 * -9223372036854775808_i64 - -9223372036854775808_i64 * -9223372036854775808_i64 - -9223372036854775808_i64 * -9223372036854775808_i64 + 5_i64;
+} {
+  doc "The side folds exactly to 5 although a partial sum is 2^127, and the body proves its addition from x <= 5.";
+  let y = x + 9223372036854775802_i64;
+  return y;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

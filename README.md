@@ -1,5 +1,10 @@
 # Whitefoot
 
+> **`main` is changing to a redesigned specification.** The redesign is made
+> directly on `main`. The state of `main` before it, with specification v0.176,
+> is the git tag `pre-spec-redesign`; `main` can be reset to that tag. The text
+> below describes the language as that tag has it.
+
 Whitefoot is a research systems programming language built around three
 properties:
 
@@ -342,7 +347,7 @@ Safe, fast and small are the core. These are the other things worth knowing.
   `SET` and `GET` at least as fast as `redis-server` on the same two cores of
   one four-CPU host under `redis-benchmark`, with and without pipelining
   ([Experiment 7](research/investigations/io-model/SHARED.md#experiment-7-a-redis-subset)).
-  It has grown into firn (`apps/firn`), a server of Redis's protocol whose
+  It has grown into firn ([Firn-wf](https://github.com/Ming-Research/Firn-wf)), a server of Redis's protocol whose
   lists, sets, hashes and sorted sets let it run every test of
   `redis-benchmark`'s default suite
   ([firn](research/investigations/firn/DESIGN.md)). Still open: a statement
@@ -421,8 +426,7 @@ article is published.
 Start with the [getting started guide](docs/guide/getting-started.md) to
 install the compiler and run your first program.
 
-You need Rust stable, at least the `rust-version` in
-[compiler/Cargo.toml](compiler/Cargo.toml), and clang: `/usr/bin/clang` on
+You need rustup for the [pinned Rust nightly](rust-toolchain.toml) and clang: `/usr/bin/clang` on
 Linux and macOS, or on Windows the `clang` on `PATH` of an
 [llvm-mingw](https://github.com/mstorsjo/llvm-mingw) release, since the
 compiler targets `x86_64-w64-windows-gnu`.

@@ -99,10 +99,15 @@ form5-neg-string-in-expression
 form5-pos-suffixed-literal
 form6-pos-unit-type-and-value
 form7-neg-doc-escaped-printable
+form7-neg-integer-i64-below-min
+form7-neg-integer-minus-on-unsigned
+form7-neg-integer-negative-zero
+form7-neg-integer-u64-above-max
 form7-neg-leading-zero
 form7-neg-out-of-range
 form7-pos-doc-text
 form7-pos-in-range
+form7-pos-integer-type-bounds
 gram11-neg-misspelled
 gram11-neg-out-of-order
 gram11-pos-named-args

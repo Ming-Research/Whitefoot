@@ -6,10 +6,22 @@ use crate::{OverlapLowering, RecursionBudget, SourceInput};
 
 mod call_result_repairs;
 mod call_spellings;
+mod conformance_walk;
+mod doc_edit_differential;
+mod doc_edits;
+mod kernel_corpus;
+mod lowering_corners;
+mod overlap_first_case;
+mod property_table;
+mod receipts;
 mod recursive_postconditions;
+mod redundancy_corpus;
+mod redundant_deletion;
+mod relation_formation;
 mod split_advice;
 mod split_advice_corners;
 mod wait_sites;
+mod wait_restoration_census;
 #[cfg(unix)]
 mod spellings;
 
@@ -49,10 +61,10 @@ fn module_inputs<'a>(
 }
 
 /// A fresh cache directory for one test, removed by the returned guard.
-struct CacheDirectory(std::path::PathBuf);
+pub(super) struct CacheDirectory(std::path::PathBuf);
 
 impl CacheDirectory {
-    fn new(name: &str) -> Self {
+    pub(super) fn new(name: &str) -> Self {
         let path = std::env::temp_dir().join(format!(
             "whitefoot-driver-cache-{}-{name}",
             std::process::id()
@@ -61,7 +73,7 @@ impl CacheDirectory {
         Self(path)
     }
 
-    fn open(&self) -> super::BuildCache {
+    pub(super) fn open(&self) -> super::BuildCache {
         super::BuildCache::open(&self.0, [7; 32]).expect("the cache opens")
     }
 }
@@ -1091,6 +1103,13 @@ fn an_entry_build_is_reused_for_an_unchanged_composition() {
             let (modules, selected) =
                 super::composition_inputs(&graph, &all_inputs, selection.module);
             let facts = *crate::toolchain::facts();
+            // The table matches the sources, so a lookup that reached this
+            // record would reuse it.
+            let current = super::entry_records::read(&graph, &selected);
+            let table = super::entry_records::RecordTable::build(
+                &current, &selected, None, None, false,
+            );
+            let seeded = super::entry_records::Recorded::encode(&table, &cold.encode());
             // Seed all four alternatives before the first ordinary lookup.
             // Omitting any fact from the production key makes that alternative
             // collide and incorrectly reports a cache hit on the first build.
@@ -1123,12 +1142,18 @@ fn an_entry_build_is_reused_for_an_unchanged_composition() {
                 let material = super::entry_module_material(
                     &graph,
                     &selection,
-                    (&modules, &selected),
+                    &modules,
+                    OverlapLowering::Off,
+                    &foreign,
+                );
+                let slot = super::entry_module_slot(
+                    &graph,
+                    &selection,
                     OverlapLowering::Off,
                     &foreign,
                 );
                 cache
-                    .store(super::ENTRY_MODULES, &material, &cold.encode())
+                    .store_slot(super::ENTRY_MODULES, &slot, &material, &seeded)
                     .expect("seed an entry module under foreign toolchain forms");
             }
             // The fragment layout plan is empty. If its mode is omitted
@@ -1137,12 +1162,13 @@ fn an_entry_build_is_reused_for_an_unchanged_composition() {
             let material = super::entry_module_material(
                 &graph,
                 &selection,
-                (&modules, &selected),
+                &modules,
                 OverlapLowering::Off,
                 &facts,
             );
+            let slot = super::entry_module_slot(&graph, &selection, OverlapLowering::Off, &facts);
             cache
-                .store(super::ENTRY_MODULES, &material, &cold.encode())
+                .store_slot(super::ENTRY_MODULES, &slot, &material, &seeded)
                 .expect("seed an entry module under fragment layout selection");
         }
         let cached = super::build_module_entry(
@@ -3737,7 +3763,7 @@ fn an_entry_build_reuses_every_analysis_its_module_verdicts_recorded() {
         &super::with_library_records(&graph, &inputs),
         &modules,
         CompilerLimits::default(),
-        Some(&cache),
+        super::FrontEnd::Active(Some(&cache)),
     )
     .expect("every module is accepted");
     let (_, recorded) = cache.receipt_counts();

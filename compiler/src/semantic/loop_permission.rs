@@ -133,9 +133,7 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
-use super::entailment::{
-    ObligationFamily, ObligationOutcome, ProvedAffineIndexMap, ProvedRangePartition,
-};
+use super::entailment::{PermissionEvidence, PermissionRangePartition, ProvedAffineIndexMap};
 use super::model::{
     BindingId, CheckedArrayRoot, CheckedBooleanOperation, CheckedContainerRoot, CheckedExpression,
     CheckedFunction, CheckedIntegerOperation, CheckedLoopId, CheckedMeasure, CheckedPlaceStep,
@@ -349,6 +347,14 @@ pub(crate) enum LoopDenial {
     Exit { edge: &'static str },
     /// Condition 5: the body contains a waiting call [WAIT-1].
     WaitingCall { call: NodePath },
+    /// Condition 6: a body obligation's proof uses a fact only another
+    /// iteration establishes, such as the loop's written invariant.
+    RestsOnAnotherIteration {
+        /// The obligation's node.
+        obligation: NodePath,
+        /// The node stating the fact, where the flow names one.
+        fact: Option<NodePath>,
+    },
 }
 
 impl LoopDenial {
@@ -364,6 +370,7 @@ impl LoopDenial {
             Self::UnresolvedWrite { .. } => 3,
             Self::Exit { .. } => 4,
             Self::WaitingCall { .. } => 5,
+            Self::RestsOnAnotherIteration { .. } => 6,
         }
     }
 }
@@ -459,7 +466,7 @@ impl<'check> IndexedSummaries<'check> {
         let mut survey = Survey::new(
             program,
             &places,
-            &function.entailment.obligations,
+            &function.entailment.permission_evidence,
             None,
             None,
             parameter.node_path.clone(),
@@ -500,7 +507,7 @@ pub(crate) fn judge_loops<'check>(
     collect(
         program,
         places,
-        &function.entailment.obligations,
+        &function.entailment.permission_evidence,
         &function.waiting.calls,
         &function.range_facts.certified,
         function.body.as_deref().unwrap_or_default(),
@@ -520,7 +527,7 @@ pub(crate) fn judge_loops<'check>(
 fn collect<'check>(
     program: &Program<'check>,
     places: &PlaceMap,
-    obligations: &'check [ObligationOutcome],
+    evidence: &'check PermissionEvidence,
     waiting: &'check [NodePath],
     certified: &'check [CheckedCertifiedLoop],
     statements: &'check [CheckedStatement],
@@ -538,7 +545,7 @@ fn collect<'check>(
             let mut loop_permission = judge(
                 program,
                 places,
-                obligations,
+                evidence,
                 certified.iter().find(|certificate| certificate.id == *id),
                 node_path.clone(),
                 *id,
@@ -555,17 +562,25 @@ fn collect<'check>(
                 loop_permission.split_advice = SplitAdvice::None;
                 loop_permission.actualization = None;
             }
+            // [PAR-2] an iteration's obligations are proved with no fact
+            // another iteration establishes; a loop the rest of this
+            // judgment permits is refused when one is.
+            if loop_permission.verdict.is_permitted()
+                && let Some(rests) = evidence.iterations.get(node_path)
+            {
+                loop_permission.verdict =
+                    LoopVerdict::Denied(LoopDenial::RestsOnAnotherIteration {
+                        obligation: rests.obligation.clone(),
+                        fact: rests.fact.clone(),
+                    });
+                loop_permission.split_advice = SplitAdvice::None;
+                loop_permission.actualization = None;
+            }
             judged.push(loop_permission);
         }
         for nested in nested_bodies(statement) {
             collect(
-                program,
-                places,
-                obligations,
-                waiting,
-                certified,
-                nested,
-                judged,
+                program, places, evidence, waiting, certified, nested, judged,
             );
         }
     }
@@ -582,7 +597,7 @@ fn encloses(outer: &NodePath, inner: &NodePath) -> bool {
 fn judge<'check>(
     program: &Program<'check>,
     places: &PlaceMap,
-    obligations: &'check [ObligationOutcome],
+    evidence: &'check PermissionEvidence,
     certificate: Option<&'check CheckedCertifiedLoop>,
     statement: NodePath,
     id: CheckedLoopId,
@@ -592,7 +607,7 @@ fn judge<'check>(
     let mut survey = Survey::new(
         program,
         places,
-        obligations,
+        evidence,
         certificate,
         Some(id),
         statement.clone(),
@@ -688,7 +703,7 @@ struct ProvenRangeReference {
     /// descendant access must be contained in.
     place: ResolvedPlace,
     argument: NodePath,
-    map: ProvedRangePartition,
+    map: PermissionRangePartition,
     /// Formation alone grants no write authority or independent-map work.
     /// The body's resolved write footprints select its actual partitions.
     written: bool,
@@ -784,10 +799,10 @@ struct Survey<'check, 'run> {
     certificate: Option<&'check CheckedCertifiedLoop>,
     /// Element writes the certificate separates across iterations.
     certified_writes: Vec<CertifiedElementWrite>,
-    /// Successful source obligations already computed by [ENT]. Permission
-    /// consumes their disposition by source-node identity and never reruns
-    /// the underlying proof.
-    obligations: &'run [ObligationOutcome],
+    /// The discharged source obligations [ENT] computed, by source node.
+    /// Permission consumes their disposition by source-node identity and
+    /// never reruns the underlying proof.
+    evidence: &'run PermissionEvidence,
     /// The counted loop under judgment, so a `break` that closes it is told
     /// apart from one that closes a loop opened inside it.
     outer_loop: Option<CheckedLoopId>,
@@ -829,7 +844,7 @@ impl<'check, 'run> Survey<'check, 'run> {
     fn new(
         program: &'run Program<'check>,
         places: &'run PlaceMap,
-        obligations: &'run [ObligationOutcome],
+        evidence: &'run PermissionEvidence,
         certificate: Option<&'check CheckedCertifiedLoop>,
         id: Option<CheckedLoopId>,
         statement: NodePath,
@@ -838,7 +853,7 @@ impl<'check, 'run> Survey<'check, 'run> {
         Self {
             program,
             places,
-            obligations,
+            evidence,
             certificate,
             certified_writes: Vec::new(),
             outer_loop: id,
@@ -1369,11 +1384,7 @@ impl<'check, 'run> Survey<'check, 'run> {
         if fields != root.fields {
             return Err("a field family cannot share its root with a whole-element write");
         }
-        if !self.obligations.iter().any(|outcome| {
-            outcome.family == ObligationFamily::Bounds
-                && outcome.node_path == index.obligation
-                && outcome.discharged
-        }) {
+        if !self.evidence.bound_discharged(&index.obligation) {
             return Err("the indexed write requires its ordinary discharged OP-4 bound");
         }
         if self.indexed_mentions(root, &index.offset) {
@@ -1922,14 +1933,8 @@ impl<'check, 'run> Survey<'check, 'run> {
 
     /// Reads the retained [OP-4] map for one subscript occurrence.
     fn proven_affine_map_at(&self, obligation: &NodePath) -> Option<ProvedAffineIndexMap> {
-        self.obligations
-            .iter()
-            .find(|outcome| {
-                outcome.family == ObligationFamily::Bounds
-                    && outcome.node_path == *obligation
-                    && outcome.discharged
-            })?
-            .affine_index_maps
+        self.evidence
+            .first_bound_maps(obligation)?
             .iter()
             .copied()
             .find(|map| Some(map.loop_id) == self.outer_loop && map.coefficient != 0)
@@ -2025,14 +2030,8 @@ impl<'check, 'run> Survey<'check, 'run> {
             path: place.path[..place.path.len() - 1].to_vec(),
         };
         let Some(map) = self
-            .obligations
-            .iter()
-            .filter(|outcome| {
-                outcome.discharged
-                    && outcome.family == ObligationFamily::RangeFormation
-                    && outcome.node_path == *obligation
-            })
-            .flat_map(|outcome| &outcome.range_partitions)
+            .evidence
+            .range_partitions(obligation)
             .find(|partition| {
                 Some(partition.loop_id) == self.outer_loop
                     && partition.range == captured.start.capture

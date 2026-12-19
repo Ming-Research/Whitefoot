@@ -5,6 +5,93 @@ naming every node changed and `Summary:`; the owner's agent instructions own
 the form. Older entries also record refused amendments, a mechanism since
 retired, and carry an `Owner-approved:` line, a field since retired.
 
+## 2026-12-19 Part L4's part 4 is split in four, and only a self-tail call's node leaves prepared references
+
+Nodes: language/soundness-proof
+
+Summary: The architect chose for the owner in #921's questions split and tail-call-form. Decision l4-block-d-is-proved-in-thirty-parts is renamed l4-block-d-is-proved-in-thirty-two-parts: part 4 has four parts, ownership after a row among them, the corrections and the three fits first, then three proofs at once, with one item and two items recorded as replaced and rejected. Decision l4-waiting-callers-hold-no-prepared-references is renamed l4-only-tail-call-nodes-leave-prepared-references: the node's form lets only scope exits follow a self-tail call, and realization checks after every step whose node makes none, in place of the check at suspension alone; a premise of one statement and the whole transfer rule in the shared form are recorded as rejected.
+
+## 2026-12-15 The second whole program exercises a subscript through a reference
+
+Nodes: language/soundness-proof
+
+Summary: The architect chose a counted array fill and sum for #1222. The real candidates stop before the model reaches the subscript. Decision second-whole-program-is-a-written-subscript-program records the choice. Decision second-whole-program-proof-has-four-parts records how the shared statements let acceptance and execution proceed independently of the ownership instance, which uses the first realization proof and the shared array layout.
+## 2026-12-16 A spawned call delivers its guarantees at its implicit join
+
+Nodes: language/parallelism, runtime/waiting-contexts
+
+Summary: The owner chose the completed join for a bound result and no guarantees for a discarded one (spawn_facts in #1174). In join_text in #1178 the owner kept implicit waits, superseding the explicit join considered in #1189. Only executable code places the joins. Attached proofs follow them and a proof that reads an undelivered result fails at that read.
+
+## 2026-12-15 A stage over its time budget is judged by the engine before a merge, and main is checked whole each week
+
+Nodes: development/verification
+
+Summary: GitHub's nightly schedule started 14 to 16 hours late, and five of the seven nightly workflow runs reviewed for the change failed solely on budget overruns. The decision overruns-fail-only-the-final-verdict is renamed overruns-are-judged-by-the-engine-before-a-merge. It replaces main-only enforcement of overruns with engine reporting before merge, retains failures for missing rows or unreadable tables, and removes the earlier rejection of report-only Linux overruns. The decision main-is-checked-whole-each-night is renamed main-is-checked-whole-each-week. The engine dispatches `weekly.yml` every 7 days to run I/O hosts and sanitizers on main, with Gate covered before each engine merge. Deleting the weekly run would remove the periodic full I/O host and sanitizer checks after engine merges. The decision io-hosts-and-sanitizers-check-what-a-change-touches names the weekly run. The final Gate decisions describe the ordinary run's use of its own matrix and the engine-requested run's additional requirement for a pair of timing CSVs per job in the merged artifact.
+
+## 2026-12-15 L3 proves each const argument guarantee on its own inputs
+
+Nodes: language/soundness-proof
+
+Summary: The architect chose local premises for the owner in question coverage-domain. A new decision records which conclusions need complete expansion and which need lookup agreement. Requiring a complete program for every conclusion is recorded as rejected.
+
+## 2026-12-15 Lean proves that written call targets belong to selected modules
+
+Nodes: language/soundness-proof
+
+Summary: The follow-up requested in the architect's answer to call-targets-selected replaces the temporary premise of instance finiteness. A bundle selects the standard library modules its records name in each role. The proof covers calls, function arguments, binding entries and the types of constants read by unit declarations. The rejected alternative concerned doing both pieces of work together.
+## 2026-12-15 The first case's walk is checked by the kernel in subtrees
+
+Nodes: language/soundness-proof
+
+Summary: The kernel's check of the whole walk of the transcribed first case, 4765 machines with the realization test at each, ran out of a proof build's memory, with the analysis read from a table as well, so #1224 asked how to carry the cost (question kernel_walk_cost). The architect answered for the owner with option 1: the walk is checked as its top to depth 16 and 102 subtree theorems joined by a generic lemma, and the instance theorem has no premise. The new decision l4-first-case-walk-is-checked-by-the-kernel-in-subtrees records it, with native evidence under a conditional theorem and first cutting the cost per machine as rejected lines.
+
+## 2026-12-15 L3's instance finiteness is proved in parts, over a judged standard library graph and selected call targets
+
+Nodes: language/soundness-proof
+
+Summary: The research for piece 13 of part L3 found that the Lean model selected standard library modules without forming that library's graph, and that a bundle's selection could leave out the standard library modules declaring the functions its calls, function arguments, binding entries and read constants' types name. Three new decisions record the owner's choices, each answered by the architect for the owner. The model forms the standard library's graph once a program selects any of its modules (question std-graph-fix); taking ordered standard library rows as a premise is refused as a rejected line. `InstancesFinite` takes `CallTargetsSelected` (question call-targets-selected); changing part L13's selection now is refused as a rejected line. Piece 13 states five parts and a join for later items (question instances-split); proving all of it in one item is refused as a rejected line.
+
+## 2026-12-15 The first overlap case's check of the two trees' general statements has three parts
+
+Nodes: language/soundness-proof
+
+Summary: The check of part L12's two trees, #918 and #1031, on the first case of automatic overlap was found to need over a thousand lines of soundness lemmas and kernel walks for the premises at each machine, and a lemma over the row builders for the two premises over every point. A new decision records the owner's choice, answered by the architect: three parts, the deciders with the reach and premise tables first, then the per-machine premises, then the premises over every point. One item doing all three, and the deciders and tables alone with the premises left to native runs, are refused as rejected lines.
+
+## 2026-12-15 The state monitor's totals over the fragment are recorded
+
+Nodes: language/soundness-proof
+
+Summary: The Lean runner's state monitor was made generic over the state setting and now runs the first concurrent case. A new decision records that `lake exe runs` keeps the monitor's totals over the fragment's cases as a list read off the unchanged monitor, beside the check that its decided arrivals equal the machine's; the approach of keeping only the arrival check is refused as a rejected line.
+
+## 2026-12-08 The new checker's invariants run beside the active one
+
+Nodes: compiler/checker/invariants
+
+Summary: The new checker forms its loop header, local and type invariants beside the active checker. A new node records the owner's answer for them: an invariant's REL-6 rejection carries its payload and repair, unprinted until the switch and pinned by the compiler's tests, as the fact sources' rejections are, leaving them to the switch refused.
+## 2026-12-08 A stage over its time budget fails the verdict only on main
+
+Nodes: development/verification
+
+Summary: The check before a merge went red on 9 of 82 full checks only because a stage ran 1.6% to 25% over its budget. The decision overruns-fail-only-the-final-verdict now says the verdict fails on a Linux or Windows overrun only on main, in a push to it and in the nightly run of `nightly.yml`, and on a missing row everywhere; its replaced line records the earlier rule (the check before a merge failed on it). Two approaches are refused as rejected lines: re-running an overrun stage at once and failing only on two overruns, and declaring the gate, sanitizers and I/O workflows to the engine so that it reads their latest run on main. The numbers are in research/investigations/test-economy/time-budgets.md.
+
+## 2026-12-08 Main is checked whole each night, and the push of an engine merge is not checked again
+
+Nodes: development/verification
+
+Summary: A push to main ran the gate, the I/O host checks and the sanitizers whole even where the wf-agents engine had just checked the same commit by hand with the same three, a second whole check of the same tree after each merge. The decisions gate-runs-where-a-merge-is-decided and io-hosts-and-sanitizers-check-what-a-change-touches now say that a push to main whose head is an engine merge, a commit with two parents whose tree is its second parent's and whose merged pull request is from a `work-*` branch of the repository, starts none of them; each gains a replaced line for the earlier rule (every push to main ran them whole), and the replaced line about a nightly run is removed, because a nightly whole check of main is back on main. The new decision main-is-checked-whole-each-night records `nightly.yml`, a workflow of its own that the schedule starts once a day and that calls the three on main's head, declared to the engine as its nightly workflow so that a night's red makes main red; it checks what the narrowing left unchecked and judges the time budgets of the stages. Two approaches are refused as rejected lines: a run every 6 hours, and a whole run after every few merges. The record of the counts is in research/investigations/test-economy/main-push-runs.md.
+
+## 2026-12-07 The new checker's overlap permission runs beside the active one
+
+Nodes: compiler/checker/permission, compiler/checker/derivation, compiler/diagnostics/repairs, development/verification
+
+Summary: The new checker judges every adjacent statement pair and every counted loop's two iterations by their accesses and accumulated cells by their values, beside the active checker. A new node records the owner's answers for it: its report is formed only in the compiler's tests, the command-line switch that would print it refused; the verdict ledger pairs only a permission the active checker grants and the new one refutes or excludes, and a separation certificate whose verdicts differ, pairing every difference refused for the hundreds of pairs later works would keep; the permission forms its state without the new checker's fact sources and checks no certificate steps, counting what they would prove, waiting for them refused; and the permission poses a separation certificate's obligation over the two iterations it forms, which the certificate-step work would otherwise form again. The derivation node's first decision, renamed new-derivation-runs-beside-the-active-checker, now lists what the derivation judges: local invariants, postconditions at returns, the fact sources' records, which pose call requirements since those sources merged, and the permission's overlap questions. The repairs node gains the decision that a separation certificate's rejection carries a repair only for a refuted pair, unpinnable routes for an unproved pair refused. The verification node gains the decision that a case whose redesigned verdict the draft front end cannot reach keeps its reached ledger entry with an obligation pair beside a ready line, early wiring for one case and a list of known exceptions in the test refused.
+
+## 2026-12-07 Linux LLVM installs take only the packages their job uses, without recommended packages
+
+Nodes: development/verification
+
+Summary: The decision that the sanitizer job installs LLVM without recommended packages is renamed linux-llvm-installs-have-no-recommended-packages, and its first line now states the rule for every Linux job that installs the pinned LLVM from apt.llvm.org: no recommended packages, so no lldb or clangd. Each job's package set (clang and lld, clang alone, or the sanitizer set) is a mode of the one shared install and is not decision text. Its replaced line for the full installer is kept. A rejected line is added to research-stays-out-of-daily-ci: the owner refused an exemption from the research-input check for temporary measurement workflows, so such a run is started by hand and the check stays strict for every workflow.
+
 ## 2026-10-23 A returned computed integer expression proves a postcondition as a `let` of it would
 
 Nodes: language/checks-and-proofs/automatic-facts

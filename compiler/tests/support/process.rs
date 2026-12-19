@@ -1,6 +1,7 @@
 //! Owned native test processes with byte-preserving output and deadlines.
 use std::io::{Read, Write};
 use std::process::{Child, ChildStdin, Command, ExitStatus, Output, Stdio};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 /// How long a test lets a program run before it stops the program and fails:
@@ -14,11 +15,64 @@ pub(crate) const PROGRAM_DEADLINE: Duration = Duration::from_secs(60);
 pub struct ProgramChild {
     child: Child,
     output: Option<std::thread::JoinHandle<std::io::Result<Vec<u8>>>>,
+    seen: Arc<Seen>,
     errors: Option<std::thread::JoinHandle<std::io::Result<Vec<u8>>>>,
     deadline: Instant,
 }
 
+/// What a child's standard output has shown so far, shared between the thread
+/// that drains it and the test that waits for a line while the child runs.
+#[derive(Default)]
+pub(crate) struct Seen {
+    state: Mutex<(Vec<u8>, bool)>,
+    changed: Condvar,
+}
+
+impl Seen {
+    pub(crate) fn push(&self, chunk: &[u8]) {
+        let mut state = self.state.lock().expect("the output record");
+        state.0.extend_from_slice(chunk);
+        self.changed.notify_all();
+    }
+
+    /// Records that the output ended: nothing more will arrive.
+    pub(crate) fn finish(&self) {
+        let mut state = self.state.lock().expect("the output record");
+        state.1 = true;
+        self.changed.notify_all();
+    }
+
+    /// The first line of the output without its line feed, waiting at most
+    /// `within` for it. An output that ended or a wait that ran out without a
+    /// complete line gives what the output held, so the failure can say it.
+    pub(crate) fn first_line(&self, within: Duration) -> Result<Vec<u8>, Vec<u8>> {
+        let deadline = Instant::now() + within;
+        let mut state = self.state.lock().expect("the output record");
+        loop {
+            if let Some(end) = state.0.iter().position(|byte| *byte == b'\n') {
+                return Ok(state.0[..end].to_vec());
+            }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if state.1 || remaining.is_zero() {
+                return Err(state.0.clone());
+            }
+            state = self
+                .changed
+                .wait_timeout(state, remaining)
+                .expect("the output record")
+                .0;
+        }
+    }
+}
+
 impl ProgramChild {
+    /// The first line the child has written to its standard output, waiting
+    /// at most `within` while the child keeps running; the error holds what
+    /// the output held when no complete line came.
+    pub(crate) fn first_stdout_line(&self, within: Duration) -> Result<Vec<u8>, Vec<u8>> {
+        self.seen.first_line(within)
+    }
+
     pub(crate) fn spawn(command: &mut Command) -> std::io::Result<Self> {
         Self::spawn_with_limit(command, PROGRAM_DEADLINE)
     }
@@ -68,36 +122,25 @@ impl ProgramChild {
             use std::os::windows::process::CommandExt;
             command.creation_flags(0x0000_0200); // CREATE_NEW_PROCESS_GROUP
         }
-        #[allow(clippy::disallowed_methods, reason = "the managed process owns its child")]
-        let mut child = command.spawn()?;
+        let mut child = start_when_not_busy(command)?;
         fn drain(
             reader: impl Read + Send + 'static,
-            mut reached: Option<(usize, std::sync::mpsc::Sender<()>)>,
+            reached: Option<(usize, std::sync::mpsc::Sender<()>)>,
+            seen: Option<Arc<Seen>>,
         ) -> std::thread::JoinHandle<std::io::Result<Vec<u8>>> {
-            std::thread::spawn(move || {
-                let mut reader = reader;
-                let mut bytes = Vec::new();
-                let mut chunk = [0_u8; 4096];
-                loop {
-                    let read = reader.read(&mut chunk)?;
-                    if read == 0 {
-                        return Ok(bytes);
-                    }
-                    bytes.extend_from_slice(&chunk[..read]);
-                    if reached.as_ref().is_some_and(|(count, _)| bytes.len() >= *count)
-                        && let Some((_, sender)) = reached.take()
-                    {
-                        let _ = sender.send(());
-                    }
-                }
-            })
+            std::thread::spawn(move || collect_output(reader, reached, seen))
         }
+        let seen = Arc::new(Seen::default());
         Ok(Self {
             output: child
                 .stdout
                 .take()
-                .map(|stdout| drain(stdout, output_reached)),
-            errors: child.stderr.take().map(|stderr| drain(stderr, None)),
+                .map(|stdout| drain(stdout, output_reached, Some(Arc::clone(&seen)))),
+            seen,
+            errors: child
+                .stderr
+                .take()
+                .map(|stderr| drain(stderr, None, None)),
             child,
             deadline: Instant::now() + limit,
         })
@@ -241,6 +284,52 @@ impl Drop for ProgramChild {
     }
 }
 
+/// Starts `command`, starting it again for as long as the kernel refuses it
+/// because the program file is open for writing.
+///
+/// Linux refuses to start a file that anyone has open for writing (ETXTBSY,
+/// "Text file busy"). A test that has just written or copied the file has
+/// closed its own write end, but a child that another thread forked meanwhile
+/// holds a copy of it until the child execs: the test's own children, and the
+/// clang the compiler library starts inside the test process, which no lock
+/// of the tests could keep apart. A refused start has run nothing, so starting
+/// again has no effect of its own, and a start that is no longer refused shows
+/// that no copy is left and none can appear: later forks do not hold a closed
+/// write end. The deadline bounds a hang, not a verdict.
+fn start_when_not_busy(command: &mut Command) -> std::io::Result<Child> {
+    let deadline = Instant::now() + PROGRAM_DEADLINE;
+    loop {
+        #[allow(clippy::disallowed_methods, reason = "the managed process owns its child")]
+        let started = command.spawn();
+        match started {
+            Err(error)
+                if error.kind() == std::io::ErrorKind::ExecutableFileBusy
+                    && Instant::now() < deadline =>
+            {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            other => return other,
+        }
+    }
+}
+
+/// Writes an executable script at `path` and returns once the file can be
+/// started. For a script that the program under test starts, such as the
+/// stand-in clang of a package: that start is not the test's own, so
+/// [`start_when_not_busy`] cannot wait for it. The script must be harmless to
+/// run one more time than the test runs it.
+#[cfg(unix)]
+pub(crate) fn write_executable(path: &std::path::Path, text: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::write(path, text).expect("write a script");
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))
+        .expect("make the script executable");
+    match output_within(Command::new(path).arg("--version"), Duration::from_secs(30)) {
+        Ok(_) => {}
+        Err(error) => panic!("cannot start {}: {error}", path.display()),
+    }
+}
+
 /// Runs `command` as `Command::output` does, with no standard input and both
 /// outputs captured, as an owned process that is stopped once `limit` has
 /// passed and then answers `TimedOut`.
@@ -255,4 +344,139 @@ pub(crate) fn output_within(command: &mut Command, limit: Duration) -> std::io::
 pub(crate) fn run_command(command: &mut Command) -> Output {
     output_within(command, PROGRAM_DEADLINE)
         .unwrap_or_else(|error| panic!("run native test command: {error}"))
+}
+
+/// Makes a blocking call again while a signal interrupts it. Every other result,
+/// a timeout included, is returned as the call gave it.
+pub(crate) fn retry_interrupted<T>(
+    mut call: impl FnMut() -> std::io::Result<T>,
+) -> std::io::Result<T> {
+    loop {
+        match call() {
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            other => return other,
+        }
+    }
+}
+
+/// Reads one output channel to its end and keeps every byte. Each chunk goes to
+/// `seen` as it arrives, `reached` is signalled once its count of bytes has
+/// arrived, and an error ends the channel.
+fn collect_output(
+    mut reader: impl Read,
+    mut reached: Option<(usize, std::sync::mpsc::Sender<()>)>,
+    seen: Option<Arc<Seen>>,
+) -> std::io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    let mut chunk = [0_u8; 4096];
+    loop {
+        let read = match retry_interrupted(|| reader.read(&mut chunk)) {
+            Ok(read) => read,
+            Err(error) => {
+                if let Some(seen) = &seen {
+                    seen.finish();
+                }
+                return Err(error);
+            }
+        };
+        if read == 0 {
+            if let Some(seen) = &seen {
+                seen.finish();
+            }
+            return Ok(bytes);
+        }
+        bytes.extend_from_slice(&chunk[..read]);
+        if let Some(seen) = &seen {
+            seen.push(&chunk[..read]);
+        }
+        if reached.as_ref().is_some_and(|(count, _)| bytes.len() >= *count)
+            && let Some((_, sender)) = reached.take()
+        {
+            let _ = sender.send(());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{collect_output, retry_interrupted};
+    use std::collections::VecDeque;
+    use std::io::{ErrorKind, Read};
+
+    /// Runs `retry_interrupted` over scripted results and returns its result with
+    /// the number of calls it made.
+    fn scripted_call(results: Vec<std::io::Result<usize>>) -> (std::io::Result<usize>, usize) {
+        let mut results = results.into_iter();
+        let mut calls = 0;
+        let result = retry_interrupted(|| {
+            calls += 1;
+            results.next().expect("the call is scripted")
+        });
+        (result, calls)
+    }
+
+    fn interrupted() -> std::io::Error {
+        std::io::Error::from(ErrorKind::Interrupted)
+    }
+
+    #[test]
+    fn an_interrupted_call_is_retried_until_it_completes() {
+        let (result, calls) = scripted_call(vec![Err(interrupted()), Err(interrupted()), Ok(2)]);
+        assert_eq!(
+            result.expect("the call completes after two interruptions"),
+            2
+        );
+        assert_eq!(calls, 3, "each interruption is followed by one more call");
+
+        let (result, calls) = scripted_call(vec![
+            Err(interrupted()),
+            Err(std::io::Error::from(ErrorKind::TimedOut)),
+        ]);
+        let error = result.expect_err("a timeout after an interruption is reported");
+        assert_eq!(error.kind(), ErrorKind::TimedOut);
+        assert_eq!(calls, 2, "a timeout is not retried");
+
+        let (result, calls) = scripted_call(vec![Ok(0)]);
+        assert_eq!(result.expect("the end of the stream"), 0);
+        assert_eq!(calls, 1);
+    }
+
+    /// A reader that gives its scripted results in turn, then the end of the
+    /// stream.
+    struct Scripted(VecDeque<std::io::Result<Vec<u8>>>);
+
+    impl Read for Scripted {
+        fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+            match self.0.pop_front() {
+                Some(Ok(bytes)) => {
+                    buffer[..bytes.len()].copy_from_slice(&bytes);
+                    Ok(bytes.len())
+                }
+                Some(Err(error)) => Err(error),
+                None => Ok(0),
+            }
+        }
+    }
+
+    #[test]
+    fn collect_output_keeps_the_bytes_around_an_interrupted_read() {
+        let reader = Scripted(VecDeque::from([
+            Err(std::io::Error::from(ErrorKind::Interrupted)),
+            Ok(b"ab".to_vec()),
+            Err(std::io::Error::from(ErrorKind::Interrupted)),
+            Ok(b"c".to_vec()),
+        ]));
+        let bytes = collect_output(reader, None, None).expect("the output is read to its end");
+        assert_eq!(bytes, b"abc");
+    }
+
+    #[test]
+    fn collect_output_reports_an_error_other_than_an_interruption() {
+        let reader = Scripted(VecDeque::from([
+            Ok(b"a".to_vec()),
+            Err(std::io::Error::from(ErrorKind::TimedOut)),
+        ]));
+        let error = collect_output(reader, None, None).expect_err("the timeout ends the output");
+        assert_eq!(error.kind(), ErrorKind::TimedOut);
+    }
 }

@@ -1,42 +1,60 @@
 # Wall-time budgets in seconds, one row per labeled verification stage.
 # Linux columns name CPU classes mapped below to exact /proc/cpuinfo model
-# names. Each stage/class budget is 1.1 times the maximum of at least its 20 most
-# recent recorded runs (the newest 50 when there are more), plus that maximum's
-# distance above the median of those runs, rounded up to 5 s, with a 10 s
-# floor. A class whose runs vary little keeps a margin near 10%; a class
-# seen to vary gets that variation on top, so one run on a slow host does not
-# turn the gate red while a stage that has really slowed does. The 10 s floor
+# names. For each stage and CPU model, count only runs that ended with exit 0.
+# With at least 20 eligible runs, use the latest 50 or all available if fewer.
+# The budget is 1.1 times the maximum plus its distance above the median,
+# rounded up to 5 s with a 10 s floor. A class whose runs vary little keeps a
+# margin near 10%. The margin grows with the spread above the median so the
+# gate can tolerate slow hosts and still catch a stage that has slowed. The floor
 # is older than the 2026-10-13 ruling and can affect only stages whose measured
 # maximum is below about 9 s. .github/recompute-time-budgets.py applies the rule
 # to the stage times in CI logs; the gate.yml rows were last recomputed on
 # 2026-11-25 over the newest 50 runs of each stage and class (a class that
 # follows the rule had 20 to 50 of them; research/investigations/test-economy/
-# time-budgets.md, "The margin of the budget rule"). The rows of the other
-# workflows (io-hosts, proof, sanitizers, map-sanitizers, compute-regression)
-# were not recomputed: the newest runs collected of them on 2026-11-26 give no
-# class 20 samples of a stage, and the logs of all but sanitizers name no CPU
-# model, so a run cannot be given a class. Each holds the value it had under
+# time-budgets.md, "The margin of the budget rule"), except the Linux cells of
+# compiler/test-build-unit, compiler/test-unit-shard and check/unit-shard,
+# recomputed on 2026-12-07 over the runs of gate.yml from 2026-11-26 (same
+# file, "Unit part budgets recomputed on 2026-12-07"; the epyc-9v45 cells of
+# those three rows follow the rule on 19 runs, one short of the 20 it asks for,
+# by the owner's ruling of that day). The rows of the other
+# workflows (io-hosts, proof, sanitizers, map-sanitizers) were not recomputed:
+# the newest runs collected of them on 2026-11-26 give no class 20 samples of a
+# stage, and the logs of all but sanitizers name no CPU model, so a run cannot be
+# given a class. Each of those holds the value it had under
 # the former rule, a fixed 10% over the maximum, or the provisional value noted
 # at it, raised by a tenth, rounded up to 5 s, in the owner's raise of
 # 2026-11-25 (cells at the 10 s floor were not raised). A cell with fewer than
-# 20 runs of its class keeps its value, except in a column the owner added (see
-# xeon-8573c below).
-# A model with fewer than 20 runs has no column unless the owner adds one. An
-# unmapped model uses the stage's largest Linux class budget and is reported by
-# name. Unsampled rows
+# 20 eligible runs of its class keeps its value, except in a column the owner
+# added (see xeon-8573c and xeon-6975p below). A new row sets each cell once
+# by the rule above from the eligible runs it has, using the row's largest
+# for a class with no eligible runs. Each new cell keeps its value until
+# its class has 20 eligible runs.
+# A model with fewer than 20 eligible runs has no column unless the owner adds
+# one. An unmapped model uses the stage's largest Linux class budget and is
+# reported by name. Unsampled rows
 # retain the former Linux values until per-CPU runs are recorded in
 # research/investigations/test-economy/time-budgets.md.
 #
-# macos values remain reported references: overruns are report-only, and so are
-# the stages named in WHITEFOOT_BUDGET_REPORT_ONLY (see AGENTS.md "Checks").
-# Linux and Windows overruns fail the final CI verdict; a missing row for the host fails
-# on every host. run-check.pl preserves the command's status and records these
-# results when WHITEFOOT_TIME_BUDGET_RECORD is set. Without a record it prints
-# the comparison only. "-" marks a stage that does not run on that host.
+# macos values remain reported references: the engine reports their overruns
+# as it does any other (see AGENTS.md "Checks").
+# No overrun fails a job, on any host or event. CI lists overruns in the budget
+# step log, and Gate adds them to its summary. The engine compares each stage's
+# seconds with its budget in the check before a merge and names the work.
+# Each stage job in that check uploads its seconds and its budgets for the
+# job's host and CPU model, as the files `.github/junit.py stages` writes.
+# A missing row, unreadable table or timing collection failure fails the job.
+# run-check.pl preserves the command's status and records these results, and the
+# seconds of every stage in a file beside the record, when
+# WHITEFOOT_TIME_BUDGET_RECORD is set. Without a record it prints the
+# comparison only.
+# "-" marks a stage that does not run on that host.
 # Windows values retain their existing rule: 1.25 times the recorded maximum,
 # rounded up to 5 s, with a 10 s floor, or an owner-set value. AGENTS.md "Checks"
-# states how to judge an overrun; budget raises need the owner's decision.
+# states how to diagnose overruns and decide budget changes.
 # Windows raises keep the 10 s increment for the stage and its group, if any.
+# A stage run as `run-check.pl --row ROW LABEL ...` is held to the cells of the
+# row ROW and not those of its LABEL, which then needs no row of its own; its
+# log and the recompute tool keep it under LABEL.
 
 cpu epyc-7763  AMD EPYC 7763 64-Core Processor
 cpu epyc-9v74  AMD EPYC 9V74 80-Core Processor
@@ -45,104 +63,290 @@ cpu epyc-9v45  AMD EPYC 9V45 96-Core Processor
 # class needs. A row with 20 or more runs on this CPU follows the rule like any
 # class, recomputed with .github/recompute-time-budgets.py. With fewer, the
 # value is the larger of the row's largest recomputed class value and, where a
-# run on this CPU was found, that run's budget by the rule above (one
-# compute-regression run for the compute rows, 13 and 8 runs for the two
-# sanitizer programs rows, none for the others). Only
-# performance-baseline-compiler rises above the largest class. Evidence:
+# run on this CPU was found, that run's budget by the rule above (13 and 8 runs
+# for the two sanitizer programs rows, none for the others). Evidence:
 # research/investigations/test-economy/time-budgets.md.
-# performance-candidate-compiler is set per class by the owner (165 s on
-# epyc-7763, 150 s on epyc-9v74, 135 s on epyc-9v45), in place of one budget for
-# every class (145 s, set on 2026-10-13, 160 s since the owner's raise of
-# 2026-11-25); the 145 s had been exceeded four times in the recent runs (152.0 s
-# at most), and the classes differ in speed. Its xeon-8573c column follows the
-# rule for a model with too few runs: the larger of the largest class and the
-# model's own runs by the rule, which is the 165 s, its three builds having taken
-# 139.9 s at most (research/investigations/test-economy/time-budgets.md, the
-# candidate-compiler section).
 cpu xeon-8573c INTEL(R) XEON(R) PLATINUM 8573C
+# xeon-6975p was added on 2026-11-25 (item 289): the hosted pool had moved to
+# this model, 16 of the 36 jobs of one experiment and 50 of the 80 of two
+# sampling batches, and without a column it took each row's largest class value.
+# It follows the rule of xeon-8573c above. Until a row has 20 runs on this CPU,
+# its value is the larger of the row's largest recomputed class value and, where
+# a run on this CPU was found, that run's budget by the rule above. Every row
+# started at the largest of its Linux cells before the column existed, which is
+# the value an unmapped model had.
+cpu xeon-6975p Intel(R) Xeon(R) 6975P-C
 
-label                           epyc-7763  epyc-9v74  epyc-9v45  xeon-8573c  macos  windows
+label                           epyc-7763  epyc-9v74  epyc-9v45  xeon-8573c  xeon-6975p  macos  windows
 
 # gate.yml, static group
-check/static                    120        120        105        115         125    -
-repository-invariants           30         30         25         30          30     -
-spec-archives                   10         10         10         10          10     -
-readme-translation              10         10         10         10          10     -
-spec-prose-integrity            10         10         10         10          10     -
-guidance                        10         10         10         10          10     -
-source-size                     10         10         10         10          10     -
-design-lint                     10         10         10         10          15     -
-safety-claims                   10         10         10         10          10     -
-conformance                     10         10         10         10          10     -
-performance-instrument          10         10         10         10          10     -
-compiler/lint                   80         85         75         80          75     -
+check/static                    120        120        105        115         120         125    -
+# repository-invariants: the owner raised its Linux cells of 30 s to 35 s on
+# 2026-12-07, after the stage took 30.6 s and 30.7 s on GitHub's runners in two
+# full checks of one change that left the stage's inputs as they were; the
+# report-only macos cell keeps its value. The owner raised the epyc-9v45 cell
+# from 25 s to 30 s on 2026-12-07, after the stage took 25.8 s on that class in
+# the full check of a change that touched none of its inputs, and 25.7 s in a
+# run of main on 2026-11-26.
+repository-invariants           35         35         30         35          35          30     -
+# test-fast-state, the test of .github/fast-state.sh, ran inside
+# repository-invariants until 2026-11-26 and is a stage of its own since. Its
+# row follows the rule above over its measured runs, though they are fewer than
+# 20 on each class: in six gate runs of main on 2026-11-26 (on epyc-9v74,
+# xeon-6975p, xeon-8573c and a Xeon 8370C, which has no column) it took 4.7 to
+# 4.9 s, in a form that spent 3.3 s of that sleeping, and the rule gives the
+# 10 s floor on every class.
+test-fast-state                 10         10         10         10          10          10     -
+# test-change-scope, the test of .github/change-scope.sh, has no recorded run
+# yet, and takes the 10 s floor on every class until it has 20.
+test-change-scope               10         10         10         10          10          10     -
+spec-archives                   10         10         10         10          10          10     -
+# spec-next, the form check of the draft specification in spec/next/, has no
+# recorded run yet, and takes the 10 s floor on every class until it has 20.
+spec-next                       10         10         10         10          10          10     -
+readme-translation              10         10         10         10          10          10     -
+spec-prose-integrity            10         10         10         10          10          10     -
+guidance                        10         10         10         10          10          10     -
+source-size                     10         10         10         10          10          10     -
+design-lint                     10         10         10         10          10          15     -
+safety-claims                   10         10         10         10          10          10     -
+conformance                     10         10         10         10          10          10     -
+performance-instrument          10         10         10         10          10          10     -
+compiler/lint                   80         85         75         80          85          75     -
 
 # gate.yml, unit group: the library in test mode, then its cases
-check/unit                      440        475        295        435         425    -
-compiler/test-build-unit        230        240        170        250         300    -
-compiler/test-unit              220        235        140        205         175    -
+check/unit                      440        475        295        435         475         425    -
+compiler/test-build-unit        295        305        195        305         220         300    -
+compiler/test-unit              220        235        140        205         235         175    -
 
 # gate.yml, corpus group: the ordinary library, the CLI and corpus harnesses,
 # then their cases
-check/corpus                    460        515        315        480         360    -
-compiler/test-build-corpus      180        165        135        185         175    -
-compiler/test-corpus            315        360        215        305         205    -
+check/corpus                    460        515        315        480         515         360    -
+compiler/test-build-corpus      180        165        135        185         185         175    -
+compiler/test-corpus            315        360        215        305         360         205    -
+
+# gate.yml, Linux parts of the unit and corpus groups (shard-tests.pl): each
+# part builds for itself and runs a share of the group's tests, so a part
+# cannot take longer than the whole group, and each CPU column started at the
+# whole group's row above. Once a class has 20 runs of a part, the rule above
+# recomputes its row. The unit part rows were recomputed on 2026-12-07.
+# The receipts and rest rows were recomputed on 2026-12-12; the EPYC 9V45
+# receipts group keeps 315 s because the calculation gives a higher value
+# and its recorded maximum is 271.3 s. See time-budgets.md in the test-economy
+# investigation. macOS runs each group whole, under the rows above.
+check/unit-shard                470        565        435        565         385         -      -
+compiler/test-unit-shard        245        265        235        285         200         -      -
+check/corpus-walk               460        515        315        480         515         -      -
+compiler/test-corpus-walk       315        360        215        305         360         -      -
+check/corpus-receipts           440        505        315        430         325         -      -
+compiler/test-corpus-receipts   265        305        190        230         180         -      -
+check/corpus-rest               385        405        285        345         255         -      -
+compiler/test-corpus-rest       220        220        150        185         105         -      -
 
 # gate.yml, runtime group. The epyc-9v45 value was owner-set to 20 s on
 # 2026-10-13 (15 s failed eleven runs that did not touch the runtime, at most
 # 16.84 s); the 2026-10-21 and 2026-10-23 recomputations gave 25 s and the
 # 2026-11-25 one gives 30 s.
-check/runtime                   35         40         30         35          30     -
+check/runtime                   35         40         30         35          40          30     -
 
-# io-hosts.yml, completion-linux
-linux-runtime                   60         60         60         60          -      -
-linux-asan-ubsan                25         25         25         25          -      -
-linux-default-tsan              10         10         10         10          -      -
-linux-deque-tsan                10         10         10         10          -      -
-linux-runtime-tsan              10         10         10         10          -      -
+# io-hosts.yml, completion-linux. linux-runtime-tsan was raised from the 10 s
+# floor to 15 s in every Linux column by the owner's decision of 2026-12-02: the
+# stage compiles the TSan runtime and runs three threaded harness passes, and
+# took 7.81 to 10.71 s (median 8.71) on identical source, so the floor left it
+# 15% of headroom; the rule gives 15 s on those 10 runs. The io-hosts logs name no
+# CPU model, so the row's classes cannot be told apart and the five cells are
+# kept equal (research/investigations/test-economy/time-budgets.md,
+# "linux-runtime-tsan raised to 15 s").
+linux-runtime                   60         60         60         60          60          -      -
+linux-asan-ubsan                25         25         25         25          25          -      -
+linux-default-tsan              10         10         10         10          10          -      -
+linux-deque-tsan                10         10         10         10          10          -      -
+linux-runtime-tsan              15         15         15         15          15          -      -
 
-# proof.yml: the Lean model's sentence coverage (building and running its
-# checker), the build of its model, proofs and conformance harness, and its run
-# over the conformance cases. Provisional until 20 runs are recorded: 1.5 times
-# the longest run of the stage's current content, rounded up to 5 s, under the
-# 10 s floor (coverage 2.7 s, build 55.5 s, conformance run 5.2 s).
-proof-coverage                  10         10         10         10          -      -
-proof-build                     95         95         95         95          -      -
-proof-conformance               10         10         10         10          -      -
+# io-hosts.yml, completion-windows: every run step of the job but two runs under
+# run-check.pl and is held to the row its step id names. Each check within
+# windows-checks also has its own row. The Windows column follows the Windows
+# rule above on runs of the job (research/investigations/
+# test-economy/time-budgets.md, "Windows I/O host stages"): 1.25 times the
+# slowest run, rounded up to 5 s, with the 10 s floor. Seven runs set the
+# first 16 rows; windows-bounded-connect, a step main added after them, is set
+# from eight runs of the job on 2026-11-26, in which every other row held.
+# The reduced windows-host diagnostic took at most 4.05 s in the 2026-12-12
+# comparison, giving the 10 s floor (time-budgets.md, "Windows host inventory
+# overrun").
+# The faster Rust build took at most 199.85 s, giving 250 s. The parallel
+# group took 262.92 s on EPYC 7763, giving 330 s (windows-io.md,
+# "Implementation validation, December 12, 2026").
+# Installing Rust before recording the host took 11 s in io-hosts run
+# 49092879586. The Windows rule gives 15 s for this new stage.
+windows-rust                    -          -          -          -           -           -      15
+windows-llvm-mingw              -          -          -          -           -           -      25
+windows-clang-identity          -          -          -          -           -           -      10
+windows-host                    -          -          -          -           -           -      10
+windows-test-images             -          -          -          -           -           -      15
+windows-checks                  -          -          -          -           -           -      330
+windows-image-imports           -          -          -          -           -           -      10
+windows-sched-deque             -          -          -          -           -           -      10
+windows-sched-cpu-policy        -          -          -          -           -           -      10
+windows-sched-startup           -          -          -          -           -           -      10
+windows-default-route           -          -          -          -           -           -      10
+windows-adapter-probe           -          -          -          -           -           -      10
+windows-bounded-send            -          -          -          -           -           -      10
+windows-bounded-connect         -          -          -          -           -           -      65
+windows-ordinary-values         -          -          -          -           -           -      10
+windows-bridge-init             -          -          -          -           -           -      10
+windows-corpus-build            -          -          -          -           -           -      250
+windows-corpus                  -          -          -          -           -           -      65
+windows-driver-links            -          -          -          -           -           -      35
 
-# sanitizers.yml: the corpus target under one sanitizer, building its test
-# binary, as one conformance shard of three or the rest of the target.
+# compiler/Makefile's build stage, the gate-profile compiler alone, which the
+# on-request benchmark workflows and `make -C compiler check` run and no job of
+# the gate does. Set from 20 cold builds on hosted Linux
+# (research/investigations/test-economy/time-budgets.md, "Windows I/O host
+# stages and the compiler build stage"), fewer than 20 in each class, so each
+# cell is the rule above on the runs its class has: epyc-7763 (4 runs, slowest
+# 114.29 s) 126.1 s and epyc-9v45 (2 runs, slowest 87.44 s) 99.4 s, rounded up to
+# 5 s, and the two classes with no run, epyc-9v74 and xeon-8573c, take the row's
+# largest. xeon-6975p, a column added after those cells were set, has 13 runs
+# (slowest 98.06 s, 113.3 s by the rule, 115 s rounded up) and takes the larger
+# of the row's largest and that, as every column of a model with fewer than 20
+# runs does (see xeon-8573c above); one run was on a Xeon Platinum 8370C, which
+# has no column. A class takes the rule's value on its own runs once it has 20.
+compiler/build                  130        130        100        130         130         -      -
+
+# proof.yml, on a change to the specification, its draft in spec/next/, the
+# models or the conformance cases: both Lean models' sentence coverage
+# (building and running its checker), the build of both models, their proofs,
+# the scripts that drive the draft's machine and the harnesses, the draft
+# model's theorem table, the older model's run over the conformance cases, the
+# draft's machine on the cases of that fragment, and the draft model's
+# judgment of the syntax of every case. The coverage, build and
+# conformance rows are provisional until 20 runs are recorded: 1.5 times the
+# longest run of the stage's content when they were set, rounded up to 5 s,
+# under the 10 s floor (coverage 2.7 s, build 55.5 s, conformance run 5.2 s).
+# The build stage runs under three labels (.github/proof-check.sh). With
+# nothing restored it is `proof-build`, held to the row of that name. A build
+# that restored the Lake build directory a run on main kept rebuilds the
+# modules whose source changed since and every module that imports one of
+# them. Before the build, the script counts the modules and estimates the
+# time using their previous build intervals. It labels a restore
+# `proof-build-cached-wide` if either exceeds a third of the model or the
+# cache has no source record, and uses the row of `proof-build` (run-check.pl
+# --row). Other restores use `proof-build-cached` and its own row. A change to a
+# module most others import rebuilds most of the model and costs up to the
+# time of a build from nothing: the merge of item 764 (e41e8aa0b) 60% to 65%
+# of it, part L2's change over main's build 39.5% to 43.5%
+# (research/investigations/test-economy/proof-build-cache.md, "The build's
+# time by how much a change rebuilds"). The label keeps the rows apart, so a
+# row is recomputed from the builds that belong to it. On 2026-12-08, each cell
+# of both rows was set to the larger of its previous value and the rule over
+# item 912's ten hosted jobs (edits: 48117661778, 48117669403, 48117677446,
+# 48117684869; replays of main's merges: 48120587829, 48120560733,
+# 48120601423, 48120577487, 48120594526, 48120570217; the seconds are in
+# proof-build-rebuilds-2026-12-08.tsv beside that record), as follows.
+#
+# `proof-build` had 170, 170, 155, 170 and 170 s, the owner's raise of
+# 2026-12-08 (item 504, from 115 s) from part L2's builds of main from
+# nothing, 117.4 to 220.9 s over the classes. Builds from nothing of e41e8aa0b
+# (233 modules) took 170.2 and 180.3 s on epyc-9v74 (205 s by the rule), 150.1
+# s on epyc-9v45 (170), 165.0 and 197.9 s on xeon-8573c (235) and 145.2 to
+# 147.0 s on xeon-6975p (165 by its own runs, 205 as an owner-added column,
+# which takes the larger of that and the row's largest class value);
+# epyc-7763 had no run and took the row's largest, 235. The classes were
+# short of the rule's 20 runs by 18, 19, 18, 16 and 20 (epyc-9v74,
+# epyc-9v45, xeon-8573c, xeon-6975p, epyc-7763). A regular recompute requires
+# at least 20 eligible builds of main per CPU model and uses up to the 50 most
+# recent eligible runs. epyc-7763's 235 s was 14 s above main's build from
+# nothing on that class at 7d2b357c2 (220.9 s, 225 modules). Item 912's
+# control job built the then-current model (253 modules) from nothing on
+# two xeon-8573c hosts in 184.3 and 222.8 s (runs 48135207529 and 48135213651); those
+# are not in the sample the cells were computed from, and 235 s is 12 s (5%)
+# above the slower, so a build from nothing on a slow machine of that class is
+# close to it; the rule over all five builds of that class gives 285 s
+# (research/investigations/test-economy/proof-build-cache.md, "The control
+# job").
+# On 2026-12-12 the owner provisionally raised epyc-9v45 from 170 to 270 s
+# after a 243.43 s build in the ordinary proof-stage sequence (48965303818),
+# and xeon-6975p from 205 to 290 s after two builds of main on one host
+# (251.93 and 257.32 s in 48963843126). The new largest Linux cell is 290 s.
+# See "Build budgets after the classifier change" in the same research record.
+#
+# `proof-build-cached` was first set once on 2026-12-08 by the rule from 24
+# runs of a temporary workflow of item 806, after a leaf file or the module
+# most others imported (70 modules then) had a theorem appended
+# (research/investigations/test-economy/proof-build-cache.md); the owner raised
+# it the same day (item 504) to 100, 75, 75, 100 and 100 s from part L2's
+# change to the syntax model's shared files over a build of main (51.0 to 87.4
+# s on the four classes timed). That change rebuilds 89 of 245 modules, so it
+# is a wide build now and no longer a reading of this row. The rule over the
+# ten jobs' builds that rebuilt at most a third and changed something gives
+# epyc-7763 75 s (7 runs), epyc-9v74 60 (11), epyc-9v45 45 (7), xeon-8573c 70
+# (11; an owner-added column, so the row's largest, 75) and xeon-6975p 60
+# (22), each lower than the cell, so the cells stay. No change that rebuilds
+# just under a third and changes compiled code was timed, and part L2's, at
+# 39.5% to 43.5% of main's build from nothing, is above these values' share of
+# it (30% to 35% on epyc-9v45 and epyc-9v74, the classes of these jobs with a
+# build from nothing), so they are not lowered until main's runs give each
+# class 20 of its own. Each value stays until its class has 20 runs of main;
+# the logs of proof.yml now name the CPU model, which they did not, so those
+# runs can be told by class.
+# On 2026-12-12 the owner provisionally raised epyc-7763 from 100 to 125 s.
+# With count and estimated time both within a third, runs 48973738336 and
+# 48974561163 took 105.62 and 96.67 s. The rule on those readings gives 125 s.
+# They are dispatches, with too few builds of main for a regular recompute
+# (research/investigations/test-economy/proof-build-cache.md, "Build budgets
+# after the classifier change").
+#
+# The theorems and runs rows are new: each was set once by the rule above from the runs of item 489's temporary
+# workflow, whose logs name no CPU model, so every Linux class has that value:
+# of its four runs, theorems took 0.7 s at the slowest, and runs 15.7 s at the
+# slowest and 10.5 s at the median. The runs row is the owner's raise of
+# 2026-12-07 to 45 s (item 496): with part L8's state monitor on the old
+# fragment the stage took 35.0 s on the hosted runner of one check before a
+# merge and 24.9 s on another, where the same cases took 17.8 s without the
+# monitor; the rule above over those two runs gives 45 s. With the monitor
+# on part L2's construct-table rows the stage took 24.1 s on a runner of the
+# fast workflow (run 47990387193), and in one process the cases took 23.6 s
+# with the monitor and 16.8 s without it (run 47990391070), so the port does
+# not make the stage markedly faster and the row keeps 45 s, provisional
+# until 20 runs are recorded (research/investigations/spec-redesign/LEAN-L8.md,
+# "Time"). The syntax row, the draft model's judgment
+# of the overlaid cases by the lexical and grammar rules, is new: it was set
+# once by the rule above from the runs of item 490's temporary workflow that
+# judged every case, whose logs name no CPU model; they took 2.9 s at the
+# slowest, so every Linux class has the 10 s floor.
+proof-coverage                  10         10         10         10          10          -      -
+proof-build                     235        205        270        235         290         -      -
+proof-build-cached              125        75         75         100         100         -      -
+proof-theorems                  10         10         10         10          10          -      -
+proof-conformance               10         10         10         10          10          -      -
+proof-runs                      45         45         45         45          45          -      -
+proof-syntax                    10         10         10         10          10          -      -
+
+# sanitizers.yml: the corpus test executable's build, then one conformance
+# shard of three or the rest of the target under one sanitizer.
+# The new row uses the three paired candidate runs in
+# research/investigations/test-economy/merge-rounds.md (24 successful builds).
+compiler/test-build-sanitized-corpus 155    165        110        165         165         -      -
+
+# The test rows were set when the build was part of the same timed stage.
 # Provisional until 20 runs are recorded on a class: 1.5 times the first run's
 # slowest job (conformance 276 s, programs 315 s, on epyc-7763). Every class with
 # 20 or more runs was set by the former rule on 2026-10-23. xeon-8573c, with 13
 # and 8 runs of the two programs rows, takes the row's largest class value (its
 # own runs give less).
-compiler/corpus-asan-conformance 460        360        260        320         -      -
-compiler/corpus-asan-programs   465        420        290        465         -      -
-compiler/corpus-tsan-conformance 355        365        300        350         -      -
-compiler/corpus-tsan-programs   450        420        310        450         -      -
+# The owner raised the programs cells that full checks of item 483 exceeded on
+# 2026-12-07: corpus-tsan-programs in its 420 cell (epyc-9v74) and its three 450
+# cells (the checks name no CPU model), corpus-asan-programs in its 420 cell
+# (epyc-9v74). Each is 1.1 times the largest job time recorded for the stage
+# (498 s for tsan, 474 s for asan), rounded up to 5 s. Those job times include
+# setup; the stages themselves took 471.8 s and 445.4 s in the check. The cells
+# were not recomputed per CPU model, because the engine's records name none.
+compiler/corpus-asan-conformance 460        360        260        320         460         -      -
+compiler/corpus-asan-programs   465        525        290        465         465         -      -
+compiler/corpus-tsan-conformance 355        365        300        350         365         -      -
+compiler/corpus-tsan-programs   550        550        310        550         550         -      -
 
 # map-sanitizers.yml, on changes to the concurrent map's runtime or test
-map-asan                        35         35         35         35          20     -
-map-tsan                        50         50         50         50          45     -
-
-# compute-regression.yml: the candidate's cold compiler build and, unless the
-# merge-base compiler is restored from the cache of its main commit, that
-# build, at two Cargo jobs; their images, the instrument's slowdown and placement
-# controls with the shifted images the latter builds, and the judgment of each
-# kernel whose two images differ: its null control and the paired comparison,
-# and, for a kernel the comparison failed while its own null control read at
-# the threshold, a retest round of the two. A stage that has no kernel to time
-# does not run and records nothing; the retest rows have the budget of the
-# round they repeat, five kernels at the most.
-performance-candidate-compiler  165        150        135        165         -      -
-performance-baseline-compiler   130        130        130        150         -      -
-performance-candidate-images    10         10         10         10          -      -
-performance-baseline-images     10         10         10         10          -      -
-performance-null                50         50         50         50          -      -
-performance-slow-control        65         65         65         65          -      -
-performance-shifted-images      10         10         10         10          -      -
-performance-placement-control   50         50         50         50          -      -
-performance-comparison          50         50         50         50          -      -
-performance-retest-null         50         50         50         50          -      -
-performance-retest-comparison   50         50         50         50          -      -
+map-asan                        35         35         35         35          35          20     -
+map-tsan                        50         50         50         50          50          45     -

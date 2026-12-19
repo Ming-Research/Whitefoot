@@ -1,0 +1,57 @@
+fn at_least(value: u64, limit: u64) -> result: unit pure contract {
+  requires value >= limit;
+} {
+  return unit;
+}
+
+fn probe(y: u64) -> result: unit pure {
+  doc "forced-cases: ok1 flags y >= 5, each later flag copies the one before; inside the last flag's test, y >= 5 by probes repeated down the chain.";
+  let ok1 = if y >= 5_u64 {
+    give 1_u64;
+  } else {
+    give 0_u64;
+  }
+  let ok2 = if ok1 >= 1_u64 {
+    give 1_u64;
+  } else {
+    give 0_u64;
+  }
+  let ok3 = if ok2 >= 1_u64 {
+    give 1_u64;
+  } else {
+    give 0_u64;
+  }
+  let ok4 = if ok3 >= 1_u64 {
+    give 1_u64;
+  } else {
+    give 0_u64;
+  }
+  let ok5 = if ok4 >= 1_u64 {
+    give 1_u64;
+  } else {
+    give 0_u64;
+  }
+  let ok6 = if ok5 >= 1_u64 {
+    give 1_u64;
+  } else {
+    give 0_u64;
+  }
+  let ok7 = if ok6 >= 1_u64 {
+    give 1_u64;
+  } else {
+    give 0_u64;
+  }
+  let ok8 = if ok7 >= 1_u64 {
+    give 1_u64;
+  } else {
+    give 0_u64;
+  }
+  if ok8 >= 1_u64 {
+    at_least(value: y, limit: 5_u64);
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

@@ -20,6 +20,8 @@ use super::super::model::{
 };
 use super::super::places::{CapturedTerm, CapturedValue};
 use super::super::postcondition::{ParameterDenotation, PostconditionConstantOrigin};
+use super::super::kernel::relation::recording::Site;
+use super::relation_shadow::{RelationSite, recorded, recorded_optional};
 use super::{CheckStop, Checker, ControlCounters, ControlScope, LocalBinding};
 
 pub(super) struct CheckedRequires {
@@ -689,7 +691,18 @@ impl<'unit> Checker<'_, 'unit> {
                 .tree
                 .first_child_with(clause, Production::RangeClause)?
             {
-                range.extend(self.check_range_clause(context, range_clause, bindings)?);
+                let shadow = self.shadow_relation(
+                    RelationSite {
+                        site: Site::Requires,
+                        check_context,
+                        function: Some(function),
+                        bindings: Some(&*bindings),
+                        binder: None,
+                    },
+                    range_clause,
+                );
+                let formed = self.check_range_clause(context, range_clause, bindings);
+                range.extend(recorded_optional(shadow, formed)?);
                 continue;
             }
             let expression = self
@@ -698,47 +711,21 @@ impl<'unit> Checker<'_, 'unit> {
                 .tree
                 .first_child_with(clause, Production::ClauseExpr)?
                 .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
-            self.types
-                .check_range_referent_places(check_context, expression, bindings)?;
-            self.types.declarations.validate_clause_condition(
-                ClauseKind::Requires,
-                clause,
-                expression,
-            )?;
-            let condition = self
-                .check_expression(context, expression, bindings, 0)
-                .map_err(Checker::clause_conditional_repair)?;
-            self.types.validate_clause_checked_forms(
-                ClauseKind::Requires,
-                clause,
-                &condition.expression,
-            )?;
-            if condition.mode != CheckedMode::Own || condition.expression.ty() != CheckedType::Bool
-            {
-                return self.types.declarations.issue_node(
-                    SemanticRule::Op5,
-                    expression,
-                    SemanticIssueKind::InvalidPredicateCondition,
-                );
-            }
-            let root = self
-                .types
-                .build_clause_expression(
+            let shadow = self.shadow_relation(
+                RelationSite {
+                    site: Site::Requires,
                     check_context,
-                    expression,
-                    &condition.expression,
-                    bindings,
-                    &expanded_bindings,
-                )?
-                .into_goal_expression()
-                .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-            requirements.push(CheckedRequirement {
-                template: GoalTemplate::new(root),
-                clause: self.types.declarations.tree.path(clause)?.clone(),
-                subject: None,
-            });
-            requirement_places
-                .push(clause_places.clause(&condition.expression, &mut expanded_definitions));
+                    function: Some(function),
+                    bindings: Some(&*bindings),
+                    binder: None,
+                },
+                expression,
+            );
+            let formed =
+                self.check_requirement(context, clause, expression, bindings, &expanded_bindings);
+            let (requirement, condition) = recorded(shadow, formed)?;
+            requirements.push(requirement);
+            requirement_places.push(clause_places.clause(&condition, &mut expanded_definitions));
         }
         let definitions = clause_places
             .bindings()
@@ -756,6 +743,59 @@ impl<'unit> Checker<'_, 'unit> {
             range,
             places: requirement_places,
         })
+    }
+
+    /// [FN-8] forms one requirement `clause` written as `expression`, and
+    /// the checked condition its places are formed from.
+    fn check_requirement(
+        &mut self,
+        context: FunctionContext<'_, '_>,
+        clause: NodeId,
+        expression: NodeId,
+        bindings: &mut HashMap<DeclarationId, LocalBinding>,
+        expanded_bindings: &HashMap<BindingId, ExpandedClauseExpression>,
+    ) -> Result<(CheckedRequirement, CheckedExpression), CheckStop> {
+        let check_context = context.check_context;
+        self.types
+            .check_range_referent_places(check_context, expression, bindings)?;
+        self.types.declarations.validate_clause_condition(
+            ClauseKind::Requires,
+            clause,
+            expression,
+        )?;
+        let condition = self
+            .check_expression(context, expression, bindings, 0)
+            .map_err(Checker::clause_conditional_repair)?;
+        self.types.validate_clause_checked_forms(
+            ClauseKind::Requires,
+            clause,
+            &condition.expression,
+        )?;
+        if condition.mode != CheckedMode::Own || condition.expression.ty() != CheckedType::Bool
+        {
+            return self.types.declarations.issue_node(
+                SemanticRule::Op5,
+                expression,
+                SemanticIssueKind::InvalidPredicateCondition,
+            );
+        }
+        let root = self
+            .types
+            .build_clause_expression(
+                check_context,
+                expression,
+                &condition.expression,
+                bindings,
+                expanded_bindings,
+            )?
+            .into_goal_expression()
+            .ok_or(SemanticCompilerFailure::InvalidResolution)?;
+        let requirement = CheckedRequirement {
+            template: GoalTemplate::new(root),
+            clause: self.types.declarations.tree.path(clause)?.clone(),
+            subject: None,
+        };
+        Ok((requirement, condition.expression))
     }
 
     /// The contract-conditional OWN-1 bare-affine repair [#35]. OWN-1's
@@ -791,6 +831,41 @@ impl<'unit> Checker<'_, 'unit> {
                 | CheckedIntegerOperation::SubtractExact
                 | CheckedIntegerOperation::MultiplyExact
         )
+    }
+
+    /// [FN-8]'s judgment of an integer row, whose totality its operand type
+    /// does not change: an exact row other than the affine three traps.
+    pub(super) const fn clause_admits_integer_row(operation: CheckedIntegerOperation) -> bool {
+        !operation.is_exact() || Self::clause_affine_operation(operation)
+    }
+
+    /// [FN-8]'s judgment of one row at its selected types: a clause applies
+    /// only "a non-trapping, total operation-table row with effect `pure`".
+    ///
+    /// Of the exact integer rows only the affine three read as total
+    /// [`Checker::clause_affine_operation`], an exact conversion is total
+    /// only where every source value converts [OP-6], and an element read
+    /// traps outside its run; every other row is pure and total.
+    pub(super) fn clause_admits_row(row: &GoalOperation) -> bool {
+        match row {
+            GoalOperation::Integer { operation, .. } => Self::clause_admits_integer_row(*operation),
+            GoalOperation::NumericConversion {
+                mode: CheckedConversionMode::Exact,
+                source,
+                destination,
+            } => source.converts_totally_to(*destination),
+            GoalOperation::ArrayIndex { .. }
+            | GoalOperation::BufferIndex { .. }
+            | GoalOperation::RunIndex { .. } => false,
+            GoalOperation::Float { .. }
+            | GoalOperation::NumericConversion { .. }
+            | GoalOperation::Reinterpret { .. }
+            | GoalOperation::Boolean(_)
+            | GoalOperation::ValueEquality { .. }
+            | GoalOperation::ArrayMeasure { .. }
+            | GoalOperation::BufferMeasure { .. }
+            | GoalOperation::ContainerMeasure { .. } => true,
+        }
     }
 }
 
@@ -1000,7 +1075,7 @@ impl<'unit> DeclarationInventory<'unit> {
     ) -> Result<(), CheckStop> {
         let operator = self.infix_operator_node(tail)?;
         let operation = self.infix_operation(operator)?;
-        if operation.is_exact() && !Checker::clause_affine_operation(operation) {
+        if !Checker::clause_admits_integer_row(operation) {
             return self.invalid_clause(clause, entry);
         }
         let left = self
@@ -1054,10 +1129,11 @@ impl<'unit> DeclarationInventory<'unit> {
         };
         let spelling = crate::operation_family_spelling(operation)
             .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-        if matches!(
-            spelling,
-            "ineg" | "iabs" | "ishl" | "ishr" | "buffer_new" | "box_new"
-        ) {
+        // `buffer_new` and `box_new` allocate, so their effect is not `pure`.
+        if matches!(spelling, "buffer_new" | "box_new")
+            || super::expressions::calls::named_integer_operation(spelling)
+                .is_some_and(|operation| !Checker::clause_admits_integer_row(operation))
+        {
             return self.invalid_clause(clause, entry);
         }
         if let Some(arguments) = self.tree.first_child_with(call, Production::AtomList)? {
@@ -2527,12 +2603,16 @@ impl<'unit> TypeContext<'unit> {
         expression: &CheckedExpression,
     ) -> Result<(), CheckStop> {
         if let CheckedExpression::NumericConversion {
-            mode: CheckedConversionMode::Exact,
+            mode,
             source,
             destination,
             ..
         } = expression
-            && !source.converts_totally_to(*destination)
+            && !Checker::clause_admits_row(&GoalOperation::NumericConversion {
+                mode: *mode,
+                source: *source,
+                destination: *destination,
+            })
         {
             return self.declarations.invalid_clause(clause, entry);
         }

@@ -1,0 +1,20 @@
+fn not_four(value: u64) -> result: unit pure contract {
+  requires value != 4_u64;
+} {
+  return unit;
+}
+
+fn probe(x: u64, cells: &[u64]) -> result: unit pure contract {
+  requires x != 2_u64;
+  requires x <= 1000_u64;
+  requires forall zero(k in 0_u64..cells^.len): cells^[k] == 0_u64;
+} {
+  doc "The same obligation as op17-pos-disequality-scales-through-a-product, in a function that also states a range clause: whether a function has a range clause changes no verdict, so both are accepted.";
+  let doubled = 2_u64 * x;
+  not_four(value: doubled);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

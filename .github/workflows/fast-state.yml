@@ -1,0 +1,35 @@
+# Keep separate test and lint builds for fast.yml after each push to main.
+name: fast-state
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# One at a time; a newer push makes an older build of main not worth ending.
+concurrency:
+  group: fast-state
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  hosted:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        role: [static, tests]
+    env:
+      CARGO_INCREMENTAL: 1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/fast-cache
+        with:
+          role: ${{ matrix.role }}

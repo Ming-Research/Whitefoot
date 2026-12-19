@@ -1,0 +1,19 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+nocopy struct Parcel {
+  count: u64;
+}
+
+fn weigh(view: &u64, parcel: Parcel) -> result: u64 reads(view) {
+  let seen = view^;
+  return seen;
+}
+
+fn main() -> status: ExitStatus pure {
+  doc "EXEC-3: the move argument writes parcel and everything under it, and the read is of another owner, so the pair is proved disjoint by its roots and the call is admitted.";
+  let parcel = Parcel(count: 1_u64);
+  let other = Parcel(count: 2_u64);
+  let total = weigh(view: &other.count, parcel: move parcel);
+  return exit_status(code: 0_u8);
+}

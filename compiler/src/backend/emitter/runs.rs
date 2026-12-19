@@ -1159,6 +1159,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
             // that branches back.
             cleanup::emit_cleanup(
                 self.program,
+                self.cleanup,
                 &mut self.output,
                 &mut self.temporary,
                 element,
@@ -1436,7 +1437,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
                 ..
             }
         ) {
-            let helper = cleanup::run_drop_helper(self.program, referent)?
+            let helper = cleanup::run_drop_helper(self.program, self.cleanup, referent)?
                 .ok_or(BackendFailure::InvalidIr)?;
             self.output.symbol(&helper);
             writeln!(

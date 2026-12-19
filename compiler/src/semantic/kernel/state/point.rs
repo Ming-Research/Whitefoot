@@ -1,0 +1,376 @@
+//! Values at a point: what a place, a root's path, or a relation's read holds
+//! there.
+
+use super::super::relation::{Linear, Read, Root, Step as ReadStep, Version};
+use super::table::Subscripts;
+use super::types::Named;
+use super::values::{Path, Step, ValueId};
+use super::{Point, State, StateFailure};
+use crate::ir::{
+    IrAnalysisInstruction, IrInstruction, IrIntegerOperation, IrOperation, IrPlaceId, IrRootId, IrRootKey,
+    IrValueId,
+};
+use crate::semantic::CheckedPlaceRoot;
+use crate::semantic::model::{BindingId, CheckedType};
+
+/// Where a read's steps begin.
+#[derive(Clone, Debug)]
+pub(crate) enum ReadBase {
+    /// A value: the steps select parts of it.
+    Value(ValueId),
+    /// A root's storage at a path, read at entry or at a point.
+    Root {
+        root: IrRootId,
+        path: Path,
+        entry: bool,
+        at: Point,
+    },
+}
+
+impl State<'_> {
+    #[cfg(test)]
+    pub(crate) fn reference_path(&mut self, value: IrValueId) -> Result<Option<(IrRootId, Path)>, StateFailure> {
+        let Some(targets) = self.path_targets(value, &mut Vec::new())? else { return Ok(None) };
+        let [(root, raw)] = targets.as_slice() else { return Ok(None) };
+        let named = self.root_named(*root)?;
+        Ok(self.convert(named, raw, Subscripts::Classes, None)?.map(|path| (*root, path)))
+    }
+    /// The value at a place at `point`, where it names one place; a place
+    /// through a reference that names several, or none known, has none.
+    pub(crate) fn place_value(&mut self, point: Point, place: IrPlaceId) -> Result<Option<ValueId>, StateFailure> {
+        let Some((root, path)) = self.place_path(point, place, usize::MAX)? else {
+            return Ok(None);
+        };
+        self.value_at(point, root, &path)
+    }
+
+    /// The one root a place names at `point` and the path below it of the
+    /// place's first `keep` steps; `None` where it names several or none.
+    pub(crate) fn place_path(
+        &mut self,
+        point: Point,
+        place: IrPlaceId,
+        keep: usize,
+    ) -> Result<Option<(IrRootId, Path)>, StateFailure> {
+        let Some(targets) = self.resolve_place(place, point)? else {
+            return Ok(None);
+        };
+        let [(root, raw)] = targets.as_slice() else {
+            return Ok(None);
+        };
+        let steps = self
+            .form
+            .analysis
+            .places
+            .get(place.index())
+            .map_or(0, |place| place.steps.len());
+        // A place through a reference resolves its first step, the referent,
+        // to the path the reference names, so the steps after it end the raw
+        // path.
+        let dropped = steps.saturating_sub(keep);
+        let Some(cut) = raw.len().checked_sub(dropped) else {
+            return Ok(None);
+        };
+        let root = *root;
+        let start = self.root_named(root)?;
+        Ok(self
+            .convert(start, &raw[..cut], Subscripts::Classes, None)?
+            .map(|path| (root, path)))
+    }
+
+    /// The checked type the value at `path` below `root` has.
+    pub(crate) fn path_type(&self, root: IrRootId, path: &[Step]) -> Result<Option<CheckedType>, StateFailure> {
+        let Some(named) = self.root_named(root)? else {
+            return Ok(None);
+        };
+        Ok(self.types.walk(named, path, |key| self.values.ty(key))?.ty())
+    }
+
+    /// The roots a place may name at `point`, through the references it
+    /// reads there; `None` where they are not known.
+    pub(crate) fn place_roots(&mut self, point: Point, place: IrPlaceId) -> Result<Option<Vec<IrRootId>>, StateFailure> {
+        Ok(self
+            .resolve_place(place, point)?
+            .map(|targets| targets.into_iter().map(|(root, _)| root).collect()))
+    }
+
+    /// The value `root` holds at `path` at `point`, where it holds one.
+    pub(crate) fn value_at(&mut self, point: Point, root: IrRootId, path: &[Step]) -> Result<Option<ValueId>, StateFailure> {
+        match self.content_at(root, point) {
+            Some(content) => Ok(Some(self.leaf(content, path.to_vec())?)),
+            None => Ok(None),
+        }
+    }
+
+    /// The value `root` held at `path` where the body was entered.
+    pub(crate) fn entry_value(&mut self, root: IrRootId, path: &[Step]) -> Result<Option<ValueId>, StateFailure> {
+        match self.entry_content(root) {
+            Some(content) => Ok(Some(self.leaf(content, path.to_vec())?)),
+            None => Ok(None),
+        }
+    }
+
+    /// The value a relation's read [REL-1] names at `point`: a parameter's or
+    /// a local binding's path, at entry or at the point, or the application
+    /// of a row to the values of its operands. Every other root names no
+    /// storage of the state, and a pages or whole-selection step names no
+    /// value here. A read keys a `Box`'s `inner` as field 0; the read's steps
+    /// are walked down what the root names, and field 0 of a `Box` selects
+    /// its content, as the table keys it.
+    pub(crate) fn value_of(&mut self, point: Point, read: &Read) -> Result<Option<ValueId>, StateFailure> {
+        let mut subscripts = Vec::new();
+        for step in &read.steps {
+            if let ReadStep::Index(offset) = step {
+                let Some(index) = self.linear_value(point, offset)? else {
+                    return Ok(None);
+                };
+                subscripts.push(index);
+            }
+        }
+        self.read_binding(point, read, &subscripts)
+    }
+
+    /// Read with subscripts already resolved by the input's binder.
+    pub(crate) fn read_binding(&mut self, point: Point, read: &Read, subscripts: &[ValueId]) -> Result<Option<ValueId>, StateFailure> {
+        let binding = match &read.root {
+            Root::Parameter(position) => self.parameter_binding(*position),
+            Root::Local(binding) => Some(*binding),
+            Root::Apply(application) => {
+                let mut operands = Vec::with_capacity(application.operands.len());
+                for operand in &application.operands {
+                    let Some(value) = self.linear_value(point, operand)? else {
+                        return Ok(None);
+                    };
+                    operands.push(value);
+                }
+                let Some(applied) = super::super::sources::operations::application(self, &application.row, operands)?
+                else {
+                    return Ok(None);
+                };
+                return self.read_from(ReadBase::Value(applied), &read.steps, subscripts);
+            }
+            _ => None,
+        };
+        let Some(binding) = binding else {
+            return Ok(None);
+        };
+        let Some(base) = self.binding_base(point, binding, read)? else {
+            return Ok(None);
+        };
+        let steps = match (&base, read.steps.first()) {
+            (_, Some(ReadStep::Referent)) => &read.steps[1..],
+            _ => read.steps.as_slice(),
+        };
+        self.read_from(base, steps, subscripts)
+    }
+
+    /// Where a read of `binding` begins: the place its reference names at
+    /// `point`, for a read through a reference variable that is not at
+    /// entry, and otherwise the binding's own storage.
+    fn binding_base(&mut self, point: Point, binding: BindingId, read: &Read) -> Result<Option<ReadBase>, StateFailure> {
+        let holder = self.root_of(IrRootKey::Holder(binding));
+        let storage = self.root_of(IrRootKey::Storage(CheckedPlaceRoot::Binding(binding)));
+        let entry = read.version == Version::Entry;
+        if let (Some(holder), Some(ReadStep::Referent)) = (holder, read.steps.first())
+            && !entry
+        {
+            let Some(content) = self.content_at(holder, point) else {
+                return Ok(None);
+            };
+            let Some(targets) = self.holder_targets(content, &mut Vec::new())? else {
+                return Ok(None);
+            };
+            let [(root, raw)] = targets.as_slice() else {
+                return Ok(None);
+            };
+            let root = *root;
+            let start = self.root_named(root)?;
+            let Some(path) = self.convert(start, raw, Subscripts::Classes, None)? else {
+                return Ok(None);
+            };
+            return Ok(Some(ReadBase::Root {
+                root,
+                path,
+                entry,
+                at: point,
+            }));
+        }
+        Ok(storage.map(|root| ReadBase::Root {
+            root,
+            path: Vec::new(),
+            entry,
+            at: point,
+        }))
+    }
+
+    /// The value a read's `steps` select below `base`, `subscripts` holding
+    /// the value of each of its subscripts in order; `None` where a step
+    /// names no value here. A step that names no part of what it is applied
+    /// to is a defect of the read or of the table.
+    pub(crate) fn read_from(
+        &mut self,
+        base: ReadBase,
+        steps: &[ReadStep],
+        subscripts: &[ValueId],
+    ) -> Result<Option<ValueId>, StateFailure> {
+        let mut subscripts = subscripts.iter().copied();
+        let (mut at, mut path) = match &base {
+            ReadBase::Value(value) => match self.values.ty(*value) {
+                Some(ty) => (Named::Value(ty), Vec::new()),
+                None if steps.is_empty() => return Ok(Some(*value)),
+                None => return Ok(None),
+            },
+            ReadBase::Root { root, path, .. } => {
+                let Some(named) = self.root_named(*root)? else {
+                    return Ok(None);
+                };
+                (self.types.walk(named, path, |key| self.values.ty(key))?, path.clone())
+            }
+        };
+        let below = path.len();
+        for step in steps {
+            let step = match step {
+                ReadStep::Field(0) if at.ty().is_some_and(|ty| self.types.is_box(ty)) => Step::Deref,
+                ReadStep::Field(field) => Step::Field(*field),
+                ReadStep::Payload { variant, field } => Step::Payload {
+                    variant: *variant,
+                    field: *field,
+                },
+                ReadStep::Measure(measure) => Step::Measure(*measure),
+                ReadStep::Tag => Step::Tag,
+                ReadStep::Index(_) => {
+                    let Some(index) = subscripts.next() else {
+                        return Ok(None);
+                    };
+                    if self.types.is_map(at) {
+                        Step::Key(index)
+                    } else {
+                        Step::Index(index)
+                    }
+                }
+                ReadStep::Referent | ReadStep::Pages | ReadStep::WholeSelection => return Ok(None),
+            };
+            at = self.types.step(at, &step, |key| self.values.ty(key))?;
+            path.push(step);
+        }
+        match base {
+            ReadBase::Value(value) => Ok(Some(self.sub(value, path[below..].to_vec())?)),
+            ReadBase::Root {
+                root, entry: true, ..
+            } => self.entry_value(root, &path),
+            ReadBase::Root { root, at: point, .. } => self.value_at(point, root, &path),
+        }
+    }
+
+    /// The value of an affine sum of reads at `point`.
+    pub(crate) fn linear_value(&mut self, point: Point, linear: &Linear<Read>) -> Result<Option<ValueId>, StateFailure> {
+        let mut terms = Vec::with_capacity(linear.terms.len());
+        for (read, coefficient) in &linear.terms {
+            let Some(value) = self.value_of(point, read)? else {
+                return Ok(None);
+            };
+            terms.push((value, *coefficient));
+        }
+        self.affine(&terms, linear.constant)
+    }
+
+    /// The value of `terms + constant`, each coefficient 1 or -1, through
+    /// the exact `+` and `-` rows at the integer type of a term whose
+    /// coefficient is 1: one value for one sum, as the program's own
+    /// application of those rows to those operands is [OP-17]. `None` for
+    /// any other sum.
+    pub(crate) fn affine(&mut self, terms: &[(ValueId, i128)], constant: i128) -> Result<Option<ValueId>, StateFailure> {
+        let Some(start) = terms.iter().position(|(_, coefficient)| *coefficient == 1) else {
+            return Ok(None);
+        };
+        let (first, _) = terms[start];
+        let Some(CheckedType::Integer(ty)) = self.values.ty(first) else {
+            return Ok(None);
+        };
+        let Some(operand_type) = self.ir_type(CheckedType::Integer(ty)) else {
+            return Ok(None);
+        };
+        let row = |operation| IrOperation::Integer {
+            operation,
+            operand_type,
+            arguments: vec![IrValueId(0); 2],
+        };
+        let mut value = first;
+        for (position, (term, coefficient)) in terms.iter().enumerate() {
+            if position == start {
+                continue;
+            }
+            let operation = match coefficient {
+                1 => IrIntegerOperation::AddExact,
+                -1 => IrIntegerOperation::SubtractExact,
+                _ => return Ok(None),
+            };
+            value = self.apply_row(&row(operation), vec![value, *term]);
+            self.values.note_type(value, CheckedType::Integer(ty))?;
+        }
+        if constant != 0 {
+            let operation = if constant > 0 {
+                IrIntegerOperation::AddExact
+            } else {
+                IrIntegerOperation::SubtractExact
+            };
+            let Some(magnitude) = constant.checked_abs() else {
+                return Ok(None);
+            };
+            let Some(magnitude) = self.constant(ty, magnitude)? else {
+                return Ok(None);
+            };
+            value = self.apply_row(&row(operation), vec![value, magnitude]);
+            self.values.note_type(value, CheckedType::Integer(ty))?;
+        }
+        Ok(Some(value))
+    }
+
+    pub(super) fn root_of(&self, key: IrRootKey) -> Option<IrRootId> {
+        self.form
+            .analysis
+            .roots
+            .iter()
+            .position(|root| root.key == key)
+            .and_then(IrRootId::from_index)
+    }
+
+    /// The binding of the function's parameter at `position`: the entry
+    /// block gives each parameter's storage root its entry content in
+    /// parameter order.
+    pub(super) fn parameter_binding(&self, position: u32) -> Option<BindingId> {
+        self.entry_roots()
+            .filter_map(|root| match self.form.analysis.roots.get(root.index())?.key {
+                IrRootKey::Storage(CheckedPlaceRoot::Binding(binding)) => Some(binding),
+                _ => None,
+            })
+            .nth(position as usize)
+    }
+
+    /// The roots the entry block gives an entry content, in order.
+    pub(super) fn entry_roots(&self) -> impl Iterator<Item = IrRootId> + '_ {
+        self.form
+            .blocks
+            .first()
+            .into_iter()
+            .flat_map(|block| &block.instructions)
+            .filter_map(|instruction| match instruction {
+                IrInstruction::Analysis(IrAnalysisInstruction::EntryContent { root, .. }) => Some(*root),
+                _ => None,
+            })
+    }
+
+    /// The content a root holds where the body is entered.
+    pub(super) fn entry_content(&self, root: IrRootId) -> Option<crate::ir::IrValueId> {
+        self.form.blocks.first().and_then(|block| {
+            block.instructions.iter().find_map(|instruction| match instruction {
+                IrInstruction::Analysis(IrAnalysisInstruction::EntryContent { result, root: entered })
+                    if *entered == root =>
+                {
+                    Some(*result)
+                }
+                _ => None,
+            })
+        })
+    }
+}

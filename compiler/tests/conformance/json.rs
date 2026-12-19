@@ -4,8 +4,8 @@
 //! the same bytes `runner.py` reads rather than a Rust-side copy of the
 //! corpus. This closed manifest format needs no additional parser dependency: it
 //! reads exactly the closed value set one manifest line uses — object, array,
-//! string, unsigned integer, and `true` — and refuses everything else instead
-//! of guessing. A manifest line the reader cannot read is a corpus defect the
+//! string, unsigned integer, and `true` — with the `null` a verdict ledger
+//! line may write, and refuses everything else instead of guessing. A manifest line the reader cannot read is a corpus defect the
 //! adapter must report, never silently skip.
 
 use std::collections::BTreeMap;
@@ -23,6 +23,9 @@ pub enum Value {
     Integer(u64),
     /// The literal `true`; the manifest writes no other boolean.
     True,
+    /// The literal `null`, which the verdict ledger's obligation pairs write
+    /// for an end with no obligation (`spec/next/README.md`).
+    Null,
 }
 
 impl Value {
@@ -113,14 +116,15 @@ impl Reader<'_> {
             b'{' => self.object(),
             b'[' => self.array(),
             b'"' => self.string().map(Value::String),
-            b't' => {
-                if self.bytes[self.cursor..].starts_with(b"true") {
-                    self.cursor += 4;
-                    Ok(Value::True)
-                } else {
-                    Err(format!("unknown literal at offset {}", self.cursor))
-                }
+            b't' if self.bytes[self.cursor..].starts_with(b"true") => {
+                self.cursor += 4;
+                Ok(Value::True)
             }
+            b'n' if self.bytes[self.cursor..].starts_with(b"null") => {
+                self.cursor += 4;
+                Ok(Value::Null)
+            }
+            b't' | b'n' => Err(format!("unknown literal at offset {}", self.cursor)),
             byte if byte.is_ascii_digit() => self.integer(),
             byte => Err(format!(
                 "unsupported value {:?} at offset {}",

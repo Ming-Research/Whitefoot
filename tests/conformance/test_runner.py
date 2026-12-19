@@ -12,14 +12,15 @@ import runner
 
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-SPEC = ROOT / runner.ACTIVE_SPEC
+CORE, APPENDIX = runner.ACTIVE_SPEC
 
 
 def copy_authorities(directory: Path) -> None:
-    """Copy the active specification, which is its own identity."""
-    active = directory / runner.ACTIVE_SPEC
-    active.parent.mkdir(parents=True, exist_ok=True)
-    active.write_bytes(SPEC.read_bytes())
+    """Copy the active specification's files, which are their own identity."""
+    for part in runner.ACTIVE_SPEC:
+        active = directory / part
+        active.parent.mkdir(parents=True, exist_ok=True)
+        active.write_bytes((ROOT / part).read_bytes())
 
 
 class ActiveSpecificationTests(unittest.TestCase):
@@ -55,18 +56,34 @@ class ActiveSpecificationTests(unittest.TestCase):
 
             rules, name = runner.spec_rule_ids(directory)
 
-            self.assertEqual(name, runner.ACTIVE_SPEC.name)
+            self.assertEqual(name, "spec/kernel-spec.md + spec/kernel-appendix.md")
             self.assertIn("PROG-2", rules)
             self.assertNotIn("FAKE-1", rules)
 
     def test_missing_stable_active_specification_fails_closed(self):
+        for part in runner.ACTIVE_SPEC:
+            with self.subTest(part=str(part)), tempfile.TemporaryDirectory() as temporary:
+                directory = Path(temporary)
+                self.make_repository(directory)
+                (directory / part).unlink()
+
+                with self.assertRaises(FileNotFoundError):
+                    runner.spec_rule_ids(directory)
+
+    def test_a_rule_the_appendix_defines_is_a_rule_of_the_specification(self):
+        # The appendix's bytes follow the core's, so a rule it defines is a
+        # rule of the specification, and a core reference to it resolves.
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
             self.make_repository(directory)
-            (directory / runner.ACTIVE_SPEC).unlink()
+            (directory / APPENDIX).write_text("[APX-1] An appendix rule.\n")
+            core = directory / CORE
+            core.write_bytes(core.read_bytes() + b"\nSee [APX-1].\n")
 
-            with self.assertRaises(FileNotFoundError):
-                runner.spec_rule_ids(directory)
+            rules, _ = runner.spec_rule_ids(directory)
+
+            self.assertIn("APX-1", rules)
+            self.assertIn("PROG-2", rules)
 
     def test_sub_rule_ids_are_recognized(self):
         # Forward compatibility for the migration that introduces `[FAM-N.Sk]`
@@ -75,7 +92,7 @@ class ActiveSpecificationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
             self.make_repository(directory)
-            active = directory / runner.ACTIVE_SPEC
+            active = directory / CORE
             active.write_bytes(active.read_bytes() + b"\n[ENT-3.S10] sub-rule body.\n")
 
             rules, _ = runner.spec_rule_ids(directory)
@@ -239,6 +256,73 @@ class ManifestValidationTests(unittest.TestCase):
                     case["expect"] = {"kind": "reject", "rule": "PROG-2", "span": span}
                     with self.assertRaisesRegex(ValueError, "span"):
                         runner.validate_manifest([case], [], directory, cases)
+
+    def test_each_malformed_expectation_reports_exactly_its_errors(self):
+        # Each fixture is one case and its source, with the exact error lines
+        # validate_manifest gives, or none. They pin the checks of a case's
+        # rules and EXPECT, which the draft specification's ledger check
+        # (.github/check-spec-next.py) shares with the manifest.
+        diagnostic = self.diagnostic()
+        later = self.diagnostic(3, 4)
+        fixtures = [
+            ("ordered diagnostics", "file", ["GRAM-3"],
+             {"kind": "reject", "diagnostics": [diagnostic, later]}, []),
+            ("diagnostics out of order", "file", ["GRAM-3"],
+             {"kind": "reject", "diagnostics": [later, diagnostic]},
+             ["sample: diagnostics must be in source ordinal and byte order"]),
+            ("diagnostics not a list", "file", ["GRAM-3"],
+             {"kind": "reject", "diagnostics": "GRAM-3"},
+             ["sample: diagnostics must be a nonempty list"]),
+            ("a diagnostic without coordinates", "file", ["GRAM-3"],
+             {"kind": "reject", "diagnostics": [{"rule": "GRAM-3"}]},
+             ["sample: diagnostics[0]: fields must be rule, source_ordinal, byte_start, "
+              "byte_end and optional expected",
+              "sample: diagnostics[0]: coordinate fields must be nonnegative integers"]),
+            ("a diagnostic in the second module source", "modules", ["GRAM-3"],
+             {"kind": "reject", "diagnostics": [{**diagnostic, "source_ordinal": 1}]}, []),
+            ("a span on a module-form case", "modules", ["PROG-2"],
+             {"kind": "reject", "rule": "PROG-2", "span": {"start": 0, "end": 1}},
+             ["sample: span requires a single .wf source"]),
+            ("a span past the source's end", "file", ["PROG-2"],
+             {"kind": "reject", "rule": "PROG-2", "span": {"start": 0, "end": 4}},
+             ["sample: span exceeds source byte length"]),
+            ("a reject rule missing from rules", "file", ["PROG-2"],
+             {"kind": "reject", "rule": "TYPE-6"},
+             ["sample: reject rule must appear in case rules"]),
+            ("a diagnostic rule missing from rules", "file", ["PROG-2"],
+             {"kind": "reject", "diagnostics": [diagnostic]},
+             ["sample: diagnostics[0]: reject rule must appear in case rules"]),
+            ("an unknown rule id", "file", ["PROG-2", "NOPE-1"], {"kind": "accept"},
+             ["sample: unknown rules: NOPE-1"]),
+            ("a sub-id citation", "file", ["ENT-3.S7"], {"kind": "accept"}, []),
+            ("empty rules", "file", [], {"kind": "accept"},
+             ["sample: rules must be a nonempty list"]),
+            ("rules not a list", "file", "PROG-2", {"kind": "accept"},
+             ["sample: rules must be a nonempty list"]),
+            ("an unknown kind", "file", ["PROG-2"], {"kind": "maybe"},
+             ["sample: invalid expectation 'maybe'"]),
+            ("a run without an integer exit", "file", ["PROG-2"], {"kind": "run", "exit": "0"},
+             ["sample: run expectation requires an integer exit"]),
+        ]
+        for name, form, rules, expect, expected in fixtures:
+            with self.subTest(fixture=name), tempfile.TemporaryDirectory() as temporary:
+                directory = Path(temporary)
+                cases = self.make_repository(directory)
+                if form == "file":
+                    (cases / "sample.wf").write_bytes(b"abc")
+                else:
+                    (cases / "sample").mkdir()
+                    (cases / "sample" / "modules.wfg").write_text("pkg: [];\n")
+                    (cases / "sample" / "module.wfm").write_text("")
+                case = self.case()
+                case["rules"] = rules
+                case["expect"] = expect
+                try:
+                    runner.validate_manifest([case], [], directory, cases)
+                    errors = []
+                except ValueError as error:
+                    errors = str(error).split("\n  ")[1:]
+                self.assertEqual(errors, expected)
 
     def test_span_is_reject_only_and_single_source_only(self):
         with tempfile.TemporaryDirectory() as temporary:

@@ -1,0 +1,18 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+nocopy struct Parcel {
+  count: u64;
+}
+
+fn weigh(view: &u64, parcel: Parcel) -> result: u64 reads(view) {
+  let seen = view^;
+  return seen;
+}
+
+fn main() -> status: ExitStatus pure {
+  doc "EXEC-3: a consumption is a write of the place and of every place under it, so the move argument and the read of parcel.count are a compared pair with a write, and EFF-5 refuses the call.";
+  let parcel = Parcel(count: 1_u64);
+  let total = weigh(view: &parcel.count, parcel: move parcel);
+  return exit_status(code: 0_u8);
+}

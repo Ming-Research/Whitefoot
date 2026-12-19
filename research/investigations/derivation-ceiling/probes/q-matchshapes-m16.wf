@@ -1,0 +1,83 @@
+fn at_most(value: u64, limit: u64) -> result: unit pure contract {
+  requires value <= limit;
+} {
+  return unit;
+}
+
+fn probe(t: u64, a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64, a6: u64, a7: u64, a8: u64, a9: u64, a10: u64, a11: u64, a12: u64, a13: u64, a14: u64, a15: u64) -> result: unit pure contract {
+  requires a0 <= 100_u64;
+  requires a1 <= 100_u64;
+  requires a2 <= 100_u64;
+  requires a3 <= 100_u64;
+  requires a4 <= 100_u64;
+  requires a5 <= 100_u64;
+  requires a6 <= 100_u64;
+  requires a7 <= 100_u64;
+  requires a8 <= 100_u64;
+  requires a9 <= 100_u64;
+  requires a10 <= 100_u64;
+  requires a11 <= 100_u64;
+  requires a12 <= 100_u64;
+  requires a13 <= 100_u64;
+  requires a14 <= 100_u64;
+  requires a15 <= 100_u64;
+} {
+  doc "join-remedies, wide match: 16 arms each set x to its own value at most 100; the join value's interval proves x <= 100.";
+  let x = 0_u64;
+  match t {
+    0_u64 => {
+      set x = a0;
+    }
+    1_u64 => {
+      set x = a1;
+    }
+    2_u64 => {
+      set x = a2;
+    }
+    3_u64 => {
+      set x = a3;
+    }
+    4_u64 => {
+      set x = a4;
+    }
+    5_u64 => {
+      set x = a5;
+    }
+    6_u64 => {
+      set x = a6;
+    }
+    7_u64 => {
+      set x = a7;
+    }
+    8_u64 => {
+      set x = a8;
+    }
+    9_u64 => {
+      set x = a9;
+    }
+    10_u64 => {
+      set x = a10;
+    }
+    11_u64 => {
+      set x = a11;
+    }
+    12_u64 => {
+      set x = a12;
+    }
+    13_u64 => {
+      set x = a13;
+    }
+    14_u64 => {
+      set x = a14;
+    }
+    else => {
+      set x = a15;
+    }
+  }
+  at_most(value: x, limit: 100_u64);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

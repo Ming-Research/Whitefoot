@@ -24,6 +24,7 @@
 pub(crate) mod affine;
 mod flow;
 mod polynomial;
+mod reliance;
 mod state;
 mod term;
 mod work;
@@ -51,7 +52,7 @@ pub(crate) use term::{
     CountedCaptureSide, MeasureBound, PlaceRoot, TermId, TermKind, ZERO, type_range,
 };
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use super::goal::{ConcreteGoal, GoalExpression};
 use super::model::{
@@ -133,9 +134,18 @@ impl CallTransport {
 /// write reaches [CALL-1, CALL-2, CALL-3].
 #[derive(Clone, Debug, Default)]
 pub(crate) struct EntailmentCallee {
+    /// Whether a call to this callee makes its caller take part in the range
+    /// judgment: the callee states a range requirement or owes a range
+    /// postcondition.
     pub(crate) range_boundary: bool,
-    /// Canonical prelude grow/grow_paged relocation [ENT-5].
-    pub(crate) relocation: bool,
+    /// Whether the callee states a range requirement, which the range
+    /// judgment discharges at each call to it [RANGE-3]; a range
+    /// postcondition is owed at the callee's own exits and supplies facts at
+    /// the call.
+    pub(crate) range_requirements: bool,
+    /// The prelude storage row this callee is [OP-10, OP-11], whose Result
+    /// value cell the state reads in place of the declared row.
+    pub(crate) storage_row: Option<super::kernel::state::StorageRow>,
     pub(crate) parameter_declarations: Vec<crate::DeclarationId>,
     pub(crate) parameter_modes: Vec<CheckedMode>,
     /// Per parameter, the `epsuffix*` of every declared `writes` entry
@@ -143,6 +153,10 @@ pub(crate) struct EntailmentCallee {
     /// path and [OWN-7] compares the result, so a truncated step list would
     /// under-approximate the write.
     pub(crate) parameter_writes: Vec<Vec<Vec<super::model::CheckedEffectStep>>>,
+    /// Per parameter, the `epsuffix*` of every declared `reads` entry rooted
+    /// at it [EFF-1], which a call's accesses substitute as its reads
+    /// [EFF-5]; `None` where the row was formed without its reads.
+    pub(crate) parameter_reads: Option<Vec<Vec<Vec<super::model::CheckedEffectStep>>>>,
     /// Per parameter, the `epsuffix*` of every write the body exhibits
     /// [EFF-2], which a row narrowed to the body's writes would declare;
     /// `None` for a body-less row, whose declared row is all there is.
@@ -151,6 +165,45 @@ pub(crate) struct EntailmentCallee {
 }
 
 impl EntailmentCallee {
+    /// The callee row of one signature, and the prelude storage row its name
+    /// and declaration select, which `is_prelude` decides only for the name
+    /// of a storage row.
+    pub(crate) fn of_signature<Failure>(
+        parameters: impl Iterator<Item = (crate::DeclarationId, CheckedMode, CheckedType)>,
+        writes: &[super::model::CheckedStatePath],
+        exhibited: Option<&[super::model::CheckedStatePath]>,
+        name: &str,
+        is_prelude: impl FnOnce() -> Result<bool, Failure>,
+    ) -> Result<Self, Failure> {
+        let mut callee = Self::from_signature(parameters, writes, exhibited);
+        callee.storage_row = super::kernel::state::StorageRow::of(name, is_prelude)?;
+        Ok(callee)
+    }
+
+    /// The row with its declared `reads` entries, rooted per parameter as
+    /// its writes are.
+    pub(crate) fn with_reads(mut self, reads: &[super::model::CheckedStatePath]) -> Self {
+        self.parameter_reads = Some(
+            self.parameter_declarations
+                .iter()
+                .map(|declaration| {
+                    reads
+                        .iter()
+                        .filter(|path| path.root == *declaration)
+                        .map(|path| path.steps.clone())
+                        .collect()
+                })
+                .collect(),
+        );
+        self
+    }
+
+    /// Canonical prelude grow/grow_paged relocation [ENT-5].
+    pub(crate) fn relocation(&self) -> bool {
+        self.storage_row
+            .is_some_and(super::kernel::state::StorageRow::relocates)
+    }
+
     /// Derives the projection from one callee's parameter modes, declared
     /// types, and declared `writes` regions. A row with no `writes` kills
     /// nothing; a written region reached only through a `&uniq` actual kills
@@ -177,7 +230,9 @@ impl EntailmentCallee {
         };
         Self {
             range_boundary: false,
-            relocation: false,
+            range_requirements: false,
+            storage_row: None,
+            parameter_reads: None,
             parameter_exhibited_writes: exhibited.map(rooted),
             parameter_declarations: parameters
                 .iter()
@@ -401,6 +456,142 @@ pub(crate) struct ProvedRangePartition {
     pub(crate) base: affine::AffineForm,
     pub(crate) stride_nonnegative: DerivationId,
     pub(crate) base_nonnegative: DerivationId,
+}
+
+/// What the permission judgment reads of a proved range partition [PAR-2]:
+/// the loop, the captured range and the exact stride and base images. The
+/// nonnegativity proofs stay with the outcome, in the function's ledger.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct PermissionRangePartition {
+    pub(crate) loop_id: CheckedLoopId,
+    pub(crate) range: super::places::CaptureId,
+    pub(crate) stride: affine::AffineForm,
+    pub(crate) base: affine::AffineForm,
+}
+
+impl From<&ProvedRangePartition> for PermissionRangePartition {
+    fn from(partition: &ProvedRangePartition) -> Self {
+        Self {
+            loop_id: partition.loop_id,
+            range: partition.range,
+            stride: partition.stride.clone(),
+            base: partition.base.clone(),
+        }
+    }
+}
+
+/// [PAR-1] a fact a member's proof uses that an earlier statement of its
+/// block establishes, so the member may not overlap that statement.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct Reliance {
+    /// The latest earlier statement of the block whose fact the proof uses.
+    /// A proof the walk cannot attribute names the statement just before
+    /// the one it stands in.
+    pub(crate) statement: NodePath,
+    /// The obligation's node, or the second statement of a separation
+    /// question.
+    pub(crate) obligation: NodePath,
+    /// The node inside `statement` that establishes the fact, where the walk
+    /// names one there.
+    pub(crate) fact: Option<NodePath>,
+}
+
+/// [PAR-2] a fact an obligation in a counted loop's body uses that only
+/// another iteration establishes, such as the loop's written invariant.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct IterationReliance {
+    /// The obligation's node.
+    pub(crate) obligation: NodePath,
+    /// The node that states or establishes the fact, where the walk names
+    /// one inside the loop.
+    pub(crate) fact: Option<NodePath>,
+}
+
+/// Everything the parallel permission judgment reads of one function's
+/// analysis [PAR-1, PAR-2]: the discharged OP-4 and VIEW-2 outcomes it builds
+/// on, by node, which planned pair range separations the flow proved, and
+/// which earlier statements or other iterations those proofs rest on.
+/// It is drawn from the analysis's own outcomes once the walk ends, and a
+/// proof receipt keeps it whole, so permission reads the same evidence
+/// whether the analysis ran or a receipt stood for it [MOD-8].
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(crate) struct PermissionEvidence {
+    /// For each subscript node, the affine index images of every discharged
+    /// bounds outcome there, in outcome order.
+    pub(crate) bounds: BTreeMap<NodePath, Vec<Vec<ProvedAffineIndexMap>>>,
+    /// For each range formation node, the partitions of every discharged
+    /// formation outcome there, in outcome order.
+    pub(crate) range_formations: BTreeMap<NodePath, Vec<Vec<PermissionRangePartition>>>,
+    /// Whether the flow proved each of the function's planned permission
+    /// separation queries, in the order the function plans them.
+    pub(crate) separations: Vec<bool>,
+    /// For each statement of the body some of whose obligations rest on a
+    /// fact an earlier statement of its block establishes, by the
+    /// statement's node, the latest such statement.
+    pub(crate) members: BTreeMap<NodePath, Reliance>,
+    /// For each planned separation query, in plan order, the latest statement
+    /// before its first whose fact its proof rests on.
+    pub(crate) separation_reliance: Vec<Option<Reliance>>,
+    /// For each counted loop, by its `for_stmt` node, the first body
+    /// obligation that rests on a fact another iteration establishes.
+    pub(crate) iterations: BTreeMap<NodePath, IterationReliance>,
+}
+
+impl PermissionEvidence {
+    /// The evidence one analysis's outcomes give.
+    pub(crate) fn of(
+        obligations: &[ObligationOutcome],
+        separations: &[super::permission::PermissionSeparationProof],
+    ) -> Self {
+        let mut evidence = Self {
+            separations: separations.iter().map(|proof| proof.discharged).collect(),
+            separation_reliance: vec![None; separations.len()],
+            ..Self::default()
+        };
+        for outcome in obligations.iter().filter(|outcome| outcome.discharged) {
+            match outcome.family {
+                ObligationFamily::Bounds => evidence
+                    .bounds
+                    .entry(outcome.node_path.clone())
+                    .or_default()
+                    .push(outcome.affine_index_maps.clone()),
+                ObligationFamily::RangeFormation => evidence
+                    .range_formations
+                    .entry(outcome.node_path.clone())
+                    .or_default()
+                    .push(outcome.range_partitions.iter().map(Into::into).collect()),
+                _ => {}
+            }
+        }
+        evidence
+    }
+
+    /// Whether a bounds outcome at `node` was discharged.
+    pub(crate) fn bound_discharged(&self, node: &NodePath) -> bool {
+        self.bounds.contains_key(node)
+    }
+
+    /// The affine index images of the first discharged bounds outcome at
+    /// `node`, when there is one.
+    pub(crate) fn first_bound_maps(&self, node: &NodePath) -> Option<&[ProvedAffineIndexMap]> {
+        self.bounds
+            .get(node)
+            .and_then(|outcomes| outcomes.first())
+            .map(Vec::as_slice)
+    }
+
+    /// The partitions of every discharged range formation outcome at `node`,
+    /// in outcome order.
+    pub(crate) fn range_partitions(
+        &self,
+        node: &NodePath,
+    ) -> impl Iterator<Item = &PermissionRangePartition> {
+        self.range_formations
+            .get(node)
+            .into_iter()
+            .flatten()
+            .flatten()
+    }
 }
 
 /// [ENT-6] disposition of one source obligation, judged at its source node.
@@ -1270,6 +1461,21 @@ pub(crate) struct CallGoalOutcome {
     pub(crate) range_lengths: Vec<RangeLengthReading>,
     /// Explanation only, computed after an unproved requirement.
     pub(crate) lost_header: Option<LostHeaderRelationNote>,
+    /// [TYPE-11] under the draft's rules, at an edge leaving an atomic block
+    /// in which a `set` rebinds the statement's binding: that rebinding. No
+    /// term names the state after it [ENT-2], so the invariant is unproved
+    /// there without a judgment, and the repair names the rebinding [DIAG-1].
+    pub(crate) rebound_binding: Option<ReboundBinding>,
+}
+
+/// [TYPE-11, ENT-2] a `set` that rebinds an atomic statement's binding, which
+/// the repair of an invariant it leaves unproved names [DIAG-1].
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct ReboundBinding {
+    /// The binding's source spelling.
+    pub(crate) name: String,
+    /// The first `set` of the block, in source order, that rebinds it.
+    pub(crate) rebinding: NodePath,
 }
 
 /// [REF-4] one range formed at a call whose `len` an unproved requirement
@@ -1372,6 +1578,8 @@ pub(crate) struct FunctionEntailment {
     /// statement pair and captured ranges whose first-point state proved
     /// them. Absence or an undischarged entry retains sequential lowering.
     pub(crate) permission_separations: Vec<super::permission::PermissionSeparationProof>,
+    /// What the permission judgment reads of this analysis.
+    pub(crate) permission_evidence: PermissionEvidence,
     /// One answer per obligation record of the analyzed function, in the
     /// records' order; `None` where no judgment decided the record.
     pub(crate) answers: Vec<Option<RecordAnswer>>,
@@ -2090,5 +2298,120 @@ mod component_tests {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod permission_evidence_tests {
+    use super::affine::{AffineForm, AffineTermId};
+    use super::{
+        DerivationId, ObligationFamily, ObligationOutcome, PermissionEvidence,
+        PermissionRangePartition, ProvedAffineIndexMap, ProvedRangePartition,
+    };
+    use crate::NodePath;
+    use crate::semantic::model::CheckedLoopId;
+    use crate::semantic::places::CaptureId;
+
+    fn path(components: &[u32]) -> NodePath {
+        NodePath {
+            components: components.to_vec(),
+        }
+    }
+
+    fn outcome(
+        site: &[u32],
+        family: ObligationFamily,
+        discharged: bool,
+        image: i128,
+    ) -> ObligationOutcome {
+        ObligationOutcome {
+            node_path: path(site),
+            family,
+            conjunct: 0,
+            canonical_goal: None,
+            components: Vec::new(),
+            discharged,
+            refuted: false,
+            contradictory: false,
+            residual: None,
+            overlap_targets: None,
+            derivation: None,
+            affine_index_maps: vec![ProvedAffineIndexMap {
+                loop_id: CheckedLoopId(0),
+                coefficient: 1,
+                constant: image,
+            }],
+            range_partitions: vec![ProvedRangePartition {
+                loop_id: CheckedLoopId(0),
+                range: CaptureId::Source(9),
+                stride: AffineForm::term(AffineTermId::from_index(1)),
+                base: AffineForm::constant(image),
+                stride_nonnegative: DerivationId(0),
+                base_nonnegative: DerivationId(0),
+            }],
+            written_before: Vec::new(),
+            killed_by: Vec::new(),
+            lost_header: None,
+            selected_return: None,
+        }
+    }
+
+    /// [PAR-1, PAR-2] the evidence answers each permission reader as the
+    /// scans of the analysis's outcomes it replaces did: any discharged
+    /// bounds outcome at a node, the first one's index images, and every
+    /// discharged formation's partitions in outcome order. Undischarged
+    /// outcomes and other families give nothing.
+    #[test]
+    fn evidence_answers_as_the_outcome_scans_did() {
+        let obligations = [
+            outcome(&[1], ObligationFamily::Bounds, false, 0),
+            outcome(&[1], ObligationFamily::Bounds, true, 1),
+            outcome(&[1], ObligationFamily::IntegerDomain, true, 2),
+            outcome(&[1], ObligationFamily::Bounds, true, 3),
+            outcome(&[2], ObligationFamily::RangeFormation, true, 4),
+            outcome(&[2], ObligationFamily::RangeFormation, false, 5),
+            outcome(&[2], ObligationFamily::RangeFormation, true, 6),
+            outcome(&[3], ObligationFamily::Bounds, false, 7),
+            outcome(&[3], ObligationFamily::RangeFormation, false, 8),
+        ];
+        let evidence = PermissionEvidence::of(&obligations, &[]);
+        for site in &[path(&[1]), path(&[2]), path(&[3]), path(&[4])] {
+            let scan = |family: ObligationFamily| {
+                obligations.iter().filter(move |outcome| {
+                    outcome.discharged && outcome.family == family && outcome.node_path == *site
+                })
+            };
+            assert_eq!(
+                evidence.bound_discharged(site),
+                scan(ObligationFamily::Bounds).next().is_some()
+            );
+            assert_eq!(
+                evidence.first_bound_maps(site),
+                scan(ObligationFamily::Bounds)
+                    .next()
+                    .map(|outcome| outcome.affine_index_maps.as_slice())
+            );
+            assert_eq!(
+                evidence.range_partitions(site).cloned().collect::<Vec<_>>(),
+                scan(ObligationFamily::RangeFormation)
+                    .flat_map(|outcome| &outcome.range_partitions)
+                    .map(PermissionRangePartition::from)
+                    .collect::<Vec<_>>()
+            );
+        }
+        assert_eq!(
+            evidence
+                .first_bound_maps(&path(&[1]))
+                .map(|maps| maps[0].constant),
+            Some(1)
+        );
+        assert_eq!(
+            evidence
+                .range_partitions(&path(&[2]))
+                .map(|partition| partition.base.constant_value())
+                .collect::<Vec<_>>(),
+            [4, 6]
+        );
+        assert!(evidence.separations.is_empty());
     }
 }

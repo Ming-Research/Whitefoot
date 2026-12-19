@@ -32,7 +32,8 @@ Facts read from the artifacts (2026-11-25):
 
 ## Replay of the new judgment (2026-11-25)
 
-`replay.sh identity DIR` and `replay.sh all DIR` apply `tests/performance/decide.awk`
+`replay.sh identity DIR` and `replay.sh all DIR` apply `decide.awk` (the instrument's
+judgment of that day, kept here when the instrument's own judgment was retired)
 to the retained artifacts of 182 runs that kept both arms' images (the 187 above
 less the runs whose artifact lacks them, plus run 38389055091).
 

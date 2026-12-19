@@ -114,6 +114,13 @@ fn without_docs(bytes: &[u8], (start, end): (usize, usize), docs: &[(usize, usiz
     text
 }
 
+/// The SHA-256 of a record's bytes with each `doc` entry in `docs`, sorted
+/// and inside the record, written as an empty `doc` entry: the digest of what
+/// the record means to everything but a reader of its documentation.
+pub(super) fn meaning_digest(bytes: &[u8], docs: &[(usize, usize)]) -> [u8; 32] {
+    super::content_digest(&without_docs(bytes, (0, bytes.len()), docs))
+}
+
 fn record_reading(bytes: &[u8], limits: CompilerLimits) -> Option<Reading> {
     let input = [SourceInput::new("interface.wf", bytes)];
     let bundle = SourceBundle::with_limits(&input, limits.source).ok()?;

@@ -1,0 +1,187 @@
+//! Measure reads [MSR-1], range formations [REF-4] and named-constant reads
+//! [CONST-2]: a measure read is the constant its cell fixes and a window's
+//! length is at most its capacity; a formed range's length is its upper
+//! endpoint less its lower, once both its formation records are proved; a
+//! read of a named integer constant lies between the least and greatest
+//! integer the constant holds at the read's path.
+
+use super::Walk;
+use super::super::derive::Outcome;
+use super::derivation::Derivation;
+use super::obligations::RecordKind;
+use super::operations::{relation, sum};
+use crate::ir::{IrPlaceId, IrRootKey, IrStep, IrValueId};
+use crate::semantic::CheckedPlaceRoot;
+use crate::semantic::entailment::integer_value;
+use crate::semantic::kernel::relation::Written;
+use crate::semantic::kernel::state::facts::Fact;
+use crate::semantic::kernel::state::values::{Step, ValueId};
+use crate::semantic::kernel::state::{Point, State, StateFailure};
+use crate::semantic::model::{CheckedConstant, CheckedMeasure, CheckedType, CheckedValue, MeasureCell};
+
+fn holds(left: &[(ValueId, i128)], written: Written, right: &[(ValueId, i128)], constant: i128) -> Option<Fact> {
+    relation(&sum(left, 0), written, &sum(right, constant)).map(Fact::Relation)
+}
+
+/// The facts of the read at `point` of `place` into `result`.
+pub(crate) fn read(
+    walk: &mut Walk<'_>,
+    state: &mut State<'_>,
+    derivation: &mut dyn Derivation,
+    point: Point,
+    result: IrValueId,
+    place: IrPlaceId,
+) -> Result<(), StateFailure> {
+    let form = state.form();
+    let Some(ir_place) = form.analysis.places.get(place.index()) else {
+        return Ok(());
+    };
+    let value = state.class(result)?;
+    let mut facts = Vec::new();
+    if let Some(root) = form.analysis.roots.get(ir_place.base.index())
+        && let IrRootKey::Storage(CheckedPlaceRoot::Constant(constant)) = root.key
+        && let Some(constant) = walk.context.constants.get(constant.0 as usize)
+    {
+        facts.extend(constant_facts(constant, &ir_place.steps, value));
+    }
+    if let Some((IrStep::Measure(measure), prefix)) = ir_place.steps.split_last() {
+        facts.extend(measure_facts(state, point, place, prefix.len(), *measure, value)?);
+    }
+    let after = Point {
+        block: point.block,
+        index: point.index + 1,
+    };
+    Walk::publish(state, derivation, point, after, facts)
+}
+
+/// [CONST-2] a read of a named constant at `steps` lies between the least
+/// and greatest integer the constant holds there: each subscript selects
+/// any element.
+fn constant_facts(constant: &CheckedConstant, steps: &[IrStep], value: ValueId) -> Vec<Fact> {
+    let mut held = vec![&constant.value];
+    for step in steps {
+        held = match step {
+            IrStep::Index { .. } => held
+                .into_iter()
+                .flat_map(|value| match value {
+                    CheckedValue::Array { elements, .. } => elements.iter().collect(),
+                    _ => Vec::new(),
+                })
+                .collect(),
+            _ => return Vec::new(),
+        };
+    }
+    let integers = held
+        .into_iter()
+        .map(|value| match value {
+            CheckedValue::Integer { ty, bits } => Some(integer_value(*ty, *bits)),
+            _ => None,
+        })
+        .collect::<Option<Vec<_>>>();
+    let Some(integers) = integers else {
+        return Vec::new();
+    };
+    let (Some(least), Some(greatest)) = (integers.iter().min(), integers.iter().max()) else {
+        return Vec::new();
+    };
+    if least == greatest {
+        return holds(&[(value, 1)], Written::Equal, &[], *least).into_iter().collect();
+    }
+    [
+        relation(&sum(&[], *least), Written::LessEqual, &sum(&[(value, 1)], 0)).map(Fact::Relation),
+        holds(&[(value, 1)], Written::LessEqual, &[], *greatest),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
+/// [MSR-1] a measure read of the place's first `keep` steps: the constant
+/// its cell fixes, and a window's length at most its capacity.
+fn measure_facts(
+    state: &mut State<'_>,
+    point: Point,
+    place: IrPlaceId,
+    keep: usize,
+    measure: CheckedMeasure,
+    value: ValueId,
+) -> Result<Vec<Fact>, StateFailure> {
+    let Some((root, path)) = state.place_path(point, place, keep)? else {
+        return Ok(Vec::new());
+    };
+    let Some(ty) = state.path_type(root, &path)? else {
+        return Ok(Vec::new());
+    };
+    let Some(measured) = ty.measured() else {
+        return Ok(Vec::new());
+    };
+    let mut facts = Vec::new();
+    let constant = match (measure.cell(measured), ty, measure) {
+        (MeasureCell::ExactConstant(constant), _, _) => Some(constant),
+        (MeasureCell::ExactTypeConstant, CheckedType::Array { length, .. }, CheckedMeasure::Length) => length.value(),
+        (
+            MeasureCell::ExactTypeConstant,
+            CheckedType::Window {
+                capacity: Some(capacity),
+                ..
+            },
+            CheckedMeasure::Capacity,
+        ) => capacity.value(),
+        _ => None,
+    };
+    if let Some(constant) = constant {
+        facts.extend(holds(&[(value, 1)], Written::Equal, &[], i128::from(constant)));
+    }
+    if measure == CheckedMeasure::Length
+        && matches!(ty, CheckedType::Window { .. })
+        && CheckedMeasure::Capacity.cell(measured) != MeasureCell::Absent
+    {
+        let mut capacity = path;
+        capacity.push(Step::Measure(CheckedMeasure::Capacity));
+        if let Some(capacity) = state.value_at(point, root, &capacity)? {
+            facts.extend(holds(&[(value, 1)], Written::LessEqual, &[(capacity, 1)], 0));
+        }
+    }
+    Ok(facts)
+}
+
+/// [REF-4] a range formed at `point` has length `hi - lo`, once both its
+/// formation records are proved.
+pub(crate) fn borrow(
+    walk: &mut Walk<'_>,
+    state: &mut State<'_>,
+    derivation: &mut dyn Derivation,
+    point: Point,
+    place: IrPlaceId,
+) -> Result<(), StateFailure> {
+    let form = state.form();
+    let Some(ir_place) = form.analysis.places.get(place.index()) else {
+        return Ok(());
+    };
+    let Some(IrStep::Range { start, end }) = ir_place.steps.last() else {
+        return Ok(());
+    };
+    let proved = [0, 1].iter().all(|conjunct| {
+        let outcomes = walk.guarded(point, RecordKind::RangeFormation(*conjunct));
+        !outcomes.is_empty() && outcomes.iter().all(|outcome| *outcome == Outcome::Proved)
+    });
+    if !proved {
+        return Ok(());
+    }
+    let after = Point {
+        block: point.block,
+        index: point.index + 1,
+    };
+    let Some((root, mut path)) = state.place_path(after, place, ir_place.steps.len())? else {
+        return Ok(());
+    };
+    path.push(Step::Measure(CheckedMeasure::Length));
+    let Some(length) = state.value_at(after, root, &path)? else {
+        return Ok(());
+    };
+    let (start, end) = (state.class(*start)?, state.class(*end)?);
+    let facts = holds(&[(length, 1)], Written::Equal, &[(end, 1), (start, -1)], 0)
+        .into_iter()
+        .collect();
+    Walk::publish(state, derivation, point, after, facts)
+}

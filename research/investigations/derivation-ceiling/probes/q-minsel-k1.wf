@@ -1,0 +1,19 @@
+fn at_most(value: u64, limit: u64) -> result: unit pure contract {
+  requires value <= limit;
+} {
+  return unit;
+}
+
+fn probe(m0: u64, a1: u64) -> result: unit pure {
+  doc "join-remedies, wide match: a running minimum over 1 values; m <= a1 at the end.";
+  let m = m0;
+  if a1 < m {
+    set m = a1;
+  }
+  at_most(value: m, limit: a1);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

@@ -8,23 +8,25 @@
 //! guard or block to name every target, and proof-only names do not satisfy
 //! that rule, so this is not a way to admit unused targets.
 
-use super::BuildingBlock;
 use crate::{IrBlockId, IrTerminator, SourceDescription};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-pub(super) struct AtomicLedger {
+#[derive(Clone, Debug)]
+pub(in crate::lowering) struct AtomicLedger {
     site: SourceDescription,
     groups: Vec<GroupLedger>,
-    pub(super) body_entry: Option<IrBlockId>,
-    pub(super) exits: HashSet<IrBlockId>,
+    pub(in crate::lowering) body_entry: Option<IrBlockId>,
+    pub(in crate::lowering) exits: HashSet<IrBlockId>,
 }
 
+#[derive(Clone, Debug)]
 struct GroupLedger {
     names: String,
     state: String,
     requests: Vec<TakeSite>,
 }
 
+#[derive(Clone, Debug)]
 struct TakeSite {
     block: IrBlockId,
     source: SourceDescription,
@@ -33,7 +35,7 @@ struct TakeSite {
 }
 
 impl AtomicLedger {
-    pub(super) fn new(site: SourceDescription) -> Self {
+    pub(in crate::lowering) fn new(site: SourceDescription) -> Self {
         Self {
             site,
             groups: Vec::new(),
@@ -42,7 +44,7 @@ impl AtomicLedger {
         }
     }
 
-    pub(super) fn push_group(&mut self, names: String, state: String) {
+    pub(in crate::lowering) fn push_group(&mut self, names: String, state: String) {
         self.groups.push(GroupLedger {
             names,
             state,
@@ -50,7 +52,7 @@ impl AtomicLedger {
         });
     }
 
-    pub(super) fn request(
+    pub(in crate::lowering) fn request(
         &mut self,
         index: usize,
         block: IrBlockId,
@@ -73,7 +75,25 @@ impl AtomicLedger {
         });
     }
 
-    pub(super) fn render(&self, function: &str, blocks: &[BuildingBlock]) -> Vec<SourceDescription> {
+    /// Gives every block the ledger names its place in a new order.
+    pub(in crate::lowering) fn renumber(&mut self, renumber: impl Fn(IrBlockId) -> IrBlockId) {
+        for group in &mut self.groups {
+            for request in &mut group.requests {
+                request.block = renumber(request.block);
+            }
+        }
+        self.body_entry = self.body_entry.map(&renumber);
+        self.exits = self.exits.iter().map(|block| renumber(*block)).collect();
+    }
+
+    /// One line for each group, read over the blocks `terminator` gives,
+    /// of `count` blocks.
+    pub(in crate::lowering) fn render<'b>(
+        &self,
+        function: &str,
+        count: usize,
+        terminator: impl Fn(IrBlockId) -> Option<&'b IrTerminator>,
+    ) -> Vec<SourceDescription> {
         self.groups
             .iter()
             .map(|group| {
@@ -81,7 +101,7 @@ impl AtomicLedger {
                 let (classification, first) = if let Some(index) = eager {
                     ("before the guard", vec![index])
                 } else {
-                    let paths = self.first_requests(group, blocks);
+                    let paths = self.first_requests(group, count, &terminator);
                     let classification = if paths.first.is_empty() {
                         "never"
                     } else if paths.bypass && paths.conditional {
@@ -141,7 +161,12 @@ impl AtomicLedger {
             .collect()
     }
 
-    fn first_requests(&self, group: &GroupLedger, blocks: &[BuildingBlock]) -> Paths {
+    fn first_requests<'b>(
+        &self,
+        group: &GroupLedger,
+        count: usize,
+        terminator: &impl Fn(IrBlockId) -> Option<&'b IrTerminator>,
+    ) -> Paths {
         let mut paths = Paths::default();
         let Some(entry) = self.body_entry else {
             return paths;
@@ -154,7 +179,7 @@ impl AtomicLedger {
                 requests_by_block.entry(site.block).or_default().push(index);
             }
         }
-        let mut colors = vec![0u8; blocks.len()];
+        let mut colors = vec![0u8; count];
         let mut pending = vec![(entry, false)];
         let mut first = BTreeSet::new();
         while let Some((block, leaving)) = pending.pop() {
@@ -182,7 +207,7 @@ impl AtomicLedger {
             }
             colors[index] = 1;
             pending.push((block, true));
-            let mut successors = match &blocks[index].terminator {
+            let mut successors = match terminator(block) {
                 Some(IrTerminator::Jump { target, .. }) => {
                     pending.push((*target, false));
                     continue;

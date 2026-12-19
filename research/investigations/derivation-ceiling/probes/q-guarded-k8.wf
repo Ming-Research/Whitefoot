@@ -1,0 +1,50 @@
+fn below(value: u64, limit: u64) -> result: unit pure contract {
+  requires value < limit;
+} {
+  return unit;
+}
+
+fn probe(i0: u64, n: u64) -> result: unit pure contract {
+  requires i0 < n;
+} {
+  doc "redundancy-basis: eight steps each guarded by i + 1 < n; no condition is decided by the bounds, and i < n holds at the end.";
+  let i = i0;
+  let next1 = i + 1_u64;
+  if next1 < n {
+    set i = next1;
+  }
+  let next2 = i + 1_u64;
+  if next2 < n {
+    set i = next2;
+  }
+  let next3 = i + 1_u64;
+  if next3 < n {
+    set i = next3;
+  }
+  let next4 = i + 1_u64;
+  if next4 < n {
+    set i = next4;
+  }
+  let next5 = i + 1_u64;
+  if next5 < n {
+    set i = next5;
+  }
+  let next6 = i + 1_u64;
+  if next6 < n {
+    set i = next6;
+  }
+  let next7 = i + 1_u64;
+  if next7 < n {
+    set i = next7;
+  }
+  let next8 = i + 1_u64;
+  if next8 < n {
+    set i = next8;
+  }
+  below(value: i, limit: n);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

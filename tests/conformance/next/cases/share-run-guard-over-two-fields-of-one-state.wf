@@ -1,0 +1,33 @@
+struct Pair {
+  low: u8;
+  high: u8;
+}
+
+fn ready(state: &Pair) -> result: Bool reads(state) {
+  if state^.low == 0_u8 {
+    return False();
+  }
+  return state^.high != 0_u8;
+}
+
+fn produce(pair: Shared<Pair>) -> result: unit pure waits {
+  atomic p = &pair {
+    set p^.low = 4_u8;
+  }
+  atomic p = &pair {
+    set p^.high = 5_u8;
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let initial = Pair(low: 0_u8, high: 0_u8);
+  let pair = shared_new::<Pair>(value: initial);
+  let one = shared_share::<Pair>(shared: &pair);
+  spawn produce(pair: move one);
+  let seen = 0_u8;
+  atomic p = &pair when ready(state: p) {
+    set seen = p^.low +wrap p^.high;
+  }
+  return std::process::exit_status(code: seen);
+}

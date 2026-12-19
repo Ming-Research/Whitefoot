@@ -1,0 +1,423 @@
+# 6. 引用和区间
+
+引用是一条路径的名字：从一个局部变量、参数或常量出发，经过字段、下标、区间或枚举载荷。它不是存储，也没有自己的地址，所以：
+
+- 引用只当局部名字和调用实参用，不能返回，不能放进任何值。
+- 引用不带“可写”“独占”之类的标记；能不能通过它写，看被调函数的效果行。
+- 它指着的东西一被移走、释放，或路径的前缀被整个写掉，它就失效，再用被拒。要用就重新取。
+
+`&x[lo..hi]` 取出一段连续元素的引用，类型写成 `&[T]`，叫区间。区间也是引用，上面几条都适用。
+
+## 引用背后的值，要写 `^` 才读得到
+
+`p^` 是引用指着的值，`p^.field`、`p^[i]`、`p^.len` 接着往下写。引用变量本身不会被当成值读。
+
+能过：
+
+```whitefoot
+fn takes(value: i32) -> result: unit pure {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let a = 1_i32;
+  let p = &a;
+  takes(value: p^);
+  return std::process::exit_status(code: 0_u8);
+}
+```
+
+被拒：把引用本身当成值传。
+
+```whitefoot reject TYPE-7
+fn takes(value: i32) -> result: unit pure {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let a = 1_i32;
+  let p = &a;
+  takes(value: p);
+  return std::process::exit_status(code: 0_u8);
+}
+```
+
+## 引用只是路径的名字，不能再对引用取引用
+
+`let q = p;` 让 `q` 成为同一条路径的别名，`set p = &b;` 把 `p` 改指别处，`set p^ = v;` 才是往它指着的地方写值。引用不是存储，所以 `&p` 没有意义。
+
+能过：
+
+```whitefoot
+fn main() -> status: std::process::ExitStatus pure {
+  let a = 5_u64;
+  let b = 6_u64;
+  let p = &a;
+  let q = p;
+  set p = &b;
+  set p^ = 7_u64;
+  let seen = q^;
+  return std::process::exit_status(code: 0_u8);
+}
+```
+
+被拒：对引用变量再取 `&`。
+
+```whitefoot reject REF-1
+fn main() -> status: std::process::ExitStatus pure {
+  let a = 5_u64;
+  let b = 6_u64;
+  let p = &a;
+  let q = &p;
+  set p = &b;
+  set p^ = 7_u64;
+  let seen = q^;
+  return std::process::exit_status(code: 0_u8);
+}
+```
+
+## 区间的两端要证明 `lo <= hi <= 长度`
+
+`&x[lo..hi]` 形成时，编译器要证出 `lo <= hi` 和 `hi <= x.len`。区间的 `len` 就是 `hi - lo`。两个方向各有一个被拒的例子。
+
+能过：
+
+```whitefoot
+fn main() -> status: std::process::ExitStatus pure {
+  let values = array_filled::<u64, 4>(value: 0_u64);
+  let view = &values[1_u64..4_u64];
+  let n = view^.len;
+  return std::process::exit_status(code: 0_u8);
+}
+```
+
+被拒：上端 5 超过长度 4。
+
+```whitefoot reject REF-4
+fn main() -> status: std::process::ExitStatus pure {
+  let values = array_filled::<u64, 4>(value: 0_u64);
+  let view = &values[1_u64..5_u64];
+  let n = view^.len;
+  return std::process::exit_status(code: 0_u8);
+}
+```
+
+被拒：两端倒过来。
+
+```whitefoot reject REF-4
+fn main() -> status: std::process::ExitStatus pure {
+  let values = array_filled::<u64, 4>(value: 0_u64);
+  let view = &values[3_u64..2_u64];
+  let n = view^.len;
+  return std::process::exit_status(code: 0_u8);
+}
+```
+
+## 数组本身的引用不是区间，形参要 `&[T]` 就传区间
+
+`&a` 是整个数组的引用；形参写成 `&[T]` 时，传 `&a[0_u64..n]`，端点是 `u64`。
+
+能过：
+
+```whitefoot
+fn fill(bytes: &[u8]) -> result: unit writes(bytes) {
+  let length = bytes^.len;
+  for (i in 0_u64..length) {
+    set bytes^[i] = 65_u8;
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let bytes = array_filled::<u8, 3>(value: 0_u8);
+  fill(bytes: &bytes[0_u64..3_u64]);
+  return std::process::exit_status(code: 0_u8);
+}
+```
+
+被拒：直接传 `&bytes`。
+
+```whitefoot reject TYPE-5
+fn fill(bytes: &[u8]) -> result: unit writes(bytes) {
+  let length = bytes^.len;
+  for (i in 0_u64..length) {
+    set bytes^[i] = 65_u8;
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let bytes = array_filled::<u8, 3>(value: 0_u8);
+  fill(bytes: &bytes);
+  return std::process::exit_status(code: 0_u8);
+}
+```
+
+## `Ring` 不能取区间
+
+环形窗口回绕以后是两段，而区间只有一个 `len`。`Array` 和 `Slots` 可以。
+
+能过：
+
+```whitefoot
+fn main() -> status: std::process::ExitStatus pure {
+  let r = slots_new::<u64, 4>();
+  place_back(window: &r, value: 1_u64);
+  place_back(window: &r, value: 2_u64);
+  let part = &r[0_u64..2_u64];
+  let n = part^.len;
+  return std::process::exit_status(code: 0_u8);
+}
+```
+
+被拒：同样的写法落在 `Ring` 上。
+
+```whitefoot reject REF-4
+fn main() -> status: std::process::ExitStatus pure {
+  let r = ring_new::<u64, 4>();
+  place_back(window: &r, value: 1_u64);
+  place_back(window: &r, value: 2_u64);
+  let part = &r[0_u64..2_u64];
+  let n = part^.len;
+  return std::process::exit_status(code: 0_u8);
+}
+```
+
+## 取枚举的载荷，要在选中那个变体的分支里
+
+`cell^.Some.value` 只在编译器知道 `cell^` 当前是 `Some` 的地方可写，也就是 `match` 的 `Some` 分支里。
+
+能过：
+
+```whitefoot
+fn first(cell: &Option<u64>) -> result: u64 reads(cell) {
+  match &cell^ {
+    None() => {
+      return 0_u64;
+    }
+    Some(value: inner) => {
+      let direct = cell^.Some.value;
+      return direct;
+    }
+  }
+}
+```
+
+被拒：在 `None` 分支里取 `Some` 的载荷。
+
+```whitefoot reject REF-1
+fn first(cell: &Option<u64>) -> result: u64 reads(cell) {
+  match &cell^ {
+    None() => {
+      let direct = cell^.Some.value;
+      return direct;
+    }
+    Some(value: inner) => {
+      return 0_u64;
+    }
+  }
+}
+```
+
+## 已经取到的载荷引用，出了分支还能用，枚举被换掉才失效
+
+“当前是哪个变体”只在分支里成立，可已经取到的载荷引用指着的位置没变，出了 `match` 照样有效。整个枚举（或包着它的所有者）被写掉，它才失效。
+
+能过：先读，再替换枚举。
+
+```whitefoot
+fn drain(cell: &Option<u64>) -> result: u64 writes(cell) {
+  let fallback = 0_u64;
+  let selected = &fallback;
+  match cell^ {
+    Some(value: payload) => {
+      set selected = &payload^;
+    }
+    None() => {
+    }
+  }
+  let seen = selected^;
+  set cell^ = None<u64>();
+  return seen;
+}
+```
+
+被拒：先替换枚举，再读载荷引用。
+
+```whitefoot reject REF-2
+fn drain(cell: &Option<u64>) -> result: u64 writes(cell) {
+  let fallback = 0_u64;
+  let selected = &fallback;
+  match cell^ {
+    Some(value: payload) => {
+      set selected = &payload^;
+    }
+    None() => {
+    }
+  }
+  set cell^ = None<u64>();
+  let seen = selected^;
+  return seen;
+}
+```
+
+## 写引用路径的前缀，引用失效；只写它指着的内容，不失效
+
+引用指着 `a[1]`，整个 `a` 被写，路径的前缀变了，引用失效；写 `a[1]` 本身只是改内容，引用照旧。
+
+能过：
+
+```whitefoot
+fn main() -> status: std::process::ExitStatus pure {
+  let a = array_filled::<u64, 4>(value: 0_u64);
+  let p = &a[1_u64];
+  set a[1_u64] = 8_u64;
+  let seen = p^;
+  return std::process::exit_status(code: 0_u8);
+}
+```
+
+被拒：整个 `a` 被换掉。
+
+```whitefoot reject REF-2
+fn main() -> status: std::process::ExitStatus pure {
+  let a = array_filled::<u64, 4>(value: 0_u64);
+  let p = &a[1_u64];
+  set a = array_filled::<u64, 4>(value: 5_u64);
+  let seen = p^;
+  return std::process::exit_status(code: 0_u8);
+}
+```
+
+## 所有者移走以后，老引用不会跟着搬家
+
+`let w = move v;` 之后，从 `v` 取的引用全部失效，不会改指 `w`；要用，从 `w` 重新取。
+
+能过：移走以前读完。
+
+```whitefoot
+nocopy struct Owner {
+  values: Array<u64, 4>;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let values = array_filled::<u64, 4>(value: 6_u64);
+  let v = Owner(values: values);
+  let p = &v.values[1_u64];
+  let seen = p^;
+  let w = move v;
+  return std::process::exit_status(code: 0_u8);
+}
+```
+
+被拒：移走以后再读。
+
+```whitefoot reject REF-2
+nocopy struct Owner {
+  values: Array<u64, 4>;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let values = array_filled::<u64, 4>(value: 6_u64);
+  let v = Owner(values: values);
+  let p = &v.values[1_u64];
+  let w = move v;
+  let seen = p^;
+  return std::process::exit_status(code: 0_u8);
+}
+```
+
+## 缩短窗口以后，指进窗口的元素引用和区间都失效
+
+`take_back`、`remove_at`、`clear` 之后，原先指进这个窗口的所有元素引用和区间都不能用了，连仍然有值的槽也一样，要用就重新取。`place_back` 只往后追加，不影响它们。指向窗口本身的引用不受影响。
+
+能过：追加以后读老引用。
+
+```whitefoot
+fn main() -> status: std::process::ExitStatus pure {
+  let r = slots_new::<u64, 4>();
+  place_back(window: &r, value: 1_u64);
+  let first = &r[0_u64];
+  place_back(window: &r, value: 2_u64);
+  let seen = first^;
+  return std::process::exit_status(code: 0_u8);
+}
+```
+
+被拒：`clear` 以后读。
+
+```whitefoot reject REF-2
+fn main() -> status: std::process::ExitStatus pure {
+  let r = slots_new::<u64, 4>();
+  place_back(window: &r, value: 1_u64);
+  let first = &r[0_u64];
+  clear(window: &r);
+  let seen = first^;
+  return std::process::exit_status(code: 0_u8);
+}
+```
+
+## 引用不能返回，要返回值或下标，让调用方自己取引用
+
+找东西的函数把找到的值（或下标，界写在 `contract` 里）交出去，调用方拿着下标自己写 `&x[i]`。
+
+能过：
+
+```whitefoot
+fn head(values: &[u64]) -> result: u64 reads(values) contract {
+  requires values^.len > 0_u64;
+} {
+  let first = values^[0_u64];
+  return first;
+}
+```
+
+被拒：返回引用。
+
+```whitefoot reject REF-3
+fn head(values: &[u64]) -> result: u64 reads(values) contract {
+  requires values^.len > 0_u64;
+} {
+  return &values^[0_u64];
+}
+```
+
+## 引用不能放进值里
+
+结构的字段、数组和窗口的元素、`Box` 的内容、泛型的类型实参，都只装有自己的值，不装引用。需要存一个位置，就存下标。
+
+能过：
+
+```whitefoot
+struct Marker<T: drop> {
+}
+
+fn make() -> result: unit pure {
+  let marker = Marker<u8>();
+  return unit;
+}
+```
+
+被拒：类型实参是区间引用。
+
+```whitefoot reject GRAM-3
+struct Marker<T: drop> {
+}
+
+fn make() -> result: unit pure {
+  let marker = Marker<&[u8]>();
+  return unit;
+}
+```
+
+## 接受了也要看
+
+- 静默（逻辑错）：路径里的下标在形成引用时就算定了。之后改那个变量，引用不会跟着走：`let p = &a[i]; set i = 3_u64;` 以后 `p` 仍指原来的 `a[i]`。
+- 静默（逻辑错）：区间的长度在形成时定下，窗口后来变长，它不变，也不会自动包含新追加的元素。
+- 静默（逻辑错）：返回的下标即使元素被移走、槽被换了新值也仍在界内，它指的是现在占着那个位置的值，编译器不会报。
+
+## 怎样选
+
+- 要把“找到了哪里”交给调用方：返回下标，界写进 `ensures`，调用方自己取引用；不要想着返回引用。
+- 要长期记住一个位置、元素又会被换掉：存下标，再配一个代际数，比对以后才用；不要存引用（存不进去）。
+- 一个区间要同时读、另一个要写：两段是否分开由调用处的实参检查决定，见第 8 章。

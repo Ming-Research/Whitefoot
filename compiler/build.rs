@@ -1,4 +1,6 @@
-//! Derives the active specification's identity and grammar tables at build time.
+//! Derives the active specification's identity and grammar tables at build
+//! time, and the redesigned specification's type property table [TYPE-12]
+//! and its rules' order, rejection lines and rule map.
 //!
 //! The identity used to be a generated module committed beside the source,
 //! with a test proving the committed copy matched a fresh generation. That is
@@ -14,25 +16,51 @@
 //! it before runtime and a second scanner here would reintroduce exactly the
 //! duplication this removes.
 
-use std::{env, fs, path::Path};
+use std::{collections::BTreeMap, env, fmt::Write, fs, path::Path};
 
 #[path = "src/syntax/grammar/generator.rs"]
 mod grammar_generator;
+
+#[path = "src/semantic/kernel/property/source.rs"]
+mod type_properties;
 
 mod sha256 {
     include!("src/spec/sha256.rs");
 }
 
-const SPEC: &str = "../spec/kernel-spec.md";
+/// The active specification's two files, the core and then its appendix. Its
+/// bytes are their concatenation in this order, and so is its identity; both
+/// files always exist, so a rerun watch on a missing one never forces a
+/// rebuild.
+const SPEC: [&str; 2] = ["../spec/kernel-spec.md", "../spec/kernel-appendix.md"];
+
+/// The redesigned specification's two files, which the new checker's type
+/// property table is read from until the switch makes them the active
+/// specification (`spec/next/README.md`).
+const NEXT_SPEC: [&str; 2] = [
+    "../spec/next/kernel-spec.md",
+    "../spec/next/kernel-appendix.md",
+];
+
+/// The redesigned specification's rule map, one table per chapter, from
+/// which each active rule's destinations are read.
+const NEXT_RULE_MAP: &str = "../spec/next/rules";
 
 fn main() {
-    println!("cargo::rerun-if-changed={SPEC}");
+    for path in SPEC.iter().chain(&NEXT_SPEC) {
+        println!("cargo::rerun-if-changed={path}");
+    }
+    println!("cargo::rerun-if-changed={NEXT_RULE_MAP}");
+    println!("cargo::rerun-if-changed=src/semantic/kernel/property/source.rs");
     println!("cargo::rerun-if-changed=src/spec/sha256.rs");
     println!("cargo::rerun-if-changed=src/syntax/grammar/generator.rs");
     println!("cargo::rerun-if-changed=src/syntax/grammar/generator/ebnf.rs");
     println!("cargo::rerun-if-changed=src/syntax/grammar/generator/model.rs");
 
-    let bytes = fs::read(SPEC).unwrap_or_else(|error| panic!("read {SPEC}: {error}"));
+    let mut bytes = Vec::new();
+    for path in SPEC {
+        bytes.extend(fs::read(path).unwrap_or_else(|error| panic!("read {path}: {error}")));
+    }
     let text = std::str::from_utf8(&bytes).expect("the specification is UTF-8");
 
     let mut hex = String::with_capacity(64);
@@ -59,4 +87,121 @@ pub const SPEC_SHA256_HEX: &str = "{hex}";
     let tables = grammar_generator::generate("spec/kernel-spec.md", text);
     let out = out.with_file_name("grammar_tables.rs");
     fs::write(&out, tables).unwrap_or_else(|error| panic!("write {}: {error}", out.display()));
+
+    let [core, appendix] = NEXT_SPEC
+        .map(|path| fs::read_to_string(path).unwrap_or_else(|error| panic!("read {path}: {error}")));
+    let table = type_properties::generate(&core, &appendix).unwrap_or_else(|faults| {
+        panic!(
+            "the type property table of spec/next [TYPE-12] does not match the property block:\n{}",
+            faults.join("\n")
+        )
+    });
+    let out = out.with_file_name("type_properties.rs");
+    fs::write(&out, table).unwrap_or_else(|error| panic!("write {}: {error}", out.display()));
+
+    let mut maps = fs::read_dir(NEXT_RULE_MAP)
+        .unwrap_or_else(|error| panic!("read {NEXT_RULE_MAP}: {error}"))
+        .map(|entry| entry.expect("a directory entry").path())
+        .filter(|path| path.extension().is_some_and(|extension| extension == "tsv"))
+        .collect::<Vec<_>>();
+    maps.sort();
+    let maps = maps
+        .iter()
+        .map(|path| {
+            let text = fs::read_to_string(path)
+                .unwrap_or_else(|error| panic!("read {}: {error}", path.display()));
+            (path.display().to_string(), text)
+        })
+        .collect::<Vec<_>>();
+    let rules = draft_rules(&format!("{core}\n{appendix}"), &maps).unwrap_or_else(|faults| {
+        panic!("the rules of spec/next do not read as a rule table:\n{}", faults.join("\n"))
+    });
+    let out = out.with_file_name("draft_rules.rs");
+    fs::write(&out, rules).unwrap_or_else(|error| panic!("write {}: {error}", out.display()));
+}
+
+/// The id a line of a specification defines: `ID` of a line that opens with
+/// `[ID] `, an id being an uppercase family, a hyphen and a number.
+fn defined_id(line: &str) -> Option<&str> {
+    let (id, rest) = line.strip_prefix('[')?.split_once(']')?;
+    let (family, number) = id.split_once('-')?;
+    let well_formed = !family.is_empty()
+        && family.bytes().all(|byte| byte.is_ascii_uppercase())
+        && !number.is_empty()
+        && number.bytes().all(|byte| byte.is_ascii_digit());
+    (rest.starts_with(' ') && well_formed).then_some(id)
+}
+
+/// The draft's rules in the order `text` defines them, each with whether its
+/// one `Rejection:` line names a rejection rather than `none.`, and each
+/// active rule's destinations: the `new` ids of its rows in `maps` (each a
+/// file's name and text) whose disposition is not `retire`. A rule with no
+/// `Rejection:` line or two, a line of neither form, and a destination the
+/// draft does not define are faults.
+fn draft_rules(text: &str, maps: &[(String, String)]) -> Result<String, Vec<String>> {
+    let mut faults = Vec::new();
+    let mut rules: Vec<(&str, Option<bool>)> = Vec::new();
+    for line in text.lines() {
+        if let Some(id) = defined_id(line) {
+            rules.push((id, None));
+        } else if let Some(rejection) = line.strip_prefix("Rejection: ") {
+            match rules.last_mut() {
+                None => faults.push(format!("`{line}` comes before the first rule")),
+                Some((id, Some(_))) => faults.push(format!("{id} has a second `Rejection:` line")),
+                Some((id, slot)) => {
+                    let names = rejection.starts_with(&format!("[{id}] "));
+                    if rejection != "none." && !names {
+                        faults.push(format!("{id}'s `{line}` is neither `none.` nor its own"));
+                    }
+                    *slot = Some(names);
+                }
+            }
+        }
+    }
+    let mut destinations = BTreeMap::<&str, Vec<&str>>::new();
+    for (file, map) in maps {
+        for (number, row) in map.lines().enumerate().skip(1) {
+            let fields = row.split('\t').collect::<Vec<_>>();
+            let [old, _part, disposition, new, ..] = fields.as_slice() else {
+                faults.push(format!("{file} line {}: fewer than four fields", number + 1));
+                continue;
+            };
+            if *old == "-" || *disposition == "retire" {
+                continue;
+            }
+            if !rules.iter().any(|(id, _)| id == new) {
+                faults.push(format!("{file} line {}: the draft defines no {new}", number + 1));
+            }
+            let list = destinations.entry(old).or_default();
+            if !list.contains(new) {
+                list.push(new);
+            }
+        }
+    }
+    let mut out = String::from(
+        "// Generated by build.rs from spec/next's rules and rule map; not committed.\n\n\
+         /// The draft's rules in definition order, each with whether its\n\
+         /// `Rejection:` line names a rejection.\n\
+         pub(crate) const RULES: &[(&str, bool)] = &[\n",
+    );
+    for (id, rejects) in &rules {
+        match rejects {
+            Some(rejects) => {
+                let _ = writeln!(out, "    ({id:?}, {rejects}),");
+            }
+            None => faults.push(format!("{id} has no `Rejection:` line")),
+        }
+    }
+    out.push_str(
+        "];\n\n\
+         /// Each active rule, in id order, with the draft rules its rows give\n\
+         /// its content to.\n\
+         pub(crate) const DESTINATIONS: &[(&str, &[&str])] = &[\n",
+    );
+    for (old, list) in &mut destinations {
+        list.sort_unstable();
+        let _ = writeln!(out, "    ({old:?}, &{list:?}),");
+    }
+    out.push_str("];\n");
+    if faults.is_empty() { Ok(out) } else { Err(faults) }
 }

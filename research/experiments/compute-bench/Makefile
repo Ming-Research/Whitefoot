@@ -259,7 +259,8 @@ $(MODULE_CONTROL): FORCE
 # three at another checkout -- a worktree of the merge-base, exported outside
 # the repository -- builds the twin from that tree's runtime and that tree's
 # emission and times it against this tree's `wf` in the same passes, which is
-# what `.github/workflows/compute-regression.yml` runs. The plain image reads
+# what `.github/workflows/compute-regression.yml` ran until the measurement
+# `compute-regression` replaced it. The plain image reads
 # none of them: `wf` is always this tree's program.
 #
 # This is ONE BUILD PATH, not a second one. The baseline twin is the twin the

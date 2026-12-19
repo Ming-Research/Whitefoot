@@ -37,6 +37,7 @@ macro_rules! instruction_operands {
                 vec![$value(address), $value(value)]
             }
             IrInstruction::Drops(drops) => drops.$iter().map(|drop| drop.$drop()).collect(),
+            IrInstruction::Analysis(instruction) => instruction.$operation(),
         }
     };
 }
@@ -46,7 +47,7 @@ impl IrInstruction {
         instruction_operands!(self, iter, copied, operand, operands)
     }
 
-    pub(super) fn remap_operands(&mut self, mut remap: impl FnMut(IrValueId) -> IrValueId) {
+    pub(crate) fn remap_operands(&mut self, mut remap: impl FnMut(IrValueId) -> IrValueId) {
         let operands: Vec<&mut IrValueId> = instruction_operands!(
             self,
             iter_mut,
@@ -85,7 +86,7 @@ impl IrTerminator {
         terminator_operands!(self, iter, copied, operand)
     }
 
-    pub(super) fn remap_operands(&mut self, mut remap: impl FnMut(IrValueId) -> IrValueId) {
+    pub(crate) fn remap_operands(&mut self, mut remap: impl FnMut(IrValueId) -> IrValueId) {
         let operands: Vec<&mut IrValueId> =
             terminator_operands!(self, iter_mut, std::convert::identity, operand_mut);
         for value in operands {
@@ -324,7 +325,7 @@ impl IrOperation {
         operation_operands!(self, iter, copied)
     }
 
-    fn operands_mut(&mut self) -> Vec<&mut IrValueId> {
+    pub(crate) fn operands_mut(&mut self) -> Vec<&mut IrValueId> {
         operation_operands!(self, iter_mut, std::convert::identity)
     }
 }

@@ -312,6 +312,10 @@ def main (args : List String) : IO UInt32 := do
     IO.println "conformance: the model agrees with every case it compares"
     return 0
   else
+    -- Standard output is buffered when piped and standard error is not, so
+    -- the disagreements follow the counts only once the counts are flushed,
+    -- which keeps them last in the stage's output.
+    (← IO.getStdout).flush
     for p in problems do
       IO.eprintln p
     IO.eprintln s!"conformance: {problems.size} disagreements"

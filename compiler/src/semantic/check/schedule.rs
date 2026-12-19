@@ -8,6 +8,8 @@ use super::generics::{RenamingClass, summary_entailment, symbolic_renaming_class
 use super::{CheckStop, CheckedFunctionInventory, Checker};
 use crate::DeclarationId;
 use crate::semantic::SemanticCompilerFailure;
+use crate::semantic::tree::TreeView;
+use crate::semantic::analysis_form::{AnalysisInputs, SourceNames, check_form};
 use crate::semantic::entailment::{
     ComponentPostconditions, EntailmentCallee, EntailmentContext, PostconditionSchedule,
     VerifiedPostconditionSummary, analyze_function, analyze_function_candidate,
@@ -15,6 +17,34 @@ use crate::semantic::entailment::{
 };
 
 impl Checker<'_, '_> {
+    /// Opens the new checker's permission group of this inventory where a
+    /// compiler test records: its callee rows, types and each function's
+    /// boundary.
+    #[cfg(test)]
+    fn open_permission_group(&self, functions: &[CheckedFunctionInventory], callees: &[EntailmentCallee]) {
+        use super::super::kernel::permission::{Boundary, recording};
+        if !recording::active() {
+            return;
+        }
+        let boundaries = functions
+            .iter()
+            .map(|checked| Boundary {
+                one_word: self.types.one_word_boundary(checked.function.id).unwrap_or(true),
+                postconditions: !checked.function.postconditions.is_empty()
+                    || !checked.function.range_facts.postconditions.is_empty(),
+            })
+            .collect();
+        recording::open_group(
+            callees,
+            super::super::kernel::state::Types {
+                nominals: &self.types.nominals,
+                elements: &self.types.elements,
+            },
+            &self.types.checked_constants,
+            boundaries,
+        );
+    }
+
     /// Analyzes every function of the inventory, or only those `analyzed`
     /// marks. A caller that restricts the set must include every component
     /// that can publish a postcondition summary an analyzed body reads.
@@ -33,6 +63,8 @@ impl Checker<'_, '_> {
         allow_receipts: bool,
         judged: Option<&[bool]>,
     ) -> Result<PostconditionSchedule, CheckStop> {
+        #[cfg(test)]
+        self.open_permission_group(functions, callees);
         let selected = |index: usize| analyzed.is_none_or(|analyzed| analyzed[index]);
         // [OP-5, FN-2] condition redundancy is a source judgment: symbolic
         // validation judges each canonical generic body under its written
@@ -49,6 +81,17 @@ impl Checker<'_, '_> {
         let const_parameter_types: HashMap<_, _> = self.types.const_generic_types().collect();
         let type_spellings = self.types.diagnostic_constant_type_spellings();
         let copy_type_parameters = self.types.copy_type_parameters();
+        #[cfg(test)]
+        let cancel_state = if records_states() { standard_cancel_state(self.types) } else { None };
+        let supplied_definitions = if records_states() {
+            self.types
+                .signatures
+                .iter()
+                .map(|signature| self.types.supplied_definition(signature))
+                .collect::<Result<Vec<_>, _>>()?
+        } else {
+            Vec::new()
+        };
         let renaming_classes = (0..functions.len())
             .map(|index| {
                 judged
@@ -110,8 +153,32 @@ impl Checker<'_, '_> {
             let analyses = {
                 let types = &self.types;
                 let functions = &*functions;
+                let names = CheckerNames::new(types, functions, &supplied_definitions);
+                let node = |path: &crate::NodePath| names.node(path);
+                #[cfg(test)]
+                let location = |path: &crate::NodePath| names.tree.source_line(path).ok();
+                let function = |id: crate::semantic::model::FunctionId| names.function(id);
+                let module = |id: crate::ModuleId| names.module(id);
+                let supplied = |id: crate::semantic::model::FunctionId| names.supplied(id);
+                let inputs = AnalysisInputs {
+                    callees,
+                    constants: &types.checked_constants,
+                    #[cfg(test)]
+                    cancel_state,
+                    nominals: &types.nominals,
+                    elements: &types.elements,
+                    names: SourceNames {
+                        node: &node,
+                        #[cfg(test)]
+                        location: &location,
+                        function: &function,
+                        module: &module,
+                        supplied: &supplied,
+                    },
+                };
                 crate::in_parallel(&fresh, |index| {
                     let checked = &functions[*index];
+                    check_form(&checked.function, &inputs)?;
                     let context = EntailmentContext {
                         source_spellings: &types.source_spellings,
                         postcondition_clauses: &types.postcondition_clauses,
@@ -133,15 +200,15 @@ impl Checker<'_, '_> {
                         component_postconditions: &[],
                         binding_names: &checked.binding_names,
                     };
-                    if optimistic_batch {
+                    Ok::<_, SemanticCompilerFailure>(if optimistic_batch {
                         analyze_function_candidate(&checked.function, &context)
                     } else {
                         analyze_function(&checked.function, &context)
-                    }
+                    })
                 })
             };
             for (index, entailment) in fresh.into_iter().zip(analyses) {
-                functions[index].function.entailment = entailment;
+                functions[index].function.entailment = entailment?;
             }
             for (index, source) in copies {
                 functions[index].function.entailment =
@@ -347,8 +414,32 @@ impl Checker<'_, '_> {
                 let analyses = {
                     let types = &self.types;
                     let functions = &*functions;
+                    let names = CheckerNames::new(types, functions, &supplied_definitions);
+                    let node = |path: &crate::NodePath| names.node(path);
+                    #[cfg(test)]
+                    let location = |path: &crate::NodePath| names.tree.source_line(path).ok();
+                    let function = |id: crate::semantic::model::FunctionId| names.function(id);
+                    let module = |id: crate::ModuleId| names.module(id);
+                    let supplied = |id: crate::semantic::model::FunctionId| names.supplied(id);
+                    let inputs = AnalysisInputs {
+                        callees,
+                        constants: &types.checked_constants,
+                        #[cfg(test)]
+                        cancel_state,
+                        nominals: &types.nominals,
+                        elements: &types.elements,
+                        names: SourceNames {
+                            node: &node,
+                            #[cfg(test)]
+                            location: &location,
+                            function: &function,
+                            module: &module,
+                            supplied: &supplied,
+                        },
+                    };
                     crate::in_parallel(&fresh, |index| {
                         let checked = &functions[*index];
+                        check_form(&checked.function, &inputs)?;
                         let context = EntailmentContext {
                             source_spellings: &types.source_spellings,
                             postcondition_clauses: &types.postcondition_clauses,
@@ -370,7 +461,10 @@ impl Checker<'_, '_> {
                             component_postconditions: &component_postconditions,
                             binding_names: &checked.binding_names,
                         };
-                        analyze_function_candidate(&checked.function, &context)
+                        Ok::<_, SemanticCompilerFailure>(analyze_function_candidate(
+                            &checked.function,
+                            &context,
+                        ))
                     })
                 };
                 drop(receipt_published);
@@ -382,7 +476,7 @@ impl Checker<'_, '_> {
                     self.analysis.renamed_summaries[function_index] = renamed;
                 }
                 for (function_index, entailment) in fresh.into_iter().zip(analyses) {
-                    functions[function_index].function.entailment = entailment;
+                    functions[function_index].function.entailment = entailment?;
                     if let Some(class) = renaming_classes[function_index].clone() {
                         renamed_analyses
                             .entry(class)
@@ -515,5 +609,84 @@ impl Checker<'_, '_> {
             }
         }
         Ok(analyzed)
+    }
+}
+
+/// Whether a compiler test records the new checker's states on this thread,
+/// whose fact sources alone read which definitions the build supplies.
+#[cfg(test)]
+fn records_states() -> bool {
+    super::super::kernel::state::recording::current().is_some()
+}
+
+/// Resolves the cancellation state declaration in the standard time module
+/// for the wait restoration experiments.
+#[cfg(test)]
+fn standard_cancel_state(types: &super::TypeContext<'_>) -> Option<crate::semantic::model::CheckedType> {
+    use crate::semantic::model::CheckedType;
+    let bundle = types.declarations.resolved.syntax().classified_bundle().source_bundle();
+    types.nominals.iter().filter(|nominal| nominal.name == "CancelState").find_map(|nominal| {
+        let module = bundle.module(types.nominal_module(nominal.id)?)?;
+        (module.package() == crate::Package::Standard && module.path() == ["time"])
+            .then_some(CheckedType::Nominal(nominal.id))
+    })
+}
+
+/// Never outside the compiler's own tests.
+#[cfg(not(test))]
+const fn records_states() -> bool {
+    false
+}
+
+/// The source text of a node, a function's name and a module's source, which
+/// the new checker's keys and payloads a compiler test forms name them by.
+struct CheckerNames<'t> {
+    tree: &'t TreeView<'t>,
+    bundle: &'t crate::source::SourceBundle,
+    functions: &'t [CheckedFunctionInventory],
+    /// Whether the build supplies each function instance's definition, by
+    /// its id, where a test records states and empty elsewhere; read before
+    /// the analyses because the declaration inventory is not shared between
+    /// the threads they run on.
+    supplied: &'t [bool],
+}
+
+impl<'t> CheckerNames<'t> {
+    fn new(
+        types: &'t super::TypeContext<'_>,
+        functions: &'t [CheckedFunctionInventory],
+        supplied: &'t [bool],
+    ) -> Self {
+        Self {
+            tree: &types.declarations.tree,
+            bundle: types
+                .declarations
+                .resolved
+                .syntax()
+                .classified_bundle()
+                .source_bundle(),
+            functions,
+            supplied,
+        }
+    }
+
+    fn node(&self, path: &crate::NodePath) -> Option<String> {
+        self.tree.source_spelling(self.tree.node_with_path(path)?).ok()
+    }
+
+    fn function(&self, function: crate::semantic::model::FunctionId) -> Option<String> {
+        self.functions
+            .get(function.0 as usize)
+            .map(|checked| checked.function.name.clone())
+    }
+
+    fn module(&self, module: crate::ModuleId) -> Option<String> {
+        let record = self.bundle.module(module)?;
+        Some(format!("{}{}", record.record_prefix(), record.path().join("/")))
+    }
+
+    /// Whether the build supplies the definition of `function` [SCOPE-3].
+    fn supplied(&self, function: crate::semantic::model::FunctionId) -> bool {
+        self.supplied.get(function.0 as usize).copied().unwrap_or(false)
     }
 }
