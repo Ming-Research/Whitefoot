@@ -200,10 +200,18 @@ def fixpoint (step : Array F2 → Array F2) : Nat → Array F2 → Option (Array
 def firstStep (tbl : Array F2) : Array F2 :=
   iRules.foldl (fun acc (a, rhs) => acc.modify a fun f => f.union (seqSet acc rhs)) tbl
 
+/-- The fuel of the `FIRST_2` and `FOLLOW_2` computations: the height of a
+table, the number of strings its sets can hold (the empty string, every
+one-symbol and every two-symbol string, for each nonterminal), plus one. A
+round that changes a table adds a string to it and none takes one away, so a
+computation settles within that many rounds, and the last round sees that
+nothing changes. -/
+def tableFuel : Nat := ntNames.length * (1 + nLa + nLa * nLa) + 1
+
 -- spec GRAM-1 ec2d66ccfd8190e3
 /-- `FIRST_2` of every nonterminal, or `none` when it does not settle. -/
 def first2? : Option (Array F2) :=
-  fixpoint firstStep (ntNames.length * 4 + 16) (Array.replicate ntNames.length F2.empty)
+  fixpoint firstStep tableFuel (Array.replicate ntNames.length F2.empty)
 
 /-- `FIRST_2` of every nonterminal; empty sets when it does not settle. -/
 def first2 : Array F2 := first2?.getD (Array.replicate ntNames.length F2.empty)
@@ -237,7 +245,7 @@ when it does not settle. -/
 def follow2? : Option (Array F2) :=
   let init := startNames.foldl (fun acc s => acc.set! (ntIndex s) endEnd)
     (Array.replicate ntNames.length F2.empty)
-  fixpoint followStep (ntNames.length * 4 + 16) init
+  fixpoint followStep tableFuel init
 
 /-- `FOLLOW_2` of every nonterminal; empty sets when it does not settle. -/
 def follow2 : Array F2 := follow2?.getD (Array.replicate ntNames.length F2.empty)

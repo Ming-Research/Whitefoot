@@ -11,7 +11,7 @@ Each statement's writes must be disjoint from the other's reads and writes under
 - rejected: an agent proposed a separate aliasing model for parallel permission, by reliance edges, schedule-parametric ownership, exclusive borrows read as writes, or a weakened overlap rule; the owner rejected it, because each one duplicates the ordinary judgment or weakens it.
 
 ### decision both-paths-read-in-the-first-state
-Both statements' paths are read in the state before the first, and the first's ensures map the second's indices into that state.
+Both statements' paths and every member's obligations are read in the state before the run's first member, and the first's ensures map the second's indices into that state.
 - rejected: an agent proposed comparing the two paths in different entry states; the owner rejected it, because an index known only after an append must not look distinct from the append slot it names.
 
 ### decision an-unresolved-path-overlaps-all

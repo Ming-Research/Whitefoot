@@ -54,7 +54,7 @@ No two members of an overlap group pair a released place with an overlapping bor
 - replaced: Ordering a loaded owner slot against every overlapping release, below it as well, was on main; the owner changed it, because storage below the slot lies in the block it points to, a release frees only its own subtree, and the rule serialized Snowghost's sibling-field swaps.
 
 ### decision permission-evidence-is-pair-scoped
-The PAR-1 planner records ordered statement-pair range questions that the flow proves at the first statement's state, and permission uses only each pair's own evidence.
+The planner records pair range questions proved at the pair's first statement and, per member, the earlier statements its obligations or separations rest on; permission reads only that evidence.
 - rejected: an agent proposed a function-wide EFF-5 ledger of footprints; the owner rejected it, because a union of footprints loses the statement each came from, and the independence of adjacent pairs is not transitive.
 
 ### decision permission-reads-whole-statement-footprints

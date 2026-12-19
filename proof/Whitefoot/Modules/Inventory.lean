@@ -13,19 +13,6 @@ reported is DIAG-4's choice (`Select`, `Composition.lean`).
 
 namespace Kernel.Modules
 
-/-- The declarations among a list of items. -/
-def itemDecls (items : List ItemView) : List DeclView :=
-  items.filterMap fun
-    | .decl d => some d
-    | _ => none
-
-def RecordView.decls (r : RecordView) : List DeclView := itemDecls r.items
-
-def RecordView.aliases (r : RecordView) : List AliasView :=
-  r.items.filterMap fun
-    | .aliasItem a => some a
-    | _ => none
-
 /-- Whether a spelling is lowercase: its first character is a lowercase
 letter. -/
 def isLowerName (s : String) : Bool :=
@@ -206,44 +193,36 @@ one; an uppercase alias binds a struct, enum, interface or binding of one,
 or a variant of a nongeneric enum of one, written as that enum's path and
 the variant. -/
 def aliasTarget (p : Program) (m : ModId) (f : FileId) (a : AliasView) : AliasResult :=
-  match p.rootPackage m.pkg a.path.root with
-  | none => .fails "the path is rooted at neither pkg, std nor a name the graph binds"
-  | some d =>
-    let cs := a.path.comps
-    let whole : ModId := ⟨d, cs⟩
-    let outer : ModId := ⟨d, cs.dropLast⟩
-    let name := cs.getLast?.getD ""
-    let nameable (n : ModId) (t : Target) : AliasResult :=
-      if p.mayName m n then .target t else .notNameable n
-    if a.path.root == .here then .fails "the path has no root"
-    else if !a.upper then
-      if p.isRegistered whole then nameable whole (.module whole)
-      else if !p.isRegistered outer then .fails "the path names no registered module"
-      else if !p.mayName m outer then .notNameable outer
-      else
-        match aliasDecl p m f outer name [.callable, .value] with
-        | some decl =>
-          if decl.kind == .func || decl.kind == .constDecl then .target (.decl (.decl outer name) decl)
-          else .fails "the path names nothing a lowercase alias binds"
-        | none => .fails "the path names nothing a lowercase alias binds"
-    else if p.isRegistered outer then
-      if !p.mayName m outer then .notNameable outer
-      else
-        match aliasDecl p m f outer name [.typeName] with
-        | some decl => .target (.decl (.decl outer name) decl)
-        | none => .fails "the path names nothing an uppercase alias binds"
+  match aliasHome p m a with
+  | none =>
+    if (p.recordRoot m a.path.root).isNone then
+      .fails "the path is rooted at neither pkg, std nor a name the graph binds"
+    else .fails "the path names no registered module"
+  | some (n, slot) =>
+    if !p.mayName m n then .notNameable n
     else
-      let enumMod : ModId := ⟨d, cs.dropLast.dropLast⟩
-      let enumName := (cs.dropLast.getLast?).getD ""
-      if !p.isRegistered enumMod then .fails "the path names no registered module"
-      else if !p.mayName m enumMod then .notNameable enumMod
-      else
-        match aliasDecl p m f enumMod enumName [.typeName] with
+      let name := a.path.comps.getLast?.getD ""
+      match slot with
+      | .module => .target (.module n)
+      | .item =>
+        if !a.upper then
+          match aliasDecl p m f n name [.callable, .value] with
+          | some decl =>
+            if decl.kind == .func || decl.kind == .constDecl then .target (.decl (.decl n name) decl)
+            else .fails "the path names nothing a lowercase alias binds"
+          | none => .fails "the path names nothing a lowercase alias binds"
+        else
+          match aliasDecl p m f n name [.typeName] with
+          | some decl => .target (.decl (.decl n name) decl)
+          | none => .fails "the path names nothing an uppercase alias binds"
+      | .variant =>
+        let enumName := a.path.comps.dropLast.getLast?.getD ""
+        match aliasDecl p m f n enumName [.typeName] with
         | some e =>
           if e.kind != .enum || !e.variants.contains name then
             .fails "the path names nothing an uppercase alias binds"
           else if e.generic then .fails "the path names a variant of a generic enum"
-          else .target (.variant (.decl enumMod enumName) e name)
+          else .target (.variant (.decl n enumName) e name)
         | none => .fails "the path names nothing an uppercase alias binds"
 
 /-- Whether two lists of domains share one. -/
@@ -268,9 +247,9 @@ def aliasCollision (pr : Params) (p : Program) (m : ModId) (f : FileId) (earlier
     some "the alias collides with a declaration of its module"
   else if pr.prel.any (fun x => x.1 == a.name && doms.contains x.2) then
     some "the alias collides with a prelude declaration"
-  else if (p.view f).locals.contains a.name then
+  else if (p.view f).locals.any (fun (n, dom) => n == a.name && doms.contains dom) then
     some "a local declaration would shadow the alias"
-  else if !a.upper && ((p.graphAt m.pkg).bindings.any (·.name == a.name)) then
+  else if !a.upper && !p.isBundleModule m && (p.graphAt m.pkg).bindings.any (·.name == a.name) then
     some "the alias's spelling is a name its package's graph binds"
   else none
 

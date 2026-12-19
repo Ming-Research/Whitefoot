@@ -144,6 +144,9 @@ pub(crate) enum Node {
     Offset { value: ValueId, by: i64 },
     /// An integer constant a storage row's Result value cell names.
     Constant(i128),
+    /// An arbitrary value of the declared waiter parameter's type.
+    #[cfg(test)]
+    WaitParameter(u32),
     /// A subscript of unknown value: only a loop header's comparison of the
     /// paths a loop writes reads it.
     Unspecified,
@@ -176,6 +179,7 @@ impl Values {
         &self.nodes[id.index()]
     }
 
+    #[cfg_attr(not(test), expect(dead_code, reason = "the state's validation, which only tests run, walks every node"))]
     pub(super) fn nodes(&self) -> &[Node] {
         &self.nodes
     }

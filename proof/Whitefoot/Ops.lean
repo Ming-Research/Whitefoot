@@ -178,6 +178,17 @@ def spelling : WinOp → String
 
 end WinOp
 
+/-- The number of operands a family's rows take, and the number of type
+arguments they write. -/
+def Op.arity : Op → Nat × Nat
+  | .ineg | .iabs | .inegWrap | .iabsWrap | .inegDefined | .iabsDefined | .inegChecked | .iabsChecked
+  | .inot | .ipopcount | .iclz | .ictz | .ibswap | .fsqrt | .fneg | .fabs
+  | .ffloor | .fceil | .ftrunc | .froundeven | .bnot => (1, 0)
+  | .ffma => (3, 0)
+  | .finf | .fnan => (0, 1)
+  | .reinterpret | .cvt | .cvtChecked | .cvtDefined | .cvtWrap | .cvtNearest => (1, 2)
+  | _ => (2, 0)
+
 namespace OpFamily
 
 /-- Every family. -/

@@ -36,12 +36,12 @@
 # On Linux a `wait` with no `start` fails: the clang the image holds is not the
 # one .github/llvm-major pins.
 #
-# Environment: HOST_TOOLCHAIN_DIR (the log and the status file; default under
-# RUNNER_TEMP), HOST_TOOLCHAIN_LIMIT (seconds `wait` waits for the install;
-# default 600), HOST_TOOLCHAIN_LLVM (the LLVM major to install, read once when
-# the install command is printed, and must be a number; default the major
-# .github/llvm-major beside this script pins, and compiler-release names its
-# source commit's pin here),
+# Environment: HOST_TOOLCHAIN_DIR (the log and install records; default
+# under RUNNER_TEMP), HOST_TOOLCHAIN_LIMIT (seconds from install start in
+# sanitizers mode, or from the start of the wait in other modes; default
+# 600), HOST_TOOLCHAIN_LLVM (the numeric LLVM major read when the install
+# command is printed; defaults to the pin beside this script, and
+# compiler-release supplies the pin from its source commit),
 # and, for the self-test only, HOST_TOOLCHAIN_INSTALL and
 # HOST_TOOLCHAIN_CHECK (the commands that stand in for the install and the
 # check).
@@ -50,21 +50,36 @@ set -u
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 dir=${HOST_TOOLCHAIN_DIR:-${RUNNER_TEMP:-${TMPDIR:-/tmp}}/host-toolchain}
 limit=${HOST_TOOLCHAIN_LIMIT:-600}
+clock_program='print int(clock_gettime(CLOCK_MONOTONIC) * 1000), "\n"'
 
-# The apt.llvm.org source of the major, then the install of the packages named
-# without recommended packages, then a link from each name in LINKS to its
-# versioned binary under /usr/bin. The key's URL and path are the ones
-# apt.llvm.org's installer uses. The source is written as a one-line file, not
-# the installer's deb822 file, because the installer (llvm.sh) installs a fixed
-# list that includes lldb and clangd and takes no package list. The suite is
-# named after the release's codename, read where the command runs.
+clock_millis() {
+    if [ "$1" = sanitizers ]; then
+        perl -MTime::HiRes=clock_gettime,CLOCK_MONOTONIC -e "$clock_program"
+    else
+        seconds=$(date +%s) || return 1
+        printf '%s\n' "$((seconds * 1000))"
+    fi
+}
+
+# The hosted Ubuntu image's sources supply dependencies. Only those sources
+# and the signed apt.llvm.org entry for the pinned major are needed. APT
+# refreshes and installs from that pair, keeping the runner's other indexes
+# in place. Each installed tool is linked to its versioned binary.
 install_chain() {
-    printf '%s' "curl -fsSL -o '$dir/llvm-snapshot.gpg.key' https://apt.llvm.org/llvm-snapshot.gpg.key \
+    ubuntu_sources=/etc/apt/sources.list.d/ubuntu.sources
+    apt_sources=$dir/apt-sources
+    apt_options="-o Dir::Etc::sourcelist=$ubuntu_sources -o 'Dir::Etc::sourceparts=$apt_sources'"
+    printf '%s' "echo 'host toolchain: configuring the LLVM $1 package source' \
+&& (test -s '$ubuntu_sources' || { echo 'host toolchain: missing or empty Ubuntu source list: $ubuntu_sources' >&2; exit 1; }) \
+&& mkdir -p '$apt_sources' \
+&& curl -fsSL -o '$dir/llvm-snapshot.gpg.key' https://apt.llvm.org/llvm-snapshot.gpg.key \
 && sudo install -m 0644 '$dir/llvm-snapshot.gpg.key' /etc/apt/trusted.gpg.d/apt.llvm.org.asc \
 && . /etc/os-release \
-&& echo \"deb [signed-by=/etc/apt/trusted.gpg.d/apt.llvm.org.asc] https://apt.llvm.org/\$VERSION_CODENAME/ llvm-toolchain-\$VERSION_CODENAME-$1 main\" | sudo tee /etc/apt/sources.list.d/apt.llvm.org.list > /dev/null \
-&& sudo apt-get update \
-&& sudo apt-get install -y --no-install-recommends $2"
+&& echo \"deb [signed-by=/etc/apt/trusted.gpg.d/apt.llvm.org.asc] https://apt.llvm.org/\$VERSION_CODENAME/ llvm-toolchain-\$VERSION_CODENAME-$1 main\" > '$apt_sources/apt.llvm.org.list' \
+&& echo 'host toolchain: updating Ubuntu and LLVM package indexes' \
+&& sudo apt-get $apt_options -o APT::Update::Error-Mode=any --no-list-cleanup update \
+&& echo 'host toolchain: installing $2' \
+&& sudo apt-get $apt_options install -y --no-install-recommends $2"
     for name in $3; do
         printf ' && sudo ln -sf %s /usr/bin/%s' "'/usr/bin/$name-$1'" "$name"
     done
@@ -123,22 +138,30 @@ start() {
     [ "${RUNNER_OS:-}" = Linux ] || return 0
     install=${HOST_TOOLCHAIN_INSTALL:-$(install_command "$1")} || return 1
     mkdir -p "$dir" || return 1
-    rm -f "$dir/status" "$dir/status.tmp"
-    : > "$dir/log"
-    # The status file appears, whole, only once the install has ended.
+    rm -f "$dir/status" "$dir/status.tmp" "$dir/started" || return 1
+    : > "$dir/log" || return 1
+    install_clock=
+    if [ "$1" = sanitizers ]; then
+        started=$(clock_millis "$1") || return 1
+        printf '%s\n' "$started" > "$dir/started" || return 1
+        install_clock=$clock_program
+    fi
+    # Publish the exit code with the completion time when the mode needs it.
     nohup sh -c '
         sh -c "$1"
         code=$?
-        echo "$code" > "$2.tmp"
-        mv "$2.tmp" "$2"
-    ' sh "$install" "$dir/status" > "$dir/log" 2>&1 < /dev/null &
+        finished=
+        if [ -n "$3" ]; then
+            finished=$(perl -MTime::HiRes=clock_gettime,CLOCK_MONOTONIC -e "$3") || exit 1
+        fi
+        printf "%s%s\n" "$code" "${finished:+ $finished}" > "$2.tmp" && mv "$2.tmp" "$2"
+    ' sh "$install" "$dir/status" "$install_clock" > "$dir/log" 2>&1 < /dev/null &
     echo "host toolchain: install started in the background"
 }
 
 wait_for_install() {
-    # No log means no install was started: on Linux the LLVM the job needs is
-    # not there to wait for, and whatever clang the image holds is not the one
-    # .github/llvm-major pins; elsewhere `start` installs nothing.
+    # On Linux the log identifies a started install. On other hosts the
+    # toolchain check below uses the tools already on the machine.
     if [ ! -f "$dir/log" ]; then
         if [ "${RUNNER_OS:-}" = Linux ]; then
             echo "host toolchain: the install was not started (run \`start\` first)" >&2
@@ -146,26 +169,44 @@ wait_for_install() {
         fi
         return 0
     fi
-    # Both the limit and the printed time come from the clock, not from a count
-    # of polls: each poll takes its sleep plus the shell's own time, so a count
-    # would fall short of the real wait by an amount that grows with its length.
-    began=$(date +%s)
+    began=$(clock_millis "$1") || return 1
+    deadline_base=$began
+    if [ "$1" = sanitizers ]; then
+        read -r deadline_base < "$dir/started" || return 1
+    fi
+    deadline=$((deadline_base + limit * 1000))
     while [ ! -f "$dir/status" ]; do
-        if [ "$(($(date +%s) - began))" -ge "$limit" ]; then
-            echo "host toolchain: the install did not end in $limit s" >&2
-            show_log
+        now=$(clock_millis "$1") || return 1
+        if [ "$now" -ge "$deadline" ]; then
+            # A sanitizer status written since the last poll carries the
+            # install's completion time for the deadline check below.
+            if [ "$1" = sanitizers ] && [ -f "$dir/status" ]; then
+                break
+            fi
+            install_timed_out
             return 1
         fi
         sleep 0.2
     done
-    status=$(cat "$dir/status")
+    read -r status finished < "$dir/status" || return 1
+    # The sanitizer wait may begin after compilation and installation ended.
+    if [ "$1" = sanitizers ] && [ "$finished" -gt "$deadline" ]; then
+        install_timed_out
+        return 1
+    fi
     # For people reading the log; nothing parses this line.
-    echo "host toolchain: waited $(($(date +%s) - began)) s for the install"
+    now=$(clock_millis "$1") || return 1
+    echo "host toolchain: waited $(((now - began) / 1000)) s for the install"
     show_log
     if [ "$status" != 0 ]; then
         echo "host toolchain: the install ended with status $status" >&2
         return 1
     fi
+}
+
+install_timed_out() {
+    echo "host toolchain: the install did not end in $limit s" >&2
+    show_log
 }
 
 show_log() {
@@ -175,7 +216,7 @@ show_log() {
 }
 
 wait_and_check() {
-    wait_for_install || return 1
+    wait_for_install "$1" || return 1
     sh -c "${HOST_TOOLCHAIN_CHECK:-$(check_command "$1")}" || {
         echo "host toolchain: the check failed" >&2
         return 1
@@ -187,8 +228,9 @@ self_test() {
     trap 'rm -rf "$work"' EXIT
     me=$here/host-toolchain.sh
     n=0
-    # run_case NAME EXPECT RUNNER_OS INSTALL CHECK LIMIT: start, then wait; EXPECT
-    # is ok or fail, and the output is in $work/out.
+    bad=0
+    # run_case NAME EXPECT RUNNER_OS INSTALL CHECK LIMIT [MODE] starts then waits.
+    # EXPECT is ok or fail, and the output is in $work/out.
     run_case() {
         n=$((n + 1))
         rm -rf "$work/d$n"
@@ -198,8 +240,8 @@ self_test() {
         HOST_TOOLCHAIN_LIMIT=$6
         RUNNER_OS=$3
         export HOST_TOOLCHAIN_DIR HOST_TOOLCHAIN_INSTALL HOST_TOOLCHAIN_CHECK HOST_TOOLCHAIN_LIMIT RUNNER_OS
-        sh "$me" start > "$work/out" 2>&1 || { echo "self-test: $1: start failed" >&2; return 1; }
-        sh "$me" wait >> "$work/out" 2>&1
+        sh "$me" start "${7:-}" > "$work/out" 2>&1 || { echo "self-test: $1: start failed" >&2; return 1; }
+        sh "$me" wait "${7:-}" >> "$work/out" 2>&1
         code=$?
         if { [ "$2" = ok ] && [ "$code" != 0 ]; } || { [ "$2" = fail ] && [ "$code" = 0 ]; }; then
             echo "self-test: $1: wanted $2, wait returned $code" >&2
@@ -208,15 +250,18 @@ self_test() {
         fi
     }
     # The install is waited for and its output is shown.
-    run_case 'a finished install passes' ok Linux 'echo installed-marker' true 5 || return 1
+    run_case 'a finished install passes' ok Linux 'echo installed-marker' true 2 sanitizers || return 1
+    early_install=$HOST_TOOLCHAIN_DIR
     grep -q installed-marker "$work/out" || { echo 'self-test: the install output is not shown' >&2; return 1; }
     # The wait says how long it waited.
     grep -q 'host toolchain: waited [0-9][0-9]* s' "$work/out" || { echo 'self-test: the wait does not say how long it waited' >&2; return 1; }
     # An install that fails fails the wait, whatever the check says.
     run_case 'a failed install fails' fail Linux 'echo broken; exit 3' true 5 || return 1
     grep -q 'status 3' "$work/out" || { echo 'self-test: the failed install is not named' >&2; return 1; }
+    grep -qx broken "$work/out" || { echo 'self-test: the failed install output is not shown' >&2; bad=1; }
     # An install that outlasts the limit fails the wait.
-    run_case 'a slow install fails' fail Linux 'sleep 3' true 1 || return 1
+    run_case 'a slow install fails' fail Linux 'sleep 3' true 1 sanitizers || return 1
+    late_install=$HOST_TOOLCHAIN_DIR
     grep -q 'did not end' "$work/out" || { echo 'self-test: the timeout is not named' >&2; return 1; }
     # A finished install with a toolchain that fails the check fails.
     run_case 'a failed check fails' fail Linux 'true' false 5 || return 1
@@ -267,6 +312,8 @@ self_test() {
     HOST_TOOLCHAIN_LIMIT=12
     RUNNER_OS=Linux
     export HOST_TOOLCHAIN_DIR HOST_TOOLCHAIN_INSTALL HOST_TOOLCHAIN_CHECK HOST_TOOLCHAIN_LIMIT RUNNER_OS
+    HOST_TOOLCHAIN_DIR=$work/late-default HOST_TOOLCHAIN_INSTALL='sleep 3' HOST_TOOLCHAIN_LIMIT=1 \
+        sh "$me" start > "$work/out" 2>&1 || { cat "$work/out" >&2; return 1; }
     sh "$me" start > /dev/null 2>&1 || { echo 'self-test: the clock case failed to start' >&2; return 1; }
     t0=$(date +%s)
     PATH=$work/slow-poll:$PATH sh "$me" wait > "$work/clock-out" 2>&1 || { echo 'self-test: the clock case wait failed' >&2; cat "$work/clock-out" >&2; return 1; }
@@ -278,6 +325,26 @@ self_test() {
         echo "self-test: the wait says $printed s, an outside clock says $outside s" >&2
         return 1
     fi
+    # A delayed sanitizer wait distinguishes timely and late completions.
+    HOST_TOOLCHAIN_DIR=$early_install HOST_TOOLCHAIN_LIMIT=2 sh "$me" wait sanitizers > "$work/out" 2>&1 || {
+        echo 'self-test: a delayed wait rejected an on-time install' >&2
+        cat "$work/out" >&2
+        return 1
+    }
+    [ -f "$late_install/status" ] || { echo 'self-test: the late install has not finished' >&2; return 1; }
+    if HOST_TOOLCHAIN_DIR=$late_install HOST_TOOLCHAIN_LIMIT=1 sh "$me" wait sanitizers > "$work/out" 2>&1 ||
+        ! grep -q 'the install did not end in 1 s' "$work/out"; then
+        echo 'self-test: a delayed wait did not reject a completed late install as a timeout' >&2
+        cat "$work/out" >&2
+        return 1
+    fi
+    # Gate and fast give the waiter its own timeout, even after a long build.
+    [ -f "$work/late-default/status" ] || { echo 'self-test: the default install has not finished' >&2; return 1; }
+    HOST_TOOLCHAIN_DIR=$work/late-default HOST_TOOLCHAIN_LIMIT=1 sh "$me" wait > "$work/out" 2>&1 || {
+        echo 'self-test: a delayed default wait rejected a successful install' >&2
+        cat "$work/out" >&2
+        return 1
+    }
     # The sanitizer mode's install is a valid command that names the packages
     # its job runs, and none of lldb, clangd or the libipt2 chain they bring.
     # The assertions below name every failing part, so one run shows each part
@@ -286,11 +353,11 @@ self_test() {
     # mode needs, with no recommended packages, and none of lldb, clangd,
     # libipt2 or the full installer, which installs them from a fixed list. The
     # major is given by the environment, so the names are fixed here.
-    bad=0
     expect_install() {
         # The gate's mode is the empty string; name it in the messages.
         mode_name=${1:-default}
-        cmd=$(HOST_TOOLCHAIN_LLVM=22 sh "$me" install-command "$1") || { echo "self-test: the $mode_name install command is not printed" >&2; bad=1; return 0; }
+        apt_sources=$work/install/apt-sources
+        cmd=$(HOST_TOOLCHAIN_DIR=$work/install HOST_TOOLCHAIN_LLVM=22 sh "$me" install-command "$1") || { echo "self-test: the $mode_name install command is not printed" >&2; bad=1; return 0; }
         sh -n -c "$cmd" || { echo "self-test: the $mode_name install command is not valid shell" >&2; bad=1; }
         for word in lldb clangd liblldb libipt2 llvm.sh; do
             case "$cmd" in
@@ -298,6 +365,34 @@ self_test() {
             esac
         done
         flat=$(printf '%s\n' "$cmd" | tr -d '\\' | tr '\n' ' ')
+        apt_commands=$(printf '%s\n' "$flat" | grep -o 'sudo apt-get [^&]*')
+        for action in update install; do
+            apt_command=$(printf '%s\n' "$apt_commands" | grep -E "[[:space:]]$action([[:space:]]|$)")
+            case "$apt_command" in
+            *'Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources'*"Dir::Etc::sourceparts=$apt_sources"*) ;;
+            *) echo "self-test: the $mode_name apt $action does not select just Ubuntu and the toolchain source directory" >&2; bad=1 ;;
+            esac
+            if [ "$action" = update ]; then
+                case "$apt_command" in
+                *'APT::Update::Error-Mode=any'*) ;;
+                *) echo "self-test: the $mode_name apt update can pass when a selected source fails" >&2; bad=1 ;;
+                esac
+            fi
+        done
+        source_write=$(printf '%s\n' "$flat" | tr '&' '\n' | grep -F " > '$apt_sources/apt.llvm.org.list'")
+        if [ -z "$source_write" ]; then
+            echo "self-test: the $mode_name install does not write the LLVM source to the selected directory" >&2
+            bad=1
+        else
+            case "$source_write" in
+            *'echo "deb [signed-by=/etc/apt/trusted.gpg.d/apt.llvm.org.asc] '*) ;;
+            *) echo "self-test: the $mode_name LLVM source does not bind the pinned signing key" >&2; bad=1 ;;
+            esac
+            case "$source_write" in
+            *'https://apt.llvm.org/$VERSION_CODENAME/ llvm-toolchain-$VERSION_CODENAME-22 main"'*) ;;
+            *) echo "self-test: the $mode_name LLVM source does not name the pinned apt.llvm.org suite" >&2; bad=1 ;;
+            esac
+        fi
         packages=$(printf '%s\n' "$flat" | sed -n 's/.*--no-install-recommends \([^&]*\)&&.*/\1/p' | sed 's/ *$//')
         links=$(printf '%s\n' "$flat" | grep -o "ln -sf '/usr/bin/[^']*' /usr/bin/[^ ]*" | sed 's#.* /usr/bin/##' | tr '\n' ' ' | sed 's/ *$//')
         [ "$packages" = "$2" ] || { echo "self-test: the $mode_name install names packages '$packages', not '$2'" >&2; bad=1; }

@@ -25,7 +25,7 @@ Compiler-backed verification uses the optimized `gate` Cargo profile with debug 
 - rejected: the owner proposed building the fast check's `whitefoot` crate at optimization level 0; the owner rejected it, because a request read 5.9% slower, not 20% faster, and its build no shorter (data: `research/investigations/test-economy/fast-check.md`).
 
 ### decision stage-budgets-follow-each-cpu-model
-A Linux stage budget per CPU model with 20 or more recorded runs is 1.1 times the maximum of the latest 50 plus its distance above their median, rounded up to 5 s; an unmapped model takes the largest.
+A Linux stage budgets each CPU model with 20+ exit-0 runs at 1.1 × max + (max − median) over up to 50 latest such runs, rounded up to 5 s with a 10 s floor, using its largest for unmapped models.
 - replaced: One budget per runner class at 1.25 times the slowest recorded run was on main; the owner changed it, because Linux runners differ by up to 1.6 times by CPU model, so slow ones tripped on noise and fast ones hid growth (data: `research/investigations/test-economy/time-budgets.md`).
 - rejected: an agent proposed one Linux budget recomputed at the observed maximum plus 10%; the owner rejected it, because a test could slow by 50% on a fast runner without tripping it.
 - rejected: an agent proposed 1.5 times the slowest recorded run; the owner rejected it, because on identical source a typical Ubuntu unit run could then grow by 57%, and the fastest of seven runs by more than double, before its stage tripped.
@@ -45,6 +45,7 @@ A class's margin grows with its own spread above its median: the unit group's qu
 A budget row new to the table sets each Linux class once by the budget rule from the runs it has, a class with no run taking the row's largest, and keeps it until 20 runs.
 - rejected: an agent proposed setting a new row at 1.5 times its longest run, as the proof and sanitizer rows are; the owner rejected it, because it reports growth only past half, wider than the budget rule's 26% to 74% headroom (decision a-class-budget-margin-follows-its-own-spread).
 - rejected: an agent proposed sampling a new row until each class has 20 runs before writing it; the owner rejected it, because that needs about 80 more cold builds, 3 hours of shared runner time, for a stage that never fails a job (data: `research/investigations/test-economy/time-budgets.md`).
+- rejected: an agent proposed setting a row whose timed content a change altered once from the new content's runs; the architect rejected it for the owner, because the old cells until 20 post-change runs show a slowdown sooner (data: `research/investigations/test-economy/time-budgets.md`).
 
 ### decision owner-added-columns-take-the-larger-value
 A Linux column the owner adds for a model with fewer than 20 runs of a stage takes the larger of the row's largest recomputed class budget and the model's own runs by the budget rule.
@@ -56,38 +57,39 @@ A Linux column the owner adds for a model with fewer than 20 runs of a stage tak
 The budget table has a column for the Xeon 6975P-C, which took 56% of the sampled hosted jobs; it is an owner column whose cells started at each row's largest Linux value.
 - rejected: an agent proposed no column for it, leaving it on each row's largest class value; the owner rejected it, because the candidate-build cell would then not tighten for most runs (data: `research/investigations/test-economy/time-budgets.md`).
 
-### decision overruns-fail-only-the-final-verdict
-Hosted CI records a budget overrun without changing the stage's status and fails its final verdict for Linux and Windows overruns or a missing budget row; macOS overruns are only reported.
+### decision overruns-are-judged-by-the-engine-before-a-merge
+CI lists overruns without failing jobs and fails on missing budget rows or an unreadable table, and the engine reports overruns against the work before merge without blocking it.
+- replaced: Failing a Linux or Windows overrun only on main (a push, the nightly run) was on main; the architect changed it for the owner, because five of the seven nightly workflow runs reviewed for the change failed solely on budget overruns.
+- replaced: Failing the verdict on a Linux or Windows overrun in the check before a merge was on main; the owner changed it, because 9 of 82 full checks of 12-06 and 12-07 went red only from a stage 1.6% to 25% over its budget (data: `research/investigations/test-economy/time-budgets.md`).
 - replaced: Failing the verdict on a macOS overrun was on main; the owner changed it, because one macOS runner model varied 1.8 times between runs, so any fixed budget fails often or misses real slowdowns, which Linux catches (data: `research/investigations/test-economy/time-budgets.md`).
 - rejected: an agent proposed failing a stage's own command when it exceeds its budget; the owner rejected it, because a step that reads its command's status would mistake or hide the overrun, and the first overrun would stop the job's later stages.
 - rejected: an agent proposed job timeouts sized to the budgets as the only time bound; the owner rejected it, because they stop a job mid-stage and throw away its results and its ranking of slowest cases.
 - rejected: an agent proposed re-running a job automatically when only a budget turned it red; the owner rejected it, because a real slowdown would then need two overruns to show, and a stale budget trips on both attempts.
-- rejected: an agent proposed making Linux overruns report-only too; the owner rejected it, because then no slowdown would ever turn the gate red, and Linux is where slowdowns are caught.
+- rejected: an agent proposed re-running an overrun stage at once before a merge and failing only on two overruns; the owner rejected it, because a re-run on a slow machine often overruns again and costs another stage's time (data: `research/investigations/test-economy/time-budgets.md`).
+- rejected: an agent proposed declaring the gate, sanitizers and I/O workflows to the engine so it reads their latest run on main; the owner rejected it, because it could not be shown that a red main would not hold other works there, which would let an occasional overrun block merges.
 
 ### decision overruns-are-judged-from-the-change
-An overrun is judged from the change: a cause found is fixed or its raise goes to the owner, an unclear one is re-run once, and one the change plainly cannot explain is reported as runner variance.
+The architect judges overruns from the change, fixes causes where possible, decides warranted raises, reruns once when unclear and reports runner variance when the change cannot explain it.
+- replaced: Requiring the owner to decide budget raises was on main; the owner changed it, because the architect is authorized to handle slow checks, timeouts and budget recomputation under the existing rules.
 - rejected: an agent proposed treating every overrun as a cause to fix or a raise for the owner; the owner rejected it, because clippy's threefold spread on identical source would bring the owner runner noise that the change itself shows to be noise.
 - rejected: an agent proposed shortening repeated schedules or removing normative cases because they are slow; the owner rejected it, because that removes the behavior evidence the gate is meant to keep.
 
 ### decision windows-raises-add-ten-seconds
-A Windows budget raise the owner approves adds 10 s to the stage over its budget and to the group stage that contains it, if any.
+A Windows budget raise adds 10 s to the stage over its budget and to the group stage that contains it, if any.
+- replaced: Requiring the owner's approval for Windows raises was on main; the owner changed it, because Windows raises follow the same delegated process as other raises (decision overruns-are-judged-from-the-change).
 - replaced: Recomputing one and a quarter times the slowest run at each raise was on main; the owner changed it, because a fixed step keeps every raise small and alike, while the recomputed margin grows with every slower run it absorbs.
 
-### decision gate-builds-are-incremental-only-locally
-Builds of the `gate` profile compile incrementally, except on GitHub's hosted runners, where CI turns incremental compilation off.
+### decision fast-builds-are-incremental
+Fast checks reuse incremental Rust builds on GitHub, while the full gate builds from scratch.
 - rejected: an agent proposed one construction for local and hosted builds; the owner rejected it, because an edit took 83 s and 141 s to rebuild without it and 10 to 25 s with it, while a fresh CI checkout ran 3 to 9% slower with it (data: `research/investigations/compiler-architecture/DESIGN.md`).
 
-### decision fast-checks-overflow-to-hosted-machines
-The fast workflow is declared on the 14900K first and on GitHub's hosted Linux machines second, which build the named tests from a fresh checkout of the commit.
+### decision fast-checks-use-hosted-runners
+GitHub hosts all fast checks, including named tests, runtime, static checks and proof.
 - replaced: Running every fast check on the 14900K was on main; the owner changed it, because 14 or more works waited there up to 5 minutes a request while its processor was the limit, at a load of 60 to 72 on 32 threads, and hosted runs of the public repository cost nothing.
 
 ### decision fast-builds-reuse-mains-cache
-The fast workflow builds only the test programs that hold the named tests, with no ThinLTO of the crate, and on the 14900K at one path shared with main's copy, with rustc's cache.
+The fast workflow builds only the programs that hold the named tests, with the crate's ThinLTO off, and restores separate test and lint builds from main.
 - replaced: Building each work at its own path, the cache off under CI=true, the crate's ThinLTO on and every test program for any name was on main; the owner changed it, because one request of a changed line cost 410 processor seconds (data: `research/investigations/test-economy/fast-check.md`).
-
-### decision fast-state-seeds-are-clones
-A work's fast-check directory is made only by the file system's clone of main's directory, and a run on a file system that cannot clone stops and says so.
-- replaced: Cloning where the file system can and copying every file where it cannot (`cp --reflink=auto`) was on main; the owner changed it, because where it cannot clone the run silently wrote main's 1.8 GB, slower and on more disk (data: `research/investigations/test-economy/fast-check.md`).
 
 ### decision fast-checks-never-run-a-whole-walk
 The fast workflow refuses, before any build, a named whole-corpus or whole-ledger walk or test over 10 s, and runs a part named `conformance/<id>` or `ledger/<id>`; the full check runs them whole.
@@ -103,7 +105,7 @@ A green hosted gate on the exact revision to be merged, a head current with main
 - rejected: an agent proposed that every author run the full gate locally before handing work back; the owner rejected it, because the hosted jobs run the same Makefile groups and recipes, while a local run repeats them on one host at the author's cost.
 
 ### decision branch-checks-share-one-merge-base
-The checks that compare a branch with main read the merge base of origin/main and HEAD, which one script fetches first unless GITHUB_ACTIONS=true, then reads as checked out, and names in each run.
+Branch checks share the merge base of origin/main and HEAD, and batch dispatches use the verified manifest base and compare the specification at each landing with its predecessor.
 - replaced: Taking the specification archives' and the README translation's merge base with the local branch main was on main; the owner changed it, because a stale local main charged a branch that had merged newer origin/main with archives and log entries it never added.
 - replaced: Comparing the specification's readiness with origin/main's latest commit was on main; the owner changed it, because main's later changes then read as the branch's own and asked it for log entries it did not owe.
 - rejected: an agent proposed taking the local origin/main as it stands and naming the base in the output; the owner rejected it, because a stale origin/main puts the base before the fork point once the branch has merged newer main, so the same false reports stay and the base can differ from CI's.
@@ -133,6 +135,10 @@ A new test that compiles WF or runs its output names the missing coverage and th
 ### decision receipt-keys-are-checked-across-the-corpus
 A compiler test checks every accepted conformance case twice, the second time under other display paths with only the first check's proof receipts, and requires no analysis to run afresh.
 - rejected: an agent proposed only targeted tests of key spelling and path independence, keeping the gate's time; the owner rejected it, because they cover only the shapes written into them, so another function with no key or a moving key stays unseen until a downstream is measured.
+
+### decision reverse-receipt-walk-overlaps-preparation
+The shared receipt test prepares reverse-walk single-source cases concurrently and lets each access the cache only after its predecessor completes.
+- replaced: Serial reverse checking was on main; the architect changed it for the owner, because ordered cache access preserved the checks while overlapping preparation shortened the test in both trials (data: `research/investigations/test-economy/unit-and-receipt-job-costs.md`).
 
 ### decision paired-timing-builds-each-revisions-workload
 Each side of a paired measurement compiles its own commit's version of this repository's workload with its own compiler, after its kernels, oracle interface and oracle names match the candidate's.
@@ -187,12 +193,20 @@ The gate and the I/O host checks run for a push to main unless an engine merge, 
 - rejected: an agent proposed triggering on pull request events alone; the owner rejected it, because GitHub sends no pull request event while it conflicts with its base, so pushes to a conflicting branch would go unchecked.
 
 ### decision io-hosts-and-sanitizers-check-what-a-change-touches
-The I/O host checks and the sanitizers check main whole, in the nightly run and in a push that is no engine merge, and any other revision only where its change touches a path their jobs read.
+A selected I/O host or sanitizer run checks a revision on main whole outside batch dispatches, including the weekly run, and scopes other checks to paths their jobs read.
 - replaced: Running both whole for every push to main, the engine's merges included, was on main; the owner changed it, because the engine had already checked the merged commit by hand, so the push repeated that work (data: `research/investigations/test-economy/main-push-runs.md`).
 - replaced: Checking every revision the gate checks, whatever its change touched, was on main; the owner changed it, because in 38 merge checks the sanitizers never failed, each check spent 6 to 7 minutes on each of the two workflows, and two of three merges changed no compiler code.
 
-### decision main-is-checked-whole-each-night
-A workflow of its own, `nightly.yml`, calls the gate, the I/O host checks and the sanitizers on main's head every night, and the engine reads its runs as main's state.
+### decision windows-io-checks-share-one-runner
+The Windows I/O job builds native images first, then runs native checks alongside program builds, tests and link checks on one runner.
+- replaced: Running the stages in series was on main; the architect changed it for the owner, because the one-runner trials finished 56 to 68 s sooner through upload than the serial control on another CPU model (data: `research/investigations/test-economy/windows-io.md`).
+- rejected: an agent proposed two runners; the architect rejected it for the owner, because both elapsed and runner time had to fall including setup, and on 9V74 the split took 43 to 55 s longer and used 137 to 148 more runner seconds (data: `research/investigations/test-economy/windows-io.md`).
+
+### decision main-is-checked-whole-each-week
+A workflow of its own, `weekly.yml`, calls the I/O host checks and the sanitizers on main's head, and the engine starts it every 7 days and reads its runs as main's state.
+- replaced: A nightly run started by GitHub's schedule was on main; the owner changed it, because the schedule started it 14 to 16 hours late.
+- replaced: The gate in main's whole check was on main; the architect changed it for the owner, because the engine runs the gate whole on each commit before it merges it, so a weekly gate run would repeat that, and the owner named only the I/O host checks and the sanitizers.
+- rejected: an agent proposed deleting the scheduled whole check; the architect rejected it for the owner, because engine merges would lose the periodic full I/O host and sanitizer checks that cover path-list omissions and runner image changes.
 - rejected: an agent proposed a run every 6 hours; the owner rejected it, because a red would be known within 6 hours but the checks would cost about four times a nightly run, and the engine's merges were already checked before they landed.
 - rejected: an agent proposed a whole run after every few merges; the owner rejected it, because the red window would be counted in merges but the push would have to count merges and find the last whole run, a new state, and the engine could no longer judge the workflow's pace by a fixed gap.
 
@@ -206,7 +220,7 @@ The final job "Gate on both platforms" runs on `!cancelled()`, so a run that a l
 - replaced: Running the final job on `always()` was on main; the owner changed it, because the red result of a superseded run would sit beside the run that replaced it and be misread.
 
 ### decision failed-scope-query-fails-the-run
-A failed GitHub query in the step that decides whether to check fails the step and the run.
+A failed GitHub scope query fails the run unless it returns HTTP 404 or 410 for a named batch attempt or receipt, which makes the push run its checks.
 - rejected: an agent proposed skipping the checks when the query fails; the owner rejected it, because a silent skip would leave a mergeable revision unchecked.
 
 ### decision macos-joins-only-hand-started-gates
@@ -227,14 +241,18 @@ On Linux the gate runs the unit group as four parts and the corpus group as five
 - rejected: an agent proposed cargo-nextest to divide the unit tests; the owner rejected it, because it adds a tool and runs each test in a process of its own, which changes how the existing tests share process state.
 - rejected: an agent proposed hashing test names into parts; the owner rejected it, because hashing can leave uneven test counts, while round robin over sorted names balances them.
 
+### decision unit-parts-keep-readers-of-shared-results-together
+Linux unit parts keep readers of the same corpus or repair results together, require every named reader in the test list and distribute other tests by sorted name.
+- replaced: Round robin over all sorted test names was on main; the architect changed it for the owner, because separate processes repeated setup and grouping the readers cut both the longest part and total machine time (data: `research/investigations/test-economy/merge-jobs.md`).
+
 ### decision final-gate-job-retries-github-queries
-When its own run's groups did not all succeed, the final job "Gate on both platforms" retries a failed GitHub query five times and lists again up to four times while an expected job is missing.
+When an ordinary Gate's matrix did not succeed, its final job retries a failed GitHub run query five times and lists again up to four times while an expected job is missing.
 - replaced: A single listing of the revision's runs and jobs was on main; the owner changed it, because on one pull request with every group green it failed four times in a row, twice on HTTP 502 or 504 and twice on listings that lacked passed jobs.
 - replaced: Counting a cancelled job as its result was on main; the owner changed it, because a cancelled job belongs to a superseded or stopped run, and a duplicate run cancelled one second after its twin finished a job let that cancellation decide it.
 - rejected: an agent proposed listing again after any conclusion other than success too; the owner rejected it, because a failed job is already final for its run, and waiting for it to change only delays a red verdict.
 
 ### decision final-gate-job-takes-its-own-runs-success
-The final job "Gate on both platforms" takes the result of its own run's groups as the verdict when it is success, with no GitHub call, and reads the revision's runs and jobs only when it is not.
+An ordinary Gate accepts its own green matrix and otherwise reads the revision's runs, while an engine-requested Gate requires its own green matrix and both timing CSVs per job in the merged artifact.
 - replaced: Judging every run by the revision's job listing was on main; the owner changed it, because GitHub recorded finished group jobs as complete minutes late, so a passed group read as absent (data: `research/investigations/test-economy/time-budgets.md`).
 - rejected: an agent proposed keeping the listing and counting a group it lacks as the run's success; the owner rejected it, because the final job would still need GitHub's answer, so repeated HTTP 502 would still turn a green run red, and a failure already listed would still decide.
 - rejected: an agent proposed dropping the listing and judging only by the run's own groups, deleting the summary script, its self-test and the Makefile line; the owner rejected it, because the listing still decides where a later success of another run settles a run whose groups did not succeed.
@@ -245,7 +263,8 @@ Marking a pull request ready skips the gate and the I/O host checks when its hea
 - rejected: an agent proposed checking only by hand, with no ready trigger; the owner rejected it, because a pull request marked ready without a manual run would reach the merge unchecked, and a merge made around the merge check would put a broken revision on main.
 
 ### decision performance-comparison-is-named-before-the-merge
-The paired performance comparison is the measurement compute-regression, named to the engine before the merge when the change touches the measured paths; no push or ready event starts it.
+An agent requests compute-regression before merge only when the task needs fresh timings of the compute kernels' execution.
+- replaced: Requiring the comparison for every change under a listed path was on main; the owner changed it, because even a compiler test that leaves generated code untouched could hold the timing machine and delay regression checks.
 - replaced: Running the comparison on every pull request push was on main; the owner changed it, because it times two compilers and may first build the baseline compiler, for up to 20 minutes, which every push of a draft would repeat.
 - replaced: Running the comparison for a ready pull request, its later pushes and by hand, with a draft shown skipped, was on main; the owner changed it, because measurements run on the owner's NUC through the engine, where an agent names one before the merge and reports it in the pull request.
 
@@ -253,6 +272,16 @@ The paired performance comparison is the measurement compute-regression, named t
 The backend tests of indexed marks and fields run the host clang's LLVM verifier on their emitted modules through one shared helper, not only the link.
 - rejected: an agent proposed dropping the explicit verifier calls and relying on clang rejecting invalid IR when it builds the executable; the owner rejected it, because that coverage depends on how the host clang was built and its message is cut from the CI result.
 
-### decision proof-build-cache-is-saved-only-on-main
-The Lean models' build restores a cache that only main's runs of proof.yml save, and its stage is timed as proof-build-cached when one was restored, proof-build when not.
+### decision fast-lean-builds-stay-with-their-work
+Fast checks may keep one cold or broad Lean build per work and configuration, and only main supplies the builds formal checks restore.
+- replaced: Saving Lean builds only from main was on main; the owner changed it, because fast checks rebuilt the same modules when a work changed a common import (data: `research/investigations/test-economy/proof-build-cache.md`).
+
+### decision lean-build-budget-follows-rebuild-size
+A restore uses the cold budget without a source record or above a third by count or estimated time, the larger of work per processor and the longest dependency chain.
+- replaced: Classifying a restore solely by module count was on main; the architect changed it for the owner, because a small set of costly modules overran the narrow budget (data: `research/investigations/test-economy/proof-build-cache.md`).
+- rejected: an agent proposed using the longest dependency chain alone; the architect rejected it for the owner, because historical reconstruction predicts a wider budget for an ordinary edit and the estimate can miss parallel work (data: `research/investigations/test-economy/proof-build-cache.md`).
+- replaced: One cached row for every restored build was on main; the owner changed it, because a change to files most modules import rebuilds most of the model and reddened main with no real slowdown (data: `research/investigations/test-economy/proof-build-cache.md`).
 - rejected: an agent proposed one budget row for cold and cached builds, recomputed from all runs; the owner rejected it, because cold runs stay in the sample, the budget stays near 115 s and the speed-up does not tighten it (data: `research/investigations/test-economy/proof-build-cache.md`).
+- rejected: an agent proposed raising the one cached row to fit a change that rebuilds most modules; the owner rejected it, because a usual change would then trip it only past 150 s more (data: `research/investigations/test-economy/proof-build-cache.md`).
+- rejected: an agent proposed a build from nothing in each push to main; the owner rejected it, because a push needs 2 to 3 minutes more, merge checks still list base-module overruns and a usual change trips only 20 to 70 s later (data: `research/investigations/test-economy/proof-build-cache.md`).
+- rejected: an agent proposed 15 more hosted replay jobs so more classes had 20 runs first; the owner rejected it, because they cost 3 to 4 hours of shared runner time, while main's runs, now naming the CPU, bring each class to 20 (data: `research/investigations/test-economy/proof-build-cache.md`).

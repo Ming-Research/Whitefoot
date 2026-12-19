@@ -155,6 +155,169 @@ fn prf1(outcome: &Outcome) -> &certificate::rejection::Prf1 {
     }
 }
 
+/// Record even a rejected source that stops before building its analysis form.
+fn step_formation(source: &str, name: &str, count: usize) -> Option<Outcome> {
+    let relations = Relations::start();
+    let certificates = Certificates::start();
+    with_semantics(source.as_bytes(), |_| ());
+    let certificates = certificates.finish();
+    let relations = relations.finish();
+    let cert = certificates.certificates.iter().find(|cert| cert.name == name).expect("recorded invariant");
+    let steps = certificates.steps(&cert.invariant, &relations).expect("the written steps");
+    assert_eq!(steps.len(), count);
+    certificate::form(&steps)
+}
+
+/// [PRF-1, PRF-2] The type of the first value selects the invariant
+/// even when that value or a later range argument has yet to arrive.
+/// The active resolver needs a local name to reach certificate recording.
+/// These plain invariants are outside PRF-2's lexical range lookup.
+fn pending_named_step(callee: &str, premise: &str) {
+    let source = |gap: &str, premise: &str| format!(
+        "struct Pair {{
+  left: u64;
+  right: u64;
+  invariant ordered(pair): pair.left <= pair.right;
+}}
+
+struct Strip {{
+  cells: Array<u64, 4>;
+  invariant(run): forall low(k in 0_u64..run^.cells.len): run^.cells[k] <= 9_u64;
+}}
+
+fn pair() -> out: Pair pure waits {{
+  return Pair(left: 1_u64, right: 2_u64);
+}}
+
+fn index() -> out: u64 pure waits {{
+  return 0_u64;
+}}
+
+fn inner(strip: Strip) -> out: unit pure waits {{
+  invariant ordered: 0_u64 <= 1_u64;
+  invariant low: 0_u64 <= 1_u64;
+  invariant absent: 0_u64 <= 1_u64;
+  let pending = spawn {callee}();
+  invariant ready: 0_u64 <= 1_u64 {{
+    use {premise};
+  }}
+  {gap}let seen = pending;
+  return unit;
+}}
+{MAIN}"
+    );
+    let gap = "let other = 0_u64;\n  ";
+    assert_eq!(step_formation(&source("", premise), "ready", 1), None);
+    let unknown = step_formation(&source(gap, "absent(pending)"), "ready", 1);
+    assert!(matches!(unknown, Some(Outcome::Rejected(Rejection::Prf2(ref p))) if p.found_by.is_empty()),
+        "a genuine lookup failure: {unknown:?}");
+    let early = source(gap, premise);
+    let outcome = step_formation(&early, "ready", 1).expect("pending argument");
+    let payload = prf1(&outcome);
+    let Condition::Pending(read) = &payload.condition else { panic!("{payload:?}") };
+    assert_eq!(&payload.node, read.read.path());
+    assert_eq!(read.read.coordinate().start().value(), early.find("pending);").unwrap() as u64);
+    assert_eq!(read.binding, "pending");
+    assert_eq!(read.declaration_text, format!("let pending = spawn {callee}();"));
+    assert_eq!(read.join_text, "let seen = pending;");
+    assert_eq!(payload.step.as_deref(), Some(format!("use {premise};").as_str()));
+}
+
+#[test]
+fn a_pending_first_value_still_selects_its_type_invariant() {
+    pending_named_step("pair", "ordered(pending)");
+}
+
+#[test]
+fn a_pending_range_argument_keeps_the_first_values_type() {
+    pending_named_step("index", "low(strip, pending)");
+}
+
+/// [REL-3, PRF-1] The target and the comparison only read a parameter.
+/// The executable read delivers the multiplicity when it follows the proof
+/// immediately. Check formation alone, before redundancy or product folding.
+#[test]
+fn a_pending_multiplicity_fails_step_formation() {
+    let formation = |between: &str| {
+        let source = format!(
+            "fn worker() -> out: u64 pure waits {{
+  return 3_u64;
+}}
+
+fn start(a: u64) -> r: u64 pure waits {{
+  let pending = spawn worker();
+  invariant ready: a >= 0_u64 {{
+    use pending times (a >= 0_u64);
+  }}
+  {between}let seen = pending;
+  return seen;
+}}
+{MAIN}"
+        );
+        step_formation(&source, "ready", 1)
+    };
+    assert_eq!(formation(""), None, "the multiplier is delivered");
+    let outcome = formation("let other = a;\n  ").expect("the multiplier is pending");
+    let Outcome::Rejected(rejection @ Rejection::Prf1(_)) = outcome else {
+        panic!("expected a step formation rejection, got {outcome:?}");
+    };
+    let text = rejection.render();
+    assert!(text.contains("binding: pending"), "{text}");
+    assert!(text.contains("let seen = pending;"), "{text}");
+}
+
+/// [DIAG-5, PRF-1] Move only the proof to the existing executable join.
+/// Its first step reads pending without needing a product before delivery.
+/// The other two steps prove the same nonredundant target as in scaled.
+#[test]
+fn moving_the_proof_to_the_multiplier_join_holds() {
+    const PROOF: &str = "  invariant fits: base + j < span {
+    use pending times (0_u64 <= 1_u64);
+    use n times (p < k);
+    use (j < n);
+  }
+";
+    let items = |before: &str, after: &str| {
+        format!(
+            "fn worker() -> out: u64 pure waits {{
+  return 3_u64;
+}}
+
+fn inner(p: u64, k: u64, j: u64, n: u64) -> at: u64 pure waits contract {{
+  requires n <= 1000_u64;
+  requires k <= 1000_u64;
+  requires p < k;
+  requires j < n;
+}} {{
+  let span = n * k;
+  let base = n * p;
+  let pending = spawn worker();
+{before}  let at = base + j;
+{after}  let seen = pending;
+  return at;
+}}
+"
+        )
+    };
+    let applied = fixture(&items("", PROOF), "inner");
+    let (mut state, outcomes) = applied.walked();
+    assert_eq!(outcomes, vec![Outcome::Holds]);
+    let (point, _) = invariant_point(&applied.kept.form, "fits");
+    assert!(!contradictory(&mut state, point).expect("decided").0);
+
+    let rejected = format!("{}{MAIN}", items(PROOF, ""));
+    let outcome = step_formation(&rejected, "fits", 3).expect("the first multiplier is pending");
+    let Outcome::Rejected(rejection @ Rejection::Prf1(_)) = outcome else {
+        panic!("expected a repair for the pending multiplier, got {outcome:?}");
+    };
+    let text = rejection.render();
+    assert!(text.contains("binding: pending"), "{text}");
+    assert!(text.contains("let seen = pending;"), "{text}");
+    assert!(text.contains("let pending = spawn worker();"), "{text}");
+    assert_eq!(rejection.repair().iter().map(Alternative::kind).collect::<Vec<_>>(), vec!["move-to-join"]);
+    assert!(text.contains("repair: a proof does not join a spawned call. Use its result in the proof only where executable code has joined it, moving a local invariant immediately before that statement if its other operands are available there"), "{text}");
+}
+
 /// The certificate of `fits` in `items`, as written, judged by the walk.
 fn verdict(items: &str) -> Outcome {
     let fixture = fixture(items, "inner");

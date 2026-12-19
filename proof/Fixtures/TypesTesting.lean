@@ -6,10 +6,10 @@ import Whitefoot
 Each `#guard` states what a sentence of `spec/next/kernel-spec.md` gives, or
 the verdict that the conformance case it names has in
 `tests/conformance/manifest.jsonl`, and the build fails where the model gives
-another answer. A case is written out as `Fixtures/Types.lean` writes its
-probes: the facts the rules not modeled yet would give, a function's
-places [FN-2] and the declarations' modifiers [TYPE-2], as the case states
-them. These cases are not among the probes `lake exe runs` compares.
+another answer. A case is written out as the facts the judgment reads, a
+function's places [FN-2] and the inventory's declarations [TYPE-2], which a
+program's typing and elaboration give (`Fixtures/Chapter6.lean`). These cases
+are not among the probes `lake exe runs` compares.
 -/
 
 namespace TypeTesting
@@ -22,7 +22,7 @@ def i32 : Ty := .int 32 true
 def f64 : Ty := .float 64
 
 /-- A program's own nominal type. -/
-def prog (n : String) (ts : List Ty := []) (cs : List CArg := []) : Ty := .named (.program n) ts cs
+def prog (n : String) (ts : List Ty := []) (cs : List CArg := []) : Ty := .named (.program bundleModule n) ts cs
 
 /-- A prelude type written with a constant capacity. -/
 def sized (n : String) (t : Ty) (k : Nat) : Ty := Ty.prelude n [t] [.lit k]
@@ -47,8 +47,9 @@ def chainDecls : List (String × Decl) :=
 
 -- OP-9 and TYPE-12's `fields in sequence`: a struct's pair is the sequence
 -- rule over its fields' pairs, read at its arguments, so each `Dk<X>` has X's
--- pair and `D1<u8>` has `u8`'s, (1, 1). Reaching `u8` from `D1<u8>` descends
--- 2^10 fields, each `Dk` doubling its argument's nesting.
+-- pair and `D1<u8>` has `u8`'s, (1, 1). D10 takes one field step to its
+-- argument. Each preceding declaration takes one plus twice the next
+-- count, so the path from `D1<u8>` to `u8` has 2^10 - 1 field steps.
 #guard layoutOf (Inventory.of chainDecls) (prog "D1" [u8]) == some (1, 1)
 -- The properties that follow owned parts reach the same depth.
 #guard decideCopy (Inventory.of chainDecls) [] (prog "D1" [u8])
@@ -206,8 +207,9 @@ def pairValue (a b : Int) : Owned := .agg false 0 (Parts.ofList [some (Owned.int
 #guard (judgeConst2 (Inventory.of pairDecls) genericConsts).accepts
 #guard match (evalConsts (Inventory.of pairDecls) [] genericConsts.items).find? (·.1 == "packet") with
   | some (_, _, v) =>
-    eqValue v (.agg false 0 (Parts.ofList [some (Owned.int 8 false 11),
-      some (.agg false 0 (Parts.ofList [some (pairValue 13 17), some (pairValue 19 23)]))]))
+    let slots := Owned.agg false 0 (Parts.ofList [some (pairValue 13 17), some (pairValue 19 23)])
+    let values := Owned.agg false 0 (Parts.ofList [some (u64V 2), some (u64V 2), some (u64V 0), some slots])
+    eqValue v (.agg false 0 (Parts.ofList [some (Owned.int 8 false 11), some values]))
   | none => false
 
 -- const2-neg-string-for-scalar (reject CONST-2): a STRING is not a scalar's value.
@@ -229,16 +231,18 @@ def pairValue (a b : Int) : Owned := .agg false 0 (Parts.ofList [some (Owned.int
 -- A const naming a cycle that it is not on is not the first on the cycle.
 #guard match judgeConst2 (Inventory.of [])
     { items := [{ name := "x", ty := u8, value := .ident "a" }, { name := "a", ty := u8, value := .ident "b" },
-      { name := "b", ty := u8, value := .ident "a" }] } with
+      { name := "b", ty := u8, value := .ident "a" }], resolved := [("x", "a"), ("a", "b"), ("b", "a")] } with
   | .reject "CONST-2" .semantic "const item" (.constCondition (.cycle "a")) _ => true
   | _ => false
-#guard match judgeConst2 (Inventory.of []) { items := [{ name := "a", ty := u8, value := .ident "a" }] } with
+#guard match judgeConst2 (Inventory.of [])
+    { items := [{ name := "a", ty := u8, value := .ident "a" }], resolved := [("a", "a")] } with
   | .reject "CONST-2" .semantic "const item" (.constCondition (.cycle "a")) _ => true
   | _ => false
 -- Consts are visible throughout their module [MOD-3]: a const may name a
 -- later one, and takes its value.
 #guard (judgeConst2 (Inventory.of [])
-    { items := [{ name := "b", ty := u8, value := .ident "a" }, { name := "a", ty := u8, value := .num 4 u8 }] }).accepts
+    { items := [{ name := "b", ty := u8, value := .ident "a" }, { name := "a", ty := u8, value := .num 4 u8 }],
+      resolved := [("b", "a")] }).accepts
 #guard match (evalConsts (Inventory.of [])  []
     [{ name := "b", ty := u8, value := .ident "a" }, { name := "a", ty := u8, value := .num 4 u8 }]).find? (·.1 == "b") with
   | some (_, _, v) => eqValue v (.int 8 false 4)

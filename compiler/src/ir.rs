@@ -11,16 +11,18 @@
 //! One definition holds two phases [`IrPhase`]. The analysis phase
 //! ([`analysis`]) is built from a checked function and proved; the run phase
 //! is the shape lowering builds and the backend reads. [`validate`] checks a
-//! function against its phase marker.
+//! function against its phase marker, and [`compare`] compares two run-phase
+//! programs built for one checked program.
 
 pub(crate) mod analysis;
+pub(crate) mod compare;
 pub(crate) mod validate;
 
 pub(crate) use analysis::{
-    IrAnalysisArgument, IrAnalysisCall, IrAnalysisInstruction, IrAnalysisTables, IrCheckedType,
-    IrNewContent, IrNodeId, IrOrigin, IrParameterOf, IrParameterRole, IrPhase, IrPhases, IrPlace,
-    IrPlaceId, IrProof, IrReference, IrRegion, IrRegionId, IrRegionKind, IrRoot, IrRootId,
-    IrRootKey, IrStep,
+    IrAnalysisArgument, IrAnalysisCall, IrAtomicGroup, IrAtomicStep, IrAnalysisInstruction, IrAnalysisTables, IrCheckedType,
+    IrIndexedRun, IrNewContent, IrNodeId, IrOrigin, IrParameterOf, IrParameterRole, IrPhase, IrPhases, IrPlace,
+    IrPlaceId, IrProbeNeedle, IrProof, IrReference, IrRegion, IrRegionId, IrRegionKind, IrRoot, IrRootId,
+    IrRootKey, IrStep, IrTableTake,
 };
 pub(crate) use validate::IrViolation;
 
@@ -986,10 +988,9 @@ pub enum IrOperation {
         function: u32,
         arguments: Vec<IrValueId>,
     },
-    /// [WAIT-3] waits until the context `start` started has finished and
-    /// defines its result. It stands at the beginning of the first later
-    /// statement of the binding's block that names the binding or may leave
-    /// the block, and otherwise at the block's end.
+    /// Waits for the context identified by `start` to finish and defines
+    /// its result. The source join plan [WAIT-3] places this operation at
+    /// the entry to an executable statement or at block end.
     ContextAwait {
         start: IrValueId,
         /// Static presentation only; never a scheduling input.
@@ -1851,6 +1852,30 @@ impl IrOperation {
                 destination_type,
                 ..
             } => vec![*source_type, *destination_type],
+            _ => Vec::new(),
+        }
+    }
+
+    /// The types [`Self::shared_types`] names, to be given their run-phase
+    /// form.
+    pub(crate) fn shared_types_mut(&mut self) -> Vec<&mut IrType> {
+        match self {
+            Self::Constant(IrConstant::Integer { ty, .. } | IrConstant::Float { ty, .. }) => {
+                vec![ty]
+            }
+            Self::Integer { operand_type, .. }
+            | Self::Float { operand_type, .. }
+            | Self::ValueEquality { operand_type, .. } => vec![operand_type],
+            Self::NumericConversion {
+                source_type,
+                destination_type,
+                ..
+            }
+            | Self::Reinterpret {
+                source_type,
+                destination_type,
+                ..
+            } => vec![source_type, destination_type],
             _ => Vec::new(),
         }
     }

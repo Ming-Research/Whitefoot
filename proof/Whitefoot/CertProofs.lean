@@ -329,27 +329,13 @@ section Steps
 
 variable {σ : RelSetting} {D : Derivation σ}
 
-/-- What a scaled step's formation lists, as `formStep` lists it: its
-multiplicity's failures, then its comparison's. -/
-def certScaledFails (sc : Scope σ) (i : Nat) (m : String) (op : Cmp) (a b : Term) :
-    List PrfRejection :=
-  (match multiplicityType sc m with
-    | none => [PrfRejection.atStep i (.multiplicityUnknown m) .resolution]
-    | some ty => if σ.unsigned ty then [] else [PrfRejection.atStep i (.multiplicityNotUnsigned m)]) ++
-  (match relFailure σ sc.ctx .localInvariant [] (.cmp op a b) with
-    | some e => [PrfRejection.atStep i (.formation e) e.stage]
-    | none =>
-      if op == Cmp.ne || !integerSides sc a b then [PrfRejection.atStep i (.scaledComparison op)] else [])
-
 theorem cert_formStep_scaled (C : CertSetting σ D) (sc : Scope σ) (i : Nat) (m : String) (op : Cmp)
     (a b : Term) :
     formStep C sc i (.scaled m op a b) =
       match firstOfEarliestStage PrfRejection.stage (certScaledFails sc i m op a b) with
       | some r => .error r
       | none => .ok (.of i (.rel (.cmp op a b)) (some (m, (Cmp.written op a b).1, (Cmp.written op a b).2))) := by
-  first
-  | rfl
-  | simp only [formStep, certScaledFails]
+  rfl
 
 theorem cert_scaled_ok {C : CertSetting σ D} {sc : Scope σ} {i : Nat} {m : String} {op : Cmp}
     {a b : Term} {s : FormedStep} (h : formStep C sc i (.scaled m op a b) = .ok s) :
@@ -374,7 +360,9 @@ theorem cert_scaledFails_nil {sc : Scope σ} {i : Nat} {m : String} {op : Cmp} {
     | none => simp [certScaledFails, hmt] at h
     | some ty =>
       cases hu : σ.unsigned ty with
-      | false => simp [certScaledFails, hmt, hu] at h
+      | false =>
+        cases hp : pendingFailure sc.ctx .localInvariant [] m <;>
+          simp [certScaledFails, hmt, hp, hu] at h
       | true => exact ⟨ty, rfl, hu⟩
   · intro hop
     subst hop
@@ -563,6 +551,7 @@ theorem certifiedTargetHolds : CertifiedTargetHolds := by
         exact hent (fun q hq => stepsHoldInEnteringState σ D C sc st (C.basis st s) steps rels f
           hB hF hV hM' hc q hq)
   | defined pl cl t => exact hB st (.defined pl cl t) f rfl h hM'
+  | scopedDefined pl cl bs t => exact hB st (.scopedDefined pl cl bs t) f rfl h hM'
   | routed cl n s => exact hB st (.routed cl n s) f rfl h hM'
   | entails ps g => exact hB st (.entails ps g) f rfl h hM'
 
@@ -582,11 +571,16 @@ theorem cert_scaledFails_cond {sc : Scope σ} {i : Nat} {m : String} {op : Cmp} 
       intro hc
       cases hc
     · split at hx
-      · cases hx
       · rw [List.mem_singleton] at hx
         subst hx
         intro hc
         cases hc
+      · split at hx
+        · cases hx
+        · rw [List.mem_singleton] at hx
+          subst hx
+          intro hc
+          cases hc
   · split at hx
     · rw [List.mem_singleton] at hx
       subst hx
@@ -771,6 +765,7 @@ def CertRelOk (B : List String) : Rel → Prop
   | .cmp _ a b => CertSubstOk B a ∧ CertSubstOk B b
   | .defined _ a b => CertSubstOk B a ∧ CertSubstOk B b ∧ CertTyOk B a ∧ CertTyOk B b
   | .isV t _ _ => CertSubstOk B t ∧ ¬ t.isBoundIn B
+  | .paired .. => False
   | .unchanged _ => False
   | .bare (.row _ _ args) => CertSubstsOk B args ∧ CertTysOk B args
   | .bare _ => False
@@ -1060,6 +1055,7 @@ theorem cert_subst_rel (hA : CertAgree σ f B pre m) :
     have h' : CertSubstOk B t ∧ ¬ t.isBoundIn B := h
     have ht := (cert_subst_term hA t h'.1).2 h'.2 false
     simp only [Rel.substMany, evalRel, ht]
+  | .paired _ _, h => (h : False).elim
   | .unchanged _, h => (h : False).elim
   | .bare t, h => by
     cases t with
@@ -1457,6 +1453,7 @@ theorem cert_defined_rel (hA : CertAgree σ f B pre m) :
   | .isV t _ _, h, hd => by
     have h' : CertSubstOk B t ∧ ¬ t.isBoundIn B := h
     exact cert_defined_term hA h'.1 hd
+  | .paired _ _, h, _ => (h : False).elim
   | .unchanged _, h, _ => (h : False).elim
   | .bare t, h, hd => by
     cases t with
@@ -1476,7 +1473,7 @@ theorem cert_bound_ty {x : String} (hx : x ∈ B) :
   have hc : B.contains x = true := cert_contains_iff.mpr hx
   show ctx.rootTy k B x = some (σ.int 64 true)
   unfold PlaceCtx.rootTy
-  rw [if_pos hc]
+  rw [ite_eq_left hc]
 
 theorem cert_entry_fails (hk : k ≠ .postcondition) (t : Term) : termFailure σ ctx k B (.entry t) ≠ none := by
   intro h
@@ -1820,6 +1817,7 @@ theorem cert_formed_rel (hk : k ≠ .postcondition) (hP : σ.IntsHaveNoParts) :
           have hx : x ∈ B := hb
           simp [ht, cert_bound_ty hx, hV] at h
         | _ => exact hb
+  | .paired _ _, h => by simp [relFailure] at h
   | .unchanged t, h => by
     have hne : (k != PlaceKind.postcondition) = true := by
       first

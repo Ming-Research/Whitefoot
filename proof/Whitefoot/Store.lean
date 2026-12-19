@@ -86,6 +86,7 @@ inductive Held where
   | owned (v : Owned)
   | ref (p : Place)
   | range (base : Place) (elems : List Place)
+  deriving DecidableEq
 
 /-- The places a reference selects: its one target, or its elements; `none`
 for an owned value. -/
@@ -115,11 +116,13 @@ inductive AccessKind where
 /-- One access a step makes, which the row of the step gives (`Row`). The
 declared effect, the interference of a call's arguments and the parallel
 footprint take it by its kind and by its place's root. `claim` marks a write
-of a one-word cell's word by a claim [SHARE-3]. -/
+of a one-word cell's word by a claim [SHARE-3]. `updateTarget` marks the
+consumption of the first argument of an in-place update [OP-12]. -/
 structure Access where
   kind : AccessKind
   place : Place
   claim : Bool := false
+  updateTarget : Bool := false
   deriving DecidableEq, Repr
 
 namespace Access

@@ -3,7 +3,8 @@
 The new checker's one derivation over the state's values: the obligations it judges beside the active checker, the bounds it records at joins, the join choices it probes, and its shortcut.
 
 ### decision new-derivation-runs-beside-the-active-checker
-The new derivation runs only in the compiler's tests beside the active checker, judging local invariants, postconditions at returns, the fact sources' records and the permission's overlaps.
+The new derivation answers the fact sources' records, call requirements included, beside the active checker, deciding them under the draft's rules; its local invariants and overlaps run in tests.
+- replaced: The derivation judging only in the compiler's tests, through a stand-in for the fact sources, was on main; the owner changed it, because the ledger could guard only verdicts the draft's front end gives.
 - rejected: an agent proposed merging the derivation only after its fact sources, then comparing every obligation and writing the verdict ledger's entries case by case; the owner rejected it, because the derivation and the four blocks that wait for it would wait for the fact sources too.
 
 ### decision join-bounds-check-inputs-by-the-basis-and-carry-by-margin
@@ -21,6 +22,11 @@ The new derivation's join leaves out inputs its basis refutes, reads other joins
 The new derivation's join takes an arm form from each comparison over fork values that a remaining input states and the fork's state does not hold.
 - replaced: taking no arm form from a fact every input holds was on main; the owner changed it, because the draft words the owner's choice as a fact the fork's state lacks, so a comparison each input newly states gives the tighter bound its inputs derive.
 - rejected: an agent proposed arm forms from every comparison an input states, as STATE-4 read, with faster growth allowed; the owner rejected it, because q-guarded's solver calls grew 5.1 times per doubling, past the 5 allowed (data: `research/investigations/one-derivation-on-values/RESULTS.md`).
+
+### decision a-row-asks-the-theory-step-whether-its-point-is-contradictory
+Only an operation row asks whether its point is contradictory before it publishes, by the theory step with no split; no verdict asks whether a proved goal's state is.
+- replaced: asking the whole state for a contradiction before each source publishes and at each proved goal was on main; the owner changed it, because q-guarded-goals' and q-steps' literals grew 7.35 to 7.73 times per doubling (data: `research/investigations/one-derivation-on-values/RESULTS.md`).
+- rejected: an agent proposed keeping OP-17's row asking the whole state for a contradiction; the owner rejected it, because q-guarded-goals' and q-steps' literals still grew 6.61 to 7.39 times per doubling, past the 5 allowed (data: `research/investigations/one-derivation-on-values/RESULTS.md`).
 
 ### decision the-derivation-first-decides-what-connects-to-the-goal
 The new derivation first runs its own decision on the given literals connected to the goal, within the ceilings, and answers only proved from it; a setting turns it off.

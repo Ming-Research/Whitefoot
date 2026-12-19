@@ -213,7 +213,7 @@ impl State<'_> {
             .instructions
             .iter()
             .find_map(|instruction| match instruction {
-                IrInstruction::Analysis(IrAnalysisInstruction::Read { result, place }) if *result == current => {
+                IrInstruction::Analysis(IrAnalysisInstruction::Read { result, place, .. }) if *result == current => {
                     form.analysis.places.get(place.index()).map(|place| place.base)
                 }
                 _ => None,
@@ -284,6 +284,8 @@ impl State<'_> {
             }
             Node::Offset { value, .. } => self.varies(counted, *value, seen),
             Node::Constant(_) | Node::Unspecified => false,
+            #[cfg(test)]
+            Node::WaitParameter(_) => false,
         };
         seen.insert(value, varies);
         varies

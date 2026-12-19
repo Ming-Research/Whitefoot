@@ -20,8 +20,9 @@ of the coefficients falls, so the step never gives up on an equality
 fired is zero at the end (`run_some`), and a set of valuations that makes the
 equalities true and each link whose differences vanish on the whole set one
 value stays inside what the run gives (`run_complete`): a larger problem's
-solutions are such a set for a smaller one, which gives the two
-monotonicity parts of `DerSolveExact`.
+solutions are such a set for a smaller one, a larger problem being any that
+holds every literal of the smaller in any order (`solve_mono_sub`), which
+gives the two monotonicity parts of `DerSolveExact`.
 -/
 
 namespace Kernel.Der.SolveProof
@@ -580,7 +581,7 @@ theorem eval_lookup_assign (s : Sol) (x : Atom) (r : Affine) (hx : x ∉ keysOf 
   by_cases hax : a = x
   · subst hax
     have h1 : (s.assign a r).lookup a = r := by
-      simp [Sol.lookup, Sol.assign, List.find?]
+      simp [Sol.lookup, Sol.assign]
     have h2 : s.lookup a = Affine.var a := by
       rcases lookup_cases s a with ⟨h, _⟩ | ⟨R, hR, _⟩
       · exact h
@@ -596,7 +597,7 @@ theorem eval_lookup_assign (s : Sol) (x : Atom) (r : Affine) (hx : x ∉ keysOf 
     | some u => simp [eval_substAtom']
 
 theorem lookup_assign_self (s : Sol) (x : Atom) (r : Affine) : (s.assign x r).lookup x = r := by
-  simp [Sol.lookup, Sol.assign, List.find?]
+  simp [Sol.lookup, Sol.assign]
 
 /-- An atom other than `x` is written, once `x` is solved, as itself where it
 was not solved, and otherwise as what it was written as, with `x` replaced. -/
@@ -866,13 +867,13 @@ theorem red_coeffs (e : Affine) :
     (red e).coeffs = e.coeffs.map (fun t => (t.1, Int.ediv t.2 (e.gcdCoeffs : Int))) := rfl
 
 theorem red_normal {e : Affine} (hn : e.Normal) : (red e).Normal :=
-  Affine.divExact_normal hn (fun t ht => Affine.gcdCoeffs_dvd ht)
+  Affine.divExact_normal hn (fun _ ht => Affine.gcdCoeffs_dvd ht)
 
 /-- The equality is its divided form times the divisor. -/
 theorem eval_red {e : Affine} (hg : Int.emod e.const (e.gcdCoeffs : Int) = 0) (v : Atom → Int) :
     e.eval v = (red e).eval v * (e.gcdCoeffs : Int) :=
   (Affine.eval_divExact v e _ (Int.dvd_of_emod_eq_zero hg)
-    (fun t ht => Affine.gcdCoeffs_dvd ht)).symm
+    (fun _ ht => Affine.gcdCoeffs_dvd ht)).symm
 
 theorem red_atoms (p : Affine) : ∀ w ∈ (red p).coeffs, ∃ w' ∈ p.coeffs, w'.1 = w.1 := by
   intro w hw
@@ -1365,7 +1366,7 @@ theorem redOK_unit (A : List Atom) (ch : TheoryChoice) (sol : Sol) (p : Affine) 
 
 theorem more_core (A : List Atom) (sol : Sol) (p e1 : Affine) (x : Atom) (c : Int) (r : Affine)
     (Q : List (Atom × Int)) (hpre : Pre sol p) (hpe : ∀ v, p.eval v = 0 ↔ e1.eval v = 0)
-    (hn1 : e1.Normal) (hat1 : ∀ w ∈ e1.coeffs, ∃ w' ∈ p.coeffs, w'.1 = w.1)
+    (_hn1 : e1.Normal) (hat1 : ∀ w ∈ e1.coeffs, ∃ w' ∈ p.coeffs, w'.1 = w.1)
     (hx : (x, c) ∈ e1.coeffs) (hQ : ∀ v ∈ Q, v.1 ≠ x ∧ ∃ w ∈ e1.coeffs, w.1 = v.1)
     (hr : ∀ w, r.eval w = w sol.next - Affine.terms w Q)
     (hra : ∀ u ∈ r.coeffs, u.1 = sol.next ∨ (u.1 ≠ x ∧ ∃ w ∈ e1.coeffs, w.1 = u.1))
@@ -1918,7 +1919,7 @@ theorem atom_in_reads {reads : List Read} {r : Read} (hr : r ∈ reads) {ls : Li
 
 theorem path_in_reads {reads : List Read} {r : Read} (hr : r ∈ reads) {e : Affine}
     (he : Step.sub e ∈ r.path) {ls : List Lit} : AtomsIn (litAtoms ls ++ readAtoms reads) e :=
-  fun u hu => List.mem_append.mpr (Or.inr (List.mem_flatMap.mpr
+  fun _ hu => List.mem_append.mpr (Or.inr (List.mem_flatMap.mpr
     ⟨r, hr, List.mem_cons_of_mem _ (mem_pathAtoms he (mem_atoms_of hu))⟩))
 
 theorem path_in_lit {ls : List Lit} {v v' : Nat} {p p' : List Step} {b : Bool}
@@ -1932,7 +1933,7 @@ theorem path_in_lit {ls : List Lit} {v v' : Nat} {p p' : List Step} {b : Bool}
   · exact List.mem_append.mpr (Or.inr (mem_pathAtoms he (mem_atoms_of hu)))
 
 theorem eq_atoms_in {ls : List Lit} {e : Affine} (h : Lit.eq e ∈ ls) {reads : List Read} :
-    AtomsIn (litAtoms ls ++ readAtoms reads) e := fun u hu =>
+    AtomsIn (litAtoms ls ++ readAtoms reads) e := fun _ hu =>
   List.mem_append.mpr (Or.inl (List.mem_flatMap.mpr ⟨_, h, mem_atoms_of hu⟩))
 
 theorem mem_stepDiffs {p q : List Step} {d : Affine} (h : d ∈ stepDiffs p q) :
@@ -2048,13 +2049,13 @@ theorem sameLinks_mono {ls ls' : List Lit} {reads reads' : List Read}
     exact ⟨hne, hsh⟩
   exact ite_eq_left hc
 
-theorem links_mono {ls ms : List Lit} {reads rs : List Read} {k : Link}
-    (h : k ∈ links ls reads) : k ∈ links (ls ++ ms) (reads ++ rs) := by
+theorem links_mono {ls ls' : List Lit} {reads rs : List Read} (hsub : ∀ l ∈ ls, l ∈ ls')
+    {k : Link} (h : k ∈ links ls reads) : k ∈ links ls' (reads ++ rs) := by
   unfold links at h ⊢
   rcases List.mem_append.mp h with h | h
   · obtain ⟨pr, hpr, rfl⟩ := List.mem_map.mp h
     exact List.mem_append.mpr (Or.inl (List.mem_map.mpr ⟨pr, readPairs_append reads rs pr hpr, rfl⟩))
-  · exact List.mem_append.mpr (Or.inr (sameLinks_mono (fun x hx => List.mem_append.mpr (Or.inl hx))
+  · exact List.mem_append.mpr (Or.inr (sameLinks_mono hsub
       (fun x hx => List.mem_append.mpr (Or.inl hx)) h))
 
 theorem links_in {ls : List Lit} {reads : List Read} {k : Link} (h : k ∈ links ls reads) :
@@ -2201,27 +2202,28 @@ theorem solve_some : ∀ (ch : TheoryChoice) (reads : List Read) (ls : List Lit)
   rw [eval_apply_var, hz e (mem_eqsOf.mpr he), eval_zero]
 
 /-- The larger problem's solution gives only valuations the smaller
-problem's solution gives, and the smaller problem has one. -/
-theorem solve_mono (ch ch' : TheoryChoice) (reads rs : List Read) (ls ms : List Lit) (sol' : Sol)
-    (h' : solve ch' (reads ++ rs) (ls ++ ms) = some sol') :
+problem's solution gives, and the smaller problem has one, where every literal
+of the smaller is one of the larger's, in any order. -/
+theorem solve_mono_sub (ch ch' : TheoryChoice) (reads rs : List Read) (ls ls' : List Lit)
+    (hsub : ∀ l ∈ ls, l ∈ ls') (sol' : Sol) (h' : solve ch' (reads ++ rs) ls' = some sol') :
     ∃ sol, solve ch reads ls = some sol ∧
-      ∀ v, sol'.gives (litAtoms (ls ++ ms) ++ readAtoms (reads ++ rs)) v →
+      ∀ v, sol'.gives (litAtoms ls' ++ readAtoms (reads ++ rs)) v →
         sol.gives (litAtoms ls ++ readAtoms reads) v := by
   rw [solve_eq] at h' ⊢
-  obtain ⟨_, hz', hl', _⟩ := run_some (litAtoms (ls ++ ms) ++ readAtoms (reads ++ rs)) ch' _ _ _
+  obtain ⟨_, hz', hl', _⟩ := run_some (litAtoms ls' ++ readAtoms (reads ++ rs)) ch' _ _ _
     sol' h' (init_inv _) (fun e he => eq_atoms_in (mem_eqsOf.mp he)) (fun l hl => links_in hl)
   obtain ⟨res, hres, hS⟩ := run_complete (litAtoms ls ++ readAtoms reads) ch _ (eqsOf ls)
-    (links ls reads) (fun v => sol'.gives (litAtoms (ls ++ ms) ++ readAtoms (reads ++ rs)) v)
+    (links ls reads) (fun v => sol'.gives (litAtoms ls' ++ readAtoms (reads ++ rs)) v)
     ⟨vals sol' (fun _ => 0), ⟨fun _ => 0, fun a _ => (apply_var_eval sol' a _).symm⟩⟩
     (init_inv _) (fun e he => eq_atoms_in (mem_eqsOf.mp he)) (fun l hl => links_in hl)
     (fun v hv e he => by
       obtain ⟨t, ht⟩ := hv
-      have hmem : Lit.eq e ∈ ls ++ ms := List.mem_append.mpr (Or.inl (mem_eqsOf.mp he))
-      have he' : AtomsIn (litAtoms (ls ++ ms) ++ readAtoms (reads ++ rs)) e := eq_atoms_in hmem
+      have hmem : Lit.eq e ∈ ls' := hsub _ (mem_eqsOf.mp he)
+      have he' : AtomsIn (litAtoms ls' ++ readAtoms (reads ++ rs)) e := eq_atoms_in hmem
       rw [eval_on he' (fun a ha => (ht a ha).trans (apply_var_eval sol' a t)), ← apply_eval,
         hz' e (mem_eqsOf.mpr hmem), eval_zero])
     (fun l hl hd v hv => by
-      have hl2 : l ∈ links (ls ++ ms) (reads ++ rs) := links_mono hl
+      have hl2 : l ∈ links ls' (reads ++ rs) := links_mono hsub hl
       have hin := links_in hl2
       have hdz : ∀ d ∈ l.diffs, sol'.apply d = 0 := fun d hdd => by
         apply (Affine.eval_eq_zero_iff (Sol.apply_normal sol' d)).mp
@@ -2236,6 +2238,15 @@ theorem solve_mono (ch ch' : TheoryChoice) (reads rs : List Read) (ls ms : List 
   refine ⟨res, hres, fun v hv => ?_⟩
   obtain ⟨t, ht⟩ := hS v hv
   exact ⟨t, fun a ha => (ht a ha).trans (apply_var_eval res a t).symm⟩
+
+/-- The larger problem's solution gives only valuations the smaller
+problem's solution gives, and the smaller problem has one. -/
+theorem solve_mono (ch ch' : TheoryChoice) (reads rs : List Read) (ls ms : List Lit) (sol' : Sol)
+    (h' : solve ch' (reads ++ rs) (ls ++ ms) = some sol') :
+    ∃ sol, solve ch reads ls = some sol ∧
+      ∀ v, sol'.gives (litAtoms (ls ++ ms) ++ readAtoms (reads ++ rs)) v →
+        sol.gives (litAtoms ls ++ readAtoms reads) v :=
+  solve_mono_sub ch ch' reads rs ls (ls ++ ms) (fun _ hl => List.mem_append_left _ hl) sol' h'
 
 end Kernel.Der.SolveProof
 

@@ -52,15 +52,6 @@ structure Context where
   /-- Part L3, TYPE-5: the exact mode and type of a delivery's operand. -/
   delivery : Tree → String
 
-/-- Every node of a tree, the tree first. -/
-def Tree.all : Nat → Tree → List Tree
-  | 0, _ => []
-  | _ + 1, .leaf t => [.leaf t]
-  | fuel + 1, .node p kids => .node p kids :: kids.flatMap (Tree.all fuel)
-
-/-- Every node of a tree. -/
-def Tree.subtrees (n : Tree) : List Tree := n.all ((n.tokens.length + 1) * 128)
-
 -- spec GRAM-6 394562fa49107601
 -- spec GRAM-6 3dc6b549ba07e2a3
 -- spec GRAM-12 4db455b181ba2d9a

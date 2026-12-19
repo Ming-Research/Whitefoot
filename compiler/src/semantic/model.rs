@@ -3075,6 +3075,29 @@ pub(crate) enum CheckedStatement {
 }
 
 impl CheckedStatement {
+    /// The statement's own node, which holds every node inside it. A proof
+    /// statement is named by its `invariant` statement node.
+    pub(crate) const fn statement_path(&self) -> &NodePath {
+        match self {
+            Self::Let { node_path, .. }
+            | Self::DestructuringLet { node_path, .. }
+            | Self::PropagateLet { node_path, .. }
+            | Self::Set { node_path, .. }
+            | Self::Evaluate { node_path, .. }
+            | Self::DropExpression { node_path, .. }
+            | Self::Return { node_path, .. }
+            | Self::Match { node_path, .. }
+            | Self::ValueMatchLet { node_path, .. }
+            | Self::Give { node_path, .. }
+            | Self::Loop { node_path, .. }
+            | Self::CountedRange { node_path, .. }
+            | Self::Break { node_path, .. }
+            | Self::Continue { node_path, .. }
+            | Self::Atomic { node_path, .. } => node_path,
+            Self::Proof(proof) => &proof.node_path,
+        }
+    }
+
     /// Source presentation for the non-normative lowering lock ledger.
     /// Proof statements are erased and have no executable first-use site.
     pub(crate) fn ledger_path(&self) -> Option<&NodePath> {
@@ -3271,8 +3294,7 @@ pub(crate) struct CheckedFunction {
 /// [WAIT-1, WAIT-3] the waiting facts of one function body, in source order.
 ///
 /// Permission reads `calls` to deny overlap to a statement that waits, and
-/// plans the joins of `context_starts`. Lowering reads `waits`,
-/// `context_starts` and `context_awaits`; nothing else here reaches it.
+/// the proof walks and lowering share the source join plan.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(crate) struct CheckedWaiting {
     /// Whether the declaration writes `waits` [WAIT-1].
@@ -3283,12 +3305,10 @@ pub(crate) struct CheckedWaiting {
     /// Every `expr_stmt` or `let_stmt` whose call is a spawn, which starts a
     /// context [WAIT-3].
     pub(crate) context_starts: Vec<NodePath>,
-    /// Where each `let_stmt` of `context_starts` waits for its context: the
-    /// number of statements after it in its block at which the binding is
-    /// first named or the block may be left, or `None` when no later
-    /// statement of the block is either, so the context is joined at the
-    /// block's end, as [WAIT-3] places the join. The permission analysis
-    /// fills it after the checker.
+    /// Each bound start joins before the first later executable statement
+    /// in its block whose executable subtree names the binding or can leave
+    /// the block, or at block end [WAIT-3]. Proof annotations at any depth
+    /// have no part in choosing the site.
     pub(crate) context_awaits: Vec<CheckedContextAwait>,
 }
 
@@ -3297,9 +3317,26 @@ pub(crate) struct CheckedWaiting {
 pub(crate) struct CheckedContextAwait {
     /// The started `let_stmt`.
     pub(crate) statement: NodePath,
-    /// How many statements after it the join stands before, within its
-    /// block; `None` joins at the block's end.
+    /// Offset from the starting `let_stmt` to the joining statement in the
+    /// same block, counting all source statements including local proofs.
+    /// `None` denotes the block's end.
     pub(crate) before: Option<u32>,
+    /// Whether executable code at the site names the binding.
+    pub(crate) named: bool,
+}
+
+impl CheckedContextAwait {
+    /// [WAIT-3, INV-1] An uninterrupted run of local proofs belongs to the
+    /// following executable statement (or to the end of this block). Both
+    /// proof walks deliver the result before the first such proof. Lowering
+    /// keeps the executable position in `before`.
+    pub(crate) fn proof_index(&self, start: usize, block: &[CheckedStatement]) -> usize {
+        let mut index = self.before.map_or(block.len(), |n| start + n as usize);
+        while index > start + 1 && matches!(block[index - 1], CheckedStatement::Proof(_)) {
+            index -= 1;
+        }
+        index
+    }
 }
 
 /// One position question the checker could not settle by syntax.
@@ -3546,6 +3583,11 @@ pub(crate) struct CheckedProgramData {
     /// Presentation-only descriptions of guard waits and planned context joins.
     /// Source coordinates are resolved while the canonical tree is retained.
     pub(crate) wait_report_sources: std::collections::HashMap<NodePath, crate::SourceDescription>,
+    /// Under the draft's rules, each goal the new checker proved only in a
+    /// contradictory state, described, by the function it decided, for a
+    /// test [STATE-1].
+    #[cfg(test)]
+    pub(crate) draft_contradictions: Vec<(FunctionId, String)>,
 }
 
 impl CheckedProgramData {

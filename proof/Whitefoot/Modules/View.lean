@@ -10,10 +10,30 @@ type a record: part L2's derivation and part L3's and L6's typing project
 their trees to it. A field of the view that typing gives says which rule and
 part fill it; a view holds nothing computed from another module's records.
 
+The view also holds what chapter 6's rules read of a record as it is
+written (part L3): each declaration's capability modifier and `opaque`, its
+written types and generic list, an interface's members, a binding's
+entries, a const's written value, and a function body's statements. Each
+fact is held once: the tokens MOD-15 compares are rendered from the written
+types (`TyW.toks`), and the local names TYPE-6 and MOD-4 read are written by
+one walk (`DeclView.localDecls`).
+
 Sites are positions in the bound unit (DIAG-1, part L14): a record and a byte
 span in it. Which rejection a check reports among several is DIAG-4's choice
 (part L14), which `Select` in `Composition.lean` stands for.
 -/
+
+namespace Kernel
+
+/-- A declaration's capability modifier [TYPE-2]: none, `nocopy` or `nodrop`,
+at most one of them, as the grammar writes it [GRAM-2]. -/
+inductive Modifier where
+  | none
+  | nocopy
+  | nodrop
+  deriving DecidableEq, Repr, Inhabited
+
+end Kernel
 
 namespace Kernel.Modules
 
@@ -124,15 +144,6 @@ def DeclKind.domain : DeclKind → Domain
   | .constDecl => .value
   | _ => .typeName
 
-/-- A field of a struct, or a payload field of an enum variant. -/
-structure FieldView where
-  name : String
-  isPublic : Bool := false
-  readonly : Bool := false
-  payload : Bool := false
-  site : Site
-  deriving Repr, BEq, DecidableEq, Inhabited
-
 /-- A token of a written signature as MOD-15 compares it: a written path, a
 binder or local name (a parameter, a generic parameter, a contract-local
 binder or a contract definition), or any other token as written. -/
@@ -149,19 +160,122 @@ inductive Clause where
   | define (name : String) (expr : List STok)
   deriving Repr, BEq, DecidableEq, Inhabited
 
-/-- A parameter: its name, its kind (value, reference or range) and type. -/
+/-- A term of a const argument: a bare decimal literal or a name [CONST-1]. -/
+inductive CTerm where
+  | num (n : Nat)
+  | name (s : String)
+  deriving Repr, BEq, DecidableEq, Inhabited
+
+/-- A const argument as CONST-1's fence writes it: a term, or one operation
+over two terms, with the operator's bare spelling, its mode word (empty when
+it has none) and the second term. -/
+structure ConstW where
+  left : CTerm
+  op : Option (String × String × CTerm) := none
+  deriving Repr, BEq, DecidableEq, Inhabited
+
+/-- A token of a written type in prefix order [GRAM-3]: a primitive type's
+keyword; a type name or type path with how many type arguments follow it; a
+const argument; a function argument with the counts of the trailing and
+qualifying arguments, the qualifier's items appearing first; or the
+brackets of a contiguous run, `[T]`, followed by
+its element type, which a reference parameter writes after its marker. -/
+inductive WTok where
+  | prim (kw : String)
+  | name (q : Path) (arity : Nat)
+  | const (c : ConstW)
+  | fnArg (q : Path) (arity : Nat) (qualifierArity : Nat := 0)
+  | run
+  deriving Repr, BEq, DecidableEq, Inhabited
+
+/-- A written type, a type argument or a function argument, in prefix
+order. `Box<T>` is `[.name ⟨.here, ["Box"]⟩ 1, .name ⟨.here, ["T"]⟩ 0]`. -/
+abbrev TyW := List WTok
+
+/-- Whether a written path is one name written alone. -/
+def Path.single? (q : Path) : Option String :=
+  match q.root, q.comps with
+  | .here, [n] => some n
+  | _, _ => none
+
+/-- A const argument's tokens for MOD-15: a name of a generic binder in
+`gens` is that binder. -/
+def ConstW.toks (gens : List String) (c : ConstW) : List STok :=
+  let term : CTerm → STok := fun
+    | .num n => .lit (toString n)
+    | .name s => if gens.contains s then .binder s else .path ⟨.here, [s]⟩
+  [term c.left] ++
+    match c.op with
+    | none => []
+    | some (o, mode, r) => [.lit (o ++ mode), term r]
+
+/-- A type name's token: a name written alone with no arguments that is one
+of the generic binders `gens` is that binder, and any other name a path. -/
+def nameTok (gens : List String) (q : Path) (k : Nat) : STok :=
+  match q.single? with
+  | some n => if k == 0 && gens.contains n then .binder n else .path q
+  | none => .path q
+
+/-- A written type's tokens as MOD-15 compares them: a name written alone
+that is one of the generic binders in scope, `gens`, is that binder, so that
+two signatures that rename a type parameter consistently correspond; every
+other name or path is a path, and a primitive keyword is itself. A type
+with arguments carries their number, so the prefix order stays readable. -/
+def TyW.toks (gens : List String) (t : TyW) : List STok :=
+  t.flatMap fun
+    | .prim kw => [.lit kw]
+    | .name q k => nameTok gens q k :: (if k == 0 then [] else [.lit s!"<{k}>"])
+    | .const c => c.toks gens
+    | .fnArg q k a => [.lit "fn", .path q] ++
+        (if a == 0 then [] else [.lit s!"qualifier<{a}>"]) ++
+        (if k == 0 then [] else [.lit s!"<{k}>"])
+    | .run => [.lit "[]"]
+
+/-- A parameter: its name, its kind (`""` for value mode, `"&"` for a
+reference kind [TYPE-8]) and its written type, the referent's for a
+reference, a contiguous run being `.run` followed by its element type. -/
 structure Param where
   name : String
   kind : String := ""
-  ty : List STok
+  ty : TyW
   deriving Repr, BEq, DecidableEq, Inhabited
 
-/-- A generic parameter: its name, kind and bounds. -/
+/-- A function signature that a generic list or an interface writes, `fn_sig`
+[GRAM-2]: its parameters, results, effect row, whether it waits, and its
+contract. It has no generic list of its own. -/
+structure FnSigW where
+  params : List Param := []
+  results : List Param := []
+  row : List STok := []
+  waits : Bool := false
+  clauses : List Clause := []
+  deriving Repr, BEq, DecidableEq, Inhabited
+
+/-- A parameter of a generic list, `gparam` [GRAM-2]: a type parameter
+(`kind` empty) with its bound as written, a TYPEID or a capability bound; a
+const parameter (`"const"`) with its written integer type; a function
+parameter (`"fn"`) with its signature, when the view holds it; or a group
+introduction (`"interface"`) with the interface's path and the binders it
+writes for the interface's header parameters, in order. -/
 structure Generic where
   name : String
   kind : String := ""
-  bounds : List STok := []
+  bound : Option String := none
+  ty : TyW := []
+  fnSig : Option FnSigW := none
+  group : Option Path := none
+  /-- The group path after `interface` when its span differs from the
+  declaration's and the record has no separate use for it. -/
+  groupSite : Option Site := none
+  binders : List String := []
+  /-- The complete written parameter, including its signature or group arguments. -/
+  site : Option Site := none
   deriving Repr, BEq, DecidableEq, Inhabited
+
+/-- The binders a generic list declares, in order: each parameter's name and
+each group introduction's binders. -/
+def genericBinders (gs : List Generic) : List String :=
+  gs.flatMap fun g => if g.kind == "interface" then g.binders else [g.name]
 
 /-- A function's complete signature and contract, `doc` left out. -/
 structure Sig where
@@ -169,8 +283,23 @@ structure Sig where
   results : List Param := []
   generics : List Generic := []
   row : List STok := []
+  waits : Bool := false
   clauses : List Clause := []
   deriving Repr, BEq, DecidableEq, Inhabited
+
+/-- A field of a struct, or a payload field of an enum variant, with its
+written type; a payload field names its variant. -/
+structure FieldView where
+  name : String
+  isPublic : Bool := false
+  readonly : Bool := false
+  ty : TyW := []
+  variant : Option String := none
+  site : Site
+  deriving Repr, BEq, DecidableEq, Inhabited
+
+/-- Whether a field is a payload field of a variant. -/
+def FieldView.payload (f : FieldView) : Bool := f.variant.isSome
 
 /-- A part of a type as typing gives it: a type parameter of the enclosing
 function, by position, or a type former, named by its identity, with how many
@@ -178,19 +307,66 @@ arguments follow it in prefix order. -/
 inductive TyTok where
   | param (k : Nat)
   | head (name : String) (arity : Nat)
+  /-- A const argument's value, which a const parameter's position takes in
+  an instance as a type parameter's position takes a type. -/
+  | const (n : Nat)
   deriving Repr, BEq, DecidableEq, Inhabited
 
 /-- A type in prefix order. The type `Box<T>` written in a function with one
-type parameter is `[head "Box" 1, param 0]`. -/
+type parameter is `[head "Box" 1, param 0]`. A generic declaration's
+parameters are numbered in one sequence, its type parameters first and then
+its const parameters, so an instance's actuals are its type arguments and
+then its const arguments. -/
 abbrev TyRef := List TyTok
 
-/-- A function-kind argument: a written function path with its type
-arguments, or a function-kind formal of the enclosing function, by
-position. -/
-inductive FnArg where
-  | path (p : Path) (tys : List TyRef)
-  | formal (k : Nat)
+/-- A declaration's identity: its module and its name, or a prelude
+declaration's name. -/
+inductive DeclRef where
+  | decl (m : ModId) (name : String)
+  | prel (name : String)
   deriving Repr, BEq, DecidableEq, Inhabited
+
+/-- A function-kind argument: a function-kind formal of the enclosing
+function, by position; or a function with its type arguments, type then
+const, and its own function-kind arguments, at any depth, which typing
+resolved where the argument is written, in a call's list or in a binding's
+entry (FN-2, FN-3, part L3). -/
+inductive FnArg where
+  | formal (k : Nat)
+  | ref (r : DeclRef) (tys : List TyRef) (fns : List FnArg)
+  deriving Repr, Inhabited
+
+mutual
+/-- Equality of function-kind arguments, constructor by constructor: Lean's
+`DecidableEq` deriving does not cover a nested inductive (`Ty.beq`). -/
+def FnArg.decEq : (a b : FnArg) → Decidable (a = b)
+  | .formal k, .formal k' =>
+    if h : k = k' then isTrue (by subst h; rfl) else isFalse (fun e => h (FnArg.formal.inj e))
+  | .ref r tys fns, .ref r' tys' fns' =>
+    if hr : r = r' then
+      if ht : tys = tys' then
+        match FnArg.decEqList fns fns' with
+        | isTrue hf => isTrue (by subst hr; subst ht; subst hf; rfl)
+        | isFalse hf => isFalse (fun e => hf (FnArg.ref.inj e).2.2)
+      else isFalse (fun e => ht (FnArg.ref.inj e).2.1)
+    else isFalse (fun e => hr (FnArg.ref.inj e).1)
+  | .formal _, .ref .. => isFalse (fun e => nomatch e)
+  | .ref .., .formal _ => isFalse (fun e => nomatch e)
+
+def FnArg.decEqList : (a b : List FnArg) → Decidable (a = b)
+  | [], [] => isTrue rfl
+  | [], _ :: _ => isFalse (fun e => nomatch e)
+  | _ :: _, [] => isFalse (fun e => nomatch e)
+  | a :: as, b :: bs =>
+    match withPtrEqDecEq a b (fun _ => FnArg.decEq a b) with
+    | isFalse h1 => isFalse (fun e => h1 (List.cons.inj e).1)
+    | isTrue h1 =>
+      match FnArg.decEqList as bs with
+      | isTrue h2 => isTrue (by rw [h1, h2])
+      | isFalse h2 => isFalse (fun e => h2 (List.cons.inj e).2)
+end
+
+instance : DecidableEq FnArg := FnArg.decEq
 
 /-- What an operation call is, for PROG-5's heap-allocating operations: a
 construction record [OP-13], a row that grows a window [OP-10], or any other
@@ -203,8 +379,9 @@ inductive OpKind where
 
 /-- The callee of a call a body writes: a function-kind formal of the
 enclosing function, by position; a function path with the type arguments and
-function-kind arguments typing gives it; or an operation with its declared
-result type before any type argument is substituted. -/
+function-kind arguments typing gives it, each function-kind argument with its
+own at any depth; or an operation with its declared result type before any
+type argument is substituted. -/
 inductive Callee where
   | formal (k : Nat)
   | func (p : Path) (tys : List TyRef) (fns : List FnArg)
@@ -228,13 +405,6 @@ inductive Role where
   | signature
   deriving Repr, BEq, DecidableEq, Inhabited
 
-/-- A declaration's identity: its module and its name, or a prelude
-declaration's name. -/
-inductive DeclRef where
-  | decl (m : ModId) (name : String)
-  | prel (name : String)
-  deriving Repr, BEq, DecidableEq, Inhabited
-
 /-- What a use writes. `path` is a name or qualified path in the domain its
 position selects; the field forms name the struct or enum whose fields they
 select, which typing gives (TYPE-2, part L3), and the fields they name. -/
@@ -249,6 +419,172 @@ structure Use where
   kind : UseKind
   role : Role := .body
   site : Site
+  deriving Repr, BEq, DecidableEq, Inhabited
+
+/-! ## What chapter 6 reads of a written declaration (part L3) -/
+
+/-- A token of a const item's written value, `cvalue` [CONST-2], in prefix
+order: a numeric literal's value with its suffix keyword (empty when it has
+none), a float literal's text and suffix, the unit literal, a STRING, an
+IDENT, a list of `n` cvalues, or a construction of a written type name with
+its type arguments written bare, its variant for an enum, and its field
+names, each followed by its cvalue in order. -/
+inductive CVTok where
+  | num (n : Int) (suffix : String)
+  | float (text : String) (suffix : String)
+  | unitLit
+  | str (text : String)
+  | ident (name : String)
+  | list (n : Nat)
+  | construct (q : Path) (targs : List TyW) (variant : Option String) (fields : List String)
+  deriving Repr, BEq, DecidableEq, Inhabited
+
+/-- An entry of a binding, `fn_bind` [GRAM-2]: the member it binds, the
+function it selects, and the arguments to the function and its qualifier. -/
+structure BindEntry where
+  member : String
+  fn : Path
+  targs : List TyW := []
+  site : Site
+  qualifier : List TyW := []
+  qualifierSite : Option Site := none
+  deriving Repr, BEq, DecidableEq, Inhabited
+
+/-- A member of an interface: its name, its signature and its site. -/
+structure MemberView where
+  name : String
+  sig : FnSigW
+  site : Site
+  deriving Repr, BEq, DecidableEq, Inhabited
+
+/-- A subscript's offset atom or a range step's bound, as written: a decimal
+literal or a name. -/
+inductive IndexW where
+  | lit (n : Nat)
+  | name (s : String)
+  deriving Repr, BEq, DecidableEq, Inhabited
+
+/-- A step of a written place, `psuffix` [GRAM-5]: a field suffix (a field,
+a measure, a window part or the page selector, which the base's type tells
+apart), a payload step, a subscript, a range step, or the referent step `^`. -/
+inductive PStep where
+  | field (name : String)
+  | payload (variant field : String)
+  | index (i : IndexW)
+  | range (lo hi : IndexW)
+  | referent
+  deriving Repr, BEq, DecidableEq, Inhabited
+
+/-- A written place: its base name and its steps, in order. -/
+structure PlaceW where
+  base : String
+  steps : List PStep := []
+  site : Site
+  deriving Repr, BEq, DecidableEq, Inhabited
+
+/-- An atom [GRAM-5]: a literal with its suffix (a written type, empty for
+the unit literal), a place read, a `move` of a place, or a borrow `&place`. -/
+inductive AtomW where
+  | lit (text : String) (suffix : TyW) (site : Site)
+  | read (p : PlaceW)
+  | move (p : PlaceW)
+  | borrow (p : PlaceW)
+  deriving Repr, BEq, DecidableEq, Inhabited
+
+/-- A written call [GRAM-5]: its callee, the type arguments written bare
+after a type name (`Pair<u8>(...)`, `E<u8>::V(...)`), the member or variant
+after the callee's `::`, the type arguments written after `::` (`f::<u8>(...)`),
+its arguments, each with its field or parameter name (empty in an atom
+list), and its site. An operation's callee is its spelling. -/
+structure CallW where
+  callee : Path
+  bare : List TyW := []
+  member : Option String := none
+  targs : List TyW := []
+  args : List (String × AtomW) := []
+  /-- The callee path alone for a call without a type argument list,
+  when neither the call's site nor a separate use gives its span.
+  With a list, its application head has a span in `argumentSites`. -/
+  calleeSite : Option Site := none
+  site : Site
+  deriving Repr, BEq, DecidableEq, Inhabited
+
+/-- An expression [GRAM-5]: an atom, an infix operation over two atoms, or
+a call. -/
+inductive ExprW where
+  | atom (a : AtomW)
+  | infix (op : String) (l r : AtomW) (site : Site)
+  | call (c : CallW)
+  deriving Repr, BEq, DecidableEq, Inhabited
+
+/-- An arm of a match: a variant with its field binders and whether it ends
+in `..`, an integer literal, a const's name, or `else`; and the scope of its
+body. -/
+inductive ArmHead where
+  | variant (name : String) (binds : List (String × String)) (rest : Bool)
+  | lit (text : String) (suffix : TyW)
+  | name (s : String)
+  | otherwise
+  deriving Repr, BEq, DecidableEq, Inhabited
+
+structure ArmW where
+  head : ArmHead
+  inner : Nat
+  site : Site
+  deriving Repr, BEq, DecidableEq, Inhabited
+
+/-- A statement [GRAM-4], as chapter 6's rules read it. A statement that opens
+blocks names each by `inner`, so the block's statements are those whose scope
+is the statement's scope followed by `inner`.
+
+- `letE x e`: `let x = e;`, an ordinary initializer; `letProp x e`: `let x =
+  propagate e;`; `letValue x inner`: a value initializer whose deliveries are
+  the `give` statements of its block.
+- `letList xs c`: `let (x, y) = c;`.
+- `letDestr q bare binds rest src moved`: a struct destructuring of `src`.
+- `assign target e`: `set target = e;`, with whether the target's root is
+  live where it is written, which liveness gives [LIV-1, part L4].
+- `call c`: an expression statement.
+- `ret es`, `give e`.
+- `loop label inner`, `forLoop label x lo hi inner`, `brk label`, `cont
+  label`.
+- `ifS e inner other`: a conditional with its two blocks.
+- `matchS e arms`. -/
+inductive StmtKind where
+  | letE (name : String) (e : ExprW)
+  | letProp (name : String) (e : ExprW)
+  | letValue (name : String) (inner : Nat)
+  | letList (names : List String) (c : CallW)
+  | letDestr (q : Path) (bare : List TyW) (binds : List (String × String)) (rest : Bool) (src : PlaceW)
+      (moved : Bool)
+  | assign (target : PlaceW) (e : ExprW) (rootLive : Bool)
+  | call (c : CallW)
+  | ret (es : List ExprW)
+  | give (e : ExprW)
+  | loop (label : Option String) (inner : Nat)
+  | forLoop (label : Option String) (binder : String) (lo hi : AtomW) (inner : Nat)
+  | brk (label : Option String)
+  | cont (label : Option String)
+  | ifS (e : ExprW) (inner other : Nat)
+  | matchS (e : ExprW) (arms : List ArmW)
+  deriving Repr, BEq, DecidableEq, Inhabited
+
+/-- A statement and the block it is in: the path of block indices from the
+function's body, `[]`. -/
+structure StmtW where
+  scope : List Nat := []
+  kind : StmtKind
+  site : Site
+  deriving Repr, BEq, DecidableEq, Inhabited
+
+/-- DIAG-1 spans within an argument. A symbolic expression is evaluated
+at the type argument of its concrete instantiation [CONST-1]. -/
+structure ArgumentSites where
+  argument : Site
+  left : Option Site := none
+  right : Option Site := none
+  operator : Option Site := none
+  instanceSite : Option Site := none
   deriving Repr, BEq, DecidableEq, Inhabited
 
 /-- A top-level declaration other than an alias. -/
@@ -277,14 +613,166 @@ structure DeclView where
   types : List TyRef := []
   /-- Every type the declaration writes, each type argument included. -/
   written : List (TyRef × Site) := []
+  /-- A struct's or enum's capability modifier, and whether a struct is
+  `opaque` [TYPE-2]. -/
+  modifier : Modifier := .none
+  isOpaque : Bool := false
+  /-- An interface's members, in source order [FN-3]. -/
+  members : List MemberView := []
+  /-- A binding's written interface application and its entries [FN-3]. -/
+  bindsTo : Option (Path × List TyW) := none
+  entries : List BindEntry := []
+  /-- Spans within a written site for raw function arguments [FN-3].
+  Index the fn tokens in prefix order within each item, taking written
+  types, formal and member signatures, entry arguments, the binding
+  application and initializer constructors in that order. A token
+  sharing its item's site omits it. -/
+  rawArgSites : List (Nat × Site) := []
+  /-- The application in a raw function argument's member qualifier,
+  indexed by the same raw token ordinal as `rawArgSites`. -/
+  rawQualifierSites : List (Nat × Site) := []
+  /-- Written application or type number in `constRoots`, then token
+  offset in prefix order. A separately stored application head occupies
+  offset zero. Only spans equal to the enclosing span may be omitted. -/
+  argumentSites : List ((Nat × Nat) × ArgumentSites) := []
+  /-- A const item's written type and value [CONST-2]. -/
+  constTy : TyW := []
+  cvalue : List CVTok := []
+  /-- A function's body, its statements in written order. -/
+  stmts : List StmtW := []
   site : Site
   deriving Repr, BEq, DecidableEq, Inhabited
+
+/-- The construct that declares a local name below a declaration's own name,
+by TYPE-6's sorts: a generic list's type, const or function parameter, a
+parameter of a function parameter's signature, a parameter, a result binder,
+a contract definition, a local binding of any statement form (a binder, a
+binder list's binder or a destructuring's binder), an arm's field binder, a
+counted loop's binder and a loop's label. A group introduction's binder takes
+the sort of the parameter it is written for. -/
+inductive LocalSort where
+  | typeParam
+  | constParam
+  | fnParam
+  | sigParam
+  | param
+  | result
+  | contractDef
+  | binding
+  | armBinder
+  | loopBinder
+  | label
+  deriving Repr, BEq, DecidableEq, Inhabited
+
+/-- Where a local name is declared: the declaration's header, its contract
+included; the signature of the `k`-th entry of its generic list, its contract
+included; or statement `i` of its body, in block `scope`, an arm's or a
+loop's names belonging to its block `inner`. -/
+inductive LocalPos where
+  | header
+  | sig (k : Nat)
+  | stmt (i : Nat) (scope : List Nat) (inner : Nat)
+  deriving Repr, BEq, DecidableEq, Inhabited
+
+/-- A local name a declaration declares below its own name [TYPE-6]: its
+spelling, the domain it is looked up and competes in (none for a label,
+which no domain of this part holds), the construct that declares it, where,
+for a destructuring's or an arm's binder its field and the binders before it,
+and its site. -/
+structure LocalName where
+  name : String
+  domain : Option Domain
+  sort : LocalSort
+  pos : LocalPos
+  field : Option (String × List String) := none
+  site : Site
+  deriving Repr, BEq, DecidableEq, Inhabited
+
+/-- Whether a spelling is a TYPEID, which starts with an uppercase letter
+[GRAM-1]. -/
+def isTypeId (s : String) : Bool :=
+  match s.toList.head? with
+  | some c => c.isUpper
+  | none => false
+
+/-- GRAM-5 writes a member after the TYPEID of its group. A module path
+ending in an ordinary function has no such qualifier. -/
+def Path.memberQualifier? (q : Path) : Option Path :=
+  if q.comps.length < 2 then none
+  else if q.comps.dropLast.getLast?.any isTypeId then some { q with comps := q.comps.dropLast }
+  else none
+
+/-- The sort and domain of a group introduction's binder. The binder is
+written for one header parameter of the interface: a type binder for a type
+parameter and a const binder for a const parameter [FN-3], and a type
+parameter is a TYPEID and a const parameter an IDENT [GRAM-2], so its
+spelling gives which. -/
+def groupBinder (b : String) : LocalSort × Domain :=
+  if isTypeId b then (.typeParam, .typeName) else (.constParam, .value)
+
+/-- The name a contract clause defines, if it is a definition. -/
+def Clause.defined : Clause → Option String
+  | .define n _ => some n
+  | _ => none
+
+/-- Every local name a declaration declares below its own name, in written
+order: its generic list, a group introduction's binders included; the
+parameters and contract definitions of each function parameter's signature;
+its parameters, its result binders and its contract's definitions; and the
+binders, binder lists, destructurings, counted-loop binders, labels and arm
+field binders of its body. This is the one statement of which construct
+declares which name: TYPE-6's locals (part L3) and the local names MOD-4
+reads (`RecordView.locals`) are both built from it. -/
+def DeclView.localDecls (d : DeclView) : List LocalName :=
+  let numbered {α : Type} (l : List α) : List (Nat × α) := (List.range l.length).zip l
+  let hdr (name : String) (domain : Domain) (sort : LocalSort) : LocalName :=
+    { name, domain := some domain, sort, pos := .header, site := d.site }
+  let gens := d.header.generics.flatMap fun g =>
+    if g.kind == "interface" then g.binders.map fun b => hdr b (groupBinder b).2 (groupBinder b).1
+    else if g.kind == "const" then [hdr g.name .value .constParam]
+    else if g.kind == "fn" then [hdr g.name .callable .fnParam]
+    else [hdr g.name .typeName .typeParam]
+  let sigs := (numbered d.header.generics).flatMap fun (k, g) =>
+    match g.fnSig with
+    | some s =>
+      let one (name : String) (sort : LocalSort) : LocalName :=
+        { name, domain := some .value, sort, pos := .sig k, site := d.site }
+      s.params.map (one ·.name .sigParam) ++ (s.clauses.filterMap Clause.defined).map (one · .contractDef)
+    | none => []
+  let ps := d.header.params.map fun x => hdr x.name .value .param
+  let rs := d.header.results.map fun x => hdr x.name .value .result
+  let defs := (d.header.clauses.filterMap Clause.defined).map fun n => hdr n .value .contractDef
+  let body := (numbered d.stmts).flatMap fun (i, s) =>
+    let one (x : String) (sort : LocalSort) (inner : Nat) : LocalName :=
+      { name := x, domain := some .value, sort, pos := .stmt i s.scope inner, site := s.site }
+    let fields (bs : List (String × String)) (sort : LocalSort) (inner : Nat) (site : Site) : List LocalName :=
+      (numbered bs).map fun (k, (fld, b)) =>
+        { name := b, domain := some .value, sort, pos := .stmt i s.scope inner,
+          field := some (fld, (bs.take k).map (·.2)), site }
+    let labelOf (l : Option String) (inner : Nat) : List LocalName :=
+      match l with
+      | some x => [{ name := x, domain := none, sort := .label, pos := .stmt i s.scope inner, site := s.site }]
+      | none => []
+    match s.kind with
+    | .letE x _ | .letProp x _ | .letValue x _ => [one x .binding 0]
+    | .letList xs _ => xs.map (one · .binding 0)
+    | .letDestr _ _ bs _ _ _ => fields bs .binding 0 s.site
+    | .forLoop l x _ _ inner => one x .loopBinder inner :: labelOf l inner
+    | .loop l inner => labelOf l inner
+    | .matchS _ arms => arms.flatMap fun a =>
+      match a.head with
+      | .variant _ bs _ => fields bs .armBinder a.inner a.site
+      | _ => []
+    | _ => []
+  gens ++ sigs ++ ps ++ rs ++ defs ++ body
 
 /-- An alias: its IDENT or TYPEID, whether that is a TYPEID, and its path. -/
 structure AliasView where
   name : String
   upper : Bool
   path : Path
+  /-- The right-hand path when its span differs from the alias's [MOD-10]. -/
+  pathSite : Option Site := none
   site : Site
   deriving Repr, BEq, DecidableEq, Inhabited
 
@@ -325,11 +813,18 @@ structure RecordView where
   /-- Every use written in a body, contract, invariant, certificate step,
   effect row or function-kind formal. -/
   uses : List Use := []
-  /-- The spellings of the record's local declarations that would shadow a
-  name of the record's scope. -/
-  locals : List String := []
   frontiers : List Frontier := []
   deriving Repr, BEq, DecidableEq, Inhabited
+
+/-- The local declarations of the record's declarations that may shadow a
+name of the record's scope, each with its domain: every local name but a
+result binder, a result reservation that shadows nothing, and a label, which
+no domain of this part holds [TYPE-6]. -/
+def RecordView.locals (r : RecordView) : List (String × Domain) :=
+  (r.items.filterMap fun
+    | .decl d => some d
+    | _ => none).flatMap fun d =>
+      d.localDecls.filterMap fun l => if l.sort == .result then none else l.domain.map (l.name, ·)
 
 /-- Which program the build checks: a source bundle, its records in order
 [PROG-2], or the module program whose graph record is in a directory
@@ -362,9 +857,6 @@ structure Params where
   /-- The parts a value of a type holds as itself, a field, a payload field
   or an element, private fields included: TYPE-12's Parts cell (part L3). -/
   partStep : TyRef → List TyRef
-  /-- A bound on the walks over types and instances; a statement takes as a
-  premise that a walk ended within it. -/
-  fuel : Nat
 
 /-! ## Rejections -/
 
@@ -405,6 +897,9 @@ structure Rejection where
   rule : String
   site : Site
   payload : List String := []
+  /-- What the rule states of the repair the rejection carries, when its
+  Rejection line names one; DIAG-5 selects its alternatives (part L14). -/
+  repair : Option String := none
   deriving Repr, BEq, DecidableEq, Inhabited
 
 end Kernel.Modules

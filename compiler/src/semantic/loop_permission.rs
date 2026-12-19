@@ -347,6 +347,14 @@ pub(crate) enum LoopDenial {
     Exit { edge: &'static str },
     /// Condition 5: the body contains a waiting call [WAIT-1].
     WaitingCall { call: NodePath },
+    /// Condition 6: a body obligation's proof uses a fact only another
+    /// iteration establishes, such as the loop's written invariant.
+    RestsOnAnotherIteration {
+        /// The obligation's node.
+        obligation: NodePath,
+        /// The node stating the fact, where the flow names one.
+        fact: Option<NodePath>,
+    },
 }
 
 impl LoopDenial {
@@ -362,6 +370,7 @@ impl LoopDenial {
             Self::UnresolvedWrite { .. } => 3,
             Self::Exit { .. } => 4,
             Self::WaitingCall { .. } => 5,
+            Self::RestsOnAnotherIteration { .. } => 6,
         }
     }
 }
@@ -550,6 +559,20 @@ fn collect<'check>(
             if let Some(call) = waiting.iter().find(|call| encloses(node_path, call)) {
                 loop_permission.verdict =
                     LoopVerdict::Denied(LoopDenial::WaitingCall { call: call.clone() });
+                loop_permission.split_advice = SplitAdvice::None;
+                loop_permission.actualization = None;
+            }
+            // [PAR-2] an iteration's obligations are proved with no fact
+            // another iteration establishes; a loop the rest of this
+            // judgment permits is refused when one is.
+            if loop_permission.verdict.is_permitted()
+                && let Some(rests) = evidence.iterations.get(node_path)
+            {
+                loop_permission.verdict =
+                    LoopVerdict::Denied(LoopDenial::RestsOnAnotherIteration {
+                        obligation: rests.obligation.clone(),
+                        fact: rests.fact.clone(),
+                    });
                 loop_permission.split_advice = SplitAdvice::None;
                 loop_permission.actualization = None;
             }

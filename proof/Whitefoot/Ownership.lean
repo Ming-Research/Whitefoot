@@ -91,7 +91,25 @@ inductive Arg (Ty : Type) where
   first, each listed in declaration order.
 - `branch p`: the node's first successor when the Bool at `p` is true.
 - `transfer f n`: a guaranteed self-tail transfer to function `f`, whose `n`
-  parameters take the arguments its `call` with `tail` captured [FN-10]. -/
+  parameters take the arguments its `call` with `tail` captured [FN-10].
+- `start f args dest`: a starting call of function `f` starts a strand that
+  executes the call, each argument an owned operand moved or copied into it
+  [WAIT-3]; `dest` is the binding of a binding statement, which holds the
+  call's result from its join on.
+- `join`: the activation joins every strand it started by a whole statement,
+  as it leaves [WAIT-3].
+- `joinOne x`: the activation joins the strand whose result goes to the
+  binding `x`, where [WAIT-3] places that join; `x` holds the result from here
+  on.
+- `handle x h`: `x` is bound to a further handle to the object the handle at
+  `h` names, a share of the object [EXEC-2].
+- `atomicBegin x h guard`: an atomic statement begins on the object the
+  handle at `h` names: it reads the handle once, and binds `x` to a reference
+  to the object's whole state, the path `⟨.state x, []⟩` [SHARE-2]; `guard`
+  are the places its guard reads, through `x` [SHARE-3].
+- `atomicEnd x`: the atomic statement whose binding is `x` completes, ending
+  its exclusive access to the state [SHARE-3]; `x` leaves scope at the scope
+  exit that follows it. -/
 inductive Ev (Ty : Type) where
   | init (x : String) (s : Src Ty)
   | assign (p : RPlace Ty) (s : Src Ty)
@@ -113,6 +131,12 @@ inductive Ev (Ty : Type) where
   | scopeExit (scopes : List (List String))
   | branch (p : RPlace Ty)
   | transfer (f n : Nat)
+  | start (f : Nat) (args : List (Leaf Ty)) (dest : Option String)
+  | join
+  | joinOne (x : String)
+  | handle (x : String) (h : RPlace Ty)
+  | atomicBegin (x : String) (h : RPlace Ty) (guard : List (RPlace Ty))
+  | atomicEnd (x : String)
 
 /-- A node of the structural graph: its events, its forward successors, the
 loop head its backedge returns to, if any, and, at a counted loop's head, the
@@ -123,16 +147,50 @@ structure Node (Ty : Type) where
   back : Option Nat := none
   counted : Option String := none
 
+/-- What an entry of an effect row declares of its path [EFF-1]. -/
+inductive RowCat where
+  | reads
+  | writes
+  deriving DecidableEq, Repr
+
+/-- A step of an effect row's path that this part keeps: a field, a payload
+field or a descriptor word. A position a call's substitution keeps rests on a
+requirement [EFF-5], which this part does not model, so a row's path is cut
+before a subscript, a range or a window's part, which widens it to the place
+before, as EFF-5 widens a position it does not keep. -/
+inductive RowStep where
+  | field (i : Nat)
+  | payload (variant i : Nat)
+  | measure (m : Nat)
+  deriving DecidableEq, Repr
+
+/-- The path of an effect row's entry: a reference parameter's target and
+the steps below it. -/
+structure RowPath where
+  param : String
+  steps : List RowStep := []
+  deriving DecidableEq, Repr
+
+/-- An entry of a function's effect row: `reads` or `writes` of a path. -/
+structure RowEntry where
+  cat : RowCat
+  path : RowPath
+  deriving DecidableEq, Repr
+
 /-- A function body: its parameters and its other bindings with their types
 and modes (a reference variable's type is its referent's), the named
 constants it reads, the binding each captured symbol is read from at its
-formation, and its nodes, node 0 its entry. -/
+formation, its nodes, node 0 its entry, and its signature's result type, if
+it declares one, and effect row [EFF-1], facts of the signature its callers
+read. -/
 structure Body (Ty : Type) where
   params : List (String × Ty × BindMode) := []
   locals : List (String × Ty × BindMode) := []
   consts : List (String × Ty) := []
   syms : List (Sym × String) := []
   nodes : List (Node Ty) := []
+  result : Option Ty := none
+  row : List RowEntry := []
 
 /-- A program: its functions, function 0 the entry. -/
 abbrev Program (Ty : Type) := List (Body Ty)
@@ -161,6 +219,8 @@ structure AState (Ty : Type) where
   scope : List String := []
   live : List String := []
   holders : List (Holder Ty) := []
+  /-- The entry-relative subjects for length proofs through bindings made in this node. -/
+  refSubjects : List (String × List (Loc Ty × RPlace Ty)) := []
   deriving DecidableEq, Repr
 
 /-- What a judgment reads: the type property table's cells, the state's
@@ -188,8 +248,43 @@ def Body.isRef (b : Body Ty) (x : String) : Bool :=
 def Body.isOwn (b : Body Ty) (x : String) : Bool :=
   (b.decl? x).map (·.2) == some .own
 
+/-- The resolved step a row's step is. -/
+def RowStep.toStepR : RowStep → StepR Ty
+  | .field i => .field i
+  | .payload v i => .payload v i
+  | .measure m => .measure m
+
+/-- The part of a value a row's step selects in the machine. -/
+def RowStep.part : RowStep → Nat
+  | .field i => i
+  | .payload _ i => i
+  | .measure m => m
+
+/-- The resolved place a row's path names, rooted at its parameter's target. -/
+def RowPath.place (e : RowPath) : RPlace Ty := ⟨.refParam e.param, e.steps.map RowStep.toStepR⟩
+
+/-- The machine path below a parameter's target that a row's path selects. -/
+def RowPath.below (e : RowPath) : List Nat := e.steps.map RowStep.part
+
+/-- The written place a row's path names at a call whose argument for its
+parameter is `p`: `p`, extended by the path's steps [EFF-5]. -/
+def RowPath.subst (e : RowPath) (p : RPlace Ty) : RPlace Ty := p.extend (e.steps.map RowStep.toStepR)
+
+/-- Whether the body's effect row has an entry for reference parameter `x`,
+which then may reach the storage `x` names: the body reads or writes it,
+directly or through a call [EFF-1]. -/
+def Body.inRow (b : Body Ty) (x : String) : Bool := b.row.any (·.path.param == x)
+
+/-- The names a call binds in the callee's activation: its parameters, then,
+for each reference parameter, the binding that keeps the reference it was
+passed (`entryName`). -/
+def Body.boundNames (b : Body Ty) : List String :=
+  b.params.map (·.1) ++ (b.params.filter (·.2.2 == .ref)).map fun p => entryName p.1
+
 /-- The type of a written place: its root's declared type, through its
-steps. -/
+steps. No written place is rooted at an object's state, which a source reaches
+only through its atomic statement's binding, a reference variable declared
+with the state's type [SHARE-2] (`Body.atomicsFormed`). -/
 def Body.placeTy (b : Body Ty) (tc : TypeCells Ty) (p : RPlace Ty) : Option Ty :=
   let root : Option Ty :=
     match p.root with
@@ -230,7 +325,19 @@ def wholeOf (x : String) : RPlace Ty := ⟨.binding x, []⟩
 /-- The list without its element `i`. -/
 def others {α : Type} (xs : List α) (i : Nat) : List α := xs.take i ++ xs.drop (i + 1)
 
--- spec PROV-7 32b651f49509b076
+-- spec PROV-7 5733fe8123e46bd2
+/-- Does the path consume through a declared nodrop owner? Test each
+proper prefix before resolving the next step, including the root when
+the final type is unknown. The selected value may itself be nodrop. -/
+def crossesNodrop (tc : TypeCells Ty) : Ty → List (StepR Ty) → Bool
+  | _, [] => false
+  | t, s :: rest =>
+    tc.declaredNodrop t ||
+      match stepTy tc t s with
+      | some u => crossesNodrop tc u rest
+      | none => false
+
+-- spec PROV-7 f4cdad120dbb91de
 /-- The owned parts a consumption of the place at `s` below a value of type
 `t` leaves behind, by type: at each step on the path, the other fields of the
 struct, or the other fields of the variant's payload; nothing under the
@@ -268,15 +375,13 @@ def spellingRejection (c : Ctx Ty) (p : RPlace Ty) (sp : Spell) : Option OwnReje
 -- spec WIN-3 54d83f6f4b021641
 -- spec WIN-3 e70f3806e352ab7b
 -- spec WIN-3 b05bb1afbf2a2c50
--- spec PROV-7 714820da43132487
--- spec PROV-7 c5efab30f293a8e9
+-- spec PROV-7 428f0e36bc0cbfcd
 /-- The judgments of a consumption written on a place, in the order this
 model reports them: a place rooted in no own-mode binding is [OWN-1]'s
 rejection, except a place reached through an object's state, which [SHARE-2]
 refuses; a consumption out of a slot or an element is [WIN-3]'s; the
-spelling is [OWN-16]'s; and a consumption of a proper part that leaves a part
-lacking drop is [PROV-7]'s, stated over the consumption so that it reaches
-every consuming use. The consumed target of an atomic update is no
+spelling is [OWN-16]'s. [PROV-7] checks enclosing declarations before
+the parts left behind. The consumed target of an atomic update is no
 consumption here (`Ev.update`), and a window operation that moves a boundary
 moves a value out of a slot (`Ev.pop`). -/
 def consumeRejection (c : Ctx Ty) (p : RPlace Ty) : Option OwnRejection :=
@@ -291,9 +396,28 @@ def consumeRejection (c : Ctx Ty) (p : RPlace Ty) : Option OwnRejection :=
       | none =>
         match c.body.decl? x with
         | some (t, _) =>
-          if (leftBehind c.tc t p.steps).all c.tc.drop then none
+          if crossesNodrop c.tc t p.steps then
+            some (c.reject "PROV-7" "a consumption through an owner declared nodrop")
+          else if (leftBehind c.tc t p.steps).all c.tc.drop then none
           else some (c.reject "PROV-7" "a consumption leaves behind an owned part that lacks drop")
         | none => none
+
+/-- For any path that can contribute a remaining owner to `siblingReleases`,
+successful consumption excludes a nodrop declaration on that owner. -/
+theorem consumeRejection_noDeclaredNodrop (c : Ctx Ty) (p : RPlace Ty)
+    {x : String} {t : Ty} {m : BindMode} (root : ownRoot c p = some x)
+    (decl : c.body.decl? x = some (t, m)) (proper : p.steps ≠ [])
+    (ok : consumeRejection c p = none) : c.tc.declaredNodrop t = false := by
+  cases marked : c.tc.declaredNodrop t with
+  | false => rfl
+  | true =>
+    have blocked : crossesNodrop c.tc t p.steps = true := by
+      cases path : p.steps with
+      | nil => exact (proper path).elim
+      | cons s rest => simp [crossesNodrop, marked]
+    cases slots : p.steps.any StepR.isSlot <;>
+      cases spelling : spellingRejection c p .move <;>
+      simp [consumeRejection, root, slots, spelling, decl, blocked] at ok
 
 -- spec OWN-17 5fab6edb7a21382f
 -- spec OWN-17 a4da985390ff846d
@@ -380,9 +504,10 @@ consumes an empty window [OP-14] has consumed it. -/
 def AState.exit (st : AState Ty) (names : List String) : AState Ty :=
   { st with scope := st.scope.filter (!names.contains ·),
             live := st.live.filter (!names.contains ·),
-            holders := st.holders.filter (!names.contains ·.name) }
+            holders := st.holders.filter (!names.contains ·.name),
+            refSubjects := st.refSubjects.filter (!names.contains ·.1) }
 
--- spec WIN-3 0e127d2a5880958e
+-- spec WIN-3 628288e4f8f5ca22
 -- spec WIN-3 c1eae6724f59332c
 -- spec OWN-13 bbe6b8708509c057
 -- spec OWN-13 88c1b6f1c3122ff6

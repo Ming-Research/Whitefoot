@@ -268,7 +268,7 @@ theorem assertFold_sat (hT : DerTheorySound) {c : Ctx} {I : Interp} (hc : CtxSat
       (∀ i ∈ is, (∀ q ∈ i.prem, q.holds I) → i.concl.holds I) →
       Sat I (is.foldl (assertStep c) b)
   | [], _, hb, _ => hb
-  | i :: is, b, hb, his =>
+  | i :: is, _, hb, his =>
     assertFold_sat hT hc is _ (assertStep_sat hT hc hb (his i List.mem_cons_self))
       (fun j hj => his j (List.mem_cons_of_mem i hj))
 
@@ -435,10 +435,10 @@ theorem itemCases_cover {c : Ctx} {I : Interp} (hc : CtxSat c I) {b : Branch} (h
     cases hf : List.find? (fun d => d.atom == a) c.defs with
     | none => simp only [Ctx.isOpen, hf] at hopen <;> exact absurd hopen (by decide)
     | some d => exact hc.defs d (List.mem_of_find?_eq_some hf)
-  | .pair a a', _ => by
-    show ∃ cs ∈ List.map Lit.eq (c.pairDiffs sol a a') ::
-      List.map (fun d => [Lit.ne d]) (c.pairDiffs sol a a'), ∀ l ∈ cs, l.holds I
-    generalize c.pairDiffs sol a a' = ds
+  | .pair r r', _ => by
+    show ∃ cs ∈ List.map Lit.eq (pairDiffs sol r r') ::
+      List.map (fun d => [Lit.ne d]) (pairDiffs sol r r'), ∀ l ∈ cs, l.holds I
+    generalize pairDiffs sol r r' = ds
     by_cases hall : ∀ d ∈ ds, d.eval I.val = 0
     · refine ⟨ds.map Lit.eq, List.mem_cons_self, ?_⟩
       intro l hl

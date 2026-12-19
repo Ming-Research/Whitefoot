@@ -19,6 +19,8 @@ type Built<T> = Result<T, SemanticCompilerFailure>;
 /// What a `set` or binding commit records beside its place and value.
 #[derive(Clone, Copy, Default)]
 struct Commit {
+    /// The commit reaches its place in the root's own storage.
+    in_place: bool,
     declares: bool,
     displaces_live_value: bool,
     releases_displaced_storage: bool,
@@ -34,13 +36,76 @@ struct Branch<'s> {
     arms: &'s [CheckedMatchArm],
 }
 
+/// A result to define at the join chosen for this lexical block [WAIT-3].
+struct Delivery {
+    start: IrValueId,
+    binding: BindingId,
+    ty: CheckedType,
+    node: IrNodeId,
+    region: crate::IrRegionId,
+}
+
 impl Builder<'_> {
     pub(super) fn statements(&mut self, statements: &[CheckedStatement]) -> Built<()> {
-        for statement in statements {
+        let mut due = std::collections::BTreeMap::<usize, Vec<Delivery>>::new();
+        for (index, statement) in statements.iter().enumerate() {
             if self.current.is_none() {
-                break;
+                return Ok(());
             }
-            self.statement(statement)?;
+            if let Some(deliveries) = due.remove(&index) {
+                self.deliver(deliveries)?;
+            }
+            let waiting = &self.function.waiting;
+            let (node_path, value, binding, drops) = match statement {
+                CheckedStatement::Let { node_path, value, binding } => (node_path, value, Some(*binding), &[][..]),
+                CheckedStatement::Evaluate { node_path, value } => (node_path, value, None, &[][..]),
+                CheckedStatement::DropExpression { node_path, value, drops } => (node_path, value, None, drops.as_slice()),
+                _ => {
+                    self.statement(statement)?;
+                    continue;
+                }
+            };
+            if !waiting.context_starts.contains(node_path) {
+                self.statement(statement)?;
+                continue;
+            }
+            let outer = self.enter(IrRegionKind::Statement, Some(node_path))?;
+            let node = self.node(node_path)?;
+            let carrier = self.expression_node(value, node)?;
+            let call = self.call_parts(value, carrier)?;
+            let start = self.value(CheckedType::Unit)?;
+            self.emit(carrier, IrAnalysisInstruction::ContextStart {
+                start,
+                call,
+                bound: binding.is_some(),
+                drops: drops.to_vec(),
+            });
+            self.offer(node_path)?;
+            if let Some(binding) = binding {
+                let plan = waiting.context_awaits.iter().find(|plan| plan.statement == *node_path).ok_or(self.failure)?;
+                due.entry(plan.proof_index(index, statements)).or_default().push(Delivery {
+                    start,
+                    binding,
+                    ty: value.ty(),
+                    node,
+                    region: self.region,
+                });
+            }
+            self.leave(outer)?;
+        }
+        if self.current.is_some() && let Some(deliveries) = due.remove(&statements.len()) {
+            self.deliver(deliveries)?;
+        }
+        Ok(())
+    }
+
+    fn deliver(&mut self, deliveries: Vec<Delivery>) -> Built<()> {
+        for Delivery { start, binding, ty, node, region } in deliveries {
+            let outer = std::mem::replace(&mut self.region, region);
+            let result = self.value(ty)?;
+            self.emit(node, IrAnalysisInstruction::ContextAwait { result, start, statement: node });
+            self.bind(binding, result, node)?;
+            self.region = outer;
         }
         Ok(())
     }
@@ -120,7 +185,16 @@ impl Builder<'_> {
                 // [SET-1] the right-hand side first, then the target, then
                 // the commit.
                 let value = self.expression(value, node)?;
+                // A storage path is written in place, and so is an element of a
+                // run a segment selection formed over one; a binding's fields,
+                // and a range a reference holds, are not.
+                let in_place = match target {
+                    CheckedSetTarget::Place(_) => false,
+                    CheckedSetTarget::RangeIndex(element) => element.root.formation.is_some(),
+                    CheckedSetTarget::Storage(_) => true,
+                };
                 let commit = Commit {
+                    in_place,
                     declares: matches!(target, CheckedSetTarget::Place(place) if place.declares),
                     displaces_live_value: *displaces_live_value,
                     releases_displaced_storage: *releases_displaced_storage,
@@ -306,6 +380,7 @@ impl Builder<'_> {
                 self.offer(node_path)?;
                 self.release(drops, node)?;
                 let frame = self.loop_frame(*target)?;
+                self.next_input(self.loops[frame].header, Some(node))?;
                 // [FN-1] its next-iteration edge: a counted loop's update,
                 // or an ordinary loop's header.
                 if self.loops[frame].continues.is_some() {
@@ -389,6 +464,7 @@ impl Builder<'_> {
             IrAnalysisInstruction::Write {
                 place,
                 value,
+                in_place: commit.in_place,
                 new_contents: new_contents.clone(),
                 declares: commit.declares,
                 displaces_live_value: commit.displaces_live_value,
@@ -502,10 +578,12 @@ impl Builder<'_> {
         } else {
             None
         };
+        // A match whose binders borrow its scrutinee reads the scrutinee in
+        // place, where the binders' paths start.
         let scrutinee = match &place {
             Some(parts) => {
                 let ty = branch.scrutinee.ty();
-                self.read(parts.clone(), ty, node)?
+                self.read(parts.clone(), ty, node, true)?
             }
             None => self.expression(branch.scrutinee, node)?,
         };
@@ -593,7 +671,7 @@ impl Builder<'_> {
                             variant: tag,
                             field: binder.field,
                         });
-                        let path = self.borrow(parts, binder.ty, binder_node, mode, None)?;
+                        let path = self.borrow(parts, binder.ty, binder_node, true, mode, None, Vec::new())?;
                         self.bind(binder.binding, path, binder_node)?;
                     }
                     _ => {
@@ -649,6 +727,13 @@ impl Builder<'_> {
         Ok(())
     }
 
+    fn next_input(&mut self, header: crate::IrBlockId, site: Option<IrNodeId>) -> Built<()> {
+        let block = self.current.ok_or(self.failure)?;
+        let inputs = self.tables.loops.get_mut(&header.0).ok_or(self.failure)?;
+        inputs.next.push((block, site));
+        Ok(())
+    }
+
     fn ordinary_loop(
         &mut self,
         id: CheckedLoopId,
@@ -660,7 +745,7 @@ impl Builder<'_> {
         let outer = self.enter(IrRegionKind::Loop(id), Some(node_path))?;
         let node = self.node(node_path)?;
         self.offer(node_path)?;
-        let (header, carried) = self.loop_header(body)?;
+        let (header, carried) = self.loop_header(body, id, None)?;
         self.loop_invariants(id, invariants)?;
         self.loops.push(LoopFrame {
             id,
@@ -672,6 +757,7 @@ impl Builder<'_> {
         self.statements(body)?;
         if self.current.is_some() {
             self.release(backedge_drops, node)?;
+            self.next_input(header, None)?;
             self.backedge(header, &carried)?;
         }
         let frame = self.loops.pop().ok_or(self.failure)?;
@@ -698,10 +784,10 @@ impl Builder<'_> {
         self.offer(node_path)?;
         let counter = self.binder_type(binder)?;
         self.bind(binder, lower, node)?;
-        let (header, carried) = self.loop_header(body)?;
+        let (header, carried) = self.loop_header(body, id, Some(binder))?;
         self.loop_invariants(id, invariants)?;
         let binder_place = self.binding_parts(binder, None)?;
-        let current = self.read(binder_place.clone(), counter, node)?;
+        let current = self.read(binder_place.clone(), counter, node, false)?;
         let operand_type = IrType::Checked(self.checked_type(counter)?);
         let test = self.value(CheckedType::Bool)?;
         self.define(
@@ -742,13 +828,14 @@ impl Builder<'_> {
         let mut updates = Vec::new();
         if self.current.is_some() {
             self.release(backedge_drops, node)?;
+            self.next_input(header, None)?;
             updates.extend(self.edge(None));
         }
         let frame = self.loops.pop().ok_or(self.failure)?;
         updates.extend(frame.continues.ok_or(self.failure)?);
         self.join(updates, None)?;
         if self.current.is_some() {
-            let current = self.read(binder_place.clone(), counter, node)?;
+            let current = self.read(binder_place.clone(), counter, node, false)?;
             let one = self.value(counter)?;
             let bits = 1;
             let ty = operand_type;
@@ -814,6 +901,12 @@ impl Builder<'_> {
             };
             self.offer(&target.node_path)?;
             let root = self.binding_root(target.binding)?;
+            #[cfg(test)]
+            let root = if self.retain_atomic_state {
+                self.root(IrRootKey::Storage(super::super::CheckedPlaceRoot::Binding(target.binding)))?
+            } else {
+                root
+            };
             self.introduce(root, target_node);
             let new_content = self.content_value(root)?;
             self.emit(
@@ -828,6 +921,19 @@ impl Builder<'_> {
                 },
             );
             self.set_content(root, new_content);
+            #[cfg(test)]
+            if self.retain_atomic_state && self.is_holder(target.binding) {
+                let state = self.borrow(
+                    super::roots::Parts { base: root, steps: Vec::new(), possible: vec![root] },
+                    target.referent,
+                    target_node,
+                    false,
+                    super::super::CheckedMode::Reference,
+                    None,
+                    Vec::new(),
+                )?;
+                self.rebind(target.binding, state, target_node, true)?;
+            }
         }
         if let Some(guard) = guard {
             let guard = self.expression(guard, node)?;
@@ -841,4 +947,3 @@ impl Builder<'_> {
         self.leave(outer)
     }
 }
-

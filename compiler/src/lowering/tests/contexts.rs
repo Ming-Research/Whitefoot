@@ -216,3 +216,68 @@ fn main() -> status: std::process::ExitStatus pure waits {
         }));
     });
 }
+
+#[test]
+fn attached_proofs_preserve_the_two_executable_join_sites() {
+    let source = br#"fn worker() -> out: u8 pure waits contract {
+  ensures out >= 3_u8;
+} {
+  return 3_u8;
+}
+
+fn marker() -> out: unit pure {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let first = spawn worker();
+  let second = spawn worker();
+  marker();
+  invariant ready: first >= 3_u8;
+  invariant positive: first > 0_u8;
+  let seen = first;
+  marker();
+  let sum = seen +wrap second;
+  return std::process::exit_status(code: sum);
+}
+"#;
+    with_checked(source, |checked| {
+        let main = checked
+            .data
+            .executable_functions()
+            .find(|function| function.name == "main")
+            .expect("main");
+        let [first, second] = main.waiting.context_awaits.as_slice() else {
+            panic!("two planned joins");
+        };
+        assert_eq!((first.before, second.before), (Some(5), Some(6)));
+        let program = lower_checked(checked, OverlapLowering::Off).expect("two starts lower");
+        let main = function(&program, "main");
+        let marker = program
+            .functions()
+            .iter()
+            .position(|function| function.name() == "marker")
+            .expect("marker function") as u32;
+        let awaits = context_awaits(main);
+        let [(block, first, a), (other, second, b)] = awaits.as_slice() else {
+            panic!("one join per start: {awaits:?}");
+        };
+        assert_eq!(block, other);
+        let mut starts = Vec::new();
+        let mut marks = Vec::new();
+        for (index, instruction) in main.blocks()[*block].instructions().iter().enumerate() {
+            if let IrInstruction::Define { operation, result, .. } = instruction {
+                match operation {
+                    IrOperation::ContextStartBound { .. } => starts.push(*result),
+                    IrOperation::Call { function, .. } if *function == marker => marks.push(index),
+                    _ => {}
+                }
+            }
+        }
+        assert_eq!(starts, [*a, *b]);
+        let [before, between] = marks.as_slice() else {
+            panic!("both markers remain in the starting block");
+        };
+        assert!(before < first && first < between && between < second);
+    });
+}

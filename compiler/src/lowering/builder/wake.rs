@@ -19,6 +19,7 @@
 
 use super::{IrBuilder, lower_type};
 mod callback;
+pub(in crate::lowering) use self::callback::callback_captures;
 use crate::semantic::{
     BindingId, CheckedBodyDisposition, CheckedBooleanOperation, CheckedExpression,
     CheckedIntegerOperation, CheckedMode, CheckedPlaceStep, CheckedStatement, CheckedValue,
@@ -35,7 +36,7 @@ const ATOMS: usize = 4;
 
 /// A guard's condition over one object, before its scalars are addressed.
 #[derive(Debug)]
-enum Condition<'guard> {
+pub(in crate::lowering) enum Condition<'guard> {
     True,
     Atom(Atom<'guard>),
     And(Vec<Condition<'guard>>),
@@ -43,15 +44,15 @@ enum Condition<'guard> {
 }
 
 #[derive(Debug)]
-struct Atom<'guard> {
+pub(in crate::lowering) struct Atom<'guard> {
     /// The fields from the object's state to the scalar.
-    field: Vec<u32>,
-    comparison: IrWakeComparison,
-    operand: Operand<'guard>,
+    pub(in crate::lowering) field: Vec<u32>,
+    pub(in crate::lowering) comparison: IrWakeComparison,
+    pub(in crate::lowering) operand: Operand<'guard>,
 }
 
 #[derive(Debug)]
-enum Operand<'guard> {
+pub(in crate::lowering) enum Operand<'guard> {
     /// A constant or a captured local, evaluated where the watch registers.
     Value(&'guard CheckedExpression),
     /// The `false` a bare `Bool` field read is compared against.
@@ -282,269 +283,297 @@ fn weakened(condition: Condition<'_>, budget: usize) -> Condition<'_> {
     }
 }
 
-impl<'program> IrBuilder<'program> {
-    /// The scalar types an atom compares, which the runtime loads by width.
-    fn wake_scalar(&self, ty: IrType) -> bool {
-        match ty {
-            IrType::Integer { width, .. } => matches!(width, 8 | 16 | 32 | 64),
-            IrType::Bool => true,
-            IrType::Nominal(nominal) => self
-                .nominals
-                .get(nominal.index())
-                .is_some_and(crate::IrNominal::is_tag_only_enum),
-            _ => false,
-        }
-    }
-
+/// What the derivation reads of the function a guard stands in.
+pub(in crate::lowering) trait WakeScope<'program> {
+    /// The run-phase form of a checked type.
+    fn lowered(&self, ty: crate::semantic::CheckedType) -> Result<IrType, LoweringFailure>;
+    /// The program's nominals.
+    fn wake_nominals(&self) -> &'program [crate::IrNominal];
+    /// Every checked function, by id: a helper whose body is one return is
+    /// expanded into the derivation.
+    fn wake_functions(&self) -> &'program [crate::semantic::CheckedFunction];
     /// Whether reading the local `binding` yields a scalar of type `ty`
     /// itself, not a reference holder's address.
-    fn captured_scalar(&self, binding: BindingId, ty: IrType) -> Result<bool, LoweringFailure> {
-        let Some(stored) = self.bindings.get(&binding).copied() else {
-            return Ok(false);
-        };
-        let held = self.value_type(stored)?;
-        Ok(if self.addressed_bindings.contains(&binding) {
-            matches!(held, IrType::Address(referent) if referent.ty() == ty)
-        } else {
-            held == ty
-        })
-    }
+    fn captured_scalar(&self, binding: BindingId, ty: IrType) -> Result<bool, LoweringFailure>;
+    /// The type reading the local `binding` yields, through its slot where
+    /// it is kept in one; `None` when it is not bound here.
+    fn captured_type(&self, binding: BindingId) -> Result<Option<IrType>, LoweringFailure>;
+}
 
-    fn wake_side<'guard>(
-        &self,
-        expression: ScopedExpression<'guard>,
-        binding: BindingId,
-        targets: &[BindingId],
-        scopes: &[Scope<'guard>],
-    ) -> Result<Side<'guard>, LoweringFailure> {
-        if expression.scope != 0
-            && let CheckedExpression::Binding {
-                binding: read,
-                consume_root: false,
-                ..
-            } = expression.expression
-        {
-            let Some(argument) = argument(scopes, expression.scope, *read) else {
-                return Ok(Side::Other);
-            };
-            return if argument.mode == CheckedMode::Own {
-                self.wake_side(argument.actual, binding, targets, scopes)
-            } else {
-                Ok(Side::Other)
-            };
-        }
-        let Ok(ty) = lower_type(self.erasure, expression.expression.ty()) else {
-            return Ok(Side::Other);
-        };
-        if !self.wake_scalar(ty) {
-            return Ok(Side::Other);
-        }
-        if let Some(path) = field_path(expression, binding, scopes) {
-            return Ok(Side::Field(path, ty));
-        }
-        let captured = match expression.expression {
-            CheckedExpression::Constant(value) | CheckedExpression::NamedConstant { value, .. } => {
-                matches!(value, CheckedValue::Integer { .. } | CheckedValue::Bool(_))
-            }
-            CheckedExpression::ConstructEnum { fields, .. } => fields.is_empty(),
-            CheckedExpression::Binding {
-                binding: local,
-                consume_root: false,
-                ..
-            } if expression.scope == 0 && !targets.contains(local) => {
-                self.captured_scalar(*local, ty)?
-            }
-            _ => false,
-        };
-        Ok(if captured {
-            Side::Value(expression.expression, ty)
-        } else {
-            Side::Other
-        })
+/// The scalar types an atom compares, which the runtime loads by width.
+fn wake_scalar(nominals: &[crate::IrNominal], ty: IrType) -> bool {
+    match ty {
+        IrType::Integer { width, .. } => matches!(width, 8 | 16 | 32 | 64),
+        IrType::Bool => true,
+        IrType::Nominal(nominal) => nominals
+            .get(nominal.index())
+            .is_some_and(crate::IrNominal::is_tag_only_enum),
+        _ => false,
     }
+}
 
-    /// One comparison of `left` and `right` under `positive`.
-    fn wake_comparison<'guard>(
-        &self,
-        compared: IrWakeComparison,
-        sides: [ScopedExpression<'guard>; 2],
-        positive: bool,
-        binding: BindingId,
-        targets: &[BindingId],
-        scopes: &[Scope<'guard>],
-    ) -> Result<Condition<'guard>, LoweringFailure> {
-        let compared = if positive {
-            compared
-        } else {
-            negated(compared)
-        };
-        let [left, right] = sides;
-        let left = self.wake_side(left, binding, targets, scopes)?;
-        let right = self.wake_side(right, binding, targets, scopes)?;
-        Ok(match (left, right) {
-            (Side::Field(field, ty), Side::Value(value, operand)) if ty == operand => {
-                Condition::Atom(Atom {
-                    field,
-                    comparison: compared,
-                    operand: Operand::Value(value),
-                })
-            }
-            (Side::Value(value, operand), Side::Field(field, ty)) if ty == operand => {
-                Condition::Atom(Atom {
-                    field,
-                    comparison: mirrored(compared),
-                    operand: Operand::Value(value),
-                })
-            }
-            (Side::Field(field, ty), Side::Field(other, other_ty)) if ty == other_ty => {
-                Condition::Atom(Atom {
-                    field,
-                    comparison: compared,
-                    operand: Operand::Field(other),
-                })
-            }
-            _ => Condition::True,
-        })
-    }
-
-    /// The condition over `binding`'s object that `guard`, or its negation
-    /// when `positive` is false, implies.
-    fn wake_condition<'guard>(
-        &self,
-        guard: ScopedExpression<'guard>,
-        positive: bool,
-        binding: BindingId,
-        targets: &[BindingId],
-        scopes: &mut Vec<Scope<'guard>>,
-        active: &mut Vec<FunctionId>,
-    ) -> Result<Condition<'guard>, LoweringFailure>
-    where
-        'program: 'guard,
+fn wake_side<'program, 'guard, S: WakeScope<'program> + ?Sized>(
+    scope: &S,
+    expression: ScopedExpression<'guard>,
+    binding: BindingId,
+    targets: &[BindingId],
+    scopes: &[Scope<'guard>],
+) -> Result<Side<'guard>, LoweringFailure> {
+    if expression.scope != 0
+        && let CheckedExpression::Binding {
+            binding: read,
+            consume_root: false,
+            ..
+        } = expression.expression
     {
-        match guard.expression {
-            CheckedExpression::Binding {
-                binding: read,
-                consume_root: false,
-                ..
-            } if guard.scope != 0 => {
-                let Some(argument) = argument(scopes, guard.scope, *read) else {
-                    return Ok(Condition::True);
-                };
-                if argument.mode != CheckedMode::Own {
-                    return Ok(Condition::True);
-                }
-                self.wake_condition(argument.actual, positive, binding, targets, scopes, active)
+        let Some(argument) = argument(scopes, expression.scope, *read) else {
+            return Ok(Side::Other);
+        };
+        return if argument.mode == CheckedMode::Own {
+            wake_side(scope, argument.actual, binding, targets, scopes)
+        } else {
+            Ok(Side::Other)
+        };
+    }
+    let Ok(ty) = scope.lowered(expression.expression.ty()) else {
+        return Ok(Side::Other);
+    };
+    if !wake_scalar(scope.wake_nominals(), ty) {
+        return Ok(Side::Other);
+    }
+    if let Some(path) = field_path(expression, binding, scopes) {
+        return Ok(Side::Field(path, ty));
+    }
+    let captured = match expression.expression {
+        CheckedExpression::Constant(value) | CheckedExpression::NamedConstant { value, .. } => {
+            matches!(value, CheckedValue::Integer { .. } | CheckedValue::Bool(_))
+        }
+        CheckedExpression::ConstructEnum { fields, .. } => fields.is_empty(),
+        CheckedExpression::Binding {
+            binding: local,
+            consume_root: false,
+            ..
+        } if expression.scope == 0 && !targets.contains(local) => scope.captured_scalar(*local, ty)?,
+        _ => false,
+    };
+    Ok(if captured {
+        Side::Value(expression.expression, ty)
+    } else {
+        Side::Other
+    })
+}
+
+/// One comparison of `left` and `right` under `positive`.
+fn wake_comparison<'program, 'guard, S: WakeScope<'program> + ?Sized>(
+    scope: &S,
+    compared: IrWakeComparison,
+    sides: [ScopedExpression<'guard>; 2],
+    positive: bool,
+    binding: BindingId,
+    targets: &[BindingId],
+    scopes: &[Scope<'guard>],
+) -> Result<Condition<'guard>, LoweringFailure> {
+    let compared = if positive {
+        compared
+    } else {
+        negated(compared)
+    };
+    let [left, right] = sides;
+    let left = wake_side(scope, left, binding, targets, scopes)?;
+    let right = wake_side(scope, right, binding, targets, scopes)?;
+    Ok(match (left, right) {
+        (Side::Field(field, ty), Side::Value(value, operand)) if ty == operand => {
+            Condition::Atom(Atom {
+                field,
+                comparison: compared,
+                operand: Operand::Value(value),
+            })
+        }
+        (Side::Value(value, operand), Side::Field(field, ty)) if ty == operand => {
+            Condition::Atom(Atom {
+                field,
+                comparison: mirrored(compared),
+                operand: Operand::Value(value),
+            })
+        }
+        (Side::Field(field, ty), Side::Field(other, other_ty)) if ty == other_ty => {
+            Condition::Atom(Atom {
+                field,
+                comparison: compared,
+                operand: Operand::Field(other),
+            })
+        }
+        _ => Condition::True,
+    })
+}
+
+/// The condition over `binding`'s object that `guard`, or its negation
+/// when `positive` is false, implies.
+fn wake_condition<'program: 'guard, 'guard, S: WakeScope<'program> + ?Sized>(
+    scope: &S,
+    guard: ScopedExpression<'guard>,
+    positive: bool,
+    binding: BindingId,
+    targets: &[BindingId],
+    scopes: &mut Vec<Scope<'guard>>,
+    active: &mut Vec<FunctionId>,
+) -> Result<Condition<'guard>, LoweringFailure> {
+    match guard.expression {
+        CheckedExpression::Binding {
+            binding: read,
+            consume_root: false,
+            ..
+        } if guard.scope != 0 => {
+            let Some(argument) = argument(scopes, guard.scope, *read) else {
+                return Ok(Condition::True);
+            };
+            if argument.mode != CheckedMode::Own {
+                return Ok(Condition::True);
             }
-            CheckedExpression::UserCall {
-                function,
-                arguments,
-                ..
-            } => {
-                if active.contains(function) {
-                    return Ok(Condition::True);
-                }
-                let functions = self.checked_functions;
-                let Some(callee) = functions.get(function.0 as usize) else {
-                    return Ok(Condition::True);
-                };
-                if callee.waiting.waits
-                    || !matches!(callee.body_disposition, CheckedBodyDisposition::Inhabited)
-                    || callee.parameters.len() != arguments.len()
-                {
-                    return Ok(Condition::True);
-                }
-                let Some([CheckedStatement::Return { value, drops, .. }]) = callee.body.as_deref()
-                else {
-                    return Ok(Condition::True);
-                };
-                if !drops.is_empty() {
-                    return Ok(Condition::True);
-                }
-                let scope = scopes.len();
-                scopes.push(Scope {
-                    arguments: callee
-                        .parameters
-                        .iter()
-                        .zip(arguments)
-                        .map(|(formal, actual)| Argument {
-                            binding: formal.binding,
-                            mode: formal.mode,
-                            actual: ScopedExpression {
-                                expression: actual,
-                                scope: guard.scope,
-                            },
-                        })
-                        .collect(),
-                });
-                active.push(*function);
-                let condition = self.wake_condition(
-                    ScopedExpression {
-                        expression: value,
+            wake_condition(scope, argument.actual, positive, binding, targets, scopes, active)
+        }
+        CheckedExpression::UserCall {
+            function,
+            arguments,
+            ..
+        } => {
+            if active.contains(function) {
+                return Ok(Condition::True);
+            }
+            let functions = scope.wake_functions();
+            let Some(callee) = functions.get(function.0 as usize) else {
+                return Ok(Condition::True);
+            };
+            if callee.waiting.waits
+                || !matches!(callee.body_disposition, CheckedBodyDisposition::Inhabited)
+                || callee.parameters.len() != arguments.len()
+            {
+                return Ok(Condition::True);
+            }
+            let Some([CheckedStatement::Return { value, drops, .. }]) = callee.body.as_deref()
+            else {
+                return Ok(Condition::True);
+            };
+            if !drops.is_empty() {
+                return Ok(Condition::True);
+            }
+            let expanded = scopes.len();
+            scopes.push(Scope {
+                arguments: callee
+                    .parameters
+                    .iter()
+                    .zip(arguments)
+                    .map(|(formal, actual)| Argument {
+                        binding: formal.binding,
+                        mode: formal.mode,
+                        actual: ScopedExpression {
+                            expression: actual,
+                            scope: guard.scope,
+                        },
+                    })
+                    .collect(),
+            });
+            active.push(*function);
+            let condition = wake_condition(
+                scope,
+                ScopedExpression {
+                    expression: value,
+                    scope: expanded,
+                },
+                positive,
+                binding,
+                targets,
+                scopes,
+                active,
+            );
+            active.pop();
+            scopes.pop();
+            condition
+        }
+        CheckedExpression::BooleanOperation {
+            operation: CheckedBooleanOperation::Not,
+            arguments,
+            ..
+        } => match arguments.as_slice() {
+            [inner] => wake_condition(
+                scope,
+                ScopedExpression {
+                    expression: inner,
+                    ..guard
+                },
+                !positive,
+                binding,
+                targets,
+                scopes,
+                active,
+            ),
+            _ => Ok(Condition::True),
+        },
+        CheckedExpression::BooleanOperation {
+            operation: operation @ (CheckedBooleanOperation::And | CheckedBooleanOperation::Or),
+            arguments,
+            ..
+        } => {
+            let parts = arguments
+                .iter()
+                .map(|argument| {
+                    wake_condition(
                         scope,
-                    },
-                    positive,
-                    binding,
-                    targets,
-                    scopes,
-                    active,
-                );
-                active.pop();
-                scopes.pop();
-                condition
-            }
-            CheckedExpression::BooleanOperation {
-                operation: CheckedBooleanOperation::Not,
-                arguments,
-                ..
-            } => match arguments.as_slice() {
-                [inner] => self.wake_condition(
+                        ScopedExpression {
+                            expression: argument,
+                            ..guard
+                        },
+                        positive,
+                        binding,
+                        targets,
+                        scopes,
+                        active,
+                    )
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            let conjunction = matches!(operation, CheckedBooleanOperation::And) == positive;
+            Ok(if conjunction {
+                Condition::And(parts)
+            } else {
+                Condition::Or(parts)
+            })
+        }
+        CheckedExpression::IntegerOperation {
+            operation,
+            arguments,
+            ..
+        } => match (comparison(*operation), arguments.as_slice()) {
+            (Some(compared), [left, right]) => wake_comparison(
+                scope,
+                compared,
+                [
                     ScopedExpression {
-                        expression: inner,
+                        expression: left,
                         ..guard
                     },
-                    !positive,
-                    binding,
-                    targets,
-                    scopes,
-                    active,
-                ),
-                _ => Ok(Condition::True),
-            },
-            CheckedExpression::BooleanOperation {
-                operation:
-                    operation @ (CheckedBooleanOperation::And | CheckedBooleanOperation::Or),
-                arguments,
-                ..
-            } => {
-                let parts = arguments
-                    .iter()
-                    .map(|argument| {
-                        self.wake_condition(
-                            ScopedExpression {
-                                expression: argument,
-                                ..guard
-                            },
-                            positive,
-                            binding,
-                            targets,
-                            scopes,
-                            active,
-                        )
-                    })
-                    .collect::<Result<Vec<_>, _>>()?;
-                let conjunction = matches!(operation, CheckedBooleanOperation::And) == positive;
-                Ok(if conjunction {
-                    Condition::And(parts)
+                    ScopedExpression {
+                        expression: right,
+                        ..guard
+                    },
+                ],
+                positive,
+                binding,
+                targets,
+                scopes,
+            ),
+            _ => Ok(Condition::True),
+        },
+        CheckedExpression::ValueEquality {
+            equal, arguments, ..
+        } => match arguments.as_slice() {
+            [left, right] => {
+                let compared = if *equal {
+                    IrWakeComparison::Equal
                 } else {
-                    Condition::Or(parts)
-                })
-            }
-            CheckedExpression::IntegerOperation {
-                operation,
-                arguments,
-                ..
-            } => match (comparison(*operation), arguments.as_slice()) {
-                (Some(compared), [left, right]) => self.wake_comparison(
+                    IrWakeComparison::NotEqual
+                };
+                wake_comparison(
+                    scope,
                     compared,
                     [
                         ScopedExpression {
@@ -560,53 +589,92 @@ impl<'program> IrBuilder<'program> {
                     binding,
                     targets,
                     scopes,
-                ),
-                _ => Ok(Condition::True),
-            },
-            CheckedExpression::ValueEquality {
-                equal, arguments, ..
-            } => match arguments.as_slice() {
-                [left, right] => {
-                    let compared = if *equal {
-                        IrWakeComparison::Equal
-                    } else {
-                        IrWakeComparison::NotEqual
-                    };
-                    self.wake_comparison(
-                        compared,
-                        [
-                            ScopedExpression {
-                                expression: left,
-                                ..guard
-                            },
-                            ScopedExpression {
-                                expression: right,
-                                ..guard
-                            },
-                        ],
-                        positive,
-                        binding,
-                        targets,
-                        scopes,
-                    )
-                }
-                _ => Ok(Condition::True),
-            },
-            _ => Ok(match self.wake_side(guard, binding, targets, scopes)? {
-                Side::Field(field, IrType::Bool) => Condition::Atom(Atom {
-                    field,
-                    comparison: if positive {
-                        IrWakeComparison::NotEqual
-                    } else {
-                        IrWakeComparison::Equal
-                    },
-                    operand: Operand::False,
-                }),
-                _ => Condition::True,
+                )
+            }
+            _ => Ok(Condition::True),
+        },
+        _ => Ok(match wake_side(scope, guard, binding, targets, scopes)? {
+            Side::Field(field, IrType::Bool) => Condition::Atom(Atom {
+                field,
+                comparison: if positive {
+                    IrWakeComparison::NotEqual
+                } else {
+                    IrWakeComparison::Equal
+                },
+                operand: Operand::False,
             }),
-        }
+            _ => Condition::True,
+        }),
+    }
+}
+
+/// The condition over the object target `binding` among the statement's
+/// `targets` that `guard` implies, with at most the atoms the runtime
+/// checks; `True` when it implies none.
+pub(in crate::lowering) fn guard_condition<'program: 'guard, 'guard, S: WakeScope<'program> + ?Sized>(
+    scope: &S,
+    guard: &'guard CheckedExpression,
+    binding: BindingId,
+    targets: &[BindingId],
+) -> Result<Condition<'guard>, LoweringFailure> {
+    let condition = wake_condition(
+        scope,
+        ScopedExpression {
+            expression: guard,
+            scope: 0,
+        },
+        true,
+        binding,
+        targets,
+        &mut vec![Scope {
+            arguments: Vec::new(),
+        }],
+        &mut Vec::new(),
+    )?;
+    Ok(weakened(simplified(condition), ATOMS))
+}
+
+impl<'program> WakeScope<'program> for IrBuilder<'program> {
+    fn lowered(&self, ty: crate::semantic::CheckedType) -> Result<IrType, LoweringFailure> {
+        lower_type(self.erasure, ty)
     }
 
+    fn wake_nominals(&self) -> &'program [crate::IrNominal] {
+        self.nominals
+    }
+
+    fn wake_functions(&self) -> &'program [crate::semantic::CheckedFunction] {
+        self.checked_functions
+    }
+
+    fn captured_scalar(&self, binding: BindingId, ty: IrType) -> Result<bool, LoweringFailure> {
+        let Some(stored) = self.bindings.get(&binding).copied() else {
+            return Ok(false);
+        };
+        let held = self.value_type(stored)?;
+        Ok(if self.addressed_bindings.contains(&binding) {
+            matches!(held, IrType::Address(referent) if referent.ty() == ty)
+        } else {
+            held == ty
+        })
+    }
+
+    fn captured_type(&self, binding: BindingId) -> Result<Option<IrType>, LoweringFailure> {
+        let Some(stored) = self.bindings.get(&binding).copied() else {
+            return Ok(None);
+        };
+        let held = self.value_type(stored)?;
+        if !self.addressed_bindings.contains(&binding) {
+            return Ok(Some(held));
+        }
+        Ok(match held {
+            IrType::Address(referent) => Some(referent.ty()),
+            _ => None,
+        })
+    }
+}
+
+impl<'program> IrBuilder<'program> {
     /// The wake test of `guard` for the object target `binding`, whose state
     /// is at `state`, among the statement's `targets`; `None` when the guard
     /// implies no condition the runtime can check on that state.
@@ -617,20 +685,7 @@ impl<'program> IrBuilder<'program> {
         state: IrValueId,
         targets: &[BindingId],
     ) -> Result<Option<IrWakeTest>, LoweringFailure> {
-        let condition = self.wake_condition(
-            ScopedExpression {
-                expression: guard,
-                scope: 0,
-            },
-            true,
-            binding,
-            targets,
-            &mut vec![Scope {
-                arguments: Vec::new(),
-            }],
-            &mut Vec::new(),
-        )?;
-        let condition = weakened(simplified(condition), ATOMS);
+        let condition = guard_condition(self, guard, binding, targets)?;
         if matches!(condition, Condition::True) {
             return self.wake_callback(guard, binding, state, targets);
         }

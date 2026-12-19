@@ -4,6 +4,100 @@
 use super::CacheDirectory;
 use crate::{CompilerLimits, OverlapLowering, SourceInput, driver};
 
+#[test]
+fn ordered_receipt_batch_matches_a_serial_writable_walk() {
+    let source = b"fn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
+    let inputs = [
+        SourceInput::new("incomplete.wf", b"fn"),
+        SourceInput::from_host_path("main.wf", "old/main.wf", source),
+        SourceInput::from_host_path("main.wf", "new/main.wf", source),
+    ];
+    let limits = CompilerLimits::default();
+    let control_directory = CacheDirectory::new("ordered-receipt-control");
+    let control = control_directory.open();
+    let expected: Vec<_> = inputs
+        .iter()
+        .map(|input| {
+            driver::check_with_cache(std::slice::from_ref(input), limits, &control)
+                .map_err(|failure| failure.to_string())
+        })
+        .collect();
+    assert!(expected[0].is_err());
+    assert_eq!(expected[1..], [Ok(()), Ok(())]);
+
+    let directory = CacheDirectory::new("ordered-receipt-batch");
+    let cache = directory.open();
+    assert!(driver::check_ordered_receipt_batch(&[], limits, &cache).is_empty());
+    assert!(driver::check_ordered_receipt_batch(&inputs[..1], limits, &cache)[0].is_err());
+    assert_eq!(
+        cache.receipt_counts(),
+        (0, 0),
+        "syntax rejection uses no receipts"
+    );
+    assert_eq!(cache.receipt_misses(), (0, 0));
+    let actual: Vec<_> = driver::check_ordered_receipt_batch(&inputs, limits, &cache)
+        .into_iter()
+        .map(|result| result.map_err(|failure| failure.to_string()))
+        .collect();
+    assert_eq!(actual, expected);
+    let (reused, published) = cache.receipt_counts();
+    assert!(reused > 0 && published > 0);
+    assert_eq!((reused, published), control.receipt_counts());
+    assert_eq!(cache.receipt_misses(), control.receipt_misses());
+}
+
+#[test]
+fn receipt_batch_retries_in_order_when_a_case_needs_to_publish() {
+    let source = b"fn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
+    let inputs = [
+        SourceInput::from_host_path("main.wf", "old/main.wf", source),
+        SourceInput::from_host_path("main.wf", "new/main.wf", source),
+    ];
+    let limits = CompilerLimits::default();
+    let control_directory = CacheDirectory::new("receipt-batch-control");
+    let control = control_directory.open();
+    let counts = |cache: &driver::BuildCache| (cache.receipt_counts(), cache.receipt_misses());
+
+    let mut expected_counts = vec![counts(&control)];
+    let mut expected_results = Vec::new();
+    for input in &inputs {
+        let result = driver::check_with_cache(std::slice::from_ref(input), limits, &control);
+        expected_results.push(result.map_err(|failure| failure.to_string()));
+        expected_counts.push(counts(&control));
+    }
+    assert_eq!(expected_results, [Ok(()), Ok(())]);
+    let (first, second) = (expected_counts[1].0, expected_counts[2].0);
+    assert!(first.1 > 0, "the first case publishes");
+    assert!(second.0 > first.0, "the second case reuses the receipt");
+    assert_eq!(second.1, first.1, "the second case adds no receipt");
+
+    let directory = CacheDirectory::new("receipt-batch-retry");
+    let cache = directory.open();
+    let mut retry_counts = Vec::new();
+    let actual = driver::cache::check_receipt_batch_using(&inputs, limits, &cache, || {
+        retry_counts.push(counts(&cache));
+    });
+    let actual = actual
+        .into_iter()
+        .map(|result| result.map_err(|failure| failure.to_string()))
+        .collect::<Vec<_>>();
+    assert_eq!(actual, expected_results);
+    assert_eq!(
+        retry_counts, expected_counts,
+        "the retry sees only its own writes"
+    );
+
+    for input in &inputs {
+        driver::check_with_cache(std::slice::from_ref(input), limits, &control)
+            .expect("the warm control accepts");
+    }
+    let warm = driver::cache::check_receipt_batch_using(&inputs, limits, &cache, || {
+        panic!("a fully warmed batch needs no serial retry");
+    });
+    assert!(warm.into_iter().all(|result| result.is_ok()));
+    assert_eq!(counts(&cache), counts(&control));
+}
+
 /// [MOD-8, ENT-2] a function whose proof reads a projected integer offset
 /// keys its receipt by the place the offset stands for, not by the order the
 /// compilation interned places in: every analysis builds a key, a warm check
@@ -263,6 +357,145 @@ fn an_overlap_lowering_takes_its_permission_evidence_from_receipts() {
         );
         assert_eq!(warm, fresh, "{name}: the warm compile");
     }
+}
+
+/// Proofs that rest on an earlier member or iteration (#839): `read_at`'s
+/// requirement rests on `check`'s return, the two stamps are apart only
+/// because `check` returned with `n < 10`, and `spans`' subtraction rests on
+/// its loop's invariant, which holds because `guard_at` returned in the
+/// iteration before.
+const RESTING_ON_EARLIER_MEMBERS: &str = r#"fn check(n: u64) -> result: u64 pure contract {
+  ensures result == n;
+  ensures result < 10_u64;
+} {
+  loop @spin {
+    if n < 10_u64 {
+      return n;
+    }
+  }
+}
+
+fn read_at(v: &[u64], n: u64) -> result: u64 reads(v) contract {
+  requires n < v^.len;
+} {
+  return v^[n];
+}
+
+fn after_return(v: &[u64], n: u64) -> result: u64 reads(v) contract {
+  requires v^.len == 10_u64;
+} {
+  let m = check(n: n);
+  let x = read_at(v: v, n: n);
+  return x;
+}
+
+fn stamp(part: &[u64]) -> result: unit writes(part) {
+  let count = part^.len;
+  for (k in 0_u64..count) {
+    set part^[k] = 1_u64;
+  }
+  return unit;
+}
+
+fn two_stamps(v: &[u64], n: u64, after: u64) -> result: unit writes(v) contract {
+  requires v^.len == 11_u64;
+  requires n <= 10_u64;
+  requires after == n + 1_u64;
+} {
+  let m = check(n: n);
+  stamp(part: &v^[n..after]);
+  stamp(part: &v^[10_u64..11_u64]);
+  return unit;
+}
+
+fn guard_at(n: u64, i: u64) -> result: u64 pure contract {
+  ensures result == n;
+  ensures i <= result;
+} {
+  loop @spin {
+    if i <= n {
+      return n;
+    }
+  }
+}
+
+fn spans(n: u64, k: u64) -> result: u64 pure contract {
+  requires n < 1000_u64;
+} {
+  for (
+    i in 0_u64..k,
+    invariant up: i <= n + 1_u64
+  ) {
+    let base = n + 1_u64;
+    let left = base - i;
+    let g = guard_at(n: n, i: i);
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+
+/// [MOD-8, PAR-1, PAR-2] what a member's, a separation's and an iteration's
+/// proofs rest on reaches an overlap lowering from a receipt. A compile
+/// without a cache refuses the pair whose second member rests on the first's
+/// return, forms no run that holds `check` and both stamps, and refuses the
+/// loop whose body rests on its invariant; a cold and then a warm compile
+/// through one cache emit the same module and ledger, and the warm compile
+/// analyzes nothing afresh. A receipt that lost what the proofs rest on would
+/// grant in the warm compile what the fresh one refuses.
+#[test]
+fn an_overlap_lowering_takes_what_its_proofs_rest_on_from_receipts() {
+    let inputs = [SourceInput::new(
+        "program.wf",
+        RESTING_ON_EARLIER_MEMBERS.as_bytes(),
+    )];
+    let emitted = |cache| {
+        let (module, ledger) = driver::compile_for_emission(
+            &inputs,
+            CompilerLimits::default(),
+            OverlapLowering::On,
+            cache,
+            false,
+        )
+        .unwrap_or_else(|failure| panic!("the witnesses compile: {failure}"));
+        (module.into_string(), ledger)
+    };
+    let fresh = emitted(None);
+    let refused = |condition: &str| {
+        fresh
+            .1
+            .iter()
+            .any(|line| line.contains("denied") && line.contains(condition))
+    };
+    assert!(
+        refused("condition 4: ") && refused("condition 6: "),
+        "{:#?}",
+        fresh.1
+    );
+    assert!(
+        !fresh.1.iter().any(|line| line.starts_with("PAR chain")
+            && line.contains("check")
+            && line.matches("stamp").count() >= 2),
+        "{:#?}",
+        fresh.1
+    );
+    let directory = CacheDirectory::new("overlap-receipts-resting");
+    let cache = directory.open();
+    let cold = emitted(Some(&cache));
+    let (missed, keyless) = cache.receipt_misses();
+    assert!(missed > 0, "the cold compile analyzes afresh");
+    assert_eq!(keyless, 0, "every analysis builds a key");
+    assert_eq!(cold, fresh, "the cold compile");
+    let warm = emitted(Some(&cache));
+    assert_eq!(
+        cache.receipt_misses(),
+        (missed, 0),
+        "the warm compile analyzes nothing afresh"
+    );
+    assert_eq!(warm, fresh, "the warm compile");
 }
 
 /// The records of a two-module program whose library module holds `library`.

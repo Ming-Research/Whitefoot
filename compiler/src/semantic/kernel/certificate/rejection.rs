@@ -41,6 +41,11 @@ impl Rejection {
                     lines.push(format!("step: {step}"));
                 }
                 lines.push(format!("condition: {}", payload.condition.describe()));
+                if let Condition::Pending(read) = &payload.condition {
+                    lines.push(format!("binding: {}", read.binding));
+                    lines.push(format!("declared_at: {}", read.declaration_text));
+                    lines.push(format!("join: {}", read.join_text));
+                }
                 if let Some(derivation) = &payload.derivation {
                     lines.push(format!("goal: {}", derivation.goal));
                     lines.push(format!("disposition: {}", derivation.disposition.describe()));
@@ -68,7 +73,7 @@ impl Rejection {
             }
         }
         for alternative in self.repair() {
-            lines.push(format!("repair: {}", certificate_repair(alternative)));
+            lines.push(format!("repair: {}", alternative.words()));
         }
         lines.join("\n")
     }
@@ -92,6 +97,8 @@ pub(crate) struct Prf1 {
 /// failure.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum Condition {
+    /// The read's exact source coordinate, binding and join [REL-3].
+    Pending(Box<super::super::relation::PendingRead>),
     /// The step does not form as a local invariant's relation forms.
     Formation,
     /// The multiplicity names no live binding or named const of an unsigned
@@ -113,6 +120,7 @@ pub(crate) enum Condition {
 impl Condition {
     fn describe(&self) -> String {
         match self {
+            Self::Pending(_) => "the step reads a result before its join".to_owned(),
             Self::Formation => "the step does not form".to_owned(),
             Self::Multiplicity { reason } => (*reason).to_owned(),
             Self::Redundant => "the certificate is redundant".to_owned(),
@@ -244,7 +252,7 @@ impl Rel6 {
             format!("disposition: {}", self.disposition.describe()),
         ];
         for alternative in &self.repair {
-            lines.push(format!("repair: {}", certificate_repair(alternative)));
+            lines.push(format!("repair: {}", alternative.words()));
         }
         lines.join("\n")
     }
@@ -254,6 +262,7 @@ impl Rel6 {
 /// change at the rejected construct [DIAG-5].
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum Alternative {
+    MoveToJoin,
     /// A step that does not form: the source change that lets it form, by
     /// how its formation fails [REL-5].
     FormStep { step: String, reason: Refusal },
@@ -290,9 +299,15 @@ pub(crate) enum Alternative {
 }
 
 impl Alternative {
+    /// The alternative's words, the compiler's [DIAG-5].
+    pub(crate) fn words(&self) -> String {
+        certificate_repair(self)
+    }
+
     /// The kind of an alternative, for the test that every kind is pinned.
     pub(crate) const fn kind(&self) -> &'static str {
         match self {
+            Self::MoveToJoin => "move-to-join",
             Self::FormStep { .. } => "form-step",
             Self::DeleteStep { .. } => "delete-step",
             Self::BindUnsigned { .. } => "bind-unsigned",

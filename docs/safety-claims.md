@@ -61,8 +61,8 @@ The specification mentions its data-race guarantee only in `CAP-1`, which makes 
 | `SHARE-3` | The shared effects (atomic statements, cancellation-state updates, and the `shared_close`, `decision_cell_read`, `claim_written` and `claim_killed` calls) take effect in one total order, and an atomic statement has exclusive access to the states its targets name. | | `share-pos-map-two-handles-one-entry` | |
 | `EFF-5` | A call's declared effect row is applied to the actual paths; two paths of one call that are not proved disjoint, one of them written, are rejected. | `own12-neg-alias-uniq-args` | `own12-pos-distinct-uniq-args` | |
 | `OWN-7` | Two paths overlap when one is a prefix of the other, and two indexed positions overlap unless proved distinct. | | `own7-pos-distinct-noverlap` | |
-| `PAR-1` | An implementation may overlap two adjacent statements exactly when each one's write paths are disjoint from the other's read and write paths; a statement that contains a waiting call has no overlap permission. | | `par1-pos-a-view-argument-is-a-footprint-on-its-origin` | `compiler-permission-judgment` `compiler/src/semantic/tests/permission.rs` `compiler/tests/programs/parallel.rs` |
-| `PAR-2` | An implementation may overlap two iterations of a `for` loop only when the conditions this rule states on the body's footprint hold. | | | `compiler-permission-judgment` `compiler/src/semantic/tests/loop_permission.rs` `compiler/tests/programs/parallel.rs` |
+| `PAR-1` | An implementation may overlap two adjacent statements exactly when each one's write paths are disjoint from the other's read and write paths and each Goal of the second is discharged with no fact the first establishes; a statement that contains a waiting call has no overlap permission. | | `par1-pos-a-view-argument-is-a-footprint-on-its-origin` | `compiler-permission-judgment` `compiler/src/semantic/tests/permission.rs` `compiler/tests/programs/parallel.rs` |
+| `PAR-2` | An implementation may overlap two iterations of a `for` loop only when the conditions this rule states on the body's footprint hold and every Goal of the body is discharged with no fact another iteration establishes. | | | `compiler-permission-judgment` `compiler/src/semantic/tests/loop_permission.rs` `compiler/tests/programs/parallel.rs` |
 
 The two permission rules grant an implementation room over an already accepted sequential program, and the lack of a permission never rejects the source (`ERR-4`). Under a permitted overlap, bindings and every Whitefoot state place equal the source-order result (`PAR-1`), so no source verdict can tell an overlapped execution from a sequential one. The permission judgment and that equality are therefore checked by compiler and program tests, which the files in the last column name and the manifest annotation of each rule describes.
 
@@ -131,7 +131,7 @@ An accepted program is safe if the following are correct. They are not verified 
 | Part | Trusted for | Size |
 |---|---|---|
 | The Whitefoot compiler, in safe Rust | Parsing and checking, so that it accepts only what the specification accepts; lowering and emitting LLVM IR that means what the checked program means. | 221,514 lines in 261 files |
-| The runtime, in C and LLVM IR, linked into every program | The scheduler (`sched/`); the completion runtime, which carries file, network and timer operations, snapshot export and stop signals (`completion/`); the heap allocator (`heap.c`); the concurrent map and the keyed table behind shared maps (`concurrent_map.c`, `keyed_table.c`); the prelude implementations (`ordinary_values.*`); and the resource-exhaustion floor (`wf_floor.c`). | 28,549 lines of C and headers in 39 files; 1,036 lines of LLVM IR in 1 file |
+| The runtime, in C and LLVM IR, linked into every program | The scheduler (`sched/`); the completion runtime, which carries file, network and timer operations, snapshot export and stop signals (`completion/`); the heap allocator (`heap.c`); the concurrent map and the keyed table behind shared maps (`concurrent_map.c`, `keyed_table.c`); the prelude implementations (`ordinary_values.*`); and the resource-exhaustion floor (`wf_floor.c`). It is also trusted to keep the progress promise of `WAIT-2`, under that rule's condition that every context keeps reaching its completion or a wait; that is a promise of progress, and no claim on this page rests on it. | 28,549 lines of C and headers in 39 files; 1,036 lines of LLVM IR in 1 file |
 | Linked function definitions | Each definition supplied outside Whitefoot source, such as a C function bound by the build, implements its declaration with the same value, ownership, effect, contract and call-lifetime meaning as a Whitefoot body (`SCOPE-3`). The prelude implementations above are the runtime's own and are counted with it. | Not counted: a definition a program binds in is that program's own |
 | The Rust crates the compiler depends on | `sha2` and what it pulls in, as listed in `compiler/Cargo.lock`. | Not counted |
 | LLVM 22.1.8: clang, lld and the optimizer | Compiling the runtime's C, optimizing and generating code for the emitted IR, and linking. | 5,938,981 lines (LLVM 3,954,214; clang 1,873,115; lld 111,652) |
@@ -150,7 +150,7 @@ Parts marked "Not counted" are other projects, the machine's own, or a program's
 
 ## Reproducing
 
-Prerequisites are those of the README's *Try it*: Rust stable, clang, `make`, `perl` and `python3`. From a clone:
+Prerequisites are those of the README's *Try it*: rustup with the [pinned Rust nightly](../rust-toolchain.toml), clang, `make`, `perl` and `python3`. From a clone:
 
 ```sh
 # once: fetch the locked dependencies, since the run below is offline

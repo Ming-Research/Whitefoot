@@ -49,13 +49,16 @@ variable {Ty : Type} [DecidableEq Ty]
 -- spec REF-2 cea591d5ef173726
 /-- REF-2's relations over static locations, judged by [OWN-7] in the state
 at the node: two index positions on one storage overlap unless proved
-distinct, and an unknown tail proves no absence of a destructive prefix. -/
+distinct, and an unknown tail proves no absence of a destructive prefix. A
+location rooted at an object's state is rooted at the atomic statement's
+binding that names the state, whose root leaves scope with it [SHARE-2]. -/
 def staticRel (c : Ctx Ty) : PlaceRel (Loc Ty) String where
   properPrefix := mayProperPrefix c.tc c.proves
   prefixOrSelf := mayPrefixOrSelf c.tc c.proves
   rootIs l x :=
     match l.root with
     | .binding y => y == x
+    | .state y => y == x
     | _ => false
 
 -- spec REF-1 f7daa95bdb8910ec
@@ -216,13 +219,36 @@ def refToRefRejection (c : Ctx Ty) (p : RPlace Ty) : Option OwnRejection :=
   | .binding r, [] => if c.body.isRef r then some (c.reject "REF-1" s!"a reference formed to the reference variable {r}") else none
   | _, _ => none
 
+/-- Subjects of length proofs, paired with the resolved alternatives. A
+held page gets its length from the capture at entry, or from the subject
+its earlier binding recorded. A cover uses the subject for its unknown
+target with the written steps appended. A new exact page uses the path of
+the window selected at formation. -/
+def lengthSubjects (st : AState Ty) (p : RPlace Ty) : List (Loc Ty × RPlace Ty) :=
+  match p.root, p.steps with
+  | .binding r, .deref :: rest =>
+    match st.holders.find? (·.name == r) with
+    | none => [(.path p, p)]
+    | some h =>
+      let known := (st.refSubjects.lookup r).getD []
+      h.targets.map fun l =>
+        let target := l.extend rest
+        let captured := (known.lookup l).getD ⟨.binding r, [.deref]⟩
+        let subject := match target with
+          | .path k =>
+            if rest.isEmpty && k.steps.getLast?.any StepR.isPage then captured else k
+          | .cover .. => captured.extend rest
+        (target, subject)
+  | _, _ => [(.path p, p)]
+
 /-- The obligations of each range step a formation newly writes, over the
 locations of the place before the step: the base type's reference-origin
 column gives a range kind, the contiguous kind or the run kind, and `lo <= hi`
 and `hi <= len` are proved in the state before the step [DER-1]; a step that
-fails either is REF-4's rejection, the rule that owns them. The `len` is the
-base's: a path's, and for a summarized location, which has no path below its
-anchor, the written base's. -/
+fails either is REF-4's rejection, the rule that owns them. The `len` is
+that of the base's subject (`lengthSubjects`): the place the base's reference
+variable holds in the state before the step, so a variable bound earlier in
+the node is read at its binding. -/
 def rangeRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option OwnRejection :=
   let d : Nat := (writtenSteps c p).1
   let written : List (StepR Ty) := (writtenSteps c p).2
@@ -233,20 +259,35 @@ def rangeRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option OwnRej
       | none => some (c.reject "REF-4" "a range step over a base whose row gives no range kind")
       | some _ =>
         let base : RPlace Ty := p.take (d + n)
-        let bounded : Loc Ty → Bool := fun l =>
-          match l with
-          | .path k => c.proves (.leLen hi k)
-          | .cover .. => c.proves (.leLen hi base)
-        if c.proves (.le lo hi) && (resolve st base).all bounded then none
+        let bounded := (lengthSubjects st base).all fun (_, subject) => c.proves (.leLen hi subject)
+        if c.proves (.le lo hi) && bounded then none
         else some (c.reject "REF-4" "the range obligation lo <= hi <= len is not proved")
+    | _ => none
+
+-- spec REF-4 2052a12aafd414e3
+-- spec REF-4 570895ebd6543f08
+/-- The bases of each segment index, selector `all` and page selection a
+formation newly writes: a segment index and `all` go over a run of segments
+(`segmented`), and a page selection over paged storage (a positive
+`pageSize`); a step over any other base is REF-4's rejection. -/
+def selectorRejection (c : Ctx Ty) (p : RPlace Ty) : Option OwnRejection :=
+  (writtenSteps c p).2.findSome? fun
+    | .segment t _ | .segAll t =>
+      if c.tc.segmented t then none
+      else some (c.reject "REF-4" "a segment index or `all` over a base that is no run of segments")
+    | .page t _ =>
+      if 0 < c.tc.pageSize t then none
+      else some (c.reject "REF-4" "a page selection over a base that is not paged")
     | _ => none
 
 /-- The checks of a formation of a reference to a written place, made
 wherever the formation is written, a call argument included [REF-4]: it names
 no reference variable as storage, its holder is valid and its root live, each
-newly written payload step has its variant fact, and each newly written range
-step its obligations. A bare reference variable written with its referent
-step, which passes that reference, is the formation of the same path. -/
+newly written payload step has its variant fact, each newly written range
+step its obligations, and each newly written segment index, `all` and page
+selection a base of its kind. A bare reference variable written with its
+referent step, which passes that reference, is the formation of the same
+path. -/
 def formationRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option OwnRejection :=
   match refToRefRejection c p with
   | some x => some x
@@ -256,11 +297,16 @@ def formationRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option Ow
     | none =>
       match payloadRejection c (resolve st p) p with
       | some x => some x
-      | none => rangeRejection c st p
+      | none =>
+        match rangeRejection c st p with
+        | some x => some x
+        | none => selectorRejection c p
 
 /-- The state with a reference variable bound to locations, valid. -/
-def AState.bindRef (st : AState Ty) (r : String) (ls : List (Loc Ty)) : AState Ty :=
-  { st with holders := st.holders.filter (·.name != r) ++ [{ name := r, targets := ls }] }
+def AState.bindRef (st : AState Ty) (r : String) (ls : List (Loc Ty))
+    (subjects : List (Loc Ty × RPlace Ty) := []) : AState Ty :=
+  { st with holders := st.holders.filter (·.name != r) ++ [{ name := r, targets := ls }],
+            refSubjects := (r, subjects) :: st.refSubjects.filter (·.1 != r) }
 
 -- spec REF-1 defaa6c7f111bee1
 -- spec REF-1 9ec65e18f02968c4
@@ -279,7 +325,7 @@ and each newly written range step its obligations. -/
 def formRef (c : Ctx Ty) (st : AState Ty) (r : String) (p : RPlace Ty) : AState Ty × List OwnRejection :=
   match formationRejection c st p with
   | some x => (st, [x])
-  | none => (st.bindRef r (resolve st p), [])
+  | none => (st.bindRef r (resolve st p) (lengthSubjects st p), [])
 
 -- spec REF-4 2e05072e12a54198
 -- spec REF-4 255041a4e4ba6297
@@ -321,7 +367,9 @@ path extended by its payload step, so sibling binders select different
 fields of one variant and [OWN-7] separates them. The selected place stays
 valid after the arm ends: only an event of REF-2 ends it. -/
 def selectRef (st : AState Ty) (p : RPlace Ty) (v : Nat) (bs : List (String × Nat)) : AState Ty :=
-  bs.foldl (fun s (x, i) => s.bindRef x ((resolve st p).map (·.extend [.payload v i]))) st
+  bs.foldl (fun s (x, i) =>
+    let step := [.payload v i]
+    s.bindRef x ((resolve st p).map (·.extend step)) (lengthSubjects st (p.extend step))) st
 
 /-- The type of an operand, when it is a place. -/
 def leafTy (c : Ctx Ty) : Leaf Ty → Option Ty
@@ -423,7 +471,7 @@ reference into it ends, as at an end take (`popStep`); where it may insert
 among the filled slots, a reference into the window stays valid only where
 the state the call leaves proves its bound, as `insert_at`'s result facts do;
 a row that only places elements at the end keeps it. The result binds
-`dest`. -/
+`dest`, a write of the whole binding. -/
 def callStep (c : Ctx Ty) (st : AState Ty) (args : List (Arg Ty)) (writes : List (RPlace Ty))
     (dest : Option String) : AState Ty × List OwnRejection :=
   let (st, rs) := args.foldl (fun (s, rs) a =>
@@ -438,27 +486,32 @@ def callStep (c : Ctx Ty) (st : AState Ty) (args : List (Arg Ty)) (writes : List
       | .removes => false
       | .inserts => ((windowBound xl t).map c.after).getD false) st
   match dest with
-  | some x => (st.bind x, rs)
+  | some x => ((writeEffect c st (wholeOf x)).bind x, rs)
   | none => (st, rs)
 
 -- spec REF-4 f43cf7e603628def
 /-- A window operation that removes the last element of `b` into `x`, an end
 take: every reference into the window becomes invalid, whatever bound it was
 formed under, a range or page reference like any other, while a reference to
-the window itself names the window and stays valid [OP-10]. -/
+the window itself names the window and stays valid [OP-10]; the removed element
+is written whole into `x`. -/
 def popStep (c : Ctx Ty) (st : AState Ty) (b : RPlace Ty) (x : String) : AState Ty × List OwnRejection :=
   match accessRejection c st b with
   | some r => (st, [r])
   | none =>
     match c.body.placeTy c.tc b with
-    | some w => ((endWindowRefs c st b w fun _ _ => false).bind x, [])
+    | some w => ((writeEffect c (endWindowRefs c st b w fun _ _ => false) (wholeOf x)).bind x, [])
     | none =>
       let hit := fun t => (resolve st b).any (overlapsLoc c.tc c.proves t)
-      ((st.invalidate c (.other hit) "a window operation destroyed its selection").bind x, [])
+      ((writeEffect c (st.invalidate c (.other hit) "a window operation destroyed its selection") (wholeOf x)).bind x,
+        [])
 
 -- spec OWN-1 21ecc9441b4e2467
 -- spec OWN-13 a2309c4330f73041
-/-- The judgments and the effect of one event. An exchange consumes nothing:
+/-- The judgments and the effect of one event. A binding an event
+initializes, a `let`'s, a binder's, a call's destination, an end take's or a
+creation's, is written whole, which ends every reference below it as a
+structural write of a proper prefix does [REF-2]. An exchange consumes nothing:
 it writes both places and leaves both roots live. A struct destructuring
 binds its named fields to fresh binders of the enclosing block, each owned, as
 an own-place arm binds a payload. An atomic update's target must be live and
@@ -466,9 +519,20 @@ valid; its other arguments are judged as a call's, the target must still be
 live after them, since its owner receives the result, and the commit is a
 write of the target, which ends every reference below it [OP-12]. Whether an
 argument reaches a place another argument consumes, the update's target
-included, is [EFF-5]'s comparison of the call's accesses, part L6's. -/
+included, is [EFF-5]'s comparison of the call's accesses, part L6's. A
+starting call's arguments are moved or copied into the call, as a call's
+owned arguments are, and its binding stays dead until its join, which writes
+it whole: the binding holds the call's result from the join on [WAIT-3]. A
+further handle reads the handle it shares and writes its binding whole
+[EXEC-2]. An atomic statement reads its handle once, as it begins, and binds
+its binding to a reference to the whole state, a root of its own that the
+handle forms no path to, so nothing the block does with the handle's place
+reaches it; its guard reads through that binding [SHARE-2]. Its completion
+ends every reference rooted at the state, the binding's included: the
+statement's exclusive access ends there [SHARE-3], and the object may end its
+life with it, where the statement was the last of its handles [EXEC-2]. -/
 def evStep (c : Ctx Ty) (st : AState Ty) : Ev Ty → AState Ty × List OwnRejection
-  | .init x s => let (st, rs) := useLeaves c st s.leaves; (st.bind x, rs)
+  | .init x s => let (st, rs) := useLeaves c st s.leaves; ((writeEffect c st (wholeOf x)).bind x, rs)
   | .assign p s =>
     let (st, rs) := useLeaves c st s.leaves
     let held := if (holderOf c p).isSome then accessRejection c st p else none
@@ -504,12 +568,12 @@ def evStep (c : Ctx Ty) (st : AState Ty) : Ev Ty → AState Ty × List OwnReject
     let (st, rs) := useLeaf c st l
     let fieldTys := ((leafTy c l).bind fun t => (c.tc.variants t)[v]?).getD []
     let rs := rs ++ (if l.consumes then (coveredRejection c fieldTys cov).toList else [])
-    (bs.foldl (fun s (x, _) => s.bind x) st, rs)
+    (bs.foldl (fun s (x, _) => (writeEffect c s (wholeOf x)).bind x) st, rs)
   | .destructure l bs cov =>
     let (st, rs) := useLeaf c st l
     let fieldTys := ((leafTy c l).map c.tc.fields).getD []
     let rs := rs ++ (if l.consumes then (coveredRejection c fieldTys cov).toList else [])
-    (bs.foldl (fun s (x, _) => s.bind x) st, rs)
+    (bs.foldl (fun s (x, _) => (writeEffect c s (wholeOf x)).bind x) st, rs)
   | .call _ args writes dest _ => callStep c st args writes dest
   | .ret s r =>
     let (st, rs) := useLeaves c st ((s.map Src.leaves).getD [])
@@ -518,12 +582,21 @@ def evStep (c : Ctx Ty) (st : AState Ty) : Ev Ty → AState Ty × List OwnReject
     | none => (st, rs)
   | .storeRef r _ => (st, [escapeRejection c r "stored into an aggregate"])
   | .pop b x => popStep c st b x
-  | .share x s _ => let (st, rs) := useLeaves c st s.leaves; (st.bind x, rs)
+  | .share x s _ => let (st, rs) := useLeaves c st s.leaves; ((writeEffect c st (wholeOf x)).bind x, rs)
   | .scopeExit scopes =>
     let names := scopes.flatten
     (((st.invalidate c (.scopeEnd names) "its root left scope")).exit names, scopeExitRejections c st names)
   | .branch p => (st, (accessRejection c st p).toList)
   | .transfer _ _ => (st, [])
+  | .start _ args _ => useLeaves c st args
+  | .join => (st, [])
+  | .joinOne x => ((writeEffect c st (wholeOf x)).bind x, [])
+  | .handle x h => ((writeEffect c st (wholeOf x)).bind x, (accessRejection c st h).toList)
+  | .atomicBegin x h g =>
+    let st' := st.bindRef x [.path ⟨.state x, []⟩]
+    (st', (accessRejection c st h).toList ++ g.filterMap (accessRejection c st'))
+  | .atomicEnd x =>
+    (st.invalidate c (.other fun t => t.root == .state x) "its atomic statement completed", [])
 
 /-! ## The pass over a body -/
 
@@ -561,17 +634,32 @@ def mergeHolder (a b : Holder Ty) : Holder Ty :=
              | some w => some w
              | none => b.invalid }
 
+/-- A reference variable's description on an edge into a join that does not
+bind it: no longer valid, since that edge gives it no reference. -/
+def unboundOnEdge (h : Holder Ty) : Holder Ty :=
+  { h with invalid := match h.invalid with
+             | some w => some w
+             | none => some "an incoming edge does not bind it" }
+
 -- spec REF-1 18dc0d42088d4b7f
 -- spec OWN-13 f98dfad96a3f4c32
 /-- At a control-flow join, the join of a value selection's delivering arms
 included, a reference variable's target is the union of the path sets its
 incoming edges may name, and it is valid only where every incoming edge has
-it valid, so every check on it holds for every member. -/
+it valid, so every check on it holds for every member. An edge that does not
+bind the variable has it not valid (`unboundOnEdge`). -/
 def joinHolders (xs ys : List (Holder Ty)) : List (Holder Ty) :=
   xs.map (fun h =>
     match ys.find? (·.name == h.name) with
     | some g => mergeHolder h g
-    | none => h) ++ ys.filter fun g => !xs.any (·.name == g.name)
+    | none => unboundOnEdge h) ++
+    (ys.filter fun g => !xs.any (·.name == g.name)).map unboundOnEdge
+
+/-- The descriptions the edges into a join give, joined: the first edge's,
+joined with each other edge's in turn (`joinHolders`). -/
+def joinEdges : List (List (Holder Ty)) → List (Holder Ty)
+  | [] => []
+  | hs :: rest => rest.foldl joinHolders hs
 
 /-- The longest common prefix of identical steps. -/
 def commonPrefix : List (StepR Ty) → List (StepR Ty) → List (StepR Ty)
@@ -580,10 +668,109 @@ def commonPrefix : List (StepR Ty) → List (StepR Ty) → List (StepR Ty)
 
 -- spec REF-1 825c18b1275706f1
 -- spec REF-1 a594dfbe717ecef5
+/-- A step as the description of reference variable `g` at loop head `h`
+holds it, `pre` the kinds of the steps before it in a path rooted at `root`:
+each captured value is the header's opaque identity, distinguished by the
+loop, the variable, the path down to the step and the endpoint, in place of
+the symbol the formation that delivered it captured [REF-1]. -/
+def StepR.atHeader (h : Nat) (g : String) (root : SRoot) (pre : List StepTag) : StepR Ty → StepR Ty
+  | .index t _ => .index t (.header h g root (pre ++ [.index]) 0)
+  | .segment t _ => .segment t (.header h g root (pre ++ [.segment]) 0)
+  | .range t _ _ => .range t (.header h g root (pre ++ [.range]) 0) (.header h g root (pre ++ [.range]) 1)
+  | .page t _ => .page t (.header h g root (pre ++ [.page]) 0)
+  | s => s
+
+/-- Steps as a header's description holds them (`StepR.atHeader`), `pre` the
+kinds of the steps before them. -/
+def headerSteps (h : Nat) (g : String) (root : SRoot) : List StepTag → List (StepR Ty) → List (StepR Ty)
+  | _, [] => []
+  | pre, s :: rest => s.atHeader h g root pre :: headerSteps h g root (pre ++ [s.tag]) rest
+
+/-- A place as the description of reference variable `g` at loop head `h`
+holds it: its static path shape with opaque captured offsets. -/
+def RPlace.atHeader (h : Nat) (g : String) (p : RPlace Ty) : RPlace Ty :=
+  ⟨p.root, headerSteps h g p.root [] p.steps⟩
+
+/-- A location as the description of a reference variable `g` that the loop
+of head `h` may rebind holds it: a static path shape with opaque captured
+offsets, and a cover as the holder's own, at its anchor with the target
+identity `(h, g)` and no suffix [REF-1]. -/
+def Loc.atHeader (h : Nat) (g : String) : Loc Ty → Loc Ty
+  | .path p => .path (p.atHeader h g)
+  | .cover a _ _ => .cover (a.atHeader h g) (h, g) []
+
+/-- A reference variable as loop head `h` takes it from an edge into the head:
+a variable of `rebound`, one a continuing path of the loop may rebind, with its
+locations as the header's description holds them (`Loc.atHeader`), each once,
+and any other as it is [REF-1]. -/
+def Holder.atHeader (h : Nat) (rebound : List String) (x : Holder Ty) : Holder Ty :=
+  if rebound.contains x.name then { x with targets := (x.targets.map (Loc.atHeader h x.name)).eraseDups }
+  else x
+
+theorem Holder.atHeader_name (h : Nat) (rebound : List String) (x : Holder Ty) :
+    (x.atHeader h rebound).name = x.name := by
+  unfold Holder.atHeader
+  split <;> rfl
+
+theorem Holder.atHeader_invalid (h : Nat) (rebound : List String) (x : Holder Ty) :
+    (x.atHeader h rebound).invalid = x.invalid := by
+  unfold Holder.atHeader
+  split <;> rfl
+
+/-- A state as loop head `h` takes it from an edge into the head: its
+reference variables as the head takes them (`Holder.atHeader`). -/
+def AState.atHeader (h : Nat) (rebound : List String) (a : AState Ty) : AState Ty :=
+  { a with holders := a.holders.map (Holder.atHeader h rebound) }
+
+/-- The reference variables an event binds. -/
+def Ev.boundRefs : Ev Ty → List String
+  | .formRef r _ | .formRange r .. => [r]
+  | .selectRef _ _ bs => bs.map (·.1)
+  | _ => []
+
+/-- One round of `continuing`: the nodes from the head `h` to the last
+backedge source `last` that are in `acc` or have an edge, a successor or a
+backedge of an inner loop, into a node of `acc`. -/
+def continuingStep (b : Body Ty) (h last : Nat) (acc : List Nat) : List Nat :=
+  (List.range b.nodes.length).filter fun j =>
+    decide (h ≤ j) && decide (j ≤ last) &&
+      (acc.contains j ||
+        match b.nodes[j]? with
+        | some nd => nd.succ.any acc.contains || (nd.back.map acc.contains).getD false
+        | none => false)
+
+/-- The nodes of the loop of head `h` from which one of its backedges is
+reached by edges within the loop: the nodes of its structurally continuing
+body paths. Each round adds the nodes with an edge into one found, and there
+are no more rounds than nodes. -/
+def continuing (b : Body Ty) (h : Nat) : List Nat :=
+  (List.range b.nodes.length).foldl
+    (fun acc _ => continuingStep b h ((backPreds b h).foldl max h) acc) (backPreds b h)
+
+-- spec REF-1 6de942247a5ca78e
+/-- The reference variables a structurally continuing body path of the loop
+of head `h` may rebind: those an event of a node of `continuing` binds. A
+node that is no loop head rebinds none. -/
+def reboundAt (b : Body Ty) (h : Nat) : List String :=
+  if (heads b).contains h then
+    (continuing b h).flatMap fun j => ((b.nodes[j]?).map fun nd => nd.evs.flatMap Ev.boundRefs).getD []
+  else []
+
+/-- A location as a header's description takes it for a root it does not
+hold: a path as it is delivered, and a cover as the holder's own, at its
+anchor with the target identity `tgt` and no suffix [REF-1]. -/
+def Loc.asOwn (tgt : Nat × String) : Loc Ty → Loc Ty
+  | .cover a _ _ => .cover a tgt []
+  | l => l
+
+-- spec REF-1 825c18b1275706f1
+-- spec REF-1 a594dfbe717ecef5
 /-- One incoming location joined into a header's description of one
 reference variable, `tgt` naming the header and the variable. A shape already
 in the description keeps it; a location of a root the description does not
-hold adds the root; otherwise the alternatives of that root become one cover
+hold adds the root, a path as it is delivered and a cover as the holder's own
+(`Loc.asOwn`), since each rebound header holder has a target identity of its
+own [REF-1]; otherwise the alternatives of that root become one cover
 `R.**` whose known prefix is the longest common identical prefix of them and
 the incoming location, which an existing cover's prefix only shortens and
 further descent leaves as it is. A cover holds no nested `**`. -/
@@ -591,31 +778,42 @@ def contribute (tgt : Nat × String) (cur : List (Loc Ty)) (l : Loc Ty) : List (
   if cur.contains l then cur else
   let r := l.root
   let same := cur.filter (·.root == r)
-  if same.isEmpty then cur ++ [l] else
+  if same.isEmpty then cur ++ [l.asOwn tgt] else
   let pre := same.foldl (fun acc x => commonPrefix acc x.known.steps) l.known.steps
   let cov : Loc Ty := .cover ⟨r, pre⟩ tgt []
   if same == [cov] then cur else cur.filter (·.root != r) ++ [cov]
 
+/-- The contribution of one backedge to one holder's summary. -/
+def addBack (g : Holder Ty) (h : Nat) (acc : Holder Ty) (s : AState Ty) : Holder Ty :=
+  let b := (s.holders.find? (·.name == g.name)).getD (unboundOnEdge { name := g.name, targets := [] })
+  { acc with targets := (b.targets.filter fun l => !g.targets.contains l).foldl (contribute (h, g.name)) acc.targets,
+             invalid := match acc.invalid, g.invalid with
+               | some w, _ => some w
+               | none, none => b.invalid
+               | none, some _ => none }
+
+/-- Update the previous summary at the name of a holder at this head. -/
+def summarizeHolder (old : List (Holder Ty)) (h : Nat) (backs : List (AState Ty)) (g : Holder Ty) :=
+  let was : Holder Ty := (old.find? (·.name == g.name)).getD { name := g.name, targets := [] }
+  backs.foldl (addBack g h) was
+
 -- spec REF-1 6de942247a5ca78e
 -- spec REF-1 21d4358c077a9688
 -- spec REF-2 ad60202307824531
-/-- The description at loop head `h` of each reference variable in scope
-there, after one more round of contributions: the current description, joined
-with what each structural backedge delivers after its scope-exit
-invalidations; validity meets over the entering and every backedge. A
-rebound variable's cover has the current target identity `(h, name)`, distinct
-for the arbitrary iteration; equal covers alone establish neither equal nor
-disjoint targets. -/
-def headerHolders (cur : List (Holder Ty)) (h : Nat) (backs : List (AState Ty)) : List (Holder Ty) :=
-  backs.foldl (fun acc s =>
-    acc.map fun g =>
-      match s.holders.find? (·.name == g.name) with
-      | some b =>
-        { g with targets := b.targets.foldl (contribute (h, g.name)) g.targets,
-                 invalid := match g.invalid with
-                   | some w => some w
-                   | none => b.invalid }
-      | none => g) cur
+/-- What the backedges of loop head `h` add to the description `cur` the head
+holds in this round, joined into what they added in the rounds before,
+`old`: for each reference variable in scope at the head, the locations a
+structural backedge delivers after its scope-exit invalidations that the
+head's description does not hold, each a contribution (`contribute`), and the
+validity a backedge ends of a variable the head holds valid. A backedge whose
+state does not bind the variable delivers no location and has it not valid
+(`unboundOnEdge`). A variable no continuing path of the loop rebinds is
+delivered as the head holds it and adds no location, so only a rebound
+variable has a description here. A rebound variable's cover has the current
+target identity `(h, name)`, distinct for the arbitrary iteration; equal
+covers alone establish neither equal nor disjoint targets. -/
+def headerHolders (old cur : List (Holder Ty)) (h : Nat) (backs : List (AState Ty)) : List (Holder Ty) :=
+  cur.map (summarizeHolder old h backs)
 
 /-- The states before and after each node of one pass, and its rejections. -/
 structure PassOut (Ty : Type) where
@@ -623,33 +821,100 @@ structure PassOut (Ty : Type) where
   outs : List (Option (AState Ty))
   rejections : List OwnRejection
 
-/-- The holders a head's summary gives in place of the entering ones. -/
-def overrideHolders (enter : List (Holder Ty)) (summary : List (Holder Ty)) : List (Holder Ty) :=
-  enter.map fun h => (summary.find? (·.name == h.name)).getD h
+/-- Whether locations include one rooted at a local binding that `live`
+does not hold. -/
+def namesDeadLocal (live : List String) (ls : List (Loc Ty)) : Bool :=
+  ls.any fun l =>
+    match l.root with
+    | .binding y => !live.contains y
+    | _ => false
 
-/-- One forward pass in source order. A node's state joins its forward
-predecessors' (`joinLive`, `joinHolders`), whose disagreement is LIV-1's
+-- spec REF-1 4c5acd2ba36e1d9a
+/-- The description on entry to loop head `h` of each reference variable in
+scope on its entering edges: what the entering edges deliver in this round,
+the seed, joined with what the header's backedges added in the rounds before,
+`summary`'s, each location a contribution (`contribute`); it is valid where
+the entering edges hold it valid, no backedge ended it, and the summary names
+no local binding the head does not hold live (`live`) [REF-1]. The entering
+description is read anew in every round, so what an earlier or an enclosing
+loop's summary changes of it reaches the header [REF-1], and a location a
+round before delivered that the entering edges no longer deliver is not
+kept: a variable the loop does not rebind holds at the head what enters. -/
+def enterHolders (h : Nat) (live : List String) (enter : List (Holder Ty)) (summary : List (Holder Ty)) :
+    List (Holder Ty) :=
+  enter.map fun e =>
+    match summary.find? (·.name == e.name) with
+    | some g =>
+      { e with targets := g.targets.foldl (contribute (h, e.name)) e.targets,
+               invalid := match e.invalid with
+                 | some w => some w
+                 | none =>
+                   match g.invalid with
+                   | some w => some w
+                   | none =>
+                     if namesDeadLocal live g.targets then
+                       some "its loop header summary names a binding not live at the header"
+                     else none }
+    | none => e
+
+/-- A header's summary after a round: what the round's backedges added to
+each variable the head held (`headerHolders`), and, as it was, the summary of
+each variable the head did not hold in this round. None is dropped, so a
+round adds a variable, adds a root to one, turns a root's shape into a cover,
+shortens a cover or ends a validity, and does not narrow what the backedges
+added [REF-1]. -/
+def keepHolders (old new : List (Holder Ty)) : List (Holder Ty) :=
+  old.map (fun g => (new.find? (·.name == g.name)).getD g) ++ new.filter fun n => !old.any (·.name == n.name)
+
+/-- The summary of one head, empty before its first contribution. -/
+def summaryAt (extra : List (Nat × List (Holder Ty))) (j : Nat) : List (Holder Ty) :=
+  ((extra.find? (·.1 == j)).map (·.2)).getD []
+
+/-- A node's state joins its forward
+predecessors' (`joinLive`, `joinEdges`), whose disagreement is LIV-1's
 rejection at every join, a loop head included; a loop head takes its entering
 edges' joined liveness, judged against the backedges by `loopAgreement`, and
-the summary `extra` gives for its reference variables. -/
+for its reference variables the entering edges' descriptions, each variable
+the loop may rebind with opaque captured offsets (`Holder.atHeader`,
+`reboundAt`), joined with what the summary holds of its backedges
+(`enterHolders`). The entry node's state is the entry state, which is what
+enters a loop whose head it is: its reference variables' descriptions are
+joined with that header's summary in the same way. -/
+def passInput (c : Ctx Ty) (ps : List (AState Ty)) (summary : List (Holder Ty)) :
+    AState Ty × List OwnRejection :=
+  if c.node == 0 then
+    let s := entryState c.body
+    ({ s with holders := enterHolders c.node s.live (s.holders.map (Holder.atHeader c.node (reboundAt c.body c.node)))
+                           summary, refSubjects := [] }, [])
+  else
+    let joined := joinEdges (ps.map (·.holders))
+    let live := joinLive c ps
+    let hs := if (heads c.body).contains c.node then
+        enterHolders c.node live.1.live (joined.map (Holder.atHeader c.node (reboundAt c.body c.node))) summary
+      else joined
+    ({ live.1 with holders := hs, refSubjects := [] }, live.2)
+
+/-- The state and rejections after the events of one node. -/
+def passEvents (c : Ctx Ty) (a : AState Ty) (es : List (Ev Ty)) : AState Ty × List OwnRejection :=
+  es.foldl (fun acc e =>
+    let next := evStep c acc.1 e
+    (next.1, acc.2 ++ next.2)) (a, [])
+
+/-- One node of the forward pass, reading the outputs of earlier nodes. -/
+def passStep (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty)
+    (extra : List (Nat × List (Holder Ty))) (acc : PassOut Ty) (j : Nat) : PassOut Ty :=
+  let c : Ctx Ty := { tc, pr, body := b, node := j, counted := countedAt b j }
+  let ps := (preds b j).filterMap fun i => (acc.outs[i]?).bind id
+  let input := passInput c ps (summaryAt extra j)
+  let node : Node Ty := (b.nodes[j]?).getD {}
+  let output := passEvents c input.1 node.evs
+  { ins := acc.ins.set j (some input.1), outs := acc.outs.set j (some output.1),
+    rejections := acc.rejections ++ input.2 ++ output.2 }
+
+/-- One forward pass in source order. -/
 def runPass (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty)
     (extra : List (Nat × List (Holder Ty))) : PassOut Ty :=
-  (List.range b.nodes.length).foldl (fun acc j =>
-    let c : Ctx Ty := { tc, pr, body := b, node := j, counted := countedAt b j }
-    let ps := (preds b j).filterMap fun i => (acc.outs[i]?).bind id
-    let joined : List (Holder Ty) := ps.foldl (fun hs s => joinHolders hs s.holders) []
-    let (inSt, jr) : AState Ty × List OwnRejection :=
-      if j == 0 then (entryState b, [])
-      else if (heads b).contains j then
-        let (s, rs) := joinLive c ps
-        ({ s with holders := overrideHolders joined (((extra.find? (·.1 == j)).map (·.2)).getD []) }, rs)
-      else
-        let (s, rs) := joinLive c ps
-        ({ s with holders := joined }, rs)
-    let node : Node Ty := (b.nodes[j]?).getD {}
-    let (out, rs) := node.evs.foldl (fun (s, rs) e => let (s', rs') := evStep c s e; (s', rs ++ rs')) (inSt, [])
-    { ins := acc.ins.set j (some inSt), outs := acc.outs.set j (some out),
-      rejections := acc.rejections ++ jr ++ rs })
+  (List.range b.nodes.length).foldl (passStep tc pr b extra)
     { ins := List.replicate b.nodes.length none, outs := List.replicate b.nodes.length none, rejections := [] }
 
 /-- The loop-head agreement of every backedge. -/
@@ -663,10 +928,16 @@ def loopRejections (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Bod
       | _, _ => []
     | none => []
 
-/-- The written places of an event. -/
+/-- The places used to compute a value, in operand order. -/
+def Src.places (s : Src Ty) : List (RPlace Ty) :=
+  s.leaves.filterMap fun | .use p _ => some p | .lit _ => none
+
+/-- The places an event names, including those used to compute its values,
+each judged in the state before the event: an atomic statement's handle, and
+not its guard's places, which read through the binding it makes. -/
 def Ev.places : Ev Ty → List (RPlace Ty)
-  | .init _ s => s.leaves.filterMap fun | .use p _ => some p | _ => none
-  | .assign p s => p :: s.leaves.filterMap fun | .use p _ => some p | _ => none
+  | .init _ s | .share _ s _ => s.places
+  | .assign p s => p :: s.places
   | .update p _ args ws => p :: ws ++ args.filterMap fun | .ref q => some q | .own (.use q _) => some q | _ => none
   | .swap p q => [p, q]
   | .read p => [p]
@@ -677,32 +948,71 @@ def Ev.places : Ev Ty → List (RPlace Ty)
   | .select (.use p _) _ _ _ => [p]
   | .destructure (.use p _) _ _ => [p]
   | .call _ args ws _ _ => ws ++ args.filterMap fun | .ref p => some p | .own (.use p _) => some p | _ => none
-  | .ret _ (some p) => [p]
+  | .ret s r => (s.map Src.places).getD [] ++ r.toList
   | .pop p _ => [p]
   | .branch p => [p]
+  | .start _ args _ => args.filterMap fun | .use p _ => some p | .lit _ => none
+  | .handle _ h | .atomicBegin _ h _ => [h]
   | _ => []
 
+/-- The reference variables an event can bind, the root its locations can
+have besides those of the variables it reads through, and the most steps by
+which a location it binds is longer than the longest the state held. Only a
+formation, a range formation, an arm through a reference and an atomic
+statement's begin, which binds its binding to the state's root, bind one. -/
+def Ev.refBounds : Ev Ty → List String × List SRoot × Nat
+  | .formRef r p => ([r], [p.root], p.steps.length)
+  | .formRange r p _ _ => ([r], [p.root], p.steps.length + 1)
+  | .selectRef p _ bs => (bs.map (·.1), [p.root], bs.length * (p.steps.length + 1))
+  | .atomicBegin x _ _ => ([x], [.state x], 0)
+  | _ => ([], [], 0)
+
 -- spec REF-1 5a0bc9d191aa9ec4
-/-- A bound on the rounds the header summaries need: each round that changes
-a description adds one of finitely many roots, turns a root's static shapes
-into a cover once, or shortens a cover's prefix, whose length is bounded by
-the steps the body writes. The procedure therefore ends without a pass count,
+/-- A bound on the rounds the header summaries need, from the body as
+written. A header's summary holds what its backedges added for each of at
+most `names` reference variables, the reference parameters and the names the
+events bind, with locations of at most `roots` roots, the reference
+parameters' targets and the roots the binding events write: `slots`
+descriptions of one root in all. A round that changes a summary adds a
+variable, ends a validity, adds a root to a description, turns a root's shape
+into a cover once, or shortens a cover's prefix. A location a pass delivers
+is at most `grow` steps longer than the longest location of the summaries the
+pass started from, a shape enters a summary only where a root is added, a
+cover entering where a root is added keeps the anchor of the delivered cover,
+which is no longer than that location, and any other cover's prefix is a
+prefix of a shape it replaces, so no prefix is longer than
+`grow * (slots + 1)`. The procedure therefore ends without a pass count,
 timeout or budget that could decide a verdict. -/
 def summaryFuel (b : Body Ty) : Nat :=
-  let bindings := b.params.length + b.locals.length + 1
-  let steps := (b.nodes.flatMap fun n => n.evs.flatMap Ev.places).foldl (fun a p => a + p.steps.length) 0
-  bindings * bindings * (steps + 2) * (b.nodes.length + 1) + 2
+  let evs := b.nodes.flatMap (·.evs)
+  let names := (b.params.filter (·.2.2 == .ref)).length + (evs.map fun e => e.refBounds.1.length).foldl (· + ·) 0
+  let roots := (b.params.filter (·.2.2 == .ref)).length + (evs.map fun e => e.refBounds.2.1.length).foldl (· + ·) 0
+  let grow := (evs.map fun e => e.refBounds.2.2).foldl (· + ·) 0
+  let slots := b.nodes.length * names * roots
+  2 * b.nodes.length * names + slots * (grow * (slots + 1) + 2) + 2
+
+/-- The contribution of a pass to each head's summary: what each backedge's
+state delivers, each variable the loop may rebind with opaque captured
+offsets (`AState.atHeader`, `reboundAt`). -/
+def nextSummaries (b : Body Ty) (po : PassOut Ty) (extra : List (Nat × List (Holder Ty))) :=
+  (heads b).map fun h =>
+    let cur := (((po.ins[h]?).bind id).map (·.holders)).getD []
+    let old := summaryAt extra h
+    (h, keepHolders old (headerHolders old cur h
+      (((backPreds b h).filterMap fun e => (po.outs[e]?).bind id).map (AState.atHeader h (reboundAt b h)))))
 
 /-- Passes until every header's summary settles: the last pass, the settled
-summaries, and whether they settled within `fuel` rounds. -/
+summaries, and whether they settled within `fuel` rounds. A header's summary
+holds what its backedges added to the descriptions its head held: each round
+joins into it what the pass's backedges deliver beyond the head's description
+(`headerHolders`) and keeps the rest (`keepHolders`), and the next pass joins
+it with what then enters the head (`enterHolders`). -/
 def settle (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty) :
     Nat → List (Nat × List (Holder Ty)) → PassOut Ty × List (Nat × List (Holder Ty)) × Bool
   | 0, extra => (runPass tc pr b extra, extra, false)
   | n + 1, extra =>
     let po := runPass tc pr b extra
-    let extra' := (heads b).map fun h =>
-      let cur := (((po.ins[h]?).bind id).map (·.holders)).getD []
-      (h, headerHolders cur h ((backPreds b h).filterMap fun e => (po.outs[e]?).bind id))
+    let extra' := nextSummaries b po extra
     if extra' == extra then (po, extra, true) else settle tc pr b n extra'
 
 /-- The analysis of a body: its settled pass, its rejections and whether the

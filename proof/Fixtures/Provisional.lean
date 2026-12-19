@@ -29,23 +29,14 @@ def statusOf : Held → Option Int
   | .owned (.agg _ _ (.full (.int _ _ c) .nil)) => some c
   | _ => none
 
-/-- The width and signedness an integer type's name spells. -/
-def intWidth? (name : String) : Option (Nat × Bool) :=
-  (intSuffixes.find? (·.1 == name)).map (·.2)
-
 /-- The provisional operation rows: the host function `exit_status` and the
-prelude function `array_filled`; every operation of the table is part L5's
+prelude function `array_filled`, the library's stand-in
+(`arrayFilledRow`, `Whitefoot/SecondCase.lean`); every operation of the table is part L5's
 (`tableOperation`), its NaN bits the canonical rule's. -/
 def operation (row : String) (targs : List String) (xs : List Owned) : Except String Owned :=
   match row, targs, xs with
   | "std::process::exit_status", [], [.int 8 false c] => .ok (statusV c)
-  | "array_filled", [t, n], [.int bits signed v] =>
-    match intWidth? t, n.toNat? with
-    | some (b, s), some count =>
-      if b == bits && s == signed then
-        .ok (Owned.agg false 0 (Parts.ofList (List.replicate count (some (Owned.int bits signed v)))))
-      else .error "array_filled's value is not of its element type"
-    | _, _ => .error "array_filled's type arguments are outside the provisional rows"
+  | "array_filled", [t, n], [.int bits signed v] => arrayFilledRow [t, n] [.int bits signed v]
   | _, _, _ => tableOperation NanRule.canonical row targs xs
 
 /-- Whether a name spells a value row of the operation table. -/
@@ -83,13 +74,12 @@ def callee (src : Source) (path : List String) : Callee :=
   | ["std", "process", "exit_status"] => .operation "std::process::exit_status"
   | p => .unresolved s!"the callee {"::".intercalate p} is outside the provisional resolution"
 
-/-- The provisional outcome of a propagated value: the variant `Ok` of the
-prelude's `Result`, tag 0, is a success with its payload. -/
+/-- The outcome of a propagated value, part L6's reading (`forwardOutcome`)
+with provisional tags: the prelude's `Result` declares `Ok` first and `Err`
+second (appendix A), tags 0 and 1, until #762 reads the program through part
+L13's record view, where parts L3 and L13 resolve the enum. -/
 def outcome (_ : Source) (v : Owned) : Except String (Bool × Owned) :=
-  match v with
-  | .agg _ 0 (.full p .nil) => .ok (true, p)
-  | .agg _ _ _ => .ok (false, v)
-  | _ => .error "a propagated value that is no Result"
+  forwardOutcome 0 1 v
 
 /-- The provisional parameters. -/
 def params : Params where
@@ -97,6 +87,8 @@ def params : Params where
   callee := callee
   release := fun _ _ _ => []
   step := fun _ _ => none
+  -- The fragment uses only direct offsets into array storage.
+  subscript := fun _ _ => some directSubscript
   outcome := outcome
 
 /-- The code of a source under the provisional parameters. -/

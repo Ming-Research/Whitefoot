@@ -44,19 +44,6 @@ def edgeReleases (b : Body Ty) (st : AState Ty) (scopes : List (List String)) : 
       | some (t, .own) => if st.live.contains x then some (x, t) else none
       | _ => none
 
-mutual
-/-- The number of nodes of a value's tree. -/
-def Owned.size : Owned → Nat
-  | .agg _ _ ps => Parts.size ps + 1
-  | _ => 1
-
-/-- The number of nodes of the trees parts hold. -/
-def Parts.size : Parts → Nat
-  | .nil => 0
-  | .vacant r => Parts.size r + 1
-  | .full v r => Owned.size v + Parts.size r + 1
-end
-
 /-- The handles of parts in order, each walked at its type. -/
 def walkParts (walk : Ty → Owned → List ObjId) (tys : List Ty) (ps : Parts) : List ObjId :=
   (List.range tys.length).flatMap fun i =>
@@ -72,8 +59,8 @@ def walkParts (walk : Ty → Owned → List ObjId) (tys : List Ty) (ps : Parts) 
 it ends the handles the value holds: one walk over the value's owned parts,
 the fields of a struct in declaration order, the payload fields of an enum's
 active variant selected by its discriminant, and a storage's initialized
-slots, or every slot of a type with no window, in ascending logical index
-order, each part released before the value that holds it. The walk never
+slots, or every slot of a type with no window or of a run of segments
+(`filledEnd`), in ascending logical index order, each part released before the value that holds it. The walk never
 enters the object a handle names: a handle's release is its own row's action,
 the end of that handle. A full storage needs no emptiness premise. The fuel
 is the value's size, which every step down consumes. -/
@@ -86,9 +73,9 @@ def walkF (tc : TypeCells Ty) : Nat → Ty → Owned → List ObjId
       match tc.elem t with
       | some e =>
         match ps with
-        | .full (.int _ _ len) (.full (.int _ _ cap) (.full (.int _ _ head) (.full (.agg _ _ slots) .nil))) =>
+        | .full (.int _ _ len) (.full (.int _ _ cap) (.full (.int _ _ head) (.full (.agg _ _ slots) _))) =>
           let sub := tc.subscript t
-          (offsets 0 len.toNat).flatMap fun i =>
+          (offsets 0 (filledEnd tc t len.toNat cap.toNat)).flatMap fun i =>
             match slots.get? (sub.slot head.toNat cap.toNat i) with
             | some (some w) => walkF tc n e w
             | _ => []
@@ -102,6 +89,14 @@ def walkF (tc : TypeCells Ty) : Nat → Ty → Owned → List ObjId
 /-- The walk of the derived release of a value of type `t`. -/
 def releaseWalk (tc : TypeCells Ty) (t : Ty) (v : Owned) : List ObjId :=
   walkF tc (v.size + 1) t v
+
+/-- The release of a call's result, in the representation `packResults`
+gives for a single value or for a list of ordinals [FN-1, WAIT-3]. -/
+def resultListWalk (tc : TypeCells Ty) (types : List Ty) (v : Owned) : List ObjId :=
+  match types, v with
+  | [t], v => releaseWalk tc t v
+  | ts, .agg _ _ ps => walkParts (releaseWalk tc) ts ps
+  | _, _ => []
 
 -- spec STOR-3 ed2fea8a6bceb48e
 /-- The types a compile-time judgment of the derived release reads, each

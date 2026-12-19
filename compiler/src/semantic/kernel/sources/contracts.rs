@@ -15,16 +15,15 @@ use super::obligations::{DraftKind, Formed, RecordKind};
 use super::operations::{relation, sum};
 use super::{Claim, Goal, Unsupported, Walk};
 use crate::NodePath;
-use crate::ir::IrAnalysisCall;
+use crate::ir::{IrAnalysisCall, IrAnalysisInstruction, IrInstruction};
 use crate::ir::IrValueId;
-use crate::semantic::kernel::relation::recording::{FormationRecord, Site};
 use crate::semantic::kernel::relation::{
     Formed as FormedRelation, Linear, RangeClause, Read, Relation, Root, Step as ReadStep, Version, Written,
 };
 use crate::semantic::kernel::state::facts::{ClauseRoots, Fact, Selected, relation_keys};
 use crate::semantic::kernel::state::values::{Node, Step, ValueId};
 use crate::semantic::kernel::state::{Point, ReadBase, State, StateFailure};
-use crate::semantic::model::{CheckedMeasure, CheckedType, FunctionId, NominalId};
+use crate::semantic::model::{CheckedMeasure, FunctionId, NominalId};
 use crate::semantic::obligations::{ObligationRecord, ObligationSubject};
 use crate::semantic::postcondition::PayloadRoute;
 
@@ -47,9 +46,20 @@ pub(crate) struct Contract {
     pub(crate) formed: Result<FormedRelation<Read>, String>,
 }
 
+/// Which clause of a contract, or which invariant of a body, a relation
+/// is formed from.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum ClauseKind {
+    Requires,
+    Ensures,
+    HeaderInvariant,
+    LocalInvariant,
+}
+
 /// Every function's formed requirements, postconditions and loop header and
 /// local invariants, and every type's declared invariants, each in source
-/// order.
+/// order: one table per checked unit, which the relation formation fills as
+/// it forms each relation, before any body's sources read it.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct ContractTable {
     requires: HashMap<FunctionId, Vec<Contract>>,
@@ -62,62 +72,23 @@ pub(crate) struct ContractTable {
 }
 
 impl ContractTable {
-    /// The table of what the relation formation formed for each contract,
-    /// the first formation of a clause kept.
-    pub(crate) fn from_records(records: &[FormationRecord]) -> Self {
-        let mut table = Self::default();
-        for record in records {
-            let formed = || record.new.clone().map_err(|failure| format!("{failure:?}"));
-            if record.site == Site::TypeInvariant {
-                let (Some(CheckedType::Nominal(nominal)), Some(node)) = (record.binder, &record.node) else {
-                    continue;
-                };
-                let invariants = table.invariants.entry(nominal).or_default();
-                if !invariants.iter().any(|invariant| invariant.node == *node) {
-                    invariants.push(Contract {
-                        node: node.clone(),
-                        route: None,
-                        ordinal: 0,
-                        result_list: false,
-                        spelling: record.spelling.clone(),
-                        formed: formed(),
-                    });
-                }
-                continue;
-            }
-            let Some(origin) = &record.origin else {
-                continue;
-            };
-            let contracts = match record.site {
-                Site::Requires => table.requires.entry(origin.function).or_default(),
-                Site::Ensures => table.ensures.entry(origin.function).or_default(),
-                Site::HeaderInvariant => table.headers.entry(origin.function).or_default(),
-                Site::LocalInvariant => table.locals.entry(origin.function).or_default(),
-                Site::TypeInvariant => continue,
-            };
-            if contracts.iter().any(|contract| contract.node == origin.node) {
-                continue;
-            }
-            contracts.push(Contract {
-                node: origin.node.clone(),
-                route: origin.route,
-                ordinal: origin.ordinal,
-                result_list: origin.result_list,
-                spelling: record.spelling.clone(),
-                formed: formed(),
-            });
-        }
-        for contracts in table
-            .requires
-            .values_mut()
-            .chain(table.ensures.values_mut())
-            .chain(table.headers.values_mut())
-            .chain(table.locals.values_mut())
-            .chain(table.invariants.values_mut())
-        {
-            contracts.sort_by(|left, right| left.node.components().cmp(right.node.components()));
-        }
-        table
+    /// Adds the relation the formation formed for one clause or invariant
+    /// of `function`, unless it has one already: the first formation of a
+    /// relation is kept, each function's in source order.
+    pub(crate) fn add(&mut self, function: FunctionId, clause: ClauseKind, contract: Contract) {
+        let contracts = match clause {
+            ClauseKind::Requires => self.requires.entry(function).or_default(),
+            ClauseKind::Ensures => self.ensures.entry(function).or_default(),
+            ClauseKind::HeaderInvariant => self.headers.entry(function).or_default(),
+            ClauseKind::LocalInvariant => self.locals.entry(function).or_default(),
+        };
+        keep(contracts, contract);
+    }
+
+    /// Adds an invariant the type `nominal` declares, formed over its binder
+    /// `Parameter(0)`, unless it has one already.
+    pub(crate) fn add_invariant(&mut self, nominal: NominalId, contract: Contract) {
+        keep(self.invariants.entry(nominal).or_default(), contract);
     }
 
     /// The invariants the type `nominal` declares, in declaration order.
@@ -160,6 +131,16 @@ impl ContractTable {
             .iter()
             .find(|contract| contract.node == *block)
     }
+}
+
+/// Inserts `contract` in source order, unless a relation formed at its node
+/// is kept already.
+fn keep(contracts: &mut Vec<Contract>, contract: Contract) {
+    if contracts.iter().any(|kept| kept.node == contract.node) {
+        return;
+    }
+    let at = contracts.partition_point(|kept| kept.node.components() <= contract.node.components());
+    contracts.insert(at, contract);
 }
 
 /// The invariant formed at `site`, or else at a node below it, or else at the
@@ -237,6 +218,8 @@ pub(crate) enum Binder<'a> {
     /// In the function's own body at `at`: entry reads at entry, other reads
     /// at `at`, and result reads of `results`.
     Body { at: Point, results: Option<Results> },
+    /// [STATE-5] The next iteration sees b + 1 even before the shared update.
+    Next { at: Point, binder: crate::semantic::model::BindingId, value: ValueId },
     /// At a call: a parameter's entry reads before the call, its exit reads
     /// after it, and result reads of `results` [CALL-6].
     Call {
@@ -250,6 +233,7 @@ pub(crate) enum Binder<'a> {
 impl Binder<'_> {
     const fn results(&self) -> Option<Results> {
         match self {
+            Self::Next { .. } => None,
             Self::Body { results, .. } | Self::Call { results, .. } => *results,
         }
     }
@@ -258,7 +242,7 @@ impl Binder<'_> {
     /// at: the body's point, or the state before the call.
     pub(crate) const fn at(&self) -> Point {
         match self {
-            Self::Body { at, .. } => *at,
+            Self::Body { at, .. } | Self::Next { at, .. } => *at,
             Self::Call { before, .. } => *before,
         }
     }
@@ -266,6 +250,11 @@ impl Binder<'_> {
     /// The value `read` names under the binder.
     pub(crate) fn resolve(&self, state: &mut State<'_>, read: &Read) -> Result<Option<ValueId>, StateFailure> {
         match (&read.root, self) {
+            (Root::Local(id), Self::Next { binder, value, .. }) if id == binder => Ok(Some(*value)),
+            (Root::Parameter(_) | Root::Local(_), Self::Next { at, .. }) => {
+                let Some(subscripts) = self.subscripts(state, read)? else { return Ok(None) };
+                state.read_binding(*at, read, &subscripts)
+            }
             (Root::Parameter(_) | Root::Local(_), Self::Body { at, .. }) => state.value_of(*at, read),
             (Root::Parameter(position), Self::Call { call, before, after, .. }) => {
                 let Some(subscripts) = self.subscripts(state, read)? else {
@@ -444,7 +433,8 @@ pub(crate) fn next_call<'f>(state: &State<'f>, point: Point) -> Option<(usize, I
         .enumerate()
         .skip(point.index + 1)
         .find_map(|(index, instruction)| match instruction {
-            crate::ir::IrInstruction::Analysis(crate::ir::IrAnalysisInstruction::Call { result, call })
+            IrInstruction::Analysis(IrAnalysisInstruction::Call { result, call }
+                | IrAnalysisInstruction::ContextStart { start: result, call, .. })
                 if call
                     .arguments
                     .iter()
@@ -599,17 +589,12 @@ fn relation_of(left: ValueId, written: Written, right: ValueId) -> Option<Relati
     relation(&sum(&[(left, 1)], 0), written, &sum(&[(right, 1)], 0))
 }
 
-/// [CALL-6] after a call, the callee's postconditions hold of the
-/// arguments' values and the call's result, a routed one where the result
-/// holds its variant; a call with no requirement record of a callee that
-/// has requirements owes them as goals the walk lists as unrecorded, and
-/// every call owes its callee's range requirements as draft-only goals.
-pub(crate) fn call(
+/// [CALL-6] Requirements are owed when the arguments are transferred.
+pub(crate) fn launch(
     walk: &mut Walk<'_>,
     state: &mut State<'_>,
     derivation: &mut dyn Derivation,
     point: Point,
-    result: IrValueId,
     call: &IrAnalysisCall,
 ) -> Result<(), StateFailure> {
     if call.formal_effects.is_some() {
@@ -646,6 +631,33 @@ pub(crate) fn call(
             walk.draft(state, derivation, point, kind, formed)?;
         }
     }
+    crate::semantic::kernel::invariant::boundary::launch(walk, state, derivation, point, call)
+}
+
+/// Follow the SSA use to the particular start that the await delivers.
+pub(super) fn started<'f>(state: &State<'f>, start: IrValueId) -> Option<(Point, &'f IrAnalysisCall)> {
+    let (block, Some(index)) = state.definition(start)? else { return None };
+    let IrInstruction::Analysis(IrAnalysisInstruction::ContextStart { call, bound: true, .. }) =
+        state.form().blocks.get(block)?.instructions.get(index)? else { return None };
+    Some((Point::at(block, index).ok()?, call))
+}
+
+/// [CALL-6] The ordinary return or the normal await makes the guarantees
+/// available. Entry reads still name the values supplied at launch.
+pub(crate) fn deliver(
+    walk: &mut Walk<'_>,
+    state: &mut State<'_>,
+    before: Point,
+    point: Point,
+    result: IrValueId,
+    call: &IrAnalysisCall,
+) -> Result<(), StateFailure> {
+    if call.formal_effects.is_some() {
+        return Ok(());
+    }
+    let after = Point { index: point.index + 1, ..point };
+    let binder_at = |results| Binder::Call { call, before, after, results };
+    let contracts = walk.context.contracts;
     let value = state.class(result)?;
     let mut facts = Vec::new();
     for contract in contracts.postconditions(call.callee) {
@@ -692,8 +704,8 @@ pub(crate) fn call(
             None => fact,
         });
     }
-    Walk::publish(state, derivation, point, after, facts)?;
-    crate::semantic::kernel::invariant::boundary::call(walk, state, derivation, point, result, call)
+    Walk::publish(state, after, facts);
+    crate::semantic::kernel::invariant::boundary::deliver(walk, state, before, point, result, call)
 }
 
 /// The value each root a range clause reads stands for under `binder`, at
@@ -722,7 +734,7 @@ pub(crate) fn clause_roots(
         let named = matches!(
             (&read.root, binder),
             (Root::Parameter(_), Binder::Call { .. }) | (Root::Result(_), _)
-        );
+        ) || matches!((&read.root, binder), (Root::Local(id), Binder::Next { binder, .. }) if id == binder);
         if !named || roots.iter().any(|(root, version, _)| *root == read.root && *version == read.version) {
             continue;
         }
@@ -846,11 +858,20 @@ pub(crate) fn exit_goal(
             }
         }
     };
+    // The construct that owes the instance is the exit [REL-3], which the
+    // repair names; the rejection stays at the record's site.
+    let form = state.form();
+    let exit = form
+        .blocks
+        .get(point.block.index())
+        .and_then(|block| block.origins.get(point.index))
+        .and_then(|origin| form.analysis.nodes.get(origin.node.index()))
+        .cloned();
     Ok(Ok(Some(Formed {
         kind: RecordKind::Postcondition,
         goal: Goal { claim, assuming },
         guarded: None,
-        site: Some(selector.selector.clone()),
+        site: Some(exit.unwrap_or_else(|| selector.selector.clone())),
         clause: Some(contract.spelling.clone()),
         drafts: Vec::new(),
     })))

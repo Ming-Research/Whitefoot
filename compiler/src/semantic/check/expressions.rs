@@ -68,19 +68,6 @@ fn declaration_class_phrase(class: DeclarationClass) -> &'static str {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn a_function_class_has_a_source_phrase() {
-        // A function is outside `pbase`'s lookup domain, so SET-1 refuses
-        // this bare set target first; pin its class rendering directly.
-        assert_eq!(
-            super::declaration_class_phrase(crate::DeclarationClass::Function),
-            "a function"
-        );
-    }
-}
-
 /// One exact-target identity and every storage path a place may name.
 ///
 /// A reference with one resolved member uses that member as `identity`, so
@@ -1091,15 +1078,13 @@ impl<'unit> Checker<'_, 'unit> {
                 } else {
                     AccessKind::Move
                 };
-                // [PROV-6] a whole-owner consume may leave only droppable
-                // residual parts; the selected field is moved, not released.
+                // [PROV-6] Check the enclosing declarations separately
+                // from the parts left behind by the move.
                 if !copy && !read_out && !fields.is_empty() {
-                    self.types.reject_partial_consume(
-                        check_context,
-                        local.ty,
-                        &fields,
-                        use_node,
-                    )?;
+                    self.types
+                        .reject_nodrop_projection(check_context, place.nodrop_owner, node)?;
+                    self.types
+                        .reject_partial_consume(check_context, local.ty, &fields, node)?;
                 }
                 let residual_drops = if copy || read_out || fields.is_empty() {
                     Vec::new()
@@ -1130,7 +1115,10 @@ impl<'unit> Checker<'_, 'unit> {
                 // prefix names storage the move has carried away, and
                 // [REF-2] says a move never re-roots an existing reference.
                 if !copy && !read_out {
-                    self.record_held_write(use_node, &ResolvedPlace::fields(local.binding, fields.clone()));
+                    self.record_held_write(
+                        use_node,
+                        &ResolvedPlace::fields(local.binding, fields.clone()),
+                    );
                     self.types.invalidate_references(
                         bindings,
                         &ResolvedPlace::fields(local.binding, fields.clone()),
@@ -1278,14 +1266,7 @@ impl<'unit> Checker<'_, 'unit> {
                     return self.types.declarations.issue_node(
                         SemanticRule::Own1,
                         use_node,
-                        self.ownership_issue(
-                            check_context,
-                            node,
-                            constant_type,
-                            true,
-                            None,
-                            None,
-                        )?,
+                        self.ownership_issue(check_context, node, constant_type, true, None, None)?,
                     );
                 }
                 let constant = self
@@ -1844,17 +1825,21 @@ impl<'unit> Checker<'_, 'unit> {
                 crate::BuiltinPreludeId::OPEN
                 | crate::BuiltinPreludeId::WRITTEN
                 | crate::BuiltinPreludeId::KILLED => Constructor::Enum {
-                    nominal: self.types.prelude_nominal(super::PreludeType::DecisionState)?,
+                    nominal: self
+                        .types
+                        .prelude_nominal(super::PreludeType::DecisionState)?,
                     variant: match id {
                         crate::BuiltinPreludeId::OPEN => 0,
                         crate::BuiltinPreludeId::WRITTEN => 1,
                         _ => 2,
                     },
                 },
-                crate::BuiltinPreludeId::NEXT | crate::BuiltinPreludeId::NEEDS => Constructor::Enum {
-                    nominal: self.types.prelude_nominal(super::PreludeType::ScanStep)?,
-                    variant: u32::from(id == crate::BuiltinPreludeId::NEEDS),
-                },
+                crate::BuiltinPreludeId::NEXT | crate::BuiltinPreludeId::NEEDS => {
+                    Constructor::Enum {
+                        nominal: self.types.prelude_nominal(super::PreludeType::ScanStep)?,
+                        variant: u32::from(id == crate::BuiltinPreludeId::NEEDS),
+                    }
+                }
                 crate::BuiltinPreludeId::NARROW_ERROR => Constructor::Enum {
                     nominal: self
                         .types
@@ -2595,5 +2580,18 @@ impl<'unit> TypeContext<'unit> {
             CheckedExpression::Constant(value),
             EffectSet::NONE,
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_function_class_has_a_source_phrase() {
+        // A function is outside `pbase`'s lookup domain, so SET-1 refuses
+        // this bare set target first; pin its class rendering directly.
+        assert_eq!(
+            super::declaration_class_phrase(crate::DeclarationClass::Function),
+            "a function"
+        );
     }
 }
