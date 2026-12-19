@@ -335,3 +335,19 @@ theorem encoding_faithful : EncodingFaithful encoding := by
     exact encoding_identity decls i j order ci cj ai aj
 
 end Kernel.L3
+
+namespace Kernel
+
+/-! ## The laws as `ExpandedArguments` states them -/
+
+theorem argumentNumbering : ArgumentNumbering := L3.numbering
+
+theorem parameterOrigins : ParameterOrigins := L3.parameter_origins
+
+theorem argumentSubstitution : ArgumentSubstitution := L3.substitution
+
+theorem instantiationArity : InstantiationArity := L3.instantiation_arity
+
+theorem argumentEncoding : ArgumentEncoding := ⟨L3.encoding, L3.encoding_faithful⟩
+
+end Kernel

@@ -1355,17 +1355,22 @@ type and const readback proof in `ErasedRequests`, both `proof` and
 [`Arguments.lean`](../../../proof/Whitefoot/TypeProof/Arguments.lean)
 exports the following results in `Kernel.L3` for part 4 of #1050.
 
-| Conjunct of `ExpandedArguments` | Result |
+| Statement in `Dependencies.lean` | Result |
 | --- | --- |
-| 2 | `numbering` relates the ordinal and the index within a kind in both directions. Substituting a formal selects the actual at that ordinal. |
-| 3 | `parameter_origins` proves that zipping the positions and written origins loses nothing. `origins_nodup` makes the pairs of introduction and offset unique. |
-| 4 | `substitution` preserves the kind and commutes with the type projection, including substitution of const expressions. |
-| 5 | `instantiation_arity` recovers the counts from a successful nominal check. |
-| 6 | `encoding_faithful` supplies all seven laws for `encoding`, including expansion uniqueness from `expands_functional` in `WrittenUses.lean` and the checker's `argument_projection`. |
+| `ArgumentNumbering` | `numbering` relates the ordinal and the index within a kind in both directions. Substituting a formal selects the actual at that ordinal. |
+| `ParameterOrigins` | `parameter_origins` proves that zipping the positions and written origins loses nothing. `origins_nodup` makes the pairs of introduction and offset unique. |
+| `ArgumentSubstitution` | `substitution` preserves the kind and commutes with the type projection, including substitution of const expressions. |
+| `InstantiationArity` | `instantiation_arity` recovers the counts from a successful nominal check. |
+| `ArgumentEncoding` | `encoding_faithful` supplies all seven laws for `encoding`, including expansion uniqueness from `expands_functional` in `WrittenUses.lean` and the checker's `argument_projection`. |
 
 [The proof check at `b3fe5c76b`](https://github.com/Ming-Research/Whitefoot/actions/runs/49798915965/job/153425637465)
 passed with these theorems, the guards below and the `StandardAxioms` check.
-The first conjunct and the registration of `ExpandedArguments` remain with #1283.
+`argumentNumbering`, `parameterOrigins`, `argumentSubstitution`,
+`instantiationArity` and `argumentEncoding` in `Kernel` have exactly these
+statements as their types, and `theorems.txt` lists the five as proved.
+`expandedArguments_of` still takes the four checks of
+[Binding and application checks](#binding-and-application-checks-1283),
+so `ExpandedArguments` stays open.
 
 In [`ArgumentEncoding.lean`](../../../proof/Whitefoot/TypeProof/ArgumentEncoding.lean),
 `key_readback` applies `constReadback` with an empty tail to each type and
@@ -1399,6 +1404,16 @@ the elaborated field reported the missing argument again at the field.
 these types. It visits the written `Cap` in the field or the binding.
 The header still checks counts before pairing arguments with bounds,
 and the standalone type judgment still reports both conditions.
+
+A function's parameter and result types take the same path. The probes
+for `fn f(x: Cap)`, `fn f() -> r: Cap` and `fn f(x: Option<Arg>)` with
+`Arg : I<Cap>` each expect one report at the written `Cap`. The first two
+failed with no report when the written application check skipped the
+heads of parameter and result types
+([run 50476222162](https://github.com/Ming-Research/Whitefoot/actions/runs/50476222162/job/155748142283)).
+All three failed with an extra report at `f` when the header again
+reported counts for them
+([run 50476224257](https://github.com/Ming-Research/Whitefoot/actions/runs/50476224257/job/155748148232)).
 
 **Order.** Inside a nominal, splitting types from consts loses their
 interleaving. `Array` with children `[unit, 1]` and `[1, unit]` gives
@@ -1725,8 +1740,9 @@ in the unit and an empty TYPE-6 inventory report.
 applies the kind and scope result to that same list. The five other inputs
 to `expandedArguments_of` are `ArgumentNumbering`, `ParameterOrigins`,
 `ArgumentSubstitution`, `InstantiationArity` and `ArgumentEncoding` from
-the laws of #1282. All nine inputs and `ExpandedArguments` remain open in
-`theorems.txt`. The examples in `Fixtures/TypeInterface.lean` pass the
+the laws of #1282, which `theorems.txt` lists as proved (section
+“Instance and substitution laws (#1282)”). The four checks and
+`ExpandedArguments` remain open there. The examples in `Fixtures/TypeInterface.lean` pass the
 conditional result to `moduleFieldSources_of` and `partTypesFinite_of`.
 Both still take `LookupByRoleOnly`, and the latter also takes
 `LookupExtendsResolve`, `Modules.AcceptedGraphAcyclic` and `WrittenEdges`.
