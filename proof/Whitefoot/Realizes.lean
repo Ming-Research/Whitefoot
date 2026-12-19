@@ -326,11 +326,6 @@ def Ev.isTransfer : Ev Ty → Bool
   | .transfer .. => true
   | _ => false
 
-/-- A self-tail call captures its arguments before the transfer [FN-10]. -/
-def Ev.isTail : Ev Ty → Bool
-  | .call _ _ _ _ true => true
-  | _ => false
-
 /-- Whether an event is its node's only event: a self transfer, a join, or an
 atomic statement's begin or end. A strand that joins waits at the join's node
 after its row's step, and a strand that begins an atomic statement waits at
@@ -450,8 +445,7 @@ both every binding live on entry [OWN-17] and every binding an event writes
 whole with a value (`Ev.valueWrites`). This includes a name first bound
 in a return node, where there is no successor to check it on entry. A
 field move's owner is not written again in its node, so its releases read
-the old value (`releasesBeforeReuse`) [WIN-3]. Each node has one set of
-argument temporaries, so at most one self-tail call can capture into them. A
+the old value (`releasesBeforeReuse`) [WIN-3]. A
 transfer is its node's only event: the releases of the scopes a tail call
 leaves are made before the parameters are handed over, and nothing comes
 between them and the handover [FN-10], so a scope exit ends the node before
@@ -469,7 +463,6 @@ def nodeFormed (c : Ctx Ty) (st : AState Ty) (evs : List (Ev Ty)) : Bool :=
     | some (.scopeExit _) | none => true
     | some e => !e.endsStep || (nodeReleases c st evs).1.isEmpty
   evs.dropLast.all (fun e => !e.endsStep) && lastReleases &&
-    decide (evs.countP Ev.isTail ≤ 1) &&
     releasesBeforeReuse c evs &&
     (evs.all fun e => !(e.operands.any (namesRefAsValue c))) &&
     (evs.all fun e => e.valueWrites.all c.body.isOwn) &&
@@ -1506,8 +1499,7 @@ def boundTargets (c : Ctx Ty) (x : String) : AState Ty → List (Ev Ty) → Opti
     | some ls => some ls
     | none => if e.boundRefs.contains x then (st'.holders.find? (·.name == x)).map (·.targets) else none
 
-/-- The first self-tail call and its input state. In a formed node this
-is the only call that can write the argument temporaries. -/
+/-- The first self-tail call among a node's events, with the state before it. -/
 def tailCallArgs (c : Ctx Ty) : AState Ty → List (Ev Ty) → Option (AState Ty × List (Arg Ty))
   | _, [] => none
   | st, .call _ args _ _ true :: _ => some (st, args)

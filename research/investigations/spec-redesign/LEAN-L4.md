@@ -909,8 +909,10 @@ the releases of the scopes a tail call leaves come before the handover, so a
 scope exit ends the node before it, and no event of the transfer's node leaves
 a value or an owner behind for the next activation's entry. The construct
 table gives the transfer a node of its own, part L2's to show.
-The node that captures the arguments has
-[at most one self-tail call](#one-self-tail-capture-per-node).
+The node that captures the arguments may hold several self-tail calls,
+each checked at its own writes
+([one self-tail capture per node](#one-self-tail-capture-per-node)
+records the withdrawn limit).
 
 Since item 821 the check of the nodes' form is
 `programNodesFormed`, and `programFormed` is it together with two facts of
@@ -3910,6 +3912,18 @@ The ordering of scope exits and the requirement on the successor stay
 in `tailCallsTransfer` for release. Main's capture checks, described in
 the previous section, refuse at realization a rebinding that changes the
 source after the capture.
+
+Main's `eventSelectionsMatch` checks each preparation against the store
+just before and just after its own writes. Its fixtures in
+`OwnershipTargets.lean` build nodes with two or four preparations, a
+graph of the model rather than a source return, and expect the program
+premises to hold. In
+[run 50486224445](https://github.com/Ming-Research/Whitefoot/actions/runs/50486224445/job/155778752605)
+the count in `nodeFormed` refused those programs, and eight of their
+expectations failed on the premises alone. The count was withdrawn.
+`checkRepeatedCapture` now expects formed programs. Only the stale
+second write fails what function 1 node 4 leaves, and the correct one
+realizes every step.
 
 #### Two successive aliases before capture
 

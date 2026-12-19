@@ -4091,7 +4091,10 @@ def replaceFirstBinding (v : Held) : Lowered :=
 
 /-- Both calls use the same argument temporaries. Between them r changes
 from p to q. Replaying the first capture at the second write hands p its
-old target, even though the second call read q's target [REF-1, FN-10]. -/
+old target, even though the second call read q's target [REF-1, FN-10].
+The program form admits several preparations in one node. Each is checked
+at its own writes, so only the stale second write fails what the step
+leaves. -/
 def checkRepeatedCapture (stale : Bool) : IO Unit := do
   let capture := captureVia "r"
   let L := captureAtJoin false [capture, .formRef "r" (via "q"), capture]
@@ -4119,8 +4122,8 @@ def checkRepeatedCapture (stale : Bool) : IO Unit := do
   expectEq (label ++ " through handoff")
     (accepted cells run.pr run.prog, tailCallsTransfer run.prog, observed, report.exit)
     (true, false, true, some 0)
-  expectEq label (premisesHold run && realizedThroughout report, unformedNodes run)
-    (false, [(1, 4)])
+  expectEq label (premisesHold run, unformedNodes run, report.of "realizes")
+    (true, [], if stale then ["function 1 node 4: what it leaves"] else [])
 
 #eval checkRepeatedCapture true
 #eval checkRepeatedCapture false
