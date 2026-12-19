@@ -7,15 +7,6 @@ namespace L3
 
 open Modules (DeclRef Site TyW Inst)
 
-def header (sc : NameScope) : List Kind :=
-  (expandParams sc sc.d.header.generics).map kindOf
-
-def nominalHeader (sc : NameScope) : DeclId → Option (List Kind)
-  | .program m n =>
-    (inventoryScope sc.pr sc.l3 sc.p m n (fun k => k == .struct || k == .enum)).map header
-  | id => ((Inventory.of []).find? id).map fun d =>
-      List.replicate d.tparams.length Kind.ty ++ List.replicate d.cparams Kind.const
-
 def functionHeader (sc : NameScope) : DeclRef → Option (List Kind)
   | .decl m n => (boundaryScope sc.pr sc.l3 sc.p (.decl m n)).map header
   | .prel n =>
@@ -297,13 +288,36 @@ def EncodingFaithful (enc : Encoding) : Prop :=
   (∀ sc pt site ws xs, Expands sc pt site ws xs →
     ∃ expanded, expandArgs sc pt site ws = (some expanded, []) ∧
     XArg.types expanded = typeParts xs ∧ XArg.consts expanded = constants xs ∧
-    expanded.map XArg.kind = xs.map fun a => match a.kind with
-      | .ty => "type" | .const => "const" | .fn => "fn") ∧
+    expanded.map XArg.kind = xs.map fun a => a.kind.text) ∧
   (∀ i : Instance, closedArgs i.args = true → (enc.pack i).fns = (fnActualsOf i.args).map enc.pack) ∧
   ∀ inv (i : Instance), Declarations inv → closedArgs i.args = true →
     (∀ t ∈ typeParts i.args, Applied inv t) →
     instanceArgs inv (typeParts i.args).length (enc.pack i).tys =
       some (typeParts i.args, constants i.args)
+
+theorem kind_text_injective {a b : Kind} (h : a.text = b.text) : a = b := by
+  cases a <;> cases b <;> first | rfl | contradiction
+
+theorem kind_texts_eq {xs ys : List Kind} :
+    xs.map Kind.text = ys.map Kind.text ↔ xs = ys := by
+  induction xs generalizing ys with
+  | nil => cases ys <;> simp
+  | cons a xs ih =>
+    cases ys with
+    | nil => simp
+    | cons b ys =>
+      simp only [List.map_cons, List.cons.injEq, ih]
+      exact and_congr ⟨kind_text_injective, congrArg Kind.text⟩ Iff.rfl
+
+/-- Recover typed positions from the encoding's diagnostic spellings. -/
+theorem EncodingFaithful.expandedKinds {enc : Encoding} (h : EncodingFaithful enc)
+    {sc : NameScope} {pt : Point} {s : Site} {ws : List TyW} {xs : List Argument}
+    (ex : Expands sc pt s ws xs) :
+    ∃ args, expandArgs sc pt s ws = (some args, []) ∧ args.map XArg.kindOf = xs.map Argument.kind := by
+  obtain ⟨args, eq, _, _, kinds⟩ := h.2.2.2.2.1 sc pt s ws xs ex
+  refine ⟨args, eq, kind_texts_eq.mp ?_⟩
+  rw [List.map_map, List.map_map]
+  exact kinds
 
 def Numbering (ks : List Kind) : Prop :=
   (positions ks).length = ks.length ∧

@@ -119,14 +119,6 @@ private theorem definitionEq (r : DeclRef) :
     definition pr l3 (withEntries p []) r = (definition pr l3 p r).map (inScope []) := by
   simp only [definition, definitionOfEq, ofEq, Option.map_map, Function.comp_def]
 
-private theorem inventoryScopeEq (m : Modules.ModId) (n : String) (accept : Modules.DeclKind → Bool) :
-    inventoryScope pr l3 (withEntries p []) m n accept =
-      (inventoryScope pr l3 p m n accept).map (inScope []) := by
-  simp only [inventoryScope, inventoryEq]
-  cases (Modules.inventory p m).find? (fun x => x.2.name == n && accept x.2.kind) with
-  | none => rfl
-  | some x => cases x; rfl
-
 private theorem boundaryEq (r : DeclRef) :
     boundaryScope pr l3 (withEntries p []) r = (boundaryScope pr l3 p r).map (inScope []) := by
   cases r with

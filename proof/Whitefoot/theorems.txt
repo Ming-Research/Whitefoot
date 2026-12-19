@@ -201,7 +201,11 @@ SummaryFixedPoint L3 open
 InterfaceConstantsTyped L3 open
 ConstReadback L3 proved constReadback
 ConstArgumentSources L3 proved constArgumentSources
-# #1379 supplies the declaration facts for #1342 from accepted modules.
+# #1379 TypeProof/ConstApplications.lean joins the three declaration
+# statements in constApplicationSources_of_parts for #1342.
+ConstApplicationExpansions L3 open
+ConstApplicationPositions L3 open
+ConstApplicationReceivers L3 open
 ConstApplicationSources L3 open
 InventorySources L3 open
 TypedViewSources L3 open
@@ -430,8 +434,16 @@ CreateStepAgrees L4 open
 StartAgrees L4 proved startAgrees
 EdgeKeepsAgreement L4 proved edgeKeepsAgreement
 
-# #927 OwnProofs/Exits.lean
+# #1070 OwnProofs/ExitHistory.lean (statements in OwnProofs/ExitFacts.lean)
+ExitStackOrigins L4 open
+ScopeExitRecords L4 open
+TransferRecords L4 open
+PendingHeadOrigin L4 open
+
+# #1071 OwnProofs/Exits.lean
 ScopeExitStepAgrees L4 open
+
+# #1072 OwnProofs/Owed.lean
 OwedStepAgrees L4 open
 
 # #819 OwnProofs/Calls.lean, block F's part 1, proved of a program that starts
