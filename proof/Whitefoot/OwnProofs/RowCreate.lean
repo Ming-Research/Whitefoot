@@ -1733,7 +1733,19 @@ theorem bounded {p : RPlace Ty} (hs : OffState p.root) (hn : p.root ≠ .binding
       | one q => exact h.word (roots q (.inl ⟨_, ov_mem_one.mpr rfl, ov_covers_refl _⟩)) _
   cases p.steps[n]? with
   | none => rfl
-  | some step => cases step <;> simp only [Query.holds, len]
+  | some step =>
+    cases step <;> simp only [Query.holds, len]
+    case page t i =>
+      rw [eq]
+      cases he : concretize tc val u act (p.take n) with
+      | none => rfl
+      | some z =>
+        rw [he] at roots
+        cases z with
+        | elems => rfl
+        | one q =>
+          have hq := roots q (.inl ⟨_, ov_mem_one.mpr rfl, ov_covers_refl _⟩)
+          simp only [Option.any_some, Sel.pageBound, h.word hq]
 
 theorem shaped {p : RPlace Ty} (hs : OffState p.root) (hn : p.root ≠ .binding name)
     (hd : ∀ s ∈ p.steps, s ≠ .deref) :
@@ -1784,8 +1796,8 @@ theorem location {l : Loc Ty} (hr : Joins.Resolved l) (hs : OffState l.known.roo
         exact (hd q hq hp).elim
     refine ⟨?_, .inr ⟨rfl, rfl⟩⟩
     cases l <;> simp only [Loc.known] at hn empty <;>
-      simp [locHolds, locSelects, concretizesB, Loc.boundedAt, Loc.known, concretize,
-        boundedIn, shapedAlong, empty, hn, rootSel, Sel.places, ov_covers_refl]
+      simp [locHolds, locSelects, Sel.matchesCapture, concretizesB, Loc.boundedAt, Loc.known,
+        concretize, boundedIn, shapedAlong, empty, hn, rootSel, Sel.places, ov_covers_refl]
   obtain ⟨eq, roots⟩ := h.select (tc := tc) (val := val) (p := l.known) hs hn hr
   have encl := encloses_of_selects (Bool.and_eq_true_iff.mp hl).1
   refine ⟨?_, .inl ⟨fun q hq => roots q (.inl (encl.1 q hq)), fun q hq => roots q (encl.2 q hq)⟩⟩

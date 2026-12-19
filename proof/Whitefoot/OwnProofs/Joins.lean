@@ -279,14 +279,17 @@ theorem encloses_of_selects {l : Loc Ty} (hs : locSelects tc v st act l ts base 
     | some sel =>
       cases sel with
       | one q =>
-        simp [locSelects, h] at hs
+        simp [locSelects, h, Sel.matchesCapture] at hs
         obtain ⟨rfl, rfl⟩ := hs
         exact ⟨fun x hx => ⟨x, hx, ov_covers_refl x⟩, fun _ e => by cases e⟩
       | elems b es =>
         simp [locSelects, h] at hs
-        obtain ⟨rfl, rfl⟩ := hs
-        refine ⟨fun x hx => ⟨x, hx, ov_covers_refl x⟩, ?_⟩
+        have hb : base = some b := beq_iff_eq.mp (Bool.and_eq_true_iff.mp hs).2
+        have hprefix := Sel.matchesCapture_prefix (x := .elems b ts) (walk := .elems b es)
+          (steps := p.steps) (by simpa only [Sel.places, Sel.base?, ← hb] using hs)
+        refine ⟨fun x hx => ⟨x, hprefix.places_subset hx, ov_covers_refl x⟩, ?_⟩
         intro q hq
+        rw [hb] at hq
         cases hq
         exact .inr ⟨_, rfl⟩
 
@@ -583,8 +586,9 @@ theorem Good.exit (ha : Good allow a) (ns : List String) : Good allow (a.exit ns
   obtain ⟨hm, hn⟩ := List.mem_filter.mp hx
   exact List.mem_filter.mpr ⟨ha.liveScope x hm, hn⟩
 
-theorem Good.bindRef (ha : Good allow a) (x : String) {ls : List (Loc Ty)} (hl : Paths allow ls) :
-    Good allow (a.bindRef x ls) := by
+theorem Good.bindRef (ha : Good allow a) (x : String) {ls : List (Loc Ty)} (hl : Paths allow ls)
+    (subjects : List (Loc Ty × RPlace Ty) := []) :
+    Good allow (a.bindRef x ls subjects) := by
   refine ⟨ha.liveScope, ha.liveNodup, (ha.holders.filter _).append ?_ ?_⟩
   · exact ⟨by simp, by simpa using hl⟩
   · intro u hu v hv
@@ -746,7 +750,7 @@ theorem Good.form (ha : Good allow a) {c : Ctx Ty} {p : RPlace Ty} (x : String)
   split
   · exact ha
   · rename_i hok
-    apply ha.bindRef
+    apply ha.bindRef (subjects := lengthSubjects a p)
     apply ha.resolve hd hn
     unfold formationRejection at hok
     split at hok
@@ -814,7 +818,7 @@ theorem Good.event (ha : Good allow a) (c : Ctx Ty) (e : Ev Ty)
       unfold selectRef
       apply fold_inv (Good allow) ha
       rintro s hs ⟨x,i⟩ _
-      apply hs.bindRef
+      apply hs.bindRef (subjects := _)
       intro l hl
       obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hl
       exact (ha.resolve (c := c) he.1 he.2 hok y hy).extend (by simp)
@@ -1429,6 +1433,19 @@ theorem headerSteps_append (h : Nat) (g : String) (r : SRoot) :
       List.append_assoc, List.nil_append]
 
 omit [DecidableEq Ty] in
+private theorem headerSteps_lastPage (h : Nat) (g : String) (r : SRoot)
+    (pre : List StepTag) (ss : List (StepR Ty)) :
+    (headerSteps h g r pre ss).getLast?.any StepR.isPage = ss.getLast?.any StepR.isPage := by
+  induction ss generalizing pre with
+  | nil => rfl
+  | cons s ss ih =>
+    cases ss with
+    | nil => cases s <;> rfl
+    | cons t rest =>
+      simp only [headerSteps, List.getLast?_cons_cons]
+      exact ih (pre ++ [s.tag])
+
+omit [DecidableEq Ty] in
 theorem headerSteps_prefix {h : Nat} {g : String} {r : SRoot} {pre : List StepTag} {ss ts : List (StepR Ty)}
     (hp : ss <+: ts) : headerSteps h g r pre ss <+: headerSteps h g r pre ts := by
   obtain ⟨rest, rfl⟩ := hp
@@ -1666,7 +1683,10 @@ theorem boundedIn_atHeader {tc : TypeCells Ty} {v w : Valuation} {st : Store} {a
       have hi : w (.header h g p.root ((p.steps.take n).map StepR.tag ++ [.segment]) 0) = v i := hat 0 i rfl
       simp only [StepR.atHeader, Query.holds, hlenOf, hi]
     | segAll _ => rfl
-    | page _ _ => rfl
+    | page t i =>
+      have hi : w (.header h g p.root ((p.steps.take n).map StepR.tag ++ [.page]) 0) = v i := hat 0 i rfl
+      simp only [StepR.atHeader, Query.holds, take_atHeader,
+        concretize_atHeader (p.take n) (HeaderAgree.take [] p.steps n hag), hi]
     | part _ _ => rfl
     | measure _ => rfl
 
@@ -1735,7 +1755,13 @@ theorem locHolds_atHeader {tc : TypeCells Ty} {v : Valuation} {st : Store} {act 
     cases l with
     | path p =>
       have hc := concretize_atHeader (tc := tc) (st := st) (act := act) p hag
+      have hp : (p.atHeader h g).steps.getLast?.any StepR.isPage = p.steps.getLast?.any StepR.isPage :=
+        headerSteps_lastPage h g p.root [] p.steps
       simp only [Loc.atHeader, locSelects, hc]
+      split
+      · rename_i walk _
+        cases walk <;> simp only [Sel.matchesCapture, hp]
+      · rfl
     | cover a t s =>
       have hc := concretize_atHeader (tc := tc) (st := st) (act := act) a hag
       have hf : concretizesB tc (headerVal h g (Loc.cover a t s).known v) st act
