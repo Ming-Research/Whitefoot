@@ -2027,9 +2027,10 @@ private theorem return_keeps (hs : m.strands = [x]) (hid : st.id = x.id)
     · rename_i m2 hw
       have hs' : m2.strands = m.strands := by
         rw [writePairs_strands hw]
-        simp only [Machine.emit_strands]
+        simp only [Machine.dropActivation, Machine.dropActivations, Machine.emit_strands]
       have stack := returned (f.dests.map st.reached) r safe (callers := g :: rest)
-        (by simp only [emit_store]; exact popped) hw
+        (by simp only [Machine.dropActivation, Machine.dropActivations, List.foldl_cons,
+          List.foldl_nil, emit_store]; exact popped) hw
       cases h
       exact hset _ _ hs' rfl rfl rfl stack
     · cases h
