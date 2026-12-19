@@ -1,0 +1,111 @@
+# Temporary (item 141, wf-need-firn-hash-shrink); removed before the branch is
+# checked for the merge. Builds the four images the NUC measurement of
+# 30a54a9c2 timed (bench and tail, each over the candidate's and the base's
+# hash map library) from 30a54a9c2 with the library of 1755c4540 and from the
+# pushed head with the library of its merge base, on one runner, and compares
+# their SHA-256 digests.
+name: tmp-hash-shrink-images
+
+on:
+  push:
+    branches: ['wf-try/**']
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: tmp-hash-shrink-images-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+  WHITEFOOT_CHECK_TIMEOUT: 1800
+  RUNNER_KIND: github
+  MEASURED: 30a54a9c2acfc303ac6ad1af408d5d22c2019a65
+  MEASURED_BASE: 1755c45407d4f6ea1002af64586b09b03770a4d3
+
+jobs:
+  images:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    name: timed images of the measured commit and the head
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install the host toolchain
+        run: |
+          curl -fsSL https://apt.llvm.org/llvm.sh -o "$RUNNER_TEMP/llvm.sh"
+          version=$(tr -d '[:space:]' < .github/llvm-major)
+          sudo bash "$RUNNER_TEMP/llvm.sh" "$version"
+          sudo ln -sf "/usr/bin/clang-$version" /usr/bin/clang
+          sudo ln -sf "/usr/bin/ld.lld-$version" /usr/bin/ld.lld
+          rustup default stable
+          /usr/bin/clang --version
+          grep -m 1 'model name' /proc/cpuinfo
+
+      - name: The head's base library is the measured base library
+        run: |
+          git fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main'
+          base=$(git merge-base origin/main "$GITHUB_SHA")
+          echo "head $GITHUB_SHA, merge base $base"
+          git merge-base --is-ancestor "$MEASURED" "$GITHUB_SHA"
+          git diff --stat "$MEASURED_BASE" "$base" -- lib/std/collections/hash_map
+          git diff --quiet "$MEASURED_BASE" "$base" -- lib/std/collections/hash_map
+
+      - name: Images of the measured commit
+        run: |
+          perl .github/run-check.pl thi-pre-arms bash research/experiments/hash-map-compare/arms.sh \
+            "$MEASURED" "$MEASURED_BASE" "$RUNNER_TEMP/pre"
+          arms="$RUNNER_TEMP/pre/arms"
+          perl .github/run-check.pl thi-pre-build python3 -B research/experiments/hash-map-compare/compare.py build \
+            --base-wfc "$arms/base/compiler/target/gate/whitefootc" \
+            --candidate-wfc "$arms/candidate/compiler/target/gate/whitefootc" \
+            --runtime-root "$arms/candidate" --out "$RUNNER_TEMP/pre"
+          cat "$RUNNER_TEMP/pre/manifest.txt"
+          # The images stay under pre/images; the head builds two more compilers.
+          rm -rf "$arms/base/compiler/target" "$arms/candidate/compiler/target"
+          df -h "$RUNNER_TEMP"
+
+      - name: Images of the head
+        run: |
+          perl .github/run-check.pl thi-post-arms bash research/experiments/hash-map-compare/arms.sh \
+            "$GITHUB_SHA" "" "$RUNNER_TEMP/post"
+          arms="$RUNNER_TEMP/post/arms"
+          perl .github/run-check.pl thi-post-build python3 -B research/experiments/hash-map-compare/compare.py build \
+            --base-wfc "$arms/base/compiler/target/gate/whitefootc" \
+            --candidate-wfc "$arms/candidate/compiler/target/gate/whitefootc" \
+            --runtime-root "$arms/candidate" --out "$RUNNER_TEMP/post"
+          cat "$RUNNER_TEMP/post/manifest.txt"
+
+      - name: The timed images are the same
+        id: same
+        run: |
+          for side in pre post; do
+            grep -E '^image (bench|tail)-(base|candidate) ' "$RUNNER_TEMP/$side/manifest.txt" > "$RUNNER_TEMP/$side.images"
+            echo "== $side"
+            cat "$RUNNER_TEMP/$side.images"
+          done
+          test "$(wc -l < "$RUNNER_TEMP/pre.images")" = 4
+          test "$(wc -l < "$RUNNER_TEMP/post.images")" = 4
+          diff "$RUNNER_TEMP/pre.images" "$RUNNER_TEMP/post.images"
+          echo "the four timed images are byte-identical"
+
+      - name: Machine code of the images that differ
+        if: ${{ failure() && steps.same.outcome == 'failure' }}
+        run: |
+          for image in bench-base bench-candidate tail-base tail-candidate; do
+            pre="$RUNNER_TEMP/pre/images/$image"
+            post="$RUNNER_TEMP/post/images/$image"
+            if ! cmp -s "$pre" "$post"; then
+              objdump -d --no-addresses --no-show-raw-insn "$pre" | sed 's/<[^>]*+0x[0-9a-f]*>//' > "$RUNNER_TEMP/$image.pre.s"
+              objdump -d --no-addresses --no-show-raw-insn "$post" | sed 's/<[^>]*+0x[0-9a-f]*>//' > "$RUNNER_TEMP/$image.post.s"
+              echo "== $image: $(diff "$RUNNER_TEMP/$image.pre.s" "$RUNNER_TEMP/$image.post.s" | grep -c '^[<>]') differing lines"
+              diff "$RUNNER_TEMP/$image.pre.s" "$RUNNER_TEMP/$image.post.s" | head -300 || true
+            fi
+          done

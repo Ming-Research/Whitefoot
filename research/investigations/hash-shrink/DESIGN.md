@@ -6,8 +6,9 @@ questions as recommended: automatic shrinking after a successful removal,
 removal allowed to shrink a map reserved to its ceiling, and one-shot
 migration. Correctness evidence comes from the maintained HashMap program;
 the grow-only and removal-tail comparison of the branch after its latest
-merges is the NUC measurement under [Measurement](#measurement), where one
-grow-only cell's verdict is open.
+merges is the NUC measurement under [Measurement](#measurement), whose one
+grow-only cell judged slower counts as that run's noise by the owner's
+decision below.
 
 ## Question and evidence boundary
 
@@ -492,9 +493,9 @@ one slower. Faster: presized insertion at 1,000 pairs 0.9767 [0.9652,
 a copy of the base image, has the candidate's median: the base read faster
 than both in five of the six rounds, and the candidate over the twin was
 0.999 to 1.014 per round. Under the criterion above the cell is a
-regression; whether the twin's equal offset makes it this run's noise is not
-this record's decision. Lookup miss at 1,000 pairs, the cell the 14900K
-rerun judged slower, is faster here. The lookup machine code of these images
+regression; by the owner's decision below, the twin's equal offset makes it
+this run's noise. Lookup miss at 1,000 pairs, the cell the 14900K rerun
+judged slower, is faster here. The lookup machine code of these images
 was not read.
 
 The removal numbers, each candidate over base with its interval, are
@@ -530,6 +531,10 @@ the merges: the NUC measurement does not carry them.
 - The ordinary removal's slowdown from crossing LLVM's inline threshold is
   accepted for this change and recorded; inlining is studied as compiler
   work (hash-shrink-cold-path, A).
+- Lookup miss at 1,000,000 pairs, judged slower on the NUC, counts as that
+  run's noise, because the twin showed the same offset; lookup miss at 1,000
+  pairs, the 14900K rerun's slower cell, counts as no longer slower (0.9263
+  on the NUC); the change merges as it stands (lookup_miss_cells, option 1).
 
 ## Found along the way
 
