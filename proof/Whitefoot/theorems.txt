@@ -268,6 +268,8 @@ RootWalksDecide L3 open
 # ConstApplicationSources (#1379), ModuleVerdictSources,
 # InventoryConditionsGiveOnce and WrittenConstsEvaluate (#1318).
 EntryConstChecks L3 open
+# Part 14.4.3 (#1343), TypeProof/FunctionChecks.lean proves
+# entryFunctionChecks_of from ModuleVerdictSources.
 EntryFunctionChecks L3 open
 FullArgumentsRead L3 proved fullArgumentsRead
 EntryRequestsEnumerated L3 proved entryRequestsEnumerated
