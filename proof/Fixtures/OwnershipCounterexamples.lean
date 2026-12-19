@@ -6988,7 +6988,8 @@ neither. -/
 def coverWordWrite : List (List Bool) :=
   let w := Place.binding oneAct "w"
   let slot := w.below [Layout.slots, 1]
-  let s : Store := { roots := [(w.root, .owned (full [u 1, u 2])), (.binding oneAct "r", .ref slot)],
+  let s : Store := {
+    roots := [(w.root, .owned (full [u 1, u 2])), (.binding oneAct "r", .ref slot)]
     acts := [oneAct] }
   let loc : Loc T := .cover (B "w") (0, "cur") []
   let write : Access := { kind := .write, place := w.below [Layout.len] }
