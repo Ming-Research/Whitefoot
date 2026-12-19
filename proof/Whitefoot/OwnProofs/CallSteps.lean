@@ -267,7 +267,7 @@ private theorem entry_reference [DecidableEq Ty] (tc : TypeCells Ty) (val : Valu
     cases v <;> simp [Held.targets] at ht
     all_goals
       subst ts
-      simp [locHolds, locSelects, concretize, rootSel, hcopy, Held.base,
+      simp [locHolds, locSelects, Sel.matchesCapture, concretize, rootSel, hcopy, Held.base,
         Loc.boundedAt, Loc.known, boundedIn, shapedAlong]
 
 /-! ## The bindings of the new frame -/
@@ -1660,7 +1660,6 @@ private theorem step_written {s : StepR Ty} (hs : p.steps[n]? = some s)
       exact (List.mem_cons.mp hm).resolve_left hnd
     · cases hh
 
-omit [DecidableEq Ty] in
 private theorem range_injective (hl : LawfulCells c.tc) (hr : rangeRejection c sa' p = none)
     (hs : p.steps[n]? = some (.range a lo hi)) : (c.tc.subscript a).injective = true := by
   obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp (step_written (c := c) hs (by simp))
@@ -3763,22 +3762,26 @@ private theorem RefsBelow.location (h : RefsBelow n st) (ha : act.2 < n)
     have hp := h.earlier.path (tc := tc) (val := val) ha p
     simp only [locSelects] at hs
     split at hs
-    · rename_i q he
+    · rename_i walk he
       rw [he] at hp
-      simp at hs
-      obtain ⟨rfl, rfl⟩ := hs
-      refine ⟨?_, fun _ he => nomatch he⟩
-      intro r hr
-      rw [List.mem_singleton.mp hr]
-      exact hp
-    · rename_i b es he
-      rw [he] at hp
-      simp at hs
-      obtain ⟨rfl, rfl⟩ := hs
-      refine ⟨hp.2, ?_⟩
-      intro q hq
-      rw [← Option.some.inj hq]
-      exact hp.1
+      cases walk with
+      | one q =>
+        simp [Sel.matchesCapture] at hs
+        obtain ⟨rfl, rfl⟩ := hs
+        refine ⟨?_, fun _ he => nomatch he⟩
+        intro r hr
+        rw [List.mem_singleton.mp hr]
+        exact hp
+      | elems b es =>
+        have hb : base = some b := by
+          simp only [Sel.matchesCapture, Bool.and_eq_true, beq_iff_eq] at hs
+          exact hs.2
+        subst hb
+        have pre := Sel.matchesCapture_prefix (x := .elems b ts) (walk := .elems b es) hs
+        refine ⟨fun q hq => hp.2 q (pre.places_subset hq), ?_⟩
+        intro q hq
+        rw [← Option.some.inj hq]
+        exact hp.1
     · cases hs
   | cover a target suffix =>
     have hp := h.earlier.path (tc := tc) (val := val) ha a
@@ -4567,13 +4570,29 @@ private theorem shaped (p : RPlace Ty) :
       exact h.stepShaped ho s
 
 include ha hr in
+private theorem pageBound (p : RPlace Ty) (t : Ty) (k : Nat) :
+    (concretize tc val u act p).any (Sel.pageBound tc v t k) =
+      (concretize tc val u act p).any (Sel.pageBound tc u t k) := by
+  have ho := hr.path (tc := tc) (val := val) ha p
+  cases hc : concretize tc val u act p with
+  | none => rfl
+  | some sel =>
+    rw [hc] at ho
+    cases sel with
+    | elems => rfl
+    | one q =>
+      have hq : RootBelow n q.root := ho
+      simp only [Option.any_some, Sel.pageBound, h.word hq]
+
+include ha hr in
 private theorem location (l : Loc Ty) (ts : List Place) (base : Option Place) :
     locHolds tc val v act l ts base = locHolds tc val u act l ts base := by
   have hc : concretizesB tc val v act l = concretizesB tc val u act l := by
     funext q
     cases l <;> simp only [concretizesB, h.path ha hr]
   have hb : l.boundedAt tc val v act = l.boundedAt tc val u act := by
-    simp only [Loc.boundedAt, boundedIn, Query.holds, h.len ha hr, h.shaped ha hr]
+    simp only [Loc.boundedAt, boundedIn, Query.holds, h.len ha hr, h.shaped ha hr, h.path ha hr,
+      h.pageBound ha hr]
   unfold locHolds
   rw [hb]
   cases l <;> simp only [locSelects, hc, h.path ha hr]
