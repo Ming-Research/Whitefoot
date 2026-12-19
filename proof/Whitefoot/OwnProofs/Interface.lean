@@ -1285,8 +1285,11 @@ def RowOwnersLive : Prop :=
 
 /-- If the analysis keeps a holder valid, a matching access after its
 last binding invalidates neither a selected place nor its range path, and
-writes neither the holder's binding nor a place its selection is read at
-(`RowAccess.Keeps`) [REF-2, REF-4, OP-12, TYPE-2, OP-10]. Item 1139 proves
+writes neither the holder's binding, a place its selection is read at, nor a
+descriptor word of a storage a cover selects a slot of or of a cover's range
+base (`RowAccess.Keeps`) [REF-2, REF-4, OP-12, TYPE-2, OP-10, WIN-1]: only an
+end take writes such a word, and it ends every reference into its window,
+while a write of a whole storage fails REF-2's tests. Item 1139 proves
 it, with the case of two covers of one target identity (`RowCoversApart`) as
 a premise that part 5c proves. -/
 def RowInvalidationSound : Prop :=
@@ -1885,7 +1888,9 @@ def RowBindingShares : Prop :=
 /-- No final survival hypothesis. The holder may be ended or rebound
 in the very next event. For a pop the tests protect the last slot and
 the later length write separately. A marked take uses the write test.
-Neither the tests nor the equality of descriptors are inputs. -/
+Neither the tests nor the equality of descriptors are inputs. The access
+kept (`RowAccess.Keeps`) also writes no descriptor word of a storage a cover
+selects a slot of, nor of a cover's range base (`slotWordsKept`). -/
 def RowEditShares : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty)
     (pre : List (Ev Ty)) (e : Ev Ty) (s : Store) (prior : List RowEvent) (G : TargetMap)
