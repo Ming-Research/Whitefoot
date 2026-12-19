@@ -6247,7 +6247,39 @@ stuck. `popThenPass 1` is realized throughout, agrees and exits with 0.
 `popArgChecks` reads the refusing premise at the call: the argument check
 (`callArgsMatch`) and, within it, the bound of the full written path in
 the store the row leaves (`boundedIn` in `argsMatch`) hold for index 1 and
-fail for index 2.
+fail for index 2. The `proof` check on `1ac018b2b` gave both
+([run 50512788320](https://github.com/Ming-Research/Whitefoot/actions/runs/50512788320)).
+
+#### Composing the entry
+
+Two premises of the waiting link at a call are now proved:
+- `liveBeforeLast` gives the liveness of each binding root of a valid
+  holder before the call's event. It comes from main's `LiveTargets`
+  (`pass_live`, then `TargetsLive.events` over the node's earlier events),
+  with no `ValidRootsLive`.
+- `callProtect` gives the protection from `RowCallApart`, on a `RowContext`
+  built from the step. `waitsForCall` reads the protection only for holders
+  that survive the event, and over every resolution of the actual.
+
+With these, a composition of `callResume`, `checkedEntry`, `calleeFrame`,
+`waitsForCall` and `callBelow` elaborated with four premises left as
+`sorry` on `be50aa237`
+([run 50516352743](https://github.com/Ming-Research/Whitefoot/actions/runs/50516352743)).
+The four are `ArgumentRoots`, `rowsApartHeld`, the update entry's
+separation and `PendingHeld`. The composition is not kept, so that no
+`sorry` stays in the model.
+
+The agreement after the row exempts the control's destinations, and four
+cases need more than it gives (inferred from the definitions, not yet run
+as fixtures):
+- An update's consumed target is a hole. A reference argument from the
+  same root needs the walk below that root to carry the exemption.
+- An update's copy target needs the value that `updateMatches` reads at
+  the call.
+- The cover case of the separation needs a sharing map in the store the
+  row leaves. Only the open row induction gives one.
+- A live result binding of primitive type, passed by reference to its own
+  call, needs a fit that no permitted statement gives.
 
 ### Block H's instances in item 942
 

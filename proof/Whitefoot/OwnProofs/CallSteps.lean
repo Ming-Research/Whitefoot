@@ -6366,6 +6366,59 @@ private theorem Realized.StepFrom.callEnded (h : R.StepFrom m s st m') (hp : st.
   cases hc
   simp only [commit, Machine.setStrand, Machine.setCounts, emit_ended, row, hend]
 
+/-- The waiting frame's protection at a call, from `RowCallApart` on the
+row the step ran: what the callee's row may write through a selected
+actual is apart from each holder that survives the call. -/
+private theorem Realized.StepFrom.callProtect (apart : RowCallApart) (h : R.StepFrom m s st m')
+    (hp : st.pending = []) (hm : st.mode = .run) (hs : st.frames = f :: fs)
+    (hr : R.result m st f = .ok store evs (.call entry args dests resume))
+    {fn j fa : Nat} {b cb : Body Ty} {node : Node Ty} {a : AState Ty} {e : Ev Ty}
+    {ws : List (RPlace Ty)}
+    (hfn : R.nodeOf f.point = some (fn, j)) (hb : R.prog[fn]? = some b)
+    (hn : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a)
+    (ho : R.outAt fn j = some (evStep (ctxAt R.tc (R.pr fn) b j)
+      (stateBeforeLast (ctxAt R.tc (R.pr fn) b j) a node.evs) e).1)
+    (he : node.evs.getLast? = some e) (hc : e.callee = some (fa, ws))
+    (hcb : R.prog[fa]? = some cb) :
+    ∀ d ∈ cb.row, d.cat = .writes → ∀ i p v l,
+      CallRowSelection (ctxAt R.tc (R.pr fn) b j) (R.val m f) m.store store f.act
+        (stateBeforeLast (ctxAt R.tc (R.pr fn) b j) a node.evs) cb (callActuals e) (callOffset e)
+        d i p v l →
+      args[i + callOffset e]? = some (d.path.param, v) →
+      ∀ g ∈ (stateBeforeLast (ctxAt R.tc (R.pr fn) b j) a node.evs).holders,
+      g ∈ (evStep (ctxAt R.tc (R.pr fn) b j)
+        (stateBeforeLast (ctxAt R.tc (R.pr fn) b j) a node.evs) e).1.holders →
+      g.invalid = none → ∀ w, store.root? (.binding f.act g.name) = some w →
+      (((b.placeTy R.tc (d.path.subst p)).map R.tc.primitive).getD false = false →
+        ∀ l' ∈ resolve (stateBeforeLast (ctxAt R.tc (R.pr fn) b j) a node.evs) p, ∀ t ∈ g.targets,
+          mayProperPrefix R.tc (ctxAt R.tc (R.pr fn) b j).proves
+            (l'.extend (d.path.steps.map RowStep.toStepR)) t = false) →
+      ∀ x ∈ v.targets.getD [],
+        (∀ y ∈ w.targets.getD [], machineRel.properPrefix (x.below d.path.below) y = false) ∧
+        ∀ y ∈ w.base, (x.below d.path.below).covers y = false := by
+  intro r hr cat i p v _ sel bound g prev hgo hv w hw tests
+  obtain ⟨node', hn', formed, _, _⟩ := h.realizedNode hp hm hs hr hfn hb ha
+  have nodeEq := Option.some.inj (hn'.symm.trans hn)
+  subst node'
+  have entryAgrees :
+      frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] a = true := by
+    obtain ⟨fn', j', b', a', hfn', hb', ha', ag⟩ := (h.beforeRow hp hm hs).1
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (hfn'.symm.trans hfn))
+    have eb := Option.some.inj (hb'.symm.trans hb)
+    subst b'
+    have ea := Option.some.inj (ha'.symm.trans ha)
+    subst a'
+    exact ag
+  let ctx : RowContext C P Ty :=
+    { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _, store, events := evs,
+      ctl := .call entry args dests resume, reached := h.1, running := h.running hp hm hs,
+      point := hfn, body := hb, atNode := hn, ordinary := call_not_transfer formed he hc, state := ha,
+      out := ho, result := hr, agrees := entryAgrees,
+      shares := Realized.shares_of_running h.2.2.2.2 (h.running hp hm hs) hfn hb ha }
+  have shape := callee_shape hc (args := callActuals e) (off := callOffset e) rfl rfl
+  exact apart C P Ty ctx e fa (callOffset e) i cb (callActuals e) ws entry args dests resume r p v g w rfl
+    he hc hcb shape sel.actual bound hr cat (sel.toRowActual.substituted hr) prev hgo hv hw tests
+
 /-- Use the validity test at the event and the actual holder before
 the edge. At a loop head the successor's own location list may have
 lost the suffix that justified the test. -/
@@ -7515,55 +7568,5 @@ theorem returnAgrees_of_obligations (hw : SuspendedFramesAgree) [Code C P] [Deci
     · exact h.bindingReturn hseq hw hp hm hs hr hd hpt hb hn hed he decl fit
     · exact updates m m' s st f g fs store evs v d fn j fi k next t b node prev sid caller site post events entry
         args p as ws h hp hm hs hr hd hfn fit hpt hed hb hn hrun hsp hact hres he ty lay var sel
-
-/-- Block F, part 3, at a call of a sequential program: the callee's frame
-agrees with the state on entry to its function, and the caller waits on it
-at its resume node, holding what the callee may write and keeping its
-destinations ready for the result. -/
-theorem callEntryAgrees_of_obligations (row : RowEventsAgree) (hw : SuspendedFramesAgree)
-    (apart : RowCallApart) [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
-    (hseq : R.prog.sequential = true) :
-    ∀ (m m' : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (callers : List (Frame P))
-      (store : Store) (evs : List RowEvent) (entry : P) (args : List (String × Held))
-      (dests : List Place) (resume : P),
-      R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
-      R.result m st f = .ok store evs (.call entry args dests resume) → R.AllAgree m' := by
-  intro m m' s st f fs store evs entry args dests resume h hp hm hs hr
-  obtain ⟨fn, j, b, node, a, k, u, fa, e, ws, hfn, hb, hn, ha, hk, hed, hu, hen, he, hc, hnames, hargs,
-    ho, tr, hag⟩ := h.callResume row hp hm hs hr
-  obtain ⟨cb, hcb, sub, bind, outside, call⟩ :=
-    h.checkedEntry hseq hp hm hs hr hb hn ha he hc hnames hargs
-  obtain ⟨node', hn', formed, _, _⟩ := h.realizedNode hp hm hs hr hfn hb ha
-  have nodeEq := Option.some.inj (hn'.symm.trans hn)
-  subst node'
-  have entryAgrees :
-      frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] a = true := by
-    obtain ⟨fn', j', b', a', hfn', hb', ha', ag⟩ := (h.beforeRow hp hm hs).1
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (hfn'.symm.trans hfn))
-    have eb := Option.some.inj (hb'.symm.trans hb)
-    subst b'
-    have ea := Option.some.inj (ha'.symm.trans ha)
-    subst a'
-    exact ag
-  let ctx : RowContext C P Ty :=
-    { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _, store, events := evs,
-      ctl := .call entry args dests resume, reached := h.1, running := h.running hp hm hs,
-      point := hfn, body := hb, atNode := hn, ordinary := call_not_transfer formed he hc, state := ha,
-      out := ho, result := hr, agrees := entryAgrees,
-      shares := Realized.shares_of_running h.2.2.2.2 (h.running hp hm hs) hfn hb ha }
-  have shape := callee_shape hc (args := callActuals e) (off := callOffset e) rfl rfl
-  obtain ⟨_, hst, _, pushed⟩ := h.callControl hseq hp hm hs hr
-  obtain ⟨_, hlt⟩ := h.rowBound hseq hp hm hs hr
-  have hfa := hlt f (by rw [hs]; exact List.mem_cons_self)
-  have params := (h.1.comparedRows hb hn ha he hcb sub).1
-  have head := h.calleeFrame hseq hp hm hs hr (h.callEnded hp hm hs hr) hfn hb hk hen hcb hag call
-    sorry bind outside sorry
-  have waits := h.waitsForCall hp hm hs hr hfn hb hn ha hed hu he hc hcb hfa hen sorry hst pushed rfl
-    sub bind params call tr hag
-    (fun r hr cat i p v l sel bound g prev hgo hv w hw tests =>
-      apart C P Ty ctx e fa (callOffset e) i cb (callActuals e) ws entry args dests resume r p v g w rfl he hc
-        hcb shape sel.actual bound hr cat (sel.toRowActual.substituted hr) prev hgo hv hw tests)
-    (h.liveBeforeLast hb hn ha)
-  exact h.callBelow hseq hw edgeKeepsAgreement hp hm hs hr hfn hb hn hed ho hk hu hen hag head waits sorry
 
 end Kernel
