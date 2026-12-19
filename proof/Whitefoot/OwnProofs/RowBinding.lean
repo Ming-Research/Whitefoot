@@ -1168,7 +1168,7 @@ private theorem advance_newest {P : Type} {reach : StrandReach} {row next : Row 
       subst hv
       right
       rw [same]
-      simp [RowEvent.ofWrite, ht, hb, boundSoFar, List.lookup, recordSel_heldOf]
+      simp [RowEvent.ofWrite, ht, hb, boundSoFar, recordSel_heldOf]
     · rcases reference_after_put put held ht with before | ⟨eq, _⟩
       · exact .inl ⟨before, ofWrite_unbound a a.place v act name same⟩
       · exact absurd eq same
