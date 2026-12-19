@@ -63,12 +63,12 @@ theorem contribute_root (t : Nat × String) (cur : List (Loc Ty)) (l : Loc Ty) :
   · exact .inl hz
   let same := cur.filter (·.root == l.root)
   let cov : Loc Ty := .cover ⟨l.root, anchor same l.known.steps⟩ t []
-  change z ∈ (if same.isEmpty then cur ++ [l] else
+  change z ∈ (if same.isEmpty then cur ++ [l.asOwn t] else
     if same == [cov] then cur else cur.filter (·.root != l.root) ++ [cov]) at hz
   split at hz
   · rcases List.mem_append.mp hz with h | h
     · exact .inl h
-    · exact .inr (by rw [List.mem_singleton.mp h])
+    · exact .inr (by rw [List.mem_singleton.mp h]; cases l <;> rfl)
   split at hz
   · exact .inl hz
   · rcases List.mem_append.mp hz with h | h
@@ -132,7 +132,7 @@ theorem whole_hits (c : Ctx Ty) (x : String) {t : Loc Ty} (ht : t.root = .bindin
       cases s <;> simp [judge, judgeSteps]
     have hz : levelsOf ([] : List (StepR Ty)) = 0 := rfl
     simp only [invalidates, staticRel, mayPrefixOrSelf, wholeOf, depthsUnknown_self, Bool.false_eq_true,
-      ↓reduceIte, hz, Nat.zero_le, decide_true, Bool.true_and, bne_iff_ne, ne_eq]
+      ↓reduceIte, hz, Nat.zero_le, decide_true, Bool.true_or, Bool.true_and, bne_iff_ne, ne_eq]
     exact hj _
   | cover a tgt s =>
     change a.root = _ at ht
@@ -431,7 +431,8 @@ theorem TargetsLive.event {a : AState Ty} (ha : TargetsLive a) (c : Ctx Ty) {pro
     · rename_i hok
       have hpt : ∃ t, c.body.placeTy c.tc p = some t := by
         have h := hf.typed
-        simp only [evTyped] at h
+        simp only [evTyped, Bool.and_eq_true] at h
+        obtain ⟨_, h⟩ := h
         split at h
         · rename_i t hp
           exact ⟨t, hp⟩
