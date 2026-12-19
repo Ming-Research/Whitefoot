@@ -70,6 +70,7 @@ import Fixtures.ConstSources
 import Fixtures.Chapter6Testing
 import Fixtures.VerdictInputs
 import Fixtures.TypeInterface
+import Fixtures.BindingApplicationProbes
 import Fixtures.Roots
 import Fixtures.EntryChecks
 import Fixtures.Probes
