@@ -3012,7 +3012,13 @@ targets can carry a page extent. Aliases and re-slices preserve that fact,
 and joins keep it when either input supplies it. It is independent of path
 identity and adds at most one change per holder in a head's summary. A field
 or element projection gets its own extent source. The regression now also
-constructs the opaque targets through the header summary machinery.
+constructs the opaque targets through the header summary machinery. The
+[proof job on `ffc90bc6f`](https://github.com/Ming-Research/Whitefoot/actions/runs/49840639219/job/153573031974)
+passed the complete Lean check with that field. With the empty suffix the
+fixture accepts the bound about the saved slice and refuses the bound about
+the entry `q^`, as it does for the cover that still shows the page step. This tests the Lean
+static judgment and the concrete formation of one node, not an append call
+or a loop run.
 
 After merging #1336, the [proof job on `a518b34d9`](https://github.com/Ming-Research/Whitefoot/actions/runs/49814905029/job/153481478489)
 reported two failures in `OwnershipTargets`. `transferBindMatches` compared
