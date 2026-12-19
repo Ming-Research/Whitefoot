@@ -393,16 +393,12 @@ RowPrefixBindings L4 proved rowPrefixBindings
 RowPrefixReferences L4 proved rowPrefixReferences
 RowPrefixWindows L4 proved rowPrefixWindows
 RowPrefixCorrespondence L4 open
-# Part 5c4d, OwnProofs/Interface.lean, OwnProofs/RowEdit.lean, OwnProofs/RowBinding.lean
-# and OwnProofs/RowEditAccess.lean.
-# RowEditWalk is proved (RowEdit.rowEditWalk); #1403 proves RowEditShares from it
-# in OwnProofs/RowEditShares.lean. RowPopShares, the end take's consumption of
-# its last slot and its length write, stays open: it needs that no step of a
-# surviving holder's location is a slot step of the window.
+# Part 5c4d: binding, walk and access proofs in OwnProofs/.
+# RowPopShares covers the consumption and length write of an end take.
 FramesDistinct L4 open
 RowBindingShares L4 proved RowBinding.rowBindingShares
 RowEditWalk L4 proved RowEdit.rowEditWalk
-RowEditShares L4 proved RowEditProof.rowEditShares
+RowEditShares L4 proved RowEditAccess.rowEditShares
 RowPopShares L4 open
 # Part 5c4e, OwnProofs/RowShares.lean
 RowSharingInduction L4 open

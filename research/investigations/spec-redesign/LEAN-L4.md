@@ -4686,7 +4686,7 @@ surviving `r`. `RowEditShares` receives the correspondence facts of one
 access only, so it cannot prove facts about the earlier ones. The statement
 therefore takes the selection of the access's own location at `x.before` as
 a premise, and the row induction (#1334) supplies it by advancing through the
-accesses of an event and applying `RowEditShares` to each earlier access.
+accesses of an event and applying its access theorems to earlier accesses.
 Per kind of access, in accepted programs:
 
 - After reads only the store is the boundary store, and `targetsShared` with
@@ -4699,11 +4699,14 @@ Per kind of access, in accepted programs:
   theorem to each consumption for that holder.
 - An end take's length write follows the take and the write of its target.
   Its address is the one the first length read saved (`takeAddresses`), and
-  the write of the target is a binding that no selection reads.
+  the result goes to a whole binding. #1334 carries the window's selection
+  across the last-slot consumption (`RowPopShares`) and the result write
+  (`RowEditShares`) to supply the premise at the saved length address.
 - An exchange's second write follows the first. Both reads leave the store
   as it is, [OP-11] with decision `swap-excludes-possible-ancestry` excludes
   the first target being a proper ancestor of the second, so the second
-  target still selects the address its read saved.
+  target still selects the address its read saved. #1334 uses the first
+  write's prefix protection when replaying the selection of the second.
 
 The conclusion about the store after the access is stated under
 `rootTy` of that store, and the proved walk gives it under `rootTy` of the
@@ -4755,39 +4758,40 @@ an undeclared name that is no entry name. It then applies
 post-edit validity, no equality of descriptors, no `RowInvalidationSound` and
 no induction over nodes.
 
-The end take's consumption of its last slot and its length write are the
-statement `RowPopShares`, registered as open. Every other access of an end
-take, its reads and the write of its destination included, is covered by
-`RowEditShares`, which assumes of an end take only that its accesses are
-reads or write a whole binding (`popOnly`). The length write needs a fact
-that neither the static answer nor `CompareAt` gives. A surviving reference
-whose location ends in the window's part `next` or `free` is judged apart
-from the filled slots, so its test says nothing against a write of the
-length, and an empty range at the window selects no place, so `CompareAt`
-separates nothing from its base. The fact to supply is that no step of a
-surviving reference's location is a slot step of the window's storage at the
-place of the length write. Two sources were weighed. The facts #1334 holds
-before the access (`wordsKept` of the state before it) describe the
-descriptor words a reference reads, not whether its location can end in a
-part the judgment compares by other tests; it was judged not to give the
-fact (inferred, not proved). The soundness of the invalidation at the window
-(`RowInvalidationSound`) is unavailable to #1334's induction step, and #1139
-uses what #1334 delivers, so supplying it that way is circular. What remains
-for a location that ends in `next` or `free` is the judgment itself:
-[TYPE-10] makes a place that names a window's part no program's to reference,
-and `formationRejection` raises it through `accessRejection`. `partLocal` and
-`partAcrossTake` in `Fixtures/OwnershipCounterexamples.lean` write the
-program that would hold such a reference across the end take: a `Slots<u64>`
-with a spare slot, `r = &w.next` (or `&w.free`), the end take of `w`, and a
-read through `r`. Typing admits the formation with the element's type `u64`
-alone (`callsTyped`; none of the six other declared types tried), and the
-model's judgment rejects the program, with `TYPE-10 at node 1` at the
-formation and `REF-2 at node 3` at the read. The program is therefore no
-counterexample. The fixture covers a reference formed by `formRef`; that
-every other formation refuses such a place too is read from
-`formationRejection`, which raises `accessRejection` on the formed place.
-The empty
-range at the window has no source yet, and `RowPopShares` stays open.
+`RowPopShares` states preservation for the end take's last-slot consumption
+and length write. `RowEditShares` covers its reads and result binding. The
+filled-slot test can protect the holder's selections from the consumed slot.
+For the length write, the missing fact excludes every storage step of the
+holder at the shortened window, even one that selects an empty range. A
+cover can also depend on that descriptor through its selected slot or range
+base (`slotWordsKept`). Preservation by earlier accesses gives the selection
+immediately before the write. Even the last-slot consumption can have left
+the length and the holder's selection intact. Those facts do not relate the
+selection's descriptor reads to the forthcoming write. `RowInvalidationSound`
+would be circular as a source, because its proof (#1139) uses what #1334
+delivers.
+
+[TYPE-10] rules out forming a reference to `next` or `free`, even though both
+parts compare apart from the filled slots. `partLocal` and `partAcrossTake`
+in `Fixtures/OwnershipCounterexamples.lean` use a `Slots<u64>` with one spare
+slot, form `r = &w.next` or `r = &w.free`, then take the last element and read
+through `r`. The formation passes `callsTyped` at type `u64`. The judgment
+gives `TYPE-10` at formation and `REF-2` at the read. A direct empty range of
+the window is invalidated by the take even at offset zero. With different
+reference parameters, the existing `emptyAtTake` cases distinguish an
+unsupported positive apart answer for two aliases from a grounded answer
+for different windows. The length at the range's bound is still available
+after the slot consumption and result write in both cases. It is the length
+write that can lose the bound at the same base.
+
+A source for a future proof is the reason the judgment returned separation
+from the filled part. [WIN-2] compares a range and the filled part at the
+same window as overlapping. Where separation comes from an `apart` answer,
+`AtComparedCut` and the first clause of `CompareAt` protect the range base
+against the enclosing window. To finish, connect the surviving holder's
+static answer to that clause or to the appropriate structural comparison,
+then account for all storage steps of the known path and cover suffix and
+the cover's `slotWordsKept` obligation. `RowPopShares` stays open.
 
 ### Block E's corrections (#818)
 

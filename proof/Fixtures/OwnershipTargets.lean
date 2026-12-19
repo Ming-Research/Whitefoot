@@ -1662,17 +1662,28 @@ private def adjacentSelections : Option (Bool × Bool × Bool) := do
   adjacentSelections (some (true, true, true))
 
 private def takeSelection (L : Lowered) : Option (Bool × Bool × Bool × Bool × Bool) := do
-  let (m, f, .ok store _ _) ← stepAt L (1, 1) | none
+  let (m, f, .ok store events _) ← stepAt L (1, 1) | none
   let (st, _) ← rootFrame m
-  let (c, a, _) ← nodeAt? cells L.prog L.pr 1 1
+  let (c, a, node) ← nodeAt? cells L.prog L.pr 1 1
+  let some (.pop window dest) := node.evs.head? | none
   let out ← ((analyzeBody cells (L.pr 1) c.body).pass.outs[1]?).bind id
   let h ← out.holders.find? (·.name == "r")
   let some (.ref p) := m.store.root? (.binding f.act "p") | none
   let some (.range q []) := m.store.root? (.binding f.act "r") | none
   let some (.range q' []) := store.root? (.binding f.act "r") | none
   guard (q == q')
-  guard (wordAt m.store p Layout.len == some 1 && wordAt store p Layout.len == some 0)
   let val := ownAt L (1, 1)
+  let steps := rowAccesses st.reach f.point (L.rowAt f.point f.act) m.store (RowEvent.accesses events).length
+  let [_, _, _, take, put, shorten] := steps.drop (resolveAccesses c a window).length | none
+  let last := p.below [Layout.slots, 0]
+  guard (take.access.kind == .consume && take.access.place == last &&
+    take.before.holds last && !take.after.holds last &&
+    put.access.kind == .write && put.access.place == Place.binding f.act dest)
+  guard (shorten.access.kind == .write && shorten.access.place == p.below [Layout.len] &&
+    wordAt take.after p Layout.len == some 1 && wordAt shorten.before p Layout.len == some 1 &&
+    wordAt shorten.after p Layout.len == some 0 &&
+    shorten.before.root? (.binding f.act "r") == some (.range q []) &&
+    (Loc.path endRange).boundedAt cells val shorten.before f.act)
   guard (targetsShared cells val m.store (frameTypes L st.frames m.store) c.body f.act (fun _ => none) a)
   let kept := targetsShared cells val store (frameTypes L st.frames store) c.body f.act (fun _ => none) out
   return (p == q, endApart.holds cells val m.store f.act, h.invalid.isNone,
@@ -2011,6 +2022,7 @@ private def exchangeBindings (same : Bool) : Lowered :=
 
 private def exchangedBindings (same : Bool) : Option (Bool × Bool) := do
   let L := exchangeBindings same
+  guard (premisesHold L)
   let (_, f, .ok store _ _) ← stepAt L (0, 1) | none
   let expected := if same then [1, 2] else [2, 1]
   return ((firstUnrealized L).isNone,

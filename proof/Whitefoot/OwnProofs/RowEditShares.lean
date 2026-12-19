@@ -11,7 +11,7 @@ access. This file derives its premises for the access of a `RowEditShares`
 case and combines the conclusions.
 -/
 
-namespace Kernel.RowEditProof
+namespace Kernel.RowEditAccess
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
@@ -509,4 +509,4 @@ theorem rowEditShares : RowEditShares := by
     compare, select, roots.1, roots.2, shared, member, survives, valid, named, witness⟩
   exact k.conclude
 
-end Kernel.RowEditProof
+end Kernel.RowEditAccess

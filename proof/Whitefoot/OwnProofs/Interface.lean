@@ -1915,26 +1915,25 @@ kept (`RowAccess.Keeps`) also writes no descriptor word of a storage a cover
 selects a slot of, nor of a cover's range base (`slotWordsKept`).
 
 The selection of the access's own location in the store before the access
-is a premise (`CompareAt` asks for it), supplied by the row induction
-(#1334), which advances through the accesses of one event and applies this
-statement to each earlier one. It holds in an accepted program for four
-kinds of access:
+is a premise (`CompareAt` asks for it). The row induction (#1334) advances
+through the accesses of one event, using the applicable access theorem at
+each earlier access:
 - an access after reads only, where the store is the boundary store, by
   `targetsShared` and `RowComparison.operand`;
 - an assignment's write, after the consumption of its operands, which leave
   every descriptor word the selection reads as it was, because the holder of
   the written place survived them [OP-12, REF-2];
-- an end take's length write, after the take and the write of its target:
-  its address is the one its first read saved (`takeAddresses`) and the
-  write of the target is a binding;
+- an end take's length write uses the same selection premise in
+  `RowPopShares`. Its address is the one its first read saved
+  (`takeAddresses`). The induction must carry the window's selection
+  across the last-slot consumption and the write of the result binding;
 - an exchange's second write: both reads leave the store as it is, and
   [OP-11] excludes the first target being a proper ancestor of the second,
   so the second target still selects the address saved by its read.
 
-The access leaves the atomic statements' bindings as they are, a second
-premise: the declared types of the stack's roots are the same in the store
-after the access as before it, and the access is no write of the running
-activation's atomic binding. `stackRootTy` reads the type of an atomic
+The second premise keeps the stack's declared root types equal across
+the access and excludes a write to the running activation's atomic binder.
+`stackRootTy` reads the type of an atomic
 statement's state from the binders that hold it, so only a write of such a
 binder changes it: the begin of the statement writes its own, which also
 rebinds a reference of that name, and another frame of the same activation
@@ -1965,19 +1964,15 @@ def RowEditShares : Prop :=
 
 /-- The two accesses of an end take that write a place of the window: its
 consumption of the last slot and its length write, under the same premises as
-`RowEditShares`. The consumption passes the test of every place a surviving
-holder selects by the filled slots of the window (`CompareAt`), and the
-length write needs, besides, that no step of the holder's location is a slot
-step of the window's storage, which the static test of a surviving holder,
-`overlapsLoc` of its location and the window's filled slots being false or the
-location being at or above the window, does not give: a location that ends in
-the window's part `next` or `free` is judged apart from the filled slots,
-and an empty range at the window selects no place, so `CompareAt` separates
-nothing from it. [TYPE-10] gives it for a location that ends in `next` or
-`free`: `formationRejection` refuses a place that names a window's part, so no
-accepted formation has one. The induction step may not take it from the
-soundness of the invalidation at the window (`RowInvalidationSound`), and the
-empty range has no source yet. -/
+`RowEditShares`. `CompareAt` separates the consumed slot from the surviving
+holder's selections. The length write additionally needs to exclude storage
+steps of the holder's location at the window, including a step selecting an
+empty range. A step ending in `next` or `free` is apart from the filled slots
+but [TYPE-10] rejects its formation. A positive `apart` answer used for an
+empty range needs the comparison at the enclosing window and the holder's
+range base. Separation from the filled slots alone only protects against the
+consumption. The proof needs to connect the static survival answer to these
+stronger protections without using `RowInvalidationSound`. -/
 def RowPopShares : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty)
     (pre : List (Ev Ty)) (e : Ev Ty) (s : Store) (prior : List RowEvent) (G : TargetMap)
