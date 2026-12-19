@@ -1414,7 +1414,7 @@ theorem preserve (hseq : d.R.prog.sequential = true)
     obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := d.reached.1
     exact law
   have wf : rangesWellFormed x.before = true :=
-    (Bool.and_eq_true_iff.mp (rowPrefixReferences C P Ty d (rowPrefixBindings C P Ty d).1 x).2).2
+    (Bool.and_eq_true_iff.mp ((rowPrefixReferences C P Ty d (rowPrefixBindings C P Ty d).1).1 x).2).2
   obtain ⟨_, _, after⟩ := (RowEdit.rowEditWalk P Ty d.R.tc (d.R.val d.m d.f) (d.R.rootTy d.st.frames x.before) d.b
     d.f.act d.strand (d.m.originOf d.strand) d.st.reach x.row x.next x.before x.after x.access x.added
     h w law wf x.advance (RowEdit.selected_resolved survives.1 before)
