@@ -706,6 +706,25 @@ then takes are occupancy at the last binding, a statement beside
 statements of parts 4 and 5. The second and third facts of the list above
 become lemmas of the proof, not statements.
 
+Most selected slots are already counted filled by `RowSelected`. For a
+location that is a path, `locSelects` requires its one target to be the
+slot that `concretize` gives from the stored `head` and `cap`. `Loc.boundedAt`
+holds each subscript of the known prefix below its base's `len`, both in
+the store of the prefix (`Realizes.lean`, `Places.lean`). That this bound
+makes `filledEnd` count the slot is inferred for each storage kind. So
+`RowLastBinding`, `RowSelectionKept` and `rowSelected_at_finish` already
+carry occupancy to the end for such a slot. A cover is bounded only along
+its anchor, so a slot below a cover's known prefix needs
+`RowBindingOccupied` and the descriptor words that `wordsKept` adds. A slot
+that is itself an entry target needs no occupancy.
+
+Live roots are needed on entry as well as at the end. A holder the row does
+not bind has its slot counted filled on entry from its window's shape,
+which frame conjunct 1 gives only for a binding live in the input state.
+The probe `deadRooted` checked every state of each function's pass, the
+input states included, so `ValidRootsLive` is stated over all of them
+(`Realized.stateAt` and `Realized.outAt`).
+
 ## The frame invariant
 
 `frameAgrees` (`OwnProofs/Interface.lean`) says that one frame of an activation
