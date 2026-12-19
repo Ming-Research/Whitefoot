@@ -6732,6 +6732,29 @@ def holesAt (L : Lowered) (pt : Pt) : Option (List Place) := do
     finalFit (windowOverSlot s) (windowOverSlot s).pr 1 (if s then 0 else 1) "r" (Place.binding oneAct "w"))
   [some (false, true, true), some (false, true, true)]
 
+/-- Whether place `q`, where it is a slot of a storage, is among that
+storage's filled slots by the storage's descriptor in `s` (`filledEnd` and
+the subscript cell, as `windowShapedExcept` reads them). A place that is no
+slot passes. -/
+def slotFilled (s : Store) (rt : Root → Option T) (q : Place) : Bool :=
+  match q.path.reverse with
+  | j :: k :: rest =>
+    if k != Layout.slots then true else
+    let base : Place := ⟨q.root, rest.reverse⟩
+    match RowEdit.storageAt cells s rt base, descriptor s base with
+    | some t, some (n, h, c) => ((offsets 0 (filledEnd cells t n c)).map ((cells.subscript t).slot h c)).contains j
+    | _, _ => false
+  | _ => true
+
+/-- The descriptor words of each storage a selection holds a slot of, and of
+a range's base. -/
+def slotWords (w : RowSelection T) : List Place :=
+  let words := fun (b : Place) => [b.below [Layout.len], b.below [Layout.head], b.below [Layout.cap]]
+  (w.targets.filterMap fun q =>
+    match q.path.reverse with
+    | _ :: k :: rest => if k == Layout.slots then some (⟨q.root, rest.reverse⟩ : Place) else none
+    | _ => none).flatMap words ++ w.held.base.toList.flatMap words
+
 /-! #### Facts proposed beside `RowSelected`, over runs
 
 At each step that realizes its node, does not transfer and agrees on entry,
@@ -6744,7 +6767,13 @@ lies under the control's pending destination after every access
 (`RowPresent`); and at the row's end the selection fits but at that
 destination (`RowHeldFit`). Of the row, each target a reference parameter
 its row reaches was passed on entry holds a value or lies under that
-destination after every access (`RowEntryTargetsHeld`). -/
+destination after every access (`RowEntryTargetsHeld`). A selected place
+that is a slot is among its storage's filled slots at the binding
+(`RowBindingOccupied`) and at the end, but under that destination
+(`RowEndOccupied`). With an access that writes a descriptor word of a
+storage the selection holds a slot of, or of a range's base, counted as one
+that does not keep it, `rowFindings` finds no `RowInvalidationSound`
+(`KeepsSlotWords`). -/
 def rowFitFindings (L : Lowered) (vals : Vals) (m : Machine Pt) (st : Strand Pt) (f : Frame Pt) :
     List Finding :=
   let (fn, j) := f.point
@@ -6769,7 +6798,12 @@ def rowFitFindings (L : Lowered) (vals : Vals) (m : Machine Pt) (st : Strand Pt)
       let entriesHeld : List Finding :=
         if steps.all fun x => entryTargets.all fun q => x.after.holds q || ctl.pendingDest.any (·.covers q) then []
         else [("RowEntryTargetsHeld", here)]
-      entriesHeld ++ out.holders.flatMap fun h =>
+      let slotKeeps : KeepsTest := fun before x acc w =>
+        keepsAccess cells val before f.act st.id (m.originOf st.id) x acc w &&
+          (!acc.writes || !(slotWords w).any acc.place.covers)
+      let slotWordsKept := (rowFindings cells L vals m st f (some slotKeeps)).filterMap fun (k, w) =>
+        if k == "RowInvalidationSound" then some ("KeepsSlotWords", w) else none
+      entriesHeld ++ slotWordsKept ++ out.holders.flatMap fun h =>
         if h.invalid.isSome then [] else
         let root := Root.binding f.act h.name
         let binds := fun (es : List RowEvent) => es.any fun
@@ -6795,7 +6829,9 @@ def rowFitFindings (L : Lowered) (vals : Vals) (m : Machine Pt) (st : Strand Pt)
             (if ws.all fun w => heldFits cells x.after [] b h.name w.held then [] else
               [("RowBindingFits", s!"{here}: {h.name}")]) ++
             (if ws.all fun w => heldFits cells m.store [] b h.name w.held then [] else
-              [("RowBindingFitsOnEntry", s!"{here}: {h.name}")])
+              [("RowBindingFitsOnEntry", s!"{here}: {h.name}")]) ++
+            (if ws.all fun w => w.targets.all (slotFilled x.after (rootTy x.after)) then [] else
+              [("RowBindingOccupied", s!"{here}: {h.name}")])
           | none => []
         let later := match last with
           | some i => steps.drop (i + 1)
@@ -6804,8 +6840,11 @@ def rowFitFindings (L : Lowered) (vals : Vals) (m : Machine Pt) (st : Strand Pt)
           if later.all fun x => (selections x.after (x.prior ++ x.added)).all (present x.after) then []
           else [("RowPresent", s!"{here}: {h.name}")]
         let atEnd : List Finding :=
-          if (selections store evs).all fun w => heldFits cells store ctl.pendingDest b h.name w.held then []
-          else [("RowHeldFit", s!"{here}: {h.name}")]
+          (if (selections store evs).all fun w => heldFits cells store ctl.pendingDest b h.name w.held then []
+          else [("RowHeldFit", s!"{here}: {h.name}")]) ++
+          (if (selections store evs).all fun w => w.targets.all fun q =>
+              slotFilled store (rootTy store) q || ctl.pendingDest.any (·.covers q) then []
+          else [("RowEndOccupied", s!"{here}: {h.name}")])
         atBinding ++ kept ++ atEnd
     | _, _ => []
   | _, _ => []
@@ -6848,7 +6887,8 @@ def fitRuns : List (String × Lowered) :=
     let fs := fitRunFindings L
     if fs.isEmpty then none else some (n, fs))
   [("slotAtEntry 1", [("RowBindingFits", "function 1 node 1: s"), ("RowBindingFitsOnEntry", "function 1 node 1: s"),
-    ("RowHeldFit", "function 1 node 1: s")])]
+    ("RowBindingOccupied", "function 1 node 1: s"), ("RowHeldFit", "function 1 node 1: s"),
+    ("RowEndOccupied", "function 1 node 1: s")])]
 #eval expectNone "valid references rooted at a dead binding"
   (fitRuns.flatMap fun (n, L) => (deadRooted L).map (s!"{n}: " ++ ·))
 
