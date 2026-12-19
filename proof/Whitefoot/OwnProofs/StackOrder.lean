@@ -755,11 +755,13 @@ private theorem rowRefs [Code C P] {R : Realized C P Ty} {m : Machine P} {sid : 
   | false =>
     obtain ⟨_, pass⟩ := Joins.final_pass h.1.1 h.1.2.1 hb
     obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp hnd
-    exact runRefs { R := R, m := m, strand := sid, st := st, f := f, fn := fn, j := j, b := b,
-      node := node, input := st0, output := _, store := t, events := evs, ctl := ctl, reached := h,
-      running := run, point := hn, body := hb, atNode := hnd, ordinary := htr,
-      state := Realized.stateAt_of hb hi, out := Realized.outAt_of (R := R) hb (pass.atNode lt).after,
-      result := res } refs
+    exact runRefs
+      { R := R, m := m, strand := sid, st := st, f := f, fn := fn, j := j, b := b
+        node := node, input := st0, output := _, store := t, events := evs, ctl := ctl
+        reached := h, running := run, point := hn, body := hb, atNode := hnd, ordinary := htr
+        state := Realized.stateAt_of hb hi
+        out := Realized.outAt_of (R := R) hb (pass.atNode lt).after
+        result := res } refs
   | true =>
     have formed := nodeFormed_of_programFormed h.1.2.1 hat
     have single := SelfTransfer.singleton h.1.2.2.2.1 hb hnd formed htr
