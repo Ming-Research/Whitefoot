@@ -2347,10 +2347,12 @@ def stepActs {P : Type} (c : Ctx Ty) (fn : Nat) (prog : Program Ty) (nodeOf : P 
     accessesMatch c.tc val st before act ctl.pendingDest (RowEvent.accesses evs) (nodeAccesses c st0 node.evs) &&
     controlMatches c fn prog nodeOf val st0 node.evs store act ctl
 
-/-- A return may overwrite a live primitive or a copied update target
-because its old value has primitive shape [TYPE-1, OP-12]. Check that
-shape even for a value written earlier in this row, where the destination
-is exempt from `fitsAfter`. A vacant place needs no value to fit. -/
+/-- A control's result may overwrite a live primitive binding or a copied
+update target because its old value has primitive shape [TYPE-1, OP-12]: a
+call's return, a creation's or a further handle's handle, or a joined
+strand's result (`resultsLandDead`). Check that shape even for a value
+written earlier in this row, where the destination is exempt from
+`fitsAfter`. A vacant place needs no value to fit. -/
 def pendingFit (c : Ctx Ty) (store : Store) (st : AState Ty) (es : List (Ev Ty))
     (dests : List Place) : Bool :=
   let fit := fun t => !c.tc.primitive t ||
@@ -2360,7 +2362,7 @@ def pendingFit (c : Ctx Ty) (store : Store) (st : AState Ty) (es : List (Ev Ty))
       | some (.owned v) => fitsTy c.tc t v
       | _ => false
   match es.getLast? with
-  | some (.call _ _ _ (some x) false) | some (.share x _ _) =>
+  | some (.call _ _ _ (some x) false) | some (.share x _ _) | some (.handle x _) | some (.joinOne x) =>
     !(stateBeforeLast c st es).live.contains x || (c.body.decl? x).any fun d => fit d.1
   | some (.update p ..) => targetConsumed c p || (c.body.placeTy c.tc p).any fit
   | _ => true
