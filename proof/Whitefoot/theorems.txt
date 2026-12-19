@@ -664,7 +664,7 @@ MemberJoinOrder L12 open
 MemberJoinTransfers L12 open
 # Machine facts used by the prefix induction, #1133, #1134 and #1135 respectively.
 MemberFactsRestrict L12 proved memberFactsRestrict
-MemberBirths L12 open
+MemberBirths L12 proved memberBirths
 MemberOtherSteps L12 proved memberOtherSteps
 # #1132 proves the family. #1035 projects it in ConcurrencyProof/MemberPrefixes.lean.
 MemberPrefixPositions L12 open

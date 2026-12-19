@@ -225,10 +225,13 @@ the join itself open in the table.
 `ConcurrencyProof/MemberPrefixes.lean` derives `MemberPrefixesMatch`
 from `MemberPrefixPositions`. `ConcurrencyProof/MemberRestrict.lean`
 proves `MemberFactsRestrict`, the induction's premise that the same
-source facts hold at earlier machines. `ConcurrencyProof/MemberOtherSteps.lean`
+source facts hold at earlier machines. `ConcurrencyProof/MemberBirths.lean`
+proves `MemberBirths`, which supplies fresh identities and initial
+comparisons for new taken members. `ConcurrencyProof/MemberOtherSteps.lean`
 proves `MemberOtherSteps`, which preserves existing comparisons across
 every step other than the member's own strand step, including host
-production. Member births and the induction remain open.
+production. The [induction](LEAN-L12-PROOF.md#five-parts-of-the-prefix-proof)
+remains open.
 
 The statement that taking a permission changes no observable,
 `PermissionKeepsInOrder`, has two directions. Each final execution that

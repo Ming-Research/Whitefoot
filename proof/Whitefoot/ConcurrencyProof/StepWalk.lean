@@ -32,9 +32,11 @@ two steps, a production of a waiting call's outcome and a termination, compose
 the same operations and three of their own (`HostWalk`), and
 `StepWalk.source` proves the same of a step of any source.
 `ConcurrencyProof/MemberRestrict.lean` instantiates it for the facts of
-earlier accesses and the trace, `ConcurrencyProof/FrameStep.lean` for the
-frame statements, `OwnProofs/ConstantsKept.lean` for the named constants no
-step changes, and `ConcurrencyProof/OwnStep.lean` for the stepping strand's
+earlier accesses and the trace, `ConcurrencyProof/MemberBirths.lean` for the
+member keys and the records of new taken members,
+`ConcurrencyProof/FrameStep.lean` for the frame statements,
+`OwnProofs/ConstantsKept.lean` for the named constants no
+step changes, `ConcurrencyProof/OwnStep.lean` for the stepping strand's
 own record and the distinct identities of the strands, and
 `ConcurrencyProof/MemberOtherSteps.lean` for the object lifetimes and the
 releases each strand owes. `Reachability.lean`
