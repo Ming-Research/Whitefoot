@@ -1222,34 +1222,53 @@ private theorem event_clean {pre post : List (Ev Ty)} {e : Ev Ty} (split : d.nod
   have yes := event_not_rejected d.reached.1.1 (nodeAt_binding (d := d)) pre e post split
   rwa [(d.capturePositions pre).2.2.1]
 
-/-- The source location the formation chose in the incoming state, with
-the new holder's declaration and the type its selection has. -/
-private theorem binding_source {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store} {prior : List RowEvent}
-    {G : TargetMap} {holder : Holder Ty}
-    (before : d.boundary pre s prior) (split : d.node.evs = pre ++ e :: post)
-    (forms : d.formations pre e s prior)
-    (shared : targetsShared d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.b d.f.act G
-      (d.captures pre).input = true)
-    (member : holder ∈ (evStep d.context (d.captures pre).input e).1.holders)
-    (bound : holder.name ∈ e.boundRefs) :
-    ∃ (p : RPlace Ty) (sel : Sel) (reads : List (Nat × Place)) (l : Loc Ty) (t : Ty),
+/-- What the event's check recorded about one binder's formation. -/
+private theorem binding_formation {pre : List (Ev Ty)} {e : Ev Ty} {s : Store} {prior : List RowEvent}
+    {holder : Holder Ty} (forms : d.formations pre e s prior) (bound : holder.name ∈ e.boundRefs) :
+    ∃ (p : RPlace Ty) (sel : Sel) (reads : List (Nat × Place)) (t : Ty),
       e.formedPlace d.context holder.name = some p ∧
       captureSelection d.context (d.R.val d.m d.f) d.f.act (d.captures pre) (some s) e holder.name =
         some (s, sel, reads) ∧
       resolveFormation d.context (d.R.val d.m d.f) s d.f.act (d.captures pre).refs p = some sel ∧
-      l ∈ resolve (d.captures pre).input p ∧ l ∈ holder.targets ∧
-      TypedLocation d.context.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.f.act G l sel ∧
       d.b.decl? holder.name = some (t, .ref) ∧
-      RowEdit.selectionTyped d.R.tc s (d.R.rootTy d.st.frames s) t sel = true := by
-  have he : e ∈ d.node.evs := by simp [split]
-  have typed := (callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atNode) he).1
-  have formed := event_formed (d := d) he
-  have clean := event_clean (d := d) split
+      RowEdit.selectionTyped d.R.tc s (d.R.rootTy d.st.frames s) t sel = true ∧
+      RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s (d.R.rootTy d.st.frames s) d.f.act
+        (d.captures pre).refs p = some sel := by
   obtain ⟨p, sel, reads, place, capture, _, _, ⟨t, decl, layout⟩, fresh, _⟩ := forms _ bound
   obtain ⟨q, placeQ, resolved⟩ := capture_selection_place capture
   have eqq : q = p := Option.some.inj (placeQ.symm.trans place)
   rw [eqq] at resolved
-  obtain ⟨targets, ready, noDeref⟩ := formed_source typed formed clean member bound place
+  exact ⟨p, sel, reads, t, place, capture, resolved, decl, layout, fresh⟩
+
+/-- The formed place's source: the holder's targets, the validity of the
+source holder it starts through and that the written steps pass no
+reference. -/
+private theorem binding_ready {pre post : List (Ev Ty)} {e : Ev Ty} {holder : Holder Ty} {p : RPlace Ty}
+    (split : d.node.evs = pre ++ e :: post)
+    (member : holder ∈ (evStep d.context (d.captures pre).input e).1.holders)
+    (bound : holder.name ∈ e.boundRefs) (place : e.formedPlace d.context holder.name = some p) :
+    holder.targets = resolve (d.captures pre).input p ∧
+      FirstEvent.Ready d.context (d.captures pre).input p ∧ .deref ∉ (writtenSteps d.context p).2 := by
+  have he : e ∈ d.node.evs := by simp [split]
+  have typed : evTyped d.context.tc d.R.prog d.fn d.context.body e = true :=
+    (callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atNode) he).1
+  exact formed_source (c := d.context) (a := (d.captures pre).input) typed (event_formed (d := d) he)
+    (event_clean (d := d) split) member bound place
+
+/-- One location of the source in the incoming state, typed there. -/
+private theorem binding_location {pre : List (Ev Ty)} {e : Ev Ty} {s : Store} {prior : List RowEvent}
+    {G : TargetMap} {holder : Holder Ty} {p : RPlace Ty} {sel : Sel}
+    (before : d.boundary pre s prior) (he : e ∈ d.node.evs)
+    (shared : targetsShared d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.b d.f.act G
+      (d.captures pre).input = true)
+    (bound : holder.name ∈ e.boundRefs) (place : e.formedPlace d.context holder.name = some p)
+    (resolved : resolveFormation d.context (d.R.val d.m d.f) s d.f.act (d.captures pre).refs p = some sel)
+    (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s (d.R.rootTy d.st.frames s) d.f.act
+      (d.captures pre).refs p = some sel)
+    (ready : FirstEvent.Ready d.context (d.captures pre).input p)
+    (noDeref : .deref ∉ (writtenSteps d.context p).2) :
+    ∃ l ∈ resolve (d.captures pre).input p,
+      TypedLocation d.context.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.f.act G l sel := by
   have good := RowEdit.prefix_good (d := d) before.1
   have source : holder.name ∈ d.node.evs.flatMap Ev.boundRefs := List.mem_flatMap.mpr ⟨e, he, bound⟩
   have saved : ∀ name, p.root = .refParam name →
@@ -1263,12 +1282,8 @@ private theorem binding_source {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store}
     have user := d.formed_root_written he place root
     rw [← d.written_lookup before source user]
     exact prefix_newest path (d.cut_claims before) d.f.act name stored
-  obtain ⟨l, chosen, witness⟩ := source_location (c := d.context) (val := d.R.val d.m d.f)
-    (act := d.f.act) good shared ready noDeref saved lookup fresh
-  have mem : l ∈ holder.targets := by
-    rw [targets]
-    exact chosen
-  exact ⟨p, sel, reads, l, t, place, capture, resolved, chosen, mem, witness, decl, layout⟩
+  exact source_location (c := d.context) (val := d.R.val d.m d.f) (act := d.f.act)
+    good shared ready noDeref saved lookup fresh
 
 /-- The next store keeps every other root and holds the new reference
 in the binder. -/
@@ -1331,8 +1346,12 @@ private theorem binding_witness {pre : List (Ev Ty)} {e : Ev Ty} {s u : Store} {
   obtain ⟨post, events⟩ := after.1
   have split : d.node.evs = pre ++ e :: post := by simpa [List.append_assoc] using events.symm
   have he : e ∈ d.node.evs := by simp [split]
-  obtain ⟨p, sel, reads, l, t, place, capture, resolved, chosen, mem, witness, decl, layout⟩ :=
-    binding_source before split forms shared member bound
+  obtain ⟨p, sel, reads, t, place, capture, resolved, decl, layout, fresh⟩ := binding_formation forms bound
+  obtain ⟨targets, ready, noDeref⟩ := binding_ready split member bound place
+  obtain ⟨l, chosen, witness⟩ := binding_location before he shared bound place resolved fresh ready noDeref
+  have mem : l ∈ holder.targets := by
+    rw [targets]
+    exact chosen
   obtain ⟨kept, stored⟩ := binding_stored before after records split bound capture
   exact ⟨p, sel, ⟨heldOf sel, sel.places, l⟩, place, resolved, chosen, selects_held sel,
     binding_finish before he place chosen mem witness decl layout kept stored unique⟩
