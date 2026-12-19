@@ -484,7 +484,7 @@ WaitingDestApart L4 open
 # #1145 The state and handle writes after a creation
 CreateKeepsSuspended L4 open
 
-# #1147 OwnProofs/Aliasing.lean, using the segment law (#1083) and single-call coverage (#1148)
+# #1147 OwnProofs/Aliasing.lean, using the call's selection for its callee (#1148, OwnProofs/CallCover.lean)
 CallAliasing L4 open
 
 # #820 and #934 OwnProofs/Consequences.lean
@@ -629,7 +629,7 @@ MemberPlaceFrame L12 proved memberPlaceFrame
 # #1119 ConcurrencyProof/MemberLineage.lean
 MemberLineage L12 proved memberLineage
 # #1120 ConcurrencyProof/MemberPlaceSources.lean
-MemberPlaceSources L12 open
+MemberPlaceSources L12 proved memberPlaceSources
 # #1121 ConcurrencyProof/MemberOrdinaryPlaces.lean
 MemberOrdinaryPlaces L12 open
 # #1122 ConcurrencyProof/MemberObjectPlaces.lean
