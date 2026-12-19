@@ -2413,6 +2413,7 @@ private theorem EntryBindings.position (h : EntryBindings b store fresh args)
     subst y
     exact ⟨v, List.mem_of_mem_take (List.mem_of_getElem? he), by simp only [List.getElem?_map, he, Option.map_some]⟩
 
+omit [DecidableEq Ty] in
 /-- The machine binds a parameter's value at the parameter's own index. -/
 private theorem EntryBindings.at_param (h : EntryBindings b store fresh args)
     {k : Nat} {x : String} {t : Ty} {mode : BindMode} (hk : b.params[k]? = some (x, t, mode))
@@ -2821,12 +2822,13 @@ private def callOffset : Ev Ty → Nat
   | .update .. => 1
   | _ => 0
 
+omit [DecidableEq Ty] in
 /-- The written arguments and offset of an event that calls, in the
 shape `RowCallApart` reads them. -/
 private theorem callee_shape {e : Ev Ty} {fa : Nat} {ws : List (RPlace Ty)}
     (hc : e.callee = some (fa, ws)) {args : List (Arg Ty)} {off : Nat}
     (ha : args = callActuals e) (ho : off = callOffset e) :
-    match e with
+    match (generalizing := false) e with
     | .call _ actual _ _ false => args = actual ∧ off = 0
     | .update _ _ actual _ => args = actual ∧ off = 1
     | _ => False := by
