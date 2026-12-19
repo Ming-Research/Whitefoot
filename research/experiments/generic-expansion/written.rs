@@ -221,7 +221,7 @@ pub(super) fn capture(cx: &TypeContext<'_>, scope: &CheckContext<'_>, templates:
         for &binding in &group.bindings {
             let Argument::Function { declaration, application } = cx.finite_function_argument(scope, binding)?
             else {
-                *reader.names.unmodeled.entry("binding").or_default() += 1;
+                *reader.names.unmodeled.entry("binding".into()).or_default() += 1;
                 continue;
             };
             let kinds = reader.parameters(declaration);
@@ -246,10 +246,10 @@ pub(super) fn capture(cx: &TypeContext<'_>, scope: &CheckContext<'_>, templates:
             let nominal = matches!(tree.production(templates[group[0].target].node)?,
                                    Production::StructDecl | Production::EnumDecl);
             let unmodeled = match production {
-                Production::Call if postcondition => Some("postcondition"),
+                Production::Call if postcondition => Some("postcondition".to_owned()),
                 Production::Call | Production::FunctionArg => None,
                 _ if nominal => None,
-                _ => Some("other use"),
+                _ => Some(format!("other use {production:?}")),
             };
             if let Some(kind) = unmodeled {
                 *reader.names.unmodeled.entry(kind).or_default() += group.len();
@@ -257,7 +257,7 @@ pub(super) fn capture(cx: &TypeContext<'_>, scope: &CheckContext<'_>, templates:
             }
             if production == Production::Call && let Some(key) = cx.behavior_call_key(scope, node)? {
                 let Some(slot) = caller.parameters.iter().position(|(held, _)| *held == key) else {
-                    *reader.names.unmodeled.entry("bound slot").or_default() += 1;
+                    *reader.names.unmodeled.entry("bound slot".into()).or_default() += 1;
                     continue;
                 };
                 let possible = group.iter().map(|edge| templates[edge.target].declaration.index()).collect();
@@ -277,7 +277,7 @@ pub(super) fn capture(cx: &TypeContext<'_>, scope: &CheckContext<'_>, templates:
                     continue;
                 }
                 if !nominal && production == Production::Call && tree.argument_list(node)?.is_none() {
-                    *reader.names.unmodeled.entry("operand").or_default() += 1;
+                    *reader.names.unmodeled.entry(format!("operand {}", template.name)).or_default() += 1;
                     continue;
                 }
                 // A nongeneric nominal has its one instance. A constructor that
@@ -287,7 +287,8 @@ pub(super) fn capture(cx: &TypeContext<'_>, scope: &CheckContext<'_>, templates:
                 }
                 let args = reader.arguments(scope, node, &template.parameters)?;
                 if args.len() != template.parameters.len() {
-                    *reader.names.unmodeled.entry(if nominal { "nominal arity" } else { "arity" }).or_default() += 1;
+                    let kind = if nominal { "nominal arity" } else { "arity" };
+                    *reader.names.unmodeled.entry(format!("{kind} {}", template.name)).or_default() += 1;
                     continue;
                 }
                 if !sites.insert((caller.declaration, site, target)) {

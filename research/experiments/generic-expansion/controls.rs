@@ -257,3 +257,106 @@ fn only_the_last_assignment_overflows() {
         }
     }
 }
+
+// Decls: 0 main, 1 grow, 2 leaf, 3 other, 4 relay. Main fixes grow at one
+// closed site; grow names leaf with two vectors. The unrelated `other`
+// reaches leaf through relay from a closed site of its own.
+fn unrelated(with_other: bool) -> Graph {
+    let mut g = Graph::new(5);
+    let x = g.terms.atom(8);
+    let t = g.terms.param(1, 0);
+    let boxed = g.terms.intern(Term::Type(20, vec![t]));
+    let optional = g.terms.intern(Term::Type(21, vec![t]));
+    g.root(Origin::Ordinary(0), key(0, &[]));
+    g.apply(0, 10, key(1, &[x]));
+    g.apply(1, 11, key(2, &[boxed]));
+    g.apply(1, 12, key(2, &[optional]));
+    if with_other {
+        let boxed_x = g.terms.intern(Term::Type(20, vec![x]));
+        let r = g.terms.param(4, 0);
+        g.root(Origin::Ordinary(3), key(3, &[]));
+        g.apply(3, 13, key(4, &[boxed_x]));
+        g.apply(4, 14, key(2, &[r]));
+    }
+    g
+}
+
+#[test]
+fn an_unrelated_declaration_moves_only_the_pooled_verdict() {
+    for with_other in [false, true] {
+        let g = unrelated(with_other);
+        let full = g.complete().unwrap();
+        let eligible = g.eligible();
+        assert_eq!(eligible[&2].len(), if with_other { 2 } else { 1 });
+        assert_eq!(full.counts.minimum(&eligible), (2, if with_other { 1 } else { 2 }));
+        for limit in [Limit::A, Limit::B(2), Limit::C(1)] {
+            let walk = g.bounded(limit).unwrap();
+            // Only the pool's verdict depends on the unrelated declaration.
+            let refused = match limit {
+                Limit::A => true,
+                Limit::C(_) => !with_other,
+                Limit::B(_) => false,
+            };
+            assert_eq!(walk.excess.is_some(), refused, "{limit:?} with other {with_other}");
+            if let Some(excess) = &walk.excess {
+                assert_eq!(excess.target, 2);
+                assert_eq!(excess.vectors.len(), 2);
+                let origin = if matches!(limit, Limit::C(_)) { None } else { Some(Origin::Site(10)) };
+                assert_eq!(excess.origin, origin);
+                // Both refused vectors' paths start at grow's closed site.
+                let paths: BTreeSet<_> = walk.paths().into_iter().collect();
+                assert_eq!(paths, BTreeSet::from([vec![10, 11], vec![10, 12]]));
+            }
+            println!("unrelated\t{with_other}\t{limit:?}\t{}", if refused { "excess" } else { "complete" });
+        }
+    }
+}
+
+// Decls: 0 main, 1 fan, 2 leaf, 3.. one relay per closed site. A fan names
+// leaf with `width` vectors from one closed site; each of `others` closed
+// sites reaches leaf with one shared vector through its own relay.
+fn fan(width: usize, others: usize) -> Graph {
+    let mut g = Graph::new(3 + others);
+    let x = g.terms.atom(8);
+    let t = g.terms.param(1, 0);
+    g.root(Origin::Ordinary(0), key(0, &[]));
+    g.apply(0, 100, key(1, &[x]));
+    for i in 0..width {
+        let wrapped = g.terms.intern(Term::Type(20 + i, vec![t]));
+        g.apply(1, 200 + i, key(2, &[wrapped]));
+    }
+    for i in 0..others {
+        let relay = 3 + i;
+        let r = g.terms.param(relay, 0);
+        g.apply(0, 300 + i, key(relay, &[x]));
+        g.apply(relay, 400 + i, key(2, &[r]));
+    }
+    g
+}
+
+#[test]
+fn families_report_their_least_limits() {
+    for depth in 1..=6 {
+        // Each level doubles the vectors one origin brings to the next.
+        let g = chain(depth, &[1, 2], false);
+        let full = g.complete().unwrap();
+        let least = full.counts.minimum(&g.eligible());
+        assert_eq!(least, (1 << depth, 1 << depth));
+        assert_eq!(full.requests.len(), (1 << (depth + 1)) - 1);
+        println!("family\tchain\t{depth}\t{}\t{}\t{}", least.0, least.1, full.requests.len());
+    }
+    for width in 1..=6 {
+        // One origin's fan alone, then beside as many one-vector origins.
+        for others in [0, width] {
+            let g = fan(width, others);
+            let full = g.complete().unwrap();
+            let least = full.counts.minimum(&g.eligible());
+            // The relays' shared vector is distinct from every fanned one.
+            let vectors = width + usize::from(others > 0);
+            assert_eq!(least, (width, vectors.div_ceil(1 + others)), "width {width} others {others}");
+            assert_eq!(full.counts.union[&2].len(), vectors);
+            let name = if others == 0 { "fan" } else { "fan-beside-origins" };
+            println!("family\t{name}\t{width}\t{}\t{}\t{}", least.0, least.1, full.requests.len());
+        }
+    }
+}

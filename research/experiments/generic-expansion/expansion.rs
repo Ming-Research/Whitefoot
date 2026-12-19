@@ -11,7 +11,7 @@ use std::fmt::Write as _;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 pub(super) mod model;
-use model::{ConstError, Counts, Graph, Id, Key, Origin, Term, Terms};
+use model::{ConstError, Counts, Graph, Id, Key, Limit, Origin, Term, Terms};
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(super) enum Head {
@@ -52,13 +52,13 @@ pub(super) struct Names {
     pub const_types: HashMap<DeclarationId, IntegerType>,
     pub positions: BTreeMap<usize, (String, u64)>,
     // Written dependency edges this comparison does not model.
-    pub unmodeled: BTreeMap<&'static str, usize>,
+    pub unmodeled: BTreeMap<String, usize>,
     constructors: HashMap<Head, usize>,
 }
 
 impl Names {
     pub fn opaque(&mut self, terms: &mut Terms, kind: &'static str) -> Id {
-        *self.unmodeled.entry(kind).or_default() += 1;
+        *self.unmodeled.entry(kind.into()).or_default() += 1;
         self.intern(terms, Head::Unmodeled, vec![])
     }
 
@@ -105,6 +105,8 @@ struct Phase {
     bound_roots: BTreeSet<(usize, Key)>,
     seeds: Vec<(Origin, Key)>,
     predicted: Counts,
+    // The structural limits over the same graph, as written rows.
+    limits: Vec<String>,
     sites: usize,
     requests: usize,
     bodies: usize,
@@ -146,9 +148,70 @@ impl Phase {
                 phase.roots.insert((*site, key.clone()));
             }
         }
+        phase.limits = phase.limit_rows(graph, &full.counts);
         phase.terms = full.terms;
         phase.predicted = full.counts;
         phase
+    }
+
+    // The least K each pooled and per-origin limit accepts, for every target
+    // and for function targets, then the first refusal at fixed limits with
+    // the written sites of each refused vector's path.
+    fn limit_rows(&self, graph: &Graph, counts: &Counts) -> Vec<String> {
+        let eligible = graph.eligible();
+        let mut rows = Vec::new();
+        for (scope, functions) in [("all", false), ("functions", true)] {
+            let keep = |decl: &usize| !functions || self.names.callables.contains(decl);
+            let (mut b, mut c, mut outside) = (1, 1, 0);
+            for ((decl, origin), vectors) in counts.by_origin.iter().filter(|((decl, _), _)| keep(decl)) {
+                if !eligible.get(decl).is_some_and(|origins| origins.contains(origin)) {
+                    outside += 1;
+                }
+                b = b.max(vectors.len());
+            }
+            for (decl, vectors) in counts.union.iter().filter(|(decl, _)| keep(*decl)) {
+                let origins = eligible.get(decl).map_or(0, BTreeSet::len);
+                c = c.max(vectors.len().div_ceil(origins.max(1)));
+            }
+            let targets = counts.union.keys().filter(|decl| keep(*decl)).count();
+            let pairs = counts.by_origin.keys().filter(|(decl, _)| keep(decl)).count();
+            rows.push(format!("limits\t{scope}\t{b}\t{c}\t{targets}\t{pairs}\t{outside}"));
+        }
+        let place = |site: &usize| self.names.positions.get(site)
+            .map_or_else(|| format!("?{site}"), |(file, offset)| format!("{file}:{offset}"));
+        for limit in [Limit::A, Limit::B(2), Limit::B(4), Limit::B(8), Limit::C(1), Limit::C(2), Limit::C(4), Limit::C(8)] {
+            let row = match graph.bounded(limit) {
+                Err(error) => format!("walk\t{limit:?}\terror\t{}", place(&error.site)),
+                Ok(walk) => {
+                    let work = &walk.work;
+                    let mut row = format!("walk\t{limit:?}\t{}\t{}\t{}\t{}\t{}\t{}",
+                                          if walk.excess.is_some() { "excess" } else { "complete" },
+                                          work.distinct_keys, work.expanded_keys, work.expansions, work.edges,
+                                          walk.pending);
+                    if let Some(excess) = &walk.excess {
+                        let name = self.name_of(excess.target);
+                        let origin = match excess.origin {
+                            None => "pool".to_owned(),
+                            Some(Origin::Site(site)) => format!("site {}", place(&site)),
+                            Some(Origin::Ordinary(decl)) => format!("ordinary {}", self.name_of(decl)),
+                            Some(Origin::Symbolic(decl)) => format!("symbolic {}", self.name_of(decl)),
+                        };
+                        let paths: Vec<String> = walk.paths().iter()
+                            .map(|path| path.iter().map(place).collect::<Vec<_>>().join(">")).collect();
+                        write!(row, "\t{name}\t{}\t{origin}\t{}\t{}",
+                               u8::from(self.names.callables.contains(&excess.target)),
+                               excess.vectors.len(), paths.join(";")).unwrap();
+                    }
+                    row
+                }
+            };
+            rows.push(row);
+        }
+        rows
+    }
+
+    fn name_of(&self, decl: usize) -> &str {
+        self.names.functions.get(&decl).map_or("?", String::as_str)
     }
 
     // Checked arguments contain local inventory indices. Follow a child
@@ -174,7 +237,7 @@ impl Phase {
                             (Head::Result, vec![self.ty(cx, ok)?, self.ty(cx, err)?])
                         }
                         _ => {
-                            *self.names.unmodeled.entry("observed nominal").or_default() += 1;
+                            *self.names.unmodeled.entry("observed nominal".into()).or_default() += 1;
                             (Head::Unmodeled, vec![])
                         }
                     }
@@ -249,7 +312,7 @@ impl Phase {
     {
         // A key has no region axis. Count where the compiler's has one.
         if !values.region_arguments().is_empty() {
-            *self.names.unmodeled.entry("region axis").or_default() += 1;
+            *self.names.unmodeled.entry("region axis".into()).or_default() += 1;
         }
         let mut result = Vec::new();
         for (key, value) in values.entries() {
@@ -375,6 +438,10 @@ impl Phase {
                      self.sites, self.requests, self.terms.len(),
                      self.bodies, self.renamings, self.analyses, self.proof_roots).unwrap();
         };
+        for row in &self.limits {
+            let (kind, rest) = row.split_once('\t').unwrap();
+            writeln!(output, "{kind}\t{phase}\t{rest}").unwrap();
+        }
         if let Some(error) = &self.error {
             let value = error.value.map_or("overflow".into(), |n| n.to_string());
             let (file, offset) = self.names.positions.get(&error.site).cloned().unwrap_or_default();
@@ -621,7 +688,7 @@ pub(super) fn nominal(cx: &TypeContext<'_>, site: NodeId, target: DeclarationId,
             return Ok(());
         }
         let Some(&owner) = phase.names.owners.get(&site.index()) else {
-            *phase.names.unmodeled.entry("observed nominal site").or_default() += 1;
+            *phase.names.unmodeled.entry("observed nominal site".into()).or_default() += 1;
             return Ok(());
         };
         let source = Key { target: owner, args: phase.arguments(cx, caller)? };
@@ -633,7 +700,7 @@ pub(super) fn nominal(cx: &TypeContext<'_>, site: NodeId, target: DeclarationId,
         } else if phase.name == "preflight" && arrival.0.args.iter().any(|t| phase.terms.is_open(*t)) {
             // Selector preflight forms each postcondition's symbolic
             // signature; its discovery itself takes concrete instances only.
-            *phase.names.unmodeled.entry("preflight symbolic nominal").or_default() += 1;
+            *phase.names.unmodeled.entry("preflight symbolic nominal".into()).or_default() += 1;
         } else {
             phase.observed_nominals.insert(arrival);
         }
