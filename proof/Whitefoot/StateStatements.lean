@@ -90,15 +90,16 @@ def SourceFactsHold : Prop :=
 
 /-- STATE-2's local invariant row: a local invariant's relation, once
 derived by a sound derivation, holds at its point, where what it reads holds
-values there. -/
+values there. Use the same input constraint for the read sources and
+the witness that the preceding acts delivered to this point. -/
 def LocalInvariantHolds : Prop :=
   ∀ (σ : StateSetting) (derives : State σ → Obligation → Bool) (st : State σ) (inv : LocalInvariant)
-    (site : String) (a : ArrivalAt σ),
+    (site : String) (a : ArrivalAt σ) (out : SValuation → Prop),
     StateLaws σ → DerivesSound σ derives → st.WellFormed = true →
     st.bindingsApart (Stated.rel inv.rel).names = true →
-    ReadsAvailable σ st a [.rel inv.rel] →
+    ReadsAvailable σ st a [.rel inv.rel] out →
     ReadsHeld σ st a (st.readsFor [.rel inv.rel]) →
-    ∀ v, CoversUnder σ st a v →
+    ∀ v, out v → CoversUnder σ st a v →
       ∃ w, CoversUnder σ (st.localInvariant derives inv site) a w ∧ KeepsInputs st v w
 
 /-- The forms a state carries hold under a valuation, in the frame of the
@@ -151,31 +152,34 @@ next-header input whose state covers it, which differs from the previous
 header arrival only at the places the header lists as written and keeps the
 input each join before the loop took, with the counted binder at the lower
 endpoint's value and then at the previous binder plus one, below the upper
-endpoint; at each, every summary names the path its root holds, and the
-reads of the endpoints and of the invariants, in the state each batch is
-derived in, hold values. -/
+endpoint. The incoming state supplies a path for each live holder.
+An expired binding keeps its contents without a usable path. The reads
+of the endpoints and of the invariants hold values where each batch is
+derived. -/
 inductive HeaderArrival (σ : StateSetting) (entering : State σ) (h : HeaderInfo) (nexts : List (State σ)) :
-    ArrivalAt σ → SValuation → Prop
+    State σ → ArrivalAt σ → SValuation → Prop
   | base (a : ArrivalAt σ) (v : SValuation) :
       CoversUnder σ entering a v → CarriedHold σ entering v a.entry a.store a.history →
-      BinderHolds σ h entering a false → SummaryHolds σ entering h (h.withSummaries a v) a →
+      BinderHolds σ h entering a false → SummaryInputs σ entering entering h v a →
       ReadsHeld σ entering a (entering.valueReads h.endpoints) →
       ReadsHeld σ (baseBatchState entering h) a ((baseBatchState entering h).readsFor h.stated) →
-      HeaderArrival σ entering h nexts a v
-  | next (prev a : ArrivalAt σ) (st : State σ) (u v : SValuation) :
-      HeaderArrival σ entering h nexts prev u → st ∈ nexts →
+      HeaderArrival σ entering h nexts entering a v
+  | next (previous : State σ) (prev a : ArrivalAt σ) (st : State σ) (u v : SValuation) :
+      HeaderArrival σ entering h nexts previous prev u → st ∈ nexts →
       CoversUnder σ st a v → KeepsInputs entering u v →
       UnwrittenKept σ entering h prev a → BinderHolds σ h entering a true →
       NextBinder entering h prev a → TookKept entering prev a →
-      SummaryHolds σ entering h (h.withSummaries a v) a →
+      SummaryInputs σ entering st h v a →
       ReadsHeld σ (nextBatchState st h) a
         ((nextBatchState st h).readsFor h.stated ++ (nextBatchState st h).valueReads h.endpoints) →
-      HeaderArrival σ entering h nexts a v
+      HeaderArrival σ entering h nexts st a v
 
 /-- STATE-5, the skeleton's first instance of a step staying covered: an
 arbitrary iteration of a loop. Where its invariants' formation, base batch
 and every next-header batch are derived by a sound derivation, the header's
-state covers the arrival at the header in every iteration. -/
+state covers the arrival at the header in every iteration. The invariant
+reads use the output constraint of this edge, including the choices
+already made at enclosing headers. -/
 def HeaderCoversEveryIteration : Prop :=
   ∀ (σ : StateSetting) (derives : State σ → Obligation → Bool) (entering : State σ) (h : HeaderInfo)
     (formed : Option Failure) (nexts : List (State σ)) (a : ArrivalAt σ),
@@ -183,10 +187,11 @@ def HeaderCoversEveryIteration : Prop :=
     entering.WellFormed = true → (∀ s ∈ nexts, s.WellFormed = true) → h.formedIn entering nexts = true →
     (headerValues σ derives entering h).bindingsApart (h.stated.flatMap Stated.names).eraseDups = true →
     headerRejection derives h formed entering nexts = none →
-    ReadsAvailable σ (headerValues σ derives entering h) a h.stated →
-    ∀ v, HeaderArrival σ entering h nexts a v →
+    ∀ input v (out : SValuation → Prop), out v → HeaderArrival σ entering h nexts input a v →
+      ReadsAvailable σ (headerValues σ derives entering h) a h.stated
+        (FromHeader entering input h a out) →
       ∃ w, CoversUnder σ (header σ derives entering h) a w ∧ KeepsInputs entering v w ∧
-        SummaryHolds σ entering h w a ∧
+        SummaryFrom σ entering input h v w a ∧
         CarriedHold σ (header σ derives entering h) w a.entry a.store a.history
 
 /-- CALL-6, the skeleton's second instance of a step staying covered: the

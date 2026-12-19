@@ -99,10 +99,16 @@ inductive Capture where
   | all
   deriving DecidableEq, Repr
 
-def Capture.operands : Capture → List String
-  | .interval _ l h parent => l :: h :: parent.toList
+def Capture.positions : Capture → List String
+  | .interval _ l h _ => [l, h]
   | .page i | .segment i => [i]
   | _ => []
+
+def Capture.parent? : Capture → Option String
+  | .interval _ _ _ parent => parent
+  | _ => none
+
+def Capture.operands (c : Capture) : List String := c.positions ++ c.parent?.toList
 
 def Capture.mode? : Capture → Option RangeMode
   | .plain => none
@@ -156,6 +162,18 @@ structure FormalReads where
 
 def FormalReads.rows (d : FormalReads) := d.reads ++ d.writes
 
+/-- The name of the input for this particular header target. Only
+the target delivered by a live binding has a capture at this name. -/
+abbrev TargetChoice := String
+
+/-- Range selectors after the ordinary storage path. A cover retains
+its anchor and any finite suffix used to reach a further selection. -/
+inductive RangeStep where
+  | range | page | segment | segAll | cover
+  deriving DecidableEq, Repr
+
+def choiceReads (choice : Option TargetChoice) := choice.toList
+
 /-- One path of a reference's symbolic value [REF-1]: under its condition, a
 root of the state, the version that root had where the reference was formed,
 whose content the path's steps select their parts in, and the path. -/
@@ -168,10 +186,17 @@ structure RefTarget where
   /-- For a plain reference below a projected formal, the capture
   mapping the logical first step to a physical place. -/
   projection : Option String := none
+  choice : Option TargetChoice := none
+  /-- A header replaces a subrange's parent with an opaque capture.
+  Keep the resolved selector steps leading to it for later headers. -/
+  parentSteps : Option (List RangeStep) := none
+  /-- On a header's source description, L4's cover at this range
+  also admits further slices below it [REF-1]. -/
+  coversSlices : Bool := false
   deriving DecidableEq, Repr
 
 def RefTarget.operands (t : RefTarget) : List String :=
-  t.capture.operands ++ t.projection.toList
+  t.capture.operands ++ t.projection.toList ++ choiceReads t.choice
 
 /-- A selected element is stored either under the ordinary backing
 root or at an offset of a formal's private projection. For a subrange
@@ -206,6 +231,11 @@ inductive SVal where
   /-- A reference's value: a finite set of paths, each with its condition
   [REF-1]. -/
   | ref (targets : List RefTarget)
+  /-- The binding survives invalidation, independently of its usable paths. -/
+  | summary (targets : List RefTarget)
+  /-- A mapped read requires the same active target as a write. The
+  conditions include every join between the header and the read. -/
+  | guarded (targets : List RefTarget) (source : Option String)
   deriving DecidableEq
 
 /-- What a write leaves at and below the place it writes [STATE-3]: a written
@@ -238,7 +268,7 @@ inductive Ver where
   | region (old : String) (src : RangeSource) (row : RowRegion)
   /-- The new version under a condition, and the old one under the others
   [STATE-3]. -/
-  | cond (c : Cond) (chosen other : String)
+  | cond (c : Cond) (choice : Option TargetChoice) (chosen other : String)
   /-- A joined version: the version the input taken passes, under that
   input's conditions [STATE-4]. -/
   | joined (join : String) (inputs : List String)
@@ -259,6 +289,10 @@ inductive LayoutQuery where
 /-- What chapter 11's state reads from other chapters beyond what the
 relation language reads. -/
 structure StateSetting extends RelSetting where
+  /-- The base, ordered elements and selecting key sets of the last range
+  binding. A setting without binding history cannot witness a capture absent
+  from the store. -/
+  rangeBinding : History → Root → Option (Place × List Place × List Place) := fun _ _ => none
   /-- The prelude's `Bool`, the type of a truth value (appendix A, L13). -/
   truth : Ty
   /-- The cells used by L4 to resolve REF-4 selectors, when this

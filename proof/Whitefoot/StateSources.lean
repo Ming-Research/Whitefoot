@@ -47,20 +47,23 @@ version along one path is one value, so `name` then names the older value
 again; a new read, being a read, gets its type's facts [STATE-2]. -/
 def readVer (st : State σ) (name ver : String) (path : SPath) : State σ :=
   let path := path.canonical st.canon
-  match path, st.node? ver with
-  | [], some ⟨_, .ver (.value x), _⟩ => st.alias name x
-  | _, some n =>
-    let same := st.nodes.find? fun m =>
-      match m.kind with
-      | .val (.read u q) => u == ver && q == path
-      | _ => false
-    match same with
-    | some m => st.alias name m.name
+  match (st.tyOf ver).bind (fun t => pathTy σ t path) with
+  | none => st
+  | some ty =>
+    let whole := match path, st.node? ver with
+      | [], some ⟨_, .ver (.value x), _⟩ =>
+        if (st.tyOf x).any (σ.sameTy ty) then some x else none
+      | _, _ => none
+    match whole with
+    | some x => st.alias name x
     | none =>
-      match pathTy σ n.ty path with
-      | some ty => st.addValue name (.read ver path) ty
-      | none => st
-  | _, none => st
+      let same := st.nodes.find? fun m =>
+        match m.kind with
+        | .val (.read u q) => u == ver && q == path && σ.sameTy ty m.ty
+        | _ => false
+      match same with
+      | some m => st.alias name m.name
+      | none => st.addValue name (.read ver path) ty
 
 -- spec STATE-3 18d539ec46601c5f
 /-- The value of a place, named `name`: the read of its root's version along
@@ -586,7 +589,8 @@ def mapLeg (st : State σ) (m : ReadMap) (x ref : String) (t : RefTarget)
   else if isRange && us.any (fun reads => reads.all fun u => match u.term with
     | .measure (.deref _) "len" => true
     | _ => false) then (st, m, some ref)
-  else if !st.knownSelection m x ref t atEntry activation ver then
+  else if !st.knownSelection m x ref t atEntry activation ver ||
+      (!isRange && !((st.tyOf ver).bind fun base => pathTy σ base t.path).any (σ.sameTy target)) then
     let fresh := st.unused ("observation " ++ name)
     let i : ReadInput := ⟨fresh, x, atEntry⟩
     (st.addNode fresh (.val .own) ty, { m with inputs := i :: m.inputs }, some fresh)
@@ -606,6 +610,16 @@ def mapLeg (st : State σ) (m : ReadMap) (x ref : String) (t : RefTarget)
     let st := st.readVer key ver t.path
     (st, m, some (st.canon key))
 
+/-- A header binding may still have its old contents after invalidation.
+Expose a read only while the binding has a selected target. -/
+def guardRead (st : State σ) (ts : List RefTarget) (src : Option String) : State σ × Option String :=
+  match ts, src.bind st.tyOf with
+  | [], _ => (st, src)
+  | _, none => (st, none)
+  | _, some ty =>
+    let key := st.unused ("guarded " ++ src.getD "")
+    (st.addNode key (.val (.guarded ts src)) ty, some key)
+
 /-- The two legs are independent. Only an explicit entry version
 can authorize an entry read. The length belongs to the capture. -/
 def mapSelections (st : State σ) (m : ReadMap) (x ref : String) (t : RefTarget)
@@ -620,15 +634,58 @@ def mapSelections (st : State σ) (m : ReadMap) (x ref : String) (t : RefTarget)
       else
         let z := st.unused ("length " ++ ref)
         (st.addValue z (.extent (st.canon ref)) (σ.int 64 false), some z)
+    let guards := if t.choice.isNone && t.cond.isEmpty then [] else [t]
+    let (st, current) := st.guardRead guards current
+    let (st, initial) := st.guardRead guards initial
+    let (st, len) := st.guardRead guards len
     (st, { m with
       deref := fun y => if y == x then current else m.deref y
       entryDeref := fun y => if y == x then initial else m.entryDeref y
       length := fun y => if y == x then len else m.length y })
   | _, _ => (st, m)
 
-/-- Read the named bindings and the selections having one target at
-the requested versions. A referent of several paths has no single
-value and contributes no replacement. -/
+/-- Several header paths can name different root versions.
+Only a checked choice permits a frame observation in that case. -/
+def hasAlternatives (st : State σ) (ref : String) : Bool :=
+  match st.targetsOf st.nodes.length ref with
+  | t :: u :: ts => (t :: u :: ts).all fun a => a.choice.isSome
+  | _ => false
+
+def readsTarget (st : State σ) (ref : String) : Bool :=
+  (st.singleTarget ref).isSome || st.hasAlternatives ref
+
+/-- A read through alternatives uses the same private input as an
+independent observation. The two stores supply separate inputs. -/
+def mapAlternatives (st : State σ) (m : ReadMap) (x ref : String)
+    (entryVers : String → Option String) : State σ × ReadMap :=
+  if !st.hasAlternatives ref then (st, m) else
+  match (st.tyOf (st.canon ref)).bind σ.referent with
+  | none => (st, m)
+  | some ty =>
+    let ts := st.targetsOf st.nodes.length ref
+    let isRange := ts.all (·.capture != .plain)
+    let ty := if isRange then σ.projectionTy ty else ty
+    let (s, m) := [false, true].foldl (fun (acc : State σ × ReadMap) atEntry =>
+      let (s, m) := acc
+      let version := if atEntry then entryVers else st.rootVer
+      if (m.requested x atEntry).any List.isEmpty ||
+          !ts.all (fun t => (version t.root).any st.isVer) then acc
+      else
+        let name := s.unused ("observation " ++ ref)
+        let m := { m with inputs := ⟨name, x, atEntry⟩ :: m.inputs }
+        let m := if atEntry then
+            { m with entryDeref := fun y => if y == x then some name else m.entryDeref y }
+          else { m with deref := fun y => if y == x then some name else m.deref y }
+        (s.addNode name (.val (.guarded ts none)) ty, m)) (st, m)
+    if !isRange || ((m.deref x).isNone && (m.entryDeref x).isNone) then (s, m)
+    else
+      let z := s.unused ("length " ++ ref)
+      let s := s.addNode z (.val (.extent (s.canon ref))) (σ.int 64 false)
+      let (s, len) := s.guardRead ts (some z)
+      (s, { m with length := fun y => if y == x then len else m.length y })
+
+/-- Read a single target from its version, or a choice between
+header paths from the requested store of the frame. -/
 def valuesFor (st : State σ) (xs : List String) (entryVers : String → Option String := fun _ => none)
     (requests : Option (List ReadUse) := none) : State σ × ReadMap :=
   let m : ReadMap := { requests, shadowed := fun y => (st.names.lookup y).isSome }
@@ -649,7 +706,7 @@ def valuesFor (st : State σ) (xs : List String) (entryVers : String → Option 
             let initial := (entryVers t.root).map fun ev => (ev, versionReadName ev t.path)
             st.mapSelections m x ref t initial (versionReadName tv t.path) true
           | none => (st, m)
-        | none => (st, m)
+        | none => st.mapAlternatives m x ref entryVers
       | none => acc
     | none => acc) (st, m)
 
@@ -738,7 +795,7 @@ def valueReads (st : State σ) (xs : List String) : List Term :=
     | some r =>
       match st.rootVer r with
       | some ver =>
-        if ((st.readInto (st.readKey ver []) r []).singleTarget (st.readKey ver [])).isSome then [.name x, .deref (.name x)]
+        if (st.readInto (st.readKey ver []) r []).readsTarget (st.readKey ver []) then [.name x, .deref (.name x)]
         else [.name x]
       | none => []
     | none => []
@@ -761,7 +818,7 @@ end State
 /-- Whether the reads `valuesFor` makes of names hold values at an arrival,
 over its store and no valuation: each name in scope whose root has a version
 has a root whose place holds a content, and where `valuesFor` reads the
-name's referent, its value being a reference of one path, the place the
+name's referent, the place the
 reference held there names holds one. -/
 def heldAt (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (xs : List String) : Bool :=
   xs.all fun x =>
@@ -771,7 +828,7 @@ def heldAt (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (xs : List Str
       | some ver, some p =>
         match a.store.get? p with
         | some h =>
-          if ((st.readInto (st.readKey ver []) r []).singleTarget (st.readKey ver [])).isSome then
+          if (st.readInto (st.readKey ver []) r []).readsTarget (st.readKey ver []) then
             match h with
             | .ref q _ => (a.store.get? q).isSome
             | _ => true
@@ -1115,7 +1172,7 @@ def placementFresh (st : State σ) (root : String) : Bool :=
   (st.rootVer root).isNone && !st.has (entryVerName root) &&
     st.nodes.all fun n =>
       match n.kind with
-      | .val (.ref ts) => ts.all (·.root != root)
+      | .val (.summary ts) | .val (.ref ts) => ts.all (·.root != root)
       | .val (.slot _ src _) | .val (.projection _ src)
       | .ver (.slots _ src _ _) | .ver (.region _ src _) => src.root != root
       | _ => true
@@ -1181,6 +1238,9 @@ def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
   | .declare _ root v ver => st.fresh ver && st.placementFresh root && st.readsVal v
   | .write root place w ver =>
     st.fresh ver && st.capturePath root place && st.writeReads w &&
+      (match place, w with
+       | [], .value x => (st.versionType root []).any fun ty => (st.tyOf (st.canon x)).any (σ.sameTy ty)
+       | _, _ => true) &&
       ((st.projectionOf root).isNone || (match place with | .index _ :: _ => true | _ => false))
   | .through ref place w ver =>
     let targets := st.targetsOf st.nodes.length ref
@@ -1240,13 +1300,15 @@ variable {σ : StateSetting}
 /-- A current version must already exist, since a later allocation of
 its name would change the root's content. A branch expands a row's
 operands and a whole read reuses a stored value directly. Both can put
-these names in facts, so they must name values. `readsOlder` checks
-their age independently. -/
+these names in facts, so they must name values. A reusable read, including
+one occupying its canonical name, must carry the selected type. -/
 def nodeKinds (st : State σ) : Bool :=
   st.roots.all (fun rv => st.isVer rv.2) &&
     st.nodes.all fun n => match n.kind with
       | .val (.row _ args) => args.all st.isVal
-      | .ver (.value x) => st.isVal x
+      | .ver (.value x) => st.isVal x && (st.tyOf x).any (σ.sameTy n.ty)
+      | .val (.read ver path) =>
+        st.isVer ver && ((st.tyOf ver).bind fun ty => pathTy σ ty path).any fun ty => σ.sameTy ty n.ty
       | _ => true
 
 -- spec STATE-1 6b86ef172e8ca499
