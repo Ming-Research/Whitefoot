@@ -1,0 +1,25 @@
+name: Check the merge verification App ID
+
+on:
+  push:
+    branches: ['wf-try/**']
+
+permissions: {}
+
+jobs:
+  app-id:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Compare the workflow variable with the publishing App ID
+        env:
+          WHITEFOOT_AGENTS_APP_ID: ${{ vars.WF_AGENTS_APP_ID }}
+        run: |
+          if [ -z "$WHITEFOOT_AGENTS_APP_ID" ]; then
+            echo 'WF_AGENTS_APP_ID is absent from the workflow context'
+            exit 1
+          fi
+          if [ "$WHITEFOOT_AGENTS_APP_ID" != 5944320 ]; then
+            echo 'WF_AGENTS_APP_ID differs from the ming-research-app ID'
+            exit 1
+          fi
+          echo 'WF_AGENTS_APP_ID is visible and matches ming-research-app (5944320)'
