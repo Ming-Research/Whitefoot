@@ -119,7 +119,7 @@ end FixtureRows
 
 example : ExpandedArguments → LookupUnique → LookupByRoleOnly → LookupExtendsResolve →
     PlacementDecides → ConstArgumentSources → InventorySources → ModuleReportSources →
-    ModuleVerdictSources → ScopeTypeSources := scopeTypeSources_of
+    ModuleVerdictSources → RawExchangeSources → ScopeTypeSources := scopeTypeSources_of
 
 namespace MemberScope
 

@@ -156,7 +156,7 @@ theorem part (decls : Declarations inv) (h : ArgumentType inv ctx nc t)
     simp only [placeStepTys] at mem
     split at mem
     all_goals first
-      | exact nomatch mem
+      | (simp at mem; done)
       | (obtain ⟨v, hv, e⟩ := List.mem_map.mp mem
          cases e
          first
@@ -1229,7 +1229,7 @@ private theorem questions (decls : Declarations inv) (rows : RowsInDomain sc.pr 
     · intro y hy u eq
       split at hy
       all_goals first
-        | exact nomatch hy
+        | (simp at hy; done)
         | (obtain ⟨t, ht, hy⟩ := List.mem_flatMap.mp hy
            have hv := ownedIn (giveAt _ (by assumption)) ht
            split at hy
@@ -1266,9 +1266,7 @@ private theorem questions (decls : Declarations inv) (rows : RowsInDomain sc.pr 
       · obtain ⟨q, b, bs, r, p, hk⟩ : ∃ q b bs r p, stmt.kind = .letDestr q b bs r p true :=
           ⟨_, _, _, _, _, by assumption⟩
         have hm := (atom (a := .move p) decls locals (h.destr i stmt hi q b bs r p true hk)).run {}
-        first
-          | exact movePlaced hm y hy u eq
-          | (simp only at hy; exact movePlaced hm y hy u eq)
+        exact movePlaced hm y hy u eq
       · obtain ⟨e, he, hy⟩ := List.mem_flatMap.mp hy
         have atoms := atomAt i stmt hi e he
         cases e with
@@ -1300,7 +1298,7 @@ private theorem questions (decls : Declarations inv) (rows : RowsInDomain sc.pr 
           · rcases List.mem_append.mp hy with hy | hy
             · split at hy
               all_goals first
-                | exact nomatch hy
+                | (simp at hy; done)
                 | (split at hy
                    · exact nomatch hy
                    · obtain ⟨t, ht, rfl⟩ := List.mem_map.mp hy
@@ -2655,6 +2653,7 @@ theorem ofReports (ea : ExpandedArguments) (unique : LookupUnique) (lr : LookupB
     (res : LookupExtendsResolve)
     (decides : PlacementDecides) (consts : ConstArgumentSources)
     (inventory : InventorySources) (reports : ModuleReportSources) (verdicts : ModuleVerdictSources)
+    (raws : RawExchangeSources)
     {pr l3 sel p u} (passed : ModulesPass pr l3 sel p u)
     (rows : RowsInDomain pr l3)
     {m f d} (hm : m ∈ p.unitModules) (hd : (f, d) ∈ moduleDecls p m) :
@@ -2695,7 +2694,7 @@ theorem ofReports (ea : ExpandedArguments) (unique : LookupUnique) (lr : LookupB
       exact (known _ (callRecord v hc get)).1
   have typed := values decls rows localInputs
   have clear := ((original m hm).2.declarations f d hd).type9
-  have valid := questions decls rows localInputs reads.field (rawExchangeTypes ea reads)
+  have valid := questions decls rows localInputs reads.field (raws pr l3 sel p u passed m hm f d hd)
   refine ⟨typed, placements decides decls (fun q s mem => valid (q, s) mem) clear,
     writtenConst (inv := inv) lr unique current ?_⟩
   intro dst selected src
@@ -2720,10 +2719,11 @@ placement conclusion is required of the source records. -/
 theorem scopeTypeSources_of (ea : ExpandedArguments) (unique : LookupUnique)
     (lr : LookupByRoleOnly) (res : LookupExtendsResolve) (decides : PlacementDecides)
     (consts : ConstArgumentSources) (inventory : InventorySources)
-    (reports : ModuleReportSources) (verdicts : ModuleVerdictSources) : ScopeTypeSources := by
+    (reports : ModuleReportSources) (verdicts : ModuleVerdictSources) (raws : RawExchangeSources) :
+    ScopeTypeSources := by
   intro pr l3 sel p u passed _ rows
   exact fun _ hm _ _ hd =>
-    L3.Scope.ofReports ea unique lr res decides consts inventory reports verdicts
+    L3.Scope.ofReports ea unique lr res decides consts inventory reports verdicts raws
       passed rows hm hd
 
 end Kernel

@@ -513,6 +513,20 @@ modules. This includes every TYPE-9 question needed by ScopeTypeSources. -/
 def ModuleReportSources : Prop :=
   ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u → L3.OriginalReports pr l3 p u
 
+/-- The type written as a raw exchange argument of a declaration, a
+function argument naming the exchange with its own type argument, lies in
+the declaration's domain [FN-2, FN-3, TYPE-9]. -/
+def RawExchangeTypes (sc : NameScope) (inv : Inventory) : Prop :=
+  ∀ pt owner q site, (pt, owner, q, site) ∈ rawExchanges sc id → ∀ u, q.placed = .value u →
+    L3.ArgumentType inv (boundsOf sc sc.d) (constBinders sc.d.header.generics).length u
+
+/-- Module acceptance expands each raw exchange argument of a unit
+declaration within its scope. -/
+def RawExchangeSources : Prop :=
+  ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u →
+    ∀ m ∈ p.unitModules, ∀ f d, (f, d) ∈ moduleDecls p m →
+      L3.RawExchangeTypes (NameScope.of pr l3 p m f d) (Inventory.ofProgram pr l3 p)
+
 /-- Part 4c resolves initializers and actual names before ArgumentsPass
 is available. -/
 def ModuleResolutionSources : Prop :=
