@@ -154,30 +154,6 @@ private theorem boundSoFar_append (act : ActId) (prior added : List RowEvent) :
       rw [step, ih]
   exact append added [] (prior.foldl add [])
 
-variable {Ty : Type} [DecidableEq Ty]
-
-private theorem captureEvent_names (c : Ctx Ty) (val : Valuation) (act : ActId)
-    (before : Nat → Option Store) (s : CaptureState Ty) (e : Ev Ty) :
-    (captureEvent c val act before s e).rev.map RefCapture.name =
-      e.boundRefs.reverse ++ s.rev.map RefCapture.name := by
-  simp [captureEvent, List.map_reverse, List.map_map, Function.comp_def]
-
-private theorem captureFold_names (c : Ctx Ty) (val : Valuation) (act : ActId)
-    (before : Nat → Option Store) (s : CaptureState Ty) (evs : List (Ev Ty)) :
-    ((evs.foldl (captureEvent c val act before) s).rev.map RefCapture.name).reverse =
-      (s.rev.map RefCapture.name).reverse ++ evs.flatMap Ev.boundRefs := by
-  induction evs generalizing s with
-  | nil => simp
-  | cons e evs ih =>
-    rw [List.foldl_cons, ih, captureEvent_names]
-    simp [List.reverse_append, List.append_assoc]
-
-private theorem nodeCaptures_names (c : Ctx Ty) (val : Valuation) (act : ActId)
-    (before : Nat → Option Store) (a : AState Ty) (evs : List (Ev Ty)) :
-    (nodeCaptures c val act before a evs).map RefCapture.name = evs.flatMap Ev.boundRefs := by
-  simpa [nodeCaptures, capturesThrough, List.map_reverse] using
-    captureFold_names c val act before ⟨a, 0, 0, []⟩ evs
-
 end Prefixes
 
 section OtherBindings

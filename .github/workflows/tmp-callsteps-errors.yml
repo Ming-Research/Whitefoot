@@ -30,12 +30,10 @@ jobs:
       - name: Build the modules CallSteps imports
         env:
           WHITEFOOT_CHECK_TIMEOUT: 1500
-        run: >-
-          perl .github/run-check.pl tmp-callsteps-imports bash -c
-          'cd proof && lake build Whitefoot.OwnProofs.Interface Whitefoot.OwnProofs.Consequences
-          Whitefoot.OwnProofs.Joins Whitefoot.OwnProofs.NodeAcceptance Whitefoot.OwnProofs.Overlap
-          Whitefoot.OwnProofs.RowCreate Whitefoot.OwnProofs.Store Whitefoot.OwnProofs.Waiting
-          Whitefoot.RelProofs'
+        run: |
+          mods=$(sed -n 's/^import //p' proof/Whitefoot/OwnProofs/CallSteps.lean | tr '\n' ' ')
+          echo "imports: $mods"
+          perl .github/run-check.pl tmp-callsteps-imports bash -c "cd proof && lake build $mods"
       - name: Elaborate CallSteps with every error printed
         env:
           WHITEFOOT_CHECK_TIMEOUT: 1500
