@@ -6741,7 +6741,9 @@ entry to the node (`RowBindingFitsOnEntry`); after it, or from the row's
 start where the row does not bind it, each selected place holds a value or
 lies under the control's pending destination after every access
 (`RowPresent`); and at the row's end the selection fits but at that
-destination (`RowHeldFit`). -/
+destination (`RowHeldFit`). Of the row, each target a reference parameter
+its row reaches was passed on entry holds a value or lies under that
+destination after every access (`RowEntryTargetsHeld`). -/
 def rowFitFindings (L : Lowered) (vals : Vals) (m : Machine Pt) (st : Strand Pt) (f : Frame Pt) :
     List Finding :=
   let (fn, j) := f.point
@@ -6761,7 +6763,12 @@ def rowFitFindings (L : Lowered) (vals : Vals) (m : Machine Pt) (st : Strand Pt)
       let steps := rowAccesses st.reach f.point (L.rowAt (fn, j) f.act) m.store (RowEvent.accesses evs).length
       let present := fun (s : Store) (w : RowSelection T) =>
         w.targets.all fun q => s.holds q || ctl.pendingDest.any (·.covers q)
-      out.holders.flatMap fun h =>
+      let entryTargets := b.params.flatMap fun (x, _, md) =>
+        if md == .ref && b.inRow x then heldTargets m.store (.binding f.act (entryName x)) else []
+      let entriesHeld : List Finding :=
+        if steps.all fun x => entryTargets.all fun q => x.after.holds q || ctl.pendingDest.any (·.covers q) then []
+        else [("RowEntryTargetsHeld", here)]
+      entriesHeld ++ out.holders.flatMap fun h =>
         if h.invalid.isSome then [] else
         let root := Root.binding f.act h.name
         let binds := fun (es : List RowEvent) => es.any fun
