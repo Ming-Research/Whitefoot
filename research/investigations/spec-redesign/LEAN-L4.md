@@ -630,34 +630,72 @@ node ends with (`controlMatches`).
    `slotAtEntry 1` as well. Since a formation may follow a write, these runs
    do not make it a fact.
 
+**Occupancy, on `38f1cbd8e`.** The `proof` check of `38f1cbd8e`
+([run 50486432490](https://github.com/Ming-Research/Whitefoot/actions/runs/50486432490),
+2026-12-19) held three more expectations of `rowFitFindings` over the same
+runs:
+
+- at the last binding of a valid output holder, each selected place that is a
+  window's slot is among the slots its storage's `len`, `head` and `cap`
+  count filled (`slotFilled`) in the store the binding leaves
+  (`RowBindingOccupied`);
+- at the row's end each such place is counted filled or lies under the
+  pending destination (`RowEndOccupied`). Both fail only at
+  `slotAtEntry 1`, function 1 node 1, so the check fires on the
+  counterexample and nowhere else;
+- with `keepsAccess` strengthened to refuse a write of a descriptor word of a
+  storage the selection holds a slot of, or of a range's base (`slotWords`),
+  `rowFindings` finds no `RowInvalidationSound` (`KeepsSlotWords`). No run
+  writes such a word while such a selection is held, so this shows only that
+  the stronger test refuses no run, not that it catches one.
+
+**A binding's fit is not the fact to state.** `evTyped` judges no value that
+an assignment or initialization writes (its last case), and realization
+judges shapes only at the step's end (`fitsAfter`). A node may therefore
+write a value not of its type's shape and overwrite it before its end, and a
+formation between the two sees it. The first fact of the list above holds
+over the runs, but no premise makes it hold (inferred from the definitions;
+no run shows it). What a formation does establish is each subscript's bound
+against its actual base's `len` (`formationStep`), so the descriptor counts
+the slot filled. Occupancy, not fit, is the robust fact at a binding.
+
 **What a proof of `RowHeldFit` reads.** For each place `q` a valid holder
 selects at the end, where no pending destination covers `q`:
 
-- in the activation, `q` lies in an own-mode binding `x`. Its fit is
-  projected from `x`'s (`RowLiveFit`) along `q`'s typed position. This
-  needs `x` live in the output state, the fourth fact, and `q` holding a
-  value, the second. A typed position does not ask that a slot be occupied
-  (`typeAtPath`, `RowEdit.route`);
-- under a reached entry target `e` not rooted at a constant, the fit is
-  projected from `e`'s (`RowEntryTargetsFit`). The two typed positions are
-  composed from the common root (`RowEntriesTyped`, `holderTyped`). `q`
-  must hold a value;
+- in the activation, `q` lies in an own-mode binding `x`. `x` is live in the
+  output state: no valid reference variable has a location rooted at a dead
+  own-mode binding (the fourth fact, a static fact of the pass). `q`'s fit
+  is projected from `x`'s (`RowLiveFit`) along `q`'s typed position
+  (`Held.qualified`, `Loc.knownTyped`). A typed position needs every slot
+  above its last one present (`RowEdit.route`). Where the last position is a
+  slot, the window has its shape and the descriptor counts the slot filled,
+  so it holds a value;
+- under a reached entry target `e` not rooted at a constant, the same
+  projection from `e`'s fit (`RowEntryTargetsFit`), with the two typed
+  positions composed from the common root (`RowEntriesTyped`,
+  `holderTyped`);
 - otherwise, outside the activation, every write of the row lies under a
-  reached `writes` entry (`writesUnderRow`). `q` keeps its value from where
-  the walk starts, the binding or the row's entry, except under the
-  outermost reached targets inside it. There the end's fit of `q` but at
-  the row holes (`RowSelected`) is completed by each target's own fit. A
-  target that is a window's slot needs the slot counted as filled. The
-  window's descriptor words lie under no reached target, so they are those
-  of the walk's start. There `q` fits whole, and the target holds a value
-  by the third fact, so the slot was filled. A constant is never written,
-  and its places keep their start values.
+  reached `writes` entry (`writesUnderRow`, proved). `q` holds the value it
+  had on entry to the row, except under the outermost reached targets inside
+  it. On entry `q` fits. The holder's formation chain leads through
+  `RowPrefixBindings` to a reference valid on entry, whose selection fits
+  there (frame conjunct 6). The descriptor words a subscript reads lie under
+  no reached target, so `formationStep`'s bound holds on entry too. Each
+  reached target inside `q` fits at the end (`RowEntryTargetsFit`). One that
+  is a slot is counted filled by the words it had on entry, where it held a
+  value (frame conjunct 4). A constant is never written.
 
-The second fact is kept access by access by what `RowAccess.Keeps` already
-says. `keepsTests` excludes a consumption of the place or an ancestor and
-a write of a proper ancestor. A marked take lies at the pending destination
-(`accessMatches`). A write at or under the place leaves it holding a value.
-It starts from entry agreement or from the first fact.
+Occupancy at the end comes from occupancy at the last binding. For a holder
+the row does not bind, it comes from entry (`RowEntryHolder` and frame
+agreement). Each later access keeps it if `RowAccess.Keeps` excludes writes
+of the descriptor words of each storage the selection holds a slot of, and of
+a range's base. `selectionReads` today has the words along the location's
+known prefix only. It leaves out a slot below a cover's known prefix and the
+target of a reference reached through a dereference. The facts the proof
+then takes are occupancy at the last binding, a statement beside
+`RowLastBinding`, and live roots, a static statement. It also takes the
+statements of parts 4 and 5. The second and third facts of the list above
+become lemmas of the proof, not statements.
 
 ## The frame invariant
 
