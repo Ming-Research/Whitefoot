@@ -205,3 +205,129 @@ mod research_probes {
         part_28 = 28
     );
 }
+
+/// One accepted case, on a thread whose stack is the compiler driver's
+/// eight times over, so a failure is the compiler's and not the test
+/// thread's stack.
+fn case_generates(sources: &[PathBuf], index: usize) {
+    let Some(path) = sources.get(index).cloned() else {
+        return;
+    };
+    let shown = path.display().to_string();
+    let failures = std::thread::Builder::new()
+        .stack_size(64 * 1024 * 1024)
+        .spawn(move || generation_failures(&path))
+        .expect("the case's thread starts")
+        .join()
+        .unwrap_or_else(|_| vec![format!("{shown}: the compilation panicked")]);
+    assert!(failures.is_empty(), "{shown}:\n{}", failures.join("\n"));
+}
+
+macro_rules! cases {
+    ($sources:expr, $($name:ident = $index:literal),* $(,)?) => {
+        $(
+            #[test]
+            fn $name() {
+                case_generates(&$sources, $index);
+            }
+        )*
+    };
+}
+
+mod accept_case {
+    use super::*;
+    cases!(
+        accept_cases(),
+        case_6 = 6,
+        case_14 = 14,
+        case_22 = 22,
+        case_30 = 30,
+        case_38 = 38,
+        case_46 = 46,
+        case_54 = 54,
+        case_62 = 62,
+        case_70 = 70,
+        case_78 = 78,
+        case_86 = 86,
+        case_94 = 94,
+        case_102 = 102,
+        case_110 = 110,
+        case_118 = 118,
+        case_126 = 126,
+        case_134 = 134,
+        case_142 = 142,
+        case_150 = 150,
+        case_158 = 158,
+        case_166 = 166,
+        case_174 = 174,
+        case_182 = 182,
+        case_190 = 190,
+        case_198 = 198,
+        case_206 = 206,
+        case_214 = 214,
+        case_222 = 222,
+        case_230 = 230,
+        case_238 = 238,
+        case_246 = 246,
+        case_254 = 254,
+        case_262 = 262,
+        case_270 = 270,
+        case_278 = 278,
+        case_286 = 286,
+        case_294 = 294,
+        case_302 = 302,
+        case_310 = 310,
+        case_318 = 318,
+        case_326 = 326,
+        case_334 = 334,
+        case_342 = 342,
+        case_350 = 350,
+        case_358 = 358,
+        case_366 = 366,
+        case_374 = 374,
+        case_382 = 382,
+        case_390 = 390,
+        case_398 = 398,
+        case_406 = 406,
+        case_414 = 414,
+        case_422 = 422,
+        case_430 = 430,
+        case_438 = 438,
+        case_446 = 446,
+        case_454 = 454,
+        case_462 = 462,
+        case_470 = 470,
+        case_478 = 478,
+        case_486 = 486,
+        case_494 = 494,
+        case_502 = 502,
+        case_510 = 510,
+        case_518 = 518,
+        case_526 = 526,
+        case_534 = 534,
+        case_542 = 542,
+        case_550 = 550,
+        case_558 = 558,
+        case_566 = 566,
+        case_574 = 574,
+        case_582 = 582,
+        case_590 = 590,
+        case_598 = 598,
+        case_606 = 606,
+        case_614 = 614,
+        case_622 = 622,
+        case_630 = 630,
+        case_638 = 638,
+        case_646 = 646,
+        case_654 = 654,
+        case_662 = 662,
+        case_670 = 670,
+        case_678 = 678,
+        case_686 = 686,
+        case_694 = 694,
+        case_702 = 702,
+        case_710 = 710,
+        case_718 = 718,
+        case_726 = 726
+    );
+}
