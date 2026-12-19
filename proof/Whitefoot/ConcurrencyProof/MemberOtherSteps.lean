@@ -610,7 +610,9 @@ private theorem relWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env s (R
           cases e : st.pending with
           | nil => exact absurd e (List.ne_nil_of_mem hq')
           | cons => rfl
-        exact owed.tail hp base.life (by simp [record.completed, nonempty]) writes q' hq'
+        refine owed.tail hp base.life ?_ ?_ q' hq'
+        · simp [record.completed, nonempty]
+        · exact writes
   row := by
     intro a r code t evs ctl y h _
     exact ((h.store t).emit _ _).calm (calm_claims _ _)
