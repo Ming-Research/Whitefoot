@@ -15,8 +15,10 @@ import Fixtures.Walk
 import Fixtures.ConcurrencyCases
 import Fixtures.FirstCase
 import Fixtures.FirstCaseStates
+import Fixtures.SecondCase
 import Fixtures.RootPlaces
 import Fixtures.FirstCaseCorners
+import Fixtures.SpawnResultRelease
 import Fixtures.FirstCaseProgress
 import Fixtures.FirstCaseSafety
 import Fixtures.FirstCaseDivision
@@ -26,10 +28,10 @@ import Fixtures.OverlapStall
 import Fixtures.WaitingChild
 import Fixtures.RaceByEvents
 import Fixtures.Relations
-import Fixtures.IntervalTheory
 import Fixtures.States
 import Fixtures.SourceStates
 import Fixtures.ArrayLayout
+import Fixtures.SpawnJoins
 import Fixtures.RelationCorners
 import Fixtures.Certificates
 import Fixtures.CertificatesTesting
@@ -62,6 +64,8 @@ import Fixtures.ConstSources
 import Fixtures.Chapter6Testing
 import Fixtures.VerdictInputs
 import Fixtures.TypeInterface
+import Fixtures.BindingApplicationProbes
+import Fixtures.Roots
 import Fixtures.EntryChecks
 import Fixtures.Probes
 import Fixtures.FloatVectors

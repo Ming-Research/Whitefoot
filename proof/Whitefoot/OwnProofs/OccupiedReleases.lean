@@ -42,23 +42,11 @@ private theorem put_root {s t : Store} {p : Place} {v : Option Held} (h : s.put 
 section
 variable {r : StrandReach} {s t : Store} {a : Access} {row next : Row P} {added : List RowEvent}
 
-private theorem effect (h : RowAdvance r row s a added next t) :
-    (t = s ∧ (a.kind = .write → ∃ v, s.get? a.place = some v)) ∨
-    ∃ v, s.put a.place v = some t ∧ (v = none → a.kind = .consume) := by
-  cases h with
-  | read ha _ _ => exact .inl ⟨rfl, by simp [ha]⟩
-  | consume ha _ _ hp => exact .inr ⟨none, hp, by simp [ha]⟩
-  | write _ _ hp => exact .inr ⟨_, hp, by simp⟩
-  | claim _ _ hg _ hp =>
-    split at hp
-    · exact .inl ⟨(Option.some.inj hp).symm, fun _ => ⟨_, hg⟩⟩
-    · exact .inr ⟨_, hp, by simp⟩
-
 private theorem advance_present (act : ActId) (h : RowAdvance r row s a added next t)
     {live : String → Prop} (hl : ∀ x, live x → present act s x) :
     ∀ x, advance act live a x → present act t x := by
   intro x hx
-  rcases effect h with ⟨rfl, hg⟩ | ⟨v, hp, hv⟩
+  rcases h.storeEffect with ⟨rfl, hg⟩ | ⟨v, hp, _, hv⟩
   · rcases hx with ⟨hw, he⟩ | ⟨hold, _⟩
     · obtain ⟨w, hw'⟩ := hg hw
       rw [he] at hw'
@@ -90,7 +78,7 @@ private theorem unchanged (h : RowAdvance r row s a added next t) {root : Root}
   by_cases hn : root = a.place.root
   · have hr : a.kind = .read := by simpa [Access.writes, hn] using hq
     cases h <;> subst a <;> first | rfl | contradiction
-  · rcases effect h with ⟨rfl, _⟩ | ⟨_, hp, _⟩
+  · rcases h.storeEffect with ⟨rfl, _⟩ | ⟨_, hp, _, _⟩
     · rfl
     obtain ⟨w, rfl, _⟩ := put_root hp
     exact Store.root?_setRoot_other _ _ hn

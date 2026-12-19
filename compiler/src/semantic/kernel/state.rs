@@ -212,8 +212,9 @@ impl<'f> State<'f> {
     }
 
     /// The backedges into the loop header `block`, from reachable blocks,
-    /// in the order of `block`'s incoming edges: its next-header inputs
-    /// [STATE-5].
+    /// in the order of `block`'s incoming edges. A counted loop's shared
+    /// update has one such edge for all its next-header inputs.
+    #[cfg(test)]
     pub(crate) fn back_edges(&self, block: IrBlockId) -> Vec<EdgeId> {
         self.graph
             .incoming
@@ -258,6 +259,14 @@ impl<'f> State<'f> {
     /// Records the checked type a value a source formed is read at.
     pub(crate) fn note_type(&mut self, value: ValueId, ty: CheckedType) -> Result<(), StateFailure> {
         self.values.note_type(value, ty)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn wait_parameter(&mut self, ty: CheckedType) -> Result<ValueId, StateFailure> {
+        let ordinal = u32::try_from(self.values.nodes().len()).map_err(|_| StateFailure("too many values".to_owned()))?;
+        let value = self.values.intern(Node::WaitParameter(ordinal));
+        self.note_type(value, ty)?;
+        Ok(value)
     }
 
     /// The checked type an analysis-phase type names.

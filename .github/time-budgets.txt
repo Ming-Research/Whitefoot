@@ -323,8 +323,13 @@ proof-conformance               10         10         10         10          10 
 proof-runs                      45         45         45         45          45          -      -
 proof-syntax                    10         10         10         10          10          -      -
 
-# sanitizers.yml: the corpus target under one sanitizer, building its test
-# binary, as one conformance shard of three or the rest of the target.
+# sanitizers.yml: the corpus test executable's build, then one conformance
+# shard of three or the rest of the target under one sanitizer.
+# The new row uses the three paired candidate runs in
+# research/investigations/test-economy/merge-rounds.md (24 successful builds).
+compiler/test-build-sanitized-corpus 155    165        110        165         165         -      -
+
+# The test rows were set when the build was part of the same timed stage.
 # Provisional until 20 runs are recorded on a class: 1.5 times the first run's
 # slowest job (conformance 276 s, programs 315 s, on epyc-7763). Every class with
 # 20 or more runs was set by the former rule on 2026-10-23. xeon-8573c, with 13

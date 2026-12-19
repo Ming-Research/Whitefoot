@@ -132,18 +132,29 @@ theorem stepRealizes_ok {P : Type} {tc : TypeCells Ty} {val : Valuation} {prog :
     {nodeOf : P → Option (Nat × Nat)} {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat} {st : Store}
     {act : ActId} {store : Store} {evs : List RowEvent} {ctl : Control P}
     {before : Nat → Option Store}
-    (h : stepRealizes tc val prog nodeOf pr fn j st act before (.ok store evs ctl) = true) :
+    {frames : List (Frame P)} (h : stepRealizes tc val prog nodeOf pr fn j st act before frames (.ok store evs ctl) = true) :
     ∃ c st0 node, nodeAt? tc prog pr fn j = some (c, st0, node) ∧
-      stepActs c fn prog nodeOf val st act before st0 node store evs ctl = true ∧
+      stepActs c fn prog nodeOf frames val st act before st0 node store evs ctl = true ∧
       stepLeaves c prog val st act before st0 node store evs ctl = true := by
-  unfold stepRealizes at h
+  unfold stepRealizes stepRealizesAt at h
   cases hn : nodeAt? tc prog pr fn j with
   | none => rw [hn] at h; simp at h
   | some x =>
     obtain ⟨c, st0, node⟩ := x
     rw [hn] at h
     simp only [Bool.and_eq_true] at h
-    exact ⟨c, st0, node, rfl, h.1, h.2⟩
+    exact ⟨c, st0, node, rfl, h.1.1, h.1.2⟩
+
+/-- Each successful row checked the sources at their own boundaries. -/
+theorem stepRealizes_sources {P : Type} {tc : TypeCells Ty} {val : Valuation} {prog : Program Ty}
+    {nodeOf : P → Option (Nat × Nat)} {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat} {st : Store}
+    {act : ActId} {store : Store} {evs : List RowEvent} {ctl : Control P}
+    {before : Nat → Option Store} {frames : List (Frame P)} {c : Ctx Ty} {a : AState Ty} {n : Node Ty}
+    (h : stepRealizes tc val prog nodeOf pr fn j st act before frames (.ok store evs ctl) = true)
+    (hn : nodeAt? tc prog pr fn j = some (c, a, n)) :
+    rowSources c prog val st (stackRootTy prog nodeOf frames) act before ⟨a, 0, 0, []⟩ n.evs = true := by
+  simp only [stepRealizes, stepRealizesAt, hn, Bool.and_eq_true] at h
+  exact h.2
 
 /-- A defined step that realizes its node ends with a control a realized step
 ends with, or a concurrent one (`Control.concurrent`). -/
@@ -151,7 +162,7 @@ theorem stepRealizes_controls {P : Type} {tc : TypeCells Ty} {val : Valuation} {
     {nodeOf : P → Option (Nat × Nat)} {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat} {st : Store}
     {act : ActId} {store : Store} {evs : List RowEvent} {ctl : Control P}
     {before : Nat → Option Store}
-    (h : stepRealizes tc val prog nodeOf pr fn j st act before (.ok store evs ctl) = true) :
+    {frames : List (Frame P)} (h : stepRealizes tc val prog nodeOf pr fn j st act before frames (.ok store evs ctl) = true) :
     (ctl.realizable || ctl.concurrent) = true := by
   obtain ⟨c, st0, node, _, hacts, _⟩ := stepRealizes_ok h
   unfold stepActs at hacts
@@ -223,7 +234,7 @@ theorem stepRealizes_realizable {P : Type} {tc : TypeCells Ty} {val : Valuation}
     {nodeOf : P → Option (Nat × Nat)} {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat} {st : Store}
     {act : ActId} {store : Store} {evs : List RowEvent} {ctl : Control P}
     {before : Nat → Option Store} (hseq : prog.sequential = true)
-    (h : stepRealizes tc val prog nodeOf pr fn j st act before (.ok store evs ctl) = true) :
+    {frames : List (Frame P)} (h : stepRealizes tc val prog nodeOf pr fn j st act before frames (.ok store evs ctl) = true) :
     ctl.realizable = true := by
   obtain ⟨c, st0, node, hn, hacts, _⟩ := stepRealizes_ok h
   unfold stepActs at hacts
@@ -247,7 +258,7 @@ theorem realizes_at {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCells 
     {val : Machine P → Frame P → Valuation} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
     (hreal : RealizesProgram c env tc pr prog nodeOf val) (hrun : RunningFrame c env m s st f) :
     ∃ fn j, nodeOf f.point = some (fn, j) ∧
-      stepRealizes tc (val m f) prog nodeOf pr fn j m.store f.act (rowStoreBefore c m st f)
+      stepRealizes tc (val m f) prog nodeOf pr fn j m.store f.act (rowStoreBefore c m st f) st.frames
         (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true := by
   unfold RealizesProgram at hreal
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, hsteps, _⟩ := hreal
@@ -553,7 +564,7 @@ theorem Realized.ins_of_stateAt {C P : Type} [Code C P] {R : Realized C P Ty} {f
       simp only [Option.bind_some, id, Option.some.injEq] at ha
       rw [ha]
 
-/-- The parts of what a step leaves (`stepLeaves`), each by its clause. -/
+/-- The clauses of `stepLeaves` independent of the old value at a pending result. -/
 theorem stepLeaves_parts {P : Type} {c : Ctx Ty} {prog : Program Ty} {val : Valuation} {st : Store}
     {act : ActId} {st0 : AState Ty} {node : Node Ty} {store : Store} {evs : List RowEvent} {ctl : Control P}
     {before : Nat → Option Store}
@@ -566,7 +577,7 @@ theorem stepLeaves_parts {P : Type} {c : Ctx Ty} {prog : Program Ty} {val : Valu
       tailArgsHeld c val store act st0 node.evs = true ∧ ctl.canSuspend store act = true := by
   unfold stepLeaves at h
   simp only [Bool.and_eq_true] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨_, h1⟩, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩ := h.1
   exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9⟩
 
 /-- A record an atomic statement's begin accounts for writes the statement's

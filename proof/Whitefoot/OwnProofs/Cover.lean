@@ -238,29 +238,10 @@ private theorem rowStepsTarget (steps : List RowStep) (o : Option Sel) {q : Plac
     obtain ⟨p, hp, rfl⟩ := rowStepTarget s o hr
     exact ⟨p, hp, by simp [Place.below]⟩
 
-/-- A row path's selection reads the store only at its parameter's entry
-binding: each of its steps selects a part of one place. -/
 private theorem rowPathSame {st' : Store} (path : RowPath)
     (h : st.root? (.binding act (entryName path.param)) = st'.root? (.binding act (entryName path.param))) :
     selPlaces tc val st act path.place = selPlaces tc val st' act path.place := by
-  have hs : ∀ (o : Option Sel) (s : RowStep), ovStep tc val st o s.toStepR = ovStep tc val st' o s.toStepR := by
-    intro o s
-    cases o with
-    | none => rfl
-    | some sel => cases sel <;> cases s <;> rfl
-  have hf : ∀ (steps : List RowStep) (o : Option Sel),
-      (steps.map RowStep.toStepR).foldl (ovStep tc val st) o =
-        (steps.map RowStep.toStepR).foldl (ovStep tc val st') o := by
-    intro steps
-    induction steps with
-    | nil => intro o; rfl
-    | cons s ss ih => intro o; simp only [List.map_cons, List.foldl_cons, hs o s, ih]
-  have hr : rootSel st act (.refParam path.param) = rootSel st' act (.refParam path.param) := by
-    simp only [rootSel, h]
-  rw [ov_selPlaces, ov_selPlaces, ov_conc_fold, ov_conc_fold]
-  change ovPlaces ((path.steps.map RowStep.toStepR).foldl (ovStep tc val st) (rootSel st act (.refParam path.param))) =
-    ovPlaces ((path.steps.map RowStep.toStepR).foldl (ovStep tc val st') (rootSel st' act (.refParam path.param)))
-  rw [hr, hf]
+  rw [ov_selPlaces, ov_selPlaces, row_path_selection_eq path h]
 
 /-- Every successful selection comes from a held target. This direction
 also handles the empty row path of a range, which selects its elements. -/

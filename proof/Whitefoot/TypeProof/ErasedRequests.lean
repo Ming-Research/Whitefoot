@@ -73,7 +73,7 @@ private theorem uniqueRecord (formed : Formed pr l3 p) {f g : FileId} {x y : Dec
     (f, x) = (g, y) := by
   obtain ⟨hm, mx, kx⟩ := inInventory hx
   obtain ⟨_, my, ky⟩ := inInventory hy
-  have clean := List.filterMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp (formed.2 m hm).1).1
+  have clean := List.filterMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp (formed.arguments m hm).1).1
   obtain ⟨i, hi, ei⟩ := List.mem_iff_getElem.mp mx
   obtain ⟨j, hj, ej⟩ := List.mem_iff_getElem.mp my
   have ij := ordered clean hi hj (by rw [ei]; exact kx) (by rw [ej]; exact ky)
@@ -266,8 +266,8 @@ private theorem callers {e : EntryCase} {enc : Encoding} {i j : Instance}
   have len : (typeParts i.args).length = (typeParts j.args).length := by
     rw [(counts i.args).1, (counts j.args).1, kinds]
   obtain ⟨_, _, _, _, _, _, read⟩ := faith
-  have ri := read _ i formed.1 vi.1 vi.2.2.2.2.2.1
-  have rj := read _ j formed.1 vj.1 vj.2.2.2.2.2.1
+  have ri := read _ i formed.declarations vi.1 vi.2.2.2.2.2.1
+  have rj := read _ j formed.declarations vj.1 vj.2.2.2.2.2.1
   rw [key, len, rj] at ri
   obtain ⟨ts, cs⟩ := Prod.mk.inj (Option.some.inj ri.symm)
   exact ⟨recoverList sc _ _ fi fj kinds ts cs, functionsEq kinds⟩

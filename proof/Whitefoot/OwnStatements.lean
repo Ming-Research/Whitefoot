@@ -116,22 +116,6 @@ the activation owned [FN-10]. A range's base is read by the trace
 def passedRefsOutside (store : Store) (act : ActId) : Bool :=
   store.roots.all (passedOutside act)
 
-/-- Whether places are pairwise distinct. -/
-def distinctPlaces : List Place → Bool
-  | [] => true
-  | e :: es => !es.contains e && distinctPlaces es
-
-/-- Whether a root's entry holds no range reference, or one whose elements
-are distinct slots of its base. -/
-def rangeHeldOk : Root × Held → Bool
-  | (_, .range b es) => es.all (fun e => e == b.below [Layout.slots, e.path.getLastD 0]) && distinctPlaces es
-  | _ => true
-
-/-- A captured selection has the same distinct slots as a stored range. -/
-def Sel.wellFormed : Sel → Bool
-  | .one _ => true
-  | .elems b es => rangeHeldOk (b.root, .range b es)
-
 /-- Whether every range reference the store holds holds distinct slots of its
 base: each element is a slot under the base's slots part, as a range, a page,
 a segment and `all` select them [REF-4], and no two are one slot. -/
@@ -393,7 +377,7 @@ row are or hold: a call's and a starting call's arguments, a return's values
 and a creation's value. -/
 def Control.carriedHandles {P : Type} : Control P → List ObjId
   | .call _ args _ _ => args.flatMap fun a => a.2.handleList
-  | .start _ args _ _ => args.flatMap fun a => a.2.handleList
+  | .start _ args _ _ _ => args.flatMap fun a => a.2.handleList
   | .ret rs => rs.flatMap Owned.handles
   | .create _ _ v _ _ => v.handles
   | _ => []
@@ -581,21 +565,20 @@ def ReleaseWalkOrder : Prop :=
             ∃ l t, (nodeReleases (ctxAt R.tc (R.pr fn) b j) a node.evs).1[k]? = some (l, t) ∧
               ∀ v, store.get? q = some (.owned v) → w v = releaseWalk R.tc t v
 
-/-- PROV-6, line 4: no release an accepted program derives, on an edge or for
-a displaced, covered or left-behind value, is of a type that lacks drop. The
-one other release a node owes is of the remaining node of an owner that a
-consumption out of a field consumes whole [WIN-3], which `siblingReleases`
-lists last: the consumption the program wrote ends that owner, whatever its
-type, and [PROV-7] judges the parts it leaves. -/
+/-- No derived release has a type declared nodrop [PROV-6, PROV-7]. Each
+release has drop or is the remaining node of an owner consumed by a written
+field move [WIN-3], listed last by `siblingReleases`. Its original type
+may lack drop through the part the program took. -/
 def NodropNeverReleased : Prop :=
   ∀ (Ty : Type) [DecidableEq Ty] (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : Program Ty),
     accepted tc pr prog = true → ∀ fn b, prog[fn]? = some b →
     ∀ j (node : Node Ty) (a : AState Ty), b.nodes[j]? = some node →
       ((analyzeBody tc (pr fn) b).pass.ins[j]?).bind id = some a →
       ∀ lt ∈ (nodeReleases (ctxAt tc (pr fn) b j) a node.evs).1,
-        tc.drop lt.2 = true ∨
-          ∃ e ∈ node.evs, ∃ p, Leaf.use p .move ∈ e.operands ∧
-            (siblingReleases (ctxAt tc (pr fn) b j) p).getLast? = some lt
+        tc.declaredNodrop lt.2 = false ∧
+          (tc.drop lt.2 = true ∨
+            ∃ e ∈ node.evs, ∃ p, Leaf.use p .move ∈ e.operands ∧
+              (siblingReleases (ctxAt tc (pr fn) b j) p).getLast? = some lt)
 
 /-- STOR-3, line 9: over a finite description of types closed under owned
 parts, the traversal of the derived release reads each type once and reads

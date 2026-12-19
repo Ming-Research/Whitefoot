@@ -76,6 +76,7 @@ pub(super) const fn relation_not_formed(reason: super::super::RelationRefusal) -
         RelationRefusal::NoSuchStep => {
             "write only the steps the value's type has: a field it declares, a payload field of one of its variants, a subscript of a value with elements, and a measure its type has as the last step"
         }
+        RelationRefusal::PendingSpawnResult => PENDING_SPAWN,
         RelationRefusal::UnboundRoot => {
             "read only the roots this place binds: a requirement reads the parameters, named consts, const generics and its block's definitions, a postcondition also the results or its route's field binders, and an invariant the bindings live where it is written"
         }
@@ -1878,6 +1879,15 @@ pub(super) enum LinearValueKind {
     Window,
 }
 
+/// [PROV-6] A projected move would end an enclosing nodrop value.
+pub(super) fn nodrop_projection_repair(kind: LinearValueKind) -> &'static str {
+    match kind {
+        LinearValueKind::Struct => "destructure the nodrop struct whole with let N(f: a, ...) = move v; bind the wanted field and consume every linear field",
+        LinearValueKind::Enum => "match the nodrop enum whole with match move v and bind the wanted field in its arm, consuming every linear payload in each arm",
+        _ => "when its module provides a consuming function, move the nodrop value whole into it",
+    }
+}
+
 /// [PROV-6] a scope exit names the binding that must leave by consumption.
 pub(super) fn linear_scope_exit_repair(kind: LinearValueKind, name: &str) -> String {
     let whole = format!("move `{name}` whole into a function that consumes it, or return it");
@@ -1963,6 +1973,7 @@ pub(in crate::semantic) fn certificate_repair(
 ) -> String {
     use super::super::kernel::certificate::rejection::Alternative;
     match alternative {
+        Alternative::MoveToJoin => PENDING_SPAWN.to_owned(),
         Alternative::FormStep { step, reason } => format!("in the step `{step}`, {}", relation_not_formed(*reason)),
         Alternative::DeleteStep { step } => format!("delete the step `{step}`"),
         Alternative::BindUnsigned { multiplicity } => format!(
@@ -2004,3 +2015,5 @@ pub(in crate::semantic) fn certificate_repair(
         ),
     }
 }
+
+pub(super) const PENDING_SPAWN: &str = "a proof does not join a spawned call. Use its result in the proof only where executable code has joined it, moving a local invariant immediately before that statement if its other operands are available there";

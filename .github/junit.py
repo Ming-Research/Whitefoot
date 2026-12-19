@@ -68,6 +68,10 @@ JUnit; this script reads what libtest and cargo print and writes it.
     A record with no stage file gives no row, and no budget row means no
     budgets file.
 
+    A GitHub-hosted job with stage rows also writes `<JOB>/machine.csv` with
+    `cpu,architecture,vcpus,image,version` and one row for its runner. A
+    failure to record the machine is reported without affecting the timings.
+
   junit.py --self-test
 
     The script's own tests.
@@ -75,6 +79,7 @@ JUnit; this script reads what libtest and cargo print and writes it.
 
 import argparse
 import csv
+import io
 import json
 import os
 import re
@@ -83,6 +88,8 @@ import sys
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
+from contextlib import redirect_stderr
+from unittest.mock import patch
 from xml.sax.saxutils import escape, quoteattr
 
 # The most characters kept of what one failed test printed: its end, where
@@ -429,7 +436,7 @@ def stage_rows(records, require_records):
 
 
 def write_stages(command, job, unit, out_dir, records, require_records=False):
-    """Write the seconds and the budgets of a job's stages beside each other in `out_dir`."""
+    """Write the timing files and return their directory if there are stage rows."""
     rows = stage_rows(records, require_records)
     for name in (command, job):
         if name in ("", ".", "..") or re.search(r'[\\/:*?"<>|]', name):
@@ -454,6 +461,59 @@ def write_stages(command, job, unit, out_dir, records, require_records=False):
                 out.writerow([command, label, unit, budget])
     elif os.path.exists(budget_path):
         os.unlink(budget_path)
+    return directory if rows else None
+
+
+def runner_cpu():
+    if sys.platform == "linux":
+        with open("/proc/cpuinfo", encoding="utf-8") as handle:
+            info = handle.read()
+        models = re.findall(r"^model name[ \t]*:[ \t]*(.*)$", info, re.MULTILINE)
+        vcpus = len(re.findall(r"^processor[ \t]*:", info, re.MULTILINE))
+    elif sys.platform == "darwin":
+        cpu, count = subprocess.check_output(
+            ["sysctl", "-n", "machdep.cpu.brand_string", "hw.logicalcpu"],
+            encoding="utf-8", timeout=10).splitlines()
+        models = [cpu]
+        vcpus = int(count)
+    elif sys.platform == "win32":
+        *models, count = subprocess.check_output(
+            ["pwsh", "-NoProfile", "-NonInteractive", "-Command",
+             "$ErrorActionPreference = 'Stop'; "
+             "$processors = Get-CimInstance Win32_Processor; "
+             "$processors.Name; "
+             "($processors | Measure-Object -Property NumberOfLogicalProcessors -Sum).Sum"],
+            encoding="utf-8", timeout=10).splitlines()
+        vcpus = int(count)
+    else:
+        raise ValueError(f"no CPU probe for {sys.platform}")
+
+    models = {model.strip() for model in models}
+    if len(models) != 1:
+        raise ValueError("expected one CPU model")
+    cpu = models.pop()
+    if not cpu or re.search(r"[\x00-\x1f\x7f-\x9f]", cpu):
+        raise ValueError("invalid CPU model")
+    if vcpus <= 0:
+        raise ValueError("expected a positive number of logical processors")
+    return cpu, vcpus
+
+
+def write_machine(directory):
+    fields = {}
+    for name in ("RUNNER_ARCH", "ImageOS", "ImageVersion"):
+        value = os.environ.get(name, "").strip()
+        if not value or re.search(r"[\s\x00-\x1f\x7f-\x9f]", value):
+            raise ValueError(f"{name} is missing or invalid")
+        fields[name] = value
+    cpu, vcpus = runner_cpu()
+    with tempfile.TemporaryDirectory(dir=directory) as scratch:
+        path = os.path.join(scratch, "machine.csv")
+        with open(path, "w", encoding="utf-8", newline="") as handle:
+            out = csv.writer(handle, lineterminator="\n")
+            out.writerow(["cpu", "architecture", "vcpus", "image", "version"])
+            out.writerow([cpu, fields["RUNNER_ARCH"], vcpus, fields["ImageOS"], fields["ImageVersion"]])
+        os.replace(path, os.path.join(directory, "machine.csv"))
 
 
 def main(argv):
@@ -481,10 +541,16 @@ def main(argv):
     args = parser.parse_args(argv)
     if args.command == "stages":
         try:
-            write_stages(args.stage_command, args.job, args.unit, args.out_dir, args.record, args.require_records)
+            directory = write_stages(args.stage_command, args.job, args.unit, args.out_dir, args.record,
+                                     args.require_records)
         except (OSError, ValueError) as error:
             print(f"stage timing collection failed: {error}", file=sys.stderr)
             return 1
+        if directory and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted":
+            try:
+                write_machine(directory)
+            except (OSError, ValueError, subprocess.SubprocessError) as error:
+                print(f"stage timing machine unavailable for {args.job}: {error}", file=sys.stderr)
         return 0
     named = [name for name in lines_of([args.named], False) if name] if args.named else []
     refused = [tuple(line.split("\t", 1)) for line in lines_of([args.refused], False)
@@ -593,6 +659,11 @@ def step_run(step):
 
 
 class Tests(unittest.TestCase):
+    def setUp(self):
+        runner = patch.dict(os.environ, {"RUNNER_ENVIRONMENT": ""})
+        runner.start()
+        self.addCleanup(runner.stop)
+
     def log(self, text):
         handle = tempfile.NamedTemporaryFile("w", suffix=".log", delete=False)
         handle.write(text)
@@ -668,6 +739,15 @@ class Tests(unittest.TestCase):
         self.assertEqual(job_results("static", [], False, [("success", "static")], None),
                          [suite("static")])
 
+    def assert_batch_receipt_upload(self, step):
+        self.assertEqual(step[0].strip(), "- uses: actions/upload-artifact@v4")
+        lines = [line.strip() for line in step]
+        self.assertIn("if: ${{ inputs.batch_manifest != '' }}", lines)
+        self.assertIn("name: lot-check-${{ github.run_attempt }}", lines)
+        self.assertIn("path: ${{ runner.temp }}/lot-check.json", lines)
+        self.assertIn("if-no-files-found: error", lines)
+        self.assertFalse(any(line.startswith("continue-on-error:") for line in lines))
+
     def test_fast_proof_uploads_its_stage_times_with_junit(self):
         with open(os.path.join(WORKFLOWS, "fast.yml"), encoding="utf-8") as handle:
             workflow = handle.read()
@@ -709,27 +789,44 @@ class Tests(unittest.TestCase):
                                            "GITHUB_SHA": "HEAD", "GITHUB_OUTPUT": os.path.join(directory, "outputs"),
                                            "STAGE": "success", "WHITEFOOT_TIME_BUDGET_RECORD": record, **env})
 
-            def report(stage, timing, budget):
-                result = run(report_step, STAGE=stage, TIMING=timing, BUDGET=budget)
+            def report(stage, timing, budget, scratch=directory):
+                result = run(report_step, STAGE=stage, TIMING=timing, BUDGET=budget, RUNNER_TEMP=scratch)
                 self.assertEqual(result.returncode, 0, result.stderr)
-                return ET.parse(xml).find("testsuite/error")
+                return ET.parse(os.path.join(scratch, "junit", "proof.xml")).find("testsuite/error")
 
-            published = run(publishers[0])
-            self.assertEqual(published.returncode, 0, published.stderr)
-            for kind, values in (("seconds", ("558.020", "1.000")), ("budgets", ("290", "10"))):
-                with open(os.path.join(output, "proof", f"proof.{kind}.csv"), encoding="utf-8") as handle:
-                    column = "budget" if kind == "budgets" else kind
-                    self.assertEqual(list(csv.reader(handle)), [
-                        ["command", "step", "unit", column],
-                        ["proof", "proof-build-cached-wide", "proof", values[0]],
-                        ["proof", "proof-syntax", "proof", values[1]],
-                    ])
+            def check_published(stage, scratch):
+                published = run(publishers[0], STAGE=stage, RUNNER_TEMP=scratch, RUNNER_ENVIRONMENT="github-hosted",
+                                RUNNER_ARCH="X64", ImageOS="proof-image", ImageVersion="20261216.42.0")
+                self.assertEqual(published.returncode, 0, published.stderr)
+                files = os.path.join(scratch, "junit", "proof")
+                for kind, values in (("seconds", ("558.020", "1.000")), ("budgets", ("290", "10"))):
+                    with open(os.path.join(files, f"proof.{kind}.csv"), encoding="utf-8") as handle:
+                        column = "budget" if kind == "budgets" else kind
+                        self.assertEqual(list(csv.reader(handle)), [
+                            ["command", "step", "unit", column],
+                            ["proof", "proof-build-cached-wide", "proof", values[0]],
+                            ["proof", "proof-syntax", "proof", values[1]],
+                        ])
+                with open(os.path.join(files, "machine.csv"), encoding="utf-8") as handle:
+                    header, machine = csv.reader(handle)
+                self.assertEqual(header, ["cpu", "architecture", "vcpus", "image", "version"])
+                cpu, architecture, vcpus, image, version = machine
+                self.assertTrue(cpu.strip())
+                self.assertGreater(int(vcpus), 0)
+                self.assertEqual((architecture, image, version), ("X64", "proof-image", "20261216.42.0"))
+
+            check_published("success", directory)
             with open(xml, "rb") as handle:
                 self.assertEqual(handle.read(), before)
             overrun = run(budget_step)
             self.assertEqual(overrun.returncode, 0, overrun.stderr)
             self.assertIn("overruns are listed and do not fail the job", overrun.stdout)
             self.assertIsNone(report("success", "success", "success"))
+
+            failed = os.path.join(directory, "failed-proof")
+            check_published("failure", failed)
+            self.assertEqual(report("failure", "success", "success", failed).get("message"),
+                             "the step proof failed")
 
             with open(record, "w", encoding="utf-8") as handle:
                 handle.write("  TABLE: missing proof-build budget\n")
@@ -791,19 +888,28 @@ class Tests(unittest.TestCase):
         runs = {}
         for name, steps in found.items():
             heads = [step[0].strip() for step in steps]
-            # The jobs that run budgeted stages take the files the stage jobs
-            # wrote (`stages-*`) into the artifact they upload.
-            stage_files = [] if name == "design-readiness.yml" else ["- uses: actions/download-artifact@v4",
-                                                                    "- name: Check the stage files"]
-            self.assertEqual(heads, ["- name: Name the results"] + stage_files + ["- uses: actions/upload-artifact@v4"],
-                             name + " has steps other than the named one, the stage files and the upload")
+            expected = ["- name: Name the results"]
+            if name != "design-readiness.yml":
+                expected += ["- uses: actions/download-artifact@v4", "- name: Check the stage files"]
+                self.assertIn("pattern: stages-*", "\n".join(steps[1]))
+                self.assertIn("path: ${{ runner.temp }}/junit", "\n".join(steps[1]))
+            expected += ["- uses: actions/upload-artifact@v4"] * 2
+            self.assertEqual(heads, expected, name)
+            results_upload = "\n".join(steps[-2])
+            self.assertIn("name: test-results", results_upload)
+            self.assertIn("path: ${{ runner.temp }}/junit", results_upload)
+            if name != "design-readiness.yml":
+                self.assertIn("if-no-files-found: error", results_upload)
+            self.assert_batch_receipt_upload(steps[-1])
             runs[name] = step_run(steps[0])
             self.assertTrue(runs[name], name + " has no run text in its named step")
         self.assertEqual(len(set(runs.values())), 1, "the named steps differ between workflows")
         needs = NEEDS_SAMPLE
         temp = tempfile.mkdtemp()
         subprocess.run(["sh", "-c", next(iter(runs.values()))], check=True,
-                       env={**os.environ, "NEEDS": json.dumps(needs), "RUNNER_TEMP": temp})
+                       env={**os.environ, "NEEDS": json.dumps(needs), "RUNNER_TEMP": temp, "LOT_CHECK": ""})
+        receipt_path = os.path.join(temp, "lot-check.json")
+        self.assertFalse(os.path.exists(receipt_path))
         with open(os.path.join(temp, "junit", "Test results.xml"), encoding="utf-8") as handle:
             text = handle.read()
         suites = {each.get("name"): each for each in ET.fromstring(text).iter("testsuite")}
@@ -815,6 +921,32 @@ class Tests(unittest.TestCase):
                              ("sanitized", "unknown"), ("odd", "unknown")]:
             self.assertEqual(suites[name].find("error").get("message"), failed.format(name, result))
         self.assertEqual(text, NEEDS_XML)
+        receipt = {"commit": "a" * 40, "sha256": "b" * 64, "workflow": "proof.yml", "run": 23}
+        subprocess.run(["sh", "-c", next(iter(runs.values()))], check=True,
+                       env={**os.environ, "NEEDS": json.dumps(needs), "RUNNER_TEMP": temp,
+                            "LOT_CHECK": json.dumps(receipt), "GITHUB_RUN_ATTEMPT": "3"})
+        with open(receipt_path, encoding="utf-8") as handle:
+            self.assertEqual(json.load(handle), {**receipt, "attempt": 3})
+        with open(os.path.join(temp, "junit", "Test results.xml"), encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), NEEDS_XML)
+
+    def test_gate_uploads_the_receipt_separately_from_merged_results(self):
+        with open(os.path.join(WORKFLOWS, "gate.yml"), encoding="utf-8") as handle:
+            [steps] = results_job_steps(handle.read(), "Gate on both platforms")
+        [merge] = [step for step in steps if step[0].strip() == "- uses: actions/upload-artifact/merge@v4"]
+        self.assertIn("name: test-results", "\n".join(merge))
+        self.assertIn("pattern: junit-*", "\n".join(merge))
+        save, upload = steps[-2:]
+        self.assertEqual(save[0].strip(), "- name: Save the checked batch")
+        self.assert_batch_receipt_upload(upload)
+        receipt = {"commit": "a" * 40, "sha256": "b" * 64, "workflow": "gate.yml", "run": 23}
+        with tempfile.TemporaryDirectory() as directory:
+            command = ["sh", "-ec", step_run(save)]
+            env = {**os.environ, "RUNNER_TEMP": directory, "GITHUB_RUN_ATTEMPT": "3"}
+            self.assertNotEqual(subprocess.run(command, env={**env, "LOT_CHECK": ""}).returncode, 0)
+            subprocess.run(command, check=True, env={**env, "LOT_CHECK": json.dumps(receipt)})
+            with open(os.path.join(directory, "lot-check.json"), encoding="utf-8") as handle:
+                self.assertEqual(json.load(handle), {**receipt, "attempt": 3})
 
     def stage_files(self, lines_by_record, command="gate", unit="unit-part-1 (ubuntu-24.04)"):
         directory = tempfile.mkdtemp()
@@ -889,6 +1021,44 @@ class Tests(unittest.TestCase):
                                "--record", os.path.join(directory, "record")]), 0)
         self.assertEqual(sorted(os.listdir(os.path.join(out, "asan"))), ["sanitizers.budgets.csv", "sanitizers.seconds.csv"])
 
+    def test_missing_machine_information_keeps_the_timing_files(self):
+        version = "20261216.42.0"
+        cases = (
+            ("missing image version", "", True, None, "ImageVersion"),
+            ("failed CPU probe", version, True, subprocess.CalledProcessError(1, "pwsh"), "pwsh"),
+            ("conflicting CPU models", version, True, "Model A\nModel B\n4\n", "expected one CPU model"),
+            ("no stage rows", version, False, None, ""),
+        )
+        for case, image_version, has_stage, response, message in cases:
+            with self.subTest(case), tempfile.TemporaryDirectory() as directory:
+                record = os.path.join(directory, "record")
+                if has_stage:
+                    with open(record + ".stages", "w", encoding="utf-8") as handle:
+                        handle.write("test/example\t1.000\t10\n")
+                out = os.path.join(directory, "out")
+                env = {"RUNNER_ENVIRONMENT": "github-hosted", "RUNNER_ARCH": "X64",
+                       "ImageOS": "win25", "ImageVersion": image_version}
+                error = io.StringIO()
+                with (patch.dict(os.environ, env), patch.object(sys, "platform", "win32"),
+                      patch.object(subprocess, "check_output", side_effect=[response]) as probe,
+                      redirect_stderr(error)):
+                    self.assertEqual(main(["stages", "--command", "gate", "--job", "job", "--unit", "unit",
+                                           "--out-dir", out, "--record", record]), 0)
+                self.assertEqual(probe.called, response is not None)
+                files = {"gate.seconds.csv": "command,step,unit,seconds\n"}
+                if has_stage:
+                    files["gate.seconds.csv"] += "gate,test/example,unit,1.000\n"
+                    files["gate.budgets.csv"] = "command,step,unit,budget\ngate,test/example,unit,10\n"
+                job_dir = os.path.join(out, "job")
+                self.assertEqual(set(os.listdir(job_dir)), set(files))
+                for name, expected in files.items():
+                    with open(os.path.join(job_dir, name), encoding="utf-8") as handle:
+                        self.assertEqual(handle.read(), expected)
+                if message:
+                    self.assertIn(message, error.getvalue())
+                else:
+                    self.assertEqual(error.getvalue(), "")
+
     def test_a_successful_job_requires_every_stage_record(self):
         with tempfile.TemporaryDirectory() as directory:
             record = os.path.join(directory, "record")
@@ -923,6 +1093,82 @@ class Tests(unittest.TestCase):
         self.assertTrue(scripts[0])
         self.assertEqual(len(set(scripts)), 1)
         return scripts[0]
+
+    def test_gate_downloads_the_artifact_it_just_merged(self):
+        import contextlib
+        import hashlib
+        import io
+        from pathlib import Path
+        import time
+        from unittest.mock import patch
+        import zipfile
+
+        workflow = Path(WORKFLOWS, "gate.yml").read_text(encoding="utf-8")
+        [steps] = results_job_steps(workflow, "Gate on both platforms")
+        downloads = [step for step in steps if step[0].strip() == "- name: Download merged test results"]
+        self.assertEqual(len(downloads), 1, "Gate needs a download step that uses its own merge output")
+        [download] = downloads
+        self.assertIn("          ARTIFACT_ID: ${{ steps.merge-results.outputs.artifact-id }}", download)
+        self.assertIn("          ARTIFACT_DIGEST: ${{ steps.merge-results.outputs.artifact-digest }}", download)
+        script = step_run(download).splitlines()
+        self.assertEqual(script[0], "python3 -B - <<'PY_DOWNLOAD_RESULTS'")
+        self.assertEqual(script[-1], "PY_DOWNLOAD_RESULTS")
+        code = compile("\n".join(script[1:-1]), "gate.yml download step", "exec")
+
+        paths = {"static.xml": "<testsuites/>", "static/gate.seconds.csv": "seconds\n",
+                 "static/machine.csv": "cpu,architecture,vcpus,image,version\nXeon,X64,4,ubuntu24,20261216.42.0\n",
+                 "static/gate.budgets.csv": "budgets\n"}
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w") as zipped:
+            for name, contents in paths.items():
+                zipped.writestr(name, contents)
+        good_zip = archive.getvalue()
+        bad_zip = b"incomplete ZIP"
+        # Change the last stored member without updating its CRC or size.
+        bad_crc_zip = good_zip.replace(b"budgets\n", b"corrupt\n", 1)
+        filename = "résultat.xml"
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w") as zipped:
+            zipped.writestr(filename, "<testsuites/>")
+        # Preserve the ZIP headers and UTF-8 flag while corrupting the filename.
+        bad_name_zip = archive.getvalue().replace(filename.encode(), b"\xff" + filename.encode()[1:])
+        command = ["gh", "api", "repos/test/repo/actions/artifacts/42/zip"]
+        missing = subprocess.CalledProcessError(1, command, stderr=b"gh: HTTP 404")
+        timeout = subprocess.TimeoutExpired(command, 20)
+        cases = (
+            ("first read", [good_zip], good_zip, ""),
+            ("temporary absence", [missing, good_zip], good_zip, ""),
+            ("temporary timeout", [timeout, good_zip], good_zip, ""),
+            ("persistent absence", [missing] * 4, good_zip, "42.*404"),
+            ("wrong bytes", [bad_zip] * 4, good_zip, "42.*digest"),
+            ("invalid ZIP", [bad_zip], bad_zip, "42.*ZIP"),
+            ("invalid UTF-8 filename", [bad_name_zip], bad_name_zip, "42.*ZIP.*utf-8"),
+            ("CRC failure after successful members", [bad_crc_zip], bad_crc_zip, "42.*ZIP.*Bad CRC-32"),
+        )
+        for name, answers, expected_bytes, error in cases:
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as directory:
+                env = {"RUNNER_TEMP": directory, "GITHUB_REPOSITORY": "test/repo",
+                       "GITHUB_RUN_ID": "1", "GITHUB_RUN_ATTEMPT": "2", "ARTIFACT_ID": "42",
+                       "ARTIFACT_DIGEST": hashlib.sha256(expected_bytes).hexdigest()}
+                responses = [subprocess.CompletedProcess(command, 0, stdout=answer) if isinstance(answer, bytes)
+                             else answer for answer in answers]
+                with (patch.dict(os.environ, env), patch.object(subprocess, "run", side_effect=responses) as call,
+                      patch.object(time, "sleep") as wait, contextlib.redirect_stdout(io.StringIO())):
+                    if error:
+                        with self.assertRaisesRegex(SystemExit, error):
+                            exec(code, {})
+                    else:
+                        exec(code, {})
+                self.assertEqual(call.call_count, len(answers))
+                self.assertEqual(wait.call_count, len(answers) - 1)
+                for attempted in call.call_args_list:
+                    self.assertEqual(attempted.args[0], command)
+                    self.assertGreater(attempted.kwargs["timeout"], 0)
+                result = Path(directory, "junit")
+                if error:
+                    self.assertFalse(result.exists())
+                else:
+                    self.assertEqual({path: (result / path).read_text(encoding="utf-8") for path in paths}, paths)
 
     def test_stage_check_distinguishes_missing_pairs_from_a_scope_skip(self):
         script = self.stage_check(("io-hosts", "proof"))

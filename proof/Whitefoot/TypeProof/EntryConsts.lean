@@ -1,6 +1,7 @@
 import Whitefoot.TypeProof.InstanceChecks
 import Whitefoot.TypeProof.PartsWalk
 import Whitefoot.TypeProof.ConstSources
+import Whitefoot.TypeProof.Roots
 
 /-! # CONST-1 at the instances of an entry
 
@@ -280,7 +281,7 @@ private theorem requested_header (once : InventoryConditionsGiveOnce) (args : Ar
         simpa only [NominalDemand.term, fullArgument] using full)).1
   have noCapacity : hasRuntimeCapacity (.program d.scope.m d.scope.d.name) = false := rfl
   have program : d.scope.p = p := congrArg NameScope.p source.2.1
-  simp only [fitsNominal, nominalHeader, inventoryScope, program, noCapacity,
+  simp only [fitsNominal, nominalHeader, constructionHeader, inventoryScope, program, noCapacity,
     Bool.and_false, Bool.or_false] at fits
   cases get : (Modules.inventory p d.scope.m).find? (fun x =>
       x.2.name == d.scope.d.name && (x.2.kind == .struct || x.2.kind == .enum)) with
@@ -306,22 +307,8 @@ private theorem requested_header (once : InventoryConditionsGiveOnce) (args : Ar
 
 /-! ## From written evaluation to entry checks -/
 
-/-- Evaluation of a declaration on a full list of literal inputs. The
-receiver's range and the evaluation belong to the same written slot. -/
-def WrittenValues (pr : Params) (l3 : L3Params) (p : Modules.Program) : Prop :=
-  ∀ m ∈ p.unitModules, ∀ f d, (f, d) ∈ moduleDecls p m →
-    let sc := NameScope.of pr l3 p m f d
-    ∀ ρ : List CArg, ρ.length = (constBinders d.header.generics).length →
-      LiteralConsts ρ → constQuestions sc ρ = [] →
-      ∀ src σ, ConstContext sc ρ src σ → ∀ slot ty, WrittenConst src slot ty →
-        let s := slot.sites.argument
-        ∃ a n bits signed, elabConst slot.source slot.point s slot.value = .ok a ∧
-          a.subst σ = .lit n ∧
-          evalConstArg (some ty) (constNameInt slot.source slot.point s) (a.subst σ) = some (.ok n) ∧
-          ty.intRange? = some (bits, signed) ∧ inRange bits signed n = true
-
 private theorem checked_scope (applications : ConstApplications pr l3 p)
-    (written : WrittenValues pr l3 p) {r : DeclRef} (scope : ScopeOf pr l3 p r sc)
+    (written : WrittenEvaluation pr l3 p) {r : DeclRef} (scope : ScopeOf pr l3 p r sc)
     {xs : List Argument} (kinds : xs.map Argument.kind = header sc) :
     CheckedConsts sc (constants xs) := by
   obtain ⟨m, hm, f, d, hd, _, _, rfl⟩ := scope
@@ -343,30 +330,33 @@ private theorem checked_scope (applications : ConstApplications pr l3 p)
 
 /-- A supplied body determines the scope. A pending function still has
 the const expressions written in its signature. -/
-def EntryCase.constScope (e : EntryCase) (i : Instance) (sc : NameScope) : Prop :=
-  Defined e.pr e.l3 e.p i.fn sc ∨
-    (Modules.definitionOf e.p i.fn = none ∧ boundaryScope e.pr e.l3 e.p i.fn = some sc)
-
 def ConstChecksAt (e : EntryCase) : Prop :=
   ∀ i, e.reaches i →
-    (∀ sc, e.constScope i sc → CheckedConsts sc (constants i.args)) ∧
+    (∀ sc, instanceScope e.pr e.l3 e.p i.fn = some sc → CheckedConsts sc (constants i.args)) ∧
     ∀ d, e.requests i d → CheckedConsts d.scope (constants d.args)
 
 theorem entryConstChecksAt (verdicts : ModuleVerdictSources)
     (once : InventoryConditionsGiveOnce) (e : EntryCase)
-    (applications : ConstApplications e.pr e.l3 e.p) (written : WrittenValues e.pr e.l3 e.p) :
+    (applications : ConstApplications e.pr e.l3 e.p) (written : WrittenEvaluation e.pr e.l3 e.p) :
     ConstChecksAt e := by
   intro i reach
   obtain ⟨sel, u, passed⟩ := e.modules
-  have args := (verdicts _ _ sel _ u passed).1.2
+  have args := (verdicts _ _ sel _ u passed).1.arguments
   obtain ⟨_, headers, _, full, _⟩ := e.view e.r e.entry i reach
   constructor
   · intro sc selected
     obtain ⟨_, bound⟩ := typedUnitOk passed.raw.bound
-    rcases selected with defined | ⟨_, signature⟩
-    · exact checked_scope applications written (reachable_definition_scope bound e.entry reach defined)
+    cases defn : Modules.definitionOf e.p i.fn with
+    | some src =>
+      obtain ⟨m, f, d⟩ := src
+      simp only [instanceScope, defn, Option.some.injEq] at selected
+      have defined : Defined e.pr e.l3 e.p i.fn sc := ⟨m, f, d, defn, selected.symm⟩
+      exact checked_scope applications written (reachable_definition_scope bound e.entry reach defined)
         (headers sc (.inl defined)).1
-    · have home : GeneratedProof.SelectedHead e.p (.function i.fn) := by
+    | none =>
+      have signature : boundaryScope e.pr e.l3 e.p i.fn = some sc := by
+        simpa only [instanceScope, defn] using selected
+      have home : GeneratedProof.SelectedHead e.p (.function i.fn) := by
         intro m n eq
         exact reachable_module bound e.entry reach m n (GeneratedProof.Head.function.inj eq)
       exact checked_scope applications written (GeneratedProof.boundary_scope home signature)
@@ -382,10 +372,10 @@ theorem entryConstSuccess (e : EntryCase) (checks : ConstChecksAt e)
     (literals : ∀ i, e.reaches i → LiteralSubterms i.args ∧
       ∀ d, e.requests i d → LiteralSubterms d.args)
     (quiet : ∀ i, e.reaches i →
-      (∀ sc, e.constScope i sc → constQuestions sc (constants i.args) = []) ∧
+      (∀ sc, instanceScope e.pr e.l3 e.p i.fn = some sc → constQuestions sc (constants i.args) = []) ∧
       ∀ d, e.requests i d → constQuestions d.scope (constants d.args) = []) :
     ∀ i, e.reaches i →
-      (∀ sc, e.constScope i sc → ConstSuccess sc (constants i.args)) ∧
+      (∀ sc, instanceScope e.pr e.l3 e.p i.fn = some sc → ConstSuccess sc (constants i.args)) ∧
       ∀ d, e.requests i d → ConstSuccess d.scope (constants d.args) := by
   intro i reach
   obtain ⟨fn, nominal⟩ := checks i reach
@@ -397,14 +387,13 @@ theorem entryConstSuccess (e : EntryCase) (checks : ConstChecksAt e)
 end L3
 open L3
 
-/-- Project the definition and nominal clauses for the shared composition. -/
+/-- Apply written evaluation to this entry's program and external results. -/
 theorem entryConstChecks_of (sources : ConstApplicationSources) (verdicts : ModuleVerdictSources)
-    (once : InventoryConditionsGiveOnce) (written : ∀ e : EntryCase, WrittenValues e.pr e.l3 e.p) :
+    (once : InventoryConditionsGiveOnce) (written : WrittenConstsEvaluate) :
     EntryConstChecks := by
-  intro e i reach
+  intro e inputs
   obtain ⟨sel, u, passed⟩ := e.modules
   have applications := sources e.pr e.l3 sel e.p u passed
-  obtain ⟨fn, nominal⟩ := entryConstChecksAt verdicts once e applications (written e) i reach
-  exact ⟨fun sc defined => fn sc (.inl defined), nominal⟩
+  exact entryConstChecksAt verdicts once e applications (written e.pr e.l3 sel e.p u passed inputs)
 
 end Kernel

@@ -86,7 +86,7 @@ def pendingPlace : Place := Place.binding ([], 0) (binderName "pending" [1, 0, 1
 #guard match Code.rowAt firstCaseCode (sp "main" [1, 0, 1]) ([], 0) with
   | .consume _ k _ =>
     match k (.owned (.handle ([], 0))) with
-    | .finish (.start entry args dest next) =>
+    | .finish (.start entry args dest next _) =>
       entry == sp "wait_until_set" [0] && args.map (·.1) == ["cell"] && dest == some pendingPlace &&
         next == sp "main" [1, 0, 2]
     | _ => false
@@ -414,7 +414,7 @@ def controlText : Control SourcePt → String
   | .goto n => s!"goto {reprStr n}"
   | .call e _ _ r => s!"call {reprStr e} {reprStr r}"
   | .ret _ => "ret"
-  | .start e _ _ n => s!"start {reprStr e} {reprStr n}"
+  | .start e _ _ n _ => s!"start {reprStr e} {reprStr n}"
   | .join n => s!"join {reprStr n}"
   | .joinOne _ n => s!"joinOne {reprStr n}"
   | .overlap _ _ n => s!"overlap {reprStr n}"

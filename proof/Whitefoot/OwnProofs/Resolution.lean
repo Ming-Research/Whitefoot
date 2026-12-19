@@ -618,7 +618,8 @@ theorem Declared.event {prog : Program Ty} {fn : Nat} {c : Ctx Ty} (h : Declared
       apply Joins.fold_inv (Declared c.body) h
       rintro s hs ⟨x, i⟩ hm
       apply hs.bindRef
-      simp only [evTyped] at ht
+      simp only [evTyped, Bool.and_eq_true] at ht
+      obtain ⟨_, ht⟩ := ht
       split at ht
       · have hx := List.all_eq_true.mp ht (x, i) hm
         split at hx
@@ -647,8 +648,8 @@ theorem DeclaredNames.join {xs ys : List (Holder Ty)} (hx : DeclaredNames b xs) 
   · obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hr
     exact hy g (List.mem_filter.mp hg).1
 
-theorem DeclaredNames.enter {xs : List (Holder Ty)} (hx : DeclaredNames b xs) (j : Nat)
-    (ys : List (Holder Ty)) : DeclaredNames b (enterHolders j xs ys) := by
+theorem DeclaredNames.enter {xs : List (Holder Ty)} {live : List String} (hx : DeclaredNames b xs) (j : Nat)
+    (ys : List (Holder Ty)) : DeclaredNames b (enterHolders j live xs ys) := by
   intro h hm
   obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hm
   split <;> exact hx g hg

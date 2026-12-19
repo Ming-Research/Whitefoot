@@ -393,7 +393,8 @@ theorem Safe.insert (h : Safe m) {i : ObjId} (lt : i.2 < (m.counts i.1).creation
 
 theorem emit_counts (m : Machine P) (y z : StrandId) (ks : List EvKind) (c : Counts) :
     (m.emit y ks).setCounts z c = (m.setCounts z c).emit y ks := by
-  cases he : m.record <;> simp [Machine.emit, Machine.setCounts, he] <;> rfl
+  cases he : m.record <;>
+    simp [Machine.emit, Machine.noteBindings, Machine.setCounts, Machine.originOf, Machine.strand?, he]
 
 theorem Safe.create (h : Safe m) {hs : List ObjId} {z : StrandId} {k : ObjKind}
     {w : Owned → List ObjId} {v : Owned} {p : Place}
@@ -663,12 +664,12 @@ theorem Safe.pending (h : Safe m) {p : Pending} {es : List Effect}
     split at ok
     · cases ok
     · cases ok
-      have g := h.emit st.id _ (StepWalk.quietExit m.store act)
-      let b := m.emit st.id (activationEnd m.store act)
-      have eq : ({ b with store := b.store.dropActivation act } : Machine P).strands = m.strands :=
+      have g := h.emit st.id _ (StepWalk.quietExit m act)
+      let b := m.emit st.id (activationEnd m act)
+      have eq : (b.dropActivation act).strands = m.strands :=
         Machine.emit_strands _ _ _
       refine h.enqueue (ps := []) hx hid eq ?_ ?_
-      · rw [add_nil, ← Machine.emit_strands m st.id (activationEnd m.store act)]
+      · rw [add_nil, ← Machine.emit_strands m st.id (activationEnd m act)]
         exact g.store (g.1.drop act)
       · intro i
         simp [hp, due]
@@ -796,8 +797,8 @@ theorem walk [Code C P] (c : C) (env : Env) (s : StrandId) :
     StepWalk c env s (Kept (P := P) s) := by
   let w := frameWalk c env s
   exact {
-    pending := fun h hs ok hid hp hf step mode =>
-      ⟨w.pending h.1 hs ok hid hp hf step mode, h.2.pending hs ok hid hp⟩
+    pending := fun h hs ok hid hp hf step mode same =>
+      ⟨w.pending h.1 hs ok hid hp hf step mode same, h.2.pending hs ok hid hp⟩
     row := by
       intro a r code t evs ctl y h ok
       have g : Safe { a with store := t } := h.2.store (h.2.1.row code ok)
@@ -817,8 +818,8 @@ theorem walk [Code C P] (c : C) (env : Env) (s : StrandId) :
       rw [StepWalk.counts_emit]
       exact Nat.le_refl _
     start := by
-      intro a m y z entry args dest h ho hx
-      refine ⟨w.start h.1 ho hx, ?_⟩
+      intro a m y z entry args dest walk h ho hx source
+      refine ⟨w.start h.1 ho hx source, ?_⟩
       apply Safe.emit
       · exact h.2.child h.1.now z args _ rfl rfl
       · intro k hk
@@ -830,8 +831,8 @@ theorem walk [Code C P] (c : C) (env : Env) (s : StrandId) :
     create := fun h ho ok src => ⟨w.create h.1 ho ok src, h.2.create ok⟩
     share := fun h ok => ⟨w.share h.1 ok, h.2.share ok⟩
     close := by
-      intro a m n y hs p d pend x st h ok hsx hid hp fr adv mode
-      refine ⟨w.close h.1 ok hsx hid hp fr adv mode, ?_⟩
+      intro a m n y hs p d pend x st h ok hsx hid hp fr adv mode same
+      refine ⟨w.close h.1 ok hsx hid hp fr adv mode same, ?_⟩
       apply (h.2.close ok).install
       intro i
       have le := total_set (m := n) (h.2.close ok).ids st i
@@ -839,8 +840,8 @@ theorem walk [Code C P] (c : C) (env : Env) (s : StrandId) :
       exact le
     begin := fun h ok => ⟨w.begin h.1 ok, h.2.beginAtomic ok⟩
     complete := by
-      intro a m n y os pend x st h ok hsx hid hp fr adv mode
-      refine ⟨w.complete h.1 ok hsx hid hp fr adv mode, ?_⟩
+      intro a m n y os pend x st h ok hsx hid hp fr adv mode same
+      refine ⟨w.complete h.1 ok hsx hid hp fr adv mode same, ?_⟩
       apply (h.2.complete ok).install
       intro i
       have le := total_set (m := n) (h.2.complete ok).ids st i

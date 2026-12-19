@@ -108,10 +108,9 @@ def Modules.DeclView.initializerCalls (d : DeclView) : List CallW :=
   (indexed ctors).map fun (i, q, args, v) =>
     { callee := q, bare := args, member := v, site := (d.sitesAt (start + i) 0 d.site).argument }
 
-/-- The roots in argumentSites order. Join names and lists stored
-separately before walking their tokens. A literal suffix has no enclosing
-application of its own. -/
-def Modules.DeclView.constRoots (d : DeclView) : List ConstRoot :=
+/-- The applications between the header types and the const formal types
+in argumentSites order. Their outer heads have separate judgments. -/
+def Modules.DeclView.applicationRoots (d : DeclView) : List ConstRoot :=
   let calls := d.writtenCalls.flatMap fun (i, c) =>
     (if c.targs.isEmpty then [] else [appRoot (some i) c.site (WTok.fnArg c.callee) c.targs]) ++
     (if c.bare.isEmpty then [] else [appRoot (some i) c.site (WTok.name c.callee) c.bare])
@@ -119,12 +118,18 @@ def Modules.DeclView.constRoots (d : DeclView) : List ConstRoot :=
     match s.kind with
     | .letDestr q args _ _ _ _ => [appRoot (some i) s.site (WTok.name q) args]
     | _ => []
+  d.initializerCalls.map (fun c => appRoot none c.site (WTok.name c.callee) c.bare) ++
+    calls ++ destructures ++ d.entries.map (fun e => appRoot none e.site (WTok.fnArg e.fn) e.targs)
+
+/-- The roots in argumentSites order. Join names and lists stored
+separately before walking their tokens. A literal suffix has no enclosing
+application of its own. -/
+def Modules.DeclView.constRoots (d : DeclView) : List ConstRoot :=
   let suffixes : List ConstRoot := (indexed d.stmts).flatMap fun (i, s) =>
     (s.exprs.flatMap Modules.ExprW.atoms).filterMap fun
       | .lit _ sfx site => if sfx.isEmpty then none else some (some i, sfx, site)
       | _ => none
-  d.constHeader ++ d.initializerCalls.map (fun c => appRoot none c.site (WTok.name c.callee) c.bare) ++
-    calls ++ destructures ++ d.entries.map (fun e => appRoot none e.site (WTok.fnArg e.fn) e.targs) ++
+  d.constHeader ++ d.applicationRoots ++
     (d.header.generics.filter (·.kind == "const")).map (fun g => (none, g.ty, d.site)) ++ suffixes
 
 /-- Every type a declaration writes, with the point that writes it and the
@@ -156,13 +161,24 @@ def formalTypes (d : Modules.DeclView) : List Modules.TyW :=
 
 /-- Inspect raw tokens before group expansion. A binding entry has a
 callee of its own. Only the arguments it writes can contain raw tokens. -/
-def rawItems (d : Modules.DeclView) : List (Point × Modules.TyW × Site) :=
+def nonInitializerItems (d : Modules.DeclView) : List (Point × Modules.TyW × Site) :=
   let atSite (s : Site) (items : List Modules.TyW) := items.map fun w => ((none : Point), w, s)
   d.writtenTypes ++ atSite d.site (formalTypes d) ++
     d.members.flatMap (fun mem => atSite mem.site (signatureTypes mem.sig)) ++
     d.entries.flatMap (fun e => atSite e.site e.targs) ++
-    atSite d.site ((d.bindsTo.map Prod.snd).getD []) ++
+    atSite d.site ((d.bindsTo.map Prod.snd).getD [])
+
+/-- Keep the constructor spelling for path coverage and the original
+prefix stream for raw token positions. -/
+def rawItems (d : Modules.DeclView) : List (Point × Modules.TyW × Site) :=
+  nonInitializerItems d ++
     d.initializerCalls.map fun c => (none, Modules.WTok.name c.callee c.bare.length :: c.bare.flatten, c.site)
+
+/-- A variant name need not be a type. Its application belongs to
+construction lookup, and each written actual expands in its own right. -/
+def expansionItems (d : Modules.DeclView) : List (Point × Modules.TyW × Site) :=
+  nonInitializerItems d ++ d.initializerCalls.flatMap fun c =>
+    c.bare.map fun w => (none, w, c.site)
 
 def rawIn (pt : Point) (s : Site) :
     Modules.TyW → List (Point × Site × Modules.Path × Nat × Modules.TyW)

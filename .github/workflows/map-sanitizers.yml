@@ -10,14 +10,11 @@
 # The wf-agents engine runs this workflow as one of its full workflows
 # (`ci.full` of wf-agents.toml), by hand on main's file, giving the commit to
 # merge (`commit`) and a value only its request knows (`call`), which the
-# run's name holds. Such a run first asks whether the commit's change from its
-# fork point with main touches the paths below that start a pull request's
-# run, and runs the sanitizers only where it does, so that no macOS runner is
-# taken for a change that leaves the map alone; it has a concurrency group of
-# its own that no other run cancels, and ends with the job `Test results`,
-# which says how each other job ended as JUnit XML in the
-# artifact `test-results`, which the engine reads. Every other run skips the
-# first job and the last.
+# run's name holds. The scope job uses the verified manifest base for a batch
+# dispatch and the merge base with origin/main for an engine dispatch without
+# a manifest. The sanitizers run only when the change touches the paths listed
+# below. The engine run has its own concurrency group and reports each job as
+# JUnit XML in the `test-results` artifact.
 name: map-sanitizers
 
 run-name: ${{ inputs.call && format('map-sanitizers {0} on {1}', inputs.call, inputs.runner) || '' }}
@@ -35,6 +32,11 @@ on:
       - .github/workflows/map-sanitizers.yml
   workflow_dispatch:
     inputs:
+      batch_manifest:
+        description: Ordered batch and SHA-256 from the engine, with the full tail commit SHA and call
+        type: string
+        required: false
+        default: ''
       commit:
         description: The commit to check, for the wf-agents engine; empty for the branch the run is asked on
         required: false
@@ -59,16 +61,19 @@ concurrency:
   group: map-sanitizers-${{ inputs.call && format('call-{0}-', inputs.call) || '' }}${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ !inputs.call }}
 
+env:
+  WHITEFOOT_LOT_MANIFEST: ${{ inputs.batch_manifest }}
+
 jobs:
-  # Only in a run the engine asked for: whether the commit's change touches
-  # the paths that start a pull request's run, listed above.
+  # Validate any batch manifest and decide whether the dispatch needs checks.
   scope:
     name: Choose whether to check
-    if: ${{ inputs.call }}
+    if: ${{ inputs.call || inputs.batch_manifest != '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       run: ${{ steps.scope.outputs.run }}
+      lot: ${{ steps.scope.outputs.lot }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -78,7 +83,13 @@ jobs:
       - name: Choose whether to check
         id: scope
         run: |
-          base=$(git merge-base refs/remotes/origin/main HEAD)
+          if [ -n "$WHITEFOOT_LOT_MANIFEST" ]; then
+            lot=$(python3 -B .github/lot_manifest.py receipt map-sanitizers.yml)
+            echo "lot=$lot" >> "$GITHUB_OUTPUT"
+            base=$(python3 -B .github/lot_manifest.py base)
+          else
+            base=$(git merge-base refs/remotes/origin/main HEAD)
+          fi
           if git diff --quiet "$base" HEAD -- \
             compiler/src/backend/concurrent_map.c \
             compiler/src/backend/concurrent_map.h \
@@ -101,7 +112,7 @@ jobs:
     # Not for a pull request from a branch of a work of the wf-agents engine
     # (`work-<n>-<tag>`): the engine runs this workflow by hand on the commit
     # it is about to merge.
-    if: ${{ !cancelled() && (!inputs.call || needs.scope.outputs.run == 'true') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository || !startsWith(github.head_ref, 'work-')) }}
+    if: ${{ !cancelled() && (needs.scope.result == 'skipped' || needs.scope.outputs.run == 'true') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository || !startsWith(github.head_ref, 'work-')) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     outputs:
@@ -137,9 +148,9 @@ jobs:
 
       # Only in a run the engine asked for: the seconds and the budget of each
       # stage of this job, as the two files of CSV the engine reads beside the
-      # results (.github/junit.py stages). Their unit is this job's name, so no
-      # two jobs give one stage the same key. The job `Test results` puts them
-      # in the artifact `test-results`.
+      # results (.github/junit.py stages), with this runner's machine.csv.
+      # Their unit distinguishes this job's stages. The job `Test results`
+      # puts them in the artifact `test-results`.
       - name: Write the stage seconds
         id: stages
         if: ${{ !cancelled() && inputs.call }}
@@ -172,6 +183,7 @@ jobs:
       - name: Name the results
         env:
           NEEDS: ${{ toJSON(needs) }}
+          LOT_CHECK: ${{ needs.scope.outputs.lot }}
         run: |
           python3 -B - <<'PY'
           import json, os
@@ -190,6 +202,12 @@ jobs:
           os.makedirs(os.path.dirname(path), exist_ok=True)
           with open(path, "w", encoding="utf-8") as handle:
               handle.write("\n".join(out) + "\n")
+          batch = os.environ.get("LOT_CHECK")
+          if batch:
+              receipt = json.loads(batch)
+              receipt["attempt"] = int(os.environ["GITHUB_RUN_ATTEMPT"])
+              with open(os.path.join(os.environ["RUNNER_TEMP"], "lot-check.json"), "w", encoding="utf-8") as handle:
+                  json.dump(receipt, handle)
           PY
       - uses: actions/download-artifact@v4
         if: ${{ needs.sanitizers.result != 'skipped' }}
@@ -253,4 +271,10 @@ jobs:
         with:
           name: test-results
           path: ${{ runner.temp }}/junit
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: ${{ inputs.batch_manifest != '' }}
+        with:
+          name: lot-check-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/lot-check.json
           if-no-files-found: error

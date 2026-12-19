@@ -59,7 +59,8 @@ def accessPieces (L : Lowered) (j : Nat)
   let ss := nodeAccesses c a node.evs
   let before := stores L m
   let val := ownAt L (0, j)
-  return (accessesHeld c val m.store before f.act rows ss,
+  let (st, _) ← rootFrame m
+  return (accessesHeld c val m.store before (frameTypes L st.frames) f.act rows ss,
     accessesMatch c.tc val m.store before f.act ctl.pendingDest (RowEvent.accesses rows) ss)
 
 /-- Read every access in the store the step starts from, as before #1142. -/
@@ -87,7 +88,7 @@ def ringAccess (i slot : Nat) : Bool × Bool :=
   let s : SAccess T := ⟨.read, [.path p], false, some p⟩
   let a : Access := { kind := .read, place := ⟨.constant "W", [Layout.slots, slot]⟩ }
   let val : Valuation := fun _ => i
-  (accessHeld c val entryRingStore now oneAct [] a s,
+  (accessHeld c val entryRingStore now (fun _ => some "Ring<u64>") oneAct [] a s,
     accessMatches cells val entryRingStore now oneAct [] a s)
 
 #eval expectEq "entry target, current head" (ringAccess 0 0) (true, true)
@@ -99,7 +100,7 @@ def ringAccess (i slot : Nat) : Bool × Bool :=
 
 /-- F2's start at node 0 replaced by going on. -/
 def skipStart : Lowered := patched f2 (0, 0) fun
-  | .start _ _ _ n => .goto n
+  | .start _ _ _ n _ => .goto n
   | c => c
 
 /-- F2's join of every strand at node 2 replaced by going on. -/
@@ -160,7 +161,7 @@ def skipRefScope : Lowered := patched refScope (0, 2) fun
 
 /-- F2's start at node 0 replaced by a scope exit that ends and releases nothing. -/
 def emptyExitStart : Lowered := patched f2 (0, 0) fun
-  | .start _ _ _ n => .scopeExit [] [] n
+  | .start _ _ _ n _ => .scopeExit [] [] n
   | c => c
 
 /-- F2's join of every strand at node 2 replaced by such a scope exit. -/
