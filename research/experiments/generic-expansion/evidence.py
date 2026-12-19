@@ -503,7 +503,7 @@ def trace_units(paths):
     units = []
     for path in paths:
         head, *lines = path.read_text(encoding="utf-8").splitlines()
-        kind, label, outcome = head.split("\t")
+        kind, label, verdict = head.split("\t")
         expect("unit row", kind, "unit")
         phases = {}
         for line in lines:
@@ -560,7 +560,7 @@ def trace_units(paths):
                 row.update(zip(fields, map(int, values), strict=True))
             else:
                 raise Mismatch(f"unexpected row {kind} in {phase}")
-        units.append({"label": label, "outcome": outcome, "phases": phases})
+        units.append({"label": label, "outcome": verdict, "phases": phases})
     return units
 
 
