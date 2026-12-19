@@ -122,7 +122,7 @@ after the round count when reading this piece with `check-download`. The
 timed command remains the stock check on each side. The candidate's
 preparation also uses [a separate build](probe.sh) of the same candidate
 revision with the [observation patch](probe.patch), generated against main
-at `a6accf207`. Both builds use the gate profile. Only the temporary copy
+at `396b3f384`. Both builds use the gate profile. Only the temporary copy
 includes the observation modules.
 
 The [written side](written.rs) reads resolved FN-6 edges and arguments

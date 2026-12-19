@@ -39,18 +39,18 @@ index f46a9aa70..fee05ff30 100644
 +}
  mod source;
 diff --git a/compiler/src/semantic/check.rs b/compiler/src/semantic/check.rs
-index 4cbc44880..044489891 100644
+index 5768973ef..7f1f15e3b 100644
 --- a/compiler/src/semantic/check.rs
 +++ b/compiler/src/semantic/check.rs
-@@ -7,2 +7,3 @@ mod decision_cell;
+@@ -8,2 +8,3 @@ mod draft_acceptance;
  mod effect_repairs;
 +mod expansion;
  mod ensures;
-@@ -939,2 +940,3 @@ fn check_semantics_attempt(
+@@ -956,2 +957,3 @@ fn check_semantics_attempt(
          declarations.check_entry_positions()?;
 +        expansion::begin(resolved.syntax().node_count(), resolved.syntax().classified_bundle().source_bundle());
          let mut types = TypeContext::new(&declarations);
-@@ -952,3 +954,7 @@ fn check_semantics_attempt(
+@@ -969,3 +971,7 @@ fn check_semantics_attempt(
              let items = checker.types.declarations.item_declarations()?;
 -            checker.preflight_postcondition_selectors(&CheckContext::default(), &items)?;
 +            let preflight = checker.preflight_postcondition_selectors(&CheckContext::default(), &items);
@@ -59,21 +59,21 @@ index 4cbc44880..044489891 100644
 +            }
 +            preflight?;
          }
-@@ -968,2 +974,3 @@ fn check_semantics_attempt(
+@@ -985,2 +991,3 @@ fn check_semantics_attempt(
          );
 +        expansion::select("concrete");
          let result = checker.check_program(&CheckContext::default());
-@@ -971,2 +978,3 @@ fn check_semantics_attempt(
+@@ -988,2 +995,3 @@ fn check_semantics_attempt(
          let result = checker.analysis.finish_musttail_checks(result);
 +        expansion::finish(&result);
          // A test's recording of type properties reads what this attempt
-@@ -1350,3 +1358,5 @@ impl<'check, 'unit> Checker<'check, 'unit> {
+@@ -1367,3 +1375,5 @@ impl<'check, 'unit> Checker<'check, 'unit> {
          // ordinary error in the concrete functions checked below.
 +        expansion::select("symbolic");
          let generic_range_stop = self.validate_generic_templates(check_context)?;
 +        expansion::select("concrete");
          if self.types.signatures.iter().any(|signature| {
-@@ -2108,2 +2118,5 @@ impl<'check, 'unit> Checker<'check, 'unit> {
+@@ -2132,2 +2142,5 @@ impl<'check, 'unit> Checker<'check, 'unit> {
          bindings = parameter_bindings;
 +        if expansion::active() {
 +            expansion::body(summary_source.is_some(), self.types.declarations.tree.is_body_less(signature.node)?);
@@ -118,14 +118,14 @@ index c917647a0..66103276d 100644
 +        }
          Ok(())
 diff --git a/compiler/src/semantic/check/schedule.rs b/compiler/src/semantic/check/schedule.rs
-index cbb38a237..81965bd14 100644
+index ae66b9497..fd7c5e789 100644
 --- a/compiler/src/semantic/check/schedule.rs
 +++ b/compiler/src/semantic/check/schedule.rs
-@@ -211,2 +211,3 @@ impl Checker<'_, '_> {
-                 functions[index].function.entailment = entailment?;
+@@ -227,2 +227,3 @@ impl Checker<'_, '_> {
+                 functions[index].function.entailment = entailment;
 +                super::expansion::analysis(functions[index].function.entailment.derivations.roots.len());
-             }
-@@ -479,2 +480,3 @@ impl Checker<'_, '_> {
-                     functions[function_index].function.entailment = entailment?;
+                 self.types.keep_draft_run(functions[index].function.id, draft);
+@@ -509,2 +510,3 @@ impl Checker<'_, '_> {
+                     functions[function_index].function.entailment = entailment;
 +                    super::expansion::analysis(functions[function_index].function.entailment.derivations.roots.len());
-                     if let Some(class) = renaming_classes[function_index].clone() {
+                     self.types.keep_draft_run(functions[function_index].function.id, draft);

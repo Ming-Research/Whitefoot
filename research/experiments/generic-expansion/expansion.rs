@@ -613,7 +613,7 @@ pub(super) fn finish<T>(result: &Result<T, CheckStop>) {
     let Some(unit) = AUDIT.take() else { return };
     let outcome = match result {
         Ok(_) => "accept".to_owned(),
-        Err(CheckStop::Issue(issue)) => format!("reject {:?}", issue.rule()),
+        Err(CheckStop::Issue(issue)) => format!("reject {:?}", issue.rule),
         Err(CheckStop::Unsupported(_)) => "unsupported".to_owned(),
         Err(CheckStop::ReferenceSummaryChanged) => "retry".to_owned(),
         Err(_) => "stop".to_owned(),
