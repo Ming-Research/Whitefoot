@@ -34,7 +34,7 @@ other.
 | A | 506 | `Store.lean`, `Common.lean`, `Interface.lean` | the shared lemmas, `allAgree_of_reached` and `framesAgree_of_obligations` | none |
 | B | 815 | `Overlap.lean` | `OverlapSound`, `SameOrDisjointSound`, `CoverSound`, `ContentWriteKeepsValidity`, `WindowPartsSound` | none |
 | C | 916 | `Static.lean` | `HeaderSummaryConverges`, `ReleaseTraversalTerminates`, `NodropNeverReleased` | none |
-| D | 817 and eleven more, as "Block D's parts" below gives | `RowSteps.lean` and one file per part | `RowEventsAgree`, `GotoStepAgrees`, `CreateStepAgrees`, with `RowEventsAgree`'s text as item 821 changed it (below) | B's; `GotoStepAgrees` and `CreateStepAgrees` also `RowEventsAgree`, E's `EdgeKeepsAgreement` and F's `SuspendedFramesAgree`, and `CreateStepAgrees` F's `CreateKeepsSuspended` |
+| D | [Block D's parts](#block-ds-parts), starting with 817 | `RowSteps.lean` and one file per part | `RowEventsAgree`, `GotoStepAgrees`, `CreateStepAgrees`, with `RowEventsAgree`'s text as item 821 changed it (below) | B's; `GotoStepAgrees` and `CreateStepAgrees` also `RowEventsAgree`, E's `EdgeKeepsAgreement` and F's `SuspendedFramesAgree`, and `CreateStepAgrees` F's `CreateKeepsSuspended` |
 | E | 818 corrected its statements; 926 and 927 prove them | `Joins.lean` (926), `Exits.lean` (927) | `StartAgrees`, `EdgeKeepsAgreement` (926), with `EdgeKeepsAgreement`'s text as items 818 and 821 changed it (below); `ScopeExitStepAgrees`, `OwedStepAgrees` (927) | B's and C's; `ScopeExitStepAgrees` also D's `RowEventsAgree` and F's `SuspendedFramesAgree` |
 | F | 819, 929, 930, 931, the waiting and aliasing parts below, grouped in 928 for 814 | See "Block F's parts" below | `SuspendedFramesAgree`, `CreateKeepsSuspended` (stated by item 920), `CallEntryAgrees`, `ReturnAgrees`, `OtherStepsAgree`, `HostStepsAgree`, `WritesUnderRow`, `EffectCover`, `CallAliasing` | See "Block F's parts" below. `EffectCover` reads each function's declared row (`Body.row`) and `CallAliasing` each call's written paths, both through `RealizesProgram`'s premises `rowsCover` and `writesFromRows`, which follow from EFF-1's, EFF-2's and EFF-5's judgments (part L6's) once #762 reads chapter 7's and chapter 9's views from one program |
 | G | 820, 933 and [the seven parts starting with 934](#the-remaining-parts-of-block-g) | `Consequences.lean`, `NodeAcceptance.lean` and one file per follow-up | `ConsumedNotReused`, `ValidReferenceExists`, `HeaderSummaryCovers`, `StaticValidityIsRefValid`, `ResolveAgreesWithConcretize`, `NoHoleObserved`, `RangeLenIsDifference`, `NoReferenceInValues`, `ReleaseFixedPerEdge`, `ReleaseWalkOrder` | `FramesAgree` and B's, with the internal dependencies below |
@@ -69,15 +69,18 @@ defect of a rule of `spec/next/` itself is amended there as a draft rule is.
 
 ### Block D's parts
 
-Block D is about four thousand lines of Lean by item 817's count of its
-lemmas, an estimate. The current `Ev` has nineteen constructors, each judged against
-every conjunct of the invariant, and the three statements were false as
-written at six places ("Block D's instances" below). The proof plan has twenty
+Item 817 estimated about four thousand lines of Lean from its count of
+lemmas. Each constructor of `Ev` in `proof/Whitefoot/Ownership.lean` is judged
+against every conjunct of the invariant. The three statements were false as
+written at six places ("Block D's instances" below). The proof plan has twenty-seven
 parts, each an item. Parts 2 and 3a follow part 1. Parts 4, 5a and 6a
 follow part 2, parts 3b and 3c follow 3a, and parts 6b and 6c follow 6a.
 Parts 5b and 5c1 follow 5a, parts 5c2 and 5c3 follow 5c1, and part 5c4a
-follows 5c3. Parts 5c4b, 5c4c and 5c4d proceed together after 5c4a.
-Part 5c4e joins the three. Part 5c5 follows once parts 5c2 and 5c4e,
+follows 5c3. Parts 5c4b, 5c4c1 and the corrections of 5c4d follow 5c4a.
+Parts 5c4c2 through 5c4c4 follow 5c4c1 in parallel. Part 5c4c5 joins
+their proofs with 5c4c1. The three proofs of 5c4d can start together
+once its corrections merge. Part 5c4e uses 5c4b, 5c4c5 and the results of 5c4d.
+Part 5c5 follows once parts 5c2 and 5c4e,
 the items of block E's scope exit and block F's calls and waiting frames,
 and the proofs of `StartStepAgrees`, `JoinStepAgrees` and
 `OtherStepsAgree` have merged. Part 3 was one item, 920, until its research found the self
@@ -106,8 +109,16 @@ architect split the row proof, part 5c4, in five for the owner (item 1236's
 question `split`, option 1). The examples in "What a row has to carry"
 below affect both the input to the comparison and the induction over a
 row. Publishing the corrected definitions and statements first lets the
-three local proofs proceed independently. A part uses a merged part's
-lemmas and takes a parallel part's statement as a premise.
+three local proofs proceed independently. The architect split the prefix
+proof, part 5c4c, in five for the owner (item 1336's question `split`,
+option 1). The two corrections and the access positions in "Which records
+fix a prefix?" reach all three proofs before they start. The architect split
+part 5c4d in four for the owner (item 1337's question `split`, option 1). The
+binding and edit both depend on the type of the chosen location
+("Which addresses need a type at one edit?" below). One change to their
+shared condition and its existing proofs lets the binding, walk and
+access proofs use the same witness. A part uses a merged part's lemmas
+and takes a parallel part's statement as a premise.
 
 | Part | File | What it does | Premises it may take |
 | --- | --- | --- | --- |
@@ -124,9 +135,16 @@ lemmas and takes a parallel part's statement as a premise.
 | 5c3 (item 1237), suffixes from one selection | `OwnProofs/SuffixOverlap.lean`, `OwnProofs/Overlap.lean` | `SuffixJudgmentSound` | B's walk from a common selection (`ov_walkFrom`) |
 | 5c4a (item 1236), the shared corrections and statements | `Places.lean`, `Realizes.lean`, `OwnStatements.lean`, `OwnProofs/Interface.lean`, the affected proofs and fixtures | Bounds, shape at selection, depth of resolved paths and the statements for 5c4b to 5c4e | none of the later parts |
 | 5c4b, comparison at an access | `OwnProofs/RowComparison.lean` | `RowComparisonSound` for paths, covers and mixed pairs, including range bases, and `SharedTargetsApart` | B's walks and 5c3's suffix comparison |
-| 5c4c, execution prefixes | `OwnProofs/RowPrefixes.lean` | `RowPrefixCorrespondence` gives the event, access, store, operands and covering comparisons at a cut | part 2's prefix and matching lemmas |
-| 5c4d, one edit | `OwnProofs/RowEdit.lean` | `RowBindingShares` extends one witness and `RowEditShares` retains both its known prefix and its walk from the map | The local comparison and access facts as premises |
-| 5c4e, the row induction | `OwnProofs/RowShares.lean` | `RowSharingInduction`, `RowKeepsSharing`, `RowCoversApart` for part 5b and `RowCallApart` for 5c5 | parts 5c4b to 5c4d |
+| 5c4c1 (item 1336), access positions | `Realizes.lean`, `OwnProofs/Common.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowSteps.lean`, `OwnProofs/RowPrefixPositions.lean`, `Fixtures/OwnershipTargets.lean`, `Fixtures/Lowering.lean` | The two selection checks and controls, `RowPrefixPositions` and the statements for 5c4c2 through 5c4c4 | part 2's prefix and matching lemmas |
+| 5c4c2, source records | `OwnProofs/RowPrefixBindings.lean` | `RowPrefixBindings` gives source record positions, lookup agreement and formations | 5c4c1 |
+| 5c4c3, references before each access | `OwnProofs/RowPrefixReferences.lean` | `RowPrefixReferences` gives stable entry selections and `heldWellFormed` | 5c4c1 and the source record facts of 5c4c2 |
+| 5c4c4, window and covering selections | `OwnProofs/RowPrefixWindows.lean` | `RowPrefixWindows` gives `endTake` at each pop and `RowComparisons` before every access and at the finish | 5c4c1 |
+| 5c4c5, execution prefixes | `OwnProofs/RowPrefixes.lean` | `RowPrefixCorrespondence` gives the event, access, store, operands and covering comparisons at a cut | 5c4c1 through 5c4c4, all merged |
+| 5c4d, conditions and statements (item 1337) | `Realizes.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowEdit.lean`, the affected proofs and fixtures | Distinct binders per selection, payload checks at each new selection, a single typed witness on both walks, and the three statements below | none of the three proofs |
+| 5c4d, one binding | `OwnProofs/` | `RowBindingShares` extends the incoming witness at one event | the two event boundaries and formation facts |
+| 5c4d, one walk | `OwnProofs/` | `RowEditWalk` derives the observations and transports the witness, with a known-path result for 5b and 6b | the edit and local protection conditions |
+| 5c4d, the accesses | `OwnProofs/` | derive those conditions and apply `RowEditWalk` to prove `RowEditShares` | the comparison and access facts, with `RowEditWalk` as a premise while parallel |
+| 5c4e, the row induction (item 1334) | `OwnProofs/RowShares.lean` | `RowSharingInduction`, `RowKeepsSharing`, `RowCoversApart` for part 5b and `RowCallApart` for 5c5 | parts 5c4b, 5c4c5 and 5c4d |
 | 5c5, the other steps | `OwnProofs/StepShares.lean` | the nine obligations from `OwedStepShares` to `JoinStepShares`, and `RowInvalidationSound` without `RowCoversApart` as a premise | parts 5c2 and 5c4e, the lemmas of the items of block E's scope exit and block F's calls and waiting frames, and the proofs of `StartStepAgrees`, `JoinStepAgrees` and `OtherStepsAgree` (a strand that joins), once merged |
 | 6a (item 923), the row parts' corrections | `Realizes.lean`, `Places.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowSteps.lean` | the five corrections of "What one access preserves (#923)" below, the statement `RowHeldFit`, and the harness's checks of parts 4 to 6 (`rowFindings`) | none |
 | 6b (item 1136), what an access keeps | `OwnProofs/RowKept.lean` | `RowSelectionKept` transports the same reference and location across an access | part 5b supplies `RowAccess.Keeps` at each use |
@@ -751,9 +769,15 @@ statements read of code:
     after evaluation of the page index (`pageLenReads`, `pageReadsMatch`)
     [REF-4]. Passing a previously captured page reads no new length.
     The other records are self-tail argument temporaries selected by
-    resolved locations with bounds checked at the call or, at a transfer,
-    unchanged copies of references read or consumed in the step
-    (`transferBindMatches`).
+    resolved locations with bounds checked at the call, unchanged copies
+    at a transfer of references read or consumed in the step
+    (`transferBindMatches`), or an atomic begin's binding of the object's
+    state (`atomicBindMatches`).
+  - each preparation of self-tail arguments holds its own exact reference
+    selections, read after the operands and before the temporary writes
+    (`preparedRefsMatch`). A take writes the new length to the address
+    where it read the old length (`eventSelectionsMatch`, see #1336
+    below) [REF-1, REF-4, FN-10, OP-10].
   - a self-tail call's argument temporary of a reference argument holds
     exactly what the run-time resolution of the argument's place selects in
     the store the step leaves (`tailArgsHeld`, `resolveFormation`) [REF-1,
@@ -2728,6 +2752,665 @@ run stays the same. For an edit within a slot,
 `segmentsResolved` switch and `segmentBound` compares the end with
 `len`. Use the common bound and `ov_segment_facts` for the element total
 when adapting that branch. These are integration points in the named revisions.
+
+#### Which records fix a prefix? (#1336)
+
+Two questions about `RowPrefixCorrespondence` in
+`proof/Whitefoot/OwnProofs/Interface.lean` concern the store *before*
+an access. Test them on the rows of `proof/Fixtures/OwnershipTargets.lean`
+using the proof check. These are model graphs. A passing execution only
+checks the decidable conditions on the run the fixture followed.
+
+* When two preparations write the same temporary, does the first
+  reference agree with the argument at that preparation [REF-1, FN-10]?
+  Compare the lowering, a repeated slot and a different field under the
+  same cover. Compare the graph order required for releases
+  (`tailCallsTransfer`), distinct slots and equality with the selection at
+  preparation. A check of the record must distinguish the changed writes
+  from the lowering even when the last temporary agrees in all three.
+* Can the final length write of a take go to a different window
+  [OP-10]? Use a ring containing two windows. Read the first at logical
+  offset zero. Compare a fresh destination with a graph using the ring
+  itself as destination. In the latter, replace the ring at the destination
+  write, vary its head and vary which length the last write names.
+  Compare the actual first length read with the final write. A changed
+  window matters here only if the program checks, entry agreement and
+  remaining run checks pass. Keep the checks at each access in every
+  comparison.
+
+**Results.** The first repeated-slot check failed at `a035bc49c`
+([proof 49737144189](https://github.com/Ming-Research/Whitefoot/actions/runs/49737144189/job/153216863638)).
+The expanded comparison at `52df31736` failed only the two expectations
+for each of the three changed executions below
+([proof 49739390438](https://github.com/Ming-Research/Whitefoot/actions/runs/49739390438/job/153224201316),
+build exit 1). In each, `firstUnrealized` returned `none`. All other
+expectations passed. No result here establishes the quantified
+`Realized.Reached` premise for a graph or a defect in a Whitefoot program.
+
+At function 1 node 3 in `twicePrepared` the loop head gives `cur` a cover
+of parameter `p`. Both preparations pass the first field through `cur`.
+Only the first write of the corresponding argument temporary changes.
+The program checks, cover, entry agreement, target map, next read of
+`cur` and final `heldWellFormed` pass in each case. The cut is just
+before that next read. The first four columns of results come from
+`firstArgumentChecks`, the last two from `preparationChecks`.
+
+| First write | Release order admits graph | Well formed at cut | Exact at cut | Exact at finish | Old run passes | Revised run passes |
+| --- | --- | --- | --- | --- | --- | --- |
+| Lowered first field | no | yes | yes | yes | yes | yes |
+| Same slot twice in a range | no | no | no | yes | yes | no |
+| Other field under the cover | no | yes | no | yes | yes | no |
+
+`Ev.endsStep` lets the preparation precede another event. The ordinary
+graph is useful for testing that relation even though [FN-10] gives a
+sole self-tail call in the return. Importing `tailCallsTransfer` from
+the release premises in `OwnStatements.lean` loses the control as well.
+A distinct-slot test alone misses the other field. The static check in
+`transferBindMatches` admits both changed records under the cover.
+`tailArgsHeld` uses the first call's operands in the last store, after
+the second write has hidden the first.
+
+For [OP-10], `evRow` in `Fixtures/Lowering.lean` saves the selected
+window once. In `nestedTake` the base is logical offset zero in a ring
+of two windows. The first length, head and capacity reads and the
+consumption name the first window and its last slot. The destination
+write precedes shortening. The altered rows write two empty windows
+into the outer ring there. The two possible length writes both put
+zero. `windowChecks` checks the addresses in the actual execution.
+Program checks, entry agreement, sharing and trace checks pass on all four.
+
+| Destination and replacement head | Length written at slot | Same address as first read | Matches selection at write | Old run passes | Revised run passes |
+| --- | --- | --- | --- | --- | --- |
+| Fresh destination, no replacement | 0 | yes | yes | yes | yes |
+| Ring, 0 | 0 | yes | yes | yes | yes |
+| Ring, 1 | 0 | yes | no | no | no |
+| Ring, 1 | 1 | no | yes | yes | no |
+
+The last two rows separate the two requirements. Checking each access
+in its own store still matters. Equality of the two addresses adds
+exactly the link lost when the intervening write changes the selection.
+The graph exercising it can use the ring as destination because
+`evTyped` checks the take's base and last step and `nodeFormed` asks
+for an owned destination. The same-address control shows the limit of
+this result. This test concerns the window address only. It does not
+validate the destination's element type or the operation's returned value.
+
+**Change tried.** In `Whitefoot/Realizes.lean`, keep `stepActs` and
+add the two links to `stepLeaves`. Walk the events only for nodes with
+a preparation or take. Advance the state by `evStep`, the event number
+by one and the access count by the length of `evAccesses`. For a take,
+skip the address reads and compare the places at offsets zero and five,
+requiring both accesses. For a preparation compare each reference
+argument with the corresponding temporary at the end of its own event,
+including an empty range's base and all slots in order. Keep the final
+handoff and suspension checks. The existing projections of
+`OwnProofs/Common.lean`'s `stepLeaves_parts` still have their old types.
+There is no change to the trace, `RowContext`, the four conclusions,
+the checker, or the release premises.
+
+* `2a3c1facf` used the end of each preparation for both lookups.
+  [Proof 49740572814](https://github.com/Ming-Research/Whitefoot/actions/runs/49740572814/job/153228014188)
+  passed with the fixtures unchanged from `52df31736`. The first
+  failures are now “what it leaves” at function 1 node 3 for both
+  incorrect arguments and function 0 node 1 for the changed window.
+* `67d0ed3db` separates the two stores in `preparedRefsMatch`.
+  The last `args.length` accesses of that event are the writes indexed by
+  `List.range`. Resolve the operands in the store immediately before
+  this block, compare in the store after it. This lets the proof use
+  range distinctness already established at the source. Requiring it
+  at the end to justify a new range there would be circular.
+  `differentPreparations` rebinds `cur` in between. The same temporary
+  holds paths `[0]` and `[1]` in turn, and the run passes.
+  [Proof 49742855066](https://github.com/Ming-Research/Whitefoot/actions/runs/49742855066/job/153235414703)
+  passed including this control, the earlier comparisons, the theorem
+  audit and existing cases. Neither trial changed the expected failures
+  to make them pass.
+
+The extra walk repeats part of the static fold and uses two existing
+prefix queries per preparation. Keep one helper for the exact argument
+checks and prove the offsets against the event lists so a change in
+access order breaks the proof. The two successful fast jobs reported
+wide builds over budget (459.4 of 235 seconds and 354.4 of 290 seconds).
+On the same 6975P-C model the original failed wide build took 360.3
+seconds for 227 modules and the last took 354.4 for 225. The longest
+modules in both were `FirstCaseWalk` and `OverlapCaseProof.Judged`.
+These builds differ in cache contents and sources. They give no
+isolated cost for this change. The first successful job also reported
+51.0 of 45 seconds for `proof-runs`, 46.3 in
+`inv1-pos-break-free-inner-continue-outer`. The last took 39.2 seconds
+for that stage. After #1335 merged,
+[proof 49745257361](https://github.com/Ming-Research/Whitefoot/actions/runs/49745257361/job/153243235947)
+at `c81af401a` passed all six stages. The 6975P-C wide build again
+exceeded its budget (363.9 of 290 seconds for 226 modules), with the
+same two longest modules. The comparable overrun predates both changes
+to realization. Keep the build cost visible at integration. No budget
+changed.
+
+**Proof dependencies.** At `ea74cefff`, the theorem table lists
+`RowComparisonSound` and `SharedTargetsApart` as proved and
+`RowPrefixCorrespondence` as open. The four statements in
+`OwnProofs/Interface.lean` share the original `RowContext`. Steps 2
+through 7 below describe the remaining proof obligations.
+
+* **5c4c1** covers step 1. It supplies the first conjunct of
+  `RowPrefixCorrespondence`, the counts, state, snapshot, append and
+  last-event clauses of `prefixFacts`, and the decomposition and first
+  four clauses of `factsAt`. The latter clauses hold for every matching
+  decomposition. `RowContext.preparedAt` and `RowContext.takeAddresses`
+  give the two checks of `eventSelectionsMatch` at their own positions
+  for 5c4c3 and 5c4c4.
+* **5c4c2** covers steps 2 and 3. Lookup at event boundaries alone
+  would not tell 5c4c3 which formation supplied a range written inside
+  the event. Give the position of the source write and its record in
+  `RowAccess.added`. For a batch of `b` source bindings ending at access
+  count `stop`, binder `i < b` uses access `stop - b + i` and the common
+  incoming snapshot (`RowAccess.sourceAt`). `RowContext.sourceRecords`
+  also accounts for every record in the other direction, distinguishing
+  temporaries and atomic bindings. This is the only premise from
+  5c4c2 that 5c4c3 takes.
+* **5c4c3** covers steps 4 and 5, the next two clauses of `factsAt`.
+  **5c4c4** covers steps 6 and 7, the pop clause of `prefixFacts`,
+  the last clause of `factsAt` and the comparison at the finish.
+* **5c4c5** applies the binding proof to the reference proof and combines
+  all four results. Keeping the position lemmas in their own module lets
+  each of the three parallel modules import them without importing the
+  module that will combine their proofs.
+
+1. Split `nodeAccessesFrom` at an arbitrary prefix with arbitrary
+   initial ordinal and state. Fold `captureEvent` in parallel to obtain
+   its index, access count and input. Specialize to an empty tail and
+   to a singleton tail for `stateBeforeLast`. In `OwnProofs/RowSteps.lean`,
+   `execRow_induction`, `RowAdvance.one_access` and
+   `RowPrefix.storeBefore` give a route to every machine cut up to the
+   length from `accessesMatch`. For a prefix of access count `n`, carry
+   just a `RowAccess` at every index strictly below `n`. The empty
+   prefix has no such index. Each step preserves the earlier witnesses
+   and gives the path, advance and continuation for index `n`.
+
+   Recover the cut at zero from `RowPrefix.entry` and `d.result`.
+   For a cut at `i + 1`, take the witness at `i`. Extend its path by
+   its advance and use `rest` to continue from the resulting store and
+   records. This includes the final cut and retains all of `added`,
+   including any binding. For two paths in the same row context with
+   equal access counts, apply `RowPrefix.beforeAccess` at offset zero to
+   each with the frame's point. Both paths yield the result of the same
+   truncated execution, so their stores and record lists agree. Events
+   with no accesses can share that cut while their ordinals and static
+   states differ.
+
+   From `RowAccess.matched` obtain one decomposition, then
+   identify the static access in *any* decomposition by indexing the
+   whole list at the prior access count. Project `accessHeld` for the
+   actual operand. `RowAccess.operandAt` retains the checked selection
+   and edit type at that snapshot. `RowEdit.fresh_resolves` gives the
+   same selection for comparison. Keep all candidate locations. For a specified take
+   or preparation in the list, membership enables the guarded check in
+   `stepLeaves`. Peel the preceding events with the same three fold
+   equations, including the case where the specified event is last.
+   The final argument writes form a suffix of length `args.length`, so
+   subtracting that length from the stop count gives the cut after
+   operand evaluation. For a pop the two addresses are at offsets 0 and
+   5 after `resolveAccesses`. These projections give the stores and
+   address equality. Steps 5 and 6 supply their semantic consequences.
+2. Prove where each source record occurs. `matchRefRecords` alone gives
+   order, with no access numbers. Label the source writes in
+   `evAccesses` by the names in `Ev.boundRefs`. Use `RowEvent.ofWrite`
+   and `refBindsMatch` to bound the records at each access by these
+   positions. Exclude extra source records using `nodeFormed`'s
+   `valueWrites`, `callsTyped`, reserved names and the exact selection
+   in `accessHeld`. A valid incoming holder selects typed storage
+   (`holderTyped`, `stackRootTy`). For new selections carry the exclusion
+   of whole reference variables using `refToRefRejection`,
+   `Ev.referentFormed` and the earlier bindings. A further dereference
+   needs a reference at a whole root by `Store.get?`. A claim cannot
+   supply a source binding. Separate the standalone atomic begin and
+   the argument temporaries. Prove saturation from the total count
+   required by `matchRefRecords`, also for names rebound in later events. This
+   positional argument is an obligation to prove, not an implication
+   supplied by the list matcher.
+3. Read `boundSoFar` newest first. Prove lookup agreement on source
+   names including absence before a first binding, distinguishing
+   `some none` from a miss. Use `refBindsMatch`'s successful formations,
+   the common incoming snapshot for all payload binders and
+   `captureEvent`'s reversed batch. Within one selection, `evTyped`
+   requires distinct names and `RowEdit.select_source` identifies the
+   field found by `Ev.formedPlace`. Use `stepRealizes_sources` and the
+   lookup agreement to recover the same physical source through
+   `boundSoFar`. Extending the shared-target witness is the separate
+   obligation `RowBindingShares`.
+4. For `rootSel` on every parameter name, exclude writes and consumptions
+   at the entry binding. Generalize the private name and destination
+   lemmas in `OwnProofs/ReleaseOwners.lean` around `good_before` and
+   `recorded_write`. The latter handles writes and permits transfer
+   destinations. Here `d.ordinary` excludes transfers. For resolved
+   targets use `nodeAccessesUnderRow`, `formationStore` and
+   `ov_entry_outside`. Separate the generated names from entry names,
+   then apply `Store.put` at a different root.
+5. Carry `heldWellFormed` at intermediate stores. Only a whole-root
+   reference write can install a range. From the source snapshot or
+   the pre-temporary store prove `SlotsOf` and `Nodup` along the actual
+   formation by `ov_sibs_step` and `ov_nodup_step`. Supply the latter's
+   hypotheses by the step bounds and shape, the formation checks on
+   range, page and segment kinds, exclusion of written window parts,
+   and `LawfulCells`. Convert back to `rangeHeldOk`. A temporary is
+   written once in its block so later writes there preserve that root.
+   For its outside targets and base use `transferBindMatches`,
+   `tailArgsFromParams` and enclosure back to the entry parameter.
+   An atomic begin writes a plain state reference. No final
+   `RowHeldWellFormed` or frame induction is needed as a hypothesis.
+6. For `endTake` use the unchanged store and lookups through the address
+   reads and three descriptor reads. Peel the final measure or part
+   step using `resolve_final_step` in `OwnProofs/Overlap.lean`.
+   Obtain the unmarked last-slot consumption, whole destination and
+   length write from the six matched accesses. The new equality closes
+   the gap across the consumption and destination write.
+7. Prove `RowComparisons` for arbitrary current store. Unpack
+   `apartGround` at entry in both parameter/constant orders and for two
+   parameters, preserving which entry writes. Use `ov_judge_same`
+   and `entryCovers` to cut the known path. A row step cannot include
+   the extra filled part of `AtComparedCut`. Field, payload and measure
+   addresses agree from the entry root restored by `formationStore`.
+   Apply `Joins.encloses_of_selects` and `Joins.enclose_prefix`, carrying
+   the base even when there are no elements. Specialize before each
+   access and at the finish. `RowComparison.compared` uses this result,
+   so cannot supply it.
+
+#### Binding positions and prefix lookup (#1393)
+
+At `d3130cc73`, the theorem table marks `RowPrefixPositions` proved and
+`RowPrefixBindings` open. The latter asks for each source binder's record at
+its own write, the origin of every other binding record, and agreement of
+the reference lookups at every event boundary. `matchRefRecords` consumes
+the captures in order while skipping accesses, so its success alone
+supplies the order of the records but gives them no access ordinals.
+`RowPrefix.same_cut` identifies the actual records at each cut.
+
+The [proof check on `fc621f94a`](https://github.com/Ming-Research/Whitefoot/actions/runs/49818053870/job/153492595968)
+ran the checks in `Fixtures/OwnershipTesting.lean` over machine executions.
+In all three rebinding rows the final target is `y`. The lookup after the
+first write gives `x` for the ordinary row, `y` when the final target is
+written twice, and no binding when the first write records no reference.
+The last two rows fail the record match even though the final-store check
+passes. In the payload selection, the first write is already visible at
+the cut before the second, and neither captured selection's snapshot has
+that binding. Both records name the expected fields, and the step realizes
+its node. These cases check the distinction between the records and the
+final store, and between a selection's entry and its writes.
+
+The proof uses #1337's address typing to exclude an ordinary edit of a
+reference binding. That leaves the direct writes in the node's binding
+batches as the possible source-record positions. Their ordinals contain
+the actual source-record ordinals as a sublist. The successful match
+gives both lists the same length, even when successive events bind the
+same name. Filtering that alignment at a cut gives the records to fold
+for lookup. Formation extends the selection supplied by that lookup
+through the checked steps, preserving the ordered elements and the
+base of an empty range.
+
+#### A wrapped last slot inside a row (#1395)
+
+The `wrappedTake` fixture in `proof/Fixtures/OwnershipTargets.lean` puts a
+length read on either side of the take. The ring has length 2, capacity 3
+and head 2. Its logical last element is at physical slot 0. The trace
+check expects the six accesses between the other reads to use slot 0 for
+the consumption and the same length address for the read and the write.
+The final store must hold the first element and have length 1. The
+`nestedTake` and `takeAfterRead` cases above exercise the independent
+checks for equality across the take and agreement at the final write.
+
+The [proof check on `4bdc13f2c`](https://github.com/Ming-Research/Whitefoot/actions/runs/49814647292/job/153480580018)
+passed the new fixture and the existing controls. The theorem table on
+that revision still lists `RowPrefixWindows` as open.
+
+#### Binding and edit witnesses at one event (#1337)
+
+Can the two statements of part 5c4d follow from the current binding
+and access checks? The probes in `proof/Fixtures/OwnershipTargets.lean`
+compare the selection before and after the event, using the same target
+map. A valid holder with no location meeting both tests of
+`targetsShared`, or a surviving witness failing `keepsAccess` at its
+write, rules out relying on those checks alone. These are finite
+executions. They do not establish every quantified premise of
+`RowContext` or `CompareAt`.
+
+**Binding.** The [proof job on `12b31e9ee`](https://github.com/Ming-Research/Whitefoot/actions/runs/49737065946/job/153216609197)
+checked `payloadNames`. In function 0 at node 4 a loop cursor selects
+an enum with two word fields. The fixture supplies the machine row for
+`selectRef`. With distinct names it writes references to fields 0 and 1.
+With the name `r` twice it records field 0 twice, the field
+`Ev.formedPlace` finds by name in `Realizes.lean`. Both executions pass
+`premisesHold`, have no `checkRun` findings and exit with 0.
+
+In `References.lean`, `selectRef` folds `bindRef` over the binders, so the
+last field for a name supplies its static targets. In the repeated case
+the sole location of `r` passes the cover's anchor test but is absent
+from the resolution of the recorded source. Its suffix fails to select
+the recorded reference from the cursor. Only this row reports
+`RowKeepsSharing`. [GRAM-8] requires a fresh binder and [TYPE-6] excludes
+competing declarations in one scope. `Body.boundNames` checks call
+bindings, leaving this obligation for the arm's own binder list.
+It concerns a single arm, not rebinding across successive events.
+
+**Edit.** The [proof job on `7b003009f`](https://github.com/Ming-Research/Whitefoot/actions/runs/49738503725/job/153221299788)
+checked `payloadWrite` and the binding pair. In function 0 at node 4
+the current variant holds a window at payload offset 0. A reference
+names its first element. The control assigns a byte to that element.
+The other assignment names offset 0 of variant 1, whose declared type
+is a word. Both pass the program checks, agree on entry, realize every
+step and exit with 0. Both leave the same enum after a second assignment
+replaces it whole.
+
+At the first assignment's write, `payloadEdit` finds the same valid
+holder in the event's output in both runs. Only the element write
+passes `keepsAccess`, preserves `locHolds` and keeps sharing. In
+`References.lean`, `writeEffect` skips the prefix check for a primitive
+target. `fieldStepTyped` in `Realizes.lean` reads the declared payload
+type, and `selStep` in `Places.lean` takes the offset without testing the
+stored tag. Thus the machine writes the window itself in the second
+run. [REF-1] requires the current variant for a new payload step, and
+[REF-2] permits the primitive shortcut at an existing leaf. The missing
+link is between the written path and the actual layout at the access.
+The old payload reference must still be usable after its arm ends.
+
+#### Which addresses need a type at one edit? (#1337)
+
+Would checking the type of the destination alone suffice? Compare
+the two maps in `recordEdit` on the same execution of `joinedRecord`
+in [OwnershipTargets.lean](../../../proof/Fixtures/OwnershipTargets.lean).
+The test for sufficiency is whether every map admitted on entry keeps
+one location for each valid holder after the write. A second question
+is whether the premises about other steps or comparisons distinguish
+the probes above. The [proof job on `75a6a049d`](https://github.com/Ming-Research/Whitefoot/actions/runs/49765376403/job/153310380967)
+passed the following checks, including the local lemmas in
+[RowEdit.lean](../../../proof/Whitefoot/OwnProofs/RowEdit.lean).
+
+**A record in place of a window.** In function 0 at node 9, the two
+alternatives for `y` come from a branch. One cursor selected a record,
+the other a window. Both have since been rebound. The record has three
+words and a pair. Its first word is at the offset of a length and its
+pair is at the offset of the slots. The actual reference names the
+first member of the pair. An assignment through `count` changes the
+first word from 2 to 0. Both `route` and the declared type of the
+written reference give a word. The analysis keeps `y` valid.
+
+| Map for the old identities | Entry frame agrees | Shared before | Window suffix selects `y` before | Record suffix selects `y` before | Shared after |
+| --- | --- | --- | --- | --- | --- |
+| Window and record at their own addresses | yes | yes | no | yes | yes |
+| Window at the record address, record absent | yes | yes | yes | no | no |
+
+The latter map is a choice of the quantified `G` in `RowEditShares`.
+It is not the map obtained by renewing the cursors on this execution.
+The window cover passes `locHolds` and `keepsAccess` in both tests.
+The latter examines `selectionReads` on the known path. Only the suffix
+under the second map reads the edited word as a length. In
+`Fixtures/Lowering.lean`, `storage` and `strct` can give identical
+`Owned.agg` trees. In `OwnProofs/Interface.lean`, `Loc.readsBelow` checks
+the start's well-formedness and runs the suffix, with no type lookup
+at a slot base. Hence agreement on the actual leaf type and even the
+ordered places and base of the final selection cannot determine the
+role of an intermediate address. Rejecting this record write would
+lose the first row too.
+
+**Premise audit.** On the two `payloadNames`, two `payloadWrite` and
+one `joinedRecord` inputs, `rowWalk` passed `staticPremises`, empty
+answers, initial constants, the symbol test and the walk from the
+start with bound 24. The walk checks `envFree`, recording, `realizedAt`
+and absence of creation. Its leaf test is trivial. The following
+implications are from reading the definitions and proofs.
+
+* `Realized.Reached` asks for realization, true answers, reachability
+  and constants. It omits the race premise of `RunPremises`.
+  `Lowered` enters at (0, 0). The fixtures use the identity point map
+  into `some`, the empty environment and `Sym.own`. Empty `Lowered.facts`
+  makes `ProvesHolds`, `answersGroundedAt` and `RowComparisons` vacuous.
+  `stepClause_of_walk` in `Whitefoot/WalkRealizes.lean`
+  gives the running-frame clause from a successful
+  walk with those node checks. `walk_live_node` gives the same node
+  test for the creation premise. `cells_lawful` in
+  `Fixtures/OwnershipAtomicRealizes.lean` supplies the cell laws.
+  `recordCells` changes only `fields`, which none of the clauses of
+  `LawfulCells` reads.
+* The hypothesis `noReboundHolders` of `realizes_of_walk` is stronger
+  than needed here. On a rebound valid holder the test finds no symbol
+  in any known path. Use `locHolds_congr` in `OwnProofs/Common.lean`
+  on whichever location made `holderSelected` true. The same location
+  works under `Sym.own`. On the other holders and on waiting frames the
+  two valuations agree by construction. These are the alternatives
+  of `CapturesKept`.
+* Each cut starts in the first event. The empty prefix gives the input
+  state, zero access count, initial store and empty earlier bindings.
+  The binding node contains only the selection. `payloadWitness` checks
+  the access count and compares each capture, resolution and lookup
+  by its ordered places and optional base, which distinguish the two
+  constructors of `Sel`. Both inputs pass entry agreement. The duplicate
+  alone fails `decide e.boundRefs.Nodup`. `Body.boundNames` in
+  `Ownership.lean` lists parameters and their entry bindings.
+* At the two assignment sites `editPremises` checks the access index,
+  snapshot, `accessMatches`, `accessHeld`, empty prior bindings and
+  `heldWellFormed` at entry and at the write. The only addition to the
+  store is the fresh temporary `$old0`, distinct from every `$in` name.
+  Thus all parameter root selections agree. With the cell laws and
+  empty answers these are the premises of `rowComparisonSound` in
+  `OwnProofs/RowComparison.lean`, even for the second map. The first
+  assignment has no binders and a following event. No final survival
+  premise can be inferred for it.
+
+No remaining clause in this audit supplies unique arm names, the
+current variant at the write, or a type for the mapped storage base.
+The walk and the stopped executions are executable evidence. They do
+not construct kernel terms for `RowContext`, the continuation in
+`RowAccess` or the negations of the two statements.
+
+**Checked local results.** `select_source` proves agreement with the
+first name lookup for a list with distinct names, even with an earlier
+binding of that name. In `editType` the two declared destinations are
+primitive. The physical type agrees only for the element write.
+`segmentPositions` admits a vacant slot and excludes a child of its
+primitive element, the three descriptor words and a boundary.
+`route` walks from a declared root using `partTy` at actual aggregate
+parents. It stops at primitives and handles and crosses a storage by
+the slots component and an index. It checks address structure only.
+Bounds and existence still belong to formation and execution.
+
+`route_cut` reduces a longer address to its tail at a typed prefix.
+`primitive_leaf` forces that tail to be empty at a primitive.
+`outside_word` excludes either direction of prefix overlap between a
+strict typed storage descendant and any descriptor word.
+`segment_inside` localizes a successful `Owned.setAt`, clearing a slot
+included, to a `SegmentSlotEdit` at that base. `replay_step` uses
+`SegmentSlotEdit.extent` and `replay` transports a successful walk
+without referent steps given these local observations. It still needs
+the observations derived from the actual access.
+
+**Chosen conditions.** Check distinct names in one selection
+[GRAM-8, TYPE-6]. A later event can bind the name again. At each
+formation and access check newly written payload steps against the
+parent's variant in that snapshot [REF-1, REF-2]. Do this on the
+written operand. `stepsFrom` also uses `formationStep` to replay a
+captured suffix, which needs no fresh proof from the selecting arm.
+`payloadRejection` at formation and an answer at node entry alone do
+not inspect a write after another event. Checking a tag alone also
+leaves the record pair above unchanged. Carry physical address types
+from the same declared root for the actual edit and the chosen
+witness. Qualify its selected places, range base even when empty, and
+each single-place storage base on both walks. Require a storage base
+to have elements and be neither primitive nor a handle. The layout
+checks use only the earlier store. The proof must derive separation,
+word equality and the slot edit. A mark changes which validity test
+applies to a take, while its physical change still clears a place.
+
+**One type lookup for a captured range.** The proposed qualification
+can check the physical route to the range base once. In
+`OwnProofs/Overlap.lean`, `ov_root_range` gives `SlotsOf b es` for a
+stored range under `rangesWellFormed`. For a mapped range,
+`ov_range_ok` gives it from `Sel.wellFormed`. The argument for
+`ov_sibs_step` carries it through a re-slice by list inclusion.
+At a boundary without either fact the witness still needs evidence
+that every element is a slot of this base. The first test of
+`rangeHeldOk` checks exactly that address relation.
+
+Suppose the declared root has type `t`, the route along `p` to `b`
+returns `a`, and `a` has element type `e` and is neither primitive nor
+a handle. The missing direction of `route_cut` is extension. By
+induction on the successful prefix, routing along `p ++ tail` gives
+the result of routing along `tail` from `b` at type `a`. The field
+case reads the same parent and the storage case consumes both address
+components. For each member of `es`, `SlotsOf` supplies a tail
+`[Layout.slots, k]`, which returns `e` even at a vacant slot.
+This derivation by inspection still needs a Lean proof. It saves a
+walk from the declared root per element in the new qualification.
+
+Compare element types where `tyAgrees` admits a range. A page or
+segment and its range reference can have different base types. Check
+the actual storage type even for an empty list. Slot membership alone
+also holds for a repeated or reversed list. Keep distinctness and
+ordered selection checks, as exercised by `rangeCall` and
+`changedRanges` in `Fixtures/OwnershipTesting.lean`.
+
+Keep this qualification in the target-sharing invariant. The old
+predicate remains useful for comparison. A separate existential
+location for the types would allow the two alternatives of the record
+pair to supply different facts. At a loop head `Joins.Transfer.shares`
+currently takes any selecting location for a rebound holder. The
+replacement must transport the known prefix with its layout through
+the header's symbol substitution, then renew the identity with an
+empty suffix. Preserve the typed choice for a non-rebound holder.
+In `selected_on_entry` in `OwnProofs/RowSteps.lean` use that witness for
+the known path. The known-path part must also hold for the witness
+given to `RowInvalidationSound` and `RowSelectionKept`, which have
+no map argument. None of these steps may assume either result.
+
+Item 1337's `layout` answer (option 1) keeps the machine representation.
+A distinct storage constructor would separate the record and the window
+but would change construction, equality, access and release, and would
+still leave the two variants to distinguish at a fresh payload step.
+The cost of the typed witness is the transport through entry, joins
+and loop heads just described. These proofs belong with the correction.
+
+**Interfaces for the three proofs after item 1337.** At a binding,
+`RowContext.formations` gives the computed selection. Show that the
+store at the next boundary holds it by matching the source record to
+the whole-binding write at that position. A lookup in the last store
+would miss an earlier binding of the same name. `RowBindingShares`
+must give the source, its ordered selection including the base, and
+the qualified witness together, even for a name bound again later.
+
+The proposed `RowEditWalk` isolates one `RowAdvance` with lawful cells.
+Give it the typed witness before the access, the physical kind and
+address of the edit, protection of the holder and root bindings, and
+the prefix tests on targets and the optional base. A length edit also
+needs exclusion of that window from the bases the walk uses. Derive
+`wordsKept`, both walks' `RowSelection.observations` (including slot
+confinement and equal segment extents), and the same witness afterwards
+under the same map. Factor out the known path so that parts 5b and 6b
+can use it without a map. The replay lemmas above consume observations
+inside this proof. The access proof must derive the protection tests.
+Adding them to realization or to the hypotheses of `RowEditShares`
+would leave a gap in the induction.
+
+At an edit,
+`RowAccess.factsAt` gives the operand through `boundSoFar` at the
+access. `RowComparison.operand` takes a shared state in that same
+store and an empty list of earlier bindings. Transport the actual
+operand's source and append its remaining steps there. The event's
+incoming state need not still describe every holder after a move.
+For an exchange [OP-11] one must also relate the second write to the
+target read before the first write. `argumentsApart` in
+`Realizes.lean` concerns calls and updates.
+
+For an end take, derive the comparison with the filled part from
+`endWindowRefs`. Use the last slot for the consumption and the window
+address for the later length write. `CompareAt`'s filled-slot clause
+alone says nothing about equality of two bases when the range is
+empty. Use the comparison at the cut before the filled part for an
+apart answer and the depth bound of `RowComparison.above` for a
+holder at or above the window. The two accesses must be tied by
+`RowContext.endTake`. The access proof can take `RowEditWalk` as a
+premise to prove `RowEditShares`. Discharging it with the walk proof
+gives the statement `RowSharingInduction` consumes. None of the three
+proofs uses `RowInvalidationSound`, the row induction or survival to
+the end of the row. The table above describes the division of work.
+The three open statements are in `OwnProofs/Interface.lean`.
+`RowEdit.compose` checks how they feed the induction. The walk takes
+one table of root declarations. The access argument must also relate
+that table to the stack lookup after the instruction, including any
+binding that supplies the type of an atomic state.
+
+**Carrying the layout at a header.** A selecting alternative alone
+does not identify the storage bases used to reach a leaf, as the
+record example shows. `HeaderLayouts` asks the arriving valuation to
+select through compatible bases whenever an assignment of the header
+offsets does so. This concerns only the known path in the arrival
+store. `TargetIdentities.known_header` transports the incoming path
+under substitution, and `stable_known` permits shortening it. The map
+is then renewed from the actual holder. For a retained identity the
+proof uses the same incoming alternative and carries its suffix under
+unchanged symbol values. Neither case asks for sharing on arrival.
+
+#### Which facts are available at the binding and at replay? (#1337)
+
+The [proof job on `4fbffb48f`](https://github.com/Ming-Research/Whitefoot/actions/runs/49775031398/job/153343313151)
+checked the two probes below in
+[OwnershipTargets.lean](../../../proof/Fixtures/OwnershipTargets.lean).
+
+**A field of a temporarily ill-shaped parent.** `middlePair` uses one
+declared program. The second lowering changes only the first write to
+`x` at (0, 0). Both rows bind `r` to `x.0`, then replace `x` with
+the same pair. That replacement ends the reference. The cuts immediately
+before and after binding `r` are at one and two accesses respectively.
+The binding writes only `r`. No access reads the parent to resolve
+the field.
+
+| First value of x | Program premises, entry agreement and walk | Capture and resolution give x.0 | Shared immediately after binding | Physical type at formation and after binding | Final type and fit |
+| --- | --- | --- | --- | --- | --- |
+| Pair | pass | yes | yes | u64 | u64, pass |
+| Integer | pass | yes | yes | none | u64, pass |
+
+Both return 0. `rowWalk` checks the static premises, empty answers,
+constants, the symbol condition and realization on the walk from entry.
+The premise audit above applies with no loop, no creation and no
+reference parameter. The event prefix consists of the initialization.
+There is no incoming `r`, and `targetsShared` holds there with an empty
+map. `pairFormation` checks that the holder is valid at the next cut,
+its only location belongs to the source resolution, and the machine
+writes the expected reference. The replay of this prefix uses the same
+empty earlier bindings as the capture. These are executable checks of
+the instance. The proposed stronger binding theorem remains open.
+
+`selStep` appends a field offset even when `partTy` cannot read an
+aggregate parent. `fitsAfter` sees the restored pair. The correction
+therefore needs evidence for the written source in the snapshot of
+each formation, including one overwritten later. Check its physical
+route from the declared root using the actual parent values. Permit
+a vacant terminal slot. Expose the checked source and selection in
+`RowContext.formations`. The binding proof must still connect them to
+the recorded write and the location after the event.
+
+**A referent step in a local walk.** `referentWalks` supplies four
+locations directly to the local predicates. All select the same field
+and pass the target tests for a write at that field. With a trailing
+`deref` on the known path, `selectionReads` includes the field itself
+and `wordsKept` fails. A trailing `deref` in a cover suffix escapes
+that test, which reads only the known path. `argLocHolds` excludes both
+unresolved examples. These probes do not claim a formed program can
+produce either location.
+
+Require the two exclusions explicitly on the local walks. In
+`OwnProofs/Joins.lean`, `Resolved` currently speaks only of the
+known steps. Carry the corresponding suffix fact in the static
+`Paths` proof. `Ev.referentFormed` excludes a remaining referent step
+after resolution through a binding. Extension appends only the
+remaining steps, and a newly summarized cover has an empty suffix.
+Use `FinalPass.goodAt` and `Good.event` along the event prefix for
+the current holders, and `FinalPass.outGood` for a final survivor.
+This leaves `wordsKept` to be proved from the edit.
+
+**Which program premise rejects a duplicate?** `callsTyped` applies
+`evTyped` to the selection. `programFormed` is a separate conjunct
+of `RealizesProgram`. For the corrected negative fixture require
+`missesOnly L ["callsTyped"]` and check the event itself.
+`premisesMissed` alone omits the judgment, program form and argument
+apartness that `missesOnly` also checks.
 
 ### Block E's corrections (#818)
 

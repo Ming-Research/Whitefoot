@@ -513,7 +513,7 @@ def formalInHeader : Probe :=
   { rejects "fn3-neg-formal-generic-header-2" "FN-3" (caseAliases ⟨f, 0, 44⟩
         ⟨f, 45, 91⟩ ++
       [.decl (ifaceView "Generic" [] ⟨f, 93, 143⟩
-        [{ name := "make", kind := "fn",
+        [{ name := "make", kind := "fn", site := some ⟨f, 111, 140⟩,
            fnSig := some { results := [{ name := "result", ty := tyP "u64" }], row := [.lit "pure"] } }]),
        .decl (mainView [exitWith "0" ⟨f, 188, 219⟩] ⟨f, 147, 183⟩)]) with
     payload := some ["condition 8", "Generic", "make"] }
@@ -966,7 +966,7 @@ def typeArgumentValue : Probe :=
       [boxSlotsNew "cell" "u8" "4" ⟨f, 133, 169⟩ ⟨f, 122, 170⟩
          ⟨f, 163, 168⟩,
        stmt (.call (callW (here "consume") ⟨f, 173, 213⟩
-         [("x", mv "cell" ⟨f, 197, 212⟩ [.field "inner"])] [tyN "Slots" [tyP "u8"]]))
+         [("x", mv "cell" ⟨f, 202, 212⟩ [.field "inner"])] [tyN "Slots" [tyP "u8"]]))
          ⟨f, 173, 214⟩]
       ⟨f, 67, 117⟩ ⟨f, 217, 262⟩]
 
@@ -993,7 +993,7 @@ def moveCellContent : Probe :=
     ⟨f, 0, 44⟩ ⟨f, 45, 91⟩ []
     [boxSlotsNew "b" "u64" "4" ⟨f, 399, 436⟩ ⟨f, 391, 437⟩
        ⟨f, 430, 435⟩,
-     stmt (.letE "n" (.atom (mv "b" ⟨f, 448, 460⟩ [.field "inner"]))) ⟨f, 440, 461⟩]
+     stmt (.letE "n" (.atom (mv "b" ⟨f, 453, 460⟩ [.field "inner"]))) ⟨f, 440, 461⟩]
     ⟨f, 93, 129⟩ ⟨f, 464, 495⟩
 
 -- tests/conformance/cases/type9-pos-constant-and-runtime-capacity-placement.wf
@@ -1242,10 +1242,24 @@ def rejectionOf (pr : Probe) : Option Rejection :=
 #guard (rejectionOf zeroExtentArray).any fun r => r.rule == "TYPE-9" &&
   r.payload == ["type", reprStr (Kernel.Payload.placement (Kernel.Ty.prelude "Slots" [.int 8 false]) .element
     [.cellContent])] && r.repair == some (reprStr Kernel.Repair.given)
--- A written type argument refused where its parameter takes a value parameter.
-#guard (rejectionOf typeArgumentValue).any fun r => r.rule == "TYPE-9" &&
-  r.payload == ["targ", reprStr (Kernel.Payload.placement (Kernel.Ty.prelude "Slots" [.int 8 false]) .valueParam
-    [.cellContent])]
+-- TYPE-9 rejects the caller's move at the consumed place before entry
+-- checks. The callee's own inspection still refuses T at a value parameter.
+#guard
+  let t := Kernel.Ty.prelude "Slots" [Kernel.Ty.u8]
+  let payload := reprStr (Kernel.Payload.placement t .valueParam [.cellContent])
+  let site : Site := ⟨caseFile typeArgumentValue.id, 202, 212⟩
+  let caller : Rejection :=
+    { rule := "TYPE-9", site, payload := ["place", payload], repair := some (reprStr Kernel.Repair.given) }
+  rejectionOf typeArgumentValue == some caller &&
+    typeArgumentValue.program.any fun p =>
+      let key : Inst := ⟨.decl Kernel.bundleModule "consume", [t.toTyRef 0], []⟩
+      match Kernel.chapter6InstanceCheck fixtureParams l3Fixture (p.typed fixtureParams l3Fixture) key with
+      | [r] => r.rule == "TYPE-9" && r.payload == ["targ", payload] && r.repair == some (reprStr Kernel.Repair.given)
+      | _ => false
+#guard (rejectionOf moveCellContent).any fun r =>
+  r.rule == "TYPE-9" && r.site == ⟨caseFile moveCellContent.id, 453, 460⟩ &&
+  r.payload == ["place", reprStr (Kernel.Payload.placement (Kernel.Ty.prelude "Slots" [Kernel.Ty.u64])
+    .binding [.cellContent])]
 -- MSR-1 names the measure.
 #guard (rejectionOf runLengthBorrow).any fun r =>
   r.rule == "MSR-1" && r.payload == ["place", reprStr (Kernel.Payload.measure "len")]
@@ -1277,8 +1291,7 @@ def rejectionOf (pr : Probe) : Option Rejection :=
 
 /-! ## Whole rejections
 
-For one probe of each rejecting rule, the whole rejection the model gives:
-its rule, its site and its payload. -/
+Selected whole rejections: the rule, site and payload. -/
 
 -- tests/conformance/cases/type2-neg-box-constructor-call.wf
 def type2Whole : Rejection :=
@@ -1337,6 +1350,11 @@ def fn3Whole : Rejection :=
   let f := caseFile "fn3-neg-missing-binding"
   { rule := "FN-3", site := ⟨f, 182, 204⟩, payload := ["condition 5", "second"] }
 
+-- tests/conformance/cases/fn3-neg-formal-generic-header-2.wf
+def fn3HeaderFormalWhole : Rejection :=
+  let f := caseFile "fn3-neg-formal-generic-header-2"
+  Kernel.condRej "FN-3" 8 ⟨f, 111, 140⟩ ["Generic", "make"]
+
 -- tests/conformance/cases/fn4-neg-function-signature-mismatch.wf
 def fn4Whole : Rejection :=
   let f := caseFile "fn4-neg-function-signature-mismatch"
@@ -1357,8 +1375,8 @@ def wholeRejections : List (Probe × Rejection) :=
   [(boxConstructorCall, type2Whole), (constructorCallBoundary, type5Whole), (type6Shadow, type6Whole),
    (derefNonReference, type7Whole), (pagedRunField, type8Whole), (windowPartWrite, type10Whole),
    (countedBinderWrite, set1Whole), (constEvalOverflow, const1Whole), (trailingTypeArgument, fn2Whole),
-   (missingBinding, fn3Whole), (signatureMismatch, fn4Whole), (ambiguousMember, fn5Whole),
-   (growingFunctionArgument, fn6Whole)]
+   (missingBinding, fn3Whole), (formalInHeader, fn3HeaderFormalWhole), (signatureMismatch, fn4Whole),
+   (ambiguousMember, fn5Whole), (growingFunctionArgument, fn6Whole)]
 
 #eval show IO Unit from do
   let bad := wholeRejections.filterMap fun (pr, r) =>
@@ -2170,20 +2188,22 @@ def type8At (p : Program) (d : DeclView) (s : Site) : Bool :=
 
 /-- `interface J {}`, `interface I<interface J> {}`, a binding `C` of `J`, a
 binding `B` of `I<C>`, and `take<interface I>`, which `main` calls at `B`. -/
-def groupInHeader : Program :=
+def groupInHeader (site : Option Site) : Program :=
   let j := ifaceView "J" [] (cat 1 4)
-  let i := ifaceView "I" [] (cat 5 9) [{ name := "J", kind := "interface", group := some (here "J") }]
-  let c := bindingView "C" "J" [] [] (cat 10 14)
-  let b := bindingView "B" "I" [tyN "C"] [] (cat 15 20)
-  let take := unitFnAt "take" 22 [{ name := "I", kind := "interface", group := some (here "I") }]
+  let i := ifaceView "I" [] (cat 5 33)
+    [{ name := "J", kind := "interface", group := some (here "J"), site }]
+  let c := bindingView "C" "J" [] [] (cat 34 38)
+  let b := bindingView "B" "I" [tyN "C"] [] (cat 39 44)
+  let take := unitFnAt "take" 45 [{ name := "I", kind := "interface", group := some (here "I") }]
   constructed [.decl j, .decl i, .decl c, .decl b, .decl take, .decl (mainCalling [unitCallAt "take" [tyN "B"] 60])]
 
--- An interface's header holds no group, so `I` is refused at its declaration
--- [FN-3 condition 8]. Without the condition `B` published no list, and its use
--- was accepted with no report.
-#guard (Kernel.moduleStaged fixtureParams l3Fixture groupInHeader Kernel.bundleModule).contains
-  (Stage.semantic, Kernel.condRej "FN-3" 8 (cat 5 9) ["I", "J"])
-#guard rejectsBy groupInHeader "FN-3"
+-- FN-3 condition 8 points to `interface J` in the header. Before the
+-- condition, `B` published no list and its use was accepted.
+#guard (Kernel.moduleStaged fixtureParams l3Fixture (groupInHeader (some (cat 17 28))) Kernel.bundleModule).contains
+  (Stage.semantic, Kernel.condRej "FN-3" 8 (cat 17 28) ["I", "J"])
+
+-- A record without the parameter's span still rejects at the interface.
+#guard runProbe (groupInHeader none) == .reject (Kernel.condRej "FN-3" 8 (cat 5 33) ["I", "J"])
 
 /-- `interface I<T> { fn run() -> r: unit pure; }`, `pick<T, fn g>`, `leaf`, a
 binding `A` of `I<u8>` that selects `leaf`, and a binding `B` of `I<u8>` that

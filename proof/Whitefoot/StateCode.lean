@@ -30,8 +30,9 @@ inductive Into (σ : StateSetting) (P : Type) where
   | join (j : String) (fork : P) (inputs : List (P × List (Act σ)))
   /-- A loop's header, entered from a point with the edge's acts [STATE-5]. -/
   | header (entering : P) (acts : List (Act σ)) (h : HeaderInfo)
-  /-- A call's normal continuation, the call made at a point after the acts
-  that evaluate its arguments, with the acts that take its result [CALL-6]. -/
+  /-- Delivery [CALL-6]. An ordinary call evaluates arguments in `before`.
+  A bound start's predecessor is its join point, with empty `before` and
+  `info` naming the values captured by the starting edge. -/
   | continuation (call : P) (before : List (Act σ)) (info : CallInfo σ) (after : List (Act σ))
   /-- A local invariant's point [REL-6]. -/
   | invariant (pred : P) (acts : List (Act σ)) (inv : LocalInvariant) (site : String)
@@ -904,15 +905,16 @@ def UnwrittenKept (σ : StateSetting) (entering : State σ) (h : HeaderInfo) (a 
         let after := captureContents a'.store ref
         let patched := match before, after with
           | some o, some o' =>
-            some (((h.writes.filter (·.1 == r.1)).map (·.2)).foldl
-              (fun acc pat => overlay σ acc o' ty pat) o)
+            some (headerOverlay σ (entering.projectionOf r.1).isSome o o' ty
+              ((h.writes.filter (·.1 == r.1)).map (·.2)))
           | _, _ => if h.writes.any (·.1 == r.1) then after else before
         observed entering d (a.inputs d) a.entry ty patched =
           observed entering d (a.inputs d) a.entry ty after
     | none =>
       match a.store.get? p, a'.store.get? p, entering.tyOf r.2 with
       | some (.owned o), some (.owned o'), some ty =>
-        ((h.writes.filter (·.1 == r.1)).map (·.2)).foldl (fun acc pat => overlay σ acc o' ty pat) o = o'
+        headerOverlay σ (entering.projectionOf r.1).isSome o o' ty
+          ((h.writes.filter (·.1 == r.1)).map (·.2)) = o'
       | x, y, _ => x = y ∨ h.replacesBinding r.1
 
 -- spec STATE-5 7249828fa74b2fcc
@@ -1180,8 +1182,9 @@ structure StateLaws (σ : StateSetting) : Prop where
   projection_slots : ∀ (ty el : σ.Ty), σ.element ty = some el →
     σ.element (σ.projectionTy ty) = some el ∧ σ.range (σ.projectionTy ty) = none ∧
     σ.variants (σ.projectionTy ty) = none ∧
-    ∀ (ps : Parts) (z : Int), σ.slot (σ.projectionTy ty) (.agg false 0 ps) z =
-      if 0 ≤ z ∧ z.toNat < ps.length then some z.toNat else none
+    ∀ (ps : Parts) (z : Int),
+      (σ.slot (σ.projectionTy ty) (.agg false 0 ps) z).map (σ.toRelSetting.slotPath (σ.projectionTy ty)) =
+        if 0 ≤ z ∧ z.toNat < ps.length then some [z.toNat] else none
   same_ty : ∀ a b : σ.Ty, σ.sameTy a b = true → a = b
   const_names : ∀ x, (σ.constant x).isSome = true → ∀ c ∈ x.toList, c ∉ [' ', '#', '?', '^', '&']
 

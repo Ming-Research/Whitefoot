@@ -14,21 +14,10 @@
 # Only host setup and job scheduling belong here; adding a correctness group
 # or changing its commands requires no second workflow inventory update.
 #
-# A run checks a revision that is about to merge: a push to main that is not
-# the engine's merge of a work (the engine checked that commit by hand before
-# it merged it, and nightly.yml checks main every night), a push to a branch
-# with an open ready pull request, the opening or reopening of a ready pull
-# request, the event of marking one ready, and a manual run. A draft pull
-# request is still being written, so a push to its branch, like a push to a
-# branch with no open pull request or to a tag, ends after the first job with
-# every check skipped; while writing, a temporary workflow (`tmp-` file, see
-# AGENTS.md, "Checks") gives the author the result for what the change
-# touches, and the author starts this workflow by hand once, after the review
-# has passed. Marking the pull request ready then skips this workflow when
-# its head already has that successful manual run, and runs it when nobody
-# has. The first job decides with .github/gate-scope.sh, which io-hosts.yml
-# shares. Branch names decide nothing: research and code work share `claude/`
-# names, and a research branch with a pull request needs its gate to merge.
+# .github/gate-scope.sh defines which pushes, pull request events and
+# dispatches run the gate. While writing, a temporary workflow (`tmp-` file,
+# see AGENTS.md, "Checks") gives the author the result for what the change
+# touches. The author starts this workflow by hand after review passes.
 #
 # A checked revision runs every group on Linux only, the slowest two in parts
 # that each compile for themselves and run a share of the group's tests, so
@@ -45,27 +34,22 @@
 #
 #   gh workflow run gate.yml --ref <branch whose tip is the commit> -f macos=true
 #
-# The last job requires every group green on the platforms the run was asked
-# for, for the revision: it takes this run's own result when every job of the
-# run succeeded, and otherwise reads the revision's runs and jobs
-# (.github/gate-both-platforms.sh). A job fails the run while a `tmp-`
-# workflow file exists in the checked head: a temporary workflow never merges,
-# and the last run before a merge, started by hand, is the one that stops a
-# forgotten one; the nightly run stops one that got in.
+# For an ordinary run, `Gate on both platforms` accepts its own green matrix.
+# If a group did not succeed, it consults the revision's run and job listings
+# (.github/gate-both-platforms.sh). The temporary-workflow check fails when the
+# checked head contains a `tmp-` workflow file.
 #
 # The wf-agents engine runs this workflow as one of its full workflows
 # (`ci.full` of wf-agents.toml), by hand on main's file, giving the commit to
 # merge (`commit`) and a value only its request knows (`call`), which the
-# run's name holds so that the engine finds the run it asked for. Such a run
-# checks out that commit in every job, compares the design tree with the
-# commit's fork point from main, has a concurrency group of its own that no
-# other run cancels, and judges `Gate on both platforms` by this run's own
-# group jobs, since the run belongs to main's head and not to the commit; its
-# group jobs are named `<group> (<os>) of <commit>`, so that main's own run
-# never reads them. Each group job then writes what became of each Rust test
-# it ran, and of its own steps, as JUnit XML (.github/junit.py), and `Gate on
-# both platforms` puts them together in the artifact `test-results`, which
-# the engine reads. Every other run leaves those steps out.
+# run's name holds so that the engine finds the run it asked for. The run
+# checks out the requested commit and has a concurrency group of its own.
+# Its group jobs are named `<group> (<os>) of <commit>` so an ordinary run
+# can distinguish them from its own. Each group job writes JUnit XML for its
+# tests and steps, plus timing and budget CSVs and each job's runner report (.github/junit.py).
+# `Gate on both platforms` merges those files into `test-results` for the
+# engine. Its verdict requires this run's matrix to be green and the merged
+# artifact to contain both timing CSVs for every group job.
 name: gate
 
 run-name: ${{ inputs.call && format('gate {0} on {1}', inputs.call, inputs.runner) || '' }}
@@ -74,27 +58,13 @@ on:
   push:
   pull_request:
     types: [opened, reopened, ready_for_review]
-  # nightly.yml calls this workflow every night on main's head.
-  workflow_call:
-    inputs:
-      macos:
-        type: boolean
-        required: false
-        default: false
-      commit:
-        type: string
-        required: false
-        default: ''
-      call:
-        type: string
-        required: false
-        default: ''
-      runner:
-        type: string
-        required: false
-        default: 'github'
   workflow_dispatch:
     inputs:
+      batch_manifest:
+        description: Ordered batch and SHA-256 from the engine, with the full tail commit SHA and call
+        type: string
+        required: false
+        default: ''
       macos:
         description: Also run every group on macOS (a release needs such a run of its commit)
         type: boolean
@@ -115,6 +85,7 @@ on:
 
 permissions:
   actions: read
+  checks: read
   contents: read
   pull-requests: read
 
@@ -138,16 +109,13 @@ permissions:
 # commit, and a group keeps only one pending run, so a shared main group would
 # cancel the run of every merge but the last of a quick succession.
 # A run the engine asked for has a group of its own, named by its `call`, and
-# is never cancelled: the engine waits for it. A run called by nightly.yml,
-# whether scheduled or by hand, has a group of its own too, marked by that
-# workflow's name (`github.workflow` is the caller's in a called workflow), so
-# it neither cancels a push run of the same commit nor is cancelled by one or
-# by a person's manual run of this workflow.
+# is never cancelled: the engine waits for it.
 concurrency:
-  group: gate-${{ inputs.call && format('call-{0}-', inputs.call) || '' }}${{ github.workflow == 'nightly' && 'nightly-' || '' }}${{ github.event.action == 'ready_for_review' && 'ready-' || github.event_name == 'pull_request' && 'opened-' || github.event_name == 'workflow_dispatch' && (inputs.macos && 'manual-macos-' || 'manual-') || '' }}${{ github.head_ref && format('refs/heads/{0}', github.head_ref) || github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.sha) || '' }}
+  group: gate-${{ inputs.call && format('call-{0}-', inputs.call) || '' }}${{ github.event.action == 'ready_for_review' && 'ready-' || github.event_name == 'pull_request' && 'opened-' || github.event_name == 'workflow_dispatch' && (inputs.macos && 'manual-macos-' || 'manual-') || '' }}${{ github.head_ref && format('refs/heads/{0}', github.head_ref) || github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.sha) || '' }}
   cancel-in-progress: ${{ !inputs.call }}
 
 env:
+  WHITEFOOT_LOT_MANIFEST: ${{ inputs.batch_manifest }}
   CARGO_TERM_COLOR: never
   # A fresh checkout gains nothing from incremental state (compiler/Cargo.toml).
   CARGO_INCREMENTAL: 0
@@ -162,10 +130,12 @@ jobs:
       jobs: ${{ steps.select.outputs.jobs }}
       platforms: ${{ steps.platforms.outputs.platforms }}
       run: ${{ steps.scope.outputs.run }}
+      lot: ${{ steps.scope.outputs.lot }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.commit || github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: ${{ inputs.batch_manifest != '' && '0' || '1' }}
       # Linux always; macOS too only in a manual run that asks for it, so a
       # push, an opening and the event of marking ready stay on Linux.
       - name: Choose the platforms
@@ -193,16 +163,21 @@ jobs:
           selected=$(sh .github/gate-matrix.sh "$PLATFORMS")
           echo "$selected" >> "$GITHUB_OUTPUT"
           echo "Jobs: $(echo "$selected" | sed -n 's/^jobs=//p')" >> "$GITHUB_STEP_SUMMARY"
-      # Whether this revision is checked. A failed query fails the run rather
-      # than quietly skipping the gate.
+      # .github/gate-scope.sh defines when to check and how to handle GitHub
+      # query results.
       - name: Choose whether to check
         id: scope
         env:
           GH_TOKEN: ${{ github.token }}
+          WHITEFOOT_AGENTS_APP_ID: ${{ vars.WF_AGENTS_APP_ID }}
         run: |
           if [ ! -f .github/gate-scope.sh ]; then
             echo "::error::.github/gate-scope.sh is missing from the checked-out head: the branch was cut from main before main gained it. Merge main into the branch and push again."
             exit 1
+          fi
+          if [ -n "$WHITEFOOT_LOT_MANIFEST" ]; then
+            lot=$(python3 -B .github/lot_manifest.py receipt gate.yml)
+            echo "lot=$lot" >> "$GITHUB_OUTPUT"
           fi
           scope=$(sh .github/gate-scope.sh)
           echo "$scope"
@@ -259,7 +234,7 @@ jobs:
         # (wf-gate-no-macos, compiler/verification).
         include: ${{ fromJSON(needs.groups.outputs.matrix) }}
     steps:
-      # Only the static group reads history (the merge base, the released
+      # Only the static group reads history (the review base, the released
       # archives against main) and the design-tree skill's lint and CI base
       # script, design/skill, a submodule; no other group's recipe or test
       # runs git, so each of them takes the one commit.
@@ -292,19 +267,19 @@ jobs:
           git fetch --no-tags --prune origin +refs/heads/main:refs/remotes/origin/main
           git log --oneline -1 refs/remotes/origin/main
 
-      # A main push must compare with its previous tip, not origin/main after
-      # checkout. Work branches use their fork point; manual main runs use
-      # the first parent. Missing bases fail instead of skipping the check.
-      # A run the engine asked for checks a commit that is not main's head
-      # though the run is asked on main: its change is what it holds beyond
-      # main, so its base is its fork point from main.
+      # Batch dispatches use the verified manifest base. Engine dispatches
+      # without a manifest use the merge base with origin/main. For other
+      # events design/skill/review-base.sh selects the design review base.
       - name: Select the design review base
         if: matrix.group == 'static'
         env:
           PUSH_BEFORE: ${{ github.event.before }}
           ENGINE_COMMIT: ${{ inputs.commit }}
         run: |
-          if [ -n "$ENGINE_COMMIT" ]; then
+          if [ -n "$WHITEFOOT_LOT_MANIFEST" ]; then
+            design_review_base=$(python3 -B .github/lot_manifest.py base)
+            echo "REVIEW_BASE=$design_review_base" >> "$GITHUB_ENV"
+          elif [ -n "$ENGINE_COMMIT" ]; then
             design_review_base=$(sh .github/merge-base.sh)
           else
             design_review_base=$(sh design/skill/review-base.sh "$GITHUB_EVENT_NAME" "$GITHUB_REF" "$PUSH_BEFORE")
@@ -420,9 +395,9 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           cat "$GITHUB_STEP_SUMMARY"
 
-      # Include report-only macOS overruns and unknown Linux CPU notes in the
-      # summary; the verdict fails only on enforcing entries. The stages
-      # themselves kept their own statuses.
+      # Include the overruns and unknown Linux CPU notes in the summary; the
+      # verdict fails on table and timing collection faults, and the engine
+      # judges the overruns before a merge. The stages kept their statuses.
       - name: Hold every stage to its time budget
         id: budget
         if: always()
@@ -449,36 +424,40 @@ jobs:
         env:
           JOB: ${{ matrix.name }} (${{ matrix.os }}) of ${{ inputs.commit }}
           STAGE: ${{ matrix.name }}
+          STAGE_OS: ${{ matrix.os }}
           STAGE_OUTCOME: ${{ steps.stage.outcome }}
           BUDGET_OUTCOME: ${{ steps.budget.outcome }}
         run: |
           python3 -B .github/junit.py job --job "$JOB" --out "$RUNNER_TEMP/junit/$JOB.xml" \
             --log "$RUNNER_TEMP/stage.log" --stamped --tests-step "$STAGE" \
             --step "$STAGE_OUTCOME" "$STAGE" --step "$BUDGET_OUTCOME" "Hold every stage to its time budget"
+          # The seconds and the budget of each stage of this job, as the two
+          # files the engine reads beside the results. Their unit is the
+          # job's name, which tells apart the machines whose budgets differ.
+          python3 -B .github/junit.py stages --command gate --job "$JOB" --unit "$STAGE ($STAGE_OS)" \
+            --out-dir "$RUNNER_TEMP/junit" ${{ job.status == 'success' && '--require-records' || '' }} \
+            --record "$WHITEFOOT_TIME_BUDGET_RECORD"
 
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && inputs.call }}
         with:
           name: junit-${{ matrix.name }}-${{ matrix.os }}
           path: ${{ runner.temp }}/junit
-          if-no-files-found: ignore
+          if-no-files-found: error
 
-  # The merge precondition, read from the revision's own check runs rather
-  # than from this run's matrix: every group green on the checked platforms.
-  # Unchecked revisions skip it, so its success marks a revision that may be
-  # merged. A cancelled run skips it too: a later push in its concurrency
-  # group supersedes it, and a verdict read from cancelled jobs would only
-  # stand red beside that run's answer. A run the engine asked for belongs to
-  # main's head, not to the commit it checks, so it is judged by its own group
-  # jobs instead, and puts their results in the artifact `test-results`.
+  # An ordinary Gate accepts its own green matrix and consults the revision's
+  # other runs if its matrix did not succeed. An engine-requested Gate
+  # requires its own green matrix. It checks the merged `test-results`
+  # artifact for both timing CSVs from every successful job. The job skips
+  # unchecked revisions and cancelled runs. A later push in the same
+  # concurrency group supplies the verdict for a run it supersedes.
   platforms:
     name: Gate on both platforms
     needs: [groups, no-tmp-workflow, gate]
     if: ${{ !cancelled() && needs.groups.outputs.run == 'true' && needs.no-tmp-workflow.result == 'success' }}
     runs-on: ubuntu-24.04
-    # A run whose jobs all succeeded is judged by that result alone, with no
-    # call; only otherwise are the revision's runs listed, so what follows
-    # bounds the listing of a run with a job that did not succeed. A listing
+    # The ordinary Gate skips GitHub run queries when its own matrix succeeds.
+    # Otherwise the timeout bounds the listing of the revision's runs. A listing
     # makes one call for the runs and one per run of the revision
     # (usually one or two). With three calls, each failing four times before
     # it answers (5+10+20+40 = 75 s of waits), and 3 waits of 30 s between 4
@@ -514,14 +493,123 @@ jobs:
           [ -f "$script" ] || script=default-branch/.github/gate-both-platforms.sh
           sh "$script"
       # The results of every group job, in the one artifact the engine reads.
-      # Where no job kept results there is nothing to put together, and the
-      # engine says the run uploaded none.
+      # A failed group may have left partial results. A merge failure on a
+      # successful matrix is a collection fault.
       - uses: actions/upload-artifact/merge@v4
+        id: merge-results
         if: ${{ inputs.call }}
-        continue-on-error: true
+        continue-on-error: ${{ needs.gate.result != 'success' }}
         with:
           name: test-results
           pattern: junit-*
+      # A rerun can see a previous attempt's artifact under the same name.
+      - name: Download merged test results
+        if: ${{ !cancelled() && inputs.call && steps.merge-results.outcome == 'success' }}
+        env:
+          ARTIFACT_ID: ${{ steps.merge-results.outputs.artifact-id }}
+          ARTIFACT_DIGEST: ${{ steps.merge-results.outputs.artifact-digest }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -B - <<'PY_DOWNLOAD_RESULTS'
+          import hashlib
+          import io
+          import os
+          from pathlib import Path
+          import re
+          import subprocess
+          import sys
+          import tempfile
+          import time
+          import zipfile
+          import zlib
+
+          artifact_id = os.environ["ARTIFACT_ID"]
+          digest = os.environ["ARTIFACT_DIGEST"].lower()
+          description = f"test-results artifact {artifact_id or '(missing ID)'}"
+          if not re.fullmatch(r"[1-9][0-9]*", artifact_id) or not re.fullmatch(r"[a-f0-9]{64}", digest):
+              raise SystemExit(f"{description}: merge did not provide an artifact ID and SHA-256 digest")
+
+          endpoint = f'repos/{os.environ["GITHUB_REPOSITORY"]}/actions/artifacts/{artifact_id}/zip'
+          # Finalization can succeed before the artifact is readable.
+          for attempt, delay in enumerate((1, 2, 4, 0), start=1):
+              try:
+                  response = subprocess.run(["gh", "api", endpoint], capture_output=True, check=True, timeout=20)
+                  if hashlib.sha256(response.stdout).hexdigest() == digest:
+                      break
+                  error = "downloaded bytes did not match the upload digest"
+              except subprocess.CalledProcessError as failure:
+                  error = failure.stderr.decode(errors="replace").strip() or f"gh exited with status {failure.returncode}"
+              except subprocess.TimeoutExpired:
+                  error = "download timed out"
+              if not delay:
+                  raise SystemExit(f"{description}: download failed after {attempt} attempts: {error}")
+              print(f"{description}: download attempt {attempt} failed: {error}", file=sys.stderr)
+              time.sleep(delay)
+
+          root = Path(os.environ["RUNNER_TEMP"])
+          try:
+              with tempfile.TemporaryDirectory(dir=root) as temporary:
+                  extracted = Path(temporary) / "junit"
+                  extracted.mkdir()
+                  with zipfile.ZipFile(io.BytesIO(response.stdout)) as archive:
+                      archive.extractall(extracted)
+                  extracted.rename(root / "junit")
+          except (OSError, RuntimeError, UnicodeDecodeError, zipfile.BadZipFile, zlib.error) as failure:
+              raise SystemExit(f"{description}: could not unpack verified ZIP: {failure}")
+          print(f"Downloaded and verified {description} (SHA-256 {digest}) on download attempt {attempt}")
+          PY_DOWNLOAD_RESULTS
+      # Check the pairs for successful jobs, even when another job failed.
+      - name: Check the stage files
+        if: ${{ !cancelled() && inputs.call }}
+        env:
+          STAGE_COMMAND: gate
+          GATE_JOBS: ${{ needs.groups.outputs.jobs }}
+          STAGE_JOB_SUFFIX: " of ${{ inputs.commit }}"
+          MATRIX_RESULT: ${{ needs.gate.result }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -B - <<'PY_CHECK_STAGES'
+          import json
+          import os
+          from pathlib import Path
+          import subprocess
+
+          directory = Path(os.environ["RUNNER_TEMP"]) / "junit"
+          command = os.environ["STAGE_COMMAND"]
+          suffix = os.environ.get("STAGE_JOB_SUFFIX", "")
+          expected = {name + suffix for name in json.loads(os.environ.get("GATE_JOBS") or "[]")}
+          matrix = os.environ.get("MATRIX_RESULT")
+          if matrix == "skipped":
+              expected = set()
+          elif matrix:
+              prefixes = tuple(os.environ.get("MATRIX_JOB_PREFIXES", "").split("|"))
+              size = len(expected) or int(os.environ.get("MATRIX_SIZE") or "0")
+              if not size:
+                  raise SystemExit("stage timing collection failed: missing matrix size")
+              if matrix == "success" and not expected:
+                  expected = {path.name for path in directory.glob("*")
+                              if path.is_dir() and path.name.startswith(prefixes)}
+                  if len(expected) != size:
+                      raise SystemExit(f"stage timing collection failed: expected {size} job directories, found {len(expected)}")
+              elif matrix != "success":
+                  # A matrix's needs result cannot identify its successful jobs.
+                  endpoint = f'repos/{os.environ["GITHUB_REPOSITORY"]}/actions/runs/{os.environ["GITHUB_RUN_ID"]}/jobs'
+                  try:
+                      pages = json.loads(subprocess.check_output(
+                          ["gh", "api", "--paginate", "--slurp", endpoint + "?filter=latest&per_page=100"],
+                          text=True, timeout=45))
+                  except (subprocess.SubprocessError, ValueError) as error:
+                      raise SystemExit(f"stage timing collection failed: could not list job conclusions: {error}")
+                  jobs = {job["name"]: job["conclusion"] for page in pages for job in page["jobs"]
+                          if (job["name"] in expected if expected else job["name"].startswith(prefixes))}
+                  if len(jobs) != size or any(not result for result in jobs.values()):
+                      raise SystemExit("stage timing collection failed: matrix job conclusions are incomplete")
+                  expected = {name for name, result in jobs.items() if result == "success"}
+          missing = [f"{name}/{command}.{kind}.csv" for name in sorted(expected) for kind in ("seconds", "budgets")
+                     if not (directory / name / f"{command}.{kind}.csv").is_file()]
+          if missing:
+              raise SystemExit("stage timing collection failed: missing " + ", ".join(missing))
+          PY_CHECK_STAGES
       - name: Require every group job of this run green
         if: ${{ inputs.call }}
         env:
@@ -529,3 +617,17 @@ jobs:
         run: |
           echo "The group jobs of this run: $GATE"
           [ "$GATE" = success ]
+
+      - name: Save the checked batch
+        if: ${{ inputs.batch_manifest != '' }}
+        env:
+          LOT_CHECK: ${{ needs.groups.outputs.lot }}
+        run: |
+          printf '%s\n' "$LOT_CHECK" |
+            jq -ce --argjson attempt "${GITHUB_RUN_ATTEMPT}" '. + {attempt: $attempt}' > "$RUNNER_TEMP/lot-check.json"
+      - uses: actions/upload-artifact@v4
+        if: ${{ inputs.batch_manifest != '' }}
+        with:
+          name: lot-check-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/lot-check.json
+          if-no-files-found: error

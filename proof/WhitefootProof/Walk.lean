@@ -359,7 +359,7 @@ termination_by structural ss
 -- spec OP-5 be93b45a14a33e13
 -- spec OP-5 676962aa88f7046c
 -- spec FN-9 2b19704cf9266e0b
--- spec INV-1 8f2505939b5b65c6
+-- spec INV-1 8baedabc51522cdd
 -- spec INV-1 2e7be49246ee77bc
 -- spec INV-1 239600b554c973c6
 -- spec INV-1 5c88e6741a3a75e0
@@ -380,7 +380,7 @@ termination_by structural ss
 -- spec INV-1 5c08bf4b34bbc827
 -- spec INV-1 363b474ebfd3b00f
 -- spec INV-1 6904e63e58391d5e
--- spec INV-1 c0e04663ae4184d6
+-- spec INV-1 b0ae7ed4be2e3d82
 -- spec INV-1 88bc417515d7176f
 -- spec INV-1 cff164cd3ac022fc
 -- spec ENT-3 51beaca4e6f7738a

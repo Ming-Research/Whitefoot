@@ -404,7 +404,7 @@ fn ledger_targets() -> BTreeMap<String, (String, Option<String>)> {
 }
 
 /// The string value of `key` in one line of JSON, spaced or not.
-fn json_string(text: &str, key: &str) -> Option<String> {
+pub(super) fn json_string(text: &str, key: &str) -> Option<String> {
     let at = text.find(&format!("\"{key}\""))? + key.len() + 2;
     let rest = text[at..].trim_start().strip_prefix(':')?.trim_start().strip_prefix('"')?;
     Some(rest[..rest.find('"')?].to_owned())

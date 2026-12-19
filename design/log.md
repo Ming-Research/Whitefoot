@@ -5,6 +5,23 @@ naming every node changed and `Summary:`; the owner's agent instructions own
 the form. Older entries also record refused amendments, a mechanism since
 retired, and carry an `Owner-approved:` line, a field since retired.
 
+## 2026-12-15 The second whole program exercises a subscript through a reference
+
+Nodes: language/soundness-proof
+
+Summary: The architect chose a counted array fill and sum for #1222. The real candidates stop before the model reaches the subscript. Decision second-whole-program-is-a-written-subscript-program records the choice. Decision second-whole-program-proof-has-four-parts records how the shared statements let acceptance and execution proceed independently of the ownership instance, which uses the first realization proof and the shared array layout.
+## 2026-12-16 A spawned call delivers its guarantees at its implicit join
+
+Nodes: language/parallelism, runtime/waiting-contexts
+
+Summary: The owner chose the completed join for a bound result and no guarantees for a discarded one (spawn_facts in #1174). In join_text in #1178 the owner kept implicit waits, superseding the explicit join considered in #1189. Only executable code places the joins. Attached proofs follow them and a proof that reads an undelivered result fails at that read.
+
+## 2026-12-15 A stage over its time budget is judged by the engine before a merge, and main is checked whole each week
+
+Nodes: development/verification
+
+Summary: GitHub's nightly schedule started 14 to 16 hours late, and five of the seven nightly workflow runs reviewed for the change failed solely on budget overruns. The decision overruns-fail-only-the-final-verdict is renamed overruns-are-judged-by-the-engine-before-a-merge. It replaces main-only enforcement of overruns with engine reporting before merge, retains failures for missing rows or unreadable tables, and removes the earlier rejection of report-only Linux overruns. The decision main-is-checked-whole-each-night is renamed main-is-checked-whole-each-week. The engine dispatches `weekly.yml` every 7 days to run I/O hosts and sanitizers on main, with Gate covered before each engine merge. Deleting the weekly run would remove the periodic full I/O host and sanitizer checks after engine merges. The decision io-hosts-and-sanitizers-check-what-a-change-touches names the weekly run. The final Gate decisions describe the ordinary run's use of its own matrix and the engine-requested run's additional requirement for a pair of timing CSVs per job in the merged artifact.
+
 ## 2026-12-15 L3 proves each const argument guarantee on its own inputs
 
 Nodes: language/soundness-proof

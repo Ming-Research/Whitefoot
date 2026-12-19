@@ -307,22 +307,22 @@ def RelCursorOK {σ : RelSetting} (f : RelFrame σ) : Cursor → Prop
   | .through s _ => s = f.entry ∨ s = f.now
   | _ => True
 
-theorem rel_part_ok {σ : RelSetting} {f : RelFrame σ} {c c' : Cursor} {i : Nat}
-    (hc : RelCursorOK f c) (h : c.part i = some c') : RelCursorOK f c' := by
+theorem rel_part_ok {σ : RelSetting} {f : RelFrame σ} {c c' : Cursor} {i : Nat} {pre : Path}
+    (hc : RelCursorOK f c) (h : c.part i pre = some c') : RelCursorOK f c' := by
   cases c with
   | held r hd =>
     cases hd with
     | owned v =>
-      obtain ⟨w, _, rfl⟩ := rel_map_some (show (v.at? [i]).map Cursor.value = some c' from h)
+      obtain ⟨w, _, rfl⟩ := rel_map_some (show (v.at? (pre ++ [i])).map Cursor.value = some c' from h)
       exact True.intro
     | ref p => first | (simp [Cursor.part] at h; done) | cases h
     | range b es => first | (simp [Cursor.part] at h; done) | cases h
   | value v =>
-    obtain ⟨w, _, rfl⟩ := rel_map_some (show (v.at? [i]).map Cursor.value = some c' from h)
+    obtain ⟨w, _, rfl⟩ := rel_map_some (show (v.at? (pre ++ [i])).map Cursor.value = some c' from h)
     exact True.intro
   | place s p =>
-    have h' : (if (s.get? ⟨p.root, p.path ++ [i]⟩).isSome then
-        some (Cursor.place s ⟨p.root, p.path ++ [i]⟩) else none) = some c' := h
+    have h' : (if (s.get? ⟨p.root, p.path ++ (pre ++ [i])⟩).isSome then
+        some (Cursor.place s ⟨p.root, p.path ++ (pre ++ [i])⟩) else none) = some c' := h
     split at h'
     · cases h'
       exact hc
@@ -344,7 +344,7 @@ theorem rel_stepField_part {σ : RelSetting} {fl : String} :
       exact ⟨i, hp⟩
 
 theorem rel_indexValue_part {σ : RelSetting} {z : Int} {c : Cursor} {ty : σ.Ty} {e : Bool}
-    {r' : ReadSoFar σ} (h : relIndexValue σ z c ty e = some r') : ∃ i, c.part i = some r'.1 := by
+    {r' : ReadSoFar σ} (h : relIndexValue σ z c ty e = some r') : ∃ i, c.part i (σ.slotsPath ty) = some r'.1 := by
   cases hel : σ.element ty with
   | none => simp [relIndexValue, hel] at h
   | some ty' =>
@@ -354,7 +354,7 @@ theorem rel_indexValue_part {σ : RelSetting} {z : Int} {c : Cursor} {ty : σ.Ty
       cases hs : σ.slot ty w z with
       | none => simp [relIndexValue, hel, hv, hs] at h
       | some k =>
-        cases hp : c.part k with
+        cases hp : c.part k (σ.slotsPath ty) with
         | none => simp [relIndexValue, hel, hv, hs, hp] at h
         | some c' =>
           simp [relIndexValue, hel, hv, hs, hp] at h
@@ -527,6 +527,50 @@ theorem rel_at?_append : ∀ (v : Owned) (l₁ l₂ : Path),
     | float w x => simp [Owned.at?]
     | unit => simp [Owned.at?]
     | handle o => simp [Owned.at?]
+
+theorem rel_get?_part (s : Store) (p : Place) (w : Owned) (i : Nat) (pre : Path) (h : s.get? p = some (.owned w)) :
+    s.get? ⟨p.root, p.path ++ (pre ++ [i])⟩ = (w.at? (pre ++ [i])).map Held.owned := by
+  obtain ⟨r, path⟩ := p
+  cases path with
+  | nil =>
+    simp [Store.get?] at h
+    cases pre <;> simp [Store.get?, h]
+  | cons j rest =>
+    rcases hr : s.root? r with _ | (v | q | ⟨b, es⟩)
+    · simp [Store.get?, hr] at h
+    · simp [Store.get?, hr] at h ⊢
+      have := rel_at?_append v (j :: rest) (pre ++ [i])
+      simp [h] at this
+      simp [this]
+    · simp [Store.get?, hr] at h
+    · simp [Store.get?, hr] at h
+
+theorem rel_part_value (c : Cursor) (w : Owned) (i : Nat) (pre : Path) (h : c.value? = some w) :
+    (c.part i pre).map Cursor.value? = (w.at? (pre ++ [i])).map some := by
+  cases c with
+  | held x hd =>
+    cases hd with
+    | owned v =>
+      simp only [Cursor.value?, Option.some.injEq] at h
+      subst h
+      simp only [Cursor.part]
+      rcases v.at? (pre ++ [i]) with _ | u <;> rfl
+    | ref p => simp [Cursor.value?] at h
+    | range b es => simp [Cursor.value?] at h
+  | value v =>
+    simp only [Cursor.value?, Option.some.injEq] at h
+    subst h
+    simp only [Cursor.part]
+    rcases v.at? (pre ++ [i]) with _ | u <;> rfl
+  | place s p =>
+    have hg : s.get? p = some (.owned w) := by
+      simp only [Cursor.value?] at h
+      split at h <;> simp_all
+    have hq := rel_get?_part s p w i pre hg
+    rcases hw : w.at? (pre ++ [i]) with _ | u
+    · simp [Cursor.part, hq, hw]
+    · simp [Cursor.part, Cursor.value?, hq, hw]
+  | through s hd => simp [Cursor.value?] at h
 
 theorem rel_parts_get?_lt : ∀ (ps : Parts) (i : Nat) (o : Option Owned), ps.get? i = some o → i < ps.length
   | .nil, i, o, h => by simp [Parts.get?] at h

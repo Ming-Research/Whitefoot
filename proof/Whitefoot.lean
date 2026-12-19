@@ -152,9 +152,17 @@ import Whitefoot.Concurrency
 import Whitefoot.SourceViews
 import Whitefoot.Arrivals
 import Whitefoot.RootPlaces
+import Whitefoot.StateWitness
 import Whitefoot.ReadyArrivals
 import Whitefoot.FirstCase
 import Whitefoot.FirstCaseState
+import Whitefoot.IntervalTheory
+import Whitefoot.SecondCase
+import Whitefoot.SecondCaseState
+import Whitefoot.StateAnswers
+import Whitefoot.StateAcceptance
+import Whitefoot.SecondCaseBodies
+import Whitefoot.SecondCaseStatements
 import Whitefoot.FirstCaseProbe
 import Whitefoot.FirstCaseProof.Tokens
 import Whitefoot.FirstCaseProof.Items
@@ -220,6 +228,8 @@ import Whitefoot.ConcurrencyProof.MemberRestrict
 import Whitefoot.ConcurrencyProof.FrameStep
 import Whitefoot.ConcurrencyProof.OwnStep
 import Whitefoot.ReadyArrivalsProof
+import Whitefoot.FactsStep
+import Whitefoot.FactsClosure
 import Whitefoot.FirstCaseSchedules
 import Whitefoot.FirstCaseProgress
 import Whitefoot.FirstCaseWalk
@@ -234,6 +244,12 @@ import Whitefoot.ReferentOperand
 import Whitefoot.SyntaxProof.ReferentOperand
 import Whitefoot.FirstCaseProof.DivisorRead
 import Whitefoot.FirstCaseDivisionWalk
+import Whitefoot.FirstCasePredicted
+import Whitefoot.FirstCaseDivisionFacts
+import Whitefoot.FirstCaseFacts
+import Whitefoot.FirstCaseProof.FactsClosure
+import Whitefoot.FirstCaseProof.DivisionClosure
+import Whitefoot.FirstCaseWhole
 import Whitefoot.SourceSites
 import Whitefoot.OverlapCase
 import Whitefoot.OverlapCaseWalk
@@ -280,10 +296,14 @@ import Whitefoot.OwnProofs.Strands
 import Whitefoot.OwnProofs.ConstantsKept
 import Whitefoot.OwnProofs.NodeAcceptance
 import Whitefoot.OwnProofs.Interface
+import Whitefoot.OwnProofs.RowEdit
 import Whitefoot.OwnProofs.Overlap
 import Whitefoot.OwnProofs.SuffixOverlap
 import Whitefoot.OwnProofs.Static
 import Whitefoot.OwnProofs.RowSteps
+import Whitefoot.OwnProofs.RowPrefixPositions
+import Whitefoot.OwnProofs.RowPrefixBindings
+import Whitefoot.OwnProofs.RowPrefixWindows
 import Whitefoot.OwnProofs.RowNext
 import Whitefoot.OwnProofs.RowCreate
 import Whitefoot.OwnProofs.Joins
@@ -390,10 +410,12 @@ import Whitefoot.TypeProof.ClosureWalk
 import Whitefoot.TypeProof.InstanceChecks
 import Whitefoot.TypeProof.FullArguments
 import Whitefoot.TypeProof.EntryRows
+import Whitefoot.TypeProof.EntryVisits
 import Whitefoot.TypeProof.ErasedRequests
 import Whitefoot.TypeProof.Subscripts
 import Whitefoot.TypeProof.Segments
 import Whitefoot.TypeProof.Typing
+import Whitefoot.TypeProof.Roots
 import Whitefoot.TypeProof.TypingState
 import Whitefoot.TypeProof.EntryCongruence
 import Whitefoot.TypeProof.EntryViews
@@ -451,10 +473,14 @@ which fills L7's `Derivation` with its states and what they describe, with
 what other parts give it collected in `StateSetting`, the symbolic code of a
 source read beside the construct table's rows (`StateSource.lean`,
 `StateSourceEdges.lean`, `StateSourceCode.lean`), with what typing and the
-declarations give it collected in `SourceStateParams`, and the statement
+declarations give it collected in `SourceStateParams`, the statement
 that an execution's arrivals are, machine by machine, the strands that
 execute a row next (`ReadyArrivals.lean`, proved in
-`ReadyArrivalsProof.lean`); part L9 the one
+`ReadyArrivalsProof.lean`), the check of those strands' cover at one machine
+(`FactsStep.lean`, with the valuation of `StateWitness.lean`), and the
+closure that runs it once at each distinct key an execution reaches, which,
+when the kernel finds it true, proves cover of every execution
+(`FactsClosure.lean`); part L9 the one
 derivation of chapter 11, its ceilings and the redundancy basis
 (`Problem.lean`, `Theory.lean`, `Derivation.lean`), with the proofs of its
 statements under `DerivationProof/`; part L10 chapter 11's certificates, with
@@ -486,7 +512,14 @@ context divides by the shared state, with and without its atomic
 statement's guard (`FirstCaseDivision.lean`), whose schedules are proved in
 `FirstCaseDivisionStuck.lean` and whose guarded one's safety, by a walk, in
 `FirstCaseDivisionWalk.lean`, with each variant's bytes deriving its tree
-proved in `FirstCaseProof/Division.lean`; and the first case of automatic overlap,
+proved in `FirstCaseProof/Division.lean` and OP-17's judgment of each
+variant's division, read from its state there, in
+`FirstCaseDivisionFacts.lean`, and the first case's facts in
+`FirstCaseFacts.lean`. The two kernel proofs in `FirstCaseProof/FactsClosure.lean`
+and `FirstCaseProof/DivisionClosure.lean` establish coverage for the first case
+and the guarded variant. `FirstCaseWhole.lean` joins these results.
+
+The first case of automatic overlap is
 `tests/conformance/cases/par1-pos-two-calls-write-two-bindings.wf`
 (`OverlapCase.lean`), whose overlap site the judgment of [PAR-1] derives from
 its tree in `SourceSites.lean`, with `WalkChoice.lean`, whose
@@ -510,7 +543,16 @@ premise in `PremiseForms.lean`, each sound by `PremiseFormsProof.lean`, a
 walk of them carried to every environment by `PremiseWalk.lean`, the
 kernel's walks of the case with them in `OverlapCasePremisesWalk.lean`, the
 premises proved in `OverlapCasePremises.lean` and the statements that take
-them applied to the case in `OverlapCaseTrees.lean`.
+them applied to the case in `OverlapCaseTrees.lean`. The second whole
+program, `tests/conformance/cases/op4-pos-subscript-bound-by-caller-requirement.wf`,
+whose subscript through a reference only its callee's requirement bounds,
+is read by the rows in `SecondCase.lean`, by part L8's symbolic code in
+`SecondCaseState.lean`, with the stand-in derivation of `IntervalTheory.lean`,
+and as chapter 7's bodies in `SecondCaseBodies.lean`. The bodies give the
+indexed accesses for chapter 8's OP-4 judgment. Part L8's states answer
+the questions at each node (`StateAnswers.lean`). `StateAcceptance.lean`
+checks requirements at chapter 9's calls. `SecondCaseStatements.lean`
+combines the judgments and states what the three readings are to meet.
 `Whitefoot/coverage.txt` lists what each part covers, and
 `Whitefoot/theorems.txt` its statements and which are proved.
 `RaceByEvents.lean`, proof machinery over L1's traces that formalizes no
