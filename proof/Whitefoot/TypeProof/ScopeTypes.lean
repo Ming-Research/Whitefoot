@@ -767,8 +767,7 @@ private theorem operandTypesIn {name : String} {ts us : List Ty}
   revert rest
   repeat' split
   all_goals intro rest
-  all_goals try simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
-    Option.some.injEq] at rest
+  all_goals try simp only [Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at rest
   all_goals first
     | (subst rest
        obtain rfl := List.mem_singleton.mp hu
@@ -807,9 +806,9 @@ private theorem appended {ts : List Ty} {m : MT} (valid : ∀ t ∈ ts, domain s
       | one u => exact h
       | run p u => exact ArgumentType.run.mpr h
 
+set_option maxHeartbeats 1600000 in
 /-- A prelude call's generic arguments lie in the caller's domain, whether
 written or supplied by the operands' types [OP-10, OP-11]. -/
-set_option maxHeartbeats 1600000 in
 private theorem inferred {n : String} (decls : Declarations cx.inv) (locals : Valid cx.sc cx.inv cx.locals)
     (params : arguments cx.sc cx.inv pt c.site c.targs)
     (atoms : ∀ x ∈ c.args, AtomSource cx.sc cx.inv pt x.2) :
@@ -826,7 +825,10 @@ private theorem inferred {n : String} (decls : Declarations cx.inv) (locals : Va
   · exact returnsAfter fun _ => returnsAfter fun _ => returnsPure True.intro
   try dsimp only
   refine returnsBind (loop (P := fun (st : MProd (List Ty) Bool) => ∀ t ∈ st.1, domain cx.sc cx.inv t)
-    (by simp) ?_) ?_
+    ?_ ?_) ?_
+  · first
+      | simp
+      | (intro t ht; cases ht)
   · rintro ⟨_, a⟩ ha ⟨ts, typed⟩ valid
     try dsimp only
     refine returnsBind (atom decls locals (atoms _ ha)) fun out h => ?_
