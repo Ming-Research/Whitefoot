@@ -146,3 +146,97 @@ build seconds to two decimal places. The first and second jobs built
 isolates the cost of a particular change. The second job covers the
 `proof/` tree `75953bd821c64db4741ffb06ccadc8df1ec33415` at `1c1f22bd6`.
 Keep the earlier common source for the controlled comparison.
+
+### Wide builds on EPYC 7763
+
+The engine grouped fast builds by the newest main ancestor on the same
+four-vCPU image (Ubuntu 24.04, 20261129.29.1). Its reported median changed
+from 740.415 s to 1,192.752 s across `206da0f98`, above the previous
+1,063.874 s line. The later group consisted of just two builds of one
+work. Here are those builds and the closest earlier comparisons, including
+the three preceding successful builds under the old command limit. Stage
+milliseconds are from the engine's `timed_steps`, keyed by run number.
+The matched key, predicted scope, limit and exit are from each job log.
+
+| Fast run | Cache | Changed | Predicted | Limit (s) | Build (s) | Exit |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| [50510983694](https://github.com/Ming-Research/Whitefoot/actions/runs/50510983694/job/155855022930) | w1141 | 37 | 326/609 | 900 | 744.400 | 0 |
+| [50512751431](https://github.com/Ming-Research/Whitefoot/actions/runs/50512751431/job/155860474091) | w1130 | 16 | 352/623 | 900 | 731.057 | 0 |
+| [50513383079](https://github.com/Ming-Research/Whitefoot/actions/runs/50513383079/job/155862427862) | main | 10 | 196/619 | 900 | 548.819 | 0 |
+| [50514701713](https://github.com/Ming-Research/Whitefoot/actions/runs/50514701713/job/155866481578) | w1270 | 411 | 586/620 | 900 | 902.056 | 124 |
+| [50514763111](https://github.com/Ming-Research/Whitefoot/actions/runs/50514763111/job/155866676505) | w1403 | 139 | 563/624 | 900 | 902.108 | 124 |
+| [50516699721](https://github.com/Ming-Research/Whitefoot/actions/runs/50516699721/job/155872705750) | w766 | 366 | 603/638 | 1,260 | 1,090.208 | 0 |
+| [50517410557](https://github.com/Ming-Research/Whitefoot/actions/runs/50517410557/job/155874945104) | w1127 | 125 | 563/624 | 1,260 | 1,036.487 | 0 |
+| [50518995257](https://github.com/Ming-Research/Whitefoot/actions/runs/50518995257/job/155879875861) | w766 | 376 | 608/643 | 1,260 | 1,225.946 | 0 |
+| [50528850619](https://github.com/Ming-Research/Whitefoot/actions/runs/50528850619/job/155910550202) | w766 | 377 | 609/644 | 1,260 | 1,159.558 | 0 |
+
+The limit changed on main at `97070eede`, before the boundary. Two
+earlier large builds stopped at the old limit and two completed beyond it
+before the boundary. A median mixing stopped commands, failures and
+completed builds of very different scope cannot measure a change in build
+speed. The three w766 jobs restored the same 417,599,725-byte entry,
+reporting 517 previous module timings. They actually built 594, 599 and
+600 Lean modules, including 119 fixtures in each. Their first case walks
+took 116, 137 and 126 s. The observations do not isolate a cost of the
+compiler merge.
+
+Compare the source hashes by path (`git ls-tree -r`, current paths only)
+and propagate changes through the checked tree's reverse imports as above.
+Use the main ancestor and the preceding successful w766 build in this
+sample separately.
+These are hypothetical starts, with no claim that those products were
+available to the original jobs.
+
+| Checked | Main ancestor | Changed / reached | Previous successful build | Changed / reached |
+| --- | --- | ---: | --- | ---: |
+| `1d50f3d393` | `206da0f98` | 158 / 593 | `5d49601faf` | 18 / 301 |
+| `b9c20cc8a6` | `9f5d3cb7c8` | 165 / 594 | `1d50f3d393` | 30 / 351 |
+
+The same comparison for `ad7e2d903d` from `4ace32fcb9` gives 4 / 293,
+and for `a411c8612e` from `5760d17b6b` gives 29 / 189. Main can be much
+closer than a stale work entry but still require most of the build in
+w766. Include replacing a stale broad build in the comparison, charging
+its upload and retained bytes. The earlier one-entry rule would not allow
+keeping multiple generations.
+
+### Cold control
+
+[Run 50554184953](https://github.com/Ming-Research/Whitefoot/actions/runs/50554184953/job/155989766905)
+used workflow `4fc2aaa0a` on `206da0f98`, Lean 4.35.0, four Xeon 6973P-C
+processors. The six stages in driver order took 3.46, 871.15, 2.59, 3.82,
+26.56 and 3.69 s, each exit 0. The build used 3,106.78 user and 175.00
+system seconds, exceeding its 290 s wall budget. All 624 modules built,
+with 528 C objects, 479 module libraries and one shared link. The axiom
+check counted 7,316 active and 75,481 draft declarations. The theorem
+table had 254 proved and 253 open. All 47 run and 44 accept cases passed,
+with 10,000,493 arrivals and 9,999,992 repeated decisions. Syntax gave
+zero differences on 3,445 cases.
+
+The build peak was 10,640,367,616 of 14,611,800,064 bytes, leaving
+3,787.45 MiB. All stages met the memory criterion. Sampling every half
+second saw 10,611,068,928 bytes at 343.4 s. At the largest anonymous
+memory sample, half a second earlier, four Lean processes were active.
+`FirstCaseDivisionWalk`, `FirstCaseWalk`, `OverlapCaseWalk` and
+`OverlapCaseProof.Judged` showed 2,760, 2,725, 1,813 and 1,704 MiB
+anonymous respectively. The largest sampled individual RSS high water
+mark was 4,985 MiB for `FirstCaseWalk`. The observed overlap matters to
+headroom. This cannot identify the processes at the 12-19 historical
+peak from the earlier study.
+
+The [availability check](https://github.com/Ming-Research/Whitefoot/actions/runs/50554184953/job/155989766664)
+found neither the exact main key of `6fcc83c08` nor the work key of
+W1272. The [original work save](https://github.com/Ming-Research/Whitefoot/actions/runs/49684467254/job/153042075900)
+was `0adbfe6619`. Taking that tree as seed reproduces the 310 / 520
+source counts for `119e8805b`.
+
+### Follow-up trial inputs
+
+Use the archived control from run 50554184953. To discover direct imports
+without another permanent inventory, use the defining modules of constant
+references in Lean's [editor data](https://github.com/leanprover/lean4/blob/v4.35.0/src/Lean/Server/References.lean#L206-L217).
+Retain existing direct imports other than the draft root. Supplement them
+where the remaining imports no longer supply a reference. This gives a
+candidate only. Implicit instances, tactics and guards still need the full
+build. Keep the resulting imports as ordinary source if the trial succeeds.
+Use the original layout for this screen, before paying for a cold build
+of another layout. Run original small and wide controls from the same seed.
