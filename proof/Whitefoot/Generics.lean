@@ -717,8 +717,8 @@ private def actualSignature (sc : NameScope) : XArg → Option InstantiatedSigna
       (XArg.types args) (XArg.consts args)
   | .entry (.prel n) args _ => do
     let sig ← sc.l3.prelSig n
-    let src := NameScope.of sc.pr sc.l3 sc.p sc.m sc.f { kind := .func, name := n, header := sig, site := sc.d.site }
-    return instantiateSignature src sig.params sig.results sig.row sig.waits (XArg.types args) (XArg.consts args)
+    return instantiateSignature (preludeScope sc.pr sc.l3 n sig) sig.params sig.results sig.row sig.waits
+      (XArg.types args) (XArg.consts args)
   | _ => none
 
 private def refineActual (sc : NameScope) (site : Site) (name : String)

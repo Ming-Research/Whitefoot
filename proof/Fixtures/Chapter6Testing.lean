@@ -1167,6 +1167,29 @@ private def boxIn (name : String) : Program :=
 #guard accepted (boxIn "T")
 #guard boundX (boxIn "T") boxMain 0 == some (.named (.prelude "Box") [Kernel.Ty.u8] [])
 
+-- [FN-4] checks a prelude actual against its own signature [PRE-1]:
+-- box_new<u8> refines `fn(value: u8) -> Box<u8>` as a raw function argument
+-- and as a binding entry, whether the calling module declares a struct S or T.
+private def boxFormal : FnSigW :=
+  { params := [{ name := "value", ty := tyP "u8" }], results := [{ name := "r", ty := tyN "Box" [tyP "u8"] }],
+    row := [.lit "pure"] }
+
+private def boxActual (name : String) : Program :=
+  let take := unitGeneric "take" [{ name := "callback", kind := "fn", fnSig := some boxFormal }] 100
+  constructed [structOf name [("a", tyP "u8")] 10, take,
+    mainWith [callStmt "take" [.fnArg (here "box_new") 1 :: tyP "u8"] 800]]
+
+private def boxEntry (name : String) : Program :=
+  let entry : BindEntry := { member := "m", fn := here "box_new", targs := [tyP "u8"], site := cat 312 335 }
+  constructed [structOf name [("a", tyP "u8")] 10,
+    .decl (ifaceView "I" [{ name := "m", sig := boxFormal, site := cat 40 50 }] (cat 30 39)),
+    .decl (bindingView "B" "I" [] [entry] (cat 300 311)), mainWith []]
+
+#guard accepted (boxActual "S")
+#guard accepted (boxActual "T")
+#guard accepted (boxEntry "S")
+#guard accepted (boxEntry "T")
+
 /-! ## Destructuring operands that are not a concrete local -/
 
 /-- The type of the binding `n` in statement `i` of the outer block. -/
