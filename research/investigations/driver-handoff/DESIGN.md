@@ -881,8 +881,11 @@ an idle host from start to end. The second run keeps the four criteria of the
 plan above unchanged and reads them only on units that ran while the rest of
 the host was quiet, by this rule, written before any of its results:
 
-- Base is main 1d961ddab, the main revision last merged into the change, and
-  candidate is the change's head.
+- Base is the main revision last merged into the change, and candidate is
+  the change's head. It was first main 1d961ddab; it is now main a6accf207,
+  because main has since moved Firn out of this repository, and the run
+  builds the firn-test that `.github/measure-programs.pin` names, whose source
+  is written for main's compilers from 2026-12-06 on, as both sides now are.
 - Before each unit the scripts wait until every CPU together was at most 5
   percent busy over two seconds, for at most ten minutes, and record the
   wait. The units are: each image's Firn pass, the fixed-cost run as a whole,

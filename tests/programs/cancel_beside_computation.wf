@@ -143,7 +143,7 @@ fn compute(clock: Clock, stop: DecisionCell, source: std::time::CancelSource, fi
 
 fn main(inputs: Inputs) -> status: ExitStatus pure waits {
   doc "Reports on standard output that it is about to read, starts a context that fires the read's watch once the read has begun and then computes without waiting, and reads standard input with no deadline while its writer stays silent; once that read has ended it reports so on standard output and reads the byte the writer then sends. With the writer silent and no deadline, only the firing can end the read with a failure. The exit status is the time from the firing to the read's return in milliseconds, 250 for 250 ms or more, and 251 to 254 for an outcome other than the expected one, so the case can tell a firing served on time from one held until the computation ended [WAIT-2, PRE-2].";
-  let Inputs(args: unused_args, drivers: unused_driver_count, cwd: cwd_directory, stdout: output, stderr: unused_stderr, handles: handles, stdin: input, clock: clock, wall_clock: unused_wall_clock, stops: unused_stops, memory_meter: unused_memory_meter, host_paths: unused_host_paths, process_id: unused_process_id) = move inputs;
+  let Inputs(args: unused_args, drivers: unused_driver_count, cwd: cwd_directory, stdout: output, stderr: unused_stderr, handles: handles, stdin: input, clock: clock, wall_clock: unused_wall_clock, stops: unused_stops, memory_meter: unused_memory_meter, host_paths: unused_host_paths, process_id: unused_process_id, exit: unused_exit) = move inputs;
   let std::fs::Directory(read: cwd, write: cwd_write) = move cwd_directory;
   std::fs::close_directory_write(factory: &handles, directory: move cwd_write);
   std::fs::close_directory(factory: &handles, directory: move cwd);

@@ -79,7 +79,7 @@ fn wait_and_record(clock: Clock, stop: DecisionCell, ready: Shared<Ready>) -> re
 
 fn main(inputs: Inputs) -> status: ExitStatus pure waits {
   doc "Starts a context that waits on a guard, starts one computing context fewer than there are drivers and computes itself, so that as many contexts compute without waiting as there are drivers once the guard is let go. The exit status is the time from letting the guard go to the waiting context's first step in milliseconds, 250 for 250 ms or more or when that context had not started by the time the root's computation ended two seconds later, so the case can tell a ready context that progresses beside computations on every driver from one held until they end [WAIT-2].";
-  let Inputs(args: unused_args, drivers: drivers, cwd: cwd_directory, stdout: unused_stdout, stderr: unused_stderr, handles: handles, stdin: unused_stdin, clock: clock, wall_clock: unused_wall_clock, stops: unused_stops, memory_meter: unused_memory_meter, host_paths: unused_host_paths, process_id: unused_process_id) = move inputs;
+  let Inputs(args: unused_args, drivers: drivers, cwd: cwd_directory, stdout: unused_stdout, stderr: unused_stderr, handles: handles, stdin: unused_stdin, clock: clock, wall_clock: unused_wall_clock, stops: unused_stops, memory_meter: unused_memory_meter, host_paths: unused_host_paths, process_id: unused_process_id, exit: unused_exit) = move inputs;
   let std::fs::Directory(read: cwd, write: cwd_write) = move cwd_directory;
   std::fs::close_directory_write(factory: &handles, directory: move cwd_write);
   std::fs::close_directory(factory: &handles, directory: move cwd);

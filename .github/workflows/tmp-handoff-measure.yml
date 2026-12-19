@@ -1,6 +1,6 @@
 # Temporary: the second 14900K measurements of item 159
 # (research/investigations/driver-handoff/DESIGN.md, "Plan for the 14900K
-# measurements" under "Second 14900K run"), base main 52ca66b19, the main
+# measurements" under "Second 14900K run"), base main a6accf207, the main
 # revision last merged, against this commit. Firn is the firn-test that
 # .github/measure-programs.pin names, built by each side's compiler. The data
 # files are printed to the log at the end. Removed before the full check.
@@ -8,7 +8,7 @@ name: tmp-handoff-measure
 
 on:
   push:
-    branches: ['wf-try/work-159-26e0fade/commit/**']
+    branches: ['wf-try/**']
 
 concurrency:
   group: tmp-handoff-measure-14900k
@@ -23,7 +23,7 @@ jobs:
     runs-on: [self-hosted, 14900k]
     timeout-minutes: 600
     env:
-      BASE_REV: 52ca66b19c61ec1c55c2486955a6df5a2bd87834
+      BASE_REV: a6accf207b1e555ce6c99c7f86861e3027355a54
     steps:
       - uses: actions/checkout@v4
         with:
