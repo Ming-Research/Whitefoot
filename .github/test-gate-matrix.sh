@@ -335,21 +335,22 @@ check_ubuntu_apt "$here/workflows/compiler-release.yml" build compiler-release/b
 [ "$apt_failed" = 0 ] || fail 'hosted Ubuntu tool setup does not select only Ubuntu sources'
 ! grep -qE 'matrix\.stage|GATE_GROUPS|GATE_PLATFORMS' "$workflow" "$here/gate-both-platforms.sh" || fail 'the workflow or the final job script still reads the group x platform inputs'
 
-# The corpus selections resolve to test functions. The two walks of manifest
-# cases use the selector that reads the same variable as the runner sets.
-for variable in walk receipts path_coverage; do
+# The corpus selections resolve to test functions. The walks use the
+# selector that reads the same variable as the runner sets.
+for variable in walk receipts ledger path_coverage; do
     name=$(sed -n "s/^my \\\$$variable = '\\(.*\\)';\$/\\1/p" "$here/shard-tests.pl")
     [ -n "$name" ] || fail "shard-tests.pl names no $variable test"
     function=${name##*::}
     case "${name%::*}:$variable" in
         conformance::adapter:walk|conformance::adapter:receipts) source=conformance/adapter.rs ;;
+        conformance::adapter::ledger:ledger) source=conformance/adapter/ledger.rs ;;
         receipt_coverage:path_coverage) source=receipt_coverage/mod.rs ;;
         *) fail "shard-tests.pl's $variable test is in an unexpected module: $name" ;;
     esac
     [ "$(grep -c "^fn $function()" "$root/compiler/tests/$source")" = 1 ] || fail "$source has no single test $function"
     grep -B1 "^fn $function()" "$root/compiler/tests/$source" | grep -qx '#\[test\]' || fail "$function is not a test"
 done
-for source in conformance/adapter.rs receipt_coverage/mod.rs; do
+for source in conformance/adapter.rs conformance/adapter/ledger.rs receipt_coverage/mod.rs; do
     grep -qF 'corpus::shard(' "$root/compiler/tests/$source" || fail "$source does not use the corpus shard selector"
 done
 grep -qF 'const SHARD_VARIABLE: &str = "WHITEFOOT_CONFORMANCE_SHARD";' "$root/compiler/tests/conformance/corpus.rs" || fail 'the corpus shard variable has changed'

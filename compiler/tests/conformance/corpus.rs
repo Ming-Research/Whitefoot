@@ -314,10 +314,9 @@ const SHARD_VARIABLE: &str = "WHITEFOOT_CONFORMANCE_SHARD";
 /// The part of `items` this process takes: all of them by default, or with
 /// `WHITEFOOT_CONFORMANCE_SHARD=INDEX/COUNT` every COUNT-th item from the
 /// INDEX-th, counting from 1, so that COUNT processes together take each item
-/// once. The conformance walk takes its cases this way and so does the receipt
-/// path coverage test (`receipt_coverage`), which the Linux gate divides over
-/// the same processes; the sanitizer workflow splits its slow walk this way
-/// (compiler/sanitized-builds).
+/// once. The Linux gate uses it for the conformance walk, the draft verdict
+/// ledger and the receipt path coverage test. The sanitizer workflow uses it
+/// for its conformance walk (compiler/sanitized-builds).
 pub fn shard<T>(items: impl IntoIterator<Item = T>) -> Vec<T> {
     let selection = std::env::var(SHARD_VARIABLE).ok();
     shard_with_selection(items, selection.as_deref())
