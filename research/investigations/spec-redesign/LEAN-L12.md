@@ -196,7 +196,10 @@ a step (item 823).
 rest, and `theorems.txt` groups the rows by block.
 
 The five place statements are premises of `memberPlacesStable_of` in
-`ConcurrencyProof/MemberPlaces.lean`. `ConcurrencyProof/MemberLineage.lean`
+`ConcurrencyProof/MemberPlaces.lean`. The proof of `MemberPlaceFrame` in
+`ConcurrencyProof/MemberPlaceFrame.lean` shows that a step from a reachable
+state preserves the existence and subtree contents of every place outside
+its write footprint. `ConcurrencyProof/MemberLineage.lean`
 proves `MemberLineage` directly from the actual execution and
 `MemberFacts` (#1119). `ConcurrencyProof/MemberOrdinaryPlaces.lean`
 proves `MemberOrdinaryPlaces` for the ordinary needs of a member and the
