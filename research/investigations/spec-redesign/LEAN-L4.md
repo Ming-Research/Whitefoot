@@ -3822,6 +3822,21 @@ see a later rebinding. To check that boundary,
 It tests the shared premises alone, since `tailCallsTransfer` separately
 excludes that order for release.
 
+Main's capture checks have since replaced `refsBefore` and
+`recordedSelection` on this branch. `eventSelectionsMatch` resolves each
+self-tail call's reference arguments just before that call writes its
+temporaries. `tailArgsHeld` resolves them again in the store the row
+leaves, because only scope exits follow a tail call in the nodes the
+construct table builds [FN-10]. In
+[run 50482708535](https://github.com/Ming-Research/Whitefoot/actions/runs/50482708535/job/155768048845)
+the correct captures after rebinding still passed and the stale ones
+were still refused. `rebindAtCapture false false` met the program
+premises and returned 0, but its step at function 1 node 4 did not
+realize its node (what it leaves). A rebinding that changes the source
+after its capture in one node is thus refused at realization. No source
+program builds such a node, so the refusal leaves out no execution the
+construct table can produce.
+
 #### One self-tail capture per node
 
 `checkRepeatedCapture` captures `(r^, q^, false)`, rebinds `r` from
@@ -3843,9 +3858,10 @@ A node needs only one such capture. `nodeFormed` counts these calls, so the
 selection resolved by `tailArgsHeld` and the temporary's final binding
 belong to the same call. With [the same fixtures](https://github.com/Ming-Research/Whitefoot/actions/runs/49019765322/job/150778321579),
 both versions fail this graph condition only at function 1 node 4.
-A later rebinding of the source of a single capture
-is still allowed. The ordering of scope exits and the requirement on
-the successor stay in `tailCallsTransfer` for release.
+The ordering of scope exits and the requirement on the successor stay
+in `tailCallsTransfer` for release. Main's capture checks, described in
+the previous section, refuse at realization a rebinding that changes the
+source after the capture.
 
 #### Two successive aliases before capture
 

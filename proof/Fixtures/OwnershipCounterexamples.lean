@@ -4051,12 +4051,16 @@ def replaceFirstBinding (v : Held) : Lowered :=
   ((checkRun (replaceFirstBinding (.owned (u 1)))).of "realizes")
   ["function 1 node 4: what it leaves"]
 
--- A later binding cannot change a completed capture. The release theorem
--- separately requires only scope exits after a self-tail call in its node.
+-- The program form admits a binding after a self-tail call in its node.
+-- A tail call's reference arguments are resolved in the store its row
+-- leaves, since only scope exits follow such a call in the nodes the
+-- construct table builds [FN-10]. The step that rebinds the source of a
+-- completed capture therefore does not realize its node.
 #eval show IO Unit from do
   let L := rebindAtCapture false false
   let r := checkRun L
-  expectEq "capture before rebinding" (premisesHold L, r.findings, r.exit) (true, [], some 0)
+  expectEq "capture before rebinding" (premisesHold L, r.findings, r.exit)
+    (true, [("realizes", "function 1 node 4: what it leaves")], some 0)
 
 /-- Both calls use the same argument temporaries. Between them r changes
 from p to q. Replaying the first capture at the second write hands p its
@@ -4119,7 +4123,9 @@ def scalarBesideRef : Lowered :=
 /-! ## A referent step on an owned root
 
 Moving h.0 consumes h. Writing h^.1 then bypasses the liveness test of
-the owned binding. The reference would still name h.1 when its release runs. -/
+the owned binding. The reference would still name h.1 when its release runs.
+The program form refuses the referent step, and the check of the sources
+the step forms refuses the step too. -/
 
 def deadReferent : Lowered :=
   { prog := [{
@@ -4132,7 +4138,8 @@ def deadReferent : Lowered :=
         nd [retStatus 0] []] }] }
 
 #guard accepted cells deadReferent.pr deadReferent.prog
-#guard realizedThroughout (checkRun deadReferent)
+#eval expectEq "step forming the referent step on a consumed owner"
+  ((checkRun deadReferent).of "realizes") ["function 0 node 1: what it forms"]
 #eval expectEq "use of the sibling after a field move" (trailAt deadReferent (0, 2))
   [(2, true), (1, false), (0, false)]
 #eval expectEq "referent step on a consumed owner" (premisesHold deadReferent) false
@@ -4140,7 +4147,9 @@ def deadReferent : Lowered :=
 /-! ## Passing a reference after the owner has been released
 
 The callee's row does not reach p. Neither passing the reference nor
-executing the body reads its target, but the new frame still needs it. -/
+executing the body reads its target, but the new frame still needs it.
+The program form refuses the argument's referent step, and the check of
+the sources the step forms refuses the step too. -/
 
 def referentArg (update dead : Bool) : Lowered :=
   let arg : Arg T := .ref (if dead then via "h" [.field 1] else via "r")
@@ -4164,8 +4173,8 @@ def checkReferentArg (update : Bool) : IO Unit := do
   let r := checkRun L
   let label := if update then "update" else "call"
   expectEq (label ++ " passes a missing field") (accepted cells L.pr L.prog, premisesMissed L,
-    realizedThroughout r, (r.of "FrameAgrees").head?, (r.of "ValidReferenceExists").head?)
-    (true, [], true, some "function 1 node 0", some "function 1 node 0: p")
+    r.of "realizes", (r.of "FrameAgrees").head?, (r.of "ValidReferenceExists").head?)
+    (true, [], ["function 0 node 3: what it forms"], some "function 1 node 0", some "function 1 node 0: p")
   expectEq (label ++ " through a dead owner") (premisesHold L, unformedNodes L) (false, [(0, 3)])
   checkRebuild (label ++ " through a valid alias") (referentArg update false) []
 
@@ -6586,9 +6595,9 @@ private def checkSliceWithSwap (label : String) (grow page : Bool) (prior later 
     let some (c, a, node) := nodeAt? cells L.prog L.pr 0 4
       | throw (IO.userError "missing exchange node")
     let base := Kernel.pageBaseLen c val f.act (stepStoreBefore L m) a node.evs (via "r")
-    expectEq (label ++ " page read, extent and length at formation")
-      (readLen, es.length, base)
-      (true, finalLen, some (field, finalLen))
+    expectEq (label ++ " page read, extent, and base and length at formation")
+      (readLen, es.length, base == some (field, finalLen))
+      (true, finalLen, true)
   else
     expectEq (label ++ " empty slice") es.length 0
   expectEq label run.findings
