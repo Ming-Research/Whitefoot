@@ -143,7 +143,7 @@ struct of a `u8`; `Array<u64>` is a copy array of `u64`s whose subscript
 selects slot `i` and whose ranges are contiguous [TYPE-12]. -/
 def secondCaseCells : TypeCells String where
   copy t := t == "u64" || t == "u8" || t == "unit" || t == "bool" || t == "Status" || t == "Array<u64>"
-  drop _ := true
+  dropStatus _ := .allowed
   fields t := if t == "Status" then ["u8"] else []
   variants t := if t == "bool" then [[], []] else []
   elem t := if t == "Array<u64>" then some "u64" else none
