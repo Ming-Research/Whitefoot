@@ -646,8 +646,8 @@ private def missingType : Program :=
 #guard noCallResult missingType { l3Fixture with opResult := fun _ _ _ => some .u8 }
 
 -- The same holds for a source function's and a prelude signature's
--- written list, and for a destructuring's. The valid forms have no
--- resolution report, so each report comes from the missing name.
+-- written list. The valid forms have no resolution report, so each
+-- report comes from the missing name.
 private def noLookup (p : Program) : Bool :=
   (VerdictInputs.reports fixtureParams l3Fixture p).any fun rs => rs.all (·.1 != .resolution)
 
@@ -659,25 +659,29 @@ private def preludeCall (arg : TyW) : Program :=
   program (callW (here "box_new") (cat 50 75) [("value", lit "1" "u8" (cat 70 74))] [arg])
     (arg := some (cat 58 65))
 
-/-- `fn f(x: Wrap<u8>) -> r: unit pure { let Wrap<arg> { .. } = x; return unit; }`. -/
-private def destructured (arg : TyW) : Program :=
+/-- `fn f(x: Wrap<u8>) -> r: unit pure { let Wrap(..) = x; return unit; }`, with `args`
+written after `Wrap`. -/
+private def destructured (args : List TyW) : Program :=
   let wrap : DeclView :=
     { kind := .struct, name := "Wrap", generic := true, site := cat 1 20,
       header := { generics := [{ name := "T" }] } }
   let fn := fnView "f"
     { params := [{ name := "x", ty := tyN "Wrap" [tyP "u8"] }],
       results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] }
-    [stmt (.letDestr (here "Wrap") [arg] [] true (place "x" (cat 70 71)) false) (cat 42 76),
+    [stmt (.letDestr (here "Wrap") args [] true (place "x" (cat 70 71)) false) (cat 42 76),
      stmt (.ret [.atom (lit "unit" "" (cat 85 89))]) (cat 78 90)] (cat 23 41)
   let sites : List ((Nat × Nat) × ArgumentSites) := [((fn.constHeader.length, 1), { argument := cat 51 58 })]
   { host := stdHost, stdRoot := Kernel.Modules.Reader.stdDir, graphs := [], main := .bundle [constructedFile],
     records := [(constructedFile, { items := [.decl wrap, .decl { fn with argumentSites := sites }] })] }
 
-#guard noLookup (sourceCall (tyP "u8")) && noLookup (preludeCall (tyP "u8")) &&
-  noLookup (destructured (tyP "u8"))
+#guard noLookup (sourceCall (tyP "u8")) && noLookup (preludeCall (tyP "u8"))
 #guard onlyLookup (sourceCall (tyN "Missing")) "condition 1" "Missing" (cat 56 63)
 #guard onlyLookup (preludeCall (tyN "Missing")) "condition 1" "Missing" (cat 58 65)
-#guard onlyLookup (destructured (tyN "Missing")) "condition 1" "Missing" (cat 51 58)
+
+-- A struct destructuring writes no generic list [OWN-13]. The source
+-- record's shape refuses one, so no accepted record reaches its lookup.
+#guard source (destructured []) && !source (destructured [tyP "u8"]) &&
+  !source (destructured [tyN "Missing"])
 
 -- A call that yields no signature still resolves each operand's place
 -- base [TYPE-5 condition 2]: after a failed expansion, a kind mismatch
