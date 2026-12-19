@@ -1843,13 +1843,16 @@ kinds of access:
   [OP-11] excludes the first target being a proper ancestor of the second,
   so the second target still selects the address saved by its read.
 
-The declared types of the stack's roots are the same in the store after the
-access as before it, a second premise. `stackRootTy` reads the type of an atomic
+The access leaves the atomic statements' bindings as they are, a second
+premise: the declared types of the stack's roots are the same in the store
+after the access as before it, and the access is no write of the running
+activation's atomic binding. `stackRootTy` reads the type of an atomic
 statement's state from the binders that hold it, so only a write of such a
-binder changes it: the begin of the statement writes its own, and another
-frame of the same activation could write one, which `FramesDistinct` excludes.
-The row induction (#1334) holds `FramesDistinct`, shows the equality for every
-access but the begin's write, and treats that one access by itself. -/
+binder changes it: the begin of the statement writes its own, which also
+rebinds a reference of that name, and another frame of the same activation
+could write one, which `FramesDistinct` excludes. The row induction (#1334)
+holds `FramesDistinct`, shows both facts for every access but the begin's
+write, and treats that one access by itself. -/
 def RowEditShares : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty)
     (pre : List (Ev Ty)) (e : Ev Ty) (s : Store) (prior : List RowEvent) (G : TargetMap)
@@ -1861,7 +1864,8 @@ def RowEditShares : Prop :=
     CompareAt d.context val d.m.store x.before d.f.act →
     (∃ (l : Loc Ty) (y : Sel), l ∈ sa.locs ∧ l.selectsUnder d.R.tc val x.before d.f.act G y ∧
       x.access.place ∈ y.places) →
-    d.R.rootTy d.st.frames x.after = d.R.rootTy d.st.frames x.before →
+    (d.R.rootTy d.st.frames x.after = d.R.rootTy d.st.frames x.before ∧
+      ∀ n ∈ d.b.atomicBinders, x.access.place ≠ Place.binding d.f.act n) →
     targetsShared d.R.tc val s (d.R.rootTy d.st.frames s) d.b d.f.act G a = true →
     h ∈ a.holders → h ∈ (evStep d.context a e).1.holders → h.invalid = none → h.name ∉ e.boundRefs →
     w.Witness d.R.tc val d.f.act G x.before (d.R.rootTy d.st.frames x.before) d.b h →

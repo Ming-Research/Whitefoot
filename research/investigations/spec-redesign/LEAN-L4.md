@@ -3774,7 +3774,11 @@ binder of another frame of the same activation, which `FramesDistinct` rules
 out, would also change it. Neither is provable from the premises of the
 statement, which holds no fact about which bindings an atomic statement of
 another frame or an earlier iteration left. `RowEditShares` therefore takes
-the equality of the two as a second premise. #1334 supplies it with
+the equality of the two as a second premise. The premise also says that the
+access is no write of the running activation's atomic binding: the begin of a
+statement rebinds the name of its binder, and a reference of that name valid
+before the begin is not excluded by the statement's other premises, only by
+the analysis's discipline of scopes. #1334 supplies both facts with
 `FramesDistinct` for every access whose place is no atomic binder and treats
 the atomic begin's own write by itself; `FramesDistinct` follows from
 `waitingStackOrder` (#1146).

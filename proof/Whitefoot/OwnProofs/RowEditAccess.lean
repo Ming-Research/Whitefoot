@@ -9,7 +9,7 @@ variable {Ty : Type} [DecidableEq Ty]
 
 /-- A valid holder carried through invalidation passed the test at
 every one of its possible locations. -/
-private theorem invalidate_survives (c : Ctx Ty) (a : AState Ty)
+theorem invalidate_survives (c : Ctx Ty) (a : AState Ty)
     (e : InvEv (Loc Ty) String) (why : String) (h : Holder Ty)
     (valid : h.invalid = none) (kept : h ∈ (a.invalidate c e why).holders) :
     h ∈ a.holders ∧ ∀ l ∈ h.targets, invalidates (staticRel c) e l = false := by

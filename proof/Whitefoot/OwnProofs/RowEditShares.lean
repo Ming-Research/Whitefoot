@@ -31,6 +31,7 @@ structure Case (d : RowRun C P Ty) where
   select : ∃ (l : Loc Ty) (y : Sel), l ∈ sa.locs ∧
     l.selectsUnder d.R.tc (d.R.val d.m d.f) x.before d.f.act G y ∧ x.access.place ∈ y.places
   roots : d.R.rootTy d.st.frames x.after = d.R.rootTy d.st.frames x.before
+  noAtomic : ∀ n ∈ d.b.atomicBinders, x.access.place ≠ Place.binding d.f.act n
   shared : targetsShared d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.b d.f.act G
     (d.captures pre).input = true
   member : h ∈ (d.captures pre).input.holders
