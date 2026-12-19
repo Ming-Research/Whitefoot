@@ -2819,7 +2819,14 @@ read "a reset can add a root" as adding the delivered location whatever it
 is. Item 1141 states the case in the draft's REF-1: a static path that adds
 a root keeps its shape, and a cover that adds one becomes the receiving
 holder's own `R.**`, with that holder's identity at the header and an empty
-suffix. The compiler rejects a source of the program,
+suffix. The model's `contribute`, which carries that line's mark, gives both
+cases, read from the definitions: on a root the description does not hold it
+adds `l.asOwn tgt`, which leaves a path as delivered and makes a cover
+`.cover a tgt []`, `tgt` the head and the receiving variable. A delivered
+path's offsets are already the header's opaque identities, which
+`Loc.atHeader` gives each rebound variable's locations before the join
+("Header identities of rebound references (#1149)" below). The compiler
+rejects a source of the program,
 `tests/conformance/next/cases/ref2-neg-loop-new-root-stale-target.wf`, by
 REF-2 at `y^` under both the active and the draft rules.
 
