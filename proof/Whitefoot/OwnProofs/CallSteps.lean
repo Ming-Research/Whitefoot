@@ -7217,4 +7217,63 @@ theorem returnAgrees_discard {r : List Owned} (hw : SuspendedFramesAgree)
 
 end
 
+/-- Block F, part 3, at a return of a sequential program: the last frame
+ends the strand, a caller without a destination resumes, and a caller
+with one resumes with the result written to its binding or to the place
+its update saved. -/
+theorem returnAgrees_of_obligations (hw : SuspendedFramesAgree) [Code C P] [DecidableEq Ty]
+    (R : Realized C P Ty) (hseq : R.prog.sequential = true)
+    (clean : ∀ (m m' : Machine P) (s : StrandId) (st : Strand P) (f g : Frame P) (fs : List (Frame P))
+      (store : Store) (evs : List RowEvent) (v : Owned) (fi j k fn : Nat) (node : Node Ty) (b : Body Ty)
+      (name : String) (t : Ty) (args : List (Arg Ty)) (ws : List (RPlace Ty)),
+      R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: g :: fs →
+      R.result m st f = .ok store evs (.ret [v]) → f.dests = [Place.binding g.act name] →
+      R.nodeOf g.point = some (fi, k) → R.prog[fi]? = some b → b.nodes[j]? = some node →
+      (k ∈ node.succ ∨ node.back = some k) →
+      node.evs.getLast? = some (.call fn args ws (some name) false) → b.decl? name = some (t, .own) →
+      fitsTy R.tc t v = true →
+      ¬ ∃ (a : AState Ty) (z : Holder Ty) (x : Held),
+        R.stateAt fi k = some a ∧ z ∈ a.holders ∧ z.invalid = none ∧
+        (store.dropActivation f.act).root? (.binding g.act z.name) = some x ∧
+        SelectsInside (.binding g.act name) x ∧
+        ∃ out, R.outAt fi j = some out ∧ ∃ prev ∈ out.holders,
+          prev.name = z.name ∧ prev.invalid = none ∧
+          (R.tc.primitive t = true ∨ ∃ l ∈ z.targets, l ∉ prev.targets))
+    (updates : ∀ (m m' : Machine P) (s : StrandId) (st : Strand P) (f g : Frame P) (fs : List (Frame P))
+      (store : Store) (evs : List RowEvent) (v : Owned) (d : Place) (fn j fi k next : Nat) (t : Ty)
+      (b : Body Ty) (node : Node Ty) (prev : Machine P) (sid : StrandId) (caller : Strand P) (site : Frame P)
+      (post : Store) (events : List RowEvent) (entry : P) (args : List (String × Held)) (p : RPlace Ty)
+      (as : List (Arg Ty)) (ws : List (RPlace Ty)),
+      R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: g :: fs →
+      R.result m st f = .ok store evs (.ret [v]) → f.dests = [d] → R.nodeOf f.point = some (fn, j) →
+      fitsTy R.tc t v = true → R.nodeOf g.point = some (fi, next) → (next ∈ node.succ ∨ node.back = some next) →
+      R.prog[fi]? = some b → b.nodes[k]? = some node → RunningFrame R.code R.env prev sid caller site →
+      R.nodeOf site.point = some (fi, k) → site.act = g.act →
+      R.result prev caller site = .ok post events (.call entry args [d] g.point) →
+      node.evs.getLast? = some (.update p fn as ws) → b.placeTy R.tc p = some t →
+      argumentLayoutTyped R.tc b p = true →
+      variantsProved (fun q => q.holds R.tc (R.val prev site) post site.act) p = true →
+      resolvePlace R.tc b (R.val prev site) post site.act p = some (.one d) → R.AllAgree m') :
+    ∀ (m m' : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store)
+      (evs : List RowEvent) (r : List Owned),
+      R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
+      R.result m st f = .ok store evs (.ret r) → R.AllAgree m' := by
+  intro m m' s st f callers store evs r h hp hm hs hr
+  cases callers with
+  | nil => exact returnAgrees_last h hseq hp hm hs hr
+  | cons g fs =>
+    obtain ⟨_, control⟩ := h.returnControl hseq hp hm hs hr
+    rcases control with ⟨hd, _, _⟩ | ⟨d, v, hd, hv, _, _, fn, j, t, hfn, fit, site⟩
+    · exact returnAgrees_discard hw h hseq hp hm hs hr hd
+    subst hv
+    obtain ⟨fi, k, next, b, node, prev, sid, caller, site, post, events, entry, args, hpt, hed, hb, hn,
+      hrun, hsp, hact, hres, kind⟩ := site
+    rcases kind with ⟨as, ws, name, he, decl, rfl⟩ | ⟨p, as, ws, he, ty, lay, var, sel⟩
+    · rcases h.bindingReturn hseq hw hp hm hs hr hd hpt hb hn hed he decl fit with done | bad
+      · exact done
+      · exact (clean m m' s st f g fs store evs v fi k next fn node b name t as ws h hp hm hs hr hd hpt hb hn
+          hed he decl fit bad).elim
+    · exact updates m m' s st f g fs store evs v d fn j fi k next t b node prev sid caller site post events entry
+        args p as ws h hp hm hs hr hd hfn fit hpt hed hb hn hrun hsp hact hres he ty lay var sel
+
 end Kernel
