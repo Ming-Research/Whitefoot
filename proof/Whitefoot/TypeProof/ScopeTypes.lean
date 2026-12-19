@@ -281,18 +281,21 @@ private theorem constScope {n : Nat} {a : CArg} (h : constInScope n a = true) : 
 
 structure Items (sc : NameScope) (inv : Inventory) : Prop where
   expand : ∀ pt s w, WrittenItem sc pt s w → ∃ as, Expands sc pt s [referentBody sc pt s w] as
-  full : ∀ s a, ArgumentUse sc s a → fullArgument sc (header sc) a = true
+  full : ∀ s a, ArgumentUse sc s a → Projectable sc a
   valid : ∀ s a, ArgumentUse sc s a → ∀ u, typePart a = some u → domain sc inv u
 
+/-- Complete records close the bindings each use reads. -/
 theorem items (ea : ExpandedArguments) (pass : ArgumentsPass sc.pr sc.l3 sc.p)
-    (checked : CheckedScope sc inv) : Items sc inv := by
-  obtain ⟨hm, hd, source, _, clean, eq⟩ := checked
+    (source : SourceFormat sc.p) (checked : CheckedScope sc inv) : Items sc inv := by
+  obtain ⟨hm, hd, same, _, clean, eq⟩ := checked
   have application := (ea.1 sc.pr sc.l3 sc.p sc.m hm clean).2 _ _ hd
-  rw [← source] at application
-  obtain ⟨written, _, full, valid⟩ := application.1 pass
-  refine ⟨written, full, ?_⟩
+  rw [← same] at application
+  have valid := source.genericParams (sc := sc) hd
+  have uses := (application.kinds pass).uses
+  refine ⟨(application.complete pass source.shape).1,
+    fun s a ha => uses.projection s a ha (source.useBindings valid s a), ?_⟩
   intro site a ha u hu
-  have h := valid site a (.inr ha) a (.self _) u hu
+  have h := uses.projectedType site a (.inr ha) (source.useBindings valid site a) a (.self _) u hu
   rw [nconst] at h
   exact eq.symm ▸ h
 
@@ -356,7 +359,8 @@ private theorem Items.list (items : Items sc inv) (ea : ExpandedArguments)
   | c a =>
     have ha : a ∈ XArg.consts xs := List.mem_filterMap.mpr ⟨_, hx, rfl⟩
     rw [consts] at ha
-    have full := items.full s _ (use _ (GeneratedProof.constant_mem ha))
+    have full : fullArgument sc (header sc) (.constant a) = true :=
+      items.full s _ (use _ (GeneratedProof.constant_mem ha)) _ (.self _)
     rw [fullArgument, nconst] at full
     exact constScope full
   | _ => trivial
@@ -2025,9 +2029,9 @@ private structure Readings (sc : NameScope) (inv : Inventory) : Prop where
   groups : groupFaults sc sc.d = []
 
 private theorem readings (ea : ExpandedArguments) (unique : LookupUnique) (lr : LookupByRoleOnly)
-    (checked : CheckedScope sc inv) (pass : ArgumentsPass sc.pr sc.l3 sc.p) :
-    Readings sc inv := by
-  have uses := items ea pass checked
+    (checked : CheckedScope sc inv) (pass : ArgumentsPass sc.pr sc.l3 sc.p)
+    (source : SourceFormat sc.p) : Readings sc inv := by
+  have uses := items ea pass source checked
   refine ⟨fun h => writtenType ea unique lr checked uses h, fun h => readType ea unique checked uses h,
     fun h => writtenArguments ea unique checked uses h, ?_⟩
   have clean := ((pass sc.m checked.1).2.2 sc.f sc.d checked.2.1).2.2
@@ -2671,7 +2675,7 @@ theorem ofReports (ea : ExpandedArguments) (unique : LookupUnique) (lr : LookupB
     have checked := ((scopes n hn).2.2 file decl mem).2
     have names := (consts pr l3 p n hn file decl mem).1
     rw [(original n hn).2.staged] at names
-    exact ⟨readings ea unique lr checked pass, checked, names⟩
+    exact ⟨readings ea unique lr checked pass passed.source, checked, names⟩
   have reads := (known sc current).1
   have groups : Introductions sc inv := by
     intro g hg kind r dst get
