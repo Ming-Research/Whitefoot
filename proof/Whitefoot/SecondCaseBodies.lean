@@ -295,10 +295,12 @@ def secondCasePr : Nat → Nat → Query String → Bool := secondCasePrIn secon
 
 namespace SecondCaseBody
 
-/-- Exact correspondence with the logical bound of the chapter 8 site.
+/-- Exact correspondence with the logical bound of the chapter 8 site: the
+obligation `judgeOp4` forms there, from the cells of the base's type.
 Only the two terms of a strict comparison may discharge it [OP-4]. -/
 def matchesBound (site : SubscriptSite) (goal : Rel) : Bool :=
-  match boundsObligation site, goal with
+  let inv := Inventory.of []
+  match boundsObligation (rowOf inv (subscriptBase inv site.base)).subscript site, goal with
   | .cmp .lt a b, .cmp .lt x y => a.beq x && b.beq y
   | _, _ => false
 
@@ -316,7 +318,8 @@ def IndexUse.project (u : IndexUse) (b : Body String) (st : State secondCaseStat
   let x ← b.syms.lookup u.offset
   let offset ← (st.rootTyOf x).bind MT.ownedTy?
   let site : SubscriptSite :=
-    { base, offset, offsetTerm, lenTerm := lenTerm secondCaseStateSetting ty baseTerm, inTarget := u.inTarget }
+    { base, offset, offsetTerm, baseTerm, lenTerm := some (lenTerm secondCaseStateSetting ty baseTerm),
+      inTarget := u.inTarget }
   guard (u.questions.all fun q =>
     match q.toObligation b u.node st with
     | some (.entails [] (.rel g)) => matchesBound site g

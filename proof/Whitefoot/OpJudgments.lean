@@ -356,10 +356,12 @@ inductive RunUse where
 /-- A subscript: the base place's type, the offset's type and whether its value
 mode is exact, whether the offset is a place written as the complete place of
 a borrow, whether it selects a run, how a run selector is used, the offset's
-and the base's terms for the bounds obligation, and whether it is an
+and the base's terms for the bounds obligation, the term its type fixes for the
+base's length where its state setting gives one, and whether it is an
 assignment target, whose place it forms without reading its value. A
 reference offset has its referent's type, so a byte-run reference `&[u8]` has
-the run's (`byteRunTy`). -/
+the run's (`byteRunTy`). Which measure of the base the bound compares with
+is the judgment's choice, by the base's cell, and never the caller's. -/
 structure SubscriptSite where
   base : Ty
   offset : Ty
@@ -369,6 +371,10 @@ structure SubscriptSite where
   use : RunUse := .other
   offsetTerm : Term
   baseTerm : Term
+  /-- The length a type fixes for every value of it (part L8's `fixedLen`),
+  where the base's type fixes one; otherwise the length is the base's measure
+  `len`. -/
+  lenTerm : Option Term := none
   inTarget : Bool := false
 
 /-- The base a subscript selects in: a cell's content, which the field step
@@ -389,8 +395,8 @@ there is no other, and a chain owes one per subscript. A derived bound is a
 fact about the offset's value and changes neither its type, `u64`, nor any
 offset derived from it; how an address is formed is STOR-6's (part L14). -/
 def boundsObligation (cells : List SubscriptCell) (s : SubscriptSite) : Rel :=
-  let measure := if s.run && cells.contains .page then MeasureCell.pageCount.name else "len"
-  rLt s.offsetTerm (.measure s.baseTerm measure)
+  if s.run && cells.contains .page then rLt s.offsetTerm (.measure s.baseTerm MeasureCell.pageCount.name)
+  else rLt s.offsetTerm (s.lenTerm.getD (.measure s.baseTerm "len"))
 
 /-- The run a byte-run reference `&[u8]` names. -/
 def byteRunTy : Ty := .run false Ty.u8

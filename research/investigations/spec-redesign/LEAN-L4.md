@@ -3031,6 +3031,16 @@ supplies the resolved location check. The page fixture checks the complete
 fresh page, the original held extent and a shortened first preparation
 followed by the same correct final temporary.
 
+After merging main's second whole program, the [proof job on `34833ddd6`](https://github.com/Ming-Research/Whitefoot/actions/runs/50474376546/job/155742369262)
+failed in `StateAnswers`: `Query.toObligation` had no case for the page-count
+question, and the modules built on it were not reached. The second program's
+sites also give the length term its fixed-length arrays state, the literal
+`i < 4`, which only a state setting knows. `SubscriptSite` therefore keeps
+the base term for the page count and takes an optional `lenTerm` for the
+length a type fixes; the judgment still chooses the measure from the base's
+cell. The page-count question translates to `i < base.pages.len` only for a
+type that has that measure, and a fixture checks the type with and without it.
+
 #### Which records fix a prefix? (#1336)
 
 Two questions about `RowPrefixCorrespondence` in
