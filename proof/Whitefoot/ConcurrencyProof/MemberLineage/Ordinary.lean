@@ -113,8 +113,7 @@ theorem Turn.ordinary (d : Turn c env last m n st) (edit : Edit m st t)
     exact live
   refine d.finish upd edit.same (fun a ha => by rw [members]; exact ha)
     g roots (edit.sound.move g (fun _ => keep _)) (fun _ _ _ => keep _) (.none members) ?_
-  intro x live outside
-  exact protect trace (.same acts) (by simp) (by simp [Clear]) live (d.state.used live.present) outside
+  exact ⟨[], trace, .same acts, by simp, by simp [Clear]⟩
 
 theorem Turn.quiet (d : Turn c env last m n st) (q : Quiet st.origin [] m u)
     (edit : Edit m st t) {eff : List Effect}
@@ -222,8 +221,6 @@ theorem Turn.pending (d : Turn c env last m n st) {p : Pending}
       refine d.finish upd edit.same (fun a ha => by rw [members]; exact ha) growth
         (by rw [run]; exact pre.1.drop act) (edit.sound.moveStack growth stack)
         (fun _ live ne => survivesPop owner d.present live.present ne keep) (.none members) ?_
-      intro x live outside
-      exact protect (by rw [run]; exact q.trace) (.pop origin keep) (by simp) (by simp [Clear])
-        live (d.state.used live.present) outside
+      exact ⟨[], (by rw [run]; exact q.trace), .pop origin keep, by simp, by simp [Clear]⟩
 
 end Kernel.Lineage

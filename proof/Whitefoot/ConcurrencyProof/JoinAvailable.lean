@@ -3,6 +3,9 @@ import Whitefoot.ConcurrencyProof.Judgments
 import Whitefoot.OwnProofs.Overlap
 import Whitefoot.OwnProofs.RowNext
 import Whitefoot.OpProof.WindowFacts
+import Whitefoot.ConcurrencyProof.MemberLineage
+import Whitefoot.ConcurrencyProof.MemberPlaceFrame
+import Whitefoot.OwnProofs.Strands
 
 /-! # Availability of targets and returned copies at a ready join (#1128)
 
@@ -1215,6 +1218,260 @@ private theorem targetStorage {w u : Machine P} {t : Strand P} {cl : Cell}
     · simp at admit
     · exact List.contains_iff_mem.mp admit
   | constant | frozen | word => simp [Access.admitted, root] at admit
+
+/-! ## The starter and its subtree between the launch and the join -/
+
+private theorem fromStart (launch : b.Occurs c env m) :
+    Reaches c env (Machine.start c) b.start :=
+  Lineage.append launch.1 (.step _ _ _ (.strand b.starter.id) launch.2.2.2.2.2.2.2.1 (.refl _))
+
+/-- A step of another source leaves a strand's record. -/
+private theorem otherKeeps {u v : Machine P} {src : StepSource} {x : StrandId} {t : Strand P}
+    (reach : Reaches c env (Machine.start c) u) (step : stepAt c env u src = some v)
+    (get : u.strand? x = some t) (other : x ≠ src.concerns) : v.strand? x = some t := by
+  have rel := FrameStep.stepAt_rel (FrameStep.inv_reaches reach (FrameStep.inv_start c)) step
+  have keep : v.strand? x = u.strand? x := by
+    apply Classical.byContradiction
+    intro ne
+    have gone := (rel.strands x other ne).1
+    rw [get] at gone
+    cases gone
+  exact keep.trans get
+
+/-- The host's production changes only the mode of the strand it concerns. -/
+private theorem hostSteps {u v : Machine P} {s : StrandId} {t : Strand P}
+    (step : stepAt c env u (.host s) = some v) (get : u.strand? s = some t) :
+    ∃ t', v.strand? s = some t' ∧ t.steps ≤ t'.steps := by
+  simp only [stepAt] at step
+  split at step <;> try contradiction
+  unfold produceStep at step
+  split at step <;> try contradiction
+  rename_i x hx
+  have e : x = t := Option.some.inj (hx.symm.trans get)
+  subst e
+  split at step <;> try contradiction
+  split at step <;> try contradiction
+  dsimp only at step
+  split at step <;> try contradiction
+  rename_i w' made
+  unfold produce at made
+  generalize hpairs : writePairs _ _ _ _ = result at made
+  cases result with
+  | error => contradiction
+  | ok w =>
+    change (Except.ok (w.markHost u.trace.size) : Except String (Machine P)) = .ok w' at made
+    cases made
+    cases step
+    have kept : (w.markHost u.trace.size).strand? s = some x := by
+      change w.strands.find? (·.id == s) = some x
+      rw [writePairs_strands hpairs, Machine.emit_strands]
+      exact hx
+    exact ⟨_, FrameStep.strand?_setStrand_self _ (strand?_id hx) kept, Nat.le_refl _⟩
+
+/-- No step lowers the count of steps of a strand that exists. -/
+private theorem stepCount {u v : Machine P} {src : StepSource} {x : StrandId} {t : Strand P}
+    (reach : Reaches c env (Machine.start c) u) (step : stepAt c env u src = some v)
+    (get : u.strand? x = some t) : ∃ t', v.strand? x = some t' ∧ t.steps ≤ t'.steps := by
+  cases src with
+  | terminate =>
+    obtain ⟨_, _, _, strands, _⟩ := stepAt_terminate step
+    refine ⟨t, ?_, Nat.le_refl _⟩
+    change v.strands.find? (·.id == x) = some t
+    rw [strands]
+    exact get
+  | strand s =>
+    by_cases same : x = s
+    · subst same
+      have kept := (OwnStep.keptWalk c env x).step
+        ⟨FrameStep.Rel.refl (FrameStep.inv_reaches reach (FrameStep.inv_start c)),
+          strandIds_nodup reach, fun w hw => ⟨w, hw, .inl rfl⟩⟩ (show stepBy c env u x = some v from step)
+      obtain ⟨t', found, grows⟩ := kept.own t get
+      refine ⟨t', found, ?_⟩
+      rcases grows with rfl | adv
+      · exact Nat.le_refl _
+      · rw [adv.1]
+        exact Nat.le_succ _
+    · exact ⟨t, otherKeeps reach step get same, Nat.le_refl _⟩
+  | host s =>
+    by_cases same : x = s
+    · subst same
+      exact hostSteps step get
+    · exact ⟨t, otherKeeps reach step get same, Nat.le_refl _⟩
+
+private theorem stepsAlong {u w : Machine P} {x : StrandId} {count : Nat}
+    (reach : Reaches c env (Machine.start c) u) (path : Reaches c env u w)
+    (get : ∃ t : Strand P, u.strand? x = some t ∧ count ≤ t.steps) :
+    ∃ t : Strand P, w.strand? x = some t ∧ count ≤ t.steps := by
+  induction path with
+  | refl => exact get
+  | step a d e src hstep tail ih =>
+    obtain ⟨t, ht, le⟩ := get
+    obtain ⟨t₁, h₁, le₁⟩ := stepCount reach hstep ht
+    exact ih (Lineage.append reach (.step _ _ _ src hstep (.refl _))) ⟨t₁, h₁, Nat.le_trans le le₁⟩
+
+/-- A step from the starter's record at the join would raise its count of
+steps, which no later step lowers again. -/
+private theorem stillStep (ready : JoinReady c env m y k st b ids n) {u v : Machine P}
+    {src : StepSource} (reach : Reaches c env (Machine.start c) u)
+    (step : stepAt c env u src = some v) (rest : Reaches c env v m)
+    (get : u.strand? y = some st) : v.strand? y = some st := by
+  cases src with
+  | terminate =>
+    obtain ⟨_, ended, _⟩ := stepAt_terminate step
+    have unended := Lineage.openOfReaches rest ready.live
+    rw [ended] at unended
+    cases unended
+  | strand s =>
+    by_cases same : y = s
+    · subst same
+      have kept := (OwnStep.keptWalk c env y).step
+        ⟨FrameStep.Rel.refl (FrameStep.inv_reaches reach (FrameStep.inv_start c)),
+          strandIds_nodup reach, fun w hw => ⟨w, hw, .inl rfl⟩⟩ (show stepBy c env u y = some v from step)
+      obtain ⟨t', found, grows⟩ := kept.own st get
+      rcases grows with rfl | adv
+      · exact found
+      · obtain ⟨t'', last, le⟩ := stepsAlong (Lineage.append reach (.step _ _ _ _ step (.refl _))) rest
+          ⟨t', found, Nat.le_refl _⟩
+        rw [ready.wait.current] at last
+        cases last
+        rw [adv.1] at le
+        omega
+    · exact otherKeeps reach step get same
+  | host s =>
+    by_cases same : y = s
+    · subst same
+      simp only [stepAt] at step
+      split at step <;> try contradiction
+      unfold produceStep at step
+      rw [get] at step
+      simp [ready.wait.waiting] at step
+    · exact otherKeeps reach step get same
+
+private theorem starterStill (ready : JoinReady c env m y k st b ids n) {u w : Machine P}
+    (reach : Reaches c env (Machine.start c) u) (path : Reaches c env u w)
+    (rest : Reaches c env w m) (get : u.strand? y = some st) : w.strand? y = some st := by
+  induction path with
+  | refl => exact get
+  | step a d e src hstep tail ih =>
+    exact ih (Lineage.append reach (.step _ _ _ src hstep (.refl _))) rest
+      (stillStep ready reach hstep (Lineage.append tail rest) get)
+
+/-- The starter's record is the same at every machine between the launch
+and the join. -/
+private theorem starterAt (ready : JoinReady c env m y k st b ids n) {u : Machine P}
+    (path : Reaches c env b.start u) (rest : Reaches c env u m) : u.strand? y = some st :=
+  starterStill ready (fromStart ready.wait.launch) path rest ready.wait.same
+
+/-- The starter takes no step there: its join gives it a record that runs rows. -/
+private theorem joinMoves {u w : Machine P} {t : Strand P} {e : List Effect} {js : List StrandId}
+    {cells : List Cell} {pt : P} (hend : u.ended = none) (hs : u.strand? y = some t)
+    (hc : t.completed = false) (hx : u.exhausted env = false) (hp : t.pending = [])
+    (hm : t.mode = .joining js cells pt) (h : stepStrand c env u y = .next w e) :
+    ∃ t' : Strand P, w.strands = Strands.setL u.strands t' ∧ t'.id = t.id ∧ t'.mode = .run := by
+  simp only [stepStrand, hend, hs, hc, hx, hp, hm, Bool.false_eq_true, ↓reduceIte] at h
+  split at h
+  · cases h
+  split at h
+  · rename_i m₃ h₃
+    split at h
+    · rename_i m₄ h₄
+      cases h
+      exact Strands.pick (by simp only [Machine.dropActivations, Machine.emit_strands,
+        Strands.joinResults_strands _ _ _ h₄, Strands.reduceCells_strands _ _ _ _ h₃])
+        (by unfold Strand.goto; split <;> exact ⟨rfl, rfl⟩)
+    · cases h
+  · cases h
+
+private theorem notStarter (facts : MemberFacts c env J V den T m)
+    (ready : JoinReady c env m y k st b ids n) {u v : Machine P}
+    {src : StepSource} (path : Reaches c env b.start u) (step : stepAt c env u src = some v)
+    (rest : Reaches c env v m) : src ≠ .strand y := by
+  rintro rfl
+  have get := starterAt ready path (Lineage.append (.step _ _ _ _ step (.refl _)) rest)
+  have after := starterAt ready (Lineage.append path (.step _ _ _ _ step (.refl _))) rest
+  have hend := Lineage.openOfReaches (Lineage.append (.step _ _ _ _ step (.refl _)) rest) ready.live
+  have hx : u.exhausted env = false := by
+    simp [Machine.exhausted]
+    exact fun x _ _ => facts.inexhaustible x.id x.steps
+  change stepBy c env u y = some v at step
+  unfold stepBy at step
+  split at step
+  · rename_i w e raw
+    split at step
+    · obtain ⟨t', strands, id, mode⟩ := joinMoves hend get ready.running hx ready.wait.pending
+        ready.wait.waiting raw
+      cases step
+      have found : (commit w e).strand? y = some t' := by
+        change w.strands.find? (·.id == y) = some t'
+        rw [strands]
+        exact Strands.strandAt_setL_self get id.symm
+      have same := Option.some.inj (found.symm.trans after)
+      rw [same, ready.wait.waiting] at mode
+      cases mode
+    · contradiction
+  · contradiction
+
+/-- The machine invariants of part #1119 along every prefix of the run. -/
+private theorem preserves (facts : MemberFacts c env J V den T m) (openEnd : m.ended = none) :
+    Lineage.Preserves c env m := by
+  apply Lineage.preservesOfRows facts.faithful.stayLocal openEnd
+  intro u v t turn mode pending run
+  exact turn.row facts (Lineage.controls c env openEnd) mode pending run
+
+/-- Every redirect list of an unfinished strand consists of the copy layers
+its launches added, outermost last. -/
+private theorem shaped (state : Lineage.State c env m n) {t : Strand P}
+    (get : n.strand? t.id = some t) (live : t.completed = false) :
+    Redirects t.reach.redirect ∧ CopyRoots t.id t.reach.redirect := by
+  refine state.climb (fun v => Redirects v.reach.redirect ∧ CopyRoots v.id v.reach.redirect)
+    ?_ ?_ t get live
+  · intro v hv _ ctx
+    rw [Lineage.reachRedirect v, ((state.get hv).within ctx).2]
+    exact ⟨⟨by simp, by simp⟩, by simp [CopyRoots]⟩
+  · intro v _ _ _ site parent js _ _ wait ih
+    have ok := state.get wait.lookup
+    obtain ⟨below, longer⟩ := wait.above ok
+    rw [Lineage.reachRedirect v, wait.exact]
+    exact extendCopies ih.1 ih.2 below
+      (fun pre => by have := Lineage.lengthLe pre; omega) site.cells
+
+/-- An unfinished strand strictly below the waiting starter is a member
+below one of its children, and its redirects begin with that child's
+copies of every cell of the launch. -/
+private theorem under (state : Lineage.State c env m n) (ystill : n.strand? y = some st)
+    (wait : st.mode = .joining ids b.cells b.next) (yreach : st.reach = b.starter.reach)
+    (ymember : st.member = true) {t : Strand P} (get : n.strand? t.id = some t)
+    (live : t.completed = false) :
+    y <+: t.id → t.id ≠ y → ∃ z ∈ ids, z <+: t.id ∧ t.member = true ∧
+      Inherits z b.cells b.starter.reach.redirect t.reach.redirect := by
+  refine state.climb (fun v => y <+: v.id → v.id ≠ y → ∃ z ∈ ids, z <+: v.id ∧ v.member = true ∧
+      Inherits z b.cells b.starter.reach.redirect v.reach.redirect) ?_ ?_ t get live
+  · intro v hv _ ctx pre _
+    obtain ⟨w, hw, nonmember⟩ := state.contexts v hv ctx y ⟨st, ystill⟩ pre
+    have e := Option.some.inj (ystill.symm.trans hw)
+    rw [← e, ymember] at nonmember
+    cases nonmember
+  · intro v _ _ vmember site parent js _ _ wait' ih pre ne
+    have ok := state.get wait'.lookup
+    rcases (wait'.edge ok).parent ok.owner ⟨st, ystill⟩ pre with above | eq
+    · by_cases py : parent.id = y
+      · have e : st = parent := by
+          have h := wait'.atParent
+          rw [py, ystill] at h
+          exact Option.some.inj h
+        subst e
+        have same := Mode.joining.inj (wait'.mode.symm.trans wait)
+        refine ⟨v.id, ?_, Lineage.self _, vmember, ?_⟩
+        · rw [← same.1]
+          exact wait'.listed
+        · rw [Lineage.reachRedirect v, wait'.exact, same.2.1, yreach]
+          exact Inherits.first _ _ _
+      · obtain ⟨z, hz, zpre, _, inh⟩ := ih above py
+        have zv := Lineage.chain zpre (wait'.above ok).1
+        refine ⟨z, hz, zv, vmember, ?_⟩
+        rw [Lineage.reachRedirect v, wait'.exact]
+        exact inh.extend zv site.cells
+    · exact (ne eq.symm).elim
 
 /-- Machine facts over the interval ending immediately before reduction.
 The isolated side only needs to preserve a target with no access to it. -/
