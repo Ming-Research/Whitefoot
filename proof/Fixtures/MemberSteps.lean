@@ -686,6 +686,55 @@ def indexedField (i d : Nat) : Place :=
 #guard singleton.copyAccess indexedReach [0, 0] 1 (indexedField 0 0)
 #guard !singleton.copyAccess indexedReach [0, 0] 1 firstField
 
+/-! ## An ordinary write beside a mark in one record (#1131) -/
+
+def recordValue (first : Option Owned) (second : Int) : Held :=
+  .owned (.agg false 0 (Parts.ofList [first, some (u8 second), some (u8 5)]))
+
+def besideMark : Script := ⟨[
+  [ fun _ => .write whole (recordValue none 4) (.finish (.overlap
+      [((1, 0), [("r", .ref whole)]), ((2, 0), [])] [] (0, 1))),
+    fun _ => .finish (.ret []) ],
+  [ fun _ => .finish (.overlap [((3, 0), [("r", .ref whole)]),
+      ((4, 0), [("r", .ref whole)])] [mark] (1, 1)),
+    fun _ => .finish (.ret []) ],
+  [ fun _ => .finish (.ret []) ],
+  [ fun _ => .write firstField (.owned (u8 1))
+      (.write (at' ([], 0) "A" 1) (.owned (u8 9)) (.finish (.ret []))) ],
+  [ fun _ => .read (at' ([], 0) "A" 2) fun h =>
+      if heldSame (some h) (some (.owned (u8 5))) then .finish (.ret [])
+      else .outside "the sibling changed the field read" ]
+]⟩
+
+def besideSites (readField : String) : Sites :=
+  { view := fun o _ =>
+      if o.isEmpty then .run [{ accesses := [wr ["A"]] }, { accesses := [] }]
+      else .run [{ accesses := [marking, wr ["A", "1"]] }, { accesses := [rd ["A", readField]] }]
+    place := fun _ _ _ q => rootPlace q }
+
+#guard ((besideSites "2").view [0] 0).permits pathJudges
+#guard !((besideSites "1").view [0] 0).permits pathJudges
+#guard obligationsSoundB pathJudges (besideSites "2") besideMark takeAll 1
+#guard
+  let S := besideSites "2"
+  (S.view [] 0).permits pathJudges && targetAt besideMark S [[]] [0] firstField [.write] &&
+    (machinesOf besideMark takeAll joined.length).all fun m =>
+      sitesFaithfulAt pathJudges S besideMark m && rowsStayLocalAt besideMark takeAll m &&
+        coveredInB S m
+
+#guard (afterSteps besideMark takeAll ready).any fun m =>
+  let absent := at' ([], 0) "A" 3
+  m.store.placeExists firstField && !m.store.placeExists absent &&
+    (m.store.get? firstField).isNone && (m.store.get? absent).isNone &&
+    heldSame (m.store.get? whole) (some (recordValue none 9))
+
+#guard
+  let matchesRecord := fun (m : Machine Pt) =>
+    resumes m && heldSame (m.store.get? whole) (some (recordValue (some (u8 1)) 9))
+  (afterSteps besideMark takeAll joined).any matchesRecord &&
+    (afterSteps besideMark takeAll [[]]).any fun n =>
+      (alone besideMark takeAll.solo [0] 3 n).getLast?.any matchesRecord
+
 end NestedField
 
 /-! ## Returned copies in member order -/
