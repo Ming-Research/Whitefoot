@@ -17,7 +17,9 @@ use std::panic::Location;
 
 use super::super::relation::{Formed, Step};
 use super::super::sources::contracts::ContractTable;
-use super::super::state::{Point, Types};
+use super::super::sources::Goal;
+use super::super::sources::derivation::Judged;
+use super::super::state::{Point, StateFailure, Types};
 use super::{Carried, own_bound_variables, owned_parts};
 use crate::semantic::model::{CheckedNominalKind, CheckedReleaseClass, CheckedType, NominalId};
 
@@ -36,10 +38,23 @@ pub(crate) struct Call {
     pub(crate) items: Vec<(Vec<Step>, NominalId, Option<usize>)>,
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) enum Arm {
+    #[default]
+    Original,
+    Reverse,
+    Cached,
+    Grouped,
+}
+
 #[derive(Default)]
 struct Probe {
     point: Option<Point>,
     calls: Vec<Call>,
+    arm: Arm,
+    lists: HashMap<CheckedType, Vec<Carried>>,
+    judgments: Vec<(Point, Goal, Judged)>,
+    hits: usize,
 }
 
 thread_local! {
@@ -48,12 +63,68 @@ thread_local! {
 
 /// Starts keeping carried sets on this thread.
 pub(crate) fn start() {
-    PROBE.with(|probe| assert!(probe.replace(Some(Probe::default())).is_none(), "the probe was already started"));
+    start_arm(Arm::Original);
+}
+
+pub(crate) fn start_arm(arm: Arm) {
+    let fresh = Probe { arm, ..Probe::default() };
+    PROBE.with(|probe| assert!(probe.replace(Some(fresh)).is_none(), "the probe was already started"));
 }
 
 /// Stops keeping and gives what was kept.
 pub(crate) fn finish() -> Vec<Call> {
-    PROBE.with(|probe| probe.take().map(|probe| probe.calls).unwrap_or_default())
+    PROBE.with(|probe| probe.take().expect("the probe started").calls)
+}
+
+pub(crate) fn hits() -> usize {
+    PROBE.with(|probe| probe.borrow().as_ref().unwrap().hits)
+}
+
+pub(crate) fn arm() -> Arm {
+    PROBE.with(|probe| probe.borrow().as_ref().map_or(Arm::Original, |probe| probe.arm))
+}
+
+// One cache per walk of one form. Its types and contract table stay fixed.
+pub(crate) fn cached(ty: CheckedType) -> Option<Vec<Carried>> {
+    PROBE.with(|slot| {
+        let mut probe = slot.borrow_mut();
+        let probe = probe.as_mut()?;
+        let list = probe.lists.get(&ty)?;
+        probe.hits += 1;
+        Some(list.clone())
+    })
+}
+
+// A batch of draft obligations at one boundary publishes no facts
+// between goals. Start over even when the next batch has the same point.
+pub(crate) fn begin_batch() {
+    PROBE.with(|probe| {
+        if let Some(probe) = probe.borrow_mut().as_mut() {
+            probe.judgments.clear();
+        }
+    });
+}
+
+pub(crate) fn grouped(
+    at: Point,
+    goal: &Goal,
+    judge: impl FnOnce() -> Result<Option<Judged>, StateFailure>,
+) -> Result<Option<Judged>, StateFailure> {
+    let found = PROBE.with(|slot| {
+        let mut probe = slot.borrow_mut();
+        let probe = probe.as_mut()?;
+        let (_, _, answer) = probe.judgments.iter().find(|(point, existing, _)| *point == at && existing == goal)?;
+        probe.hits += 1;
+        Some(answer.clone())
+    });
+    if found.is_some() {
+        return Ok(found);
+    }
+    let result = judge()?;
+    if let Some(answer) = &result {
+        PROBE.with(|slot| slot.borrow_mut().as_mut().unwrap().judgments.push((at, goal.clone(), answer.clone())));
+    }
+    Ok(result)
 }
 
 /// The walk is at `point`.
@@ -72,6 +143,9 @@ pub(crate) fn record(location: &'static Location<'static>, root: CheckedType, ta
         let Some(probe) = probe.as_mut() else {
             return;
         };
+        if probe.arm == Arm::Cached && prefixes > 0 {
+            probe.lists.insert(root, carried.to_vec());
+        }
         let items = carried
             .iter()
             .map(|item| {

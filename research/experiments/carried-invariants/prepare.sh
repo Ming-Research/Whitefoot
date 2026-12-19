@@ -6,60 +6,71 @@
 # MEASURE_CANDIDATE is the checkout, MEASURE_SCRATCH a fresh directory and
 # MEASURE_CORE the processor the pilot runs on. MEASURE_ARGUMENTS
 # `carry-pilot=negative` asks the pilot to pass its altered observations.
+# The temporary workflow invokes build, pilot, extract and calibrate in
+# separate steps so that an interrupted run still identifies its stage.
+# With no argument the measurement runs the build and pilot together.
 # CARRY_INPUTS names an input list (inputs/list.tsv's form) to extract into
 # CARRY_DUMP; CARRY_CALIBRATE names the fork depths to calibrate.
 set -euo pipefail
 input="$MEASURE_CANDIDATE/research/experiments/carried-invariants"
 root="$MEASURE_SCRATCH/probe"
-mkdir -p "$root"
-# The toolchain pin and cargo settings come too, so the copy builds with the
-# repository's own toolchain rather than the machine's default.
-git -C "$MEASURE_CANDIDATE" archive HEAD compiler lib spec tests docs .github .cargo rust-toolchain.toml README.md \
-    > "$MEASURE_SCRATCH/src.tar"
-tar -xf "$MEASURE_SCRATCH/src.tar" -C "$root"
-cd "$root"
-module=compiler/src/semantic/kernel/sources/tests/invariants
-cp "$input"/pilot.{rs,wf} "$module/"
-printf '\nmod pilot;\n' >> "$module.rs"
-cp "$input/probe.rs" compiler/src/semantic/kernel/invariant/probe.rs
-git apply "$input/probe.patch"
-mkdir -p "$module/adversarial"
-cp "$input/extract.rs" "$module/adversarial/extract.rs"
-printf '\nmod extract;\n' >> "$module/adversarial.rs"
-export CARRY_REPORT="$MEASURE_SCRATCH/observations"
-if [[ "${MEASURE_ARGUMENTS:-}" == carry-pilot=negative ]]; then
-    export CARRY_NEGATIVE=1
-fi
-echo "toolchain in the copy: $(rustc --version)"
-perl .github/run-check.pl carry-meter rustc --edition 2024 -O --crate-name carry_meter \
-    --crate-type rlib "$input/meter.rs" -o "$root/libcarry_meter.rlib"
 export RUSTFLAGS="--extern carry_meter=$root/libcarry_meter.rlib"
 export CARGO_INCREMENTAL=0
-perl .github/run-check.pl carry-build cargo test --locked --manifest-path compiler/Cargo.toml \
-    --profile gate --lib --no-run
-perl .github/run-check.pl carry-sample taskset -c "$MEASURE_CORE" cargo test --locked --offline \
-    --manifest-path compiler/Cargo.toml --profile gate --lib carry_observation_pilot -- --nocapture --test-threads=1
-test -s "$CARRY_REPORT"
-# The measurement workflow publishes this directory when a request sets
-# publish_details=yes; a temporary workflow prints the same file.
-details="$MEASURE_SCRATCH/../details"
-mkdir -p "$details"
-{
-    git -C "$MEASURE_CANDIDATE" rev-parse HEAD
-    rustc --version
-    sha256sum "$module/pilot.wf" "$input/pilot.rs" "$input/meter.rs" "$input/probe.rs" "$input/probe.patch" "$input/extract.rs"
-    cat "$CARRY_REPORT"
-} > "$details/carry-pilot-base-prepare.txt"
-cat "$details/carry-pilot-base-prepare.txt"
-if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
-    {
-        echo '### Carried invariant pilot'
-        echo '~~~'
-        cat "$details/carry-pilot-base-prepare.txt"
-        echo '~~~'
-    } >> "$GITHUB_STEP_SUMMARY"
+module=compiler/src/semantic/kernel/sources/tests/invariants
+stage=${1:-sample}
+if [[ "$stage" == build || "$stage" == sample ]]; then
+    mkdir -p "$root"
+    # The toolchain pin and cargo settings come too, so the copy builds with the
+    # repository's own toolchain rather than the machine's default.
+    git -C "$MEASURE_CANDIDATE" archive HEAD compiler lib spec tests docs .github .cargo rust-toolchain.toml README.md \
+        > "$MEASURE_SCRATCH/src.tar"
+    tar -xf "$MEASURE_SCRATCH/src.tar" -C "$root"
+    cd "$root"
+    cp "$input"/pilot.{rs,wf} "$module/"
+    printf '\nmod pilot;\n' >> "$module.rs"
+    cp "$input/probe.rs" compiler/src/semantic/kernel/invariant/probe.rs
+    git apply "$input/probe.patch"
+    mkdir -p "$module/adversarial"
+    cp "$input/extract.rs" "$module/adversarial/extract.rs"
+    printf '\nmod extract;\n' >> "$module/adversarial.rs"
+    echo "toolchain in the copy: $(rustc --version)"
+    perl .github/run-check.pl carry-meter rustc --edition 2024 -O --crate-name carry_meter \
+        --crate-type rlib "$input/meter.rs" -o "$root/libcarry_meter.rlib"
+    perl .github/run-check.pl carry-build cargo test --locked --manifest-path compiler/Cargo.toml \
+        --profile gate --lib --no-run
 fi
-if [[ -n "${CARRY_INPUTS:-}" ]]; then
+cd "$root"
+case "$stage" in
+build) ;;
+pilot|sample)
+    export CARRY_REPORT="$MEASURE_SCRATCH/observations"
+    if [[ "${MEASURE_ARGUMENTS:-}" == carry-pilot=negative ]]; then
+        export CARRY_NEGATIVE=1
+    fi
+    perl .github/run-check.pl carry-sample taskset -c "$MEASURE_CORE" cargo test --locked --offline \
+        --manifest-path compiler/Cargo.toml --profile gate --lib carry_observation_pilot -- --nocapture --test-threads=1
+    test -s "$CARRY_REPORT"
+    # The measurement workflow publishes this directory when a request sets
+    # publish_details=yes; a temporary workflow prints the same file.
+    details="$MEASURE_SCRATCH/../details"
+    mkdir -p "$details"
+    {
+        git -C "$MEASURE_CANDIDATE" rev-parse HEAD
+        rustc --version
+        sha256sum "$module/pilot.wf" "$input/pilot.rs" "$input/meter.rs" "$input/probe.rs" "$input/probe.patch" "$input/extract.rs"
+        cat "$CARRY_REPORT"
+    } > "$details/carry-pilot-base-prepare.txt"
+    cat "$details/carry-pilot-base-prepare.txt"
+    if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+        {
+            echo '### Carried invariant pilot'
+            echo '~~~'
+            cat "$details/carry-pilot-base-prepare.txt"
+            echo '~~~'
+        } >> "$GITHUB_STEP_SUMMARY"
+    fi
+    ;;
+extract)
     mkdir -p "$CARRY_DUMP"
     # The test runs in the package's directory: name each input by its
     # absolute path, the fixture's programs by name.
@@ -69,9 +80,15 @@ if [[ -n "${CARRY_INPUTS:-}" ]]; then
         "$CARRY_INPUTS" > "$MEASURE_SCRATCH/inputs.tsv"
     CARRY_INPUTS="$MEASURE_SCRATCH/inputs.tsv" perl .github/run-check.pl carry-extract cargo test --locked --offline \
         --manifest-path compiler/Cargo.toml --profile gate --lib carry_extract -- --nocapture --test-threads=1
-fi
-if [[ -n "${CARRY_CALIBRATE:-}" ]]; then
+    while IFS=$'\t' read -r name rest; do
+        test -s "$CARRY_DUMP/$name.jsonl"
+    done < "$MEASURE_SCRATCH/inputs.tsv"
+    ;;
+calibrate)
     mkdir -p "$CARRY_DUMP"
     perl .github/run-check.pl carry-calibrate taskset -c "$MEASURE_CORE" cargo test --locked --offline \
         --manifest-path compiler/Cargo.toml --profile gate --lib carry_calibrate -- --nocapture --test-threads=1
-fi
+    test -s "$CARRY_DUMP/calibration.jsonl"
+    ;;
+*) echo "unknown stage $stage" >&2; exit 2 ;;
+esac

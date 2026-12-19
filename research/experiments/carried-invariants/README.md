@@ -214,9 +214,14 @@ scratch copy; the repository's compiler has none of them.
   `carry_calibrate` runs the boxed fork `Fork<T: drop> { left: Box<T>;
   right: Box<T>; }` at the depths `CARRY_CALIBRATE` names, with and
   without a leaf invariant, and writes the walk's prefixes and outputs,
-  facts at the first call, carried goals at each call, the derivation's
+  facts at entry, carried goals at each call, the derivation's
   work and the allocation requests and bytes of enumeration, lifting and
-  the whole walk.
+  the whole walk. The hosted workflow invokes `prepare.sh` with `build`,
+  `pilot`, `extract` and `calibrate` separately, using one scratch directory.
+  Only a measurement with `CARRY_ELAPSED` set requests elapsed samples.
+  The argument to `graphs.py calibration` after the dump is the same
+  comma-separated list of depths as `CARRY_CALIBRATE`. Missing rows,
+  forms or calls and incomplete derivation counters fail the comparison.
 - [graphs.py](graphs.py) reads only those lines and graphs it builds
   itself, with Python's standard library. It reproduces the walk on
   every recorded root (list and prefix count), reconciles the written and
@@ -227,6 +232,31 @@ scratch copy; the repository's compiler has none of them.
   investigation fixed is printed as `CRITERION holds` or `CRITERION
   FAILS` and leaves the exit status alone, which only a fault of the tool
   or a mismatch sets.
+
+The mixed-binder control has a declaration with two binders below an
+index, and a field there leading through one more index to a declaration
+with none. Only the second fits. The pruning search buckets the minimum
+remaining cost by binder count, so a path to a cheaper declaration can
+improve a node before its predecessors use that cost. The blocked fork
+control puts a fork below a declaring node, with every leaf leading back
+to that node. A second field of the root reaches the same declaration
+independently. Each bounded walk must find both items without expanding
+the blocked fork. On a cyclic graph both check completions with the
+prefix's nominal types excluded.
+
+With `CARRY_COMPARE` set, extraction replays each form on fresh state.
+Calibration always does so. One replay reverses each level of the walk
+and restores path order by a stable sort. Another caches the list for
+each root type within that form. The third shares a derivation result
+only among equal goals at the same point in one batch of draft carried
+obligations. The batch publishes no intervening facts. Each occurrence
+still gets its own answer and payload. The comparison checks the whole
+result of the fact sources, including selected exits and repairs, and
+reports work and hits for each replay.
+
+[inputs/sharing.wf](inputs/sharing.wf) passes the same pair twice at one
+call, changes one field and repeats the call. This separates reuse within
+a batch from reuse across a write.
 
 [inputs/derived.wf](inputs/derived.wf) holds both range controls' declaring
 types in one struct, and [inputs/shapes.wf](inputs/shapes.wf) the shapes the

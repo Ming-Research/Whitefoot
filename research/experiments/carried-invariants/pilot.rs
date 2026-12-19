@@ -48,13 +48,14 @@ impl Derivation for Counting {
 fn sample<T>(report: &mut String, name: &str, mut run: impl FnMut() -> T) {
     let (result, (requests, bytes)) = carry_meter::measure(&mut run);
     drop(black_box(result));
-    let times: [u128; 3] = std::array::from_fn(|_| {
+    let repeats = if std::env::var_os("CARRY_ELAPSED").is_some() { 3 } else { 0 };
+    let times: Vec<_> = (0..repeats).map(|_| {
         let start = Instant::now();
         let result = black_box(run());
         let elapsed = start.elapsed().as_nanos();
         drop(result);
         elapsed
-    });
+    }).collect();
     writeln!(report, "{name} requests={requests} bytes={bytes} ns={times:?}").unwrap();
 }
 
@@ -128,6 +129,12 @@ fn carry_observation_pilot() {
     assert_eq!(clauses.len(), 1);
     let Claim::Clause { clause, .. } = &clauses[0].goal.claim else { panic!("expected a range clause") };
     assert_eq!(clause.binders.len(), 1);
+    let mut altered = recorded.clone();
+    let row_goal = altered.draft_only.iter_mut().find(|d| d.point == site && d.kind == DraftKind::CarriedInvariant).unwrap();
+    let Claim::Clause { clause, .. } = &mut row_goal.answer.goal.claim else { panic!("missing clause") };
+    clause.guards.push(crate::semantic::kernel::relation::Relation::False);
+    assert_ne!(recorded, altered, "altered clause guard was missed");
+    writeln!(report, "recorded clause guard mutation detected before derivation").unwrap();
     let facts = state.facts(site).unwrap();
     assert_eq!(facts.iter().filter(|f| matches!(f, Fact::Clause { .. })).count(), 1);
     // The one derivation declines a range clause's goal; the walk lists it
@@ -175,6 +182,22 @@ fn carry_observation_pilot() {
         writeln!(report, "{name} site={at:?} facts=2 drafts={} actual={} orders={orders:?} roots=NA first={failed:?} work={:?}",
             live.len(), real.calls, real.one.work).unwrap();
         if name == "right_bad" {
+            let target = sources.draft_only.iter().position(|d| d.point == at && d.answer.payload.is_some()).unwrap();
+            for change in ["order", "point", "outcome", "repair", "claim", "mapping"] {
+                let mut bad = sources.clone();
+                let draft = &mut bad.draft_only[target];
+                match change {
+                    "order" => draft.answer.order = live[0].order,
+                    "point" => draft.point.index += 1,
+                    "outcome" => draft.answer.outcome = Proved,
+                    "repair" => draft.answer.payload.as_mut().unwrap().repairs.push("wrong".to_owned()),
+                    "claim" => draft.answer.goal.claim = live[0].goal.claim.clone(),
+                    "mapping" => { bad.draft_only.remove(target); }
+                    _ => unreachable!(),
+                };
+                assert_ne!(sources, bad, "altered {change} was missed");
+                writeln!(report, "answer mutation detected: {change}").unwrap();
+            }
             let failure = live[1].payload.as_ref().unwrap();
             writeln!(report, "rule={} call={} clause={:?} instance={:?} atom={:?} {:?}",
                 failure.rule, failure.construct, failure.clause, failure.instance,

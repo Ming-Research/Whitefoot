@@ -1,5 +1,6 @@
 # name	kind	paths, relative to the repository's root (the adversarial fixture's are its program names)
 pilot	files	research/experiments/carried-invariants/pilot.wf
+sharing	files	research/experiments/carried-invariants/inputs/sharing.wf
 fixture-twice	fixture	twice
 fixture-choice	fixture	choice
 fixture-nested	fixture	nested

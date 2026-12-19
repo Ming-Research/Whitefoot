@@ -22,7 +22,7 @@ use super::super::{LEAVES, NEED, RUNS};
 use super::{CHOICE, LOOK, MEND, NESTED, TWICE};
 use crate::ir::{IrAnalysisInstruction, IrInstruction, IrTerminator};
 use crate::semantic::kernel::derive::{Outcome, Shortcuts};
-use crate::semantic::kernel::invariant::probe::{self, Graphs, quoted};
+use crate::semantic::kernel::invariant::probe::{self, Arm, Graphs, quoted};
 use crate::semantic::kernel::invariant::{Subject, carried, lift};
 use crate::semantic::kernel::relation::recording::Recording as Relations;
 use crate::semantic::kernel::relation::{Root, Version};
@@ -244,23 +244,48 @@ fn carried_answers(sources: &Sources) -> Vec<(Point, &Answer)> {
 }
 
 fn answer_text(form: &KeptForm, point: Point, answer: &Answer) -> String {
-    let payload = answer.payload.as_ref().map_or_else(
-        || "null".to_owned(),
-        |payload| {
-            quoted(&format!(
-                "{} at {} clause {:?} atom {:?} {:?}",
-                payload.rule, payload.construct, payload.clause, payload.first_not_derived, payload.disposition
-            ))
-        },
-    );
+    let payload = answer.payload.as_ref().map_or_else(|| "null".to_owned(), |payload| quoted(&format!("{payload:?}")));
     format!(
         "{{\"point\":{},\"site\":{},\"order\":{},\"outcome\":\"{}\",\"claim\":{},\"payload\":{payload}}}",
         point_text(Some(point)),
         quoted(&site(form, Some(point))),
         answer.order,
         outcome_name(&answer.outcome),
-        quoted(&format!("{:?}", answer.goal.claim)),
+        quoted(&format!("{:?}", answer.goal)),
     )
+}
+
+/// Change one thing at a time, always starting with a fresh state. Compare
+/// the complete source records, including guards, unanswered goals, selected
+/// exits, draft order, the residual in the payload and all repairs.
+fn compare_arms(
+    form: &KeptForm,
+    calls: &[probe::Call],
+    sources: &Sources,
+    work: crate::semantic::kernel::derive::search::Work,
+) {
+    for arm in [Arm::Reverse, Arm::Cached, Arm::Grouped] {
+        let mut state = form.state().expect("the state forms");
+        probe::start_arm(arm);
+        let (actual, spent) = form.judged(&mut state, Shortcuts::On).expect("the replay forms");
+        let hits = probe::hits();
+        let replay = probe::finish();
+        assert_eq!(replay.len(), calls.len());
+        for (old, new) in calls.iter().zip(&replay) {
+            assert_eq!((old.point, old.line, old.root), (new.point, new.line, new.root));
+            assert_eq!(old.items, new.items, "{arm:?} {}", form.function.name);
+        }
+        assert_eq!(&actual, sources, "{arm:?} {}", form.function.name);
+        if arm != Arm::Grouped || hits == 0 {
+            assert_eq!(spent, work, "{arm:?} {}", form.function.name);
+        }
+        if arm == Arm::Cached {
+            let unique: std::collections::HashSet<_> = calls.iter().map(|c| c.root).collect();
+            assert_eq!(hits, calls.len() - unique.len());
+        }
+        let visits: usize = replay.iter().map(|c| c.prefixes).sum();
+        eprintln!("replay {} {arm:?} hits={hits} prefixes={visits} work={spent:?}", form.function.name);
+    }
 }
 
 #[test]
@@ -273,13 +298,13 @@ fn carry_extract() {
     for line in list.lines().filter(|line| !line.trim().is_empty() && !line.starts_with('#')) {
         let fields: Vec<&str> = line.split('\t').collect();
         let (name, kind, paths) = (fields[0], fields[1], &fields[2..]);
-        let started = Instant::now();
+        eprintln!("checking {name} ({kind})");
         let relations = Relations::start();
         let recording = Recording::keeping_all();
         let refusal = check_input(kind, paths);
         let (_, mut forms) = recording.finish();
         drop(relations.finish());
-        let checked = started.elapsed();
+        eprintln!("walking {name}: {} forms", forms.len());
         forms.sort_by_key(|form| (form.function.name.clone(), form.function.id.0));
         let signatures: HashMap<FunctionId, _> = forms
             .iter()
@@ -295,6 +320,9 @@ fn carry_extract() {
         let mut out = String::new();
         let mut failures = 0_usize;
         for (index, form) in forms.iter().enumerate() {
+            if index % 50 == 0 {
+                eprintln!("{name} form {index} {}", form.function.name);
+            }
             graphs.next_form();
             let types = form.types();
             let mut state = match form.state() {
@@ -316,6 +344,9 @@ fn carry_extract() {
                     continue;
                 }
             };
+            if std::env::var_os("CARRY_COMPARE").is_some() {
+                compare_arms(form, &calls, &sources, work);
+            }
             for (ordinal, call) in calls.iter().enumerate() {
                 let root = graphs.intern(call.root, types, &form.contracts);
                 let mut items = String::new();
@@ -364,13 +395,12 @@ fn carry_extract() {
         }
         writeln!(
             out,
-            "{{\"kind\":\"input\",\"name\":{},\"input_kind\":\"{kind}\",\"paths\":{},\"refusal\":{},\"forms\":{},\"failures\":{failures},\"conflicts\":{},\"check_ms\":{}}}",
+            "{{\"kind\":\"input\",\"name\":{},\"input_kind\":\"{kind}\",\"paths\":{},\"refusal\":{},\"forms\":{},\"failures\":{failures},\"conflicts\":{}}}",
             quoted(name),
             quoted(&paths.join(" ")),
             refusal.as_deref().map_or_else(|| "null".to_owned(), quoted),
             forms.len(),
             quoted(&graphs.conflicts.join(" | ")),
-            checked.as_millis(),
         )
         .unwrap();
         let target = Path::new(&dump).join(format!("{name}.jsonl"));
@@ -389,18 +419,18 @@ fn fork(depth: usize, declared: bool) -> String {
     )
 }
 
-/// Three elapsed samples of `run`, after one counted run: requests, bytes
-/// and nanoseconds. The samples only size later batches.
-fn sample<T>(mut run: impl FnMut() -> T) -> (usize, usize, [u128; 3]) {
+/// One allocation count. Only the measurement job asks for elapsed samples.
+fn sample<T>(mut run: impl FnMut() -> T) -> (usize, usize, Vec<u128>) {
     let (result, (requests, bytes)) = carry_meter::measure(&mut run);
     drop(black_box(result));
-    let times: [u128; 3] = std::array::from_fn(|_| {
+    let repeats = if std::env::var_os("CARRY_ELAPSED").is_some() { 3 } else { 0 };
+    let times = (0..repeats).map(|_| {
         let start = Instant::now();
         let result = black_box(run());
         let elapsed = start.elapsed().as_nanos();
         drop(result);
         elapsed
-    });
+    }).collect();
     (requests, bytes, times)
 }
 
@@ -419,29 +449,30 @@ fn carry_calibrate() {
     std::fs::write(&target, "").unwrap();
     for &depth in &depths {
         for declared in [false, true] {
+            eprintln!("forming fork depth={depth} declared={declared}");
             let source = fork(depth, declared);
             let relations = Relations::start();
             let recording = Recording::keeping(&["pass", "need"]);
-            let started = Instant::now();
             let refusal = with_semantics(source.as_bytes(), |outcome| match outcome {
                 crate::SemanticOutcome::Complete(_) => None,
                 other => Some(format!("{other:?}")),
             });
-            let checked = started.elapsed().as_millis();
             let (_, forms) = recording.finish();
             drop(relations.finish());
-            let mut line = format!("{{\"depth\":{depth},\"declared\":{declared},\"check_ms\":{checked},\"refusal\":{}", refusal.as_deref().map_or_else(|| "null".to_owned(), quoted));
+            let mut line = format!("{{\"depth\":{depth},\"declared\":{declared},\"refusal\":{}", refusal.as_deref().map_or_else(|| "null".to_owned(), quoted));
             for name in ["pass", "need"] {
                 let Some(form) = forms.iter().find(|form| form.function.name == name) else {
                     write!(line, ",\"{name}\":null").unwrap();
                     continue;
                 };
                 let root = form.function.parameters[0].ty;
+                eprintln!("judging fork depth={depth} declared={declared} {name}");
                 let types = form.types();
                 let mut state = form.state().expect("the state forms");
                 probe::start();
                 let (sources, work) = form.judged(&mut state, Shortcuts::On).expect("the walk forms");
                 let calls = probe::finish();
+                compare_arms(form, &calls, &sources, work);
                 let answers = carried_answers(&sources);
                 let calls_text: Vec<String> = calls.iter().map(|call| format!("[{},{},{}]", call.line, call.prefixes, call.items.len())).collect();
                 let call_points: Vec<Point> = form
@@ -457,10 +488,8 @@ fn carry_calibrate() {
                     .collect();
                 let goals: Vec<usize> = call_points.iter().map(|at| answers.iter().filter(|(point, _)| point == at).count()).collect();
                 let refuted = answers.iter().filter(|(_, answer)| answer.outcome != Outcome::Proved).count();
-                let facts = match call_points.first() {
-                    Some(at) => state.facts(*at).map(|facts| facts.len()).unwrap_or(usize::MAX),
-                    None => state.facts(Point::at(0, 0).unwrap()).map(|facts| facts.len()).unwrap_or(usize::MAX),
-                };
+                let entry = calls.first().and_then(|call| call.point).expect("entry point");
+                let facts = state.facts(entry).expect("entry facts").len();
                 let items = carried(root, types, &form.contracts);
                 let subject = Subject {
                     root: Root::Parameter(0),
@@ -468,7 +497,7 @@ fn carry_calibrate() {
                     referent: form.function.parameters[0].mode == CheckedMode::Reference,
                 };
                 let enumerate = sample(|| carried(root, types, &form.contracts));
-                let lifting = sample(|| items.iter().map(|item| lift(item, &subject).map(|lifted| lifted.is_ok())).collect::<Vec<_>>());
+                let lifting = sample(|| items.iter().map(|item| lift(item, &subject).unwrap().unwrap()).collect::<Vec<_>>());
                 let walk = sample(|| {
                     let mut state = form.state().unwrap();
                     form.judged(&mut state, Shortcuts::On).unwrap()
@@ -489,10 +518,9 @@ fn carry_calibrate() {
             }
             line.push('}');
             eprintln!("calibration {line}");
-            let mut text = std::fs::read_to_string(&target).unwrap();
-            text.push_str(&line);
-            text.push('\n');
-            std::fs::write(&target, text).unwrap();
+            use std::io::Write;
+            let mut output = std::fs::OpenOptions::new().append(true).open(&target).unwrap();
+            writeln!(output, "{line}").unwrap();
         }
     }
 }

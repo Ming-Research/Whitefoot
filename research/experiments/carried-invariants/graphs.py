@@ -16,7 +16,8 @@ Each subcommand prints its rows and exits nonzero when a check fails.
   lean-compare LOG [F...]
                         the model's items, as Lean printed them, against
                         the tool's
-  calibration F         the calibration sweep's criteria
+  calibration F DEPTHS  the calibration sweep's criteria, for exactly the
+                        comma-separated depths requested
 
 A graph is a list of types. A type has an id, whether it is nominal, its
 owned-part steps in order, each (place, kind, target) with kind one of
@@ -27,7 +28,6 @@ before a nominal type already on it, and an invariant is lifted where its
 own bound variables and the path's subscripts number at most two.
 """
 
-import ast
 import collections
 import functools
 import heapq
@@ -199,33 +199,30 @@ def needs(g, nodes, counters):
         for _, kind, v in g[u].steps:
             counters["construction"] += 1
             preds[v].append((u, kind == "index"))
-    req = {}
-    queue = collections.deque()
+    # Own binders seed different distances. Process all zero-cost edges
+    # at each distance before taking the next bucket, including when a
+    # subscript improves a node already queued at a higher distance.
+    buckets = [collections.deque() for _ in range(LIMIT + 1)]
+    best = {}
     for v in nodes:
         t = g[v]
         if t.nominal and t.declares:
-            req[v] = min(t.declares)
-            queue.append(v)
-    # 0-1 search: a subscript costs one.
-    best = dict(req)
-    order = sorted(queue, key=lambda v: best[v])
-    queue = collections.deque(order)
-    done = set()
-    while queue:
-        v = queue.popleft()
-        if v in done:
-            continue
-        done.add(v)
-        counters["setup"] += 1
-        for u, index in preds.get(v, ()):
+            cost = min(t.declares)
+            if cost <= LIMIT:
+                best[v] = cost
+                buckets[cost].append(v)
+    for cost, queue in enumerate(buckets):
+        while queue:
+            v = queue.popleft()
             counters["setup"] += 1
-            cand = best[v] + index
-            if cand <= LIMIT and cand < best.get(u, LIMIT + 1):
-                best[u] = cand
-                if index:
-                    queue.append(u)
-                else:
-                    queue.appendleft(u)
+            if best[v] != cost:
+                continue
+            for u, index in preds.get(v, ()):
+                counters["setup"] += 1
+                cand = cost + index
+                if cand < best.get(u, LIMIT + 1):
+                    best[u] = cand
+                    buckets[cand].append(u)
     return best
 
 
@@ -546,6 +543,8 @@ def bounded_stack(g, root, candidate, K, counters):
     counters["probes"] += 1
     if req.get(root, LIMIT + 1) > LIMIT:
         return "admit", [], 0
+    acyclic, order = g.acyclic(root)
+    counters["setup"] += len(order)
     pairs = reach_pairs(g, root, counters)
     Dr = len(pairs)
     stop = over(candidate, K, Dr)
@@ -583,9 +582,12 @@ def bounded_stack(g, root, candidate, K, counters):
             s2 = subs + (kind == "index")
             if s2 > LIMIT or (g[v].nominal and v in nominals) or req.get(v, LIMIT + 1) > LIMIT - s2:
                 continue
+            blocked = nominals | {v} if g[v].nominal else nominals
+            if not acyclic and completion(g, v, LIMIT - s2, blocked, counters) == math.inf:
+                continue
             counters["retained"] += 1
             links.append((link, k))
-            stack.append((len(links) - 1, depth + 1, v, nominals | {v} if g[v].nominal else nominals, s2))
+            stack.append((len(links) - 1, depth + 1, v, blocked, s2))
             peak = max(peak, len(stack))
     counters["queue"] = max(counters["queue"], peak)
 
@@ -924,7 +926,7 @@ def check_prefix_bound(g, root, items, counters, label):
           f"{label}: expanded {counters['pops']} prefixes, bound 1+qL = {bound}")
 
 
-def run_arms(g, root, reference, label, quiet=False):
+def run_arms(g, root, reference, label):
     """Every non-grouping arm's ordered output against `reference`; gives
     the counters of each arm."""
     counters = {}
@@ -941,7 +943,7 @@ def run_arms(g, root, reference, label, quiet=False):
     counters["shared"] = c
     check(out == reference, f"{label}: shared suffix list differs")
     check(total == len(nonempty(reference)), f"{label}: shared count {total} != {len(nonempty(reference))}")
-    big = 10 ** 9
+    big = max(1, len(reference) + 1)
     c = collections.Counter()
     verdict, out, _ = bounded_queue(g, root, "A", big, c)
     counters["queue"] = c
@@ -1122,7 +1124,15 @@ def criteria(deep):
                     expected = "refuse" if M > K else "admit"
                     check(verdict == expected, f"fork {n}: {arm} {candidate} K={K} gives {verdict}")
                     if verdict == "refuse" and out is not None:
-                        check(len(nonempty(out)) <= limit, f"fork {n}: {arm} {candidate} K={K} took {len(nonempty(out))} items")
+                        # All of this fork's paths have the same length.
+                        # Their field choices are the bits of their ordinal,
+                        # each followed by the one step down through the box.
+                        witness = [(tuple(step for bit in reversed(range(n))
+                                          for step in ((i >> bit) & 1, 0)), 1, 0)
+                                   for i in range(K + 1)]
+                        check(Dr == 1 and out == witness and len(out) <= limit,
+                              f"fork {n}: {arm} {candidate} K={K} invalid excess witness {out}")
+                        check_prefix_bound(g, root, out, c, f"fork {n}: {arm} {candidate} K={K}")
                     works.append(sum(c.values()))
                 rates = growth(works[3:])  # from depth 4 to 5 on
                 worst = max(rates) if rates else 1.0
@@ -1153,6 +1163,16 @@ def load(path):
                 forms[row["form"]] = row
             elif kind == "input":
                 inputs.append(row)
+            else:
+                fail(f"{path}: unknown row kind {kind}")
+    check(len(inputs) == 1, f"{path}: expected one input record")
+    if inputs:
+        meta = inputs[0]
+        check(meta["forms"] == len(forms), f"{path}: missing forms")
+        per_form = collections.Counter(c["form"] for c in calls)
+        for index, form in forms.items():
+            check(form.get("calls", 0) == per_form[index], f"{path}: missing calls of form {index}")
+        check(all(c["form"] in forms for c in calls + written), f"{path}: unknown form")
     return Graph(types), calls, written, forms, inputs[0] if inputs else None
 
 
@@ -1238,6 +1258,9 @@ def reconcile(calls, written, source, label):
                 count -= 1
             if count > 0:
                 problems.append(f"form {form}: carried set {(cls, point, root)} x{count} is no written root")
+        for key, count in wild.items():
+            if count:
+                problems.append(f"form {form}: written {key} of unknown type x{count} has no carried set")
         roots = {(row["class"], row["root"]) for row in expected}
         classes = {row["class"] for row in expected if row["root"] is None}
         for c in observed:
@@ -1265,7 +1288,6 @@ def mutations(g, calls, written, source, label):
     """Each of the four changes must make the reproduction or the
     reconciliation fail."""
     results = {}
-    roots = sorted({c["root"] for c in calls if c["items"]})
     target = next((c for c in calls if any(row["path"] for row in c["items"])), None)
     if target is None:
         for name in ("dropped step", "merged instances", "reordered declaration", "lost site"):
@@ -1275,7 +1297,6 @@ def mutations(g, calls, written, source, label):
     # A dropped step: the first step of the first nonempty path.
     path = next(row["path"] for row in target["items"] if row["path"])
     u = target["root"]
-    t = g[u]
     mutated = Graph([Type(x.id, x.key, x.nominal, [s for s in x.steps if not (x.id == u and s[0] == path[0])], x.declares)
                      for x in g.types.values()])
     results["dropped step"] = "detected" if reproduce(mutated, [target], label) else "missed"
@@ -1300,22 +1321,19 @@ def mutations(g, calls, written, source, label):
         results["merged instances"] = "detected" if reproduce(Graph(merged), [target], label) else "missed"
     # A reordered declaration: two invariants of one type swapped, where a
     # carried set lists a type with two.
-    two = next((c for c in calls for row in c["items"] if len(g[row["declaring"]].declares) >= 2), None)
-    if two is None:
-        results["reordered declaration"] = "n/a"
-    else:
-        swap = next(row["declaring"] for row in two["items"] if len(g[row["declaring"]].declares) >= 2)
-        if len(set(g[swap].declares)) > 1:
-            reordered = Graph([Type(x.id, x.key, x.nominal, x.steps, list(reversed(x.declares)) if x.id == swap else x.declares)
-                               for x in g.types.values()])
-            results["reordered declaration"] = "detected" if reproduce(reordered, [two], label) else "missed"
-        else:
-            # Equal bound variable counts: the reorder shows in the ranks the
-            # walk recorded, compared with the tool's.
-            swapped = dict(two)
-            swapped["items"] = [dict(row, rank=(len(g[swap].declares) - 1 - row["rank"]) if row["declaring"] == swap else row["rank"])
-                                for row in two["items"]]
-            results["reordered declaration"] = "detected" if reproduce(g, [swapped], label) else "missed"
+    # Preserve the written ordinals. Reversing the binder counts alone
+    # can leave every rank eligible in the same position.
+    results["reordered declaration"] = "n/a"
+    for call in calls:
+        items = call["items"]
+        pos = next((i for i, (a, b) in enumerate(zip(items, items[1:]))
+                    if a["path"] == b["path"] and a["rank"] != b["rank"]), None)
+        if pos is not None:
+            swapped = list(items)
+            swapped[pos], swapped[pos + 1] = swapped[pos + 1], swapped[pos]
+            wrong = dict(call, items=swapped)
+            results["reordered declaration"] = "detected" if reproduce(g, [wrong], label) else "missed"
+            break
     results["lost site"] = lost_site(calls, written, source, label)
     return results
 
@@ -1334,12 +1352,17 @@ def lost_site(calls, written, source, label):
 
 def dumps(paths, source):
     print("## extracted inputs")
+    check(bool(paths), "no dumps to compare")
     header = ("input\trefusal\tforms\tcalls\troots\tV\tE\tD\tuses\tproductive\tdirect\tzero_calls\tanswers\tproved\tnot_proved"
               "\tunformed\tskipped\tconflicts\tcache_saving\twalk_prefixes")
     rows = []
     for path in paths:
         g, calls, written, forms, meta = load(path)
         label = meta["name"] if meta else os.path.basename(path)
+        if meta:
+            print(f"{label} extraction: refusal={str(meta['refusal'])[:400]} failures={meta['failures']}")
+            check(bool(forms) or meta["refusal"] is not None, f"{label}: no recorded forms")
+            check(not meta["failures"], f"{label}: some forms were not judged")
         problems = reproduce(g, calls, label)
         for p in problems[:20]:
             fail(f"{label}: {p}")
@@ -1368,8 +1391,9 @@ def dumps(paths, source):
         conflicts = meta["conflicts"] if meta else ""
         check(not conflicts, f"{label}: types described differently: {conflicts[:200]}")
         print(f"{label} arms on {len(roots)} roots")
+        references = {c["root"]: [item_of(i) for i in c["items"]] for c in calls}
         for r in roots:
-            items = walk(g, r)
+            items = references[r]
             run_arms(g, r, items, f"{label} root {r}")
             if g.size(r)[0] <= 64:
                 judge_candidates(g, r, items, f"{label} root {r}")
@@ -1428,7 +1452,7 @@ def lean_graph(name, g, root):
     lines.append("    | _ => []")
     lines.append(f"  instances := ({ids} : List Nat)")
     lines.append("  present := fun _ _ => []")
-    lines.append(f'#eval ("{name}", (carried σ {name} {root}).map fun c => (c.places, (show Nat from c.owner), c.rank))')
+    lines.append(f'#eval reportCarry "{name}" {name} {root}')
     return "\n".join(lines)
 
 
@@ -1468,16 +1492,27 @@ abbrev σ : RelSetting where
 /-- An invariant with `own` bound variables of its own. -/
 def carryInv (own : Nat) : TypeInvariant :=
   if own = 0 then .rel "i" "b" (.bare (.name "b"))
-  else .range "b" { name := "r", binders := (List.range own).map fun j =>
-    { var := s!"x{j}", lo := .name "z", hi := .name "z" }, guards := [], concl := [] }
+  else .range "b" {
+    name := "r"
+    binders := (List.range own).map fun j =>
+      { var := s!"x{j}", lo := .name "z", hi := .name "z" }
+    guards := []
+    concl := [] }
+
+-- Use one line per result even when the list exceeds Lean's print width.
+def reportCarry (label : String) (g : CarryInputs σ) (root : Nat) : IO Unit := do
+  let start : CarryPath Nat := { path := [], tys := [root], last := root }
+  let levels := reachLevels σ g (g.instances.length + 1) [start]
+  let entries : List (List Nat) := (carried σ g root).map fun c =>
+    c.owner :: c.rank :: c.places
+  IO.println ("CARRY " ++ label ++ " " ++ toString levels.length ++ " " ++ toString entries)
 """
 
 
 def lean_cases(dump_paths):
     cases = []
     for name, g, root, _ in matrix():
-        if walk_size(g, root) <= 400:
-            cases.append((re.sub(r"[^A-Za-z0-9]", "_", name), g, root))
+        cases.append((re.sub(r"[^A-Za-z0-9]", "_", name), g, root))
     for path in dump_paths:
         g, calls, _, _, meta = load(path)
         label = re.sub(r"[^A-Za-z0-9]", "_", (meta or {}).get("name", os.path.basename(path)))
@@ -1508,9 +1543,10 @@ def lean_compare(dump_paths, log):
     with open(log) as handle:
         for line in handle:
             line = line.strip()
-            if line.startswith('("g_'):
-                name, items = ast.literal_eval(line)
-                got[name] = [(tuple(p), u, r) for p, u, r in items]
+            if line.startswith("CARRY "):
+                _, name, count, items = line.split(" ", 3)
+                check(name not in got, f"{name}: duplicate result from Lean")
+                got[name] = int(count), [(tuple(p), u, r) for u, r, *p in json.loads(items)]
     cases = lean_cases(dump_paths)
     print("## the model's carried against the tool")
     print("graph\titems\tmodel_prefixes\tinv2_prefixes\tagree")
@@ -1521,9 +1557,11 @@ def lean_compare(dump_paths, log):
         cm, ci = collections.Counter(), collections.Counter()
         model = walk(g, root, rule="model", counters=cm)
         inv2 = walk(g, root, counters=ci)
-        same = got[key] == model == inv2
-        print(f"{key}\t{len(inv2)}\t{cm['prefixes']}\t{ci['prefixes']}\t{same}")
-        check(got[key] == model, f"{key}: Lean {got[key]} / tool's model rule {model}")
+        count, items = got[key]
+        same = items == model == inv2
+        print(f"{key}\t{len(inv2)}\t{count}\t{ci['prefixes']}\t{same}")
+        check(count == cm["prefixes"], f"{key}: Lean prefixes {count} / model rule {cm['prefixes']}")
+        check(items == model, f"{key}: Lean {items} / tool's model rule {model}")
         if model != inv2:
             fail(f"{key}: the model and INV-2 carry other items: {model} / {inv2}")
     check(len(got) == len(cases), f"Lean gave {len(got)} values for {len(cases)} graphs")
@@ -1536,19 +1574,48 @@ NUMBER = re.compile(r"(\w+): (\d+)")
 
 def work_counters(text):
     out = collections.Counter()
-    prefix = []
     for match in NUMBER.finditer(text):
         out[match.group(1)] += int(match.group(2))
+    check(set(out) == {"probes_root", "probes_below", "decided_by_probes", "splits", "shortcut", "calls", "literals"},
+          f"incomplete Work record {text}")
     return out
 
 
-def calibration(path):
-    rows = [json.loads(line) for line in open(path) if line.strip()]
+def calibration_rows(rows, depths):
+    wanted = [(n, flag) for n in depths for flag in (False, True)]
+    actual = [(r["depth"], r["declared"]) for r in rows]
+    check(bool(wanted) and actual == wanted, f"calibration depths {actual} / expected {wanted}")
+    for r in rows:
+        n = r["depth"]
+        total = 2 ** n if r["declared"] else 0
+        prefixes = 5 * 2 ** n - 3
+        check(r["refusal"] is None, f"depth {n}: refusal {r['refusal']}")
+        for role in ("pass", "need"):
+            p = r[role]
+            label = f"depth {n} declared={r['declared']} {role}"
+            if not check(p is not None and p["calls"], f"{label}: missing form or entry"):
+                continue
+            check(p["calls"][0][1:] == [prefixes, total], f"{label}: entry {p['calls'][0]}")
+            check(p["items"] == total, f"{label}: carried list length {p['items']} / {total}")
+            check(p["facts"] == total, f"{label}: entry facts {p['facts']} / {total}")
+            # At depth zero the declaration has an active checker record.
+            # All positive depths owe only nonempty paths.
+            goals = [total if n else 0] * (2 if role == "pass" else 0)
+            check(p["goals"] == goals and p["answers"] == sum(goals),
+                  f"{label}: goals {p['goals']}, answers {p['answers']} / expected {goals}")
+            check(p["refuted"] == 0 and p["unformed"] == "[]",
+                  f"{label}: {p['refuted']} not proved, unformed {p['unformed']}")
+
+
+def calibration(path, depths):
+    with open(path) as handle:
+        rows = [json.loads(line) for line in handle if line.strip()]
+    calibration_rows(rows, depths)
     print("## calibration sweep through the walk")
     for declared in (False, True):
         sub = sorted((r for r in rows if r["declared"] == declared), key=lambda r: r["depth"])
         print(f"### {'leaf invariant' if declared else 'no invariant'}")
-        print("depth\trefusal\tpass_prefixes\titems\tfacts\tgoals\tanswers\trefuted\tlift_req\tlift_bytes\twalk_req\twalk_bytes\twork\tcheck_ms")
+        print("depth\trefusal\tpass_prefixes\titems\tfacts\tgoals\tanswers\trefuted\tlift_req\tlift_bytes\twalk_req\twalk_bytes\twork")
         series = collections.defaultdict(list)
         for r in sub:
             p = r.get("pass")
@@ -1559,6 +1626,7 @@ def calibration(path):
             prefixes = entry[0][1] if entry else 0
             w = work_counters(p["work"])
             values = {"prefixes": prefixes, "items": p["items"], "facts": p["facts"], "goals": sum(p["goals"]),
+                      "enumerate_req": p["enumerate"][0], "enumerate_bytes": p["enumerate"][1],
                       "answers": p["answers"], "lift_req": p["lift"][0], "lift_bytes": p["lift"][1],
                       "walk_req": p["walk"][0], "walk_bytes": p["walk"][1]}
             for key, value in w.items():
@@ -1566,7 +1634,7 @@ def calibration(path):
             for key, value in values.items():
                 series[key].append((r["depth"], value))
             print(f"{r['depth']}\t{r['refusal'] is not None}\t{prefixes}\t{p['items']}\t{p['facts']}\t{sum(p['goals'])}\t{p['answers']}"
-                  f"\t{p['refuted']}\t{p['lift'][0]}\t{p['lift'][1]}\t{p['walk'][0]}\t{p['walk'][1]}\t{dict(w)}\t{r['check_ms']}")
+                  f"\t{p['refuted']}\t{p['lift'][0]}\t{p['lift'][1]}\t{p['walk'][0]}\t{p['walk'][1]}\t{dict(w)}")
             if not declared:
                 criterion(prefixes == 5 * 2 ** r["depth"] - 3, f"empty depth {r['depth']}: {prefixes} prefixes, 5·2^n−3 = {5 * 2 ** r['depth'] - 3}")
                 for key in ("items", "facts", "goals", "answers", "lift_req", "lift_bytes"):
@@ -1577,9 +1645,12 @@ def calibration(path):
             for key, points in sorted(series.items()):
                 values = [v for d, v in points if d >= 1]
                 rates = growth(values)
-                worst = max(rates) if rates else 1.0
+                if not rates:
+                    print(f"{key}\tno adjacent positive depths")
+                    continue
+                worst = max(rates)
                 print(f"{key}\t" + "\t".join(f"{x:.3f}" for x in rates) + f"\tmax {worst:.3f}")
-                if key in ("items", "facts", "goals", "answers", "lift_req", "lift_bytes", "walk_req", "walk_bytes") or key.startswith("work."):
+                if key != "prefixes":
                     criterion(worst <= 2.2, f"calibration: {key} grows at most {worst:.3f} times when M doubles")
 
 
@@ -1604,7 +1675,7 @@ def selftest():
     problems, _ = reconcile([], missing, "", "self-test")
     check(bool(problems), "self-test: lost call with unknown root went undetected")
 
-    def expect_fail(label, run):
+    def expect_fail(label, run, messages=()):
         nonlocal cases
         before = len(FAILURES)
         QUIET[0] += 1
@@ -1612,11 +1683,15 @@ def selftest():
             run()
         finally:
             QUIET[0] -= 1
-        caught = len(FAILURES) > before
+        errors = FAILURES[before:]
         del FAILURES[before:]
-        check(caught, f"self-test: the mutated {label} was not caught")
+        check(bool(errors), f"self-test: the mutated {label} was not caught")
+        for msg in messages:
+            check(any(msg in error for error in errors), f"{label}: missing failure {msg}")
         cases += 1
 
+    expect_fail("missing sweep", lambda: calibration_rows([], [0]), ("calibration depths",))
+    expect_fail("truncated work", lambda: work_counters("Work { shortcut: 0 }"), ("incomplete Work",))
     # Closed forms of the fork, and a fork with one more edge.
     g, root = fork(3)
     c = collections.Counter()
@@ -1628,8 +1703,10 @@ def selftest():
     for name, g, root, _ in matrix():
         items = walk(g, root)
         run_arms(g, root, items, name)
-        if items:
-            expect_fail(f"{name} reference", lambda: run_arms(g, root, items[:-1], name))
+        wrong = items[:-1] if items else [((), root, 0)]
+        expect_fail(f"{name} reference", lambda: run_arms(g, root, wrong, name),
+                    ("walk differs from", "pruned walk differs", "shared suffix list differs",
+                     "ordered enumeration differs", "sorted stack walk differs"))
     # The model's rule and INV-2 on the array of nodes: one more prefix, the
     # same items; making the element's field another type changes the items.
     g, root = array_of_nodes()
@@ -1676,7 +1753,7 @@ def main(argv):
     elif command == "lean-compare":
         lean_compare(argv[3:], argv[2])
     elif command == "calibration":
-        calibration(argv[2])
+        calibration(argv[2], [int(n) for n in argv[3].split(",")])
     else:
         raise SystemExit(f"unknown command {command}")
     held = sum(1 for ok, _ in VERDICTS if ok)
