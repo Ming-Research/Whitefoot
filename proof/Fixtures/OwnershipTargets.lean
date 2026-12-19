@@ -2050,10 +2050,11 @@ private def successiveBindings : Option (List Bool) := do
     let p ← e.formedPlace c "r"
     let held := Held.ref (Place.binding f.act name)
     let (_, sel, _) ← captureSelection c Sym.own f.act pre (before pre.accesses) e "r"
-    let [.access _ _, .refBind root targets base] := write.added | none
+    let [.access _ _, .refBind root targets support] := write.added | none
     let (t, .ref) ← c.body.decl? "r" | none
     let check := sourceTyped c Sym.own m.store x.before (frameTypes L st.frames x.before) f.act
-    return held.selects sel && root == .binding f.act "r" && targets == sel.places && base == sel.base? &&
+    return held.selects sel && root == .binding f.act "r" && targets == sel.places &&
+      support == ⟨sel.base?, []⟩ &&
       (after.root? root).any (·.selects sel) &&
       check pre.refs p t && check (boundSoFar f.act x.prior) p t &&
       (resolveFormation c Sym.own x.before f.act (boundSoFar f.act x.prior) p).any held.selects
