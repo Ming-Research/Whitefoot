@@ -399,7 +399,9 @@ private def fillFromArgument : Bool := Id.run do
 
 #guard fillFromArgument
 
--- T7 lines 208 and 228 insert an existing key into the selecting set.
+-- The draft cases `share-neg-map-key-set-written-one-object` and
+-- `share-neg-map-selected-key-set-write-invalidates-one-object` insert an
+-- existing key into the selecting set.
 -- A second set with the same content is a control for place identity.
 private def reinsert (keys : List Prelude.MapKey) (target : Place) : Option Bool := do
   let set := (Prelude.KeySet.mk keys.length 37 keys).owned
