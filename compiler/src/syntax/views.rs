@@ -472,7 +472,11 @@ impl<'unit> SyntaxView<'unit> {
     /// Copies the exact canonical source spelling owned by one production
     /// node. It is not a portable source identity or a second parser.
     pub(crate) fn source_spelling(&self, node: NodeId) -> Result<String, SyntaxViewFailure> {
-        let coordinate = self.coordinate(node)?;
+        self.coordinate_spelling(self.coordinate(node)?)
+    }
+
+    /// The cited bytes of a source location, including a block's closing brace.
+    pub(crate) fn coordinate_spelling(&self, coordinate: SyntaxCoordinate) -> Result<String, SyntaxViewFailure> {
         let bundle = self.syntax.classified_bundle().source_bundle();
         let span = bundle
             .span(coordinate.source(), coordinate.start(), coordinate.end())
