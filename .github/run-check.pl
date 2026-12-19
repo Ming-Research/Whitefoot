@@ -4,11 +4,13 @@
 use strict;
 use warnings;
 use Cwd qw(getcwd);
+use Errno qw(ENOENT);
+use Fcntl qw(O_CREAT O_EXCL O_WRONLY);
 use File::Basename qw(dirname);
 use POSIX qw(WNOHANG setpgid);
 use Time::HiRes qw(clock_gettime CLOCK_MONOTONIC sleep);
 
-my $usage = "usage: run-check.pl [--row ROW] LABEL COMMAND [ARG ...] | --budget-verdict RECORD\n";
+my $usage = "usage: run-check.pl [--row ROW] LABEL COMMAND [ARG ...] | --budget-verdict RECORD [RECORD ...]\n";
 # --row ROW holds the stage to the budget row ROW of the table instead of the
 # row of its LABEL: the stage still prints, records and is told apart in the
 # logs by LABEL, and only the seconds it is compared with come from ROW.
@@ -20,8 +22,9 @@ if (@ARGV && $ARGV[0] eq '--row') {
 }
 @ARGV >= 2 or die $usage;
 if (!defined $row && $ARGV[0] eq '--budget-verdict') {
-    @ARGV == 2 && $ARGV[1] ne '' or die $usage;
-    budget_verdict($ARGV[1]);
+    shift;
+    die $usage if grep { $_ eq '' } @ARGV;
+    budget_verdict(@ARGV);
 }
 my $label = shift;
 my $stage_group = delete $ENV{WHITEFOOT_CHECK_STAGE_GROUP};
@@ -81,12 +84,23 @@ $ENV{WHITEFOOT_CHECK_LOCK_DIR} = $lock;
 # every processor available to this process, unless the caller names fewer:
 # the lock above already keeps other heavy commands off the host.
 my $budget_record = $ENV{WHITEFOOT_TIME_BUDGET_RECORD} // '';
+my ($pending_record, $record_failed);
 if ($budget_record ne '') {
     # Checked before the stage runs, so a record that cannot be written stops
     # the command here instead of changing a finished stage's status.
     $budget_record =~ m{^/} or die "WHITEFOOT_TIME_BUDGET_RECORD must be an absolute path\n";
     open my $record, '>>', $budget_record or die "open budget record $budget_record: $!\n";
-    close $record;
+    close $record or die "close budget record $budget_record: $!\n";
+
+    # Reserve a marker before running the command. A later append can fail
+    # even if both records were writable here, for example if the disk fills.
+    # Each nested or parallel stage holds its own marker until it has recorded
+    # everything, so another stage's success cannot clear its failure.
+    my $pending_dir = "$budget_record.pending";
+    mkdir $pending_dir, 0700 or -d $pending_dir or die "create $pending_dir: $!\n";
+    $pending_record = sprintf '%s/stage-%d-%.9f', $pending_dir, $$, clock_gettime(CLOCK_MONOTONIC);
+    sysopen my $marker, $pending_record, O_CREAT | O_EXCL | O_WRONLY, 0600 or die "create $pending_record: $!\n";
+    close $marker or die "close $pending_record: $!\n";
 }
 my $budget_file = $ENV{WHITEFOOT_TIME_BUDGET_FILE} // dirname(__FILE__) . '/time-budgets.txt';
 my %hosts = (linux => 'linux', darwin => 'macos', MSWin32 => 'windows', msys => 'windows', cygwin => 'windows');
@@ -130,6 +144,10 @@ if ($child == 0) {
 my $group = $owns_group ? $child : $ENV{WHITEFOOT_CHECK_PGID};
 setpgid($child, $child) if $owns_lock;
 defined $group && $group =~ /^\d+$/ or die "missing owned check process group\n";
+# A short command can finish well before the next poll. Let its exit
+# interrupt sleep. Only waitpid reads the status, and the timer still
+# covers missed signals, timeouts and processes left in the group.
+$SIG{CHLD} = sub {} if $host eq 'linux' || $host eq 'macos';
 my ($status, $completed);
 my $left_children;
 sub signal_group {
@@ -193,20 +211,32 @@ if (defined $status && $host ne 'windows') {
     printf STDERR "real %.2f\nuser %.2f\nsys %.2f\n", $completed - $started, $user, $system;
 }
 printf "== END %s: %.2f s, exit %d ==\n", $label, $elapsed, $code;
-check_budget($label, $elapsed) if !defined $cancelled;
+check_budget($label, $elapsed);
+if (defined $pending_record && !$record_failed) {
+    unlink $pending_record or warn "cannot clear budget record marker $pending_record: $!\n";
+}
 exit $code;
 
 # Linux budgets select an exact CPU model's class; unknown models use the
 # slowest class. macOS overruns are report-only, and so are the labels named in
-# WHITEFOOT_BUDGET_REPORT_ONLY (comma-separated). Every other overrun is an
-# ENFORCED entry, which budget_verdict fails on only on main (a push or the
-# nightly run); a missing budget or a table problem is a TABLE entry, which it
-# fails on everywhere. The command's own exit status never changes: CI appends
-# typed entries to WHITEFOOT_TIME_BUDGET_RECORD and judges them after every
-# stage has run. Without a record, print only.
+# WHITEFOOT_BUDGET_REPORT_ONLY (comma-separated). No overrun fails a job: CI
+# lists them, and the wf-agents engine judges each stage's seconds against its
+# budget in the check before a merge and names the work (.github/junit.py
+# `stages` writes both for it). A missing budget or a table problem is a TABLE
+# entry, which budget_verdict fails on everywhere. The command's own exit
+# status never changes: CI appends typed entries to WHITEFOOT_TIME_BUDGET_RECORD
+# and judges them after every stage has run. Every stage that ends also appends
+# its seconds and budget to the file `$WHITEFOOT_TIME_BUDGET_RECORD.stages`
+# (see record_stage), including stages the wrapper stops. Without a record,
+# completed commands print the comparison only.
 sub check_budget {
     my ($label, $elapsed) = @_;
+    return if defined $cancelled && $budget_record eq '';
     my ($budget, $problem, $note) = budget_for($row // $label);
+    record_stage($label, $elapsed, !defined $problem && defined $budget && $budget ne '-' ? $budget : '');
+    # The stop already supplies the command's failure. Keep its timing for
+    # the engine without adding an entry to the job's budget verdict.
+    return if defined $cancelled;
     my $held = defined $row ? ", held to row $row" : '';
     if (defined $note) {
         print "== BUDGET NOTE: $note ==\n";
@@ -233,12 +263,38 @@ sub check_budget {
     record_budget($kind, $verdict);
 }
 
+# One line for every stage that ends, tab-separated: its label, its seconds and
+# its budget in seconds (empty when it has none), in the file beside the
+# overrun record. A failed append is reported both here and in the job's
+# final verdict, leaving the command's status intact.
+sub record_stage {
+    my ($stage, $seconds, $budget) = @_;
+    return if $budget_record eq '';
+    my $problem = append_record("$budget_record.stages", sprintf "%s\t%.3f\t%s\n", $stage, $seconds, $budget);
+    if (defined $problem) {
+        $record_failed = 1;
+        warn "== STAGE TIMING COLLECTION FAILED: $problem ==\n";
+        record_budget('COLLECTION', "$stage: $problem");
+    }
+}
+
 sub record_budget {
     my ($kind, $message) = @_;
     return if $budget_record eq '';
-    open my $record, '>>', $budget_record or die "record budget result in $budget_record: $!\n";
-    print {$record} "  $kind: $message\n";
-    close $record;
+    my $problem = append_record($budget_record, "  $kind: $message\n");
+    if (defined $problem) {
+        $record_failed = 1;
+        warn "== COULD NOT RECORD $kind: $problem ==\n";
+    }
+}
+
+sub append_record {
+    my ($path, $line) = @_;
+    open my $record, '>>', $path or return "open $path: $!";
+    my $written = print {$record} $line;
+    my $problem = $written ? undef : "write $path: $!";
+    close $record or $problem //= "close $path: $!";
+    return $problem;
 }
 
 # Returns a budget (undef for no row), a table problem, and a fallback note.
@@ -288,52 +344,73 @@ sub budget_for {
     return (undef, undef);
 }
 
-# The final verdict of a job. A single overrun of a stage's budget is often
-# runner noise (research/investigations/test-economy/time-budgets.md, "An
-# overrun no longer fails the check before a merge"), so it fails the verdict
-# only where main is judged: a push to main, and a run of nightly.yml on main
-# (a scheduled one, or one started by hand there), whose called workflows read
-# the caller's name in GITHUB_WORKFLOW and its event, as nightly.yml's header
-# says. In the check before a merge (a manual run, a pull request, a push to
-# another branch, a by-hand run of nightly.yml on a branch) an overrun is
-# listed and the verdict passes. The line printed first names the mode, the
-# event, the workflow and the ref, so a run's log shows how it was judged
-# whether or not a stage overran. A budget that is missing or a table that
-# cannot be read is a fault, not noise, and fails everywhere, as does an entry
-# of a kind this script does not write.
-sub budget_verdict {
+# The final verdict of a job. An overrun of a stage's budget is listed and
+# never fails the job, wherever the job runs: the engine judges the budgets in
+# the check before a merge and names the work. A budget that is missing or a
+# table that cannot be read, a collection failure and an unrecognized entry
+# are faults that fail the verdict everywhere.
+sub budget_record_lines {
     my ($record) = @_;
-    my $event = $ENV{GITHUB_EVENT_NAME} // '';
-    my $workflow = $ENV{GITHUB_WORKFLOW} // '';
-    my $ref = $ENV{GITHUB_REF} // '';
-    my $mode = 'report only';
-    if ($ref eq 'refs/heads/main') {
-        $mode = 'push to main' if $event eq 'push';
-        $mode = 'nightly run on main' if $workflow eq 'nightly';
+    -f $record or die "cannot read budget record $record: expected a regular file\n";
+    open my $file, '<', $record or die "open budget record $record: $!\n";
+    my $text = '';
+    while (1) {
+        my $count = read $file, my $chunk, 8192;
+        defined $count or die "read budget record $record: $!\n";
+        last if !$count;
+        $text .= $chunk;
     }
-    my $judged = $mode ne 'report only';
-    printf "time budgets judged as: %s (event %s, workflow %s, ref %s)\n",
-        $mode, $event ne '' ? $event : 'unset', $workflow ne '' ? $workflow : 'unset',
-        $ref ne '' ? $ref : 'unset';
-    my $over = read_file($record);
-    if ($over eq '') {
+    close $file or die "close budget record $record: $!\n";
+    return grep { /\S/ } split /\n/, $text;
+}
+
+sub pending_budget_records {
+    my ($record) = @_;
+    my $path = "$record.pending";
+    if (!opendir(my $dir, $path)) {
+        return () if $! == ENOENT;
+        return "cannot inspect $path: $!";
+    } else {
+        local $! = 0;
+        my @pending = grep { /^stage-/ } readdir $dir;
+        return "cannot read $path: $!" if $!;
+        closedir $dir or return "cannot close $path: $!";
+        return () unless @pending;
+        return "$record: incomplete timing records for " . scalar(@pending) . " stage(s)";
+    }
+}
+
+sub budget_verdict {
+    print "time budgets: overruns are listed here and judged by the engine before a merge\n";
+    my (@entries, @record_faults);
+    for my $record (@_) {
+        push @entries, eval { budget_record_lines($record) };
+        if ($@) {
+            chomp $@;
+            push @record_faults, $@;
+        }
+        push @record_faults, pending_budget_records($record);
+    }
+    if (!@entries && !@record_faults) {
         print "time budgets: every recorded stage finished within its budget\n";
         exit 0;
     }
-    my @entries = grep { /\S/ } split /\n/, $over;
-    my @overruns = grep { /^  ENFORCED: / } @entries;
-    my @fixed = grep { !/^  (?:REPORT-ONLY|NOTE|ENFORCED): / } @entries;
-    if (!@fixed && (!@overruns || !$judged)) {
-        my $heading = @overruns
-            ? "time budgets: overruns are reported and not judged here; the verdict fails on them only on main (a push or the nightly run)\n"
-            : "time budgets: no enforcing budget violations; reports and notes follow\n";
-        print $heading, $over;
+    my $over = join '', map { "$_\n" } @entries;
+    my @collection = grep { /^  COLLECTION: / } @entries;
+    my @fixed = grep { !/^  (?:REPORT-ONLY|NOTE|ENFORCED|COLLECTION): / } @entries;
+    if (!@fixed && !@collection && !@record_faults) {
+        my $overruns = grep { /^  (?:REPORT-ONLY|ENFORCED): / } @entries;
+        print(($overruns
+            ? "time budgets: overruns are listed and do not fail the job\n"
+            : "time budgets: no overruns; notes follow\n"), $over);
+        print "Find what grew (the gate lists each job's ten slowest tests).\n",
+            "Follow Checks in AGENTS.md for fixes and budget changes.\n" if $overruns;
         exit 0;
     }
-    print "== TIME BUDGETS EXCEEDED ==\n$over",
-        "Find what grew (the gate lists each job's ten slowest tests)\n",
-        "and make it cheaper, or revise the measured CPU budgets in .github/time-budgets.txt\n",
-        "with the owner's approval. macOS overruns and the stages named in\n",
-        "WHITEFOOT_BUDGET_REPORT_ONLY are report-only.\n";
+    print "== STAGE TIMING COLLECTION FAILED ==\n" if @collection || @record_faults;
+    print "$_\n" for @record_faults;
+    print "== TIME BUDGET TABLE FAULT ==\n" if @fixed;
+    print $over;
+    print "A budget row is missing or the table cannot be read; fix .github/time-budgets.txt.\n" if @fixed;
     exit 1;
 }

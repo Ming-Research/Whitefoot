@@ -12,9 +12,10 @@ update by an operation call with a truth application and a move, an ordinary
 loop left by a break past an erased invariant with a proof block, and a
 subscript of an array an operation fills. Each runs on
 the machine under the provisional parameters, and its `#guard` fails the
-build when it ends with another exit status. Last, a subscript through a
+build when it ends with another exit status. Then a subscript through a
 range reference, one row on a store written by hand, since no row forms
-such a reference yet.
+such a reference yet. Last, a starting call's row, on a store written by
+hand: it passes a value argument and is not defined for a reference.
 -/
 
 namespace RowProbe
@@ -122,9 +123,9 @@ def rangeRead (offset : String) : Except String Int :=
   | .derived t _ =>
     let act : ActId := ([], 0)
     let a := Place.binding act "a"
-    let elems := Owned.agg false 0 (.full (.int 8 false 10) (.full (.int 8 false 20) (.full (.int 8 false 30) .nil)))
+    let elems := Owned.fullArray [.int 8 false 10, .int 8 false 20, .int 8 false 30]
     let store := ((({} : Store).beginActivation act).setRoot (.binding act "a") (some (.owned elems))).setRoot
-      (.binding act "source") (some (.range a [{ a with path := [2] }, { a with path := [0] }]))
+      (.binding act "source") (some (.range a [{ a with path := [Layout.slots, 2] }, { a with path := [Layout.slots, 0] }]))
     match execRow {} (Code.rowAt (Fixture.codeOf (readSource t)) { fn := "pick", pos := [0] } act) store [] with
     | .ok s _ _ =>
       match s.get? (Place.binding act (binderName "byte" [0])) with
@@ -152,5 +153,43 @@ def stuckFor (r : Except String Int) (why : String) : Bool :=
 -- An offset past the reference's elements selects none, though the base has
 -- an element there.
 #guard stuckFor (rangeRead "2_u64") "a subscript past the elements of a range reference"
+
+/-- `main` of a program that starts `weigh`, whose one parameter is a value,
+with the argument `arg`, after `let seed = 7_u8;`. -/
+def startSource (arg : String) : String :=
+  "fn weigh(weight: u8) -> result: u8 pure waits {\n  return weight;\n}\n\n" ++
+    "fn main() -> status: std::process::ExitStatus pure waits {\n  let seed = 7_u8;\n" ++
+    "  let weight = spawn weigh(weight: " ++ arg ++ ");\n" ++ exitWith "weight"
+
+/-- The arguments the row of `main`'s starting call passes the context it
+starts, run on a store where `seed` holds 7; or why the row is stuck. -/
+def startArgs (arg : String) : Except String (List Held) :=
+  match judgeRecord .source (bytesOf (startSource arg)) with
+  | .derived t _ =>
+    let act : ActId := ([], 0)
+    let store := (({} : Store).beginActivation act).setRoot (.binding act (binderName "seed" [0]))
+      (some (.owned (.int 8 false 7)))
+    match execRow {} (Code.rowAt (Fixture.codeOf (readSource t)) { fn := "main", pos := [1] } act) store [] with
+    | .ok _ _ (.start _ args _ _ _) => .ok (args.map (·.2))
+    | .ok _ _ _ => .error "the row finishes with no start"
+    | .stuck why => .error why
+  | _ => .error "the source does not derive"
+
+-- Chapter 12's judgments refuse neither program: the callee waits and has no
+-- reference parameter [WAIT-3], and the model does not judge the argument's
+-- type against the parameter's.
+#guard match judgeRecord .source (bytesOf (startSource "&seed")) with
+  | .derived t _ => (sourceRejections Fixture.params (readSource t) firstCaseTyping).isEmpty
+  | _ => false
+-- A starting call copies a value argument into the call [WAIT-3].
+#guard match startArgs "seed" with
+  | .ok hs => hs == [.owned (.int 8 false 7)]
+  | .error _ => false
+-- A reference cannot be moved or copied into the call, so the row of a
+-- starting call whose argument evaluates to a reference is not defined
+-- [WAIT-3]: no start passes a context a reference.
+#guard match startArgs "&seed" with
+  | .error why => why == "a starting call's argument that is a reference"
+  | .ok _ => false
 
 end RowProbe

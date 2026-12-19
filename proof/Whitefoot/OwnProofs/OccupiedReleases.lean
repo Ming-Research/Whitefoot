@@ -95,39 +95,9 @@ private theorem unchanged (h : RowAdvance r row s a added next t) {root : Root}
     obtain ⟨w, rfl, _⟩ := put_root hp
     exact Store.root?_setRoot_other _ _ hn
 
-/-- Truncating one instruction later executes precisely the same instruction,
-including the claim that records an access without changing the store. -/
-private theorem before_step (point : P) (n : Nat) (acc : List RowEvent)
-    (h : RowAdvance r row s a added next t) :
-    execRow r (Row.beforeAccess point (n + 1) row) s acc =
-      execRow r (Row.beforeAccess point n next) t (acc ++ added) := by
-  cases h with
-  | read ha hd hg => subst a; simp only [Row.beforeAccess, execRow, hd, hg]
-  | consume ha hd hg hp => subst a; simp only [Row.beforeAccess, execRow, hd, hg, hp]
-  | write ha hd hp => subst a; simp only [Row.beforeAccess, execRow, hd, hp]
-  | claim ha hd hg hu hp =>
-    subst a
-    rw [Row.beforeAccess, execRow]
-    simp only [hd, hg, hu]
-    split at hp
-    · cases hp; rfl
-    · dsimp only at hp ⊢
-      rw [hp]
-
 private theorem records (xs ys : List RowEvent) :
     RowEvent.accesses (xs ++ ys) = RowEvent.accesses xs ++ RowEvent.accesses ys := by
   simp only [RowEvent.accesses, List.filterMap_append]
-
-private theorem before_prefix {start : Row P} {initial : Store} {acc : List RowEvent}
-    (point : P) (h : RowPrefix r start initial row s acc) (n : Nat) :
-    execRow r (Row.beforeAccess point ((RowEvent.accesses acc).length + n) start) initial [] =
-      execRow r (Row.beforeAccess point n row) s acc := by
-  induction h generalizing n with
-  | entry => simp [RowEvent.accesses]
-  | step pre step ih =>
-    simp only [records, step.one_access, List.length_append, List.length_singleton,
-      Nat.add_assoc, Nat.add_comm 1 n]
-    rw [ih, before_step point n _ step]
 
 end
 
@@ -177,7 +147,7 @@ private theorem last_take {r : StrandReach} {start : Row P} {initial final : Sto
     have hp : s.put a.place none = some t := by
       cases step <;> subst a <;> first | assumption | contradiction
     refine ⟨s, acc, .goto point, t, ?_, hp, rfl⟩
-    simpa only [Nat.add_zero, Row.beforeAccess, execRow] using before_prefix point pre 0
+    simpa only [Nat.add_zero, Row.beforeAccess, execRow] using pre.beforeAccess point 0
 
 
 /-! ## The fields left by a projected consumption -/
@@ -629,6 +599,7 @@ private def binds : Ev Ty → List String
   | .assign p _ => p.wholeBinding.toList
   | .select _ _ bs _ | .destructure _ bs _ => bs.map Prod.fst
   | .call _ _ _ dest _ => dest.toList
+  | .joinOne x | .handle x _ => [x]
   | _ => []
 
 private def LiveStep (c : Ctx Ty) (a : AState Ty) (e : Ev Ty)
@@ -776,7 +747,28 @@ private theorem event_live (c : Ctx Ty) (a : AState Ty) (ha : a.live.Nodup) (e :
   | swap =>
     simp only [evStep]
     split <;> simp only [write_live] <;> exact same_live ha rfl
-  | read | test | branch | storeRef | transfer => exact same_live ha rfl
+  | read | test | branch | storeRef | transfer | join | atomicBegin | atomicEnd => exact same_live ha rfl
+  | handle x q =>
+    have hb := bind_live a x ha
+    have hp : LiveStep c a (.handle x q) (a.bind x).live (accessRejection c a q).toList := by
+      refine ⟨hb.1, fun _ => ⟨by simp [Ev.operands], ?_⟩⟩
+      intro y hy
+      exact (hb.2 y hy).elim (fun h => .inr ⟨h, by simp [Ev.operands]⟩)
+        (fun h => .inl (by simp [binds, h]))
+    simp only [evStep, AState.bind, write_live]
+    exact hp
+  | start _ args _ =>
+    have hu := uses c a ha args
+    exact from_used hu hu.1 (fun _ h => .inl h) id
+  | joinOne x =>
+    have hb := bind_live a x ha
+    have hp : LiveStep c a (.joinOne x) (a.bind x).live [] := by
+      refine ⟨hb.1, fun _ => ⟨by simp [Ev.operands], ?_⟩⟩
+      intro y hy
+      exact (hb.2 y hy).elim (fun h => .inr ⟨h, by simp [Ev.operands]⟩)
+        (fun h => .inl (by simp [binds, h]))
+    simp only [evStep, AState.bind, write_live]
+    exact hp
   | formRef =>
     simp only [evStep, formRef]
     split <;> exact same_live ha rfl
@@ -960,16 +952,19 @@ private theorem take_count (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty)
 
 /-! ## Splitting the evidence at an event boundary -/
 
-private structure Matched (c : Ctx Ty) (val : Valuation) (initial : Store) (act : ActId)
-    (as : List Access) (ss : List (SAccess Ty)) : Prop where
-  accesses : accessesMatch c.tc val initial act none as ss = true
+private structure Matched (c : Ctx Ty) (val : Valuation) (initial : Store) (bf : Nat → Option Store)
+    (act : ActId) (as : List Access) (ss : List (SAccess Ty)) : Prop where
+  accesses : accessesMatch c.tc val initial bf act [] as ss = true
   covered : ss.all (fun a => a.locs.all (underRow c.tc c.proves c.body.row (a.kind != .read))) = true
 
-variable {initial : Store} {as bs : List Access} {ss ts : List (SAccess Ty)}
+variable {initial : Store} {bf : Nat → Option Store} {as bs : List Access} {ss ts : List (SAccess Ty)}
 
-private theorem Matched.split (h : Matched c val initial act as (ss ++ ts)) :
-    ∃ xs ys, as = xs ++ ys ∧ Matched c val initial act xs ss ∧ Matched c val initial act ys ts := by
-  induction ss generalizing as with
+/-- The accesses after the first `xs.length` read the stores `bf` gives from
+that index on. -/
+private theorem Matched.split (h : Matched c val initial bf act as (ss ++ ts)) :
+    ∃ xs ys, as = xs ++ ys ∧ Matched c val initial bf act xs ss ∧
+      Matched c val initial (fun n => bf (n + xs.length)) act ys ts := by
+  induction ss generalizing as bf with
   | nil => exact ⟨[], as, rfl, ⟨rfl, rfl⟩, h⟩
   | cons s ss ih =>
     obtain ⟨ha, hc⟩ := h
@@ -977,21 +972,22 @@ private theorem Matched.split (h : Matched c val initial act as (ss ++ ts)) :
     | nil => simp [accessesMatch] at ha
     | cons z zs =>
       simp only [List.cons_append, accessesMatch, List.all_cons, Bool.and_eq_true] at ha hc
-      obtain ⟨xs, ys, rfl, hx, hy⟩ := ih (as := zs) ⟨ha.2, hc.2⟩
+      obtain ⟨xs, ys, rfl, hx, hy⟩ := ih (as := zs) (bf := fun n => bf (n + 1)) ⟨ha.2, hc.2⟩
       exact ⟨z :: xs, ys, rfl,
         ⟨Bool.and_eq_true_iff.mpr ⟨ha.1, hx.accesses⟩, Bool.and_eq_true_iff.mpr ⟨hc.1, hx.covered⟩⟩, hy⟩
 
-private theorem Matched.count (h : Matched c val initial act as ss) :
+private theorem Matched.count (h : Matched c val initial bf act as ss) :
     (consumes as).length = (staticTakes ss).length := by
   have hm := h.accesses
   clear h
-  induction as generalizing ss with
+  induction as generalizing ss bf with
   | nil => cases ss <;> first | rfl | contradiction
   | cons a as ih =>
     cases ss with
     | nil => contradiction
     | cons s ss =>
       obtain ⟨ha, ht⟩ := Bool.and_eq_true_iff.mp hm
+      obtain ⟨_, _, ha⟩ := any_witness ha
       have hk : a.kind = s.kind := beq_iff_eq.mp
         (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ha).1).1).1
       unfold consumes staticTakes at *
@@ -1013,11 +1009,11 @@ private theorem Takes.split {xs ys : List (Option (RPlace Ty))}
         obtain ⟨hx, hy⟩ := ih tail (by simpa using hl)
         exact ⟨.cons part hx, hy⟩
 
-private theorem Matched.taken (h : Matched c val initial act as ss)
+private theorem Matched.taken (h : Matched c val initial bf act as ss)
     {z : Access} (hz : z ∈ consumes as) :
     ∃ s ∈ staticTakes ss, ∃ l ∈ s.locs, underRow c.tc c.proves c.body.row true l = true ∧
-      concretizesB c.tc val initial act l z.place = true := by
-  induction as generalizing ss with
+      ∃ w, concretizesB c.tc val w act l z.place = true := by
+  induction as generalizing ss bf with
   | nil => contradiction
   | cons a as ih =>
     obtain ⟨hm, hc⟩ := h
@@ -1027,10 +1023,11 @@ private theorem Matched.taken (h : Matched c val initial act as ss)
       simp only [accessesMatch, List.all_cons, Bool.and_eq_true] at hm hc
       obtain ⟨ha, hk⟩ := List.mem_filter.mp hz
       rcases List.mem_cons.mp ha with rfl | ha
-      · simp only [accessMatches, Bool.and_eq_true] at hm
-        obtain ⟨l, hl, hg⟩ := List.any_eq_true.mp hm.1.2
-        have he : s.kind = .consume := (beq_iff_eq.mp hm.1.1.1.1).symm.trans (beq_iff_eq.mp hk)
-        refine ⟨s, List.mem_filter.mpr ⟨.head _, by simp [he]⟩, l, hl, ?_, (Bool.and_eq_true_iff.mp hg).1⟩
+      · obtain ⟨_, _, hm1⟩ := any_witness hm.1
+        simp only [accessMatches, Bool.and_eq_true] at hm1
+        obtain ⟨l, hl, hg⟩ := List.any_eq_true.mp hm1.2
+        have he : s.kind = .consume := (beq_iff_eq.mp hm1.1.1.1).symm.trans (beq_iff_eq.mp hk)
+        refine ⟨s, List.mem_filter.mpr ⟨.head _, by simp [he]⟩, l, hl, ?_, _, (Bool.and_eq_true_iff.mp hg).1⟩
         have hu := List.all_eq_true.mp hc.1 l hl
         rw [he] at hu
         exact hu
@@ -1099,7 +1096,7 @@ private theorem consumes_binding {p : RPlace Ty} {a : AState Ty} {x : String} {l
     · contradiction
 
 private theorem killed {a : AState Ty} {k : Nat} {e : Ev Ty}
-    (ho : Ordinary e) (hm : Matched c val initial act as (evAccesses c a k e))
+    (ho : Ordinary e) (hm : Matched c val initial bf act as (evAccesses c a k e))
     (ht : Takes e.edgeTakes (consumes as))
     (ok : ∀ p, .use p .move ∈ e.operands → consumeRejection c p = none)
     {z : Access} (hz : z ∈ consumes as) {x : String} (hx : z.place = Place.binding act x) :
@@ -1114,7 +1111,7 @@ private theorem killed {a : AState Ty} {k : Nat} {e : Ev Ty}
       have he := List.mem_singleton.mp hz
       subst z
       exact (part rfl (by rw [hx]; rfl)).elim
-  obtain ⟨s, hs, l, hl, hu, hq⟩ := hm.taken hz
+  obtain ⟨s, hs, l, hl, hu, _, hq⟩ := hm.taken hz
   rw [(event_takes c a k e ho hp).1] at hs
   obtain ⟨p, h, rfl⟩ := List.mem_map.mp hs
   rw [hx] at hq
@@ -1135,28 +1132,30 @@ private theorem preserves {x : String} {live : String → Prop} (h : live x)
   intro l hl a ha
   exact .inr ⟨hl, fun hc => hn a (List.mem_filter.mpr ⟨ha, by simp [hc]⟩)⟩
 
-private theorem Matched.writes {x : String} {pl : Option (RPlace Ty)} (h : Matched c val initial act as ss)
+private theorem Matched.writes {x : String} {pl : Option (RPlace Ty)} (h : Matched c val initial bf act as ss)
     (hw : (⟨.write, [bindingLoc x], false, pl⟩ : SAccess Ty) ∈ ss) :
     ∃ a ∈ as, a.kind = .write ∧ a.place = Place.binding act x := by
   have hm := h.accesses
   clear h
-  induction ss generalizing as with
+  induction ss generalizing as bf with
   | nil => contradiction
   | cons s ss ih =>
     cases as with
     | nil => contradiction
     | cons a as =>
-      simp only [accessesMatch, accessMatches, Bool.and_eq_true] at hm
+      simp only [accessesMatch, Bool.and_eq_true] at hm
       rcases List.mem_cons.mp hw with he | ht
       · subst s
-        obtain ⟨l, hl, hc⟩ := List.any_eq_true.mp hm.1.2
+        obtain ⟨_, _, hm1⟩ := any_witness hm.1
+        simp only [accessMatches, Bool.and_eq_true] at hm1
+        obtain ⟨l, hl, hc⟩ := List.any_eq_true.mp hm1.2
         have eq : l = bindingLoc x := List.mem_singleton.mp hl
         subst l
-        exact ⟨a, .head _, beq_iff_eq.mp hm.1.1.1.1, binding_eq (Bool.and_eq_true_iff.mp hc).1⟩
+        exact ⟨a, .head _, beq_iff_eq.mp hm1.1.1.1, binding_eq (Bool.and_eq_true_iff.mp hc).1⟩
       obtain ⟨z, hz, h⟩ := ih ht hm.2
       exact ⟨z, List.mem_cons_of_mem _ hz, h⟩
 
-private theorem Matched.fills {x : String} (h : Matched c val initial act as ss)
+private theorem Matched.fills {x : String} (h : Matched c val initial bf act as ss)
     (hw : FilledBy ss x) (live : String → Prop) : as.foldl (advance act) live x := by
   obtain ⟨pre, post, rfl, ⟨_, hwrite⟩, hn⟩ := hw
   obtain ⟨xs, ys, rfl, _, hm⟩ := h.split
@@ -1342,13 +1341,13 @@ private theorem node_full (c : Ctx Ty) (val : Valuation) (initial store : Store)
     (nd : a.live.Nodup) (enter : ∀ x ∈ a.live, live x)
     (clean : Clean c a es) (ord : ∀ e ∈ es, Ordinary e)
     (formed : releaseEventsFormed es = true)
-    (hm : Matched c val initial act as (nodeAccessesFrom c k a es))
+    (hm : Matched c val initial bf act as (nodeAccessesFrom c k a es))
     (ht : Takes (es.flatMap Ev.edgeTakes) (consumes as))
     (hp : PartsPresent c val store act (es.flatMap Ev.edgeTakes))
     (done : ∀ x, as.foldl (advance act) live x → present act store x) :
     Full c val store act (nodeReleasesFrom c k a es).1 ∧
       ∀ x, machineName x = true → live x → present act store x := by
-  induction es generalizing a k as live with
+  induction es generalizing a k as live bf with
   | nil =>
     cases as with
     | nil => exact ⟨empty, fun x _ h => done x h⟩
@@ -1477,7 +1476,7 @@ theorem occupiedReleases_of_framesAgree (frames : FramesAgree) : OccupiedRelease
   have edge := List.all_eq_true.mp (List.all_eq_true.mp inputs.1 b bodyMem) node (List.mem_of_getElem? hn)
   let c := ctxAt R.tc (R.pr fn) b j
   have live := consumedNotReused_of_framesAgree frames C P Ty R m st f fn j runs a
-  have matched : Matched c (R.val m f) m.store f.act (RowEvent.accesses evs)
+  have matched : Matched c (R.val m f) m.store (rowStoreBefore R.code m st f) f.act (RowEvent.accesses evs)
       (nodeAccesses c a node.evs) := by
     unfold stepActs at acts
     exact ⟨(Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp acts).1).2,
