@@ -1190,6 +1190,37 @@ private def boxEntry (name : String) : Program :=
 #guard accepted (boxEntry "S")
 #guard accepted (boxEntry "T")
 
+-- [FN-4] condition 1 (spec/next/kernel-spec.md:1157,1165): exact types agree
+-- in order. box_new<u8> is `fn(value: u8) -> Box<u8>`, so a formal differing
+-- only in its result or only in its parameter is refused at the first
+-- differing ordinal, whichever struct the calling module declares.
+private def mismatchFormal (param result : String) : FnSigW :=
+  { params := [{ name := "value", ty := tyP param }], results := [{ name := "r", ty := tyN "Box" [tyP result] }],
+    row := [.lit "pure"] }
+
+private def boxActualAgainst (name : String) (formal : FnSigW) : Program :=
+  let take := unitGeneric "take" [{ name := "callback", kind := "fn", fnSig := some formal }] 100
+  constructed [structOf name [("a", tyP "u8")] 10, take,
+    mainWith [callStmt "take" [.fnArg (here "box_new") 1 :: tyP "u8"] 800]]
+
+private def boxEntryAgainst (name : String) (formal : FnSigW) : Program :=
+  let entry : BindEntry := { member := "m", fn := here "box_new", targs := [tyP "u8"], site := cat 312 335 }
+  constructed [structOf name [("a", tyP "u8")] 10,
+    .decl (ifaceView "I" [{ name := "m", sig := formal, site := cat 40 50 }] (cat 30 39)),
+    .decl (bindingView "B" "I" [] [entry] (cat 300 311)), mainWith []]
+
+private def fn4Differs (p : Program) (ordinal : String) : Bool :=
+  match runProbe p with
+  | .reject r => r.rule == "FN-4" && r.payload.head? == some "condition 1" && r.payload.getLast? == some ordinal
+  | _ => false
+
+#guard fn4Differs (boxActualAgainst "S" (mismatchFormal "u8" "u16")) "result 0"
+#guard fn4Differs (boxActualAgainst "T" (mismatchFormal "u8" "u16")) "result 0"
+#guard fn4Differs (boxEntryAgainst "S" (mismatchFormal "u8" "u16")) "result 0"
+#guard fn4Differs (boxEntryAgainst "T" (mismatchFormal "u8" "u16")) "result 0"
+#guard fn4Differs (boxActualAgainst "T" (mismatchFormal "u16" "u8")) "parameter 0"
+#guard fn4Differs (boxEntryAgainst "T" (mismatchFormal "u16" "u8")) "parameter 0"
+
 /-! ## Destructuring operands that are not a concrete local -/
 
 /-- The type of the binding `n` in statement `i` of the outer block. -/
