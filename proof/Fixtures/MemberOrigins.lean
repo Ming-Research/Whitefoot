@@ -1028,11 +1028,12 @@ def preserved (s : Segment) : Bool :=
 
 `storedLive` decides `StoredHandlesLive`, which `MemberFacts.soloHandles`
 requires at every machine of a member's run alone from its actual launch,
-with `HandlesCountedIn`. By the guards above, Y's run from its birth keeps
-both at input 0 and reaches a machine storing a handle of the dead inner
-object at input 1, while the live counts hold at both. So at input 1 no
-machine whose prefix holds Y's birth and that machine has `MemberFacts`, and
-the failed comparison is outside the premises; at input 0 they hold. -/
+with `HandlesCountedIn`. By the guards above, the starter `[0]` run alone
+from its birth keeps both at input 0 and reaches a machine storing a handle
+of the dead inner object at input 1, while the live counts hold at both. So
+at input 1 no machine an execution reaches from that birth has
+`MemberFacts`, and the failed comparison is outside the premises; at input 0
+they hold. -/
 
 theorem storedLive_iff (m : Machine Pt) : storedLive m = true ↔ StoredHandlesLive m := by
   constructor

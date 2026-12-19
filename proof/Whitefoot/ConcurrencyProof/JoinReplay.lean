@@ -48,6 +48,6 @@ theorem memberJoinReplay_of (entry : MemberReplayEntry) (access : MemberReplayAc
   have same : t = child := Option.some.inj (here.symm.trans found)
   subst same
   have returned := back complete
-  exact ⟨path, returned.stack, returned.acts, returned.dropped, final.counts, targets, other⟩
+  exact ⟨out, path, returned.stack, returned.acts, returned.dropped, final.counts, targets, other⟩
 
 end Kernel
