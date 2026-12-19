@@ -726,6 +726,20 @@ cover's anchor, so a `wordsKept` widened to those words would no longer follow
 from it. Part 6b's `RowKept.preserve` reads `keepsAccess` as its two tests
 and is the one merged proof the third conjunct changes.
 
+The test takes a target's last two steps as a slot only where the place
+above them has a storage type in the store before the access
+(`RowEdit.storageAt`, as `slotFilled` reads it). A record's fields can sit at
+the offsets of a storage's words and slots. In `joinedRecord`
+(`Fixtures/OwnershipTargets.lean`, "A joined location that reads a field as
+a length"), the cover `y` selects `x.2.3.0` while the program writes
+`x.2.0`, and `y` stays valid. An untyped test would read `x.2.0` as the
+length of a storage and refuse that write, and `RowInvalidationSound` would
+be false of a run that meets every premise. Part 5c4d's `RowEditShares`
+concludes `RowAccess.Keeps` for every holder that survives its event, so the
+third conjunct reaches that statement too. For a pop, its own clause that a
+surviving holder does not overlap the window's filled part gives the
+conjunct (inferred).
+
 Live roots are needed on entry as well as at the end. A holder the row does
 not bind has its slot counted filled on entry from its window's shape,
 which frame conjunct 1 gives only for a binding live in the input state.
