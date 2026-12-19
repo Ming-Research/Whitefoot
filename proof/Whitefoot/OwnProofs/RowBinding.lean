@@ -1222,6 +1222,98 @@ private theorem event_clean {pre post : List (Ev Ty)} {e : Ev Ty} (split : d.nod
   have yes := event_not_rejected d.reached.1.1 (nodeAt_binding (d := d)) pre e post split
   rwa [(d.capturePositions pre).2.2.1]
 
+/-- The source location the formation chose in the incoming state, with
+the new holder's declaration and the type its selection has. -/
+private theorem binding_source {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store} {prior : List RowEvent}
+    {G : TargetMap} {holder : Holder Ty}
+    (before : d.boundary pre s prior) (split : d.node.evs = pre ++ e :: post)
+    (forms : d.formations pre e s prior)
+    (shared : targetsShared d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.b d.f.act G
+      (d.captures pre).input = true)
+    (member : holder ∈ (evStep d.context (d.captures pre).input e).1.holders)
+    (bound : holder.name ∈ e.boundRefs) :
+    ∃ (p : RPlace Ty) (sel : Sel) (reads : List (Nat × Place)) (l : Loc Ty) (t : Ty),
+      e.formedPlace d.context holder.name = some p ∧
+      captureSelection d.context (d.R.val d.m d.f) d.f.act (d.captures pre) (some s) e holder.name =
+        some (s, sel, reads) ∧
+      resolveFormation d.context (d.R.val d.m d.f) s d.f.act (d.captures pre).refs p = some sel ∧
+      l ∈ resolve (d.captures pre).input p ∧ l ∈ holder.targets ∧
+      TypedLocation d.context.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.f.act G l sel ∧
+      d.b.decl? holder.name = some (t, .ref) ∧
+      RowEdit.selectionTyped d.R.tc s (d.R.rootTy d.st.frames s) t sel = true := by
+  have he : e ∈ d.node.evs := by simp [split]
+  have typed := (callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atNode) he).1
+  have formed := event_formed (d := d) he
+  have clean := event_clean (d := d) split
+  obtain ⟨p, sel, reads, place, capture, _, _, ⟨t, decl, layout⟩, fresh, _⟩ := forms _ bound
+  obtain ⟨q, placeQ, resolved⟩ := capture_selection_place capture
+  have eqq : q = p := Option.some.inj (placeQ.symm.trans place)
+  rw [eqq] at resolved
+  obtain ⟨targets, ready, noDeref⟩ := formed_source typed formed clean member bound place
+  have good := RowEdit.prefix_good (d := d) before.1
+  have source : holder.name ∈ d.node.evs.flatMap Ev.boundRefs := List.mem_flatMap.mpr ⟨e, he, bound⟩
+  have saved : ∀ name, p.root = .refParam name →
+      rootSel d.m.store d.f.act (.refParam name) = rootSel s d.f.act (.refParam name) :=
+    fun name root => d.entry_root_agrees before source (refParam_present resolved root)
+  obtain ⟨row, path, _⟩ := before.2.2
+  have lookup : ∀ (name : String) (x : Sel), p.root = .binding name →
+      s.root? (.binding d.f.act name) = some (heldOf x) →
+      (d.captures pre).refs.lookup name = none ∨ (d.captures pre).refs.lookup name = some (some x) := by
+    intro name x root stored
+    have user := d.formed_root_written he place root
+    rw [← d.written_lookup before source user]
+    exact prefix_newest path (d.cut_claims before) d.f.act name stored
+  obtain ⟨l, chosen, witness⟩ := source_location (c := d.context) (val := d.R.val d.m d.f)
+    (act := d.f.act) good shared ready noDeref saved lookup fresh
+  have mem : l ∈ holder.targets := by
+    rw [targets]
+    exact chosen
+  exact ⟨p, sel, reads, l, t, place, capture, resolved, chosen, mem, witness, decl, layout⟩
+
+/-- The next store keeps every other root and holds the new reference
+in the binder. -/
+private theorem binding_stored {pre post : List (Ev Ty)} {e : Ev Ty} {s u : Store}
+    {prior later : List RowEvent} {holder : Holder Ty} {sel : Sel} {reads : List (Nat × Place)}
+    (before : d.boundary pre s prior) (after : d.boundary (pre ++ [e]) u later)
+    (records : d.sourceRecords) (split : d.node.evs = pre ++ e :: post)
+    (bound : holder.name ∈ e.boundRefs)
+    (capture : captureSelection d.context (d.R.val d.m d.f) d.f.act (d.captures pre) (some s) e
+      holder.name = some (s, sel, reads)) :
+    (∀ r, (∀ n ∈ e.boundRefs, r ≠ .binding d.f.act n) → u.root? r = s.root? r) ∧
+      u.root? (.binding d.f.act holder.name) = some (heldOf sel) := by
+  obtain ⟨kept, writes⟩ := binding_lookups split bound before after records
+  obtain ⟨actual, observed, rec, stored⟩ := writes holder.name bound
+  have eq : actual = sel := congrArg (fun x : Store × Sel × List (Nat × Place) => x.2.1)
+    (Option.some.inj (rec.symm.trans capture))
+  subst actual
+  exact ⟨kept, stored⟩
+
+/-- The location chosen in the incoming state witnesses the new holder in
+the next store. -/
+private theorem binding_finish {pre : List (Ev Ty)} {e : Ev Ty} {s u : Store} {prior : List RowEvent}
+    {G : TargetMap} {holder : Holder Ty} {p : RPlace Ty} {sel : Sel} {l : Loc Ty} {t : Ty}
+    (before : d.boundary pre s prior) (he : e ∈ d.node.evs)
+    (place : e.formedPlace d.context holder.name = some p)
+    (chosen : l ∈ resolve (d.captures pre).input p) (mem : l ∈ holder.targets)
+    (witness : TypedLocation d.context.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.f.act G l sel)
+    (decl : d.b.decl? holder.name = some (t, .ref))
+    (layout : RowEdit.selectionTyped d.R.tc s (d.R.rootTy d.st.frames s) t sel = true)
+    (kept : ∀ r, (∀ n ∈ e.boundRefs, r ≠ .binding d.f.act n) → u.root? r = s.root? r)
+    (stored : u.root? (.binding d.f.act holder.name) = some (heldOf sel))
+    (unique : ∀ g ∈ d.st.frames, g.act = d.f.act → g = d.f) :
+    RowSelection.Witness d.R.tc (d.R.val d.m d.f) d.f.act G u (d.R.rootTy d.st.frames u) d.b holder
+      ⟨heldOf sel, sel.places, l⟩ := by
+  have sameTypes := root_types_kept (d := d) he unique kept
+  have same : ∀ r, (d.R.rootTy d.st.frames s r).isSome = true → u.root? r = s.root? r := by
+    intro r ht
+    apply kept r
+    intro n hn eq
+    rw [eq, binding_untyped (d := d) he hn] at ht
+    simp at ht
+  have roots := symbolic_root_kept before.1 he place chosen kept
+  rw [sameTypes]
+  exact witness.finish same roots decl layout mem stored
+
 /-- The coherent witness after a binding event for one new holder. -/
 private theorem binding_witness {pre : List (Ev Ty)} {e : Ev Ty} {s u : Store} {prior later : List RowEvent}
     {G : TargetMap} {holder : Holder Ty}
@@ -1239,45 +1331,11 @@ private theorem binding_witness {pre : List (Ev Ty)} {e : Ev Ty} {s u : Store} {
   obtain ⟨post, events⟩ := after.1
   have split : d.node.evs = pre ++ e :: post := by simpa [List.append_assoc] using events.symm
   have he : e ∈ d.node.evs := by simp [split]
-  have typed := (callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atNode) he).1
-  have formed := event_formed (d := d) he
-  have clean := event_clean (d := d) split
-  obtain ⟨p, sel, reads, place, capture, _, _, ⟨t, decl, layout⟩, fresh, _⟩ := forms _ bound
-  obtain ⟨q, placeQ, resolved⟩ := capture_selection_place capture
-  have eqq : q = p := Option.some.inj (placeQ.symm.trans place)
-  rw [eqq] at resolved
-  obtain ⟨targets, ready, noDeref⟩ := formed_source typed formed clean member bound place
-  have good := RowEdit.prefix_good (d := d) before.1
-  obtain ⟨kept, writes⟩ := binding_lookups split bound before after records
-  have source : holder.name ∈ d.node.evs.flatMap Ev.boundRefs := List.mem_flatMap.mpr ⟨e, he, bound⟩
-  have saved : ∀ name, p.root = .refParam name →
-      rootSel d.m.store d.f.act (.refParam name) = rootSel s d.f.act (.refParam name) :=
-    fun name root => d.entry_root_agrees before source (refParam_present resolved root)
-  obtain ⟨row, path, _⟩ := before.2.2
-  have lookup : ∀ (name : String) (x : Sel), p.root = .binding name →
-      s.root? (.binding d.f.act name) = some (heldOf x) →
-      (d.captures pre).refs.lookup name = none ∨ (d.captures pre).refs.lookup name = some (some x) := by
-    intro name x root stored
-    have user := d.formed_root_written he place root
-    rw [← d.written_lookup before source user]
-    exact prefix_newest path (d.cut_claims before) d.f.act name stored
-  obtain ⟨l, chosen, witness⟩ := source_location (c := d.context) (val := d.R.val d.m d.f)
-    (act := d.f.act) good shared ready noDeref saved lookup fresh
-  obtain ⟨actual, observed, rec, stored⟩ := writes holder.name bound
-  have eq : actual = sel := congrArg (fun x : Store × Sel × List (Nat × Place) => x.2.1)
-    (Option.some.inj (rec.symm.trans capture))
-  subst actual
-  have sameTypes := root_types_kept (d := d) he unique kept
-  have same : ∀ r, (d.R.rootTy d.st.frames s r).isSome = true → u.root? r = s.root? r := by
-    intro r ht
-    apply kept r
-    intro n hn eq
-    rw [eq, binding_untyped (d := d) he hn] at ht
-    simp at ht
-  have mem : l ∈ holder.targets := targets.symm ▸ chosen
-  refine ⟨p, sel, ⟨heldOf sel, sel.places, l⟩, place, resolved, chosen, selects_held sel, ?_⟩
-  rw [sameTypes]
-  exact witness.finish same (symbolic_root_kept before.1 he place chosen kept) decl layout mem stored
+  obtain ⟨p, sel, reads, l, t, place, capture, resolved, chosen, mem, witness, decl, layout⟩ :=
+    binding_source before split forms shared member bound
+  obtain ⟨kept, stored⟩ := binding_stored before after records split bound capture
+  exact ⟨p, sel, ⟨heldOf sel, sel.places, l⟩, place, resolved, chosen, selects_held sel,
+    binding_finish before he place chosen mem witness decl layout kept stored unique⟩
 
 end Binding
 
