@@ -413,7 +413,7 @@ L4's program form requires projections from a reference variable to start with a
 
 ### decision header-summary-naming-a-dead-local-invalidates
 The draft's REF-1, and the Lean checker with it, hold a reference invalid at a loop header where its settled summary has a location rooted at a local binding not live there.
-- rejected: an agent proposed binding a refused formation's reference to its intended place, marked invalid, and asking a path and a cover the same variant question; the architect rejected it for the owner, because other differences between passes remain, and the header fact would still need the whole analysis proved monotone across passes.
+- rejected: an agent proposed binding a refused formation's reference to its intended place, marked invalid, with one variant question for a path and a cover; the architect rejected it for the owner, because passes still differ otherwise, so the header fact still needs the analysis proved monotone.
 - rejected: an agent proposed building the header summary from the last pass's contributions only; the architect rejected it for the owner, because the summary would no longer only grow, the draft's argument that the analysis completes would be rewritten, and the analysis might not stop.
 
 ### decision l4-frame-invariant-holds-entry-targets-outside-and-range-slots-distinct
