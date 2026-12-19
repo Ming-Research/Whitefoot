@@ -307,6 +307,43 @@ pub fn load() -> Vec<Case> {
     cases
 }
 
+/// The environment variable that divides one pass over the corpus among
+/// several processes.
+const SHARD_VARIABLE: &str = "WHITEFOOT_CONFORMANCE_SHARD";
+
+/// The part of `items` this process takes: all of them by default, or with
+/// `WHITEFOOT_CONFORMANCE_SHARD=INDEX/COUNT` every COUNT-th item from the
+/// INDEX-th, counting from 1, so that COUNT processes together take each item
+/// once. The conformance walk takes its cases this way and so does the receipt
+/// path coverage test (`receipt_coverage`), which the Linux gate divides over
+/// the same processes; the sanitizer workflow splits its slow walk this way
+/// (compiler/sanitized-builds).
+pub fn shard<T>(items: impl IntoIterator<Item = T>) -> Vec<T> {
+    let selection = std::env::var(SHARD_VARIABLE).ok();
+    let (index, count) = parse_shard(selection.as_deref()).unwrap_or_else(|message| panic!("{message}"));
+    take_shard(items, index, count)
+}
+
+/// The zero-based index and the count of `INDEX/COUNT`, or the whole list
+/// (`(0, 1)`) when no selection is made.
+fn parse_shard(selection: Option<&str>) -> Result<(usize, usize), String> {
+    let Some(selection) = selection else {
+        return Ok((0, 1));
+    };
+    selection
+        .split_once('/')
+        .and_then(|(index, count)| Some((index.parse().ok()?, count.parse().ok()?)))
+        .filter(|&(index, count): &(usize, usize)| (1..=count).contains(&index))
+        .map(|(index, count)| (index - 1, count))
+        .ok_or_else(|| {
+            format!("{SHARD_VARIABLE} names INDEX/COUNT with 1 <= INDEX <= COUNT, not {selection:?}")
+        })
+}
+
+fn take_shard<T>(items: impl IntoIterator<Item = T>, index: usize, count: usize) -> Vec<T> {
+    items.into_iter().skip(index).step_by(count).collect()
+}
+
 fn case(value: &Value) -> Result<Case, String> {
     let id = value
         .get("id")
@@ -681,5 +718,37 @@ fn manifest_span_assertions_require_single_source_rejections_in_bounds() {
     ] {
         let error = case(&json::parse(text).expect("JSON")).expect_err("invalid span assertion");
         assert!(error.contains(expected), "{error}");
+    }
+}
+
+#[test]
+fn the_shards_of_a_list_are_disjoint_and_cover_it_in_order() {
+    let list: Vec<usize> = (0..17).collect();
+    let shards: Vec<Vec<usize>> = (1..=3)
+        .map(|index| {
+            let (zero_based, count) = parse_shard(Some(&format!("{index}/3"))).expect("a valid shard");
+            take_shard(list.clone(), zero_based, count)
+        })
+        .collect();
+    assert_eq!(shards[0], [0, 3, 6, 9, 12, 15]);
+    assert_eq!(shards[1], [1, 4, 7, 10, 13, 16]);
+    assert_eq!(shards[2], [2, 5, 8, 11, 14]);
+    let mut rebuilt = Vec::new();
+    for position in 0..list.len() {
+        rebuilt.push(shards[position % 3][position / 3]);
+    }
+    assert_eq!(rebuilt, list, "the shards together are the list, each item once");
+    assert_eq!(take_shard(list.clone(), 0, 1), list, "one shard is the whole list");
+    assert_eq!(parse_shard(None), Ok((0, 1)), "no selection takes everything");
+}
+
+#[test]
+fn a_malformed_shard_names_the_form_it_wants() {
+    for bad in ["0/3", "4/3", "1/0", "1", "a/b", "1/3/4", "", "/3", "1/"] {
+        let message = parse_shard(Some(bad)).expect_err(bad);
+        assert!(
+            message.contains("WHITEFOOT_CONFORMANCE_SHARD names INDEX/COUNT with 1 <= INDEX <= COUNT"),
+            "{bad:?}: {message}"
+        );
     }
 }
