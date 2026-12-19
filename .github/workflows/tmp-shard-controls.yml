@@ -1,0 +1,63 @@
+name: Shard regression controls
+
+on:
+  push:
+    branches: ['wf-try/**']
+
+jobs:
+  controls:
+    runs-on: ubuntu-24.04
+    env:
+      BASE: 9ff64f3ea85b4da3d8dbf9c969ee0e3c39422472
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check old partition and old walk scheduling independently
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          import subprocess
+          from pathlib import Path
+
+          path = '.github/shard-tests.pl'
+          current = Path(path).read_text()
+          old = subprocess.check_output(['git', 'show', f"{os.environ['BASE']}:{path}"], text=True)
+          for function, failure in (
+              ('partition', "weighted unit 4 places"),
+              ('run_corpus', "walk 1 of 3 runs path coverage after the walk"),
+          ):
+              pattern = rf'^sub {function} \{{\n.*?^\}}$'
+              old_function = re.search(pattern, old, re.MULTILINE | re.DOTALL).group()
+              control, count = re.subn(pattern, lambda _: old_function, current, flags=re.MULTILINE | re.DOTALL)
+              assert count == 1
+              result = subprocess.run(['perl', '-', '--self-test'], input=control,
+                                      capture_output=True, text=True)
+              print(f'{function}: exit {result.returncode}\n{result.stdout}{result.stderr}', flush=True)
+              assert result.returncode != 0 and f'test shards self-test: {failure}' in result.stderr
+          PY
+          perl .github/shard-tests.pl --self-test
+      - name: Check the matrix and design readiness
+        run: |
+          sh .github/test-gate-matrix.sh
+          make design-ready
+      - name: Fetch locked compiler dependencies
+        run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: Compile the Rust tests against the old selector
+        run: |
+          path=compiler/tests/conformance/corpus.rs
+          sed -n '/^fn the_shards_of_a_list_are_disjoint_and_cover_it_in_order()/,$p' "$path" > "$RUNNER_TEMP/shard-tests.rs"
+          git show "$BASE:$path" > "$path"
+          printf '\n#[test]\n' >> "$path"
+          cat "$RUNNER_TEMP/shard-tests.rs" >> "$path"
+          git show "$BASE:compiler/tests/conformance/adapter.rs" > compiler/tests/conformance/adapter.rs
+          git show "$BASE:compiler/tests/receipt_coverage/mod.rs" > compiler/tests/receipt_coverage/mod.rs
+          set +e
+          perl .github/run-check.pl compiler/test-build-corpus cargo test --manifest-path compiler/Cargo.toml \
+            --profile gate --test corpus --no-run --locked --offline > "$RUNNER_TEMP/shard-control.log" 2>&1
+          status=$?
+          set -e
+          cat "$RUNNER_TEMP/shard-control.log"
+          test "$status" = 101
+          grep -F 'cannot find function `shard_with_selection` in this scope' "$RUNNER_TEMP/shard-control.log"
