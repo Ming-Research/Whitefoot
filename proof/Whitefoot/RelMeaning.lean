@@ -134,14 +134,14 @@ def value? : Cursor → Option Owned
     | _ => none
   | .through _ _ => none
 
-/-- The part `i` of what a cursor reads, when it holds a value. -/
-def part (c : Cursor) (i : Nat) : Option Cursor :=
+/-- Part `i` beneath the given prefix, when it holds a value. -/
+def part (c : Cursor) (i : Nat) (pre : Path := []) : Option Cursor :=
   match c with
-  | .held _ (.owned v) => (v.at? [i]).map Cursor.value
+  | .held _ (.owned v) => (v.at? (pre ++ [i])).map Cursor.value
   | .held _ _ => none
-  | .value v => (v.at? [i]).map Cursor.value
+  | .value v => (v.at? (pre ++ [i])).map Cursor.value
   | .place s p =>
-    let q : Place := ⟨p.root, p.path ++ [i]⟩
+    let q : Place := ⟨p.root, p.path ++ (pre ++ [i])⟩
     if (s.get? q).isSome then some (.place s q) else none
   | .through _ _ => none
 
@@ -221,7 +221,7 @@ def stepIndex (σ : RelSetting) (z : Int) (r : ReadSoFar σ) : Option (ReadSoFar
     match σ.element ty, c.value? with
     | some ty', some w =>
       match σ.slot ty w z with
-      | some k => (c.part k).map fun c' => (c', ty', e)
+      | some k => (c.part k (σ.slotsPath ty)).map fun c' => (c', ty', e)
       | none => none
     | _, _ => none
 
@@ -463,6 +463,13 @@ def evalRel (σ : RelSetting) (f : RelFrame σ) : Rel → Option Bool
         | _, _ => none
       | _, _ => none
     | none => none
+  | .paired a b =>
+    -- evalVal preserves every non-integer tree. Both measures and
+    -- integer leaves compare by mathematical value in Owned.same.
+    match evalVal σ f a, evalVal σ f b with
+    | some (.int x), some (.int y) => some (x == y)
+    | some (.other x), some (.other y) => some (x.same y)
+    | _, _ => none
   | .unchanged t =>
     if t.endsInMeasure then
       match evalInt σ f t, evalInt σ f (.entry t) with

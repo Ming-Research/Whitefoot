@@ -21,7 +21,7 @@
 //! helpers below therefore name the two members of the adjacency under test
 //! rather than assuming a function has exactly one pair.
 
-use crate::{SemanticOutcome, SemanticRule};
+use crate::{SemanticIssueKind, SemanticOutcome, SemanticRule};
 
 use super::super::entailment::{DerivationNode, RangeSeparationOrdering};
 use super::super::permission::{
@@ -3140,6 +3140,121 @@ fn started_await(body: &str) -> Option<u32> {
         assert!(main.waiting.context_starts.contains(&planned.statement));
         planned.before
     })
+}
+
+#[test]
+fn branch_end_wait_reports_point_to_their_own_closing_braces() {
+    let source = br#"fn worker() -> out: u8 pure waits {
+  return 3_u8;
+}
+
+fn choose(flag: Bool) -> out: u8 pure waits {
+  if flag {
+    let first = spawn worker();
+    invariant left: first >= 0_u8;
+  } else {
+    let second = spawn worker();
+    invariant right: second >= 0_u8;
+  }
+  return 0_u8;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let flag = True();
+  let value = choose(flag: flag);
+  return std::process::exit_status(code: value);
+}
+"#;
+    with_semantics(source, |outcome| {
+        let SemanticOutcome::Complete(program) = outcome else {
+            panic!("both trailing proofs follow their joins: {outcome:?}");
+        };
+        let choose = program
+            .data
+            .functions
+            .iter()
+            .find(|function| function.name == "choose")
+            .expect("choose");
+        let plans = &choose.waiting.context_awaits;
+        assert_eq!(plans.len(), 2);
+        for (plan, end) in plans.iter().zip([9, 12]) {
+            assert_eq!(plan.before, None);
+            let report = program.data.wait_report_sources[&plan.statement].to_string();
+            assert!(
+                report.starts_with(&format!("waits at test.wf:{end}:3 ")),
+                "{report}"
+            );
+        }
+    });
+}
+
+#[test]
+fn pending_read_diagnostics_point_to_their_own_branch_end() {
+    for in_then in [true, false] {
+        let read = "    let pending = spawn worker();\n    invariant early: pending >= 0_u8;\n    let other = 1_u8;\n";
+        let sibling = "    let unrelated = 2_u8;\n";
+        let (left, right) = if in_then {
+            (read, sibling)
+        } else {
+            (sibling, read)
+        };
+        let source = format!(
+            "fn worker() -> out: u8 pure waits {{\n  return 3_u8;\n}}\n\n\
+             fn choose(flag: Bool) -> out: u8 pure waits {{\n  if flag {{\n{left}  }} else {{\n{right}  }}\n  return 0_u8;\n}}\n\n\
+             fn main() -> status: std::process::ExitStatus pure waits {{\n  let flag = True();\n  let value = choose(flag: flag);\n  return std::process::exit_status(code: value);\n}}\n"
+        );
+        with_semantics(source.as_bytes(), |outcome| {
+            let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
+                panic!("expected a premature read: {outcome:?}");
+            };
+            assert_eq!(issue.rule(), SemanticRule::Inv1);
+            let SemanticIssueKind::PendingSpawnResult { binding, join, .. } = issue.kind() else {
+                panic!("expected a pending binding: {issue:?}");
+            };
+            assert_eq!(binding, "pending");
+            let end = source.find(&format!("{read}  }}")).expect("branch end") + read.len() + 2;
+            assert_eq!(join.coordinate().start().value(), end as u64);
+            assert_eq!(join.coordinate().end().value(), end as u64 + 1);
+        });
+    }
+}
+
+const PENDING_REFERENT: &str = r#"fn worker() -> out: u8 pure waits {
+  return 3_u8;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let pending = spawn worker();
+  invariant ready: pending >= 0_u8 {
+    use 0 times (pending^.len >= 0_u64);
+  }
+  let other = 1_u8;
+  let seen = pending;
+  return std::process::exit_status(code: seen);
+}
+"#;
+
+#[test]
+fn a_pending_referent_in_a_step_cannot_preempt_target_formation() {
+    super::assert_rule_at(PENDING_REFERENT.as_bytes(), SemanticRule::Inv1, "pending");
+}
+
+#[test]
+fn a_pending_referent_in_a_step_is_checked_after_its_multiplier() {
+    let available = PENDING_REFERENT.replace("ready: pending", "ready: 1_u8");
+    assert_rule_kind(available.as_bytes(), SemanticRule::Prf1, |kind| {
+        matches!(
+            kind,
+            SemanticIssueKind::InvalidSourceProof {
+                reason: "a use multiplier is zero",
+                ..
+            }
+        )
+    });
+    let premise = available.replace("0 times ", "");
+    assert_rule_kind(premise.as_bytes(), SemanticRule::Prf1, |kind| {
+        matches!(kind, SemanticIssueKind::PendingSpawnResult { .. })
+    });
 }
 
 #[test]
