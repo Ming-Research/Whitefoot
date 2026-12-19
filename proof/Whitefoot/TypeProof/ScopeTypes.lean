@@ -824,7 +824,7 @@ private theorem inferred {n : String} (decls : Declarations cx.inv) (locals : Va
   split
   · exact returnsAfter fun _ => returnsAfter fun _ => returnsPure True.intro
   try dsimp only
-  refine returnsBind (loop (P := fun (st : MProd (List Ty) Bool) => ∀ t ∈ st.1, domain cx.sc cx.inv t)
+  refine returnsBind (loop (P := fun (st : List Ty × Bool) => ∀ t ∈ st.1, domain cx.sc cx.inv t)
     ?_ ?_) ?_
   · first
       | simp
