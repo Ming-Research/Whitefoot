@@ -47,8 +47,9 @@ def chainDecls : List (String × Decl) :=
 
 -- OP-9 and TYPE-12's `fields in sequence`: a struct's pair is the sequence
 -- rule over its fields' pairs, read at its arguments, so each `Dk<X>` has X's
--- pair and `D1<u8>` has `u8`'s, (1, 1). Reaching `u8` from `D1<u8>` descends
--- 2^10 fields, each `Dk` doubling its argument's nesting.
+-- pair and `D1<u8>` has `u8`'s, (1, 1). D10 takes one field step to its
+-- argument. Each preceding declaration takes one plus twice the next
+-- count, so the path from `D1<u8>` to `u8` has 2^10 - 1 field steps.
 #guard layoutOf (Inventory.of chainDecls) (prog "D1" [u8]) == some (1, 1)
 -- The properties that follow owned parts reach the same depth.
 #guard decideCopy (Inventory.of chainDecls) [] (prog "D1" [u8])
@@ -206,8 +207,9 @@ def pairValue (a b : Int) : Owned := .agg false 0 (Parts.ofList [some (Owned.int
 #guard (judgeConst2 (Inventory.of pairDecls) genericConsts).accepts
 #guard match (evalConsts (Inventory.of pairDecls) [] genericConsts.items).find? (·.1 == "packet") with
   | some (_, _, v) =>
-    eqValue v (.agg false 0 (Parts.ofList [some (Owned.int 8 false 11),
-      some (.agg false 0 (Parts.ofList [some (pairValue 13 17), some (pairValue 19 23)]))]))
+    let slots := Owned.agg false 0 (Parts.ofList [some (pairValue 13 17), some (pairValue 19 23)])
+    let values := Owned.agg false 0 (Parts.ofList [some (u64V 2), some (u64V 2), some (u64V 0), some slots])
+    eqValue v (.agg false 0 (Parts.ofList [some (Owned.int 8 false 11), some values]))
   | none => false
 
 -- const2-neg-string-for-scalar (reject CONST-2): a STRING is not a scalar's value.

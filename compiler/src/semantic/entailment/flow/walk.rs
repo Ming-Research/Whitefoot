@@ -253,23 +253,138 @@ impl Analyzer<'_, '_> {
         frontier: &mut Vec<FlowEdge>,
     ) -> bool {
         self.frames.scopes.push(Vec::new());
-        let mut continues = true;
-        for statement in statements {
-            if !continues {
-                break;
-            }
-            continues = self.walk_statement(statement, state, frontier);
-            self.reasoning().observe_summary_context(state);
-            for edge in frontier.iter() {
-                self.reasoning().observe_summary_context(&edge.state);
-            }
-        }
+        let continues = self.walk_sequence(statements, state, frontier, true);
         if continues {
             let depth = self.frames.scopes.len() - 1;
             self.exit_frontier_scopes(state, frontier, depth);
         }
         self.frames.scopes.pop();
         continues
+    }
+
+    /// A pending call belongs to this traversal of this block. No pending
+    /// entry crosses an edge out of it [WAIT-3].
+    fn walk_sequence(
+        &mut self,
+        statements: &[CheckedStatement],
+        state: &mut ProofFlowState,
+        frontier: &mut Vec<FlowEdge>,
+        observe_after: bool,
+    ) -> bool {
+        let mut pending: Vec<(usize, usize, ExpressionJudgment)> = Vec::new();
+        for index in 0..=statements.len() {
+            let next = statements.get(index);
+            if next.is_some() {
+                self.observe_inputs(state, frontier);
+            }
+            // Continue, break and block exit keep the separate incoming
+            // states. All other entries see the sealed frontier [ENT-5].
+            if !matches!(
+                next,
+                None | Some(CheckedStatement::Continue { .. } | CheckedStatement::Break { .. })
+            ) {
+                self.seal_frontier(state, frontier);
+            }
+            pending.retain(|(site, start, judgment)| {
+                if *site != index {
+                    return true;
+                }
+                let statement = &statements[*start];
+                if frontier.is_empty() {
+                    self.deliver_result(statement, judgment, state);
+                } else {
+                    for edge in frontier.iter_mut() {
+                        self.deliver_result(statement, judgment, &mut edge.state);
+                    }
+                }
+                false
+            });
+            let Some(statement) = next else { break };
+            self.enter_statement(statement, state);
+            let mut continues = true;
+            let waiting = &self.input.function.waiting;
+            if let CheckedStatement::Let {
+                node_path,
+                binding,
+                value,
+            } = statement
+                && let Some(plan) = waiting
+                    .context_awaits
+                    .iter()
+                    .find(|p| p.statement == *node_path)
+            {
+                let site = plan.proof_index(index, statements);
+                let judgment = self.transfer_expression(value, state, false);
+                self.declare(*binding);
+                pending.push((site, index, judgment));
+            } else if let CheckedStatement::Evaluate { value, .. }
+            | CheckedStatement::DropExpression { value, .. } = statement
+                && waiting.context_starts.contains(statement.statement_path())
+            {
+                // The started context releases this result. There is no
+                // destination or continuation for its caller's facts.
+                self.transfer_expression(value, state, false);
+                self.judge_expression_window_bounds(value, state);
+            } else {
+                continues = self.walk_statement(statement, state, frontier);
+            }
+            if observe_after {
+                self.observe_inputs(state, frontier);
+            }
+            if !continues {
+                return false;
+            }
+        }
+        true
+    }
+
+    fn observe_inputs(&mut self, state: &ProofFlowState, frontier: &[FlowEdge]) {
+        self.reasoning().observe_summary_context(state);
+        for edge in frontier {
+            self.reasoning().observe_summary_context(&edge.state);
+        }
+    }
+
+    /// Deliver direct and variant-conditional facts together [CALL-6].
+    /// The prepared call retains the launch datums and transfer events.
+    fn deliver_result(
+        &mut self,
+        statement: &CheckedStatement,
+        judgment: &ExpressionJudgment,
+        state: &mut ProofFlowState,
+    ) {
+        let CheckedStatement::Let {
+            node_path,
+            binding,
+            value,
+        } = statement
+        else {
+            unreachable!("only a bound spawn has a result to deliver");
+        };
+        // A loop can be the joining statement. Its header needs the
+        // delivered integer's image before the first read in the body.
+        if judgment.reached && let Some(ty) = self.input.affine_binding_type(*binding) {
+            let image = self.vocabulary.new_affine_atom(ty);
+            state.affine.values.insert(*binding, image);
+        }
+        let retain = self.input.needs_result(*binding, value.ty());
+        let mut results = if retain {
+            self.capture_result(node_path, value, state)
+        } else {
+            Vec::new()
+        };
+        if let Some(prepared) = &judgment.prepared_call {
+            self.reasoning()
+                .establish_call_state(value, prepared, state);
+            self.reasoning()
+                .establish_direct_result(node_path, *binding, value, prepared, state);
+        }
+        self.reasoning()
+            .finish_result(value, judgment, &mut results, state);
+        if retain && !results.is_empty() {
+            state.results.insert(*binding, results);
+        }
+        self.judge_expression_window_bounds(value, state);
     }
 
     pub(super) fn declare(&mut self, binding: BindingId) {
@@ -306,6 +421,15 @@ impl Analyzer<'_, '_> {
         expression: &CheckedExpression,
         state: &mut ProofFlowState,
     ) -> ExpressionJudgment {
+        self.transfer_expression(expression, state, true)
+    }
+
+    fn transfer_expression(
+        &mut self,
+        expression: &CheckedExpression,
+        state: &mut ProofFlowState,
+        publish: bool,
+    ) -> ExpressionJudgment {
         let mut judgment = self.judge_expression(expression, state);
         let mut events = Vec::new();
         self.input.collect_expression_kills(expression, &mut events);
@@ -331,7 +455,7 @@ impl Analyzer<'_, '_> {
         } else {
             self.apply_kills(state, &events);
         }
-        if let Some(prepared) = &judgment.prepared_call {
+        if publish && let Some(prepared) = &judgment.prepared_call {
             self.reasoning()
                 .establish_call_state(expression, prepared, state);
         }
@@ -617,35 +741,28 @@ impl Analyzer<'_, '_> {
         self.judge_expression_window_bounds(value, state);
     }
 
-    pub(super) fn walk_statement(
+    fn enter_statement(&mut self, statement: &CheckedStatement, state: &mut ProofFlowState) {
+        // [PAR-1, PAR-2] where this statement's walk begins, so that the
+        // facts a later member's proofs use can be told apart by the
+        // statement that established them.
+        self.output
+            .statement_marks
+            .push(super::super::reliance::StatementMark {
+                path: statement.statement_path().clone(),
+                events: self.vocabulary.derivations.events.len(),
+                nodes: self.vocabulary.derivations.nodes.len(),
+            });
+        if let Some(site) = super::super::reliance::permission_site(statement) {
+            self.judging().judge_permission_separations(site, state);
+        }
+    }
+
+    fn walk_statement(
         &mut self,
         statement: &CheckedStatement,
         state: &mut ProofFlowState,
         frontier: &mut Vec<FlowEdge>,
     ) -> bool {
-        // Every checked statement is a real source action (docs are erased).
-        self.reasoning().observe_summary_context(state);
-        for edge in frontier.iter() {
-            self.reasoning().observe_summary_context(&edge.state);
-        }
-        // Continue and break route the pending inputs to their own sinks.
-        if !matches!(
-            statement,
-            CheckedStatement::Continue { .. } | CheckedStatement::Break { .. }
-        ) {
-            self.seal_frontier(state, frontier);
-        }
-        // [PAR-1, PAR-2] where this statement's walk begins, so that the
-        // facts a later member's proofs use can be told apart by the
-        // statement that established them.
-        self.output.statement_marks.push(super::super::reliance::StatementMark {
-            path: statement.statement_path().clone(),
-            events: self.vocabulary.derivations.events.len(),
-            nodes: self.vocabulary.derivations.nodes.len(),
-        });
-        if let Some(site) = super::super::reliance::permission_site(statement) {
-            self.judging().judge_permission_separations(site, state);
-        }
         match statement {
             CheckedStatement::Let {
                 node_path,
@@ -1138,8 +1255,8 @@ impl Analyzer<'_, '_> {
                 let certificate_sum = if proof.uses.is_empty() || source_failure.is_some() {
                     None
                 } else {
-                    Some(certificate_premises.as_deref().map_or_else(
-                        || Err((SourceProofCertificateFailure::FormationCapacity, 0)),
+                    Some(certificate_premises.as_deref().map_or(
+                        Err((SourceProofCertificateFailure::FormationCapacity, 0)),
                         source_proof_sum,
                     ))
                 };
@@ -1229,7 +1346,9 @@ impl Analyzer<'_, '_> {
                         .iter()
                         .map(|target| target_goal(target, target_right))
                         .chain(
-                            partner.iter().map(|partner| target_goal(partner, partner_right)),
+                            partner
+                                .iter()
+                                .map(|partner| target_goal(partner, partner_right)),
                         )
                         .collect::<Vec<_>>();
                     if goals.is_empty() {
@@ -1395,8 +1514,7 @@ impl Analyzer<'_, '_> {
                             &mut None,
                         );
                         let term = self.vocabulary.returned_value_term(node_path, ordinal, ty);
-                        let image =
-                            image.unwrap_or_else(|| self.vocabulary.new_affine_atom(ty));
+                        let image = image.unwrap_or_else(|| self.vocabulary.new_affine_atom(ty));
                         state
                             .affine
                             .measure_atoms
@@ -1662,13 +1780,7 @@ impl Analyzer<'_, '_> {
                     invariants: invariants.clone(),
                     rebound,
                 });
-                let mut continues = true;
-                for statement in body {
-                    if !continues {
-                        break;
-                    }
-                    continues = self.walk_statement(statement, state, frontier);
-                }
+                let continues = self.walk_sequence(body, state, frontier, false);
                 if continues {
                     self.seal_frontier(state, frontier);
                     self.judge_atomic_exit(node_path, state);
@@ -1938,8 +2050,12 @@ impl Analyzer<'_, '_> {
                 // [FN-1, ENT-5] only breaks resolved to this loop reach its
                 // continuation; an empty join has no continuing path.
                 *state = self.join_with_transport(&breaks, &[]);
-                self.reasoning()
-                    .record_exit_header_losses(state, &breaks, &break_sites, &templates);
+                self.reasoning().record_exit_header_losses(
+                    state,
+                    &breaks,
+                    &break_sites,
+                    &templates,
+                );
                 if !has_breaks {
                     state.entry_images = head_entry_images;
                 }
@@ -2316,13 +2432,7 @@ impl Analyzer<'_, '_> {
                 state.affine.values.insert(binder.binding, value);
             }
         }
-        let mut continues = true;
-        for statement in &arm.body {
-            if !continues {
-                break;
-            }
-            continues = self.walk_statement(statement, &mut state, &mut frontier);
-        }
+        let continues = self.walk_sequence(&arm.body, &mut state, &mut frontier, false);
         if continues {
             let depth = self.frames.scopes.len() - 1;
             // [ENT-5] compiler-derived releases and lexical kills preserve

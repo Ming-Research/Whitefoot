@@ -61,18 +61,16 @@ theorem liveHeld_of_cover {act : ActId} {live : List String} (h : p.covers q = t
   rw [(ov_covers_iff.mp h).1]
   exact hc
 
-theorem apartFromDest_of_cover {d : Option Place} (h : p.covers q = true)
+theorem apartFromDest_of_cover {d : List Place} (h : p.covers q = true)
     (hc : apartFromDest d p = true) : apartFromDest d q = true := by
-  cases d with
-  | none => rfl
-  | some x =>
-    simp [apartFromDest] at hc ⊢
-    exact ov_apart_of_covers hc (ov_covers_refl x) h
+  simp [apartFromDest] at hc ⊢
+  intro x hx
+  exact ov_apart_of_covers (hc x hx) (ov_covers_refl x) h
 
 /-- Each conjunct can be used independently at a step. -/
 theorem WaitingView.parts {v : WaitingView} (h : v.allows p = true) :
     coverHeld v.act v.writes p = true ∧ protectHeld v.refs p = true ∧
-      liveHeld v.act v.live p = true ∧ apartFromDest v.dest p = true := by
+      liveHeld v.act v.live p = true ∧ apartFromDest v.dests p = true := by
   simpa only [WaitingView.allows, Bool.and_eq_true, and_assoc] using h
 
 theorem WaitingView.allows_of_cover {v : WaitingView} (h : p.covers q = true)
@@ -98,7 +96,7 @@ theorem WritesNarrow.keeps (h : WritesNarrow old new) {v : WaitingView}
 /-- Carry the actual destination unchanged, even for a whole primitive
 binding for which the ordinary waiting check needs no separation. -/
 theorem WritesNarrow.apart (h : WritesNarrow old new) {d : Place}
-    (ok : old.all (apartFromDest (some d)) = true) : new.all (apartFromDest (some d)) = true := by
+    (ok : old.all (apartFromDest [d]) = true) : new.all (apartFromDest [d]) = true := by
   refine List.all_eq_true.mpr fun x hx => ?_
   obtain ⟨y, hy, cov⟩ := h x hx
   exact apartFromDest_of_cover cov (List.all_eq_true.mp ok y hy)
@@ -194,7 +192,7 @@ any earlier rebinding in this node. No store reached later is consulted. -/
 theorem UpdatePush.selected (u : UpdatePush R) :
     resolvePlace u.ctx.tc u.ctx.body (R.val u.before u.caller) u.store u.caller.act u.target =
       some (.one u.dest) := by
-  obtain ⟨_, _, hs⟩ := stepBy_next u.step.2.2.2
+  obtain ⟨_, _, hs⟩ := stepBy_next u.step.2.2.2.1
   have run : RunningFrame R.code R.env u.before u.strand u.st u.caller :=
     ⟨u.step.1.2.2.1, (stepStrand_next_shape hs).1, u.step.2.2.1, u.pending, u.mode, u.callers, u.frames⟩
   obtain ⟨fn, j, point, rz⟩ := realizes_at u.step.1.1 run
@@ -206,7 +204,9 @@ theorem UpdatePush.selected (u : UpdatePush R) :
   obtain ⟨c, a, node, here, _, leaves⟩ := stepRealizes_ok rz
   simp only [u.lookup, Option.some.injEq, Prod.mk.injEq] at here
   obtain ⟨rfl, rfl, rfl⟩ := here
-  exact (callArgsMatch_update u.last (stepLeaves_parts leaves).2.2.1).2
+  obtain ⟨_, d, hd, sel⟩ := callArgsMatch_update u.last (stepLeaves_parts leaves).2.2.1
+  rw [(List.cons.inj hd).1]
+  exact sel
 
 /-- For a consumption the selected target of the reference argument
 covers the write. For a copy the comparison reaches the substituted
