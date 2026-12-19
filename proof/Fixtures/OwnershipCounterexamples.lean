@@ -6731,6 +6731,21 @@ def pageUse (whole : Bool) (e : Ev T) : Bool :=
 #guard !callsTyped cells (pageLocal firstPage "Paged<u64>" pageAgain).prog
 #guard !callsTyped cells (pageLocal firstPage "Paged<u64>" pageTake).prog
 
+/-- A reference to a window's part `next` or `free` forms with no declared
+type of the cells: the part has the element's type, and a range of it needs
+a base that is no window [REF-4, TYPE-8]. -/
+def partLocal (t : T) (part : WinPart) : Lowered :=
+  { prog := [{
+      locals := [("w", "Slots<u64>", .own), ("r", t, .ref)]
+      nodes := [
+        nd [.init "w" (.leaf (lit (full [u 7])))] [1],
+        nd [.formRef "r" (at_ "w" [.part "Slots<u64>" part])] [2],
+        nd [.scopeExit [["w", "r"]]] [3],
+        nd [retStatus 0] []] }] }
+
+#guard ["u64", "bool", "Slots<u64>", "Ring<u64>", "Paged<u64>", "Range<u64>", "Array<u64>"].all fun t =>
+  [WinPart.next, .free].all fun part => !callsTyped cells (partLocal t part).prog
+
 /-- A reference to the whole paged window survives the end take. After
 the slot is emptied, the length write is still to come [OP-10]. -/
 def wholeDuringTake : Option (Bool × Bool) := do
