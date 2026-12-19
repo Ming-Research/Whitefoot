@@ -1,0 +1,93 @@
+# Temporary (item 141); removed before the full check.
+# Checks the removal-tail pieces added to the hash-map-bench measurement without
+# building a compiler: the pieces phase names the drain pieces beside the cells,
+# `measure_run.py drain` writes the right statistic for a well-formed drain, and it
+# refuses a drain that lost a pair, a capacity change that grows, a 99th percentile
+# the program does not resolve and a malformed row. Each fake image is a script
+# that prints a fixed drain for the size it is given.
+name: tmp-drain-pieces
+
+on:
+  push:
+    branches: ['wf-try/**']
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  drain:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: The pieces phase names the cells and the drain pieces
+        run: |
+          rows=$RUNNER_TEMP/pieces
+          MEASURE_PHASE=pieces MEASURE_CANDIDATE=$PWD MEASURE_ROWS=$rows bash measure/hash-map-bench
+          cat "$rows"
+          test "$(wc -l < "$rows")" = 25
+          for piece in drain-p99-10000 drain-p99-1000000 drain-max-10000 drain-max-1000000; do
+            grep -qx "$piece" "$rows"
+          done
+          MEASURE_PHASE=pieces MEASURE_CANDIDATE=$PWD MEASURE_ROWS=$rows MEASURE_ARGUMENTS=sizes=1000 bash measure/hash-map-bench
+          test "$(wc -l < "$rows")" = 11
+      - name: The drain statistic of a well-formed drain, and the refusals
+        run: |
+          tools=research/experiments/compiler-compare/measure_run.py
+          dir=$RUNNER_TEMP/fake
+          mkdir -p "$dir"
+          # fake NAME FIRST-ROW-AFTER-SIZE [CAPACITY-ROW ...]: an image printing
+          # "SIZE<TAB>FIRST-ROW" and then each capacity row, tabs between fields.
+          fake() {
+            local name=$1 first=$2
+            shift 2
+            {
+              echo '#!/bin/sh'
+              printf 'printf "%%s\\t%s\\n" "$1"\n' "$first"
+              for row in "$@"; do
+                printf 'printf "%s\\n"\n' "$row"
+              done
+            } > "$dir/$name"
+            chmod 755 "$dir/$name"
+          }
+          tab=$'\\t'
+          fake good "10000${tab}120${tab}450${tab}900${tab}52000" "64${tab}32${tab}7${tab}3000" "32${tab}0${tab}0${tab}800"
+          fake base "10000${tab}120${tab}450${tab}900${tab}2100"
+          fake lost "9999${tab}120${tab}450${tab}900${tab}52000"
+          fake grows "10000${tab}120${tab}450${tab}900${tab}52000" "32${tab}64${tab}7${tab}3000"
+          fake unresolved "10000${tab}120${tab}65536${tab}65536${tab}90000"
+          fake short "10000${tab}120${tab}450${tab}900"
+          cat "$dir/good"
+          "$dir/good" 10000
+          python3 -B "$tools" drain "$dir/good" drain-p99-10000 0 "$dir/rows"
+          cat "$dir/rows"
+          test "$(cat "$dir/rows")" = "wall,4.5e-07"
+          python3 -B "$tools" drain "$dir/good" drain-max-10000 0 "$dir/rows"
+          test "$(cat "$dir/rows")" = "wall,5.2e-05"
+          python3 -B "$tools" drain "$dir/base" drain-max-10000 0 "$dir/rows"
+          test "$(cat "$dir/rows")" = "wall,2.1e-06"
+          refused() {
+            local status=0
+            python3 -B "$tools" drain "$dir/$1" "$2" 0 "$dir/refused" 2> "$dir/err" || status=$?
+            cat "$dir/err"
+            if [ "$status" != 1 ] || [ -e "$dir/refused" ]; then
+              echo "not refused: $1 $2 (status $status)"
+              exit 1
+            fi
+            grep -q "$3" "$dir/err"
+          }
+          refused lost drain-p99-10000 'found'
+          refused grows drain-max-10000 'capacity change 32 -> 64'
+          refused unresolved drain-p99-10000 'does not resolve'
+          refused short drain-max-10000 'output'
+          refused good drain-p50-10000 'no piece of the removal tail'
+          refused good drain-p99-1000 'no piece of the removal tail'
+          echo "unresolved maximum is still a time:"
+          python3 -B "$tools" drain "$dir/unresolved" drain-max-10000 0 "$dir/rows"
+          test "$(cat "$dir/rows")" = "wall,9e-05"
+      - name: The hash-map comparison's own self-test
+        run: python3 -B research/experiments/hash-map-compare/compare.py self-test
