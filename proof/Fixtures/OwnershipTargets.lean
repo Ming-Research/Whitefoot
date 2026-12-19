@@ -2,6 +2,7 @@ import Fixtures.OwnershipTesting
 import Fixtures.OwnershipHeaderTesting
 import Fixtures.OwnershipProbes
 import Whitefoot.OwnProofs.RowEdit
+import Whitefoot.TypeProof.Segments
 
 /-!
 # What a target identity stands for in a frame (part L4, block D's part 5c)
@@ -1070,6 +1071,54 @@ private def roomyRing : Owned := storage 2 3 2 [some (u 2), none, some (u 1)]
    windowStep (storage 5 8 0 ((List.range 5).map fun k => some (u k))) (.page "Paged<u64>" 1)]
   ([[1], [0], [1, 0], [], [2, 0], [1], [4]].map fun ks =>
     (some (slotList ks), some (slotList ks), true, true))
+
+/-! ## One edit below a ring or a run of segments -/
+
+private def editSelections (tc : TypeCells T) (ty : T) (v : Owned)
+    (edit : Path) (replacement : Option Nat) (steps : List (StepR T)) :
+    Option (Bool × List (Option (Bool × List Nat))) := do
+  let act : ActId := ([], 0)
+  let q := Place.binding act "base"
+  let rt := fun r => if r == q.root then some ty else none
+  let before : Store := { roots := [(q.root, .owned v)], acts := [act] }
+  let dest := q.below edit
+  let stop : Row Unit := .finish (.goto ())
+  let row := match replacement with
+    | some n => Row.write dest (.owned (u n)) stop
+    | none => Row.consume dest (fun _ => stop)
+  let .ok after [.access a _] _ := execRow {} row before [] | none
+  guard (a.place == dest && after.get? dest == replacement.map (fun n => .owned (u n)))
+  let selection := fun s step => do
+    let known ← concretize tc Sym.own s act (at_ "base" [step])
+    let mapped ← stepsFrom tc Sym.own s (.one q) [step]
+    guard (known.base? == mapped.base? && known.places == mapped.places)
+    guard (known.base?.all (· == q))
+    let slots ← known.places.mapM fun p => do
+      let k ← p.path.getLast?
+      guard (p == q.below (Layout.slotPath k))
+      pure k
+    return (known.base?.isSome, slots)
+  return ((RowEdit.addressTy tc before rt dest).isSome,
+    steps.map (selection before) ++ steps.map (selection after))
+
+#eval expectEq "one ring edit: rewriting or clearing a sibling slot, or writing the head"
+  [editSelections cells "Ring<u64>" roomyRing (Layout.slotPath 0) (some 9) [.index "Ring<u64>" 0],
+   editSelections cells "Ring<u64>" roomyRing (Layout.slotPath 0) none [.index "Ring<u64>" 0],
+   editSelections cells "Ring<u64>" roomyRing [Layout.head] (some 0) [.index "Ring<u64>" 0]]
+  [some (true, [some (false, [2]), some (false, [2])]),
+   some (true, [some (false, [2]), some (false, [2])]),
+   some (false, [some (false, [2]), some (false, [0])])]
+
+private def editSegmentSelections (edit : Path) (replacement : Option Nat) :=
+  let tc := { (runCells []) with segmentExtent := fun _ => L3.checkedExtent L3.segmentsLengths }
+  editSelections tc "Segments<u64>" (L3.segmentsMake [0, 1, 1] (u 6)) edit replacement [seg 0, seg 1]
+
+#eval expectEq "one segment edit: rewriting or clearing a slot, or writing a boundary"
+  [editSegmentSelections (Layout.slotPath 1) (some 9), editSegmentSelections (Layout.slotPath 1) none,
+   editSegmentSelections [Layout.slots + 1, 1] (some 1)]
+  [some (true, [some (true, []), some (true, [0]), some (true, []), some (true, [0])]),
+   some (true, [some (true, []), some (true, [0]), some (true, []), some (true, [0])]),
+   some (false, [some (true, []), some (true, [0]), some (true, [0]), some (true, [])])]
 
 /-! ## An empty range at the end of a window [WIN-2, REF-4, OP-10]
 
