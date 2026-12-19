@@ -93,7 +93,7 @@ private theorem generic_kind {g : Generic} (valid : SourceRecord.genericParam g 
 /-- The index used by namedTy counts type names alone. Interface
 introductions insert one position per type binder, even when other
 positions of the same introduction are const or function parameters. -/
-private theorem type_count (sc : NameScope)
+theorem type_count (sc : NameScope)
     (valid : ∀ g ∈ sc.d.header.generics, SourceRecord.genericParam g = true) :
     (header sc).count .ty = (typeBinders sc.d.header.generics).length := by
   unfold header expandParams typeBinders
@@ -274,7 +274,7 @@ private theorem written_type {sc : NameScope} {enc : Encoding} (faithful : Encod
     (lr : LookupByRoleOnly) (locals : sc.locals = localsOf sc.d)
     (valid : ∀ g ∈ sc.d.header.generics, SourceRecord.genericParam g = true)
     (typed : DeclarationReports sc) (checks : ApplicationChecks sc)
-    (args : ArgumentsPass sc.pr sc.l3 sc.p) {x : FieldView} (hx : x ∈ sc.d.fields)
+    (source : SourceFormat sc.p) (args : ArgumentsPass sc.pr sc.l3 sc.p) {x : FieldView} (hx : x ∈ sc.d.fields)
     (item : WrittenItem sc none x.site x.ty) (shape : SourceRecord.typeTokens x.ty = true) :
     ArgumentType (Inventory.ofProgram sc.pr sc.l3 sc.p) (boundsOf sc sc.d)
       (elaborate sc sc.d).cparams (elabTy! sc none x.ty) := by
@@ -293,14 +293,14 @@ private theorem written_type {sc : NameScope} {enc : Encoding} (faithful : Encod
       exact noReferenceStored sc _ typed.typing x hx _ read _ List.mem_cons_self b u (same_type _)
     rcases field_item locals valid shape read value with ⟨j, rfl, lt⟩ | ⟨body, single⟩
     · simp [ArgumentType, Applied, Inventory.Applies, Scoped, Ty.namedIn, Ty.paramsIn, Ty.withArgs, lt]
-    have full := checks.1 args
-    obtain ⟨ys, exp⟩ := full.1 none x.site x.ty item
+    obtain ⟨ys, exp⟩ := (checks.complete args source.shape).1 none x.site x.ty item
     have whole := exp
     rw [body] at whole
     obtain ⟨a, ha, part⟩ := expanded_type faithful whole single
     have use : Use sc x.site a := .inr (.inr (.inl ⟨none, x.ty, item, ys, exp, ha⟩))
     rw [← header_consts]
-    exact full.2.2.2 _ _ use _ (.self _) t part
+    exact (checks.kinds args).uses.projectedType _ _ use (source.useBindings (sc := sc) valid _ _)
+      _ (.self _) t part
 
 private theorem source_field {enc : Encoding} (faithful : EncodingFaithful enc)
     (lr : LookupByRoleOnly) (source : SourceFormat p)
@@ -329,7 +329,7 @@ private theorem source_field {enc : Encoding} (faithful : EncodingFaithful enc)
   have tokens : SourceRecord.typeTokens x.ty = true :=
     List.all_eq_true.mp shape.2.2.2.1 x hx
   rw [eq]
-  exact written_type (sc := sc) faithful lr rfl valid typed checks args hx item tokens
+  exact written_type (sc := sc) faithful lr rfl valid typed checks source args hx item tokens
 
 end Kernel.L3.ModuleFields
 

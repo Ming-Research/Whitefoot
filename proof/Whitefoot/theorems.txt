@@ -183,6 +183,17 @@ ConstArgSymbolicIdentity L3 proved constArgSymbolicIdentity
 Chapter6ReadsOnlyInterfaces L3 open
 
 # L3 shared statements and their composition (TypeProof/Interface.lean)
+# TypeProof/ArgumentChecks.lean proves expandedArguments_of from these
+# four checks and the five laws below. The conclusion remains conditional.
+BindingCycleChecks L3 open
+ApplicationReportChecks L3 open
+ArgumentExpansionExists L3 open
+ArgumentKindsAndScope L3 open
+ArgumentNumbering L3 open
+ParameterOrigins L3 open
+ArgumentSubstitution L3 open
+InstantiationArity L3 open
+ArgumentEncoding L3 open
 ExpandedArguments L3 open
 HeapProjection L3 open
 SummaryFixedPoint L3 open
@@ -264,6 +275,8 @@ RootWalksDecide L3 open
 # ConstApplicationSources (#1379), ModuleVerdictSources,
 # InventoryConditionsGiveOnce and WrittenConstsEvaluate (#1318).
 EntryConstChecks L3 open
+# Part 14.4.3 (#1343), TypeProof/FunctionChecks.lean proves
+# entryFunctionChecks_of from ModuleVerdictSources.
 EntryFunctionChecks L3 open
 FullArgumentsRead L3 proved fullArgumentsRead
 EntryRequestsEnumerated L3 proved entryRequestsEnumerated

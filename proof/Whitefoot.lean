@@ -396,7 +396,10 @@ import Whitefoot.Chapter6
 import Whitefoot.TypeProof.Domains
 import Whitefoot.TypeProof.SourceFormat
 import Whitefoot.TypeProof.Expansion
+import Whitefoot.TypeProof.ArgumentScopes
+import Whitefoot.TypeProof.NominalOrigins
 import Whitefoot.TypeProof.Dependencies
+import Whitefoot.TypeProof.ArgumentChecks
 import Whitefoot.TypeProof.SelectedArguments
 import Whitefoot.TypeProof.SelectedItems
 import Whitefoot.TypeProof.SelectedNames
@@ -444,6 +447,7 @@ import Whitefoot.TypeProof.PartTypes
 import Whitefoot.TypeProof.InstanceFiniteness
 import Whitefoot.TypeProof.PartsWalk
 import Whitefoot.TypeProof.EntryConsts
+import Whitefoot.TypeProof.FunctionChecks
 
 /-!
 The model of the redesigned specification in `spec/next/`, one part per
