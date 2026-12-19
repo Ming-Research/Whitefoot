@@ -544,7 +544,7 @@ private def slotsResults (t : Option TyW) : Bool :=
       let sig := match t with
         | some t => { sig with results := [{ name := "result", ty := t }] }
         | none => sig
-      preludeResults cx "slots_new" (cat 800 825) sig
+      preludeResults cx "slots_new" sig
 
 #guard slotsResults none
 #guard !(slotsResults (some (tyN "Hidden")))
