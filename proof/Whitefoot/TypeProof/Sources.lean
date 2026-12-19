@@ -24,9 +24,10 @@ def resultTemplate (inv : Inventory) (nt nc : Nat) (t : Ty) : Bool :=
           | _ => false
     | x => primTy x.text == some x
 
-def preludeResults (cx : TCtx) (n : String) (site : Site) (sig : Modules.Sig) : Bool :=
-  let sc := NameScope.of cx.sc.pr cx.sc.l3 cx.sc.p cx.sc.m cx.sc.f
-    { kind := .func, name := n, header := sig, site }
+/-- Read the results in the signature's own scope, where `callTy` and
+`resultTemplates` read them. -/
+def preludeResults (cx : TCtx) (n : String) (sig : Modules.Sig) : Bool :=
+  let sc := preludeScope cx.sc.pr cx.sc.l3 n sig
   sig.results.all fun x =>
     x.kind != "&" && (elabTy sc none default x.ty).toOption.any
       (resultTemplate cx.inv (typeBinders sig.generics).length (constBinders sig.generics).length)
@@ -51,7 +52,7 @@ def externalAt (cx : TCtx) (i : Nat) (e : Modules.ExprW) : Bool :=
       agrees n args (c.args.filterMap fun x => operand x.2)
     | some (.prelude n) =>
       match cx.sc.l3.prelSig n with
-      | some sig => preludeResults cx n c.site sig
+      | some sig => preludeResults cx n sig
       | none => true
     | _ => true
 

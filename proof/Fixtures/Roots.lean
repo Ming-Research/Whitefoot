@@ -568,7 +568,7 @@ private def templatesOf (p : Program) : List (List Ty) :=
   (moduleDecls p bundleModule).filterMap fun (f, d) =>
     if d.name != "main" then none else
     let cx := (typeDecl (NameScope.of fixtureParams l3Fixture p bundleModule f d) inv).2
-    some (resultTemplates cx boxCall (some (.prelude "box_new")))
+    some (resultTemplates cx (some (.prelude "box_new")))
 
 #guard inputs l3Fixture (boxCaller "S")
 #guard inputs l3Fixture (boxCaller "T")

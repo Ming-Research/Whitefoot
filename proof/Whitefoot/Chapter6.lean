@@ -236,8 +236,9 @@ def callTypeSites (cx : TCtx) (i : Nat) (c : CallW) (sub : Ty → Ty) :
 
 /-- Before substitution a constructor returns the open nominal. A
 function's result uses its own binder indices, even if two actuals have
-the same type or one contains the other. -/
-def resultTemplates (cx : TCtx) (c : CallW) (callee : Option CalleeIs) : List Ty :=
+the same type or one contains the other. A prelude signature is read in
+its own scope, as `callTy` reads it [FN-1, TYPE-6]. -/
+def resultTemplates (cx : TCtx) (callee : Option CalleeIs) : List Ty :=
   let results := fun (sc : NameScope) (xs : List Modules.Param) =>
     xs.filterMap fun x => (paramMT sc x).ownedTy?
   match callee with
@@ -246,10 +247,7 @@ def resultTemplates (cx : TCtx) (c : CallW) (callee : Option CalleeIs) : List Ty
     results (NameScope.of cx.sc.pr cx.sc.l3 cx.sc.p m f d) d.header.results
   | some (.prelude n) =>
     match cx.sc.l3.prelSig n with
-    | some sig =>
-      let sc := NameScope.of cx.sc.pr cx.sc.l3 cx.sc.p cx.sc.m cx.sc.f
-        { kind := .func, name := n, header := sig, site := c.site }
-      results sc sig.results
+    | some sig => results (preludeScope cx.sc.pr cx.sc.l3 n sig) sig.results
     | none => []
   | some (.member r iface name) =>
     match scopeOf cx.sc r iface, iface.members.find? (·.name == name) with
@@ -319,7 +317,7 @@ def bindingSites (cx : TCtx) (i : Nat) (kind : StmtKind) (sub : Ty → Ty)
     | _ => none
   let some c := call | return bindings
   let callee := (Id.run ((resolveCallee cx (some i) c).run {})).1
-  let templates := bindingTemplates cx.inv kind (resultTemplates cx c callee) bindings.length
+  let templates := bindingTemplates cx.inv kind (resultTemplates cx callee) bindings.length
   let args := callTypeSites cx i c sub
   return (indexed bindings).map fun (k, q, site) =>
     let origin : Option Site := do
@@ -379,7 +377,7 @@ def intermediateQuestions (cx : TCtx) (i : Nat) (stmt : StmtW) (sub : Ty → Ty)
             return [(⟨.value (sub t), .exchangeOperand, .call⟩, c.site)]
         return []
       let ts := ownedResultTypes (Id.run ((callTy cx (some i) c).run {})).1.1
-      let templates := resultTemplates cx c callee
+      let templates := resultTemplates cx callee
       let args := callTypeSites cx i c sub
       exchange ++ e.atoms.flatMap (operand dest) ++ (indexed ts).flatMap fun (k, t) =>
         partQuestions cx.inv (sub t) (resultSite cx.inv c.site args templates[k]?)

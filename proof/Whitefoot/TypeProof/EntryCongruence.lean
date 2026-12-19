@@ -721,8 +721,8 @@ private theorem callTypeSitesEq (i : Nat) (c : CallW) (sub : Ty → Ty) :
   simp only [callTypeSites, cxScope, scDecl, scProgram, countEq,
     (expansionAtEq es (declCount cx.sc.p + 1) cx.sc).1]
 
-private theorem resultTemplatesEq (c : CallW) (callee : Option CalleeIs) :
-    resultTemplates (inContext es cx) c callee = resultTemplates cx c callee := by
+private theorem resultTemplatesEq (callee : Option CalleeIs) :
+    resultTemplates (inContext es cx) callee = resultTemplates cx callee := by
   cases callee with
   | none => rfl
   | some k =>
@@ -730,7 +730,7 @@ private theorem resultTemplatesEq (c : CallW) (callee : Option CalleeIs) :
     | source =>
       simp only [resultTemplates, cxScope, scPr, scL3, scProgram, ofEq, paramEq]
     | prelude =>
-      simp only [resultTemplates, cxScope, scPr, scL3, scProgram, scModule, scFile, ofEq, paramEq]
+      simp only [resultTemplates, cxScope, scPr, scL3]
     | member r iface name =>
       simp only [resultTemplates, cxScope, scopeOfEq]
       cases scopeOf cx.sc r iface with
