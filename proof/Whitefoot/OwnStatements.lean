@@ -420,30 +420,24 @@ end
 
 /-- Whether each self-tail call of a program's bodies is followed by its
 transfer, which consumes the argument temporaries the call writes: in its node
-only scope exits come after it, the node has no backedge, and every node its
-step goes on at is the transfer alone. -/
+only scope exits come after it (`tailCallEnds`, which the node's form also
+asks), the node has no backedge, and every node its step goes on at is the
+transfer alone. -/
 def tailCallsTransfer {Ty : Type} (prog : Program Ty) : Bool :=
   prog.all fun b =>
     b.nodes.all fun node =>
-      let isTail := fun (e : Ev Ty) =>
-        match e with
-        | .call _ _ _ _ true => true
-        | _ => false
-      match node.evs.findIdx? isTail with
-      | none => true
-      | some i =>
-        (node.evs.drop (i + 1)).all (fun e =>
-          match e with
-          | .scopeExit _ => true
-          | _ => false) &&
+      tailCallEnds node.evs &&
+        match node.evs.findIdx? Ev.isTailCall with
+        | none => true
+        | some _ =>
           node.back.isNone && !node.succ.isEmpty &&
-          node.succ.all fun k =>
-            match b.nodes[k]? with
-            | some n =>
-              (match n.evs with
-               | [.transfer ..] => true
-               | _ => false)
-            | none => false
+            node.succ.all fun k =>
+              match b.nodes[k]? with
+              | some n =>
+                (match n.evs with
+                 | [.transfer ..] => true
+                 | _ => false)
+              | none => false
 
 /-- Whether every binding a scope exit of a program's bodies lists is one its
 body declares, so that no scope exit ends a temporary, which a release, a

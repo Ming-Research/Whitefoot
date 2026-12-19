@@ -2128,7 +2128,31 @@ termination event. Neither step creates a cleanup event.
 The [table check before the proof](https://github.com/Ming-Research/Whitefoot/actions/runs/49013971251/job/150759620516)
 reported the missing theorem. The [proof check](https://github.com/Ming-Research/Whitefoot/actions/runs/49015436709/job/150764349760)
 accepted the original statement and checked the standard axiom bound.
-`MemberBirths`, `MemberOtherSteps` and the induction remain open.
+
+**Birth proof (#1134).** `ConcurrencyProof/MemberBirths.lean` proves
+`MemberBirths` directly. `ReachableWellFormed` bounds each non-root
+strand id below its origin's start count, so the next id is free,
+including when the running frame's origin differs from the strand
+executing it. The walk over every kind of step (`StepWalk`) carries the
+old keys and each new taken member's record through a step of any
+source. Appending the rest of the batch preserves a new child's lookup.
+Updating the starter preserves it too because the starter was already
+present. The committed successor supplies both endpoints of the child's
+zero-step solo execution. The host's production and termination add no
+key, so each new taken key comes from a strand's step, as `MemberStart`
+requires. At the step in `MemberSite.Occurs` the overlap choice is
+taken, and that step adds only taken keys.
+
+The [table check before the proof](https://github.com/Ming-Research/Whitefoot/actions/runs/49013973970/job/150759624696)
+reported only the missing `Kernel.memberBirths`. The
+[proof check](https://github.com/Ming-Research/Whitefoot/actions/runs/49015644987/job/150764999152)
+passed with the statement over strand steps and only the standard Lean
+axioms. The statement now covers steps of any source (`stepAt`), and the
+proof follows the walk instead of its own case analysis of the step
+function.
+
+`MemberOtherSteps` and the induction supplying `MemberPrefixPositions`
+remain open.
 
 ## 8. The table
 
@@ -2138,9 +2162,9 @@ statements it rests on and leaves `X` open, as `inputsDetermineContexts_of`
 does; block Z writes `theorem x : X := x_of s₁ …` when the premises are
 proved. No row is filled by a conditional proof, so a cycle of conditional
 proofs fills nothing, and the table's format does not change. Block Z
-(item 822) fills the rows that depend on part L1's `ReachableWellFormed`
-once item 777 proves it and the other premises hold. A proof that discharges
-all its own premises, such as `memberObjectPlaces` or `memberFactsRestrict`,
-fills its row directly. Block A groups the rows of part L12 by block under
-comment lines that name each block's item and file, as part L9's rows
-are grouped.
+(#822) fills the rows that depend on part L1's `ReachableWellFormed`
+once that statement (#777) and their other premises are proved.
+Proofs that discharge all their own premises, such as `memberObjectPlaces`,
+`memberFactsRestrict` and `memberBirths`, fill their rows directly.
+Block A groups the rows of part L12 by block under comment lines that
+name each block's item and file, as part L9's rows are grouped.

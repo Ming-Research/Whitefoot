@@ -345,13 +345,14 @@ RowEventsAgree L4 open
 RowEventsAgreeShared L4 open
 HeldFitsWithHoles L4 proved heldFitsWithHoles
 
-# #921 OwnProofs/RowEstablished.lean, block D, part 4a
-RowLiveFit L4 open
-RowEntryTargetsFit L4 open
-RowTemporariesFit L4 open
+# #921 OwnProofs/RowEstablished.lean, block D, part 4a: the three fits, and
+# RowHeldWellFormed from part 5c4c3's RowPrefixReferences at the row's end.
+RowLiveFit L4 proved rowLiveFit
+RowEntryTargetsFit L4 proved rowEntryTargetsFit
+RowTemporariesFit L4 proved rowTemporariesFit
 RowEntriesApart L4 open
 RowEntriesTyped L4 open
-RowHeldWellFormed L4 open
+RowHeldWellFormed L4 proved rowHeldWellFormed
 RowEntryHolder L4 open
 
 # #1516, block D, part 4's last binding: the selection a last binding
@@ -663,7 +664,7 @@ MemberJoinOrder L12 open
 MemberJoinTransfers L12 open
 # Machine facts used by the prefix induction, #1133, #1134 and #1135 respectively.
 MemberFactsRestrict L12 proved memberFactsRestrict
-MemberBirths L12 open
+MemberBirths L12 proved memberBirths
 MemberOtherSteps L12 open
 # #1132 proves the family. #1035 projects it in ConcurrencyProof/MemberPrefixes.lean.
 MemberPrefixPositions L12 open
