@@ -165,6 +165,14 @@ private theorem initializerStages (sc : NameScope) (inv : Inventory) :
   obtain ⟨found, st⟩ := pair
   repeat' first | exact ok | stage_step
 
+private theorem boundStages (sc : NameScope) (inv : Inventory) (d : DeclView) :
+    Stages (applicationBoundFaults sc inv d) := by
+  intro x hx
+  unfold applicationBoundFaults at hx
+  dsimp only at hx
+  obtain ⟨_, _, rfl⟩ := List.mem_map.mp hx
+  exact .inr rfl
+
 private theorem argumentStages (sc : NameScope) (inv : Inventory) (typed : List Staged)
     (h : Stages typed) : Stages (argumentReports sc inv typed) := by
   unfold argumentReports
@@ -173,6 +181,7 @@ private theorem argumentStages (sc : NameScope) (inv : Inventory) (typed : List 
     | with_reducible exact constStages _
     | with_reducible exact groupStages _ _
     | with_reducible exact applicationStages _ _
+    | with_reducible exact boundStages _ _ _
     | with_reducible exact entryArgStages _ _
     | with_reducible exact bindingStages _ _
     | with_reducible exact entryStages _ _

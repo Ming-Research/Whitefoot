@@ -1776,4 +1776,22 @@ private def badBinding : List ItemView :=
       ((0, 2), { argument := cat 68 69 })] }]
   [(cat 68 69, "condition 1")]
 
+-- `struct H<T: Int> { item: Option<N<T>> }`: the forwarded T is judged
+-- by its own bound, which admits it [FN-2 condition 2].
+#eval checkFn2Sites [.decl {
+    kind := .struct, name := "H", site := cat 32 76,
+    header := { generics := [{ name := "T", bound := some "Int" }] },
+    fields := [{ name := "item", ty := tyN "Option" [tyN "N" [tyN "T"]], site := cat 48 72 }],
+    argumentSites := [((0, 0), { argument := cat 54 71 }), ((0, 1), { argument := cat 61 70 }),
+      ((0, 2), { argument := cat 63 64 })] }] []
+
+-- `fn f<T>()` and `fn g() { f::<N<f64>>(); }`: N<f64> is written at
+-- [210,216) inside the call's type arguments, root 1 after g's result.
+#eval show IO Unit from do
+  let .decl g := unitGeneric "g" [] 200 [callStmt "f" [tyN "N" [tyP "f64"]] 202]
+    | throw (IO.userError "g is a declaration")
+  checkFn2Sites [unitGeneric "f" [{ name := "T" }] 100,
+      .decl { g with argumentSites := [((1, 1), { argument := cat 210 216 })] }]
+    [(cat 210 216, "condition 2")]
+
 end Kernel.Modules.Fixtures.Chapter6Testing

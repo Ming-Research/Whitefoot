@@ -161,39 +161,32 @@ def hasRuntimeCapacity (id : DeclId) : Bool :=
 -- spec FN-2 5309c5081bc7e52c
 -- spec FN-2 1d9908eb631b1202
 mutual
-/-- Check the type and const counts at every nominal before pairing type
-arguments with bounds [FN-2]. When the written applications supply the
-arity reports, a mismatch still prevents that pairing. -/
-def instantiationReports (inv : Inventory) (ctx : List Bound) (site : Site)
-    (reportArity : Bool) : Ty → List Rejection
+/-- FN-2's conditions 1 and 2 on every nominal an elaborated type holds: its
+arguments agree with the declaration's parameters in count and kind, only a
+runtime capacity being omitted [TYPE-12], and each type argument is admitted
+by its parameter's bound. A module reports both at the written application
+instead (`applicationFaults` and `applicationBoundFaults`), because an
+elaborated type keeps no site for its nested arguments. -/
+def instantiationFaults (inv : Inventory) (ctx : List Bound) (site : Site) : Ty → List Rejection
   | .named d ts cs =>
     let own := match inv.find? d with
       | some decl =>
         if decl.tparams.length != ts.length ||
             (cs.length != decl.cparams && !(cs.isEmpty && hasRuntimeCapacity d)) then
-          if reportArity then
-            [condRej "FN-2" 1 site [d.text, s!"{decl.tparams.length} type and {decl.cparams} const parameters",
-              s!"{ts.length} type and {cs.length} const arguments"]]
-          else []
+          [condRej "FN-2" 1 site [d.text, s!"{decl.tparams.length} type and {decl.cparams} const parameters",
+            s!"{ts.length} type and {cs.length} const arguments"]]
         else
           ((decl.tparams.zip ts).filterMap fun (b, t) =>
             if b.admits inv ctx t then none else some (condRej "FN-2" 2 site [d.text, reprStr b, t.text]))
       | none => []
-    own ++ instantiationReportsList inv ctx site reportArity ts
-  | .run _ e => instantiationReports inv ctx site reportArity e
+    own ++ instantiationFaultsList inv ctx site ts
+  | .run _ e => instantiationFaults inv ctx site e
   | _ => []
 
-def instantiationReportsList (inv : Inventory) (ctx : List Bound) (site : Site)
-    (reportArity : Bool) : List Ty → List Rejection
+def instantiationFaultsList (inv : Inventory) (ctx : List Bound) (site : Site) : List Ty → List Rejection
   | [] => []
-  | t :: ts =>
-    instantiationReports inv ctx site reportArity t ++ instantiationReportsList inv ctx site reportArity ts
+  | t :: ts => instantiationFaults inv ctx site t ++ instantiationFaultsList inv ctx site ts
 end
-
-/-- Check counts and bounds on an elaborated type, including nested
-applications [FN-2]. Only a runtime capacity may be omitted [TYPE-12]. -/
-def instantiationFaults (inv : Inventory) (ctx : List Bound) (site : Site) (t : Ty) : List Rejection :=
-  instantiationReports inv ctx site (reportArity := true) t
 
 /-! ## Places -/
 
@@ -1154,35 +1147,28 @@ def type8Faults (inv : Inventory) (position : Option String) (site : Site) (t : 
 def type8ParameterPosition (p : Param) : Option String :=
   if p.kind == "&" then none else some "value parameter"
 
-/-- An elaborated header type gives TYPE-8 and FN-2 bound reports.
-`applicationFaults` reports FN-2 condition 1 once where the application
-is written. A nested type can come from a binding in another declaration,
-and the elaborated type retains neither its site nor the argument order. -/
-def headerTypeFaults (inv : Inventory) (ctx : List Bound) (position : Option String)
-    (site : Site) (t : Ty) : List Rejection :=
-  type8Faults inv position site t ++ instantiationReports inv ctx site (reportArity := false) t
-
-/-- Elaborate header and field types, emitting lookup failures and the
-reports from each elaborated type. -/
+/-- Elaborate header and field types, emitting lookup failures and each
+type's TYPE-8 reports. FN-2 is judged where each nominal is written, since
+a type a binding supplies carries no site of its own. -/
 def headerFaults (cx : TCtx) : TM Unit := do
   let d := cx.sc.d
   let site := d.site
   for x in d.header.params do
     match ← cx.elab none site x.ty with
     | some t =>
-      for r in headerTypeFaults cx.inv cx.bounds (type8ParameterPosition x) site t do
+      for r in type8Faults cx.inv (type8ParameterPosition x) site t do
         emit .semantic r
     | none => pure ()
   for x in d.header.results do
     match ← cx.elab none site x.ty with
     | some t =>
-      for r in headerTypeFaults cx.inv cx.bounds (some "result") site t do
+      for r in type8Faults cx.inv (some "result") site t do
         emit .semantic r
     | none => pure ()
   for f in d.fields do
     match ← cx.elab none f.site f.ty with
     | some t =>
-      for r in headerTypeFaults cx.inv cx.bounds (some (if f.payload then "payload field" else "field")) f.site t do
+      for r in type8Faults cx.inv (some (if f.payload then "payload field" else "field")) f.site t do
         emit .semantic r
     | none => pure ()
   for g in d.header.generics do

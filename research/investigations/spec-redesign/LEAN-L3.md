@@ -1402,8 +1402,6 @@ In `Option<Cap>` and in `Option<Arg>` with a later binding `Arg : I<Cap>`,
 the elaborated field reported the missing argument again at the field.
 `applicationFaults` now gives the sole FN-2 condition 1 report for
 these types. It visits the written `Cap` in the field or the binding.
-The header still checks counts before pairing arguments with bounds,
-and the standalone type judgment still reports both conditions.
 
 A function's parameter and result types take the same path. The probes
 for `fn f(x: Cap)`, `fn f() -> r: Cap` and `fn f(x: Option<Arg>)` with
@@ -1414,6 +1412,21 @@ heads of parameter and result types
 All three failed with an extra report at `f` when the header again
 reported counts for them
 ([run 50476224257](https://github.com/Ming-Research/Whitefoot/actions/runs/50476224257/job/155748148232)).
+
+**Bounds.** Condition 2 had the same fault. Beside `struct N<T: Int> {}`,
+the header reported `N<f64>` at the whole field in
+`struct H { item: Option<N<f64>> }` and at the whole function in
+`fn f(x: N<f64>)`. It reported `binding Arg : I<N<f64>> {}` only through a
+field that expands `Arg`, and there at that field. With no such field the
+binding was accepted. The four probes under “FN-2 report sites of
+condition 2” failed in the same way before and after the count correction
+([run 50490422070](https://github.com/Ming-Research/Whitefoot/actions/runs/50490422070/job/155791641947),
+[run 50490424291](https://github.com/Ming-Research/Whitefoot/actions/runs/50490424291/job/155791648130)).
+`applicationBoundFaults` now judges condition 2 at the heads
+`applicationFaults` reads, with the same site and `boundFaults` in the
+writing declaration's bounds. Header types give only TYPE-8 reports.
+`instantiationFaults` remains the judgment of one elaborated type, with
+both conditions, and the arity and bound statements read it.
 
 **Order.** Inside a nominal, splitting types from consts loses their
 interleaving. `Array` with children `[unit, 1]` and `[1, unit]` gives
