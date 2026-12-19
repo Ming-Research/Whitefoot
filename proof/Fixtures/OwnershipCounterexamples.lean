@@ -7610,6 +7610,15 @@ private def directSliceAfterSwap : Lowered :=
   [("realizes", "function 0 node 1: what it leaves"), ("RowEventsAgree", "function 0 node 1"),
     ("FrameAgrees", "function 0 node 2")]
 
+#eval do
+  let ring := indexAfterSwap 3 2
+  let observe := fun l => (premisesBesideAcceptance l, factsHoldAt l (fun _ => true),
+    rejectionsOf l, (checkRun l).of "realizes")
+  expectEq "formation bounds after a storage exchange"
+    (observe directSliceAfterSwap, observe ring)
+    ((true, true, ["REF-4 at node 1"], ["function 0 node 1: what it leaves"]),
+      (true, true, ["OP-4 at node 4"], ["function 0 node 4: what it leaves"]))
+
 /-- Page zero is selected through a reference rebound earlier in the row.
 The entry binding names a one-element window. -/
 def pageAfterRebind (target : String) : Lowered :=
