@@ -2496,7 +2496,7 @@ private theorem live {C P : Type} [Code C P] (d : RowContext C P Ty) :
   rw [eqi] at htl
   have hf := Creation.formed_at hform d.body ins d.atNode
   simp only [nodeFormed, Bool.and_eq_true, List.all_eq_true] at hf
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨hmid, -⟩, htt⟩, hproj⟩, -⟩, hvals⟩, -⟩, href⟩, hlive⟩ := hf
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨hmid, -⟩, -⟩, htt⟩, hproj⟩, -⟩, hvals⟩, -⟩, href⟩, hlive⟩ := hf
   -- The facts the walk over the node's events reads.
   have hinv : RInv (ctxAt d.R.tc (d.R.pr d.fn) d.b d.j) d.input :=
     ⟨htl, hlive, FirstEvent.declared_at hnames htyped d.body hj ins⟩

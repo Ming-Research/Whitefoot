@@ -284,13 +284,15 @@ def runChecks (L : Lowered) : Bool :=
   let r := checkRun L
   traceChecks L r && realizedThroughout r
 
-def runPremises (L : Lowered) : Bool := L.facts.isEmpty && premisesHold L && runChecks L
+def runPremises (L : Lowered) : Bool :=
+  L.facts.isEmpty && L.nodeFacts.isEmpty && premisesHold L && runChecks L
 
 /-- Even when the row passes the wrong reference, require the program
 premises and a complete trace. The findings identify the failing step. -/
 def argumentFindings (L : Lowered) : Option (List Finding) :=
   let r := checkRun L
-  if L.facts.isEmpty && premisesHold L && traceChecks L r && r.machine.ended.isSome && r.releasedOnce then some r.findings
+  if L.facts.isEmpty && L.nodeFacts.isEmpty && premisesHold L && traceChecks L r &&
+      r.machine.ended.isSome && r.releasedOnce then some r.findings
   else none
 
 /-- Does this caller node resume here and cover the write in the current store? -/
