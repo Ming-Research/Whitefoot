@@ -99,11 +99,13 @@ def rows : List TRow := [
   { name := "Slots<Box<u64>>", elem := some "Box<u64>", window := true,
     rangeKind := some .contiguous },
   { name := "Array<u64>", copy := true, elem := some "u64", rangeKind := some .contiguous },
+  { name := "ArrayPair", copy := true, fields := ["Array<u64>", "Array<u64>"] },
   { name := "Array<u8>", copy := true, elem := some "u8", rangeKind := some .contiguous },
   { name := "Range<u8>", copy := true, elem := some "u8", rangeKind := some .contiguous },
   { name := "Range<u64>", copy := true, elem := some "u64", rangeKind := some .contiguous },
   { name := "Range<Slots<u8>>", elem := some "Slots<u8>", rangeKind := some .contiguous },
   { name := "Paged<u64>", elem := some "u64", window := true, rangeKind := some .run, pageSize := 4 },
+  { name := "PagedPair", fields := ["Paged<u64>", "Paged<u64>"] },
   { name := "Run<u64>", elem := some "u64", rangeKind := some .run },
   { name := "Ring<u64>", elem := some "u64", window := true, ring := true },
   { name := "Ring<Shared>", elem := some "Shared", window := true, ring := true },
@@ -135,6 +137,7 @@ def rows : List TRow := [
   { name := "SlotChoice", variants := [["Slots<u64>"], ["Ring<u64>"]] },
   { name := "ChoicePair", fields := ["SlotChoice", "SlotChoice"] },
   { name := "BoxHandle", fields := ["Box<u64>", "Shared"] },
+  { name := "NestedHandles", fields := ["BoxHandle", "Shared"] },
   { name := "Either", variants := [["Slots<u8>"], ["u64"]] },
   { name := "Ring<Slots<u64>>", elem := some "Slots<u64>", window := true, ring := true },
   { name := "PairE", fields := ["E", "E"] },
@@ -245,6 +248,7 @@ the program's events name only by the places they read. -/
 structure Lowered where
   prog : Program T
   facts : List (Nat × Query T) := []
+  nodeFacts : List (Pt × Query T) := []
   patch : List (Pt × (Row Pt → Row Pt)) := []
   consts : List (String × Owned) := []
   /-- The test of the guard of the atomic statement whose binding is the
@@ -270,8 +274,10 @@ def patchRow (f : Place → Held → Held) (g : Control Pt → Control Pt) : Row
   | .outside why => .outside why
   | .finish c => .finish (g c)
 
-/-- The derivation at node `j` of function `fn`: the facts listed for `fn`. -/
-def Lowered.pr (L : Lowered) (fn : Nat) (_ : Nat) (q : Query T) : Bool := L.facts.contains (fn, q)
+/-- The derivation gives the function's facts and those specific to this node.
+A bound on a reference may hold only at the node where it is used. -/
+def Lowered.pr (L : Lowered) (fn j : Nat) (q : Query T) : Bool :=
+  L.facts.contains (fn, q) || L.nodeFacts.contains ((fn, j), q)
 
 /-- Go on from the value of a captured symbol: the binding it is read from,
 or, for a literal, its own number. -/
@@ -458,6 +464,11 @@ def evRow (c : Ctx T) (b : Body T) (act : ActId) (st : AState T) (k : Nat) (e : 
         | .displaces =>
           .read q fun old => .write (Place.binding act (tempName "old" k)) old (.write q (srcValue s hs) next)
         | _ => .write q (srcValue s hs) next
+  | .swap p q =>
+    if e.valueWrites.any b.isRef then .outside "an exchange of reference bindings" else
+    resolveRow b act p fun left => onePlace left fun x =>
+      resolveRow b act q fun right => onePlace right fun y =>
+        .read x fun a => .read y fun d => .write x d (.write y a next)
   | .read p => resolveRow b act p fun sel => onePlace sel fun q => .read q fun _ => next
   | .formRef r p => resolveRow b act p fun sel => .write (Place.binding act r) (heldOf sel) next
   | .formRange r base lo hi =>

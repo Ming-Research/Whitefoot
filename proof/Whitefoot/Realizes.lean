@@ -123,8 +123,12 @@ def siblingReleases (c : Ctx Ty) (p : RPlace Ty) : List (Loc Ty × Ty) :=
               (List.range fs.length).filterMap fun k =>
                 if k == i then none else (fs[k]?).map fun w => (.path ⟨.binding x, pre ++ [.payload v k]⟩, w)
             | _ => []
+          -- Descend where this field occurs in the enclosing walk [STOR-3].
+          let i := match s with
+            | .field i | .payload _ i => i
+            | _ => 0
           match stepTy c.tc u s with
-          | some w => sib ++ go w (pre ++ [s]) rest
+          | some w => sib.take i ++ go w (pre ++ [s]) rest ++ sib.drop i
           | none => sib
       go t [] p.steps ++ [(bindingLoc x, t)]
     | none => []
@@ -403,6 +407,27 @@ def Ev.valueWrites : Ev Ty → List String
   | .joinOne x => [x]
   | _ => []
 
+/-- Search for a whole write of `x` without building the suffix's list of writes. -/
+def writesBinding (events : List (Ev Ty)) (x : String) : Bool :=
+  events.any fun e => e.valueWrites.contains x
+
+omit [DecidableEq Ty] in
+theorem writesBinding_iff (events : List (Ev Ty)) (x : String) :
+    writesBinding events x = true ↔ (events.flatMap Ev.valueWrites).contains x = true := by
+  simp only [writesBinding, List.any_eq_true, List.contains_iff_mem, List.mem_flatMap]
+
+/-- A field move leaves the rest of its owner in place for the releases at
+the end of this step. No event may fill that binding again in this step,
+including the event whose operand moved the field. The construct table can
+hold a right side in a fresh binding across the releases and reinitialize
+the old binding in the following node [WIN-3, OWN-17, SET-1]. -/
+def releasesBeforeReuse (c : Ctx Ty) : List (Ev Ty) → Bool
+  | [] => true
+  | e :: es =>
+    (e.operands.all fun
+      | .use p .move => p.steps.isEmpty || !(ownRoot c p).any (writesBinding (e :: es))
+      | _ => true) && releasesBeforeReuse c es
+
 /-- A place that binds a reference may have a referent step only through
 the reference variable at its root [TYPE-7, REF-1]. Resolution replaces that
 step with the variable's targets, so every remaining step stays under its
@@ -457,6 +482,8 @@ a reference may have a referent step only where resolution replaces it
 both every binding live on entry [OWN-17] and every binding an event writes
 whole with a value (`Ev.valueWrites`). This includes a name first bound
 in a return node, where there is no successor to check it on entry. A
+field move's owner is not written again in its node, so its releases read
+the old value (`releasesBeforeReuse`) [WIN-3]. A
 transfer is its node's only event: the releases of the scopes a tail call
 leaves are made before the parameters are handed over, and nothing comes
 between them and the handover [FN-10], so a scope exit ends the node before
@@ -473,8 +500,8 @@ def nodeFormed (c : Ctx Ty) (st : AState Ty) (evs : List (Ev Ty)) : Bool :=
     match evs.getLast? with
     | some (.scopeExit _) | none => true
     | some e => !e.endsStep || (nodeReleases c st evs).1.isEmpty
-  evs.dropLast.all (fun e => !e.endsStep) && lastReleases && temporariesTyped c st evs &&
-    evs.all (Ev.projectionsFormed c.body) &&
+  evs.dropLast.all (fun e => !e.endsStep) && lastReleases && releasesBeforeReuse c evs &&
+    temporariesTyped c st evs && evs.all (Ev.projectionsFormed c.body) &&
     (evs.all fun e => !(e.operands.any (namesRefAsValue c))) &&
     (evs.all fun e => e.valueWrites.all c.body.isOwn) &&
     (!evs.any Ev.standsAlone || evs.length == 1) &&
@@ -2326,12 +2353,23 @@ def nodeAt? (tc : TypeCells Ty) (prog : Program Ty) (pr : Nat → Nat → Query 
     | some st0, some node => some ({ tc, pr := pr fn, body := b, node := j, counted := countedAt b j }, st0, node)
     | _, _ => none
 
+/-- The reference argument captured in temporary `x`, and the state in
+which the call forms it. Self calls use the enclosing signature, so each
+argument index has the same mode at every capture [FN-10]. -/
+def capturedRef? (c : Ctx Ty) (st0 : AState Ty) (evs : List (Ev Ty)) (x : String) :
+    Option (AState Ty × RPlace Ty) := do
+  guard (isArgName x)
+  let (sa, args) ← tailCallArgs c st0 evs
+  let i ← (List.range args.length).find? (tempName "arg" · == x)
+  let .ref p ← args[i]? | none
+  return (sa, p)
+
 /-- Whether a step's own actions are its node's accesses and control,
 judged against the state `st0` on entry to the node. A claim [SHARE-3]
-cannot stand for a reference formation [REF-1] or write a reference.
-Check what it wrote even if the binding leaves scope in this row. A claim
-that writes nothing still cannot bind a reference parameter at a transfer
-[FN-10]. Its old binding may have ended even if the target is unchanged.
+cannot write a reference, even if the binding leaves scope in this row.
+It records no binding. A formation [REF-1], capture of a reference argument
+and handoff to its parameter [FN-10] each need a new binding even if the
+target stays the same.
 Each access is at the written place of its node's access as the step
 resolves it then (`accessesHeld`), and at a place its locations select
 (`accessesMatch`), each in the store `before` gives for it, the store the
@@ -2339,10 +2377,15 @@ accesses before it leave. -/
 def stepActs {P : Type} (c : Ctx Ty) (fn : Nat) (prog : Program Ty) (nodeOf : P → Option (Nat × Nat))
     (frames : List (Frame P)) (val : Valuation) (st : Store) (act : ActId) (before : Nat → Option Store) (st0 : AState Ty) (node : Node Ty)
     (store : Store) (evs : List RowEvent) (ctl : Control P) : Bool :=
+  let capturesRef := fun (q : Place) =>
+    match q with
+    | ⟨.binding a x, []⟩ => a == act && (capturedRef? c st0 node.evs x).isSome
+    | _ => false
   (evs.all fun
     | .access a value =>
       !a.claim || ((value.bind Held.targets).isNone &&
         !(node.evs.any (fun e => e.boundRefs.any fun x => a.place == Place.binding act x) ||
+          capturesRef a.place ||
           (node.transfers && c.body.params.any fun (x, _, mode) =>
             mode == .ref && a.place == Place.binding act x)))
     | .refBind .. => true) &&
