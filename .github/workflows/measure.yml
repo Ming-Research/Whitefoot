@@ -2,14 +2,11 @@
 # b9974d50bbe7b68e0d589bd19a60e4fc9dd87a26, `.github/workflows/measure.yml`), this
 # note added: the engine's convention for a project's measurements, which names
 # no project. Its paths, `measure/<name>` for a measurement's script and
-# `ci/measure.py` for the harness, and its inputs are the engine's, so a change
-# to them follows the engine's file and is made there first. Whitefoot's measurements are
-# declared in wf-agents.toml (`[ci.measure.<name>]`) and written under `measure/`.
-# It differs from the engine's file in one step, which was changed here first and
-# which the engine's repository follows: the step that makes the scratch directory
-# names it by the runner (`whitefoot-measure-<runner>`) and removes only that
-# path, where the engine's copy removes every `wf-agents-measure-*` directory of
-# the machine, which deletes the directory of a job that is running.
+# `ci/measure.py` for the harness, and its engine-supplied inputs follow the engine's
+# measurement interface and change there first. Whitefoot's measurements are declared in wf-agents.toml
+# (`[ci.measure.<name>]`) and written under `measure/`.
+# Whitefoot names its scratch directory by the runner and stages optional research
+# details from it after timing.
 name: measure
 
 # The project's measure workflow, which every measurement `[ci.measure.<name>]` of wf-agents.toml names: what an
@@ -40,6 +37,17 @@ name: measure
 # metric the measurement wrote, a row for each round, piece and side. `took` is each run's seconds by the clock. A run
 # that a measurement or the harness refuses fails, saying why, and uploads nothing.
 #
+# A measurement can select research details by writing public files directly in `$MEASURE_SCRATCH/../details/`, shared
+# by its sides for one slice. After timing succeeds, the workflow uploads the timing CSV. When the request sets
+# `publish_details` to `yes`, the workflow stages regular, non-hidden files and uploads them in
+# `measurement-details` before removing scratch. Files with a double quote, colon, angle bracket, vertical bar,
+# asterisk, question mark, carriage return or line feed in the name are skipped
+# with a warning. Files should identify the side, phase and, for timed details, round and piece. Download the artifact
+# from the slice's GitHub Actions run, whose ID the engine keeps in `timed.run_id`, within the repository's artifact
+# retention period. The workflow uses the earlier of the engine's slice deadline and the GitHub job time limit,
+# allowing time for staging, upload and job finalization. A missing or invalid engine deadline, insufficient time,
+# and a staging or upload failure produce warnings.
+#
 # It runs only by hand, which only someone who may write to the repository can ask for, and always on the main branch's
 # file, never on a work's own copy, as the fast workflow does. The run's name holds the value only the request that
 # asked for it knows (`call`), by which the engine finds it, and the machine the engine picked (`runner`), by which it
@@ -68,6 +76,16 @@ on:
         description: What the request asks of the measurement, which the measurement reads; empty for nothing
         required: false
         default: ''
+      publish_details:
+        description: Set to yes to publish the research details the measurement selects
+        type: string
+        required: false
+        default: ''
+      deadline_ms:
+        description: Earliest engine cancellation time, in milliseconds since the Unix epoch, for optional details
+        type: string
+        required: false
+        default: ''
       first:
         description: The number of the slice's first round, from 1
         required: true
@@ -90,8 +108,10 @@ jobs:
     runs-on: [self-hosted, "${{ inputs.runner }}"]
     # Equal to the longest `too_long` of the measurements in wf-agents.toml, the time all the slices of one may take
     # together, which no one slice passes.
-    timeout-minutes: 60
+    timeout-minutes: &job_minutes 60
     env:
+      MEASURE_JOB_MINUTES: *job_minutes
+      DETAILS_STEP_MINUTES: '1'
       # The processor a measurement holds what it times to: one of the first performance core's two threads, which the
       # machine's interrupts do not favour as they do processor 0.
       MEASURE_CORE: '2'
@@ -106,6 +126,13 @@ jobs:
       ROUNDS: ${{ inputs.rounds }}
       PIECES: ${{ inputs.pieces }}
     steps:
+      - name: Record the job start for details
+        id: job_clock
+        if: ${{ inputs.publish_details == 'yes' }}
+        continue-on-error: true
+        run: |
+          read -r uptime _ < /proc/uptime
+          printf 'started=%s\n' "${uptime%%.*}" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.commit }}
@@ -114,11 +141,13 @@ jobs:
           fetch-depth: 0
           # No later step pushes, so the token is not left in the checkout, which the runner keeps.
           persist-credentials: false
-      # Only the harness, at the commit of this file.
+      # The harness and the details collector, at the commit of this file.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: harness
-          sparse-checkout: ci/measure.py
+          sparse-checkout: |
+            ci/measure.py
+            .github/stage-measurement-details.sh
           sparse-checkout-cone-mode: false
           persist-credentials: false
       # The two checkouts of the base, and the scratch directory the measurement keeps its files under. The directory
@@ -144,6 +173,7 @@ jobs:
           python3 -I harness/ci/measure.py prepare "$MEASURE" --base "$RUNNER_TEMP/base" --twin "$RUNNER_TEMP/twin" \
             --candidate candidate --scratch "$SCRATCH" --arguments="$ARGUMENTS" --pieces="$PIECES"
       - name: Time the measurement
+        id: time
         run: |
           set -euo pipefail -f
           mkdir -p "$RUNNER_TEMP/measurement"
@@ -151,6 +181,75 @@ jobs:
           python3 -I harness/ci/measure.py time "$MEASURE" --base "$RUNNER_TEMP/base" --twin "$RUNNER_TEMP/twin" \
             --candidate candidate --scratch "$SCRATCH" --arguments="$ARGUMENTS" --pieces="$PIECES" \
             --first "$FIRST" --rounds "$ROUNDS" --out "$RUNNER_TEMP/measurement/measurement.csv"
+      # The engine reads this CSV. Upload it before spending time on optional details.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: measurement
+          path: ${{ runner.temp }}/measurement/measurement.csv
+          if-no-files-found: ignore
+      - name: Stage measurement details
+        id: details
+        if: ${{ inputs.publish_details == 'yes' && steps.time.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: ${{ fromJSON(env.DETAILS_STEP_MINUTES) }}
+        env:
+          JOB_STARTED: ${{ steps.job_clock.outputs.started }}
+          DEADLINE_MS: ${{ inputs.deadline_ms }}
+          LC_ALL: C
+        run: |
+          set -euo pipefail
+          [[ -d "$SCRATCH/$MEASURE/details" ]] || exit 0
+          if [[ ! "$DEADLINE_MS" =~ ^[1-9][0-9]{3,19}$ ]] ||
+             [[ ${#DEADLINE_MS} == 20 && "$DEADLINE_MS" > 18446744073709551615 ]]; then
+            printf '%s\n' '::warning title=Measurement details::Skipped publication without a valid engine deadline.'
+            exit 0
+          fi
+          # Round the engine cutoff down to seconds before using Bash arithmetic.
+          engine_end=${DEADLINE_MS%???}
+          have_time_for() {
+            local steps=$1 uptime now reserve
+            read -r uptime _ < /proc/uptime || return 1
+            now=$(date +%s) || return 1
+            # Keep a minute for runner setup, time to stop steps, cleanup and finalization.
+            reserve=$(( (steps * DETAILS_STEP_MINUTES + 1) * 60 ))
+            [[ -n "$JOB_STARTED" ]] && ((
+              now + reserve < engine_end &&
+              ${uptime%%.*} - JOB_STARTED + reserve < MEASURE_JOB_MINUTES * 60
+            ))
+          }
+          deadline_warning='::warning title=Measurement details::Skipped publication because too little time remains before the engine or job deadline.'
+          if ! have_time_for 2; then
+            printf '%s\n' "$deadline_warning"
+            exit 0
+          fi
+          staging=$(mktemp -d "$RUNNER_TEMP/measurement-details.XXXXXX")
+          bash harness/.github/stage-measurement-details.sh "$SCRATCH/$MEASURE" "$staging/files"
+          if [[ -d "$staging/files" ]]; then
+            if have_time_for 1; then
+              printf 'path=%s\n' "$staging/files" >> "$GITHUB_OUTPUT"
+            else
+              printf '%s\n' "$deadline_warning"
+            fi
+          fi
+      - name: Upload measurement details
+        id: details_upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ steps.details.outcome == 'success' && steps.details.outputs.path != '' }}
+        continue-on-error: true
+        timeout-minutes: ${{ fromJSON(env.DETAILS_STEP_MINUTES) }}
+        with:
+          name: measurement-details
+          path: ${{ steps.details.outputs.path }}
+          if-no-files-found: error
+      - name: Report measurement details failure
+        if: ${{ !cancelled() && (steps.details.outcome == 'failure' || steps.details_upload.outcome == 'failure') }}
+        env:
+          DETAILS_STAGE: ${{ steps.details.outcome }}
+          DETAILS_UPLOAD: ${{ steps.details_upload.outcome }}
+        run: |
+          printf '::warning title=Measurement details::Could not publish the details artifact (staging: %s, upload: %s).\n' \
+            "$DETAILS_STAGE" "$DETAILS_UPLOAD"
       - name: Take the checkouts of the base and the scratch directory away
         if: ${{ always() }}
         working-directory: candidate
@@ -159,10 +258,3 @@ jobs:
           git worktree remove --force "$RUNNER_TEMP/twin" || true
           git worktree prune
           if [ -n "${SCRATCH:-}" ]; then rm -rf "$SCRATCH"; fi
-      # What it measured, for the engine to read; nothing where the step that times failed.
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ !cancelled() }}
-        with:
-          name: measurement
-          path: ${{ runner.temp }}/measurement/measurement.csv
-          if-no-files-found: ignore
