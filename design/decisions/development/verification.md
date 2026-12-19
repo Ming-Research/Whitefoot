@@ -136,6 +136,10 @@ A new test that compiles WF or runs its output names the missing coverage and th
 A compiler test checks every accepted conformance case twice, the second time under other display paths with only the first check's proof receipts, and requires no analysis to run afresh.
 - rejected: an agent proposed only targeted tests of key spelling and path independence, keeping the gate's time; the owner rejected it, because they cover only the shapes written into them, so another function with no key or a moving key stays unseen until a downstream is measured.
 
+### decision reverse-receipt-walk-overlaps-preparation
+The shared receipt test prepares reverse-walk single-source cases concurrently and lets each access the cache only after its predecessor completes.
+- replaced: Serial reverse checking was on main; the architect changed it for the owner, because ordered cache access preserved the checks while overlapping preparation shortened the test in both trials (data: `research/investigations/test-economy/unit-and-receipt-job-costs.md`).
+
 ### decision paired-timing-builds-each-revisions-workload
 Each side of a paired measurement compiles its own commit's version of this repository's workload with its own compiler, after its kernels, oracle interface and oracle names match the candidate's.
 - rejected: an agent proposed compiling the current sources with both revisions' compilers; the owner rejected it, because a syntax or ABI change can leave the merge-base compiler unable to build an equivalent workload, giving no comparison at all.
@@ -271,6 +275,10 @@ The backend tests of indexed marks and fields run the host clang's LLVM verifier
 ### decision fast-lean-builds-stay-with-their-work
 Fast checks may keep one cold or broad Lean build per work and configuration, and only main supplies the builds formal checks restore.
 - replaced: Saving Lean builds only from main was on main; the owner changed it, because fast checks rebuilt the same modules when a work changed a common import (data: `research/investigations/test-economy/proof-build-cache.md`).
+
+### decision fast-lean-build-has-its-own-time-limit
+The fast check stops its Lean build command at 21 minutes in a job of 24, and each other Lean command at 15; `proof.yml` keeps its own 30-minute limits.
+- replaced: One 15-minute limit for every Lean command in a 20-minute job was on main; the owner changed it, because a broad rebuild was stopped at 900 s with no module failing on AMD EPYC 7763 hosts and took 617 to 801 s on others (data: `research/investigations/test-economy/proof-build-cache.md`).
 
 ### decision lean-build-budget-follows-rebuild-size
 A restore uses the cold budget without a source record or above a third by count or estimated time, the larger of work per processor and the longest dependency chain.

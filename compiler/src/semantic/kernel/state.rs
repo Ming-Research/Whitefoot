@@ -28,6 +28,7 @@ pub(crate) mod recording;
 pub(crate) mod rows;
 mod table;
 pub(crate) mod types;
+#[cfg(test)]
 mod validate;
 pub(crate) mod values;
 
@@ -35,6 +36,7 @@ use std::collections::{HashMap, HashSet};
 
 pub(crate) use rows::StorageRow;
 pub(crate) use point::ReadBase;
+pub(crate) use table::fixed_measure;
 pub(crate) use types::Types;
 
 use facts::Fact;
@@ -167,6 +169,7 @@ impl<'f> State<'f> {
     }
 
     /// Whether the state interned `value`.
+    #[cfg_attr(not(test), expect(dead_code, reason = "the state's tests ask whether a value is interned"))]
     pub(crate) fn interned(&self, value: ValueId) -> bool {
         value.index() < self.values.nodes().len()
     }
@@ -182,6 +185,7 @@ impl<'f> State<'f> {
     }
 
     /// The blocks `block`'s terminator may go to.
+    #[cfg_attr(not(test), expect(dead_code, reason = "a certificate's fold walks a block's successors, and certificates are judged beside the active checker, and only the compiler's tests read their verdicts"))]
     pub(crate) fn successors(&self, block: IrBlockId) -> Vec<IrBlockId> {
         self.form.blocks.get(block.index()).map_or_else(Vec::new, |body| {
             graph::successors(&body.terminator)
@@ -212,8 +216,9 @@ impl<'f> State<'f> {
     }
 
     /// The backedges into the loop header `block`, from reachable blocks,
-    /// in the order of `block`'s incoming edges: its next-header inputs
-    /// [STATE-5].
+    /// in the order of `block`'s incoming edges. A counted loop's shared
+    /// update has one such edge for all its next-header inputs.
+    #[cfg(test)]
     pub(crate) fn back_edges(&self, block: IrBlockId) -> Vec<EdgeId> {
         self.graph
             .incoming
@@ -298,6 +303,7 @@ impl<'f> State<'f> {
     /// The name of the variant `tag` selects of a value of `ty`, and whether
     /// it has no fields: `True` and `False` for `Bool`, an enum's declared
     /// variant; none for any other type.
+    #[cfg_attr(not(test), expect(dead_code, reason = "only the redundancy judgments spell a selected variant, and only the compiler's tests reach them"))]
     pub(crate) fn variant(&self, ty: CheckedType, tag: u32) -> Option<(String, bool)> {
         match ty {
             CheckedType::Bool => Some(((if tag == 1 { "True" } else { "False" }).to_owned(), true)),

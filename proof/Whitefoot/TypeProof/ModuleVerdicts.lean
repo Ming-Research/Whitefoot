@@ -110,7 +110,7 @@ theorem moduleVerdictSources_of_parts (inventory : InventorySources)
     have typed := allFields id d hd f hf
     exact ⟨typed.1.1, typed.2.1⟩
   have decls : L3.Declarations inv := ⟨inventory.1 pr l3 p, wf, spellings, allFields⟩
-  have formed : L3.Formed pr l3 p := ⟨decls, args⟩
+  have formed : L3.Formed pr l3 p := ⟨decls, args, passed.source⟩
   have fn6 : L3.PassesFN6 pr l3 p := by
     intro m hm x hx
     rw [(original m hm).2.staged] at hx

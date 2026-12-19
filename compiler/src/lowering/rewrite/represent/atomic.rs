@@ -1,10 +1,9 @@
 //! Atomic statements in the run phase [SHARE-2, SHARE-3]: each target's
 //! hold made the object and its state, a map target's table and entries, and
-//! each placeholder the expansion left turned into the runtime operation
-//! today's lowering emits for it.
+//! each placeholder the expansion left turned into its runtime operation.
 
 use super::{
-    Capture, CaptureSource, ChunkSignature, Deferred, HelperKind, PendingHelper, Representation, RewriteFailure, lowered,
+    Capture, CaptureSource, ChunkSignature, Deferred, HelperKind, Output, PendingHelper, Representation, RewriteFailure, lowered,
     represent,
 };
 use crate::lowering::rewrite::expand::Layout;
@@ -33,7 +32,7 @@ pub(super) struct Table {
 
 /// A map target's state address, kept from its hold for its table step,
 /// with the content its hold gave the binding and the instructions that
-/// evaluate its key, which today's lowering evaluates after the table.
+/// evaluate its key, which are put back after the table is read.
 pub(super) struct MapState {
     state: IrValueId,
     content: IrValueId,
@@ -48,7 +47,7 @@ impl Representation<'_, '_> {
     /// key set's from its table step.
     pub(super) fn hold(
         &mut self,
-        out: &mut Vec<IrInstruction>,
+        out: &mut Output,
         root: IrRootId,
         handle: IrValueId,
         key: Option<IrValueId>,
@@ -56,7 +55,7 @@ impl Representation<'_, '_> {
         kept_by_place: bool,
     ) -> Result<(), RewriteFailure> {
         let IrType::Address(IrAddressed::Nominal(nominal)) = self.value_type(handle)? else {
-            return Err(RewriteFailure::Unsupported("a target handle that is not an address"));
+            return Err(RewriteFailure::unsupported("a target handle that is not an address"));
         };
         // A map target's key or key set, evaluated where its table is read.
         let taken = self.take_values(out, key.into_iter().collect());
@@ -134,7 +133,7 @@ impl Representation<'_, '_> {
     /// [SHARE-2] the hold of a map's entries a statement prepares before it
     /// takes the map: the table, the key or key set, and whether it takes
     /// the whole map or only reads.
-    fn prepare_hold(&mut self, out: &mut Vec<IrInstruction>, table: &Table) -> Result<(), RewriteFailure> {
+    fn prepare_hold(&mut self, out: &mut Output, table: &Table) -> Result<(), RewriteFailure> {
         let IrTableTake::Hold {
             record,
             whole,
@@ -190,7 +189,7 @@ impl Representation<'_, '_> {
     }
 
     /// One step of an atomic statement, in the run phase.
-    pub(super) fn atomic_step(&mut self, out: &mut Vec<IrInstruction>, step: IrAtomicStep) -> Result<(), RewriteFailure> {
+    pub(super) fn atomic_step(&mut self, out: &mut Output, step: IrAtomicStep) -> Result<(), RewriteFailure> {
         if let IrAtomicStep::Take { group, .. } = &step {
             self.read_targets
                 .extend(group.targets.iter().filter(|(_, wrote)| !wrote).map(|(root, _)| *root));
@@ -412,7 +411,7 @@ impl Representation<'_, '_> {
                 };
                 let result = self.define(out, IrType::Unit, operation)?;
                 if let Some(kind) = callback {
-                    let node = self.at_node.ok_or(RewriteFailure::malformed())?;
+                    let node = out.node.ok_or(RewriteFailure::malformed())?;
                     let site = self.node(node)?.clone();
                     self.helpers.push(PendingHelper {
                         site,
@@ -532,8 +531,8 @@ impl Representation<'_, '_> {
 
 impl Representation<'_, '_> {
     /// `test`, and the callback it names, if any, represented, which the
-    /// completing step files among the function's helpers as today's
-    /// lowering files it and has the test name by its ordinal.
+    /// completing step files among the function's helpers in statement
+    /// order and has the test name by its ordinal.
     fn wake_callback(&mut self, mut test: IrWakeTest) -> Result<(IrWakeTest, Option<HelperKind>), RewriteFailure> {
         let Some(number) = test.callback else {
             return Ok((test, None));
@@ -567,8 +566,8 @@ impl Representation<'_, '_> {
             by_value: true,
             families: Vec::new(),
         };
-        // Today's lowering builds a callback with no overlap of its own, so
-        // the helpers its body needs are filed with none.
+        // A callback has no overlap of its own, so the helpers its body
+        // needs are filed with none.
         let mut function = callback.function;
         let (splits, helpers) = represent(
             &mut function,

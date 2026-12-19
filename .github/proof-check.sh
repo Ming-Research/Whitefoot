@@ -46,6 +46,11 @@
 #                at once can have the larger one stopped though it fits alone
 #   memory.peak  counts page cache as well as the processes' own memory
 #
+# Every stage stops at the seconds of WHITEFOOT_CHECK_TIMEOUT, as run-check.pl
+# reads it. WHITEFOOT_PROOF_BUILD_TIMEOUT, where set, gives the build stage
+# alone its own limit in seconds, so that a workflow can give the build more
+# time than the other stages.
+#
 # The build stage's label, and the row of the budget table it is held to,
 # follow what the build starts from and how much of the model it rebuilds
 # (research/investigations/test-economy/proof-build-cache.md, "The build's
@@ -357,6 +362,9 @@ for stage in "${stages[@]}"; do
     label=${words[0]}
     row_option=()
     [ "$label" = "$build_label" ] && [ -n "$build_row" ] && row_option=(--row "$build_row")
+    limit_option=()
+    [ "$label" = "$build_label" ] && [ -n "${WHITEFOOT_PROOF_BUILD_TIMEOUT:-}" ] \
+        && limit_option=(env "WHITEFOOT_CHECK_TIMEOUT=$WHITEFOOT_PROOF_BUILD_TIMEOUT")
     status=0
     cg=
     enter=()
@@ -374,7 +382,7 @@ for stage in "${stages[@]}"; do
         fi
     fi
     if [ "$status" -eq 0 ]; then
-        (cd proof && ${enter[@]+"${enter[@]}"} perl ../.github/run-check.pl ${row_option[@]+"${row_option[@]}"} "$label" "${words[@]:1}") 2>&1 | tee "$logs/$label.log" || status=$?
+        (cd proof && ${enter[@]+"${enter[@]}"} ${limit_option[@]+"${limit_option[@]}"} perl ../.github/run-check.pl ${row_option[@]+"${row_option[@]}"} "$label" "${words[@]:1}") 2>&1 | tee "$logs/$label.log" || status=$?
     fi
     if [ -n "$cg" ]; then
         limit_mib=$(( memory_limit / 1048576 ))
