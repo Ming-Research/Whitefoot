@@ -341,7 +341,7 @@ theorem itemKind_erase (n : Tree) : itemKind (Tree.erase n) = itemKind n := by
     · subst hp
       simp only [itemKind]
       rw [filterProd_erase]
-    · simp only [itemKind, hp]
+    · simp only [itemKind]
 
 theorem renderItems_erase : ∀ (prev : Option String) (ns : List Tree),
     renderItems prev (Tree.eraseList ns) = (renderItems prev ns).map pieceErase

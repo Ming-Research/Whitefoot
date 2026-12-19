@@ -5,7 +5,8 @@ how much of it is the push of a merge the wf-agents engine made, and what
 replaces it. This is a record of the counts that grounds the decision to skip
 that push (`gate-runs-where-a-merge-is-decided`,
 `io-hosts-and-sanitizers-check-what-a-change-touches`) and to check main every
-night (`main-is-checked-whole-each-night`); it is not a measurement of cost in
+night (`main-is-checked-whole-each-night`, now
+`main-is-checked-whole-each-week`); it is not a measurement of cost in
 processor time.
 
 ## What was counted

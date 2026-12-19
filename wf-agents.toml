@@ -37,8 +37,9 @@ test_names = "a Rust test of the compiler by its full name as `cargo test` print
 # `tests.rs`, `*_tests.rs` and `tests/` directory, compiled only for tests),
 # the corpus harness under `compiler/tests/`, the C runtime's test and probe
 # programs, the cases and programs under `tests/`, the conformance runner's own
-# test, and the tests of the CI scripts. The conformance runner and the
-# performance instrument are tools, not tests.
+# test, the Lean model fixtures and their import list, and the tests of the CI
+# scripts. The conformance runner and the performance instrument are tools,
+# not tests.
 [tests]
 paths = [
   ":(glob)compiler/src/**/tests.rs",
@@ -57,6 +58,8 @@ paths = [
   ":(glob)tests/programs/**",
   ":(glob)tests/package-fixtures/**",
   "tests/performance/test-verdict.sh",
+  ":(glob)proof/Fixtures/**",
+  "proof/Fixtures.lean",
   ":(glob).github/test-*.sh",
 ]
 # The data the tests expect: the verdict each conformance case requires, which
@@ -67,29 +70,15 @@ expected = ["tests/conformance/manifest.jsonl"]
 # The workflows the engine runs by hand on main's file, giving the commit to
 # run on and a value only its request knows. Each reports what became of every
 # test, and of every job that runs no test, as JUnit XML in the artifact
-# `test-results` (.github/junit.py).
+# `test-results`.
 [ci.fast]
 # Builds the compiler's test binaries and runs only the tests it is given by
 # name; runs the gate's groups `static` and `runtime` and the Lean models'
 # check `proof` only when they are named as checks. A check is a job of
 # fast.yml by the check's name.
 workflow = "fast.yml"
-# On the owner's own machine, the self-hosted runner `14900k`, and on GitHub's
-# machines (`github`) when it has no idle runner. An agent waits for this
-# workflow each time it asks for tests, so it must be quick: the 14900K keeps
-# each work's build of the tests and the fetched crates between runs, and
-# builds again only what changed, where a GitHub machine builds the named
-# tests from a fresh checkout each time. The engine places a request on the
-# machine of the work's build where it has an idle runner, and otherwise on the
-# first machine listed here that has one; GitHub's machines always have one.
-# With the 14900K alone, 14 or more works waited there up to 5 minutes a
-# request, while its processor was the limit (a load of 60 to 72 on its 32
-# threads), so more runners on it would not have helped; runs of the public
-# repository on GitHub's machines cost nothing. The workflow runs only by hand,
-# since the repository is public. The job `proof` is the exception: it always
-# runs on GitHub's machines, whichever the engine picked, which keeps the Lean
-# stages' load off the 14900K and needs no toolchain installed there.
-runners = ["14900k", "github"]
+work_input = "work"
+runners = ["github"]
 checks = ["static", "runtime", "proof"]
 # The tests run under libtest, as the gate runs them, which cannot stop one
 # test; so the workflow takes no limit for one test. It does ask libtest for each
@@ -99,14 +88,9 @@ test_stop_input = ""
 # workflow stops the tests when they are used up and says which it stopped and
 # which it did not start.
 budget_input = "budget_seconds"
-# The input that takes the number of the work the run is for, whose own build
-# the workflow keeps on the 14900K; a run on GitHub's machines keeps none and
-# does not read it.
-work_input = "work"
 # A run not complete by then is cancelled, and said as what it found. The
 # workflow's job that builds and runs the tests stops at 20 minutes
-# (`tests_job_minutes` in fast.yml), on either machine; on GitHub's machines
-# that time holds the build from a fresh checkout too.
+# (`tests_job_minutes` in fast.yml), including the build.
 too_long = "25m"
 
 [ci.full]
@@ -114,8 +98,8 @@ too_long = "25m"
 # "Checks"): the gate, the I/O hosts and the sanitizers, which the full check
 # by hand runs; the I/O hosts, the sanitizers, the Lean model and the
 # concurrent map's sanitizers, each of which checks only where the change
-# touches its paths; and the change log of the specification. The engine runs
-# them one after the other, once, on the commit to merge.
+# touches its paths; and the change log of the specification. The engine starts
+# them together on the commit to merge and can repeat a run when needed.
 workflows = [
   "gate.yml",
   "io-hosts.yml",
@@ -135,17 +119,20 @@ test_stop_input = ""
 # longest job, on Windows or under a sanitizer, may take 30 minutes.
 too_long = "1h"
 
-# The workflow main's schedule runs: the gate, the I/O hosts and the sanitizers
-# on main's head every night (`.github/workflows/nightly.yml`), which checks
-# what the push to main of an engine merge no longer does, because the engine
-# checked that commit by hand before it merged it: the I/O hosts and the
-# sanitizers where the merged change touched no path they read, and each
-# stage's time budget. The engine never runs it. It reads the workflow's runs
-# on main, so no other workflow may be named here: the runs the engine asks of
-# `ci.full` are on main too. It reports no JUnit file, and the engine says so
-# where a night fails.
+# The workflow the engine starts once a week: the I/O hosts and the sanitizers
+# on main's head (`.github/workflows/weekly.yml`), which checks what the push to
+# main of an engine merge no longer does, because the engine checked that
+# commit by hand before it merged it: the I/O hosts and the sanitizers where
+# the merged change touched no path they read. It judges no stage's time
+# budget: the engine does, before a merge, from the files of seconds and
+# budgets that each job uploads. The engine starts it when its latest run on
+# main began a week ago (`start_every`), and reads its runs on main, so no
+# other workflow may be named here: the runs the engine asks of `ci.full` are
+# on main too. It reports no JUnit file, and the engine says so where a run
+# fails.
 [ci.nightly]
-workflows = ["nightly.yml"]
+workflows = ["weekly.yml"]
+start_every = { "weekly.yml" = "7d" }
 
 # The measurements an agent may name to `run_tests`, each a table
 # `[ci.measure.<name>]` named by the name the agent gives it. The engine runs a
@@ -380,7 +367,7 @@ paths = [
   ".github/workflows/",
   # What the engine reads of a run.
   ".github/junit.py",
-  # A raise of a time budget is the owner's decision (AGENTS.md, "Checks").
+  # CI timing limits, maintained under AGENTS.md, "Checks".
   ".github/time-budgets.txt",
   # Git hooks a maintainer installs on their own machine.
   "governance/hooks/",

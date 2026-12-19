@@ -649,16 +649,11 @@ fn exact(row: Row, t: Span, result: Span, values: &[i128]) -> Option<i128> {
         Row::SubtractSaturating => t.clamp(a.checked_sub(second?)?),
         Row::MultiplySaturating => {
             let b = second?;
-            a.checked_mul(b).map_or_else(
-                || {
-                    if (a < 0) == (b < 0) {
-                        t.maximum
-                    } else {
-                        t.minimum
-                    }
-                },
-                |product| t.clamp(product),
-            )
+            match a.checked_mul(b) {
+                Some(product) => t.clamp(product),
+                None if (a < 0) == (b < 0) => t.maximum,
+                None => t.minimum,
+            }
         }
         Row::Divide => a.checked_div(second?)?,
         Row::Remainder => a.checked_rem(second?)?,

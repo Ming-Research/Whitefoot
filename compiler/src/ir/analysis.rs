@@ -278,6 +278,17 @@ pub enum IrParameterOf {
     Delivered,
 }
 
+/// [STATE-5] Inputs owed by a source loop, even when no path returns
+/// to its header. Each continue and the reachable body end are distinct
+/// inputs before a counted loop's shared counter update.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct LoopInputs {
+    pub(crate) id: CheckedLoopId,
+    pub(crate) binder: Option<BindingId>,
+    /// Source order. A body end has no continue node.
+    pub(crate) next: Vec<(IrBlockId, Option<IrNodeId>)>,
+}
+
 /// The function tables of the analysis phase; in the run phase only the
 /// source nodes its instructions' sources name.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -288,6 +299,8 @@ pub struct IrAnalysisTables {
     pub(crate) roots: Vec<IrRoot>,
     pub(crate) places: Vec<IrPlace>,
     pub(crate) regions: Vec<IrRegion>,
+    /// Indexed by the actual header block.
+    pub(crate) loops: std::collections::BTreeMap<u32, LoopInputs>,
     /// Source nodes, interned per function.
     pub(crate) nodes: Vec<NodePath>,
 }
@@ -296,7 +309,11 @@ impl IrAnalysisTables {
     /// Whether the tables hold nothing but source nodes, as in the run
     /// phase.
     pub(crate) fn only_nodes(&self) -> bool {
-        self.types.is_empty() && self.roots.is_empty() && self.places.is_empty() && self.regions.is_empty()
+        self.types.is_empty()
+            && self.roots.is_empty()
+            && self.places.is_empty()
+            && self.regions.is_empty()
+            && self.loops.is_empty()
     }
 }
 
@@ -487,7 +504,7 @@ pub enum IrAnalysisInstruction {
     /// The start of a context that makes the call `call` [WAIT-3], in place
     /// of the call. `start` names the start. A bound start's result is
     /// awaited by a [`Self::ContextAwait`]; an unbound one's context releases
-    /// it by `drops`. Only the expanded phase holds it.
+    /// it by `drops`.
     ContextStart {
         start: IrValueId,
         call: Box<IrAnalysisCall>,
@@ -495,8 +512,7 @@ pub enum IrAnalysisInstruction {
         drops: Vec<CheckedProjectedDrop>,
     },
     /// The result of the bound context `start`, awaited where the checker's
-    /// plan joins the spawn statement `statement` [WAIT-3]. Only the expanded
-    /// phase holds it.
+    /// plan joins the spawn statement `statement` [WAIT-3].
     ContextAwait {
         result: IrValueId,
         start: IrValueId,
@@ -863,9 +879,7 @@ impl IrAnalysisInstruction {
     pub(crate) const fn admitted_in(&self, phase: IrPhase) -> bool {
         match self {
             Self::Proof(_) => matches!(phase, IrPhase::Analysis),
-            Self::ContextStart { .. }
-            | Self::ContextAwait { .. }
-            | Self::ContextJoin { .. }
+            Self::ContextJoin { .. }
             | Self::Atomic(_)
             | Self::ByteProbe { .. }
             | Self::LoopSplit { .. }

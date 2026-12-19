@@ -27,8 +27,9 @@ graph LR
 - `Front.lean` judges a record by its segments, then derives it whole
   (`judgeRecord`); `Render.lean` gives the canonical rendering it is compared
   with byte for byte.
-- `SyntaxStatements.lean` states the eighteen statements of part L2, each
-  `open` in `Whitefoot/theorems.txt`.
+- `SyntaxStatements.lean` holds the original eighteen statements and the
+  twelve statements added to join the proof pieces. `Whitefoot/theorems.txt`
+  records all thirty as proved.
 - `lake exe syntax` (`proof/Syntax.lean`) compares the grammar data with the
   draft's fences, checks strong LL(2) and judges every case of the overlay
   that `.github/check-spec-next.py --overlay` writes. `Overlay.load`
@@ -40,6 +41,40 @@ graph LR
   judgments, EX-1 and the context judgments; `Fixtures/Rows.lean` runs
   programs through the construct rows; `Fixtures/Provisional.lean` holds the
   parameters parts L4, L5 and L13 will give.
+
+## Reading an infix operand through a reference
+
+`Whitefoot/ReferentOperand.lean` states three further results for the
+construct rows (#1257), proved in `Whitefoot/SyntaxProof/ReferentOperand.lean`.
+`InfixReadsReferent` follows `withExpr` on `a op x^` [GRAM-13, TYPE-7].
+Either evaluation stops before the operation with a different reason
+from any Domain error, or running `a` alone with `finishAtom` gives the
+first operand and the store in which two reads supply the second operand.
+The induction pairs two continuations of the same atom, place or path.
+Both receive the same value, store and events, including after a move.
+The first read selects the binding of `x`, the second the place
+it names. Each goes through the executing member's copies [WAIT-2].
+`atomKeepsStore` checks for consumption in the first atom, including in
+subscript offsets. When it holds, the reads see the initial store.
+
+`StepStuckAtDomain` follows a ready strand at a phase-zero `set` with
+that right side, a first atom that keeps the store and an operation
+implemented by `tableOperation`. The first operand is the value obtained
+by `firstOperandAt` from the source at the running frame's point. That
+evaluation leaves the initial store intact. With no copies, the second operand is
+`rootHeld` at the binding's referent root [STATE-1]. A stop with the
+operation's Domain error implies the selected row's Domain is false there,
+since neither writing the target nor taking the assignment's edge can
+report that error. Other statement continuations are outside this result.
+`DivisionStuckOnlyAtZero` specializes it to division. An unsigned referent
+known to be nonzero thus rules out this stop without a premise about the
+whole run. [Part L5](LEAN-L5.md#domain-failures) gives the signed case.
+
+`Whitefoot/FirstCaseProof/DivisorRead.lean` checks the site at the started
+context's assignment in the guarded division variant and its absence in
+the original program. In the unguarded variant it derives a zero divisor
+from the stop on `divisionStuckSchedule` and compares it with a direct
+read of the same root.
 
 ## The draft's gaps the work filled
 
@@ -87,9 +122,11 @@ active specification's meaning:
   first computed integers with the older model's operations and `==` and
   `!=` by part L3's value equality (`eqValue`, OP-16); part L5 (item 493),
   which merged later, replaced the operations by its table's rows
-  (`tableOperation`). They still resolve the callees the fragment's cases
-  call, release nothing, give no field a step and read a propagated value's
-  outcome, until parts L13, L4 and L6 give theirs.
+  (`tableOperation`), and part L6 (item 494), which merged later, gives a
+  propagated value's outcome by its reading `forwardOutcome`, with the
+  prelude's `Result` tags until parts L3 and L13 resolve the enum. They
+  still resolve the callees the fragment's cases call, release nothing and
+  give no field a step, until parts L13 and L4 give theirs.
 - Part L4 (item 492) changed L1's machine in three places (decision
   machine-records-what-ownership-reads), and this work, which merged second,
   fitted the rows to them, as the owner directed. An edge that leaves scopes
@@ -316,6 +353,18 @@ What the times show of the kernel's evaluation:
 Item 878's rows are of 2026-12-10, runs 48539895636 and 48537524558 of the
 check `proof` of the fast workflow, at commits whose checks are those
 merged; the two runs give each module's time in that order.
+
+Since item #1192, the worked example's proof goes through lemmas that hold
+of any literal source record (`SyntaxProof/LiteralRecord.lean`, `LitFacts`),
+shared with the two programs of the first concurrent case
+(`FirstCaseProof/`). `WorkedSegments` now checks the lines by the words
+they begin with and the segments of each choice as `segsBy` gives them,
+where item 878's sorted lines into word classes and compared the starts of
+each choice with a literal; its row above is item 878's. The first case's
+modules have no row: their times were not read. The whole `proof` job of
+the fast workflow, with a restored cache, took 159 s on commit `ec849a0a9`
+(run 49488449945) and 212 s on commits `9cbdc2a98` and `1f915e2eb` (runs
+49489266961 and 49489893016).
 
 The literal tables are not kept as files. A term elaborator (`nats%`, first
 in `l2-proof-probes/L2Ms.lean`) evaluates a term of type `List Nat` natively
@@ -756,14 +805,12 @@ each an item, so that the pieces can be written at the same time. Each piece
 proves its statements in its own file under `proof/Whitefoot/SyntaxProof/`,
 and takes another piece's statement only as a premise, written as an
 implication (`ArmChoiceExact → LoweringExact → … → RecognitionExact`), so no
-piece waits for another to merge. A statement whose proof takes a premise
-stays `open` in `Whitefoot/theorems.txt` until item 864 composes the
-implications, so its row sits in item 864's group there; each group of rows
-is under a comment line naming its item and file, only that item edits it,
-and a piece that finds a row of its group needs a premise moves the row to
-item 864's group in its own work. Items 879 and 880 deliver the lexical
-pieces 865 to 868 and the grammar pieces 869 to 874 together; they hold no
-proof and no file.
+piece had to wait for another to merge. In `Whitefoot/theorems.txt`, each
+group names the item and file that proved its statements. The statements
+whose proofs needed another piece's theorem stayed open in item 864's
+group until the composition supplied those proofs. Items 879 and 880
+deliver the lexical pieces 865 to 868 and the grammar pieces 869 to 874
+together.
 
 ```mermaid
 graph LR
@@ -793,8 +840,8 @@ graph LR
   P878 --> P864
 ```
 
-An arrow runs from a piece to one that takes its statements as premises;
-item 864 takes every piece's. Sizes are guesses in Lean lines.
+The arrows record the dependencies planned for the split. The table gives
+estimates in Lean lines alongside the actual sizes recorded after delivery.
 
 | Item | File | Proves | May take as premises | First, beyond the conformance cases | A route | Size |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -812,7 +859,15 @@ item 864 takes every piece's. Sizes are guesses in Lean lines.
 | 876 | `RenderLex.lean`, `RenderLexTables.lean` | `RenderLexes` as an implication | `LexShaped`, `GrammarDataLiteral`, `GrammarTablesBounded`, `FirstSound`, `FollowSound`, `LoweringExact`. The proof takes the four named below | the token pairs the layout joins without a space and the grammar can place side by side | LAST and the first-terminal exclusions at each cut, then raw formation across each kind of gap | 2,500 to 3,500 |
 | 877 | `RenderInverse.lean`, with four `RenderInverse*.lean` files ("Item 877's proof") | `RenderParseInverse` as an implication | `RenderLexes`, `LexShaped`, `LexDeterministic`, `SegmentsPartition`, `RecognitionExact`, `GrammarUnambiguous`; the proof takes all six | both halves over the conformance cases ("Item 877's proof") | a rendering's segments are its items; a token's range changes no judgment | 1,500 to 2,000; 3,569 delivered |
 | 878 | `Worked.lean` | `WorkedExampleCanonical` as an implication | `RecognitionExact`, `GrammarUnambiguous` | the kernel's time for a Boolean `Shapes` check and for the rendering on the literal tree, with literal constants (lexing EX-1 is 0.71 s) | literal bytes and a literal tree, checked by the kernel with literal constants | 800 to 1,200 |
-| 864 | `Compose.lean`, which it creates | every implication composed; every row of part L2 `proved`; this section brought up to date | every statement above | | | 200 to 400 |
+| 864 | `Compose.lean` | the fourteen statements whose proofs took other pieces' statements as premises | the proved statements of the pieces | | direct applications of the piece theorems | 62 actual |
+
+`Compose.lean` uses literal grammar data to prove the table bounds,
+strong LL(2), and the derivation step bound. The table proofs give the
+FIRST₂ and FOLLOW₂ results and exact arm choice. Together with lowering,
+the step bound gives exact recognition and the FOLLOW₂ witnesses give
+unambiguity. These results support the atom-only restriction, both
+rendering theorems and EX-1. The float spelling proof takes exact rounding
+directly.
 
 ### The joints
 
@@ -1136,14 +1191,13 @@ engine's runner `14900k`:
 Each slow declaration had the kernel relate `chooseArm` or `derive` to its
 body, or to a copy written out again with matchers of its own, and each cost
 about one evaluation of the grammar's constants (a guess: no run named the
-step). The last row builds the copies from the definitions' stored values:
-`with_param% f c` (in the module) is the value of `f` with the constant `c`
-made a parameter, so that the copy applied to `c` is `f`'s value itself and
-`chooseArm = chooseWith arms` and `derive = deriveWith recognize` are checked
-by comparing two equal terms; every other lemma about the copies holds with
-`arms` or the recognizer a variable, where their matches stop. `rec_n_some`
-rewrites with `rw`. A proof that unfolds `recognize` at a nonterminal,
-`chooseArm` or `derive` can go through the same equations.
+step). The last row built copies from the definitions' stored values.
+`with_param% f c` makes the constant `c` a parameter of the stored value of
+`f`. At that revision the two copies gave `chooseArm = chooseWith arms` and
+`derive = deriveWith recognize` by reflexivity. Lemmas about the copies
+held with `arms` or the recognizer a variable, where their matches stop.
+The current model defines `chooseArm` directly as `chooseArmWith arms`
+and still uses `with_param%` for `derive`. [Headroom study](../test-economy/lean-headroom.md#the-table-as-the-only-supplied-argument-2026-12-16)
 
 ### Item 868's float spelling checks
 
@@ -1541,9 +1595,9 @@ the tree file.
 | `RenderInverseChunks.lean` | 347 | segment starts fall only where an item's chunk begins; the bytes between two chunk starts are those chunks |
 | `RenderInverse.lean` | 658 | each run of items forms its tokens again; every segment passes; the composition |
 
-The lexer lemma is this piece's own and is proved from `formAt`'s
-definition. Item 865's `Lexer.lean` proves raw formation's statements, and
-item 864 may merge the two files where they overlap.
+This piece proves its lexer lemma from `formAt`'s definition. The
+composition supplies the lexical and segmentation theorems from
+`Lexer.lean` to `RenderInv.renderParseInverse_of`.
 
 A run of a graph record's rows that holds no module row is no graph record
 on its own. The proof extends such a run until it holds one:

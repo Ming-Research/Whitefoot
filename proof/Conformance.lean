@@ -313,8 +313,8 @@ def main (args : List String) : IO UInt32 := do
     return 0
   else
     -- Standard output is buffered when piped and standard error is not, so
-    -- the disagreements follow the counts only once the counts are flushed;
-    -- .github/proof-summary.pl shows a stage's last lines.
+    -- the disagreements follow the counts only once the counts are flushed,
+    -- which keeps them last in the stage's output.
     (← IO.getStdout).flush
     for p in problems do
       IO.eprintln p

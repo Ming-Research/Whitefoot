@@ -982,10 +982,9 @@ pub enum IrOperation {
         function: u32,
         arguments: Vec<IrValueId>,
     },
-    /// [WAIT-3] waits until the context `start` started has finished and
-    /// defines its result. It stands at the beginning of the first later
-    /// statement of the binding's block that names the binding or may leave
-    /// the block, and otherwise at the block's end.
+    /// Waits for the context identified by `start` to finish and defines
+    /// its result. The source join plan [WAIT-3] places this operation at
+    /// the entry to an executable statement or at block end.
     ContextAwait {
         start: IrValueId,
         /// Static presentation only; never a scheduling input.

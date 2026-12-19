@@ -12,6 +12,7 @@ mod doc_edits;
 mod kernel_corpus;
 mod lowering_corners;
 mod lowering_stops;
+mod overlap_first_case;
 mod property_table;
 mod receipts;
 mod recursive_postconditions;
@@ -21,6 +22,7 @@ mod relation_formation;
 mod split_advice;
 mod split_advice_corners;
 mod wait_sites;
+mod wait_restoration_census;
 #[cfg(unix)]
 mod spellings;
 
