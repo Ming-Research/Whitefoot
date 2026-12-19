@@ -5333,6 +5333,54 @@ def boxDestructure : Lowered :=
 
 #eval expectEq "boxDestructure's missed premises" (premisesMissed boxDestructure) ["callsTyped"]
 
+/-! ### Field names a destructuring and an own-place arm may write
+
+A destructuring's field names are judged as an arm's: each field it writes is
+written once, and a final `..` covers every field it does not write; a
+repeated field name, or a missing one with no `..`, is a hard error
+[GRAM-10, OWN-13]. `holderSplit` destructures `h: Holder`, whose one field is
+a box, into the binders `bs`, covering the fields `cov`, and `ebArm` selects
+variant 0 of `e: EB`, which holds a box, in the same way. Binding the field
+or covering it is a program L3 types, and meets every premise; binding it
+twice, leaving it neither bound nor covered, or binding and covering it is
+not, and a premise refuses it. -/
+
+/-- `h: Holder` destructured into `bs`, covering `cov`. -/
+def holderSplit (bs : List (String × Nat)) (cov : List Nat) : Lowered :=
+  { prog := [{
+      locals := ("h", "Holder", .own) :: bs.map fun (x, _) => (x, "Box<u64>", .own),
+      nodes := [
+        nd [.init "h" (.agg false 0 [lit (boxed (u 1))])] [1],
+        nd [.destructure (mv (B "h")) bs cov, .scopeExit []] [2],
+        nd [.scopeExit [bs.map (·.1) ++ ["h"]]] [3],
+        nd [retStatus 0] []] }] }
+
+/-- Variant 0 of `e: EB` selected into `bs`, covering `cov`. -/
+def ebArm (bs : List (String × Nat)) (cov : List Nat) : Lowered :=
+  { prog := [{
+      locals := ("e", "EB", .own) :: bs.map fun (x, _) => (x, "Box<u64>", .own),
+      nodes := [
+        nd [.init "e" (.leaf (lit (.agg false 0 (Parts.ofList [some (boxed (u 1))]))))] [1],
+        nd [.select (mv (B "e")) 0 bs cov, .scopeExit []] [2],
+        nd [.scopeExit [bs.map (·.1) ++ ["e"]]] [3],
+        nd [retStatus 0] []] }] }
+
+#eval expectEq "a field bound or covered: the premises, the run's findings"
+  ([holderSplit [("a", 0)] [], holderSplit [] [0], ebArm [("a", 0)] [], ebArm [] [0]].map fun L =>
+    (premisesHold L, (checkRun L).findings))
+  [(true, []), (true, []), (true, []), (true, [])]
+
+#eval expectEq "a field bound twice, neither bound nor covered, or bound and covered: whether the premises hold"
+  ([holderSplit [("a", 0), ("b", 0)] [], holderSplit [] [], holderSplit [("a", 0)] [0],
+    ebArm [("a", 0), ("b", 0)] [], ebArm [] [], ebArm [("a", 0)] [0]].map premisesHold)
+  [false, false, false, false, false, false]
+
+#eval expectEq "PROBE: GRAM-10's refused field lists: judged premises, missed premises, findings"
+  ([holderSplit [("a", 0), ("b", 0)] [], holderSplit [] [], holderSplit [("a", 0)] [0],
+    ebArm [("a", 0), ("b", 0)] [], ebArm [] [], ebArm [("a", 0)] [0]].map fun L =>
+    (judgedPremisesHold L, premisesMissed L, unformedNodes L, (checkRun L).findings))
+  []
+
 /-! ### A write after a self-tail call prepared its arguments
 
 `RowEntriesTyped`. `TokenOrCell`'s two variants hold a `Token` and a `Cell`,
