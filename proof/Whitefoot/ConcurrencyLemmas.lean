@@ -63,7 +63,7 @@ def Control.stepClass {P : Type} : Control P → StepClass
   | .call _ _ _ _ => .rows
   | .ret _ => .rows
   | .tail _ _ _ => .rows
-  | .start _ _ _ _ => .sites
+  | .start _ _ _ _ _ => .sites
   | .join _ => .sites
   | .joinOne _ _ => .sites
   | .overlap _ _ _ => .sites
