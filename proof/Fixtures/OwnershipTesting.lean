@@ -923,7 +923,7 @@ def twoSegments (second : Nat) : Lowered :=
         | .ref y =>
           let args := bindingsOf (some cb)
             [.range x [x.below [Layout.slots, 0]], .range y [y.below [Layout.slots, second]]]
-          .finish (.call (1, 0) args none (0, 5))
+          .finish (.call (1, 0) args [] (0, 5))
         | _ => .outside "the second argument did not read a reference"
       | _ => .outside "the first argument did not read a reference"
     | _ => .outside "the call did not read its cursor"
@@ -1572,6 +1572,13 @@ def realizesAtPoint (L : Lowered) (pt : Pt) : Option Bool := do
 
 def realizesAt (L : Lowered) (j : Nat) : Option Bool := realizesAtPoint L (0, j)
 
+/-- The step check of `realizesAtPoint` without its premises, for a
+program whose call typing refuses an argument. -/
+def stepRealizesAt (L : Lowered) (pt : Pt) : Option Bool := do
+  let (m, f, res@(.ok ..)) ← stepAt L pt | none
+  let (st, _) ← rootFrame m
+  return stepRealizes cells (ownAt L pt) L.prog some L.pr pt.1 pt.2 m.store f.act (stepStoreBefore L m) st.frames res
+
 /-- At the join r holds x, though both x and y are possible statically.
 The changed row still reads r, then takes y and passes y's value back to
 the same function with y as its destination [REF-1, OP-12]. -/
@@ -2153,8 +2160,14 @@ def passesCapturedPage (L : Lowered) : Bool := Id.run do
 
 #guard passesCapturedPage (tailPageWith (via "s")) && runPremises (tailPageWith (via "s"))
 #guard passesCapturedPage (tailPageWith (via "s" [.deref]))
+/-- Call typing refuses the second referent step (`argumentReferentTyped`,
+#930), so the program misses exactly `callsTyped`; the step check refuses it
+as well. -/
+def extraReferent (L : Lowered) (pt : Pt) : Bool × Option Bool :=
+  (missesOnly L ["callsTyped"], stepRealizesAt L pt)
+
 #eval expectEq "unresolved referent in a self-tail temporary"
-  (realizesAtPoint (tailPageWith (via "s" [.deref])) (1, 4)) (some false)
+  (extraReferent (tailPageWith (via "s" [.deref])) (1, 4)) (true, some false)
 
 /-- The page passed to s captures the new length of p. Its temporary
 and the subsequent transfer must both keep the one remaining slot
@@ -2201,9 +2214,9 @@ def capturedPageArg (update extra : Bool) : Lowered :=
     [false, true].all fun extra =>
       exactArgument (capturedPageArg update extra) (0, 5) i == some (false, true)
 #eval expectEq "extra referent in ordinary page argument"
-  (realizesAt (capturedPageArg false true) 5) (some false)
+  (extraReferent (capturedPageArg false true) (0, 5)) (true, some false)
 #eval expectEq "extra referent in update page argument"
-  (realizesAt (capturedPageArg true true) 5) (some false)
+  (extraReferent (capturedPageArg true true) (0, 5)) (true, some false)
 
 /-- At a loop join the written step lies in the cover's suffix. The
 anchor alone cannot distinguish these two arguments [REF-1, TYPE-7]. -/
@@ -2219,6 +2232,6 @@ def capturedRangeArg (extra : Bool) : Lowered :=
   coveredAt L 0 4 "cur" && exactArgument L (0, 4) 0 == some (true, true)
 #guard realizesAt (capturedRangeArg false) 4 == some true
 #eval expectEq "extra referent below the cover of a range argument"
-  (realizesAt (capturedRangeArg true) 4) (some false)
+  (extraReferent (capturedRangeArg true) (0, 4)) (true, some false)
 
 end OwnTesting
