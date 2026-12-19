@@ -778,10 +778,10 @@ theorem strandStep (w : StepWalk c env s R) (h : R m m) (ok : stepStrand c env m
   cases hp : x.pending with
   | cons p rest =>
     simp only [hp] at ok
-    exact w.pending h hs ok hid hp rfl rfl rfl ⟨active, rfl, rfl⟩
+    exact w.pending h hs ok hid hp rfl rfl rfl ⟨rfl, rfl, rfl⟩
   | nil =>
     cases mode : x.mode <;> simp only [hp, mode] at ok
-    case run => exact w.rows h ok hid (by simp) hs rfl rfl rfl rfl active
+    case run => exact w.rows h ok hid (by simp) hs rfl rfl rfl rfl rfl
     case joining ids cells next =>
       split at ok
       · cases ok
