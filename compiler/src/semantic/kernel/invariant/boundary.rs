@@ -395,7 +395,6 @@ pub(crate) fn launch(
 pub(crate) fn deliver(
     walk: &mut Walk<'_>,
     state: &mut State<'_>,
-    derivation: &mut dyn Derivation,
     before: Point,
     point: Point,
     result: IrValueId,
@@ -423,7 +422,8 @@ pub(crate) fn deliver(
             Err(unsupported) => walk.sources.unformed.push(unsupported),
         }
     }
-    Walk::publish(state, derivation, point, after, facts)
+    Walk::publish(state, after, facts);
+    Ok(())
 }
 
 /// The invariants the function's exits owe as postconditions: each its
