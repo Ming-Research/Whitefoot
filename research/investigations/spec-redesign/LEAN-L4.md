@@ -3672,6 +3672,16 @@ statement. The check on `523c82a00`
 built `RowBinding.lean`; its only failure was the theorem table asking for a
 closed `Prop` it did not list.
 
+With the page bounds of #1372 the proof reads a binder's selection as a
+captured prefix of the walk the location selects (`Selected.exactPath` and the
+mapped suffix walk return both). `TypedLocation.extend` types the steps added
+to a location along the full walk: `fresh_bases_prefix` shows that a step
+checked from the capture selects the same result from the walk
+(`formationStep_prefix`) and that the two have the same base type
+(`slot_prefix`). `known_eq` has a case for the page-count question, which
+`boundedIn` now asks of a page step, and `Sel.stepBound` takes the type cells.
+`bind_targets` holds for any saved length subjects.
+
 #### Binding and edit witnesses at one event (#1337)
 
 Can the two statements of part 5c4d follow from the current binding
@@ -4599,7 +4609,10 @@ There the judgment accepts exactly the slice the machine can form. Where `a.0`
 has one element at entry no true bound of two is stated of it, and the judgment
 refuses a slice the machine can form after the exchange from one to two. The
 fixtures read the premises beside the judgment's acceptance and check its
-verdict apart.
+verdict apart. A refused formation leaves its reference unbound in the
+analysis' state, so the run reports node 4 as unrealized for every refused
+slice, whether or not the machine forms it; only the accepted slice and the
+page pass the run with no finding.
 Following the new binding gives the right place, `a.0`.
 Reading its entry descriptor would still give the wrong length.
 The exchange from one to two makes the slice legal, and the exchange

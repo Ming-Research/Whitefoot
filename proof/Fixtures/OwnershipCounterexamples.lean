@@ -7016,10 +7016,15 @@ private def checkSliceWithSwap (label : String) (grow page : Bool) (prior later 
     (finalLen : Nat) (realized : Bool) (next : List (Ev T) := []) : IO Unit := do
   let L := sliceWithSwap grow page prior later next
   let run := checkRun L
+  -- The judgment states a bound of `s^` only where one is true at entry and
+  -- no exchange precedes the rebinding. A refused formation leaves its
+  -- reference unbound in the analysis' state, so the run reports its node
+  -- as unrealized even where the machine forms the slice.
+  let judged := page || (!grow && prior.isEmpty)
   expectEq (label ++ " premises, verdict, cover, facts and exit")
     (premisesBesideAcceptance L, accepted cells L.pr L.prog, coveredAt L 0 4 "s",
       factsHoldAt L (fun _ => true), run.exit)
-    (true, page || (!grow && prior.isEmpty), true, true, some 0)
+    (true, judged, true, true, some 0)
   let some (m, f, .ok store rows _) := stepAt L (0, 4)
     | throw (IO.userError "missing exchange and formation")
   let some (.range q es) := store.root? (.binding f.act "z")
@@ -7042,7 +7047,7 @@ private def checkSliceWithSwap (label : String) (grow page : Bool) (prior later 
   else
     expectEq (label ++ " empty slice") es.length 0
   expectEq label run.findings
-    (if realized then [] else [("realizes", "function 0 node 4: what it leaves")])
+    (if realized && judged then [] else [("realizes", "function 0 node 4: what it leaves")])
 
 #eval checkSliceWithSwap "empty at new end" true false [exchangeField] [] 2 true
 #eval checkSliceWithSwap "empty past new end" false false [exchangeField] [] 1 false
