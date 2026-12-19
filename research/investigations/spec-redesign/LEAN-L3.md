@@ -1427,6 +1427,12 @@ condition 2” failed in the same way before and after the count correction
 writing declaration's bounds. Header types give only TYPE-8 reports.
 `instantiationFaults` remains the judgment of one elaborated type, with
 both conditions, and the arity and bound statements read it.
+When the counts or kinds disagree, no argument is paired with a bound,
+so `struct H { item: Option<N<f64, f64>> }` gives condition 1 alone at
+the written `N<f64, f64>`. With `boundFaults` also called on that branch
+the probe failed with an added condition 2 at the same site, and no
+other module failed
+([run 50509875065](https://github.com/Ming-Research/Whitefoot/actions/runs/50509875065/job/155851570257)).
 
 **Order.** Inside a nominal, splitting types from consts loses their
 interleaving. `Array` with children `[unit, 1]` and `[1, unit]` gives
