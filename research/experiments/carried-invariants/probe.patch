@@ -1,0 +1,97 @@
+--- a/compiler/src/semantic/kernel/invariant/boundary.rs
++++ b/compiler/src/semantic/kernel/invariant/boundary.rs
+@@ -39,6 +39,7 @@
+ }
+ 
+ /// Each invariant `ty` carries, read of `subject`.
++#[track_caller]
+ fn owed_of(walk: &Walk<'_>, state: &State<'_>, ty: CheckedType, subject: &Subject) -> Vec<Owed> {
+     carried(ty, state.types(), walk.context.contracts)
+         .into_iter()
+@@ -229,6 +230,7 @@
+ 
+ /// The invariants a call of `call` owes as requirements: each its own
+ /// arguments' types, or their referents', carry, in parameter order.
++#[track_caller]
+ fn call_requirements(
+     walk: &Walk<'_>,
+     state: &mut State<'_>,
+@@ -264,6 +266,7 @@
+ /// The invariants a call of `call`, whose result is `result`, gives as
+ /// postconditions: each its result's type carries, then each the referent
+ /// of each reference it writes carries, in parameter order.
++#[track_caller]
+ fn call_postconditions(
+     walk: &Walk<'_>,
+     state: &mut State<'_>,
+@@ -430,6 +433,7 @@
+ /// result's type carries, then each the referent of each reference it
+ /// writes carries, in parameter order; none where the build supplies its
+ /// definition.
++#[track_caller]
+ fn exit_postconditions(walk: &Walk<'_>, state: &State<'_>) -> Vec<Owed> {
+     let function = walk.context.function;
+     if walk.context.names.supplied.contains(&function.id) {
+@@ -613,6 +617,7 @@
+ }
+ 
+ /// The invariants a value of `nominal` carries, read of the formed value.
++#[track_caller]
+ fn formed_value(walk: &Walk<'_>, state: &State<'_>, nominal: NominalId) -> Vec<Owed> {
+     let subject = Subject {
+         root: Root::Result(0),
+--- a/compiler/src/semantic/kernel/invariant.rs
++++ b/compiler/src/semantic/kernel/invariant.rs
+@@ -12,6 +12,7 @@
+ pub(crate) mod boundary;
+ pub(crate) mod header;
+ pub(crate) mod local;
++pub(crate) mod probe;
+ 
+ use super::relation::{Application, DomainSide, Formed, Linear, OverI128, RangeClause, Read, Root, Step, Version};
+ use super::sources::contracts::{Contract, ContractTable};
+@@ -79,8 +80,10 @@
+ /// stops before a part whose type is a nominal type already on it, and an
+ /// invariant is lifted only where its own bound variables and the path's
+ /// subscripts number at most two.
++#[track_caller]
+ pub(crate) fn carried(ty: CheckedType, types: Types<'_>, table: &ContractTable) -> Vec<Carried> {
+     let mut carried = Vec::new();
++    let mut visited = 0_usize;
+     let start = Part {
+         ty,
+         path: Vec::new(),
+@@ -91,6 +94,7 @@
+     // parent's and then of its own last step.
+     let mut level = vec![start];
+     while !level.is_empty() {
++        visited += level.len();
+         let mut next = Vec::new();
+         for part in level {
+             if let Some(nominal) = nominal_of(part.ty) {
+@@ -125,6 +129,7 @@
+         }
+         level = next;
+     }
++    probe::record(std::panic::Location::caller(), ty, table, &carried, visited);
+     carried
+ }
+ 
+--- a/compiler/src/semantic/kernel/sources.rs
++++ b/compiler/src/semantic/kernel/sources.rs
+@@ -500,6 +500,7 @@
+         }
+         for (index, instruction) in ir.instructions.iter().enumerate() {
+             let point = Point::at(block, index)?;
++            invariant::probe::at(point);
+             if entry == Some(index) {
+                 invariant::boundary::entry(self, state, point)?;
+             }
+@@ -516,6 +517,7 @@
+             }
+         }
+         let end = Point::at(block, ir.instructions.len())?;
++        invariant::probe::at(end);
+         if entry == Some(ir.instructions.len()) {
+             invariant::boundary::entry(self, state, end)?;
+         }

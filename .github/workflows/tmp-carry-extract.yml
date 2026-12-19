@@ -1,0 +1,119 @@
+# Runs the carried invariant experiment (#1106) on this commit and prints
+# every row: the pilot and its negative request, the extraction of each
+# input's carried sets and graphs, the calibration sweep through the walk,
+# the graph tool's self-tests, synthetic matrix and comparison with the
+# dumps, and the model's `carried` evaluated in Lean on the small graphs.
+# Removed in the commit after its run.
+name: tmp-carry-extract
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  extract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      CARGO_TERM_COLOR: never
+      TOOL: research/experiments/carried-invariants/graphs.py
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up the toolchain and dependencies
+        run: |
+          rustup show active-toolchain
+          rustc --version
+          nproc
+          grep -m 1 'model name' /proc/cpuinfo
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: The graph tool's self-tests
+        run: python3 -I "$TOOL" selftest
+      - name: The synthetic matrix
+        if: always()
+        run: python3 -I "$TOOL" synthetic --deep 16
+      - name: Pilot, extraction and calibration in the scratch copy
+        id: prepare
+        if: always()
+        env:
+          MEASURE_ARGUMENTS: carry-pilot=sample
+          MEASURE_CORE: '0'
+          CARRY_CALIBRATE: '0,1,2,3,4,5,6,7,8,9,10,11,12'
+          WHITEFOOT_CHECK_TIMEOUT: '3600'
+        run: |
+          export MEASURE_CANDIDATE=$GITHUB_WORKSPACE
+          export MEASURE_SCRATCH=$RUNNER_TEMP/carry/base
+          export CARRY_INPUTS=$GITHUB_WORKSPACE/research/experiments/carried-invariants/inputs/list.tsv
+          export CARRY_DUMP=$RUNNER_TEMP/carry/dump
+          mkdir -p "$MEASURE_SCRATCH"
+          bash research/experiments/carried-invariants/prepare.sh
+          ls -l "$CARRY_DUMP"
+          sha256sum "$CARRY_DUMP"/*
+      - name: Require the altered observations to fail
+        if: always()
+        run: |
+          root=$RUNNER_TEMP/carry/base/probe
+          export RUSTFLAGS="--extern carry_meter=$root/libcarry_meter.rlib" CARGO_INCREMENTAL=0
+          export CARRY_NEGATIVE=1 CARRY_REPORT=$RUNNER_TEMP/negative-report
+          set +e
+          (cd "$root" && cargo test --locked --offline --manifest-path compiler/Cargo.toml --profile gate --lib \
+            carry_observation_pilot -- --nocapture --test-threads=1) > "$RUNNER_TEMP/negative.log" 2>&1
+          status=$?
+          set -e
+          cat "$RUNNER_TEMP/negative.log"
+          echo "negative exit status: $status"
+          test "$status" -eq 101
+          grep -F 'rejected altered observations [Err("missing or extra path"), Err("wrong field"), Err("wrong outcome")]' \
+            "$RUNNER_TEMP/negative.log"
+      - name: Compare the dumps
+        if: always()
+        run: |
+          dump=$RUNNER_TEMP/carry/dump
+          files=$(ls "$dump"/*.jsonl | grep -v calibration.jsonl)
+          python3 -I "$TOOL" dumps --source "$RUNNER_TEMP/carry/base/probe" $files
+      - name: Judge the calibration sweep
+        if: always()
+        run: |
+          cat "$RUNNER_TEMP/carry/dump/calibration.jsonl"
+          python3 -I "$TOOL" calibration "$RUNNER_TEMP/carry/dump/calibration.jsonl"
+      - name: Print the dumps
+        if: always()
+        run: |
+          for f in "$RUNNER_TEMP"/carry/dump/*.jsonl; do
+            echo "===== $f ($(wc -l < "$f") lines)"
+            head -c 60000 "$f"
+            echo
+          done
+      - name: Install the pinned Lean toolchain
+        if: always()
+        working-directory: proof
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Restore a kept Lake build directory
+        if: always()
+        uses: actions/cache/restore@v4
+        with:
+          path: proof/.lake
+          key: proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-${{ hashFiles('proof/**/*.lean', '!proof/.lake/**') }}
+          restore-keys: |
+            proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-
+      - name: Evaluate the model's carried on the small graphs
+        if: always()
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: '2400'
+        run: |
+          dump=$RUNNER_TEMP/carry/dump
+          files=$(ls "$dump"/*.jsonl 2>/dev/null | grep -v calibration.jsonl || true)
+          python3 -I "$TOOL" lean "$RUNNER_TEMP/carry.lean" $files
+          perl .github/run-check.pl carry-lean-build bash -c 'cd proof && lake build Whitefoot.Carried'
+          set +e
+          (cd proof && lake env lean "$RUNNER_TEMP/carry.lean") > "$RUNNER_TEMP/lean.txt" 2>&1
+          echo "lean exit $?"
+          set -e
+          grep -n 'error' "$RUNNER_TEMP/lean.txt" | head -40 || true
+          python3 -I "$TOOL" lean-compare "$RUNNER_TEMP/lean.txt" $files
+          echo '----- Lean output -----'
+          head -c 40000 "$RUNNER_TEMP/lean.txt"

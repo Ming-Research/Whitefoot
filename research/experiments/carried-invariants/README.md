@@ -186,6 +186,54 @@ Err("wrong outcome")]`. The derivation now lists a clause it declines as
 not formed instead of stopping the walk, so the row case checks that
 listing.
 
+## Extraction, graph tool and calibration
+
+These carry the comparison past the pilot, as
+[Where each comparison runs](../../investigations/carried-invariants/README.md#where-each-comparison-runs)
+divides it. [prepare.sh](prepare.sh) stages three more files in the same
+scratch copy; the repository's compiler has none of them.
+
+- [probe.rs](probe.rs) becomes a child of the compiler's invariant module,
+  and [probe.patch](probe.patch) has the walk call it: the carried set
+  function records, while a test has started the probe, the line of the
+  boundary function that asked (by `#[track_caller]`), the point the walk
+  was at, the root type, the prefixes visited and the ordered list. The
+  probe also dumps the owned-part graph of a root in the shape of the
+  model's `CarryInputs`: each type instance, its steps in order with
+  their targets, and its declared invariants with their own bound
+  variables. A rank is the invariant's place among its type's
+  invariants.
+- [extract.rs](extract.rs) becomes a child of the adversarial invariant
+  tests, so that it checks that fixture's own programs as its tests
+  compose them. `carry_extract` checks each input of
+  [inputs/list.tsv](inputs/list.tsv) with every form kept, walks each
+  form again under the compiler's one derivation with the probe on, and
+  writes JSON lines: each carried set, each written root (the roots the
+  function's and its callees' signatures name at each boundary position,
+  apart from the walk), each form's draft answers and work, and each type.
+  `carry_calibrate` runs the boxed fork `Fork<T: drop> { left: Box<T>;
+  right: Box<T>; }` at the depths `CARRY_CALIBRATE` names, with and
+  without a leaf invariant, and writes the walk's prefixes and outputs,
+  facts at the first call, carried goals at each call, the derivation's
+  work and the allocation requests and bytes of enumeration, lifting and
+  the whole walk.
+- [graphs.py](graphs.py) reads only those lines and graphs it builds
+  itself, with Python's standard library. It reproduces the walk on
+  every recorded root (list and prefix count), reconciles the written and
+  carried roots both ways, runs each arm, computes each candidate's
+  thresholds, generates the synthetic matrix and the Lean file for the
+  model, and checks four mutations of each dump: a dropped step, merged
+  instances, a reordered declaration and a lost site. A falsifier the
+  investigation fixed is printed as `CRITERION holds` or `CRITERION
+  FAILS` and leaves the exit status alone, which only a fault of the tool
+  or a mismatch sets.
+
+[inputs/derived.wf](inputs/derived.wf) holds both range controls' declaring
+types in one struct, and [inputs/shapes.wf](inputs/shapes.wf) the shapes the
+synthetic matrix names that the corpus inputs lack: equal and distinct
+generic arguments, an array of boxed nodes whose element holds the same
+array type, a cycle a prefix blocks, and three subscripts.
+
 ## Retrieval routes
 
 A deterministic reading needs no measurement. A temporary workflow on a

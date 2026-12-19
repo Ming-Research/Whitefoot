@@ -1,5 +1,13 @@
-# Called only by the manual carry pilot. Cargo has no option to add a
-# child of a private test module. Stage it in a throwaway source copy.
+# Called only by the carried invariant experiment (#1106), from a temporary
+# workflow or the manual measurement's preparation. Cargo has no option to
+# add a child of a private test module, so the pilot, the probe and the
+# extraction are staged in a throwaway copy of the sources.
+#
+# MEASURE_CANDIDATE is the checkout, MEASURE_SCRATCH a fresh directory and
+# MEASURE_CORE the processor the pilot runs on. MEASURE_ARGUMENTS
+# `carry-pilot=negative` asks the pilot to pass its altered observations.
+# CARRY_INPUTS names an input list (inputs/list.tsv's form) to extract into
+# CARRY_DUMP; CARRY_CALIBRATE names the fork depths to calibrate.
 set -euo pipefail
 input="$MEASURE_CANDIDATE/research/experiments/carried-invariants"
 root="$MEASURE_SCRATCH/probe"
@@ -13,11 +21,16 @@ cd "$root"
 module=compiler/src/semantic/kernel/sources/tests/invariants
 cp "$input"/pilot.{rs,wf} "$module/"
 printf '\nmod pilot;\n' >> "$module.rs"
+cp "$input/probe.rs" compiler/src/semantic/kernel/invariant/probe.rs
+git apply "$input/probe.patch"
+mkdir -p "$module/adversarial"
+cp "$input/extract.rs" "$module/adversarial/extract.rs"
+printf '\nmod extract;\n' >> "$module/adversarial.rs"
 export CARRY_REPORT="$MEASURE_SCRATCH/observations"
-if [[ "$MEASURE_ARGUMENTS" == carry-pilot=negative ]]; then
+if [[ "${MEASURE_ARGUMENTS:-}" == carry-pilot=negative ]]; then
     export CARRY_NEGATIVE=1
 fi
-rustc --version
+echo "toolchain in the copy: $(rustc --version)"
 perl .github/run-check.pl carry-meter rustc --edition 2024 -O --crate-name carry_meter \
     --crate-type rlib "$input/meter.rs" -o "$root/libcarry_meter.rlib"
 export RUSTFLAGS="--extern carry_meter=$root/libcarry_meter.rlib"
@@ -34,13 +47,31 @@ mkdir -p "$details"
 {
     git -C "$MEASURE_CANDIDATE" rev-parse HEAD
     rustc --version
-    sha256sum "$module/pilot.wf" "$input/pilot.rs" "$input/meter.rs"
+    sha256sum "$module/pilot.wf" "$input/pilot.rs" "$input/meter.rs" "$input/probe.rs" "$input/probe.patch" "$input/extract.rs"
     cat "$CARRY_REPORT"
 } > "$details/carry-pilot-base-prepare.txt"
 cat "$details/carry-pilot-base-prepare.txt"
-{
-    echo '### Carried invariant pilot'
-    echo '~~~'
-    cat "$details/carry-pilot-base-prepare.txt"
-    echo '~~~'
-} >> "$GITHUB_STEP_SUMMARY"
+if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+    {
+        echo '### Carried invariant pilot'
+        echo '~~~'
+        cat "$details/carry-pilot-base-prepare.txt"
+        echo '~~~'
+    } >> "$GITHUB_STEP_SUMMARY"
+fi
+if [[ -n "${CARRY_INPUTS:-}" ]]; then
+    mkdir -p "$CARRY_DUMP"
+    # The test runs in the package's directory: name each input by its
+    # absolute path, the fixture's programs by name.
+    awk -F '\t' -v base="$MEASURE_CANDIDATE" 'BEGIN { OFS = "\t" }
+        /^#/ || NF == 0 { next }
+        { if ($2 != "fixture") for (i = 3; i <= NF; i++) $i = base "/" $i; print }' \
+        "$CARRY_INPUTS" > "$MEASURE_SCRATCH/inputs.tsv"
+    CARRY_INPUTS="$MEASURE_SCRATCH/inputs.tsv" perl .github/run-check.pl carry-extract cargo test --locked --offline \
+        --manifest-path compiler/Cargo.toml --profile gate --lib carry_extract -- --nocapture --test-threads=1
+fi
+if [[ -n "${CARRY_CALIBRATE:-}" ]]; then
+    mkdir -p "$CARRY_DUMP"
+    perl .github/run-check.pl carry-calibrate taskset -c "$MEASURE_CORE" cargo test --locked --offline \
+        --manifest-path compiler/Cargo.toml --profile gate --lib carry_calibrate -- --nocapture --test-threads=1
+fi
