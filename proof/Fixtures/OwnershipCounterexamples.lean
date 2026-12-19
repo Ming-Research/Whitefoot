@@ -4749,6 +4749,30 @@ def rowClauses (L : Lowered) (pt : Pt) : Option (Bool × Bool × Bool × Bool ×
 #eval expectEq "structArm's rows after which the owners are not live" ((checkRun structArm).of "RowOwnersLive")
   ["function 0 node 1"]
 
+/-- `armFieldsTyped` of a destructuring of `v: t` into the binders `bs`. -/
+def destructureTyped (t : T) (bs : List (String × Nat)) : Bool :=
+  armFieldsTyped cells { locals := [("v", t, .own), ("n", "u64", .own)] } (mv (B "v")) none bs []
+
+-- A destructuring names a struct [OWN-13]. A box also has one owned part
+-- and no variant, but its release frees its cell, which a destructuring that
+-- binds the content leaves to no event; a handle's release ends it.
+#eval expectEq "destructurings of a struct, a box, a handle and a primitive"
+  [destructureTyped "Token" [("n", 0)], destructureTyped "Box<u64>" [("n", 0)],
+   destructureTyped "Shared" [], destructureTyped "u64" []]
+  [true, false, false, false]
+
+/-- `b: Box<u64>` destructured into `x`. -/
+def boxDestructure : Lowered :=
+  { prog := [{
+      locals := [("b", "Box<u64>", .own), ("x", "u64", .own)],
+      nodes := [
+        nd [.init "b" (.leaf (lit (boxed (u 1))))] [1],
+        nd [.destructure (mv (B "b")) [("x", 0)] []] [2],
+        nd [.scopeExit [["b", "x"]]] [3],
+        nd [retStatus 0] []] }] }
+
+#eval expectEq "boxDestructure's missed premises" (premisesMissed boxDestructure) ["callsTyped"]
+
 /-! ### A write after a self-tail call prepared its arguments
 
 `RowEntriesTyped`. `TokenOrCell`'s two variants hold a `Token` and a `Cell`,
