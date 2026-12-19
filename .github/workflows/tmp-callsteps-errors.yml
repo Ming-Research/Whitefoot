@@ -1,0 +1,51 @@
+# Prints every Lean error of OwnProofs/CallSteps.lean, past the default limit
+# of 100, while the call proof is ported to main's model (#930). Removed
+# before the work's full check.
+name: tmp-callsteps-errors
+on:
+  push:
+    branches: ['wf-try/**']
+jobs:
+  errors:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install the pinned Lean toolchain
+        working-directory: proof
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Restore a kept Lake build directory
+        uses: actions/cache/restore@v4
+        with:
+          path: proof/.lake
+          key: proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-${{ hashFiles('proof/**/*.lean', '!proof/.lake/**') }}
+          restore-keys: |
+            fast-proof-v1-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-w930-
+            proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-
+      - name: Build the modules CallSteps imports
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 1500
+        run: >-
+          perl .github/run-check.pl tmp-callsteps-imports bash -c
+          'cd proof && lake build Whitefoot.OwnProofs.Interface Whitefoot.OwnProofs.Consequences
+          Whitefoot.OwnProofs.Joins Whitefoot.OwnProofs.NodeAcceptance Whitefoot.OwnProofs.Overlap
+          Whitefoot.OwnProofs.RowCreate Whitefoot.OwnProofs.Store Whitefoot.OwnProofs.Waiting
+          Whitefoot.RelProofs'
+      - name: Elaborate CallSteps with every error printed
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 1500
+        run: |
+          set +e
+          perl .github/run-check.pl tmp-callsteps-elaborate bash -c \
+            'cd proof && lake env lean -DmaxErrors=100000 Whitefoot/OwnProofs/CallSteps.lean' > "$RUNNER_TEMP/out.txt" 2>&1
+          status=$?
+          echo "lean exit $status"
+          echo "errors: $(grep -c ': error:' "$RUNNER_TEMP/out.txt")"
+          grep -n ': error:' "$RUNNER_TEMP/out.txt" | cut -c1-260
+          echo '----- full output -----'
+          cat "$RUNNER_TEMP/out.txt"
