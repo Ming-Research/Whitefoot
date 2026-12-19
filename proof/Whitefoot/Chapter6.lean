@@ -400,10 +400,10 @@ private def formalOwners (d : DeclView) : Array (Option Nat) :=
 parameter if any, and the original site of the written argument. -/
 def rawExchanges (sc : NameScope) (sub : Ty → Ty) : List (Point × Option Nat × LocatedQuestion) :=
   let owners := formalOwners sc.d
-  (indexed (L3.rawTokens sc.d)).filterMap fun (j, pt, site, q, k, rest) => do
+  (indexed (L3.rawTokens sc.d)).filterMap fun (j, pt, site, q, k, a, rest) => do
     let .ok (.target (.prelude n _) _) := lookup sc (fnArgUse q pt site) | none
     guard (sc.l3.exchange n)
-    let (items, _) ← takeItems (rest.length + 1) k rest
+    let (_, items, _) ← fnArgumentItems k a rest
     let some [.ty t] := (expandArgs sc pt site items).1 | none
     return (pt, owners[j]?.getD none, ⟨.value (sub t), .exchangeOperand, .targ⟩, site)
 
