@@ -4607,24 +4607,11 @@ def directEntryTarget : Lowered :=
 /-! ### Last bindings in one node
 
 `RowLastBinding` asks the selection of a reference variable's last binding in
-the store right after it. A variant that an assignment changes before a
-payload formation in its node (`formAfterAssign`), a binding, an end take and
-a rebinding of the same variable (`rebindAroundPop`), and a formation through
-a variable the node has just rebound (`formThroughRebound`). With the
-formation's place present each realizes every step with no finding; without
-it the step does not realize its node. -/
-
-/-- `e = v`, then `r = &e.1.0` with the fact that `e` held its word variant
-on entry. -/
-def formAfterAssign (v : Owned) : Lowered :=
-  { prog := [{
-      locals := [("e", "Either", .own), ("r", "u64", .ref)],
-      nodes := [
-        nd [.init "e" (.leaf (lit eitherWord))] [1],
-        nd [.assign (B "e") (.leaf (lit v)), .formRef "r" (at_ "e" [.payload 1 0]), .scopeExit []] [2],
-        nd [.scopeExit [["e", "r"]]] [3],
-        nd [retStatus 0] []] }],
-    facts := [(1, .variant (B "e") 1)] }
+the store right after it. A binding, an end take and a rebinding of the same
+variable (`rebindAroundPop`), and a formation through a variable the node
+has just rebound (`formThroughRebound`). With the formation's place present
+each realizes every step with no finding; without it the step does not
+realize its node. -/
 
 /-- `r = &s[first]`, an end take, then `r = &s[second]`, in one node. -/
 def rebindAroundPop (first second : Nat) : Lowered :=
@@ -4666,11 +4653,9 @@ def bindingStatus (L : Lowered) : Bool × Option String × List Finding × List 
   (judgedPremisesHold L, (r.of "realizes").head?, r.rowStatements, r.of "RowEventsAgree")
 
 #eval expectEq "last bindings in one node on main's realization"
-  ([formAfterAssign eitherWord, formAfterAssign eitherWindow, rebindAroundPop 1 0, rebindAroundPop 0 1,
-    formThroughRebound 0, formThroughRebound 3].map bindingStatus)
-  [(true, none, [], []), (true, some "function 0 node 1: what it forms", [], []),
-   (true, none, [], []), (true, some "function 0 node 1: what it leaves", [], []),
-   (true, none, [], []), (true, some "function 0 node 2: what it leaves", [], [])]
+  ([rebindAroundPop 1 0, rebindAroundPop 0 1, formThroughRebound 0, formThroughRebound 3].map bindingStatus)
+  [(true, none, [], []), (true, some "function 0 node 1: what it leaves", [], ["function 0 node 1"]),
+   (true, none, [], []), (true, some "function 0 node 2: what it leaves", [], ["function 0 node 2"])]
 
 /-- Whether the analysis holds reference variable `x` valid after node `j` of
 function 0. -/
