@@ -1674,6 +1674,18 @@ def RowPrefixBindings : Prop :=
         (boundSoFar d.f.act prior).lookup name = (d.captures pre).refs.lookup name) ∧
       (∀ e post, d.node.evs = pre ++ e :: post → d.formations pre e s prior)
 
+/-- A self-tail argument temporary records only key sets outside its
+activation. FN-10's second condition roots the paths of a reference
+argument at reference parameters, but not the key sets its selection
+depends on [PRE-1]. A reference over a local key set can pass it, so this
+does not yet follow from an admitted program. -/
+def TailSelectorsOutside : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty) (r : Root) (ts : List Place)
+    (support : RefSupport),
+    transferBindMatches d.context (d.R.val d.m d.f) d.m.store d.store d.f.act d.input
+      d.node.evs (RowEvent.accesses d.events) r ts support = true →
+    support.selectors.all (outsideAct d.f.act) = true
+
 /-- Part 5c4c3 needs only the record clause from part 5c4c2. -/
 def RowPrefixReferences : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty), d.sourceRecords →

@@ -137,7 +137,7 @@ and takes a parallel part's statement as a premise.
 | 5c4b, comparison at an access | `OwnProofs/RowComparison.lean` | `RowComparisonSound` for paths, covers and mixed pairs, including range bases, and `SharedTargetsApart` | B's walks and 5c3's suffix comparison |
 | 5c4c1 (item 1336), access positions | `Realizes.lean`, `OwnProofs/Common.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowSteps.lean`, `OwnProofs/RowPrefixPositions.lean`, `Fixtures/OwnershipTargets.lean`, `Fixtures/Lowering.lean` | The two selection checks and controls, `RowPrefixPositions` and the statements for 5c4c2 through 5c4c4 | part 2's prefix and matching lemmas |
 | 5c4c2, source records | `OwnProofs/RowPrefixBindings.lean` | `RowPrefixBindings` gives source record positions, lookup agreement and formations | 5c4c1 |
-| 5c4c3, references before each access | `OwnProofs/RowPrefixReferences.lean` | `RowPrefixReferences` gives stable entry selections and `heldWellFormed` | 5c4c1 and the source record facts of 5c4c2 |
+| 5c4c3, references before each access | `OwnProofs/RowPrefixReferences.lean` | `RowPrefixReferences` gives stable entry selections and `heldWellFormed` | 5c4c1, the source record facts of 5c4c2 and the open `TailSelectorsOutside` |
 | 5c4c4, window and covering selections | `OwnProofs/RowPrefixWindows.lean` | `RowPrefixWindows` gives `endTake` at each pop and `RowComparisons` before every access and at the finish | 5c4c1 |
 | 5c4c5, execution prefixes | `OwnProofs/RowPrefixes.lean` | `RowPrefixCorrespondence` gives the event, access, store, operands and covering comparisons at a cut | 5c4c1 through 5c4c4, all merged |
 | 5c4d, conditions and statements (item 1337) | `Realizes.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowEdit.lean`, the affected proofs and fixtures | Distinct binders per selection, payload checks at each new selection, a single typed witness on both walks, and the three statements below | none of the three proofs |
@@ -3046,6 +3046,42 @@ same name. Filtering that alignment at a cut gives the records to fold
 for lookup. Formation extends the selection supplied by that lookup
 through the checked steps, preserving the ordered elements and the
 base of an empty range.
+
+#### Range preparation control (#1394)
+
+`rangePreparations` in
+`proof/Fixtures/OwnershipTargets.lean` reads the machine store after each
+of four preparations that reuse one temporary. The unmodified row has
+`heldWellFormed` at all four cuts. Writing the same slot twice in the third
+preparation gives `[true, true, false, true]`, while the final handoff and
+exit agree with the unmodified run. The realization check reports the
+changed row at function 1 node 4. The empty-range base and reversed-slot
+controls keep `heldWellFormed` at all four cuts, but changing either
+selection also fails realization. The
+[proof check on `2ff232077`](https://github.com/Ming-Research/Whitefoot/actions/runs/49814510344/job/153480100678)
+passed these expectations. These executions exercise the model's checks.
+
+`RowPrefixReferences` is proved by strong induction on the number of
+completed accesses. Each cut derives the unchanged entry selections and
+`heldWellFormed` from the preceding access and the facts at the cuts where
+its references were formed, so the final store's frame invariant is not a
+premise. A temporary's write is tied to its own preparation batch, which
+keeps a later write to the same temporary from hiding an earlier wrong
+selection.
+
+Since #766 a reference also records the key sets its selection reads
+[PRE-1], and `passedOutside` requires an entry's or a temporary's key sets
+outside the activation. The transfer row needs that: it releases the
+activation's bindings, and a key-set release ends the selection in the
+trace. FN-10's second condition roots only the paths of a reference
+argument at reference parameters. So a self-tail call can pass `&m[ks]`
+with `m` a reference parameter and `ks` a local `KeySet`. Its temporary
+then records `ks` inside the activation, and `heldWellFormed` fails at the
+next cut. `rowPrefixReferences_of` therefore proves `RowPrefixReferences`
+from `TailSelectorsOutside`, the open statement that a self-tail
+temporary's recorded key sets lie outside its activation. The rest of the
+proof, entry sets and entries formations included, needs no further
+premise.
 
 #### A wrapped last slot inside a row (#1395)
 
