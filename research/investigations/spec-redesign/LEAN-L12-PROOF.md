@@ -1919,13 +1919,21 @@ unconditional proof is available.
 **The seven parts of ordered replay (#1158).** The architect chose
 this division for the owner. It divides only the last row above.
 The goal of #1131 is to check the inner join example in section 4
-against the quantified premises, share the lifetime comparison with
-the ordinary transfer and prove that the following six statements
-imply `MemberJoinOrder`. At every solo return matching the resumed
-control from the supplied pause, the example must show a disagreement
-at a protected place selected by the old comparison. A contradiction
-to the old `MemberJoinTransfers` can then use the actual committed
-step without assuming a general replay theorem.
+against the quantified premises, under the lifetime comparison
+`MemberRetained` that #1033 merged, and prove that the following six
+statements imply `MemberJoinOrder`. At every solo return matching the
+resumed control from the supplied pause, the example must show a
+disagreement at a protected place selected by the old comparison. A
+contradiction to the old `MemberJoinTransfers` can then use the actual
+committed step without assuming a general replay theorem. Main no
+longer has the old definitions, so that contradiction states them.
+
+Every machine on a path from the start to the committed successor has
+a trace that is a prefix of the successor's (`prefix_of_reaches` in
+`MemberRestrict.lean`). The example therefore has to classify only the
+machines whose traces are such prefixes. They differ in where the
+silent steps fall, not in the order of the steps that record events.
+By `Reaches.tail` the paths to the ready machine are among them.
 
 **Proposed interfaces.** Fix the inputs of `MemberJoinOrder` through
 `JoinReduced`. Start a prefix at `after`, the result of the isolated
@@ -1940,13 +1948,15 @@ requires agreement at the eventual join.
 | --- | --- |
 | #1159 | Relate the two launches already given. Supply initial target agreement and existence, the continuation, the fresh child origins and the counts outside their subtrees through readiness. |
 | #1160 | Describe the effect on each path of writes, redirection, activation changes and cleanup on the actual and isolated paths. Retain the observations of section 4 at strict ancestors and give reconstruction from the observations. |
-| #1161 | At each prefix supply the next child's activation and arguments, and agreement at ordinary non-copy program accesses for its varied start and return. Include held state. |
-| #1162 | At the same prefix supply the frozen and private word accesses. At any completed prefix compare protected objects under the shared lifetime and confinement conditions, allowing different cleanup steps. |
-| #1163 | Using the input results and the supplied one-child replay, build a completed prefix with legal copy starts, target existence at each boundary, one sequence of segments, descendant counts and resumed control. For no entries the endpoint is `after`. |
+| #1161 | At each prefix supply the next child's activation and arguments, and agreement with the actual launch store at the ordinary non-copy program accesses of the child's isolated return from that launch (`JoinAvailable.children`). Include held state. |
+| #1162 | At the same prefix, against the same launch and return and given #1161's ordinary agreement, supply the frozen and private word accesses. At any completed prefix compare protected objects under the shared lifetime and confinement conditions, allowing different cleanup steps. |
+| #1163 | Move both input results once to a varied legal start and its return: `CopyStarts` leaves the launch store's other roots and activations unchanged, and `Contributions` gives the same trace, object records and completed strand. With them and the supplied one-child replay, build a completed prefix with legal copy starts, target existence at each boundary, one sequence of segments, descendant counts and resumed control. For no entries the endpoint is `after`. |
 | #1164 | Given that completed prefix and indexed target equality, establish agreement at all protected ordinary places, including enclosing records. Account for removed activations and protection over each child's own interval. |
 
 The composition supplies the launch and path facts to the input proofs.
-Only the input conclusion of #1162 enters #1163. Apply its object
+The lifetime proof then sees only actual launches and returns, never the
+varied copy values. Only the input conclusion of #1162 enters #1163,
+beside that of #1161. Apply its object
 conclusion and #1164 to the **same** completed prefix from #1163,
 splitting on `OrdinaryRoot` under the target equality hypothesis of
 `JoinOrdered.control`. This keeps the hypotheses of the column
