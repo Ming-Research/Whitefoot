@@ -43,3 +43,50 @@ the initialization, or only moves work to other jobs is insufficient. Use
 first-attempt job times on the slow CPU models to judge the 300 s target and
 the sum of job execution times for the same whole-round scope to judge runner
 occupancy. Record unmatched hosts and the variation between repetitions.
+
+## What is inside the check and record time?
+
+The [first phase reading](shared-unit-corpus-2026-12.tsv) on
+[Xeon 6975P-C](https://github.com/Ming-Research/Whitefoot/actions/runs/50555137121/job/155992749378)
+puts 210.50 worker seconds inside the check and recording for 3,292
+cases. The interval includes starting and finishing the recordings.
+It ends before judging redundancy and releasing the kept forms.
+The temporary workflow at `d6f966c3b` did not set Gate's
+`CARGO_INCREMENTAL=0`. Its fresh target gives a phase reading but
+cannot serve as the control for a Gate build change.
+
+Run the same Linux part 1 check once on a fresh target with Gate's
+incremental setting and the Makefile's local ThinLTO setting. Use the
+eleven readers and the full ordered walk. Split the workers' time in
+`case_records` by the innermost timed scope on each case thread. Show
+the outer check, its syntax, resolution and semantic work, the recording
+hooks inside it, each finish, the repeated redundancy judgment and
+destruction separately. Count cases that can start nested workers and
+report them separately because the calling thread can include a wait
+while a child performs unmeasured work. Keep the reader measurements
+separate from the case times. These timers add work. Use their shares
+to choose a comparison, never as evidence of a saving.
+
+In particular, does copying the inventory for each recorded function
+cost enough to justify sharing one immutable copy within that inventory?
+`state/recording.rs` keeps the callee, type, constant and contract tables
+per form. Its two calls to `sources::judged` also build names that the
+recording has already built. The permission recording keeps another
+copy of each body and runs two judgments with independent summaries.
+Compare these costs with forming relations under other sites, collecting
+properties, building new states, actually judging them and checking the
+source. Only immutable inputs at the same scope could be shared. Keep
+the questions, both runs of every repeat check, comparisons, errors and
+all per-case observations. Do not pursue a copy change on its own if
+even removing the measured copies and their destruction would leave
+most of the gap.
+
+For a build alternative take account of the previous cold
+[64-unit trial](unit-and-receipt-job-costs.md#unit-repeats-on-december-16)
+and [level 1 trial](unit-and-receipt-job-costs.md#combined-unit-work-on-december-16).
+Both lost on build plus tests in at least one order in part 2. They
+do not establish a saving for part 1. Compare any new build choice
+on the unchanged part 1 sources with a fresh target for each arm.
+Require the same unfiltered test list, exact selections and successful
+results, debug assertions and overflow checks, and a reduction in
+build plus test time in both orders before a whole-job comparison.
