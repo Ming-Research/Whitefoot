@@ -14,10 +14,9 @@ Where the active checker refuses a function before its analysis phase, only step
 name lookups can be checked. Those rejections say "with no state". A case with no recorded certificate has a
 row explaining why.
 
-The rows below come from the certificate comparison in [run 50518648366](https://github.com/Ming-Research/Whitefoot/actions/runs/50518648366/job/155878787712)
-on `f4d62f181`. That test exited 0. The separate corpus check of all records failed on a routed result.
-The table counts distinct printed rows. Multiple instances with different answers appear separately.
-The run's tally counted four duplicate "not posed" rows that the printed table merged.
+The rows below come from the certificate comparison in [run 50554941067](https://github.com/Ming-Research/Whitefoot/actions/runs/50554941067/job/155992145542)
+on `c4f89c69e`. The comparison, the other corpus checks and the draft ledger all passed.
+The table and tally count distinct printed rows. Multiple instances with different answers appear separately.
 
 The test reads its target from the
 ledger (`tests/conformance/next/ledger/`) alone, since a formal test never reads `research/`; where the ledger has none,

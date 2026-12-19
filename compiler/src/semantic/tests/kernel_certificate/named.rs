@@ -203,6 +203,7 @@ fn a_type_instance_repeats_its_comparison() {
   value: u64;
   invariant small(p): p.value <= 9_u64;
 }
+
 fn inner(part: Part, n: u64) -> r: u64 pure {
   invariant target: n <= 9_u64 {
     use (part.value <= 9_u64);

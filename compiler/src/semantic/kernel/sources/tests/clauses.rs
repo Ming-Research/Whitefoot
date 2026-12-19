@@ -108,6 +108,7 @@ fn a_routed_range_fact_requires_its_results_tag() {
   let some = Some<Box<Array<u64>>>(value: move cells);
   return 2_u64, move some;
 }
+
 fn caller() -> result: u64 pure {
   let (n, made) = make();
   return n;
