@@ -225,6 +225,7 @@ import Whitefoot.ConcurrencyProof.MemberRows
 import Whitefoot.ConcurrencyProof.MemberPending
 import Whitefoot.ConcurrencyProof.MemberTransfer
 import Whitefoot.ConcurrencyProof.JoinLaunch
+import Whitefoot.ConcurrencyProof.JoinWrites
 import Whitefoot.ConcurrencyProof.JoinAvailable
 import Whitefoot.ConcurrencyProof.JoinReduce
 import Whitefoot.ConcurrencyProof.JoinReplay
