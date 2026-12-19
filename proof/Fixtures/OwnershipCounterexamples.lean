@@ -77,6 +77,11 @@ def rowsMissed (L : Lowered) : List String := (rowPremises L).filterMap fun (n, 
 constants premise of the start's store (`premisesMissed`). -/
 def premisesHold (L : Lowered) : Bool := judgedPremisesHold L && (premisesMissed L).isEmpty
 
+/-- The premises `premisesHold` reads but the judgment's acceptance, for a
+program the judgment refuses where the concrete check is still to be read. -/
+def premisesBesideAcceptance (L : Lowered) : Bool :=
+  programFormed cells L.pr L.prog && programArgsApart cells L.pr L.prog && (premisesMissed L).isEmpty
+
 /-- Whether program `L` meets every premise `premisesHold` reads but those of
 `missed`, which it misses. -/
 def missesOnly (L : Lowered) (missed : List String) : Bool := judgedPremisesHold L && premisesMissed L == missed
@@ -3318,8 +3323,8 @@ def copiedTailRef : Lowered :=
 /-! ## A tail argument copied from an empty range of the activation's own storage
 
 `GotoStepAgrees` and `StaticValidityIsRefValid`. As `copiedTailRef`, with a
-range of no element: `pageTransfer` forms `r = &x.pages[0]` over its own
-parameter `x`, which holds no element, so `r` holds the base `x` and no
+range of no element: `emptyRangeTransfer` forms `r = &x[0..0]` over its own
+parameter `x`, so `r` holds the base `x` and no
 element place. `copiedTailRange`'s tail call writes that range into `p`'s
 argument temporary. A range of no element selects no place, so no clause on
 what a temporary selects reads it, and the transfer writes `x` after it binds
@@ -3328,7 +3333,7 @@ what a temporary selects reads it, and the transfer writes `x` after it binds
 node, and the frame does not agree at the transfer's node: the temporary's
 base is a binding of its own activation (`passedRefsOutside`). -/
 
-def pageTransfer : Lowered :=
+def emptyRangeTransfer : Lowered :=
   { prog := [{
       locals := [("y", "Paged<u64>", .own)],
       nodes := [
@@ -3342,23 +3347,25 @@ def pageTransfer : Lowered :=
       row := [rowReads "p"],
       nodes := [
         nd [.branch (B "more")] [1, 4],
-        nd [.formRef "r" (at_ "x" [.page "Paged<u64>" 0])] [2],
+        nd [.formRange "r" (B "x") 0 0] [2],
         nd [.formRef "alias" (via "r"),
           .call 1 [.own (lit (bool false)), .ref (via "p"), .own (lit (full []))] [] none true,
           .scopeExit [["r", "alias"], ["more", "p", "x"]]] [3],
         nd [.transfer 1 3] [],
         nd [.scopeExit [["more", "p", "x"]]] [5],
-        nd [retUnit] []] }] }
+        nd [retUnit] []] }],
+    facts := [(1, .le 0 0), (1, .leLen 0 (B "x"))] }
 
 def copiedTailRange : Lowered :=
-  { pageTransfer with
+  { emptyRangeTransfer with
     patch := [((1, 2), patchRow (fun p v =>
       match p.root with
       | .binding a x => if x == tempName "arg" 1 then .range (Place.binding a "x") [] else v
       | _ => v) id)] }
 
-#guard premisesHold pageTransfer
-#eval expectEq "pageTransfer's run" ((checkRun pageTransfer).findings, (checkRun pageTransfer).exit) ([], some 0)
+#guard premisesHold emptyRangeTransfer
+#eval expectEq "a legitimate empty range before a tail transfer"
+  ((checkRun emptyRangeTransfer).findings, (checkRun emptyRangeTransfer).exit) ([], some 0)
 #eval expectEq "copiedTailRange's first unrealized step" (firstUnrealized copiedTailRange)
   (some "function 1 node 2: what it leaves")
 #guard ((checkRunUntil copiedTailRange (· == (1, 2))).of "FrameAgrees").isEmpty
@@ -6912,7 +6919,10 @@ def sliceAfterRebind (hi : Nat) : Lowered :=
 
 /-- The same change of length through a reference to a storage. The
 loop joins the two fields in p. At node 4, r changes from the longer
-array to the shorter one before the empty slice is formed. -/
+array to the shorter one before the empty slice is formed. The slice is of
+what r holds after the change, `p^`, so the judgment asks the bound of `p^`,
+which holds at entry only up to one element. The bound of the entry `r^`, two
+elements, holds as well and authorizes no slice [REF-4]. -/
 private def sliceAfterArrayChange (endAt : Nat) : Lowered :=
   { prog := [{
       locals := [("a", "ArrayPair", .own), ("more", "bool", .own), ("p", "Array<u64>", .ref),
@@ -6928,14 +6938,18 @@ private def sliceAfterArrayChange (endAt : Nat) : Lowered :=
         nd [.scopeExit [["a", "more", "p", "r", "s"]]] [8],
         nd [retStatus 0] []] }],
     facts := [(0, .le endAt endAt)],
-    nodeFacts := [((0, 4), .leLen endAt (via "r"))] }
+    nodeFacts := [((0, 4), .leLen endAt (via "r"))] ++
+      (if endAt ≤ 1 then [((0, 4), .leLen endAt (via "p"))] else []) }
 
+/-- The judgment refuses exactly the slices whose formation fails, so the
+premises read beside acceptance, and the verdict, are checked apart. -/
 private def checkShortenedSlice (L : Lowered) (cover label : String) (count : Nat)
     (errors : List String) : IO Unit := do
   let run := checkRun L
-  expectEq (label ++ " premises, cover, facts and exit")
-    (premisesHold L, coveredAt L 0 4 cover, factsHoldAt L (fun _ => true), run.exit)
-    (true, true, true, some 0)
+  expectEq (label ++ " premises, verdict, cover, facts and exit")
+    (premisesBesideAcceptance L, accepted cells L.pr L.prog, coveredAt L 0 4 cover,
+      factsHoldAt L (fun _ => true), run.exit)
+    (true, errors.isEmpty, true, true, some 0)
   let some (m, f, .ok store _ _) := stepAt L (0, 4)
     | throw (IO.userError "missing slice after shortening")
   let some (c, a, node) := nodeAt? cells L.prog L.pr 0 4
@@ -6965,7 +6979,12 @@ private def checkShortenedSlice (L : Lowered) (cover label : String) (count : Na
 
 /-- The loop joins the two fields of a in s. At node 4, r initially names
 the two-element c. It is rebound to s^ before an empty slice or page is
-formed. An exchange of s^ with b replaces the descriptor at a.0 [OP-11]. -/
+formed. An exchange of s^ with b replaces the descriptor at a.0 [OP-11]. The
+slice is of what r holds after the rebinding, `s^`, so the judgment asks the
+bound of `s^`. It is stated only where a.0 has two elements at entry and no
+exchange precedes the rebinding, since a fact is read at row entry, across
+the exchange. The bound of the entry `r^`, two elements, is true in every run
+and authorizes no slice [REF-4]. -/
 private def sliceWithSwap (grow page : Bool) (prior later next : List (Ev T)) : Lowered :=
   let short := full [u 1]
   let long := full [u 2, u 3]
@@ -6988,7 +7007,8 @@ private def sliceWithSwap (grow page : Bool) (prior later next : List (Ev T)) : 
         nd [.scopeExit [["a", "b", "c", "more", "s", "r", "z"]]] [8],
         nd [retStatus 0] []] }],
     facts := if page then [] else [(0, .le 2 2)],
-    nodeFacts := if page then [] else [((0, 4), .leLen 2 (via "r"))] }
+    nodeFacts := if page then [] else [((0, 4), .leLen 2 (via "r"))] ++
+      (if grow || !prior.isEmpty then [] else [((0, 4), .leLen 2 (via "s"))]) }
 
 private def exchangeField : Ev T := .swap (via "s") (B "b")
 
@@ -6996,9 +7016,15 @@ private def checkSliceWithSwap (label : String) (grow page : Bool) (prior later 
     (finalLen : Nat) (realized : Bool) (next : List (Ev T) := []) : IO Unit := do
   let L := sliceWithSwap grow page prior later next
   let run := checkRun L
-  expectEq (label ++ " premises, cover, facts and exit")
-    (premisesHold L, coveredAt L 0 4 "s", factsHoldAt L (fun _ => true), run.exit)
-    (true, true, true, some 0)
+  -- The judgment states a bound of `s^` only where one is true at entry and
+  -- no exchange precedes the rebinding. A refused formation leaves its
+  -- reference unbound in the analysis' state, so the run reports its node
+  -- as unrealized even where the machine forms the slice.
+  let judged := page || (!grow && prior.isEmpty)
+  expectEq (label ++ " premises, verdict, cover, facts and exit")
+    (premisesBesideAcceptance L, accepted cells L.pr L.prog, coveredAt L 0 4 "s",
+      factsHoldAt L (fun _ => true), run.exit)
+    (true, judged, true, true, some 0)
   let some (m, f, .ok store rows _) := stepAt L (0, 4)
     | throw (IO.userError "missing exchange and formation")
   let some (.range q es) := store.root? (.binding f.act "z")
@@ -7021,7 +7047,7 @@ private def checkSliceWithSwap (label : String) (grow page : Bool) (prior later 
   else
     expectEq (label ++ " empty slice") es.length 0
   expectEq label run.findings
-    (if realized then [] else [("realizes", "function 0 node 4: what it leaves")])
+    (if realized && judged then [] else [("realizes", "function 0 node 4: what it leaves")])
 
 #eval checkSliceWithSwap "empty at new end" true false [exchangeField] [] 2 true
 #eval checkSliceWithSwap "empty past new end" false false [exchangeField] [] 1 false
@@ -7170,9 +7196,12 @@ the backedge's `cur = &cur^[0..1]` adds a second static shape under `a`. Its
 length on entry to node 4 is two. Shorten it to one, take a slice, then
 optionally replace that slice. The first round of the summaries asks REF-4's
 bound of the re-slice of the head's path, which the facts state over the
-identities. The fixture's facts are checked at node 4 only. -/
+identities. The slice is of what `cur` holds after the shortening, `cur^[0..1]`
+on entry, so only a bound of at most one is stated of it [REF-4: `hi <= len`
+in the state before the step]. The fixture's facts are checked at node 4 only. -/
 def sliceAfterShortening (lo hi : Nat) (again : Bool) : Lowered :=
   let last : List (Ev T) := if again then [.formRange "view" (via "cur") 0 1] else []
+  let shortened : RPlace T := via "cur" [.range "Range<u64>" 0 1]
   { prog := [{
       locals := [("a", "Array<u64>", .own), ("more", "bool", .own),
         ("cur", "Range<u64>", .ref), ("view", "Range<u64>", .ref)],
@@ -7188,31 +7217,34 @@ def sliceAfterShortening (lo hi : Nat) (again : Bool) : Lowered :=
         nd [retStatus 0] []] }],
     facts := [(0, .le 0 1), (0, .le 0 2), (0, .leLen 2 (B "a")),
       (0, .leLen 1 (at_ "a" [headRange 3 "cur" (.binding "a") "Array<u64>"])),
-      (0, .le lo hi), (0, .leLen 1 (via "cur")), (0, .leLen hi (via "cur"))] }
+      (0, .le lo hi), (0, .leLen 1 (via "cur")), (0, .leLen hi (via "cur")),
+      (0, .leLen 1 shortened)] ++ (if hi ≤ 1 then [(0, .leLen hi shortened)] else []) }
 
 /-- Check the actual length independently of whether the formation is
 valid. Even an empty slice needs both endpoints within the input. -/
-def shorteningChecks (l : Lowered) (len : Nat) : Option (Bool × Option String) := do
-  guard (premisesHold l && coveredAt l 0 4 "cur" && factsHoldAt l (· == 4))
+def shorteningChecks (l : Lowered) (len : Nat) : Option (Bool × Bool × Option String) := do
+  guard (premisesBesideAcceptance l && coveredAt l 0 4 "cur" && factsHoldAt l (· == 4))
   guard (rangeLenAfter l (0, 4) "view" == some len)
   let (m, f, .ok store _ _) ← stepAt l (0, 4) | none
   let (c, a, node) ← nodeAt? cells l.prog l.pr 0 4
   let val := ownAt l (0, 4)
   let captures := nodeCaptures c val f.act (stepStoreBefore l m) a node.evs
-  return (boundRefsHeld cells val m.store f.act store captures, firstUnrealized l)
+  return (accepted cells l.pr l.prog, boundRefsHeld cells val m.store f.act store captures, firstUnrealized l)
 
+-- The judgment accepts exactly the slices the machine can form, since the
+-- bound it asks is of what `cur` holds after the shortening.
 #eval expectEq "shortened range, common prefix" (shorteningChecks (sliceAfterShortening 0 1 false) 1)
-  (some (true, none))
+  (some (true, true, none))
 #eval expectEq "shortened range, longer prefix" (shorteningChecks (sliceAfterShortening 0 2 false) 1)
-  (some (false, some "function 0 node 4: what it leaves"))
+  (some (false, false, some "function 0 node 4: what it leaves"))
 #eval expectEq "legal prefix rebound" (shorteningChecks (sliceAfterShortening 0 1 true) 1)
-  (some (true, none))
+  (some (true, true, none))
 #eval expectEq "longer prefix rebound" (shorteningChecks (sliceAfterShortening 0 2 true) 1)
-  (some (false, some "function 0 node 4: what it leaves"))
+  (some (false, false, some "function 0 node 4: what it leaves"))
 #eval expectEq "empty slice at end" (shorteningChecks (sliceAfterShortening 1 1 false) 0)
-  (some (true, none))
+  (some (true, true, none))
 #eval expectEq "empty slice beyond end" (shorteningChecks (sliceAfterShortening 2 2 false) 0)
-  (some (false, some "function 0 node 4: what it leaves"))
+  (some (false, false, some "function 0 node 4: what it leaves"))
 
 /-- Change only the first range write. The next formation reads the
 reference the machine actually wrote. -/
@@ -7225,8 +7257,9 @@ def changeFirstRange (change : Place → List Place → Place × List Place) : R
 
 /-- Re-slice a covered reference twice and then restore it from its
 owner. The final binding cannot distinguish the first two writes. The
-backedge's re-slice is then of the path `a[0..2]`, whose bound the facts
-state. -/
+second slice is of what the first left in `cur`, `cur^[0..2]` on entry, whose
+bound the facts state, as they state the bound of the backedge's re-slice of
+the path `a[0..2]`. -/
 def coveredWrites (change : Place → List Place → Place × List Place) (valid : Bool) : IO Unit := do
   let l := sliceAfterShortening 0 2 false
   let b := l.prog.getD 0 {}
@@ -7235,7 +7268,8 @@ def coveredWrites (change : Place → List Place → Place × List Place) (valid
   let l := { l with
     prog := [{ b with nodes := b.nodes.set 4 node }]
     patch := [((0, 4), changeFirstRange change)]
-    facts := l.facts ++ [(0, .leLen 1 (at_ "a" [.range "Array<u64>" 0 2]))] }
+    facts := l.facts ++ [(0, .leLen 1 (at_ "a" [.range "Array<u64>" 0 2])),
+      (0, .leLen 2 (via "cur" [.range "Range<u64>" 0 2]))] }
   expectEq "covered bindings and node facts"
     (premisesHold l && coveredAt l 0 4 "cur" && factsHoldAt l (· == 4)) true
   let some (m, f, .ok store rows _) := stepAt l (0, 4) | throw (IO.userError "no formation step")
@@ -7267,9 +7301,12 @@ inductive SliceCall where
 head's range `p[ι0..ι1]`: the backedge's `cur = &cur^[0..1]` adds a second
 static shape, whose first-round bound the facts state over the identities. At
 node 4, shorten cur to one element and pass a slice directly as an argument
-[REF-4]. The self-tail call transfers once, passing false for more. -/
+[REF-4]. The slice is of what cur holds after the shortening, so the facts
+state at most one of it. The self-tail call transfers once, passing false for
+more. -/
 def sliceArgument (kind : SliceCall) (hi : Nat) : Lowered :=
   let arg : Arg T := .ref (via "cur" [.range "Range<u64>" 0 hi])
+  let shortened : RPlace T := via "cur" [.range "Range<u64>" 0 1]
   let leave := [["x", "cur"], ["more", "p"]]
   let call : List (Ev T) := match kind with
     | .ordinary => [.call 2 [.own (lit (u 0)), arg] [] (some "x") false]
@@ -7302,20 +7339,27 @@ def sliceArgument (kind : SliceCall) (hi : Nat) : Lowered :=
         nd [retUnit] []] }] ++ callee,
     facts := [(0, .le 0 2), (0, .leLen 2 (B "a")), (1, .le 0 1), (1, .le 0 2),
       (1, .leLen 1 ⟨.refParam "p", [headRange 2 "cur" (.refParam "p") "Range<u64>"]⟩),
-      (1, .leLen 2 ⟨.refParam "p", []⟩), (1, .leLen 1 (via "cur")), (1, .leLen hi (via "cur"))] }
+      (1, .leLen 2 ⟨.refParam "p", []⟩), (1, .leLen 1 (via "cur")), (1, .leLen hi (via "cur")),
+      (1, .leLen 1 shortened)] ++ (if hi ≤ 1 then [(1, .leLen hi shortened)] else []) }
 
 /-- The named binding and static locations must still match. Inspect the
 actual argument or temporary and the argument check at the call node. -/
 def sliceArgumentChecks (kind : SliceCall) (hi : Nat) : IO Unit := do
   let l := sliceArgument kind hi
-  expectEq "argument program premises" (premisesHold l) true
+  expectEq "argument program premises" (premisesBesideAcceptance l) true
+  expectEq "the slice's bound is proved of what cur holds after shortening"
+    (accepted cells l.pr l.prog) (decide (hi ≤ 1))
   expectEq "cover and facts at node 4" (coveredAt l 1 4 "cur", factsHoldAt l (· == 4)) (true, true)
   let some (m, f, .ok store rows ctl) := stepAt l (1, 4) | throw (IO.userError "no call step")
   let some (c, a, node) := nodeAt? cells l.prog l.pr 1 4 | throw (IO.userError "no call node")
   let val := ownAt l (1, 4)
-  let captures := nodeCaptures c val f.act (stepStoreBefore l m) a node.evs
+  let before := stepStoreBefore l m
+  let captures := nodeCaptures c val f.act before a node.evs
   expectEq "named binding and static locations" (boundRefsHeld cells val m.store f.act store captures,
     refBindsMatch c val m.store store f.act a node.evs rows captures) (true, true)
+  if let .tail := kind then
+    let selected := eventSelectionsMatch c val f.act before (RowEvent.accesses rows) a 0 0 node.evs
+    expectEq "reference selection at tail preparation" selected (decide (hi ≤ 1))
   let arg := match ctl with
     | .call _ args _ _ => args.lookup "p"
     | .scopeExit .. => store.root? (.binding f.act (tempName "arg" 1))
