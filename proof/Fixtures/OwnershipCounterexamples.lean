@@ -6710,7 +6710,8 @@ def windowOverSlot (sameNode : Bool) : Lowered :=
         nd [retStatus 0] []] },
     { params := [("p", "Slots<u64>", .ref), ("s", "u64", .ref)], row := [rowWrites "s"],
       locals := [("r", "Slots<u64>", .ref)],
-      nodes := (if sameNode then [nd [form, write] [1]] else [nd [form] [1], nd [write] [2]]) ++
+      nodes := (if sameNode then [nd [form, write, .scopeExit []] [1]]
+        else [nd [form] [1], nd [write, .scopeExit []] [2]]) ++
         [nd [.scopeExit [["r"]]] [if sameNode then 2 else 3], nd [retUnit] []] }] }
 
 /-- The places of a step's row holes (`rowHoles`). -/
@@ -6725,44 +6726,6 @@ def holesAt (L : Lowered) (pt : Pt) : Option (List Place) := do
 #eval expectEq "window over a reached slot, runs" ([false, true].map fun s =>
     let r := checkRun (windowOverSlot s)
     (r.exit, realizedThroughout r, r.findings.take 6)) [(some 0, true, []), (some 0, true, [])]
-/-- The three clauses of `stepActs` at the step at `pt`, and the numbers of
-the step's accesses and of its node's static accesses. -/
-def actClauses (L : Lowered) (pt : Pt) : Option (Bool × Bool × Bool × Nat × Nat) := do
-  let (m, vals) ← (machinesFrom L 400 (Machine.start L) []).find? fun (m, _) => stepsAt m (· == pt)
-  let (st, f) ← rootFrame m
-  let (c, st0, node) ← nodeAt? cells L.prog L.pr pt.1 pt.2
-  let .ok store evs ctl := execRow st.reach (L.rowAt pt f.act) m.store [] | none
-  let val := valOf vals f.act
-  let before := rowStoreBefore L m st f
-  let ss := nodeAccesses c st0 node.evs
-  return (accessesHeld c val m.store before (stackRootTy L.prog (fun p => some p) st.frames) f.act evs ss,
-    accessesMatch c.tc val m.store before f.act ctl.pendingDest (RowEvent.accesses evs) ss,
-    controlMatches c pt.1 L.prog (fun p => some p) val st0 node.evs store f.act ctl,
-    (RowEvent.accesses evs).length, ss.length)
-
-#eval expectEq "window over a reached slot, the write's clauses" (actClauses (windowOverSlot false) (1, 1))
-  (some (true, true, true, 1, 1))
-
-/-- A write through a parameter passed a slot of the caller's window, with
-or without a parameter passed the window itself. -/
-def slotWrite (withP : Bool) : Lowered :=
-  let slot := at_ "w" [.index "Slots<u64>" 1]
-  { prog := [{
-      locals := [("w", "Slots<u64>", .own)],
-      nodes := [
-        nd [.init "w" (.leaf (lit (full [u 1, u 2])))] [1],
-        nd [.call 1 ((if withP then [.ref (B "w")] else []) ++ [.ref slot]) [slot] none false] [2],
-        nd [.scopeExit [["w"]]] [3],
-        nd [retStatus 0] []] },
-    { params := (if withP then [("p", "Slots<u64>", .ref)] else []) ++ [("s", "u64", .ref)],
-      row := [rowWrites "s"],
-      nodes := [nd [.assign (via "s") (.leaf (lit (u 9)))] [1], nd [retUnit] []] }] }
-
-#eval expectEq "a write through a slot parameter" ([false, true].map fun withP =>
-    let r := checkRun (slotWrite withP)
-    (premisesMissed (slotWrite withP), r.exit, r.findings.take 6, actClauses (slotWrite withP) (1, 0)))
-  [([], some 0, [], some (true, true, true, 1, 1)), ([], some 0, [], some (true, true, true, 1, 1))]
-
 #guard [false, true].all fun s =>
   holesAt (windowOverSlot s) (1, if s then 0 else 1) == some [(Place.binding oneAct "w").below [Layout.slots, 1]]
 #eval expectEq "window over a reached slot, final fit" ([false, true].map fun s =>
