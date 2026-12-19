@@ -341,19 +341,19 @@ RowEventsAgree L4 open
 RowEventsAgreeShared L4 open
 HeldFitsWithHoles L4 proved heldFitsWithHoles
 
-# Block D, part 4. #921 (part 4a), OwnProofs/RowEstablished.lean, proves the
-# three fits, and RowHeldWellFormed from part 5c4c3's RowPrefixReferences at
-# the row's end. Part 4b proves RowOwnersLive and RowEntryHolder, part 4c
-# RowLastBinding, and part 4d RowEntriesTyped and RowEntriesApart.
+# #921 OwnProofs/RowEstablished.lean, block D, part 4a: the three fits, and
+# RowHeldWellFormed from part 5c4c3's RowPrefixReferences at the row's end.
 RowLiveFit L4 proved rowLiveFit
 RowEntryTargetsFit L4 proved rowEntryTargetsFit
 RowTemporariesFit L4 proved rowTemporariesFit
-RowOwnersLive L4 open
 RowEntriesApart L4 open
 RowEntriesTyped L4 open
 RowHeldWellFormed L4 proved rowHeldWellFormed
 RowEntryHolder L4 open
 RowLastBinding L4 open
+
+# #1013 OwnProofs/RowOwners.lean, block D, part 4b
+RowOwnersLive L4 proved rowOwnersLive
 
 # #1139 OwnProofs/RowInvalidation.lean, block D, part 5b, with RowCoversApart
 # (part 5c4) as a premise

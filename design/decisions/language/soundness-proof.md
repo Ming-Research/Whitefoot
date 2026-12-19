@@ -166,7 +166,7 @@ Part L4's proofs are split into blocks under `proof/Whitefoot/OwnProofs/`, and a
 - rejected: an agent proposed proving all 21 statements of part L4 in one item; the owner rejected it, because one long item uses none of the parallel work the three accounts allow.
 
 ### decision l4-block-d-is-proved-in-thirty-parts
-Part L4's block D has thirty parts, each reading merged lemmas directly and parallel results only as premises.
+Part L4's block D has thirty parts, one of them ownership after a row, each reading merged lemmas directly and parallel results only as premises.
 - replaced: part 4, the facts a row establishes, as one item was on main; the architect changed it for the owner, because the corrections would reach main only with all nine proofs, while other parts prove against definitions with counterexamples, and three of its proofs can be written at once.
 - rejected: an agent proposed part 4's corrections with its three fits as one item and its six other proofs as another; the architect rejected it for the owner, because those six proofs would be written one after another and the longest would set the time.
 - replaced: part 5c4d as one change was on main; the architect changed it for the owner, because users of the corrected conditions would wait for all three proofs, while splitting them lets the binding, walk and access proofs proceed together at the cost of maintaining their interfaces.
@@ -403,9 +403,23 @@ Part L4's program form says scopes agree where edges meet, results land on place
 - rejected: an agent proposed having the checker reject such graphs, extending the draft's rule that liveness agrees at a join; the owner rejected it, because it changes the specification and the checker while no real source program can write these graphs.
 - rejected: an agent proposed moving the release statement's tail-call premise here in place of the transfer's clause; the architect rejected it for the owner, because it admits a function with no parameter releasing a value in its transfer's node, and the release block would move its premise.
 
+### decision l4-checks-release-temporary-types-at-node-formation
+Part L4's program form requires a type for each covered field a consuming arm or destructuring sets aside and for each old value an assignment displaces after evaluating its right side.
+- rejected: an agent proposed checking only temporary writes that actually carry release work during execution; the architect rejected it for the owner, because this would track each write and could leave the graph without the type needed to derive its release.
+
+### decision l4-checks-primitive-destinations-before-overwrite
+Where the graph relies on a primitive type to allow overwriting a pending destination, L4 checks that any value still present there at the end of the row fits that type.
+- rejected: an agent proposed checking the shape of every intermediate write in the row; the architect rejected it for the owner, because every write would need type information and the machine records and their proofs would change more widely.
+
 ### decision l4-program-form-limits-referent-steps-at-bindings
-Part L4's program form allows a referent step in a path binding a reference only as the first step through a reference variable.
+L4's program form requires projections from a reference variable to start with a referent step and allows no other referent step in a path binding a reference.
+- rejected: an agent proposed checking every resolved local target of a write to existing storage for ownership and liveness; the architect rejected it for the owner, because that adds a graph premise and misses malformed projections never used for writes.
 - rejected: an agent proposed requiring the location witnessing frame agreement to have no referent step in its known path; the architect rejected it for the owner, because that changes the shared invariant and requires checking again which runs meet its premises.
+
+### decision header-summary-naming-a-dead-local-invalidates
+The draft's REF-1, and the Lean checker with it, hold a reference invalid at a loop header where its settled summary has a location rooted at a local binding not live there.
+- rejected: an agent proposed binding a refused formation's reference to its intended place, marked invalid, with one variant question for a path and a cover; the architect rejected it for the owner, because passes still differ otherwise, so the header fact still needs the analysis proved monotone.
+- rejected: an agent proposed building the header summary from the last pass's contributions only; the architect rejected it for the owner, because the summary would no longer only grow, the draft's argument that the analysis completes would be rewritten, and the analysis might not stop.
 
 ### decision l4-frame-invariant-holds-entry-targets-outside-and-range-slots-distinct
 Part L4's frame invariant says what entry bindings and argument temporaries pass, and a passed range's base, lie outside the activation, and each range holds distinct slots (`heldWellFormed`).
