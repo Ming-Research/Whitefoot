@@ -5387,6 +5387,32 @@ def refusedFieldLists : List (String × Lowered) :=
       some s!"{n}: unformed {unformedNodes L}, findings {(checkRun L).findings}"
     else none)
 
+/-- `a`'s handle, put into `r: BoxHandle` beside a box, and `r` destructured
+into `bs`, covering `cov`: field 0 is the box, field 1 the handle. -/
+def handleSplit (bs : List (String × Nat)) (cov : List Nat) : Lowered :=
+  { prog := [{
+      locals := [("a", "Shared", .own), ("r", "BoxHandle", .own)] ++
+        bs.map fun (x, i) => (x, if i == 0 then "Box<u64>" else "Shared", .own),
+      nodes := [
+        nd [.share "a" (.leaf (lit (u 0))) "u64"] [1],
+        nd [.init "r" (.agg false 0 [lit (boxed (u 1)), mv (B "a")])] [2],
+        nd [.destructure (mv (B "r")) bs cov, .scopeExit []] [3],
+        nd [.scopeExit [["a", "r"] ++ bs.map (·.1)]] [4],
+        nd [retStatus 0] []] }] }
+
+-- A program that meets every premise ends the one object's handle once, is
+-- not stuck and has no finding [STOR-3, OWN-13]; the handle is bound,
+-- covered, bound twice, neither, or bound and covered.
+#eval expectNone "a destructured handle that meets every premise and is not ended once"
+  ([("bound", handleSplit [("x", 0), ("s", 1)] []), ("covered", handleSplit [("x", 0)] [1]),
+    ("bound twice", handleSplit [("x", 0), ("s", 1), ("t", 1)] []),
+    ("neither bound nor covered", handleSplit [("x", 0)] []),
+    ("bound and covered", handleSplit [("x", 0), ("s", 1)] [1])].filterMap fun (n, L) =>
+    let r := checkRun L
+    if premisesHold L && (r.handleEnds != [([], 0)] || r.stuck L || !r.findings.isEmpty) then
+      some s!"{n}: handle ends {r.handleEnds}, stuck {r.stuck L}, findings {r.findings}"
+    else none)
+
 /-! ### A write after a self-tail call prepared its arguments
 
 `RowEntriesTyped`. `TokenOrCell`'s two variants hold a `Token` and a `Cell`,
