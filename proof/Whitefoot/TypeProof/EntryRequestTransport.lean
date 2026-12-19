@@ -64,15 +64,17 @@ private theorem expand {pt : Point} {s : Site} {ws : List TyW} {xs : List Argume
     rw [h.group] at hg
     rw [h.keeps (fun z => elabTy z pt s (.name q n :: rest)) (fun _ => tyEq ..)] at ht
     exact .nominal _ _ _ _ _ _ _ _ _ _ _ hg hw ht (ih h)
-  | formal sc pt s q j hj =>
-    rw [h.binders] at hj
-    exact .formal _ _ _ _ _ hj
-  | function sc pt s q n rest items r args hn hr hw _ ih =>
-    rw [h.binders] at hn
-    rw [h.keeps (fun z => fnTarget z q pt s) (by
-      intro z
-      simp only [fnTarget, lookupEq])] at hr
-    exact .function _ _ _ _ _ _ _ _ _ hn hr hw (ih h)
+  | formal sc pt s q a rest qualifier j hq hj =>
+    rw [h.keeps (fun z => fnArgTarget z q pt s qualifier) (fun _ => fnArgTargetEq ..)] at hj
+    exact .formal _ _ _ _ _ _ _ _ hq hj
+  | function sc pt s q n rest items target r args ht hr valid hw _ ih =>
+    rw [h.keeps (fun z => fnArgTarget z q pt s) (fun _ => fnArgTargetEq ..)] at ht
+    rw [h.keeps (fun z => target.takesArguments z) (fun _ => takesArgumentsEq ..)] at valid
+    exact .function _ _ _ _ _ _ _ _ _ _ ht hr valid hw (ih h)
+  | boundMember sc pt s q r b j src args selected ht hs _ hp kind ih =>
+    rw [h.keeps (fun z => fnArgTarget z q pt s) (fun _ => fnArgTargetEq ..)] at ht
+    obtain ⟨src', hs', _⟩ := h.scope hs
+    exact .boundMember _ _ _ _ _ _ _ src' _ _ ht hs' (ih h) hp kind
   | binding sc pt s q r b bsc target items dst args entries hg hs hw hb _ hk hm _ ih ie =>
     obtain ⟨bsc', hs', same⟩ := h.scope hs
     obtain ⟨dst', hb', sameDst⟩ := same.binding hb
@@ -118,14 +120,6 @@ private theorem through_map {α β γ : Type} (f : α → β) (g : β → List �
 private theorem definitionEq (r : DeclRef) :
     definition pr l3 (withEntries p []) r = (definition pr l3 p r).map (inScope []) := by
   simp only [definition, definitionOfEq, ofEq, Option.map_map, Function.comp_def]
-
-private theorem inventoryScopeEq (m : Modules.ModId) (n : String) (accept : Modules.DeclKind → Bool) :
-    inventoryScope pr l3 (withEntries p []) m n accept =
-      (inventoryScope pr l3 p m n accept).map (inScope []) := by
-  simp only [inventoryScope, inventoryEq]
-  cases (Modules.inventory p m).find? (fun x => x.2.name == n && accept x.2.kind) with
-  | none => rfl
-  | some x => cases x; rfl
 
 private theorem boundaryEq (r : DeclRef) :
     boundaryScope pr l3 (withEntries p []) r = (boundaryScope pr l3 p r).map (inScope []) := by

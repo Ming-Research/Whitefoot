@@ -109,6 +109,48 @@ private theorem path_ref (h : Modules.resolvePath pr p m f dom q = some (.decl r
   | prel => trivial
   | decl => exact along_row (resolve_path_decl h)
 
+/-- An alias of a variant reaches the enum through the same graph row
+as an alias of a declaration. A qualified path never selects a variant
+directly in the module domain. -/
+private theorem variant_name {x v : String}
+    (h : Modules.resolveName pr p m f dom x = some (.variant (.decl n name) d v)) :
+    p.mayName m n = true := by
+  unfold Modules.resolveName at h
+  split at h
+  · split at h
+    · rename_i t ht
+      split at h <;> cases h
+      simp only [Modules.aliasTarget] at ht
+      repeat' split at ht
+      all_goals cases ht
+      all_goals grind only
+    · contradiction
+  · split at h
+    · cases h
+    · split at h <;> cases h
+
+private theorem variant_ref (res : LookupExtendsResolve) {u : NameUse} {v : String} {c : DeclClass}
+    (h : lookup sc u = .ok (.target (.variant r d v) c)) : RefFrom sc.p sc.m r := by
+  cases r with
+  | prel => trivial
+  | decl =>
+    apply along_row
+    have hr := res sc u _ _ h
+    split at hr
+    · obtain ⟨_, _, hp⟩ := hr
+      unfold Modules.resolvePath at hp
+      split at hp
+      · exact variant_name hp
+      · split at hp
+        · split at hp
+          · obtain ⟨_, _, e⟩ := Option.map_eq_some_iff.mp hp
+            cases e
+          · contradiction
+        · contradiction
+    · rcases hr with ⟨_, _, hn⟩ | extra
+      · exact variant_name hn
+      · grind only
+
 private theorem fn_ref (res : LookupExtendsResolve) (h : fnTarget sc q pt s = some r) :
     RefFrom sc.p sc.m r := by
   unfold fnTarget at h
@@ -198,32 +240,35 @@ private theorem callee_from (res : LookupExtendsResolve) (cx : TCtx) (pt : Point
     CalleeFrom cx.sc (Id.run ((resolveCallee cx pt c).run {})).1 := by
   simp only [resolveCallee]
   split
-  · split
-    · rename_i hl
+  · cases hl : lookup cx.sc (typeCalleeUse c.callee pt c.member c.site) with
+    | error miss =>
+      simp only [typeCallee, hl]
+      split <;> exact True.intro
+    | ok x =>
+      simp only [typeCallee, hl]
       split
+      · split
+        · trivial
+        · exact type_of_ref (lookup_ref res hl)
       · trivial
       · exact type_of_ref (lookup_ref res hl)
-    all_goals first | exact True.intro | split <;> exact True.intro
-  · split
-    · split
-      · rename_i hl
-        exact type_of_ref (lookup_ref res hl)
+      · exact type_of_ref (variant_ref res hl)
       · split
         · rename_i hf
           exact prelude_type (List.mem_of_find?_eq_some hf)
         · trivial
-      all_goals first | exact True.intro | split <;> exact True.intro
-    · split
-      · split <;> exact True.intro
-      · rename_i hl
-        split
-        · rename_i hs
-          exact source_of_ref (lookup_ref res hl) hs
-        · trivial
+      all_goals exact True.intro
+  · split
+    · split <;> exact True.intro
+    · rename_i hl
+      split
+      · rename_i hs
+        exact source_of_ref (lookup_ref res hl) hs
       · trivial
-      · trivial
-      · repeat' split
-        all_goals exact True.intro
+    · trivial
+    · trivial
+    · repeat' split
+      all_goals exact True.intro
 
 /-! ## The arguments an expansion writes
 
@@ -303,8 +348,10 @@ private theorem expands_named (res : LookupExtendsResolve) {ws : List Modules.Ty
   | nominal _ _ _ _ _ _ _ _ _ _ _ _ _ he _ ih =>
     exact ArgsFrom.singleton (.nominal (nominal_from res he) ih)
   | formal => exact ArgsFrom.singleton (.fnParam _)
-  | function _ _ _ _ _ _ _ _ _ _ hr _ _ ih =>
-    exact ArgsFrom.singleton (.function (fn_ref res hr) ih)
+  | function _ _ _ _ _ _ _ _ _ _ ht hr _ _ _ ih =>
+    exact ArgsFrom.singleton (.function (fn_ref res (fnArgTarget_ordinary_ref ht hr)) ih)
+  | boundMember _ _ _ _ _ _ _ _ _ _ _ _ _ hp _ ih =>
+    exact ArgsFrom.singleton (ih _ (List.mem_of_getElem? hp))
   | binding sc _ _ _ _ _ bsc _ _ _ _ _ ht hs _ _ _ _ _ _ ih ie =>
     obtain ⟨hp, hm⟩ := binding_from res ht hs
     have hb := ih.append ie

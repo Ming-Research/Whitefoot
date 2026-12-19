@@ -754,9 +754,7 @@ theorem retFits_of_leaves {cx : Ctx Ty} {val : Valuation} {st : Store} {act : Ac
     {before : Nat → Option Store} {st0 : AState Ty} {node : Node Ty} {store : Store}
     {evs : List RowEvent} {ctl : Control P}
     (h : stepLeaves cx prog val st act before st0 node store evs ctl = true) : retFits cx ctl = true := by
-  unfold stepLeaves at h
-  simp only [Bool.and_eq_true] at h
-  exact h.1.1.2
+  exact (stepLeaves_parts h).2.2.2.2.2.2.1
 
 /-! ## The strands each step leaves -/
 

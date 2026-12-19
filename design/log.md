@@ -5,6 +5,17 @@ naming every node changed and `Summary:`; the owner's agent instructions own
 the form. Older entries also record refused amendments, a mechanism since
 retired, and carry an `Owner-approved:` line, a field since retired.
 
+## 2026-12-10 Code is generated from the rewrites of the analysis phase
+
+Nodes: compiler/ir, development/measurements
+
+Summary: The compiler emits the rewrites of each function's analysis phase. The decision the-ir-has-an-analysis-phase reflects the switch and debug-assertion-builds-compare-the-rewrites-with-lowering is retired with the comparator. The decision the-run-phase-is-rewritten-in-steps adds a final numbering pass and records why the architect rejected keeping unused ids and reordering slots in the backend. The new decision generation-builds-the-analysis-phase-again records the cost of passing the checker's form to generation. The decision compiler-build-is-measured-on-the-downstream-programs adds Snowghost's layout oracle and records why the architect rejected a one-off timing on hosted machines.
+## 2026-12-19 Part L4's part 4 is split in four, and only a self-tail call's node leaves prepared references
+
+Nodes: language/soundness-proof
+
+Summary: The architect chose for the owner in #921's questions split and tail-call-form. Decision l4-block-d-is-proved-in-thirty-parts is renamed l4-block-d-is-proved-in-thirty-two-parts: part 4 has four parts, ownership after a row among them, the corrections and the three fits first, then three proofs at once, with one item and two items recorded as replaced and rejected. Decision l4-waiting-callers-hold-no-prepared-references is renamed l4-only-tail-call-nodes-leave-prepared-references: the node's form lets only scope exits follow a self-tail call, and realization checks after every step whose node makes none, in place of the check at suspension alone; a premise of one statement and the whole transfer rule in the shared form are recorded as rejected.
+
 ## 2026-12-15 The second whole program exercises a subscript through a reference
 
 Nodes: language/soundness-proof
