@@ -2224,6 +2224,15 @@ a wrong type.
   `Fixtures/Roots.lean` for a caller that declares `T` failed with only
   that change reverted at `a91fe207c` ([proof 50482333562](https://github.com/Ming-Research/Whitefoot/actions/runs/50482333562))
   and passed at `6e9a76df6` ([proof 50482334174](https://github.com/Ming-Research/Whitefoot/actions/runs/50482334174)).
+  After PR950 merged, FN-4 still read a prelude actual's signature in
+  the caller's scope, for a function argument and for a binding entry
+  alike. It now uses `preludeScope` there as well. The guards in
+  `Fixtures/Chapter6Testing.lean` compare `box_new<u8>` with
+  `fn(value: u8) -> Box<u8>` in both positions, for callers that
+  declare `S` or `T`. With only that change reverted at `2b6911d2c`
+  ([proof 50507366349](https://github.com/Ming-Research/Whitefoot/actions/runs/50507366349)),
+  the two assertions for `T` failed and the two for `S` passed. All four
+  passed at `9786b65a7` ([proof 50507366317](https://github.com/Ming-Research/Whitefoot/actions/runs/50507366317)).
 
 The two bundle probes at `a9af186de` cover both directions of the
 selection change. Filling calls from statements dropped a pre-filled
