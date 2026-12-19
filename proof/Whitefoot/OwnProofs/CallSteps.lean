@@ -6119,7 +6119,7 @@ private theorem Realized.StepFrom.callDestination {fn j fa : Nat} {b cb : Body T
     have one := List.all_eq_true.mp sep q hq
     unfold apartFromDest at one
     unfold apartFromDest protectedDest
-    exact List.all_eq_true.mpr fun x hx => List.all_eq_true.mp one x (List.mem_of_mem_filter hx)
+    exact List.all_eq_true.mpr fun x hx => List.all_eq_true.mp one x (List.mem_filter.mp hx).1
   | _ => cases hc
 
 /-- Use the validity test at the event and the actual holder before
@@ -6173,7 +6173,7 @@ private theorem Realized.StepFrom.waitsForCall {fn j k fa : Nat} {b cb : Body Ty
     intro q hq name root
     obtain ⟨d, i, p, v, l, x, _, _, sel, hx, rfl, _, under⟩ :=
       call.writeActual bind params attr hq
-    obtain ⟨_, _, _, _, _, _, _, agreeIn⟩ := (h.beforeRow hp hm hs).1
+    have agreeIn := agree
     simp only [frameAgrees, heldWellFormed, Bool.and_eq_true] at agreeIn
     have localName := localWriteRoot (d := d.path) sel.holds hx under agreeIn.1.2.2.1 root
     obtain ⟨_, _, typed⟩ := sel.param
@@ -6337,7 +6337,7 @@ private theorem Realized.StepFrom.entryNode {fn : Nat} {b : Body Ty}
   obtain ⟨i, j, he, hstep⟩ := realizes_at h.1.1 run
   have eq := Option.some.inj (he.symm.trans hn)
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
-  unfold stepRealizes at hstep
+  unfold stepRealizes stepRealizesAt at hstep
   split at hstep
   · cases hstep
   · rename_i c a node hat
@@ -6791,12 +6791,36 @@ event reads, so it leaves the trace an emission makes. -/
 private theorem emit_trace_drop (m : Machine P) (act : ActId) (s : StrandId) (ks : List EvKind) :
     ((m.dropActivation act).emit s ks).trace = (m.emit s ks).trace := by
   simp only [Machine.emit, Machine.dropActivation, Machine.dropActivations]
-  split <;> rfl
+  cases m.record <;> rfl
 
 /-- Writing one result is one lifecycle write. -/
 private theorem writePairs_one (n : Machine P) (s : StrandId) (holding : List ObjId) (d : Place)
     (v : Held) : writePairs n s holding [(d, v)] = lifecycleWrite n s holding d v := by
   cases hw : lifecycleWrite n s holding d v <;> simp [writePairs, hw]
+
+/-- A return to an older frame that steps drops the returning activation,
+writes its results to the frame's destinations and goes on with the
+caller on top. -/
+private theorem applyControl_ret_cons {env : Env} {n n' : Machine P} {x : Strand P} {f g : Frame P}
+    {rest : List (Frame P)} {results : List Owned} {accs : List Access} {eff e : List Effect}
+    (h : applyControl env n x f (g :: rest) (.ret results) accs eff = .next n' e) :
+    ∃ y, writePairs ((n.emit x.id (activationEnd n f.act)).dropActivation f.act) x.id x.writes
+        (if !f.dests.isEmpty then (f.dests.map x.reached).zip (results.map Held.owned) else []) = .ok y ∧
+      n' = y.setStrand { x with frames := g :: rest } ∧ e = eff := by
+  simp only [applyControl, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte, Bool.and_false] at h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  split at h
+  · first | cases h | simp at h
+  split at h
+  · rename_i y hw
+    cases h
+    exact ⟨y, hw, rfl, rfl⟩
+  · cases h
 
 /-- A return to an older frame first drops the returning activation.
 Only a recorded destination causes a write, to precisely that place. -/
@@ -6831,37 +6855,23 @@ private theorem Realized.StepFrom.returnControl {r : List Owned} (h : R.StepFrom
   have hreach := (h.returnSite hseq hs).1
   have shape := savedDests h hseq hs
   obtain ⟨n, eff, hc, rfl⟩ := h.control hp hm hs hr
-  simp only [applyControl] at hc
-  split at hc
-  · cases hc
-  split at hc
-  · rename_i hempty
-    simp at hempty
-  split at hc
-  · cases hc
-  split at hc
-  · cases hc
-  split at hc
-  · first | cases hc | simp at hc
+  obtain ⟨x, hw, rfl, rfl⟩ := applyControl_ret_cons hc
   rcases shape with hd | ⟨d, hd⟩
-  · simp only [hd, List.isEmpty_cons, List.isEmpty_nil, Bool.not_true, Bool.false_eq_true,
-      ↓reduceIte, writePairs] at hc
-    cases hc
+  · rw [hd] at hw
+    simp only [List.isEmpty_nil, Bool.not_true, Bool.false_eq_true, ↓reduceIte, writePairs] at hw
+    cases hw
     exact ⟨installed_step _ _ hstr hp hpre, .inl ⟨hd, hdrop, rfl⟩⟩
   · obtain ⟨fn, j, cb, a, hn, hb, _⟩ := (h.beforeRow hp hm hs).1
     obtain ⟨t, v, _, rfl, hfit, hsite⟩ := h.received hseq hp hm hs hr hn hb hd
-    simp only [hd, List.isEmpty_cons, Bool.not_false, Bool.false_eq_true, eq_self_iff_true,
-      ↓reduceIte, List.map_cons, List.map_nil, List.zip_cons_cons, List.zip_nil_left, writePairs_one,
-      show ({ st with steps := st.steps + 1 } : Strand P).reached d = d from hreach d] at hc
-    split at hc
-    · rename_i u hw
-      cases hc
-      obtain ⟨hu, hput, ht⟩ := resultWrite hpre hw
-      rw [hdrop] at hput
-      refine ⟨installed_step _ _ ((lifecycleWrite_strands hw).trans hstr) hp hu,
-        .inr ⟨d, v, hd, rfl, hput, ?_, fn, j, t, hn, hfit, hsite⟩⟩
-      exact ht.trans (emit_trace_drop ended f.act st.id _)
-    · cases hc
+    rw [hd] at hw
+    simp only [List.isEmpty_cons, Bool.not_false, ↓reduceIte, List.map_cons, List.map_nil,
+      List.zip_cons_cons, List.zip_nil_left, writePairs_one,
+      show ({ st with steps := st.steps + 1 } : Strand P).reached d = d from hreach d] at hw
+    obtain ⟨hu, hput, ht⟩ := resultWrite hpre hw
+    rw [hdrop] at hput
+    refine ⟨installed_step _ _ ((lifecycleWrite_strands hw).trans hstr) hp hu,
+      .inr ⟨d, v, hd, rfl, hput, ?_, fn, j, t, hn, hfit, hsite⟩⟩
+    exact ht.trans (emit_trace_drop ended f.act st.id _)
 
 omit [Code C P] [DecidableEq Ty] in
 /-- The result and the argument temporaries have different names.
