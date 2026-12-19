@@ -188,10 +188,10 @@ theorem tests_of (k : Case d)
       · exact RowEditAccess.write_tests k.compare hx hy yt yb (static _ member) mem
       · obtain ⟨sel, _, _, _, typed⟩ := k.facts.2.2.2.1 p hp
         simp only [RowEdit.editTyped, nr, Bool.false_eq_true, ite_false] at typed
-        have addr : RowEdit.addressTy d.R.tc k.x.before (d.R.rootTy d.st.frames k.x.before)
+        have addr : RowEdit.addressTy d.context.tc k.x.before (d.R.rootTy d.st.frames k.x.before)
             k.x.access.place = some t := by
           simpa [ht] using typed
-        exact RowEditAccess.write_primitive prim addr typedT typedB
+        exact RowEditAccess.write_primitive (tc := d.R.tc) prim addr typedT typedB
       · subst hloc
         have conc := (RowComparison.selected hx).exactPath
         have one : xs = Sel.one (Place.binding d.f.act y0) := by
