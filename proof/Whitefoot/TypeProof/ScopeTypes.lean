@@ -804,6 +804,8 @@ private theorem call (decls : Declarations cx.inv) (rows : RowsInDomain cx.sc.pr
       split
       · rename_i ps get
         have types := (rows cx.inv decls.1).2 n ps get
+        split
+        · exact returnsAfter fun _ => returnsPure True.intro
         cases read : (expandArgs cx.sc pt c.site c.targs).1 with
         | none =>
           simp only
@@ -826,6 +828,8 @@ private theorem call (decls : Declarations cx.inv) (rows : RowsInDomain cx.sc.pr
           | split
     | source m f d =>
       dsimp only
+      split
+      · exact returnsAfter fun _ => returnsPure True.intro
       cases read : (expandArgs cx.sc pt c.site c.targs).1 with
       | none =>
         simp only

@@ -834,7 +834,7 @@ private theorem items_site (lr : LookupByRoleOnly)
           apply same_bind (ih _ _ _)
           rintro ⟨es, r⟩
           exact same_bind (ih _ _ _) (fun _ => same _)
-        | fnArg q k =>
+        | fnArg q k a =>
           dsimp only
           split
           · split

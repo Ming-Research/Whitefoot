@@ -491,7 +491,7 @@ WaitingDestApart L4 open
 # #1145 The state and handle writes after a creation
 CreateKeepsSuspended L4 open
 
-# #1147 OwnProofs/Aliasing.lean, using the segment law (#1083) and single-call coverage (#1148)
+# #1147 OwnProofs/Aliasing.lean, using the call's selection for its callee (#1148, OwnProofs/CallCover.lean)
 CallAliasing L4 open
 
 # #820 and #934 OwnProofs/Consequences.lean

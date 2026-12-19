@@ -459,6 +459,26 @@ theorem forwardedEq (i : Nat) (g : Generic) :
     forwardedArgs (inScope es sc) i g = forwardedArgs sc i g := by
   simp only [forwardedArgs, scDecl, bindersEq]
 
+private theorem bindingInterfaceEq (r : DeclRef) (b : DeclView) :
+    bindingInterface (inScope es sc) r b = bindingInterface sc r b := by
+  simp only [bindingInterface, scopeOfEq, scProgram, countEq, bindingItemsEq]
+  cases scopeOf sc r b with
+  | none => rfl
+  | some src =>
+    cases b.bindsTo <;> simp [groupTargetEq]
+
+theorem fnArgTargetEq (q : Modules.Path) (pt : Point) (site : Site) (qualifier : List TyW) :
+    fnArgTarget (inScope es sc) q pt site qualifier = fnArgTarget sc q pt site qualifier := by
+  have group : fnArgGroup (inScope es sc) q pt site = fnArgGroup sc q pt site := by
+    unfold fnArgGroup
+    cases q.memberQualifier? <;> simp [groupTargetEq]
+  simp only [fnArgTarget, group, bindingInterfaceEq, fnArgIntroduction, introductionsEq,
+    introductionOfEq, bindersEq, ordinaryFnArgTarget, lookupEq]
+
+theorem takesArgumentsEq (target : FnArgTarget) :
+    target.takesArguments (inScope es sc) = target.takesArguments sc := by
+  cases target <;> rfl
+
 /-- At one bound on the bindings followed, a written list and the
 resolution of its function arguments agree in a scope once that scope's
 binding lists do. -/
@@ -470,7 +490,7 @@ private theorem layerEq (n : Nat)
   have hI : ∀ pt site t, expandItemAt n (inScope es sc) pt site t = expandItemAt n sc pt site t := by
     intro pt site t
     unfold expandItemAt
-    simp only [constEq, bindersEq, groupTargetEq, hB, introductionOfEq, forwardedEq, tyEq]
+    simp only [constEq, fnArgTargetEq, groupTargetEq, hB, introductionOfEq, forwardedEq, tyEq]
   have hA : ∀ pt site xs, expandArgsAt n (inScope es sc) pt site xs = expandArgsAt n sc pt site xs := by
     intro pt site xs
     simp only [expandArgsAt, hI]
@@ -485,7 +505,8 @@ private theorem layerEq (n : Nat)
     intro xs
     induction xs with
     | nil => simp only [resolveFnsAt]
-    | cons x rest ih => cases x <;> simp only [resolveFnsAt, ih, ihf, hA, fnTarget, lookupEq]
+    | cons x rest ih =>
+      cases x <;> simp only [resolveFnsAt, ih, ihf, hA, hB, fnArgTargetEq, takesArgumentsEq]
 
 /-- FN-3's expansion at every bound on the bindings followed, in every
 scope: a binding's entries are read in the binding's own scope, one bound
