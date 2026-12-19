@@ -1,0 +1,48 @@
+name: Extra generic argument baseline replay
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Name the commit and print the fixture's expectations
+        run: |
+          git log -1 --format='commit %H%nsubject %s'
+          git ls-files .github/workflows | grep tmp
+          echo "== expected verdicts and checks, as written in proof/Fixtures/ExtraGenericArguments.lean of this tree"
+          awk '/^private (inductive Expected|def extra|def examples|def agrees|def verify)/ {p=1} p {print} /^#eval verify/ {p=0}' proof/Fixtures/ExtraGenericArguments.lean
+      - name: Install the pinned Lean toolchain
+        working-directory: proof
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lake" --version
+      - uses: actions/cache/restore@v4
+        with:
+          path: proof/.lake
+          key: proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-${{ hashFiles('proof/**/*.lean', '!proof/.lake/**') }}
+          restore-keys: |
+            proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-
+      - name: Build the fixture and print its actual verdicts
+        working-directory: proof
+        run: |
+          set +e
+          perl ../.github/run-check.pl replay lake build +Fixtures.ExtraGenericArguments > "$RUNNER_TEMP/fixture.log" 2>&1
+          status=$?
+          echo "lake exit status: $status"
+          echo "== every error line of the build"
+          grep -nE '^error|: error' "$RUNNER_TEMP/fixture.log" | head -40
+          echo "== the fixture's own message: one line per case, label then stage and verdict"
+          awk '/Fixtures\/ExtraGenericArguments\.lean:[0-9]+:[0-9]+/ {p=1} p {print}' "$RUNNER_TEMP/fixture.log" | head -160
+          echo "== end of the log"
+          tail -8 "$RUNNER_TEMP/fixture.log"
+          grep -q 'Fixtures/ExtraGenericArguments\.lean:[0-9]*:[0-9]*' "$RUNNER_TEMP/fixture.log" || { echo "the build did not fail in the fixture"; exit 1; }
+          exit 0
