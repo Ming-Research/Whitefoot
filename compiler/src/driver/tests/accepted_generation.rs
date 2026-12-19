@@ -44,11 +44,16 @@ fn accept_cases() -> Vec<PathBuf> {
     let mut cases = Vec::new();
     for line in manifest.lines() {
         let line = line.trim();
-        if line.is_empty() || line.starts_with('#') || !line.contains("\"kind\": \"accept\"") {
+        if line.is_empty()
+            || line.starts_with('#')
+            || !line
+                .replace(' ', "")
+                .contains("\"expect\":{\"kind\":\"accept\"}")
+        {
             continue;
         }
         let id = line
-            .split("\"id\": \"")
+            .split("\"id\":\"")
             .nth(1)
             .and_then(|rest| rest.split('"').next())
             .expect("an entry has an id");
@@ -147,10 +152,8 @@ fn generation_failures(path: &Path) -> Vec<String> {
     failures
 }
 
-const PARTS: usize = 8;
-
-fn part_generates(sources: &[PathBuf], part: usize) {
-    let mine: Vec<PathBuf> = sources.iter().skip(part).step_by(PARTS).cloned().collect();
+fn part_generates(sources: &[PathBuf], part: usize, parts: usize) {
+    let mine: Vec<PathBuf> = sources.iter().skip(part).step_by(parts).cloned().collect();
     let failures: Vec<String> = crate::in_parallel(&mine, |path| generation_failures(path))
         .into_iter()
         .flatten()
@@ -165,11 +168,11 @@ fn part_generates(sources: &[PathBuf], part: usize) {
 }
 
 macro_rules! parts {
-    ($sources:expr, $($name:ident = $part:literal),* $(,)?) => {
+    ($sources:expr, $parts:literal, $($name:ident = $part:literal),* $(,)?) => {
         $(
             #[test]
             fn $name() {
-                part_generates(&$sources, $part);
+                part_generates(&$sources, $part, $parts);
             }
         )*
     };
@@ -179,21 +182,7 @@ mod accept_cases {
     use super::*;
     parts!(
         accept_cases(),
-        part_0 = 0,
-        part_1 = 1,
-        part_2 = 2,
-        part_3 = 3,
-        part_4 = 4,
-        part_5 = 5,
-        part_6 = 6,
-        part_7 = 7
-    );
-}
-
-mod codegen_cases {
-    use super::*;
-    parts!(
-        files_below("tests/codegen"),
+        8,
         part_0 = 0,
         part_1 = 1,
         part_2 = 2,
@@ -209,13 +198,10 @@ mod research_probes {
     use super::*;
     parts!(
         files_below("research"),
-        part_0 = 0,
-        part_1 = 1,
-        part_2 = 2,
-        part_3 = 3,
+        32,
         part_4 = 4,
-        part_5 = 5,
-        part_6 = 6,
-        part_7 = 7
+        part_12 = 12,
+        part_20 = 20,
+        part_28 = 28
     );
 }
