@@ -144,7 +144,7 @@ theorem proper_of_covers {a q : Place} (h : a.covers q = false) :
       List.isPrefixOf_iff_prefix] at hp
     have : a.covers q = true := by
       simp only [Place.covers, Bool.and_eq_true, beq_iff_eq, List.isPrefixOf_iff_prefix]
-      exact ⟨hp.1.1, hp.2⟩
+      exact ⟨hp.1.1.symm, hp.2⟩
     rw [h] at this
     exact absurd this (by decide)
 
