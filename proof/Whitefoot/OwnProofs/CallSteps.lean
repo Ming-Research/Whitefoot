@@ -5609,7 +5609,7 @@ private theorem call_not_transfer [DecidableEq Ty] {c : Ctx Ty} {a : AState Ty}
     {node : Node Ty} {e : Ev Ty} {fa : Nat} {ws : List (RPlace Ty)}
     (hf : nodeFormed c a node.evs = true) (he : node.evs.getLast? = some e)
     (hcall : e.callee = some (fa, ws)) : node.transfers = false := by
-  simp only [nodeFormed, Bool.and_eq_true] at hf
+  simp only [nodeFormed, Bool.and_eq_true, and_assoc] at hf
   cases ht : node.transfers with
   | false => rfl
   | true =>
@@ -5617,7 +5617,7 @@ private theorem call_not_transfer [DecidableEq Ty] {c : Ctx Ty} {a : AState Ty}
     obtain ⟨ev, hm, hv⟩ := List.any_eq_true.mp ht
     rw [split_last he] at hm
     rcases List.mem_append.mp hm with h | h
-    · have hh := List.all_eq_true.mp hf.1.1.1.1.1.1.1.1 ev h
+    · have hh := List.all_eq_true.mp hf.1 ev h
       cases ev <;> simp [Ev.isTransfer, Ev.endsStep] at hv hh
     · have heq := List.mem_singleton.mp h
       subst ev
@@ -6795,7 +6795,7 @@ private theorem emit_trace_drop (m : Machine P) (act : ActId) (s : StrandId) (ks
   · have hd : (m.dropActivation act).record = true := hr
     simp only [hd, hr, ↓reduceIte] <;> rfl
   · have hd : ¬(m.dropActivation act).record = true := hr
-    simp only [hd, hr, ↓reduceIte] <;> rfl
+    simp only [hd, hr] <;> rfl
 
 /-- Writing one result is one lifecycle write. -/
 private theorem writePairs_one (n : Machine P) (s : StrandId) (holding : List ObjId) (d : Place)

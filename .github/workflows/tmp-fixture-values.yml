@@ -1,0 +1,114 @@
+# Prints the values of the call fixtures' guards that main's realization now
+# changes (#930), on a copy of Fixtures/OwnershipCounterexamples.lean whose
+# failing guards print what they compare. The repository's file is not
+# changed. Removed before the work's full check.
+name: tmp-fixture-values
+on:
+  push:
+    branches: ['wf-try/**']
+jobs:
+  values:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install the pinned Lean toolchain
+        working-directory: proof
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Restore a kept Lake build directory
+        uses: actions/cache/restore@v4
+        with:
+          path: proof/.lake
+          key: proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-${{ hashFiles('proof/**/*.lean', '!proof/.lake/**') }}
+          restore-keys: |
+            fast-proof-v1-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-w930-
+            proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-
+      - name: Build the modules the fixtures import
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 1500
+        run: |
+          mods=$(sed -n 's/^import //p' proof/Fixtures/OwnershipCounterexamples.lean | tr '\n' ' ')
+          echo "imports: $mods"
+          perl .github/run-check.pl tmp-fixture-imports bash -c "cd proof && lake build $mods"
+      - name: Write the copy whose failing guards print their values
+        run: |
+          python3 -I - <<'EOF'
+          src = 'proof/Fixtures/OwnershipCounterexamples.lean'
+          s = open(src).read()
+          def rep(old, new):
+              global s
+              assert s.count(old) == 1, old
+              s = s.replace(old, new)
+          def run(name, expr):
+              return (f'#eval ("{name}", judgedPremisesHold {expr}, premisesMissed {expr}, '
+                      f'(checkRun {expr}).of "realizes", (checkRun {expr}).of "FrameAgrees")')
+          rep('#guard premisesHold passCoveredRange && coveredAt passCoveredRange 0 4 "cur"',
+              '#eval ("passCoveredRange", premisesHold passCoveredRange, premisesMissed passCoveredRange,\n'
+              '  coveredAt passCoveredRange 0 4 "cur",\n'
+              '  match passCoveredRange.prog[0]? with\n'
+              '  | some b =>\n'
+              '    match ((analyzeBody cells (passCoveredRange.pr 0) b).pass.ins[4]?).bind id with\n'
+              '    | some a => (a.holders.find? (·.name == "cur")).map fun h =>\n'
+              '        (h.invalid.isSome, h.targets.map fun | .cover .. => "cover" | .path _ => "path")\n'
+              '    | none => none\n'
+              '  | none => none)')
+          for x in ['missingDerefArg', 'extraDerefArg', 'lateDerefArg', 'unusedSlotsArg', 'wordLenArg']:
+              rep(f'#guard judgedPremisesHold {x} && realizedThroughout (checkRun {x})', run(x, x))
+          rep('#guard realizedThroughout (checkRun (ringArg "Slots<u64>"))', run('ringArg Slots', '(ringArg "Slots<u64>")'))
+          rep('#eval expectEq "ringLenArg\'s unrealized steps" ((checkRun ringLenArg).of "realizes") []',
+              run('ringLenArg', 'ringLenArg'))
+          rep('#eval expectEq "ringSlotsArg\'s first unrealized step" (firstUnrealized ringSlotsArg)\n'
+              '  (some "function 1 node 0: what it leaves")', run('ringSlotsArg', 'ringSlotsArg'))
+          rep('#guard selectionRealizes pairStorageCells lengthFieldUpdate 1',
+              '#eval ("lengthFieldUpdate node 1: acts, leaves, sources, pendingFit",\n'
+              '  let L := lengthFieldUpdate\n'
+              '  let tc := pairStorageCells\n'
+              '  match stepAt L (0, 1), nodeAt? tc L.prog L.pr 0 1 with\n'
+              '  | some (m, f, .ok store evs ctl), some (c, a, node) =>\n'
+              '    let val := valOf [] f.act\n'
+              '    let frames := (rootFrame m).map (·.1.frames) |>.getD []\n'
+              '    let before := stepStoreBefore L m\n'
+              '    [stepActs c 0 L.prog some frames val m.store f.act before a node store evs ctl,\n'
+              '     stepLeaves c L.prog val m.store f.act before a node store evs ctl,\n'
+              '     rowSources c L.prog val m.store (stackRootTy L.prog some frames) f.act before ⟨a, 0, 0, []⟩ node.evs,\n'
+              '     pendingFit c store a node.evs ctl.pendingDest]\n'
+              '  | _, _ => [])')
+          rep('#guard payloadUpdateCall (replaceThenUpdatePayload 1) false',
+              '#eval ("replaceThenUpdatePayload 1 at the call",\n'
+              '  let L := replaceThenUpdatePayload 1\n'
+              '  match stepAt L (0, 1), nodeAt? payloadCells L.prog L.pr 0 1 with\n'
+              '  | some (m, f, .ok store evs (.call entry args [d] resume)), some (c, a, node) =>\n'
+              '    let p := at_ "e" [.payload 0 0]\n'
+              '    let val := valOf [] f.act\n'
+              '    let ctl := Control.call entry args [d] resume\n'
+              '    let variants := fun st => variantsProved (fun q => q.holds payloadCells val st f.act) p\n'
+              '    [variants m.store, variants store, argumentLayoutTyped payloadCells c.body p,\n'
+              '     d == (Place.binding f.act "e").below [0], (store.get? d).isNone,\n'
+              '     (resolvePlace payloadCells c.body val store f.act p).any (Held.ref d).selects,\n'
+              '     updateArgMatches evs (full [.int 8 false 1]),\n'
+              '     stepActs c 0 L.prog some ((rootFrame m).map (·.1.frames) |>.getD []) val m.store f.act\n'
+              '       (stepStoreBefore L m) a node store evs ctl,\n'
+              '     fitsAfter c store f.act a node.evs [d]]\n'
+              '  | _, _ => [])')
+          open('proof/Fixtures/OwnershipCounterexamplesValues.lean', 'w').write(s)
+          EOF
+      - name: Elaborate the copy and print its values and errors
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 1500
+        run: |
+          set +e
+          perl .github/run-check.pl tmp-fixture-values bash -c \
+            'cd proof && lake env lean Fixtures/OwnershipCounterexamplesValues.lean' > "$RUNNER_TEMP/out.txt" 2>&1
+          status=$?
+          echo "lean exit $status"
+          echo '----- values -----'
+          grep -n -A3 '^("\|^(' "$RUNNER_TEMP/out.txt" | cut -c1-400
+          echo '----- errors -----'
+          grep -n -A6 'error' "$RUNNER_TEMP/out.txt" | cut -c1-400
+          echo '----- full output -----'
+          cat "$RUNNER_TEMP/out.txt"
