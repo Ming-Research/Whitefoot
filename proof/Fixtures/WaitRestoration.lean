@@ -451,7 +451,9 @@ nor a read of a word is. -/
 theorem unguardedTestRefused {P : Type} (view : Judgment P) (a b : P) (o : ObjId) (ty : String) :
     ¬ Action.Matches view a b (.guard ty .none) (.atomicBegin o callHeader b) ∧
     ¬ Action.Matches view a b (.guard ty .none) (.atomicBegin o wordTestHeader b) := by
-  refine ⟨?_, ?_⟩ <;> intro matched <;> simp [Action.Matches, callHeader, wordTestHeader] at matched
+  refine ⟨?_, ?_⟩ <;> intro matched <;>
+    simp [Action.Matches, callHeader, wordTestHeader] at matched <;>
+    obtain ⟨_, _, _, g, ⟨_, same⟩, differs⟩ := matched <;> exact differs same.symm
 
 /-- A view that labels any edge as a helper call or a word read fails. -/
 theorem unadmittedGuardLabelRefused {P : Type} (view : Judgment P) (entry a b : P) (ty : String)
