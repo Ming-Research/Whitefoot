@@ -148,7 +148,7 @@ and takes a parallel part's statement as a premise.
 | 5c4e, the row induction (item 1334) | `OwnProofs/RowShares.lean` | `RowSharingInduction`, `RowKeepsSharing`, `RowCoversApart` for part 5b and `RowCallApart` for 5c5 | parts 5c4b, 5c4c5 and 5c4d |
 | 5c5, the other steps | `OwnProofs/StepShares.lean` | the nine obligations from `OwedStepShares` to `JoinStepShares`, and `RowInvalidationSound` without `RowCoversApart` as a premise | parts 5c2 and 5c4e, the lemmas of the items of block E's scope exit and block F's calls and waiting frames, and the proofs of `StartStepAgrees`, `JoinStepAgrees` and `OtherStepsAgree` (a strand that joins), once merged |
 | 6a (item 923), the row parts' corrections | `Realizes.lean`, `Places.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowSteps.lean` | the five corrections of "What one access preserves (#923)" below, the statement `RowHeldFit`, and the harness's checks of parts 4a to 6c (`rowFindings`) | none |
-| 6b (item 1136), what an access keeps | `OwnProofs/RowKept.lean` | `RowSelectionKept` transports the same reference and location across an access | part 5b supplies `RowAccess.Keeps` at each use |
+| 6b (item 1136), what an access keeps | `OwnProofs/RowKept.lean` | `RowSelectionKept` transports the same reference and location across an access | part 5b supplies `RowAccess.Keeps` at each use; the ranges' well-formedness comes from 5c4c3, so the sequential proof also takes the open `TailSelectorsOutside` |
 | 6c (item 1137), the shape at the row's end | `OwnProofs/RowHeldFit.lean` | `RowHeldFit` gives the shape of what a valid holder selects at the row's end | part 4a's `RowLiveFit`, `RowEntryTargetsFit` and `RowEntriesTyped` |
 
 Part 2 packages precisely the hypotheses of `RowEventsAgree` in
