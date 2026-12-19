@@ -2101,23 +2101,26 @@ reported the missing theorem. The [proof check](https://github.com/Ming-Research
 accepted the original statement and checked the standard axiom bound.
 
 **Birth proof (#1134).** `ConcurrencyProof/MemberBirths.lean` proves
-`MemberBirths` directly. At every reachable machine, each non-root strand
-id ends in a number below its origin's current start count. Starting a
-context, starting a taken member and installing an in-order frame all
-advance that count. The next id is therefore free, including when the
-running frame's origin differs from the strand executing it.
-
-Appending the rest of the batch preserves the new child's lookup.
+`MemberBirths` directly. `ReachableWellFormed` bounds each non-root
+strand id below its origin's start count, so the next id is free,
+including when the running frame's origin differs from the strand
+executing it. The walk over every kind of step (`StepWalk`) carries the
+old keys and each new taken member's record through a step of any
+source. Appending the rest of the batch preserves a new child's lookup.
 Updating the starter preserves it too because the starter was already
 present. The committed successor supplies both endpoints of the child's
-zero-step solo execution. Every new key records the overlap choice at
-the running origin's pre-step site count. Applying this fact to the
-step in `MemberSite.Occurs` gives the taken bit for every new child.
+zero-step solo execution. The host's production and termination add no
+key, so each new taken key comes from a strand's step, as `MemberStart`
+requires. At the step in `MemberSite.Occurs` the overlap choice is
+taken, and that step adds only taken keys.
 
 The [table check before the proof](https://github.com/Ming-Research/Whitefoot/actions/runs/49013973970/job/150759624696)
 reported only the missing `Kernel.memberBirths`. The
 [proof check](https://github.com/Ming-Research/Whitefoot/actions/runs/49015644987/job/150764999152)
-passed with the original statement and only the standard Lean axioms.
+passed with the statement over strand steps and only the standard Lean
+axioms. The statement now covers steps of any source (`stepAt`), and the
+proof follows the walk instead of its own case analysis of the step
+function.
 
 `MemberOtherSteps` and the induction supplying `MemberPrefixPositions`
 remain open.
