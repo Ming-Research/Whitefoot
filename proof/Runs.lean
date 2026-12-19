@@ -7,7 +7,14 @@ import Overlay
 import Fixtures.Types
 import Fixtures.OwnershipCases
 import Fixtures.Probes
+import Fixtures.CallFragment
+import WhitefootProof.Parser
 import Fixtures.ConcurrencyCases
+import Whitefoot.RelayCase
+import Fixtures.FirstCaseStates
+import Whitefoot.RootPlaces
+import Whitefoot.OverlapCase
+import Whitefoot.SecondCase
 
 /-!
 `lake exe runs`, run from this directory, runs the machine of the model of
@@ -51,7 +58,10 @@ witness valuation the run gives: each parameter's version its value at the
 activation's entry, each call's result the value its callee returned, each
 header version its root's content at the latest arrival at the header, and
 each join the input the activation took there most recently. Every root of
-the state must hold in the store the content the state gives its version,
+the state must hold in the store, at the place of the root (`placesAt` under
+the case's `referent`, `referentBinding` for a source: where its reference
+points for a root that stands for a referent, its binding of that name for
+any other), the content the state gives its version,
 and every fact whose condition holds must be true; an arrival where either
 fails, or that no edge of the symbolic code gives, fails the case. An
 arrival whose roots hold what they held at the arrival last decided at that
@@ -59,7 +69,26 @@ point, under the same witness, is not decided again. The monitor prints how
 many cases it ran beside the accept and run cases run, failing where they
 differ, how many arrivals it decided, the roots' contents it compared by the
 transfer that made each version, and the facts it evaluated by STATE-2's
-row.
+row. At each local invariant and loop header the walk passes, it also
+checks the reads in the incoming state, with the witness of that input.
+
+The monitor reads a case under any state setting, and its witness keeps
+the content of a version with no cases (`base`) apart from the values of its
+own (`own`). A root that stands for what a reference refers to is placed
+where the reference points (`placesAt`), for the states' roots and for a
+relation's reads alike (`readRoots`). It follows every strand of a step
+(`steppedStrand`), takes an edge's source from the activation's last arrived
+point, and decides each arrival `stepArrivals` gives, so it can run the
+machines of an execution it is given (`watchMachines`). The totals it gives
+over the fragment's cases are recorded (`fragmentMonitorTotals`), and the
+arrivals it decides must be those the machine reports in the same run.
+`firstCaseProblems` decides the premises `StepStaysCovered` takes at every
+point of the first concurrent case's symbolic code and
+runs the monitor over both schedules of that case:
+every arrival decided and met, the failure positions equal to those of the
+independent walk of `Fixtures/FirstCaseStates.lean` on each of the fixture's
+wrong codes, roots not placed by their reference refused, and the witness and
+the relations' reads placed as they should be.
 
 It then checks that each case part L3 lists as not probed
 (`Fixtures/Types.lean`) is in the manifest.
@@ -99,6 +128,16 @@ transcribed cases of chapters 12 and 7 (parts L12 and L4).
   rule its case's rule maps to, or one of that rule's destinations while the
   case owes a ledger entry. A case the ledger removes, or one the overlay does
   not give, fails.
+
+A last pass judges every case of the fragment by chapter 9's judgments
+(part L6), through `Fixtures/CallFragment.lean`, against its verdict as the
+draft reads it, the overlay `check-spec-next.py --overlay` writes. A `run`
+or `accept` case must pass chapter 9; a `reject` case whose rule becomes a
+rule of chapter 9 must be rejected by one of the rules it may become; and any
+other `reject` case must not be rejected by chapter 9, since another part's
+rule rejects it. A case the ledger removes is not judged. Every body view the
+reading gives a judged case must be numbered (`BodyView.numbered`), so the
+search of FN-11 closes within its count of vertices on each.
 -/
 
 namespace Kernel.Modules.Runs
@@ -270,6 +309,8 @@ def sectionC (overlay : Except String (List Overlay.Case)) : IO SectionC := do
   | .error why => c := { c with problems := c.problems.push why }
   | .ok cases =>
     for pr in Fixtures.probes do
+      if pr.program.map Fixtures.runProbe == some .unfinished then
+        c := { c with problems := c.problems.push s!"{pr.id}: unfinished entry walk at fuel {Fixtures.probeFuel}" }
       if !pr.inManifest then
         c := { c with constructed := c.constructed + 1 }
         continue
@@ -281,6 +322,62 @@ def sectionC (overlay : Except String (List Overlay.Case)) : IO SectionC := do
   return c
 
 end Kernel.Modules.Runs
+
+namespace Kernel.CallRuns
+
+/-- The rules of chapter 9, part L6's. -/
+def l6Rules : List String :=
+  ["FN-1", "FN-11", "FN-7", "FN-10", "WAIT-1", "EFF-1", "EFF-2", "EFF-3", "EFF-5", "ERR-1", "ERR-2",
+    "ERR-3", "HOST-2", "HOST-3"]
+
+/-- Judge every case of the fragment by chapter 9 against its verdict in the
+overlay; the problems found, and a line of counts. -/
+def l6Pass (listed : List String) (overlay : Except String (List Overlay.Case)) :
+    IO (Array String × String) := do
+  let cases ← match overlay with
+    | .ok cs => pure cs
+    | .error why => return (#[why], "runs (chapter 9): no overlay")
+  let mut problems : Array String := #[]
+  let mut judged := 0
+  let mut passed := 0
+  let mut rejectedByL6 := 0
+  let mut leftToOthers := 0
+  let mut unread := 0
+  for o in cases do
+    let id := o.id
+    unless listed.contains id do continue
+    let kind := o.kind
+    let src ← IO.FS.readFile s!"../{o.source}"
+    match Whitefoot.parseProgram src with
+    | .error _ => unread := unread + 1
+    | .ok p =>
+      judged := judged + 1
+      unless CallFragment.viewsNumbered p do
+        problems := problems.push s!"{id}: a body view the fragment's reading gives is not numbered"
+      let v := CallFragment.verdict p
+      if kind == "run" || kind == "accept" then
+        match v with
+        | none => passed := passed + 1
+        | some (f, r) => problems := problems.push s!"{id} ({kind}): chapter 9 rejects {f} by {r}"
+      else if kind == "reject" then
+        let dests := o.rejections.flatMap fun rs => rs
+        if dests.any l6Rules.contains then
+          match v with
+          | some (_, r) =>
+            if dests.contains r then rejectedByL6 := rejectedByL6 + 1
+            else problems := problems.push s!"{id} (reject {dests}): chapter 9 rejects it by {r}"
+          | none => problems := problems.push s!"{id} (reject {dests}): chapter 9 does not reject it"
+        else
+          match v with
+          | none => leftToOthers := leftToOthers + 1
+          | some (f, r) =>
+            problems := problems.push s!"{id} (reject {dests}): chapter 9 rejects {f} by {r}, but no rule of it is among {dests}"
+      else problems := problems.push s!"{id}: the overlay gives the kind {kind}"
+  return (problems, s!"runs (chapter 9): {judged} fragment cases judged by L6: {passed} run or accept cases " ++
+    s!"pass, {rejectedByL6} reject cases rejected by their chapter 9 rule, {leftToOthers} reject cases of " ++
+    s!"other rules not rejected; {unread} cases the older parser does not read")
+
+end Kernel.CallRuns
 
 open Kernel
 
@@ -376,7 +473,7 @@ structure Owed where
   written : Fixture.Written
   key : String
   stated : Option Stated
-  owed : List Term
+  owed : List ScopedRead
   reads : List (String × String × Whitefoot.Ty × Bool)
 
 /-- Prepare a written relation, the `index`th of its case. A counted loop's
@@ -398,58 +495,102 @@ def prepare (index : Nat) (w : Fixture.Written) : Owed :=
       match List.lookup x scope, List.lookup x tys with
       | some b, some ty => some (x, b, ty, w.fn.fn.params.contains b)
       | _, _ => none
-  { index, written := w, key := w.key, stated, reads, owed := (stated.map Stated.owedReads).getD [] }
+  { index, written := w, key := w.key, stated, reads, owed := (stated.map Stated.owedSelections).getD [] }
 
 /-- A point the state monitor decides STATE-1 at: its number among the
 case's points with a state, its state, and the roots the state gives a
 version. -/
-structure StateTarget where
+structure StateTarget (σ : StateSetting) where
   index : Nat
-  state : Fixture.SrcState
+  state : State σ
   roots : List String
 
+/-- A group of reads made on one edge under the same witness: each state the
+relations are read in, with the names they read and the reads they owe. Its
+cache key is separate from the destination's: different inputs to a header
+can give the same header state. -/
+structure ReadBatch (σ : StateSetting) where
+  index : Nat
+  roots : List String
+  checks : List (State σ × List String × List Term)
+
+/-- The reads of a list of read sites, each in the state at the end of the
+edge that reaches it, numbered `i` for the witness's cache. -/
+def prepareReads {σ : StateSetting} (states : Std.HashMap SPt (State σ)) (i : Nat)
+    (sites : List (ReadSite σ)) : Except String (ReadBatch σ) := do
+  let checks ← sites.mapM fun site => do
+    let (p, acts) := site.input
+    let some st := states[p]? | throw s!"{p.fn} at {p.pos}: no state before an invariant"
+    let st := st.applyAll acts
+    return (st, (site.clauses.flatMap Stated.names).eraseDups, st.readsFor site.clauses)
+  return { index := i, roots := (checks.flatMap fun (st, _, _) => st.roots.map (·.1)).eraseDups, checks }
+
+/-- An edge's arrival as the monitor reads it, with its read batches: those
+before the header's own values change, and those after. -/
+structure MonitorEdge (σ : StateSetting) where
+  arrival : Arrive σ
+  reads : Except String (ReadBatch σ)
+  afterHeader : Except String (ReadBatch σ)
+
 /-- An edge as the state monitor reads it: how an arrival over it may set
-the witness, each with the values of its own a header it passes gives and
-the root each is read from, and the point it arrives at. -/
-structure Hop where
-  cands : List (Fixture.Arrive × List (String × String))
-  target : Option StateTarget
+the witness, and the point it arrives at. -/
+structure Hop (σ : StateSetting) where
+  cands : List (MonitorEdge σ)
+  target : Option (StateTarget σ)
 
 /-- What the monitor knows of a case before it runs: its code, its
 functions, each function's relations, and part L8's state at each point of
 its symbolic code with how an arrival over each edge sets the activation's
-valuation (`Fixtures/SourceStates.lean`). -/
-structure Case where
+valuation (`Fixtures/SourceStates.lean`). The state is read under any state
+setting `σ`; the fragment's has no references, the first case's has. The
+relations are the fragment's (`Owed`): a case that writes none, as the first
+case, has none. `referent` names, for a root that stands for what a reference
+of the activation refers to, the binding that holds the reference
+(`placesAt`), and `history` is what STATE-1 reads of the trace. -/
+structure Case (σ : StateSetting) where
   code : SourceCode
   fns : List Fixture.FnInfo
   rels : List (String × List Owed)
   count : Nat
-  targets : Std.HashMap Fixture.SPt StateTarget
-  hops : Std.HashMap (SourcePt × SourcePt) Hop
+  referent : String → Option String
+  history : σ.History
+  targets : Std.HashMap SPt (StateTarget σ)
+  hops : Std.HashMap (SourcePt × SourcePt) (Hop σ)
+  /-- The reads before each function's first point. -/
+  entryReads : List (String × Except String (ReadBatch σ))
+  /-- What fails of the premises `StepStaysCovered` takes of the symbolic
+  code and its states, and the number of points decided. -/
+  premises : Unit → List String × Nat
 
-/-- The values of its own a header an arrival passes gives, each with the
-root it is read from in the iteration the arrival begins. -/
-def ownsOf (x : Fixture.Arrive) : List (String × String) :=
-  match x.header with
-  | some h => (h.writes.map (·.1)).eraseDups.map fun r => (h.name ++ " " ++ r, r)
-  | none => []
+/-- A case from the symbolic code of its source: each point's state by the
+library's rules under `derives`, numbered, and each edge with the point it
+arrives at. -/
+def Case.ofSym {σ : StateSetting} (code : SourceCode) (sym : SrcCode σ)
+    (derives : State σ → Obligation → Bool) (referent : String → Option String) (history : σ.History)
+    (fns : List Fixture.FnInfo) (rels : List (String × List Owed)) (count : Nat) : Case σ :=
+  let states : Std.HashMap SPt (State σ) := (statesOf sym derives).foldl (fun m (q, st) => m.insert q st) {}
+  let targets : Std.HashMap SPt (StateTarget σ) :=
+    states.toList.zipIdx.foldl (fun m ((q, st), i) =>
+      m.insert q { index := i, state := st, roots := st.roots.map (·.1) }) {}
+  let entryReads := sym.entryReads.zipIdx.map fun ((fn, sites), i) =>
+    (fn, prepareReads states (targets.size + i) sites)
+  let start := targets.size + entryReads.length
+  let (_, hops) := sym.arrivals.foldl (fun (i, (m : Std.HashMap (SourcePt × SourcePt) (Hop σ))) ((s, d), xs) =>
+    let cands := xs.zipIdx.map fun (x, k) =>
+      ({ arrival := x, reads := prepareReads states (i + 2 * k) x.reads,
+         afterHeader := prepareReads states (i + 2 * k + 1) x.afterHeader } : MonitorEdge σ)
+    (i + 2 * xs.length, m.insert (s, d) { cands, target := targets[SPt.of d]? })) (start, {})
+  { code, fns, rels, count, referent, history, targets, hops, entryReads,
+    premises := fun _ => sym.premiseProblems derives fun q => states[q]? }
 
 /-- Prepare a case's relations and states from its derivation tree. -/
-def Case.of (tree : Tree) : Case :=
+def Case.of (tree : Tree) : Case Fixture.sourceStateSetting :=
   let src := readSource tree
   let fns := Fixture.fnInfos tree src
   let written := fns.flatMap Fixture.fnRelations
   let owed := written.zipIdx.map fun (w, i) => prepare i w
-  let sym := Fixture.srcCode src fns
-  let targets : Std.HashMap Fixture.SPt StateTarget :=
-    (Fixture.srcStates sym).toList.zipIdx.foldl (fun m ((q, st), i) =>
-      m.insert q { index := i, state := st, roots := st.roots.map (·.1) }) {}
-  { code := Fixture.codeOf src, fns,
-    rels := fns.map fun f => (f.fn.name, owed.filter (·.written.fn.fn.name == f.fn.name)),
-    count := owed.length,
-    targets,
-    hops := sym.arrivals.foldl (fun m ((s, d), xs) =>
-      m.insert (s, d) { cands := xs.map fun x => (x, ownsOf x), target := targets[Fixture.SPt.of d]? }) {} }
+  Case.ofSym (Fixture.codeOf src) (Fixture.srcCode src fns) Fixture.srcDerives referentBinding ()
+    fns (fns.map fun f => (f.fn.name, owed.filter (·.written.fn.fn.name == f.fn.name))) owed.length
 
 /-- A case's code as the monitor runs it: the construct table's rows, each
 point a row goes to carrying what the walk to it passed (`sourceRowWith`), so
@@ -466,16 +607,18 @@ instance : Code Watched WPt where
     match c.code.source.fn? "main" with
     | some f => entryWith f
     | none => ({ fn := "main", pos := [] }, [])
-  rowAt c pt act := sourceRowWith Prod.mk c.code.params c.code.source c.code.memo pt.1 act
+  rowAt c pt act := sourceRowWith Prod.mk c.code.params c.code.source c.code.memo.info pt.1 act
 
 /-- One activation's witness valuation of STATE-1, as its run gives it: the
-point it last arrived at, the value of each value of its own (each call
-result, and each header version's content in the current iteration), the
-input each join took most recently, a generation that changes with them,
-and, for each point by its number, the roots' contents and generation of the
-last arrival decided there. -/
+point it last arrived at, the content of each version with no cases that an
+edge it took made, apart from the parameters' versions at entry (`base`), the
+value of each value of its own (each call result, and each header version's
+content in the current iteration), the input each join took most recently, a
+generation that changes with them, and, for each point by its number, the
+roots' contents and generation of the last arrival decided there. -/
 structure Witness where
   last : SourcePt
+  base : List (String × Owned) := []
   own : List (String × Held) := []
   took : List (String × Nat) := []
   gen : Nat := 0
@@ -503,14 +646,35 @@ def addCounts {α : Type} [BEq α] (acc xs : List (α × Nat)) : List (α × Nat
     if acc.any (·.1 == k) then acc.map fun (a, m) => if a == k then (a, m + n) else (a, m)
     else acc ++ [(k, n)]) acc
 
+/-- The witness with the content of a version with no cases (`isBase`) or a
+value of its own set, a new generation where it changes. A root that holds
+nothing leaves the version with no content, so what it held before is
+dropped. -/
+def Witness.set (w : Witness) (isBase : Bool) (x : String) (h : Option Held) : Witness :=
+  if isBase then
+    let held : Option Owned := match h with
+      | some (.owned o) => some o
+      | _ => none
+    match held, w.base.lookup x with
+    | some o, some o' =>
+      if (Held.owned o').same (.owned o) then w
+      else { w with base := (x, o) :: w.base.filter (·.1 != x), gen := w.gen + 1 }
+    | some o, none => { w with base := (x, o) :: w.base, gen := w.gen + 1 }
+    | none, some _ => { w with base := w.base.filter (·.1 != x), gen := w.gen + 1 }
+    | none, none => w
+  else
+    match h, w.own.lookup x with
+    | some h, some h' =>
+      if h'.same h then w else { w with own := (x, h) :: w.own.filter (·.1 != x), gen := w.gen + 1 }
+    | some h, none => { w with own := (x, h) :: w.own, gen := w.gen + 1 }
+    | none, some _ => { w with own := w.own.filter (·.1 != x), gen := w.gen + 1 }
+    | none, none => w
+
 /-- The witness with a value of its own set, a new generation where it
-changes. -/
+changes; a value that is not there leaves it as it was. -/
 def Witness.setOwn (w : Witness) (x : String) : Option Held → Witness
   | none => w
-  | some h =>
-    match w.own.lookup x with
-    | some h' => if h'.same h then w else { w with own := (x, h) :: w.own.filter (·.1 != x), gen := w.gen + 1 }
-    | none => { w with own := (x, h) :: w.own, gen := w.gen + 1 }
+  | some h => w.set false x (some h)
 
 /-- The witness with a join's input taken. -/
 def Witness.setTook (w : Witness) (j : String) (i : Nat) : Witness :=
@@ -522,17 +686,22 @@ def takeWitness (act : ActId) : List (ActId × Witness) → Option Witness × Li
   | [] => (none, [])
   | (a, w) :: rest => if a == act then (some w, rest) else (rest.lookup act, (a, w) :: rest.filter (·.1 != act))
 
-/-- Whether the roots of an activation hold these contents. -/
-def sameRoots (store : Store) (act : ActId) : List String → List (Option Held) → Bool
+/-- What a store holds at the place of a root of an activation. -/
+def heldAt (store : Store) (place : String → Option Place) (r : String) : Option Held :=
+  (place r).bind store.get?
+
+/-- Whether the roots of an activation, at the places `place` gives them,
+hold these contents. -/
+def sameRoots (store : Store) (place : String → Option Place) : List String → List (Option Held) → Bool
   | [], [] => true
-  | r :: rs, k :: ks => sameHeld (store.get? (Place.binding act r)) k && sameRoots store act rs ks
+  | r :: rs, k :: ks => sameHeld (heldAt store place r) k && sameRoots store place rs ks
   | _, _ => false
 
 /-- The truth a conditional at a point selects, read from the store its step
 reads: its condition's value, or at the point after a call the call's
 result. The state monitor reads it only where both of the conditional's
 edges reach one point. -/
-def branchTruth (c : Case) (reach : StrandReach) (act : ActId) (pt : SourcePt) (store : Store) : Option Bool :=
+def branchTruth {σ : StateSetting} (c : Case σ) (reach : StrandReach) (act : ActId) (pt : SourcePt) (store : Store) : Option Bool :=
   let ofBool : Held → Option Bool := fun h =>
     match h with
     | .owned (.agg false 1 .nil) => some true
@@ -561,73 +730,140 @@ def branchTruth (c : Case) (reach : StrandReach) (act : ActId) (pt : SourcePt) (
 def Cover.fail (cv : Cover) (why : String) : Cover :=
   if cv.failures.size ≥ 20 then cv else { cv with failures := cv.failures.push why }
 
+/-- One activation's arrival and valuation at a point on its walk: its
+roots placed where `placesAt` puts them, a reference parameter's referent
+where the reference points, the parameters' versions at entry read from the
+entry store and the other versions with no cases from the witness. -/
+def Witness.atPoint {σ : StateSetting} (w : Witness) (c : Case σ) (act : ActId) (dst : SourcePt)
+    (store entry : Store) : ArrivalAt σ × SValuation :=
+  let fn := c.code.source.fn? dst.fn
+  let params := (fn.map (·.params)).getD []
+  let refParams := (fn.map (·.refParams)).getD []
+  let base : String → Option Owned := fun x =>
+    match entryBaseOf entry act params refParams x with
+    | some o => some o
+    | none => w.base.lookup x
+  let a : ArrivalAt σ :=
+    { store, entry, history := c.history, place := placesAt store act c.referent,
+      took := fun j => w.took.lookup j }
+  let v : SValuation := { base, own := fun x => w.own.lookup x, took := a.took, place := a.place }
+  (a, v)
+
+/-- Check both the store reads of `valuesFor` and the frame reads owed by
+the relations read on the way to a point, each in the state it is read in,
+under the witness of that input: the names it reads are no constant's, hold
+values at the arrival, and their reads reach what the point frame holds. -/
+def checkReads {σ : StateSetting} (c : Case σ) (cv : Cover) (act : ActId) (dst : SourcePt) (w : Witness)
+    (store entry : Store) (batch : Except String (ReadBatch σ)) : Cover × Witness :=
+  match batch with
+  | .error msg => (cv.fail msg, w)
+  | .ok b =>
+    if b.checks.isEmpty then (cv, w)
+    else
+      let place := placesAt store act c.referent
+      if (w.seen[b.index]?).any (fun (k, g) => g == w.gen && sameRoots store place b.roots k) then (cv, w)
+      else
+        let (a, v) := w.atPoint c act dst store entry
+        let cv := b.checks.foldl (fun cv (st, xs, ts) =>
+          let cv := if st.bindingsApart xs then cv
+            else cv.fail s!"{dst.fn} at {dst.pos}: binding shadows a constant among {xs}"
+          let cv := if Kernel.heldAt σ st a xs then cv
+            else cv.fail s!"{dst.fn} at {dst.pos}: heldAt failed on the way to the point for {xs}"
+          if frameReads σ (pointFrame σ st v a) ts then cv
+          else cv.fail s!"{dst.fn} at {dst.pos}: frameReads failed on the way to the point for {xs}") cv
+        let key := b.roots.map fun r => heldAt store place r
+        (cv, { w with seen := w.seen.insert b.index (key, w.gen) })
+
+/-- The fragment has no named constants. This discharges constant
+preservation even on repeated arrivals, for any two stores. -/
+theorem fragment_constants_kept (s t : Store) :
+    ConstantsKept Fixture.sourceStateSetting.toRelSetting s t := by
+  intro x ty k h
+  change (none : Option (Whitefoot.Ty × Option Int)) = some (ty, k) at h
+  contradiction
+
 /-- Decide STATE-1 at an arrival of an activation at a point, under the
 witness valuation, unless the last arrival decided there had the same
 roots' contents and the same witness. -/
-def coverAt (c : Case) (cv : Cover) (act : ActId) (dst : SourcePt) (target : Option StateTarget) (w : Witness)
-    (store entry : Store) : Cover × Witness :=
+def coverAt {σ : StateSetting} (c : Case σ) (cv : Cover) (act : ActId) (dst : SourcePt)
+    (target : Option (StateTarget σ)) (w : Witness) (store entry : Store) : Cover × Witness :=
   let cv := { cv with arrivals := cv.arrivals + 1 }
   match target with
   | none => (cv.fail s!"{dst.fn} at {dst.pos}, phase {dst.phase}: the machine arrives at a point with no state", w)
   | some t =>
     let again := match w.seen[t.index]? with
-      | some (k, g) => g == w.gen && sameRoots store act t.roots k
+      | some (k, g) => g == w.gen && sameRoots store (placesAt store act c.referent) t.roots k
       | none => false
     if again then ({ cv with again := cv.again + 1 }, w)
     else
-      let params := ((c.code.source.fn? dst.fn).map (·.params)).getD []
-      let base : String → Option Owned := fun x =>
-        match params.find? fun q => entryVerName q == x with
-        | some q =>
-          match entry.get? (Place.binding act q) with
-          | some (.owned o) => some o
-          | _ => none
-        | none => none
-      let a : ArrivalAt Fixture.sourceStateSetting :=
-        { store, entry, history := (), place := fun r => some (Place.binding act r), took := fun j => w.took.lookup j }
-      let v : SValuation := { base, own := fun x => w.own.lookup x, took := a.took, place := a.place }
-      let r := checkCovers Fixture.sourceStateSetting t.state a v (Fixture.kindOf t.state)
+      let (a, v) := w.atPoint c act dst store entry
+      let r := checkCovers σ t.state a v (Fixture.kindOf t.state)
       let cv := { cv with contents := r.contents.foldl bump cv.contents, facts := r.facts.foldl bump cv.facts }
       let cv := r.problems.foldl (fun cv why => cv.fail s!"{dst.fn} at {dst.pos}, phase {dst.phase}: {why}") cv
-      let key := t.roots.map fun r => store.get? (Place.binding act r)
+      let key := t.roots.map fun r => heldAt store a.place r
       (cv, { w with seen := w.seen.insert t.index (key, w.gen) })
 
 /-- An arrival of an activation at a point: from its function's entry
 (`src` none), over a transfer from `src`, or at the continuation of the
 call it made at `src`, whose callee returned `result`. The edge sets the
 witness: the join input it is, the header versions' contents in this
-iteration, and the call's result. Where two edges from `src` reach the
-point, the conditional's truth chooses between them. -/
-def arriveAt (c : Case) (cv : Cover) (act : ActId) (src : Option SourcePt) (dst : SourcePt)
+iteration, and the call's result; each value it makes is set in the table
+its kind in the state it reaches names, a version with no cases in `base`,
+any other in `own`, from the root that holds it, placed where its reference
+points for a root reached through a reference. Where two edges from `src`
+reach the point, the conditional's truth chooses between them. -/
+def arriveAt {σ : StateSetting} (c : Case σ) (cv : Cover) (act : ActId) (src : Option SourcePt) (dst : SourcePt)
     (truth : Unit → Option Bool) (result : Option Held) (store entry : Store) : Cover :=
   let (prior, others) := takeWitness act cv.acts
   let cv := { cv with acts := others }
   let w : Witness := match src, prior with
     | some _, some w => w
     | _, _ => { last := dst }
-  let (cv, w, target) : Cover × Witness × Option StateTarget :=
+  let (cv, w, target) : Cover × Witness × Option (StateTarget σ) :=
     match src with
-    | none => (cv, w, c.targets[Fixture.SPt.of dst]?)
+    | none =>
+      let (cv, w) := match c.entryReads.lookup dst.fn with
+        | some b => checkReads c cv act dst w store entry b
+        | none => (cv.fail s!"{dst.fn}: no entry reads", w)
+      (cv, w, c.targets[SPt.of dst]?)
     | some p =>
       match c.hops[(p, dst)]? with
       | none =>
-        (cv.fail s!"{dst.fn} at {dst.pos}: no edge of the symbolic code from {p.pos}, phase {p.phase}", w,
-          c.targets[Fixture.SPt.of dst]?)
+        (cv.fail s!"{dst.fn} at {dst.pos}, phase {dst.phase}: no edge of the symbolic code from {p.pos}, phase {p.phase}", w,
+          c.targets[SPt.of dst]?)
       | some hop =>
         let chosen := match hop.cands with
           | [x] => some x
-          | cands => cands.find? fun (x, _) => x.branch == truth ()
+          | cands => cands.find? fun (e : MonitorEdge σ) => e.arrival.branch == truth ()
         match chosen with
         | none =>
-          (cv.fail s!"{dst.fn} at {dst.pos}: no edge of the symbolic code from {p.pos}, phase {p.phase}", w,
+          (cv.fail s!"{dst.fn} at {dst.pos}, phase {dst.phase}: no edge of the symbolic code from {p.pos}, phase {p.phase}", w,
             hop.target)
-        | some (x, owns) =>
-          let w := match x.join with
-            | some (j, i) => w.setTook j i
-            | none => w
-          let w := owns.foldl (fun w (n, r) => w.setOwn n (store.get? (Place.binding act r))) w
+        | some e =>
+          let x := e.arrival
+          let isBase := fun (n : String) =>
+            match hop.target.bind (fun (t : StateTarget σ) => t.state.node? n) with
+            | some ⟨_, .ver .base, _⟩ => true
+            | _ => false
+          let place := placesAt store act c.referent
+          -- The call's result and the values the edge makes hold before the
+          -- relations on the way are read; the header's own values only after
+          -- its batch, read in the state at the end of the incoming edge; and
+          -- the join's input once every read on the way is made.
+          let (edgeOwns, headerOwns) := match x.headerStart with
+            | some i => (x.owns.take i, x.owns.drop i)
+            | none => (x.owns, [])
           let w := match x.result with
             | some n => w.setOwn n result
+            | none => w
+          let setOwn : Witness → String × String → Witness := fun w (n, r) =>
+            w.set (isBase n) n (heldAt store place r)
+          let w := edgeOwns.foldl setOwn w
+          let (cv, w) := checkReads c cv act dst w store entry e.reads
+          let w := headerOwns.foldl setOwn w
+          let (cv, w) := checkReads c cv act dst w store entry e.afterHeader
+          let w := match x.join with
+            | some (j, i) => w.setTook j i
             | none => w
           (cv, w, hop.target)
   let (cv, w) := coverAt c cv act dst target w store entry
@@ -646,6 +882,10 @@ structure Watch where
   failures : Array String := #[]
   /-- The state monitor's record. -/
   cover : Cover := {}
+  /-- How many arrivals the machine itself reports in the run so far: those
+  of the start (`startArrivals`) and of each step (`stepArrivals`). The state
+  monitor decides STATE-1 at every one, so `cover.arrivals` equals it. -/
+  seen : Nat := 0
 
 /-- A held value, as a report shows it. -/
 def showHeld : Held → String
@@ -655,22 +895,35 @@ def showHeld : Held → String
   | .ref _ => "a reference"
   | .range _ _ => "a range reference"
 
+/-- The roots an activation's relation reads, each read named by a source
+name, a root and its type, with whether it is a parameter, in the store
+`storeOf` gives that kind. A root is placed by `placesAt`: the binding of its
+name, or, for a root that stands for what a reference of the activation
+refers to (`referent` names the binding that holds the reference), where that
+reference points. An entry's `root` is the root of that place; a place below
+a root loses its path there. -/
+def readRoots (referent : String → Option String) (storeOf : Bool → Store) (act : ActId)
+    (reads : List (String × String × Whitefoot.Ty × Bool)) : List (RootEntry Fixture.fragmentSetting) :=
+  reads.filterMap fun (x, b, ty, param) =>
+    let store := storeOf param
+    (placesAt store act referent b).bind fun p =>
+      (store.get? p).map fun h => { name := x, root := p.root, held := h, ty }
+
 /-- The roots a relation reads in an activation, each in the store its
 place's row reads it in (`PlaceKind.storeOf`): a parameter at its value at
 the activation's entry, any other binding at its value at the point. -/
-def rootsOf (o : Owed) (act : ActId) (entry now : Store) : List (RootEntry Fixture.fragmentSetting) :=
-  o.reads.filterMap fun (x, b, ty, param) =>
-    let store := o.written.place.storeOf (if param then .parameter else .live) entry now
-    (store.get? (Place.binding act b)).map fun h =>
-      { name := x, root := .binding act b, held := h, ty }
+def rootsOf (o : Owed) (referent : String → Option String) (act : ActId) (entry now : Store) :
+    List (RootEntry Fixture.fragmentSetting) :=
+  readRoots referent (fun param => o.written.place.storeOf (if param then .parameter else .live) entry now) act
+    o.reads
 
 /-- Evaluate one owed instance, with these roots besides the bindings it
 reads. -/
-def judge (w : Watch) (o : Owed) (act : ActId) (entry now : Store)
+def judge (w : Watch) (o : Owed) (referent : String → Option String) (act : ActId) (entry now : Store)
     (extra : List (RootEntry Fixture.fragmentSetting)) : Watch :=
   let w := { w with evaluated := w.evaluated.modify o.index fun _ => true,
                     instances := w.instances.modify o.index (· + 1) }
-  let roots := extra ++ rootsOf o act entry now
+  let roots := extra ++ rootsOf o referent act entry now
   let fr : RelFrame Fixture.fragmentSetting := { entry, now, history := (), roots }
   let failed := fun (why : String) =>
     if w.failures.size ≥ 20 then w
@@ -680,7 +933,9 @@ def judge (w : Watch) (o : Owed) (act : ActId) (entry now : Store)
   match o.stated with
   | none => failed "not a relation of part L7"
   | some st =>
-    if !(o.owed.all fun t => t.definedIn Fixture.fragmentSetting fr) then
+    if o.written.place == PlaceKind.postcondition && !frameReads Fixture.sourceStateSetting fr st.rootReads then
+      failed "a postcondition reads a root with no value"
+    else if !(o.owed.all fun r => decideDefinedFrom Fixture.fragmentSetting r.term fr r.binders) then
       failed "a read it owes is not defined"
     else
       match st with
@@ -692,14 +947,14 @@ def judge (w : Watch) (o : Owed) (act : ActId) (entry now : Store)
       | .range c => if decideRange Fixture.fragmentSetting fr c then w else failed "it is false"
 
 /-- Evaluate the relations of one place of a function written at `pos`. -/
-def judgeAll (c : Case) (w : Watch) (fn : String) (place : PlaceKind) (pos : SPos)
+def judgeAll {σ : StateSetting} (c : Case σ) (w : Watch) (fn : String) (place : PlaceKind) (pos : SPos)
     (act : ActId) (entry now : Store) (extra : List (RootEntry Fixture.fragmentSetting) := []) : Watch :=
   ((List.lookup fn c.rels).getD []).foldl (fun w o =>
-    if o.written.place == place && o.written.pos == pos then judge w o act entry now extra else w) w
+    if o.written.place == place && o.written.pos == pos then judge w o c.referent act entry now extra else w) w
 
 /-- Evaluate what a transfer passed, in the state where it lands: each
 header's invariants and each invariant statement. -/
-def passes (c : Case) (act : ActId) (fn : String) (passed : List Passed) (now : Store) (w : Watch) : Watch :=
+def passes {σ : StateSetting} (c : Case σ) (act : ActId) (fn : String) (passed : List Passed) (now : Store) (w : Watch) : Watch :=
   if passed.isEmpty then w
   else
     let entry := (List.lookup act w.entries).getD now
@@ -708,24 +963,18 @@ def passes (c : Case) (act : ActId) (fn : String) (passed : List Passed) (now : 
       | .header q => judgeAll c w fn .headerInvariant q act entry now
       | .invariant q => judgeAll c w fn .localInvariant q act entry now) w
 
-/-- The running frame of the machine's one strand. -/
-def topFrame {P : Type} (m : Machine P) : Option (Kernel.Frame P) :=
-  match m.strands with
-  | [st] => st.frames.head?
-  | _ => none
-
 /-- At a return from the running frame `f`, evaluate its function's
 postconditions over the store its return row leaves, before the activation's
 bindings go, with its parameters at entry and its result binder holding the
 returned value; then the activation's entry store is no longer kept. -/
-def returned (c : Case) (st : Kernel.Strand WPt) (f : Kernel.Frame WPt) (store : Store) (w : Watch) :
+def returned {σ : StateSetting} (c : Case σ) (st : Kernel.Strand WPt) (f : Kernel.Frame WPt) (store : Store) (w : Watch) :
     Watch :=
   let fn := f.point.1.fn
   let entry := List.lookup f.act w.entries
   let w := { w with entries := w.entries.filter (·.1 != f.act) }
-  match execRow st.reach (sourceRowWith Prod.mk c.code.params c.code.source c.code.memo f.point.1 f.act)
+  match execRow st.reach (sourceRowWith Prod.mk c.code.params c.code.source c.code.memo.info f.point.1 f.act)
       store [] with
-  | .ok atExit _ (.ret (some h)) =>
+  | .ok atExit _ (.ret [h]) =>
     let result : List (RootEntry Fixture.fragmentSetting) :=
       match (c.fns.find? (·.fn.name == fn)).map (·.results) with
       | some [(x, ty)] => [{ name := x, root := .binding f.act "%exit", held := .owned h, ty }]
@@ -733,64 +982,97 @@ def returned (c : Case) (st : Kernel.Strand WPt) (f : Kernel.Frame WPt) (store :
     judgeAll c w fn .postcondition [] f.act (entry.getD atExit) atExit result
   | _ => w
 
-/-- The value a returning frame's row returns. -/
-def returnValue (c : Case) (st : Kernel.Strand WPt) (f : Kernel.Frame WPt) (store : Store) : Option Held :=
-  match execRow st.reach (sourceRowWith Prod.mk c.code.params c.code.source c.code.memo f.point.1 f.act)
+/-- The value a returning frame's row returns, where it returns one. -/
+def returnValue {σ : StateSetting} (c : Case σ) (st : Kernel.Strand WPt) (f : Kernel.Frame WPt) (store : Store) : Option Held :=
+  match execRow st.reach (sourceRowWith Prod.mk c.code.params c.code.source c.code.memo.info f.point.1 f.act)
       store [] with
-  | .ok _ _ (.ret h) => h.map .owned
+  | .ok _ _ (.ret [h]) => some (.owned h)
   | _ => none
 
 /-- The state monitor's record after an arrival. -/
-def Watch.arrive (w : Watch) (c : Case) (act : ActId) (src : Option SourcePt) (dst : SourcePt)
+def Watch.arrive {σ : StateSetting} (w : Watch) (c : Case σ) (act : ActId) (src : Option SourcePt) (dst : SourcePt)
     (truth : Unit → Option Bool) (result : Option Held) (store : Store) : Watch :=
   let entry := (List.lookup act w.entries).getD store
   { w with cover := arriveAt c w.cover act src dst truth result store entry }
 
-/-- Observe one step from `m` to `m'` and evaluate what it owes. The fragment
-runs one strand, and its rows make only transfers, calls and returns: a
-transfer, with the bindings whose scope it leaves recorded and no release
-under the provisional parameters, moves the running frame to a point, a call pushes the callee's
-frame at its first point, and a return pops the running frame, or ends the
-execution where it is the entry's. Each point the step reaches carries what
-the walk to it passed, owed in the state the step leaves; a call also owes the
-callee's requirements, and a return the returning function's
-postconditions. Each step that reaches a point is an arrival there, at which
-the state monitor decides STATE-1 (`arriveAt`): a transfer's, over the edge
-it takes; a call's, at the callee's entry; and a return's, at the caller's
-continuation, the call's result being the value returned. -/
-def observe (c : Case) (m m' : Machine WPt) (w : Watch) : Watch :=
+/-- The arrival of a strand's start or of an activation's entry, in the store
+`m'` has: its entry store is kept, the function's requirements and what the
+walk to its first point passes are owed, and the state monitor decides
+STATE-1 at the arrival from the function's entry. -/
+def enterAt {σ : StateSetting} (c : Case σ) (g : Kernel.Frame WPt) (store : Store) (w : Watch) : Watch :=
+  let w := { w with entries := (g.act, store) :: w.entries }
+  let w := judgeAll c w g.point.1.fn .requirement [] g.act store store
+  let w := passes c g.act g.point.1.fn g.point.2 store w
+  w.arrive c g.act none g.point.1 (fun _ => none) none store
+
+/-- The monitor's record at an execution's start: what each strand's first
+arrival owes, and STATE-1 decided there. -/
+def startWatch {σ : StateSetting} (c : Case σ) (m : Machine WPt) (w : Watch) : Watch :=
+  let arrivals := startArrivals m
+  arrivals.foldl (init := { w with seen := w.seen + arrivals.length }) fun w a => enterAt c a.frame m.store w
+
+/-- The strand that took the step from `m` to `m'`, in `m` and in `m'`: the
+one strand of the fragment's runs, or the strand whose step count the step
+raised. -/
+def steppedStrand (m m' : Machine WPt) : Option (Kernel.Strand WPt × Kernel.Strand WPt) :=
   match m.strands, m'.strands with
-  | [st], [st'] =>
-    match st.pending, st.mode, st.frames, st'.frames with
-    | [], .run, f :: callers, frames' =>
-      if m'.ended.isSome || decide (frames'.length ≤ callers.length) then
-        let result := returnValue c st f m.store
-        let w := returned c st f m.store w
-        let w := { w with cover := { w.cover with acts := w.cover.acts.filter (·.1 != f.act) } }
-        match frames', m'.ended with
-        | g :: _, none =>
-          let w := passes c g.act g.point.1.fn g.point.2 m'.store w
-          let src := (w.cover.acts.lookup g.act).map (·.last)
-          w.arrive c g.act src g.point.1 (fun _ => none) result m'.store
-        | _, _ => w
-      else
-        match frames' with
-        | g :: _ =>
-          if frames'.length == callers.length + 1 then
-            let w := passes c g.act g.point.1.fn g.point.2 m'.store w
-            w.arrive c g.act (some f.point.1) g.point.1
-              (fun _ => branchTruth c st.reach f.act f.point.1 m.store) none m'.store
-          else
-            let w := { w with entries := (g.act, m'.store) :: w.entries }
-            let w := judgeAll c w g.point.1.fn .requirement [] g.act m'.store m'.store
-            let w := passes c g.act g.point.1.fn g.point.2 m'.store w
-            w.arrive c g.act none g.point.1 (fun _ => none) none m'.store
-        | [] => w
-    | _, _, _, _ => w
-  | _, _ => w
+  | [st], [st'] => some (st, st')
+  | _, _ =>
+    m'.strands.findSome? fun st' =>
+      (m.strand? st'.id).bind fun st => if st.steps == st'.steps then none else some (st, st')
+
+/-- Observe one step from `m` to `m'` and evaluate what it owes. The fragment
+runs one strand, and its rows make only transfers, calls and returns; the
+first case runs several, and an arrival may follow a step that was not a
+transfer, as the end of an atomic statement. A transfer, with the bindings
+whose scope it leaves recorded and no release under the provisional
+parameters, moves the running frame to a point, a call pushes the callee's
+frame at its first point, and a return pops the running frame, or ends the
+execution where it is the entry's. A return owes the returning function's
+postconditions. The step's arrivals are those `stepArrivals` gives, from
+which `arrivalsOf` reads the arrivals a statement of part L14 quantifies
+over; each point an arrival reaches carries what the walk to it passed, owed
+in the state the step leaves, a call's arrival also owes the callee's
+requirements, and at each arrival the state monitor decides STATE-1
+(`arriveAt`): a transfer's, over the edge from the activation's last arrived
+point; a call's, at the callee's entry; and a return's, at the caller's
+continuation, the call's result being the value returned. -/
+def observe {σ : StateSetting} (c : Case σ) (m m' : Machine WPt) (w : Watch) : Watch :=
+  let arrivals := stepArrivals m m'
+  let w := { w with seen := w.seen + arrivals.length }
+  let (result, w) : Option Held × Watch :=
+    match steppedStrand m m' with
+    | some (st, st') =>
+      match st.pending, st.mode, st.frames with
+      | [], .run, f :: callers =>
+        let returns := m'.ended.isSome || decide (st'.frames.length ≤ callers.length)
+        let result := if returns then returnValue c st f m.store else none
+        let w := if returns then
+            let w := returned c st f m.store w
+            { w with cover := { w.cover with acts := w.cover.acts.filter (·.1 != f.act) } }
+          else w
+        (result, w)
+      | _, _, _ => (none, w)
+    | none => (none, w)
+  arrivals.foldl (init := w) fun w a =>
+    let g := a.frame
+    match a.how with
+    | .back =>
+      let w := passes c g.act g.point.1.fn g.point.2 m'.store w
+      let src := (w.cover.acts.lookup g.act).map (·.last)
+      w.arrive c g.act src g.point.1 (fun _ => none) result m'.store
+    | .transfer =>
+      let w := passes c g.act g.point.1.fn g.point.2 m'.store w
+      let src := ((w.cover.acts.lookup g.act).map (·.last)).orElse fun _ => a.stepped.map (·.point.1)
+      let truth : Unit → Option Bool := fun _ =>
+        match src, m.strand? a.strand with
+        | some p, some st => branchTruth c st.reach g.act p m.store
+        | _, _ => none
+      w.arrive c g.act src g.point.1 truth none m'.store
+    | .enter => enterAt c g m'.store w
 
 /-- Run with the monitor for at most `fuel` steps, as `runFrom` runs. -/
-def watchFrom (c : Case) : Nat → Machine WPt → Watch → Outcome WPt × Watch
+def watchFrom {σ : StateSetting} (c : Case σ) : Nat → Machine WPt → Watch → Outcome WPt × Watch
   | 0, m, w => (.outOfFuel m, w)
   | n + 1, m, w =>
     match m.ended with
@@ -800,19 +1082,30 @@ def watchFrom (c : Case) : Nat → Machine WPt → Watch → Outcome WPt × Watc
       | some m' => watchFrom c n m' (observe c m m' w)
       | none => (.stopped (stopsOf (Watched.mk c.code) {} m) m, w)
 
+/-- The monitor's record before a run: no relation evaluated. -/
+def Watch.initial {σ : StateSetting} (c : Case σ) : Watch :=
+  { evaluated := Array.replicate c.count false, instances := Array.replicate c.count 0 }
+
 /-- Run a case with the monitor: the entry's requirements and what the walk
 to its first point passes are owed at the start. -/
-def watchRun (c : Case) : Outcome WPt × Watch :=
+def watchRun {σ : StateSetting} (c : Case σ) : Outcome WPt × Watch :=
   let m := Machine.start (Watched.mk c.code) false
-  let w : Watch := { evaluated := Array.replicate c.count false, instances := Array.replicate c.count 0 }
-  let w := match topFrame m with
-    | some f =>
-      let w := { w with entries := [(f.act, m.store)] }
-      let w := judgeAll c w f.point.1.fn .requirement [] f.act m.store m.store
-      let w := passes c f.act f.point.1.fn f.point.2 m.store w
-      w.arrive c f.act none f.point.1 (fun _ => none) none m.store
-    | none => w
-  watchFrom c budget m w
+  watchFrom c budget m (startWatch c m (Watch.initial c))
+
+/-- The monitor over the machines of an execution listed from its start, each
+step observed from the machine before it. -/
+def watchMachines {σ : StateSetting} (c : Case σ) : List (Machine WPt) → Watch
+  | [] => Watch.initial c
+  | m :: rest =>
+    (rest.foldl (fun (acc : Machine WPt × Watch) m' => (m', observe c acc.1 m' acc.2)) (m, startWatch c m (Watch.initial c))).2
+
+/-- The monitor's record just after the step of an execution that first
+arrives at `pt`. -/
+def watchUntil {σ : StateSetting} (c : Case σ) (pt : SourcePt) : Machine WPt → List (Machine WPt) → Watch → Option Watch
+  | _, [], _ => none
+  | m, m' :: rest, w =>
+    let w' := observe c m m' w
+    if (stepArrivals m m').any (·.frame.point.1 == pt) then some w' else watchUntil c pt m' rest w'
 
 /-- The monitor's own probe of MSR-3. No case of the fragment reaches a
 postcondition that reads a parameter its function sets, so this program
@@ -841,6 +1134,42 @@ def monitorProbeProblems : List String :=
     (if w.evaluated.toList == [true] then [] else ["the monitor's probe: its postcondition was not evaluated"]) ++
       w.failures.toList.map fun f => s!"the monitor's probe: {f}"
   | _ => ["the monitor's probe: part L2's syntactic stages reject it"]
+
+/-- The monitor's own probe of the place of a root that stands for what a
+reference points to. The fragment's setting has no references, so no run
+reaches such a root; this builds a state with one root `x^` whose version is
+a value of its own, and stores where the binding `x` holds a reference to a
+place holding that value. The monitor must place `x^` where `x` points: it
+decides STATE-1 with no problem there; it reports a root whose reference
+binding holds nothing; and where the place the reference points to holds
+another value, it decides again, not taking the arrival for one decided
+before. -/
+def referentRootProbeProblems : List String :=
+  match judgeRecord .source (entryProbe.toUTF8.toList.map (·.toNat)) with
+  | .derived tree _ =>
+    let c := Case.of tree
+    let ty := Whitefoot.Ty.int .u64
+    let st : Fixture.SrcState :=
+      ((({} : Fixture.SrcState).addNode "w" (.val .own) ty).addNode "ver" (.ver (.value "w")) ty).setRoot "x^" "ver"
+    let target : StateTarget Fixture.sourceStateSetting := { index := 0, state := st, roots := ["x^"] }
+    let act : ActId := ([], 0)
+    let dst : SourcePt := { fn := "main", pos := [] }
+    let q : Place := Place.binding act "cell"
+    let five : Held := .owned (.int 64 false 5)
+    let six : Held := .owned (.int 64 false 6)
+    let witness : Witness := ({ last := dst } : Witness).setOwn "w" (some five)
+    let storeWith (h : Held) : Store :=
+      { roots := [(Root.binding act "x", Held.ref q), (q.root, h)] }
+    let (cv, w) := coverAt c {} act dst (some target) witness (storeWith five) (storeWith five)
+    let (cvAgain, _) := coverAt c cv act dst (some target) w (storeWith six) (storeWith five)
+    let (cvNone, _) := coverAt c {} act dst (some target) witness { roots := [(q.root, five)] } (storeWith five)
+    (if cv.failures.isEmpty && cv.contents.length == 1 then []
+      else ["the referent probe: the root x^ is not placed where x points: " ++ ", ".intercalate cv.failures.toList]) ++
+    (if cvNone.failures.isEmpty then ["the referent probe: a root whose reference binding holds nothing is not reported"]
+      else []) ++
+    (if cvAgain.failures.size > cv.failures.size && cvAgain.again == cv.again then []
+      else ["the referent probe: an arrival whose referent changed is taken for one decided before"])
+  | _ => ["the referent probe: part L2's syntactic stages reject its source"]
 
 /-- The places a run evaluates, as a report names them. -/
 def places : List (PlaceKind × String) :=
@@ -876,12 +1205,165 @@ def checkOwnershipCases (manifest : List (String × Lean.Json)) (overlay : List 
       else agree := agree + 1
   return (problems, agree)
 
+/-! ## The first concurrent case under the state monitor -/
+
+/-- The first case's code as the monitor runs it: the construct table's rows,
+each point carrying what the walk to it passed. -/
+def firstWatched : Watched := ⟨{ source := firstCaseSource, params := firstCaseParams }⟩
+
+/-- The monitor's case over a symbolic code of the first case, its roots that
+stand for what a reference refers to placed by `referent`. The first case
+writes no relation. -/
+def firstCaseOf (sym : SrcCode firstCaseStateSetting) (referent : String → Option String) :
+    Case firstCaseStateSetting :=
+  Case.ofSym firstWatched.code sym firstCaseDerives referent () [] [] 0
+
+/-- The machines of the first case's execution as `run` picks its steps, on the
+code the monitor runs. -/
+def firstWatchedMachines : List (Machine WPt) :=
+  FirstCaseProbe.picked firstWatched firstCaseEnv 2000 (Machine.start firstWatched : Machine WPt)
+
+/-- The machines of an execution that passes the second schedule, on the code
+the monitor runs (`FirstCaseStates.secondMachines` on the code of the
+statements). -/
+def secondWatchedMachines : List (Machine WPt) :=
+  let pre : List (Machine WPt) :=
+    FirstCaseStates.stepsThrough firstWatched firstCaseEnv (beginsAtOneSchedule ++ [[0]])
+      (Machine.start firstWatched : Machine WPt)
+  match pre.getLast? with
+  | some m => pre.dropLast ++ FirstCaseProbe.picked firstWatched firstCaseEnv 2000 m
+  | none => []
+
+/-- The point a problem is reported at: the text before its first `: `. -/
+def positionsOf (ps : List String) : List String :=
+  (ps.map fun p => (p.splitOn ": ").headD p).eraseDups
+
+/-- Why the state monitor's failures do not agree with the problems of the
+independent walk of `Fixtures/FirstCaseStates.lean`, if they do not. The walk
+reports every arrival's problems; the monitor keeps at most 20 failures and
+decides an arrival whose roots and witness are those of the last arrival
+decided at its point only once. Where the monitor kept fewer than 20, the
+points of its failures are exactly the walk's; where it was cut at 20, they are
+among the walk's and its first is the walk's first. -/
+def disagreement (monitor walk : List String) : Option String :=
+  let m := positionsOf monitor
+  let p := positionsOf walk
+  let ok :=
+    if monitor.length < 20 then m.all (p.contains ·) && p.all (m.contains ·)
+    else m.all (p.contains ·) && m.head? == p.head?
+  if ok then none else some s!"the monitor fails at {m}, the independent walk at {p}"
+
+/-- Each wrong code of the first case's states, which schedule it runs, and
+each failure the monitor must report: the point's start and a text in it. -/
+def firstCaseControls : List (String × SrcCode firstCaseStateSetting × Bool × List (String × String)) :=
+  [("no scope end, first schedule", FirstCaseStates.noLeave, false,
+      [("main at", "the root value@[1, 0, 2, 0]^ does not hold")]),
+   ("no scope end, second schedule", FirstCaseStates.noLeave, true,
+      [("main at", "the root value@[1, 0, 2, 0]^ does not hold")]),
+   ("guard on the wrong edge", FirstCaseStates.guardInverted, false,
+      [("wait_until_set at [0, 0, 0], phase 0", "the fact [0].0 guard holds")]),
+   ("binder facts swapped", FirstCaseStates.binderSwapped, false,
+      [("main at [1, 0, 0], phase 0", "the fact [1].2 inside")]),
+   ("missing counted binder on entry", FirstCaseStates.missingBinder, false,
+      [("main at [1], phase 2", "the root index@[1, 0] does not hold the content of its version")]),
+   ("no atomic statement's edge", FirstCaseStates.noAtomic, false,
+      [("main at [1, 0, 2, 0, 0], phase 0", "no state"), ("wait_until_set at [0, 0, 0], phase 0", "no state")]),
+   ("moved handle not consumed", FirstCaseStates.notConsumed, false,
+      [("main at [1, 0, 2], phase 0", "the root handle@[1, 0, 0] does not hold")]),
+   ("starting call's result bound at its start", FirstCaseStates.boundAtStart, false,
+      [("main at [1, 0, 1], phase 6", "the root pending@[1, 0, 1] does not hold")])]
+
+/-- The problems of the state monitor's run of the first case and the
+number of points checked. Both schedules use the same symbolic code.
+The premises on its order, transfers and states hold, both schedules meet their
+states, the arrivals the monitor decides are those the machines report, the
+monitor and the independent walk of the fixtures agree on every wrong code
+of the states, a root that stands for what a reference refers to must be
+placed there, and the witness and the relations' roots read what they
+should. -/
+def firstCaseProblems : List String × Nat := Id.run do
+  let clean := firstCaseOf firstCaseSym referentBinding
+  let (premises, points) := clean.premises ()
+  let mut ps := premises.map fun f => s!"the first case: a premise of StepStaysCovered does not hold: {f}"
+  let schedules : List (String × List (Machine WPt) × List (Machine SourcePt)) :=
+    [("the first schedule", firstWatchedMachines, FirstCaseProbe.firstMachines),
+     ("the second schedule", secondWatchedMachines, FirstCaseStates.secondMachines)]
+  for (name, ms, sms) in schedules do
+    let w := watchMachines clean ms
+    let failures := w.cover.failures.toList
+    unless failures.isEmpty do
+      ps := ps ++ [s!"the first case, {name}: STATE-1 does not hold at an arrival: {failures}"]
+    unless w.cover.arrivals == w.seen && w.seen == (arrivalSteps sms).length do
+      ps := ps ++ [s!"the first case, {name}: the monitor decided {w.cover.arrivals} arrivals, the machine " ++
+        s!"reports {w.seen}, the library reads {(arrivalSteps sms).length}"]
+    if let some why := disagreement failures (FirstCaseStates.walkCovers firstCaseSym sms) then
+      ps := ps ++ [s!"the first case, {name}: {why}"]
+  for (name, sym, second, expect) in firstCaseControls do
+    let (ms, sms) :=
+      if second then (secondWatchedMachines, FirstCaseStates.secondMachines)
+      else (firstWatchedMachines, FirstCaseProbe.firstMachines)
+    let failures := (watchMachines (firstCaseOf sym referentBinding) ms).cover.failures.toList
+    for (at_, what) in expect do
+      unless FirstCaseStates.foundAt failures at_ what do
+        ps := ps ++ [s!"the first case with {name}: the monitor reports no failure at {at_} with {what}: {failures}"]
+    if let some why := disagreement failures (FirstCaseStates.walkCovers sym sms) then
+      ps := ps ++ [s!"the first case with {name}: {why}"]
+  -- Roots placed by their binding alone: the object's state is not where the
+  -- binding `value@..^` is, which holds nothing.
+  let unplaced := (watchMachines (firstCaseOf firstCaseSym fun _ => none) firstWatchedMachines).cover.failures.toList
+  unless FirstCaseStates.foundAt unplaced "" "^ does not hold" do
+    ps := ps ++ [s!"the first case with no referent placement: the monitor reports no failure at a referent root: {unplaced}"]
+  if let some why := disagreement unplaced
+      (FirstCaseStates.walkCovers firstCaseSym FirstCaseProbe.firstMachines fun _ => none) then
+    ps := ps ++ [s!"the first case with no referent placement: {why}"]
+  -- The witness keeps the content of the object's state root's version,
+  -- a version with no cases, in its table of those and not among the values
+  -- of its own.
+  let atomicPt := FirstCaseProbe.sp "main" [1, 0, 2, 0, 0]
+  match firstWatchedMachines with
+  | [] => ps := ps ++ ["the first case: no machine"]
+  | m :: rest =>
+    match watchUntil clean atomicPt m rest (startWatch clean m (Watch.initial clean)) with
+    | none => ps := ps ++ [s!"the first case: no arrival at {atomicPt.pos}"]
+    | some w =>
+      let ver := (clean.targets[SPt.of atomicPt]?).bind fun t =>
+        t.state.rootVer (referentName (binderName "value" [1, 0, 2, 0]))
+      match ver, w.cover.acts.lookup ([], 0) with
+      | some v, some wit =>
+        unless (wit.base.lookup v).isSome && (wit.own.lookup v).isNone do
+          ps := ps ++ [s!"the first case: the witness at {atomicPt.pos} has the object's state version {v} " ++
+            s!"in base {wit.base.map (·.1)}, own {wit.own.map (·.1)}"]
+      | _, _ => ps := ps ++ [s!"the first case: no witness or no state root at {atomicPt.pos}"]
+  -- A relation's read of a reference's referent is placed where the
+  -- reference points, not at the binding that holds the reference.
+  let target : Place := ⟨.constant "q", []⟩
+  let store : Store :=
+    { roots := [(.binding ([], 0) "p", .ref target), (.constant "q", .owned (.int 64 false 7))], acts := [([], 0)] }
+  let reads : List (String × String × Whitefoot.Ty × Bool) := [("x", "p^", Whitefoot.Ty.int .u64, false)]
+  let placed := readRoots referentBinding (fun _ => store) ([], 0) reads
+  unless placed.length == 1 && placed.all (fun e => e.root == target.root && e.held.same (.owned (.int 64 false 7))) do
+    ps := ps ++ ["a relation's read of `p^` is not the value where `p` points"]
+  unless (readRoots (fun _ => none) (fun _ => store) ([], 0) reads).isEmpty do
+    ps := ps ++ ["a relation's read of `p^` is placed without a referent function"]
+  return (ps, points)
+
+/-- What the state monitor decided over the fragment's run and accept cases
+(`fragment-cases.txt`), as the monitor gives it: the cases it ran, the
+arrivals it decided, those that repeated the roots' contents and witness of
+the arrival last decided at their point, the roots' contents compared for each
+of `Fixture.kinds`, and the facts evaluated for each of `FactSource.all`. It
+records the monitor's own output, so it changes only where the fragment's
+cases, the model's rules or the step limit `budget` do; the problem the check
+reports then gives the new totals. -/
+def fragmentMonitorTotals : List Nat :=
+  [91, 10000493, 9999992, 247, 498, 62, 0, 3, 232, 136, 3507, 0, 44, 326, 0, 0, 147, 0, 0, 0, 149, 93, 0]
+
 def main : IO UInt32 := do
   let manifest ← IO.FS.readFile "../tests/conformance/manifest.jsonl"
   let listed := (← IO.FS.readFile "fragment-cases.txt").splitOn "\n"
     |>.map (fun l => ofChars (l.toList.filter (!·.isWhitespace)))
     |>.filter fun l => !l.isEmpty && !l.startsWith "#"
-  let mut problems : Array String := monitorProbeProblems.toArray
+  let mut problems : Array String := (monitorProbeProblems ++ referentRootProbeProblems).toArray
   let mut runCases := 0
   let mut ran := 0
   let mut acceptCases := 0
@@ -901,6 +1383,10 @@ def main : IO UInt32 := do
   let mut again := 0
   let mut contents : List (String × Nat) := []
   let mut facts : List (FactSource × Nat) := []
+  -- The points at which the premises of `StepStaysCovered` were decided,
+  -- and how long deciding them took.
+  let mut premisePoints := 0
+  let mut premiseMs := 0
   for line in manifest.splitOn "\n" do
     if line.toList.all Char.isWhitespace || line.startsWith "#" then continue
     let json ← match Lean.Json.parse line with
@@ -916,6 +1402,12 @@ def main : IO UInt32 := do
     match judgeRecord .source bytes with
     | .derived tree _ =>
       let c := Case.of tree
+      let premisesStarted ← IO.monoMsNow
+      let (premiseFails, points) := c.premises ()
+      premisePoints := premisePoints + points
+      for f in premiseFails do
+        problems := problems.push s!"{id} ({kind}): a premise of StepStaysCovered does not hold: {f}"
+      premiseMs := premiseMs + ((← IO.monoMsNow) - premisesStarted)
       for (_, os) in c.rels do
         for o in os do
           written := written.push (id, o.written)
@@ -928,6 +1420,9 @@ def main : IO UInt32 := do
       times := times.push (s!"{id} ({o.kept})", (← IO.monoMsNow) - started)
       if w.cover.arrivals > 0 then monitored := monitored + 1
       arrivals := arrivals + w.cover.arrivals
+      if w.cover.arrivals != w.seen then
+        problems := problems.push
+          s!"{id} ({kind}): the state monitor decided {w.cover.arrivals} arrivals, the machine reports {w.seen}"
       again := again + w.cover.again
       contents := addCounts contents w.cover.contents
       facts := addCounts facts w.cover.facts
@@ -984,7 +1479,9 @@ def main : IO UInt32 := do
   let c ← Kernel.Modules.Runs.sectionC overlay
   IO.println (s!"runs, section C: {c.checked} module probes agree with the manifest as the draft reads it, " ++
     s!"{c.constructed} constructed probe outside the manifest")
-  problems := problems ++ a.problems ++ c.problems
+  let (l6Problems, l6Counts) ← Kernel.CallRuns.l6Pass listed overlay
+  IO.println l6Counts
+  problems := problems ++ a.problems ++ c.problems ++ l6Problems
   -- Section C reports an overlay that cannot be read.
   if let .ok overlaid := overlay then
     let caseProblems := checkCases overlaid
@@ -1006,13 +1503,102 @@ def main : IO UInt32 := do
     ", ".intercalate (Fixture.kinds.map fun k => s!"{k} {(contents.lookup k).getD 0}"))
   IO.println ("states: facts evaluated, by STATE-2's row: " ++
     ", ".intercalate (FactSource.all.map fun k => s!"{k.text} {(facts.lookup k).getD 0}"))
+  IO.println (s!"states: the premises of StepStaysCovered decided at {premisePoints} points of the " ++
+    s!"{runCases + acceptCases} cases' symbolic codes in {premiseMs} ms: each code's order, each point's " ++
+    "transfer formed in the states before it, and each point's state well formed")
   if monitored != runCases + acceptCases then
     problems := problems.push
       s!"the state monitor ran {monitored} cases, not the {runCases + acceptCases} run and accept cases run"
+  let totals : List Nat :=
+    [monitored, arrivals, again] ++ Fixture.kinds.map (fun k => (contents.lookup k).getD 0) ++
+      FactSource.all.map fun k => (facts.lookup k).getD 0
+  if totals != fragmentMonitorTotals then
+    problems := problems.push
+      (s!"the state monitor's totals over the fragment's cases are {totals}, not the recorded " ++
+        s!"{fragmentMonitorTotals}: cases, arrivals, repeats, then the contents by {Fixture.kinds}, " ++
+        s!"then the facts by {FactSource.all.map (·.text)}")
+  -- The first concurrent case (`Whitefoot/FirstCase.lean`): the file's bytes
+  -- are the statement's literal bytes, the tree the syntactic stages derive
+  -- from them its literal tree, and its code ends with status 0.
+  let firstFile := "../tests/programs/bound_context_block_end.wf"
+  let firstBytes := (← IO.FS.readBinFile firstFile).toList.map (·.toNat)
+  if firstBytes != firstCaseBytes then
+    problems := problems.push s!"{firstFile}: its bytes are not those of firstCaseLines (Whitefoot/FirstCase.lean)"
+  match judgeRecord .source firstBytes with
+  | .derived tree _ =>
+    unless Tree.same tree firstCaseTree do
+      problems := problems.push s!"{firstFile}: its derivation tree is not firstCaseTree (Whitefoot/FirstCase.lean)"
+  | _ => problems := problems.push s!"{firstFile}: the syntactic stages reject it"
+  match Kernel.run firstCaseCode firstCaseEnv with
+  | .ended (.owned v) _ =>
+    if v == exitStatusValue 0 then
+      IO.println s!"runs: {firstFile}, the first concurrent case, ends with status 0"
+    else problems := problems.push s!"{firstFile}: firstCaseCode ends with another status"
+  | _ => problems := problems.push s!"{firstFile}: firstCaseCode does not end with a status"
+  -- The relay case (`Whitefoot/RelayCase.lean`): the same three checks, its
+  -- code ending with status 7.
+  let relayFile := "../tests/conformance/cases/share-pos-guard-progress-through-relay.wf"
+  let relayFileBytes := (← IO.FS.readBinFile relayFile).toList.map (·.toNat)
+  if relayFileBytes != relayBytes then
+    problems := problems.push s!"{relayFile}: its bytes are not those of relayLines (Whitefoot/RelayCase.lean)"
+  match judgeRecord .source relayFileBytes with
+  | .derived tree _ =>
+    unless Tree.same tree relayTree do
+      problems := problems.push s!"{relayFile}: its derivation tree is not relayTree (Whitefoot/RelayCase.lean)"
+  | _ => problems := problems.push s!"{relayFile}: the syntactic stages reject it"
+  match Kernel.run relayCode firstCaseEnv with
+  | .ended (.owned v) _ =>
+    if v == exitStatusValue 7 then
+      IO.println s!"runs: {relayFile}, the relay case, ends with status 7"
+    else problems := problems.push s!"{relayFile}: relayCode ends with another status"
+  | _ => problems := problems.push s!"{relayFile}: relayCode does not end with a status"
+  -- The first case of automatic overlap (`Whitefoot/OverlapCase.lean`): the
+  -- same comparisons of bytes and tree, and its code with its site ends with
+  -- status 0 under the choice that overlaps nothing and under the one that
+  -- takes the site.
+  let overlapFile := "../tests/conformance/cases/par1-pos-two-calls-write-two-bindings.wf"
+  let overlapFileBytes := (← IO.FS.readBinFile overlapFile).toList.map (·.toNat)
+  if overlapFileBytes != overlapCaseBytes then
+    problems := problems.push s!"{overlapFile}: its bytes are not those of overlapCaseLines (Whitefoot/OverlapCase.lean)"
+  match judgeRecord .source overlapFileBytes with
+  | .derived tree _ =>
+    unless Tree.same tree overlapCaseTree do
+      problems := problems.push s!"{overlapFile}: its derivation tree is not overlapCaseTree (Whitefoot/OverlapCase.lean)"
+  | _ => problems := problems.push s!"{overlapFile}: the syntactic stages reject it"
+  for (choice, env) in [("in order", ({} : Env)), ("taking its site", overlapTaken)] do
+    match Kernel.run overlapCaseCode env with
+    | .ended (.owned v) _ =>
+      if v == exitStatusValue 0 then
+        IO.println s!"runs: {overlapFile}, the first case of automatic overlap, ends {choice} with status 0"
+      else problems := problems.push s!"{overlapFile}: overlapCaseCode ends {choice} with another status"
+    | _ => problems := problems.push s!"{overlapFile}: overlapCaseCode does not end {choice} with a status"
+  -- The second whole program (`Whitefoot/SecondCase.lean`): the same
+  -- comparisons of bytes and tree, and its code ends with status 0.
+  let secondFile := "../tests/conformance/cases/op4-pos-subscript-bound-by-caller-requirement.wf"
+  let secondFileBytes := (← IO.FS.readBinFile secondFile).toList.map (·.toNat)
+  if secondFileBytes != secondCaseBytes then
+    problems := problems.push s!"{secondFile}: its bytes are not those of secondCaseLines (Whitefoot/SecondCase.lean)"
+  match judgeRecord .source secondFileBytes with
+  | .derived tree _ =>
+    unless Tree.same tree secondCaseTree do
+      problems := problems.push s!"{secondFile}: its derivation tree is not secondCaseTree (Whitefoot/SecondCase.lean)"
+  | _ => problems := problems.push s!"{secondFile}: the syntactic stages reject it"
+  match Kernel.run secondCaseCode firstCaseEnv with
+  | .ended (.owned v) _ =>
+    if v == exitStatusValue 0 then
+      IO.println s!"runs: {secondFile}, the second whole program, ends with status 0"
+    else problems := problems.push s!"{secondFile}: secondCaseCode ends with another status"
+  | _ => problems := problems.push s!"{secondFile}: secondCaseCode does not end with a status"
+  let (firstProblems, firstPoints) := firstCaseProblems
+  IO.println (s!"states: the premises of StepStaysCovered decided at {firstPoints} points of the " ++
+    "first concurrent case's symbolic code, which both schedules run")
+  IO.println (s!"states: the state monitor over both schedules of the first concurrent case: " ++
+    s!"{firstProblems.length} problems")
+  problems := problems ++ firstProblems.toArray
   if problems.isEmpty then
     return 0
   -- Piped standard output is buffered and standard error is not: flushing
-  -- first keeps the problems last, where .github/proof-summary.pl reads.
+  -- first keeps the problems last, where the end of the output is read.
   (← IO.getStdout).flush
   for p in problems do
     IO.eprintln p

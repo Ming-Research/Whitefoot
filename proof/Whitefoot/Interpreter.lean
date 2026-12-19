@@ -53,6 +53,54 @@ inductive StrandStep (P : Type) where
 
 variable {C P : Type}
 
+/-- Why a return is not defined when its results are not one for each of
+its caller's destinations [FN-1]. -/
+def whyResults : String := "a return whose results are not one for each destination"
+
+/-- Why a step at a body's normal exit is not defined: the function would
+complete with no written return, which FN-11 excludes. -/
+def whyNormalExit : String := "arrival at a body's normal exit"
+
+/-- Why a match's step is not defined: no arm selects the scrutinee's value,
+which ERR-2 excludes. -/
+def whyNoArm : String := "no arm of a match selects the value"
+
+/-- Why a step of the forwarding construct is not defined: its operand is no
+value of the success-or-failure enum, which ERR-3's judgment excludes. -/
+def whyForwarded : String := "a forwarded operand that is no success-or-failure value"
+
+/-- Why a self-tail transfer's end of the replaced activation is not defined:
+a binding of it still holds a value whose release does work [FN-10]. -/
+def whyTailRelease : String := "a tail transfer leaves a value whose release does work"
+
+/-- Why an overlapped strand's waiting host call is not defined [HOST-2,
+WAIT-2]. No overlapped strand contains a waiting call [PAR-1, PAR-2]: the
+rules of overlap permission, part L12's, exclude it, and no rule of chapter 9
+does. -/
+def whyMemberHost : String := "an overlapped strand at a waiting host call"
+
+/-- Why a return is not defined while a binding of its activation holds a
+value whose release does work [STOR-3, LIV-1]. -/
+def whyReturnReleaseWork : String :=
+  "a return while a binding of the activation holds a value whose release does work"
+
+/-- Why a return is not defined when a result whose release does work has
+neither a destination nor a derived release [STOR-3, LIV-1, WAIT-3]. -/
+def whyResultReleaseWork : String := "a return of a value whose release does work to no destination"
+
+/-- Why a return is not defined before its activation has joined the
+contexts it started [WAIT-3]. -/
+def whyReturnUnjoined : String := "a return before the contexts its activation started are joined"
+
+/-- Why a self-tail transfer is not defined before its activation has joined
+the contexts it started [WAIT-3, FN-10]. -/
+def whyTailUnjoined : String := "a tail transfer before the contexts its activation started are joined"
+
+/-- Why a row's return of a held value is not defined where the value is a
+reference: a return carries values, and a reference never escapes the
+function that formed or received it [REF-3], which parts L3 and L4 judge. -/
+def whyReturnRef : String := "a return of a reference"
+
 /-- Whether a held value's release does work. -/
 def Held.releaseWork : Held → Bool
   | .owned v => v.releaseWork
@@ -62,6 +110,24 @@ def Held.releaseWork : Held → Bool
 /-- The store with an activation begun and its parameters bound. -/
 def bindArgs (store : Store) (act : ActId) (args : List (String × Held)) : Store :=
   args.foldl (fun s (n, v) => s.setRoot (.binding act n) (some v)) (store.beginActivation act)
+
+/-- Write each place its value, in order, as a row's writes are. -/
+def writePairs (m : Machine P) (s : StrandId) (holding : List ObjId) :
+    List (Place × Held) → Except String (Machine P)
+  | [] => .ok m
+  | (p, v) :: rest =>
+    match lifecycleWrite m s holding p v with
+    | .ok m => writePairs m s holding rest
+    | .error e => .error e
+
+/-- The host produces the outcome `v` of a host call of strand `s`, its
+running activation's origin's `call`-th, and writes `writes` through its
+arguments [HOST-2, HOST-3]: the event that fixes them, then the writes,
+every event of which a step of the host makes (`Machine.markHost`). -/
+def produce (m : Machine P) (s : StrandId) (holding : List ObjId) (call : Nat) (v : Held)
+    (writes : List (Place × Held)) : Except String (Machine P) :=
+  (writePairs (m.emit s [.hostProduce call v (writes.map Prod.snd)]) s holding writes).map
+    (·.markHost m.trace.size)
 
 /-- The events of binding an activation's parameters: for each reference
 argument, the places its parameter selects [REF-1]. -/
@@ -85,6 +151,15 @@ def Store.held (s : Store) (act : ActId) (copies : List Place) : List Held :=
     match r with
     | .binding a _ => if a == act && !copies.any (·.root == r) then some h else none
     | _ => none
+
+/-- A single result is its own value. A result list is stored together in
+ordinal order when the execution needs one place for it [FN-1]. -/
+def packResults : List Owned → Owned
+  | [v] => v
+  | vs => .agg false 0 (Parts.ofList (vs.map some))
+
+/-- The returning activation keeps its unreceived results here until their release. -/
+def discardedResultPlace (act : ActId) : Place := Place.binding act "%spawn-result"
 
 /-- The strand with its running frame at another point. -/
 def Strand.goto (st : Strand P) (next : P) : Strand P :=
@@ -197,10 +272,12 @@ def reduceCells (m : Machine P) (s : StrandId) (r : StrandReach) (acts : List Ac
     | .ok m => reduceCells m s r acts (i + 1) cs
     | .error e => .error e
 
--- spec WAIT-3 0bbc53866d785c04
+-- spec WAIT-3 9dd439ed7b3159fa
 /-- At a join, write the result of each joined context that a binding
 statement started to that binding, which holds it from the join on; the
-joining strand's step reaches `r`. -/
+joining strand's step reaches `r`. A join at a block's end is a step the
+code places before the release steps of that block's scope exit, so the
+binding holds the result before it is released. -/
 def joinResults (m : Machine P) (s : StrandId) (r : StrandReach) :
     List StrandId → Except String (Machine P)
   | [] => .ok m
@@ -221,24 +298,49 @@ def joinResults (m : Machine P) (s : StrandId) (r : StrandReach) :
 -- spec WAIT-3 b831ecc6b88c2509
 -- spec WAIT-3 108e59243bc084eb
 -- spec SHARE-2 2b6245bdd58350e8
+-- spec HOST-2 bab4a054b1102861
+-- spec HOST-2 a8b40a50f3fad47d
+-- spec HOST-2 34839e3d310bb09d
+-- spec FN-1 42b8249c4810e866
+-- spec FN-10 04ae5dc58304ec37
+-- spec FN-10 e67aa406138473d0
 /-- Carry out the control a row ended with, for strand `st` whose running
 frame is `f`, the row having made the accesses `accs`. A call pushes an
 activation on the caller's own strand, so it executes there, in order; only
 `start` and a site whose permission is taken begin strands, whose steps
-interleave with others' (`Reaches`). A member never reaches a waiting host
-call: none contains a waiting call [PAR-1, PAR-2], and the machine gives such
-a step in a member strand no meaning. A host call that does not wait may be
-in a member.
+interleave with others' (`Reaches`). A return hands its results back
+together, result ordinal `i` to the caller's `i`-th destination, and a
+caller names them only through those destinations [FN-1].
 
 Identities and counts are the running frame's origin's: an activation is
-`(origin, n)`, an object `(origin, n)`, a started strand `origin ++ [n]`.
-Each place a control names is reached as the strand reaches it
-(`Strand.reached`), and each write it makes is admitted as a row's is
-(`Strand.writes`), so a member reaches the same places under either choice
-and a read-only statement's block writes its state through no step.
+`(origin, n)`, an object `(origin, n)`, a started strand `origin ++ [n]`, a
+host call the origin's `n`-th. Each place a control names is reached as the
+strand reaches it (`Strand.reached`), and each write it makes is admitted as
+a row's is (`Strand.writes`), so a member reaches the same places under
+either choice and a read-only statement's block writes its state through no
+step.
+
+A host call that waits becomes outstanding and the strand waits legally
+until the host produces its outcome (`produceStep`); one that does not wait
+completes in its own step, its outcome produced at once, and may be in a
+member. A host call that ends the execution (`endExecution`) does not
+complete, and what holds after the end is [EXEC-8]'s. Only a waiting host
+call ends the execution by a call, so no overlapped member holds one
+[WAIT-2]: none contains a waiting call [PAR-1, PAR-2], and the machine gives
+such a step in a member strand no meaning.
+
+A self-tail transfer (`tail`) captures its arguments, then runs the
+activation's remaining releases in their ordinary order, each with the walk
+its control carries [STOR-3], then ends the replaced activation, its bindings
+leaving scope [REF-2] and the store (`Pending.drop`), while the new
+activation's parameters already hold the captured values and its
+frame takes the old one's place, so no caller continuation, result copy or
+release remains and the strand's frames do not grow [FN-10]. The transfer
+leaves the activation, so the contexts it started must have been joined
+[WAIT-3].
 
 A return that leaves behind a value whose release does work, in a binding of
-its activation or as a result no destination receives, is not defined; a
+its activation or as a result without a destination or a release, is not defined; a
 member's copy of a cell it accumulates is the machine's record of its
 contributions for the join [WAIT-2], not a value it leaves behind
 (`Store.held`). This
@@ -248,9 +350,10 @@ ends only when a close or a release consumes it [EXEC-2, EXEC-3], so a return
 that dropped it would leave an object whose end of life never comes, and
 chapter 2 states no step that ends it. The choice holds of every return but
 the one that ends the execution, the return of the root context's last
-activation [EXEC-8]; the last return of a started context or an overlapped
-member leaves its activation for the join, which reads the members' copies,
-and its result reaches only the binding of a binding statement [WAIT-3]. -/
+activation [EXEC-8]. An overlap member leaves its copies for the join. A
+context a whole statement started owes the result's release before it
+completes, and a context a binding statement started delivers its result to
+that binding at the join [WAIT-3]. -/
 def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
     (callers : List (Frame P)) (ctl : Control P) (accs : List Access) (eff : List Effect) :
     StrandStep P :=
@@ -259,43 +362,78 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
   let here := fun (next : P) => { f with point := next } :: callers
   match ctl with
   | .goto next => .next (m.setStrand { st with frames := here next }) eff
-  | .call entry args dest resume =>
+  | .call entry args dests resume =>
     let c := m.counts o
     let act : ActId := (o, c.acts)
     .next ((((({ m with store := bindArgs m.store act args } : Machine P).emit s (bindEvents act args)).setCounts o
         { c with acts := c.acts + 1 })).setStrand
-      { st with frames := { point := entry, act, dest, origin := o } :: here resume }) eff
-  | .ret result =>
-    let received := (!callers.isEmpty && f.dest.isSome) || (callers.isEmpty && st.resultTo.isSome)
+      { st with frames := { point := entry, act, dests, origin := o } :: here resume }) eff
+  | .ret results =>
+    -- The destinations of the results: the caller's, or, for the last return
+    -- of a context a binding statement started, that binding [WAIT-3].
+    let dests : List Place := if callers.isEmpty then st.resultTo.toList else f.dests
+    let received := !dests.isEmpty
     if !f.children.isEmpty then
-      .stop (.stuck "a return before the contexts its activation started are joined")
+      .stop (.stuck whyReturnUnjoined)
     else if s.isEmpty && callers.isEmpty then
-      .next (({ m with ended := some (.owned (result.getD .unit)) } : Machine P).emit s [.ended])
-        (eff ++ [.host, .ending])
+      .next (({ m with ended := some (.owned (results.head?.getD .unit)) } : Machine P).emit s
+        [.ended]) (eff ++ [.host, .ending])
+    else if received && results.length != dests.length then
+      .stop (.stuck whyResults)
     else if (m.store.held f.act (st.redirect.map (·.2))).any Held.releaseWork then
-      .stop (.stuck "a return while a binding of the activation holds a value whose release does work")
-    else if !received && (result.map Owned.releaseWork).getD false then
-      .stop (.stuck "a return of a value whose release does work to no destination")
+      .stop (.stuck whyReturnReleaseWork)
+    else if !received && results.any Owned.releaseWork then
+      match callers with
+      | _ :: _ => .stop (.stuck whyResultReleaseWork)
+      | [] =>
+        if st.member then .stop (.stuck whyResultReleaseWork)
+        else if f.act.1 = s then
+          match st.resultTo, st.resultRelease with
+          | none, some walk =>
+            let p := discardedResultPlace f.act
+            match lifecycleWrite m s st.writes p (.owned (packResults results)) with
+            | .ok m =>
+              .next (m.setStrand {
+                st with
+                frames := []
+                resultRelease := none
+                pending := [.release p walk, .drop f.act]
+              }) eff
+            | .error e => .stop (.stuck e)
+          | _, _ => .stop (.stuck whyResultReleaseWork)
+        else .stop (.stuck whyResultReleaseWork)
     else
       match callers with
       | g :: rest =>
         let m : Machine P := m.emit s (activationEnd m.store f.act)
         let m : Machine P := { m with store := m.store.dropActivation f.act }
-        match f.dest, result with
-        | some d, some v =>
-          match lifecycleWrite m s st.writes (st.reached d) (.owned v) with
-          | .ok m => .next (m.setStrand { st with frames := g :: rest }) eff
-          | .error e => .stop (.stuck e)
-        | _, _ => .next (m.setStrand { st with frames := g :: rest }) eff
+        match writePairs m s st.writes (if received then (dests.map st.reached).zip (results.map Held.owned) else []) with
+        | .ok m => .next (m.setStrand { st with frames := g :: rest }) eff
+        | .error e => .stop (.stuck e)
       | [] =>
         .next (m.setStrand { st with completed := true, frames := [],
-                                     result := if st.resultTo.isSome then result.map Held.owned else none }) eff
-  | .start entry args dest next =>
+                                     result := if received then results.head?.map Held.owned else none }) eff
+  | .tail entry args rel =>
+    let rel := rel.map fun (p, w) => (st.reached p, w)
+    if !f.children.isEmpty then
+      .stop (.stuck whyTailUnjoined)
+    else if !(rel.all fun (p, _) => ({ kind := .consume, place := p } : Access).admitted st.writes) then
+      .stop (.stuck "a release of a place whose root does not admit its consumption")
+    else
+      let c := m.counts o
+      let act : ActId := (o, c.acts)
+      .next ((((({ m with store := bindArgs m.store act args } : Machine P).emit s (bindEvents act args)).setCounts o
+          { c with acts := c.acts + 1 })).setStrand
+        { st with frames := { point := entry, act, dests := f.dests, origin := o } :: callers,
+                  pending := st.pending ++ rel.map (fun (p, w) => Pending.release p w) ++
+                    [Pending.drop f.act] }) eff
+  | .start entry args dest next resultRelease =>
     let c := m.counts o
     let child := o ++ [c.started]
     let act : ActId := (child, 0)
     let started : Strand P :=
-      { id := child, frames := [{ point := entry, act, origin := child }], resultTo := dest }
+      { id := child, frames := [{ point := entry, act, origin := child }], resultTo := dest,
+        resultRelease }
     let m' : Machine P :=
       { m with store := bindArgs m.store act args, strands := m.strands ++ [started] }
     .next (((m'.setCounts o { c with started := c.started + 1 }).emit s
@@ -364,20 +502,26 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
                                    pending := pend ++ st.pending })
         (eff ++ st.holding.map Effect.handleEnd)
     | .error e => .stop (.stuck e)
-  | .host dest next =>
-    if st.member then .stop (.stuck "an overlapped strand at a waiting host call")
-    else
-      let c := m.counts o
-      .next (((m.emit s [.hostCall]).setCounts o { c with hostCalls := c.hostCalls + 1 }).setStrand
-        { st with mode := .host dest next }) (eff ++ [.host])
-  | .hostNow dest next =>
+  | .host fn args waits dest writes next =>
     let c := m.counts o
-    match lifecycleWrite (m.emit s [.hostNow accs]) s st.writes (st.reached dest)
-        (env.inputs.hostOutcome o c.hostCalls) with
-    | .ok m =>
-      .next ((m.setCounts o { c with hostCalls := c.hostCalls + 1 }).setStrand
-        { st with frames := here next }) (eff ++ [.host])
-    | .error e => .stop (.stuck e)
+    let k := c.hostCalls
+    let m := m.setCounts o { c with hostCalls := k + 1 }
+    if waits then
+      if st.member then .stop (.stuck whyMemberHost)
+      else
+        .next ((m.emit s [.hostCall fn args k]).setStrand
+          { st with mode := .host k dest writes next none }) (eff ++ [.host])
+    else
+      -- A host call that does not wait completes in its own step: the host
+      -- produces its outcome and the context resumes with it at once.
+      let v := env.inputs.hostOutcome o k
+      let ws := (writes.map st.reached).zip (env.inputs.hostWrites o k)
+      match writePairs (m.emit s [.hostNow fn args k v (ws.map Prod.snd) accs]) s st.writes ws with
+      | .error e => .stop (.stuck e)
+      | .ok m' =>
+        match lifecycleWrite m' s st.writes (st.reached dest) v with
+        | .ok m'' => .next (m''.setStrand { st with frames := here next }) (eff ++ [.host])
+        | .error e => .stop (.stuck e)
   | .input dest next =>
     let c := m.counts o
     match lifecycleWrite m s st.writes (st.reached dest) (env.inputs.inputValue o c.inputs) with
@@ -385,8 +529,13 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
       .next ((m.setCounts o { c with inputs := c.inputs + 1 }).setStrand
         { st with frames := here next }) eff
     | .error e => .stop (.stuck e)
-  | .endExecution status =>
-    .next (({ m with ended := some status } : Machine P).emit s [.ended]) (eff ++ [.host, .ending])
+  | .endExecution fn args status =>
+    if st.member then .stop (.stuck whyMemberHost)
+    else
+      let c := m.counts o
+      .next ((({ m with ended := some status } : Machine P).emit s
+        [.hostCall fn args c.hostCalls, .ended]).setCounts o { c with hostCalls := c.hostCalls + 1 })
+        (eff ++ [.host, .host, .ending])
 
 -- spec EXEC-5 37d029fb801eee2f
 /-- Execute the row at the running frame's point: its accesses, then its
@@ -415,6 +564,13 @@ def pendingStep (m : Machine P) (st : Strand P) : Pending → StrandStep P
     match endOfLife m st.id o r with
     | .ok (m, pend) => .next (m.setStrand { st with pending := pend ++ st.pending }) []
     | .error e => .stop (.stuck e)
+  | .drop act =>
+    if (m.store.activation act).any Held.releaseWork then
+      .stop (.stuck whyTailRelease)
+    else
+      let m : Machine P := m.emit st.id (activationEnd m.store act)
+      let st := { st with completed := st.completed || (st.frames.isEmpty && st.pending.isEmpty) }
+      .next (({ m with store := m.store.dropActivation act } : Machine P).setStrand st) []
 
 /-- Whether the execution has met exhaustion: the trusted base says that the
 next step of some strand that has not completed meets it. -/
@@ -472,15 +628,16 @@ def waitingAtJoin (m : Machine P) (ids : List StrandId) : Option StrandId :=
     | none => false
 
 -- spec LEAD.overlap-permission 067873b7dc8e1da2
--- spec EXEC-8 c5792c7f782b4389
+-- spec EXEC-8 875e32cb0f8b6392
 -- spec WAIT-3 2b1e5ce64c3d94a3
 /-- The next step of strand `s`. Once the execution has ended no strand takes
 a step, so no join, release or other scope exit executes, and a join of a
 started strand that has not completed stays uncompleted, which is no abort
-[WAIT-3]; the end is the
-return of the entry, which the root context `[]` executes, or a context's end
-event or the host's termination (`Control.endExecution`), and when several
-could end it the first to execute does. Exhaustion, which the trusted base
+[WAIT-3]; the end is the return of the entry, which the root context `[]`
+executes at its return sink, after the join and release steps the code places
+before it, a context's end event (`Control.endExecution`), or the host's
+termination (`terminateStep`), and when several could end it the first to
+execute does. Exhaustion, which the trusted base
 decides, stops the whole execution: once it has met exhaustion, every strand
 that has not completed is in that stop, whatever its step would have done
 [STOR-8, SCOPE-3]. -/
@@ -514,12 +671,13 @@ def stepStrand [Code C P] (c : C) (env : Env) (m : Machine P) (s : StrandId) : S
                   .next (m''.setStrand (Strand.goto { st with mode := .run } next)) []
                 | .error e => .stop (.stuck e)
               | .error e => .stop (.stuck e)
-          | .host dest next =>
-            let o := st.origin
-            let v := env.inputs.hostOutcome o ((m.counts o).hostCalls - 1)
-            match lifecycleWrite (m.emit s [.hostOutcome]) s st.writes (st.reached dest) v with
-            | .ok m' => .next (m'.setStrand (Strand.goto { st with mode := .run } next)) [.host]
-            | .error e => .stop (.stuck e)
+          | .host k dest _ next produced =>
+            match produced with
+            | none => .stop (.waits .host)
+            | some v =>
+              match lifecycleWrite (m.emit s [.hostResume k]) s st.writes (st.reached dest) v with
+              | .ok m' => .next (m'.setStrand (Strand.goto { st with mode := .run } next)) [.host]
+              | .error e => .stop (.stuck e)
           | .atomic o h seen next => atomicStep m st o h seen next
 
 /-- Whether an order's place gives strand `s` its turn: it names `s`, or the
@@ -527,6 +685,16 @@ order's list is used up. -/
 def namesNext (s : StrandId) : Option StrandId → Bool
   | some x => x == s
   | none => true
+
+/-- Whether the inputs say that the host terminates the execution once `n`
+host effects have taken effect: `termination` names a count no greater. -/
+def terminatesBy (env : Env) (n : Nat) : Bool :=
+  match env.inputs.termination with
+  | some (k, _) => decide (k ≤ n)
+  | none => false
+
+/-- Whether the inputs say that the host terminates the execution now. -/
+def terminates (env : Env) (m : Machine P) : Bool := terminatesBy env m.hostDone
 
 -- spec EXEC-7 2a11fc496c29c216
 /-- Whether the inputs give strand `s` its turn for an effect that comes `k`
@@ -538,11 +706,16 @@ handles that object's order; and the ends of the execution the order of
 ends. An order whose list is used up gives every strand a turn, so the
 interpreter can run code under orders that name only a prefix of its
 effects; a run past the end of an order is not determined by its inputs
-(`OrdersCover` in `Statements.lean`). -/
+(`OrdersCover` in `Statements.lean`). A list no execution takes its effects
+in is the order of no execution, so a run that it stops is none
+(`Env.unordered` in `Statements.lean`). The place of the order of host effects
+that the host's termination takes, and every later one, is no strand's turn
+(`Inputs.termination`). -/
 def inTurn (env : Env) (m : Machine P) (s : StrandId) (k : Nat) : Effect → Bool
   | .inner => true
   | .shared => namesNext (m.originOf s) (env.inputs.sharedOrder[m.shared + k]?)
-  | .host => namesNext (m.originOf s) (env.inputs.hostOrder[m.hostDone + k]?)
+  | .host =>
+    namesNext (m.originOf s) (env.inputs.hostOrder[m.hostDone + k]?) && !terminatesBy env (m.hostDone + k)
   | .handleEnd o =>
     match m.obj? o with
     | some ob => namesNext (m.originOf s) ((env.inputs.handleEndOrder o)[ob.ended + k]?)
@@ -579,36 +752,274 @@ def stepBy [Code C P] (c : C) (env : Env) (m : Machine P) (s : StrandId) : Optio
   | .next m' e => if stepInTurn env m s e then some (commit m' e) else none
   | _ => none
 
+/-- Whether the host may take a step: the execution has not ended and has
+met no exhaustion. -/
+def Machine.hostMay (m : Machine P) (env : Env) : Bool :=
+  m.ended.isNone && !m.exhausted env
+
+/-- The host's production of the outcome of strand `s`'s outstanding waiting
+host call, when the inputs give `s` its turn in the order of host effects
+[HOST-2]: the outcome and what the host writes through the call's arguments
+are the inputs' (`Inputs.hostOutcome`, `Inputs.hostWrites`), the writes take
+effect now, and the strand takes the outcome at its resume. A host call that
+does not wait has no such step: it completes in the step that makes it
+(`applyControl`). -/
+def produceStep (env : Env) (m : Machine P) (s : StrandId) : Option (Machine P) :=
+  match m.strand? s with
+  | none => none
+  | some st =>
+    match st.mode with
+    | .host k dest writes next none =>
+      if !st.completed && stepInTurn env m s [.host] then
+        let o := st.origin
+        let v := env.inputs.hostOutcome o k
+        match produce m s st.writes k v ((writes.map st.reached).zip (env.inputs.hostWrites o k)) with
+        | .ok m' => some (commit (m'.setStrand { st with mode := .host k dest writes next (some v) }) [.host])
+        | .error _ => none
+      else none
+    | _ => none
+
+/-- The host's termination of the execution with its status, once as many
+host effects as `termination` names have taken effect, also where no host
+call is outstanding [HOST-2]. Its event names the root context as its strand
+and its origin, whatever activation the root context runs: its source is the
+host, and it concerns no context's call. -/
+def terminateStep (env : Env) (m : Machine P) : Option (Machine P) :=
+  match env.inputs.termination with
+  | some (k, status) =>
+    if k ≤ m.hostDone then
+      let e : Event := { strand := [], kind := .hostTermination status, origin := [], byHost := true }
+      some (commit { m with
+        ended := some status
+        endedByHost := true
+        trace := if m.record then m.trace.push e else m.trace } [.host, .ending])
+    else none
+  | none => none
+
+/-- A step of a source that the inputs allow: a strand's (`stepBy`), or the
+host's production of a strand's outcome or termination of the execution,
+which it takes only while the execution has not ended and has met no
+exhaustion. -/
+def stepAt [Code C P] (c : C) (env : Env) (m : Machine P) : StepSource → Option (Machine P)
+  | .strand s => stepBy c env m s
+  | .host s => if m.hostMay env then produceStep env m s else none
+  | .terminate => if m.hostMay env then terminateStep env m else none
+
 /-- The machine at the start of an execution: the entry, in the root
-context, in activation 0. -/
+context, in activation 0, and each named constant's root holding the value
+the code gives it, bound before any step for the program's lifetime
+[CONST-2]. -/
 def Machine.start [Code C P] (c : C) (record : Bool := true) : Machine P :=
-  { store := { acts := [([], 0)] },
+  { store := { roots := (Code.consts c).map (fun x => (.constant x.1, .owned x.2)), acts := [([], 0)] },
     strands := [{ id := [], frames := [{ point := Code.entry c, act := ([], 0), origin := [] }] }],
     record }
 
+/-- Each root of the start's store is a named constant's, holding the value
+the code gives it. -/
+theorem Machine.start_root_mem [Code C P] {c : C} {record : Bool} {r : Root} {h : Held}
+    (mem : (r, h) ∈ (Machine.start c record : Machine P).store.roots) :
+    ∃ x v, (x, v) ∈ Code.consts c ∧ r = .constant x ∧ h = .owned v := by
+  have mem' : (r, h) ∈ (Code.consts c).map
+      (fun x => ((Root.constant x.1 : Root), (Held.owned x.2 : Held))) := mem
+  obtain ⟨⟨x, v⟩, hx, he⟩ := List.mem_map.mp mem'
+  cases he
+  exact ⟨x, v, hx, rfl, rfl⟩
+
+/-- What a root of the start's store holds: a named constant's value. -/
+theorem Machine.start_root?_some [Code C P] {c : C} {record : Bool} {r : Root} {h : Held}
+    (hr : (Machine.start c record : Machine P).store.root? r = some h) :
+    ∃ x v, (x, v) ∈ Code.consts c ∧ r = .constant x ∧ h = .owned v := by
+  unfold Store.root? at hr
+  cases hf : (Machine.start c record : Machine P).store.roots.find? (·.1 == r) with
+  | none => rw [hf] at hr; cases hr
+  | some e =>
+    rw [hf] at hr
+    have he : e.2 = h := Option.some.inj hr
+    obtain ⟨x, v, hx, hr', hv⟩ :=
+      Machine.start_root_mem (r := e.1) (h := e.2) (List.mem_of_find?_eq_some hf)
+    have hre : e.1 = r := by simpa using List.find?_some hf
+    exact ⟨x, v, hx, hre.symm.trans hr', he.symm.trans hv⟩
+
+/-- A root other than a named constant's holds nothing at the start. -/
+theorem Machine.start_root?_none [Code C P] {c : C} {record : Bool} {r : Root}
+    (hr : ∀ x, r ≠ .constant x) : (Machine.start c record : Machine P).store.root? r = none := by
+  cases h : (Machine.start c record : Machine P).store.root? r with
+  | none => rfl
+  | some w =>
+    obtain ⟨x, _, _, e, _⟩ := Machine.start_root?_some h
+    exact absurd e (hr x)
+
+/-- A map by an injective function keeps a list's entries distinct. -/
+theorem nodup_map_of_inj {α β : Type} {f : α → β} (inj : ∀ a b, f a = f b → a = b) :
+    ∀ {l : List α}, l.Nodup → (l.map f).Nodup
+  | [], _ => List.nodup_nil
+  | a :: l, h => by
+    rw [List.nodup_cons] at h
+    rw [List.map_cons, List.nodup_cons]
+    refine ⟨fun mem => ?_, nodup_map_of_inj inj h.2⟩
+    obtain ⟨b, hb, e⟩ := List.mem_map.mp mem
+    have hba := inj b a e
+    subst hba
+    exact h.1 hb
+
+/-- The roots of the start's store are distinct: one for each named constant
+(`Code.consts_names`). -/
+theorem Machine.start_roots_nodup [Code C P] (c : C) (record : Bool := true) :
+    ((Machine.start c record : Machine P).store.roots.map (·.1)).Nodup := by
+  have e : ∀ l : List (String × Owned),
+      (l.map (fun x => ((Root.constant x.1 : Root), (Held.owned x.2 : Held)))).map (·.1) =
+        (l.map (·.1)).map Root.constant := by
+    intro l
+    induction l with
+    | nil => rfl
+    | cons a l ih => simp only [List.map_cons, ih]
+  show (((Code.consts c).map
+      (fun x => ((Root.constant x.1 : Root), (Held.owned x.2 : Held)))).map (·.1)).Nodup
+  rw [e]
+  exact nodup_map_of_inj (fun _ _ h => Root.constant.inj h) (Code.consts_names (P := P) c)
+
+/-- A root of a store whose roots are distinct holds what its entry holds. -/
+theorem Store.root?_of_mem {s : Store} {r : Root} {v : Held} (hn : (s.roots.map (·.1)).Nodup)
+    (hm : (r, v) ∈ s.roots) : s.root? r = some v := by
+  unfold Store.root?
+  generalize s.roots = xs at hn hm
+  induction xs with
+  | nil => cases hm
+  | cons x xs ih =>
+    rw [List.map_cons, List.nodup_cons] at hn
+    rcases List.mem_cons.mp hm with eq | hm
+    · subst x
+      simp
+    · have ne : x.1 ≠ r := by
+        intro he
+        exact hn.1 (List.mem_map.mpr ⟨(r, v), hm, he.symm⟩)
+      simpa [List.find?_cons, ne] using ih hn.2 hm
+
+/-- A named constant's root holds, at the start, the value the code gives it. -/
+theorem Machine.start_root?_of_mem [Code C P] {c : C} {record : Bool} {x : String} {v : Owned}
+    (h : (x, v) ∈ Code.consts c) :
+    (Machine.start c record : Machine P).store.root? (.constant x) = some (.owned v) := by
+  have mem : ((Root.constant x : Root), (Held.owned v : Held)) ∈
+      (Code.consts c).map (fun x => ((Root.constant x.1 : Root), (Held.owned x.2 : Held))) :=
+    List.mem_map.mpr ⟨(x, v), h, rfl⟩
+  exact Store.root?_of_mem (Machine.start_roots_nodup c record) mem
+
 /-- The machines an execution of code may pass through, from `m`: each a
-step of some strand the inputs allow. -/
+step of some strand or of the host that the inputs allow. -/
 inductive Reaches [Code C P] (c : C) (env : Env) : Machine P → Machine P → Prop where
   | refl (m : Machine P) : Reaches c env m m
-  | step (m m' m'' : Machine P) (s : StrandId) :
-      stepBy c env m s = some m' → Reaches c env m' m'' → Reaches c env m m''
+  | step (m m' m'' : Machine P) (src : StepSource) :
+      stepAt c env m src = some m' → Reaches c env m' m'' → Reaches c env m m''
 
-/-- A machine at which no strand takes a further step. -/
+/-- A machine at which neither a strand nor the host takes a further step. -/
 def Final [Code C P] (c : C) (env : Env) (m : Machine P) : Prop :=
-  ∀ s, stepBy c env m s = none
+  ∀ src, stepAt c env m src = none
 
 -- spec WAIT-2 595bf723476d9bff
 /-- An unbounded execution `ms` under the schedule `sched`, which at each turn
-gives the strand that tries to step, is fair when each strand that can step
-at some turn either steps or stops being able to at some later turn. This is
-the progress premise: a strand that does not wait, or whose host outcome has
-been produced or whose joined strand has completed, eventually takes its next
-step, and a begun atomic statement whose object is free and whose guard is
-true eventually takes effect: its strand can then step (`atomicStep`). -/
-def Fair [Code C P] (c : C) (env : Env) (ms : Nat → Machine P) (sched : Nat → StrandId) : Prop :=
-  (∀ n, ms (n + 1) = (stepBy c env (ms n) (sched n)).getD (ms n)) ∧
-  ∀ n s, (stepBy c env (ms n) s).isSome →
-    ∃ k, n ≤ k ∧ ((sched k = s ∧ (stepBy c env (ms k) s).isSome) ∨ (stepBy c env (ms k) s).isNone)
+gives the source, a strand or one of the host's steps, that tries to step, is
+fair when each source that can step at some turn either steps or stops being
+able to at some later turn: weak fairness. A strand that does not wait, or
+whose host outcome has been produced or whose joined strand has completed,
+eventually takes its next step, and a begun atomic statement whose object
+stays free and whose guard stays true eventually takes effect: its strand can
+then step (`atomicStep`).
+
+Weak fairness admits starvation. A begun statement that can take effect only
+while no other strand holds its object may lose that ability before each of
+its turns and never take effect: the contention case of
+`Fixtures/Starvation.lean` has such an execution, which is fair
+(`contention_fair_not_starvationFree`). WAIT-2 promises that such a statement
+takes effect, and `StarvationFree` states that part of its promise.
+
+`Fair` is what the model requires of a schedule, and it requires it of every
+execution. The runtime is trusted to keep WAIT-2's promise, which the model
+does not prove, and WAIT-2 promises this progress only while every strand
+keeps reaching its completion or a legal wait (`ReachesWaits`). Where that
+premise fails, as where a strand loops without waiting, `Fair` asks more than
+the specification promises. A statement that takes `Fair` as its premise
+therefore speaks of the runtime's executions where that premise holds, such
+as each fair execution that ends (`reachesWaits_of_ended`, `FairEnd.lean`),
+among them every fair execution of the first case
+(`firstCase_reachesWaits`). -/
+def Fair [Code C P] (c : C) (env : Env) (ms : Nat → Machine P) (sched : Nat → StepSource) : Prop :=
+  (∀ n, ms (n + 1) = (stepAt c env (ms n) (sched n)).getD (ms n)) ∧
+  ∀ n s, (stepAt c env (ms n) s).isSome →
+    ∃ k, n ≤ k ∧ ((sched k = s ∧ (stepAt c env (ms k) s).isSome) ∨ (stepAt c env (ms k) s).isNone)
+
+/-- Whether a strand has completed or is at a legal wait: at a join, at a
+waiting host call or at an atomic statement it has begun, also one whose wait
+ends at once [WAIT-2]. A host call that does not wait puts the strand in no
+mode of its own (`applyControl`). -/
+def Strand.doneOrWaiting (st : Strand P) : Bool :=
+  st.completed ||
+    match st.mode with
+    | .run => false
+    | _ => true
+
+/-- WAIT-2's premise of progress, read of one execution: each strand, from
+each turn at which it exists, has completed or is at a legal wait at that turn
+or a later one, or by then the execution has ended [EXEC-8] or met exhaustion
+[SCOPE-3]. Once it has ended or met exhaustion no strand takes a further
+step, so none goes on without reaching its completion or a wait; and the
+return of the entry ends the execution without marking the root's strand
+completed (`applyControl`), so an execution that ends reaches its end, not
+the root's completion. It reads the execution's turns, not the strand's own
+steps, so a strand that the schedule never gives a turn while it runs fails
+it; that is `Fair`'s to exclude. -/
+def ReachesWaits (env : Env) (ms : Nat → Machine P) : Prop :=
+  ∀ n s st, (ms n).strand? s = some st →
+    ∃ k, n ≤ k ∧ ((ms k).ended.isSome ∨ (ms k).exhausted env = true ∨
+      ∀ st', (ms k).strand? s = some st' → st'.doneOrWaiting = true)
+
+/-- Strand `s` is at a begun atomic statement on `o` with the header `h`,
+which goes on at `next` once it takes effect; its guard has read any of its
+one-word cells' values so far. -/
+def AtStatement (m : Machine P) (s : StrandId) (o : ObjId) (h : Atomic) (next : P) : Prop :=
+  ∃ st seen, m.strand? s = some st ∧ st.mode = .atomic o h seen next
+
+/-- The value at `m` of the guard of a statement on `o` with the header `h`:
+its test on the object's state and on the values the one-word cells it reads
+hold then [SHARE-3]; false where such a cell holds no value or the test is
+not defined. A header with no guard has the test that is true. -/
+def guardNow (m : Machine P) (o : ObjId) (h : Atomic) : Bool :=
+  match h.words.mapM m.store.get? with
+  | some vs =>
+    match evalTest [o] (h.test vs) m.store [] with
+    | .ok (b, _) => b
+    | .error _ => false
+  | none => false
+
+-- spec WAIT-2 595bf723476d9bff
+/-- An unbounded execution `ms` is free of starvation when, while every
+strand keeps reaching its completion or a legal wait (`ReachesWaits`), each
+atomic statement that has begun, and that has no guard or whose guard is true
+in its object's state and in the one-word cells it reads at every turn from
+some turn on, takes effect: at some later turn its strand is no longer at that
+statement, unless the execution has ended [EXEC-8] or met exhaustion
+[SCOPE-3] by then.
+
+Unlike `Fair`, it is conditional: of an execution in which some strand stops
+reaching its completion or a legal wait it asks nothing, as WAIT-2 promises
+nothing there. WAIT-2's promise for a begun statement is `Fair` and
+`StarvationFree` together. Alone, `StarvationFree` holds of an execution
+that never gives a running strand a turn, since that strand fails the
+premise, so a statement about progress under contention takes both as its
+premises; `StarvationFree` is the part of the promise that `Fair` lacks. Like
+`Fair` it is what the model requires of a schedule, and the runtime keeping
+WAIT-2's promise is a responsibility of the trusted base that the model does
+not prove. A statement takes it as a premise only where it needs it: one that
+holds under weak fairness alone, such as each statement over `Fair` of code
+whose every path of steps is bounded, does not take it. The contention case
+of `Fixtures/Starvation.lean` has a fair execution that is not free of
+starvation and another that is
+(`contention_served_fair_starvationFree`). -/
+def StarvationFree (env : Env) (ms : Nat → Machine P) : Prop :=
+  ReachesWaits env ms →
+    ∀ n s o h next, AtStatement (ms n) s o h next →
+      (∃ j, ∀ k, j ≤ k → guardNow (ms k) o h = true) →
+      ∃ k, n ≤ k ∧ ((ms k).ended.isSome ∨ (ms k).exhausted env = true ∨
+        ¬ AtStatement (ms k) s o h next)
 
 /-- How a run of the interpreter ends. -/
 inductive Outcome (P : Type) where
@@ -627,21 +1038,24 @@ def stopsOf [Code C P] (c : C) (env : Env) (m : Machine P) : List (StrandId × S
     | .stop x => some (st.id, x)
     | _ => none
 
-/-- The step the interpreter takes, one that `stepBy` allows: the first
-strand whose step the inputs do not order, else the first whose ordered
-effects are in turn. When the inputs allow no strand's step, the run takes
-none. -/
+/-- The step the interpreter takes, one that `stepAt` allows: the host's
+termination when the inputs say it terminates now; else the first strand
+whose step the inputs do not order; else the first whose ordered effects are
+in turn; else the host's production of the outcome of the first strand whose
+production is in turn. When the inputs allow no step, the run takes none. -/
 def pick [Code C P] (c : C) (env : Env) (m : Machine P) : Option (Machine P) :=
-  let cs := m.strands.filterMap fun st =>
-    match stepStrand c env m st.id with
-    | .next m' e => some (st.id, m', e)
-    | _ => none
-  match cs.find? (fun (_, _, e) => e.all (· == .inner)) with
-  | some (_, m', e) => some (commit m' e)
-  | none =>
-    match cs.find? (fun (s, _, e) => stepInTurn env m s e) with
+  if terminates env m then stepAt c env m .terminate
+  else
+    let cs := m.strands.filterMap fun st =>
+      match stepStrand c env m st.id with
+      | .next m' e => some (st.id, m', e)
+      | _ => none
+    match cs.find? (fun (_, _, e) => e.all (· == .inner)) with
     | some (_, m', e) => some (commit m' e)
-    | none => none
+    | none =>
+      match cs.find? (fun (s, _, e) => stepInTurn env m s e) with
+      | some (_, m', e) => some (commit m' e)
+      | none => m.strands.findSome? fun st => stepAt c env m (.host st.id)
 
 -- spec EXEC-8 cf5cf92e6d642f49
 /-- Run from a machine for at most `fuel` steps. When no strand can step, the
