@@ -767,7 +767,7 @@ private def forwardedDiagnostics (width : String) : List Staged :=
 #guard forwardedDiagnostics "u16" == []
 
 -- TYPE-5 judges the constructor even if the declared type is well formed.
-private def tagShape (hdr : Sig) (args : List TyW) : List Staged :=
+private def tagShape (hdr : Sig) (args : List TyW) (expected actual : List Kind) (bad : Bool) : Bool :=
   let tag : DeclView := { kind := .struct, name := "Tag", site := cat 2 9, header := hdr }
   let ty := if hdr.generics.isEmpty then tyN "Tag" else tyN "Tag" [tyP "u8"]
   let item := constItem "item" ty [.construct (here "Tag") args none []] (cat 12 40)
@@ -775,16 +775,21 @@ private def tagShape (hdr : Sig) (args : List TyW) : List Staged :=
   let p := constructed [.decl tag, .decl d]
   let sc := NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
   let staged := moduleStaged fixtureParams l3Fixture p bundleModule
-  (argumentFaults sc).filter fun x => x.2.rule == "TYPE-5" && staged.contains x
+  let faults := (argumentFaults sc).filter fun x => x.2.rule == "TYPE-5" && staged.contains x
+  nominalHeader sc (.program bundleModule "Tag") == some expected &&
+    match expandArgs sc none (cat 25 35) args with
+    | (some xs, []) =>
+      xs.map XArg.kindOf == actual &&
+        match faults with
+        | [] => !bad
+        | [(.semantic, r)] => bad && r.site == cat 25 35 && r.payload.head? == some "condition 6"
+        | _ => false
+    | _ => false
 
-private def wrongTagShape : List Staged :=
-  [(.semantic, condRej "TYPE-5" 6 (cat 25 35)
-    [(DeclId.program bundleModule "Tag").text, "1 arguments after the name", "0 after `::`"])]
-
-#guard tagShape {} [[.const { left := .num 1 }]] == wrongTagShape
-#guard tagShape {} [] == []
-#guard tagShape { generics := [{ name := "T" }] } [[.const { left := .num 1 }]] == wrongTagShape
-#guard tagShape { generics := [{ name := "T" }] } [tyP "u8"] == []
+#guard tagShape {} [[.const { left := .num 1 }]] [] [.const] true
+#guard tagShape {} [] [] [] false
+#guard tagShape { generics := [{ name := "T" }] } [[.const { left := .num 1 }]] [.ty] [.const] true
+#guard tagShape { generics := [{ name := "T" }] } [tyP "u8"] [.ty] [.ty] false
 
 -- Missing names on either side are resolution errors at the name, even
 -- in a signature without a body and in a constructor without a receiver.

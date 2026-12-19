@@ -147,16 +147,13 @@ def strictRows : L3Params := { l3Fixture with rowSubset := fun a b => a == b }
   | .ok (.target (.variant (.decl m "Signal") _ "Ready") .enumVariant) => m == rootMod
   | _ => false
 
--- LEAN-L3.md records the separate failure after lookup for Chosen().
 -- Changing the effect comparison leaves the original reports unchanged.
 #guard reports fixtureParams strictRows (signalProgram true) ==
   reports fixtureParams l3Fixture (signalProgram true)
 
--- Record the call count, missing callee flag and rules for each table
--- without requiring future readers to reject the alias.
-#eval [l3Fixture, strictRows].map fun l3 =>
-  ((signalScope l3 true).d.initializerCalls.length, (signalCallee l3 true).isNone,
-    (reports fixtureParams l3 (signalProgram true)).map fun rs => rs.map fun x => x.2.rule)
+#guard [l3Fixture, strictRows].all fun l3 =>
+  (signalScope l3 true).d.initializerCalls.length == 1 && constructsReady l3 true &&
+    clean fixtureParams l3 (signalProgram true)
 
 -- Box has one refused struct constructor and no enum variant.
 #guard
@@ -701,7 +698,10 @@ def variantProgram (name : String) : Program :=
   let sc := NameScope.of fixtureParams l3Fixture p rootMod rootMain (variantConst importedKey)
   let cx := TCtx.of sc (Inventory.ofProgram fixtureParams l3Fixture p)
   match sc.d.initializerCalls with
-  | [c] => (Id.run ((Kernel.resolveCallee cx none c).run {})).1.isNone
+  | [c] =>
+    match (Id.run ((Kernel.resolveCallee cx none c).run {})).1 with
+    | some (.construct (.program m "Signal") (some "Ready")) => m == rootMod
+    | _ => false
   | _ => false
 #guard
   let p := variantProgram importedKey
@@ -769,7 +769,13 @@ def instantProgram : Program :=
 #guard
   let inv := Inventory.ofProgram fixtureParams strictRows instantProgram
   let cp := constProgramOf fixtureParams strictRows instantProgram inv rootMod []
-  (judgeConst2 inv cp).accepts && (evalConsts inv cp.visible cp.items).any (·.1 == "stamp")
+  -- The declared type still maps to the host row. An enum name alone
+  -- selects no constructor, so its complete item cannot yield a value.
+  (cp.items.any fun i => i.name == "stamp" &&
+    match i.ty, i.value with
+    | .named (.host "std::time::Instant") _ _, .unresolved ["ticks"] [.num 0 _] => true
+    | _, _ => false) &&
+  !(judgeConst2 inv cp).accepts && !(evalConsts inv cp.visible cp.items).any (·.1 == "stamp")
 #guard
   let sc := NameScope.of fixtureParams strictRows instantProgram rootMod rootMain instantItem
   let cx := TCtx.of sc (Inventory.ofProgram fixtureParams strictRows instantProgram)
@@ -777,8 +783,13 @@ def instantProgram : Program :=
   | [c] => (Id.run ((Kernel.resolveCallee cx none c).run {})).1.isNone
   | _ => false
 #guard match reports fixtureParams l3Fixture instantProgram with
-  | some [(.resolution, r)] => r.rule == "TYPE-6"
+  | some [(.resolution, r), (.semantic, v)] =>
+    r.rule == "TYPE-6" && v.rule == "CONST-2" && v.site == instantItem.site
   | _ => false
+#guard
+  let q := instantProgram.typed fixtureParams l3Fixture
+  (unitVerdicts fixtureParams (selectFor instantProgram) (chapter6Judgments fixtureParams l3Fixture)
+    q q.unitModules []).any fun r => r.rule == "TYPE-6"
 #guard instantProgram.unitModules.contains rootMod &&
   instantProgram.unitModules.all fun m =>
     (moduleStaged fixtureParams strictRows instantProgram m ==
