@@ -1325,13 +1325,19 @@ private theorem words_of_known {act : ActId} {a : Access} {h : Holder Ty} {w : R
           | deref => exact hd (List.mem_of_getElem? hk)
           | field | payload | measure => simp [eq, hk] at hp
           | key k =>
-            have same : p = q := by simpa [eq, hk] using hp
-            have excluded := safe q (.key k) ⟨rfl, i, hk, eq⟩ hr
-            simp [same, excluded] at cover
+            simp only [eq, hk, List.mem_append] at hp
+            rcases hp with pm | pm
+            · exact word rfl (by simpa using pm)
+            · have same : p = q := by simpa using pm
+              have excluded := safe q (.key k) ⟨rfl, i, hk, eq⟩ hr
+              simp [same, excluded] at cover
           | keys k =>
-            have same : p = q := by simpa [eq, hk] using hp
-            have excluded := safe q (.keys k) ⟨rfl, i, hk, eq⟩ hr
-            simp [same, excluded] at cover
+            simp only [eq, hk, List.mem_append] at hp
+            rcases hp with pm | pm
+            · exact word rfl (by simpa using pm)
+            · have same : p = q := by simpa using pm
+              have excluded := safe q (.keys k) ⟨rfl, i, hk, eq⟩ hr
+              simp [same, excluded] at cover
           | segment t i' =>
             simp only [eq, hk, List.mem_append] at hp
             rcases hp with pm | pm

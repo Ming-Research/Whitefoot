@@ -148,7 +148,7 @@ and takes a parallel part's statement as a premise.
 | 5c4e, the row induction (item 1334) | `OwnProofs/RowShares.lean` | `RowSharingInduction`, `RowKeepsSharing`, `RowCoversApart` for part 5b and `RowCallApart` for 5c5 | parts 5c4b, 5c4c5 and 5c4d |
 | 5c5, the other steps | `OwnProofs/StepShares.lean` | the nine obligations from `OwedStepShares` to `JoinStepShares`, and `RowInvalidationSound` without `RowCoversApart` as a premise | parts 5c2 and 5c4e, the lemmas of the items of block E's scope exit and block F's calls and waiting frames, and the proofs of `StartStepAgrees`, `JoinStepAgrees` and `OtherStepsAgree` (a strand that joins), once merged |
 | 6a (item 923), the row parts' corrections | `Realizes.lean`, `Places.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowSteps.lean` | the five corrections of "What one access preserves (#923)" below, the statement `RowHeldFit`, and the harness's checks of parts 4a to 6c (`rowFindings`) | none |
-| 6b (item 1136), what an access keeps | `OwnProofs/RowKept.lean` | `RowSelectionKept` transports the same reference and location across an access | part 5b supplies `RowAccess.Keeps` at each use; the ranges' well-formedness comes from 5c4c3, so the sequential proof also takes the open `TailSelectorsOutside` |
+| 6b (item 1136), what an access keeps | `OwnProofs/RowKept.lean` | `RowSelectionKept` transports the same reference and location across an access | part 5b supplies `RowAccess.Keeps` at each use; the ranges' well-formedness comes from 5c4c3, so the sequential proof also takes the open `TailSelectorsOutside`, and it takes the open `RowSelectorRootsKept` for the roots of the key sets a reference records |
 | 6c (item 1137), the shape at the row's end | `OwnProofs/RowHeldFit.lean` | `RowHeldFit` gives the shape of what a valid holder selects at the row's end | part 4a's `RowLiveFit`, `RowEntryTargetsFit` and `RowEntriesTyped` |
 
 Part 2 packages precisely the hypotheses of `RowEventsAgree` in
@@ -3306,6 +3306,20 @@ from `TailSelectorsOutside`, the open statement that a self-tail
 temporary's recorded key sets lie outside its activation. The rest of the
 proof, entry sets and entries formations included, needs no further
 premise.
+
+Part 6b's `RowKept.lean` was written before maps had entries. Since #766 an
+edit can also change a map's entries: `edit_keyed` splits it off,
+`map_edit` relates each entry before and after, and `find_of_fits` and
+`fits_of_find` carry `Sparse.fits` across it, while a key set's type has no
+fields and so no typed exemption below it (`under_fieldless`). A keyed
+lookup reads the map's capacity, so `selectionReads` lists a map's
+descriptor words before a byte-key or key-set step as it does before a
+segment step. `heldFits` also asks that the root of each key set a
+reference records hold release work (`selectorRootsLive`). `keepsTests`
+keeps the access from covering a key set, but a write elsewhere under the
+same root can change what that root owns, and nothing recorded says that
+the key set's own value owns it. `rowSelectionKept_of_sequential` therefore
+also takes the open `RowSelectorRootsKept`.
 
 #### A wrapped last slot inside a row (#1395)
 

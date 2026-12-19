@@ -1164,6 +1164,12 @@ private theorem event_live (c : Ctx Ty) (a : AState Ty) (e : Ev Ty) (hse : ∀ s
     · split at hy <;> exact .inl hy
     · left
       split <;> exact hy
+  | formEntries r m keys i =>
+    simp only [evStep]
+    refine ⟨fun hy => ?_, fun hy => ?_⟩
+    · split at hy <;> exact .inl hy
+    · left
+      split <;> exact hy
   | formRange r b lo hi =>
     simp only [evStep, formRange, formRef]
     refine ⟨fun hy => ?_, fun hy => ?_⟩
@@ -1497,6 +1503,17 @@ private theorem writes_owned {c : Ctx Ty} {prog : Program Ty} {fn : Nat} (hb : p
       obtain rfl := List.mem_singleton.mp hl
       obtain rfl := binding_root hy
       exact .inr (.inr (.inl (List.mem_append_left _ (List.mem_singleton_self _))))
+  | formEntries r m keys i =>
+    rcases List.mem_append.mp hsa with h | h
+    · rcases List.mem_append.mp h with h | h
+      · exact absurd hk (noWrites_resolve c a m sa h)
+      · exact absurd hk (noWrites_resolve c a keys sa h)
+    · rcases List.mem_cons.mp h with rfl | h
+      · cases hk
+      · obtain rfl := List.mem_singleton.mp h
+        obtain rfl := List.mem_singleton.mp hl
+        obtain rfl := binding_root hy
+        exact .inr (.inr (.inl (List.mem_append_left _ (List.mem_singleton_self _))))
   | formRange r b lo hi =>
     cases hpt : c.body.placeTy c.tc b with
     | none => simp [evAccesses, hpt] at hsa

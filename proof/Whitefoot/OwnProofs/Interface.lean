@@ -481,10 +481,11 @@ structure RowSelection (Ty : Type) where
 from (`locHolds`): the binding `rootSel` reads for the location's root, a
 reference parameter's entry binding or an atomic statement's binding; and, along the
 location's known prefix, at each prefix that selects one place `q`, the three
-descriptor words of `q` before an index, range, page, `all`, segment or part
-step, which `selStep` and `Loc.boundedAt` read, and `q` itself before a
-referent, keyed or segment step. A write elsewhere leaves the selection as it is,
-whatever the write's place has in common with what is selected. -/
+descriptor words of `q` before an index, range, page, `all`, segment, part,
+byte-key or key-set step, which `selStep` and `Loc.boundedAt` read or a keyed
+lookup reads for the map's capacity, and `q` itself before a referent, keyed
+or segment step. A write elsewhere leaves the selection as it is, whatever the
+write's place has in common with what is selected. -/
 def selectionReads (tc : TypeCells Ty) (val : Valuation) (s : Store) (act : ActId) (l : Loc Ty) :
     List Place :=
   let p := l.known
@@ -499,8 +500,8 @@ def selectionReads (tc : TypeCells Ty) (val : Valuation) (s : Store) (act : ActI
       let words := [q.below [Layout.len], q.below [Layout.head], q.below [Layout.cap]]
       match step with
       | .index .. | .range .. | .page .. | .segAll _ | .part .. => words
-      | .segment .. => words ++ [q]
-      | .deref | .key _ | .keys _ => [q]
+      | .segment .. | .key _ | .keys _ => words ++ [q]
+      | .deref => [q]
       | _ => []
     | _, _ => []
 
@@ -1120,6 +1121,18 @@ binding of a reference the analysis keeps valid, the second clause from
 alone. -/
 def RowAccess.Keeps {d : RowContext C P Ty} (x : RowAccess d) (h : Holder Ty) (w : RowSelection Ty) : Prop :=
   keepsAccess d.R.tc (d.R.val d.m d.f) x.before d.f.act d.strand (d.m.originOf d.strand) h.name x.access w = true
+
+/-- Part 6b's case for the key sets a reference depends on [PRE-1]: an
+access a row keeps for `h` leaves the root of each key set the reference
+records holding release work. `keepsTests` keeps the access from covering
+a key set, but a write elsewhere under the same root can change what that
+root owns, so this needs a fact of reachable stores that `selectorRootsLive`
+does not record. -/
+def RowSelectorRootsKept : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty) (x : RowAccess d)
+    (h : Holder Ty) (w : RowSelection Ty) (held : Held),
+    x.before.root? (.binding d.f.act h.name) = some held → x.Keeps h w →
+    selectorRootsLive x.before held = true → selectorRootsLive x.after held = true
 
 /-- The static access the access matches, by the witnesses of
 `RowAccess.Matched`, has a location that is a cover of a target identity one

@@ -43,7 +43,8 @@ theorem TargetsLive.bind {a : AState Ty} (ha : TargetsLive a) (x : String) : Tar
   · exact List.mem_append_left _ hy
 
 theorem TargetsLive.bindRef {a : AState Ty} (ha : TargetsLive a) (x : String) {ls : List (Loc Ty)}
-    (hl : ∀ l ∈ ls, LiveRoot a.live l.root) : TargetsLive (a.bindRef x ls) := by
+    {deps : List (SelectionDep Ty)} (hl : ∀ l ∈ ls, LiveRoot a.live l.root) :
+    TargetsLive (a.bindRef x ls deps) := by
   intro h hm hv l hl'
   simp only [AState.bindRef, List.mem_append, List.mem_filter, List.mem_singleton] at hm
   rcases hm with ⟨hm, _⟩ | rfl
@@ -110,7 +111,10 @@ theorem mem_invalidate {a : AState Ty} {c : Ctx Ty} {e : InvEv (Loc Ty) String} 
     rw [hn, Bool.true_and] at hc
     cases hb : invalidates (staticRel c) e t
     · rfl
-    · exact absurd (List.any_eq_true.mpr ⟨t, ht, hb⟩) hc
+    · have hit : g.endedBy c e = true := by
+        simp only [Holder.endedBy, Bool.or_eq_true]
+        exact .inl (List.any_eq_true.mpr ⟨t, ht, hb⟩)
+      exact absurd hit hc
 
 theorem TargetsLive.invalidate {a : AState Ty} (ha : TargetsLive a) (c : Ctx Ty)
     (e : InvEv (Loc Ty) String) (why : String) : TargetsLive (a.invalidate c e why) := by
@@ -291,9 +295,32 @@ theorem resolve_live {a : AState Ty} (ha : TargetsLive a) {c : Ctx Ty} {p : RPla
         simp only [hs, List.head?_cons, Option.some.injEq] at hhead
         exact other y rest hy (by rw [hs, hhead])
 
-/-- A formation's place: through a reference variable it starts at the
+/-- A formed place: through a reference variable it starts at the
 referent, and a reference variable itself is formed to only as REF-1's
 rejection. -/
+theorem formed_live {a : AState Ty} (ha : TargetsLive a) {c : Ctx Ty} {p : RPlace Ty}
+    (hok : formationRejection c a p = none)
+    (hd : (!(writtenSteps c p).2.contains .deref) = true)
+    (hdecl : ∀ y, p.root = .binding y → c.body.isOwn y = true ∨
+      (c.body.isRef y = true ∧ (p.steps ≠ [] → p.steps.head? = some .deref))) :
+    ∀ l ∈ Kernel.resolve a p, LiveRoot a.live l.root := by
+  have hrr : refToRefRejection c p = none := by
+    cases h : refToRefRejection c p with
+    | none => rfl
+    | some r => simp [formationRejection, h] at hok
+  have hacc : accessRejection c a p = none := by
+    cases h : accessRejection c a p with
+    | none => rfl
+    | some r => simp [formationRejection, hrr, h] at hok
+  apply resolve_live ha hacc hd
+  intro y hy
+  rcases hdecl y hy with h | ⟨hr, hs⟩
+  · exact .inl h
+  · right
+    apply hs
+    intro he
+    simp [refToRefRejection, hy, he, hr] at hrr
+
 theorem TargetsLive.form {a : AState Ty} (ha : TargetsLive a) {c : Ctx Ty} {p : RPlace Ty} (x : String)
     (hd : (!(writtenSteps c p).2.contains .deref) = true)
     (hdecl : ∀ y, p.root = .binding y → c.body.isOwn y = true ∨
@@ -303,23 +330,22 @@ theorem TargetsLive.form {a : AState Ty} (ha : TargetsLive a) {c : Ctx Ty} {p : 
   split
   · exact ha
   · rename_i hok
-    have hrr : refToRefRejection c p = none := by
-      cases h : refToRefRejection c p with
-      | none => rfl
-      | some r => simp [formationRejection, h] at hok
-    have hacc : accessRejection c a p = none := by
-      cases h : accessRejection c a p with
-      | none => rfl
-      | some r => simp [formationRejection, hrr, h] at hok
-    apply ha.bindRef
-    apply resolve_live ha hacc hd
-    intro y hy
-    rcases hdecl y hy with h | ⟨hr, hs⟩
-    · exact .inl h
-    · right
-      apply hs
-      intro he
-      simp [refToRefRejection, hy, he, hr] at hrr
+    exact ha.bindRef x (formed_live ha hok hd hdecl)
+
+/-- An entry set's locations extend its map's, which are formed like a
+reference's [PRE-1]. -/
+theorem TargetsLive.entries {a : AState Ty} (ha : TargetsLive a) {c : Ctx Ty} {m keys : RPlace Ty}
+    (x : String) (i : Sym) (hok : formationRejection c a m = none)
+    (hd : (!(writtenSteps c m).2.contains .deref) = true)
+    (hdecl : ∀ y, m.root = .binding y → c.body.isOwn y = true ∨
+      (c.body.isRef y = true ∧ (m.steps ≠ [] → m.steps.head? = some .deref))) :
+    TargetsLive (a.bindEntries x m keys i) := by
+  unfold AState.bindEntries
+  refine ha.bindRef x ?_
+  intro l hl
+  obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hl
+  rw [root_extend]
+  exact formed_live ha hok hd hdecl z hz
 
 theorem TargetsLive.range {a : AState Ty} (ha : TargetsLive a) {c : Ctx Ty} {p : RPlace Ty} (x : String)
     (lo hi : Sym) (hd : (!(writtenSteps c p).2.contains .deref) = true)
@@ -424,6 +450,35 @@ theorem TargetsLive.event {a : AState Ty} (ha : TargetsLive a) (c : Ctx Ty) {pro
       cases hst : p.steps with
       | nil => simp [Ev.projectionsFormed, Ev.places, hy, h, hst] at hp
       | cons s rest => simpa [Ev.projectionsFormed, Ev.places, hy, h, hst] using hp
+  | formEntries x m keys i =>
+    have hpt : ∃ t, c.body.placeTy c.tc m = some t := by
+      have h := hf.typed
+      simp only [evTyped] at h
+      split at h
+      · rename_i t tm tk _ hp _
+        exact ⟨tm, hp⟩
+      · contradiction
+    obtain ⟨t, hpt⟩ := hpt
+    have hd : (!(writtenSteps c m).2.contains .deref) = true := by
+      have hr := hf.referent
+      simp only [Ev.referentFormed, Bool.and_eq_true] at hr
+      exact hr.1
+    have hdecl : ∀ y, m.root = .binding y → c.body.isOwn y = true ∨
+        (c.body.isRef y = true ∧ (m.steps ≠ [] → m.steps.head? = some .deref)) := by
+      intro y hy
+      rcases declared_of_placeTy hpt hy with h | h
+      · exact .inl h
+      · refine .inr ⟨h, fun hs => ?_⟩
+        cases hst : m.steps with
+        | nil => exact absurd hst hs
+        | cons s rest =>
+          have hm := List.all_eq_true.mp hf.projections m (by simp [Ev.places])
+          simpa [hy, h, hst] using hm
+    simp only [evStep]
+    split
+    · rename_i hm _
+      exact ha.entries x i hm hd hdecl
+    all_goals exact ha
   | selectRef p v bs =>
     simp only [evStep]
     split
