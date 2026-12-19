@@ -66,7 +66,7 @@ fn model_next(state: &ModelState) -> result: u64 writes(state) {
 }
 
 fn model_hash(env: &ModelEnv, key: &u64) -> result: u64 reads(env), reads(key) {
-  doc "Mode 0 hashes a key to itself; mode 1 to one of four values, so 512 keys share four homes and probe long runs; mode 2 sends even keys to the hash whose home is the last bucket at every bucket count, so their run wraps to the first buckets, and odd keys to themselves; mode 3 mixes in a salt the driver changes between operations, an inconsistent hash.";
+  doc "Mode 0 hashes a key to itself; mode 1 to one of four values, so 512 keys share four homes and probe long runs; mode 2 sends even keys to the hash whose home is the last bucket at every bucket count, so their run wraps to the first buckets, and odd keys to themselves; mode 3 mixes in a salt the driver changes every 256 operations, an inconsistent hash: pairs stored under one salt are then hashed under another, and the same key can be stored more than once.";
   if env^.mode == 1_u64 {
     return key^ % 4_u64;
   }
@@ -439,8 +439,8 @@ fn model_run<const ceiling: u64>(mode: u64, loose: Bool, universe: u64, steps: u
       model_begin_pass(state: &state);
     }
     if mode == 3_u64 {
-      let salted = ishr.wrap(r, 7_u32);
-      set env.salt = salted % 3_u64;
+      let epoch = ishr.wrap(step, 8_u32);
+      set env.salt = epoch % 3_u64;
     }
     let key = r % width;
     let selector = ishr.wrap(r, 20_u32);
