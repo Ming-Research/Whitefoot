@@ -1,0 +1,64 @@
+name: W1444 receipt order control
+
+on:
+  push:
+    branches: ['wf-try/**']
+
+permissions:
+  contents: read
+
+jobs:
+  order-control:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch locked compiler dependencies
+        run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: Make each receipt wait removable
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path('compiler/src/driver/cache.rs')
+          source = path.read_text()
+          for call, name in (('load', 'LOAD'), ('store', 'STORE'), ('missed', 'MISSED')):
+              before = f'        self.predecessor.wait();\n        ProofReceipts::{call}('
+              after = (f'        if std::env::var_os("WF1444_UNORDERED_{name}").is_none() {{\n'
+                       f'            self.predecessor.wait();\n        }}\n        ProofReceipts::{call}(')
+              if source.count(before) != 1:
+                  raise SystemExit(f'missing or ambiguous site for {call}')
+              source = source.replace(before, after)
+          path.write_text(source)
+          PY
+      - name: Count how often each ordering test fails without ordering
+        run: |
+          set -uo pipefail
+          perl .github/run-check.pl compiler/test-build-unit cargo test \
+            --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib --no-run
+          run_test() {
+            local label=$1 test=$2; shift 2
+            perl .github/run-check.pl --row compiler/test-unit-shard "$label" \
+              env "$@" cargo test --manifest-path compiler/Cargo.toml --profile gate \
+              --locked --offline --lib "$test" -- --exact > "$RUNNER_TEMP/$label.log" 2>&1
+            echo "$?"
+          }
+          A=driver::tests::receipts::ordered_receipt_batch_matches_a_serial_writable_walk
+          B=driver::tests::receipts::ordered_receipt_batch_matches_a_serial_walk_over_many_interleaved_inputs
+          C=driver::cache::ordered_receipt_tests::a_receipt_reader_waits_for_its_predecessor
+          for variant in none load all; do
+            case $variant in
+              none) env_args=(WF1444_NONE=1) ;;
+              load) env_args=(WF1444_UNORDERED_LOAD=1) ;;
+              all) env_args=(WF1444_UNORDERED_LOAD=1 WF1444_UNORDERED_STORE=1 WF1444_UNORDERED_MISSED=1) ;;
+            esac
+            for name in A B C; do
+              test=${!name}
+              failures=0
+              for attempt in 1 2 3 4 5 6; do
+                status=$(run_test "order-$variant-$name-$attempt" "$test" "${env_args[@]}" | tail -1)
+                if [ "$status" != 0 ]; then failures=$((failures + 1)); fi
+              done
+              echo "ORDER_CONTROL variant=$variant test=$name failures=$failures of 6"
+            done
+          done
