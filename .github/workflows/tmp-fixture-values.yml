@@ -44,57 +44,76 @@ jobs:
               global s
               assert s.count(old) == 1, old
               s = s.replace(old, new)
-          def run(name, expr):
-              return (f'#eval ("{name}", judgedPremisesHold {expr}, premisesMissed {expr}, '
-                      f'(checkRun {expr}).of "realizes", (checkRun {expr}).of "FrameAgrees")')
-          rep('#guard premisesHold passCoveredRange && coveredAt passCoveredRange 0 4 "cur"',
-              '#eval ("passCoveredRange", premisesHold passCoveredRange, premisesMissed passCoveredRange,\n'
-              '  coveredAt passCoveredRange 0 4 "cur",\n'
-              '  match passCoveredRange.prog[0]? with\n'
-              '  | some b =>\n'
-              '    match ((analyzeBody cells (passCoveredRange.pr 0) b).pass.ins[4]?).bind id with\n'
-              '    | some a => (a.holders.find? (·.name == "cur")).map fun h =>\n'
-              '        (h.invalid.isSome, h.targets.map fun | .cover .. => "cover" | .path _ => "path")\n'
-              '    | none => none\n'
-              '  | none => none)')
-          for x in ['missingDerefArg', 'extraDerefArg', 'lateDerefArg', 'unusedSlotsArg', 'wordLenArg']:
-              rep(f'#guard judgedPremisesHold {x} && realizedThroughout (checkRun {x})', run(x, x))
-          rep('#guard realizedThroughout (checkRun (ringArg "Slots<u64>"))', run('ringArg Slots', '(ringArg "Slots<u64>")'))
-          rep('#eval expectEq "ringLenArg\'s unrealized steps" ((checkRun ringLenArg).of "realizes") []',
-              run('ringLenArg', 'ringLenArg'))
-          rep('#eval expectEq "ringSlotsArg\'s first unrealized step" (firstUnrealized ringSlotsArg)\n'
-              '  (some "function 1 node 0: what it leaves")', run('ringSlotsArg', 'ringSlotsArg'))
+          leaves = """
+          def diagLeaves (tc : TypeCells T) (L : Lowered) (pt : Pt) : List Bool :=
+            match stepAt L pt, nodeAt? tc L.prog L.pr pt.1 pt.2 with
+            | some (m, f, .ok store evs ctl), some (c, st0, node) =>
+              let val := valOf [] f.act
+              let st := m.store
+              let act := f.act
+              let before := stepStoreBefore L m
+              let captures := nodeCaptures c val act before st0 node.evs
+              let frames : List (Frame Pt) := (rootFrame m).map (·.1.frames) |>.getD []
+              [stepActs c pt.1 L.prog some frames val st act before st0 node store evs ctl,
+               (!node.evs.any (fun e => match e with | .pop .. | .call _ _ _ _ true => true | _ => false) ||
+                 eventSelectionsMatch c val act before (RowEvent.accesses evs) st0 0 0 node.evs),
+               refBindsMatch c val st store act st0 node.evs evs captures,
+               boundRefsHeld c.tc val st act store captures,
+               callArgsMatch c L.prog val store act st0 node.evs evs ctl,
+               entryHeld c store act node.evs,
+               transferLeaves c st store act node.evs,
+               fitsAfter c store act st0 node.evs ctl.pendingDest,
+               retFits c ctl,
+               tailArgsHeld c val store act st0 node.evs,
+               ctl.canSuspend store act,
+               pendingFit c store st0 node.evs ctl.pendingDest,
+               rowSources c L.prog val st (stackRootTy L.prog some frames) act before ⟨st0, 0, 0, []⟩ node.evs]
+            | _, _ => []
+
+          def diagCur : Option (Bool × List String) :=
+            match passCoveredRange.prog[0]? with
+            | some b =>
+              match ((analyzeBody cells (passCoveredRange.pr 0) b).pass.ins[4]?).bind id with
+              | some a => (a.holders.find? (·.name == "cur")).map fun h =>
+                  (h.invalid.isSome, h.targets.map fun | .cover .. => "cover" | .path _ => "path")
+              | none => none
+            | none => none
+
+          #eval ("passCoveredRange", premisesHold passCoveredRange, judgedPremisesHold passCoveredRange,
+            premisesMissed passCoveredRange, coveredAt passCoveredRange 0 4 "cur", diagCur,
+            unformedNodes passCoveredRange)
+          """
+          rep('#guard premisesHold passCoveredRange && coveredAt passCoveredRange 0 4 "cur"', leaves)
+          rep('#guard judgedPremisesHold missingDerefArg && realizedThroughout (checkRun missingDerefArg)',
+              '#eval ("missingDerefArg judged", accepted cells missingDerefArg.pr missingDerefArg.prog,\n'
+              '  programFormed cells missingDerefArg.pr missingDerefArg.prog,\n'
+              '  programArgsApart cells missingDerefArg.pr missingDerefArg.prog, unformedNodes missingDerefArg,\n'
+              '  diagLeaves cells missingDerefArg (0, 2))')
+          for x in ['extraDerefArg', 'lateDerefArg']:
+              rep(f'#guard judgedPremisesHold {x} && realizedThroughout (checkRun {x})',
+                  f'#eval ("{x} at the call", judgedPremisesHold {x}, diagLeaves cells {x} (0, 0))')
           rep('#guard selectionRealizes pairStorageCells lengthFieldUpdate 1',
-              '#eval ("lengthFieldUpdate node 1: acts, leaves, sources, pendingFit",\n'
-              '  let L := lengthFieldUpdate\n'
-              '  let tc := pairStorageCells\n'
-              '  match stepAt L (0, 1), nodeAt? tc L.prog L.pr 0 1 with\n'
-              '  | some (m, f, .ok store evs ctl), some (c, a, node) =>\n'
-              '    let val := valOf [] f.act\n'
-              '    let frames := (rootFrame m).map (·.1.frames) |>.getD []\n'
-              '    let before := stepStoreBefore L m\n'
-              '    [stepActs c 0 L.prog some frames val m.store f.act before a node store evs ctl,\n'
-              '     stepLeaves c L.prog val m.store f.act before a node store evs ctl,\n'
-              '     rowSources c L.prog val m.store (stackRootTy L.prog some frames) f.act before ⟨a, 0, 0, []⟩ node.evs,\n'
-              '     pendingFit c store a node.evs ctl.pendingDest]\n'
-              '  | _, _ => [])')
-          rep('#guard payloadUpdateCall (replaceThenUpdatePayload 1) false',
-              '#eval ("replaceThenUpdatePayload 1 at the call",\n'
-              '  let L := replaceThenUpdatePayload 1\n'
-              '  match stepAt L (0, 1), nodeAt? payloadCells L.prog L.pr 0 1 with\n'
-              '  | some (m, f, .ok store evs (.call entry args [d] resume)), some (c, a, node) =>\n'
-              '    let p := at_ "e" [.payload 0 0]\n'
-              '    let val := valOf [] f.act\n'
-              '    let ctl := Control.call entry args [d] resume\n'
-              '    let variants := fun st => variantsProved (fun q => q.holds payloadCells val st f.act) p\n'
-              '    [variants m.store, variants store, argumentLayoutTyped payloadCells c.body p,\n'
-              '     d == (Place.binding f.act "e").below [0], (store.get? d).isNone,\n'
-              '     (resolvePlace payloadCells c.body val store f.act p).any (Held.ref d).selects,\n'
-              '     updateArgMatches evs (full [.int 8 false 1]),\n'
-              '     stepActs c 0 L.prog some ((rootFrame m).map (·.1.frames) |>.getD []) val m.store f.act\n'
-              '       (stepStoreBefore L m) a node store evs ctl,\n'
-              '     fitsAfter c store f.act a node.evs [d]]\n'
-              '  | _, _ => [])')
+              '#eval ("lengthFieldUpdate at the update", diagLeaves pairStorageCells lengthFieldUpdate (0, 1))')
+          rep('#guard payloadUpdateCall (replaceThenUpdatePayload 1) false', """
+          def diagPayload (L : Lowered) : List Bool :=
+            match stepAt L (0, 1), nodeAt? payloadCells L.prog L.pr 0 1 with
+            | some (m, f, .ok store evs (.call entry args [d] resume)), some (c, a, node) =>
+              let p := at_ "e" [.payload 0 0]
+              let val := valOf [] f.act
+              let ctl := Control.call entry args [d] resume
+              let variants := fun st => variantsProved (fun q => q.holds payloadCells val st f.act) p
+              [variants m.store, variants store, argumentLayoutTyped payloadCells c.body p,
+                d == (Place.binding f.act "e").below [0], (store.get? d).isNone,
+                (resolvePlace payloadCells c.body val store f.act p).any (Held.ref d).selects,
+                updateArgMatches evs (full [.int 8 false 1]),
+                stepActs c 0 L.prog some ((rootFrame m).map (·.1.frames) |>.getD []) val m.store f.act
+                  (stepStoreBefore L m) a node store evs ctl,
+                fitsAfter c store f.act a node.evs [d]]
+            | _, _ => []
+
+          #eval ("replaceThenUpdatePayload 1 at the call", diagPayload (replaceThenUpdatePayload 1),
+            diagLeaves payloadCells (replaceThenUpdatePayload 1) (0, 1))
+          """)
           open('proof/Fixtures/OwnershipCounterexamplesValues.lean', 'w').write(s)
           EOF
       - name: Elaborate the copy and print its values and errors

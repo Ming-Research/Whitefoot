@@ -4187,7 +4187,9 @@ def deadReferent : Lowered :=
 The callee's row does not reach p. Neither passing the reference nor
 executing the body reads its target, but the new frame still needs it.
 The program's form does not judge an argument's referent steps. The check
-of what the step leaves refuses the step. -/
+of what the step leaves refuses the step. Call typing refuses the argument
+too, whose referent step goes through the owned binding `h`
+(`argumentReferentTyped`, #930). -/
 
 def referentArg (update dead : Bool) : Lowered :=
   let arg : Arg T := .ref (if dead then via "h" [.field 1] else via "r")
@@ -4212,7 +4214,8 @@ def checkReferentArg (update : Bool) : IO Unit := do
   let label := if update then "update" else "call"
   expectEq (label ++ " passes a missing field") (accepted cells L.pr L.prog, premisesMissed L,
     r.of "realizes", (r.of "FrameAgrees").head?, (r.of "ValidReferenceExists").head?)
-    (true, [], ["function 0 node 3: what it leaves"], some "function 1 node 0", some "function 1 node 0: p")
+    (true, ["callsTyped"], ["function 0 node 3: what it leaves"], some "function 1 node 0",
+      some "function 1 node 0: p")
   expectEq (label ++ " through a dead owner") (premisesHold L, unformedNodes L) (true, [])
   checkRebuild (label ++ " through a valid alias") (referentArg update false) []
 
@@ -6322,7 +6325,11 @@ def argSlotAt (L : Lowered) (slot : Nat) (full : Bool) : Bool :=
 
 #guard judgedPremisesHold (ringArg "Slots<u64>")
 #guard argSlotAt (ringArg "Slots<u64>") 0 false
-#guard realizedThroughout (checkRun (ringArg "Slots<u64>"))
+/- Main checks each reference argument's fresh selection against its
+parameter's type where the call forms it (`rowSources`, `argumentSources`,
+4e875a83a), so the call's step does not realize its node. -/
+#eval expectEq "ringArg's unrealized steps" ((checkRun (ringArg "Slots<u64>")).of "realizes")
+  ["function 0 node 1: what it forms"]
 #guard (checkRun (ringArg "Slots<u64>")).stuck (ringArg "Slots<u64>")
 #eval expectEq "ringArg's frame disagreement" ((checkRun (ringArg "Slots<u64>")).of "FrameAgrees")
   ["function 1 node 0"]
@@ -6468,10 +6475,14 @@ def unusedSlotsArg : Lowered :=
       { params := [("p", "u64", .ref)], nodes := [nd [retUnit] []] } }
 
 /- The length passes call typing and the read executes. As for lenRead,
-measuresKept excludes a reference to that word even for a reader. -/
+measuresKept excludes a reference to that word even for a reader. Main's
+check of each reference argument's fresh selection against its parameter's
+type where the call forms it (`rowSources`, `argumentSources`, 4e875a83a)
+refuses the call's step, and in each program below. -/
 #guard judgedPremisesHold ringLenArg
 #eval expectEq "ringLenArg's missing premises" (premisesMissed ringLenArg) ["measuresKept"]
-#eval expectEq "ringLenArg's unrealized steps" ((checkRun ringLenArg).of "realizes") []
+#eval expectEq "ringLenArg's unrealized steps" ((checkRun ringLenArg).of "realizes")
+  ["function 0 node 1: what it forms"]
 #eval expectEq "ringLenArg's frame disagreements" ((checkRun ringLenArg).of "FrameAgrees")
   ["function 1 node 0", "function 1 node 1"]
 #eval expectEq "ringLenArg's exit" (checkRun ringLenArg).exit (some 0)
@@ -6504,18 +6515,22 @@ def handleBaseCells : TypeCells T :=
 #guard judgedPremisesHold ringSlotsArg
 #guard paramMisfitAt ringSlotsArg (1, 0) "p" "u64"
 #eval expectEq "ringSlotsArg's first unrealized step" (firstUnrealized ringSlotsArg)
-  (some "function 1 node 0: what it leaves")
+  (some "function 0 node 1: what it forms")
 #eval expectEq "ringSlotsArg's first frame disagreement"
   (((checkRun ringSlotsArg).of "FrameAgrees").take 1) ["function 1 node 0"]
 #eval expectEq "ringSlotsArg's missing premises" (premisesMissed ringSlotsArg) ["callsTyped", "measuresKept"]
 
-#guard judgedPremisesHold unusedSlotsArg && realizedThroughout (checkRun unusedSlotsArg)
+#guard judgedPremisesHold unusedSlotsArg
+#eval expectEq "unusedSlotsArg's unrealized steps" ((checkRun unusedSlotsArg).of "realizes")
+  ["function 0 node 1: what it forms"]
 #guard paramMisfitAt unusedSlotsArg (1, 0) "p" "u64"
 #eval expectEq "unusedSlotsArg's first frame disagreement"
   (((checkRun unusedSlotsArg).of "FrameAgrees").take 1) ["function 1 node 0"]
 #eval expectEq "unusedSlotsArg's missing premises" (premisesMissed unusedSlotsArg) ["callsTyped", "measuresKept"]
 
-#guard judgedPremisesHold wordLenArg && realizedThroughout (checkRun wordLenArg)
+#guard judgedPremisesHold wordLenArg
+#eval expectEq "wordLenArg's unrealized steps" ((checkRun wordLenArg).of "realizes")
+  ["function 0 node 1: what it forms"]
 #guard (checkRun wordLenArg).stuck wordLenArg
 #eval expectEq "wordLenArg's first frame disagreement"
   (((checkRun wordLenArg).of "FrameAgrees").take 1) ["function 1 node 0"]
