@@ -1692,6 +1692,20 @@ def selftest():
 
     expect_fail("missing sweep", lambda: calibration_rows([], [0]), ("calibration depths",))
     expect_fail("truncated work", lambda: work_counters("Work { shortcut: 0 }"), ("incomplete Work",))
+    # The first sweep contains isolated allocations but no observed lift
+    # count. Silently treating those rows as new measurements is a fault.
+    with open(os.path.join(os.path.dirname(__file__), "first-sweep.jsonl")) as saved:
+        old = [json.loads(line) for line in saved]
+    expect_fail("missing lifts", lambda: calibration_rows(old, list(range(5))), ("missing lifts",))
+    for n, old_count, scan in [(4, 160, 23), (5, 192, 28)]:
+        g, root = fork(n)
+        c = collections.Counter()
+        bounded_stack(g, root, "A", 2, c)
+        check(sum(v for k, v in c.items() if not k.startswith("+")) == old_count, "historical stack work")
+        check(c.get("+reach") == scan, f"stack depth {n}: missing reachability scan of {scan}")
+        check(c.get("+acyclic_edges") == 3 * n + 1, f"stack depth {n}: missing acyclicity edges")
+        check(c.get("+seed") == 2 * n + 2 and c.get("+seed_decl") == 1, "missing declaration seeding")
+        check(c.get("+collect") == 2 * n + 1 and c.get("+pair_decl") == 1, "missing pair collection")
     # Closed forms of the fork, and a fork with one more edge.
     g, root = fork(3)
     c = collections.Counter()

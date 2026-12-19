@@ -287,3 +287,59 @@ goals and nonzero derivation counters doubled with the items, while
 five allocation series crossed 2.2. This falsifies the joint linearity
 hypothesis at depths already measured. The first observations leave
 deeper checker runs, downstream coverage and the choice of limit open.
+
+## Supplementary accounting
+
+Recorded before collecting the follow-up rows. Keep the first tables and
+their decisions at their original revision. Reproduce their counters,
+show all additions separately and apply the same limits to both totals.
+Charge each pass where it runs. Verification, oracle and reporting passes
+are outside the experiment.
+
+| Pass | Already charged | Add in the supplementary total |
+| --- | --- | --- |
+| Initial reachability | Nothing | Each visited node and inspected edge, V + E on the fork. Saturated counting skips this pass. |
+| Reversed adjacency | Construction charges V + E on every invocation | Nothing |
+| Topological walk | Completed nodes in setup | Each inspected edge and each discovered node left unfinished on a cycle |
+| Minimum binders | Worklist pops and predecessor probes | Each seed node and each declaration examined |
+| Distances | Propagation over states and edges | Each node-capacity state initialized or adjusted, and each declaration examined, stopping at the first fit |
+| Reachable pairs | First edges, settled nodes and their edges | Starting node, final collection nodes and declaration ordinals, and pair comparisons during sorting |
+| Completion under a blocked prefix | States and probes | Each examined declaration |
+| Shared suffix preparation | Stored reachable nominals, suffix states and edges | Each repeated traversal of nodes and edges, non-nominals filtered, declaration ordinals examined and the separate suffix count traversal |
+| Saturated counts | States and edges at each capacity | Ordinals examined and the root node and edges added again for nonempty paths, per total computed |
+
+Count a node-capacity visit once, including when that visit also inspects
+declarations. Report setup components, construction and subsequent
+consumption separately. Sum the original units as before, including
+retained paths, peak queue size and witness work. These are operation
+counts. They do not measure elapsed time.
+
+For prune, shared, stack and queue apply the empty criterion to **every**
+counter including construction on each adjacent step at depths 0–12.
+Reject the arm on any breach. Keep the first consumption-only judgments
+visible. For each of A, B and C at K = 1, 2 and 4, retain refusal totals
+at depths 1–16. Judge every pair from 4→5 through 15→16, listing changes
+in classification. Require 5·next ≤ 6·previous or, for the checker,
+5·next ≤ 11·previous before rounding. Zero to zero holds. Missing is
+unmeasured. Check 160→192 at the inclusive boundary and 183→220 across
+it after adding just the reachability pass. A missing scan, omitted
+construction or incorrect verdict must fail the check. A correctly
+classified breach rejects the hypothesis. Look for exponential expansion
+separately using the witness, prefix bound and closed forms.
+
+Count an actual lift on entry to the invariant lift, even when formation
+fails. Keep each original walk's fact and claim counts by point and by
+direct or nonempty path, outside replay, isolated allocation and timing
+samples. The first sweep lacks this count. Predict zero on empty forks.
+For positive declared depths expect M entry facts in each function and M
+claims at each of the two calls in `pass`. Check direct paths separately
+at zero. Reject a missing reading, an invented empty lift or a lost or
+repeated lift. Discard a duplicate invocation's result in a control and
+check that the semantic observations and isolated lifting sample agree.
+
+Apply 2.2 independently to actual lift counts, facts, goals, derivation
+counters and each allocation series at adjacent positive depths, for
+each function. Reject the joint hypothesis on any breach. Require exactly
+the requested rows. Preserve partial logs and mark incomplete or untried
+depths and stages over 0–12 with reasons. Never bridge a gap or compare
+different inputs, instruments or environments as one series.
