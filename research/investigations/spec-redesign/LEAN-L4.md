@@ -2816,8 +2816,19 @@ contribution that is no entering shape into `R.**` and gives each rebound
 header holder a distinct target identity, under which the write through `x`
 and `y`'s cover are unrelated and `y` ends [REF-2]. The model's `contribute`
 read "a reset can add a root" as adding the delivered location whatever it
-is. Item 1141 states the case in the draft's REF-1; whether the compiler's
-checker accepts the source of `staleTarget` was not run.
+is. Item 1141 states the case in the draft's REF-1: a static path that adds
+a root keeps its shape, and a cover that adds one becomes the receiving
+holder's own `R.**`, with that holder's identity at the header and an empty
+suffix. The model's `contribute`, which carries that line's mark, gives both
+cases, read from the definitions: on a root the description does not hold it
+adds `l.asOwn tgt`, which leaves a path as delivered and makes a cover
+`.cover a tgt []`, `tgt` the head and the receiving variable. A delivered
+path's offsets are already the header's opaque identities, which
+`Loc.atHeader` gives each rebound variable's locations before the join
+("Header identities of rebound references (#1149)" below). The compiler
+rejects a source of the program,
+`tests/conformance/next/cases/ref2-neg-loop-new-root-stale-target.wf`, by
+REF-2 at `y^` under both the active and the draft rules.
 
 The proofs that read the two definitions are `overlapSound`'s `.apart` case,
 which takes the first conjunct, and `contribute_has` and `Paths.add`, whose
@@ -2886,8 +2897,9 @@ header's own or an inner header's (`staleTarget`), and telling the two apart
 needs the loops' nesting in the fold. The same-root case of `contribute`
 already gives the holder's own cover whatever identity is delivered, and
 REF-1 says each rebound header holder has a distinct target identity, so the
-changed case follows it; which projections of an enclosing loop's cursor a
-header may keep is a question for the draft's rule (item 1141).
+changed case follows it. The draft's REF-1 lets a header keep no projection
+of an enclosing loop's cursor on a root its holder did not hold: such a cover
+becomes the holder's own whatever identity it was delivered with (item 1141).
 
 Read from the definitions, not run. With the corrections, one case of the
 statement still has no proof from the invariant as it is written, and item

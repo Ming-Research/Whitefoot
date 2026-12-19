@@ -221,7 +221,7 @@ file = "measurement.csv"
 metrics = { wall = "s" }
 
 [ci.measure.hash-map-bench]
-about = """single-thread seconds per operation of the hash map's cells (`OPERATION-SIZE`), the candidate's compiler building the candidate's benchmark over each side's `lib/std/collections/hash_map` (`measure/hash-map-bench`); `arguments`: `sizes=1000,10000,1000000`"""
+about = """single-thread seconds per operation of the hash map's cells (`OPERATION-SIZE`), and the 99th percentile and the longest seconds of one removal while a map of 10,000 or 1,000,000 pairs drains to empty (`drain-p99-SIZE`, `drain-max-SIZE`), the candidate's compiler building the candidate's programs over each side's `lib/std/collections/hash_map` (`measure/hash-map-bench`); `arguments`: `sizes=1000,10000,1000000`, the cells' sizes"""
 workflow = "measure.yml"
 runners = ["nuc"]
 cores = 1
