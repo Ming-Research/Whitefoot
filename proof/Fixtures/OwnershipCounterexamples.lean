@@ -5532,7 +5532,7 @@ def entryHolderAt (extra : List (Holder T)) : Option Bool := do
   return entryHoldersKept f.act a { o with holders := extra ++ o.holders } evs
 
 #eval expectEq "the holders on entry at bindAfterPop 0's node 1, then with an unbound holder added"
-  [entryHolderAt [], entryHolderAt [⟨"ghost", [], none⟩]] [some true, some false]
+  [entryHolderAt [], entryHolderAt [⟨"ghost", [], none, []⟩]] [some true, some false]
 
 /-! ### The roots of the references a state holds valid
 
