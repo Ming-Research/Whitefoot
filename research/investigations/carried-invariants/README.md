@@ -138,11 +138,27 @@ In the empty variant, the walk's lifting, facts, goals and derivation work
 must stay zero. Its prefix count is expected to be 5·2^n−3, and that is
 the baseline the pruning arms must remove. A pruning arm fails if any of
 its counters on the empty variant grows by more than 1.2 times per added
-level.
+level. A bounded arm fails if, at fixed K on the fork with a leaf
+declaration, its total counted work to refuse grows by more than 1.2 times
+per added level from depth 4 on. That work includes setup, probes, queue,
+comparisons and witness.
 
-The model stops a path before any repeated type instance; the walk stops
-only before a repeated nominal. Record where this changes prefix counts or
-items.
+The [model](../../../proof/Whitefoot/Carried.lean) stops a path before any
+type already on it. [INV-2](../../../spec/next/kernel-spec.md) and the walk
+stop only before a nominal type already on it. Prefixes and cycle exclusion
+in the arms follow INV-2. The comparison with the model checks items only:
+path with step ordinals, declaring instance and rank. A difference in
+prefixes is listed as the model's. A difference in items is a discrepancy
+between the model and INV-2, reported for the model's owners rather than
+kept as an exception of the oracle.
+
+Every owned-part step of a type that is not nominal leads to the one
+element type (arrays, buffers and windows), and a `Box` is nominal
+([owned parts](../../../compiler/src/semantic/kernel/invariant.rs)). So a
+type that is not nominal and repeats on a path is followed by the same
+steps up to a nominal already on it. That argument predicts equal items
+and extra prefixes for the walk only. The extraction checks it on an array
+of nodes whose field is the same array type.
 
 ## First CI sample
 
