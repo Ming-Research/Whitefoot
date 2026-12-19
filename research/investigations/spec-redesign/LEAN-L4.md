@@ -4926,6 +4926,18 @@ the proposed argument. These are proof obligations still to discharge.
    A whole release clears the binding. The new pending list keeps the
    entire tail, so every other root covered there stays covered. The
    step proof needs no identity of the original exit or order of its walks.
+
+   The machine now also queues work for a context a whole statement
+   started whose result no binding receives [WAIT-3]. Its return leaves
+   no frame and queues the release of the result's place, then the
+   retirement of the activation (`Pending.drop`). A realized step never
+   takes the machine's `tail` control, since `controlMatches` judges a
+   transfer as a jump, so this return is the only source of a
+   retirement. The head can therefore also be that release, with only
+   the retirement of the strand's own activation behind it, or the
+   retirement with nothing behind it. Both cases have no frame, so the
+   strand's stack agreement holds trivially. `Owed.lean` needs only the
+   identity of the activation the step removes.
 5. Prove the store and trace facts for a consumption and the events that
    follow it, preserving the top and suspended frames, including
    `heldWellFormed` and `waitsHeld`. Use `frameAgrees_of_capturesKept` at

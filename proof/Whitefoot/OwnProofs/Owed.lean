@@ -6,5 +6,6 @@ import Whitefoot.OwnProofs.Store
 
 `OwedStepAgrees` uses `ExitStackOrigins` and `PendingHeadOrigin`. A release
 of a part leaves another release under the same root in the tail. New work
-from handle ends precedes that tail.
+from handle ends precedes that tail. The release of an unreceived spawn
+result and the retirement of the strand's own activation run with no frame.
 -/

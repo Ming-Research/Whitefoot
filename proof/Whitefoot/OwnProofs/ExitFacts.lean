@@ -114,7 +114,11 @@ def TransferRecords : Prop :=
         ExitFacts.recorded trace m.trace.size r ts held.base ∧ refValid trace r = true
 
 /-- Only the head of the work due matters for this step. Ends of life owe
-no write to a receiver. Object releases consume whole object roots. -/
+no write to a receiver. Object releases consume whole object roots. A
+context a whole statement started, returning a result no binding receives,
+has no frame left: it releases that result, and the retirement of its last
+activation is the last work it owes [WAIT-3]. A realized transfer is a jump,
+so no other step queues a retirement. -/
 def PendingHeadOrigin : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
     (m : Machine P) (s : StrandId) (st : Strand P) (head : Pending) (tail : List Pending),
@@ -123,6 +127,8 @@ def PendingHeadOrigin : Prop :=
     | .endOfLife _ receiver => receiver = none
     | .release p _ =>
       (∃ (k : ObjKind) (o : ObjId), p = ⟨k.root o, []⟩) ∨
-      ∃ f callers, st.frames = f :: callers ∧ ExitFacts.bindingRelease R m.store f p tail
+      (∃ f callers, st.frames = f :: callers ∧ ExitFacts.bindingRelease R m.store f p tail) ∨
+      ∃ a : ActId, st.frames = [] ∧ a.1 = s ∧ p = discardedResultPlace a ∧ tail = [.drop a]
+    | .drop a => st.frames = [] ∧ a.1 = s ∧ tail = []
 
 end Kernel
