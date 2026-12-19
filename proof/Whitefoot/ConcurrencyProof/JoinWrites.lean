@@ -787,8 +787,7 @@ theorem controlMoves {env : Env} {m1 w : Machine P} {st : Strand P} {f : Frame P
       refine ⟨Log.refl, finish rfl ⟨h.good.here h.stack next, h.good.mode, ?_, h.good.result⟩⟩
       intro p w hp
       simp only [List.nil_append] at hp
-      exact (h.good.queue p w hp).move
-        ((Lineage.reachRedirect _).trans (Lineage.reachRedirect _).symm)
+      exact (h.good.queue p w hp).move (by simp only [Lineage.reachRedirect])
     · cases step
   case host fn args waits dest writes next =>
     have nw : waits = false := h.now
@@ -910,13 +909,20 @@ theorem stepMoves [Code C P] {c : C} {env : Env} {u v : Machine P} {s : StrandId
       show Log (Fits b z t.reach) u.trace w.trace ∧ ∀ x ∈ w.strands, x ∈ u.strands ∨ Good b z x
       cases hp : t.pending with
       | cons p rest =>
-        simp only [stepStrand, hend, get, hc, hx, hp, Bool.false_eq_true, ↓reduceIte] at raw
+        -- Simplifying the goal rewrites both records alike, so neither
+        -- loses the fields of `t` the hypotheses fix.
+        have eqs : stepStrand c env u s =
+            pendingStep u { t with steps := t.steps + 1, pending := rest } p := by
+          simp only [stepStrand, hend, get, hc, hx, hp, Bool.false_eq_true, ↓reduceIte]
+        rw [eqs] at raw
         exact pendingMoves facts.good hp (fun o r eq => facts.life o r rest (by rw [hp, eq]))
           facts.zero raw
       | nil =>
         cases hm : t.mode with
         | run =>
-          simp only [stepStrand, hend, get, hc, hx, hp, hm, Bool.false_eq_true, ↓reduceIte] at raw
+          have eqs : stepStrand c env u s = rowStep c env u { t with steps := t.steps + 1 } := by
+            simp only [stepStrand, hend, get, hc, hx, hp, hm, Bool.false_eq_true, ↓reduceIte]
+          rw [eqs] at raw
           unfold rowStep at raw
           split at raw
           · cases raw
@@ -977,14 +983,14 @@ theorem stepMoves [Code C P] {c : C} {env : Env} {u v : Machine P} {s : StrandId
                     (Log.emit (by rfl) _ _ (quiet (flatQuiet fun a => endQuiet _ a)))
                   exact (Log.emit (by rfl) _ _ (quiet (by simp))).trans l
                 · rcases setMem hx with rfl | old
-                  · refine Or.inr ⟨gotoDests facts.good.dests next, Or.inl ?_, ?_, ?_⟩
+                  · refine Or.inr ⟨?_, Or.inl ?_, ?_, ?_⟩
+                    · apply gotoDests
+                      exact facts.good.dests
                     · unfold Strand.goto
                       split <;> rfl
                     · intro q w' hq
                       rw [StepWalk.goto_pending] at hq
-                      change Pending.release q w' ∈ t.pending at hq
-                      rw [hp] at hq
-                      cases hq
+                      simp [hp] at hq
                     · unfold Strand.goto
                       split <;> exact facts.good.result
                   · left
@@ -1111,7 +1117,7 @@ theorem originsHost (s : StrandId) : HostWalk s (Origins (P := P) s) where
   produced := fun _ h get _ _ => by
     intro y hy
     rcases setMem hy with rfl | old
-    · exact Or.inr (Or.inl (strand?_id get))
+    · exact Or.inr (Or.inl (strand?_id get : x.id = s))
     · exact h y old
   hostEnded := fun h => h.same rfl
 
@@ -1122,7 +1128,7 @@ theorem newStrands [Code C P] {c : C} {env : Env} {u v : Machine P} {src : StepS
     ∀ x ∈ v.strands, x ∈ u.strands ∨ x.id = src.concerns ∨
       ∃ k, x.id = u.originOf src.concerns ++ [k] :=
   StepWalk.source (originsWalk c env src.concerns) (originsHost src.concerns)
-    (fun x hx => Or.inl hx) step
+    (fun _ hx => Or.inl hx) step
 
 end JoinWrites
 end Kernel
