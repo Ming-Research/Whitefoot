@@ -213,8 +213,16 @@ fn a_holder_copied_from_a_new_root_cover_sees_its_node_replaced() {
 fn a_projection_saved_in_a_nested_loop_sees_its_node_replaced() {
     // [REF-1] `saved` meets the root in the inner loop and reaches the
     // outer header through the inner loop's exit; the outer write replaces
-    // the node it names before the next read [REF-2].
-    let nested = "    for (k in 0_u64..1_u64) {\n      set saved = &cursor^.value;\n    }";
+    // the node it names before the next read [REF-2]. The inner loop is an
+    // ordinary one, whose body runs before its only exit, so the control's
+    // `saved` is formed again after every write; a counted inner loop would
+    // also exit with no trip and keep the replaced node's field.
+    let nested = "    loop {
+      set saved = &cursor^.value;
+      if cursor^.value <= round {
+        break;
+      }
+    }";
     let late = [REPLACE, "    let observed = saved^;", nested].join("\n");
     assert_invalid_use_at(&cursor_source(VALUE, SPARE, SAVED, &late), "saved^");
     let early = ["    let observed = saved^;", REPLACE, nested].join("\n");
