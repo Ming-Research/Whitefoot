@@ -4,11 +4,14 @@ import Whitefoot.OwnProofs.Overlap
 /-!
 # Part L4, block F, part 2 (#929): a step's writes lie under its row
 
-Both statements use the same place selected by a `writes` entry in the
-store before the step. Resolution leaves no referent step in the path or
-cover anchor, so a write in another activation must come from a reference
-parameter. The row entry names a prefix of that path. Its selection gives
-`EffectCover` directly and lies below an entry target for `WritesUnderRow`.
+Both statements use the same place selected by a `writes` entry in the store
+before the step. A write is matched in the store before it, with a reference
+parameter's root read from the store before the step, and a row path reads
+no other part of the store (`rowPathSame`). Resolution leaves no referent
+step in the path or cover anchor, so a write in another activation must come
+from a reference parameter. The row entry names a prefix of that path. Its
+selection gives `EffectCover` directly and lies below an entry target for
+`WritesUnderRow`.
 -/
 
 namespace Kernel
@@ -86,13 +89,13 @@ theorem nodeAccessesUnderRow {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty 
     intro s e h
     exact (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).1)
 
-private theorem matchedWrite {c : Ctx Ty} {val : Valuation} {store : Store} {act : ActId}
-    {dest : Option Place} {as : List Access} {ss : List (SAccess Ty)}
-    (hm : accessesMatch c.tc val store act dest as ss = true) (hr : ss.all (rowAllows c) = true)
+private theorem matchedWrite {c : Ctx Ty} {val : Valuation} {entry : Store} {before : Nat → Option Store}
+    {act : ActId} {dest : List Place} {as : List Access} {ss : List (SAccess Ty)}
+    (hm : accessesMatch c.tc val entry before act dest as ss = true) (hr : ss.all (rowAllows c) = true)
     {a : Access} (ha : a ∈ as) (hw : a.writes = true) :
     ∃ s ∈ ss, a.kind = s.kind ∧ ∃ l ∈ s.locs, underRow c.tc c.proves c.body.row true l = true ∧
-      concretizesB c.tc val store act l a.place = true := by
-  induction as generalizing ss with
+      ∃ now, concretizesB c.tc val (formationStore entry now act l.known.root) act l a.place = true := by
+  induction as generalizing ss before with
   | nil => simp at ha
   | cons x xs ih =>
     cases ss with
@@ -101,28 +104,30 @@ private theorem matchedWrite {c : Ctx Ty} {val : Valuation} {store : Store} {act
       simp only [accessesMatch, Bool.and_eq_true] at hm
       simp only [List.all_cons, Bool.and_eq_true] at hr
       rcases List.mem_cons.mp ha with rfl | ha
-      · have matched := hm.1
+      · obtain ⟨now, _, matched⟩ := any_witness hm.1
         simp only [accessMatches, Bool.and_eq_true] at matched
         obtain ⟨⟨⟨kind, _⟩, _⟩, locs⟩ := matched
         obtain ⟨l, hl, h⟩ := List.any_eq_true.mp locs
         have he := List.all_eq_true.mp hr.1 l hl
         unfold Access.writes at hw
         rw [← beq_iff_eq.mp kind, hw] at he
-        exact ⟨s, .head _, beq_iff_eq.mp kind, l, hl, he, (Bool.and_eq_true_iff.mp h).1⟩
+        exact ⟨s, .head _, beq_iff_eq.mp kind, l, hl, he, now, (Bool.and_eq_true_iff.mp h).1⟩
       · obtain ⟨t, ht, h⟩ := ih hm.2 hr.2 ha
         exact ⟨t, .tail _ ht, h⟩
 
 /-- The same static access witnesses both the kind of a recorded write
-and the row check on the location selecting its place. -/
+and the row check on the location selecting its place, in the store before
+the write, a reference parameter's root read from the entry store. -/
 theorem matchedNodeWrite {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : Program Ty}
     {fn j : Nat} {c : Ctx Ty} {st : AState Ty} {node : Node Ty}
-    {val : Valuation} {store : Store} {act : ActId} {dest : Option Place} {as : List Access}
+    {val : Valuation} {entry : Store} {before : Nat → Option Store} {act : ActId} {dest : List Place}
+    {as : List Access}
     (hn : nodeAt? tc prog pr fn j = some (c, st, node)) (hr : rowsCover tc pr prog = true)
-    (hm : accessesMatch c.tc val store act dest as (nodeAccesses c st node.evs) = true)
+    (hm : accessesMatch c.tc val entry before act dest as (nodeAccesses c st node.evs) = true)
     {a : Access} (ha : a ∈ as) (hw : a.writes = true) :
     ∃ s ∈ nodeAccesses c st node.evs, a.kind = s.kind ∧
       ∃ l ∈ s.locs, underRow c.tc c.proves c.body.row true l = true ∧
-        concretizesB c.tc val store act l a.place = true := by
+        ∃ now, concretizesB c.tc val (formationStore entry now act l.known.root) act l a.place = true := by
   exact matchedWrite hm (nodeAccessesUnderRow hn hr) ha hw
 
 end
@@ -186,7 +191,8 @@ private theorem prefixCovers {p : RPlace Ty} {q : Place}
 private theorem selectedEntry {pr : Query Ty → Bool} {row : List RowEntry} {l : Loc Ty} {a : Place}
     (hu : underRow tc pr row true l = true) (hc : concretizesB tc val st act l a = true)
     (ho : OutsideActivation act a) :
-    ∃ e ∈ row, e.cat = .writes ∧ ∃ r ∈ selPlaces tc val st act e.path.place, r.covers a = true := by
+    ∃ e ∈ row, e.cat = .writes ∧ l.known.root = .refParam e.path.param ∧
+      ∃ r ∈ selPlaces tc val st act e.path.place, r.covers a = true := by
   obtain ⟨q, hq, hqa⟩ := knownCovers hc
   unfold underRow at hu
   obtain ⟨hd, hrow⟩ := Bool.and_eq_true_iff.mp hu
@@ -199,9 +205,9 @@ private theorem selectedEntry {pr : Query Ty → Bool} {row : List RowEntry} {l 
   have hroot : l.root = .refParam x := by cases l <;> exact hx
   rw [hroot] at hrow
   obtain ⟨e, he, hentry⟩ := List.any_eq_true.mp hrow
-  simp only [Bool.and_eq_true, Bool.not_true, Bool.false_or, beq_iff_eq] at hentry
-  obtain ⟨⟨⟨_, hw⟩, _⟩, hj⟩ := hentry
-  refine ⟨e, he, hw, ?_⟩
+  simp only [entryCovers, Bool.and_eq_true, Bool.not_true, Bool.false_or, beq_iff_eq] at hentry
+  obtain ⟨⟨⟨hp, hw⟩, _⟩, hj⟩ := hentry
+  refine ⟨e, he, hw, by rw [hx, hp], ?_⟩
   rw [ov_judge_same hj]
   obtain ⟨r, hr, hrq⟩ := prefixCovers hnd hq (e.path.place (Ty := Ty)).steps.length
   exact ⟨r, hr, ov_covers_trans hrq hqa⟩
@@ -231,6 +237,11 @@ private theorem rowStepsTarget (steps : List RowStep) (o : Option Sel) {q : Plac
     obtain ⟨r, hr, rfl⟩ := ih (ovStep tc val st o s.toStepR) h
     obtain ⟨p, hp, rfl⟩ := rowStepTarget s o hr
     exact ⟨p, hp, by simp [Place.below]⟩
+
+private theorem rowPathSame {st' : Store} (path : RowPath)
+    (h : st.root? (.binding act (entryName path.param)) = st'.root? (.binding act (entryName path.param))) :
+    selPlaces tc val st act path.place = selPlaces tc val st' act path.place := by
+  rw [ov_selPlaces, ov_selPlaces, row_path_selection_eq path h]
 
 /-- Every successful selection comes from a held target. This direction
 also handles the empty row path of a range, which selects its elements. -/
@@ -272,11 +283,13 @@ private theorem stepWriteCover {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : 
   obtain ⟨_, _, _, _, _, hrows, _⟩ := hreal
   unfold stepActs at hacts
   simp only [Bool.and_eq_true] at hacts
-  obtain ⟨_, _, _, l, _, hu, hc⟩ := matchedNodeWrite hat hrows hacts.1.2 ha hw
+  obtain ⟨_, _, _, l, _, hu, now, hc⟩ := matchedNodeWrite hat hrows hacts.1.2 ha hw
   obtain ⟨b', hb', _, _, rfl⟩ := nodeAt?_some hat
   rw [hb] at hb'
   obtain rfl := Option.some.inj hb'
-  obtain ⟨e, he, hcat, q, hq, hqa⟩ := selectedEntry hu hc ho
+  obtain ⟨e, he, hcat, hroot, q, hq, hqa⟩ := selectedEntry hu hc ho
+  rw [hroot, rowPathSame (st := formationStore m.store now f.act (.refParam e.path.param)) (st' := m.store) e.path
+    (Store.root?_setRoot_self _ _ _)] at hq
   exact ⟨e, he, hcat, q, hq, belowEntry e.path hq, hqa⟩
 
 theorem writesUnderRow : WritesUnderRow := by

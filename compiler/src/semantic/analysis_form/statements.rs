@@ -828,6 +828,12 @@ impl Builder<'_> {
             };
             self.offer(&target.node_path)?;
             let root = self.binding_root(target.binding)?;
+            #[cfg(test)]
+            let root = if self.retain_atomic_state {
+                self.root(IrRootKey::Storage(super::super::CheckedPlaceRoot::Binding(target.binding)))?
+            } else {
+                root
+            };
             self.introduce(root, target_node);
             let new_content = self.content_value(root)?;
             self.emit(
@@ -842,6 +848,19 @@ impl Builder<'_> {
                 },
             );
             self.set_content(root, new_content);
+            #[cfg(test)]
+            if self.retain_atomic_state && self.is_holder(target.binding) {
+                let state = self.borrow(
+                    super::roots::Parts { base: root, steps: Vec::new(), possible: vec![root] },
+                    target.referent,
+                    target_node,
+                    false,
+                    super::super::CheckedMode::Reference,
+                    None,
+                    Vec::new(),
+                )?;
+                self.rebind(target.binding, state, target_node, true)?;
+            }
         }
         if let Some(guard) = guard {
             let guard = self.expression(guard, node)?;
