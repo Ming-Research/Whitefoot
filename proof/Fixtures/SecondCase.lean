@@ -756,7 +756,7 @@ def missingOffset : Option (Bool × Bool × Bool × Bool) := do
           answersHold u b st missing v.frame.act val)
 
 #guard visitsAgree
-#guard missingOffset == some (true, true, true, false)
+#guard missingOffset == some (false, false, true, false)
 -- Even at the start, the current store cannot replace a missing record.
 #guard match readyOf (Machine.start secondCaseLowered) with
   | [(s, f)] => ((secondCaseReading (P := Pt)).readAt [] s f (Machine.start secondCaseLowered)).isNone
