@@ -25,6 +25,7 @@ fn rule_of(refusal: &str) -> Option<&str> {
 
 #[test]
 fn the_redundancy_judgments_repeat_over_the_corpus() {
+    let _reader_time = super::kernel_corpus::CorpusReaderTime::start();
     let mut differing = Vec::new();
     let mut rows = vec!["case\tactive\tredundant\tadmitted\tnot_posed\tstopped\tfound".to_owned()];
     let (mut redundant, mut admitted, mut stopped) = (0, 0, 0);

@@ -891,6 +891,7 @@ const EXPECTED_LIMITS: [(&str, &str, Limit); 3] = [
 /// compiler-limit stops, for the research record.
 #[test]
 fn every_relation_the_active_checker_forms_the_new_formation_forms() {
+    let _reader_time = super::kernel_corpus::CorpusReaderTime::start();
     let cases = relation_cases();
     assert!(cases.len() > 1000, "the corpus is read: {} cases", cases.len());
     // The one shared check of every case; a case that writes no relation
