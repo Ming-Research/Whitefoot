@@ -385,9 +385,10 @@ RowPrefixBindings L4 proved rowPrefixBindings
 RowPrefixReferences L4 proved rowPrefixReferences
 RowPrefixWindows L4 proved rowPrefixWindows
 RowPrefixCorrespondence L4 open
-# Part 5c4d, OwnProofs/Interface.lean and OwnProofs/RowEdit.lean.
+# Part 5c4d, OwnProofs/Interface.lean, OwnProofs/RowEdit.lean and OwnProofs/RowBinding.lean.
 # The access proof takes RowEditWalk as a premise.
-RowBindingShares L4 open
+FramesDistinct L4 open
+RowBindingShares L4 proved RowBinding.rowBindingShares
 RowEditWalk L4 proved RowEdit.rowEditWalk
 RowEditShares L4 open
 # Part 5c4e, OwnProofs/RowShares.lean

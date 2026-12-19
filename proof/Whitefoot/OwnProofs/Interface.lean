@@ -1855,11 +1855,21 @@ def RowEditWalk : Prop :=
       wordsKept tc val s act h.name a w = true ∧ w.observations tc val act G s u a ∧
       w.Witness tc val act G u rt b h)
 
+/-- The frames of a reached strand's stack that share the running frame's
+activation are that frame. `stackRootTy` finds the declared type of an atomic
+state by searching every frame of the stack for a binder holding it, so a
+write to a binding of the running activation changes the declared types of
+the stack's roots only if another frame has that activation. -/
+def FramesDistinct : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (s : StrandId)
+    (st : Strand P) (f : Frame P), R.Reached m → RunningFrame R.code R.env m s st f →
+    ∀ g ∈ st.frames, g.act = f.act → g = f
+
 /-- Use the pre-event witnesses, including the old value of a name
 being rebound. Each valid new holder gets one coherent witness after
 the event, extending the source chosen in the common snapshot. -/
 def RowBindingShares : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty)
+  FramesDistinct → ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty)
     (pre : List (Ev Ty)) (e : Ev Ty) (s s' : Store) (prior later : List RowEvent) (G : TargetMap),
     let val := d.R.val d.m d.f
     let a := d.captures pre
@@ -1948,7 +1958,7 @@ def RowCallApart : Prop :=
 boundary. Its tests for the final survivors apply to an arbitrary
 `RowSelected` witness, even if a different location supplied sharing. -/
 def RowSharingInduction : Prop :=
-  RowComparisonSound → RowPrefixCorrespondence → RowBindingShares → RowEditShares →
+  FramesDistinct → RowComparisonSound → RowPrefixCorrespondence → RowBindingShares → RowEditShares →
     (∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty) (G : TargetMap),
       targetsShared d.R.tc (d.R.val d.m d.f) d.m.store (d.R.rootTy d.st.frames d.m.store) d.b d.f.act G d.input = true →
       ∀ pre s prior, d.boundary pre s prior →
