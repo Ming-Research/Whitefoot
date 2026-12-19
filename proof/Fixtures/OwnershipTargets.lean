@@ -1517,7 +1517,8 @@ private def wrappedTakeAccesses : Bool :=
 /-! ## The second write of an exchange [OP-11]
 
 The patched code intentionally gives an exchange a whole ring and a slot of
-that ring. The first write installs a ring of the declared type, and may
+that ring, so the program misses exactly the typing of its two places as one
+type [OP-11] (`callsTyped`) and meets every other premise. The first write installs a ring of the declared type, and may
 advance its head. The second write either uses the slot read earlier or
 uses the slot selected by the changed head. -/
 
@@ -1547,9 +1548,9 @@ private def exchangeSlots (L : Lowered) : Option (Bool × Bool × Bool) := do
   let (_, _, .ok _ events _) ← stepAt L (0, 1) | none
   let [p, q, w, x] := (RowEvent.accesses events).drop 2 | none
   guard (p.kind == .read && q.kind == .read && w.kind == .write && x.kind == .write && p.place == w.place)
-  return (premisesHold L, q.place == x.place, (firstUnrealized L).isNone)
+  return (missesOnly L ["callsTyped"], q.place == x.place, (firstUnrealized L).isNone)
 
-#eval expectEq "exchange: premises, second operand at the same address, realization"
+#eval expectEq "exchange: premises but the equal types, second operand at the same address, realization"
   ([exchangeSlot 0 0, exchangeSlot 1 0, exchangeSlot 1 1].map exchangeSlots)
   [some (true, true, true), some (true, true, false), some (true, false, false)]
 
