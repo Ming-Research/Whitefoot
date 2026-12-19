@@ -463,6 +463,16 @@ theorem TargetsLive.event {a : AState Ty} (ha : TargetsLive a) (c : Ctx Ty) {pro
   | pop => exact ha.pop _ _ _
   | share => exact ((ha.leaves _ _).write _ _).bind _
   | scopeExit => exact ha.scopeExit _ _ _
+  | start => exact ha.leaves _ _
+  | join => exact ha
+  | joinOne | handle => exact (ha.write _ _).bind _
+  | atomicBegin x h g =>
+    apply ha.bindRef x
+    intro l hl y hy
+    simp only [List.mem_singleton] at hl
+    subst hl
+    cases hy
+  | atomicEnd => exact ha.invalidate _ _ _
 
 theorem TargetsLive.events {a : AState Ty} (ha : TargetsLive a) (c : Ctx Ty) {prog : Program Ty} {fn : Nat}
     (es : List (Ev Ty)) (hf : ∀ e ∈ es, EvFormed c prog fn e) :
@@ -510,6 +520,26 @@ theorem ValidTargets.edges {es : List (List (Holder Ty))} (h : ∀ xs ∈ es, Va
   | cons xs es =>
     exact fold_inv (ValidTargets P) (h xs List.mem_cons_self)
       (fun _ g ys hy => g.join (h ys (List.mem_cons_of_mem _ hy)))
+
+/-- A location a loop head's conversion holds of a holder has the root of one
+the holder held (`Holder.atHeader`) [REF-1]. -/
+theorem atHeader_root_mem {h : Nat} {rb : List String} {x : Holder Ty} {l : Loc Ty}
+    (hl : l ∈ (x.atHeader h rb).targets) : ∃ u ∈ x.targets, l.root = u.root := by
+  unfold Holder.atHeader at hl
+  split at hl
+  · obtain ⟨u, hu, rfl⟩ := List.mem_map.mp (List.mem_eraseDups.mp hl)
+    exact ⟨u, hu, root_atHeader _ _ _⟩
+  · exact ⟨l, hl, rfl⟩
+
+theorem ValidTargets.atHeader {Q : SRoot → Prop} (hx : ValidTargets (fun z => Q z.root) xs) (h : Nat)
+    (rb : List String) : ValidTargets (fun z => Q z.root) (xs.map (Holder.atHeader h rb)) := by
+  intro x hm hv z hz
+  obtain ⟨e, he, rfl⟩ := List.mem_map.mp hm
+  rw [Holder.atHeader_invalid] at hv
+  obtain ⟨u, hu, hr⟩ := atHeader_root_mem hz
+  show Q z.root
+  rw [hr]
+  exact hx e he hv u hu
 
 /-- A holder valid on entry to a loop head holds what the entering edges
 give it, or locations its summary contributes, whose roots the header holds
@@ -578,7 +608,9 @@ theorem entry_input_live (c : Ctx Ty) (ps : List (AState Ty)) (summary : List (H
   · intro h hm hv z hz y hy
     obtain ⟨e, he, _, ht⟩ := enter_live hm hv
     rcases ht z hz with h1 | h1
-    · exact absurd hy (entry_targets e he z h1 y)
+    · obtain ⟨e0, he0, rfl⟩ := List.mem_map.mp he
+      obtain ⟨u, hu, hr⟩ := atHeader_root_mem h1
+      exact absurd (hr.symm.trans hy) (entry_targets e0 he0 u hu y)
     · exact h1 y hy
   · rename_i hne
     simp [hc0] at hne
@@ -603,7 +635,7 @@ theorem input_live (c : Ctx Ty) {ps : List (AState Ty)} (summary : List (Holder 
     · intro h hm hv z hz y hy
       obtain ⟨e, he, hev, ht⟩ := enter_live hm hv
       rcases ht z hz with h1 | h1
-      · exact hjoin e he hev z h1 y hy
+      · exact (hjoin.atHeader c.node (reboundAt c.body c.node)) e he hev z h1 y hy
       · exact h1 y hy
     · exact hjoin
 
