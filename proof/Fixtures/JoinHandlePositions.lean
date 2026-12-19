@@ -639,6 +639,7 @@ theorem available : JoinAvailable prog takeEnv anyValue (mach readyS) starterId 
   reach := by decide +kernel
   apart := by show List.Pairwise _ []; exact .nil
   targets := fun cl hcl => by simp [site] at hcl
+  entries := fun cl hcl => by simp [site] at hcl
   children := by
     intro z hz
     simp only [List.mem_singleton] at hz
