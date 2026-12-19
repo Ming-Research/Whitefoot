@@ -199,10 +199,14 @@ private def secondElement : Program :=
 #guard checkF secondElement == [refused (cat 121 130) .element]
 
 -- Direct and function-argument exchanges share the declaration's
--- first placement refusal with all other applications.
+-- first placement refusal with all other applications. The function
+-- parameter declares the exchange's row, so the raw `swap` refines it
+-- [FN-4].
 private def withExchanges (body : List StmtW) (results : List Param := [unitResult]) : Program :=
   let refs : List Param := ["first", "second"].map fun x => { name := x, kind := "&", ty := arrayW }
-  let sig : FnSigW := { params := refs, results := [unitResult], row := [.lit "pure"] }
+  let sig : FnSigW :=
+    { params := refs, results := [unitResult]
+      row := [.lit "writes", .binder "first", .lit "writes", .binder "second"] }
   constructed [unitGeneric "apply" [{ name := "exchange", kind := "fn", fnSig := some sig }] 40 [] refs,
     .decl (fnView "f" { params := refs, results, row := [.lit "pure"] } body (cat 80 100)), mainWith []]
 
