@@ -545,6 +545,23 @@ def mismatches (facts : List (Nat × Query String)) : List (Pt × Query String) 
 #guard analysesAgree (prOfStates secondCaseDerives secondCaseProg secondCaseStateAt) secondCaseFacts
 #guard secondCaseDecision.accepts
 
+-- The page-count question of OP-4 is the offset below the page count measure
+-- of the base, only where the base's type has that measure [TYPE-12]. The
+-- array of this program has `len` alone, so the question owes nothing there.
+private def pageCountBase : Option (Term × MT) := some (.name "w", MT.owned (.int 64 false))
+
+#guard match pageCountObligation { secondCaseStateSetting with hasMeasure := fun _ m => m == "pages.len" }
+    (some (.name "k")) pageCountBase with
+  | some (.entails [] (.rel (.cmp .lt (.name "k") (.measure (.name "w") "pages.len")))) => true
+  | _ => false
+#guard match pageCountObligation secondCaseStateSetting (some (.name "k")) pageCountBase with
+  | none => true
+  | _ => false
+#guard match pageCountObligation { secondCaseStateSetting with hasMeasure := fun _ m => m == "pages.len" }
+    none pageCountBase with
+  | none => true
+  | _ => false
+
 /-! ## Read the ready activations of the lowered execution -/
 
 /-- The frame, with the arrival read at its index in the walk [STATE-1]. -/
