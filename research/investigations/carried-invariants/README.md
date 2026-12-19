@@ -97,6 +97,53 @@ ordering within a site separate from DIAG-4 selection across sites.
 Preserve DER-2 ceilings and PRF-2 lookups. A grouped representation
 that expands at the next consumer has only saved representation work.
 
+## Where each comparison runs
+
+Decided on 2026-12-19, before any comparison of the arms ran.
+
+The checker consumes the carried list one item at a time at each boundary
+position ([boundary](../../../compiler/src/semantic/kernel/invariant/boundary.rs)).
+An arm whose ordered list equals the walk's list therefore gives the same
+facts, goals and answers there. Only a grouping that changes what the walk
+consumes needs a comparison inside the checker.
+
+The compiler takes part in two ways only:
+
+- **Extraction.** For every boundary position of every recorded function
+  instance, dump the owned-part graph of the root type, in the shape of the
+  model's `CarryInputs` ([model](../../../proof/Whitefoot/Carried.lean)),
+  with the walk's ordered list for that root.
+- **Calibration.** Run one sweep of the boxed fork, with and without a
+  leaf declaration, through the real walk and the compiler's derivation.
+
+The arms, thresholds, synthetic matrix and transitions run on the dumps in
+a research program that is independent of the compiler. Three oracles
+check that program:
+
+- the walk's list on every extracted root;
+- the model's executable `carried`, on the small graphs;
+- the closed forms.
+
+The calibration sweep fails the linearity hypothesis if, from one depth to
+the next once M is positive, any of the following grows by more than 2.2
+times when M doubles:
+
+- lifting work;
+- entry facts;
+- call goals;
+- the derivation's work counters;
+- allocation requests or bytes.
+
+In the empty variant, the walk's lifting, facts, goals and derivation work
+must stay zero. Its prefix count is expected to be 5·2^n−3, and that is
+the baseline the pruning arms must remove. A pruning arm fails if any of
+its counters on the empty variant grows by more than 1.2 times per added
+level.
+
+The model stops a path before any repeated type instance; the walk stops
+only before a repeated nominal. Record where this changes prefix counts or
+items.
+
 ## First CI sample
 
 Compare recording the existing source walk with replay on the same
