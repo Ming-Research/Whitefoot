@@ -534,7 +534,7 @@ long. -/
 def bindingCycles (decls : List (NameScope × DeclView)) : List Staged :=
   let refOf (sc : NameScope) (d : DeclView) : DeclRef := .decl sc.m d.name
   let deps (r : DeclRef) : List DeclRef :=
-    ((decls.find? fun (sc, d) => refOf sc d == r).map fun (sc, d) => bindingDeps sc d).getD []
+    ((decls.find? fun (sc, d) => d.kind == .binding && refOf sc d == r).map fun (sc, d) => bindingDeps sc d).getD []
   decls.filterMap fun (sc, d) =>
     let succ := (deps (refOf sc d)).eraseDups
     if d.kind == .binding then
