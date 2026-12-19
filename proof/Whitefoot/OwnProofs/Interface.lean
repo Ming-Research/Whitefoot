@@ -268,7 +268,7 @@ def stepsFrom (tc : TypeCells Ty) (val : Valuation) (store : Store) (sel : Sel) 
 
 /-- Whether location `l` of a reference `held` reads below its target under
 the map `G`. A cover requires a well-formed starting selection whose suffix
-steps (`stepsFrom`) give exactly the reference. A path always qualifies. -/
+steps (`stepsFrom`) match the held capture. A path always qualifies. -/
 def Loc.readsBelow (tc : TypeCells Ty) (val : Valuation) (store : Store) (G : TargetMap) (l : Loc Ty)
     (held : Held) : Bool :=
   match l with
@@ -277,7 +277,7 @@ def Loc.readsBelow (tc : TypeCells Ty) (val : Valuation) (store : Store) (G : Ta
     match G t with
     | some sel => sel.wellFormed &&
       match stepsFrom tc val store sel suf with
-      | some s => held.selects s
+      | some s => (held.targets).any fun ts => s.matchesCapture suf ts held.base
       | none => false
     | none => false
 
@@ -522,18 +522,66 @@ def wordsKept (tc : TypeCells Ty) (val : Valuation) (before : Store) (act : ActI
   a.kind == .read ||
     !(a.place.covers (Place.binding act name) || (selectionReads tc val before act w.loc).any a.place.covers)
 
+/-- The descriptor words, `len`, `head` and `cap`, in store `s`, of each
+storage a cover location's selection `w` holds a slot of, and of its range's
+base: those that count the slot filled [WIN-1]. A place counts as a storage
+only where its type there, from the roots' declared types `rt`, is one
+(`RowEdit.storageAt`), since a record's fields can sit at the offsets of a
+storage's words and slots. A path location's storages are read at their words
+(`selectionReads`), and a slot that is itself a parameter's entry target is
+the caller's to keep filled. -/
+def slotWords (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (w : RowSelection Ty) : List Place :=
+  let words := fun (q : Place) =>
+    if (RowEdit.storageAt tc s rt q).isSome then [q.below [Layout.len], q.below [Layout.head], q.below [Layout.cap]]
+    else []
+  match w.loc with
+  | .path _ => []
+  | .cover .. =>
+    (w.targets.flatMap fun q =>
+      match q.path.reverse with
+      | _ :: k :: rest => if k == Layout.slots then words ⟨q.root, rest.reverse⟩ else []
+      | _ => []) ++ w.held.base.toList.flatMap words
+
+/-- Whether access `a`, made in store `before`, writes no descriptor word of a
+storage the selection `w` holds a slot of through a cover, nor of its range's
+base (`slotWords`), so the slot stays counted filled. -/
+def slotWordsKept (tc : TypeCells Ty) (before : Store) (rt : Root → Option Ty) (a : Access)
+    (w : RowSelection Ty) : Bool :=
+  a.kind == .read || !(slotWords tc before rt w).any a.place.covers
+
 /-- Whether access `a` keeps a selection of reference variable `name`: it
-passes the REF-2 tests (`keepsTests`) and writes neither the variable's
-binding nor a place the selection is read at (`wordsKept`). Among the events
-of a node only an end take writes a descriptor word, its `len`, and it ends
-every reference into its window [OP-10], so a run of an accepted program
-meets the second test wherever it meets the first; an operation that places
-a value at a window's end, were it an event of a node, would write a `len`
-that keeps every live subscript below it, and this test would then admit such
-a write. -/
-def keepsAccess (tc : TypeCells Ty) (val : Valuation) (before : Store) (act : ActId) (strand origin : StrandId)
-    (name : String) (a : Access) (w : RowSelection Ty) : Bool :=
-  keepsTests strand origin a w && wordsKept tc val before act name a w
+passes the REF-2 tests (`keepsTests`), writes neither the variable's
+binding nor a place the selection is read at (`wordsKept`), and writes no
+descriptor word of a storage a cover selects a slot of, or of a cover's range
+base, typed by the roots' declared types `rt` (`slotWordsKept`). Among the
+events of a node only an end take writes a descriptor word, its `len`, and it
+ends every reference into its window [OP-10], and a write of a whole storage
+fails the first test, so a run of an accepted program meets the second and the
+third tests wherever it meets the first; an operation that places a value at a
+window's end, were it an event of a node, would write a `len` that keeps every
+live subscript below it, and the second test would then admit such a write. -/
+def keepsAccess (tc : TypeCells Ty) (val : Valuation) (before : Store) (rt : Root → Option Ty) (act : ActId)
+    (strand origin : StrandId) (name : String) (a : Access) (w : RowSelection Ty) : Bool :=
+  keepsTests strand origin a w && wordsKept tc val before act name a w && slotWordsKept tc before rt a w
+
+/-- Whether place `q` of store `s`, where it is a slot of a storage (its path
+ends in the slots component and an offset, under a place of a storage type
+from the roots' declared types `rt`, `RowEdit.storageAt`), is among that
+storage's filled slots by its descriptor: the offsets below `filledEnd`
+through the subscript cell's slot map, as `windowShapedExcept` reads them
+[WIN-1]. Any other place passes. -/
+def slotFilled (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (q : Place) : Bool :=
+  match q.path.reverse with
+  | j :: k :: rest =>
+    if k != Layout.slots then true else
+    let base : Place := ⟨q.root, rest.reverse⟩
+    match RowEdit.storageAt tc s rt base with
+    | none => true
+    | some t =>
+      match descriptor s base with
+      | some (n, h, c) => ((offsets 0 (filledEnd tc t n c)).map ((tc.subscript t).slot h c)).contains j
+      | none => false
+  | _ => true
 
 /-- The places a row of activation `act` of body `b` may leave without a value
 of its type's shape outside the activation: the places `dests` its control
@@ -1119,14 +1167,17 @@ end RowSelected
 
 /-- The access keeps the selection `w` of reference variable `h`
 (`keepsAccess`): it passes REF-2's tests for the places selected and a
-range's path, a marked consumption read as the trace reads it, and writes
+range's path, a marked consumption read as the trace reads it, writes
 neither `h`'s binding nor a place the selection is read at in the store it is
-made in (`selectionReads`). Part 5 proves it of an access after the last
-binding of a reference the analysis keeps valid, the second clause from
-[TYPE-2]'s measures and [OP-10]'s end take, and part 6 reads it of stores
+made in (`selectionReads`), and writes no descriptor word of a storage a
+cover selects a slot of, or of a cover's range base (`slotWordsKept`), so the
+slot stays counted filled. Part 5 proves it of an access after the last
+binding of a reference the analysis keeps valid, the second and third clauses
+from [TYPE-2]'s measures and [OP-10]'s end take, and part 6 reads it of stores
 alone. -/
 def RowAccess.Keeps {d : RowRun C P Ty} (x : RowAccess d) (h : Holder Ty) (w : RowSelection Ty) : Prop :=
-  keepsAccess d.R.tc (d.R.val d.m d.f) x.before d.f.act d.strand (d.m.originOf d.strand) h.name x.access w = true
+  keepsAccess d.R.tc (d.R.val d.m d.f) x.before (d.R.rootTy d.st.frames x.before) d.f.act d.strand
+    (d.m.originOf d.strand) h.name x.access w = true
 
 /-- The static access the access matches, by the witnesses of
 `RowAccess.Matched`, has a location that is a cover of a target identity one
@@ -1203,13 +1254,31 @@ def RowEntryHolder : Prop :=
 /-- The last binding of a valid output holder establishes its selection,
 bounds, existence, trace validity and typed position, and the shape of what
 it selects outside the activation (`RowSelected`) [REF-1, REF-2, REF-4, OP-4,
-TYPE-2]. Item 921 proves it, the typed position of a payload selection from
-the variant the scrutinee holds. -/
+TYPE-2]. Item 1516 proves it, with `RowBindingOccupied`, the typed position of
+a payload selection from the variant the scrutinee holds. -/
 def RowLastBinding : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
     ∀ (x : RowAccess d.toRowRun) (h : Holder Ty), x.Matched → x.Survives h →
     BindsRoot (.binding d.f.act h.name) x.added →
     ∃ w, RowSelected d.toRowRun h x.after (x.prior ++ x.added) w
+
+/-- At the last binding of a valid output holder, as in `RowLastBinding`,
+each place its selection holds that is a slot of a storage in the activation,
+or strictly under a target a parameter its row reaches was passed on entry
+(`rowHoles` with no destination), is among the storage's filled slots by its
+descriptor in the store the binding leaves (`slotFilled`) [WIN-1, OP-4]. A
+path location's selection gives it by `RowSelected`'s own bounds, which read
+the descriptor at each slot step of the known path; its content is a slot
+below a cover's known prefix, which a selection through another reference
+reaches. Item 1516 proves it. -/
+def RowBindingOccupied : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
+    ∀ (x : RowAccess d.toRowRun) (h : Holder Ty) (w : RowSelection Ty), x.Matched → x.Survives h →
+    BindsRoot (.binding d.f.act h.name) x.added →
+    RowSelected d.toRowRun h x.after (x.prior ++ x.added) w →
+    ∀ q ∈ w.targets,
+      (outsideAct d.f.act q = false ∨ ∃ t ∈ rowHoles d.m.store d.b d.f.act [], t.covers q = true ∧ t ≠ q) →
+      slotFilled d.R.tc x.after (d.R.rootTy d.st.frames x.after) q = true
 
 /-! ### Part 4b (#1013), ownership after a row -/
 
@@ -1224,8 +1293,11 @@ def RowOwnersLive : Prop :=
 
 /-- If the analysis keeps a holder valid, a matching access after its
 last binding invalidates neither a selected place nor its range path, and
-writes neither the holder's binding nor a place its selection is read at
-(`RowAccess.Keeps`) [REF-2, REF-4, OP-12, TYPE-2, OP-10]. Item 1139 proves
+writes neither the holder's binding, a place its selection is read at, nor a
+descriptor word of a storage a cover selects a slot of or of a cover's range
+base (`RowAccess.Keeps`) [REF-2, REF-4, OP-12, TYPE-2, OP-10, WIN-1]: only an
+end take writes such a word, and it ends every reference into its window,
+while a write of a whole storage fails REF-2's tests. Item 1139 proves
 it, with the case of two covers of one target identity (`RowCoversApart`) as
 a premise that part 5c proves. -/
 def RowInvalidationSound : Prop :=
@@ -1357,7 +1429,8 @@ def Loc.selectsUnder (tc : TypeCells Ty) (val : Valuation) (now : Store) (act : 
   match l with
   | .path _ => True
   | .cover _ t suf => .deref ∉ suf ∧ ∃ start, G t = some start ∧ start.wellFormed = true ∧
-      stepsFrom tc val now start suf = some x
+      ∃ walk, stepsFrom tc val now start suf = some walk ∧
+        walk.matchesCapture suf x.places x.base? = true
 
 /-- A question may be on the full path, a cut of its known prefix,
 or the filled part appended to the window. In that last case the result
@@ -1824,7 +1897,9 @@ def RowBindingShares : Prop :=
 /-- No final survival hypothesis. The holder may be ended or rebound
 in the very next event. For a pop the tests protect the last slot and
 the later length write separately. A marked take uses the write test.
-Neither the tests nor the equality of descriptors are inputs. -/
+Neither the tests nor the equality of descriptors are inputs. The access
+kept (`RowAccess.Keeps`) also writes no descriptor word of a storage a cover
+selects a slot of, nor of a cover's range base (`slotWordsKept`). -/
 def RowEditShares : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty)
     (pre : List (Ev Ty)) (e : Ev Ty) (s : Store) (prior : List RowEvent) (G : TargetMap)
@@ -1908,8 +1983,8 @@ def RowSharingInduction : Prop :=
 /-! ### Part 6, preservation under an access that ends no selection
 
 Item 923 restated parts 4 to 6 (`RowAccess.Matched`, `RowSelected`,
-`RowAccess.Keeps`); item 1136 proves `RowSelectionKept`, and item 1137
-`RowHeldFit`. -/
+`RowAccess.Keeps`); item 1136 proves `RowSelectionKept`, item 1518
+`RowHeldFit` and item 1519 `ValidRootsLive`. -/
 
 /-- A non-invalidating access after the holder's last binding keeps the
 same selection and its bounds, existence, validity and typed position, and
@@ -1926,13 +2001,29 @@ def RowSelectionKept : Prop :=
 declared referent or element type's shape, but at the place the control
 writes later, where the values the frame holds fit (`fitsIn`): within the
 activation as parts of live bindings, at the entry targets as parts of them,
-and elsewhere as `RowSelected` holds [REF-4, WIN-1, OP-12]. -/
+and elsewhere as `RowSelected` holds [REF-4, WIN-1, OP-12]. Part 6c2: item
+1518 proves it from part 4a's fits, item 1516's selection and occupancy at a
+last binding, part 5b's `RowInvalidationSound`, and `ValidRootsLive`. -/
 def RowHeldFit : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
     ∀ (h : Holder Ty) (w : RowSelection Ty), h ∈ d.output.holders → h.invalid = none →
     RowSelected d.toRowRun h d.store d.events w →
     fitsIn d.R.tc d.store d.b d.f.act d.ctl.pendingDest d.output = true →
     heldFits d.R.tc d.store d.ctl.pendingDest d.b h.name w.held = true
+
+/-- Part 6c3: on entry to or after node `j` of function `fn` of an accepted,
+formed program, a valid reference variable's location rooted at an own-mode
+binding of the function has that binding live in the analysis's state
+[REF-1, REF-2]. Item 1519 proves it; item 1518 takes it at a row's states
+(`d.input`, `d.output`), where a value the binding held no longer fits once
+the binding is dead. -/
+def ValidRootsLive : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (fn j : Nat) (b : Body Ty)
+    (a : AState Ty),
+    accepted R.tc R.pr R.prog = true → programFormed R.tc R.pr R.prog = true → R.prog[fn]? = some b →
+    (R.stateAt fn j = some a ∨ R.outAt fn j = some a) →
+    ∀ h ∈ a.holders, h.invalid = none → ∀ l ∈ h.targets, ∀ x, l.root = .binding x →
+      b.isOwn x = true → x ∈ a.live
 
 /-! ## Edges and waiting frames -/
 
