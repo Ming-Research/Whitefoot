@@ -308,7 +308,10 @@ private theorem pop {g : Frame P} {gs : List (Frame P)}
 result it keeps is a value. -/
 theorem complete (r : RowStart m u a f []) (data : Built m u a v) (res : Option Held)
     (owned : ∀ val, res = some val → val.targets = none) :
-    Move m u (v.setStrand { a with steps := a.steps + 1, completed := true, frames := [],
+    Move m u (v.setStrand { a with
+      steps := a.steps + 1
+      completed := true
+      frames := []
       result := res }) a.id := by
   have stage := data.stage r.cur.state.index
   refine r.cur.finish stage (r.cur.running (by simp [Stack]) r.mode rfl rfl rfl rfl rfl owned
@@ -815,12 +818,15 @@ private theorem produceMove (facts : MemberFacts c env J V den T last) {s : Stra
     have args := (cur.base.emit _ (by simp [Checks])).pairs (pairsLocal places cur.ok.copies argVals) hw
     have marked := args.mark
     have stage := marked.stage cur.state.index
-    have ok : StrandOK m { a with mode := .host k dest writes pt (some (env.inputs.hostOutcome a.origin k)) } := by
-      refine ⟨cur.ok.frames, cur.ok.copies, ?_, by simp, cur.ok.resultTo, cur.ok.result⟩
+    let resumed : Strand P :=
+      { a with mode := .host k dest writes pt (some (env.inputs.hostOutcome a.origin k)) }
+    have ok : StrandOK m resumed := by
+      refine ⟨cur.ok.frames, cur.ok.copies, ?_, by simp [resumed], cur.ok.resultTo, cur.ok.result⟩
       intro k' p ws pt' produced eq
       cases eq
       exact ⟨target, places, fun val h => by cases h; exact outcome⟩
-    have move := cur.finish stage (cur.noChange stage (cur.known stage) ok
+    have move : Move m u ((x.markHost u.trace.size).setStrand resumed) a.id :=
+      cur.finish stage (cur.noChange (b := resumed) stage (cur.known stage) ok
       (fun p hp => (cur.state.pending a cur.mem p hp).move stage.zero rfl rfl rfl) rfl rfl rfl rfl
       (by simp [Mode.begun])) (.none marked.strands)
     cases run
