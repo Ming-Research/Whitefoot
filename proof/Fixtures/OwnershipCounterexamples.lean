@@ -7212,8 +7212,34 @@ def partLocal (t : T) (part : WinPart) : Lowered :=
         nd [.scopeExit [["w", "r"]]] [3],
         nd [retStatus 0] []] }] }
 
-#guard ["u64", "bool", "Slots<u64>", "Ring<u64>", "Paged<u64>", "Range<u64>", "Array<u64>"].all fun t =>
-  [WinPart.next, .free].all fun part => !callsTyped cells (partLocal t part).prog
+#eval (["next", "free"].zip [WinPart.next, .free]).map fun (n, part) =>
+  (n, ["u64", "bool", "Slots<u64>", "Ring<u64>", "Paged<u64>", "Range<u64>", "Array<u64>"].map fun t =>
+    (t, callsTyped cells (partLocal t part).prog))
+
+/-- A window of one filled slot and one spare slot, so that its part `next`
+and its part `free` each select a slot. -/
+def spareWindow : Owned :=
+  .agg false 0 (Parts.ofList [some (u 1), some (u 2), some (u 0),
+    some (.agg false 0 (Parts.ofList [some (u 7), none]))])
+
+/-- A reference `r` to the window's part `part`, then the end take of the
+window, then a read through `r`. -/
+def partAcrossTake (part : WinPart) : Lowered :=
+  { prog := [{
+      locals := [("w", "Slots<u64>", .own), ("r", "u64", .ref), ("x", "u64", .own)]
+      nodes := [
+        nd [.init "w" (.leaf (lit spareWindow))] [1],
+        nd [.formRef "r" (at_ "w" [.part "Slots<u64>" part])] [2],
+        nd [.pop (B "w") "x"] [3],
+        nd [.read (via "r")] [4],
+        nd [.scopeExit [["w", "r", "x"]]] [5],
+        nd [retStatus 0] []] }] }
+
+#eval (["next", "free"].zip [WinPart.next, .free]).map fun (n, part) =>
+  let L := partAcrossTake part
+  let r := checkRun L
+  (n, fitsTy cells "Slots<u64>" spareWindow, callsTyped cells L.prog, rejectionsOf L, premisesHold L,
+    r.exit, realizedThroughout r, r.rowStatements, r.of "realizes", r.of "RowEventsAgree")
 
 /-- A reference to the whole paged window survives the end take. After
 the slot is emptied, the length write is still to come [OP-10]. -/
