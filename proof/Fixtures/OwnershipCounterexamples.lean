@@ -4972,10 +4972,13 @@ def redirectedFindings (wordsToo : Bool) : Option (List Finding) := do
 location selects another slot: `RowSelectionKept` as first stated was false
 there. The write is at a descriptor word `s`'s selection is read at, so
 `keepsAccess` does not keep it: the clause part 5 proves refuses the access,
-and part 6 does not speak of it. -/
+and part 6 does not speak of it. The cover `r` selects a slot of the same
+ring, so the head word is one that counts `r`'s slot filled, and `keepsAccess`
+keeps `r` neither (`slotWordsKept`). -/
 #eval expectEq "the statements on the redirected write, with REF-2's tests alone and with keepsAccess"
   (redirectedFindings false, redirectedFindings true)
-  (some [("RowSelectionKept", "function 0 node 7: s")], some [("RowInvalidationSound", "function 0 node 7: s")])
+  (some [("RowSelectionKept", "function 0 node 7: s")],
+    some [("RowInvalidationSound", "function 0 node 7: s"), ("RowInvalidationSound", "function 0 node 7: r")])
 
 /-! ### A reference to a slot past `len`
 
@@ -5515,11 +5518,12 @@ def coverWritesBinding : Lowered := swapThroughCover false true
 -- The analysis holds no reference variable live, so the header's summary
 -- of `r`, a cover of `pair`, also holds `r` invalid there [REF-1] and the
 -- exchange through it is refused; node formation refuses the two
--- projections themselves.
+-- projections themselves, and the typing of formations refuses their roots,
+-- a reference variable with no referent step (`slotRootTyped` in `callsTyped`).
 #eval expectEq "field projections without the referent step on both backedges"
   (rejectionsOf coverWritesBinding, validAt coverWritesBinding 0 3 "r",
     programArgsApart cells coverWritesBinding.pr coverWritesBinding.prog &&
-      (premisesMissed coverWritesBinding).isEmpty && coverWritesBinding.prog.all Body.edgesFormed &&
+      premisesMissed coverWritesBinding == ["callsTyped"] && coverWritesBinding.prog.all Body.edgesFormed &&
       scopesClosed cells coverWritesBinding.pr coverWritesBinding.prog &&
       resultsLandDead cells coverWritesBinding.pr coverWritesBinding.prog &&
       rowsOnRefParams coverWritesBinding.prog,
