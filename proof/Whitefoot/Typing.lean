@@ -556,18 +556,11 @@ def MT.subst (σ : List Ty) (ρ : List CArg) : MT → MT
   | .ref (.one t) => .ref (.one (t.subst σ ρ))
   | .ref (.run p e) => .ref (.run p (e.subst σ ρ))
 
-/-- A written argument list after FN-3's expansion, read in the caller, each
-failed lookup emitted in the resolution stage. -/
-def expandedArgs (cx : TCtx) (pt : Point) (site : Site) (ts : List TyW) : TM (Option (List XArg)) := do
-  let (xs, rejs) := expandArgs cx.sc pt site ts
-  for r in rejs do emit .resolution r
-  pure xs
-
 /-- The type and const arguments a written list gives after FN-3's expansion,
-elaborated in the caller. -/
-def writtenCallArgs (cx : TCtx) (pt : Point) (site : Site) (ts : List TyW) : TM (Option (List Ty × List CArg)) := do
-  let xs ← expandedArgs cx pt site ts
-  pure (xs.map fun args => (XArg.types args, XArg.consts args))
+elaborated in the caller. Chapter 6 reports each failed lookup at its
+written use, so the list's own site carries no second report. -/
+def writtenCallArgs (cx : TCtx) (pt : Point) (site : Site) (ts : List TyW) : Option (List Ty × List CArg) :=
+  (expandArgs cx.sc pt site ts).1.map fun args => (XArg.types args, XArg.consts args)
 
 -- spec FN-2 6a11fddbc068b93a
 -- spec FN-2 ed2e6a6162ada269
@@ -798,7 +791,10 @@ or a prelude function's results; an operation's row result (OP-7, part
 L5). Each argument is judged against its parameter. -/
 def callTy (cx : TCtx) (pt : Point) (c : CallW) : TM (Option (List MT) × Bool) := do
   match ← resolveCallee cx pt c with
-  | none => pure (none, false)
+  | none =>
+    -- Each operand's place base is resolved whatever the callee [TYPE-5].
+    checkOperands cx pt c.args
+    pure (none, false)
   | some (.construct id v) =>
     let r ← constructionTy cx pt c id v
     pure (r.map ([·]), true)
@@ -841,9 +837,12 @@ def callTy (cx : TCtx) (pt : Point) (c : CallW) : TM (Option (List MT) × Bool) 
     | some sig =>
       let psc := NameScope.of cx.sc.pr cx.sc.l3 cx.sc.p cx.sc.m cx.sc.f { kind := .func, name := n, header := sig, site := c.site }
       let ps := expandParams psc sig.generics
-      let some xs ← expandedArgs cx pt c.site c.targs | return (none, false)
+      let some xs := (expandArgs cx.sc pt c.site c.targs).1 | do
+        checkOperands cx pt c.args
+        return (none, false)
       if !kindsAgree ps xs then
         emit .semantic (condRej "FN-2" 1 c.site [n, s!"{ps.map XParam.kind}", s!"{xs.map XArg.kind}"])
+        checkOperands cx pt c.args
         pure (none, false)
       else
         for r in boundFaults cx c.site ps xs do emit .semantic r
@@ -858,12 +857,17 @@ def callTy (cx : TCtx) (pt : Point) (c : CallW) : TM (Option (List MT) × Bool) 
         -- the exchange's placement with the other TYPE-9 questions.
         for (_, a) in c.args do discard <| atomTy cx pt a
         pure (some [.owned .unit], false)
-      else pure (none, false)
+      else
+        checkOperands cx pt c.args
+        pure (none, false)
   | some (.source m f d) =>
     let ps := expandParams (NameScope.of cx.sc.pr cx.sc.l3 cx.sc.p m f d) d.header.generics
-    let some xs ← expandedArgs cx pt c.site c.targs | return (none, false)
+    let some xs := (expandArgs cx.sc pt c.site c.targs).1 | do
+      checkOperands cx pt c.args
+      return (none, false)
     if !kindsAgree ps xs then
       emit .semantic (condRej "FN-2" 1 c.site [d.name, s!"{ps.map XParam.kind}", s!"{xs.map XArg.kind}"])
+      checkOperands cx pt c.args
       pure (none, false)
     else
       for r in boundFaults cx c.site ps xs do emit .semantic r
@@ -1093,7 +1097,7 @@ def destrTy (cx : TCtx) (i : Nat) (scope : List Nat) (site : Site) (q : Modules.
         emit .semantic (condRej "TYPE-2" 2 site [id.text])
         pure []
       else
-        let some (ts, cs) ← writtenCallArgs cx (some i) site bare | return []
+        let some (ts, cs) := writtenCallArgs cx (some i) site bare | return []
         note cx.sc id (fun r => .destructure r (binds.map (·.1)) rest) site
         pure (binds.filterMap fun (fld, b) =>
           (decl.fields.find? fun (x : Field) => x.name == fld).map fun (f : Field) =>

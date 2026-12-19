@@ -3323,6 +3323,21 @@ require a single resolution report in each program and its selection
 at the name. The operand sites are [63, 67) and [69, 73). Separate
 checks retain condition 1 and exclude condition 3.
 
+The calls of a source function and of a prelude function with a
+signature, and a destructuring's written list, still reported a
+failed lookup in the list at the whole call or statement, as the
+construction had. `expandArgs` reports only failed type and const name
+lookups, and only at the site it is given. Chapter 6's
+`applicationFaults` walks every name of these lists, which
+`constRoots` lists for each call and destructuring, and reports it at
+its written site. All three readers now use the expansion only to
+decide whether the list can be checked. On the same paths a call that
+yields no signature skipped its operands: a failed expansion, an FN-2
+kind mismatch, a callee whose lookup fails and a prelude function with
+no signature. Each now resolves its operands' place bases
+[TYPE-5 condition 2]. The guards after `missingType` in
+`Fixtures/ConstSources.lean` check each case.
+
 #### The four parts and their shared statements
 
 The split selected for #1379 leaves the executable corrections, regression

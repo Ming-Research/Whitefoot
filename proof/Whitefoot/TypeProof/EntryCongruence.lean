@@ -545,13 +545,9 @@ private theorem paramEq : paramMT (inScope es sc) = paramMT sc := by
   funext x
   simp only [paramMT, tyOrUnitEq]
 
-private theorem expandedArgsEq (pt : Point) (site : Site) (ts : List TyW) :
-    expandedArgs (inContext es cx) pt site ts = expandedArgs cx pt site ts := by
-  simp only [expandedArgs, cxScope, expandedEq]
-
 private theorem writtenArgsEq (pt : Point) (site : Site) (ts : List TyW) :
     writtenCallArgs (inContext es cx) pt site ts = writtenCallArgs cx pt site ts := by
-  simp only [writtenCallArgs, expandedArgsEq]
+  simp only [writtenCallArgs, cxScope, expandedEq]
 
 private theorem boundFaultsEq (site : Site) (ps : List XParam) (xs : List XArg) :
     boundFaults (inContext es cx) site ps xs = boundFaults cx site ps xs := by
@@ -618,7 +614,7 @@ private theorem formalEq (g : Generic) :
 private theorem callEq (pt : Point) (c : CallW) :
     callTy (inContext es cx) pt c = callTy cx pt c := by
   simp only [callTy, resolveEq, constructEq, atomEq, cxScope, scDecl, scL3, memberEq, checkArgsEq,
-    formalEq, scPr, scProgram, scModule, scFile, ofEq, paramsEq, expandedArgsEq, boundFaultsEq,
+    formalEq, scPr, scProgram, scModule, scFile, ofEq, paramsEq, boundFaultsEq,
     paramEq, sourceSigEq, expandedEq, checkOperandsEq]
 
 private theorem exprEq (pt : Point) (e : ExprW) :
