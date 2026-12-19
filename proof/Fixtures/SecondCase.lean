@@ -181,13 +181,24 @@ private def indirectCount (n : Nat) (rebind : Bool := false) : Option Tree := do
   let d := secondCaseChecks tree (secondCasePrIn states)
   d.missingCalls.isEmpty && !d.accepts
 
--- Rebinding p makes the initializer's target unusable for this call.
--- The incomplete projection must identify the call that owes the bound.
-#guard (indirectCount 4 true).isSome
-#guard (indirectCount 4 true).any fun tree =>
-  let states := statesOf (secondCaseSymOf (readSource tree)) secondCaseDerives
-  let d := secondCaseChecks tree (secondCasePrIn states)
-  !d.accepts && d.missingCalls.contains ({ fn := "main", pos := [5] }, "fill")
+-- The rebound p reads 5. Its fill call owes requirement 0 at main [5].
+#eval show IO Unit from do
+  let some tree := indirectCount 4 true | throw (IO.userError "rebound count did not parse")
+  let src := readSource tree
+  let c := secondCaseSymOf src
+  let calls := c.order.filterMap fun q =>
+    match SymCode.into c q with
+    | .continuation p _ info _ =>
+      if info.callee == "fill" then some (p.fn, p.pos, info.site) else none
+    | _ => none
+  let rejections := callRejections c secondCaseDerives
+  let missing := (missingCalls secondCaseParams (secondCaseStateParams src) src c).map
+    fun (p, callee) => (p.fn, p.pos, callee)
+  let rejected := match rejections with
+    | [⟨"[5].0 call", .holds .requirement 0 _ none, .semantic⟩] => true
+    | _ => false
+  unless calls == [("main", [5], "[5].0 call")] && missing.isEmpty && rejected do
+    throw (IO.userError s!"rebound count: fill continuations {repr calls}; missing calls {repr missing}; rejection sites {repr (rejections.map (·.site))}")
 
 private def replaceFill (lines : List String) : Option Tree := do
   let source := secondCaseLines.flatMap fun l => if l.startsWith "  fill(" then lines else [l]
