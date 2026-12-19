@@ -400,6 +400,7 @@ private theorem recordSel_targets {ts : List Place} {base : Option Place} {sel :
       exact ⟨fun q' hq => by rw [List.mem_singleton.mp hq]; exact hs, fun _ hb => by cases hb⟩
     · simp [recordSel] at h
 
+omit [DecidableEq Ty] in
 /-- An atomic statement's binding holds a reference to an object's state. -/
 private theorem atomic_targets {act : ActId} {evs : List (Ev Ty)} {r : Root} {ts : List Place}
     {base : Option Place} (h : atomicBindMatches act evs r ts base = true) : Targets a ts base := by
@@ -430,7 +431,7 @@ private theorem formed_selected {c : Ctx Ty} {act : ActId} {s0 : CaptureState Ty
   have same : (n1, sel', rs) = (now, sel, reads) := Option.some.inj hf
   cases same
   rw [← hr']
-  exact resolve_selected (closed n1 hb) ha hs p
+  exact resolve_selected (closed _ hb) ha hs p
 
 private theorem captures_selected {c : Ctx Ty} {act : ActId} {before : Nat → Option Store}
     (ha : Le act a) :
@@ -615,6 +616,7 @@ private theorem transfer_cases {c : Ctx Ty} {val : Valuation} {entry store : Sto
         exact ⟨acc, hacc, v, hg, hv.1, hv.2⟩
   | _ => simp [transferBindMatches] at hm
 
+omit [DecidableEq Ty] in
 /-- An access of a step is at a place one of its node's locations selects. -/
 private theorem matched_static {tc : TypeCells Ty} {val : Valuation} {entry : Store} {act : ActId}
     {dests : List Place} :
@@ -753,10 +755,11 @@ private theorem rowRefs [Code C P] {R : Realized C P Ty} {m : Machine P} {sid : 
   | false =>
     obtain ⟨_, pass⟩ := Joins.final_pass h.1.1 h.1.2.1 hb
     obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp hnd
-    exact runRefs { R, m, strand := sid, st, f, fn, j, b, node, input := st0, output := _,
-      store := t, events := evs, ctl, reached := h, running := run, point := hn, body := hb,
-      atNode := hnd, ordinary := htr, state := Realized.stateAt_of hb hi,
-      out := Realized.outAt_of (R := R) hb (pass.atNode lt).after, result := res } refs
+    exact runRefs { R := R, m := m, strand := sid, st := st, f := f, fn := fn, j := j, b := b,
+      node := node, input := st0, output := _, store := t, events := evs, ctl := ctl, reached := h,
+      running := run, point := hn, body := hb, atNode := hnd, ordinary := htr,
+      state := Realized.stateAt_of hb hi, out := Realized.outAt_of (R := R) hb (pass.atNode lt).after,
+      result := res } refs
   | true =>
     have formed := nodeFormed_of_programFormed h.1.2.1 hat
     have single := SelfTransfer.singleton h.1.2.2.2.1 hb hnd formed htr
@@ -811,6 +814,7 @@ private theorem copies {a : ActId} {xs ys : List Held} (len : xs.length = ys.len
           exact (selected_iff (eq.1.2.symm.trans ht)).mp (hs y List.mem_cons_self)
       · exact ih len same.2 (fun a ha => hs a (List.mem_cons_of_mem _ ha)) z tail
 
+omit [DecidableEq Ty] in
 private theorem entries {a : ActId} {b : Body Ty} {args : List (String × Held)}
     (he : entryArgsMatch b args = true)
     (hf : ∀ v ∈ (args.take b.params.length).map Prod.snd, Selected a v.sel?) :
@@ -1361,7 +1365,8 @@ private theorem ret_store {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f :
          refine Refs.pairs (fun q hq => ?_) ?_ ‹writePairs _ _ _ _ = .ok _›
          · first
              | exact owned_pairs q hq
-             | simp at hq
+             | (simp at hq; done)
+             | (simp at hq; exact owned_pairs q hq.2)
              | (split at hq
                 · exact owned_pairs q hq
                 · simp at hq)
@@ -1556,7 +1561,7 @@ private theorem strandStep {m u : Machine P} {sid : StrandId} {e : List Effect} 
         obtain ⟨m₃, pend⟩ := res
         simp only [pendingStep, hr] at hu
         cases hu
-        refine ⟨inv.1.release hr, ?_⟩
+        refine ⟨by simp only [setStrand_store]; exact inv.1.release hr, ?_⟩
         rw [Strands.setStrand_strands]
         exact stacks_set (release_strands hr) old (stk'.congr rfl rfl)
     | endOfLife o recv =>
@@ -1566,7 +1571,7 @@ private theorem strandStep {m u : Machine P} {sid : StrandId} {e : List Effect} 
         obtain ⟨m₃, pend⟩ := res
         simp only [pendingStep, hr] at hu
         cases hu
-        refine ⟨inv.1.life hr, ?_⟩
+        refine ⟨by simp only [setStrand_store]; exact inv.1.life hr, ?_⟩
         rw [Strands.setStrand_strands]
         exact stacks_set (endOfLife_strands hr) old (stk'.congr rfl rfl)
     | drop act =>
@@ -1616,7 +1621,8 @@ private theorem strandStep {m u : Machine P} {sid : StrandId} {e : List Effect} 
       refine ⟨joining_store hend hs hc hex hp hmode inv.1 (fun x hx => (inv.2 x hx).result) hu, ?_⟩
       rw [h2]
       exact stacks_set rfl old (stk'.top hfr hfr' rfl rfl rfl hres)
-    · obtain ⟨st', h2, _, _, _, _, hres, hcase⟩ := Strands.atomic_strands hend hs hc hex hp hmode hfr hu
+    · obtain ⟨st', h2, _, _, _, _, _, hres, hcase⟩ :=
+        Strands.atomic_strands hend hs hc hex hp hmode hfr hu
       refine ⟨by rw [atomic_store hend hs hc hex hp hmode hu]; exact inv.1, ?_⟩
       rw [h2]
       rcases hcase with ⟨_, hf', _⟩ | ⟨_, _, hf'⟩
