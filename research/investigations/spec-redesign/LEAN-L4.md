@@ -3384,6 +3384,15 @@ statement. The check on `523c82a00`
 built `RowBinding.lean`; its only failure was the theorem table asking for a
 closed `Prop` it did not list.
 
+With PRE-1's entry selections (#766) a binder holds its selection together
+with the key sets it depends on (`Sel.capture` of the selectors
+`captureSelectors` records), so `binding_lookups` and `binding_stored` give
+`sel.capture ks` in the binder; `RowSelection.Witness` reads only the
+selection, its base and its targets. An entry selection reads the map's and
+the key set's places and then the key set before its binder write
+(`binder_accesses`), and its holder's targets are the map's locations
+extended by the key-set step (`formed_source`).
+
 #### Binding and edit witnesses at one event (#1337)
 
 Can the two statements of part 5c4d follow from the current binding
@@ -5214,6 +5223,13 @@ Parts 2 to 4 may also use B's and C's statements and can proceed
 independently after part 1. Each reads a
 concurrent proof only through its statement as a premise. #814 discharges
 the premises at assembly.
+
+Under PRE-1 (#766) `ExitFacts.rootsOf` and `ExitFacts.recorded` take a
+reference's `RefSupport`, its range base and the key sets it depends on,
+because a scope end of a key set's root ends the reference
+(`RefSupport.endedBy`). `parameterRoots` therefore also asks that a passed
+reference's key sets lie outside the activation, which FN-10 does not yet
+give (`TailSelectorsOutside`).
 
 `startAgrees` uses `realizes_at` on the initial machine to obtain the entry
 body and its first node. By `entryTakesNothing` the body has no parameters.

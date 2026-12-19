@@ -4117,7 +4117,7 @@ def checkRepeatedCapture (alias stale : Bool) : IO Unit := do
     | some (m, f, .ok store rows _), some (after, g) =>
       let tmp := Root.binding f.act arg
       let writes := rows.filterMap fun
-        | .refBind r ts none => if r == tmp then some ts else none
+        | .refBind r ts ⟨none, []⟩ => if r == tmp then some ts else none
         | _ => none
       heldTargets m.store (.binding f.act x) == [first] &&
         heldTargets store (.binding f.act x) == [second] && writes == [[first], [target]] &&
@@ -7070,7 +7070,7 @@ private def checkIndexAfterSwap (label : String) (n i slot : Nat) (legal : Bool)
       selPlaces cells (ownAt L (0, 4)) m.store f.act path == [field.below [Layout.slots, i]])
     (some (n, 0, n), some (1, 1, 2), true)
   let recorded := rows.any fun
-    | .refBind r [q] none => r == .binding f.act "z" && q == p
+    | .refBind r [q] ⟨none, []⟩ => r == .binding f.act "z" && q == p
     | _ => false
   let occupied := slot == 1
   expectEq (label ++ " captured slot, binding, existence, value and fit")

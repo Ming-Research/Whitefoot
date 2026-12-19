@@ -1817,11 +1817,11 @@ theorem RowContext.entry_root_agrees (d : RowContext C P Ty) {pre : List (Ev Ty)
   | some held =>
     cases held with
     | owned => simp [rootSel, saved] at present
-    | ref q =>
-      have before := d.cut_entry_reference boundary hs saved (show (Held.ref q).targets = some [q] from rfl)
+    | ref q ks =>
+      have before := d.cut_entry_reference boundary hs saved (show (Held.ref q ks).targets = some [q] from rfl)
       simp [rootSel, before, saved]
-    | range b es =>
-      have before := d.cut_entry_reference boundary hs saved (show (Held.range b es).targets = some es from rfl)
+    | range b es ks =>
+      have before := d.cut_entry_reference boundary hs saved (show (Held.range b es ks).targets = some es from rfl)
       simp [rootSel, before, saved]
 
 private theorem RowContext.formation_entry_agrees (d : RowContext C P Ty)
