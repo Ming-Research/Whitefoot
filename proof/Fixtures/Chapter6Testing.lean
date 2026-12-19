@@ -1794,4 +1794,13 @@ private def badBinding : List ItemView :=
       .decl { g with argumentSites := [((1, 1), { argument := cat 210 216 })] }]
     [(cat 210 216, "condition 2")]
 
+-- `struct H { item: Option<N<f64, f64>> }`: two type arguments for one
+-- parameter are condition 1 alone. No f64 is paired with T's bound.
+#eval checkFn2Sites [.decl {
+    kind := .struct, name := "H", site := cat 32 80,
+    fields := [{ name := "item", ty := tyN "Option" [tyN "N" [tyP "f64", tyP "f64"]], site := cat 48 78 }],
+    argumentSites := [((0, 0), { argument := cat 54 77 }), ((0, 1), { argument := cat 61 76 }),
+      ((0, 2), { argument := cat 63 67 }), ((0, 3), { argument := cat 69 73 })] }]
+  [(cat 61 76, "condition 1")]
+
 end Kernel.Modules.Fixtures.Chapter6Testing
