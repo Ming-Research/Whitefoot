@@ -243,7 +243,9 @@ MEASUREMENT
         body && /^          / { print substr($0, 11) }
     ' "$here/workflows/measure.yml" > "$workflow/prepare"
     [ -s "$workflow/prepare" ] || die "could not read the workflow prepare step"
-    entry=$MEASURE_CACHE_ROOT/$(measure_tree_key "$one")
+    # The key includes the active Rust toolchain, so compute it where the
+    # workflow runs its first side.
+    entry=$MEASURE_CACHE_ROOT/$(cd "$RUNNER_TEMP/base" && measure_tree_key "$one")
     mkdir -p "$entry/tree"
     printf 'work in progress\n' > "$entry/tree/in-progress"
 
