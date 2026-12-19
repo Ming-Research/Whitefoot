@@ -2097,6 +2097,45 @@ from the extended `RowPrefixReferences`. Then, beside each other, 4b proves
 `RowOwnersLive` and `RowEntryHolder`, 4c `RowLastBinding`, and 4d
 `RowEntriesTyped` and `RowEntriesApart`. Their sizes are not measured.
 
+**What part 4a merged.** The `proof` check of `12c14b3e1`
+([run 50487233960](https://github.com/Ming-Research/Whitefoot/actions/runs/50487233960)),
+2026-12-19, passed with these fixture values:
+
+- Correction 1: `armFieldsTyped` types a selection and a destructuring in
+  `evTyped`, and `premisesMissed structArm = ["callsTyped"]`; main gave `[]`
+  (run 50479121370).
+- Correction 2: `tailCallEnds` is a conjunct of `nodeFormed`, and
+  `tailCallsTransfer` reads it for its clause within the node.
+  `unformedNodes (writeAroundPrepare false) = [(1, 1)]`. It also refuses
+  five fixtures that no accepted case is like: `argAtReturn` (a return after
+  the call, node (1, 0)), `twicePrepared` and `rangePreparations` (two
+  self-tail calls in one node, nodes (1, 3) and (1, 4)), and the three
+  `waitingArgument` graphs with an ordinary call after the self-tail call in
+  its node, node (1, 1), which realization already refused at that node
+  when the call suspended. Their expectations now say so; their other guards
+  are unchanged.
+- Correction 3: `stepLeaves` asks `noPreparedRefs` after each step of a node
+  with no self-tail call, in place of `Control.canSuspend`.
+  `firstUnrealized (writeAroundPrepare true) = some "function 1 node 2: what
+  it leaves"`; it was `none` (run 50481337533). The `waitingArgument` graph
+  with the ordinary call in a node of its own (`lostNext`) is refused at
+  that node as before. The fixtures with a self-tail call that the plan
+  listed still realize every step.
+- Correction 4: `RowPrefixReferences` states the entry selections and
+  `heldWellFormed` of the store the row leaves too, proved by item 1394's
+  cuts at the last one (`references_at_end`).
+- Proofs (`OwnProofs/RowEstablished.lean`): `rowLiveFit`,
+  `rowEntryTargetsFit` and `rowTemporariesFit` project `fitsIn` after the
+  row, once `RowContext.output_after` shows that the analysis's state after
+  the node is the fold of `evStep` over its events, and
+  `rowHeldWellFormed_of_prefixReferences` gives `RowHeldWellFormed`.
+- The harness (`rowEstablishedFindings`) names each of part 4's statements
+  other than `RowLastBinding` where it fails after a realized row. It reports
+  `RowOwnersLive` at `structArm`'s function 0 node 1 and `RowEntriesTyped` at
+  `writeAroundPrepare false`'s function 1 node 1, and `RowEntryHolder`'s check
+  refuses `bindAfterPop 0`'s node 1 once its output state is given a valid
+  holder that no event binds. No accepted run reports any (`unclean`).
+
 ### Block D's part 5: the corrections of `RowInvalidationSound`'s instances (#922)
 
 Item 922's research, on 2026-12-12, ran three programs against

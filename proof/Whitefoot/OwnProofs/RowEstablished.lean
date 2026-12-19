@@ -63,8 +63,12 @@ theorem rowTemporariesFit : RowTemporariesFit := by
 
 /-- `RowHeldWellFormed` is the last clause of `RowPrefixReferences`, whose
 premise on the row's binding records part 5c4c2 gives (`rowPrefixBindings`). -/
-theorem rowHeldWellFormed : RowHeldWellFormed := by
+theorem rowHeldWellFormed_of_prefixReferences (refs : RowPrefixReferences) :
+    RowHeldWellFormed := by
   intro C P Ty _ _ d
-  exact (rowPrefixReferences C P Ty d (rowPrefixBindings C P Ty d).1).2.2
+  exact (refs C P Ty d (rowPrefixBindings C P Ty d).1).2.2
+
+theorem rowHeldWellFormed : RowHeldWellFormed :=
+  rowHeldWellFormed_of_prefixReferences rowPrefixReferences
 
 end Kernel
