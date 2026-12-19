@@ -155,7 +155,7 @@ def Bound.admits (inv : Inventory) (ctx : List Bound) (b : Bound) (t : Ty) : Boo
 -- spec FN-2 6a11fddbc068b93a
 -- spec FN-2 ed2e6a6162ada269
 -- spec FN-2 5309c5081bc7e52c
--- spec FN-2 1d9908eb631b1202
+-- spec FN-2 739728ca4e7cb511
 mutual
 /-- FN-2's conditions 1 and 2 on every nominal type a type writes: its
 arguments agree with the declaration's parameters in count and kind, a form
@@ -380,7 +380,7 @@ def Modules.PlaceW.endsInRange (p : PlaceW) : Bool :=
   | _ => false
 
 -- spec FN-2 7a64fd0d3c0c2b6e
--- spec FN-2 36bdf6be445b7867
+-- spec FN-2 36bde1be445b54b8
 -- spec TYPE-7 2326ca7f0b052300
 /-- An atom's mode and type: a literal carries its suffix, a generic numeric
 literal's being a type parameter, which must carry the integer or the float
@@ -685,7 +685,7 @@ recorded callee span, or the call if the record has no finer site. -/
 def boundCalleeSite (d : DeclView) (pt : Point) (c : CallW) : Site :=
   let fallback := c.calleeSite.getD c.site
   if c.targs.isEmpty then fallback else
-  let root := appRoot pt c.site (WTok.fnArg c.callee) c.targs
+  let root := appRoot pt c.site (fun n => WTok.fnArg c.callee n) c.targs
   match d.constRoots.findIdx? (· == root) with
   | some i => (d.sitesAt i 0 fallback).argument
   | none => fallback
@@ -750,6 +750,14 @@ def formalSig (cx : TCtx) (g : Generic) : CallSig :=
       row := s.row }
   | none => { params := [], results := [] }
 
+def qualifierSpelling (q : Modules.Path) (qualifier : List String) : String :=
+  let group : Modules.Path := { q with comps := q.comps.dropLast }
+  if qualifier.isEmpty then group.text else s!"{group.text}<{", ".intercalate qualifier}>"
+
+def qualifiedCalleeSpelling (q : Modules.Path) (qualifier : List String) : String :=
+  if qualifier.isEmpty then q.text
+  else s!"{qualifierSpelling q qualifier}::{q.comps.getLast?.getD ""}"
+
 /-- Render the original argument before expansion. In the reverse walk
 the stack holds the already rendered children in source order. -/
 def argumentSpelling (w : TyW) : String :=
@@ -760,9 +768,16 @@ def argumentSpelling (w : TyW) : String :=
     | .prim t => t :: xs
     | .const c => c.spelling :: xs
     | .name q k => applyArgs q.text "" k xs
-    | .fnArg q k => applyArgs ("fn " ++ q.text) "::" k xs
+    | .fnArg q k a => applyArgs ("fn " ++ qualifiedCalleeSpelling q (xs.take a)) "::" k (xs.drop a)
     | .run => ("[" ++ xs.headD "" ++ "]") :: xs.drop 1) []
   " ".intercalate parts
+
+-- spec FN-2 d97a852ef6dff29d
+def extraCallArgs (d : DeclView) (pt : Point) (c : CallW) (generics : List Generic) :
+    Option Rejection :=
+  if generics.isEmpty && !c.targs.isEmpty then
+    some (condRej "FN-2" 4 (boundCalleeSite d pt c) (c.callee.text :: c.targs.map argumentSpelling))
+  else none
 
 -- spec FN-5 c7163aa78721213c
 /-- Keep the member's qualifier and the written arguments before expansion. -/
@@ -909,6 +924,9 @@ def callTy (cx : TCtx) (pt : Point) (c : CallW) : TM (Option (List MT) × Bool) 
     match Prelude.function? n with
     | some f =>
       let sig := f.header
+      if let some r := extraCallArgs cx.sc.d pt c sig.generics then
+        emit .semantic r
+        return (none, false)
       let psc := f.scope
       let ps := expandParams psc sig.generics
       let some xs ← Prelude.inferredArgs cx pt c n | return (none, false)
@@ -927,6 +945,9 @@ def callTy (cx : TCtx) (pt : Point) (c : CallW) : TM (Option (List MT) × Bool) 
       checkOperands cx pt c.args
       pure (none, false)
   | some (.source m f d) =>
+    if let some r := extraCallArgs cx.sc.d pt c d.header.generics then
+      emit .semantic r
+      return (none, false)
     let ps := expandParams (NameScope.of cx.sc.pr cx.sc.l3 cx.sc.p m f d) d.header.generics
     let some xs := (expandArgs cx.sc pt c.site c.targs).1 | do
       checkOperands cx pt c.args
