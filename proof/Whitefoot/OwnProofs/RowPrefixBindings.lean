@@ -1025,7 +1025,8 @@ private theorem RowRun.source_decl (d : RowRun C P Ty) {x : String}
     simp only [evTyped, Bool.and_eq_true] at typed
     have picks := typed.2
     split at picks
-    · have hit := List.all_eq_true.mp picks (x, i) hb
+    · try simp only [Bool.and_eq_true] at picks
+      have hit := List.all_eq_true.mp picks.2 (x, i) hb
       split at hit
       · exact ⟨_, ‹_›⟩
       · contradiction

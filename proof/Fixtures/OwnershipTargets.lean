@@ -592,6 +592,12 @@ def runPrograms : List (String × Lowered) :=
 #eval expectNone "cursor programs with a target identity no head on the way gave"
   (cursorPrograms.flatMap fun e => (identityFaults e.2.1 e.2.2).map fun s => s!"{e.1}: {s}")
 
+#eval expectNone "accepted cases and programs with a valid reference rooted at a dead own-mode binding"
+  ((((labeled.filter (·.2.kind == "accept")).map fun e => (e.1, cells, e.2.low)) ++
+      (cursorPrograms.filter fun e => accepted e.2.1 e.2.2.pr e.2.2.prog && programFormed e.2.1 e.2.2.pr e.2.2.prog) ++
+      ((runPrograms ++ rowStatementRuns).map fun e => (e.1, cells, e.2))).flatMap fun e =>
+    (rootFaults e.2.1 e.2.2).map fun s => s!"{e.1}: {s}")
+
 /-- The cover locations the states of the cursor program of a name hold, and
 those with a suffix (`coversIn`). -/
 def coversOf (name : String) : Nat × Nat :=
@@ -1691,7 +1697,10 @@ private def takeSelection (L : Lowered) : Option (Bool × Bool × Bool × Bool �
 The loop gives cur a cover of p. Two preparations in one node write the
 same temporaries. This is a graph of the ownership model, not a source
 return [FN-10]. Change the first write of the argument reached through
-cur. The second preparation leaves exactly the ordinary arguments. -/
+cur. The second preparation leaves exactly the ordinary arguments. The
+node's form lets only scope exits come after a self-tail call
+(`tailCallEnds`), so these graphs are not formed (`premisesHold` false); the
+realization checks below are read of their steps all the same. -/
 
 private def changeFirstArgument (sibling : Bool) : Row Pt → Row Pt
   | .read p k => .read p fun h => changeFirstArgument sibling (k h)
@@ -1743,10 +1752,12 @@ private def preparationChecks (L : Lowered) : Option (List Bool) := do
 
 #eval expectEq "argument preparations, program and execution" (runVerdict (twicePrepared false))
   ([], [], none, some 0)
+#eval expectEq "argument preparations, the nodes not formed"
+  ([twicePrepared false, twicePrepared false true].map unformedNodes) [[(1, 3)], [(1, 3)]]
 #eval expectEq "argument preparations, ordinary prefix" (preparationChecks (twicePrepared false))
-  (some [true, true, true, true, true, true, true, true])
+  (some [false, true, true, true, true, true, true, true])
 #eval expectEq "repeated slot, prefix before the second preparation" (preparationChecks (twicePrepared true))
-  (some [true, true, true, true, true, false, true, false])
+  (some [false, true, true, true, true, false, true, false])
 #eval expectEq "repeated slot, first unrealized row" (firstUnrealized (twicePrepared true))
   (some "function 1 node 3: what it leaves")
 
@@ -1761,7 +1772,7 @@ private def firstArgumentChecks (L : Lowered) : Option (List Bool) := do
   ([twicePrepared false, twicePrepared true, otherField].map firstArgumentChecks)
   [some [false, true, true, true], some [false, false, false, true], some [false, true, false, true]]
 #eval expectEq "other field, prefix before the second preparation" (preparationChecks otherField)
-  (some [true, true, true, true, true, true, true, false])
+  (some [false, true, true, true, true, true, true, false])
 #eval expectEq "other field, first unrealized row" (firstUnrealized otherField)
   (some "function 1 node 3: what it leaves")
 
@@ -1779,11 +1790,12 @@ private def differentPreparations : Option (List Bool) := do
     premisesHold L, OwnTesting.runChecks L]
 
 #eval expectEq "rebind between preparations" differentPreparations
-  (some [true, true, true, true, true])
+  (some [true, true, true, false, true])
 
 -- Under the loop cover of sliceArgument, prepare cur^[0..1], cur^[2..2],
 -- cur^[0..2] and cur^[0..1] in one node. Only the middle two writes can
 -- change. Each must keep its own base and element order [REF-4, FN-10].
+-- The node's form refuses the later preparations (`tailCallEnds`).
 private def rangePreparations (moveBase reverseSlots repeatSlot : Bool) : IO Unit := do
   let l := sliceArgument .tail 2
   let b := l.prog.getD 1 {}
@@ -1800,8 +1812,8 @@ private def rangePreparations (moveBase reverseSlots repeatSlot : Bool) : IO Uni
     prog := l.prog.set 1 { b with nodes := b.nodes.set 4 node }
     facts := (1, .le 2 2) :: l.facts
     patch := [((1, 4), patchRow change id)] }
-  expectEq "covered range preparations" (premisesHold l, coveredAt l 1 4 "cur", factsHoldAt l (· == 4))
-    (true, true, true)
+  expectEq "covered range preparations" (premisesHold l, unformedNodes l, coveredAt l 1 4 "cur",
+    factsHoldAt l (· == 4)) (false, [(1, 4)], true, true)
   let some (m, f, .ok store rows _) := stepAt l (1, 4) | throw (IO.userError "no preparation step")
   let some (.range base [x, y]) := m.store.root? (.binding f.act "cur") |
     throw (IO.userError "expected the two input slots")
@@ -2111,7 +2123,8 @@ private def payloadEdit (other : Bool) : Option (Bool × Bool × Bool × Bool) :
   guard (locHolds cells Sym.own x.before f.act l ts held.base && l.readsBelow cells Sym.own x.before g held)
   guard (store.root? (.binding f.act "e") == some (.owned eitherWindow))
   return ((evStep c a e).1.holders.contains h,
-    keepsAccess cells Sym.own x.before f.act st.id (m.originOf st.id) h.name x.access ⟨held, ts, l⟩,
+    keepsAccess cells Sym.own x.before (frameTypes L st.frames x.before) f.act st.id (m.originOf st.id) h.name
+      x.access ⟨held, ts, l⟩,
     locHolds cells Sym.own x.after f.act l ts held.base,
     targetsShared cells Sym.own x.after (frameTypes L st.frames x.after) c.body f.act g (evStep c a e).1)
 
@@ -2236,7 +2249,8 @@ private def recordEdit (actual : Bool) : Option (List Bool) := do
     targetsShared tc Sym.own m.store (frameTypes L st.frames m.store) c.body f.act g a, locHolds tc Sym.own x.before f.act l ts held.base,
     typeUnder tc x.before "Mixed" root start == some "Slots<u64>",
     l.readsBelow tc Sym.own x.before g held, p.readsBelow tc Sym.own x.before g held,
-    keepsAccess tc Sym.own x.before f.act st.id (m.originOf st.id) h.name x.access ⟨held, ts, l⟩,
+    keepsAccess tc Sym.own x.before (frameTypes L st.frames x.before) f.act st.id (m.originOf st.id) h.name
+      x.access ⟨held, ts, l⟩,
     l.readsBelow tc Sym.own x.after g held, p.readsBelow tc Sym.own x.after g held,
     targetsShared tc Sym.own x.after (frameTypes L st.frames x.after) c.body f.act g (evStep c a e).1]
 
