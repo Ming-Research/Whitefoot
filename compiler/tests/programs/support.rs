@@ -578,6 +578,14 @@ impl CompiledProgram {
         &self.executable
     }
 
+    /// The program's own build directory, where a case started with a
+    /// command of its own keeps a file it hands the program, such as the
+    /// busy-ring witness's placement trace.
+    #[cfg(target_os = "linux")]
+    pub(super) fn working_directory(&self) -> &Path {
+        &self.directory
+    }
+
     /// Runs the program in `working_directory` with `arguments` as argv[1..].
     ///
     /// Arguments are raw bytes, because the program reads them through the
