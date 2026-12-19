@@ -255,10 +255,6 @@ theorem otherObjectRefused :
   subst q
   exact (by decide +kernel : sameObject (machineAfter relayCode 5) rootDuty.place summedShare ≠ true) same
 
-theorem unsupportedGuards :
-    ¬ GuardEntry conditions "Watched" .helper [] ∧ ¬ GuardEntry conditions "Watched" .word [] := by
-  simp [GuardEntry, GuardAdmitted]
-
 private def waitSignatures : Judgment Bool where
   conditions := conditions
   owing := fun _ => []
@@ -422,14 +418,154 @@ theorem otherStrandCannotRetargetDuty (view : Judgment Probe.Pt)
     rw [childStepRetargetsPlace.1, childMoved] at same
     cases same
 
+/-! Guards the candidate refuses. The row table turns a guard that calls a
+helper into a test that is `outside` (`withExpr`: "a function call outside a
+call position"), and a guard that reads a one-word cell is either a header with
+`words` or a test that reads a place whose root is a word. Each header below
+is run through the proposed rows, the guard label of its edge and the
+agreement's guard premise. -/
+
+private def callHeader : Atomic :=
+  { test := fun _ => .outside "a function call outside a call position" }
+
+private def wordCell : Place := ⟨.word ([], 0), []⟩
+
+private def wordsHeader : Atomic := { words := [wordCell], test := fun _ => .result true }
+
+private def wordTestHeader : Atomic := { test := fun _ => .read wordCell fun _ => .result true }
+
+/-- Without a word read or a call, the same statement is matched. -/
+theorem plainGuardMatches (o : ObjId) :
+    Action.Matches waitSignatures true true (.guard "Watched" .none) (.atomicBegin o {} true) := by
+  simp [Action.Matches, ControlMayWait, waitSignatures]
+
+/-- A header that reads a word has no edge, whatever the view. -/
+theorem wordReadingGuardHasNoEdge {P : Type} (view : Judgment P) (a b : P) (o : ObjId)
+    (action : Action) :
+    ¬ Action.Matches view a b action (.atomicBegin o wordsHeader b) := by
+  intro matched
+  simp [Action.Matches, wordsHeader] at matched
+
+/-- An unguarded edge needs a test that is true outright, which neither a call
+nor a read of a word is. -/
+theorem unguardedTestRefused {P : Type} (view : Judgment P) (a b : P) (o : ObjId) (ty : String) :
+    ¬ Action.Matches view a b (.guard ty .none) (.atomicBegin o callHeader b) ∧
+    ¬ Action.Matches view a b (.guard ty .none) (.atomicBegin o wordTestHeader b) := by
+  refine ⟨?_, ?_⟩ <;> intro matched <;> simp [Action.Matches, callHeader, wordTestHeader] at matched
+
+/-- A view that labels any edge as a helper call or a word read fails. -/
+theorem unadmittedGuardLabelRefused {P : Type} (view : Judgment P) (entry a b : P) (ty : String)
+    (g : Kernel.WaitRestoration.Guard) (unadmitted : g = .helper ∨ g = .word)
+    (edge : (a, b, Action.guard ty g) ∈ view.edges) :
+    ¬ view.Passes entry := by
+  intro passes
+  unfold Judgment.Passes at passes
+  have step := passes.2 a b _ edge
+  rcases unadmitted with rfl | rfl <;> simp [Action.Passes, GuardEntry, GuardAdmitted] at step
+
+private def beginCode (header : ObjId → Atomic) : Probe.Script := ⟨[
+  [fun a => .finish (.create .shared Owned.handles (.int 8 false 0) (watchedPlace a) (0, 1)),
+   fun a => .read (watchedPlace a) (Probe.handleOf fun o =>
+     .finish (.atomicBegin o (header o) (0, 2))),
+   fun _ => .finish (.ret [.unit])]]⟩
+
+private def beginStart (header : ObjId → Atomic) : Machine Probe.Pt :=
+  firstSteps (beginCode header) firstCaseEnv.unordered 2 (Machine.start (beginCode header))
+
+private def failedEval {α : Type} : Except String α → Bool
+  | .error _ => true
+  | .ok _ => false
+
+private def beginsAt : Mode Probe.Pt → Bool
+  | .atomic _ _ [] next => next == (0, 2)
+  | _ => false
+
+private def failsAt (m : Machine Probe.Pt) : Mode Probe.Pt → Bool
+  | .atomic o h [] next => next == (0, 2) && failedEval (evalTest [o] (h.test []) m.store [])
+  | _ => false
+
+/-- The root strand has begun the statement at point `(0, 1)`. -/
+private def begun (header : ObjId → Atomic) : Bool :=
+  (beginStart header).strands.any fun st =>
+    st.id == [] && st.frames.head?.any (fun f => f.point == (0, 1)) && beginsAt st.mode
+
+/-- The root strand has begun the statement and the machine's evaluator
+cannot evaluate its guard's test on the stored state. -/
+private def guardFailsToEvaluate (header : ObjId → Atomic) : Bool :=
+  (beginStart header).strands.any fun st =>
+    st.id == [] && st.frames.head?.any (fun f => f.point == (0, 1)) &&
+      failsAt (beginStart header) st.mode
+
+theorem callGuardFailsToEvaluate : guardFailsToEvaluate (fun _ => callHeader) = true := by
+  decide +kernel
+
+theorem wordTestFailsToEvaluate : guardFailsToEvaluate (fun _ => wordTestHeader) = true := by
+  decide +kernel
+
+/-- A guard with no call and no word read begins and evaluates. -/
+theorem plainGuardEvaluates :
+    begun (fun _ => ({} : Atomic)) = true ∧ guardFailsToEvaluate (fun _ => ({} : Atomic)) = false := by
+  decide +kernel
+
+private theorem guardEvaluationRefused (header : ObjId → Atomic) (view : Judgment Probe.Pt)
+    (meaning : Interpretation Probe.Pt) (fails : guardFailsToEvaluate header = true)
+    (n : Kernel.WaitRestoration.ConditionName) (test : Kernel.WaitRestoration.Condition)
+    (edge : ((0, 1), (0, 2), Action.guard n.stateType (.condition n test)) ∈ view.edges) :
+    ¬ ModelAgreement (beginCode header) view meaning := by
+  intro agreement
+  obtain ⟨st, member, observed⟩ := List.any_eq_true.mp fails
+  simp only [Bool.and_eq_true, beq_iff_eq] at observed
+  obtain ⟨⟨root, inFrame⟩, failed⟩ := observed
+  cases hm : st.mode with
+  | run => simp [failsAt, hm] at failed
+  | joining ids cells next => simp [failsAt, hm] at failed
+  | host call dest writes next produced => simp [failsAt, hm] at failed
+  | atomic o h seen next =>
+    cases seen with
+    | cons x xs => simp [failsAt, hm] at failed
+    | nil =>
+      simp only [failsAt, hm, Bool.and_eq_true, beq_iff_eq] at failed
+      obtain ⟨nextEq, bad⟩ := failed
+      cases head : st.frames.head? with
+      | none => simp [head] at inFrame
+      | some f =>
+        have point : f.point = (0, 1) := by simpa [head] using inFrame
+        have atHead : f ∈ st.frames.head? := by rw [head] <;> rfl
+        have good := agreement.guards firstCaseEnv (beginStart header)
+          (reaches_firstSteps (beginCode header) firstCaseEnv.unordered 2
+            (Machine.start (beginCode header)))
+          st member f atHead o h next hm n.stateType n test (by rw [point, nextEq]; exact edge)
+        obtain ⟨_, v, reads, _, evaluated⟩ := good
+        rw [evaluated] at bad
+        simp [failedEval] at bad
+
+/-- A guard that calls a helper, labelled as a condition, has no agreement. -/
+theorem callGuardLacksAgreement (view : Judgment Probe.Pt) (meaning : Interpretation Probe.Pt)
+    (n : Kernel.WaitRestoration.ConditionName) (test : Kernel.WaitRestoration.Condition)
+    (edge : ((0, 1), (0, 2), Action.guard n.stateType (.condition n test)) ∈ view.edges) :
+    ¬ ModelAgreement (beginCode fun _ => callHeader) view meaning :=
+  guardEvaluationRefused _ view meaning callGuardFailsToEvaluate n test edge
+
+/-- So has a guard whose test reads a one-word cell at the point. -/
+theorem wordTestGuardLacksAgreement (view : Judgment Probe.Pt) (meaning : Interpretation Probe.Pt)
+    (n : Kernel.WaitRestoration.ConditionName) (test : Kernel.WaitRestoration.Condition)
+    (edge : ((0, 1), (0, 2), Action.guard n.stateType (.condition n test)) ∈ view.edges) :
+    ¬ ModelAgreement (beginCode fun _ => wordTestHeader) view meaning :=
+  guardEvaluationRefused _ view meaning wordTestFailsToEvaluate n test edge
+
 #standard_axioms_only Probe.WaitRestoration.firstCase_rows Probe.WaitRestoration.firstCase_obligations
   Probe.WaitRestoration.earlyJoin_rows Probe.WaitRestoration.skippedRestoreRefused
   Probe.WaitRestoration.relay_rows Probe.WaitRestoration.relay_obligations
   Probe.WaitRestoration.observerStart Probe.WaitRestoration.relayCall Probe.WaitRestoration.relayShares
   Probe.WaitRestoration.copiedHandleTransfer Probe.WaitRestoration.copiedHandleReachesParameter
-  Probe.WaitRestoration.otherObjectRefused Probe.WaitRestoration.unsupportedGuards
+  Probe.WaitRestoration.otherObjectRefused
   Probe.WaitRestoration.waitingOverlapRefused Probe.WaitRestoration.tailKeepsWaitSignature
   Probe.WaitRestoration.freshDutyCanMoveAtReturn Probe.WaitRestoration.scopeReleaseIsPending
   Probe.WaitRestoration.releasedPlaceCannotKeepDuty Probe.WaitRestoration.otherStrandCannotRetargetDuty
+  Probe.WaitRestoration.plainGuardMatches Probe.WaitRestoration.wordReadingGuardHasNoEdge
+  Probe.WaitRestoration.unguardedTestRefused Probe.WaitRestoration.unadmittedGuardLabelRefused
+  Probe.WaitRestoration.callGuardFailsToEvaluate Probe.WaitRestoration.wordTestFailsToEvaluate
+  Probe.WaitRestoration.plainGuardEvaluates Probe.WaitRestoration.callGuardLacksAgreement
+  Probe.WaitRestoration.wordTestGuardLacksAgreement
 
 end Probe.WaitRestoration

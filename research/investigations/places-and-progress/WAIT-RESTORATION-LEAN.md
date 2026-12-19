@@ -33,7 +33,8 @@ child, given evidence that the argument names the same object. A strand
 carrying a duty may not start a guarded statement or reach a source join.
 An edge losing a responsible place also requires that its duty be discharged
 or transferred. The candidate guard judgment refuses helper calls and
-one-word cell reads. Draft [SHARE-2 and SHARE-3](../../../spec/next/kernel-spec.md)
+one-word cell reads, as [the guard comparison](#guards-the-judgment-refuses)
+below checks. Draft [SHARE-2 and SHARE-3](../../../spec/next/kernel-spec.md)
 allow the latter reads today, and a claim can change what such a guard sees.
 
 ## Case comparison
@@ -69,6 +70,42 @@ the start alone. The `relay` comparison in the table uses
 the observer signature. The model verifies the same-object fact for these
 steps. A general static proof of that fact from the share and the stable
 place path is still needed.
+
+## Guards the judgment refuses
+
+A header of `Control.atomicBegin` holds a guard as `words`, the one-word cells
+it reads before the statement's point, and a `test`. It has no form for a
+call. The row table gives a guard that calls a helper the test `outside`
+(`withExpr` returns "a function call outside a call position" for a function
+call that is not at a statement), and `rowTest` keeps it. The source rows
+never fill `words`, so a one-word read in a source guard reaches the machine
+only as a test that reads a place whose root is a word, which `evalTest`
+refuses. Each header below runs through three places that can refuse it. The
+fixtures in [Fixtures/WaitRestoration.lean](../../../proof/Fixtures/WaitRestoration.lean)
+build the headers by hand over a script that creates an object and begins an
+atomic statement on it.
+
+| Header | Label `none` | Label `helper` or `word` | Label `condition` |
+| --- | --- | --- | --- |
+| A test that is a call (`callHeader`) | `unguardedTestRefused`: the test is not `true` outright. | `unadmittedGuardLabelRefused`: the view fails `Passes`. | `callGuardLacksAgreement`: the evaluator errors where the agreement needs a value. |
+| A test that reads a word place (`wordTestHeader`) | `unguardedTestRefused`, as above. | `unadmittedGuardLabelRefused`. | `wordTestGuardLacksAgreement`, for the same reason. |
+| A header with `words` (`wordsHeader`) | `wordReadingGuardHasNoEdge`: no action matches, whatever its label. | The same theorem. | The same theorem. |
+
+`plainGuardMatches` and `plainGuardEvaluates` check the same shapes without a
+call or a word read: the edge matches, the statement begins and the evaluator
+returns a value. Each refusal therefore comes from the call or the word read.
+Removing the `words` conjunct of the proposed row match, the test conjunct of
+the unguarded label or the refusal of `helper` and `word` in `GuardAdmitted`
+makes the theorem that names it fail.
+
+What is still open. The headers are written by hand. No source program with a
+helper guard has been run through `atomicHeader`, so the claim that the row
+table gives such a guard the test `outside` rests on reading `withExpr`.
+The `condition` check applies at a reachable state where the strand has begun
+the statement, and it refuses only a test the evaluator cannot evaluate at
+that state. A call in a branch the state does not take is not refused there.
+A source judgment that refuses every helper call and one-word read in a guard
+still has to be stated and related to these premises.
 
 ## What the existing kernel evidence establishes
 
