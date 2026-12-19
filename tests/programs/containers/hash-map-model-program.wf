@@ -66,7 +66,7 @@ fn model_next(state: &ModelState) -> result: u64 writes(state) {
 }
 
 fn model_hash(env: &ModelEnv, key: &u64) -> result: u64 reads(env), reads(key) {
-  doc "Mode 0 hashes a key to itself; mode 1 to one of four values, so 512 keys share four homes and probe long runs; mode 2 sends even keys to the hash whose home is the last bucket at every bucket count, so their run wraps to the first buckets, and odd keys to themselves; mode 3 mixes in a salt the driver changes every 256 operations, an inconsistent hash: pairs stored under one salt are then hashed under another, and the same key can be stored more than once.";
+  doc "Mode 0 hashes a key to itself; mode 1 to one of four values, so 512 keys share four homes and probe long runs; mode 2 sends even keys to the hash whose home is the last bucket at every bucket count, so their run wraps to the first buckets, and odd keys to themselves; mode 3 mixes into the keys from 480 up a salt the driver changes every 256 operations, an inconsistent hash: such a pair stored under one salt is then hashed under another, and the same key can be stored more than once, while the keys below 480 stay consistent, so removals of them make the map sparse enough to shrink.";
   if env^.mode == 1_u64 {
     return key^ % 4_u64;
   }
@@ -78,7 +78,9 @@ fn model_hash(env: &ModelEnv, key: &u64) -> result: u64 reads(env), reads(key) {
     return key^;
   }
   if env^.mode == 3_u64 {
-    return ixor(key^, env^.salt);
+    if key^ >= 480_u64 {
+      return ixor(key^, env^.salt);
+    }
   }
   return key^;
 }
@@ -506,6 +508,22 @@ fn model_report(state: &ModelState, shrinks: u64, passes: u64, fulls: u64) -> re
   return 0_u64;
 }
 
+fn model_backings(a: u64, b: u64, c: u64, d: u64, e: u64, f: u64, expected: u64) -> result: u64 pure {
+  doc "Zero when expected is zero or the backings the policy predicts over all six runs sum to it, the allocation observer's count of the same program; otherwise 39.";
+  let first = a +wrap b;
+  let second = c +wrap d;
+  let third = e +wrap f;
+  let pair = first +wrap second;
+  let total = pair +wrap third;
+  if expected == 0_u64 {
+    return 0_u64;
+  }
+  if total != expected {
+    return 39_u64;
+  }
+  return 0_u64;
+}
+
 fn model_status(run: u64, reason: u64) -> result: u8 pure {
   doc "Exit status 40 times the run's position plus the reason, so one status names the trace and its first failed check.";
   let base = run *wrap 40_u64;
@@ -515,7 +533,7 @@ fn model_status(run: u64, reason: u64) -> result: u8 pure {
 }
 
 fn main() -> status: ExitStatus pure {
-  doc "Six seeded random traces of the HashMap through public operations and its read-only shape fields, against an array model and the growth and shrink policy decisions: identity hashing, four shared homes, wrapping runs at a ceiling of 40 pairs, identity hashing at that ceiling, an inconsistent salted hash and an inconsistent equality. A failing trace exits with 40 times its position plus the number of its first failed check.";
+  doc "Six seeded random traces of the HashMap through public operations and its read-only shape fields, against an array model and the growth and shrink policy decisions: identity hashing, four shared homes, wrapping runs at a ceiling of 40 pairs, identity hashing at that ceiling, an inconsistent salted hash and an inconsistent equality. A failing trace exits with 40 times its position plus the number of its first failed check, and a predicted backing count that differs from the observer's with 239, the last trace's position and check 39, which no trace reports.";
   let false_value = False();
   let true_value = True();
   let identity = model_run::<1024>(mode: 0_u64, loose: false_value, universe: 512_u64, steps: 20000_u64, seed: 88172645463325252_u64);
@@ -553,6 +571,11 @@ fn main() -> status: ExitStatus pure {
   if loose_failures != 0_u64 {
     let loose_status = model_status(run: 5_u64, reason: loose_failures);
     return exit_status(code: loose_status);
+  }
+  let backings_failure = model_backings(a: identity.backings, b: crowded.backings, c: wrapping.backings, d: bounded.backings, e: salted.backings, f: loose.backings, expected: 0_u64);
+  if backings_failure != 0_u64 {
+    let backings_status = model_status(run: 5_u64, reason: backings_failure);
+    return exit_status(code: backings_status);
   }
   return exit_status(code: 0_u8);
 }
