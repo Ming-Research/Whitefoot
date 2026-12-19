@@ -3820,6 +3820,14 @@ For both the call and the update, program form ruled out the dead root
 at function 0 node 3. The ordinary captures, the scalar claim and the
 call and update through valid aliases returned 0 without findings.
 
+Main's step checks now also refuse both dead-owner executions. In
+[run 50484181674](https://github.com/Ming-Research/Whitefoot/actions/runs/50484181674/job/155772548297)
+`deadReferent`'s step at function 0 node 1 did not realize its node
+(what it forms). The call and the update through `h^.1` failed what
+their step at function 0 node 3 leaves. Their raw runs still show the
+callee's frame disagreement and the missing target of `p` at function 1
+node 0. The program form still refuses each graph first.
+
 #### Rebinding before a self-tail capture in one row
 
 In `rebindAtCapture`, `r` names `p` on entry. At a join `s` can name

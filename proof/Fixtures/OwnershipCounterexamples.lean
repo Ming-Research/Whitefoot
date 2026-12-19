@@ -4149,7 +4149,7 @@ def deadReferent : Lowered :=
 The callee's row does not reach p. Neither passing the reference nor
 executing the body reads its target, but the new frame still needs it.
 The program form refuses the argument's referent step, and the check of
-the sources the step forms refuses the step too. -/
+what the step leaves refuses the step too. -/
 
 def referentArg (update dead : Bool) : Lowered :=
   let arg : Arg T := .ref (if dead then via "h" [.field 1] else via "r")
@@ -4174,7 +4174,7 @@ def checkReferentArg (update : Bool) : IO Unit := do
   let label := if update then "update" else "call"
   expectEq (label ++ " passes a missing field") (accepted cells L.pr L.prog, premisesMissed L,
     r.of "realizes", (r.of "FrameAgrees").head?, (r.of "ValidReferenceExists").head?)
-    (true, [], ["function 0 node 3: what it forms"], some "function 1 node 0", some "function 1 node 0: p")
+    (true, [], ["function 0 node 3: what it leaves"], some "function 1 node 0", some "function 1 node 0: p")
   expectEq (label ++ " through a dead owner") (premisesHold L, unformedNodes L) (false, [(0, 3)])
   checkRebuild (label ++ " through a valid alias") (referentArg update false) []
 
