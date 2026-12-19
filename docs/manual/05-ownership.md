@@ -2,9 +2,9 @@
 
 每个值只有一个所有者。类型按能不能复制、能不能丢分三种：
 
-- 能复制：整数、浮点、`Bool`，字段都能复制的 struct 和 enum。直接用，用多少次都行。
-- 不能复制、能丢：装着 `Box` 或窗口的值，声明成 `nocopy` 的类型。只能交出去一次；没交出去的，离开作用域时编译器替你释放。
-- 不能复制、也不能丢：声明成 `nodrop` 的类型，标准库的文件、目录、连接都是。每条路上都要亲手交出去。
+- 能复制：整数、浮点、`Bool`，以及所有字段都能复制且没声明 `nocopy` 或 `nodrop` 的 struct 和 enum。直接用，用多少次都行。
+- 不能复制、能丢：例如 `Box<u64>`，或所有字段都能丢的 `nocopy` struct。只能交出去一次，没交出去的，离开作用域时编译器替你释放。
+- 不能复制、也不能丢：声明了 `nodrop` 的类型，以及直接或间接拥有这种值的类型。标准库的文件、目录、连接都属于这一类。每条路上都要亲手消耗。
 
 ## 不能复制的值，写 `move` 才交得出去
 
@@ -168,7 +168,7 @@ fn main() -> status: std::process::ExitStatus pure {
 
 ## 不能丢的值，每条路上都要交出去
 
-`nodrop` 的值只有两条出路：整个 `move` 给别人，或者整个拆开（`let 类型(字段: 名字) = move 值;`）。拆的时候 `..` 盖不住不能丢的字段。
+声明了 `nodrop` 的值只有两条出路：整个 `move` 给别人，或者整个拆开。用 `let` 拆开 struct，用 `match move` 拆开 enum。拆的时候 `..` 盖不住不能丢的字段。
 
 能过：
 
@@ -193,6 +193,40 @@ nodrop struct Lease {
 
 fn main() -> status: std::process::ExitStatus pure {
   let lease = Lease(slot: 3_u8);
+  return std::process::exit_status(code: 0_u8);
+}
+```
+
+## 不能从声明了 `nodrop` 的值里单独移出字段
+
+单独移出字段会结束整个所有者，如果包住它的任何一层声明了 `nodrop`，就要先整体拆开那一层，已知分支的 enum 也一样。仍可直接读可复制的字段，也可从普通包装里移出唯一不能丢的字段。
+
+能过：整体拆开 `guard`，取出 `value`。
+
+```whitefoot
+nodrop struct Guard {
+  value: Box<u64>;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let page = box_new::<u64>(value: 1_u64);
+  let guard = Guard(value: move page);
+  let Guard(value: taken) = move guard;
+  return std::process::exit_status(code: 0_u8);
+}
+```
+
+被拒：`move guard.value` 越过了 `Guard` 自己的 `nodrop` 声明。
+
+```whitefoot reject PROV-6
+nodrop struct Guard {
+  value: Box<u64>;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let page = box_new::<u64>(value: 1_u64);
+  let guard = Guard(value: move page);
+  let taken = move guard.value;
   return std::process::exit_status(code: 0_u8);
 }
 ```
@@ -234,7 +268,7 @@ fn main() -> status: std::process::ExitStatus pure {
 
 ## 不能从槽里把元素移走
 
-数组和窗口的槽不留洞。要拿走元素，用移动边界的窗口操作（`take_back`、`remove_at`），或者用 `swap` 和另一个位置互换；字段也一样，移走一个字段就是拆掉整个所有者。
+数组和窗口的槽不留洞。要拿走元素，用移动边界的窗口操作（`take_back`、`remove_at`），或者用 `swap` 和另一个位置互换。
 
 能过：`swap` 换出来，两个名字都还活着。
 
