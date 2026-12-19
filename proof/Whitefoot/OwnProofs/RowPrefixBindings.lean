@@ -130,7 +130,7 @@ private theorem RowAdvance.binding_write {P : Type} {r : StrandReach} {row next 
     exact ⟨by rw [ha], hw.1, hw.2⟩
   | read | consume | claim => simp at h
 
-private theorem boundSoFar_append (act : ActId) (prior added : List RowEvent) :
+theorem boundSoFar_append (act : ActId) (prior added : List RowEvent) :
     boundSoFar act (prior ++ added) = boundSoFar act added ++ boundSoFar act prior := by
   unfold boundSoFar
   rw [List.foldl_append]
@@ -562,7 +562,7 @@ section StoreOrigin
 
 /-- A reference surviving a write came from the untouched root, or was
 itself the value written to that whole root. -/
-private theorem reference_after_put {s t : Store} {p : Place} {w : Option Held} {r : Root}
+theorem reference_after_put {s t : Store} {p : Place} {w : Option Held} {r : Root}
     {held : Held} {ts : List Place} (put : s.put p w = some t)
     (root : t.root? r = some held) (targets : held.targets = some ts) :
     s.root? r = some held ∨ p = ⟨r, []⟩ ∧ w = some held := by
@@ -1592,7 +1592,7 @@ private theorem lookup_filtered_entries (act : ActId) (x : String)
         | none => rw [cert_lookup_append_none h, cert_lookup_append_none (ih.symm.trans h)]
         | some sel => rw [cert_lookup_append_some h, cert_lookup_append_some (ih.symm.trans h)]
 
-private theorem RowContext.written_lookup (d : RowContext C P Ty) {pre : List (Ev Ty)} {s : Store}
+theorem RowContext.written_lookup (d : RowContext C P Ty) {pre : List (Ev Ty)} {s : Store}
     {prior : List RowEvent} (h : d.boundary pre s prior) {x source : String}
     (hs : source ∈ d.node.evs.flatMap Ev.boundRefs) (hx : machineName x = false) :
     (boundSoFar d.f.act prior).lookup x = (d.captures pre).refs.lookup x := by
@@ -1663,7 +1663,7 @@ private theorem formed_name {c : Ctx Ty} {e : Ev Ty} {x : String} {p : RPlace Ty
     simp [Ev.names, root, SRoot.name?]
   | _ => cases hp
 
-private theorem RowContext.formed_root_written (d : RowContext C P Ty) {e : Ev Ty} (he : e ∈ d.node.evs)
+theorem RowContext.formed_root_written (d : RowContext C P Ty) {e : Ev Ty} (he : e ∈ d.node.evs)
     {x : String} {p : RPlace Ty} (hp : e.formedPlace d.context x = some p)
     {name : String} (root : p.root = .binding name) :
     machineName name = false := by
@@ -1698,6 +1698,21 @@ private theorem RowContext.no_entry_binding (d : RowContext C P Ty) {source : St
   · simp [RowContext.otherBinding, d.nonargument_not_transfer (entry_ne_argument name),
       d.source_not_atomic hs] at other
 
+/-- Every claim access among the records before a cut records a value
+with no targets. -/
+theorem RowContext.cut_claims (d : RowContext C P Ty) {pre : List (Ev Ty)} {s : Store}
+    {prior : List RowEvent} (boundary : d.boundary pre s prior) :
+    ∀ a value, RowEvent.access a value ∈ prior → a.claim = true →
+      (value.bind Held.targets).isNone = true := by
+  obtain ⟨_, _, row, path, rest⟩ := boundary
+  obtain ⟨tail, hm⟩ := own_execRow_extends _ _ _ _ _ _ _ rest
+  have acts := d.stepChecks.1
+  simp only [stepActs, Bool.and_eq_true] at acts
+  intro a value mem hc
+  have all := List.all_eq_true.mp acts.1.1.1 _ (hm ▸ List.mem_append.mpr (.inl mem))
+  simp only [hc, Bool.not_true, Bool.false_or, Bool.and_eq_true] at all
+  exact all.1
+
 private theorem RowContext.cut_entry_reference (d : RowContext C P Ty) {pre : List (Ev Ty)} {s : Store}
     {prior : List RowEvent} (boundary : d.boundary pre s prior)
     {source : String} (hs : source ∈ d.node.evs.flatMap Ev.boundRefs)
@@ -1716,6 +1731,25 @@ private theorem RowContext.cut_entry_reference (d : RowContext C P Ty) {pre : Li
   rcases path.reference_origin claims root targets with before | bind
   · exact before
   · exact (d.no_entry_binding hs name ts held.base (hm ▸ List.mem_append.mpr (.inl bind))).elim
+
+/-- A reference parameter's entry binding that still holds a reference at a
+cut is the one the row started with. -/
+theorem RowContext.entry_root_agrees (d : RowContext C P Ty) {pre : List (Ev Ty)} {s : Store}
+    {prior : List RowEvent} (boundary : d.boundary pre s prior)
+    {source : String} (hs : source ∈ d.node.evs.flatMap Ev.boundRefs) {name : String}
+    (present : rootSel s d.f.act (.refParam name) ≠ none) :
+    rootSel d.m.store d.f.act (.refParam name) = rootSel s d.f.act (.refParam name) := by
+  cases saved : s.root? (.binding d.f.act (entryName name)) with
+  | none => simp [rootSel, saved] at present
+  | some held =>
+    cases held with
+    | owned => simp [rootSel, saved] at present
+    | ref q =>
+      have before := d.cut_entry_reference boundary hs saved (show (Held.ref q).targets = some [q] from rfl)
+      simp [rootSel, before, saved]
+    | range b es =>
+      have before := d.cut_entry_reference boundary hs saved (show (Held.range b es).targets = some es from rfl)
+      simp [rootSel, before, saved]
 
 private theorem RowContext.formation_entry_agrees (d : RowContext C P Ty)
     {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent} (boundary : d.boundary pre s prior)
@@ -1770,7 +1804,7 @@ private theorem resolve_lookup_congr {step : Sel → StepR Ty → Option Sel} {b
   | _ => rfl
 
 omit [DecidableEq Ty] in
-private theorem capture_selection_place {c : Ctx Ty} {val : Valuation} {act : ActId} {s : CaptureState Ty}
+theorem capture_selection_place {c : Ctx Ty} {val : Valuation} {act : ActId} {s : CaptureState Ty}
     {now : Store} {e : Ev Ty} {x : String} {sel : Sel} {reads : List (Nat × Place)}
     (h : captureSelection c val act s (some now) e x = some (now, sel, reads)) :
     ∃ p, e.formedPlace c x = some p ∧ resolveFormation c val now act s.refs p = some sel := by
