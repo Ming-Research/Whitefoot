@@ -285,6 +285,21 @@ fn hash_map_operations_preserve_owned_pairs_in_both_lowering_modes() {
 }
 
 #[test]
+fn hash_map_random_traces_match_the_model_and_the_shrink_policy_in_both_lowering_modes() {
+    let sources: [(&str, &[u8]); 1] = [(
+        "containers/hash-map-model-program.wf",
+        include_bytes!("../../../tests/programs/containers/hash-map-model-program.wf"),
+    )];
+    // Six seeded traces of puts, removals, lookups and one scan call before
+    // each operation, checked against an array model and the growth and
+    // shrink decisions (`design/decisions/library/containers/hash-map.md`).
+    // Each map allocates one backing at creation and one at every rebuild,
+    // including a release to zero buckets; the program sums the backings its
+    // policy oracle predicts and fails unless the sum is this count.
+    execute_container_program("hash-map-model", &sources, 0, 0, false);
+}
+
+#[test]
 fn hash_map_scan_reports_every_member_of_a_million_under_churn_and_growth() {
     // Firn's witness for the resumable scan; the program checks coverage,
     // completion and mid-pass growth itself and exits nonzero on any miss.

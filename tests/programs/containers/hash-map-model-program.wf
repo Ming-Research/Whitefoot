@@ -1,0 +1,534 @@
+alias ExitStatus = std::process::ExitStatus;
+alias HashMap = std::collections::hash_map::HashMap;
+alias HashMapConsume = std::collections::hash_map::HashMapConsume;
+alias HashMapKey = std::collections::hash_map::HashMapKey;
+alias HashMapPut = std::collections::hash_map::HashMapPut;
+alias exit_status = std::process::exit_status;
+alias hash_map_capacity = std::collections::hash_map::hash_map_capacity;
+alias hash_map_free = std::collections::hash_map::hash_map_free;
+alias hash_map_len = std::collections::hash_map::hash_map_len;
+alias hash_map_lookup = std::collections::hash_map::hash_map_lookup;
+alias hash_map_new = std::collections::hash_map::hash_map_new;
+alias hash_map_pair_consume = std::collections::hash_map::hash_map_pair_consume;
+alias hash_map_put = std::collections::hash_map::hash_map_put;
+alias hash_map_remove = std::collections::hash_map::hash_map_remove;
+alias hash_map_scan = std::collections::hash_map::hash_map_scan;
+
+struct ModelEnv {
+  mode: u64;
+  salt: u64;
+  loose: Bool;
+}
+
+struct ModelState {
+  values: Array<u64, 512>;
+  stable: Array<u64, 512>;
+  hits: Array<u64, 512>;
+  count: u64;
+  consistent: Bool;
+  failures: u64;
+  given: u64;
+  given_keys: u64;
+  given_values: u64;
+  back: u64;
+  back_keys: u64;
+  back_values: u64;
+  backings: u64;
+  shrinks: u64;
+  releases: u64;
+  fulls: u64;
+  passes: u64;
+  lent: u64;
+  rng: u64;
+}
+
+fn model_fail(state: &ModelState) -> result: unit writes(state) {
+  set state^.failures = state^.failures +wrap 1_u64;
+  return unit;
+}
+
+fn model_next(state: &ModelState) -> result: u64 writes(state) {
+  doc "xorshift64*: a fixed, seeded sequence, so every run performs the same operations.";
+  let x = state^.rng;
+  set x = ixor(x, ishr.wrap(x, 12_u32));
+  set x = ixor(x, ishl.wrap(x, 25_u32));
+  set x = ixor(x, ishr.wrap(x, 27_u32));
+  set state^.rng = x;
+  return x *wrap 2685821657736338717_u64;
+}
+
+fn model_hash(env: &ModelEnv, key: &u64) -> result: u64 reads(env), reads(key) {
+  doc "Mode 0 hashes a key to itself; mode 1 to one of four values, so 512 keys share four homes and probe long runs; mode 2 sends even keys to the hash whose home is the last bucket at every bucket count, so their run wraps to the first buckets, and odd keys to themselves; mode 3 mixes in a salt the driver changes between operations, an inconsistent hash.";
+  if env^.mode == 1_u64 {
+    return key^ % 4_u64;
+  }
+  if env^.mode == 2_u64 {
+    let parity = key^ % 2_u64;
+    if parity == 0_u64 {
+      return 1018231460777725123_u64;
+    }
+    return key^;
+  }
+  if env^.mode == 3_u64 {
+    return ixor(key^, env^.salt);
+  }
+  return key^;
+}
+
+fn model_equal(env: &ModelEnv, left: &u64, right: &u64) -> result: Bool reads(env), reads(left), reads(right) {
+  doc "Strict equality, or with loose set an inconsistent one: keys equal modulo seven, which is not compatible with the hash.";
+  if env^.loose {
+    let a = left^ % 7_u64;
+    let b = right^ % 7_u64;
+    return a == b;
+  }
+  return left^ == right^;
+}
+
+binding ModelKey : HashMapKey<u64, ModelEnv> {
+  hash = model_hash;
+  equal = model_equal;
+}
+
+fn model_consume(env: &ModelState, key: u64, value: u64) -> result: unit writes(env) {
+  set env^.back = env^.back +wrap 1_u64;
+  set env^.back_keys = env^.back_keys +wrap key;
+  set env^.back_values = env^.back_values +wrap value;
+  return unit;
+}
+
+binding ModelConsume : HashMapConsume<u64, u64, ModelState> {
+  consume = model_consume;
+}
+
+fn model_read(env: &ModelState, key: &u64, value: &u64) -> result: u64 reads(value), writes(env) {
+  return value^;
+}
+
+fn model_visit(env: &ModelState, key: &u64, value: &u64) -> result: unit reads(key), reads(value), writes(env) {
+  doc "A scan lends a pair: under a consistent protocol its key must be stored with that value now.";
+  set env^.lent = env^.lent +wrap 1_u64;
+  let k = key^;
+  if k < env^.values.len {
+    set env^.hits[k] = env^.hits[k] +wrap 1_u64;
+    if env^.consistent {
+      if env^.values[k] != value^ {
+        model_fail(state: env);
+      }
+    }
+  } else {
+    model_fail(state: env);
+  }
+  return unit;
+}
+
+fn model_room(buckets: u64) -> result: u64 pure {
+  doc "Decision hash-map-rebuilds-at-three-quarters: the capacity of a bucket count is three quarters of it, rounded up.";
+  let quarter = buckets / 4_u64;
+  return buckets -wrap quarter;
+}
+
+fn model_shrunk(live: u64) -> result: u64 pure {
+  doc "Decision hash-map-removal-shrinks-sparse-maps: the least power of two of at least 8 and at least 4 buckets per pair.";
+  let target = 8_u64;
+  let wanted = live *wrap 4_u64;
+  for (step in 0_u64..64_u64) {
+    if target < wanted {
+      set target = target +wrap target;
+    }
+  }
+  return target;
+}
+
+fn model_shape<const ceiling: u64>(map: &HashMap<u64, u64, ceiling>, buckets: u64, length: u64, state: &ModelState) -> result: unit reads(map), writes(state) {
+  let actual_buckets = map^.cells.inner.len;
+  if actual_buckets != buckets {
+    model_fail(state: state);
+  }
+  let actual_length = hash_map_len::<u64, u64, ceiling>(map: map);
+  if actual_length != length {
+    model_fail(state: state);
+  }
+  if state^.consistent {
+    if actual_length != state^.count {
+      model_fail(state: state);
+    }
+  }
+  let room = model_room(buckets: actual_buckets);
+  let capacity = hash_map_capacity::<u64, u64, ceiling>(map: map);
+  if room > ceiling {
+    if capacity != ceiling {
+      model_fail(state: state);
+    }
+  } else if capacity != room {
+    model_fail(state: state);
+  }
+  return unit;
+}
+
+fn model_put<const ceiling: u64>(map: &HashMap<u64, u64, ceiling>, key: u64, value: u64, env: &ModelEnv, state: &ModelState) -> result: unit reads(env), writes(map), writes(state) {
+  doc "Predicts the rebuild of decisions hash-map-rebuilds-at-three-quarters and hash-map-at-ceiling-never-rebuilds-on-insert from the shape before the call, then checks the outcome against the model.";
+  let buckets = map^.cells.inner.len;
+  let length = map^.length;
+  let vacated = map^.vacated;
+  let room = model_room(buckets: buckets);
+  let used = length +wrap vacated;
+  let target = buckets;
+  let after_vacated = vacated;
+  let crowded = used >= room;
+  let below = room < ceiling;
+  let rebuild = band(crowded, below);
+  if rebuild {
+    let half = room / 2_u64;
+    if length < half {
+      set target = buckets;
+    } else if buckets == 0_u64 {
+      set target = 2_u64;
+    } else {
+      set target = buckets +wrap buckets;
+    }
+    set after_vacated = 0_u64;
+    set state^.backings = state^.backings +wrap 1_u64;
+  }
+  set state^.given = state^.given +wrap 1_u64;
+  set state^.given_keys = state^.given_keys +wrap key;
+  set state^.given_values = state^.given_values +wrap value;
+  let previous = 0_u64;
+  if key < state^.values.len {
+    set previous = state^.values[key];
+  }
+  let outcome = hash_map_put::<ModelKey, u64, ceiling>(map: map, key: key, value: value, env: env);
+  let after_length = length;
+  match outcome {
+    HashMapInserted() => {
+      set after_length = length +wrap 1_u64;
+      if length >= ceiling {
+        model_fail(state: state);
+      }
+      if state^.consistent {
+        if previous != 0_u64 {
+          model_fail(state: state);
+        }
+      }
+      let now_vacated = map^.vacated;
+      if now_vacated != after_vacated {
+        let reused = after_vacated -wrap 1_u64;
+        if now_vacated != reused {
+          model_fail(state: state);
+        }
+        if after_vacated == 0_u64 {
+          model_fail(state: state);
+        }
+      }
+    }
+    HashMapReturned(reason: why, pair: returned) => {
+      match why {
+        HashMapReplaced() => {
+          if state^.consistent {
+            if previous == 0_u64 {
+              model_fail(state: state);
+            }
+            if returned.key != key {
+              model_fail(state: state);
+            }
+            if returned.value != previous {
+              model_fail(state: state);
+            }
+          }
+        }
+        HashMapFull() => {
+          set state^.fulls = state^.fulls +wrap 1_u64;
+          if length < ceiling {
+            model_fail(state: state);
+          }
+          if returned.key != key {
+            model_fail(state: state);
+          }
+          if returned.value != value {
+            model_fail(state: state);
+          }
+          if state^.consistent {
+            if previous != 0_u64 {
+              model_fail(state: state);
+            }
+          }
+        }
+      }
+      if map^.vacated != after_vacated {
+        model_fail(state: state);
+      }
+      hash_map_pair_consume::<ModelConsume>(pair: returned, env: state);
+    }
+  }
+  if state^.consistent {
+    if key < state^.values.len {
+      if previous == 0_u64 {
+        if after_length != length {
+          set state^.values[key] = value;
+          set state^.count = state^.count +wrap 1_u64;
+        }
+      } else {
+        set state^.values[key] = value;
+      }
+    }
+  }
+  model_shape::<ceiling>(map: map, buckets: target, length: after_length, state: state);
+  return unit;
+}
+
+fn model_remove<const ceiling: u64>(map: &HashMap<u64, u64, ceiling>, key: u64, env: &ModelEnv, state: &ModelState) -> result: unit reads(env), writes(map), writes(state) {
+  doc "Predicts the shrink of decision hash-map-removal-shrinks-sparse-maps from the shape before the call: release at no pair left, otherwise rebuild into the least power of two of at least 8 and 4 per pair once eight times the pairs is below the buckets; an absent key changes nothing.";
+  let buckets = map^.cells.inner.len;
+  let length = map^.length;
+  let vacated = map^.vacated;
+  let previous = 0_u64;
+  if key < state^.values.len {
+    set previous = state^.values[key];
+  }
+  let removed = hash_map_remove::<ModelKey, u64, ceiling>(map: map, key: &key, env: env);
+  match removed {
+    Some(value: pair) => {
+      if state^.consistent {
+        if previous == 0_u64 {
+          model_fail(state: state);
+        }
+        if pair.key != key {
+          model_fail(state: state);
+        }
+        if pair.value != previous {
+          model_fail(state: state);
+        }
+        if key < state^.values.len {
+          set state^.values[key] = 0_u64;
+          set state^.stable[key] = 0_u64;
+          set state^.count = state^.count -wrap 1_u64;
+        }
+      }
+      hash_map_pair_consume::<ModelConsume>(pair: pair, env: state);
+      let live = length -wrap 1_u64;
+      let target = buckets;
+      let left = vacated +wrap 1_u64;
+      let eight = live *wrap 8_u64;
+      if live == 0_u64 {
+        set target = 0_u64;
+        set left = 0_u64;
+        set state^.backings = state^.backings +wrap 1_u64;
+        set state^.releases = state^.releases +wrap 1_u64;
+      } else if eight < buckets {
+        set target = model_shrunk(live: live);
+        set left = 0_u64;
+        set state^.backings = state^.backings +wrap 1_u64;
+        set state^.shrinks = state^.shrinks +wrap 1_u64;
+      }
+      if map^.vacated != left {
+        model_fail(state: state);
+      }
+      model_shape::<ceiling>(map: map, buckets: target, length: live, state: state);
+    }
+    None() => {
+      if state^.consistent {
+        if previous != 0_u64 {
+          model_fail(state: state);
+        }
+      }
+      if map^.vacated != vacated {
+        model_fail(state: state);
+      }
+      model_shape::<ceiling>(map: map, buckets: buckets, length: length, state: state);
+    }
+  }
+  return unit;
+}
+
+fn model_lookup<const ceiling: u64>(map: &HashMap<u64, u64, ceiling>, key: u64, env: &ModelEnv, state: &ModelState) -> result: unit reads(map), reads(env), writes(state) {
+  let found = hash_map_lookup::<ModelKey, u64, ModelState, u64, fn model_read, ceiling>(map: map, key: &key, key_env: env, visit_env: state);
+  if state^.consistent {
+    if key < state^.values.len {
+      let expected = state^.values[key];
+      match found {
+        Ok(value: seen) => {
+          if seen != expected {
+            model_fail(state: state);
+          }
+        }
+        Err(error: absent) => {
+          if expected != 0_u64 {
+            model_fail(state: state);
+          }
+        }
+      }
+    }
+  }
+  return unit;
+}
+
+fn model_begin_pass(state: &ModelState) -> result: unit writes(state) {
+  doc "A pass starts: every key stored now is required to be lent before the pass ends unless a removal takes it out first.";
+  for (k in 0_u64..512_u64) {
+    set state^.hits[k] = 0_u64;
+    if state^.values[k] != 0_u64 {
+      set state^.stable[k] = 1_u64;
+    } else {
+      set state^.stable[k] = 0_u64;
+    }
+  }
+  return unit;
+}
+
+fn model_end_pass(state: &ModelState) -> result: unit writes(state) {
+  doc "A pass ends: each key stored from its start to its end was lent at least once.";
+  set state^.passes = state^.passes +wrap 1_u64;
+  if state^.consistent {
+    for (k in 0_u64..512_u64) {
+      if state^.stable[k] != 0_u64 {
+        if state^.hits[k] == 0_u64 {
+          model_fail(state: state);
+        }
+      }
+    }
+  }
+  return unit;
+}
+
+fn model_run<const ceiling: u64>(mode: u64, loose: Bool, universe: u64, steps: u64, seed: u64) -> result: ModelState pure {
+  doc "Random puts, removals and lookups over keys below universe, in a cycle of four phases of 1024 steps: insertion-heavy, removal-heavy, insertion-heavy, then removal of every key in order, which empties the map and keeps removing from it, so the map grows, shrinks and is released many times; one scan call precedes every operation, so every pass runs across growth, same-count rebuilds and shrinks. Under a consistent protocol each outcome, value and lent pair is checked against an array model; under an inconsistent one every pair handed in must come back exactly once. In both, each operation's bucket count, length, capacity and vacated count must follow the policy decisions.";
+  let consistent = True();
+  if mode == 3_u64 {
+    set consistent = False();
+  }
+  if loose {
+    set consistent = False();
+  }
+  let values = array_filled::<u64, 512>(value: 0_u64);
+  let stable = array_filled::<u64, 512>(value: 0_u64);
+  let hits = array_filled::<u64, 512>(value: 0_u64);
+  let state = ModelState(values: values, stable: stable, hits: hits, count: 0_u64, consistent: consistent, failures: 0_u64, given: 0_u64, given_keys: 0_u64, given_values: 0_u64, back: 0_u64, back_keys: 0_u64, back_values: 0_u64, backings: 1_u64, shrinks: 0_u64, releases: 0_u64, fulls: 0_u64, passes: 0_u64, lent: 0_u64, rng: seed);
+  let env = ModelEnv(mode: mode, salt: 0_u64, loose: loose);
+  let map = hash_map_new::<u64, u64, ceiling>(capacity: 0_u64);
+  let width = universe;
+  if width == 0_u64 {
+    set width = 1_u64;
+  }
+  let cursor = 0_u64;
+  let calls = 0_u64;
+  model_begin_pass(state: &state);
+  for (step in 0_u64..steps) {
+    let r = model_next(state: &state);
+    let wide = ishr.wrap(r, 40_u32);
+    let spread = wide % 8_u64;
+    let limit = spread +wrap 1_u64;
+    set cursor = hash_map_scan::<ModelKey, u64, ModelState, fn model_visit, ceiling>(map: &map, cursor: cursor, limit: limit, key_env: &env, visit_env: &state);
+    set calls = calls +wrap 1_u64;
+    if cursor == 0_u64 {
+      model_end_pass(state: &state);
+      model_begin_pass(state: &state);
+      set calls = 0_u64;
+    }
+    if calls > 16384_u64 {
+      model_fail(state: &state);
+      set cursor = 0_u64;
+      set calls = 0_u64;
+      model_begin_pass(state: &state);
+    }
+    if mode == 3_u64 {
+      let salted = ishr.wrap(r, 7_u32);
+      set env.salt = salted % 3_u64;
+    }
+    let key = r % width;
+    let selector = ishr.wrap(r, 20_u32);
+    let op = selector % 16_u64;
+    let block = ishr.wrap(step, 10_u32);
+    let phase = block % 4_u64;
+    let base = step *wrap 512_u64;
+    let offset = key +wrap 1_u64;
+    let value = base +wrap offset;
+    let puts = 10_u64;
+    if phase == 1_u64 {
+      set puts = 1_u64;
+    }
+    if phase == 3_u64 {
+      let drained = step % width;
+      model_remove::<ceiling>(map: &map, key: drained, env: &env, state: &state);
+    } else if op < puts {
+      model_put::<ceiling>(map: &map, key: key, value: value, env: &env, state: &state);
+    } else if op < 13_u64 {
+      model_remove::<ceiling>(map: &map, key: key, env: &env, state: &state);
+    } else {
+      model_lookup::<ceiling>(map: &map, key: key, env: &env, state: &state);
+    }
+  }
+  let remaining = hash_map_len::<u64, u64, ceiling>(map: &map);
+  let before_free = state.back;
+  hash_map_free::<ModelConsume, ceiling>(map: move map, env: &state);
+  let freed = state.back -wrap before_free;
+  if freed != remaining {
+    model_fail(state: &state);
+  }
+  if state.back != state.given {
+    model_fail(state: &state);
+  }
+  if state.back_keys != state.given_keys {
+    model_fail(state: &state);
+  }
+  if state.back_values != state.given_values {
+    model_fail(state: &state);
+  }
+  return state;
+}
+
+fn model_report(state: &ModelState, shrinks: u64, passes: u64, fulls: u64) -> result: u64 reads(state) {
+  doc "The run's failures, plus one when it did not exercise what it is for: at least the given shrinks, completed scan passes and full refusals, and under a consistent protocol a release of every bucket.";
+  let failures = state^.failures;
+  if state^.shrinks < shrinks {
+    set failures = failures +wrap 1_u64;
+  }
+  if state^.consistent {
+    if state^.releases == 0_u64 {
+      set failures = failures +wrap 1_u64;
+    }
+  }
+  if state^.passes < passes {
+    set failures = failures +wrap 1_u64;
+  }
+  if state^.fulls < fulls {
+    set failures = failures +wrap 1_u64;
+  }
+  return failures;
+}
+
+fn main() -> status: ExitStatus pure {
+  doc "Six seeded random traces of the HashMap through public operations and its read-only shape fields, against an array model and the growth and shrink policy decisions: identity hashing, four shared homes, wrapping runs at a ceiling of 40 pairs, identity hashing at that ceiling, an inconsistent salted hash and an inconsistent equality. The backing count each trace's policy predicts is summed and compared with the count the allocation observer reports.";
+  let false_value = False();
+  let true_value = True();
+  let identity = model_run::<1024>(mode: 0_u64, loose: false_value, universe: 512_u64, steps: 20000_u64, seed: 88172645463325252_u64);
+  let crowded = model_run::<1024>(mode: 1_u64, loose: false_value, universe: 512_u64, steps: 12000_u64, seed: 1442695040888963407_u64);
+  let wrapping = model_run::<40>(mode: 2_u64, loose: false_value, universe: 96_u64, steps: 12000_u64, seed: 6364136223846793005_u64);
+  let bounded = model_run::<40>(mode: 0_u64, loose: false_value, universe: 512_u64, steps: 12000_u64, seed: 2862933555777941757_u64);
+  let salted = model_run::<1024>(mode: 3_u64, loose: false_value, universe: 512_u64, steps: 12000_u64, seed: 3037000493_u64);
+  let loose = model_run::<40>(mode: 0_u64, loose: true_value, universe: 512_u64, steps: 12000_u64, seed: 7046029254386353131_u64);
+  let identity_failures = model_report(state: &identity, shrinks: 20_u64, passes: 20_u64, fulls: 0_u64);
+  if identity_failures != 0_u64 {
+    return exit_status(code: 21_u8);
+  }
+  let crowded_failures = model_report(state: &crowded, shrinks: 10_u64, passes: 10_u64, fulls: 0_u64);
+  if crowded_failures != 0_u64 {
+    return exit_status(code: 22_u8);
+  }
+  let wrapping_failures = model_report(state: &wrapping, shrinks: 5_u64, passes: 10_u64, fulls: 10_u64);
+  if wrapping_failures != 0_u64 {
+    return exit_status(code: 23_u8);
+  }
+  let bounded_failures = model_report(state: &bounded, shrinks: 5_u64, passes: 10_u64, fulls: 10_u64);
+  if bounded_failures != 0_u64 {
+    return exit_status(code: 24_u8);
+  }
+  let salted_failures = model_report(state: &salted, shrinks: 1_u64, passes: 1_u64, fulls: 0_u64);
+  if salted_failures != 0_u64 {
+    return exit_status(code: 25_u8);
+  }
+  let loose_failures = model_report(state: &loose, shrinks: 1_u64, passes: 1_u64, fulls: 0_u64);
+  if loose_failures != 0_u64 {
+    return exit_status(code: 26_u8);
+  }
+  return exit_status(code: 0_u8);
+}
