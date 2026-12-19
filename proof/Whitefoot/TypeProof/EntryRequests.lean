@@ -97,7 +97,7 @@ def items (sc : NameScope) (pt : Point) (s : Site) (w : TyW) : List Argument :=
   through (read sc pt s [referentBody sc pt s w]) id
 
 def written (sc : NameScope) : List (Site × Argument) :=
-  let ws := rawItems sc.d ++ sc.d.entries.map fun e => (none, entryItem e, e.site)
+  let ws := expansionItems sc.d ++ sc.d.entries.map fun e => (none, entryItem e, e.site)
   ws.flatMap fun x => atSite x.2.2 (items read sc x.1 x.2.2 x.2.1)
 
 def members (sc : NameScope) : List Argument :=

@@ -1,0 +1,374 @@
+//! [DER-1, STATE-2] the fact sources answered by the one derivation: a
+//! clause "when G:" judged where it is read, a family instantiated at the
+//! values the problem compares its value with, a routed postcondition
+//! judged under its variant, a range clause's goal declined, and a row
+//! silent where the theory step refutes its point with no split.
+
+use super::super::super::derive::literal::{Lin, Literal};
+use super::super::super::derive::number::Num;
+use super::super::super::derive::problem::{AtomKey, Former};
+use super::super::super::derive::{self, Outcome, Shortcuts};
+use super::super::contracts::{ClauseKind, Contract, ContractTable};
+use super::super::derivation::One;
+use super::super::obligations::RecordKind;
+use super::super::{Claim, ExitAnswer, Slot, Unsupported};
+use super::{answer_of, atom, define_of, entry_of, forms_of, holds, kept, next, with_row_state, with_sources_of};
+use crate::ir::{IrIntegerOperation, IrOperation, IrType, IrValueId};
+use crate::semantic::kernel::relation::{Formed as FormedRelation, Relation, Written};
+use crate::semantic::kernel::state::facts::{Fact, FamilySum};
+use crate::semantic::kernel::state::values::ValueId;
+use crate::semantic::kernel::state::{Point, State};
+use crate::semantic::model::{CheckedType, IntegerType};
+use crate::semantic::obligations::ObligationSubject;
+
+fn one() -> One {
+    One::new(Shortcuts::On)
+}
+
+const AT_MOST: &str = "fn at_most(value: i64, limit: i64) -> result: unit pure contract {\n  requires value <= limit;\n} {\n  return unit;\n}\n\n";
+
+/// [OP-17, DER-1] the `/` row's clause "when a >= 0 and b >= 0: r <= a" is
+/// judged where it is read: a guard written after the division supplies
+/// a >= 0, and without it the call's requirement is not proved.
+#[test]
+fn a_when_clause_holds_where_its_guard_is_entailed() {
+    let guarded = format!(
+        "{AT_MOST}fn probe(dividend: i64, divisor: i64) -> result: unit pure contract {{\n  requires 1_i64 <= divisor;\n}} {{\n  let quotient = dividend / divisor;\n  if dividend >= 0_i64 {{\n    at_most(value: quotient, limit: dividend);\n  }}\n  return unit;\n}}\n"
+    );
+    with_sources_of(&guarded, "probe", &mut one(), |kept, _, sources| {
+        let answer = answer_of(kept, sources, RecordKind::CallRequirement);
+        assert_eq!(answer.outcome, Outcome::Proved, "{answer:?}");
+    });
+    let unguarded = format!(
+        "{AT_MOST}fn probe(dividend: i64, divisor: i64) -> result: unit pure contract {{\n  requires 1_i64 <= divisor;\n}} {{\n  let quotient = dividend / divisor;\n  at_most(value: quotient, limit: dividend);\n  return unit;\n}}\n"
+    );
+    with_sources_of(&unguarded, "probe", &mut one(), |kept, _, sources| {
+        let answer = answer_of(kept, sources, RecordKind::CallRequirement);
+        assert!(
+            matches!(answer.outcome, Outcome::Open { .. }),
+            "the clause's guard a >= 0 is not entailed: {answer:?}"
+        );
+    });
+}
+
+/// [OP-17] a positive domain atom is derived by its row's Domain cell: the
+/// `+` of two values each at most 10 is defined and publishes its sum, and
+/// with no bound it is not proved; the `*` of two values is defined where
+/// the products of their intervals' endpoints lie in the type's range.
+#[test]
+fn a_domain_atom_is_derived_by_its_row_s_domain_cell() {
+    let cases = [
+        ("a + b", "requires a <= 10_u64;\n  requires b <= 10_u64;", true),
+        ("a + b", "requires a <= b;", false),
+        ("a * b", "requires a <= 1000_u64;\n  requires b <= 1000_u64;", true),
+        ("a * b", "requires a <= 4294967296_u64;\n  requires b <= 4294967296_u64;", false),
+    ];
+    for (expression, requirements, defined) in cases {
+        let items = format!(
+            "fn row(a: u64, b: u64) -> r: u64 pure contract {{\n  {requirements}\n}} {{\n  let s = {expression};\n  return s;\n}}\n"
+        );
+        with_sources_of(&items, "row", &mut one(), |kept, _, sources| {
+            let answer = answer_of(kept, sources, RecordKind::IntegerDomain);
+            if defined {
+                assert_eq!(answer.outcome, Outcome::Proved, "{expression} under {requirements}: {answer:?}");
+            } else {
+                assert!(
+                    matches!(answer.outcome, Outcome::Open { .. }),
+                    "{expression} under {requirements}: {answer:?}"
+                );
+            }
+        });
+    }
+}
+
+const NINE: &str = "fn at_most_nine(value: u64) -> result: unit pure contract {\n  requires value <= 9_u64;\n} {\n  return unit;\n}\n\n";
+
+/// [OP-17, DER-1] the unsigned `/` row's family "r <= j where a - (j + 1) *
+/// b <= -1" is instantiated at the j the goal compares the quotient with:
+/// `total < 10 * divisor` bounds the quotient by 9, and `total < 11 *
+/// divisor` does not.
+#[test]
+fn a_family_bounds_the_quotient_at_the_compared_value() {
+    let program = |factor: u64| {
+        format!(
+            "{NINE}fn probe(total: u64, divisor: u64) -> result: unit pure contract {{\n  requires 1_u64 <= divisor;\n  requires divisor <= 1152921504606846976_u64;\n  requires total < {factor}_u64 * divisor;\n}} {{\n  let quotient = total / divisor;\n  at_most_nine(value: quotient);\n  return unit;\n}}\n"
+        )
+    };
+    with_sources_of(&program(10), "probe", &mut one(), |kept, _, sources| {
+        let answer = answer_of(kept, sources, RecordKind::CallRequirement);
+        assert_eq!(answer.outcome, Outcome::Proved, "{answer:?}");
+    });
+    with_sources_of(&program(11), "probe", &mut one(), |kept, _, sources| {
+        let answer = answer_of(kept, sources, RecordKind::CallRequirement);
+        assert!(matches!(answer.outcome, Outcome::Open { .. }), "{answer:?}");
+    });
+}
+
+/// The family of `/` over `a` and `b` with result `r`: for each j >= 0,
+/// `r <= j` where `a - (j + 1) * b <= -1`.
+fn quotient_family(a: ValueId, b: ValueId, r: ValueId) -> Fact {
+    Fact::Family {
+        when: FamilySum {
+            terms: vec![(a, 1, 0), (b, -1, -1)],
+            constant: (1, 0),
+        },
+        then: FamilySum {
+            terms: vec![(r, 1, 0)],
+            constant: (0, -1),
+        },
+    }
+}
+
+/// The `u64` quotient of `a` by `b`.
+fn quotient_of(state: &mut State<'_>, a: ValueId, b: ValueId, unsigned: IrType) -> ValueId {
+    let r = state.apply_row(
+        &IrOperation::Integer {
+            operation: IrIntegerOperation::DivideExact,
+            operand_type: unsigned,
+            arguments: vec![IrValueId(0); 2],
+        },
+        vec![a, b],
+    );
+    state
+        .note_type(r, CheckedType::Integer(IntegerType::U64))
+        .expect("the quotient is typed");
+    r
+}
+
+/// The rules a problem over `facts` and the goal's literals `goal` forms
+/// at the function's entry, each as its premises and conclusions.
+type Rules = Vec<(Vec<Literal>, Vec<Literal>)>;
+
+fn rules_of(
+    state: &mut State<'_>,
+    facts: &[Fact],
+    goal: impl FnOnce(&mut Former<'_, '_>) -> Vec<Literal>,
+) -> (Rules, bool) {
+    let entry = Point::at(0, 0).expect("a point");
+    let mut former = Former::new(state, entry);
+    for fact in facts {
+        former.fact(fact).expect("the fact forms");
+    }
+    let goal = goal(&mut former);
+    former.open_with(&[goal]).expect("the problem opens");
+    let over = former.over_instances;
+    (
+        former
+            .problem
+            .rules
+            .iter()
+            .map(|rule| (rule.guards.clone(), rule.conclusions.clone()))
+            .collect(),
+        over,
+    )
+}
+
+/// [DER-1] step 1 instantiates a family at each j a literal compares its
+/// value with, and nowhere else: the goal `r <= 9` and its negation give
+/// j = 9 alone, beside the type's greatest value, which the type range's
+/// literal compares `r` with.
+#[test]
+fn a_family_is_instantiated_only_at_the_compared_values() {
+    with_row_state(|state, [a, b, _, _, _, _], [unsigned, _]| {
+        let r = quotient_of(state, a, b, unsigned);
+        let (rules, over) = rules_of(state, &[quotient_family(a, b, r)], |former| {
+            let r = former.lin(AtomKey::Value(r)).expect("an atom");
+            vec![Literal::at_most(&r, &Lin::constant(Num::from(9)))]
+        });
+        assert!(!over);
+        let greatest = Num::from(i128::from(u64::MAX));
+        let bounds = rules
+            .iter()
+            .map(|(_, conclusions)| match conclusions.as_slice() {
+                [conclusion] => conclusion.lin.constant.neg(),
+                other => panic!("one conclusion: {other:?}"),
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(bounds, vec![Num::from(9), greatest], "{rules:?}");
+    });
+}
+
+/// [DER-2] step 1 forms at most 256 instances of one family: 255 compared
+/// values and the type's greatest value are within the ceiling, and one
+/// more compared value puts the problem over it.
+#[test]
+fn a_family_with_257_instances_is_over_the_instances_ceiling() {
+    for (compared, over) in [(255_i128, false), (256, true)] {
+        with_row_state(|state, [a, b, _, _, _, _], [unsigned, _]| {
+            let r = quotient_of(state, a, b, unsigned);
+            let mut facts = vec![quotient_family(a, b, r)];
+            facts.extend((0..compared).map(|c| Fact::Relation(atom(&[(r, 1)], Written::LessEqual, &[], c))));
+            let (_, formed_over) = rules_of(state, &facts, |_| Vec::new());
+            assert_eq!(formed_over, over, "{compared} compared values");
+            let goal = atom(&[(a, 1)], Written::GreaterEqual, &[], 0);
+            let entry = Point::at(0, 0).expect("a point");
+            let judged = derive::judge_with(state, entry, &facts, &goal, Shortcuts::On).expect("judged");
+            assert_eq!(
+                judged.outcome == Outcome::OverCeiling(derive::instances::Ceiling::Instances),
+                over,
+                "{compared} compared values: {:?}",
+                judged.outcome
+            );
+        });
+    }
+}
+
+const RELAYED: &str = "fn bounded() -> s: Slot pure contract {\n  ensures when Full(value: v): v <= 5_u64;\n} {\n  return Slot::Full(value: 3_u64);\n}\n\nfn relay() -> s: Slot pure contract {\n  ensures when Full(value: v): v <= 5_u64;\n} {\n  let o = bounded();\n  return o;\n}\n";
+
+/// [REL-6, CALL-6] a routed postcondition is judged where its result holds
+/// its variant: the callee's routed fact gives it under that assumption,
+/// and the same goal with nothing assumed is not proved.
+#[test]
+fn a_routed_postcondition_is_judged_under_its_variant() {
+    with_sources_of(RELAYED, "relay", &mut one(), |kept, state, sources| {
+        let record = kept
+            .function
+            .obligations
+            .iter()
+            .position(|record| matches!(record.subject, ObligationSubject::Postcondition { .. }))
+            .expect("a postcondition record");
+        let Slot::Exits(exits) = &sources.answers[record] else {
+            panic!("exits: {:?}", sources.answers[record]);
+        };
+        let [ExitAnswer::Judged { point, answer }] = exits.as_slice() else {
+            panic!("one judged exit: {exits:?}");
+        };
+        assert_eq!(answer.outcome, Outcome::Proved, "{answer:?}");
+        assert!(!answer.goal.assuming.is_empty(), "{answer:?}");
+        let Claim::Relation(goal) = &answer.goal.claim else {
+            panic!("a relation: {answer:?}");
+        };
+        let alone = derive::judge_with(state, *point, &[], goal, Shortcuts::On).expect("judged");
+        assert_ne!(alone.outcome, Outcome::Proved, "nothing assumed: {alone:?}");
+    });
+}
+
+/// [DER-1] a clause "when G:" whose conclusion is no one conjunction is
+/// asserted where G is entailed as a guarded disjunction: with `b <= 1`,
+/// `when b <= 1: a <= 3 or a >= 7` leaves `a` no room for 5, and without it
+/// nothing follows; `when b <= 1: false` makes a state that entails `b <= 1`
+/// contradictory, so a goal no fact gives is proved there and only there.
+/// No admitted `ensures` writes such a conclusion [FN-9], so the facts are
+/// given to the derivation as a row's or a routed contract's would be.
+#[test]
+fn a_when_clause_with_several_alternatives_or_none_holds_where_its_guard_is_entailed() {
+    with_row_state(|state, [a, b, _, _, _, _], _| {
+        let entry = Point::at(0, 0).expect("a point");
+        let guard = atom(&[(b, 1)], Written::LessEqual, &[], 1);
+        let clause = |conclusion: Relation<ValueId>| Fact::When {
+            guard: Box::new(Fact::Relation(guard.clone())),
+            fact: Box::new(Fact::Relation(conclusion)),
+        };
+        let apart = clause(Relation::Or(vec![
+            atom(&[(a, 1)], Written::LessEqual, &[], 3),
+            atom(&[(a, 1)], Written::GreaterEqual, &[], 7),
+        ]));
+        let never = clause(Relation::False);
+        let not_five = atom(&[(a, 1)], Written::NotEqual, &[], 5);
+        let zero = atom(&[(a, 1)], Written::LessEqual, &[], 0);
+        let guarded = Fact::Relation(guard.clone());
+        for (facts, goal, proved) in [
+            (vec![apart.clone(), guarded.clone()], &not_five, true),
+            (vec![apart], &not_five, false),
+            (vec![never.clone(), guarded], &zero, true),
+            (vec![never], &zero, false),
+        ] {
+            for shortcuts in [Shortcuts::On, Shortcuts::Off] {
+                let judged = derive::judge_with(state, entry, &facts, goal, shortcuts).expect("judged");
+                if proved {
+                    assert_eq!(judged.outcome, Outcome::Proved, "{facts:?} {goal:?} {shortcuts:?}");
+                } else {
+                    assert!(
+                        matches!(judged.outcome, Outcome::Open { .. }),
+                        "{facts:?} {goal:?} {shortcuts:?}: {:?}",
+                        judged.outcome
+                    );
+                }
+            }
+        }
+    });
+}
+
+/// [C6] a postcondition whose contract is a range clause, which the table
+/// holds here in place of the written `ensures`, poses a clause goal; the
+/// one derivation declines it, and the walk lists the record as an
+/// unsupported stop with that reason.
+#[test]
+fn a_range_clause_goal_is_an_unsupported_stop() {
+    let items = "fn narrowed(items: &Slots<i64>, x: i64) -> result: i64 pure contract {\n  requires forall bounds(k in 0_u64..items^.len): x < items^[k];\n  ensures result <= x;\n} {\n  return x;\n}\n";
+    let forms = forms_of(items, &["narrowed"]);
+    let mut form = kept(&forms, "narrowed").clone();
+    let id = form.function.id;
+    let clause = form
+        .contracts
+        .requirements(id)
+        .iter()
+        .find_map(|contract| match &contract.formed {
+            Ok(FormedRelation::Forall(clause)) => Some(clause.clone()),
+            _ => None,
+        })
+        .expect("the range requirement is formed");
+    let written = form.contracts.postconditions(id).first().cloned().expect("the postcondition is formed");
+    let mut contracts = ContractTable::default();
+    contracts.add(
+        id,
+        ClauseKind::Ensures,
+        Contract {
+            formed: Ok(FormedRelation::Forall(clause)),
+            ..written
+        },
+    );
+    form.contracts = contracts;
+    let mut state = form.state().expect("the state forms");
+    let sources = form.sources(&mut state, &mut one()).expect("the sources form");
+    let record = form
+        .function
+        .obligations
+        .iter()
+        .position(|record| matches!(record.subject, ObligationSubject::Postcondition { .. }))
+        .and_then(|record| u32::try_from(record).ok())
+        .expect("a postcondition record");
+    assert!(
+        sources
+            .unanswered
+            .iter()
+            .any(|(listed, why)| *listed == record && *why == Unsupported::RangeClause),
+        "{:?}",
+        sources.unanswered
+    );
+}
+
+/// [OP-17, OP-18] under the one derivation a row publishes nothing at a
+/// point whose facts the theory step refutes with no split, and publishes
+/// at a point contradictory only through a case split [STATE-1].
+#[test]
+fn a_row_publishes_nothing_where_the_theory_step_refutes_its_point_with_no_split() {
+    let cases = [
+        ("requires a <= 3_u64;\n  requires a >= 5_u64;", false),
+        (
+            "define low = a <= 3_u64;\n  define high = a >= 7_u64;\n  requires a >= 4_u64;\n  requires a <= 6_u64;\n  requires bor(low, high);",
+            true,
+        ),
+    ];
+    for (requirements, published) in cases {
+        let items = format!(
+            "fn summed(a: u64, b: u64) -> r: u64 pure contract {{\n  {requirements}\n  requires b <= 10_u64;\n}} {{\n  let s = a + b;\n  return s;\n}}\n"
+        );
+        with_sources_of(&items, "summed", &mut one(), |kept, state, sources| {
+            assert_eq!(answer_of(kept, sources, RecordKind::IntegerDomain).outcome, Outcome::Proved);
+            let (at, result, _) = define_of(&kept.form, IrIntegerOperation::AddExact);
+            let (whole, _) = derive::contradictory(state, at).expect("the state forms");
+            let (no_split, _) = derive::contradictory_with_no_split(state, at).expect("the state forms");
+            assert_eq!(
+                (whole, no_split),
+                (true, !published),
+                "under {requirements}: the whole state, then the theory step with no split"
+            );
+            let result = state.class(result).expect("a class");
+            let (a, b) = (entry_of(kept, state, "a"), entry_of(kept, state, "b"));
+            let facts = state.facts(next(at)).expect("facts");
+            let sum = holds(&[(result, 1)], Written::Equal, &[(a, 1), (b, 1)], 0);
+            assert_eq!(facts.contains(&sum), published, "under {requirements}: {facts:?}");
+        });
+    }
+}

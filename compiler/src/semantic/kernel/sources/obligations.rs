@@ -484,6 +484,17 @@ fn bounds_goal(
     let Some(goal) = relation(&sum(&[(offset, 1)], 0), Written::Less, &sum(&[(length, 1)], 0)) else {
         return Ok(Err(Unsupported::OverI128));
     };
+    let site = match subscripted_read(walk, state, point, index, &site) {
+        Some((read, base)) => {
+            if measure == CheckedMeasure::Length {
+                walk.spelled
+                    .entry((length, point))
+                    .or_insert_with(|| format!("{base}.{}", measure.spelling()));
+            }
+            read
+        }
+        None => site,
+    };
     Ok(Ok(Formed {
         kind: RecordKind::Bounds,
         goal: Goal::relation(goal),
@@ -492,6 +503,30 @@ fn bounds_goal(
         clause: None,
         drafts: Vec::new(),
     }))
+}
+
+/// The read the subscript at `site` belongs to, as the writer wrote it, and
+/// the subscripted place's spelling before the subscript: the node of the
+/// instruction `index` of `point`'s block where its source text ends with the
+/// subscript's own. Its measure at `point` is the length the subscript is
+/// bounded by, which no read of the body need give.
+fn subscripted_read(
+    walk: &Walk<'_>,
+    state: &State<'_>,
+    point: Point,
+    index: usize,
+    site: &NodePath,
+) -> Option<(NodePath, String)> {
+    let form = state.form();
+    let text = |path: &NodePath| {
+        let node = form.analysis.nodes.iter().position(|node| node == path)?;
+        walk.context.names.nodes.get(node).cloned().flatten()
+    };
+    let node = form.blocks.get(point.block.index())?.origins.get(index)?.node;
+    let read = form.analysis.nodes.get(node.index())?.clone();
+    let (whole, subscript) = (text(&read)?, text(site)?);
+    let base = whole.strip_suffix(subscript.as_str())?.trim_end();
+    (!base.is_empty() && read != *site).then(|| (read, base.to_owned()))
 }
 
 /// [REF-4] one conjunct of the range formation the record guards: `lo <=
