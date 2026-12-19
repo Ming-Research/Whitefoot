@@ -170,8 +170,10 @@ Part L4's proofs are split into blocks under `proof/Whitefoot/OwnProofs/`, and a
 - rejected: an agent proposed four items, the static blocks together, the frame invariant's three together, and its consequences with the release once; the owner rejected it, because only three items could be in progress at once and the frame invariant's item, the longest, would set the time.
 - rejected: an agent proposed proving all 21 statements of part L4 in one item; the owner rejected it, because one long item uses none of the parallel work the three accounts allow.
 
-### decision l4-block-d-is-proved-in-thirty-parts
-Part L4's block D has thirty parts, one of them ownership after a row, each reading merged lemmas directly and parallel results only as premises.
+### decision l4-block-d-is-proved-in-thirty-two-parts
+Part L4's block D has thirty-two parts, one of them ownership after a row, each reading merged lemmas directly and parallel results only as premises.
+- replaced: part 4, the facts a row establishes, as one item was on main; the architect changed it for the owner, because the corrections would reach main only with all nine proofs, while other parts prove against definitions with counterexamples, and three of its proofs can be written at once.
+- rejected: an agent proposed part 4's corrections with its three fits as one item and its six other proofs as another; the architect rejected it for the owner, because those six proofs would be written one after another and the longest would set the time.
 - replaced: part 6c, the shape at the row's end, as one item was on main; the architect changed it for the owner, because its corrections reach the parts that read `RowAccess.Keeps` first, and the proofs of the shape, of live roots and of occupancy at a binding are written at once.
 - replaced: part 5c4d as one change was on main; the architect changed it for the owner, because users of the corrected conditions would wait for all three proofs, while splitting them lets the binding, walk and access proofs proceed together at the cost of maintaining their interfaces.
 - replaced: part 5c4c, the correspondence of execution prefixes, as one item was on main; the architect changed it for the owner, because the preparation and window corrections would reach other proofs only after the whole proof, and work on the old definitions might need redoing.
@@ -375,8 +377,11 @@ The machine marks an in-place update's take and records the old value, realizati
 L4's shared call checks compare a copied target with each substituted write and match the first read, value and destination, with separation required from entry through the wait.
 - rejected: an agent proposed taking separation and agreement on the selected place as premises of the waiting proofs alone; the architect rejected it for the owner, because shared checks would still admit both counterexamples and joining the proofs could require redoing the call proof.
 
-### decision l4-waiting-callers-hold-no-prepared-references
-L4 checks at suspension and while waiting that the caller holds no reference arguments prepared for a self-tail transfer, leaving the full order of handoff to the release proof.
+### decision l4-only-tail-call-nodes-leave-prepared-references
+L4's node form lets only scope exits follow a self-tail call, and realization checks after each step of a node making none, and while waiting, that the frame holds no prepared reference.
+- replaced: the check at suspension alone, the node's shape after a self-tail call only a release premise, was on main; the architect changed it for the owner, because `RowEntriesTyped` is false after a write that follows a self-tail call's preparation, in its node or a node between.
+- rejected: an agent proposed only a premise of `RowEntriesTyped` that each self-tail call is followed by its transfer; the architect rejected it for the owner, because it would pass through `RowEventsAgree` to the statements reading it, and an induction over runs by step kind is still needed.
+- rejected: an agent proposed moving the whole of `tailCallsTransfer` into the shared program form, with no check of the references a step leaves; the architect rejected it for the owner, because it still needs that induction over runs, and the release block's reading of the rule would change.
 - rejected: an agent proposed requiring the full transfer order in all run proofs; the architect rejected it for the owner, because other proofs would change and the waiting proofs would still need to locate the prepared references in the transferring frame.
 - rejected: an agent proposed protecting each prepared reference across intervening calls; the architect rejected it for the owner, because protecting targets and range bases at each change of writes would serve calls outside the specified handoff order.
 
