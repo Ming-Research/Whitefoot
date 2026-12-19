@@ -1579,6 +1579,35 @@ private def missingOperand (suffix : Bool) : Program :=
 #guard onlyLookup (missingOperand false) "condition 2" "lost" (cat 63 67)
 #guard onlyLookup (missingOperand true) "condition 2" "lost" (cat 69 73)
 
+-- CONST-1 condition 1 locates lost inside Pair<u8, lost>() in the
+-- resolution stage, at the name. The failed expansion adds no second
+-- report at the construction [DIAG-4].
+private def constLookup (initializer missing : Bool) : Program :=
+  let c : ConstW := if missing then { left := .name "lost" } else one
+  let args := [tyP "u8", [.const c]]
+  let stop := if missing then 63 else 60
+  let site := cat 50 (stop + 3)
+  let name := cat 59 stop
+  if initializer then
+    let d := constItem "item" (tyN "Pair" [tyP "u8", [.const one]])
+      [.construct (here "Pair") args none []] (cat 21 (stop + 4))
+    bundleProgram constructedFile { items := [.decl pair, .decl { d with argumentSites :=
+      [((1, 0), { argument := site }), ((1, 1), { argument := cat 55 57 }),
+       ((1, 2), { argument := name })] }] }
+  else
+    program { callee := here "Pair", bare := args, site } (arg := some name) (argOffset := 2)
+
+private def onlyConstLookup (p : Program) (site : Site) : Bool :=
+  source p && (selected p).any fun r =>
+    r.rule == "CONST-1" && r.site == site && r.payload.take 2 == ["condition 1", "lost"] &&
+      (VerdictInputs.reports fixtureParams l3Fixture p).any fun rs =>
+        rs.filter (fun x => x.1 == .resolution) == [(.resolution, r)]
+
+#guard VerdictInputs.clean fixtureParams l3Fixture (constLookup false false)
+#guard VerdictInputs.clean fixtureParams l3Fixture (constLookup true false)
+#guard onlyConstLookup (constLookup false true) (cat 59 63)
+#guard onlyConstLookup (constLookup true true) (cat 59 63)
+
 -- S has a written parameter list, even though its only introduction
 -- supplies zero parameters. Its declared constant type always writes B.
 private def emptyDecls : List DeclView :=
