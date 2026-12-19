@@ -331,7 +331,7 @@ def Closed (base : RelSetting) (inp : CarryInputs base) : Prop :=
 /-- `present` lists exactly the subscripts whose slot, by TYPE-12's slot
 map, holds a part of the value. -/
 def SlotsPresent (base : RelSetting) (inp : CarryInputs base) : Prop :=
-  ∀ ty w z, z ∈ inp.present ty w ↔ ∃ k, base.slot ty w z = some k ∧ (w.at? [k]).isSome = true
+  ∀ ty w z, z ∈ inp.present ty w ↔ ∃ k, base.slot ty w z = some k ∧ (w.at? (base.slotPath ty k)).isSome = true
 
 /-- The names a path's subscripts take below `t`, as a carried invariant on
 that path names them. -/

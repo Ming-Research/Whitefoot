@@ -1148,7 +1148,7 @@ theorem filter_nil_iff {α : Type} {p : α → Bool} : ∀ {l : List α}, l.filt
   | [] => by simp
   | x :: xs => by
     have ih := filter_nil_iff (p := p) (l := xs)
-    cases hx : p x <;> simp [List.filter_cons, hx, ih]
+    cases hx : p x <;> simp [hx, ih]
 
 theorem foldl_pos : ∀ (l : List Nat), 0 < l.foldl (· + ·) 0 ↔ ∃ n ∈ l, 0 < n
   | [] => by simp

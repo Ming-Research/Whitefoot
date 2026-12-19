@@ -122,8 +122,11 @@ impl Builder<'_> {
     pub(super) fn loop_header(
         &mut self,
         body: &[CheckedStatement],
+        id: crate::semantic::model::CheckedLoopId,
+        binder: Option<crate::semantic::model::BindingId>,
     ) -> Result<(IrBlockId, Vec<IrRootId>), SemanticCompilerFailure> {
         let header = self.new_block()?;
+        self.tables.loops.insert(header.0, crate::ir::analysis::LoopInputs { id, binder, next: Vec::new() });
         // The variables `body` rebinds, read once, on the first carried
         // reference variable.
         let mut rebound: Option<HashSet<_>> = None;

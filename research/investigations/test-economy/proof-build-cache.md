@@ -833,3 +833,26 @@ Both builds passed. The baseline build relinked 221 module plugins. The
 candidate spent 1.230 s more on cleanup and 2.410 s less on the build. The sum
 of the three phases fell by 1.280 s in this run. The sample covers an exact
 cache hit on one runner, with the baseline run first.
+
+## A fast build shared within one work
+
+Two fast checks of W505 restored the same main entry. The checked commits
+had identical proof trees (`git rev-parse 73444e815c2c:proof 2140ec5c91d8:proof`).
+Both builds reported 27 changed sources and 300 of 365 modules to rebuild.
+The first took [289.51 s](https://github.com/Ming-Research/Whitefoot/actions/runs/49093823997)
+and the second [303.45 s](https://github.com/Ming-Research/Whitefoot/actions/runs/49094496386).
+An entry for each request would repeat the same data.
+
+A fast check now tries the exact main key, then one key for its work, runner OS,
+Lean toolchain and lakefile, then the newest compatible main entry. It saves the
+first cold or broad build only when all six stages pass. A narrow build,
+a check without a work number and a hit on the work key save nothing.
+The work entry has no commit suffix. Later edits leave that entry in place
+until GitHub evicts it. Lake still checks the current inputs and the script
+still prunes deleted modules. Formal checks read only the main namespace.
+
+To repeat the comparison, dispatch `fast.yml` twice on the same workflow revision
+with `runner=github`, `work=505`, `checks=["proof"]` and distinct call names.
+Use the two commits above in order. In `gh run view RUN --log` compare the
+matched key, modules to rebuild and the seconds on the `END proof-build` lines.
+The second build should have no changed modules and run all six stages.

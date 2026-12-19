@@ -426,8 +426,7 @@ article is published.
 Start with the [getting started guide](docs/guide/getting-started.md) to
 install the compiler and run your first program.
 
-You need Rust stable, at least the `rust-version` in
-[compiler/Cargo.toml](compiler/Cargo.toml), and clang: `/usr/bin/clang` on
+You need rustup for the [pinned Rust nightly](rust-toolchain.toml) and clang: `/usr/bin/clang` on
 Linux and macOS, or on Windows the `clang` on `PATH` of an
 [llvm-mingw](https://github.com/mstorsjo/llvm-mingw) release, since the
 compiler targets `x86_64-w64-windows-gnu`.

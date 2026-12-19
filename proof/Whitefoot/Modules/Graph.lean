@@ -1,4 +1,4 @@
-import Whitefoot.Modules.View
+import Whitefoot.Modules.Written
 
 /-!
 # Graph formation and the bound unit (part L13)
@@ -44,9 +44,6 @@ def Path.text (q : Path) : String :=
   | .here => "::".intercalate q.comps
 
 def ModId.text (m : ModId) : String := pathText "pkg" m.path
-
-/-- The elements of a list with their positions, from 0. -/
-def indexed {α : Type} (l : List α) : List (Nat × α) := (List.range l.length).zip l
 
 /-- A list without its repeated elements, each kept at its first place. -/
 def dedup {α : Type} [BEq α] (l : List α) : List α :=
@@ -110,17 +107,19 @@ end Host
 /-! ## The program's packages -/
 
 -- spec PROG-2 b0b593ac22962548
-/-- The root directory of the program's own package. A source bundle has
-none on the host; its one module, the root module `pkg`, is `⟨[], []⟩`. -/
+/-- The root directory of the program's own package. A source bundle
+has no host directory. Its synthetic root is normally `[]`, but when
+the reader starts there at the library, use a non-path component to
+keep the two packages distinct. -/
 def Program.ownRoot (p : Program) : DirId :=
   match p.main with
-  | .bundle _ => []
+  | .bundle _ => if p.stdRoot.isEmpty then ["<bundle>"] else []
   | .graph r => r
 
 /-- Whether `m` is a source bundle's one module. -/
 def Program.isBundleModule (p : Program) (m : ModId) : Bool :=
   match p.main with
-  | .bundle _ => m == ⟨[], []⟩
+  | .bundle _ => m == ⟨p.ownRoot, []⟩
   | .graph _ => false
 
 -- spec MOD-1 b1571b1053abcb04
@@ -142,7 +141,7 @@ directory `a/b`, with no ancestor or descendant registered by it; a source
 bundle's package has the root module alone. -/
 def Program.registered (p : Program) (d : DirId) : List (List String) :=
   match p.main with
-  | .bundle _ => if d == [] then [[]] else registeredIn (p.graphAt d)
+  | .bundle _ => if d == p.ownRoot then [[]] else registeredIn (p.graphAt d)
   | .graph _ => registeredIn (p.graphAt d)
 
 def Program.isRegistered (p : Program) (m : ModId) : Bool :=
@@ -204,6 +203,12 @@ def Program.rootPackage (p : Program) (d : DirId) : Root → Option DirId
   | .std => some p.stdRoot
   | .ident n => p.boundPackage d n
   | .here => none
+
+/-- A bundle's synthetic package has no graph bindings, even when the
+host has a graph at the directory used for its root. -/
+def Program.recordRoot (p : Program) (m : ModId) : Root → Option DirId
+  | .ident n => if p.isBundleModule m then none else p.boundPackage m.pkg n
+  | r => p.rootPackage m.pkg r
 
 /-- The module a graph path written in the package at `d` names. -/
 def Program.pathModule (p : Program) (d : DirId) (q : Path) : Option ModId :=
@@ -483,43 +488,95 @@ def graphFormation (p : Program) (root : DirId) : Formed Walk := do
 
 /-! ## The bound unit -/
 
-/-- The standard library modules a path of the standard library selects:
-those its rows' `pkg` dependencies reach, each with itself. -/
+/-- Requested paths still to visit and the selected suffix in row order.
+A selected row can request only earlier rows of a formed library graph. -/
+def selectRow (r : Row) (state : List (List String) × List (List String)) :
+    List (List String) × List (List String) :=
+  if r.path.root == .pkg && state.1.contains r.path.comps then
+    let deps := r.deps.filterMap fun q => if q.1.root == .pkg then some q.1.comps else none
+    (deps ++ state.1, r.path.comps :: state.2)
+  else state
+
 def stdClose (p : Program) (start : List (List String)) : List (List String) :=
-  let rows := (p.graphAt p.stdRoot).rows
-  let step (s : List (List String)) : List (List String) :=
-    dedup (s ++ s.flatMap fun c =>
-      match rows.find? (fun r => r.path.root == .pkg && r.path.comps == c) with
-      | none => []
-      | some r => r.deps.filterMap fun q => if q.1.root == .pkg then some q.1.comps else none)
-  let closed := (List.range (rows.length + 1)).foldl (fun s _ => step s) start
-  (registeredIn (p.graphAt p.stdRoot)).filter closed.contains
-
-/-- The standard library module a path rooted at `std` names: the longest
-registered prefix of its components. -/
-def stdModuleOf (p : Program) (comps : List String) : Option (List String) :=
-  let regs := registeredIn (p.graphAt p.stdRoot)
-  ((List.range (comps.length + 1)).reverse.map (comps.take ·)).find? regs.contains
-
-def Callee.path? : Callee → Option Path
-  | .func q _ _ => some q
-  | _ => none
-
-def UseKind.path? : UseKind → Option Path
-  | .path _ q => some q
-  | _ => none
-
-def ItemView.paths : ItemView → List Path
-  | .aliasItem a => [a.path]
-  | .decl d => d.calls.filterMap fun c => c.callee.path?
-  | .heap _ => []
-
-/-- Every path a record writes: its uses, aliases and callees. -/
-def RecordView.paths (r : RecordView) : List Path :=
-  r.uses.filterMap (fun u => u.kind.path?) ++ r.items.flatMap ItemView.paths
+  ((p.graphAt p.stdRoot).rows.foldr selectRow (start, [])).2
 
 /-- The view of a record; an absent record has no items. -/
 def Program.view (p : Program) (f : FileId) : RecordView := (p.records.lookup f).getD {}
+
+/-- A lowercase alias may name a whole module. The last two components
+of an enum variant alias name the enum and the variant. -/
+inductive AliasSlot where
+  | module
+  | item
+  | variant
+
+/-- Locate the interface from the graph before reading its declarations. -/
+def aliasHome (p : Program) (m : ModId) (a : AliasView) : Option (ModId × AliasSlot) := do
+  let d ← p.recordRoot m a.path.root
+  let cs := a.path.comps
+  let whole : ModId := ⟨d, cs⟩
+  let outer : ModId := ⟨d, cs.dropLast⟩
+  if !a.upper && p.isRegistered whole then return (whole, .module)
+  if p.isRegistered outer then return (outer, .item)
+  -- Only TYPEID::TYPEID can end a variant path. A missing lowercase
+  -- module component cannot make its parent the supplying module.
+  guard (a.upper && outer.path.getLast?.any isTypeId && cs.getLast?.any isTypeId)
+  let owner : ModId := ⟨d, outer.path.dropLast⟩
+  if p.isRegistered owner then return (owner, .variant)
+  none
+
+/-- Only the alias of a module can start a longer prefix. -/
+def aliasModule (p : Program) (m : ModId) (f : FileId) (n : String) : Option ModId := do
+  let a ← (p.view f).aliases.find? (fun a => a.name == n && !a.upper)
+  let (x, .module) ← aliasHome p m a | none
+  if p.mayName m x then some x else none
+
+/-- What a module prefix names. -/
+inductive PrefixResult where
+  | module (n : ModId)
+  /-- Rooted at an IDENT that is neither a bound name nor a module alias. -/
+  | unbound (root : String)
+  | unregistered (n : ModId)
+
+/-- The registered module a package and the components below its root name. -/
+def registeredOr (p : Program) (x : ModId) : PrefixResult :=
+  if p.isRegistered x then .module x else .unregistered x
+
+-- spec MOD-5 c550ae363ec80a87
+/-- The module a qualified path's prefix names in record `f` of module `m`:
+`pkg` with the components the registered module of `m`'s package, `std` the
+standard library's, a name `m`'s package's graph binds the bound package's,
+and a module alias of the record the module it binds extended by the
+components. -/
+def prefixModule (p : Program) (m : ModId) (f : FileId) (root : Root) (comps : List String) :
+    PrefixResult :=
+  match root with
+  | .ident n =>
+    (match aliasModule p m f n with
+     | some a => registeredOr p ⟨a.pkg, a.path ++ comps⟩
+     | none =>
+       match p.recordRoot m (.ident n) with
+       | some d => registeredOr p ⟨d, comps⟩
+       | none => .unbound n)
+  | .here => .unbound ""
+  | r =>
+    match p.recordRoot m r with
+    | some d => registeredOr p ⟨d, comps⟩
+    | none => .unbound ""
+
+/-- The modules that the aliases and qualified uses of a record name.
+A name used alone either stays local or uses an alias already counted. -/
+def recordModules (p : Program) (m : ModId) (f : FileId) : List ModId :=
+  let r := p.view f
+  (r.aliases.filterMap fun a => (aliasHome p m a).map Prod.fst) ++
+  r.references.filterMap fun q =>
+    match prefixModule p m f q.root q.comps.dropLast with
+    | .module n => some n
+    | _ => none
+
+def bundleSeeds (p : Program) (rs : List FileId) : List (List String) :=
+  (rs.flatMap (recordModules p ⟨p.ownRoot, []⟩)).filterMap fun n =>
+    if n.pkg == p.stdRoot then some n.path else none
 
 /-- The bound unit: the packages in package order and their labels, every
 selected module in the bound unit's order, the modules whose verdicts the
@@ -539,6 +596,14 @@ def BoundUnit.recordOrder (u : BoundUnit) : List FileId :=
 /-- A record's ordinal in the bound unit. -/
 def BoundUnit.ordinal (u : BoundUnit) (f : FileId) : Nat := indexOf f u.recordOrder
 
+-- spec MOD-10 97ebfcef20edac51
+/-- The standard library's graph, judged as every package's is when a
+program selects any of its modules: its form, its rows and its entries. -/
+def stdFormation (p : Program) (stds : List ModId) : Formed Unit :=
+  if stds.isEmpty then .ok () else do
+    let _ ← graphFormation p p.stdRoot
+    pure ()
+
 -- spec PROG-1 90ecc68f76a8b377
 -- spec MOD-2 193c8e69773b135f
 -- spec MOD-10 669a466b2d20333b
@@ -546,7 +611,8 @@ def BoundUnit.ordinal (u : BoundUnit) (f : FileId) : Nat := indexOf f u.recordOr
 packages its graphs bind and the standard library modules its packages'
 rows list with their dependencies in the standard library's graph; a source
 bundle its records and the standard library modules they name by a `std`
-path. Modules are ordered by package, then by row, the program's own
+path, the standard library's graph formed once it selects any. Modules
+are ordered by package, then by row, the program's own
 modules first, then its bound packages' and then the selected standard
 library modules in the standard library's row order, so a program record's
 ordinal never depends on what it selects. Each module's records are read
@@ -554,21 +620,22 @@ once every graph has formed. -/
 def boundUnit (p : Program) : Formed BoundUnit :=
   match p.main with
   | .bundle _ => do
-    let m : ModId := ⟨[], []⟩
+    let m : ModId := ⟨p.ownRoot, []⟩
     let rs ← moduleRecords p m
-    let named := (rs.flatMap fun f => (p.view f).paths).filterMap fun q =>
-      if q.root == .std then stdModuleOf p q.comps else none
+    let named := bundleSeeds p rs
     let stds := (stdClose p named).map fun c => (⟨p.stdRoot, c⟩ : ModId)
+    stdFormation p stds
     let recs ← stds.mapM fun n => do
       let r ← moduleRecords p n
       pure (n, r)
-    pure { walk := { order := [[]] }, modules := m :: stds, own := [m], records := (m, rs) :: recs }
+    pure { walk := { order := [p.ownRoot] }, modules := m :: stds, own := [m], records := (m, rs) :: recs }
   | .graph root => do
     let w ← graphFormation p root
     let own := w.order.flatMap fun d => (registeredIn (p.graphAt d)).map fun c => (⟨d, c⟩ : ModId)
     let listed := w.order.flatMap fun d => (p.graphAt d).rows.flatMap fun r =>
       r.deps.filterMap fun q => if q.1.root == .std then some q.1.comps else none
     let stds := if root == p.stdRoot then [] else (stdClose p listed).map fun c => (⟨p.stdRoot, c⟩ : ModId)
+    stdFormation p stds
     let recs ← (own ++ stds).mapM fun n => do
       let r ← moduleRecords p n
       pure (n, r)

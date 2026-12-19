@@ -32,6 +32,10 @@ if [ -n "$fails" ]; then
     echo "gh: stand-in refused: $*" >&2
     exit 1
 fi
+case "$FAKE_GH_FAIL:$*" in
+    404:*check-runs* | 410:*check-runs*) echo "gh: unavailable (HTTP $FAKE_GH_FAIL)" >&2; exit 1 ;;
+    missing-attempt:*/actions/runs/101/attempts/2*) echo 'gh: unavailable (HTTP 404)' >&2; exit 1 ;;
+esac
 paginate=
 method=
 path=
@@ -47,6 +51,9 @@ for arg in "$@"; do
     previous=$arg
 done
 case "$path" in
+    */commits/*/check-runs) cat "$FAKE_LOT/check-runs" ;;
+    */actions/runs/*/attempts/* | */actions/runs/*/artifacts | */actions/artifacts/*/zip)
+        cat "$FAKE_LOT/${path#*/actions/}" ;;
     */actions/runs/*) printf '%s\n' "$FAKE_RUN_CREATED" ;;
     */actions/workflows/*/runs)
         if [ "$method" != GET ]; then
@@ -76,7 +83,8 @@ EOF
 chmod +x "$work/bin/gh"
 FAKE_GH_LOG=$work/gh.log
 FAKE_GH_ARGV=$work/gh.argv
-export FAKE_GH_LOG FAKE_GH_ARGV
+FAKE_LOT=$work/lot
+export FAKE_GH_LOG FAKE_GH_ARGV FAKE_LOT
 
 # The run under test was created at 10:00:05; pull requests are made around it.
 run_created=2026-10-12T10:00:05Z
@@ -177,10 +185,15 @@ opened_from_fork=$(pr_event opened false fork/repo)
 ready=$(pr_event ready_for_review false)
 synchronize='{"action":"synchronize","pull_request":{"number":5,"draft":true}}'
 
-# Main, tags, manual runs, the nightly run, a draft's opening or reopening
-# and a fork's opening decide without a query.
-decides 'nightly run' schedule refs/heads/main '{}' '[]' refuse
-expect 'nightly run' true 'nightly run on main'
+# Main, tags, manual runs, the weekly run, a draft's opening or reopening
+# and a fork's opening decide without a query. The weekly run is the manual
+# run of weekly.yml, which the engine starts, and which calls these workflows
+# on main: to them it is a workflow_dispatch event on main. A scheduled run
+# is no event they take.
+decides 'weekly run' workflow_dispatch refs/heads/main "$dispatch" '[]' refuse
+expect 'weekly run' true 'manual run'
+refuses 'scheduled run' schedule refs/heads/main '{}' '[]' refuse
+grep -q 'unsupported event: schedule' "$work/err" || fail 'scheduled run: wrong refusal'
 decides 'push of a tag' push refs/tags/v1 '{}' '[]' refuse
 expect 'push of a tag' false 'not a branch'
 decides 'manual run' workflow_dispatch refs/heads/feature/x "$dispatch" '[]' refuse
@@ -269,11 +282,12 @@ expect 'second page' true 'ready pull request 12'
 # failing leaves the push checked, as every push to main was.
 decides 'push to main of an engine merge' push refs/heads/main '{}' '[]'
 expect 'push to main of an engine merge' false 'push to main, the merge of work-12-0a1b2c3d, a work of the wf-agents engine, which checked its commit dddddddddddd'
+expect 'push to main of an engine merge' false 'the weekly run checks I/O hosts and sanitizers on main'
 for line in repos/org/repo/commits/$main_head repos/org/repo/commits/$second_parent repos/org/repo/commits/$main_head/pulls; do
     grep -qxF -- "$line" "$FAKE_GH_ARGV" || fail "push to main of an engine merge: the query lacks '$line'"
 done
-decides 'nightly run of an engine merge' schedule refs/heads/main '{}' '[]' refuse
-expect 'nightly run of an engine merge' true 'nightly run on main'
+decides 'weekly run of an engine merge' workflow_dispatch refs/heads/main "$dispatch" '[]' refuse
+expect 'weekly run of an engine merge' true 'manual run'
 other_tree=2222222222222222222222222222222222222222
 second_tree=$other_tree
 decides 'push to main, merge with another tree than its second parent' push refs/heads/main '{}' '[]'
@@ -346,5 +360,214 @@ run_time=null
 refuses 'missing creation time' push refs/heads/claude/topic '{}' "[$early_ready]"
 grep -q 'unexpected creation time' "$work/err" || fail 'missing creation time: wrong refusal'
 run_time=$run_created
+
+# Publication replaces recognition from the shape of the merge. Use the same
+# checked head and parents for the positive and the missing-record cases.
+mkdir -p "$work/project/.github" "$FAKE_LOT"
+cp "$here/gate-scope.sh" "$here/lot-check.py" "$here/lot_manifest.py" "$work/project/.github/"
+script=$work/project/.github/gate-scope.sh
+cat > "$work/project/wf-agents.toml" <<'EOF'
+[ci.full]
+publish_runs = true
+workflows = ["gate.yml", "io-hosts.yml"]
+EOF
+export WHITEFOOT_AGENTS_APP_ID=14
+main_push=$(jq -cn --arg before "$first_parent" '{before:$before, repository:{pushed_at: "2026-10-12T10:00:05Z"}}')
+printf '[{"check_runs":[]}]\n' > "$FAKE_LOT/check-runs"
+decides 'a work-shaped merge without a published record' push refs/heads/main "$main_push" '[]'
+expect 'a work-shaped merge without a published record' true 'without a verified batch check record'
+refuses 'failed batch record query' push refs/heads/main "$main_push" '[]' 'check-runs'
+grep -q 'batch check record query failed' "$work/err" || fail 'failed batch record query: wrong refusal'
+
+python3 -B - "$main_head" "$first_parent" "$second_parent" <<'PY'
+import hashlib
+import json
+import os
+from pathlib import Path
+import sys
+import zipfile
+
+tail, base, branch = sys.argv[1:]
+fixtures = Path(os.environ["FAKE_LOT"])
+manifest = {"version": 1, "base": base, "works": [
+    {"work": 12, "item": 42, "head": branch, "commit": tail},
+], "tail": tail}
+digest = hashlib.sha256(json.dumps(manifest, separators=(",", ":")).encode()).hexdigest()
+adopted = [
+    {"workflow": "gate.yml", "run": 101, "attempt": 2},
+    {"workflow": "io-hosts.yml", "run": 102, "attempt": 1},
+]
+record = {"name": "wf-agents check", "head_sha": tail, "id": 17, "status": "completed", "conclusion": "success",
+          "completed_at": "2026-10-12T10:00:04Z",
+          "app": {"id": 14, "slug": "engine"}, "output": {"text": json.dumps({
+              "version": 1, "manifest": manifest, "sha256": digest, "runs": adopted,
+          })}}
+
+def write(path, value):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(value))
+
+def write_receipt(path, value):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(path, "w") as opened:
+        opened.writestr("lot-check.json", json.dumps(value))
+
+write(fixtures / "check-runs", [{"check_runs": [record]}])
+write(fixtures / "conflict", [{"check_runs": [record]}, {"check_runs": [record]}])
+for entry in [*adopted, {"workflow": "gate.yml", "run": 101, "attempt": 1},
+              {"workflow": "gate.yml", "run": 103, "attempt": 1}]:
+    workflow, run, attempt = entry.values()
+    run_path = fixtures / "runs" / str(run)
+    write(run_path / "attempts" / str(attempt), {
+        "id": run, "run_attempt": attempt, "head_sha": base, "path": f".github/workflows/{workflow}",
+        "event": "workflow_dispatch", "actor": {"login": "engine[bot]"}, "conclusion": "success",
+    })
+    artifact = run * 10 + attempt
+    archive = fixtures / "artifacts" / str(artifact) / "zip"
+    write_receipt(archive, {"commit": tail, "sha256": digest, **entry})
+    listing = run_path / "artifacts"
+    items = json.loads(listing.read_text())[0]["artifacts"] if listing.exists() else []
+    write(listing, [{"artifacts": [*items, {"name": f"lot-check-{attempt}", "id": artifact, "expired": False}]}])
+
+receipt = {"commit": tail, "sha256": digest, **adopted[0]}
+write_receipt(fixtures / "wrong-commit.zip", {**receipt, "commit": base})
+write_receipt(fixtures / "wrong-sha256.zip", {**receipt, "sha256": "0" * 64})
+PY
+second_tree=$other_tree
+only_adopted_gate_run() {
+    grep -qxF 'repos/org/repo/actions/runs/101/attempts/2' "$FAKE_GH_ARGV" ||
+        fail 'the reader did not query the gate attempt named in the record'
+    if grep -qE 'actions/(runs/103/|artifacts/1031/)' "$FAKE_GH_LOG"; then
+        fail 'the reader queried another successful gate run'
+    fi
+}
+decides 'two successful gate runs for one batch' push refs/heads/main "$main_push" '[]'
+expect 'two successful gate runs for one batch' false 'verified batch check https://github.com/org/repo/runs/17'
+only_adopted_gate_run
+for line in 'check_name=wf-agents check' app_id=14 filter=all --paginate --slurp 'name=lot-check-2'; do
+    grep -qxF -- "$line" "$FAKE_GH_ARGV" || fail "batch record: the query lacks '$line'"
+done
+if grep -q 'actions/artifacts/1011/zip' "$FAKE_GH_LOG"; then
+    fail 'the reader downloaded the earlier successful attempt'
+fi
+
+cp "$FAKE_LOT/check-runs" "$work/unique-record"
+decides 'adopted attempt lookup HTTP 404' push refs/heads/main "$main_push" '[]' missing-attempt
+expect 'adopted attempt lookup HTTP 404' true 'without a verified batch check record'
+review_failed=0
+for status in 404 410; do
+    (
+        refuses "check-runs list HTTP $status" push refs/heads/main "$main_push" '[]' "$status"
+        grep -q 'batch check record query failed' "$work/err" || fail 'wrong error for check-runs listing'
+    ) || review_failed=1
+done
+for completed in null '"bad date"' '"2026-10-12T10:00:05Z"' '"2026-10-12T10:00:06Z"'; do
+    jq --argjson completed "$completed" '.[0].check_runs[0].completed_at = $completed' \
+        "$work/unique-record" > "$FAKE_LOT/check-runs"
+    (
+        decides "completion timestamp $completed" push refs/heads/main "$main_push" '[]'
+        expect "completion timestamp $completed" true 'without a verified batch check record'
+    ) || review_failed=1
+done
+for pushed in null 1791799205; do
+    push=$(printf '%s' "$main_push" | jq --argjson pushed "$pushed" '.repository.pushed_at = $pushed')
+    cp "$work/unique-record" "$FAKE_LOT/check-runs"
+    (
+        decides "push timestamp $pushed" push refs/heads/main "$push" '[]'
+        if [ "$pushed" = null ]; then
+            expect 'missing push timestamp' true 'without a verified batch check record'
+        else
+            expect 'Unix push timestamp' false 'verified batch check'
+        fi
+    ) || review_failed=1
+done
+[ "$review_failed" -eq 0 ] || fail 'batch record API and timing checks'
+jq '.[0].check_runs[0].output.text |= (fromjson | .runs[0] |= (.run = 103 | .attempt = 1) | tojson)' \
+    "$work/unique-record" > "$FAKE_LOT/check-runs"
+decides 'the record chooses the other successful gate run' push refs/heads/main "$main_push" '[]'
+expect 'the record chooses the other successful gate run' false 'verified batch check https://github.com/org/repo/runs/17'
+grep -qxF 'repos/org/repo/actions/runs/103/attempts/1' "$FAKE_GH_ARGV" || fail 'the reader did not query the new selection'
+
+cp "$FAKE_LOT/conflict" "$FAKE_LOT/check-runs"
+decides 'conflicting records across pages' push refs/heads/main "$main_push" '[]'
+expect 'conflicting records across pages' true 'without a verified batch check record'
+cp "$work/unique-record" "$FAKE_LOT/check-runs"
+attempt=$FAKE_LOT/runs/101/attempts/2
+cp "$attempt" "$work/success"
+jq '.conclusion = "cancelled"' "$work/success" > "$attempt"
+decides 'the adopted gate run was cancelled and another succeeded' push refs/heads/main "$main_push" '[]'
+expect 'the adopted gate run was cancelled and another succeeded' true 'without a verified batch check record'
+only_adopted_gate_run
+for mutation in '.actor.login = "wrong[bot]"' '.path = ".github/workflows/other.yml"'; do
+    jq "$mutation" "$work/success" > "$attempt"
+    decides "$mutation" push refs/heads/main "$main_push" '[]'
+    expect "$mutation" true 'without a verified batch check record'
+done
+cp "$work/success" "$attempt"
+receipt=$FAKE_LOT/artifacts/1012/zip
+cp "$receipt" "$work/receipt.zip"
+for field in commit sha256; do
+    cp "$FAKE_LOT/wrong-$field.zip" "$receipt"
+    decides "wrong receipt $field" push refs/heads/main "$main_push" '[]'
+    expect "wrong receipt $field" true 'without a verified batch check record'
+    only_adopted_gate_run
+    grep -qxF 'repos/org/repo/actions/artifacts/1012/zip' "$FAKE_GH_ARGV" || fail 'the adopted receipt was not read'
+    if grep -qE 'actions/(runs/101/attempts/1|artifacts/1011/zip)' "$FAKE_GH_LOG"; then
+        fail 'the reader tried an older attempt after a receipt mismatch'
+    fi
+done
+cp "$work/receipt.zip" "$receipt"
+artifacts=$FAKE_LOT/runs/101/artifacts
+cp "$artifacts" "$work/both-attempts"
+jq '.[0].artifacts = []' "$work/both-attempts" > "$artifacts"
+decides 'only the other gate run has a receipt' push refs/heads/main "$main_push" '[]'
+expect 'only the other gate run has a receipt' true 'without a verified batch check record'
+only_adopted_gate_run
+jq '.[0].artifacts |= map(if .name == "lot-check-2" then .id = 1011 else . end)' "$work/both-attempts" > "$work/wrong-attempt"
+mv "$work/wrong-attempt" "$artifacts"
+decides 'artifact named for attempt two contains attempt one metadata' push refs/heads/main "$main_push" '[]'
+expect 'artifact named for attempt two contains attempt one metadata' true 'without a verified batch check record'
+cp "$work/both-attempts" "$artifacts"
+jq '.[0].artifacts |= map(select(.name == "lot-check-1"))' "$artifacts" > "$work/only-first"
+mv "$work/only-first" "$artifacts"
+decides 'only the earlier attempt has an artifact' push refs/heads/main "$main_push" '[]'
+expect 'only the earlier attempt has an artifact' true 'without a verified batch check record'
+
+# The periodic main workflow dispatches these scope checks through reusable
+# calls. The live full check does not exercise this caller's own wiring.
+python3 -B - "$here/.." <<'PY'
+from pathlib import Path
+import re
+import sys
+import tomllib
+
+root = Path(sys.argv[1])
+with (root / "wf-agents.toml").open("rb") as declaration:
+    workflow, = tomllib.load(declaration)["ci"]["nightly"]["workflows"]
+if workflow != "weekly.yml":
+    raise SystemExit(f"expected the periodic workflow to be weekly.yml, found {workflow}")
+text = (root / ".github" / "workflows" / workflow).read_text()
+calls = ["io-hosts.yml", "sanitizers.yml"]
+
+def check(text):
+    found = re.findall(r"^    uses: \./\.github/workflows/(\S+)$", text, re.M)
+    if sorted(found) != sorted(calls):
+        raise ValueError(f"{workflow} calls {found}, expected {calls}")
+    permissions = re.search(r"^permissions:\n((?:  [^\n]+\n)+)", text, re.M)
+    if permissions is None or "  checks: read" not in permissions[1].splitlines():
+        raise ValueError(f"{workflow} requires checks: read for its called workflows")
+
+check(text)
+for line, reason in [(f"    uses: ./.github/workflows/{name}\n", "calls") for name in calls] + [
+    ("  checks: read\n", "requires checks: read"),
+]:
+    try:
+        check(text.replace(line, "", 1))
+    except ValueError as error:
+        if reason not in str(error):
+            raise
+    else:
+        raise SystemExit(f"{workflow}: wiring check accepted removal of {line.strip()}")
+PY
 
 echo "gate-scope: every event decided as expected"

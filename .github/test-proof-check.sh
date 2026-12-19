@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
 # Exercise .github/proof-check.sh with a stand-in for `lake`: it runs the six
 # stages in order and all of them even after a failure, keeps each stage's
-# output and exit status, prints the summary of the failures last and exits 1
-# when any failed, and prints no summary and exits 0 when none did. The
+# output and exit status, prints one line naming the failed stages last and
+# exits 1 when any failed, and prints no such line and exits 0 when none did. The
 # stand-in fails the commands that FAKE_LAKE_FAILS names, joined by commas, and prints Lake's
-# progress lines and an error for a failed `lake build`. The build stage's
+# progress lines and an error for a failed `lake build`, and runs a child that
+# needs FAKE_LAKE_HOG MiB in the build. The build stage's
 # label and budget row follow how much of the model a restored directory
 # rebuilds. Small models with a budget table of their own check this with and
-# without prior module timings.
+# without prior module timings. The memory limit of each stage, which costs
+# five sudo calls a stage on a host that gives it, is checked in its own
+# section at the end; the cases before it run with no limit.
 set -euo pipefail
 script=$(cd -- "$(dirname -- "$0")" && pwd)/proof-check.sh
 work=$(mktemp -d "${TMPDIR:-/tmp}/whitefoot-proof-check.XXXXXX")
@@ -23,6 +26,21 @@ stage="$*"
 echo "$stage" >> "$FAKE_LAKE_LOG"
 if [ "$stage" = build ]; then
     echo "✔ [1/3] Built WhitefootProof.Syntax (0.2s)"
+    if [ -n "${FAKE_LAKE_HOG:-}" ]; then
+        # A `lean` that needs FAKE_LAKE_HOG MiB, as a child, as Lake runs it.
+        perl -e 'my $mib = shift; my $held = "x" x ($mib << 20); sleep 1' "$FAKE_LAKE_HOG"
+        code=$?
+        if [ "$code" -gt 128 ]; then
+            echo "✖ [2/3] Building Fixtures.Hog (3s)"
+            echo "trace: .> LEAN_PATH=/proof/.lake/build/lib/lean lean /proof/Fixtures/Hog.lean --json"
+            echo "error: Lean exited with code $code"
+            echo "Some required targets logged failures:"
+            echo "- Fixtures.Hog"
+            echo "error: build failed"
+            exit 1
+        fi
+        echo "✔ [2/3] Built Fixtures.Hog (3s)"
+    fi
 fi
 case ",$FAKE_LAKE_FAILS," in
 *",$stage,"*)
@@ -48,7 +66,74 @@ fail() {
     exit 1
 }
 
-# Every stage passes: six stages in order, no summary, status 0.
+# Dispatches check the first concurrent case's source bytes and reject a
+# batch without a call before either scoped workflow starts its checks.
+python3 -B - "$work" <<'PY'
+from pathlib import Path
+import runpy
+import sys
+
+junit = runpy.run_path('.github/junit.py')
+for workflow in ('proof', 'map-sanitizers'):
+    text = Path(f'.github/workflows/{workflow}.yml').read_text()
+    header = text.split('\n  scope:\n', 1)[1].split('\n    steps:', 1)[0]
+    if "    if: ${{ inputs.call || inputs.batch_manifest != '' }}" not in header.splitlines():
+        raise SystemExit(f'{workflow}: scope must run when the dispatch has a manifest and no call')
+    [steps] = junit['results_job_steps'](text, 'Choose whether to check')
+    [step] = [step for step in steps if step[0].strip() == '- name: Choose whether to check']
+    (Path(sys.argv[1]) / f'{workflow}-scope.sh').write_text(junit['step_run'](step))
+PY
+fixture=tests/programs/bound_context_block_end.wf
+mkdir "$work/proof-scope"
+(
+    cd "$work/proof-scope"
+    git -c init.defaultBranch=main init -q
+    git_as_test() {
+        git -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false "$@"
+    }
+    git_as_test commit -q --allow-empty -m base
+    git update-ref refs/remotes/origin/main HEAD
+    mkdir -p "$(dirname "$fixture")"
+    printf 'fixture\n' > "$fixture"
+    git add -- "$fixture"
+    git_as_test commit -q -m 'change the first concurrent case'
+    WHITEFOOT_LOT_MANIFEST= GITHUB_OUTPUT="$work/proof-scope.out" bash -e "$work/proof-scope.sh"
+
+    base=$(git rev-parse refs/remotes/origin/main)
+    head=$(git rev-parse HEAD)
+    tail=$(git_as_test commit-tree 'HEAD^{tree}' -p "$base" -p "$head" -m 'land the work')
+    git checkout -q --detach "$tail"
+    mkdir .github
+    cp "$(dirname "$script")/lot_manifest.py" .github/
+    manifest=$(jq -cn --arg base "$base" --arg head "$head" --arg tail "$tail" \
+        '{version:1, base:$base, works:[{work:1, item:1, head:$head, commit:$tail}], tail:$tail}')
+    digest=$(printf '%s' "$manifest" | shasum -a 256)
+    batch=$(printf '{"manifest":%s,"sha256":"%s"}' "$manifest" "${digest%% *}")
+    jq -cn --arg commit "$tail" '{inputs:{commit:$commit,call:""}}' > "$work/dispatch"
+    for workflow in proof map-sanitizers; do
+        if WHITEFOOT_LOT_MANIFEST=$batch GITHUB_EVENT_PATH="$work/dispatch" \
+            GITHUB_OUTPUT="$work/batch.out" GITHUB_RUN_ID=42 bash -e "$work/$workflow-scope.sh" > "$work/batch.log" 2>&1 ||
+            ! grep -q 'batch dispatch requires a call' "$work/batch.log"; then
+            cat "$work/batch.log" >&2
+            fail "$workflow did not reject a batch dispatch for the missing call"
+        fi
+    done
+)
+grep -qx 'run=true' "$work/proof-scope.out" || fail "the proof dispatch skipped a change to $fixture"
+
+# The cases up to the memory section check the stage order, the labels, the
+# budget rows, the rebuild classification and the failed-stages line, none of which depends
+# on the memory limit. They run with a sudo that asks for a password, so no stage
+# makes a cgroup, as on any host that cannot give the limit; with the limit each
+# stage costs five sudo calls, about a third of this test's time on a hosted
+# runner. The memory section restores the real sudo.
+mkdir -p "$work/nosudo"
+printf '#!/bin/sh\nexit 1\n' > "$work/nosudo/sudo"
+chmod +x "$work/nosudo/sudo"
+with_sudo=$PATH
+PATH=$work/nosudo:$PATH
+
+# Every stage passes: six stages in order, no failed-stages line, status 0.
 : > "$FAKE_LAKE_LOG"
 FAKE_LAKE_FAILS= bash "$script" "$work/logs-ok" > "$work/ok.txt" 2>&1 || fail "a check whose stages pass exited non-zero"
 [ "$(tr '\n' ',' < "$FAKE_LAKE_LOG")" = "exe coverage,build,exe theorems,exe conformance,exe runs,exe syntax," ] \
@@ -59,7 +144,7 @@ proof-theorems 0
 proof-conformance 0
 proof-runs 0
 proof-syntax 0" ] || fail "the stages file of a passing check is wrong"
-! grep -q "proof check failed" "$work/ok.txt" || fail "a passing check printed a summary"
+! grep -q "proof check failed" "$work/ok.txt" || fail "a passing check printed the failed-stages line"
 
 # The workflows set WHITEFOOT_PROOF_CACHE=restored after restoring the kept
 # Lake build directory: the build stage then runs under its own label (here the
@@ -178,6 +263,17 @@ expect_build() {
     grep -q "^== START $label " "$work/$name.txt" || fail "run-check.pl did not start the build as $label in $name"
 }
 
+expect_recorded_build() {
+    local name=$1 label=$2 budget=$3
+    awk -F '\t' -v label="$label" -v budget="$budget" '
+        /^proof-build(\t|-)/ {
+            count++
+            matched = (NF == 3 && $1 == label && $3 != "" && $3 == budget)
+        }
+        END { exit !(count == 1 && matched) }
+    ' "$work/$name-record.stages" || fail "$name did not record $label with a $budget s budget"
+}
+
 # Nothing restored: the build is held to its own row, whatever proof/.lake
 # holds, and a passing one leaves the record of every module file (and not the
 # lakefile) in it, with the hash of its bytes.
@@ -187,6 +283,7 @@ run_model fresh
 grep -q '^proof-check: nothing restored; the build runs as proof-build$' "$work/fresh.txt" || fail "a build with nothing restored did not say so"
 grep -q '^proof-build 0$' "$work/logs-fresh/stages" || fail "a build with nothing restored was not labelled proof-build"
 grep -q '^== BUDGET proof-build: [0-9.]* s of 600 s ([a-z]*) ==$' "$work/fresh.txt" || fail "a build with nothing restored was not held to its own row"
+expect_recorded_build fresh proof-build 600
 record=$tree/proof/.lake/whitefoot-sources
 [ "$(wc -l < "$record" | tr -d ' ')" -eq 9 ] || fail "the record does not hold one line for each of the nine module files: $(cat "$record")"
 [ "$(cut -d' ' -f2 "$record" | tr '\n' ' ')" = "A.lean B.lean E.lean F.lean G.lean H.lean I.lean Sub/C.lean Sub/D.lean " ] \
@@ -208,6 +305,7 @@ run_model leaf
 expect_build leaf proof-build-cached "1 of 9 modules to rebuild (1 changed since the kept directory was built)"
 grep -q 'held to proof-build-cached$' "$work/leaf.txt" || fail "a narrow build was not reported held to its own row"
 grep -q '^  [A-Z-]*: proof-build-cached took [0-9.]* s, over its 0 s [a-z]* budget$' "$work/leaf-record" || fail "a narrow build was not held to the row of proof-build-cached: $(cat "$work/leaf-record")"
+expect_recorded_build leaf proof-build-cached 0
 [ "$(wc -l < "$work/logs-leaf/stages" | tr -d ' ')" -eq 6 ] || fail "a narrow build changed the stages"
 
 # The count follows imports through every step: a change of A rebuilds A, B,
@@ -220,6 +318,7 @@ run_model wide
 expect_build wide proof-build-cached-wide "5 of 9 modules to rebuild (1 changed since the kept directory was built)"
 grep -q 'held to proof-build$' "$work/wide.txt" || fail "a wide build was not reported held to proof-build"
 grep -q '^== BUDGET proof-build-cached-wide: [0-9.]* s of 600 s ([a-z]*, held to row proof-build) ==$' "$work/wide.txt" || fail "a wide build was not held to the row of proof-build"
+expect_recorded_build wide proof-build-cached-wide 600
 test ! -s "$work/wide-record" || fail "a wide build within the row of proof-build left an entry in the budget record: $(cat "$work/wide-record")"
 
 # A third exactly is narrow and one module over it is wide: a change of F
@@ -550,7 +649,7 @@ if grep -q 'model name' "$work/nocpu.txt"; then fail "the check printed a model 
 unset WHITEFOOT_PROOF_CACHE
 
 # The build and the theorem table fail: the stages after them still run, the
-# summary is the last of the output, and the status is 1.
+# line naming the failed stages is the last of the output, and the status is 1.
 : > "$FAKE_LAKE_LOG"
 status=0
 FAKE_LAKE_FAILS="build,exe theorems" bash "$script" "$work/logs-bad" > "$work/bad.txt" 2>&1 || status=$?
@@ -559,8 +658,112 @@ FAKE_LAKE_FAILS="build,exe theorems" bash "$script" "$work/logs-bad" > "$work/ba
 grep -q '^proof-build 1$' "$work/logs-bad/stages" || fail "the failed build is not in the stages file"
 grep -q '^proof-syntax 0$' "$work/logs-bad/stages" || fail "the last stage after the failure did not run"
 last_end=$(grep -n '^== END proof-syntax' "$work/bad.txt" | cut -d: -f1 || true)
-summary=$(grep -n '^proof check failed in: proof-build (exit 1)' "$work/bad.txt" | cut -d: -f1 || true)
-[ -n "$last_end" ] && [ -n "$summary" ] && [ "$summary" -gt "$last_end" ] || fail "the summary is not after the last stage's output"
-tail -c 4000 "$work/bad.txt" | grep -q 'WhitefootProof/Sealing.lean:12:3: unsolved goals' || fail "the error is not in the last 4000 bytes of the output"
+last_line=$(wc -l < "$work/bad.txt")
+[ -n "$last_end" ] && [ "$last_end" -lt "$last_line" ] || fail "the line naming the failed stages is not after the last stage's output"
+[ "$(tail -n 1 "$work/bad.txt")" = "proof check failed in: proof-build (exit 1), proof-theorems (exit 1)" ] \
+    || fail "the last line of a failed check does not name the failed stages: $(tail -n 1 "$work/bad.txt")"
 [ -s "$work/logs-bad/proof-build.log" ] || fail "the build's output was not kept"
+
+# The memory limit of each stage. Where the host can give it (Linux with
+# cgroup v2, the memory controller enabled for the root's children and sudo
+# without a password), each stage runs in a cgroup whose limit
+# WHITEFOOT_PROOF_MEMORY_MAX sets, here 128 MiB. A build whose child needs
+# more fails with Lake's report of the stopped module and the line that says
+# the limit was reached, and the other stages still run and say how much they
+# used. The same holds on a hosted runner, which this section requires to give
+# the limit; elsewhere it is skipped with its reason.
+PATH=$with_sudo
+cgroup_reason=
+if [ "$(uname -s)" != Linux ]; then
+    cgroup_reason="not Linux"
+elif [ "$(stat -fc %T /sys/fs/cgroup 2>/dev/null)" != cgroup2fs ]; then
+    cgroup_reason="no cgroup v2"
+elif ! grep -qw memory /sys/fs/cgroup/cgroup.subtree_control 2>/dev/null; then
+    cgroup_reason="the root's children have no memory controller"
+elif ! sudo -n true 2>/dev/null; then
+    cgroup_reason="sudo asks for a password"
+fi
+if [ -n "$cgroup_reason" ]; then
+    [ "${RUNNER_ENVIRONMENT:-}" != github-hosted ] || fail "a hosted runner cannot give the memory limit: $cgroup_reason"
+    echo "test-proof-check: the memory limit is skipped: $cgroup_reason"
+else
+    leftover() { find /sys/fs/cgroup -maxdepth 1 -name 'whitefoot-proof-*' | grep . || true; }
+    status=0
+    : > "$FAKE_LAKE_LOG"
+    WHITEFOOT_PROOF_MEMORY_MAX=134217728 FAKE_LAKE_HOG=512 bash "$script" "$work/logs-hog" > "$work/hog.txt" 2>&1 || status=$?
+    [ "$status" -eq 1 ] || fail "a build that needs more than its memory limit exited $status, not 1"
+    [ "$(cat "$work/logs-hog/stages")" = "proof-coverage 0
+proof-build 1
+proof-theorems 0
+proof-conformance 0
+proof-runs 0
+proof-syntax 0" ] || fail "the stages file of a build over its memory limit is wrong: $(tr '\n' ',' < "$work/logs-hog/stages")"
+    grep -q '^✖ \[2/3\] Building Fixtures.Hog' "$work/hog.txt" || fail "the output does not name the stopped module"
+    grep -q '^error: Lean exited with code 137$' "$work/hog.txt" || fail "the output does not say Lean was stopped"
+    grep -q '^proof-check: proof-build reached its memory limit of 128 MiB: ' "$work/hog.txt" || fail "the output does not say the limit was reached"
+    [ "$(tail -n 1 "$work/hog.txt")" = "proof check failed in: proof-build (exit 1)" ] || fail "the last line of a check over its memory limit does not name the failed stage"
+    for label in proof-coverage proof-theorems proof-conformance proof-runs proof-syntax; do
+        grep -q "^proof-check: $label used at most [0-9]* MiB of its memory limit of 128 MiB\$" "$work/logs-hog/$label.log" \
+            || fail "the stage $label did not say how much of its memory limit it used"
+    done
+    [ -z "$(leftover)" ] || fail "a cgroup of the check was left: $(leftover)"
+
+    # A child that fits its limit passes, and its stage says how much it used.
+    : > "$FAKE_LAKE_LOG"
+    WHITEFOOT_PROOF_MEMORY_MAX=134217728 FAKE_LAKE_HOG=16 bash "$script" "$work/logs-fits" > "$work/fits.txt" 2>&1 || fail "a build that fits its memory limit failed"
+    grep -q '^proof-build 0$' "$work/logs-fits/stages" || fail "a build that fits its memory limit did not pass"
+    grep -q '^proof-check: proof-build used at most [0-9]* MiB of its memory limit of 128 MiB$' "$work/logs-fits/proof-build.log" \
+        || fail "the build that fits did not say how much it used"
+    ! grep -q 'proof check failed' "$work/fits.txt" || fail "a build that fits printed the failed-stages line"
+    [ -z "$(leftover)" ] || fail "a cgroup of the check was left after a passing check: $(leftover)"
+
+    # The budget row and a failure of a stage that is not the build also hold
+    # under the limit: a restored directory with no record of its sources runs
+    # the build as the wide one, held to the row of a build from nothing, and a
+    # failing theorem table is the one failed stage. The cases above that check
+    # these run with no limit.
+    rm -rf proof/.lake
+    mkdir -p proof/.lake
+    : > "$FAKE_LAKE_LOG"
+    status=0
+    WHITEFOOT_PROOF_CACHE=restored WHITEFOOT_PROOF_MEMORY_MAX=134217728 WHITEFOOT_TIME_BUDGET_FILE=$work/proof-budgets \
+        WHITEFOOT_CPUINFO=$work/proof-cpuinfo FAKE_LAKE_FAILS='exe theorems' bash "$script" "$work/logs-limit-row" > "$work/limit-row.txt" 2>&1 || status=$?
+    [ "$status" -eq 1 ] || fail "a failed theorem table under the memory limit exited $status, not 1: $(tail -n 5 "$work/limit-row.txt" | tr '\n' '|')"
+    grep -q '^proof-check: the kept directory has no record of its sources; the build runs as proof-build-cached-wide, held to proof-build$' "$work/limit-row.txt" \
+        || fail "the restored directory under the memory limit was not the wide build: $(grep '^proof-check:' "$work/limit-row.txt" | tr '\n' '|')"
+    [ "$(cat "$work/logs-limit-row/stages")" = "proof-coverage 0
+proof-build-cached-wide 0
+proof-theorems 1
+proof-conformance 0
+proof-runs 0
+proof-syntax 0" ] || fail "the stages file of a failed theorem table under the memory limit is wrong: $(tr '\n' ',' < "$work/logs-limit-row/stages")"
+    grep -q '^== BUDGET proof-build-cached-wide: [0-9.]* s of 600 s ([a-z]*, held to row proof-build) ==$' "$work/limit-row.txt" \
+        || fail "the build under the memory limit was not held to the row of proof-build"
+    for label in proof-coverage proof-build-cached-wide proof-theorems proof-conformance proof-runs proof-syntax; do
+        grep -q "^proof-check: $label used at most [0-9]* MiB of its memory limit of 128 MiB\$" "$work/logs-limit-row/$label.log" \
+            || fail "the stage $label under the memory limit did not say how much it used"
+    done
+    [ "$(tail -n 1 "$work/limit-row.txt")" = "proof check failed in: proof-theorems (exit 1)" ] || fail "the last line after a failed theorem table under the memory limit does not name it"
+    [ -z "$(leftover)" ] || fail "a cgroup of the check was left after a failed stage: $(leftover)"
+    rm -rf proof/.lake
+
+    # A setting that is no positive integer stops the check before any stage.
+    : > "$FAKE_LAKE_LOG"
+    status=0
+    WHITEFOOT_PROOF_MEMORY_MAX=lots bash "$script" "$work/logs-bad-max" > "$work/bad-max.txt" 2>&1 || status=$?
+    [ "$status" -eq 1 ] || fail "a memory limit that is no number exited $status, not 1"
+    [ ! -s "$FAKE_LAKE_LOG" ] || fail "a memory limit that is no number still ran stages"
+    grep -q 'WHITEFOOT_PROOF_MEMORY_MAX' "$work/bad-max.txt" || fail "a memory limit that is no number was not named"
+fi
+
+# Where sudo needs a password the stages run with no limit, as before.
+: > "$FAKE_LAKE_LOG"
+PATH=$work/nosudo:$PATH FAKE_LAKE_HOG=512 WHITEFOOT_PROOF_MEMORY_MAX=134217728 bash "$script" "$work/logs-nosudo" > "$work/nosudo.txt" 2>&1 || fail "a check where sudo asks for a password failed"
+grep -q '^proof-check: no memory limit: ' "$work/nosudo.txt" || fail "the check did not say it ran with no memory limit"
+if [ -z "$cgroup_reason" ]; then
+    grep -q '^proof-check: no memory limit: .*sudo' "$work/nosudo.txt" || fail "the check did not name sudo as the reason"
+fi
+[ "$(wc -l < "$FAKE_LAKE_LOG")" -eq 6 ] || fail "a check with no memory limit did not run six stages"
+grep -q '^proof-build 0$' "$work/logs-nosudo/stages" || fail "a check with no memory limit did not run the build as before"
+! grep -q 'memory limit of' "$work/logs-nosudo/proof-build.log" || fail "a check with no memory limit reported a use of one"
 echo "test-proof-check: ok"

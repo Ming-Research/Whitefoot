@@ -125,19 +125,19 @@ theorem getD_set! {α : Type} (xs : Array α) (i b : Nat) (v d : α) :
     · subst hib
       rw [ite_eq_left (And.intro rfl hb)]
       first
-      | simp [Array.set!, Array.getElem_setIfInBounds]
+      | simp [Array.set!]
       | simp [Array.getElem_setIfInBounds]
       | simp [Array.getElem_set!]
       | simp
     · rw [ite_eq_right (show ¬ (i = b ∧ b < xs.size) from fun h => hib h.1)]
       have hbi : b ≠ i := fun e => hib e.symm
       first
-      | (simp [Array.set!, Array.getElem_setIfInBounds, hib, hbi]; done)
-      | (simp [Array.getElem_setIfInBounds, hib, hbi]; done)
+      | (simp [Array.set!]; done)
+      | (simp; done)
       | (simp [Array.getElem_set!, hib, hbi]; done)
-      | (simp [Array.set!, Array.setIfInBounds, Array.getElem_set, hib, hbi]; done)
+      | (simp [Array.set!, Array.setIfInBounds]; done)
       | (simp only [Array.set!, Array.setIfInBounds]
-         split <;> simp [Array.getElem_set, hib, hbi])
+         split <;> simp [Array.getElem_set, hib])
   · rw [getD_ge (xs.set! i v) b d (by rw [size_set!']; omega), getD_ge xs b d (by omega),
       ite_eq_right (show ¬ (i = b ∧ b < xs.size) from fun h => hb h.2)]
 
@@ -243,7 +243,7 @@ theorem pairsOf_zip {α : Type} {a b : α} :
 
 theorem find?_mid {α : Type} (P : α → Bool) (e : α) (L2 : List α) (he : P e = true) :
     ∀ (L1 : List α), (∀ x ∈ L1, P x = false) → (L1 ++ e :: L2).find? P = some e
-  | [], _ => by simp [List.find?, he]
+  | [], _ => by simp [he]
   | x :: L1, h => by
     have hx : P x = false := h x (List.mem_cons_self ..)
     have ih := find?_mid P e L2 he L1 (fun y hy => h y (List.mem_cons_of_mem _ hy))
@@ -1827,18 +1827,26 @@ theorem laAt_mid (pre Ys las : List (List Nat)) (k : Nat) :
 def armMatches (sats : Array (List Nat)) (p : Nat) (x : List ISym × Array Nat) : Bool :=
   (laAt sats p).any fun i => (x.2.getD i 0 &&& maskOf (laAt sats (p + 1))) != 0
 
-theorem chooseArm_of {sats : Array (List Nat)} {a p : Nat} {rhs0 : List ISym}
-    (hfind : ((arms.getD a []).find? (armMatches sats p)).map (·.1) = some rhs0)
-    (hsingle : ∀ rhs sel, arms.getD a [] = [(rhs, sel)] → rhs = rhs0) :
-    chooseArm sats a p = some rhs0 := by
-  unfold chooseArm
-  generalize arms.getD a [] = xs at hfind hsingle ⊢
+private theorem chooseWith_of
+    {A : Array (List (List ISym × Array Nat))} {sats : Array (List Nat)} {a p : Nat} {rhs0 : List ISym}
+    (hfind : ((A.getD a []).find? (armMatches sats p)).map (·.1) = some rhs0)
+    (hsingle : ∀ rhs sel, A.getD a [] = [(rhs, sel)] → rhs = rhs0) :
+    chooseArmWith A sats a p = some rhs0 := by
+  dsimp only [chooseArmWith]
+  generalize A.getD a [] = xs at hfind hsingle ⊢
   rcases xs with _ | ⟨⟨rhs1, sel1⟩, _ | ⟨e2, t⟩⟩
   · simp at hfind
   · have := hsingle rhs1 sel1 rfl
     subst this
     rfl
   · exact hfind
+
+theorem chooseArm_of {sats : Array (List Nat)} {a p : Nat} {rhs0 : List ISym}
+    (hfind : ((arms.getD a []).find? (armMatches sats p)).map (·.1) = some rhs0)
+    (hsingle : ∀ rhs sel, arms.getD a [] = [(rhs, sel)] → rhs = rhs0) :
+    chooseArm sats a p = some rhs0 := by
+  rw [show chooseArm = chooseArmWith arms from rfl]
+  exact chooseWith_of (A := arms) (sats := sats) (a := a) (p := p) hfind hsingle
 
 theorem arms_fold_getD : ∀ (L : List (Nat × List ISym)) (acc : Array (List (List ISym × Array Nat))) (A : Nat),
     A < acc.size → (L.foldl astep acc).getD A [] =
