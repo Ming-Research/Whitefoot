@@ -797,23 +797,40 @@ structure PassOut (Ty : Type) where
   outs : List (Option (AState Ty))
   rejections : List OwnRejection
 
+/-- Whether locations include one rooted at a local binding that `live`
+does not hold. -/
+def namesDeadLocal (live : List String) (ls : List (Loc Ty)) : Bool :=
+  ls.any fun l =>
+    match l.root with
+    | .binding y => !live.contains y
+    | _ => false
+
+-- spec REF-1 4c5acd2ba36e1d9a
 /-- The description on entry to loop head `h` of each reference variable in
 scope on its entering edges: what the entering edges deliver in this round,
 the seed, joined with what the header's backedges added in the rounds before,
 `summary`'s, each location a contribution (`contribute`); it is valid where
-the entering edges hold it valid and no backedge ended it. The entering
+the entering edges hold it valid, no backedge ended it, and the summary names
+no local binding the head does not hold live (`live`) [REF-1]. The entering
 description is read anew in every round, so what an earlier or an enclosing
 loop's summary changes of it reaches the header [REF-1], and a location a
 round before delivered that the entering edges no longer deliver is not
 kept: a variable the loop does not rebind holds at the head what enters. -/
-def enterHolders (h : Nat) (enter : List (Holder Ty)) (summary : List (Holder Ty)) : List (Holder Ty) :=
+def enterHolders (h : Nat) (live : List String) (enter : List (Holder Ty)) (summary : List (Holder Ty)) :
+    List (Holder Ty) :=
   enter.map fun e =>
     match summary.find? (·.name == e.name) with
     | some g =>
       { e with targets := g.targets.foldl (contribute (h, e.name)) e.targets,
                invalid := match e.invalid with
                  | some w => some w
-                 | none => g.invalid }
+                 | none =>
+                   match g.invalid with
+                   | some w => some w
+                   | none =>
+                     if namesDeadLocal live g.targets then
+                       some "its loop header summary names a binding not live at the header"
+                     else none }
     | none => e
 
 /-- A header's summary after a round: what the round's backedges added to
@@ -843,13 +860,13 @@ def passInput (c : Ctx Ty) (ps : List (AState Ty)) (summary : List (Holder Ty)) 
     AState Ty × List OwnRejection :=
   if c.node == 0 then
     let s := entryState c.body
-    ({ s with holders := enterHolders c.node (s.holders.map (Holder.atHeader c.node (reboundAt c.body c.node)))
+    ({ s with holders := enterHolders c.node s.live (s.holders.map (Holder.atHeader c.node (reboundAt c.body c.node)))
                            summary }, [])
   else
     let joined := joinEdges (ps.map (·.holders))
     let live := joinLive c ps
     let hs := if (heads c.body).contains c.node then
-        enterHolders c.node (joined.map (Holder.atHeader c.node (reboundAt c.body c.node))) summary
+        enterHolders c.node live.1.live (joined.map (Holder.atHeader c.node (reboundAt c.body c.node))) summary
       else joined
     ({ live.1 with holders := hs }, live.2)
 
