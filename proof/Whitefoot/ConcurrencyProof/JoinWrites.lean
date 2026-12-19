@@ -990,7 +990,7 @@ theorem stepMoves [Code C P] {c : C} {env : Env} {u v : Machine P} {s : StrandId
                       split <;> rfl
                     · intro q w' hq
                       rw [StepWalk.goto_pending] at hq
-                      simp [hp] at hq
+                      simp at hq
                     · unfold Strand.goto
                       split <;> exact facts.good.result
                   · left
@@ -1114,7 +1114,7 @@ theorem originsWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
 
 theorem originsHost (s : StrandId) : HostWalk s (Origins (P := P) s) where
   mark := fun h => h.same rfl
-  produced := fun _ h get _ _ => by
+  produced := fun {_ _ x _} _ h get _ _ => by
     intro y hy
     rcases setMem hy with rfl | old
     · exact Or.inr (Or.inl (strand?_id get : x.id = s))
