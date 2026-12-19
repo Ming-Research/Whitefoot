@@ -2,7 +2,7 @@
 
 use super::{Regions, RewriteFailure, contexts::Sites, statements};
 use crate::ir::{IrAnalysisInstruction, IrBlockId, IrFunction, IrInstruction, IrNodeId, IrRegionId, IrRegionKind};
-use crate::semantic::{CheckedExpression, CheckedFunction, CheckedStatement};
+use crate::semantic::{CheckedFunction, CheckedStatement};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum WaitSiteKind {
@@ -26,33 +26,34 @@ pub(crate) fn wait_sites(form: &IrFunction, function: &CheckedFunction) -> Resul
     let statements = statements(function);
     let sites = Sites { function: form, regions: &regions, statements: &statements };
     let mut result = Vec::new();
+    // [WAIT-3] Both instructions carry the starting statement's region.
+    // Read the plan only for the executable site to cite at a delivery.
+    for (block, body) in form.blocks.iter().enumerate() {
+        let block = IrBlockId::from_index(block).ok_or(RewriteFailure::malformed())?;
+        for (index, (instruction, origin)) in body.instructions.iter().zip(&body.origins).enumerate() {
+            let region = origin.statement;
+            let (node, kind) = match instruction {
+                IrInstruction::Analysis(IrAnalysisInstruction::ContextStart { bound, .. }) => {
+                    let node = form.analysis.regions[region.index()].node.ok_or(RewriteFailure::malformed())?;
+                    (node, WaitSiteKind::Start { bound: *bound })
+                }
+                IrInstruction::Analysis(IrAnalysisInstruction::ContextAwait { statement, .. }) => {
+                    let path = &form.analysis.nodes[statement.index()];
+                    let plan = function.waiting.context_awaits.iter().find(|plan| plan.statement == *path)
+                        .ok_or(RewriteFailure::Unsupported("bound context lacks its checked join plan"))?;
+                    let node = sites.await_site(region, plan.before)?
+                        .and_then(|site| form.analysis.nodes.iter().position(|other| other == site))
+                        .and_then(IrNodeId::from_index).unwrap_or(*statement);
+                    (node, WaitSiteKind::JoinBound)
+                }
+                _ => continue,
+            };
+            result.push(WaitSite { block, index, region, node, kind });
+        }
+    }
     for (index, region) in form.analysis.regions.iter().enumerate() {
         let Some(node) = region.node else { continue };
         let id = IrRegionId::from_index(index).ok_or(RewriteFailure::malformed())?;
-        let path = &form.analysis.nodes[node.index()];
-        if function.waiting.context_starts.contains(path) {
-            let (call, bound) = match sites.statement(id)? {
-                CheckedStatement::Let { value: CheckedExpression::UserCall { call, .. }, .. } => (call, true),
-                CheckedStatement::Evaluate { value: CheckedExpression::UserCall { call, .. }, .. }
-                | CheckedStatement::DropExpression { value: CheckedExpression::UserCall { call, .. }, .. } => (call, false),
-                _ => return Err(RewriteFailure::malformed()),
-            };
-            let body = &form.blocks[region.entry.index()];
-            let index = body.instructions.iter().position(|instruction| {
-                matches!(instruction, IrInstruction::Analysis(IrAnalysisInstruction::Call { call: emission, .. })
-                    if form.analysis.nodes.get(emission.site.index()) == Some(call))
-            }).ok_or(RewriteFailure::malformed())?;
-            result.push(WaitSite { block: region.entry, index, region: id, node, kind: WaitSiteKind::Start { bound } });
-            if bound {
-                let plan = function.waiting.context_awaits.iter().find(|plan| plan.statement == *path)
-                    .ok_or(RewriteFailure::Unsupported("bound context lacks its checked join plan"))?;
-                if let Some((block, index, before)) = sites.await_point(id, plan.before)? {
-                    let node = before.and_then(|path| form.analysis.nodes.iter().position(|other| other == path))
-                        .and_then(IrNodeId::from_index).unwrap_or(node);
-                    result.push(WaitSite { block, index, region: id, node, kind: WaitSiteKind::JoinBound });
-                }
-            }
-        }
         if region.kind == IrRegionKind::Atomic {
             // A trailing `give` has only the transfer site recorded below.
             if let Some(last) = regions.children[index].last().copied()

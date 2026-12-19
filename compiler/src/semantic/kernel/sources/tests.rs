@@ -38,6 +38,7 @@ use crate::semantic::tests::with_semantics;
 
 mod invariants;
 mod soundness;
+mod spawn;
 
 const MAIN: &str = "\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
 
@@ -47,9 +48,13 @@ const TYPES: &str = "struct Inner {\n  x: u64;\n}\n\nenum Slot {\n  Empty();\n  
 /// `items`, each with the contracts the relation formation formed.
 fn forms_of(items: &str, names: &[&str]) -> Vec<KeptForm> {
     let source = format!("{TYPES}{items}{MAIN}");
+    forms_from_source(source.as_bytes(), names)
+}
+
+fn forms_from_source(source: &[u8], names: &[&str]) -> Vec<KeptForm> {
     let relations = Relations::start();
     let recording = Recording::keeping(names);
-    let outcome = with_semantics(source.as_bytes(), |outcome| match outcome {
+    let outcome = with_semantics(source, |outcome| match outcome {
         SemanticOutcome::Complete(_) => "accepted".to_owned(),
         other => format!("{other:?}"),
     });

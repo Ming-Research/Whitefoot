@@ -105,6 +105,7 @@ pub(crate) struct Named {
 /// A step's written multiplicity.
 #[derive(Clone, Debug)]
 pub(crate) enum Multiplicity {
+    Pending(Box<super::relation::PendingRead>),
     /// A binding, read where the step is written.
     Binding {
         spelling: String,
@@ -121,6 +122,7 @@ pub(crate) enum Multiplicity {
 impl Multiplicity {
     fn spelling(&self) -> &str {
         match self {
+            Self::Pending(read) => &read.binding,
             Self::Binding { spelling, .. } | Self::Const { spelling, .. } | Self::NotInteger { spelling } => spelling,
         }
     }
@@ -479,11 +481,25 @@ fn bound_values(state: &mut State<'_>, point: Point, bound: &Bound<Read>) -> Res
     Ok(Bound { sum, op: bound.op })
 }
 
+/// A pending operand and a pending multiplicity share the same failure
+/// at the read, even when the target would make the certificate redundant.
+fn pending(step: &Step, read: &super::relation::PendingRead) -> Fault {
+    let crate::SemanticLocation::SourceNode(node, _) = &read.read;
+    Fault::Rejected(Box::new(Rejection::Prf1(Prf1 {
+        node: node.clone(),
+        step: Some(step.spelling.clone()),
+        condition: Condition::Pending(Box::new(read.clone())),
+        derivation: None,
+        repair: vec![Alternative::MoveToJoin],
+    })))
+}
+
 /// A formation's outcome as a step's: a refused form rejects at its node,
 /// and any other failure is the compiler's.
 fn formation<'r, T>(step: &Step, formed: Result<&'r T, &FormationFailure>) -> Result<&'r T, Fault> {
     match formed {
         Ok(formed) => Ok(formed),
+        Err(FormationFailure::Pending(read)) => Err(pending(step, read)),
         Err(FormationFailure::Refused { node, reason }) => Err(Fault::Rejected(Box::new(Rejection::Prf1(Prf1 {
             node: node.clone(),
             step: Some(step.spelling.clone()),
@@ -525,6 +541,7 @@ fn admitted(step: &Step, multiplicity: &Multiplicity) -> Result<(), Fault> {
         })))
     };
     match multiplicity {
+        Multiplicity::Pending(read) => Err(pending(step, read)),
         Multiplicity::Binding { live: false, .. } => Err(refuse("the multiplicity names no live binding")),
         Multiplicity::Binding { ty, .. } | Multiplicity::Const { ty, .. } if !unsigned(*ty) => {
             Err(refuse("the multiplicity's type is not an unsigned integer type"))
@@ -570,7 +587,9 @@ fn factor(state: &mut State<'_>, point: Point, multiplicity: &Multiplicity) -> R
             None => Err(Fault::Unsupported("the state names no value for a multiplicity".to_owned())),
         },
         Multiplicity::Const { value, .. } => Ok(Factor::Const(Num::from(*value))),
-        Multiplicity::NotInteger { .. } => Err(Fault::Unsupported("a multiplicity of no integer type was admitted".to_owned())),
+        Multiplicity::Pending(_) | Multiplicity::NotInteger { .. } => {
+            Err(Fault::Unsupported("an unavailable multiplicity was admitted".to_owned()))
+        }
     }
 }
 
