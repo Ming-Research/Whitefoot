@@ -625,11 +625,11 @@ theorem Safe.life (h : Safe m) {q : ObjId}
     | (cases he; exact ⟨(h.replace _ _).emit _ _ (by simp), by simp [Jobs, NoReceiver]⟩)
 
 theorem Safe.drop (h : Safe m) (s : StrandId) (act : ActId) :
-    Safe { (m.emit s (activationEnd m.store act)) with
-      store := (m.emit s (activationEnd m.store act)).store.dropActivation act } := by
-  have hs := h.emit s (activationEnd m.store act) (by
-    unfold activationEnd
-    split <;> simp)
+    Safe ((m.emit s (activationEnd m act)).dropActivation act) := by
+  have hs := h.emit s (activationEnd m act) (by
+    intro k hk
+    obtain ⟨_, rfl⟩ := activationEnd_scope hk
+    simp)
   exact ⟨hs.record, hs.strands, fun o ho => (hs.tracked o ho).drop act⟩
 
 theorem Safe.pending (h : Safe m) {st : Strand P} {p : Pending} {eff : List Effect}

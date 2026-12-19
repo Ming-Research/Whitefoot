@@ -39,6 +39,33 @@ fn source_line(form: &KeptForm, node: IrNodeId) -> u64 {
     form.locations[node.index()].as_ref().expect("source location for the finding").1
 }
 
+/// [WAIT-3] Restoration sees the actual delivery before the local proofs
+/// and cites the executable statement that caused it.
+#[test]
+fn a_bound_join_uses_the_delivery_before_local_proofs() {
+    use crate::lowering::WaitSiteKind;
+    let source = include_str!("../../../../../tests/conformance/cases/wait3-pos-joined-proof-sequence.wf");
+    let forms = forms(source, &["start"]);
+    let [form] = forms.as_slice() else { panic!("one starting function") };
+    let sites = wait_sites(&form.form, &form.function).expect("the program's wait sites");
+    let starts = sites.iter().filter(|site| site.kind == WaitSiteKind::Start { bound: true }).collect::<Vec<_>>();
+    let joins = sites.iter().filter(|site| site.kind == WaitSiteKind::JoinBound).collect::<Vec<_>>();
+    let ([start], [join]) = (starts.as_slice(), joins.as_slice()) else { panic!("{sites:?}") };
+    assert_eq!(start.region, join.region);
+    let launch = &form.form.blocks[start.block.index()].instructions[start.index];
+    let body = &form.form.blocks[join.block.index()];
+    let delivery = &body.instructions[join.index];
+    assert!(matches!((launch, delivery), (
+        IrInstruction::Analysis(IrAnalysisInstruction::ContextStart { start: id, .. }),
+        IrInstruction::Analysis(IrAnalysisInstruction::ContextAwait { start: awaited, .. }),
+    ) if id == awaited));
+    let proof = body.instructions.iter().position(|inst| matches!(inst,
+        IrInstruction::Analysis(IrAnalysisInstruction::Proof(crate::IrProof::SourceProof(_)))
+    )).expect("a local proof after delivery");
+    assert!(join.index < proof);
+    assert_eq!(form.names.nodes[join.node.index()].as_deref(), Some("let seen = pending;"));
+}
+
 #[test]
 fn restoration_uses_the_held_value_and_distinguishes_preserving_from_establishing() {
     let condition = Condition {
