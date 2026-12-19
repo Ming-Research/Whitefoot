@@ -212,7 +212,10 @@ done
 # The build's limit follows the build stage under its restored-cache label too.
 WHITEFOOT_PROOF_CACHE=restored WHITEFOOT_CHECK_TIMEOUT=900 WHITEFOOT_PROOF_BUILD_TIMEOUT=1260 FAKE_LAKE_FAILS= \
     bash "$script" "$work/logs-limit-cached" > "$work/limit-cached.txt" 2>&1 || fail "a restored check with a build limit exited non-zero"
-[ "$(limits "$work/limit-cached.txt")" = "proof-coverage=900 proof-build-cached-wide=1260 proof-theorems=900 proof-conformance=900 proof-runs=900 proof-syntax=900 " ] \
+# The label is the restored build's own, whichever class the directory's record gives.
+cached_label=$(sed -n 2p "$work/logs-limit-cached/stages" | cut -d' ' -f1)
+case $cached_label in proof-build-cached*) ;; *) fail "the restored build ran as $cached_label, not under a restored label" ;; esac
+[ "$(limits "$work/limit-cached.txt")" = "proof-coverage=900 $cached_label=1260 proof-theorems=900 proof-conformance=900 proof-runs=900 proof-syntax=900 " ] \
     || fail "the build limit did not follow the restored build's label: $(limits "$work/limit-cached.txt")"
 rm -rf proof/.lake
 
