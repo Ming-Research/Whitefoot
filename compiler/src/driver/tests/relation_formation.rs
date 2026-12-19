@@ -135,6 +135,49 @@ fn unversioned(read: &Read) -> Read {
     }
 }
 
+#[test]
+fn unversioning_a_read_keeps_every_domain_side_and_clears_every_version() {
+    use crate::semantic::kernel::relation::SelectedRow;
+
+    let nested = Read {
+        root: Root::Parameter(1),
+        steps: Vec::new(),
+        version: Version::Exit,
+        domain: DomainSide::ProvedBefore,
+    };
+    let linear = |read| Linear {
+        terms: vec![(read, 2)],
+        constant: 3,
+    };
+    let applied = Read {
+        root: Root::Apply(Box::new(Application {
+            row: SelectedRow {
+                family: "example",
+                types: Vec::new(),
+            },
+            operands: vec![linear(nested.clone())],
+        })),
+        steps: vec![Step::Index(linear(nested))],
+        version: Version::Entry,
+        domain: DomainSide::HoldsWhereDefined,
+    };
+    let result = unversioned(&applied);
+    assert_eq!(result.version, Version::AtPoint);
+    assert_eq!(result.domain, DomainSide::HoldsWhereDefined);
+    let Root::Apply(application) = &result.root else {
+        panic!("the application root is kept");
+    };
+    let Step::Index(offset) = &result.steps[0] else {
+        panic!("the index step is kept");
+    };
+    for sum in [&application.operands[0], offset] {
+        assert_eq!((sum.constant, sum.terms[0].1), (3, 2));
+        let read = &sum.terms[0].0;
+        assert_eq!(read.version, Version::AtPoint, "nested version cleared");
+        assert_eq!(read.domain, DomainSide::ProvedBefore, "nested domain kept");
+    }
+}
+
 /// `formed` with every read at one version, so the formations of two sites
 /// compare by shape.
 fn at_one_version(formed: &Formed<Read>) -> Formed<Read> {
