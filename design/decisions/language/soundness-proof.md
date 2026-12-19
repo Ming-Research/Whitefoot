@@ -205,6 +205,7 @@ L4 block F's four parts use merged lemmas and take parallel results as premises,
 - replaced: one item for waiting frames, call aliasing and their shared fixes was on main; the architect changed it for the owner, because both proofs would delay the fixes and the two independent inductions would have to be reviewed together.
 - replaced: block F as one item with the one file `Calls.lean` was on main; the owner changed it, because the corrections of shared definitions other blocks wait for would reach main only with several thousand lines of proof, at the highest cost of review and rework and with no parallel work.
 - rejected: an agent proposed two parts of block F, the corrections with two easier proofs, then calls, returns, waiting frames and call aliasing as one; the owner rejected it, because the shared definitions reach main later and the second part, two to three thousand lines, would likely split again.
+- rejected: an agent proposed splitting the row context and exporting the order of a row's reference records as an item of their own before the stack order proof; the architect rejected it for the owner, because it takes one more full round and the two waiting proofs after it would start later.
 
 ### decision l4-block-g-finishes-in-seven-parts
 The last five consequences in part L4's block G have seven parts, one for shared premises, lemmas and composition and six independent proofs that take each other's statements as premises.

@@ -151,21 +151,21 @@ private theorem recorded_write {P : Type} {reach : StrandReach} {row next : Row 
         exact (Option.some.inj put).symm.trans (by rw [record_held ht pick])
 
 private theorem snapshot_after {C P : Type} [Code C P] {d : RowContext C P Ty}
-    (x : RowAccess d) : d.snapshot ((RowEvent.accesses x.prior).length + 1) = some x.after := by
+    (x : RowAccess d.toRowRun) : d.snapshot ((RowEvent.accesses x.prior).length + 1) = some x.after := by
   have h := (RowPrefix.step x.path x.advance).storeBefore
   have appended : RowEvent.accesses (x.prior ++ x.added) =
       RowEvent.accesses x.prior ++ [x.access] := by
     have split : RowEvent.accesses (x.prior ++ x.added) =
         RowEvent.accesses x.prior ++ RowEvent.accesses x.added := List.filterMap_append
     rw [split, x.advance.one_access]
-  simpa only [RowContext.snapshot, appended, List.length_append, List.length_singleton] using h
+  simpa only [RowRun.snapshot, appended, List.length_append, List.length_singleton] using h
 
 /-- Proofs about the store across an interval can follow the actual access
 at each index. The first and last observations may be at event boundaries. -/
 private theorem root_interval {C P : Type} [Code C P] (d : RowContext C P Ty)
     {start count : Nat} {s : Store} {root : Root}
     (begin : d.snapshot start = some s) (within : start + count ≤ (RowEvent.accesses d.events).length)
-    (kept : ∀ x : RowAccess d, start ≤ (RowEvent.accesses x.prior).length →
+    (kept : ∀ x : RowAccess d.toRowRun, start ≤ (RowEvent.accesses x.prior).length →
       (RowEvent.accesses x.prior).length < start + count → x.after.root? root = x.before.root? root) :
     (d.snapshot (start + count)).map (·.root? root) = some (s.root? root) := by
   induction count with
@@ -237,7 +237,7 @@ section Event
 
 variable {C P : Type} [Code C P] {d : RowContext C P Ty}
 
-private theorem same_access_stores (x y : RowAccess d)
+private theorem same_access_stores (x y : RowAccess d.toRowRun)
     (index : (RowEvent.accesses x.prior).length = (RowEvent.accesses y.prior).length) :
     x.before = y.before ∧ x.after = y.after := by
   have before := x.path.storeBefore
@@ -267,7 +267,7 @@ private theorem binding_lookups {pre post : List (Ev Ty)} {e : Ev Ty} {s u : Sto
   let reads := resolveAccesses d.context a.input p
   have endIndex : stop = start + reads.length + e.boundRefs.length := by
     have h : d.captures (pre ++ [e]) = captureEvent d.context (d.R.val d.m d.f) d.f.act d.snapshot a e := by
-      simp [RowContext.captures, capturesThrough, a, List.foldl_append]
+      simp [RowRun.captures, capturesThrough, a, List.foldl_append]
     simp only [stop, h, captureEvent, batch, List.length_append, List.length_map, start, reads]
     omega
   have startStore : d.snapshot start = some s := (d.position_of_boundary pre s prior before).2.2.2.1
@@ -280,7 +280,7 @@ private theorem binding_lookups {pre post : List (Ev Ty)} {e : Ev Ty} {s u : Sto
       List.length_append, ← hx]
     exact Nat.le_add_right _ _
   have emit {i : Nat} {n : String} (hn : e.boundRefs[i]? = some n) :
-      ∃ (w : RowAccess d) (sel : Sel) (pageReads : List (Nat × Place)),
+      ∃ (w : RowAccess d.toRowRun) (sel : Sel) (pageReads : List (Nat × Place)),
         (RowEvent.accesses w.prior).length = start + reads.length + i ∧
         captureSelection d.context (d.R.val d.m d.f) d.f.act a (some s) e n = some (s, sel, pageReads) ∧
         w.after = w.before.setRoot (.binding d.f.act n) (some (heldOf sel)) := by
@@ -290,7 +290,7 @@ private theorem binding_lookups {pre post : List (Ev Ty)} {e : Ev Ty} {s u : Sto
     subst captured
     exact ⟨w, sel, pageReads, by dsimp only [start, stop, a, reads] at endIndex index ⊢; omega,
       capture, recorded_write w.advance record pick⟩
-  have effect (x : RowAccess d) (lo : start ≤ (RowEvent.accesses x.prior).length)
+  have effect (x : RowAccess d.toRowRun) (lo : start ≤ (RowEvent.accesses x.prior).length)
       (hi : (RowEvent.accesses x.prior).length < stop) :
       x.after = x.before ∨ ∃ i n sel, e.boundRefs[i]? = some n ∧
         (RowEvent.accesses x.prior).length = start + reads.length + i ∧
@@ -868,7 +868,7 @@ section Conclusion
 variable {C P : Type} [Code C P] {d : RowContext C P Ty}
 
 private theorem nodeAt_binding : nodeAt? d.R.tc d.R.prog d.R.pr d.fn d.j = some (d.context, d.input, d.node) := by
-  simp [nodeAt?, d.body, Realized.ins_of_stateAt d.body d.state, d.atNode, RowContext.context, ctxAt]
+  simp [nodeAt?, d.body, Realized.ins_of_stateAt d.body d.state, d.atNode, RowRun.context, ctxAt]
 
 private theorem binding_declared {e : Ev Ty} {name : String} (ev : e ∈ d.node.evs)
     (member : name ∈ e.boundRefs) : ∃ t, d.b.decl? name = some (t, .ref) := by
@@ -956,7 +956,7 @@ private theorem state_root_of_formation {pre : List (Ev Ty)} {e : Ev Ty} {name :
   rw [(pass.atNode hj).before] at hi
   have start : Joins.Good (StateRoot d.b) d.input := Option.some.inj (Option.some.inj hi) ▸ (pass.goodAt hj).1
   have good : Joins.Good (StateRoot d.b) (d.captures pre).input := by
-    unfold RowContext.captures capturesThrough
+    unfold RowRun.captures capturesThrough
     apply Joins.fold_inv (fun a : CaptureState Ty => Joins.Good (StateRoot d.b) a.input) start
     intro a h ev mem
     have hm : ev ∈ ((d.b.nodes[d.j]?).getD {}).evs := by rw [d.atNode]; exact hp.subset mem
@@ -1269,7 +1269,7 @@ private theorem binding_location {pre : List (Ev Ty)} {e : Ev Ty} {s : Store} {p
     (noDeref : .deref ∉ (writtenSteps d.context p).2) :
     ∃ l ∈ resolve (d.captures pre).input p,
       TypedLocation d.context.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.f.act G l sel := by
-  have good := RowEdit.prefix_good (d := d) before.1
+  have good := RowEdit.prefix_good (d := d.toRowRun) before.1
   have source : holder.name ∈ d.node.evs.flatMap Ev.boundRefs := List.mem_flatMap.mpr ⟨e, he, bound⟩
   have saved : ∀ name, p.root = .refParam name →
       rootSel d.m.store d.f.act (.refParam name) = rootSel s d.f.act (.refParam name) :=
