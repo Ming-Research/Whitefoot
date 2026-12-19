@@ -482,8 +482,8 @@ ReturnAgrees L4 open
 # #1082 OwnProofs/Waiting.lean proves updateEntryApart_of_selections
 # from the call proof's selection and separation obligations (#930).
 UpdateEntryApart L4 open
-# #1146 Earlier activations and their references and destinations
-WaitingStackOrder L4 open
+# #1146 OwnProofs/StackOrder.lean, earlier activations and their references and destinations
+WaitingStackOrder L4 proved waitingStackOrder
 # #1144 Rows and saved update destinations
 SuspendedFramesAgree L4 open
 WaitingDestApart L4 open

@@ -422,7 +422,7 @@ the targets and base checked by `refValid` with the ones in `keepsTests`.
 
 open Creation
 
-variable {C P : Type} [Code C P] {d : RowContext C P Ty} {x : RowAccess d}
+variable {C P : Type} [Code C P] {d : RowContext C P Ty} {x : RowAccess d.toRowRun}
   {h : Holder Ty} {w : RowSelection Ty}
 
 theorem absent_id (xs : List (ObjId × Obj)) :
@@ -503,7 +503,7 @@ theorem valid_advance {r : Root} {tr : History} {i : Nat} {id origin : StrandId}
     exact valid_push (by rw [last_push]; exact last) valid _
       (by simp [last_push, ne]) (by simp [invEvOf])
 
-theorem valid (hseq : d.R.prog.sequential = true) (before : RowSelected d h x.before x.prior w)
+theorem valid (hseq : d.R.prog.sequential = true) (before : RowSelected d.toRowRun h x.before x.prior w)
     (free : ¬ BindsRoot (.binding d.f.act h.name) x.added)
     (keep : keepsTests d.strand (d.m.originOf d.strand) x.access w = true) :
     refValid (d.m.afterRow d.strand x.after (x.prior ++ x.added)).trace (.binding d.f.act h.name) = true := by
@@ -796,7 +796,7 @@ theorem find_of_fits {fit : Owned → List Path → Bool} {holes : List Path} :
       rcases Bool.or_eq_true_iff.mp h.1 with free | fits
       · exact .inl free
       · right
-        cases ps with
+        cases qs with
         | nil => cases fits
         | vacant r => exact ⟨by simp, fits⟩
         | full v r => exact ⟨by simp, fits⟩
@@ -874,6 +874,7 @@ theorem map_edit {holes : List Path} {e : Ty} {hp tag} {cap : Int} {s : Sparse} 
       exact .inl (List.contains_iff_mem.mpr (down (down mem)))
     rcases hx' with ⟨nil, _⟩ | ⟨a, b, get, rfl, edit'⟩
     · exact absurd (List.append_eq_nil_iff.mp nil).1 empty
+    change a.setAt (l ++ rest) w = some b at edit'
     have ht' : typeAtPath tc e a l = some u := by
       cases l with
       | nil => exact absurd rfl empty
@@ -946,7 +947,12 @@ theorem transport (tc : TypeCells Ty) (n : Nat) : Transport tc n := by
         | nil => exact False.elim (free (List.contains_iff_mem.mpr mem))
         | cons =>
           cases a with
-          | keyed e => simp [fitsF, no] at old
+          | keyed e =>
+            exfalso
+            simp [fitsF] at old
+            first
+              | exact free (List.contains_iff_mem.mpr old)
+              | exact free old
           | _ =>
             obtain ⟨_, _, _, _, _, ha, hb, _⟩ := edit_part edit (fun _ h => by cases h)
             exact .inr ⟨_, _, _, _, ha, hb⟩
@@ -1042,7 +1048,7 @@ theorem transport (tc : TypeCells Ty) (n : Nat) : Transport tc n := by
 /-! ## Each write to another activation has a typed exemption -/
 
 variable [DecidableEq Ty] {C P : Type} [Code C P] {d : RowContext C P Ty}
-  {x : RowAccess d} {h : Holder Ty} {w : RowSelection Ty}
+  {x : RowAccess d.toRowRun} {h : Holder Ty} {w : RowSelection Ty}
 
 abbrev holes (d : RowContext C P Ty) :=
   rowHoles d.m.store d.b d.f.act d.ctl.pendingDest
@@ -1184,7 +1190,7 @@ theorem covered_prefix {start row : Row P} {prior : List RowEvent}
     · rw [← eq]; exact cov
     · exact cov.advance (sub a (List.mem_append_right _ (by simp))) wr edit
 
-theorem covered_here (x : RowAccess d) : Covered d x.before ∧ x.access ∈ RowEvent.accesses d.events := by
+theorem covered_here (x : RowAccess d.toRowRun) : Covered d x.before ∧ x.access ∈ RowEvent.accesses d.events := by
   obtain ⟨tail, full⟩ := own_execRow_extends _ _ _ _ _ _ _ x.rest
   have app (xs ys : List RowEvent) : RowEvent.accesses (xs ++ ys) =
       RowEvent.accesses xs ++ RowEvent.accesses ys := by simp [RowEvent.accesses]
@@ -1238,7 +1244,7 @@ theorem exempt {a : Place} {xs : List Place} (mem : a ∈ xs) (cover : a.covers 
     exact List.mem_filterMap.mpr ⟨a, mem, by simp [rev, List.drop_eq_nil_of_le len]⟩
   · exact List.mem_filterMap.mpr ⟨a, mem, by simp [rev, cover]⟩
 
-theorem fit_place (hseq : d.R.prog.sequential = true) (x : RowAccess d) (out : outsideAct d.f.act q = true)
+theorem fit_place (hseq : d.R.prog.sequential = true) (x : RowAccess d.toRowRun) (out : outsideAct d.f.act q = true)
     (typed : typedAt d.R.tc x.before (startTy d) ty q = true)
     (fit : holdsFitExcept d.R.tc x.before ty q (holes d) = true) :
     holdsFitExcept d.R.tc x.after ty q (holes d) = true := by
@@ -1288,7 +1294,7 @@ theorem fit_place (hseq : d.R.prog.sequential = true) (x : RowAccess d) (out : o
 
 /-! ## Joining the clauses of the same selection -/
 
-theorem fit_held (roots : RowSelectorRootsKept) (hseq : d.R.prog.sequential = true) (x : RowAccess d)
+theorem fit_held (roots : RowSelectorRootsKept) (hseq : d.R.prog.sequential = true) (x : RowAccess d.toRowRun)
     {held : Held} (root : x.before.root? (.binding d.f.act h.name) = some held) (keep : x.Keeps h w)
     (typed : holderTyped d.R.tc x.before (startTy d) d.b d.f.act h = true)
     (outside : ∀ q ∈ held.targets.getD [], outsideAct d.f.act q = true)
@@ -1509,7 +1515,7 @@ theorem no_cover {tc : TypeCells Ty} {val : Valuation} {s : Store} {act : ActId}
 
 /-- The edit of an access that keeps the selection, from the static access
 it matches. -/
-theorem classify (x : RowAccess d) (matched : x.Matched)
+theorem classify (x : RowAccess d.toRowRun) (matched : x.Matched)
     (words : wordsKept d.R.tc (d.R.val d.m d.f) x.before d.f.act h.name x.access w = true) :
     RowEdit.classified d.R.tc x.before (d.R.rootTy d.st.frames x.before) x.access
       (w.loc.knownStorageStep d.R.tc (d.R.val d.m d.f) x.before d.f.act) := by
@@ -1630,7 +1636,7 @@ theorem root_known (l : Loc Ty) : l.root = l.known.root := by
 binding nor the binding its location's root is read from: a whole binding
 covers the place `wordsKept` names, and a part of one is under an owned
 value, which no binding holding a reference is. -/
-theorem bindings_kept (before : RowSelected d h x.before x.prior w) {v : Option Held}
+theorem bindings_kept (before : RowSelected d.toRowRun h x.before x.prior w) {v : Option Held}
     (hput : x.before.put x.access.place v = some x.after)
     (words : wordsKept d.R.tc (d.R.val d.m d.f) x.before d.f.act h.name x.access w = true) :
     RowEdit.bindingsKept d.f.act h.name w.loc.root x.access := by
@@ -1678,13 +1684,13 @@ theorem bindings_kept (before : RowSelected d h x.before x.prior w) {v : Option 
 
 theorem preserve (tails : TailSelectorsOutside) (roots : RowSelectorRootsKept)
     (hseq : d.R.prog.sequential = true)
-    (matched : x.Matched) (survives : x.Survives h) (before : RowSelected d h x.before x.prior w)
+    (matched : x.Matched) (survives : x.Survives h) (before : RowSelected d.toRowRun h x.before x.prior w)
     (free : ¬ BindsRoot (.binding d.f.act h.name) x.added) (keep : x.Keeps h w) :
-    RowSelected d h x.after (x.prior ++ x.added) w := by
+    RowSelected d.toRowRun h x.after (x.prior ++ x.added) w := by
   have tests := (Bool.and_eq_true_iff.mp keep).1
   have words := (Bool.and_eq_true_iff.mp keep).2
   have trace := valid hseq before free tests
-  have same (eq : x.before = x.after) : RowSelected d h x.after (x.prior ++ x.added) w := by
+  have same (eq : x.before = x.after) : RowSelected d.toRowRun h x.after (x.prior ++ x.added) w := by
     refine RowSelected.intro ?_ before.places before.member ?_ ?_ trace ?_ ?_ ?_ ?_
     all_goals rw [← eq]
     · exact before.root
@@ -1733,10 +1739,10 @@ end RowKept
 `RowSelectorRootsKept` for the key sets a reference depends on. -/
 theorem rowSelectionKept_of_sequential (tails : TailSelectorsOutside) (roots : RowSelectorRootsKept) :
     ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty), d.R.prog.sequential = true →
-      ∀ (x : RowAccess d) (h : Holder Ty) (w : RowSelection Ty), x.Matched → x.Survives h →
+      ∀ (x : RowAccess d.toRowRun) (h : Holder Ty) (w : RowSelection Ty), x.Matched → x.Survives h →
       ¬ BindsRoot (.binding d.f.act h.name) x.added →
-      RowSelected d h x.before x.prior w → x.Keeps h w →
-      RowSelected d h x.after (x.prior ++ x.added) w := by
+      RowSelected d.toRowRun h x.before x.prior w → x.Keeps h w →
+      RowSelected d.toRowRun h x.after (x.prior ++ x.added) w := by
   intro C P Ty _ _ d hseq x h w matched survives free before keep
   exact RowKept.preserve tails roots hseq matched survives before free keep
 
