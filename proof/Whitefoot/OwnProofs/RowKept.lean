@@ -2,6 +2,7 @@ import Whitefoot.OwnProofs.RowCreate
 import Whitefoot.OwnProofs.Cover
 import Whitefoot.OwnProofs.RowEdit
 import Whitefoot.OwnProofs.RowPrefixBindings
+import Whitefoot.OwnProofs.RowPrefixReferences
 import Whitefoot.OpProof.WindowFacts
 
 /-!
@@ -772,6 +773,7 @@ theorem at_start (hseq : d.R.prog.sequential = true) (s : Store) :
 
 /-- No statement of a sequential program holds an object's state, so no
 state root has a declared type. -/
+omit [DecidableEq Ty] [Code C P] in
 theorem state_untyped {R : Realized C P Ty} (hseq : R.prog.sequential = true) (frames : List (Frame P))
     (s : Store) (o : ObjId) : R.rootTy frames s (.state o) = none := by
   unfold Realized.rootTy stackRootTy
@@ -1083,8 +1085,10 @@ def Bound (sa : SAccess Ty) : Prop :=
 
 def AllBound (xs : List (SAccess Ty)) : Prop := ∀ sa ∈ xs, Bound sa
 
+omit [DecidableEq Ty] in
 theorem AllBound.nil : AllBound ([] : List (SAccess Ty)) := fun _ mem => by cases mem
 
+omit [DecidableEq Ty] in
 theorem AllBound.cons {a : SAccess Ty} {xs : List (SAccess Ty)} (ha : Bound a) (hs : AllBound xs) :
     AllBound (a :: xs) := by
   intro sa mem
@@ -1092,6 +1096,7 @@ theorem AllBound.cons {a : SAccess Ty} {xs : List (SAccess Ty)} (ha : Bound a) (
   · exact ha
   · exact hs sa mem
 
+omit [DecidableEq Ty] in
 theorem AllBound.append {xs ys : List (SAccess Ty)} (hx : AllBound xs) (hy : AllBound ys) :
     AllBound (xs ++ ys) := by
   intro sa mem
@@ -1099,27 +1104,33 @@ theorem AllBound.append {xs ys : List (SAccess Ty)} (hx : AllBound xs) (hy : All
   · exact hx sa mem
   · exact hy sa mem
 
+omit [DecidableEq Ty] in
 theorem AllBound.flatMap {α : Type} {xs : List α} {f : α → List (SAccess Ty)}
     (h : ∀ a ∈ xs, AllBound (f a)) : AllBound (xs.flatMap f) := by
   intro sa mem
   obtain ⟨a, ha, mem⟩ := List.mem_flatMap.mp mem
   exact h a ha sa mem
 
+omit [DecidableEq Ty] in
 theorem AllBound.map {α : Type} {xs : List α} {f : α → SAccess Ty}
     (h : ∀ a ∈ xs, Bound (f a)) : AllBound (xs.map f) := by
   intro sa mem
   obtain ⟨a, ha, rfl⟩ := List.mem_map.mp mem
   exact h a ha
 
+omit [DecidableEq Ty] in
 theorem bound_placed {k : AccessKind} {ls : List (Loc Ty)} {u : Bool} {p : RPlace Ty} :
     Bound ⟨k, ls, u, some p⟩ := fun h => by simp at h
 
+omit [DecidableEq Ty] in
 theorem bound_binding {k : AccessKind} {u : Bool} {y : String} :
     Bound (Ty := Ty) ⟨k, [bindingLoc y], u, none⟩ := fun _ _ hl => ⟨y, List.mem_singleton.mp hl⟩
 
+omit [DecidableEq Ty] in
 theorem bound_empty {k : AccessKind} {u : Bool} : Bound (Ty := Ty) ⟨k, [], u, none⟩ :=
   fun _ _ hl => by cases hl
 
+omit [DecidableEq Ty] in
 theorem bound_word (ls : List (Loc Ty)) (p : RPlace Ty) (n : Nat) : Bound (wordRead ls p n) :=
   fun h => by simp [wordRead] at h
 
@@ -1140,8 +1151,8 @@ theorem bound_resolve (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : AllBound (
       | exact bound_sym _ _
       | exact bound_word _ _ _
       | exact bound_binding
-      | apply AllBound.append
-      | apply AllBound.cons
+      | refine AllBound.append ?_ ?_
+      | refine AllBound.cons ?_ ?_
       | split
 
 theorem bound_leaf (c : Ctx Ty) (st : AState Ty) (l : Leaf Ty) : AllBound (leafAccesses c st l) := by
@@ -1165,10 +1176,10 @@ theorem bound_event (c : Ctx Ty) (st : AState Ty) (k : Nat) (e : Ev Ty) :
       | exact bound_binding
       | exact bound_empty
       | exact bound_placed
-      | apply AllBound.append
-      | apply AllBound.cons
-      | (apply AllBound.map; intro _ _)
-      | (apply AllBound.flatMap; intro _ _)
+      | refine AllBound.append ?_ ?_
+      | refine AllBound.cons ?_ ?_
+      | (refine AllBound.map ?_; intro _ _)
+      | (refine AllBound.flatMap ?_; intro _ _)
       | split
       | (intro hn _ hl; simp_all)
 
@@ -1195,6 +1206,7 @@ theorem fresh_measure {c : Ctx Ty} {val : Valuation} {entry now : Store} {rt : R
     · contradiction
   · contradiction
 
+omit [DecidableEq Ty] in
 theorem no_cover {tc : TypeCells Ty} {val : Valuation} {s : Store} {act : ActId} {name : String}
     {a : Access} (words : wordsKept tc val s act name a w = true) (nread : (a.kind == .read) = false) :
     a.place.covers (Place.binding act name) = false ∧
@@ -1269,7 +1281,7 @@ theorem classify (x : RowAccess d) (matched : x.Matched)
         rw [nocover _ reads] at cover
         contradiction
       · obtain ⟨t, _, ht⟩ := any_witness typed
-        exact .inr (.inl ⟨t, by simpa using ht⟩)
+        exact .inr (.inl ⟨t, by simpa [ctxAt] using ht⟩)
     · contradiction
 
 /-! ## The bindings the selection is read through -/
@@ -1281,6 +1293,7 @@ theorem put_owned {p : Place} {v : Option Held} (hput : s.put p v = some t) (hp 
   · contradiction
   · split at hput <;> first | exact ⟨_, by assumption⟩ | contradiction
 
+omit [DecidableEq Ty] in
 theorem fold_none (tc : TypeCells Ty) (val : Valuation) (st : Store) (xs : List (StepR Ty)) :
     xs.foldl (fun acc s => acc.bind fun sel => selStep tc val st sel s) none = none := by
   induction xs with
@@ -1296,6 +1309,7 @@ theorem root_some {tc : TypeCells Ty} {val : Valuation} {st : Store} {act : ActI
 
 /-- A held reference's location selects in the store, even when it holds
 no element: its base is then selected. -/
+omit [DecidableEq Ty] in
 theorem known_some {tc : TypeCells Ty} {val : Valuation} {st : Store} {act : ActId} {l : Loc Ty}
     {held : Held} {ts : List Place} (places : held.targets = some ts)
     (sel : locSelects tc val st act l ts held.base = true) :
@@ -1319,6 +1333,7 @@ theorem known_some {tc : TypeCells Ty} {val : Valuation} {st : Store} {act : Act
       | range b es =>
         simp [locSelects, concretizesB, hc, Held.base] at sel
 
+omit [DecidableEq Ty] in
 theorem root_known (l : Loc Ty) : l.root = l.known.root := by
   cases l <;> rfl
 
@@ -1372,7 +1387,7 @@ theorem bindings_kept (before : RowSelected d h x.before x.prior w) {v : Option 
 
 /-! ## Joining the clauses of the same selection -/
 
-theorem preserve (hseq : d.R.prog.sequential = true) (replay : RowEditWalk) (refs : RowPrefixReferences)
+theorem preserve (hseq : d.R.prog.sequential = true) (replay : RowEditWalk)
     (matched : x.Matched) (survives : x.Survives h) (before : RowSelected d h x.before x.prior w)
     (free : ¬ BindsRoot (.binding d.f.act h.name) x.added) (keep : x.Keeps h w) :
     RowSelected d h x.after (x.prior ++ x.added) w := by
@@ -1397,7 +1412,7 @@ theorem preserve (hseq : d.R.prog.sequential = true) (replay : RowEditWalk) (ref
     obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := d.reached.1
     exact law
   have wf : rangesWellFormed x.before = true :=
-    (Bool.and_eq_true_iff.mp (refs C P Ty d (rowPrefixBindings C P Ty d).1 x).2).2
+    (Bool.and_eq_true_iff.mp (rowPrefixReferences C P Ty d (rowPrefixBindings C P Ty d).1 x).2).2
   obtain ⟨_, _, after⟩ := (replay P Ty d.R.tc (d.R.val d.m d.f) (d.R.rootTy d.st.frames x.before) d.b
     d.f.act d.strand (d.m.originOf d.strand) d.st.reach x.row x.next x.before x.after x.access x.added
     h w law wf x.advance (RowEdit.selected_resolved survives.1 before)
@@ -1423,22 +1438,21 @@ theorem preserve (hseq : d.R.prog.sequential = true) (replay : RowEditWalk) (ref
 end RowKept
 
 /-- `RowSelectionKept` for each sequential program, from the replay of an
-edit along the known path (`RowEditWalk`) and the well-formed ranges of the
-store before the access (`RowPrefixReferences`). -/
-theorem rowSelectionKept_of_obligations (replay : RowEditWalk) (refs : RowPrefixReferences) :
+edit along the known path (`RowEditWalk`). -/
+theorem rowSelectionKept_of_obligations (replay : RowEditWalk) :
     ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty), d.R.prog.sequential = true →
       ∀ (x : RowAccess d) (h : Holder Ty) (w : RowSelection Ty), x.Matched → x.Survives h →
       ¬ BindsRoot (.binding d.f.act h.name) x.added →
       RowSelected d h x.before x.prior w → x.Keeps h w →
       RowSelected d h x.after (x.prior ++ x.added) w := by
   intro C P Ty _ _ d hseq x h w matched survives free before keep
-  exact RowKept.preserve hseq replay refs matched survives before free keep
+  exact RowKept.preserve hseq replay matched survives before free keep
 
 /-- The conclusion is `RowSelectionKept`'s, for every sequential program. -/
-example (replay : RowEditWalk) (refs : RowPrefixReferences)
+example (replay : RowEditWalk)
     (hseq : ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
       d.R.prog.sequential = true) :
     RowSelectionKept :=
-  fun C P Ty _ _ d => rowSelectionKept_of_obligations replay refs C P Ty d (hseq C P Ty d)
+  fun C P Ty _ _ d => rowSelectionKept_of_obligations replay C P Ty d (hseq C P Ty d)
 
 end Kernel
