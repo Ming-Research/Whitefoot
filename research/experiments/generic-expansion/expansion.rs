@@ -1,15 +1,17 @@
-//! Direct-call comparison in a private compiler copy. One typed inventory
-//! supplies the observations for one resolved unit. Only the written side
+//! Request comparison in a private compiler copy. One typed inventory
+//! supplies the observations for one checked unit. Only the written side
 //! can add roots or edges to the input graph.
+use super::behavior::FunctionArgument;
 use super::generics::{GenericArgument, GenericParameterKey, GenericSubstitution};
 use super::{CheckStop, CheckedType, DeclarationId, FunctionSignature, NodeId, PreludeType, TypeContext};
-use crate::semantic::model::{FloatType, IntegerType};
+use crate::semantic::model::{CheckedConst, FloatType, IntegerType};
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::io::Write;
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::fmt::Write as _;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 pub(super) mod model;
-use model::{Counts, Graph, Id, Key, Origin, Term, Terms};
+use model::{ConstError, Counts, Graph, Id, Key, Origin, Term, Terms};
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(super) enum Head {
@@ -21,20 +23,53 @@ pub(super) enum Head {
     Option,
     Result,
     Nominal(DeclarationId),
+    // Counted in `unmodeled`; such a unit is unresolved coverage.
+    Unmodeled,
 }
 
+pub(super) fn integer_max(ty: IntegerType) -> u64 {
+    let bits = u32::from(ty.width()) - u32::from(ty.signed());
+    if bits == 64 { u64::MAX } else { (1_u64 << bits) - 1 }
+}
+
+/// Written facts shared by the model and the observer of one phase.
 #[derive(Default, Clone)]
 pub(super) struct Names {
     pub parameters: HashMap<GenericParameterKey, (usize, usize)>,
     pub functions: BTreeMap<usize, String>,
+    // FN-6's lexical binder test, for origin resets.
     pub closed: BTreeSet<usize>,
+    // Request kind of each written site: call, bound or supply.
+    pub kinds: BTreeMap<usize, &'static str>,
+    // A supply site written at an argument position of a parent site.
+    pub supplies: BTreeMap<usize, BTreeSet<(usize, usize)>>,
+    pub bindings: BTreeSet<usize>,
+    pub positions: BTreeMap<usize, (String, u64)>,
+    // Written dependency edges this comparison does not model.
+    pub unmodeled: BTreeMap<&'static str, usize>,
     constructors: HashMap<Head, usize>,
 }
 
 impl Names {
-    pub fn intern(&mut self, terms: &mut Terms, head: Head, children: Vec<Id>) -> Id {
+    pub fn opaque(&mut self, terms: &mut Terms, kind: &'static str) -> Id {
+        *self.unmodeled.entry(kind).or_default() += 1;
+        self.intern(terms, Head::Unmodeled, vec![])
+    }
+
+    pub fn parameter(&mut self, terms: &mut Terms, key: GenericParameterKey) -> Id {
+        match self.parameters.get(&key) {
+            Some(&(owner, slot)) => terms.param(owner, slot),
+            None => self.opaque(terms, "parameter"),
+        }
+    }
+
+    pub fn tag(&mut self, head: Head) -> usize {
         let next = self.constructors.len();
-        let decl = *self.constructors.entry(head).or_insert(next);
+        *self.constructors.entry(head).or_insert(next)
+    }
+
+    pub fn intern(&mut self, terms: &mut Terms, head: Head, children: Vec<Id>) -> Id {
+        let decl = self.tag(head);
         terms.intern(Term::Type(decl, children))
     }
 }
@@ -46,30 +81,62 @@ struct Phase {
     names: Names,
     terms: Terms,
     types: HashMap<CheckedType, Id>,
+    error: Option<ConstError>,
+    // Model: call and bound requests, supply-site requests, the functions
+    // each reached instance names, and the binding roots.
     expected: BTreeSet<Arrival>,
+    supplied: BTreeSet<Arrival>,
+    materialize: BTreeSet<Arrival>,
+    roots: BTreeSet<(usize, Key)>,
+    // Observer: the same relations from the compiler's requests.
     actual: BTreeSet<Arrival>,
+    materialized: BTreeSet<Arrival>,
+    bound_roots: BTreeSet<(usize, Key)>,
     seeds: Vec<(Origin, Key)>,
     predicted: Counts,
-    positions: BTreeMap<usize, (String, u64)>,
     sites: usize,
     requests: usize,
     bodies: usize,
     renamings: usize,
     analyses: usize,
-    roots: usize,
+    proof_roots: usize,
 }
 
 impl Phase {
-    fn predict(graph: &Graph, names: Names, sites: usize) -> Self {
-        let full = graph.complete().expect("invalid written argument");
-        let mut expected = BTreeSet::new();
-        for (caller, edges) in full.requests {
+    fn predict(graph: &Graph, names: Names, sites: usize, errors: &[ConstError]) -> Self {
+        let mut phase = Self { names, sites, seeds: graph.seeds().to_vec(), ..Self::default() };
+        let full = match errors.first().cloned().map_or_else(|| graph.complete(), Err) {
+            Ok(full) => full,
+            Err(error) => {
+                phase.error = Some(error);
+                phase.terms = graph.terms.clone();
+                return phase;
+            }
+        };
+        for (caller, edges) in &full.requests {
             for edge in edges {
-                expected.insert((caller.clone(), edge.site, edge.key));
+                let arrival = (caller.clone(), edge.site, edge.key.clone());
+                if phase.names.kinds.get(&edge.site) == Some(&"supply") {
+                    phase.supplied.insert(arrival);
+                } else {
+                    phase.expected.insert(arrival);
+                }
+            }
+            // Every instance with a function argument materializes it.
+            for (slot, arg) in caller.args.iter().enumerate() {
+                if let Term::Function(function) = full.terms.node(*arg) {
+                    phase.materialize.insert((caller.clone(), slot, function.clone()));
+                }
             }
         }
-        Self { names, sites, terms: full.terms, expected, seeds: graph.seeds().to_vec(),
-               predicted: full.counts, ..Self::default() }
+        for (origin, key) in graph.seeds() {
+            if let Origin::Site(site) = origin && phase.names.bindings.contains(site) {
+                phase.roots.insert((*site, key.clone()));
+            }
+        }
+        phase.terms = full.terms;
+        phase.predicted = full.counts;
+        phase
     }
 
     // Checked arguments contain local inventory indices. Follow a child
@@ -80,8 +147,7 @@ impl Phase {
         }
         let id = match ty {
             CheckedType::Generic(d) | CheckedType::GenericInt(d) | CheckedType::GenericFloat(d) => {
-                let (owner, slot) = self.names.parameters[&GenericParameterKey::Source(d)];
-                self.terms.param(owner, slot)
+                self.parameter(GenericParameterKey::Source(d))
             }
             CheckedType::Nominal(nominal) => {
                 let (head, args) = if let Some((index, values)) = cx.source_nominal_instance_entry(nominal)? {
@@ -95,7 +161,10 @@ impl Phase {
                         Some(PreludeType::Result(ok, err)) => {
                             (Head::Result, vec![self.ty(cx, ok)?, self.ty(cx, err)?])
                         }
-                        _ => panic!("unmodeled nominal {nominal:?}"),
+                        _ => {
+                            *self.names.unmodeled.entry("observed nominal").or_default() += 1;
+                            (Head::Unmodeled, vec![])
+                        }
                     }
                 };
                 self.names.intern(&mut self.terms, head, args)
@@ -106,7 +175,11 @@ impl Phase {
                     CheckedType::Float(ty) => Head::Float(ty),
                     CheckedType::Unit => Head::Unit,
                     CheckedType::Bool => Head::Bool,
-                    _ => panic!("unmodeled type {other:?}"),
+                    _ => {
+                        let id = self.names.opaque(&mut self.terms, "observed type");
+                        self.types.insert(ty, id);
+                        return Ok(id);
+                    }
                 };
                 self.names.intern(&mut self.terms, head, vec![])
             }
@@ -115,26 +188,118 @@ impl Phase {
         Ok(id)
     }
 
+    fn parameter(&mut self, key: GenericParameterKey) -> Id {
+        self.names.parameter(&mut self.terms, key)
+    }
+
+    // CONST-1 values carry no type. The parameter's declared type gives the
+    // model's tag and bound, as it types a written literal there.
+    fn constant(&mut self, cx: &TypeContext<'_>, value: CheckedConst, ty: IntegerType) -> Result<Id, CheckStop> {
+        Ok(match value {
+            CheckedConst::Value(n) => {
+                let tag = self.names.tag(Head::Integer(ty));
+                self.terms.intern(Term::Value(tag, n))
+            }
+            CheckedConst::Parameter(d) => self.parameter(GenericParameterKey::Source(d)),
+            CheckedConst::Derived(id) => {
+                let derived = cx.derived_const(id)?;
+                let left = self.constant(cx, derived.left, ty)?;
+                let right = self.constant(cx, derived.right, ty)?;
+                let tag = self.names.tag(Head::Integer(ty));
+                let op = derived.operation.spelling().chars().next().unwrap();
+                self.terms.intern(Term::Operation(tag, integer_max(ty), op, left, right))
+            }
+        })
+    }
+
+    fn function(&mut self, cx: &TypeContext<'_>, argument: FunctionArgument) -> Result<Id, CheckStop> {
+        Ok(match argument {
+            FunctionArgument::Parameter(key) => self.parameter(key),
+            FunctionArgument::Source { .. } => {
+                let key = self.reference(cx, argument)?.expect("source reference");
+                self.terms.intern(Term::Function(key))
+            }
+        })
+    }
+
+    // A formal hypothesis is no instance: only a source reference has a key.
+    fn reference(&mut self, cx: &TypeContext<'_>, argument: FunctionArgument) -> Result<Option<Key>, CheckStop> {
+        let FunctionArgument::Source { reference, .. } = argument else {
+            return Ok(None);
+        };
+        let value = cx.function_reference(reference)?;
+        let args = self.arguments(cx, &value.substitution)?;
+        Ok(Some(Key { target: value.declaration.index(), args }))
+    }
+
     fn arguments(&mut self, cx: &TypeContext<'_>, values: &GenericSubstitution)
         -> Result<Vec<Id>, CheckStop>
     {
         assert!(values.region_arguments().is_empty(), "region axis in trace");
-        values.entries().iter().map(|(_, value)| match value {
-            GenericArgument::Type(ty) => self.ty(cx, *ty),
-            _ => panic!("unmodeled checked argument {value:?}"),
-        }).collect()
+        let mut result = Vec::new();
+        for (key, value) in values.entries() {
+            result.push(match value {
+                GenericArgument::Type(ty) => self.ty(cx, *ty)?,
+                GenericArgument::Function(function) => self.function(cx, *function)?,
+                GenericArgument::Const(value) => {
+                    match key {
+                        GenericParameterKey::Source(declaration) => {
+                            let ty = cx.const_generic_type(*declaration)?;
+                            self.constant(cx, *value, ty)?
+                        }
+                        GenericParameterKey::Member { .. } => self.names.opaque(&mut self.terms, "observed const"),
+                    }
+                }
+            });
+        }
+        Ok(result)
+    }
+
+    fn key(&mut self, cx: &TypeContext<'_>, signature: &FunctionSignature) -> Result<Key, CheckStop> {
+        Ok(Key { target: signature.declaration.index(), args: self.arguments(cx, &signature.substitution)? })
+    }
+
+    // The compiler reads a supplied function from its instance's
+    // substitution. Its written site is a position of a parent application,
+    // so read the function there in the parent's observed destination.
+    fn supplies(&self) -> BTreeSet<Arrival> {
+        let mut by_site = BTreeMap::<usize, BTreeSet<(Key, Key)>>::new();
+        for (caller, site, callee) in &self.actual {
+            by_site.entry(*site).or_default().insert((caller.clone(), callee.clone()));
+        }
+        let mut result = BTreeSet::new();
+        let mut changed = true;
+        while changed {
+            changed = false;
+            for (site, parents) in &self.names.supplies {
+                if self.names.kinds.get(site) != Some(&"supply") {
+                    continue;
+                }
+                for (parent, slot) in parents {
+                    for (caller, destination) in by_site.get(parent).cloned().unwrap_or_default() {
+                        let Term::Function(function) = self.terms.node(destination.args[*slot]) else {
+                            continue;
+                        };
+                        if result.insert((caller.clone(), *site, function.clone())) {
+                            by_site.entry(*site).or_default().insert((caller, function.clone()));
+                            changed = true;
+                        }
+                    }
+                }
+            }
+        }
+        result
     }
 
     // Reconstruct membership from the actual edges and lexical reset sites.
     // In particular, never take the origin of a shared key from its first caller.
-    fn observed_origins(&self) -> Counts {
+    fn observed_origins(&self, supplies: &BTreeSet<Arrival>) -> Counts {
         let mut incoming = BTreeMap::<&Key, BTreeSet<Origin>>::new();
         let mut outgoing = BTreeMap::<&Key, Vec<(usize, &Key)>>::new();
-        for (caller, site, callee) in &self.actual {
+        for (caller, site, callee) in self.actual.iter().chain(supplies) {
             outgoing.entry(caller).or_default().push((*site, callee));
         }
-        let mut work: std::collections::VecDeque<_> =
-            self.seeds.iter().map(|(origin, key)| (key, *origin)).collect();
+        let mut work: VecDeque<_> = self.seeds.iter().map(|(origin, key)| (key, *origin)).collect();
         let mut counts = Counts::default();
         while let Some((caller, origin)) = work.pop_front() {
             if !incoming.entry(caller).or_default().insert(origin) {
@@ -153,28 +318,99 @@ impl Phase {
         counts
     }
 
-    fn report(self, output: &mut impl Write, phase: &str, nodes: usize) {
-        if self.actual != self.expected {
-            panic!("{phase} missing {:?}, extra {:?}",
-                   self.expected.difference(&self.actual).next(),
-                   self.actual.difference(&self.expected).next());
+    fn render(&self, heads: &BTreeMap<usize, Head>, id: Id, depth: usize) -> String {
+        if depth == 0 {
+            return "..".into();
         }
-        let observed = self.observed_origins();
-        assert_eq!(observed, self.predicted, "{phase} origin membership");
-        let mut instances = BTreeMap::new();
-        for (caller, _, target) in &self.actual {
-            for key in [caller, target] {
-                let next = instances.len();
-                instances.entry(key.clone()).or_insert(next);
+        let list = |ids: &[Id]| ids.iter().map(|t| self.render(heads, *t, depth - 1)).collect::<Vec<_>>().join(",");
+        match self.terms.node(id) {
+            Term::Param(owner, slot) => format!("${owner}.{slot}"),
+            Term::Type(head, args) => format!("{:?}<{}>", heads[head], list(args)),
+            Term::Function(key) => format!("fn {}", self.render_key(heads, key, depth - 1)),
+            Term::Value(_, n) => n.to_string(),
+            Term::Operation(_, _, op, a, b) => format!("({} {op} {})", self.render(heads, *a, depth - 1),
+                                                       self.render(heads, *b, depth - 1)),
+        }
+    }
+
+    fn render_key(&self, heads: &BTreeMap<usize, Head>, key: &Key, depth: usize) -> String {
+        let name = self.names.functions.get(&key.target).map_or("?", String::as_str);
+        let args = key.args.iter().map(|t| self.render(heads, *t, depth)).collect::<Vec<_>>().join(",");
+        format!("{name}#{}<{args}>", key.target)
+    }
+
+    fn compare(&self, output: &mut String, phase: &str, relation: &str,
+               actual: &BTreeSet<Arrival>, expected: &BTreeSet<Arrival>) {
+        let heads: BTreeMap<_, _> = self.names.constructors.iter().map(|(&h, &id)| (id, h)).collect();
+        for (direction, difference) in [("missing", expected.difference(actual)), ("extra", actual.difference(expected))] {
+            for (caller, site, callee) in difference.take(8) {
+                writeln!(output, "mismatch\t{phase}\t{relation}\t{direction}\t{}\t{site}\t{}",
+                         self.render_key(&heads, caller, 6), self.render_key(&heads, callee, 6)).unwrap();
             }
         }
-        for (site, (file, offset)) in &self.positions {
-            writeln!(output, "site\t{phase}\t{site}\t{file}\t{offset}").unwrap();
+    }
+
+    fn report(self, output: &mut String, phase: &str, nodes: usize) {
+        for (kind, count) in &self.names.unmodeled {
+            writeln!(output, "unmodeled\t{phase}\t{kind}\t{count}").unwrap();
+        }
+        let counts = |output: &mut String, distinct: usize| {
+            writeln!(output, "counts\t{phase}\t{nodes}\t{}\t{}\t{distinct}\t{}\t{}\t{}\t{}\t{}",
+                     self.sites, self.requests, self.terms.len(),
+                     self.bodies, self.renamings, self.analyses, self.proof_roots).unwrap();
+        };
+        if let Some(error) = &self.error {
+            let value = error.value.map_or("overflow".into(), |n| n.to_string());
+            let (file, offset) = self.names.positions.get(&error.site).cloned().unwrap_or_default();
+            writeln!(output, "error\t{phase}\t{}\t{file}\t{offset}\t{value}", error.site).unwrap();
+            counts(output, self.actual.len());
+            return;
+        }
+        let supplies = self.supplies();
+        self.compare(output, phase, "request", &self.actual, &self.expected);
+        self.compare(output, phase, "supply", &supplies, &self.supplied);
+        self.compare(output, phase, "materialized", &self.materialized, &self.materialize);
+        let as_arrivals = |roots: &BTreeSet<(usize, Key)>| -> BTreeSet<Arrival> {
+            roots.iter().map(|(site, key)| (Key { target: usize::MAX, args: vec![] }, *site, key.clone())).collect()
+        };
+        self.compare(output, phase, "binding", &as_arrivals(&self.bound_roots), &as_arrivals(&self.roots));
+        let observed = self.observed_origins(&supplies);
+        if observed != self.predicted {
+            writeln!(output, "mismatch\t{phase}\torigins\tdiffer\t{}\t{}",
+                     observed.by_origin.len(), self.predicted.by_origin.len()).unwrap();
+        }
+
+        let mut instances = BTreeMap::new();
+        let mut number = |key: &Key| {
+            let next = instances.len();
+            *instances.entry(key.clone()).or_insert(next)
+        };
+        let relations: Vec<(&str, &BTreeSet<Arrival>)> =
+            vec![("call", &self.actual), ("supply", &supplies), ("materialize", &self.materialized)];
+        for (_, relation) in &relations {
+            for (caller, _, callee) in relation.iter() {
+                number(caller);
+                number(callee);
+            }
+        }
+        for (_, key) in &self.bound_roots {
+            number(key);
+        }
+        for (_, key) in &self.seeds {
+            number(key);
+        }
+        let mut sites: BTreeSet<usize> = self.names.kinds.keys().copied().collect();
+        sites.extend(&self.names.bindings);
+        for site in sites {
+            let kind = self.names.kinds.get(&site).copied().unwrap_or("binding");
+            let (file, offset) = self.names.positions.get(&site).cloned().unwrap_or_default();
+            let closed = u8::from(self.names.closed.contains(&site));
+            writeln!(output, "site\t{phase}\t{site}\t{kind}\t{closed}\t{file}\t{offset}").unwrap();
         }
         let mut pending = Vec::new();
         for (key, id) in &instances {
             write!(output, "key\t{phase}\t{id}\t{}\t{}", key.target,
-                   self.names.functions[&key.target]).unwrap();
+                   self.names.functions.get(&key.target).map_or("?", String::as_str)).unwrap();
             for arg in &key.args {
                 pending.push(*arg);
                 write!(output, "\t{}", arg.0).unwrap();
@@ -206,12 +442,12 @@ impl Phase {
                     write!(output, "function\t{}", key.target).unwrap();
                     &key.args
                 }
-                Term::Value(ty, n) => {
-                    write!(output, "value\t{ty}\t{n}").unwrap();
+                Term::Value(tag, n) => {
+                    write!(output, "value\t{:?}\t{n}", heads[tag]).unwrap();
                     &[]
                 }
-                Term::Operation(ty, max, op, a, b) => {
-                    write!(output, "op{op}\t{ty}\t{max}\t{}\t{}", a.0, b.0).unwrap();
+                Term::Operation(tag, max, op, a, b) => {
+                    write!(output, "op{op}\t{:?}\t{max}\t{}\t{}", heads[tag], a.0, b.0).unwrap();
                     pending.extend([*a, *b]);
                     &[]
                 }
@@ -222,30 +458,41 @@ impl Phase {
             }
             writeln!(output).unwrap();
         }
-        for ((target, origin), vectors) in observed.by_origin {
+        for ((target, origin), vectors) in &observed.by_origin {
             let (kind, source) = match origin {
                 Origin::Ordinary(i) => ("ordinary", i),
                 Origin::Symbolic(i) => ("symbolic", i),
                 Origin::Site(i) => ("site", i),
             };
             for args in vectors {
-                let id = instances[&Key { target, args }];
+                let id = instances[&Key { target: *target, args: args.clone() }];
                 writeln!(output, "origin\t{phase}\t{kind}\t{source}\t{id}").unwrap();
             }
         }
-        for (caller, site, target) in &self.actual {
-            writeln!(output, "edge\t{phase}\t{site}\t{}\t{}\t{}\t{}",
-                     self.names.functions[&caller.target], self.names.functions[&target.target],
-                     instances[caller], instances[target]).unwrap();
+        for (kind, relation) in relations {
+            for (caller, site, target) in relation {
+                // A materialization's position is the argument slot, not a site.
+                let kind = if kind == "call" {
+                    self.names.kinds.get(site).copied().unwrap_or("unwritten")
+                } else {
+                    kind
+                };
+                writeln!(output, "edge\t{phase}\t{kind}\t{site}\t{}\t{}\t{}\t{}",
+                         self.names.functions.get(&caller.target).map_or("?", String::as_str),
+                         self.names.functions.get(&target.target).map_or("?", String::as_str),
+                         instances[caller], instances[target]).unwrap();
+            }
         }
-        writeln!(output, "counts\t{phase}\t{nodes}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
-                 self.sites, self.requests, self.actual.len(), self.terms.len(),
-                 self.bodies, self.renamings, self.analyses, self.roots).unwrap();
+        for (site, key) in &self.bound_roots {
+            writeln!(output, "binding\t{phase}\t{site}\t{}", instances[key]).unwrap();
+        }
+        counts(output, self.actual.len());
     }
 }
 
 struct Unit {
     target: std::ffi::OsString,
+    label: String,
     nodes: usize,
     current: &'static str,
     phases: BTreeMap<&'static str, Phase>,
@@ -255,9 +502,13 @@ thread_local! {
     static AUDIT: RefCell<Option<Unit>> = const { RefCell::new(None) };
 }
 
-pub(super) fn begin(nodes: usize) {
+// Module verdicts run on separate threads. Each unit writes its own file.
+static UNITS: AtomicUsize = AtomicUsize::new(0);
+
+pub(super) fn begin(nodes: usize, bundle: &crate::source::SourceBundle) {
+    let label = bundle.files().iter().map(|file| file.logical_path().as_str()).collect::<Vec<_>>().join(",");
     AUDIT.set(std::env::var_os("EXPANSION_TRACE").map(|target| Unit {
-        target, nodes, current: "preflight", phases: BTreeMap::new(),
+        target, label, nodes, current: "preflight", phases: BTreeMap::new(),
     }));
 }
 
@@ -273,68 +524,105 @@ pub(super) fn select(phase: &'static str) {
     });
 }
 
-pub(super) fn written(mut graph: Graph, names: Names, sites: usize, symbolic: Vec<Key>) {
+pub(super) fn written(mut graph: Graph, names: Names, sites: usize, symbolic: Vec<Key>, errors: Vec<ConstError>) {
     AUDIT.with_borrow_mut(|audit| {
         let unit = audit.as_mut().unwrap();
-        let phase = Phase::predict(&graph, names.clone(), sites);
+        let phase = Phase::predict(&graph, names.clone(), sites, &errors);
         assert!(unit.phases.insert(unit.current, phase).is_none());
         if unit.current == "concrete" && !symbolic.is_empty() {
             for key in symbolic {
                 graph.root(Origin::Symbolic(key.target), key);
             }
-            let phase = Phase::predict(&graph, names, sites);
+            let phase = Phase::predict(&graph, names, sites, &errors);
             assert!(unit.phases.insert("symbolic", phase).is_none());
         }
     });
 }
 
+fn observe(record: impl FnOnce(&mut Phase) -> Result<(), CheckStop>) -> Result<(), CheckStop> {
+    AUDIT.with_borrow_mut(|audit| {
+        let Some(unit) = audit else { return Ok(()) };
+        let Some(phase) = unit.phases.get_mut(unit.current) else { return Ok(()) };
+        record(phase)
+    })
+}
+
 pub(super) fn call(cx: &TypeContext<'_>, caller: &FunctionSignature, site: NodeId,
                    target: DeclarationId, values: &GenericSubstitution) -> Result<(), CheckStop> {
-    AUDIT.with_borrow_mut(|audit| {
-        if let Some(unit) = audit {
-            let phase = unit.phases.get_mut(unit.current).unwrap();
-            let coordinate = cx.declarations.tree.coordinate(site)?;
-            let bundle = cx.declarations.resolved.syntax().classified_bundle().source_bundle();
-            let file = bundle.file(coordinate.source()).unwrap();
-            phase.positions.entry(site.index()).or_insert_with(||
-                (file.logical_path().as_str().to_owned(), coordinate.start().value()));
-            let source = Key {
-                target: caller.declaration.index(),
-                args: phase.arguments(cx, &caller.substitution)?,
-            };
-            let destination = Key { target: target.index(), args: phase.arguments(cx, values)? };
-            phase.requests += 1;
-            phase.actual.insert((source, site.index(), destination));
-        }
+    observe(|phase| {
+        let source = phase.key(cx, caller)?;
+        let destination = Key { target: target.index(), args: phase.arguments(cx, values)? };
+        phase.requests += 1;
+        phase.actual.insert((source, site.index(), destination));
+        Ok(())
+    })
+}
+
+pub(super) fn bound(cx: &TypeContext<'_>, caller: &FunctionSignature, site: NodeId,
+                    argument: FunctionArgument) -> Result<(), CheckStop> {
+    observe(|phase| {
+        let Some(destination) = phase.reference(cx, argument)? else { return Ok(()) };
+        let source = phase.key(cx, caller)?;
+        phase.requests += 1;
+        phase.actual.insert((source, site.index(), destination));
+        Ok(())
+    })
+}
+
+pub(super) fn supply(cx: &TypeContext<'_>, owner: &FunctionSignature, key: GenericParameterKey,
+                     argument: FunctionArgument) -> Result<(), CheckStop> {
+    if owner.formal_parameter.is_some() {
+        return Ok(());
+    }
+    observe(|phase| {
+        let Some(function) = phase.reference(cx, argument)? else { return Ok(()) };
+        let instance = phase.key(cx, owner)?;
+        let Some(&(_, slot)) = phase.names.parameters.get(&key) else { return Ok(()) };
+        phase.requests += 1;
+        phase.materialized.insert((instance, slot, function));
+        Ok(())
+    })
+}
+
+pub(super) fn binding(cx: &TypeContext<'_>, site: NodeId, argument: FunctionArgument) -> Result<(), CheckStop> {
+    observe(|phase| {
+        let Some(key) = phase.reference(cx, argument)? else { return Ok(()) };
+        phase.requests += 1;
+        phase.bound_roots.insert((site.index(), key));
         Ok(())
     })
 }
 
 pub(super) fn body(renamed: bool, bodyless: bool) {
-    AUDIT.with_borrow_mut(|audit| {
-        if let Some(unit) = audit {
-            let phase = unit.phases.get_mut(unit.current).unwrap();
-            phase.renamings += usize::from(renamed);
-            phase.bodies += usize::from(!renamed && !bodyless);
-        }
+    let _ = observe(|phase| {
+        phase.renamings += usize::from(renamed);
+        phase.bodies += usize::from(!renamed && !bodyless);
+        Ok(())
     });
 }
 
 pub(super) fn analysis(roots: usize) {
-    AUDIT.with_borrow_mut(|audit| {
-        if let Some(unit) = audit {
-            let phase = unit.phases.get_mut(unit.current).unwrap();
-            phase.analyses += 1;
-            phase.roots += roots;
-        }
+    let _ = observe(|phase| {
+        phase.analyses += 1;
+        phase.proof_roots += roots;
+        Ok(())
     });
 }
 
-pub(super) fn finish() {
-    if let Some(unit) = AUDIT.take() {
-        let mut output = std::fs::OpenOptions::new().create(true).append(true).open(unit.target).unwrap();
-        for (name, phase) in unit.phases {
-            phase.report(&mut output, name, unit.nodes);
-        }
+pub(super) fn finish<T>(result: &Result<T, CheckStop>) {
+    let Some(unit) = AUDIT.take() else { return };
+    let outcome = match result {
+        Ok(_) => "accept".to_owned(),
+        Err(CheckStop::Issue(issue)) => format!("reject {:?}", issue.rule()),
+        Err(CheckStop::Unsupported(_)) => "unsupported".to_owned(),
+        Err(CheckStop::ReferenceSummaryChanged) => "retry".to_owned(),
+        Err(_) => "stop".to_owned(),
+    };
+    let mut output = format!("unit\t{}\t{outcome}\n", unit.label);
+    for (name, phase) in unit.phases {
+        phase.report(&mut output, name, unit.nodes);
     }
+    let number = UNITS.fetch_add(1, Ordering::Relaxed);
+    let path = std::path::Path::new(&unit.target).join(format!("unit-{number}.tsv"));
+    std::fs::write(path, output).unwrap();
 }

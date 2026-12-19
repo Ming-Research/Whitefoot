@@ -9,6 +9,7 @@ import csv
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -213,7 +214,7 @@ def read_records(files, identity, timing_csv=None):
     return records
 
 
-def check_pilot(records):
+def check_pilot(records, strict):
     reference = records["base", "pilot"]
     for side in SIDES:
         report = records[side, "self-test"]
@@ -242,7 +243,8 @@ def check_pilot(records):
             if not row.get(field):
                 raise Mismatch(f"absent {field}")
             expect(field, row[field], reference[field])
-        if side == "candidate" and row["piece"] == PROBE:
+        if side == "candidate" and row["piece"] == PROBE and strict:
+            expect("probe oracle", row["probe"]["oracle"], "pass")
             check_probe(row["probe"], row["llvm_sha256"])
 
 
@@ -250,15 +252,22 @@ def check_pilot_graph(phase, reading):
     # This oracle is specific to pilot.wf. Resolve the trace's local IDs
     # against actual source offsets and exact argument shapes, independently
     # of the compiler's traversal and the order in which it saw the calls.
+    if reading["mismatches"]:
+        raise Mismatch(f"mismatch rows: {reading['mismatches'][0]}")
+    if reading["errors"]:
+        raise Mismatch(f"model error: {reading['errors'][0]}")
     symbolic = phase == "symbolic"
     source = (HERE / "pilot.wf").read_bytes()
     first = source.index(b"leaf::<")
     offsets = [first, source.index(b"leaf::<", first + 1), source.index(b"fork::<")]
-    sites = sorted(reading["sites"], key=lambda row: row[2])
-    expect("written position", [(file, start) for _, file, start in sites],
+    sites = sorted(reading["sites"], key=lambda row: row[4])
+    expect("written position", [(file, start) for *_, file, start in sites],
            [("pilot.wf", offset) for offset in offsets])
+    expect("site kind", [kind for _, kind, *_ in sites], ["call"] * 3)
+    # FN-6's lexical test: only the call in main is closed as written.
+    expect("closed site", [closed for _, _, closed, *_ in sites], [0, 0, 1])
     expect("written calls", reading["written_calls"], len(sites))
-    left, right, root = [site for site, _, _ in sites]
+    left, right, root = [site for site, *_ in sites]
     expect("distinct sites", len({left, right, root}), 3)
     if not all(type(site) is int and 0 <= site < reading["syntax_nodes"] for site in (left, right, root)):
         raise Mismatch("site outside syntax")
@@ -297,7 +306,8 @@ def check_pilot_graph(phase, reading):
             edges.extend((site, "fork", "leaf", caller, target) for site in (left, right))
             origin = ("site", root) if args == (concrete,) else ("symbolic", fork)
             origins.append((*origin, target))
-    actual = list(map(tuple, reading["edges"]))
+    expect("edge kind", sorted({kind for kind, *_ in reading["edges"]}), ["call"])
+    actual = [tuple(edge[1:]) for edge in reading["edges"]]
     expect("duplicate edge", len(set(actual)), len(actual))
     reconcile(actual, edges)
     expect("edge coverage", reading["distinct_edges"], len(actual))
@@ -309,6 +319,7 @@ def check_pilot_graph(phase, reading):
 def check_probe(probe, digest):
     expect("probe emission", probe["trace_sha256"], digest)
     expect("trace control", probe["stock_trace"], "absent")
+    expect("pilot outcome", probe.get("outcome"), "accept")
     phases = probe["phases"]
     same_members("phase coverage", set(phases), {"preflight", "concrete", "symbolic"})
     reference = None
@@ -338,6 +349,11 @@ def check_probe(probe, digest):
             check_reading(trial["times_ns"], ["check", "lower", "emit"])
 
 
+def empty_phase():
+    return {"edges": [], "sites": [], "keys": [], "nodes": [], "origins": [], "mismatches": [],
+            "bindings": [], "errors": [], "unmodeled": {}}
+
+
 def probe_fixture():
     # Three source positions and two specializations of the same two
     # calls. Local identifiers deliberately differ from source offsets.
@@ -345,13 +361,14 @@ def probe_fixture():
     phases = {}
     source = (HERE / "pilot.wf").read_bytes()
     start = source.index(b"leaf::<")
-    sites = [[10, "pilot.wf", start], [11, "pilot.wf", source.index(b"leaf::<", start + 1)],
-             [12, "pilot.wf", source.index(b"fork::<")]]
+    sites = [[10, "call", 0, "pilot.wf", start],
+             [11, "call", 0, "pilot.wf", source.index(b"leaf::<", start + 1)],
+             [12, "call", 1, "pilot.wf", source.index(b"fork::<")]]
     for phase in ("preflight", "concrete", "symbolic"):
         symbolic = phase == "symbolic"
-        edges = [[site, "fork", "leaf", caller, caller + 2]
+        edges = [["call", site, "fork", "leaf", caller, caller + 2]
                  for caller in ([0, 1] if symbolic else [0]) for site in (10, 11)]
-        edges.append([12, "main", "fork", 4, 0])
+        edges.append(["call", 12, "main", "fork", 4, 0])
         keys = [[4, 70, "main", []], [0, 71, "fork", [8]], [2, 72, "leaf", [9]]]
         nodes = [[8, "U8"], [9, "Box", 8]]
         origins = [["site", 12, 2]]
@@ -360,33 +377,37 @@ def probe_fixture():
             nodes.extend([[6, "param", 71, 0], [7, "Box", 6]])
             origins.append(["symbolic", 71, 3])
         checked = phase != "preflight"
-        phases[phase] = dict(edges=edges, keys=keys, sites=deepcopy(sites), nodes=nodes,
+        phases[phase] = dict(empty_phase(), edges=edges, keys=keys, sites=deepcopy(sites), nodes=nodes,
                              origins=origins, syntax_nodes=50, written_calls=3, requests=len(edges),
                              distinct_edges=len(edges), terms=10, bodies=2 if checked else 0,
                              renamed=0, analyses=int(checked), proof_roots=0)
     trials = [dict(side=side, sha256=digest, exit=0, process_ns=100,
                    times_ns=dict(check=10, lower=20, emit=30))
               for side in ("stock", "instrument", "instrument", "stock")]
-    return dict(trace_sha256=digest, stock_trace="absent", phases=phases, trials=trials)
+    return dict(trace_sha256=digest, stock_trace="absent", outcome="accept", phases=phases, trials=trials)
 
 
 def damaged_probes():
     data = probe_fixture()
     for label, path, replacement in (
+        ("pilot outcome", ("outcome",), "reject Fn6"),
         ("phase coverage", ("phases", "preflight"), None),
         ("absent analyses", ("phases", "preflight", "analyses"), None),
-        ("request: missing", ("phases", "concrete", "edges", -1), [12, "other", "fork", 4, 0]),
-        ("duplicate edge", ("phases", "symbolic", "edges", -1), [10, "fork", "leaf", 0, 2]),
+        ("request: missing", ("phases", "concrete", "edges", -1), ["call", 12, "other", "fork", 4, 0]),
+        ("duplicate edge", ("phases", "symbolic", "edges", -1), ["call", 10, "fork", "leaf", 0, 2]),
         ("request: missing", ("phases", "preflight", "edges"), data["phases"]["preflight"]["edges"][:-1]),
         ("request: extra", ("phases", "concrete", "edges"),
-         data["phases"]["concrete"]["edges"] + [[11, "main", "fork", 4, 0]]),
-        ("written position", ("phases", "concrete", "sites", 0, 2), 0),
+         data["phases"]["concrete"]["edges"] + [["call", 11, "main", "fork", 4, 0]]),
+        ("written position", ("phases", "concrete", "sites", 0, 4), 0),
         ("instance key", ("phases", "symbolic", "keys", 1, 3), [6]),
         ("argument identity", ("phases", "symbolic", "nodes", 3, 2), 8),
         ("implicit origins", ("phases", "symbolic", "origins", 0, 1), 10),
-        ("duplicate edge", ("phases", "concrete", "edges", 1, 0), 10),
-        ("request: missing", ("phases", "concrete", "edges", 1, 4), 3),
-        ("request: missing", ("phases", "symbolic", "edges", 2, 3), 5),
+        ("duplicate edge", ("phases", "concrete", "edges", 1, 1), 10),
+        ("request: missing", ("phases", "concrete", "edges", 1, 5), 3),
+        ("request: missing", ("phases", "symbolic", "edges", 2, 4), 5),
+        ("closed site", ("phases", "concrete", "sites", 2, 2), 0),
+        ("edge kind", ("phases", "concrete", "edges", 0, 0), "bound"),
+        ("mismatch rows", ("phases", "symbolic", "mismatches"), [["request", "missing", "a", "10", "b"]]),
         ("absent proof_roots", ("phases", "concrete", "proof_roots"), None),
         ("emission hash", ("trials", 0, "sha256"), "1" * 64),
         ("absent lower", ("trials", 1, "times_ns", "lower"), None),
@@ -417,37 +438,291 @@ def probe_controls():
             raise Mismatch(f"missed probe control {label}")
 
 
-def trace_rows(path):
-    if not path.is_file():
+def number(value):
+    return int(value) if value.isdigit() else value
+
+
+def trace_directory(directory):
+    return trace_units(sorted(directory.glob("unit-*.tsv"), key=lambda path: int(path.stem.split("-")[1])))
+
+
+def trace_units(paths):
+    # Each checked unit, a module verdict or a bundle, writes one file.
+    if not paths:
         raise Mismatch("missing compiler trace")
-    phases = {}
-    for line in path.read_text(encoding="utf-8").splitlines():
-        kind, phase, *values = line.split("\t")
-        if phase not in ("preflight", "concrete", "symbolic"):
-            raise Mismatch(f"unexpected phase {phase}")
-        row = phases.setdefault(phase, {"edges": [], "sites": [], "keys": [], "nodes": [], "origins": []})
-        if kind == "edge":
-            site, name, callee, caller, target = values
-            row["edges"].append([int(site), name, callee, int(caller), int(target)])
-        elif kind == "site":
-            site, file, offset = values
-            row["sites"].append([int(site), file, int(offset)])
-        elif kind == "key":
-            instance, declaration, name, *arguments = values
-            row["keys"].append([int(instance), int(declaration), name, list(map(int, arguments))])
-        elif kind == "term":
-            index, tag, *operands = values
-            row["nodes"].append([int(index), tag, *map(int, operands)])
-        elif kind == "origin":
-            source, origin, instance = values
-            row["origins"].append([source, int(origin), int(instance)])
-        elif kind == "counts" and "syntax_nodes" not in row:
-            fields = ("syntax_nodes", "written_calls", "requests", "distinct_edges", "terms",
-                      "bodies", "renamed", "analyses", "proof_roots")
-            row.update(zip(fields, map(int, values), strict=True))
+    units = []
+    for path in paths:
+        head, *lines = path.read_text(encoding="utf-8").splitlines()
+        kind, label, outcome = head.split("\t")
+        expect("unit row", kind, "unit")
+        phases = {}
+        for line in lines:
+            kind, phase, *values = line.split("\t")
+            if phase not in ("preflight", "concrete", "symbolic"):
+                raise Mismatch(f"unexpected phase {phase}")
+            row = phases.setdefault(phase, empty_phase())
+            if kind == "edge":
+                relation, site, name, callee, caller, target = values
+                row["edges"].append([relation, int(site), name, callee, int(caller), int(target)])
+            elif kind == "site":
+                site, relation, closed, file, offset = values
+                row["sites"].append([int(site), relation, int(closed), file, int(offset)])
+            elif kind == "key":
+                instance, declaration, name, *arguments = values
+                row["keys"].append([int(instance), int(declaration), name, list(map(int, arguments))])
+            elif kind == "term":
+                index, tag, *operands = values
+                row["nodes"].append([int(index), tag, *map(number, operands)])
+            elif kind == "origin":
+                source, origin, instance = values
+                row["origins"].append([source, int(origin), int(instance)])
+            elif kind == "binding":
+                row["bindings"].append(list(map(int, values)))
+            elif kind == "mismatch":
+                row["mismatches"].append(values)
+            elif kind == "error":
+                site, file, offset, value = values
+                row["errors"].append([int(site), file, int(offset), value])
+            elif kind == "unmodeled":
+                row["unmodeled"][values[0]] = int(values[1])
+            elif kind == "counts" and "syntax_nodes" not in row:
+                fields = ("syntax_nodes", "written_calls", "requests", "distinct_edges", "terms",
+                          "bodies", "renamed", "analyses", "proof_roots")
+                row.update(zip(fields, map(int, values), strict=True))
+            else:
+                raise Mismatch(f"unexpected row {kind} in {phase}")
+        units.append({"label": label, "outcome": outcome, "phases": phases})
+    return units
+
+
+def readable(reading):
+    # Render keys and origins by structure and source position, so an oracle
+    # never depends on the local IDs of one trace.
+    nodes = {index: values for index, *values in reading["nodes"]}
+    names = {decl: name for _, decl, name, _ in reading["keys"]}
+
+    def term(index):
+        tag, *rest = nodes[index]
+        if tag == "param":
+            return f"${names.get(rest[0], rest[0])}.{rest[1]}"
+        if tag == "value":
+            return str(rest[1])
+        if tag.startswith("op"):
+            return f"({term(rest[2])}{tag[2:]}{term(rest[3])})"
+        if tag in ("nominal", "function"):
+            head, children = (names.get(rest[0], f"N{rest[0]}"), rest[1:])
         else:
-            raise Mismatch(f"unexpected row {kind} in {phase}")
-    return phases
+            head, children = tag, rest
+        return head + (f"<{','.join(map(term, children))}>" if children else "")
+
+    keys = {i: f"{name}<{','.join(map(term, args))}>" for i, _, name, args in reading["keys"]}
+    sites = {site: offset for site, _, _, _, offset in reading["sites"]}
+    origins = set()
+    for kind, source, instance in reading["origins"]:
+        where = sites.get(source, source) if kind == "site" else names.get(source, source)
+        origins.add((kind, where, keys[instance]))
+    return keys, origins
+
+
+FIXTURES = {
+    "sources": (["small/sources.wf"], None),
+    "reset": (["small/reset.wf"], None),
+    "repeated": (["small/repeated.wf"], None),
+    "circuit": (["small/circuit.wf", "small/unsatisfiable.wf"], None),
+    "circuit-error": (["small/circuit.wf", "small/one-error.wf"], None),
+    "callback-uncalled": ("callback/uncalled.wf", "modules"),
+    "callback-called": ("callback/called.wf", "modules"),
+    "hash-map": (["hash-map-program.wf"], None),
+}
+
+
+def offset(file, text):
+    return (HERE / file).read_bytes().index(text)
+
+
+def concrete_unit(units, file):
+    # A module's logical paths may carry its directory.
+    named = lambda label: any(path == file or path.endswith("/" + file) for path in label.split(","))
+    matching = [unit for unit in units if named(unit["label"]) and unit["outcome"] != "retry"]
+    expect(f"units for {file}", len(matching), 1)
+    return matching[0]
+
+
+def check_fixtures(results):
+    same_members("fixtures", set(results), set(FIXTURES))
+    for name, result in results.items():
+        if name == "hash-map":
+            continue
+        for unit in result["units"]:
+            for phase, reading in unit["phases"].items():
+                if reading["mismatches"]:
+                    raise Mismatch(f"{name} {phase} mismatch rows: {reading['mismatches'][0]}")
+    origins = lambda result, file: readable(concrete_unit(result["units"], file)["phases"]["concrete"])
+
+    keys, found = origins(results["sources"], "sources.wf")
+    s, t = offset("small/sources.wf", b"two::<"), offset("small/sources.wf", b"one::<")
+    same_members("sources origins", found,
+                 {("site", s, "leaf<U8>"), ("site", s, "leaf<U16>"), ("site", t, "leaf<U8>")})
+
+    keys, found = origins(results["reset"], "reset.wf")
+    r = offset("small/reset.wf", b"reset::<u8")
+    same_members("reset origins", found,
+                 {("site", r, "reset<U16,U8>"), ("site", r, "reset<U8,U16>"), ("site", r, "reset<U16,U16>")})
+    expect("reset instances", sorted(k for k in keys.values() if k.startswith("reset<")),
+           ["reset<U16,U16>", "reset<U16,U8>", "reset<U8,U16>", "reset<U8,U8>"])
+
+    reading = concrete_unit(results["repeated"]["units"], "repeated.wf")["phases"]["concrete"]
+    keys, found = readable(reading)
+    pairs = [values for _, tag, *values in reading["nodes"] if tag == "nominal"]
+    expect("pair declaration", len({decl for decl, *_ in pairs}), 1)
+    n = f"N{pairs[0][0]}"
+    p = offset("small/repeated.wf", b"start::<")
+    same_members("repeated origins", found,
+                 {("site", p, f"middle<{n}<U8,U8>>"), ("site", p, f"leaf<{n}<{n}<U8,U8>,{n}<U8,U8>>>")})
+    # One node per level, each with two links to the level below.
+    expect("shared pair nodes", len(pairs), 2)
+    expect("shared pair links", all(len(children) == 2 and len(set(children)) == 1
+                                    for _, *children in pairs), True)
+
+    keys, found = origins(results["circuit"], "circuit.wf")
+    m = offset("small/circuit.wf", b"assignments::<")
+    expected = {("site", m, f"evaluate<{x},{y}>") for x, y in ((0, 0), (0, 1), (1, 1), (1, 0))}
+    expected |= {("site", m, "product<0,1>"), ("site", m, "product<1,0>"),
+                 ("site", m, "terminal<0>"), ("site", m, "get<255>")}
+    same_members("circuit origins", found, expected)
+    expect("circuit verdict", results["circuit"]["stock"]["exit"], 0)
+
+    unit = concrete_unit(results["circuit-error"]["units"], "circuit.wf")
+    expect("terminal outcome", unit["outcome"], "reject Const1")
+    error = unit["phases"]["concrete"]["errors"]
+    expect("terminal error", [(file, start, value) for _, file, start, value in error],
+           [("circuit.wf", offset("small/circuit.wf", b"get::<255"), "256")])
+    stock = results["circuit-error"]["stock"]
+    if stock["exit"] == 0 or "CONST-1" not in stock["stdout"] + stock["stderr"]:
+        raise Mismatch("terminal verdict: stock compiler did not reject under CONST-1")
+
+    supplied = {}
+    for variant, called in (("callback-uncalled", False), ("callback-called", True)):
+        result = results[variant]
+        expect(f"{variant} module verdicts", result["stock"]["exit"], 0)
+        entry = result["entry"]
+        if called:
+            if entry["exit"] == 0 or "STOR-8" not in entry["stdout"] + entry["stderr"]:
+                raise Mismatch("callback entry: called actual passed no_heap")
+        else:
+            expect("callback entry", entry["exit"], 0)
+        reading = concrete_unit(result["units"], "main.wf")["phases"]["concrete"]
+        supplied[variant] = sorted((kind, name, callee) for kind, _, name, callee, _, _ in reading["edges"])
+        if ("supply", "main", "allocate") not in supplied[variant]:
+            raise Mismatch(f"{variant}: no supply edge from main to allocate")
+    expect("caller graph across implementations", supplied["callback-called"], supplied["callback-uncalled"])
+
+
+def fixture_controls(results):
+    # Damage the actual traces one fault at a time. Each must fail its own
+    # oracle, and the undamaged traces must pass first.
+    check_fixtures(results)
+
+    def concrete(data, name, file):
+        return concrete_unit(data[name]["units"], file)["phases"]["concrete"]
+
+    def lost_origin(data):
+        concrete(data, "sources", "sources.wf")["origins"].pop()
+
+    def wrong_reset(data):
+        row = concrete(data, "reset", "reset.wf")["origins"][0]
+        row[0], row[1] = "ordinary", -1
+
+    def lost_sharing(data):
+        nodes = concrete(data, "repeated", "repeated.wf")["nodes"]
+        pairs = {node[0] for node in nodes if node[1] == "nominal"}
+        outer = next(node for node in nodes if node[1] == "nominal" and node[3] in pairs)
+        inner = next(node for node in nodes if node[0] == outer[3])
+        copy = [max(node[0] for node in nodes) + 1, *inner[1:]]
+        nodes.append(copy)
+        outer[-1] = copy[0]
+
+    def missed_error(data):
+        concrete(data, "circuit-error", "circuit.wf")["errors"].clear()
+
+    def merged_vectors(data):
+        reading = concrete(data, "circuit", "circuit.wf")
+        keys, _ = readable(reading)
+        evaluate = sorted(i for i, key in keys.items() if key.startswith("evaluate<"))
+        for row in reading["origins"]:
+            if row[2] == evaluate[1]:
+                row[2] = evaluate[0]
+
+    def caller_graph(data):
+        concrete(data, "callback-called", "main.wf")["edges"].append(["call", 0, "main", "extra", 0, 0])
+
+    def missing_unit(data):
+        data["sources"]["units"] = []
+
+    def mismatch(data):
+        concrete(data, "reset", "reset.wf")["mismatches"].append(["request", "missing", "a", "1", "b"])
+
+    for label, change in (("sources origins", lost_origin), ("reset origins", wrong_reset),
+                          ("shared pair nodes", lost_sharing), ("terminal error", missed_error),
+                          ("circuit origins", merged_vectors),
+                          ("caller graph across implementations", caller_graph),
+                          ("units for sources.wf", missing_unit), ("reset concrete mismatch rows", mismatch)):
+        changed = deepcopy(results)
+        change(changed)
+        try:
+            check_fixtures(changed)
+        except Mismatch as error:
+            if not str(error).startswith(label):
+                raise
+            yield str(error)
+        else:
+            raise Mismatch(f"missed fixture control {label}")
+
+
+def run_fixture(scratch, stock, instrument, name):
+    files, graph = FIXTURES[name]
+    root = scratch / "fixtures" / name
+    environment = dict(os.environ, LC_ALL="C")
+    for key in ("EXPANSION_TRACE", "EXPANSION_TIMES"):
+        environment.pop(key, None)
+    if graph:
+        shutil.copytree(HERE / "callback/common", root)
+        shutil.copy(HERE / files, root / "relay" / "relay.wf")
+        command = ["--graph", "modules.wfg", "--check-modules"]
+    else:
+        root.mkdir(parents=True)
+        sources = [HERE / "../../../tests/programs/containers" / file if name == "hash-map" else HERE / file
+                   for file in files]
+        for source in sources:
+            shutil.copy(source, root / source.name)
+        command = ["--check", *(source.name for source in sources)]
+
+    def run(binary, arguments, **extra):
+        done = subprocess.run(["taskset", "-c", environment["MEASURE_CORE"], binary, *arguments], cwd=root,
+                              env=dict(environment, **extra), capture_output=True)
+        return {"exit": done.returncode, "stdout": done.stdout.decode("utf-8", "replace"),
+                "stderr": done.stderr.decode("utf-8", "replace")[-2000:]}
+
+    stock_run = run(stock, command)
+    trace = scratch / "traces" / name
+    trace.mkdir(parents=True)
+    traced = run(instrument, command, EXPANSION_TRACE=str(trace))
+    result = {"stock": stock_run, "instrument_exit": traced["exit"]}
+    if graph:
+        result["entry"] = run(stock, ["--check", "--graph", "modules.wfg", "--entry", "small"])
+    # A differing verdict or a stopped instrument is a result to deliver.
+    # The oracles over the delivered rows refuse it.
+    if (traced["exit"], traced["stdout"]) != (stock_run["exit"], stock_run["stdout"]):
+        result["instrument_stderr"] = traced["stderr"]
+        result["units"] = []
+        return result
+    result["units"] = trace_directory(trace)
+    # Keep the raw rows beside the summary for later analysis.
+    details = scratch.parent / "details"
+    details.mkdir(exist_ok=True)
+    for path in trace.glob("unit-*.tsv"):
+        shutil.copy(path, details / f"expansion-trace-{name}.{path.stem.split('-')[1]}.tsv")
+    return result
 
 
 def probe_pilot(scratch, stock, instrument, module):
@@ -468,17 +743,21 @@ def probe_pilot(scratch, stock, instrument, module):
         return {"process_ns": elapsed, "exit": result.returncode,
                 "sha256": sha256(result.stdout).hexdigest()}
 
-    untouched = scratch / "stock.tsv"
+    untouched = scratch / "stock-trace"
+    untouched.mkdir()
     emit(stock, EXPANSION_TRACE=str(untouched))
     try:
-        trace_rows(untouched)
+        trace_directory(untouched)
     except Mismatch as error:
         expect("stock control", str(error), "missing compiler trace")
     else:
         raise Mismatch("stock compiler unexpectedly wrote a trace")
-    path = scratch / "trace.tsv"
+    path = scratch / "trace"
+    path.mkdir()
     traced = emit(instrument, EXPANSION_TRACE=str(path))
-    phases = trace_rows(path)
+    units = trace_directory(path)
+    named = [unit for unit in units if "pilot.wf" in unit["label"].split(",")]
+    unit = named[0] if len(named) == 1 else {"outcome": f"{len(named)} units", "phases": {}}
     trials = []
     for index, side in enumerate(("stock", "instrument", "instrument", "stock")):
         if side == "stock":
@@ -492,13 +771,49 @@ def probe_pilot(scratch, stock, instrument, module):
                 stages[stage] = stages.get(stage, 0) + int(ns)
             row["times_ns"] = stages
         trials.append(dict(row, side=side))
-    return {"stock_trace": "absent", "trace_sha256": traced["sha256"], "phases": phases, "trials": trials}
+    fixtures = {name: run_fixture(scratch, stock, instrument, name) for name in FIXTURES}
+    summary = {}
+    for name, result in fixtures.items():
+        units = []
+        for unit_row in result["units"]:
+            units.append({"label": unit_row["label"], "outcome": unit_row["outcome"], "phases": {
+                phase: {key: reading.get(key) for key in ("requests", "distinct_edges", "terms", "bodies",
+                                                         "renamed", "analyses", "proof_roots", "unmodeled",
+                                                         "mismatches", "errors")}
+                for phase, reading in unit_row["phases"].items()}})
+        summary[name] = dict({k: v for k, v in result.items() if k != "units"}, units=units)
+    record = {"stock_trace": "absent", "trace_sha256": traced["sha256"], "outcome": unit["outcome"],
+              "phases": unit["phases"],
+              "trials": trials, "fixtures": summary}
+    # Preparation delivers the observations. Only the reader of the
+    # downloaded files may count them as evidence.
+    try:
+        check_probe(record, sha256(module).hexdigest())
+        record["fixture_controls"] = list(fixture_controls(fixtures))
+        record["oracle"] = "pass"
+    except Exception as error:
+        record["oracle"] = f"{type(error).__name__}: {error}"
+    return record
+
+
+def fixture_traces(directory, summary):
+    # Rebuild each input's units from the delivered raw rows.
+    results = {}
+    for name, result in summary.items():
+        paths = sorted(directory.glob(f"expansion-trace-{name}.*.tsv"), key=lambda path: int(path.name.split(".")[1]))
+        results[name] = dict(result, units=trace_units(paths) if paths else [])
+    return results
 
 
 def verify_slice(directory, identity, *, downloaded):
     files = {p.name: p.read_bytes() for p in directory.glob("expansion-*.jsonl")}
     timing_csv = (directory / "measurement.csv").read_text(encoding="utf-8") if downloaded else None
-    check_pilot(read_records(files, identity, timing_csv))
+    records = read_records(files, identity, timing_csv)
+    check_pilot(records, downloaded)
+    if identity["piece"] == PROBE and downloaded:
+        probe = records["candidate", "pilot"]["probe"]
+        controls = list(fixture_controls(fixture_traces(directory, probe["fixtures"])))
+        expect("fixture controls", probe["fixture_controls"], controls)
 
 
 def negative_controls():

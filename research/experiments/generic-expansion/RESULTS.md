@@ -74,36 +74,34 @@ these missing observations.
 
 ### Repeating the pilot with downloadable records
 
-The workflow at `973459eac` publishes only the timing artifact. For the
-interface in #1114 at `a51aac446`, first verify that the dispatched main
-workflow and the declaration for `firn-check-time` both accept
-`publish_details`. Request these two inputs separately in the same
-manual measurement, with the trial commit as the candidate and the same
-0.2 wall resolution as above.
+Main at `a6accf207b1e555ce6c99c7f86861e3027355a54` has the
+[measure workflow](../../../.github/workflows/measure.yml) with the
+`publish_details` input, and `firn-check-time` in `wf-agents.toml` opens
+it. Request the same measurement with the trial commit as the candidate,
+the same 0.2 wall resolution and these two inputs.
 
 | Input | Value |
 | --- | --- |
 | `arguments` | `generic-expansion=pilot` |
 | `publish_details` | `yes` |
 
-In that interface the default skips publication. After timing, download
-`measurement` and `measurement-details` from the same run. Staging or
-upload may fail with a warning even when timing passes. A missing file,
-failed comparison or unavailable artifact requires repeating the pilot
-before increasing the sample. Keep the two artifacts for **each** slice separate
-from other slices. The trial writes only `expansion-base.jsonl`,
-`expansion-twin.jsonl` and `expansion-candidate.jsonl` in the shared
-`details` directory. Each file contains a self-test record and one
-preliminary check and emission record. Both belong to preparation.
-After each timed check exits, the trial appends its round, exit code and
-the same wall seconds it sent to the harness. This happens outside
-`wall` and inside the harness's enclosing `took` interval. It adds no
-metric to the timing table.
+Without `publish_details=yes` the workflow uploads only the timing CSV.
+After timing, download `measurement` and `measurement-details` from the
+same run. Staging or upload may fail with a warning even when timing
+passes. A missing file, failed comparison or unavailable artifact
+requires repeating the pilot before increasing the sample. Keep the two
+artifacts for **each** slice separate from other slices. Each side
+writes `expansion-SIDE.jsonl` in the shared `details` directory. It
+contains a self-test record and one preliminary check and emission
+record. Both belong to preparation. After each timed check exits, the
+side appends its round, exit code and the same wall seconds it sent to
+the harness. This happens outside `wall` and inside the harness's
+enclosing `took` interval. It adds no metric to the timing table.
 
 The [reader](evidence.py) checks the three files in CI at the end of
-preparation. To check a retained slice in the manual research workflow,
-place the files from both archives in one directory and invoke
-`evidence.py check-download DIR RUN BASE CANDIDATE FIRST ROUNDS`.
+preparation. To check a retained slice, place the files from both
+archives in one directory and invoke
+`evidence.py check-download DIR RUN BASE CANDIDATE FIRST ROUNDS [PIECE]`.
 Use the run ID, full revisions, first round and round count of the
 requested slice. The reader matches the source digest to the fixture
 beside the script. It requires exactly one successful check for each
@@ -116,61 +114,88 @@ to exercise missing, duplicated, misnumbered, failed and altered checks.
 A missing details artifact leaves the diagnostic
 observations unverified even when the timing job succeeds.
 
-### Direct-call probe on the same input
+### Request probe on the same input and the small fixtures
 
 After reconciling the delivery pilot, use `arguments=generic-expansion=probe`
-and `publish_details=yes` with the same measurement. Pass `expansion-probe` after the round count
-when reading this piece with `check-download`. The timed command remains
-the stock check on each side. The candidate's preparation also uses
-[a separate build](probe.sh) of the same candidate revision with the
-[observation patch](probe.patch) based on the compiler at
-`f46f407ba5f4b28c4ef7160324c665d0a4e218aa`. Both builds use the gate
-profile. Only the temporary copy includes the observation modules.
+and `publish_details=yes` with the same measurement. Pass `expansion-probe`
+after the round count when reading this piece with `check-download`. The
+timed command remains the stock check on each side. The candidate's
+preparation also uses [a separate build](probe.sh) of the same candidate
+revision with the [observation patch](probe.patch), generated against main
+at `a6accf207`. Both builds use the gate profile. Only the temporary copy
+includes the observation modules.
 
 The [written side](written.rs) reads resolved FN-6 edges and arguments
-after cycle checking, before the discovery of concrete functions.
-The [observer](expansion.rs) records completed substitutions before the
-instance lookup. The comparison uses the same declaration and syntax
-indices within this resolved unit, ordered arguments and interned
-children, including parameter owners and slots. Each phase checks both
-set differences before emitting its own dense key numbers. Those numbers
-do not carry across phases. A repeated request increments the raw count
-even if the edge was already seen. Each row of the public edge list
-holds the site index, caller and target names, then their key numbers.
-The site table gives the logical record and starting byte offset. The
-key table maps each number to its declaration and ordered term IDs.
-The term table contains the argument nodes reached by those keys, with
-child IDs for shared terms. The implicit origin rows give the source kind,
-source identity and destination key. For this direct-call probe the observer
-propagates origins from the seed keys along observed edges, resetting at
-applications that the lexical binder test in FN-6 finds closed. The
-model separately computes closure from the written terms.
+after cycle checking, before the discovery of concrete functions. It
+models these request kinds.
 
-For the two calls in the fixture, expect two sites for one concrete
-caller and two sites each for the canonical and concrete callers in the
-symbolic validation view. Each pair must reach a single leaf key.
-The prelude contains `ensures` clauses, so selector preflight runs too
-(`check_semantics_attempt` in `compiler/src/semantic/check.rs`). It
-discovers the concrete calls before checking bodies. The downloaded
+| Kind | Written site | Compiler observation |
+| --- | --- | --- |
+| `call` | A direct call with written arguments | The completed substitution before the instance lookup |
+| `bound` | A call through a function parameter or group member | The function argument before it is materialized |
+| `supply` | A function written as an argument | Read from the parent's observed destination at the written position |
+| `materialize` | Each function argument of a reached instance | The instance's own substitution before materialization |
+| `binding` | A binding group's member | The member before it is materialized |
+
+Arguments are complete terms. They include nested functions, const
+values typed by their parameter, and symbolic const operations with
+ordered operands. Calls to functions without parameters request no new
+instance. Nominal applications, operand-directed operations, calls in
+postconditions and shapes outside these terms are counted per phase in
+`unmodeled` rows. A unit with such rows is unresolved coverage. The
+observer does not reconstruct the requests counted there.
+
+[The observer](expansion.rs) writes one file per checked unit, since
+module verdicts run on separate threads. The first row names the unit's
+source files and its outcome. Each phase compares the observed and
+modeled relations in both directions and writes a `mismatch` row for
+each difference. It reconstructs origins from the observed edges, the
+written seeds and the lexical reset sites, independently of the model's
+propagated labels. A model const error is reported with its site and
+value, and the comparisons are skipped for that phase. A rejected unit
+still writes its trace.
+
+For the two calls in [pilot.wf](pilot.wf), expect two sites for one
+concrete caller and two sites each for the canonical and concrete
+callers in the symbolic validation view. Each pair must reach a single
+leaf key. The prelude contains `ensures` clauses, so selector preflight
+runs too (`check_semantics_attempt` in `compiler/src/semantic/check.rs`).
+It discovers the concrete calls before checking bodies. The downloaded
 trace must include the call from main to fork in all three phases, with
 the three written sites and their declaration identities consistent
-across phases. The reader checks the complete edge sets against the
-fixture's offsets and argument shapes, including the symbolic binder
-of fork and both kinds of implicit origin.
-The probe at `6e241740ccb0d3aed36671099e9d8307578eaaf3` points both
-commands at the stock compiler. The second read should fail with
-`missing compiler trace`. Every probe also checks that the stock compiler
-alone supplies no observations.
+across phases. Only the call in main is closed by FN-6's lexical test.
+The reader checks the complete edge sets against the fixture's offsets
+and argument shapes, including the symbolic binder of fork and both
+kinds of implicit origin. Every probe also checks that the stock
+compiler alone writes no trace.
+
+The probe then checks each input of the small input oracles below, the
+callback pair and the hash map program with both compilers. The
+instrumented verdict must equal the stock verdict. The raw trace of
+each unit is delivered as `expansion-trace-INPUT.N.tsv`. The oracles
+over them are independent of the model. They give the origins and
+vectors of sources, reset, repeated and circuit, the shared Pair nodes,
+the CONST-1 rejection at the call of get with value 256, and, for the
+callback pair, identical caller edges with a supply of allocate in both
+variants. The hash map program has no oracle yet. Its unmodeled rows
+and mismatches are reported as coverage. Eight damaged copies of the
+actual traces must then fail their own oracle. They remove an origin,
+reset one to another source, duplicate a shared node, drop the terminal
+error, merge two vectors, add a caller edge, remove a unit and add a
+mismatch row.
+
+Preparation records the oracle's result and delivers the data even when
+an oracle fails. Only `check-download` on the downloaded files counts
+the result as evidence. It requires the recorded result to pass and
+runs the pilot oracle, the input oracles and the damage controls again
+over the delivered rows.
 
 The unit count includes the prelude. The terms count includes written
 patterns and seed terms. The body count includes retries and excludes
 bodyless declarations and renamings. A separate count records renamings.
 Analyses and roots count fresh results in both schedule branches,
 including repeated analysis. They do not measure final retained proofs
-or establish a correspondence with draft proof roots. This probe covers
-direct generic calls with type arguments in one unit. Its comparison
-does not establish coverage of bindings, nominal requests, const
-arguments or operand-directed operations in the larger programs.
+or establish a correspondence with draft proof roots.
 
 Collect the detailed trace in its own emission. In four further invocations
 alternate the order of stock and instrumented emission across two pairs.
