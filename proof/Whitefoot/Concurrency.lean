@@ -653,9 +653,12 @@ inductive StepsAlone {C P : Type} [Code C P] (c : C) (env : Env) (s : StrandId)
       inside m → stepBy c env m s = some m' → StepsAlone c env s inside m' m'' →
       StepsAlone c env s inside m m''
 
-/-- A member runs without waiting for effects of absent strands. The
-outcomes and values still come from the same origins [EXEC-7]. -/
-def Env.solo (env : Env) : Env := env.inOrder.unordered
+/-- A member runs without waiting for effects of absent strands. The host's
+termination does not stop it either: the count of host effects at which the
+host terminates [HOST-2] also counts the effects of strands that do not run
+here. The outcomes and values still come from the same origins [EXEC-7]. -/
+def Env.solo (env : Env) : Env :=
+  ({ env.inOrder with inputs := { env.inputs with termination := none } } : Env).unordered
 
 /-- The actual launch of this member, including the prefix before the site.
 The later member need not be reachable from the entry in sequential order. -/

@@ -331,8 +331,9 @@ theorem solo (hw : PremisesWalked c J S e₀ k₀ env) {y : StrandId} (hy : y �
     apply ih
     obtain ⟨hcheck, hroot, _⟩ := premisesAt_parts (hw.passes u hr)
     obtain ⟨hin, _⟩ := checkedAt_parts u hcheck
-    have hs' : stepBy c env.inOrder.unordered u y = some u' := hs
-    have hs'' := stepBy_choice (env := env.inOrder) hw.free (readsInputs_of_inputFree hin y)
+    let e : Env := { env.inOrder with inputs := { env.inputs with termination := none } }
+    have hs' : stepBy c e.unordered u y = some u' := hs
+    have hs'' := stepBy_choice (env := e) hw.free (readsInputs_of_inputFree hin y)
       (fun st hst k' hk' => absurd ((id_of_strand? hst).symm.trans
         (rootChoosesAt_key hroot (mem_of_strand? hst) hk')) hy) hs'
     exact hr.tail (s := .strand y) hs''

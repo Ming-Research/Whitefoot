@@ -627,7 +627,11 @@ private structure Valid (m : Machine P) : Prop where
   strands : ∀ t ∈ m.strands, Thread m t
 
 private theorem initial [Code C P] (c : C) : Valid (Machine.start c) := by
-  refine ⟨rfl, by simp [RootsExist, Machine.start], ?_, ?_⟩
+  refine ⟨rfl, ?_, ?_, ?_⟩
+  · intro r h mem
+    obtain ⟨x, _, eq⟩ := List.mem_map.mp mem
+    cases eq
+    rfl
   · intro a h
     cases List.mem_singleton.mp h
     exact .inl rfl
@@ -691,9 +695,11 @@ private theorem emit (h : Keeps m n) (s : StrandId) (ks : List EvKind) :
     Keeps m (n.emit s ks) := by
   unfold Machine.emit
   split
-  · exact ⟨⟨h.valid.record, h.valid.roots, h.valid.acts, h.valid.strands⟩, h.up,
-      h.members, h.live, h.log.trans ⟨ks.map (fun k => (⟨s, k, n.originOf s⟩ : Event)), by simp⟩⟩
-  · exact h
+  · exact ⟨⟨h.valid.record, h.valid.roots, h.valid.acts, h.valid.strands⟩, h.up, h.members, h.live,
+      h.log.trans ⟨ks.map (fun k => ({ strand := s, kind := k, origin := n.originOf s } : Event)),
+        by simp⟩⟩
+  · rename_i off
+    exact absurd h.valid.record off
 
 private theorem set (h : Keeps m n) (t : Strand P) (ht : Thread m t) :
     Keeps m (n.setStrand t) :=
@@ -720,14 +726,19 @@ private theorem put (h : Keeps m n) {p : Place} {v : Store} {x : Option Held}
     (ok : n.store.put p x = some v) (roots : RootsExist v) : Keeps m { n with store := v } :=
   h.store v roots (by rw [putActs ok]; exact h.valid.acts)
 
-private theorem dropMany (h : Keeps m n) (acts : List ActId) :
-    Keeps m { n with store := acts.foldl Store.dropActivation n.store } := by
-  induction acts generalizing n with
-  | nil => exact h
-  | cons a rest ih =>
-    have d := h.store (n.store.dropActivation a) (h.valid.roots.drop a)
-      (fun x hx => h.valid.acts x (List.mem_filter.mp hx).1)
-    exact ih d
+private theorem dropAll (h : Keeps m n) (acts : List ActId) : Keeps m (n.dropActivations acts) := by
+  have fold : ∀ t : Store, RootsExist t →
+      RootsExist (acts.foldl Store.dropActivation t) ∧
+        ∀ a ∈ (acts.foldl Store.dropActivation t).acts, a ∈ t.acts := by
+    induction acts with
+    | nil => exact fun _ roots => ⟨roots, fun _ ha => ha⟩
+    | cons x rest ih =>
+      intro t roots
+      obtain ⟨kept, sub⟩ := ih _ (roots.drop x)
+      exact ⟨kept, fun a ha => (List.mem_filter.mp (sub a ha)).1⟩
+  obtain ⟨roots, sub⟩ := fold n.store h.valid.roots
+  exact ⟨⟨h.valid.record, roots, fun a ha => h.valid.acts a (sub a ha), h.valid.strands⟩, h.up,
+    h.members, h.live, h.log⟩
 
 private theorem count (h : Keeps m n) (x : StrandId) (c : Counts)
     (le : (n.counts x).started ≤ c.started) : Keeps m (n.setCounts x c) := by
@@ -749,6 +760,21 @@ private theorem write (h : Keeps m n) {hs : List ObjId} {p : Place} {v : Held}
   rename_i t hd hp
   cases ok
   exact (h.put hp (h.valid.roots.of_access hd hp)).emit _ _
+
+private theorem writes (h : Keeps m n) {hs : List ObjId} {pairs : List (Place × Held)}
+    (ok : writePairs n s hs pairs = .ok u) : Keeps m u := by
+  induction pairs generalizing n with
+  | nil =>
+    simp only [writePairs] at ok
+    cases ok
+    exact h
+  | cons pair rest ih =>
+    obtain ⟨p, v⟩ := pair
+    simp only [writePairs] at ok
+    split at ok
+    · rename_i w hw
+      exact ih (h.write hw) ok
+    · cases ok
 
 private theorem creation (h : Keeps m n) {hs : List ObjId} {x : ObjId} {k : ObjKind}
     {walk : Owned → List ObjId} {v : Owned} {p : Place}
@@ -944,11 +970,13 @@ private theorem Keeps.call (h : Valid m) {o : StrandId} (used : Used m o) (i : N
   · exact used
   · exact h.acts _ old
 
-private theorem spawn (h : Valid m) (o : StrandId) (entry : P) (args : Args) (dest : Option Place) :
+private theorem spawn (h : Valid m) (o : StrandId) (entry : P) (args : Args) (dest : Option Place)
+    (release : Option (Owned → List ObjId)) :
     let c := m.counts o
     let z := o ++ [c.started]
     let child : Strand P :=
-      { id := z, frames := [{ point := entry, act := (z, 0), origin := z }], resultTo := dest }
+      { id := z, frames := [{ point := entry, act := (z, 0), origin := z }], resultTo := dest,
+        resultRelease := release }
     let before : Machine P :=
       { m with store := bindArgs m.store (z, 0) args, strands := m.strands ++ [child] }
     Keeps m (before.setCounts o (bump c 1)) := by
@@ -1016,37 +1044,48 @@ private theorem stopped (ok : Valid m) (status : Held)
     · exact (ne eq).elim
     · rw [no] at waits; contradiction
 
-private theorem returned {result : Option Owned} (ok : Valid m) (id : Used m t.id)
+/-- A waiting step that ends the execution registers no member. -/
+private theorem endFacts {status : Held} (k : Keeps ({ m with ended := some status } : Machine P) n)
+    (waits : ctl.waits = true) : ControlFacts env m n t f ctl := by
+  refine ⟨k.valid, ?_, ?_, ?_, fun _ => k.log⟩
+  · intro p hp
+    rw [k.members]
+    exact hp
+  · intro z key mem absent _
+    rw [k.members] at mem
+    exact (absent mem).elim
+  · intro _ no
+    rw [waits] at no
+    cases no
+
+private theorem returned {results : List Owned} (ok : Valid m) (id : Used m t.id)
     (rest : Frames m t.id fs)
-    (step : applyControl env m t f fs (.ret result) accs eff = .next n e) :
-    ControlFacts env m n t f (.ret result) := by
-  simp only [applyControl] at step
-  split at step <;> try contradiction
-  split at step
-  · rename_i ended
-    cases step
-    apply stopped ok
-    left
-    simpa using (Bool.and_eq_true_iff.mp ended).1
-  split at step <;> try contradiction
-  split at step <;> try contradiction
+    (step : applyControl env m t f fs (.ret results) accs eff = .next n e) :
+    ControlFacts env m n t f (.ret results) := by
+  have h := Keeps.refl ok
+  have done : Thread m { t with frames := [] } := ⟨id, fun _ mem => by cases mem⟩
   cases fs with
   | nil =>
-    cases step
-    refine Keeps.control (Keeps.set (Keeps.refl ok) _ ?_)
-    exact ⟨id, rest⟩
+    simp only [applyControl] at step
+    repeat' split at step
+    all_goals first
+      | contradiction
+      | (cases step
+         apply stopped ok
+         left
+         simpa using (Bool.and_eq_true_iff.mp ‹(_ && _) = true›).1)
+      | (cases step; exact (h.set _ done).control)
+      | (cases step; exact ((h.write ‹_›).set _ done).control)
   | cons g gs =>
-    have before := ((Keeps.refl ok).emit t.id (activationEnd m.store f.act)).dropMany [f.act]
-    simp only at step
-    split at step
-    · split at step <;> try contradiction
-      rename_i v write
-      cases step
-      refine Keeps.control (Keeps.set (before.write write) _ ?_)
-      exact ⟨id, rest⟩
-    · cases step
-      refine Keeps.control (Keeps.set before _ ?_)
-      exact ⟨id, rest⟩
+    simp only [applyControl] at step
+    repeat' split at step
+    all_goals first
+      | contradiction
+      | (cases step
+         apply stopped ok
+         left
+         simpa using (Bool.and_eq_true_iff.mp ‹(_ && _) = true›).1)
+      | (cases step; exact ((((h.emit _ _).dropAll [f.act]).writes ‹_›).set _ ⟨id, rest⟩).control)
 
 private def incrementSite (m : Machine P) (o : StrandId) :=
   m.setCounts o {m.counts o with sites := (m.counts o).sites + 1}
@@ -1142,22 +1181,38 @@ private theorem control (ok : Valid m) (ht : Thread m t) (frames : t.frames = f 
   cases ctl with
   | ret => exact returned ok ht.1 rest step
   | overlap => exact overlap ok ht head rest step
-  | endExecution =>
-    cases step
-    exact stopped ok _ (.inr rfl)
+  | endExecution fn args status =>
+    simp only [applyControl] at step
+    split at step
+    · contradiction
+    · cases step
+      have valid : Valid ({ m with ended := some status } : Machine P) :=
+        ⟨ok.record, ok.roots, ok.acts, ok.strands⟩
+      refine endFacts (((Keeps.refl valid).emit t.id _).count f.origin _ ?_) rfl
+      rw [emitCounts]
+      exact Nat.le_refl _
   | goto next =>
     cases step
     exact (h.set _ (here next)).control
-  | call entry args dest next =>
+  | call entry args dests next =>
     simp only [applyControl] at step
     cases step
     refine Keeps.control (Keeps.set (Keeps.count ((Keeps.call ok head.1 _ args).emit _ _) _ _ ?_)
       _ ⟨ht.1, Frames.cons head (here next).2⟩)
     rw [emitCounts]; exact Nat.le_refl _
-  | start entry args dest next =>
+  | tail entry args rel =>
+    simp only [applyControl] at step
+    repeat' split at step
+    all_goals first
+      | contradiction
+      | (cases step
+         refine Keeps.control (Keeps.set (Keeps.count ((Keeps.call ok head.1 _ args).emit _ _) _ _ ?_)
+           _ ⟨ht.1, Frames.cons head rest⟩)
+         rw [emitCounts]; exact Nat.le_refl _)
+  | start entry args dest next release =>
     simp only [applyControl] at step
     cases step
-    refine Keeps.control (Keeps.set ((spawn ok f.origin entry args dest).emit _ _) _ ?_)
+    refine Keeps.control (Keeps.set ((spawn ok f.origin entry args dest release).emit _ _) _ ?_)
     exact ⟨ht.1, Frames.cons head rest⟩
   | join | joinOne =>
     simp only [applyControl] at step
@@ -1210,19 +1265,17 @@ private theorem control (ok : Valid m) (ht : Thread m t) (frames : t.frames = f 
     cases step
     refine Keeps.control (Keeps.set (h.endAtomic ended) _ ?_)
     exact here next
-  | host =>
+  | host fn args waits dest writes next =>
     simp only [applyControl] at step
-    split at step <;> try contradiction
-    cases step
-    refine Keeps.control (Keeps.set ((h.emit _ _).count _ _ ?_) _ ht)
-    rw [emitCounts]; exact Nat.le_refl _
-  | hostNow dest next =>
-    simp only [applyControl] at step
-    split at step <;> try contradiction
-    rename_i u written
-    cases step
-    refine Keeps.control (Keeps.set (((h.emit _ _).write written).count _ _ ?_) _ (here next))
-    rw [writeCount written, emitCounts]; exact Nat.le_refl _
+    repeat' split at step
+    all_goals first
+      | contradiction
+      | (cases step
+         refine (((h.count _ _ ?_).emit _ _).set _ ht).control
+         exact Nat.le_refl _)
+      | (cases step
+         refine (((((h.count _ _ ?_).emit _ _).writes ‹_›).write ‹_›).set _ (here next)).control
+         exact Nat.le_refl _)
   | input dest next =>
     simp only [applyControl] at step
     split at step <;> try contradiction
@@ -1240,10 +1293,12 @@ private theorem pending {owed : Pending} (ok : Valid m) (ht : Thread m t)
   · rename_i u ps run
     cases step
     exact ((Keeps.refl ok).life run).set _ ht
+  · cases step
+    exact (((Keeps.refl ok).emit _ _).dropAll _).set _ ht
 
 private theorem atomic {i : ObjId} {header : Atomic} {seen : List (Held × Nat)}
-    {next : P} (ok : Valid m) (ht : Thread m t)
-    (step : atomicStep m t i header seen next = .next n e) : Keeps m n := by
+    {next : P} (ok : Valid m) (step : atomicStep m t i header seen next = .next n e)
+    (ht : Thread m t) : Keeps m n := by
   have h := Keeps.refl ok
   simp only [atomicStep] at step
   split at step
@@ -1323,8 +1378,11 @@ private theorem fromRow (ok : Valid m) (lookup : m.strand? s = some t)
   | cons f fs =>
     cases row : execRow t.reach (Code.rowAt c f.point f.act) m.store [] with
     | stuck why =>
-      simp only [rowStep, tick, frames, Strand.reach] at row raw
-      simp [row] at raw
+      have stuck : rowStep c env m (tick t) = .stop (.stuck why) := by
+        simp only [rowStep, tick, frames, Strand.reach] at row ⊢
+        rw [row]
+      rw [stuck] at raw
+      cases raw
     | ok store evs ctl =>
       have id := strand?_id lookup
       have ht := ok.strands t (List.mem_of_find?_eq_some lookup)
@@ -1377,30 +1435,100 @@ private theorem progress (ok : Valid m) (step : stepBy c env m s = some n) :
       rename_i w joined
       cases raw
       have endJoin := ((h.emit _ _).reduce reduced).results joined
-      refine Keeps.step (Keeps.set ((endJoin.emit _ _).dropMany _) _ ?_)
+      refine Keeps.step (Keeps.set ((endJoin.emit _ _).dropAll _) _ ?_)
       apply Thread.goto
       exact ht
-    | host dest next =>
+    | host k dest writes next produced =>
       simp only [stepStrand, live, hs, active, room, Bool.false_eq_true, ↓reduceIte, hp, mode] at raw
       split at raw <;> try contradiction
-      rename_i v written
+      split at raw <;> try contradiction
       cases raw
-      refine Keeps.step (Keeps.set ((h.emit _ _).write written) _ ?_)
+      refine Keeps.step (Keeps.set ((h.emit _ _).write ‹_›) _ ?_)
       apply Thread.goto
       exact ht
     | atomic o header seen next =>
       simp only [stepStrand, live, hs, active, room, Bool.false_eq_true, ↓reduceIte, hp, mode] at raw
-      exact (atomic ok (t := {x with steps := x.steps + 1, completed := false,
-        pending := [], mode := .atomic o header seen next}) ht raw).step
+      exact (atomic ok raw ht).step
+
+/-- The host's production writes through the call's arguments and marks
+the events it made. It starts no strand and registers no member. -/
+private theorem produced {hs : List ObjId} {call : Nat} {v : Held} {ws : List (Place × Held)}
+    (ok : Valid m) (run : produce m s hs call v ws = .ok u) :
+    Valid u ∧ Wider m u ∧ u.members = m.members := by
+  unfold produce at run
+  cases w : writePairs (m.emit s [.hostProduce call v (ws.map Prod.snd)]) s hs ws with
+  | error e =>
+    rw [w] at run
+    simp [Except.map] at run
+  | ok x =>
+    rw [w] at run
+    simp only [Except.map] at run
+    cases run
+    have k := ((Keeps.refl ok).emit s _).writes w
+    exact ⟨⟨k.valid.record, k.valid.roots, k.valid.acts, k.valid.strands⟩, k.up, k.members⟩
+
+private theorem progressAt {src : StepSource} (ok : Valid m) (step : stepAt c env m src = some n) :
+    Valid n ∧ ∀ p ∈ m.members, p ∈ n.members := by
+  cases src with
+  | strand s =>
+    have first := progress ok step
+    exact ⟨first.valid, first.keep⟩
+  | host s =>
+    simp only [stepAt] at step
+    split at step <;> try contradiction
+    unfold produceStep at step
+    split at step <;> try contradiction
+    rename_i st found
+    split at step <;> try contradiction
+    split at step <;> try contradiction
+    split at step <;> try contradiction
+    rename_i u made
+    cases step
+    obtain ⟨valid, up, members⟩ := produced ok made
+    have ht := (ok.strands st (List.mem_of_find?_eq_some found)).later up
+    refine ⟨(valid.set _ ht).commit _, ?_⟩
+    intro p hp
+    change p ∈ u.members
+    rw [members]
+    exact hp
+  | terminate =>
+    simp only [stepAt] at step
+    split at step <;> try contradiction
+    unfold terminateStep at step
+    split at step <;> try contradiction
+    split at step <;> try contradiction
+    cases step
+    exact ⟨⟨ok.record, ok.roots, ok.acts, ok.strands⟩, fun _ h => h⟩
+
+private theorem stepAt_live {src : StepSource} (step : stepAt c env m src = some n) :
+    m.ended = none := by
+  cases src with
+  | strand s =>
+    obtain ⟨_, _, raw⟩ := stepBy_next step
+    exact (stepStrand_next_shape raw).1
+  | host s =>
+    simp only [stepAt] at step
+    split at step
+    · rename_i may
+      simp only [Machine.hostMay, Bool.and_eq_true] at may
+      exact Option.isNone_iff_eq_none.mp may.1
+    · contradiction
+  | terminate =>
+    simp only [stepAt] at step
+    split at step
+    · rename_i may
+      simp only [Machine.hostMay, Bool.and_eq_true] at may
+      exact Option.isNone_iff_eq_none.mp may.1
+    · contradiction
 
 private theorem path (ok : Valid m) (steps : Reaches c env m n) :
     Valid n ∧ ∀ p ∈ m.members, p ∈ n.members := by
   induction steps with
   | refl => exact ⟨ok, fun _ h => h⟩
   | step _ _ _ _ step _ ih =>
-    have first := progress ok step
-    obtain ⟨valid, keep⟩ := ih first.valid
-    exact ⟨valid, fun p h => keep p (first.keep p h)⟩
+    have first := progressAt ok step
+    obtain ⟨valid, keep⟩ := ih first.1
+    exact ⟨valid, fun p h => keep p (first.2 p h)⟩
 
 private theorem snoc (prior : StepsAlone c env y (fun _ => True) start u)
     (step : stepBy c env u y = some n) : StepsAlone c env y (fun _ => True) start n := by
@@ -1436,9 +1564,7 @@ private theorem pause (facts : MemberFacts c env J V den T m)
   have began : start.ended = none := by
     cases suffix with
     | refl => exact live
-    | step _ _ _ _ first _ =>
-      obtain ⟨_, _, raw⟩ := stepBy_next first
-      exact (stepStrand_next_shape raw).1
+    | step _ _ _ _ first _ => exact stepAt_live first
   obtain ⟨valid, unended⟩ :=
     alone facts pos.birth ne proved born.valid began (.refl _) pos.alone
   have sound := facts.obligations y key start pos.birth proved n pos.alone
@@ -1470,7 +1596,7 @@ private theorem soloTurn (env : Env) (m : Machine P) (s : StrandId) (eff : List 
   intro i hi
   rw [List.getElem?_eq_getElem (List.mem_range.mp hi)]
   cases eff[i]'(List.mem_range.mp hi) <;>
-    simp [inTurn, Env.solo, Env.unordered, namesNext] <;> split <;> rfl
+    simp [inTurn, Env.solo, Env.unordered, namesNext, terminatesBy] <;> split <;> rfl
 
 private theorem rowEvents {evs : List RowEvent} {store : Store} {a : Access}
     (ok : Valid m) (row : execRow t.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl)
@@ -1488,8 +1614,8 @@ private theorem rowEvents {evs : List RowEvent} {store : Store} {a : Access}
   have claims := (Keeps.refl emitted.valid).claims (RowEvent.accesses evs)
   obtain ⟨rest, trace⟩ := claims.log.trans (ctrl.log rfl)
   change (v.emit t.id ks).trace.toList ++ rest = n.trace.toList at trace
-  have events : (v.emit t.id ks).trace.toList =
-      m.trace.toList ++ ks.map (fun k => (⟨t.id, k, v.originOf t.id⟩ : Event)) := by
+  have events : (v.emit t.id ks).trace.toList = m.trace.toList ++
+      ks.map (fun k => ({ strand := t.id, kind := k, origin := v.originOf t.id } : Event)) := by
     have record : v.record = true := ok.record
     simp [Machine.emit, record, show v.trace = m.trace from rfl]
   rw [events, List.append_assoc] at trace
@@ -1666,10 +1792,11 @@ private structure Installed (m n : Machine P) (o : StrandId) (taken : Bool) (es 
       n.store.get? p = (bindArgs {} (z, 0) a.2).get? p
 
 private theorem finish {store : Store} {evs : List RowEvent} {row : Row P} {r : StrandReach}
-    (ok : Valid m) (run : execRow r row m.store [] = .ok store evs ctl)
-    (batch : Batch (prepare m s o store evs) u o (m.counts o).sites 0 taken es)
+    {site : Nat} (ok : Valid m) (run : execRow r row m.store [] = .ok store evs ctl)
+    (batch : Batch (prepare m s o store evs) u o site 0 taken es) (siteEq : site = (m.counts o).sites)
     (counts : n.counts = u.counts) (members : n.members = u.members) (bindings : n.store = u.store) :
     Installed m n o taken es := by
+  subst siteEq
   have d : ((prepare m s o store evs).counts o).started = (m.counts o).started := by
     rw [preparedCount]
   constructor
@@ -1721,6 +1848,28 @@ private theorem Running.result (run : Running c env m t f fs store evs ctl)
   · exact (Option.some.inj step).symm
   · contradiction
 
+private theorem commitStrand (m : Machine P) (e : List Effect) (x : StrandId) :
+    (commit m e).strand? x = m.strand? x := rfl
+
+/-- The taken choice: one strand per entry, and the starter waits for them. -/
+private theorem takenStep (choice : env.overlap f.origin (m.counts f.origin).sites = true) :
+    let out := startMembers (incrementSite m f.origin) t.id f.origin (m.counts f.origin).sites cells
+      t.reach 0 es
+    applyControl env m t f fs (.overlap es cells next) accs eff =
+      .next (out.1.setStrand { t with mode := .joining out.2 cells next }) eff := by
+  simp only [applyControl, choice, ↓reduceIte, incrementSite] <;> rfl
+
+/-- The choice in order: one frame per entry above the continuation. -/
+private theorem orderedStep (choice : env.overlap f.origin (m.counts f.origin).sites = false) :
+    let out := inOrderMembers (incrementSite m f.origin) f.origin (m.counts f.origin).sites 0 es
+    ∃ ks, applyControl env m t f fs (.overlap es cells next) accs eff =
+      .next ((out.1.emit t.id ks).setStrand { t with frames := out.2 ++ { f with point := next } :: fs })
+        eff := by
+  intro out
+  refine ⟨?_, ?_⟩
+  swap
+  · simp only [applyControl, choice, Bool.false_eq_true, ↓reduceIte, incrementSite, out] <;> rfl
+
 private theorem takenLaunch (ok : Valid m)
     (run : Running c env m t f fs store evs (.overlap es cells next))
     (choice : env.overlap f.origin (m.counts f.origin).sites = true)
@@ -1732,18 +1881,21 @@ private theorem takenLaunch (ok : Valid m)
       let d := (m.counts f.origin).started + j
       n.strand? (f.origin ++ [d]) = some (childStrand t.id f.origin cells t.reach d a) := by
   let v := prepare m t.id f.origin store evs
-  let out := startMembers v t.id f.origin (m.counts f.origin).sites cells t.reach 0 es
-  let parent := {tick t with mode := .joining out.2 cells next}
-  have eq : n = commit (out.1.setStrand parent) (effects evs) := by
-    apply run.result step
-    simp only [applyControl, parent, out, v, prepare, incrementSite, Machine.afterRow_counts,
-      choice, ↓reduceIte, tick, Strand.reach]
-  subst n
-  obtain ⟨batch, strands, names⟩ :=
-    started v t.id f.origin (m.counts f.origin).sites cells t.reach 0 es
-  have d : (v.counts f.origin).started = (m.counts f.origin).started := by
-    unfold v
-    rw [preparedCount]
+  let site := ((m.afterRow t.id store evs).counts f.origin).sites
+  let out := startMembers v t.id f.origin site cells t.reach 0 es
+  let parent : Strand P := { tick t with mode := .joining out.2 cells next }
+  have taken : env.overlap f.origin ((m.afterRow t.id store evs).counts f.origin).sites = true := by
+    rw [Machine.afterRow_counts]
+    exact choice
+  have eq : n = commit (out.1.setStrand parent) (effects evs) :=
+    run.result step (takenStep (t := tick t) (f := f) (fs := fs) (es := es) taken)
+  subst eq
+  rw [commitStrand] at same
+  have siteEq : site = (m.counts f.origin).sites :=
+    congrArg Counts.sites (Machine.afterRow_counts m t.id store evs f.origin)
+  obtain ⟨batch, strands, names⟩ := started v t.id f.origin site cells t.reach 0 es
+  have d : (v.counts f.origin).started = (m.counts f.origin).started :=
+    congrArg Counts.started (preparedCount m t.id f.origin store evs)
   have old : v.strands = m.strands := Machine.afterRow_strands _ _ _ _
   change out.1.strands = _ at strands
   change out.2 = _ at names
@@ -1755,31 +1907,34 @@ private theorem takenLaunch (ok : Valid m)
   have eqParent : st = parent := Option.some.inj (same.symm.trans lookup)
   rw [eqParent] at waiting
   have eqIds : out.2 = ids := (Mode.joining.inj waiting).1
-  refine ⟨finish ok run.row batch rfl rfl rfl, eqIds.symm.trans names, ?_⟩
-  intro j a ha
+  refine ⟨finish ok run.row batch siteEq rfl rfl rfl, eqIds.symm.trans names, ?_⟩
+  intro j a ha d
+  rw [commitStrand]
   exact childLookup (t := parent) ok (ok.strands _ present).1 strands ha
 
 private theorem orderedLaunch (ok : Valid m)
     (run : Running c env.solo m t f fs store evs (.overlap es cells next))
     (step : stepBy c env.solo m t.id = some n) :
     Installed m n f.origin false es ∧
-    n.strand? t.id = some {tick t with frames :=
-      column (childFrame f.origin) (m.counts f.origin).started es ++ {f with point := next} :: fs} := by
+    n.strand? t.id = some { tick t with
+      frames := (column (childFrame f.origin) (m.counts f.origin).started es ++
+        { f with point := next } :: fs) } := by
   let v := prepare m t.id f.origin store evs
-  let out := inOrderMembers v f.origin (m.counts f.origin).sites 0 es
-  let ks := (out.2.zip es).flatMap fun (g, (_, args)) => bindEvents g.act args
+  let site := ((m.afterRow t.id store evs).counts f.origin).sites
+  let out := inOrderMembers v f.origin site 0 es
+  have inOrder : env.solo.overlap f.origin ((m.afterRow t.id store evs).counts f.origin).sites = false :=
+    rfl
+  obtain ⟨ks, result⟩ := orderedStep (t := tick t) (f := f) (fs := fs) (es := es) (cells := cells) (next := next)
+    (accs := RowEvent.accesses evs) (eff := effects evs) inOrder
+  have eq := run.result step result
+  subst eq
   let noted := out.1.emit t.id ks
-  let parent := {tick t with frames := out.2 ++ {f with point := next} :: fs}
-  have eq : n = commit (noted.setStrand parent) (effects evs) := by
-    apply run.result step
-    have choice : env.solo.overlap f.origin (m.counts f.origin).sites = false := rfl
-    simp only [applyControl, parent, noted, ks, out, v, prepare, incrementSite, Machine.afterRow_counts,
-      choice, Bool.false_eq_true, ↓reduceIte, tick]
-  subst n
-  obtain ⟨batch, strands, frames⟩ := ordered v f.origin (m.counts f.origin).sites 0 es
-  have d : (v.counts f.origin).started = (m.counts f.origin).started := by
-    unfold v
-    rw [preparedCount]
+  let parent : Strand P := { tick t with frames := out.2 ++ { f with point := next } :: fs }
+  have siteEq : site = (m.counts f.origin).sites :=
+    congrArg Counts.sites (Machine.afterRow_counts m t.id store evs f.origin)
+  obtain ⟨batch, strands, frames⟩ := ordered v f.origin site 0 es
+  have d : (v.counts f.origin).started = (m.counts f.origin).started :=
+    congrArg Counts.started (preparedCount m t.id f.origin store evs)
   change out.2 = _ at frames
   rw [d] at frames
   have present : t ∈ noted.strands := by
@@ -1787,9 +1942,9 @@ private theorem orderedLaunch (ok : Valid m)
       (Machine.emit_strands out.1 t.id ks).trans (strands.trans (Machine.afterRow_strands m t.id store evs))
     rw [same]
     exact List.mem_of_find?_eq_some run.lookup
-  refine ⟨finish ok run.row batch (emitCounts out.1 t.id ks) (emitMembers out.1 t.id ks)
+  refine ⟨finish ok run.row batch siteEq (emitCounts out.1 t.id ks) (emitMembers out.1 t.id ks)
     (Machine.emit_store out.1 t.id ks), ?_⟩
-  rw [← frames]
+  rw [commitStrand, ← frames]
   exact install (m := noted) (t := parent) present rfl
 
 private theorem launch (restrict : MemberFactsRestrict) (places : MemberPlacesStable)
@@ -1799,7 +1954,7 @@ private theorem launch (restrict : MemberFactsRestrict) (places : MemberPlacesSt
     ∃ after, stepBy c env.solo n y = some after ∧ JoinLaunch b ids n after := by
   obtain ⟨reached, lookup, mode, empty, ⟨fs, frames⟩, ⟨events, row⟩, choice, step, suffix⟩ := wait.launch
   have before := restrict C P Q c env J V den T m facts b.before
-    ⟨reached, .step _ _ _ _ step suffix⟩
+    ⟨reached, .step _ _ _ (.strand _) step suffix⟩
   obtain ⟨_, _, raw⟩ := stepBy_next step
   obtain ⟨live, ⟨x, hx, active⟩, room⟩ := stepStrand_next_shape raw
   have eq : x = b.starter := Option.some.inj (hx.symm.trans lookup)
