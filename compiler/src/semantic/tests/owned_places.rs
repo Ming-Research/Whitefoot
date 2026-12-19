@@ -178,8 +178,84 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule_kind(source, SemanticRule::Prov6, |kind| {
-        matches!(kind, SemanticIssueKind::LinearValuePartiallyConsumed { .. })
+    assert_partial_consume(source, "pair.kept", "Token");
+}
+
+/// A declaration's own consumption obligation survives even when moving
+/// its only field would leave no sibling for the compiler to release.
+#[test]
+fn a_field_move_cannot_discharge_a_declared_nodrop_owner() {
+    let source = include_bytes!(
+        "../../../../tests/conformance/cases/prov6-neg-nodrop-field-move.wf"
+    );
+    assert_rule_at(source, SemanticRule::Prov6, "guard.value");
+}
+
+/// Both proper ancestors have their own obligations. Report the outer
+/// declaration at the complete consumed place.
+#[test]
+fn a_field_move_reports_the_first_declared_nodrop_owner() {
+    let source = br#"nodrop struct Inner {
+  value: Box<u64>;
+}
+
+nodrop struct Outer {
+  nested: Inner;
+}
+
+fn take(outer: Outer) -> result: Box<u64> pure {
+  return move outer.nested.value;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+    assert_partial_consume(source, "outer.nested.value", "Outer");
+}
+
+/// [PROV-6] The prefixes are judged from the root, across a payload step:
+/// the nodrop enum is reported before the nodrop struct in its payload.
+#[test]
+fn a_payload_path_reports_the_enclosing_nodrop_enum_first() {
+    let source = br#"nodrop struct Guard {
+  value: Box<u64>;
+}
+
+nodrop enum Parcel {
+  Packed(guard: Guard);
+}
+
+fn take(parcel: Parcel) -> result: Box<u64> pure {
+  match &parcel {
+    Packed(..) => {
+      return move parcel.Packed.guard.value;
+    }
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+    assert_partial_consume(source, "parcel.Packed.guard.value", "Parcel");
+}
+
+fn assert_partial_consume(source: &[u8], place: &str, expected_obligation: &str) {
+    with_semantics(source, |outcome| {
+        let crate::SemanticOutcome::SourceIssue { issue, .. } = outcome else {
+            panic!("expected a source rejection at {place}");
+        };
+        assert_eq!(issue.rule(), SemanticRule::Prov6);
+        let super::SemanticLocation::SourceNode(_, coordinate) = issue.location();
+        let start = usize::try_from(coordinate.start().value()).expect("offset fits");
+        let end = usize::try_from(coordinate.end().value()).expect("offset fits");
+        assert_eq!(&source[start..end], place.as_bytes());
+        assert!(matches!(
+            issue.kind(),
+            SemanticIssueKind::LinearValuePartiallyConsumed { obligation, .. }
+                if obligation == expected_obligation
+        ));
     });
 }
 
@@ -411,6 +487,16 @@ fn main() -> status: std::process::ExitStatus pure {
         assert!(releases.contains(&ordinary));
         assert!(releases.iter().any(Vec::is_empty));
     });
+}
+
+/// Refining the variant permits naming the payload. The declaration's
+/// consumption obligation still belongs to the whole enum.
+#[test]
+fn a_payload_move_cannot_discharge_a_declared_nodrop_owner() {
+    let source = include_bytes!(
+        "../../../../tests/conformance/cases/prov6-neg-nodrop-payload-move.wf"
+    );
+    assert_rule_at(source, SemanticRule::Prov6, "parcel.Packed.value");
 }
 
 /// [OWN-1, WIN-3] permits taking the affine payload and killing its own

@@ -203,6 +203,7 @@ _repository-files:
 	@$(PY) .github/check-measure-declaration.py --self-test
 	@$(PY) .github/check-measure-declaration.py
 	@bash .github/test-measure-build-cache.sh
+	@bash .github/test-measurement-details.sh
 	@$(PY) .github/measure-firn.py --self-test
 	@$(PY) .github/recompute-time-budgets.py --self-test
 	@perl .github/shard-tests.pl --self-test

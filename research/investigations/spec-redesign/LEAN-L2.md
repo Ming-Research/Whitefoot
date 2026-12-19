@@ -1191,14 +1191,13 @@ engine's runner `14900k`:
 Each slow declaration had the kernel relate `chooseArm` or `derive` to its
 body, or to a copy written out again with matchers of its own, and each cost
 about one evaluation of the grammar's constants (a guess: no run named the
-step). The last row builds the copies from the definitions' stored values:
-`with_param% f c` (in the module) is the value of `f` with the constant `c`
-made a parameter, so that the copy applied to `c` is `f`'s value itself and
-`chooseArm = chooseWith arms` and `derive = deriveWith recognize` are checked
-by comparing two equal terms; every other lemma about the copies holds with
-`arms` or the recognizer a variable, where their matches stop. `rec_n_some`
-rewrites with `rw`. A proof that unfolds `recognize` at a nonterminal,
-`chooseArm` or `derive` can go through the same equations.
+step). The last row built copies from the definitions' stored values.
+`with_param% f c` makes the constant `c` a parameter of the stored value of
+`f`. At that revision the two copies gave `chooseArm = chooseWith arms` and
+`derive = deriveWith recognize` by reflexivity. Lemmas about the copies
+held with `arms` or the recognizer a variable, where their matches stop.
+The current model defines `chooseArm` directly as `chooseArmWith arms`
+and still uses `with_param%` for `derive`. [Headroom study](../test-economy/lean-headroom.md#the-table-as-the-only-supplied-argument-2026-12-16)
 
 ### Item 868's float spelling checks
 
