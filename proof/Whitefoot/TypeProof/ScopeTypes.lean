@@ -160,8 +160,8 @@ theorem part (decls : Declarations inv) (h : ArgumentType inv ctx nc t)
       | (obtain ⟨v, hv, e⟩ := List.mem_map.mp mem
          cases e
          first
-           | exact arg v hv
-           | exact ArgumentType.option decls.1 (arg v hv)
+           | exact arg _ hv
+           | exact ArgumentType.option decls.1 (arg _ hv)
            | exact declFields decls h hv)
   | _ => simp [placeStepTys] at mem
 
@@ -1263,10 +1263,10 @@ private theorem questions (decls : Declarations inv) (rows : RowsInDomain sc.pr 
     · simp only [intermediateQuestions]
       intro y hy u eq
       split at hy
-      · obtain ⟨q, b, bs, r, p, hk⟩ : ∃ q b bs r p, stmt.kind = .letDestr q b bs r p true :=
-          ⟨_, _, _, _, _, by assumption⟩
-        have hm := (atom (a := .move p) decls locals (h.destr i stmt hi q b bs r p true hk)).run {}
-        exact movePlaced hm y hy u eq
+      · have hm : ∀ q b bs r p, stmt.kind = .letDestr q b bs r p true →
+            WhenSome (modes cx.sc cx.inv) (Id.run ((atomTy cx (some i) (.move p)).run {})).1 :=
+          fun q b bs r p k => (atom (a := .move p) decls locals (h.destr i stmt hi q b bs r p true k)).run {}
+        exact movePlaced (hm _ _ _ _ _ (by assumption)) y hy u eq
       · obtain ⟨e, he, hy⟩ := List.mem_flatMap.mp hy
         have atoms := atomAt i stmt hi e he
         cases e with
