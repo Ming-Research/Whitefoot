@@ -214,7 +214,7 @@ private theorem updateEntry {s s' : Sparse} {j : Nat} {b x : Owned} {rest : Path
       rintro ⟨suffix, he⟩
       exact hn ⟨suffix, by rw [List.cons_append, he]⟩
     · simp only [Owned.at?, entries, ite_eq_right e]
-      exact ⟨same _, fun _ => rfl⟩
+      exact ⟨same _, fun _ => trivial⟩
 
 /-- The parent of a written slot: an aggregate with the slot in bounds,
 or a keyed component, which takes only entries. -/
@@ -713,7 +713,7 @@ private theorem dropApart (s : Store) (ids : List StrandId) (p : Place)
       have ne : b ≠ (z, 0) := fun he => sep z hz name (by rw [he])
       simp [keep, ne]
     | _ => rfl
-  apply fromRoot
+  refine (fromRoot (s := s) (t := (actsOf ids).foldl Store.dropActivation s) (p := ⟨r, path⟩) ?_ ?_).1
   · cases r with
     | binding b name =>
       have ne : b ∉ actsOf ids := by
