@@ -766,10 +766,9 @@ def inferredArgs (cx : TCtx) (pt : Point) (c : CallW) (name : String) :
     let some m ← atomTy cx pt a | return none
     ts := ts ++ [actualType m]
   let some w := ts.head? | return none
-  if name == "swap" then
-    if let some r := (judgeType9 cx.inv [⟨.value w, .exchangeOperand, .call⟩]).toRejection c.site then
-      emit .semantic r
-  else
+  -- functionQuestions in Chapter6 orders the exchange's placement with
+  -- the declaration's other TYPE-9 questions.
+  if name != "swap" then
     let some row := windowRows.find? (·.op.spelling == name) | return none
     let verdict := if row.consumes then judgeOp14 w else judgeOp10 row w
     if let some r := verdict.toRejection c.site then
@@ -979,6 +978,19 @@ def jumpTy (cx : TCtx) (i : Nat) (label : Option String) (site : Site) : TM Unit
   | none =>
     if (enclosingStmtLoop cx.sc.d.stmts i).isNone then emit .resolution (type6Rej 9 site [])
 
+/-- Resolve an arm's variant against the scrutinee. Typing and the
+projection of a binding's argument site must skip the same arms. -/
+def armVariant? (d : DeclId) (decl : Decl) (name : String) : Option String := do
+  let parts := name.splitOn "::"
+  let vname := parts.getLastD name
+  let owner := parts.dropLast.getLastD ""
+  let expected := match d with
+    | .program _ n | .prelude n => n
+    | .host p => (p.splitOn "::").getLastD p
+  guard (owner == "" || owner == expected)
+  guard (decl.variants.any (·.name == vname))
+  return vname
+
 -- spec TYPE-6 062f021334b206ec
 -- spec TYPE-6 09b5f729e36b16dd
 -- spec TYPE-5 d1703ff197075d0e
@@ -1002,15 +1014,11 @@ def matchTy (cx : TCtx) (i : Nat) (scope : List Nat) (e : ExprW) (arms : List Ar
     for a in arms do
       match a.head with
       | .variant name binds _ =>
-        let parts := name.splitOn "::"
-        let vname := parts.getLastD name
         match enumDecl with
         | some (d, decl) =>
-          let owner := (parts.dropLast).getLastD ""
-          if (owner != "" && owner != (match d with | .program _ n => n | .prelude n => n | .host p => (p.splitOn "::").getLastD p))
-              || !(decl.variants.any (·.name == vname)) then
-            emit .semantic (type6Rej 10 a.site [name, d.text])
-          else
+          match armVariant? d decl name with
+          | none => emit .semantic (type6Rej 10 a.site [name, d.text])
+          | some vname =>
             for (fld, b) in binds do
               match fieldOf cx.inv t fld (some vname) with
               | some (ft, _, _) => out := out ++ [((b, some i, .block (scope ++ [a.inner])), ({ mt := .owned ft } : LocalTy))]

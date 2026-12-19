@@ -1758,6 +1758,62 @@ def bindingChecks (j : Nat) (L : Lowered) : Option (Bool × Bool) := do
   ([bindTwice, bindLastTwice, missingFirstBind].map (bindingChecks 1))
   [some (true, true), some (false, true), some (false, true)]
 
+private def bindingPrefixes (L : Lowered) : Option (List (Option (Option (List Place)))) := do
+  let pt := (0, 1)
+  let (m, f, .ok _ _ _) ← stepAt L pt | none
+  let (st, _) ← rootFrame m
+  [0, 1, 2].mapM fun n => do
+    let .ok _ prior _ := execRow st.reach (Row.beforeAccess pt n (L.rowAt pt f.act)) m.store [] | none
+    return ((boundSoFar f.act prior).lookup "r").map (Option.map Sel.places)
+
+#eval do
+  let x := [Place.binding oneAct "x"]
+  let y := [Place.binding oneAct "y"]
+  expectEq "ordinary rebind at its two access cuts"
+    (bindingPrefixes bindTwice == some [none, some (some x), some (some y)]) true
+  expectEq "writing the final binding twice changes the middle lookup"
+    (bindingPrefixes bindLastTwice == some [none, some (some y), some (some y)]) true
+  expectEq "omitting the first record leaves the middle lookup absent"
+    (bindingPrefixes missingFirstBind == some [none, none, some (some y)]) true
+
+-- The selection through p has one read before two binding writes.
+private def payloadBindings : Lowered :=
+  { prog := [{
+      locals := [("e", "E", .own), ("p", "E", .ref), ("left", "u64", .ref), ("right", "u64", .ref)],
+      nodes := [
+        nd [.init "e" (.agg false 0 [lit (u 1), lit (u 2)])] [1],
+        nd [.formRef "p" (B "e")] [2],
+        nd [.selectRef (via "p") 0 [("left", 0), ("right", 1)]] [3],
+        nd [.scopeExit [["e", "p", "left", "right"]]] [4],
+        nd [retStatus 0] []] }],
+    patch := [((0, 2), fun _ =>
+      .read (Place.binding oneAct "p") fun
+        | .ref q _ => writesRow oneAct [("left", .ref (q.below [0])), ("right", .ref (q.below [1]))]
+            (.finish (.goto (0, 3)))
+        | _ => .outside "expected a reference to the scrutinee")] }
+
+private def payloadBindingCuts : Option Bool := do
+  let pt := (0, 2)
+  let (m, f, .ok _ rows _) ← stepAt payloadBindings pt | none
+  let (c, a, node) ← nodeAt? cells payloadBindings.prog payloadBindings.pr 0 2
+  let [.access read _, .access first _, .refBind left [p] ⟨none, []⟩, .access second _, .refBind right [q] ⟨none, []⟩] := rows
+    | none
+  let [leftCapture, rightCapture] := nodeCaptures c Sym.own f.act (stepStoreBefore payloadBindings m) a node.evs
+    | none
+  let some (leftStore, leftSel, _) := leftCapture.formed | none
+  let some (rightStore, rightSel, _) := rightCapture.formed | none
+  let middle ← stepStoreBefore payloadBindings m 2
+  let e := Place.binding f.act "e"
+  return read.place == Place.binding f.act "p" &&
+    first.place == Place.binding f.act "left" && second.place == Place.binding f.act "right" &&
+    left == Root.binding f.act "left" && right == Root.binding f.act "right" &&
+    p == e.below [0] && q == e.below [1] && (Held.ref p).selects leftSel && (Held.ref q).selects rightSel &&
+    (leftStore.root? left).isNone && (rightStore.root? left).isNone &&
+    (middle.root? left).any (fun h => h.selects (.one p))
+
+#eval expectEq "payload binders share their incoming snapshot"
+  (payloadBindingCuts, realizesAt payloadBindings 2) (some true, some true)
+
 /-- At the join both x and y are static targets of the first binding.
 Only x is the selection captured through r before s is rebound [REF-1]. -/
 def bindAtJoin : Lowered :=

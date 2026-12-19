@@ -17,6 +17,7 @@ private theorem firstCase_walks (src : Source) : firstCaseParams.Walks src Owned
     intro pt act gone e he
     obtain ⟨_, _, rfl⟩ := List.mem_map.mp he
     rfl
+  resultRelease := by simp [firstCaseParams]
 
 theorem firstCase_codeFixed :
     CodeFixed firstCaseCode (atomicHeaderAt firstCaseParams firstCaseSource) Owned.handles :=

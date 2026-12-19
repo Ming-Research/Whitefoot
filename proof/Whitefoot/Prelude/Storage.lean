@@ -25,6 +25,9 @@ private def lengths : List Place → (List Nat → Row P) → Row P
       else .outside "invalid segment length"
     | _ => .outside "expected a segment length"
 
+/-- `array_filled::<T, N>(value: v)`: an array of `N` copies of `v`. -/
+def arrayFilled (n : Nat) (v : Owned) : Owned := .fullArray (List.replicate n v)
+
 private def constructed (v : Option Owned) : Row P :=
   match v with
   | some x => .finish (.ret [x])
@@ -44,7 +47,7 @@ def construction (tc : TypeCells Ty) (name : String) (ts : List Ty) (cs : List C
     guard (n < 2^64)
     return fun args =>
       match name, args with
-      | "array_filled", [.owned v] => constructed (some (.fullArray (List.replicate n v)))
+      | "array_filled", [.owned v] => constructed (some (arrayFilled n v))
       | "slots_new", [] | "ring_new", [] => constructed (emptyWindow result n)
       | "slots_from_array", [.owned v] | "slots_into_array", [.owned v] =>
         -- Both forms have the same representation. Move the full run.

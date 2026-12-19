@@ -14,6 +14,7 @@ import Whitefoot.RelayCase
 import Fixtures.FirstCaseStates
 import Whitefoot.RootPlaces
 import Whitefoot.OverlapCase
+import Whitefoot.SecondCase
 
 /-!
 `lake exe runs`, run from this directory, runs the machine of the model of
@@ -1571,6 +1572,23 @@ def main : IO UInt32 := do
         IO.println s!"runs: {overlapFile}, the first case of automatic overlap, ends {choice} with status 0"
       else problems := problems.push s!"{overlapFile}: overlapCaseCode ends {choice} with another status"
     | _ => problems := problems.push s!"{overlapFile}: overlapCaseCode does not end {choice} with a status"
+  -- The second whole program (`Whitefoot/SecondCase.lean`): the same
+  -- comparisons of bytes and tree, and its code ends with status 0.
+  let secondFile := "../tests/conformance/cases/op4-pos-subscript-bound-by-caller-requirement.wf"
+  let secondFileBytes := (← IO.FS.readBinFile secondFile).toList.map (·.toNat)
+  if secondFileBytes != secondCaseBytes then
+    problems := problems.push s!"{secondFile}: its bytes are not those of secondCaseLines (Whitefoot/SecondCase.lean)"
+  match judgeRecord .source secondFileBytes with
+  | .derived tree _ =>
+    unless Tree.same tree secondCaseTree do
+      problems := problems.push s!"{secondFile}: its derivation tree is not secondCaseTree (Whitefoot/SecondCase.lean)"
+  | _ => problems := problems.push s!"{secondFile}: the syntactic stages reject it"
+  match Kernel.run secondCaseCode firstCaseEnv with
+  | .ended (.owned v) _ =>
+    if v == exitStatusValue 0 then
+      IO.println s!"runs: {secondFile}, the second whole program, ends with status 0"
+    else problems := problems.push s!"{secondFile}: secondCaseCode ends with another status"
+  | _ => problems := problems.push s!"{secondFile}: secondCaseCode does not end with a status"
   let (firstProblems, firstPoints) := firstCaseProblems
   IO.println (s!"states: the premises of StepStaysCovered decided at {firstPoints} points of the " ++
     "first concurrent case's symbolic code, which both schedules run")

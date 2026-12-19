@@ -1,7 +1,7 @@
 import Fixtures.Lowering
 
 /-!
-# The lowering's creations carry their type's walk
+# The lowering's creations and starts carry their types' walks
 
 `RealizesProgram` takes every creation a step makes to carry, as a function,
 the derived walk of the type its node's sharing names
@@ -9,7 +9,8 @@ the derived walk of the type its node's sharing names
 proves that the lowering of `Lowering.lean`, with no row patched, meets it:
 the only control of its rows that creates is the one its `share` event's row
 finishes with, and that one carries `releaseWalk cells t` for the type `t`
-the event names. Each row builder finishes only with what its continuations
+the event names. Each start carries the resolved result's walk.
+Each row builder finishes only with what its continuations
 finish with (`RowFinishes`).
 -/
 
@@ -145,47 +146,51 @@ def CreatesLast (evs : List (Ev T)) (c : Control Pt) : Prop :=
 /-- A control that creates an object at node `j` of function `fn` carries the
 derived walk of the type the node's last event shares. -/
 def WalkAt (L : Lowered) (fn j : Nat) (c : Control Pt) : Prop :=
-  ∀ k w v d n, c = .create k w v d n →
+  (∀ k w v d n, c = .create k w v d n →
     ∃ (b : Body T) (node : Node T) (x : String) (s : Src T) (t : T),
       L.prog[fn]? = some b ∧ b.nodes[j]? = some node ∧ node.evs.getLast? = some (.share x s t) ∧
-        w = releaseWalk cells t
+        w = releaseWalk cells t) ∧ StartWalkAgrees cells L.prog (fun p : Pt => some p) c
 
 /-- The row of a node's last event creates only at a `share` event, with the
 derived walk of the type it names. -/
 theorem fin_lastRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (node : Node T)
     (st : AState T) (rel : List (Place × (Owned → List ObjId))) (ends : List String) (k : Nat) (e : Ev T) :
-    RowFinishes (CreatesFrom e) (lastRow L c b fn act node st rel ends k e) := by
+    RowFinishes (fun ctl => CreatesFrom e ctl ∧ StartWalkAgrees cells L.prog (fun p : Pt => some p) ctl)
+      (lastRow L c b fn act node st rel ends k e) := by
   unfold lastRow
   dsimp only
   split <;> first
-    | exact .finish _ (by intro _ _ _ _ _ h; cases h)
-    | exact fin_argsRow _ _ fun _ => .finish _ (by intro _ _ _ _ _ h; cases h)
+    | exact .finish _ ⟨(by intro _ _ _ _ _ h; cases h), True.intro⟩
+    | exact fin_argsRow _ _ fun _ => .finish _ ⟨(by intro _ _ _ _ _ h; cases h), True.intro⟩
     | exact fin_resolveRow fun _ => fin_onePlace fun _ => by
         try dsimp only
         split <;> first
-          | exact .consume _ _ fun _ => fin_argsRow _ _ fun _ => .finish _ (by intro _ _ _ _ _ h; cases h)
-          | exact .read _ _ fun _ => fin_argsRow _ _ fun _ => .finish _ (by intro _ _ _ _ _ h; cases h)
+          | exact .consume _ _ fun _ => fin_argsRow _ _ fun _ => .finish _ ⟨(by intro _ _ _ _ _ h; cases h), True.intro⟩
+          | exact .read _ _ fun _ => fin_argsRow _ _ fun _ => .finish _ ⟨(by intro _ _ _ _ _ h; cases h), True.intro⟩
     | exact fin_leavesRow _ _ fun _ => by
         split <;> first
-          | exact .finish _ (by intro _ _ _ _ _ h; cases h)
+          | exact .finish _ ⟨(by intro _ _ _ _ _ h; cases h), True.intro⟩
           | exact .outside _
     | exact fin_leavesRow _ _ fun _ =>
-        .finish _ (by intro _ _ _ _ _ h; cases h; exact ⟨_, _, _, rfl, rfl⟩)
-    | exact fin_leavesRow _ _ fun _ => .finish _ (by intro _ _ _ _ _ h; cases h)
+        .finish _ ⟨(by intro _ _ _ _ _ h; cases h; exact ⟨_, _, _, rfl, rfl⟩), True.intro⟩
+    | (rename_i f args dest
+       exact fin_leavesRow _ _ fun _ =>
+         .finish _ ⟨(by intro _ _ _ _ _ h; cases h), by intro g hg; cases hg; cases dest <;> rfl⟩)
+    | exact fin_leavesRow _ _ fun _ => .finish _ ⟨(by intro _ _ _ _ _ h; cases h), True.intro⟩
     | exact fin_resolveRow fun _ => fin_onePlace fun _ =>
-        .read _ _ fun _ => .finish _ (by intro _ _ _ _ _ h; cases h)
-    | exact fin_evRow (.finish _ (by intro _ _ _ _ _ h; cases h))
+        .read _ _ fun _ => .finish _ ⟨(by intro _ _ _ _ _ h; cases h), True.intro⟩
+    | exact fin_evRow (.finish _ ⟨(by intro _ _ _ _ _ h; cases h), True.intro⟩)
     | (rename_i f n
        generalize List.range n = l
        induction l with
-       | nil => exact .finish _ (by intro _ _ _ _ _ h; cases h)
+       | nil => exact .finish _ ⟨(by intro _ _ _ _ _ h; cases h), True.intro⟩
        | cons _ _ ih => exact .consume _ _ fun _ => fin_writesRow _ _ ih)
     | exact fin_resolveRow fun _ => fin_onePlace fun _ => .read _ _ fun _ => by
         split <;> first
-          | exact .finish _ (by intro _ _ _ _ _ h; cases h)
+          | exact .finish _ ⟨(by intro _ _ _ _ _ h; cases h), True.intro⟩
           | exact .outside _
           | (split <;> first
-              | exact .write _ _ _ (.finish _ (by intro _ _ _ _ _ h; cases h))
+              | exact .write _ _ _ (.finish _ ⟨(by intro _ _ _ _ _ h; cases h), True.intro⟩)
               | exact .outside _)
 
 /-- A node's events create only at their last, a `share` event, with the
@@ -193,24 +198,27 @@ derived walk of the type it names. -/
 theorem fin_evsRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (node : Node T)
     (rel : List (Place × (Owned → List ObjId))) (ends : List String) :
     ∀ (k : Nat) (st : AState T) (evs : List (Ev T)),
-      RowFinishes (CreatesLast evs) (evsRow L c b fn act node rel ends k st evs)
-  | _, _, [] => .finish _ (by intro _ _ _ _ _ h; cases h)
-  | i, st, [e] => (fin_lastRow L c b fn act node st rel ends i e).mono fun _ hc k w v d n h =>
-      let ⟨x, s, t, he, hw⟩ := hc k w v d n h
-      ⟨x, s, t, by simp [he], hw⟩
+      RowFinishes (fun ctl => CreatesLast evs ctl ∧ StartWalkAgrees cells L.prog (fun p : Pt => some p) ctl)
+        (evsRow L c b fn act node rel ends k st evs)
+  | _, _, [] => .finish _ ⟨(by intro _ _ _ _ _ h; cases h), True.intro⟩
+  | i, st, [e] => (fin_lastRow L c b fn act node st rel ends i e).mono fun _ hc =>
+      ⟨fun k w v d n h =>
+        let ⟨x, s, t, he, hw⟩ := hc.1 k w v d n h
+        ⟨x, s, t, by simp [he], hw⟩, hc.2⟩
   | i, st, e :: e' :: es =>
     fin_evRow ((fin_evsRow L c b fn act node rel ends (i + 1) (evStep c st e).1 (e' :: es)).mono
-      fun _ hc k w v d n h =>
-        let ⟨x, s, t, he, hw⟩ := hc k w v d n h
-        ⟨x, s, t, by first | exact he | simpa using he, hw⟩)
+      fun _ hc => ⟨fun k w v d n h =>
+        let ⟨x, s, t, he, hw⟩ := hc.1 k w v d n h
+        ⟨x, s, t, by first | exact he | simpa using he, hw⟩, hc.2⟩)
 
-/-- What a creation at a node's row carries, from its events' last. -/
+/-- What a creation or start at a node's row carries, from its events' last. -/
 theorem walkAt_of_last (L : Lowered) (fn j : Nat) {b : Body T} {node : Node T}
     (hb : L.prog[fn]? = some b) (hn : b.nodes[j]? = some node) :
-    ∀ c, CreatesLast node.evs c → WalkAt L fn j c :=
-  fun _ hc k w v d n h =>
-    let ⟨x, s, t, he, hw⟩ := hc k w v d n h
-    ⟨b, node, x, s, t, hb, hn, he, hw⟩
+    ∀ ctl, CreatesLast node.evs ctl ∧ StartWalkAgrees cells L.prog (fun p : Pt => some p) ctl →
+      WalkAt L fn j ctl :=
+  fun _ hc => ⟨fun k w v d n h =>
+    let ⟨x, s, t, he, hw⟩ := hc.1 k w v d n h
+    ⟨b, node, x, s, t, hb, hn, he, hw⟩, hc.2⟩
 
 /-- The row of node `j` of function `fn` creates only where the node's last
 event shares, with the derived walk of the type it names. -/
@@ -227,17 +235,19 @@ theorem fin_nodeRow (L : Lowered) (fn j : Nat) (act : ActId) :
            exact (fin_evsRow L _ _ fn act _ _ _ _ _ _).mono (walkAt_of_last L fn j ‹_› ‹_›))
     · exact .outside _
 
+/-- The creation and start walks the lowering gives at a single row. -/
+theorem lowering_walkAt (L : Lowered) (hL : L.patch = []) (pt : Pt) (act : ActId) :
+    RowFinishes (WalkAt L pt.1 pt.2) (Code.rowAt L pt act) := by
+  change RowFinishes (WalkAt L pt.1 pt.2) (L.rowAt pt act)
+  simpa [Lowered.rowAt, hL] using fin_nodeRow L pt.1 pt.2 act
+
 /-- The lowering, with no row patched, carries at every creation the derived
 walk of the type its node's sharing names. -/
 theorem lowering_creationsWalkTheirType (L : Lowered) (hL : L.patch = []) (env : Env) :
     CreationsWalkTheirType L env cells L.prog (fun p => some p) := by
   intro m s st f store evs k w v d n _ hx
-  have hrow : Code.rowAt L f.point f.act = nodeRow L f.point.1 f.point.2 f.act := by
-    show L.rowAt f.point f.act = _
-    simp [Lowered.rowAt, hL]
-  rw [hrow] at hx
   obtain ⟨b, node, x, src, t, hb, hn, he, hw⟩ :=
-    own_execRow_finishes st.reach (fin_nodeRow L f.point.1 f.point.2 f.act) hx k w v d n rfl
+    (own_execRow_finishes st.reach (lowering_walkAt L hL f.point f.act) hx).1 k w v d n rfl
   exact ⟨f.point.1, f.point.2, b, node, x, src, t, rfl, hb, hn, he, hw⟩
 
 end OwnFixture

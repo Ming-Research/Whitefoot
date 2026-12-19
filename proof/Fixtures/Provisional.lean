@@ -29,23 +29,14 @@ def statusOf : Held → Option Int
   | .owned (.agg _ _ (.full (.int _ _ c) .nil)) => some c
   | _ => none
 
-/-- The width and signedness an integer type's name spells. -/
-def intWidth? (name : String) : Option (Nat × Bool) :=
-  (intSuffixes.find? (·.1 == name)).map (·.2)
-
 /-- The provisional operation rows: the host function `exit_status` and the
-prelude function `array_filled`; every operation of the table is part L5's
+prelude function `array_filled`, the library's stand-in
+(`arrayFilledRow`, `Whitefoot/SecondCase.lean`); every operation of the table is part L5's
 (`tableOperation`), its NaN bits the canonical rule's. -/
 def operation (row : String) (targs : List String) (xs : List Owned) : Except String Owned :=
   match row, targs, xs with
   | "std::process::exit_status", [], [.int 8 false c] => .ok (statusV c)
-  | "array_filled", [t, n], [.int bits signed v] =>
-    match intWidth? t, n.toNat? with
-    | some (b, s), some count =>
-      if b == bits && s == signed then
-        .ok (Owned.fullArray (List.replicate count (.int bits signed v)))
-      else .error "array_filled's value is not of its element type"
-    | _, _ => .error "array_filled's type arguments are outside the provisional rows"
+  | "array_filled", [t, n], [.int bits signed v] => arrayFilledRow [t, n] [.int bits signed v]
   | _, _, _ => tableOperation NanRule.canonical row targs xs
 
 /-- Whether a name spells a value row of the operation table. -/
@@ -94,7 +85,7 @@ def params : Params where
   release := fun _ _ _ => []
   step := fun _ _ => none
   -- The fragment uses only direct offsets into array storage.
-  subscript := fun _ _ => some { reads := false, injective := true, slot := fun _ _ i => i }
+  subscript := fun _ _ => some directSubscript
   outcome := outcome
 
 /-- The code of a source under the provisional parameters. -/

@@ -9,7 +9,9 @@ the draft's interpreter, [the independent prediction](PREDICTION.md)
 states what the draft alone says the program does, and
 [FIRST-CASE.md](FIRST-CASE.md) states it in Lean with the premises that
 statement rests on. [OVERLAP-CASE.md](OVERLAP-CASE.md) is the research for
-the first case of automatic overlap. Use failed proofs and counterexamples
+the first case of automatic overlap, and [SECOND-CASE.md](SECOND-CASE.md)
+for the second whole program, one strand that tries ownership's and the
+state table's interfaces. Use failed proofs and counterexamples
 to improve the draft.
 The other designs below remain alternatives.
 

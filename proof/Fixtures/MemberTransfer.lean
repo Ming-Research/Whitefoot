@@ -897,7 +897,7 @@ theorem Ready.names {m : M} {st : S} {f : Frame Point} (ready : Ready m st f)
     rfl
 
 theorem no_starts : StartArgsAreValues code := by
-  intro pt act r s s' acc entry args dest next h
+  intro pt act r s s' acc entry args dest next walk h
   cases pt with
   | share =>
     change execRow r (.read A (fun

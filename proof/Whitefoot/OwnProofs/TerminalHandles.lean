@@ -750,7 +750,8 @@ private theorem pending {st : Strand P} {p : Pending} {eff : List Effect} (hc : 
     split at he
     · cases he
     · cases he
-      exact Safe.install (st := st) (h.emit (activationEnd m.store act)).pendingDrop hc
+      exact Safe.install (h.emit (activationEnd m.store act)).pendingDrop
+        ⟨rfl, hc.mode, hc.holding, hc.within, hc.result⟩
   | release q w =>
     cases hr : release w m st.id q with
     | error err => simp [pendingStep, hr] at he
