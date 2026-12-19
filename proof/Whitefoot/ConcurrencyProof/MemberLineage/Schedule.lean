@@ -64,11 +64,11 @@ theorem Turn.joining (d : Turn c env last m n st) (mode : st.mode = .joining ids
     exact (d.state.get ht).result
   have joined := Lineage.join d.state.roots d.ok.safe
     (fun cl hc => (targets cl hc).redirect d.ok.safe) values reduced results
-  exact d.joined (.resume d.ok d.live _) children (d.clear _ _ _ mode pending) joined eq
+  exact d.joined (.resume d.ok d.live pending _) children (d.clear _ _ _ mode pending) joined eq
 
 theorem Turn.atomic (d : Turn c env last m n st) (localRows : RowsStayLocalIn c env last)
     {o : ObjId} {h : Atomic} {seen : List (Held × Nat)}
-    (mode : st.mode = .atomic o h seen next)
+    (mode : st.mode = .atomic o h seen next) (pending : st.pending = [])
     (run : Yields n (atomicStep m { st with steps := st.steps + 1 } o h seen next)) :
     Advance c env last m n st.id := by
   obtain ⟨ctx, bound⟩ := d.ok.atomic _ _ _ _ mode
@@ -89,7 +89,7 @@ theorem Turn.atomic (d : Turn c env last m n st) (localRows : RowsStayLocalIn c 
     · split at run
       · cases run
       · rename_i reads test
-        obtain ⟨f, fs, frames⟩ := d.ok.running d.live
+        obtain ⟨f, fs, frames⟩ := d.ok.running d.live pending
         have len : seen.length = h.words.length := by
           have le := List.getElem?_eq_none_iff.mp noneSeen
           exact Nat.le_antisymm bound le
@@ -159,10 +159,10 @@ theorem Turn.dispatch (d : Turn c env last m n st) (localRows : RowsStayLocalIn 
               · rename_i a write
                 exact d.quiet (.trans (.emit m st.id [.hostResume k] (by simp [Kind]))
                   (.write (.inl (target.redirect d.ok.safe)) (value v rfl) write))
-                  (.resume d.ok d.live pt) run
+                  (.resume d.ok d.live pending pt) run
               · cases run
           · rename_i o header seen pt mode
-            exact d.atomic localRows mode run
+            exact d.atomic localRows mode pending run
 
 theorem scheduled {s : StrandId} (run : stepBy c env m s = some n) :
     Yields n (stepStrand c env m s) := by
@@ -229,7 +229,7 @@ theorem production {s : StrandId} (localRows : RowsStayLocalIn c env last)
   have edit : Edit m t { t with mode := .host k dest writes pt (some v) } := by
     have ok := d.ok
     refine ⟨⟨rfl, rfl, fun h => h, fun _ => rfl, rfl⟩, ok.used, ok.result, ok.redirects, ok.within,
-      ok.empty, ok.stack, ok.running, ok.finished, ok.pending, ?_, by simp, by simp⟩
+      ok.empty, ok.stack, ok.draining, ok.finished, ok.pending, ?_, by simp, by simp⟩
     intro _ _ _ _ _ eq
     cases eq
     refine ⟨target, places, ?_⟩

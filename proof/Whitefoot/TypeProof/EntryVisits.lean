@@ -577,7 +577,7 @@ end L3
 
 theorem entryVisitsScheduled : EntryVisitsScheduled := by
   refine ⟨L3.EntryVisits.schedule, ?_⟩
-  intro ops rows enum recover e fuel _ complete
-  exact L3.EntryVisits.correct (enum e) (recover e _ complete)
+  intro ops rows enum e recover fuel _ complete
+  exact L3.EntryVisits.correct (enum e) (recover _ complete)
 
 end Kernel
