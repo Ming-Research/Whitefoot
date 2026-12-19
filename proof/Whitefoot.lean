@@ -312,9 +312,12 @@ import Whitefoot.OwnProofs.RowKept
 import Whitefoot.OwnProofs.Joins
 import Whitefoot.OwnProofs.TargetIdentities
 import Whitefoot.OwnProofs.RowComparison
+import Whitefoot.OwnProofs.ExitFacts
+import Whitefoot.OwnProofs.ExitHistory
 import Whitefoot.OwnProofs.LiveTargets
 import Whitefoot.OwnProofs.RowOwners
 import Whitefoot.OwnProofs.Exits
+import Whitefoot.OwnProofs.Owed
 import Whitefoot.OwnProofs.Calls
 import Whitefoot.OwnProofs.Cover
 import Whitefoot.OwnProofs.CallSteps
