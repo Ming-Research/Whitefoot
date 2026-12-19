@@ -536,7 +536,7 @@ private theorem advance_refs {r : StrandReach} {row next : Row P} {s t : Store} 
     apply h.put hp
     intro y eqv ts ht path
     cases eqv
-    exact bind _ ts y.support (by simp [RowEvent.ofWrite, path, ht])
+    exact bind _ ts w.support (by simp [RowEvent.ofWrite, path, ht])
   | @claim _ _ _ _ _ _ value _ he _ _ _ hp =>
     cases value with
     | none =>

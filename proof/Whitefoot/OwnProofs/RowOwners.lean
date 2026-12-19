@@ -79,11 +79,10 @@ private theorem empty_cell {k ps tail} :
     EmptySparse (.cell k ps tail) ↔ EmptyParts ps ∧ EmptySparse tail := by
   simp [EmptySparse, EmptyParts, Sparse.handles, Sparse.allocations, and_assoc, and_left_comm, and_comm]
 
-private theorem empty_find {s : Sparse} {i : Nat} {ps : Parts} (he : EmptySparse s)
-    (hf : s.find? i = some ps) : EmptyParts ps := by
-  induction s generalizing i with
-  | nil => simp [Sparse.find?] at hf
-  | cell k qs tail ih =>
+private theorem empty_find : ∀ {s : Sparse} {i : Nat} {ps : Parts}, EmptySparse s →
+    s.find? i = some ps → EmptyParts ps
+  | .nil, _, _, _, hf => by simp [Sparse.find?] at hf
+  | .cell k qs tail, i, ps, he, hf => by
     obtain ⟨hq, ht⟩ := empty_cell.mp he
     simp only [Sparse.find?] at hf
     split at hf
@@ -91,7 +90,7 @@ private theorem empty_find {s : Sparse} {i : Nat} {ps : Parts} (he : EmptySparse
     split at hf
     · cases hf
       exact hq
-    · exact ih ht hf
+    · exact empty_find ht hf
 
 /-- An entry of such a map, or the default of an absent key, holds none. -/
 private theorem empty_entry {s : Sparse} {i : Nat} {x : Owned} (he : EmptySparse s)
@@ -122,15 +121,14 @@ private theorem empty_skip {n : Nat} {s : Sparse} (he : EmptySparse s) : EmptySp
   | nil => exact he
   | cell k ps tail => exact empty_cell.mpr (empty_cell.mp he)
 
-private theorem empty_put {s : Sparse} {i : Nat} {w : Option Parts} (he : EmptySparse s)
-    (hw : ∀ ps, w = some ps → EmptyParts ps) : EmptySparse (s.put i w) := by
-  induction s generalizing i with
-  | nil =>
+private theorem empty_put {w : Option Parts} (hw : ∀ ps, w = some ps → EmptyParts ps) :
+    ∀ {s : Sparse} {i : Nat}, EmptySparse s → EmptySparse (s.put i w)
+  | .nil, i, he => by
     simp only [Sparse.put]
     cases w with
     | none => exact he
     | some ps => exact empty_cell.mpr ⟨hw ps rfl, he⟩
-  | cell k qs tail ih =>
+  | .cell k qs tail, i, he => by
     obtain ⟨hq, ht⟩ := empty_cell.mp he
     simp only [Sparse.put]
     split
@@ -141,7 +139,7 @@ private theorem empty_put {s : Sparse} {i : Nat} {w : Option Parts} (he : EmptyS
       · cases w with
         | none => exact empty_skip ht
         | some ps => exact empty_cell.mpr ⟨hw ps rfl, ht⟩
-      · exact empty_cell.mpr ⟨hq, ih ht⟩
+      · exact empty_cell.mpr ⟨hq, empty_put hw ht⟩
 
 /-- Installing a value with no release work, or a vacancy, keeps a map's
 entries free of it. -/
@@ -149,7 +147,7 @@ private theorem empty_keyed_set {s : Sparse} {i : Nat} {w : Option Owned} {v : O
     (he : EmptySparse s) (hw : w.any Owned.releaseWork = false) (hs : s.set? i w = some v) :
     v.releaseWork = false := by
   obtain ⟨u, hu, rfl⟩ := Option.map_eq_some_iff.mp hs
-  refine empty_keyed.mpr (empty_put he ?_)
+  refine empty_keyed.mpr (empty_put ?_ he)
   intro ps hp
   subst hp
   have back := Sparse.unpack_pack hu
@@ -250,7 +248,7 @@ private theorem vacant_part {v w : Owned} {i : Nat} {rest q : Path}
           simpa only [Owned.at?, gk] using ho
   | cons j tail ih =>
     rcases nested hs with ⟨_, _, ps, qs, x, y, rfl, rfl, hx, hy, h⟩ | ⟨e, x, y, rfl, hx, hy, h⟩
-    swap
+    rotate_left
     · obtain ⟨e', rfl, get⟩ := Sparse.set_spec h
       cases q with
       | nil => simp [Owned.at?] at hq
