@@ -5,6 +5,11 @@ naming every node changed and `Summary:`; the owner's agent instructions own
 the form. Older entries also record refused amendments, a mechanism since
 retired, and carry an `Owner-approved:` line, a field since retired.
 
+## 2026-12-15 The second whole program exercises a subscript through a reference
+
+Nodes: language/soundness-proof
+
+Summary: The architect chose a counted array fill and sum for #1222. The real candidates stop before the model reaches the subscript. Decision second-whole-program-is-a-written-subscript-program records the choice. Decision second-whole-program-proof-has-four-parts records how the shared statements let acceptance and execution proceed independently of the ownership instance, which uses the first realization proof and the shared array layout.
 ## 2026-12-16 A spawned call delivers its guarantees at its implicit join
 
 Nodes: language/parallelism, runtime/waiting-contexts

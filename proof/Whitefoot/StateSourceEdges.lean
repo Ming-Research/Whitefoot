@@ -64,6 +64,45 @@ def mkEdge {σ : StateSetting} (f : SourceFn) (pt : SourcePt) (k : Nat) (q : Opt
       ({ src := pt, k, dst, passed, acts, call := some { c with after := c.after ++ leaves }, branch, owns } : SymEdge σ)
     | none => ({ src := pt, k, dst, passed, acts := acts ++ leaves, branch, owns } : SymEdge σ)
 
+/-- The place of a reference formed or read by this edge [REF-1].
+For a bare reference, resolve the holder in the scope of the read. -/
+private def targetOfActs {σ : StateSetting} (referent : String → Option String) (acts : List (Act σ))
+    (ref : String) : Option (String × SPath) :=
+  acts.findSome? fun
+    | .form name root path _ _ => if name == ref then some (root, path) else none
+    | .read name holder [] => if name == ref then (referent holder).map (·, []) else none
+    | _ => none
+
+/-- The substituted places of writes with a single static path [CALL-6].
+The same paths give the loop header's writes and the whole roots the
+arrival can record. Target 0 is the one unconditional target, checked
+against the evaluated arguments before use in source acceptance. -/
+def callWritePlaces {σ : StateSetting} (referent : String → Option String)
+    (args : List (Act σ)) (info : CallInfo σ) : List (String × String × SPath) :=
+  (callWrites σ info).zipIdx.filterMap fun ((r, row), i) => do
+    guard (row.selection == .whole)
+    let (root, path) ← targetOfActs referent args r
+    return (State.writtenVersion (info.writeName i) 0, root, path ++ row.path ++ row.suffix)
+
+/-- Only a whole root can supply the written value directly [STATE-3]. -/
+def wholeCallWrites {σ : StateSetting} (rd : ActReads σ) (args : List (Act σ)) (info : CallInfo σ) :
+    List (String × String) :=
+  (callWritePlaces rd.referent args info).filterMap fun
+    | (ver, root, []) => some (ver, root)
+    | _ => none
+
+/-- The writes through references on an edge [REF-1, STATE-5]. A
+reference assignment can be among the acts taking a call's result.
+Resolve its holder and the call's actuals at the same source position. -/
+def SymEdge.referenceWrites {σ : StateSetting} (e : SymEdge σ) (f : SourceFn) : List (String × SPath) :=
+  let referent := referentAt f e.src.pos
+  let through := fun (acts : List (Act σ)) => acts.filterMap fun
+    | .through ref path _ _ =>
+      (targetOfActs referent acts ref).map fun (root, base) => (root, base ++ path)
+    | _ => none
+  through e.acts ++ e.call.toList.flatMap fun c =>
+    (callWritePlaces referent e.acts c.info).map (·.2) ++ through c.after
+
 -- spec CALL-6 0e3e423fa1cd6bb3
 /-- Recover the names given to a bound start's arguments by phase 0.
 Only that phase executes the argument acts. The join uses those names
@@ -87,7 +126,7 @@ def symEdgesOf {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (s
   | some s0 =>
     let s := s0.stmt
     let rd : ActReads σ :=
-      { names := scopeAt f pt.pos, refs := staticRefs f pt.pos, litTy := sp.litTy, exprTy := sp.exprTy f pt.pos }
+      { names := scopeAt f pt.pos, referent := referentAt f pt.pos, litTy := sp.litTy, exprTy := sp.exprTy f pt.pos }
     let fuel := s.tokens.length * 4 + 8
     let nm := fun (tag : String) => s!"{pt.pos}.{pt.phase} {tag}"
     let nm0 := fun (tag : String) => s!"{pt.pos}.0 {tag}"
@@ -106,7 +145,7 @@ def symEdgesOf {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (s
       match callInfoOf rd fuel dc nm (nm0 "result") (nm0 "call") with
       | some (acts, info) =>
         edge k q acts (some { info, after }) b
-          (if dc.enters then [] else holder.toList.map fun r => (info.result, r))
+          (wholeCallWrites rd acts info ++ (if dc.enters then [] else holder.toList.map fun r => (info.result, r)))
       | none => []
     let branches := fun (acts : List (Act σ)) (c : String) (blocks : Nat) =>
       edge 0 (enterWith f.body pt.pos 0) (acts ++ [.branch c true (nm "true")]) none (some true) [] ++
@@ -320,7 +359,7 @@ def symEdgesOf {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (s
         -- position.
         let inner : ActReads σ :=
           { rd with
-            names := (x, binder) :: rd.names, refs := (binder, state) :: rd.refs,
+            names := (x, binder) :: rd.names, referent := fun r => if r == binder then some state else rd.referent r,
             exprTy := sp.exprTy f (pt.pos ++ [0, 0]) }
         let guard : Option (List (Act σ)) := match atomicGuard? s with
           | some g => (exprActs prm sp src inner σ.truth fuel (nm "guard") g).map fun (gs, c) =>

@@ -249,8 +249,15 @@ ScopeTypeSources L3 open
 # #1271, piece 11's part 6: ViewOf
 ViewSources L3 open
 
-# #1272, piece 11's part 7: SuccessfulRoots
+# #1272 TypeProof/Roots.lean, piece 11's part 7. successfulRootsHold_of_parts
+# derives SuccessfulRootsHold from the following six open statements.
 SuccessfulRootsHold L3 open
+RootInstanceChecks L3 open
+WrittenConstsEvaluate L3 open
+RootArgumentsLiteral L3 open
+RootValuesConcrete L3 open
+RootFieldsConcrete L3 open
+RootCycleTransfer L3 open
 
 # #1263 TypeProof/ClosureWalk.lean, piece 14's part 2
 ClosureWalkExact L3 proved closureWalkExact
@@ -266,7 +273,7 @@ RootWalksDecide L3 open
 # for one program's declaration facts and written evaluation, including
 # pending signatures. Part 9 (#1341) applies entryConstChecks_of with
 # ConstApplicationSources (#1379), ModuleVerdictSources,
-# InventoryConditionsGiveOnce and written evaluation.
+# InventoryConditionsGiveOnce and WrittenConstsEvaluate (#1318).
 EntryConstChecks L3 open
 EntryFunctionChecks L3 open
 FullArgumentsRead L3 proved fullArgumentsRead
@@ -362,7 +369,7 @@ RowComparisonSound L4 proved rowComparisonSound
 SharedTargetsApart L4 proved sharedTargetsApart
 # Parts 5c4c1 to 5c4c5, OwnProofs/RowPrefixPositions.lean through RowPrefixes.lean
 RowPrefixPositions L4 proved rowPrefixPositions
-RowPrefixBindings L4 open
+RowPrefixBindings L4 proved rowPrefixBindings
 RowPrefixReferences L4 open
 RowPrefixWindows L4 proved rowPrefixWindows
 RowPrefixCorrespondence L4 open
@@ -620,7 +627,7 @@ MemberJoinLaunch L12 open
 # #1128 ConcurrencyProof/JoinAvailable.lean
 MemberJoinAvailable L12 open
 # #1129 ConcurrencyProof/JoinReduce.lean
-MemberJoinReduce L12 open
+MemberJoinReduce L12 proved memberJoinReduce
 # #1130 ConcurrencyProof/JoinReplay.lean
 MemberJoinReplay L12 open
 # #1131 ConcurrencyProof/JoinOrder.lean
@@ -815,3 +822,16 @@ OverlapStallSites L14 proved overlapStallSites_derived
 OverlapStallRunsOn L14 proved overlapStallRunsOn
 OverlapStallHostHistory L14 proved overlapStallHostHistory
 OverlapStallLaterMemberRuns L14 proved overlapStallLaterMemberRuns
+
+# #1222 StateAnswers.lean: chapter 7's questions answered by part L8's states
+ProvesHoldsOfCover L8 open
+
+# #1222 SecondCaseStatements.lean: the second whole program,
+# tests/conformance/cases/op4-pos-subscript-bound-by-caller-requirement.wf
+SecondCaseParses L14 open
+SecondCaseAccepted L14 open
+SecondCaseRequirementNeeded L14 open
+SecondCaseSafe L14 open
+SecondCaseEnds L14 open
+SecondCaseCovered L14 open
+SecondCaseOwnership L14 open
