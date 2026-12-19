@@ -1985,6 +1985,48 @@ private def sharedFileScope (entries : Bool) : NameScope :=
     ((expandArgsAt 8 sc none default [tyN "A"]).run' []).1.isSome
 #guard (expandArgs (sharedFileScope true) none default [tyN "A"]).1.isSome
 
+-- The other consumers of the same binding paths need all eight visits too.
+-- Interface lookup checks A's complete application before selecting a member.
+#guard
+  let sc := sharedFileScope false
+  match groupTarget sc none default (here "A") with
+  | some (.binding r b) => (bindingInterface sc r b).isSome
+  | _ => false
+
+-- TYPE-9 keeps the site of the type after the expanded function argument.
+#guard
+  let sc := sharedFileScope true
+  let c := callW (here "f") (cat 10 20) [] [tyN "A", tyP "u8"]
+  callTypeSites { sc, inv := Inventory.of [], bounds := [] } 0 c id == [(Ty.u8, c.site)]
+
+private def aRun : Modules.Path := ⟨.here, ["A", "run"]⟩
+
+-- FN-6 follows the selected entry of A.run to swap.
+#guard
+  let sc := sharedFileScope true
+  let edges := fnArgEdges sc (fun _ => pure (.fn (here "swap") none true)) 0 default 1 [.raw aRun []]
+  (edges.run' {}).head?.any (·.dst == .prel "swap")
+
+-- FN-4 reads A while expanding the list, or A.run while resolving a raw
+-- function. Give the fixture's swap the member signature for this comparison.
+-- The last actual in either list disagrees with fn work() -> unit.
+private def deepRefinement (group : Bool) : Bool :=
+  let sc := sharedFileScope true
+  let l3 := { sc.l3 with prelSig := fun n => if n == "swap" then some u8Sig else sc.l3.prelSig n }
+  let work : Generic := { name := "work", kind := "fn", fnSig := some unitSig }
+  let gs := if group then [u8Formal "first", work] else [work]
+  let receiver := NameScope.of sc.pr l3 sc.p sc.m sc.f (unitDecl "f" gs 100)
+  let site := cat 30 40
+  let args : List (TyW × Site) := if group then
+      [(tyN "A", cat 20 21), (.fnArg (here "box_new") 1 :: tyP "u8", site)]
+    else [([.fnArg aRun 0], site)]
+  match refineArguments { sc with l3 } receiver none args with
+  | [(.semantic, r)] => r.rule == "FN-4" && r.payload.head? == some "condition 1" && r.site == site
+  | _ => false
+
+#guard deepRefinement true
+#guard deepRefinement false
+
 /-! ## FN-2 report sites of condition 2 and nested condition 1 -/
 
 -- FN-2 conditions 1 and 2 are reported "at the call or the type that
