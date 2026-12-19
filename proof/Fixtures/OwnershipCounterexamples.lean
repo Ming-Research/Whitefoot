@@ -7200,9 +7200,10 @@ def pageUse (whole : Bool) (e : Ev T) : Bool :=
 #guard !callsTyped cells (pageLocal firstPage "Paged<u64>" pageAgain).prog
 #guard !callsTyped cells (pageLocal firstPage "Paged<u64>" pageTake).prog
 
-/-- A reference to a window's part `next` or `free` forms with no declared
-type of the cells: the part has the element's type, and a range of it needs
-a base that is no window [REF-4, TYPE-8]. -/
+/-- A reference to a window's part `next` or `free`. Typing admits it with
+the element's type alone (`callsTyped`). The judgment refuses it: a place that
+names a window's part is no program's to reference [TYPE-10], which
+`formationRejection` raises through `accessRejection`. -/
 def partLocal (t : T) (part : WinPart) : Lowered :=
   { prog := [{
       locals := [("w", "Slots<u64>", .own), ("r", t, .ref)]
@@ -7212,9 +7213,10 @@ def partLocal (t : T) (part : WinPart) : Lowered :=
         nd [.scopeExit [["w", "r"]]] [3],
         nd [retStatus 0] []] }] }
 
-#eval (["next", "free"].zip [WinPart.next, .free]).map fun (n, part) =>
-  (n, ["u64", "bool", "Slots<u64>", "Ring<u64>", "Paged<u64>", "Range<u64>", "Array<u64>"].map fun t =>
-    (t, callsTyped cells (partLocal t part).prog))
+#guard [WinPart.next, .free].all fun part =>
+  callsTyped cells (partLocal "u64" part).prog &&
+  ["bool", "Slots<u64>", "Ring<u64>", "Paged<u64>", "Range<u64>", "Array<u64>"].all fun t =>
+    !callsTyped cells (partLocal t part).prog
 
 /-- A window of one filled slot and one spare slot, so that its part `next`
 and its part `free` each select a slot. -/
@@ -7235,11 +7237,12 @@ def partAcrossTake (part : WinPart) : Lowered :=
         nd [.scopeExit [["w", "r", "x"]]] [5],
         nd [retStatus 0] []] }] }
 
-#eval (["next", "free"].zip [WinPart.next, .free]).map fun (n, part) =>
-  let L := partAcrossTake part
-  let r := checkRun L
-  (n, fitsTy cells "Slots<u64>" spareWindow, callsTyped cells L.prog, rejectionsOf L, premisesHold L,
-    r.exit, realizedThroughout r, r.rowStatements, r.of "realizes", r.of "RowEventsAgree")
+-- The judgment refuses the formation of the reference to the part, and the
+-- read through it after the end take.
+#guard [WinPart.next, .free].all fun part =>
+  fitsTy cells "Slots<u64>" spareWindow && callsTyped cells (partAcrossTake part).prog &&
+    rejectionsOf (partAcrossTake part) == ["TYPE-10 at node 1", "REF-2 at node 3"] &&
+    !premisesHold (partAcrossTake part)
 
 /-- A reference to the whole paged window survives the end take. After
 the slot is emptied, the length write is still to come [OP-10]. -/

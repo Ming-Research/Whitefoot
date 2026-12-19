@@ -4761,12 +4761,20 @@ part the judgment compares by other tests; it was judged not to give the
 fact (inferred, not proved). The soundness of the invalidation at the window
 (`RowInvalidationSound`) is unavailable to #1334's induction step, and #1139
 uses what #1334 delivers, so supplying it that way is circular. What remains
-for a location that ends in `next` or `free` is typing: `partLocal` in
-`Fixtures/OwnershipCounterexamples.lean` forms `&w.next` and `&w.free` of a
-`Slots<u64>` into a reference binding of each of seven declared types
-(`u64`, `bool`, `Slots<u64>`, `Ring<u64>`, `Paged<u64>`, `Range<u64>`,
-`Array<u64>`) and guards that `callsTyped` refuses every one, so a program
-that forms such a reference is not accepted with those types. The empty
+for a location that ends in `next` or `free` is the judgment itself:
+[TYPE-10] makes a place that names a window's part no program's to reference,
+and `formationRejection` raises it through `accessRejection`. `partLocal` and
+`partAcrossTake` in `Fixtures/OwnershipCounterexamples.lean` write the
+program that would hold such a reference across the end take: a `Slots<u64>`
+with a spare slot, `r = &w.next` (or `&w.free`), the end take of `w`, and a
+read through `r`. Typing admits the formation with the element's type `u64`
+alone (`callsTyped`; none of the six other declared types tried), and the
+model's judgment rejects the program, with `TYPE-10 at node 1` at the
+formation and `REF-2 at node 3` at the read. The program is therefore no
+counterexample. The fixture covers a reference formed by `formRef`; that
+every other formation refuses such a place too is read from
+`formationRejection`, which raises `accessRejection` on the formed place.
+The empty
 range at the window has no source yet, and `RowPopShares` stays open.
 
 ### Block E's corrections (#818)
