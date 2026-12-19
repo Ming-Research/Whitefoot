@@ -657,6 +657,14 @@ def pendingPlaces (ps : List Pending) : List Place :=
     | .endOfLife .. => none
     | .drop _ => none
 
+/-- Whether reference `x` selects a place strictly inside place `d`, or a
+range whose base lies under it: what a write of a new value at `d` would leave
+selecting the old contents [OP-12]. -/
+def Held.selectsInside (d : Place) : Held → Bool
+  | .owned _ => false
+  | .ref q => d.covers q && q != d
+  | .range q _ => d.covers q
+
 section
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
@@ -702,14 +710,31 @@ def WaitsHeldAt (R : Realized C P Ty) (m : Machine P) (g above : Frame P) : Prop
   ∃ fn r fa ja, R.nodeOf g.point = some (fn, r) ∧ R.nodeOf above.point = some (fa, ja) ∧
     waitsHeld R.tc R.prog R.pr m.store fn r g.act fa above.act above.dests = true
 
+/-- Frame `g` of `m`, with the frames `rest` below it, waits below frames
+that write the places `holes` on their return: no reference its state holds
+valid selects anything strictly inside one of them (`Held.selectsInside`), and
+each place the frame `above` it writes has that frame's function's result type
+where the store now lays it out, under the declarations of `g` and the frames
+below it (`typedAt`) [OP-12, FN-3]. The call that saves a place gives both,
+and the return that writes it reads both. -/
+def PendingHeld (R : Realized C P Ty) (m : Machine P) (g : Frame P) (rest : List (Frame P))
+    (holes : List Place) (above : Frame P) : Prop :=
+  (∃ fn j b a, R.nodeOf g.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ R.stateAt fn j = some a ∧
+    ∀ z ∈ a.holders, z.invalid = none → ∀ x, m.store.root? (.binding g.act z.name) = some x →
+      holes.all (fun d => !x.selectsInside d) = true) ∧
+  ∀ d ∈ above.dests, ∃ fa ja b t, R.nodeOf above.point = some (fa, ja) ∧ R.prog[fa]? = some b ∧
+    b.result = some t ∧ typedAt R.tc m.store (R.rootTy (g :: rest) m.store) t d = true
+
 /-- The frames of the stack `frames` below `above` wait on calls and agree,
 each but at the places `holes` the frames above it write on their return, and
-each holds what the frame above it may write (`WaitsHeldAt`). -/
+each holds what the frame above it may write (`WaitsHeldAt`) and keeps those
+places ready for their results (`PendingHeld`). -/
 def SuspendedAgree (R : Realized C P Ty) (m : Machine P) (frames : List (Frame P)) :
     List Place → Frame P → List (Frame P) → Prop
   | _, _, [] => True
   | holes, above, g :: rest =>
     R.FrameAgreesAt m frames g (holes ++ above.dests) [] ∧ R.WaitsHeldAt m g above ∧
+      R.PendingHeld m g rest (holes ++ above.dests) above ∧
       SuspendedAgree R m frames (holes ++ above.dests) g rest
 
 /-- A strand's frames agree: the running one, but at the places `releasing`
@@ -894,6 +919,16 @@ theorem waitsHeldAt_valuedAt {C P Ty : Type} [Code C P] [DecidableEq Ty]
   unfold WaitsHeldAt valuedAt
   rw [hs] <;> exact Iff.rfl
 
+/-- The pending places of a frame that waits are held at machine `x` under
+the valuations of machine `m` exactly when they are at a machine `y` of `x`'s
+store: the clause reads no valuation (`PendingHeld`). -/
+theorem pendingHeld_valuedAt {C P Ty : Type} [Code C P] [DecidableEq Ty]
+    {R : Realized C P Ty} {m x y : Machine P} {g above : Frame P} {rest : List (Frame P)}
+    {holes : List Place} (hs : y.store = x.store) :
+    (R.valuedAt m).PendingHeld x g rest holes above ↔ R.PendingHeld y g rest holes above := by
+  unfold PendingHeld valuedAt
+  rw [hs] <;> exact Iff.rfl
+
 /-- The frames that wait agree at machine `x` under the valuations of machine
 `m` exactly when they agree at a machine `y` of `x`'s store and trace that
 gives each of them `m`'s valuation, as a step keeps a waiting frame's
@@ -907,7 +942,7 @@ theorem suspendedAgree_valuedAt {R : Realized C P Ty} {m x y : Machine P} {frame
   | holes, above, g :: rest, hv => by
     simp only [SuspendedAgree]
     rw [frameAgreesAt_valuedAt hs ht (hv g List.mem_cons_self), waitsHeldAt_valuedAt hs,
-      suspendedAgree_valuedAt (frames := frames) hs ht _ g rest (fun g' hg' => hv g' (List.mem_cons_of_mem _ hg'))]
+      pendingHeld_valuedAt hs, suspendedAgree_valuedAt (frames := frames) hs ht _ g rest (fun g' hg' => hv g' (List.mem_cons_of_mem _ hg'))]
 
 end Realized
 

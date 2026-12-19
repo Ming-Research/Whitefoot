@@ -798,6 +798,26 @@ theorem waitsHeldAt_point {R : Realized C P Ty} {m : Machine P} {g f : Frame P} 
     exact h3
 
 omit [Code C P] in
+/-- A waiting frame keeps the places the frame above it writes alike when
+that frame moves to another node of its function: the clause reads only the
+frame above's function and saved destinations (`PendingHeld`). -/
+theorem pendingHeld_point {R : Realized C P Ty} {m : Machine P} {g f : Frame P} {rest : List (Frame P)}
+    {holes : List Place} {n : P} {fn j k : Nat}
+    (hj : R.nodeOf f.point = some (fn, j)) (hk : R.nodeOf n = some (fn, k)) :
+    R.PendingHeld m g rest holes { f with point := n } ↔ R.PendingHeld m g rest holes f := by
+  unfold Realized.PendingHeld
+  refine and_congr Iff.rfl ⟨fun h d hd => ?_, fun h d hd => ?_⟩
+  · obtain ⟨fa, ja, b, t, h1, h2, h3, h4⟩ := h d hd
+    have h1' : R.nodeOf n = some (fa, ja) := h1
+    rw [hk] at h1'
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj h1')
+    exact ⟨fn, j, b, t, hj, h2, h3, h4⟩
+  · obtain ⟨fa, ja, b, t, h1, h2, h3, h4⟩ := h d hd
+    rw [hj] at h1
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj h1)
+    exact ⟨fn, k, b, t, hk, h2, h3, h4⟩
+
+omit [Code C P] in
 /-- The frames that wait agree alike when the running frame above them moves
 to another node of its function. -/
 theorem suspendedAgree_point {R : Realized C P Ty} {m : Machine P} {frames : List (Frame P)} {f : Frame P}
@@ -806,7 +826,7 @@ theorem suspendedAgree_point {R : Realized C P Ty} {m : Machine P} {frames : Lis
     R.SuspendedAgree m frames holes { f with point := n } callers ↔ R.SuspendedAgree m frames holes f callers := by
   cases callers with
   | nil => simp [Realized.SuspendedAgree]
-  | cons g rest => simp only [Realized.SuspendedAgree, waitsHeldAt_point hj hk]
+  | cons g rest => simp only [Realized.SuspendedAgree, waitsHeldAt_point hj hk, pendingHeld_point hj hk]
 
 /-! ## The valuations across a step -/
 
@@ -1831,7 +1851,7 @@ private theorem suspended_same_roots {R : Realized C P Ty} {m : Machine P}
   | nil => exact fun h => h
   | cons g rest ih =>
     simp only [Realized.SuspendedAgree, Realized.FrameAgreesAt, eq]
-    exact fun h => ⟨h.1, h.2.1, ih _ _ h.2.2⟩
+    exact fun h => ⟨h.1, h.2.1, h.2.2.1, ih _ _ h.2.2.2⟩
 
 /-- While a transfer binds the parameters, its old state has no live
 own-mode binding beyond primitives. This follows from scope closure

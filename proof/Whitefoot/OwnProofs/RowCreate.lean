@@ -397,7 +397,7 @@ theorem stack_types {R : Realized C P Ty} {m : Machine P} {fs gs : List (Frame P
   | nil => trivial
   | cons g rest ih =>
     simp only [Realized.SuspendedAgree] at h ⊢
-    refine ⟨?_, h.2.1, ih _ _ h.2.2⟩
+    refine ⟨?_, h.2.1, h.2.2.1, ih _ _ h.2.2.2⟩
     unfold Realized.FrameAgreesAt
     rw [ht]
     exact h.1
