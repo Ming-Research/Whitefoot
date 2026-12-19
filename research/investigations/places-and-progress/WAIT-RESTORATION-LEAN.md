@@ -94,9 +94,16 @@ atomic statement on it.
 `plainGuardMatches` and `plainGuardEvaluates` check the same shapes without a
 call or a word read: the edge matches, the statement begins and the evaluator
 returns a value. Each refusal therefore comes from the call or the word read.
-Removing the `words` conjunct of the proposed row match, the test conjunct of
-the unguarded label or the refusal of `helper` and `word` in `GuardAdmitted`
-makes the theorem that names it fail.
+A mutated copy of the judgment shows that each refusal depends on its own
+premise. The copy drops the `words` conjunct of the row match, the test
+conjunct of the unguarded label, the refusal of `helper` and `word` in
+`GuardAdmitted`, and the evaluation requirement of the guard premise. The
+[proof run on it](https://github.com/Ming-Research/Whitefoot/actions/runs/50516687003)
+fails in `wordReadingGuardHasNoEdge`, `unguardedTestRefused`,
+`unadmittedGuardLabelRefused` and, through the generic guard-premise lemma,
+`callGuardLacksAgreement` and `wordTestGuardLacksAgreement`. The same run
+leaves `plainGuardMatches` and the evaluation facts passing. The unmutated
+revision passes [the same check](https://github.com/Ming-Research/Whitefoot/actions/runs/50516688523).
 
 What is still open. The headers are written by hand. No source program with a
 helper guard has been run through `atomicHeader`, so the claim that the row
