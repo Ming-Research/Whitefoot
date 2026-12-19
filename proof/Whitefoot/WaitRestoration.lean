@@ -141,7 +141,7 @@ def Action.Matches {P : Type} (view : Judgment P) (a b : P) (action : Action) (c
       (g = .none → header.test [] = .result true)
   | .atomicEnd next => continues next ∧ ∃ ty p change, action = .atomicExit ty p change
   | .join next | .joinOne _ next => continues next ∧ action = .join
-  | .start entry _ _ next => continues next ∧ ∃ args transfers, action = .start args transfers (view.owing entry)
+  | .start entry _ _ next _ => continues next ∧ ∃ args transfers, action = .start args transfers (view.owing entry)
   | .call entry _ _ resume => continues resume ∧
       ∃ retained, action = .call (view.mayWaitInternally entry) retained
         (view.callDuties a entry).1 (view.callDuties a entry).2
@@ -276,7 +276,7 @@ structure ModelAgreement {C P : Type} [Code C P] (c : C) (view : Judgment P)
         evalTest [o] (h.test []) m.store [] = .ok (test (meaning.guardArguments f.point f.act m.store) v, reads)
   transfers : ∀ (env : Env) m m' s, Reaches c env.unordered (Machine.start c) m →
     stepBy c env.unordered m s = some m' →
-    ∀ f entry args dest next, activeRow c m s f (.start entry args dest next) →
+    ∀ f entry args dest next walk, activeRow c m s f (.start entry args dest next walk) →
     ∀ actuals owed, (f.point, next, .start actuals owed (view.owing entry)) ∈ view.edges →
     ∀ pair ∈ actuals, ∃ o name,
       handleAt meaning m.store f.act pair.1 o ∧

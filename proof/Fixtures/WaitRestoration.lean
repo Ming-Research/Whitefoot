@@ -154,7 +154,7 @@ private def entersCountedBody (c : SourceCodeK) : Bool :=
 theorem firstCase_rows :
     createsZero firstCaseCode 0 64 cell = true ∧ entersCountedBody firstCaseCode = true ∧
       (match controlAt firstCaseCode (machineAfter firstCaseCode 4) [] with
-      | some (.start entry args _ _) => entry.fn == "wait_until_set" && handleArgument args "cell" ([], 0)
+      | some (.start entry args _ _ _) => entry.fn == "wait_until_set" && handleArgument args "cell" ([], 0)
       | _ => false) = true ∧
       holdsHandle (machineAfter firstCaseCode 9) cell ([], 0) = true ∧
       holdsState (machineAfter firstCaseCode 10) ([], 0) 64 1 = true ∧
@@ -196,7 +196,7 @@ theorem relay_rows :
       | _ => false) = true ∧
       (machineAfter relayCode 3).store.get? (.binding ([], 1) "cell") = some (.ref cell) ∧
       (match controlAt relayCode (machineAfter relayCode 5) [] with
-      | some (.start entry args _ _) => entry.fn == "relay" && handleArgument args "cell" ([], 0) &&
+      | some (.start entry args _ _ _) => entry.fn == "relay" && handleArgument args "cell" ([], 0) &&
           handleArgument args "total" ([], 1)
       | _ => false) = true ∧
       holdsState (machineAfter relayCode 11) ([], 0) 8 7 = true ∧
