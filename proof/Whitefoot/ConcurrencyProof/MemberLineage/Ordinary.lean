@@ -178,19 +178,20 @@ theorem Turn.pending (d : Turn c env last m n st) {p : Pending}
     simp only [pendingStep] at run
     split at run
     · cases run
-    · let b := m.emit st.id (activationEnd m.store act)
+    · let b := m.emit st.id (activationEnd m act)
       let t := { st with
         steps := st.steps + 1
         pending := ps
         completed := st.completed || (st.frames.isEmpty && ps.isEmpty) }
-      change n = commit (({ b with store := b.store.dropActivation act } : Machine P).setStrand t) [] at run
+      change n = commit ((b.dropActivation act).setStrand t) [] at run
       have q : Quiet st.origin [] m b := .emit _ _ _ (scopeKinds _ _)
       have pre := q.store d.state.roots
       obtain ⟨origin, gone⟩ : act.1 = st.origin ∧ act ∉ st.frames.map Frame.act := head
       have upd : Update m n t [] := by
         refine ⟨?_, d.present, by simp⟩
         rw [run]
-        simp only [commit, Machine.setStrand, q.strands, List.append_nil]
+        simp only [commit, Machine.setStrand, Machine.dropActivation, Machine.dropActivations,
+          q.strands, List.append_nil]
       have counts : ∀ x, n.counts x = m.counts x := by
         intro x
         rw [run]

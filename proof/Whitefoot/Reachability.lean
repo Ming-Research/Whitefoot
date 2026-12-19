@@ -393,7 +393,8 @@ theorem Safe.insert (h : Safe m) {i : ObjId} (lt : i.2 < (m.counts i.1).creation
 
 theorem emit_counts (m : Machine P) (y z : StrandId) (ks : List EvKind) (c : Counts) :
     (m.emit y ks).setCounts z c = (m.setCounts z c).emit y ks := by
-  cases he : m.record <;> simp [Machine.emit, Machine.setCounts, he] <;> rfl
+  cases he : m.record <;>
+    simp [Machine.emit, Machine.noteBindings, Machine.setCounts, Machine.originOf, Machine.strand?, he]
 
 theorem Safe.create (h : Safe m) {hs : List ObjId} {z : StrandId} {k : ObjKind}
     {w : Owned → List ObjId} {v : Owned} {p : Place}
@@ -663,12 +664,12 @@ theorem Safe.pending (h : Safe m) {p : Pending} {es : List Effect}
     split at ok
     · cases ok
     · cases ok
-      have g := h.emit st.id _ (StepWalk.quietExit m.store act)
-      let b := m.emit st.id (activationEnd m.store act)
-      have eq : ({ b with store := b.store.dropActivation act } : Machine P).strands = m.strands :=
+      have g := h.emit st.id _ (StepWalk.quietExit m act)
+      let b := m.emit st.id (activationEnd m act)
+      have eq : (b.dropActivation act).strands = m.strands :=
         Machine.emit_strands _ _ _
       refine h.enqueue (ps := []) hx hid eq ?_ ?_
-      · rw [add_nil, ← Machine.emit_strands m st.id (activationEnd m.store act)]
+      · rw [add_nil, ← Machine.emit_strands m st.id (activationEnd m act)]
         exact g.store (g.1.drop act)
       · intro i
         simp [hp, due]
