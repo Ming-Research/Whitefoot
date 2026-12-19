@@ -1,0 +1,171 @@
+name: Lean rebuild comparison
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  cold:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 34
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 206da0f989461d3ea93a97b75328dbd2bc71b8de
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        working-directory: proof
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lake" --version
+          "$HOME/.elan/bin/lean" --version
+      - name: Run the six stages and sample the build's memory
+        env:
+          WHITEFOOT_PROOF_BUILD_TIMEOUT: 1260
+          WHITEFOOT_CHECK_TIMEOUT: 900
+        run: |
+          git rev-parse HEAD HEAD:proof
+          nproc
+          test ! -d proof/.lake/build
+          python3 - <<'PY'
+          import collections, os, re, subprocess, time
+          from pathlib import Path
+
+          temp = Path(os.environ["RUNNER_TEMP"])
+          logs = temp / "logs"
+          driver = Path(".github/proof-check.sh").read_text()
+          mark = "        if ! sudo -n rmdir"
+          assert driver.count(mark) == 1
+          trial = temp / "trial.sh"
+          trial.write_text(driver.replace(mark, '''
+                  echo "Counters for $label"
+                  cat "$cg/memory.max" "$cg/memory.swap.max" "$cg/memory.peak"
+                  cat "$cg/memory.events"
+          ''' + mark))
+          start = time.monotonic()
+          peaks = {}
+          high = {}
+          with (temp / "report").open("w") as out:
+              run = subprocess.Popen(["bash", trial, logs], stdout=out, stderr=subprocess.STDOUT)
+              group = Path(f"/sys/fs/cgroup/whitefoot-proof-{run.pid}-proof-build")
+              while run.poll() is None:
+                  try:
+                      run.wait(timeout=0.5)
+                      break
+                  except subprocess.TimeoutExpired:
+                      pass
+                  try:
+                      current = int((group / "memory.current").read_text())
+                      stat = dict(row.split() for row in (group / "memory.stat").read_text().splitlines())
+                      procs = (group / "cgroup.procs").read_text().split()
+                  except FileNotFoundError:
+                      continue
+                  active = []
+                  for pid in procs:
+                      proc = Path("/proc") / pid
+                      try:
+                          status = (proc / "status").read_text()
+                          cmd = (proc / "cmdline").read_bytes().decode(errors="replace").split("\0")
+                      except (FileNotFoundError, ProcessLookupError, PermissionError):
+                          continue
+                      name = next((s for s in cmd if s.endswith(".lean")), Path(cmd[0]).name)
+                      mem = {k: int(v) // 1024 for k, v in re.findall(r"^(RssAnon|VmHWM|VmRSS):\s+(\d+)", status, re.M)}
+                      if not mem:
+                          continue
+                      anon = mem.get("RssAnon", 0)
+                      active.append((anon, mem.get("VmRSS", 0), name))
+                      peaks[name] = max(peaks.get(name, 0), mem.get("VmHWM", 0))
+                  for key, n in [("current", current), ("anon", int(stat["anon"]))]:
+                      if key not in high or n > high[key][0]:
+                          high[key] = (n, round(time.monotonic() - start, 1),
+                                       [int(stat[k]) // 2**20 for k in ("anon", "file", "kernel")],
+                                       sorted(active, reverse=True)[:8])
+          print("High points (bytes, seconds, anon/file/kernel MiB, active anon/RSS MiB and source)", high)
+          print("Sampled process high water marks (MiB)", sorted(peaks.items(), key=lambda x: -x[1])[:12])
+          report = (temp / "report").read_text()
+          for line in report.splitlines():
+              if re.match(r"^(model name|proof-check:|== END|== (OVER )?BUDGET|real |user |sys |coverage of |theorems:|conformance:|runs:|relations:|states:|syntax:|info: StandardAxioms)", line):
+                  print(line)
+          stages = (logs / "stages").read_text().splitlines()
+          print(stages, "driver exit", run.returncode)
+          if run.returncode:
+              print("\n".join(line for line in report.splitlines() if re.search(r"error:|failed|STOP ", line))[:4000])
+              print(report[-1200:])
+              raise SystemExit(run.returncode)
+          assert stages == [f"proof-{label} 0" for label in ("coverage", "build", "theorems", "conformance", "runs", "syntax")]
+          jobs = re.findall(r" Built (\S+) \((\d+(?:\.\d+)?)(m?s)\)", report)
+          built = {m for m, _, _ in jobs if ":" not in m}
+          print("Built", collections.Counter(m.split(".")[0] for m in built))
+          print("Native jobs", collections.Counter(m.partition(":")[2] for m, _, _ in jobs if ":" in m))
+          print("Longest jobs", sorted(((float(t) / (1000 if u == "ms" else 1), m) for m,t,u in jobs), reverse=True)[:12])
+          print("Walk modules", sorted(m for m in built if m.startswith("Fixtures.OwnershipAtomicRealizesWalk")))
+          bad = []
+          readings = re.findall(r"^Counters for (\S+)\n(\d+)\n(\d+)\n(\d+)$", report, re.M)
+          for stage, cap, swap, peak in readings:
+              spare = (int(cap) - int(peak)) / 2**20
+              print(f"{stage} cap {cap} peak {peak} swap {swap} spare {spare:.2f} MiB")
+              if int(swap) or not int(peak) or spare < 2048:
+                  bad.append(stage)
+          assert len(readings) == 6 and len(high) == 2 and peaks
+          for event in ("max", "oom", "oom_kill"):
+              values = re.findall(rf"^{event} (\d+)$", report, re.M)
+              print(event, values)
+              assert values == ["0"] * 6
+          if bad:
+              print("Insufficient headroom in control", bad)
+              (temp / "unsafe-margin").touch()
+          PY
+      - name: Keep the completed control for independent replays
+        run: |
+          test -s proof/.lake/whitefoot-sources
+          out="$RUNNER_TEMP/seed"
+          mkdir "$out"
+          git rev-parse HEAD HEAD:proof > "$out/source"
+          tar -C proof --zstd -cf "$out/products.tar.zst" .lake
+          (cd "$out" && sha256sum products.tar.zst | tee products.sha256 && du -h products.tar.zst)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: control
+          path: ${{ runner.temp }}/seed
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: control-logs
+          path: ${{ runner.temp }}/logs
+      - name: Require the memory margin
+        run: test ! -e "$RUNNER_TEMP/unsafe-margin"
+
+  entries:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 6fcc83c082d760f638d389fd9527a8ff591d8634
+          persist-credentials: false
+          sparse-checkout: proof
+      - uses: actions/cache/restore@v4
+        id: main
+        with:
+          path: proof/.lake
+          lookup-only: true
+          key: proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-${{ hashFiles('proof/**/*.lean', '!proof/.lake/**') }}
+          restore-keys: |
+            proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-
+      - uses: actions/cache/restore@v4
+        id: work
+        with:
+          path: proof/.lake
+          lookup-only: true
+          key: fast-proof-v1-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-w1272-
+      - name: Report which original entries remain visible
+        env:
+          MAIN_KEY: ${{ steps.main.outputs.cache-primary-key }}
+          MAIN_MATCH: ${{ steps.main.outputs.cache-matched-key }}
+          WORK_MATCH: ${{ steps.work.outputs.cache-matched-key }}
+        run: |
+          echo "main requested $MAIN_KEY matched $MAIN_MATCH"
+          echo "work matched $WORK_MATCH"
