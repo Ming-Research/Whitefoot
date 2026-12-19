@@ -1,0 +1,52 @@
+name: W1444 repeated conversion control
+
+on:
+  push:
+    branches: ['wf-try/**']
+
+permissions:
+  contents: read
+
+jobs:
+  negative-control:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch locked compiler dependencies
+        run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: Convert the original at every successful alternative
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path('compiler/src/driver/tests/relation_formation.rs')
+          source = path.read_text()
+          before = '            let original = original.get_or_insert_with(|| normalize_original(here));'
+          after = '''            if std::env::var_os("WF1444_REPEAT_CONVERSION").is_some() {
+                original = None;
+            }
+            let original = original.get_or_insert_with(|| normalize_original(here));'''
+          if source.count(before) != 1:
+              raise SystemExit('missing or ambiguous mutation site')
+          path.write_text(source.replace(before, after))
+          PY
+      - name: Check that repeated conversion fails and the shipped behaviour passes
+        run: |
+          set -euo pipefail
+          test_name=driver::tests::relation_formation::site_comparison_normalizes_the_original_only_when_needed
+          perl .github/run-check.pl compiler/test-build-unit cargo test \
+            --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib --no-run
+          perl .github/run-check.pl --row compiler/test-unit-shard shipped-behaviour \
+            cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline \
+            --lib "$test_name" -- --exact
+          status=0
+          log="$RUNNER_TEMP/repeat-conversion.log"
+          perl .github/run-check.pl --row compiler/test-unit-shard WF1444_REPEAT_CONVERSION \
+            env WF1444_REPEAT_CONVERSION=1 cargo test --manifest-path compiler/Cargo.toml \
+            --profile gate --locked --offline --lib "$test_name" -- --exact \
+            > "$log" 2>&1 || status=$?
+          tail -30 "$log"
+          test "$status" = 101
+          grep -Fx "test $test_name ... FAILED" "$log"
+          grep -F 'normalize once for the record with successful alternatives' "$log"
