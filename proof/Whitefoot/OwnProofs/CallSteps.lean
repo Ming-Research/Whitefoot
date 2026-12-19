@@ -183,7 +183,7 @@ private theorem entry_pair {b : Body Ty} {args : List (String × Held)} {x : Str
 
 private theorem refValid_bind (h : History) (s o : StrandId) (r x : Root)
     (ts : List Place) (base : Option Place) (hv : refValid h r = true ∨ x = r) :
-    refValid (h.push ⟨s, .refBind x ts base, o⟩) r = true := by
+    refValid (h.push ⟨s, .refBind x ts base, o, false⟩) r = true := by
   by_cases hx : x = r
   · subst x
     simp only [refValid, refValidWith, Creation.last_push, beq_self_eq_true, ↓reduceIte,
@@ -198,7 +198,7 @@ private theorem refValid_bind (h : History) (s o : StrandId) (r x : Root)
     | none => simp [refValid, refValidWith, hb] at valid
     | some b =>
       obtain ⟨i, ps, start⟩ := b
-      exact Creation.valid_push hb valid ⟨s, .refBind x ts base, o⟩ (by simp [Creation.last_push, hx])
+      exact Creation.valid_push hb valid ⟨s, .refBind x ts base, o, false⟩ (by simp [Creation.last_push, hx])
         (by intro ev he; cases he)
 
 private theorem history_cons (h : History) (e : Event) (es : List Event) :
@@ -4154,7 +4154,7 @@ private theorem EarlierRefs.endValid {m : Machine P} {act : ActId}
       rw [history_cons]
       simp
     rw [List.map_cons, List.map_nil, one]
-    apply Creation.valid_push last hv ⟨s, .scopeEnd (a :: roots), m.originOf s⟩
+    apply Creation.valid_push last hv ⟨s, .scopeEnd (a :: roots), m.originOf s, false⟩
       (by simp [Creation.last_push])
     intro ev hit
     change some (.scopeEnd (a :: roots) : InvEv Place Root) = some ev at hit
@@ -6489,7 +6489,7 @@ omit [Code C P] [DecidableEq Ty] in
 private theorem EarlierRefs.writeValid {n : Nat} {u : Store} {tr : History} {d : Place}
     (hr : EarlierRefs n u) (hd : ¬RootBelow n d.root)
     (view : BelowView n u m'.store) (safe : Creation.Safe m')
-    (s a : StrandId) (ht : m'.trace = tr.push ⟨s, Creation.written d, a⟩) :
+    (s a : StrandId) (ht : m'.trace = tr.push ⟨s, Creation.written d, a, false⟩) :
     KeepsHeldValid n u tr m'.trace := by
   intro r below w ts hw targets valid
   obtain ⟨i, last⟩ := recordedHolder safe ((view.root r below).trans hw) targets
@@ -6506,7 +6506,7 @@ omit [Code C P] [DecidableEq Ty] in
 private theorem resultTrace {ended : Machine P} {d : Place}
     (recOn : ended.record = true)
     (trace : m'.trace = (ended.emit s [.access { kind := .write, place := d }]).trace) :
-    m'.trace = ended.trace.push ⟨s, Creation.written d, ended.originOf s⟩ := by
+    m'.trace = ended.trace.push ⟨s, Creation.written d, ended.originOf s, false⟩ := by
   rw [trace]
   change (ended.emit s [Creation.written d]).trace = _
   simp only [Machine.emit, recOn, ↓reduceIte, List.map_cons, List.map_nil, history_cons]

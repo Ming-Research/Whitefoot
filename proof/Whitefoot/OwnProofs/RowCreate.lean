@@ -1556,7 +1556,7 @@ theorem write_valid {d : Place} {r : Root} {i : Nat} (hb : lastBind t r = some (
 
 theorem Protected.write {r : Root} {i : Nat} (p : Protected o act name ts base)
     (hb : lastBind t r = some (i, ts, base)) (hv : refValid t r = true) (s a : StrandId) :
-    refValid (t.push ⟨s, written (Place.binding act name), a⟩) r = true := by
+    refValid (t.push ⟨s, written (Place.binding act name), a, false⟩) r = true := by
   apply write_valid hb hv
   · intro x hx
     rcases p with ha | ⟨rfl, _⟩
@@ -1979,6 +1979,7 @@ theorem selected_whole (sel : locHolds tc val u act (.path (wholeOf name)) ts ba
   simpa [locHolds, locSelects, wholeOf, concretize, rootSel, Loc.boundedAt,
     Loc.known, boundedIn, shapedAlong] using sel
 
+omit [DecidableEq Ty] in
 theorem Destination.whole (dest : Destination tc rootTy b out act name ty) :
     WholeTargets tc val u act out name := by
   intro z hz hv l hl
@@ -2086,7 +2087,7 @@ theorem holder {after : History} (dest : Receiver rootTy b out act name ty)
     (resultFit : fitsTy tc ty value = true) (paths : WholeTargets tc val u act out name)
     (before : frameAgrees tc val u t rootTy b act [Place.binding act name] [] out = true)
     (s a : StrandId) (trace : after = createdTrace t s a o (Place.binding act name) ∨
-      after = t.push ⟨s, written (Place.binding act name), a⟩)
+      after = t.push ⟨s, written (Place.binding act name), a, false⟩)
     (z : Holder Ty) (hm : z ∈ out.holders) (hv : z.invalid = none) :
     holderTyped tc v rootTy b act z = true ∧
     ∃ x ts, v.root? (.binding act z.name) = some x ∧ x.targets = some ts ∧
@@ -2133,7 +2134,7 @@ theorem agrees {after : History} (dest : Receiver rootTy b out act name ty)
     (resultFit : fitsTy tc ty value = true) (paths : WholeTargets tc val u act out name)
     (before : frameAgrees tc val u t rootTy b act [Place.binding act name] [] out = true)
     (s a : StrandId) (trace : after = createdTrace t s a o (Place.binding act name) ∨
-      after = t.push ⟨s, written (Place.binding act name), a⟩) :
+      after = t.push ⟨s, written (Place.binding act name), a, false⟩) :
     frameAgrees tc val v after rootTy b act [] [] out = true := by
   have kept := h.holder dest resultFit paths before s a trace
   simp only [frameAgrees, refsTyped, fitsIn, Bool.and_eq_true] at before ⊢
