@@ -496,9 +496,9 @@ private def makeT := makeDecl { name := "T" } (tyN "T")
 #guard inspect (caller makeT arrayW) (arrayU8.toTyRef 0) [refused makeT.site .result]
 #guard inspect (caller makeT boxedW) (boxed.toTyRef 0) []
 
-/-! OP-17 and PRE-1 are inputs to typing. Change only the supplier of
-the result. The template cannot mention Hidden, even below a fixed head.
-The caller can supply it for T. -/
+/-! OP-17 is an input to typing, and PRE-1 is the prelude's one record.
+Change only the supplier of an operation's result. The template cannot
+mention Hidden, even below a fixed head. The caller can supply it for T. -/
 
 private def hidden : ItemView :=
   .decl { kind := .struct, name := "Hidden", site := cat 10 20,
@@ -527,36 +527,36 @@ private def opGiving (t : Ty) : L3Params :=
 private def slotsProgram (t : TyW) :=
   constructed [hidden, mainWith [callStmt "slots_new" [t, cTerm (.num 4)] 800]]
 
-private def slotsGiving (t : TyW) : L3Params :=
-  { l3Fixture with prelSig := fun n => (l3Fixture.prelSig n).map fun sig =>
-    if n == "slots_new" then { sig with results := [{ name := "result", ty := t }] } else sig }
-
 #guard inputs l3Fixture (slotsProgram (tyP "u8"))
-#guard !(inputs (slotsGiving (tyN "Hidden")) (slotsProgram (tyP "u8")))
-#guard !(inputs (slotsGiving (tyN "Option" [tyN "Hidden"])) (slotsProgram (tyP "u8")))
 #guard inputs l3Fixture (slotsProgram (tyN "Hidden"))
 #guard retained (slotsProgram (tyN "Hidden")) (Ty.prelude "Slots" [hiddenTy] [.lit 4])
 #guard runProbe (slotsProgram (tyN "Hidden")) == .accept
 
--- A malformed PRE-1 signature still gives Slots<u8, 4>. No integer
--- range could justify the written 4 at a receiver of type unit.
-private def badReceiver : L3Params :=
-  { l3Fixture with prelSig := fun n => (l3Fixture.prelSig n).map fun sig =>
-    if n == "slots_new" then
-      { sig with generics := sig.generics.map fun g =>
-        if g.kind == "const" then { g with ty := tyP "unit" } else g }
-    else sig }
+/-- The result check of main's call of slots_new, on the record's
+signature with its result written as `t`. No program selects another
+prelude, so a wrong result goes to the check itself. -/
+private def slotsResults (t : Option TyW) : Bool :=
+  let p := slotsProgram (tyP "u8")
+  let inv := Inventory.ofProgram fixtureParams l3Fixture p
+  ((moduleDecls p bundleModule).filter (·.2.name == "main")).any fun (f, d) =>
+    let cx := (typeDecl (NameScope.of fixtureParams l3Fixture p bundleModule f d) inv).2
+    (l3Fixture.prelSig "slots_new").any fun sig =>
+      let sig := match t with
+        | some t => { sig with results := [{ name := "result", ty := t }] }
+        | none => sig
+      preludeResults cx "slots_new" (cat 800 825) sig
 
+#guard slotsResults none
+#guard !(slotsResults (some (tyN "Hidden")))
+#guard !(slotsResults (some (tyN "Option" [tyN "Hidden"])))
+
+-- CONST-1 reads the receiver of the written 4 from slots_new's record,
+-- whose const parameter is a u64.
 #guard
   let p := slotsProgram (tyP "u8")
-  let typed := p.typed fixtureParams badReceiver
-  moduleStaged fixtureParams badReceiver typed bundleModule == [] &&
-    (typesOf typed mainInst).contains ((Ty.prelude "Slots" [Ty.u8] [.lit 4]).toTyRef 0) &&
-    (moduleDecls p bundleModule).any fun (f, d) =>
-      let sc := NameScope.of fixtureParams badReceiver p bundleModule f d
-      (d.constSlots sc).any fun a => a.receiver == some Ty.unit && a.value.spelling == "4"
-
-#guard !(inputs badReceiver (slotsProgram (tyP "u8")))
+  (moduleDecls p bundleModule).any fun (f, d) =>
+    let sc := NameScope.of fixtureParams l3Fixture p bundleModule f d
+    (d.constSlots sc).any fun a => a.receiver == some Ty.u64 && a.value.spelling == "4"
 
 example : resultTemplate (Inventory.of []) 1 1 (Ty.prelude "Slots" [.param 0] [.param 0]) = true := by decide
 example : resultTemplate (Inventory.of []) 0 1 (Ty.prelude "Slots" [.param 0] [.param 0]) = false := by decide
