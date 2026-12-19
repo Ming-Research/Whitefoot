@@ -762,7 +762,6 @@ private theorem TypedLocation.extend (h : TypedLocation tc val s rt act G l sel)
     (fresh : steps.foldl (fun o a => o.bind fun x => RowEdit.freshStep tc val s rt x a) (some sel) = some out) :
     TypedLocation tc val s rt act G (l.extend steps) out := by
   have formed := RowEdit.fresh_fold steps _ fresh
-  have typed := fresh_bases steps _ fresh
   refine ⟨h.selection.extend nd formed, ?_, ?_, ?_⟩
   · cases l with
     | path p =>
