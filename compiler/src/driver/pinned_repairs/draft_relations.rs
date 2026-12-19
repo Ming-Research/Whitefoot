@@ -10,6 +10,19 @@ use super::RepairPair;
 
 pub(super) const DRAFT_RELATIONS: &[RepairPair] = &[
     RepairPair {
+        name: "draft-pending-spawn-result.wf",
+        rejected: super::proof_place_spellings::PENDING.rejected,
+        rule: "REL-5",
+        sentences: &[
+            "]: RelationNotFormed\n",
+            "\n  condition: 1\n",
+            "\n  reason: PendingSpawnResult\n",
+            "\n  binding: pending\n",
+            "\n  mechanical_fix: a proof does not join a spawned call. Use its result in the proof only where executable code has joined it, moving a local invariant immediately before that statement if its other operands are available there\n",
+        ],
+        repaired: super::proof_place_spellings::PENDING.repaired,
+    },
+    RepairPair {
         name: "draft-relation-product.wf",
         rejected: include_bytes!(
             "../../../../tests/conformance/cases/range1-neg-define-nonlinear-requirement-index.wf"

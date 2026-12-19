@@ -1,5 +1,6 @@
 import Whitefoot.OwnProofs.Consequences
 import Whitefoot.OwnProofs.Joins
+import Whitefoot.OwnProofs.SuffixOverlap
 
 /-!
 # Part L4, block G, part 2. First-event places [REF-1, REF-2, OWN-17]
@@ -433,7 +434,19 @@ theorem event_ready {prog : Program Ty} {fn : Nat} {e : Ev Ty}
     split at h
     · contradiction
     · exact (access (by assumption)).place
-  | storeRef | scopeExit | transfer => simp [Ev.places] at hp
+  | start _ args _ =>
+    obtain ⟨l, hl, he⟩ := List.mem_filterMap.mp hp
+    apply Ready.place
+    apply (leaves c a args).2 h p
+    exact List.mem_filterMap.mpr ⟨l, hl, by cases l <;> exact he⟩
+  | handle x q =>
+    obtain rfl := List.mem_singleton.mp hp
+    exact (access (by simpa [evStep] using h)).place
+  | atomicBegin x q gd =>
+    obtain rfl := List.mem_singleton.mp hp
+    simp only [evStep, List.append_eq_nil_iff] at h
+    exact (access (by simpa using h.1)).place
+  | storeRef | scopeExit | transfer | join | joinOne | atomicEnd => simp [Ev.places] at hp
 
 end FirstEvent
 
@@ -476,8 +489,9 @@ theorem Declared.restrict (h : Declared b a) (hs : Restricts a s) : Declared b s
   rw [← he]
   exact h y hy
 
-theorem Declared.bindRef (h : Declared b a) {x : String} (hx : b.isRef x = true) (ls : List (Loc Ty)) :
-    Declared b (a.bindRef x ls) := by
+theorem Declared.bindRef (h : Declared b a) {x : String} (hx : b.isRef x = true) (ls : List (Loc Ty))
+    (subjects : List (Loc Ty × RPlace Ty) := []) :
+    Declared b (a.bindRef x ls subjects) := by
   intro g hg
   rcases List.mem_append.mp hg with hm | hm
   · exact h g (List.mem_filter.mp hm).1
@@ -550,7 +564,7 @@ theorem Declared.form (h : Declared b a) (c : Ctx Ty) {x : String} (hx : b.isRef
   unfold formRef
   split
   · exact h
-  · exact h.bindRef hx _
+  · exact h.bindRef hx _ (lengthSubjects a p)
 
 theorem Declared.event {prog : Program Ty} {fn : Nat} {c : Ctx Ty} (h : Declared c.body a)
     (e : Ev Ty) (ht : evTyped c.tc prog fn c.body e = true) : Declared c.body (evStep c a e).1 := by
@@ -576,7 +590,16 @@ theorem Declared.event {prog : Program Ty} {fn : Nat} {c : Ctx Ty} (h : Declared
   | swap p q =>
     simp only [evStep]
     split <;> first | exact h | exact (h.write c p).write c q
-  | read | test | storeRef | branch | transfer => exact h
+  | read | test | storeRef | branch | transfer | join => exact h
+  | start _ args _ => exact h.restrict (leaves c a args).1
+  | joinOne x => exact h.write c (wholeOf x)
+  | handle x _ => exact h.write c (wholeOf x)
+  | atomicBegin x q gd =>
+    simp only [evStep]
+    apply h.bindRef
+    simp only [evTyped] at ht
+    split at ht <;> first | contradiction | rename_i t u hx _; simp [Body.isRef, hx]
+  | atomicEnd x => exact h.restrict ((Restricts.refl a).invalidate c _ _)
   | formRef x p =>
     apply h.form
     simp only [evTyped] at ht
@@ -596,10 +619,12 @@ theorem Declared.event {prog : Program Ty} {fn : Nat} {c : Ctx Ty} (h : Declared
     · unfold selectRef
       apply Joins.fold_inv (Declared c.body) h
       rintro s hs ⟨x, i⟩ hm
-      apply hs.bindRef
-      simp only [evTyped] at ht
+      apply hs.bindRef (subjects := _)
+      simp only [evTyped, Bool.and_eq_true] at ht
+      obtain ⟨_, ht⟩ := ht
       split at ht
-      · have hx := List.all_eq_true.mp ht (x, i) hm
+      · try simp only [Bool.and_eq_true] at ht
+        have hx := List.all_eq_true.mp ht.2 (x, i) hm
         split at hx
         · rename_i t hd
           simp [Body.isRef, hd]
@@ -626,11 +651,18 @@ theorem DeclaredNames.join {xs ys : List (Holder Ty)} (hx : DeclaredNames b xs) 
   · obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hr
     exact hy g (List.mem_filter.mp hg).1
 
-theorem DeclaredNames.enter {xs : List (Holder Ty)} (hx : DeclaredNames b xs) (j : Nat)
-    (ys : List (Holder Ty)) : DeclaredNames b (enterHolders j xs ys) := by
+theorem DeclaredNames.enter {xs : List (Holder Ty)} {live : List String} (hx : DeclaredNames b xs) (j : Nat)
+    (ys : List (Holder Ty)) : DeclaredNames b (enterHolders j live xs ys) := by
   intro h hm
   obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hm
   split <;> exact hx g hg
+
+theorem DeclaredNames.atHeader {xs : List (Holder Ty)} (hx : DeclaredNames b xs) (k : Nat)
+    (rb : List String) : DeclaredNames b (xs.map (Holder.atHeader k rb)) := by
+  intro h hm
+  obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hm
+  rw [Holder.atHeader_name]
+  exact hx g hg
 
 theorem input {c : Ctx Ty} {ps : List (AState Ty)} (hn : c.body.boundNames.Nodup)
     (hs : ∀ s ∈ ps, Declared c.body s) (summary : List (Holder Ty)) :
@@ -646,9 +678,9 @@ theorem input {c : Ctx Ty} {ps : List (AState Ty)} (hn : c.body.boundNames.Nodup
       exact ha.join (hs t (List.mem_cons_of_mem _ ht))
   unfold passInput
   split
-  · exact DeclaredNames.enter (entry hn) _ _
+  · exact DeclaredNames.enter (DeclaredNames.atHeader (entry hn) _ _) _ _
   · simp only [Declared]
-    split <;> first | exact hj.enter _ _ | exact hj
+    split <;> first | exact (hj.atHeader _ _).enter _ _ | exact hj
 
 theorem declared_at {prog : Program Ty} {tc : TypeCells Ty} {pr : Nat → Query Ty → Bool} {fn j : Nat}
     (hn : namesFormed prog = true) (ht : callsTyped tc prog = true) (hb : prog[fn]? = some b)
@@ -724,14 +756,39 @@ theorem owned_targets {held : Held} {ts : List Place} {x : String}
 omit [DecidableEq Ty] in
 theorem exact_selection {held : Held} {ts : List Place} {p : RPlace Ty}
     (ht : held.targets = some ts) (hl : locHolds tc v store act (.path p) ts held.base = true) :
-    concretize tc v store act p = held.sel? := by
+    ∃ x walk, held.sel? = some x ∧ concretize tc v store act p = some walk ∧ x.IsPrefix walk := by
   have hs := (Bool.and_eq_true_iff.mp hl).1
   simp only [locSelects] at hs
   cases hc : concretize tc v store act p with
   | none => simp [hc] at hs
   | some sel =>
-    cases held <;> cases ht <;> cases sel <;>
-      simp [Held.base, hc] at hs <;> simp [Held.sel?, hs]
+    cases held with
+    | owned => cases ht
+    | ref q =>
+      cases ht
+      exact ⟨.one q, sel, rfl, rfl, Sel.matchesCapture_prefix (by simpa [hc, Held.base, Sel.places,
+        Sel.base?] using hs)⟩
+    | range b es =>
+      have eq : es = ts := Option.some.inj ht
+      subst ts
+      exact ⟨.elems b es, sel, rfl, rfl, Sel.matchesCapture_prefix (by simpa [hc, Held.base,
+        Sel.places, Sel.base?] using hs)⟩
+
+omit [DecidableEq Ty] in
+private theorem extend_prefix (rest : List (StepR Ty)) {x walk y : Sel}
+    (hp : x.IsPrefix walk) (hr : rest.foldl (ovStep tc v store) (some x) = some y) :
+    ∃ z, rest.foldl (ovStep tc v store) (some walk) = some z ∧ y.IsPrefix z := by
+  induction rest generalizing x walk with
+  | nil => cases hr; exact ⟨walk, rfl, hp⟩
+  | cons s ss ih =>
+    simp only [List.foldl_cons, ovStep, Option.bind_some] at hr ⊢
+    cases h : selStep tc v store x s with
+    | none => rw [h, ov_none] at hr; contradiction
+    | some u =>
+      obtain ⟨z, hz, pre⟩ := selStep_prefix hp h
+      rw [h] at hr
+      rw [hz]
+      exact ih pre hr
 
 /-- Even if an event has another referent step, that step cannot
 redirect the selection. At a root the original target holds an owned
@@ -781,13 +838,16 @@ theorem extend_selection {held : Held} {ts : List Place} {x : String} {l : Loc T
     concretizesB tc v store act (l.extend rest) q = true := by
   cases l with
   | path p =>
-    have hc : concretize tc v store act (p.extend rest) = some sel := by
+    obtain ⟨x, walk, hx, hc, hp⟩ := exact_selection ht hl
+    rw [hx] at hr
+    obtain ⟨z, hz, pre⟩ := extend_prefix rest hp hr
+    have full : concretize tc v store act (p.extend rest) = some z := by
       unfold concretize RPlace.extend
       rw [List.foldl_append]
-      change rest.foldl (ovStep tc v store) (concretize tc v store act p) = some sel
-      rw [exact_selection ht hl]
-      exact hr
-    simp [Loc.extend, concretizesB, hc, hq]
+      change rest.foldl (ovStep tc v store) (concretize tc v store act p) = some z
+      rw [hc]
+      exact hz
+    simp [Loc.extend, concretizesB, full, pre.places_subset hq]
   | cover anchor tag suf =>
     have hs : ovPlaces held.sel? = ts := by cases held <;> cases ht <;> rfl
     have hu := covered_fold tc v store ts (owned_targets hf ht) rest held.sel? hs
