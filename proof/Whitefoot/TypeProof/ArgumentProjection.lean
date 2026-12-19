@@ -4,8 +4,9 @@ import Whitefoot.TypeProof.BindingApplications
 /-! # Every FN-3 expansion gives the checker's projections
 
 Only a binding entry changes the site and starts a new list of raw
-function arguments in the declaring scope. The path length bounds these
-visits, while each raw function consumes a token from its enclosing list.
+function arguments in the declaring scope. A reading that avoids the
+bindings on the path (`Avoids`) bounds these visits by the path length,
+while each raw function consumes a token from its enclosing list.
 -/
 
 namespace Kernel.L3.ExpansionMemo
@@ -18,9 +19,16 @@ variable {sc src dst : NameScope} {pt : Point} {s : Site} {d : Nat}
   {q target : Modules.Path} {r : DeclRef} {b : DeclView} {items : List TyW}
   {w : TyW} {xs es : List Argument} {as : List XArg}
 
-private def Complete (sc : NameScope) (pt : Point) (s : Site) (ws : List TyW)
-    (xs : List Argument) : Prop :=
-  ∀ d stack, Path sc stack d → Room sc stack ws xs → Reads d sc pt s stack ws xs
+/-- A binding name's argument list as the checker reads it. -/
+private def Binds (d : Nat) (sc : NameScope) (pt : Point) (s : Site) (stack : List BindingKey)
+    (ws : List TyW) (xs : List Argument) : Prop :=
+  ∀ q r b, ws = [[.name q 0]] → groupTarget sc pt s q = some (.binding r b) →
+    ∀ m, Good sc stack m → ∃ as m', (bindingArgsAt d sc r b).run m = (some as, m') ∧
+      Good sc stack m' ∧ Done as xs
+
+private def Complete (stack : List BindingKey) (sc : NameScope) (pt : Point) (s : Site)
+    (ws : List TyW) (xs : List Argument) : Prop :=
+  ∀ d, Path sc stack d → Reads d sc pt s stack ws xs ∧ Binds d sc pt s stack ws xs
 
 private theorem projected (h : NoFunctions xs) :
     Done ((project xs).map TArg.toXArg) xs := by
@@ -66,13 +74,11 @@ private theorem binding (loc : scopeOf sc r b = some src)
     (kinds : xs.map (some ·.kind) = interfacePositions dst.d)
     (members : b.entries.map (·.member) = dst.d.members.map (·.name))
     (entries : Expands src none b.site (b.entries.map entryItem) es)
-    (child : Complete src none b.site (b.entries.map entryItem) es)
-    (path : Path sc stack d) (room : Room sc stack [[.name q 0]] (xs ++ es))
-    (valid : Good sc stack m) :
+    (child : Complete (⟨r, b⟩ :: stack) src none b.site (b.entries.map entryItem) es)
+    (fresh : BindingKey.mk r b ∉ stack) (path : Path sc stack d) (valid : Good sc stack m) :
     ∃ as m', (bindingArgsAt d sc r b).run m = (some as, m') ∧
       Good sc stack m' ∧ Done as (xs ++ es) := by
   have body : Body sc ⟨r, b⟩ (xs ++ es) := ⟨src, target, items, xs, es, loc, written, args, entries, rfl⟩
-  have fresh := room.fresh body
   cases d with
   | zero => exact (Nat.lt_irrefl _ path.positive).elim
   | succ d =>
@@ -84,7 +90,7 @@ private theorem binding (loc : scopeOf sc r b = some src)
       | some as => exact ⟨as, m, reuse prev, valid, valid.known _ _ prev _ body⟩
     | none =>
       obtain ⟨memo, app⟩ := BindingProjection.binding_application loc written dest args kinds members
-      have reads := child d _ (path.enter loc fresh) (room.enter body loc)
+      have reads := (child d (path.enter loc fresh)).1
       obtain ⟨raw, mid, expand, inv, _, resume⟩ := reads.expand (valid.enter loc)
       obtain ⟨out, last, resolve, good, done⟩ := resume.finish (Nat.lt_succ_self _) mid inv
       have result := (projected (BindingProjection.no_functions kinds)).append (done.mark r)
@@ -97,19 +103,27 @@ private theorem binding (loc : scopeOf sc r b = some src)
 
 /-! ## Raw arguments -/
 
-private theorem raw {n : Nat} {rest : TyW}
-    (unbound : (q.single?.bind fun nm => (fnBinders sc).findIdx? (· == nm)) = none)
-    (found : fnTarget sc q pt s = some r)
+private theorem raw {n : Nat} {rest : TyW} {target : FnArgTarget}
+    (found : fnArgTarget sc q pt s = .ok target) (ref : target.ordinaryRef = some r)
+    (takes : (target.takesArguments sc || n == 0) = true)
     (take : takeItems (rest.length + 1) n rest = some (items, []))
-    (child : Complete sc pt s items xs) :
-    Complete sc pt s [.fnArg q n :: rest] [.function r xs] := by
-  intro d stack path room
-  have reads := child d stack path room.function
+    (reads : Reads d sc pt s stack items xs) :
+    Reads d sc pt s stack [.fnArg q n :: rest] [.function r xs] := by
+  have parts : fnArgumentItems n 0 rest = some ([], items, []) := by
+    simp [fnArgumentItems, take]
+  have empty : (!target.takesArguments sc && !items.isEmpty) = false := by
+    cases h : target.takesArguments sc
+    · have zero : n = 0 := by simpa [h] using takes
+      have nil : items = [] := List.length_eq_zero_iff.mp ((taken_count take).trans zero)
+      simp [nil]
+    · rfl
   apply Reads.one
   intro m valid
   refine ⟨[.raw q items], m, ?_, valid, ⟨rfl, rfl, rfl⟩, ?_⟩
-  · simp only [expandItemAt, unbound, take]
-    rfl
+  · cases target with
+    | formal => cases ref
+    | member => cases ref
+    | _ => simp [expandItemAt, parts, found] <;> rfl
   · intro f fuel tail ys next memo good
     rw [raw_bound take] at fuel
     cases f with
@@ -120,7 +134,65 @@ private theorem raw {n : Nat} {rest : TyW}
       obtain ⟨cs, final, more, ready, done⟩ := next last current
       refine ⟨.entry r bs none :: cs, final, ?_, ready, (Done.entry r bs xs).append done⟩
       rw [List.singleton_append, resolveFnsAt]
-      simp only [found, run_bind expand, run_bind resolve, run_bind more]
+      cases target with
+      | formal => cases ref
+      | member => cases ref
+      | _ =>
+        simp only [FnArgTarget.ordinaryRef, Option.some.injEq] at ref
+        subst ref
+        simp only [found, empty, FnArgTarget.ordinaryRef, Bool.false_eq_true, ↓reduceIte, bind_assoc,
+          pure_bind, run_bind expand, run_bind resolve, run_bind more]
+        rfl
+
+/-- A function argument's kind leaves no type or const position. -/
+private theorem fn_projects {x : XArg} {a : Argument} (hx : x.kindOf = .fn) (ha : a.kind = .fn) :
+    Projects [x] [a] := by
+  cases x <;> cases a <;> first | exact ⟨rfl, rfl, rfl⟩ | (cases hx; done) | (cases ha; done)
+
+/-- The member a binding supplies is at the same place in its resolved list. -/
+private theorem Done.pick {j : Nat} {as : List XArg} {xs : List Argument} {a : Argument}
+    (h : Done as xs) (pick : bindingMemberArg b j xs = some a) (fn : a.kind = .fn) :
+    ∃ x, bindingMemberArg b j as = some x ∧ Done [x] [a] := by
+  have len : as.length = xs.length := by simpa using congrArg List.length h.kinds
+  unfold bindingMemberArg at pick ⊢
+  rw [len]
+  generalize xs.length - b.entries.length + j = i at pick ⊢
+  have at_i := congrArg (fun l : List String => l[i]?) h.kinds
+  simp only [List.getElem?_map, pick] at at_i
+  cases hx : as[i]? with
+  | none => rw [hx] at at_i; cases at_i
+  | some x =>
+    rw [hx] at at_i
+    have kind : x.kindOf = .fn := kind_text_injective ((Option.some.inj at_i).trans (congrArg Kind.text fn))
+    refine ⟨x, rfl, fn_projects kind fn, ?_⟩
+    intro y mem
+    obtain rfl := List.mem_singleton.mp mem
+    exact h.resolved _ (List.mem_of_getElem? hx)
+
+private theorem member {j : Nat} {selected : Argument}
+    (found : fnArgTarget sc q pt s = .ok (.member r b j))
+    (pick : bindingMemberArg b j xs = some selected) (fn : selected.kind = .fn)
+    (binds : ∀ m, Good sc stack m → ∃ as m', (bindingArgsAt d sc r b).run m = (some as, m') ∧
+      Good sc stack m' ∧ Done as xs) :
+    Reads d sc pt s stack [[.fnArg q 0]] [selected] := by
+  apply Reads.one
+  intro m valid
+  refine ⟨[.raw q []], m, ?_, valid, fn_projects rfl fn, ?_⟩
+  · simp [expandItemAt, fnArgumentItems, takeItems, found] <;> rfl
+  · intro f fuel tail ys next memo good
+    have one : tokensOf [[.fnArg q 0]] = 1 := rfl
+    rw [one] at fuel
+    cases f with
+    | zero => omega
+    | succ f =>
+      obtain ⟨as, mid, run, inv, done⟩ := binds memo good
+      obtain ⟨x, pickX, doneX⟩ := done.pick pick fn
+      obtain ⟨cs, final, more, ready, rest⟩ := next mid inv
+      refine ⟨x :: cs, final, ?_, ready, doneX.append rest⟩
+      rw [List.singleton_append, resolveFnsAt]
+      simp only [found, FnArgTarget.takesArguments, List.isEmpty_nil, Bool.not_false, Bool.not_true,
+        Bool.and_false, Bool.false_eq_true, ↓reduceIte, bind_assoc, pure_bind, run_bind run, pickX,
+        run_bind more]
       rfl
 
 private theorem atom {t : Ty} (plain : ∀ q n rest, w = .name q n :: rest →
@@ -130,7 +202,7 @@ private theorem atom {t : Ty} (plain : ∀ q n rest, w = .name q n :: rest →
   | nil => cases ok
   | cons tok rest =>
     cases tok with
-    | fnArg => exact (elabTy_fnArg_ne_ok _ _ _ _ _ _ _ ok).elim
+    | fnArg => exact (elabTy_fnArg_ne_ok _ _ _ _ _ _ _ _ ok).elim
     | const c =>
       cases rest with
       | nil => exact (elabTy_const_ne_ok _ _ _ _ _ ok).elim
@@ -138,47 +210,84 @@ private theorem atom {t : Ty} (plain : ∀ q n rest, w = .name q n :: rest →
     | name q n => simp [expandItemAt, plain q n rest rfl, ok] <;> rfl
     | _ => simp [expandItemAt, ok] <;> rfl
 
-private theorem complete (h : Expands sc pt s items xs) : Complete sc pt s items xs := by
+private theorem complete (h : Avoids stack sc pt s items xs) : Complete stack sc pt s items xs := by
   induction h with
-  | nil => exact fun _ _ _ _ => Reads.nil
-  | append _ _ _ _ _ _ _ _ _ left right =>
-    intro d stack path room
-    exact (left d stack path room.split.1).append (right d stack path room.split.2)
-  | const sc pt s c a read =>
-    intro d stack _ _
-    exact Reads.pure (by simp [expandItemAt, read] <;> rfl) (Done.const a)
-  | atom sc pt s w t a plain read _ part =>
-    intro d stack _ _
-    exact Reads.pure (atom plain read) (Done.ty part)
-  | nominal sc pt s q n rest items d ts cs xs plain take read sub _ =>
-    intro depth stack _ _
+  | nil => exact fun _ _ => ⟨Reads.nil, fun _ _ _ eq => nomatch eq⟩
+  | append S sc pt s w ws ys zs left right ihl ihr =>
+    intro d path
+    refine ⟨(ihl d path).1.append (ihr d path).1, ?_⟩
+    intro q r b eq group m valid
+    obtain ⟨rfl, rfl⟩ := List.cons.inj eq
+    obtain rfl := right.nil_out
+    simpa only [List.append_nil] using (ihl d path).2 q r b rfl group m valid
+  | const S sc pt s c a read =>
+    intro d _
+    refine ⟨Reads.pure (by simp [expandItemAt, read] <;> rfl) (Done.const a), ?_⟩
+    intro q r b eq
+    cases eq
+  | atom S sc pt s w t a plain read _ part =>
+    intro d _
+    refine ⟨Reads.pure (atom plain read) (Done.ty part), ?_⟩
+    intro q r b eq group
+    obtain rfl := (List.cons.inj eq).1
+    rw [plain q 0 [] rfl] at group
+    cases group
+  | nominal S sc pt s q n rest items d ts cs xs plain take read sub =>
+    intro depth _
     obtain ⟨rfl, rfl⟩ := BindingProjection.nominal_type plain take read (BindingProjection.parsed sub s)
     have isType : typePart (.nominal d xs) = some (.named d (typeParts xs) (constants xs)) := rfl
-    apply Reads.pure _ (Done.ty isType)
-    simp [expandItemAt, plain, read] <;> rfl
-  | formal sc pt s q j bound =>
-    intro d stack _ _
-    exact Reads.pure (by simp [expandItemAt, bound]) (Done.formal j)
-  | function _ _ _ _ _ _ _ _ _ unbound found take _ child => exact raw unbound found take child
-  | group sc pt s q n rest items r decl gi g group take use =>
-    intro d stack _ _
-    exact Reads.pure (by simp [expandItemAt, group, take, use]) (Done.forwarded sc gi g)
-  | binding sc pt s q r b src target items dst xs es group loc written dest args kinds members ent _ child =>
-    intro d stack path room
-    apply Reads.one
-    intro m valid
-    obtain ⟨as, m', run, next, done⟩ :=
-      binding loc written dest args kinds members ent child path room valid
+    refine ⟨Reads.pure (by simp [expandItemAt, plain, read] <;> rfl) (Done.ty isType), ?_⟩
+    intro q' r b eq group
+    cases eq
+    rw [plain] at group
+    cases group
+  | formal S sc pt s q a rest qualifier j take target =>
+    intro d _
+    have parts : fnArgumentItems 0 a rest = some (qualifier, [], []) := by
+      obtain rfl := taken_count take
+      simp [fnArgumentItems, take]
+    refine ⟨Reads.pure (by simp [expandItemAt, parts, target]) (Done.formal j), ?_⟩
+    intro q' r b eq
+    cases eq
+  | function S sc pt s q n rest items target r args found ref takes take _ ih =>
+    intro d path
+    refine ⟨raw found ref takes take (ih d path).1, ?_⟩
+    intro q' r' b eq
+    cases eq
+  | boundMember S sc pt s q r b j src args selected target _ _ pick fn ih =>
+    intro d path
+    have group := (fnArgTarget_member_prefix target).2
+    refine ⟨member target pick fn ((ih d path).2 _ r b rfl group), ?_⟩
+    intro q' r' b' eq
+    cases eq
+  | binding S sc pt s q r b bsc target items dst args es group fresh loc written dest app kinds members
+      ent ih =>
+    intro d path
+    have binds : Binds d sc pt s S [[.name q 0]] (args ++ es) := by
+      intro q' r' b' eq group' m valid
+      cases eq
+      rw [group] at group'
+      cases group'
+      exact binding loc written dest app kinds members ent.expands ih fresh path valid
+    refine ⟨Reads.one fun m valid => ?_, binds⟩
+    obtain ⟨as, m', run, next, done⟩ := binds q r b rfl group m valid
     refine ⟨as, m', ?_, next, done.toProjects, done.resumes⟩
     simp only [expandItemAt, group, show (0 != 0) = false from rfl, Bool.false_eq_true,
       ↓reduceIte, run_bind run]
     rfl
+  | group S sc pt s q n rest items r decl gi g group take use =>
+    intro d _
+    refine ⟨Reads.pure (by simp [expandItemAt, group, take, use]) (Done.forwarded sc gi g), ?_⟩
+    intro q' r' b eq group'
+    cases eq
+    rw [group] at group'
+    cases group'
 
 /-- All written argument lists have the same projection, even in a
 scope for which no module verdict is available. -/
 theorem projects (h : Expands sc pt s items xs) :
     ∃ as, expandArgs sc pt s items = (some as, []) ∧ Projects as xs := by
-  have reads := complete h _ _ (Path.start sc) (Room.start _ _ _)
+  have reads := (complete (Expands.avoids h) _ (Path.start sc)).1
   obtain ⟨as, m, run, _, cols, _⟩ := reads.expand (Good.empty sc)
   exact ⟨as, congrArg Prod.fst run, cols⟩
 

@@ -461,7 +461,7 @@ private theorem callable_valid {q : Modules.Path} {n a : Nat} {rest : TyW} {chil
                   (binding_expands (fnArgTarget_member_prefix ht).2 hs hb) hx kind
               · trivial
             · trivial
-          · exact (source_key hs).2.2
+          · exact (source_key hs).2.2.1
         · trivial
       · trivial
     next target ht =>

@@ -1527,18 +1527,24 @@ the fixed table to recover an application's arguments from `Expands`.
 **Entry cache.** [`ExpansionMemo.lean`](../../../proof/Whitefoot/TypeProof/ExpansionMemo.lean)
 relates the newest record for each key to the current path. A pending
 key belongs to the path. A completed key agrees with every derivation
-of the binding's arguments. Entering a binding starts a list of function
-tokens. Before another binding name can occur, the reader must descend
-through a function, decreasing the number of function nodes in the
-expanded list. Thus the next binding cannot be a pending key with that
-same expansion. The finite cover bounds the distinct visits on the path.
+of the binding's arguments. A bound member (`B.m`) reads its binding's
+list from inside a function argument list, so no measure of the expanded
+list decreases on the way back to a binding. `Avoids S` instead repeats
+`Expands` with the bindings `S` entered on the path, and its binding rule
+requires the entered binding to lie outside `S`. A derivation that enters a
+binding inside that binding's own entries holds, at the innermost such
+entry, a reading of those entries that avoids it again (`Avoids.extend`),
+so every finite derivation has a reading from the empty path
+(`Expands.avoids`). The finite cover bounds the distinct visits on the path.
 
 `ArgumentResolution.lean` separates expansion of all items from resolution
 of raw functions. Later items may populate the cache, so a prefix must
 resume from any consistent cache on its path. Token count bounds the
 nesting of raw functions within each written list. In
 [`ArgumentProjection.lean`](../../../proof/Whitefoot/TypeProof/ArgumentProjection.lean),
-induction on `Expands` joins the two passes. Starting with an empty cache
+induction on that reading joins the two passes, and at a binding name it
+also gives the binding's resolved list, from which the resolution pass
+selects a bound member. Starting with an empty cache
 gives success, no diagnostics and agreement on types, consts and ordered
 kinds in any scope, without a module verdict.
 

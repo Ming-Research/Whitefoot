@@ -2,14 +2,14 @@ import Whitefoot.TypeProof.FullArguments
 
 /-! # The memo for expansion through binding entries
 
-The newest record for a key either marks a declaration on the current
-path or gives its complete result. On this path every further visit to
-a binding must pass through an entry's function argument list.
+The newest record for a key either marks a binding on the current path
+or gives its complete result. A reading of an expansion along the path
+enters no binding already on it (`Avoids`).
 -/
 
 namespace Kernel.L3.ExpansionMemo
 
-open Modules (DeclRef DeclView TyW)
+open Modules (DeclRef DeclView Site TyW)
 
 /-- All three observations the checker makes of an expansion. -/
 structure Projects (as : List XArg) (xs : List Argument) : Prop where
@@ -97,73 +97,218 @@ theorem Path.enter (h : Path sc stack (d + 1)) (loc : scopeOf sc r b = some src)
     have := h.bound
     omega
 
-mutual
-private def weight : Argument → Nat
-  | .function _ xs => nodes xs + 1
-  | _ => 0
+/-! ## Bindings entered on the path -/
 
-private def nodes : List Argument → Nat
-  | [] => 0
-  | a :: xs => weight a + nodes xs
-end
+/-- An expansion read with the bindings `S` already entered, as the memo
+reads it: each binding it enters lies outside `S`, and its entries are read
+with it added. A derivation that enters a binding inside the same binding's
+entries also holds one that does not (`Avoids.extend`), so every expansion
+has such a reading (`Expands.avoids`). -/
+inductive Avoids : List BindingKey → NameScope → Point → Site → List TyW → List Argument → Prop where
+  | nil (S sc pt site) : Avoids S sc pt site [] []
+  | append (S sc pt site x xs ys zs) :
+      Avoids S sc pt site [x] ys → Avoids S sc pt site xs zs →
+      Avoids S sc pt site (x :: xs) (ys ++ zs)
+  | const (S sc pt site c a) : elabConst sc pt site c = .ok a →
+      Avoids S sc pt site [[.const c]] [.constant a]
+  | atom (S sc pt site w t a) :
+      (∀ q n rest, w = Modules.WTok.name q n :: rest → groupTarget sc pt site q = none) →
+      elabTy sc pt site w = .ok t →
+      (∀ d ts cs, t ≠ .named d ts cs) → typePart a = some t →
+      Avoids S sc pt site [w] [a]
+  | nominal (S sc pt site q n) (rest : TyW) (items d ts cs args) :
+      groupTarget sc pt site q = none →
+      takeItems (rest.length + 1) n rest = some (items, []) →
+      elabTy sc pt site (.name q n :: rest) = .ok (.named d ts cs) →
+      Expands sc pt site items args →
+      Avoids S sc pt site [.name q n :: rest] [.nominal d args]
+  | formal (S) (sc : NameScope) (pt site) (q : Modules.Path) (a : Nat) (rest : TyW) (qualifier) (j : Nat) :
+      takeItems (rest.length + 1) a rest = some (qualifier, []) →
+      fnArgTarget sc q pt site qualifier = .ok (.formal j) →
+      Avoids S sc pt site [.fnArg q 0 a :: rest] [.fnParam j]
+  | function (S) (sc : NameScope) (pt site) (q : Modules.Path) (n : Nat) (rest : TyW) (items target r args) :
+      fnArgTarget sc q pt site = .ok target →
+      target.ordinaryRef = some r →
+      (target.takesArguments sc || n == 0) = true →
+      takeItems (rest.length + 1) n rest = some (items, []) →
+      Avoids S sc pt site items args →
+      Avoids S sc pt site [.fnArg q n :: rest] [.function r args]
+  | boundMember (S sc pt site q r b j src args selected) :
+      fnArgTarget sc q pt site = .ok (.member r b j) →
+      scopeOf sc r b = some src →
+      Avoids S sc pt site [[.name { q with comps := q.comps.dropLast } 0]] args →
+      bindingMemberArg b j args = some selected →
+      selected.kind = .fn →
+      Avoids S sc pt site [[.fnArg q 0]] [selected]
+  | binding (S sc pt site q r b bsc target items dst args entries) :
+      groupTarget sc pt site q = some (.binding r b) →
+      BindingKey.mk r b ∉ S →
+      scopeOf sc r b = some bsc → b.bindsTo = some (target, items) →
+      BindingTarget bsc target dst →
+      Expands bsc none (b.sitesAt 0 0 b.site).argument items args →
+      args.map (some ·.kind) = interfacePositions dst.d →
+      b.entries.map (·.member) = dst.d.members.map (·.name) →
+      Avoids (⟨r, b⟩ :: S) bsc none b.site (b.entries.map entryItem) entries →
+      Avoids S sc pt site [[.name q 0]] (args ++ entries)
+  | group (S sc pt site q n) (rest : TyW) (items r d gi g) :
+      groupTarget sc pt site q = some (.iface r d) →
+      takeItems (rest.length + 1) n rest = some (items, []) →
+      introductionOf sc r items = some (gi, g) →
+      Avoids S sc pt site [.name q n :: rest] (forwards sc gi g)
 
-private theorem nodes_append (xs ys : List Argument) :
-    nodes (xs ++ ys) = nodes xs + nodes ys := by
-  induction xs <;> simp [nodes, *, Nat.add_assoc]
+variable {S T : List BindingKey} {pt : Point} {site : Site} {a : NameScope}
 
-/-- At equality only a list of function tokens can be read. In particular
-a binding name cannot itself have the weight of a pending declaration.
-This also admits the empty list of entries of a zero-member interface. -/
-def Room (sc : NameScope) (stack : List BindingKey) (ws : List TyW) (xs : List Argument) : Prop :=
-  ∀ k ∈ stack, ∀ ys, Body sc k ys → nodes xs ≤ nodes ys ∧
-    (nodes xs = nodes ys → ∀ w ∈ ws, ∃ q n rest, w = .fnArg q n :: rest)
+theorem Avoids.expands (h : Avoids T sc pt site ws xs) : Expands sc pt site ws xs := by
+  induction h with
+  | nil => exact .nil _ _ _
+  | append => apply Expands.append <;> assumption
+  | const => apply Expands.const <;> assumption
+  | atom => apply Expands.atom <;> assumption
+  | nominal => apply Expands.nominal <;> assumption
+  | formal => apply Expands.formal <;> assumption
+  | function => apply Expands.function <;> assumption
+  | boundMember => apply Expands.boundMember <;> assumption
+  | binding => apply Expands.binding <;> assumption
+  | group => apply Expands.group <;> assumption
 
-theorem Room.start (sc : NameScope) (ws : List TyW) (xs : List Argument) : Room sc [] ws xs :=
-  fun _ h => nomatch h
+theorem Avoids.nil_out (h : Avoids T sc pt site [] xs) : xs = [] := by
+  cases h
+  rfl
 
-theorem Room.split {w : TyW} (h : Room sc stack (w :: ws) (xs ++ ys)) :
-    Room sc stack [w] xs ∧ Room sc stack ws ys := by
-  constructor
-  · intro k mem zs body
-    obtain ⟨le, all⟩ := h k mem zs body
-    rw [nodes_append] at le all
-    refine ⟨by omega, ?_⟩
-    intro eq t ht
-    obtain rfl := List.mem_singleton.mp ht
-    exact all (by omega) _ List.mem_cons_self
-  · intro k mem zs body
-    obtain ⟨le, all⟩ := h k mem zs body
-    rw [nodes_append] at le all
-    exact ⟨by omega, fun eq t ht => all (by omega) t (List.mem_cons_of_mem _ ht)⟩
+private theorem cons_subset {a : BindingKey} {S : List BindingKey} (h : T ⊆ S) : a :: T ⊆ a :: S := by
+  intro k mem
+  rcases List.mem_cons.mp mem with rfl | old
+  · exact List.mem_cons_self
+  · exact List.mem_cons_of_mem _ (h old)
 
-theorem Room.function {w : TyW} (h : Room sc stack [w] [.function r xs]) :
-    Room sc stack ws xs := by
-  intro k mem ys body
-  have le := (h k mem ys body).1
-  simp only [nodes, weight, Nat.add_zero] at le
-  exact ⟨by omega, fun eq => by omega⟩
+/-- Fewer bindings on the path leave more to enter. -/
+theorem Avoids.mono (h : Avoids S sc pt site ws xs) : ∀ {T}, T ⊆ S → Avoids T sc pt site ws xs := by
+  induction h with
+  | nil => intro T _; exact .nil _ _ _ _
+  | append _ _ _ _ _ _ _ _ _ _ left right =>
+    intro T sub
+    exact .append _ _ _ _ _ _ _ _ (left sub) (right sub)
+  | const => intro T _; apply Avoids.const <;> assumption
+  | atom => intro T _; apply Avoids.atom <;> assumption
+  | nominal => intro T _; apply Avoids.nominal <;> assumption
+  | formal => intro T _; apply Avoids.formal <;> assumption
+  | group => intro T _; apply Avoids.group <;> assumption
+  | function _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ ih =>
+    intro T sub
+    have inner := ih sub
+    apply Avoids.function <;> assumption
+  | boundMember _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ ih =>
+    intro T sub
+    have inner := ih sub
+    apply Avoids.boundMember <;> assumption
+  | binding _ _ _ _ _ r b _ _ _ _ _ _ _ fresh _ _ _ _ _ _ _ ih =>
+    intro T sub
+    have inner := ih (cons_subset sub)
+    have out : BindingKey.mk r b ∉ T := fun mem => fresh (sub mem)
+    apply Avoids.binding <;> assumption
 
-theorem Room.fresh {q : Modules.Path} (h : Room sc stack [[.name q 0]] xs)
-    (body : Body sc k xs) : k ∉ stack := by
-  intro mem
-  obtain ⟨_, _, _, bad⟩ := (h k mem xs body).2 rfl _ List.mem_cons_self
-  cases bad
+/-- Scopes that agree on the program read the same declaring scopes. -/
+def Same (a b : NameScope) : Prop := a.pr = b.pr ∧ a.l3 = b.l3 ∧ a.p = b.p
 
-theorem Room.enter {w : TyW} (h : Room sc stack [w] (xs ++ ys))
-    (body : Body sc ⟨r, b⟩ (xs ++ ys)) (loc : scopeOf sc r b = some src) :
-    Room src (⟨r, b⟩ :: stack) (b.entries.map entryItem) ys := by
-  obtain ⟨⟨m, f⟩, _, rfl⟩ := Option.map_eq_some_iff.mp loc
-  intro k mem zs visit
-  have le : nodes (xs ++ ys) ≤ nodes zs := by
-    rcases List.mem_cons.mp mem with eq | old
-    · subst k
-      exact Nat.le_of_eq (congrArg nodes (body.unique visit))
-    · exact (h k old zs visit).1
-  rw [nodes_append] at le
-  refine ⟨by omega, ?_⟩
-  intro _ t ht
-  obtain ⟨e, _, rfl⟩ := List.mem_map.mp ht
-  exact ⟨_, _, _, rfl⟩
+theorem Same.scope {a c : NameScope} (h : Same a c) (r : DeclRef) (d : DeclView) :
+    Kernel.scopeOf a r d = Kernel.scopeOf c r d := by
+  obtain ⟨pr, l3, p⟩ := h
+  simp only [Kernel.scopeOf, pr, l3, p]
+
+theorem Same.declaring (h : Same a sc) (loc : scopeOf sc r b = some src) : Same a src := by
+  obtain ⟨⟨u, f⟩, _, rfl⟩ := Option.map_eq_some_iff.mp loc
+  exact h
+
+/-- A binding's entries read with that binding added to `T`. -/
+def Entered (sc : NameScope) (T : List BindingKey) (k : BindingKey) : Prop :=
+  ∃ src target items dst args es, scopeOf sc k.ref k.decl = some src ∧
+    k.decl.bindsTo = some (target, items) ∧ BindingTarget src target dst ∧
+    Expands src none (k.decl.sitesAt 0 0 k.decl.site).argument items args ∧
+    args.map (some ·.kind) = interfacePositions dst.d ∧
+    k.decl.entries.map (·.member) = dst.d.members.map (·.name) ∧
+    Avoids (k :: T) src none k.decl.site (k.decl.entries.map entryItem) es
+
+private theorem swap_subset {a c : BindingKey} {S : List BindingKey} : a :: c :: S ⊆ c :: a :: S := by
+  intro x mem
+  simp only [List.mem_cons] at mem ⊢
+  rcases mem with h | h | h
+  · exact .inr (.inl h)
+  · exact .inl h
+  · exact .inr (.inr h)
+
+/-- Either a reading also avoids `k`, or it enters `k` and holds a
+reading of `k`'s entries that avoids `k` again. -/
+theorem Avoids.extend (h : Avoids S sc pt site ws xs) :
+    ∀ {k : BindingKey} {a : NameScope}, k ∉ S → Same a sc →
+      Avoids (k :: S) sc pt site ws xs ∨ Entered a S k := by
+  induction h with
+  | nil => intro k a _ _; exact .inl (.nil _ _ _ _)
+  | append _ _ _ _ _ _ _ _ _ _ left right =>
+    intro k a out same
+    rcases left out same with l | e
+    · rcases right out same with r | e
+      · exact .inl (.append _ _ _ _ _ _ _ _ l r)
+      · exact .inr e
+    · exact .inr e
+  | const => intro k a _ _; left; apply Avoids.const <;> assumption
+  | atom => intro k a _ _; left; apply Avoids.atom <;> assumption
+  | nominal => intro k a _ _; left; apply Avoids.nominal <;> assumption
+  | formal => intro k a _ _; left; apply Avoids.formal <;> assumption
+  | group => intro k a _ _; left; apply Avoids.group <;> assumption
+  | function _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ ih =>
+    intro k a out same
+    rcases ih out same with inner | e
+    · left; apply Avoids.function <;> assumption
+    · exact .inr e
+  | boundMember _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ ih =>
+    intro k a out same
+    rcases ih out same with inner | e
+    · left; apply Avoids.boundMember <;> assumption
+    · exact .inr e
+  | binding S sc pt site q r b bsc target items dst args es group fresh loc written dest app kinds members
+      ent ih =>
+    intro k a out same
+    by_cases eq : k = ⟨r, b⟩
+    · subst eq
+      exact .inr ⟨bsc, target, items, dst, args, es, (same.scope r b).trans loc, written, dest, app,
+        kinds, members, ent⟩
+    · have out' : k ∉ BindingKey.mk r b :: S := fun mem => (List.mem_cons.mp mem).elim eq out
+      rcases ih out' (same.declaring loc) with inner | ⟨src, t, is, d, as, fs, l1, l2, l3, l4, l5, l6, l7⟩
+      · have fresh' : BindingKey.mk r b ∉ k :: S :=
+          fun mem => (List.mem_cons.mp mem).elim (fun e => eq e.symm) fresh
+        exact .inl (.binding _ _ _ _ _ _ _ _ _ _ _ _ _ group fresh' loc written dest app kinds members
+          (inner.mono swap_subset))
+      · exact .inr ⟨src, t, is, d, as, fs, l1, l2, l3, l4, l5, l6,
+          l7.mono (cons_subset (by intro x mem; exact List.mem_cons_of_mem _ mem))⟩
+
+/-- A finite derivation never needs a binding inside its own entries. -/
+theorem Expands.avoids (h : Expands sc pt site ws xs) : Avoids [] sc pt site ws xs := by
+  induction h with
+  | nil => exact .nil _ _ _ _
+  | append => apply Avoids.append <;> assumption
+  | const => apply Avoids.const <;> assumption
+  | atom => apply Avoids.atom <;> assumption
+  | nominal => apply Avoids.nominal <;> assumption
+  | formal => apply Avoids.formal <;> assumption
+  | function => apply Avoids.function <;> assumption
+  | boundMember => apply Avoids.boundMember <;> assumption
+  | group => apply Avoids.group <;> assumption
+  | binding sc pt site q r b bsc target items dst args es group loc written dest app kinds members ent _ ih =>
+    have same : Same sc bsc := by
+      obtain ⟨⟨u, f⟩, _, rfl⟩ := Option.map_eq_some_iff.mp loc
+      exact ⟨rfl, rfl, rfl⟩
+    rcases ih.extend (k := ⟨r, b⟩) (by simp) same with inner | ⟨src, t, is, d, as, fs, l1, l2, l3, l4, l5, l6, l7⟩
+    · exact .binding _ _ _ _ _ _ _ _ _ _ _ _ _ group (by simp) loc written dest app kinds members inner
+    · change scopeOf sc r b = some src at l1
+      rw [loc] at l1
+      cases l1
+      change b.bindsTo = some (t, is) at l2
+      rw [written] at l2
+      simp only [Option.some.injEq, Prod.mk.injEq] at l2
+      obtain ⟨rfl, rfl⟩ := l2
+      obtain rfl := expands_functional app l4
+      obtain rfl := expands_functional ent l7.expands
+      exact .binding _ _ _ _ _ _ _ _ _ _ _ _ _ group (by simp) loc written l3 app l5 l6 l7
 
 /-! ## The newest record for each key -/
 

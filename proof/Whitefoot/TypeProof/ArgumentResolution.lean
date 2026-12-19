@@ -62,7 +62,7 @@ theorem Done.forwarded (sc : NameScope) (gi : Nat) (g : Modules.Generic) :
         exact ih
 
 private def marked (r : DeclRef) : Nat × XArg → XArg
-  | (j, .entry f args _) => .entry f args (some (r, j))
+  | (j, .entry f args none) => .entry f args (some (r, j))
   | (_, x) => x
 
 /-- The member ordinal is metadata on the outer entry. -/
@@ -76,14 +76,20 @@ theorem Done.mark (h : Done as xs) (r : DeclRef) : Done (markEntries r as) xs :=
     | cons row rows ih =>
       obtain ⟨j, a⟩ := row
       unfold XArg.types XArg.consts at *
-      cases a <;> simp only [List.map_cons, marked, List.filterMap_cons, XArg.kind, XArg.kindOf,
-        ih.1, ih.2.1, ih.2.2, and_self]
+      cases a with
+      | entry f args origin =>
+        cases origin <;> simp only [List.map_cons, marked, List.filterMap_cons, XArg.kind, XArg.kindOf,
+          ih.1, ih.2.1, ih.2.2, and_self]
+      | _ => simp only [List.map_cons, marked, List.filterMap_cons, XArg.kind, XArg.kindOf,
+          ih.1, ih.2.1, ih.2.2, and_self]
   have eq : markEntries r as = (Modules.indexed as).map (marked r) := by
     unfold markEntries
     apply congrArg (fun f => (Modules.indexed as).map f)
     funext row
     obtain ⟨j, a⟩ := row
-    cases a <;> rfl
+    cases a with
+    | entry f args origin => cases origin <;> rfl
+    | _ => rfl
   rw [eq]
   have all := cols (Modules.indexed as)
   rw [PartTypes.indexed_snd] at all
@@ -94,7 +100,9 @@ theorem Done.mark (h : Done as xs) (r : DeclRef) : Done (markEntries r as) xs :=
     rw [← PartTypes.indexed_snd as]
     exact List.mem_map.mpr ⟨(j, a), child, rfl⟩
   have good := h.resolved a ha q ws
-  cases a <;> first | exact good | intro eq; cases eq
+  cases a with
+  | entry f args origin => cases origin <;> (intro eq; cases eq)
+  | _ => first | exact good | intro eq; cases eq
 
 /-! ## The resolution pass -/
 

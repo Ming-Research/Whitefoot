@@ -78,7 +78,7 @@ theorem project_kinds (h : NoFunctions xs) : (project xs).map TArg.kind = xs.map
 /-! ## Entry lists and interface headers -/
 
 private def Functions (ws : List TyW) : Prop :=
-  ∀ w ∈ ws, ∃ q n rest, w = .fnArg q n :: rest
+  ∀ w ∈ ws, ∃ q n a rest, w = .fnArg q n a :: rest
 
 private theorem functions (h : Expands sc pt s ws xs) (tokens : Functions ws) :
     xs.length = ws.length ∧ ∀ a ∈ xs, a.kind = .fn := by
@@ -93,11 +93,12 @@ private theorem functions (h : Expands sc pt s ws xs) (tokens : Functions ws) :
     intro z hz
     exact (List.mem_append.mp hz).elim (a z) (b z)
   | formal | function => simp [Argument.kind]
+  | boundMember _ _ _ _ _ _ _ _ _ _ _ _ _ _ fn _ => simp [fn]
   | atom sc pt s w t a _ read _ _ =>
-    obtain ⟨q, n, rest, rfl⟩ := tokens _ List.mem_cons_self
-    exact (elabTy_fnArg_ne_ok _ _ _ _ _ _ _ read).elim
+    obtain ⟨q, n, k, rest, rfl⟩ := tokens _ List.mem_cons_self
+    exact (elabTy_fnArg_ne_ok _ _ _ _ _ _ _ _ read).elim
   | _ =>
-    obtain ⟨_, _, _, impossible⟩ := tokens _ List.mem_cons_self
+    obtain ⟨_, _, _, _, impossible⟩ := tokens _ List.mem_cons_self
     cases impossible
 
 theorem entries (h : Expands sc pt s (b.entries.map entryItem) xs) :
@@ -105,7 +106,7 @@ theorem entries (h : Expands sc pt s (b.entries.map entryItem) xs) :
   have all : Functions (b.entries.map entryItem) := by
     intro w hw
     obtain ⟨e, _, rfl⟩ := List.mem_map.mp hw
-    exact ⟨_, _, _, rfl⟩
+    exact ⟨_, _, _, _, rfl⟩
   simpa only [List.length_map] using functions h all
 
 theorem project_entries (h : Expands sc pt s (b.entries.map entryItem) xs) :
@@ -124,13 +125,14 @@ private theorem supplies_none (h : Expands sc pt s ws xs) (point : pt = none)
     have b := more point (fun y hy => no y (List.mem_append_right _ hy))
     simpa [b] using a
   | formal | function => exact (no _ List.mem_cons_self rfl).elim
+  | boundMember _ _ _ _ _ _ _ _ _ _ _ _ _ _ fn _ => exact (no _ List.mem_cons_self fn).elim
   | atom sc pt s w t a plain read _ _ =>
     subst pt
     cases w with
     | nil => rfl
     | cons tok ts =>
       cases tok with
-      | fnArg => exact (elabTy_fnArg_ne_ok _ _ _ _ _ _ _ read).elim
+      | fnArg => exact (elabTy_fnArg_ne_ok _ _ _ _ _ _ _ _ read).elim
       | name q n =>
         have target : groupTarget sc none sc.d.site q = none := plain q n ts rfl
         simp [suppliesFunction, target]
@@ -164,7 +166,7 @@ private theorem scan_type (plain : ∀ q n rest, w = .name q n :: rest → group
     | nil => rfl
     | cons tok ts =>
       cases tok with
-      | fnArg => exact (elabTy_fnArg_ne_ok _ _ _ _ _ _ _ ok).elim
+      | fnArg => exact (elabTy_fnArg_ne_ok _ _ _ _ _ _ _ _ ok).elim
       | name q n => simp only [scan, List.length_cons, elabItems, plain q n ts rfl,
           Bool.false_eq_true, ↓reduceIte]
       | _ => simp only [scan, List.length_cons, elabItems]
@@ -258,6 +260,9 @@ private theorem application {target : Modules.Path} (loc : scopeOf sc r b = some
   simp
   <;> rfl
 
+private theorem project_function {a : Argument} (fn : a.kind = .fn) : project [a] = [] := by
+  cases a <;> first | rfl | (cases fn; done)
+
 private theorem atom_column {a : Argument} (part : typePart a = some t) :
     project [a] = [.ty t] := by
   cases a <;> simp [typePart] at part <;> subst t <;> rfl
@@ -292,17 +297,25 @@ theorem parsed (h : Expands sc pt s ws xs) (site : Site) :
       exact plain
     obtain ⟨m, ok⟩ := scan_type head (elabTy_at_site read site)
     simpa [project, column, typePart] using parsed_of ok
-  | formal =>
-    apply parsed_of (m := []) (m' := []) (fuel := 2)
-    simp only [scan, List.flatten_cons, List.flatten_nil, List.append_nil,
-      List.length_cons, List.length_nil, elabItems, takeItems, ↓reduceIte]
-    rfl
-  | function sc pt s q n rest args _ _ _ _ take _ _ =>
+  | formal sc pt s q a rest qualifier j take _ =>
     have replay := take_more take [] (show rest.length ≤ rest.length + 2 by omega)
     simp only [List.append_nil] at replay
     apply parsed_of (m := []) (m' := []) (fuel := rest.length + 2)
     simp only [scan, List.flatten_cons, List.flatten_nil, List.append_nil,
-      List.length_cons, List.length_nil, elabItems, replay, ↓reduceIte]
+      List.length_cons, List.length_nil, elabItems, Nat.add_zero, replay, ↓reduceIte]
+    rfl
+  | function sc pt s q n rest items target r args _ _ _ take _ _ =>
+    have replay := take_more take [] (show rest.length ≤ rest.length + 2 by omega)
+    simp only [List.append_nil] at replay
+    apply parsed_of (m := []) (m' := []) (fuel := rest.length + 2)
+    simp only [scan, List.flatten_cons, List.flatten_nil, List.append_nil,
+      List.length_cons, List.length_nil, elabItems, Nat.zero_add, replay, ↓reduceIte]
+    rfl
+  | boundMember sc pt s q r b j src args selected _ _ _ _ fn _ =>
+    rw [project_function fn]
+    apply parsed_of (m := []) (m' := []) (fuel := 2)
+    simp only [scan, List.flatten_cons, List.flatten_nil, List.append_nil,
+      List.length_cons, List.length_nil, elabItems, Nat.add_zero, takeItems, ↓reduceIte]
     rfl
   | group sc pt s q n rest items r d gi g target take introEq =>
     change groupTarget sc pt site q = some (.iface r d) at target
