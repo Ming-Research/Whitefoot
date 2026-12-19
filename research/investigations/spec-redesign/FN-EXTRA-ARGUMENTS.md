@@ -95,6 +95,21 @@ three local qualified uses failed the source record checks. A binding
 missing its interface type argument gave condition 3 at its declaration
 and also condition 9 at the suffixed use of its member.
 
+The [proof check on `12a708bd6`](https://github.com/Ming-Research/Whitefoot/actions/runs/49840563059/job/153572752005)
+passed the same fixture after the module model changed. `fn Work<u8>::run`
+gave FN-3 condition 3 at the qualifier's span with `Work<u8>` and
+`the application names no introduction in scope` as payload fields, while `fn Work<T>::run` and
+`fn Work<U>::run` kept their formal positions. The nested actual with a
+mismatching signature gave FN-4 condition 1 at the nested argument, and the
+matching one was accepted. The three local qualified uses passed the source
+record checks. The binding missing its interface type argument kept
+condition 3 at its declaration and no condition 9 at the use of its member.
+
+The [proof check on `5c4fd6fd2`](https://github.com/Ming-Research/Whitefoot/actions/runs/50478146174/job/155754113886)
+passed the same assertions after `main` moved TYPE-9's ordering of exchange
+operands into Chapter 6. The raw exchange reader there takes the callable
+qualifier count with each raw function argument.
+
 ## Draft front-end verdicts
 
 The draft adapter compared rule and half-open byte span for rejections.
