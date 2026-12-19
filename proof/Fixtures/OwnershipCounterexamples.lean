@@ -6973,7 +6973,26 @@ def slotAtEntryFit (i : Nat) : Option (Bool × Bool × Bool) := do
     let r := checkRun (slotAtEntry i)
     r.exit == some 0 && realizedThroughout r && r.rowStatements.isEmpty) [true, true]
 #eval expectEq "direct entry target, premises missed" ([0, 1].map fun i => premisesMissed (slotAtEntry i))
-  [[], []]
+  [["callsTyped"], ["callsTyped"]]
+
+/-- A write of a window's `len` while a cover selects its slot 1, the cover's
+known prefix stopping above the slot, and while a cover's empty range has the
+window as its base: REF-2's tests (`keepsTests`) and the words the selection
+is read at (`wordsKept`) keep each selection, and `keepsAccess` keeps
+neither. -/
+def coverWordWrite : List (List Bool) :=
+  let w := Place.binding oneAct "w"
+  let slot := w.below [Layout.slots, 1]
+  let s : Store := { roots := [(w.root, .owned (full [u 1, u 2])), (.binding oneAct "r", .ref slot)],
+    acts := [oneAct] }
+  let loc : Loc T := .cover (B "w") (0, "cur") []
+  let write : Access := { kind := .write, place := w.below [Layout.len] }
+  [(⟨.ref slot, [slot], loc⟩ : RowSelection T), ⟨.range w [], [], loc⟩].map fun sel =>
+    [keepsTests [] [] write sel, wordsKept cells Sym.own s oneAct "r" write sel,
+      keepsAccess cells Sym.own s oneAct [] [] "r" write sel]
+
+#eval expectEq "a window's len written under a cover's slot and range" coverWordWrite
+  [[true, true, false], [true, true, false]]
 
 /-- Item 921's planned form clause: no place an event names is rooted at a
 parameter's target, which a place reaches through the parameter's
