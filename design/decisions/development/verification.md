@@ -112,8 +112,8 @@ Branch checks share the merge base of origin/main and HEAD, and batch dispatches
 
 ### decision works-are-merged-in-lots-the-declaration-sizes
 The wf-agents engine checks the works it merges into this repository in lots, each checked once on its last commit, and the project's declaration sets how many works a lot holds.
-- replaced: Checking and merging one work at a time was on main; the owner changed it, because 16 working slots asked for 11 to 16 merges an hour while one check at a time merged about 7 an hour at most, whatever the slots.
-- rejected: an agent proposed a merge queue that pre-runs several works at once, each on main plus those before it; the owner rejected it, because the jobs running at once grow with the works, about 30 for 16 slots, 65 for 32 and 170 for 64, past GitHub's concurrency.
+- replaced: Checking and merging one work at a time was on main; the architect changed it for the owner, because 16 working slots asked for 11 to 16 merges an hour while one check at a time merged about 7 an hour at most, whatever the slots.
+- rejected: an agent proposed a merge queue that pre-runs several works at once, each on main plus those before it; the architect rejected it for the owner, because the jobs running at once grow with the works, about 30 for 16 slots, 65 for 32 and 170 for 64, past GitHub's concurrency.
 - rejected: an agent proposed first running real lots in a repository apart from main and raising the lot size to 4 only once unrelated failures stayed under 3%; the owner rejected it, because that repository needed the owner's separate authorization, which was never given.
 
 ### decision research-stays-out-of-daily-ci
