@@ -1496,24 +1496,28 @@ def entryLoop : Lowered :=
 
 /-! ## The remaining node of an owner whose type lacks drop
 
-`NodropNeverReleased`. `b = move g.0` consumes the one field of `g: Guard`, a
-type that lacks drop. A consumption out of a field consumes the whole owner
-[WIN-3], and [PROV-7] refuses it only for a part it leaves that lacks drop;
-it leaves none here, so the program is accepted and its run is clean. The
-node's releases (`nodeReleases`) hold the owner's remaining node, of type
-`Guard`, which the statement as first written says has drop. The statement
-now excepts the remaining node of an owner a consumption out of a field
-consumes, the last of that consumption's releases (`siblingReleases`). -/
+`NodropNeverReleased` excludes every release of a type declared nodrop.
+A field move ends the owner [WIN-3]. Its remaining node has the original
+type, which may lack drop through the field just taken. [PROV-7] checks
+the declaration of each enclosing owner and the parts left behind. -/
 
-/-- `g: Guard`, then `b = move g.0`. -/
-def shellOfLinear : Lowered :=
+/-- Move a projection of a Guard or its wrapper into `b`. -/
+def guardProjection (steps : List (StepR T)) (ty : T := "Guard")
+    (field : Owned := boxed (u 1)) : Lowered :=
   { prog := [{
-      locals := [("g", "Guard", .own), ("b", "Box<u64>", .own)],
+      locals := [("g", ty, .own), ("b", "Box<u64>", .own)],
       nodes := [
-        nd [.init "g" (.agg false 0 [lit (boxed (u 1))])] [1],
-        nd [.init "b" (.leaf (mv (at_ "g" [.field 0]))), .scopeExit []] [2],
+        nd [.init "g" (.agg false 0 [lit field])] [1],
+        nd [.init "b" (.leaf (mv (at_ "g" steps))), .scopeExit []] [2],
         nd [.scopeExit [["g", "b"]]] [3],
         nd [retStatus 0] []] }] }
+
+/-- `g: Guard`, then `b = move g.0`. -/
+def shellOfLinear : Lowered := guardProjection [.field 0]
+
+/-- The declaration is one step below the ordinary wrapper. -/
+def nestedGuard : Lowered :=
+  guardProjection [.field 0, .field 0] "Wrapper" (strct [boxed (u 1)])
 
 /-- The types of the releases node `pt` owes, in the state the analysis gives
 on entry to it. -/
@@ -1525,37 +1529,30 @@ def releaseTypes (L : Lowered) (pt : Pt) : List T :=
     | _, _ => []
   | none => []
 
-#guard premisesHold shellOfLinear
-#eval expectEq "shellOfLinear: its run's exit and findings"
-  (let r := checkRun shellOfLinear; (r.exit, r.findings.take 3, r.releasedOnce)) (some 0, [], true)
-#eval expectEq "shellOfLinear: the types node 1 releases" (releaseTypes shellOfLinear (0, 1)) ["Guard"]
-#guard !cells.drop "Guard"
+/-- The ownership judgment ranges over paths even when the final type
+cannot be resolved. A measure selects a word, which has no field 0. -/
+def unresolvedGuard : Lowered := guardProjection [.measure 0, .field 0]
 
-/-- Whether each release node `pt` owes is of a type that has drop or is the
-remaining node of the owner of a consumption out of a field among its
-events' operands, the last of that consumption's releases
-(`siblingReleases`): `NodropNeverReleased`'s conclusion at the node. -/
-def dropOrOwner (L : Lowered) (pt : Pt) : Bool :=
+/-- `NodropNeverReleased`'s conclusion at a node. Each release must
+exclude declared nodrop. The only release allowed to lack drop is the
+remaining node of a field move, listed last by `siblingReleases`. -/
+def releasesAllowed (L : Lowered) (pt : Pt) : Bool :=
   match L.prog[pt.1]? with
   | some b =>
     match ((analyzeBody cells (L.pr pt.1) b).pass.ins[pt.2]?).bind id, b.nodes[pt.2]? with
     | some a, some node =>
       let c := ctxAt cells (L.pr pt.1) b pt.2
       (nodeReleases c a node.evs).1.all fun lt =>
-        cells.drop lt.2 || node.evs.any fun e => e.operands.any fun l =>
+        !cells.declaredNodrop lt.2 && (cells.drop lt.2 || node.evs.any fun e => e.operands.any fun l =>
           match l with
           | .use p .move => (siblingReleases c p).getLast? == some lt
-          | _ => false
+          | _ => false)
     | _, _ => false
   | none => false
 
-#guard dropOrOwner shellOfLinear (0, 1)
-
-/-- `h: Keeper`, a type that lacks drop because its field 0 does, then
-`t = move h.0` and `t` destructured whole. The consumption leaves the box,
-which has drop, and the owner's remaining node is of type `Keeper`: the
-excepted release is not only that of an owner whose own declaration lacks
-drop. -/
+/-- `Keeper` lacks drop through its field 0, a `Ticket`. Moving that field
+and destructuring it whole leaves a droppable box and an owner whose
+declaration does not remove drop. -/
 def shellOfKeeper : Lowered :=
   { prog := [{
       locals := [("h", "Keeper", .own), ("t", "Ticket", .own), ("n", "u64", .own)],
@@ -1570,8 +1567,38 @@ def shellOfKeeper : Lowered :=
 #eval expectEq "shellOfKeeper: its run's exit and findings"
   (let r := checkRun shellOfKeeper; (r.exit, r.findings.take 3, r.releasedOnce)) (some 0, [], true)
 #eval expectEq "shellOfKeeper: the types node 1 releases" (releaseTypes shellOfKeeper (0, 1)) ["Box<u64>", "Keeper"]
-#guard !cells.drop "Keeper"
-#guard dropOrOwner shellOfKeeper (0, 1)
+#guard !cells.drop "Keeper" && !cells.declaredNodrop "Keeper"
+#guard releasesAllowed shellOfKeeper (0, 1)
+
+/-- The sole payload of a declared nodrop enum, under its variant fact. -/
+def shellOfParcel : Lowered :=
+  { prog := [{
+      locals := [("e", "Parcel", .own), ("b", "Box<u64>", .own)],
+      nodes := [
+        nd [.init "e" (.agg false 0 [lit (boxed (u 1))])] [1],
+        nd [.init "b" (.leaf (mv (at_ "e" [.payload 0 0]))), .scopeExit []] [2],
+        nd [.scopeExit [["e", "b"]]] [3],
+        nd [retStatus 0] []] }],
+    facts := [(0, .variant (B "e") 0)] }
+
+-- A failed move leaves its root live, so the subsequent scope exit
+-- also reports that the root was never consumed [PROV-6].
+def checkRejectedProjection (name : String) (L : Lowered) : IO Unit :=
+  expectEq name (rejectionsOf L, accepted cells L.pr L.prog)
+    (["PROV-7 at node 1", "PROV-6 at node 2"], false)
+
+#eval checkRejectedProjection "shellOfLinear" shellOfLinear
+#eval checkRejectedProjection "nestedGuard" nestedGuard
+#eval checkRejectedProjection "unresolvedGuard" unresolvedGuard
+#eval checkRejectedProjection "shellOfParcel" shellOfParcel
+
+-- The original counterexamples still compute forbidden release records
+-- when considered without the acceptance premise.
+#guard !cells.drop "Guard"
+#eval expectEq "shellOfLinear: the types node 1 releases" (releaseTypes shellOfLinear (0, 1)) ["Guard"]
+#guard !releasesAllowed shellOfLinear (0, 1)
+#guard !releasesAllowed unresolvedGuard (0, 1)
+#guard !releasesAllowed shellOfParcel (0, 1)
 
 /-! ## Places the overlap judgment separates that select overlapping storage
 
