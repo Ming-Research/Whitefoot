@@ -154,7 +154,8 @@ fn main() -> status: std::process::ExitStatus pure {{
 const VALUE: &str = "  value: u64;";
 const SPARE: &str = "let spare = 0_u64;";
 const SAVED: &str = "  let saved = &spare;";
-const REPLACE: &str = "    set cursor^ = Node(value: round, next: None<Box<Node>>());";
+const REPLACE: &str = "    let empty = None<Box<Node>>();
+    set cursor^ = Node(value: round, next: move empty);";
 const CUT: &str = "    set cursor^.next = None<Box<Node>>();";
 const SAVE: &str = "    set saved = &cursor^.value;";
 
@@ -183,21 +184,21 @@ fn a_new_root_cover_does_not_share_the_sender_target() {
 
 #[test]
 fn a_holder_copied_from_a_new_root_cover_sees_its_node_replaced() {
-    // [REF-1] `copy` receives `saved`'s cover through a rebinding to an
+    // [REF-1] `copied` receives `saved`'s cover through a rebinding to an
     // alias, so it meets the root as a cover too. On the second pass it
     // names the field of the node replaced before the read [REF-2].
-    let holders = "  let saved = &spare;\n  let copy = &spare;";
+    let holders = "  let saved = &spare;\n  let copied = &spare;";
     let late = [
-        "    set copy = saved;",
+        "    set copied = saved;",
         REPLACE,
-        "    let observed = copy^;",
+        "    let observed = copied^;",
         SAVE,
     ]
     .join("\n");
-    assert_invalid_use_at(&cursor_source(VALUE, SPARE, holders, &late), "copy^");
+    assert_invalid_use_at(&cursor_source(VALUE, SPARE, holders, &late), "copied^");
     let early = [
-        "    set copy = saved;",
-        "    let observed = copy^;",
+        "    set copied = saved;",
+        "    let observed = copied^;",
         REPLACE,
         SAVE,
     ]
@@ -230,8 +231,9 @@ fn a_range_below_a_new_root_cover_sees_its_node_replaced() {
     let node = "  values: Array<u64, 2>;";
     let spare = "let spare = array_filled::<u64, 2>(value: 0_u64);";
     let holders = "  let saved = &spare[0_u64..2_u64];";
-    let replace = "    set cursor^ = Node(values: array_filled::<u64, 2>(value: round), \
-                   next: None<Box<Node>>());";
+    let replace = "    let fresh = array_filled::<u64, 2>(value: round);
+    let empty = None<Box<Node>>();
+    set cursor^ = Node(values: fresh, next: move empty);";
     let save = "    set saved = &cursor^.values[0_u64..2_u64];";
     let late = [replace, "    let observed = saved^.len;", save].join("\n");
     assert_invalid_use_at(&cursor_source(node, spare, holders, &late), "saved^.len");
