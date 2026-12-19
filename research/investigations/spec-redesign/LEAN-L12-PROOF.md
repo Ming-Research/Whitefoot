@@ -394,8 +394,10 @@ view [PAR-2], even on a range with zero or one iteration. The comparison
 of different paths stays the existing judgment.
 
 The other corrections concern the member proof. `Env.inOrder` alone keeps
-the orders that `stepBy` tests. Use `env.inOrder.unordered` for the solo
-execution only, keeping the actual launch, outcomes and values [EXEC-7].
+the orders that `stepBy` tests. Use `env.inOrder.unordered` without the
+host's termination for the solo execution only (`Env.solo`), keeping the
+actual launch, outcomes and values [EXEC-7]. The termination's count of
+host effects [HOST-2] also counts strands that do not run there.
 Require the places of each successful solo step to be selected by its
 frame [REF-1, WAIT-3] and covered through the active enclosing members
 [PAR-1], including accesses from the next step after any solo prefix.
@@ -1845,8 +1847,9 @@ The proof uses the running conclusion at `b.before`.
    of a non-root strand cannot end execution. At the pause the equal
    filtered queues and the solo head condition force an empty queue.
    The frames agree and the strand runs. The non-stuck guarantee,
-   absence of exhaustion and open orders give `soloStep` a committed
-   step before comparing controls. Row events are emitted before the
+   absence of exhaustion, open orders and the absent termination give
+   `soloStep` a committed step before comparing controls, whatever that
+   control is. Row events are emitted before the
    control and retained in `stepEvents` with recording on.
 3. Each solo row access is a `MemberNeeds` place. Use admission for
    held state, `SoloRow` and `HandleSources` for frozen selections and
@@ -1884,6 +1887,27 @@ The proof uses the running conclusion at `b.before`.
    for the actual ids. Match the two descriptions at each index to obtain
    `JoinLaunch`. With no entries the site count still advances and the
    continuation is already on top.
+
+**The termination in the isolated run.** Point 2 needs the solo step
+before the two controls are known to agree, so the step's turn must not
+depend on its control. On main's machine the solo execution kept the
+inputs' termination. A member's host call that does not wait is defined
+in a member, and once the termination's count is reached it takes no
+turn in the solo execution either. That count includes host effects of
+strands outside the solo execution. Such a step has no `MemberNeeds`
+place, so protection names none of the places its row read. The premises
+then no longer fix the values that choose the control. This gap in the
+premises is not a counterexample to `MemberJoinLaunch`.
+`terminatedOrder` in `proof/Fixtures/MemberSteps.lean` is the witness.
+The host terminates once no host effect has taken effect. The actual
+step of member `[0]` is not in turn, and the solo step is taken. Its
+guard fails with main's definition and holds with the correction. The
+correction leaves `termination` out of `Env.solo`. `PremiseWalk.solo`
+reads the solo step as a step of that environment with open orders.
+Every other merged proof passes unchanged. The open statements over solo paths
+now also cover a member's host calls after the termination's count.
+Weakening `MemberNeeds` to a defined but untaken step is the alternative.
+It would change the proved `MemberPlaceSources` and `MemberObjectPlaces`.
 
 **How the frame lemmas divide.** A strand's step is not only a row's
 control: `stepStrand` also steps by an owed release or end of life and by

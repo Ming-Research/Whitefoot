@@ -226,6 +226,10 @@ the rows. This covers entries and arguments selected by reads, even
 after earlier writes in the row. Each entry's index identifies both
 its strand and its in-order frame. With no entries the continuation
 is on top immediately. The launch row still needs the place proof.
+The solo execution (`Env.solo`) no longer stops at the host's
+termination, whose count includes host effects of absent strands.
+Otherwise a defined isolated host call could be untaken, and
+protection would name none of its places.
 
 `ConcurrencyProof/MemberPrefixes.lean` derives `MemberPrefixesMatch`
 from `MemberPrefixPositions`. `ConcurrencyProof/MemberRestrict.lean`
