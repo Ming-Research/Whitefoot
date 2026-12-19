@@ -788,6 +788,37 @@ def arrays(depth, own):
     return Graph(types), root
 
 
+def mixed_binders():
+    """The inner declaration needs two binders, but the path through
+    its array needs just one. The outer subscript leaves room for it."""
+    types, add, link = builder()
+    leaf = add("Leaf", declares=[0])
+    inner = add("Array<Leaf>", nominal=False)
+    middle = add("Middle", declares=[2])
+    outer = add("Array<Middle>", nominal=False)
+    link(inner, [("index", leaf)])
+    link(middle, [("field", inner)])
+    link(outer, [("index", middle)])
+    return Graph(types), outer
+
+
+def blocked_fork(depth):
+    """Both fields reach Node, whose fork can only return to that Node.
+    The second field gives the excess at K=1, after the blocked fork."""
+    types, add, link = builder()
+    node = add("Node", declares=[0])
+    below = add("Box<Node>")
+    link(below, [("inner", node)])
+    for i in range(depth):
+        parent = add(f"Fork{i}")
+        link(parent, [("field", below), ("field", below)])
+        below = parent
+    link(node, [("field", below)])
+    root = add("Pair")
+    link(root, [("field", node), ("field", node)])
+    return Graph(types), root
+
+
 def array_of_nodes():
     """Array<Node, 2> whose element's field is the same array type: INV-2
     takes one more prefix than the model, and no more items."""
@@ -861,6 +892,10 @@ def matrix():
         rows.append((f"arguments-{'equal' if equal else 'distinct'}", g, root, {"M": 2, "Dr": 1 if equal else 2}))
     g, root = cycle_blocked()
     rows.append(("cycle-blocked", g, root, {}))
+    g, root = blocked_fork(4)
+    rows.append(("blocked-fork", g, root, {"M": 2, "Dr": 1}))
+    g, root = mixed_binders()
+    rows.append(("mixed-binders", g, root, {"M": 1, "Dr": 1}))
     g, root = linked_list()
     rows.append(("linked-list", g, root, {}))
     for depth in range(4):
@@ -879,6 +914,14 @@ def matrix():
 # ------------------------------------------------------------- arm checks
 
 ARMS = ("walk", "prune", "shared", "queue", "stack")
+
+
+def check_prefix_bound(g, root, items, counters, label):
+    longest = max((len(path) for path, _, _ in items), default=0)
+    check(longest <= g.size(root)[0], f"{label}: path longer than V")
+    bound = 1 + len(items) * longest
+    check(counters["pops"] <= bound,
+          f"{label}: expanded {counters['pops']} prefixes, bound 1+qL = {bound}")
 
 
 def run_arms(g, root, reference, label, quiet=False):
@@ -936,6 +979,10 @@ def judge_candidates(g, root, items, label):
                     verdict, Dr = got
                     out = None
                 check(verdict == expected, f"{label}: {arm} {candidate} K={K} gives {verdict}, threshold {K0}")
+                if out is not None:
+                    check_prefix_bound(g, root, out, c, f"{label}: {arm} {candidate} K={K}")
+                    if verdict == "admit":
+                        check(out == items, f"{label}: {arm} {candidate} K={K} changed the admitted list")
                 if verdict == "refuse" and out is not None:
                     check(valid_witness(g, root, candidate, K, Dr, out, items),
                           f"{label}: {arm} {candidate} K={K} witness is not an excess")
@@ -1542,6 +1589,20 @@ def selftest():
     """Each fixture's expected result, and a mutated copy that must fail."""
     print("## self-test")
     cases = 0
+    g, root = mixed_binders()
+    check(walk(g, root) == [((0, 0, 0), 0, 0)], "self-test: only the leaf fits two subscripts")
+    g, root = blocked_fork(4)
+    for arm in (bounded_stack, bounded_queue):
+        c = collections.Counter()
+        result, items, _ = arm(g, root, "A", 1, c)
+        check(result == "refuse" and items == [((0,), 0, 0), ((1,), 0, 0)],
+              f"self-test: {arm.__name__} refused without both fields")
+        check_prefix_bound(g, root, items, c, arm.__name__)
+    # Losing an observation must also fail when its callee's signature
+    # is unavailable. The type is unknown but the position still exists.
+    missing = [{"class": "launch", "point": [0, 1], "form": 0, "root": None}]
+    problems, _ = reconcile([], missing, "", "self-test")
+    check(bool(problems), "self-test: lost call with unknown root went undetected")
 
     def expect_fail(label, run):
         nonlocal cases
