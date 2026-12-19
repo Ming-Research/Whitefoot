@@ -44,6 +44,7 @@ A const argument's names must have exactly its parameter's integer type and its 
 - rejected: an agent proposed admitting a name whose type's range lies within the parameter type's range; the owner rejected it, because it widens a typed value implicitly, which no value position admits.
 - rejected: an agent proposed admitting an operation over names of any type for a u64 parameter; the owner rejected it, because `m + 0` would then widen a u8 parameter `m` that the exact-type rule refuses when written alone.
 - rejected: an agent proposed admitting an operation over names only when every name and the parameter are u64; the owner rejected it, because it refuses natural forms such as `m / 2` for a u8 parameter `m`, whose value can never leave the range.
+
 ### decision further-generic-arguments-are-marked-at-the-callee
 A call to a function parameter or a bound interface member that writes further generic arguments is rejected at the whole callee, with the extra written arguments in the payload.
 - rejected: an agent proposed marking the extra generic argument list itself; the architect rejected it for the owner, because one call rule would then mark different places by cause, while marking the callee keeps one place and the payload still names the list to delete.
