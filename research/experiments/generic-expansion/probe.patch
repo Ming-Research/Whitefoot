@@ -1,30 +1,30 @@
 diff --git a/compiler/src/driver.rs b/compiler/src/driver.rs
-index e191aada4..14130fb0a 100644
+index 09bbe3b..26b6a92 100644
 --- a/compiler/src/driver.rs
 +++ b/compiler/src/driver.rs
-@@ -3593,2 +3593,3 @@ where
+@@ -3568,2 +3568,3 @@ where
      };
 +    let check_start = std::time::Instant::now();
      let outcome = match receipts {
-@@ -3597,2 +3598,3 @@ where
+@@ -3572,2 +3573,3 @@ where
      };
 +    crate::expansion_elapsed("check", check_start);
      let checked = match outcome {
-@@ -3731,4 +3733,6 @@ fn lower_selected(
-         cfg!(debug_assertions).then(|| crate::rewrite_checked(&checked, overlap, target, roots));
+@@ -3701,4 +3703,6 @@ fn lower_selected(
+     // The rewrites from each function's analysis phase give the program.
 +    let lower_start = std::time::Instant::now();
-     let ir = crate::lower_checked_from(checked, overlap, target, roots)
+     let ir = crate::lower_checked_from(&checked, overlap, target, roots)
          .map_err(CompilationFailure::lowering)?;
 +    crate::expansion_elapsed("lower", lower_start);
-     let comparison = rewritten
-@@ -3760,3 +3764,5 @@ fn lower_selected(
+     drop(checked);
+@@ -3716,3 +3720,5 @@ fn lower_selected(
          .and_then(|ir| {
 +            let emit_start = std::time::Instant::now();
              let mut module = emit_prepared_llvm(&ir, target)?;
 +            crate::expansion_elapsed("emit", emit_start);
              let ir = &ir.program;
 diff --git a/compiler/src/lib.rs b/compiler/src/lib.rs
-index f46a9aa70..fee05ff30 100644
+index f46a9aa..fee05ff 100644
 --- a/compiler/src/lib.rs
 +++ b/compiler/src/lib.rs
 @@ -25,2 +25,10 @@ mod resolution;
@@ -39,7 +39,7 @@ index f46a9aa70..fee05ff30 100644
 +}
  mod source;
 diff --git a/compiler/src/semantic/check.rs b/compiler/src/semantic/check.rs
-index 5768973ef..7f1f15e3b 100644
+index 5768973..7f1f15e 100644
 --- a/compiler/src/semantic/check.rs
 +++ b/compiler/src/semantic/check.rs
 @@ -8,2 +8,3 @@ mod draft_acceptance;
@@ -80,7 +80,7 @@ index 5768973ef..7f1f15e3b 100644
 +        }
          let statements = if summary_source.is_some() {
 diff --git a/compiler/src/semantic/check/behavior.rs b/compiler/src/semantic/check/behavior.rs
-index 0f82a23b4..e04e18586 100644
+index 0f82a23..e04e185 100644
 --- a/compiler/src/semantic/check/behavior.rs
 +++ b/compiler/src/semantic/check/behavior.rs
 @@ -243,2 +243,3 @@ impl<'unit> Checker<'_, 'unit> {
@@ -88,7 +88,7 @@ index 0f82a23b4..e04e18586 100644
 +                    super::expansion::binding(self.types, *binding, argument)?;
                      self.materialize_function_argument(check_context, argument)?;
 diff --git a/compiler/src/semantic/check/generics.rs b/compiler/src/semantic/check/generics.rs
-index d7b17484a..9134bbfe6 100644
+index d7b1748..9134bbf 100644
 --- a/compiler/src/semantic/check/generics.rs
 +++ b/compiler/src/semantic/check/generics.rs
 @@ -422,2 +422,3 @@ impl<'unit> Checker<'_, 'unit> {
@@ -104,7 +104,7 @@ index d7b17484a..9134bbfe6 100644
 +                super::expansion::call(self.types, &signature, call, template.declaration, &substitution)?;
                  let already_present = self
 diff --git a/compiler/src/semantic/check/generics/finiteness.rs b/compiler/src/semantic/check/generics/finiteness.rs
-index c917647a0..66103276d 100644
+index c917647..6610327 100644
 --- a/compiler/src/semantic/check/generics/finiteness.rs
 +++ b/compiler/src/semantic/check/generics/finiteness.rs
 @@ -6,2 +6,3 @@ use crate::semantic::check::CheckContext;
@@ -118,7 +118,7 @@ index c917647a0..66103276d 100644
 +        }
          Ok(())
 diff --git a/compiler/src/semantic/check/nominal_instances.rs b/compiler/src/semantic/check/nominal_instances.rs
-index 9e4c25e9c..c62c6c49e 100644
+index 9e4c25e..c62c6c4 100644
 --- a/compiler/src/semantic/check/nominal_instances.rs
 +++ b/compiler/src/semantic/check/nominal_instances.rs
 @@ -400,2 +400,3 @@ impl<'unit> Checker<'_, 'unit> {
@@ -138,7 +138,7 @@ index 9e4c25e9c..c62c6c49e 100644
 +        super::expansion::nominal(self.types, node, template.declaration, caller, &substitution)?;
          let nominal = self
 diff --git a/compiler/src/semantic/check/schedule.rs b/compiler/src/semantic/check/schedule.rs
-index ae66b9497..fd7c5e789 100644
+index ae66b94..fd7c5e7 100644
 --- a/compiler/src/semantic/check/schedule.rs
 +++ b/compiler/src/semantic/check/schedule.rs
 @@ -227,2 +227,3 @@ impl Checker<'_, '_> {

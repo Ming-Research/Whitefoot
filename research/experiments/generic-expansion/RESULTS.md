@@ -150,7 +150,7 @@ after the round count when reading this piece with `check-download`. The
 timed command remains the stock check on each side. The candidate's
 preparation also uses [a separate build](probe.sh) of the same candidate
 revision with the [observation patch](probe.patch), generated against main
-at `396b3f384`. Both builds use the gate profile. Only the temporary copy
+at `206da0f98`. Both builds use the gate profile. Only the temporary copy
 includes the observation modules.
 
 The [written side](written.rs) reads resolved FN-6 edges and arguments
@@ -229,8 +229,8 @@ Collect the detailed trace in its own emission. In four further invocations
 alternate the order of stock and instrumented emission across two pairs.
 Compare every output byte against the stock module. Keep whole process
 elapsed nanoseconds separate from timers around semantic checking,
-lowering and LLVM emission. The timers exclude the rewrite comparison,
-dispatch layout preparation and writing LLVM to stdout. These small
+lowering and LLVM emission. The timers exclude dispatch layout
+preparation and writing LLVM to stdout. These small
 preparation samples give a first view of instrumentation cost, separate
 from the engine's paired check timings.
 
