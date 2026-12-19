@@ -324,6 +324,6 @@ theorem word_apart {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {q 
         RowEdit.route_append hq ([i] ++ extra)] at hx
       obtain ⟨j, rest, eq⟩ := RowEdit.storage_tail el hx (by simp)
       have same : i = Layout.slots := by simpa using congrArg List.head? eq
-      exact hi same
+      exact (hi same).elim
 
 end Kernel.RowEditAccess
