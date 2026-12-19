@@ -239,11 +239,9 @@ case "$MEASURE_PHASE" in
         if [ "$piece" = expansion-probe ] && [ "$MEASURE_SIDE" = candidate ]; then
           bash "$expansion/probe.sh"
           export EXPANSION_COMPILER="$MEASURE_SCRATCH/probe/compiler/target/gate/whitefootc"
-          # The probe also reads the pinned real programs; a missing one is
-          # reported by the pilot record, not by this phase.
-          EXPANSION_FIRN=$(source_root check) || EXPANSION_FIRN=
-          halo=$(awk '$1 == "halo-e2e" { print $3 }' "$MEASURE_CANDIDATE/.github/measure-programs.pin")
-          EXPANSION_HALO=$(source_root halo) || EXPANSION_HALO=
+          # Use the entry build's pins, including Firn's Halo dependency.
+          EXPANSION_FIRN=$(source_root check)
+          EXPANSION_HALO=$(python3 "$MEASURE_CANDIDATE/.github/measure-firn.py" source halo-e2e)
           export EXPANSION_FIRN EXPANSION_HALO
         fi
         perl .github/run-check.pl expansion-pilot \

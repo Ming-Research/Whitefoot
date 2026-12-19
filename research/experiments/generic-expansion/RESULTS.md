@@ -122,8 +122,10 @@ outside the branch downloaded both artifacts of that run with the
 repository's token and printed each file with its SHA-256 and size (run
 `50512207262`). The four rebuilt files match the printed digests and
 sizes and are kept in [delivered/50511185345](delivered/50511185345).
-`check-download` on them with the run's revisions, first round 1 and
-6 rounds exits 0.
+The reader of that candidate accepts them with the run's revisions,
+first round 1 and 6 rounds. Use that revision's reader to repeat this
+comparison. The later probe also requires the family and unrelated
+source rows, which the pilot did not produce.
 
 | Side | Self-test | LLVM bytes | Public entries | Median wall (s) |
 | --- | --- | ---: | --- | ---: |
@@ -142,6 +144,35 @@ Run `49029089180` at `6094d579afaf372fb27cc1802e5953f52275f0fa` failed
 the same model test with 1 discovered key, because the count read the
 expansion cache.
 
+### A failed comparison after the delivery pilot
+
+Run `50517211962` measured `808558f61fe14cbc74e7fdd3f82a7dc34b8b03fa`
+against `5760d17b6b77bd75fc824ed4f3878e7f199e49f5`. The timing job
+`155874309937` passed. Run `50518766502`, job `155879153507`, downloaded
+artifacts `17322360567` and `17321069915` and the reader exited 1.
+The stored oracle reported `complete` where the unit required `accept`.
+At that revision the trace reader assigned both the unit verdict and
+the latest walk decision to the same variable. The regression input
+pairs a unit header with a walk row and checks each field separately.
+
+The diagnostic records also show why a directory of program files
+cannot stand in for the [container test bundles](../../../compiler/tests/programs/containers.rs).
+The stock check on `indexed-membership-program.wf` alone reported
+TYPE-5 at line 126 on `RecordHandle`. The matching test supplies
+`indexed-store.wf` first. The exploratory file sweep also separated
+the slab client from its membership checks. The comparison below uses
+only the two specified bundles, each once. The hash map has changed
+since that run, so its source digest must travel with each reading.
+
+One discrepancy in the hash map trace was a missing request for
+`HashMapSlot` at site 15433. The site rows name both 15433 and 15435
+at byte 606 in `std/collections/hash_map/hash-map.wf`. In the source of
+that revision this is one construction, `HashMapSlot<K, V>::HashMapVacant()`.
+[Resolution](../../../compiler/src/resolution/engine/roles.rs) records
+the variant owner on its pack and the member on the call. The probe
+uses the enclosing call as the application for both. No threshold for
+a real program is taken from this run.
+
 ### Request probe on the same input and the small fixtures
 
 After reconciling the delivery pilot, use `arguments=generic-expansion=probe`
@@ -150,7 +181,7 @@ after the round count when reading this piece with `check-download`. The
 timed command remains the stock check on each side. The candidate's
 preparation also uses [a separate build](probe.sh) of the same candidate
 revision with the [observation patch](probe.patch), generated against main
-at `206da0f98`. Both builds use the gate profile. Only the temporary copy
+at `9f5d3cb7c`. Both builds use the gate profile. Only the temporary copy
 includes the observation modules.
 
 The [written side](written.rs) reads resolved FN-6 edges and arguments
@@ -164,14 +195,27 @@ models these request kinds.
 | `supply` | A function written as an argument | Read from the parent's observed destination at the written position |
 | `materialize` | Each function argument of a reached instance | The instance's own substitution before materialization |
 | `binding` | A binding group's member | The member before it is materialized |
+| `nominal` | A type application or constructor | The substitution passed to the nominal inventory |
+| `field` and `cached-field` | An application in a nominal field | Its first formation and reuse of an already formed field in another view |
+| `selector` | A symbolic signature requested by selector preflight | Its parameter and result types, separate from execution |
+| `operand` | A window or other operand-directed operation | Its selected substitution before the lookup |
 
 Arguments are complete terms. They include nested functions, const
 values typed by their parameter, and symbolic const operations with
-ordered operands. Calls to functions without parameters request no new
-instance. Nominal applications, operand-directed operations, calls in
-postconditions and shapes outside these terms are counted per phase in
-`unmodeled` rows. A unit with such rows is unresolved coverage. The
-observer does not reconstruct the requests counted there.
+ordered operands. Named integer constants are read in dependency order.
+The argument rows link each written function or binding to the application
+and slot that supplied it. Calls to functions without parameters request
+no new instance. Unsupported shapes remain visible as `unmodeled` rows.
+A unit with such rows is unresolved coverage.
+
+For an operand-directed row the input is the type of the place selected
+in the ordinary or canonical body, before the operation projects its
+parameters. The graph projects the whole type or element, then substitutes
+it at each caller. Only body checking selects these operations. The
+selector pass does not request them and a renamed body uses the
+canonical check. This experiment obtains typed places during an
+unrestricted check. A bound for the subsequent walk does not establish
+that this compiler can extract all of those types before discovery.
 
 [The observer](expansion.rs) writes one file per checked unit, since
 module verdicts run on separate threads. The first row names the unit's
@@ -197,26 +241,42 @@ and argument shapes, including the symbolic binder of fork and both
 kinds of implicit origin. Every probe also checks that the stock
 compiler alone writes no trace.
 
-The probe then checks each input of the small input oracles below, the
-callback pair and the hash map program with both compilers. The
+The probe then checks each input of the small input oracles below and the
+callback pair with both compilers. The
 instrumented verdict must equal the stock verdict. The raw trace of
 each unit is delivered as `expansion-trace-INPUT.N.tsv`. The oracles
 over them are independent of the model. They give the origins and
 vectors of sources, reset, repeated and circuit, the shared Pair nodes,
 the CONST-1 rejection at the call of get with value 256, and, for the
 callback pair, identical caller edges with a supply of allocate in both
-variants. The hash map program has no oracle yet. Its unmodeled rows
-and mismatches are reported as coverage. Eight damaged copies of the
-actual traces must then fail their own oracle. They remove an origin,
-reset one to another source, duplicate a shared node, drop the terminal
-error, merge two vectors, add a caller edge, remove a unit and add a
-mismatch row.
+variants. The component rows read the adjacency passed to component
+formation and the statement calls collected before FN-9 adds edges.
+The controls remove the component edge or introduce an execution edge,
+change a limit or decision, remove an instance or origin, change an
+origin, duplicate a shared node, drop the terminal error, merge two
+vectors, add a caller edge, remove a unit and add a mismatch row.
 
 Preparation records the oracle's result and delivers the data even when
 an oracle fails. Only `check-download` on the downloaded files counts
 the result as evidence. It requires the recorded result to pass and
 runs the pilot oracle, the input oracles and the damage controls again
 over the delivered rows.
+
+The real inputs are the indexed membership and hash map bundles and
+the pinned Firn and Halo entries. For each, the reader compares status
+and output digests of stock and traced checks. Separate invocations
+emit LLVM with tracing off. The probe records the input manifest digest,
+LLVM bytes, digest and number of definitions. For the two container
+programs it also builds and runs a stock executable and reads the
+`.text` byte count with `size -A`. The first native sample excludes the
+downstream builds. Their native sizes remain unmeasured.
+
+Each program archive contains the raw unit files. The reader checks the
+archive digest, membership and summaries, reconstructs the per-source
+sets and target unions from the observed keys and origins, and compares
+the resulting thresholds with the bounded decisions. The elapsed rows
+give nanoseconds per traversal. No graph with a mismatch, unmodeled row
+or incomplete traversal can supply a threshold.
 
 The unit count includes the prelude. The terms count includes written
 patterns and seed terms. The body count includes retries and excludes
@@ -331,6 +391,12 @@ These expectations apply to concrete instances. Keep canonical symbolic
 seeds separate when comparing these projections, and include them again
 in the full checking context.
 
+- The [chain generator](evidence.py) gives start and middle one call
+  with Box, two with Box, or one each with Box and Option. All three
+  start at u8. Single and duplicate have three step keys each and
+  respectively two and four step calls. Distinct has seven step keys
+  and six step calls. Its four leaf vectors require B(4), against B(1)
+  for the two controls.
 - In [sources.wf](small/sources.wf), the two closed sites in main are s
   and t. The only implicit target is leaf. The two open calls from s
   forward u8 and u16. The call from t forwards u8. Changing just t to

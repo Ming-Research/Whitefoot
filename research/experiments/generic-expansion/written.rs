@@ -5,7 +5,7 @@ use super::{Argument, CheckContext, CheckStop, DeclarationClass, DeclarationId, 
             Template, TypeContext};
 use crate::semantic::check::expansion::{self, Head, Names, integer_max,
                                         model::{ConstError, Graph, Id, Key, Origin, Term}};
-use crate::semantic::model::{FloatType, IntegerType};
+use crate::semantic::model::{CheckedValue, FloatType, IntegerType};
 use crate::syntax::terminal::TerminalPredicate;
 use crate::{BuiltinPreludeId, FixedTerminal};
 use std::collections::{BTreeSet, HashMap};
@@ -16,6 +16,7 @@ struct Reader<'a, 'unit> {
     cx: &'a TypeContext<'unit>,
     templates: &'a [Template],
     by_declaration: HashMap<DeclarationId, usize>,
+    constants: HashMap<DeclarationId, (IntegerType, u64)>,
     names: Names,
     graph: Graph,
     errors: Vec<ConstError>,
@@ -59,6 +60,11 @@ impl<'a> Reader<'a, '_> {
                             Some((GenericParameterKey::Source(declaration), ParameterKind::Const)) => {
                                 self.names.const_types.get(&declaration).copied()
                             }
+                            // TYPE-9 constant capacities are u64. Storage
+                            // shapes have no source template parameter row.
+                            None if index == 1 && parameters.is_empty()
+                                && self.cx.declarations.tree.production(node)? == Production::Type =>
+                                Some(IntegerType::U64),
                             _ => None,
                         };
                         match ty {
@@ -97,6 +103,15 @@ impl<'a> Reader<'a, '_> {
                 Some(ordinal) => match uses[ordinal].target() {
                     ResolvedTarget::Source { declaration, class: DeclarationClass::ConstGeneric } => {
                         self.names.parameter(&mut self.graph.terms, GenericParameterKey::Source(declaration))
+                    }
+                    ResolvedTarget::Source { declaration, class: DeclarationClass::NamedConst } => {
+                        let Some(&(declared, bits)) = self.constants.get(&declaration) else {
+                            return Ok(self.names.opaque(&mut self.graph.terms, "const initializer"));
+                        };
+                        if declared != ty || bits > max {
+                            return Ok(self.names.opaque(&mut self.graph.terms, "const domain"));
+                        }
+                        self.graph.terms.intern(Term::Value(tag, bits))
                     }
                     _ => return Ok(self.names.opaque(&mut self.graph.terms, "const name")),
                 },
@@ -139,8 +154,11 @@ impl<'a> Reader<'a, '_> {
                 ResolvedTarget::Source { declaration, class: DeclarationClass::NominalType } => {
                     Head::Nominal(declaration)
                 }
-                ResolvedTarget::Container(id) if crate::container_nominal(id)
-                    .is_some_and(|item| item.shape == crate::ContainerShape::Box) => Head::Box,
+                ResolvedTarget::Container(id) => match crate::container_nominal(id).map(|item| item.shape) {
+                    Some(crate::ContainerShape::Box) => Head::Box,
+                    Some(shape) => Head::Storage(shape),
+                    None => return Ok(self.names.opaque(&mut self.graph.terms, "storage declaration")),
+                },
                 ResolvedTarget::Prelude(id) if id == BuiltinPreludeId::OPTION => Head::Option,
                 ResolvedTarget::Prelude(id) if id == BuiltinPreludeId::RESULT => Head::Result,
                 ResolvedTarget::Prelude(id) if id == BuiltinPreludeId::BOOL => Head::Bool,
@@ -171,8 +189,31 @@ impl<'a> Reader<'a, '_> {
 pub(super) fn capture(cx: &TypeContext<'_>, scope: &CheckContext<'_>, templates: &[Template],
                       edges: &[Vec<Dependency>]) -> Result<(), CheckStop> {
     let tree = &cx.declarations.tree;
+    // CONST-2 primitive initializers are literals or other named constants.
+    // Read them from the source in dependency order. At this point the
+    // checker has neither a constant table nor an inventory of instances.
+    let mut constants = HashMap::new();
+    for node in cx.declarations.constant_order(&cx.declarations.item_declarations()?)? {
+        let Some(ty) = tree.first_child_with(node, Production::Type)? else { continue };
+        if cx.declarations.integer_type(ty)?.is_none() {
+            continue;
+        }
+        let Some(value) = tree.first_child_with(node, Production::Cvalue)? else { continue };
+        let id = cx.declarations.declaration_at(node, DeclarationRole::NamedConst)?.id();
+        if let Some(literal) = tree.direct_token_with(value, TerminalPredicate::Literal)? {
+            if let CheckedValue::Integer { ty, bits } = cx.declarations.parse_literal(value, literal)? {
+                constants.insert(id, (ty, bits));
+            }
+        } else if tree.direct_token_with(value, TerminalPredicate::Identifier)?.is_some()
+            && let ResolvedTarget::Source { declaration, class: DeclarationClass::NamedConst } =
+                cx.declarations.use_at(scope, value, LexicalUseRole::ConstValue)?.target()
+            && let Some(&previous) = constants.get(&declaration)
+        {
+            constants.insert(id, previous);
+        }
+    }
     let mut reader = Reader {
-        cx, templates,
+        cx, templates, constants,
         by_declaration: templates.iter().enumerate().map(|(index, t)| (t.declaration, index)).collect(),
         names: Names::default(),
         graph: Graph::new(cx.declarations.resolved.declarations().len()),
@@ -203,15 +244,20 @@ pub(super) fn capture(cx: &TypeContext<'_>, scope: &CheckContext<'_>, templates:
             args.push(reader.graph.terms.param(target, slot));
         }
         reader.names.functions.insert(target, template.name.clone());
-        if matches!(tree.production(template.node)?, Production::FnDecl | Production::FnSig) {
+        let callable = matches!(tree.production(template.node)?, Production::FnDecl | Production::FnSig);
+        if callable {
             reader.names.callables.insert(target);
         }
         // A nominal's own declaration roots its field requests, as a function's
         // roots its calls.
         if args.is_empty() {
             reader.graph.root(Origin::Ordinary(target), Key { target, args });
-        } else {
+        } else if callable {
             symbolic.push(Key { target, args });
+        } else {
+            // Both selector preparation and ordinary nominal validation
+            // form the canonical nominal and check its fields.
+            reader.graph.root(Origin::Symbolic(target), Key { target, args });
         }
     }
     // A binding group's member is materialized where the binding is written.
@@ -236,18 +282,37 @@ pub(super) fn capture(cx: &TypeContext<'_>, scope: &CheckContext<'_>, templates:
         let in_nominal = matches!(tree.production(caller.node)?, Production::StructDecl | Production::EnumDecl);
         let mut start = 0;
         while start < outgoing.len() {
-            let node = outgoing[start].node;
+            let mut node = outgoing[start].node;
             let group: Vec<&Dependency> = outgoing[start..].iter().take_while(|edge| edge.node == node).collect();
             start += group.len();
+            // The lexical uses of the owner and member of an enum
+            // constructor both denote the same application at the Call.
+            if tree.production(node)? == Production::PackUse {
+                let mut parent = tree.parent(node)?;
+                while let Some(ancestor) = parent {
+                    if tree.production(ancestor)? == Production::Call {
+                        if tree.is_constructor_call(ancestor)? {
+                            node = ancestor;
+                        }
+                        break;
+                    }
+                    parent = tree.parent(ancestor)?;
+                }
+            }
             let site = node.index();
             let production = tree.production(node)?;
             let postcondition =
                 production == Production::Call && cx.declarations.call_is_inside_postcondition(node)?;
             let nominal = matches!(tree.production(templates[group[0].target].node)?,
                                    Production::StructDecl | Production::EnumDecl);
+            // A destructuring let names the type of the consumed value.
+            // It neither supplies new type arguments nor requests an instance.
+            if nominal && production == Production::LetStmt {
+                continue;
+            }
             let unmodeled = match production {
                 Production::Call if postcondition => Some("postcondition".to_owned()),
-                Production::Call | Production::FunctionArg => None,
+                Production::Call | Production::FunctionArg | Production::FnBind => None,
                 _ if nominal => None,
                 _ => Some(format!("other use {production:?}")),
             };
@@ -277,7 +342,10 @@ pub(super) fn capture(cx: &TypeContext<'_>, scope: &CheckContext<'_>, templates:
                     continue;
                 }
                 if !nominal && production == Production::Call && tree.argument_list(node)?.is_none() {
-                    *reader.names.unmodeled.entry(format!("operand {}", template.name)).or_default() += 1;
+                    reader.position(node)?;
+                    reader.names.operands.insert(site, (caller.declaration.index(), target, template.parameters.len()));
+                    reader.names.kinds.insert(site, "operand");
+                    sites.insert((caller.declaration, site, target));
                     continue;
                 }
                 // A nongeneric nominal has its one instance. A constructor that
@@ -305,6 +373,23 @@ pub(super) fn capture(cx: &TypeContext<'_>, scope: &CheckContext<'_>, templates:
                 };
                 if nominal {
                     reader.names.owners.insert(site, caller.declaration.index());
+                    if !in_nominal && !caller.parameters.is_empty() {
+                        let mut child = node;
+                        while let Some(parent) = tree.parent(child)? {
+                            if parent == caller.node {
+                                if matches!(tree.production(child)?, Production::ParamList | Production::ResultBinding) {
+                                    let owner = caller.declaration.index();
+                                    let formals = (0..caller.parameters.len())
+                                        .map(|i| reader.graph.terms.param(owner, i)).collect();
+                                    reader.names.headers.entry(owner).or_default().push((
+                                        Key { target: owner, args: formals }, site, Key { target, args: args.clone() }
+                                    ));
+                                }
+                                break;
+                            }
+                            child = parent;
+                        }
+                    }
                 }
                 reader.names.kinds.insert(site, kind);
                 reader.graph.apply(caller.declaration.index(), site, Key { target, args });

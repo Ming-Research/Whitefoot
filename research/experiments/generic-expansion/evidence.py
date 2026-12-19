@@ -230,6 +230,7 @@ def check_pilot(records, strict):
         if side == "base":
             expect("model tests", report.get("model"), sorted(MODEL_TESTS))
             check_refusals(report.get("refusals", {}))
+            check_families(report)
         row = records[side, "pilot"]
         expect("input", row.get("input"), "pilot.wf")
         expect("source bytes", row.get("bytes"), (HERE / "pilot.wf").stat().st_size)
@@ -338,7 +339,7 @@ def check_pilot_graph(phase, reading):
     # The call relation's rows are the kinds an observed call takes. A request
     # count may exceed it: the compiler may request one instance more than once.
     expect("edge coverage", reading["distinct_edges"],
-           sum(edge[0] in ("call", "bound", "unwritten") for edge in reading["edges"]))
+           sum(edge[0] in ("call", "bound", "operand", "unwritten") for edge in reading["edges"]))
     expect("implicit origins", sorted(map(tuple, pilot_origins)), sorted(origins))
     return sites, declarations, reading["syntax_nodes"]
 
@@ -378,7 +379,8 @@ def check_probe(probe, digest):
 
 def empty_phase():
     return {"edges": [], "sites": [], "keys": [], "nodes": [], "origins": [], "mismatches": [],
-            "bindings": [], "errors": [], "unmodeled": {}}
+            "bindings": [], "errors": [], "unmodeled": {}, "components": [], "arguments": [],
+            "seeds": [], "eligible": [], "elapsed": {}, "work": {}}
 
 
 def probe_fixture():
@@ -526,6 +528,26 @@ def trace_units(paths):
             elif kind == "origin":
                 source, origin, instance = values
                 row["origins"].append([source, int(origin), int(instance)])
+            elif kind == "seed":
+                source, origin, instance = values
+                row["seeds"].append([source, int(origin), int(instance)])
+            elif kind == "eligible":
+                target, source, origin = values
+                row["eligible"].append([int(target), source, int(origin)])
+            elif kind == "component":
+                caller, callee, name, actual, member, executed = values
+                row["components"].append([int(caller), int(callee), name, actual, int(member), int(executed)])
+            elif kind == "argument":
+                row["arguments"].append(list(map(int, values)))
+            elif kind in ("elapsed", "work"):
+                limit, *numbers = values
+                if limit in row[kind]:
+                    raise Mismatch(f"duplicate {kind} for {limit}")
+                if kind == "elapsed":
+                    ns, = numbers
+                    row[kind][limit] = int(ns)
+                else:
+                    row[kind][limit] = dict(zip(("attempts", "repeats", "new_terms"), map(int, numbers), strict=True))
             elif kind == "binding":
                 row["bindings"].append(list(map(int, values)))
             elif kind == "mismatch":
@@ -537,10 +559,14 @@ def trace_units(paths):
                 row["fields"] = list(map(int, values))
             elif kind == "limits":
                 scope, *numbers = values
+                if scope in row.get("limits", {}):
+                    raise Mismatch(f"duplicate limits for {scope}")
                 row.setdefault("limits", {})[scope] = dict(zip(("B", "C", "targets", "pairs", "outside"),
                                                                map(int, numbers), strict=True))
             elif kind == "walk":
                 limit, outcome, *rest = values
+                if limit in row.get("walks", {}) or outcome not in ("complete", "excess", "error"):
+                    raise Mismatch(f"invalid walk {limit} {outcome}")
                 walk = {"outcome": outcome}
                 if outcome == "error":
                     walk["site"] = rest[0]
@@ -548,8 +574,9 @@ def trace_units(paths):
                     walk.update(zip(("distinct_keys", "expanded_keys", "expansions", "edges", "pending"),
                                     map(int, rest[:5]), strict=True))
                 if outcome == "excess":
-                    name, callable_, origin, vectors, paths = rest[5:]
-                    walk.update(target=name, function=callable_ == "1", origin=origin, vectors=int(vectors),
+                    name, callable_, origin, vectors, paths, target = rest[5:]
+                    walk.update(target=name, declaration=int(target), function=callable_ == "1",
+                                origin=origin, vectors=int(vectors),
                                 paths=paths.split(";"))
                 row.setdefault("walks", {})[limit] = walk
             elif kind == "unmodeled":
@@ -562,6 +589,49 @@ def trace_units(paths):
                 raise Mismatch(f"unexpected row {kind} in {phase}")
         units.append({"label": label, "outcome": verdict, "phases": phases})
     return units
+
+
+def check_panel(reading):
+    """Recover thresholds from actual arrivals and the written eligibility rows."""
+    if reading["unmodeled"] or reading["mismatches"] or reading["errors"]:
+        raise Mismatch("unreconciled graph")
+    eligible, arrivals, unions = {}, {}, {}
+    keys = {i: (decl, tuple(args)) for i, decl, _, args in reading["keys"]}
+    expect("key ids", len(keys), len(reading["keys"]))
+    expect("distinct keys", len(set(keys.values())), len(keys))
+    for target, kind, source in reading["eligible"]:
+        eligible.setdefault(target, set()).add((kind, source))
+    expect("eligible identities", sum(map(len, eligible.values())), len(reading["eligible"]))
+    for kind, source, instance in reading["origins"]:
+        target, args = keys[instance]
+        if (kind, source) not in eligible.get(target, ()):
+            raise Mismatch(f"unknown eligible origin {kind} {source} for {target}")
+        arrivals.setdefault((target, kind, source), set()).add(args)
+        unions.setdefault(target, set()).add(args)
+    expect("unique origin rows", sum(map(len, arrivals.values())), len(reading["origins"]))
+    b = max([1, *map(len, arrivals.values())])
+    c = max([1, *((len(vs) + len(eligible[d]) - 1) // len(eligible[d]) for d, vs in unions.items())])
+    expect("least limits", reading["limits"]["all"],
+           dict(B=b, C=c, targets=len(unions), pairs=len(arrivals), outside=0))
+    panel = {1, 2, 4, 8, b, c, max(1, b - 1), max(1, c - 1), b + 1, c + 1}
+    limits = {("A" if k == 1 else f"B({k})"): (k, b) for k in panel}
+    limits.update({f"C({k})": (k, c) for k in panel})
+    same_members("walk coverage", set(reading["walks"]), set(limits))
+    same_members("walk counters", set(reading["work"]), set(limits))
+    same_members("traversal times", set(reading["elapsed"]), set(limits) | {"complete"})
+    for limit, (k, minimum) in limits.items():
+        walk = reading["walks"][limit]
+        expect(limit, walk["outcome"], "complete" if k >= minimum else "excess")
+        if k >= minimum:
+            expect("pending", walk["pending"], 0)
+            expect("expanded keys", walk["expanded_keys"], walk["distinct_keys"])
+            continue
+        target = walk["declaration"]
+        allowed = k * (len(eligible[target]) if limit.startswith("C") else 1)
+        expect("first excess", walk["vectors"], allowed + 1)
+        expect("excess paths", len(walk["paths"]), allowed + 1)
+        if not all(walk["paths"]) or walk["expanded_keys"] > walk["distinct_keys"]:
+            raise Mismatch("incomplete refusal")
 
 
 def readable(reading):
@@ -605,7 +675,26 @@ def reached_terms(reading, functions):
     return reached
 
 
+CHAINS = {"distinct": ("Box", "Option"), "duplicate": ("Box", "Box"), "single": ("Box",)}
+
+
+def chain_source(constructors):
+    # Two levels distinguish an open request in a reused body from a
+    # closed root. The same declaration order and entry apply to all arms.
+    declarations = []
+    for name, child in (("leaf", None), ("middle", "leaf"), ("start", "middle")):
+        calls = "".join(f"  {child}::<{head}<T>>();\n" for head in constructors) if child else ""
+        declarations.append(f"fn {name}<T>() -> result: unit pure {{\n{calls}  return unit;\n}}\n")
+    declarations.append("""fn main() -> status: std::process::ExitStatus pure {
+  start::<u8>();
+  return std::process::exit_status(code: 0_u8);
+}
+""")
+    return "\n".join(declarations).encode()
+
+
 FIXTURES = {
+    **{name: (["chain.wf"], None) for name in CHAINS},
     "sources": (["small/sources.wf"], None),
     "reset": (["small/reset.wf"], None),
     "repeated": (["small/repeated.wf"], None),
@@ -613,7 +702,6 @@ FIXTURES = {
     "circuit-error": (["small/circuit.wf", "small/one-error.wf"], None),
     "callback-uncalled": ("callback/uncalled.wf", "modules"),
     "callback-called": ("callback/called.wf", "modules"),
-    "hash-map": (["hash-map-program.wf"], None),
 }
 
 
@@ -634,12 +722,22 @@ def concrete_unit(units, file, without=None):
 def check_fixtures(results):
     same_members("fixtures", set(results), set(FIXTURES))
     for name, result in results.items():
-        if name == "hash-map":
-            continue
+        expect(f"{name} diagnostic", result["matching_output"], True)
+        expect(f"{name} instrument", result["instrument_exit"], result["stock"]["exit"])
+        expect(f"{name} verdict", result["stock"]["exit"], int(name in ("circuit-error", "callback-called")))
         for unit in result["units"]:
             for phase, reading in unit["phases"].items():
                 if reading["mismatches"]:
                     raise Mismatch(f"{name} {phase} mismatch rows: {reading['mismatches'][0]}")
+    for name, width, nsites in (("distinct", 2, 2), ("duplicate", 1, 2), ("single", 1, 1)):
+        reading = concrete_unit(results[name]["units"], "chain.wf")["phases"]["concrete"]
+        ids = {i for i, _, target, _ in reading["keys"] if target in ("start", "middle", "leaf")}
+        expect(f"{name} step keys", len(ids), 1 + width + width ** 2)
+        calls = [row for row in reading["edges"] if row[0] == "call" and row[4] in ids]
+        expect(f"{name} calls", len(calls), nsites * (1 + width))
+        expect(f"{name} sites", len({row[1] for row in calls}), 2 * nsites)
+        expect(f"{name} B", reading["limits"]["functions"]["B"], width ** 2)
+        check_panel(reading)
     # Each oracle states the origins of the fixture's own functions. Nominal
     # keys and the library's seeds have their own rows.
     def origins(result, file, functions):
@@ -699,21 +797,29 @@ def check_fixtures(results):
         expect(f"{variant} module verdicts", [line for line in lines if line.startswith(("pkg::relay:", "pkg:"))],
                ["pkg::relay: accepted", "pkg: accepted"])
         entry = (result["entry"]["stdout"].splitlines() or [""])[0]
+        expect("entry exit", result["entry"]["exit"], int(called))
         if called:
             if not entry.startswith("small: rejected") or "error[STOR-8]" not in entry:
                 raise Mismatch(f"callback entry: called actual passed no_heap: {entry}")
+            if 'path: ["pkg::main", "pkg::relay::forward", "pkg::allocate"]' not in result["entry"]["stdout"]:
+                raise Mismatch("missing execution path through forward")
         else:
             expect("callback entry", entry, "small: accepted")
         edges = lambda reading: sorted((kind, keys[caller], keys[callee])
                                        for kind, _, _, _, caller, callee in reading["edges"])
         reading = concrete_unit(result["units"], "main.wf", without="relay.wf")["phases"]["concrete"]
         keys, _ = readable(reading)
+        def component(record):
+            return [(member, executed) for _, _, sender, actual, member, executed in record["components"]
+                    if sender == "forward" and actual == "allocate"]
+        expect(f"{variant} caller component", component(reading), [(1, 0)])
         supplied[variant] = edges(reading)
         if ("supply", "main<>", "allocate<>") not in supplied[variant]:
             raise Mismatch(f"{variant}: no supply edge from main to allocate")
         composed = [unit for unit in result["units"] if "relay.wf" in unit["label"]]
         reading = concrete_unit(composed, "main.wf")["phases"]["concrete"]
         keys, _ = readable(reading)
+        expect(f"{variant} composed component", component(reading), [(1, int(called))])
         executed = ("bound", "forward<allocate>", "allocate<>") in edges(reading)
         expect(f"{variant} execution edge", executed, called)
     expect("caller graph across implementations", supplied["callback-called"], supplied["callback-uncalled"])
@@ -729,6 +835,16 @@ def fixture_controls(results):
 
     def lost_origin(data):
         concrete(data, "sources", "sources.wf")["origins"].pop()
+
+    def lost_step(data):
+        reading = concrete(data, "distinct", "chain.wf")
+        reading["keys"].remove(next(row for row in reading["keys"] if row[2] == "leaf"))
+
+    def wrong_threshold(data):
+        concrete(data, "distinct", "chain.wf")["limits"]["all"]["C"] = 1
+
+    def false_complete(data):
+        concrete(data, "distinct", "chain.wf")["walks"]["A"]["outcome"] = "complete"
 
     def wrong_reset(data):
         row = concrete(data, "reset", "reset.wf")["origins"][0]
@@ -764,16 +880,30 @@ def fixture_controls(results):
         reading = concrete_unit(units, "main.wf")["phases"]["concrete"]
         reading["edges"] = [edge for edge in reading["edges"] if edge[0] != "bound"]
 
+    def lost_component(data):
+        units = data["callback-uncalled"]["units"]
+        reading = concrete_unit(units, "main.wf", without="relay.wf")["phases"]["concrete"]
+        reading["components"].clear()
+
+    def spurious_execution(data):
+        units = [unit for unit in data["callback-uncalled"]["units"] if "relay.wf" in unit["label"]]
+        reading = concrete_unit(units, "main.wf")["phases"]["concrete"]
+        for row in reading["components"]:
+            row[-1] = 1
+
     def missing_unit(data):
         data["sources"]["units"] = []
 
     def mismatch(data):
         concrete(data, "reset", "reset.wf")["mismatches"].append(["request", "missing", "a", "1", "b"])
 
-    for label, change in (("sources origins", lost_origin), ("reset origins", wrong_reset),
+    for label, change in (("distinct step keys", lost_step), ("least limits", wrong_threshold),
+                          ("A:", false_complete), ("sources origins", lost_origin), ("reset origins", wrong_reset),
                           ("shared pair nodes", lost_sharing), ("terminal error", missed_error),
                           ("circuit origins", merged_vectors),
                           ("caller graph across implementations", caller_graph),
+                          ("callback-uncalled caller component", lost_component),
+                          ("callback-uncalled composed component", spurious_execution),
                           ("callback-called execution edge", lost_execution),
                           ("units for sources.wf", missing_unit), ("reset concrete mismatch rows", mismatch)):
         changed = deepcopy(results)
@@ -791,18 +921,47 @@ def fixture_controls(results):
 # Real programs through the same instrument: each must give the stock
 # compiler's verdict. Their units are summarized; their rows stay in the
 # published archive.
+BUNDLES = {
+    "indexed-membership": ["indexed-store.wf", "indexed-membership-program.wf"],
+    "hash-map": ["hash-map-program.wf"],
+}
+ENTRIES = {
+    "firn": ("firn-test", "firn/modules.wfg", "firn", ["--par", "--par-call-grain", "off"]),
+    "halo": ("halo-e2e", "tests/halo-e2e/modules.wfg", "test", []),
+}
+CONTAINERS = HERE.parents[2] / "tests/programs/containers"
+
+
+def pins():
+    return {name: commit for line in (HERE.parents[2] / ".github/measure-programs.pin").read_text().splitlines()
+            if line and not line.startswith("#") for name, _, commit in [line.split()]}
+
+
 def workloads():
-    found = {}
-    if os.environ.get("EXPANSION_FIRN"):
-        found["firn"] = (Path(os.environ["EXPANSION_FIRN"]), ["--check", "--graph", "firn/modules.wfg",
-                                                               "--entry", "firn"])
-    if os.environ.get("EXPANSION_HALO"):
-        found["halo"] = (Path(os.environ["EXPANSION_HALO"]), ["--graph", "tests/halo-e2e/modules.wfg",
-                                                               "--check-modules", "--cache", None])
-    containers = HERE / "../../../tests/programs/containers"
-    for program in sorted(containers.glob("*-program.wf")):
-        found["container-" + program.name.removesuffix("-program.wf")] = (containers, ["--check", program.name])
-    return found
+    # The unit of compilation is a source bundle or a graph entry. The
+    # program suffix alone also matches fragments of two-file bundles.
+    for name, sources in BUNDLES.items():
+        yield name, CONTAINERS, sources
+    for name, (_, graph, entry, _) in ENTRIES.items():
+        yield name, Path(os.environ[f"EXPANSION_{name.upper()}"]), ["--graph", graph, "--entry", entry]
+
+
+def source_identity(root, names):
+    # Frame the relative names, lengths and digests as JSON so concatenating
+    # two records can never give the same input as a single record.
+    records = []
+    for name in names:
+        data = (root / name).read_bytes()
+        records.append((name, len(data), sha256(data).hexdigest()))
+    if not records:
+        raise Mismatch("empty source")
+    return dict(records=len(records), bytes=sum(row[1] for row in records),
+                sha256=sha256(json.dumps(records, separators=(",", ":")).encode()).hexdigest())
+
+
+def sources_in(root):
+    return sorted(p.relative_to(root).as_posix() for p in root.rglob("*")
+                  if p.is_file() and p.suffix in (".wf", ".wfm", ".wfg"))
 
 
 def summarize(units):
@@ -812,11 +971,11 @@ def summarize(units):
         phases = {}
         for phase, reading in unit["phases"].items():
             relations = {}
-            for relation, direction, *_ in ([row[1], row[2]] for row in reading["mismatches"]):
+            for relation, direction, *_ in reading["mismatches"]:
                 relations[f"{relation} {direction}"] = relations.get(f"{relation} {direction}", 0) + 1
             phases[phase] = {key: reading.get(key) for key in (
-                "written_calls", "requests", "distinct_edges", "terms", "bodies", "unmodeled", "fields",
-                "errors", "limits", "walks")}
+                "syntax_nodes", "written_calls", "requests", "distinct_edges", "terms", "bodies", "unmodeled",
+                "renamed", "analyses", "proof_roots", "fields", "errors", "limits", "walks", "work", "elapsed")}
             phases[phase].update(mismatches=relations, first_mismatches=reading["mismatches"][:4])
         summary.append({"first": files[0], "files": len(files), "outcome": unit["outcome"], "phases": phases})
     return summary
@@ -827,37 +986,85 @@ def run_workload(scratch, stock, instrument, name, root, arguments):
     for key in ("EXPANSION_TRACE", "EXPANSION_TIMES"):
         environment.pop(key, None)
 
-    def run(binary, label, **extra):
-        command = list(arguments)
-        if None in command:
-            cache = scratch / "workload-cache" / f"{name}-{label}"
-            cache.mkdir(parents=True)
-            command[command.index(None)] = str(cache)
+    def run(binary, command, **extra):
         started = time.monotonic_ns()
         done = subprocess.run(["taskset", "-c", environment["MEASURE_CORE"], binary, *command], cwd=root,
                               env=dict(environment, **extra), capture_output=True, timeout=900)
-        return {"exit": done.returncode, "ns": time.monotonic_ns() - started,
-                "stdout": done.stdout.decode("utf-8", "replace"),
-                "stderr": done.stderr.decode("utf-8", "replace")[-2000:]}
+        ns = time.monotonic_ns() - started
+        return done, dict(exit=done.returncode, ns=ns, stdout_sha256=sha256(done.stdout).hexdigest(),
+                          stderr_sha256=sha256(done.stderr).hexdigest())
 
-    stock_run = run(stock, "stock")
-    trace = scratch / "traces" / f"workload-{name}"
+    result = {"arguments": arguments}
+    if name in ENTRIES:
+        program, _, _, flags = ENTRIES[name]
+        result["pin"] = pins()[program]
+        result["source"] = source_identity(root, sources_in(root))
+    else:
+        flags = []
+        result["source"] = source_identity(root, arguments)
+    trace = scratch / "traces" / name
     trace.mkdir(parents=True)
-    traced = run(instrument, "instrument", EXPANSION_TRACE=str(trace))
-    result = {"stock": dict(stock_run, stdout=stock_run["stdout"][-4000:]), "instrument_exit": traced["exit"],
-              "instrument_ns": traced["ns"], "units": []}
-    if (traced["exit"], traced["stdout"]) != (stock_run["exit"], stock_run["stdout"]):
-        result["instrument_stderr"] = traced["stderr"]
-        result["instrument_stdout"] = traced["stdout"][-4000:]
+    stock_check, result["stock"] = run(stock, ["--check", *arguments])
+    traced, result["traced"] = run(instrument, ["--check", *arguments], EXPANSION_TRACE=str(trace))
+    for label, check in (("stock", stock_check), ("traced", traced)):
+        if check.returncode:
+            result[label]["diagnostic"] = (check.stdout + check.stderr).decode("utf-8", "replace")[:1200]
     paths = sorted(trace.glob("unit-*.tsv"))
     if paths:
         result["units"] = summarize(trace_units(paths))
         details = scratch.parent / "details"
         details.mkdir(exist_ok=True)
-        with tarfile.open(details / f"expansion-workload-{name}.tar.gz", "w:gz") as archive:
+        archive_path = details / f"expansion-workload-{name}.tar.gz"
+        with tarfile.open(archive_path, "w:gz") as archive:
             for path in paths:
-                archive.add(path, arcname=f"{name}/{path.name}")
+                archive.add(path, arcname=f"{name}/{path.name}", recursive=False)
+        result["trace_sha256"] = sha256(archive_path.read_bytes()).hexdigest()
+    if stock_check.returncode or traced.returncode:
+        return result
+
+    # Time emission apart from the detailed trace. Read and hash the LLVM
+    # outside the compiler process interval, using the same path on both sides.
+    result["emit"] = {}
+    for label, compiler in (("stock", stock), ("instrument", instrument)):
+        command = [*flags, *arguments, "--emit-llvm"]
+        text = scratch / f"{name}.ll"
+        if name in ENTRIES:
+            command.extend(["-o", str(text)])
+        timing = scratch / f"times-{name}.tsv"
+        extra = {"EXPANSION_TIMES": str(timing)} if label == "instrument" else {}
+        done, reading = run(compiler, command, **extra)
+        result["emit"][label] = reading
+        if done.returncode:
+            reading["diagnostic"] = done.stderr.decode("utf-8", "replace")[:1200]
+            continue
+        module = text.read_bytes() if name in ENTRIES else done.stdout
+        if name in ENTRIES:
+            text.unlink()
+        reading.update(llvm_bytes=len(module), llvm_sha256=sha256(module).hexdigest(),
+                       definitions=sum(line.startswith(b"define ") for line in module.splitlines()))
+        if label == "instrument":
+            reading["times_ns"] = read_times(timing)
+    if name in BUNDLES:
+        image = scratch / f"{name}.program"
+        built, result["native"] = run(stock, [*arguments, "-o", str(image)])
+        if built.returncode:
+            result["native"]["diagnostic"] = built.stderr.decode("utf-8", "replace")[:1200]
+        else:
+            sizes = subprocess.check_output(["size", "-A", image], text=True)
+            text_size, = [int(line.split()[1]) for line in sizes.splitlines() if line.split()[:1] == [".text"]]
+            executed, _ = run(image, [])
+            result["native"].update(text_bytes=text_size, program_bytes=image.stat().st_size,
+                                    status=executed.returncode, silent=not executed.stdout and not executed.stderr)
     return result
+
+
+def read_times(path):
+    stages = {}
+    if path.exists():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            stage, ns = line.split("\t")
+            stages[stage] = stages.get(stage, 0) + int(ns)
+    return stages
 
 
 def run_fixture(scratch, stock, instrument, name):
@@ -872,11 +1079,12 @@ def run_fixture(scratch, stock, instrument, name):
         command = ["--graph", "modules.wfg", "--check-modules"]
     else:
         root.mkdir(parents=True)
-        sources = [HERE / "../../../tests/programs/containers" / file if name == "hash-map" else HERE / file
-                   for file in files]
-        for source in sources:
-            shutil.copy(source, root / source.name)
-        command = ["--check", *(source.name for source in sources)]
+        if name in CHAINS:
+            (root / "chain.wf").write_bytes(chain_source(CHAINS[name]))
+        else:
+            for file in files:
+                shutil.copy(HERE / file, root / Path(file).name)
+        command = ["--check", *(Path(file).name for file in files)]
 
     def run(binary, arguments, **extra):
         done = subprocess.run(["taskset", "-c", environment["MEASURE_CORE"], binary, *arguments], cwd=root,
@@ -888,7 +1096,8 @@ def run_fixture(scratch, stock, instrument, name):
     trace = scratch / "traces" / name
     trace.mkdir(parents=True)
     traced = run(instrument, command, EXPANSION_TRACE=str(trace))
-    result = {"stock": stock_run, "instrument_exit": traced["exit"]}
+    result = {"stock": stock_run, "instrument_exit": traced["exit"],
+              "matching_output": stock_run == traced, "source": source_identity(root, sources_in(root))}
     if graph:
         result["entry"] = run(stock, ["--check", "--graph", "modules.wfg", "--entry", "small"])
     # A differing verdict or a stopped instrument is a result to deliver.
@@ -901,8 +1110,11 @@ def run_fixture(scratch, stock, instrument, name):
     # Keep the raw rows beside the summary for later analysis.
     details = scratch.parent / "details"
     details.mkdir(exist_ok=True)
+    result["files"] = {}
     for path in trace.glob("unit-*.tsv"):
-        shutil.copy(path, details / f"expansion-trace-{name}.{path.stem.split('-')[1]}.tsv")
+        filename = f"expansion-trace-{name}.{path.stem.split('-')[1]}.tsv"
+        shutil.copy(path, details / filename)
+        result["files"][filename] = sha256(path.read_bytes()).hexdigest()
     return result
 
 
@@ -946,40 +1158,32 @@ def probe_pilot(scratch, stock, instrument, module):
         else:
             timing = scratch / f"times-{index}.tsv"
             row = emit(instrument, EXPANSION_TIMES=str(timing))
-            stages = {}
-            for line in timing.read_text(encoding="utf-8").splitlines():
-                stage, ns = line.split("\t")
-                stages[stage] = stages.get(stage, 0) + int(ns)
-            row["times_ns"] = stages
+            row["times_ns"] = read_times(timing)
         trials.append(dict(row, side=side))
     fixtures = {name: run_fixture(scratch, stock, instrument, name) for name in FIXTURES}
     programs = {}
-    for name, (root, arguments) in workloads().items():
+    for name, root, arguments in workloads():
         try:
             programs[name] = run_workload(scratch, stock, instrument, name, root, arguments)
         except Exception as error:
-            programs[name] = {"failure": f"{type(error).__name__}: {error}"}
-    summary = {}
-    for name, result in fixtures.items():
-        units = []
-        for unit_row in result["units"]:
-            units.append({"label": unit_row["label"], "outcome": unit_row["outcome"], "phases": {
-                phase: {key: reading.get(key) for key in ("requests", "distinct_edges", "terms", "bodies",
-                                                         "renamed", "analyses", "proof_roots", "unmodeled",
-                                                         "fields", "mismatches", "errors")}
-                for phase, reading in unit_row["phases"].items()}})
-        summary[name] = dict({k: v for k, v in result.items() if k != "units"}, units=units)
+            programs[name] = {"failure": type(error).__name__, "line": error.__traceback__.tb_lineno}
+    summary = {name: dict(result, units=summarize(result["units"])) for name, result in fixtures.items()}
     record = {"stock_trace": "absent", "trace_sha256": traced["sha256"], "outcome": unit["outcome"],
               "phases": unit["phases"],
               "trials": trials, "fixtures": summary, "workloads": programs}
     # Preparation delivers the observations. Only the reader of the
     # downloaded files may count them as evidence.
-    try:
-        check_probe(record, sha256(module).hexdigest())
-        record["fixture_controls"] = list(fixture_controls(fixtures))
-        record["oracle"] = "pass"
-    except Exception as error:
-        record["oracle"] = f"{type(error).__name__}: {error}"
+    failures = []
+    for name, compare in (
+        ("pilot", lambda: check_probe(record, sha256(module).hexdigest())),
+        ("fixtures", lambda: record.update(fixture_controls=list(fixture_controls(fixtures)))),
+        ("programs", lambda: check_workloads(scratch.parent / "details", programs)),
+    ):
+        try:
+            compare()
+        except Exception as error:
+            failures.append(f"{name}: {type(error).__name__}: {str(error)[:500]}")
+    record["oracle"] = " | ".join(failures) or "pass"
     return record
 
 
@@ -988,8 +1192,72 @@ def fixture_traces(directory, summary):
     results = {}
     for name, result in summary.items():
         paths = sorted(directory.glob(f"expansion-trace-{name}.*.tsv"), key=lambda path: int(path.name.split(".")[1]))
-        results[name] = dict(result, units=trace_units(paths) if paths else [])
+        expect(f"{name} files", {p.name: sha256(p.read_bytes()).hexdigest() for p in paths}, result["files"])
+        units = trace_units(paths)
+        expect(f"{name} summary", summarize(units), result["units"])
+        results[name] = dict(result, units=units)
     return results
+
+
+def check_workloads(directory, programs):
+    same_members("programs", set(programs), set(BUNDLES) | set(ENTRIES))
+    for name, program in programs.items():
+        if "failure" in program:
+            raise Mismatch(f"{name} failed: {program}")
+        if name in BUNDLES:
+            expect(name, program["arguments"], BUNDLES[name])
+            expect(f"{name} source", program["source"], source_identity(CONTAINERS, BUNDLES[name]))
+            native = program["native"]
+            expect(f"{name} build", native["exit"], 0)
+            expect(f"{name} execution", (native["status"], native["silent"]), (0, True))
+            if not 0 < native["text_bytes"] <= native["program_bytes"]:
+                raise Mismatch(f"{name} text size")
+        else:
+            pin, graph, entry, _ = ENTRIES[name]
+            expect(f"{name} version", program["pin"], pins()[pin])
+            expect(name, program["arguments"], ["--graph", graph, "--entry", entry])
+            if program["source"]["records"] < 1 or len(program["source"]["sha256"]) != 64:
+                raise Mismatch(f"{name} source identity")
+        expect(f"{name} stock check", program["stock"]["exit"], 0)
+        for field in ("exit", "stdout_sha256", "stderr_sha256"):
+            expect(f"{name} check {field}", program["stock"][field], program["traced"][field])
+        baseline, measured = (program["emit"][label] for label in ("stock", "instrument"))
+        expect(f"{name} emission", baseline["exit"], 0)
+        for field in ("exit", "llvm_bytes", "llvm_sha256", "definitions"):
+            expect(f"{name} {field}", measured[field], baseline[field])
+        if not baseline["llvm_bytes"] or not baseline["definitions"]:
+            raise Mismatch(f"{name} empty LLVM")
+        check_reading(measured["times_ns"], ("check", "lower", "emit"))
+        path = directory / f"expansion-workload-{name}.tar.gz"
+        expect(f"{name} trace", sha256(path.read_bytes()).hexdigest(), program["trace_sha256"])
+        # Read only the expected regular members. Unit ordinals are
+        # per-process IDs, independent of concurrent completion order.
+        with tarfile.open(path, "r:gz") as archive, TemporaryDirectory() as scratch:
+            members = archive.getmembers()
+            expected = sorted(f"{name}/unit-{i}.tsv" for i in range(len(program["units"])))
+            expect(f"{name} unit files", [m.name for m in members], expected)
+            paths = []
+            for index, member in enumerate(members):
+                if not member.isfile():
+                    raise Mismatch(f"{name} non-file unit")
+                unit_path = Path(scratch) / str(index)
+                unit_path.write_bytes(archive.extractfile(member).read())
+                paths.append(unit_path)
+            units = trace_units(paths)
+        expect(f"{name} summary", summarize(units), program["units"])
+        for unit in units:
+            expect(f"{name} unit", unit["outcome"], "accept")
+            for phase, reading in unit["phases"].items():
+                try:
+                    check_panel(reading)
+                except Mismatch as error:
+                    raise Mismatch(f"{name} {unit['label'].split(',')[0]} {phase}: {error}") from error
+        if name == "indexed-membership":
+            reading = concrete_unit(units, "indexed-store.wf")["phases"]["concrete"]
+            lookups = {site for kind, site, _, callee, *_ in reading["edges"]
+                       if kind == "call" and callee == "hash_map_lookup"}
+            expect("indexed lookup sites", len({site for site, _, _, file, _ in reading["sites"]
+                                                  if file == "indexed-store.wf" and site in lookups}), 3)
 
 
 def verify_slice(directory, identity, *, downloaded):
@@ -1001,6 +1269,7 @@ def verify_slice(directory, identity, *, downloaded):
         probe = records["candidate", "pilot"]["probe"]
         controls = list(fixture_controls(fixture_traces(directory, probe["fixtures"])))
         expect("fixture controls", probe["fixture_controls"], controls)
+        check_workloads(directory, probe["workloads"])
 
 
 def negative_controls():
@@ -1147,6 +1416,20 @@ def check_refusals(refusals):
                target=1, vectors=2))
 
 
+def check_families(report):
+    expected = []
+    for n in range(1, 7):
+        expected.extend((dict(family="chain", n=n, B=2 ** n, C=2 ** n, keys=2 ** (n + 1) - 1),
+                         dict(family="fan", n=n, B=n, C=n, keys=n + 2),
+                         dict(family="fan-beside-origins", n=n, B=n, C=1, keys=2 * n + 3)))
+    order = lambda row: (row["family"], row["n"])
+    expect("family rows", sorted(report["families"], key=order), sorted(expected, key=order))
+    expect("unrelated rows", report["unrelated"], [
+        dict(with_other=other, limit=limit, outcome="excess" if refused else "complete")
+        for other in (False, True) for limit, refused in (("A", True), ("B(2)", False), ("C(1)", not other))
+    ])
+
+
 def model_tests():
     # Run the candidate's standalone graph tests once per slice, in
     # preparation of the first side. The stock compiler is independent.
@@ -1179,8 +1462,7 @@ def model_tests():
                 raise Mismatch(f"duplicate refusal {limit}")
             refusals[limit] = dict(zip(REFUSAL_FIELDS, map(int, counts), strict=True))
     check_refusals(refusals)
-    expect("unrelated rows", len(unrelated), 6)
-    expect("family rows", len(families), 18)
+    check_families(dict(unrelated=unrelated, families=families))
     return sorted(passed), refusals, families, unrelated
 
 

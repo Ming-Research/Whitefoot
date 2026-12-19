@@ -39,12 +39,12 @@ index f46a9aa..fee05ff 100644
 +}
  mod source;
 diff --git a/compiler/src/semantic/check.rs b/compiler/src/semantic/check.rs
-index 5768973..7f1f15e 100644
+index 5768973..7e42032 100644
 --- a/compiler/src/semantic/check.rs
 +++ b/compiler/src/semantic/check.rs
 @@ -8,2 +8,3 @@ mod draft_acceptance;
  mod effect_repairs;
-+mod expansion;
++pub(super) mod expansion;
  mod ensures;
 @@ -956,2 +957,3 @@ fn check_semantics_attempt(
          declarations.check_entry_positions()?;
@@ -55,7 +55,7 @@ index 5768973..7f1f15e 100644
 -            checker.preflight_postcondition_selectors(&CheckContext::default(), &items)?;
 +            let preflight = checker.preflight_postcondition_selectors(&CheckContext::default(), &items);
 +            if preflight.is_err() {
-+                expansion::finish(&preflight);
++                expansion::finish(checker.types, &preflight);
 +            }
 +            preflight?;
          }
@@ -65,7 +65,7 @@ index 5768973..7f1f15e 100644
          let result = checker.check_program(&CheckContext::default());
 @@ -988,2 +995,3 @@ fn check_semantics_attempt(
          let result = checker.analysis.finish_musttail_checks(result);
-+        expansion::finish(&result);
++        expansion::finish(checker.types, &result);
          // A test's recording of type properties reads what this attempt
 @@ -1367,3 +1375,5 @@ impl<'check, 'unit> Checker<'check, 'unit> {
          // ordinary error in the concrete functions checked below.
@@ -76,7 +76,7 @@ index 5768973..7f1f15e 100644
 @@ -2132,2 +2142,5 @@ impl<'check, 'unit> Checker<'check, 'unit> {
          bindings = parameter_bindings;
 +        if expansion::active() {
-+            expansion::body(summary_source.is_some(), self.types.declarations.tree.is_body_less(signature.node)?);
++            expansion::body(self.types, signature, summary_source.is_some(), self.types.declarations.tree.is_body_less(signature.node)?)?;
 +        }
          let statements = if summary_source.is_some() {
 diff --git a/compiler/src/semantic/check/behavior.rs b/compiler/src/semantic/check/behavior.rs
@@ -87,22 +87,63 @@ index 0f82a23..e04e185 100644
                          self.parse_function_binding(check_context, *binding, &context)?;
 +                    super::expansion::binding(self.types, *binding, argument)?;
                      self.materialize_function_argument(check_context, argument)?;
+diff --git a/compiler/src/semantic/check/ensures.rs b/compiler/src/semantic/check/ensures.rs
+index 1f4235c..24ddcce 100644
+--- a/compiler/src/semantic/check/ensures.rs
++++ b/compiler/src/semantic/check/ensures.rs
+@@ -456,2 +456,3 @@ impl<'unit> Checker<'_, 'unit> {
+         let substitution = Checker::symbolic_generic_substitution(&template.generic_parameters)?;
++        super::expansion::selector_signature(template.declaration);
+         self.ensure_nominals_in_function_signature(check_context, template.node, &substitution)?;
+diff --git a/compiler/src/semantic/check/expressions/calls/user.rs b/compiler/src/semantic/check/expressions/calls/user.rs
+index cda4aa8..39d3fa5 100644
+--- a/compiler/src/semantic/check/expressions/calls/user.rs
++++ b/compiler/src/semantic/check/expressions/calls/user.rs
+@@ -199,2 +199,3 @@ impl<'unit> Checker<'_, 'unit> {
+             check_context,
++            function,
+             node,
 diff --git a/compiler/src/semantic/check/generics.rs b/compiler/src/semantic/check/generics.rs
-index d7b1748..9134bbf 100644
+index d7b1748..ff47284 100644
 --- a/compiler/src/semantic/check/generics.rs
 +++ b/compiler/src/semantic/check/generics.rs
-@@ -422,2 +422,3 @@ impl<'unit> Checker<'_, 'unit> {
-                     self.ensure_formal_nominals(check_context, *key, &signature.substitution)?;
-+                    super::expansion::supply(self.types, &signature, *key, *argument)?;
+@@ -389,3 +389,3 @@ impl<'unit> Checker<'_, 'unit> {
+                 nominal_cursor += 1;
+-                let Some((_, substitution)) = instance else {
++                let Some((template_index, substitution)) = instance else {
+                     continue;
+@@ -400,2 +400,4 @@ impl<'unit> Checker<'_, 'unit> {
+                     self.ensure_formal_nominals(check_context, *key, &substitution)?;
++                    super::expansion::actual(self.types, self.types.nominal_templates[template_index].declaration,
++                                             &substitution, *key, *argument)?;
                      self.materialize_function_argument(check_context, *argument)?;
-@@ -444,2 +445,3 @@ impl<'unit> Checker<'_, 'unit> {
+@@ -422,2 +424,6 @@ impl<'unit> Checker<'_, 'unit> {
+                     self.ensure_formal_nominals(check_context, *key, &signature.substitution)?;
++                    if signature.formal_parameter.is_none() {
++                        super::expansion::actual(self.types, signature.declaration,
++                                                 &signature.substitution, *key, *argument)?;
++                    }
+                     self.materialize_function_argument(check_context, *argument)?;
+@@ -444,2 +450,3 @@ impl<'unit> Checker<'_, 'unit> {
                      self.ensure_formal_nominals(check_context, key, &signature.substitution)?;
 +                    super::expansion::bound(self.types, &signature, call, argument)?;
                      self.materialize_function_argument(check_context, argument)?;
-@@ -516,2 +518,3 @@ impl<'unit> Checker<'_, 'unit> {
+@@ -516,2 +523,3 @@ impl<'unit> Checker<'_, 'unit> {
                  }
 +                super::expansion::call(self.types, &signature, call, template.declaration, &substitution)?;
                  let already_present = self
+@@ -790,2 +798,3 @@ impl<'unit> Checker<'_, 'unit> {
+         check_context: &CheckContext<'_>,
++        caller: &FunctionSignature,
+         node: NodeId,
+@@ -812,2 +821,3 @@ impl<'unit> Checker<'_, 'unit> {
+             check_context,
++            caller,
+             node,
+@@ -817,2 +827,3 @@ impl<'unit> Checker<'_, 'unit> {
+         )?;
++        super::expansion::operand(self.types, caller, node, declaration, &substitution)?;
+         let id =
 diff --git a/compiler/src/semantic/check/generics/finiteness.rs b/compiler/src/semantic/check/generics/finiteness.rs
 index c917647..6610327 100644
 --- a/compiler/src/semantic/check/generics/finiteness.rs
@@ -117,8 +158,21 @@ index c917647..6610327 100644
 +            written::capture(self, check_context, &templates, &edges)?;
 +        }
          Ok(())
+diff --git a/compiler/src/semantic/check/generics/operands.rs b/compiler/src/semantic/check/generics/operands.rs
+index 5e336fa..287bac6 100644
+--- a/compiler/src/semantic/check/generics/operands.rs
++++ b/compiler/src/semantic/check/generics/operands.rs
+@@ -393,2 +393,3 @@ impl<'unit> TypeContext<'unit> {
+         check_context: &CheckContext<'_>,
++        caller: &super::FunctionSignature,
+         call: NodeId,
+@@ -427,2 +428,4 @@ impl<'unit> TypeContext<'unit> {
+             }
++            super::super::expansion::selected(self, caller, call, bindings_out.len(), operand,
++                                               source.projection == OperandProjection::Element)?;
+             let Some(value) = self.project_operand_type(source.projection, operand)? else {
 diff --git a/compiler/src/semantic/check/nominal_instances.rs b/compiler/src/semantic/check/nominal_instances.rs
-index 9e4c25e..c62c6c4 100644
+index 9e4c25e..ae90789 100644
 --- a/compiler/src/semantic/check/nominal_instances.rs
 +++ b/compiler/src/semantic/check/nominal_instances.rs
 @@ -400,2 +400,3 @@ impl<'unit> Checker<'_, 'unit> {
@@ -133,7 +187,13 @@ index 9e4c25e..c62c6c4 100644
              .declaration;
 +        super::expansion::nominal(self.types, node, declaration, caller, &substitution)?;
          if let Some(existing) = self
-@@ -1393,2 +1396,3 @@ impl<'unit> Checker<'_, 'unit> {
+@@ -883,2 +886,5 @@ impl<'unit> Checker<'_, 'unit> {
+             .ok_or(SemanticCompilerFailure::InvalidResolution)?;
++        if substitution.entries().is_empty() {
++            super::expansion::ordinary_nominal(template.declaration);
++        }
+         let kind = (|| {
+@@ -1393,2 +1399,3 @@ impl<'unit> Checker<'_, 'unit> {
          )?;
 +        super::expansion::nominal(self.types, node, template.declaration, caller, &substitution)?;
          let nominal = self
@@ -149,3 +209,13 @@ index ae66b94..fd7c5e7 100644
                      functions[function_index].function.entailment = entailment;
 +                    super::expansion::analysis(functions[function_index].function.entailment.derivations.roots.len());
                      self.types.keep_draft_run(functions[function_index].function.id, draft);
+diff --git a/compiler/src/semantic/entailment.rs b/compiler/src/semantic/entailment.rs
+index fe65b0c..03dd264 100644
+--- a/compiler/src/semantic/entailment.rs
++++ b/compiler/src/semantic/entailment.rs
+@@ -1939,2 +1939,5 @@ pub(crate) fn postcondition_schedule<'function>(
+         .collect::<Vec<_>>();
++    if super::check::expansion::active() {
++        super::check::expansion::component_edges(&functions, &calls, &graph);
++    }
+     let mut components = strongly_connected_components(&graph);

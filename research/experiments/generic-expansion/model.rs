@@ -209,6 +209,7 @@ impl Edge {
     }
 }
 
+#[derive(Clone)]
 pub struct Graph {
     pub terms: Terms,
     roots: Vec<State>,
@@ -232,6 +233,11 @@ impl Graph {
 
     pub fn root(&mut self, origin: Origin, key: Key) {
         self.roots.push((origin, key));
+    }
+
+    pub(super) fn retain_ordinary(&mut self, active: &BTreeSet<Decl>) {
+        self.roots.retain(|(origin, _)|
+            !matches!(origin, Origin::Ordinary(target) if !active.contains(target)));
     }
 
     pub fn apply(&mut self, caller: Decl, site: Site, pattern: Key) {
