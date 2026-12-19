@@ -568,3 +568,152 @@ medians, and phase and host data for each tie or increase. Retain slow
 passing pairs even when the processors or images differ. State what
 the measurements leave unresolved. A shorter test stage alone cannot
 establish a shorter job.
+
+## Whole-round replays on December 16 and 19
+
+Every replay checked `dc0214ea8`, which holds the four execution changes
+and their regression tests. The workflow definitions were pinned at
+four commits: [`d94773f0d`][wide-candidate] and [`5707c00c9`][wide-control]
+for the wide scope, [`f06cfe2f4`][narrow-candidate] and
+[`27b40b9c3`][narrow-control] for the narrow scope. Each of the six engine
+merge workflows ran on a trial push, as in [merge rounds](merge-rounds.md).
+The wide scope feeds `.github/change-scope.sh` the path
+`compiler/tests/conformance/adapter.rs` and so runs the I/O and sanitizer
+jobs. The narrow scope feeds it this record's path and skips both.
+The control restores, after scope selection and in the groups that run the
+tests, the four serial paths of the table above. The candidate runs the
+shipped code. Both arms add the same counters and the same summary step.
+Every round used the image `ubuntu24` 20261129.29.1 on four vCPUs. Wide
+pairs 1 and 2 ran on December 16 between 07:31 and 08:04 PST. The other
+rounds ran on December 19 between 01:34 and 02:24 PST. Arm order alternates
+in each scope.
+
+One attempt is excluded. Run [49832185064][excluded] at `3797822fa` failed
+six Gate jobs (static, runtime and four corpus jobs) because the summary
+step read the arm variable in groups that set none. `5707c00c9` fixed that
+step, and every pair below used the fixed definitions.
+
+### Rounds
+
+Duration is job start to completion, which includes setup, build, tests,
+result upload and cleanup. Elapsed is the earliest job creation to the last
+completion, queues included. A round has 36 successful jobs in the wide
+scope and 26 in the narrow scope. All twelve rounds ran each job once and
+every job succeeded. [The per-job table](unit-and-receipt-job-rounds-2026-12.tsv)
+holds every job's creation, start and completion time and, for Gate groups,
+the CPU model.
+
+| Scope | Pair | Arm | Gate run | Longest job | Longest (s) | Job-time sum (s) | Elapsed (s) | Receipt job (s) |
+|---|---:|---|---|---|---:|---:|---:|---:|
+| Wide | 1 | Control | [49833834944](https://github.com/Ming-Research/Whitefoot/actions/runs/49833834944) | corpus receipts | **314** | 4,891 | 373 | 314 |
+| Wide | 1 | Candidate | [49835675469](https://github.com/Ming-Research/Whitefoot/actions/runs/49835675469) | unit 2 of 4 | **322** | 4,734 | 525 | 208 |
+| Wide | 2 | Candidate | [49837904220](https://github.com/Ming-Research/Whitefoot/actions/runs/49837904220) | corpus walk 2 of 3 | **300** | 4,819 | 361 | 269 |
+| Wide | 2 | Control | [49839421204](https://github.com/Ming-Research/Whitefoot/actions/runs/49839421204) | corpus receipts | **309** | 4,624 | 408 | 309 |
+| Wide | 3 | Control | [50471368555](https://github.com/Ming-Research/Whitefoot/actions/runs/50471368555) | corpus receipts | **300** | 4,673 | 339 | 300 |
+| Wide | 3 | Candidate | [50471946370](https://github.com/Ming-Research/Whitefoot/actions/runs/50471946370) | unit 1 of 4 | 281 | 4,554 | 320 | 198 |
+| Narrow | 1 | Control | [50472483048](https://github.com/Ming-Research/Whitefoot/actions/runs/50472483048) | corpus receipts | **305** | 2,399 | 355 | 305 |
+| Narrow | 1 | Candidate | [50473077496](https://github.com/Ming-Research/Whitefoot/actions/runs/50473077496) | unit 3 of 4 | 274 | 2,280 | 321 | 259 |
+| Narrow | 2 | Candidate | [50473585080](https://github.com/Ming-Research/Whitefoot/actions/runs/50473585080) | corpus walk 2 of 3 | 294 | 2,358 | 341 | 194 |
+| Narrow | 2 | Control | [50474187160](https://github.com/Ming-Research/Whitefoot/actions/runs/50474187160) | unit 1 of 4 | **331** | 2,520 | 375 | 318 |
+| Narrow | 3 | Control | [50474835556](https://github.com/Ming-Research/Whitefoot/actions/runs/50474835556) | unit 2 of 4 | **324** | 2,324 | 360 | 235 |
+| Narrow | 3 | Candidate | [50475441911](https://github.com/Ming-Research/Whitefoot/actions/runs/50475441911) | corpus walk 2 of 3 | 289 | 2,304 | 329 | 178 |
+
+### Paired receipt jobs
+
+| Scope | Pair | Control (s) | Candidate (s) | Candidate − control (s) | Control CPU | Candidate CPU |
+|---|---:|---:|---:|---:|---|---|
+| Wide | 1 | 314 | 208 | −106 | EPYC 7763 | Xeon 6975P |
+| Wide | 2 | 309 | 269 | −40 | Xeon 8573C | EPYC 7763 |
+| Wide | 3 | 300 | 198 | −102 | Xeon 8573C | Xeon 6975P |
+| Narrow | 1 | 305 | 259 | −46 | EPYC 9V74 | EPYC 7763 |
+| Narrow | 2 | 318 | 194 | −124 | EPYC 7763 | Xeon 6975P |
+| Narrow | 3 | 235 | 178 | −57 | Xeon 6973P | EPYC 9V45 |
+
+The median difference is **−102 s in the wide scope and −57 s in the narrow
+scope**. All six differences are negative, and no pair tied. No pair has
+matching CPUs, so the table does not isolate the code from the host. On
+EPYC 7763, the one model that ran both arms, the control took 314 and 318 s
+and the candidate 269 and 259 s, a median of 52 s less. The two focused
+trials above saved 34.68 and 48.20 s of test stage.
+
+### Workload evidence
+
+The counters identify the paths each arm took. All twelve rounds agree.
+
+| Workload | Control | Candidate |
+|---|---|---|
+| Relation comparison, 3,276 cases | 1,574,051 original conversions, serial | 393,544 conversions, one per record with a successful alternative, on workers; 618,450 records, 2,473,512 site comparisons, 1,574,051 successful alternatives |
+| Module repair pairs | serial, 43 pairs end `Ok` | workers, the same 43 pairs end `Ok`, same trace |
+| Scripted runtime objects | one link compile per request: 169, 166 and 179 requests | one build per distinct key: 53, 53 and 40 for the same requests |
+| Reverse receipt walk | serial, 6,552 checks | ordered batch, 6,552 checks in the same order. Counters (reused and recorded analyses, then keyed and keyless misses) are the same in both arms after the reverse pass, 176,247 and 4,234, then 4,928 and 0, and after the forward pass, 349,751 and 4,234, then 5,622 and 0. The forward pass makes 21 batch calls and none retries |
+
+The relation trace, module trace, native request trace and receipt trace
+hash the same in both arms. The unit inventory has 3,740 tests. In every
+round each test ran once across the four parts, and the 4,018 JUnit entries
+of the Gate hash the same in all twelve rounds. Each scope's job names and
+counts match across its six rounds.
+
+The regression controls ran in [run 49830032760][controls] on `05ec06f76`.
+Each deliberate defect fails its test with the intended cause: an unequal
+formation, an unguarded module pair, no scripted object reuse, an unordered
+receipt load, no completion signal on unwind, and a panic injected into
+the final receipt input. [Run 49830032445][fast] passes the twelve tests of
+the change at `dc0214ea8`.
+
+### Criteria
+
+| Criterion | Wide | Narrow |
+|---|---|---|
+| Receipt job median difference below zero | Met, −102 s | Met, −57 s |
+| Every candidate maximum below 300 s | **Missed** in two rounds: 322 s and 300 s. The other round was 281 s | Met: 274, 294 and 289 s |
+| Median candidate job-time sum no higher than the control | **Missed**: 4,734 s against 4,673 s | Met: 2,304 s against 2,399 s |
+| Median candidate elapsed time below the control | Met: 361 s against 373 s | Met: 329 s against 360 s |
+
+Every control round had a job of 300 s or longer; the wide pair 3 control
+had exactly 300 s. Four of the six candidate rounds stayed below 300 s.
+
+The misses and what the data says of them:
+
+- **Wide pair 1, candidate: unit 2 of 4 took 322 s.** It ran on EPYC 7763.
+  The three unit jobs on that model took 251, 290 and 322 s with the
+  candidate and 286, 306 and 324 s with the control. On the other models
+  the unit jobs had medians of 190 to 283 s in both arms, and one control
+  job on a Xeon 8370C took 322 s. The runs did not control which model a
+  job received. The round's elapsed time of 525 s is queue, not work: unit 1
+  and unit 3 waited 183 and 186 s for runners.
+- **Wide pair 2, candidate: corpus walk 2 of 3 took 300 s.** It ran on
+  EPYC 7763 and its group is outside this change. Corpus walk 2 of 3 also
+  took 294 and 289 s on that model in two narrow candidate rounds, so the
+  group is a next target.
+- **Wide median sum, +61 s.** In the unit and receipt jobs the candidate
+  used 169, 194 and 106 s fewer in the three wide pairs, and 67, 281 and
+  186 s fewer in the narrow pairs. The other jobs differ by 12, 389 and
+  −13 s in the wide pairs and by −52, 119 and 166 s in the narrow pairs. The
+  wide pair 2 candidate had 389 s more in jobs that run identical code in
+  both arms. The largest are corpus walk 2 of 3 (88 s, on EPYC 7763), three
+  sanitizer jobs (60 to 69 s each), the two I/O jobs (45 and 25 s) and
+  corpus rest (30 s). The logs do not name those sanitizer and I/O hosts.
+  This leaves variation outside the changed code unresolved. The medians
+  compare different pairs, and the pair 2 outlier decides the wide miss.
+- **Unit parts 2 to 4.** The longest test stage among them fell in four of
+  six pairs, rose in wide pair 1 (287 to 295 s) and tied in narrow pair 1
+  (250 s). The medians went from 275 to 231 s (wide) and from 298 to 232 s
+  (narrow). The sum of the three stages rose in narrow pair 1 (627 to 670 s)
+  and fell in the other five pairs. Hosts differ between arms, so this
+  does not apportion the change among the four edits.
+
+### Limits
+
+The pairs differ in CPU model and the control and candidate rounds ran
+minutes apart, so queue length and host mix move the totals. The study did
+not control the CPU model. The replays do not establish that a real batch
+dispatch has a valid receipt; the engine's check of the merge commit does.
+This record does not claim the whole-round target is met in the wide scope.
+
+[wide-candidate]: https://github.com/Ming-Research/Whitefoot/commit/d94773f0d5ebd2b3ac5a29be97832ff9a6508624
+[wide-control]: https://github.com/Ming-Research/Whitefoot/commit/5707c00c936749e83adb5dc2368906a0e2b24e81
+[narrow-candidate]: https://github.com/Ming-Research/Whitefoot/commit/f06cfe2f4487b1f6154c57e44c0d48d8563d9695
+[narrow-control]: https://github.com/Ming-Research/Whitefoot/commit/27b40b9c3e22c357810d944f30e1e23113407fc6
+[excluded]: https://github.com/Ming-Research/Whitefoot/actions/runs/49832185064
+[controls]: https://github.com/Ming-Research/Whitefoot/actions/runs/49830032760
+[fast]: https://github.com/Ming-Research/Whitefoot/actions/runs/49830032445
