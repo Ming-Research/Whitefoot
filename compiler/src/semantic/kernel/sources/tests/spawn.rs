@@ -405,3 +405,232 @@ fn delivery_precedes_both_inputs_of_a_counted_header() {
         assert_eq!(answer.outcome, Outcome::Proved);
     }
 }
+
+/// The gate of the WAIT-3 cases: its two postconditions give `x >= 5`
+/// over the launch copy of `x`.
+const GATE: &str = "fn gate(x: u8) -> out: u8 pure waits contract {
+  ensures out <= x;
+  ensures out >= 5_u8;
+} {
+  if x < 5_u8 {
+    loop {
+      continue;
+    }
+  }
+  return x;
+}
+";
+
+const WAITING_MAIN: &str = "
+fn main() -> status: std::process::ExitStatus pure waits {
+  return std::process::exit_status(code: 0_u8);
+}
+";
+
+/// Each integer-domain answer of `name` in source order: Proved as true,
+/// Open with OP-17 as false.
+fn divisions(text: &str, name: &str) -> Vec<bool> {
+    let forms = forms_from_source(text.as_bytes(), &[name]);
+    let form = kept(&forms, name);
+    let mut state = form.state().unwrap();
+    let sources = form.sources(&mut state, &mut Relations).unwrap();
+    form.function.obligations.iter().zip(&sources.answers)
+        .filter(|(record, _)| super::super::obligations::kind(&form.function, record) == RecordKind::IntegerDomain)
+        .map(|(_, slot)| match slot {
+            super::Slot::One(answer) => match answer.outcome {
+                Outcome::Proved => true,
+                Outcome::Open { .. } if answer.payload.as_ref().is_some_and(|p| p.rule == "OP-17") => false,
+                _ => panic!("{text}: {answer:?}"),
+            },
+            _ => panic!("{text}: {slot:?}"),
+        })
+        .collect()
+}
+
+/// [WAIT-3, STATE-5] A bound spawn whose binding is never named joins at
+/// its block's end, so the loop body's end input holds its guarantee over
+/// the launch copy of `x`, which `x` still holds there. A join before a
+/// statement that can leave the block delivers before that `continue`
+/// input as well. An unbound spawn delivers nothing to either input.
+#[test]
+fn a_body_end_join_delivers_before_the_next_input() {
+    for (spawned, expected) in [
+        ("let seen = spawn gate(x: x);", &[Some(true), Some(true)][..]),
+        ("spawn gate(x: x);", &[Some(true), Some(false)]),
+        ("let seen = spawn gate(x: x);\n    if flag {\n      continue;\n    }", &[Some(true), Some(true), Some(true)]),
+        ("spawn gate(x: x);\n    if flag {\n      continue;\n    }", &[Some(true), Some(false), Some(false)]),
+    ] {
+        let text = format!(
+            "{GATE}
+fn probe(a: u8, flag: Bool, stop: Bool) -> out: u8 pure waits {{
+  let x = 5_u8;
+  loop (
+    invariant ready: x >= 5_u8
+  ) {{
+    if stop {{
+      break;
+    }}
+    set x = a;
+    {spawned}
+  }}
+  return x;
+}}
+{WAITING_MAIN}"
+        );
+        let forms = forms_from_source(text.as_bytes(), &["probe"]);
+        let inputs = header_answers(kept(&forms, "probe"));
+        let got = inputs.iter().map(|(_, answer)| match answer.outcome {
+            Outcome::Proved => Some(true),
+            Outcome::Open { .. } if answer.payload.as_ref().is_some_and(|p| p.rule == "REL-6") => Some(false),
+            _ => None,
+        }).collect::<Vec<_>>();
+        assert_eq!(got, expected, "{spawned}: base, then each next input in source order: {inputs:?}");
+    }
+}
+
+/// [WAIT-3] Each arm delivers its own starts at its own end, in launch
+/// order, after an interleaved join inside the arm; the merge holds a
+/// launch copy's guarantee only where every arm delivered one.
+#[test]
+fn arm_end_deliveries_reach_the_merge_only_from_every_arm() {
+    for (otherwise, expected) in [
+        ("let three = spawn gate(x: b);\n    let four = spawn gate(x: a);", [true, true]),
+        ("let three = spawn gate(x: b);", [false, true]),
+        ("let four = spawn gate(x: a);\n    spawn gate(x: b);", [true, false]),
+    ] {
+        let text = format!(
+            "{GATE}
+fn probe(a: u8, b: u8, flag: Bool) -> out: u8 pure waits {{
+  if flag {{
+    let one = spawn gate(x: a);
+    let two = spawn gate(x: b);
+    let seen = one;
+  }} else {{
+    {otherwise}
+  }}
+  let first = 100_u8 / a;
+  let second = 100_u8 / b;
+  return first;
+}}
+{WAITING_MAIN}"
+        );
+        assert_eq!(divisions(&text, "probe"), expected, "{otherwise}");
+    }
+}
+
+/// [STATE-5, FN-1] A labeled `continue` from an inner counted loop is an
+/// input of the outer counted loop, where the outer binder steps to
+/// `i + 1`; the inner binder plays no part. Only the assignment of 9
+/// breaks `x < i + 1`, and the failure moves with it.
+#[test]
+fn a_labeled_continue_steps_the_outer_binder() {
+    for (on_continue, at_end, bad) in [("i", "9_u64", 2), ("9_u64", "i", 1), ("i", "i", 3)] {
+        let text = format!(
+            "fn count(flag: Bool) -> r: u64 pure {{
+  let x = 0_u64;
+  for @outer (
+    i in 1_u64..3_u64,
+    invariant ready: x < i
+  ) {{
+    for (j in 0_u64..4_u64) {{
+      if flag {{
+        set x = {on_continue};
+        continue @outer;
+      }}
+    }}
+    set x = {at_end};
+  }}
+  return x;
+}}
+{}", super::MAIN
+        );
+        let forms = forms_from_source(text.as_bytes(), &["count"]);
+        let inputs = header_answers(kept(&forms, "count"));
+        assert_eq!(inputs.len(), 3, "base, labeled continue, body end: {inputs:?}");
+        for (index, (_, answer)) in inputs.iter().enumerate() {
+            if index == bad {
+                assert!(!matches!(answer.outcome, Outcome::Proved), "{on_continue}/{at_end}: {inputs:?}");
+                assert_eq!(answer.payload.as_ref().unwrap().rule, "REL-6");
+            } else {
+                assert_eq!(answer.outcome, Outcome::Proved, "{on_continue}/{at_end} input {index}: {inputs:?}");
+            }
+        }
+    }
+}
+
+/// [STATE-5, FN-1] A labeled `continue` from an inner counted loop to an
+/// outer ordinary loop is judged with no binder step, apart from the
+/// outer loop's own `continue` and body end, each in source order.
+#[test]
+fn inputs_of_an_outer_ordinary_loop_keep_source_order() {
+    for (inner, own, at_end, bad) in [
+        ("1_u64", "0_u64", "2_u64", 3),
+        ("2_u64", "1_u64", "0_u64", 1),
+        ("0_u64", "2_u64", "1_u64", 2),
+    ] {
+        let text = format!(
+            "fn spin(flag: Bool, other: Bool) -> r: u64 pure {{
+  let x = 0_u64;
+  loop @outer (
+    invariant bounded: x <= 1_u64
+  ) {{
+    for (j in 0_u64..4_u64) {{
+      if flag {{
+        set x = {inner};
+        continue @outer;
+      }}
+    }}
+    if other {{
+      set x = {own};
+      continue;
+    }}
+    set x = {at_end};
+  }}
+}}
+{}", super::MAIN
+        );
+        let forms = forms_from_source(text.as_bytes(), &["spin"]);
+        let inputs = header_answers(kept(&forms, "spin"));
+        assert_eq!(inputs.len(), 4, "base, labeled continue, own continue, body end: {inputs:?}");
+        for (index, (_, answer)) in inputs.iter().enumerate() {
+            if index == bad {
+                assert_eq!(answer.outcome, Outcome::Refuted, "{inner}/{own}/{at_end}: {inputs:?}");
+                assert_eq!(answer.payload.as_ref().unwrap().rule, "REL-6");
+            } else {
+                assert_eq!(answer.outcome, Outcome::Proved, "{inner}/{own}/{at_end} input {index}: {inputs:?}");
+            }
+        }
+    }
+}
+
+/// [STATE-5] A counted loop's next input reads the body edge's
+/// `i < upper`, so the successor `i + 1` stays within `upper`; the
+/// counter's own range bounds the invariant at every input.
+#[test]
+fn a_counted_successor_keeps_the_body_edge_bound() {
+    for (bound, proved) in [("i <= 3_u64", true), ("i <= 2_u64", false)] {
+        let text = format!(
+            "fn count(flag: Bool) -> r: u64 pure {{
+  let x = 0_u64;
+  for (
+    i in 1_u64..3_u64,
+    invariant ready: {bound}
+  ) {{
+    if flag {{
+      continue;
+    }}
+    set x = i;
+  }}
+  return x;
+}}
+{}", super::MAIN
+        );
+        let forms = forms_from_source(text.as_bytes(), &["count"]);
+        let inputs = header_answers(kept(&forms, "count"));
+        assert_eq!(inputs.len(), 3, "{inputs:?}");
+        assert_eq!(inputs[0].1.outcome, Outcome::Proved, "{bound}: the base reads i = 1");
+        for (_, answer) in &inputs[1..] {
+            assert_eq!(answer.outcome == Outcome::Proved, proved, "{bound}: {inputs:?}");
+        }
+    }
+}
