@@ -840,13 +840,24 @@ the last index proves `put_exists` without assuming the parent value
 unchanged. It uses the single-part update lemmas in
 `OpProof/WindowFacts.lean`.
 
-For a step outside the footprint, `FrameWrites` gives equality of
-lookups below the place by downward closure of separation. To give the
-other conjunct of `PlaceAgrees`, compose `put_exists` along the actual
-updates, keeping their emitted writes. Account separately for
-`setRoot`, argument binding and activation drops. At a binding root
-compare activation membership even if no value is present. This leaves
-the three existing frame statements unchanged.
+In `ConcurrencyProof/MemberPlaceFrame.lean`, `put_shape` also preserves the
+full lookup on a separate branch. Separation passes to every descendant
+by `ov_apart_of_covers`. This gives both parts of `PlaceAgrees` without
+assuming `FrameWrites`.
+
+`Progress` follows the trace suffix from the start of one step. Each
+store update preserves agreement away from the writes and consumptions
+in that suffix for roots live at both ends. Within a step the activation
+and child counters only grow. Each binding that a call, a tail transfer,
+a start or a member begins is therefore outside the set live on entry,
+even after an earlier drop in the same step. A return, a join or an owed
+drop removes only bindings of the activations it drops. Outside the
+footprint activation membership is unchanged, and `RootsExist` ensures
+that a binding absent at both ends holds no value at either end. The walk
+over every kind of step (`StepWalk`, `HostWalk`) carries `Progress`
+through a step of any source. This includes the host's production of an
+outcome, whose writes are recorded events marked as the host's, and its
+termination, which changes no store.
 
 **Earlier reads.** `selected_live` inducts on `SelectsHandle`. Its base
 requires agreement at the selected binding or held state. Its frozen
@@ -1739,7 +1750,7 @@ Section 4 records which local implications Lean has already checked.
 
 | Item | Statement and proof file (add `.lean`) | What the composition uses |
 | --- | --- | --- |
-| #1118 | `MemberPlaceFrame` | A reachable actual step preserves whether a place outside `InFootprint` exists and the lookup at every path it covers (`PlaceAgrees`). |
+| #1118 | `MemberPlaceFrame` (proved) | A reachable actual step preserves whether a place outside `InFootprint` exists and the lookup at every path it covers (`PlaceAgrees`). |
 | #1119 | `MemberLineage` (proved) | From a taken member's birth to its unfinished position, recover the launch and index, joining starters, inherited redirects, holders and activation lifetimes. Identify an outside step by a separate started context or distinct branches at a common taken launch. Exclude outside accesses to the member's private bindings and outside changes of their activation membership. |
 | #1120 | `MemberPlaceSources` | Given that history and agreement on the current frame's bindings, locate each `MemberNeeds` place in the frame, a solo access or a change of activation. Supply program covers, the sources of saved destinations and releases, and the earlier reads selecting handles, distinguishing fresh creation. |
 | #1121 | `MemberOrdinaryPlaces` | Use the history with #1120 for binding, constant and held-state needs, and with `MemberSite.Targets` for waiting cells. Exclude each such place from each outside step's footprint, including activation changes. |
