@@ -681,13 +681,16 @@ The misses and what the data says of them:
   The three unit jobs on that model took 251, 290 and 322 s with the
   candidate and 286, 306 and 324 s with the control. On the other models
   the unit jobs had medians of 190 to 283 s in both arms, and one control
-  job on a Xeon 8370C took 322 s. The runs did not control which model a
+  job on a Xeon 8370C took 322 s. Unit 2 of 4 itself took 324 s on EPYC
+  7763 and 322 s on Xeon 8370C in two control rounds, and 230 to 310 s on
+  the other models. The runs did not control which model a
   job received. The round's elapsed time of 525 s is queue, not work: unit 1
   and unit 3 waited 183 and 186 s for runners.
 - **Wide pair 2, candidate: corpus walk 2 of 3 took 300 s.** It ran on
   EPYC 7763 and its group is outside this change. Corpus walk 2 of 3 also
   took 294 and 289 s on that model in two narrow candidate rounds, so the
-  group is a next target.
+  group is a next target. In the control rounds it took 279 s on EPYC
+  7763 and 195 to 295 s on the other models.
 - **Wide median sum, +61 s.** In the unit and receipt jobs the candidate
   used 169, 194 and 106 s fewer in the three wide pairs, and 67, 281 and
   186 s fewer in the narrow pairs. The other jobs differ by 12, 389 and
@@ -703,7 +706,22 @@ The misses and what the data says of them:
   (250 s). The medians went from 275 to 231 s (wide) and from 298 to 232 s
   (narrow). The sum of the three stages rose in narrow pair 1 (627 to 670 s)
   and fell in the other five pairs. Hosts differ between arms, so this
-  does not apportion the change among the four edits.
+  does not apportion the change among the four edits. In wide pair 1 the
+  candidate's unit 2 ran on EPYC 7763 and the control's on Xeon 8573C; in
+  narrow pair 1 unit 3 moved from EPYC 9V74 to Xeon 8573C. The same-host
+  comparisons in the trials above decide the effect of object reuse on
+  these stages.
+
+The candidate rounds leave little room for moving tests among the four
+parts. Where unit 2 of 4 shared a model with another part in its round,
+it took 23 to 33 s longer in four comparisons and 29 s less in one. On
+EPYC 7763, unit 1 of 4 took 290 s in the round where unit 2 of 4 took
+322 s. One part on one model varied by 52 s (unit 1 of 4 on EPYC 9V74,
+229 and 281 s), so three pairs could not show that a reassignment keeps
+EPYC 7763 under 300 s. A fifth part would add one more cold build to
+every round, 133 to 188 s in the recorded jobs, against the runner-total
+target. Unit parts on the slowest models remain a next target with corpus
+walk 2 of 3.
 
 ### Limits
 
