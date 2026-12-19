@@ -117,3 +117,32 @@ lookup, transfer and selection time. Reject extra selection work unless
 it reduces total restore and build time in the distant case without losing
 the repeated edit's savings. Use reconstructed seeds if necessary and say
 which ones they are. Never mix products from different seeds.
+
+## Existing hosted evidence checked on 2026-12-19
+
+The [fast job for
+`119e8805b`](https://github.com/Ming-Research/Whitefoot/actions/runs/49785406650/job/153379042539)
+actually restored the 393,646,127 byte `w1272-` entry. It reported 310
+changed sources, 520 of 568 modules to rebuild, and exit 124 at 902.12 s
+on EPYC 7763. In particular this was W1272, even though the earlier
+memory study also reported it. The 158 predicted from its parent above
+are a comparison of scope, not a timing.
+
+Two formal runs on Ubuntu 24.04 image 20261129.29.1, each with four
+processors, restored different main entries. Both exceeded the 290 s
+build budget, passed all six stages and rebuilt all 113 fixtures,
+including the seven atomic walks. Count distinct colon-free `Built` names
+in the job log and match each to a Lean source in the checked commit.
+The key column gives the beginning of the source hash.
+
+| Job and checked commit | CPU | Key | Changed | Predicted | Built | Shared link (s) | Build (s) | Peak / cap (MiB) |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| [50517971987](https://github.com/Ming-Research/Whitefoot/actions/runs/50517971987/job/155876834551) `027771bf5` | Xeon 6975P-C | `198a286c` | 19 | 351/624 | 368 | 0.206 | 444.10 | 6,891/13,653 |
+| [50519011550](https://github.com/Ming-Research/Whitefoot/actions/runs/50519011550/job/155880085166) `c008aa642` | Xeon 8370C | `90293593` | 30 | 341/625 | 348 | 0.260 | 667.15 | 8,814/13,934 |
+
+These are separate from the EPYC 7763 comparison. The job logs round
+build seconds to two decimal places. The first and second jobs built
+`Whitefoot.FirstCaseWalk` in 103 and 111 s respectively. Neither job
+isolates the cost of a particular change. The second job covers the
+`proof/` tree `75953bd821c64db4741ffb06ccadc8df1ec33415` at `1c1f22bd6`.
+Keep the earlier common source for the controlled comparison.
