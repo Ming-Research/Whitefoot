@@ -2413,6 +2413,28 @@ private theorem EntryBindings.position (h : EntryBindings b store fresh args)
     subst y
     exact ⟨v, List.mem_of_mem_take (List.mem_of_getElem? he), by simp only [List.getElem?_map, he, Option.map_some]⟩
 
+/-- The machine binds a parameter's value at the parameter's own index. -/
+private theorem EntryBindings.at_param (h : EntryBindings b store fresh args)
+    {k : Nat} {x : String} {t : Ty} {mode : BindMode} (hk : b.params[k]? = some (x, t, mode))
+    {v : Held} (hv : (x, v) ∈ args) : args[k]? = some (x, v) := by
+  have hn := h.names
+  unfold Body.boundNames at hn
+  have hf := (split_names args _ _ hn).1
+  rw [List.length_map] at hf
+  have hx := congrArg (fun xs : List String => xs[k]?) hf
+  simp only [List.getElem?_map, hk, Option.map_some] at hx
+  have hlt : k < b.params.length := (List.getElem?_eq_some_iff.mp hk).1
+  cases he : (args.take b.params.length)[k]? with
+  | none => simp [he] at hx
+  | some z =>
+    obtain ⟨y, w⟩ := z
+    have hy : y = x := by simpa [he] using hx
+    subst y
+    have hw := List.mem_of_mem_take (List.mem_of_getElem? he)
+    have eq := Option.some.inj ((h.lookup hw).symm.trans (h.lookup hv))
+    subst eq
+    rwa [List.getElem?_take_of_lt hlt] at he
+
 private theorem CheckedCall.atParam (h : CheckedCall c val st store act sa b args written off)
     (hb : EntryBindings b store fresh args)
     {k : Nat} {x : String} {t : Ty} {mode : BindMode} (hk : b.params[k]? = some (x, t, mode)) :
@@ -2605,14 +2627,15 @@ private theorem CheckedCall.rowActual (h : CheckedCall c val st store act sa b a
     (hb : EntryBindings b store fresh args) {e : RowEntry}
     (hp : ∃ t, (e.path.param, t, BindMode.ref) ∈ b.params) :
     ∃ i p v, RowActual c val st store act sa b written off e i p v ∧
-      (bindArgs store fresh args).root? (.binding fresh (entryName e.path.param)) = some v := by
+      (bindArgs store fresh args).root? (.binding fresh (entryName e.path.param)) = some v ∧
+      args[i + off]? = some (e.path.param, v) := by
   obtain ⟨t, ht⟩ := hp
   obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp ht
   obtain ⟨v, hm, i, p, rfl, hi, hty, hs, _⟩ := h.atParam hb hk
   obtain ⟨w, hw, hc, _⟩ := entry_pair hb.names hb.copies ht
   have eq := Option.some.inj ((hb.lookup hw).symm.trans (hb.lookup hm))
   subst w
-  exact ⟨i, p, v, ⟨⟨t, hk, hty⟩, hi, hs⟩, hb.lookup hc⟩
+  exact ⟨i, p, v, ⟨⟨t, hk, hty⟩, hi, hs⟩, hb.lookup hc, hb.at_param hk hm⟩
 
 private def ComparedRows (c : Ctx Ty) (sa : AState Ty) (b : Body Ty)
     (written : List (Arg Ty)) (off : Nat) : Prop :=
@@ -2688,10 +2711,11 @@ private theorem CheckedCall.writeActual (h : CheckedCall c val st store act sa b
     ∃ e i p v l x, e ∈ b.row ∧ e.cat = .writes ∧
       CallRowSelection c val st store act sa b written off e i p v l ∧
       x ∈ v.targets.getD [] ∧ q = x.below e.path.below ∧ e.path.subst p ∈ ws ∧
-      underRow c.tc c.proves c.body.row true (l.extend (e.path.steps.map RowStep.toStepR)) = true := by
+      underRow c.tc c.proves c.body.row true (l.extend (e.path.steps.map RowStep.toStepR)) = true ∧
+      args[i + off]? = some (e.path.param, v) := by
   obtain ⟨e, he, hm⟩ := List.mem_flatMap.mp hq
   by_cases hcat : e.cat = .writes
-  · obtain ⟨i, p, v, ha, hv⟩ := h.rowActual (e := e) hb (href e he)
+  · obtain ⟨i, p, v, ha, hv, bound⟩ := h.rowActual (e := e) hb (href e he)
     obtain ⟨l, hl, hres⟩ := ha.pick
     have hs := ha.substituted he
     rw [hcat] at hs
@@ -2700,7 +2724,7 @@ private theorem CheckedCall.writeActual (h : CheckedCall c val st store act sa b
       cases hi : b.params.findIdx? (·.1 == e.path.param) <;>
         simpa [hcat, hi, heldTargets, hv, hb.temporary] using hm
     obtain ⟨x, hx, heq⟩ := List.mem_map.mp htarget
-    exact ⟨e, i, p, v, l, x, he, hcat, hl, hx, heq.symm, hmem, hu _ hres⟩
+    exact ⟨e, i, p, v, l, x, he, hcat, hl, hx, heq.symm, hmem, hu _ hres, bound⟩
   · simp [hcat] at hm
 
 /-- On entry the second pair of roots in the comparison, if present,
@@ -2728,8 +2752,8 @@ private theorem CheckedCall.rowsApart (h : CheckedCall c val st store act sa b a
     by_cases hn : e'.path.param = e.path.param
     · simp [hn]
     simp only [beq_eq_false_iff_ne.mpr hn, Bool.false_or]
-    obtain ⟨i, p, v, hv, hx⟩ := h.rowActual (e := e) hb (href e he)
-    obtain ⟨j, p', v', hv', hy⟩ := h.rowActual (e := e') hb (href e' he')
+    obtain ⟨i, p, v, hv, hx, _⟩ := h.rowActual (e := e) hb (href e he)
+    obtain ⟨j, p', v', hv', hy, _⟩ := h.rowActual (e := e') hb (href e' he')
     have hne : i ≠ j := by
       rintro rfl
       obtain ⟨_, hi, _⟩ := hv.param
@@ -2796,6 +2820,21 @@ private def callActuals : Ev Ty → List (Arg Ty)
 private def callOffset : Ev Ty → Nat
   | .update .. => 1
   | _ => 0
+
+/-- The written arguments and offset of an event that calls, in the
+shape `RowCallApart` reads them. -/
+private theorem callee_shape {e : Ev Ty} {fa : Nat} {ws : List (RPlace Ty)}
+    (hc : e.callee = some (fa, ws)) {args : List (Arg Ty)} {off : Nat}
+    (ha : args = callActuals e) (ho : off = callOffset e) :
+    match e with
+    | .call _ actual _ _ false => args = actual ∧ off = 0
+    | .update _ _ actual _ => args = actual ∧ off = 1
+    | _ => False := by
+  subst ha ho
+  cases e with
+  | call f xs ws' d tail => cases tail <;> simp [Ev.callee, callActuals, callOffset] at hc ⊢
+  | update p f xs ws' => simp [callActuals, callOffset]
+  | _ => simp [Ev.callee] at hc
 
 /-- The two different consumption flags force distinct positions in
 the comparison, even if the two written places happen to be equal. -/
@@ -6071,7 +6110,7 @@ private theorem Realized.StepFrom.callCover {fn j fa : Nat} {b cb : Body Ty}
       ∃ p ∈ writeEntryPlaces store b f.act, p.covers q = true := by
   intro q hq outside
   have attr := h.1.attributedWrites hb hn ha he hrow
-  obtain ⟨d, i, p, v, l, x, _, _, sel, hx, rfl, _, under⟩ :=
+  obtain ⟨d, i, p, v, l, x, _, _, sel, hx, rfl, _, under, _⟩ :=
     call.writeActual bind params attr hq
   obtain ⟨w, hw, cat, z, hz, covers⟩ := attributedCover (d := d.path) sel.holds hx under outside
   obtain ⟨_, formed, _, _, _, _, _, _, names, _⟩ := h.1.1
@@ -6356,13 +6395,16 @@ private theorem Realized.StepFrom.waitsForCall {fn j k fa : Nat} {b cb : Body Ty
     Joins.Transfer k (out.atHeader k (reboundAt b k)) u →
     frameAgrees R.tc (R.val m f) store (m.afterRow st.id store evs).trace (R.rootTy st.frames store)
       b f.act dests [] out = true →
-    (∀ d ∈ cb.row, d.cat = .writes → ∀ i p v l, selected d i p v l → ∀ x ∈ v.targets.getD [],
-      ∀ g ∈ before.holders, g.invalid = none → ∀ w, store.root? (.binding f.act g.name) = some w →
-      ∀ t ∈ g.targets, locHolds R.tc (R.val m f) store f.act t (w.targets.getD []) w.base = true →
+    (∀ d ∈ cb.row, d.cat = .writes → ∀ i p v l, selected d i p v l →
+      args[i + off]? = some (d.path.param, v) →
+      ∀ g ∈ before.holders, g ∈ out.holders → g.invalid = none →
+      ∀ w, store.root? (.binding f.act g.name) = some w →
       (((b.placeTy R.tc (d.path.subst p)).map R.tc.primitive).getD false = false →
-        mayProperPrefix R.tc c.proves (l.extend (d.path.steps.map RowStep.toStepR)) t = false) →
-      (∀ y ∈ w.targets.getD [], machineRel.properPrefix (x.below d.path.below) y = false) ∧
-      (∀ y, w.base = some y → (x.below d.path.below).covers y = false)) →
+        ∀ l' ∈ resolve before p, ∀ t ∈ g.targets,
+          mayProperPrefix R.tc c.proves (l'.extend (d.path.steps.map RowStep.toStepR)) t = false) →
+      ∀ x ∈ v.targets.getD [],
+        (∀ y ∈ w.targets.getD [], machineRel.properPrefix (x.below d.path.below) y = false) ∧
+        ∀ y ∈ w.base, (x.below d.path.below).covers y = false) →
     (∀ g ∈ before.holders, g.invalid = none → ∀ r ∈ g.targets,
       ∀ name, r.root = .binding name → name ∈ before.live) →
     waitsHeld R.tc R.prog R.pr (bindArgs store fresh args) fn k f.act fa fresh dests = true := by
@@ -6378,7 +6420,7 @@ private theorem Realized.StepFrom.waitsForCall {fn j k fa : Nat} {b cb : Body Ty
   have localLive : ∀ q ∈ writeEntryPlaces (bindArgs store fresh args) cb fresh,
       ∀ name, q.root = .binding f.act name → name ∈ before.live ∧ name ∈ u.live := by
     intro q hq name root
-    obtain ⟨d, i, p, v, l, x, _, _, sel, hx, rfl, _, under⟩ :=
+    obtain ⟨d, i, p, v, l, x, _, _, sel, hx, rfl, _, under, _⟩ :=
       call.writeActual bind params attr hq
     have agreeIn := agree
     simp only [frameAgrees, heldWellFormed, Bool.and_eq_true] at agreeIn
@@ -6394,7 +6436,7 @@ private theorem Realized.StepFrom.waitsForCall {fn j k fa : Nat} {b cb : Body Ty
   refine waitsAtCall (R := R) hb hn hed hu he hc hcb hlt ready sep cover ?_
     (fun q hq name root => (localLive q hq name root).2)
   · intro q hq z hz valid w hw
-    obtain ⟨d, i, p, v, l, x, hd, cat, sel, hx, rfl, mem, _⟩ :=
+    obtain ⟨d, i, p, v, l, x, hd, cat, sel, hx, rfl, mem, _, bound⟩ :=
       call.writeActual bind params attr hq
     obtain ⟨g', hg', name, hv, _⟩ := tr.refs z hz valid
     obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hg'
@@ -6404,17 +6446,10 @@ private theorem Realized.StepFrom.waitsForCall {fn j k fa : Nat} {b cb : Body Ty
       simp [nodeAt?, hb, Realized.ins_of_stateAt hb ha, hn, c, ctxAt]
     have ok := accepted_last_event h.1.1.1 atNode he
     obtain ⟨prev, tests⟩ := survivesEvent hc ok hg hv
-    obtain ⟨held, ts, found, ht, locs, _⟩ := holder_of_frameAgrees agree hg hv
     rw [← name] at hw
-    have eq := Option.some.inj (found.symm.trans hw)
-    subst held
-    obtain ⟨t, htgt, holds⟩ := List.any_eq_true.mp locs
-    refine protect d hd cat i p v l sel x hx g prev hv w hw t htgt ?_ ?_
-    · simpa only [ht, Option.getD_some] using holds
-    · intro structural
-      refine tests _ mem structural _ ?_ t htgt
-      rw [resolve_row_subst]
-      exact List.mem_map_of_mem sel.resolved
+    have kept := protect d hd cat i p v l sel bound g prev hg hv w hw (fun structural l' hl' t ht =>
+      tests _ mem structural _ (by rw [resolve_row_subst]; exact List.mem_map_of_mem hl') t ht) x hx
+    exact ⟨kept.1, fun y hy => kept.2 y hy⟩
 
 /-- The call saving this edge supplies the checks for each actual and
 both copies of every reference. The activation bound for a range base
@@ -6737,7 +6772,7 @@ private theorem UpdatePush.matchWrites (u : UpdatePush R) (hseq : R.prog.sequent
   rw [ctx] at hl hit compare ⊢
   intro w hw
   rw [store, act] at hw
-  obtain ⟨d, i, p, v, r, q, hd, cat, sel, hq, rfl, _, under⟩ :=
+  obtain ⟨d, i, p, v, r, q, hd, cat, sel, hq, rfl, _, under, _⟩ :=
     call.writeActual bind params attr hw
   have entry := sel.toRowActual.substituted hd
   rw [cat] at entry
@@ -7496,6 +7531,25 @@ theorem callEntryAgrees_of_obligations (row : RowEventsAgree) (hw : SuspendedFra
     ho, tr, hag⟩ := h.callResume row hp hm hs hr
   obtain ⟨cb, hcb, sub, bind, outside, call⟩ :=
     h.checkedEntry hseq hp hm hs hr hb hn ha he hc hnames hargs
+  obtain ⟨node', hn', formed, _, _⟩ := h.realizedNode hp hm hs hr hfn hb ha
+  have nodeEq := Option.some.inj (hn'.symm.trans hn)
+  subst node'
+  have entryAgrees :
+      frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] a = true := by
+    obtain ⟨fn', j', b', a', hfn', hb', ha', ag⟩ := (h.beforeRow hp hm hs).1
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (hfn'.symm.trans hfn))
+    have eb := Option.some.inj (hb'.symm.trans hb)
+    subst b'
+    have ea := Option.some.inj (ha'.symm.trans ha)
+    subst a'
+    exact ag
+  let ctx : RowContext C P Ty :=
+    { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _, store, events := evs,
+      ctl := .call entry args dests resume, reached := h.1, running := h.running hp hm hs,
+      point := hfn, body := hb, atNode := hn, ordinary := call_not_transfer formed he hc, state := ha,
+      out := ho, result := hr, agrees := entryAgrees,
+      shares := Realized.shares_of_running h.2.2.2.2 (h.running hp hm hs) hfn hb ha }
+  have shape := callee_shape hc (args := callActuals e) (off := callOffset e) rfl rfl
   obtain ⟨_, hst, _, pushed⟩ := h.callControl hseq hp hm hs hr
   obtain ⟨_, hlt⟩ := h.rowBound hseq hp hm hs hr
   have hfa := hlt f (by rw [hs]; exact List.mem_cons_self)
@@ -7503,7 +7557,11 @@ theorem callEntryAgrees_of_obligations (row : RowEventsAgree) (hw : SuspendedFra
   have head := h.calleeFrame hseq hp hm hs hr (h.callEnded hp hm hs hr) hfn hb hk hen hcb hag call
     sorry bind outside sorry
   have waits := h.waitsForCall hp hm hs hr hfn hb hn ha hed hu he hc hcb hfa hen sorry hst pushed rfl
-    sub bind params call tr hag sorry (h.liveBeforeLast hb hn ha)
+    sub bind params call tr hag
+    (fun r hr cat i p v l sel bound g prev hgo hv w hw tests =>
+      apart C P Ty ctx e fa (callOffset e) i cb (callActuals e) ws entry args dests resume r p v g w rfl he hc
+        hcb shape sel.actual bound hr cat (sel.toRowActual.substituted hr) prev hgo hv hw tests)
+    (h.liveBeforeLast hb hn ha)
   exact h.callBelow hseq hw edgeKeepsAgreement hp hm hs hr hfn hb hn hed ho hk hu hen hag head waits sorry
 
 end Kernel
