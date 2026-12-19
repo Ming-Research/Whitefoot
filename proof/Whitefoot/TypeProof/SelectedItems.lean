@@ -239,7 +239,7 @@ private theorem application_tail {r : ConstRoot} (h : r ∈ d.applicationRoots) 
     rw [eq]
     exact List.mem_map.mpr ⟨w, hw, rfl⟩
   · obtain ⟨e, entry, rfl⟩ := List.mem_map.mp he
-    exact Written.tail (t := .fnArg e.fn e.targs.length) (written_entry entry)
+    exact Written.tail (t := .fnArg e.fn e.targs.length e.qualifier.length) (written_entry entry)
 
 /-- A const application can start at a synthetic head. Every argument
 following that head still comes from the declaring record's tokens. -/
