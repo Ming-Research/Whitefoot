@@ -1112,7 +1112,7 @@ def innerStart := outerStart ++ [[1], [1], [1], [0]]
   (alone earlierEnd takeAll.solo [0, 0] 5 a).getLast?.any fun child =>
     let i := child.trace.size - 1
     (child.strand? [0, 0]).any (·.completed) &&
-      child.trace[i]? == some ⟨[0, 0], .access consumedObject, [0, 0]⟩ &&
+      child.trace[i]? == some ⟨[0, 0], .access consumedObject, [0, 0], false⟩ &&
       child.objectReleaseAt i && (child.store.get? objectValue).isNone
 
 -- The first return exposes the second child above the continuation.
