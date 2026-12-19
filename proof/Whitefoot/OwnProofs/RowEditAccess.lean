@@ -101,10 +101,6 @@ private theorem selection_of_targets {held : Held} {ts : List Place}
   | ref p => exact ⟨.one p, rfl, Option.some.inj ht, rfl⟩
   | range b es => exact ⟨.elems b es, rfl, Option.some.inj ht, rfl⟩
 
-private theorem held_selection {held : Held} {sel : Sel} (h : held.selects sel = true) :
-    held.sel? = some sel := by
-  cases held <;> cases sel <;> simp_all [Held.selects, Held.sel?, Bool.and_eq_true]
-
 /-- Use the location of the typed witness for the comparison, including
 the very same mapped start for a cover. -/
 theorem selected_witness {tc : TypeCells Ty} {val : Valuation} {act : ActId}
@@ -135,8 +131,12 @@ theorem selected_witness {tc : TypeCells Ty} {val : Valuation} {act : ActId}
       | none => simp [hs] at run
       | some endSel =>
         rw [hs] at run
-        have same := Option.some.inj ((held_selection run).symm.trans hy)
-        exact ⟨suffix, start, by simp [hg], wellFormed, hs.trans (congrArg some same)⟩
+        have hts : w.held.targets = some w.targets := hw.1.2.1
+        have run' : endSel.matchesCapture steps w.targets w.held.base = true := by
+          simpa [hts] using run
+        refine ⟨suffix, start, by simp [hg], wellFormed, endSel, hs, ?_⟩
+        rw [places, base]
+        exact run'
 
 theorem keeps_read {a : Access} (kind : a.kind = .read) (w : RowSelection Ty)
     (strand origin : StrandId) : keepsTests strand origin a w = true := by

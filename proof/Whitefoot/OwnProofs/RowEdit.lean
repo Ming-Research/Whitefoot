@@ -1472,8 +1472,8 @@ end
 induction uses the resulting access theorem and the binding theorem. -/
 theorem compose (induct : RowSharingInduction) (distinct : FramesDistinct)
     (compare : RowComparisonSound) (prefixes : RowPrefixCorrespondence)
-    (binding : RowBindingShares) (access : RowEditWalk → RowEditShares) :
+    (binding : RowBindingShares) (access : RowEditWalk → RowEditShares) (pops : RowPopShares) :
     RowKeepsSharing ∧ RowCoversApart ∧ RowCallApart :=
-  (induct distinct compare prefixes binding (access rowEditWalk)).2
+  (induct distinct compare prefixes binding (access rowEditWalk) pops).2
 
 end Kernel.RowEdit

@@ -27,6 +27,7 @@ structure Case (d : RowRun C P Ty) where
   prefixFacts : d.prefixFacts pre s prior
   atEvent : x.atEvent pre e sa
   facts : x.factsAt sa
+  popOnly : ∀ p dest, e = .pop p dest → sa.kind = .read ∨ sa.place = none
   compare : CompareAt d.context (d.R.val d.m d.f) d.m.store x.before d.f.act
   select : ∃ (l : Loc Ty) (y : Sel), l ∈ sa.locs ∧
     l.selectsUnder d.R.tc (d.R.val d.m d.f) x.before d.f.act G y ∧ x.access.place ∈ y.places
@@ -132,6 +133,7 @@ The pop clause is the other input. -/
 theorem assemble (walk : RowEditWalk) {d : RowRun C P Ty} (k : Case d)
     (tests : keepsTests d.strand (d.m.originOf d.strand) k.x.access k.w = true)
     (binds : RowEdit.bindingsKept d.f.act k.h.name k.w.loc.root k.x.access)
+    (slots : slotWordsKept d.R.tc k.x.before (d.R.rootTy d.st.frames k.x.before) k.x.access k.w = true)
     (classified : RowEdit.classified d.R.tc k.x.before (d.R.rootTy d.st.frames k.x.before) k.x.access
       (k.w.loc.storageStep d.R.tc (d.R.val d.m d.f) k.x.before d.f.act k.G))
     (pop : ∀ p dest, k.e = .pop p dest → ∀ l ∈ resolve (d.captures k.pre).input p, ∀ t,
@@ -150,7 +152,7 @@ theorem assemble (walk : RowEditWalk) {d : RowRun C P Ty} (k : Case d)
     (d.m.originOf d.strand) d.st.reach k.x.row k.x.next k.x.before k.x.after k.x.access k.x.added k.h k.w
     (lawful d) k.ranges k.x.advance noDeref binds tests
   obtain ⟨kept, observed, witness⟩ := step.2 k.G k.witness suffix classified
-  exact ⟨by simp only [RowAccess.Keeps, keepsAccess, Bool.and_eq_true]; exact ⟨tests, kept⟩, observed, pop,
+  exact ⟨by simp only [RowAccess.Keeps, keepsAccess, Bool.and_eq_true]; exact ⟨⟨tests, kept⟩, slots⟩, observed, pop,
     by rw [k.roots]; exact witness⟩
 
 

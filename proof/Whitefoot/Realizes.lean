@@ -668,10 +668,10 @@ def tyAgrees (tc : TypeCells Ty) (p : RPlace Ty) (tp tk : Ty) : Bool :=
   if p.formsRange then (tc.elem tp).isSome && tc.elem tp == tc.rangeElem? tk
   else tp == tk
 
-/-- The root of a path selecting slots [REF-1]. A written reference goes
-through its binding. A direct entry target requires a parameter reached
-by the row [EFF-1]. Its mode must come from the same first declaration
-as its type in `Body.placeTy`. -/
+/-- The root of a path selecting slots, and of a reference formation's or a
+selection's place [REF-1]. A written reference goes through its binding. A
+direct entry target requires a parameter reached by the row [EFF-1]. Its mode
+must come from the same first declaration as its type in `Body.placeTy`. -/
 def slotRootTyped (b : Body Ty) (p : RPlace Ty) : Bool :=
   match p.root with
   | .binding x => b.isOwn x || (b.isRef x && p.steps.head? == some .deref)
@@ -760,7 +760,9 @@ of a value wherever the function declares a result; and as the reference
 variables it binds are declared: a formation's place of the variable's type,
 or a range of its element type (`tyAgrees`), and each binder of a selection
 through a reference of its payload field's type [TYPE-8], with distinct
-names in the same selection [GRAM-8, TYPE-6]; a creation's
+names in the same selection [GRAM-8, TYPE-6], the place of a formation or a
+selection rooted as a slot path's (`slotRootTyped`), so a direct entry target
+is one of a parameter the row reaches [REF-1, EFF-1]; a creation's
 binding of a handle type whose state type is the type of the value the object
 is created with, and a further handle's binding of the type of the handle it
 shares [EXEC-2]; and an atomic statement's binding declared with the state
@@ -794,7 +796,7 @@ def evTyped (tc : TypeCells Ty) (prog : Program Ty) (fn : Nat) (b : Body Ty) : E
   | .transfer f n => f == fn && n == b.params.length
   | .formRef r p =>
     match b.decl? r, b.placeTy tc p with
-    | some (t, .ref), some tp => tyAgrees tc p tp t
+    | some (t, .ref), some tp => slotRootTyped b p && tyAgrees tc p tp t
     | _, _ => false
   | .formRange r base lo hi =>
     match b.decl? r, b.placeTy tc base with
@@ -810,7 +812,7 @@ def evTyped (tc : TypeCells Ty) (prog : Program Ty) (fn : Nat) (b : Body Ty) : E
     decide (bs.map Prod.fst).Nodup &&
     match b.placeTy tc p with
     | some tp =>
-      bs.all fun (x, i) =>
+      slotRootTyped b p && bs.all fun (x, i) =>
         match b.decl? x with
         | some (t, .ref) => stepTy tc tp (.payload v i) == some t
         | _ => false
@@ -861,7 +863,8 @@ types, the types and layouts along slot paths and the types of destinations, for
 selection binders and created handles. An update's first argument is also
 its destination by that typing and L5's `judgeOp12` [OP-12]. L6's
 `returnCheck` and `fn10Check` give the return and self-transfer conditions
-[FN-1, FN-10]. -/
+[FN-1, FN-10]. A formation or a selection at a parameter's target, as a slot
+path there, names a parameter its row reaches [EFF-1]. -/
 def callsTyped (tc : TypeCells Ty) (prog : Program Ty) : Bool :=
   (List.range prog.length).all fun fn =>
     match prog[fn]? with

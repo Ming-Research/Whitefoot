@@ -353,7 +353,11 @@ RowEntriesApart L4 open
 RowEntriesTyped L4 open
 RowHeldWellFormed L4 open
 RowEntryHolder L4 open
+
+# #1516, block D, part 4's last binding: the selection a last binding
+# establishes and the slots it holds filled
 RowLastBinding L4 open
+RowBindingOccupied L4 open
 
 # #1013 OwnProofs/RowOwners.lean, block D, part 4b
 RowOwnersLive L4 proved rowOwnersLive
@@ -384,11 +388,14 @@ RowPrefixCorrespondence L4 open
 # Part 5c4d, OwnProofs/Interface.lean, OwnProofs/RowEdit.lean, OwnProofs/RowBinding.lean
 # and OwnProofs/RowEditAccess.lean.
 # RowEditWalk is proved (RowEdit.rowEditWalk); #1403 proves RowEditShares from it
-# in OwnProofs/RowEditAccess.lean.
+# in OwnProofs/RowEditShares.lean. RowPopShares, the end take's consumption of
+# its last slot and its length write, stays open: it needs that no step of a
+# surviving holder's location is a slot step of the window.
 FramesDistinct L4 open
 RowBindingShares L4 proved RowBinding.rowBindingShares
 RowEditWalk L4 proved RowEdit.rowEditWalk
 RowEditShares L4 open
+RowPopShares L4 open
 # Part 5c4e, OwnProofs/RowShares.lean
 RowSharingInduction L4 open
 RowKeepsSharing L4 open
@@ -416,8 +423,11 @@ AtomicEndStepShares L4 open
 # (#1221).
 RowSelectionKept L4 open
 
-# #1137 OwnProofs/RowHeldFit.lean, block D, part 6c
+# #1518 OwnProofs/RowHeldFit.lean, block D, part 6c2
 RowHeldFit L4 open
+
+# #1519 OwnProofs/ValidRootsLive.lean, block D, part 6c3
+ValidRootsLive L4 open
 
 # Block D, part 3: GotoStepAgrees in OwnProofs/RowNext.lean, CreateStepAgrees
 # in OwnProofs/RowCreate.lean, each an item after #920, whose shared lemmas
