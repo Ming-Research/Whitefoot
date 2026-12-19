@@ -219,7 +219,7 @@ fn a_projection_saved_in_a_nested_loop_sees_its_node_replaced() {
     // also exit with no trip and keep the replaced node's field.
     let nested = "    loop {
       set saved = &cursor^.value;
-      if cursor^.value <= round {
+      if root^.value <= round {
         break;
       }
     }";
