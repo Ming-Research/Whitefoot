@@ -1,32 +1,44 @@
 //! Runs as a child of the compiler's invariant source tests in a scratch copy.
 use super::*;
 use super::super::{Recording, Relations, with_semantics};
-use crate::semantic::kernel::derive;
+use crate::semantic::kernel::derive::Shortcuts;
+use crate::semantic::kernel::sources::derivation::One;
 use std::{fmt::Write, hint::black_box, time::Instant};
 
-#[derive(Default)]
-struct Replay {
+/// The compiler's own derivation for the fact sources, counting the goals
+/// it is asked and the ones it declines.
+struct Counting {
+    one: One,
     calls: usize,
+    declined: usize,
 }
 
-impl Derivation for Replay {
+impl Counting {
+    fn new() -> Self {
+        Self { one: One::new(Shortcuts::On), calls: 0, declined: 0 }
+    }
+}
+
+impl Derivation for Counting {
     fn interval(
-        &mut self, _: &mut State<'_>, _: Point, _: ValueId,
+        &mut self, state: &mut State<'_>, at: Point, value: ValueId,
     ) -> Result<Option<(i128, i128)>, StateFailure> {
-        Err(StateFailure("pilot does not implement operation rows".into()))
+        self.one.interval(state, at, value)
     }
 
-    fn judge(&mut self, state: &mut State<'_>, at: Point, goal: &Goal) -> Result<Judged, StateFailure> {
-        let Claim::Relation(relation) = &goal.claim else {
-            return Err(StateFailure("no clause judgment".into()));
-        };
-        let answer = derive::judge_with(state, at, &goal.assuming, relation, derive::Shortcuts::On)?;
+    fn judge(&mut self, state: &mut State<'_>, at: Point, goal: &Goal) -> Result<Option<Judged>, StateFailure> {
         self.calls += 1;
-        Ok(Judged { outcome: answer.outcome, residual: answer.residual })
+        let judged = self.one.judge(state, at, goal)?;
+        self.declined += usize::from(judged.is_none());
+        Ok(judged)
+    }
+
+    fn contradictory_with_no_split(&mut self, state: &mut State<'_>, at: Point) -> Result<bool, StateFailure> {
+        self.one.contradictory_with_no_split(state, at)
     }
 
     fn contradictory(&mut self, state: &mut State<'_>, at: Point) -> Result<bool, StateFailure> {
-        Ok(derive::contradictory(state, at)?.0)
+        self.one.contradictory(state, at)
     }
 }
 
@@ -74,12 +86,16 @@ fn compare(expected: &[Claim], answers: &[&Answer], outcomes: &[Outcome]) -> Res
     Ok(())
 }
 
-fn answers(sources: &Sources, at: Point) -> Vec<&Answer> {
-    assert!(sources.unformed.is_empty(), "{:?}", sources.unformed);
-    assert!(sources.unanswered.is_empty() && sources.unrecorded.is_empty());
+fn answers_unchecked(sources: &Sources, at: Point) -> Vec<&Answer> {
     sources.draft_only.iter()
         .filter(|d| d.point == at && d.kind == DraftKind::CarriedInvariant)
         .map(|d| &d.answer).collect()
+}
+
+fn answers(sources: &Sources, at: Point) -> Vec<&Answer> {
+    assert!(sources.unformed.is_empty(), "{:?}", sources.unformed);
+    assert!(sources.unanswered.is_empty() && sources.unrecorded.is_empty());
+    answers_unchecked(sources, at)
 }
 
 #[test]
@@ -98,11 +114,11 @@ fn carry_observation_pilot() {
     let mut report = String::new();
     let empty = kept(&forms, "empty");
     assert!(carried(nominal(empty, "EmptyPair"), empty.types(), &empty.contracts).is_empty());
-    let mut replay = Replay::default();
-    let empty_sources = empty.sources(&mut empty.state().unwrap(), &mut replay).unwrap();
+    let mut counting = Counting::new();
+    let empty_sources = empty.sources(&mut empty.state().unwrap(), &mut counting).unwrap();
     assert!(empty_sources.draft_only.is_empty() && empty_sources.unformed.is_empty());
-    assert_eq!(replay.calls, 0);
-    writeln!(report, "empty paths=0 derivations=0").unwrap();
+    assert_eq!(counting.calls, 0);
+    writeln!(report, "empty paths=0 derivations=0 work={:?}", counting.one.work).unwrap();
 
     let row = kept(&forms, "pass_row");
     let (site, _, _) = call_of(row, "check_row");
@@ -114,9 +130,14 @@ fn carry_observation_pilot() {
     assert_eq!(clause.binders.len(), 1);
     let facts = state.facts(site).unwrap();
     assert_eq!(facts.iter().filter(|f| matches!(f, Fact::Clause { .. })).count(), 1);
-    let Err(why) = row.sources(&mut row.state().unwrap(), &mut replay) else { panic!("a clause received an answer") };
-    assert_eq!(why.0, "no clause judgment");
-    writeln!(report, "row facts=1 clauses=1 derivations=NA roots=NA").unwrap();
+    // The one derivation declines a range clause's goal; the walk lists it
+    // as not formed and gives it no answer.
+    let mut counting = Counting::new();
+    let declined = row.sources(&mut row.state().unwrap(), &mut counting).unwrap();
+    assert_eq!(declined.unformed, vec![Unsupported::RangeClause]);
+    assert!(answers_unchecked(&declined, site).is_empty(), "a clause received an answer");
+    assert_eq!((counting.calls, counting.declined), (1, 1));
+    writeln!(report, "row facts=1 clauses=1 asked=1 declined=1 unformed={:?} roots=NA", declined.unformed).unwrap();
 
     let mut controls = Vec::new();
     use Outcome::{Proved, Refuted};
@@ -131,7 +152,7 @@ fn carry_observation_pilot() {
         let (at, _, _) = call_of(form, "need");
         let root = storage_root(form, "pair");
         let mut state = form.state().unwrap();
-        let mut real = Replay::default();
+        let mut real = Counting::new();
         let sources = form.sources(&mut state, &mut real).unwrap();
         let held = state.facts(at).unwrap();
         let expected = [0, 1].map(|field| {
@@ -144,14 +165,15 @@ fn carry_observation_pilot() {
         });
         assert_ne!(expected[0], expected[1]);
         let live = answers(&sources, at);
-        assert_eq!(real.calls, 2);
+        assert_eq!((real.calls, real.declined), (2, 0));
         assert_eq!(compare(&expected, &live, &outcomes), Ok(()), "{name} {live:?}");
         let direct = form.sources(&mut form.state().unwrap(), &mut proved()).unwrap();
         let fixed = answers(&direct, at);
         assert_eq!(carried_drafts(&direct, at), expected);
         let failed = live.iter().position(|a| a.payload.is_some());
-        writeln!(report, "{name} site={at:?} facts=2 drafts={} actual={} roots=NA first={failed:?}",
-            live.len(), real.calls).unwrap();
+        let orders: Vec<_> = live.iter().map(|a| a.order).collect();
+        writeln!(report, "{name} site={at:?} facts=2 drafts={} actual={} orders={orders:?} roots=NA first={failed:?} work={:?}",
+            live.len(), real.calls, real.one.work).unwrap();
         if name == "right_bad" {
             let failure = live[1].payload.as_ref().unwrap();
             writeln!(report, "rule={} call={} clause={:?} instance={:?} atom={:?} {:?}",
@@ -166,12 +188,12 @@ fn carry_observation_pilot() {
             sample(&mut report, "enumerate", || carried(ty, form.types(), &form.contracts));
             sample(&mut report, "lift", || paths.iter().map(|path| lift(path, &subject).unwrap().unwrap()).collect::<Vec<_>>());
             sample(&mut report, "state+sources+derive", || {
-                form.sources(&mut form.state().unwrap(), &mut Replay::default()).unwrap()
+                form.sources(&mut form.state().unwrap(), &mut Counting::new()).unwrap()
             });
             sample(&mut report, "derive-two-again", || {
-                let mut replay = Replay::default();
+                let mut again = Counting::new();
                 for answer in &live {
-                    let judged = replay.judge(&mut state, at, &answer.goal).unwrap();
+                    let judged = again.judge(&mut state, at, &answer.goal).unwrap().unwrap();
                     assert_eq!(judged.outcome, Proved);
                 }
             });

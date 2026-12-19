@@ -24,12 +24,20 @@ perl .github/run-check.pl carry-build cargo test --locked --manifest-path compil
 perl .github/run-check.pl carry-sample taskset -c "$MEASURE_CORE" cargo test --locked --offline \
     --manifest-path compiler/Cargo.toml --profile gate --lib carry_observation_pilot -- --nocapture --test-threads=1
 test -s "$CARRY_REPORT"
+# The measurement workflow publishes this directory when a request sets
+# publish_details=yes; a temporary workflow prints the same file.
+details="$MEASURE_SCRATCH/../details"
+mkdir -p "$details"
+{
+    git -C "$MEASURE_CANDIDATE" rev-parse HEAD
+    rustc --version
+    sha256sum "$module/pilot.wf" "$input/pilot.rs" "$input/meter.rs"
+    cat "$CARRY_REPORT"
+} > "$details/carry-pilot-base-prepare.txt"
+cat "$details/carry-pilot-base-prepare.txt"
 {
     echo '### Carried invariant pilot'
     echo '~~~'
-    git -C "$MEASURE_CANDIDATE" rev-parse HEAD
-    rustc --version
-    sha256sum "$module/pilot.wf"
-    cat "$CARRY_REPORT"
+    cat "$details/carry-pilot-base-prepare.txt"
     echo '~~~'
 } >> "$GITHUB_STEP_SUMMARY"
