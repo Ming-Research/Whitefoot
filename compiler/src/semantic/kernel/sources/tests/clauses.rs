@@ -5,11 +5,11 @@
 
 use super::super::super::derive::instances::Ceiling;
 use super::super::super::derive::{self, Outcome, Shortcuts};
-use super::super::super::relation::{Formed as FormedRelation, RangeClause, Read, Relation, Written};
+use super::super::super::relation::{Formed as FormedRelation, RangeClause, Read, Written};
 use super::super::derivation::One;
 use super::super::obligations::{self, RecordKind};
 use super::super::Claim;
-use super::{answer_of, atom, block_id, forms_of, instructions, kept, point, return_point, with_sources_of};
+use super::{answer_of, atom, bool_targets, entry_of, forms_of, holds, instructions, kept, point, return_point, with_sources_of};
 use crate::ir::{IrAnalysisInstruction, IrInstruction, IrProof, IrTerminator};
 use crate::semantic::kernel::state::facts::{Fact, relation_keys};
 use crate::semantic::kernel::state::recording::KeptForm;
@@ -62,53 +62,82 @@ fn the_basis_forms_no_instance() {
     });
 }
 
-/// Two functions of one signature: `with_fact` states the range
-/// requirement, and `split` reads `a^[i]` after the join of a branch.
-const SPLIT: &str = "fn with_fact(a: &Array<u64, 8>, i: u64, flag: Bool) -> r: u64 reads(a) contract {\n  requires i < 8_u64;\n  requires forall small(k in 0_u64..8_u64): a^[k] <= 10_u64;\n} {\n  let x = a^[i];\n  return x;\n}\n\nfn split(a: &Array<u64, 8>, i: u64, flag: Bool) -> r: u64 reads(a) contract {\n  requires i < 8_u64;\n} {\n  let m = if flag {\n    give 1_u64;\n  } else {\n    give 2_u64;\n  }\n  let x = a^[i];\n  return x;\n}\n";
-
-/// [DER-1, STATE-4] a range clause that holds only on the paths through
-/// one arm of a join is instantiated under that arm's condition: alone it
-/// does not derive `x <= 10` after the join, and with the same clause
-/// through the other arm, or held on every path, it does.
+/// [DER-1, STATE-4] the walk gives the index its bound. Add the range
+/// fact on one edge, then on both. After the join the fact applies only
+/// where the inputs that carry it cover the paths to the read.
 #[test]
 fn a_guarded_range_clause_holds_only_through_its_arm() {
-    let forms = forms_of(SPLIT, &["with_fact", "split"]);
-    let clause = range_requirement(kept(&forms, "with_fact"));
+    let items = format!("{BOUNDED}\nfn split(a: &Array<u64, 8>, i: u64) -> r: u64 reads(a) contract {{\n  requires i < 8_u64;\n}} {{\n  let m = if i < 4_u64 {{\n    give 1_u64;\n  }} else {{\n    give 2_u64;\n  }}\n  let x = a^[i];\n  return x;\n}}\n");
+    let forms = forms_of(&items, &["inner", "split"]);
+    let clause = range_requirement(kept(&forms, "inner"));
     let split = kept(&forms, "split");
     let mut state = split.state().expect("the state forms");
+    split.sources(&mut state, &mut one()).expect("the sources form");
     let x = returned(split, &mut state);
+    let i = entry_of(split, &mut state, "i");
     let at = return_point(&split.form);
-    let join = (0..split.form.blocks.len())
-        .map(block_id)
-        .find(|block| state.reachable(*block) && state.arm_sources(*block).len() == 2)
-        .expect("the branch's join");
+    let (yes, no) = bool_targets(&split.form, None);
     let held = Fact::Clause {
         clause,
         at: point(0, 0),
         roots: Vec::new(),
     };
-    let through = |excluded: usize| Fact::Guarded {
-        join,
-        excluded: vec![excluded],
-        fact: Box::new(held.clone()),
-    };
+    state.add(point(yes, 0), held.clone());
     let goal = atom(&[(x, 1)], Written::LessEqual, &[], 10);
     let mut judged = |facts: &[Fact]| {
         derive::judge_with(&mut state, at, facts, &goal, Shortcuts::On)
             .expect("judged")
             .outcome
     };
-    assert_eq!(judged(std::slice::from_ref(&held)), Outcome::Proved, "held on every path");
-    for excluded in [0, 1] {
-        let outcome = judged(&[through(excluded)]);
-        assert!(matches!(outcome, Outcome::Open { .. }), "through one arm: {outcome:?}");
-    }
-    assert_eq!(judged(&[through(0), through(1)]), Outcome::Proved, "through each arm");
+    assert!(matches!(judged(&[]), Outcome::Open { .. }));
+    assert_eq!(judged(&[holds(&[(i, 1)], Written::Less, &[], 4)]), Outcome::Proved);
+    assert!(matches!(judged(&[holds(&[(i, 1)], Written::GreaterEqual, &[], 4)]), Outcome::Open { .. }));
+    state.add(point(no, 0), held);
+    assert_eq!(derive::judge(&mut state, at, &goal).expect("judged").outcome, Outcome::Proved);
 }
 
-/// [DER-2] step 1 forms at most 256 instances of one range clause: a goal
-/// over 256 elements, each its own read, is derived from the requirement,
-/// and one over 257 is over the instances ceiling.
+/// [CALL-4, CALL-6] a range postcondition on the second result is about
+/// its selected payload and holds only when that result has the tag.
+#[test]
+fn a_routed_range_fact_requires_its_results_tag() {
+    let items = "fn make() -> (count: u64, made: Option<Box<Array<u64>>>) pure contract {
+  ensures when Some(value: cells): forall bounded(k in 0_u64..cells.inner.len): cells.inner[k] <= 7_u64;
+} {
+  let cells = box_array_filled::<u64>(count: 2_u64, value: 7_u64);
+  let some = Some<Box<Array<u64>>>(value: move cells);
+  return 2_u64, move some;
+}
+fn caller() -> result: u64 pure {
+  let (n, made) = make();
+  return n;
+}
+";
+    with_sources_of(items, "caller", &mut one(), |kept, state, _| {
+        let at = return_point(&kept.form);
+        let facts = state.facts(at).expect("facts");
+        let (guard, clause, roots) = facts.iter().find_map(|fact| {
+            let Fact::When { guard, fact } = fact else { return None };
+            let Fact::Clause { clause, roots, .. } = &**fact else { return None };
+            Some((&**guard, clause, roots))
+        }).expect("the range clause is guarded by Some");
+        let [(crate::semantic::kernel::relation::Root::Result(1), _, _)] = roots.as_slice() else {
+            panic!("the payload of result 1: {roots:?}");
+        };
+        let mut reads = Vec::new();
+        relation_keys(&clause.conclusions[0], &mut reads);
+        let zero = state.constant(IntegerType::U64, 0).unwrap().unwrap();
+        let cell = state.clause_value(at, roots, &[zero], &reads[0]).unwrap().unwrap();
+        let length = state.clause_linear(at, roots, &[zero], &clause.binders[0].1).unwrap().unwrap();
+        let exists = holds(&[(length, 1)], Written::Greater, &[], 0);
+        let goal = atom(&[(cell, 1)], Written::LessEqual, &[], 7);
+        let mut judge = |extra: &[Fact]| derive::judge_with(state, at, extra, &goal, Shortcuts::On).unwrap().outcome;
+        assert!(matches!(judge(std::slice::from_ref(&exists)), Outcome::Open { .. }));
+        assert_eq!(judge(&[exists, guard.clone()]), Outcome::Proved);
+    });
+}
+
+/// [DER-2] the other reads enter as facts, so the boundary needs one
+/// element goal and no per-conjunct residual judgments.
 #[test]
 fn a_range_clause_with_257_instances_is_over_the_instances_ceiling() {
     let items = "fn inner(a: &Array<u64, 300>) -> r: u64 reads(a) contract {\n  requires forall small(k in 0_u64..300_u64): a^[k] <= 10_u64;\n} {\n  let x = a^[0_u64];\n  return x;\n}\n";
@@ -127,19 +156,17 @@ fn a_range_clause_with_257_instances_is_over_the_instances_ceiling() {
     let elements = (0..257)
         .map(|index| element(&mut state, entry, read, index))
         .collect::<Vec<_>>();
-    let held = Fact::Clause {
-        clause: clause.clone(),
+    let mut facts = vec![Fact::Clause {
+        clause,
         at: entry,
         roots: Vec::new(),
-    };
+    }];
+    let goal = atom(&[(elements[0], 1)], Written::LessEqual, &[], 10);
     for (count, over) in [(256, false), (257, true)] {
-        let goal = Relation::And(
-            elements[..count]
-                .iter()
-                .map(|value| atom(&[(*value, 1)], Written::LessEqual, &[], 10))
-                .collect(),
-        );
-        let outcome = derive::judge_with(&mut state, entry, std::slice::from_ref(&held), &goal, Shortcuts::On)
+        for value in &elements[facts.len()..count] {
+            facts.push(holds(&[(*value, 1)], Written::GreaterEqual, &[], 0));
+        }
+        let outcome = derive::judge_with(&mut state, entry, &facts, &goal, Shortcuts::On)
             .expect("judged")
             .outcome;
         if over {

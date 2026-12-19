@@ -375,12 +375,47 @@ fn inner(p: u64, k: u64, j: u64, n: u64) -> at: u64 pure waits contract {{
     assert!(text.contains("repair: a proof does not join a spawned call. Use its result in the proof only where executable code has joined it, moving a local invariant immediately before that statement if its other operands are available there"), "{text}");
 }
 
-/// The certificate of `fits` in `items`, as written, judged by the walk.
+/// The only certificate of `inner`, as written. Its record may be proved
+/// exactly when the certificate holds.
 fn verdict(items: &str) -> Outcome {
     let fixture = fixture(items, "inner");
-    let (_, mut outcomes) = fixture.walked();
-    assert_eq!(outcomes.len(), 1, "one certificate is judged");
-    outcomes.remove(0)
+    let (_, sources) = fixture.sources();
+    let [row] = sources.certificates.as_slice() else {
+        panic!("one certificate is judged: {:?}", sources.certificates);
+    };
+    let outcome = row.verdict.clone().expect("the certificate is posed");
+    let slot = &sources.answers[local_record(&fixture.kept, &row.node)];
+    if !matches!(outcome, Outcome::Unsupported(_)) {
+        let Slot::One(answer) = slot else {
+            panic!("the walk answers the record: {slot:?}, {:?}", sources.unanswered);
+        };
+        assert_eq!(answer.outcome == Derived::Proved, outcome == Outcome::Holds, "{outcome:?}, {answer:?}");
+    }
+    outcome
+}
+
+/// [PRF-1] probing the join rules out 3 where x < 3. The basis still
+/// allows 2, so the certificate must establish its step even though
+/// probing proves the target without it.
+#[test]
+fn a_target_proved_by_probing_still_requires_each_step() {
+    let items = "fn inner(n: u64) -> r: u64 pure {
+  let x = if n < 10_u64 {
+    give 1_u64;
+  } else {
+    give 3_u64;
+  }
+  if x < 3_u64 {
+    invariant tiny: x <= 1_u64 {
+      use (n < 1_u64);
+    }
+  }
+  return x;
+}
+";
+    let plain = items.replace(" {\n      use (n < 1_u64);\n    }", ";");
+    assert_eq!(fixture(&plain, "inner").invariant_outcome("tiny"), Derived::Proved);
+    assert_eq!(prf1(&verdict(items)).condition, Condition::Derivation);
 }
 
 /// [PRF-1] a multiplied comparison step makes a target derivable that is

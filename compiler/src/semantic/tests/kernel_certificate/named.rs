@@ -11,7 +11,7 @@ use crate::semantic::kernel::certificate::rejection::{Condition, Disposition};
 use crate::semantic::kernel::certificate::{Named, Outcome, Premise, Step};
 use crate::semantic::kernel::derive::Outcome as Derived;
 use crate::semantic::kernel::relation::{Atom, Linear, Operand, Read, Relation, Root};
-use crate::semantic::model::{CheckedType, IntegerType};
+use crate::semantic::model::{CheckedStatement, CheckedType, IntegerType};
 
 /// Three range requirements chained from `a` through `b` to `c`, bounding
 /// `c`, and an invariant `small` of `x <= 10` for the element of `a` at `i`,
@@ -122,7 +122,8 @@ const STRIP: &str = "struct Strip {\n  cells: Array<u64, 4>;\n  invariant(run): 
 /// low(other, i);` states `other`'s, derived as well, and the target is not.
 #[test]
 fn the_type_lookup_s_instance_reads_its_first_value() {
-    let fixture = fixture(STRIP, "inner");
+    let items = STRIP.replace("  invariant small:", "  let built = Strip(cells: strip.cells);\n  invariant small:");
+    let fixture = fixture(&items, "inner");
     let (outcome, _) = fixture.judge("small", |_| ());
     assert!(matches!(outcome, Outcome::TargetNotDerived(_)), "without the type's instance: {outcome:?}");
     let declaration = fixture
@@ -134,10 +135,10 @@ fn the_type_lookup_s_instance_reads_its_first_value() {
         .declaration;
     let by_type = fixture.kept.contracts.type_invariant("low", declaration);
     assert!(matches!(by_type, Some(Ok(_))), "the table forms `low`: {by_type:?}");
-    let parameters = &fixture.kept.function.parameters;
-    let low = |first: u32, spelling: &str| {
+    let function = &fixture.kept.function;
+    let low = |first: Root, spelling: &str| {
         let by_type = by_type.clone();
-        let ty = parameters[first as usize].ty;
+        let ty = function.parameters[0].ty;
         let spelling = spelling.to_owned();
         move |steps: &mut Vec<Step>| {
             let Premise::Comparison {
@@ -151,7 +152,7 @@ fn the_type_lookup_s_instance_reads_its_first_value() {
                 panic!("one read: {atom:?}");
             };
             let value = Read {
-                root: Root::Parameter(first),
+                root: first,
                 ..index.clone()
             };
             let premise = Premise::Named(Named {
@@ -167,10 +168,57 @@ fn the_type_lookup_s_instance_reads_its_first_value() {
             steps[0].premise = premise;
         }
     };
-    let (outcome, _) = fixture.judge("small", low(0, "use low(strip, i);"));
+    let (outcome, _) = fixture.judge("small", low(Root::Parameter(0), "use low(strip, i);"));
     assert_eq!(outcome, Outcome::Holds);
-    let (outcome, _) = fixture.judge("small", low(1, "use low(other, i);"));
+    let (outcome, _) = fixture.judge("small", low(Root::Parameter(1), "use low(other, i);"));
     assert!(matches!(outcome, Outcome::TargetNotDerived(_)), "another value's instance: {outcome:?}");
+    // The constructed value has the same cells as strip. Its field
+    // supplies the instance, with no separate requirement about built.
+    let CheckedStatement::Let { binding, .. } = &function.body.as_ref().unwrap()[1] else {
+        panic!("built is the second binding");
+    };
+    let (outcome, _) = fixture.judge("small", low(Root::Local(*binding), "use low(built, i);"));
+    assert_eq!(outcome, Outcome::Holds);
+}
+
+/// A plain type invariant states its comparison at the first value.
+/// Writing that comparison and then the instance repeats the first step.
+#[test]
+fn a_type_instance_repeats_its_comparison() {
+    let fixture = fixture("struct Part {
+  value: u64;
+  invariant small(p): p.value <= 9_u64;
+}
+fn inner(part: Part, n: u64) -> r: u64 pure {
+  invariant target: n <= 9_u64 {
+    use (part.value <= 9_u64);
+  }
+  return n;
+}
+", "inner");
+    let declaration = fixture.certificates.type_invariants.iter().find(|name| name.name == "small").unwrap().declaration;
+    let by_type = fixture.kept.contracts.type_invariant("small", declaration);
+    assert!(matches!(by_type, Some(Ok(_))));
+    let (outcome, _) = fixture.judge("target", |steps| {
+        let mut later = steps[0].clone();
+        let value = Read {
+            root: Root::Parameter(0),
+            steps: Vec::new(),
+            version: crate::semantic::kernel::relation::Version::AtPoint,
+            domain: crate::semantic::kernel::relation::DomainSide::ProvedBefore,
+        };
+        later.spelling = "use small(part);".to_owned();
+        later.premise = Premise::Named(Named {
+            name: "small".to_owned(),
+            values: Ok(vec![Operand::Place(value, fixture.kept.function.parameters[0].ty)]),
+            lexical: None,
+            by_type,
+        });
+        steps.push(later);
+    });
+    assert_eq!(prf1(&outcome).condition, Condition::Repeated {
+        earlier: "use (part.value <= 9_u64);".to_owned()
+    });
 }
 
 /// The first step of `steps`, a named step, at the one value `value`.
