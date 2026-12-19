@@ -136,7 +136,7 @@ theorem nominalParamsEq (q : Modules.Path) (pt : Point) :
   all_goals rfl
 
 theorem functionParamsEq (u : NameUse) : functionParams (inScope es sc) u = functionParams sc u := by
-  simp only [functionParams, lookupEq, scopeOfEq, Option.map_map, Function.comp_def, paramsEq, scPr, scL3]
+  simp only [functionParams, lookupEq, scopeOfEq, Option.map_map, Function.comp_def, paramsEq, scL3]
 
 theorem constStepsEq (pt : Point) (start : Nat) (items : List TyW) :
     constSteps (inScope es sc) pt start items = (constSteps sc pt start items).map (stepIn es) := by

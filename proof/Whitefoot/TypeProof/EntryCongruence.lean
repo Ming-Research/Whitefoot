@@ -647,9 +647,9 @@ private theorem formalEq (g : Generic) :
 
 private theorem callEq (pt : Point) (c : CallW) :
     callTy (inContext es cx) pt c = callTy cx pt c := by
-  simp only [callTy, resolveEq, constructEq, atomEq, cxScope, scDecl, tyEq, scL3, memberEq, checkArgsEq,
-    formalEq, scPr, scProgram, scModule, scFile, ofEq, paramsEq, boundFaultsEq,
-    paramEq, sourceSigEq, expandedEq, checkOperandsEq, inferredEq]
+  simp only [callTy, resolveEq, constructEq, atomEq, cxScope, scDecl, scL3, memberEq, checkArgsEq,
+    formalEq, scPr, scProgram, ofEq, paramsEq, boundFaultsEq,
+    sourceSigEq, expandedEq, checkOperandsEq, inferredEq]
 
 private theorem exprEq (pt : Point) (e : ExprW) :
     exprTy (inContext es cx) pt e = exprTy cx pt e := by
