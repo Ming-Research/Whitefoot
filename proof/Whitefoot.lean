@@ -211,6 +211,13 @@ import Whitefoot.ConcurrencyProof.MemberLineage.Divergence
 import Whitefoot.ConcurrencyProof.MemberLineage.History
 import Whitefoot.ConcurrencyProof.MemberLineage
 import Whitefoot.ConcurrencyProof.MemberPlaceSources
+import Whitefoot.ConcurrencyProof.MemberOrdinaryMachine
+import Whitefoot.ConcurrencyProof.MemberOrdinaryData
+import Whitefoot.ConcurrencyProof.MemberOrdinaryPath
+import Whitefoot.ConcurrencyProof.MemberOrdinaryStep
+import Whitefoot.ConcurrencyProof.MemberOrdinaryModes
+import Whitefoot.ConcurrencyProof.MemberOrdinaryLaunch
+import Whitefoot.ConcurrencyProof.MemberOrdinaryControl
 import Whitefoot.ConcurrencyProof.MemberOrdinaryPlaces
 import Whitefoot.ConcurrencyProof.MemberObjectPlaces
 import Whitefoot.ConcurrencyProof.MemberPlaces
