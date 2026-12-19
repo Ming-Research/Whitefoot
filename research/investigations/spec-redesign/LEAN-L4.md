@@ -5558,9 +5558,12 @@ and 1145 can then proceed in parallel.
 
 For #1083 the architect chose option 1 for the owner on both
 `segment-boundaries` and `split`. The call-aliasing work proceeds in
-order from the shared cell law (#1083) to preservation of a single
-call's coverage (#1148) to the induction over the run (#1147).
-Other proofs can use the cell law before either proof is complete.
+order from the shared cell law (#1083) to a single call's coverage
+(#1148) to the induction over the run (#1147). Other proofs can use the
+cell law before either proof is complete. Since the owner's answer to
+`call-places-store` (see "Which store selects a call's written places?
+(#1148)"), the single call's coverage is the selection at the call, which
+needs no cell law.
 
 Each proof may use merged lemmas and takes a concurrent proof's statement
 only as a hypothesis. Item 928 delivers the block to item 814, which
@@ -5577,8 +5580,8 @@ discharges the hypotheses.
 | 4, the row (item 1144) | `OwnProofs/Waiting.lean` | `SuspendedFramesAgree` and `WaitingDestApart` | Item 1146, D's `RowEventsAgree`, with `writesUnderRow` and B's proved lemmas |
 | 4, creation (item 1145) | `OwnProofs/` | `CreateKeepsSuspended` | Item 1146, D's `RowEventsAgree` and L1's `ReachableWellFormed` when reusing `Creation.installed_at` |
 | 4, segment boundaries (item 1083) | `Realizes.lean`, `proof/Fixtures/OwnershipTesting.lean` | Stability under edits to elements and their parts, the excluded table and the fixed-boundary control | A law for L3 to discharge in `LawfulCells` |
-| 4, one call (item 1148) | `OwnProofs/` | Connect the substituted writes to the actual arguments and keep the required coverage through store edits | The shared cell law from item 1083 |
-| 4, call aliasing (item 1147) | `OwnProofs/Aliasing.lean` | `CallAliasing` from the originating call | Item 1148's lemmas, D's `RowEventsAgree` and `FramesAgree`, with `writesUnderRow` and B's proved lemmas |
+| 4, one call (item 1148) | `OwnStatements.lean`, `OwnProofs/CallCover.lean`, `proof/Fixtures/OwnershipTesting.lean` | `CallAliasing` restated from the call over its duration (`ReachesAbove`); each `writes` entry of the callee selects at entry what the call's substituted path selects in the store its calling row left (`entry_places_selected`), and a step's outside writes are covered where its entries select under those places (`writes_under_call`) | None |
+| 4, call aliasing (item 1147) | `OwnProofs/Aliasing.lean` | `CallAliasing`: along `ReachesAbove`, a self transfer only narrows the places the callee's entries select | Item 1148's lemmas, D's `RowEventsAgree` and `FramesAgree`, with `writesUnderRow` and B's proved lemmas |
 
 Part 2. After the correction in "Block F's cover", `stepWriteCover` in
 `OwnProofs/Cover.lean` gives both proofs the same entry and place. It takes
@@ -5891,7 +5894,11 @@ Their results show why the backedge matters, but stay the same if the
 statement loses that edge. The Lean `example` beside `callOnBackedge`
 checks by definitional equality that the statement itself admits either
 edge with the same write witness. Its negative control changes just the
-edge in the statement to a forward successor.
+edge in the statement to a forward successor. Since #1148 the statement
+names the call step itself and no resume edge, and `waitingAt` has one
+search, among the places the written paths of the call recorded along
+the run select at the call (see "Which store selects a call's written
+places? (#1148)").
 
 Run 48984616007 checked the experimental `argumentsAtCall` beside realization
 on the two altered ordinary calls, the controls and `acceptedRuns`.
@@ -5964,24 +5971,29 @@ bindings, copying the earlier temporaries. Show it preserves distinct
 slots, and show that preparing those temporaries can only narrow the
 possible writes, using the substituted row and `tailArgsFromParams`.
 
-For `CallAliasing` (#1147), first prove a stronger lemma about the call
-or update that installed each adjacent pair in an induction on `Reaches`.
-Fix the actual caller node when that step creates the activation, before
-quantifying over its writes. Each write must have a covering path of
-that one node, even if another node calls the same function and has the
-same continuation. Project the existential witness of `CallAliasing`
-from this lemma. The call control gives
-the edge, `entryArgsMatch` and exact selection link the callee's entry
-to the actual argument, and `writesFromRows` gives its substituted
-path. Keep a cover for each relevant entry and prepared temporary
-through nested calls, releases, return and self transfer. Prove that
-the bindings and descriptor words needed to select that cover in the
-waiting caller survive. `CapturesKept` preserves only symbol values.
-Apply `FramesAgree` on run prefixes with its recording and race premises,
-then `WritesUnderRow` for the actual access. The induction would keep
-the extra evidence local to this proof. Adding it to `waitsHeld` would
-also change the obligations at call entry and every step that preserves
-the stack. The experiments establish neither preservation lemma.
+For `CallAliasing` (#1147), the statement since #1148 fixes the call or
+update and its duration, the machines `ReachesAbove` reaches at the
+caller's depth from the one after the call step, and selects the call's
+written paths in the store its calling row left. So no caller node is
+recovered from the current machine, and nothing the waiting caller holds
+has to survive for the selection. `entry_places_selected` in
+`OwnProofs/CallCover.lean` gives that, in the machine after the call
+step, each `writes` entry of the callee selects exactly what one of the
+call's written paths selects at the call: `controlMatches` names the
+bound values by `Body.boundNames`, `argsMatch` gives each reference
+argument as the selection of its path by `resolveFormation`,
+`entryArgsMatch` copies it to the entry binding, `writesFromRows` gives
+the substituted path, and a row path's steps read no store.
+`writes_under_call` gives a step's outside writes covered wherever its
+`writes` entries select under those places. What remains is an induction
+along `ReachesAbove` that the frame one above the caller's keeps that:
+entry bindings change only at a self transfer, from temporaries the row
+prepared, so show that preparing them can only narrow the possible
+writes, using the substituted row and `tailArgsFromParams`. The premises
+at each machine of the duration follow from those at the last one and at
+the call: `prefix_of_reaches` and `race_of_prefix` carry race freedom
+back, and each step must keep `Machine.record`, for which no lemma was
+found.
 
 #### A reference argument held across a second call (#1082)
 
@@ -6442,8 +6454,8 @@ used only `propext` and `lenKept` also used `Quot.sound`. `extentBound`,
 `fixedLawful` and `movingNotLawful` used those two and `Classical.choice`.
 
 This comparison isolates one missing fact about a selector. To lift it
-to the call, #1148 still has to establish which edits can reach each
-base. For a chosen path through slots, keep the binding and the descriptor
+to a call whose written paths are selected again before each write, a
+proof would have to establish which edits can reach each base. For a chosen path through slots, keep the binding and the descriptor
 reads of the path to the selected slot. An edit inside the slot uses the
 cell law at a segment step. An edit replacing an ancestor needs a covering
 entry for the ancestor itself. A descriptor word beside a slot can affect
@@ -6455,6 +6467,109 @@ from `effectCover` or the shared proof in `OwnProofs/Cover.lean`. Its
 `belowEntry` goes from that selection to a held target. The converse for
 arbitrary paths would apply a field step to a range, which `selStep`
 does not do.
+
+### Which store selects a call's written places? (#1148)
+
+Can the cover of one call be kept while the store changes, from the
+present premises? `CallAliasing` selects the caller's written path again
+in the store before each write. Compare, for one call that passes a ring
+and its slot `w[0]`, the ways a callee could change a descriptor word
+`selStep` reads for that slot. A realized run that changes the word while
+every program and step check passes would reject a preservation lemma
+stated over the places a call declares written.
+
+What a selection reads, from `rootSel` and `selStep` in `Places.lean`: the
+binding of a reference parameter's entry or of a handle; the binding a
+referent step starts from; the `head` and `cap` words of each base a
+subscript or a range steps from, and `len` as well for a page, `all` and a
+window's part; the whole run and its descriptor at a segment index. A
+field, payload or measure step and every step from selected elements read
+nothing. So the row's own steps below an argument read nothing, and an
+edit strictly inside a slot keeps each word and, by
+`LawfulCells.segmentExtent_setAt`, each extent. The reads that can move a
+selection are the three words of a base, which are siblings of its slots.
+
+On `42ec68e24`, [run 49017948043](https://github.com/Ming-Research/Whitefoot/actions/runs/49017948043)
+passed the check `proof`, which builds the fixtures and fails on a failed
+`expectEq` as the runs above did. `DescriptorBeside` in
+`proof/Fixtures/OwnershipTesting.lean` holds the instances, each the call
+`f(&w, &w[0])` of a ring and its slot. The second row gives
+`judgedPremisesHold`, `premisesMissed`, `realizedThroughout` and whether
+the frame report is empty.
+
+| Rows of `f` | Result |
+| --- | --- |
+| `writes(p.field(head))`, `writes(q)` | misses `refArgsApart` |
+| `writes(p.measure(head))`, `writes(q)`, the word never written | `(true, [], true, true)` |
+| A `pop` through `p`, the row naming the three words and `writes(p.len)` | misses `rowsCover` |
+| The same `pop` under `writes(p)` | misses `refArgsApart` |
+
+The second row is the one that bears on the lemma. A `writes` entry on a
+descriptor word beside a slot argument meets every premise, because
+`stepJudge` separates a measure below `Layout.slots` from a slot step. A
+write at that place would move the selection of `w[0]`, so "an edit under
+a place the call declares written keeps each written path's selection" is
+not a consequence of the places alone. What keeps `CallAliasing` is that
+no event writes such a word by itself. In `evAccesses` only `pop` writes
+through a measure, and its consumption of `last` needs an entry at or
+above the window (third row), which the judgment does not separate from
+the slot (fourth row). A field step into the descriptor is not separated
+from a slot either (first row).
+
+On that commit two more instances assigned `head` through a field step,
+in one frame and in a callee given `&w` alone, while the caller held
+`r = &w[0]`. Both gave `(true, [], true, false)`. On `51ad48c23`,
+[run 49020393655](https://github.com/Ming-Research/Whitefoot/actions/runs/49020393655)
+passed with two controls, each `(true, [], true, true)`: the word assigned
+its own value, and the assignment with no reference into the ring. So the
+finding needed both the changed word and the held reference. Main has
+since added `layoutTyped` to `callsTyped` (item 923's corrections), which
+asks a field step for a struct, and these instances were removed. The
+first row's expectation now asks only that `refArgsApart` is among the
+premises missed, and the check `proof` keeps the four call instances.
+
+So a proof in the current store needs more than the selection lemmas. It
+has to carry, for each live call, that no `writes` entry place of the
+callee lies at or below a descriptor word of a storage another argument's
+entry place lies in the slots of. `rowsApartHeld` does not give it, since
+a word and a slot of one storage do not overlap. Deriving it at the call
+needs a lemma about `judgeSteps` position by position for paths of one
+root, the entries of the caller's own row for paths of two reference
+parameters, the bounds of each path in the store the row leaves, and a
+second argument for measure entries from the accesses of `pop`. None of
+this was proved here. It would be a statement that no write of a live
+call lands on a descriptor word, kept by an induction over every kind of
+step. Decision `lean-model-leaves-references-to-descriptor-words-out`
+records that form as refused for the frame invariant.
+
+The alternative is to state the cover against the store the calling row
+left. EFF-5 of the draft gives each index of a substituted path its value
+once, at the call. There the premises already give the link with no
+descriptor argument:
+`controlMatches` names the bound values by `Body.boundNames`, `argsMatch`
+gives each reference argument's value as the selection of its path by
+`resolveFormation`, `entryArgsMatch` copies it to the entry binding, and
+`writesFromRows` gives the written path `e.path.subst p`. A row step acts
+alike on the same selection in either frame, including where it fails on
+selected elements. A later write is under an entry place by
+`WritesUnderRow`, and entry places change only at a self transfer, from
+temporaries the row prepared. The owner chose this statement for #1148,
+which changed the statement of `CallAliasing` and the search in
+`waitingAt`. On main at `0502c09ec` no Lean proof reads `CallAliasing`
+yet.
+
+On `72ff903f4`, [run 50495042048](https://github.com/Ming-Research/Whitefoot/actions/runs/50495042048)
+passed the check `proof` with `OwnProofs/CallCover.lean`, the restated
+statement and its pin. There `waitingAt` searches each write among the
+places the call recorded along the run selected at the call. Under both
+the fixed and the moving table, `SegmentCall`'s two writes are covered
+at the call, while `witnesses true`, the search in the store before the
+write, still gives `(true, false)`. The same tree with the search moved
+back to the store before the write
+([run 50495042401](https://github.com/Ming-Research/Whitefoot/actions/runs/50495042401)
+on `77b09b0cc`) failed that expectation alone, the moving table giving
+`(true, false)`. So the second witness no longer depends on the
+boundaries.
 
 ## Realization at the event that selects a place (#1113)
 

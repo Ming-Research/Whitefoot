@@ -936,6 +936,16 @@ inductive Reaches [Code C P] (c : C) (env : Env) : Machine P → Machine P → P
   | step (m m' m'' : Machine P) (src : StepSource) :
       stepAt c env m src = some m' → Reaches c env m' m'' → Reaches c env m m''
 
+/-- `m` reaches `n` by steps after each of which strand `s` has more than `d`
+frames: the steps of a call its strand made with `d` frames, up to the
+return of that call, a self-tail transfer keeping the depth. -/
+inductive ReachesAbove [Code C P] (c : C) (env : Env) (s : StrandId) (d : Nat) :
+    Machine P → Machine P → Prop where
+  | refl (m : Machine P) : ReachesAbove c env s d m m
+  | step (m m' n : Machine P) (src : StepSource) :
+      stepAt c env m src = some m' → (∀ st, m'.strand? s = some st → d < st.frames.length) →
+      ReachesAbove c env s d m' n → ReachesAbove c env s d m n
+
 /-- A machine at which neither a strand nor the host takes a further step. -/
 def Final [Code C P] (c : C) (env : Env) (m : Machine P) : Prop :=
   ∀ src, stepAt c env m src = none

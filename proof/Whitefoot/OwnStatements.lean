@@ -689,27 +689,32 @@ def ResolveAgreesWithConcretize : Prop :=
 /-- OWN-9: in a realized run, for the duration of a call, an atomic update's
 included, every write the callee's step makes to storage outside its own
 activation is under a place the call's substituted row declares written, so a
-place the call only reads is read-only for that duration. The call's written
-paths are its callee's `writes` entries, substituted with its arguments
-(`writesFromRows`, a premise of `RealizesProgram` that follows from EFF-5's
-judgment once #762 reads chapter 7's and chapter 9's views from one program).
-The caller resumes at a successor or along a backedge. Since several
-call sites can resume there, the proof must fix the site that made the
-call before choosing a witness for each write. It takes the frame
-invariant (`FramesAgree`) as a premise, as the
-statements of `OwnProofs/Consequences.lean` do: a parameter's entry binding
-that selects nothing covers no write. -/
+place the call only reads is read-only for that duration. The call is the
+step of a running frame `g₀` whose row ends in the call or update its node's
+last event makes. Its duration is every step after which the strand stays
+deeper than the caller's frame (`ReachesAbove`), a self-tail transfer of the
+callee keeping the depth, and the callee's step is that of the strand's
+running frame one level above the caller's. The call's written paths are its
+callee's `writes` entries, substituted with its arguments (`writesFromRows`,
+a premise of `RealizesProgram` that follows from EFF-5's judgment once #762
+reads chapter 7's and chapter 9's views from one program). Each selects its
+places in the store the calling row leaves, under the caller's valuation
+there: EFF-5 gives each index of a substituted path its value once, at the
+call. -/
 def CallAliasing : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
-    (f g : Frame P) (rest : List (Frame P)) (fn j fn' k : Nat), R.runs m st f fn j →
-    st.frames = f :: g :: rest → R.nodeOf g.point = some (fn', k) →
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m₀ m₁ m : Machine P)
+    (s : StrandId) (st₀ st : Strand P) (g₀ f : Frame P) (fn' j' fn j : Nat) (store₀ : Store)
+    (evs₀ : List RowEvent) (entry resume : P) (args : List (String × Held)) (dests : List Place)
+    (b' : Body Ty) (node' : Node Ty) (e : Ev Ty) (callee : Nat) (writes : List (RPlace Ty)),
+    RunningFrame R.code R.env m₀ s st₀ g₀ → R.nodeOf g₀.point = some (fn', j') →
+    R.result m₀ st₀ g₀ = .ok store₀ evs₀ (.call entry args dests resume) →
+    R.prog[fn']? = some b' → b'.nodes[j']? = some node' → node'.evs.getLast? = some e →
+    e.callee = some (callee, writes) →
+    stepBy R.code R.env m₀ s = some m₁ → ReachesAbove R.code R.env s st₀.frames.length m₁ m →
+    R.runs m st f fn j → RunningFrame R.code R.env m s st f → st.frames.length = st₀.frames.length + 1 →
     ∀ (store : Store) (evs : List RowEvent) (ctl : Control P), R.result m st f = .ok store evs ctl →
       ∀ a ∈ RowEvent.accesses evs, a.writes = true → OutsideActivation f.act a.place →
-        ∃ (b' : Body Ty) (j' : Nat) (node' : Node Ty) (e : Ev Ty) (writes : List (RPlace Ty)),
-          R.prog[fn']? = some b' ∧ b'.nodes[j']? = some node' ∧
-          (k ∈ node'.succ ∨ node'.back = some k) ∧
-          node'.evs.getLast? = some e ∧ e.callee = some (fn, writes) ∧
-          ∃ w ∈ writes, ∃ q ∈ R.places m g w, q.covers a.place = true
+        ∃ w ∈ writes, ∃ q ∈ selPlaces R.tc (R.val m₀ g₀) store₀ g₀.act w, q.covers a.place = true
 
 /-- The effect-cover lemma: in a realized run, every write a step makes to
 storage outside its own activation is under a place a `writes` entry of its
