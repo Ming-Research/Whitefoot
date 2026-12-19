@@ -229,10 +229,17 @@ import Whitefoot.ConcurrencyProof.JoinWrites
 import Whitefoot.ConcurrencyProof.JoinAvailable
 import Whitefoot.ConcurrencyProof.JoinReduce
 import Whitefoot.ConcurrencyProof.JoinReplay
+import Whitefoot.ConcurrencyProof.JoinStart
+import Whitefoot.ConcurrencyProof.JoinPaths
+import Whitefoot.ConcurrencyProof.JoinInputs
+import Whitefoot.ConcurrencyProof.JoinObjects
+import Whitefoot.ConcurrencyProof.JoinSegments
+import Whitefoot.ConcurrencyProof.JoinStorage
 import Whitefoot.ConcurrencyProof.JoinOrder
 import Whitefoot.ConcurrencyProof.MemberJoin
 import Whitefoot.ConcurrencyProof.StepWalk
 import Whitefoot.ConcurrencyProof.MemberRestrict
+import Whitefoot.ConcurrencyProof.MemberBirths
 import Whitefoot.ConcurrencyProof.FrameStep
 import Whitefoot.ConcurrencyProof.OwnStep
 import Whitefoot.ReadyArrivalsProof
@@ -275,6 +282,7 @@ import Whitefoot.PremiseWalk
 import Whitefoot.OverlapCasePremisesWalk
 import Whitefoot.OverlapCasePremises
 import Whitefoot.OverlapCaseTrees
+import Whitefoot.ConcurrencyProof.MemberOtherSteps
 import Whitefoot.ConcurrencyProof.MemberPrefixes
 import Whitefoot.ConcurrencyProof.MemberDefined
 import Whitefoot.ConcurrencyProof.Theorems

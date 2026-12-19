@@ -149,7 +149,7 @@ theorem Turn.dispatch (d : Turn c env last m n st) (localRows : RowsStayLocalIn 
                 · cases run
               · cases run
           · rename_i k dest writes pt produced mode
-            obtain ⟨target, _, value⟩ := d.ok.host _ _ _ _ _ mode
+            obtain ⟨target, _, value, _⟩ := d.ok.host _ _ _ _ _ mode
             split at run
             · cases run
             · rename_i v
@@ -222,7 +222,7 @@ theorem production {s : StrandId} (localRows : RowsStayLocalIn c env last)
   have d : Turn c env last m n t :=
     ⟨state, before, .inr ⟨host, by simp [mode]⟩, after, lookupSelf get, live, by simp [mode]⟩
   have values := localRows.2.1 m n t k dest writes pt before host after d.get mode
-  obtain ⟨target, places, _⟩ := d.ok.host _ _ _ _ _ mode
+  obtain ⟨target, places, _, context⟩ := d.ok.host _ _ _ _ _ mode
   let v := env.inputs.hostOutcome t.origin k
   have edit : Edit m t { t with mode := .host k dest writes pt (some v) } := by
     have ok := d.ok
@@ -230,7 +230,7 @@ theorem production {s : StrandId} (localRows : RowsStayLocalIn c env last)
       ok.empty, ok.stack, ok.draining, ok.finished, ok.pending, ?_, by simp, by simp⟩
     intro _ _ _ _ _ eq
     cases eq
-    refine ⟨target, places, ?_⟩
+    refine ⟨target, places, ?_, context⟩
     intro z hz
     cases hz
     exact outcomeValue values
