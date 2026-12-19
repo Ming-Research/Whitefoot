@@ -50,9 +50,12 @@ fn model_fail(state: &ModelState) -> result: unit writes(state) {
 fn model_next(state: &ModelState) -> result: u64 writes(state) {
   doc "xorshift64*: a fixed, seeded sequence, so every run performs the same operations.";
   let x = state^.rng;
-  set x = ixor(x, ishr.wrap(x, 12_u32));
-  set x = ixor(x, ishl.wrap(x, 25_u32));
-  set x = ixor(x, ishr.wrap(x, 27_u32));
+  let first = ishr.wrap(x, 12_u32);
+  set x = ixor(x, first);
+  let second = ishl.wrap(x, 25_u32);
+  set x = ixor(x, second);
+  let third = ishr.wrap(x, 27_u32);
+  set x = ixor(x, third);
   set state^.rng = x;
   return x *wrap 2685821657736338717_u64;
 }
