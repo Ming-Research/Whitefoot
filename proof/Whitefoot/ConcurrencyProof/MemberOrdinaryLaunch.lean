@@ -222,7 +222,7 @@ theorem Current.spawn (cur : Current m u a) (stage : Stage m u a v)
       exact ⟨rfl, by simp [started], fun _ => rfl⟩
     · intro arg ha p hp
       obtain ⟨val, eq⟩ := values arg ha
-      simp [eq, Held.places, Held.targets, Held.base] at hp
+      simp [eq, Held.places, Held.targets, Held.support, RefSupport.places, Held.base, Held.selectors] at hp
   refine ⟨born.emit cur _ (startChecks _ _ _), ?_⟩
   intro b d hd
   unfold result at hd

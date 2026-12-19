@@ -10,6 +10,12 @@ retired, and carry an `Owner-approved:` line, a field since retired.
 Nodes: language/soundness-proof
 
 Summary: For #766 the architect chose option 1 for both map-places and selection-dependencies on the owner's behalf. A lookup in an empty map needs a stable place without a write. The machine uses sparse entries so nested maps share the ordinary access and release rules. A reference carries its selecting key sets because two sets can select identical targets and only one may be written. These choices require rechecking the common store, release, handle count and reference proofs.
+## 2026-12-19 Part L4's part 4 is split in four, and only a self-tail call's node leaves prepared references
+
+Nodes: language/soundness-proof
+
+Summary: The architect chose for the owner in #921's questions split and tail-call-form. Decision l4-block-d-is-proved-in-thirty-parts is renamed l4-block-d-is-proved-in-thirty-two-parts: part 4 has four parts, ownership after a row among them, the corrections and the three fits first, then three proofs at once, with one item and two items recorded as replaced and rejected. Decision l4-waiting-callers-hold-no-prepared-references is renamed l4-only-tail-call-nodes-leave-prepared-references: the node's form lets only scope exits follow a self-tail call, and realization checks after every step whose node makes none, in place of the check at suspension alone; a premise of one statement and the whole transfer rule in the shared form are recorded as rejected.
+
 ## 2026-12-15 The second whole program exercises a subscript through a reference
 
 Nodes: language/soundness-proof

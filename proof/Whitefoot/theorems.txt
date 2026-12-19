@@ -345,10 +345,12 @@ RowEventsAgree L4 open
 RowEventsAgreeShared L4 open
 HeldFitsWithHoles L4 proved heldFitsWithHoles
 
-# #921 OwnProofs/RowEstablished.lean, block D, part 4a
-RowLiveFit L4 open
-RowEntryTargetsFit L4 open
-RowTemporariesFit L4 open
+# #921 OwnProofs/RowEstablished.lean, block D, part 4a: the three fits, and
+# RowHeldWellFormed from part 5c4c3's RowPrefixReferences at the row's end;
+# rowHeldWellFormed_of takes RowPrefixReferences' open TailSelectorsOutside.
+RowLiveFit L4 proved rowLiveFit
+RowEntryTargetsFit L4 proved rowEntryTargetsFit
+RowTemporariesFit L4 proved rowTemporariesFit
 RowEntriesApart L4 open
 RowEntriesTyped L4 open
 RowHeldWellFormed L4 open
