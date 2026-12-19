@@ -86,6 +86,7 @@ inductive Held where
   | owned (v : Owned)
   | ref (p : Place)
   | range (base : Place) (elems : List Place)
+  deriving DecidableEq
 
 /-- The places a reference selects: its one target, or its elements; `none`
 for an owned value. -/

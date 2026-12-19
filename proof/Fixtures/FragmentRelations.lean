@@ -53,11 +53,6 @@ def oldTy? (t : Ty) : Option Whitefoot.Ty :=
   | .unit => some .unit
   | _ => if t.beq Ty.bool then some .bool else none
 
-/-- The number of slots of an array value. -/
-def slotsOf : Owned → Option Nat
-  | .agg _ _ ps => some ps.length
-  | _ => none
-
 /-- What the fragment's types give the relation language. -/
 def fragmentSetting : RelSetting where
   Ty := Whitefoot.Ty
@@ -86,8 +81,8 @@ def fragmentSetting : RelSetting where
     | .array t _ => some (.int t)
     | _ => none
   slot
-    | .array _ n, w, z =>
-      if decide (0 ≤ z) && decide (z < (n : Int)) && (slotsOf w).isSome then some z.toNat else none
+    | .array _ n, _, z =>
+      if decide (0 ≤ z) && decide (z < (n : Int)) then some z.toNat else none
     | _, _, _ => none
   hasMeasure ty m :=
     match ty with
@@ -342,7 +337,8 @@ def Written.ctx (w : Written) : PlaceCtx fragmentSetting :=
       | some s =>
         if s.stmt.prod == "for_stmt" then ((bindsIn s 0).head?).map (·, Whitefoot.Ty.int .u64) else none
       | none => none
-    { params := scope.filter isParam, live := scope.filter (!isParam ·), counted }
+    { params := scope.filter isParam, live := scope.filter (!isParam ·), counted,
+      pending := pendingAt w.fn.fn w.pos }
 
 /-- The type of a root a written relation may read, its bound variables
 apart. -/

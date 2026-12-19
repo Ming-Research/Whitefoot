@@ -11,11 +11,40 @@
 # it, so that one run shows every failure. Each stage's output is printed and
 # also kept in LOGDIR/LABEL.log, and LOGDIR/stages lists each stage with its
 # exit status in the order it ran. When any stage failed, the script prints
-# .github/proof-summary.pl's summary of the failures as the last of its
-# output, which is what the wf-agents engine shows an agent of a failed step,
-# and exits 1. On Linux it first prints the CPU model's line of
+# one last line naming the failed stages and exits 1; the whole output of the
+# stages, every Lean error uncut, is what the wf-agents engine keeps of a
+# failed step. On Linux it first prints the CPU model's line of
 # /proc/cpuinfo (WHITEFOOT_CPUINFO names another file), so that the log names
 # the CPU class its times belong to.
+#
+# Each stage runs under a memory limit where the host can give one: Linux with
+# cgroup v2, the memory controller enabled for the root cgroup's children and
+# sudo without a password, which GitHub's hosted runners have. The stage runs
+# in a cgroup of its own whose memory.max is WHITEFOOT_PROOF_MEMORY_MAX bytes,
+# or the machine's memory less 2 GiB, and whose memory.swap.max is 0. A
+# stage whose processes together reach the limit has its largest process
+# stopped by the kernel, which is the `lean` that grew without bound; Lake
+# goes on with the other modules and reports the stopped one, the stage fails,
+# and its output ends with a line that says the limit was reached. Every stage's output ends with a line of how much of its
+# limit its processes used at most. A host that cannot give the limit prints
+# `no memory limit:` and its reason, and runs the stages as before. A hosted
+# runner with no limit lost the runner, and with it the whole job's result,
+# for a build that needed 15 GiB or more (runs 49491059251 and 49491378236, and
+# the three 15 to 17.5 GiB trials), which is what the limit replaces by a
+# failed stage that names its file; the record is
+# research/investigations/test-economy/proof-memory.md, which also has the
+# choices below:
+#
+#   no swap      on a runner whose swap is zram a stage that used swap left the
+#                machine no memory before the kernel's global OOM killer ran
+#   2 GiB left   with 1 GiB left, 203 MiB of memory were available at the kill
+#   the cost     a build that needs between the limit (13.6 to 13.9 GiB on a
+#                hosted runner) and 15 GiB fails here, and might have passed
+#                with no limit; main's cold build peaks at 11.4 GiB
+#   the kill     can come about 70 s after the processes reach the limit
+#   shared limit the limit is the stage's, not a file's: two files that peak
+#                at once can have the larger one stopped though it fits alone
+#   memory.peak  counts page cache as well as the processes' own memory
 #
 # The build stage's label, and the row of the budget table it is held to,
 # follow what the build starts from and how much of the model it rebuilds
@@ -31,12 +60,11 @@
 # A workflow sets WHITEFOOT_PROOF_CACHE to `restored` after restoring the Lake
 # build directory it keeps between runs. A restored directory may also hold the
 # built files of a module whose source has since been deleted, so a restored
-# run first deletes every file under `proof/.lake/build/lib/lean` and
-# `proof/.lake/build/ir` whose module (the path below that directory up to its
-# first dot) has no `proof/<module>.lean`, and prints how many it deleted: a
-# build with such a directory then fails on an import of a deleted module as a
-# build from nothing does. A directory that the variable does not name as
-# restored is left as it is.
+# run first prunes the artifacts of deleted modules from
+# `proof/.lake/build/lib/lean` and `proof/.lake/build/ir` using Lake's artifact
+# names and prints how many it deleted. An import of a deleted module then
+# fails as it does in a build from nothing. A directory that the variable does
+# not name as restored is left as it is.
 #
 # How much a restored build rebuilds is counted before it runs, from the
 # record `proof/.lake/whitefoot-sources` that the build which made the
@@ -53,10 +81,9 @@
 # to the cold row and keeps its own label so that the cold row is recomputed
 # from builds from nothing only.
 #
-# The fast workflow runs this file and proof-summary.pl as the checked commit
-# holds them, as proof.yml does, so that a stage the commit adds is run on that
-# commit; a commit that holds none of them, older than this script, is checked
-# by main's, beside the checkout's own `.github/run-check.pl`.
+# The fast workflow copies this driver from the checked commit or takes main's
+# for a commit older than the script. The cache
+# helpers come from the checkout, or beside the driver when it came from main.
 set -u
 set -o pipefail
 here=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -66,10 +93,44 @@ mkdir -p "$logs"
 cpuinfo=${WHITEFOOT_CPUINFO:-/proc/cpuinfo}
 [ -r "$cpuinfo" ] && grep -m 1 'model name' "$cpuinfo"
 
+# The memory limit of each stage: memory_limit is its bytes, empty where the
+# host cannot give one.
+memory_limit=
+case ${WHITEFOOT_PROOF_MEMORY_MAX:-1} in
+0* | *[!0-9]*)
+    echo "proof-check: WHITEFOOT_PROOF_MEMORY_MAX must be a positive whole number of bytes, not '$WHITEFOOT_PROOF_MEMORY_MAX'" >&2
+    exit 1
+    ;;
+esac
+memory_reason=
+if [ "$(uname -s)" != Linux ]; then
+    memory_reason='the host is not Linux'
+elif [ "$(stat -fc %T /sys/fs/cgroup 2>/dev/null)" != cgroup2fs ]; then
+    memory_reason='the host has no cgroup v2'
+elif ! grep -qw memory /sys/fs/cgroup/cgroup.subtree_control 2>/dev/null; then
+    memory_reason="the memory controller is not enabled for the root cgroup's children"
+elif ! sudo -n true 2>/dev/null; then
+    memory_reason='sudo asks for a password'
+else
+    memory_limit=${WHITEFOOT_PROOF_MEMORY_MAX:-}
+    if [ -z "$memory_limit" ]; then
+        memory_kb=$(awk '/^MemTotal:/ { print $2 }' /proc/meminfo)
+        memory_limit=$(( ${memory_kb:-0} * 1024 - 2 * 1024 * 1024 * 1024 ))
+        if [ "$memory_limit" -lt $(( 1024 * 1024 * 1024 )) ]; then
+            memory_limit=
+            memory_reason='the host has less than 3 GiB of memory'
+        fi
+    fi
+fi
+if [ -n "$memory_limit" ]; then
+    echo "proof-check: each stage runs under a memory limit of $(( memory_limit / 1048576 )) MiB, with no swap"
+else
+    echo "proof-check: no memory limit: $memory_reason"
+fi
+
 # Both modes run from the root of the checkout: `record` writes the source
 # hashes and `classify` prints `K C N CLASS` followed by the budget diagnostic,
-# or `unknown` without a valid source record. The fast workflow copies only
-# this file and proof-summary.pl from a commit.
+# or `unknown` without a valid source record.
 read -r -d '' sources_tool <<'PERL' || true
 use strict;
 use warnings;
@@ -259,17 +320,9 @@ PERL
 build_label=proof-build
 build_row=
 if [ "${WHITEFOOT_PROOF_CACHE:-}" = restored ]; then
-    removed=0
-    for root in proof/.lake/build/lib/lean proof/.lake/build/ir; do
-        [ -d "$root" ] || continue
-        while IFS= read -r -d '' file; do
-            rel=${file#"$root"/}
-            if [ ! -f "proof/${rel%%.*}.lean" ]; then
-                rm -f -- "$file"
-                removed=$((removed + 1))
-            fi
-        done < <(find "$root" -type f -print0)
-    done
+    pruner=$here/proof-cache.pl
+    [ -f "$pruner" ] || pruner=$PWD/.github/proof-cache.pl
+    removed=$(cd proof && perl "$pruner") || { echo "proof-check: pruning the restored cache failed" >&2; exit 1; }
     echo "proof-check: deleted $removed built files of modules with no source"
     classified=$(perl -e "$sources_tool" classify) || { echo "proof-check: classifying the modules to rebuild failed" >&2; exit 1; }
     if [ "$classified" = unknown ]; then
@@ -305,7 +358,40 @@ for stage in "${stages[@]}"; do
     row_option=()
     [ "$label" = "$build_label" ] && [ -n "$build_row" ] && row_option=(--row "$build_row")
     status=0
-    (cd proof && perl ../.github/run-check.pl ${row_option[@]+"${row_option[@]}"} "$label" "${words[@]:1}") 2>&1 | tee "$logs/$label.log" || status=$?
+    cg=
+    enter=()
+    if [ -n "$memory_limit" ]; then
+        cg=/sys/fs/cgroup/whitefoot-proof-$$-$label
+        # The stage's shell moves itself into the cgroup, then becomes the
+        # command, so that every process of the stage is in it.
+        enter=(bash -c 'echo $$ | sudo -n tee "$0/cgroup.procs" > /dev/null || { echo "proof-check: could not move the stage into its memory limit" >&2; exit 1; }; exec "$@"' "$cg")
+        if ! { sudo -n mkdir "$cg" && echo "$memory_limit" | sudo -n tee "$cg/memory.max" > /dev/null \
+                && { [ ! -e "$cg/memory.swap.max" ] || echo 0 | sudo -n tee "$cg/memory.swap.max" > /dev/null; }; }; then
+            echo "proof-check: could not make the memory limit of $label at $cg; the stage did not run" | tee "$logs/$label.log"
+            sudo -n rmdir "$cg" 2> /dev/null
+            cg=
+            status=1
+        fi
+    fi
+    if [ "$status" -eq 0 ]; then
+        (cd proof && ${enter[@]+"${enter[@]}"} perl ../.github/run-check.pl ${row_option[@]+"${row_option[@]}"} "$label" "${words[@]:1}") 2>&1 | tee "$logs/$label.log" || status=$?
+    fi
+    if [ -n "$cg" ]; then
+        limit_mib=$(( memory_limit / 1048576 ))
+        peak_mib=unknown
+        peak=$(cat "$cg/memory.peak" 2> /dev/null) && peak_mib=$(( peak / 1048576 ))
+        kills=$(awk '$1 == "oom_kill" { print $2 }' "$cg/memory.events" 2> /dev/null)
+        if [ "${kills:-0}" -gt 0 ]; then
+            echo "proof-check: $label reached its memory limit of $limit_mib MiB: its processes together needed more, and the kernel stopped the largest of them ($kills times)" | tee -a "$logs/$label.log"
+            [ "$status" -ne 0 ] || status=1
+        else
+            echo "proof-check: $label used at most $peak_mib MiB of its memory limit of $limit_mib MiB" | tee -a "$logs/$label.log"
+        fi
+        if ! sudo -n rmdir "$cg"; then
+            echo "proof-check: could not remove the memory limit of $label at $cg" >&2
+            failed=1
+        fi
+    fi
     echo "$label $status" >> "$logs/stages"
     [ "$status" -eq 0 ] || failed=1
     if [ "$label" = "$build_label" ]; then
@@ -318,6 +404,7 @@ for stage in "${stages[@]}"; do
     fi
 done
 if [ "$failed" -ne 0 ]; then
-    perl "$here/proof-summary.pl" "$logs"
+    failed_stages=$(awk '$2 != 0 { printf "%s%s (exit %s)", sep, $1, $2; sep = ", " }' "$logs/stages")
+    [ -z "$failed_stages" ] || echo "proof check failed in: $failed_stages"
     exit 1
 fi

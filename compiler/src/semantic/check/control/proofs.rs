@@ -26,7 +26,7 @@ use super::super::super::kernel::certificate::recording::{
     self as certificate_recording, Retired, WrittenCertificate, WrittenPremise, WrittenStep,
 };
 use super::super::super::kernel::relation::recording::Site;
-use super::super::super::kernel::relation::{DomainSide, Operand, Read, Root, Version};
+use super::super::super::kernel::relation::{DomainSide, FormationFailure, Operand, Read, Root, Version};
 use super::super::relation_shadow::{RelationSite, recorded};
 use super::super::{CheckStop, Checker, EffectSet, LocalBinding};
 use super::StatementResult;
@@ -292,8 +292,20 @@ impl<'unit> Checker<'_, 'unit> {
                 .to_owned();
             let atoms = tree.children_with(list, Production::Atom).ok()?;
             let values = self.form_atoms_in(site, &atoms);
-            let first_type = match values.as_ref().ok().and_then(|values| values.first()) {
+            // [PRF-2] A pending argument prevents reading the values, but
+            // the first argument's declared type still selects a name.
+            // Recover only its type, retaining the original PRF-1 failure.
+            let lookup = |operands: &[Operand]| match operands.first() {
                 Some(Operand::Place(_, CheckedType::Nominal(nominal))) => self.struct_of(*nominal),
+                _ => None,
+            };
+            let first_type = match &values {
+                Ok(operands) => lookup(operands),
+                Err(FormationFailure::Pending(_)) => {
+                    let context = CheckContext { pending_reads: None, ..*site.check_context };
+                    let type_site = RelationSite { check_context: &context, ..site };
+                    self.form_atoms_in(type_site, atoms.first_chunk::<1>()?).ok().and_then(|first| lookup(&first))
+                }
                 _ => None,
             };
             WrittenPremise::Named {
@@ -354,11 +366,12 @@ impl<'unit> Checker<'_, 'unit> {
         let spelling = std::str::from_utf8(tree.token_bytes(*identifiers.first()?).ok()?)
             .ok()?
             .to_owned();
-        let usage = self
-            .types
-            .declarations
-            .use_at(site.check_context, step, LexicalUseRole::ProofValue)
-            .ok()?;
+        let declarations = &self.types.declarations;
+        let roles = &[LexicalUseRole::ProofValue];
+        if let Some(read) = declarations.pending_read(site.check_context, step, roles) {
+            return Some(Multiplicity::Pending(Box::new(read)));
+        }
+        let usage = declarations.use_at_roles(site.check_context, step, roles).ok()?;
         match usage.target() {
             ResolvedTarget::Source {
                 declaration,
@@ -416,34 +429,6 @@ impl<'unit> Checker<'_, 'unit> {
         loop_depth: usize,
         owner: AffineProofOwner,
     ) -> Result<CheckedAffineRelation, CheckStop> {
-        self.types
-            .check_range_referent_places(context.check_context, node, bindings)?;
-        let normalization = self
-            .types
-            .declarations
-            .ordered_relation_normalization(owner, node)?;
-        let mut relation =
-            self.form_affine_relation(context, node, bindings, allowed_values, loop_depth, owner)?;
-        if normalization.reverse {
-            std::mem::swap(&mut relation.left, &mut relation.right);
-        }
-        relation.bound = normalization.bound;
-        relation.equality = normalization.equality;
-        self.types
-            .declarations
-            .validate_affine_relation(node, &relation, owner)?;
-        Ok(relation)
-    }
-
-    fn form_affine_relation(
-        &mut self,
-        context: FunctionContext<'_, '_>,
-        node: NodeId,
-        bindings: &HashMap<DeclarationId, LocalBinding>,
-        allowed_values: &HashSet<DeclarationId>,
-        loop_depth: usize,
-        owner: AffineProofOwner,
-    ) -> Result<CheckedAffineRelation, CheckStop> {
         let expressions = self
             .types
             .declarations
@@ -452,6 +437,16 @@ impl<'unit> Checker<'_, 'unit> {
         let [left_node, right_node] = expressions.as_slice() else {
             return Err(SemanticCompilerFailure::InvalidCanonicalTree.into());
         };
+        // [DIAG-1] Only this relation's places participate in TYPE-7
+        // preflight. Each step forms after the target and its multiplier.
+        for &side in &expressions {
+            self.types
+                .check_range_referent_places(context.check_context, side, bindings)?;
+        }
+        let normalization = self
+            .types
+            .declarations
+            .ordered_relation_normalization(owner, node)?;
         let left = self.check_affine_expression(
             context,
             *left_node,
@@ -468,13 +463,20 @@ impl<'unit> Checker<'_, 'unit> {
             loop_depth,
             owner,
         )?;
-        Ok(CheckedAffineRelation {
+        let mut relation = CheckedAffineRelation {
             node_path: self.types.declarations.tree.path(node)?.clone(),
             left,
             right,
-            bound: 0,
-            equality: false,
-        })
+            bound: normalization.bound,
+            equality: normalization.equality,
+        };
+        if normalization.reverse {
+            std::mem::swap(&mut relation.left, &mut relation.right);
+        }
+        self.types
+            .declarations
+            .validate_affine_relation(node, &relation, owner)?;
+        Ok(relation)
     }
 
     fn check_affine_expression(

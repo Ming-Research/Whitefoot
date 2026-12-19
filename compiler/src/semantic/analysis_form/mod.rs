@@ -35,6 +35,10 @@ pub(crate) struct AnalysisInputs<'a> {
     pub(crate) callees: &'a [EntailmentCallee],
     /// The program's named constants, by constant id.
     pub(crate) constants: &'a [CheckedConstant],
+    /// The resolved state of the standard cancellation source, for the
+    /// restoration experiment.
+    #[cfg(test)]
+    pub(crate) cancel_state: Option<CheckedType>,
     /// The program's nominal declarations, by nominal id, and element types,
     /// by element id, which the state a compiler test forms walks its paths
     /// through.
@@ -66,6 +70,8 @@ pub(crate) struct AnalysisInputs<'a> {
 pub(crate) struct SourceNames<'a> {
     /// The source text of the node at a path.
     pub(crate) node: &'a (dyn Fn(&NodePath) -> Option<String> + Sync),
+    #[cfg(test)]
+    pub(crate) location: &'a (dyn Fn(&NodePath) -> Option<(String, u64)> + Sync),
     /// A function instance's name.
     pub(crate) function: &'a (dyn Fn(super::model::FunctionId) -> Option<String> + Sync),
     /// A module's source, as its package and path name it.
@@ -148,10 +154,14 @@ impl<'a> ProgramAnalysis<'a> {
             &AnalysisInputs {
                 callees: &self.callees,
                 constants: self.constants,
+                #[cfg(test)]
+                cancel_state: None,
                 nominals: self.nominals,
                 elements: self.elements,
                 names: SourceNames {
                     node: &|_: &NodePath| -> Option<String> { None },
+                    #[cfg(test)]
+                    location: &|_: &NodePath| None,
                     function: &|_: super::model::FunctionId| -> Option<String> { None },
                     module: &|_: crate::ModuleId| -> Option<String> { None },
                     supplied: &|_: super::model::FunctionId| false,
@@ -171,6 +181,23 @@ pub(crate) fn build(
     };
     let body = function.body.as_deref().ok_or(failure)?;
     let mut builder = Builder::new(function, inputs, failure);
+    builder.entry()?;
+    builder.statements(body)?;
+    builder.finish()
+}
+
+/// The prototype's private analysis retains the locked object as storage
+/// independently of the local reference. It is never used for acceptance
+/// or passed to lowering.
+#[cfg(test)]
+pub(crate) fn build_for_wait_restoration(
+    function: &CheckedFunction,
+    inputs: &AnalysisInputs<'_>,
+) -> Result<IrFunction, SemanticCompilerFailure> {
+    let failure = SemanticCompilerFailure::AnalysisFormBuild { function: function.id.0 };
+    let body = function.body.as_deref().ok_or(failure)?;
+    let mut builder = Builder::new(function, inputs, failure);
+    builder.retain_atomic_state = true;
     builder.entry()?;
     builder.statements(body)?;
     builder.finish()
@@ -238,6 +265,8 @@ struct Builder<'a> {
     /// reference variable and united at joins [REF-1]. A path with none here
     /// names any of its variable's origins.
     targets: HashMap<IrValueId, Vec<IrRootId>>,
+    #[cfg(test)]
+    retain_atomic_state: bool,
 }
 
 impl<'a> Builder<'a> {
@@ -267,6 +296,8 @@ impl<'a> Builder<'a> {
             postconditions,
             entry_records: 0,
             targets: HashMap::new(),
+            #[cfg(test)]
+            retain_atomic_state: false,
         }
     }
 

@@ -2,12 +2,13 @@
 # Run one shard of a test group, for the gate's Linux jobs (decision `slowest-gate-groups-run-in-parts-on-linux`).
 #
 #   shard-tests.pl unit i/N CARGO
-#       The library's tests (`--lib`): libtest's own sorted list, positions
-#       p with p mod N == i-1, run by exact name.
+#       The library's tests (`--lib`) by exact name from libtest's list.
+#       The four Linux parts keep readers of shared setup together.
 #   shard-tests.pl corpus walk-i/N CARGO
 #       The conformance walk, the one test that checks every manifest case,
 #       over every N-th case from the i-th (WHITEFOOT_CONFORMANCE_SHARD), and
 #       beside it the verdict ledger's test over every N-th entry from the i-th.
+#       Walk 2/3 then runs the complete changed-path receipt coverage test.
 #   shard-tests.pl corpus receipts CARGO
 #       The proof-receipt test alone, over every case in one process.
 #   shard-tests.pl corpus rest CARGO
@@ -17,8 +18,8 @@
 # libtest has no shard option, so this uses its list and exact names. Every
 # shard checks that libtest reported as many results (passed, failed and
 # ignored) as it selected, so a name that matched no test, or one that matched
-# more, fails the shard instead of passing it with less coverage. The three
-# manifest-wide tests are named in full and must each be listed exactly once:
+# more, fails the shard instead of passing it with less coverage. The four
+# corpus-wide tests are named in full and must each be listed exactly once:
 # a renamed test stops the corpus parts instead of leaving them to run it twice
 # or not at all. A filter is always exact: a test whose name only contains one
 # of those names is neither skipped nor run by their parts.
@@ -37,6 +38,30 @@ my $usage = "usage: shard-tests.pl unit I/N CARGO | corpus walk-I/N CARGO | corp
 my $walk = 'conformance::adapter::the_corpus_reaches_its_declared_verdict_through_the_ordinary_compiler_path';
 my $receipts = 'conformance::adapter::a_shared_proof_receipt_cache_reaches_every_declared_source_verdict';
 my $ledger = 'conformance::adapter::ledger::the_ledger_reaches_its_target_under_the_draft_rules';
+my $path_coverage = 'receipt_coverage::every_accepted_analysis_is_taken_from_its_receipt_under_other_paths';
+
+# These tests read kernel_corpus::corpus(), or the active and draft pair
+# runs in pinned_repairs::harness. Each initializer is shared per process.
+my @corpus_readers = qw(
+    driver::tests::kernel_corpus::apart_certificates_keep_their_verdict
+    driver::tests::kernel_corpus::no_obligation_the_old_checker_refutes_is_proved_by_the_new
+    driver::tests::kernel_corpus::no_permission_the_old_checker_grants_is_refused_by_the_new
+    driver::tests::kernel_corpus::the_derivation_runs_over_every_function_of_the_corpus
+    driver::tests::kernel_corpus::the_named_cases_accumulate_as_par4_reads_them
+    driver::tests::kernel_corpus::the_permission_judgment_runs_over_every_function_of_the_corpus
+    driver::tests::kernel_corpus::the_sources_answer_every_record_of_the_corpus
+    driver::tests::kernel_corpus::the_state_builds_for_every_form_of_the_corpus
+    driver::tests::property_table::every_type_property_the_active_checker_decides_the_table_gives_or_the_redesign_changed
+    driver::tests::redundancy_corpus::the_redundancy_judgments_repeat_over_the_corpus
+    driver::tests::relation_formation::every_relation_the_active_checker_forms_the_new_formation_forms
+);
+my @repair_readers = qw(
+    driver::pinned_repairs::each_draft_repair_is_carried_out_by_its_programs
+    driver::pinned_repairs::each_pinned_repair_is_carried_out_by_its_programs
+    driver::pinned_repairs::every_rejection_kind_has_a_repair_pair
+    driver::pinned_repairs::every_relation_reason_has_a_repair_pair
+);
+
 my @corpus_targets = ('--bins', '--test', '*');
 my @runner = ('--config', q{target.'cfg(unix)'.runner=['env','RUSTC_BOOTSTRAP=1']});
 my @times = ('-Z', 'unstable-options', '--report-time');
@@ -76,11 +101,24 @@ sub parse_corpus_part {
     return ('walk', parse_shard($1));
 }
 
-# Positions p of the bytewise-sorted names with p mod COUNT == INDEX-1.
+# Reserve the first of the four parts for the shared corpus walk. Keep
+# pinned repairs in the second. Only ordinary names advance the cycle
+# through parts 2 to 4.
 sub partition {
     my ($names, $index, $count) = @_;
     my @names = sort { $a cmp $b } @$names;
-    return @names[grep { $_ % $count == $index - 1 } 0 .. $#names];
+    return @names[grep { $_ % $count == $index - 1 } 0 .. $#names] unless $count == 4;
+
+    my %reader = (map({ $_ => 1 } @corpus_readers), map({ $_ => 2 } @repair_readers));
+    my $next = 0;
+    my @chosen;
+    for my $name (@names) {
+        my $part = delete $reader{$name};
+        $part //= $name =~ /^driver::pinned_repairs::/ ? 2 : 2 + $next++ % 3;
+        push @chosen, $name if $part == $index;
+    }
+    die "test shards: unit: missing reader '$_'\n" for sort keys %reader;
+    return @chosen;
 }
 
 # The names of libtest's terse list: lines `name: test`; any other line (the
@@ -186,20 +224,24 @@ sub run_corpus {
     my ($listing, $status) = $runner->(0, @test, '--', '--list', '--format', 'terse');
     return listing_failed($listing, $status) if $status;
     my @names = listed_names($listing);
-    for my $name ($walk, $receipts, $ledger) {
+    my @assigned = ($walk, $receipts, $ledger, $path_coverage);
+    for my $name (@assigned) {
         my $listed = grep { $_ eq $name } @names;
         $listed == 1 or die "test shards: corpus: the test '$name' is listed $listed times, expected once\n";
     }
     if ($part eq 'walk') {
-        return run_selected($runner, "corpus walk $index/$count", 2, "$index/$count",
+        my $walk_status = run_selected($runner, "corpus walk $index/$count", 2, "$index/$count",
             @test, '--', @times, '--exact', '--nocapture', $walk, $ledger);
+        return $walk_status if $walk_status || $index != 2 || $count != 3;
+        return run_selected($runner, 'corpus receipt path coverage', 1, undef,
+            @test, '--', @times, '--exact', $path_coverage);
     }
     if ($part eq 'receipts') {
         return run_selected($runner, 'corpus receipts', 1, undef,
             @test, '--', @times, '--exact', '--nocapture', $receipts);
     }
-    return run_selected($runner, 'corpus rest', scalar(@names) - 3, undef,
-        @test, '--', @times, '--exact', '--skip', $walk, '--skip', $receipts, '--skip', $ledger);
+    return run_selected($runner, 'corpus rest', scalar(@names) - scalar(@assigned), undef,
+        @test, '--', @times, '--exact', map { ('--skip', $_) } @assigned);
 }
 
 # The same orchestration against a stand-in for cargo and libtest, which
@@ -302,17 +344,73 @@ sub self_test {
     %listing_of = ('--lib' => ['m::t0', 'm::t0']);
     dies_with(sub { run_unit('cargo', 1, 1, $runner) }, qr/listed twice/, 'a name listed twice');
 
-    # Corpus: the walk, receipt and ledger tests named in full, and a longer
-    # name that merely contains the walk's.
+    # A shuffled listing with a new repair test and a lookalike of a corpus
+    # reader. Missing readers must stop even the parts that do not run them.
+    my @repairs = (@repair_readers, 'driver::pinned_repairs::another::test');
+    my @ordinary = ("$corpus_readers[0]_extra", @names);
+    my @listed = reverse (@repairs, @ordinary, @corpus_readers);
+    for my $reader ($corpus_readers[0], $repair_readers[0]) {
+        $listing_of{'--lib'} = [@listed, $reader];
+        dies_with(sub { run_unit('cargo', 4, 4, $runner) }, qr/\Q$reader\E' is listed twice/, 'duplicate reader');
+    }
+    $listing_of{'--lib'} = \@listed;
+    {
+        local $ENV{SELF_TEST_REPORT_SHORT} = 1;
+        dies_with(sub { run_unit('cargo', 1, 4, $runner) }, qr/selected \d+ tests, libtest reported/, 'missing reader result');
+    }
+    {
+        local $ENV{SELF_TEST_FAILURE} = 1;
+        check(run_unit('cargo', 2, 4, $runner) == 101, 'repair part keeps the failing status');
+    }
+    my @expected = (
+        [@corpus_readers],
+        [@repairs, @ordinary[0, 3, 6, 9]],
+        [@ordinary[1, 4, 7, 10]],
+        [@ordinary[2, 5, 8]],
+    );
+    my @union;
+    for my $part (1 .. 4) {
+        @calls = ();
+        check(run_unit('cargo', $part, 4, $runner) == 0, "unit $part/4 passes");
+        my @command = @{$calls[-1]{command}};
+        my ($exact) = grep { $command[$_] eq '--exact' } 0 .. $#command;
+        check(@calls == 2 && defined $exact, "unit $part/4 lists once and runs by exact name");
+        my @selected = @command[$exact + 1 .. $#command];
+        check(join(',', @selected) eq join(',', sort @{$expected[$part - 1]}), "unit $part/4 assignment");
+        push @union, @selected;
+    }
+    check(join(',', sort @union) eq join(',', sort @listed), 'four parts run every name once');
+    for my $reader (@corpus_readers, @repair_readers) {
+        $listing_of{'--lib'} = [grep { $_ ne $reader } @listed];
+        dies_with(sub { run_unit('cargo', 4, 4, $runner) }, qr/missing reader '\Q$reader\E'/, 'renamed reader');
+    }
+
+    # Corpus-wide tests are assigned by exact name, including when another
+    # test name contains the assigned name.
     my $longer = "$walk" . '_with_more';
-    my @corpus = ('a::one', 'b::two', $walk, $receipts, $ledger, $longer, "x::$receipts");
+    my @corpus = ('a::one', 'b::two', $walk, $receipts, $ledger, $longer, "x::$receipts", $path_coverage, "x::$path_coverage");
     %listing_of = (corpus => [@corpus]);
     @calls = ();
-    check(run_corpus('cargo', ['walk', 2, 3], $runner) == 0, 'the walk part passes');
+    {
+        local $ENV{WHITEFOOT_CONFORMANCE_SHARD} = '3/3';
+        check(run_corpus('cargo', ['walk', 2, 3], $runner) == 0, 'the walk part passes');
+    }
     @run_call = grep { !grep { $_ eq '--list' } @{$_->{command}} } @calls;
     check(join(' ', @{$run_call[0]{command}}) eq "cargo test --profile gate --bins --test * --locked --offline $runner_text -- $times_text --exact --nocapture $walk $ledger",
         'the walk part runs the walk and the ledger test by exact full name');
     check($run_call[0]{shard} eq '2/3', 'the walk part carries its shard');
+    check(@run_call == 2, 'walk 2 of 3 also runs the full path coverage test');
+    check(join(' ', @{$run_call[1]{command}}) =~ / --exact (?:--nocapture )?\Q$path_coverage\E\z/,
+        'the path coverage invocation selects only that test by its exact name');
+    check(!$run_call[1]{present}, 'the path coverage invocation has no walk variable');
+    for my $index (1, 3) {
+        @calls = ();
+        check(run_corpus('cargo', ['walk', $index, 3], $runner) == 0, "walk $index of 3 passes");
+        @run_call = grep { !grep { $_ eq '--list' } @{$_->{command}} } @calls;
+        check(@run_call == 1 && $run_call[0]{shard} eq "$index/3"
+            && join(' ', @{$run_call[0]{command}}) =~ / --exact --nocapture \Q$walk $ledger\E\z/,
+            "walk $index of 3 runs only its two walks");
+    }
     @calls = ();
     check(run_corpus('cargo', ['receipts'], $runner) == 0, 'the receipts part passes');
     @run_call = grep { !grep { $_ eq '--list' } @{$_->{command}} } @calls;
@@ -324,20 +422,23 @@ sub self_test {
         check(run_corpus('cargo', ['rest'], $runner) == 0, 'the rest part passes');
         @run_call = grep { !grep { $_ eq '--list' } @{$_->{command}} } @calls;
         check(!$run_call[0]{present}, 'the rest part clears an ambient walk variable');
-        check(join(' ', @{$run_call[0]{command}}[-11 .. -1]) eq "-- $times_text --exact --skip $walk --skip $receipts --skip $ledger",
-            'the rest part skips the three tests by exact full name');
+        check(join(' ', @{$run_call[0]{command}}[-13 .. -1]) eq "-- $times_text --exact --skip $walk --skip $receipts --skip $ledger --skip $path_coverage",
+            'the rest part skips the four assigned tests by exact full name');
     }
     {
         local $ENV{SELF_TEST_REPORT_SHORT} = 1;
-        dies_with(sub { run_corpus('cargo', ['rest'], $runner) }, qr/selected 4 tests, libtest reported 3/,
+        dies_with(sub { run_corpus('cargo', ['rest'], $runner) }, qr/selected 5 tests, libtest reported 4/,
             'a corpus part that reports fewer tests');
     }
-    for my $missing ($walk, $receipts, $ledger) {
+    for my $missing ($walk, $receipts, $ledger, $path_coverage) {
         %listing_of = (corpus => [grep { $_ ne $missing } @corpus]);
         dies_with(sub { run_corpus('cargo', ['rest'], $runner) }, qr/listed 0 times/, 'a renamed test');
     }
     %listing_of = (corpus => [@corpus, $walk]);
     dies_with(sub { run_corpus('cargo', ['walk', 1, 3], $runner) }, qr/listed 2 times/, 'a test listed twice');
+    %listing_of = (corpus => [@corpus, $path_coverage]);
+    dies_with(sub { run_corpus('cargo', ['walk', 2, 3], $runner) }, qr/listed 2 times/,
+        'the path coverage test is listed twice');
 
     # The real pipe: output, status and signal.
     my ($text, $status) = command(0, 'perl', '-e', 'print "a\n"; exit 3');

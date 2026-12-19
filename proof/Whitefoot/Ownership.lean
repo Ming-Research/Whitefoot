@@ -91,7 +91,25 @@ inductive Arg (Ty : Type) where
   first, each listed in declaration order.
 - `branch p`: the node's first successor when the Bool at `p` is true.
 - `transfer f n`: a guaranteed self-tail transfer to function `f`, whose `n`
-  parameters take the arguments its `call` with `tail` captured [FN-10]. -/
+  parameters take the arguments its `call` with `tail` captured [FN-10].
+- `start f args dest`: a starting call of function `f` starts a strand that
+  executes the call, each argument an owned operand moved or copied into it
+  [WAIT-3]; `dest` is the binding of a binding statement, which holds the
+  call's result from its join on.
+- `join`: the activation joins every strand it started by a whole statement,
+  as it leaves [WAIT-3].
+- `joinOne x`: the activation joins the strand whose result goes to the
+  binding `x`, where [WAIT-3] places that join; `x` holds the result from here
+  on.
+- `handle x h`: `x` is bound to a further handle to the object the handle at
+  `h` names, a share of the object [EXEC-2].
+- `atomicBegin x h guard`: an atomic statement begins on the object the
+  handle at `h` names: it reads the handle once, and binds `x` to a reference
+  to the object's whole state, the path `⟨.state x, []⟩` [SHARE-2]; `guard`
+  are the places its guard reads, through `x` [SHARE-3].
+- `atomicEnd x`: the atomic statement whose binding is `x` completes, ending
+  its exclusive access to the state [SHARE-3]; `x` leaves scope at the scope
+  exit that follows it. -/
 inductive Ev (Ty : Type) where
   | init (x : String) (s : Src Ty)
   | assign (p : RPlace Ty) (s : Src Ty)
@@ -113,6 +131,12 @@ inductive Ev (Ty : Type) where
   | scopeExit (scopes : List (List String))
   | branch (p : RPlace Ty)
   | transfer (f n : Nat)
+  | start (f : Nat) (args : List (Leaf Ty)) (dest : Option String)
+  | join
+  | joinOne (x : String)
+  | handle (x : String) (h : RPlace Ty)
+  | atomicBegin (x : String) (h : RPlace Ty) (guard : List (RPlace Ty))
+  | atomicEnd (x : String)
 
 /-- A node of the structural graph: its events, its forward successors, the
 loop head its backedge returns to, if any, and, at a counted loop's head, the
@@ -195,6 +219,8 @@ structure AState (Ty : Type) where
   scope : List String := []
   live : List String := []
   holders : List (Holder Ty) := []
+  /-- The entry-relative subjects for length proofs through bindings made in this node. -/
+  refSubjects : List (String × List (Loc Ty × RPlace Ty)) := []
   deriving DecidableEq, Repr
 
 /-- What a judgment reads: the type property table's cells, the state's
@@ -256,7 +282,9 @@ def Body.boundNames (b : Body Ty) : List String :=
   b.params.map (·.1) ++ (b.params.filter (·.2.2 == .ref)).map fun p => entryName p.1
 
 /-- The type of a written place: its root's declared type, through its
-steps. -/
+steps. No written place is rooted at an object's state, which a source reaches
+only through its atomic statement's binding, a reference variable declared
+with the state's type [SHARE-2] (`Body.atomicsFormed`). -/
 def Body.placeTy (b : Body Ty) (tc : TypeCells Ty) (p : RPlace Ty) : Option Ty :=
   let root : Option Ty :=
     match p.root with
@@ -297,7 +325,19 @@ def wholeOf (x : String) : RPlace Ty := ⟨.binding x, []⟩
 /-- The list without its element `i`. -/
 def others {α : Type} (xs : List α) (i : Nat) : List α := xs.take i ++ xs.drop (i + 1)
 
--- spec PROV-7 32b651f49509b076
+-- spec PROV-7 5733fe8123e46bd2
+/-- Does the path consume through a declared nodrop owner? Test each
+proper prefix before resolving the next step, including the root when
+the final type is unknown. The selected value may itself be nodrop. -/
+def crossesNodrop (tc : TypeCells Ty) : Ty → List (StepR Ty) → Bool
+  | _, [] => false
+  | t, s :: rest =>
+    tc.declaredNodrop t ||
+      match stepTy tc t s with
+      | some u => crossesNodrop tc u rest
+      | none => false
+
+-- spec PROV-7 f4cdad120dbb91de
 /-- The owned parts a consumption of the place at `s` below a value of type
 `t` leaves behind, by type: at each step on the path, the other fields of the
 struct, or the other fields of the variant's payload; nothing under the
@@ -335,15 +375,13 @@ def spellingRejection (c : Ctx Ty) (p : RPlace Ty) (sp : Spell) : Option OwnReje
 -- spec WIN-3 54d83f6f4b021641
 -- spec WIN-3 e70f3806e352ab7b
 -- spec WIN-3 b05bb1afbf2a2c50
--- spec PROV-7 714820da43132487
--- spec PROV-7 c5efab30f293a8e9
+-- spec PROV-7 428f0e36bc0cbfcd
 /-- The judgments of a consumption written on a place, in the order this
 model reports them: a place rooted in no own-mode binding is [OWN-1]'s
 rejection, except a place reached through an object's state, which [SHARE-2]
 refuses; a consumption out of a slot or an element is [WIN-3]'s; the
-spelling is [OWN-16]'s; and a consumption of a proper part that leaves a part
-lacking drop is [PROV-7]'s, stated over the consumption so that it reaches
-every consuming use. The consumed target of an atomic update is no
+spelling is [OWN-16]'s. [PROV-7] checks enclosing declarations before
+the parts left behind. The consumed target of an atomic update is no
 consumption here (`Ev.update`), and a window operation that moves a boundary
 moves a value out of a slot (`Ev.pop`). -/
 def consumeRejection (c : Ctx Ty) (p : RPlace Ty) : Option OwnRejection :=
@@ -358,9 +396,28 @@ def consumeRejection (c : Ctx Ty) (p : RPlace Ty) : Option OwnRejection :=
       | none =>
         match c.body.decl? x with
         | some (t, _) =>
-          if (leftBehind c.tc t p.steps).all c.tc.drop then none
+          if crossesNodrop c.tc t p.steps then
+            some (c.reject "PROV-7" "a consumption through an owner declared nodrop")
+          else if (leftBehind c.tc t p.steps).all c.tc.drop then none
           else some (c.reject "PROV-7" "a consumption leaves behind an owned part that lacks drop")
         | none => none
+
+/-- For any path that can contribute a remaining owner to `siblingReleases`,
+successful consumption excludes a nodrop declaration on that owner. -/
+theorem consumeRejection_noDeclaredNodrop (c : Ctx Ty) (p : RPlace Ty)
+    {x : String} {t : Ty} {m : BindMode} (root : ownRoot c p = some x)
+    (decl : c.body.decl? x = some (t, m)) (proper : p.steps ≠ [])
+    (ok : consumeRejection c p = none) : c.tc.declaredNodrop t = false := by
+  cases marked : c.tc.declaredNodrop t with
+  | false => rfl
+  | true =>
+    have blocked : crossesNodrop c.tc t p.steps = true := by
+      cases path : p.steps with
+      | nil => exact (proper path).elim
+      | cons s rest => simp [crossesNodrop, marked]
+    cases slots : p.steps.any StepR.isSlot <;>
+      cases spelling : spellingRejection c p .move <;>
+      simp [consumeRejection, root, slots, spelling, decl, blocked] at ok
 
 -- spec OWN-17 5fab6edb7a21382f
 -- spec OWN-17 a4da985390ff846d
@@ -447,9 +504,10 @@ consumes an empty window [OP-14] has consumed it. -/
 def AState.exit (st : AState Ty) (names : List String) : AState Ty :=
   { st with scope := st.scope.filter (!names.contains ·),
             live := st.live.filter (!names.contains ·),
-            holders := st.holders.filter (!names.contains ·.name) }
+            holders := st.holders.filter (!names.contains ·.name),
+            refSubjects := st.refSubjects.filter (!names.contains ·.1) }
 
--- spec WIN-3 0e127d2a5880958e
+-- spec WIN-3 628288e4f8f5ca22
 -- spec WIN-3 c1eae6724f59332c
 -- spec OWN-13 bbe6b8708509c057
 -- spec OWN-13 88c1b6f1c3122ff6
