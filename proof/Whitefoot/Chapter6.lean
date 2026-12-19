@@ -210,7 +210,7 @@ abbrev LocatedQuestion := PlaceQuestion × Site
 
 /-- Apply the instance substitution before looking at Parts. The position
 in the list identifies the same field in the result template. -/
-private def partQuestions (inv : Inventory) (t : Ty)
+def partQuestions (inv : Inventory) (t : Ty)
     (locate : Nat → Ty → ValuePlace → Type9At × Site) : List LocatedQuestion :=
   (indexed (placeStepTys inv t)).map fun (j, u, s) =>
     let (at_, site) := locate j u s
@@ -236,8 +236,9 @@ def callTypeSites (cx : TCtx) (i : Nat) (c : CallW) (sub : Ty → Ty) :
 
 /-- Before substitution a constructor returns the open nominal. A
 function's result uses its own binder indices, even if two actuals have
-the same type or one contains the other. -/
-def resultTemplates (cx : TCtx) (c : CallW) (callee : Option CalleeIs) : List Ty :=
+the same type or one contains the other. A prelude signature is read in
+its own scope, as `callTy` reads it [FN-1, TYPE-6]. -/
+def resultTemplates (cx : TCtx) (callee : Option CalleeIs) : List Ty :=
   let results := fun (sc : NameScope) (xs : List Modules.Param) =>
     xs.filterMap fun x => (paramMT sc x).ownedTy?
   match callee with
@@ -245,8 +246,8 @@ def resultTemplates (cx : TCtx) (c : CallW) (callee : Option CalleeIs) : List Ty
   | some (.source m f d) =>
     results (NameScope.of cx.sc.pr cx.sc.l3 cx.sc.p m f d) d.header.results
   | some (.prelude n) =>
-    match Prelude.function? n with
-    | some f => results f.scope f.header.results
+    match Prelude.signature n with
+    | some sig => results (preludeScope n sig) sig.results
     | none => []
   | some (.member r iface name) =>
     match scopeOf cx.sc r iface, iface.members.find? (·.name == name) with
@@ -316,7 +317,7 @@ def bindingSites (cx : TCtx) (i : Nat) (kind : StmtKind) (sub : Ty → Ty)
     | _ => none
   let some c := call | return bindings
   let callee := (Id.run ((resolveCallee cx (some i) c).run {})).1
-  let templates := bindingTemplates cx.inv kind (resultTemplates cx c callee) bindings.length
+  let templates := bindingTemplates cx.inv kind (resultTemplates cx callee) bindings.length
   let args := callTypeSites cx i c sub
   return (indexed bindings).map fun (k, q, site) =>
     let origin : Option Site := do
@@ -368,15 +369,17 @@ def intermediateQuestions (cx : TCtx) (i : Nat) (stmt : StmtW) (sub : Ty → Ty)
         | some (.construct _ none) => ValuePlace.field
         | some (.construct _ (some _)) => .payloadField
         | _ => .valueParam
-      let exchange : List LocatedQuestion := Id.run do
-        let some (.prelude n) := callee | return []
-        if !cx.sc.l3.exchange n then return []
-        for (_, a) in c.args do
-          if let some (.ref (.one t)) := atom a then
-            return [(⟨.value (sub t), .exchangeOperand, .call⟩, c.site)]
-        return []
+      -- The first reference operand supplies the exchanged type.
+      let exchange : List LocatedQuestion :=
+        match callee with
+        | some (.prelude n) =>
+          if !cx.sc.l3.exchange n then [] else
+          (c.args.findSome? fun (_, a) => match atom a with
+            | some (.ref (.one t)) => some t
+            | _ => none).toList.map fun t => (⟨.value (sub t), .exchangeOperand, .call⟩, c.site)
+        | _ => []
       let ts := ownedResultTypes (Id.run ((callTy cx (some i) c).run {})).1.1
-      let templates := resultTemplates cx c callee
+      let templates := resultTemplates cx callee
       let args := callTypeSites cx i c sub
       exchange ++ e.atoms.flatMap (operand dest) ++ (indexed ts).flatMap fun (k, t) =>
         partQuestions cx.inv (sub t) (resultSite cx.inv c.site args templates[k]?)
@@ -418,13 +421,13 @@ def introducedExchanges (sc : NameScope) (sub : Ty → Ty) : List (Nat × Locate
       let rename := Ty.subst (XArg.types xs) (XArg.consts xs)
       (rawExchanges isc (sub ∘ rename)).map fun (_, _, q) => (i, q)
 
-private def inSourceOrder (qs : List LocatedQuestion) : List LocatedQuestion :=
+def inSourceOrder (qs : List LocatedQuestion) : List LocatedQuestion :=
   qs.mergeSort (fun a b => decide (a.2.start ≤ b.2.start))
 
 /-- The generic list precedes ordinary parameters, results and fields.
 Use each introduction's or function parameter's ordinal there. A path
 inside a signature may forward an earlier group [FN-3]. -/
-private def headerQuestions (qs : List LocatedQuestion) (raw : List (Option Nat × LocatedQuestion))
+def headerQuestions (qs : List LocatedQuestion) (raw : List (Option Nat × LocatedQuestion))
     (members : List (Nat × LocatedQuestion)) : List LocatedQuestion :=
   let formals := raw.filterMap fun (owner, q) => owner.map (·, q)
   let other := raw.filterMap fun (owner, q) => if owner.isNone then some q else none
@@ -819,7 +822,7 @@ theorem typeApplicationStage (sc : NameScope) (pt : Point) (site : Site) (q : Mo
 arguments. A binding and a constructor have their own rules at the root.
 Below them each nominal takes FN-2 and a forwarded group takes FN-3. -/
 def applicationFaults (sc : NameScope) (d : DeclView) : List Staged :=
-  let headerCount := d.constHeader.length
+  let isTypeRoot := d.isTypeRoot
   (Modules.indexed d.constRoots).flatMap fun (root, pt, t, site) =>
     (List.range t.length).filterMap fun j =>
       match t.drop j with
@@ -838,7 +841,7 @@ def applicationFaults (sc : NameScope) (d : DeclView) : List Staged :=
             some (Modules.Stage.semantic, condRej "FN-3" 3 (d.sitesAt root j site).argument
               [q.text, "a binding name takes no arguments"])
         | none =>
-          if j == 0 && root ≥ headerCount then none else
+          if j == 0 && !isTypeRoot root then none else
           (takeItems (rest.length + 1) k rest).bind fun (items, _) =>
             typeApplicationFault sc pt (d.sitesAt root j site).argument q items
       | _ => none

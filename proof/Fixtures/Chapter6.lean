@@ -1297,6 +1297,11 @@ def type2Whole : Rejection :=
   let f := caseFile "type2-neg-box-constructor-call"
   { rule := "TYPE-2", site := ⟨f, 526, 550⟩, payload := ["condition 1", "Box"] }
 
+-- TYPE-2 condition 2 points at the statement, including the binding.
+def type2DestructuringWhole : Rejection :=
+  let f := caseFile "type2-neg-box-destructuring-let"
+  { rule := "TYPE-2", site := ⟨f, 634, 661⟩, payload := ["condition 2", "Box"] }
+
 -- tests/conformance/cases/type5-neg-constructor-call-boundary-1.wf
 def type5Whole : Rejection :=
   let f := caseFile "type5-neg-constructor-call-boundary-1"
@@ -1371,7 +1376,8 @@ def fn6Whole : Rejection :=
   { rule := "FN-6", site := ⟨f, 169, 201⟩, payload := [nested, nested, "fn nested"] }
 
 def wholeRejections : List (Probe × Rejection) :=
-  [(boxConstructorCall, type2Whole), (constructorCallBoundary, type5Whole), (type6Shadow, type6Whole),
+  [(boxConstructorCall, type2Whole), (boxDestructuring, type2DestructuringWhole),
+   (constructorCallBoundary, type5Whole), (type6Shadow, type6Whole),
    (derefNonReference, type7Whole), (pagedRunField, type8Whole), (windowPartWrite, type10Whole),
    (countedBinderWrite, set1Whole), (constEvalOverflow, const1Whole), (trailingTypeArgument, fn2Whole),
    (missingBinding, fn3Whole), (formalInHeader, fn3HeaderFormalWhole), (signatureMismatch, fn4Whole),

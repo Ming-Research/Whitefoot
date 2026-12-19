@@ -275,7 +275,7 @@ def inScope (es : List EntryDecl) (sc : NameScope) : NameScope :=
 variable (sc : NameScope)
 
 theorem scProgram : (inScope es sc).p = withEntries sc.p es := rfl
-private theorem scPr : (inScope es sc).pr = sc.pr := rfl
+theorem scPr : (inScope es sc).pr = sc.pr := rfl
 theorem scL3 : (inScope es sc).l3 = sc.l3 := rfl
 private theorem scModule : (inScope es sc).m = sc.m := rfl
 private theorem scFile : (inScope es sc).f = sc.f := rfl
@@ -443,6 +443,15 @@ private theorem constParamEq (s : String) :
     constParamTy (inScope es sc) s = constParamTy sc s := by
   simp only [constParamTy, scDecl, paramsEq]
 
+private theorem namedConstEq (m : ModId) (n : String) :
+    namedConstTy (inScope es sc) m n = namedConstTy sc m n := by
+  simp only [namedConstTy, constantScope, L3.inventoryScope, scPr, scL3, scProgram, inventoryEq]
+  cases (inventory sc.p m).find? (fun (_, d) => d.name == n && d.kind == .constDecl) with
+  | none => rfl
+  | some x =>
+    obtain ⟨f, d⟩ := x
+    exact congrArg some (tyOrUnitEq es (NameScope.of sc.pr sc.l3 sc.p m f d) none d.constTy)
+
 theorem bindersEq : fnBinders (inScope es sc) = fnBinders sc := by
   simp only [fnBinders, scDecl, paramsEq]
 
@@ -551,7 +560,7 @@ private theorem elabEq (pt : Point) (site : Site) (t : TyW) :
 
 private theorem placeEq (pt : Point) (pl : PlaceW) (writing : Bool) :
     placeTy (inContext es cx) pt pl writing = placeTy cx pt pl writing := by
-  simp only [placeTy, cxScope, lookupEq, constParamEq, localEq, tyOrUnitEq, cxInv, noteEq,
+  simp only [placeTy, cxScope, lookupEq, constParamEq, localEq, namedConstEq, cxInv, noteEq,
     scModule, ↓boolBranch]
 
 private theorem atomEq (pt : Point) (a : AtomW) :
@@ -638,7 +647,7 @@ private theorem formalEq (g : Generic) :
 
 private theorem callEq (pt : Point) (c : CallW) :
     callTy (inContext es cx) pt c = callTy cx pt c := by
-  simp only [callTy, resolveEq, constructEq, atomEq, cxScope, scDecl, scL3, memberEq, checkArgsEq,
+  simp only [callTy, resolveEq, constructEq, atomEq, cxScope, scDecl, tyEq, scL3, memberEq, checkArgsEq,
     formalEq, scPr, scProgram, scModule, scFile, ofEq, paramsEq, boundFaultsEq,
     paramEq, sourceSigEq, expandedEq, checkOperandsEq, inferredEq]
 
@@ -663,10 +672,10 @@ private theorem matchEq (i : Nat) (block : List Nat) (e : ExprW) (arms : List Ar
   simp only [matchTy, exprEq, cxInv, cxScope, lookupEq]
 
 private theorem destrEq (i : Nat) (block : List Nat) (site : Site) (q : Modules.Path)
-    (bare : List TyW) (binds : List (String × String)) (rest : Bool) (src : PlaceW) :
-    destrTy (inContext es cx) i block site q bare binds rest src =
-    destrTy cx i block site q bare binds rest src := by
-  simp only [destrTy, placeEq, cxScope, lookupEq, cxInv, writtenArgsEq, noteEq]
+    (binds : List (String × String)) (rest : Bool) (src : PlaceW) :
+    destrTy (inContext es cx) i block site q binds rest src =
+    destrTy cx i block site q binds rest src := by
+  simp only [destrTy, placeEq, cxScope, lookupEq, cxInv, noteEq]
 
 private theorem headerEq : headerTy (inScope es sc) = headerTy sc := by
   simp only [headerTy, scDecl, paramEq]
@@ -759,8 +768,8 @@ private theorem callTypeSitesEq (i : Nat) (c : CallW) (sub : Ty → Ty) :
   simp only [callTypeSites, cxScope, scDecl, scProgram, countEq,
     (expansionAtEq es (declCount cx.sc.p + 1) cx.sc).1]
 
-private theorem resultTemplatesEq (c : CallW) (callee : Option CalleeIs) :
-    resultTemplates (inContext es cx) c callee = resultTemplates cx c callee := by
+private theorem resultTemplatesEq (callee : Option CalleeIs) :
+    resultTemplates (inContext es cx) callee = resultTemplates cx callee := by
   cases callee with
   | none => rfl
   | some k =>

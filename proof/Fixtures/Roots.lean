@@ -558,6 +558,27 @@ private def slotsResults (t : Option TyW) : Bool :=
     let sc := NameScope.of fixtureParams l3Fixture p bundleModule f d
     (d.constSlots sc).any fun a => a.receiver == some Ty.u64 && a.value.spelling == "4"
 
+-- PRE-1 reads a prelude signature in its own scope, as callTy does. The
+-- caller's struct T is not the signature's binder T, so the result of
+-- box_new::<u8> keeps its template Box<T> and its input check.
+private def boxCall : CallW :=
+  callW (here "box_new") (cat 810 830) [("value", lit "1" "u8" (cat 821 824))] [tyP "u8"]
+
+private def boxCaller (name : String) : Program :=
+  constructed [structOf name [("a", tyP "u8")] 10, mainWith [stmt (.letE "x" (.call boxCall)) (cat 802 831)]]
+
+private def templatesOf (p : Program) : List (List Ty) :=
+  let inv := Inventory.ofProgram fixtureParams l3Fixture p
+  (moduleDecls p bundleModule).filterMap fun (f, d) =>
+    if d.name != "main" then none else
+    let cx := (typeDecl (NameScope.of fixtureParams l3Fixture p bundleModule f d) inv).2
+    some (resultTemplates cx (some (.prelude "box_new")))
+
+#guard inputs l3Fixture (boxCaller "S")
+#guard inputs l3Fixture (boxCaller "T")
+#guard templatesOf (boxCaller "S") == [[Ty.prelude "Box" [.param 0]]]
+#guard templatesOf (boxCaller "T") == [[Ty.prelude "Box" [.param 0]]]
+
 example : resultTemplate (Inventory.of []) 1 1 (Ty.prelude "Slots" [.param 0] [.param 0]) = true := by decide
 example : resultTemplate (Inventory.of []) 0 1 (Ty.prelude "Slots" [.param 0] [.param 0]) = false := by decide
 example : resultTemplate (Inventory.of []) 1 0 (Ty.prelude "Slots" [.param 0] [.param 0]) = false := by decide

@@ -41,7 +41,8 @@ Both read the receiving header in the scope of the selected declaration. -/
 def functionParams (sc : NameScope) (u : NameUse) : List XParam :=
   match lookup sc u with
   | .ok (.target (.decl r cd) _) => ((scopeOf sc r cd).map fun csc => expandParams csc cd.header.generics).getD []
-  | .ok (.target (.prelude n _) _) => ((sc.l3.prelSig n).map fun s => expandParams sc s.generics).getD []
+  | .ok (.target (.prelude n _) _) =>
+    ((sc.l3.prelSig n).map fun s => expandParams (preludeScope n s) s.generics).getD []
   | _ => []
 
 /-- One entry for each expanded position. Follow a binding by the
@@ -169,7 +170,7 @@ def ctermTy (sc : NameScope) (pt : Point) (site : Site) : CTerm → Option Ty
   | .name s =>
     match lookup sc (constNameUse s pt site) with
     | .ok (.local l) => constParamTy sc l.name
-    | .ok (.target (.decl _ d) _) => some (elabTy! sc none d.constTy)
+    | .ok (.target (.decl (.decl m n) _) .namedConst) => namedConstTy sc m n
     | _ => none
 
 /-- Whether a term names a const generic, whose value an instance fixes. -/

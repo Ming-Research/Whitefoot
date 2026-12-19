@@ -806,6 +806,7 @@ def Loc.asOwn (tgt : Nat × String) : Loc Ty → Loc Ty
   | l => l
 
 -- spec REF-1 825c18b1275706f1
+-- spec REF-1 5039756f53bd135b
 -- spec REF-1 a594dfbe717ecef5
 /-- One incoming location joined into a header's description of one
 reference variable, `tgt` naming the header and the variable. A shape already

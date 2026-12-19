@@ -1,11 +1,269 @@
 import Whitefoot
-import Fixtures.Chapter6
+import Fixtures.Chapter6Testing
 
 /-! Construction examples for the shared chapter 6 statements. -/
 
 namespace Kernel.Modules.Fixtures
 
 open Kernel.L3
+
+example : ExpandedArguments → LookupUnique → LookupByRoleOnly → LookupExtendsResolve →
+    PlacementDecides → ConstArgumentSources → InventorySources → ModuleReportSources →
+    ModuleVerdictSources → RawExchangeSources → ScopeTypeSources := scopeTypeSources_of
+
+namespace MemberScope
+
+open Chapter6Testing
+
+-- Inspect supporting files too. An absent record has no declarations.
+private def sourceRecords (p : Program) : Bool :=
+  p.records.all fun (f, r) => r.decls.all fun d =>
+    SourceRecord.paths f r d && SourceRecord.shape d
+
+-- FN-3. A type binder in an interface application supplies the parameter
+-- of its member result. Replacing it with a const binder is a kind error.
+private def iface := ifaceView "I"
+  [{ name := "get", site := cat 12 19,
+     sig := { results := [{ name := "r", ty := tyN "T" }], row := [.lit "pure"] } }]
+  (cat 5 9) [{ name := "T" }]
+
+private def getMember := callW (here "I") (cat 110 115) (member := some "get")
+
+private def groupParam (binder : String) : Generic :=
+  { name := "I", kind := "interface", group := some (here "I"), binders := [binder] }
+
+private def consumer (binder : String) : DeclView :=
+  unitDecl "take" [groupParam binder] 100 [stmt (.letE "x" (.call getMember)) (cat 102 116)]
+
+private def program (binder : String) := withMain [.decl iface, .decl (consumer binder)]
+
+private def reports (p : Program) : Option (List Staged) :=
+  let t := p.typed fixtureParams l3Fixture
+  match boundUnit t with
+  | .ok u => some (u.modules.flatMap (tagged (chapter5Judgments fixtureParams ++
+      chapter6Judgments fixtureParams l3Fixture) t))
+  | _ => none
+
+private def scope (d : DeclView) := NameScope.of fixtureParams l3Fixture (program "U") bundleModule constructedFile d
+
+example : (program "U").untyped.records = (program "U").records := rfl
+#guard sourceRecords (program "U")
+
+-- The only interface in these two records belongs to std::process.
+private theorem recorded (n : ModId) : SourceRecord.interfaceRecorded (program "U") n = true := by
+  by_cases file : n.interfaceFile = processFile
+  · have dir : n.dir = processFile.1 := congrArg Prod.fst file
+    have separate : (program "U").isBundleModule n = false := by
+      change (n == rootMod) = false
+      have ne : n ≠ rootMod := fun eq =>
+        (by decide : rootMod.interfaceFile ≠ processFile) (eq ▸ file)
+      simp [ne]
+    have present : ((program "U").recordsOf n).contains n.interfaceFile = true := by
+      simp only [Program.recordsOf, separate, Bool.false_eq_true, ↓reduceIte, dir, file]
+      rfl
+    rw [SourceRecord.interfaceRecorded, Bool.or_eq_true]
+    exact Or.inr present
+  · have other : n.interfaceFile ≠ constructedFile := fun eq =>
+      (by decide : "module.wfm" ≠ "constructed.wf") (congrArg Prod.snd eq)
+    have records : ∃ r, (program "U").records =
+        [(constructedFile, r), (processFile, processInterface)] := ⟨_, rfl⟩
+    obtain ⟨r, h⟩ := records
+    have missing : (program "U").view n.interfaceFile = {} := by
+      simp [Program.view, h, List.lookup_cons, beq_eq_false_iff_ne.mpr other,
+        beq_eq_false_iff_ne.mpr file]
+    have empty : ((program "U").view n.interfaceFile).decls.isEmpty = true := by
+      rw [missing]
+      rfl
+    simp [SourceRecord.interfaceRecorded, empty]
+
+-- The guard covers the consumer's file and the process interface.
+example (checked : sourceRecords (program "U") = true) : SourceFormat (program "U") := by
+  apply SourceRecord.program_format recorded
+  intro f r hr
+  have decls := List.all_eq_true.mp checked (f, r) hr
+  refine ⟨?_, fun d hd => Bool.and_eq_true_iff.mp (List.all_eq_true.mp decls d hd)⟩
+  rcases List.mem_cons.mp hr with eq | tail
+  · cases eq
+    rfl
+  · cases List.mem_singleton.mp tail
+    rfl
+
+#guard !SourceRecord.shape { iface with header := { generics := [{ name := "T", kind := "type" }] } }
+
+#guard
+  let p := program "U"
+  let d := consumer "U"
+  let sc := scope d
+  let cx := (typeDecl sc (Inventory.ofProgram fixtureParams l3Fixture p)).2
+  reports p == some [] && decide (bundleModule ∈ p.unitModules) && (boundsOf sc d).length == 1 &&
+    match (Kernel.resolveCallee cx (some 0) getMember |>.run {}).1 with
+    | some (.member (.decl m "I") _ "get") =>
+      m == bundleModule && (cx.locals.lookup ("x", some 0, .block [])).bind (·.mt.ownedTy?) == some (.param 0)
+    | _ => false
+
+-- FN-3 line 1145 locates the wrong binder kind at the interface application.
+#guard reports (program "n") ==
+  some [(.semantic, condRej "FN-3" 3 (cat 100 101) ["I", "[n]", "1 header parameters"])]
+
+example : (constructedFile, consumer "U") ∈ moduleDecls (program "U") bundleModule :=
+  List.mem_iff_getElem?.mpr ⟨1, rfl⟩
+
+-- The consumer's membership alone suffices to locate the interface.
+set_option maxRecDepth 4096 in
+set_option maxHeartbeats 1000000 in
+example {u : BoundUnit} (v : L3.Selection.InUnit u (scope (consumer "U"))) :
+    L3.Selection.InUnit u (scope iface) :=
+  v.member (g := groupParam "U") (r := .decl bundleModule "I") List.mem_cons_self rfl
+
+end MemberScope
+
+-- The fixture's operation rows keep the caller's domain. The prelude
+-- half is PRE-1's own statement, whatever the parameters.
+theorem fixture_rows (prelude : PreludeSignatureTypes) : RowsInDomain l3Fixture := by
+  intro inv program
+  refine ⟨?_, prelude inv program⟩
+  intro ctx nc op ts us t result args
+  simp only [l3Fixture] at result
+  split at result
+  · cases result
+    exact ArgumentType.bool program
+  · split at result
+    · obtain ⟨xs, rfl⟩ := List.getLast?_eq_some_iff.mp result
+      exact args t (by simp)
+    · cases us with
+      | nil => cases result
+      | cons x xs =>
+        cases result
+        exact args _ (List.mem_append_right _ List.mem_cons_self)
+
+namespace FixtureRows
+
+private theorem signatureU64 {inv : Inventory} (sc : NameScope) (ref : Bool) :
+    SignatureType inv sc ref [.prim "u64"] :=
+  ⟨Ty.u64, rfl, rfl, True.intro, ArgumentType.u64⟩
+
+private def constSig (ty : TyW) : Sig :=
+  { generics := [{ name := "n", kind := "const", ty }],
+    results := [{ name := "r", ty := tyP "u64" }] }
+
+private def runSig (args : List TyW) : Sig :=
+  { params := [{ name := "xs", kind := "&", ty := tyN "Run" args }] }
+
+private abbrev validSig (sig : Sig) :=
+  SignatureTypes (Inventory.of []) "place_back" sig
+
+-- Keep the result fixed. Only the const receiver's written type changes.
+#guard constParamTy (preludeScope "place_back" (constSig (tyP "u64"))) "n" ==
+  some Ty.u64
+
+example : validSig (constSig (tyP "u64")) := by
+  constructor
+  · intro x hx
+    obtain rfl := List.mem_singleton.mp hx
+    exact signatureU64 _ _
+  · intro g hg _
+    obtain rfl := List.mem_singleton.mp hg
+    exact signatureU64 _ _
+
+set_option maxRecDepth 4096 in
+example : ¬ validSig (constSig (tyN "Unknown")) := by
+  intro h
+  obtain ⟨t, ok, _⟩ := h.2 { name := "n", kind := "const", ty := tyN "Unknown" } List.mem_cons_self rfl
+  have impossible := congrArg Except.toOption ok
+  change (none : Option Ty) = some t at impossible
+  cases impossible
+
+private theorem missingOption : ¬ Applied (Inventory.of []) (.named (.prelude "Option") [] []) := by
+  intro ht
+  obtain ⟨d, hd, arity, _⟩ := (applied_named.mp ht).1
+  have wrong := congrArg (Option.map fun d : Decl => d.tparams.length) hd
+  change some 1 = some d.tparams.length at wrong
+  rw [← arity] at wrong
+  cases wrong
+
+set_option maxRecDepth 4096 in
+example : ¬ validSig (constSig (tyN "Option")) := by
+  intro h
+  obtain ⟨t, ok, _, _, ht⟩ := h.2 { name := "n", kind := "const", ty := tyN "Option" } List.mem_cons_self rfl
+  change (Except.ok (.named (.prelude "Option") [] []) : Except (Option Rejection) Ty) = .ok t at ok
+  cases ok
+  exact missingOption ht.1
+
+-- All four malformed spellings project to the same Ty as Run<unit>.
+private abbrev runScope (args : List TyW) :=
+  preludeScope "place_back" (runSig args)
+
+private theorem invalidRun (args : List TyW)
+    (read : elabTy (runScope args) none default (tyN "Run" args) = .ok (.run true .unit))
+    (missing : elabTy (runScope args) none default
+      (referentBody (runScope args) none default (tyN "Run" args)) ≠ .ok .unit) :
+    ¬ validSig (runSig args) := by
+  intro h
+  obtain ⟨t, ok, _, form, _⟩ := h.1 { name := "xs", kind := "&", ty := tyN "Run" args } List.mem_cons_self
+  have eq := Except.ok.inj (read.symm.trans ok)
+  subst t
+  exact missing form.2
+
+example : ¬ validSig (runSig []) := invalidRun _ rfl (by intro h; cases h)
+example : ¬ validSig (runSig [[.const { left := .num 1 }]]) := invalidRun _ rfl (by intro h; cases h)
+example : ¬ validSig (runSig [[.fnArg (here "f") 0]]) := invalidRun _ rfl (by intro h; cases h)
+example : ¬ validSig (runSig [tyP "unit", tyP "u64"]) := invalidRun _ rfl (by intro h; cases h)
+
+example : validSig (runSig [tyP "unit"]) := by
+  constructor
+  · intro x hx
+    obtain rfl := List.mem_singleton.mp hx
+    exact ⟨.run true .unit, rfl, rfl, ⟨rfl, rfl⟩, ArgumentType.run.mpr ArgumentType.unit⟩
+  · simp [runSig]
+
+-- A run cannot itself be the ordinary element of another run.
+set_option maxRecDepth 4096 in
+example : ¬ validSig (runSig [tyN "Run" [tyP "unit"]]) := by
+  intro h
+  obtain ⟨t, ok, ordinary, _⟩ := h.1
+    { name := "xs", kind := "&", ty := tyN "Run" [tyN "Run" [tyP "unit"]] } List.mem_cons_self
+  change (Except.ok (.run true (.run true .unit)) : Except (Option Rejection) Ty) = .ok t at ok
+  cases ok
+  cases ordinary
+
+-- A failing lookup must rule out the signature even when paramMT would
+-- recover with unit. Exercise the same obligation for reference results.
+private abbrev resultSig (kind : String) (ty : TyW) : Sig := { results := [{ name := "r", kind, ty }] }
+
+private theorem resultInDomain {kind : String} {ty : TyW} (h : validSig (resultSig kind ty)) :
+    ∃ t, elabTy (preludeScope "place_back" (resultSig kind ty)) none default ty = .ok t ∧
+      Applied (Inventory.of []) t := by
+  let x : Param := { name := "r", kind, ty }
+  obtain ⟨t, ok, _, _, ht⟩ := h.1 x List.mem_cons_self
+  exact ⟨t, ok, ht.1⟩
+
+set_option maxRecDepth 4096 in
+private theorem unknownResult (kind : String) : ¬ validSig (resultSig kind (tyN "Unknown")) := by
+  intro h
+  obtain ⟨t, ok, _⟩ := resultInDomain h
+  have impossible := congrArg Except.toOption ok
+  change (none : Option Ty) = some t at impossible
+  cases impossible
+
+example : ¬ validSig (resultSig "" (tyN "Unknown")) := unknownResult ""
+example : ¬ validSig (resultSig "&" (tyN "Unknown")) := unknownResult "&"
+
+-- A successful lookup alone still admits Option with its argument missing.
+set_option maxRecDepth 4096 in
+example : ¬ validSig (resultSig "" (tyN "Option")) := by
+  intro h
+  obtain ⟨t, ok, ht⟩ := resultInDomain h
+  change (Except.ok (.named (.prelude "Option") [] []) : Except (Option Rejection) Ty) = .ok t at ok
+  cases ok
+  exact missingOption ht
+
+example : ¬ RowsInDomain { l3Fixture with opResult := fun _ _ _ => some (.param 5) } := by
+  intro h
+  have ht := (h (Inventory.of []) ⟨[], rfl⟩).1 [] 0 "+" [] [Ty.u64, Ty.u64] (.param 5) rfl
+    (by simpa using (ArgumentType.u64 (inv := Inventory.of []) (ctx := []) (nc := 0)))
+  exact Nat.not_lt_zero 5 (ht.2.1 5 List.mem_cons_self)
+
+end FixtureRows
 
 -- FN-3 expands Key<K> to the type and the hash function, before the
 -- following const and type. Each index counts only earlier peers.
@@ -940,12 +1198,12 @@ example :
     .written _ _ _ _ _ (here "Tag") 0 [] pick rfl rfl
   have report : NominalReport (argumentFaults (sc iface)) memberPos tagId [.ty] [] := by
     refine NominalReport.of_fault (o := memberPos) (q := here "Tag") (items := []) rfl
-      ⟨[], [], [], rfl, rfl, .inr ⟨by decide, .inr rfl⟩, rfl, rfl, read⟩ ?_
+      ⟨[], [], [], rfl, rfl, .inr ⟨DeclView.isTypeRoot_of_header (by decide), .inr rfl⟩, rfl, rfl, read⟩ ?_
     simp only [typeApplicationFault, expandArgs, expandArgsAt, List.mapM_nil] <;> rfl
   refine ⟨?_, ?_, ⟨memberPos, [], .self _, rfl, supply, report⟩,
     ⟨memberPos, [], .self _, rfl, supply, report⟩, fun _ h => h.written_eq pick rfl⟩
   · exact .written memberPos (tyN "Tag") [memberTag] 0 [] rfl rfl (.inl (List.mem_cons_self ..))
-      ⟨[], [], rfl, rfl⟩ (.inr (.inl ⟨by decide, .inr rfl⟩)) read rfl (.self _)
+      ⟨[], [], rfl, rfl⟩ (.inr (.inl ⟨DeclView.isTypeRoot_of_header (by decide), .inr rfl⟩)) read rfl (.self _)
   · exact .member 0 group (.decl bundleModule "Pick") (sc iface) 0 0 member (tyN "Tag")
       [memberTag] 0 memberTag [] rfl rfl rfl rfl rfl read rfl rfl (.self _)
 

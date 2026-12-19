@@ -189,7 +189,7 @@ inductive SelectedUse (sc : NameScope) (s : Site) (a : Argument) (id : DeclId) (
     Selection → Prop where
   | written (o : ArgumentPosition) (w ys j path) :
       o.sc = sc → o.parent = s → WrittenItem sc o.pt s w → SliceAt o w →
-      (o.tok ≠ 0 ∨ (o.root < sc.d.constHeader.length ∧ (o.root ≠ 0 ∨ sc.d.bindsTo = none)) ∨
+      (o.tok ≠ 0 ∨ (sc.d.isTypeRoot o.root = true ∧ (o.root ≠ 0 ∨ sc.d.bindsTo = none)) ∨
         ∃ i e, sc.d.entries[i]? = some e ∧ o.root = entryRoot sc.d i ∧ w = entryItem e) →
       Expands sc o.pt s [referentBody sc o.pt s w] ys → ys[j]? = some a →
       ChildPath a path (.nominal id xs) →
@@ -559,7 +559,7 @@ def constantSources (sc : NameScope) : List (Site × NameScope) :=
     roots.filterMap fun pl =>
       match lookup sc (placeBaseUse pl (some i)) with
       | .ok (.target (.decl (.decl m n) _) .namedConst) =>
-        (inventoryScope sc.pr sc.l3 sc.p m n (· == .constDecl)).map fun source => (pl.site, source)
+        (constantScope sc m n).map fun source => (pl.site, source)
       | _ => none
 
 /-- The applications in the type of a constant a declaration reads,

@@ -9,7 +9,8 @@ open Modules (DeclRef Site TyW Inst)
 
 def functionHeader (sc : NameScope) : DeclRef → Option (List Kind)
   | .decl m n => (boundaryScope sc.pr sc.l3 sc.p (.decl m n)).map header
-  | .prel n => (sc.l3.prelSig n).map fun sig => (expandParams sc sig.generics).map kindOf
+  | .prel n => (sc.l3.prelSig n).map fun sig =>
+    (expandParams (preludeScope n sig) sig.generics).map kindOf
 
 /-- OP-10 supplies the window and exchange parameters only at direct calls.
 Both a raw function argument and a binding entry use the PRE-1 header. -/
