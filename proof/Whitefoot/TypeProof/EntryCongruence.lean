@@ -659,7 +659,7 @@ theorem resolveAtEq (inv : Inventory) (pt : Point) (c : CallW) :
   rw [ctxEq, resolveEq]
 
 private theorem headerFaultsEq : headerFaults (inContext es cx) = headerFaults cx := by
-  simp only [headerFaults, cxScope, scDecl, elabEq, cxInv, cxBounds]
+  simp only [headerFaults, cxScope, scDecl, elabEq, cxInv]
 
 /-! ## The statement walk
 
