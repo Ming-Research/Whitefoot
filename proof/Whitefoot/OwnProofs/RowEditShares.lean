@@ -55,7 +55,59 @@ theorem resolved (k : Case d) :
     .deref ∉ k.w.loc.known.steps ∧ k.w.loc.suffixResolved :=
   RowEdit.witness_resolved k.boundary.1 k.member k.witness.1.2.2.1
 
+theorem node_at (d : RowContext C P Ty) :
+    nodeAt? d.R.tc d.R.prog d.R.pr d.fn d.j = some (d.context, d.input, d.node) := by
+  simp only [nodeAt?, d.body, Realized.ins_of_stateAt d.body d.state, Option.bind_some, id, d.atNode]
+  rfl
+
+/-- The accepted program raises no rejection at the event. -/
+theorem clean (k : Case d) : (evStep d.context (d.captures k.pre).input k.e).2 = [] := by
+  obtain ⟨post, _, _, events, _⟩ := k.atEvent
+  have ok := event_not_rejected d.reached.1.1 (node_at d) k.pre k.e post events
+  rw [← (d.capturePositions k.pre).2.2.1] at ok
+  exact ok
+
+/-- An end take ends every reference into its window's filled slots, whatever
+location a surviving reference was formed at [OP-10]. -/
+theorem pop (k : Case d) :
+    ∀ p dest, k.e = .pop p dest → ∀ l ∈ resolve (d.captures k.pre).input p, ∀ t,
+      d.b.placeTy d.R.tc p = some t →
+      atOrAbove k.w.loc l = true ∨
+        overlapsLoc d.R.tc d.context.proves k.w.loc (l.extend [.part t .filled]) = false := by
+  intro p dest he l hl t ht
+  have ok := k.clean
+  rw [he] at ok
+  have checked : accessRejection d.context (d.captures k.pre).input p = none := by
+    cases hr : accessRejection d.context (d.captures k.pre).input p with
+    | none => rfl
+    | some r => simp [evStep, popStep, hr] at ok
+  have kept : k.h ∈ (evStep d.context (d.captures k.pre).input (.pop p dest)).1.holders := by
+    rw [← he]
+    exact k.survives
+  exact RowEditAccess.pop_survives d.context (d.captures k.pre).input p dest k.h t k.valid checked ht
+    kept l hl k.w.loc k.witness.1.2.2.1
+
 end Case
+
+/-- The type of a binding of the running activation is the type of its own-mode declaration. -/
+theorem rootTy_own (d : RowContext C P Ty) (s : Store) {y : String} {t : Ty}
+    (decl : d.b.decl? y = some (t, .own)) :
+    d.R.rootTy d.st.frames s (.binding d.f.act y) = some t := by
+  obtain ⟨rest, frames⟩ := d.running.2.2.2.2.2
+  simp [Realized.rootTy, stackRootTy, frames, d.point, d.body, decl]
+
+/-- A binding that is no own-mode declaration of the activation has no type from its root. -/
+theorem rootTy_none (d : RowContext C P Ty) (s : Store) {y : String}
+    (decl : ∀ t, d.b.decl? y ≠ some (t, .own)) :
+    d.R.rootTy d.st.frames s (.binding d.f.act y) = none := by
+  obtain ⟨rest, frames⟩ := d.running.2.2.2.2.2
+  cases hd : d.b.decl? y with
+  | none => simp [Realized.rootTy, stackRootTy, frames, d.point, d.body, hd]
+  | some pr =>
+    obtain ⟨t, m⟩ := pr
+    cases m with
+    | own => exact absurd hd (decl t)
+    | ref => simp [Realized.rootTy, stackRootTy, frames, d.point, d.body, hd]
 
 /-- The access's tests, bindings and classification give `RowEditShares` through the proved walk.
 The pop clause and the typing of the roots after the access are the other inputs. -/
