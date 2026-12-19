@@ -655,12 +655,10 @@ private theorem fresh_bases (steps : List (StepR Ty)) (start : Option Sel) {sel 
         rw [ov_step_some] at raw
         exact Bool.and_eq_true_iff.mpr ⟨slot, by rw [raw]; exact ih _ fresh⟩
 
-omit [DecidableEq Ty] in
 private theorem slot_of_parent (z : Sel) (a : StepR Ty)
     (parent : RowEdit.parentFits tc s rt z a = true) : RowEdit.slotBase tc s rt z a = true := by
   cases z <;> cases a <;> first | rfl | exact parent
 
-omit [DecidableEq Ty] in
 /-- A captured prefix and the walk it was taken from have the same base. -/
 private theorem slot_prefix {x walk : Sel} (pre : x.IsPrefix walk) (a : StepR Ty) :
     RowEdit.slotBase tc s rt walk a = RowEdit.slotBase tc s rt x a := by

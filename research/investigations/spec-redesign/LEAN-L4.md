@@ -3680,7 +3680,9 @@ checked from the capture selects the same result from the walk
 (`formationStep_prefix`) and that the two have the same base type
 (`slot_prefix`). `known_eq` has a case for the page-count question, which
 `boundedIn` now asks of a page step, and `Sel.stepBound` takes the type cells.
-`bind_targets` holds for any saved length subjects.
+`bind_targets` holds for any saved length subjects. `StackOrder.location_of`
+reads the base a path location selects from the walk's capture: a single place
+is no range base, and a range keeps its base.
 
 #### Binding and edit witnesses at one event (#1337)
 
