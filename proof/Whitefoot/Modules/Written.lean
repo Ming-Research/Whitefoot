@@ -128,6 +128,10 @@ def Modules.DeclView.isTypeRoot (d : DeclView) : Nat → Bool :=
   let after := first + d.applicationRoots.length
   fun root => root < first || after ≤ root
 
+theorem Modules.DeclView.isTypeRoot_of_header {d : DeclView} {root : Nat}
+    (h : root < d.constHeader.length) : d.isTypeRoot root = true := by
+  simp [Modules.DeclView.isTypeRoot, h]
+
 /-- The roots in argumentSites order. Join names and lists stored
 separately before walking their tokens. A literal suffix has no enclosing
 application of its own. -/

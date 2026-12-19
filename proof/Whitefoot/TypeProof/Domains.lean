@@ -370,9 +370,10 @@ def ArgumentsPass (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) : 
       let sc := NameScope.of pr l3 p m f d
       InitializersResolved sc ∧ ArgumentNamesResolved sc ∧ argumentFaults sc = []
 
-def Formed (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) : Prop :=
-  let inv := Inventory.ofProgram pr l3 p
-  Declarations inv ∧ ArgumentsPass pr l3 p
+structure Formed (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) : Prop where
+  declarations : Declarations (Inventory.ofProgram pr l3 p)
+  arguments : ArgumentsPass pr l3 p
+  source : SourceFormat p
 
 /-- FN-6 is judged on the graph of the written applications, which
 WrittenEdges relates to the module report only for a program whose
