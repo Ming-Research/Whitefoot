@@ -6724,7 +6724,7 @@ def holesAt (L : Lowered) (pt : Pt) : Option (List Place) := do
   [(true, []), (true, [])]
 #eval expectEq "window over a reached slot, runs" ([false, true].map fun s =>
     let r := checkRun (windowOverSlot s)
-    r.exit == some 0 && realizedThroughout r && r.findings.isEmpty) [true, true]
+    (r.exit, realizedThroughout r, r.findings.take 6)) [(some 0, true, []), (some 0, true, [])]
 #guard [false, true].all fun s =>
   holesAt (windowOverSlot s) (1, if s then 0 else 1) == some [(Place.binding oneAct "w").below [Layout.slots, 1]]
 #eval expectEq "window over a reached slot, final fit" ([false, true].map fun s =>
