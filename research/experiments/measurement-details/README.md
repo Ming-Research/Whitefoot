@@ -142,9 +142,11 @@ the first slice takes 30 seconds before optional publication.
 | 4 s | 34 s | 31 s | 16 s | 34 s | No |
 
 These figures follow from the [engine's comparison rule](https://github.com/Ming-Research/wf-agents/blob/60225564e9dc412ea52b4798e53ec00e2fa5b041/crates/carry_base/src/comparing.rs#L548).
-The planned engine control will run both cases through that rule and check
-that the first schedules rounds 7 through 12 and the second ends unresolved
-after six rounds. Both cases retain the original timing rows.
+Run through that rule, the first case is expected to schedule rounds 7
+through 12 and the second to end unresolved after six rounds, both retaining
+the original timing rows. That is arithmetic from the rule, not a run of the
+engine. Publication is requested only by an opt-in, so an ordinary comparison
+does not pay this cost.
 
 ## Publication by request
 
@@ -178,8 +180,13 @@ step should upload the details despite the short engine budget. Also exercise
 an ample budget, a GitHub job deadline that comes first, missing and malformed
 engine inputs, the default request, and a stalled details upload. The ample
 opt-in must publish the fixture's bytes. The other revised jobs must finish
-successfully with the three expected timing rows and no details archive. Check
-the engine-provided deadline separately on a real engine dispatch.
+successfully with the three expected timing rows and no details archive. The
+workflow tests supply the deadline themselves. The engine's own dispatch is
+checked on the production engine after this change merges: a six-minute
+request downloads both artifacts and matches their rows and bytes, a
+two-minute request warns, skips details and still counts its timing rows, and
+a job that stalls after the timing upload is cancelled by the engine and
+counts no row.
 
 [Hosted run 49773109303](https://github.com/Ming-Research/Whitefoot/actions/runs/49773109303)
 ran both versions with the same two minutes left before the supplied engine
