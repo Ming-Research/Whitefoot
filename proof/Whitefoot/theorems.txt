@@ -342,16 +342,18 @@ RowEventsAgree L4 open
 RowEventsAgreeShared L4 open
 HeldFitsWithHoles L4 proved heldFitsWithHoles
 
-# #921 OwnProofs/RowEstablished.lean, block D, part 4
+# #921 OwnProofs/RowEstablished.lean, block D, part 4a
 RowLiveFit L4 open
 RowEntryTargetsFit L4 open
 RowTemporariesFit L4 open
-RowOwnersLive L4 open
 RowEntriesApart L4 open
 RowEntriesTyped L4 open
 RowHeldWellFormed L4 open
 RowEntryHolder L4 open
 RowLastBinding L4 open
+
+# #1013 OwnProofs/RowOwners.lean, block D, part 4b
+RowOwnersLive L4 proved rowOwnersLive
 
 # #1139 OwnProofs/RowInvalidation.lean, block D, part 5b, with RowCoversApart
 # (part 5c4) as a premise
@@ -402,7 +404,10 @@ ShareStepShares L4 open
 AtomicBeginStepShares L4 open
 AtomicEndStepShares L4 open
 
-# #1136 OwnProofs/RowKept.lean, block D, part 6b
+# #1136 OwnProofs/RowKept.lean, block D, part 6b.
+# rowSelectionKept_of_sequential gives RowSelectionKept for each sequential
+# program; of a program that is not sequential it is still to be proved
+# (#1221).
 RowSelectionKept L4 open
 
 # #1137 OwnProofs/RowHeldFit.lean, block D, part 6c
