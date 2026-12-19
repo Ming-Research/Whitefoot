@@ -15,9 +15,11 @@ Walk 2 also ran the changed-path receipt coverage test after its walk and
 ledger tests. The coverage test checks every accepted manifest case twice
 in isolation, using its first check's receipts on the second check under
 other paths. Dividing the accepted cases over the three walks retains both
-checks for each case. With recorded whole-coverage runs of roughly 45 s,
-an even split would remove about 30 s from walk 2 and add about 15 s to
-each of walks 1 and 3.
+checks for each case. In the twelve full Gate runs ending with
+[50520441143](https://github.com/Ming-Research/Whitefoot/actions/runs/50520441143)
+in the engine's test records, whole coverage took 34.550 to 60.101 s.
+At 45 s, an even split would remove about 30 s from walk 2 and add about
+15 s to each of walks 1 and 3.
 
 The merge check can compare the three coverage tallies with the number of
 `accept` and `run` cases in the manifest. Each job should spend at most 25 s
@@ -44,9 +46,9 @@ capacity. To use the available capacity, place the recorded slow tests
 longest first, accounting for the repair work already assigned to part 2,
 then cycle the remaining ordinary tests by sorted name.
 
-The source for placement is the full gate result of work 1522 at engine
-record 217. These queries give the input rows and the repair group's starting
-cost, respectively.
+The source for placement is [Gate run 50515497724](https://github.com/Ming-Research/Whitefoot/actions/runs/50515497724),
+the full gate result of work 1522 at engine record 217. These queries give
+the input rows and the repair group's starting cost, respectively.
 
 ```sql
 SELECT e.name, t.millis
@@ -65,9 +67,8 @@ Exclude the named corpus readers from the first result because they already
 belong to part 1. That leaves 59 tests totaling 357.780 s. The 45 repair
 tests in the second result total 121.391 s. These are sums of elapsed
 per-test times, which include overlapping execution and shared
-initialization waits. They are estimates of relative load. A test whose
-recorded name is gone still leaves the runner free to schedule every listed
-name through the ordinary selection rule.
+initialization waits. They estimate relative load. The libtest listing
+determines which tests run. A stale duration affects only their placement.
 
 Parts 2 through 4 average about 299 s on EPYC 7763 if the two observations
 of part 4 count together as one part: `(322 + 306 + (286 + 251) / 2) / 3`.

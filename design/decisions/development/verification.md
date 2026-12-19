@@ -243,7 +243,8 @@ On Linux the gate runs the unit group as four parts and the corpus group as five
 
 ### decision unit-parts-keep-readers-of-shared-results-together
 Linux unit parts require and group shared readers, place slow ordinary tests longest first on the lightest eligible part by recorded time, and cycle the rest by name.
-- replaced: Cycling all ordinary tests by sorted name was on main; recorded test times account for the repair setup that had pushed part 2 above five minutes (data: `research/investigations/test-economy/corpus-walk-and-unit-part-balance.md`).
+- replaced: Cycling all ordinary tests by sorted name was on main; the architect changed it for the owner, because the repair part exceeded five minutes when it also received slow ordinary tests (data: `research/investigations/test-economy/corpus-walk-and-unit-part-balance.md`).
+- rejected: An agent proposed cycling ordinary tests only through parts 3 and 4; the architect rejected it for the owner, because the extra work could put them past the corpus readers on slow hosts (data: `research/investigations/test-economy/corpus-walk-and-unit-part-balance.md`).
 - replaced: Round robin over all sorted test names was on main; the architect changed it for the owner, because separate processes repeated setup and grouping the readers cut both the longest part and total machine time (data: `research/investigations/test-economy/merge-jobs.md`).
 
 ### decision final-gate-job-retries-github-queries
