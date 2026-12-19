@@ -43,6 +43,7 @@ theorem ovStep_rowStep (o : Option Sel) (s : RowStep) :
   | none => rfl
   | some sel => cases sel <;> cases s <;> rfl
 
+omit [DecidableEq Ty] in
 theorem fold_rowSteps (steps : List RowStep) (o : Option Sel) :
     (steps.map RowStep.toStepR).foldl (ovStep tc val st) o = rowSels steps o := by
   induction steps generalizing o with
@@ -77,6 +78,7 @@ private theorem fold_none (f : Sel → StepR Ty → Option Sel) :
   | [] => rfl
   | _ :: rest => fold_none f rest
 
+omit [DecidableEq Ty] in
 /-- A formation's steps select what `selStep`'s do where they succeed. -/
 private theorem fold_formation :
     ∀ (steps : List (StepR Ty)) (o : Option Sel) (sel : Sel),

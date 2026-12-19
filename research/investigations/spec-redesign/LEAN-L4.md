@@ -6509,11 +6509,23 @@ gives each reference argument's value as the selection of its path by
 alike on the same selection in either frame, including where it fails on
 selected elements. A later write is under an entry place by
 `WritesUnderRow`, and entry places change only at a self transfer, from
-temporaries the row prepared. The owner chose this statement for #1148.
-It changes the statement of `CallAliasing` and the search in
-`waitingAt`, and with it `SegmentCall`'s second witness no longer
-depends on the boundaries. On main at `0502c09ec` no Lean proof reads
-`CallAliasing` yet.
+temporaries the row prepared. The owner chose this statement for #1148,
+which changed the statement of `CallAliasing` and the search in
+`waitingAt`. On main at `0502c09ec` no Lean proof reads `CallAliasing`
+yet.
+
+On `72ff903f4`, [run 50495042048](https://github.com/Ming-Research/Whitefoot/actions/runs/50495042048)
+passed the check `proof` with `OwnProofs/CallCover.lean`, the restated
+statement and its pin. There `waitingAt` searches each write among the
+places the call recorded along the run selected at the call. Under both
+the fixed and the moving table, `SegmentCall`'s two writes are covered
+at the call, while `witnesses true`, the search in the store before the
+write, still gives `(true, false)`. The same tree with the search moved
+back to the store before the write
+([run 50495042401](https://github.com/Ming-Research/Whitefoot/actions/runs/50495042401)
+on `77b09b0cc`) failed that expectation alone, the moving table giving
+`(true, false)`. So the second witness no longer depends on the
+boundaries.
 
 ## Realization at the event that selects a place (#1113)
 
