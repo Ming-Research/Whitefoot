@@ -10,6 +10,17 @@ retired, and carry an `Owner-approved:` line, a field since retired.
 Nodes: compiler/ir, development/measurements
 
 Summary: The compiler emits the rewrites of each function's analysis phase. The decision the-ir-has-an-analysis-phase reflects the switch and debug-assertion-builds-compare-the-rewrites-with-lowering is retired with the comparator. The decision the-run-phase-is-rewritten-in-steps adds a final numbering pass and records why the architect rejected keeping unused ids and reordering slots in the backend. The new decision generation-builds-the-analysis-phase-again records the cost of passing the checker's form to generation. The decision compiler-build-is-measured-on-the-downstream-programs adds Snowghost's layout oracle and records why the architect rejected a one-off timing on hosted machines.
+## 2026-12-19 L3's scope proof takes raw exchange operand types as a premise
+
+Nodes: language/soundness-proof
+
+Summary: In #1270 the architect chose for the owner to state the types of `swap` operands written as function arguments as an open shared statement, which the argument expansion proofs prove, so the scope proof can be delivered now (question raw-exchanges, decision l3-scope-takes-raw-exchange-operand-types). The decision records the alternative of proving the correspondence between written and expanded arguments in the scope work.
+
+## 2026-12-15 L3 reads placement reports on the original unit and checks interface types before proving completion
+
+Nodes: language/soundness-proof
+
+Summary: In #1270 the architect chose to transfer the original program's TYPE-9 reports once in the module verdict proof so the scope proof can reuse them (question module-reports, decision l3-scope-uses-original-module-reports). An operation returned a free parameter and a prelude signature supplied an incomplete type. The architect chose to require valid interface types for the sufficient-fuel proof (question walk-domain, decision entry-walk-completion-uses-typed-interfaces). The decisions record the alternatives of duplicating the transfer and proving completion separately for malformed types.
 ## 2026-12-19 Part L4's part 4 is split in four, and only a self-tail call's node leaves prepared references
 
 Nodes: language/soundness-proof
