@@ -201,7 +201,8 @@ theorem emit (m : Machine P) (s : StrandId) (ks : List EvKind)
     (ok : ∀ k ∈ ks, Checks W k) : Emits (m.originOf s) W m.trace (m.emit s ks).trace := by
   unfold Machine.emit
   split
-  · refine ⟨ks.map (fun k => ⟨s, k, m.originOf s⟩), by simp, ?_⟩
+  · refine ⟨ks.map (fun k => ({ strand := s, kind := k, origin := m.originOf s } : Event)),
+      by simp, ?_⟩
     intro e he
     obtain ⟨k, hk, rfl⟩ := List.mem_map.mp he
     exact ⟨rfl, ok k hk⟩
