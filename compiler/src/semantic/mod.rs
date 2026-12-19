@@ -855,12 +855,11 @@ pub enum SemanticIssueKind {
         /// Exact restructuring required by PROV-6.
         mechanical_fix: String,
     },
-    /// [PROV-6] a consume of a proper sub-place of a value linear in this
-    /// scope, with no commit reinitializing that sub-place.
+    /// [PROV-6] a consume through a nodrop owner or leaving a linear part.
     LinearValuePartiallyConsumed {
-        /// The nominal whose `linear` declaration created the obligation.
+        /// The declaration or bound that withholds drop.
         obligation: String,
-        /// The residual the consume would abandon.
+        /// The enclosing type or unselected part the consume would abandon.
         residual: String,
         /// Exact restructuring required by PROV-6.
         mechanical_fix: &'static str,

@@ -381,7 +381,7 @@ RowPrefixCorrespondence L4 open
 # Part 5c4d, OwnProofs/Interface.lean and OwnProofs/RowEdit.lean.
 # The access proof takes RowEditWalk as a premise.
 RowBindingShares L4 open
-RowEditWalk L4 open
+RowEditWalk L4 proved RowEdit.rowEditWalk
 RowEditShares L4 open
 # Part 5c4e, OwnProofs/RowShares.lean
 RowSharingInduction L4 open
