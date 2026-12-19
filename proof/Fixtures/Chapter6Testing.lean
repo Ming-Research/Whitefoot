@@ -1491,19 +1491,24 @@ open Kernel.L3 in
 
 -- FN-2 condition 1 locates the missing const at the type that writes
 -- the instantiation. DIAG-4 gives one rejection for this occurrence.
-private def checkCapSite (inner : String) (extra : List ItemView) (site : Site) : IO Unit := do
+-- The module beside `struct Cap<const n: u64> {}` gives one such
+-- report at each site, in order, and no other FN-2 report.
+private def checkCapReports (items : List ItemView) (sites : List Site) : IO Unit := do
   let cap : DeclView := {
     kind := .struct, name := "Cap", site := cat 2 30, header := { generics := [nU64] } }
+  let p := constructed (.decl cap :: items)
+  let reports := (moduleStaged fixtureParams l3Fixture p bundleModule).filterMap fun (stage, r) =>
+    if r.rule == "FN-2" then some (stage, r.site, r.payload.head?) else none
+  let expected := sites.map fun s => (Stage.semantic, s, some "condition 1")
+  unless reports == expected do
+    throw (IO.userError s!"Expected {reprStr expected}\nGot {reprStr reports}")
+
+private def checkCapSite (inner : String) (extra : List ItemView) (site : Site) : IO Unit := do
   let holder : DeclView := {
     kind := .struct, name := "Holder", site := cat 32 70,
     fields := [{ name := "item", ty := tyN "Option" [tyN inner], site := cat 48 66 }],
     argumentSites := [((0, 0), { argument := cat 54 65 }), ((0, 1), { argument := cat 61 64 })] }
-  let p := constructed ([.decl cap, .decl holder] ++ extra)
-  let reports := (moduleStaged fixtureParams l3Fixture p bundleModule).filterMap fun (stage, r) =>
-    if r.rule == "FN-2" then some (stage, r.site, r.payload.head?) else none
-  let expected := [(Stage.semantic, site, some "condition 1")]
-  unless reports == expected do
-    throw (IO.userError s!"Expected {reprStr expected}\nGot {reprStr reports}")
+  checkCapReports (.decl holder :: extra) [site]
 
 -- In Option<Cap>, only Cap fails.
 #eval checkCapSite "Cap" [] (cat 61 64)
@@ -1515,6 +1520,31 @@ private def checkCapSite (inner : String) (extra : List ItemView) (site : Site) 
   let b := { bindingView "Arg" "I" [tyN "Cap"] [] (cat 92 116) with
     argumentSites := [((0, 0), { argument := cat 106 112 }), ((0, 1), { argument := cat 108 111 })] }
   checkCapSite "Arg" [.decl i, .decl b] (cat 108 111)
+
+-- A function's parameter and result types are header roots 0 and 1
+-- of its written applications, as a field's is.
+private def capFn (params results : List Param) (sites : List ((Nat × Nat) × ArgumentSites)) :
+    DeclView := {
+  kind := .func, name := "f", body := true, site := cat 32 70,
+  header := { params, results, row := [.lit "pure"] }, argumentSites := sites }
+
+-- `fn f(x: Cap)`: the report is at the written `Cap`, not at `f`.
+#eval checkCapReports [.decl (capFn [{ name := "x", ty := tyN "Cap" }] []
+  [((0, 0), { argument := cat 43 46 })])] [cat 43 46]
+
+-- `fn f() -> r: Cap`: likewise at the result's `Cap`.
+#eval checkCapReports [.decl (capFn [] [{ name := "r", ty := tyN "Cap" }]
+  [((0, 0), { argument := cat 50 53 })])] [cat 50 53]
+
+-- `fn f(x: Option<Arg>)` with `binding Arg : I<Cap> {}`: only the
+-- binding writes `Cap`, so `f` gets no report of its own.
+#eval show IO Unit from do
+  let i := ifaceView "I" [] (cat 72 90) [{ name := "T" }]
+  let b := { bindingView "Arg" "I" [tyN "Cap"] [] (cat 92 116) with
+    argumentSites := [((0, 0), { argument := cat 106 112 }), ((0, 1), { argument := cat 108 111 })] }
+  let f := capFn [{ name := "x", ty := tyN "Option" [tyN "Arg"] }] []
+    [((0, 0), { argument := cat 43 54 }), ((0, 1), { argument := cat 50 53 })]
+  checkCapReports [.decl f, .decl i, .decl b] [cat 108 111]
 
 -- FN-2 compares kinds in order. The key separates types from consts,
 -- so it cannot distinguish these two orders inside a nominal argument.
