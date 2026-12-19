@@ -295,10 +295,10 @@ impl Problem {
         alternatives
     }
 
-    /// The alternatives where the instance of `clause` at `tuple` holds: for
-    /// every conclusion, a premise fails or the conclusion holds.
-    pub(crate) fn instance_holds(&mut self, clause: &Clause, tuple: &[Lin]) -> Vec<Vec<Literal>> {
-        let mut alternatives = vec![Vec::new()];
+    /// The instance holds if, for each conclusion, some premise fails
+    /// or the conclusion holds. Keep one choice per conclusion so forming
+    /// the problem never multiplies independent alternatives.
+    pub(crate) fn hold_instance(&mut self, clause: &Clause, tuple: &[Lin]) {
         for rule in self.instance(clause, tuple) {
             let mut cases = rule
                 .guards
@@ -306,19 +306,9 @@ impl Problem {
                 .flat_map(Literal::negation)
                 .map(|negated| vec![negated])
                 .collect::<Vec<_>>();
-            cases.push(rule.conclusions.clone());
-            alternatives = alternatives
-                .iter()
-                .flat_map(|left: &Vec<Literal>| {
-                    cases.iter().map(move |right| {
-                        let mut both = left.clone();
-                        both.extend(right.iter().cloned());
-                        both
-                    })
-                })
-                .collect();
+            cases.push(rule.conclusions);
+            super::problem::hold(self, cases, true);
         }
-        alternatives
     }
 
     /// Step 1 over the clauses, then the ceiling the problem exceeds, if

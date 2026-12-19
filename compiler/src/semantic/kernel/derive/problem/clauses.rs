@@ -35,15 +35,59 @@ use crate::semantic::model::{CheckedMeasure, CheckedType, MeasureCell};
 pub(crate) type RangeClauses = (Vec<Clause>, Vec<(Clause, Vec<Lin>)>);
 
 impl Former<'_, '_> {
+    /// [PRF-1] the first repetition among named range steps. Compare the
+    /// substituted rules, so different declarations and different binders
+    /// can still state one instance. All steps share the same atom table.
+    pub(crate) fn repeated_instance(
+        mut self,
+        steps: &[(usize, &Instance)],
+    ) -> Result<Option<(usize, usize)>, StateFailure> {
+        let mut formed = Vec::new();
+        for &(index, instance) in steps {
+            if let Some((clause, tuple)) = self.instance_goal(instance)? {
+                formed.push((index, clause, tuple));
+            }
+        }
+        let mut seen = std::collections::BTreeMap::new();
+        for (index, clause, tuple) in formed {
+            let mut rules = self
+                .problem
+                .instance(&clause, &tuple)
+                .into_iter()
+                .map(|mut rule| {
+                    rule.guards.sort_unstable();
+                    rule.guards.dedup();
+                    (rule.guards, rule.conclusions)
+                })
+                .collect::<Vec<_>>();
+            rules.sort_unstable();
+            rules.dedup();
+            if let Some(first) = seen.insert(rules, index) {
+                return Ok(Some((first, index)));
+            }
+        }
+        Ok(None)
+    }
+
     /// The state's range clauses and the instances the facts state, over
     /// the problem's atoms, each under the conditions of the joins that guard
     /// it.
     pub(crate) fn range_clauses(&mut self) -> Result<RangeClauses, StateFailure> {
         let mut clauses = Vec::new();
-        for (guards, clause, at, roots) in std::mem::take(&mut self.range_facts) {
-            if let Some(clause) = self.guarded_clause(&guards, &clause, at, &roots)? {
-                clauses.push(clause);
+        for fact in std::mem::take(&mut self.range_facts) {
+            let Some(mut clause) = self.guarded_clause(&fact.guards, &fact.clause, fact.at, &fact.roots)? else {
+                continue;
+            };
+            if let Some(route) = fact.route {
+                let Some((alternatives, _)) = self.plain(&route)? else {
+                    return Err(StateFailure("a routed range clause needs a result selection".to_owned()));
+                };
+                let [selection] = alternatives.as_slice() else {
+                    return Err(StateFailure("a result selection must name one variant".to_owned()));
+                };
+                clause.guards.extend(selection.iter().map(literal_template));
             }
+            clauses.push(clause);
         }
         let mut instances = Vec::new();
         for (guards, instance) in std::mem::take(&mut self.instances) {
@@ -149,6 +193,10 @@ impl Former<'_, '_> {
         Ok(match relation {
             Relation::True if positive => Some(Vec::new()),
             Relation::False if !positive => Some(Vec::new()),
+            Relation::True | Relation::False => Some(vec![TemplateLiteral {
+                lin: Template::constant(Num::ONE),
+                rel: Rel::Le,
+            }]),
             Relation::Not(inner) => self.literals(at, roots, inner, !positive)?,
             Relation::And(parts) if positive => {
                 let mut all = Vec::new();
@@ -293,6 +341,17 @@ impl Former<'_, '_> {
         {
             return Ok(None);
         }
+        // A payload's definedness and a selection of its variant must
+        // compare the very same tag, including below a bound subscript.
+        let mut untagged;
+        let tag = read.steps.last() == Some(&ReadStep::Tag);
+        let read = if tag {
+            untagged = read.clone();
+            untagged.steps.pop();
+            &untagged
+        } else {
+            read
+        };
         let indexes = read
             .steps
             .iter()
@@ -305,9 +364,10 @@ impl Former<'_, '_> {
             return Ok(None);
         };
         if indexes.is_empty() {
-            return Ok(Some(lin_template(&self.lin(AtomKey::Value(value))?)));
+            let key = if tag { AtomKey::Tag(value) } else { AtomKey::Value(value) };
+            return Ok(Some(lin_template(&self.lin(key)?)));
         }
-        let Some((base, path)) = self.read_base(0, false, value) else {
+        let Some((base, path)) = self.read_base(0, tag, value) else {
             return Ok(None);
         };
         // The read's own subscripts are the last of its path's; those before

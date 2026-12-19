@@ -46,7 +46,7 @@ use super::super::model::{
 };
 use super::expressions::calls::{conversion_mode, named_float_operation, named_integer_operation};
 use super::generics::GenericParameter;
-use super::super::postcondition::{CheckedPostconditionSelector, PayloadRoute};
+use super::super::postcondition::CheckedPostconditionSelector;
 use super::{
     CheckContext, CheckStop, Checker, FunctionContext, FunctionSignature, LocalBinding,
     PreludeType, TypeContext,
@@ -183,14 +183,13 @@ impl Checker<'_, '_> {
     }
 
     /// [`Self::shadow_relation`], where a contract's relation is kept in the
-    /// unit's contract table for the new checker's sources: keyed by `key`,
-    /// a postcondition's block, route and result ordinal, or else by the
-    /// node it is formed at.
-    fn shadow_contract(
+    /// unit's contract table for the new checker's sources. Every
+    /// postcondition keeps its selector, including a range postcondition.
+    pub(super) fn shadow_contract(
         &self,
         site: RelationSite<'_>,
         node: NodeId,
-        key: Option<(crate::NodePath, Option<PayloadRoute>, u32)>,
+        selector: Option<&CheckedPostconditionSelector>,
     ) -> Option<Shadow> {
         let draft = self.types.declarations.rule_set() == crate::RuleSet::Draft;
         let recording = recording::active();
@@ -207,7 +206,7 @@ impl Checker<'_, '_> {
             )
         };
         let new = formed_at(&site);
-        self.keep_contract(&site, node, key, &new);
+        self.keep_contract(&site, node, selector, &new);
         let draft = if draft && self.at_symbolic_instance(&site) {
             self.draft_rejection(site.site, &new)
         } else {
@@ -256,25 +255,24 @@ impl Checker<'_, '_> {
     }
 
     /// Keeps a contract's or an invariant's relation `new`, formed at
-    /// `node`, in the unit's contract table, keyed by `key` where it is
+    /// `node`, in the unit's contract table, keyed by `selector` where it is
     /// given: a function's under its id, a type invariant's under the type
     /// its binder is a value of [REL-3].
     fn keep_contract(
         &self,
         site: &RelationSite<'_>,
         node: NodeId,
-        key: Option<(crate::NodePath, Option<PayloadRoute>, u32)>,
+        selector: Option<&CheckedPostconditionSelector>,
         new: &Result<Formed<Read>, FormationFailure>,
     ) {
         let tree = &self.types.declarations.tree;
         let Ok(path) = tree.path(node) else {
             return;
         };
-        let (node_path, route, ordinal) = key.unwrap_or_else(|| (path.clone(), None, 0));
         let contract = |result_list: bool| Contract {
-            node: node_path.clone(),
-            route,
-            ordinal,
+            node: selector.map_or(path, |selector| &selector.block).clone(),
+            route: selector.and_then(|selector| selector.route),
+            ordinal: selector.map_or(0, |selector| selector.ordinal),
             result_list,
             spelling: relation_spelling(tree, node),
             formed: new.clone().map_err(|failure| format!("{failure:?}")),
@@ -552,7 +550,7 @@ impl Checker<'_, '_> {
                 binder: None,
             },
             expression,
-            Some((selector.block.clone(), selector.route, selector.ordinal)),
+            Some(selector),
         )
     }
 }

@@ -21,6 +21,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use super::super::relation::recording::{FormationRecord, Site};
 use super::super::relation::{FormationFailure, Formed, Operand, Read, WrittenComparison};
 use super::{Multiplicity, Named, Premise, Step};
+use crate::semantic::model::NominalId;
 use crate::{DeclarationId, NodePath};
 
 /// One local invariant's certificate, as written.
@@ -57,9 +58,8 @@ pub(crate) enum WrittenPremise {
         values: Result<Vec<Operand>, FormationFailure>,
         /// The node of the range fact the lexical lookup found.
         lexical: Option<NodePath>,
-        /// The struct the first value's type instantiates, where that type
-        /// is a struct's instance [FN-2].
-        first_type: Option<DeclarationId>,
+        /// The first value's struct declaration and its instance [FN-2].
+        first_type: Option<(DeclarationId, NominalId)>,
     },
     Retired(Retired),
     /// A step the recorder could not read, and why: the compiler's gap.
@@ -96,7 +96,12 @@ pub(crate) trait Lookups {
     /// The invariant named `name` that the struct `declaration` declares,
     /// formed over its binder as the parameter 0, or why it is not formed;
     /// `None` where it declares none of that name.
-    fn type_invariant(&self, name: &str, declaration: DeclarationId) -> Option<Result<Formed<Read>, String>>;
+    fn type_invariant(
+        &self,
+        name: &str,
+        declaration: DeclarationId,
+        nominal: NominalId,
+    ) -> Option<Result<Formed<Read>, String>>;
 }
 
 impl WrittenCertificate {
@@ -132,9 +137,12 @@ impl WrittenCertificate {
                             lookups
                                 .range_fact(node)
                                 .filter(|formed| matches!(formed, Formed::Forall(_)))
+                                .map(|formed| (node.clone(), formed))
                                 .ok_or_else(|| "the new formation formed no range fact for the name".to_owned())
                         }),
-                        by_type: first_type.and_then(|declaration| lookups.type_invariant(name, declaration)),
+                        by_type: first_type.and_then(|(declaration, nominal)| {
+                            lookups.type_invariant(name, declaration, nominal)
+                        }),
                     }),
                 };
                 Ok(Step {
@@ -159,7 +167,12 @@ impl Lookups for Recorded<'_> {
         formed(self.relations, &[Site::Requires, Site::HeaderInvariant], node)
     }
 
-    fn type_invariant(&self, name: &str, declaration: DeclarationId) -> Option<Result<Formed<Read>, String>> {
+    fn type_invariant(
+        &self,
+        name: &str,
+        declaration: DeclarationId,
+        _nominal: NominalId,
+    ) -> Option<Result<Formed<Read>, String>> {
         self.records.type_lookup(name, Some(declaration), self.relations)
     }
 }
@@ -236,14 +249,6 @@ pub(crate) fn record_certificate(certificate: WrittenCertificate) {
 
 pub(crate) fn record_type_invariant(name: TypeInvariantName) {
     with_sink(|records| records.type_invariants.push(name));
-}
-
-/// `read` over the records of this thread's recording, where a test
-/// records.
-pub(crate) fn with_records<T>(read: impl FnOnce(&Records) -> T) -> Option<T> {
-    let Sink(records) = current()?;
-    let records = records.lock().unwrap_or_else(PoisonError::into_inner);
-    Some(read(&records))
 }
 
 /// Why a certificate is not posed to the new checker.

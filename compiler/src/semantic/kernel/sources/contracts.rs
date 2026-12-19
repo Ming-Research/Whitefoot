@@ -141,19 +141,16 @@ impl ContractTable {
         &self,
         name: &str,
         declaration: DeclarationId,
+        nominal: NominalId,
     ) -> Option<Result<FormedRelation<Read>, String>> {
         let named = self
             .invariant_names
             .iter()
             .find(|named| named.declaration == declaration && named.name == name)?;
-        // Every instance of the struct declares the invariant at one node,
-        // substituted [FN-2]; the instance of the least type is read.
-        let mut nominals = self.invariants.keys().copied().collect::<Vec<_>>();
-        nominals.sort_unstable();
+        // [FN-2] Use the invariant substituted for the first value's type.
         Some(
-            nominals
+            self.invariants(nominal)
                 .iter()
-                .flat_map(|nominal| self.invariants(*nominal))
                 .find(|contract| contract.node == named.node)
                 .ok_or_else(|| "the new formation formed no invariant for the name".to_owned())
                 .and_then(|contract| contract.formed.clone()),
@@ -219,8 +216,13 @@ impl Lookups for TableLookups<'_> {
             .and_then(|contract| contract.formed.clone().ok())
     }
 
-    fn type_invariant(&self, name: &str, declaration: DeclarationId) -> Option<Result<FormedRelation<Read>, String>> {
-        self.table.type_invariant(name, declaration)
+    fn type_invariant(
+        &self,
+        name: &str,
+        declaration: DeclarationId,
+        nominal: NominalId,
+    ) -> Option<Result<FormedRelation<Read>, String>> {
+        self.table.type_invariant(name, declaration, nominal)
     }
 }
 
@@ -521,6 +523,7 @@ pub(crate) fn range_requirements(walk: &Walk<'_>, state: &mut State<'_>, at: Poi
             state.add(
                 at,
                 Fact::Clause {
+                    lexical: Some(contract.node.clone()),
                     clause: clause.clone(),
                     at,
                     roots: Vec::new(),
@@ -776,6 +779,7 @@ pub(crate) fn deliver(
             }
             Ok(FormedRelation::Forall(clause)) => match clause_roots(state, &binder, clause)? {
                 Ok(roots) => Fact::Clause {
+                    lexical: None,
                     clause: clause.clone(),
                     at: after,
                     roots,

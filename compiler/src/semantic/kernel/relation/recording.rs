@@ -137,15 +137,3 @@ pub(crate) fn record(record: FormationRecord) {
             .push(record);
     }
 }
-
-/// The relation this thread's recording last formed at `site` at `node`.
-pub(crate) fn formed_at(site: Site, node: &NodePath) -> Option<Formed<Read>> {
-    let Sink(records) = current()?;
-    let records = records.lock().unwrap_or_else(PoisonError::into_inner);
-    records
-        .all
-        .iter()
-        .rev()
-        .find(|record| record.site == site && record.node.as_ref() == Some(node))
-        .and_then(|record| record.new.clone().ok())
-}

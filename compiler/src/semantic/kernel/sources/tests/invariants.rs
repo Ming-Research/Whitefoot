@@ -1135,7 +1135,7 @@ fn a_range_header_invariant_is_a_member_of_its_loops_batch() {
         assert_eq!(
             facts.iter().any(|fact| matches!(
                 fact,
-                Fact::Clause { clause, at, roots } if *clause == built && *at == at_header && roots.is_empty()
+                Fact::Clause { clause, at, roots, lexical: Some(_) } if *clause == built && *at == at_header && roots.is_empty()
             )),
             !base_open,
             "the range member is a clause of the header's values once the base batch is derived: {facts:?}"

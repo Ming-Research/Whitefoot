@@ -72,7 +72,7 @@ pub(crate) struct Judgment {
 }
 
 /// Derives `goal` at `point` [DER-1], the shortcut tried first.
-#[cfg_attr(not(test), expect(dead_code, reason = "the derivation's tests and recording judge a relation at a point; the checker judges through the fact sources' adapter"))]
+#[cfg_attr(not(test), expect(dead_code, reason = "the derivation's tests judge a relation at a point; the checker judges through the fact sources' adapter"))]
 pub(crate) fn judge(state: &mut State<'_>, point: Point, goal: &Relation<ValueId>) -> Result<Judgment, StateFailure> {
     judge_with(state, point, &[], goal, Shortcuts::On)
 }
@@ -248,14 +248,10 @@ fn close(mut former: Former<'_, '_>, closing: Closing) -> Result<Formed, StateFa
         let rules = base.instance(clause, tuple);
         base.rules.extend(rules);
     }
-    let (negated, held) = match closing {
-        Closing::Alone => (vec![Vec::new()], None),
-        Closing::Sides((negated, held)) => (negated, Some(held)),
-        Closing::Instance(clause, tuple) => {
-            let negated = base.instance_fails(&clause, &tuple);
-            let held = base.instance_holds(&clause, &tuple);
-            (negated, Some(held))
-        }
+    let negated = match &closing {
+        Closing::Alone => vec![Vec::new()],
+        Closing::Sides((negated, _)) => negated.clone(),
+        Closing::Instance(clause, tuple) => base.instance_fails(clause, tuple),
     };
     let mut negation = base.clone();
     hold(&mut negation, negated.clone(), true);
@@ -266,11 +262,18 @@ fn close(mut former: Former<'_, '_>, closing: Closing) -> Result<Formed, StateFa
     }
     // The goal's own literals select other reads, so the problem where it
     // holds forms its own instances; one over the ceiling refutes nothing.
-    let affirmed = held.and_then(|held| {
-        let mut affirmed = base;
-        hold(&mut affirmed, held, true);
-        affirmed.instantiate(&clauses).ok().map(|_| affirmed)
-    });
+    let affirmed = match closing {
+        Closing::Alone => None,
+        Closing::Sides((_, held)) => {
+            hold(&mut base, held, true);
+            Some(base)
+        }
+        Closing::Instance(clause, tuple) => {
+            base.hold_instance(&clause, &tuple);
+            Some(base)
+        }
+    }
+    .and_then(|mut problem| problem.ceiling(&clauses).is_none().then_some(problem));
     Ok(Formed::Problems(Box::new(Problems {
         negation,
         affirmed,

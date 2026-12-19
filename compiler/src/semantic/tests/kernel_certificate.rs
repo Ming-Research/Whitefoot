@@ -29,7 +29,7 @@ use crate::semantic::kernel::sources::{Goal, Slot, Sources};
 use crate::semantic::kernel::state::recording::{KeptForm, Recording};
 use crate::semantic::kernel::state::values::ValueId;
 use crate::semantic::kernel::state::{Point, State};
-use crate::semantic::model::{CheckedType, IntegerType};
+use crate::semantic::model::{CheckedType, IntegerType, NominalId};
 use crate::{DeclarationId, NodePath};
 
 use super::with_semantics;
@@ -494,7 +494,7 @@ fn named_step(found: &Formed<Read>, lexical: bool, by_type: bool, count: usize) 
                 Operand::Integer(Linear::constant(0), CheckedType::Integer(IntegerType::U64));
                 count
             ]),
-            lexical: lexical.then(|| Ok(found.clone())),
+            lexical: lexical.then(|| Ok((NodePath { components: vec![8] }, found.clone()))),
             by_type: by_type.then(|| Ok(found.clone())),
         }),
     }
@@ -610,24 +610,25 @@ fn a_named_step_whose_lookups_pass_stops_after_the_count() {
 fn the_type_lookup_reads_the_first_value_s_type() {
     let items = "struct Part {\n  value: u64;\n  invariant part_ok(part): part.value <= 10_u64;\n}\n\nstruct Whole {\n  part: Part;\n  count: u64;\n  invariant whole_ok(whole): whole.count <= 5_u64;\n}\n\nfn inner(whole: Whole) -> r: u64 pure {\n  return whole.count;\n}\n\nfn other(part: Part) -> r: u64 pure {\n  return part.value;\n}\n";
     let fixture = fixture(items, "inner");
-    let declaration = |name: &str| {
+    let declaration = |name: &str, ty: &str| {
+        let nominal = fixture.kept.nominals.iter().find(|item| item.name == ty).expect("the struct type");
         fixture
             .certificates
             .type_invariants
             .iter()
             .find(|declared| declared.name == name)
-            .map(|declared| declared.declaration)
+            .map(|declared| (declared.declaration, nominal.id))
             .unwrap_or_else(|| panic!("{name} is recorded"))
     };
     // The lookup the walk reads, the unit's contract table's, and the one
     // over a test's recording agree.
-    let lookup = |name: &str, first: Option<DeclarationId>| {
-        let table = first.and_then(|declaration| fixture.kept.contracts.type_invariant(name, declaration));
-        let recorded = fixture.certificates.type_lookup(name, first, &fixture.relations);
+    let lookup = |name: &str, first: Option<(DeclarationId, NominalId)>| {
+        let table = first.and_then(|(decl, ty)| fixture.kept.contracts.type_invariant(name, decl, ty));
+        let recorded = fixture.certificates.type_lookup(name, first.map(|(decl, _)| decl), &fixture.relations);
         assert_eq!(table, recorded, "{name}");
         table
     };
-    let (part, whole) = (declaration("part_ok"), declaration("whole_ok"));
+    let (part, whole) = (declaration("part_ok", "Part"), declaration("whole_ok", "Whole"));
     assert!(matches!(lookup("part_ok", Some(part)), Some(Ok(_))), "{:?}", lookup("part_ok", Some(part)));
     assert!(matches!(lookup("whole_ok", Some(whole)), Some(Ok(_))), "{:?}", lookup("whole_ok", Some(whole)));
     assert_eq!(lookup("part_ok", Some(whole)), None, "a part's invariant on the whole");
@@ -654,10 +655,11 @@ fn the_type_lookup_reads_the_first_value_s_type() {
             other => panic!("a named step: {other:?}"),
         })
         .collect::<Vec<_>>();
-    let [Some(pair), other] = first_types.as_slice() else {
+    let [Some((pair, first)), Some((second_pair, second))] = first_types.as_slice() else {
         panic!("two named steps at a struct's instance: {first_types:?}");
     };
-    assert_eq!(Some(*pair), *other, "`Pair<u64>` and `Pair<u32>` instantiate one struct");
+    assert_eq!(pair, second_pair, "`Pair<u64>` and `Pair<u32>` instantiate one struct");
+    assert_ne!(first, second, "the substitutions select distinct types");
     certificates.type_invariants.push(TypeInvariantName {
         declaration: *pair,
         name: "valid".to_owned(),

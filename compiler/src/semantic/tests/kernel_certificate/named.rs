@@ -133,7 +133,10 @@ fn the_type_lookup_s_instance_reads_its_first_value() {
         .find(|declared| declared.name == "low")
         .expect("`low` is recorded")
         .declaration;
-    let by_type = fixture.kept.contracts.type_invariant("low", declaration);
+    let CheckedType::Nominal(nominal) = fixture.kept.function.parameters[0].ty else {
+        panic!("the first parameter has a struct type");
+    };
+    let by_type = fixture.kept.contracts.type_invariant("low", declaration, nominal);
     assert!(matches!(by_type, Some(Ok(_))), "the table forms `low`: {by_type:?}");
     let function = &fixture.kept.function;
     let low = |first: Root, spelling: &str| {
@@ -174,11 +177,22 @@ fn the_type_lookup_s_instance_reads_its_first_value() {
     assert!(matches!(outcome, Outcome::TargetNotDerived(_)), "another value's instance: {outcome:?}");
     // The constructed value has the same cells as strip. Its field
     // supplies the instance, with no separate requirement about built.
-    let CheckedStatement::Let { binding, .. } = &function.body.as_ref().unwrap()[1] else {
+    let CheckedStatement::Let { binding, .. } = &function.body.as_ref().expect("the body of inner")[1] else {
         panic!("built is the second binding");
     };
     let (outcome, _) = fixture.judge("small", low(Root::Local(*binding), "use low(built, i);"));
     assert_eq!(outcome, Outcome::Holds);
+    // The two binders are distinct values, but substitution produces
+    // the same guarded comparison at the same cell.
+    let (outcome, _) = fixture.judge("small", |steps| {
+        let mut later = steps.clone();
+        low(Root::Parameter(0), "use low(strip, i);")(steps);
+        low(Root::Local(*binding), "use low(built, i);")(&mut later);
+        steps.extend(later);
+    });
+    assert_eq!(prf1(&outcome).condition, Condition::Repeated {
+        earlier: "use low(strip, i);".to_owned(),
+    });
 }
 
 /// A plain type invariant states its comparison at the first value.
@@ -196,8 +210,17 @@ fn inner(part: Part, n: u64) -> r: u64 pure {
   return n;
 }
 ", "inner");
-    let declaration = fixture.certificates.type_invariants.iter().find(|name| name.name == "small").unwrap().declaration;
-    let by_type = fixture.kept.contracts.type_invariant("small", declaration);
+    let declaration = fixture
+        .certificates
+        .type_invariants
+        .iter()
+        .find(|name| name.name == "small")
+        .expect("small is recorded")
+        .declaration;
+    let CheckedType::Nominal(nominal) = fixture.kept.function.parameters[0].ty else {
+        panic!("the first parameter has a struct type");
+    };
+    let by_type = fixture.kept.contracts.type_invariant("small", declaration, nominal);
     assert!(matches!(by_type, Some(Ok(_))));
     let (outcome, _) = fixture.judge("target", |steps| {
         let mut later = steps[0].clone();

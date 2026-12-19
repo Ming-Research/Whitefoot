@@ -32,7 +32,7 @@ pub(crate) mod rejection;
 
 use super::derive::Outcome as Derived;
 use super::derive::number::Num;
-use super::derive::problem::integer_constant;
+use super::derive::problem::{Former, integer_constant};
 use super::relation::{
     Bound, CompareOp, Exact, Formed, FormationFailure, Linear, Operand, OverI128, Read, Relation, Root, Sum, Written,
     WrittenComparison, compare,
@@ -101,7 +101,7 @@ pub(crate) struct Named {
     /// The range fact the lexical lookup found: a range requirement of the
     /// function or a range invariant of an enclosing loop header; `Err`
     /// where the name is found and the new formation formed no fact for it.
-    pub(crate) lexical: Option<Result<Formed<Read>, String>>,
+    pub(crate) lexical: Option<Result<(NodePath, Formed<Read>), String>>,
     /// The invariant the type of the first value declares under that name,
     /// over its binder as the parameter 0, or why it is not formed.
     pub(crate) by_type: Option<Result<Formed<Read>, String>>,
@@ -158,11 +158,11 @@ enum Shape<'s> {
         multiplicity: Option<&'s Multiplicity>,
     },
     /// A named step whose name one lookup found, at as many values as its
-    /// instance takes: what the lookup found, whether it is the type
+    /// instance takes: what the lookup found, the site for a lexical
     /// lookup, and the written values.
     Named {
         found: &'s Formed<Read>,
-        by_type: bool,
+        lexical: Option<&'s NodePath>,
         values: &'s [Operand],
     },
 }
@@ -183,7 +183,8 @@ impl FormedStep {
     /// Whether two steps state one comparison or instance once each is
     /// written as DER-1 writes it, whatever their multiplicities [PRF-1]: a
     /// comparison of integers by its bound, any other comparison by its
-    /// formed relation, and an instance by its fact and values.
+    /// formed relation. Range steps are also compared after substitution
+    /// by [`Former::repeated_instance`].
     fn repeats(&self, earlier: &Self) -> bool {
         match (&self.bound, &earlier.bound) {
             (Some(bound), Some(other)) => bound == other,
@@ -263,10 +264,7 @@ fn shapes(steps: &[Step]) -> Result<Vec<Shape<'_>>, Fault> {
                     multiplicity: multiplicity.as_ref(),
                 })
             }
-            Premise::Named(named) => {
-                let (found, by_type, values) = lookup(step, named)?;
-                Ok(Shape::Named { found, by_type, values })
-            }
+            Premise::Named(named) => lookup(step, named),
             Premise::Unread(why) => Err(Fault::Unsupported(format!("the step {} is not read: {why}", step.spelling))),
         })
         .collect()
@@ -325,15 +323,29 @@ pub(crate) fn judge(
                 bound,
                 multiplicity,
             } => on_values(state, point, relation, *bound, *multiplicity),
-            Shape::Named { found, by_type, values } => named(state, point, found, *by_type, values),
+            Shape::Named { found, lexical, values } => named(state, point, found, *lexical, values),
         };
         match step {
             Ok(step) => formed.push(step),
             Err(fault) => return Ok(fault.outcome()),
         }
     }
+    let instances = formed
+        .iter()
+        .enumerate()
+        .filter_map(|(index, step)| match &step.claim {
+            Claim::Instance(instance) => Some((index, instance)),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    let repeated = if instances.len() > 1 {
+        Former::new(state, point).repeated_instance(&instances)?
+    } else {
+        None
+    };
     for (later, step) in formed.iter().enumerate() {
-        if let Some(earlier) = formed[..later].iter().position(|other| step.repeats(other)) {
+        let by_instance = repeated.and_then(|(first, second)| (second == later).then_some(first));
+        if let Some(earlier) = by_instance.or_else(|| formed[..later].iter().position(|other| step.repeats(other))) {
             return Ok(rejected(Prf1 {
                 node: steps[later].node.clone(),
                 step: Some(steps[later].spelling.clone()),
@@ -515,7 +527,7 @@ fn named(
     state: &mut State<'_>,
     point: Point,
     found: &Formed<Read>,
-    by_type: bool,
+    lexical: Option<&NodePath>,
     values: &[Operand],
 ) -> Result<FormedStep, Fault> {
     let mut written = Vec::with_capacity(values.len());
@@ -529,7 +541,22 @@ fn named(
         };
         written.push(value.ok_or_else(|| Fault::Unsupported("the state names no value for a named step's value".to_owned()))?);
     }
-    let claim = if by_type {
+    let claim = if let Some(site) = lexical {
+        let Formed::Forall(clause) = found else {
+            return Err(Fault::Unsupported("the lexical lookup found no range fact".to_owned()));
+        };
+        let Some((at, roots)) = held_clause(state, point, site)? else {
+            return Err(Fault::Unsupported(
+                "the range fact a named step names is no fact of the state at the step".to_owned(),
+            ));
+        };
+        Claim::Instance(Instance {
+            clause: clause.clone(),
+            at,
+            roots,
+            values: written,
+        })
+    } else {
         let Some((first, rest)) = written.split_first() else {
             return Err(Fault::Unsupported("a named step found by its first value's type has no value".to_owned()));
         };
@@ -547,43 +574,35 @@ fn named(
                 values: rest.to_vec(),
             }),
         }
-    } else {
-        let Formed::Forall(clause) = found else {
-            return Err(Fault::Unsupported("the lexical lookup found no range fact".to_owned()));
-        };
-        let Some((at, roots)) = held_clause(state, point, clause)? else {
-            return Err(Fault::Unsupported(
-                "the range fact a named step names is no fact of the state at the step".to_owned(),
-            ));
-        };
-        Claim::Instance(Instance {
-            clause: clause.clone(),
-            at,
-            roots,
-            values: written,
-        })
+    };
+    let bound = match &claim {
+        Claim::Relation(Relation::Atom(super::relation::Atom::Compare(atom))) => Some(Bound {
+            sum: Linear { terms: atom.terms().to_vec(), constant: atom.constant() }.sum(),
+            op: atom.op(),
+        }),
+        _ => None,
     };
     Ok(FormedStep {
         claim,
-        bound: None,
+        bound,
         multiplied: None,
     })
 }
 
-/// Where the state holds the range clause `clause` at `point`, under any
+/// Where the state holds the range fact declared at `site`, under any
 /// join's condition: the point its reads are read at, and its roots.
 fn held_clause(
     state: &mut State<'_>,
     point: Point,
-    clause: &super::relation::RangeClause<Read>,
+    site: &NodePath,
 ) -> Result<Option<(Point, ClauseRoots)>, StateFailure> {
     for fact in state.facts(point)? {
         let mut inner = &fact;
         while let Fact::Guarded { fact, .. } = inner {
             inner = fact.as_ref();
         }
-        if let Fact::Clause { clause: held, at, roots } = inner
-            && held == clause
+        if let Fact::Clause { lexical: Some(held), at, roots, .. } = inner
+            && held == site
         {
             return Ok(Some((*at, roots.clone())));
         }
@@ -929,7 +948,7 @@ fn covers(state: &State<'_>, applications: &[Point], point: Point) -> bool {
 /// A named step's lookups [PRF-2]: its name found by exactly one lookup, at
 /// as many values as the instance takes; what the lookup found, whether it
 /// is the type lookup, and the values.
-fn lookup<'s>(step: &Step, named: &'s Named) -> Result<(&'s Formed<Read>, bool, &'s [Operand]), Fault> {
+fn lookup<'s>(step: &Step, named: &'s Named) -> Result<Shape<'s>, Fault> {
     let mut found_by = Vec::new();
     if named.lexical.is_some() {
         found_by.push(Lookup::Lexical);
@@ -946,9 +965,15 @@ fn lookup<'s>(step: &Step, named: &'s Named) -> Result<(&'s Formed<Read>, bool, 
             repair: vec![repair],
         })))
     };
-    let (found, by_type) = match (&named.lexical, &named.by_type) {
-        (Some(found), None) => (found, false),
-        (None, Some(found)) => (found, true),
+    // A lookup that found a declaration the compiler could not form
+    // reports the compiler's gap, never a missing name.
+    let unsupported = |why: &String| Fault::Unsupported(format!("{}: {why}", named.name));
+    let (found, lexical) = match (&named.lexical, &named.by_type) {
+        (Some(found), None) => {
+            let (site, clause) = found.as_ref().map_err(unsupported)?;
+            (clause, Some(site))
+        }
+        (None, Some(found)) => (found.as_ref().map_err(unsupported)?, None),
         (None, None) => {
             return Err(rejected(
                 None,
@@ -968,14 +993,11 @@ fn lookup<'s>(step: &Step, named: &'s Named) -> Result<(&'s Formed<Read>, bool, 
             ));
         }
     };
-    // A name found whose fact the new formation did not form is the
-    // compiler's gap, never a lookup's failure.
-    let found = found.as_ref().map_err(|why| Fault::Unsupported(format!("{}: {why}", named.name)))?;
     let bound = match found {
         Formed::Plain(_) => 0,
         Formed::Forall(clause) => clause.binders.len(),
     };
-    let takes = bound + usize::from(by_type);
+    let takes = bound + usize::from(lexical.is_none());
     let values = formation(step, named.values.as_ref())?;
     if values.len() != takes {
         return Err(rejected(
@@ -987,7 +1009,7 @@ fn lookup<'s>(step: &Step, named: &'s Named) -> Result<(&'s Formed<Read>, bool, 
             },
         ));
     }
-    Ok((found, by_type, values))
+    Ok(Shape::Named { found, lexical, values })
 }
 
 /// A relation over the values `value` names for its reads; `None` where a

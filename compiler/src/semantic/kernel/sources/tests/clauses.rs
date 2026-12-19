@@ -78,6 +78,7 @@ fn a_guarded_range_clause_holds_only_through_its_arm() {
     let at = return_point(&split.form);
     let (yes, no) = bool_targets(&split.form, None);
     let held = Fact::Clause {
+        lexical: None,
         clause,
         at: point(0, 0),
         roots: Vec::new(),
@@ -125,12 +126,20 @@ fn caller() -> result: u64 pure {
         };
         let mut reads = Vec::new();
         relation_keys(&clause.conclusions[0], &mut reads);
-        let zero = state.constant(IntegerType::U64, 0).unwrap().unwrap();
-        let cell = state.clause_value(at, roots, &[zero], &reads[0]).unwrap().unwrap();
-        let length = state.clause_linear(at, roots, &[zero], &clause.binders[0].1).unwrap().unwrap();
+        let zero = state.constant(IntegerType::U64, 0).expect("constant").expect("a u64");
+        let cell = state
+            .clause_value(at, roots, &[zero], &reads[0])
+            .expect("read")
+            .expect("the payload's first cell");
+        let length = state
+            .clause_linear(at, roots, &[zero], &clause.binders[0].1)
+            .expect("upper bound")
+            .expect("the payload's length");
         let exists = holds(&[(length, 1)], Written::Greater, &[], 0);
         let goal = atom(&[(cell, 1)], Written::LessEqual, &[], 7);
-        let mut judge = |extra: &[Fact]| derive::judge_with(state, at, extra, &goal, Shortcuts::On).unwrap().outcome;
+        let mut judge = |extra: &[Fact]| {
+            derive::judge_with(state, at, extra, &goal, Shortcuts::On).expect("judged").outcome
+        };
         assert!(matches!(judge(std::slice::from_ref(&exists)), Outcome::Open { .. }));
         assert_eq!(judge(&[exists, guard.clone()]), Outcome::Proved);
     });
@@ -157,6 +166,7 @@ fn a_range_clause_with_257_instances_is_over_the_instances_ceiling() {
         .map(|index| element(&mut state, entry, read, index))
         .collect::<Vec<_>>();
     let mut facts = vec![Fact::Clause {
+        lexical: None,
         clause,
         at: entry,
         roots: Vec::new(),

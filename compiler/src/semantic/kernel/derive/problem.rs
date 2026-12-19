@@ -127,6 +127,16 @@ pub(crate) fn hold(problem: &mut Problem, alternatives: Vec<Vec<Literal>>, reach
 /// innermost last.
 type Guards = Vec<(IrBlockId, Vec<usize>)>;
 
+/// The conditions on a range fact are deferred with the clause. Neither
+/// its joins nor the tag of a routed result enter the basis [DER-3].
+struct RangeFact {
+    guards: Guards,
+    route: Option<Fact>,
+    clause: RangeClause<Read>,
+    at: Point,
+    roots: ClauseRoots,
+}
+
 /// A fact with no condition of its own, as the alternatives that hold, and
 /// whether they make the values they name reached.
 type Plain = (Vec<Vec<Literal>>, bool);
@@ -172,7 +182,7 @@ pub(crate) struct Former<'s, 'f> {
     /// Each range clause of the state's facts, with the joins whose
     /// conditions guard it, for step 1 to instantiate once the problem's
     /// reads are known ([`Self::range_clauses`]).
-    range_facts: Vec<(Guards, RangeClause<Read>, Point, ClauseRoots)>,
+    range_facts: Vec<RangeFact>,
     /// Each instance a fact states at written values [PRF-2], with the joins
     /// whose conditions guard it.
     instances: Vec<(Guards, Instance)>,
@@ -490,18 +500,24 @@ impl<'s, 'f> Former<'s, 'f> {
             guards.push((*join, excluded.clone()));
             inner = fact.as_ref();
         }
+        let (body, route) = match inner {
+            Fact::When { guard, fact } => (fact.as_ref(), Some(guard.as_ref())),
+            _ => (inner, None),
+        };
+        if let Fact::Clause { clause, at, roots, .. } = body {
+            self.range_facts.push(RangeFact {
+                guards,
+                route: route.cloned(),
+                clause: clause.clone(),
+                at: *at,
+                roots: roots.clone(),
+            });
+            return Ok(());
+        }
         let (alternatives, reaches) = match inner {
             Fact::When { guard, fact } => return self.when(&guards, guard, fact),
             Fact::Family { when, then } => {
                 self.families.push((guards, when.clone(), then.clone()));
-                return Ok(());
-            }
-            // A range clause is a fact step 1 instantiates at the reads of
-            // the whole problem [DER-1], and an instance one it forms at its
-            // written values [PRF-2]: each adds its rules once the problem's
-            // definitions are open ([`Self::range_clauses`]).
-            Fact::Clause { clause, at, roots } => {
-                self.range_facts.push((guards, clause.clone(), *at, roots.clone()));
                 return Ok(());
             }
             Fact::Instance(instance) => {

@@ -73,6 +73,9 @@ pub(crate) enum Fact {
     /// two values [CALL-6]. A reference parameter's root stands for the
     /// value its referent holds, which a read's leading `^` selects.
     Clause {
+        /// Only requirements and enclosing headers can be named [PRF-2].
+        /// Identical clauses may read different versions.
+        lexical: Option<crate::NodePath>,
         clause: RangeClause<Read>,
         at: Point,
         roots: ClauseRoots,

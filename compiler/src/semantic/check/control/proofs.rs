@@ -301,7 +301,9 @@ impl<'unit> Checker<'_, 'unit> {
             // the first argument's declared type still selects a name.
             // Recover only its type, retaining the original PRF-1 failure.
             let lookup = |operands: &[Operand]| match operands.first() {
-                Some(Operand::Place(_, CheckedType::Nominal(nominal))) => self.struct_of(*nominal),
+                Some(Operand::Place(_, CheckedType::Nominal(nominal))) => {
+                    self.struct_of(*nominal).map(|declaration| (declaration, *nominal))
+                }
                 _ => None,
             };
             let first_type = match &values {

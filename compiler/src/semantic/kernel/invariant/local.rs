@@ -56,6 +56,7 @@ pub(crate) fn record(
                 roots: Vec::new(),
             },
             Fact::Clause {
+                lexical: None,
                 clause: clause.clone(),
                 at: point,
                 roots: Vec::new(),
