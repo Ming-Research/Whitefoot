@@ -2711,6 +2711,11 @@ signature, independently of the readers' agreement:
 #guard exchangeReports true slotsU64 == some [swapFault]
 ```
 
+The two assertions failed once more on `463b09cb0` in
+[proof run 50478162136](https://github.com/Ming-Research/Whitefoot/actions/runs/50478162136/job/155754164891)
+and passed, with both controls, after the merge of #1272 on `e031ea63a`
+in [proof run 50478164466](https://github.com/Ming-Research/Whitefoot/actions/runs/50478164466/job/155754173545).
+
 **The premise of the composition.** At `52f7cc7b2` the current
 `ViewSources` statement gives a view from `ModulesPass` alone.
 On that base, isolate the proof for a fixed program with its view
