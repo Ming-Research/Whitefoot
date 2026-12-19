@@ -91,6 +91,24 @@ ln -s "$scratch/details" "$work/ordinary/details"
 bash "$collector" "$work/ordinary" "$work/linked-artifact"
 [[ ! -e "$work/linked-artifact" ]] || fail 'collection followed a linked details directory'
 
+# Every character the pinned upload-artifact action rejects in a file path
+# (@actions/artifact path-and-artifact-name-validation: " : < > | * ? CR LF) must make the
+# collector skip that file, and names with other punctuation must still be staged.
+mkdir -p "$work/chars/details"
+rejected=('"' ':' '<' '>' '|' '*' '?' $'\r' $'\n')
+for ch in "${rejected[@]}"; do
+    printf 'x\n' > "$work/chars/details/bad${ch}name"
+done
+for ok in 'a[b]' 'a b' "a'b" 'a\\b' 'a$b' 'a;b' 'a&b' 'a(b)' 'a,b' 'a=b'; do
+    printf 'ok\n' > "$work/chars/details/$ok"
+done
+bash "$collector" "$work/chars" "$work/chars-artifact" > "$work/chars-output"
+[[ $(grep -c '^::warning' "$work/chars-output") == ${#rejected[@]} ]] || fail 'each rejected file name must produce one warning'
+for ch in "${rejected[@]}"; do
+    [[ ! -e "$work/chars-artifact/bad${ch}name" ]] || fail "a file name with a rejected character was staged"
+done
+[[ $(find "$work/chars-artifact" -type f | wc -l) -eq 10 ]] || fail 'valid file names with other punctuation must all be staged'
+
 # The workflow's file selection applies even if Bash starts with other glob options.
 # See the Bash Reference Manual, "The Shopt Builtin" and "Bash Startup Files".
 mkdir -p "$work/hidden/details"
