@@ -296,7 +296,7 @@ fn hash_map_random_traces_match_the_model_and_the_shrink_policy_in_both_lowering
     // Each map allocates one backing at creation and one at every rebuild,
     // including a release to zero buckets; the program sums the backings its
     // policy oracle predicts and fails unless the sum is this count.
-    execute_container_program("hash-map-model", &sources, 0, 0, false);
+    execute_container_program("hash-map-model", &sources, 288, 0, false);
 }
 
 #[test]

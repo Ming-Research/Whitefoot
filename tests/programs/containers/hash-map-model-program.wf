@@ -572,7 +572,7 @@ fn main() -> status: ExitStatus pure {
     let loose_status = model_status(run: 5_u64, reason: loose_failures);
     return exit_status(code: loose_status);
   }
-  let backings_failure = model_backings(a: identity.backings, b: crowded.backings, c: wrapping.backings, d: bounded.backings, e: salted.backings, f: loose.backings, expected: 0_u64);
+  let backings_failure = model_backings(a: identity.backings, b: crowded.backings, c: wrapping.backings, d: bounded.backings, e: salted.backings, f: loose.backings, expected: 288_u64);
   if backings_failure != 0_u64 {
     let backings_status = model_status(run: 5_u64, reason: backings_failure);
     return exit_status(code: backings_status);
