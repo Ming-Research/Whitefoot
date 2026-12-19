@@ -341,7 +341,7 @@ theorem entryConstChecksAt (verdicts : ModuleVerdictSources)
     ConstChecksAt e := by
   intro i reach
   obtain ⟨sel, u, passed⟩ := e.modules
-  have args := (verdicts _ _ sel _ u passed).1.2
+  have args := (verdicts _ _ sel _ u passed).1.arguments
   obtain ⟨_, headers, _, full, _⟩ := e.view e.r e.entry i reach
   constructor
   · intro sc selected
