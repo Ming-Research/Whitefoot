@@ -5521,13 +5521,48 @@ private theorem savedResult {fn j : Nat} {cb : Body Ty} {d : Place}
       simp only [evTyped, hi, hb, hp, Bool.and_eq_true] at hty
       have hm := (stepLeaves_parts hl).2.2.1
       rw [hd] at hm
-      obtain ⟨hvariant, hsel⟩ := callArgsMatch_update he hm
+      obtain ⟨hvariant, d', hd', hsel⟩ := callArgsMatch_update he hm
+      obtain rfl := (List.cons.inj hd').1
       rw [hctx] at hvariant hsel
       rw [hi] at he
       obtain ⟨⟨⟨hlayout, hresult⟩, _⟩, _⟩ := hty
       refine ⟨t, beq_iff_eq.mp hresult, fi, k, next, b, node, prev, sid, caller, site, post, events,
         entry, args, hresume, edge, hbody, hnode, hrun, hsite, hact, hr,
         .inr ⟨p, eargs, writes, he, hp, hlayout, hvariant, hsel⟩⟩
+  · cases hh
+
+omit [Code C P] [DecidableEq Ty] in
+private theorem toList_short (o : Option Place) : o.toList = [] ∨ ∃ d, o.toList = [d] := by
+  cases o
+  · exact .inl rfl
+  · exact .inr ⟨_, rfl⟩
+
+/-- A call saves at most one result destination: a call's binding or an
+update's one place. -/
+private theorem savedDests (h : R.StepFrom m s st m') (hseq : R.prog.sequential = true)
+    (hs : st.frames = f :: g :: fs) : f.dests = [] ∨ ∃ d, f.dests = [d] := by
+  obtain ⟨_, _, prev, sid, caller, site, post, events, entry, args, hrun, _, hr, _⟩ :=
+    h.returnSite hseq hs
+  obtain ⟨fi, k, _, hz⟩ := realizes_at h.1.1 hrun
+  unfold Realized.result at hr
+  rw [hr] at hz
+  obtain ⟨c, a, node, _, ha, _⟩ := stepRealizes_ok hz
+  simp only [stepActs, Bool.and_eq_true] at ha
+  have hc := ha.2
+  unfold controlMatches at hc
+  generalize nodeReleases c a node.evs = z at hc
+  obtain ⟨rels, ends⟩ := z
+  simp only [Bool.and_eq_true] at hc
+  have hh := hc.2
+  split at hh
+  · simp only [Bool.and_eq_true] at hh
+    rw [beq_iff_eq.mp hh.1.2]
+    exact toList_short _
+  · simp only [Bool.and_eq_true] at hh
+    have hq := hh.2
+    split at hq
+    · exact .inr ⟨_, by assumption⟩
+    · cases hq
   · cases hh
 
 /-- A successful return to a destination has a value to write, of the
@@ -5582,7 +5617,7 @@ private theorem call_not_transfer [DecidableEq Ty] {c : Ctx Ty} {a : AState Ty}
     obtain ⟨ev, hm, hv⟩ := List.any_eq_true.mp ht
     rw [split_last he] at hm
     rcases List.mem_append.mp hm with h | h
-    · have hh := List.all_eq_true.mp hf.1.1.1.1.1.1 ev h
+    · have hh := List.all_eq_true.mp hf.1.1.1.1.1.1.1.1 ev h
       cases ev <;> simp [Ev.isTransfer, Ev.endsStep] at hv hh
     · have heq := List.mem_singleton.mp h
       subst ev
@@ -5725,8 +5760,8 @@ private theorem Realized.StepFrom.realizedNode {fn j : Nat} {b : Body Ty} {a : A
       nodeFormed (ctxAt R.tc (R.pr fn) b j) a node.evs = true ∧
       controlMatches (ctxAt R.tc (R.pr fn) b j) fn R.prog R.nodeOf (R.val m f) a
         node.evs store f.act ctl = true ∧
-      stepLeaves (ctxAt R.tc (R.pr fn) b j) R.prog (R.val m f) m.store f.act a
-        node store evs ctl = true := by
+      stepLeaves (ctxAt R.tc (R.pr fn) b j) R.prog (R.val m f) m.store f.act
+        (rowStoreBefore R.code m st f) a node store evs ctl = true := by
   obtain ⟨c, a', node, hat, hacts, hleaves⟩ := stepRealizes_ok (h.realizesRow hp hm hs hr hfn)
   obtain ⟨b', hb', hin, hn, rfl⟩ := nodeAt?_some hat
   have heq := Option.some.inj (hb'.symm.trans hb)
@@ -5834,7 +5869,7 @@ private theorem Realized.Reached.comparedRows (h : R.Reached m)
       ComparedRows c (stateBeforeLast c a node.evs) cb written off := by
   obtain ⟨_, hform, _, _, _, _, _, hcomp, _⟩ := h.1
   constructor
-  · have hparams : rowsOnRefParams R.prog = true := (Bool.and_eq_true_iff.mp hform).2
+  · have hparams : rowsOnRefParams R.prog = true := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp hform).2).1
     intro d hd
     exact rowParameter hparams (List.mem_of_getElem? hcb) hd
   · unfold refArgsApart at hcomp
@@ -5909,7 +5944,7 @@ private theorem Realized.StepFrom.callCover {fn j fa : Nat} {b cb : Body Ty}
     call.writeActual bind params attr hq
   obtain ⟨w, hw, cat, z, hz, covers⟩ := attributedCover (d := d.path) sel.holds hx under outside
   obtain ⟨_, formed, _, _, _, _, _, _, names, _⟩ := h.1.1
-  have rows : rowsOnRefParams R.prog = true := (Bool.and_eq_true_iff.mp formed).2
+  have rows : rowsOnRefParams R.prog = true := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp formed).2).1
   obtain ⟨t, ht⟩ := rowParameter rows (List.mem_of_getElem? hb) hw
   have row : b.inRow w.path.param = true := List.any_eq_true.mpr ⟨w, hw, by simp⟩
   simp only [frameAgrees, fitsIn, Bool.and_eq_true] at hag
@@ -6082,7 +6117,8 @@ private theorem Realized.StepFrom.callDestination {fn j fa : Nat} {b cb : Body T
     rw [bound] at sep
     refine List.all_eq_true.mpr fun q hq => ?_
     have one := List.all_eq_true.mp sep q hq
-    unfold apartFromDest protectedDest at one ⊢
+    unfold apartFromDest at one
+    unfold apartFromDest protectedDest
     exact List.all_eq_true.mpr fun x hx => List.all_eq_true.mp one x (List.mem_of_mem_filter hx)
   | _ => cases hc
 
@@ -6293,7 +6329,7 @@ private theorem Realized.StepFrom.entryNode {fn : Nat} {b : Body Ty}
     (hn : R.nodeOf f.point = some (fn, 0)) (hb : R.prog[fn]? = some b) :
     0 < b.nodes.length := by
   obtain ⟨_, x, hx, hp, hf⟩ := hi
-  have hr := h.1.2.2.1.tail h.2.2.2.1
+  have hr := h.1.2.2.1.tail (s := .strand s) h.2.2.2.1
   obtain ⟨y, hy, hyMode, _⟩ := reached_shape hseq h.1.1 hr
   have hs : m'.strand? x.id = some x := by simp [Machine.strand?, hx]
   have hm : x.mode = .run := by rw [RunShape.strand_eq hy hs]; exact hyMode
@@ -6397,7 +6433,7 @@ private theorem UpdatePush.targetLocation (u : UpdatePush R) :
     let sa := stateBeforeLast u.ctx u.input u.node.evs
     u.args.map Prod.fst = ((R.prog[u.fa]?).map Body.boundNames).getD [] ∧
     callArgsMatch u.ctx R.prog (R.val u.before u.caller) u.store u.caller.act
-      u.input u.node.evs u.events (.call u.callee.point u.args (some u.dest) u.resume) = true ∧
+      u.input u.node.evs u.events (.call u.callee.point u.args [u.dest] u.resume) = true ∧
     ∃ l ∈ resolve sa u.target, Joins.Resolved l ∧
       concretizesB u.ctx.tc (R.val u.before u.caller) u.store u.caller.act l u.dest = true := by
   obtain ⟨c, a, node, here, acts, leaves⟩ := stepRealizes_ok
@@ -6457,10 +6493,9 @@ private theorem UpdatePush.matchWrites (u : UpdatePush R) (hseq : R.prog.sequent
   have eq := Option.some.inj (sy.symm.trans sx)
   subst y
   have act := congrArg Frame.act (List.cons.inj (fy.symm.trans fx)).1
-  obtain ⟨_, _, _, _, _, _, _, before⟩ := (u.step.beforeRow u.pending u.mode u.frames).1
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, after⟩ :=
     u.step.callResume row u.pending u.mode u.frames u.result
-  simp only [frameAgrees, heldWellFormed, Bool.and_eq_true] at before after
+  simp only [frameAgrees, heldWellFormed, Bool.and_eq_true] at after
   dsimp only [UpdatePush.writeSelections]
   rw [ctx] at hl hit compare ⊢
   intro w hw
@@ -6479,7 +6514,7 @@ private theorem UpdatePush.matchWrites (u : UpdatePush R) (hseq : R.prog.sequent
     | true =>
       have left := selectedRoot after.1.2.2.1 resolved hit
       have nd := resolvedBeforeRow (l := r) (d := d.path) (Bool.and_eq_true_iff.mp under).1
-      have right := selectedRoot before.1.2.2.1 nd (locHolds_concretizesB sel.holds q hq)
+      have right := selectedRoot after.1.2.2.1 nd (locHolds_concretizesB sel.holds q hq)
       intro _ _
       exact ov_overlaps_of_root (ov_rootOK_apart apart left right)
   split
@@ -6543,7 +6578,7 @@ private theorem Realized.StepFrom.callConstants (h : R.StepFrom m s st m')
     {fn : Nat} {b : Body Ty} {act : ActId} {args : List (String × Held)}
     (hb : R.prog[fn]? = some b) (hst : m'.store = bindArgs store act args) :
     constantsHeld R.tc [b] store = true := by
-  have hc := constantsHeld_reached h.1.2.2.2 (h.1.2.2.1.tail h.2.2.2.1)
+  have hc := constantsHeld_reached h.1.2.2.2 (h.1.2.2.1.tail (s := .strand s) h.2.2.2.1)
   rw [hst] at hc
   have hbody := List.all_eq_true.mp hc b (List.mem_of_getElem? hb)
   simp only [constantsHeld, List.all_cons, List.all_nil, Bool.and_true]
@@ -6681,32 +6716,33 @@ private theorem Realized.StepFrom.afterDrop {r : List Owned} {y : Machine P}
     (hp : st.pending = []) (hm : st.mode = .run) (hs : st.frames = f :: g :: fs)
     (hr : R.result m st f = .ok store evs (.ret r))
     (hstore : y.store = store.dropActivation f.act)
-    (htrace : y.trace = ((m.afterRow st.id store evs).emit st.id (activationEnd store f.act)).trace) :
+    (htrace : y.trace = ((m.afterRow st.id store evs).emit st.id
+      (activationEnd (m.afterRow st.id store evs) f.act)).trace) :
     (∃ o, Creation.Tracked o y.store y.trace) ∧
     (R.valuedAt m).FrameAgreesAt y (g :: fs) g f.dests [] ∧
     (R.valuedAt m).SuspendedAgree y (g :: fs) f.dests g fs := by
   let row := m.afterRow st.id store evs
   have hrow : row.store = store := (afterRow_state m st.id store evs).1
   have safe : Creation.Safe row := by
-    have origins := Creation.origins (R := R) hseq h.1.1
+    have origins := Creation.origins_at (R := R) hseq h.1.1
     have before := Creation.safe_reached hseq h.1.1 origins h.1.2.2.1
     have writes := (before.strands st (List.mem_of_find?_eq_some h.2.2.1)).1
-    exact (before.row origins (h.running hp hm hs) writes hr).1
+    exact (before.row (origins m before) (h.running hp hm hs) writes hr).1
   constructor
   · have track := trackedStore (safe.drop st.id f.act)
+    have hes : (row.emit st.id (activationEnd row f.act)).store = store := by
+      simp only [Machine.emit, safe.record, ↓reduceIte, hrow]
     rw [hstore, htrace]
     change ∃ o, Creation.Tracked o (store.dropActivation f.act)
-      (row.emit st.id (activationEnd store f.act)).trace
-    rw [← hrow]
-    simpa only [Machine.emit, safe.record, ↓reduceIte] using track
+      (row.emit st.id (activationEnd row f.act)).trace
+    rw [Machine.dropActivation_store, hes] at track
+    exact track
   have closed : EarlierRefs f.act.2 row.store := by
     rw [hrow]
     exact (h.rowBound hseq hp hm hs hr).1.earlier _ (by rw [hs]; exact List.mem_cons_self)
   have valid : KeepsHeldValid f.act.2 row.store row.trace y.trace := by
     rw [htrace]
-    have keep := closed.endValid (act := f.act) safe st.id
-    rw [hrow] at keep ⊢
-    exact keep
+    exact closed.endValid (act := f.act) safe st.id
   have view : BelowView f.act.2 row.store y.store := by
     rw [hrow, hstore]
     exact BelowView.drop store f.act
@@ -6750,33 +6786,50 @@ private theorem resultWrite {n u : Machine P} {d : Place} {v : Owned} {holding :
     · exact emit_trace_store _ _ _ _
   · cases hw
 
+/-- Dropping an activation keeps the record and the strands an emitted
+event reads, so it leaves the trace an emission makes. -/
+private theorem emit_trace_drop (m : Machine P) (act : ActId) (s : StrandId) (ks : List EvKind) :
+    ((m.dropActivation act).emit s ks).trace = (m.emit s ks).trace := by
+  simp only [Machine.emit, Machine.dropActivation, Machine.dropActivations]
+  split <;> rfl
+
+/-- Writing one result is one lifecycle write. -/
+private theorem writePairs_one (n : Machine P) (s : StrandId) (holding : List ObjId) (d : Place)
+    (v : Held) : writePairs n s holding [(d, v)] = lifecycleWrite n s holding d v := by
+  cases hw : lifecycleWrite n s holding d v <;> simp [writePairs, hw]
+
 /-- A return to an older frame first drops the returning activation.
 Only a recorded destination causes a write, to precisely that place. -/
 private theorem Realized.StepFrom.returnControl {r : List Owned} (h : R.StepFrom m s st m') (hseq : R.prog.sequential = true)
     (hp : st.pending = []) (hm : st.mode = .run) (hs : st.frames = f :: g :: fs)
     (hr : R.result m st f = .ok store evs (.ret r)) :
     let row := m.afterRow st.id store evs
-    let ended := row.emit st.id (activationEnd store f.act)
+    let ended := row.emit st.id (activationEnd row f.act)
     let dropped := store.dropActivation f.act
     Installed m' (g :: fs) ∧
-      ((f.dest = none ∧ m'.store = dropped ∧ m'.trace = ended.trace) ∨
-       ∃ d v, f.dest = some d ∧ r = some v ∧ dropped.put d (some (.owned v)) = some m'.store ∧
+      ((f.dests = [] ∧ m'.store = dropped ∧ m'.trace = ended.trace) ∨
+       ∃ d v, f.dests = [d] ∧ r = [v] ∧ dropped.put d (some (.owned v)) = some m'.store ∧
          m'.trace = (ended.emit st.id [.access { kind := .write, place := d }]).trace ∧
          ∃ fn j t, R.nodeOf f.point = some (fn, j) ∧ fitsTy R.tc t v = true ∧
            R.ResultSite g fn d t) := by
   let row := m.afterRow st.id store evs
-  let ended := row.emit st.id (activationEnd store f.act)
+  let ended := row.emit st.id (activationEnd row f.act)
   let dropped := store.dropActivation f.act
-  let before := { ended with store := dropped }
+  let before := ended.dropActivation f.act
   have hrec : row.record = true := afterRow_record h.2.1.1 st.id store evs
   have hstore : row.store = store := (afterRow_state m st.id store evs).1
   have hend : ended.store = store := by simp [ended, Machine.emit, hrec, hstore]
-  have hpre : before.record = true := by simp [before, ended, Machine.emit, hrec]
+  have hdrop : before.store = dropped := by
+    change ended.store.dropActivation f.act = dropped
+    rw [hend]
+  have hpre : before.record = true := by
+    simp [before, ended, Machine.dropActivation, Machine.dropActivations, Machine.emit, hrec]
   have hstr : before.strands = [st] := by
-    change (row.emit st.id (activationEnd store f.act)).strands = [st]
+    change (row.emit st.id (activationEnd row f.act)).strands = [st]
     rw [Machine.emit_strands]
     exact (afterRow_state m st.id store evs).2.2.trans (h.oneStrand hseq)
   have hreach := (h.returnSite hseq hs).1
+  have shape := savedDests h hseq hs
   obtain ⟨n, eff, hc, rfl⟩ := h.control hp hm hs hr
   simp only [applyControl] at hc
   split at hc
@@ -6788,23 +6841,26 @@ private theorem Realized.StepFrom.returnControl {r : List Owned} (h : R.StepFrom
   · cases hc
   split at hc
   · cases hc
-  rw [hstore, hend] at hc
-  cases hd : f.dest with
-  | none =>
-    rw [hd] at hc
+  split at hc
+  · first | cases hc | simp at hc
+  rcases shape with hd | ⟨d, hd⟩
+  · simp only [hd, List.isEmpty_cons, List.isEmpty_nil, Bool.not_true, Bool.false_eq_true,
+      ↓reduceIte, writePairs] at hc
     cases hc
-    exact ⟨installed_step _ _ hstr hp hpre, .inl ⟨rfl, rfl, rfl⟩⟩
-  | some d =>
-    obtain ⟨fn, j, cb, a, hn, hb, _⟩ := (h.beforeRow hp hm hs).1
+    exact ⟨installed_step _ _ hstr hp hpre, .inl ⟨hd, hdrop, rfl⟩⟩
+  · obtain ⟨fn, j, cb, a, hn, hb, _⟩ := (h.beforeRow hp hm hs).1
     obtain ⟨t, v, _, rfl, hfit, hsite⟩ := h.received hseq hp hm hs hr hn hb hd
-    simp only [hd, show ({ st with steps := st.steps + 1 } : Strand P).reached d = d from hreach d] at hc
+    simp only [hd, List.isEmpty_cons, Bool.not_false, Bool.false_eq_true, eq_self_iff_true,
+      ↓reduceIte, List.map_cons, List.map_nil, List.zip_cons_cons, List.zip_nil_left, writePairs_one,
+      show ({ st with steps := st.steps + 1 } : Strand P).reached d = d from hreach d] at hc
     split at hc
     · rename_i u hw
       cases hc
       obtain ⟨hu, hput, ht⟩ := resultWrite hpre hw
+      rw [hdrop] at hput
       refine ⟨installed_step _ _ ((lifecycleWrite_strands hw).trans hstr) hp hu,
-        .inr ⟨d, v, rfl, rfl, hput, ?_, fn, j, t, hn, hfit, hsite⟩⟩
-      exact ht.trans (emit_trace_store ended dropped st.id _)
+        .inr ⟨d, v, hd, rfl, hput, ?_, fn, j, t, hn, hfit, hsite⟩⟩
+      exact ht.trans (emit_trace_drop ended f.act st.id _)
     · cases hc
 
 omit [Code C P] [DecidableEq Ty] in
@@ -6883,9 +6939,10 @@ private theorem Realized.StepFrom.localReturnBelow {r : List Owned} {d : Place} 
   rcases control with ⟨discard, _⟩ | ⟨q, v, hq, _, put, trace, _⟩
   · rw [hd] at discard
     cases discard
-  have eq := Option.some.inj (hq.symm.trans hd)
+  have eq := (List.cons.inj (hq.symm.trans hd)).1
   subst q
-  let ended := (m.afterRow st.id store evs).emit st.id (activationEnd store f.act)
+  let ended := (m.afterRow st.id store evs).emit st.id
+    (activationEnd (m.afterRow st.id store evs) f.act)
   let x := { ended with store := store.dropActivation f.act }
   obtain ⟨_, head, tail⟩ := h.afterDrop hseq (y := x) hw hp hm hs hr rfl rfl
   rw [hd] at tail
@@ -6906,8 +6963,8 @@ private theorem Realized.StepFrom.localReturnBelow {r : List Owned} {d : Place} 
   have away : ¬RootBelow g.act.2 d.root := by
     rw [root]
     exact Nat.lt_irrefl _
-  have safe := Creation.safe_reached hseq h.1.1 (Creation.origins (R := R) hseq h.1.1)
-    (h.1.2.2.1.tail h.2.2.2.1)
+  have safe := Creation.safe_reached hseq h.1.1 (Creation.origins_at (R := R) hseq h.1.1)
+    (h.1.2.2.1.tail (s := .strand s) h.2.2.2.1)
   have valid : KeepsHeldValid g.act.2 x.store x.trace m'.trace := by
     apply earlier.writeValid away view safe st.id (ended.originOf st.id)
     have recOn : ended.record = true := by
@@ -6920,7 +6977,8 @@ private theorem Realized.StepFrom.localReturnBelow {r : List Owned} {d : Place} 
     obtain rfl := List.mem_singleton.mp hmem
     exact away
   refine view.suspended (R := R) (x := x) (y := m') (before := g :: fs) (above := g) (next := g)
-    earlier (fun _ _ => rfl) valid ranges outside ?_ (StackBelow.lt stack.2.2.2.2.2.2)
+    earlier (fun r _ => congrFun (Realized.rootTy_store (R := R) hseq (g :: fs) m'.store x.store) r)
+    valid ranges outside ?_ (StackBelow.lt stack.2.2.2.2.2.2)
     rfl rfl rfl tail
   rw [commit]
   exact localWrites _ _ _ _ user
@@ -6951,9 +7009,9 @@ private theorem Realized.Reached.receiver {fi j k fn : Nat} {node : Node Ty} {b 
     (hb : R.prog[fi]? = some b) (hn : b.nodes[j]? = some node)
     (hed : k ∈ node.succ ∨ node.back = some k)
     (he : node.evs.getLast? = some (.call fn args ws (some name) false))
-    (hd : b.decl? name = some (t, .own)) (ha : R.stateAt fi k = some a) :
-    Creation.Receiver (R.rootTy (g :: fs)) b a g.act name t ∧ Joins.Good Creation.OffState a ∧
-    ∃ o, R.outAt fi j = some o ∧ Joins.Carries o.holders a.holders ∧
+    (hd : b.decl? name = some (t, .own)) (ha : R.stateAt fi k = some a) {rs : Store} :
+    Creation.Receiver (R.rootTy (g :: fs) rs) b a g.act name t ∧ Joins.Good Creation.OffState a ∧
+    ∃ o, R.outAt fi j = some o ∧ Joins.Carries k (o.atHeader k (reboundAt b k)).holders a.holders ∧
       (R.tc.primitive t = false → ∀ z ∈ o.holders, z.invalid = none → ∀ l ∈ z.targets,
         Joins.Resolved l → l.known.root = .binding name → l = .path (wholeOf name)) := by
   have real := h.1
@@ -6975,6 +7033,7 @@ private theorem Realized.Reached.receiver {fi j k fn : Nat} {node : Node Ty} {b 
     o, Realized.outAt_of (R := R) hb output, tr.refs, ?_⟩
   · simp [Realized.rootTy, stackRootTy, point, hb, hd]
   · apply (tr.live name).mp
+    show name ∈ o.live
     rw [hu]
     simp only [AState.bind]
     split
@@ -7068,10 +7127,11 @@ private theorem Realized.StepFrom.bindingReturn {fi j k fn : Nat} {node : Node T
   rcases control with ⟨discard, _⟩ | ⟨q, w, hq, hv, put, trace, _⟩
   · rw [hd] at discard
     cases discard
-  have eq := Option.some.inj (hq.symm.trans hd)
-  have eqv := Option.some.inj hv
+  have eq := (List.cons.inj (hq.symm.trans hd)).1
+  have eqv := (List.cons.inj hv).1
   subst q w
-  let ended := (m.afterRow st.id store evs).emit st.id (activationEnd store f.act)
+  let ended := (m.afterRow st.id store evs).emit st.id
+    (activationEnd (m.afterRow st.id store evs) f.act)
   let y := { ended with store := store.dropActivation f.act }
   obtain ⟨⟨o, track⟩, head, _⟩ := h.afterDrop hseq (y := y) hw hp hm hs hr rfl rfl
   rw [hd] at head
@@ -7083,10 +7143,11 @@ private theorem Realized.StepFrom.bindingReturn {fi j k fn : Nat} {node : Node T
   have eb := Option.some.inj (hb.symm.trans hbody)
   subst b'
   change R.stateAt fi k = some a at state
-  change frameAgrees R.tc (R.val m g) y.store y.trace (R.rootTy (g :: fs)) b g.act
+  change frameAgrees R.tc (R.val m g) y.store y.trace (R.rootTy (g :: fs) y.store) b g.act
     [Place.binding g.act name] [] a = true at before
+  rw [Realized.rootTy_store hseq (g :: fs) y.store m'.store] at before
   obtain ⟨recv, good, out, hout, carried, survives⟩ :=
-    h.1.receiver (g := g) (fs := fs) hseq point hb hn hed he decl state
+    h.1.receiver (g := g) (fs := fs) (rs := m'.store) hseq point hb hn hed he decl state
   have outside : passedRefsOutside y.store g.act = true := by
     simp only [frameAgrees, heldWellFormed, Bool.and_eq_true] at before
     exact before.1.2.2.1
@@ -7096,7 +7157,10 @@ private theorem Realized.StepFrom.bindingReturn {fi j k fn : Nat} {node : Node T
   by_cases inner : ∃ (z : Holder Ty) (x : Held), z ∈ a.holders ∧ z.invalid = none ∧
       y.store.root? (.binding g.act z.name) = some x ∧ SelectsInside (.binding g.act name) x
   · obtain ⟨z, x, hz, valid, hx, sel⟩ := inner
-    obtain ⟨prev, hpv, hn', hv', _⟩ := carried z hz valid
+    obtain ⟨prev', hpv', hn', hv', _⟩ := carried z hz valid
+    obtain ⟨prev, hpv, rfl⟩ := List.mem_map.mp hpv'
+    rw [Holder.atHeader_name] at hn'
+    rw [Holder.atHeader_invalid] at hv'
     refine .inr ⟨a, z, x, state, hz, valid, hx, sel, out, hout, prev, hpv, hn', hv', ?_⟩
     cases np : R.tc.primitive t with
     | true => exact .inl rfl
