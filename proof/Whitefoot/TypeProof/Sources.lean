@@ -47,8 +47,11 @@ def externalAt (cx : TCtx) (i : Nat) (e : Modules.ExprW) : Bool :=
   | .call c =>
     match (Id.run ((resolveCallee cx pt c).run {})).1 with
     | some (.op n) =>
-      let args := c.targs.filterMap fun w => (elabTy cx.sc pt c.site w).toOption
-      agrees n args (c.args.filterMap fun x => operand x.2)
+      -- callTy asks the supplier only for the list a complete expansion
+      -- gives once it agrees with the family's arity.
+      match (expandArgs cx.sc pt c.site c.targs).1.bind (operationTypes n) with
+      | some args => agrees n args (c.args.filterMap fun x => operand x.2)
+      | none => true
     | some (.prelude n) =>
       match cx.sc.l3.prelSig n with
       | some sig => preludeResults cx n c.site sig
@@ -432,8 +435,8 @@ def ConstArgumentSources : Prop :=
     (∀ slot ∈ d.constSlots sc, ∀ bad ∈ slot.faults, bad ∈ errors) ∧
     L3.ConstCoverage sc errors
 
-/-- #1379 proves the declaration inputs to part 2 of the instance checks
-from the module verdict of the same program. -/
+/-- Declaration inputs to the instance checks for the same program.
+ConstApplications combines expansion, position and receiver facts here. -/
 def ConstApplicationSources : Prop :=
   ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u → L3.ConstApplications pr l3 p
 
