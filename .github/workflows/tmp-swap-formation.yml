@@ -1,0 +1,51 @@
+name: Probe source formation after exchange
+on:
+  push:
+    branches: ['wf-try/**']
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the active compiler
+        run: perl .github/run-check.pl compiler/build cargo build --manifest-path compiler/Cargo.toml --profile gate --locked --bin whitefootc
+      - name: Report syntax and formation verdicts
+        shell: bash
+        run: |
+          set -eu
+          cd "$RUNNER_TEMP"
+          c="$GITHUB_WORKSPACE/compiler/target/gate/whitefootc"
+          for form in index slice; do
+            if [ "$form" = index ]; then
+              suffix='0_u64'
+              read='z^'
+            else
+              suffix='1_u64..1_u64'
+              read='z^.len'
+            fi
+            for layout in separate same-line guarded; do
+              {
+                cat <<'WF'
+          fn main() -> status: std::process::ExitStatus pure {
+            let a = slots_new::<u64, 4>();
+            let b = slots_new::<u64, 4>();
+            place_back(window: &a, value: 7_u64);
+            if a.len == 1_u64 {
+          WF
+                case "$layout" in
+                  separate) printf '    swap(first: &a, second: &b);\n    let z = &a[%s];\n    let v = %s;\n' "$suffix" "$read" ;;
+                  same-line) printf '    swap(first: &a, second: &b); let z = &a[%s];\n    let v = %s;\n' "$suffix" "$read" ;;
+                  guarded) printf '    swap(first: &a, second: &b);\n    if a.len == 1_u64 {\n      let z = &a[%s];\n      let v = %s;\n      return std::process::exit_status(code: 1_u8);\n    }\n' "$suffix" "$read" ;;
+                esac
+                cat <<'WF'
+            }
+            return std::process::exit_status(code: 0_u8);
+          }
+          WF
+              } >"$form-$layout.wf"
+              status=0
+              "$c" --check "$form-$layout.wf" || status=$?
+              printf '%s %s exit %s\n' "$form" "$layout" "$status"
+            done
+          done
