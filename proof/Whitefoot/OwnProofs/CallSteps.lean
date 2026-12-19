@@ -6790,8 +6790,12 @@ private theorem resultWrite {n u : Machine P} {d : Place} {v : Owned} {holding :
 event reads, so it leaves the trace an emission makes. -/
 private theorem emit_trace_drop (m : Machine P) (act : ActId) (s : StrandId) (ks : List EvKind) :
     ((m.dropActivation act).emit s ks).trace = (m.emit s ks).trace := by
-  simp only [Machine.emit, Machine.dropActivation, Machine.dropActivations]
-  cases m.record <;> rfl
+  unfold Machine.emit
+  by_cases hr : m.record = true
+  · have hd : (m.dropActivation act).record = true := hr
+    simp only [hd, hr, ↓reduceIte] <;> rfl
+  · have hd : ¬(m.dropActivation act).record = true := hr
+    simp only [hd, hr, ↓reduceIte] <;> rfl
 
 /-- Writing one result is one lifecycle write. -/
 private theorem writePairs_one (n : Machine P) (s : StrandId) (holding : List ObjId) (d : Place)
