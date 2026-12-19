@@ -229,6 +229,20 @@ W1272. The [original work save](https://github.com/Ming-Research/Whitefoot/actio
 was `0adbfe6619`. Taking that tree as seed reproduces the 310 / 520
 source counts for `119e8805b`.
 
+The exact main parent was too late for the original restore. On December
+16 the [work lookup](https://github.com/Ming-Research/Whitefoot/actions/runs/49785406650/job/153379042539)
+matched at 11:25:38 UTC. The [main job for
+`6fcc83c08`](https://github.com/Ming-Research/Whitefoot/actions/runs/49783817244/job/153373596888)
+saved key `200642e8…` at 11:28:35. It had restored `d7ddd763…`, the key
+[saved at 11:08:30](https://github.com/Ming-Research/Whitefoot/actions/runs/49779386284/job/153358345901)
+for `3a83e5c75`. Using that earlier main source gives 62 changed files
+but 506 of 568 modules reached, including both `FirstCaseWalk` and
+`SyntaxProof.Select`, compared with 520 from the work. The work's first
+parent `d6583f055` would also reach 506. Only the later main save gives
+158, omitting both. The logs establish the save order, not that a restore
+would have found the older key or finished within 900 s. Both main jobs
+recorded a cache save despite the final job failure.
+
 ### Follow-up trial inputs
 
 Use the archived control from run 50554184953. To discover direct imports
