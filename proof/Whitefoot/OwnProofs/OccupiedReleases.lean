@@ -210,6 +210,12 @@ private theorem combine {xs ys : List (Loc Ty × Ty)}
   intro l t hm
   exact (List.mem_append.mp hm).elim (h l t) (g l t)
 
+private theorem Full.insertAt {xs ys : List (Loc Ty × Ty)} {i : Nat}
+    (h : Full c val store act (xs ++ ys)) :
+    Full c val store act (xs.take i ++ ys ++ xs.drop i) := by
+  intro l t hm
+  exact h l t (List.mem_append.mpr (mem_sibling_walk.mp hm))
+
 private theorem binding_eq {x : String} {q : Place} {tc : TypeCells Ty}
     (h : concretizesB tc val store act (bindingLoc x) q = true) :
     q = Place.binding act x := by
@@ -242,7 +248,8 @@ private theorem fields_at {t u : Ty} {heap tag ps} {n i : Nat} {s : StepR Ty}
       s = step i ∧
       (∀ (q : Place) j, selStep c.tc val store (.one q) (step j) = some (.one (q.below [j]))) ∧
       ∀ x pre ss, siblingReleases.go c x t pre (s :: ss) =
-        othersAt x pre fields step i ++ siblingReleases.go c x u (pre ++ [s]) ss := by
+        (othersAt x pre fields step i).take i ++ siblingReleases.go c x u (pre ++ [s]) ss ++
+          (othersAt x pre fields step i).drop i := by
   have he : c.tc.elem t = none := Option.isNone_iff_eq_none.mp
     (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ht).1).1
   simp only [fitsF, he, show ([] : List Path).contains [] = false from rfl,
@@ -309,6 +316,7 @@ private theorem siblings_below [DecidableEq Ty] {x : String} {pre ss : List (Ste
             concretize c.tc val store act ⟨.binding x, pre ++ [step j]⟩ = some (.one (q.below [j])) := by
           rw [ov_conc_snoc, hpre, ov_step_some, hsel]
         rw [hgo]
+        apply Full.insertAt
         apply combine
         · intro l ty hl p hp
           obtain ⟨j, _, hj⟩ := List.mem_filterMap.mp hl
