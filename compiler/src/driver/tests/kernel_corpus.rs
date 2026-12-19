@@ -10,8 +10,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::sync::OnceLock;
 
 use super::conformance_walk::{cases_in, check_case, conformance_cases, over_cases};
 use crate::semantic::kernel::certificate::{Outcome as Certified, form};
@@ -38,85 +37,25 @@ pub(super) struct CaseRecords {
     /// The redundancy judgments of the forms the check kept, each judged
     /// twice on a state formed again, or why they stopped.
     pub(super) redundancy: Result<Judged, String>,
-    check_time: Duration,
-    redundancy_time: Duration,
-}
-
-fn write_corpus_timing(message: std::fmt::Arguments<'_>) {
-    use std::io::Write;
-    static OUTPUT: Mutex<()> = Mutex::new(());
-    let Some(path) = std::env::var_os("WHITEFOOT_SHARED_CORPUS_TIMING") else {
-        return;
-    };
-    let _lock = OUTPUT.lock().expect("timing output lock");
-    let mut file = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path)
-        .expect("timing log opens");
-    writeln!(file, "{message}").expect("timing log writes");
-}
-
-fn record_reader_time(phase: &str, elapsed: Duration) {
-    let thread = std::thread::current();
-    let reader = thread.name().unwrap_or("unnamed");
-    write_corpus_timing(format_args!("{phase} {reader} {:.6}", elapsed.as_secs_f64()));
-}
-
-pub(super) struct CorpusReaderTime(Instant);
-
-impl CorpusReaderTime {
-    pub(super) fn start() -> Self {
-        Self(Instant::now())
-    }
-}
-
-impl Drop for CorpusReaderTime {
-    fn drop(&mut self) {
-        record_reader_time("reader", self.0.elapsed());
-    }
 }
 
 /// Every conformance case, each a single file or a module program's
 /// directory, checked once per test process.
 pub(super) fn corpus() -> &'static [CaseRecords] {
     static CORPUS: OnceLock<Vec<CaseRecords>> = OnceLock::new();
-    let acquisition_start = Instant::now();
-    let corpus = CORPUS.get_or_init(|| {
-        let started = Instant::now();
+    CORPUS.get_or_init(|| {
         let cases = conformance_cases(|path| {
             path.is_dir() || path.extension().is_some_and(|extension| extension == "wf")
         });
-        let enumeration = started.elapsed();
-        let records = over_cases(&cases, case_records)
+        over_cases(&cases, case_records)
             .into_iter()
             .map(|(_, records)| records)
-            .collect::<Vec<_>>();
-        let elapsed = started.elapsed();
-        let check: Duration = records.iter().map(|case| case.check_time).sum();
-        let redundancy: Duration = records.iter().map(|case| case.redundancy_time).sum();
-        write_corpus_timing(format_args!(
-            "prepare cases={} wall={:.6} enumerate_wall={:.6} check_worker_wall_sum={:.6} redundancy_worker_wall_sum={:.6}",
-            records.len(), elapsed.as_secs_f64(), enumeration.as_secs_f64(),
-            check.as_secs_f64(), redundancy.as_secs_f64(),
-        ));
-        let mut slowest = records.iter().collect::<Vec<_>>();
-        slowest.sort_by_key(|case| std::cmp::Reverse(case.check_time + case.redundancy_time));
-        for case in slowest.into_iter().take(8) {
-            write_corpus_timing(format_args!(
-                "case {} check={:.6} redundancy={:.6}",
-                case_name(case), case.check_time.as_secs_f64(), case.redundancy_time.as_secs_f64(),
-            ));
-        }
-        records
-    });
-    record_reader_time("acquire", acquisition_start.elapsed());
-    corpus
+            .collect()
+    })
 }
 
 /// One case checked with the new checker's recordings on.
 fn case_records(path: &Path) -> CaseRecords {
-    let check_start = Instant::now();
     let properties = Properties::start();
     let relations = Relations::start();
     let states = States::with_sources_and_forms();
@@ -128,10 +67,7 @@ fn case_records(path: &Path) -> CaseRecords {
     let (states, kept) = states.finish();
     // Judged once every recording has finished, so that forming the kept
     // forms' states again records nothing.
-    let check_time = check_start.elapsed();
-    let redundancy_start = Instant::now();
     let redundancy = judge_forms(&kept, &relations, &certificates, 2).map_err(|failure| failure.0);
-    let redundancy_time = redundancy_start.elapsed();
     CaseRecords {
         case: path.to_path_buf(),
         refusal,
@@ -140,8 +76,6 @@ fn case_records(path: &Path) -> CaseRecords {
         states,
         permissions,
         redundancy,
-        check_time,
-        redundancy_time,
     }
 }
 
@@ -152,7 +86,6 @@ fn case_records(path: &Path) -> CaseRecords {
 /// and the facts where each block begins, and passes its own checks.
 #[test]
 fn the_state_builds_for_every_form_of_the_corpus() {
-    let _reader_time = CorpusReaderTime::start();
     let mut formed = 0_usize;
     let mut failures = Vec::new();
     for case in corpus() {
@@ -216,7 +149,6 @@ fn case_name(case: &CaseRecords) -> &str {
 /// count of its answers is printed.
 #[test]
 fn the_derivation_runs_over_every_function_of_the_corpus() {
-    let _reader_time = CorpusReaderTime::start();
     let mut failures = Vec::new();
     let (mut functions, mut joins, mut bounds, mut contradictory) = (0_usize, 0_usize, 0_usize, 0_usize);
     let (mut intervals, mut bounded) = (0_usize, 0_usize);
@@ -371,7 +303,6 @@ fn kind_name(kind: RecordKind) -> String {
 /// printed, both ways, with no verdict.
 #[test]
 fn no_obligation_the_old_checker_refutes_is_proved_by_the_new() {
-    let _reader_time = CorpusReaderTime::start();
     let mut invariants = 0_usize;
     let mut refuted = std::collections::BTreeMap::<String, usize>::new();
     let mut proved = Vec::new();
@@ -798,7 +729,6 @@ fn every_certificate_is_judged_beside_the_old_checker_and_its_target() {
 /// at exits.
 #[test]
 fn the_sources_answer_every_record_of_the_corpus() {
-    let _reader_time = CorpusReaderTime::start();
     let mut runs = 0_usize;
     let mut answered = 0_usize;
     let mut invariants = 0_usize;
@@ -927,7 +857,6 @@ fn verdict_name(verdict: &Verdict) -> &'static str {
 /// internal failure, and a second judgment gives the same.
 #[test]
 fn the_permission_judgment_runs_over_every_function_of_the_corpus() {
-    let _reader_time = CorpusReaderTime::start();
     let mut failures = Vec::new();
     let mut pairs = std::collections::BTreeMap::<&str, usize>::new();
     let mut loops = std::collections::BTreeMap::<&str, usize>::new();
@@ -1042,7 +971,6 @@ fn ledger_pairs() -> std::collections::HashSet<Key> {
 /// prove, or proves where the old one did not, is counted.
 #[test]
 fn no_permission_the_old_checker_grants_is_refused_by_the_new() {
-    let _reader_time = CorpusReaderTime::start();
     let ledger = ledger_pairs();
     let mut refused = Vec::new();
     let mut counts = std::collections::BTreeMap::<String, usize>::new();
@@ -1102,7 +1030,6 @@ fn no_permission_the_old_checker_grants_is_refused_by_the_new() {
 /// least one certificate is posed.
 #[test]
 fn apart_certificates_keep_their_verdict() {
-    let _reader_time = CorpusReaderTime::start();
     let ledger = ledger_pairs();
     let mut differing = Vec::new();
     let mut posed = Vec::new();
@@ -1283,7 +1210,6 @@ fn case_loops(case: &CaseRecords) -> Vec<(String, String, Vec<String>)> {
 /// left overlapping; and each helper case's loops are as `HELPERS` states.
 #[test]
 fn the_named_cases_accumulate_as_par4_reads_them() {
-    let _reader_time = CorpusReaderTime::start();
     let cases = corpus()
         .iter()
         .map(|case| (case_name(case).to_owned(), case))
