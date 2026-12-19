@@ -6689,4 +6689,159 @@ def choiceMissed (moveCursor : Bool) : List Pt :=
 #eval expectEq "selected variant after rebinding" (choiceMissed false) []
 #eval expectEq "wrong variant after rebinding" (choiceMissed true) [(0, 5)]
 
+/-! #### A window passed to a parameter the row does not reach, over a reached slot
+
+The caller passes `&w` to `p`, which the callee's row does not name, and
+`&w[1]` to `s`, which it writes. The callee forms `r = &p^` and writes
+through `s`, in one node or in two. The final selection of `r` lies outside
+the activation, under no reached entry target, and the reached target of
+`s` lies strictly inside it, so only the slot is a row hole. -/
+
+def windowOverSlot (sameNode : Bool) : Lowered :=
+  let slot := at_ "w" [.index "Slots<u64>" 1]
+  let form : Ev T := .formRef "r" (via "p")
+  let write : Ev T := .assign (via "s") (.leaf (lit (u 9)))
+  { prog := [{
+      locals := [("w", "Slots<u64>", .own)],
+      nodes := [
+        nd [.init "w" (.leaf (lit (full [u 1, u 2])))] [1],
+        nd [.call 1 [.ref (B "w"), .ref slot] [slot] none false] [2],
+        nd [.scopeExit [["w"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("p", "Slots<u64>", .ref), ("s", "u64", .ref)], row := [rowWrites "s"],
+      locals := [("r", "Slots<u64>", .ref)],
+      nodes := (if sameNode then [nd [form, write] [1]] else [nd [form] [1], nd [write] [2]]) ++
+        [nd [.scopeExit [["r"]]] [if sameNode then 2 else 3], nd [retUnit] []] }] }
+
+/-- The places of a step's row holes (`rowHoles`). -/
+def holesAt (L : Lowered) (pt : Pt) : Option (List Place) := do
+  let (m, f, .ok _ _ ctl) ← stepAt L pt | none
+  let b ← L.prog[pt.1]?
+  return rowHoles m.store b f.act ctl.pendingDest
+
+#eval expectEq "window over a reached slot, premises"
+  ([false, true].map fun s => (judgedPremisesHold (windowOverSlot s), premisesMissed (windowOverSlot s)))
+  [(true, []), (true, [])]
+#eval expectEq "window over a reached slot, runs" ([false, true].map fun s =>
+    let r := checkRun (windowOverSlot s)
+    r.exit == some 0 && realizedThroughout r && r.findings.isEmpty) [true, true]
+#guard [false, true].all fun s =>
+  holesAt (windowOverSlot s) (1, if s then 0 else 1) == some [(Place.binding oneAct "w").below [Layout.slots, 1]]
+#eval expectEq "window over a reached slot, final fit" ([false, true].map fun s =>
+    finalFit (windowOverSlot s) (windowOverSlot s).pr 1 (if s then 0 else 1) "r" (Place.binding oneAct "w"))
+  [some (false, true, true), some (false, true, true)]
+
+/-! #### Facts proposed beside `RowSelected`, over runs
+
+At each step that realizes its node, does not transfer and agrees on entry,
+for each reference variable valid after the node, as `rowFindings` reads its
+selections: at its last binding in the row, the selection fits with no place
+exempt in the store the binding leaves (`RowBindingFits`) and in the store on
+entry to the node (`RowBindingFitsOnEntry`); after it, or from the row's
+start where the row does not bind it, each selected place holds a value or
+lies under the control's pending destination after every access
+(`RowPresent`); and at the row's end the selection fits but at that
+destination (`RowHeldFit`). -/
+def rowFitFindings (L : Lowered) (vals : Vals) (m : Machine Pt) (st : Strand Pt) (f : Frame Pt) :
+    List Finding :=
+  let (fn, j) := f.point
+  match L.prog[fn]?, nodeAt? cells L.prog L.pr fn j with
+  | some b, some (_, a, node) =>
+    let val := valOf vals f.act
+    let rootTy := stackRootTy L.prog (fun p => some p) st.frames
+    let res := execRow st.reach (L.rowAt (fn, j) f.act) m.store []
+    let realized := stepRealizes cells val L.prog (fun p => some p) L.pr fn j m.store f.act
+      (rowStoreBefore L m st f) st.frames res
+    let entry := frameAgrees cells val m.store m.trace (rootTy m.store) b f.act [] [] a
+    match ((analyzeBody cells (L.pr fn) b).pass.outs[j]?).bind id, res with
+    | some out, .ok store evs ctl =>
+      if !realized || node.transfers || !entry then [] else
+      let here := s!"function {fn} node {j}"
+      let holes := rowHoles m.store b f.act ctl.pendingDest
+      let steps := rowAccesses st.reach f.point (L.rowAt (fn, j) f.act) m.store (RowEvent.accesses evs).length
+      let present := fun (s : Store) (w : RowSelection T) =>
+        w.targets.all fun q => s.holds q || ctl.pendingDest.any (·.covers q)
+      out.holders.flatMap fun h =>
+        if h.invalid.isSome then [] else
+        let root := Root.binding f.act h.name
+        let binds := fun (es : List RowEvent) => es.any fun
+          | .refBind r _ _ => r == root
+          | .access .. => false
+        let selections := fun (s : Store) (es : List RowEvent) =>
+          match s.root? root with
+          | some held =>
+            match held.targets with
+            | some ts => (h.targets.map fun l => (⟨held, ts, l⟩ : RowSelection T)).filter fun w =>
+                selectedIn cells val s (m.afterRow st.id s es).trace (rootTy s) b f.act holes h w &&
+                  w.held.qualified cells s (rootTy s) b h.name && w.loc.knownTyped cells val s (rootTy s) f.act
+            | none => []
+          | none => []
+        let last := (List.range steps.length).foldl (fun acc i =>
+          match steps[i]? with
+          | some x => if binds x.added then some i else acc
+          | none => acc) none
+        let atBinding : List Finding :=
+          match last.bind (fun i => steps[i]?) with
+          | some x =>
+            let ws := selections x.after (x.prior ++ x.added)
+            (if ws.all fun w => heldFits cells x.after [] b h.name w.held then [] else
+              [("RowBindingFits", s!"{here}: {h.name}")]) ++
+            (if ws.all fun w => heldFits cells m.store [] b h.name w.held then [] else
+              [("RowBindingFitsOnEntry", s!"{here}: {h.name}")])
+          | none => []
+        let later := match last with
+          | some i => steps.drop (i + 1)
+          | none => steps
+        let kept : List Finding :=
+          if later.all fun x => (selections x.after (x.prior ++ x.added)).all (present x.after) then []
+          else [("RowPresent", s!"{here}: {h.name}")]
+        let atEnd : List Finding :=
+          if (selections store evs).all fun w => heldFits cells store ctl.pendingDest b h.name w.held then []
+          else [("RowHeldFit", s!"{here}: {h.name}")]
+        atBinding ++ kept ++ atEnd
+    | _, _ => []
+  | _, _ => []
+
+/-- `rowFitFindings` at every machine of a run whose running strand is
+about to take a row step. -/
+def fitRunFindings (L : Lowered) : List Finding :=
+  (machinesFrom L 400 (Machine.start L) []).flatMap fun (m, vals) =>
+    m.strands.flatMap fun st =>
+      match st.mode, st.pending, st.frames with
+      | .run, [], f :: _ => if st.completed then [] else rowFitFindings L vals m st f
+      | _, _, _ => []
+
+/-- The valid reference variables, in the states of each function's pass,
+with a location rooted at an own-mode binding that state holds dead. -/
+def deadRooted (L : Lowered) : List String :=
+  (List.range L.prog.length).flatMap fun fn =>
+    match L.prog[fn]? with
+    | none => []
+    | some b =>
+      let pass := (analyzeBody cells (L.pr fn) b).pass
+      ((pass.ins ++ pass.outs).filterMap id).flatMap fun a =>
+        a.holders.flatMap fun h =>
+          if h.invalid.isSome then [] else
+          h.targets.filterMap fun l =>
+            match l.root with
+            | .binding x => if b.isOwn x && !a.live.contains x then some s!"function {fn}: {h.name} at {x}" else none
+            | _ => none
+
+/-- The accepted cases' runs, the runs of the row statements and this
+section's runs that realize their nodes. -/
+def fitRuns : List (String × Lowered) :=
+  (acceptedRuns.map fun (n, c, _) => (n, c.low)) ++ rowStatementRuns ++
+    [("slotAfterTake false 0", slotAfterTake false 0), ("slotAfterTake true 0", slotAfterTake true 0),
+     ("slotAtEntry 0", slotAtEntry 0), ("slotAtEntry 1", slotAtEntry 1),
+     ("windowOverSlot false", windowOverSlot false), ("windowOverSlot true", windowOverSlot true)]
+
+#eval expectEq "the runs where a selection misses a proposed fact"
+  (fitRuns.filterMap fun (n, L) =>
+    let fs := fitRunFindings L
+    if fs.isEmpty then none else some (n, fs))
+  [("slotAtEntry 1", [("RowBindingFits", "function 1 node 1: s"), ("RowBindingFitsOnEntry", "function 1 node 1: s"),
+    ("RowHeldFit", "function 1 node 1: s")])]
+#eval expectNone "valid references rooted at a dead binding"
+  (fitRuns.flatMap fun (n, L) => (deadRooted L).map (s!"{n}: " ++ ·))
+
 end OwnCounter
