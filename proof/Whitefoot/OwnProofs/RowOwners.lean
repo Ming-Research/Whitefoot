@@ -77,6 +77,7 @@ private theorem nested {v w : Owned} {i j : Nat} {tail : Path}
   cases v
   case agg h tag ps =>
     rw [Owned.setAt] at hs
+    simp only [List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte] at hs
     split at hs <;> try contradiction
     rename_i x hx
     split at hs <;> try contradiction
@@ -762,6 +763,13 @@ private theorem match_loc {now : Store} {a : Access} {x : SAccess Ty}
 
 variable [DecidableEq Ty]
 
+private theorem no_deref {p : RPlace Ty} (h : p.hasDeref = false) : StepR.deref ∉ p.steps := by
+  intro hm
+  have hc : p.steps.contains .deref = true := List.contains_iff_mem.mpr hm
+  have h' : p.steps.contains .deref = false := h
+  rw [hc] at h'
+  cases h'
+
 private theorem known_covers {s : Store} {l : Loc Ty} {p : Place} (h : concretizesB tc val s act l p = true) :
     ∃ q ∈ selPlaces tc val s act l.known, q.covers p = true := by
   cases l with
@@ -807,7 +815,7 @@ private theorem binding_of_conc {now : Store} (hpass : passedRefsOutside entry a
   have hnd' : ∀ st ∈ l.known.steps, st ≠ .deref := by
     intro st hst he
     subst he
-    simp [RPlace.hasDeref, List.contains_iff_mem.mpr hst] at hnd
+    exact no_deref hnd hst
   rw [ov_selPlaces, ov_conc_fold] at hq'
   obtain ⟨r, hr, hrq⟩ := ov_fold_covers_nd l.known.steps hnd' _ q' hq'
   have hok := root_ok_formation (now := now) hpass l.known.root r hr
@@ -888,7 +896,7 @@ private theorem path_owner {c : Ctx Ty} {p : RPlace Ty} {y : String} {t : Ty}
     (hty : c.body.placeTy c.tc p = some t) (hnr : c.body.isRef y = false) : ownRoot c p = some y := by
   rcases LiveTargets.declared_of_placeTy hty hy with h | h
   · have hc : p.steps.contains .deref = false := hnd
-    simp [ownRoot, hy, h, hc]
+    simp [ownRoot, hy, h, hc, no_deref hnd]
   · rw [hnr] at h
     cases h
 
@@ -1246,7 +1254,8 @@ private theorem RInv.events {c : Ctx Ty} {prog : Program Ty} {fn : Nat} {a : ASt
 private theorem operand_accesses (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty) {l : Leaf Ty}
     (hl : l ∈ e.operands) {sa : SAccess Ty} (hs : sa ∈ leafAccesses c a l) : sa ∈ evAccesses c a k e := by
   cases e with
-  | init x src | share x src _ => exact List.mem_append_left _ (List.mem_flatMap.mpr ⟨l, hl, hs⟩)
+  | init x src => exact List.mem_append_left _ (List.mem_flatMap.mpr ⟨l, hl, hs⟩)
+  | share x src _ => exact List.mem_flatMap.mpr ⟨l, hl, hs⟩
   | assign p src =>
     exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
       (List.mem_flatMap.mpr ⟨l, hl, hs⟩)))
@@ -1684,7 +1693,7 @@ private theorem edge_mem {b : Body Ty} {a : AState Ty} {sc : List (List String)}
   obtain ⟨s, hs, hxs⟩ := List.mem_flatten.mp hx
   unfold edgeReleases
   refine List.mem_flatMap.mpr ⟨s, hs, List.mem_filterMap.mpr ⟨x, List.mem_reverse.mpr hxs, ?_⟩⟩
-  simp [hd, List.contains_iff_mem.mpr hl]
+  simp [hd, hl]
 
 /-- The events of a node from index `k` on, each in the state its
 predecessors leave: a binding that may hold release work after their
