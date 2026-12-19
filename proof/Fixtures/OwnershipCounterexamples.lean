@@ -4512,74 +4512,22 @@ def unreachedBelow : Lowered :=
 #eval expectEq "unreachedBelow's frames that do not agree" ((checkRun unreachedBelow).of "FrameAgrees")
   ([] : List String)
 
-/-! ## Block D's last binding at a reference selection (#921)
+/-! ## Block D's part 4 on main's realization (#921)
 
-`RowLastBinding`, block D's part 4. Both variants of `Either` have a field
-at offset zero. Only the second variant gives it type `u64`. The node binds
-the second arm's field through `p`, with no preceding dispatch to ensure the
-arm was taken [OWN-13, REF-1]. There are no symbols, calls or creations. The
-patch supplies the read and binding of the selection, which the fixture
-lowering does not implement.
+Part 4's research found six instances against its statements and block F's
+`CallEntryAgrees` while realization judged a node's formations in the store
+on entry to the node. Main now judges each formation, reference argument and
+typed route in the store just before its event (`rowStoreBefore`,
+`formationStep`, `rowSources`). `armThenRead` above is the selection of the
+wrong arm through a reference. The four programs here are the others that
+form a reference: after an end take in one node, a binding (`bindAfterPop`)
+and a reference argument (`callAfterPop`); a subscript below a loop head's
+cover (`indexThroughCover`); and a formation at an entry target whose variant
+the row changed (`directEntryTarget`). Each meets the judged premises, and the
+step whose event forms the reference does not realize its node; with the
+subscript in bounds the same program realizes every step. -/
 
-With no fact of the derivation the program met every premise and each step
-realized its node, whichever variant `e` held; with the window variant the
-reference `r` bound was not of its type's shape or type. A selection's
-payload step is newly written, so REF-1 asks the state's variant fact of it
-as of a formation's (`payloadRejection`): with that check the program is
-accepted only with the fact (`armFact`), which holds at the selection's node
-of the word variant alone, so `ProvesHolds` leaves the other run out. -/
-
-def selectWordArm (v : Owned) : Lowered :=
-  { prog := [{
-      locals := [("e", "Either", .own), ("p", "Either", .ref), ("r", "u64", .ref)],
-      nodes := [
-        nd [.init "e" (.leaf (lit v))] [1],
-        nd [.formRef "p" (B "e")] [2],
-        nd [.selectRef (via "p") 1 [("r", 0)]] [3],
-        nd [.scopeExit [["e", "p", "r"]]] [4],
-        nd [retStatus 0] []] }],
-    patch := [((0, 2), fun _ =>
-      .read (Place.binding ([], 0) "p") fun
-        | .ref q => .write (Place.binding ([], 0) "r") (.ref (q.below [0])) (.finish (.goto (0, 3)))
-        | _ => .outside "expected a reference to Either")] }
-
-def armBinding (L : Lowered) : Option (Bool × Bool × Bool) := do
-  let (m, f, .ok s _ ctl) ← stepAt L (0, 2) | none
-  let st ← m.strands.head?
-  let b ← L.prog[0]?
-  let some o ← (analyzeBody cells (L.pr 0) b).pass.outs[2]? | none
-  let h ← o.holders.find? (·.name == "r")
-  let r ← s.root? (.binding f.act "r")
-  guard (h.invalid.isNone && r.selects (.one ((Place.binding f.act "e").below [0])))
-  let holes := ctl.pendingDest.toList
-  return (fitsIn cells s b f.act holes o, heldFits cells s holes b "r" r,
-    holderTyped cells s (frameTypes L st.frames) b f.act h)
-
-/-- `selectWordArm` with the derivation's fact that `e` holds its word
-variant. -/
-def armFact (v : Owned) : Lowered := { selectWordArm v with facts := [(0, .variant (B "e") 1)] }
-
-#guard [eitherWord, eitherWindow].all fun v =>
-  let L := armFact v
-  premisesHold L && agreesIn L (0, 2) (fun _ s => s)
-#guard armBinding (armFact eitherWord) == some (true, true, true)
-#guard realizedThroughout (checkRun (armFact eitherWord))
-#guard armBinding (armFact eitherWindow) == some (true, false, false)
-#guard factsHoldAt (armFact eitherWord) (· == 2) && !factsHoldAt (armFact eitherWindow) (· == 2)
-#eval expectEq "whether a selection through a reference is accepted with no variant fact"
-  ([eitherWord, eitherWindow].map fun v => accepted cells (selectWordArm v).pr (selectWordArm v).prog)
-  [false, false]
-
-/-! ### A subscript formed after an end take in the same node
-
-`RowLastBinding`. Both offsets are in bounds on entry. The take leaves just
-slot zero initialized when the reference is formed [OP-4, OP-10]. No patch
-changes the lowering and the offsets are literals. Realization judges a
-binding's locations in the store on entry to the node, and the derivation's
-facts hold there, so a node's form lets only events that bind references come
-before one that forms a reference (`nodeFormed`): the construct table gives a
-formation a row of its own [EXEC-5]. -/
-
+/-- An end take of two elements, then `r = &s[i]` in the same node. -/
 def bindAfterPop (i : Nat) : Lowered :=
   { prog := [{
       locals := [("s", "Slots<u64>", .own), ("y", "u64", .own), ("r", "u64", .ref)],
@@ -4589,72 +4537,26 @@ def bindAfterPop (i : Nat) : Lowered :=
         nd [.scopeExit [["s", "y", "r"]]] [3],
         nd [retStatus 0] []] }] }
 
-def popBinding (L : Lowered) : Option (Bool × Bool × Bool) := do
-  let (m, f, .ok s _ ctl) ← stepAt L (0, 1) | none
-  let b ← L.prog[0]?
-  let some o ← (analyzeBody cells (L.pr 0) b).pass.outs[1]? | none
-  let h ← o.holders.find? (·.name == "r")
-  let r ← s.root? (.binding f.act "r")
-  let ts ← r.targets
-  let selected := fun store => h.targets.any fun l => locHolds cells (valOf [] f.act) store f.act l ts r.base
-  guard (h.invalid.isNone && fitsIn cells s b f.act ctl.pendingDest.toList o)
-  return (selected m.store, selected s, heldFits cells s ctl.pendingDest.toList b "r" r)
-
-#guard [0, 1].all fun i =>
-  let L := bindAfterPop i
-  premisesHold L && agreesIn L (0, 1) (fun _ s => s)
-#guard popBinding (bindAfterPop 0) == some (true, true, true)
-#guard realizedThroughout (checkRun (bindAfterPop 0))
-#guard popBinding (bindAfterPop 1) == some (true, false, false)
-#eval expectEq "bindAfterPop's nodes not formed" ([0, 1].map fun i => unformedNodes (bindAfterPop i))
-  [[(0, 1)], [(0, 1)]]
-
-/-- A reference to slot `i` of two, then an end take in the same node. -/
-def bindThenPop (i : Nat) : Lowered :=
+/-- An end take of two elements, then `f(&s[i])` in the same node. -/
+def callAfterPop (i : Nat) : Lowered :=
   { prog := [{
-      locals := [("s", "Slots<u64>", .own), ("y", "u64", .own), ("r", "u64", .ref)],
+      locals := [("s", "Slots<u64>", .own), ("y", "u64", .own)],
       nodes := [
         nd [.init "s" (.leaf (lit (full [u 1, u 2])))] [1],
-        nd [.formRef "r" (at_ "s" [.index "Slots<u64>" i]), .pop (B "s") "y"] [2],
-        nd [.scopeExit [["s", "y", "r"]]] [3],
-        nd [retStatus 0] []] }] }
-
-/-- Whether the analysis holds reference variable `x` valid after node `j` of
-function 0. -/
-def validAfter (L : Lowered) (j : Nat) (x : String) : Option Bool := do
-  let b ← L.prog[0]?
-  let some o ← (analyzeBody cells (L.pr 0) b).pass.outs[j]? | none
-  let h ← o.holders.find? (·.name == x)
-  return h.invalid.isNone
-
-/- The other order: the formation leads its node and the take follows. The
-analysis ends the reference at the take, whichever slot it selects, so the
-state after the node says nothing of it, and the runs have no finding. -/
-#guard [0, 1].all fun i =>
-  let L := bindThenPop i
-  premisesHold L && validAfter L 1 "r" == some false && (checkRun L).findings.isEmpty
-
-/-! ### A subscript formed below a loop head's cover
-
-`RowLastBinding`. `cur = &top.0` before a loop whose body forms
-`seen = &cur^[i]` and then rebinds `cur = &top.1`. The two shapes of `cur`
-that reach the head share the root `top` and no step, so the head describes
-`cur` by the cover `top.**`, and `seen`'s one location is that cover extended
-by the subscript. Each window holds one element. A cover's location is
-bounded in its anchor alone (`Loc.boundedAt` reads the known prefix), and the
-run-time resolution of a subscript reads no `len` (`selStep`), so with offset
-3 the step that forms `seen` realizes its node and binds a slot that does not
-exist: the frame does not agree after the row. OP-4 owes the bound where the
-reference is formed, below a cover as below a path, so a formation's step
-resolves a subscript only below the `len` of the storage it selects from, as
-it resolves a re-slice only within its elements (`formationStep`). No patch
-changes the lowering. -/
+        nd [.pop (B "s") "y", .call 1 [.ref (at_ "s" [.index "Slots<u64>" i])] [] none false] [2],
+        nd [.scopeExit [["s", "y"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("p", "u64", .ref)], row := [rowReads "p"],
+      nodes := [
+        nd [.read (via "p")] [1],
+        nd [retUnit] []] }] }
 
 /-- A value of `E`'s first variant. -/
 def pairOfE (a b : Nat) : Owned := .agg false 0 (Parts.ofList [some (u a), some (u b)])
 
 /-- `cur = &top.0`, then a loop that forms `seen = &cur^[i]` and rebinds
-`cur = &top.1`. -/
+`cur = &top.1`; the head describes `cur` by the cover `top.**`, and each
+window holds one element. -/
 def indexThroughCover (i : Nat) : Lowered :=
   { prog := [{
       locals := [("top", "Top", .own), ("more", "bool", .own), ("cur", "Slots<E>", .ref), ("seen", "E", .ref)],
@@ -4669,60 +4571,11 @@ def indexThroughCover (i : Nat) : Lowered :=
         nd [.scopeExit [["top", "more", "cur", "seen"]]] [8],
         nd [retStatus 0] []] }] }
 
-#guard [0, 3].all fun i => premisesHold (indexThroughCover i) && coveredAt (indexThroughCover i) 0 4 "cur"
-#guard (checkRun (indexThroughCover 0)).findings.isEmpty
-#guard ((checkRun (indexThroughCover 3)).of "RowEventsAgree").head? == some "function 0 node 4"
-#guard ((checkRun (indexThroughCover 3)).of "FrameAgrees").head? == some "function 0 node 5"
-#eval expectEq "indexThroughCover's first unrealized step" (firstUnrealized (indexThroughCover 3))
-  (some "function 0 node 4: what it leaves")
-
-/-! ### The owners after a selection that consumes a struct
-
-`RowOwnersLive`. `structArm` above selects variant 0 of a struct, which has
-none, and covers its field: the event's accesses write the covered box to a
-temporary (`evAccesses`), and the node owes that temporary no release, since
-the releases read the variant's fields (`evTempReleases`). After the row the
-temporary holds a value whose release does work, and no other clause fails.
-The typing of the program's events says nothing of a selection or a
-destructuring (`evTyped`); with their fields typed, the program misses that
-premise. -/
-
-/-- After the row at `pt`, against the analysis's state after its node: the
-fit, the owners, the entries apart with the references well formed, the
-entries' types, and the valid holders' types. -/
-def rowClauses (L : Lowered) (pt : Pt) : Option (Bool × Bool × Bool × Bool × Bool) := do
-  let (m, f, .ok s _ ctl) ← stepAt L pt | none
-  let st ← m.strands.head?
-  let b ← L.prog[pt.1]?
-  let some o ← (analyzeBody cells (L.pr pt.1) b).pass.outs[pt.2]? | none
-  let holes := ctl.pendingDest.toList
-  let ty := frameTypes L st.frames
-  return (fitsIn cells s b f.act holes o, ownersLive s b f.act holes ctl.releasedPlaces o,
-    rowsApartHeld s b f.act && heldWellFormed s f.act, entriesTyped cells s ty b f.act,
-    o.holders.all fun h => h.invalid.isSome || holderTyped cells s ty b f.act h)
-
-#guard rowClauses structArm (0, 1) == some (true, false, true, true, true)
-#eval expectEq "the premises structArm misses" (premisesMissed structArm) ["callsTyped"]
-
-/-! ### A reference formed at an entry target the row does not reach
-
-`RowLastBinding`. `unreachedBelow`'s call, `f(&e, &e.0[1])`: `f`'s row writes
-`p^` and has no entry for `r`. `f` assigns `e`'s word variant through `p^`,
-which ends the reference variable `r`, and then forms `s` at the target `r`
-was passed on entry, written as a root of its own (`SRoot.refParam`), which
-asks nothing of the variable `r` (`accessRejection` reads a holder only
-through a binding's referent step). The fixture lowering resolves no place
-rooted at a parameter's target, so the patch gives the node's row: the
-formation's one access, the write of `s`, with the reference `r` was passed,
-which the node's judgment reads from the entry binding (`resolveFormation`,
-`rootSel`). The frame invariant says nothing of the
-entry target of a parameter the row does not reach (`entryTargetsFit`,
-`entriesTyped`), and that target no longer exists. A source place reaches a
-parameter's target only through the parameter's variable [REF-1]; the row's
-paths, which name the target itself, speak of parameters the row reaches. -/
-
-/-- `f(&e, &e.0[1])`; `f` assigns the second variant through `p^`, then forms
-`s` at `r`'s entry target. -/
+/-- `f(&e, &e.0[1])`; `f`'s row writes `p^` and has no entry for `r`; `f`
+assigns `e`'s word variant through `p^`, then forms `s` at the target `r` was
+passed, written as a root of its own (`SRoot.refParam`). The fixture lowering
+resolves no place rooted at a parameter's target, so the patch gives the
+formation's one access. -/
 def directEntryTarget : Lowered :=
   { prog := [{
       locals := [("e", "Either", .own)],
@@ -4742,163 +4595,169 @@ def directEntryTarget : Lowered :=
       .write (Place.binding ([], 1) "s") (.ref ((Place.binding oneAct "e").below [0, Layout.slots, 1]))
         (.finish (.goto (1, 2))))] }
 
-/-- Whether the analysis holds the reference variable `r` invalid after node 0
-of `f`. -/
-def directEntryEnded : Option Bool := do
-  let b ← directEntryTarget.prog[1]?
-  let some o ← (analyzeBody cells (directEntryTarget.pr 1) b).pass.outs[0]? | none
-  let h ← o.holders.find? (·.name == "r")
-  return h.invalid.isSome
+#eval expectEq "part 4's instances on main: the judged premises and the first unrealized step"
+  ([bindAfterPop 1, callAfterPop 1, indexThroughCover 3, directEntryTarget].map fun L =>
+    (judgedPremisesHold L, firstUnrealized L))
+  [(true, some "function 0 node 1: what it leaves"), (true, some "function 0 node 1: what it leaves"),
+   (true, some "function 0 node 4: what it leaves"), (true, some "function 1 node 1: what it forms")]
+#eval expectEq "the same programs with the subscript in bounds: the first unrealized step and the findings"
+  ([bindAfterPop 0, callAfterPop 0, indexThroughCover 0].map fun L => (firstUnrealized L, (checkRun L).findings))
+  [(none, []), (none, []), (none, [])]
 
-#eval expectEq "directEntryTarget meets the judged premises, realizes every step and holds r invalid"
-  (judgedPremisesHold directEntryTarget, realizedThroughout (checkRun directEntryTarget), directEntryEnded)
-  (true, true, some true)
-#eval expectEq "directEntryTarget's formation runs, and its first unrealized step"
-  ((match stepAt directEntryTarget (1, 1) with
-    | some (_, _, .ok ..) => true
-    | _ => false), firstUnrealized directEntryTarget)
-  (true, none)
-#eval expectEq "directEntryTarget's findings on its rows' statements" (checkRun directEntryTarget).rowStatements
-  [("RowLastBinding", "function 1 node 1: s")]
-#eval expectEq "directEntryTarget's frames that do not agree" ((checkRun directEntryTarget).of "FrameAgrees")
-  ["function 1 node 2"]
-#eval expectEq "the premises directEntryTarget misses" (premisesMissed directEntryTarget) ["callsTyped"]
+/-! ### Last bindings in one node
 
-/-! ### A reference argument after an end take in the same node
+`RowLastBinding` asks the selection of a reference variable's last binding in
+the store right after it. A variant that an assignment changes before a
+payload formation in its node (`formAfterAssign`), a binding, an end take and
+a rebinding of the same variable (`rebindAroundPop`), and a formation through
+a variable the node has just rebound (`formThroughRebound`). With the
+formation's place present each realizes every step with no finding; without
+it the step does not realize its node. -/
 
-`CallEntryAgrees`, block F's. The node of `bindAfterPop` with a call in place
-of the binding: the take leaves slot zero alone, and the call passes `&s[i]`.
-`argsMatch` reads the argument's location in the store on entry to the node
-and its selection in the store the row leaves, where no `len` is read. -/
-
-/-- An end take of two elements, then `f(&s[i])` in the same node. -/
-def callAfterPop (i : Nat) : Lowered :=
+/-- `e = v`, then `r = &e.1.0` with the fact that `e` held its word variant
+on entry. -/
+def formAfterAssign (v : Owned) : Lowered :=
   { prog := [{
-      locals := [("s", "Slots<u64>", .own), ("y", "u64", .own)],
+      locals := [("e", "Either", .own), ("r", "u64", .ref)],
+      nodes := [
+        nd [.init "e" (.leaf (lit eitherWord))] [1],
+        nd [.assign (B "e") (.leaf (lit v)), .formRef "r" (at_ "e" [.payload 1 0]), .scopeExit []] [2],
+        nd [.scopeExit [["e", "r"]]] [3],
+        nd [retStatus 0] []] }],
+    facts := [(1, .variant (B "e") 1)] }
+
+/-- `r = &s[first]`, an end take, then `r = &s[second]`, in one node. -/
+def rebindAroundPop (first second : Nat) : Lowered :=
+  { prog := [{
+      locals := [("s", "Slots<u64>", .own), ("y", "u64", .own), ("r", "u64", .ref)],
       nodes := [
         nd [.init "s" (.leaf (lit (full [u 1, u 2])))] [1],
-        nd [.pop (B "s") "y", .call 1 [.ref (at_ "s" [.index "Slots<u64>" i])] [] none false] [2],
-        nd [.scopeExit [["s", "y"]]] [3],
-        nd [retStatus 0] []] },
-    { params := [("p", "u64", .ref)], row := [rowReads "p"],
+        nd [.formRef "r" (at_ "s" [.index "Slots<u64>" first]), .pop (B "s") "y",
+          .formRef "r" (at_ "s" [.index "Slots<u64>" second])] [2],
+        nd [.scopeExit [["s", "y", "r"]]] [3],
+        nd [retStatus 0] []] }] }
+
+/-- `r = &s[i]`, then an end take, in one node. -/
+def bindThenPop (i : Nat) : Lowered :=
+  { prog := [{
+      locals := [("s", "Slots<u64>", .own), ("y", "u64", .own), ("r", "u64", .ref)],
       nodes := [
-        nd [.read (via "p")] [1],
-        nd [retUnit] []] }] }
+        nd [.init "s" (.leaf (lit (full [u 1, u 2])))] [1],
+        nd [.formRef "r" (at_ "s" [.index "Slots<u64>" i]), .pop (B "s") "y"] [2],
+        nd [.scopeExit [["s", "y", "r"]]] [3],
+        nd [retStatus 0] []] }] }
 
-#eval expectEq "callAfterPop meets the premises and realizes every step"
-  ([0, 1].map fun i => (premisesHold (callAfterPop i), firstUnrealized (callAfterPop i)))
-  [(true, none), (true, none)]
-#eval expectEq "callAfterPop's frames that do not agree"
-  ([0, 1].map fun i => (checkRun (callAfterPop i)).of "FrameAgrees")
-  [[], ["function 1 node 0"]]
-#eval expectEq "callAfterPop's nodes not formed" ([0, 1].map fun i => unformedNodes (callAfterPop i))
-  [[(0, 1)], [(0, 1)]]
+/-- `c = &top.0`; then, in one node, `c = &top.1` and `seen = &c^[i]`. -/
+def formThroughRebound (i : Nat) : Lowered :=
+  { prog := [{
+      locals := [("top", "Top", .own), ("c", "Slots<E>", .ref), ("seen", "E", .ref)],
+      nodes := [
+        nd [.init "top" (.leaf (lit (strct [full [pairOfE 1 2], full [pairOfE 3 4]])))] [1],
+        nd [.formRef "c" (at_ "top" [.field 0])] [2],
+        nd [.formRef "c" (at_ "top" [.field 1]), .formRef "seen" (via "c" [.index "Slots<E>" i])] [3],
+        nd [.scopeExit [["top", "c", "seen"]]] [4],
+        nd [retStatus 0] []] }] }
 
-/-- Whether an event forms a reference: it binds a reference variable, or it
-is a call or an update with a reference argument. -/
-def formsRef (e : Ev T) : Bool :=
-  !e.boundRefs.isEmpty ||
-    match e with
-    | .call _ args .. | .update _ _ args _ =>
-      args.any (fun a => match a with
-        | .ref _ => true
-        | .own _ => false)
-    | _ => false
+/-- Whether a program meets the judged premises, its first unrealized step,
+its findings on the rows' statements and the nodes after whose rows its frame
+does not agree. -/
+def bindingStatus (L : Lowered) : Bool × Option String × List Finding × List String :=
+  let r := checkRun L
+  (judgedPremisesHold L, (r.of "realizes").head?, r.rowStatements, r.of "RowEventsAgree")
 
-/-- The nodes of a program, as points, with an event that forms a reference
-after an event of its node that binds none: the nodes the clause planned for
-`nodeFormed` refuses. -/
-def lateFormations (L : Lowered) : List Pt :=
+#eval expectEq "last bindings in one node on main's realization"
+  ([formAfterAssign eitherWord, formAfterAssign eitherWindow, rebindAroundPop 1 0, rebindAroundPop 0 1,
+    formThroughRebound 0, formThroughRebound 3].map bindingStatus)
+  [(true, none, [], []), (true, some "function 0 node 1: what it forms", [], []),
+   (true, none, [], []), (true, some "function 0 node 1: what it leaves", [], []),
+   (true, none, [], []), (true, some "function 0 node 2: what it leaves", [], [])]
+
+/-- Whether the analysis holds reference variable `x` valid after node `j` of
+function 0. -/
+def heldValidAfter (L : Lowered) (j : Nat) (x : String) : Option Bool := do
+  let b ← L.prog[0]?
+  let some o ← (analyzeBody cells (L.pr 0) b).pass.outs[j]? | none
+  let h ← o.holders.find? (·.name == x)
+  return h.invalid.isNone
+
+/- A formation followed by an end take in one node: the analysis ends the
+reference at the take, whichever slot it selects, so the state after the
+node says nothing of it, and the runs have no finding. -/
+#eval expectEq "a formation, then an end take: the premises, whether the analysis holds r valid, the findings"
+  ([0, 1].map fun i => let L := bindThenPop i
+    (premisesHold L, heldValidAfter L 1 "r", (checkRun L).findings))
+  [(true, some false, []), (true, some false, [])]
+
+/-! ### The owners after a selection that consumes a struct
+
+`RowOwnersLive`. `structArm` above selects variant 0 of a struct, which has
+none, and covers its field: the event's accesses write the covered box to a
+temporary (`evAccesses`), and the node owes that temporary no release, since
+the releases read the variant's fields (`evTempReleases`). After the row the
+temporary holds a value whose release does work, and no other clause fails.
+The typing of the program's events says nothing of a selection or a
+destructuring (`evTyped`). Typed as a selection through a reference is
+(`armTyped`), the program misses that premise and every accepted case meets
+it. -/
+
+/-- After the row at `pt`, against the analysis's state after its node: the
+fit, the owners, the entries apart with the references well formed, the
+entries' types, and the valid holders' types. -/
+def rowClauses (L : Lowered) (pt : Pt) : Option (Bool × Bool × Bool × Bool × Bool) := do
+  let (m, f, .ok s _ ctl) ← stepAt L pt | none
+  let (st, _) ← rootFrame m
+  let b ← L.prog[pt.1]?
+  let some o ← (analyzeBody cells (L.pr pt.1) b).pass.outs[pt.2]? | none
+  let holes := ctl.pendingDest
+  let ty := frameTypes L st.frames s
+  return (fitsIn cells s b f.act holes o, ownersLive s b f.act holes ctl.releasedPlaces o,
+    rowsApartHeld s b f.act && heldWellFormed s f.act, entriesTyped cells s ty b f.act,
+    o.holders.all fun h => h.invalid.isSome || holderTyped cells s ty b f.act h)
+
+/-- The type of an operand, as `evTyped` reads a place's. -/
+def leafTyIn (b : Body T) : Leaf T → Option T
+  | .use q _ => b.placeTy cells q
+  | .lit _ => none
+
+/-- Whether binders and covered indices name fields of `fs`: each binder an
+own-mode binding of its field's type, the binders distinct. -/
+def fieldsTyped (b : Body T) (fs : Option (List T)) (bs : List (String × Nat)) (cov : List Nat) : Bool :=
+  match fs with
+  | none => false
+  | some fs =>
+    decide (bs.map Prod.fst).Nodup &&
+      bs.all (fun (x, i) =>
+        match b.decl? x with
+        | some (t, .own) => fs[i]? == some t
+        | _ => false) &&
+      cov.all (· < fs.length)
+
+/-- The typing planned for a selection and a destructuring: the operand's
+type has the selected variant, or the struct's fields, and the binders and
+covered indices name its fields [OWN-13, TYPE-8]. -/
+def armTyped (b : Body T) : Ev T → Bool
+  | .select l v bs cov => fieldsTyped b ((leafTyIn b l).bind fun t => (cells.variants t)[v]?) bs cov
+  | .destructure l bs cov => fieldsTyped b ((leafTyIn b l).map cells.fields) bs cov
+  | _ => true
+
+/-- The nodes of a program with an event `armTyped` refuses. -/
+def armsUntyped (L : Lowered) : List Pt :=
   (List.range L.prog.length).flatMap fun fn =>
     match L.prog[fn]? with
     | none => []
     | some b =>
       (List.range b.nodes.length).filterMap fun j =>
         match b.nodes[j]? with
-        | some node =>
-          let late := (List.range node.evs.length).any fun k =>
-            match node.evs[k]? with
-            | some e => formsRef e && (node.evs.take k).any fun e' => e'.boundRefs.isEmpty
-            | none => false
-          if late then some (fn, j) else none
+        | some node => if node.evs.all (armTyped b) then none else some (fn, j)
         | none => none
 
-/- No accepted case forms a reference, a call's or an update's argument
-included, after an event of its node that binds none. -/
-#eval expectEq "the accepted cases with a formation after an event that binds no reference"
+#eval expectEq "structArm's clauses after node 1's row" (rowClauses structArm (0, 1))
+  (some (true, false, true, true, true))
+#eval expectEq "the nodes armTyped refuses in structArm" (armsUntyped structArm) [(0, 1)]
+#eval expectEq "the accepted cases with a selection or destructuring armTyped refuses"
   ((cases.filter (·.modelRule.isNone)).filterMap fun c =>
-    if (lateFormations c.low).isEmpty then none else some (c.id.getD "probe", lateFormations c.low))
+    if (armsUntyped c.low).isEmpty then none else some (c.id.getD "probe", armsUntyped c.low))
   ([] : List (String × List Pt))
-#eval expectEq "bindAfterPop's and callAfterPop's nodes with a late formation"
-  (lateFormations (bindAfterPop 1), lateFormations (callAfterPop 1)) ([(0, 1)], [(0, 1)])
-
-/-! ### The roots of the references a state holds valid
-
-`RowOwnersLive` at a write through a reference variable reads that the
-own-mode binding a valid reference's location is rooted at is live: the frame
-invariant lets a dead binding hold a value whose release does no work. It is
-a property of the analysis alone, computed here at every state of the pass of
-each accepted case and of the runs the row statements are checked on. -/
-
-/-- The states of a program's passes, named by function, node and side, that
-hold valid a reference with a location rooted at an own-mode binding the
-state holds dead. -/
-def deadRooted (L : Lowered) : List String :=
-  (List.range L.prog.length).flatMap fun fn =>
-    match L.prog[fn]? with
-    | none => []
-    | some b =>
-      let an := analyzeBody cells (L.pr fn) b
-      let bad := fun (a : AState T) => a.holders.any fun h =>
-        h.invalid.isNone && h.targets.any fun l =>
-          match l.root with
-          | .binding x => b.isOwn x && !a.live.contains x
-          | _ => false
-      (List.range b.nodes.length).flatMap fun j =>
-        (match (an.pass.ins[j]?).bind id with
-         | some a => if bad a then [s!"function {fn} node {j} in"] else []
-         | none => []) ++
-        (match (an.pass.outs[j]?).bind id with
-         | some a => if bad a then [s!"function {fn} node {j} out"] else []
-         | none => [])
-
-#eval expectEq "the accepted programs that hold valid a reference rooted at a dead binding"
-  ((((cases.filter (·.modelRule.isNone)).map fun c => (c.id.getD "probe", c.low)) ++
-      [("bindThenPop", bindThenPop 1), ("indexThroughCover", indexThroughCover 0),
-       ("selectWordArm", armFact eitherWord), ("unreachedBelow", unreachedBelow)]).filterMap fun (n, L) =>
-    if (deadRooted L).isEmpty then none else some (n, deadRooted L))
-  ([] : List (String × List String))
-
-/-! ### The six instances on main's realization
-
-Main now resolves a formation, a reference argument and its typed route in
-the store just before its event (`rowStoreBefore`, `formationStep`,
-`rowSources`). Each instance with whether it meets the judged premises, the
-premises it misses, its first unrealized step, its findings on the rows'
-statements, the nodes after whose rows its frame does not agree, and the
-frames that do not agree. The expected values are those the instances gave
-before these checks reached the branch. -/
-
-/-- What a run of `L` shows of part 4's statements. -/
-def instanceStatus (L : Lowered) :
-    Bool × List String × Option String × List Finding × List String × List String :=
-  let r := checkRun L
-  (judgedPremisesHold L, premisesMissed L, (r.of "realizes").head?, r.rowStatements, r.of "RowEventsAgree",
-    r.of "FrameAgrees")
-
-#eval expectEq "the six instances' status on main's realization"
-  ([("bindAfterPop", bindAfterPop 1), ("selectWordArm", selectWordArm eitherWindow),
-    ("indexThroughCover", indexThroughCover 3), ("structArm", structArm),
-    ("directEntryTarget", directEntryTarget), ("callAfterPop", callAfterPop 1)].map fun (n, L) =>
-    (n, instanceStatus L))
-  [("bindAfterPop", (true, [], none, [("RowLastBinding", "function 0 node 1: r")], [], [])),
-   ("selectWordArm", (true, [], none, [("RowLastBinding", "function 0 node 2: r")], [], [])),
-   ("indexThroughCover", (true, [], none, [("RowLastBinding", "function 0 node 4: seen")],
-     ["function 0 node 4"], ["function 0 node 5"])),
-   ("structArm", (true, [], none, [], ["function 0 node 1"], [])),
-   ("directEntryTarget", (true, [], none, [("RowLastBinding", "function 1 node 1: s")], [],
-     ["function 1 node 2"])),
-   ("callAfterPop", (true, [], none, [], [], ["function 1 node 0"]))]
 
 /-! ### A write after a self-tail call prepared its arguments
 
@@ -4906,10 +4765,12 @@ def instanceStatus (L : Lowered) :
 two types of one shape. `main` passes `f` its `e`, holding the `Token`
 variant, and a reference to that payload; `f`'s row writes `p` and does not
 reach `r`. `f`'s self-tail call prepares `r`'s argument temporary, then, in the
-same node (`writeAfterPrepare`) or in a node between the call and its
-transfer (`writeBetweenPrepare`), assigns the `Cell` variant through `p`. The
-temporary still selects the payload, now a `Cell`, which fits `Token`'s shape
-(`temporariesFit`) and is not of its type (`entriesTyped`). -/
+same node or in a node between the call and its transfer, assigns the `Cell`
+variant through `p`. The temporary still selects the payload, now a `Cell`,
+which fits `Token`'s shape (`temporariesFit`) and is not of its type
+(`entriesTyped`). Neither graph has the construct table's form for a
+self-tail call [FN-10], which the release statement alone takes
+(`tailCallsTransfer`), and every accepted case has it. -/
 
 /-- `TokenOrCell`'s first variant. -/
 def tokenIn : Owned := .agg false 0 (Parts.ofList [some (strct [u 1])])
@@ -4948,10 +4809,54 @@ def writeAroundPrepare (between : Bool) : Lowered :=
         nd [retUnit] []] }],
     facts := [(0, .variant (B "e") 0)] }
 
-#eval expectEq "a write after a self-tail call's preparation, in its node and in a node between"
-  ([false, true].map fun between => instanceStatus (writeAroundPrepare between))
-  [(true, [], none, [], ["function 1 node 1"], ["function 1 node 0"]),
-   (true, [], none, [], ["function 1 node 2"], ["function 1 node 0"])]
+#eval expectEq "a write after a self-tail call's preparation: premises, first unrealized step, clauses after its row, form"
+  ([(false, (1, 1)), (true, (1, 2))].map fun (between, pt) =>
+    let L := writeAroundPrepare between
+    (judgedPremisesHold L, firstUnrealized L, rowClauses L pt, tailCallsTransfer L.prog))
+  [(true, none, some (true, true, true, false, true), false),
+   (true, none, some (true, true, true, false, true), false)]
+#eval expectEq "the accepted cases whose self-tail calls do not lead to their transfers"
+  ((cases.filter (·.modelRule.isNone)).filterMap fun c =>
+    if tailCallsTransfer c.low.prog then none else some (c.id.getD "probe"))
+  ([] : List String)
+
+/-! ### The roots of the references a state holds valid
+
+`RowOwnersLive` at a write through a reference variable reads that the
+own-mode binding a valid reference's location is rooted at is live: the frame
+invariant lets a dead binding hold a value whose release does no work. It is
+a property of the analysis alone, computed here at every state of the pass of
+each accepted case and of the runs above. -/
+
+/-- The states of a program's passes, named by function, node and side, that
+hold valid a reference with a location rooted at an own-mode binding the
+state holds dead. -/
+def deadRooted (L : Lowered) : List String :=
+  (List.range L.prog.length).flatMap fun fn =>
+    match L.prog[fn]? with
+    | none => []
+    | some b =>
+      let an := analyzeBody cells (L.pr fn) b
+      let bad := fun (a : AState T) => a.holders.any fun h =>
+        h.invalid.isNone && h.targets.any fun l =>
+          match l.root with
+          | .binding x => b.isOwn x && !a.live.contains x
+          | _ => false
+      (List.range b.nodes.length).flatMap fun j =>
+        (match (an.pass.ins[j]?).bind id with
+         | some a => if bad a then [s!"function {fn} node {j} in"] else []
+         | none => []) ++
+        (match (an.pass.outs[j]?).bind id with
+         | some a => if bad a then [s!"function {fn} node {j} out"] else []
+         | none => [])
+
+#eval expectEq "the accepted programs that hold valid a reference rooted at a dead binding"
+  ((((cases.filter (·.modelRule.isNone)).map fun c => (c.id.getD "probe", c.low)) ++
+      [("rebindAroundPop", rebindAroundPop 1 0), ("indexThroughCover", indexThroughCover 0),
+       ("armThenRead", armThenRead eitherWindow), ("unreachedBelow", unreachedBelow),
+       ("formThroughRebound", formThroughRebound 0)]).filterMap fun (n, L) =>
+    if (deadRooted L).isEmpty then none else some (n, deadRooted L))
+  ([] : List (String × List String))
 
 /-! ### A leaf write inside an unused range argument
 
