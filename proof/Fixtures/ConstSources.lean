@@ -679,6 +679,32 @@ private def destructured (arg : TyW) : Program :=
 #guard onlyLookup (preludeCall (tyN "Missing")) "condition 1" "Missing" (cat 58 65)
 #guard onlyLookup (destructured (tyN "Missing")) "condition 1" "Missing" (cat 51 58)
 
+-- A call that yields no signature still resolves each operand's place
+-- base [TYPE-5 condition 2]: after a failed expansion, a kind mismatch
+-- [FN-2], a callee lookup that fails or a prelude function without one.
+private def lookups (p : Program) : Option (List (List String × Site)) :=
+  (VerdictInputs.reports fixtureParams l3Fixture p).map fun rs =>
+    (rs.filter (·.1 == .resolution)).map fun (_, r) => (r.payload.take 2, r.site)
+
+private def lookupsExactly (p : Program) (expected : List (List String × Site)) : Bool :=
+  source p && (lookups p).any fun got => got.length == expected.length && expected.all got.contains
+
+private def lost : List (String × AtomW) := [("x", rd "lost" (cat 66 70))]
+private def lostAt : List String × Site := (["condition 2", "lost"], cat 66 70)
+
+private def operandCall (callee : String) (targs : List TyW) (arg : Option Site := none) : Program :=
+  program (callW (here callee) (cat 50 75) lost targs) [] [unitFnAt "leaf" 10 [{ name := "T" }]] (arg := arg)
+
+#guard lookupsExactly (operandCall "leaf" [tyN "Missing"] (some (cat 56 63)))
+  [(["condition 1", "Missing"], cat 56 63), lostAt]
+#guard lookupsExactly (operandCall "leaf" [symbolic]) [lostAt]
+#guard (lookups (operandCall "absent" [])).any (·.contains lostAt)
+#guard (lookups (operandCall "place_back" [])).any (·.contains lostAt)
+#guard lookupsExactly
+  (program (callW (here "box_new") (cat 50 75) [("value", rd "lost" (cat 66 70))] [tyN "Missing"])
+    (arg := some (cat 58 65)))
+  [(["condition 1", "Missing"], cat 58 65), lostAt]
+
 -- FN-3 supplies both written types of cvt from one binding. The
 -- supplier returns a result only for the complete OP-7 row in order.
 private def conversionRow (grouped : Bool) : Bool :=
