@@ -26,7 +26,7 @@ def firstCaseStartDest : Option (Option Place) :=
   match Code.rowAt firstCaseCode ({ fn := "main", pos := [1, 0, 1] } : SourcePt) ([], 0) with
   | .consume _ k _ =>
     match k (.owned (.handle ([], 0))) with
-    | .finish (.start _ _ dest _) => some dest
+    | .finish (.start _ _ dest _ _) => some dest
     | _ => none
   | _ => none
 

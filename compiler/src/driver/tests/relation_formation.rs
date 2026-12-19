@@ -703,6 +703,7 @@ fn outcome(formed: &Result<Formed<Read>, FormationFailure>) -> String {
         Err(FormationFailure::Refused { reason, .. }) => format!("{reason:?}"),
         Err(FormationFailure::Preceded { rule, .. }) => format!("preceded by {rule}"),
         Err(FormationFailure::Unsupported { limit, .. }) => format!("unsupported {limit:?}"),
+        Err(FormationFailure::Pending(_)) => "PendingSpawnResult".to_owned(),
         Err(FormationFailure::Malformed { .. }) => "malformed".to_owned(),
     }
 }
@@ -1250,7 +1251,7 @@ fn each_refusal_names_the_condition_it_fails() {
             | Refusal::NotAnInteger
             | Refusal::NotARelation
             | Refusal::NoSuchStep
-            | Refusal::UnboundRoot => 1,
+            | Refusal::UnboundRoot | Refusal::PendingSpawnResult => 1,
             Refusal::NoTwoVersions | Refusal::NotAVariant | Refusal::NotAnEqualityType => 2,
             Refusal::BinderUnread => 4,
             Refusal::ManyBinders | Refusal::ConflictingVariants => 5,

@@ -192,7 +192,7 @@ theorem FreshSteps.launch {a : Machine P} (y o : StrandId) (site : Nat) (cells :
 theorem freshWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
     StepWalk c env s (FreshSteps (P := P)) where
   pending := by
-    intro a n x st p es _ hs ok hid _ _ _ _
+    intro a n x st p es _ hs ok hid _ _ _ _ _
     cases p with
     | release q w =>
       cases hr : Kernel.release w a st.id q with
@@ -225,20 +225,20 @@ theorem freshWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
   counts := fun h _ _ _ _ => h.keep rfl
   call := fun h _ _ => h.keep (by rw [OwnStep.setCounts_strands, Machine.emit_strands] <;> rfl)
   start := by
-    intro a m y o entry args dest h _ _
+    intro a m y o entry args dest walk h _ _ _
     refine h.append
       (z := { id := o ++ [(m.counts o).started],
               frames := [{ point := entry, act := (o ++ [(m.counts o).started], 0),
                            origin := o ++ [(m.counts o).started] }],
-              resultTo := dest }) ?_ rfl
+              resultTo := dest, resultRelease := walk }) ?_ rfl
     rw [Machine.emit_strands, OwnStep.setCounts_strands] <;> rfl
   launch := fun h _ _ => FreshSteps.launch _ _ _ _ _ _ _ _ h
   inOrder := fun h _ _ => h.keep (OwnStep.inOrderMembers_strands _ _ _ _ _)
   create := fun h _ ok _ => h.keep (by rw [OwnStep.setCounts_strands, create_strands ok])
   share := fun h ok => h.keep (OwnStep.share_strands ok)
-  close := fun h ok hs hid _ _ _ _ => (h.keep (OwnStep.close_strands ok)).set hs hid
+  close := fun h ok hs hid _ _ _ _ _ => (h.keep (OwnStep.close_strands ok)).set hs hid
   begin := fun h ok => h.keep (OwnStep.begin_strands ok)
-  complete := fun h ok hs hid _ _ _ _ => (h.keep (OwnStep.complete_strands _ ok)).set hs hid
+  complete := fun h ok hs hid _ _ _ _ _ => (h.keep (OwnStep.complete_strands _ ok)).set hs hid
   reduce := fun h ok => h.keep (OwnStep.reduceCells_strands _ ok)
   results := fun h ok => h.keep (OwnStep.joinResults_strands _ ok)
   commit := fun h => h.keep rfl

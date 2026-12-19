@@ -56,17 +56,18 @@ def Pending.sameB : Pending → Pending → Bool
 
 /-- The fields shared by the raw and normalized strand comparisons. -/
 def Strand.compareWith [DecidableEq P] (mode : List (Frame P) → Mode P → Mode P → Bool)
-    (pending : Pending → Pending → Bool) (x y : Strand P) : Bool :=
+    (pending : Pending → Pending → Bool)
+    (walk : Option (Owned → List ObjId) → Option (Owned → List ObjId) → Bool) (x y : Strand P) : Bool :=
   decide (x.id = y.id) && decide (x.frames = y.frames) && mode x.frames x.mode y.mode &&
     listSameB pending x.pending y.pending && decide (x.holding = y.holding) &&
     decide (x.readOnly = y.readOnly) && decide (x.completed = y.completed) &&
     decide (x.member = y.member) && decide (x.starter = y.starter) &&
     decide (x.redirect = y.redirect) && decide (x.within = y.within) &&
     decide (x.withinReadOnly = y.withinReadOnly) && decide (x.resultTo = y.resultTo) &&
-    decide (x.result = y.result) && decide (x.steps = y.steps)
+    decide (x.result = y.result) && walk x.resultRelease y.resultRelease && decide (x.steps = y.steps)
 
 def Strand.sameB [DecidableEq P] : Strand P → Strand P → Bool :=
-  Strand.compareWith (fun _ => Mode.sameB) Pending.sameB
+  Strand.compareWith (fun _ => Mode.sameB) Pending.sameB (fun x y => x.isNone && y.isNone)
 
 /-- Compare all machine fields, specifying how to compare the two that can hold functions. -/
 def Machine.compareWith [DecidableEq P] (strand : Strand P → Strand P → Bool)
@@ -77,7 +78,8 @@ def Machine.compareWith [DecidableEq P] (strand : Strand P → Strand P → Bool
     decide (m.record = n.record) && decide (m.ended = n.ended) &&
     decide (m.endedByHost = n.endedByHost) && decide (m.shared = n.shared) &&
     decide (m.hostDone = n.hostDone) && decide (m.ends = n.ends) && walks m.walks n.walks &&
-    decide (m.origins = n.origins) && decide (m.members = n.members)
+    decide (m.origins = n.origins) && decide (m.members = n.members) &&
+    decide (m.endedBindings = n.endedBindings)
 
 /-- Compare machines with empty walk lists using `Strand.sameB` on their strands. -/
 def Machine.sameB [DecidableEq P] : Machine P → Machine P → Bool :=
@@ -125,9 +127,10 @@ private theorem Strand.eq_of_sameB [DecidableEq P] {x y : Strand P} (h : x.sameB
     x = y := by
   cases x
   cases y
-  simp only [Strand.sameB, Strand.compareWith, Bool.and_eq_true, decide_eq_true_eq, and_assoc] at h
-  obtain ⟨rfl, rfl, hm, hp, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := h
-  rw [Mode.eq_of_sameB hm, eq_of_listSameB Pending.eq_of_sameB hp]
+  simp only [Strand.sameB, Strand.compareWith, Bool.and_eq_true, decide_eq_true_eq,
+    Option.isNone_iff_eq_none, and_assoc] at h
+  obtain ⟨rfl, rfl, hm, hp, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hw, hw', rfl⟩ := h
+  rw [Mode.eq_of_sameB hm, eq_of_listSameB Pending.eq_of_sameB hp, hw, hw']
 
 /-- A positive comparison suffices for membership. A negative comparison
 may make the gathering run out of fuel, but can never hide a successor. -/
@@ -136,7 +139,7 @@ theorem Machine.eq_of_sameB [DecidableEq P] {m n : Machine P} (h : m.sameB n = t
   cases m
   cases n
   simp only [Machine.sameB, Machine.compareWith, Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff, and_assoc] at h
-  obtain ⟨rfl, rfl, hs, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := h
+  obtain ⟨rfl, rfl, hs, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := h
   rw [eq_of_listSameB Strand.eq_of_sameB hs]
 
 private theorem Machine.mem_of_memB [DecidableEq P] {m : Machine P} {S : List (Machine P)}
