@@ -55,7 +55,7 @@ def ItemAt (sc : NameScope) (pt : Point) (s : Site) (w : Modules.TyW) (a : Argum
   ∃ xs, Expands sc pt s [referentBody sc pt s w] xs ∧ a ∈ xs
 
 def WrittenItem (sc : NameScope) (pt : Point) (s : Site) (w : Modules.TyW) : Prop :=
-  (pt, w, s) ∈ rawItems sc.d ∨
+  (pt, w, s) ∈ expansionItems sc.d ∨
     (pt = none ∧ ∃ entry ∈ sc.d.entries, s = entry.site ∧ w = entryItem entry)
 
 /-- Read a member in its interface and rename the interface parameters
@@ -83,27 +83,29 @@ def Use (sc : NameScope) (s : Site) (a : Argument) : Prop :=
 
 /-- The argument's own prefix determines its arity. A sibling in the
 surrounding type or call cannot supply a missing argument. -/
-def RawFunction (sc : NameScope) (pt : Point) (s : Site) (q : Modules.Path)
-    (items : List Modules.TyW) : Prop :=
-  ∃ k rest tail, (pt, s, q, k, rest) ∈ rawTokens sc.d ∧
-    takeItems (rest.length + 1) k rest = some (items, tail)
+def RawFunction (sc : NameScope) (pt : Point) (s qualifierSite : Site) (q : Modules.Path)
+    (qualifier items : List Modules.TyW) : Prop :=
+  ∃ ordinal k a rest tail, (rawTokens sc.d)[ordinal]? = some (pt, s, q, k, a, rest) ∧
+    qualifierSite = (sc.d.rawQualifierSites.lookup ordinal).getD s ∧
+    fnArgumentItems k a rest = some (qualifier, items, tail)
 
-/-- FN-3 condition 6 concerns the raw argument itself. Keep its spelling
-at the written site even when it is nested in another application. -/
+/-- FN-3 condition 6 concerns a generic actual's complete list. Condition 9
+reads the written items of a callable with no further parameters, before
+group expansion. Both name the raw argument's own site. -/
 def RawChecks (sc : NameScope) (errors : List Staged) : Prop :=
-  ∀ pt s q items, RawFunction sc pt s q items →
-    let form := q.single?.bind fun nm => (fnBinders sc).findIdx? (· == nm)
-    let use := fnArgUse q pt s
+  ∀ pt s qualifierSite q qualifier items, RawFunction sc pt s qualifierSite q qualifier items →
     let partialArg := ∃ payload, (Modules.Stage.semantic, condRej "FN-3" 6 s (q.text :: payload)) ∈ errors
-    match lookup sc use with
-    | .error _ =>
+    match fnArgTarget sc q pt s qualifier with
+    | .error miss =>
       if q.single?.isSome && sc.l3.opNames.contains ((q.comps.getLast?).getD "") then partialArg
-      else ∀ bad ∈ lookupFault sc use, bad ∈ errors
-    | .ok _ =>
-      (form.isSome = true ∧ items ≠ [] ∨
-        form = none ∧ ∃ r xs ks, fnTarget sc q pt s = some r ∧
-          Expands sc pt s items xs ∧ functionHeader sc r = some ks ∧ xs.map Argument.kind ≠ ks) →
-      partialArg
+      else ∀ r ∈ fnArgNameFaults sc q pt s qualifierSite qualifier miss, r ∈ errors
+    | .ok target =>
+      (target.takesArguments sc = false → items ≠ [] →
+        (Modules.Stage.semantic, condRej "FN-3" 9 s
+          (qualifiedCalleeSpelling q (qualifier.map argumentSpelling) :: items.map argumentSpelling)) ∈ errors) ∧
+      (target.takesArguments sc = true →
+        (∃ r xs ks, target.ordinaryRef = some r ∧ Expands sc pt s items xs ∧
+          functionHeader sc r = some ks ∧ xs.map Argument.kind ≠ ks) → partialArg)
 
 /-- A binding contributes a fixed argument list. Inspect each written
 use before expansion, since an applied binding has no Expands derivation.
@@ -120,21 +122,39 @@ def BindingUses (sc : NameScope) (errors : List Staged) : Prop :=
 FN-3 table and FN-4 refinement checks stay at the declaration, even if
 no client ever expands the binding. -/
 def BindingEntries (sc : NameScope) (errors : List Staged) : Prop :=
-  (∀ e ∈ sc.d.entries, ∀ bad ∈ lookupFault sc (fnArgUse e.fn none e.site), bad ∈ errors) ∧
-  (∀ e ∈ sc.d.entries, ∀ r xs ks,
-    Expands sc none e.site [entryItem e] [.function r xs] →
-    functionHeader sc r = some ks → xs.map Argument.kind ≠ ks → Cites errors e.site "FN-2" 1) ∧
+  (∀ e ∈ sc.d.entries,
+    match fnArgTarget sc e.fn none e.site e.qualifier with
+    | .error miss =>
+      ∀ r ∈ fnArgNameFaults sc e.fn none e.site (e.qualifierSite.getD e.site) e.qualifier miss, r ∈ errors
+    | .ok target =>
+      (target.takesArguments sc = false → e.targs ≠ [] →
+        (Modules.Stage.semantic, condRej "FN-3" 9 e.site
+          (qualifiedCalleeSpelling e.fn (e.qualifier.map argumentSpelling) :: e.targs.map argumentSpelling)) ∈ errors) ∧
+      (target.takesArguments sc = true →
+        ∀ r xs ks, target.ordinaryRef = some r →
+          Expands sc none e.site [entryItem e] [.function r xs] →
+          functionHeader sc r = some ks → xs.map Argument.kind ≠ ks → Cites errors e.site "FN-2" 1)) ∧
   ∀ bad ∈ entryFaults sc sc.d, bad ∈ errors ∧ ∃ e ∈ sc.d.entries, bad.2.site = e.site
 
 def DirectChecks (sc : NameScope) (errors : List Staged) : Prop :=
-  ∀ s r xs ks, Call sc s (.function r xs) → directHeader sc r = some ks →
-    xs.map Argument.kind ≠ ks →
-      match r with
-      | .prel n =>
-        if sc.l3.exchange n then
-          ∃ bad, (Modules.Stage.semantic, bad) ∈ errors ∧ bad.rule = "OP-10" ∧ bad.site = s
-        else Cites errors s "FN-2" 1
-      | _ => Cites errors s "FN-2" 1
+  let cx := TCtx.of sc (Inventory.ofProgram sc.pr sc.l3 sc.p)
+  ∀ i c, (i, c) ∈ sc.d.writtenCalls →
+    let callee := (Id.run ((resolveCallee cx (some i) c).run {})).1
+    let generics := match callee with
+      | some (.source _ _ d) => some d.header.generics
+      | some (.prelude n) => (sc.l3.prelSig n).map (·.generics)
+      | _ => none
+    (generics = some [] → c.targs ≠ [] →
+      (Modules.Stage.semantic, condRej "FN-2" 4 (boundCalleeSite sc.d (some i) c)
+        (c.callee.text :: c.targs.map argumentSpelling)) ∈ errors) ∧
+    ∀ r xs ks, TargetOf sc i c (.function r xs) → directHeader sc r = some ks →
+      xs.map Argument.kind ≠ ks → generics ≠ some [] →
+        match r with
+        | .prel n =>
+          if sc.l3.exchange n then
+            ∃ bad, (Modules.Stage.semantic, bad) ∈ errors ∧ bad.rule = "OP-10" ∧ bad.site = c.site
+          else Cites errors c.site "FN-2" 1
+        | _ => Cites errors c.site "FN-2" 1
 
 inductive Walk {α : Type} (step : α → α → Prop) : α → α → Prop where
   | refl (x : α) : Walk step x x
@@ -185,7 +205,7 @@ inductive SelectedUse (sc : NameScope) (s : Site) (a : Argument) (id : DeclId) (
           [referentBody src none mem.site w], j, path, b, some (gi, mi, pi, forwards sc gi g)⟩
   | call (i) (c : Modules.CallW) (r ys root j b path) :
       (i, c) ∈ sc.d.writtenCalls → s = c.site → TargetOf sc i c a → a = .function r ys →
-      sc.d.constRoots[root]? = some (appRoot (some i) s (Modules.WTok.fnArg c.callee) c.targs) →
+      sc.d.constRoots[root]? = some (appRoot (some i) s (fun n => Modules.WTok.fnArg c.callee n) c.targs) →
       Expands sc (some i) s c.targs ys → ys[j]? = some b → ChildPath b path (.nominal id xs) →
       SelectedUse sc s a id xs ⟨⟨sc, some i, s, root, 1⟩, c.targs, j, path, b, none⟩
   | construct (pt) (c : Modules.CallW) (d ys v root j b path) :

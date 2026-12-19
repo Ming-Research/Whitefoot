@@ -174,7 +174,7 @@ example (read : FullReader) (h : ReadsArguments read) :
     read scope none caller.site [written "b"] = some [.nominal wrapId [.fnParam 1]] :=
   (h.exactly _ _ _ _ _).mpr
     (.nominal _ _ _ (here "Wrap") 1 [.fnArg (here "b") 0] [[.fnArg (here "b") 0]]
-      wrapId [] [] [.fnParam 1] rfl rfl rfl (.formal _ _ _ (here "b") 1 rfl))
+      wrapId [] [] [.fnParam 1] rfl rfl rfl (.formal _ _ _ (here "b") 0 [] [] 1 rfl rfl))
 
 private def selects (read : FullReader) (name : String) (index : Nat) : Bool :=
   match read scope none caller.site [written name] with
@@ -263,13 +263,21 @@ private def helperScope : NameScope :=
 #guard !fullArgument helperScope [] (.function (.prel "place_back") [])
 
 -- The direct-call obligation must retain OP-10 and the call site even
--- though the same type argument is required at a raw function use.
-example {sc : NameScope} (reports : ApplicationReports sc) (s : Site) (n : String)
-    (a : Argument) (exchange : sc.l3.exchange n = true)
-    (call : L3.Call sc s (.function (.prel n) [a])) :
-    ∃ bad, (Stage.semantic, bad) ∈ argumentFaults sc ∧ bad.rule = "OP-10" ∧ bad.site = s := by
+-- though the same type argument is required at a raw function use. The
+-- callee's declared generic list is not empty (FN-2 cond 4 covers that case).
+example {sc : NameScope} (reports : ApplicationReports sc) (i : Nat) (c : Modules.CallW)
+    (n : String) (a : Argument) (exchange : sc.l3.exchange n = true)
+    (mem : (i, c) ∈ sc.d.writtenCalls)
+    (generic : (match (Id.run ((_root_.Kernel.resolveCallee (TCtx.of sc (Inventory.ofProgram sc.pr sc.l3 sc.p))
+        (some i) c).run {})).1 with
+      | some (.source _ _ d) => some d.header.generics
+      | some (.prelude n) => (sc.l3.prelSig n).map (·.generics)
+      | _ => none) ≠ some [])
+    (target : TargetOf sc i c (.function (.prel n) [a])) :
+    ∃ bad, (Stage.semantic, bad) ∈ argumentFaults sc ∧ bad.rule = "OP-10" ∧ bad.site = c.site := by
   have hdr : directHeader sc (.prel n) = some [] := by simp [directHeader, exchange]
-  simpa only [exchange, ite_true] using reports.direct s (.prel n) [a] [] call hdr (by simp)
+  obtain ⟨-, direct⟩ := reports.direct i c mem
+  simpa only [exchange, ite_true] using direct (.prel n) [a] [] target hdr (by simp) generic
 
 #guard ["Array", "Slots", "Ring"].all fun name =>
   let id := DeclId.prelude name
@@ -280,7 +288,7 @@ example {sc : NameScope} (reports : ApplicationReports sc) (s : Site) (n : Strin
 
 -- A partial raw function is FN-3 condition 6 at the argument.
 private def helperErrors (xs : List TyW) : List (String × Site × Option String) :=
-  (rawArgFaults helperScope (some 0) (cat 22 31) (here "helper") xs.length xs.flatten).map
+  (rawArgFaults helperScope (some 0) (cat 22 31) (here "helper") xs.length 0 xs.flatten).map
     fun x => (x.2.rule, x.2.site, x.2.payload.head?)
 
 #guard helperErrors [] == [("FN-3", cat 22 31, some "condition 6")]
@@ -762,7 +770,7 @@ private def forwardedDiagnostics (width : String) : List Staged :=
 #guard forwardedDiagnostics "u16" == []
 
 -- TYPE-5 judges the constructor even if the declared type is well formed.
-private def tagShape (hdr : Sig) (args : List TyW) : List Staged :=
+private def tagShape (hdr : Sig) (args : List TyW) (expected actual : List Kind) (bad : Bool) : Bool :=
   let tag : DeclView := { kind := .struct, name := "Tag", site := cat 2 9, header := hdr }
   let ty := if hdr.generics.isEmpty then tyN "Tag" else tyN "Tag" [tyP "u8"]
   let item := constItem "item" ty [.construct (here "Tag") args none []] (cat 12 40)
@@ -770,16 +778,21 @@ private def tagShape (hdr : Sig) (args : List TyW) : List Staged :=
   let p := constructed [.decl tag, .decl d]
   let sc := NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
   let staged := moduleStaged fixtureParams l3Fixture p bundleModule
-  (argumentFaults sc).filter fun x => x.2.rule == "TYPE-5" && staged.contains x
+  let faults := (argumentFaults sc).filter fun x => x.2.rule == "TYPE-5" && staged.contains x
+  nominalHeader sc (.program bundleModule "Tag") == some expected &&
+    match expandArgs sc none (cat 25 35) args with
+    | (some xs, []) =>
+      xs.map XArg.kindOf == actual &&
+        match faults with
+        | [] => !bad
+        | [(.semantic, r)] => bad && r.site == cat 25 35 && r.payload.head? == some "condition 6"
+        | _ => false
+    | _ => false
 
-private def wrongTagShape : List Staged :=
-  [(.semantic, condRej "TYPE-5" 6 (cat 25 35)
-    [(DeclId.program bundleModule "Tag").text, "1 arguments after the name", "0 after `::`"])]
-
-#guard tagShape {} [[.const { left := .num 1 }]] == wrongTagShape
-#guard tagShape {} [] == []
-#guard tagShape { generics := [{ name := "T" }] } [[.const { left := .num 1 }]] == wrongTagShape
-#guard tagShape { generics := [{ name := "T" }] } [tyP "u8"] == []
+#guard tagShape {} [[.const { left := .num 1 }]] [] [.const] true
+#guard tagShape {} [] [] [] false
+#guard tagShape { generics := [{ name := "T" }] } [[.const { left := .num 1 }]] [.ty] [.const] true
+#guard tagShape { generics := [{ name := "T" }] } [tyP "u8"] [.ty] [.ty] false
 
 -- Missing names on either side are resolution errors at the name, even
 -- in a signature without a body and in a constructor without a receiver.
@@ -962,8 +975,8 @@ example : SelectedUse (source introFn) introFn.site fn tagId [] selected ∧
   have tagRead (s : Site) : Expands (source bound) none s [tyN "Tag"] [memberTag] :=
     .nominal _ _ _ (here "Tag") 0 [] [] tagId [] [] [] rfl rfl rfl (.nil ..)
   have fnRead (s : Site) : Expands (source bound) none s [entryItem entry] [fn] :=
-    .function _ _ _ (here "helper") 1 (tyN "Tag") [tyN "Tag"] (.decl bundleModule "helper")
-      [memberTag] rfl rfl rfl (tagRead s)
+    .function _ _ _ (here "helper") 1 (tyN "Tag") [tyN "Tag"] _ (.decl bundleModule "helper")
+      [memberTag] rfl rfl rfl rfl (tagRead s)
   have param : Expands (source bound) none bound.site [tyP "u8"] [.int 8 false] :=
     .atom _ _ _ _ (.int 8 false) _ (by intro _ _ _ h; cases h) rfl (by intro _ _ _ h; cases h) rfl
   have ifaceTarget : BindingTarget (source bound) (here "I") (source target) :=
@@ -983,7 +996,7 @@ example : SelectedUse (source introFn) introFn.site fn tagId [] selected ∧
       (.decl bundleModule "B") bound (source bound) (here "I") [tyP "u8"] (source target)
       [.int 8 false] entry [0] (.first _ _ _ _ _ read (by decide)) hop rfl ifaceTarget param rfl ?_
     exact .child _ _ _ _ 0 (.fnArg (here "helper") 1) (tyN "Tag") [tyN "Tag"] 0 []
-      (.first _ _ _ _ _ (fnRead entry.site) (by decide)) rfl (.inr ⟨here "helper", rfl⟩)
+      (.first _ _ _ _ _ (fnRead entry.site) (by decide)) rfl (.inr ⟨here "helper", 1, 0, rfl, rfl⟩)
       (.written _ _ _ _ 1 (here "Tag") 0 [] (.first _ _ _ _ _ (tagRead entry.site) (by decide)) rfl rfl)
   · refine NominalReport.of_fault (o := finish) (q := here "Tag") (items := []) rfl
       ⟨[.fnArg (here "helper") 1], [], [], rfl, rfl, .inl (by decide),
@@ -1747,7 +1760,7 @@ private def rawNested (args : List TyW) (shape : List Staged) : Bool :=
     (elabTy sc none c.site (tyN "Option" [tyN "C"])).toOption.isNone
 
 -- A function parameter written with arguments, `g::<fn p::<u8>>`, gives the
--- call no list, and condition 6 still rejects it at the argument.
+-- call no list, and condition 9 rejects the written arguments at the argument.
 private def formalWithArgs (extra : List TyW) (shape : List Staged) : Bool :=
   let takesFn : Sig := { generics := [{ name := "p", kind := "fn", fnSig := some {} }] }
   let g := fnView "g" takesFn [] (cat 2 9)
@@ -1756,7 +1769,7 @@ private def formalWithArgs (extra : List TyW) (shape : List Staged) : Bool :=
   let d := { caller with rawArgSites := [(0, cat 45 50)] }
   shapeReports (constructed [.decl g, .decl d]) d shape
 
-#guard formalWithArgs [tyP "u8"] [(.semantic, condRej "FN-3" 6 (cat 45 50) ["p", "a function parameter"])]
+#guard formalWithArgs [tyP "u8"] [(.semantic, condRej "FN-3" 9 (cat 45 50) ["p", "u8"])]
 #guard formalWithArgs [] []
 
 -- An empty group is a complete list of no positions beside a sibling.
