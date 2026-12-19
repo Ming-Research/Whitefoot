@@ -263,13 +263,21 @@ private def helperScope : NameScope :=
 #guard !fullArgument helperScope [] (.function (.prel "place_back") [])
 
 -- The direct-call obligation must retain OP-10 and the call site even
--- though the same type argument is required at a raw function use.
-example {sc : NameScope} (reports : ApplicationReports sc) (s : Site) (n : String)
-    (a : Argument) (exchange : sc.l3.exchange n = true)
-    (call : L3.Call sc s (.function (.prel n) [a])) :
-    ∃ bad, (Stage.semantic, bad) ∈ argumentFaults sc ∧ bad.rule = "OP-10" ∧ bad.site = s := by
+-- though the same type argument is required at a raw function use. The
+-- callee's declared generic list is not empty (FN-2 cond 4 covers that case).
+example {sc : NameScope} (reports : ApplicationReports sc) (i : Nat) (c : Modules.CallW)
+    (n : String) (a : Argument) (exchange : sc.l3.exchange n = true)
+    (mem : (i, c) ∈ sc.d.writtenCalls)
+    (generic : (match (Id.run ((resolveCallee (TCtx.of sc (Inventory.ofProgram sc.pr sc.l3 sc.p))
+        (some i) c).run {})).1 with
+      | some (.source _ _ d) => some d.header.generics
+      | some (.prelude n) => (sc.l3.prelSig n).map (·.generics)
+      | _ => none) ≠ some [])
+    (target : TargetOf sc i c (.function (.prel n) [a])) :
+    ∃ bad, (Stage.semantic, bad) ∈ argumentFaults sc ∧ bad.rule = "OP-10" ∧ bad.site = c.site := by
   have hdr : directHeader sc (.prel n) = some [] := by simp [directHeader, exchange]
-  simpa only [exchange, ite_true] using reports.direct s (.prel n) [a] [] call hdr (by simp)
+  obtain ⟨-, direct⟩ := reports.direct i c mem
+  simpa only [exchange, ite_true] using direct (.prel n) [a] [] target hdr (by simp) generic
 
 #guard ["Array", "Slots", "Ring"].all fun name =>
   let id := DeclId.prelude name
@@ -962,8 +970,8 @@ example : SelectedUse (source introFn) introFn.site fn tagId [] selected ∧
   have tagRead (s : Site) : Expands (source bound) none s [tyN "Tag"] [memberTag] :=
     .nominal _ _ _ (here "Tag") 0 [] [] tagId [] [] [] rfl rfl rfl (.nil ..)
   have fnRead (s : Site) : Expands (source bound) none s [entryItem entry] [fn] :=
-    .function _ _ _ (here "helper") 1 (tyN "Tag") [tyN "Tag"] (.decl bundleModule "helper")
-      [memberTag] rfl rfl rfl (tagRead s)
+    .function _ _ _ (here "helper") 1 (tyN "Tag") [tyN "Tag"] _ (.decl bundleModule "helper")
+      [memberTag] rfl rfl rfl rfl (tagRead s)
   have param : Expands (source bound) none bound.site [tyP "u8"] [.int 8 false] :=
     .atom _ _ _ _ (.int 8 false) _ (by intro _ _ _ h; cases h) rfl (by intro _ _ _ h; cases h) rfl
   have ifaceTarget : BindingTarget (source bound) (here "I") (source target) :=
@@ -983,7 +991,7 @@ example : SelectedUse (source introFn) introFn.site fn tagId [] selected ∧
       (.decl bundleModule "B") bound (source bound) (here "I") [tyP "u8"] (source target)
       [.int 8 false] entry [0] (.first _ _ _ _ _ read (by decide)) hop rfl ifaceTarget param rfl ?_
     exact .child _ _ _ _ 0 (.fnArg (here "helper") 1) (tyN "Tag") [tyN "Tag"] 0 []
-      (.first _ _ _ _ _ (fnRead entry.site) (by decide)) rfl (.inr ⟨here "helper", rfl⟩)
+      (.first _ _ _ _ _ (fnRead entry.site) (by decide)) rfl (.inr ⟨here "helper", 1, 0, rfl, rfl⟩)
       (.written _ _ _ _ 1 (here "Tag") 0 [] (.first _ _ _ _ _ (tagRead entry.site) (by decide)) rfl rfl)
   · refine NominalReport.of_fault (o := finish) (q := here "Tag") (items := []) rfl
       ⟨[.fnArg (here "helper") 1], [], [], rfl, rfl, .inl (by decide),
