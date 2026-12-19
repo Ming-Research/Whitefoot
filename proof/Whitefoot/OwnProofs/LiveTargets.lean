@@ -623,7 +623,7 @@ theorem pass_live {prog : Program Ty} {fn : Nat} {ask : Nat → Nat → Query Ty
       · subst hz
         exact entry_input_live (ctxAt tc (ask fn) b 0) _ _ rfl
       · have hc0 : (ctxAt tc (ask fn) b j).node ≠ 0 := hz
-        have hgood : ∀ s ∈ incoming b (analyzeBody tc (ask fn) b).pass j, Good (fun _ => True) s := by
+        have hgood : ∀ s ∈ incoming b (analyzeBody tc (ask fn) b).pass j, Joins.Good (fun _ => True) s := by
           intro s hmem
           obtain ⟨i, hi, he⟩ := List.mem_filterMap.mp hmem
           exact hp.outGood (Nat.lt_trans (earlier hi) hj) he
