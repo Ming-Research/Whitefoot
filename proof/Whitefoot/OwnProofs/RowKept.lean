@@ -1,13 +1,17 @@
 import Whitefoot.OwnProofs.RowCreate
 import Whitefoot.OwnProofs.Cover
+import Whitefoot.OwnProofs.RowEdit
+import Whitefoot.OwnProofs.RowPrefixBindings
 import Whitefoot.OpProof.WindowFacts
 
 /-!
 # What a surviving reference keeps across one row access
 
 The access may change the contents of a target. Existence and the type of
-its position read only its proper prefixes. The location can also read
-words beside the target, which are protected separately by `wordsKept`.
+its position read only its proper prefixes. The selection, its bounds and
+the typed positions along its known path are replayed by `RowEditWalk`,
+from the classification of the edit the matched static access gives. The
+trace and the declared types of the roots are those of a sequential program.
 -/
 
 namespace Kernel
@@ -37,15 +41,23 @@ theorem edit_part {v v' : Owned} {i : Nat} {rest : Path} {w : Option Owned}
   | agg hp tag ps =>
     cases rest with
     | nil =>
-      simp only [Owned.setAt, Option.map_eq_some_iff] at h
-      obtain ⟨r, hr, rfl⟩ := h
+      rw [Owned.setAt] at h
+      obtain ⟨r, hr, rfl⟩ := Option.map_eq_some_iff.mp h
       exact ⟨_, _, _, _, _, rfl, rfl, hr, .inl ⟨rfl, rfl⟩⟩
     | cons j js =>
-      simp only [Owned.setAt] at h
-      split at h <;> try contradiction
-      split at h <;> try contradiction
-      obtain ⟨r, hr, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact ⟨_, _, _, _, _, rfl, rfl, hr, .inr ⟨_, _, by assumption, rfl, by assumption⟩⟩
+      rw [Owned.setAt] at h
+      cases hg : ps.get? i with
+      | none => simp [hg] at h
+      | some u =>
+        cases u with
+        | none => simp [hg] at h
+        | some a =>
+          cases ha : a.setAt (j :: js) w with
+          | none => simp [hg, ha] at h
+          | some b =>
+            simp only [hg, ha] at h
+            obtain ⟨r, hr, rfl⟩ := Option.map_eq_some_iff.mp h
+            exact ⟨_, _, _, _, _, rfl, rfl, hr, .inr ⟨a, b, by simp [hg], rfl, ha⟩⟩
   | _ => cases rest <;> simp [Owned.setAt] at h
 
 theorem edit_at {v v' : Owned} {a b : Path} {w : Option Owned}
@@ -349,127 +361,8 @@ theorem walk_suffix (r : Path) : ∀ (l : Path) {a : Place} {ty e : Ty},
           simpa [Place.below] using walk_suffix r rest (a := a.below [i,j]) (ty := u) (e := e) h
         · contradiction
 
-/-! ## Locations and their bounds -/
-
 section
-variable [DecidableEq Ty] {val : Valuation} {act : ActId} {l : Loc Ty}
-
-def ReadsSame (tc : TypeCells Ty) (val : Valuation) (act : ActId) (l : Loc Ty) (s t : Store) : Prop :=
-  ∀ q ∈ selectionReads tc val s act l, SameHead (s.get? q) (t.get? q)
-
-omit [DecidableEq Ty] in
-theorem ReadsSame.root (h : ReadsSame tc val act l s t) :
-    rootSel s act l.known.root = rootSel t act l.known.root := by
-  cases hr : l.known.root with
-  | binding | constant => rfl
-  | refParam x =>
-    have hh : SameHead (s.root? (.binding act (entryName x))) (t.root? (.binding act (entryName x))) :=
-      h (Place.binding act (entryName x)) (by simp [selectionReads, hr])
-    simp only [rootSel]
-    generalize s.root? (.binding act (entryName x)) = u, t.root? (.binding act (entryName x)) = v at hh ⊢
-    cases hh <;> rfl
-  | state x =>
-    have hh : SameHead (s.root? (.binding act x)) (t.root? (.binding act x)) :=
-      h (Place.binding act x) (by simp [selectionReads, hr])
-    simp only [rootSel]
-    generalize s.root? (.binding act x) = u, t.root? (.binding act x) = v at hh ⊢
-    cases hh <;> rfl
-
-theorem word_eq {i : Nat} (h : SameHead (s.get? (q.below [i])) (t.get? (q.below [i]))) :
-    wordAt s q i = wordAt t q i := by
-  unfold wordAt
-  generalize s.get? (q.below [i]) = u, t.get? (q.below [i]) = v at h ⊢
-  cases h <;> rfl
-
-omit [DecidableEq Ty] in
-theorem ReadsSame.step (h : ReadsSame tc val act l s t) (hb : l.boundedAt tc val s act = true)
-    {n : Nat} {step : StepR Ty} (hi : l.known.steps[n]? = some step) :
-    let before := concretize tc val s act (l.known.take n)
-    ovStep tc val s before step = ovStep tc val t before step ∧
-    (match step with | .index .. | .range .. => ovLen s before = ovLen t before | _ => True) := by
-  have hn := List.mem_range.mpr (List.getElem?_eq_some_iff.mp hi).1
-  have bound := List.all_eq_true.mp hb n hn
-  rw [hi] at bound
-  dsimp only
-  cases hc : concretize tc val s act (l.known.take n) with
-  | none => cases step <;> exact ⟨rfl, by first | rfl | trivial⟩
-  | some sel =>
-    cases sel with
-    | elems => cases step <;> exact ⟨rfl, by first | rfl | trivial⟩
-    | one q =>
-      have obs (z : Place) (hz : z ∈ (match step with
-          | .index .. | .range .. | .page .. | .segAll _ | .part .. =>
-            [q.below [Layout.len], q.below [Layout.head], q.below [Layout.cap]]
-          | .segment .. => [q.below [Layout.len], q.below [Layout.head], q.below [Layout.cap]] ++ [q]
-          | .deref => [q]
-          | _ => [])) : SameHead (s.get? z) (t.get? z) := by
-        apply h
-        apply List.mem_append.mpr
-        right
-        apply List.mem_flatMap.mpr
-        refine ⟨n, hn, ?_⟩
-        simp only [hc, hi]
-        exact hz
-      cases step with
-      | segment => contradiction
-      | deref =>
-        have hd := obs q (by simp)
-        constructor
-        · change selStep tc val s (.one q) .deref = selStep tc val t (.one q) .deref
-          simp only [selStep]
-          generalize s.get? q = u, t.get? q = v at hd ⊢
-          cases hd <;> rfl
-        · trivial
-      | field | payload | measure => exact ⟨rfl, trivial⟩
-      | index | range | page | segAll | part =>
-        have len := word_eq (obs (q.below [Layout.len]) (by simp))
-        have head := word_eq (obs (q.below [Layout.head]) (by simp))
-        have cap := word_eq (obs (q.below [Layout.cap]) (by simp))
-        simp [ovStep, selStep, descriptor, ovLen, len, head, cap]
-
-theorem ReadsSame.prefix (h : ReadsSame tc val act l s t) (hb : l.boundedAt tc val s act = true)
-    (n : Nat) (hn : n ≤ l.known.steps.length) :
-    concretize tc val s act (l.known.take n) = concretize tc val t act (l.known.take n) := by
-  induction n with
-  | zero => simpa [RPlace.take, concretize] using h.root
-  | succ n ih =>
-    have hi := List.getElem?_eq_getElem (l := l.known.steps) (i := n) hn
-    have next (u : Store) : concretize tc val u act (l.known.take (n + 1)) =
-        ovStep tc val u (concretize tc val u act (l.known.take n)) l.known.steps[n] := by
-      simp only [RPlace.take, List.take_add_one, hi, Option.toList_some]
-      exact ov_conc_snoc ..
-    rw [next, next, ← ih (by omega)]
-    exact (h.step hb hi).1
-
-theorem ReadsSame.location {ts : List Place} {base : Option Place}
-    (h : ReadsSame tc val act l s t) (old : locHolds tc val s act l ts base = true) :
-    locHolds tc val t act l ts base = true := by
-  simp only [locHolds, Bool.and_eq_true] at old ⊢
-  obtain ⟨sel, bound⟩ := old
-  constructor
-  · have hc : concretize tc val s act l.known = concretize tc val t act l.known := by
-      simpa [RPlace.take] using h.prefix bound l.known.steps.length (Nat.le_refl _)
-    cases l with
-    | path =>
-      simp only [Loc.known] at hc
-      simpa only [locSelects, hc] using sel
-    | cover a k suffix =>
-      simp only [Loc.known] at hc
-      have same : concretizesB tc val s act (.cover a k suffix) =
-          concretizesB tc val t act (.cover a k suffix) := by
-        funext z
-        simp only [concretizesB, hc]
-      simpa only [locSelects, same, hc] using sel
-  · apply List.all_eq_true.mpr
-    intro n hn
-    have oldn := List.all_eq_true.mp bound n hn
-    have lt := List.mem_range.mp hn
-    have hc := h.prefix bound n (by omega)
-    obtain ⟨step, hi⟩ : ∃ step, l.known.steps[n]? = some step := ⟨_, List.getElem?_eq_getElem lt⟩
-    have obs := (h.step bound hi).2
-    rw [hi] at oldn ⊢
-    cases step <;> simp only [Query.holds, ov_lenOf, ← hc] at oldn ⊢ <;>
-      first | exact oldn | rw [← obs]; exact oldn
+variable [DecidableEq Ty]
 
 /-! ## The reference in the trace
 
@@ -525,7 +418,7 @@ omit [DecidableEq Ty] in
 theorem valid_access {r : Root} {tr : History} {i : Nat} {a : Access} {id origin : StrandId}
     (last : lastBind tr r = some (i, w.targets, w.held.base)) (old : refValid tr r = true)
     (keep : keepsTests id origin a w = true) :
-    refValid (tr.push ⟨id, .access a, origin⟩) r = true := by
+    refValid (tr.push ⟨id, .access a, origin, false⟩) r = true := by
   refine valid_push last old _ (by rw [last_push]) ?_
   intro ev he
   unfold keepsTests at keep
@@ -560,13 +453,13 @@ theorem valid_advance {r : Root} {tr : History} {i : Nat} {id origin : StrandId}
     exact valid_push (by rw [last_push]; exact last) valid _
       (by simp [last_push, ne]) (by simp [invEvOf])
 
-theorem valid (before : RowSelected d h x.before x.prior w)
+theorem valid (hseq : d.R.prog.sequential = true) (before : RowSelected d h x.before x.prior w)
     (free : ¬ BindsRoot (.binding d.f.act h.name) x.added)
     (keep : keepsTests d.strand (d.m.originOf d.strand) x.access w = true) :
     refValid (d.m.afterRow d.strand x.after (x.prior ++ x.added)).trace (.binding d.f.act h.name) = true := by
   have real := d.reached.1
-  have ho := origins (R := d.R) real
-  have safe := safe_reached real ho d.reached.2.2.1
+  have ho := origins (R := d.R) hseq real
+  have safe := safe_reached hseq real (origins_at (R := d.R) hseq real) d.reached.2.2.1
   obtain ⟨n, hn⟩ := absent_id d.m.objects
   have tr := safe.tracked ([], n) (fun ob mem => Nat.lt_irrefl n (hn _ mem))
   have recs := (ho _ _ _ _ _ _ _ d.running d.result _ tr).1
@@ -734,13 +627,13 @@ theorem slots_fit {n k : Nat} (ih : Transport tc n) (holes : List Path)
             · exact .inl free
             · exact .inr (ih _ _ _ _ under fit k (by omega))
 
-def storage (hp : Bool) (tag : Nat) (a b c : Owned) (sh : Bool) (st : Nat) (xs : Parts) : Owned :=
-  .agg hp tag (.full a (.full b (.full c (.full (.agg sh st xs) .nil))))
+def storage (hp : Bool) (tag : Nat) (a b c : Owned) (sh : Bool) (st : Nat) (xs rest : Parts) : Owned :=
+  .agg hp tag (.full a (.full b (.full c (.full (.agg sh st xs) rest))))
 
-theorem storage_edit {holes : List Path} {e : Ty} {hp tag a b c sh st xs} {y : Owned}
-    (rel : Under tc ty holes (storage hp tag a b c sh st xs) y)
+theorem storage_edit {holes : List Path} {e : Ty} {hp tag a b c sh st xs rest} {y : Owned}
+    (rel : Under tc ty holes (storage hp tag a b c sh st xs rest) y)
     (no : holes.contains [] = false) (elem : tc.elem ty = some e) :
-    ∃ ys, y = storage hp tag a b c sh st ys ∧ ys.length = xs.length ∧
+    ∃ ys, y = storage hp tag a b c sh st ys rest ∧ ys.length = xs.length ∧
       ∀ i, Child tc e (pathsUnder (pathsUnder holes Layout.slots) i) (xs.get? i) (ys.get? i) := by
   rcases rel with rfl | ⟨l, mem, rest, w, u, ht, edit⟩
   · exact ⟨xs, rfl, rfl, fun _ => child_same ..⟩
@@ -774,12 +667,12 @@ theorem storage_edit {holes : List Path} {e : Ty} {hp tag a b c sh st xs} {y : O
     | cons k ks =>
       simpa [typeAtPath, elem, storage, Layout.slots, Owned.at?, Parts.get?, hv] using ht
 
-theorem storage_shape {holes : List Path} {e : Ty} {hp tag a b c sh st xs ys}
+theorem storage_shape {holes : List Path} {e : Ty} {hp tag a b c sh st xs ys rest}
     (len : Parts.length ys = Parts.length xs)
     (rel : ∀ i, Child tc e (pathsUnder holes i) (xs.get? i) (ys.get? i))
-    (old : windowShapedExcept tc ty (storage hp tag a b c sh st xs)
+    (old : windowShapedExcept tc ty (storage hp tag a b c sh st xs rest)
       (fun i => (pathsUnder holes i).contains []) = true) :
-    windowShapedExcept tc ty (storage hp tag a b c sh st ys)
+    windowShapedExcept tc ty (storage hp tag a b c sh st ys rest)
       (fun i => (pathsUnder holes i).contains []) = true := by
   unfold storage windowShapedExcept at old ⊢
   cases a <;> try contradiction
@@ -844,10 +737,10 @@ theorem transport (tc : TypeCells Ty) (n : Nat) : Transport tc n := by
           simp only [he, Bool.and_eq_true] at body ⊢
           have slots := body.2
           split at slots
-          · rename_i a b c sh st xs
+          · rename_i a b c sh st xs rest
             obtain ⟨ys, hy, len, children⟩ :=
               storage_edit (hp := hp) (tag := tag) (a := a) (b := b) (c := c) (sh := sh)
-                (st := st) (xs := xs) rel no he
+                (st := st) (xs := xs) (rest := rest) rel no he
             unfold storage at hy
             cases hy
             refine ⟨storage_shape len children body.1, ?_⟩
@@ -868,9 +761,38 @@ variable [DecidableEq Ty] {C P : Type} [Code C P] {d : RowContext C P Ty}
 abbrev holes (d : RowContext C P Ty) :=
   rowHoles d.m.store d.b d.f.act d.ctl.pendingDest
 
+/-- The declared types of the stack's roots, read in the store the row
+starts from. In a sequential program they are those of every store. -/
+abbrev startTy (d : RowContext C P Ty) : Root → Option Ty :=
+  d.R.rootTy d.st.frames d.m.store
+
+theorem at_start (hseq : d.R.prog.sequential = true) (s : Store) :
+    d.R.rootTy d.st.frames s = startTy d :=
+  Realized.rootTy_store hseq d.st.frames s d.m.store
+
+/-- No statement of a sequential program holds an object's state, so no
+state root has a declared type. -/
+theorem state_untyped {R : Realized C P Ty} (hseq : R.prog.sequential = true) (frames : List (Frame P))
+    (s : Store) (o : ObjId) : R.rootTy frames s (.state o) = none := by
+  unfold Realized.rootTy stackRootTy
+  show List.findSome? _ frames = none
+  apply List.findSome?_eq_none_iff.mpr
+  intro fr _
+  try dsimp only
+  cases hp : (R.nodeOf fr.point).bind fun (fn, _) => R.prog[fn]? with
+  | none => rfl
+  | some b =>
+    have hb : b ∈ R.prog := by
+      cases hn : R.nodeOf fr.point with
+      | none => simp [hn] at hp
+      | some idx =>
+        simp only [hn, Option.bind_some] at hp
+        exact List.mem_of_getElem? hp
+    simp [atomicBinders_of_sequential hseq hb]
+
 def Covered (d : RowContext C P Ty) (s : Store) : Prop :=
   ∀ a ∈ RowEvent.accesses d.events, a.writes = true → OutsideActivation d.f.act a.place →
-    ∃ q ∈ holes d, q.covers a.place = true ∧ ∃ ty, typedAt d.R.tc s (d.R.rootTy d.st.frames) ty q = true
+    ∃ q ∈ holes d, q.covers a.place = true ∧ ∃ ty, typedAt d.R.tc s (startTy d) ty q = true
 
 theorem entry_typed {b : Body Ty} {act : ActId} {name : String} {u : Ty}
     (entries : entriesTyped tc s rt b act = true) (param : (name, u, BindMode.ref) ∈ b.params)
@@ -905,14 +827,15 @@ theorem entry (d : RowContext C P Ty) : Covered d d.m.store := by
     writesUnderRow C P Ty d.R d.m d.strand d.st d.f d.fn d.j d.b d.input d.store d.events d.ctl
       d.reached d.running d.point d.body d.state d.agrees d.result a ha hw ho
   obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hr
-  have rows : rowsOnRefParams d.R.prog = true := (Bool.and_eq_true_iff.mp d.reached.1.2.1).2
+  have rows : rowsOnRefParams d.R.prog = true :=
+    (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp d.reached.1.2.1).2).1
   have inBody := List.mem_of_getElem? d.body
   have param := List.all_eq_true.mp (List.all_eq_true.mp rows d.b inBody) e he
   obtain ⟨⟨name, u, m⟩, hm, eq⟩ := List.any_eq_true.mp param
   simp only [Bool.and_eq_true, beq_iff_eq] at eq
   obtain ⟨rfl, rfl⟩ := eq
   have inRow : d.b.inRow e.path.param = true := List.any_eq_true.mpr ⟨e, he, by simp⟩
-  have entries : entriesTyped d.R.tc d.m.store (d.R.rootTy d.st.frames) d.b d.f.act = true := by
+  have entries : entriesTyped d.R.tc d.m.store (startTy d) d.b d.f.act = true := by
     have agree := d.agrees
     simp only [frameAgrees, refsTyped, Bool.and_eq_true] at agree
     exact agree.1.2.1.2.1
@@ -1028,8 +951,8 @@ theorem exempt {a : Place} {xs : List Place} (mem : a ∈ xs) (cover : a.covers 
     exact List.mem_filterMap.mpr ⟨a, mem, by simp [rev, List.drop_eq_nil_of_le len]⟩
   · exact List.mem_filterMap.mpr ⟨a, mem, by simp [rev, cover]⟩
 
-theorem fit_place (x : RowAccess d) (out : outsideAct d.f.act q = true)
-    (typed : typedAt d.R.tc x.before (d.R.rootTy d.st.frames) ty q = true)
+theorem fit_place (hseq : d.R.prog.sequential = true) (x : RowAccess d) (out : outsideAct d.f.act q = true)
+    (typed : typedAt d.R.tc x.before (startTy d) ty q = true)
     (fit : holdsFitExcept d.R.tc x.before ty q (holes d) = true) :
     holdsFitExcept d.R.tc x.after ty q (holes d) = true := by
   rcases edit_of_advance x.advance with eq | ⟨wr, he, nc⟩
@@ -1042,7 +965,9 @@ theorem fit_place (x : RowAccess d) (out : outsideAct d.f.act q = true)
     | binding act name =>
       exact ⟨act, name, rfl, by simpa [outsideAct, hq] using out⟩
     | constant c => exact False.elim (nc c (hr.trans hq))
-    | _ => simp [typedAt, hq, Realized.rootTy, stackRootTy] at typed
+    | state o => simp [typedAt, hq, startTy, state_untyped hseq] at typed
+    | frozen o => simp [typedAt, hq, startTy, Realized.rootTy, stackRootTy] at typed
+    | word o => simp [typedAt, hq, startTy, Realized.rootTy, stackRootTy] at typed
   unfold holdsFitExcept at fit ⊢
   by_cases free : (exemptUnder q (holes d)).contains [] = true
   · exact Bool.or_eq_true_iff.mpr (.inl free)
@@ -1076,9 +1001,9 @@ theorem fit_place (x : RowAccess d) (out : outsideAct d.f.act q = true)
 
 /-! ## Joining the clauses of the same selection -/
 
-theorem fit_held (x : RowAccess d) {held : Held}
+theorem fit_held (hseq : d.R.prog.sequential = true) (x : RowAccess d) {held : Held}
     (root : x.before.root? (.binding d.f.act h.name) = some held)
-    (typed : holderTyped d.R.tc x.before (d.R.rootTy d.st.frames) d.b d.f.act h = true)
+    (typed : holderTyped d.R.tc x.before (startTy d) d.b d.f.act h = true)
     (outside : ∀ q ∈ held.targets.getD [], outsideAct d.f.act q = true)
     (fit : heldFits d.R.tc x.before (holes d) d.b h.name held = true) :
     heldFits d.R.tc x.after (holes d) d.b h.name held = true := by
@@ -1089,7 +1014,7 @@ theorem fit_held (x : RowAccess d) {held : Held}
     simp only [decl, bindingTyped, root] at typed ⊢
     cases held with
     | owned => simp [Held.sel?, selFitsExcept] at fit
-    | ref q => exact fit_place x (outside q (by simp [Held.targets])) typed fit
+    | ref q => exact fit_place hseq x (outside q (by simp [Held.targets])) typed fit
     | range base es =>
       cases he : d.R.tc.rangeElem? u with
       | none => simp [Held.sel?, selFitsExcept, he] at fit
@@ -1098,7 +1023,7 @@ theorem fit_held (x : RowAccess d) {held : Held}
           unfold TypeCells.rangeElem? at he
           split at he <;> first | contradiction | exact he
         simp only [Held.sel?, selFitsExcept, he, elem, List.all_eq_true] at typed fit ⊢
-        exact fun q mem => fit_place x (outside q mem) (typed q mem) (fit q mem)
+        exact fun q mem => fit_place hseq x (outside q mem) (typed q mem) (fit q mem)
   · contradiction
 
 theorem typed_held {b : Body Ty} {act : ActId} {held : Held}
@@ -1132,7 +1057,7 @@ theorem protected_targets {a : Access} {strand origin : StrandId} (keep : keepsT
   have above : machineRel.properPrefix a.place q = true := by
     simp [machineRel, (ov_covers_iff.mp cover).1, lt, List.isPrefixOf_iff_prefix.mpr pre]
   have ends (ev : InvEv Place Root) (bad : invalidates machineRel ev q = true)
-      (which : invEvOf (fun _ => none) ⟨strand, .access a, origin⟩ = some ev) : False := by
+      (which : invEvOf (fun _ => none) ⟨strand, .access a, origin, false⟩ = some ev) : False := by
     have someBad := List.any_eq_true.mpr ⟨q, mem, bad⟩
     simp [keepsTests, which, someBad] at keep
   cases ha : a.kind with
@@ -1143,57 +1068,377 @@ theorem protected_targets {a : Access} {strand origin : StrandId} (keep : keepsT
     | false => exact ends (.consume a.place) cover (by simp [invEvOf, ha, hu])
     | true => exact ends (.write a.place) above (by simp [invEvOf, ha, hu])
 
-theorem SameHead.reference {a : Held} {y : Option Held} {ts : List Place}
-    (hh : SameHead (some a) y) (hp : a.targets = some ts) : y = some a := by
-  cases hh with
-  | same => rfl
-  | agg => contradiction
+/-! ## The edit an access makes
 
-theorem preserve (before : RowSelected d h x.before x.prior w)
+A static access with no written place selects whole bindings, so the
+access it matches writes a whole binding. One with a written place is at
+a typed address, or at the length word of a storage whose slots the
+selection does not step through: the access writes no place the selection
+is read at (`wordsKept`).
+-/
+
+/-- A static access with no written place selects whole bindings. -/
+def Bound (sa : SAccess Ty) : Prop :=
+  sa.place = none → ∀ l ∈ sa.locs, ∃ y, l = bindingLoc y
+
+def AllBound (xs : List (SAccess Ty)) : Prop := ∀ sa ∈ xs, Bound sa
+
+theorem AllBound.nil : AllBound ([] : List (SAccess Ty)) := fun _ mem => by cases mem
+
+theorem AllBound.cons {a : SAccess Ty} {xs : List (SAccess Ty)} (ha : Bound a) (hs : AllBound xs) :
+    AllBound (a :: xs) := by
+  intro sa mem
+  rcases List.mem_cons.mp mem with rfl | mem
+  · exact ha
+  · exact hs sa mem
+
+theorem AllBound.append {xs ys : List (SAccess Ty)} (hx : AllBound xs) (hy : AllBound ys) :
+    AllBound (xs ++ ys) := by
+  intro sa mem
+  rcases List.mem_append.mp mem with mem | mem
+  · exact hx sa mem
+  · exact hy sa mem
+
+theorem AllBound.flatMap {α : Type} {xs : List α} {f : α → List (SAccess Ty)}
+    (h : ∀ a ∈ xs, AllBound (f a)) : AllBound (xs.flatMap f) := by
+  intro sa mem
+  obtain ⟨a, ha, mem⟩ := List.mem_flatMap.mp mem
+  exact h a ha sa mem
+
+theorem AllBound.map {α : Type} {xs : List α} {f : α → SAccess Ty}
+    (h : ∀ a ∈ xs, Bound (f a)) : AllBound (xs.map f) := by
+  intro sa mem
+  obtain ⟨a, ha, rfl⟩ := List.mem_map.mp mem
+  exact h a ha
+
+theorem bound_placed {k : AccessKind} {ls : List (Loc Ty)} {u : Bool} {p : RPlace Ty} :
+    Bound ⟨k, ls, u, some p⟩ := fun h => by simp at h
+
+theorem bound_binding {k : AccessKind} {u : Bool} {y : String} :
+    Bound (Ty := Ty) ⟨k, [bindingLoc y], u, none⟩ := fun _ _ hl => ⟨y, List.mem_singleton.mp hl⟩
+
+theorem bound_empty {k : AccessKind} {u : Bool} : Bound (Ty := Ty) ⟨k, [], u, none⟩ :=
+  fun _ _ hl => by cases hl
+
+theorem bound_word (ls : List (Loc Ty)) (p : RPlace Ty) (n : Nat) : Bound (wordRead ls p n) :=
+  fun h => by simp [wordRead] at h
+
+theorem bound_sym (b : Body Ty) (i : Sym) : AllBound (symRead b i) := by
+  unfold symRead
+  split
+  · exact .cons bound_binding .nil
+  · exact .nil
+
+theorem bound_resolve (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : AllBound (resolveAccesses c st p) := by
+  unfold resolveAccesses
+  dsimp only
+  refine .append ?_ (.flatMap fun n _ => ?_)
+  all_goals
+    try dsimp only
+    repeat' first
+      | exact AllBound.nil
+      | exact bound_sym _ _
+      | exact bound_word _ _ _
+      | exact bound_binding
+      | apply AllBound.append
+      | apply AllBound.cons
+      | split
+
+theorem bound_leaf (c : Ctx Ty) (st : AState Ty) (l : Leaf Ty) : AllBound (leafAccesses c st l) := by
+  cases l with
+  | lit => exact .nil
+  | use p mode =>
+    cases mode <;> simp only [leafAccesses] <;> exact .append (bound_resolve c st p) (.cons bound_placed .nil)
+
+theorem bound_event (c : Ctx Ty) (st : AState Ty) (k : Nat) (e : Ev Ty) :
+    AllBound (evAccesses c st k e) := by
+  have leaves (ls : List (Leaf Ty)) : AllBound (ls.flatMap (leafAccesses c st)) :=
+    .flatMap fun l _ => bound_leaf c st l
+  cases e <;> simp only [evAccesses]
+  all_goals
+    repeat' first
+      | exact AllBound.nil
+      | exact leaves _
+      | exact bound_resolve _ _ _
+      | exact bound_leaf _ _ _
+      | exact bound_word _ _ _
+      | exact bound_binding
+      | exact bound_empty
+      | exact bound_placed
+      | apply AllBound.append
+      | apply AllBound.cons
+      | (apply AllBound.map; intro _ _)
+      | (apply AllBound.flatMap; intro _ _)
+      | split
+      | (intro hn _ hl; simp_all)
+
+/-- A written place whose last step is a measure is the word of a storage
+the place before it selects. -/
+theorem fresh_measure {c : Ctx Ty} {val : Valuation} {entry now : Store} {rt : Root → Option Ty}
+    {act : ActId} {refs : List (String × Option Sel)} {root : SRoot} {ys : List (StepR Ty)} {i : Nat}
+    {sel : Sel} (h : RowEdit.fresh c val entry now rt act refs ⟨root, ys ++ [.measure i]⟩ = some sel) :
+    ∃ q, RowEdit.parentFits c.tc now rt (.one q) (.measure i) = true ∧ sel = .one (q.below [i]) := by
+  unfold RowEdit.fresh at h
+  change resolvePlaceWith _ _ _ _ _ (RPlace.extend ⟨root, ys⟩ [.measure i]) = some sel at h
+  rw [resolve_final_step _ _ _ _ _ ⟨root, ys⟩ (.measure i) (by intro e; cases e)] at h
+  obtain ⟨z, _, hz⟩ := Option.bind_eq_some_iff.mp h
+  simp only [RowEdit.freshStep] at hz
+  split at hz
+  · rename_i fits
+    simp only [formationStep] at hz
+    split at hz
+    · cases z with
+      | one q =>
+        simp only [selStep, Option.some.injEq] at hz
+        exact ⟨q, fits, hz.symm⟩
+      | elems => simp [selStep] at hz
+    · contradiction
+  · contradiction
+
+theorem no_cover {tc : TypeCells Ty} {val : Valuation} {s : Store} {act : ActId} {name : String}
+    {a : Access} (words : wordsKept tc val s act name a w = true) (nread : (a.kind == .read) = false) :
+    a.place.covers (Place.binding act name) = false ∧
+      ∀ z ∈ selectionReads tc val s act w.loc, a.place.covers z = false := by
+  simp only [wordsKept, nread, Bool.false_or, Bool.not_eq_true', Bool.or_eq_false_iff] at words
+  refine ⟨words.1, fun z mem => ?_⟩
+  cases hc : a.place.covers z
+  · rfl
+  · have fail := List.any_eq_true.mpr ⟨z, mem, hc⟩
+    rw [words.2] at fail
+    contradiction
+
+/-- The edit of an access that keeps the selection, from the static access
+it matches. -/
+theorem classify (x : RowAccess d) (matched : x.Matched)
+    (words : wordsKept d.R.tc (d.R.val d.m d.f) x.before d.f.act h.name x.access w = true) :
+    RowEdit.classified d.R.tc x.before (d.R.rootTy d.st.frames x.before) x.access
+      (w.loc.knownStorageStep d.R.tc (d.R.val d.m d.f) x.before d.f.act) := by
+  obtain ⟨pre, e, post, left, sa, right, _, hacc, _, hmatch, hheld⟩ := matched
+  unfold RowEdit.classified
+  by_cases rd : x.access.kind = .read
+  · exact .inl rd
+  right
+  have nread : (x.access.kind == .read) = false := Bool.eq_false_iff.mpr fun e => rd (beq_iff_eq.mp e)
+  obtain ⟨_, nocover⟩ := no_cover words nread
+  cases hp : sa.place with
+  | none =>
+    left
+    have mem : sa ∈ left ++ sa :: right := by simp
+    rw [← hacc] at mem
+    simp only [accessMatches, Bool.and_eq_true, List.any_eq_true] at hmatch
+    obtain ⟨_, l, hl, hcon, _⟩ := hmatch
+    obtain ⟨y, rfl⟩ := bound_event _ _ _ e sa mem hp l hl
+    have place : x.access.place = Place.binding d.f.act y := by
+      simp [concretizesB, bindingLoc, concretize, rootSel, Sel.places, Loc.known,
+        formationStore] at hcon
+      first | exact hcon | exact hcon.symm
+    exact (congrArg Place.path place).trans rfl
+  | some p =>
+    simp only [accessHeld, hp] at hheld
+    split at hheld
+    · rename_i sel hsel
+      obtain ⟨mem, typed⟩ := Bool.and_eq_true_iff.mp hheld
+      simp only [RowEdit.editTyped, nread, Bool.false_eq_true, ↓reduceIte] at typed
+      split at typed
+      · rename_i i hlast
+        obtain ⟨kw, il⟩ := Bool.and_eq_true_iff.mp typed
+        obtain ⟨ys, hys⟩ := List.getLast?_eq_some_iff.mp hlast
+        obtain ⟨root, steps⟩ := p
+        dsimp only at hys
+        subst hys
+        obtain ⟨q, fits, rfl⟩ := fresh_measure hsel
+        simp only [RowEdit.parentFits, Bool.and_eq_true] at fits
+        obtain ⟨t, ht⟩ := Option.isSome_iff_exists.mp fits.1
+        have il : i = Layout.len := by simpa using il
+        subst il
+        have place : x.access.place = q.below [Layout.len] := by
+          simpa [Sel.places] using List.contains_iff_mem.mp mem
+        refine .inr (.inr ⟨q, t, by simpa using kw, place, ht, ?_⟩)
+        rintro step ⟨slot, n, hi, hc⟩
+        have reads : q.below [Layout.len] ∈
+            selectionReads d.R.tc (d.R.val d.m d.f) x.before d.f.act w.loc := by
+          apply List.mem_append.mpr
+          right
+          apply List.mem_flatMap.mpr
+          refine ⟨n, List.mem_range.mpr (List.getElem?_eq_some_iff.mp hi).1, ?_⟩
+          simp only [hc, hi]
+          cases step <;> simp [StepR.isSlot] at slot ⊢
+        have cover : x.access.place.covers (q.below [Layout.len]) = true := by
+          rw [place]
+          exact ov_covers_iff.mpr ⟨rfl, List.prefix_refl _⟩
+        rw [nocover _ reads] at cover
+        contradiction
+      · obtain ⟨t, _, ht⟩ := any_witness typed
+        exact .inr (.inl ⟨t, by simpa using ht⟩)
+    · contradiction
+
+/-! ## The bindings the selection is read through -/
+
+theorem put_owned {p : Place} {v : Option Held} (hput : s.put p v = some t) (hp : p.path ≠ []) :
+    ∃ o, s.root? p.root = some (.owned o) := by
+  unfold Store.put at hput
+  split at hput
+  · contradiction
+  · split at hput <;> first | exact ⟨_, by assumption⟩ | contradiction
+
+theorem fold_none (tc : TypeCells Ty) (val : Valuation) (st : Store) (xs : List (StepR Ty)) :
+    xs.foldl (fun acc s => acc.bind fun sel => selStep tc val st sel s) none = none := by
+  induction xs with
+  | nil => rfl
+  | cons _ _ ih => exact ih
+
+theorem root_some {tc : TypeCells Ty} {val : Valuation} {st : Store} {act : ActId} {p : RPlace Ty}
+    {z : Sel} (h : concretize tc val st act p = some z) : ∃ y, rootSel st act p.root = some y := by
+  unfold concretize at h
+  cases hr : rootSel st act p.root with
+  | none => rw [hr, fold_none] at h; cases h
+  | some y => exact ⟨y, rfl⟩
+
+/-- A held reference's location selects in the store, even when it holds
+no element: its base is then selected. -/
+theorem known_some {tc : TypeCells Ty} {val : Valuation} {st : Store} {act : ActId} {l : Loc Ty}
+    {held : Held} {ts : List Place} (places : held.targets = some ts)
+    (sel : locSelects tc val st act l ts held.base = true) :
+    ∃ z, concretize tc val st act l.known = some z := by
+  cases l with
+  | path p =>
+    cases hc : concretize tc val st act p with
+    | none => simp [locSelects, hc] at sel
+    | some z => exact ⟨z, hc⟩
+  | cover a k suf =>
+    cases hc : concretize tc val st act a with
+    | some z => exact ⟨z, hc⟩
+    | none =>
+      exfalso
+      cases held with
+      | owned => simp [Held.targets] at places
+      | ref q =>
+        simp only [Held.targets, Option.some.injEq] at places
+        subst places
+        simp [locSelects, concretizesB, hc] at sel
+      | range b es =>
+        simp [locSelects, concretizesB, hc, Held.base] at sel
+
+theorem root_known (l : Loc Ty) : l.root = l.known.root := by
+  cases l <;> rfl
+
+/-- A write that keeps the selection writes neither the reference's
+binding nor the binding its location's root is read from: a whole binding
+covers the place `wordsKept` names, and a part of one is under an owned
+value, which no binding holding a reference is. -/
+theorem bindings_kept (before : RowSelected d h x.before x.prior w) {v : Option Held}
+    (hput : x.before.put x.access.place v = some x.after)
+    (words : wordsKept d.R.tc (d.R.val d.m d.f) x.before d.f.act h.name x.access w = true) :
+    RowEdit.bindingsKept d.f.act h.name w.loc.root x.access := by
+  unfold RowEdit.bindingsKept
+  by_cases rd : x.access.kind = .read
+  · exact .inl rd
+  right
+  obtain ⟨self, nocover⟩ := no_cover words (Bool.eq_false_iff.mpr fun e => rd (beq_iff_eq.mp e))
+  have away (act : ActId) (n : String) (cover : x.access.place.covers (Place.binding act n) = false)
+      (held : ∀ o, x.before.root? (.binding act n) ≠ some (.owned o)) :
+      x.access.place.root ≠ .binding act n := by
+    intro eq
+    by_cases hp : x.access.place.path = []
+    · have hc : x.access.place.covers (Place.binding act n) = true :=
+        ov_covers_iff.mpr ⟨eq.symm, by rw [hp]; exact ⟨_, rfl⟩⟩
+      rw [cover] at hc
+      contradiction
+    · obtain ⟨o, ho⟩ := put_owned hput hp
+      rw [eq] at ho
+      exact held o ho
+  have selfHeld : ∀ o, x.before.root? (.binding d.f.act h.name) ≠ some (.owned o) := by
+    intro o ho
+    have places := before.places
+    rw [before.root] at ho
+    rw [Option.some.inj ho] at places
+    simp [Held.targets] at places
+  refine ⟨away _ _ self selfHeld, ?_⟩
+  obtain ⟨z, hz⟩ := known_some before.places (Bool.and_eq_true_iff.mp before.selection).1
+  obtain ⟨y, hy⟩ := root_some hz
+  rw [root_known]
+  split
+  · rename_i n hr
+    rw [hr] at hy
+    refine away _ _ (nocover _ (by simp [selectionReads, hr])) ?_
+    intro o ho
+    simp [rootSel, ho] at hy
+  · rename_i n hr
+    rw [hr] at hy
+    refine away _ _ (nocover _ (by simp [selectionReads, hr])) ?_
+    intro o ho
+    simp [rootSel, ho] at hy
+  · trivial
+
+/-! ## Joining the clauses of the same selection -/
+
+theorem preserve (hseq : d.R.prog.sequential = true) (replay : RowEditWalk) (refs : RowPrefixReferences)
+    (matched : x.Matched) (survives : x.Survives h) (before : RowSelected d h x.before x.prior w)
     (free : ¬ BindsRoot (.binding d.f.act h.name) x.added) (keep : x.Keeps h w) :
     RowSelected d h x.after (x.prior ++ x.added) w := by
   have tests := (Bool.and_eq_true_iff.mp keep).1
-  have trace := valid before free tests
-  rcases edit_of_advance x.advance with eq | ⟨wr, edit, _⟩
-  · refine RowSelected.intro ?_ before.places before.member ?_ ?_ trace ?_ ?_
+  have words := (Bool.and_eq_true_iff.mp keep).2
+  have trace := valid hseq before free tests
+  have same (eq : x.before = x.after) : RowSelected d h x.after (x.prior ++ x.added) w := by
+    refine RowSelected.intro ?_ before.places before.member ?_ ?_ trace ?_ ?_ ?_ ?_
     all_goals rw [← eq]
     · exact before.root
     · exact before.selection
     · exact before.existsAt
     · exact before.typed
     · exact before.fits
-  have words := (Bool.and_eq_true_iff.mp keep).2
-  have nread : (x.access.kind == .read) = false := by
-    simpa only [Access.writes, bne, Bool.not_eq_true'] using wr
-  simp only [wordsKept, nread, Bool.false_or, Bool.not_eq_true', Bool.or_eq_false_iff] at words
-  have reads : ReadsSame d.R.tc (d.R.val d.m d.f) d.f.act w.loc x.before x.after := by
-    intro q mem
-    apply edit.head
-    intro cover
-    have fail := List.any_eq_true.mpr ⟨q, mem, cover⟩
-    rw [words.2] at fail
-    contradiction
-  have root : x.after.root? (.binding d.f.act h.name) = some w.held := by
-    have hh : SameHead (x.before.root? (.binding d.f.act h.name)) (x.after.root? (.binding d.f.act h.name)) :=
-      edit.head (q := Place.binding d.f.act h.name) (by rw [words.1]; decide)
-    rw [before.root] at hh
-    exact hh.reference before.places
+    · exact before.2.1
+    · exact before.2.2
+  rcases edit_of_advance x.advance with eq | ⟨wr, edit, _⟩
+  · exact same eq
+  rcases edit with eq | ⟨value, hput⟩
+  · exact same eq
+  have law : LawfulCells d.R.tc := by
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := d.reached.1
+    exact law
+  have wf : rangesWellFormed x.before = true :=
+    (Bool.and_eq_true_iff.mp (refs C P Ty d (rowPrefixBindings C P Ty d).1 x).2).2
+  obtain ⟨_, _, after⟩ := (replay P Ty d.R.tc (d.R.val d.m d.f) (d.R.rootTy d.st.frames x.before) d.b
+    d.f.act d.strand (d.m.originOf d.strand) d.st.reach x.row x.next x.before x.after x.access x.added
+    h w law wf x.advance (RowEdit.selected_resolved survives.1 before)
+    (bindings_kept before hput words) tests).1 (RowEdit.selected_known before) (classify x matched words)
+  obtain ⟨root, places, member, selection, qualified, known⟩ := after
+  rw [Realized.rootTy_store hseq d.st.frames x.before x.after] at qualified known
+  have edit : Edit x.before x.after x.access.place := Or.inr ⟨value, hput⟩
   have safe := fun q (m : q ∈ w.targets) => protected_targets tests wr m
-  refine RowSelected.intro root before.places before.member (reads.location before.selection) ?_ trace ?_ ?_
+  have typed := before.typed
+  rw [at_start hseq] at typed
+  refine RowSelected.intro root places member selection ?_ trace ?_ ?_ qualified known
   · exact List.all_eq_true.mpr fun q m =>
       edit.existsAt (safe q m) (List.all_eq_true.mp before.existsAt q m)
-  · refine typed_held before.root root ?_ before.typed
+  · rw [at_start hseq]
+    refine typed_held before.root root ?_ typed
     rw [before.places]
     exact fun q m _ => edit.typed (safe q m)
   · intro out
-    refine fit_held x before.root before.typed ?_ (before.fits out)
+    refine fit_held hseq x before.root typed ?_ (before.fits out)
     rw [before.places]
     exact List.all_eq_true.mp (Bool.and_eq_true_iff.mp out).1
 
 end RowKept
 
-theorem rowSelectionKept : RowSelectionKept := by
-  intro C P Ty _ _ d x h w _ _ free before keep
-  exact RowKept.preserve before free keep
+/-- `RowSelectionKept` for each sequential program, from the replay of an
+edit along the known path (`RowEditWalk`) and the well-formed ranges of the
+store before the access (`RowPrefixReferences`). -/
+theorem rowSelectionKept_of_obligations (replay : RowEditWalk) (refs : RowPrefixReferences) :
+    ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty), d.R.prog.sequential = true →
+      ∀ (x : RowAccess d) (h : Holder Ty) (w : RowSelection Ty), x.Matched → x.Survives h →
+      ¬ BindsRoot (.binding d.f.act h.name) x.added →
+      RowSelected d h x.before x.prior w → x.Keeps h w →
+      RowSelected d h x.after (x.prior ++ x.added) w := by
+  intro C P Ty _ _ d hseq x h w matched survives free before keep
+  exact RowKept.preserve hseq replay refs matched survives before free keep
+
+/-- The conclusion is `RowSelectionKept`'s, for every sequential program. -/
+example (replay : RowEditWalk) (refs : RowPrefixReferences)
+    (hseq : ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
+      d.R.prog.sequential = true) :
+    RowSelectionKept :=
+  fun C P Ty _ _ d => rowSelectionKept_of_obligations replay refs C P Ty d (hseq C P Ty d)
 
 end Kernel
