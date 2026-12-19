@@ -5,7 +5,9 @@ wf-need-firn-hash-shrink, Whitefoot#436). The owner ruled the three design
 questions as recommended: automatic shrinking after a successful removal,
 removal allowed to shrink a map reserved to its ceiling, and one-shot
 migration. Correctness evidence comes from the maintained HashMap program;
-the grow-only and removal-tail comparison on the 14900K is pending.
+the grow-only and removal-tail comparison of the branch after its latest
+merges is the NUC measurement under [Measurement](#measurement), where one
+grow-only cell's verdict is open.
 
 ## Question and evidence boundary
 
@@ -337,9 +339,11 @@ the map's bucket sequence in each case, written beside them.
 
 ## Measurement
 
-The comparison uses [hash-map-compare](../../experiments/hash-map-compare/README.md)
-on the 14900K, dispatched on this branch: base is the merge base's library,
-candidate this branch's, twin a byte copy of the base. Its grow-only cells
+The comparison uses [hash-map-compare](../../experiments/hash-map-compare/README.md),
+first on the 14900K, dispatched on this branch, and, once main retired that
+workflow, as the measurement `hash-map-bench` the engine runs on the NUC:
+base is the merge base's library, candidate this branch's, twin a byte copy
+of the base. Its grow-only cells
 (presized and growing insertion, lookup hit and miss, iteration) carry the
 no-slowdown criterion: a candidate interval wholly on the slower side is a
 regression of any size. Its removal cells change by design (removal to empty
@@ -463,6 +467,53 @@ main's refusal of a write selection under a read-only whole hold
 (Whitefoot#566) adds the function `wf_cmap_refuse` and the checks that call
 it, and the code after it moves.
 
+Main then retired the 14900K workflow: its timing workflows became
+measurements the engine runs on the NUC, with the engine's rounds and
+judgment and no floor. The measurement `hash-map-bench` gained the removal
+tail as pieces, `drain-p99-SIZE` and `drain-max-SIZE` at 10,000 and
+1,000,000 pairs, each one pinned drain of `tail.wf`; the time of each
+shrinking removal is not a ratio and is not carried. It ran on 2026-12-19 on
+the branch commit 30a54a9c2 against the library of 1755c4540, its merge base
+with main then, on one core, in five slices of six to 96 rounds (measure.yml
+runs 50509346673, 50510334121, 50510647402, 50510798122 and 50510954005).
+The engine ended each piece once its candidate interval, the 95% interval of
+the median of the per-round ratios, excluded 1 or lay within 2% of it, and
+reports the twin's interval beside it. The merge of main 396b3f384 that followed changes no file
+under `compiler/src/backend`, `compiler/src/toolchain` or `lib`, so the
+measured images are taken to be the merged head's; that is read from the
+diff, not checked by building.
+
+Of the fifteen grow-only cells, nine showed no change, five were faster and
+one slower. Faster: presized insertion at 1,000 pairs 0.9767 [0.9652,
+0.9962], growing insertion at 1,000 0.9353 [0.9240, 0.9471] and at 10,000
+0.9716 [0.9565, 0.9900], lookup miss at 1,000 0.9263 [0.8986, 0.9808] and at
+10,000 0.9869 [0.9840, 0.9944]. Slower: lookup miss at 1,000,000 pairs,
+1.0058 [1.0016, 1.0169], with the twin at 1.0059 [0.9880, 1.0094]. The twin,
+a copy of the base image, has the candidate's median: the base read faster
+than both in five of the six rounds, and the candidate over the twin was
+0.999 to 1.014 per round. Under the criterion above the cell is a
+regression; whether the twin's equal offset makes it this run's noise is not
+this record's decision. Lookup miss at 1,000 pairs, the cell the 14900K
+rerun judged slower, is faster here. The lookup machine code of these images
+was not read.
+
+The removal numbers, each candidate over base with its interval, are
+recorded without a verdict; every twin interval held 1. Removal to empty,
+averaged over its removals, which now include every migration of the drain
+and the release of the backing: 1.9548 [1.9336, 2.0043], 1.4460 [1.4386,
+1.4510] and 1.5427 [1.5375, 1.5597] at 1,000, 10,000 and 1,000,000 pairs.
+Remove-insert: 1.0437 [1.0247, 1.0528], 1.0456 [1.0318, 1.0565] and 1.0571
+[1.0252, 1.1583]. The removal tail's 99th percentile: 1.0517 [1.0404,
+1.0947] over the 10,000-pair drain, 103.5 ns against 98 ns as medians over
+the rounds, and 0.8879 [0.8876, 0.8929] over the 1,000,000-pair drain, 150
+ns against 169 ns. The longest removal, as a median over six rounds, took
+107 us in the 10,000-pair drain and 21.6 ms in the 1,000,000-pair drain,
+against the base's 16.4 us and 19.7 us; the base's longest single removal
+of a 10,000-pair drain ranged from 0.2 us to 22.1 us across rounds, so that
+ratio's interval, [4.83, 537], says little. The per-migration times are the
+14900K table above, of the same library's migration in images built before
+the merges: the NUC measurement does not carry them.
+
 ## Owner decisions
 
 - Automatic shrinking after a successful removal, below one eighth, into
@@ -474,7 +525,8 @@ it, and the code after it moves.
   (hash-shrink-reopen-measure, A) moved it to Firn's `SPOP` drain p99
   against the fastest competitor, for the reason under
   [Measurement](#measurement).
-- The 14900K measurement runs this comparison (A).
+- The 14900K measurement runs this comparison (A). Main has since retired
+  that workflow; the comparison is the NUC measurement `hash-map-bench`.
 - The ordinary removal's slowdown from crossing LLVM's inline threshold is
   accepted for this change and recorded; inlining is studied as compiler
   work (hash-shrink-cold-path, A).
