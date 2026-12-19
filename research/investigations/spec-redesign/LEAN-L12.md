@@ -238,6 +238,20 @@ places. The six and `MemberJoinOrder` stay open in the table.
 the inner join of `JoinHandle` in `MemberOrigins.lean` and refutes the
 storage comparison `MemberPosition` made before #1131 (`old_fails`).
 
+`ConcurrencyProof/JoinLaunch.lean` gives the launch implication
+`memberJoinLaunch_of` from `MemberFactsRestrict` and `MemberPlacesStable`.
+The isolated step supplies the accesses to protect before comparing
+the rows. This covers entries and arguments selected by reads, even
+after earlier writes in the row. Each entry's index identifies both
+its strand and its in-order frame. With no entries the continuation
+is on top immediately. With `memberFactsRestrict` and
+`memberPlacesStable_of` over the five proved place statements the
+implication gives `MemberJoinLaunch` outright. Block Z (#822) fills both rows.
+The solo execution (`Env.solo`) no longer stops at the host's
+termination, whose count includes host effects of absent strands.
+Otherwise a defined isolated host call could be untaken, and
+protection would name none of its places.
+
 `ConcurrencyProof/MemberPrefixes.lean` derives `MemberPrefixesMatch`
 from `MemberPrefixPositions`. `ConcurrencyProof/MemberRestrict.lean`
 proves `MemberFactsRestrict`, the induction's premise that the same
