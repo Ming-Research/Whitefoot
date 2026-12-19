@@ -1377,20 +1377,6 @@ private theorem stepLaw [Code C P] (c : C) : StepLaw (P := P) c := by
 
 /-! ## Handle selection and confinement -/
 
-private theorem agreesRoot {p : Place} {a b : Store} (target : Target o p.root)
-    (eq : a.root? p.root = b.root? p.root) : PlaceAgrees a b p := by
-  have get : ∀ path, a.get? ⟨p.root, path⟩ = b.get? ⟨p.root, path⟩ := by
-    intro path
-    simp only [Store.get?, eq]
-  constructor
-  · have existsEq : a.rootExists p.root = b.rootExists p.root := by
-      rcases target with h | h <;> simp [h, Store.rootExists]
-    simp only [Store.placeExists, Store.holds, existsEq, get]
-  · rintro ⟨root, path⟩ cover
-    have he : root = p.root := beq_iff_eq.mp (Bool.and_eq_true_iff.mp cover).1
-    subst root
-    exact get path
-
 private theorem chain {t : Strand P} {f : Frame P} {src : Place → Prop} {os : List ObjId}
     (closed : m.handlesConfined y os = true)
     (apart : ¬ y <+: t.id)
@@ -1809,7 +1795,60 @@ private theorem objectPlaces (law : StepLaw c) (facts : MemberFacts c env J V de
       exact byHandle law facts hist pos base need target hz frames pending move row seen
         (fun _ h => h) sel live
 
+/-! ## A frozen root along any path (#1130) -/
+
+/-- From a machine at which the object exists, a step changes its frozen
+root only by the object's death, which lasts to the end of the path. A
+host step keeps the root, and a frozen root is no word. -/
+private theorem kept (law : StepLaw c) {env' : Env} (ok : Valid o (.frozen o) u)
+    (path : Reaches c env' u v) (present : life u o ≠ none) (alive : life v o ≠ some false) :
+    v.store.root? (.frozen o) = u.store.root? (.frozen o) := by
+  induction path with
+  | refl => rfl
+  | step a a' _ _ step rest ih =>
+    rcases stepCases ok step with strand | quiet
+    · have ch := law ok strand
+      rw [ih ch.valid (ch.stays present) alive]
+      apply Classical.byContradiction
+      intro diff
+      rcases ch.changed (fun same => diff same.symm) with ⟨absent, _⟩ | death | ⟨root, _⟩
+      · exact present absent
+      · exact alive ((along law ch.valid rest).2.2.2 death)
+      · cases root
+    · rw [ih (quiet.valid ok) (by rw [quiet.live]; exact present) alive, quiet.root]
+
+private theorem frozenKept (reached : Reaches c env (Machine.start c) n) {env' : Env}
+    (before : Reaches c env' n u) (after : Reaches c env' u v)
+    (present : u.obj? o ≠ none) (alive : (v.obj? o).all Obj.live = true) :
+    v.store.root? (.frozen o) = u.store.root? (.frozen o) := by
+  have law := stepLaw (P := P) c
+  have target : Target o (.frozen o) := .inl rfl
+  have atU := (along law (along law (initial c target) reached).1 before).1
+  refine kept law atU after ?_ ?_
+  · cases h : u.obj? o with
+    | none => exact absurd h present
+    | some _ => simp [life, h]
+  · cases h : v.obj? o with
+    | none => simp [life, h]
+    | some ob =>
+      rw [h] at alive
+      simp only [Option.all_some] at alive
+      simp [life, h, alive]
+
 end ObjectPlaces
+
+/-- #1130. A frozen root keeps its value while its object lives, along every
+path from a machine at which the object exists. -/
+theorem frozenRootKept : FrozenRootKept := by
+  intro C P _ c env env' a m m' o reached before after present alive
+  exact ObjectPlaces.frozenKept reached before after present alive
+
+/-- #1130. [SHARE-1] is the instance of `FrozenRootKept` whose paths run
+under one environment from a machine the execution reaches. -/
+theorem frozenNeverChanges : FrozenNeverChanges := by
+  intro C P _ c env m m' o ob ob' reached path found found' _ alive
+  exact frozenRootKept C P c env env m m m' o reached (.refl _) path (by simp [found])
+    (by simp [found', alive])
 
 /-- Outside steps preserve each needed frozen place and private word.
 Neither execution has retired the identity of a needed frozen place. -/
