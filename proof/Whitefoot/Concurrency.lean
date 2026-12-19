@@ -960,11 +960,17 @@ def MemberSite.Contributions (b : MemberSite P) (c : C) (env : Env)
             let p := copyPlace (y, 0) i
             cl.family.Leaves (T cl.cell) (s.get? p) (t.get? p) (u.store.get? p) (v.store.get? p))
 
+/-- Every handle the store holds names a live object [EXEC-2]: no step
+installs a handle of an object whose life has ended. Counting live
+objects alone misses such a handle. -/
+def StoredHandlesLive (m : Machine P) : Prop :=
+  ∀ h ∈ m.store.roots, ∀ o ∈ h.2.handleList, ∃ ob, m.obj? o = some ob ∧ ob.live = true
+
 /-- Ownership of the handles a release will end and its type walk [EXEC-2,
 EXEC-6, STOR-3]. The last handle queues a separate object step. Its
 pending state may differ between an actual and an isolated execution. -/
 def MemberResources (m : Machine P) (st : Strand P) : Prop :=
-  (∀ h ∈ m.store.roots, ∀ o ∈ h.2.handleList, ∃ ob, m.obj? o = some ob ∧ ob.live = true) ∧
+  StoredHandlesLive m ∧
   match st.pending with
   | .release p walk :: _ =>
     (∀ v, m.store.get? p = some (.owned v) → (walk v).Perm v.handles) ∧
@@ -991,6 +997,12 @@ structure MemberFacts (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : De
   sites : ∀ b : MemberSite P, b.Occurs c env m → b.Targets V den T ∧ b.Contributions c env T
   resources : ∀ n, PassesThrough c env m n → ∀ st ∈ n.strands, st.member = true →
     MemberResources n st
+  /-- Run alone from its actual launch, a member keeps every stored handle
+  live and every live object's count at the handles held, at each machine
+  through its cleanup and its return [EXEC-2]. An isolated run from a
+  reinstalled copy owes neither. -/
+  soloHandles : ∀ y k start, MemberStart c env m y k start →
+    ∀ n, StepsAlone c env.solo y (fun _ => True) start n → StoredHandlesLive n ∧ HandlesCountedIn n
 
 end
 
