@@ -718,7 +718,8 @@ private theorem inOrderAdvance (m : Machine P) (o : StrandId) (site k : Nat)
       let child := o ++ [(m.counts o).started]
       simpa only [List.append_nil] using
         (born (s := s) m o (bindArgs m.store (child, 0) args) []
-          [(child, { origin := o, site, index := k, taken := false })] (by simp) (by simp))
+          [(child, { origin := o, site, index := k, taken := false })] (by simp)
+          (fun x hx => by obtain rfl := List.mem_singleton.mp hx; rfl))
     · intro f hf
       rcases List.mem_cons.mp hf with rfl | h
       · exact ⟨rfl, rfl⟩
@@ -873,8 +874,9 @@ private theorem retDiscard {st : Strand P} {f : Frame P} {walk : Walk} {v : Mach
     (save : st.member = false → (∀ p w, d.rel st.id p w) ∧ ∀ a, d.drop st.id a)
     (nm : ¬ st.member = true)
     (write : lifecycleWrite m st.id st.writes (discardedResultPlace f.act) x = .ok v)
-    (step : StrandStep.next (v.setStrand { st with frames := [], resultRelease := none,
-      pending := [.release (discardedResultPlace f.act) walk, .drop f.act] }) eff =
+    (step : StrandStep.next (v.setStrand
+      { st with frames := [], resultRelease := none,
+                pending := [.release (discardedResultPlace f.act) walk, .drop f.act] }) eff =
       .next n out) :
     Inv d n := by
   cases step
@@ -957,9 +959,9 @@ private theorem controlInv {env : Env} {st : Strand P} {f : Frame P} {fs : List 
   case start entry args dest next walk =>
     cases step
     let child := f.origin ++ [(m.counts f.origin).started]
-    let new : Strand P := { id := child, frames :=
-      [{ point := entry, act := (child, 0), origin := child }], resultTo := dest,
-      resultRelease := walk }
+    let new : Strand P :=
+      { id := child, frames := [{ point := entry, act := (child, 0), origin := child }],
+        resultTo := dest, resultRelease := walk }
     have a := born (s := st.id) m f.origin (bindArgs m.store (child, 0) args)
       [new] [] (by simp [new, child]) (by simp)
     simp only [List.append_nil] at a
@@ -1030,15 +1032,15 @@ private theorem controlInv {env : Env} {st : Strand P} {f : Frame P} {fs : List 
     · split at step
       · contradiction
       cases step
-      exact h.finish b l ((grow _ _ _ (Nat.le_refl _) (Nat.le_refl _)).trans (emit _ _)) _ rfl fl
-        kept (by simp [empty])
+      refine h.finish b l ((grow _ _ _ ?_ ?_).trans (emit _ _)) _ rfl fl kept (by simp [empty]) <;>
+        exact Nat.le_refl _
     · split at step <;> try contradiction
       next u e =>
         split at step <;> try contradiction
         next v e' =>
           cases step
-          exact cont _ _ ((((grow _ _ _ (Nat.le_refl _) (Nat.le_refl _)).trans (emit _ _)).trans
-            (pairsAdvance e)).trans (writeAdvance e'))
+          refine cont _ _ ((((grow _ _ _ ?_ ?_).trans (emit _ _)).trans (pairsAdvance e)).trans
+            (writeAdvance e')) <;> exact Nat.le_refl _
   case input =>
     split at step <;> try contradiction
     next v e =>
@@ -1368,7 +1370,8 @@ private theorem savedInv {start : Machine P} {y : StrandId} {k : MemberKey} {st 
   have first : Inv (saved c env start m y k st.reach) start := by
     refine ⟨init.record, init.bounds, fun e he => ⟨(init.seen e he).1, trivial⟩, init.fresh,
       ?_, init.keyed, init.flags,
-      fun t ht => (init.frames t ht).map (fun _ _ _ _ no sy => False.elim (no sy)), ?_,
+      fun t ht => StackOK.map (d := waiting y) (fun _ _ _ _ no sy => False.elim (no sy))
+        (init.frames t ht), ?_,
       fun _ _ no => False.elim (no trivial)⟩
     · intro x hx
       obtain rfl := List.mem_singleton.mp hx
@@ -1597,7 +1600,7 @@ private theorem pairsPart {hs : List ObjId} {ws : List (Place × Held)}
   | nil =>
     rw [writePairs] at h
     cases h
-    exact ⟨by simpa using unchanged (s := s) (m := m) (n := m) rfl rfl rfl rfl, by simp⟩
+    exact ⟨unchanged rfl rfl rfl rfl, by simp⟩
   | cons w ws ih =>
     obtain ⟨p, v⟩ := w
     rw [writePairs] at h
