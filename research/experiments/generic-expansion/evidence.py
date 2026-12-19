@@ -18,6 +18,7 @@ from copy import deepcopy
 from hashlib import sha256
 from math import isfinite
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 
 SIDES = ("base", "twin", "candidate")
@@ -450,6 +451,19 @@ def damaged_probes():
 
 
 def probe_controls():
+    # Unit outcomes and structural decisions come from separate judgments.
+    # An accepted unit can exceed a limit and a completed walk proves no
+    # verdict about the unit's remaining checks.
+    with TemporaryDirectory() as scratch:
+        path = Path(scratch) / "unit-0.tsv"
+        for verdict, decision in (("accept", "complete"), ("reject Fn6", "error")):
+            tail = "1\t1\t1\t0\t0" if decision == "complete" else "test.wf:0"
+            path.write_text(f"unit\ttest.wf\t{verdict}\nwalk\tconcrete\tA\t{decision}\t{tail}\n",
+                            encoding="utf-8")
+            unit, = trace_units([path])
+            expect("unit verdict after walk", unit["outcome"], verdict)
+            expect("walk decision", unit["phases"]["concrete"]["walks"]["A"]["outcome"], decision)
+    yield "unit verdict independent of walk"
     digest = "0" * 64
     data = probe_fixture()
     check_probe(data, digest)
