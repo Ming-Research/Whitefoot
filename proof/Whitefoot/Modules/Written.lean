@@ -108,23 +108,29 @@ def Modules.DeclView.initializerCalls (d : DeclView) : List CallW :=
   (indexed ctors).map fun (i, q, args, v) =>
     { callee := q, bare := args, member := v, site := (d.sitesAt (start + i) 0 d.site).argument }
 
-/-- The roots in argumentSites order. Join names and lists stored
-separately before walking their tokens. A literal suffix has no enclosing
-application of its own. -/
-def Modules.DeclView.constRoots (d : DeclView) : List ConstRoot :=
+/-- The applications between the header types and the const formal types
+in argumentSites order. Their outer heads have separate judgments. -/
+def Modules.DeclView.applicationRoots (d : DeclView) : List ConstRoot :=
   let calls := d.writtenCalls.flatMap fun (i, c) =>
-    (if c.targs.isEmpty then [] else [appRoot (some i) c.site (WTok.fnArg c.callee) c.targs]) ++
+    (if c.targs.isEmpty then [] else [appRoot (some i) c.site (fun n => WTok.fnArg c.callee n) c.targs]) ++
     (if c.bare.isEmpty then [] else [appRoot (some i) c.site (WTok.name c.callee) c.bare])
   let destructures := (indexed d.stmts).flatMap fun (i, s) =>
     match s.kind with
     | .letDestr q args _ _ _ _ => [appRoot (some i) s.site (WTok.name q) args]
     | _ => []
+  d.initializerCalls.map (fun c => appRoot none c.site (WTok.name c.callee) c.bare) ++
+    calls ++ destructures ++ d.entries.map (fun e =>
+      (none, WTok.fnArg e.fn e.targs.length e.qualifier.length :: (e.qualifier ++ e.targs).flatten, e.site))
+
+/-- The roots in argumentSites order. Join names and lists stored
+separately before walking their tokens. A literal suffix has no enclosing
+application of its own. -/
+def Modules.DeclView.constRoots (d : DeclView) : List ConstRoot :=
   let suffixes : List ConstRoot := (indexed d.stmts).flatMap fun (i, s) =>
     (s.exprs.flatMap Modules.ExprW.atoms).filterMap fun
       | .lit _ sfx site => if sfx.isEmpty then none else some (some i, sfx, site)
       | _ => none
-  d.constHeader ++ d.initializerCalls.map (fun c => appRoot none c.site (WTok.name c.callee) c.bare) ++
-    calls ++ destructures ++ d.entries.map (fun e => appRoot none e.site (WTok.fnArg e.fn) e.targs) ++
+  d.constHeader ++ d.applicationRoots ++
     (d.header.generics.filter (·.kind == "const")).map (fun g => (none, g.ty, d.site)) ++ suffixes
 
 /-- Every type a declaration writes, with the point that writes it and the
@@ -156,24 +162,35 @@ def formalTypes (d : Modules.DeclView) : List Modules.TyW :=
 
 /-- Inspect raw tokens before group expansion. A binding entry has a
 callee of its own. Only the arguments it writes can contain raw tokens. -/
-def rawItems (d : Modules.DeclView) : List (Point × Modules.TyW × Site) :=
+def nonInitializerItems (d : Modules.DeclView) : List (Point × Modules.TyW × Site) :=
   let atSite (s : Site) (items : List Modules.TyW) := items.map fun w => ((none : Point), w, s)
   d.writtenTypes ++ atSite d.site (formalTypes d) ++
     d.members.flatMap (fun mem => atSite mem.site (signatureTypes mem.sig)) ++
-    d.entries.flatMap (fun e => atSite e.site e.targs) ++
-    atSite d.site ((d.bindsTo.map Prod.snd).getD []) ++
+    d.entries.flatMap (fun e => atSite e.site (e.qualifier ++ e.targs)) ++
+    atSite d.site ((d.bindsTo.map Prod.snd).getD [])
+
+/-- Keep the constructor spelling for path coverage and the original
+prefix stream for raw token positions. -/
+def rawItems (d : Modules.DeclView) : List (Point × Modules.TyW × Site) :=
+  nonInitializerItems d ++
     d.initializerCalls.map fun c => (none, Modules.WTok.name c.callee c.bare.length :: c.bare.flatten, c.site)
 
+/-- A variant name need not be a type. Its application belongs to
+construction lookup, and each written actual expands in its own right. -/
+def expansionItems (d : Modules.DeclView) : List (Point × Modules.TyW × Site) :=
+  nonInitializerItems d ++ d.initializerCalls.flatMap fun c =>
+    c.bare.map fun w => (none, w, c.site)
+
 def rawIn (pt : Point) (s : Site) :
-    Modules.TyW → List (Point × Site × Modules.Path × Nat × Modules.TyW)
+    Modules.TyW → List (Point × Site × Modules.Path × Nat × Nat × Modules.TyW)
   | [] => []
-  | .fnArg q k :: rest => (pt, s, q, k, rest) :: rawIn pt s rest
+  | .fnArg q k a :: rest => (pt, s, q, k, a, rest) :: rawIn pt s rest
   | _ :: rest => rawIn pt s rest
 
-def rawTokens (d : Modules.DeclView) : List (Point × Site × Modules.Path × Nat × Modules.TyW) :=
+def rawTokens (d : Modules.DeclView) : List (Point × Site × Modules.Path × Nat × Nat × Modules.TyW) :=
   let tokens := (rawItems d).flatMap fun (pt, w, s) => rawIn pt s w
-  (Modules.indexed tokens).map fun (i, pt, s, q, k, rest) =>
-    (pt, (d.rawArgSites.lookup i).getD s, q, k, rest)
+  (Modules.indexed tokens).map fun (i, pt, s, q, k, a, rest) =>
+    (pt, (d.rawArgSites.lookup i).getD s, q, k, a, rest)
 
 end L3
 end Kernel
@@ -181,8 +198,15 @@ end Kernel
 namespace Kernel.Modules
 
 def WTok.path? : WTok → Option Path
-  | .name q _ | .fnArg q _ => some q
+  | .name q _ | .fnArg q _ _ => some q
   | _ => none
+
+def Path.callablePaths (q : Path) : List Path :=
+  q :: (if q.comps.length < 2 then [] else [{ q with comps := q.comps.dropLast }])
+
+def WTok.paths : WTok → List Path
+  | .fnArg q .. => q.callablePaths
+  | tok => tok.path?.toList
 
 def UseKind.path? : UseKind → Option Path
   | .path _ q => some q
@@ -200,13 +224,13 @@ def Callee.paths : Callee → List Path
 def DeclView.paths (d : DeclView) : List Path :=
   d.calls.flatMap (fun c => c.callee.paths) ++
   d.writtenCalls.map (fun c => c.2.callee) ++
-  d.entries.map (·.fn) ++ d.header.generics.filterMap (·.group) ++
+  d.entries.flatMap (·.fn.callablePaths) ++ d.header.generics.filterMap (·.group) ++
   d.bindsTo.toList.map (·.1) ++
   d.clientNames.filterMap (fun u => u.1.kind.path?) ++
   d.stmts.filterMap (fun s => match s.kind with
     | .letDestr q _ _ _ _ _ => some q
     | _ => none) ++
-  (L3.rawItems d).flatMap (fun it => it.2.1.filterMap WTok.path?)
+  (L3.rawItems d).flatMap (fun it => it.2.1.flatMap WTok.paths)
 
 def RecordView.references (r : RecordView) : List Path :=
   r.uses.filterMap (fun u => u.kind.path?) ++ r.decls.flatMap DeclView.paths
@@ -240,7 +264,7 @@ def DeclView.pathSites (d : DeclView) (uses : List (Path × Site) := []) : List 
   let applications := (indexed d.constRoots).flatMap fun (root, _, ts, parent) =>
     (indexed ts).filterMap fun (j, t) =>
       match j, t with
-      | _, .name q _ | 0, .fnArg q _ => some (q, (d.sitesAt root j parent).argument)
+      | _, .name q _ | 0, .fnArg q _ _ => some (q, (d.sitesAt root j parent).argument)
       | _, _ => none
   templates ++
     (calls.filterMap fun (_, c) =>
@@ -248,7 +272,7 @@ def DeclView.pathSites (d : DeclView) (uses : List (Path × Site) := []) : List 
     d.header.generics.filterMap (fun g =>
       g.group.bind fun q => pathAt (clients ++ uses) q d.site g.groupSite) ++
     clients ++ applications ++
-    (L3.rawTokens d).map (fun (_, s, q, _, _) => (q, s))
+    (L3.rawTokens d).map (fun (_, s, q, _, _, _) => (q, s))
 
 /-- Keep each occurrence with its own source coordinate in either role. -/
 def RecordView.pathSites (r : RecordView) : List (Path × Site) :=

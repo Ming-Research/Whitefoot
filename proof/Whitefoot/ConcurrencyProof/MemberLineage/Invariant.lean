@@ -29,12 +29,15 @@ structure Sound (m : Machine P) (st : Strand P) : Prop where
   within : st.member = false → st.within = []
   empty : st.member = true → st.holding = []
   stack : Stack m st.id st.frames
-  running : st.completed = false → ∃ f fs, st.frames = f :: fs
+  /-- An unfinished strand without a frame still owes its final activation drop. -/
+  draining : st.completed = false → st.frames = [] →
+    ∃ ps act, st.pending = ps ++ [.drop act]
   finished : st.completed = true → st.frames = []
   pending : Queue st.origin (st.frames.map Frame.act) st.pending
+  /-- A strand waiting at a host call is a context: no member submits one. -/
   host : ∀ k d writes next produced, st.mode = .host k d writes next produced →
     Local st.origin d ∧ (∀ p ∈ writes, Local st.origin p) ∧
-    (∀ v, produced = some v → v.targets = none)
+    (∀ v, produced = some v → v.targets = none) ∧ st.member = false
   atomic : ∀ o h seen next, st.mode = .atomic o h seen next →
     st.member = false ∧ seen.length ≤ h.words.length
   joining : ∀ js cells next, st.mode = .joining js cells next →
@@ -46,6 +49,23 @@ theorem Sound.owner (h : Sound m st) : Owner m st.id st.origin := by
   · rename_i f fs eq
     exact (h.stack.frame f (by rw [eq]; exact List.mem_cons_self)).owner
   · exact ⟨h.used, self _, fun _ _ pre => pre⟩
+
+theorem Sound.running (h : Sound m st) (live : st.completed = false) (ready : st.pending = []) :
+    ∃ f fs, st.frames = f :: fs := by
+  cases frames : st.frames with
+  | cons f fs => exact ⟨f, fs, rfl⟩
+  | nil =>
+    obtain ⟨ps, act, eq⟩ := h.draining live frames
+    simp [ready] at eq
+
+theorem Sound.pendingTail (h : Sound m st) {p : Pending} {ps : List Pending}
+    (work : st.pending = p :: ps) (live : st.completed = false) (frames : st.frames = []) :
+    (∃ qs act, ps = qs ++ [.drop act]) ∨ ∃ act, p = .drop act ∧ ps = [] := by
+  obtain ⟨qs, act, eq⟩ := h.draining live frames
+  rw [work] at eq
+  cases qs with
+  | nil => exact .inr ⟨act, List.cons.inj eq⟩
+  | cons q qs => exact .inl ⟨qs, act, (List.cons.inj eq).2⟩
 
 theorem reachRedirect (st : Strand P) : st.reach.redirect = st.redirect := by
   unfold Strand.reach

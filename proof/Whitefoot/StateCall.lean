@@ -82,6 +82,10 @@ def CallInfo.returnClauses {σ : StateSetting} (info : CallInfo σ) : List (Stat
       let t := if x == info.contract.result then Term.name x else .deref (.name x)
       (s.substMany [(binder, t)], none)
 
+/-- The version name for a substituted write in the call's row [CALL-6]. -/
+def CallInfo.writeName {σ : StateSetting} (info : CallInfo σ) (i : Nat) : String :=
+  s!"{info.site} write {i}"
+
 /-- Collect the reads of the continuation after applying the row. The
 pre-call versions belong to this call, independently of the caller's
 activation-entry versions. Passing a reference alone requests no read. -/
@@ -89,7 +93,7 @@ def callReadMap (σ : StateSetting) (st : State σ) (info : CallInfo σ) : State
   let before := st
   let st := (callWrites σ info st.canon).zipIdx.foldl (fun (st : State σ) ((r, row), i) =>
     st.writeThrough r (st.targetsOf st.nodes.length r) (row.path ++ row.suffix) .effect
-      s!"{info.site} write {i}" (if row.selection == .whole then none else some row)) st
+      (info.writeName i) (if row.selection == .whole then none else some row)) st
   let st := st.addValue info.result .own info.resultTy
   let names := (info.contract.result, info.result) ::
     (info.values ++ info.refs).map fun (p, v) => (p, st.canon v)
@@ -105,7 +109,7 @@ def callReadMap (σ : StateSetting) (st : State σ) (info : CallInfo σ) : State
       | some t =>
         let old := (before.rootVer t.root).map fun ov => (ov, s!"{info.site} {p}^ at entry")
         st.mapSelections m p r t old s!"{info.site} {p}^ at the exit" false
-      | none => acc) (st, m)
+      | none => st.mapAlternatives m p r before.rootVer) (st, m)
 
 -- spec CALL-6 79cae568936784f8
 -- spec CALL-6 cf24398f5de6bfe1
@@ -120,9 +124,8 @@ route selects, with the arguments' values before the call in place of the
 parameters read at entry, the result in place of the result binder, and the
 new version of each referent the call writes in place of a read at the exit
 [MSR-3], a routed postcondition holding where its result holds its variant,
-then each type invariant REL-3 gives as a postcondition. A referent of
-several paths is no one value, so a postcondition that reads it adds
-nothing (`State.addMapped`). -/
+then each type invariant REL-3 gives as a postcondition. Multiple ordinary header
+paths use a private observation of the selected argument. -/
 def callContinuation (σ : StateSetting) (st : State σ) (info : CallInfo σ) : State σ :=
   let (st, m) := callReadMap σ st info
   let st := info.contract.ensures.zipIdx.foldl (fun (st : State σ) (e, k) =>

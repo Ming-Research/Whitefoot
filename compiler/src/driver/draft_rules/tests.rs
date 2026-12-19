@@ -5,6 +5,9 @@
 
 use std::ops::Range;
 
+mod refusals;
+mod sources;
+
 use super::{check_under, compile_under};
 use crate::{
     CompilationFailure, CompilationFailureKind, CompilationStage, CompilerLimits, RuleSet,
@@ -35,6 +38,23 @@ fn assert_accepted(source: &str, rule_set: RuleSet) {
     if let Err(failure) = judge(source, rule_set) {
         panic!("expected acceptance under {rule_set:?}, got {failure}");
     }
+}
+
+/// [REL-3, REL-5] Even a type bound must wait for the executable join.
+/// The active fixture alone cannot check the draft's formation diagnostic.
+#[test]
+fn a_proof_read_before_its_join_fails_at_the_read() {
+    let source = include_str!("../../../../tests/conformance/cases/wait3-neg-proof-does-not-join.wf");
+    let (failure, at) = rejected(source, RuleSet::Draft);
+    let text = failure.to_string();
+    assert_eq!(failure.rule_id(), Some("REL-5"), "{text}");
+    assert_eq!(at, "pending", "{text}");
+    let read = source.find("pending >= 0_u8").unwrap();
+    assert_eq!(failure.source_coordinate().unwrap().start().value(), read as u64);
+    assert!(text.contains("binding: pending"), "{text}");
+    assert!(text.contains("let pending = spawn gate(x: a);"), "{text}");
+    assert!(text.contains("let seen = pending;"), "{text}");
+    assert!(text.contains("a proof does not join"), "{text}");
 }
 
 const MAIN: &str = "
@@ -945,4 +965,49 @@ fn draft_rules_judge_a_range_invariant_by_every_read_of_its_binder() {
         wrong.push(format!("{unread}: {got}"));
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn the_draft_cites_the_specific_pending_read() {
+    for (case, read, join) in [
+        ("neg-different-pending-starts", "later", "let extra = later;"),
+        ("neg-proof-only-loop-header", "pending", "let seen = pending;"),
+        ("neg-pending-target-before-step", "pending", "let seen = pending;"),
+        ("neg-one-pending-range-header", "earlier", "join:"),
+    ] {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../tests/conformance/cases").join(format!("wait3-{case}.wf"));
+        let source = std::fs::read_to_string(path).unwrap();
+        let (failure, at) = rejected(&source, RuleSet::Draft);
+        let text = failure.to_string();
+        assert_eq!(failure.rule_id(), Some("REL-5"), "{case}: {text}");
+        assert_eq!(at, read, "{case}: {text}");
+        assert!(text.contains(&format!("binding: {read}")), "{case}: {text}");
+        assert!(text.contains(join), "{case}: {text}");
+    }
+}
+
+#[test]
+fn the_draft_cites_only_the_multiplier_token() {
+    let source = "fn worker() -> out: u64 pure waits {
+  return 3_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let pending = spawn worker();
+  invariant ready: 0_u64 <= 1_u64 {
+    use pending times (0_u64 <= 1_u64);
+  }
+  let other = 0_u64;
+  let seen = pending;
+  return std::process::exit_status(code: 0_u8);
+}
+";
+    let (failure, at) = rejected(source, RuleSet::Draft);
+    let text = failure.to_string();
+    assert_eq!(failure.rule_id(), Some("PRF-1"), "{text}");
+    assert_eq!(at, "pending", "{text}");
+    assert_eq!(failure.source_coordinate().unwrap().start().value(), source.find("pending times").unwrap() as u64);
+    assert!(text.contains("binding: pending") && text.contains("let seen = pending;"), "{text}");
+    assert!(text.contains("let pending = spawn worker();"), "{text}");
 }

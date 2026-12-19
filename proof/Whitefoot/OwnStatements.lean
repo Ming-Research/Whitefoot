@@ -251,9 +251,9 @@ variable {Ty : Type}
 
 /-- An exit enumerates each binding once, and a consuming selection or
 destructuring covers each omitted field once [STOR-3, OWN-13]. A tail
-transfer writes arguments only [FN-10]. A projected move leaves its root
-for cleanup [WIN-3], so the same event and the rest of this row cannot
-reinitialize it. A subsequent row may do so. -/
+transfer writes arguments only [FN-10]. Check for reuse before cleanup
+[WIN-3] on every projected binding in the graph. The shared node check
+uses the same search for the owners identified by `ownRoot`. -/
 def releaseEventsFormed : List (Ev Ty) → Bool
   | [] => true
   | e :: es =>
@@ -263,7 +263,7 @@ def releaseEventsFormed : List (Ev Ty) → Bool
      | .call _ _ _ dest true => dest.isNone
      | _ => true) &&
     (e.operands.all fun
-      | .use ⟨.binding x, _ :: _⟩ .move => !((e :: es).flatMap Ev.valueWrites).contains x
+      | .use ⟨.binding x, _ :: _⟩ .move => !writesBinding (e :: es) x
       | _ => true) &&
     releaseEventsFormed es
 
@@ -377,7 +377,7 @@ row are or hold: a call's and a starting call's arguments, a return's values
 and a creation's value. -/
 def Control.carriedHandles {P : Type} : Control P → List ObjId
   | .call _ args _ _ => args.flatMap fun a => a.2.handleList
-  | .start _ args _ _ => args.flatMap fun a => a.2.handleList
+  | .start _ args _ _ _ => args.flatMap fun a => a.2.handleList
   | .ret rs => rs.flatMap Owned.handles
   | .create _ _ v _ _ => v.handles
   | _ => []
@@ -434,30 +434,24 @@ end
 
 /-- Whether each self-tail call of a program's bodies is followed by its
 transfer, which consumes the argument temporaries the call writes: in its node
-only scope exits come after it, the node has no backedge, and every node its
-step goes on at is the transfer alone. -/
+only scope exits come after it (`tailCallEnds`, which the node's form also
+asks), the node has no backedge, and every node its step goes on at is the
+transfer alone. -/
 def tailCallsTransfer {Ty : Type} (prog : Program Ty) : Bool :=
   prog.all fun b =>
     b.nodes.all fun node =>
-      let isTail := fun (e : Ev Ty) =>
-        match e with
-        | .call _ _ _ _ true => true
-        | _ => false
-      match node.evs.findIdx? isTail with
-      | none => true
-      | some i =>
-        (node.evs.drop (i + 1)).all (fun e =>
-          match e with
-          | .scopeExit _ => true
-          | _ => false) &&
+      tailCallEnds node.evs &&
+        match node.evs.findIdx? Ev.isTailCall with
+        | none => true
+        | some _ =>
           node.back.isNone && !node.succ.isEmpty &&
-          node.succ.all fun k =>
-            match b.nodes[k]? with
-            | some n =>
-              (match n.evs with
-               | [.transfer ..] => true
-               | _ => false)
-            | none => false
+            node.succ.all fun k =>
+              match b.nodes[k]? with
+              | some n =>
+                (match n.evs with
+                 | [.transfer ..] => true
+                 | _ => false)
+              | none => false
 
 /-- Whether every binding a scope exit of a program's bodies lists is one its
 body declares, so that no scope exit ends a temporary, which a release, a
@@ -565,21 +559,20 @@ def ReleaseWalkOrder : Prop :=
             ∃ l t, (nodeReleases (ctxAt R.tc (R.pr fn) b j) a node.evs).1[k]? = some (l, t) ∧
               ∀ v, store.get? q = some (.owned v) → w v = releaseWalk R.tc t v
 
-/-- PROV-6, line 4: no release an accepted program derives, on an edge or for
-a displaced, covered or left-behind value, is of a type that lacks drop. The
-one other release a node owes is of the remaining node of an owner that a
-consumption out of a field consumes whole [WIN-3], which `siblingReleases`
-lists last: the consumption the program wrote ends that owner, whatever its
-type, and [PROV-7] judges the parts it leaves. -/
+/-- No derived release has a type declared nodrop [PROV-6, PROV-7]. Each
+release has drop or is the remaining node of an owner consumed by a written
+field move [WIN-3], listed last by `siblingReleases`. Its original type
+may lack drop through the part the program took. -/
 def NodropNeverReleased : Prop :=
   ∀ (Ty : Type) [DecidableEq Ty] (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : Program Ty),
     accepted tc pr prog = true → ∀ fn b, prog[fn]? = some b →
     ∀ j (node : Node Ty) (a : AState Ty), b.nodes[j]? = some node →
       ((analyzeBody tc (pr fn) b).pass.ins[j]?).bind id = some a →
       ∀ lt ∈ (nodeReleases (ctxAt tc (pr fn) b j) a node.evs).1,
-        tc.drop lt.2 = true ∨
-          ∃ e ∈ node.evs, ∃ p, Leaf.use p .move ∈ e.operands ∧
-            (siblingReleases (ctxAt tc (pr fn) b j) p).getLast? = some lt
+        tc.declaredNodrop lt.2 = false ∧
+          (tc.drop lt.2 = true ∨
+            ∃ e ∈ node.evs, ∃ p, Leaf.use p .move ∈ e.operands ∧
+              (siblingReleases (ctxAt tc (pr fn) b j) p).getLast? = some lt)
 
 /-- STOR-3, line 9: over a finite description of types closed under owned
 parts, the traversal of the derived release reads each type once and reads
@@ -692,27 +685,32 @@ def ResolveAgreesWithConcretize : Prop :=
 /-- OWN-9: in a realized run, for the duration of a call, an atomic update's
 included, every write the callee's step makes to storage outside its own
 activation is under a place the call's substituted row declares written, so a
-place the call only reads is read-only for that duration. The call's written
-paths are its callee's `writes` entries, substituted with its arguments
-(`writesFromRows`, a premise of `RealizesProgram` that follows from EFF-5's
-judgment once #762 reads chapter 7's and chapter 9's views from one program).
-The caller resumes at a successor or along a backedge. Since several
-call sites can resume there, the proof must fix the site that made the
-call before choosing a witness for each write. It takes the frame
-invariant (`FramesAgree`) as a premise, as the
-statements of `OwnProofs/Consequences.lean` do: a parameter's entry binding
-that selects nothing covers no write. -/
+place the call only reads is read-only for that duration. The call is the
+step of a running frame `g₀` whose row ends in the call or update its node's
+last event makes. Its duration is every step after which the strand stays
+deeper than the caller's frame (`ReachesAbove`), a self-tail transfer of the
+callee keeping the depth, and the callee's step is that of the strand's
+running frame one level above the caller's. The call's written paths are its
+callee's `writes` entries, substituted with its arguments (`writesFromRows`,
+a premise of `RealizesProgram` that follows from EFF-5's judgment once #762
+reads chapter 7's and chapter 9's views from one program). Each selects its
+places in the store the calling row leaves, under the caller's valuation
+there: EFF-5 gives each index of a substituted path its value once, at the
+call. -/
 def CallAliasing : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
-    (f g : Frame P) (rest : List (Frame P)) (fn j fn' k : Nat), R.runs m st f fn j →
-    st.frames = f :: g :: rest → R.nodeOf g.point = some (fn', k) →
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m₀ m₁ m : Machine P)
+    (s : StrandId) (st₀ st : Strand P) (g₀ f : Frame P) (fn' j' fn j : Nat) (store₀ : Store)
+    (evs₀ : List RowEvent) (entry resume : P) (args : List (String × Held)) (dests : List Place)
+    (b' : Body Ty) (node' : Node Ty) (e : Ev Ty) (callee : Nat) (writes : List (RPlace Ty)),
+    RunningFrame R.code R.env m₀ s st₀ g₀ → R.nodeOf g₀.point = some (fn', j') →
+    R.result m₀ st₀ g₀ = .ok store₀ evs₀ (.call entry args dests resume) →
+    R.prog[fn']? = some b' → b'.nodes[j']? = some node' → node'.evs.getLast? = some e →
+    e.callee = some (callee, writes) →
+    stepBy R.code R.env m₀ s = some m₁ → ReachesAbove R.code R.env s st₀.frames.length m₁ m →
+    R.runs m st f fn j → RunningFrame R.code R.env m s st f → st.frames.length = st₀.frames.length + 1 →
     ∀ (store : Store) (evs : List RowEvent) (ctl : Control P), R.result m st f = .ok store evs ctl →
       ∀ a ∈ RowEvent.accesses evs, a.writes = true → OutsideActivation f.act a.place →
-        ∃ (b' : Body Ty) (j' : Nat) (node' : Node Ty) (e : Ev Ty) (writes : List (RPlace Ty)),
-          R.prog[fn']? = some b' ∧ b'.nodes[j']? = some node' ∧
-          (k ∈ node'.succ ∨ node'.back = some k) ∧
-          node'.evs.getLast? = some e ∧ e.callee = some (fn, writes) ∧
-          ∃ w ∈ writes, ∃ q ∈ R.places m g w, q.covers a.place = true
+        ∃ w ∈ writes, ∃ q ∈ selPlaces R.tc (R.val m₀ g₀) store₀ g₀.act w, q.covers a.place = true
 
 /-- The effect-cover lemma: in a realized run, every write a step makes to
 storage outside its own activation is under a place a `writes` entry of its

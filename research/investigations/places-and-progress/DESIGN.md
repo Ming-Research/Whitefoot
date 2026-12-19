@@ -9,10 +9,14 @@ the draft's interpreter, [the independent prediction](PREDICTION.md)
 states what the draft alone says the program does, and
 [FIRST-CASE.md](FIRST-CASE.md) states it in Lean with the premises that
 statement rests on. [OVERLAP-CASE.md](OVERLAP-CASE.md) is the research for
-the first case of automatic overlap. [WAIT-RESTORATION.md](WAIT-RESTORATION.md)
-states the candidate all-wait exclusion and compares three existing Lean
-programs against its premises. Use failed proofs and counterexamples to
-improve the draft.
+the first case of automatic overlap, and [SECOND-CASE.md](SECOND-CASE.md)
+for the second whole program, one strand that tries ownership's and the
+state table's interfaces. [WAIT-RESTORATION.md](WAIT-RESTORATION.md) holds
+the compiler evidence for the wait restoration prototype, and
+[WAIT-RESTORATION-LEAN.md](WAIT-RESTORATION-LEAN.md) states the candidate
+all-wait exclusion in Lean and compares three existing Lean programs against
+its premises. Use failed proofs and counterexamples
+to improve the draft.
 The other designs below remain alternatives.
 
 **Alternative experiment.** Keep ordinary code

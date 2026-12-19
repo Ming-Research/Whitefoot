@@ -1,6 +1,6 @@
 import Std.Data.HashMap
 import Fixtures.FragmentRelations
-import Fixtures.IntervalTheory
+import Whitefoot.IntervalTheory
 
 /-!
 # The fragment's states over part L2's rows, by part L8's rules
@@ -18,7 +18,7 @@ The setting extends part L7's `fragmentSetting` with what chapter 11 reads:
 the ranges of the fragment's integer types, the provisional rows'
 (`Provisional.lean`) values as the rows' Result values, the exact `+` and
 `-` rows' result facts, the comparison rows, the truth rows, and the stand-in
-theory step and derivation of `IntervalTheory.lean`. The fragment has one
+theory step and derivation of `Whitefoot/IntervalTheory.lean`. The fragment has one
 strand and no references, so no version here is written through a reference
 or by a call's effect row, and no header has a binder; `Runs.lean` reports
 such kinds as zero.
@@ -189,7 +189,7 @@ def kindOf {σ : StateSetting} (st : State σ) (ver : String) : String :=
       | _ => "write"
     | .write _ _ .effect | .slots _ _ _ .effect | .region .. => "call"
     | .write _ _ _ | .slots .. => "write"
-    | .cond _ _ _ => "write through a reference"
+    | .cond .. => "write through a reference"
     | .joined _ _ => "join"
     | .header .. => "header"
   | _ => "none"

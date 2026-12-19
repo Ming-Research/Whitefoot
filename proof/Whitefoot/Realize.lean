@@ -1,5 +1,6 @@
 import Whitefoot.Judge
 import Whitefoot.Host
+import Whitefoot.Release
 
 /-!
 # Code that realizes a program's calls, and the premises other parts owe
@@ -209,13 +210,17 @@ def hostCallEnds (callee : Fn T K) (ctl : Control P) : Prop :=
 
 /-- How a call node of `callee`, a function with a definition, ends: a call
 of its entry with one destination for each of its results, or, at a
-starting call, a start of a strand at its entry [WAIT-3]. -/
+starting call, a start of a strand at its entry. A whole-statement start
+carries the release derived from the callee's result types [WAIT-3]. -/
 def sourceCallEnds (r : Realization T P) (callee : Fn T K) (site : CallSite) (ctl : Control P) :
     Prop :=
   ∃ (e : P) (args : List (String × Held)), r.entry site.callee = some e ∧
     ((site.starts = false ∧ ∃ (dests : List Place) (resume : P),
         ctl = .call e args dests resume ∧ dests.length = callee.boundary.results.length) ∨
-     (site.starts = true ∧ ∃ (dest : Option Place) (next : P), ctl = .start e args dest next))
+     (site.starts = true ∧ ∃ (dest : Option Place) (next : P) (walk : Option (Owned → List ObjId)),
+        ctl = .start e args dest next walk ∧
+        walk = if dest.isNone then some (resultListWalk (r.states site.callee 0).tc callee.boundary.results)
+          else none))
 
 /-- The evaluation and both continuations of one forwarding row [ERR-3].
 Keeping the witnesses together lets a statement name the operand handed
@@ -320,7 +325,7 @@ def CallControlRealized (prog : Prog T K) (places : CodePath → List Place) (ac
   match node, ctl with
   | .call site _, .call _ args dests _ =>
     ResultsTo places act contrib dests ∧ RefArgsRealized prog places site args
-  | .call site _, .start _ args dest _ =>
+  | .call site _, .start _ args dest _ _ =>
     ResultsTo places act contrib dest.toList ∧ RefArgsRealized prog places site args
   | .call site _, .host _ _ _ dest writes _ =>
     ResultsTo places act contrib [dest] ∧
@@ -439,7 +444,7 @@ def Control.continuations : Control P → List P
   | .call _ _ _ resume => [resume]
   | .ret _ => []
   | .tail _ _ _ => []
-  | .start _ _ _ next => [next]
+  | .start _ _ _ next _ => [next]
   | .join next => [next]
   | .joinOne _ next => [next]
   | .overlap _ _ next => [next]
@@ -766,16 +771,6 @@ to a reference parameter its callee's row writes (`constArgsUnwritten`).
 constant. -/
 def ConstArgsUnwritten (prog : Prog T K) : Prop :=
   constArgsUnwritten prog = true
-
-/-- `m` reaches `n` by steps after each of which strand `s` has more than `d`
-frames: the steps of a call its strand made with `d` frames, up to the
-return of that call, a self-tail transfer keeping the depth. -/
-inductive ReachesAbove [Code C P] (c : C) (env : Env) (s : StrandId) (d : Nat) :
-    Machine P → Machine P → Prop where
-  | refl (m : Machine P) : ReachesAbove c env s d m m
-  | step (m m' n : Machine P) (src : StepSource) :
-      stepAt c env m src = some m' → (∀ st, m'.strand? s = some st → d < st.frames.length) →
-      ReachesAbove c env s d m' n → ReachesAbove c env s d m n
 
 /-- A premise no rule of the draft gives [EFF-3]: in every execution of `c`
 under `env`, two calls of `callee`, a function with a definition, that

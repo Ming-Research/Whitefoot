@@ -625,11 +625,11 @@ theorem Safe.life (h : Safe m) {q : ObjId}
     | (cases he; exact ⟨(h.replace _ _).emit _ _ (by simp), by simp [Jobs, NoReceiver]⟩)
 
 theorem Safe.drop (h : Safe m) (s : StrandId) (act : ActId) :
-    Safe { (m.emit s (activationEnd m.store act)) with
-      store := (m.emit s (activationEnd m.store act)).store.dropActivation act } := by
-  have hs := h.emit s (activationEnd m.store act) (by
-    unfold activationEnd
-    split <;> simp)
+    Safe ((m.emit s (activationEnd m act)).dropActivation act) := by
+  have hs := h.emit s (activationEnd m act) (by
+    intro k hk
+    obtain ⟨_, rfl⟩ := activationEnd_scope hk
+    simp)
   exact ⟨hs.record, hs.strands, fun o ho => (hs.tracked o ho).drop act⟩
 
 theorem Safe.pending (h : Safe m) {st : Strand P} {p : Pending} {eff : List Effect}
@@ -728,9 +728,14 @@ theorem Safe.control (h : Safe m) {st : Strand P} {env : Env} {f : Frame P} {fs 
       exact ⟨h.record, h.strands, h.tracked⟩
     cases fs with
     | nil =>
-      simp only [applyControl] at he
+      simp only [applyControl, hw] at he
       repeat' split at he
-      all_goals first | (cases he; done) | (cases he; exact ended) | (cases he; exact h.install hw hj)
+      all_goals first
+        | (cases he; done)
+        | (cases he; exact ended)
+        | (rename_i write; have saved := h.write write; cases he
+           exact saved.install hw (by simp [Jobs, NoReceiver]))
+        | (cases he; exact h.install hw hj)
     | cons g rest =>
       have pairs : (if !f.dests.isEmpty then (f.dests.map st.reached).zip (result.map Held.owned)
                     else []) = (f.dests.map st.reached).zip (result.map Held.owned) := by
@@ -1716,7 +1721,19 @@ theorem bounded {p : RPlace Ty} (hs : OffState p.root) (hn : p.root ≠ .binding
       | one q => exact h.word (roots q (.inl ⟨_, ov_mem_one.mpr rfl, ov_covers_refl _⟩)) _
   cases p.steps[n]? with
   | none => rfl
-  | some step => cases step <;> simp only [Query.holds, len]
+  | some step =>
+    cases step <;> simp only [Query.holds, len]
+    case page t i =>
+      rw [eq]
+      cases he : concretize tc val u act (p.take n) with
+      | none => rfl
+      | some z =>
+        rw [he] at roots
+        cases z with
+        | elems => rfl
+        | one q =>
+          have hq := roots q (.inl ⟨_, ov_mem_one.mpr rfl, ov_covers_refl _⟩)
+          simp only [Option.any_some, Sel.pageBound, h.word hq]
 
 theorem shaped {p : RPlace Ty} (hs : OffState p.root) (hn : p.root ≠ .binding name)
     (hd : ∀ s ∈ p.steps, s ≠ .deref) :
@@ -1750,7 +1767,7 @@ theorem location {l : Loc Ty} (hr : Joins.Resolved l) (hs : OffState l.known.roo
   by_cases hn : l.known.root = .binding name
   · rw [he hn] at hl ⊢
     have hw : ts = [Place.binding act name] ∧ base = none := by
-      simpa [locHolds, locSelects, wholeOf, concretize, rootSel, Loc.boundedAt,
+      simpa [locHolds, locSelects, Sel.matchesCapture, wholeOf, concretize, rootSel, Loc.boundedAt,
         Loc.known, boundedIn, shapedAlong] using hl
     exact ⟨hl, .inr hw⟩
   obtain ⟨eq, roots⟩ := h.select (tc := tc) (val := val) (p := l.known) hs hn hr
