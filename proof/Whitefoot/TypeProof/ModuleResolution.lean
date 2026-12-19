@@ -61,6 +61,13 @@ private theorem proper (h : pathShape q = true) : Proper q := by
   intro miss eq
   simp [pathShape, eq, miss] at h
 
+private theorem callable_proper (h : callablePath q = true) : Proper (q.memberQualifier?.getD q) := by
+  cases e : q.memberQualifier? with
+  | none => exact proper (by simpa [callablePath, e] using h)
+  | some group =>
+    simp only [callablePath, e, Option.getD_some, Bool.and_eq_true, typePath] at h ⊢
+    exact proper h.1.1
+
 private theorem noMiss {u : NameUse} {dom : Domain}
     (checks : ModuleReports pr l3 p m) (hf : f ∈ p.recordsOf m)
     (valid : Proper u.path) (cov : covered f (p.view f) dom u.path = true)
@@ -85,10 +92,25 @@ private theorem noMiss {u : NameUse} {dom : Domain}
     simp only [lookup, hs]
     split <;> simp [miss]
 
+private theorem callable_noMiss (checks : ModuleReports pr l3 p m) (hf : f ∈ p.recordsOf m)
+    (valid : Proper (q.memberQualifier?.getD q))
+    (cov : roleCovered f (p.view f) (fnArgNameUse q none default) = true) :
+    lookup (NameScope.of pr l3 p m f d) (fnArgNameUse q pt s) ≠ .error .qualified := by
+  cases e : q.memberQualifier? with
+  | none =>
+    simp only [fnArgNameUse, e, Option.getD_none] at cov valid ⊢
+    exact noMiss (dom := .callable) checks hf valid
+      (List.all_eq_true.mp cov .callable List.mem_cons_self) rfl
+  | some group =>
+    simp only [fnArgNameUse, e, Option.getD_some] at cov valid ⊢
+    exact noMiss (dom := .typeName) checks hf valid
+      (List.all_eq_true.mp cov .typeName List.mem_cons_self) rfl
+
 /-! ## Paths in the recorded token streams -/
 
 private def SoundToken : WTok → Prop
-  | .name a _ | .fnArg a _ => Proper a
+  | .name a _ => Proper a
+  | .fnArg a .. => Proper (a.memberQualifier?.getD a)
   | _ => True
 
 private def Sound (w : TyW) : Prop := ∀ t ∈ w, SoundToken t
@@ -105,7 +127,7 @@ private theorem args_sound {w : TyW} {k : Nat} (h : arguments k w = true) : Soun
       · exact ⟨trivial, ih h.2⟩
       · exact ⟨proper (Bool.and_eq_true_iff.mp h.1).1, ih h.2⟩
       · exact ⟨trivial, ih h.2⟩
-      · exact ⟨proper h.1, ih h.2⟩
+      · exact ⟨callable_proper h.1, ih h.2⟩
       · contradiction
 
 private theorem type_sound {w : TyW} (h : typeTokens w = true) : Sound w := by
@@ -268,8 +290,8 @@ private theorem raw_sound {w : TyW} (hd : shape d = true) (hw : (pt, w, s) ∈ r
     have ok := call_shape ds hc
     exact List.forall_mem_cons.mpr ⟨proper (Bool.and_eq_true_iff.mp ok.1).1, items_sound ok.2⟩
 
-private theorem raw_token {x : Point} {y : Site} {k : Nat} {rest : TyW} {w : TyW}
-    (h : (pt,s,q,k,rest) ∈ rawIn x y w) : WTok.fnArg q k ∈ w := by
+private theorem raw_token {x : Point} {y : Site} {k a : Nat} {rest : TyW} {w : TyW}
+    (h : (pt,s,q,k,a,rest) ∈ rawIn x y w) : WTok.fnArg q k a ∈ w := by
   induction w with
   | nil => contradiction
   | cons t w ih =>
@@ -280,10 +302,10 @@ private theorem raw_token {x : Point} {y : Site} {k : Nat} {rest : TyW} {w : TyW
       exact .inl rfl
     · exact .inr (ih later)
 
-private theorem raw_origin {k : Nat} {rest : TyW}
-    (h : (pt,s,q,k,rest) ∈ rawTokens d) :
-    ∃ pt' w s', (pt',w,s') ∈ rawItems d ∧ WTok.fnArg q k ∈ w := by
-  obtain ⟨⟨_, _, _, _, _, _⟩, mem, eq⟩ := List.mem_map.mp h
+private theorem raw_origin {k a : Nat} {rest : TyW}
+    (h : (pt,s,q,k,a,rest) ∈ rawTokens d) :
+    ∃ pt' w s', (pt',w,s') ∈ rawItems d ∧ WTok.fnArg q k a ∈ w := by
+  obtain ⟨⟨_, _, _, _, _, _, _⟩, mem, eq⟩ := List.mem_map.mp h
   cases eq
   obtain ⟨⟨x,w,y⟩, hw, inside⟩ := List.mem_flatMap.mp (List.of_mem_zip mem).2
   exact ⟨x, w, y, hw, raw_token inside⟩
@@ -363,18 +385,36 @@ private theorem from_call {i j k : Nat} {c : CallW} {xs : List TyW} {head : WTok
 
 private theorem from_root {root j k : Nat} {w : TyW}
     (hw : d.constRoots[root]? = some (pt,w,s)) (hit : w[j]? = some (.name q k))
-    (pos : j ≠ 0 ∨ root < d.constHeader.length) :
+    (pos : j ≠ 0 ∨ d.isTypeRoot root = true) :
     Written d q k ∨ ∃ args, d.bindsTo = some (q,args) := by
   have hmem := List.mem_of_getElem? hit
   by_cases early : root < d.constHeader.length
   · simp only [Modules.DeclView.constRoots, List.append_assoc] at hw
     rw [List.getElem?_append_left early] at hw
     exact from_header (List.mem_of_getElem? hw) hmem
-  have nz := pos.resolve_right early
-  have mem := List.mem_of_getElem? hw
-  simp only [Modules.DeclView.constRoots, Modules.DeclView.applicationRoots, List.mem_append] at mem
-  rcases mem with (((header | (((ctor | call) | destr) | entry)) | const) | lit)
+  -- Const formal types and literal suffixes follow the synthetic heads.
+  simp only [Modules.DeclView.constRoots, List.append_assoc (d.constHeader ++ d.applicationRoots)] at hw
+  by_cases late : (d.constHeader ++ d.applicationRoots).length ≤ root
+  · rw [List.getElem?_append_right late] at hw
+    rcases List.mem_append.mp (List.mem_of_getElem? hw) with const | lit
+    · have listed : (pt,w,s) ∈ d.writtenTypes := by
+        simp only [Modules.DeclView.writtenTypes, List.mem_append, const, or_true, true_or]
+      refine .inl ⟨pt,w,s,?_,hmem⟩
+      simp only [rawItems, nonInitializerItems, List.mem_append, listed, true_or]
+    · obtain ⟨t,ht,inside⟩ := List.mem_flatMap.mp lit
+      have listed : (pt,w,s) ∈ d.writtenTypes := by
+        exact List.mem_append.mpr (.inl (List.mem_append.mpr (.inr
+          (List.mem_flatMap.mpr ⟨t, ht, List.mem_append.mpr (.inl inside)⟩))))
+      refine .inl ⟨pt,w,s,?_,hmem⟩
+      simp only [rawItems, nonInitializerItems, List.mem_append, listed, true_or]
+  have before : root < (d.constHeader ++ d.applicationRoots).length := by omega
+  rw [List.getElem?_append_left before] at hw
+  rw [List.length_append] at late
+  have nz : j ≠ 0 := pos.resolve_right (by simp [Modules.DeclView.isTypeRoot, early, late])
+  rcases List.mem_append.mp (List.mem_of_getElem? hw) with header | mem
   · exact from_header header hmem
+  simp only [Modules.DeclView.applicationRoots, List.mem_append] at mem
+  rcases mem with (((ctor | call) | destr) | entry)
   · obtain ⟨c,hc,eq⟩ := List.mem_map.mp ctor
     cases eq
     refine .inl ⟨none, _, c.site, ?_, hmem⟩
@@ -413,20 +453,10 @@ private theorem from_root {root j k : Nat} {w : TyW}
     | zero => contradiction
     | succ j =>
       left
-      refine from_args (pt := none) (s := e.site) (xs := e.targs) (List.mem_of_getElem? hit) ?_
+      refine from_args (pt := none) (s := e.site) (xs := e.qualifier ++ e.targs) (List.mem_of_getElem? hit) ?_
       intro x hx
       simp only [rawItems, nonInitializerItems, List.mem_append]
       exact .inl (.inl (.inr (List.mem_flatMap.mpr ⟨e,he,List.mem_map.mpr ⟨x,hx,rfl⟩⟩)))
-  · have listed : (pt,w,s) ∈ d.writtenTypes := by
-      simp only [Modules.DeclView.writtenTypes, List.mem_append, const, or_true, true_or]
-    refine .inl ⟨pt,w,s,?_,hmem⟩
-    simp only [rawItems, nonInitializerItems, List.mem_append, listed, true_or]
-  · obtain ⟨t,ht,inside⟩ := List.mem_flatMap.mp lit
-    have listed : (pt,w,s) ∈ d.writtenTypes := by
-      exact List.mem_append.mpr (.inl (List.mem_append.mpr (.inr
-        (List.mem_flatMap.mpr ⟨t, ht, List.mem_append.mpr (.inl inside)⟩))))
-    refine .inl ⟨pt,w,s,?_,hmem⟩
-    simp only [rawItems, nonInitializerItems, List.mem_append, listed, true_or]
 
 /-- Coverage is independent of the site used in the lookup. -/
 private theorem argument_paths (checks : ModuleReports pr l3 p m) (hf : f ∈ p.recordsOf m)
@@ -454,20 +484,15 @@ private theorem argument_paths (checks : ModuleReports pr l3 p m) (hf : f ∈ p.
       · rw [hb] at bound
         exact List.all_eq_true.mp (show roleCovered f (p.view f) (groupUse a none default) = true
           from bound) .typeName List.mem_cons_self
-  · intro point site a k rest ht
+  · intro point site a k qual rest ht
     obtain ⟨x,w,z,hw,mem⟩ := raw_origin (d := d) ht
     have tok := List.all_eq_true.mp raw _ hw
     have role := List.all_eq_true.mp (show tokensCovered f (p.view f) w = true from tok) _ mem
-    exact noMiss (u := fnArgUse a point site) (dom := .callable) checks hf
-      (raw_sound hd hw _ mem) (List.all_eq_true.mp (show
-        roleCovered f (p.view f) (fnArgUse a none default) = true from role) .callable List.mem_cons_self) rfl
+    exact callable_noMiss checks hf (raw_sound hd hw _ mem) role
   · intro e he
     have ok := List.all_eq_true.mp fmt.2.2.2.2.2.2.2.1 e he
     have cov := List.all_eq_true.mp entries e he
-    exact noMiss (u := fnArgUse e.fn none e.site) (dom := .callable) checks hf
-      (proper (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ok).1).2)
-      (List.all_eq_true.mp (show roleCovered f (p.view f) (fnArgUse e.fn none default) = true
-        from cov) .callable List.mem_cons_self) rfl
+    exact callable_noMiss checks hf (callable_proper (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ok).1).2) cov
 
 /-- The occurrence-level const reports are appended after filtering.
 When none remain, the filter removed nothing. -/

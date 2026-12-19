@@ -247,8 +247,15 @@ ModuleResolutionSources L3 open
 ModuleFieldSources L3 open
 ModuleVerdictSources L3 open
 
-# #1270, piece 11's part 5: ScopeTypes
+# #1270 TypeProof/ScopeTypes.lean, piece 11's part 5. scopeTypeSources_of
+# gives ScopeTypeSources from ExpandedArguments, LookupUnique, LookupByRoleOnly,
+# LookupExtendsResolve, PlacementDecides, ConstArgumentSources, InventorySources,
+# ModuleReportSources, ModuleVerdictSources and RawExchangeSources. Open until
+# composition.
 ScopeTypeSources L3 open
+# The written type of each raw exchange argument, a TYPE-9 question since
+# #1272, lies in its declaration's domain. Open for the argument expansion.
+RawExchangeSources L3 open
 
 # #1271, piece 11's part 6: ViewOf
 ViewSources L3 open
@@ -345,15 +352,20 @@ RowEventsAgree L4 open
 RowEventsAgreeShared L4 open
 HeldFitsWithHoles L4 proved heldFitsWithHoles
 
-# #921 OwnProofs/RowEstablished.lean, block D, part 4a
-RowLiveFit L4 open
-RowEntryTargetsFit L4 open
-RowTemporariesFit L4 open
+# #921 OwnProofs/RowEstablished.lean, block D, part 4a: the three fits, and
+# RowHeldWellFormed from part 5c4c3's RowPrefixReferences at the row's end.
+RowLiveFit L4 proved rowLiveFit
+RowEntryTargetsFit L4 proved rowEntryTargetsFit
+RowTemporariesFit L4 proved rowTemporariesFit
 RowEntriesApart L4 open
 RowEntriesTyped L4 open
-RowHeldWellFormed L4 open
+RowHeldWellFormed L4 proved rowHeldWellFormed
 RowEntryHolder L4 open
+
+# #1516, block D, part 4's last binding: the selection a last binding
+# establishes and the slots it holds filled
 RowLastBinding L4 open
+RowBindingOccupied L4 open
 
 # #1013 OwnProofs/RowOwners.lean, block D, part 4b
 RowOwnersLive L4 proved rowOwnersLive
@@ -414,8 +426,11 @@ AtomicEndStepShares L4 open
 # (#1221).
 RowSelectionKept L4 open
 
-# #1137 OwnProofs/RowHeldFit.lean, block D, part 6c
+# #1518 OwnProofs/RowHeldFit.lean, block D, part 6c2
 RowHeldFit L4 open
+
+# #1519 OwnProofs/ValidRootsLive.lean, block D, part 6c3
+ValidRootsLive L4 open
 
 # Block D, part 3: GotoStepAgrees in OwnProofs/RowNext.lean, CreateStepAgrees
 # in OwnProofs/RowCreate.lean, each an item after #920, whose shared lemmas
@@ -592,7 +607,6 @@ GuardChangesOnlyByWrites L12 open
 
 # #829 ConcurrencyProof/Holding.lean
 ReadOnlyNeverWrites L12 open
-FrozenNeverChanges L12 open
 AtomicExclusive L12 open
 
 # #830 ConcurrencyProof/Separation.lean
@@ -631,7 +645,7 @@ MemberLineage L12 proved memberLineage
 # #1120 ConcurrencyProof/MemberPlaceSources.lean
 MemberPlaceSources L12 proved memberPlaceSources
 # #1121 ConcurrencyProof/MemberOrdinaryPlaces.lean
-MemberOrdinaryPlaces L12 open
+MemberOrdinaryPlaces L12 proved memberOrdinaryPlaces
 # #1122 ConcurrencyProof/MemberObjectPlaces.lean
 MemberObjectPlaces L12 proved memberObjectPlaces
 # #1032 ConcurrencyProof/MemberPlaces.lean composes the five place statements.
@@ -648,16 +662,41 @@ MemberJoinLaunch L12 open
 MemberJoinAvailable L12 open
 # #1129 ConcurrencyProof/JoinReduce.lean
 MemberJoinReduce L12 proved memberJoinReduce
-# #1130 ConcurrencyProof/JoinReplay.lean
+# #1165 One child on the starter's stack. #1130 corrects the shared premise
+# (MemberFacts.soloHandles), proves the frozen roots in
+# ConcurrencyProof/MemberObjectPlaces.lean and composes the five statements
+# below in ConcurrencyProof/JoinReplay.lean (memberJoinReplay_of).
+FrozenRootKept L12 proved frozenRootKept
+FrozenNeverChanges L12 proved frozenNeverChanges
+# #1166 to #1170, in ConcurrencyProof/ReplayEntry.lean, ReplayAccess.lean,
+# ReplayControl.lean, ReplayCleanup.lean and ReplayStorage.lean
+MemberReplayEntry L12 open
+MemberReplayAccess L12 open
+MemberReplayControl L12 open
+MemberReplayCleanup L12 open
+MemberReplayStorage L12 open
 MemberJoinReplay L12 open
-# #1131 ConcurrencyProof/JoinOrder.lean
+# #1131 ConcurrencyProof/JoinOrder.lean composes it from the six statements
+# below (`memberJoinOrder_of`).
 MemberJoinOrder L12 open
+# #1159 ConcurrencyProof/JoinStart.lean
+MemberJoinStart L12 open
+# #1160 ConcurrencyProof/JoinPaths.lean
+MemberJoinPaths L12 open
+# #1161 ConcurrencyProof/JoinInputs.lean
+MemberJoinInputs L12 open
+# #1162 ConcurrencyProof/JoinObjects.lean
+MemberJoinObjects L12 open
+# #1163 ConcurrencyProof/JoinSegments.lean
+MemberJoinSegments L12 open
+# #1164 ConcurrencyProof/JoinStorage.lean
+MemberJoinStorage L12 open
 # #1034 ConcurrencyProof/MemberJoin.lean composes the five statements.
 MemberJoinTransfers L12 open
 # Machine facts used by the prefix induction, #1133, #1134 and #1135 respectively.
 MemberFactsRestrict L12 proved memberFactsRestrict
-MemberBirths L12 open
-MemberOtherSteps L12 open
+MemberBirths L12 proved memberBirths
+MemberOtherSteps L12 proved memberOtherSteps
 # #1132 proves the family. #1035 projects it in ConcurrencyProof/MemberPrefixes.lean.
 MemberPrefixPositions L12 open
 MemberPrefixesMatch L12 open

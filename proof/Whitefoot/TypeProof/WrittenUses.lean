@@ -24,9 +24,9 @@ theorem elabTy_const_ne_ok (sc : NameScope) (pt : Point) (s : Site) (c : ConstW)
   cases elabConst sc pt s c <;> intro h <;> cases h
 
 theorem elabTy_fnArg_ne_ok (sc : NameScope) (pt : Point) (s : Site) (q : Modules.Path)
-    (n : Nat) (rest : TyW) (t : Ty) : elabTy sc pt s (.fnArg q n :: rest) ≠ .ok t := by
+    (n a : Nat) (rest : TyW) (t : Ty) : elabTy sc pt s (.fnArg q n a :: rest) ≠ .ok t := by
   simp only [elabTy, elabArgs, elabItems, List.length_cons]
-  cases takeItems (rest.length + 1 + 1) n rest with
+  cases takeItems (rest.length + 1 + 1) (a + n) rest with
   | none => intro h; cases h
   | some pair => cases pair; intro h; cases h
 
@@ -53,14 +53,20 @@ private inductive Head (sc : NameScope) (pt : Point) (s : Site) : TyW → List A
       takeItems (rest.length + 1) n rest = some (items, []) →
       elabTy sc pt s (.name q n :: rest) = .ok (.named d ts cs) →
       Expands sc pt s items args → Head sc pt s (.name q n :: rest) [.nominal d args]
-  | formal (q : Modules.Path) (j) :
-      (q.single?.bind fun nm => (fnBinders sc).findIdx? (· == nm)) = some j →
-      Head sc pt s [.fnArg q 0] [.fnParam j]
-  | function (q : Modules.Path) (n) (rest : TyW) (items r args) :
-      (q.single?.bind fun nm => (fnBinders sc).findIdx? (· == nm)) = none →
-      fnTarget sc q pt s = some r →
+  | formal (q : Modules.Path) (a : Nat) (rest : TyW) (qualifier) (j : Nat) :
+      takeItems (rest.length + 1) a rest = some (qualifier, []) →
+      fnArgTarget sc q pt s qualifier = .ok (.formal j) →
+      Head sc pt s (.fnArg q 0 a :: rest) [.fnParam j]
+  | function (q : Modules.Path) (n) (rest : TyW) (items target r args) :
+      fnArgTarget sc q pt s = .ok target →
+      target.ordinaryRef = some r →
       takeItems (rest.length + 1) n rest = some (items, []) →
       Expands sc pt s items args → Head sc pt s (.fnArg q n :: rest) [.function r args]
+  | boundMember (q r b j args selected) :
+      fnArgTarget sc q pt s = .ok (.member r b j) →
+      Expands sc pt s [[.name { q with comps := q.comps.dropLast } 0]] args →
+      bindingMemberArg b j args = some selected →
+      Head sc pt s [.fnArg q 0] [selected]
   | binding (q r b bsc target items args entries) :
       groupTarget sc pt s q = some (.binding r b) →
       scopeOf sc r b = some bsc → b.bindsTo = some (target, items) →
@@ -88,10 +94,13 @@ private theorem headExpansion {sc : NameScope} {pt : Point} {s : Site} {w : TyW}
   | nominal _ _ _ _ _ _ _ _ _ _ _ hn hw ht hx =>
     cases he
     exact .nominal _ _ _ _ _ _ _ _ hn hw ht hx
-  | formal _ _ _ _ _ hj => cases he; exact .formal _ _ hj
-  | function _ _ _ _ _ _ _ _ _ hn hr hw hx =>
+  | formal _ _ _ _ _ _ _ _ hq hj => cases he; exact .formal _ _ _ _ _ hq hj
+  | function _ _ _ _ _ _ _ _ _ _ hn hr _ hw hx =>
     cases he
-    exact .function _ _ _ _ _ _ hn hr hw hx
+    exact .function _ _ _ _ _ _ _ hn hr hw hx
+  | boundMember _ _ _ _ _ _ _ _ _ _ ht _ hx hp _ =>
+    cases he
+    exact .boundMember _ _ _ _ _ _ ht hx hp
   | binding _ _ _ _ _ _ _ _ _ _ _ _ hr hb hw _ hx _ _ he' =>
     cases he
     exact .binding _ _ _ _ _ _ _ _ hr hb hw hx he'
@@ -137,7 +146,7 @@ theorem expands_functional {sc : NameScope} {pt : Point} {s : Site} {ws : List T
       rw [Option.some.inj ((atom_readback ha hp).symm.trans (atom_readback ha hp'))]
     | nominal _ _ _ _ _ _ _ _ _ _ ht' _ =>
       exact (ha _ _ _ (Except.ok.inj (ht.symm.trans ht'))).elim
-    | formal | function => exact (elabTy_fnArg_ne_ok _ _ _ _ _ _ _ ht).elim
+    | formal | function | boundMember => exact (elabTy_fnArg_ne_ok _ _ _ _ _ _ _ _ ht).elim
     | binding _ _ _ _ _ _ _ _ hg _ _ _ _ =>
       cases (hn _ _ _ rfl).symm.trans hg
     | group _ _ _ _ _ _ _ _ hg _ _ =>
@@ -154,24 +163,55 @@ theorem expands_functional {sc : NameScope} {pt : Point} {s : Site} {ws : List T
       cases hn.symm.trans hg
     | group _ _ _ _ _ _ _ _ hg _ _ =>
       cases hn.symm.trans hg
-  | formal _ _ _ _ _ hj =>
+  | formal _ _ _ _ _ _ _ _ hq hj =>
     cases headExpansion other with
     | atom _ _ _ _ ht _ _ =>
-      exact (elabTy_fnArg_ne_ok _ _ _ _ _ _ _ ht).elim
-    | formal _ _ hj' =>
+      exact (elabTy_fnArg_ne_ok _ _ _ _ _ _ _ _ ht).elim
+    | formal _ _ _ _ _ hq' hj' =>
+      cases hq.symm.trans hq'
       cases hj.symm.trans hj'; rfl
-    | function _ _ _ _ _ _ hn _ _ _ =>
-      cases hj.symm.trans hn
-  | function _ _ _ _ _ _ _ _ _ hn hr hw _ ih =>
+    | function _ _ _ _ _ _ _ ht hr _ _ =>
+      simp [takeItems] at hq
+      obtain ⟨rfl, _⟩ := hq
+      cases hj.symm.trans ht
+      cases hr
+    | boundMember _ _ _ _ _ _ ht _ _ =>
+      simp [takeItems] at hq
+      obtain ⟨rfl, _⟩ := hq
+      cases hj.symm.trans ht
+  | function _ _ _ _ _ _ _ _ _ _ ht hr _ hw _ ih =>
     cases headExpansion other with
     | atom _ _ _ _ ht _ _ =>
-      exact (elabTy_fnArg_ne_ok _ _ _ _ _ _ _ ht).elim
-    | formal _ _ hj =>
-      cases hn.symm.trans hj
-    | function _ _ _ _ _ _ _ hr' hw' hx =>
+      exact (elabTy_fnArg_ne_ok _ _ _ _ _ _ _ _ ht).elim
+    | formal _ _ _ _ _ hq hj =>
+      simp [takeItems] at hq
+      obtain ⟨rfl, _⟩ := hq
+      cases ht.symm.trans hj
+      cases hr
+    | function _ _ _ _ _ _ _ ht' hr' hw' hx =>
+      cases ht.symm.trans ht'
       cases hr.symm.trans hr'
       cases hw.symm.trans hw'
       rw [ih hx]
+    | boundMember _ _ _ _ _ _ ht' _ _ =>
+      cases ht.symm.trans ht'
+      cases hr
+  | boundMember _ _ _ _ _ _ _ _ _ _ ht _ _ hp _ ih =>
+    cases headExpansion other with
+    | atom _ _ _ _ ht _ _ =>
+      exact (elabTy_fnArg_ne_ok _ _ _ _ _ _ _ _ ht).elim
+    | formal _ _ _ _ _ hq hj =>
+      simp [takeItems] at hq
+      obtain ⟨rfl, _⟩ := hq
+      cases ht.symm.trans hj
+    | function _ _ _ _ _ _ _ ht' hr _ _ =>
+      cases ht.symm.trans ht'
+      cases hr
+    | boundMember _ _ _ _ _ _ ht' hx hp' =>
+      cases ht.symm.trans ht'
+      rw [ih hx] at hp
+      cases hp.symm.trans hp'
+      rfl
   | binding _ _ _ _ _ _ _ _ _ _ _ _ hg hb hw _ _ _ _ _ ih₁ ih₂ =>
     cases headExpansion other with
     | atom _ _ _ hn _ _ _ =>

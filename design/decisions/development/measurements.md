@@ -20,15 +20,21 @@ A timing workflow the owner starts on the whole 14900K sources the machine's gat
 The interpreter's instruction sample, the firn profile and the placement study's layout reading stay in manual workflows without timing; the one-off probe and the then pairs are gone.
 - rejected: an agent proposed deleting all six diagnostics, so that a measurement is only ratios; the owner rejected it, because a diagnostic a person reads, such as an instruction's share, would have to be written again.
 
+### decision measurements-publish-selected-details
+An opted-in slice can publish script-selected details as a separate artifact after its timing CSV if the engine and job deadlines allow it, with publication failures reported as warnings.
+- rejected: an agent proposed keeping successful commands' standard output and error; the architect rejected it for the owner, because researchers would have to extract the relevant records from build and debug logs.
+- rejected: an agent proposed trying publication for every request; the architect rejected it for the owner, because publication time would reduce the budget for later slices of ordinary comparisons.
+
 ### decision data-placement-is-not-controlled-in-a-measurement
 A measurement does not record where a kernel's data is mapped or set a kernel aside for it; the rotation of the sides and the twin's interval show what noise it adds.
 - replaced: A control that recorded both arms' mapping calls and set aside a kernel whose 32 positions ranked unlike in two rounds was on main; the owner changed it, because it is one more mechanism and adds two minutes a run, and the NUC is an Intel, not the AMD hosts that showed the effect.
 - rejected: an agent proposed keeping the mapping record and reporting a data-placement flag as an extra metric; the owner rejected it, because the script would keep strace and its record logic, and each slice's preparation would add a kernel record.
 
 ### decision compiler-build-is-measured-on-the-downstream-programs
-The compiler's build, the Firn server's speed and Firn's check are measured on Firn's `firn-test` and Halo's end-to-end program at commits this repository pins, one source for every side.
+Build measurements use pinned sources for Firn's `firn-test`, Halo's end-to-end program and Snowghost's layout oracle, with the same `firn-test` for server speed and check time.
 - replaced: Measuring this repository's own copy of Firn, `apps/firn`, for the server's speed and check time was on main; the owner changed it, because 28 of its 30 files differed from Firn-wf's, and a move of the language's rules would move one program twice.
 - rejected: an agent proposed fetching the newest commit of each downstream's default branch on every run; the owner rejected it, because two runs then measure different sources and cannot be compared, and a downstream that breaks fails the whole measurement.
+- rejected: an agent proposed timing Snowghost once on hosted machines, alternating the two compilers; the architect rejected it for the owner, because noise of a few percent could hide the expected 3% change and require a looser criterion.
 
 ### decision firn-measurements-stop-on-no-limit-of-their-own
 The firn-build and firn-bytes scripts time each step and note a prepare call's seconds in the run's step summary; they stop on no limit of their own, so the engine cancels a request past `too_long`.

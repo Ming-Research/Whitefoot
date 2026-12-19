@@ -1082,7 +1082,10 @@ when its preceding write puts back the right word. -/
 
 The second reference parameter has no effect entry. Both references are
 passed unchanged. The ordinary call writes the window twice, restoring
-the first slot before the caller next runs. -/
+the first slot before the caller next runs. A call in the self-tail call's
+node after it is not formed (`tailCallEnds`); a call in a node of its own
+after the preparation leaves the prepared references when it suspends
+(`stepLeaves`). -/
 
 inductive WriterPoint where
   | afterTransfer
@@ -1156,9 +1159,12 @@ def interrupted := [lostSame, lostNext, keptSlot, interveningRead]
 
 #guard interrupted.all fun L =>
   let r := checkRun L
-  L.facts.isEmpty && premisesHold L && traceChecks L r && r.releasedOnce
-#eval expectEq "suspension with captured references" (interrupted.map firstUnrealized)
-  ([1, 2, 1, 1].map fun j => some s!"function 1 node {j}: what it leaves")
+  L.facts.isEmpty && (premisesMissed L).isEmpty && traceChecks L r && r.releasedOnce
+#guard premisesHold lostNext && [lostSame, keptSlot, interveningRead].all fun L => !judgedPremisesHold L
+#eval expectEq "a call after a self-tail call in its node, the nodes not formed"
+  ([lostSame, keptSlot, interveningRead].map unformedNodes) (List.replicate 3 [(1, 1)])
+#eval expectEq "suspension with captured references" (firstUnrealized lostNext)
+  (some "function 1 node 2: what it leaves")
 #eval expectEq "waiting with captured references even before a read-only call"
   (interrupted.map fun L => waitingFailures L 2)
   ([2, 3, 2, 2].map fun j => some [s!"function 1 node {j}: what the frame above writes"])
