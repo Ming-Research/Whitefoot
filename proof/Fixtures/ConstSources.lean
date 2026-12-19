@@ -1,8 +1,11 @@
 import Fixtures.Chapter6
 import Fixtures.VerdictInputs
+import Whitefoot.OpTable
 import Whitefoot.TypeProof.ArgumentChecks
 import Whitefoot.TypeProof.ConstSources
+import Whitefoot.TypeProof.EntryRequests
 import Whitefoot.TypeProof.FullArguments
+import Whitefoot.TypeProof.ModuleResolution
 import Whitefoot.TypeProof.Subst
 
 /-!
@@ -10,7 +13,8 @@ import Whitefoot.TypeProof.Subst
 
 The coverage claim of `ConstArgumentSources` ranges over arbitrary record
 views, including views the parser never forms. Several examples satisfy
-the sufficient conditions for `L3.ArgumentsPass` below. Separate controls
+the sufficient conditions for `L3.ArgumentsPass` below, and others
+distinguish slot collection from them. Separate controls
 check the effect of extra prelude classes and distinguish the two lookups
 of a binding's interface without that premise (#1261).
 -/
@@ -565,10 +569,9 @@ def opWithConst : Program :=
          [tyP "u64", tyP "u8", [.const three]]))) (cat 29 51),
        exitWith "0" (cat 60 90)] (cat 20 28))]
 
--- Chapter 6's argument checks pass, and the slot of `3` has no receiving
--- const parameter: an operation family is no function a function argument's
--- lookup admits.
-#guard argumentsPass fixtureParams l3Fixture opWithConst
+-- OP-7 rejects the written argument. Its token still has a slot with
+-- no receiver because the operation family is not a generic function.
+#guard !argumentsPass fixtureParams l3Fixture opWithConst
 #guard (slotsOf fixtureParams l3Fixture opWithConst "main").any fun a =>
   a.value == three && a.position == 2 && a.receiver.isNone
 
@@ -875,4 +878,1011 @@ example : Expands (scope owner) none (cat 40 70) items
    (.semantic, Kernel.condRej "CONST-1" 4 (cat 57 58) ["256", "256", "u8"])]
 
 end Complete
+
+/-! ## Symbolic arguments at call heads -/
+
+namespace CallHeads
+
+private def pair : DeclView :=
+  { kind := .struct, name := "Pair", generic := true, site := cat 1 20,
+    header := { generics := [{ name := "T" }, { kind := "const", name := "k", ty := tyP "u64" }] } }
+
+private def symbolic : TyW := [.const { left := .name "n" }]
+
+private def makePair (reversed : Bool) : CallW :=
+  { callee := here "Pair", site := cat 50 62,
+    bare := if reversed then [symbolic, tyP "u8"] else [tyP "u8", symbolic] }
+
+private def convert (extra : Bool) : CallW :=
+  callW (here "cvt") (cat 50 75) [("", lit "1" "u8" (cat 70 74))]
+    ([tyP "u8", tyP "u64"] ++ if extra then [symbolic] else [])
+
+private def program (c : CallW) (extra : List Generic := []) (decls : List DeclView := [])
+    (params : List Param := []) (head : Option Site := none) (arg : Option Site := none)
+    (argOffset := 1) (pairDecl := pair) : Program :=
+  let fn := fnView "f"
+    { generics := [{ kind := "const", name := "n", ty := tyP "u64" }] ++ extra, params,
+      results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] }
+    [stmt (.letE "x" (.call c)) (cat 42 76),
+     stmt (.ret [.atom (lit "unit" "" (cat 85 89))]) (cat 78 90)] (cat 23 41)
+  let root := fn.constHeader.length
+  let sites : List ((Nat × Nat) × ArgumentSites) :=
+    (head.toList.map fun site => ((root, 0), { argument := site })) ++
+    (arg.toList.map fun site => ((root, argOffset), { argument := site }))
+  { host := stdHost, stdRoot := Kernel.Modules.Reader.stdDir, graphs := [], main := .bundle [constructedFile],
+    records := [(constructedFile, { items := (pairDecl :: decls).map ItemView.decl ++
+      [.decl { fn with generic := true, argumentSites := sites }] })] }
+
+private def source (p : Program) : Bool :=
+  VerdictInputs.sourceRecords p
+
+private def reportsAt (p : Program) (r : Rejection) : Bool :=
+  (VerdictInputs.reports fixtureParams l3Fixture p).any fun rs => rs.contains (.semantic, r)
+
+private def selected (p : Program) : Option Rejection :=
+  let q := p.typed fixtureParams l3Fixture
+  match boundUnit q with
+  | .ok u => unitVerdicts fixtureParams (selectFor p) (Kernel.chapter6Judgments fixtureParams l3Fixture) q u.modules []
+  | _ => none
+
+private def constructionReport (site : Site) (r : Rejection) : Bool :=
+  r.rule == "TYPE-5" && r.site == site && r.payload.head? == some "condition 6"
+
+private def rejectedConstruction (p : Program) (site : Site) : Bool :=
+  match selected p with
+  | some r => constructionReport site r && reportsAt p r
+  | none => false
+
+-- Check the order in both readers independently of diagnostic rendering.
+private def expandedKinds (sc : Kernel.NameScope) (pt : Kernel.Point) (c : CallW)
+    (id : Kernel.DeclId) (expected actual : List Kernel.L3.Kind) : Bool :=
+  let cx := Kernel.TCtx.of sc (Kernel.Inventory.ofProgram sc.pr sc.l3 sc.p)
+  match (Id.run ((Kernel.resolveCallee cx pt c).run {})).1,
+      Kernel.expandArgs sc pt c.site c.bare, Kernel.L3.FullArguments.read sc pt c.site c.bare with
+  | some (.construct owner _), (some xs, []), some ys =>
+    owner == id && Kernel.L3.nominalHeader sc id == some expected &&
+      xs.map Kernel.XArg.kindOf == actual && ys.map Kernel.L3.Argument.kind == actual
+  | _, _, _ => false
+
+private def hasKinds (p : Program) (s : Site) (id : Kernel.DeclId)
+    (expected actual : List Kernel.L3.Kind) : Bool :=
+  p.unitModules.any fun m => (Kernel.moduleDecls p m).any fun (f, d) =>
+    let sc := Kernel.NameScope.of fixtureParams l3Fixture p m f d
+    let matchesCall := fun (pt : Kernel.Point) (c : CallW) =>
+      c.site == s && expandedKinds sc pt c id expected actual
+    (d.writtenCalls.any fun (i, c) => matchesCall (some i) c) ||
+      d.initializerCalls.any (matchesCall none)
+
+private def mismatch (p : Program) (s : Site) (id : Kernel.DeclId)
+    (expected actual : List Kernel.L3.Kind) : Bool :=
+  hasKinds p s id expected actual && (VerdictInputs.reports fixtureParams l3Fixture p).any fun rs =>
+    rs.any fun (stage, r) => stage == .semantic && constructionReport s r
+
+private def positions (p : Program) :=
+  (slotsOf fixtureParams l3Fixture p "f").map fun a =>
+    (a.position, a.receiver, (Kernel.elabConst a.source a.point a.sites.argument a.value).toOption)
+
+-- leaf::<u8, n> receives n at position 1 whether called directly or
+-- passed to take. The outer function adds one token before leaf.
+private def leafUse (nested : Bool) : Bool :=
+  let leaf := unitFnAt "leaf" 10 pair.header.generics
+  let takeFn := unitFnAt "take" 15 [{ kind := "fn", name := "work", fnSig := some unitSigW }]
+  let args := [tyP "u8", symbolic]
+  let c := if nested then callW (here "take") (cat 50 75) [] [.fnArg (here "leaf") 2 :: args.flatten]
+           else callW (here "leaf") (cat 50 75) [] args
+  let p := program c [] [leaf, takeFn]
+  source p && VerdictInputs.clean fixtureParams l3Fixture p &&
+    (slotsOf fixtureParams l3Fixture p "f").map (·.head) == [if nested then 1 else 0] &&
+    positions p == [(1, some Kernel.Ty.u64, some (.param 0))]
+
+#guard leafUse false
+#guard leafUse true
+
+-- G<U, m>::pick uses the second const binder of f. The interface
+-- receives m as u8. An added n belongs to the separate call list.
+private def constQualifier (args : List TyW) : Program :=
+  let g := ifaceView "G" [{ name := "pick", sig := unitSigW, site := cat 16 21 }] (cat 12 15)
+    [{ name := "T" }, { kind := "const", name := "k", ty := tyP "u8" }]
+  let c := callW (here "G") (cat 50 75) [] args (some "pick")
+  program { c with bare := [tyN "U", [.const { left := .name "m" }]] }
+    [{ kind := "interface", name := "G", group := some (here "G"), binders := ["U", "m"] }] [g]
+
+#guard source (constQualifier []) && VerdictInputs.clean fixtureParams l3Fixture (constQualifier [])
+#guard positions (constQualifier []) == [(1, some Kernel.Ty.u8, some (.param 1))]
+#guard positions (constQualifier [symbolic]) ==
+  [(0, none, some (.param 0)), (1, some Kernel.Ty.u8, some (.param 1))]
+#guard reportsAt (constQualifier [symbolic]) (Kernel.condRej "FN-5" 3 (cat 50 75) ["G<U, m>::pick", "n"])
+
+-- The constructor has one type parameter followed by a const [FN-2, CONST-1].
+#guard source (program (makePair false))
+#guard VerdictInputs.clean fixtureParams l3Fixture (program (makePair false))
+#guard positions (program (makePair false)) == [(1, some Kernel.Ty.u64, some (.param 0))]
+#guard source (program (makePair true))
+#guard positions (program (makePair true)) == [(0, none, some (.param 0))]
+#guard !VerdictInputs.clean fixtureParams l3Fixture (program (makePair true))
+#guard mismatch (program (makePair true)) (cat 50 62) (.program Kernel.bundleModule "Pair")
+  [.ty, .const] [.const, .ty]
+#guard rejectedConstruction (program (makePair true)) (cat 50 62)
+
+-- OP-7 admits the source and destination types and no third argument.
+#guard source (program (convert false))
+#guard VerdictInputs.clean fixtureParams l3Fixture (program (convert false))
+#guard Kernel.opRowType (Kernel.Inventory.ofProgram fixtureParams l3Fixture (program (convert true)))
+  [] "cvt" [Kernel.Ty.u8, Kernel.Ty.u64] [Kernel.Ty.u8] == some Kernel.Ty.u64
+#guard source (program (convert true))
+#guard positions (program (convert true)) == [(2, none, some (.param 0))]
+#guard Kernel.Modules.resolvePath fixtureParams (program (convert true)) Kernel.bundleModule
+  constructedFile .callable (here "cvt") |>.isNone
+#guard !VerdictInputs.clean fixtureParams l3Fixture (program (convert true))
+
+private def refusesConversion (p : Program) (s : Site) : Bool :=
+  reportsAt p (Kernel.plainRej "OP-7" s ["node", reprStr (Kernel.Payload.resolution "cvt" .writtenArg)])
+
+#guard refusesConversion (program (convert true)) (cat 50 75)
+#guard refusesConversion opWithConst (cat 30 50)
+#guard refusesConversion (program { (convert false) with targs := [tyP "u8"] }) (cat 50 75)
+#guard refusesConversion (program { (convert false) with targs := [tyP "u8", tyP "u64", tyP "u8"] }) (cat 50 75)
+#guard refusesConversion (program { (convert false) with targs := [tyP "u8", [.fnArg (here "pick") 0]] }
+  [] [unitFnAt "pick" 16]) (cat 50 75)
+
+-- Empty expansion leaves the type pair intact. A failed child has a
+-- resolution report, even when the remaining types would fit the row.
+private def convertThrough (name : String) : Program :=
+  program { (convert false) with targs := [tyP "u8", tyN name, tyP "u64"] } []
+    [ifaceView "Empty" [] (cat 10 13), bindingView "B" "Empty" [] [] (cat 14 19)]
+
+#guard VerdictInputs.clean fixtureParams l3Fixture (convertThrough "B")
+#guard (VerdictInputs.atUse fixtureParams l3Fixture (convertThrough "Missing") (cat 50 75)).contains "TYPE-5"
+
+private def noCallResult (p : Program) (l3 := l3Fixture) : Bool :=
+  (Kernel.moduleDecls p Kernel.bundleModule).any fun (f, d) =>
+    let sc := Kernel.NameScope.of fixtureParams l3 p Kernel.bundleModule f d
+    let cx := Kernel.TCtx.of sc (Kernel.Inventory.ofProgram sc.pr sc.l3 p)
+    d.name == "f" && d.writtenCalls.any fun (i, c) =>
+      (Id.run ((Kernel.callTy cx (some i) c).run {})).1.1.isNone
+
+#guard noCallResult (convertThrough "Missing")
+
+-- DIAG-4 must pick the name itself. A second lookup at the enclosing
+-- call would start earlier and win even with the precise report present.
+private def onlyLookup (p : Program) (condition name : String) (site : Site) : Bool :=
+  source p && (selected p).any fun r =>
+    r.rule == "TYPE-5" && r.site == site && r.payload.take 2 == [condition, name] &&
+      (VerdictInputs.reports fixtureParams l3Fixture p).any fun rs =>
+        rs.filter (fun x => x.1 == .resolution) == [(.resolution, r)]
+
+private def missingType : Program :=
+  program { (convert false) with targs := [tyP "u8", tyN "Missing"] }
+    (arg := some (cat 60 67)) (argOffset := 2)
+
+#guard onlyLookup missingType "condition 1" "Missing" (cat 60 67)
+#guard noCallResult missingType { l3Fixture with opResult := fun _ _ _ => some .u8 }
+
+-- The same holds for a source function's and a prelude signature's
+-- written list. The valid forms have no resolution report, so each
+-- report comes from the missing name.
+private def noLookup (p : Program) : Bool :=
+  (VerdictInputs.reports fixtureParams l3Fixture p).any fun rs => rs.all (·.1 != .resolution)
+
+private def sourceCall (arg : TyW) : Program :=
+  program (callW (here "leaf") (cat 50 75) [] [arg]) [] [unitFnAt "leaf" 10 [{ name := "T" }]]
+    (arg := some (cat 56 63))
+
+private def preludeCall (arg : TyW) : Program :=
+  program (callW (here "box_new") (cat 50 75) [("value", lit "1" "u8" (cat 70 74))] [arg])
+    (arg := some (cat 58 65))
+
+/-- `fn f(x: Wrap<u8>) -> r: unit pure { let Wrap(..) = x; return unit; }`, with `args`
+written after `Wrap`. -/
+private def destructured (args : List TyW) : Program :=
+  let wrap : DeclView :=
+    { kind := .struct, name := "Wrap", generic := true, site := cat 1 20,
+      header := { generics := [{ name := "T" }] } }
+  let fn := fnView "f"
+    { params := [{ name := "x", ty := tyN "Wrap" [tyP "u8"] }],
+      results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] }
+    [stmt (.letDestr (here "Wrap") args [] true (place "x" (cat 70 71)) false) (cat 42 76),
+     stmt (.ret [.atom (lit "unit" "" (cat 85 89))]) (cat 78 90)] (cat 23 41)
+  let sites : List ((Nat × Nat) × ArgumentSites) := [((fn.constHeader.length, 1), { argument := cat 51 58 })]
+  { host := stdHost, stdRoot := Kernel.Modules.Reader.stdDir, graphs := [], main := .bundle [constructedFile],
+    records := [(constructedFile, { items := [.decl wrap, .decl { fn with argumentSites := sites }] })] }
+
+#guard noLookup (sourceCall (tyP "u8")) && noLookup (preludeCall (tyP "u8"))
+#guard onlyLookup (sourceCall (tyN "Missing")) "condition 1" "Missing" (cat 56 63)
+#guard onlyLookup (preludeCall (tyN "Missing")) "condition 1" "Missing" (cat 58 65)
+
+-- A struct destructuring writes no generic list [OWN-13]. The source
+-- record's shape refuses one, so no accepted record reaches its lookup.
+#guard source (destructured []) && !source (destructured [tyP "u8"]) &&
+  !source (destructured [tyN "Missing"])
+
+-- A call that yields no signature still resolves each operand's place
+-- base [TYPE-5 condition 2]: after a failed expansion, a kind mismatch
+-- [FN-2], a callee lookup that fails or a prelude function without one.
+private def lookups (p : Program) : Option (List (List String × Site)) :=
+  (VerdictInputs.reports fixtureParams l3Fixture p).map fun rs =>
+    (rs.filter (·.1 == .resolution)).map fun (_, r) => (r.payload.take 2, r.site)
+
+private def lookupsExactly (p : Program) (expected : List (List String × Site)) : Bool :=
+  source p && (lookups p).any fun got => got.length == expected.length && expected.all got.contains
+
+private def lost : List (String × AtomW) := [("x", rd "lost" (cat 66 70))]
+private def lostAt : List String × Site := (["condition 2", "lost"], cat 66 70)
+
+private def operandCall (callee : String) (targs : List TyW) (arg : Option Site := none) : Program :=
+  program (callW (here callee) (cat 50 75) lost targs) [] [unitFnAt "leaf" 10 [{ name := "T" }]] (arg := arg)
+
+#guard lookupsExactly (operandCall "leaf" [tyN "Missing"] (some (cat 56 63)))
+  [(["condition 1", "Missing"], cat 56 63), lostAt]
+#guard lookupsExactly (operandCall "leaf" [symbolic]) [lostAt]
+#guard (lookups (operandCall "absent" [])).any (·.contains lostAt)
+#guard (lookups (operandCall "place_back" [])).any (·.contains lostAt)
+#guard lookupsExactly
+  (program (callW (here "box_new") (cat 50 75) [("value", rd "lost" (cat 66 70))] [tyN "Missing"])
+    (arg := some (cat 58 65)))
+  [(["condition 1", "Missing"], cat 58 65), lostAt]
+
+-- FN-3 supplies both written types of cvt from one binding. The
+-- supplier returns a result only for the complete OP-7 row in order.
+private def conversionRow (grouped : Bool) : Bool :=
+  let args := [tyP "u8", tyP "u64"]
+  let group := ifaceView "Types" [] (cat 3 8) [{ name := "S" }, { name := "D" }]
+  let b := bindingView "B" "Types" args [] (cat 10 18)
+  let p := program { (convert false) with targs := if grouped then [tyN "B"] else args } [] [group, b]
+  let l3 := { l3Fixture with opResult := fun op ts operands =>
+    if op == "cvt" && ts == [.u8, .u64] && operands == [.u8] then some .u64 else none }
+  source p && VerdictInputs.clean fixtureParams l3 p &&
+    (Kernel.moduleDecls p Kernel.bundleModule).any fun (f, d) =>
+      let sc := Kernel.NameScope.of fixtureParams l3 p Kernel.bundleModule f d
+      let cx := Kernel.TCtx.of sc (Kernel.Inventory.ofProgram sc.pr sc.l3 p)
+      d.name == "f" && d.writtenCalls.any fun (i, c) =>
+        match (Id.run ((Kernel.callTy cx (some i) c).run {})).1.1 with
+        | some [.owned t] => t == Kernel.Ty.u64
+        | _ => false
+
+#guard conversionRow false
+#guard conversionRow true
+
+-- The supplier premise reads the list callTy passes. A supplier wrong
+-- only at the binding's complete list fails it. One wrong only at a list
+-- that no call passes, as the failed expansion's surviving `u8`, does not.
+private def suppliedAt (wrong : List Kernel.Ty) (p : Program) : Kernel.L3Params :=
+  let inv := Kernel.Inventory.ofProgram fixtureParams l3Fixture p
+  { l3Fixture with opResult := fun op ts operands =>
+      if op == "cvt" && ts == wrong then some .u8 else Kernel.opRowType inv [] op ts operands }
+
+private def groupedConversion : Program :=
+  program { (convert false) with targs := [tyN "B"] } []
+    [ifaceView "Types" [] (cat 3 8) [{ name := "S" }, { name := "D" }],
+     bindingView "B" "Types" [tyP "u8", tyP "u64"] [] (cat 10 18)]
+
+#guard Kernel.L3.externalResults fixtureParams (suppliedAt [.int 16 false] groupedConversion) groupedConversion
+#guard !Kernel.L3.externalResults fixtureParams (suppliedAt [.u8, .u64] groupedConversion) groupedConversion
+#guard Kernel.L3.externalResults fixtureParams (suppliedAt [.u8] missingType) missingType
+
+-- A bad application has no result, but it still has operands. Their
+-- place lookups precede the semantic rejection of the application.
+private def missingValue : Program :=
+  program { (makePair true) with site := cat 50 75, args := [("value", rd "missing" (cat 66 73))] }
+    (pairDecl := { pair with fields := [{ name := "value", ty := tyN "T", site := cat 10 18 }] })
+
+private def missingBorrow : Program :=
+  program (callW (here "swap") (cat 50 75)
+    [("first", .borrow (place "missing" (cat 60 67))), ("second", .borrow (place "b" (cat 71 73)))]
+    [tyP "u8"]) (params := [{ name := "b", ty := tyP "u8" }])
+
+#guard noCallResult missingValue && mismatch missingValue (cat 50 75)
+  (.program Kernel.bundleModule "Pair") [.ty, .const] [.const, .ty]
+#guard onlyLookup missingValue "condition 2" "missing" (cat 66 73)
+#guard noCallResult missingBorrow && reportsAt missingBorrow {
+  rule := "OP-10", site := cat 50 75, payload := ["swap", "u8", "no written arguments"],
+  repair := some "remove the written generic arguments" }
+#guard onlyLookup missingBorrow "condition 2" "missing" (cat 60 67)
+
+-- These calls add arguments after the selected callee. The interface
+-- qualifier that selects an introduction is a separate application.
+private def formalCall (args : List TyW) : Program :=
+  program (callW (here "pick") (cat 50 62) [] args)
+    [{ kind := "fn", name := "pick", fnSig := some unitSigW }]
+
+private def memberCall (args : List TyW) : Program :=
+  program (callW (here "G") (cat 50 65) [] args (some "pick"))
+    [{ kind := "interface", name := "G", group := some (here "G") }]
+    [ifaceView "G" [{ name := "pick", sig := unitSigW, site := cat 16 21 }] (cat 12 15)]
+
+private def exchangeCall (args : List TyW) : Program :=
+  program (callW (here "swap") (cat 50 75)
+    [("first", .borrow (place "a" (cat 64 66))), ("second", .borrow (place "b" (cat 71 73)))] args)
+    [] [] [{ name := "a", ty := tyP "u8" }, { name := "b", ty := tyP "u8" }]
+
+private def isolatesArgument (build : List TyW → Program) : Bool :=
+  source (build []) && VerdictInputs.clean fixtureParams l3Fixture (build []) &&
+  source (build [symbolic]) &&
+  positions (build [symbolic]) == [(0, none, some (.param 0))]
+
+#guard isolatesArgument formalCall
+#guard !VerdictInputs.clean fixtureParams l3Fixture (formalCall [symbolic])
+#guard isolatesArgument memberCall
+#guard !VerdictInputs.clean fixtureParams l3Fixture (memberCall [symbolic])
+#guard isolatesArgument exchangeCall
+#guard !VerdictInputs.clean fixtureParams l3Fixture (exchangeCall [symbolic])
+#guard reportsAt (formalCall [symbolic]) (Kernel.condRej "FN-5" 3 (cat 50 62) ["pick", "n"])
+#guard reportsAt (memberCall [symbolic]) (Kernel.condRej "FN-5" 3 (cat 50 65) ["G::pick", "n"])
+
+-- The enclosing result and the formal's result precede the call root.
+-- The head occupies offset zero. Its argument has a separate location.
+private def markedHead (p : Program) (index : Nat) (site : Site) : Bool :=
+  (Kernel.moduleDecls p Kernel.bundleModule).any fun (_, d) =>
+    d.name == "f" && d.constHeader.length == index &&
+      match d.writtenCalls, d.constRoots[index]? with
+      | [(0, c)], some (some 0, .fnArg q k :: rest, parent) =>
+        q == c.callee && k == c.targs.length && rest == c.targs.flatten && parent == c.site &&
+          (d.sitesAt index 0 parent).argument == site
+      | _, _ => false
+
+private def markedFormal : Program :=
+  program (callW (here "pick") (cat 50 78) [] [tyN "Option" [tyP "u8"], [.const { left := .name "missing" }]])
+    [{ kind := "fn", name := "pick", fnSig := some unitSigW }] (head := some (cat 50 54))
+
+#guard markedHead markedFormal 2 (cat 50 54)
+#guard reportsAt markedFormal (Kernel.condRej "FN-5" 3 (cat 50 54) ["pick", "Option<u8>", "missing"])
+#guard (VerdictInputs.atUse fixtureParams l3Fixture markedFormal (cat 50 78)).contains "CONST-1"
+
+private def qualifiedMember (args : List TyW) : Program :=
+  let c := callW (here "G") (cat 50 68) [] args (some "pick")
+  program { c with bare := [tyN "U"] }
+    [{ kind := "interface", name := "G", group := some (here "G"), binders := ["U"] }]
+    [ifaceView "G" [{ name := "pick", sig := unitSigW, site := cat 16 21 }] (cat 12 15) [{ name := "T" }]]
+
+#guard VerdictInputs.clean fixtureParams l3Fixture (qualifiedMember [])
+#guard reportsAt (qualifiedMember [symbolic]) (Kernel.condRej "FN-5" 3 (cat 50 68) ["G<U>::pick", "n"])
+
+-- Distinct sites let us check both the staged report and DIAG-4's
+-- selection without changing the fixture's ordering function.
+private def soleRejection (p : Program) (r : Rejection) : Bool :=
+  source p && VerdictInputs.reports fixtureParams l3Fixture p == some [(.semantic, r)] &&
+    selected p == some r
+
+private def markedPick (args : List TyW) (useHead := true) : Program :=
+  let c := callW (here "pick") (cat 50 62) [] args
+  program { c with calleeSite := if useHead then none else some (cat 50 54) }
+    [{ kind := "fn", name := "pick", fnSig := some unitSigW }]
+    (head := if useHead && !args.isEmpty then some (cat 50 54) else none)
+    (arg := if args.isEmpty then none else some (cat 57 58))
+
+#guard VerdictInputs.clean fixtureParams l3Fixture (markedPick [])
+#guard markedHead (markedPick [symbolic]) 2 (cat 50 54)
+#guard soleRejection (markedPick [symbolic]) (Kernel.condRej "FN-5" 3 (cat 50 54) ["pick", "n"])
+#guard soleRejection (markedPick [symbolic] false) (Kernel.condRej "FN-5" 3 (cat 50 54) ["pick", "n"])
+
+private def emptyGroup : List DeclView :=
+  [ifaceView "I" [] (cat 3 8), bindingView "B" "I" [] [] (cat 10 15)]
+
+private def memberTest (name : String) (twice : Bool) (bare args : List TyW) : Program :=
+  let introG (b : String) : Generic :=
+    { kind := "interface", name := "G", group := some (here "G"), binders := [b] }
+  let g := ifaceView "G" [{ name := "pick", sig := unitSigW, site := cat 16 21 }]
+    (cat 12 15) [{ name := "T" }]
+  let head := cat 50 (if bare.isEmpty && name == "pick" then 57 else 60)
+  let c := callW (here "G") (cat 50 75) [] args (some name)
+  program { c with bare, calleeSite := if args.isEmpty then some head else none }
+    ([introG "U"] ++ if twice then [introG "V"] else []) (g :: emptyGroup)
+    (head := if args.isEmpty then none else some head)
+    (arg := if args.isEmpty then none else some (cat 63 70))
+
+private def missingMember := memberTest "missing" false []
+private def ambiguous := memberTest "pick" true []
+private def qualified := memberTest "pick" true [tyN "U"]
+private def missingReport := Kernel.condRej "FN-5" 1 (cat 50 60) ["G", "missing"]
+private def ambiguousReport := Kernel.condRej "FN-5" 2 (cat 50 57) ["G", "2 applications in scope"]
+
+private def noFurtherArguments (p : Program) : Bool :=
+  (VerdictInputs.reports fixtureParams l3Fixture p).any fun rs =>
+    !(rs.any fun (_, r) => r.rule == "FN-5" && r.payload.head? == some "condition 3")
+
+#guard soleRejection (missingMember []) missingReport
+#guard markedHead (missingMember [tyP "u8"]) 1 (cat 50 60)
+#guard soleRejection (missingMember [tyP "u8"]) missingReport
+#guard noFurtherArguments (missingMember [tyP "u8"])
+#guard soleRejection (ambiguous []) ambiguousReport
+#guard markedHead (ambiguous [tyP "u8"]) 1 (cat 50 57)
+#guard soleRejection (ambiguous [tyP "u8"]) ambiguousReport
+#guard noFurtherArguments (ambiguous [tyP "u8"])
+#guard VerdictInputs.clean fixtureParams l3Fixture (qualified [])
+#guard markedHead (qualified [tyP "u8"]) 1 (cat 50 60)
+#guard soleRejection (qualified [tyP "u8"]) (Kernel.condRej "FN-5" 3 (cat 50 60) ["G<U>::pick", "u8"])
+#guard soleRejection (qualified [tyN "B"]) (Kernel.condRej "FN-5" 3 (cat 50 60) ["G<U>::pick", "B"])
+
+-- The qualifier selects no introduction. FN-3 still owns that failure.
+#guard
+  let p := memberTest "pick" true [tyP "u8"] [tyP "u8"]
+  reportsAt p (Kernel.condRej "FN-3" 3 (cat 50 75)
+    ["G", "the written application names no introduction in scope"]) && noFurtherArguments p
+
+private def independentName (build : List TyW → Program) (failure : Rejection) : Bool :=
+  let p := build [tyN "Missing"]
+  let s := cat 63 70
+  source p && (VerdictInputs.atUse fixtureParams l3Fixture p s).contains "TYPE-5" &&
+    (selected p).any (fun r => r.rule == "TYPE-5" && r.site == s) &&
+    reportsAt p failure && noFurtherArguments p
+
+#guard independentName missingMember missingReport
+#guard independentName ambiguous ambiguousReport
+
+-- Both suppliers must enforce the same direct-call restriction. A raw
+-- function argument uses the explicit header (TypeInterface.lean).
+private def exchangeReports (l3 : Kernel.L3Params) : Bool :=
+  (VerdictInputs.reports fixtureParams l3 (exchangeCall [symbolic])).any fun rs =>
+    rs.any fun (stage, r) => stage == .semantic && r.rule == "OP-10" && r.site == cat 50 75 &&
+      r.payload == ["swap", "n", "no written arguments"] && r.repair.isSome
+
+#guard exchangeReports l3Fixture
+#guard exchangeReports { l3Fixture with
+  prelSig := fun n =>
+    if n == "swap" then some { generics := [{ name := "T" }] } else l3Fixture.prelSig n }
+
+-- One written group fills two positions. The introduced const follows
+-- n in the caller, while the binding supplies a literal at its own site.
+private def groupedPair (forward : Bool) : Program :=
+  let iface := ifaceView "G" [] (cat 10 13) pair.header.generics
+  let introG : Generic :=
+    { kind := "interface", name := "G", group := some (here "G"), binders := ["U", "m"] }
+  let bound := bindingView "B" "G" [tyP "u8", [.const { left := .num 1 }]] [] (cat 14 19)
+  let item := if forward then tyN "G" [tyN "U", [.const { left := .name "m" }]] else tyN "B"
+  program { (makePair false) with bare := [item] } [introG] [iface, bound]
+
+#guard source (groupedPair true)
+#guard VerdictInputs.clean fixtureParams l3Fixture (groupedPair true)
+#guard positions (groupedPair true) == [(1, some Kernel.Ty.u64, some (.param 1))]
+#guard source (groupedPair false)
+#guard VerdictInputs.clean fixtureParams l3Fixture (groupedPair false)
+#guard positions (groupedPair false) == [(1, some Kernel.Ty.u64, some (.lit 1))]
+
+-- A binding may hide the order even when the written list and both
+-- nominal projections are identical. Reverse its interface along with
+-- its arguments so the binding remains valid in both programs.
+private def pairGroup (rev : Bool) : List DeclView :=
+  let ps := pair.header.generics
+  let args := [tyP "u8", [.const one]]
+  [ifaceView "I" [] (cat 3 8) (if rev then ps.reverse else ps),
+   bindingView "B" "I" (if rev then args.reverse else args) [] (cat 10 20)]
+
+private def pairUse (rev : Bool) : Program :=
+  program { (makePair false) with bare := [tyN "B"] } [] (pairGroup rev)
+
+private def declarationsPass (decls : List DeclView) : Bool :=
+  let p := bundleProgram constructedFile { items := decls.map ItemView.decl }
+  source p && VerdictInputs.clean fixtureParams l3Fixture p
+
+private def pairOrder (rev : Bool) : Bool :=
+  let p := pairUse rev
+  source p && (Kernel.moduleDecls p Kernel.bundleModule).any fun (f, d) =>
+    let sc := Kernel.NameScope.of fixtureParams l3Fixture p Kernel.bundleModule f d
+    d.name == "f" && d.writtenCalls.any fun (i, c) =>
+      c.callee == here "Pair" && c.bare == [tyN "B"] &&
+        expandedKinds sc (some i) c (.program Kernel.bundleModule "Pair")
+          [.ty, .const] (if rev then [.const, .ty] else [.ty, .const])
+
+#guard declarationsPass (pairGroup false) && declarationsPass (pairGroup true)
+#guard pairOrder false && pairOrder true
+#guard VerdictInputs.clean fixtureParams l3Fixture (pairUse false)
+#guard !VerdictInputs.clean fixtureParams l3Fixture (pairUse true)
+#guard rejectedConstruction (pairUse true) (cat 50 62)
+
+-- Projecting to types and consts would drop this extra function and
+-- still leave one of each. The actual const occupies position two.
+private def insertedFunction : Program :=
+  program { (makePair false) with bare := [[.fnArg (here "pick") 0], tyP "u8", symbolic] }
+    [] [unitFnAt "pick" 16]
+
+#guard source insertedFunction
+#guard positions insertedFunction == [(2, none, some (.param 0))]
+#guard !VerdictInputs.clean fixtureParams l3Fixture insertedFunction
+#guard mismatch insertedFunction (cat 50 62) (.program Kernel.bundleModule "Pair")
+  [.ty, .const] [.fn, .ty, .const]
+#guard rejectedConstruction insertedFunction (cat 50 62)
+
+-- The declared function takes a position even though Ty.named erases it.
+private def withFunction (supply : Bool) : Program :=
+  let tagged : DeclView :=
+    { kind := .struct, name := "Tagged", generic := true, site := cat 12 15,
+      header := { generics := [{ kind := "fn", name := "run", fnSig := some unitSigW }] } }
+  program { callee := here "Tagged", site := cat 50 62,
+            bare := if supply then [[.fnArg (here "pick") 0]] else [] }
+    [] [tagged, unitFnAt "pick" 16]
+
+#guard VerdictInputs.clean fixtureParams l3Fixture (withFunction true)
+#guard mismatch (withFunction false) (cat 50 62) (.program Kernel.bundleModule "Tagged") [.fn] []
+
+-- TYPE-6 spells the prelude variant alone. In both an expression and
+-- a const initializer the one type argument belongs to Option.
+private def noneCall (args : List TyW) : CallW :=
+  { callee := here "None", bare := args, site := cat 50 60 }
+
+private def noneScope (args : List TyW) : Kernel.NameScope :=
+  let d := constItem "absent" (tyN "Option" [tyP "u8"])
+    [.construct (here "None") args none []] (cat 1 38)
+  let p : Program :=
+    { host := stdHost, stdRoot := Kernel.Modules.Reader.stdDir, graphs := [], main := .bundle [constructedFile],
+      records := [(constructedFile, { items := [.decl d] })] }
+  Kernel.NameScope.of fixtureParams l3Fixture p Kernel.bundleModule constructedFile d
+
+private def noneChecks (args : List TyW) :=
+  let sc := noneScope args
+  Kernel.initializerArgumentFaults sc (Kernel.Inventory.ofProgram sc.pr sc.l3 sc.p)
+
+#guard VerdictInputs.clean fixtureParams l3Fixture (program (noneCall [tyP "u8"]))
+#guard !VerdictInputs.clean fixtureParams l3Fixture (program (noneCall []))
+#guard source (noneScope [tyP "u8"]).p && source (noneScope []).p
+#guard
+  let sc := noneScope [tyP "u8"]
+  let cx := Kernel.TCtx.of sc (Kernel.Inventory.ofProgram sc.pr sc.l3 sc.p)
+  match sc.d.initializerCalls with
+  | [c] =>
+    match (Id.run ((Kernel.resolveCallee cx none c).run {})).1 with
+    | some (.construct id (some "None")) =>
+      id == .prelude "Option" && Kernel.L3.nominalHeader sc id == some [.ty]
+    | _ => false
+  | _ => false
+#guard (noneChecks [tyP "u8"]).isEmpty
+#guard (noneChecks []).any fun (stage, r) =>
+  stage == .semantic && r.rule == "TYPE-5" && r.site == cat 1 38
+#guard mismatch (noneScope []).p (cat 1 38) (.prelude "Option") [.ty] []
+
+-- A file-local alias and the qualified path name the same public struct.
+-- Check the selected header and the initializer judgment separately
+-- from the module verdict, also when the private field type changes.
+private def pairHeader (viaAlias complete : Bool) (privateType := "u8") : Bool :=
+  let path := pkgP ["data", "Pair"]
+  let q := if viaAlias then here "Imported" else path
+  let args : List TyW := [tyP "u8", [.const { left := .num 1 }]]
+  let s := mainAt 35 68
+  let d := constItem "item" (.name q 2 :: args.flatten)
+    [.construct q (if complete then args else [tyP "u8"]) none []] s
+  let localDecl : DeclView :=
+    { kind := .struct, name := "Local", site := ⟨dataSign, 1, 24⟩,
+      fields := [{ name := "item", ty := tyP privateType, site := ⟨dataSign, 10, 18⟩ }] }
+  let p := moduleProgram [[], ["data"]] [rootMain, rootIface, graphFile, dataIface, dataSign]
+    { rows := [row ["data"] [], row [] [pkgP ["data"]]] }
+    [(dataIface, { items := [.decl { pair with isPublic := true, site := ⟨dataIface, 0, 30⟩ }] }),
+     (dataSign, { items := [.decl localDecl] }),
+     (rootIface, {}), (rootMain, {
+       items := [pathAlias "Imported" true ["data", "Pair"] rootMain 0 32, .decl d],
+       uses := if viaAlias then [] else [sigUse rootMain path 35 50, sigUse rootMain path 51 66] })]
+  let sc := Kernel.NameScope.of fixtureParams l3Fixture p rootMod rootMain d
+  let inv := Kernel.Inventory.ofProgram sc.pr sc.l3 p
+  let faults := Kernel.initializerArgumentFaults sc inv
+  match d.initializerCalls with
+  | [c] =>
+    match (Id.run ((Kernel.resolveCallee (Kernel.TCtx.of sc inv) none c).run {})).1 with
+    | some (.construct id none) =>
+      source p && id == .program dataMod "Pair" &&
+        (Kernel.L3.constructionHeader sc id).any (·.requiresList) &&
+        Kernel.L3.nominalHeader sc id == some [.ty, .const] &&
+        (if complete then faults.isEmpty && VerdictInputs.clean sc.pr sc.l3 p
+         else rejectedConstruction p s && faults.any fun (stage, r) =>
+           stage == .semantic && constructionReport s r)
+    | _ => false
+  | _ => false
+
+#guard pairHeader false true && pairHeader false false
+#guard pairHeader true true && pairHeader true false
+#guard [true, false].all fun viaAlias => [true, false].all fun complete =>
+  pairHeader viaAlias complete "u64"
+
+-- The resolved owner suffices for MOD-5, including when TYPE-5 cannot
+-- form an instance. The field in the public declaration is private.
+#guard
+  let s := mainAt 50 79
+  let c : CallW :=
+    { callee := here "Imported", site := s, bare := [[.const one], tyP "u8"],
+      args := [("value", lit "9" "u8" (mainAt 73 77))] }
+  let fn := fnView "f" { results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] }
+    [stmt (.letE "x" (.call c)) (mainAt 42 80),
+     stmt (.ret [.atom (lit "unit" "" (mainAt 90 94))]) (mainAt 82 95)] (mainAt 33 41)
+  let owner := { pair with
+    isPublic := true, site := ⟨dataIface, 0, 30⟩,
+    fields := [{ name := "value", ty := tyN "T", site := ⟨dataIface, 18, 27⟩ }] }
+  let p := moduleProgram [[], ["data"]] [rootMain, rootIface, graphFile, dataIface, dataSign]
+    { rows := [row ["data"] [], row [] [pkgP ["data"]]] }
+    [(dataIface, { items := [.decl owner] }), (dataSign, {}), (rootIface, {}),
+     (rootMain, { items := [pathAlias "Imported" true ["data", "Pair"] rootMain 0 32, .decl fn] })]
+  source p && mismatch p s (.program dataMod "Pair") [.ty, .const] [.const, .ty] &&
+    (selected p).any fun r => r.rule == "MOD-5" && r.site == s &&
+      (VerdictInputs.reports fixtureParams l3Fixture p).any fun rs => rs.contains (.resolution, r)
+
+-- Check CONST-2 separately from the argument judgment.
+#guard
+  let sc := noneScope [tyP "u8"]
+  match Kernel.cvalueOf sc sc.d.cvalue 2 with
+  | some (.construct t (some "None") [] [], []) => t == Kernel.Ty.option Kernel.Ty.u8
+  | _ => false
+
+private def evaluated (sc : Kernel.NameScope) (ty : Kernel.Ty) (value : Kernel.Owned) : Bool :=
+  let inv := Kernel.Inventory.ofProgram sc.pr sc.l3 sc.p
+  let cp := Kernel.constProgramOf sc.pr sc.l3 sc.p inv sc.m []
+  (Kernel.judgeConst2 inv cp).accepts &&
+    (Kernel.evalConsts inv cp.visible cp.items).contains (sc.d.name, ty, value)
+
+private def initScope (ty : TyW) (ts : List CVTok) (extra : List DeclView := []) : Kernel.NameScope :=
+  let item := constItem "item" ty ts (cat 30 90)
+  let d := { item with argumentSites := [((1, 0), { argument := cat 50 85 }),
+    ((1, 1), { argument := cat 55 74 })] }
+  let p := bundleProgram constructedFile { items := (extra ++ [d]).map ItemView.decl }
+  Kernel.NameScope.of fixtureParams l3Fixture p Kernel.bundleModule constructedFile d
+
+private def accepted (sc : Kernel.NameScope) (ty : Kernel.Ty) (value : Kernel.Owned) : Bool :=
+  source sc.p && VerdictInputs.clean sc.pr sc.l3 sc.p && evaluated sc ty value
+
+-- FN-3 removes both empty bindings. The remaining two positions
+-- belong to the enum, even though its variant has no payload.
+private def enumUse (rev : Bool) : Program :=
+  let e := { pair with kind := .enum, name := "E", variants := ["V"] }
+  let a := if rev then symbolic else tyP "u8"
+  let b := if rev then tyP "u8" else symbolic
+  program { callee := here "E", member := some "V", site := cat 50 69,
+            bare := [tyN "B", a, tyN "B", b] } [] emptyGroup (pairDecl := e)
+
+#guard source (enumUse false) && VerdictInputs.clean fixtureParams l3Fixture (enumUse false)
+#guard positions (enumUse false) == [(1, some Kernel.Ty.u64, some (.param 0))]
+#guard source (enumUse true) && positions (enumUse true) == [(0, none, some (.param 0))]
+#guard rejectedConstruction (enumUse true) (cat 50 69)
+
+-- The outer list retains the binding's spelling for FN-5. Only g
+-- receives the constant in p::<B, fn g::<n * 2>>().
+private def nestedSuffix : Program :=
+  let twice : ConstW := { left := .name "n", op := some ("*", "", .num 2) }
+  let g := unitFnAt "g" 16 [{ kind := "const", name := "k", ty := tyP "u64" }]
+  program (callW (here "p") (cat 50 73) [] [tyN "B", [.fnArg (here "g") 1, .const twice]])
+    [{ kind := "fn", name := "p", fnSig := some unitSigW }] (g :: emptyGroup)
+    (head := some (cat 50 51)) (arg := some (cat 64 69)) (argOffset := 3)
+
+#guard source nestedSuffix && markedHead nestedSuffix 2 (cat 50 51)
+#guard (slotsOf fixtureParams l3Fixture nestedSuffix "f").map
+    (fun a => (a.head, a.position, a.token, a.receiver, a.sites.argument)) ==
+  [(2, 0, 3, some Kernel.Ty.u64, cat 64 69)]
+#guard soleRejection nestedSuffix (Kernel.condRej "FN-5" 3 (cat 50 51) ["p", "B", "fn g::<n * 2>"])
+
+-- TYPE-5 condition 1 locates Lost inside Pair<Option<Lost>, 1>().
+-- Both the outer construction and Option start before the use.
+private def nestedLookup (initializer missing : Bool) : Program :=
+  let args := [tyN "Option" [if missing then tyN "Lost" else tyP "u8"], [.const one]]
+  let site := cat 50 (if missing then 73 else 71)
+  let name := cat 62 (if missing then 66 else 64)
+  if initializer then
+    let d := constItem "item" (tyN "Pair" [tyN "Option" [tyP "u8"], [.const one]])
+      [.construct (here "Pair") args none []] (cat 21 74)
+    bundleProgram constructedFile { items := [.decl pair, .decl { d with argumentSites :=
+      [((1, 0), { argument := site }), ((1, 1), { argument := cat 55 (if missing then 67 else 65) }),
+       ((1, 2), { argument := name })] }] }
+  else
+    program { callee := here "Pair", bare := args, site } (arg := some name) (argOffset := 2)
+
+#guard VerdictInputs.clean fixtureParams l3Fixture (nestedLookup false false)
+#guard VerdictInputs.clean fixtureParams l3Fixture (nestedLookup true false)
+#guard onlyLookup (nestedLookup false true) "condition 1" "Lost" (cat 62 66)
+#guard onlyLookup (nestedLookup true true) "condition 1" "Lost" (cat 62 66)
+
+-- DIAG-4 resolves the operand even when FN-5 cannot select a member.
+-- Appending a generic argument changes neither judgment.
+private def missingOperand (suffix : Bool) : Program :=
+  let start := if suffix then 69 else 63
+  let c := callW (here "G") (cat 50 (start + 5)) [("x", rd "lost" (cat start (start + 4)))]
+    (if suffix then [tyP "u8"] else []) (some "absent")
+  program { c with calleeSite := some (cat 50 59) }
+    [{ kind := "interface", name := "G", group := some (here "G") }]
+    [ifaceView "G" [] (cat 12 15)] (head := if suffix then some (cat 50 59) else none)
+
+#guard [false, true].all fun suffix =>
+  let p := missingOperand suffix
+  source p && reportsAt p (Kernel.condRej "FN-5" 1 (cat 50 59) ["G", "absent"]) && noFurtherArguments p
+#guard onlyLookup (missingOperand false) "condition 2" "lost" (cat 63 67)
+#guard onlyLookup (missingOperand true) "condition 2" "lost" (cat 69 73)
+
+-- CONST-1 condition 1 locates lost inside Pair<u8, lost>() in the
+-- resolution stage, at the name. The failed expansion adds no second
+-- report at the construction [DIAG-4].
+private def constLookup (initializer missing : Bool) : Program :=
+  let c : ConstW := if missing then { left := .name "lost" } else one
+  let args := [tyP "u8", [.const c]]
+  let stop := if missing then 63 else 60
+  let site := cat 50 (stop + 3)
+  let name := cat 59 stop
+  if initializer then
+    let d := constItem "item" (tyN "Pair" [tyP "u8", [.const one]])
+      [.construct (here "Pair") args none []] (cat 21 (stop + 4))
+    bundleProgram constructedFile { items := [.decl pair, .decl { d with argumentSites :=
+      [((1, 0), { argument := site }), ((1, 1), { argument := cat 55 57 }),
+       ((1, 2), { argument := name })] }] }
+  else
+    program { callee := here "Pair", bare := args, site } (arg := some name) (argOffset := 2)
+
+private def onlyConstLookup (p : Program) (site : Site) : Bool :=
+  source p && (selected p).any fun r =>
+    r.rule == "CONST-1" && r.site == site && r.payload.take 2 == ["condition 1", "lost"] &&
+      (VerdictInputs.reports fixtureParams l3Fixture p).any fun rs =>
+        rs.filter (fun x => x.1 == .resolution) == [(.resolution, r)]
+
+#guard VerdictInputs.clean fixtureParams l3Fixture (constLookup false false)
+#guard VerdictInputs.clean fixtureParams l3Fixture (constLookup true false)
+#guard onlyConstLookup (constLookup false true) (cat 59 63)
+#guard onlyConstLookup (constLookup true true) (cat 59 63)
+
+-- S has a written parameter list, even though its only introduction
+-- supplies zero parameters. Its declared constant type always writes B.
+private def emptyDecls : List DeclView :=
+  emptyGroup ++ [
+    { kind := .struct, name := "S", generic := true, site := cat 16 19,
+      header := { generics := [{ name := "I", kind := "interface", group := some (here "I") }] } },
+    { kind := .struct, name := "Plain", site := cat 20 22 }]
+
+private def emptyCall (name : String) (args : List TyW) : Program :=
+  program { callee := here name, bare := args, site := cat 50 62 } [] emptyDecls
+
+private def emptyInit (name : String) (args : List TyW) : Kernel.NameScope :=
+  let ty := if name == "S" then tyN "S" [tyN "B"] else tyN "Plain"
+  initScope ty [.construct (here name) args none []] emptyDecls
+
+private def emptyActuals (name : String) (args : List TyW) : Bool :=
+  let id := Kernel.DeclId.program Kernel.bundleModule name
+  let p := emptyCall name args
+  let sc := emptyInit name args
+  source p && source sc.p && hasKinds p (cat 50 62) id [] [] && hasKinds sc.p (cat 50 85) id [] []
+
+private def emptyInitFaults (sc : Kernel.NameScope) :=
+  Kernel.initializerArgumentFaults sc (Kernel.Inventory.ofProgram sc.pr sc.l3 sc.p)
+
+private def emptyPasses (name : String) (args : List TyW) : Bool :=
+  let sc := emptyInit name args
+  VerdictInputs.clean fixtureParams l3Fixture (emptyCall name args) &&
+    (emptyInitFaults sc).isEmpty &&
+    accepted sc (.named (.program Kernel.bundleModule name) [] []) (.agg false 0 .nil)
+
+#guard declarationsPass emptyDecls
+#guard emptyActuals "S" [] && emptyActuals "S" [tyN "B"] && emptyActuals "Plain" []
+#guard emptyPasses "S" [tyN "B"]
+#guard emptyPasses "Plain" []
+#guard rejectedConstruction (emptyCall "S" []) (cat 50 62)
+#guard rejectedConstruction (emptyInit "S" []).p (cat 50 85)
+#guard match emptyInitFaults (emptyInit "S" []) with
+  | [(.semantic, r)] => constructionReport (cat 50 85) r
+  | _ => false
+
+-- const2-pos-prelude-enum-consts.wf and the empty variant of Option.
+#guard accepted (noneScope [tyP "u8"]) (.option .u8) (.agg false 0 .nil)
+#guard accepted (initScope (tyN "Bool") [.construct (here "True") [] none []])
+  .bool (.agg false 0 .nil)
+
+private def someScope (label : String) (suffix := "u8") : Kernel.NameScope :=
+  initScope (tyN "Option" [tyP "u8"])
+    [.construct (here "Some") [tyP "u8"] none [label], .num 9 suffix]
+
+#guard accepted (someScope "value") (.option .u8) (.agg false 1 (.full (.int 8 false 9) .nil))
+#guard match VerdictInputs.reports fixtureParams l3Fixture (someScope "wrong").p with
+  | some [(.semantic, r)] => r.rule == "CONST-2"
+  | _ => false
+
+-- Keep the field name and change only its payload's type. CONST-2
+-- checks the value, while an expression reports TYPE-5 at the operand.
+#guard match VerdictInputs.reports fixtureParams l3Fixture (someScope "value" "u16").p with
+  | some [(.semantic, r)] => r.rule == "CONST-2" && r.site == cat 30 90 && r.payload.head? == some "cvalue"
+  | _ => false
+#guard reportsAt (program {
+    callee := here "Some", bare := [tyP "u8"], site := cat 50 75,
+    args := [("value", lit "9" "u16" (cat 66 71))] })
+  (Kernel.condRej "TYPE-5" 4 (cat 66 71) ["u8", "u16"])
+
+#guard VerdictInputs.clean fixtureParams l3Fixture (program { callee := here "True", site := cat 50 56 })
+#guard VerdictInputs.clean fixtureParams l3Fixture (program {
+  callee := here "Some", bare := [tyP "u8"], site := cat 50 75,
+  args := [("value", lit "9" "u8" (cat 66 70))] })
+
+-- The outer payload must retain the selected inner enum and tag.
+#guard
+  let ty := tyN "Option" [tyP "u8"]
+  let ts := [CVTok.construct (here "Some") [ty] none ["value"],
+    .construct (here "None") [tyP "u8"] none []]
+  let sc := initScope (tyN "Option" [ty]) ts
+  accepted sc (.option (.option .u8)) (.agg false 1 (.full (.agg false 0 .nil) .nil)) &&
+    match Kernel.cvalueOf sc (ts ++ [.unitLit]) 3 with
+    | some (.construct t (some "Some") ["value"] [.construct u (some "None") [] []], [.unitLit]) =>
+      t == Kernel.Ty.option (Kernel.Ty.option Kernel.Ty.u8) && u == Kernel.Ty.option Kernel.Ty.u8
+    | _ => false
+
+-- The selected enum and variant, their value and the entire module
+-- agree for both spellings, even with a spurious extra prelude entry.
+private def signal (l3 : Kernel.L3Params) (viaAlias : Bool) : Bool :=
+  let sc := VerdictInputs.signalScope l3 viaAlias
+  let ty := Kernel.Ty.named (.program rootMod "Signal") [] []
+  VerdictInputs.constructsReady l3 viaAlias && accepted sc ty (.agg false 0 .nil) &&
+    match Kernel.cvalueOf sc sc.d.cvalue 2 with
+    | some (.construct t (some "Ready") [] [], []) => t == ty
+    | _ => false
+
+#guard signal l3Fixture false && signal VerdictInputs.extraVariant false
+#guard signal l3Fixture true
+#guard signal VerdictInputs.extraVariant true
+
+private def chosen (args : List TyW) (generic := false) : Program :=
+  let c : CallW := { callee := here "Chosen", bare := args, site := mainAt 70 83 }
+  let fn := fnView "f"
+    { generics := [{ kind := "const", name := "n", ty := tyP "u64" }],
+      results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] }
+    [stmt (.letE "x" (.call c)) (mainAt 62 84),
+     stmt (.ret [.atom (lit "unit" "" (mainAt 92 96))]) (mainAt 85 97)] (mainAt 51 61)
+  moduleProgram [[]] [rootMain, rootIface, graphFile] { rows := [row [] []] }
+    [(rootIface, {}), (rootMain, { items := [
+      pathAlias "Chosen" true ["Signal", "Ready"] rootMain 0 26,
+      .decl {
+        kind := .enum, name := "Signal", variants := ["Ready"], generic, site := mainAt 27 49,
+        header := { generics := if generic then [{ name := "T" }] else [] } },
+      .decl { fn with generic := true }] })]
+
+#guard
+  let p := chosen []
+  source p && VerdictInputs.clean fixtureParams l3Fixture p &&
+    (Kernel.moduleDecls p rootMod).any fun (f, d) =>
+      let sc := Kernel.NameScope.of fixtureParams l3Fixture p rootMod f d
+      match Kernel.L3.Discovery.constructions Kernel.L3.FullArguments.read sc with
+      | [(s, .nominal (.program m "Signal") [])] => s == mainAt 70 83 && m == rootMod
+      | _ => false
+#guard source (chosen [symbolic]) && positions (chosen [symbolic]) == [(0, none, some (.param 0))]
+#guard mismatch (chosen [symbolic]) (mainAt 70 83) (.program rootMod "Signal") [] [.const]
+#guard (VerdictInputs.reports fixtureParams l3Fixture (chosen [] true)).any fun rs =>
+  rs.any fun (stage, r) => stage == .inventory && r.rule == "MOD-4"
+
+-- No unresolved constructor, or constructor whose arguments failed,
+-- may disappear with its children when assembling the const program.
+private def retainedFailure (sc : Kernel.NameScope) : Bool :=
+  let inv := Kernel.Inventory.ofProgram sc.pr sc.l3 sc.p
+  let cp := Kernel.constProgramOf sc.pr sc.l3 sc.p inv sc.m []
+  source sc.p && !VerdictInputs.clean sc.pr sc.l3 sc.p &&
+    (cp.items.any fun i => i.name == sc.d.name && i.value.idents == ["seed"] &&
+      (i.value.renameIdents ("local." ++ ·)).idents == ["local.seed"] &&
+      match i.value with
+      | .unresolved ["value"] [.ident "seed"] => true
+      | _ => false) &&
+    !(Kernel.judgeConst2 inv cp).accepts && !(Kernel.evalConsts inv cp.visible cp.items).any (·.1 == sc.d.name)
+
+private def failed (name : String) (args : List TyW) : Kernel.NameScope :=
+  initScope (tyN "Option" [tyP "u8"])
+    [.construct (here name) args none ["value"], .ident "seed"]
+    [constItem "seed" (tyP "u8") [.num 9 "u8"] (cat 1 25)]
+
+#guard retainedFailure (failed "Missing" [])
+#guard retainedFailure (failed "Some" [tyN "Missing"])
+
+-- The declared type always names pick. Vary the initializer's function
+-- only, both directly and below a raw function or a nominal argument.
+private def taggedInit (arg : TyW) (nestedType := false) : Kernel.NameScope :=
+  let formal : Generic := { kind := "fn", name := "run", fnSig := some unitSigW }
+  let tagged : DeclView :=
+    { kind := .struct, name := "Tagged", generic := true, site := cat 10 15,
+      header := { generics := [formal] },
+      fields := [{ name := "value", ty := tyP "u8", site := cat 11 14 }] }
+  let outer := { tagged with
+    name := "Outer", site := cat 16 20,
+    header := { generics := [{ name := "T" }] },
+    fields := [{ name := "value", ty := tyP "u8", site := cat 17 19 }] }
+  let name := if nestedType then "Outer" else "Tagged"
+  let item := fun a => if nestedType then tyN "Tagged" [a] else a
+  initScope (tyN name [item [.fnArg (here "pick") 0]])
+    [.construct (here name) [item arg] none ["value"], .ident "seed"]
+    [constItem "seed" (tyP "u8") [.num 9 "u8"] (cat 1 9), tagged, outer,
+     unitFnAt "pick" 21, unitFnAt "relay" 25 [formal], unitFnAt "typed" 92 [{ name := "T" }]]
+
+private def taggedFunction (target : String) (nested := false) : TyW :=
+  (if nested then [WTok.fnArg (here "relay") 1] else []) ++ [.fnArg (here target) 0]
+
+private def unresolvedFunction (sc : Kernel.NameScope) : Bool :=
+  retainedFailure sc && (selected sc.p).any fun r =>
+    r.rule == "FN-3" && r.site == cat 50 85 && r.payload.take 2 == ["condition 1", "missing"] &&
+      (VerdictInputs.reports sc.pr sc.l3 sc.p).any fun rs => rs.contains (.resolution, r)
+
+private def acceptedTagged (arg : TyW) (nestedType := false) : Bool :=
+  let ty := Kernel.Ty.named (.program Kernel.bundleModule "Tagged") [] []
+  let expected := if nestedType then Kernel.Ty.named (.program Kernel.bundleModule "Outer") [ty] [] else ty
+  accepted (taggedInit arg nestedType) expected (.agg false 0 (.full (.int 8 false 9) .nil))
+
+#guard acceptedTagged (taggedFunction "pick")
+#guard acceptedTagged (taggedFunction "pick" true)
+#guard acceptedTagged (.fnArg (here "typed") 1 :: tyP "u8")
+#guard acceptedTagged (taggedFunction "pick") true
+#guard unresolvedFunction (taggedInit (taggedFunction "missing"))
+#guard unresolvedFunction (taggedInit (taggedFunction "missing" true))
+#guard unresolvedFunction (taggedInit (taggedFunction "missing") true)
+#guard retainedFailure (taggedInit (.fnArg (here "typed") 1 :: tyN "Missing"))
+
+#guard
+  let path := pkgP ["data", "Hidden"]
+  let d := constItem "item" (tyP "unit") [.construct path [] none []] (mainAt 1 45)
+  let p := moduleProgram [[], ["data"]] [rootMain, rootIface, graphFile, dataIface, dataSign]
+    { rows := [row ["data"] [], row [] [pkgP ["data"]]] }
+    [(dataIface, {}), (dataSign, { items := [.decl {
+        kind := .struct, name := "Hidden", site := ⟨dataSign, 1, 18⟩ }] }),
+     (rootIface, {}), (rootMain, { items := [.decl d], uses := [sigUse rootMain path 20 37] })]
+  source p && (VerdictInputs.atUse fixtureParams l3Fixture p (mainAt 20 37)).contains "MOD-5"
+#guard
+  let sc := failed "Missing" []
+  let tok := CVTok.construct (here "Missing") [] none ["value"]
+  (Kernel.cvalueOf sc [tok] 2).isNone &&
+    match Kernel.cvalueOf sc [tok, .list 1, .ident "seed", .unitLit] 4 with
+    | some (v, [.unitLit]) => v.idents == ["seed"]
+    | _ => false
+
+-- The raw stream retains the constructor for paths and token numbering.
+-- Only the declared type and the initializer's actual are written types.
+open Kernel.L3
+
+-- The old reconstructed root has no expansion. The actual type does,
+-- and the constructor supplying the outer nominal is Option's None.
+example : ¬ ∃ xs, Expands (noneScope [tyP "u8"]) none (cat 1 38)
+    [tyN "None" [tyP "u8"]] xs :=
+  FullArguments.absent.mp rfl
+
+example : Construction (noneScope [tyP "u8"]) (cat 1 38) (.prelude "Option") [.int 8 false] :=
+  ⟨none, { callee := here "None", bare := [tyP "u8"], site := cat 1 38 },
+    .inr ⟨rfl, List.mem_cons_self⟩, rfl, ⟨some "None", rfl⟩,
+    FullArguments.reads.1 _ _ _ _ _ rfl⟩
+
+private def nestedNone (actual : TyW) : Kernel.NameScope :=
+  initScope (tyN "Option" [tyN "Pair" [tyP "u8", [.const one]]])
+    [.construct (here "None") [actual] none []] [pair]
+
+private def expandedNone (sc : Kernel.NameScope) : Bool :=
+  let read := FullArguments.read
+  match sc.d.initializerCalls with
+  | [c] =>
+    let head := WTok.name c.callee c.bare.length :: c.bare.flatten
+    (rawItems sc.d).contains (none, head, c.site) &&
+    (read sc none c.site [head]).isNone && (read sc none c.site c.bare).isSome &&
+    (Discovery.written read sc).map Prod.fst == [sc.d.site, c.site] &&
+    match Discovery.constructions read sc with
+    | [(s, .nominal (.prelude "Option") [_])] => s == c.site
+    | _ => false
+  | _ => false
+
+#guard expandedNone (noneScope [tyP "u8"])
+#guard expandedNone (initScope (tyN "Option" [tyN "Option" [tyP "u8"]])
+  [.construct (here "None") [tyN "Option" [tyP "u8"]] none []])
+#guard
+  let sc := nestedNone (tyN "Pair" [tyP "u8", [.const one]])
+  expandedNone sc && VerdictInputs.clean sc.pr sc.l3 sc.p
+#guard
+  let sc := nestedNone (tyN "Pair" [tyP "u8", [.const one]])
+  constTokensOf sc.p "item" == [(0, 3), (1, 3)] &&
+    (sc.d.constSlots sc).map (fun a => (a.root, a.token, a.position, a.receiver)) ==
+      [(0, 3, 1, some Kernel.Ty.u64), (1, 3, 1, some Kernel.Ty.u64)]
+#guard
+  let sc := nestedNone (tyN "Pair" [tyP "u8"])
+  (Kernel.L3.argumentFaults sc).any fun (stage, r) =>
+    stage == .semantic && r.rule == "FN-2" && r.site == cat 55 74 && r.payload.head? == some "condition 1"
+#guard
+  let sc := initScope (tyN "Option" [tyP "u8"]) [.construct (here "None") [tyN "Empty"] none []]
+    [ifaceView "Empty" [] (cat 1 12)]
+  (Kernel.L3.argumentFaults sc).any fun (stage, r) =>
+    stage == .semantic && r.rule == "FN-3" && r.site == cat 50 85 && r.payload.head? == some "condition 3"
+#guard
+  let args : List TyW := [[.fnArg (here "outer") 1, .fnArg (here "inner") 0], [.const one]]
+  let d := constItem "item" (tyP "unit") [.construct (here "Missing") args none []] (cat 1 54)
+  let marked := { d with rawArgSites := [(0, cat 16 38), (1, cat 26 37)] }
+  (rawTokens marked).map (fun (_, s, q, k, _) => (s, q, k)) ==
+    [(cat 16 38, here "outer", 1), (cat 26 37, here "inner", 0)] &&
+    constTokensOf (bundleProgram constructedFile { items := [.decl marked] }) "item" == [(1, 3)]
+
+-- Both qualified names are unique to the initializer. Losing either
+-- use makes its record incomplete, even if the other use remains.
+#guard
+  let q := pkgP ["data", "Outer"]
+  let child := pkgP ["data", "Inner"]
+  let d := constItem "item" (tyP "unit") [.construct q [[.name child 0]] none []] (mainAt 1 60)
+  let covers := fun us => SourceRecord.paths rootMain { items := [.decl d], uses := us } d
+  let outer := sigUse rootMain q 20 35
+  let inner := sigUse rootMain child 36 51
+  covers [outer, inner] && !covers [inner] && !covers [outer]
+
+example : Kernel.InventoryConditionsGiveOnce → Kernel.ModuleResolutionSources :=
+  Kernel.moduleResolutionSources_of_inventory
+
+end CallHeads
 end Kernel.Modules.Fixtures.ConstSources

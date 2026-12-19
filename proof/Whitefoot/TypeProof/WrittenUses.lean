@@ -272,7 +272,7 @@ private theorem callsCovered (sc : NameScope) :
 private theorem writtenCovered (sc : NameScope) :
     Cover (fun x : Site × Argument => ∃ pt w, WrittenItem sc pt x.1 w ∧ ItemAt sc pt x.1 w x.2) := by
   let entries := sc.d.entries.map fun e => ((none : Point), entryItem e, e.site)
-  refine collect (rawItems sc.d ++ entries) (fun t x => x.1 = t.2.2 ∧ ItemAt sc t.1 t.2.2 t.2.1 x.2)
+  refine collect (expansionItems sc.d ++ entries) (fun t x => x.1 = t.2.2 ∧ ItemAt sc t.1 t.2.2 t.2.1 x.2)
     (fun t => (itemsCovered sc t.1 t.2.2 t.2.1).atSite _) ?_
   rintro x ⟨pt, w, hw, ha⟩
   refine ⟨(pt, w, x.1), List.mem_append.mpr ?_, rfl, ha⟩
@@ -345,7 +345,7 @@ private theorem signatureUse {sc : NameScope} {a : Argument} (h : SignatureItem 
   rcases h with hm | ⟨w, hw, ha⟩
   · exact .inl hm
   refine .inr (.inl ⟨none, w, .inl ?_, ha⟩)
-  simp only [rawItems, List.mem_append]
+  simp only [expansionItems, nonInitializerItems, List.mem_append]
   -- The first two lists are the written types and the formal types.
   apply Or.inl
   apply Or.inl

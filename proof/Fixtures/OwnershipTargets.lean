@@ -2,6 +2,7 @@ import Fixtures.OwnershipTesting
 import Fixtures.OwnershipHeaderTesting
 import Fixtures.OwnershipProbes
 import Whitefoot.OwnProofs.RowEdit
+import Whitefoot.TypeProof.Segments
 
 /-!
 # What a target identity stands for in a frame (part L4, block D's part 5c)
@@ -1071,6 +1072,54 @@ private def roomyRing : Owned := storage 2 3 2 [some (u 2), none, some (u 1)]
   ([[1], [0], [1, 0], [], [2, 0], [1], [4]].map fun ks =>
     (some (slotList ks), some (slotList ks), true, true))
 
+/-! ## One edit below a ring or a run of segments -/
+
+private def editSelections (tc : TypeCells T) (ty : T) (v : Owned)
+    (edit : Path) (replacement : Option Nat) (steps : List (StepR T)) :
+    Option (Bool × List (Option (Bool × List Nat))) := do
+  let act : ActId := ([], 0)
+  let q := Place.binding act "base"
+  let rt := fun r => if r == q.root then some ty else none
+  let before : Store := { roots := [(q.root, .owned v)], acts := [act] }
+  let dest := q.below edit
+  let stop : Row Unit := .finish (.goto ())
+  let row := match replacement with
+    | some n => Row.write dest (.owned (u n)) stop
+    | none => Row.consume dest (fun _ => stop)
+  let .ok after [.access a _] _ := execRow {} row before [] | none
+  guard (a.place == dest && after.get? dest == replacement.map (fun n => .owned (u n)))
+  let selection := fun s step => do
+    let known ← concretize tc Sym.own s act (at_ "base" [step])
+    let mapped ← stepsFrom tc Sym.own s (.one q) [step]
+    guard (known.base? == mapped.base? && known.places == mapped.places)
+    guard (known.base?.all (· == q))
+    let slots ← known.places.mapM fun p => do
+      let k ← p.path.getLast?
+      guard (p == q.below (Layout.slotPath k))
+      pure k
+    return (known.base?.isSome, slots)
+  return ((RowEdit.addressTy tc before rt dest).isSome,
+    steps.map (selection before) ++ steps.map (selection after))
+
+#eval expectEq "one ring edit: rewriting or clearing a sibling slot, or writing the head"
+  [editSelections cells "Ring<u64>" roomyRing (Layout.slotPath 0) (some 9) [.index "Ring<u64>" 0],
+   editSelections cells "Ring<u64>" roomyRing (Layout.slotPath 0) none [.index "Ring<u64>" 0],
+   editSelections cells "Ring<u64>" roomyRing [Layout.head] (some 0) [.index "Ring<u64>" 0]]
+  [some (true, [some (false, [2]), some (false, [2])]),
+   some (true, [some (false, [2]), some (false, [2])]),
+   some (false, [some (false, [2]), some (false, [0])])]
+
+private def editSegmentSelections (edit : Path) (replacement : Option Nat) :=
+  let tc := { (runCells []) with segmentExtent := fun _ => L3.checkedExtent L3.segmentsLengths }
+  editSelections tc "Segments<u64>" (L3.segmentsMake [0, 1, 1] (u 6)) edit replacement [seg 0, seg 1]
+
+#eval expectEq "one segment edit: rewriting or clearing a slot, or writing a boundary"
+  [editSegmentSelections (Layout.slotPath 1) (some 9), editSegmentSelections (Layout.slotPath 1) none,
+   editSegmentSelections [Layout.slots + 1, 1] (some 1)]
+  [some (true, [some (true, []), some (true, [0]), some (true, []), some (true, [0])]),
+   some (true, [some (true, []), some (true, [0]), some (true, []), some (true, [0])]),
+   some (false, [some (true, []), some (true, [0]), some (true, [0]), some (true, [])])]
+
 /-! ## An empty range at the end of a window [WIN-2, REF-4, OP-10]
 
 As in `emptyUnderWrite`, the second parameter need have no entry in the
@@ -1309,7 +1358,7 @@ private def differentPreparations : Option (List Bool) := do
 -- Under the loop cover of sliceArgument, prepare cur^[0..1], cur^[2..2],
 -- cur^[0..2] and cur^[0..1] in one node. Only the middle two writes can
 -- change. Each must keep its own base and element order [REF-4, FN-10].
-private def rangePreparations (moveBase reverseSlots : Bool) : IO Unit := do
+private def rangePreparations (moveBase reverseSlots repeatSlot : Bool) : IO Unit := do
   let l := sliceArgument .tail 2
   let b := l.prog.getD 1 {}
   let prepare (lo hi : Nat) : Ev T :=
@@ -1318,7 +1367,8 @@ private def rangePreparations (moveBase reverseSlots : Bool) : IO Unit := do
     .scopeExit [["x", "cur"], ["more", "p"]]] [5]
   let change (_ : Place) (h : Held) : Held := match h with
     | .range base [] => if moveBase then .range (base.below [Layout.slots, 0]) [] else h
-    | .range base [x, y] => if reverseSlots then .range base [y, x] else h
+    | .range base [x, y] =>
+      if repeatSlot then .range base [x, x] else if reverseSlots then .range base [y, x] else h
     | _ => h
   let l := { l with
     prog := l.prog.set 1 { b with nodes := b.nodes.set 4 node }
@@ -1334,18 +1384,27 @@ private def rangePreparations (moveBase reverseSlots : Bool) : IO Unit := do
     | .refBind r es (some q) => if r == arg then some (q, es) else none
     | _ => none
   let emptyBase := if moveBase then x else base
-  let both := if reverseSlots then [y, x] else [x, y]
+  let both := if repeatSlot then [x, x] else if reverseSlots then [y, x] else [x, y]
   expectEq "all four temporary records"
     (writes == [(base, [x]), (emptyBase, []), (base, both), (base, [x])]) true
+  let some (c, a, _) := nodeAt? cells l.prog l.pr 1 4 |
+    throw (IO.userError "no preparation node")
+  let some wellFormed := ([1, 2, 3, 4] : List Nat).mapM (fun n => do
+    let count := (nodeAccesses c a (node.evs.take n)).length
+    let s ← stepStoreBefore l m count
+    return heldWellFormed s f.act)
+    | throw (IO.userError "no preparation prefix store")
+  expectEq "held ranges after each preparation" wellFormed [true, true, !repeatSlot, true]
   let some (.range q es) := store.root? arg | throw (IO.userError "no final range")
   let run := checkRun l
   expectEq "unchanged handoff" (q == base && es == [x], run.exit) (true, some 0)
   expectEq "range preparation at an interior event" (run.of "realizes").head?
-    (if moveBase || reverseSlots then some "function 1 node 4: what it leaves" else none)
+    (if moveBase || reverseSlots || repeatSlot then some "function 1 node 4: what it leaves" else none)
 
-#eval rangePreparations false false
-#eval rangePreparations true false
-#eval rangePreparations false true
+#eval rangePreparations false false false
+#eval rangePreparations true false false
+#eval rangePreparations false true false
+#eval rangePreparations false false true
 
 /-! ## A take through a ring [OP-10]
 

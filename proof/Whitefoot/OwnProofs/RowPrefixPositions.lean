@@ -216,7 +216,7 @@ private theorem selections_at (d : RowRun C P Ty) (pre : List (Ev Ty)) (e : Ev T
       a.input a.index a.accesses (e :: post) = true := by
   have leaves := d.stepChecks.2
   simp only [stepLeaves, Bool.and_eq_true] at leaves
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨check, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := leaves
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨check, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := leaves
   refine selections_suffix d.context (d.R.val d.m d.f) d.f.act d.snapshot (RowEvent.accesses d.events)
     ⟨d.input, 0, 0, []⟩ pre e post ?_
   rw [← events]

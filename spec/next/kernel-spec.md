@@ -950,7 +950,7 @@ The rejected conditions:
 3. a field suffix that names no field of its base's type, in the semantic stage, at the use;
 4. an expression whose mode or type differs from the pair that its position fixes, in the semantic stage, at that expression, payload the expected and the actual mode and type; where [TYPE-7] rejects a reference binding used as a value, this condition forms no rejection;
 5. a binder list whose count differs from its call's result count, or whose callee declares one result, in the semantic stage, at the call, payload the written count and the callee's results;
-6. a construction whose nominal's arguments are written after the `::` with which a call of a generic function writes its arguments, are absent where the nominal is generic, or differ in count from the nominal's parameters, in the semantic stage, at the construction;
+6. a construction whose nominal's arguments are written after the `::` with which a call of a generic function writes its arguments, are absent where the nominal is generic, or, after expansion [FN-3], differ from the nominal's parameters in count or in kind at any corresponding position, in the semantic stage, at the construction;
 7. a construction where an expression statement or a binder list requires a call, in the semantic stage, at the construction.
 
 Rejection: [TYPE-5] at the failed condition's site, payload the condition and the fields that the condition names.
@@ -1177,9 +1177,10 @@ A symbolic template may assume a function parameter's formal contract while its 
 The rejected conditions, each judged in the semantic stage [DIAG-4] at the callee:
 
 1. a qualified member call that names no member of its interface;
-2. a qualified member call whose interface has two in-scope applications and that does not write the full application.
+2. a qualified member call whose interface has two in-scope applications and that does not write the full application;
+3. a call to a function parameter or a bound interface member that supplies further generic arguments to the callee.
 
-Rejection: [FN-5] at the callee, payload the condition, the written application and the in-scope applications of its interface.
+Rejection: [FN-5] at the callee, payload for conditions 1 and 2 the condition, the written application and the in-scope applications of its interface. For condition 3 the payload is the condition, the callee and the additional written generic arguments.
 
 [FN-6] Recursion is permitted, and a program has finitely many instances of its functions and of its nominal types: instantiation is finite by a structural rule over the finite written dependency graph, never by executing compile-time code or by a work, depth or time budget.
 The graph's nodes are the source function and source nominal templates, and its edges are calls, instantiated nominal uses in signatures and fields, function arguments, and calls through function parameters once their written bindings are resolved; group abbreviations are expanded before the graph is judged [FN-3], and every edge keeps its complete type, const and function argument list.
@@ -1307,13 +1308,13 @@ A binding whose value's type lacks drop and that is live on an edge leaving its 
 This rule is judged in the semantic stage [DIAG-4].
 Rejection: [PROV-6] at that edge's statement, payload the binding and the declaration that removes drop or the written bound that withholds it, with a repair offering exactly the routes that remain.
 
-[PROV-7] A consumption that leaves owned parts of a value behind is admitted exactly when none of the parts it leaves lacks drop. A consumption of a proper owned part [OWN-15] of the value a binding holds leaves every owned part of that value that is neither on the path from the binding to the consumed place nor under that place; an own-place arm or a destructuring consume [OWN-13] leaves the fields its final `..` covers.
-The refusal is stated over the consumption, so it reaches every consuming use of that part [OWN-1], a consumption out of a field [WIN-3] included.
+[PROV-7] A consumption [OWN-1] that ends the owner [WIN-3] requires that every proper prefix of the consumed place, starting at the binding, has a type whose declaration carries no `nodrop` [TYPE-2]. Each owned part left behind by a consumption must have drop [TYPE-12].
+A consumption of a proper owned part [OWN-15] leaves every owned part of the binding's value that is neither on the path to the consumed place nor under that place. An own-place arm or a destructuring consume [OWN-13] also leaves the fields its final `..` covers.
 This rule is judged in the semantic stage [DIAG-4].
-Rejection: [PROV-7] at the complete consumed `place`, or at the arm or destructuring whose `..` covers the part, payload the remaining owned part that lacks drop, with a repair.
+Rejection: [PROV-7] at the complete consumed `place`, payload the first enclosing type declared `nodrop` in that order or, when all prefixes pass, the remaining owned part that lacks drop, with a repair. For a part covered by `..` the site is the arm or destructuring that covers it.
 
 [WIN-3] There is no take operation and no hole: a consumption out of a field consumes the whole owner, and a consumption out of an element is refused.
-When a field is consumed the owner ceases to exist, and each of its other owned parts [OWN-15] takes its derived release [STOR-3]; a remaining owned part that lacks drop refuses the consumption by [PROV-7].
+When a field or variant payload field is consumed under [PROV-7] the owner ceases to exist and each owned part left behind takes its derived release [STOR-3].
 A destructuring consume and an own-place arm bind the fields they name and cover the rest with `..` [OWN-13], a covered part that lacks drop refusing them by [PROV-7].
 A value leaves a window slot, or a slot of a type with no window, only by a window operation that moves a boundary or relocates slots [OP-10], by the atomic in-place update [OP-12], or by the exchange [OP-11]; a consumption out of such a slot is the rejection.
 This rule is judged in the semantic stage [DIAG-4].
@@ -1356,6 +1357,7 @@ For each loop header and reference holder that a structurally continuing body pa
 A description is either the finite set of entering static path shapes with opaque captured offsets, or a known prefix R followed by an unknown descendant cover, written `R.**` in this specification only. The cover includes R and all its finite owned descendants; it is not writer syntax. Distinct roots are never dropped.
 A contribution joins the description for its root as follows. An incoming static shape already present in the entering set keeps that set; each potentially rebound index, page index or range endpoint has a finite opaque identity distinguished by loop, holder, path and endpoint. Otherwise the join takes the longest common definitely identical prefix of the existing alternatives and the incoming cover and appends `**`. Unequal or nonidentical captured selectors end that common prefix. A summary contains no nested `**`; further descent is absorbed by the cover. Once introduced, a cover's prefix may only shorten. A reset can add a root or shorten an anchor, and does not narrow the settled header.
 Entry and continuing rebinding contributions propagate in source order, through aliases, joins and nested loops, until no header description changes, and every final judgment uses those settled descriptions. There are finitely many roots and headers, the static alternatives of one root can become a cover once, and a cover's finite prefix can only shorten, so the procedure runs to completion without a pass count, timeout or acceptance budget. Validity and writability meet over all entering and executable backedges, with owner-distinct header dependencies solved simultaneously; an invalid alternative is never discarded because its path is covered. This is an ownership analysis, not an iteration of the state's facts [STATE-1] or an inferred loop invariant.
+A reference variable is not valid at a loop header where the locations its continuing backedges contributed to its settled description include one rooted at a local binding that is not live there.
 A summarized description separately retains the referent type, every readonly restriction crossed at formation, and the identity of its current selected target. Each rebound header holder has a distinct target identity for the arbitrary iteration. Straight-line aliases snapshot that target, and checked projections retain their finite relative suffix. Equal covers alone establish neither equal nor disjoint targets. A formation must still check every newly written payload selection, index, range and other partial operation; a cover provides no refinement or numeric fact. Loop exits retain their path-specific post-event state rather than restoring the entering target.
 There is no permission marker on a reference; whether a callee may write through a reference parameter is stated by its effect row [EFF-1].
 A reference formed to a reference variable is the rejection, since the variable names a path and is not storage.
