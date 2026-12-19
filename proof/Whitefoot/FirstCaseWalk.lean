@@ -1,6 +1,5 @@
 import Whitefoot.FirstCase
 import Whitefoot.WalkSafe
-import Whitefoot.WalkSplit
 import Whitefoot.RaceByEvents
 import Whitefoot.WaitingChild
 
@@ -8,10 +7,11 @@ import Whitefoot.WaitingChild
 # The walk of every interleaving of the first concurrent case
 
 The kernel follows every interleaving of `firstCaseCode` from its start under
-the empty environment with every order open (`walk`, `Walk.lean`), by
-`decide +kernel` (`firstCase_walk`), once for the first case's safety, its
-progress and what a step of the root context keeps of the context it
-started.
+the empty environment with every order open (`walk`, `Walk.lean`). The proof
+keeps the phase and machine of each path at depth 13, checks the remaining
+walks in four sequential kernel reductions and joins the groups in
+`firstCase_walk`. Safety, progress and the root context's preservation of
+the started context all use that theorem.
 
 - The walk follows the steps of every source: each strand's and the host's.
   Under the empty environment no host outcome is given and the host never
@@ -121,40 +121,85 @@ theorem firstCaseEndsWell_progress {p : Nat} {m : Machine SourcePt}
   simp only [firstCaseEndsWell, Bool.and_eq_true, decide_eq_true_eq] at h
   exact ⟨h.1.1.1.1, h.1.2, h.2⟩
 
--- The root starts the child on its fifth step. At depth nine the child
--- can already be waiting or the root can already have set the cell.
--- Carry the actual phase of each path across the cut. Check the branches
--- in sequence so the kernel can release each before starting the next.
+section
+
 set_option Elab.async false
 
-private def firstCasePaths : List (List Nat) :=
-  pathsAt firstCaseCode ({} : Env).unordered 9 (Machine.start firstCaseCode)
+/-- The walks left after `d` steps. A failed node or terminal test leaves
+an obligation that no group can discharge. -/
+private def firstCasePendingAt : Nat → Nat → Machine SourcePt → List (Option (Nat × Machine SourcePt))
+  | 0, p, m => [some (p, m)]
+  | d + 1, p, m =>
+    if firstCaseNode m then
+      let ms := nextMachines firstCaseCode ({} : Env).unordered m
+      if ms.isEmpty then (if firstCaseEndsWell p m then [] else [none])
+      else ms.flatMap fun m' => firstCasePendingAt d (firstCasePhase p m') m'
+    else [none]
 
-private def firstCaseBranch : List Nat → Bool :=
-  walkAtWith firstCaseCode ({} : Env).unordered firstCaseNode firstCasePhase
-    firstCaseEndsWell (firstCaseWalkSteps - 9) 0 (Machine.start firstCaseCode)
+private def finishPart : Option (Nat × Machine SourcePt) → Bool
+  | none => false
+  | some (p, m) =>
+    walk firstCaseCode ({} : Env).unordered firstCaseNode firstCasePhase
+      firstCaseEndsWell (firstCaseWalkSteps - 13) p m
 
-private theorem branch0 : (firstCasePaths.take 1).all firstCaseBranch = true := by
-  decide +kernel
+private theorem walkFromParts (d p : Nat) (m : Machine SourcePt)
+    (ok : ∀ x ∈ firstCasePendingAt d p m, finishPart x = true) :
+    walk firstCaseCode ({} : Env).unordered firstCaseNode firstCasePhase
+      firstCaseEndsWell ((firstCaseWalkSteps - 13) + d) p m = true := by
+  induction d generalizing p m with
+  | zero => exact ok (some (p, m)) (by simp [firstCasePendingAt])
+  | succ d ih =>
+    rw [Nat.add_succ, walk_succ, Bool.and_eq_true]
+    have hn : firstCaseNode m = true := by
+      by_cases hn : firstCaseNode m = true
+      · exact hn
+      · have bad : false = true := ok none (by simp [firstCasePendingAt, hn])
+        cases bad
+    refine ⟨hn, ?_⟩
+    by_cases h : (nextMachines firstCaseCode ({} : Env).unordered m).isEmpty = true
+    · rw [ite_eq_left h]
+      by_cases hl : firstCaseEndsWell p m = true
+      · exact hl
+      · have bad : false = true := ok none (by simp [firstCasePendingAt, hn, h, hl])
+        cases bad
+    · rw [ite_eq_right h, List.all_eq_true]
+      intro m' hm
+      apply ih
+      intro x hx
+      apply ok
+      simp only [firstCasePendingAt, ite_eq_left hn, ite_eq_right h]
+      exact List.mem_flatMap.mpr ⟨m', hm, hx⟩
 
-private theorem branch1 : ((firstCasePaths.drop 1).take 1).all firstCaseBranch = true := by
-  decide +kernel
+private def eachGroup {α : Type} (f : α → Bool) (xs : List α) (n k : Nat) : Bool :=
+  (xs.zipIdx n).all fun z => if z.2 % 4 != k then true else f z.1
 
-private theorem branch2 : ((firstCasePaths.drop 2).take 1).all firstCaseBranch = true := by
-  decide +kernel
+private theorem combineGroups {α : Type} (f : α → Bool) (xs : List α) (n : Nat)
+    (h : ∀ k : Nat, k < 4 → eachGroup f xs n k = true) :
+    ∀ x ∈ xs, f x = true := by
+  induction xs generalizing n with
+  | nil => simp
+  | cons a xs ih =>
+    simp only [eachGroup, List.zipIdx_cons, List.all_cons, Bool.and_eq_true] at h
+    intro b hb
+    rcases List.mem_cons.mp hb with rfl | ht
+    · simpa using (h (n % 4) (Nat.mod_lt _ (by decide))).1
+    · exact ih (n + 1) (fun k hk => (h k hk).2) b ht
 
-private theorem branch3 : ((firstCasePaths.drop 3).take 1).all firstCaseBranch = true := by
-  decide +kernel
+private def checkGroup (k : Nat) : Bool :=
+  eachGroup finishPart (firstCasePendingAt 13 0 (Machine.start firstCaseCode)) 0 k
 
-private theorem remainingBranches : (firstCasePaths.drop 4).all firstCaseBranch = true := by
-  decide +kernel
+private theorem g0 : checkGroup 0 = true := by decide +kernel
+private theorem g1 : checkGroup 1 = true := by decide +kernel
+private theorem g2 : checkGroup 2 = true := by decide +kernel
+private theorem g3 : checkGroup 3 = true := by decide +kernel
 
-private theorem branchesFrom (i : Nat)
-    (next : ((firstCasePaths.drop i).take 1).all firstCaseBranch = true)
-    (rest : (firstCasePaths.drop (i + 1)).all firstCaseBranch = true) :
-    (firstCasePaths.drop i).all firstCaseBranch = true := by
-  rw [← List.take_append_drop 1 (firstCasePaths.drop i), List.all_append, List.drop_drop]
-  exact Bool.and_eq_true_iff.mpr ⟨next, rest⟩
+private theorem allGroups (k : Nat) (hk : k < 4) : checkGroup k = true := by
+  have choices : k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3 := by omega
+  rcases choices with rfl | rfl | rfl | rfl
+  · exact g0
+  · exact g1
+  · exact g2
+  · exact g3
 
 /-- Every interleaving of the first case, under the empty environment with
 every order open, passes `firstCaseNode` at each machine and
@@ -163,11 +208,9 @@ every order open, passes `firstCaseNode` at each machine and
 theorem firstCase_walk :
     walk firstCaseCode ({} : Env).unordered firstCaseNode firstCasePhase
       firstCaseEndsWell firstCaseWalkSteps 0 (Machine.start firstCaseCode) = true := by
-  refine walk_of_split_at_with (done := firstCasePaths) (d := 9) (n := firstCaseWalkSteps - 9) ?_ ?_
-  · decide +kernel
-  · change ∀ p ∈ firstCasePaths, firstCaseBranch p = true
-    rw [← List.all_eq_true]
-    exact branchesFrom 0 branch0 (branchesFrom 1 branch1 (branchesFrom 2 branch2
-      (branchesFrom 3 branch3 remainingBranches)))
+  exact walkFromParts 13 0 (Machine.start firstCaseCode)
+    (combineGroups finishPart (firstCasePendingAt 13 0 (Machine.start firstCaseCode)) 0 allGroups)
+
+end
 
 end Kernel

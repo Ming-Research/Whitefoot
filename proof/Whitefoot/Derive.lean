@@ -111,18 +111,24 @@ def laAt (sats : Array (List Nat)) (p : Nat) : List Nat := sats.getD p [eofIndex
 /-- The mask of a list of indices. -/
 def maskOf (xs : List Nat) : Nat := xs.foldl (fun m i => m ||| bit i) 0
 
--- spec GRAM-1 b3d1d3a822dc937b
--- spec GRAM-1 ec2d66ccfd8190e3
-/-- The arm a nonterminal takes at a position: its one rule when it is a
-production, and at a decision the first arm one of whose `SELECT_2` rows
-both lookahead positions match [GRAM-1]. -/
-def chooseArm (sats : Array (List Nat)) (a p : Nat) : Option (List ISym) :=
-  match arms.getD a [] with
+/-- Select an arm using a supplied grammar table. Proofs can reason about
+this operation with the table as a variable. -/
+def chooseArmWith (table : Array (List (List ISym × Array Nat)))
+    (sats : Array (List Nat)) (a p : Nat) : Option (List ISym) :=
+  match table.getD a [] with
   | [(rhs, _)] => some rhs
   | xs =>
     let first := laAt sats p
     let second := maskOf (laAt sats (p + 1))
     (xs.find? fun (_, sel) => first.any fun i => (sel.getD i 0 &&& second) != 0).map (·.1)
+
+-- spec GRAM-1 b3d1d3a822dc937b
+-- spec GRAM-1 ec2d66ccfd8190e3
+/-- The arm a nonterminal takes at a position: its one rule when it is a
+production, and at a decision the first arm one of whose `SELECT_2` rows
+both lookahead positions match [GRAM-1]. -/
+def chooseArm : (sats : Array (List Nat)) → (a p : Nat) → Option (List ISym) :=
+  chooseArmWith arms
 
 /-- An entry of the recognizer's stack: a symbol to recognize, or the close
 of a production's node with the children of its parent so far. -/
