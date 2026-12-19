@@ -105,7 +105,7 @@ fn posed(program: &Program<'_>, body: &Body) -> bool {
     let calls_ensuring = body.form.blocks.iter().flat_map(|block| &block.instructions).any(|instruction| {
         matches!(
             instruction,
-            IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. })
+            IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. } | IrAnalysisInstruction::ContextStart { call, .. })
                 if program.boundaries.get(call.callee.0 as usize).is_none_or(|boundary| boundary.postconditions)
         )
     });

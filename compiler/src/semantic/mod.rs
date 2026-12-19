@@ -1258,6 +1258,8 @@ pub enum SemanticIssueKind {
     /// A proof reads the binding before its own join [WAIT-3].
     PendingSpawnResult {
         binding: String,
+        /// In the draft, cite the statement introducing this binding too.
+        declared_at: Option<SemanticLocation>,
         join: SemanticLocation,
         mechanical_fix: &'static str,
     },
@@ -1296,6 +1298,10 @@ pub enum SemanticIssueKind {
         reason: RelationRefusal,
         /// The refused form, as written.
         form: String,
+        /// The unavailable binding, its declaration and its executable join [REL-3].
+        binding: Option<String>,
+        declared_at: Option<SemanticLocation>,
+        join: Option<SemanticLocation>,
         /// The repair [DIAG-5].
         mechanical_fix: String,
     },
