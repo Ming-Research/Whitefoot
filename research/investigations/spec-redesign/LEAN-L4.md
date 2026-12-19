@@ -3464,6 +3464,37 @@ each exchange write against its operand read at that event's positions.
 The corrected proof can use both the address selected before the writes
 and the checked destination type at each write.
 
+#### The store of an operand at a later access of one event (#1403)
+
+`RowEditShares` takes `targetsShared` at the boundary store `s` before the
+event and `CompareAt` at the store `x.before` before the access. The
+comparison `CompareAt.2.1` asks `Loc.selectsUnder` of the access's own
+location at `x.before`. For an operand that names no reference variable
+(`holderOf = none`) `RowComparison.direct` gives it from `x.operandAt` and
+`x.before` alone. For an operand written through a reference variable `r`,
+`RowComparison.operand` reads `r`'s selection through `holder`, which asks
+`targetsShared` in the store of the access. The statement supplies it only at
+`s`.
+
+An access after the first of its event sees a store the earlier accesses
+changed: an assignment consumes its operands before it writes, a call or
+`init` consumes its operands in order, and an update takes its target before
+it evaluates the other arguments. Reads leave the store as it is, so the
+operands of the reads of an event, and of an exchange's writes through the
+address saved at its reads (`RowContext.swap_positions`), are resolved at `s`.
+For a later consumption or write through `r`, `r`'s selection must be kept
+across the earlier accesses of the event, which is `RowEditWalk` for `r` at
+each of them, and its tests for those accesses come from `evStep` surviving
+`r`. That is an induction on the access's place in the event, inside this
+statement's proof and before #1334's induction over events.
+`proof/Whitefoot/OwnProofs/RowEditAccess.lean` proves what does not depend on
+it: the tests `keepsTests` of a write, a marked take and a consumption from
+the static comparison (`keeps_write`, `keeps_consume`, `write_tests`,
+`consume_tests`), the typing of every selected place and base
+(`targets_typed`), the primitive-write case of `writeEffect`
+(`primitive_no_proper`), roots with no declared type (`untyped_root_apart`)
+and the length word of a storage (`word_apart`).
+
 ### Block E's corrections (#818)
 
 Block E's research found twelve programs the model accepts, each run through
