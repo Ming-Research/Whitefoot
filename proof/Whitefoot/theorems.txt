@@ -354,7 +354,11 @@ RowEntriesApart L4 open
 RowEntriesTyped L4 open
 RowHeldWellFormed L4 proved rowHeldWellFormed
 RowEntryHolder L4 open
+
+# #1516, block D, part 4's last binding: the selection a last binding
+# establishes and the slots it holds filled
 RowLastBinding L4 open
+RowBindingOccupied L4 open
 
 # #1013 OwnProofs/RowOwners.lean, block D, part 4b
 RowOwnersLive L4 proved rowOwnersLive
@@ -415,8 +419,11 @@ AtomicEndStepShares L4 open
 # (#1221).
 RowSelectionKept L4 open
 
-# #1137 OwnProofs/RowHeldFit.lean, block D, part 6c
+# #1518 OwnProofs/RowHeldFit.lean, block D, part 6c2
 RowHeldFit L4 open
+
+# #1519 OwnProofs/ValidRootsLive.lean, block D, part 6c3
+ValidRootsLive L4 open
 
 # Block D, part 3: GotoStepAgrees in OwnProofs/RowNext.lean, CreateStepAgrees
 # in OwnProofs/RowCreate.lean, each an item after #920, whose shared lemmas
@@ -485,7 +492,7 @@ WaitingDestApart L4 open
 # #1145 The state and handle writes after a creation
 CreateKeepsSuspended L4 open
 
-# #1147 OwnProofs/Aliasing.lean, using the segment law (#1083) and single-call coverage (#1148)
+# #1147 OwnProofs/Aliasing.lean, using the call's selection for its callee (#1148, OwnProofs/CallCover.lean)
 CallAliasing L4 open
 
 # #820 and #934 OwnProofs/Consequences.lean
@@ -630,7 +637,7 @@ MemberPlaceFrame L12 proved memberPlaceFrame
 # #1119 ConcurrencyProof/MemberLineage.lean
 MemberLineage L12 proved memberLineage
 # #1120 ConcurrencyProof/MemberPlaceSources.lean
-MemberPlaceSources L12 open
+MemberPlaceSources L12 proved memberPlaceSources
 # #1121 ConcurrencyProof/MemberOrdinaryPlaces.lean
 MemberOrdinaryPlaces L12 open
 # #1122 ConcurrencyProof/MemberObjectPlaces.lean

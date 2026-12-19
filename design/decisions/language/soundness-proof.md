@@ -170,10 +170,11 @@ Part L4's proofs are split into blocks under `proof/Whitefoot/OwnProofs/`, and a
 - rejected: an agent proposed four items, the static blocks together, the frame invariant's three together, and its consequences with the release once; the owner rejected it, because only three items could be in progress at once and the frame invariant's item, the longest, would set the time.
 - rejected: an agent proposed proving all 21 statements of part L4 in one item; the owner rejected it, because one long item uses none of the parallel work the three accounts allow.
 
-### decision l4-block-d-is-proved-in-thirty-parts
-Part L4's block D has thirty parts, one of them ownership after a row, each reading merged lemmas directly and parallel results only as premises.
+### decision l4-block-d-is-proved-in-thirty-two-parts
+Part L4's block D has thirty-two parts, one of them ownership after a row, each reading merged lemmas directly and parallel results only as premises.
 - replaced: part 4, the facts a row establishes, as one item was on main; the architect changed it for the owner, because the corrections would reach main only with all nine proofs, while other parts prove against definitions with counterexamples, and three of its proofs can be written at once.
 - rejected: an agent proposed part 4's corrections with its three fits as one item and its six other proofs as another; the architect rejected it for the owner, because those six proofs would be written one after another and the longest would set the time.
+- replaced: part 6c, the shape at the row's end, as one item was on main; the architect changed it for the owner, because its corrections reach the parts that read `RowAccess.Keeps` first, and the proofs of the shape, of live roots and of occupancy at a binding are written at once.
 - replaced: part 5c4d as one change was on main; the architect changed it for the owner, because users of the corrected conditions would wait for all three proofs, while splitting them lets the binding, walk and access proofs proceed together at the cost of maintaining their interfaces.
 - replaced: part 5c4c, the correspondence of execution prefixes, as one item was on main; the architect changed it for the owner, because the preparation and window corrections would reach other proofs only after the whole proof, and work on the old definitions might need redoing.
 - rejected: an agent proposed one item for the corrections and access positions and one for the remaining proofs; the architect rejected it for the owner, because the binding, reference and window proofs could not proceed in parallel and a delay in one would hold up the others.
@@ -204,6 +205,10 @@ L4 block F's four parts use merged lemmas and take parallel results as premises,
 - replaced: block F as one item with the one file `Calls.lean` was on main; the owner changed it, because the corrections of shared definitions other blocks wait for would reach main only with several thousand lines of proof, at the highest cost of review and rework and with no parallel work.
 - rejected: an agent proposed two parts of block F, the corrections with two easier proofs, then calls, returns, waiting frames and call aliasing as one; the owner rejected it, because the shared definitions reach main later and the second part, two to three thousand lines, would likely split again.
 - rejected: an agent proposed splitting the row context and exporting the order of a row's reference records as an item of their own before the stack order proof; the architect rejected it for the owner, because it takes one more full round and the two waiting proofs after it would start later.
+
+### decision call-aliasing-covers-by-the-selection-at-the-call
+Part L4's `CallAliasing` covers each write during a call by a place its written paths select in the store its calling row left, the call's duration measured by depth.
+- replaced: selecting the call's written paths again in the store before each write was on main; the overseer changed it for the owner, because EFF-5 fixes their indices at the call, and no fact about descriptor words is then needed (data: `research/investigations/spec-redesign/LEAN-L4.md`).
 
 ### decision l4-block-g-finishes-in-seven-parts
 The last five consequences in part L4's block G have seven parts, one for shared premises, lemmas and composition and six independent proofs that take each other's statements as premises.
@@ -260,6 +265,10 @@ L4 lists source uses in order by one operation for initialization, assignment, r
 ### decision l4-checks-resolution-at-effect-attribution
 Part L4's Lean model checks that the path or cover anchor has no referent step left when attributing an access to an effect row.
 - rejected: an agent proposed checking every written place when forming the program instead; the architect rejected it for the owner, because catching undeclared names there would also require proving that resolution survives rebinding, joins, loops and calls.
+
+### decision l4-formation-roots-are-judged-as-slot-path-roots
+Part L4's shared realization premise `evTyped` judges a reference formation's root as a slot path's (`slotRootTyped`), so a direct entry target needs a parameter the row reaches.
+- rejected: an agent proposed it as a program premise of `RowHeldFit` and `RowEventsAgree` only, as release takes its premises; the architect rejected it for the owner, because main's handle count and release proofs read `RowEventsAgree` and would take and pass on the premise.
 
 ### decision l4-header-summaries-keep-what-backedges-add
 The Lean model's loop-header summary of part L4 holds only what the header's backedges add and only grows; a head reads what enters it anew in each round of the summaries.
@@ -481,7 +490,7 @@ The Lean model's run of segments stores its segment count as `len`, its element 
 - rejected: an agent proposed making a run of segments' `len` its element total and changing only the shared statement; the architect rejected it for the owner, because the model would disagree with the specification, where `len` counts segments, and facts about `s.len` would be read wrongly.
 
 ### decision l4-part-five-proves-an-access-keeps-what-selections-read
-Part L4's `RowAccess.Keeps` says an access writes neither the holder's binding nor a place its selection is read at; block D's part 5 proves it, and part 6 speaks of stores alone.
+Part L4's `RowAccess.Keeps` says an access writes neither the holder's binding, a place its selection reads, nor a descriptor word of a slot a cover selects; part 5 proves it, part 6 reads stores.
 - rejected: an agent proposed that part 6 prove that clause from the checker's judgment, part 5's conclusion left as it was; the architect rejected it for the owner, because the merged skeleton would first follow every reference valid so far, and parts 4 and 5 would be restated with it.
 
 ### decision l4-target-identities-are-a-second-invariant

@@ -9,7 +9,7 @@ retired, and carry an `Owner-approved:` line, a field since retired.
 
 Nodes: language/soundness-proof
 
-Summary: The architect chose for the owner in #921's questions split and tail-call-form. Decision l4-block-d-is-proved-in-twenty-eight-parts is renamed l4-block-d-is-proved-in-thirty-parts: part 4 has four parts, ownership after a row among them, the corrections and the three fits first, then three proofs at once, with one item and two items recorded as replaced and rejected. Decision l4-waiting-callers-hold-no-prepared-references is renamed l4-only-tail-call-nodes-leave-prepared-references: the node's form lets only scope exits follow a self-tail call, and realization checks after every step whose node makes none, in place of the check at suspension alone; a premise of one statement and the whole transfer rule in the shared form are recorded as rejected.
+Summary: The architect chose for the owner in #921's questions split and tail-call-form. Decision l4-block-d-is-proved-in-thirty-parts is renamed l4-block-d-is-proved-in-thirty-two-parts: part 4 has four parts, ownership after a row among them, the corrections and the three fits first, then three proofs at once, with one item and two items recorded as replaced and rejected. Decision l4-waiting-callers-hold-no-prepared-references is renamed l4-only-tail-call-nodes-leave-prepared-references: the node's form lets only scope exits follow a self-tail call, and realization checks after every step whose node makes none, in place of the check at suspension alone; a premise of one statement and the whole transfer rule in the shared form are recorded as rejected.
 
 ## 2026-12-15 The second whole program exercises a subscript through a reference
 

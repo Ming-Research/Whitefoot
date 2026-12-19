@@ -134,6 +134,8 @@ def rows : List TRow := [
   { name := "E", variants := [["u64", "u64"], ["u64", "u64"]] },
   { name := "Slots<E>", elem := some "E", window := true, rangeKind := some .contiguous },
   { name := "Top", fields := ["Slots<E>", "Slots<E>"] },
+  { name := "SlotChoice", variants := [["Slots<u64>"], ["Ring<u64>"]] },
+  { name := "ChoicePair", fields := ["SlotChoice", "SlotChoice"] },
   { name := "BoxHandle", fields := ["Box<u64>", "Shared"] },
   { name := "NestedHandles", fields := ["BoxHandle", "Shared"] },
   { name := "Either", variants := [["Slots<u8>"], ["u64"]] },
@@ -807,11 +809,15 @@ leaves (`rowEstablishedFindings`), and those on its accesses, each read
 from `execRow` of the row's prefixes (`rowAccesses`), each reference variable
 valid after its node
 judged by the definitions the statements read (`selectedIn` and the
-physical type checks for `RowSelected`, `rowHoles`, and `keepsAccess` for `RowAccess.Keeps`, unless
+physical type checks for `RowSelected`, `rowHoles`, and `keepsAccess` for `RowAccess.Keeps`
+with the roots' types in the store the access is made in, unless
 `keeps` gives another test): `RowLastBinding` where none of its locations
-selects what the access whose records hold its last binding leaves; and, at
-each access after that, or from the row's start where the row does not bind
-it, for a selection one of its locations has before the access,
+selects what the access whose records hold its last binding leaves, and
+`RowBindingOccupied` where a selection one of them has there holds a slot,
+of a storage in the activation or strictly under a reached parameter's entry
+target, that the storage's descriptor does not count filled (`slotFilled`);
+and, at each access after that, or from the row's start where the row does
+not bind it, for a selection one of its locations has before the access,
 `RowInvalidationSound` where the access does not keep it and
 `RowSelectionKept` where it does and the selection is not had after the
 access, all over the type table `cells`. The step's realization and its
@@ -830,7 +836,7 @@ def rowFindings (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
       let rootTy := stackRootTy L.prog (fun p => some p) st.frames
       let holes := rowHoles m.store b f.act ctl.pendingDest
       let kept : KeepsTest := keeps.getD fun before x a w =>
-        keepsAccess cells val before f.act st.id (m.originOf st.id) x a w
+        keepsAccess cells val before (rootTy before) f.act st.id (m.originOf st.id) x a w
       let steps := rowAccesses st.reach f.point (L.rowAt (fn, j) f.act) m.store (RowEvent.accesses evs).length
       let here := s!"function {fn} node {j}"
       rowEstablishedFindings cells L st f b input out store evs ctl ++ out.holders.flatMap fun h =>
@@ -858,8 +864,13 @@ def rowFindings (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
           | some i =>
             match steps[i]? with
             | some x =>
-              (if (selections x.after (x.prior ++ x.added)).isEmpty then
-                [("RowLastBinding", s!"{here}: {h.name}")] else [], steps.drop (i + 1))
+              let ws := selections x.after (x.prior ++ x.added)
+              let entered := rowHoles m.store b f.act []
+              let judged := fun (q : Place) =>
+                !outsideAct f.act q || entered.any fun t => t.covers q && t != q
+              ((if ws.isEmpty then [("RowLastBinding", s!"{here}: {h.name}")] else []) ++
+                (if ws.any (fun w => w.targets.any fun q => judged q && !slotFilled cells x.after (rootTy x.after) q)
+                  then [("RowBindingOccupied", s!"{here}: {h.name}")] else []), steps.drop (i + 1))
             | none => ([], [])
           | none => ([], steps)
         start.1 ++ start.2.flatMap fun x =>
@@ -869,6 +880,28 @@ def rowFindings (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
           (if ws.any (fun w => kept x.before h.name x.access w && !selected x.after (x.prior ++ x.added) w) then
             [("RowSelectionKept", s!"{here}: {h.name}")] else [])
     | _, _, _ => []
+
+/-- The valid reference variables of analysis state `a` of body `b`, of
+function `fn`, with a location rooted at an own-mode binding that `a` holds
+dead (`ValidRootsLive`). -/
+def stateRootFaults (fn : Nat) (b : Body T) (a : AState T) : List String :=
+  a.holders.flatMap fun h =>
+    if h.invalid.isSome then [] else
+    h.targets.filterMap fun l =>
+      match l.root with
+      | .binding x => if b.isOwn x && !a.live.contains x then some s!"function {fn}: {h.name} at {x}" else none
+      | _ => none
+
+/-- `stateRootFaults` over the states of each function's pass, on entry to
+each node and after it, over the type table `cells`. A static check of the
+program, made once. -/
+def rootFaults (cells : TypeCells T) (L : Lowered) : List String :=
+  (List.range L.prog.length).flatMap fun fn =>
+    match L.prog[fn]? with
+    | none => []
+    | some b =>
+      let pass := (analyzeBody cells (L.pr fn) b).pass
+      ((pass.ins ++ pass.outs).filterMap id).flatMap (stateRootFaults fn b)
 
 /-- The checks at a frame about to take a step: that it realizes its node
 (report the first failing clause among its actions, what it leaves and
@@ -1343,7 +1376,8 @@ def Report.of (r : Report) (kind : String) : List String :=
 /-- The findings of the statements on a row's accesses, those of
 `rowFindings` but part 4's on what the row leaves (`rowEstablishedFindings`). -/
 def Report.rowStatements (r : Report) : List Finding :=
-  r.findings.filter fun (k, _) => ["RowLastBinding", "RowInvalidationSound", "RowSelectionKept"].contains k
+  r.findings.filter fun (k, _) =>
+    ["RowLastBinding", "RowBindingOccupied", "RowInvalidationSound", "RowSelectionKept"].contains k
 
 /-- `ReleasedExactlyOnce`'s conclusions over the run's trace: no handle ended
 twice; when the execution ended by the root context's return, with a status

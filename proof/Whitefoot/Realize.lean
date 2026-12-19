@@ -772,16 +772,6 @@ constant. -/
 def ConstArgsUnwritten (prog : Prog T K) : Prop :=
   constArgsUnwritten prog = true
 
-/-- `m` reaches `n` by steps after each of which strand `s` has more than `d`
-frames: the steps of a call its strand made with `d` frames, up to the
-return of that call, a self-tail transfer keeping the depth. -/
-inductive ReachesAbove [Code C P] (c : C) (env : Env) (s : StrandId) (d : Nat) :
-    Machine P → Machine P → Prop where
-  | refl (m : Machine P) : ReachesAbove c env s d m m
-  | step (m m' n : Machine P) (src : StepSource) :
-      stepAt c env m src = some m' → (∀ st, m'.strand? s = some st → d < st.frames.length) →
-      ReachesAbove c env s d m' n → ReachesAbove c env s d m n
-
 /-- A premise no rule of the draft gives [EFF-3]: in every execution of `c`
 under `env`, two calls of `callee`, a function with a definition, that
 receive equal argument values return equal results. A call is the step whose
