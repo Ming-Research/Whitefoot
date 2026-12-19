@@ -1148,8 +1148,8 @@ def HeldFitsWithHoles : Prop :=
 /-! ### Part 4 (#921), the facts the row establishes
 
 Part 4a (`OwnProofs/RowEstablished.lean`) proves the three fits and
-`RowHeldWellFormed` from `RowPrefixReferences`; parts 4b to 4d prove the
-others. -/
+`RowHeldWellFormed`, the last from `RowPrefixReferences`; parts 4b to 4d prove
+the others. -/
 
 /-- Each live own-mode binding fits its declared type after the row, apart
 from the pending destination [OWN-17, WIN-1, OP-12]. -/
@@ -1192,8 +1192,7 @@ def RowEntriesTyped : Prop :=
 and a passed range's base, lie outside the current activation
 (`passedRefsOutside`), and every stored range selects distinct slots of its
 base [REF-1, REF-4, FN-10]. It follows from part 5c4c3's
-`RowPrefixReferences` at the row's end
-(`rowHeldWellFormed_of_prefixReferences`). -/
+`RowPrefixReferences` at the row's end. -/
 def RowHeldWellFormed : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
     heldWellFormed d.store d.f.act = true

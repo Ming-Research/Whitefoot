@@ -342,9 +342,8 @@ RowEventsAgreeShared L4 open
 HeldFitsWithHoles L4 proved heldFitsWithHoles
 
 # Block D, part 4. #921 (part 4a), OwnProofs/RowEstablished.lean, proves the
-# three fits, and RowHeldWellFormed from part 5c4c3's RowPrefixReferences
-# (rowHeldWellFormed_of_prefixReferences); it is proved once #1394 proves
-# that. Part 4b proves RowOwnersLive and RowEntryHolder, part 4c
+# three fits, and RowHeldWellFormed from part 5c4c3's RowPrefixReferences at
+# the row's end. Part 4b proves RowOwnersLive and RowEntryHolder, part 4c
 # RowLastBinding, and part 4d RowEntriesTyped and RowEntriesApart.
 RowLiveFit L4 proved rowLiveFit
 RowEntryTargetsFit L4 proved rowEntryTargetsFit
@@ -352,7 +351,7 @@ RowTemporariesFit L4 proved rowTemporariesFit
 RowOwnersLive L4 open
 RowEntriesApart L4 open
 RowEntriesTyped L4 open
-RowHeldWellFormed L4 open
+RowHeldWellFormed L4 proved rowHeldWellFormed
 RowEntryHolder L4 open
 RowLastBinding L4 open
 
@@ -376,7 +375,7 @@ SharedTargetsApart L4 proved sharedTargetsApart
 # Parts 5c4c1 to 5c4c5, OwnProofs/RowPrefixPositions.lean through RowPrefixes.lean
 RowPrefixPositions L4 proved rowPrefixPositions
 RowPrefixBindings L4 proved rowPrefixBindings
-RowPrefixReferences L4 open
+RowPrefixReferences L4 proved rowPrefixReferences
 RowPrefixWindows L4 proved rowPrefixWindows
 RowPrefixCorrespondence L4 open
 # Part 5c4d, OwnProofs/Interface.lean and OwnProofs/RowEdit.lean.

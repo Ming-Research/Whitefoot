@@ -1,4 +1,5 @@
 import Whitefoot.OwnProofs.RowPrefixBindings
+import Whitefoot.OwnProofs.RowPrefixReferences
 
 /-!
 # Part L4, block D, part 4a (#921): the facts a row's checks give
@@ -8,7 +9,7 @@ the state the node's events leave (`fitsAfter`), and that state is the
 analysis's after the node (`RowContext.output_after`). The fit of the live
 own-mode bindings, of the entry targets the row reaches and of the argument
 temporaries after the row are its three parts. `RowHeldWellFormed` is
-`RowPrefixReferences` at the row's end.
+part 5c4c3's `RowPrefixReferences` at the row's end.
 -/
 
 namespace Kernel
@@ -62,8 +63,8 @@ theorem rowTemporariesFit : RowTemporariesFit := by
 
 /-- `RowHeldWellFormed` is the last clause of `RowPrefixReferences`, whose
 premise on the row's binding records part 5c4c2 gives (`rowPrefixBindings`). -/
-theorem rowHeldWellFormed_of_prefixReferences (h : RowPrefixReferences) : RowHeldWellFormed := by
+theorem rowHeldWellFormed : RowHeldWellFormed := by
   intro C P Ty _ _ d
-  exact (h C P Ty d (rowPrefixBindings C P Ty d).1).2.2
+  exact (rowPrefixReferences C P Ty d (rowPrefixBindings C P Ty d).1).2.2
 
 end Kernel
