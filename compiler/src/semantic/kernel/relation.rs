@@ -23,6 +23,10 @@
 
 mod exact;
 mod form;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the recording serves the corpus test, and the checker records only while a test records")
+)]
 pub(crate) mod recording;
 #[cfg(test)]
 mod tests;
