@@ -34,9 +34,10 @@ structure Sound (m : Machine P) (st : Strand P) : Prop where
     ∃ ps act, st.pending = ps ++ [.drop act]
   finished : st.completed = true → st.frames = []
   pending : Queue st.origin (st.frames.map Frame.act) st.pending
+  /-- A strand waiting at a host call is a context: no member submits one. -/
   host : ∀ k d writes next produced, st.mode = .host k d writes next produced →
     Local st.origin d ∧ (∀ p ∈ writes, Local st.origin p) ∧
-    (∀ v, produced = some v → v.targets = none)
+    (∀ v, produced = some v → v.targets = none) ∧ st.member = false
   atomic : ∀ o h seen next, st.mode = .atomic o h seen next →
     st.member = false ∧ seen.length ≤ h.words.length
   joining : ∀ js cells next, st.mode = .joining js cells next →
