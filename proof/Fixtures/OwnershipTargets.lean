@@ -592,6 +592,12 @@ def runPrograms : List (String × Lowered) :=
 #eval expectNone "cursor programs with a target identity no head on the way gave"
   (cursorPrograms.flatMap fun e => (identityFaults e.2.1 e.2.2).map fun s => s!"{e.1}: {s}")
 
+#eval expectNone "accepted cases and programs with a valid reference rooted at a dead own-mode binding"
+  ((((labeled.filter (·.2.kind == "accept")).map fun e => (e.1, cells, e.2.low)) ++
+      (cursorPrograms.filter fun e => accepted e.2.1 e.2.2.pr e.2.2.prog && programFormed e.2.1 e.2.2.pr e.2.2.prog) ++
+      ((runPrograms ++ rowStatementRuns).map fun e => (e.1, cells, e.2))).flatMap fun e =>
+    (rootFaults e.2.1 e.2.2).map fun s => s!"{e.1}: {s}")
+
 /-- The cover locations the states of the cursor program of a name hold, and
 those with a suffix (`coversIn`). -/
 def coversOf (name : String) : Nat × Nat :=
@@ -1680,7 +1686,8 @@ private def payloadEdit (other : Bool) : Option (Bool × Bool × Bool × Bool) :
   guard (locHolds cells Sym.own x.before f.act l ts held.base && l.readsBelow cells Sym.own x.before g held)
   guard (store.root? (.binding f.act "e") == some (.owned eitherWindow))
   return ((evStep c a e).1.holders.contains h,
-    keepsAccess cells Sym.own x.before f.act st.id (m.originOf st.id) h.name x.access ⟨held, ts, l⟩,
+    keepsAccess cells Sym.own x.before (frameTypes L st.frames x.before) f.act st.id (m.originOf st.id) h.name
+      x.access ⟨held, ts, l⟩,
     locHolds cells Sym.own x.after f.act l ts held.base,
     targetsShared cells Sym.own x.after (frameTypes L st.frames x.after) c.body f.act g (evStep c a e).1)
 
@@ -1805,7 +1812,8 @@ private def recordEdit (actual : Bool) : Option (List Bool) := do
     targetsShared tc Sym.own m.store (frameTypes L st.frames m.store) c.body f.act g a, locHolds tc Sym.own x.before f.act l ts held.base,
     typeUnder tc x.before "Mixed" root start == some "Slots<u64>",
     l.readsBelow tc Sym.own x.before g held, p.readsBelow tc Sym.own x.before g held,
-    keepsAccess tc Sym.own x.before f.act st.id (m.originOf st.id) h.name x.access ⟨held, ts, l⟩,
+    keepsAccess tc Sym.own x.before (frameTypes L st.frames x.before) f.act st.id (m.originOf st.id) h.name
+      x.access ⟨held, ts, l⟩,
     l.readsBelow tc Sym.own x.after g held, p.readsBelow tc Sym.own x.after g held,
     targetsShared tc Sym.own x.after (frameTypes L st.frames x.after) c.body f.act g (evStep c a e).1]
 

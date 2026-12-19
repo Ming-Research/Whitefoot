@@ -6950,7 +6950,11 @@ def windowAboveEntry (n : Nat) : Option Bool := do
 The second argument is a slot of the first. After the callee replaces the
 whole window through `p`, the analysis holds `r` invalid. A place rooted
 at `r`'s target bypasses that variable. The lowering has no source
-spelling for such a root, so the row of the formation is given. -/
+spelling for such a root, so the row of the formation is given. A
+formation's root is judged as a slot path's (`slotRootTyped` in `evTyped`), so
+`callsTyped` refuses both programs [REF-1, EFF-1]; their runs meet every other
+premise, and at the vacant slot the binding leaves a slot its window's
+descriptor does not count filled (`RowBindingOccupied`). -/
 
 def slotAtEntry (i : Nat) : Lowered :=
   let caller := paramUnderParam.low.prog.getD 0 {}
@@ -6971,7 +6975,8 @@ def slotAtEntryFit (i : Nat) : Option (Bool × Bool × Bool) := do
 #eval expectEq "direct entry target, vacant slot" (slotAtEntryFit 1) (some (false, false, false))
 #eval expectEq "direct entry target, runs" ([0, 1].map fun i =>
     let r := checkRun (slotAtEntry i)
-    r.exit == some 0 && realizedThroughout r && r.rowStatements.isEmpty) [true, true]
+    (r.exit, realizedThroughout r, r.rowStatements))
+  [(some 0, true, []), (some 0, true, [("RowBindingOccupied", "function 1 node 1: s")])]
 #eval expectEq "direct entry target, premises missed" ([0, 1].map fun i => premisesMissed (slotAtEntry i))
   [["callsTyped"], ["callsTyped"]]
 
@@ -6989,35 +6994,38 @@ def coverWordWrite : List (List Bool) :=
   let write : Access := { kind := .write, place := w.below [Layout.len] }
   [(⟨.ref slot, [slot], loc⟩ : RowSelection T), ⟨.range w [], [], loc⟩].map fun sel =>
     [keepsTests [] [] write sel, wordsKept cells Sym.own s oneAct "r" write sel,
-      keepsAccess cells Sym.own s oneAct [] [] "r" write sel]
+      keepsAccess cells Sym.own s (fun r => if r == w.root then some "Slots<u64>" else none) oneAct [] [] "r"
+        write sel]
 
 #eval expectEq "a window's len written under a cover's slot and range" coverWordWrite
   [[true, true, false], [true, true, false]]
 
-/-- Item 921's planned form clause: no place an event names is rooted at a
-parameter's target, which a place reaches through the parameter's
-variable [REF-1]. -/
-def paramTargetRootFree (prog : Program T) : Bool :=
-  prog.all fun b => b.nodes.all fun n => n.evs.all fun e => e.places.all fun p =>
-    match p.root with
-    | .refParam _ => false
-    | _ => true
+/-- The control: the callee forms `s` at the entry target of `p`, which its
+row writes, and the given row binds `s` to the window `w` the call passed. -/
+def slotAtReachedEntry : Lowered :=
+  let L := slotAtEntry 1
+  let callee := L.prog.getD 1 {}
+  let ref := nd [.formRef "s" ⟨.refParam "p", []⟩] [2]
+  { L with
+    prog := [L.prog.getD 0 {}, { callee with locals := [("s", "Slots<u64>", .ref)], nodes := callee.nodes.set 1 ref }],
+    patch := [((1, 1), fun _ =>
+      .write (Place.binding ([], 1) "s") (.ref (Place.binding oneAct "w")) (.finish (.goto (1, 2))))] }
 
-/-- The narrower clause: a formation's root is a slot path's (`slotRootTyped`),
-so a parameter's target is the root only of a parameter the row reaches. -/
-def formationRootsTyped (prog : Program T) : Bool :=
-  prog.all fun b => b.nodes.all fun n => n.evs.all fun
-    | .formRef _ p | .selectRef p _ _ => slotRootTyped b p
-    | _ => true
+#eval expectEq "reached entry target, premises, run and final fit"
+  (premisesMissed slotAtReachedEntry, judgedPremisesHold slotAtReachedEntry,
+    (let r := checkRun slotAtReachedEntry; (r.exit, realizedThroughout r, r.findings)),
+    finalFit slotAtReachedEntry slotAtReachedEntry.pr 1 1 "s" (Place.binding oneAct "w"))
+  (([] : List String), true, (some 0, true, ([] : List Finding)), some (false, true, true))
 
-#eval expectEq "direct entry target under the two clauses" ([0, 1].map fun i =>
-    let P := (slotAtEntry i).prog
-    (paramTargetRootFree P, formationRootsTyped P)) [(false, false), (false, false)]
-#eval expectNone "accepted cases either clause refuses" (labeled.filterMap fun (n, c) =>
-  if c.kind == "accept" && !(paramTargetRootFree c.low.prog && formationRootsTyped c.low.prog) then some n
-  else none)
-#guard [slotAfterTake false 0, slotAfterTake true 0].all fun L =>
-  paramTargetRootFree L.prog && formationRootsTyped L.prog
+-- A valid reference rooted at an own-mode binding the state holds dead, the
+-- same state with the binding live, and with the reference invalid
+-- (`stateRootFaults`, `ValidRootsLive`).
+#eval expectEq "a valid reference at a dead own-mode binding"
+  (let b : Body T := { locals := [("x", "u64", .own), ("r", "u64", .ref)] }
+   let h : Holder T := { name := "r", targets := [.path (B "x")] }
+   [stateRootFaults 0 b { holders := [h] }, stateRootFaults 0 b { live := ["x"], holders := [h] },
+    stateRootFaults 0 b { holders := [{ h with invalid := some "moved" }] }])
+  [["function 0: r at x"], [], []]
 
 /-! #### An empty slice and a second name for it
 
@@ -7158,165 +7166,5 @@ def holesAt (L : Lowered) (pt : Pt) : Option (List Place) := do
 #eval expectEq "window over a reached slot, final fit" ([false, true].map fun s =>
     finalFit (windowOverSlot s) (windowOverSlot s).pr 1 (if s then 0 else 1) "r" (Place.binding oneAct "w"))
   [some (false, true, true), some (false, true, true)]
-
-/-- Whether place `q`, where it is a slot of a storage, is among that
-storage's filled slots by the storage's descriptor in `s` (`filledEnd` and
-the subscript cell, as `windowShapedExcept` reads them). A place that is no
-slot passes. -/
-def slotFilled (s : Store) (rt : Root → Option T) (q : Place) : Bool :=
-  match q.path.reverse with
-  | j :: k :: rest =>
-    if k != Layout.slots then true else
-    let base : Place := ⟨q.root, rest.reverse⟩
-    match RowEdit.storageAt cells s rt base, descriptor s base with
-    | some t, some (n, h, c) => ((offsets 0 (filledEnd cells t n c)).map ((cells.subscript t).slot h c)).contains j
-    | _, _ => false
-  | _ => true
-
-/-- The descriptor words of each storage a selection holds a slot of, and of
-a range's base. -/
-def slotWords (w : RowSelection T) : List Place :=
-  let words := fun (b : Place) => [b.below [Layout.len], b.below [Layout.head], b.below [Layout.cap]]
-  (w.targets.filterMap fun q =>
-    match q.path.reverse with
-    | _ :: k :: rest => if k == Layout.slots then some (⟨q.root, rest.reverse⟩ : Place) else none
-    | _ => none).flatMap words ++ w.held.base.toList.flatMap words
-
-/-! #### Facts proposed beside `RowSelected`, over runs
-
-At each step that realizes its node, does not transfer and agrees on entry,
-for each reference variable valid after the node, as `rowFindings` reads its
-selections: at its last binding in the row, the selection fits with no place
-exempt in the store the binding leaves (`RowBindingFits`) and in the store on
-entry to the node (`RowBindingFitsOnEntry`); after it, or from the row's
-start where the row does not bind it, each selected place holds a value or
-lies under the control's pending destination after every access
-(`RowPresent`); and at the row's end the selection fits but at that
-destination (`RowHeldFit`). Of the row, each target a reference parameter
-its row reaches was passed on entry holds a value or lies under that
-destination after every access (`RowEntryTargetsHeld`). A selected place
-that is a slot is among its storage's filled slots at the binding
-(`RowBindingOccupied`) and at the end, but under that destination
-(`RowEndOccupied`). With an access that writes a descriptor word of a
-storage the selection holds a slot of, or of a range's base, counted as one
-that does not keep it, `rowFindings` finds no `RowInvalidationSound`
-(`KeepsSlotWords`). -/
-def rowFitFindings (L : Lowered) (vals : Vals) (m : Machine Pt) (st : Strand Pt) (f : Frame Pt) :
-    List Finding :=
-  let (fn, j) := f.point
-  match L.prog[fn]?, nodeAt? cells L.prog L.pr fn j with
-  | some b, some (_, a, node) =>
-    let val := valOf vals f.act
-    let rootTy := stackRootTy L.prog (fun p => some p) st.frames
-    let res := execRow st.reach (L.rowAt (fn, j) f.act) m.store []
-    let realized := stepRealizes cells val L.prog (fun p => some p) L.pr fn j m.store f.act
-      (rowStoreBefore L m st f) st.frames res
-    let entry := frameAgrees cells val m.store m.trace (rootTy m.store) b f.act [] [] a
-    match ((analyzeBody cells (L.pr fn) b).pass.outs[j]?).bind id, res with
-    | some out, .ok store evs ctl =>
-      if !realized || node.transfers || !entry then [] else
-      let here := s!"function {fn} node {j}"
-      let holes := rowHoles m.store b f.act ctl.pendingDest
-      let steps := rowAccesses st.reach f.point (L.rowAt (fn, j) f.act) m.store (RowEvent.accesses evs).length
-      let present := fun (s : Store) (w : RowSelection T) =>
-        w.targets.all fun q => s.holds q || ctl.pendingDest.any (·.covers q)
-      let entryTargets := b.params.flatMap fun (x, _, md) =>
-        if md == .ref && b.inRow x then heldTargets m.store (.binding f.act (entryName x)) else []
-      let entriesHeld : List Finding :=
-        if steps.all fun x => entryTargets.all fun q => x.after.holds q || ctl.pendingDest.any (·.covers q) then []
-        else [("RowEntryTargetsHeld", here)]
-      let slotKeeps : KeepsTest := fun before x acc w =>
-        keepsAccess cells val before f.act st.id (m.originOf st.id) x acc w &&
-          (!acc.writes || !(slotWords w).any acc.place.covers)
-      let slotWordsKept := (rowFindings cells L vals m st f (some slotKeeps)).filterMap fun (k, w) =>
-        if k == "RowInvalidationSound" then some ("KeepsSlotWords", w) else none
-      entriesHeld ++ slotWordsKept ++ out.holders.flatMap fun h =>
-        if h.invalid.isSome then [] else
-        let root := Root.binding f.act h.name
-        let binds := fun (es : List RowEvent) => es.any fun
-          | .refBind r _ _ => r == root
-          | .access .. => false
-        let selections := fun (s : Store) (es : List RowEvent) =>
-          match s.root? root with
-          | some held =>
-            match held.targets with
-            | some ts => (h.targets.map fun l => (⟨held, ts, l⟩ : RowSelection T)).filter fun w =>
-                selectedIn cells val s (m.afterRow st.id s es).trace (rootTy s) b f.act holes h w &&
-                  w.held.qualified cells s (rootTy s) b h.name && w.loc.knownTyped cells val s (rootTy s) f.act
-            | none => []
-          | none => []
-        let last := (List.range steps.length).foldl (fun acc i =>
-          match steps[i]? with
-          | some x => if binds x.added then some i else acc
-          | none => acc) none
-        let atBinding : List Finding :=
-          match last.bind (fun i => steps[i]?) with
-          | some x =>
-            let ws := selections x.after (x.prior ++ x.added)
-            (if ws.all fun w => heldFits cells x.after [] b h.name w.held then [] else
-              [("RowBindingFits", s!"{here}: {h.name}")]) ++
-            (if ws.all fun w => heldFits cells m.store [] b h.name w.held then [] else
-              [("RowBindingFitsOnEntry", s!"{here}: {h.name}")]) ++
-            (if ws.all fun w => w.targets.all (slotFilled x.after (rootTy x.after)) then [] else
-              [("RowBindingOccupied", s!"{here}: {h.name}")])
-          | none => []
-        let later := match last with
-          | some i => steps.drop (i + 1)
-          | none => steps
-        let kept : List Finding :=
-          if later.all fun x => (selections x.after (x.prior ++ x.added)).all (present x.after) then []
-          else [("RowPresent", s!"{here}: {h.name}")]
-        let atEnd : List Finding :=
-          (if (selections store evs).all fun w => heldFits cells store ctl.pendingDest b h.name w.held then []
-          else [("RowHeldFit", s!"{here}: {h.name}")]) ++
-          (if (selections store evs).all fun w => w.targets.all fun q =>
-              slotFilled store (rootTy store) q || ctl.pendingDest.any (·.covers q) then []
-          else [("RowEndOccupied", s!"{here}: {h.name}")])
-        atBinding ++ kept ++ atEnd
-    | _, _ => []
-  | _, _ => []
-
-/-- `rowFitFindings` at every machine of a run whose running strand is
-about to take a row step. -/
-def fitRunFindings (L : Lowered) : List Finding :=
-  (machinesFrom L 400 (Machine.start L) []).flatMap fun (m, vals) =>
-    m.strands.flatMap fun st =>
-      match st.mode, st.pending, st.frames with
-      | .run, [], f :: _ => if st.completed then [] else rowFitFindings L vals m st f
-      | _, _, _ => []
-
-/-- The valid reference variables, in the states of each function's pass,
-with a location rooted at an own-mode binding that state holds dead. -/
-def deadRooted (L : Lowered) : List String :=
-  (List.range L.prog.length).flatMap fun fn =>
-    match L.prog[fn]? with
-    | none => []
-    | some b =>
-      let pass := (analyzeBody cells (L.pr fn) b).pass
-      ((pass.ins ++ pass.outs).filterMap id).flatMap fun a =>
-        a.holders.flatMap fun h =>
-          if h.invalid.isSome then [] else
-          h.targets.filterMap fun l =>
-            match l.root with
-            | .binding x => if b.isOwn x && !a.live.contains x then some s!"function {fn}: {h.name} at {x}" else none
-            | _ => none
-
-/-- The accepted cases' runs, the runs of the row statements and this
-section's runs that realize their nodes. -/
-def fitRuns : List (String × Lowered) :=
-  (acceptedRuns.map fun (n, c, _) => (n, c.low)) ++ rowStatementRuns ++
-    [("slotAfterTake false 0", slotAfterTake false 0), ("slotAfterTake true 0", slotAfterTake true 0),
-     ("slotAtEntry 0", slotAtEntry 0), ("slotAtEntry 1", slotAtEntry 1),
-     ("windowOverSlot false", windowOverSlot false), ("windowOverSlot true", windowOverSlot true)]
-
-#eval expectEq "the runs where a selection misses a proposed fact"
-  (fitRuns.filterMap fun (n, L) =>
-    let fs := fitRunFindings L
-    if fs.isEmpty then none else some (n, fs))
-  [("slotAtEntry 1", [("RowBindingFits", "function 1 node 1: s"), ("RowBindingFitsOnEntry", "function 1 node 1: s"),
-    ("RowBindingOccupied", "function 1 node 1: s"), ("RowHeldFit", "function 1 node 1: s"),
-    ("RowEndOccupied", "function 1 node 1: s")])]
-#eval expectNone "valid references rooted at a dead binding"
-  (fitRuns.flatMap fun (n, L) => (deadRooted L).map (s!"{n}: " ++ ·))
 
 end OwnCounter
