@@ -487,6 +487,7 @@ const fn reason_label(reason: RelationRefusal) -> &'static str {
         RelationRefusal::NotARelation => "NotARelation",
         RelationRefusal::NoSuchStep => "NoSuchStep",
         RelationRefusal::UnboundRoot => "UnboundRoot",
+        RelationRefusal::PendingSpawnResult => "PendingSpawnResult",
         RelationRefusal::NoTwoVersions => "NoTwoVersions",
         RelationRefusal::NotAVariant => "NotAVariant",
         RelationRefusal::NotAnEqualityType => "NotAnEqualityType",
