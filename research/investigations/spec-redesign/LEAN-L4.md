@@ -3921,9 +3921,17 @@ premises to hold. In
 [run 50486224445](https://github.com/Ming-Research/Whitefoot/actions/runs/50486224445/job/155778752605)
 the count in `nodeFormed` refused those programs, and eight of their
 expectations failed on the premises alone. The count was withdrawn.
-`checkRepeatedCapture` now expects formed programs. Only the stale
-second write fails what function 1 node 4 leaves, and the correct one
-realizes every step.
+`checkRepeatedCapture` now expects formed programs. In
+[run 50487313705](https://github.com/Ming-Research/Whitefoot/actions/runs/50487313705/job/155782069670)
+both of its writes through `r` failed what function 1 node 4 leaves,
+the correct one as well as the stale one. That rebinding moves `r` from
+`p`'s target to `q`'s, outside the locations `r` had at the first call.
+The fixture keeps that case and adds one through `s`, which the join
+already lets name either target. There, rebinding `s` from `q`'s target
+to `p`'s keeps a correct second write realized, and only a stale second
+write is refused. No source return holds two preparations, so refusing
+the correct write through `r` leaves out no execution the construct
+table can produce.
 
 #### Two successive aliases before capture
 
