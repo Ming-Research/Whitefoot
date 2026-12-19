@@ -102,7 +102,7 @@ reference binding whose referent root the code knows, with that root; the
 type of a literal's value; and the type of an expression there. -/
 structure ActReads (σ : StateSetting) where
   names : List (String × String)
-  refs : List (String × String) := []
+  referent : String → Option String := fun _ => none
   litTy : Owned → Option σ.Ty
   exprTy : Tree → Option σ.Ty
 
@@ -119,12 +119,6 @@ token [GRAM-13], as `withSteps` reads it. -/
 def isReferentStep (s : Tree) : Bool :=
   match s.kids with
   | [.leaf _] => true
-  | _ => false
-
-/-- Whether an atom is a borrow, `&place`. -/
-def isBorrowAtom (a : Tree) : Bool :=
-  match a.kids with
-  | [.node "borrow_expr" _] => true
   | _ => false
 
 mutual
@@ -166,7 +160,7 @@ def placeActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → T
         match steps with
         | s :: rest =>
           if isReferentStep s then
-            (List.lookup r rd.refs).bind fun referent =>
+            (rd.referent r).bind fun referent =>
               let refName := name ++ " reference"
               (stepsActs rd name fuel 0 rest).map fun (as, path) =>
                 (Act.read refName r [] :: as, ({ root := referent, path, through := some refName } : PlaceAt))
@@ -269,13 +263,16 @@ def declaredCall? {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ)
     | _ => none
 
 /-- What a declared call is given, its arguments' acts named by `nm`, its
-result named `result` and its site `site`: each argument a borrow passes is a
-reference parameter's, each other a parameter passed by value. -/
+result named `result` and its site `site`. The formal's type determines
+the argument mode. Both a borrow and a bare reference variable pass a
+reference [REF-1, CALL-6]. -/
 def callInfoOf {σ : StateSetting} (rd : ActReads σ) (fuel : Nat) (dc : DeclaredCall σ) (nm : String → String)
     (result site : String) : Option (List (Act σ) × CallInfo σ) :=
   let parts? : Option (List (String × List (Act σ) × String × Bool)) :=
-    dc.args.mapM fun (n, a) =>
-      (atomActs rd (nm s!"argument {n}") fuel a).map fun (acts, v) => (n, acts, v, isBorrowAtom a)
+    dc.args.mapM fun (n, a) => do
+      let ty ← dc.decl.ctx.params.lookup n
+      let (acts, v) ← atomActs rd (nm s!"argument {n}") fuel a
+      return (n, acts, v, (σ.referent ty).isSome)
   parts?.map fun parts =>
     (parts.flatMap (·.2.1),
      ({ callee := dc.callee, contract := dc.decl.contract,
@@ -285,8 +282,49 @@ def callInfoOf {σ : StateSetting} (rd : ActReads σ) (fuel : Nat) (dc : Declare
 
 /-! ## Roots the code knows -/
 
+/-- The statement positions of a function's body, each before the positions
+in its own blocks. -/
+def fnPositions (f : SourceFn) : List SPos :=
+  positionsIn ((f.body.map (·.tokens.length)).sum + 1) f.body []
+
+/-- A whole borrow names its root directly. An alias or a borrow of
+the whole referent names the target of the earlier binding, resolved
+in the scope of this initializer [REF-1]. -/
+private def localReferent (f : SourceFn) (positions : List SPos) (r : String)
+    (through : SPos → String → Option String) : Option String :=
+  positions.findSome? fun pos => do
+    let s := (← stmtAt f.body pos).stmt
+    guard (s.prod == "let_stmt")
+    let _ :: .leaf x :: _ := s.kids | none
+    guard (binderName x.text pos == r)
+    let rhs ← s.kids.find? (·.prod == "ordinary_let_rhs")
+    let e ← rhs.kids.find? (·.prod == "expr")
+    let [.node "atom" [a]] := e.kids | none
+    let (borrow, p) := match a with
+      | .node "borrow_expr" [_, p] => (true, p)
+      | _ => (false, a)
+    let .node "place" (.node "pbase" [.leaf y] :: steps) := p | none
+    let root ← (scopeAt f pos).lookup y.text
+    match borrow, steps with
+    | true, [] => some root
+    | false, [] => through pos root
+    | true, [s] => if isReferentStep s then through pos root else none
+    | _, _ => none
+
+/-- An assignment to a reference variable can change its target.
+A write through it changes only the contents [REF-1, STATE-3]. -/
+private def rebindsRoot (f : SourceFn) (positions : List SPos) (r : String) : Bool :=
+  positions.any fun pos =>
+    match stmtAt f.body pos with
+    | some s =>
+      s.stmt.prod == "set_stmt" &&
+        match (s.stmt.kids.find? (·.prod == "place")).map Tree.kids with
+        | some [.node "pbase" [.leaf x]] => (scopeAt f pos).lookup x.text == some r
+        | _ => false
+    | none => false
+
 /-- The reference bindings in scope at a position whose referent root the
-code knows: each reference parameter, whose referent is the root `x^`
+code introduces separately: each reference parameter, whose referent is the root `x^`
 [STATE-6], and the binding of each atomic statement whose block holds the
 position, whose referent is the statement's state, a root of its own
 [STATE-3]. -/
@@ -301,6 +339,18 @@ def staticRefs (f : SourceFn) (pos : SPos) : List (String × String) :=
             (b, referentName b)
         else []
       | none => []
+
+/-- Each alias follows a strictly earlier declaration. There are at most
+as many local links as statements, then a parameter or atomic binding.
+An initial target is usable only if every holder on the path is stable. -/
+def referentAt (f : SourceFn) (pos : SPos) (r : String) : Option String :=
+  let positions := fnPositions f
+  let rec resolve : Nat → SPos → String → Option String
+    | 0, _, _ => none
+    | n + 1, atPos, root =>
+      if rebindsRoot f positions root then none
+      else (staticRefs f atPos).lookup root <|> localReferent f positions root (resolve n)
+  resolve (positions.length + 1) pos r
 
 /-- The binding a root reached through a reference is the referent of: the
 binding `x` of a root `x^` (`referentName`), a reference parameter or an

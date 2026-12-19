@@ -107,6 +107,10 @@ Chapter 6 erases derived calls, types and access uses before judging each module
 L3 checks advertised prelude types against fixed declarations and Run. It admits extra classes only for constructors and built-in bounds. A fixed prelude enum must declare each extra variant.
 - rejected: an agent proposed requiring evidence that the toolchain's prelude classes agree with the language declarations; the architect rejected it for the owner, because each user of the module theorem would carry that premise through to the safety proof.
 
+### decision l3-successful-roots-are-proved-in-seven-parts
+L3's successful root types have one item for the model corrections, six shared statements and their composition, and one item for each proof, using the other statements only as premises.
+- rejected: an agent proposed merging the corrections and all six proofs together; the architect rejected it for the owner, because the corrections would wait for the longest proof while other proofs could still rely on definitions with counterexamples.
+
 ### decision lean-entry-walks-report-unfinished
 The Lean model passes fuel separately to entry walks, and both `check` and `composes` return `unfinished` without a verdict when a required walk does not finish.
 - rejected: an agent proposed well-founded walks under a structural bound from chapter 6, proved never to cut a walk after module checks pass; the architect rejected it for the owner, because chapter 6 would also state a rank bound and each of three walks would need a bound and a termination proof.
@@ -126,9 +130,14 @@ L3 piece 14 joins five parts through their statements as premises, covering the 
 - rejected: an agent proposed one item for all instance checks; the architect rejected it for the owner, because the corrections and shared statements would wait for the last proof, and one review would have to cover all nine parts.
 
 ### decision l3-piece-2-is-proved-in-four-parts
-Part L3's piece 2, the expanded arguments, is proved in four items: the corrections, nested function actuals with the concrete key, the laws, and the checks that close `ExpandedArguments`.
+Part L3's piece 2 covers the corrections, nested function actuals with the concrete key, the laws, and the checks that close `ExpandedArguments`, in four parts.
 - rejected: an agent proposed the corrections and the nested function actuals as one item and all the proofs as another; the architect rejected it for the owner, because that item, about 3,500 to 7,000 lines, would be the longest, and its two proofs neither written at once nor reviewed apart.
 - rejected: an agent proposed piece 2 as one item; the architect rejected it for the owner, because the corrections would reach main only with every proof, while the other pieces prove against statements that do not hold.
+
+### decision l3-binding-and-application-checks-in-five-items
+Shared fixes and composition let the proofs of binding cycles, reports and origins, and expansion existence proceed in parallel. The kinds and scope proof joins them to close `ExpandedArguments`.
+- replaced: one item for all the checks was on main; the architect changed it for the owner, because the model and statement corrections would wait for every proof and a single review would cover all the independent proofs.
+- rejected: an agent proposed three items for the checks, combining cycles with reports and expansion with kinds and scope; the architect rejected it for the owner, because each pair would have to wait for its longer proof before either could merge.
 
 ### decision lean-instance-key-is-taken-up-to-nominal-function-arguments
 Part L3's instance key and nominal checks identify two instances that differ only in function arguments their nominal arguments write, as the model's types hold none.
@@ -273,6 +282,17 @@ The ordinary and join statements keep the member's launch through steps and nest
 ### decision member-prefix-proof-has-five-parts
 The finite-prefix proof has five parts, the interfaces and projections, restriction to earlier machines, member births, preservation by other strands and the induction.
 - replaced: one item for the entire prefix proof was on main; the architect changed it for the owner, because the interfaces would wait for all three independent machine proofs and their review would fall on one change.
+
+### decision second-whole-program-is-a-written-subscript-program
+The Lean model's second whole program is `op4-pos-subscript-bound-by-caller-requirement`, whose subscript through a reference needs the callee's requirement.
+- rejected: an agent proposed `tests/programs/ipv4_checksum.wf`; the architect rejected it for the owner, because the model stops at its first statement and needs constants, ranges and two window functions (data: `research/investigations/places-and-progress/SECOND-CASE.md`).
+- rejected: an agent proposed `tests/programs/heap_run.wf`; the architect rejected it for the owner, because the model stops at its first statement and needs two library functions, fields and lengths (data: `research/investigations/places-and-progress/SECOND-CASE.md`).
+
+### decision second-whole-program-proof-has-four-parts
+Statements join the second program's four parts, the case and interfaces, acceptance, the rows' run and, after a separate array layout repair, ownership of the lowered transcription.
+- rejected: an agent proposed proving ownership on the construct table's code; the architect rejected it for the owner, because that code realizes no program yet and ownership would wait for its repair (data: `research/investigations/places-and-progress/SECOND-CASE.md`).
+- rejected: an agent proposed one item doing all four parts in order; the architect rejected it for the owner, because the statements and interfaces would reach main only with every proof, delaying the work that uses them.
+- rejected: an agent proposed unifying the array layouts in the item introducing the statements; the architect rejected it for the owner, because the changes would overlap proofs in progress and delay both interfaces.
 
 ### decision first-concurrent-case-proofs-share-statements
 The Lean proof for `bound_context_block_end.wf` has thirteen parts and a composition that joins their results with coverage and the guarded division judgment.
@@ -443,3 +463,7 @@ Each arrival of the Lean model's symbolic code lists the values of its own its e
 ### decision lean-state-monitor-totals-are-recorded
 `lake exe runs` requires the state monitor's totals over the fragment's cases to equal a recorded list, and the arrivals it decides to equal the machine's.
 - rejected: an agent proposed keeping only the arrival check and showing the totals once in the pull request; the architect rejected it for the owner, because a change in what the monitor decides would go unnoticed, though later changes must copy new totals into the list.
+
+### decision prepared-lean-rows-prove-their-lookup
+The Lean case runner proves each lookup equals direct row construction for the full source point and actual activation, using an equality stored with each prepared row.
+- rejected: an agent proposed using a plain table with targeted checks and full case comparisons; the architect rejected it for the owner, because those checks cannot establish equality at points and activations the cases never reach.

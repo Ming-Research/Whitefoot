@@ -3015,6 +3015,60 @@ through 7 below describe the remaining proof obligations.
    access and at the finish. `RowComparison.compared` uses this result,
    so cannot supply it.
 
+#### Binding positions and prefix lookup (#1393)
+
+At `d3130cc73`, the theorem table marks `RowPrefixPositions` proved and
+`RowPrefixBindings` open. The latter asks for each source binder's record at
+its own write, the origin of every other binding record, and agreement of
+the reference lookups at every event boundary. `matchRefRecords` consumes
+the captures in order while skipping accesses, so its success alone
+supplies the order of the records but gives them no access ordinals.
+`RowPrefix.same_cut` identifies the actual records at each cut.
+
+The [proof check on `fc621f94a`](https://github.com/Ming-Research/Whitefoot/actions/runs/49818053870/job/153492595968)
+ran the checks in `Fixtures/OwnershipTesting.lean` over machine executions.
+In all three rebinding rows the final target is `y`. The lookup after the
+first write gives `x` for the ordinary row, `y` when the final target is
+written twice, and no binding when the first write records no reference.
+The last two rows fail the record match even though the final-store check
+passes. In the payload selection, the first write is already visible at
+the cut before the second, and neither captured selection's snapshot has
+that binding. Both records name the expected fields, and the step realizes
+its node. These cases check the distinction between the records and the
+final store, and between a selection's entry and its writes.
+
+The proof uses #1337's address typing to exclude an ordinary edit of a
+reference binding. That leaves the direct writes in the node's binding
+batches as the possible source-record positions. Their ordinals contain
+the actual source-record ordinals as a sublist. The successful match
+gives both lists the same length, even when successive events bind the
+same name. Filtering that alignment at a cut gives the records to fold
+for lookup. Formation extends the selection supplied by that lookup
+through the checked steps, preserving the ordered elements and the
+base of an empty range.
+
+#### Range preparation control (#1394)
+
+`rangePreparations` in
+`proof/Fixtures/OwnershipTargets.lean` reads the machine store after each
+of four preparations that reuse one temporary. The unmodified row has
+`heldWellFormed` at all four cuts. Writing the same slot twice in the third
+preparation gives `[true, true, false, true]`, while the final handoff and
+exit agree with the unmodified run. The realization check reports the
+changed row at function 1 node 4. The empty-range base and reversed-slot
+controls keep `heldWellFormed` at all four cuts, but changing either
+selection also fails realization. The
+[proof check on `2ff232077`](https://github.com/Ming-Research/Whitefoot/actions/runs/49814510344/job/153480100678)
+passed these expectations. These executions exercise the model's checks.
+
+`RowPrefixReferences` is proved by strong induction on the number of
+completed accesses. Each cut derives the unchanged entry selections and
+`heldWellFormed` from the preceding access and the facts at the cuts where
+its references were formed, so the final store's frame invariant is not a
+premise. A temporary's write is tied to its own preparation batch, which
+keeps a later write to the same temporary from hiding an earlier wrong
+selection.
+
 #### A wrapped last slot inside a row (#1395)
 
 The `wrappedTake` fixture in `proof/Fixtures/OwnershipTargets.lean` puts a
