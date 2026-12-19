@@ -32,7 +32,6 @@ jobs:
           WHITEFOOT_CHECK_TIMEOUT: 1500
         run: |
           mods=$(sed -n 's/^import //p' proof/Whitefoot/OwnProofs/CallSteps.lean | tr '\n' ' ')
-          mods="$mods Whitefoot.OwnProofs.RowPrefixBindings"
           echo "imports: $mods"
           perl .github/run-check.pl tmp-callsteps-imports bash -c "cd proof && lake build $mods"
       - name: Elaborate CallSteps with every error printed
@@ -48,3 +47,8 @@ jobs:
           grep -n ': error:' "$RUNNER_TEMP/out.txt" | cut -c1-260
           echo '----- full output -----'
           cat "$RUNNER_TEMP/out.txt"
+      - name: Build the module the capture-name lemmas moved from
+        if: always()
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 1500
+        run: perl .github/run-check.pl tmp-rowprefix-build bash -c 'cd proof && lake build Whitefoot.OwnProofs.RowPrefixBindings'
