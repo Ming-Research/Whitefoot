@@ -7,11 +7,6 @@ namespace L3
 
 open Modules (DeclRef Site TyW Inst)
 
-def boundaryScope (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) :
-    DeclRef → Option NameScope
-  | .decl m n => inventoryScope pr l3 p m n (· == .func)
-  | .prel _ => none
-
 def functionHeader (sc : NameScope) : DeclRef → Option (List Kind)
   | .decl m n => (boundaryScope sc.pr sc.l3 sc.p (.decl m n)).map header
   | .prel n =>

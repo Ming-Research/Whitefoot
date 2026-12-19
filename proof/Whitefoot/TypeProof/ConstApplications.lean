@@ -60,7 +60,7 @@ theorem constApplicationSources_of_parts (expansions : ConstApplicationExpansion
 
 example (expansions : ConstApplicationExpansions) (positions : ConstApplicationPositions)
     (receivers : ConstApplicationReceivers) (verdicts : ModuleVerdictSources)
-    (once : InventoryConditionsGiveOnce) (written : ∀ e : EntryCase, WrittenValues e.pr e.l3 e.p) :
+    (once : InventoryConditionsGiveOnce) (written : WrittenConstsEvaluate) :
     EntryConstChecks :=
   entryConstChecks_of (constApplicationSources_of_parts expansions positions receivers)
     verdicts once written

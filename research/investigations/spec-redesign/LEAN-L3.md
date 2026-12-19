@@ -306,12 +306,13 @@ The table assigns the 41 original statements and 17 additional statements
 registered as open in `proof/Whitefoot/theorems.txt`, #1061's five
 statements of parts 13a to 13e, the five statements of piece 11's parts
 3 to 7 and the three premises of part 4 in `TypeProof/Sources.lean`,
-and the four new statements of piece
-14's parts 2 to 5 in `TypeProof/Closure.lean`. Piece 11 is proved in seven
-parts in the rows of #1059 and #1267 to #1272. Part 4 has four items,
+the six statements of part 7 in `TypeProof/Roots.lean`, and the four new
+statements of piece 14's parts 2 to 5 in `TypeProof/Closure.lean`.
+Piece 11 has seven parts (#1059 and #1267 to #1272). Part 4 has four items,
 [the module verdicts and their three premises](#module-verdicts-and-source-records-1269).
-The row for each part records the statements it takes from other pieces
-or parts. Piece 13 takes `ViewOf` and `Entry` as hypotheses
+[Part 7](#successful-roots-1272) has seven items. The row for each part
+records the statements it takes from other pieces or parts.
+Piece 13 takes `ViewOf` and `Entry` as hypotheses
 (`successors_of_view`), which piece 11's parts 6 (#1271) and 4 (#1269)
 supply, so its row names piece 11 as a whole.
 
@@ -335,9 +336,9 @@ supply, so its row names piece 11 as a whole.
 | 11 #1327 | `ModuleReports.lean`, `ReportModules.lean`, `ReportStages.lean` | Part 4b, `moduleReportSources`, including original TYPE-9 checks | No formation or resolution premise |
 | 11 #1328 | `InitializerValues.lean`, `ModuleResolution.lean` | Part 4c, `moduleResolutionSources_of_inventory` gives `ModuleResolutionSources` | `InventoryConditionsGiveOnce` of 10 |
 | 11 field types | `ModuleFields.lean` | Part 4d, `ModuleFieldSources`, field application and scope given the original reports and `ArgumentsPass` | Written expansion and argument type clauses of 2, 10, `NoReferenceStored` (#1267) |
-| 11 #1270 | `ScopeTypes.lean` | Part 5: `ScopeTypeSources` | 2, 5, 6, 9, 10, `ModuleVerdictSources`, `ModuleReportSources` |
-| 11 #1271 | `Views.lean` | Part 6: `ViewSources`, the encoder and `ViewOf` | 2, 9, 10, `ModuleVerdictSources`, `ScopeTypeSources`; part 1's `TypingFillsView` and `L3.valueType_iff` as merged lemmas |
-| 11 #1272 | `Roots.lean` | Part 7: `SuccessfulRootsHold`, whose statement takes `ViewOf` as a hypothesis | 6, 16 |
+| 11 #1270 | `ScopeTypes.lean` | Part 5: `ScopeTypeSources` under the [external result condition](#successful-roots-1272) | 2, 5, 6, 9, 10, `ModuleVerdictSources`, `ModuleReportSources` |
+| 11 #1271 | `Views.lean` | Part 6: `ViewSources`, one encoder and `ViewOf` under the same input condition | 2, 9, 10, `ModuleVerdictSources`, `ScopeTypeSources` and part 1's merged lemmas `TypingFillsView` and `L3.valueType_iff` |
+| 11 #1272 | `Roots.lean` | Part 7, first item. Repair the judgments, state the input conditions and prove the implication to `SuccessfulRootsHold` given the [six statements](#successful-roots-1272) | The six statements of part 7 |
 | 12 #1060 | `Graph.lean` | `WrittenEdges` gives the complete ordered FN-6 graph and its decision including rejection sites | 2, 9, 10 |
 | 13 #1061 | `Instances.lean` | Corrections, `Successors` from `ViewOf` (`successors_of_view`), `typedUnitOk`, and the statements of parts 13a to 13e ([Instance finiteness](#instance-finiteness-1061)) | 11 |
 | 13a to 13e | [Instance finiteness](#instance-finiteness-1061) | `WrittenCyclesStayInModule`, `WrittenUsesFinite`, `GeneratedFinite`, `CallsCovered`, `PartTypesFromFields` | 2, 10, 12, L13 |
@@ -370,9 +371,11 @@ The shared files imported by `Interface.lean` divide the remaining work.
 - `Domains.lean` separates the declaration, application, scope and
   storage conditions. `InventorySources` supplies unique lookup from
   the selected module verdicts. `TypedViewSources` supplies `Formed` and
-  `PassesFN6` (#1269) and `ScopeTypes` (#1270), and gives `SuccessfulRoots`
-  (#1272) after `EntrySuccess` for the whole selected entry. The capability and placement
-  decisions can still reject an argument. Layout existence requires a concrete
+  `PassesFN6` (#1269). Under the external result condition it gives
+  `ScopeTypes` (#1270) and `ViewOf` (#1271), and with `EntrySuccess`
+  for the whole selected entry it gives `SuccessfulRoots` (part 7).
+  The capability and placement decisions can still reject an argument.
+  Layout existence requires a concrete
   storage demand with no cycle below it. For TYPE-2 #1064 follows a
   prefix to a returning instance. Only the cycle contributes candidates
   for the report. Resolve the written type in the field's own record
@@ -989,6 +992,8 @@ walks for every entry in that list.
 
 `AcceptedClosureEnds` and `ActualEntryChecks` separate a common sufficient
 fuel for all selected entries from `EntryCoverage` at each completed fuel.
+Both walks use the typed view under the
+[external result condition](#successful-roots-1272).
 The existence proof uses TYPE-12 rows. `ModulesPass` supplies the bound
 unit, and `InstancesFinite` supplies finite sets of reachable functions
 and needed nominals. Only the bounds on their walks require those sets.
@@ -1417,24 +1422,22 @@ Two statements hold as written.
 absence of a rejection at each original question from `ModulesPass`.
 Interpreting that answer takes piece 6's `PlacementDecides`.
 
-`SuccessfulRoots` asks each type root of a successful entry to be `Stored`
-and not `CyclicBelow`, which takes piece 6's placement decision and
-piece 16's layout cycle statements. Piece 16 takes premises from 13, and
-13 from 11. Taking 16 as a premise of 11 would leave the composition to
-check that no statement of 11 that 13 uses needs 16 (inferred from the
-table; not checked statement by statement). Proved after 16, beside
-`ViewOf`, the question does not arise.
+`SuccessfulRoots` asks each type root of a successful entry to be `Stored`,
+`Concrete` and free of cycles throughout layout descent. The original
+estimate counted the decisions in pieces 6 and 16. The
+[study of part 7](#successful-roots-1272) below revises that estimate
+and separates the premises of the cycle argument from its conclusion.
 
-`TypedViewSources` follows from five statements, each of one part:
-- entry independence;
+`TypedViewSources` follows from five statements, one per part.
+
+- entry independence
 - what the module verdicts give (`Formed`, `PassesFN6`, `Regular` and
-  the entry facts);
-- `ScopeTypes`;
-- `ViewOf` with its encoder;
-- `SuccessfulRoots` given `ViewOf`.
+  the entry facts)
+- `ScopeTypes` under the external result condition
+- `ViewOf` with its encoder under the same condition
+- `SuccessfulRoots` given `ViewOf` and that condition
 
-An implication proves it from the five, with the same encoder, so its
-meaning need not change.
+The implication uses the same encoder for the last two statements.
 
 Estimated sizes, in lines of Lean, guessed from the model functions each
 proof must follow and not measured:
@@ -1447,11 +1450,11 @@ proof must follow and not measured:
 | what the module verdicts give | 800 to 1,500 |
 | `ScopeTypes` | 1,500 to 2,500 |
 | `ViewOf` | 2,000 to 4,000 |
-| `SuccessfulRoots` | 800 to 1,500 |
+| `SuccessfulRoots` (original estimate, superseded below) | 800 to 1,500 |
 
-The architect chose seven parts for the owner, each an item: part 1 (#1059)
-and parts 2 to 7 (#1267 to #1272), whose rows the
-[statement map](#statement-and-file-map) gives. Part 1 keeps both trial
+The architect chose seven parts for the owner. The
+[statement map](#statement-and-file-map) gives part 1 (#1059) and
+parts 2 to 7 (#1267 to #1272). Part 1 keeps both trial
 repairs. It writes the body of every function of `Fixtures/Modules.lean`,
 `Fixtures/ModuleLocality.lean` and `Fixtures/TypeInterface.lean` as
 statements transcribed from its case, so no fixture writes a view's calls or
@@ -1874,6 +1877,392 @@ silently lose inputs. A theorem about successful conversions alone would
 therefore also need coverage of the derived inputs. The separate module
 proofs in the preceding section remain necessary.
 
+### Successful roots (#1272)
+
+The question is whether the verdicts that `EntrySuccess` reads imply
+`Stored` and absence of a layout cycle for every `TypeRoot`. Check a
+value which no binding receives, a result supplied by the operation
+table and a field reached only after substitution. A root with a refused
+part, a nonliteral const argument after substitution, or a reachable
+returning layout path rules out the corresponding implication. The
+premises to check separately are module acceptance, the correspondence
+of the typed view and the coverage of the entry's requests.
+
+[`proof` run 49676526360](https://github.com/Ming-Research/Whitefoot/actions/runs/49676526360)
+passed all the probes at [`66810b7ba`](https://github.com/Ming-Research/Whitefoot/blob/66810b7ba24c29c398e119f574f642aa04846297/proof/Fixtures/RootsProbe.lean)
+after #1050's changes to argument expansion, instance keys and TYPE-8.
+The linked revision preserves the probes. The guards describing an
+incorrect acceptance would fail after the model is corrected.
+
+**Unbound results.** At `bd38e8caf`,
+[`proof` run 49672627814](https://github.com/Ming-Research/Whitefoot/actions/runs/49672627814)
+passed the guards in `proof/Fixtures/RootsProbe.lean`. They check L13's
+verdict with the function check, membership in the typed view and the
+refused placement. These are executable witnesses, not Lean proofs of
+the quantified encoder and view premises.
+
+| Expression in main | Owned type in the view | Refusal |
+| --- | --- | --- |
+| match on `None<Array<u8>>()` with no binders | `Option<Array<u8>>` | payload field |
+| `slots_new::<Array<u8>, 4>();` | `Slots<Array<u8>, 4>` | element |
+| `cvt::<Option<Array<u8>>>(x);` under the fixture table | `Option<Array<u8>>` | payload field |
+| `iadd(a, a);` with a supplied run result | run of bytes | every place |
+
+All four verdicts were accept. The first two use PRE-1's declarations
+(`spec/next/kernel-appendix.md`, lines 76–79 and 125). TYPE-9 judges the
+place of the type argument even when the enum holds no payload or the
+window is empty. The runtime-capacity array takes only cell content
+(TYPE-12). For any proposed place of the containing type, the same
+`placeStepTys` step followed by `PlaceReach.refl` disproves
+`PlacementHolds` (`Judgments.lean`). The types contain no program
+nominal. In `Chapter6.lean`, `valueTypes` includes those results but
+`type9Questions` and the instance placement check read only fields or
+`fnPlaces`. The instance check also skips placement for an empty
+argument vector. The check of a program nominal in `nominalFaults`
+cannot cover PRE-1's own forms.
+
+The last two cases test a different boundary. OP-17's conversions name
+two numeric types (`spec/next/kernel-spec.md`, lines 1465–1471).
+`Fixtures/Modules.lean` gives the last written type for a conversion.
+`L3Params.opResult` in `Names.lean` permits an arbitrary result, which
+`callTy` and the infix branch of `exprTy` take as owned. Neither example
+establishes that an actual OP-17 row gives such a result.
+
+**Layout controls.** In the same run, the field `Box<R<B, B>>` in
+`R<A, B>` and the field `Box<R<N + 0>>` in `R<const N: u64>` were
+refused by FN-6. With `P<T>` storing `T`, a field `P<G<T>>` in `G<T>`
+was refused by TYPE-2. This last path enters a parameter of the
+intermediate declaration, yet returns to the open instance of `G`.
+
+**Instance and view probes.** At `251a27955`,
+[`proof` run 49674602130](https://github.com/Ming-Research/Whitefoot/actions/runs/49674602130)
+passed the following additional guards in the same file.
+
+* Asking `judgeType9` about the immediate parts of the first three
+  results, each at the place `placeStepTys` gives it, produced TYPE-9.
+  Replacing the element in the second call by `Box<Array<u8>>` gave
+  acceptance both for the program and for these questions. The array
+  now takes the content of a cell. This tests a way to check the
+  missing positions without treating the whole intermediate as a binding.
+* Giving the operation in the fourth case the result
+  `Slots<u8, 1 / 0>` gave acceptance and passed placement at a result.
+  The operation survived `AtInstance`. No written const slot supplies it.
+  `CArg.closed` in `TypeArguments.lean` excludes parameters but allows
+  both operations and names. Even `CArg.isValue` in `Chapter6.lean`
+  admits this operation. Neither test entails the literal clause of
+  `Concrete`.
+* With the ordinary fixture table, `slots_new::<u8, 1 + 2>();` passed.
+  `typesOf` at the entry contains the type with the sum and lacks the
+  type with capacity 3. `AtInstance` gives the latter. This contradicts
+  the correspondence required of the root key in `ViewOf` (#1271).
+  `EncodingFaithful` fixes that key even before choosing an encoder.
+  `Modules.substTy` in `Modules/Composition.lean` replaces parameter
+  tokens, whereas `CArg.subst` in `Types.lean` evaluates the sum. This
+  case tests the premise, not the conclusion under that premise.
+* Take `struct R<T> { next: R<u8>; }` and call
+  `slots_new::<R<u8>, 1>();` in main. The program passed, the result was
+  in the view and the demand for `R<u8>` gave no nominal faults.
+  `layoutStepTys` takes `R<T>` to `R<u8>` and the latter to itself.
+  `layoutCycles` finds the latter's return in one step.
+  `decideLayoutCycle` finds no return to `R<T>`. This is exactly the
+  distinction in `LayoutCyclesBelow` (#1064). In `Chapter6.lean`,
+  `layoutCycleFaults` asks for a return to the open type. With
+  `Box<R<u8>>` for the field, the program also passed, the box had no
+  layout successor and the closed type had no detected return. TYPE-2
+  condition 4 requires rejection of the first field alone. The earlier
+  [walk comparison](#a-path-a-row-and-an-instance) covers the separate
+  problem of the bound on returning paths.
+
+**A signature without a body.** At `1e52908f8`,
+[`proof` run 49675535925](https://github.com/Ming-Research/Whitefoot/actions/runs/49675535925)
+passed the guards for `usesMaker`. A public function with a const
+parameter `n: u64` returns `Slots<u8, n - 1>`. Its definition is pending.
+Main binds the call's result. At 0 the run visits the function with that
+argument and reports nothing. The type in main retains `0 - 1` even under
+`AtInstance`. Applying `constQuestions` to the declaration itself gives
+CONST-1. At 1 the same judgment gives no fault and main has capacity 0.
+The whole program at 0 is rejected by MOD-8.
+
+`EntrySuccess` in `TypeProof/Sources.lean` reads the instance reports.
+`entryConditions` in `Modules/Composition.lean` lists pending declarations
+separately. `chapter6InstanceCheck` returns no errors when `definitionOf`
+finds no body, and `CheckedAt` in `TypeProof/Execution.lean` explicitly
+requires that result. `Inferred.signature` can lead to a program
+nominal's check but `Slots` itself has no such request. Checking the
+available signature at the instance would preserve the separate MOD-8
+requirement and the ability to check a module against an interface alone.
+
+**Which inspection found the refusal.**
+[`proof` run 49681103726](https://github.com/Ming-Research/Whitefoot/actions/runs/49681103726)
+passed the [separate placement probes at `e407697ad`](https://github.com/Ming-Research/Whitefoot/blob/e407697ad6e877173d86a7f193ff4ba3056d2b2b/proof/Fixtures/PlacementInputsProbe.lean).
+In `Modules/Composition.lean`, `check` and `composes` return a module
+error before asking the entry's conditions. The two observations below
+are therefore needed even when the whole program is rejected.
+
+* For the unbound `None` and `slots_new` results above, both
+  `moduleStaged` and the direct `chapter6InstanceCheck` on `main` with
+  empty arguments returned no errors. The boxed element passed both
+  checks too. After repair each negative case should give one TYPE-9
+  from each check in isolation, and the boxed case none.
+* In `Fixtures/TypeInterface.lean`'s `fieldProbe`, `main` binds
+  `Slots<Holder<Paged<u64>>, 1>`. The first row of `runEntry.checked`
+  gave no function report and exactly one nominal report. Applying
+  `instQuestions` to the binding at empty arguments gave a TYPE-9
+  refusal of `Paged<u64>` at the field. Putting the pages in a box
+  cleared both the binding question and the nominal report.
+
+Keep one ordered TYPE-9 decision per declaration or function inspection
+for its placement questions. The binding and intermediate paths can
+lead to the same refusal. In particular a call can occur in both
+`StmtW.exprs` and `StmtW.calls` (`Generics.lean`). A second report
+from the same function for that occurrence adds no information.
+The scheduled nominal inspection has a different obligation.
+`CheckedReports` in `TypeProof/Execution.lean` requires the reports of
+each inspection separately. In the unboxed case check one function
+report and one nominal report, then check that `entryConditions` keeps
+them in that order. Preserve the nominal key, field site 20–21,
+request site 40–80, requesting function, payload and repair.
+
+**A pending signature with a type parameter.** The same run tried
+`make<T>()` returning `T` with no body and a caller discarding its
+result. The closure visited the precise instance in each case. The
+direct instance check returned no reports for either actual, while
+the signature's `fnPlaces` substituted through `instQuestions` refused
+`Array<u8>` at the result with only cell content admitted and accepted
+`Box<Array<u8>>`. Both compositions reported MOD-8. Check the reached
+instance itself for TYPE-9 and the pending declarations independently
+for MOD-8. The earlier numeric example alone could pass after a repair
+that evaluated consts and still omitted result placement.
+
+**External results before entry success.**
+[`proof` run 49679597707](https://github.com/Ming-Research/Whitefoot/actions/runs/49679597707)
+passed the [guards at `ca5e857b7`](https://github.com/Ming-Research/Whitefoot/blob/ca5e857b72d819619ac89a0f7f2faa4b8be75012/proof/Fixtures/RootInputsProbe.lean).
+The module judgments gave no errors even before selection and the
+fixture check accepted each program. Each altered result occurred in
+both `valueTypes` and the entry's `typesOf`. The source was fixed within
+each pair.
+
+| Use | Result supplied | Consequence |
+| --- | --- | --- |
+| `imin(1_u8, 2_u8)` | type parameter 0 | The enclosing function has zero binders. |
+| Same call | the program struct `Hidden` | No written use supplies this nominal. |
+| `slots_new::<u8, 4>()` | a prelude signature returning `Hidden` | The nominal is absent even from the actual arguments. |
+
+With the ordinary inputs the first call selects `u8` by `opRowType`
+and none of the three altered results occurs. As a positive control,
+`slots_new::<Hidden, 4>()` with the ordinary signature passes and
+supplies `Slots<Hidden, 4>`. The difference is the origin of `Hidden`.
+
+The implications for the statements follow by reading their definitions.
+`L3.valueType_iff` connects the first observation to `ScopeTypes`.
+`Scoped` in `TypeProof/Domains.lean` would require `0 < 0`. In the other
+two cases `ViewOf` requires a `Needed` witness for `Hidden`. In
+`TypeProof/Dependencies.lean` the entry has empty arguments, neither
+call names a source function, and the standard exit call, written
+types, constant sources and fields supply no use of this struct.
+`Requested.nested` needs a parent request. Neither a supplied scalar
+result nor a fabricated prelude result is a source of requests.
+The guards check the data in these examples. They do not decide the
+quantified propositions.
+
+The merge at `f3e6fb983` restricts independent `prelExtra` candidates
+in `Names.lean` to constructors and built-in bounds. All entries in
+`l3Fixture.prelExtra` already have those domains. The change leaves
+the two result inputs and their uses in `Typing.lean` unchanged.
+
+**Division of part 7.** The architect chose seven items (answer 1 to
+`split` on #1272). The first, #1272, owns the placement and pending
+signature corrections, their regression cases, the conditions on external
+results, six shared statements and one proof by composition. #1064 owns
+the walk and report for the reset field. #1271 owns the agreement of the
+recorded sum with its evaluated instance. Both examples above remain
+evidence for those items.
+
+**Placement and receiver counterexamples.** The guards in
+`proof/Fixtures/Roots.lean` failed at [`739d90726`](https://github.com/Ming-Research/Whitefoot/actions/runs/49693778368/job/153073809750).
+Moving `b.inner` out of a `Box<Array<u8>>` into the value parameter of
+`box_new` gave no report. The result's cell can hold the array, but the
+move's destination cannot. With `Box<Array<u8>>` and `Array<u8>` as the
+two arguments of `Ok` or of a function returning `Slots<B, 4>`, the
+refusal named the first argument (105–119). The second (121–130)
+supplies the Err payload or the element. Both forms of exchange gave
+their own report before the earlier invalid element in the same body.
+The placement questions now follow the destination of each move and
+the binder positions in result templates, and include both exchanges
+in the declaration's selection of its first refusal.
+
+The [bound result and field probes at `9292577ba`](https://github.com/Ming-Research/Whitefoot/actions/runs/49729153416/job/153190838925)
+failed five guards. Binding the result of `slots_new::<Array<u8>, 4>()`
+lost the written argument at 812–827 in the module, instance and whole
+program reports. The binding now traces the supplying argument through
+the result template too [TYPE-9, DIAG-1]. In `Pair<T>`, a field of type
+`Holder<T, fn swap::<T>>` stores no `T`. The direct nominal check and
+the scheduled visit both missed the exchange operand after substituting
+`Array<u8>`. Read the written exchange in the declaring scope and apply
+the same type and const substitution as for fields [FN-2, TYPE-9].
+The visit key can still erase function arguments. The two boxed controls
+passed in the original run.
+
+The [payload and interface probes at `d264465c7`](https://github.com/Ming-Research/Whitefoot/actions/runs/49744025845/job/153239242344)
+failed twelve guards. Seven lost the argument of a binding in a
+`Some` or `Err` arm or after propagating the result of `make<T>() -> T`.
+Trace each variant and field through the open result. When one parameter
+supplies the whole enum, its argument also supplies the projected value.
+Five guards concerned two introductions of `I<T, n>` after an unrelated
+type and const parameter. Both functions and nominals missed the
+`swap::<T>` in the member signature. Resolve the exchange in the
+interface and apply each introduction's forwarding before the instance
+substitution [FN-2, FN-3, TYPE-9]. The second exchange in each signature
+distinguishes `Slots<u8, 4>` from `Slots<u8, 6>`. The open declaration
+and the boxed controls passed in the original run.
+
+Replacing the type of the const parameter of `slots_new` with `unit`
+left `Slots<u8, 4>` in the view and produced no module fault. Its
+written argument had receiver `unit`, which has no integer range.
+`WrittenConstsEvaluate` therefore needs the shared input premise too.
+`ExternalResults` checks that the receiving types of const slots have
+integer ranges, including in introduced interfaces. It does not assume
+that the values fall within those ranges.
+
+In `TypeProof/Sources.lean`, keep `ValueType`, `TypeRoot`, `EntrySuccess`,
+`ScopeTypes`, `ViewOf` and the three conclusions of `SuccessfulRoots`.
+Give `ScopeTypeSources`, `ViewSources` and `SuccessfulRootsHold` one
+shared condition on the results supplied at uses of `opResult` and `prelSig` in
+`Typing.lean`. For an operation use the selected OP-17 result at its
+written types, operand types, inventory and bounds (`OpTable.lean`,
+`opRowType` for value rows). Test integer addition with `+` on two
+bytes, the spelling in `Ops.lean` (`Op.base`). The earlier `iadd` probe
+uses a fixture spelling, so its lookup alone cannot isolate a wrong
+result for a real row. For a PRE-1 signature allow its own type and
+const parameters. Require well-scoped applications and preservation
+of run-free types and literal arguments under valid substitution.
+Every program nominal in a substituted prelude result, at any depth,
+must come from an actual type argument. Express this locally by checking
+the result template before substitution for fixed heads and its own
+binders. The condition needs no knowledge of requests or reachability.
+This leaves the placement of every actual part to TYPE-9 and says nothing
+about layout paths. A fabricated row is a failure of the supplied table,
+with no new source diagnostic.
+
+Carry the premise through the corresponding clauses of `TypedViewSources`
+and `ActualEntryChecks` where the latter supplies the view and uses its
+roots. Leave `ModulesPass`, entry independence and the conclusions of
+`ModuleVerdictSources` independent of the supplied results' correctness.
+The encoder remains outside the quantification over programs.
+
+**Shared statements.** Each row below names a later item in order. Use
+one program and inventory, one faithful encoder and its `ViewOf`, and
+the same successful entry in every entry-specific conclusion. In the
+table, checks mean the actual questions at a recovered argument vector.
+Literal arguments include consts in nested type and function arguments
+before projection.
+
+| Item | Input from these items | Result available to the composition |
+| --- | --- | --- |
+| 2. Instance readback and placement | None | Recover the arguments and successful checks at a definition or available signature and at requested nominals. Each const expression checks its own inputs. For each concrete root give a place satisfying `PlacementHolds`. |
+| 3. Written const arguments | None | For a written position with literal substitutions and successful applicable source and instance checks, elaboration and substitution yield a literal agreeing with evaluation in the receiver's range. |
+| 4. Calls and requests | Checks from 2 and evaluation from 3 | The arguments of each reachable function and requested nominal have literal consts. |
+| 5. Evaluated values | 2–4 | Every `TypeRoot` is `Concrete`, including intermediate expressions, atoms and each call result. |
+| 6. Fields and layout descent | 2–4 and a concrete starting root | Project a written field use through substitution. Preserve concreteness and the witnesses for program nominals through layout descent, including zero steps. |
+| 7. Layout cycles | Field projection from 6 and a concrete starting root | Transfer a cycle below a root to one below an open program nominal and exclude it using `LayoutCyclesBelow` and the module verdicts. |
+
+State field projection independently of entry success so item 7 can use
+it at an open nominal. Item 4 starts with the empty entry vector and
+uses the silent checks from item 2 with the current literal arguments
+to apply item 3. Item 5 then discharges the premise of the placement conclusion
+of item 2. Pair that place with the descendant result of item 6 to
+obtain `Stored`, then add the root result of item 5 and the exclusion
+from item 7. Only this implication is proved in #1272. Keep the six
+statements open for their respective proofs and the eventual L3 join.
+
+**Proof routes for the six items.** These are proposed arguments.
+
+* Read the actual judgments on a reachable key. Relate the number of type
+  binders to the header's type positions and apply the last clause of
+  `EncodingFaithful` using `ViewOf` and `Declarations`. Keep the scope of
+  the declaration when moving between source and typed records. Prove
+  this locally. Using an entry coverage theorem that itself takes
+  `TypedViewSources` would be circular.
+* Check the places that the type of an owned intermediate gives to its
+  parts after substitution, including at the entry's empty argument
+  list. Keep the actual positions of parameters, bindings, results and
+  moves. With `PlacementDecides`, the absence of a refusal gives
+  `PlacementHolds` at each such position. For the existential at an
+  intermediate, combine admission of the outer row at some place with
+  the actual first steps of `PlaceReach`. A run admits no place. TYPE-8
+  checks written types. The operation and PRE-1 inputs must supply
+  scoped applications that preserve absence of runs and literal const
+  arguments when valid inputs are substituted. Keep placement and cycle
+  conclusions out of this condition. Filtering out intermediate results
+  would lose MOD-17's release roots.
+* Trace a const argument from its written position, including a forwarded
+  group, to the substitution in which it is evaluated. Use
+  `ConstArgumentSources` for coverage, CONST-2 for the value of a name
+  and `constQuestions` for the symbolic case. `WrittenReports` alone says
+  what happens on an error, and `ConstArgInRange` assumes the evaluator
+  returned a result. Both leave the case of no result open. Propagate
+  literal values along calls and nominal requests, including the field
+  case of `Requested.nested`. Then follow the sources of the values
+  enumerated by `ValueType`. `ScopeTypes` supplies scope and application.
+* Relate each elaborated program field to a written `Use` at its field
+  site. `ExpandedArguments` commutes projection with substitution.
+  Maintain a witness for every program nominal in the type and its
+  arguments. For a root these are `Needed` by `ViewOf`. In a substituted
+  field, a program nominal is inherited through an argument or supplied
+  by the field use. Apply the request's `nominalFaults` and retain the
+  witnesses for the next step. Induction on `Reach` gives the literal,
+  closed, applied and run-free conditions throughout layout descent,
+  including the initial type by reflexivity.
+* The same field argument works with `FieldGenerated` in place of
+  `Needed` for a nominal's open instance. Its formal vector is a seed.
+  `GeneratedFinite` (13c) gives finitely many such terms without a
+  call-target premise. Use the full vector to follow written uses and
+  project only for the type. Do not invert the erased instance key.
+  `PartTypesFromFields` (13e) as stated takes a concrete root and cannot
+  be applied to an open instance.
+
+The proposed cycle argument is structural induction on an applied
+type. A reachable cycle supplies an infinite walk by repeating the
+returning segment. For a program nominal, lift the walk to the open
+instance by commuting nonparameter layout steps with substitution.
+If the lifted walk reaches a parameter of the start, its actual argument
+has an infinite suffix, excluded by the induction hypothesis. A
+parameter of an intervening declaration can be traversed, as in the
+`P<G<T>>` control.
+
+An infinite walk unable to exit must visit infinitely many program
+nominals counting repetitions. In `Types.lean` and `Layout.lean`, fixed
+pairs terminate descent, a repeated element or the payload of `Option`
+or `Result` selects an argument, and the other fixed fields lead to
+acyclic fixed types. These cases also handle a nonprogram start. Some
+projected program instance therefore repeats by 13c. A shortest return
+between equal types has no internal repetition and supplies a
+`layoutCycles` witness at its length. This gives a cycle **below** the
+open instance. `LayoutCyclesBelow` must then yield a module fault,
+excluded by the module verdicts. The diagnostic and the walk that finds
+the cycle belong to #1064.
+
+**Size estimate.** These are guesses in lines of Lean, including the
+checks and their examples. The lower ends assume the record and scope
+correspondences can be shared. For scale, at `66810b7ba` the induction
+over reachable calls in `TypeProof/Calls.lean` occupies a file of 498
+lines and generation in `TypeProof/Generated.lean` one of 788 lines.
+Here the induction over calls must also carry evaluated const arguments
+and there is a separate induction over nominal requests. Following the
+sources of a value covers the most cases, including each form of call,
+locals of several scopes and the steps to a selected field.
+
+| Item in part 7 | Estimate |
+| --- | --- |
+| 1. Corrections, regression cases, statements and composition (#1272) | 400–800 |
+| 2. Instance readback and placement | 600–1,200 |
+| 3. Values of written const arguments | 800–1,500 |
+| 4. Substitution along calls and requests | 700–1,400 |
+| 5. Concrete types of evaluated values | 1,300–2,400 |
+| 6. Field projection and concrete layout descendants | 700–1,400 |
+| 7. Transfer of a layout cycle to an open instance | 900–1,700 |
+| Total | 5,400–10,400 |
+
 ### Instance finiteness (#1061)
 
 #1061 found four defects of the shared statements and the model, fixed
@@ -2254,8 +2643,10 @@ those proofs belong to #1043.
 * `entryConstChecksAt` also covers a reachable function whose signature
   has no body. `entryConstSuccess` projects the literal arguments and
   empty reports of that entry directly for each function and request.
-  Until the successful-root interface lands, `WrittenValues` states the
-  evaluation evidence for one program.
+  `entryConstChecks_of` takes the successful-root statement
+  `WrittenConstsEvaluate` and obtains `WrittenEvaluation` from that
+  program's module verdict and `ExternalResults`. The proof uses
+  `instanceScope` for the same selection as the executable check.
 
 **What may be shared.** The same run reported no failure in the
 `both` example. Two calls supply `Holder<fn act<Left>, 0>` and
@@ -2992,6 +3383,22 @@ the list that `operationTypes` returns after complete expansion.
 At `785dccaa0`, #766 checks the direct list inside `inferredArgs`
 after finding the signature. The direct exchange rejection here
 also covers the missing-signature control.
+
+Main `59404adc8` contains #1272. Its merge here keeps
+`L3.inventoryScope` in `Declarations.lean`, beside the construction
+header that reads it, and #1272's `boundaryScope` and `instanceScope`
+in `Chapter6.lean`. `externalAt` in `TypeProof/Sources.lean` now
+compares the supplier with the operation row at the list `callTy`
+passes, the result of `operationTypes` on a complete expansion. Where
+that list is absent, `callTy` asks the supplier nothing, so the premise
+has nothing to check. The filtered list could name types `callTy` never
+passes: for `cvt::<u8, Missing>` it kept `[u8]`, while `callTy` passes
+no list. The exchange's TYPE-9 placement question now comes from
+`intermediateQuestions` in `Chapter6.lean`. It is still asked when
+OP-10 rejects written arguments on a direct `swap`, as a separate
+question about the operand's type. The example after
+`constApplicationSources_of_parts` takes #1272's `WrittenConstsEvaluate`
+in place of the removed `WrittenValues`.
 
 #### Obligations of the three subsequent proofs
 
