@@ -5340,10 +5340,13 @@ written once, and a final `..` covers every field it does not write; a
 repeated field name, or a missing one with no `..`, is a hard error
 [GRAM-10, OWN-13]. `holderSplit` destructures `h: Holder`, whose one field is
 a box, into the binders `bs`, covering the fields `cov`, and `ebArm` selects
-variant 0 of `e: EB`, which holds a box, in the same way. Binding the field
-or covering it is a program L3 types, and meets every premise; binding it
-twice, leaving it neither bound nor covered, or binding and covering it is
-not, and a premise refuses it. -/
+variant 0 of `e: EB`, which holds a box, in the same way, and `handleSplit`
+destructures a box and a handle. Binding a field or covering it is a program
+L3 types, and meets every premise; binding it twice, leaving it neither bound
+nor covered, or binding and covering it is not. `armFieldsTyped` asks of
+neither, so such a list can meet every premise of `RealizesProgram`; no
+statement then fails, and where it loses or repeats a handle, the release
+statement's step premise `RowsKeepHandles` does. -/
 
 /-- `h: Holder` destructured into `bs`, covering `cov`. -/
 def holderSplit (bs : List (String × Nat)) (cov : List Nat) : Lowered :=
@@ -5379,13 +5382,13 @@ def refusedFieldLists : List (String × Lowered) :=
    ("arm neither binding nor covering the field", ebArm [] []),
    ("arm binding and covering the field", ebArm [("a", 0)] [0])]
 
--- Each refused list that meets every premise, with what the judged premises,
--- the node form and the run say of it.
-#eval expectNone "field lists GRAM-10 refuses that meet every premise"
+-- A refused list may meet every premise: the release statement's step
+-- premise refuses one that loses or repeats a handle (below). A run of one
+-- that meets every premise has no finding of any statement.
+#eval expectNone "field lists GRAM-10 refuses that meet every premise and have a finding"
   (refusedFieldLists.filterMap fun (n, L) =>
-    if premisesHold L then
-      some s!"{n}: unformed {unformedNodes L}, findings {(checkRun L).findings}"
-    else none)
+    let r := checkRun L
+    if premisesHold L && !r.findings.isEmpty then some s!"{n}: findings {r.findings}" else none)
 
 /-- `a`'s handle, put into `r: BoxHandle` beside a box, and `r` destructured
 into `bs`, covering `cov`: field 0 is the box, field 1 the handle. -/
@@ -5400,18 +5403,36 @@ def handleSplit (bs : List (String × Nat)) (cov : List Nat) : Lowered :=
         nd [.scopeExit [["a", "r"] ++ bs.map (·.1)]] [4],
         nd [retStatus 0] []] }] }
 
--- A program that meets every premise ends the one object's handle once, is
--- not stuck and has no finding [STOR-3, OWN-13]; the handle is bound,
--- covered, bound twice, neither, or bound and covered.
+/-- The destructurings of `handleSplit`, each named: the handle bound,
+covered, bound twice, neither bound nor covered, or bound and covered. -/
+def handleSplits : List (String × Lowered) :=
+  [("bound", handleSplit [("x", 0), ("s", 1)] []), ("covered", handleSplit [("x", 0)] [1]),
+   ("bound twice", handleSplit [("x", 0), ("s", 1), ("t", 1)] []),
+   ("neither bound nor covered", handleSplit [("x", 0)] []),
+   ("bound and covered", handleSplit [("x", 0), ("s", 1)] [1])]
+
+-- A run that meets every premise and the release statement's step premises
+-- (`stepPremisesHold`) ends the one object's handle once, is not stuck and
+-- has no finding [STOR-3, OWN-13].
 #eval expectNone "a destructured handle that meets every premise and is not ended once"
-  ([("bound", handleSplit [("x", 0), ("s", 1)] []), ("covered", handleSplit [("x", 0)] [1]),
-    ("bound twice", handleSplit [("x", 0), ("s", 1), ("t", 1)] []),
-    ("neither bound nor covered", handleSplit [("x", 0)] []),
-    ("bound and covered", handleSplit [("x", 0), ("s", 1)] [1])].filterMap fun (n, L) =>
+  (handleSplits.filterMap fun (n, L) =>
     let r := checkRun L
-    if premisesHold L && (r.handleEnds != [([], 0)] || r.stuck L || !r.findings.isEmpty) then
+    if premisesHold L && stepPremisesHold L &&
+        (r.handleEnds != [([], 0)] || r.stuck L || !r.findings.isEmpty) then
       some s!"{n}: handle ends {r.handleEnds}, stuck {r.stuck L}, findings {r.findings}"
     else none)
+
+-- The two field lists GRAM-10 admits meet every premise and the step
+-- premises, so the check above reads their runs; each of the three it
+-- refuses either misses a premise or its destructuring's row fails
+-- `RowsKeepHandles`, the only finding of its run.
+#eval expectEq "the handle's field lists: premises and step premises, or the run's only finding"
+  (handleSplits.map fun (_, L) =>
+    let r := checkRun L
+    (premisesHold L && stepPremisesHold L) ||
+      (r.findings.all (·.1 == "RowsKeepHandles") && r.of "RowsKeepHandles" == ["function 0 node 2"]))
+  [true, true, true, true, true]
+#guard (handleSplits.take 2).all fun (_, L) => premisesHold L && stepPremisesHold L
 
 /-! ### A write after a self-tail call prepared its arguments
 
