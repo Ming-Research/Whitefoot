@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Check the workflow reservation on hosted Linux with real scopes and checks."""
 
+from contextlib import ExitStack
 import importlib.util
 import json
 import os
@@ -93,8 +94,13 @@ class ReservationTests(unittest.TestCase):
         self.fail(f"the writer did not publish {path}")
 
     def files(self):
-        return {path.name: (path.lstat().st_ino, stat.S_IMODE(path.lstat().st_mode), path.read_bytes())
-                for path in self.lock.iterdir() if path.is_file()}
+        files = {}
+        for path in self.lock.iterdir():
+            info = path.lstat()
+            if stat.S_ISREG(info.st_mode):
+                files[path.name] = (info.st_ino, stat.S_IMODE(info.st_mode),
+                                    path.read_bytes() if info.st_mode & stat.S_IRUSR else None)
+        return files
 
     def refuse_marker(self, reason):
         before = self.files()
@@ -243,8 +249,10 @@ esac
         (self.lock / "pid").write_text("1\n")
         (self.lock / "command").write_text("fixture\n")
         self.refuse_marker("incomplete measurement reservation")
-        marker.chmod(0)
-        self.refuse_marker("reservation file" if os.getuid() == 0 else "Permission denied")
+        with marker.open("rb") as unreadable:
+            marker.chmod(0)
+            self.refuse_marker("reservation file" if os.getuid() == 0 else "Permission denied")
+            self.assertEqual(unreadable.read(), b"{")
         shutil.rmtree(self.lock)
 
         # Without a usable user bus even the first claimant must refuse before
@@ -253,6 +261,33 @@ esac
         self.assert_status(self.guard("touch", "unexpected-write", env=env), 75, "scope setup")
         self.assertFalse(self.lock.exists())
         self.assertFalse((self.root / "unexpected-write").exists())
+
+    def test_competing_fresh_guards(self):
+        payload = "import sys; open('entered-' + sys.argv[1], 'x').close(); sys.stdin.buffer.read(1)"
+        with ExitStack() as children:
+            contenders = [children.enter_context(subprocess.Popen(
+                [*PYTHON, str(GUARD), "run", "prepare", *PYTHON, "-c", payload, str(i)], cwd=self.root,
+                env=self.env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            )) for i in range(2)]
+            try:
+                for _ in range(200):
+                    if any(child.poll() is not None for child in contenders):
+                        break
+                    time.sleep(0.02)
+                losers = [child for child in contenders if child.poll() is not None]
+                self.assertEqual(len(losers), 1, "one competing acquisition must be refused")
+                loser = losers[0]
+                self.assertEqual(loser.returncode, 75, loser.communicate(timeout=5)[0])
+                winner = next(child for child in contenders if child is not loser)
+                output, _ = winner.communicate(b"x", timeout=5)
+                self.assertEqual(winner.returncode, 0, output)
+                self.assertEqual(len(list(self.root.glob("entered-*"))), 1, output)
+            finally:
+                for child in contenders:
+                    if child.poll() is None:
+                        child.stdin.close()
+                        child.kill()
+        self.assertFalse(self.lock.exists())
 
     def test_transition_interruption_and_replacement(self):
         guard = load_guard()
