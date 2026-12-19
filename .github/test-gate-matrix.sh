@@ -58,6 +58,12 @@ has "$inventory" "$numbered | map(.kind) | unique == [\"corpus:walk-\", \"unit:\
 has "$inventory" "$numbered | group_by(.kind) | all(.[]; ([.[].n] | unique | length) == 1 and ([.[].i] | sort) == [range(1; .[0].n + 1)])" 'the numbered parts of a group are not exactly 1/N to N/N'
 output "$linux"
 has "$matrix" "length == ($inventory | length) and all(.[]; .os == \"ubuntu-24.04\")" 'Linux does not run every part of the inventory'
+has "$matrix" 'map(select(.group == "unit") | .shard) | sort == ["1/4","2/4","3/4","4/4"]' 'the shared unit setup requires four Linux parts'
+# Each job's stage seconds and budgets are keyed by its name (`<name> (<os>)`,
+# the unit of .github/junit.py stages), and the engine refuses an artifact that
+# gives one step two budgets, so no two jobs of a run share a name. A name ends
+# in its platform and macOS runs each group once (below), which covers a run
+# asking for both.
 has "$jobs" 'length == (unique | length)' 'two Linux jobs have one name'
 has "$jobs" 'all(.[]; contains("/") | not)' 'a job name holds a slash'
 has "$jobs" 'index("static (ubuntu-24.04)") != null and index("runtime (ubuntu-24.04)") != null' 'static and runtime are not run on Linux'
@@ -99,8 +105,8 @@ if PATH=$work/bin:$PATH sh "$script" "$linux" > "$work/out" 2>/dev/null; then
     fail 'an empty inventory gave a matrix'
 fi
 
-# The root Makefile names parts and no host (acceptance 6): which host runs
-# which part is gate-matrix.sh's choice alone.
+# The Makefile inventory names parts. Only gate-matrix.sh assigns them
+# to runner images.
 ! grep -nE 'ubuntu-|macos-|windows-|runs-on' "$here/../Makefile" || fail 'the root Makefile names a host or runner'
 
 # What the matrix names must exist where it points. Each of these is the seam
@@ -176,8 +182,35 @@ if gate_make check-group GROUP='unit corpus'; then
     fail 'check-group accepted two groups'
 fi
 
+# Observe the environment passed to both compiler submakes. The listing and
+# exact run share the second submake, and must use the build's Cargo profile.
+cat > "$work/profile" <<'PROFILE'
+#!/bin/sh
+printf '%s %s\n' "$3" "${CARGO_PROFILE_GATE_LTO-unset}"
+PROFILE
+chmod +x "$work/profile"
+unit_profile() (
+    group=$1 shard=$2 environment=$3 os=$4 expected=$5
+    unset CARGO_PROFILE_GATE_LTO GITHUB_ACTIONS RUNNER_OS RUNNER_ENVIRONMENT
+    if [ -n "$environment" ]; then
+        export GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=$environment RUNNER_OS=$os
+    fi
+    make -s -C "$root" --no-print-directory \
+        "_check-$group" SHARD="$shard" MAKE="$work/profile" > "$work/profile.out" \
+        || fail "could not read the profile for $group $shard"
+    [ "$(cat "$work/profile.out")" = "test-build-$group $expected
+test-$group $expected" ] || fail "unexpected local LTO for $group $shard on $environment/$os: $(cat "$work/profile.out")"
+)
+unit_profile unit 2/4 github-hosted Linux off
+unit_profile unit 2/4 self-hosted Linux unset
+unit_profile unit 2/4 '' Linux unset
+unit_profile unit all github-hosted Linux unset
+unit_profile unit all github-hosted macOS unset
+unit_profile unit 2/4 github-hosted macOS unset
+unit_profile corpus walk-2/3 github-hosted Linux unset
+
 # The toolchain wait runs where a group's tests begin if the group compiles
-# first, and before its stage starts otherwise (acceptance 11): the build comes
+# first, and before its stage starts otherwise. The build comes
 # first, then the wait, then the tests. `make -n` prints the commands.
 for group in unit corpus; do
     if [ "$group" = unit ]; then shard=2/4; else shard=walk-2/3; fi
@@ -235,10 +268,14 @@ done
 for name in io-hosts interpreter-compare compute-bench compiler-release; do
     grep -Eq "$start_line" "$here/workflows/$name.yml" || fail "$name does not install its toolchain through the host toolchain script as a command"
 done
-# The I/O host job installs Ubuntu's clang for its C tests before installing
-# the pinned compiler toolchain. Both APT phases must exclude runner extras.
-check_io_host_apt() {
-    awk '
+# Check Ubuntu's own tool installs apart from the pinned LLVM installer. The
+# job filter keeps shell commands apart from the release notes' examples.
+check_ubuntu_apt() {
+    awk -v job="$2" -v label="$3" -v installs="$4" '
+        /^  [[:alnum:]_-]+:$/ {
+            current_job = substr($0, 3, length($0) - 3)
+        }
+        job != "" && current_job != job { next }
         /^[[:space:]]*sudo apt-get[[:space:]]/ {
             command = $0
             while (command ~ /\\$/ && getline > 0) {
@@ -249,18 +286,20 @@ check_io_host_apt() {
             action = command
             sub(/^[[:space:]]*sudo apt-get[[:space:]]+/, "", action)
             sub(/^((-o[[:space:]]+[^[:space:]]+|--[^[:space:]]+)[[:space:]]+)*/, "", action)
-            if (action ~ /^update([[:space:]]|$)/) update = 1
-            else if (action ~ /^install([[:space:]]|$)/) install = 1
+            if (action ~ /^update([[:space:]]|$)/) update++
+            else if (action ~ /^install([[:space:]]|$)/) install++
             if (command !~ /[[:space:]]-o[[:space:]]+Dir::Etc::sourcelist=\/etc\/apt\/sources\.list\.d\/ubuntu\.sources([[:space:]]|$)/ ||
                 command !~ /[[:space:]]-o[[:space:]]+Dir::Etc::sourceparts=-([[:space:]]|$)/) {
-                print "test-gate-matrix: io-hosts APT command must select only Ubuntu sources: " command
+                print "test-gate-matrix: " label " APT command must select only Ubuntu sources: " command
                 failed = 1
             }
         }
         END {
-            if (!update) print "test-gate-matrix: io-hosts has no recognized apt-get update command"
-            if (!install) print "test-gate-matrix: io-hosts has no recognized apt-get install command"
-            exit (failed || !update || !install)
+            if (!update) print "test-gate-matrix: " label " has no recognized apt-get update command"
+            if (!install) print "test-gate-matrix: " label " has no recognized apt-get install command"
+            else if (install < installs)
+                print "test-gate-matrix: " label " has fewer than " installs " recognized apt-get install commands"
+            exit (failed || !update || install < installs)
         }
     ' "$1"
 }
@@ -268,20 +307,32 @@ check_io_host_apt() {
 ubuntu_apt='sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-'
 printf '%s\n' "$ubuntu_apt \\" '    -o APT::Update::Error-Mode=any --no-list-cleanup update' \
     "$ubuntu_apt install -y --no-install-recommends clang" > "$work/apt"
-check_io_host_apt "$work/apt" || fail 'the I/O host APT check rejects two restricted commands'
+check_ubuntu_apt "$work/apt" '' sample 1 || fail 'the Ubuntu APT check rejects two restricted commands'
+if check_ubuntu_apt "$work/apt" '' sample 2 > "$work/apt-out"; then
+    fail 'the Ubuntu APT check accepts a missing second install'
+fi
+grep -Fxq 'test-gate-matrix: sample has fewer than 2 recognized apt-get install commands' "$work/apt-out" ||
+    fail 'the Ubuntu APT check rejects a missing second install for the wrong reason'
 
-expect_missing_io_host_apt_phase() {
+expect_missing_ubuntu_apt_phase() {
     printf '%s\n' "$2" "$3" > "$work/apt"
-    if check_io_host_apt "$work/apt" > "$work/apt-out"; then
-        fail "the I/O host APT check accepts an unrecognized $1"
+    if check_ubuntu_apt "$work/apt" '' sample 1 > "$work/apt-out"; then
+        fail "the Ubuntu APT check accepts an unrecognized $1"
     fi
-    grep -Fxq "test-gate-matrix: io-hosts has no recognized apt-get $1 command" "$work/apt-out" ||
-        fail "the I/O host APT check rejects an unrecognized $1 for the wrong reason"
-    echo "test-gate-matrix: the I/O host APT check detects an unrecognized $1"
+    grep -Fxq "test-gate-matrix: sample has no recognized apt-get $1 command" "$work/apt-out" ||
+        fail "the Ubuntu APT check rejects an unrecognized $1 for the wrong reason"
+    echo "test-gate-matrix: the Ubuntu APT check detects an unrecognized $1"
 }
-expect_missing_io_host_apt_phase update 'sudo apt update' "$ubuntu_apt install clang"
-expect_missing_io_host_apt_phase install "$ubuntu_apt update" 'sudo apt install clang'
-check_io_host_apt "$here/workflows/io-hosts.yml"
+expect_missing_ubuntu_apt_phase update 'sudo apt update' "$ubuntu_apt install clang"
+expect_missing_ubuntu_apt_phase install "$ubuntu_apt update" 'sudo apt install clang'
+check_ubuntu_apt "$here/workflows/io-hosts.yml" '' io-hosts 1
+apt_failed=0
+check_ubuntu_apt "$here/workflows/io-bench.yml" compare-firn io-bench/compare-firn 2 || apt_failed=1
+for job in scale-echo bench-linux bench-linux-read; do
+    check_ubuntu_apt "$here/workflows/io-bench.yml" "$job" "io-bench/$job" 1 || apt_failed=1
+done
+check_ubuntu_apt "$here/workflows/compiler-release.yml" build compiler-release/build 1 || apt_failed=1
+[ "$apt_failed" = 0 ] || fail 'hosted Ubuntu tool setup does not select only Ubuntu sources'
 ! grep -qE 'matrix\.stage|GATE_GROUPS|GATE_PLATFORMS' "$workflow" "$here/gate-both-platforms.sh" || fail 'the workflow or the final job script still reads the group x platform inputs'
 
 # The two tests that the corpus parts name in full exist under those names in

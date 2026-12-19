@@ -261,7 +261,12 @@ structure Generic where
   ty : TyW := []
   fnSig : Option FnSigW := none
   group : Option Path := none
+  /-- The group path after `interface` when its span differs from the
+  declaration's and the record has no separate use for it. -/
+  groupSite : Option Site := none
   binders : List String := []
+  /-- The complete written parameter, including its signature or group arguments. -/
+  site : Option Site := none
   deriving Repr, BEq, DecidableEq, Inhabited
 
 /-- The binders a generic list declares, in order: each parameter's name and
@@ -318,15 +323,47 @@ inductive DeclRef where
   | prel (name : String)
   deriving Repr, BEq, DecidableEq, Inhabited
 
-/-- A function-kind argument: a written function path with its type
-arguments; a function-kind formal of the enclosing function, by position;
-or a declaration a binding's entry selects, with its type arguments, which
-the binding's record resolved (FN-3, part L3). -/
+/-- A function-kind argument: a function-kind formal of the enclosing
+function, by position; or a function with its type arguments, type then
+const, and its own function-kind arguments, at any depth, which typing
+resolved where the argument is written, in a call's list or in a binding's
+entry (FN-2, FN-3, part L3). -/
 inductive FnArg where
-  | path (p : Path) (tys : List TyRef)
   | formal (k : Nat)
-  | ref (r : DeclRef) (tys : List TyRef)
-  deriving Repr, BEq, DecidableEq, Inhabited
+  | ref (r : DeclRef) (tys : List TyRef) (fns : List FnArg)
+  deriving Repr, Inhabited
+
+mutual
+/-- Equality of function-kind arguments, constructor by constructor: Lean's
+`DecidableEq` deriving does not cover a nested inductive (`Ty.beq`). -/
+def FnArg.decEq : (a b : FnArg) → Decidable (a = b)
+  | .formal k, .formal k' =>
+    if h : k = k' then isTrue (by subst h; rfl) else isFalse (fun e => h (FnArg.formal.inj e))
+  | .ref r tys fns, .ref r' tys' fns' =>
+    if hr : r = r' then
+      if ht : tys = tys' then
+        match FnArg.decEqList fns fns' with
+        | isTrue hf => isTrue (by subst hr; subst ht; subst hf; rfl)
+        | isFalse hf => isFalse (fun e => hf (FnArg.ref.inj e).2.2)
+      else isFalse (fun e => ht (FnArg.ref.inj e).2.1)
+    else isFalse (fun e => hr (FnArg.ref.inj e).1)
+  | .formal _, .ref .. => isFalse (fun e => nomatch e)
+  | .ref .., .formal _ => isFalse (fun e => nomatch e)
+
+def FnArg.decEqList : (a b : List FnArg) → Decidable (a = b)
+  | [], [] => isTrue rfl
+  | [], _ :: _ => isFalse (fun e => nomatch e)
+  | _ :: _, [] => isFalse (fun e => nomatch e)
+  | a :: as, b :: bs =>
+    match withPtrEqDecEq a b (fun _ => FnArg.decEq a b) with
+    | isFalse h1 => isFalse (fun e => h1 (List.cons.inj e).1)
+    | isTrue h1 =>
+      match FnArg.decEqList as bs with
+      | isTrue h2 => isTrue (by rw [h1, h2])
+      | isFalse h2 => isFalse (fun e => h2 (List.cons.inj e).2)
+end
+
+instance : DecidableEq FnArg := FnArg.decEq
 
 /-- What an operation call is, for PROG-5's heap-allocating operations: a
 construction record [OP-13], a row that grows a window [OP-10], or any other
@@ -339,8 +376,9 @@ inductive OpKind where
 
 /-- The callee of a call a body writes: a function-kind formal of the
 enclosing function, by position; a function path with the type arguments and
-function-kind arguments typing gives it; or an operation with its declared
-result type before any type argument is substituted. -/
+function-kind arguments typing gives it, each function-kind argument with its
+own at any depth; or an operation with its declared result type before any
+type argument is substituted. -/
 inductive Callee where
   | formal (k : Nat)
   | func (p : Path) (tys : List TyRef) (fns : List FnArg)
@@ -459,6 +497,10 @@ structure CallW where
   member : Option String := none
   targs : List TyW := []
   args : List (String × AtomW) := []
+  /-- The callee path alone for a call without a type argument list,
+  when neither the call's site nor a separate use gives its span.
+  With a list, its application head has a span in `argumentSites`. -/
+  calleeSite : Option Site := none
   site : Site
   deriving Repr, BEq, DecidableEq, Inhabited
 
@@ -530,6 +572,16 @@ structure StmtW where
   site : Site
   deriving Repr, BEq, DecidableEq, Inhabited
 
+/-- DIAG-1 spans within an argument. A symbolic expression is evaluated
+at the type argument of its concrete instantiation [CONST-1]. -/
+structure ArgumentSites where
+  argument : Site
+  left : Option Site := none
+  right : Option Site := none
+  operator : Option Site := none
+  instanceSite : Option Site := none
+  deriving Repr, BEq, DecidableEq, Inhabited
+
 /-- A top-level declaration other than an alias. -/
 structure DeclView where
   kind : DeclKind
@@ -565,6 +617,16 @@ structure DeclView where
   /-- A binding's written interface application and its entries [FN-3]. -/
   bindsTo : Option (Path × List TyW) := none
   entries : List BindEntry := []
+  /-- Spans within a written site for raw function arguments [FN-3].
+  Index the fn tokens in prefix order within each item, taking written
+  types, formal and member signatures, entry arguments, the binding
+  application and initializer constructors in that order. A token
+  sharing its item's site omits it. -/
+  rawArgSites : List (Nat × Site) := []
+  /-- Written application or type number in `constRoots`, then token
+  offset in prefix order. A separately stored application head occupies
+  offset zero. Only spans equal to the enclosing span may be omitted. -/
+  argumentSites : List ((Nat × Nat) × ArgumentSites) := []
   /-- A const item's written type and value [CONST-2]. -/
   constTy : TyW := []
   cvalue : List CVTok := []
@@ -694,6 +756,8 @@ structure AliasView where
   name : String
   upper : Bool
   path : Path
+  /-- The right-hand path when its span differs from the alias's [MOD-10]. -/
+  pathSite : Option Site := none
   site : Site
   deriving Repr, BEq, DecidableEq, Inhabited
 
@@ -778,9 +842,6 @@ structure Params where
   /-- The parts a value of a type holds as itself, a field, a payload field
   or an element, private fields included: TYPE-12's Parts cell (part L3). -/
   partStep : TyRef → List TyRef
-  /-- A bound on the walks over types and instances; a statement takes as a
-  premise that a walk ended within it. -/
-  fuel : Nat
 
 /-! ## Rejections -/
 

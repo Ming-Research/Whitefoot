@@ -284,6 +284,8 @@ impl State<'_> {
             }
             Node::Offset { value, .. } => self.varies(counted, *value, seen),
             Node::Constant(_) | Node::Unspecified => false,
+            #[cfg(test)]
+            Node::WaitParameter(_) => false,
         };
         seen.insert(value, varies);
         varies
