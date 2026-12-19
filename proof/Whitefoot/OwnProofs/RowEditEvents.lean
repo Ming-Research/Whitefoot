@@ -790,33 +790,22 @@ theorem assign_shape (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) (s : Src Ty)
   unfold evStep
   rcases hU : useLeaves c a s.leaves with ⟨st, rs⟩
   dsimp only
-  trace_state
+  simp only [hU]
   cases hh : (if (holderOf c p).isSome then accessRejection c st p else none) with
   | some r =>
     intro clean
-    first
-      | exact absurd (List.append_eq_nil_iff.mp clean).2 (by simp)
-      | (simp only [hh] at clean; exact absurd clean (by simp))
-      | (trace_state; exact absurd clean (by simp))
+    exact absurd (List.append_eq_nil_iff.mp clean).2 (by simp)
   | none =>
     cases hj : targetJudgment c st p with
     | rejected r =>
       intro clean
-      first
-        | exact absurd (List.append_eq_nil_iff.mp clean).2 (by simp)
-        | (simp only [hh, hj] at clean; exact absurd clean (by simp))
-        | (trace_state; fail "rejected")
+      exact absurd (List.append_eq_nil_iff.mp clean).2 (by simp)
     | reinit x =>
       intro clean
-      first
-        | exact ⟨clean, st.bind x, rfl, Or.inr ⟨x, rfl⟩⟩
-        | (simp only [hh, hj] at clean ⊢; exact ⟨clean, st.bind x, rfl, Or.inr ⟨x, rfl⟩⟩)
-        | (trace_state; fail "reinit")
+      exact ⟨clean, st.bind x, rfl, Or.inr ⟨x, rfl⟩⟩
     | displaces =>
       intro clean
-      first
-        | exact ⟨clean, st, rfl, Or.inl rfl⟩
-        | (simp only [hh, hj] at clean ⊢; exact ⟨clean, st, rfl, Or.inl rfl⟩)
+      exact ⟨clean, st, rfl, Or.inl rfl⟩
 
 /-- A write of a place, from the effects that ended at a state with the place's resolution. -/
 theorem place_cert {c : Ctx Ty} {a : AState Ty} {e : Ev Ty} {p : RPlace Ty}
