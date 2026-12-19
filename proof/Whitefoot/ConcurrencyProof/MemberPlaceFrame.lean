@@ -3,6 +3,7 @@ import Whitefoot.ConcurrencyProof.StepWalk
 import Whitefoot.OwnProofs.RowNext
 import Whitefoot.OwnProofs.Overlap
 import Whitefoot.OpProof.WindowFacts
+import Whitefoot.Sparse
 
 /-! # Existence and subtree lookup outside a step's footprint (#1118)
 
@@ -17,11 +18,20 @@ namespace Kernel
 namespace PlaceFrame
 
 /-- Preserve occupancy and the number of children, including at an ancestor
-whose contents change. -/
-def shape (v : Option Held) : Option Nat :=
+whose contents change. A map stays a map, whose every entry is addressable
+[PRE-1]. -/
+def shape (v : Option Held) : Option (Option Nat) :=
   v.map fun h => match h with
-  | .owned (.agg _ _ ps) => ps.length
-  | _ => 0
+  | .owned (.agg _ _ ps) => some ps.length
+  | .owned (.keyed _) => none
+  | _ => some 0
+
+/-- Whether part `i` exists under a parent of shape `k`, as
+`Store.placeExists` reads the parent. -/
+def partExists (i : Nat) : Option (Option Nat) → Bool
+  | some (some n) => decide (i < n)
+  | some none => true
+  | none => false
 
 theorem width {ps ps' : Parts} {i : Nat} {x : Option Owned}
     (put : ps.set? i x = some ps') : ps'.length = ps.length := by
@@ -66,6 +76,27 @@ theorem set_part {ps ps' : Parts} {i : Nat} {x : Option Owned} {heap : Bool} {ta
     · simp only [atPath, Owned.at?, WinFacts.get?_set?_ne _ _ _ _ _ put h]
       exact ⟨rfl, fun _ => rfl⟩
 
+theorem set_entry {e : Sparse} {i : Nat} {x : Option Owned} {v' : Owned} {p q : Path}
+    (put : e.set? i x = some v')
+    (same : ∀ t, q = i :: t →
+      ∃ a b, e.get i = some a ∧ x = some b ∧ Kept p t (atPath a t) (atPath b t)) :
+    Kept (i :: p) q (atPath (.keyed e) q) (atPath v' q) := by
+  obtain ⟨e', rfl, get⟩ := Sparse.set_spec put
+  cases q with
+  | nil => exact ⟨by simp [atPath, Owned.at?, shape], fun h => (h ⟨_, rfl⟩).elim⟩
+  | cons j t =>
+    by_cases h : j = i
+    · subst j
+      obtain ⟨a, b, ha, rfl, hab⟩ := same t rfl
+      have hb : e'.get i = some b := by rw [get]; simp
+      simp only [atPath, Owned.at?, hb, ha]
+      refine ⟨hab.1, fun h => hab.2 ?_⟩
+      rintro ⟨u, hu⟩
+      exact h ⟨u, congrArg (List.cons i) hu⟩
+    · have hj : e'.get j = e.get j := by rw [get]; simp [h]
+      simp only [atPath, Owned.at?, hj]
+      exact ⟨rfl, fun _ => rfl⟩
+
 theorem set_shape {v v' : Owned} {w : Option Owned} {p q : Path}
     (put : v.setAt p w = some v') (away : ¬ p <+: q) : Kept p q (atPath v q) (atPath v' q) := by
   induction p generalizing v v' q with
@@ -85,6 +116,24 @@ theorem set_shape {v v' : Owned} {w : Option Owned} {p q : Path}
           next b hb =>
             obtain ⟨_, hp, rfl⟩ := WinFacts.map_some put
             apply set_part hp
+            intro t ht
+            refine ⟨a, b, ha, rfl, ih hb ?_⟩
+            rintro ⟨s, hs⟩
+            exact away ⟨s, (congrArg (List.cons i) hs).trans ht.symm⟩
+          next => cases put
+        next => cases put
+    case keyed e =>
+      cases t with
+      | nil =>
+        have hp : e.set? i w = some v' := by simpa [Owned.setAt] using put
+        exact set_entry hp (fun t he => (away ⟨t, he.symm⟩).elim)
+      | cons j r =>
+        simp only [Owned.setAt, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte] at put
+        split at put
+        next a ha =>
+          split at put
+          next b hb =>
+            apply set_entry put
             intro t ht
             refine ⟨a, b, ha, rfl, ih hb ?_⟩
             rintro ⟨s, hs⟩
@@ -154,17 +203,17 @@ theorem put_exists {s s' : Store} {p q : Place} {w : Option Held}
   | none => rfl
   | some i =>
     congr 1
-    have test := congrArg (fun k : Option Nat => decide (i < k.getD 0)) (kept _ pre)
+    have test := congrArg (partExists i) (kept _ pre)
     refine Eq.trans ?left (test.trans ?right)
     case' left => cases s'.get? ⟨q.root, q.path.dropLast⟩
     case' right => cases s.get? ⟨q.root, q.path.dropLast⟩
     all_goals
       first
-      | solve | simp [shape]
+      | solve | simp [shape, partExists]
       | rename_i h
         cases h with
-        | owned v => cases v <;> simp [shape] <;> exact decide_eq_decide.mpr Iff.rfl
-        | ref | range => simp [shape]
+        | owned v => cases v <;> simp [shape, partExists] <;> exact decide_eq_decide.mpr Iff.rfl
+        | ref | range => simp [shape, partExists]
 
 variable {s t u : Store} {p q : Place} {w : Option Held}
 
