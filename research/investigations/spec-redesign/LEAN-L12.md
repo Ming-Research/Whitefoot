@@ -206,8 +206,8 @@ proves `MemberOrdinaryPlaces` for the ordinary needs of a member and the
 reduction targets of a waiting starter, including cells with no contribution.
 The proof of `MemberObjectPlaces` in
 `ConcurrencyProof/MemberObjectPlaces.lean` follows the handle reads through
-frozen objects and rules out outside claims on a private word. The other
-two premises and `MemberPlacesStable` remain open.
+frozen objects and rules out outside claims on a private word. The last
+premise, `MemberPlaceSources` (#1120), and `MemberPlacesStable` remain open.
 
 For a nested overlap, `ConcurrencyProof/MemberJoin.lean` derives
 `MemberJoinTransfers` from five statements. `ConcurrencyProof/JoinReduce.lean`
