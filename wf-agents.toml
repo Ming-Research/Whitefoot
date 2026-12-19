@@ -67,6 +67,12 @@ paths = [
 # integrity").
 expected = ["tests/conformance/manifest.jsonl"]
 
+# The input every workflow below takes for the manifest of a batch of works,
+# which the engine hands the check of a lot (a batch of works checked once on
+# its last commit and merged together; `lot_most` of [pull_request] sizes it).
+[ci]
+lot_input = "batch_manifest"
+
 # The workflows the engine runs by hand on main's file, giving the commit to
 # run on and a value only its request knows. Each reports what became of every
 # test, and of every job that runs no test, as JUnit XML in the artifact
@@ -118,6 +124,11 @@ test_stop_input = ""
 # How long one of the workflows may take, its wait for a runner included. Its
 # longest job, on Windows or under a sanitizer, may take 30 minutes.
 too_long = "1h"
+# After a lot's check passes, the engine records it as a check run named
+# `wf-agents check` on the lot's last commit, and a push to main skips its
+# checks only when `.github/lot-check.py` verifies that record. Set it to false
+# to return to recognizing an engine merge by its shape (see `lot_most`).
+publish_runs = true
 
 # The workflow the engine starts once a week: the I/O hosts and the sanitizers
 # on main's head (`.github/workflows/weekly.yml`), which checks what the push to
@@ -353,6 +364,13 @@ metrics = { wall = "s", build = "s", tests = "s", cpu = "s" }
 [pull_request]
 merge_method = "merge"
 delete_branch = false
+# The most works one lot holds. To return to one work per check, set it back to
+# 1 or delete the line: that undoes a lot that merged the wrong works or missed
+# one. If the records themselves are wrong, also set `publish_runs` of
+# [ci.full] to false; if the engine cannot write the record (the GitHub App
+# lacks the Checks permission) no lot merges, and the return must be merged by
+# the owner outside the engine or the permission fixed first.
+lot_most = 2
 
 # The paths that govern the project's agents and checks, which the owner
 # changes: where a work's change touches one, the work says why, and the

@@ -110,6 +110,11 @@ Branch checks share the merge base of origin/main and HEAD, and batch dispatches
 - replaced: Comparing the specification's readiness with origin/main's latest commit was on main; the owner changed it, because main's later changes then read as the branch's own and asked it for log entries it did not owe.
 - rejected: an agent proposed taking the local origin/main as it stands and naming the base in the output; the owner rejected it, because a stale origin/main puts the base before the fork point once the branch has merged newer main, so the same false reports stay and the base can differ from CI's.
 
+### decision works-are-merged-in-lots-the-declaration-sizes
+The wf-agents engine checks the works it merges into this repository in lots, each checked once on its last commit, and the project's declaration sets how many works a lot holds.
+- replaced: Checking and merging one work at a time was on main; the owner changed it, because 16 working slots asked for 11 to 16 merges an hour while one check at a time merged about 7 an hour at most, whatever the slots.
+- rejected: an agent proposed first running real lots in a repository apart from main and raising the lot size to 4 only once unrelated failures stayed under 3%; the owner rejected it, because that repository needed the owner's separate authorization, which was never given.
+
 ### decision research-stays-out-of-daily-ci
 The correctness gate and the paired performance checks depend on no research program, script, fixture or dataset; what they need is moved into formal tests, and research runs only when asked.
 - replaced: Experimental models, repeated measurements and shared research inputs wired into ordinary verification was on main; the owner changed it, because they had no permanent-test grounds of their own (data: `research/investigations/test-economy/redesign.md`).
