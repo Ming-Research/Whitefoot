@@ -520,7 +520,16 @@ private theorem kept_positions {strand origin : StrandId} {a : Access} {w : RowS
         simp [yes] at keep
     · intro b hb
       have hb' : w.held.base = some b := by simpa using hb
-      simpa [hb'] using keep.2
+      have mem : b ∈ w.held.support.places := by simp [Held.support, RefSupport.places, hb']
+      have ends (bad : rangePathEnds iv b = true) : w.held.support.endedBy iv = true := by
+        cases iv with
+        | other hit => simp [rangePathEnds] at bad
+        | write x => exact List.any_eq_true.mpr ⟨b, mem, bad⟩
+        | consume x => exact List.any_eq_true.mpr ⟨b, mem, bad⟩
+        | scopeEnd x => exact List.any_eq_true.mpr ⟨b, mem, bad⟩
+      cases bad : rangePathEnds iv b with
+      | false => rfl
+      | true => simp [ends bad] at keep
   have wrote (he : invEvOf (fun _ => none) ⟨strand, .access a, origin, false⟩ =
       some (.write a.place)) :
       (∀ p ∈ w.targets, a.place.covers p = true → p.path.length ≤ a.place.path.length) ∧
@@ -633,6 +642,76 @@ private theorem segment_before {q : Place} {t : Ty} {i : Sym} {y : Sel}
     · contradiction
   · contradiction
 
+omit [DecidableEq Ty] in
+/-- An edit of an aggregate keeps its header and tag. -/
+private theorem agg_setAt {hp : Bool} {tag : Nat} {ps : Parts} {path : Path} {w : Option Owned}
+    {v' : Owned} (edit : (Owned.agg hp tag ps).setAt path w = some v') :
+    ∃ ps', v' = .agg hp tag ps' := by
+  cases path with
+  | nil => simp [Owned.setAt] at edit
+  | cons i rest =>
+    cases e : rest.isEmpty with
+    | true =>
+      simp only [Owned.setAt, e, ite_true] at edit
+      obtain ⟨ps', _, rfl⟩ := WinFacts.map_some edit
+      exact ⟨ps', rfl⟩
+    | false =>
+      simp only [Owned.setAt, e, Bool.false_eq_true, ite_false] at edit
+      cases get : ps.get? i with
+      | none => simp [get] at edit
+      | some c =>
+        cases c with
+        | none => simp [get] at edit
+        | some c =>
+          cases put : c.setAt rest w with
+          | none => simp [get, put] at edit
+          | some c' =>
+            simp only [get, put] at edit
+            obtain ⟨ps', _, rfl⟩ := WinFacts.map_some edit
+            exact ⟨ps', rfl⟩
+
+omit [DecidableEq Ty] in
+/-- A key or key-set step is formed only at an aggregate. -/
+private theorem keyed_before {q : Place} {step : StepR Ty} {y : Sel}
+    (ok : formationStep tc val s (.one q) step = some y)
+    (keyed : (∃ i, step = .key i) ∨ ∃ i, step = .keys i) :
+    ∃ h t ps, s.get? q = some (.owned (.agg h t ps)) := by
+  unfold formationStep at ok
+  split at ok
+  · cases get : s.get? q with
+    | none => rcases keyed with ⟨i, rfl⟩ | ⟨i, rfl⟩ <;> simp [selStep, get] at ok
+    | some held =>
+      cases held with
+      | owned v =>
+        cases v with
+        | agg h t ps => exact ⟨h, t, ps, rfl⟩
+        | _ => rcases keyed with ⟨i, rfl⟩ | ⟨i, rfl⟩ <;> simp [selStep, get] at ok
+      | _ => rcases keyed with ⟨i, rfl⟩ | ⟨i, rfl⟩ <;> simp [selStep, get] at ok
+  · contradiction
+
+omit [DecidableEq Ty] in
+/-- An edit away from the map's own place keeps it an aggregate with the
+same header, so a keyed step reads the same base. -/
+private theorem map_kept {p q : Place} {step : StepR Ty} {y : Sel}
+    (ok : formationStep tc val s (.one q) step = some y)
+    (effect : u = s ∨ ∃ v, s.put p v = some u ∧ p.covers q = false) : mapBaseKept s u q step := by
+  have keep (keyed : (∃ i, step = .key i) ∨ ∃ i, step = .keys i) :
+      ∃ h t ps ps', s.get? q = some (.owned (.agg h t ps)) ∧
+        u.get? q = some (.owned (.agg h t ps')) := by
+    obtain ⟨h, t, ps, get⟩ := keyed_before ok keyed
+    rcases effect with rfl | ⟨v, put, safe⟩
+    · exact ⟨h, t, ps, ps, get, get⟩
+    rcases put_at_uncovered put safe with eq | ⟨x, x', tail, z, before, after, _, _, ed⟩
+    · exact ⟨h, t, ps, ps, get, eq.trans get⟩
+    · rw [get] at before
+      cases before
+      obtain ⟨ps', rfl⟩ := agg_setAt ed
+      exact ⟨h, t, ps, ps', get, after⟩
+  cases step with
+  | key i => exact keep (.inl ⟨i, rfl⟩)
+  | keys i => exact keep (.inr ⟨i, rfl⟩)
+  | _ => trivial
+
 private def SlotObserved (tc : TypeCells Ty) (val : Valuation) (s u : Store)
     (a : Access) (q : Place) (step : StepR Ty) : Prop :=
     (a.kind ≠ .read → ∀ i ∈ [Layout.len, Layout.head, Layout.cap],
@@ -640,6 +719,7 @@ private def SlotObserved (tc : TypeCells Ty) (val : Valuation) (s u : Store)
     wordAt u q Layout.len = wordAt s q Layout.len ∧
     wordAt u q Layout.head = wordAt s q Layout.head ∧
     wordAt u q Layout.cap = wordAt s q Layout.cap ∧
+    mapBaseKept s u q step ∧
     ∀ t i, step = .segment t i → ∃ v v', s.get? q = some (.owned v) ∧
       u.get? q = some (.owned v') ∧ SegmentSlotEdit v v' ∧
       tc.segmentExtent t v (val i) = tc.segmentExtent t v' (val i)
@@ -656,11 +736,13 @@ private theorem observe_slot {rt : Root → Option Ty} {a : Access}
     apply descriptor_apart base here classified wr (protect wr)
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hi
     rcases hi with rfl | rfl | rfl <;> decide
+  have mapKept : mapBaseKept s u q step :=
+    map_kept ok (effect.imp_right fun ⟨v, put, wr⟩ => ⟨v, put, protect wr⟩)
   refine ⟨fun wr i hi => ?_, ?_⟩
   · have apart := separate wr i hi
     exact (Bool.or_eq_false_iff.mp apart).1
   rcases effect with rfl | ⟨v, put, wr⟩
-  · refine ⟨rfl, rfl, rfl, ?_⟩
+  · refine ⟨rfl, rfl, rfl, mapKept, ?_⟩
     rintro t i rfl
     obtain ⟨_, old, get⟩ := segment_before ok
     exact ⟨old, old, get, get, .inl rfl, rfl⟩
@@ -668,7 +750,7 @@ private theorem observe_slot {rt : Root → Option Ty} {a : Access}
       wordAt u q i = wordAt s q i := by
     unfold wordAt
     rw [FrameStep.get?_put_apart put (separate wr i hi)]
-  refine ⟨word _ (by simp), word _ (by simp), word _ (by simp), ?_⟩
+  refine ⟨word _ (by simp), word _ (by simp), word _ (by simp), mapKept, ?_⟩
   rintro t i rfl
   obtain ⟨ht, old, get⟩ := segment_before ok
   rcases put_at_uncovered put (protect wr) with eq | ⟨x, x', tail, z, before, after, eq, hn, ed⟩
@@ -961,9 +1043,20 @@ private theorem observe_walk {rt : Root → Option Ty} {a : Access} {act : ActId
     have hnd : step ≠ .deref := fun he => hd (he ▸ List.mem_of_getElem? hn)
     obtain ⟨ht, hb⟩ := encloses_after_step hnd after held
     have ⟨covers, safe⟩ := protected_ancestor keep ht hb held
-    obtain ⟨t, ht⟩ := ov_baseTy_of_isSlot slot
-    have bt : storageAt tc s rt q = some t := by
-      simpa [RowEdit.slotBase, ht, beq_iff_eq] using typed_at_step typed hn hq
+    have bt : ∃ t, storageAt tc s rt q = some t := by
+      have base := typed_at_step typed hn hq
+      rcases ov_baseTy_of_isSlot slot with ⟨i, rfl⟩ | ⟨i, rfl⟩ | ⟨t, ht⟩
+      · cases h : storageAt tc s rt q with
+        | none => simp [RowEdit.slotBase, h] at base
+        | some t => exact ⟨t, rfl⟩
+      · cases h : storageAt tc s rt q with
+        | none => simp [RowEdit.slotBase, h] at base
+        | some t => exact ⟨t, rfl⟩
+      · refine ⟨t, ?_⟩
+        cases step with
+        | key _ | keys _ => cases ht
+        | _ => first | simpa [RowEdit.slotBase, ht, beq_iff_eq] using base | cases ht
+    obtain ⟨t, bt⟩ := bt
     obtain ⟨_, ok⟩ := checks n step (.one q) hn hq
     exact ⟨safe, covers, observe_slot law bt (included q step ⟨slot, n, hn, hq⟩) classified safe effect ok⟩
   exact ⟨fun q step h => (one q step h).1, root, fun q step h => (one q step h).2⟩
@@ -975,8 +1068,8 @@ private theorem observed_step {a : Access} {act : ActId} {w : RowSelection Ty}
     (n : Nat) (q : Place) (step : StepR Ty) (hn : ss[n]? = some step)
     (hq : rawFrom tc val s start (ss.take n) = some (.one q)) (slot : step.isSlot = true) :
     Observed s u q step := by
-  obtain ⟨_, _, len, head, cap, seg⟩ := obs.2 q step ⟨slot, n, hn, hq⟩
-  exact ⟨len, head, cap, fun t i h => by
+  obtain ⟨_, _, len, head, cap, base, seg⟩ := obs.2 q step ⟨slot, n, hn, hq⟩
+  exact ⟨len, head, cap, base, fun t i h => by
     obtain ⟨v, v', hv, hv', edit, _⟩ := seg t i h
     exact ⟨v, v', hv, hv', edit⟩⟩
 
@@ -1017,7 +1110,16 @@ private theorem slot_types_kept {rt : Root → Option Ty} {start : Option Sel}
   rcases effect with rfl | ⟨v, put, wr⟩
   · rfl
   cases hty : step.baseTy? with
-  | none => simp [RowEdit.slotBase, hty]
+  | none =>
+    cases z with
+    | one q =>
+      have kept (slot : step.isSlot = true) : storageAt tc u rt q = storageAt tc s rt q :=
+        storageAt_put (tc := tc) (rt := rt) (q := q) put (by simp [safe q step ⟨slot, n, hn, hz⟩ wr])
+      cases step with
+      | key _ => simp only [RowEdit.slotBase, kept rfl]
+      | keys _ => simp only [RowEdit.slotBase, kept rfl]
+      | _ => simp [RowEdit.slotBase, hty]
+    | elems q es => cases step <;> simp [RowEdit.slotBase, hty]
   | some t =>
     cases z with
     | one q =>
@@ -1222,6 +1324,14 @@ private theorem words_of_known {act : ActId} {a : Access} {h : Holder Ty} {w : R
           cases step with
           | deref => exact hd (List.mem_of_getElem? hk)
           | field | payload | measure => simp [eq, hk] at hp
+          | key k =>
+            have same : p = q := by simpa [eq, hk] using hp
+            have excluded := safe q (.key k) ⟨rfl, i, hk, eq⟩ hr
+            simp [same, excluded] at cover
+          | keys k =>
+            have same : p = q := by simpa [eq, hk] using hp
+            have excluded := safe q (.keys k) ⟨rfl, i, hk, eq⟩ hr
+            simp [same, excluded] at cover
           | segment t i' =>
             simp only [eq, hk, List.mem_append] at hp
             rcases hp with pm | pm
@@ -1359,7 +1469,7 @@ private theorem suffix_kept {rt : Root → Option Ty} {act : ActId} {w : RowSele
         have sibs : SibsO (some start) := by
           cases start with
           | one => trivial
-          | elems q es => exact (ov_range_ok (r := q.root) well).1
+          | elems q es => exact (ov_range_ok (r := q.root) (keys := []) well).1
         obtain ⟨x, hx, hp, hb⟩ := held_selection hold
         have xy : x = y := Option.some.inj (hx.symm.trans (selects_iff.mp rd))
         subst x
