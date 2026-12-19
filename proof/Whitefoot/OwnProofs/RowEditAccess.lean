@@ -150,6 +150,12 @@ private theorem any_false {α : Type} {f : α → Bool} {l : List α} (h : ∀ x
     obtain ⟨x, hx, hfx⟩ := List.any_eq_true.mp hl
     exact absurd ((h x hx).symm.trans hfx) (by decide)
 
+private theorem option_any_false {α : Type} {f : α → Bool} {o : Option α}
+    (h : ∀ x ∈ o, f x = false) : o.any f = false := by
+  cases o with
+  | none => rfl
+  | some x => exact h x rfl
+
 private theorem keepsTests_of {strand origin : StrandId} {a : Access} {w : RowSelection Ty}
     {inv : InvEv Place Root}
     (ev : invEvOf (fun _ => none) ⟨strand, .access a, origin, false⟩ = some inv)
@@ -171,7 +177,7 @@ theorem keeps_write {a : Access} (kind : a.kind = .write ∨ a.kind = .consume �
     rcases kind with write | ⟨take, marked⟩
     · simp [invEvOf, write]
     · simp [invEvOf, take, marked]
-  exact keepsTests_of ev (any_false fun q hq => targets q hq) (any_false fun b hb => base b hb)
+  exact keepsTests_of ev (any_false fun q hq => targets q hq) (option_any_false fun b hb => base b hb)
 
 /-- An unmarked consumption passes the test of every selected place and of
 a range's base. -/
@@ -182,7 +188,7 @@ theorem keeps_consume {a : Access} (kind : a.kind = .consume) (mark : a.updateTa
     keepsTests strand origin a w = true := by
   have ev : invEvOf (fun _ => none) ⟨strand, .access a, origin, false⟩ = some (.consume a.place) := by
     simp [invEvOf, kind, mark]
-  exact keepsTests_of ev (any_false fun q hq => targets q hq) (any_false fun b hb => base b hb)
+  exact keepsTests_of ev (any_false fun q hq => targets q hq) (option_any_false fun b hb => base b hb)
 
 /-! ## The comparison at the access, read as the tests of the selected places -/
 
@@ -247,7 +253,7 @@ theorem targets_typed {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} 
         · rw [← places] at hx
           exact ⟨e, typed x (by simpa [Sel.places] using hx)⟩
         · rw [← base] at hc
-          have : c = q := by simpa [Sel.base?] using hc
+          have : q = c := by simpa [Sel.base?] using hc
           subst this
           exact ⟨t', (RowEdit.storage_facts hs).1⟩
 
@@ -256,21 +262,22 @@ theorem primitive_no_proper {tc : TypeCells Ty} {s : Store} {rt : Root → Optio
     {a q : Place} {t tq : Ty} (prim : tc.primitive t = true)
     (ha : RowEdit.addressTy tc s rt a = some t) (hq : RowEdit.addressTy tc s rt q = some tq) :
     machineRel.properPrefix a q = false := by
-  by_contra hne
-  have hp : machineRel.properPrefix a q = true := by simpa using hne
-  simp only [machineRel, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq,
-    List.isPrefixOf_iff_prefix] at hp
-  obtain ⟨⟨root, lt⟩, tail, htail⟩ := hp
-  unfold RowEdit.addressTy at ha hq
-  cases h0 : rt a.root with
-  | none => simp [h0] at ha
-  | some t0 =>
-    rw [h0, Option.bind_some] at ha
-    rw [← htail] at lt
-    rw [← root, h0, Option.bind_some, ← htail, RowEdit.route_append ha tail] at hq
-    cases tail with
-    | nil => simp at lt
-    | cons i rest => simp [RowEdit.route, prim] at hq
+  cases hpp : machineRel.properPrefix a q with
+  | false => rfl
+  | true =>
+    simp only [machineRel, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq,
+      List.isPrefixOf_iff_prefix] at hpp
+    obtain ⟨⟨root, lt⟩, tail, htail⟩ := hpp
+    unfold RowEdit.addressTy at ha hq
+    cases h0 : rt a.root with
+    | none => simp [h0] at ha
+    | some t0 =>
+      rw [h0, Option.bind_some] at ha
+      rw [← htail] at lt
+      rw [← root, h0, Option.bind_some, ← htail, RowEdit.route_append ha tail] at hq
+      cases tail with
+      | nil => simp at lt
+      | cons i rest => simp [RowEdit.route, prim] at hq
 
 /-- A place whose root has no declared type holds nothing a selection uses. -/
 theorem untyped_root_apart {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty}
@@ -301,20 +308,22 @@ theorem untyped_root_apart {tc : TypeCells Ty} {s : Store} {rt : Root → Option
 theorem word_apart {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {q x : Place} {t ty : Ty}
     (st : RowEdit.storageAt tc s rt q = some t) {i : Nat} (hi : i ≠ Layout.slots)
     (hx : RowEdit.addressTy tc s rt x = some ty) : (q.below [i]).covers x = false := by
-  by_contra hne
-  have hc : (q.below [i]).covers x = true := by simpa using hne
-  simp only [Place.covers, Place.below, Bool.and_eq_true, beq_iff_eq,
-    List.isPrefixOf_iff_prefix] at hc
-  obtain ⟨root, extra, hextra⟩ := hc
-  obtain ⟨hq, _, e, el⟩ := RowEdit.storage_facts st
-  unfold RowEdit.addressTy at hq hx
-  cases h0 : rt q.root with
-  | none => simp [h0] at hq
-  | some t0 =>
-    rw [h0, Option.bind_some] at hq
-    rw [root, h0, Option.bind_some, ← hextra, List.append_assoc,
-      RowEdit.route_append hq ([i] ++ extra)] at hx
-    obtain ⟨j, rest, eq⟩ := RowEdit.storage_tail el hx (by simp)
-    exact hi (by simpa using congrArg List.head? eq)
+  cases hcov : (q.below [i]).covers x with
+  | false => rfl
+  | true =>
+    simp only [Place.covers, Place.below, Bool.and_eq_true, beq_iff_eq,
+      List.isPrefixOf_iff_prefix] at hcov
+    obtain ⟨root, extra, hextra⟩ := hcov
+    obtain ⟨hq, _, e, el⟩ := RowEdit.storage_facts st
+    unfold RowEdit.addressTy at hq hx
+    cases h0 : rt q.root with
+    | none => simp [h0] at hq
+    | some t0 =>
+      rw [h0, Option.bind_some] at hq
+      rw [root, h0, Option.bind_some, ← hextra, List.append_assoc,
+        RowEdit.route_append hq ([i] ++ extra)] at hx
+      obtain ⟨j, rest, eq⟩ := RowEdit.storage_tail el hx (by simp)
+      have same : i = Layout.slots := by simpa using congrArg List.head? eq
+      exact hi same
 
 end Kernel.RowEditAccess
