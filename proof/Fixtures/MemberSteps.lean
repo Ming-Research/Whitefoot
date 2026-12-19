@@ -62,6 +62,18 @@ example {birth : StrandId → MemberKey → Machine P} (family : MemberPrefixFam
   family.completed member taken current done
 end
 
+-- The launch implication must supply the join for every paused position.
+example (restrict : MemberFactsRestrict) (places : MemberPlacesStable)
+    (available : MemberJoinAvailable) (reduce : MemberJoinReduce)
+    (replay : MemberJoinReplay) (order : MemberJoinOrder) : MemberJoinTransfers :=
+  memberJoinTransfers_of (memberJoinLaunch_of restrict places) available reduce replay order
+
+-- Both premises of the launch implication are proved, so it holds outright.
+example : MemberJoinLaunch :=
+  memberJoinLaunch_of memberFactsRestrict
+    (memberPlacesStable_of memberPlaceFrame memberLineage memberPlaceSources memberOrdinaryPlaces
+      memberObjectPlaces)
+
 example (places : MemberPlacesStable) (ordinary : MemberStepTransfers) (join : MemberJoinTransfers)
     (restrict : MemberFactsRestrict) (births : MemberBirths)
     (induct : MemberFactsRestrict → MemberBirths → MemberOtherSteps →
@@ -374,6 +386,16 @@ def nextAt (c : Script) (env : Env) (m : Machine Pt) (y : StrandId) (turn : Bool
     (stepBy ordered inTurnOrder.solo m [1]).any fun n =>
       heldSame (n.store.get? (v ([1], 0) "x")) (some (outcomes [1] 0))
 #guard (afterSteps ordered inTurnOrder [[], [0]]).any fun m => nextAt ordered inTurnOrder m [1] true
+
+/-- The host terminates once no host effect has taken effect. The member's
+host call is then no strand's turn, but the member run alone still takes it:
+the count the termination names also counts effects of strands that do not
+run alone, and the places of that step are the ones to protect. -/
+def terminatedOrder : Env :=
+  { inTurnOrder with inputs := { inTurnOrder.inputs with termination := some (0, .owned .unit) } }
+
+#guard (afterSteps ordered terminatedOrder [[]]).any fun m =>
+  (stepBy ordered terminatedOrder m [0]).isNone && (stepBy ordered terminatedOrder.solo m [0]).isSome
 def inputEnv : Env := { takeAll with inputs := { inputValue := byOrigin } }
 
 #guard (afterSteps memberInput inputEnv [[], []]).any fun m =>
