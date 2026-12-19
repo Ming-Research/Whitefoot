@@ -3826,7 +3826,15 @@ Main's step checks now also refuse both dead-owner executions. In
 (what it forms). The call and the update through `h^.1` failed what
 their step at function 0 node 3 leaves. Their raw runs still show the
 callee's frame disagreement and the missing target of `p` at function 1
-node 0. The program form still refuses each graph first.
+node 0. The program form keeps refusing the formation's referent step.
+Main checks a call's or update's reference arguments only at the step.
+Its fixtures in `OwnershipTesting.lean` take a formed program with an
+extra referent step in such an argument and expect the step to fail. In
+[run 50485233629](https://github.com/Ming-Research/Whitefoot/actions/runs/50485233629/job/155775717667)
+the extension of `Ev.referentFormed` to arguments refused those programs
+first, so four of those expectations found no premise-satisfying step.
+The extension was withdrawn, and the step check alone now excludes the
+argument through the consumed owner.
 
 #### Rebinding before a self-tail capture in one row
 

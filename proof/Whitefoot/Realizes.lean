@@ -426,17 +426,12 @@ def releasesBeforeReuse (c : Ctx Ty) : List (Ev Ty) → Bool
       | .use p .move => p.steps.isEmpty || !(ownRoot c p).any (writesBinding (e :: es))
       | _ => true) && releasesBeforeReuse c es
 
-/-- A reference formation, including a call or update argument, may have
-a referent step only through the reference variable at its root [TYPE-7,
-REF-1]. Resolution replaces that step with the variable's targets, so every
-remaining step stays under its root [OWN-7]. -/
-def Ev.referentFormed (c : Ctx Ty) (e : Ev Ty) : Bool :=
-  let formed := fun p => !(writtenSteps c p).2.contains .deref
-  match e with
-  | .formRef _ p | .formRange _ p .. | .selectRef p .. => formed p
-  | .call _ args .. | .update _ _ args _ => args.all fun
-    | .ref p => formed p
-    | .own _ => true
+/-- A place that binds a reference may have a referent step only through
+the reference variable at its root [TYPE-7, REF-1]. Resolution replaces that
+step with the variable's targets, so every remaining step stays under its
+root [OWN-7]. -/
+def Ev.referentFormed (c : Ctx Ty) : Ev Ty → Bool
+  | .formRef _ p | .formRange _ p .. | .selectRef p .. => !(writtenSteps c p).2.contains .deref
   | _ => true
 
 /-- Whether a node's events can be the accesses and the control of one step
@@ -449,8 +444,8 @@ operand whose consumption leaves parts of its owner [WIN-3], or an assignment
 that displaces a value [WIN-4], in a node before a return, a call, an update,
 a creation, a transfer or a branch. A reference variable is not storage
 [REF-1], so no operand is one (`namesRefAsValue`). A path binding a
-reference, including an argument, may have a referent step only where
-resolution replaces it (`Ev.referentFormed`) [TYPE-7, REF-1]. The body declares as own
+reference may have a referent step only where resolution replaces it
+(`Ev.referentFormed`) [TYPE-7, REF-1]. The body declares as own
 both every binding live on entry [OWN-17] and every binding an event writes
 whole with a value (`Ev.valueWrites`). This includes a name first bound
 in a return node, where there is no successor to check it on entry. A
