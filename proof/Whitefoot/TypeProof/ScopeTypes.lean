@@ -573,7 +573,8 @@ private theorem faultFree {c : CallW} {id : DeclId} {hdr : ConstructionHeader} {
   unfold constructionFault at h
   split at h
   · cases h
-  · split at h
+  · dsimp only at h
+    split at h
     · rename_i same
       exact beq_iff_eq.mp same
     · cases h
@@ -585,7 +586,7 @@ private def HeaderArity (sc : NameScope) (inv : Inventory) : Prop :=
     hdr.kinds.count .ty = d.tparams.length ∧ hdr.kinds.count .const = d.cparams
 
 /-- An accepted application names the same introduction at every site. -/
-private theorem memberOk {r : DeclRef} {c : CallW} {pt : Point} {x : Nat × Generic}
+private theorem memberOk {r : Modules.DeclRef} {c : CallW} {pt : Point} {x : Nat × Modules.Generic}
     (h : memberApp sc r c pt = .ok x) : memberApp sc r c = .ok x := by
   revert h
   unfold memberApp
@@ -2460,12 +2461,37 @@ private theorem memberGroup {r i g} (h : (i, g) ∈ introductions sc r) :
 
 /-! ## From the selected declarations to the statement inputs -/
 
+/-- A type-name callee is a construction or an interface member. -/
+private theorem typeCalleeFormal {sc : NameScope} {pt q member s g}
+    (h : typeCallee sc pt q member s = .ok (some (.formal g))) : False := by
+  unfold typeCallee at h
+  repeat' first
+    | contradiction
+    | (simp at h; done)
+    | split at h
+
+private theorem typeCalleeMember {sc : NameScope} {pt q member s r iface name}
+    (h : typeCallee sc pt q member s = .ok (some (.member r iface name))) :
+    (iface.kind == .interface) = true ∧ ∃ u cls, lookup sc u = .ok (.target (.decl r iface) cls) := by
+  unfold typeCallee at h
+  repeat' first
+    | contradiction
+    | (simp at h; done)
+    | (simp only [Except.ok.injEq, Option.some.injEq, CalleeIs.member.injEq] at h
+       obtain ⟨rfl, rfl, rfl⟩ := h
+       exact ⟨by assumption, _, _, by assumption⟩)
+    | split at h
+
 private theorem formalWritten {g}
     (h : resolved sc inv pt c = some (.formal g)) : g ∈ sc.d.header.generics := by
   unfold resolved resolveCallee at h
   repeat' first
     | contradiction
     | (cases h <;> exact List.mem_of_find?_eq_some (by assumption))
+    | (rename_i found heq
+       have e : found = some (.formal g) := h
+       subst e
+       exact (typeCalleeFormal heq).elim)
     | dsimp only at h
     | split at h
 
@@ -2541,6 +2567,10 @@ private theorem memberLookup {r iface name}
   repeat' first
     | contradiction
     | (cases get <;> exact ⟨by assumption, _, _, by assumption⟩)
+    | (rename_i found heq
+       have e : found = some (.member r iface name) := get
+       subst e
+       exact typeCalleeMember heq)
     | dsimp only at get
     | split at get
 
