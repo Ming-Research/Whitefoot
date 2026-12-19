@@ -163,6 +163,19 @@ gate_make check-group GROUP=corpus SHARD=walk-2/3 || fail 'check-group corpus wa
 [ "$(sed -n '1s/ .*//p' "$work/make.out")" = check/corpus-walk ] || fail "a walk part runs under $(sed -n '1p' "$work/make.out")"
 grep -q 'SHARD=walk-2/3' "$work/make.out" || fail 'check-group does not hand its part to the group recipe'
 
+# Observe the whole corpus recipe's environment at its stage runner.
+# An ambient shard must never reduce the cases of a whole-group check.
+cat > "$work/corpus-environment" <<'STANDIN'
+#!/bin/sh
+printf '%s\n' "${WHITEFOOT_CONFORMANCE_SHARD-unset}"
+STANDIN
+chmod +x "$work/corpus-environment"
+WHITEFOOT_CONFORMANCE_SHARD=1/3 make -s -C "$root/compiler" --no-print-directory test-corpus \
+    SHARD=all CHECK_RUN="$work/corpus-environment" NO_CORE_DUMPS= > "$work/corpus-environment.out" \
+    || fail 'could not read the whole corpus environment'
+[ "$(cat "$work/corpus-environment.out")" = unset ] \
+    || fail "the whole corpus inherited WHITEFOOT_CONFORMANCE_SHARD=$(cat "$work/corpus-environment.out")"
+
 # A part the group does not have, a list of parts, an empty part and a group
 # with no parts are refused before any stage starts and print no label.
 for pair in 'unit 0/4' 'unit 5/4' 'unit walk-1/3' 'unit receipts' 'unit 1/3' 'corpus 1/4' 'corpus walk-4/3' 'corpus walk-1/4' \
