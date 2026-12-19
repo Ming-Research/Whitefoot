@@ -5370,16 +5370,22 @@ def ebArm (bs : List (String × Nat)) (cov : List Nat) : Lowered :=
     (premisesHold L, (checkRun L).findings))
   [(true, []), (true, []), (true, []), (true, [])]
 
-#eval expectEq "a field bound twice, neither bound nor covered, or bound and covered: whether the premises hold"
-  ([holderSplit [("a", 0), ("b", 0)] [], holderSplit [] [], holderSplit [("a", 0)] [0],
-    ebArm [("a", 0), ("b", 0)] [], ebArm [] [], ebArm [("a", 0)] [0]].map premisesHold)
-  [false, false, false, false, false, false]
+/-- The field lists GRAM-10 refuses, each named, in a destructuring and an arm. -/
+def refusedFieldLists : List (String × Lowered) :=
+  [("destructuring binding the field twice", holderSplit [("a", 0), ("b", 0)] []),
+   ("destructuring neither binding nor covering the field", holderSplit [] []),
+   ("destructuring binding and covering the field", holderSplit [("a", 0)] [0]),
+   ("arm binding the field twice", ebArm [("a", 0), ("b", 0)] []),
+   ("arm neither binding nor covering the field", ebArm [] []),
+   ("arm binding and covering the field", ebArm [("a", 0)] [0])]
 
-#eval expectEq "PROBE: GRAM-10's refused field lists: judged premises, missed premises, findings"
-  ([holderSplit [("a", 0), ("b", 0)] [], holderSplit [] [], holderSplit [("a", 0)] [0],
-    ebArm [("a", 0), ("b", 0)] [], ebArm [] [], ebArm [("a", 0)] [0]].map fun L =>
-    (judgedPremisesHold L, premisesMissed L, unformedNodes L, (checkRun L).findings))
-  []
+-- Each refused list that meets every premise, with what the judged premises,
+-- the node form and the run say of it.
+#eval expectNone "field lists GRAM-10 refuses that meet every premise"
+  (refusedFieldLists.filterMap fun (n, L) =>
+    if premisesHold L then
+      some s!"{n}: unformed {unformedNodes L}, findings {(checkRun L).findings}"
+    else none)
 
 /-! ### A write after a self-tail call prepared its arguments
 
