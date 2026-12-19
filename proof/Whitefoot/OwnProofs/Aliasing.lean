@@ -1,16 +1,16 @@
-import Whitefoot.OwnProofs.Cover
+import Whitefoot.OwnProofs.CallCover
 
 /-!
 # Part L4, block F, part 4 (#1147): the writes of a live call
 
-The stronger lemma for `CallAliasing` fixes the call or update that pushed
-the activation before quantifying over writes. Two calls can share the same
-callee and resume point. Carry the originating node through the run, then
-project its witness for each write in the current store.
-
-Coverage for one call (#1148) uses the segment law in `LawfulCells`
-(#1083) when an element of a selected segment changes.
-The proof over the run may use `writesUnderRow` and block B's overlap lemmas and take
-`RowEventsAgree` and `FramesAgree` as hypotheses. See "Block F's parts" in
-`research/investigations/spec-redesign/LEAN-L4.md`.
+`CallAliasing` fixes the call or update that pushed the callee's activation
+and covers each write for the call's duration, measured by depth, by a place
+the call's written paths select in the store its calling row left.
+`entry_places_selected` (#1148) gives that each `writes` entry of the callee
+selects such a place in the machine the call step leaves, and
+`writes_under_call` the cover of a step's writes from the places its entries
+select. What is left is an induction along `ReachesAbove`: a self-tail
+transfer only narrows the places the entries select. It may use block B's
+overlap lemmas and take `RowEventsAgree` and `FramesAgree` as hypotheses. See
+"Block F's parts" in `research/investigations/spec-redesign/LEAN-L4.md`.
 -/

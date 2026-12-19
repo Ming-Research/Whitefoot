@@ -24,6 +24,8 @@ pub(crate) mod sources;
 #[cfg(test)]
 pub(crate) mod stand_in;
 pub(crate) mod state;
+#[cfg(test)]
+pub(crate) mod wait_restoration;
 
 /// The recordings a test started on this thread, for a worker it starts.
 #[cfg(test)]

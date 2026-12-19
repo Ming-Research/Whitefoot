@@ -15,6 +15,13 @@ namespace Kernel
 
 /-! ## The statements -/
 
+/-- The exact error that reaches the machine for a false Domain. In
+particular, a spelling or operands that select no row give a different error. -/
+def TableDomainFailure : Prop :=
+  ∀ n sp targs vs, tableOperation n sp targs vs = .error (domainFailureText sp) ↔
+    ∃ (o : Op) (ts : List Ty), OpFamily.ofSpelling? sp = some (.op o) ∧
+      targs.mapM numTyNamed? = some ts ∧ o.apply n ts vs = none ∧ o.domainAt ts vs = some false
+
 /-- Every value row is defined exactly on its Domain: at operand values of its
 Operand types its value is defined where its Domain holds and not where it
 fails, and at other values it gives none [OP-17]. -/
