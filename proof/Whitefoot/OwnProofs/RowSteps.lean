@@ -93,6 +93,20 @@ theorem RowAdvance.one_access {r : StrandReach} {row next : Row P} {s t : Store}
     split <;> rfl
   | _ => rfl
 
+/-- One instruction either leaves the store alone or puts one value or hole. -/
+theorem RowAdvance.storeEffect {r : StrandReach} {row next : Row P} {s t : Store}
+    {a : Access} {added : List RowEvent} (h : RowAdvance r row s a added next t) :
+    (t = s ∧ (a.kind = .write → ∃ v, s.get? a.place = some v)) ∨
+    ∃ v, s.put a.place v = some t ∧ a.kind ≠ .read ∧ (v = none → a.kind = .consume) := by
+  cases h with
+  | read ha _ _ => exact .inl ⟨rfl, by simp [ha]⟩
+  | consume ha _ _ hp => exact .inr ⟨none, hp, by simp [ha], by simp [ha]⟩
+  | write ha _ hp => exact .inr ⟨_, hp, by simp [ha], by simp⟩
+  | claim ha _ hg _ hp =>
+    split at hp
+    · exact .inl ⟨(Option.some.inj hp).symm, fun _ => ⟨_, hg⟩⟩
+    · exact .inr ⟨_, hp, by simp [ha], by simp⟩
+
 /-- An instruction's records begin with its access; a binding's record
 follows it. -/
 theorem RowAdvance.starts {r : StrandReach} {row next : Row P} {s t : Store}
