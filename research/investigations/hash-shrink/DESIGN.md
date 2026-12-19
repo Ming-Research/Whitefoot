@@ -479,10 +479,18 @@ with main then, on one core, in five slices of six to 96 rounds (measure.yml
 runs 50509346673, 50510334121, 50510647402, 50510798122 and 50510954005).
 The engine ended each piece once its candidate interval, the 95% interval of
 the median of the per-round ratios, excluded 1 or lay within 2% of it, and
-reports the twin's interval beside it. The merge of main 396b3f384 that followed changes no file
-under `compiler/src/backend`, `compiler/src/toolchain` or `lib`, so the
-measured images are taken to be the merged head's; that is read from the
-diff, not checked by building.
+reports the twin's interval beside it. Later merges of main changed the
+compiler, so the timed images were built again to see whether this
+measurement stands for the branch head. In run 50514476565 of a temporary
+workflow, on one GitHub-hosted runner, the bench and tail images of both
+libraries were built from 30a54a9c2 with the library of 1755c4540 and from the
+head 7a4ef9939 with the library of its merge base 5760d17b6, whose
+`lib/std/collections/hash_map` equals 1755c4540's. Each pair has identical
+section headers and identical disassembly, addresses included. Their bytes
+differ only in the sections `.rodata` and `.note.gnu.build-id`, and the only
+text that differs is the path of the runtime's `concurrent_map.c` in the
+compiler's temporary directory, which carries the compiler's process id. So
+the measurement stands for the head.
 
 Of the fifteen grow-only cells, nine showed no change, five were faster and
 one slower. Faster: presized insertion at 1,000 pairs 0.9767 [0.9652,
