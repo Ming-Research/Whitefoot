@@ -233,6 +233,12 @@ import Whitefoot.ConcurrencyProof.ReplayControl
 import Whitefoot.ConcurrencyProof.ReplayCleanup
 import Whitefoot.ConcurrencyProof.ReplayStorage
 import Whitefoot.ConcurrencyProof.JoinReplay
+import Whitefoot.ConcurrencyProof.JoinStart
+import Whitefoot.ConcurrencyProof.JoinPaths
+import Whitefoot.ConcurrencyProof.JoinInputs
+import Whitefoot.ConcurrencyProof.JoinObjects
+import Whitefoot.ConcurrencyProof.JoinSegments
+import Whitefoot.ConcurrencyProof.JoinStorage
 import Whitefoot.ConcurrencyProof.JoinOrder
 import Whitefoot.ConcurrencyProof.MemberJoin
 import Whitefoot.ConcurrencyProof.StepWalk

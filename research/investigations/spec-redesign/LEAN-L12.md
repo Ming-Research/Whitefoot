@@ -228,6 +228,15 @@ of one child on its starter's stack, `ConcurrencyProof/JoinReplay.lean`
 derives from five statements of its own (#1166 to #1170) and
 `FrozenRootKept`. These implications leave
 the join itself open in the table.
+`ConcurrencyProof/JoinOrder.lean` derives the ordered replay,
+`MemberJoinOrder`, from six statements in `ConcurrencyLemmas.lean`
+(`memberJoinOrder_of`, #1131): the launch correspondence, the effect of a
+step on a place's observations, the ordinary and the object inputs of
+each child, the completed prefix of segments, and the ordinary protected
+places. The six and `MemberJoinOrder` stay open in the table.
+`Fixtures/JoinHandlePositions.lean` proves the premises of the join at
+the inner join of `JoinHandle` in `MemberOrigins.lean` and refutes the
+storage comparison `MemberPosition` made before #1131 (`old_fails`).
 
 `ConcurrencyProof/MemberPrefixes.lean` derives `MemberPrefixesMatch`
 from `MemberPrefixPositions`. `ConcurrencyProof/MemberRestrict.lean`

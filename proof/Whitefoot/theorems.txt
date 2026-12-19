@@ -669,8 +669,21 @@ MemberReplayControl L12 open
 MemberReplayCleanup L12 open
 MemberReplayStorage L12 open
 MemberJoinReplay L12 open
-# #1131 ConcurrencyProof/JoinOrder.lean
+# #1131 ConcurrencyProof/JoinOrder.lean composes it from the six statements
+# below (`memberJoinOrder_of`).
 MemberJoinOrder L12 open
+# #1159 ConcurrencyProof/JoinStart.lean
+MemberJoinStart L12 open
+# #1160 ConcurrencyProof/JoinPaths.lean
+MemberJoinPaths L12 open
+# #1161 ConcurrencyProof/JoinInputs.lean
+MemberJoinInputs L12 open
+# #1162 ConcurrencyProof/JoinObjects.lean
+MemberJoinObjects L12 open
+# #1163 ConcurrencyProof/JoinSegments.lean
+MemberJoinSegments L12 open
+# #1164 ConcurrencyProof/JoinStorage.lean
+MemberJoinStorage L12 open
 # #1034 ConcurrencyProof/MemberJoin.lean composes the five statements.
 MemberJoinTransfers L12 open
 # Machine facts used by the prefix induction, #1133, #1134 and #1135 respectively.
