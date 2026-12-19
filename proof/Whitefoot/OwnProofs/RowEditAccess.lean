@@ -220,13 +220,13 @@ theorem consume_tests {c : Ctx Ty} {val : Valuation} {entry now : Store} {act : 
 
 /-! ## What the types of the selected places leave to the tests -/
 
-/-- Every place a selection holds is typed from its root, and so is the base
-of a range. -/
+/-- Every place a selection holds is typed from its root, and the base of a
+range is a storage. -/
 theorem targets_typed {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {b : Body Ty}
     {h : Holder Ty} {w : RowSelection Ty} (ht : w.held.targets = some w.targets)
     (hq : w.held.qualified tc s rt b h.name = true) :
     (∀ q ∈ w.targets, ∃ t, RowEdit.addressTy tc s rt q = some t) ∧
-    (∀ c ∈ w.held.base, ∃ t, RowEdit.addressTy tc s rt c = some t) := by
+    (∀ c ∈ w.held.base, ∃ t, RowEdit.storageAt tc s rt c = some t) := by
   obtain ⟨sel, hsel, places, base⟩ := selection_of_targets ht
   unfold Held.qualified at hq
   rw [hsel] at hq
@@ -255,7 +255,7 @@ theorem targets_typed {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} 
         · rw [← base] at hc
           have : q = c := by simpa [Sel.base?] using hc
           subst this
-          exact ⟨t', (RowEdit.storage_facts hs).1⟩
+          exact ⟨t', hs⟩
 
 /-- A write at a primitive place changes nothing a typed place lies under. -/
 theorem primitive_no_proper {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty}
@@ -283,7 +283,7 @@ theorem primitive_no_proper {tc : TypeCells Ty} {s : Store} {rt : Root → Optio
 theorem untyped_root_apart {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty}
     {w : RowSelection Ty} {a : Place} (untyped : rt a.root = none)
     (targets : ∀ q ∈ w.targets, ∃ t, RowEdit.addressTy tc s rt q = some t)
-    (base : ∀ c ∈ w.held.base, ∃ t, RowEdit.addressTy tc s rt c = some t) :
+    (base : ∀ c ∈ w.held.base, ∃ t, RowEdit.storageAt tc s rt c = some t) :
     (∀ q ∈ w.targets, machineRel.properPrefix a q = false ∧ a.covers q = false) ∧
       ∀ b ∈ w.held.base, a.covers b = false := by
   have differs : ∀ x : Place, (∃ t, RowEdit.addressTy tc s rt x = some t) → (x.root == a.root) = false := by
@@ -302,7 +302,8 @@ theorem untyped_root_apart {tc : TypeCells Ty} {s : Store} {rt : Root → Option
       | false => rfl
       | true => rw [beq_iff_eq.mp e, beq_self_eq_true] at d; exact absurd d (by decide)
     refine ⟨by simp [machineRel, d'], by simp [Place.covers, d]⟩
-  · simp [Place.covers, differs b (base b hb)]
+  · obtain ⟨t, hs⟩ := base b hb
+    simp [Place.covers, differs b ⟨t, (RowEdit.storage_facts hs).1⟩]
 
 /-- A word of a storage that is no slot lies under no typed place. -/
 theorem word_apart {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {q x : Place} {t ty : Ty}
@@ -325,5 +326,43 @@ theorem word_apart {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {q 
       obtain ⟨j, rest, eq⟩ := RowEdit.storage_tail el hx (by simp)
       have same : i = Layout.slots := by simpa using congrArg List.head? eq
       exact (hi same).elim
+
+
+/-- A place of a primitive type covers no storage. -/
+theorem primitive_no_cover {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty}
+    {a b : Place} {t t' : Ty} (prim : tc.primitive t = true)
+    (ha : RowEdit.addressTy tc s rt a = some t) (hb : RowEdit.storageAt tc s rt b = some t') :
+    a.covers b = false := by
+  cases hc : a.covers b with
+  | false => rfl
+  | true =>
+    obtain ⟨hb', hnp, _⟩ := RowEdit.storage_facts hb
+    simp only [Place.covers, Bool.and_eq_true, beq_iff_eq, List.isPrefixOf_iff_prefix] at hc
+    obtain ⟨root, tail, htail⟩ := hc
+    unfold RowEdit.addressTy at ha hb'
+    cases h0 : rt a.root with
+    | none => simp [h0] at ha
+    | some t0 =>
+      rw [h0, Option.bind_some] at ha
+      rw [root, h0, Option.bind_some, ← htail, RowEdit.route_append ha tail] at hb'
+      cases tail with
+      | nil =>
+        have same : t = t' := by simpa [RowEdit.route] using hb'
+        rw [← same] at hnp
+        simp [prim] at hnp
+      | cons i rest => simp [RowEdit.route, prim] at hb'
+
+/-- The tests of a write at a place of a primitive type. -/
+theorem write_primitive {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty}
+    {w : RowSelection Ty} {a : Place} {t : Ty} (prim : tc.primitive t = true)
+    (ha : RowEdit.addressTy tc s rt a = some t)
+    (targets : ∀ q ∈ w.targets, ∃ t, RowEdit.addressTy tc s rt q = some t)
+    (base : ∀ c ∈ w.held.base, ∃ t, RowEdit.storageAt tc s rt c = some t) :
+    (∀ q ∈ w.targets, machineRel.properPrefix a q = false) ∧ ∀ b ∈ w.held.base, a.covers b = false := by
+  refine ⟨fun q hq => ?_, fun b hb => ?_⟩
+  · obtain ⟨tq, hq'⟩ := targets q hq
+    exact primitive_no_proper prim ha hq'
+  · obtain ⟨tb, hb'⟩ := base b hb
+    exact primitive_no_cover prim ha hb'
 
 end Kernel.RowEditAccess

@@ -89,6 +89,22 @@ theorem pop (k : Case d) :
 
 end Case
 
+/-- What an event's judgment answers for one location of a static access and
+one reference that survives it: the test of a write (a marked take included)
+and of a consumption, or the cases where it asks no question, a place of a
+primitive type that is no measure, and a whole binding with no own-mode
+declaration or a primitive one. -/
+def Answers (c : Ctx Ty) (h : Holder Ty) (sa : SAccess Ty) (l' : Loc Ty) : Prop :=
+  ((sa.kind = .write ∨ (sa.kind = .consume ∧ sa.updateTarget = true)) →
+    (∀ l ∈ h.targets, mayProperPrefix c.tc c.proves l' l = false) ∨
+    (∃ (p : RPlace Ty) (t : Ty), sa.place = some p ∧ c.body.placeTy c.tc p = some t ∧
+      c.tc.primitive t = true ∧ ∀ i, p.steps.getLast? ≠ some (.measure i)) ∨
+    (∃ y, sa.place = none ∧ l' = bindingLoc y ∧
+      ((∀ t, c.body.decl? y ≠ some (t, .own)) ∨
+        ∃ t, c.body.decl? y = some (t, .own) ∧ c.tc.primitive t = true))) ∧
+  ((sa.kind = .consume ∧ sa.updateTarget = false) →
+    ∀ l ∈ h.targets, mayPrefixOrSelf c.tc c.proves l' l = false)
+
 /-- The type of a binding of the running activation is the type of its own-mode declaration. -/
 theorem rootTy_own (d : RowContext C P Ty) (s : Store) {y : String} {t : Ty}
     (decl : d.b.decl? y = some (t, .own)) :
@@ -136,5 +152,79 @@ theorem assemble (walk : RowEditWalk) {d : RowContext C P Ty} (k : Case d)
     (lawful d) k.ranges k.x.advance noDeref binds tests
   obtain ⟨kept, observed, witness⟩ := step.2 k.G k.witness suffix classified
   exact ⟨by simp only [RowAccess.Keeps, keepsAccess, Bool.and_eq_true]; exact ⟨tests, kept⟩, observed, pop, roots witness⟩
+
+
+namespace Case
+
+variable {d : RowContext C P Ty}
+
+/-- The tests of the access from the answers of the event's judgment. -/
+theorem tests_of (k : Case d)
+    (answers : ∀ l' ∈ k.sa.locs, Answers d.context k.h k.sa l') :
+    keepsTests d.strand (d.m.originOf d.strand) k.x.access k.w = true := by
+  obtain ⟨l', xs, hl', hx, mem⟩ := k.select
+  have matched := k.facts.2.1
+  simp only [accessMatches, Bool.and_eq_true, beq_iff_eq] at matched
+  have kind : k.x.access.kind = k.sa.kind := matched.1.1.1
+  have mark : k.x.access.updateTarget = k.sa.updateTarget := matched.1.1.2
+  obtain ⟨noDeref, suffix⟩ := k.resolved
+  obtain ⟨y, hys, yt, yb, hy⟩ := RowEditAccess.selected_witness k.witness noDeref suffix
+  obtain ⟨typedT, typedB⟩ := RowEditAccess.targets_typed (h := k.h) k.witness.1.2.1 k.witness.1.2.2.2.2.1
+  have member : k.w.loc ∈ k.h.targets := k.witness.1.2.2.1
+  have ans := answers l' hl'
+  have writeLike : (k.x.access.kind = .write ∨
+      (k.x.access.kind = .consume ∧ k.x.access.updateTarget = true)) →
+      keepsTests d.strand (d.m.originOf d.strand) k.x.access k.w = true := by
+    intro wl
+    have swl : k.sa.kind = .write ∨ (k.sa.kind = .consume ∧ k.sa.updateTarget = true) := by
+      rcases wl with h1 | ⟨h1, h2⟩
+      · exact Or.inl (kind.symm.trans h1)
+      · exact Or.inr ⟨kind.symm.trans h1, mark.symm.trans h2⟩
+    have nr : (k.x.access.kind == .read) = false := by
+      rcases wl with h1 | ⟨h1, _⟩ <;> simp [h1]
+    have tests : (∀ q ∈ k.w.targets, machineRel.properPrefix k.x.access.place q = false) ∧
+        ∀ b ∈ k.w.held.base, k.x.access.place.covers b = false := by
+      rcases ans.1 swl with static | ⟨p, t, hp, ht, prim, nm⟩ | ⟨y0, hnone, hloc, cls⟩
+      · exact RowEditAccess.write_tests k.compare hx hy yt yb (static _ member) mem
+      · obtain ⟨sel, _, _, _, typed⟩ := k.facts.2.2.2.1 p hp
+        simp only [RowEdit.editTyped, nr, Bool.false_eq_true, ite_false] at typed
+        split at typed
+        · rename_i i last
+          exact absurd last (nm i)
+        · have addr : RowEdit.addressTy d.R.tc k.x.before (d.R.rootTy d.st.frames k.x.before)
+              k.x.access.place = some t := by
+            simpa [ht] using typed
+          exact RowEditAccess.write_primitive prim addr typedT typedB
+      · subst hloc
+        have conc := (RowComparison.selected hx).exactPath
+        have one : xs = Sel.one (Place.binding d.f.act y0) := by
+          simp [concretize, rootSel] at conc
+          exact conc.symm
+        subst one
+        have hplace : k.x.access.place = Place.binding d.f.act y0 := by
+          simpa [Sel.places] using mem
+        rcases cls with untyped | ⟨t, decl, prim⟩
+        · have u := RowEditAccess.untyped_root_apart (w := k.w) (a := k.x.access.place)
+            (tc := d.R.tc) (s := k.x.before) (rt := d.R.rootTy d.st.frames k.x.before)
+            (by rw [hplace]; exact rootTy_none d _ untyped) typedT typedB
+          exact ⟨fun q hq => (u.1 q hq).1, u.2⟩
+        · have addr : RowEdit.addressTy d.R.tc k.x.before (d.R.rootTy d.st.frames k.x.before)
+              k.x.access.place = some t := by
+            rw [hplace]
+            simp [RowEdit.addressTy, Place.binding, RowEdit.route, rootTy_own d _ decl]
+          exact RowEditAccess.write_primitive prim addr typedT typedB
+    exact RowEditAccess.keeps_write wl _ _ _ tests.1 tests.2
+  cases hk : k.x.access.kind with
+  | read => exact RowEditAccess.keeps_read hk _ _ _
+  | write => exact writeLike (Or.inl hk)
+  | consume =>
+    cases hm : k.x.access.updateTarget with
+    | true => exact writeLike (Or.inr ⟨hk, hm⟩)
+    | false =>
+      have static := ans.2 ⟨kind.symm.trans hk, mark.symm.trans hm⟩
+      have t := RowEditAccess.consume_tests k.compare hx hy yt yb (static _ member) mem
+      exact RowEditAccess.keeps_consume hk hm _ _ _ t.1 t.2
+
+end Case
 
 end Kernel.RowEditProof
