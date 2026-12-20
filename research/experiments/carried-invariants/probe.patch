@@ -326,3 +326,59 @@
 +    }
      if waits {
          if census {
+--- a/compiler/src/semantic/check/behavior.rs
++++ b/compiler/src/semantic/check/behavior.rs
+@@ -124,4 +124,6 @@
+     Expanded {
+         source: NodeId,
++        argument: NodeId,
++        group: Option<DeclarationId>,
+         value: GenericArgument,
+     },
+@@ -242,4 +242,5 @@
+                     let argument =
+                         self.parse_function_binding(check_context, *binding, &context)?;
++                    super::carry::binding(self.types, group.node, *binding, argument)?;
+                     self.materialize_function_argument(check_context, argument)?;
+                     if !self
+@@ -579,4 +579,8 @@
+                 _ => Vec::new().into_iter(),
+             };
++            let group = match usage.target() {
++                ResolvedTarget::Source { declaration, class: DeclarationClass::Binding } => Some(declaration),
++                _ => None,
++            };
+             let values = match usage.target() {
+                 ResolvedTarget::Source {
+@@ -626,4 +626,4 @@
+                     *argument
+                 };
+-                WrittenArgument::Expanded { source, value }
++                WrittenArgument::Expanded { source, value, argument: *argument, group }
+             }));
+--- a/compiler/src/semantic/check/generics.rs
++++ b/compiler/src/semantic/check/generics.rs
+@@ -422,3 +422,4 @@
+                     self.ensure_formal_nominals(check_context, *key, &signature.substitution)?;
++                    super::carry::argument(self.types, &signature, *key, None, require_concrete)?;
+                     self.materialize_function_argument(check_context, *argument)?;
+                 }
+@@ -444,3 +444,4 @@
+                     self.ensure_formal_nominals(check_context, key, &signature.substitution)?;
++                    super::carry::argument(self.types, &signature, key, Some(call), require_concrete)?;
+                     self.materialize_function_argument(check_context, argument)?;
+                     continue;
+@@ -515,4 +515,5 @@
+                     return Err(SemanticCompilerFailure::InvalidResolution.into());
+                 }
++                super::carry::call(self.types, &signature, call, template.declaration, &substitution, require_concrete)?;
+                 let already_present = self
+                     .types
+@@ -1779,4 +1779,7 @@
+             );
+         }
++        if self.types.declarations.tree.production(node)? == Production::Call {
++            super::carry::written(node, &arguments);
++        }
+         let mut bindings = Vec::with_capacity(parameters.len());
+         let mut binding_sites = Vec::new();

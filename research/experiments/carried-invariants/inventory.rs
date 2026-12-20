@@ -3,7 +3,9 @@
 //! The shared unit is the resolved syntax before instance expansion,
 //! including PRE-1. A term points only at earlier terms. In particular,
 //! two occurrences of the same argument do not copy its expansion.
-use super::behavior::FunctionArgument;
+use super::behavior::{FunctionArgument, WrittenArgument};
+use super::FunctionSignature;
+use crate::DeclarationId;
 use super::generics::{GenericArgument, GenericParameterKey, GenericSubstitution};
 use super::{CheckStop, CheckedType, DeclarationInventory, NodeId, PreludeType, TypeContext};
 use crate::semantic::kernel::invariant::probe::quoted;
@@ -17,6 +19,8 @@ pub(crate) type Signatures = HashMap<FunctionId, (Vec<(CheckedMode, CheckedType)
 #[derive(Default)]
 pub(crate) struct Inventory {
     pub(crate) signatures: Signatures,
+    pub(crate) links: usize,
+    sites: HashMap<NodeId, Vec<WrittenArgument>>,
     pub(crate) phase: &'static str,
     pub(crate) rows: String,
     terms: HashMap<(String, Vec<usize>), usize>,
@@ -73,8 +77,8 @@ pub(super) fn snapshot(cx: &TypeContext<'_>, phase: &'static str) -> Result<(), 
         let coordinate = cx.declarations.tree.coordinate(signature.node)?;
         let file = cx.declarations.resolved.syntax().classified_bundle().source_bundle()
             .file(coordinate.source()).expect("signature source");
-        writeln!(inventory.rows, r#"{{"kind":"instance","phase":"{phase}","fid":{},"declaration":{declaration},"key":{key},"file":{},"offset":{},"formal":{}}}"#,
-            signature.id.0, quoted(file.logical_path().as_str()), coordinate.start().value(), signature.formal_parameter.is_some()).unwrap();
+        writeln!(inventory.rows, r#"{{"kind":"instance","phase":"{phase}","fid":{},"declaration":{declaration},"key":{key},"file":{},"offset":{},"path":{:?},"formal":{}}}"#,
+            signature.id.0, quoted(file.logical_path().as_str()), coordinate.start().value(), cx.declarations.tree.path(signature.node)?.components(), signature.formal_parameter.is_some()).unwrap();
         let params = signature.parameters.iter().map(|p| (p.mode, p.ty)).collect();
         inventory.signatures.insert(signature.id, (params, signature.result_mode, signature.result));
     }
@@ -87,6 +91,11 @@ pub(super) fn snapshot(cx: &TypeContext<'_>, phase: &'static str) -> Result<(), 
 }
 
 impl Inventory {
+    fn function(&mut self, cx: &TypeContext<'_>, declaration: DeclarationId, values: &GenericSubstitution) -> Result<usize, CheckStop> {
+        let args = self.arguments(cx, values)?;
+        Ok(self.intern(format!("fn {}", declaration.index()), args))
+    }
+
     fn intern(&mut self, head: String, args: Vec<usize>) -> usize {
         if let Some(&id) = self.terms.get(&(head.clone(), args.clone())) {
             return id;
@@ -114,8 +123,8 @@ impl Inventory {
                         .file(at.source()).expect("type source");
                     let decl = template.declaration.index();
                     let key = self.arguments(cx, values)?;
-                    writeln!(self.rows, r#"{{"kind":"nominal","declaration":{decl},"file":{},"offset":{}}}"#,
-                        quoted(file.logical_path().as_str()), at.start().value()).unwrap();
+                    writeln!(self.rows, r#"{{"kind":"nominal","declaration":{decl},"file":{},"offset":{},"path":{:?}}}"#,
+                        quoted(file.logical_path().as_str()), at.start().value(), cx.declarations.tree.path(template.node)?.components()).unwrap();
                     (format!("nominal {decl}"), key)
                 } else if let Some(content) = cx.box_content(ty)? {
                     let super::CheckedNominalKind::Box { release, .. } = &cx.nominals[id.0 as usize].kind else { unreachable!() };
@@ -179,4 +188,93 @@ impl Inventory {
         }
         Ok(result)
     }
+}
+
+// A file and syntax path identify the written occurrence. Keep the byte
+// offset as well so the indexed-store control can read the original text.
+fn site(cx: &TypeContext<'_>, node: NodeId) -> Result<String, CheckStop> {
+    let tree = &cx.declarations.tree;
+    let at = tree.coordinate(node)?;
+    let file = cx.declarations.resolved.syntax().classified_bundle().source_bundle()
+        .file(at.source()).expect("written source");
+    Ok(format!("[{},{},{:?}]", quoted(file.logical_path().as_str()), at.start().value(), tree.path(node)?.components()))
+}
+
+fn phase(concrete: bool) -> &'static str {
+    if concrete { "concrete" } else { "symbolic" }
+}
+
+// Record declaration roots even when no call ever uses this binding.
+pub(super) fn binding(cx: &TypeContext<'_>, group: NodeId, member: NodeId, value: FunctionArgument) -> Result<(), CheckStop> {
+    let mut active = ACTIVE.lock().unwrap();
+    let Some(inventory) = active.as_mut() else { return Ok(()) };
+    let FunctionArgument::Source { reference, .. } = value else { return Ok(()) };
+    let (&decl, _) = cx.behavior.actuals.iter().find(|(_, g)| g.node == group).expect("binding group");
+    let function = cx.function_reference(reference)?;
+    let target = inventory.function(cx, function.declaration, &function.substitution)?;
+    writeln!(inventory.rows, r#"{{"kind":"binding","group":{},"name":{},"origin":{},"member":{},"target":{target},"function":{}}}"#,
+        decl.index(), quoted(&cx.declarations.declaration_spelling(decl)?), site(cx, group)?, site(cx, member)?,
+        quoted(&cx.declarations.declaration_spelling(function.declaration)?)).unwrap();
+    inventory.links += 1;
+    Ok(())
+}
+
+// Save the expanded arguments of this very call. Diagnostic provenance
+// can point at an earlier use with the same substitution.
+pub(super) fn written(call: NodeId, arguments: &[WrittenArgument]) {
+    if let Some(inventory) = ACTIVE.lock().unwrap().as_mut() {
+        inventory.sites.insert(call, arguments.to_vec());
+    }
+}
+
+pub(super) fn call(
+    cx: &TypeContext<'_>, owner: &FunctionSignature, node: NodeId, declaration: DeclarationId,
+    values: &GenericSubstitution, concrete: bool,
+) -> Result<(), CheckStop> {
+    let mut active = ACTIVE.lock().unwrap();
+    let Some(inventory) = active.as_mut() else { return Ok(()) };
+    let caller = inventory.function(cx, owner.declaration, &owner.substitution)?;
+    let args = inventory.arguments(cx, values)?;
+    let written = inventory.sites.remove(&node).expect("call arguments before materialization");
+    assert_eq!(args.len(), written.len());
+    let mut sites = Vec::new();
+    for (slot, (argument, target)) in written.iter().zip(&args).enumerate() {
+        let (at, source, group) = match *argument {
+            WrittenArgument::Source(at) => (at, at, None),
+            WrittenArgument::Expanded { source, argument, group, .. } => (argument, source, group),
+        };
+        let mut extra = String::new();
+        if let Some(decl) = group {
+            write!(extra, r#","group":{},"name":{}"#, decl.index(), quoted(&cx.declarations.declaration_spelling(decl)?)).unwrap();
+        }
+        if let GenericArgument::Function(FunctionArgument::Source { reference, .. }) = values.entries()[slot].1 {
+            let function = cx.function_reference(reference)?.declaration;
+            write!(extra, r#","function":{}"#, quoted(&cx.declarations.declaration_spelling(function)?)).unwrap();
+        }
+        sites.push(format!(r#"{{"slot":{slot},"target":{target},"at":{},"source":{}{extra}}}"#, site(cx, at)?, site(cx, source)?));
+    }
+    let callee = inventory.intern(format!("fn {}", declaration.index()), args);
+    writeln!(inventory.rows, r#"{{"kind":"use","operation":"call","phase":"{}","caller":{caller},"site":{},"callee":{callee},"name":{},"arguments":[{}]}}"#,
+        phase(concrete), site(cx, node)?, quoted(&cx.declarations.declaration_spelling(declaration)?), sites.join(",")).unwrap();
+    inventory.links += 1;
+    Ok(())
+}
+
+// A supplied function and a call through that parameter have the same
+// owner and slot. Keep each use even when materialization was a cache hit.
+pub(super) fn argument(
+    cx: &TypeContext<'_>, owner: &FunctionSignature, key: GenericParameterKey, call: Option<NodeId>, concrete: bool,
+) -> Result<(), CheckStop> {
+    if owner.formal_parameter.is_some() { return Ok(()) }
+    let mut active = ACTIVE.lock().unwrap();
+    let Some(inventory) = active.as_mut() else { return Ok(()) };
+    let slot = owner.substitution.entries().iter().position(|(k, _)| *k == key).expect("function parameter");
+    let args = inventory.arguments(cx, &owner.substitution)?;
+    let callee = args[slot];
+    let caller = inventory.intern(format!("fn {}", owner.declaration.index()), args);
+    let operation = if call.is_some() { "bound" } else { "supply" };
+    writeln!(inventory.rows, r#"{{"kind":"use","operation":"{operation}","phase":"{}","caller":{caller},"site":{},"slot":{slot},"callee":{callee}}}"#,
+        phase(concrete), site(cx, call.unwrap_or(owner.node))?).unwrap();
+    inventory.links += 1;
+    Ok(())
 }

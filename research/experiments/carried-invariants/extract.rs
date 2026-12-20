@@ -572,11 +572,12 @@ fn carry_extract() {
         }
         writeln!(
             out,
-            "{{\"kind\":\"input\",\"name\":{},\"input_kind\":\"{kind}\",\"paths\":{},\"refusal\":{},\"forms\":{},\"failures\":{failures},\"conflicts\":{}}}",
+            "{{\"kind\":\"input\",\"name\":{},\"input_kind\":\"{kind}\",\"paths\":{},\"refusal\":{},\"forms\":{},\"links\":{},\"failures\":{failures},\"conflicts\":{}}}",
             quoted(name),
             quoted(&paths.join(" ")),
             refusal.as_deref().map_or_else(|| "null".to_owned(), quoted),
             count,
+            inventory.links,
             quoted(&graphs.conflicts.join(" | ")),
         )
         .unwrap();

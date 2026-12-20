@@ -1248,10 +1248,98 @@ def criteria(deep):
 
 # ---------------------------------------------------------------- dumps
 
+def check_links(meta, records, terms, origins, instances, bindings, uses):
+    """Join by syntax occurrence and structural key, never by spelling."""
+    label = meta.get("name", "control")
+    lengths = {file: length for file, _, _, length, _ in records}
+
+    def location(site):
+        file, offset, path = site
+        check(file in lengths and natural(offset) and offset < lengths[file] and path
+              and all(map(natural, path)), f"{label} invalid written site {site}")
+        return file, tuple(path)
+
+    def function(key):
+        return natural(key) and key < len(terms) and terms[key][0].startswith("fn ")
+
+    check(meta.get("links", 0) == len(bindings) + len(uses), f"{label} missing or extra provenance link")
+    for site in origins.values():
+        location(site)
+    members = {}
+    for b in bindings:
+        key = (b["group"], location(b["member"]))
+        root = location(b["origin"])
+        check(root[0] == key[1][0] and key[1][1][:len(root[1])] == root[1] and function(b["target"]),
+              f"{label} invalid binding origin {b}")
+        check(members.setdefault(key, b) == b, f"{label} conflicting binding for {key}")
+
+    counts = collections.Counter()
+    supplied, selected, unresolved = set(), set(), set()
+    visited = set(instances.values())
+    for use in uses:
+        operation, phase = use["operation"], use["phase"]
+        caller, callee = use["caller"], use["callee"]
+        counts[phase, operation] += 1
+        check(phase in ("symbolic", "concrete") and function(caller), f"{label} invalid caller {use}")
+        site = location(use["site"])
+        if operation in ("bound", "supply"):
+            slot = use["slot"]
+            check(natural(slot) and slot < len(terms[caller][1]) and terms[caller][1][slot] == callee,
+                  f"{label} wrong supplied function {use}")
+            if operation == "supply":
+                supplied.add((phase, caller, slot, callee))
+        else:
+            check(operation == "call" and function(callee), f"{label} invalid call {use}")
+            args = use["arguments"]
+            check([(arg["slot"], arg["target"]) for arg in args] == list(enumerate(terms[callee][1])),
+                  f"{label} changed ordered substitution at {site}")
+            for arg in args:
+                at = location(arg["at"])
+                source = location(arg["source"])
+                check(at[0] == site[0] and at[1][:len(site[1])] == site[1],
+                      f"{label} argument outside the call at {site}")
+                if at == source:
+                    continue
+                member = members.get((arg.get("group"), source))
+                if not check(member and member["target"] == arg["target"] and member["name"] == arg["name"]
+                             and member["function"] == arg.get("function") and member["member"] == arg["source"],
+                             f"{label} missing or different binding member at {site}"):
+                    continue
+                counts[phase, "expanded members"] += 1
+                if label == "indexed-store" and use["name"] == "priority_queue_heapify" and arg["name"] == "RecordDueOrder":
+                    selected.add((phase, callee, arg["slot"], arg["target"]))
+                    check_indexed_binding(meta, terms, origins, member, use, arg)
+        for key in (caller, callee):
+            if function(key) and key not in visited:
+                unresolved.add(key)
+    if label == "indexed-store":
+        check(bool(selected) and selected <= supplied, f"{label} missing RecordDueOrder supply {selected - supplied}")
+    meta["links_summary"] = (f"bindings={len(members)} uses={dict(sorted(counts.items()))} "
+                             f"requested function keys outside snapshots={len(unresolved)}")
+
+
+def check_indexed_binding(meta, terms, origins, member, use, arg):
+    # Independent of the reported names and of term allocation order.
+    file = "indexed-store.wf"
+    path = next(p for p in meta["paths"].split() if os.path.basename(p) == file)
+    with open(path, "rb") as source:
+        data = source.read()
+
+    def line(site):
+        check(site[0] == file, f"wrong indexed-store source {site}")
+        return data.count(b"\n", 0, site[1]) + 1
+
+    decl = int(terms[arg["target"]][0].split()[1])
+    sites = (origins[decl], member["origin"], member["member"], use["site"], arg["at"])
+    check(tuple(map(line, sites)) == (103, 131, 132, 194, 194) and arg["function"] == "record_due_compare",
+          f"wrong RecordDueOrder sites {sites}")
+
+
 def load(path):
     types, calls, written, forms, inputs = [], [], [], {}, []
     units, terms, instances, nominal_keys, elements = [], [], {}, {}, {}
     origins = {}
+    bindings, uses = [], []
     with open(path) as handle:
         for line in handle:
             row = json.loads(line)
@@ -1277,7 +1365,7 @@ def load(path):
                       f"{path}: missing or forward argument of term {row['id']}")
                 terms.append((row["head"], tuple(row["args"])))
             elif kind in ("instance", "nominal"):
-                origin = (row["file"], row["offset"])
+                origin = (row["file"], row["offset"], row["path"])
                 decl = row["declaration"]
                 check(origins.setdefault(decl, origin) == origin, f"{path}: conflicting origin for {decl}")
                 if kind == "instance":
@@ -1285,6 +1373,10 @@ def load(path):
                     key = row["key"]
                     check(0 <= key < len(terms) and terms[key][0] == f"fn {decl}", f"{path}: wrong key for {slot}")
                     check(instances.setdefault(slot, key) == key, f"{path}: conflicting instance {slot}")
+            elif kind == "binding":
+                bindings.append(row)
+            elif kind == "use":
+                uses.append(row)
             elif kind == "element":
                 key = row["key"]
                 check(0 <= key < len(terms) and elements.setdefault(row["index"], key) == key,
@@ -1315,7 +1407,7 @@ def load(path):
                   and all(map(natural, (module, length, nodes))), f"{path}: invalid source record {file}")
             sizes[kind].update(files=1, bytes=length, nodes=nodes)
         meta["records"] = {kind: dict(sizes[kind]) for kind in sorted(sizes)}
-        check(all(f in files and start >= 0 for f, start in origins.values()), f"{path}: unknown source")
+        check_links(meta, records, terms, origins, instances, bindings, uses)
         check(len(terms) == len(set(terms)), f"{path}: duplicated structural key")
         check(all(isinstance(i, int) and 0 <= i < len(terms) for i in nominal_keys.values()),
               f"{path}: missing nominal key")
@@ -1635,6 +1727,7 @@ def dumps(paths, source):
             print(f"{label} extraction: refusal={str(meta['refusal'])[:400]} failures={meta['failures']}")
             print(f"{label} inventory: {meta.get('size')}")
             print(f"{label} written records: {meta['records']}")
+            print(f"{label} provenance: {meta['links_summary']}")
             check(bool(forms), f"{label}: no recorded forms")
             check(not meta["failures"], f"{label}: some forms were not judged")
         problems = reproduce(g, calls, label)
