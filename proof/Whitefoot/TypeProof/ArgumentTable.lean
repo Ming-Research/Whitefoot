@@ -32,9 +32,10 @@ theorem visit_ready (a : Argument) (xs : List Argument) (h : Ready xs) :
     · exact cons_ready ext hc
   | _ =>
     rw [visit]
-    split
-    · exact ⟨⟨h, fun _ h' => h'⟩, by assumption⟩
-    · exact cons_ready ⟨h, fun _ h' => h'⟩ (by simp [Argument.children])
+    · split
+      · exact ⟨⟨h, fun _ h' => h'⟩, by assumption⟩
+      · exact cons_ready ⟨h, fun _ h' => h'⟩ (by simp [Argument.children])
+    all_goals simp
 
 theorem visitList_ready (as xs : List Argument) (h : Ready xs) :
     Extends xs (visitList as xs) ∧ as ⊆ visitList as xs := by
