@@ -612,7 +612,7 @@ theorem eq_ty (x y : Ty) (h : x.beq y = true) : x = y := by
   · rw [h]
   · rw [h.1, eq_ty _ _ h.2]
 
-private theorem eq_tys (xs ys : List Ty) (h : Ty.beqList xs ys = true) : xs = ys := by
+theorem eq_tys (xs ys : List Ty) (h : Ty.beqList xs ys = true) : xs = ys := by
   cases xs <;> cases ys <;> simp only [Ty.beqList, Bool.and_eq_true] at h <;>
     first | contradiction | rfl | rw [eq_ty _ _ h.1, eq_tys _ _ h.2]
 end
