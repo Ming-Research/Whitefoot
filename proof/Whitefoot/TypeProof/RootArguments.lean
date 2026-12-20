@@ -177,9 +177,9 @@ theorem literal_of_from {r : DeclRef} {sc : NameScope} {ρ : List CArg} {c : CAr
     obtain ⟨a, n, _, _, ha, hn, _⟩ := evals m hm f d hd ρ len lits quiet src _
       (.inr ⟨gi, g, r', hg, kind, group, rfl⟩) slot ty written
     cases elaborated.symm.trans ha
-    have scoped := scoped_of_lit hn
-    rw [List.length_map] at scoped
-    exact .inl ⟨n, (constSubst_comp ρ scoped).trans hn⟩
+    have inRange := scoped_of_lit hn
+    rw [List.length_map] at inRange
+    exact .inl ⟨n, (constSubst_comp ρ inRange).trans hn⟩
   | closed c hc =>
     obtain ⟨n, hn⟩ := closed_literal evals hc
     have noParams : c.closed = true := closed_of_scoped (scoped_of_lit hn)
