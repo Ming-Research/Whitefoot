@@ -2816,8 +2816,8 @@ direction needed by #1573 in Lean. If the selected write covers an
 edit, this guard excludes the edit from all strict parents in
 `RowKept.Edit.typed`. Stability of the root type is still separate.
 
-**Deriving the guard is a proof obligation.** In #930's
-`CheckedCall.rowsApart`, the inner loop obtains a place of the
+**Deriving the guard is a proof obligation.** In #930 at
+`f1df5dffa`, the inner loop of `CheckedCall.rowsApart` obtains a place of the
 second projection before it calls `RowActual.operand`. That loop is
 vacuous for a projected range. `RowCallApart` protects holders that
 survive the call. An arbitrary pair of new arguments need not be two
@@ -2838,41 +2838,40 @@ such holders. Use the following inputs to one comparison proof.
   `noPreparedRefs` suffices. The transfer already copies the paired
   temporaries in `RowNext`. No entry is compared to a temporary.
 
-Both uses need the same implication, independent of the call kind.
-Use the first available shared lemma in `OwnProofs/`, keeping a
-parallel proof as an explicit premise. Its inputs are the selected
-write walk, the unextended right walk and the disjoint judgment
-against its extension, with the boundary comparisons, resolution of
-the walks, fixed parameter roots and grounded answers. A successful
-projection uses `Selected.extend` and `RowComparison.compare`. For
-the missing projection, the following argument remains to formalize.
+The distinction has an independent control in #930. On `77f479045`,
+[run 50584749747](https://github.com/Ming-Research/Whitefoot/actions/runs/50584749747/job/156085447172)
+accepted the container write in `lengthAgainstWrite` for both pairs.
+It was the only failing assertion. The other writes and the empty
+range gave their expected answers.
 
-1. In `judgeSteps`, compare the left walk with the right walk followed
-   by the row suffix. Stop the induction at the end of the actual
-   right walk. A previous separation or unequal transparent position
-   gives disjoint descendants by `ov_beside_tails`. Otherwise the
-   common selection has siblings of equal depth. Each remaining left
-   result descends from one of them by `ov_fold_covers_nd`, so cannot
-   be strictly above another. For equal target identities use the
-   two mapped walks, with the same start and `matchesCapture` prefixes.
-   The holder suffix is resolved by `Joins.Good` and the argument
-   suffix by operand readiness. `Selected.resolved` alone covers only
-   the anchor. For different covers the anchors are unchanged. For a
-   left cover against an exact right path use the common-length cut,
-   shortening both walks if the cut ends before the suffix. If it
-   reaches the suffix, apply the same argument to the left anchor's
-   cut and pass protection to its descendants.
-2. Root separation uses the actual roots before extension. For an
-   answer about different parameter roots or a constant, a failed
-   projection can make `Query.holds` vacuous. Use `apartGround` with
-   `coveringPathsApart` as in `RowPrefixWindows`. Both covering
-   selections must exist. The covering row path is a prefix by
-   `entryCovers`. It cannot enter the failed projection because
-   the right walk has selected elements, and the first row step
-   from elements gives none. Use unchanged parameter roots and
-   `row_path_selection_eq` for this argument. Thus the covering
-   pair encloses the actual selections, and `query_beside` gives
-   separation. No new answer or source check is needed.
+**Shared implication.** In #930 at `747e37c26`, `CheckedCall.rowsApart`
+uses `RowComparison.compare` for selected places. For a range on the
+right it also has the unextended selection from `baseOperand`.
+`RowComparison.projected` in `OwnProofs/CallProjection.lean` takes that
+selection, the selected write and the judgment against the **extended**
+right location. The conclusion excludes each strict ancestor. At one
+root or mapped target the walks separate before the projection or the
+write reaches at least the elements' depth. At different parameter
+roots the covering entries must select. An entry cannot project past
+the elements, so the grounded answer separates the actual selections.
+The ordinary application in `CheckedCall.entryApart` uses a sequential
+program premise to recover formations. The comparison itself has no
+such premise. This is a comparison of branch sources. The checks of
+#1517 do not build #930's call proof.
+
+For #1574 the intended use is to supply the two locations from
+`tailComparisonInput` at the same cut, extending the write selection
+by its row steps. For each location, `RowTailSelections` excludes
+a residual dereference on the actual path. Its path agrees with the
+one in `tailComparisonInput` by lookup at that index in `args`.
+Use `RowEdit.prefix_good` with
+`argumentSuffix` and `extendSuffix` for the resolved suffixes.
+The comparison facts and unchanged parameter roots are at the next
+access or the final cut, as in #930's `RowContext.comparisonAt`.
+That lemma is private there and accepts any event boundary. Share
+the lemma when both callers need it. Use `RowContext.grounded` for
+the entry answers. Keep the comparison as an implication input while
+it is unmerged. The self-call application remains to be checked in Lean.
 
 **The four parts.** This item publishes the corrected premises, cases,
 `framesDistinct`, boundary lemmas and the statement of
@@ -2960,6 +2959,22 @@ of the clause. They are not executions. #1225 must justify the shared
 premise from the full rules, including the status of stored bindings.
 Neither the timing of a state's fit nor `RowHeldFit` is a conclusion
 of this trial.
+
+**Result.** On `7eaabbd4c`,
+[proof run 50586166644](https://github.com/Ming-Research/Whitefoot/actions/runs/50586166644/job/156089812646)
+passed all six stages. All five second begins failed realization
+only at function 1 node 0, reported as `atomic sources`. In the two
+`shadowStateType` runs the old three clauses still held. In the three
+`stateOverField` runs the slot remained typed and only the length-zero
+window lost fit. The helper read and the slot write both exited 0
+without findings. The isolated read rejected each boundary conflict
+alone, both together and the conflict at a saved empty base. The other
+object, other activation, field binding, absent row and output-only
+parameter passed. The fixture changes distinguish the two ends without
+requiring a reachable execution to create a conflict at just one end.
+The build ran without a restored cache on an AMD EPYC 7763 and exited
+0 after 1210.872 s against 235 s. This gives no marginal cost for
+the extra check.
 
 ### Block D's ownership after a row (#1013)
 
