@@ -1,4 +1,15 @@
-import Whitefoot
+import Whitefoot.TypeProof.ArgumentChecks
+import Whitefoot.TypeProof.BindingCycles
+import Whitefoot.TypeProof.Capabilities
+import Whitefoot.TypeProof.Constants
+import Whitefoot.TypeProof.EntryRequests
+import Whitefoot.TypeProof.FullArguments
+import Whitefoot.TypeProof.InstanceFiniteness
+import Whitefoot.TypeProof.Layout
+import Whitefoot.TypeProof.ModuleFields
+import Whitefoot.TypeProof.Placement
+import Whitefoot.TypeProof.ScopeTypes
+import Whitefoot.TypeProof.SourceFormat
 import Fixtures.Chapter6Testing
 
 /-! Construction examples for the shared chapter 6 statements. -/
