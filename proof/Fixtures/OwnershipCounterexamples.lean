@@ -2523,6 +2523,36 @@ private def simultaneous : Option (List Bool) := do
 
 #eval expectEq "a waiter and a holder require two handles" simultaneous (some [true, false, false])
 
+-- Both arms give r a target. The second predecessor of 5 has no
+-- path from entry. The analysis still includes its state alternative.
+private def extraTarget : Lowered := { prog := [{
+  locals := [("h", "Shared", .own), ("x", "u64", .own), ("v", "u64", .ref), ("r", "u64", .ref)],
+  nodes := [
+    nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
+    nd [.init "x" (.leaf (lit (u 1))), .formRef "r" (B "x")] [5],
+    nd [.share "h" (.leaf (lit (u 0))) "u64"] [3],
+    nd [.atomicBegin "v" (B "h") []] [4],
+    nd [.init "x" (.leaf (lit (u 1))), .formRef "r" (via "v")] [5],
+    nd [.scopeExit [["r", "x", "h"]]] [6],
+    nd [retStatus 0] []] }] }
+
+private def extraChoice : Option (Bool × Bool × Bool × Bool) := do
+  let b ← extraTarget.prog[0]?
+  let a ← ((analyzeBody cells (extraTarget.pr 0) b).pass.ins[5]?).bind id
+  let h ← a.holders.find? (·.name == "r")
+  let m := (checkRunUntil extraTarget (· == (0, 5))).machine
+  let [st] := m.strands | none
+  let [f] := st.frames | none
+  guard (f.point == (0, 5) && st.holding.isEmpty)
+  return (b.opensOnEntry[5]? == some (some none), h.invalid.isNone,
+    h.targets.any (fun l => l.root == .state "v"),
+    m.store.root? (.binding f.act "r") == some (.ref (Place.binding f.act "x")))
+
+#guard premisesHold extraTarget && stepPremisesHold extraTarget
+#guard (checkRun extraTarget).exit == some 0 && (checkRun extraTarget).findings.isEmpty
+#eval expectEq "closed join, valid r has a state alternative but selects x" extraChoice
+  (some (true, true, true, true))
+
 end OwedProbe
 
 /-! ## Owners a graph's scopes lose
