@@ -128,8 +128,15 @@ theorem split {ts : TyW} {fuel n m : Nat}
           exact subOk
         refine ⟨(t :: sub.flatten) :: ws, rest, ?_, by simp [size], ?_, restOk,
           List.forall_mem_cons.mpr ⟨one, each⟩⟩
-        · rw [takeItems]
-          cases t <;> simp only [children] at first <;> simp only [first, later]
+        · have eq : takeItems (fuel + 1) (n + 1) (t :: ts) =
+              match takeItems fuel (children t) ts with
+              | none => none
+              | some (xs, r) =>
+                match takeItems fuel n r with
+                | none => none
+                | some (ys, tail) => some ((t :: xs.flatten) :: ys, tail) := by
+            cases t <;> rfl
+          simp only [eq, first, later]
         · rw [List.flatten_cons, append one]
           exact wsOk
 
