@@ -158,19 +158,9 @@ private theorem supplies_none (h : Expands sc pt s ws xs) (point : pt = none)
 
 /-! ## Type heads -/
 
-theorem scan_type (plain : ∀ q n rest, w = .name q n :: rest → groupTarget sc pt s q = none)
-    (ok : elabTy sc pt s w = .ok t) :
-    ∃ m, (scan sc pt s true (w.length + 1) 1 w).run [] = .ok (([.ty t], []), m) := by
-  have same : scan sc pt s true (w.length + 1) 1 w = scan sc pt s false (w.length + 1) 1 w := by
-    cases w with
-    | nil => rfl
-    | cons tok ts =>
-      cases tok with
-      | fnArg => exact (elabTy_fnArg_ne_ok _ _ _ _ _ _ _ _ ok).elim
-      | name q n => simp only [scan, List.length_cons, elabItems, plain q n ts rfl,
-          Bool.false_eq_true, ↓reduceIte]
-      | _ => simp only [scan, List.length_cons, elabItems]
-  rw [same]
+/-- At a type root the reader does not expand a group at the head. -/
+theorem scan_root (ok : elabTy sc pt s w = .ok t) :
+    ∃ m, (scan sc pt s false (w.length + 1) 1 w).run [] = .ok (([.ty t], []), m) := by
   unfold elabTy at ok
   split at ok <;> try contradiction
   rename_i ty he
@@ -187,6 +177,21 @@ theorem scan_type (plain : ∀ q n rest, w = .name q n :: rest → groupTarget s
     obtain ⟨m, done, _⟩ := items (sound (FullArguments.bound sc.p) sc) sc pt s false _ _ _
       (r := []) (empty sc) run
     exact ⟨m, done⟩
+
+theorem scan_type (plain : ∀ q n rest, w = .name q n :: rest → groupTarget sc pt s q = none)
+    (ok : elabTy sc pt s w = .ok t) :
+    ∃ m, (scan sc pt s true (w.length + 1) 1 w).run [] = .ok (([.ty t], []), m) := by
+  have same : scan sc pt s true (w.length + 1) 1 w = scan sc pt s false (w.length + 1) 1 w := by
+    cases w with
+    | nil => rfl
+    | cons tok ts =>
+      cases tok with
+      | fnArg => exact (elabTy_fnArg_ne_ok _ _ _ _ _ _ _ _ ok).elim
+      | name q n => simp only [scan, List.length_cons, elabItems, plain q n ts rfl,
+          Bool.false_eq_true, ↓reduceIte]
+      | _ => simp only [scan, List.length_cons, elabItems]
+  rw [same]
+  exact scan_root ok
 
 theorem parsed_of {m m' : Memo} {n fuel : Nat} {ts : TyW} {as : List TArg}
     (ok : (scan sc pt s true fuel n ts).run m = .ok ((as, []), m')) :

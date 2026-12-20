@@ -1,4 +1,5 @@
 import Whitefoot.TypeProof.ArgumentReplay
+import Whitefoot.TypeProof.ArgumentStream
 import Whitefoot.TypeProof.ArgumentTraces
 
 /-! # Children of a type argument
