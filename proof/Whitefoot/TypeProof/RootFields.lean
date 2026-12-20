@@ -241,7 +241,7 @@ theorem live_empty {pr : Modules.Params} {l3 : L3Params} {stmts : List Modules.S
 /-- TYPE-6 condition 5: a module declaration collides with a type
 parameter of the same spelling in each of its declarations. -/
 theorem decl_shadow (inventory : type6Inventory pr l3 p m = []) {file : FileId} {d : DeclView}
-    (hd : (file, d) ∈ moduleDecls p m) (kind : d.kind = .struct ∨ d.kind = .enum)
+    (hd : (file, d) ∈ moduleDecls p m)
     {x : Modules.LocalName} (hx : x ∈ d.localDecls) (sort : x.sort = .typeParam)
     {d' : DeclView} (hv : d' ∈ Modules.visibleDecls p m file) (name : d'.name = x.name)
     {c : DeclClass} (hc : c ∈ kindClasses d'.kind) (group : c ∈ [DeclClass.interface, .binding]) :
@@ -257,17 +257,10 @@ theorem decl_shadow (inventory : type6Inventory pr l3 p m = []) {file : FileId} 
       simp only [Bool.and_eq_true] at hint
       simp [hint.1]
     · exact hv
-  have own : (file, d) ∈ Modules.inventory p m := by
-    unfold Modules.inventory
-    refine List.mem_filter.mpr ⟨hd, ?_⟩
-    have s : (Modules.DeclKind.struct != .func) = true := rfl
-    have e : (Modules.DeclKind.enum != .func) = true := rfl
-    rcases kind with k | k <;> simp [k, s, e]
   have faults : recordLocalFaults pr l3 ((Modules.inventory p m).map (·.2)) d = [] := by
     unfold type6Inventory at inventory
     dsimp only at inventory
-    exact List.flatMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp inventory).2 d
-      (List.mem_map.mpr ⟨_, own, rfl⟩)
+    exact List.flatMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp inventory).2 (file, d) hd
   have hl : x.decl ∈ localsOf d := List.mem_map.mpr ⟨x, hx, rfl⟩
   rw [← indexed_snd (localsOf d)] at hl
   obtain ⟨⟨k, l⟩, hk, e⟩ := List.mem_map.mp hl
@@ -297,7 +290,7 @@ theorem decl_shadow (inventory : type6Inventory pr l3 p m = []) {file : FileId} 
 /-- A type parameter's lookup and a group's lookup never read the same
 spelling in a declaration that passes the module checks. -/
 theorem param_not_group (reports : ModuleReports pr l3 p m) {file : FileId} {d : DeclView}
-    (hd : (file, d) ∈ moduleDecls p m) (kind : d.kind = .struct ∨ d.kind = .enum)
+    (hd : (file, d) ∈ moduleDecls p m)
     {q : Modules.Path} {s s' : Site} {l : LocalDecl} {g : GroupTarget}
     (get : lookup (NameScope.of pr l3 p m file d) (typeNameUse q none s) = .ok (.local l))
     (grp : groupTarget (NameScope.of pr l3 p m file d) none s' q = some g) : False := by
@@ -327,18 +320,18 @@ theorem param_not_group (reports : ModuleReports pr l3 p m) {file : FileId} {d :
       cases found
       have pred := List.find?_some hfind
       simp only [Bool.and_eq_true, beq_iff_eq] at pred
-      exact decl_shadow reports.inventory hd kind hx hsort (List.mem_of_find?_eq_some hfind)
+      exact decl_shadow reports.inventory hd hx hsort (List.mem_of_find?_eq_some hfind)
         (pred.1.trans hname.symm) classes group
     · split at found <;> cases found
 
 theorem no_group (reports : ModuleReports pr l3 p m) {file : FileId} {d : DeclView}
-    (hd : (file, d) ∈ moduleDecls p m) (kind : d.kind = .struct ∨ d.kind = .enum)
+    (hd : (file, d) ∈ moduleDecls p m)
     {q : Modules.Path} {s s' : Site} {l : LocalDecl}
     (get : lookup (NameScope.of pr l3 p m file d) (typeNameUse q none s) = .ok (.local l)) :
     groupTarget (NameScope.of pr l3 p m file d) none s' q = none := by
   cases h : groupTarget (NameScope.of pr l3 p m file d) none s' q with
   | none => rfl
-  | some g => exact (param_not_group reports hd kind get h).elim
+  | some g => exact (param_not_group reports hd get h).elim
 
 /-! ## A failed head lookup -/
 
@@ -618,7 +611,7 @@ theorem field_shape (source : SourceFormat p) {file : FileId} {d : DeclView}
 
 theorem field_elab {enc : Encoding} (faithful : EncodingFaithful enc) (reports : ModuleReports pr l3 p m)
     (source : SourceFormat p) {file : FileId} {d : DeclView} (hd : (file, d) ∈ moduleDecls p m)
-    (kind : d.kind = .struct ∨ d.kind = .enum) {x : FieldView} (hx : x ∈ d.fields) {ys : List Argument}
+    {x : FieldView} (hx : x ∈ d.fields) {ys : List Argument}
     (hy : Expands (NameScope.of pr l3 p m file d) none x.site
       [referentBody (NameScope.of pr l3 p m file d) none x.site x.ty] ys) :
     ∃ t, elabTy (NameScope.of pr l3 p m file d) none x.site x.ty = .ok t := by
@@ -650,7 +643,7 @@ theorem field_elab {enc : Encoding} (faithful : EncodingFaithful enc) (reports :
               (Resolution.proper (field_path shape wq)) (field_covered source hdv hx wq) rfl get
           | ok found =>
             cases found with
-            | «local» l => exact no_group reports hd kind get
+            | «local» l => exact no_group reports hd get
             | target dst cls => exact ordinary_target get
         rw [body] at expanded
         obtain ⟨t, ok⟩ := expanded_ok expanded (type_item shape head)
@@ -708,7 +701,7 @@ theorem field_single {sc : NameScope} {w : TyW} {s : Site} {t : Ty}
 field's type. -/
 theorem field_arg {enc : Encoding} (lr : LookupByRoleOnly) (faithful : EncodingFaithful enc)
     (reports : ModuleReports pr l3 p m) (source : SourceFormat p) {file : FileId} {d : DeclView}
-    (hd : (file, d) ∈ moduleDecls p m) (kind : d.kind = .struct ∨ d.kind = .enum)
+    (hd : (file, d) ∈ moduleDecls p m)
     {x : FieldView} (hx : x ∈ d.fields) {ys : List Argument}
     (hy : Expands (NameScope.of pr l3 p m file d) none x.site
       [referentBody (NameScope.of pr l3 p m file d) none x.site x.ty] ys) :
@@ -717,12 +710,12 @@ theorem field_arg {enc : Encoding} (lr : LookupByRoleOnly) (faithful : EncodingF
   obtain ⟨_, hdv⟩ := record_of hd
   have shape := field_shape source hdv hx
   have typing := (reports.declarations file d hd).typing
-  obtain ⟨t, read⟩ := field_elab faithful reports source hd kind hx hy
+  obtain ⟨t, read⟩ := field_elab faithful reports source hd hx hy
   have value : ∀ b e, t ≠ .run b e := by
     rintro b e rfl
     exact noReferenceStored sc _ typing x hx _ read _ List.mem_cons_self b e (ModuleFields.same_type _)
   obtain ⟨body, single⟩ := field_single shape read value
-    (fun _ _ get => no_group reports hd kind get)
+    (fun _ _ get => no_group reports hd get)
   have whole := hy
   rw [body] at whole
   obtain ⟨a, ha, part⟩ := expanded_type faithful whole single
@@ -1116,7 +1109,7 @@ theorem demand_decl {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program}
     (found : (Inventory.ofProgram pr l3 p).find? (.program d.scope.m d.scope.d.name) = some decl) :
     decl = elaborate d.scope d.scope.d := by
   obtain ⟨hn, hsc, -⟩ := h
-  obtain ⟨ref, -, -⟩ := PartTypes.program_source found
+  have ref := (PartTypes.program_entry found).1
   apply PartTypes.unique_decl decls.2.1.1 (find_mem found)
   apply List.mem_append.mpr
   right
@@ -1200,14 +1193,14 @@ theorem fieldProjection_of (ea : ExpandedArguments) (lr : LookupByRoleOnly)
   intro pr l3 sel p u pass m file d hn
   dsimp only
   intro xs kinds f hf
-  obtain ⟨hm, hd, kind⟩ := PartTypes.nominal_source.mp hn
+  obtain ⟨hm, hd, -⟩ := PartTypes.nominal_source.mp hn
   have reports := (moduleReportSources pr l3 sel p u pass m hm).2
   have formed := (verdicts pr l3 sel p u pass).1
   have checks := (ea.1 pr l3 p m hm reports.inventory).2 file d hd
   obtain ⟨_, faithful⟩ := ea.2.2.2.2.2
   obtain ⟨x, hx, item, eq⟩ := PartTypes.written_field (sc := NameScope.of pr l3 p m file d) hf
   obtain ⟨ys, hy⟩ := (checks.complete formed.arguments pass.source.shape).1 none x.site x.ty item
-  obtain ⟨a, ha, part⟩ := RootFields.field_arg lr faithful reports pass.source hd kind hx hy
+  obtain ⟨a, ha, part⟩ := RootFields.field_arg lr faithful reports pass.source hd hx hy
   have use : ArgumentUse (NameScope.of pr l3 p m file d) x.site a :=
     .inr (.inl ⟨none, x.ty, item, ys, hy, ha⟩)
   have valid := pass.source.genericParams (sc := NameScope.of pr l3 p m file d) hd

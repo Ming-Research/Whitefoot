@@ -487,25 +487,8 @@ nominals. -/
 theorem nominal_of_find {m : Modules.ModId} {name : String} {d : Decl}
     (found : (Inventory.ofProgram pr l3 p).find? (.program m name) = some d) :
     ∃ file dv, (m, file, dv) ∈ p.nominals ∧ dv.name = name := by
-  have mem := find_mem found
-  rw [Inventory.ofProgram] at mem
-  rcases List.mem_append.mp mem with fixed | own
-  · have table : (Prelude.decls ++ Host.decls).all
-        (fun x => match x.1 with | .program .. => false | _ => true) = true := by rfl
-    have bad : false = true := List.all_eq_true.mp table _ fixed
-    contradiction
-  · obtain ⟨⟨n, file, decl⟩, hd, eq⟩ := List.mem_filterMap.mp own
-    have ref : DeclId.ofRef (.decl n decl.name) = .program n decl.name ∨
-        ∃ s, DeclId.ofRef (.decl n decl.name) = .host s := by
-      simp only [DeclId.ofRef]
-      split
-      · right
-        exact ⟨_, rfl⟩
-      · left
-        rfl
-    dsimp only at eq
-    rcases ref with h | ⟨_, h⟩ <;> rw [h] at eq <;> cases eq
-    exact ⟨file, decl, hd, rfl⟩
+  obtain ⟨_, file, dv, hd, same, _⟩ := program_entry found
+  exact ⟨file, dv, hd, same⟩
 
 /-- A cycle below a program nominal's instance either lies inside one of
 its actual arguments or repeats a type below its open instance. -/

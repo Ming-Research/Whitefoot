@@ -1,3 +1,4 @@
+import Whitefoot.ConcurrencyLemmas
 import Fixtures.ConcurrencyCounterexamples
 
 /-!

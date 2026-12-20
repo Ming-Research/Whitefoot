@@ -1,4 +1,15 @@
-import Whitefoot
+import Whitefoot.TypeProof.ArgumentChecks
+import Whitefoot.TypeProof.BindingCycles
+import Whitefoot.TypeProof.Capabilities
+import Whitefoot.TypeProof.Constants
+import Whitefoot.TypeProof.EntryRequests
+import Whitefoot.TypeProof.FullArguments
+import Whitefoot.TypeProof.InstanceFiniteness
+import Whitefoot.TypeProof.Layout
+import Whitefoot.TypeProof.ModuleFields
+import Whitefoot.TypeProof.Placement
+import Whitefoot.TypeProof.ScopeTypes
+import Whitefoot.TypeProof.SourceFormat
 import Fixtures.Chapter6Testing
 
 /-! Construction examples for the shared chapter 6 statements. -/
@@ -130,6 +141,11 @@ example : SummaryFixedPoint → BoundGrantsCapability := Kernel.boundGrantsCapab
 example : InstantiationPreservesWellFormed := Kernel.instantiationPreservesWellFormed
 
 example : SummaryFixedPoint → PlacementDecides := placementDecides_of
+
+example : LayoutDecides := Kernel.layoutDecides
+example : PartTypesFinite → LayoutAcyclicWellFormed := Kernel.layoutAcyclicWellFormed_of
+example : CeilingWellFormed := Kernel.ceilingWellFormed
+example : AllocSizeTotal := Kernel.allocSizeTotal
 
 example : ExpandedArguments → LookupUnique → LookupByRoleOnly → LookupExtendsResolve →
     PlacementDecides → ConstArgumentSources → InventorySources → ModuleReportSources →
@@ -550,7 +566,7 @@ private def scope := NameScope.of fixtureParams l3Fixture
   (bundleProgram constructedFile { items := [.decl wrapper, .decl caller] }) bundleModule constructedFile caller
 
 private def written (name : String) := tyN "Wrap" [[.fnArg (here name) 0]]
-private def wrapId := DeclId.ofRef (.decl bundleModule "Wrap")
+private def wrapId := DeclId.ofRef scope.p.stdRoot (.decl bundleModule "Wrap")
 
 -- Both applications project to the same type. The written argument
 -- still selects the second function parameter inside the nominal.

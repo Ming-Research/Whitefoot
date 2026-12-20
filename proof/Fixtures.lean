@@ -14,6 +14,7 @@ import Fixtures.Starvation
 import Fixtures.Walk
 import Fixtures.ConcurrencyCases
 import Fixtures.FirstCase
+import Fixtures.FirstCaseExecution
 import Fixtures.FirstCaseStates
 import Fixtures.SecondCase
 import Fixtures.SecondCaseWalk
@@ -74,6 +75,9 @@ import Fixtures.VerdictInputs
 import Fixtures.TypeInterface
 import Fixtures.BindingApplicationProbes
 import Fixtures.Roots
+import Fixtures.RootArgumentsProbe
+import Fixtures.RootValuesProbe
+import Fixtures.ValueBinderScope
 import Fixtures.EntryChecks
 import Fixtures.Probes
 import Fixtures.FloatVectors
