@@ -164,7 +164,17 @@ theorem stepRealizes_sources {P : Type} {tc : TypeCells Ty} {val : Valuation} {p
     (hn : nodeAt? tc prog pr fn j = some (c, a, n)) :
     rowSources c prog val st (stackRootTy prog nodeOf frames) act before ⟨a, 0, 0, []⟩ n.evs = true := by
   simp only [stepRealizes, stepRealizesAt, hn, Bool.and_eq_true] at h
-  exact h.2
+  exact h.2.1
+
+theorem stepRealizes_atomicSources {P : Type} {tc : TypeCells Ty} {val : Valuation} {prog : Program Ty}
+    {nodeOf : P → Option (Nat × Nat)} {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat} {st : Store}
+    {act : ActId} {store : Store} {evs : List RowEvent} {ctl : Control P}
+    {before : Nat → Option Store} {frames : List (Frame P)} {c : Ctx Ty} {a : AState Ty} {n : Node Ty}
+    (h : stepRealizes tc val prog nodeOf pr fn j st act before frames (.ok store evs ctl) = true)
+    (hn : nodeAt? tc prog pr fn j = some (c, a, n)) :
+    atomicSources c st act a n = true := by
+  simp only [stepRealizes, stepRealizesAt, hn, Bool.and_eq_true] at h
+  exact h.2.2
 
 /-- A defined step that realizes its node ends with a control a realized step
 ends with, or a concurrent one (`Control.concurrent`). -/

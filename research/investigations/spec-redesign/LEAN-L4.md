@@ -2625,6 +2625,40 @@ Inspect the reached row's result before applying its control, as
 `RowContext` does. The interpreter stops a nested begin at the control.
 Neither instance represents a legal nested statement [SHARE-2, WAIT-1].
 
+On `a44d1fef8`, [proof 50577905748](https://github.com/Ming-Research/Whitefoot/actions/runs/50577905748)
+stopped at `Joins.empty_agrees`. It needed the empty selection of an
+absent binding. With that reduction on `063e35761`,
+[proof 50578152192](https://github.com/Ming-Research/Whitefoot/actions/runs/50578152192)
+compiled the range examples and the matching declarations. The only
+error was the changed declarations. The wide build took 336.729 s
+against 290 s. At function 1 node 0 both the entry and the holder
+`p` still select the whole state. Before the begin the caller supplies
+its type `u64`. After the row the callee supplies `Ring<Shared>`.
+`RowEntriesTyped`, `RowSelectionKept` for p and `RowEventsAgree` failed.
+The checks of the graph, the incoming witnesses and step realization
+passed. The row returns a control which the interpreter refuses, so
+a condition only on the machine after taking a control is too late.
+
+`argsTyped` checks the mode of a value argument. `argsMatch` checks its
+shape, which admits a handle for either handle type. Checking declared
+handle types at each begin therefore does not establish a common type
+for a shared state. Enforcing typed handle provenance through all moves
+and aggregates would require an invariant about the whole run. Even
+agreement of the two declarations would still admit the nested begin.
+
+Trial: check the part of [SHARE-2, WAIT-1] that a row needs. Before
+starting a statement the current frame cannot have a valid reference
+to a state. A statement's begin and accesses through its own state
+binding cannot also have a state passed at a reached parameter. The
+second condition distinguishes two routes to a state when following
+an edit back to a row entry. `underRow` covers a reference parameter
+but exempts a statement's own binding. The latter cannot supply the
+edit of an incoming state's parent. Check the two routes there so
+a row proof need not reconstruct the chain of waiting calls. Do not
+search all old bindings for a state, since a scope end can leave a
+stale value in the store. `readPassedState` keeps the call and lets
+the helper read the incoming parameter without starting a statement.
+
 ### Block D's ownership after a row (#1013)
 
 Do the program and step premises imply both clauses of `RowOwnersLive`?

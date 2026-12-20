@@ -937,6 +937,7 @@ def frameChecks (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
         let reason :=
           if !stepActs c fn L.prog some st.frames val m.store f.act before st0 node store evs ctl then here
           else if !stepLeaves c L.prog val m.store f.act before st0 node store evs ctl then s!"{here}: what it leaves"
+          else if !atomicSources c m.store f.act st0 node then s!"{here}: atomic sources"
           else s!"{here}: what it forms"
         [("realizes", reason)]
       | _, _ => [("realizes", here)]

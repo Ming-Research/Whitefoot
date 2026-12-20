@@ -8592,15 +8592,48 @@ private def shadowTypes (l : Lowered) : Option (Option T × Option T × Bool) :=
   return (frameTypes l st.frames m.store p.root, frameTypes l st.frames s p.root,
     p == ⟨.state o, []⟩ && s.root? (.binding f.act (entryName "p")) == some (.ref p))
 
+/-- Read the original realization clauses even when the new one fails. -/
+private def stateSourceChecks (l : Lowered) : Option (Bool × Bool × Bool × Bool) := do
+  let (m, f, .ok s evs ctl) ← stepAt l (1, 0) | none
+  let (st, _) ← rootFrame m
+  let (c, a, node) ← nodeAt? cells l.prog l.pr 1 0
+  let val := valOf [] f.act
+  let before := rowStoreBefore l m st f
+  return (stepActs c 1 l.prog some st.frames val m.store f.act before a node s evs ctl,
+    stepLeaves c l.prog val m.store f.act before a node s evs ctl,
+    rowSources c l.prog val m.store (frameTypes l st.frames) f.act before ⟨a, 0, 0, []⟩ node.evs,
+    atomicSources c m.store f.act a node)
+
 private def checkStateType (mismatch : Bool) : IO Unit := do
   let l := shadowStateType mismatch
   let run := checkRunUntil l (· == (1, 0))
+  let after := if mismatch then "Ring<Shared>" else "u64"
   expectEq s!"state type at a second begin, different declarations = {mismatch}"
     (rejectionsOf l, unformedNodes l, judgedPremisesHold l, premisesMissed l,
-      entryTakesNothing l.prog, rowEntryInput l 0, shadowTypes l, rowClauses l (1, 0), run.findings)
-    ([], [], true, [], true, true, some (some "u64", some "u64", true), some (true, true, true, true, true), [])
+      entryTakesNothing l.prog, rowEntryInput l 0, shadowTypes l, rowClauses l (1, 0),
+      stateSourceChecks l, run.of "realizes", run.stuck l)
+    ([], [], true, [], true, true, some (some "u64", some after, true),
+      some (true, true, true, !mismatch, !mismatch), some (true, true, true, false),
+      ["function 1 node 0: atomic sources"], true)
 
 #eval checkStateType false
 #eval checkStateType true
+
+/-- The same caller passes the state to a helper that reads it directly. -/
+def readPassedState : Lowered :=
+  let l := shadowStateType false
+  let helper : Body T := {
+    params := [("cell", "Shared", .own), ("p", "u64", .ref)],
+    row := [rowReads "p"],
+    nodes := [
+      nd [.read (via "p")] [1],
+      nd [.scopeExit [["cell", "p"]]] [2],
+      nd [retUnit] []] }
+  { l with prog := l.prog.set 1 helper }
+
+#eval expectEq "a helper reads the passed state"
+  (premisesHold readPassedState, rowEntryInput readPassedState 0, stateSourceChecks readPassedState,
+    (checkRun readPassedState).findings, (checkRun readPassedState).exit)
+  (true, true, some (true, true, true, true), [], some 0)
 
 end OwnCounter
