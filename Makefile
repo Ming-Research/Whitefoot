@@ -215,8 +215,11 @@ _repository-files:
 	@$(PY) .github/recompute-time-budgets.py --self-test
 	@perl .github/shard-tests.pl --self-test
 	@sh .github/test-gate-matrix.sh
-	@sh .github/merge-base.sh --self-test
-	@sh .github/test-merge-base.sh
+# A lot's gate run holds the engine's batch manifest in this variable; an unusable
+# value stands for it, because these two build repositories of their own and a
+# manifest names commits of the checkout.
+	@WHITEFOOT_LOT_MANIFEST=unusable sh .github/merge-base.sh --self-test
+	@WHITEFOOT_LOT_MANIFEST=unusable sh .github/test-merge-base.sh
 	@sh .github/test-gate-scope.sh
 	@sh .github/test-completion-scratch.sh
 	@sh .github/test-gate-both-platforms.sh
