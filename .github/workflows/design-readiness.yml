@@ -1,11 +1,14 @@
 # Nothing unlogged reaches main.
 #
 # On a draft branch the agent changes the design tree and the specification
-# freely. `make design-ready` fails while either differs from its base without
-# a new entry in its change log (`design/log.md`, `spec/log.md`) that names
-# every changed node or rule. A draft shows the job as skipped, so work in
-# progress never turns it red; it runs where its answer decides something: a
-# pull request that is ready for review, and main.
+# freely. `make design-ready` fails while the specification differs from its
+# base without a new entry in its change log (`spec/log.md`) that names every
+# changed rule, and while the retired design tree change log `design/log.md`
+# exists again (the old log is frozen in `archive/design-log.md`; a change to
+# the design tree is recorded by its decisions and by git history). A draft
+# shows the job as skipped, so work in progress never turns it red; it runs
+# where its answer decides something: a pull request that is ready for
+# review, and main.
 #
 # The wf-agents engine runs this workflow as one of its full workflows
 # (`ci.full` of wf-agents.toml), by hand on main's file, giving the commit to
@@ -104,7 +107,7 @@ jobs:
           echo "DESIGN_REVIEW_BASE=$design_review_base" >> "$GITHUB_ENV"
           git log --oneline -1 "$design_review_base"
 
-      - name: Require a change-log entry for tree and specification changes
+      - name: Require a specification log entry and no design log
         run: make design-ready
 
   # Only in a run the engine asked for: how the check ended, as JUnit XML in
