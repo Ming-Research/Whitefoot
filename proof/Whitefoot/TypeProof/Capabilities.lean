@@ -102,7 +102,7 @@ private def Uniform (S : Table) : Prop :=
     Good (S.get (id, capOf cs)) G ↔ Good (S.get (id, capOf ds)) G
 
 private def Column (P : Follow) : Prop :=
-  P ∈ [copyFollow, dropFollow, eqFollow, constFollow]
+  P ∈ [copyFollow, dropFollow, eqFollow, constFollow, layoutFollow]
 
 private theorem eval_subst (col : Column P) (same : Uniform S)
     (σ : List Ty) (ρ : List CArg) (G : Nat → Prop) (t : Ty) :
@@ -119,7 +119,7 @@ private theorem eval_subst (col : Column P) (same : Uniform S)
     rw [args, args_congr ih]
   | run b e _ =>
     simp only [Column, List.mem_cons, List.not_mem_nil, or_false] at col
-    rcases col with rfl | rfl | rfl | rfl <;> cases b <;> simp [Ty.subst, Eval, sumTy, Good] <;> rfl
+    rcases col with rfl | rfl | rfl | rfl | rfl <;> cases b <;> simp [Ty.subst, Eval, sumTy, Good] <;> rfl
   | _ => simp [Ty.subst, Eval, sumTy, Good]
 
 private def params (n : Nat) : List Ty := (List.range n).map Ty.param
@@ -164,10 +164,10 @@ private theorem mem_keys (id : DeclId) (cs : List CArg) :
   simp [keys, mem_caps]
   exact ⟨fun ⟨_, d, m, l, rfl⟩ => ⟨d, m, l⟩, fun ⟨d, m, l⟩ => ⟨id, d, m, l, rfl⟩⟩
 
-private theorem rep_length (cs : List CArg) : (capArgs (capOf cs)).length = cs.length := by
+theorem rep_length (cs : List CArg) : (capArgs (capOf cs)).length = cs.length := by
   cases cs <;> simp [capOf, capArgs]
 
-private theorem row_length (inv : Inventory) (id : DeclId) (ts us : List Ty)
+theorem row_length (inv : Inventory) (id : DeclId) (ts us : List Ty)
     {cs ds : List CArg} (len : cs.length = ds.length) :
     rowOf inv (.named id ts cs) = rowOf inv (.named id us ds) := by
   have row : namedRow id cs = namedRow id ds := by
@@ -188,7 +188,7 @@ private theorem mapped_get (ks : List (DeclId × Cap)) (f : DeclId × Cap → Su
       simp [Table.get]
     · simpa [Table.get, h, Ne.symm h] using ih
 
-private theorem key_of_arity {id : DeclId} {ts : List Ty} {cs : List CArg}
+theorem key_of_arity {id : DeclId} {ts : List Ty} {cs : List CArg}
     (ar : Arity inv id ts cs) : (id, capOf cs) ∈ keys inv := by
   obtain ⟨d, hd, _, hc⟩ := ar
   exact (mem_keys id cs).mpr ⟨d, find_mem hd, hc.elim Or.inr (fun h => .inl (by rw [h.1]; rfl))⟩
@@ -268,7 +268,7 @@ private theorem paired_steps (col : Column P) (decls : Declarations inv)
     cases (rowOf inv (.named id (params ts.length) ds)).drop <;>
       first | exact empty_steps | exact first_steps decls.1 ts cs ds d.cparams
   simp only [Column, List.mem_cons, List.not_mem_nil, or_false] at col
-  rcases col with rfl | rfl | rfl | rfl
+  rcases col with rfl | rfl | rfl | rfl | rfl
   · exact owned
   · obtain ⟨us, hu, a, b⟩ := owned
     obtain ⟨vs, hv, c, e⟩ := state
@@ -278,6 +278,11 @@ private theorem paired_steps (col : Column P) (decls : Declarations inv)
     all_goals simp only [dropFollow, dropStepTys, List.map_append, a, b, c, e]
   · exact owned
   · exact owned
+  · change Steps inv ts cs ds d.cparams (layoutStepTys inv _) (layoutStepTys inv _)
+    unfold layoutStepTys
+    rw [row]
+    cases (rowOf inv (.named id (params ts.length) ds)).layout <;>
+      first | exact owned | exact empty_steps | exact first_steps decls.1 ts cs ds d.cparams
 
 private def Local (P : Follow) (inv : Inventory) (ctx : List Bound) : Ty → Prop
   | .param j => P.paramHit (boundOf ctx j) = false
@@ -294,8 +299,8 @@ private theorem same_hit (col : Column P) (inv : Inventory) (id : DeclId) (ts us
     P.hitAt inv (.named id ts cs) = P.hitAt inv (.named id us ds) := by
   have row := row_length inv id ts us len
   simp only [Column, List.mem_cons, List.not_mem_nil, or_false] at col
-  rcases col with rfl | rfl | rfl | rfl <;>
-    simp only [copyFollow, dropFollow, eqFollow, constFollow, copyLocal, dropLocal, eqLocal,
+  rcases col with rfl | rfl | rfl | rfl | rfl <;>
+    simp only [copyFollow, dropFollow, eqFollow, constFollow, layoutFollow, copyLocal, dropLocal, eqLocal,
       excludesConst, row, Inventory.modifierOf, Inventory.declOf]
   · cases (rowOf inv (.named id us ds)).copy <;> rfl
   · cases (rowOf inv (.named id us ds)).drop <;> rfl
@@ -384,7 +389,7 @@ private theorem lift_safe (col : Column P) (same : Uniform S) (res : Respects P 
   | run b t _ =>
     have h := safe _ (.refl _)
     simp only [Column, List.mem_cons, List.not_mem_nil, or_false] at col
-    rcases col with rfl | rfl | rfl | rfl <;> cases b <;>
+    rcases col with rfl | rfl | rfl | rfl | rfl <;> cases b <;>
       simp only [Eval, sumTy, Good, List.not_mem_nil, false_implies, implies_true, and_true] <;> exact h
   | _ =>
     simp only [Eval, sumTy, Good, List.not_mem_nil, false_implies, implies_true, and_true]
@@ -434,8 +439,9 @@ private theorem computed (col : Column P) (decls : Declarations inv) (ctx : List
 
 private theorem propagate (col : Column P) (decls : Declarations inv)
     (same : Uniform S) (fixed : round P inv S = S) {t : Ty} (app : Applied inv t)
-    (pass : Eval P inv S (grants P ctx) t) :
-    Local P inv ctx t ∧ ∀ u ∈ P.steps inv t, Applied inv u ∧ Eval P inv S (grants P ctx) u := by
+    {G : Nat → Prop} (pass : Eval P inv S G t) :
+    (match t with | .param j => G j | _ => P.hitAt inv t = false) ∧
+      ∀ u ∈ P.steps inv t, Applied inv u ∧ Eval P inv S G u := by
   cases t with
   | named id ts cs =>
     obtain ⟨ar, args⟩ := applied_named.mp app
@@ -451,20 +457,62 @@ private theorem propagate (col : Column P) (decls : Declarations inv)
   | param j =>
     refine ⟨(eval_param j _).mp pass, ?_⟩
     simp only [Column, List.mem_cons, List.not_mem_nil, or_false] at col
-    rcases col with rfl | rfl | rfl | rfl <;> intro u h <;> cases h
+    rcases col with rfl | rfl | rfl | rfl | rfl <;> intro u h <;> cases h
   | _ =>
     refine ⟨pass.1, ?_⟩
     simp only [Column, List.mem_cons, List.not_mem_nil, or_false] at col
-    rcases col with rfl | rfl | rfl | rfl <;> intro u h <;> cases h
+    rcases col with rfl | rfl | rfl | rfl | rfl <;> intro u h <;>
+      first
+      | cases h
+      | (simp only [layoutFollow, layoutStepTys] at h
+         generalize (rowOf inv _).layout = c at h
+         cases c <;> cases h)
+
+/-- A layout path out through a formal parameter requires that argument's pair.
+Use an arbitrary predicate on parameters, since layout has no local refusal. -/
+theorem layout_needs (fp : SummaryFixedPoint) (decls : Declarations inv)
+    {id : DeclId} {ts : List Ty} {cs : List CArg} {j : Nat}
+    (app : Applied inv (.named id ts cs))
+    (path : Reach (layoutStepTys inv) (.named id ((List.range ts.length).map Ty.param) cs) (.param j)) :
+    j < ts.length ∧ j ∈ ((summaries layoutFollow inv).get (id, capOf cs)).needs := by
+  let R := summaries layoutFollow inv
+  let G := fun i => i < ts.length ∧ i ∈ (R.get (id, capOf cs)).needs
+  have col : Column layoutFollow := by simp [Column]
+  have same := (computed col decls []).1
+  have fixed : round layoutFollow inv R = R :=
+    (fp.1 _ _ _ _ ((fp.2 inv decls).1 _ col)).1
+  have down {t u} (h : Reach (layoutStepTys inv) t u) (a : Applied inv t)
+      (e : Eval layoutFollow inv R G t) : Eval layoutFollow inv R G u := by
+    induction h with
+    | refl => exact e
+    | step t v u edge _ ih =>
+      obtain ⟨av, ev⟩ := (propagate col decls same fixed a e).2 v edge
+      exact ih av ev
+  have ar := (applied_named.mp app).1
+  have generic : Applied inv (.named id (params ts.length) cs) := by
+    apply applied_named.mpr
+    obtain ⟨d, hd, n, c⟩ := ar
+    refine ⟨⟨d, hd, by simpa [params] using n, c⟩, ?_⟩
+    simp [params, Applied, Inventory.Applies, Ty.namedIn, Ty.withArgs]
+  have bit := (computed col decls []).2 id ts cs app (by
+    intro u _
+    cases u <;> rfl)
+  apply (eval_param (P := layoutFollow) (inv := inv) (S := R) j G).mp
+  apply down path generic
+  rw [eval_named]
+  refine ⟨bit.1, ?_⟩
+  intro i hi t get
+  obtain ⟨lt, eq⟩ := List.getElem?_eq_some_iff.mp get
+  have bound : i < ts.length := by simpa using lt
+  simp only [List.getElem_map, List.getElem_range] at eq
+  subst t
+  exact (eval_param _ _).mpr ⟨bound, hi⟩
 
 private theorem decision (fp : SummaryFixedPoint) (col : Column P) (decls : Declarations inv) :
     round P inv (summaries P inv) = summaries P inv ∧
     ∀ ctx t, Applied inv t → ((!reaches P inv ctx t) = true ↔ Safe P inv ctx t) := by
-  have mem : P ∈ [copyFollow, dropFollow, eqFollow, constFollow, layoutFollow] := by
-    simpa only [Column, List.mem_cons, List.not_mem_nil, or_false, or_assoc] using
-      (show Column P ∨ P = layoutFollow from .inl col)
   have fixed : round P inv (summaries P inv) = summaries P inv :=
-    (fp.1 _ _ _ _ ((fp.2 inv decls).1 P mem)).1
+    (fp.1 _ _ _ _ ((fp.2 inv decls).1 P col)).1
   refine ⟨fixed, ?_⟩
   intro ctx t app
   obtain ⟨same, res⟩ := computed col decls ctx
@@ -475,7 +523,9 @@ private theorem decision (fp : SummaryFixedPoint) (col : Column P) (decls : Decl
   constructor
   · intro pass u path
     induction path with
-    | refl => exact (propagate col decls same fixed app pass).1
+    | refl t =>
+      have h := (propagate col decls same fixed app pass).1
+      cases t <;> exact h
     | step _ v _ edge _ ih =>
       obtain ⟨av, pv⟩ := (propagate col decls same fixed app pass).2 v edge
       exact ih av pv
