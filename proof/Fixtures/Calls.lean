@@ -544,6 +544,16 @@ def selfCall (r : CodePath) : CallSite := { callee := "walk", args := [.ref [r],
   some .notSoleSelfReturn
 -- FN-10: fn10-neg-local-reference.
 #guard fn10Check walker (selfCall (loc "buf")) goodTail == some (.argumentRooted 0)
+-- FN-10 condition 2 also applies to the key sets an argument depends on.
+private def withSelector (root : SRoot) :=
+  fn10Check (bnd [refP "m", refP "ks", refP "es"] [])
+    { callee := "walk", args := [.ref [⟨.refParam "m", []⟩], .ref [⟨.refParam "ks", []⟩],
+        .ref [⟨.refParam "m", []⟩]] }
+    { goodTail with selectors := [(2, .refParam "ks"), (2, root)] }
+
+#guard withSelector (.binding "local") == some (.argumentRooted 2)
+#guard withSelector (.refParam "ks") == none
+#guard withSelector (.refParam "unknown") == some (.argumentRooted 2)
 -- FN-10: fn10-neg-pending-release, a live reference to an owner whose
 -- release is nonempty.
 #guard fn10Check walker (selfCall ⟨.refParam "r", []⟩)

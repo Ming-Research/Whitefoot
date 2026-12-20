@@ -73,4 +73,21 @@ private def header : AState Ty :=
 #guard rejected (insertAgain header other)
 #guard !rejected (writeEffect ctx header target)
 
+-- Both calls pass only map locations below an incoming parameter. Only
+-- the second selection through the alias depends on a local key set.
+private def tailProgram (localSet : Bool) : Program Ty :=
+  let source := if localSet then wholeOf "tmp" else via "ks"
+  let args := [Arg.ref (via "m"), .ref (via "ks"), .ref (via "picked")]
+  [{ params := [("m", mapTy, .ref), ("ks", keySetTy, .ref), ("es", viewTy, .ref)]
+     locals := [("tmp", keySetTy, .own), ("alias", keySetTy, .ref), ("picked", viewTy, .ref)]
+     nodes := [{ evs := [.init "tmp" (.leaf (.lit (Prelude.KeySet.owned {}))),
+                         .formRef "alias" source, .formEntries "picked" (via "m") (via "alias") 0,
+                         .call 0 args [] none true] }] }]
+
+private def tailRoots (localSet : Bool) :=
+  tailArgsFromParams table (fun _ _ _ => false) (tailProgram localSet)
+
+#guard tailRoots false
+#guard !tailRoots true
+
 end MapReferences

@@ -232,6 +232,9 @@ structure TailFacts where
   liveOwned : List (String × Bool)
   liveRefs : List (String × List String)
   nonemptyRelease : List String
+  /-- Each key set selected in this activation, by argument index and
+  resolved root. A reference received at entry retains its caller's sets. -/
+  selectors : List (Nat × SRoot) := []
   deriving DecidableEq, Repr
 
 /-- A node of a resolved body that chapter 9 judges. -/
