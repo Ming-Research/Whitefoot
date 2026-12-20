@@ -1,0 +1,44 @@
+# Re-run all draft ledger entries with their names after the cancellation.
+name: tmp-c6-rows
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  ledger:
+    runs-on: ubuntu-24.04
+    env:
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch the dependencies
+        run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: Run the verdict ledger with case progress
+        shell: bash
+        run: |
+          WHITEFOOT_LEDGER_ENTRIES=$(jq -r .id tests/conformance/next/ledger/*.jsonl | LC_ALL=C sort)
+          export WHITEFOOT_LEDGER_ENTRIES
+          echo "Judging $(wc -w <<< "$WHITEFOOT_LEDGER_ENTRIES") ledger entries"
+          perl .github/run-check.pl c6-ledger cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --test corpus conformance::adapter::ledger::the_ledger_reaches_its_target_under_the_draft_rules -- --exact --nocapture 2>&1 |
+            perl -MTime::HiRes=time -ne '
+              BEGIN { $| = 1 }
+              if (/^case ledger\/(\S+) started/) {
+                $name = $1;
+                $start = time;
+                next;
+              }
+              if (/^test ledger\/(\S+) \.\.\. ok/) {
+                $spent = time - $start;
+                $count++;
+                printf "%s took %.3f s\n", $name, $spent if $spent > 0.5;
+                $name = "";
+                next;
+              }
+              if (/^== RUNNING/ && $name) {
+                printf "Passed %d, in %s for %.3f s\n", $count, $name, time - $start;
+              }
+              print;
+              END { print "Passed $count ledger entries\n" }'
