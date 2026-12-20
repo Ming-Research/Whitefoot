@@ -210,7 +210,7 @@ private theorem selections_suffix (c : Ctx Ty) (val : Valuation) (act : ActId)
 
 private theorem selections_at (d : RowRun C P Ty) (pre : List (Ev Ty)) (e : Ev Ty)
     (post : List (Ev Ty)) (events : d.node.evs = pre ++ e :: post)
-    (kind : (∃ p dest, e = .pop p dest) ∨ (∃ fn args writes dest, e = .call fn args writes dest true)) :
+    (kind : e.checksSavedSelections = true) :
     let a := d.captures pre
     eventSelectionsMatch d.context (d.R.val d.m d.f) d.f.act d.snapshot (RowEvent.accesses d.events)
       a.input a.index a.accesses (e :: post) = true := by
@@ -221,8 +221,15 @@ private theorem selections_at (d : RowRun C P Ty) (pre : List (Ev Ty)) (e : Ev T
     ⟨d.input, 0, 0, []⟩ pre e post ?_
   rw [← events]
   have mem : e ∈ d.node.evs := by rw [events]; simp
-  refine enabled_check check mem ?_
-  rcases kind with ⟨_, _, rfl⟩ | ⟨_, _, _, _, rfl⟩ <;> rfl
+  exact enabled_check check mem kind
+
+private theorem same_access_places {accs : List Access} {i j : Nat}
+    (ok : sameAccessPlace accs i j = true) :
+    ∃ read write, accs[i]? = some read ∧ accs[j]? = some write ∧ read.place = write.place := by
+  unfold sameAccessPlace at ok
+  split at ok <;> try contradiction
+  rename_i read write hr hw
+  exact ⟨read, write, hr, hw, beq_iff_eq.mp ok⟩
 
 theorem RowRun.preparation_positions (d : RowRun C P Ty) (pre : List (Ev Ty))
     (fn : Nat) (args : List (Arg Ty)) (writes : List (RPlace Ty)) (dest : Option String)
@@ -245,7 +252,7 @@ theorem RowRun.preparation_positions (d : RowRun C P Ty) (pre : List (Ev Ty))
       rfl
     unfold stop start
     rw [suffix, List.length_append, List.length_map, List.length_range, Nat.add_assoc]
-  have check := selections_at d pre e post events (.inr ⟨fn, args, writes, dest, rfl⟩)
+  have check := selections_at d pre e post events rfl
   dsimp only at check
   rw [eventSelectionsMatch] at check
   have ok := (Bool.and_eq_true_iff.mp check).1
@@ -261,21 +268,31 @@ theorem RowRun.preparation_positions (d : RowRun C P Ty) (pre : List (Ev Ty))
 theorem RowRun.take_positions (d : RowRun C P Ty) (pre : List (Ev Ty))
     (p : RPlace Ty) (dest : String) (post : List (Ev Ty))
     (events : d.node.evs = pre ++ .pop p dest :: post) : d.takeAddresses pre p dest := by
-  have check := selections_at d pre (.pop p dest) post events (.inl ⟨p, dest, rfl⟩)
+  have check := selections_at d pre (.pop p dest) post events rfl
   dsimp only at check
   rw [eventSelectionsMatch] at check
   have ok := (Bool.and_eq_true_iff.mp check).1
   let a := d.captures pre
   let first := a.accesses + (resolveAccesses d.context a.input p).length
   let accs := RowEvent.accesses d.events
-  change (match accs[first]?, accs[first + 5]? with
-    | some read, some write => read.place == write.place
-    | _, _ => false) = true at ok
+  change sameAccessPlace accs first (first + 5) = true at ok
   simp only [RowRun.takeAddresses, evAccesses, List.drop_append_length]
-  refine ⟨rfl, rfl, ?_⟩
-  split at ok <;> try contradiction
-  rename_i read write hr hw
-  exact ⟨read, write, hr, hw, beq_iff_eq.mp ok⟩
+  exact ⟨rfl, rfl, same_access_places ok⟩
+
+/-- Each write uses the address read before either operand was written. -/
+theorem RowRun.swap_positions (d : RowRun C P Ty) (pre : List (Ev Ty))
+    (p q : RPlace Ty) (post : List (Ev Ty)) (events : d.node.evs = pre ++ .swap p q :: post) :
+    let a := d.captures pre
+    let first := a.accesses + (resolveAccesses d.context a.input p).length +
+      (resolveAccesses d.context a.input q).length
+    let accs := RowEvent.accesses d.events
+    (∃ read write, accs[first]? = some read ∧ accs[first + 2]? = some write ∧ read.place = write.place) ∧
+    (∃ read write, accs[first + 1]? = some read ∧ accs[first + 3]? = some write ∧ read.place = write.place) := by
+  have check := selections_at d pre (.swap p q) post events rfl
+  dsimp only at check
+  rw [eventSelectionsMatch] at check
+  obtain ⟨left, right⟩ := Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp check).1
+  exact ⟨same_access_places left, same_access_places right⟩
 
 theorem rowPrefixPositions : RowPrefixPositions := by
   intro C P Ty _ _ d
