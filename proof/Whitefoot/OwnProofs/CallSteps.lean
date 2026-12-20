@@ -6797,7 +6797,7 @@ private theorem CheckedCall.argumentEdits {G : TargetMap} {l : Loc Ty} {x : Sel}
     have pass : (false, p) ∈ (Ev.update q f xs writes).argPlaces d.context :=
       List.mem_cons_of_mem _ (List.mem_filterMap.mpr ⟨.ref p, arg, rfl⟩)
     have sep := moveApart (c := d.context) pairs consume pass r hr l loc
-    have clear := (RowComparison.compare facts left right).2.2 (by simpa [overlapsLoc] using sep)
+    have clear := (RowComparison.compare facts left right).2.2 (by simp [overlapsLoc]; exact sep)
     refine .inr ⟨.inr ⟨none, take.put⟩, ?_, ?_, ?_⟩
     · intro w hw
       rw [List.mem_singleton.mp hw]
@@ -6815,7 +6815,7 @@ private theorem CheckedCall.argumentEdits {G : TargetMap} {l : Loc Ty} {x : Sel}
     have sep := moveVersusRef (c := d.context) pairs arg loc member
     refine .inr ⟨.inr ⟨none, take.put⟩, ?_⟩
     rw [take.binding]
-    exact (RowComparison.compare facts left right).2.2 (by simpa [overlapsLoc] using sep)
+    exact (RowComparison.compare facts left right).2.2 (by simp [overlapsLoc]; exact sep)
 
 /-- Named constants keep their initial contents up to the actual
 boundary, even if the node has already written other roots. -/
@@ -7500,7 +7500,7 @@ private theorem Realized.StepFrom.calleeFrame {entry resume : P} {args : List (S
     (hs : st.frames = f :: fs) (hr : R.result m st f = .ok store evs (.call entry args dests resume))
     (hend : m'.ended = none)
     {fn j k fa : Nat} {b cb : Body Ty} {u : AState Ty}
-    (hfn : R.nodeOf f.point = some (fn, j)) (hb : R.prog[fn]? = some b)
+    (hfn : R.nodeOf f.point = some (fn, j))
     (hk : R.nodeOf resume = some (fn, k)) (hen : R.nodeOf entry = some (fa, 0))
     (hcb : R.prog[fa]? = some cb)
     (hag : frameAgrees R.tc (R.val m f) store (m.afterRow st.id store evs).trace

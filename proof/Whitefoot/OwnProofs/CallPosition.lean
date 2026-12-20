@@ -44,7 +44,7 @@ private theorem field (addr : RowEdit.addressTy tc s rt q = some t) (i : Nat) :
           simp only [Place.below, root, Option.bind_some] at decl addr
           obtain ⟨_, _, bad⟩ := RowEdit.storage_tail el
             (RowEdit.route_cut (tail := [Layout.slots]) decl addr) (by simp)
-          contradiction
+          cases bad
     · simp [same]
 
 private theorem slot (base : RowEdit.storageAt tc s rt q = some t)
@@ -104,9 +104,10 @@ private theorem single {a : StepR Ty} {z : Sel}
       simp [selStep, desc, slotPlaces] at sel
       subst z
       rw [List.mem_singleton.mp member]
-      have unseg := (Bool.and_eq_true_iff.mp shape).1
+      simp only [Sel.stepShaped, Sel.lenShaped, Bool.and_eq_true, Bool.not_eq_true'] at shape
+      have unseg := shape.1
       simp only [Sel.stepBound, Sel.len?, (ov_desc_words desc).1, Option.any_some, decide_eq_true_eq] at bound
-      exact slot base desc (by simpa [filledEnd, Bool.not_eq_true'.mp unseg] using bound)
+      exact slot base desc (by simpa [filledEnd, unseg] using bound)
   | range t lo hi =>
     have base : RowEdit.storageAt tc s rt q = some t := by
       simpa only [RowEdit.parentFits, RowEdit.slotBase, StepR.baseTy?, beq_iff_eq] using checked
@@ -116,9 +117,10 @@ private theorem single {a : StepR Ty} {z : Sel}
       obtain ⟨n, h, c⟩ := triple
       simp [selStep, desc] at sel
       subst z
-      have unseg := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp shape).1).1
+      simp only [Sel.stepShaped, Sel.lenShaped, Bool.and_eq_true, Bool.not_eq_true'] at shape
+      have unseg := shape.1.1
       simp only [Sel.stepBound, Sel.len?, (ov_desc_words desc).1, Option.any_some, decide_eq_true_eq] at bound
-      exact interval base desc (by simpa [filledEnd, Bool.not_eq_true'.mp unseg] using bound) member
+      exact interval base desc (by simpa [filledEnd, unseg] using bound) member
   | page t j =>
     have base : RowEdit.storageAt tc s rt q = some t := by
       simpa only [RowEdit.parentFits, RowEdit.slotBase, StepR.baseTy?, beq_iff_eq] using checked
@@ -128,9 +130,10 @@ private theorem single {a : StepR Ty} {z : Sel}
       obtain ⟨n, h, c⟩ := triple
       simp [selStep, desc] at sel
       subst z
-      have unseg := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp shape).1).1
-      exact interval base desc (by simpa [filledEnd, Bool.not_eq_true'.mp unseg]
-        using Nat.min_le_right ((val j + 1) * tc.pageSize t) n) member
+      simp only [Sel.stepShaped, Sel.lenShaped, Bool.and_eq_true, Bool.not_eq_true'] at shape
+      have unseg := shape.1.1
+      exact interval base desc (by
+        simpa [filledEnd, unseg] using Nat.min_le_right ((val j + 1) * tc.pageSize t) n) member
   | segAll t =>
     have base : RowEdit.storageAt tc s rt q = some t := by
       simpa only [RowEdit.parentFits, RowEdit.slotBase, StepR.baseTy?, beq_iff_eq] using checked
@@ -235,7 +238,8 @@ theorem fresh {C P : Type} [Code C P] {r : RowContext C P Ty} {pre : List (Ev Ty
     have bad : namesPart p = true := by
       unfold namesPart
       exact List.any_eq_true.mpr ⟨_, mem, rfl⟩
-    contradiction
+    rw [noPart] at bad
+    cases bad
   have nd := RowBinding.fresh_suffix checked
   cases ref : holderOf r.context p with
   | none =>
@@ -280,7 +284,7 @@ theorem fresh {C P : Type} [Code C P] {r : RowContext C P Ty} {pre : List (Ev Ty
     rcases steps ss _ suffix member (fun t w h => part t w (List.mem_cons_of_mem _ h)) with ok | ⟨y, eq, mem⟩
     · exact .inl ok
     obtain rfl := Option.some.inj eq
-    exact .inr (.inr ⟨g, List.mem_of_find?_eq_some found, valid, ref, _, held, mem⟩)
+    exact .inr (.inr ⟨g, List.mem_of_find?_eq_some found, valid, rfl, _, held, mem⟩)
 
 /-- The position comes from the access immediately following target
 resolution. A later move can change other bindings before the call. -/
