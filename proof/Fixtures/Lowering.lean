@@ -94,6 +94,9 @@ def rows : List TRow := [
   { name := "bool", copy := true, variants := [[], []] },
   { name := "Status", copy := true, fields := ["u8"] },
   { name := "Shared", handle := true, releaseAction := true, state := some "u64" },
+  { name := "Shared<u8>", handle := true, releaseAction := true, state := some "u8" },
+  { name := "Shared<Slots<u64>>", handle := true, releaseAction := true, state := some "Slots<u64>" },
+  { name := "Shared<Outer>", handle := true, releaseAction := true, state := some "Outer" },
   { name := "Shared<Ring<Shared>>", handle := true, releaseAction := true, state := some "Ring<Shared>" },
   { name := "Box<u64>", fields := ["u64"], releaseAction := true },
   { name := "Slots<u8>", elem := some "u8", window := true, rangeKind := some .contiguous },
@@ -805,6 +808,13 @@ def rowEstablishedFindings (cells : TypeCells T) (L : Lowered) (st : Strand Pt) 
      ("RowEntryHolder", entryHoldersKept f.act input out evs)]
   named.filterMap fun (k, ok) => if ok then none else some (k, s!"function {f.point.1} node {f.point.2}")
 
+/-- Whether a selected slot at a binding must be counted by its descriptor. -/
+def bindingSlotOk (cells : TypeCells T) (entry : Store) (b : Body T) (f : Frame Pt)
+    (s : Store) (rt : Root → Option T) (q : Place) : Bool :=
+  let entered := rowHoles entry b f.act []
+  let judged := !outsideAct f.act q || entered.any fun t => t.covers q && t != q
+  !judged || slotFilled cells s rt q
+
 /-- The findings of the statements of block D's parts 4 to 6 on the row a
 frame `f` of strand `st` runs at machine `m`: those of part 4 on what the row
 leaves (`rowEstablishedFindings`), and those on its accesses, each read
@@ -867,11 +877,8 @@ def rowFindings (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
             match steps[i]? with
             | some x =>
               let ws := selections x.after (x.prior ++ x.added)
-              let entered := rowHoles m.store b f.act []
-              let judged := fun (q : Place) =>
-                !outsideAct f.act q || entered.any fun t => t.covers q && t != q
               ((if ws.isEmpty then [("RowLastBinding", s!"{here}: {h.name}")] else []) ++
-                (if ws.any (fun w => w.targets.any fun q => judged q && !slotFilled cells x.after (rootTy x.after) q)
+                (if ws.any (fun w => !w.targets.all (bindingSlotOk cells m.store b f x.after (rootTy x.after)))
                   then [("RowBindingOccupied", s!"{here}: {h.name}")] else []), steps.drop (i + 1))
             | none => ([], [])
           | none => ([], steps)
