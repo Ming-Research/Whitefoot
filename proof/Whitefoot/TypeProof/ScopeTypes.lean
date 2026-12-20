@@ -3191,7 +3191,7 @@ theorem introducedConstCount (reports : ModuleReportSources)
   have current : RecordAt sc sc := ⟨m, hm, f, d, hd, rfl⟩
   have groups (x : NameScope) (rec : RecordAt sc x) : groupFaults x x.d = [] := by
     obtain ⟨n, hn, file, decl, mem, rfl⟩ := rec
-    exact noGroupsFault ((original n hn).2.declarations file decl mem).arguments
+    exact (argumentChecks ((original n hn).2.declarations file decl mem).arguments).1
   have src := groupRecord current hg get
   obtain ⟨_, _, _, iface⟩ := groupDecl get
   have legal := src.genericKinds passed.source iface

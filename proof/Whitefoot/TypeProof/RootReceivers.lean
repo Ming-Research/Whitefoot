@@ -19,11 +19,8 @@ variable {sc : NameScope} {pt : Point} {s : Site} {q : Modules.Path} {r : DeclRe
 
 /-! ## Recovering a complete call prefix from the written items -/
 
-private def children : WTok → Nat
-  | .name _ k => k
-  | .fnArg _ k a => a + k
-  | .run => 1
-  | _ => 0
+private theorem takeZero {fuel : Nat} {ts : TyW} : takeItems fuel 0 ts = some ([], ts) := by
+  cases fuel <;> rfl
 
 private theorem takePrefix {ts : TyW} {n m fuel : Nat}
     (ok : SourceRecord.arguments (m + n) ts = true) (bound : ts.length ≤ fuel) :
@@ -35,24 +32,51 @@ private theorem takePrefix {ts : TyW} {n m fuel : Nat}
     subst ts
     cases n with
     | zero => exact ⟨[], [], rfl, ok⟩
-    | succ => simp [SourceRecord.arguments] at ok
+    | succ =>
+      rw [← Nat.add_assoc] at ok
+      simp [SourceRecord.arguments] at ok
   | succ fuel ih =>
     cases n with
-    | zero => exact ⟨[], [], rfl, ok⟩
+    | zero => exact ⟨[], ts, rfl, ok⟩
     | succ n =>
+      rw [← Nat.add_assoc] at ok
       cases ts with
       | nil => simp [SourceRecord.arguments] at ok
       | cons tok ts =>
-        have more : SourceRecord.arguments (m + n + children tok) ts = true := by
-          cases tok <;> simp [SourceRecord.arguments, children] at ok ⊢ <;> exact ok.2
         have le := Nat.le_of_succ_le_succ bound
-        obtain ⟨args, rest, first, valid⟩ := ih more le
-        have sub : rest.length ≤ ts.length := by
-          rw [← Selection.partition_items first, List.length_append]
-          omega
-        obtain ⟨others, tail, second, good⟩ := ih valid (Nat.le_trans sub le)
-        unfold children at first
-        exact ⟨(tok :: args.flatten) :: others, tail, by simp only [takeItems, first, second], good⟩
+        -- A token with `k` argument items takes them first, then the `n` items after it.
+        have next {k : Nat} (more : SourceRecord.arguments (m + n + k) ts = true)
+            (step : ∀ {args rest others tail}, takeItems fuel k ts = some (args, rest) →
+              takeItems fuel n rest = some (others, tail) →
+              takeItems (fuel + 1) (n + 1) (tok :: ts) = some ((tok :: args.flatten) :: others, tail)) :
+            ∃ items tail, takeItems (fuel + 1) (n + 1) (tok :: ts) = some (items, tail) ∧
+              SourceRecord.arguments m tail = true := by
+          obtain ⟨args, rest, first, valid⟩ := ih more le
+          have sub : rest.length ≤ ts.length := by
+            rw [← Selection.partition_items first, List.length_append]
+            omega
+          obtain ⟨others, tail, second, good⟩ := ih valid (Nat.le_trans sub le)
+          exact ⟨_, tail, step first second, good⟩
+        cases tok with
+        | prim kw =>
+          simp only [SourceRecord.arguments, Bool.and_eq_true] at ok
+          refine next (k := 0) ok.2 fun first second => ?_
+          rw [takeZero] at first
+          cases first
+          simp only [takeItems, takeZero, second]
+        | name q k =>
+          simp only [SourceRecord.arguments, Bool.and_eq_true] at ok
+          exact next ok.2 fun first second => by simp only [takeItems, first, second]
+        | fnArg q k a =>
+          simp only [SourceRecord.arguments, Bool.and_eq_true] at ok
+          exact next ok.2 fun first second => by simp only [takeItems, first, second]
+        | const c =>
+          simp only [SourceRecord.arguments, Bool.and_eq_true] at ok
+          refine next (k := 0) ok.2 fun first second => ?_
+          rw [takeZero] at first
+          cases first
+          simp only [takeItems, takeZero, second]
+        | run => simp [SourceRecord.arguments] at ok
 
 private theorem takeAll (ok : SourceRecord.items ws = true) :
     takeItems (ws.flatten.length + 1) ws.length ws.flatten = some (ws, []) := by
@@ -162,22 +186,16 @@ private theorem supplied (applications : ConstApplications e.pr e.l3 e.p) {root 
   have locals : sc.locals = localsOf sc.d := congrArg NameScope.locals src.source
   have inputs := app.inputs (by rw [same]; exact fmt) locals src.shape cover.1 ex
   have atApp := cover.2.2.2.2.2 _ _ _ _ _ _ _ app
-  obtain ⟨a, ha, hr, hh, pos, elab⟩ := (atApp.2.2 inputs xs ex).2.1 j c hx
+  obtain ⟨a, ha, hr, hh, pos, elaborated⟩ := (atApp.2.2 inputs xs ex).2.1 j c hx
   have given := applications sc.m hm sc.f sc.d hd
   rw [← src.source] at given
   obtain ⟨agrees, _, _, receives⟩ :=
-    given a c elab (.inl ha) pt s .callable q ws (by rw [hr, hh]; exact app)
+    given a c elaborated (.inl ha) pt s .callable q ws (by rw [hr, hh]; exact app)
   obtain ⟨ty, rc⟩ := receives ha
   have recv := (atApp.2.1 agrees a ha hr hh ty).mpr rc
-  have ext := e.inputs
-  unfold ExternalResults externalResults at ext
-  have checked := List.all_eq_true.mp (List.all_eq_true.mp ext _ hm) _ hd
-  dsimp only at checked
-  rw [← src.source] at checked
-  have integer := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp checked).1).1
-  change (sc.d.constSlots sc).all (fun slot => match slot.receiver with
-    | some ty => ty.intRange?.isSome
-    | none => true) = true at integer
+  have integer := (e.inputs.receivers hm hd).1
+  rw [← src.source] at integer
+  unfold integerReceivers at integer
   have test := List.all_eq_true.mp integer a ha
   rw [recv] at test
   have int : ty.intRange?.isSome = true := test
@@ -343,9 +361,11 @@ private theorem directTarget {i : Nat} {c : CallW} {m f d}
       (some i) c).run {})).1 = some (.source m f d)) :
     fnTarget sc c.callee (some i) c.site = some (.decl m d.name) := by
   obtain ⟨use, path, point, lex, admits, ref, cls, lookupOk, src⟩ := Selection.calleeLookup get
+  have found : lookup sc use = .ok (.target (.decl ref d) cls) := lookupOk
   have eq := lookupByRoleOnly sc use (fnArgUse c.callee (some i) c.site) path lex admits point
   unfold fnTarget
-  rw [← eq, lookupOk]
+  rw [← eq, found]
+  dsimp only
   cases ref with
   | prel => cases src
   | decl n name =>
