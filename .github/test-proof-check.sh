@@ -225,10 +225,10 @@ rm -rf proof/.lake
 #   A <- B <- Sub.C        F <- G <- H        I
 #   A <- Sub.D <- E
 #
-# The stand-in table holds the row of the build from nothing at 600 s and the
-# row of the cached build at 0 s, so that a stage held to the second always
-# overruns and one held to the first never does, and no row for the wide
-# label, so that a stage not held to another row would be a table fault.
+# The stand-in table holds the row of the build from nothing at 600 s, the row
+# of the cached build at 0 s, so that a stage held to it always overruns, and
+# the row of the wide build at 300 s, a value no other row has, so that the
+# budget line of a stage names the row it was held to.
 tree=$work/tree
 mkdir -p "$tree/proof"
 ln -s "$(dirname "$script")" "$tree/.github"
@@ -238,6 +238,7 @@ label fast macos windows
 proof-coverage 600 600 600
 proof-build 600 600 600
 proof-build-cached 0 0 0
+proof-build-cached-wide 300 300 300
 proof-theorems 600 600 600
 proof-conformance 600 600 600
 proof-runs 600 600 600
@@ -338,17 +339,18 @@ expect_recorded_build leaf proof-build-cached 0
 [ "$(wc -l < "$work/logs-leaf/stages" | tr -d ' ')" -eq 6 ] || fail "a narrow build changed the stages"
 
 # The count follows imports through every step: a change of A rebuilds A, B,
-# Sub.C, Sub.D and E, 5 of 9, which is more than a third, so the build is held
-# to the row of a build from nothing. It keeps the label proof-build-cached-wide,
-# the record names that row and no entry says the label has none.
+# Sub.C, Sub.D and E, 5 of 9, which is more than a third, so the build runs as
+# proof-build-cached-wide and is held to the row of that name, not to the row of
+# a build from nothing; the record names that row and no entry says it is missing.
 keep_build
 echo "-- changed" >> "$tree/proof/A.lean"
 run_model wide
 expect_build wide proof-build-cached-wide "5 of 9 modules to rebuild (1 changed since the kept directory was built)"
-grep -q 'held to proof-build$' "$work/wide.txt" || fail "a wide build was not reported held to proof-build"
-grep -q '^== BUDGET proof-build-cached-wide: [0-9.]* s of 600 s ([a-z]*, held to row proof-build) ==$' "$work/wide.txt" || fail "a wide build was not held to the row of proof-build"
-expect_recorded_build wide proof-build-cached-wide 600
-test ! -s "$work/wide-record" || fail "a wide build within the row of proof-build left an entry in the budget record: $(cat "$work/wide-record")"
+grep -q 'held to proof-build-cached-wide$' "$work/wide.txt" || fail "a wide build was not reported held to its own row"
+grep -q '^== BUDGET proof-build-cached-wide: [0-9.]* s of 300 s ([a-z]*) ==$' "$work/wide.txt" \
+    || fail "a wide build was not held to the row of proof-build-cached-wide: $(grep '^== BUDGET proof-build-cached-wide:' "$work/wide.txt")"
+expect_recorded_build wide proof-build-cached-wide 300
+test ! -s "$work/wide-record" || fail "a wide build within its own row left an entry in the budget record: $(cat "$work/wide-record")"
 
 # A third exactly is narrow and one module over it is wide: a change of F
 # rebuilds F, G and H, 3 of 9 and then 3 of 8 once I is gone.
@@ -380,13 +382,12 @@ run_model same
 expect_build same proof-build-cached "0 of 9 modules to rebuild (0 changed since the kept directory was built)"
 
 # A restored directory with no record of its sources, as one saved before
-# the record, or after a failed build, is wide, held to the row of a build from
-# nothing.
+# the record, or after a failed build, is wide, held to the wide row.
 keep_build
 rm -f "$tree/proof/.lake/whitefoot-sources"
 echo "-- changed" >> "$tree/proof/Sub/C.lean"
 run_model norecord
-grep -q '^proof-check: the kept directory has no record of its sources; the build runs as proof-build-cached-wide, held to proof-build$' "$work/norecord.txt" \
+grep -q '^proof-check: the kept directory has no record of its sources; the build runs as proof-build-cached-wide, held to proof-build-cached-wide$' "$work/norecord.txt" \
     || fail "a restored directory with no record was not reported wide"
 grep -q '^proof-build-cached-wide 0$' "$work/logs-norecord/stages" || fail "a restored directory with no record was not labelled wide"
 
@@ -472,10 +473,10 @@ check_estimate() {
     expect_build "$name" "$label" "$rebuilt of $count modules to rebuild ($changed changed since the kept directory was built)"
     grep -Fxq "proof-check: $diagnostic" "$work/$name.txt" || fail "$name did not report '$diagnostic'"
     if [ "$kind" = wide ]; then
-        grep -q '^== BUDGET proof-build-cached-wide: [0-9.]* s of 600 s ([a-z]*, held to row proof-build) ==$' "$work/$name.txt" \
+        grep -q '^== BUDGET proof-build-cached-wide: [0-9.]* s of 300 s ([a-z]*) ==$' "$work/$name.txt" \
             || fail "$name was not held to the wide budget: $(grep '^== BUDGET proof-build-cached-wide:' "$work/$name.txt")"
         test ! -s "$work/$name-record" || fail "$name left an unexpected overrun"
-        expect_recorded_build "$name" "$label" 600
+        expect_recorded_build "$name" "$label" 300
     else
         [ -s "$work/$name-record" ] \
             && grep -q '^  [A-Z-]*: proof-build-cached took [0-9.]* s, over its 0 s [a-z]* budget$' "$work/$name-record" \
@@ -774,7 +775,7 @@ proof-syntax 0" ] || fail "the stages file of a build over its memory limit is w
 
     # The budget row and a failure of a stage that is not the build also hold
     # under the limit: a restored directory with no record of its sources runs
-    # the build as the wide one, held to the row of a build from nothing, and a
+    # the build as the wide one, held to the wide row, and a
     # failing theorem table is the one failed stage. The cases above that check
     # these run with no limit.
     rm -rf proof/.lake
@@ -784,7 +785,7 @@ proof-syntax 0" ] || fail "the stages file of a build over its memory limit is w
     WHITEFOOT_PROOF_CACHE=restored WHITEFOOT_PROOF_MEMORY_MAX=134217728 WHITEFOOT_TIME_BUDGET_FILE=$work/proof-budgets \
         WHITEFOOT_CPUINFO=$work/proof-cpuinfo FAKE_LAKE_FAILS='exe theorems' bash "$script" "$work/logs-limit-row" > "$work/limit-row.txt" 2>&1 || status=$?
     [ "$status" -eq 1 ] || fail "a failed theorem table under the memory limit exited $status, not 1: $(tail -n 5 "$work/limit-row.txt" | tr '\n' '|')"
-    grep -q '^proof-check: the kept directory has no record of its sources; the build runs as proof-build-cached-wide, held to proof-build$' "$work/limit-row.txt" \
+    grep -q '^proof-check: the kept directory has no record of its sources; the build runs as proof-build-cached-wide, held to proof-build-cached-wide$' "$work/limit-row.txt" \
         || fail "the restored directory under the memory limit was not the wide build: $(grep '^proof-check:' "$work/limit-row.txt" | tr '\n' '|')"
     [ "$(cat "$work/logs-limit-row/stages")" = "proof-coverage 0
 proof-build-cached-wide 0
@@ -792,8 +793,8 @@ proof-theorems 1
 proof-conformance 0
 proof-runs 0
 proof-syntax 0" ] || fail "the stages file of a failed theorem table under the memory limit is wrong: $(tr '\n' ',' < "$work/logs-limit-row/stages")"
-    grep -q '^== BUDGET proof-build-cached-wide: [0-9.]* s of 600 s ([a-z]*, held to row proof-build) ==$' "$work/limit-row.txt" \
-        || fail "the build under the memory limit was not held to the row of proof-build"
+    grep -q '^== BUDGET proof-build-cached-wide: [0-9.]* s of 300 s ([a-z]*) ==$' "$work/limit-row.txt" \
+        || fail "the build under the memory limit was not held to the row of proof-build-cached-wide"
     for label in proof-coverage proof-build-cached-wide proof-theorems proof-conformance proof-runs proof-syntax; do
         grep -q "^proof-check: $label used at most [0-9]* MiB of its memory limit of 128 MiB\$" "$work/logs-limit-row/$label.log" \
             || fail "the stage $label under the memory limit did not say how much it used"

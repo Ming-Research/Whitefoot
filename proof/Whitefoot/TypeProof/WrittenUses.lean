@@ -108,14 +108,6 @@ private theorem headExpansion {sc : NameScope} {pt : Point} {s : Site} {w : TyW}
     cases he
     exact .group _ _ _ _ _ _ _ _ hr hw hi
 
--- At a named type the type projection would forget function arguments.
-def atomOf : Ty → Option Argument
-  | .param j => some (.typeParam j)
-  | .int n signed => some (.int n signed)
-  | .float n => some (.float n)
-  | .unit => some .unit
-  | _ => none
-
 theorem atom_readback {a : Argument} {t : Ty} (ht : ∀ d ts cs, t ≠ .named d ts cs)
     (ha : typePart a = some t) : atomOf t = some a := by
   cases a <;> simp [typePart] at ha
