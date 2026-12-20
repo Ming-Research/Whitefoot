@@ -389,6 +389,67 @@ private theorem cleanHeader (cx : TCtx) :
         exact cleanLeft cleanEmit (fun _ => growsPure _)
   · repeat' first | with_reducible exact growsElab | grow_step
 
+/-- The only exemption at a parameter or result is the referent of
+a reference parameter. The statement here only needs the owned case. -/
+private def OwnedOK (cx : TCtx) (p : Modules.Param) : Prop :=
+  (p.kind == "&") = false → ∀ b u, elabTy cx.sc none cx.sc.d.site p.ty ≠ .ok (.run b u)
+
+private theorem cleanOwned {cx : TCtx} {p : Modules.Param} {m : TM α}
+    (h : (p.kind == "&") = false → ∀ b u, elabTy cx.sc none cx.sc.d.site p.ty = .ok (.run b u) →
+      Clean m False) : Clean m (OwnedOK cx p) :=
+  ⟨fun s empty owned b u ok => (h owned b u ok).run s empty⟩
+
+private theorem cleanRun {inv : Inventory} {site pos b u rs}
+    {y : β} {f : Modules.Rejection → β → TM (ForInStep β)}
+    (g : ∀ x y, Grows (f x y)) (reject : ∀ x y, Clean (f x y) False) :
+    Clean (forIn (type8Faults inv (some pos) site (.run b u) ++ rs) y f) False := by
+  constructor
+  intro s empty
+  have eq := (List.append_eq_nil_iff.mp ((cleanEmitLoop g reject).run s empty)).1
+  cases b <;> simp [type8Faults, type8Fault, rowOf, Rows.runSlice, Rows.runPaged] at eq
+
+set_option maxHeartbeats 1200000 in
+private theorem cleanOwnedHeader (cx : TCtx) :
+    Clean (headerFaults cx) (∀ p ∈ cx.sc.d.header.params ++ cx.sc.d.header.results, OwnedOK cx p) := by
+  suffices h : Clean (headerFaults cx) (∀ x ∈ cx.sc.d.header.params, OwnedOK cx x) ∧
+      Clean (headerFaults cx) (∀ x ∈ cx.sc.d.header.results, OwnedOK cx x) by
+    exact ⟨fun s empty p hp => (List.mem_append.mp hp).elim
+      (h.1.run s empty p) (h.2.run s empty p)⟩
+  constructor
+  all_goals
+    unfold headerFaults
+    first
+    | refine cleanLeft (cleanLoop (P := OwnedOK cx) ?_ ?_ ?_) (fun _ => ?_)
+    | refine cleanRight fun _ => cleanLeft (cleanLoop (P := OwnedOK cx) ?_ ?_ ?_) (fun _ => ?_)
+    · intro x y
+      repeat' first | with_reducible exact growsElab | grow_step
+    · intro x y
+      repeat' first
+        | with_reducible refine returnsAfter (fun _ => ?_)
+        | with_reducible exact returnsPure ⟨_, rfl⟩
+        | dsimp only
+        | split
+    · intro x y
+      refine cleanOwned fun owned b u ok => ?_
+      simp only [TCtx.elab, ok, pure_bind, type8ParameterPosition, owned, Bool.false_eq_true,
+        ↓reduceIte]
+      first
+      | refine cleanLeft (cleanRun ?_ ?_) (fun _ => growsPure _)
+      | refine cleanRun ?_ ?_
+      · intro r z
+        repeat' grow_step
+      · intro r z
+        exact cleanLeft cleanEmit (fun _ => growsPure _)
+    · repeat' first | with_reducible exact growsElab | grow_step
+
+theorem headerNoRun {sc : NameScope} {inv : Inventory} (clean : (typeDecl sc inv).1 = [])
+    {x : Modules.Param} (mem : x ∈ sc.d.header.params ++ sc.d.header.results)
+    (owned : (x.kind == "&") = false) (b : Bool) (u : Ty) :
+    elabTy sc none sc.d.site x.ty ≠ .ok (.run b u) := by
+  obtain ⟨tail, eq⟩ := staged_header_prefix sc inv
+  have h := (List.append_eq_nil_iff.mp (eq.trans clean)).1
+  exact (cleanOwnedHeader (TCtx.of sc inv)).run {} h x mem owned b u
+
 /-! ## TYPE-8 at all argument depths -/
 
 mutual

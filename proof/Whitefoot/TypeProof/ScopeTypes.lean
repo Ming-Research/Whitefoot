@@ -369,22 +369,28 @@ private theorem Items.list (items : Items sc inv) (ea : ExpandedArguments)
     exact constScope full
   | _ => trivial
 
-private def ExpandedItem (sc : NameScope) (inv : Inventory) (pt : Point) (s : Site) (w : TyW) : Prop :=
+private def ExpandedItem (sc : NameScope) (P : Ty → Prop) (pt : Point) (s : Site) (w : TyW) : Prop :=
   ∃ xs m, (expandItemAt (declCount sc.p + 1) sc pt s w).run [] = (.ok xs, m) ∧
-    ∀ x ∈ xs, Fits sc inv x
+    ∀ u, XArg.ty u ∈ xs → P u
 
-private theorem Items.body (items : Items sc inv) (ea : ExpandedArguments)
-    {w : TyW} (written : WrittenItem sc pt s w) :
-    ExpandedItem sc inv pt s (referentBody sc pt s w) := by
+private theorem Items.body {P : Ty → Prop} (items : Items sc inv) (ea : ExpandedArguments)
+    {w : TyW} (written : WrittenItem sc pt s w)
+    (project : ∀ a, ItemAt sc pt s w a → ∀ u, typePart a = some u → P u) :
+    ExpandedItem sc P pt s (referentBody sc pt s w) := by
   obtain ⟨as, exp⟩ := items.expand pt s w written
-  have use (a : Argument) (ha : a ∈ as) : ArgumentUse sc s a :=
-    .inr (.inl ⟨pt, w, written, as, exp, ha⟩)
-  obtain ⟨xs, ok, valid⟩ := items.list ea exp use
+  obtain ⟨_, faithful⟩ := ea.2.2.2.2.2
+  obtain ⟨xs, read, types, _⟩ := faithful.2.2.2.2.1 _ _ _ _ _ exp
+  have ok : fromMemo sc pt s [] [referentBody sc pt s w] = some xs := congrArg Prod.fst read
   obtain ⟨ys, m, zs, step, tail, rfl⟩ := splitExpansion ok
   rw [fromNil] at tail
   cases tail
-  rw [List.append_nil] at valid
-  exact ⟨ys, m, step, valid⟩
+  rw [List.append_nil] at types
+  refine ⟨ys, m, step, ?_⟩
+  intro u hu
+  have mem : u ∈ XArg.types ys := List.mem_filterMap.mpr ⟨_, hu, rfl⟩
+  rw [types] at mem
+  obtain ⟨a, ha, proj⟩ := PartTypes.mem_typeParts mem
+  exact project a ⟨as, exp, ha⟩ u proj
 
 /-! ## The state threaded through the place and statement walks -/
 
@@ -452,23 +458,23 @@ private theorem Valid.lookup {ls : Locals} (ok : Valid P ls) {k v}
       exact ok _ List.mem_cons_self
     · exact ih (fun x hx => ok x (List.mem_cons_of_mem _ hx)) h
 
-/-- Place roots read a const binder of this header or an actual
-named-constant declaration. All other roots are in the local table. -/
-structure Roots (P : Ty → Prop) (sc : NameScope) (pt : Point) (p : PlaceW) : Prop where
-  param : ∀ name, P ((constParamTy sc name).getD Ty.u64)
-  item : ∀ m n d, lookup sc (placeBaseUse p pt) = .ok (.target (.decl (.decl m n) d) .namedConst) →
-    ∀ t, namedConstTy sc m n = some t → P (t.subst [] [])
-
-private abbrev PlaceAcc := PlaceTy × Bool × Nat
-private def Target (P : Ty → Prop) : Ty → Prop
+def Target (P : Ty → Prop) : Ty → Prop
   | .run _ u => P u
   | t => P t
 
+/-- Place roots read a const binder of this header or an actual
+named-constant declaration. All other roots are in the local table. -/
+structure Roots (P : Ty → Prop) (sc : NameScope) (pt : Point) (p : PlaceW) : Prop where
+  param : ∀ name, Target P ((constParamTy sc name).getD Ty.u64)
+  item : ∀ m n d, lookup sc (placeBaseUse p pt) = .ok (.target (.decl (.decl m n) d) .namedConst) →
+    ∀ t, namedConstTy sc m n = some t → Target P (t.subst [] [])
+
+private abbrev PlaceAcc := PlaceTy × Bool × Nat
 private def PlaceMode (P : Ty → Prop) : MT → Prop
   | .owned u => Target P u
   | .ref k => Has P (.ref k)
 
-private theorem Rules.target (rules : Rules inv P) {t : Ty} (h : P t) : Target P t := by
+theorem Rules.target (rules : Rules inv P) {t : Ty} (h : P t) : Target P t := by
   cases t <;> first | exact h | exact rules.run h
 
 private theorem Rules.placeMode (rules : Rules inv P) {m : MT} (h : Has P m) : PlaceMode P m := by
@@ -509,7 +515,7 @@ private theorem place {p : PlaceW} {writing : Bool} (rules : Rules cx.inv P)
   split
   · exact returnsPure True.intro
   rename_i start initial
-  have base : Has P start.mt := by
+  have base : PlaceMode P start.mt := by
     split at initial
     · split at initial
       · cases initial
@@ -517,12 +523,12 @@ private theorem place {p : PlaceW} {writing : Bool} (rules : Rules cx.inv P)
       · split at initial
         · rename_i lt hlt
           cases initial
-          exact locals.lookup hlt
+          exact rules.placeMode (locals.lookup hlt)
         · cases initial
     · obtain ⟨u, hu, rfl⟩ := Option.map_eq_some_iff.mp initial
       exact roots.item _ _ _ get u hu
     · cases initial
-  refine returnsBind (loop (P := placeOK P) (rules.placeMode base) ?_) ?_
+  refine returnsBind (loop (P := placeOK P) base ?_) ?_
   · rintro step _ ⟨⟨mt, root, writable⟩, ok, k⟩ valid
     change PlaceMode P mt at valid
     dsimp only
@@ -1242,7 +1248,7 @@ private theorem body (rules : Rules inv P) (h : Inputs P sc inv last) :
 
 /-! ## All values, including intermediate operands -/
 
-private theorem call_iff (s : StmtW) (c : CallW) : c ∈ s.calls ↔ ExprW.call c ∈ s.exprs := by
+theorem call_iff (s : StmtW) (c : CallW) : c ∈ s.calls ↔ ExprW.call c ∈ s.exprs := by
   let calls : ExprW → List CallW := fun
     | .call x => [x]
     | _ => []
@@ -1260,7 +1266,7 @@ private theorem call_iff (s : StmtW) (c : CallW) : c ∈ s.calls ↔ ExprW.call 
     exact he
   · exact fun he => ⟨.call c, he, List.mem_cons_self⟩
 
-private theorem indexedMem {xs : List α} {i : Nat} {a : α} (get : xs[i]? = some a) :
+theorem indexedMem {xs : List α} {i : Nat} {a : α} (get : xs[i]? = some a) :
     (i, a) ∈ indexed xs := by
   obtain ⟨lt, rfl⟩ := List.getElem?_eq_some_iff.mp get
   apply List.mem_iff_getElem.mpr
@@ -1327,7 +1333,7 @@ private theorem PlacedIn.flatMap {P : Ty → Prop} {xs : List α} {f : α → Li
 private theorem PlacedIn.sorted {P : Ty → Prop} {xs : List LocatedQuestion} (h : PlacedIn P xs) :
     PlacedIn P (inSourceOrder xs) := fun x hx => h x (List.mem_mergeSort.mp hx)
 
-private theorem ofIndexed {xs : List α} {k : Nat} {a : α} (h : (k, a) ∈ indexed xs) : a ∈ xs :=
+theorem ofIndexed {xs : List α} {k : Nat} {a : α} (h : (k, a) ∈ indexed xs) : a ∈ xs :=
   (List.of_mem_zip h).2
 
 /-- The header list reorders its inputs and keeps their questions. -/
@@ -1841,11 +1847,11 @@ private theorem scopedAtToken {n : Nat} {c : Modules.ConstW} {site : Site}
 
 /-- A complete declaration from the same unit and with the same external
 interfaces. File membership matters when two records declare the same name. -/
-private def RecordAt (sc dst : NameScope) : Prop :=
+def RecordAt (sc dst : NameScope) : Prop :=
   ∃ m ∈ sc.p.unitModules, ∃ f d, (f, d) ∈ moduleDecls sc.p m ∧
     dst = NameScope.of sc.pr sc.l3 sc.p m f d
 
-private theorem RecordAt.selected {dst : NameScope} (src : RecordAt sc dst) :
+theorem RecordAt.selected {dst : NameScope} (src : RecordAt sc dst) :
     ∃ u, Selection.InUnit u dst := by
   obtain ⟨m, hm, f, d, hd, rfl⟩ := src
   cases hu : Modules.boundUnit sc.p with
@@ -1943,8 +1949,8 @@ private theorem writtenConst (lr : LookupByRoleOnly) (unique : LookupUnique)
 
 /-! ## The two spellings of a run referent -/
 
-private theorem ExpandedItem.one {w : TyW} (item : ExpandedItem sc inv pt s w)
-    (e : expandItemAt (declCount sc.p + 1) sc pt s w = pure (.ok [.ty t])) : domain sc inv t := by
+private theorem ExpandedItem.one {w : TyW} (item : ExpandedItem sc P pt s w)
+    (e : expandItemAt (declCount sc.p + 1) sc pt s w = pure (.ok [.ty t])) : P t := by
   obtain ⟨xs, m, h, valid⟩ := item
   rw [e] at h
   cases h
@@ -1959,8 +1965,9 @@ private theorem oneType {w : TyW} (read : elabTy sc pt s w = .ok t) :
 /-- At a type position the head does not expand a group. In the case
 of a local type parameter, read its index directly from the header. -/
 private theorem ordinary {w : TyW} (unique : LookupUnique) (checked : CheckedScope sc inv)
-    (item : ExpandedItem sc inv pt s w) (read : elabTy sc pt s w = .ok t) :
-    domain sc inv t := by
+    (param : ∀ k, domain sc inv (.param k) → P (.param k))
+    (item : ExpandedItem sc P pt s w) (read : elabTy sc pt s w = .ok t) :
+    P t := by
   cases w with
   | nil => cases oneType read
   | cons tok rest =>
@@ -1973,6 +1980,7 @@ private theorem ordinary {w : TyW} (unique : LookupUnique) (checked : CheckedSco
           localName unique checked (by intro h; cases h) get
         change l.cls ∈ [DeclClass.genericType, .nominalType] at cls
         have h := binder ((List.mem_cons.mp cls).resolve_right fun e => other (List.mem_singleton.mp e))
+        apply param
         apply ArgumentType.param
         exact typeIndex (sc := sc) (name.symm ▸ h)
       | target dst cls =>
@@ -2030,10 +2038,10 @@ private theorem bindingPrefix {r b as memo xs}
     exact ⟨_, rfl⟩
 
 private theorem projectedBinding {q k rest r b args}
-    (item : ExpandedItem sc inv pt s (.name q k :: rest))
+    (item : ExpandedItem sc P pt s (.name q k :: rest))
     (group : groupTarget sc pt s q = some (.binding r b))
     (get : elabArgs sc pt s true 1 (.name q k :: rest) = .ok (args, []))
-    (mem : TArg.ty t ∈ args) : domain sc inv t := by
+    (mem : TArg.ty t ∈ args) : P t := by
   obtain ⟨xs, _, expanded, valid⟩ := item
   have result : ((expandItemAt (declCount sc.p + 1) sc pt s (.name q k :: rest)).run []).1 =
       .ok xs := congrArg Prod.fst expanded
@@ -2055,15 +2063,16 @@ private theorem projectedBinding {q k rest r b args}
     cases get
     simp only [List.append_nil] at mem
     obtain ⟨more, rfl⟩ := bindingPrefix actual read
-    exact valid (.ty t) (List.mem_append_left _ (List.mem_map.mpr ⟨TArg.ty t, mem, rfl⟩))
+    exact valid t (List.mem_append_left _ (List.mem_map.mpr ⟨TArg.ty t, mem, rfl⟩))
 
 /-- The argument of prelude Run is elaborated in argument mode.
 A binding may supply several positions, and an interface forwards
 its own binders. Only type positions enter the element projection. -/
 private theorem projectedRun {w : TyW} {args : List TArg}
-    (item : ExpandedItem sc inv pt s w)
+    (param : ∀ k, domain sc inv (.param k) → P (.param k))
+    (item : ExpandedItem sc P pt s w)
     (read : elabArgs sc pt s true 1 w = .ok (args, []))
-    (mem : TArg.ty t ∈ args) : domain sc inv t := by
+    (mem : TArg.ty t ∈ args) : P t := by
   cases w with
   | nil => cases read
   | cons tok rest =>
@@ -2122,6 +2131,7 @@ private theorem projectedRun {w : TyW} {args : List TArg}
           simp only [List.append_nil] at mem
           obtain ⟨n, hn, e⟩ := List.mem_map.mp mem
           split at e <;> cases e
+          apply param
           exact binderType hg kind hn (by assumption)
       | none =>
         simp only [group, ↓reduceIte] at read
@@ -2164,8 +2174,9 @@ private theorem contiguous {rest : TyW}
 
 private theorem paged {q : Modules.Path} {rest : TyW} {dom : Modules.Domain} {cls : DeclClass}
     (get : lookup sc (typeNameUse q pt s) = .ok (.target (.prelude "Run" dom) cls))
-    (item : ExpandedItem sc inv pt s rest)
-    (read : elabTy sc pt s (.name q 1 :: rest) = .ok t) : domain sc inv t := by
+    (unit : P .unit) (param : ∀ k, domain sc inv (.param k) → P (.param k))
+    (item : ExpandedItem sc P pt s rest)
+    (read : elabTy sc pt s (.name q 1 :: rest) = .ok t) : ∃ u, t = .run true u ∧ P u := by
   have h := oneType read
   simp only [elabArgs, List.length_cons, elabItems, Bool.false_eq_true, ↓reduceIte,
     get, StateT.run_bind] at h
@@ -2176,47 +2187,85 @@ private theorem paged {q : Modules.Path} {rest : TyW} {dom : Modules.Domain} {cl
     obtain ⟨⟨as, tail⟩, memo⟩ := data
     rw [e] at h
     cases h
-    apply ArgumentType.run.mpr
     let ts := as.filterMap fun | .ty u => some u | _ => none
-    change domain sc inv (ts.headD .unit)
+    refine ⟨ts.headD .unit, rfl, ?_⟩
     have raw : elabArgs sc pt s true 1 rest = .ok (as, []) := by
       simp only [elabArgs]
       rw [e]
       rfl
     cases types : ts with
-    | nil => exact ArgumentType.unit
+    | nil => exact unit
     | cons u us =>
       have hu : u ∈ ts := by rw [types]; exact List.mem_cons_self
       obtain ⟨x, hx, eq⟩ := List.mem_filterMap.mp hu
       cases x <;> cases eq
-      exact projectedRun item raw hx
+      exact projectedRun param item raw hx
 
-private theorem readType {w : TyW} (ea : ExpandedArguments) (unique : LookupUnique)
+/-- The value part of a written type comes from a projected item, a
+type binder, or the unit fallback. Preserve the distinction between
+this part and a reference-only outer run. -/
+def Referent (P : Ty → Prop) (t : Ty) : Prop :=
+  P t ∨ ∃ b u, t = .run b u ∧ P u
+
+theorem readReferent {w : TyW} (ea : ExpandedArguments) (unique : LookupUnique)
     (checked : CheckedScope sc inv) (items : Items sc inv)
-    (written : WrittenItem sc pt s w) (read : elabTy sc pt s w = .ok t) :
-    domain sc inv t := by
-  have h : ExpandedItem sc inv pt s (referentBody sc pt s w) := items.body ea written
+    (written : WrittenItem sc pt s w) (read : elabTy sc pt s w = .ok t)
+    (unit : P .unit) (param : ∀ k, domain sc inv (.param k) → P (.param k))
+    (project : ∀ a, ItemAt sc pt s w a → ∀ u, typePart a = some u → P u) :
+    Referent P t := by
+  have h := items.body ea written project
   unfold referentBody at h
   split at h
   · obtain ⟨u, rfl, ok⟩ := contiguous read
-    exact ArgumentType.run.mpr (ordinary unique checked h ok)
+    exact .inr ⟨false, u, rfl, ordinary unique checked param h ok⟩
   · split at h
-    · exact paged (by assumption) h read
-    · exact ordinary unique checked h read
-  · exact ordinary unique checked h read
+    · exact .inr ⟨true, paged (by assumption) unit param h read⟩
+    · exact .inl (ordinary unique checked param h read)
+  · exact .inl (ordinary unique checked param h read)
 
-private theorem writtenType {w : TyW} (ea : ExpandedArguments) (unique : LookupUnique)
+theorem readOrdinary {w : TyW} (ea : ExpandedArguments) (unique : LookupUnique)
+    (checked : CheckedScope sc inv) (items : Items sc inv)
+    (written : WrittenItem sc pt s w) (read : elabTy sc pt s w = .ok t)
+    (same : referentBody sc pt s w = w)
+    (param : ∀ k, domain sc inv (.param k) → P (.param k))
+    (project : ∀ a, ItemAt sc pt s w a → ∀ u, typePart a = some u → P u) : P t := by
+  have h := items.body ea written project
+  rw [same] at h
+  exact ordinary unique checked param h read
+
+theorem writtenReferent {w : TyW} (ea : ExpandedArguments) (unique : LookupUnique)
     (lr : LookupByRoleOnly) (checked : CheckedScope sc inv) (items : Items sc inv)
-    (written : WrittenItem sc pt s w) : domain sc inv (elabTy! sc pt w) := by
+    (written : WrittenItem sc pt s w)
+    (unit : P .unit) (param : ∀ k, domain sc inv (.param k) → P (.param k))
+    (project : ∀ a, ItemAt sc pt s w a → ∀ u, typePart a = some u → P u) :
+    Referent P (elabTy! sc pt w) := by
   unfold elabTy!
   cases e : elabTy sc pt default w with
-  | error => exact ArgumentType.unit
+  | error => exact .inl unit
   | ok u =>
-    apply readType ea unique checked items written
+    refine readReferent ea unique checked items written ?_ unit param project
     have same := PartTypes.type_site lr sc pt default s w
     rw [e] at same
     cases h : elabTy sc pt s w <;> rw [h] at same <;> cases same
     rfl
+
+private theorem domainOfReferent (h : Referent (domain sc inv) t) : domain sc inv t := by
+  rcases h with h | ⟨_, _, rfl, elem⟩
+  · exact h
+  · exact ArgumentType.run.mpr elem
+
+private theorem readType {w : TyW} (ea : ExpandedArguments) (unique : LookupUnique)
+    (checked : CheckedScope sc inv) (items : Items sc inv)
+    (written : WrittenItem sc pt s w) (read : elabTy sc pt s w = .ok t) :
+    domain sc inv t :=
+  domainOfReferent (readReferent ea unique checked items written read ArgumentType.unit
+    (fun _ h => h) fun a item => items.valid s a (.inr (.inl ⟨pt, w, written, item⟩)))
+
+private theorem writtenType {w : TyW} (ea : ExpandedArguments) (unique : LookupUnique)
+    (lr : LookupByRoleOnly) (checked : CheckedScope sc inv) (items : Items sc inv)
+    (written : WrittenItem sc pt s w) : domain sc inv (elabTy! sc pt w) :=
+  domainOfReferent (writtenReferent ea unique lr checked items written ArgumentType.unit
+    (fun _ h => h) fun a item => items.valid s a (.inr (.inl ⟨pt, w, written, item⟩)))
 
 /-- Stripping a referent changes a successful reading only at the
 outer run, in either of its two spellings. -/
@@ -2347,24 +2396,32 @@ private theorem raw {w : TyW} (h : (pt, w, s) ∈ sc.d.writtenTypes) : WrittenIt
   iterate 5 apply List.mem_append_left
   exact h
 
-private theorem Readings.header (reads : Readings sc inv)
+theorem headerItem
     (x : Param) (hx : x ∈ sc.d.header.params ++ sc.d.header.results) :
-    modes sc inv (paramMT sc x) := by
-  apply paramMode
-  apply reads.type (s := sc.d.site)
+    WrittenItem sc none sc.d.site x.ty := by
   apply raw
   unfold Modules.DeclView.writtenTypes
   iterate 5 apply List.mem_append_left
   exact List.mem_map.mpr ⟨x, hx, rfl⟩
 
-private theorem Readings.constFormal (reads : Readings sc inv) {g : Generic}
+private theorem Readings.header (reads : Readings sc inv)
+    (x : Param) (hx : x ∈ sc.d.header.params ++ sc.d.header.results) :
+    modes sc inv (paramMT sc x) := by
+  apply paramMode
+  exact reads.type (headerItem x hx)
+
+theorem constFormalItem {g : Generic}
     (mem : g ∈ sc.d.header.generics) (kind : (g.kind == "const") = true) :
-    domain sc inv (elabTy! sc none g.ty) := by
-  apply reads.type (s := sc.d.site)
+    WrittenItem sc none sc.d.site g.ty := by
   apply raw
   unfold Modules.DeclView.writtenTypes
   iterate 4 apply List.mem_append_left
   exact List.mem_append_right _ (List.mem_map.mpr ⟨g, List.mem_filter.mpr ⟨mem, kind⟩, rfl⟩)
+
+private theorem Readings.constFormal (reads : Readings sc inv) {g : Generic}
+    (mem : g ∈ sc.d.header.generics) (kind : (g.kind == "const") = true) :
+    domain sc inv (elabTy! sc none g.ty) := by
+  exact reads.type (constFormalItem mem kind)
 
 private theorem Readings.field (reads : Readings sc inv) (f : Modules.FieldView)
     (hf : f ∈ sc.d.fields) : domain sc inv (elabTy! sc none f.ty) := by
@@ -2374,18 +2431,22 @@ private theorem Readings.field (reads : Readings sc inv) (f : Modules.FieldView)
   iterate 3 apply List.mem_append_left
   exact List.mem_append_right _ (List.mem_map.mpr ⟨f, hf, rfl⟩)
 
+theorem constantItem (nonempty : sc.d.constTy ≠ []) :
+    WrittenItem sc none sc.d.site sc.d.constTy := by
+  apply raw
+  unfold Modules.DeclView.writtenTypes
+  iterate 2 apply List.mem_append_left
+  apply List.mem_append_right
+  cases ty : sc.d.constTy with
+  | nil => contradiction
+  | cons => exact List.mem_cons_self
+
 private theorem Readings.constant (reads : Readings sc inv) :
     domain sc inv (elabTy! sc none sc.d.constTy) := by
-  cases ty : sc.d.constTy with
-  | nil => exact ArgumentType.unit
-  | cons tok rest =>
-    apply reads.type (s := sc.d.site)
-    apply raw
-    unfold Modules.DeclView.writtenTypes
-    iterate 2 apply List.mem_append_left
-    apply List.mem_append_right
-    rw [ty]
-    exact List.mem_cons_self
+  by_cases empty : sc.d.constTy = []
+  · rw [empty]
+    exact ArgumentType.unit
+  exact reads.type (constantItem empty)
 
 /-- A constant's declared type is read before its initializer is evaluated. -/
 theorem constantApplied (ea : ExpandedArguments) (unique : LookupUnique) (lr : LookupByRoleOnly)
@@ -2394,11 +2455,10 @@ theorem constantApplied (ea : ExpandedArguments) (unique : LookupUnique) (lr : L
   have decls : Declarations inv := checked.2.2.2.2.2.symm ▸ formed.declarations
   exact (readings ea unique lr checked formed.arguments formed.source decls).constant.1
 
-private theorem Readings.formal (reads : Readings sc inv) {g : Generic}
+theorem formalItem {g : Generic}
     (mem : g ∈ sc.d.header.generics) {sig : Modules.FnSigW} (get : g.fnSig = some sig)
-    (x : Param) (hx : x ∈ sig.results) : modes sc inv (paramMT sc x) := by
-  apply paramMode
-  apply reads.type (s := sc.d.site)
+    (x : Param) (hx : x ∈ sig.results) :
+    WrittenItem sc none sc.d.site x.ty := by
   left
   unfold expansionItems nonInitializerItems
   iterate 4 apply List.mem_append_left
@@ -2407,11 +2467,15 @@ private theorem Readings.formal (reads : Readings sc inv) {g : Generic}
   exact List.mem_flatMap.mpr ⟨sig, List.mem_filterMap.mpr ⟨g, mem, get⟩,
     List.mem_map.mpr ⟨x, List.mem_append_right _ hx, rfl⟩⟩
 
-private theorem Readings.member (reads : Readings sc inv) {m : Modules.MemberView}
-    (mem : m ∈ sc.d.members) (x : Param) (hx : x ∈ m.sig.results) :
-    modes sc inv (paramMT sc x) := by
+private theorem Readings.formal (reads : Readings sc inv) {g : Generic}
+    (mem : g ∈ sc.d.header.generics) {sig : Modules.FnSigW} (get : g.fnSig = some sig)
+    (x : Param) (hx : x ∈ sig.results) : modes sc inv (paramMT sc x) := by
   apply paramMode
-  apply reads.type (s := m.site)
+  exact reads.type (formalItem mem get x hx)
+
+theorem memberItem {m : Modules.MemberView}
+    (mem : m ∈ sc.d.members) (x : Param) (hx : x ∈ m.sig.results) :
+    WrittenItem sc none m.site x.ty := by
   left
   unfold expansionItems nonInitializerItems
   iterate 3 apply List.mem_append_left
@@ -2419,20 +2483,31 @@ private theorem Readings.member (reads : Readings sc inv) {m : Modules.MemberVie
   exact List.mem_flatMap.mpr ⟨m, mem, List.mem_map.mpr ⟨x.ty,
     List.mem_map.mpr ⟨x, List.mem_append_right _ hx, rfl⟩, rfl⟩⟩
 
-private theorem Readings.suffix (reads : Readings sc inv) {i stmt e text w}
+private theorem Readings.member (reads : Readings sc inv) {m : Modules.MemberView}
+    (mem : m ∈ sc.d.members) (x : Param) (hx : x ∈ m.sig.results) :
+    modes sc inv (paramMT sc x) := by
+  apply paramMode
+  exact reads.type (memberItem mem x hx)
+
+theorem suffixItem {i stmt e text w}
     (whereAt : (i, stmt) ∈ indexed sc.d.stmts) (he : e ∈ stmt.exprs)
-    (lit : AtomW.lit text w s ∈ e.atoms) : AtomSource (domain sc inv) sc (some i) (.lit text w s) := by
-  intro u read
+    (lit : AtomW.lit text w s ∈ e.atoms) (read : elabTy sc (some i) s w = .ok t) :
+    WrittenItem sc (some i) s w := by
   cases w with
   | nil => cases oneType read
   | cons tok rest =>
-    apply reads.success _ read
     apply raw
     unfold Modules.DeclView.writtenTypes
     apply List.mem_append_left
     apply List.mem_append_right
     refine List.mem_flatMap.mpr ⟨(i, stmt), whereAt, List.mem_append_left _ ?_⟩
     exact List.mem_filterMap.mpr ⟨_, List.mem_flatMap.mpr ⟨e, he, lit⟩, rfl⟩
+
+private theorem Readings.suffix (reads : Readings sc inv) {i stmt e text w}
+    (whereAt : (i, stmt) ∈ indexed sc.d.stmts) (he : e ∈ stmt.exprs)
+    (lit : AtomW.lit text w s ∈ e.atoms) : AtomSource (domain sc inv) sc (some i) (.lit text w s) := by
+  intro u read
+  exact reads.success (suffixItem whereAt he lit read) read
 
 theorem writtenCallItem {i c} (hc : (i, c) ∈ sc.d.writtenCalls)
     (w : TyW) (hw : w ∈ c.bare ++ c.targs) : WrittenItem sc (some i) c.site w := by
@@ -2487,13 +2562,15 @@ private theorem weaken {dst : NameScope}
   ⟨h.1, fun _ mem => Nat.lt_of_lt_of_le (h.2.1 _ mem) types,
     fun d ts cs mem a ha => weakenConst consts (h.2.2 d ts cs mem a ha)⟩
 
-private theorem closed {dst : NameScope} (none : dst.d.header.generics = [])
+theorem emptyScope (none : sc.d.header.generics = []) (h : domain sc inv t) : Scoped 0 0 t := by
+  have s := h.2
+  unfold ncOf at s
+  rw [boundsLength, none] at s
+  exact s
+
+theorem closed {dst : NameScope} (none : dst.d.header.generics = [])
     (h : domain dst inv t) : domain sc inv (t.subst [] []) := by
-  have scope : Scoped 0 0 t := by
-    have s := h.2
-    unfold ncOf at s
-    rw [boundsLength, none] at s
-    exact s
+  have scope := emptyScope none h
   exact ⟨h.1.subst (σ := []) (by simp) [],
     Scoped.subst (σ := []) (ρ := []) scope (by simp) (by simp)⟩
 
@@ -2729,7 +2806,7 @@ private theorem typeCalleeMember {sc : NameScope} {pt q member s r iface name}
        exact ⟨by assumption, _, _, by assumption⟩)
     | split at h
 
-private theorem formalWritten {g}
+theorem formalWritten {g}
     (h : resolved sc inv pt c = some (.formal g)) : g ∈ sc.d.header.generics := by
   unfold resolved resolveCallee at h
   repeat' first
@@ -2882,11 +2959,11 @@ private theorem fromCall (reads : Readings sc inv) (groups : Introductions sc in
       exact (groups g hg kind r dst scope).member hm x hx
     | _ => trivial
 
-private def WritesRoot (stmt : StmtW) (p : PlaceW) : Prop :=
+def WritesRoot (stmt : StmtW) (p : PlaceW) : Prop :=
   (∃ a ∈ stmt.exprs.flatMap ExprW.atoms, a = .read p ∨ a = .move p ∨ a = .borrow p) ∨
   ∃ q bare bs rest moved, stmt.kind = .letDestr q bare bs rest p moved
 
-private theorem constantRead {i stmt p m n d dst}
+theorem constantRead {i stmt p m n d dst}
     (mem : (i, stmt) ∈ indexed sc.d.stmts) (use : WritesRoot stmt p)
     (lookupOk : lookup sc (placeBaseUse p (some i)) = .ok (.target (.decl (.decl m n) d) .namedConst))
     (target : constantScope sc m n = some dst) : (p.site, dst) ∈ constantSources sc := by
@@ -2910,11 +2987,11 @@ private theorem inputs (decls : Declarations inv) (rows : RowsInDomain sc.pr sc.
     Inputs (domain sc inv) sc inv (typeDecl sc inv).2 := by
   have roots (i : Nat) (stmt : StmtW) (mem : (i, stmt) ∈ indexed sc.d.stmts)
       (p : PlaceW) (use : WritesRoot stmt p) : Roots (domain sc inv) sc (some i) p := by
-    refine ⟨constParameter reads groups, ?_⟩
+    refine ⟨fun n => (domainRules sc decls).target (constParameter reads groups n), ?_⟩
     intro m n d get t ty
     obtain ⟨dst, target, rfl⟩ := Option.map_eq_some_iff.mp ty
     obtain ⟨other, none⟩ := constants _ dst (constantRead mem use get target) m n target
-    exact closed none other.constant
+    exact (domainRules sc decls).target (closed none other.constant)
   refine ⟨reads.header, ?_, ?_⟩
   · intro i stmt mem e he _
     constructor
@@ -2973,7 +3050,7 @@ private theorem RecordAt.genericKinds {dst : NameScope} (src : RecordAt sc dst)
   unfold SourceRecord.genericParam at valid
   split at valid <;> first | contradiction | grind only
 
-private theorem RecordAt.noGenerics {dst : NameScope} (src : RecordAt sc dst)
+theorem RecordAt.noGenerics {dst : NameScope} (src : RecordAt sc dst)
     (fmt : SourceFormat sc.p) (kind : dst.d.kind = .constDecl ∨ dst.d.bindsTo.isSome = true) :
     dst.d.header.generics = [] := by
   obtain ⟨ok, binding⟩ := src.header fmt
@@ -2983,7 +3060,7 @@ private theorem RecordAt.noGenerics {dst : NameScope} (src : RecordAt sc dst)
   · rw [SourceRecord.genericHeader, binding has] at ok
     exact List.isEmpty_iff.mp ok
 
-private theorem constantRecord {dst : NameScope} {m n}
+theorem constantRecord {dst : NameScope} {m n}
     (target : constantScope sc m n = some dst) (selected : dst.m ∈ sc.p.unitModules) :
     RecordAt sc dst ∧ dst.d.kind = .constDecl := by
   unfold constantScope inventoryScope at target

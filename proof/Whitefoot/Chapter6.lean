@@ -655,7 +655,7 @@ def rawArgsOf (sc : NameScope) (d : DeclView) : List Staged :=
 
 /-- A signature locates each rejected form in the written token
 stream. Raw function arguments have their own pass, so skip their items. -/
-private def signatureType8Faults (sc : NameScope) (inv : Inventory) (root : Nat) (parent : Site)
+def signatureType8Faults (sc : NameScope) (inv : Inventory) (root : Nat) (parent : Site)
     (position : Option String) (w : TyW) : List Rejection :=
   match elabTy sc none parent w with
   | .error _ => []

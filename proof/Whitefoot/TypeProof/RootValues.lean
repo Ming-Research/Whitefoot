@@ -113,15 +113,15 @@ theorem Facts.field (facts : Facts e) (reach : e.reaches i)
     have head : d = .program m n := (congrArg Prod.fst eq).symm
     subst d
     have domain := Scope.field facts.decls ready.domain get
-    obtain ⟨app, scoped⟩ := atInstance_domain reach kinds domain
+    obtain ⟨app, inScope⟩ := atInstance_domain reach kinds domain
     refine ⟨domain, ?_⟩
     rcases nc with count | ⟨_, _, _, bad, _⟩
     · have openField := (facts.decls.2.2.2 _ _ (find_mem hd) f mem).2
       rw [← nt, ← count] at openField
       have receiver := ready.closed
       rw [AtInstance, Ty.subst, substList_eq_map] at receiver
-      rw [AtInstance, subst_comp _ _ openField] at app scoped ⊢
-      exact facts.programField receiver hd mem app scoped
+      rw [AtInstance, subst_comp _ _ openField] at app inScope ⊢
+      exact facts.programField receiver hd mem app inScope
     · cases bad
   | _ => cases get
 
@@ -178,6 +178,226 @@ theorem Facts.atScope (facts : Facts e) {r} (scope : ScopeOf e.pr e.l3 e.p r sc)
 theorem Reading.clean (reading : Reading e sc) : writtenType8Faults sc e.inv = [] := by
   rw [reading.checked.2.2.2.2.2]
   exact (Scope.argumentChecks reading.reports.arguments).2
+
+/-! ## Declaration types and the element of a reference -/
+
+/-- Even with an implementation in a different record, the inventory
+contains the function. It drops a definition only for an interface
+declaration with the same name. -/
+private theorem bodyBoundary {r} (body : Defined e.pr e.l3 e.p r sc) :
+    ∃ dst, boundaryScope e.pr e.l3 e.p r = some dst := by
+  obtain ⟨m, f, d, h, rfl⟩ := body
+  cases r with
+  | prel => cases h
+  | decl n name =>
+    obtain ⟨same, hf, hd, named, kind, _⟩ := definitionRecord h
+    subst m name
+    have mem : (f, d) ∈ moduleDecls e.p n :=
+      List.mem_flatMap.mpr ⟨f, (List.mem_filter.mp hf).1, List.mem_map.mpr ⟨d, hd, rfl⟩⟩
+    let declared := (moduleDecls e.p n).filter fun x =>
+      Modules.isInterface x.1 && !e.p.isBundleModule n && x.2.kind == .func
+    have hit : ∃ x ∈ Modules.inventory e.p n, (x.2.name == d.name && x.2.kind == .func) = true := by
+      cases hdcl : declared.any (·.2.name == d.name) with
+      | false =>
+        refine ⟨(f,d), List.mem_filter.mpr ⟨mem, ?_⟩, by simp [kind]⟩
+        change (_ || !(declared.any (·.2.name == d.name))) = true
+        simp [hdcl]
+      | true =>
+        obtain ⟨x, hx, eq⟩ := List.any_eq_true.mp hdcl
+        obtain ⟨written, ok⟩ := List.mem_filter.mp hx
+        obtain ⟨i, fn⟩ := Bool.and_eq_true_iff.mp ok
+        have intf := (Bool.and_eq_true_iff.mp i).1
+        exact ⟨x, List.mem_filter.mpr ⟨written, by simp [intf]⟩, Bool.and_eq_true_iff.mpr ⟨eq, fn⟩⟩
+    unfold boundaryScope inventoryScope
+    cases found : (Modules.inventory e.p n).find? (fun x => x.2.name == d.name && x.2.kind == .func) with
+    | none =>
+      obtain ⟨x, hx, ok⟩ := hit
+      have no := List.find?_eq_none.mp found x hx
+      simp [ok] at no
+    | some fd => exact ⟨_, rfl⟩
+
+/-- A type parameter's actual is a subterm of the full call. It need
+not be the type of any separate expression in the callee. -/
+theorem Facts.param (facts : Facts e) (reach : e.reaches i)
+    (atDecl : Defined e.pr e.l3 e.p i.fn sc ∨ boundaryScope e.pr e.l3 e.p i.fn = some sc)
+    (k : Nat) (dom : Scope.domain sc e.inv (.param k)) : Ready e sc i (.param k) := by
+  obtain ⟨_, headers, _⟩ := e.view e.r e.entry i reach
+  have kinds := (headers sc atDecl).1
+  have someBoundary : ∃ dst, boundaryScope e.pr e.l3 e.p i.fn = some dst :=
+    atDecl.elim bodyBoundary (fun h => ⟨sc, h⟩)
+  obtain ⟨dst, hb⟩ := someBoundary
+  have src : Source e (.function i.fn i.args) :=
+    .of_requests reach (RootArguments.function_literal (facts.lits i reach).1)
+      dst.d.site (fun d => Requested.argument dst d hb)
+  have bound : k < (typeParts i.args).length := by
+    rw [(PartsWalk.counts i.args).1, kinds, PartTypes.header_types]
+    exact dom.2.1 k (by simp [Ty.paramsIn])
+  have part : AtInstance i (.param k) ∈ typeParts i.args := getD_mem bound (.param k)
+  obtain ⟨a, ha, proj⟩ := PartTypes.mem_typeParts part
+  obtain ⟨app, scope⟩ := atInstance_domain reach kinds dom
+  exact ⟨dom, (src.part (.function _ _ a a ha (.self _))).project proj app scope⟩
+
+open Modules (Param TyW Site)
+
+variable {s : Site} {w : TyW} {x : Param}
+
+private theorem paramOfReferent {P : Ty → Prop}
+    (unwrap : ∀ {b u}, P (.run b u) → P u)
+    (h : Scope.Referent P (elabTy! sc none x.ty))
+    (position : (x.kind == "&") = false → ∀ b u, elabTy sc none s x.ty ≠ .ok (.run b u)) :
+    Scope.Has P (paramMT sc x) := by
+  have ordinary (owned : (x.kind == "&") = false) (b : Bool) (u : Ty)
+      (eq : elabTy! sc none x.ty = .run b u) : False := by
+    apply position owned b u
+    have same := PartTypes.type_site lookupByRoleOnly sc none default s x.ty
+    unfold elabTy! at eq
+    cases get : elabTy sc none default x.ty <;> rw [get] at eq <;> cases eq
+    rw [get] at same
+    cases a : elabTy sc none s x.ty <;> rw [a] at same <;> cases same
+    rfl
+  unfold paramMT
+  generalize elabTy! sc none x.ty = t at *
+  split
+  · rcases h with h | ⟨b, u, rfl, elem⟩
+    · cases t <;> first | exact h | exact unwrap h
+    · exact elem
+  · rename_i owned
+    rcases h with h | ⟨b, u, rfl, _⟩
+    · exact h
+    · exact (ordinary (by simpa using owned) b u rfl).elim
+
+/-- An interface result or function formal is checked in its own
+signature, including when the value is subsequently discarded. -/
+theorem Reading.resultNoRun (reading : Reading e sc)
+    (mem : (s, x, true) ∈ sc.d.signatureTypeRoots) (b : Bool) (u : Ty) :
+    elabTy sc none s x.ty ≠ .ok (.run b u) := by
+  intro ok
+  have clean := reading.clean
+  unfold writtenType8Faults at clean
+  simp only [List.append_eq_nil_iff] at clean
+  obtain ⟨j, get⟩ := List.mem_iff_getElem?.mp mem
+  have test := List.flatMap_eq_nil_iff.mp clean.1.1.2 _ (Scope.indexedMem get)
+  cases b <;> simp [signatureType8Faults, ok, type8Fault, rowOf, Rows.runSlice, Rows.runPaged] at test
+  all_goals split at test <;> cases test
+
+theorem Reading.header (reading : Reading e sc) (facts : Facts e) (reach : e.reaches i)
+    (atDecl : Defined e.pr e.l3 e.p i.fn sc ∨ boundaryScope e.pr e.l3 e.p i.fn = some sc)
+    (mem : x ∈ sc.d.header.params ++ sc.d.header.results) : Scope.Has (Ready e sc i) (paramMT sc x) := by
+  have kinds := ((e.view e.r e.entry i reach).2.1 sc atDecl).1
+  have written := Scope.headerItem x mem
+  refine paramOfReferent (s := sc.d.site) (rules facts reach kinds).run ?_
+    (TypingState.headerNoRun reading.reports.typing mem)
+  refine Scope.writtenReferent facts.expanded lookupUnique lookupByRoleOnly reading.checked
+    reading.items written builders.unit (facts.param reach atDecl) ?_
+  intro a item u part
+  have used : ArgumentUse sc sc.d.site a := .inr (.inl ⟨none, x.ty, written, item⟩)
+  rcases atDecl with body | hb
+  · exact facts.argument reach body reading.items used part
+  · have sig : SignatureItem sc a :=
+      .inr ⟨x.ty, List.mem_append_left _ (List.mem_map.mpr ⟨x, mem, rfl⟩), item⟩
+    have dom := reading.items.valid _ _ used u part
+    obtain ⟨arg, sub⟩ := substitute_exists facts.expanded kinds (reading.items.full _ _ used)
+    have src := facts.signature reach hb sig sub
+    exact ⟨dom, src.atInstance facts.expanded reach kinds part sub dom⟩
+
+theorem Reading.written (reading : Reading e sc) (facts : Facts e)
+    (reach : e.reaches i) (body : Defined e.pr e.l3 e.p i.fn sc)
+    (mem : WrittenItem sc none s w) : Scope.Referent (Ready e sc i) (elabTy! sc none w) :=
+  Scope.writtenReferent facts.expanded lookupUnique lookupByRoleOnly reading.checked reading.items mem
+    builders.unit (facts.param reach (.inl body)) fun a item _ =>
+      facts.argument reach body reading.items (.inr (.inl ⟨none, w, mem, item⟩))
+
+theorem Reading.formal (reading : Reading e sc) (facts : Facts e)
+    (reach : e.reaches i) (body : Defined e.pr e.l3 e.p i.fn sc) {g}
+    (get : Scope.resolved sc e.inv (some j) c = some (.formal g)) :
+    Scope.CallFacts (Ready e sc i) sc e.inv last (some j) c (some (.formal g)) := by
+  intro sig found p hp
+  have mem := Scope.formalWritten get
+  have kinds := (RootArguments.definition_facts e facts.checks i sc reach body).2.1
+  refine paramOfReferent (s := sc.d.site) (rules facts reach kinds).run
+    (reading.written facts reach body (Scope.formalItem mem found p hp)) fun _ => reading.resultNoRun ?_
+  exact List.mem_append_left _ (List.mem_flatMap.mpr ⟨sig, List.mem_filterMap.mpr ⟨g, mem, found⟩,
+    List.mem_append_right _ (List.mem_map.mpr ⟨p, hp, rfl⟩)⟩)
+
+theorem Reading.suffix (reading : Reading e sc) (facts : Facts e)
+    (reach : e.reaches i) (body : Defined e.pr e.l3 e.p i.fn sc)
+    {stmt : StmtW} {expr : ExprW} {text}
+    (pos : (j, stmt) ∈ Modules.indexed sc.d.stmts) (he : expr ∈ stmt.exprs)
+    (lit : Modules.AtomW.lit text w s ∈ expr.atoms) :
+    Scope.AtomSource (Ready e sc i) sc (some j) (.lit text w s) := by
+  intro t read
+  have written := Scope.suffixItem pos he lit read
+  have shape := reading.shape
+  unfold SourceRecord.shape at shape
+  have stmts := (Bool.and_eq_true_iff.mp shape).2
+  have atoms := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp stmts stmt (Scope.ofIndexed pos))).1
+  have valid : SourceRecord.literal text w = true :=
+    List.all_eq_true.mp atoms _ (List.mem_flatMap.mpr ⟨expr, he, lit⟩)
+  have same : referentBody sc (some j) s w = w := by
+    unfold SourceRecord.literal at valid
+    split at valid <;> first | rfl | contradiction
+  exact Scope.readOrdinary facts.expanded lookupUnique reading.checked reading.items written read same
+    (facts.param reach (.inl body)) fun a item _ =>
+      facts.argument reach body reading.items (.inr (.inl ⟨some j, w, written, item⟩))
+
+theorem Reading.localRecord (reading : Reading e sc) : Scope.RecordAt sc sc :=
+  ⟨sc.m, reading.checked.1, sc.f, sc.d, reading.checked.2.1, reading.checked.2.2.1⟩
+
+theorem Reading.other (reading : Reading e sc) (facts : Facts e) {dst}
+    (record : Scope.RecordAt sc dst) : Reading e dst := by
+  obtain ⟨pr, l3, p⟩ := reading.program
+  unfold Scope.RecordAt at record
+  rw [pr, l3, p] at record
+  obtain ⟨m, hm, f, d, hd, rfl⟩ := record
+  exact facts.reading hm hd
+
+/-- A named constant is closed in its own declaration. Empty
+substitution evaluates its closed expressions once. Substituting the
+reader's vector afterwards cannot change that result. -/
+theorem Reading.constant (reading : Reading e sc) (facts : Facts e)
+    (reach : e.reaches i) (body : Defined e.pr e.l3 e.p i.fn sc) {m n dst}
+    (read : (s, dst) ∈ constantSources sc) (found : constantScope sc m n = some dst) :
+    Scope.Target (Ready e sc i) ((elabTy! dst none dst.d.constTy).subst [] []) := by
+  obtain ⟨_, _, pass⟩ := e.modules
+  obtain ⟨_, v⟩ := reading.localRecord.selected
+  obtain ⟨record, kind⟩ := Scope.constantRecord found (by
+    simp only [Modules.Program.unitModules, v.formed]
+    exact (v.constant read).home)
+  have others := reading.other facts record
+  have noParams := record.noGenerics (by rw [reading.program.2.2]; exact pass.source) (.inl kind)
+  by_cases empty : dst.d.constTy = []
+  · rw [empty]
+    exact builders.unit
+  have item := Scope.constantItem empty
+  let P := fun t : Ty => Ready e sc i (t.subst [] [])
+  have h : Scope.Referent P (elabTy! dst none dst.d.constTy) := by
+    refine Scope.writtenReferent facts.expanded lookupUnique lookupByRoleOnly others.checked
+      others.items item builders.unit ?_ ?_
+    · intro k dom
+      exact (Nat.not_lt_zero k ((Scope.emptyScope noParams dom).1 k (by simp [Ty.paramsIn]))).elim
+    intro a mem u proj
+    have used : ArgumentUse dst dst.d.site a := .inr (.inl ⟨none, _, item, mem⟩)
+    have dom := others.items.valid _ _ used u proj
+    have kinds : ([] : List Argument).map Argument.kind = header dst := by
+      unfold header
+      rw [noParams]
+      rfl
+    obtain ⟨b, sub⟩ := substitute_exists facts.expanded kinds (others.items.full _ _ used)
+    have src := facts.constant reach body read mem sub
+    have part := (facts.expanded.2.2.2.1 _ _ _ sub).2
+    rw [proj] at part
+    have openScope : Scoped ([] : List Ty).length ([] : List CArg).length u :=
+      Scope.emptyScope noParams dom
+    have ready : Closed e (u.subst [] []) := src.project part
+      (dom.1.subst (σ := []) (by simp) [])
+      (openScope.subst (by simp) (by simp))
+    refine ⟨Scope.closed noParams dom, ?_⟩
+    rw [AtInstance, subst_comp _ _ openScope, List.map_nil, List.map_nil]
+    exact ready
+  rcases h with h | ⟨b, u, eq, elem⟩
+  · exact (rules facts reach (RootArguments.definition_facts e facts.checks i sc reach body).2.1).target h
+  · rw [eq]
+    exact elem
 
 theorem Reading.expand (reading : Reading e sc) (facts : Facts e)
     (hc : (j, c) ∈ sc.d.writtenCalls) {ws xs}
@@ -256,6 +476,49 @@ theorem Reading.sourceCall (reading : Reading e sc) (facts : Facts e)
   rw [tys, cs]
   exact subst_parts facts.expanded.2.2.2.1 sublist
 
+/-- The two substitutions give a call result in the caller's open
+context and the same closed result as the actual callee instance. -/
+theorem Ready.call {dst : NameScope} {called : Instance} {xs : List XArg}
+    (agree : kindsAgree (expandParams dst dst.d.header.generics) xs = true)
+    (types : ∀ u ∈ XArg.types xs, Ready e sc i u)
+    (consts : ∀ a ∈ XArg.consts xs, Constant sc i a)
+    (tys : typeParts called.args = (XArg.types xs).map (AtInstance i))
+    (cs : constants called.args = (XArg.consts xs).map (CArg.subst (constants i.args)))
+    (h : Ready e dst called t) : Ready e sc i (t.subst (XArg.types xs) (XArg.consts xs)) := by
+  obtain ⟨nt, nc⟩ := Scope.lengths agree
+  have scope := h.domain.2
+  rw [nt, nc] at scope
+  refine ⟨⟨h.domain.1.subst (fun u hu => (types u hu).domain.1) _,
+    scope.subst (fun u hu => (types u hu).domain.2) (fun a ha => (consts a ha).1)⟩, ?_⟩
+  have result := h.closed
+  rw [AtInstance, tys, cs] at result
+  rw [AtInstance, subst_comp _ _ scope]
+  exact result
+
+theorem Reading.source (reading : Reading e sc) (facts : Facts e)
+    (reach : e.reaches i) (body : Defined e.pr e.l3 e.p i.fn sc)
+    (hc : (j, c) ∈ sc.d.writtenCalls) {m f d}
+    (get : Scope.resolved sc e.inv (some j) c = some (.source m f d))
+    (boundary : boundaryScope e.pr e.l3 e.p (.decl m d.name) =
+      some (NameScope.of sc.pr sc.l3 sc.p m f d)) :
+    Scope.CallFacts (Ready e sc i) sc e.inv last (some j) c (some (.source m f d)) := by
+  intro xs ok agree mt mem
+  obtain ⟨p, hp, rfl⟩ := List.mem_map.mp mem
+  obtain ⟨ys, called, tys, cs⟩ := reading.sourceCall facts reach body hc get ok
+  let dst := NameScope.of sc.pr sc.l3 sc.p m f d
+  let callee : Instance := ⟨.decl m d.name, ys⟩
+  have origin := (RootArguments.boundary_facts facts.boundary e facts.checks called
+    (facts.lits callee called).1 dst boundary).1
+  have mode := (facts.atScope origin).header facts called (.inr boundary) (x := p)
+    (List.mem_append_right _ hp)
+  have args := reading.actuals facts reach body hc xs ok
+  have sub {u} (h : Ready e dst callee u) :=
+    Ready.call (dst := dst) (called := callee) agree args.1 args.2 tys cs h
+  change Scope.Has (Ready e sc i) ((paramMT dst p).subst (XArg.types xs) (XArg.consts xs))
+  cases eq : paramMT dst p with
+  | owned => rw [eq] at mode; exact sub mode
+  | ref k => rw [eq] at mode; cases k <;> exact sub mode
+
 theorem binary {op l r site} (program : ProgramInventory e.inv)
     (context : last.sc = sc ∧ last.inv = e.inv)
     (input : externalAt last j (.infix op l r site) = true) {x y : Ty}
@@ -312,7 +575,7 @@ theorem preludeCall {name : String} (context : last.sc = sc ∧ last.inv = e.inv
       (resultTemplate e.inv (typeBinders sig.generics).length (Scope.ncOf dst))) = true at template
     rw [ok] at template
     have sizes := Scope.lengths (sc := dst) agree
-    have le := (Scope.typeBinderBound dst).trans (Nat.le_of_eq sizes.1)
+    have le := Nat.le_trans (Scope.typeBinderBound dst) (Nat.le_of_eq sizes.1)
     change Scope.Has (Ready e sc i) ((paramMT dst x).subst (XArg.types xs) (XArg.consts xs))
     simp only [paramMT, ne, Bool.false_eq_true, ↓reduceIte, elabTy!, ok, MT.subst, Scope.Has]
     have valid : resultTemplate e.inv (typeBinders dst.d.header.generics).length (Scope.ncOf dst) u =
