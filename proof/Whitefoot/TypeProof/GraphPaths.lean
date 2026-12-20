@@ -10,8 +10,8 @@ namespace Kernel.L3.WrittenGraph
 
 variable {α β : Type} [DecidableEq α]
 
-theorem mem_distinct {xs : List α} {x : α} : x ∈ distinct xs ↔ x ∈ xs :=
-  List.mem_eraseDups
+theorem mem_distinct {xs : List α} {x : α} : x ∈ distinct xs ↔ x ∈ xs := by
+  rw [distinct, List.mem_eraseDups]
 
 theorem mem_atKey {xs : List (α × β)} {k : α} {v : β} :
     v ∈ atKey xs k ↔ (k, v) ∈ xs := by

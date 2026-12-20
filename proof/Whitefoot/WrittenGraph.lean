@@ -58,7 +58,7 @@ end Paths
 abbrev Template := DeclRef × NameScope
 
 def templates (pr : Params) (l3 : L3Params) (p : Program) (ms : List ModId) : List Template :=
-  (p.unitModules.filter fun m => decide (m ∈ ms)).flatMap fun m =>
+  (p.unitModules.filter ms.contains).flatMap fun m =>
     (moduleDecls p m).filterMap fun (f, d) =>
       if d.kind = .func ∨ d.kind = .struct ∨ d.kind = .enum then
         some (.decl m d.name, NameScope.of pr l3 p m f d)

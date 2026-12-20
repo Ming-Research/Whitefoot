@@ -120,17 +120,17 @@ variable {pr : Params} {l3 : L3Params} {p : Program} {ms : List ModId}
 
 theorem mem_templates :
     (r, sc) ∈ templates pr l3 p ms ↔ ScopeOf pr l3 p r sc ∧ sc.m ∈ ms := by
-  simp only [templates, List.mem_flatMap, List.mem_filter, decide_eq_true_eq, List.mem_filterMap,
-    Discovery.existsPair]
+  simp only [templates, List.mem_flatMap, List.mem_filter, List.contains_iff_mem, List.mem_filterMap]
   constructor
-  · rintro ⟨m, ⟨hm, hms⟩, f, d, hd, h⟩
+  · rintro ⟨m, ⟨hm, hms⟩, ⟨f, d⟩, hd, h⟩
+    try dsimp only at h
     split at h
     · rename_i hk
       cases h
       exact ⟨⟨m, hm, f, d, hd, hk, rfl, rfl⟩, hms⟩
     · contradiction
   · rintro ⟨⟨m, hm, f, d, hd, hk, rfl, rfl⟩, hms⟩
-    exact ⟨m, ⟨hm, hms⟩, f, d, hd, by simp [hk]⟩
+    exact ⟨m, ⟨hm, hms⟩, (f, d), hd, by simp [hk]⟩
 
 theorem mem_writes :
     ((r, sc), ⟨dst, xs, s⟩) ∈ writes (templates pr l3 p ms) ↔

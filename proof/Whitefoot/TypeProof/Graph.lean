@@ -153,7 +153,7 @@ private theorem constRule {inv : Inventory} {cp : ConstProgram} {rule st site pa
   simp only [judgeConst2] at h
   repeat' first | contradiction | (cases h; rfl) | split at h
 
-private def isFN6 (x : Staged) := x.2.rule == "FN-6"
+def isFN6 (x : Staged) := x.2.rule == "FN-6"
 
 private theorem ignoreLeft {xs ys : List Staged} (h : ∀ x ∈ xs, x.2.rule ≠ "FN-6") :
     (xs ++ ys).filter isFN6 = ys.filter isFN6 := by
