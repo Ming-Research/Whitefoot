@@ -63,7 +63,8 @@ theorem introduction_names {r : DeclRef} {gi : Nat} {g : Modules.Generic}
   obtain ⟨name, _, eq⟩ := List.mem_map.mp inside
   exact ⟨name, eq.symm⟩
 
-private theorem qualified {target : FnArgTarget}
+/-- A nonempty qualifier selects a formal by an introduction's binders. -/
+theorem qualified {target : FnArgTarget}
     (hit : fnArgTarget sc q pt s qualifier = .ok target) (ne : qualifier ≠ []) :
     (∃ j, target = .formal j) ∧ ∀ w ∈ qualifier, ∃ name, itemName w = some name := by
   have empty : qualifier.isEmpty = false := by
