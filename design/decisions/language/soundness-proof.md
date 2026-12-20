@@ -108,7 +108,7 @@ Chapter 6 erases derived calls, types and access uses before judging each module
 - rejected: an agent proposed proving each lookup, typing operation and check independent of the added results; the architect rejected it for the owner, because avoiding a pass over the records would require maintaining those proofs through every change to the readers.
 
 ### decision lean-prelude-classes-follow-the-declarations
-L3 checks advertised prelude types against fixed declarations and Run. It admits extra classes only for constructors and built-in bounds. A fixed prelude enum must declare each extra variant.
+L3 checks advertised prelude types against fixed declarations and Run, gives advertised values no class, and admits extra classes only for constructors and built-in bounds, variants of fixed enums.
 - rejected: an agent proposed requiring evidence that the toolchain's prelude classes agree with the language declarations; the architect rejected it for the owner, because each user of the module theorem would carry that premise through to the safety proof.
 
 ### decision lean-declaration-text-preserves-identity
@@ -137,6 +137,11 @@ L3's proof that evaluated root types are concrete follows a separate item that c
 - replaced: the evaluated values proof as one item with the corrections its research found was on main; the architect changed it for the owner, because the corrections would merge only with two to three thousand lines of proof and one review would cover both.
 - rejected: an agent proposed four items, the corrections with three shared statements first and then three proofs at once; the architect rejected it for the owner, because three more works add their overhead and the induction principle would have to be stated correctly before its proof.
 
+### decision written-const-evaluation-takes-named-const-values
+L3's written const evaluation is proved from a shared statement on the values CONST-2 gives named consts, which a later item proves after it merges.
+- rejected: an agent proposed the corrections and that statement as one item, then the two proofs in parallel; the architect rejected it for the owner, because a new item would redo this research and plan, while only the final composition reads the values.
+- rejected: an agent proposed proving both in one item; the architect rejected it for the owner, because two unrelated proofs of 1,500 to 2,400 lines would be reviewed together and the corrections would reach main last.
+
 ### decision lean-entry-walks-report-unfinished
 The Lean model passes fuel separately to entry walks, and both `check` and `composes` return `unfinished` without a verdict when a required walk does not finish.
 - rejected: an agent proposed well-founded walks under a structural bound from chapter 6, proved never to cut a walk after module checks pass; the architect rejected it for the owner, because chapter 6 would also state a rank bound and each of three walks would need a bound and a termination proof.
@@ -150,10 +155,12 @@ L3 proves const reports even for incomplete records, traces sources under comple
 - rejected: an agent proposed requiring complete expansion, valid groups, acyclic binding paths and lookup agreement throughout the program for every guarantee; the architect rejected it for the owner, because a missing argument elsewhere would block even the lookup failure guarantee.
 
 ### decision const-application-sources-are-proved-separately
-L3 gives the instance proof one statement about symbolic const applications, composed from separate statements about expansion, source positions and receiving declarations.
+L3 gives the instance and written evaluation proofs one statement about open and closed const applications, composed from statements about expansion, source positions and receiving declarations.
 - rejected: an agent proposed adding these facts to the binding and application proof; the architect rejected it for the owner, because that proof would also have to establish lookup agreement and the kind of each receiving parameter.
 - rejected: an agent proposed proving the declaration facts together with the instance checks; the architect rejected it for the owner, because those proofs can proceed in parallel through one shared statement.
 - rejected: an agent proposed delivering the model corrections and all three proofs together; the architect rejected it for the owner, because other proofs would wait for the corrections and one review would cover all the proofs.
+- replaced: a statement about symbolic const applications only was on main; the architect changed it for the owner, because the written evaluation of closed arguments needs the same facts at their applications, which the proofs read without closedness.
+- rejected: an agent proposed a separate statement for closed arguments; the architect rejected it for the owner, because a new item would prove the same three facts again for another kind of argument.
 
 ### decision lean-unresolved-constructors-keep-their-children
 L3 reads a complete constant construction whose head or arguments fail as an unevaluable value with its field names and children.
