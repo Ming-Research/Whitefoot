@@ -16,12 +16,11 @@ open Kernel OwnFixture
 
 theorem final_state {m : M} (reach : Reaches secondCaseLowered inputs start m)
     (final : Final secondCaseLowered inputs m) :
-    m.ended = some (.owned (exitStatusValue 0)) ∧ m.endedByHost = false ∧
-      racesE m.trace.toList = false := by
+    m.ended = some (.owned (exitStatusValue 0)) ∧ m.endedByHost = false ∧ ¬ Race m.trace := by
   obtain ⟨w, hw⟩ := reaches_iff_path.mp reach
   have h := walk_final walked hw final
   simp only [leaf, Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq] at h
-  exact ⟨h.1.2, h.2, h.1.1.2⟩
+  exact ⟨h.1.2, h.2, SecondCaseWalk.rootOnly h.1.1.2⟩
 
 theorem ends : ∃ m, Reaches secondCaseLowered inputs start m ∧ Final secondCaseLowered inputs m ∧
     m.ended = some (.owned (exitStatusValue 0)) ∧ m.endedByHost = false := by
@@ -35,9 +34,7 @@ private theorem clean {m : M} (reach : Reaches secondCaseLowered inputs start m)
   obtain ⟨_, hx⟩ := reaches_iff_path.mp reach
   obtain ⟨_, hy⟩ := reaches_iff_path.mp steps
   have h := (final_state (reaches_iff_path.mpr ⟨_, Confluence.Path.append hx hy⟩) final).2.2
-  have bad := racesE_of_races (race_of_prefix race (prefix_of_reaches reach steps))
-  rw [h] at bad
-  cases bad
+  exact h (race_of_prefix race (prefix_of_reaches reach steps))
 
 /-- Every indexed selection has contents, each live binding has a value,
 and every valid reference names existing places. -/

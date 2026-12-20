@@ -85,8 +85,8 @@ private theorem walk_good {n : Nat} {k : Snapshot}
       exact (Bool.and_eq_true_iff.mp good).1
 
 private theorem snapshot_at {ms : List M} (ex : Execution secondCaseLowered env ms) :
-    ∀ i x, (fromStart ms)[i]? = some x →
-    ∃ n k, walk secondCaseLowered inputs node advance leaf n k x = true ∧
+    ∀ (i : Nat) (x : M), (fromStart ms)[i]? = some x →
+    ∃ (n : Nat) (k : Snapshot), walk secondCaseLowered inputs node advance leaf n k x = true ∧
       k.current = x ∧ (arrivalRecords reading.joinOf reading.preds (fromStart ms))[i]? = some k.records ∧
       (k.ok = true → runningAll x (checkFrame x k.records k.wits) = true)
   | 0, x, hx => by
@@ -101,14 +101,12 @@ private theorem snapshot_at {ms : List M} (ex : Execution secondCaseLowered env 
     cases n with
     | zero => rw [walk_zero] at hw; cases hw
     | succ n =>
-      have hfree := free x (live_node (execution_reaches ex i x hx) (running_of_step hs))
+      have hfree := free x (walk_reaches hw (.refl _))
       have hs' := stepBy_empty (readsEnv_free hfree id) (stepBy_open hs)
       refine ⟨n, advance k y, walk_step (s := .strand id) hw hs', rfl, ?_,
         fun h => (Bool.and_eq_true_iff.mp h).2⟩
       rw [arrivalRecords_succ hx hy hr]
-      unfold advance
-      rw [hc]
-      rfl
+      simp only [advance, visit, hc]
 
 theorem arrival {prior : List M} (run : RunningFrame secondCaseLowered env m s strand f)
     (ex : Execution secondCaseLowered env (m :: prior)) :

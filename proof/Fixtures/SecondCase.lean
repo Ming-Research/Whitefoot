@@ -563,58 +563,6 @@ def visits? : Option (List Visit) := do
 def visitsTo (p : Pt) : List Visit :=
   (visits?.getD []).filter (·.frame.point == p)
 
-/-- The source edge supplies fresh versions once, even where successive
-lowered nodes share a header or split cleanup from a return. A returning
-row supplies the value even when the caller discards it. -/
-def loweredWitness (st : State secondCaseStateSetting) (a : ArrivalAt secondCaseStateSetting)
-    (pt : SourcePt) (prev : Option Wit) (result : Option Owned) : Option Wit := do
-  let some w := prev | return { last := pt }
-  if w.last == pt then return w
-  let [edge] := secondCaseSym.arrive w.last pt | none
-  let mut next := witnessOver st w edge a.place a.store
-  if let some name := edge.result then
-    let v ← result
-    next := { next with own := (name, .owned v) :: next.own.filter (·.1 != name) }
-  return { next with last := pt }
-
-/-- STATE-1 on the transcription. Check each running frame against the
-arrival of this prefix, with witnesses indexed by activation. -/
-private def loweredProblems : List String := Id.run do
-  let mut prior : List (Machine Pt) := []
-  let mut wits : List (ActId × Wit) := []
-  let mut result : Option Owned := none
-  let mut problems : List String := []
-  for m in loweredMachines do
-    if m.ended.isNone then
-      for strand in m.strands do
-        let ([], .run, f :: _) := (strand.pending, strand.mode, strand.frames) | continue
-        let here := s!"machine {prior.length} at ({f.point.1}, {f.point.2})"
-        let some (fn, j, st, a) := (secondCaseReading (P := Pt)).aligned some secondCaseStateAt m strand.id f prior
-          | return [here ++ ": missing arrival"]
-        let some p := secondCasePointOf (fn, j) | return [here ++ ": missing source point"]
-        let pt : SourcePt := { fn := p.fn, pos := p.pos, phase := p.phase }
-        let some w := loweredWitness st a pt (wits.lookup f.act) result
-          | return [here ++ ": missing edge or result"]
-        wits := (f.act, w) :: wits.filter (·.1 != f.act)
-        let v := witnessValuation secondCaseSource a f.act pt w
-        let report := checkCovers secondCaseStateSetting st a v id
-        problems := problems ++ report.problems.map (fun msg => here ++ ": " ++ msg)
-        let val := valOf (readSyms secondCaseLowered m [] f.act fn j) f.act
-        if !frameRealizedB secondCaseLowered secondCaseCells secondCaseProg secondCasePr some val
-            (fun k b => (analyzeBody secondCaseCells (secondCasePr k) b).pass.ins) m strand f then
-          problems := problems ++ [here ++ ": step does not realize node"]
-        result := match execRow strand.reach (Code.rowAt secondCaseLowered f.point f.act) m.store [] with
-          | .ok _ _ (.ret [v]) => some v
-          | _ => none
-    prior := m :: prior
-  return problems
-
-#guard staticPremises secondCaseCells secondCasePr secondCaseProg
-#guard noReboundHolders secondCaseCells secondCasePr secondCaseProg
-#eval show IO Unit from do
-  unless loweredProblems.isEmpty do
-    throw (IO.userError ("lowered walk: " ++ " | ".intercalate loweredProblems))
-
 /-- The expected scalar in the recorded activation and in the relation's
 named frame, after applying the transcription's hidden-name mapping. -/
 def Visit.hasValue (v : Visit) (st : State secondCaseStateSetting) (x binding : String) (n : Nat) : Bool :=

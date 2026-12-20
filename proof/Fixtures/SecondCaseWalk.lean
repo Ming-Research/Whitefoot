@@ -85,6 +85,20 @@ def resultAt (m : M) (id : StrandId) : Option Owned := do
   let .ok _ _ (.ret [v]) := rowResult m strand f | none
   return v
 
+/-- The source edge supplies fresh versions once, even where successive
+lowered nodes share a header or split cleanup from a return. A returning
+row supplies the value even when the caller discards it. -/
+private def loweredWitness (st : S) (a : A)
+    (pt : SourcePt) (prev : Option Wit) (result : Option Owned) : Option Wit := do
+  let some w := prev | return { last := pt }
+  if w.last == pt then return w
+  let [edge] := secondCaseSym.arrive w.last pt | none
+  let mut next := witnessOver st w edge a.place a.store
+  if let some name := edge.result then
+    let v ← result
+    next := { next with own := (name, .owned v) :: next.own.filter (·.1 != name) }
+  return { next with last := pt }
+
 def updateWits (prev m : M) (records : ArrivalState Pt) (old : Wits) : Wits :=
   (readyOf m).foldl (fun wits sf =>
     let (id, f) := sf
@@ -121,7 +135,8 @@ def advance (k : Snapshot) (m : M) : Snapshot :=
     (arrivalsInto reading.joinOf reading.preds k.records (stepArrivals k.current m) m) k.wits k.ok
 
 def leaf (k : Snapshot) (m : M) : Bool :=
-  k.ok && !racesE m.trace.toList && decide (m.ended = some (.owned (exitStatusValue 0))) && !m.endedByHost
+  k.ok && m.trace.toList.all (fun e => e.strand == []) &&
+    decide (m.ended = some (.owned (exitStatusValue 0))) && !m.endedByHost
 
 /-- A depth bound is checked by the walk itself. Fuel zero rejects even
 a terminal node. -/
