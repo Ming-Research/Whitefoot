@@ -9,9 +9,9 @@ implementation of the same function.
 
 namespace Kernel.L3.RootValues
 
-open Modules (ModId FileId DeclView DeclRef Program CallW)
+open Modules (ModId FileId DeclView DeclRef CallW)
 
-variable {sc : NameScope} {p : Program} {m : ModId} {f : FileId} {d : DeclView}
+variable {sc : NameScope} {p : Modules.Program} {m : ModId} {f : FileId} {d : DeclView}
 
 private theorem insert_mem {lt : String → String → Bool} {x y : String} {xs : List String}
     (mem : x ∈ Modules.insertBy lt y xs) : x = y ∨ x ∈ xs := by
@@ -118,7 +118,8 @@ private theorem sourceMember {r : DeclRef} {u : NameUse} {cls}
     obtain ⟨g, chosen, eq⟩ := Option.map_eq_some_iff.mp src
     obtain ⟨moduleEq, fileEq⟩ := Prod.mk.inj eq
     subst m f
-    obtain ⟨b, hb, ok⟩ := List.any_eq_true.mp (List.find?_some chosen)
+    have hit := List.find?_some chosen
+    obtain ⟨b, hb, ok⟩ := List.any_eq_true.mp hit
     obtain ⟨same, equal⟩ := Bool.and_eq_true_iff.mp ok
     have eqd : b = d := of_decide_eq_true equal
     subst b

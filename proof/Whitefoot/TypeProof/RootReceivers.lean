@@ -371,7 +371,8 @@ private theorem directTarget {i : Nat} {c : CallW} {m f d}
   | decl n name =>
     obtain ⟨_, chosen, pair⟩ := Option.map_eq_some_iff.mp src
     cases pair
-    obtain ⟨b, _, ok⟩ := List.any_eq_true.mp (List.find?_some chosen)
+    have hit := List.find?_some chosen
+    obtain ⟨b, _, ok⟩ := List.any_eq_true.mp hit
     obtain ⟨same, equal⟩ := Bool.and_eq_true_iff.mp ok
     have eqd : b = d := of_decide_eq_true equal
     rw [← eqd, eq_of_beq same]
