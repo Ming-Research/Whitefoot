@@ -747,6 +747,24 @@ list. `Discovery.renamed_eq` preserves the ordered optional substitution,
 including failed children. The work counters measure completed rows
 before any output filtering, without a time threshold.
 
+#### Nested forwarding and the return through a formal
+
+The two forwarding examples in #1281 check more than the self-edge.
+In `h::<fn k::<fn f::<fn w>>>()`, the edge from `f` to itself forwards
+`w` unchanged. The edge from `f` to `k` supplies `fn f::<fn w>`, which
+contains the caller's parameter. When `k` calls its formal, that call
+resolves to `f` and closes the second cycle. FN-6 rejects the argument
+on that cycle. Expanding the single member of `I` gives the same result.
+The old `Generics.edgesOf` kept only calls resolved directly to declarations
+and missed the return through the formal.
+
+[The two original acceptance checks](https://github.com/Ming-Research/Whitefoot/actions/runs/50576049781/job/156058575814)
+failed with the cycle `f → k → f` at the supplying call in `main.wf`
+at bytes [263, 268). [The controls](https://github.com/Ming-Research/Whitefoot/actions/runs/50576761467/job/156060795488)
+change only the call in `k` to `plain()`. Both forwarding cases then
+pass and both cases wrapping the formal in `g` still fail FN-6 on the
+self-edge. The two original acceptance checks remained red in that run.
+
 ### Reports inside unused binding entries
 
 #1405 checked chapter 6's candidate list before DIAG-4 selects a report.
@@ -1352,7 +1370,9 @@ bindings and on cycles":
 - the keys at depth;
 - FN-6 on a nested self-reference: `f` reaching `f` only through
   `fn f::<fn g::<fn w>>` is refused, as is the same one level up, while
-  forwarding `w` at its position or a closed actual is admitted.
+  the model then admitted both forwarding `w` at its position and a closed
+  actual. See [the additional cycle found in #1060](#nested-forwarding-and-the-return-through-a-formal)
+  for the correction to both forwarding expectations.
 
 Every guard but the nested FN-6 refusal held on `03df7d7a4`, the guards over
 the model of `c04e638cc`. That one failed because `edgesOf` added an edge for
