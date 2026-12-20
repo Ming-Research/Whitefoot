@@ -273,6 +273,7 @@ def startSel (c : Ctx Ty) (st : Store) (act : ActId) (refs : List (String × Opt
     | none => (st.root? (.binding act r)).bind Held.sel?
   | none => rootSel st act p.root
 
+omit [DecidableEq Ty] in
 /-- A resolution is its start followed by the steps written below it. -/
 theorem resolve_split (step : Sel → StepR Ty → Option Sel) (c : Ctx Ty) (st : Store) (act : ActId)
     (refs : List (String × Option Sel)) (p : RPlace Ty) :
@@ -567,6 +568,7 @@ theorem tailCallEnds_cons {x : Ev Ty} (hx : x.isTailCall = false) (l : List (Ev 
   rw [List.findIdx?_cons, hx]
   cases h : List.findIdx? Ev.isTailCall l <;> simp
 
+omit [DecidableEq Ty] in
 theorem tail_split {e : Ev Ty} {post : List (Ev Ty)} (he : e.isTailCall = true) :
     ∀ (pre : List (Ev Ty)), tailCallEnds (pre ++ e :: post) = true →
       (∀ x ∈ pre, x.isTailCall = false) ∧ ∀ x ∈ post, x.isScopeExit = true
@@ -693,11 +695,11 @@ theorem argsFrom_split (c : Ctx Ty) : ∀ (xs : List (Arg Ty)) (y : Arg Ty) (ys 
       exact (List.append_eq_nil_iff.mp (RowEditEvents.argsFrom_rs c ys _ _ h)).2
     | ref p =>
       rw [List.nil_append, RowEditEvents.argsFrom_ref] at h
-      have none := (List.append_eq_nil_iff.mp (RowEditEvents.argsFrom_rs c ys _ _ h)).2
+      have clean := (List.append_eq_nil_iff.mp (RowEditEvents.argsFrom_rs c ys _ _ h)).2
       show formationRejection c s p = none
       cases hf : formationRejection c s p with
       | none => rfl
-      | some r => simp [hf] at none
+      | some r => simp [hf] at clean
   | x :: xs, y, ys, s, rs, h => by
     cases x with
     | own l =>
@@ -1146,6 +1148,7 @@ theorem rootTy_agree (d : RowContext C P Ty) {s u : Store} (agree : Agree d.b d.
         exact ref_not_written d.toRowRun decl (by rw [same]; exact written)
       rw [eq]
 
+omit [DecidableEq Ty] in
 theorem lookup_names {f : RefCapture Ty → Option Sel} :
     ∀ (l : List (RefCapture Ty)) (r : String) (o : Option Sel),
       (l.map fun b => (b.name, f b)).lookup r = some o → r ∈ l.map RefCapture.name
