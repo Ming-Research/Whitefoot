@@ -35,7 +35,7 @@ other.
 | B | 815 | `Overlap.lean` | `OverlapSound`, `SameOrDisjointSound`, `CoverSound`, `ContentWriteKeepsValidity`, `WindowPartsSound` | none |
 | C | 916 | `Static.lean` | `HeaderSummaryConverges`, `ReleaseTraversalTerminates`, `NodropNeverReleased` | none |
 | D | [Block D's parts](#block-ds-parts), starting with 817 | `RowSteps.lean` and one file per part | `RowEventsAgree`, `GotoStepAgrees`, `CreateStepAgrees`, with `RowEventsAgree`'s text as item 821 changed it (below) | B's; `GotoStepAgrees` and `CreateStepAgrees` also `RowEventsAgree`, E's `EdgeKeepsAgreement` and F's `SuspendedFramesAgree`, and `CreateStepAgrees` F's `CreateKeepsSuspended` |
-| E | 818 and 927 corrected the model, 926 proves the joins and start, 1070–1072 prove the history and steps | `Joins.lean` and the parts in [Block E's proofs](#block-es-proofs) | `StartAgrees`, `EdgeKeepsAgreement` (926), the origins of recorded references and pending work (1070), `ScopeExitStepAgrees` (1071), `OwedStepAgrees` (1072) | B's and C's, the origins for the last two, and for `ScopeExitStepAgrees` also D's `RowEventsAgree`, E's `EdgeKeepsAgreement` and F's `SuspendedFramesAgree` |
+| E | 818 and 927 corrected the model, 926 proves the joins and start, 1070 and 1072 cover history and pending work, 1071 supplies the scope exit correction and three statements for four parallel proofs | `Joins.lean` and the parts in [Block E's proofs](#block-es-proofs) | `StartAgrees`, `EdgeKeepsAgreement` (926), the origins of recorded references and pending work (1070), `ScopeExitStepAgrees` (part 5 of [the scope exit work](#scope-exit-with-other-strands-1071)), `OwedStepAgrees` (1072) | B's and C's, the origins for the last two, and for `ScopeExitStepAgrees` also D's `RowEventsAgreeShared`, E's `EdgeKeepsAgreement`, F's `SuspendedFramesAgree` and agreement of the other strands |
 | F | 819, 929, 930, 931, the waiting and aliasing parts below, grouped in 928 for 814 | See "Block F's parts" below | `SuspendedFramesAgree`, `CreateKeepsSuspended` (stated by item 920), `CallEntryAgrees`, `ReturnAgrees`, `OtherStepsAgree`, `HostStepsAgree`, `WritesUnderRow`, `EffectCover`, `CallAliasing` | See "Block F's parts" below. `EffectCover` reads each function's declared row (`Body.row`) and `CallAliasing` each call's written paths, both through `RealizesProgram`'s premises `rowsCover` and `writesFromRows`, which follow from EFF-1's, EFF-2's and EFF-5's judgments (part L6's) once #762 reads chapter 7's and chapter 9's views from one program |
 | G | 820, 933 and [the seven parts starting with 934](#the-remaining-parts-of-block-g) | `Consequences.lean`, `NodeAcceptance.lean` and one file per follow-up | `ConsumedNotReused`, `ValidReferenceExists`, `HeaderSummaryCovers`, `StaticValidityIsRefValid`, `ResolveAgreesWithConcretize`, `NoHoleObserved`, `RangeLenIsDifference`, `NoReferenceInValues`, `ReleaseFixedPerEdge`, `ReleaseWalkOrder` | `FramesAgree` and B's, with the internal dependencies below |
 | H | 942, 1037, 1038 and 1039, grouped in 1036 | [Block H's parts](#block-hs-parts) | `ReleasedExactlyOnce` (C2 only at the root's return) and the count for `StepsFaithful.counted` | `ReachableFrames`, D's `RowEventsAgree`, E's `EdgeKeepsAgreement`, F's `SuspendedFramesAgree` for the count and part L1's `ReachableWellFormed` (item 777) |
@@ -6379,9 +6379,12 @@ The four parts under `OwnProofs/` share the following interface.
    the second reads the trace before the exit control, and the third
    requires a fresh binding at or beyond the previous trace length.
    The fourth classifies the next pending step.
-3. #1071 in `Exits.lean` is to prove `ScopeExitStepAgrees` from
-   `ExitStackOrigins`, `ScopeExitRecords`, `RowEventsAgree`,
-   `EdgeKeepsAgreement` and `SuspendedFramesAgree`.
+3. The [scope exit work](#scope-exit-with-other-strands-1071) has five
+   parts. #1071 supplies the correction and the shared statements.
+   The last part proves `ScopeExitStepAgrees` in `Exits.lean` with
+   `ExitStackOrigins`, `ScopeExitRecords`, `RowEventsAgreeShared`,
+   `EdgeKeepsAgreement`, `SuspendedFramesAgree` and the result for
+   the other strands.
 4. #1072 in `Owed.lean` is to prove `OwedStepAgrees` from
    `ExitStackOrigins` and `PendingHeadOrigin`.
 
@@ -6425,9 +6428,9 @@ the body's effect row.
 For `ScopeExitStepAgrees` and `OwedStepAgrees`, #927's trials above change
 the proposed argument. These are proof obligations still to discharge.
 
-1. `reached_shape` already gives a single running strand and known frame
-   points. Use `reaches_invariant` for the extra facts about a realized
-   history. Order distinct activations by allocation, show redirections
+1. `reached_shape` requires a sequential program. Use `reached_strands`
+   for all the stacks and `reaches_invariant` for the extra history
+   facts. Order distinct activations by allocation, show redirections
    absent, and track the roots the frames' references can name. A caller
    cannot refer to a newer activation. Check entry targets, tail argument
    temporaries, range bases even for empty ranges, and what `lastBind`
@@ -6438,7 +6441,8 @@ the proposed argument. These are proof obligations still to discharge.
    scope ends. Establish the link also after the row, before the control.
    `StepFrom` gives agreement at the current machine only.
    Assuming `FramesAgree` at earlier machines would make the proof circular.
-2. At a scope exit use `controlMatches`, `RowEventsAgree` and
+2. At a scope exit use `controlMatches`, `RowEventsAgreeShared` with
+   the running frame's map from `StepFrom`, and
    `SuspendedFramesAgree` at the old valuation. Show that the optional
    `scopeEnd` misses each surviving holder, its recorded targets and range
    base. The point changes within the same function, so root types and the
@@ -6544,7 +6548,7 @@ the exact theorem types `StartAgrees` and `EdgeKeepsAgreement` and the
 
 ## Scope exit with other strands (#1071)
 
-The single-strand argument in “Block E's proofs” predates #1221.
+The original single-strand argument in “Block E's proofs” predates #1221.
 `reached_shape` now takes `prog.sequential`. The conclusion of
 `ScopeExitStepAgrees` in `OwnProofs/Interface.lean` still covers every
 strand, including all its callers. Can an allowed row before a scope exit
@@ -6627,7 +6631,8 @@ with the incoming label. Every forward edge from such a node contributes
 a label at its destination. The missing case is a backedge whose
 source has a label but whose head has none.
 
-**Proposed.** For a body containing any begin or end, require at every
+**Selected in #1071, `atomic-backedge` version 1, option 1.** For a
+body containing any atomic begin or end, require at every
 unlabelled head that all its backedge sources be unlabelled. An end alone
 must trigger the check. This adds an edge comparison to the existing
 pass. Prove by induction from node 0 that all reached points in these
@@ -6637,27 +6642,40 @@ with neither event as preserving the enclosing statement. The isolated
 comparison `labelledBackedges` rejects `skippedEnd` and allows its
 unreachable version, the first concurrent case, a loop in a statement
 and a statement in a loop. It also rejects `ordinary` if applied to
-every body, hence the scope of the proposal. This leaves out some
-irregular graphs containing atomic events even if the backedge itself
+every body, hence the restriction to bodies with either event. This leaves
+out some irregular graphs containing atomic events even if the backedge itself
 would be harmless. Propagating labels over all edges to a fixed point
 could keep those graphs at the cost of another traversal and proof
 of convergence. Checking just the end's spelling cannot identify the
 activation that owns the open statement.
 
-### Proof obligations after correction
+### The five parts of the scope exit work
 
-The following is a proposed decomposition. The counterexamples settle
-the need for correction. They establish no general preservation lemma.
+The architect selected option 1 of #1071's `split` version 2. Part 1
+merges first. Parts 2 to 5 can then proceed in parallel, using each
+other's statements as premises. The following names for the three new
+statements are proposed. The two negations above establish the need for
+correction. None of the four positive results follows from those runs.
 
-1. From `Reached` alone relate open statements on each stack to
-   `holding`, and show two distinct strands cannot hold the same object.
+1. **Shared correction and statements (#1071).** Correct the backedge
+   check, keep the failing executions and passing controls, and state
+   the conclusions of parts 2, 3 and 4. The state shape condition belongs
+   to #1516. Leave all three statements and the unchanged
+   `ScopeExitStepAgrees` open in the theorem table. The temporary kernel
+   proofs of negation remain evidence at `11565bdc0` when the regressions
+   switch to checking rejection.
+2. **Holding (`AtomicStackHolds`).** From `Reached` relate open
+   statements on each stack to `holding` and show two distinct strands
+   cannot hold the same object.
    Use `reached_strands`, the graph result, `controlMatches` and
    `atomicStep`. Before the guard takes effect the new binder exists but
    grants no access. During a call the open statement remains the
    caller's. After completion `evStep` invalidates its state paths
    before the binding leaves scope. An old binder read by `stackRootTy`
    supplies no evidence of holding or object lifetime.
-2. Track the roots needed by each stack through actual selections and
+3. **Origins (`StateRootsHeld`).** With part 2 as a premise, show that
+   each state root needed by a frame belongs to an object its strand
+   holds. Track the roots through actual selections and
    their formation, independent of earlier `AllAgree`. For state in a
    surviving holder, keep the link to the open local binding or an
    incoming selection under an older frame's statement. Carry this
@@ -6667,7 +6685,10 @@ the need for correction. They establish no general preservation lemma.
    a range's base even when no element is selected. A start passes only
    owned arguments. Keep #1070's origin and strict parameter bounds for
    bindings. Its wider `accessible` classifies a state root only.
-3. Transport a passive stack through the acting row and the optional
+4. **Other strands (`OtherExitStacksAgree`).** Under the step hypotheses
+   of `ScopeExitStepAgrees`, for each other strand in the unended
+   successor prove `StackAgrees` with its pending places. Use parts 2
+   and 3 to transport its stack through the acting row and the optional
    scope end. `FrameRecords` and `FrameWrites` alone do not say that
    the footprint misses the stack's observations. For external binding
    writes use `WritesUnderRow` and parameter origins. For state use
@@ -6677,7 +6698,8 @@ the need for correction. They establish no general preservation lemma.
    conditions for the recorded holder, targets and base. Obtain the
    global range well-formedness clause from the acting row's output.
    Carry valuations with `CapturesKept`.
-4. For the acting stack use `RowEventsAgreeShared` with the source
+5. **Scope exit (`ScopeExitStepAgrees`).** Use part 4 for all other
+   strands. For the acting stack use `RowEventsAgreeShared` with the source
    target map, `SuspendedFramesAgree` and #1070's `ScopeExitRecords`.
    The scope end must miss the holder itself as well as the places
    just proved valid, for every caller too. Move the point with
