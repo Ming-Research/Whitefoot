@@ -9,6 +9,102 @@ use super::verdict;
 use crate::semantic::kernel::certificate::Outcome;
 use crate::semantic::kernel::certificate::rejection::{Condition, Rejection};
 
+/// [PRF-1, DER-1] Substituting 0 leaves x - 10 and 2x - 20.
+/// Only the theory step divides by the common factor. In contrast,
+/// x < 11 already states x - 10 <= 0 before the theory step.
+#[test]
+fn range_steps_repeat_before_integer_tightening() {
+    let items = "fn inner(a: &Array<u64, 1>) -> r: u64 reads(a) contract {
+  requires forall low(k in 0_u64..1_u64): a^[k] <= 10_u64;
+  requires forall also(k in 0_u64..1_u64): a^[k] + a^[k] <= 20_u64;
+} {
+  let x = a^[0_u64];
+  invariant bounded: x <= 10_u64 {
+    use low(0_u64);
+    use also(0_u64);
+  }
+  return x;
+}
+";
+    let same = items.replace("a^[k] + a^[k] <= 20_u64", "a^[k] < 11_u64");
+    assert_eq!(
+        super::prf1(&verdict(&same)).condition,
+        Condition::Repeated {
+            earlier: "use low(0_u64);".to_owned(),
+        }
+    );
+    assert_eq!(verdict(items), Outcome::Holds);
+}
+
+/// [STATE-1, PRF-2] The entry clause still supports the step, but
+/// its element and the one read after the writing call can differ.
+#[test]
+fn an_entry_instance_cannot_bound_a_replacement_element() {
+    let items = "fn change(a: &Array<u64, 1>) -> r: unit writes(a) {
+  set a^[0_u64] = 11_u64;
+  return unit;
+}
+
+fn inner(a: &Array<u64, 1>) -> r: u64 writes(a) contract {
+  requires forall low(k in 0_u64..1_u64): a^[k] <= 10_u64;
+} {
+  change(a: a);
+  let x = a^[0_u64];
+  invariant bounded: x <= 10_u64 {
+    use low(0_u64);
+  }
+  return x;
+}
+";
+    let outcome = verdict(items);
+    assert!(matches!(outcome, Outcome::TargetNotDerived(_)), "{outcome:?}");
+    let before = items.replace("  change(a: a);\n", "").replace("  invariant", "  change(a: a);\n  invariant");
+    assert_eq!(verdict(&before), Outcome::Holds);
+}
+
+/// [REL-4, PRF-2] The first conclusion is undefined at 1. The
+/// second still bounds x, and moving the same read into a guard
+/// makes both conclusions conditional on the shorter array's length.
+#[test]
+fn a_sibling_conclusion_does_not_guard_a_named_instance() {
+    let items = "fn inner(a: &Array<u64, 2>, b: &Array<u64, 1>) -> r: u64 reads(a) contract {
+  requires forall low(k in 0_u64..2_u64): b^[k] <= 10_u64, a^[k] <= 10_u64;
+} {
+  let x = a^[1_u64];
+  invariant bounded: x <= 10_u64 {
+    use low(1_u64);
+  }
+  return x;
+}
+";
+    assert_eq!(verdict(items), Outcome::Holds);
+    let guarded = items.replace("): b^[k] <= 10_u64,", ") when b^[k] <= 10_u64:");
+    let outcome = verdict(&guarded);
+    assert!(matches!(outcome, Outcome::TargetNotDerived(_)), "{outcome:?}");
+}
+
+/// [PRF-1, DER-1] The middle link can prove the target but cannot
+/// help a second step which independently owes that same comparison.
+#[test]
+fn a_named_step_supplies_only_the_target() {
+    let items = "fn inner(a: &Array<u64, 4>) -> r: u64 reads(a) contract {
+  requires forall sorted(j in 0_u64..4_u64, k in 0_u64..4_u64) when j + 1_u64 == k: a^[j] <= a^[k];
+} {
+  let x = a^[0_u64];
+  let y = a^[3_u64];
+  invariant far: x <= y {
+    use sorted(1_u64, 2_u64);
+    use (x <= y);
+  }
+  return x;
+}
+";
+    let outcome = verdict(items);
+    let failure = super::prf1(&outcome);
+    assert_eq!(failure.condition, Condition::Derivation);
+    assert_eq!(failure.step.as_deref(), Some("use (x <= y);"));
+}
+
 /// `p` and `q` are `n * a` and `n * b`, every corner of each within u64,
 /// and `a <= b`; the target `p <= q` follows from `n * (a - b) <= 0` and
 /// from nothing the state holds without a step.
