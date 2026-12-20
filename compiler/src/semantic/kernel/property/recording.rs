@@ -59,7 +59,7 @@ impl Question {
 }
 
 /// One property of one type, as the active checker and the table answer it.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct Record {
     pub(crate) question: Question,
     /// The type as the active checker names it.

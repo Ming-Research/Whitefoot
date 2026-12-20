@@ -1,6 +1,6 @@
 # Hash map
 
-The standard library's owning HashMap: its buckets, how it probes, grows and rebuilds, what an insertion returns, and how a scan resumes.
+The standard library's owning HashMap: its buckets, how it probes, grows, shrinks and rebuilds, what an insertion returns, and how a scan resumes.
 
 ### decision hash-map-enum-buckets-migrate-to-fresh-backing
 HashMap keeps its pairs in enum buckets and rebuilds by moving only filled buckets into a fresh backing, through one local pending-owner window and the shared exchange helper.
@@ -36,8 +36,18 @@ HashMap rebuilds before an insertion once its filled and vacated buckets reach i
 - rejected: an agent proposed counting only filled buckets toward the growth limit; the owner rejected it, because a keyspace that removes as often as it inserts fills with vacated buckets that a lookup must walk while the filled count stays low.
 
 ### decision hash-map-at-ceiling-never-rebuilds-on-insert
-An insertion never rebuilds a map whose capacity has reached its ceiling, so a map created at its ceiling never allocates again; its vacated buckets stay until the program calls `hash_map_rehash`.
+An insertion never rebuilds a map whose capacity has reached its ceiling; its vacated buckets stay until `hash_map_rehash` or a removal shrinks it, as removal may shrink any map.
 - rejected: an agent proposed rebuilding a map at its ceiling at the same capacity when under half the mark is filled, as below it; the owner rejected it, because that bounds the walk only while under three eighths of the buckets are filled, and makes an insertion there allocate a second backing.
+- replaced: A map created at its ceiling never allocating again was on main; the owner changed it, because such maps suffer the same sparse walks after removals, and exempting them would give the shrink rule an exception no program asked for.
+
+### decision hash-map-removal-shrinks-sparse-maps
+A successful removal frees every bucket when no pair is left, and otherwise rebuilds once eight times the pairs is below the buckets, into the least power of two of at least 8 and 4 per pair.
+- rejected: an agent proposed an explicit shrink operation as the only way to release buckets; the owner rejected it, because every caller that omits it keeps walking a sparse backing, and Firn's `SPOP` would have to call it inside its hold.
+- rejected: an agent proposed automatic shrinking together with an explicit shrink operation; the owner rejected it, because the second entry point had no demonstrated need.
+
+### decision hash-map-shrink-migrates-in-one-step
+A shrink moves every pair in one step, by the same occupancy-only migration as growth, and frees the old backing before the removal returns, keeping no migration state.
+- rejected: an agent proposed migrating a shrink incrementally across later operations with two live backings; the owner rejected it, because every lookup, insertion, removal and scan would need rules for both backings and a migration position, adding work to maps that only grow.
 
 ### decision hash-map-scan-limit-counts-homes
 A scan's limit counts home buckets, and one call lends every pair whose home it covers, hashing only the pairs of the runs at either end, so a call may lend more than limit pairs.
