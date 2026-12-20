@@ -139,10 +139,10 @@ private def trial (inv : Inventory) (start : Ty) (below : Bool) :
       trial inv start below n (next ++ rest) (t :: seen)
 
 private def checkLoop (inv : Inventory) (start : Ty) (below : Bool)
-    (prefix : Nat) (names : List String) (indices : List Nat) : Bool :=
+    (preLength : Nat) (names : List String) (indices : List Nat) : Bool :=
   match trial inv start below 20 [(start, [])] [] with
   | some (some (pre, loop)) =>
-    pre.length == prefix && L3.cycleNames loop == names && loop.map (·.index) == indices
+    pre.length == preLength && L3.cycleNames loop == names && loop.map (·.index) == indices
   | _ => false
 
 private def noLoop (inv : Inventory) (start : Ty) (below : Bool) : Bool :=
