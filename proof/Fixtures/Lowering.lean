@@ -43,6 +43,8 @@ deriving instance Lean.ToExpr for Loc
 deriving instance Lean.ToExpr for Holder
 deriving instance Lean.ToExpr for BoundCapture
 deriving instance Lean.ToExpr for BoundOperand
+deriving instance Lean.ToExpr for CapturedLength
+deriving instance Lean.ToExpr for RefSubjects
 deriving instance Lean.ToExpr for BoundWrite
 deriving instance Lean.ToExpr for AState
 

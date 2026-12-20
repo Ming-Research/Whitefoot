@@ -60,7 +60,7 @@ theorem TrackedLive.bind {a : AState Ty} (ha : TrackedLive track a) (x : String)
   · exact List.mem_append_left _ hy
 
 theorem TrackedLive.bindRef {a : AState Ty} (ha : TrackedLive track a) (x : String) {ls : List (Loc Ty)}
-    (hl : ∀ l ∈ ls, TrackedRoot track a.live l.root) (subjects : List (Loc Ty × RPlace Ty) := [])
+    (hl : ∀ l ∈ ls, TrackedRoot track a.live l.root) (subjects : RefSubjects Ty := {})
     {capturedRange : Bool} : TrackedLive track (a.bindRef x ls subjects capturedRange) := by
   intro h hm hv l hl'
   simp only [AState.bindRef, List.mem_append, List.mem_filter, List.mem_singleton] at hm

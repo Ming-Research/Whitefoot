@@ -5607,6 +5607,15 @@ with that subscript was [wrongly accepted](https://github.com/Ming-Research/Whit
 when the capture alone sufficed for OP-4. Requiring a proof of the subscript
 bound gives [OP-4 at the formation](https://github.com/Ming-Research/Whitefoot/actions/runs/50585955221/job/156089142248).
 
+A page can also be captured in the same row as the re-slice. In the
+[pre-fix run](https://github.com/Ming-Research/Whitefoot/actions/runs/50592734305/job/156110021192),
+an unrelated exchange followed by a page capture and an initialized element
+write left the page's length at two. Static judgment refused the one-element
+re-slice. The captured length now uses the writes up to capture, and a
+binding to that same range keeps its original length source. The controls
+require a bound for the page, including when an exchange before capture
+changes which window supplies it.
+
 ### Block B's corrections (#815)
 
 `OverlapSound` and `SameOrDisjointSound` quantify over every pair of resolved

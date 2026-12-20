@@ -28,7 +28,7 @@ private theorem Earlier.kill (ha : Earlier h input a) (x : String) :
     Earlier h input (a.kill x) := ha
 
 private theorem Earlier.bindRef (ha : Earlier h input a) {x : String} (ne : h.name ≠ x)
-    (ls : List (Loc Ty)) (subjects : List (Loc Ty × RPlace Ty)) {capturedRange : Bool} :
+    (ls : List (Loc Ty)) (subjects : RefSubjects Ty) {capturedRange : Bool} :
     Earlier h input (a.bindRef x ls subjects capturedRange) := by
   intro valid mem
   rcases List.mem_append.mp mem with old | fresh

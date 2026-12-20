@@ -240,7 +240,7 @@ def lengthSubjects (st : AState Ty) (p : RPlace Ty) : List (Loc Ty × RPlace Ty)
     match st.holders.find? (·.name == r) with
     | none => [(.path p, p)]
     | some h =>
-      let known := (st.refSubjects.lookup r).getD []
+      let known := (st.refSubjects.lookup r).map RefSubjects.places |>.getD []
       h.targets.map fun l =>
         let target := l.extend rest
         let captured := (known.lookup l).getD ⟨.binding r, [.deref]⟩
@@ -345,30 +345,46 @@ private def boundBefore (c : Ctx Ty) (subject : Loc Ty × RPlace Ty)
 private def AState.hasExchange (st : AState Ty) : Bool :=
   st.boundWrites.any fun | .exchange .. => true | .write _ => false
 
+private def capturedLength (st : AState Ty) (capture : BoundCapture Ty) : Option (CapturedLength Ty) := do
+  guard capture.suffix.isEmpty
+  let holder ← st.holders.find? (·.name == capture.holder)
+  guard (holder.invalid.isNone && holder.capturedRange)
+  if capture.generation == 0 then
+    let base : RPlace Ty := ⟨.binding capture.holder, [.deref]⟩
+    some ⟨⟨holder.targets.map (fun l => (l, base)), some capture⟩, 0⟩
+  else (st.refSubjects.lookup capture.holder).bind (·.lengthOrigin)
+
+private def provesBoundBefore (c : Ctx Ty) (writes : List (BoundWrite Ty))
+    (subject : Loc Ty × RPlace Ty) (capture : Option (BoundCapture Ty))
+    (query : RPlace Ty → Query Ty) (needsBound : Bool) : Bool :=
+  let source : Option ((Loc Ty × RPlace Ty) × Option (BoundCapture Ty) × Bool) :=
+    writes.foldlM (fun (s, origin, changed) w => boundBefore c s origin changed w) (subject, capture, false)
+  source.any fun (entry, _, changed) => !(needsBound || changed) || c.proves (query entry.2)
+
 private def boundAtFormation (c : Ctx Ty) (st : AState Ty) (base : RPlace Ty)
     (query : RPlace Ty → Query Ty) (onlyExchanged : Bool := false) : Bool :=
   let capture := captureOf c st base
   let needsBound := !onlyExchanged || capture.any (·.generation != 0)
-  let entryRange := capture.any fun r =>
-    r.generation == 0 && r.suffix.isEmpty &&
-      (st.holders.find? (·.name == r.holder)).any (·.capturedRange)
   let exchanged := st.hasExchange
-  if exchanged && entryRange && c.proves (query base) then true else
-  (lengthSubjects st base).all fun (subject : Loc Ty × RPlace Ty) =>
-    if exchanged then
-      -- A held page keeps its captured length. A cover anchored at a page
-      -- describes an unknown descendant with a length of its own.
-      let heldPage : Bool := match subject.1 with
-        | .path p => p.steps.getLast?.any StepR.isPage && subject.2.steps == [StepR.deref]
-        | .cover .. => false
-      if heldPage then
-        !needsBound || c.proves (query subject.2)
-      else
-        let source : Option ((Loc Ty × RPlace Ty) × Option (BoundCapture Ty) × Bool) :=
-          st.boundWrites.foldlM (fun (s, origin, changed) w => boundBefore c s origin changed w)
-            (subject, capture, false)
-        source.any fun (entry, _, changed) => !(needsBound || changed) || c.proves (query entry.2)
-    else onlyExchanged || c.proves (query subject.2)
+  let capturedProof := if exchanged then capture.bind fun r => do
+    let origin ← capturedLength st r
+    let writesAtCapture := st.boundWrites.drop (st.boundWrites.length - origin.writeCount)
+    let proved := origin.operand.subjects.all fun subject =>
+      provesBoundBefore c writesAtCapture subject origin.operand.capture query true
+    if r.generation != 0 || proved then some proved else none
+  else none
+  match capturedProof with
+  | some proved => proved
+  | none => (lengthSubjects st base).all fun subject =>
+      if exchanged then
+        -- An exact entry page keeps its captured length. A page prefix may
+        -- also describe a descendant with a length of its own.
+        let heldPage := match subject.1 with
+          | .path p => p.steps.getLast?.any StepR.isPage && subject.2.steps == [StepR.deref]
+          | .cover .. => false
+        if heldPage then !needsBound || c.proves (query subject.2)
+        else provesBoundBefore c st.boundWrites subject capture query needsBound
+      else onlyExchanged || c.proves (query subject.2)
 
 /-- The obligations of each range step a formation newly writes, over the
 locations of the place before the step: the base type's reference-origin
@@ -447,7 +463,7 @@ def formationRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option Ow
 
 /-- The state with a reference variable bound to locations, valid. -/
 def AState.bindRef (st : AState Ty) (r : String) (ls : List (Loc Ty))
-    (subjects : List (Loc Ty × RPlace Ty) := []) (capturedRange : Bool := false) : AState Ty :=
+    (subjects : RefSubjects Ty := {}) (capturedRange : Bool := false) : AState Ty :=
   { st with holders := st.holders.filter (·.name != r) ++ [{ name := r, targets := ls, capturedRange }],
             refSubjects := (r, subjects) :: st.refSubjects }
 
@@ -455,6 +471,14 @@ private def formationCapturesRange (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty)
   match (writtenSteps c p).2.getLast? with
   | some step => step.selectsElems
   | none => (holderOf c p).any fun r => (st.holders.find? (·.name == r)).any (·.capturedRange)
+
+private def formationSubjects (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : RefSubjects Ty :=
+  let operand := boundOperand c st p
+  let lengthOrigin := match (writtenSteps c p).2.getLast? with
+    | some step =>
+      if step.selectsElems then some ⟨operand, st.boundWrites.length⟩ else none
+    | none => operand.capture.bind (capturedLength st)
+  { places := operand.subjects, lengthOrigin }
 
 -- spec REF-1 defaa6c7f111bee1
 -- spec REF-1 9ec65e18f02968c4
@@ -473,7 +497,7 @@ and each newly written range step its obligations. -/
 def formRef (c : Ctx Ty) (st : AState Ty) (r : String) (p : RPlace Ty) : AState Ty × List OwnRejection :=
   match formationRejection c st p with
   | some x => (st, [x])
-  | none => (st.bindRef r (resolve st p) (lengthSubjects st p) (formationCapturesRange c st p), [])
+  | none => (st.bindRef r (resolve st p) (formationSubjects c st p) (formationCapturesRange c st p), [])
 
 -- spec REF-4 2e05072e12a54198
 -- spec REF-4 255041a4e4ba6297
@@ -517,7 +541,7 @@ valid after the arm ends: only an event of REF-2 ends it. -/
 def selectRef (st : AState Ty) (p : RPlace Ty) (v : Nat) (bs : List (String × Nat)) : AState Ty :=
   bs.foldl (fun s (x, i) =>
     let step := [.payload v i]
-    s.bindRef x ((resolve st p).map (·.extend step)) (lengthSubjects st (p.extend step))) st
+    s.bindRef x ((resolve st p).map (·.extend step)) { places := lengthSubjects st (p.extend step) }) st
 
 /-- The type of an operand, when it is a place. -/
 def leafTy (c : Ctx Ty) : Leaf Ty → Option Ty

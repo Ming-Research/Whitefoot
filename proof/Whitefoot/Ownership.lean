@@ -227,6 +227,19 @@ structure BoundOperand (Ty : Type) where
   capture : Option (BoundCapture Ty)
   deriving DecidableEq, Repr
 
+/-- The source of a captured length and the number of row writes before it
+was captured. An entry capture reads its holder at entry, before row writes. -/
+structure CapturedLength (Ty : Type) where
+  operand : BoundOperand Ty
+  writeCount : Nat
+  deriving DecidableEq, Repr
+
+/-- The subjects an in-row binding records for later proof queries. -/
+structure RefSubjects (Ty : Type) where
+  places : List (Loc Ty × RPlace Ty) := []
+  lengthOrigin : Option (CapturedLength Ty) := none
+  deriving DecidableEq, Repr
+
 /-- A write that can change a length, or an exchange that carries the
 values and their lengths to the other targets. -/
 inductive BoundWrite (Ty : Type) where
@@ -243,7 +256,7 @@ structure AState (Ty : Type) where
   holders : List (Holder Ty) := []
   /-- Reference bindings made in this node, newest first. Each keeps its
   entry-relative proof subjects and advances that holder's generation. -/
-  refSubjects : List (String × List (Loc Ty × RPlace Ty)) := []
+  refSubjects : List (String × RefSubjects Ty) := []
   /-- The writes since the node's entry, newest first. -/
   boundWrites : List (BoundWrite Ty) := []
   deriving DecidableEq, Repr

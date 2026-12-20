@@ -469,7 +469,7 @@ theorem Fits.append (hx : Fits b m xs) (hy : Fits b m ys)
   exact sep x h y k
 
 theorem Fits.bindRef (h : Fits b m a.holders) {r : String} (hr : r ∈ vars b)
-    (hl : Within b m ls) (subj : List (Loc Ty × RPlace Ty) := []) {capturedRange : Bool} :
+    (hl : Within b m ls) (subj : RefSubjects Ty := {}) {capturedRange : Bool} :
     Fits b m (a.bindRef r ls subj capturedRange).holders := by
   apply (h.filter (·.name != r)).append (ys := [{name := r, targets := ls, capturedRange}])
   · exact ⟨by simp, by simpa using hr, by simpa using hl⟩
@@ -676,7 +676,7 @@ theorem Holds.form (ha : Holds b m a) (c : Ctx Ty) (x : String) (p : RPlace Ty)
   unfold formRef
   split
   · exact ha.mono (Nat.le_add_right _ _)
-  · exact Fits.bindRef (ha.mono (Nat.le_add_right _ _)) hx (Fits.resolve ha p hp) (lengthSubjects a p)
+  · exact Fits.bindRef (ha.mono (Nat.le_add_right _ _)) hx (Fits.resolve ha p hp) _
 
 theorem Holds.select (ha : Holds b m a) (p : RPlace Ty) (v : Nat) (bs : List (String × Nat))
     (hn : ∀ x ∈ bs, x.1 ∈ vars b) (hp : p.root ∈ roots b) :
