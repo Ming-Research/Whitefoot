@@ -2376,8 +2376,8 @@ private def recursiveVariant : Program :=
   let e : DeclView :=
     { kind := .enum, name := "E", generic := true, variants := ["Leaf", "Node"], site := cat 5 6
       header := { generics := [{ name := "T" }] }
-      fields := [{ name := "next", ty := tyN "Box" [tyN "E" [tyN "Option" [tyN "T"]]],
-        variant := some "Node", site := cat 23 41 }]
+      fields := [{ name := "next", variant := some "Node", site := cat 23 41
+                   ty := tyN "Box" [tyN "E" [tyN "Option" [tyN "T"]]] }]
       argumentSites := [((0, 0), { argument := cat 23 40 }), ((0, 1), { argument := cat 27 39 }),
         ((0, 2), { argument := cat 29 38 }), ((0, 3), { argument := cat 36 37 })] }
   withMain [.decl e]
@@ -2402,8 +2402,8 @@ private def callTypeArgument : Program :=
       header := { generics := [{ name := "T" }] }
       fields := [{ name := "h", ty := tyN "Holder" [.fnArg (here "f") 1 :: tyN "T"], site := cat 47 67 }]
       argumentSites := [((0, 0), { argument := cat 50 66 }), ((0, 2), { argument := cat 64 65 })] }
-  let f := fnView "f" { generics := [{ name := "T" }], results := [{ name := "result", ty := tyP "i32" }],
-      row := [.lit "pure"] }
+  let sig : Sig := { generics := [{ name := "T" }], results := [{ name := "result", ty := tyP "i32" }], row := [.lit "pure"] }
+  let f := fnView "f" sig
     [callStmt "g" [tyN "S" [tyN "Option" [tyN "T"]]] 100, stmt (.ret [.atom (lit "0" "i32" (cat 130 131))]) (cat 125 132)]
     (cat 90 91)
   let f := { f with argumentSites := [((1, 1), { argument := cat 104 116 }),
