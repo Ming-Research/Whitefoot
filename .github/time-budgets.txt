@@ -230,9 +230,10 @@ compiler/build                  130        130        100        130         130
 # modules whose source changed since and every module that imports one of
 # them. Before the build, the script counts the modules and estimates the
 # time using their previous build intervals. It labels a restore
-# `proof-build-cached-wide` if either exceeds a third of the model or the
-# cache has no source record, and uses the row of `proof-build` (run-check.pl
-# --row). Other restores use `proof-build-cached` and its own row. A change to a
+# `proof-build-cached-wide` if either exceeds a third of the model, the estimate
+# exceeds 125 s or the cache has no source record, and uses the row of
+# `proof-build` (run-check.pl --row). Other restores use `proof-build-cached`
+# and its own row. A change to a
 # module most others import rebuilds most of the model and costs up to the
 # time of a build from nothing: the merge of item 764 (e41e8aa0b) 60% to 65%
 # of it, part L2's change over main's build 39.5% to 43.5%
@@ -307,11 +308,16 @@ compiler/build                  130        130        100        130         130
 # monitor; the rule above over those two runs gives 45 s. With the monitor
 # on part L2's construct-table rows the stage took 24.1 s on a runner of the
 # fast workflow (run 47990387193), and in one process the cases took 23.6 s
-# with the monitor and 16.8 s without it (run 47990391070), so the port does
-# not make the stage markedly faster and the row keeps 45 s, provisional
-# until 20 runs are recorded (research/investigations/spec-redesign/LEAN-L8.md,
-# "Time"). The syntax row, the draft model's judgment
-# of the overlaid cases by the lexical and grammar rules, is new: it was set
+# with the monitor and 16.8 s without it (run 47990391070)
+# (research/investigations/spec-redesign/LEAN-L8.md, "Time"). The row kept
+# 45 s pending 20 runs per model. The combined-library sample gives 30 s
+# on 6975P-C (30 exits 0, median 23.19 s, maximum 23.70 s) and 40 s on 8573C
+# (owner column, 6 exits 0, median 30.655 s, maximum 31.27 s). The other cells
+# keep 45 s (research/investigations/test-economy/lean-stage-budgets.md,
+# "Implementation cutoff and later controls").
+#
+# The syntax row covers the draft model's judgment of the overlaid cases
+# by the lexical and grammar rules. It was set
 # once by the rule above from the runs of item 490's temporary workflow that
 # judged every case, whose logs name no CPU model; they took 2.9 s at the
 # slowest, so every Linux class has the 10 s floor.
@@ -320,7 +326,7 @@ proof-build                     235        205        270        235         290
 proof-build-cached              125        75         75         100         100         -      -
 proof-theorems                  10         10         10         10          10          -      -
 proof-conformance               10         10         10         10          10          -      -
-proof-runs                      45         45         45         45          45          -      -
+proof-runs                      45         45         45         40          30          -      -
 proof-syntax                    10         10         10         10          10          -      -
 
 # sanitizers.yml: the corpus test executable's build, then one conformance
