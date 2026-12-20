@@ -339,8 +339,10 @@ program execution.
   line and column) when named; a request names the commit to check, so an
   earlier commit of a branch is checked by a request of its own. GitHub restores
   separate test and lint builds that `fast-state.yml` saves on each push to `main`.
-  A fast Lean check can also reuse the first successful cold or broad build
-  of its work for the same Lean configuration. Formal checks use only main's cache.
+  Fast Lean checks keep successful cold or broad builds per work, Lean
+  configuration and source tree. They prefer an exact main build, then an
+  exact work build, then the newest compatible work build and finally a
+  compatible main build. Formal checks use only main's cache.
   Before it merges a work, it starts `gate.yml`, `io-hosts.yml`,
   `sanitizers.yml`, `proof.yml`, `map-sanitizers.yml` and
   `design-readiness.yml` by hand on the commit to merge. Each such run reports

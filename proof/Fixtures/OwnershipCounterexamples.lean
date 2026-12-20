@@ -1,3 +1,6 @@
+import Whitefoot.OwnProofs.OccupiedReleases
+import Whitefoot.OwnProofs.OccupiedSlots
+import Whitefoot.OwnProofs.Resolution
 import Fixtures.OwnershipCases
 import Whitefoot.OwnProofs.RowEditShares
 

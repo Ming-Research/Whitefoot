@@ -1,3 +1,4 @@
+import Whitefoot.PremiseWalk
 import Fixtures.SecondCaseWalk
 
 /-!
