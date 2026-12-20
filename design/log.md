@@ -5,11 +5,18 @@ naming every node changed and `Summary:`; the owner's agent instructions own
 the form. Older entries also record refused amendments, a mechanism since
 retired, and carry an `Owner-approved:` line, a field since retired.
 
+## 2026-12-20 The one-child replay takes held objects' liveness as an open premise
+
+Nodes: language/soundness-proof
+
+Summary: For #1168 the architect chose option 1 of held-object-liveness for the owner. A child's release of the whole state of an object the statement around the site holds is paired with the starter's only where that object lives on both sides, which no replay premise relates, so the control statement takes the open statement SoloHeldObjectsLive, proved by #1629, that a member run alone from its actual launch keeps live each object its reach holds. The decision replay-takes-held-objects-live-as-an-open-statement records the choice and the two rejected approaches.
+
 ## 2026-12-20 The one-child replay compares release queues through the copy's target
 
 Nodes: language/soundness-proof
 
 Summary: For #1168 the architect chose option 1 of queue-correction for the owner. A member that releases a place under an accumulated cell owes the release of its copy taken and of the cell on its starter's stack, so the replay's position maps each release the child owes from its copy to the target before comparing the queues, and the cleanup statement pairs queue heads by the same map. The decision replay-queues-compare-through-the-copys-target records the choice and the rejected member premise and release-time redirection.
+
 ## 2026-12-20 One child's replay proof gains a part for the two runs' shared lemmas
 
 Nodes: language/soundness-proof

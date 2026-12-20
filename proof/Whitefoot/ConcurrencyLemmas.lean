@@ -387,6 +387,18 @@ def HeldObjectsLive : Prop :=
     ∀ st ∈ m.strands, ∀ (o : ObjId), (o ∈ st.holding ∨ st.mode.begun o = true) →
       ∃ ob, m.obj? o = some ob ∧ ob.live = true
 
+/-- #1629. Run alone from its actual launch, a member that has not completed
+reaches only live objects through a statement: the object its own atomic
+statement holds, or the one its starter's statement holds, which counts as
+one of the object's handles until it completes [SHARE-2, SHARE-3, EXEC-2]. -/
+def SoloHeldObjectsLive : Prop :=
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+    (T : Place → Owned → Prop) (m : Machine P), MemberFacts c env J V den T m → m.ended = none →
+    ∀ y k start, MemberStart c env m y k start →
+    ∀ n, StepsAlone c env.solo y (fun _ => True) start n →
+    ∀ st, n.strand? y = some st → st.completed = false →
+    ∀ o ∈ st.reach.holding, ∃ ob, n.obj? o = some ob ∧ ob.live = true
+
 /-! ## The exchange of two steps -/
 
 /-- Two machines hold the same state apart from how their lists are ordered
@@ -1629,9 +1641,11 @@ def MemberReplayCleanup : Prop :=
 the starter's, empty for cleanup only the child owes: a row, through a call,
 a nested launch in order, a return within the child or the child's return
 to the suffix, and each step the child owes, with the starter's frames,
-activations and counts following the child's. -/
+activations and counts following the child's. A release of the whole state
+of an object the statement around the site holds is no cleanup on either
+side, since that object lives in both runs (`SoloHeldObjectsLive`). -/
 def MemberReplayControl : Prop :=
-  FrozenRootKept → MemberReplayAccess → MemberReplayCleanup →
+  FrozenRootKept → SoloHeldObjectsLive → MemberReplayAccess → MemberReplayCleanup →
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
     (T : Place → Owned → Prop) (m : Machine P) y k st b ids n start after z varied v q current rest,
     ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest →
