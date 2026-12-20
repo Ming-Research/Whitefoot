@@ -697,5 +697,56 @@ theorem frameAgrees_local (h : SameOn Z s s') (nd : (s.roots.map (·.1)).Nodup)
             · exact (h.placeExists (r := q.root) q.path (hq q hq')).trans (hp q hq')
             · rw [heldFits_congr h hh]; exact hfit
 
+/-! ## Frames that wait on a call, and the declared types of roots -/
+
+theorem writeEntryPlaces_congr (h : SameOn Z s s') {b : Body Ty} {act : ActId}
+    (hact : ∀ n, Z (.binding act n)) :
+    writeEntryPlaces s' b act = writeEntryPlaces s b act := by
+  have hb : ∀ x, s'.root? (.binding act x) = s.root? (.binding act x) := fun x => h.root _ (hact x)
+  unfold writeEntryPlaces
+  simp only [hb]
+
+theorem waitingRefs_congr (h : SameOn Z s s') {a : AState Ty} {act : ActId}
+    (hact : ∀ n, Z (.binding act n)) :
+    waitingRefs s' a act = waitingRefs s a act := by
+  have hb : ∀ x, s'.root? (.binding act x) = s.root? (.binding act x) := fun x => h.root _ (hact x)
+  unfold waitingRefs
+  simp only [hb]
+
+theorem waitsHeld_congr (h : SameOn Z s s') (nd : (s.roots.map (·.1)).Nodup)
+    (nd' : (s'.roots.map (·.1)).Nodup) {tc : TypeCells Ty} {prog : Program Ty}
+    {pr : Nat → Nat → Query Ty → Bool} {fn r fa : Nat} {actg acta : ActId} {dests : List Place}
+    (hg : ∀ n, Z (.binding actg n)) (ha : ∀ n, Z (.binding acta n)) :
+    waitsHeld tc prog pr s' fn r actg fa acta dests = waitsHeld tc prog pr s fn r actg fa acta dests := by
+  unfold waitsHeld
+  simp only [noPreparedRefs_congr h nd nd' hg, writeEntryPlaces_congr h hg,
+    writeEntryPlaces_congr h ha, waitingRefs_congr h hg]
+
+theorem findSome?_congr_mem {α β : Type} {l : List α} {f g : α → Option β}
+    (h : ∀ x ∈ l, f x = g x) : l.findSome? f = l.findSome? g := by
+  induction l with
+  | nil => rfl
+  | cons x xs ih =>
+    simp only [List.findSome?_cons, h x (List.mem_cons_self ..),
+      ih (fun y hy => h y (List.mem_cons_of_mem _ hy))]
+
+theorem stackRootTy_congr {P : Type} (h : SameOn Z s s') {prog : Program Ty}
+    {nodeOf : P → Option (Nat × Nat)} (frames : List (Frame P))
+    (hf : ∀ g ∈ frames, ∀ n, Z (.binding g.act n)) :
+    stackRootTy prog nodeOf frames s' = stackRootTy prog nodeOf frames s := by
+  funext r
+  cases r with
+  | state o =>
+    simp only [stackRootTy]
+    apply findSome?_congr_mem
+    intro g hg
+    have hb : ∀ x, s'.root? (.binding g.act x) = s.root? (.binding g.act x) :=
+      fun x => h.root _ (hf g hg x)
+    simp only [hb]
+  | binding a x => rfl
+  | constant c => rfl
+  | frozen o => rfl
+  | word o => rfl
+
 end StrandLocal
 end Kernel
