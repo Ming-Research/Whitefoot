@@ -111,6 +111,18 @@ theorem template (build : Builders inv P C) {σ : List Ty} {ρ : List CArg}
       obtain ⟨arity, consts⟩ := head build.lit args ok σ
       exact build.named _ _ _ (by intro m name eq; cases eq) arity children consts
 
+/-- A prelude or host field has the same restrictions as a result
+template. This includes the shared state of a cancellation handle. -/
+theorem fixedField (program : ProgramInventory inv) {id : DeclId} {d : Decl} {f : Field}
+    (fixed : (id, d) ∈ Prelude.decls ++ Host.decls) (hf : f ∈ d.allFields) (nc : Nat) :
+    resultTemplate inv d.tparams.length nc f.ty = true := by
+  have table : (Prelude.decls ++ Host.decls).all (fun x =>
+      x.2.allFields.all fun field => resultTemplate inv x.2.tparams.length nc field.ty) = true := by
+    obtain ⟨_, decls⟩ := program
+    simp only [resultTemplate, Inventory.find?, decls]
+    rfl
+  exact List.all_eq_true.mp (List.all_eq_true.mp table _ fixed) f hf
+
 /-! ## The Result cells of the scalar rows -/
 
 private structure Fixed (P : Ty → Prop) : Prop where

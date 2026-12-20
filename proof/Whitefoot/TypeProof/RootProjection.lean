@@ -170,6 +170,20 @@ theorem substitute_exists (ea : ExpandedArguments) {xs : List Argument}
     obtain ⟨zs, hz⟩ := tail h.2
     exact ⟨b :: zs, by simp [substituteList, hb, hz]⟩
 
+/-- ArgumentSubstitution holds for every term. Applying it below
+a nominal head gives both list projections at once, independently
+of the head and without forming a request for it. -/
+theorem subst_parts (law : ArgumentSubstitution) {xs ys zs : List Argument}
+    (sub : substituteList xs ys = some zs) :
+    typeParts zs = (typeParts ys).map (Ty.subst (typeParts xs) (constants xs)) ∧
+      constants zs = (constants ys).map (CArg.subst (constants xs)) := by
+  have proj (head : DeclId) := (law xs (.nominal head ys) (.nominal head zs)
+    (by simp [substitute, sub])).2
+  have eq := proj (.prelude "Box")
+  simp only [typePart, Option.map_some, Ty.subst, substList_eq_map, Option.some.injEq,
+    Ty.named.injEq] at eq
+  exact eq.2
+
 /-! ## Sources at the four reading positions -/
 
 structure Facts (e : SuccessfulEntry) : Prop where
@@ -227,5 +241,45 @@ theorem Facts.nested (facts : Facts e) (reach : e.reaches i) {parent : NominalDe
   have lit := use_literal scope ((facts.lits i reach).2 parent req) kinds quiet facts.evals
     ((traced_at facts.traced passed scope).1 a (.inl ⟨s, used⟩)) sub
   exact .of_requests reach lit parent.request fun d => Requested.nested parent s a b d req used sub
+
+/-! ## Selection at the full request of the receiver -/
+
+/-- The declaration found by field lookup is the one that supplied the
+request. Uniqueness here concerns the declaration, never the erased
+arguments of a type. -/
+private theorem Facts.requested_field (facts : Facts e) (reach : e.reaches i)
+    {parent : NominalDemand} (req : Requested e.pr e.l3 e.p i parent) {decl : Decl}
+    (found : e.inv.find? (.program parent.scope.m parent.scope.d.name) = some decl)
+    {f : Field} (mem : f ∈ decl.allFields) :
+    ∃ b, Source e b ∧ typePart b = some (f.ty.subst (typeParts parent.args) (constants parent.args)) := by
+  obtain ⟨_, source⟩ := requested_source req
+  obtain ⟨_, _, _, full, _⟩ := e.view e.r e.entry i reach
+  have kinds := requested_header facts.once facts.args source (full parent req)
+  have eq : decl = elaborate parent.scope parent.scope.d := by
+    have ref := (PartTypes.program_entry found).1
+    apply PartTypes.unique_decl facts.decls.2.1.1 (find_mem found)
+    apply List.mem_append.mpr
+    right
+    refine List.mem_filterMap.mpr ⟨_, source.1, ?_⟩
+    dsimp only
+    rw [ref, ← source.2.1]
+  rw [eq] at mem
+  have fields := facts.fields _ _ _ source.1
+  dsimp only at fields
+  rw [← source.2.1] at fields
+  obtain ⟨w, _, a, b, _, _, use, _, sub, proj⟩ := fields parent.args kinds f mem
+  exact ⟨b, facts.nested reach req use sub, proj⟩
+
+theorem Facts.programField (facts : Facts e) {m n decl f}
+    (parent : Closed e (.named (.program m n) ts cs))
+    (found : e.inv.find? (.program m n) = some decl) (mem : f ∈ decl.allFields)
+    (applied : Applied e.inv (f.ty.subst ts cs)) (scope : Scoped 0 0 (f.ty.subst ts cs)) :
+    Closed e (f.ty.subst ts cs) := by
+  obtain ⟨a, ⟨j, demand, reach, requested, rfl⟩, part⟩ :=
+    parent.requests m n ts cs List.mem_cons_self
+  simp only [NominalDemand.term, typePart, Option.some.injEq, Ty.named.injEq, DeclId.program.injEq] at part
+  obtain ⟨⟨rfl, rfl⟩, rfl, rfl⟩ := part
+  obtain ⟨b, src, proj⟩ := facts.requested_field reach requested found mem
+  exact src.project proj applied scope
 
 end Kernel.L3.RootValues
