@@ -254,3 +254,40 @@ candidate only. Implicit instances, tactics and guards still need the full
 build. Keep the resulting imports as ordinary source if the trial succeeds.
 Use the original layout for this screen, before paying for a cold build
 of another layout. Run original small and wide controls from the same seed.
+
+### Restored controls and first import screen
+
+[Run 50556208959](https://github.com/Ming-Research/Whitefoot/actions/runs/50556208959)
+at `9a778959c` verified the cold archive's checksum and source before
+each job. All four controls ran all six stages to exit 0, including
+the axiom checks with the added declaration, the same 507 statements,
+monitor counts and syntax verdicts. Every stage had swap disabled and
+zero max, OOM and OOM-kill events.
+
+| Job, edit | CPU | Predicted / built | Fixtures | Walks | Build / budget (s) | Spare (MiB) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 155996072503, View | Xeon 6975P-C | 545 / 545 | 112 | 7 | 619.83 / 290 | 4,168.36 |
+| 155996072742, active theorem | EPYC 9V74 | 4 / 4 | 0 | 0 | 5.58 / 75 | 13,541.37 |
+| 155996072742, draft definition | EPYC 9V74 | 94 / 119 | 113 | 7 | 289.05 / 75 | 10,480.72 |
+| 155996072782, draft theorem | Xeon 8573C | 94 / 94 | 89 | 7 | 221.27 / 100 | 11,193.54 |
+
+Only the definition rebuilt native targets, including the shared
+library. The active theorem reached just its module, the active root,
+`StandardAxioms` and `Conformance`. The theorem job then tried the
+editor-derived import changes. The 45 edits predict a closure of four
+for the draft leaf. Reject this first list. Build and runs exited 1.
+`Lowering` derives `Lean.ToExpr` and `BoundContextSchedules` uses
+`Lean.Elab.Command`, both absent after narrowing. `JoinHandlePositions`
+failed to synthesize instances at comparisons of counts and frames.
+Try importing Lean in the first two and `Whitefoot.WalkClosure` where
+the latter needs the instances derived there. Keep the original tests.
+
+### Replaying two consecutive wide builds
+
+The engine records confirm that `5d49601faf`, `1d50f3d393` and
+`b9c20cc8a6` were successive passing fast proof checks of W766.
+To check the projection above, rebuild `1d50f3d393` from the archived
+control, its main ancestor. Use the successful result as a seed for
+`b9c20cc8a6`. Compare against a compatible main or old work cache where
+available. Include the time and size of saving a replacement. Log each
+cache match and never treat an unavailable entry as a comparison.

@@ -6,13 +6,31 @@ permissions:
   contents: read
   actions: read
 jobs:
+  available:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 9f5d3cb7c85197ea46e4adbd9d7c52ce2f59584e
+          persist-credentials: false
+          sparse-checkout: proof
+      - uses: actions/cache/restore@v4
+        with:
+          path: proof/.lake
+          lookup-only: true
+          key: proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-${{ hashFiles('proof/**/*.lean', '!proof/.lake/**') }}
+      - uses: actions/cache/restore@v4
+        with:
+          path: proof/.lake
+          lookup-only: true
+          key: fast-proof-v1-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-w766-
   replay:
     strategy:
       fail-fast: false
       matrix:
-        trial: [theorem, definition, wide]
+        trial: [imports, work]
     runs-on: ubuntu-24.04
-    timeout-minutes: 44
+    timeout-minutes: 28
     steps:
       - uses: actions/checkout@v4
         with:
@@ -109,76 +127,111 @@ jobs:
           draft=proof/Whitefoot/TypeProof/ModuleVerdicts.lean
           active=proof/WhitefootProof/SealingSound.lean
           SH
-      - name: Control edits from separate copies
-        env:
-          TRIAL: ${{ matrix.trial }}
-        run: |
-          set -euo pipefail
-          source "$RUNNER_TEMP/run.sh"
-          case "$TRIAL" in
-            theorem)
-              printf '\n%s\n' "$probe" >> "$draft"
-              run_stages theorem
-              git show "HEAD:$draft" > "$draft"
-              fresh_seed theorem ;;
-            definition)
-              printf '\n%s\n' "$probe" >> "$active"
-              run_stages active
-              git show "HEAD:$active" > "$active"
-              fresh_seed active
-              printf '\n%s\n' "$definition" >> "$draft"
-              run_stages definition ;;
-            wide)
-              printf '\n%s\n' "$probe" >> proof/Whitefoot/Modules/View.lean
-              run_stages wide ;;
-          esac
-      - name: Derive fixture imports and check the narrower dependency graph
-        if: matrix.trial == 'theorem'
+      - name: Apply direct imports and check the fixture and leaf changes
+        if: matrix.trial == 'imports'
         run: |
           set -euo pipefail
           source "$RUNNER_TEMP/run.sh"
           python3 - <<'PY'
           from pathlib import Path
-          import functools, json, re
-          proof = Path("proof")
-          src = {p.relative_to(proof).with_suffix("").as_posix().replace("/", "."): p
-                 for p in proof.glob("**/*.lean") if ".lake" not in p.parts and p.name != "lakefile.lean"}
-          assert len(src) == 624
-          deps = {n: set(re.findall(r"^import (\S+)", p.read_text(), re.M)) & src.keys() for n,p in src.items()}
-          @functools.cache
-          def closure(n):
-              return {n}.union(*(closure(d) for d in deps[n]))
-          original = {n: closure(n) for n in src}
-          readers = [n for n in src if n.startswith("Fixtures.") and "Whitefoot" in deps[n]]
-          assert len(readers) == 23
-          for n in readers:
-              deps[n].remove("Whitefoot")
-          closure.cache_clear()
-          for n in sorted((n for n in src if n.startswith("Fixtures.")), key=lambda n: (len(original[n]), n)):
-              if "Whitefoot" not in original[n]:
-                  continue
-              data = json.loads((proof/".lake/build/lib/lean"/(n.replace(".", "/")+".ilean")).read_text())
-              refs = set()
-              for key in data["references"]:
-                  ident = json.loads(key).get("c")
-                  if ident is not None:
-                      refs.add(ident["m"] if isinstance(ident, dict) else ident[0])
-              assert "Whitefoot" not in refs
-              missing = {m for m in refs - closure(n) if m.startswith("Whitefoot.")}
-              extra = sorted(m for m in missing if not any(m != p and m in closure(p) for p in missing))
-              if n in readers or extra:
-                  print(n, "add", " ".join(extra))
-                  body = re.sub(r"^import Whitefoot\n", "", src[n].read_text(), flags=re.M)
-                  src[n].write_text("".join(f"import {m}\n" for m in extra) + body)
-                  deps[n].update(extra)
-                  closure.cache_clear()
-          for target in ("Whitefoot.TypeProof.ModuleVerdicts", "Whitefoot.Modules.View"):
-              print(target, sum(target in closure(n) for n in src))
+          import re
+          changes = """
+          Derivation Derivation
+          DerivationTesting Derivation
+          Examples Statements
+          FloatVectors OpTable
+          InvariantCounterexamples Carried
+          Invariants Carried
+          JoinOrderParts ConcurrencyProof.JoinOrder ConcurrencyProof.MemberJoin
+          Lowering OwnProofs.Interface Walk Lean
+          Provisional SecondCase
+          Relations Contract
+          SegmentCounterexamples TypeProof.Segments
+          Syntax Forms SyntaxStatements
+          SyntaxStatementChecks SyntaxStatements
+          Types TypeProof.Storage
+          TypesTesting Judgments
+          Certificates Permission
+          Concurrency PremiseForms
+          DerivationStatementChecks
+          RelationCounterexamples RelStatements
+          RelationSubstitution State
+          States CoverCheck StateStatements
+          WindowVectors
+          Calls Realize
+          CertificatesTesting CertProofs
+          Determinism Determinism
+          MemberTransfer ConcurrencyLemmas OpStatements
+          OpJudgmentCases
+          OwnershipCounterexamples OwnProofs.OccupiedReleases OwnProofs.OccupiedSlots OwnProofs.Resolution
+          CallFragment Judge
+          CallsTesting CallStatements
+          Dedup CallStatements
+          OwnershipTesting OwnProofs.TerminalHandles OwnProofs.Waiting
+          FragmentRelations RelRead
+          TypeInterface TypeProof.ArgumentChecks TypeProof.EntryRequests TypeProof.FullArguments TypeProof.InstanceFiniteness TypeProof.ModuleFields
+          EntryChecks TypeProof.EntryConsts TypeProof.EntryRequests TypeProof.EntryRows TypeProof.EntryVisits TypeProof.FullArguments
+          RelRead
+          SourceStates StateSourceCode
+          ConcurrencyLemmas ConcurrencyLemmas
+          FirstCase FirstCaseProof.Joins FirstCaseSchedules MachineKey ReadyArrivals
+          FirstCaseCorners OverlapCase
+          OwnershipTargets WalkRealizes
+          MemberSteps ConcurrencyProof.MemberOtherSteps ConcurrencyProof.MemberPrefixes
+          OverlapCaseTrees OverlapCasePremisesWalk
+          JoinHandleProof ConcurrencyProof.MemberRestrict PremiseWalk
+          JoinHandlePositions ConcurrencyProof.JoinReduce ConcurrencyProof.MemberPlaceFrame WalkClosure
+          BoundContextSchedules Lean
+          """.strip().splitlines()
+          for row in changes:
+              name, *modules = row.split()
+              path = Path("proof/Fixtures", name + ".lean")
+              body = re.sub(r"^import Whitefoot\n", "", path.read_text(), flags=re.M)
+              imports = ["Lean" if m == "Lean" else "Whitefoot." + m for m in modules]
+              path.write_text("".join(f"import {m}\n" for m in sorted(imports)) + body)
+          assert not any("import Whitefoot" in f.read_text().splitlines() for f in Path("proof/Fixtures").glob("*.lean"))
           PY
           git diff -- proof/Fixtures > "$RUNNER_TEMP/logs/imports.patch"
           run_stages imports
+          tar -C proof --zstd -cf "$RUNNER_TEMP/seed/products.tar.zst" .lake
           printf '\n%s\n' "$probe" >> "$draft"
           run_stages narrow-theorem
+          fresh_seed theorem
+          git show "HEAD:$draft" > "$draft"
+          printf '\n%s\n' "$definition" >> "$draft"
+          run_stages narrow-definition
+      - name: Set the main products aside
+        if: matrix.trial == 'work'
+        run: mv proof/.lake "$RUNNER_TEMP/main"
+      - uses: actions/checkout@v4
+        if: matrix.trial == 'work'
+        with:
+          ref: 1d50f3d393fe2e71eb6dfe759b1727a56610f10c
+          persist-credentials: false
+      - name: Rebuild the first work commit from its main ancestor
+        if: matrix.trial == 'work'
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/run.sh"
+          test "$(git rev-parse HEAD:proof)" = 743d763bafd76ea090e16b8f582a1e0ef5e2fbc3
+          test ! -d proof/.lake
+          mv "$RUNNER_TEMP/main" proof/.lake
+          run_stages work
+      - name: Archive the successful work result
+        if: matrix.trial == 'work'
+        run: |
+          test -s proof/.lake/whitefoot-sources
+          out="$RUNNER_TEMP/recent"
+          mkdir "$out"
+          git rev-parse HEAD HEAD:proof > "$out/source"
+          tar -C proof --zstd -cf "$out/products.tar.zst" .lake
+          (cd "$out" && sha256sum products.tar.zst | tee products.sha256 && du -h products.tar.zst)
+      - uses: actions/upload-artifact@v4
+        if: matrix.trial == 'work'
+        with:
+          name: recent
+          path: ${{ runner.temp }}/recent
+          compression-level: 0
       - uses: actions/upload-artifact@v4
         if: always()
         with:
