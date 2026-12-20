@@ -459,7 +459,8 @@ theorem access_step (ob : Obligations d G) {pre : List (Ev Ty)} {e : Ev Ty} {pos
     atBoundary carried
   have roots : x.access.kind ≠ .read → d.R.rootTy d.st.frames x.after = d.R.rootTy d.st.frames x.before :=
     edit_roots (d := d) ⟨pre, e, s, prior, G, x, sa, h, w, boundary, prefixFacts, atEvent, facts, popOnly,
-      compare, select, beginReads, shared, member, survives, valid, named, hw⟩
+      compare, select, beginReads, shared, member,
+      RowEditAccess.answers_of_survives atEvent popOnly survives valid, fun _ _ _ => survives, valid, named, hw⟩
   exact (RowEditAccess.rowEditShares C P Ty d pre e s prior G x sa h w boundary prefixFacts atEvent facts
     popOnly compare select roots beginReads shared member survives valid named hw).2.2.2
 
