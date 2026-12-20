@@ -59,7 +59,7 @@ private theorem fullWalk :
   decide +kernel
 
 /-- Two conflicting accesses must be made by different strands [EXEC-4]. -/
-private theorem rootOnly {t : Array Event} (h : t.toList.all (fun e => e.strand == []) = true) :
+theorem rootOnly {t : Array Event} (h : t.toList.all (fun e => e.strand == []) = true) :
     ¬ Race t := by
   intro hr
   obtain ⟨i, j, hij, hj, hc, _⟩ := races_elim hr
