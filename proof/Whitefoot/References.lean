@@ -351,8 +351,12 @@ private def boundAtFormation (c : Ctx Ty) (st : AState Ty) (base : RPlace Ty)
   let needsBound := !onlyExchanged || capture.any (·.generation != 0)
   (lengthSubjects st base).all fun subject =>
     if st.hasExchange then
-      -- A valid held page has its captured length, even after its window grows.
-      if subject.1.known.steps.getLast?.any StepR.isPage && subject.2.steps == [.deref] then
+      -- A held page keeps its captured length. A cover anchored at a page
+      -- describes an unknown descendant with a length of its own.
+      let heldPage := match subject.1 with
+        | .path p => p.steps.getLast?.any StepR.isPage && subject.2.steps == [.deref]
+        | .cover .. => false
+      if heldPage then
         !needsBound || c.proves (query subject.2)
       else
         let source : Option ((Loc Ty × RPlace Ty) × Option (BoundCapture Ty) × Bool) :=
@@ -645,7 +649,8 @@ def popStep (c : Ctx Ty) (st : AState Ty) (b : RPlace Ty) (x : String) : AState 
 
 /-- An exchange operand forms its place in the state before either write. -/
 def swapOperandRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option OwnRejection :=
-  (accessRejection c st p).orElse fun _ => indexAfterExchangeRejection c st p
+  (accessRejection c st p).orElse fun _ =>
+    (rangeRejection c st p).orElse fun _ => indexAfterExchangeRejection c st p
 
 theorem swapOperandAccess {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty}
     (h : swapOperandRejection c st p = none) : accessRejection c st p = none := by

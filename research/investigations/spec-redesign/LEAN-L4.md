@@ -5346,12 +5346,15 @@ bound reference to report there.
 The row fixtures also exercise rebinds and later exchange operands. An
 index through a rebound holder owes the new base's bound even when that
 base is separated from the exchange. Both operands of a later exchange
-are checked in the state before it writes either target. Separation of
+are checked in the state before it writes either target, including the
+range bound of a range followed by a subscript. Separation of
 fixed projections of entry targets can carry an exchanged bound between
 reference parameters. The same capture of a joined reference receives the
 donor along every edge, and a later rebinding loses that correspondence.
 A page held at entry uses its captured length when an append leaves the
-page valid, including in a row with an unrelated exchange.
+page valid, including in a row with an unrelated exchange. A cover anchored
+at a page can name a window below the page. Such a window's bound follows
+its own exchanged value.
 
 ### Block B's corrections (#815)
 
