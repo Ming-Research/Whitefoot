@@ -111,6 +111,10 @@ Chapter 6 erases derived calls, types and access uses before judging each module
 Only the Lean model's FN-6 report prints the changed argument as a table with one row per distinct subterm and an ordered reference for each child position.
 - rejected: an agent proposed changing the default printing of every generic argument in Lean; the architect rejected it for the owner, because unrelated diagnostics and debugging output would change too.
 
+### decision lean-fn6-keeps-supplying-occurrences
+The Lean model's FN-6 graph keeps both the enclosing use and the supplying type or call on each dependency, with distinct sites for equal types written in different places.
+- rejected: an agent proposed looking up supplying types only when reporting an error; the architect rejected it for the owner, because the graph would lose separate occurrences and reporting would have to recover them and prove the correspondence again.
+
 ### decision lean-prelude-classes-follow-the-declarations
 L3 checks advertised prelude types against fixed declarations and Run. It admits extra classes only for constructors and built-in bounds. A fixed prelude enum must declare each extra variant.
 - rejected: an agent proposed requiring evidence that the toolchain's prelude classes agree with the language declarations; the architect rejected it for the owner, because each user of the module theorem would carry that premise through to the safety proof.

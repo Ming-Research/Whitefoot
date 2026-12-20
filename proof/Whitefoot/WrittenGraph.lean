@@ -59,22 +59,87 @@ def templates (pr : Params) (l3 : L3Params) (p : Program) (ms : List ModId) : Li
         some (.decl m d.name, NameScope.of pr l3 p m f d)
       else none
 
+/-! ## Supplying calls and type occurrences -/
+
+abbrev Place := Site × Argument × Site
+
+/-- Read exactly one type application from a prefix stream. A call,
+construction or binding has its own judgment on the outer head. -/
+def tokenPlaces (sc : NameScope) (root : Nat) (pt : Point) (s : Site) (tok : Nat)
+    (suffix : Modules.TyW) : List Place :=
+  match suffix with
+  | .name q n :: rest =>
+    if tok ≠ 0 ∨ (sc.d.isTypeRoot root = true ∧ (root ≠ 0 ∨ sc.d.bindsTo = none)) then
+      match groupTarget sc pt s q, takeItems (rest.length + 1) n rest with
+      | none, some (items, _) =>
+        let o := (sc.d.sitesAt root tok s).argument
+        match FullArguments.read sc pt o [.name q n :: items.flatten] with
+        | some [.nominal id xs] => [(s, .nominal id xs, o)]
+        | _ => []
+      | _, _ => []
+    else []
+  | _ => []
+
+def rootPlaces (sc : NameScope) (root : Nat) : List Place :=
+  Discovery.through sc.d.constRoots[root]? fun (pt, ts, s) =>
+    (List.range ts.length).flatMap fun tok => tokenPlaces sc root pt s tok (ts.drop tok)
+
+/-- Rename the types, retaining all member signature positions even
+when several of them become the same application. -/
+def renamePlaces (s : Site) (env : List Argument) (rows : List Place) : List Place :=
+  let shared := ShareCommon.shareCommon' rows
+  let roots := shared.map fun row => row.2.1
+  let table := ArgumentTable.compute none (Discovery.renameStep env) (ArgumentTable.visitList roots [])
+  shared.filterMap fun (_, a, o) =>
+    (ArgumentTable.get none table a).map fun b => (s, b, o)
+
+def memberPlaces (sc : NameScope) : List Place :=
+  Discovery.positions sc.d.header.generics fun gi g =>
+    Discovery.through (groupScope sc g) fun (_, src) =>
+      let rows := Discovery.positions src.d.members fun mi mem =>
+        Discovery.positions (signatureTypes mem.sig) fun pi _ =>
+          rootPlaces src (memberRoot src.d mi pi)
+      renamePlaces sc.d.site (forwards sc gi g) rows
+
+def places (sc : NameScope) : List Place :=
+  let heads := Discovery.calls FullArguments.read sc ++ Discovery.constructions FullArguments.read sc
+  (List.range sc.d.constRoots.length).flatMap (rootPlaces sc) ++
+    (memberPlaces sc ++ heads.map fun (s, a) => (s, a, s))
+
+/-- A function actual can itself pass another function. Follow only
+function children, since a nominal has its own supplying span. -/
+def suppliesStep (wanted a : Argument) (child : Argument → Bool) : Bool :=
+  decide (a = wanted) || a.children.any fun b => b.kind == .fn && child b
+
+def origins (sources : List (Argument × Site)) (s : Site) (a : Argument) : List Site :=
+  let xs := ArgumentTable.visitList (sources.map Prod.fst) []
+  let table := ArgumentTable.compute false (suppliesStep a) xs
+  let hits := sources.filterMap fun (top, o) =>
+    if ArgumentTable.get false table top then some o else none
+  if hits.isEmpty then [s] else distinct hits
+
 structure Edge where
   dst : DeclRef
   args : List Argument
   site : Site
+  origin : Site
 
-def application (s : Site) : Argument → Option Edge
-  | .function r xs => some ⟨r, xs, s⟩
-  | .nominal (.program m n) xs => some ⟨.decl m n, xs, s⟩
+def application (s o : Site) : Argument → Option Edge
+  | .function r xs => some ⟨r, xs, s, o⟩
+  | .nominal (.program m n) xs => some ⟨.decl m n, xs, s, o⟩
   | _ => none
 
+def edgesAt (s : Site) (roots : List Argument) (sources : List (Argument × Site)) : List Edge :=
+  let (nodes, rows) := ShareCommon.shareCommon' (ArgumentTable.order roots, sources)
+  nodes.flatMap fun a => (origins rows s a).filterMap fun o => application s o a
+
 -- spec FN-6 fa5e69e93f85fae1
-/-- Each site contributes every distinct application at every depth.
-The application itself keeps every slot, including repeated children. -/
+/-- Keep each semantic application once per supplying occurrence.
+Equal arguments at different positions share their computation. -/
 def edgesOf (sc : NameScope) : List Edge :=
+  let sources := places sc
   (groups (Discovery.uses FullArguments.read sc)).flatMap fun (s, roots) =>
-    (ArgumentTable.order roots).filterMap (application s)
+    edgesAt s roots (atKey sources s)
 
 abbrev WrittenUse := Template × Edge
 
@@ -93,7 +158,7 @@ def slots (ws : List WrittenUse) : List (WrittenUse × Nat × Argument) :=
 def seeds (ss : List (WrittenUse × Nat × Argument)) : List (Slot × Supplier) :=
   ss.filterMap fun (w, j, a) =>
     match a with
-    | .function f ys => some ((w.2.dst, j), w.1.2, w.2.site, f, ys)
+    | .function f ys => some ((w.2.dst, j), w.1.2, w.2.origin, f, ys)
     | _ => none
 
 def forwardsTo (ss : List (WrittenUse × Nat × Argument)) : List (Slot × Slot) :=
@@ -129,7 +194,7 @@ def requests (ts : List Template) : List Request :=
   let ws := writes ts
   let cs := calls ts
   let answers := supplies ws (cs.map Prod.fst)
-  (ws.map fun ((r, sc), e) => Request.mk r e.site sc e.site e.dst e.args) ++
+  (ws.map fun ((r, sc), e) => Request.mk r e.site sc e.origin e.dst e.args) ++
     cs.flatMap fun (q, s) =>
       (atKey answers q).map fun (owner, origin, dst, args) => Request.mk q.1 s owner origin dst args
 

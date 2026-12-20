@@ -339,7 +339,7 @@ supply, so its row names piece 11 as a whole.
 | 11 #1270 | `ScopeTypes.lean` | Part 5, `scopeTypeSources_of` gives `ScopeTypeSources` for [value types, placements and written const arguments](#value-types-in-their-declaration-scopes-1270) under the [external result condition](#successful-roots-1272) and `RowsInDomain` | 2, 6, 9b, 10, `ModuleReportSources`, `ModuleVerdictSources`, `RawExchangeSources` |
 | 11 #1271 | `Views.lean` | Part 6: `ViewSources`, one encoder and `ViewOf` under the same input condition | 2, 9, 10, `ModuleVerdictSources`, `ScopeTypeSources` and part 1's merged lemmas `TypingFillsView` and `L3.valueType_iff` |
 | 11 #1272 | `Roots.lean` | Part 7, first item. Repair the judgments, state the input conditions and prove the implication to `SuccessfulRootsHold` given the [six statements](#successful-roots-1272) | The six statements of part 7 |
-| 12 #1060 | `Graph.lean`, `GraphEdges.lean`, `GraphPaths.lean` | [Written graph](#the-written-graph-1060), `writtenEdges` proves `WrittenEdges` including rejection sites | Merged reader and discovery lemmas, no other statement assumed |
+| 12 #1060 | `Graph.lean`, `GraphEdges.lean`, `GraphSites.lean`, `GraphPaths.lean` | [Written graph](#the-written-graph-1060), `writtenEdges` proves `WrittenEdges` including rejection sites | Merged reader and discovery lemmas, no other statement assumed |
 | 13 #1061 | `Instances.lean` | Corrections, `Successors` from `ViewOf` (`successors_of_view`), `typedUnitOk`, and the statements of parts 13a to 13e ([Instance finiteness](#instance-finiteness-1061)) | 11 |
 | 13a to 13e | [Instance finiteness](#instance-finiteness-1061) | `WrittenCyclesStayInModule`, `WrittenUsesFinite`, `GeneratedFinite`, `CallsCovered`, `PartTypesFromFields` | 2, 10, 12, L13 |
 | 13f #1273 | `InstanceFiniteness.lean` | `instancesFinite_of` proves `InstancesFinite` and `partTypesFinite_of` proves `PartTypesFinite` | Both take 10 (`LookupExtendsResolve`), 12 (`WrittenEdges`) and L13 (`Modules.AcceptedGraphAcyclic`). Only the latter takes 2 (`ExpandedArguments`) and 10's `LookupByRoleOnly`. |
@@ -708,8 +708,10 @@ The following are the reuse points for the restricted-input proof
 (#1561). Names are in `Kernel.L3.WrittenGraph` unless qualified.
 
 - `build pr l3 p ms` selects scopes by module membership. `mem_templates`
-  retains both a declared signature and a definition. `mem_edgesOf` uses
-  `Discovery.mem_uses` with `FullArguments.reads` for each scope.
+  retains both a declared signature and a definition. `mem_edgesOf`
+  characterizes `WrittenAt` using `Discovery.mem_uses`, `FullArguments.reads`
+  and `mem_origins`. Forgetting the supplying site gives exactly `Written`
+  by `L3.written_iff_located`.
   `mem_build` gives both directions of `DependencyIn` for any module list,
   hence `DependencyOf` for the unit. The singleton version is the one
   that `moduleStaged` uses.
@@ -837,6 +839,23 @@ the graph. Finding them again at report time would leave the first
 record's two dependencies indistinguishable to other graph readers.
 Sharing a computed argument still permits a list of all its written
 positions.
+
+The [member probe](https://github.com/Ming-Research/Whitefoot/actions/runs/50592396172/job/156108993398)
+found one edge at the enclosing declaration [60, 65) when an introduced
+member's `Pair<X>` and a header's `Pair<T>` both read as `Pair<T>`.
+The type positions [42, 49) and [83, 90) belong to different records.
+`MemberTypeAt` uses the original signature's root and token, then
+renames its arguments in the introducing scope. Local types use the
+same `NominalToken` judgment in their own record.
+
+A function argument inherits its supplying call or type. In the
+[nested function probe](https://github.com/Ming-Research/Whitefoot/actions/runs/50592893448/job/156110500067),
+both the nominal and the function in `Box<Holder<fn work>>` need
+the span of `Holder<fn work>`, [55, 70). `SuppliedHere` follows
+function children only, so the outer `Box` cannot supply `work`.
+`OriginFor` retains the enclosing use when expansion has no separate
+written source there. A concrete binding starts with the supplying
+site. Forwarding carries it unchanged to each call through a formal.
 
 ### Name lookup and the inventory (#1058)
 

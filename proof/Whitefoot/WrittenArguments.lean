@@ -64,6 +64,10 @@ def referentBody (sc : NameScope) (pt : Point) (s : Site) (w : Modules.TyW) : Mo
     | _ => w
   | _ => w
 
+def memberRoot (d : Modules.DeclView) (mi pi : Nat) : Nat :=
+  d.constHeaderPrefix.length + (formalTypes d).length +
+    ((d.members.take mi).flatMap fun mem => signatureTypes mem.sig).length + pi
+
 structure Dependency where
   src : DeclRef
   dst : DeclRef

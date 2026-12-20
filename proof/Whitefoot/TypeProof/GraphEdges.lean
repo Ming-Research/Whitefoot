@@ -1,6 +1,4 @@
-import Whitefoot.TypeProof.GraphPaths
-import Whitefoot.TypeProof.EntryRequests
-import Whitefoot.TypeProof.FullArguments
+import Whitefoot.TypeProof.GraphSites
 
 /-! # The written graph before instantiation
 
@@ -107,38 +105,44 @@ private theorem mem_order (head : Head) (ys : List Argument) :
     obtain ⟨ready, roots⟩ := order_ready xs
     exact reaches ready sub (roots ha) head ys rfl
 
-private theorem application_eq {s t : Site} {r : DeclRef} {ys : List Argument} :
-    application t a = some ⟨r, ys, s⟩ ↔ t = s ∧
+private theorem application_eq {s t o u : Site} {r : DeclRef} {ys : List Argument} :
+    application t u a = some ⟨r, ys, s, o⟩ ↔ t = s ∧ u = o ∧
       (a = .function r ys ∨ ∃ m n, r = .decl m n ∧ a = .nominal (.program m n) ys) := by
   cases a with
   | nominal id cs =>
     cases id <;> simp [application] <;> grind
   | _ => simp [application] <;> grind
 
-theorem mem_edgesOf {sc : NameScope} {s : Site} {r : DeclRef} {ys : List Argument} :
-    ⟨r, ys, s⟩ ∈ edgesOf sc ↔ Written sc s r ys := by
+private theorem mem_edgesAt {s : Site} {roots : List Argument} {rows : List (Argument × Site)}
+    {e : Edge} : e ∈ edgesAt s roots rows ↔
+      ∃ b ∈ order roots, ∃ u ∈ origins rows s b, application s u b = some e := by
+  change e ∈ (order roots).flatMap (fun a => (origins rows s a).filterMap fun u =>
+    application s u a) ↔ _
+  simp only [List.mem_flatMap, List.mem_filterMap]
+
+theorem mem_edgesOf {sc : NameScope} {s o : Site} {r : DeclRef} {ys : List Argument} :
+    ⟨r, ys, s, o⟩ ∈ edgesOf sc ↔ WrittenAt sc s o r ys := by
   let us := Discovery.uses FullArguments.read sc
-  have origin (a : Argument) : a ∈ atKey us s ↔ Use sc s a :=
+  have useAt (a : Argument) : a ∈ atKey us s ↔ Use sc s a :=
     mem_atKey.trans (Discovery.mem_uses FullArguments.reads)
   constructor
   · intro edge
     obtain ⟨⟨t, roots⟩, hg, ha⟩ := List.mem_flatMap.mp edge
     obtain ⟨_, rfl⟩ := mem_groups.mp hg
-    obtain ⟨b, hb, eq⟩ := List.mem_filterMap.mp ha
-    obtain ⟨siteEq, source⟩ := application_eq.mp eq
-    subst t
+    obtain ⟨b, hb, u, hu, eq⟩ := mem_edgesAt.mp ha
+    obtain ⟨rfl, rfl, source⟩ := application_eq.mp eq
     rcases source with rfl | ⟨m, n, rfl, rfl⟩
     · obtain ⟨a, ha, sub⟩ := (mem_order (.function r) ys).mp hb
-      exact ⟨a, (origin a).mp ha, .inl sub⟩
+      exact ⟨a, (useAt a).mp ha, .inl ⟨sub, mem_origins.mp hu⟩⟩
     · obtain ⟨a, ha, sub⟩ := (mem_order (.nominal (.program m n)) ys).mp hb
-      exact ⟨a, (origin a).mp ha, .inr ⟨m, n, rfl, sub⟩⟩
+      exact ⟨a, (useAt a).mp ha, .inr ⟨m, n, rfl, sub, mem_origins.mp hu⟩⟩
   · rintro ⟨a, ha, sub⟩
-    have hx := (origin a).mpr ha
+    have hx := (useAt a).mpr ha
     have key : s ∈ us.map Prod.fst := List.mem_map.mpr ⟨(s, a), mem_atKey.mp hx, rfl⟩
-    refine List.mem_flatMap.mpr ⟨(s, atKey us s), mem_groups.mpr ⟨key, rfl⟩, List.mem_filterMap.mpr ?_⟩
-    rcases sub with h | ⟨m, n, rfl, h⟩
-    · exact ⟨_, (mem_order (.function r) ys).mpr ⟨a, hx, h⟩, rfl⟩
-    · exact ⟨_, (mem_order (.nominal (.program m n)) ys).mpr ⟨a, hx, h⟩, rfl⟩
+    refine List.mem_flatMap.mpr ⟨(s, atKey us s), mem_groups.mpr ⟨key, rfl⟩, mem_edgesAt.mpr ?_⟩
+    rcases sub with ⟨h, ho⟩ | ⟨m, n, rfl, h, ho⟩
+    · exact ⟨_, (mem_order (.function r) ys).mpr ⟨a, hx, h⟩, o, mem_origins.mpr ho, rfl⟩
+    · exact ⟨_, (mem_order (.nominal (.program m n)) ys).mpr ⟨a, hx, h⟩, o, mem_origins.mpr ho, rfl⟩
 
 end Applications
 
@@ -159,9 +163,9 @@ theorem mem_templates :
   · rintro ⟨⟨m, hm, f, d, hd, hk, rfl, rfl⟩, hms⟩
     exact ⟨m, ⟨hm, hms⟩, (f, d), hd, by simp [hk]⟩
 
-theorem mem_writes :
-    ((r, sc), ⟨dst, xs, s⟩) ∈ writes (templates pr l3 p ms) ↔
-    ScopeOf pr l3 p r sc ∧ sc.m ∈ ms ∧ Written sc s dst xs := by
+theorem mem_writes {o : Site} :
+    ((r, sc), ⟨dst, xs, s, o⟩) ∈ writes (templates pr l3 p ms) ↔
+    ScopeOf pr l3 p r sc ∧ sc.m ∈ ms ∧ WrittenAt sc s o dst xs := by
   constructor
   · intro h
     obtain ⟨t, ht, mapped⟩ := List.mem_flatMap.mp h
@@ -194,25 +198,26 @@ private theorem propagate {owner : NameScope} {origin : Site} {a : Argument} {x 
   induction path with
   | refl => exact hx
   | next x y z edge _ ih =>
-    obtain ⟨⟨⟨⟨r, sc⟩, ⟨dst, xs, s⟩⟩, j, b⟩, hs, eq⟩ := List.mem_filterMap.mp edge
+    obtain ⟨⟨⟨⟨r, sc⟩, ⟨dst, xs, s, o⟩⟩, j, b⟩, hs, eq⟩ := List.mem_filterMap.mp edge
     obtain ⟨hw, ha⟩ := mem_slots.mp hs
     obtain ⟨hr, hm, he⟩ := mem_writes.mp hw
     cases b with
     | fnParam k =>
       cases eq
-      exact ih (.forward r sc s dst xs j k owner origin a hr hm he ha hx)
+      exact ih (.forward r sc s dst xs j k owner origin a hr hm
+        (written_iff_located.mpr ⟨o, he⟩) ha hx)
     | _ => cases eq
 
 private theorem seed_supply {x : Slot} {f : DeclRef} {ys : List Argument}
     (h : (x, sc, s, f, ys) ∈ seeds (entries pr l3 p ms)) :
     Supplies pr l3 p ms x.1 x.2 sc s (.function f ys) := by
-  obtain ⟨⟨⟨⟨r, owner⟩, ⟨dst, xs, origin⟩⟩, j, b⟩, hs, eq⟩ := List.mem_filterMap.mp h
+  obtain ⟨⟨⟨⟨r, owner⟩, ⟨dst, xs, parent, origin⟩⟩, j, b⟩, hs, eq⟩ := List.mem_filterMap.mp h
   obtain ⟨hw, ha⟩ := mem_slots.mp hs
   obtain ⟨hr, hm, he⟩ := mem_writes.mp hw
   cases b with
   | function =>
     cases eq
-    exact .binds _ _ _ _ _ _ _ _ hr hm he ha
+    exact .binds _ _ _ _ _ _ _ _ hr hm ⟨parent, he⟩ ha
   | _ => cases eq
 
 /-- Every derivation starts with a written function actual, then follows
@@ -223,14 +228,16 @@ theorem supply_origin {j : Nat} {a : Argument} (h : Supplies pr l3 p ms r j sc s
       Walk (fun u v => (u, v) ∈ forwardsTo (slots (writes (templates pr l3 p ms)))) x (r, j) := by
   induction h with
   | binds r sc s dst xs j f ys hr hm hw ha =>
+    obtain ⟨parent, located⟩ := hw
     exact ⟨(dst, j), f, ys, rfl, List.mem_filterMap.mpr
-      ⟨(((r, sc), ⟨dst, xs, s⟩), j, .function f ys),
-        mem_slots.mpr ⟨mem_writes.mpr ⟨hr, hm, hw⟩, ha⟩, rfl⟩, .refl _⟩
+      ⟨(((r, sc), ⟨dst, xs, parent, s⟩), j, .function f ys),
+        mem_slots.mpr ⟨mem_writes.mpr ⟨hr, hm, located⟩, ha⟩, rfl⟩, .refl _⟩
   | forward r sc s dst xs j k owner origin a hr hm hw ha _ ih =>
     obtain ⟨x, f, ys, eq, seed, path⟩ := ih
+    obtain ⟨o, located⟩ := written_iff_located.mp hw
     refine ⟨x, f, ys, eq, seed, joinWalk path (.next _ _ _ ?_ (.refl _))⟩
-    exact List.mem_filterMap.mpr ⟨(((r, sc), ⟨dst, xs, s⟩), j, .fnParam k),
-      mem_slots.mpr ⟨mem_writes.mpr ⟨hr, hm, hw⟩, ha⟩, rfl⟩
+    exact List.mem_filterMap.mpr ⟨(((r, sc), ⟨dst, xs, s, o⟩), j, .fnParam k),
+      mem_slots.mpr ⟨mem_writes.mpr ⟨hr, hm, located⟩, ha⟩, rfl⟩
 
 theorem mem_supplies {qs : List Slot} {j : Nat} :
     ((r, j), sc, s, dst, xs) ∈ supplies (writes (templates pr l3 p ms)) qs ↔
@@ -272,24 +279,24 @@ private theorem mem_calls {j : Nat} :
 private theorem mem_requests {origin : Site} {owner : NameScope} :
     ⟨r, s, owner, origin, dst, xs⟩ ∈ requests (templates pr l3 p ms) ↔
     ∃ src, ScopeOf pr l3 p r src ∧ src.m ∈ ms ∧
-      ((owner = src ∧ origin = s ∧ Written src s dst xs) ∨
+      ((owner = src ∧ WrittenAt src s origin dst xs) ∨
         ∃ j, Call src s (.fnParam j) ∧ Supplies pr l3 p ms r j owner origin (.function dst xs)) := by
   constructor
   · intro h
     rcases List.mem_append.mp h with direct | via
-    · obtain ⟨⟨⟨d, sc⟩, ⟨t, ys, o⟩⟩, hw, eq⟩ := List.mem_map.mp direct
+    · obtain ⟨⟨⟨d, sc⟩, ⟨t, ys, o, u⟩⟩, hw, eq⟩ := List.mem_map.mp direct
       cases eq
       obtain ⟨hr, hm, he⟩ := mem_writes.mp hw
-      exact ⟨_, hr, hm, .inl ⟨rfl, rfl, he⟩⟩
+      exact ⟨_, hr, hm, .inl ⟨rfl, he⟩⟩
     · obtain ⟨⟨⟨d, j⟩, t⟩, hc, hb⟩ := List.mem_flatMap.mp via
       obtain ⟨⟨sc, o, f, ys⟩, hs, eq⟩ := List.mem_map.mp hb
       cases eq
       obtain ⟨src, hr, hm, hcall⟩ := mem_calls.mp hc
       exact ⟨src, hr, hm, .inr ⟨j, hcall, (mem_supplies.mp (mem_atKey.mp hs)).2⟩⟩
-  · rintro ⟨src, hr, hm, (⟨sameScope, sameSite, hw⟩ | ⟨j, hc, hs⟩)⟩
-    · subst owner origin
+  · rintro ⟨src, hr, hm, (⟨sameScope, hw⟩ | ⟨j, hc, hs⟩)⟩
+    · subst owner
       exact List.mem_append.mpr (.inl (List.mem_map.mpr
-        ⟨((r, src), ⟨dst, xs, s⟩), mem_writes.mpr ⟨hr, hm, hw⟩, rfl⟩))
+        ⟨((r, src), ⟨dst, xs, s, origin⟩), mem_writes.mpr ⟨hr, hm, hw⟩, rfl⟩))
     · have hcall := mem_calls.mpr ⟨src, hr, hm, hc⟩
       refine List.mem_append.mpr (.inr (List.mem_flatMap.mpr ⟨((r,j), s), hcall, ?_⟩))
       exact List.mem_map.mpr ⟨(owner, origin, dst, xs),

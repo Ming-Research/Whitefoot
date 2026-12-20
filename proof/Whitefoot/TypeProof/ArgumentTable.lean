@@ -226,8 +226,8 @@ private theorem filter_same {xs : List Argument} {f g : Argument → Option Argu
   | cons a xs ih =>
     simp only [List.filterMap_cons, h a List.mem_cons_self, ih (fun b hb => h b (List.mem_cons_of_mem a hb))]
 
-theorem renamed_eq (env xs : List Argument) :
-    (renamed env xs).1 = xs.filterMap (substitute env) := by
+theorem rename_lookup (env xs : List Argument) (a : Argument) (ha : a ∈ xs) :
+    get none (compute none (renameStep env) (order xs)) a = substitute env a := by
   have h := order_ready xs
   have step : ∀ a : Argument, ∀ f : Argument → Option Argument,
       (∀ b ∈ a.children, f b = substitute env b) → renameStep env a f = substitute env a := by
@@ -242,10 +242,12 @@ theorem renamed_eq (env xs : List Argument) :
     | nominal d cs | function d cs =>
       rw [renameStep, substitute, map_substitute env cs f hf]
     | _ => rfl
+  exact get_compute none (renameStep env) (substitute env) step h.1 a (h.2 ha)
+
+theorem renamed_eq (env xs : List Argument) :
+    (renamed env xs).1 = xs.filterMap (substitute env) := by
   change xs.filterMap (get none (compute none (renameStep env) (order xs))) = _
-  apply filter_same
-  exact fun a ha =>
-    get_compute none (renameStep env) (substitute env) step h.1 a (h.2 ha)
+  exact filter_same (rename_lookup env xs)
 
 end Discovery
 end Kernel.L3

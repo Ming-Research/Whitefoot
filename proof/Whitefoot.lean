@@ -485,6 +485,7 @@ import Whitefoot.TypeProof.EntryViews
 import Whitefoot.TypeProof.EntryChecks
 import Whitefoot.TypeProof.EntryRequests
 import Whitefoot.TypeProof.GraphPaths
+import Whitefoot.TypeProof.GraphSites
 import Whitefoot.TypeProof.GraphEdges
 import Whitefoot.TypeProof.Graph
 import Whitefoot.TypeProof.EntryRequestTransport
