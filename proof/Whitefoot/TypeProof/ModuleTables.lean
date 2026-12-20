@@ -751,7 +751,7 @@ end Places
 
 /-! ## The module's input -/
 
-open ModuleInput (read key known Checked Lookups Expansions InventoryAgreement Tables)
+open ModuleInput (read key known InventoryAgreement Tables)
 
 /-- Each type TYPE-2 starts from is one of the module's own declarations at
 its own parameters, so it names only that declaration. -/
@@ -778,11 +778,24 @@ theorem starts_known {inv : Inventory} {ds : List (Modules.ModId × Modules.File
   · rw [ite_eq_right same] at e
     cases e
 
-/-- What the module's input gives the agreement above: `key p m` is closed
-under the fields of its rows and both inventories give it the same rows;
-both inventories' fields name only their declarations' type parameters;
-the interfaces' const items name only relevant types; and TYPE-2 starts
-from the same types and orders their sites alike. -/
+/-- What the module's input gives the agreement above. Each field is a
+fact about the source that neither `Lookups` nor `Expansions` states.
+
+- `agree`: both inventories give `key p m` the same rows, and the fields
+  of those rows name only `key` identities. This needs the input's
+  nominal declarations at each `key` identity to be the whole program's,
+  in order; `boundsOf` to read the same interface through `groupScope`
+  and `scopeOf`; every nominal a retained declaration's elaboration names
+  to resolve to a record of the input; and no implementation record of a
+  referenced module to redeclare an interface struct or enum (TYPE-6).
+- `input`, `whole`: every field names only its declaration's type
+  parameters. On the whole program `ModuleFields.source_field` proves
+  this from typed reports, which are not premises here.
+- `items`: the interfaces' const items name only `key` identities.
+- `starts`: TYPE-2 starts from the same types.
+- `sites`: TYPE-2 orders each cycle's eligible sites alike; for a bundle,
+  the selected library records keep their place in the library's row
+  order. -/
 structure Sources (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : Modules.ModId) :
     Prop where
   agree : Agree ((read p m).inventory pr l3) (Inventory.ofProgram pr l3 p) (key p m)
@@ -834,12 +847,25 @@ theorem tables_of (walks : LayoutSearchExact) (reports : LayoutReportsExact) (s 
 
 end Sources
 
-/-- `ModuleTableSources`, given what the module's input gives the agreement. -/
-theorem moduleTableSources_of (walks : LayoutSearchExact) (reports : LayoutReportsExact)
-    (sources : ∀ pr l3 p u, Checked pr l3 p u → ∀ m ∈ p.unitModules,
-      Lookups pr l3 p m → Expansions pr l3 p m → Sources pr l3 p m) :
-    ModuleTableSources := by
-  intro pr l3 p u checked m hm look expand
-  exact tables_of walks reports (sources pr l3 p u checked m hm look expand)
-
 end Kernel.L3.ModuleTables
+
+namespace Kernel
+
+open L3.ModuleInput (Checked Lookups Expansions)
+
+/-- The module's input gives `Sources` from the checks, the lookups of
+every unit module and the module's expansions. -/
+def ModuleTableInputs : Prop :=
+  ∀ pr l3 p u, Checked pr l3 p u → ∀ m ∈ p.unitModules,
+    (∀ n ∈ p.unitModules, Lookups pr l3 p n) → Expansions pr l3 p m →
+    L3.ModuleTables.Sources pr l3 p m
+
+/-- The tables and TYPE-2's reports of a module's input are the whole
+program's, given the agreements of the layout search and reports and
+what the input gives. -/
+theorem moduleTableSources_of (walks : LayoutSearchExact) (reports : LayoutReportsExact)
+    (inputs : ModuleTableInputs) : ModuleTableSources := by
+  intro pr l3 p u checked m hm looks expand
+  exact L3.ModuleTables.tables_of walks reports (inputs pr l3 p u checked m hm looks expand)
+
+end Kernel

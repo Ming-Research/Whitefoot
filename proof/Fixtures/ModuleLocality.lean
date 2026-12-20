@@ -235,6 +235,33 @@ private def type2Sites (js : List ModuleJudgment) (p : Program) : List Site :=
 #guard type2Sites judgments (acrossRecords BundleSelection.direct) == [wrapValue]
 #guard type2Sites judgments (acrossRecords (bundle [])) == [wrapValue]
 
+-- TYPE-6 control. x's implementation record redeclares its interface's
+-- `W` with one more const parameter, and x's own TYPE-6 check reports
+-- it. The whole program's inventory then has a key for `W`'s const form,
+-- which the bundle module's input, reading only x's interface, lacks,
+-- and the two copy summaries differ there.
+private def redeclared (p : Program) : Program :=
+  let w : DeclView :=
+    { kind := .struct, name := "W", isPublic := true, modifier := .nocopy,
+      site := ⟨x.interfaceFile, 90, 99⟩ }
+  let wide : DeclView :=
+    { kind := .struct, name := "W", modifier := .nocopy, site := ⟨xImpl, 31, 50⟩,
+      header := { generics := [{ name := "n", kind := "const", ty := tyP "u64" }] } }
+  { p with
+    host := { p.host with files := p.host.files ++ [xImpl] }
+    records := (p.records.map fun (f, r) =>
+      (f, if f == x.interfaceFile then { r with items := r.items ++ [.decl w] } else r)) ++
+      [(xImpl, { items := [.decl wide] })] }
+
+#guard
+  let p := redeclared BundleSelection.direct
+  let k : DeclId × Cap := (.program x "W", .consts [false])
+  let whole := Inventory.ofProgram fixtureParams l3Fixture p
+  let own := (L3.ModuleInput.read p rootMod).inventory fixtureParams l3Fixture
+  !(type6Inventory fixtureParams l3Fixture (L3.ModuleInput.read p x).program x).isEmpty &&
+    (Kernel.keys whole).contains k && !(Kernel.keys own).contains k &&
+    Table.get (summaries copyFollow whole) k != Table.get (summaries copyFollow own) k
+
 namespace Boundaries
 
 -- The first record uses x.f as a module alias. The shadow record uses
