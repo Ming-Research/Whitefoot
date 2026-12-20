@@ -197,7 +197,7 @@ theorem Quiet.emit (m : Machine P) (s : StrandId) (ks : List EvKind)
     · intro e mem
       obtain ⟨k, hk, rfl⟩ := List.mem_map.mp mem
       exact ok k hk
-  · exact .refl _
+  · exact ⟨rfl, rfl, rfl, fun h => ⟨h, rfl⟩, .same rfl⟩
 
 theorem Quiet.mark (h : Quiet o ids m n) : Quiet o ids m (n.markHost m.trace.size) := by
   obtain ⟨es, trace, localEvents⟩ := h.trace
