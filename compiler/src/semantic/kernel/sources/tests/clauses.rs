@@ -6,9 +6,10 @@
 use super::super::super::derive::instances::Ceiling;
 use super::super::super::derive::{self, Outcome, Shortcuts};
 use super::super::super::relation::{Formed as FormedRelation, RangeClause, Read, Relation, Written};
-use super::super::derivation::One;
+use super::super::derivation::{Derivation, One};
 use super::super::obligations::{self, RecordKind};
-use super::super::Claim;
+use super::super::payloads::Disposition;
+use super::super::{Claim, Goal};
 use super::{answer_of, atom, bool_targets, entry_of, forms_of, holds, instructions, kept, point, return_point, with_sources_of};
 use crate::ir::{IrAnalysisInstruction, IrInstruction, IrProof, IrTerminator};
 use crate::semantic::kernel::state::facts::{Fact, Selected, relation_keys};
@@ -79,10 +80,101 @@ fn a_header_owes_its_range_endpoint_before_publishing_the_clause() {
                 .expect("the range header is judged");
             assert_eq!(goal.answer.outcome, if valid { Outcome::Proved } else { Outcome::Refuted });
             if !valid {
-                assert_eq!(goal.answer.payload.as_ref().expect("endpoint rejection").rule, "REL-6");
+                let payload = goal.answer.payload.as_ref().expect("endpoint rejection");
+                assert_eq!(payload.rule, "REL-6");
+                assert_eq!(payload.disposition, Disposition::Refuted);
+                assert_eq!(payload.clause.as_deref(), Some("forall bounded(k in 0_u64..a^[1_u64]): k <= k"));
+                assert_eq!(payload.first_not_derived.as_deref(), Some("1_u64 < a^.len"));
             }
             let facts = state.facts(return_point(&kept.form)).expect("body facts");
             assert_eq!(facts.iter().any(|fact| matches!(fact, Fact::Clause { .. })), valid);
+        });
+    }
+}
+
+/// [REL-6] A later, refuted upper endpoint cannot replace the first
+/// unproved subscript or its disposition.
+#[test]
+fn the_first_open_endpoint_precedes_a_refuted_one() {
+    let items = "fn inner(a: &Array<u64, 1>, i: u64) -> r: unit pure {
+  loop (
+    invariant forall bounded(k in a^[i]..a^[1_u64]): k == k
+  ) {
+    return unit;
+  }
+}
+";
+    with_sources_of(items, "inner", &mut one(), |_, _, sources| {
+        let goal = sources.draft_only.iter()
+            .find(|goal| goal.kind == obligations::DraftKind::RangeHeaderInvariant)
+            .expect("the range header is judged");
+        assert!(matches!(goal.answer.outcome, Outcome::Open { .. }), "{goal:?}");
+        let payload = goal.answer.payload.as_ref().expect("endpoint rejection");
+        assert_eq!(payload.disposition, Disposition::Unproved);
+        assert_eq!(payload.first_not_derived.as_deref(), Some("i < a^.len"));
+    });
+}
+
+/// [REL-1, REL-4] A definition's two reads cancel before the empty
+/// range is checked. The active checker gives a range postcondition no
+/// record, so pose the recorded clause at the walk's one exit.
+#[test]
+fn a_cancelled_endpoint_of_an_empty_postcondition_still_owes_its_read() {
+    let items = "fn inner(a: &Array<u64, 1>) -> r: unit pure contract {
+  define stop = a^[1_u64] - a^[1_u64];
+  ensures forall empty(k in 0_u64..stop): k == k;
+} {
+  return unit;
+}
+";
+    for (source, expected) in [(items.to_owned(), Outcome::Refuted), (items.replace("a^[1_u64]", "a^[0_u64]"), Outcome::Proved)] {
+        with_sources_of(&source, "inner", &mut one(), |kept, state, _| {
+            let written = kept.contracts.postconditions(kept.function.id).first().expect("postcondition");
+            let Ok(FormedRelation::Forall(clause)) = &written.formed else {
+                panic!("range postcondition: {written:?}");
+            };
+            let at = return_point(&kept.form);
+            let goal = Goal {
+                claim: Claim::Clause { clause: clause.clone(), at, roots: Vec::new() },
+                assuming: Vec::new(),
+            };
+            let judged = one().judge(state, at, &goal).expect("judgment").expect("supported");
+            assert_eq!(judged.outcome, expected);
+        });
+    }
+}
+
+/// [REL-3, REL-4] Both roots occur only in a cancelled lower
+/// endpoint. It is owed when the first range has a tuple, even though
+/// the second range is empty. The caller's first parameter is unrelated.
+#[test]
+fn a_cancelled_endpoint_keeps_its_call_arguments_and_scope() {
+    let items = "fn need(a: &Array<u64, 1>, index: u64) -> r: unit pure contract {
+  define start = a^[index] - a^[index];
+  requires forall empty(i in 0_u64..1_u64, k in start..0_u64): k == k;
+} {
+  return unit;
+}
+
+fn inner(other: &Array<u64, 2>, cells: &Array<u64, 1>) -> r: unit pure {
+  need(a: cells, index: 1_u64);
+  return unit;
+}
+";
+    for (source, valid) in [
+        (items.to_owned(), false),
+        (items.replace("index: 1_u64", "index: 0_u64"), true),
+        (items.replace("i in 0_u64..1_u64", "i in 0_u64..0_u64"), true),
+    ] {
+        with_sources_of(&source, "inner", &mut one(), |_, _, sources| {
+            let goal = sources.draft_only.iter()
+                .find(|goal| goal.kind == obligations::DraftKind::RangeRequirement)
+                .expect("the range requirement is judged");
+            let Claim::Clause { roots, .. } = &goal.answer.goal.claim else {
+                panic!("a range goal: {goal:?}");
+            };
+            assert_eq!(roots.len(), 2, "both actuals: {roots:?}");
+            assert_eq!(goal.answer.outcome == Outcome::Proved, valid, "{goal:?}");
         });
     }
 }
