@@ -7647,6 +7647,66 @@ private def directSliceAfterSwap (hi : Nat := 2) (overwrite : Bool := false) : L
     ((true, true, ["REF-4 at node 1"], ["function 0 node 1: what it leaves"]),
       (true, true, ["OP-4 at node 4"], ["function 0 node 4: what it leaves"]))
 
+/-- Check one row with exactly the given entry facts. -/
+private def exchangeRowRules (body : Body T) (entry : AState T) (facts : List (Query T))
+    (events : List (Ev T)) : List String :=
+  let ctx : Ctx T := { tc := cells, pr := fun _ q => facts.contains q, body, node := 0 }
+  (passEvents ctx entry events).2.map (·.rule)
+
+private def exchangeRowBody : Body T :=
+  { locals := [("a", "Array<u64>", .own), ("b", "Array<u64>", .own),
+      ("c", "Array<u64>", .own), ("s", "Array<u64>", .ref), ("x", "u64", .own),
+      ("item", "u64", .ref), ("slice", "Range<u64>", .ref)] }
+
+private def exchangeRowEntry : AState T :=
+  { live := ["a", "b", "c", "x"], holders := [{ name := "s", targets := [.path (B "a")] }] }
+
+#eval do
+  let test := fun facts => exchangeRowRules exchangeRowBody exchangeRowEntry facts
+    [.swap (B "a") (B "b"), .formRef "s" (B "c"),
+      .formRef "item" (via "s" [.index "Array<u64>" 0])]
+  expectEq "subscript through a reference rebound after exchange"
+    (test [.ltLen 0 (via "s")], test [.ltLen 0 (B "c")]) (["OP-4"], [])
+
+#eval do
+  let index := at_ "a" [.index "Array<u64>" 2]
+  let test := fun indexFirst facts => exchangeRowRules exchangeRowBody exchangeRowEntry facts
+    [.swap (B "a") (B "b"), if indexFirst then .swap index (B "x") else .swap (B "x") index]
+  expectEq "both operands of the next exchange owe their formation bounds"
+    (test true [.ltLen 2 (B "a")], test false [.ltLen 2 (B "a")], test false [.ltLen 2 (B "b")])
+    (["OP-4"], ["OP-4"], [])
+
+#eval do
+  let body : Body T := { params := [("a", "Array<u64>", .ref), ("b", "Array<u64>", .ref)],
+      locals := [("item", "u64", .ref)], row := [rowWrites "a", rowWrites "b"] }
+  let a : RPlace T := ⟨.refParam "a", []⟩
+  let b : RPlace T := ⟨.refParam "b", []⟩
+  let test := fun apart => exchangeRowRules body { entryState body with refSubjects := [] }
+    (.ltLen 0 b :: if apart then [.apart a b, .apart b a] else [])
+    [.swap (via "a") (via "b"), .formRef "item" (via "a" [.index "Array<u64>" 0])]
+  expectEq "exchange across separated reference parameters" (test true, test false) ([], ["OP-4"])
+
+#eval do
+  let a := exchangeRowEntry
+  let b := { a with holders := [{ name := "s", targets := [.path (B "b")] }] }
+  let entry := { a with holders := joinEdges [a.holders, b.holders] }
+  let test := fun intervening => exchangeRowRules exchangeRowBody entry [.le 2 2, .leLen 2 (B "c")]
+    ([.swap (via "s") (B "c")] ++ intervening ++ [.formRange "slice" (via "s") 2 2])
+  expectEq "the same joined reference receives the donor on each edge"
+    (test [], test [.formRef "s" (B "b")]) ([], ["REF-4"])
+
+#eval do
+  let body : Body T := { exchangeRowBody with
+    locals := exchangeRowBody.locals ++ [("p", "Paged<u64>", .own), ("page", "Range<u64>", .ref)] }
+  let entry := { exchangeRowEntry with live := "p" :: exchangeRowEntry.live,
+    holders := [{ name := "page", targets := [.path (at_ "p" [.page "Paged<u64>" 0])] }] }
+  let writes := [at_ "p" [.measure Layout.len], at_ "p" [.part "Paged<u64>" .next]]
+  let test := fun facts => exchangeRowRules body entry facts
+    [.swap (B "a") (B "b"), .call 1 [.ref (B "p")] writes none false,
+      .formRange "slice" (via "page") 0 1]
+  expectEq "an append preserves a page's captured length"
+    (test [.le 0 1, .leLen 1 (via "page")], test [.le 0 1, .leLen 1 (B "p")]) ([], ["REF-4"])
+
 /-- Page zero is selected through a reference rebound earlier in the row.
 The entry binding names a one-element window. -/
 def pageAfterRebind (target : String) : Lowered :=
