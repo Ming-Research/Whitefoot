@@ -794,6 +794,87 @@ def instantProgram : Program :=
 #guard !clean fixtureParams extraVariant instantProgram
 #guard reports fixtureParams extraVariant instantProgram == reports fixtureParams l3Fixture instantProgram
 
+-- TYPE-6 selects the package enum through its alias when a variant is given.
+#guard
+  let sc := NameScope.of fixtureParams l3Fixture instantProgram rootMod rootMain instantItem
+  match typeCallee sc none (here "Chosen") (some "Start") instantItem.site with
+  | .ok (some (.construct (.program m "Instant") (some "Start"))) => m == ⟨[], ["time"]⟩
+  | _ => false
+
+namespace InventoryBoundaries
+
+-- MOD-7 and TYPE-6 keep two declarations written in different records
+-- of one module, even when their nominal names coincide.
+private def redeclaration (name : String) : Program :=
+  moduleProgram [[]] [graphFile, rootIface, rootMain] { rows := [row [] []] }
+    [(rootIface, { items := [.decl { kind := .struct, name := "Shape", site := ⟨rootIface, 0, 15⟩ }] }),
+     (rootMain, { items := [.decl { kind := .enum, name, variants := ["Point"], site := mainAt 0 20 }] })]
+
+private def conflicts (p : Program) :=
+  (type6Inventory fixtureParams l3Fixture p rootMod).map fun r => (r.rule, r.site, r.payload.head?)
+
+#guard conflicts (redeclaration "Shape") == [("TYPE-6", mainAt 0 20, some "condition 4")]
+#guard (conflicts (redeclaration "Other")).isEmpty
+
+-- TYPE-6 condition 5 sees a later const from inside a paired body.
+-- A value can still take the spelling of the function itself.
+private def bodyName (name : String) : Program :=
+  let s := mainAt 30 43
+  let body := [stmt (.letE name (.atom (lit "1" "u8" s))) s,
+    retAtom (lit "0" "u8" (mainAt 51 55)) (mainAt 44 56)]
+  let sig : DeclView :=
+    { kind := .func, name := "run", header := u8Sig, doc := true, site := ⟨rootIface, 0, 44⟩ }
+  moduleProgram [[]] [graphFile, rootIface, rootMain] { rows := [row [] []] }
+    [(rootIface, { items := [.decl sig] }),
+     (rootMain, { items := [.decl (fnDef "run" rootMain 0 29 body),
+                            .decl (constItem "limit" (tyP "u8") [.num 0 "u8"] (mainAt 60 82))] })]
+
+#guard conflicts (bodyName "limit") == [("TYPE-6", mainAt 30 43, some "condition 5")]
+#guard (conflicts (bodyName "run")).isEmpty
+
+-- MOD-11 distinguishes the host directory "a, b" from its sibling's
+-- subdirectory a/b. MOD-15 must compare the resolved parameter types.
+private def own : ModId := ⟨["a, b"], []⟩
+private def other : ModId := ⟨["a", "b"], []⟩
+private def impl : FileId := (own.pkg, "run.wf")
+private def foreignType : Path := ⟨.ident "lib", ["T"]⟩
+
+private def signaturePair (q : Path) : Program :=
+  let g : GraphRecord :=
+    { bindings := [{ name := "lib", location := "../a/b", site := default }],
+      rows := [row [] [⟨.ident "lib", []⟩]] }
+  let host : Modules.Host :=
+    { dirs := [[], own.pkg, ["a"], other.pkg],
+      files := [(own.pkg, "modules.wfg"), (other.pkg, "modules.wfg"),
+                own.interfaceFile, other.interfaceFile, impl] }
+  let shape (m : ModId) : ItemView :=
+    .decl { kind := .struct, name := "T", isPublic := true, site := ⟨m.interfaceFile, 0, 18⟩ }
+  let header (t : Path) : Sig := { u8Sig with params := [{ name := "x", ty := [.name t 0] }] }
+  let decl : DeclView :=
+    { kind := .func, name := "run", doc := true, header := header (here "T"), site := ⟨own.interfaceFile, 20, 70⟩ }
+  let body := [retAtom (lit "0" "u8" ⟨impl, 50, 54⟩) ⟨impl, 43, 55⟩]
+  let defn : RecordView :=
+    { items := [.decl (fnDef "run" impl 0 40 body (header q))], uses := [sigUse impl q 10 16] }
+  { main := .graph own.pkg, stdRoot := stdDir, host,
+    graphs := [(own.pkg, g), (other.pkg, { rows := [row [] []] })],
+    records := [(own.interfaceFile, { items := [shape own, .decl decl] }),
+                (other.interfaceFile, { items := [shape other] }),
+                (impl, defn)] }
+
+#guard
+  let p := signaturePair foreignType
+  p.unitModules == [own, other] &&
+    match resolvePath fixtureParams p own impl .typeName foreignType with
+    | some (.decl (.decl m "T") _) => m == other
+    | _ => false
+#guard (mod15 fixtureParams (signaturePair (pkgP ["T"])) own).isEmpty
+#guard
+  match mod15 fixtureParams (signaturePair foreignType) own with
+  | [r] => r.rule == "MOD-15" && r.site == ⟨impl, 0, 40⟩ && r.payload == ["parameter 1"]
+  | _ => false
+
+end InventoryBoundaries
+
 /-- GRAM-2 takes a full targ at a group introduction. Compare the complete
 spelling of the outer argument with the single binder field of the view.
 Keep a failed derivation distinct from a failed format check. -/
