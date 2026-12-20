@@ -23,11 +23,6 @@ def key (sc : NameScope) : Key := ⟨sc.m, sc.f, sc.d⟩
 def Key.scope (k : Key) (sc : NameScope) : NameScope :=
   NameScope.of sc.pr sc.l3 sc.p k.m k.f k.d
 
-/-- A record belongs either to the bundle or to a module whose package
-is a prefix of the directory. Count all splits even on an unverified graph. -/
-def bound (p : Modules.Program) : Nat :=
-  (p.records.map fun (f, v) => (f.1.length + 2) * v.decls.length).sum
-
 /-! ## A finite cover independent of graph validity -/
 
 private def homes (p : Modules.Program) (f : FileId) : List ModId :=
@@ -91,9 +86,10 @@ private theorem stored {rs : List (FileId × Modules.RecordView)} {f : FileId}
     · have ne : (f == g) = false := by simp [eq]
       exact List.mem_cons_of_mem _ (ih (by simpa only [List.lookup, ne] using h))
 
-theorem source_key {sc src : NameScope} {r : DeclRef} {b : DeclView}
-    (h : scopeOf sc r b = some src) :
-    src.d = b ∧ (key src).scope sc = src ∧ key src ∈ keys sc.p := by
+variable {sc src : NameScope} {r : DeclRef} {b : DeclView}
+
+private theorem source_keys (h : scopeOf sc r b = some src) :
+    src.d = b ∧ (key src).scope sc = src ∧ key src ∈ keys sc.p ∧ r = .decl src.m b.name := by
   obtain ⟨⟨m, f⟩, found, rfl⟩ := Option.map_eq_some_iff.mp h
   refine ⟨rfl, rfl, ?_⟩
   cases r with
@@ -107,6 +103,7 @@ theorem source_key {sc src : NameScope} {r : DeclRef} {b : DeclView}
     simp only [Bool.and_eq_true, decide_eq_true_eq] at same
     have he : d = b := same.2
     subst d
+    refine ⟨?_, congrArg (DeclRef.decl m) (eq_of_beq same.1).symm⟩
     unfold Modules.Program.view at hd
     cases hv : sc.p.records.lookup f with
     | none =>
@@ -117,5 +114,22 @@ theorem source_key {sc src : NameScope} {r : DeclRef} {b : DeclView}
       unfold keys
       exact List.mem_flatMap.mpr ⟨(f, v), stored hv,
         List.mem_flatMap.mpr ⟨m, home (List.mem_of_find?_eq_some hg), List.mem_map.mpr ⟨b, hd, rfl⟩⟩⟩
+
+theorem source_key (h : scopeOf sc r b = some src) :
+    src.d = b ∧ (key src).scope sc = src ∧ key src ∈ keys sc.p := by
+  obtain ⟨hd, hs, mem, _⟩ := source_keys h
+  exact ⟨hd, hs, mem⟩
+
+/-- The checker keys both binding memos by reference and declaration.
+Projecting the cover can repeat a key without losing any lookup. -/
+def bindingKeys (p : Modules.Program) : List BindingKey :=
+  (keys p).map fun k => ⟨.decl k.m k.d.name, k.d⟩
+
+theorem bindingKeys_length (p : Modules.Program) : (bindingKeys p).length = bound p := by
+  rw [bindingKeys, List.length_map, key_count]
+
+theorem bindingKeys_mem (h : scopeOf sc r b = some src) : BindingKey.mk r b ∈ bindingKeys sc.p := by
+  obtain ⟨hd, _, mem, ref⟩ := source_keys h
+  exact List.mem_map.mpr ⟨key src, mem, by simp only [key, hd, ref]⟩
 
 end Kernel.L3.FullArguments
