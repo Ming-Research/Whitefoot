@@ -133,6 +133,7 @@ def actualCells (inv : Inventory) (lengths : Owned → Option (List Nat)) : Type
     fields := fieldTypes inv
     variants := payloadTypes inv
     elem := slotType inv
+    canHoldElements := fun t => !hasZeroElementCapacity inv t
     keyed := fun t => (rowOf inv t).parts == .entriesOwned
     keySet := fun t => (rowOf inv t).measures.contains .bytesBounded
     entryView := fun t => if (rowOf inv t).parts == .entriesReached then slotType inv t else none

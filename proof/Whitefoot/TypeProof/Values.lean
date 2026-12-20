@@ -39,7 +39,8 @@ private theorem fields_held {d : DeclId} {cs : List CArg} {decl : Decl} {fs : Li
   have steps : holdingStepTys inv (.named d ts cs) =
       decl.allFields.map (fun f => f.ty.subst ts cs) := by
     rcases row with r | r <;>
-      simp [holdingStepTys, ownedStepTys, r, partsStepTys, declFieldTys, Inventory.declOf, lookup]
+      simp [holdingStepTys, hasZeroElementCapacity, ownedStepTys, r, partsStepTys,
+        declFieldTys, Inventory.declOf, lookup]
   rw [steps]
   intro u hu
   obtain ⟨f, hf, rfl⟩ := List.mem_map.mp hu

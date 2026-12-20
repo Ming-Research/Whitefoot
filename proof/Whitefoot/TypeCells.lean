@@ -48,14 +48,15 @@ inductive DropStatus where
 
 /-- The cells of a type's row that chapter 7 reads, over a description of
 types `Ty`. `fields` are a struct's field types in declaration order and
-`variants` an enum's payload field types for each variant; `elem` is a
+`variants` an enum's payload field types for each variant. `elem` is a
 storage shape's element type or the entry type reached through a map
-or its entries view. `window` says whether the row gives both `len`
-and `cap` [WIN-1]; `handle` says whether a value of the type names an object,
-whose state is a root of its own [OWN-15]; `primitive` says whether a place of
-the type has no place under it [TYPE-1]; `releaseAction` says whether the
-type's own release action does work, apart from its owned parts: ending a
-handle or freeing an allocation [STOR-3]. `word` is the type of a descriptor
+or its entries view. For owned elements, `canHoldElements` says whether
+the type's capacity permits any to be present. `window` says whether the
+row gives both `len` and `cap` [WIN-1]. `handle` says whether a value of
+the type names an object whose state is a root of its own [OWN-15].
+`primitive` says whether a place of the type has no place under it [TYPE-1].
+`releaseAction` says whether the type's own release ends a handle or frees
+an allocation [STOR-3]. `word` is the type of a descriptor
 word. `segmentExtent` gives, from a run of segments' value, the logical offsets
 from boundary `i` to boundary `i + 1` [OP-4], and `segmented` says whether the
 type is such a run, whose Subscript value is `segment offset`, so that a segment
@@ -81,6 +82,7 @@ structure TypeCells (Ty : Type) where
   releaseAction : Ty → Bool
   word : Ty
   state : Ty → Option Ty := fun _ => none
+  canHoldElements : Ty → Bool := fun _ => true
   /-- A map owns its keyed slots. An Entries reference reaches the slots of
   the map it was formed from without owning them. -/
   keyed : Ty → Bool := fun _ => false
