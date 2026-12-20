@@ -200,8 +200,8 @@ They are outside `SourceFormat`: GRAM-2's `fn_decl` has no members, and
 
 set_option maxRecDepth 4096 in
 example : ¬ SourceFormat p := fun fmt => by
-  have mem : declaration [member] ∈ (p.view rootIface).decls := by decide +kernel
-  have bad := fmt.kinds rootIface _ mem
+  have decls : (p.view rootIface).decls = [declaration [member]] := by decide +kernel
+  have bad := fmt.kinds rootIface (declaration [member]) (by rw [decls]; exact List.mem_singleton_self _)
   revert bad
   decide +kernel
 
@@ -326,10 +326,6 @@ private theorem formatOK : SourceFormat p := by
 private def typed := p.typed fixtureParams l3Fixture
 private def judgments := chapter6Judgments fixtureParams l3Fixture
 
-#eval (moduleStaged fixtureParams l3Fixture typed.untyped rootMod).map (·.2)
-#eval (tagged (chapter5Judgments fixtureParams) typed rootMod).map (·.2)
-#eval type6Inventory fixtureParams l3Fixture typed.untyped rootMod
-#eval scopes.map fun (sc, sb) => (constQuestions sc [.lit 0, .lit 1], constQuestions sb [.lit 0, .lit 1])
 #guard (moduleStaged fixtureParams l3Fixture typed.untyped rootMod).isEmpty
 
 private def selectedModules :=
@@ -382,7 +378,11 @@ private theorem not_boundaryConstsQuiet (sem : SemanticQuiet) : ¬ BoundaryConst
   have scope : ScopeOf fixtureParams l3Fixture p ref sc := by
     refine ⟨rootMod, by rw [onlyModule]; exact List.mem_singleton_self _, rootMain,
       implementation, ?_, .inl rfl, rfl, rfl⟩
-    decide +kernel
+    have decls : moduleDecls p rootMod =
+        [(rootIface, declaration), (rootIface, iface), (rootIface, bind), (rootMain, implementation)] := by
+      decide +kernel
+    rw [decls]
+    exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))
   have defined : Defined fixtureParams l3Fixture p ref sc := by
     refine ⟨rootMod, rootMain, implementation, ?_, rfl⟩
     have impl : p.implRecords rootMod = [rootMain] := by decide +kernel
