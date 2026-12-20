@@ -53,8 +53,8 @@ def atomOf : Ty → Option Argument
 
 abbrev FullReader := NameScope → Point → Site → List Modules.TyW → Option (List Argument)
 
-/-- A reference contributes the applications in its referent. Resolve
-the prelude Run before stripping its wrapper. -/
+/-- External prelude signatures write a single element directly.
+Source declarations can abbreviate the list with groups. -/
 def referentBody (sc : NameScope) (pt : Point) (s : Site) (w : Modules.TyW) : Modules.TyW :=
   match w with
   | .run :: rest => rest
@@ -63,6 +63,21 @@ def referentBody (sc : NameScope) (pt : Point) (s : Site) (w : Modules.TyW) : Mo
     | .ok (.target (.prelude "Run" _) _) => rest
     | _ => w
   | _ => w
+
+/-- Remove only a reference wrapper. FN-2 counts expanded positions,
+so the one element of Run can have empty groups on either side.
+A short prefix or an extra tail retains the unreadable wrapper. -/
+def referentItems (sc : NameScope) (pt : Point) (s : Site) (w : Modules.TyW) : List Modules.TyW :=
+  match w with
+  | .run :: rest => [rest]
+  | .name q k :: rest =>
+    match lookup sc (typeNameUse q pt s) with
+    | .ok (.target (.prelude "Run" _) _) =>
+      match takeItems (rest.length + 1) k rest with
+      | some (items, []) => items
+      | _ => [w]
+    | _ => [w]
+  | _ => [w]
 
 def memberRoot (d : Modules.DeclView) (mi pi : Nat) : Nat :=
   d.constHeaderPrefix.length + (formalTypes d).length +
@@ -311,7 +326,7 @@ def calls (sc : NameScope) : List (Site × Argument) :=
   sc.d.writtenCalls.flatMap fun ic => atSite ic.2.site (targets read sc ic.1 ic.2)
 
 def items (sc : NameScope) (pt : Point) (s : Site) (w : TyW) : List Argument :=
-  through (read sc pt s [referentBody sc pt s w]) id
+  through (read sc pt s (referentItems sc pt s w)) id
 
 def written (sc : NameScope) : List (Site × Argument) :=
   let ws := expansionItems sc.d ++ sc.d.entries.map fun e => (none, entryItem e, e.site)

@@ -128,7 +128,7 @@ L3's module verdict proof supplies the scope proof with the original program's T
 - rejected: an agent proposed proving the transfer of placement reports in the scope work; the architect rejected it for the owner, because that would repeat the module selection proof.
 
 ### decision l3-scope-takes-raw-exchange-operand-types
-L3's scope proof takes the types of raw exchange operands as an open shared statement, for the argument expansion proofs to prove.
+L3's argument expansion proof supplies the scope proof with the types of raw exchange operands from the written callback paths and the module verdicts.
 - rejected: an agent proposed proving in the scope work that raw exchange arguments correspond to their expanded arguments; the architect rejected it for the owner, because that correspondence belongs to the argument expansion proofs and would add an estimated 600 to 1200 lines here.
 
 ### decision l3-successful-roots-are-proved-in-seven-parts

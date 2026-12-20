@@ -217,6 +217,9 @@ ModuleInputReportSources L3 open
 # LookupExtendsResolve, InventoryConditionsGiveOnce and Modules.AcceptedGraphAcyclic.
 BindingCycleChecks L3 open
 ApplicationReportChecks L3 open
+# #1418 TypeProof/ArgumentWitnesses.lean gives argumentExpansionExists_of
+# from BindingCycleChecks and ApplicationReportChecks. The four witnesses
+# include both ordered lists at each written call.
 ArgumentExpansionExists L3 open
 ArgumentKindsAndScope L3 open
 ArgumentNumbering L3 proved argumentNumbering
@@ -235,6 +238,9 @@ ConstArgumentSources L3 proved constArgumentSources
 # #1379 TypeProof/ConstApplications.lean joins the three declaration
 # statements in constApplicationSources_of_parts for #1342.
 ConstApplicationExpansions L3 open
+# #1418 parameterHeadExpansions_of has the same premises as
+# argumentExpansionExists_of. It supplies the children omitted by Expands.atom.
+ParameterHeadExpansions L3 open
 # #1384 TypeProof/ConstPositions.lean uses ConstArgumentSources and
 # ModuleReportSources. The proof needs no open chapter premise.
 ConstApplicationPositions L3 proved constApplicationPositions
@@ -287,11 +293,10 @@ ModuleVerdictSources L3 open
 # #1270 TypeProof/ScopeTypes.lean, piece 11's part 5. scopeTypeSources_of
 # gives ScopeTypeSources from ExpandedArguments, LookupUnique, LookupByRoleOnly,
 # LookupExtendsResolve, PlacementDecides, ConstArgumentSources, InventorySources,
-# ModuleReportSources, ModuleVerdictSources and RawExchangeSources. Open until
-# composition.
+# ModuleReportSources and ModuleVerdictSources. Open until composition.
 ScopeTypeSources L3 open
-# The written type of each raw exchange argument, a TYPE-9 question since
-# #1272, lies in its declaration's domain. Open for the argument expansion.
+# #1418 TypeProof/ArgumentTraces.lean gives rawExchangeSources_of from
+# ExpandedArguments and ModuleVerdictSources, both inputs of the scope proof.
 RawExchangeSources L3 open
 
 # #1271, piece 11's part 6: ViewOf
