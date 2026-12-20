@@ -1533,7 +1533,8 @@ theorem select_source [DecidableEq Ty] (st : AState Ty) (p : RPlace Ty) (v : Nat
     (unique : (bs.map Prod.fst).Nodup) (h : Holder Ty)
     (member : h ∈ (selectRef st p v bs).holders) (name : h.name ∈ bs.map Prod.fst) :
     ∃ i, bs.find? (·.1 == h.name) = some (h.name, i) ∧
-      h.targets = (resolve st p).map (·.extend [.payload v i]) := by
+      h.targets = (resolve st p).map (·.extend [.payload v i]) ∧
+      h.dependencies = dependenciesOf st (p.extend [.payload v i]) := by
   let put := fun (s : AState Ty) (b : String × Nat) =>
     let step := [.payload v b.2]
     s.bindRef b.1 ((resolve st p).map (·.extend step)) (lengthSubjects st (p.extend step))
@@ -1553,7 +1554,8 @@ theorem select_source [DecidableEq Ty] (st : AState Ty) (p : RPlace Ty) (v : Nat
       · exact (hn.1 rfl).elim
   suffices ∀ init, h ∈ (bs.foldl put init).holders →
       ∃ i, bs.find? (·.1 == h.name) = some (h.name, i) ∧
-        h.targets = (resolve st p).map (·.extend [.payload v i]) from this st member
+        h.targets = (resolve st p).map (·.extend [.payload v i]) ∧
+        h.dependencies = dependenciesOf st (p.extend [.payload v i]) from this st member
   clear member
   intro init member
   induction bs generalizing init with
@@ -1566,7 +1568,7 @@ theorem select_source [DecidableEq Ty] (st : AState Ty) (p : RPlace Ty) (v : Nat
     · subst x
       have hh := untouched bs (put init (h.name, i)) unique.1 member
       simp [put, AState.bindRef] at hh
-      exact ⟨i, by simp, congrArg Holder.targets hh⟩
+      exact ⟨i, by simp, congrArg Holder.targets hh, congrArg Holder.dependencies hh⟩
     · have rest : h.name ∈ bs.map Prod.fst := name.resolve_left (Ne.symm hx)
       obtain ⟨j, hj, hts⟩ := ih (init := put init (x, i)) unique.2 rest member
       exact ⟨j, by simp [hx, hj], hts⟩

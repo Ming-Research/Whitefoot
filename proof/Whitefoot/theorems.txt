@@ -428,6 +428,7 @@ RowPrefixCorrespondence L4 proved rowPrefixCorrespondence
 # RowPopShares covers the consumption and length write of an end take.
 FramesDistinct L4 open
 RowBindingShares L4 proved RowBinding.rowBindingShares
+RowBinding.BindingSelectors L4 proved RowBinding.bindingSelectors
 RowEditWalk L4 proved RowEdit.rowEditWalk
 RowEditShares L4 proved RowEditAccess.rowEditShares
 RowPopShares L4 open
@@ -481,6 +482,7 @@ CreateStepAgrees L4 open
 # #926 OwnProofs/Joins.lean
 StartAgrees L4 proved startAgrees
 EdgeKeepsAgreement L4 proved edgeKeepsAgreement
+EdgeKeepsSelectors L4 proved edgeKeepsSelectors
 
 # #1070 OwnProofs/ExitHistory.lean (statements in OwnProofs/ExitFacts.lean)
 ExitStackOrigins L4 open

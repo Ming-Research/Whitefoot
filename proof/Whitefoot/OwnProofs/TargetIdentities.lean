@@ -654,7 +654,7 @@ theorem Transfer.shares {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val va
         unfold v
         rw [locHolds_atHeader, known_header]
         exact hh
-      obtain ⟨u, hu, _, sel⟩ := ht (stable_known tc v store rootTy act ts held.base (t := (k, x.name)))
+      obtain ⟨u, hu, _, sel⟩ := ht.1 (stable_known tc v store rootTy act ts held.base (t := (k, x.name)))
         ⟨l.atHeader k y.name, conv, resolved_atHeader hd, kept⟩
       have located := layouts x hx hv hm ⟨v, by
         simp only [holderLocated, he, hts]
@@ -675,7 +675,7 @@ theorem Transfer.shares {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val va
         intro u p hu root pre
         exact ⟨stable_known tc val store rootTy act ts held.base (t := (k, x.name)) hu.1 root pre,
           fun hne => (hne rfl).elim⟩
-      obtain ⟨u, hu, ⟨_, hh'⟩, hb'⟩ := ht keep
+      obtain ⟨u, hu, ⟨_, hh'⟩, hb'⟩ := ht.1 keep
         ⟨l, hl, ⟨hd, hh⟩, readsAway hb⟩
       have hval := (hc x hx hv).2 hm u hu
       have syms : ∀ i ∈ u.known.steps.flatMap StepR.syms, val' i = val i :=

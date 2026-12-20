@@ -22,19 +22,30 @@ private theorem distinct_binders {bs : List (String × Nat)} (hf : fieldBindersF
   of_decide_eq_true (Bool.and_eq_true_iff.mp hf).1
 
 omit [DecidableEq Ty] in
-private theorem bind_targets {a : AState Ty} {name : String} {ls : List (Loc Ty)}
+private theorem bind_paths {a : AState Ty} {name : String} {ls : List (Loc Ty)}
     {subjects : List (Loc Ty × RPlace Ty)} {deps : List (SelectionDep Ty)}
     {h : Holder Ty} (hm : h ∈ (a.bindRef name ls subjects deps).holders) (hn : h.name = name) :
-    h.targets = ls := by
+    h.targets = ls ∧ h.dependencies = deps := by
   simp only [AState.bindRef, List.mem_append, List.mem_filter, List.mem_singleton] at hm
   rcases hm with ⟨_, other⟩ | rfl
   · simp [hn] at other
-  · rfl
+  · exact ⟨rfl, rfl⟩
 
 omit [DecidableEq Ty] in
 private theorem extend_append (l : Loc Ty) (xs ys : List (StepR Ty)) :
     (l.extend xs).extend ys = l.extend (xs ++ ys) := by
   cases l <;> simp [Loc.extend, RPlace.extend, List.append_assoc]
+
+/-- A projection retains its source dependencies. A set selection also
+pairs every possible target with the selecting path and its own
+dependencies, in the same state as the source. -/
+private def KeepsSources (a : AState Ty) (p : RPlace Ty) (e : Ev Ty) (h : Holder Ty) : Prop :=
+  (∀ d ∈ dependenciesOf a p, d ∈ h.dependencies) ∧
+    match e with
+    | .formEntries _ _ keys _ =>
+      ∀ t ∈ h.targets, ∀ l, l ∈ resolve a keys ∨ (∃ d ∈ dependenciesOf a keys, d.selector = l) →
+        SelectionDep.mk t l ∈ h.dependencies
+    | _ => True
 
 /-- The static output names exactly the locations of the written source
 in the incoming state. The successful check also gives a valid source
@@ -44,7 +55,8 @@ private theorem formed_source {c : Ctx Ty} {a : AState Ty} {e : Ev Ty}
     (typed : evTyped c.tc prog fn c.body e = true) (formed : e.referentFormed c = true)
     (clean : (evStep c a e).2 = []) (hm : h ∈ (evStep c a e).1.holders)
     (hn : h.name ∈ e.boundRefs) (hp : e.formedPlace c h.name = some p) :
-    h.targets = resolve a p ∧ FirstEvent.Ready c a p ∧ .deref ∉ (writtenSteps c p).2 := by
+    KeepsSources a p e h ∧ h.targets = resolve a p ∧ FirstEvent.Ready c a p ∧
+      .deref ∉ (writtenSteps c p).2 := by
   have extended {q : RPlace Ty} {step : StepR Ty} (nd : step ≠ .deref)
       (hform : !(writtenSteps c q).2.contains .deref = true) :
       .deref ∉ (writtenSteps c (q.extend [step])).2 := by
@@ -69,7 +81,9 @@ private theorem formed_source {c : Ctx Ty} {a : AState Ty} {e : Ev Ty}
     | some _ => simp [check] at clean
     | none =>
       rw [check] at hm
-      exact ⟨bind_targets hm eq, FirstEvent.formation check, by simpa [Ev.referentFormed] using formed⟩
+      obtain ⟨targets, deps⟩ := bind_paths hm eq
+      exact ⟨⟨fun d hd => deps.symm ▸ hd, trivial⟩, targets, FirstEvent.formation check,
+        by simpa [Ev.referentFormed] using formed⟩
   | formRange name base lo hi =>
     have eq : h.name = name := by simpa [Ev.boundRefs] using hn
     cases ht : c.body.placeTy c.tc base with
@@ -82,7 +96,8 @@ private theorem formed_source {c : Ctx Ty} {a : AState Ty} {e : Ev Ty}
       | some _ => simp [check] at clean
       | none =>
         rw [check] at hm
-        exact ⟨bind_targets hm eq, FirstEvent.formation check,
+        obtain ⟨targets, deps⟩ := bind_paths hm eq
+        exact ⟨⟨fun d hd => deps.symm ▸ hd, trivial⟩, targets, FirstEvent.formation check,
           extended (by simp) (by simpa [Ev.referentFormed] using formed)⟩
   | formEntries name m keys i =>
     have eq : h.name = name := by simpa [Ev.boundRefs] using hn
@@ -101,8 +116,20 @@ private theorem formed_source {c : Ctx Ty} {a : AState Ty} {e : Ev Ty}
       | none =>
         simp only [check, checkKeys, AState.bindEntries] at hm
         have ready := FirstEvent.formation check
-        refine ⟨?_, ⟨?_, ?_⟩, extended (by simp) mapFormed⟩
-        · rw [bind_targets hm eq]
+        obtain ⟨targets, deps⟩ := bind_paths hm eq
+        refine ⟨⟨?_, ?_⟩, ?_, ⟨?_, ?_⟩, extended (by simp) mapFormed⟩
+        · intro d hd
+          rw [deps]
+          exact List.mem_eraseDups.mpr (List.mem_append.mpr (.inl hd))
+        · intro t ht l hl
+          rw [targets] at ht
+          rw [deps]
+          refine List.mem_eraseDups.mpr (List.mem_append.mpr (.inr
+            (List.mem_flatMap.mpr ⟨t, ht, List.mem_map.mpr ⟨l, ?_, rfl⟩⟩)))
+          rcases hl with hl | ⟨d, hd, rfl⟩
+          · exact List.mem_append.mpr (.inl hl)
+          · exact List.mem_append.mpr (.inr (List.mem_map.mpr ⟨d, hd, rfl⟩))
+        · rw [targets]
           rcases m with ⟨root, steps⟩
           cases root with
           | binding x =>
@@ -133,11 +160,12 @@ private theorem formed_source {c : Ctx Ty} {a : AState Ty} {e : Ev Ty}
     | some _ => simp [check] at clean
     | none =>
       rw [check] at hm
-      obtain ⟨i, pick, targets⟩ := RowEdit.select_source a q tag bs unique h hm hn
+      obtain ⟨i, pick, targets, deps⟩ := RowEdit.select_source a q tag bs unique h hm hn
       have ep : q.extend [.payload tag i] = p := by simpa [Ev.formedPlace, pick] using hp
       subst p
       have read := FirstEvent.access check
-      refine ⟨?_, ⟨?_, ?_⟩, extended (by simp) (by simpa [Ev.referentFormed] using formed)⟩
+      refine ⟨⟨fun d hd => deps.symm ▸ hd, trivial⟩, ?_, ⟨?_, ?_⟩, extended (by simp)
+        (by simpa [Ev.referentFormed] using formed)⟩
       · rw [targets]
         rcases q with ⟨root, steps⟩
         cases root with
@@ -162,6 +190,71 @@ private theorem formed_source {c : Ctx Ty} {a : AState Ty} {e : Ev Ty}
         apply read.2 x
         simpa only [FirstEvent.owner_extend _ _ _ (by simp : .deref ∉ ([.payload tag i] : List (StepR Ty)))] using hx
   | _ => simp [Ev.boundRefs] at hn
+
+/-- The concrete sets a binder captures have witnesses in the new holder
+whenever its operands did. A parameter may carry an additional set in
+its entry binding. Selecting entries also brings in the set operand's
+own place, even when the selection contains no entries. -/
+def BindingSelectors : Prop :=
+  ∀ (T : Type) [DecidableEq T] (c : Ctx T) (s : CaptureState T) (e : Ev T)
+    (h : Holder T) (p : RPlace T) (prog : Program T) (fn : Nat) (val : Valuation)
+    (entry now : Store) (act : ActId),
+    evTyped c.tc prog fn c.body e = true → e.referentFormed c = true →
+    (evStep c s.input e).2 = [] → h ∈ (evStep c s.input e).1.holders →
+    h.name ∈ e.boundRefs → e.formedPlace c h.name = some p → h.targets ≠ [] →
+    let prior := pathSelectors now act (fun r => (s.rev.find? (·.name == r)).map (·.selectors))
+    let fromPath := fun a => argSelectorsMatch c.tc val entry now act s.input a (prior a) = true
+    let selects := fun q (l : Loc T) =>
+      argLocHolds c.tc val (formationStore entry now act l.known.root) act l [q] none = true
+    fromPath p →
+    (match e with
+    | .formEntries _ _ keys _ => fromPath keys ∧
+        ∀ q, resolveFormation c val now act s.refs keys = some (.one q) →
+          ∃ l ∈ resolve s.input keys, selects q l
+    | _ => True) →
+    ∀ q ∈ captureSelectors c val act s (some now) e h.name,
+      (∃ t ∈ h.targets, inheritedSelector entry act q t.root = true) ∨
+      ∃ d ∈ h.dependencies, inheritedSelector entry act q d.selector.root = true ∨ selects q d.selector
+
+theorem bindingSelectors : BindingSelectors := by
+  intro T dec c s e h p prog fn val entry now act typed formed clean member bound place nonempty
+  intro prior fromPath selects source other q hq
+  obtain ⟨keep, targets, _⟩ := formed_source typed formed clean member bound place
+  have inherited : q ∈ prior p →
+      (∃ t ∈ h.targets, inheritedSelector entry act q t.root = true) ∨
+      ∃ d ∈ h.dependencies, inheritedSelector entry act q d.selector.root = true ∨ selects q d.selector := by
+    intro hq'
+    rcases Bool.or_eq_true_iff.mp (List.all_eq_true.mp source q hq') with first | rest
+    · obtain ⟨t, ht, yes⟩ := List.any_eq_true.mp first
+      exact .inl ⟨t, targets.symm ▸ ht, yes⟩
+    · obtain ⟨d, hd, yes⟩ := List.any_eq_true.mp rest
+      exact .inr ⟨d, keep.1 d hd, Bool.or_eq_true_iff.mp yes⟩
+  simp only [captureSelectors, place] at hq
+  cases e <;> try exact inherited hq
+  case formEntries r m keys i =>
+    obtain ⟨t, ht⟩ := List.exists_mem_of_ne_nil _ nonempty
+    obtain ⟨fromKeys, selected⟩ := other
+    cases hk : resolveFormation c val now act s.refs keys with
+    | none => simp [hk] at hq
+    | some sel =>
+      cases sel with
+      | elems => simp [hk] at hq
+      | one set =>
+        change q ∈ (match resolveFormation c val now act s.refs keys with
+          | some (.one k) => prior p ++ prior keys ++ [k]
+          | _ => []) at hq
+        rw [hk] at hq
+        rcases List.mem_append.mp hq with old | fresh
+        · rcases List.mem_append.mp old with mapSource | keySource
+          · exact inherited mapSource
+          rcases Bool.or_eq_true_iff.mp (List.all_eq_true.mp fromKeys q keySource) with first | rest
+          · obtain ⟨l, hl, yes⟩ := List.any_eq_true.mp first
+            exact .inr ⟨⟨t, l⟩, keep.2 t ht l (.inl hl), .inl yes⟩
+          · obtain ⟨d, hd, yes⟩ := List.any_eq_true.mp rest
+            exact .inr ⟨⟨t, d.selector⟩, keep.2 t ht _ (.inr ⟨d, hd, rfl⟩), Bool.or_eq_true_iff.mp yes⟩
+        · obtain rfl := List.mem_singleton.mp fresh
+          obtain ⟨l, hl, yes⟩ := selected _ hk
+          exact .inr ⟨⟨t, l⟩, keep.2 t ht l (.inl hl), .inr yes⟩
 
 private theorem capture_targets (sel : Sel) (ks : List Place) : (sel.capture ks).targets = some sel.places := by
   cases sel <;> rfl
@@ -1431,8 +1524,8 @@ private theorem binding_ready {pre post : List (Ev Ty)} {e : Ev Ty} {holder : Ho
   have he : e ∈ d.node.evs := by simp [split]
   have typed : evTyped d.context.tc d.R.prog d.fn d.context.body e = true :=
     (callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atNode) he).1
-  exact formed_source (c := d.context) (a := (d.captures pre).input) typed (event_formed (d := d) he)
-    (event_clean (d := d) split) member bound place
+  exact (formed_source (c := d.context) (a := (d.captures pre).input) typed (event_formed (d := d) he)
+    (event_clean (d := d) split) member bound place).2
 
 /-- One location of the source in the incoming state, typed there. -/
 private theorem binding_location {pre : List (Ev Ty)} {e : Ev Ty} {s : Store} {prior : List RowEvent}

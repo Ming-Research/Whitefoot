@@ -826,24 +826,32 @@ def contribute (tgt : Nat × String) (cur : List (Loc Ty)) (l : Loc Ty) : List (
   let cov : Loc Ty := .cover ⟨r, pre⟩ tgt []
   if same == [cov] then cur else cur.filter (·.root != r) ++ [cov]
 
+/-- The location a group with common roots retains for one side of
+a target and selector pair. -/
+def summarizePart (t : Nat × String) (same : List (Loc Ty)) (loc : Loc Ty) : Loc Ty :=
+  if same.isEmpty then loc.asOwn t
+  else if same.all (· == loc) then loc
+  else
+    let pre := same.foldl (fun p x => commonPrefix p x.known.steps) loc.known.steps
+    .cover ⟨loc.root, pre⟩ t []
+
+def SelectionDep.matchesRoots (d x : SelectionDep Ty) : Bool :=
+  x.target.root == d.target.root && x.selector.root == d.selector.root
+
+def SelectionDep.summary (d : SelectionDep Ty) (h : Nat) (name : String)
+    (same : List (SelectionDep Ty)) : SelectionDep Ty :=
+  ⟨summarizePart (h, name) (same.map (·.target)) d.target,
+    summarizePart (h, "$keys" ++ name) (same.map (·.selector)) d.selector⟩
+
 /-- Backedges contribute to a pair of roots at a time. Shorten a target's
 and its selector's common prefixes independently, keeping the pair together.
 As for targets, an unchanged cover stays in its original position. -/
 def contributeDep (h : Nat) (name : String) (cur : List (SelectionDep Ty))
     (d : SelectionDep Ty) : List (SelectionDep Ty) :=
   if cur.contains d then cur else
-  let matchesRoots := fun x : SelectionDep Ty =>
-    x.target.root == d.target.root && x.selector.root == d.selector.root
-  let same := cur.filter matchesRoots
-  let summarize := fun (get : SelectionDep Ty → Loc Ty) (owner : String) =>
-    let loc := get d
-    if same.isEmpty then loc.asOwn (h, owner)
-    else if same.all (fun x => get x == loc) then loc
-    else
-      let pre := same.foldl (fun p x => commonPrefix p (get x).known.steps) loc.known.steps
-      Loc.cover ⟨loc.root, pre⟩ (h, owner) []
-  let pair := SelectionDep.mk (summarize (·.target) name) (summarize (·.selector) ("$keys" ++ name))
-  if same == [pair] then cur else cur.filter (fun x => !matchesRoots x) ++ [pair]
+  let same := cur.filter d.matchesRoots
+  let pair := d.summary h name same
+  if same == [pair] then cur else cur.filter (fun x => !d.matchesRoots x) ++ [pair]
 
 /-- The contribution of one backedge to one holder's summary. -/
 def addBack (g : Holder Ty) (h : Nat) (acc : Holder Ty) (s : AState Ty) : Holder Ty :=
