@@ -2148,6 +2148,31 @@ theorem launch (restrict : MemberFactsRestrict) (places : MemberPlacesStable)
   · intro o p
     rw [left.counts, right.counts, counts o p]
 
+/-- The isolated launch keeps the starter's member flag and the binding its
+result goes to. -/
+theorem launchRecord (restrict : MemberFactsRestrict) (places : MemberPlacesStable)
+    (facts : MemberFacts c env J V den T m)
+    (wait : MemberWaiting c env m y key st b ids n)
+    (pos : MemberPosition c env b.before y key b.starter start n) :
+    ∃ after t x, stepBy c env.solo n y = some after ∧ after.strand? b.starter.id = some t ∧
+      n.strand? y = some x ∧ t.member = x.member ∧ t.resultTo = x.resultTo := by
+  obtain ⟨reached, lookup, mode, empty, ⟨fs, frames⟩, ⟨events, row⟩, _, step, suffix⟩ := wait.launch
+  have before := restrict C P Q c env J V den T m facts b.before
+    ⟨reached, .step _ _ _ (.strand _) step suffix⟩
+  obtain ⟨_, _, raw⟩ := stepBy_next step
+  obtain ⟨live, ⟨x, hx, active⟩, room⟩ := stepStrand_next_shape raw
+  have eq : x = b.starter := Option.some.inj (hx.symm.trans lookup)
+  subst x
+  have run : Running c env b.before b.starter b.frame fs b.store events
+      (.overlap b.entries b.cells b.next) :=
+    ⟨live, lookup, active, room, empty, mode, frames, row⟩
+  obtain ⟨t, _, _, after, valid, id, _, solo, move, _⟩ := common places before pos run
+  obtain ⟨_, parent, _⟩ := orderedLaunch (n := after) valid solo (by rw [id, pos.id]; exact move)
+  rw [id] at parent
+  have here : n.strand? y = some t := by
+    rw [← pos.id, ← id]
+    exact solo.lookup
+  exact ⟨after, _, t, move, parent, here, rfl, rfl⟩
 
 end Launch
 
