@@ -82,15 +82,6 @@ abbrev TM := StateM TState
 
 def emit (st : Modules.Stage) (r : Rejection) : TM Unit := modify fun s => { s with staged := s.staged ++ [(st, r)] }
 
-/-- The declaration a nominal type's identity names, as part L13 names it: a
-host module's declaration in its standard library module. -/
-def DeclId.toRef (stdRoot : Modules.DirId) : DeclId → DeclRef
-  | .program m n => .decl m n
-  | .prelude n => .prel n
-  | .host path =>
-    let cs := (path.splitOn "::").drop 1
-    .decl ⟨stdRoot, cs.dropLast⟩ (cs.getLast?.getD "")
-
 /-- A verdict of `Judgments.lean` as a rejection at a site. -/
 def Verdict.toRejection (site : Site) : Verdict → Option Rejection
   | .reject rule _ at_ payload repair =>
@@ -151,21 +142,29 @@ def Bound.admits (inv : Inventory) (ctx : List Bound) (b : Bound) (t : Ty) : Boo
   | .float, _ => t.isFloat
   | .eq, _ => decideEq inv ctx t
 
+/-- Only shapes with both a cell-content and an inline row can omit
+the final capacity argument [TYPE-12]. -/
+def hasRuntimeCapacity (id : DeclId) : Bool :=
+  (namedRow id []).any (·.placement == .cellContent) &&
+  (namedRow id [.lit 0]).any (·.storage.contains .inline)
+
 -- spec FN-2 6a11fddbc068b93a
 -- spec FN-2 ed2e6a6162ada269
 -- spec FN-2 5309c5081bc7e52c
 -- spec FN-2 739728ca4e7cb511
 mutual
-/-- FN-2's conditions 1 and 2 on every nominal type a type writes: its
-arguments agree with the declaration's parameters in count and kind, a form
-written without its const argument being the one whose capacity its
-construction gives it, and each type argument is admitted by its
-parameter's bound. -/
+/-- FN-2's conditions 1 and 2 on every nominal an elaborated type holds: its
+arguments agree with the declaration's parameters in count and kind, only a
+runtime capacity being omitted [TYPE-12], and each type argument is admitted
+by its parameter's bound. A module reports both at the written application
+instead (`applicationFaults` and `applicationBoundFaults`), because an
+elaborated type keeps no site for its nested arguments. -/
 def instantiationFaults (inv : Inventory) (ctx : List Bound) (site : Site) : Ty → List Rejection
   | .named d ts cs =>
     let own := match inv.find? d with
       | some decl =>
-        if decl.tparams.length != ts.length || (cs.length != 0 && cs.length != decl.cparams) then
+        if decl.tparams.length != ts.length ||
+            (cs.length != decl.cparams && !(cs.isEmpty && hasRuntimeCapacity d)) then
           [condRej "FN-2" 1 site [d.text, s!"{decl.tparams.length} type and {decl.cparams} const parameters",
             s!"{ts.length} type and {cs.length} const arguments"]]
         else
@@ -486,10 +485,11 @@ def typeCallee (sc : NameScope) (pt : Point) (q : Modules.Path) (member : Option
   | .ok x => .ok (match member, x with
     | some v, .target (.decl r d) _ =>
       if d.kind == .interface then some (.member r d v)
-      else some (.construct (DeclId.ofRef r) (some v))
+      else some (.construct (DeclId.ofRef sc.p.stdRoot r) (some v))
     | some v, .target (.prelude n _) _ => some (.construct (.prelude n) (some v))
-    | none, .target (.decl r _) _ => some (.construct (DeclId.ofRef r) none)
-    | none, .target (.variant r _ v) .enumVariant => some (.construct (DeclId.ofRef r) (some v))
+    | none, .target (.decl r _) _ => some (.construct (DeclId.ofRef sc.p.stdRoot r) none)
+    | none, .target (.variant r _ v) .enumVariant =>
+      some (.construct (DeclId.ofRef sc.p.stdRoot r) (some v))
     | none, .target (.prelude n _) .enumVariant =>
       match Prelude.variantOwner n with
       | some (e, _) => some (.construct e (some n))
@@ -796,6 +796,14 @@ def operationTypes (name : String) (xs : List XArg) : Option (List Ty) := do
   | some (.win _) => if ts.isEmpty then some [] else none
   | none => some ts
 
+/-- An operation call's operand types, in written order. OP-7 selects the
+row all written operands meet, each an owned value of its operand cell;
+no row reached through an operation's own spelling has a reference
+operand. One operand that fails to type, or that types as a reference,
+leaves the call no list. -/
+def operandTypes (cx : TCtx) (pt : Point) (c : CallW) : Option (List Ty) :=
+  c.args.mapM fun x => (Id.run ((atomTy cx pt x.2).run {})).1.bind MT.ownedTy?
+
 -- spec FN-2 6a11fddbc068b93a
 -- spec FN-5 3a7475cca875f430
 -- spec TYPE-5 60482e857a13aa07
@@ -814,17 +822,16 @@ def callTy (cx : TCtx) (pt : Point) (c : CallW) : TM (Option (List MT) × Bool) 
     let r ← constructionTy cx pt c id v
     pure (r.map ([·]), true)
   | some (.op name) =>
-    let mut tys : List Ty := []
-    for (_, a) in c.args do
-      match ← atomTy cx pt a with
-      | some (.owned t) => tys := tys ++ [t]
-      | _ => pure ()
+    -- Each operand has its own lookups and field accesses [TYPE-5].
+    checkOperands cx pt c.args
     -- Chapter 6 reports failed lookups at their individual argument
     -- sites. Only a complete expansion can reach the operation row.
     let some xs := (expandArgs cx.sc pt c.site c.targs).1 | return (none, false)
     let some targs := operationTypes name xs | do
       emit .semantic (plainRej "OP-7" c.site ["node", reprStr (Payload.resolution name .writtenArg)])
       return (none, false)
+    -- The row is asked only of every written operand's type [OP-7].
+    let some tys := operandTypes cx pt c | return (none, false)
     pure (((cx.sc.l3.opResult name targs tys).map fun t => [MT.owned t]), false)
   | some (.member r iface name) =>
     match ← memberCall cx pt c r iface name with
@@ -1125,7 +1132,7 @@ def destrTy (cx : TCtx) (i : Nat) (scope : List Nat) (site : Site) (q : Modules.
     pure []
   | .ok (.target t _) =>
     let id := match t with
-      | .decl r _ => DeclId.ofRef r
+      | .decl r _ => DeclId.ofRef cx.sc.p.stdRoot r
       | .prelude n _ => .prelude n
       | _ => .prelude ""
     match cx.inv.find? id with
@@ -1271,30 +1278,28 @@ def type8Faults (inv : Inventory) (position : Option String) (site : Site) (t : 
 def type8ParameterPosition (p : Param) : Option String :=
   if p.kind == "&" then none else some "value parameter"
 
-/-- The written types of a declaration's header and fields: each elaborated,
-its failed lookups emitted, and each judged by TYPE-8's positions and by
-FN-2's conditions 1 and 2. -/
+/-- Elaborate header and field types, emitting lookup failures and each
+type's TYPE-8 reports. FN-2 is judged where each nominal is written, since
+a type a binding supplies carries no site of its own. -/
 def headerFaults (cx : TCtx) : TM Unit := do
   let d := cx.sc.d
   let site := d.site
   for x in d.header.params do
     match ← cx.elab none site x.ty with
     | some t =>
-      for r in type8Faults cx.inv (type8ParameterPosition x) site t ++
-          instantiationFaults cx.inv cx.bounds site t do
+      for r in type8Faults cx.inv (type8ParameterPosition x) site t do
         emit .semantic r
     | none => pure ()
   for x in d.header.results do
     match ← cx.elab none site x.ty with
     | some t =>
-      for r in type8Faults cx.inv (some "result") site t ++ instantiationFaults cx.inv cx.bounds site t do
+      for r in type8Faults cx.inv (some "result") site t do
         emit .semantic r
     | none => pure ()
   for f in d.fields do
     match ← cx.elab none f.site f.ty with
     | some t =>
-      for r in type8Faults cx.inv (some (if f.payload then "payload field" else "field")) f.site t ++
-          instantiationFaults cx.inv cx.bounds f.site t do
+      for r in type8Faults cx.inv (some (if f.payload then "payload field" else "field")) f.site t do
         emit .semantic r
     | none => pure ()
   for g in d.header.generics do

@@ -295,7 +295,7 @@ theorem items (ea : ExpandedArguments) (pass : ArgumentsPass sc.pr sc.l3 sc.p)
 when splitting an expansion, and use the empty memo at a written root. -/
 private def fromMemo (sc : NameScope) (pt : Point) (s : Site) (m : BindingMemo)
     (ws : List TyW) : Option (List XArg) :=
-  ((expandArgsAt (declCount sc.p + 1) sc pt s ws).run m).1.1
+  ((expandArgsAt (FullArguments.bound sc.p + 1) sc pt s ws).run m).1.1
 
 private theorem fromNil (m : BindingMemo) : fromMemo sc pt s m [] = some [] := by
   simp only [fromMemo, expandArgsAt, List.mapM_nil]
@@ -303,10 +303,10 @@ private theorem fromNil (m : BindingMemo) : fromMemo sc pt s m [] = some [] := b
 
 private theorem fromCons {m m' : BindingMemo} {w : TyW}
     {v : Except (Option Modules.Rejection) (List XArg)}
-    (step : (expandItemAt (declCount sc.p + 1) sc pt s w).run m = (v, m')) (ws : List TyW) :
+    (step : (expandItemAt (FullArguments.bound sc.p + 1) sc pt s w).run m = (v, m')) (ws : List TyW) :
     fromMemo sc pt s m (w :: ws) =
       v.toOption.bind (fun xs => (fromMemo sc pt s m' ws).map (xs ++ ·)) := by
-  let f := expandItemAt (declCount sc.p + 1) sc pt s
+  let f := expandItemAt (FullArguments.bound sc.p + 1) sc pt s
   change (f w).run m = (v, m') at step
   have first : (((w :: ws).mapM f).run m).1 = v :: ((ws.mapM f).run m').1 := by
     rw [List.mapM_cons]
@@ -321,9 +321,9 @@ private theorem fromCons {m m' : BindingMemo} {w : TyW}
 
 private theorem splitExpansion {m : BindingMemo} {w : TyW} {ws : List TyW} {xs : List XArg}
     (read : fromMemo sc pt s m (w :: ws) = some xs) :
-    ∃ ys m' zs, (expandItemAt (declCount sc.p + 1) sc pt s w).run m = (.ok ys, m') ∧
+    ∃ ys m' zs, (expandItemAt (FullArguments.bound sc.p + 1) sc pt s w).run m = (.ok ys, m') ∧
       fromMemo sc pt s m' ws = some zs ∧ xs = ys ++ zs := by
-  cases step : (expandItemAt (declCount sc.p + 1) sc pt s w).run m with
+  cases step : (expandItemAt (FullArguments.bound sc.p + 1) sc pt s w).run m with
   | mk v next =>
     rw [fromCons step] at read
     cases v with
@@ -358,7 +358,7 @@ private theorem Items.list (items : Items sc inv) (ea : ExpandedArguments)
   | _ => trivial
 
 private def ExpandedItem (sc : NameScope) (inv : Inventory) (pt : Point) (s : Site) (w : TyW) : Prop :=
-  ∃ xs m, (expandItemAt (declCount sc.p + 1) sc pt s w).run [] = (.ok xs, m) ∧
+  ∃ xs m, (expandItemAt (FullArguments.bound sc.p + 1) sc pt s w).run [] = (.ok xs, m) ∧
     ∀ x ∈ xs, Fits sc inv x
 
 private theorem Items.body (items : Items sc inv) (ea : ExpandedArguments)
@@ -533,8 +533,8 @@ private theorem fitsOf {ws : List TyW} {xs : List XArg} (h : arguments sc inv pt
   rw [read] at h
   exact h
 
-private theorem mapM_mem {f : XArg → Option Ty} :
-    ∀ {xs : List XArg} {ys : List Ty}, xs.mapM f = some ys → ∀ y ∈ ys, ∃ x ∈ xs, f x = some y
+private theorem mapM_mem {γ : Type} {f : γ → Option Ty} :
+    ∀ {xs : List γ} {ys : List Ty}, xs.mapM f = some ys → ∀ y ∈ ys, ∃ x ∈ xs, f x = some y
   | [], ys, h, y, hy => by
     simp only [List.mapM_nil, Option.pure_def, Option.some.injEq] at h
     subst h
@@ -716,11 +716,27 @@ private theorem resultOne {m : MT} (h : modes sc inv m) : Results sc inv [m] := 
   obtain rfl := List.mem_singleton.mp hy
   exact h
 
-private theorem operands {f : String × AtomW → List Ty → TM (ForInStep (List Ty))}
-    (step : ∀ x ∈ c.args, ∀ ts, (∀ t ∈ ts, domain sc inv t) →
-      Returns (f x ts) (Next fun us => ∀ t ∈ us, domain sc inv t)) :
-    Returns (forIn c.args ([] : List Ty) f) (fun ts => ∀ t ∈ ts, domain sc inv t) :=
-  loop (by simp) step
+/-- Each operand type is an owned atom type at the same point, for the
+atom's result does not depend on typing's state. -/
+private theorem operands (decls : Declarations cx.inv) (locals : Valid cx.sc cx.inv cx.locals)
+    (atoms : ∀ x ∈ c.args, AtomSource cx.sc cx.inv pt x.2) {us : List Ty}
+    (ops : operandTypes cx pt c = some us) : ∀ u ∈ us, domain cx.sc cx.inv u := by
+  intro u hu
+  unfold operandTypes at ops
+  obtain ⟨x, hx, get⟩ := mapM_mem ops u hu
+  try dsimp only at get
+  have h : WhenSome (modes cx.sc cx.inv) (Id.run ((atomTy cx pt x.2).run {})).1 :=
+    (atom decls locals (atoms x hx)).run {}
+  generalize (Id.run ((atomTy cx pt x.2).run {})).1 = out at h get
+  cases out with
+  | none => simp at get
+  | some m =>
+    cases m with
+    | owned t =>
+      have e : t = u := by simpa [MT.ownedTy?] using get
+      subst e
+      exact h
+    | ref k => simp [MT.ownedTy?] at get
 
 set_option maxHeartbeats 1600000 in
 private theorem call (decls : Declarations cx.inv) (rows : RowsInDomain cx.sc.pr cx.sc.l3)
@@ -741,29 +757,24 @@ private theorem call (decls : Declarations cx.inv) (rows : RowsInDomain cx.sc.pr
       | none => exact True.intro
       | some m => exact resultOne hr
     | op name =>
-      refine returnsBind (operands (sc := cx.sc) (inv := cx.inv) (c := c) ?_) ?_
-      · rintro ⟨n, a⟩ ha ts valid
-        refine returnsBind (atom decls locals (atoms (n, a) ha)) fun out h => ?_
-        split
-        · refine returnsPure ?_
-          intro u hu
-          rcases List.mem_append.mp hu with old | new
-          · exact valid u old
-          · obtain rfl := List.mem_singleton.mp new
-            exact h
-        · exact returnsPure valid
-      · intro us values
-        cases read : (expandArgs cx.sc pt c.site c.targs).1 with
+      refine returnsAfter fun _ => ?_
+      cases read : (expandArgs cx.sc pt c.site c.targs).1 with
+      | none =>
+        simp only
+        exact returnsPure True.intro
+      | some xs =>
+        simp only
+        cases written : operationTypes name xs with
         | none =>
           simp only
-          exact returnsPure True.intro
-        | some xs =>
+          exact returnsAfter fun _ => returnsPure True.intro
+        | some targs =>
           simp only
-          cases written : operationTypes name xs with
+          cases ops : operandTypes cx pt c with
           | none =>
             simp only
-            exact returnsAfter fun _ => returnsPure True.intro
-          | some targs =>
+            exact returnsPure True.intro
+          | some us =>
             simp only
             refine returnsPure ?_
             change WhenSome (Results cx.sc cx.inv) ((cx.sc.l3.opResult name targs us).map fun u => [MT.owned u])
@@ -774,7 +785,7 @@ private theorem call (decls : Declarations cx.inv) (rows : RowsInDomain cx.sc.pr
               intro u hu
               rcases List.mem_append.mp hu with ty | val
               · exact opTypes written (fitsOf source.params read) u ty
-              · exact values u val
+              · exact operands decls locals atoms ops u val
     | member r iface name =>
       refine returnsBind (member sig) fun result ok => ?_
       cases result with
@@ -1766,7 +1777,7 @@ private theorem writtenConst (lr : LookupByRoleOnly) (unique : LookupUnique)
 /-! ## The two spellings of a run referent -/
 
 private theorem ExpandedItem.one {w : TyW} (item : ExpandedItem sc inv pt s w)
-    (e : expandItemAt (declCount sc.p + 1) sc pt s w = pure (.ok [.ty t])) : domain sc inv t := by
+    (e : expandItemAt (FullArguments.bound sc.p + 1) sc pt s w = pure (.ok [.ty t])) : domain sc inv t := by
   obtain ⟨xs, m, h, valid⟩ := item
   rw [e] at h
   cases h
@@ -1832,15 +1843,15 @@ private theorem stateResult {α β : Type} (x : StateM BindingMemo α)
     (f : α → StateM BindingMemo β) (m : BindingMemo) :
     ((x >>= f).run m).1 = ((f (x.run m).1).run (x.run m).2).1 := rfl
 
-private theorem freshBinding (r : Modules.DeclRef)
+private theorem freshBinding (r : BindingKey)
     (f : Unit → StateM BindingMemo (Option (List XArg))) :
     ((readBinding r f).run []).1 = ((f ()).run [(r, none)]).1 := rfl
 
 /-- The first visit starts with an empty memo. The binding's application
 precedes its function entries, regardless of their nested arguments. -/
 private theorem bindingPrefix {r b as memo xs}
-    (actual : (bindingItems (declCount sc.p) sc r b).run [] = .ok (as, memo))
-    (read : ((bindingArgsAt (declCount sc.p + 1) sc r b).run []).1 = some xs) :
+    (actual : (bindingItems (FullArguments.bound sc.p) sc r b).run [] = .ok (as, memo))
+    (read : ((bindingArgsAt (FullArguments.bound sc.p + 1) sc r b).run []).1 = some xs) :
     ∃ more, xs = as.map TArg.toXArg ++ more := by
   rw [bindingArgsAt, freshBinding] at read
   cases scope : scopeOf sc r b with
@@ -1857,19 +1868,19 @@ private theorem projectedBinding {q k rest r b args}
     (get : elabArgs sc pt s true 1 (.name q k :: rest) = .ok (args, []))
     (mem : TArg.ty t ∈ args) : domain sc inv t := by
   obtain ⟨xs, _, expanded, valid⟩ := item
-  have result : ((expandItemAt (declCount sc.p + 1) sc pt s (.name q k :: rest)).run []).1 =
+  have result : ((expandItemAt (FullArguments.bound sc.p + 1) sc pt s (.name q k :: rest)).run []).1 =
       .ok xs := congrArg Prod.fst expanded
-  have read : ((bindingArgsAt (declCount sc.p + 1) sc r b).run []).1 = some xs := by
+  have read : ((bindingArgsAt (FullArguments.bound sc.p + 1) sc r b).run []).1 = some xs := by
     simp only [expandItemAt, group] at result
     split at result <;> try contradiction
     rw [stateResult] at result
-    cases e : ((bindingArgsAt (declCount sc.p + 1) sc r b).run []).1 <;>
+    cases e : ((bindingArgsAt (FullArguments.bound sc.p + 1) sc r b).run []).1 <;>
       rw [e] at result <;> cases result
     rfl
   simp only [elabArgs, List.length_cons, elabItems, ↓reduceIte, group] at get
   split at get <;> try contradiction
   rw [StateT.run_bind] at get
-  cases actual : (bindingItems (declCount sc.p) sc r b).run [] with
+  cases actual : (bindingItems (FullArguments.bound sc.p) sc r b).run [] with
   | error => rw [actual] at get; cases get
   | ok data =>
     obtain ⟨as, memo⟩ := data
@@ -1912,7 +1923,7 @@ private theorem projectedRun {w : TyW} {args : List TArg}
       all_goals rfl
     case run =>
       rw [StateT.run_bind] at read
-      let binding := fun r b => bindingItems (declCount sc.p) sc r b
+      let binding := fun r b => bindingItems (FullArguments.bound sc.p) sc r b
       cases e : (elabItems binding sc pt s false (rest.length + 1) 1 rest).run [] with
       | error => rw [e] at read; cases read
       | ok data =>
@@ -1950,7 +1961,7 @@ private theorem projectedRun {w : TyW} {args : List TArg}
         split at read <;> try contradiction
         rename_i found lookupOk
         rw [StateT.run_bind] at read
-        let binding := fun r b => bindingItems (declCount sc.p) sc r b
+        let binding := fun r b => bindingItems (FullArguments.bound sc.p) sc r b
         cases e : (elabItems binding sc pt s true (rest.length + 1) k rest).run [] with
         | error => rw [e] at read; cases read
         | ok data =>
@@ -1970,7 +1981,7 @@ private theorem contiguous {rest : TyW}
     ∃ u, t = .run false u ∧ elabTy sc pt s rest = .ok u := by
   have get := oneType read
   simp only [elabArgs, List.length_cons, elabItems, StateT.run_bind] at get
-  let binding := fun r b => bindingItems (declCount sc.p) sc r b
+  let binding := fun r b => bindingItems (FullArguments.bound sc.p) sc r b
   cases e : (elabItems binding sc pt s false (rest.length + 1) 1 rest).run [] with
   | error => rw [e] at get; cases get
   | ok data =>
@@ -1991,7 +2002,7 @@ private theorem paged {q : Modules.Path} {rest : TyW} {dom : Modules.Domain} {cl
   have h := oneType read
   simp only [elabArgs, List.length_cons, elabItems, Bool.false_eq_true, ↓reduceIte,
     get, StateT.run_bind] at h
-  let binding := fun r b => bindingItems (declCount sc.p) sc r b
+  let binding := fun r b => bindingItems (FullArguments.bound sc.p) sc r b
   cases e : (elabItems binding sc pt s true (rest.length + 1) 1 rest).run [] with
   | error => rw [e] at h; cases h
   | ok data =>
@@ -2073,7 +2084,7 @@ private theorem argumentStream {ws : List TyW} (ea : ExpandedArguments) (unique 
       rcases List.mem_append.mp hx with first | later
       · exact .inl (List.mem_append_left _ first)
       exact (valid x later).imp_left (List.mem_append_right _)
-    · have run : expandItemAt (declCount sc.p + 1) sc pt s w =
+    · have run : expandItemAt (FullArguments.bound sc.p + 1) sc pt s w =
           pure ((elabTy sc pt s w).map fun t => [XArg.ty t]) := by
         unfold referentBody at same
         split at same
@@ -2186,6 +2197,13 @@ private theorem Readings.constant (reads : Readings sc inv) :
     apply List.mem_append_right
     rw [ty]
     exact List.mem_cons_self
+
+/-- A constant's declared type is read before its initializer is evaluated. -/
+theorem constantApplied (ea : ExpandedArguments) (unique : LookupUnique) (lr : LookupByRoleOnly)
+    (checked : CheckedScope sc inv) (formed : Formed sc.pr sc.l3 sc.p) :
+    Applied inv (elabTy! sc none sc.d.constTy) := by
+  have decls : Declarations inv := checked.2.2.2.2.2.symm ▸ formed.declarations
+  exact (readings ea unique lr checked formed.arguments formed.source decls).constant.1
 
 private theorem Readings.formal (reads : Readings sc inv) {g : Generic}
     (mem : g ∈ sc.d.header.generics) {sig : Modules.FnSigW} (get : g.fnSig = some sig)

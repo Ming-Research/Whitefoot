@@ -105,6 +105,35 @@ private theorem symbolic {sc : NameScope} {pt : Point} {s : Site} {c : ConstW} {
         cases hx : x.closed <;> cases hy : y.closed <;>
           simp [term_symbolic left, term_symbolic right, CArg.closed, hx, hy]
 
+/-- An expression holding a parameter has no input in the empty vector. -/
+theorem inputsReady_nil {a : CArg} (h : a.closed = false) : a.inputsReady [] = false := by
+  induction a with
+  | lit | named => simp [CArg.closed] at h
+  | param => simp [CArg.inputsReady]
+  | op o x y ihx ihy =>
+    cases hx : x.closed
+    · simp [CArg.inputsReady, ihx hx]
+    · cases hy : y.closed
+      · simp [CArg.inputsReady, ihy hy]
+      · simp [CArg.closed, hx, hy] at h
+
+/-- A declaration with no generic parameters asks no const question at
+the empty vector: a symbolic slot names a parameter, which that vector
+does not supply. -/
+theorem constQuestions_nil (sc : NameScope) (h : sc.d.header.generics = []) :
+    constQuestions sc [] = [] := by
+  simp only [constQuestions, h, List.flatMap_nil, List.append_nil, localConstQuestions]
+  apply List.filterMap_eq_nil_iff.mpr
+  intro slot _
+  split
+  next sym =>
+    cases elaborated : elabConst slot.source slot.point slot.sites.argument slot.value with
+    | error => simp [Except.toOption]
+    | ok a =>
+      have ready := inputsReady_nil ((symbolic elaborated).mp sym)
+      simp [Except.toOption, ready]
+  next => rfl
+
 /-- Changing the site keeps successful elaboration and the complete
 evaluation result. Lookup failures may carry different diagnostics. -/
 theorem const_instance_site (roles : LookupByRoleOnly) (slot : ConstSlot) (σ : List CArg) :
@@ -248,12 +277,12 @@ private theorem context_coverage (applications : ConstApplications pr l3 p)
 
 /-! ## The arity of each incoming vector -/
 
-private theorem const_length {xs : List Argument} (kinds : xs.map Argument.kind = header sc) :
+theorem const_length {xs : List Argument} (kinds : xs.map Argument.kind = header sc) :
     (constants xs).length = (constBinders sc.d.header.generics).length := by
-  rw [(PartsWalk.counts xs).2, kinds, PartTypes.header_consts]
+  rw [(argument_counts xs).2, kinds, PartTypes.header_consts]
   rfl
 
-private theorem requested_source {i : Instance} {d : NominalDemand}
+theorem requested_source {i : Instance} {d : NominalDemand}
     (request : Requested pr l3 p i d) : ∃ a, Demands pr l3 p a d := by
   cases request with
   | argument _ _ _ h _ | inferred _ _ _ _ h _ | written _ _ _ _ _ _ _ _ h _
@@ -261,7 +290,7 @@ private theorem requested_source {i : Instance} {d : NominalDemand}
 
 /-- A program nominal has no omitted capacity. The inventory entry
 selected by fullArgument is the very declaration carried by the request. -/
-private theorem requested_header (once : InventoryConditionsGiveOnce) (args : ArgumentsPass pr l3 p)
+theorem requested_header (once : InventoryConditionsGiveOnce) (args : ArgumentsPass pr l3 p)
     {a : Argument} {d : NominalDemand} (source : Demands pr l3 p a d)
     (full : fullArgument d.scope [] d.term = true) :
     d.args.map Argument.kind = header d.scope := by

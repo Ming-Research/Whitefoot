@@ -1,4 +1,15 @@
-import Whitefoot
+import Whitefoot.TypeProof.ArgumentChecks
+import Whitefoot.TypeProof.BindingCycles
+import Whitefoot.TypeProof.Capabilities
+import Whitefoot.TypeProof.Constants
+import Whitefoot.TypeProof.EntryRequests
+import Whitefoot.TypeProof.FullArguments
+import Whitefoot.TypeProof.InstanceFiniteness
+import Whitefoot.TypeProof.Layout
+import Whitefoot.TypeProof.ModuleFields
+import Whitefoot.TypeProof.Placement
+import Whitefoot.TypeProof.ScopeTypes
+import Whitefoot.TypeProof.SourceFormat
 import Fixtures.Chapter6Testing
 
 /-! Construction examples for the shared chapter 6 statements. -/
@@ -116,6 +127,25 @@ private theorem signatures (program : ProgramInventory inv) (n : String) (sig : 
       exact Nat.zero_lt_succ 0
 
 end FixtureRows
+
+example : ConstEvalTyped := Kernel.constEvalTyped
+
+example : ExpandedArguments → LookupUnique → LookupByRoleOnly → ModuleVerdictSources →
+    InterfaceConstantsTyped := Kernel.interfaceConstantsTyped_of
+
+example : SummaryFixedPoint → CopyDecides := Kernel.copyDecides_of
+example : SummaryFixedPoint → DropDecides := Kernel.dropDecides_of
+example : SummaryFixedPoint → EqTypeDecides := Kernel.eqTypeDecides_of
+example : SummaryFixedPoint → ConstAdmittedDecides := Kernel.constAdmittedDecides_of
+example : SummaryFixedPoint → BoundGrantsCapability := Kernel.boundGrantsCapability_of
+example : InstantiationPreservesWellFormed := Kernel.instantiationPreservesWellFormed
+
+example : SummaryFixedPoint → PlacementDecides := placementDecides_of
+
+example : LayoutDecides := Kernel.layoutDecides
+example : PartTypesFinite → LayoutAcyclicWellFormed := Kernel.layoutAcyclicWellFormed_of
+example : CeilingWellFormed := Kernel.ceilingWellFormed
+example : AllocSizeTotal := Kernel.allocSizeTotal
 
 example : ExpandedArguments → LookupUnique → LookupByRoleOnly → LookupExtendsResolve →
     PlacementDecides → ConstArgumentSources → InventorySources → ModuleReportSources →
@@ -414,12 +444,19 @@ example : LookupExtendsResolve → AcceptedGraphAcyclic → WrittenEdges →
 example : ExpandedArguments → LookupByRoleOnly → ModuleFieldSources :=
   Kernel.moduleFieldSources_of
 
-example (cycles : BindingCycleChecks) (reports : ApplicationReportChecks)
+-- Both cycle proofs use the graph rows of the formed unit.
+example (acyclic : AcceptedGraphAcyclic) (p : Program) (u : BoundUnit)
+    (ok : boundUnit p = .ok u) (m : ModId) (mem : m ∈ u.modules)
+    (row : p.isBundleModule m = false) : ¬ Reaches (DependsOn p) m m :=
+  acyclic p u ok m mem row
+
+example (once : InventoryConditionsGiveOnce) (reports : ApplicationReportChecks)
     (lists : ArgumentExpansionExists) (kinds : ArgumentKindsAndScope)
     (num : ArgumentNumbering) (params : ParameterOrigins) (sub : ArgumentSubstitution)
     (arity : InstantiationArity) (enc : ArgumentEncoding) (roles : LookupByRoleOnly)
     (resolve : LookupExtendsResolve) (acyclic : AcceptedGraphAcyclic) (edges : WrittenEdges) :
     ModuleFieldSources ∧ PartTypesFinite := by
+  have cycles : BindingCycleChecks := bindingCycleChecks_of resolve once acyclic
   have ea := expandedArguments_of cycles reports lists kinds num params sub arity enc
   exact ⟨moduleFieldSources_of ea roles, partTypesFinite_of resolve acyclic edges ea roles⟩
 
@@ -470,7 +507,7 @@ private def projectedFlags (t : Ty) : Bool × Bool :=
 #guard projectedFlags (Ty.prelude "Shared" [Ty.u64]) == (false, true)
 #guard projectedFlags Ty.bool == (false, false)
 
--- The release walk descends through map entries and array elements.
+-- The owned-part projection includes map entries and array element types.
 -- A readonly measure and a borrowed entries view add no owned child.
 private def cells := actualCells (Inventory.of []) (fun _ => none)
 
@@ -479,6 +516,75 @@ private def cells := actualCells (Inventory.of []) (fun _ => none)
 #guard ownedPartTypes cells (Ty.prelude "Box" [Ty.u8]) == [Ty.u8]
 #guard ownedPartTypes cells (Ty.prelude "Entries" [Ty.u8]) == []
 #guard !(cells.subscript (Ty.prelude "Entries" [Ty.u8])).injective
+
+namespace ReleaseProjection
+
+local instance : DecidableEq Ty := fun a b =>
+  if h : a.beq b = true then isTrue (Capabilities.eq_ty a b h)
+  else isFalse (by rintro rfl; exact h (RootCycles.ty_beq_self a))
+
+private def boxedByte : Ty := Ty.prelude "Box" [Ty.u8]
+
+private def boxedOption : Ty := Ty.option boxedByte
+
+private def sized (shape : String) (elem : Ty) (n : Nat) : Ty :=
+  Ty.prelude shape [elem] [.lit n]
+
+private def readFile : Ty := .named (.host "std::fs::ReadFile") [] []
+
+private def buffer (n : Nat) : Ty :=
+  .named (.program bundleModule "ReleaseBuffer") [] [.lit n]
+
+private def bufferWithLivePart : Ty :=
+  .named (.program bundleModule "ReleasePair") [] []
+
+private def inventory : Inventory :=
+  Inventory.of [
+    ("ReleaseBuffer", { cparams := 1, fields := [
+      { name := "items", ty := Ty.prelude "Array" [boxedOption] [.op "-" (.param 0) (.lit 1)] }
+    ] }),
+    ("ReleasePair", { fields := [
+      { name := "buffer", ty := buffer 1 }, { name := "live", ty := boxedOption }
+    ] })]
+
+private def projected := actualCells inventory (fun _ => none)
+
+private def runtimeArray : Ty := Ty.prelude "Array" [boxedByte]
+
+private def releaseTypes : List Ty :=
+  [Ty.u8, boxedByte, boxedOption, readFile, buffer 1, buffer 2, bufferWithLivePart, runtimeArray,
+    sized "Array" boxedOption 0, sized "Array" boxedOption 1,
+    Ty.prelude "Box" [sized "Array" boxedByte 0],
+    sized "Array" Ty.u8 1, sized "Array" readFile 0] ++
+  ["Array", "Slots", "Ring"].flatMap fun shape =>
+    [sized shape boxedByte 0, sized shape boxedByte 1]
+
+private def doesWork (t : Ty) : Bool := releaseDoesWork projected releaseTypes t
+
+-- STOR-3's finite type walk has every root and its owned-part types.
+#guard releaseTypes.all (fun t => (ownedPartTypes projected t).all releaseTypes.contains)
+#guard projected.fields (buffer 1) == [sized "Array" boxedOption 0]
+#guard projected.fields (buffer 2) == [sized "Array" boxedOption 1]
+
+-- TYPE-12 counts only element releases possible at the type's capacity.
+#guard !doesWork (sized "Array" boxedByte 0)
+#guard !doesWork (sized "Slots" boxedByte 0)
+#guard !doesWork (sized "Ring" boxedByte 0)
+#guard ["Array", "Slots", "Ring"].all (fun s => doesWork (sized s boxedByte 1))
+#guard !doesWork (buffer 1)
+#guard doesWork (buffer 2)
+#guard doesWork bufferWithLivePart
+#guard doesWork runtimeArray
+#guard doesWork (Ty.prelude "Box" [sized "Array" boxedByte 0])
+#guard !doesWork (sized "Array" Ty.u8 1)
+
+-- Drop still reads the element type even when no release can reach it.
+#guard ownedPartTypes projected (sized "Array" readFile 0) == [readFile]
+#guard !projected.drop (sized "Array" readFile 0)
+#guard projected.drop (sized "Array" boxedByte 0)
+#guard !doesWork (sized "Array" readFile 0)
+
+end ReleaseProjection
 
 -- A shared handle's state type is its type argument; a frozen handle, a box
 -- and a primitive have none.
@@ -529,7 +635,7 @@ private def scope := NameScope.of fixtureParams l3Fixture
   (bundleProgram constructedFile { items := [.decl wrapper, .decl caller] }) bundleModule constructedFile caller
 
 private def written (name : String) := tyN "Wrap" [[.fnArg (here name) 0]]
-private def wrapId := DeclId.ofRef (.decl bundleModule "Wrap")
+private def wrapId := DeclId.ofRef scope.p.stdRoot (.decl bundleModule "Wrap")
 
 -- Both applications project to the same type. The written argument
 -- still selects the second function parameter inside the nominal.
@@ -1501,6 +1607,22 @@ private def sameName (first : Bool) : Program :=
   deps d == [.decl bundleModule "B", .decl bundleModule "C"] &&
     deps b == [.decl bundleModule "A"] && deps c == deps b &&
     (bindingCycleFaults fixtureParams l3Fixture p bundleModule).isEmpty
+
+-- Both arms reach D in the same round. The first arm supplies the
+-- route for A and D, while report order follows declaration order.
+#guard ["B", "C"].all fun first =>
+  let second := if first == "B" then "C" else "B"
+  let i := ifaceView "I" [] (cat 2 9)
+  let a := bindingView "A" "I" [tyN first, tyN second] [] (cat 10 19)
+  let b := bindingView "B" "I" [tyN "D"] [] (cat 20 29)
+  let c := bindingView "C" "I" [tyN "D"] [] (cat 30 39)
+  let d := bindingView "D" "I" [tyN "A"] [] (cat 40 49)
+  let p := constructed [.decl i, .decl a, .decl b, .decl c, .decl d]
+  bindingCycleFaults fixtureParams l3Fixture p bundleModule ==
+    [(.semantic, condRej "FN-3" 7 (cat 10 19) [first, "D", "A"]),
+     (.semantic, condRej "FN-3" 7 (cat 20 29) ["D", "A", "B"]),
+     (.semantic, condRej "FN-3" 7 (cat 30 39) ["D", "A", "C"]),
+     (.semantic, condRej "FN-3" 7 (cat 40 49) ["A", first, "D"])]
 
 -- A const parameter's declared type and each argument in it have
 -- separate TYPE-8 positions. Even when the inner Run cannot expand,

@@ -1,0 +1,9 @@
+ratios isolated.pass.enumerate_bytes from=1 2.6338 2.9592 2.6805 2.5136 2.4085 2.3381 2.2883 2.2514 2.2230 2.2004 2.1821 max=2.9592 offending_from=[1, 2, 3, 4, 5, 6, 7, 8, 9, 10] unmeasured_from=[]
+CRITERION FAILS: isolated.pass.enumerate_bytes
+ratios isolated.pass.enumerate_req from=1 2.4146 2.1919 2.0691 2.0200 2.0011 1.9950 1.9942 1.9952 1.9965 1.9976 1.9985 max=2.4146 offending_from=[1] unmeasured_from=[]
+CRITERION FAILS: isolated.pass.enumerate_req
+ratios isolated.pass.lift_bytes from=1 2.3294 2.2424 2.2162 2.1951 2.1778 2.1633 2.1509 2.1404 2.1311 2.1231 2.1159 max=2.3294 offending_from=[1, 2, 3] unmeasured_from=[]
+CRITERION FAILS: isolated.pass.lift_bytes
+ratios isolated.pass.lift_req from=1 2.0098 1.9984 1.9992 1.9996 1.9998 1.9999 1.9999 2.0000 2.0000 2.0000 2.0000 max=2.0098 offending_from=[] unmeasured_from=[]
+CRITERION holds: isolated.pass.lift_req
+0 failures; criteria: 1 hold, 3 fail

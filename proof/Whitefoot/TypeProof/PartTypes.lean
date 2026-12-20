@@ -1,6 +1,7 @@
 import Whitefoot.TypeProof.Finite
 import Whitefoot.TypeProof.Subst
 import Whitefoot.Chapter6Statements
+import Whitefoot.Modules.Selection
 
 /-! # Finiteness of owned part types
 
@@ -94,15 +95,6 @@ theorem ownedPart_applied (decls : Declarations inv)
   | refl => exact ok
   | step _ _ _ edge _ ih => exact ih (step_applied decls ok edge)
 
-private theorem namedRow_map (i : DeclId) (ds : List CArg) (f : CArg → CArg) :
-    namedRow i (ds.map f) = namedRow i ds := by
-  cases ds with
-  | nil => rfl
-  | cons a as =>
-    rw [List.map_cons]
-    unfold namedRow
-    split <;> first | rfl | (split <;> first | rfl | contradiction | simp_all)
-
 /-- Only the fields case needs scope. All other nonempty cells take a
 prefix of the type arguments, possibly wrapping its elements in Option. -/
 theorem ownedStep_subst (decls : Declarations inv) (ok : Applied inv (.named id ts cs))
@@ -146,7 +138,7 @@ theorem ownedPart_subst (decls : Declarations inv) (ok : Applied inv t ∧ Scope
 
 /-! ## Fixed declarations and finite covers -/
 
-private theorem option_step (program : ProgramInventory inv) (t : Ty) :
+theorem option_step (program : ProgramInventory inv) (t : Ty) :
     ownedStepTys inv t.option = [t] := by
   rcases inv with ⟨ds⟩
   obtain ⟨own, eq⟩ := program
@@ -184,7 +176,7 @@ private theorem fixed_step (program : ProgramInventory inv) {d : Decl} {f : Fiel
 
 /-- A step that can continue outside the arguments comes from a program
 field, or from the Option around the entry of a map. -/
-private theorem child (program : ProgramInventory inv) (edge : u ∈ ownedStepTys inv (.named id ts cs)) :
+theorem child (program : ProgramInventory inv) (edge : u ∈ ownedStepTys inv (.named id ts cs)) :
     u ∈ ts ∨ (∃ v ∈ ts, u = v.option) ∨ ownedStepTys inv u = [] ∨
       ∃ m name d, id = .program m name ∧ inv.find? id = some d ∧
         ∃ f ∈ d.allFields, u = f.ty.subst ts cs := by
@@ -321,13 +313,17 @@ private theorem nominal_iff (d : DeclView) :
 theorem nominal_source {d : DeclView} {file : FileId} :
     (m, file, d) ∈ p.nominals ↔
       m ∈ p.unitModules ∧ (file, d) ∈ moduleDecls p m ∧ (d.kind = .struct ∨ d.kind = .enum) := by
-  simp only [Modules.Program.nominals, moduleDecls, List.mem_flatMap, List.mem_map,
-    List.mem_filter, nominal_iff, Prod.mk.injEq]
+  unfold Modules.Program.nominals
   constructor
-  · rintro ⟨_, hm, _, hf, _, ⟨hd, kind⟩, rfl, rfl, rfl⟩
-    exact ⟨hm, ⟨_, hf, _, hd, rfl, rfl⟩, kind⟩
-  · rintro ⟨hm, ⟨_, hf, _, hd, rfl, rfl⟩, kind⟩
-    exact ⟨_, hm, _, hf, _, ⟨hd, kind⟩, rfl, rfl, rfl⟩
+  · intro h
+    obtain ⟨_, hm, mem⟩ := List.mem_flatMap.mp h
+    obtain ⟨_, hx, eq⟩ := List.mem_map.mp mem
+    cases eq
+    exact ⟨List.mem_eraseDups.mp hm, (List.mem_filter.mp hx).1,
+      (nominal_iff _).mp (List.mem_filter.mp hx).2⟩
+  · rintro ⟨hm, mem, kind⟩
+    exact List.mem_flatMap.mpr ⟨m, List.mem_eraseDups.mpr hm,
+      List.mem_map.mpr ⟨(file, d), List.mem_filter.mpr ⟨mem, (nominal_iff d).mpr kind⟩, rfl⟩⟩
 
 private theorem scope_nominal {file : FileId} {d : DeclView} (hm : m ∈ p.unitModules)
     (hd : (file, d) ∈ moduleDecls p m) (kind : Nominal d) :
@@ -341,10 +337,13 @@ theorem scope_of_demand {a : Argument} {d : NominalDemand} (h : Demands pr l3 p 
   rw [h.2.1]
   exact scope_nominal hm hd kind
 
-private theorem program_source {d : Decl}
+/-- A program row keeps the identity and declaring record of the nominal
+from which it was elaborated. -/
+theorem program_entry {d : Decl}
     (found : (Inventory.ofProgram pr l3 p).find? (.program m name) = some d) :
-    DeclId.ofRef (.decl m name) = .program m name ∧ m ∈ p.unitModules ∧
-      ∃ sc, ScopeOf pr l3 p (.decl m name) sc ∧ Nominal sc.d ∧ d = elaborate sc sc.d := by
+    DeclId.ofRef p.stdRoot (.decl m name) = .program m name ∧
+      ∃ file dv, (m, file, dv) ∈ p.nominals ∧ dv.name = name ∧
+        d = elaborate (NameScope.of pr l3 p m file dv) dv := by
   have mem := find_mem found
   rw [Inventory.ofProgram] at mem
   rcases List.mem_append.mp mem with fixed | own
@@ -353,9 +352,8 @@ private theorem program_source {d : Decl}
     have bad : false = true := List.all_eq_true.mp table _ fixed
     contradiction
   · obtain ⟨⟨n, file, decl⟩, hd, eq⟩ := List.mem_filterMap.mp own
-    obtain ⟨hm, source, kind⟩ := nominal_source.mp hd
-    have ref : DeclId.ofRef (.decl n decl.name) = .program n decl.name ∨
-        ∃ s, DeclId.ofRef (.decl n decl.name) = .host s := by
+    have ref : DeclId.ofRef p.stdRoot (.decl n decl.name) = .program n decl.name ∨
+        ∃ s, DeclId.ofRef p.stdRoot (.decl n decl.name) = .host s := by
       simp only [DeclId.ofRef]
       split
       · right
@@ -364,7 +362,15 @@ private theorem program_source {d : Decl}
         rfl
     dsimp only at eq
     rcases ref with h | ⟨_, h⟩ <;> rw [h] at eq <;> cases eq
-    exact ⟨h, hm, _, scope_nominal hm source kind, kind, rfl⟩
+    exact ⟨h, file, decl, hd, rfl, rfl⟩
+
+private theorem program_source {d : Decl}
+    (found : (Inventory.ofProgram pr l3 p).find? (.program m name) = some d) :
+    DeclId.ofRef p.stdRoot (.decl m name) = .program m name ∧ m ∈ p.unitModules ∧
+      ∃ sc, ScopeOf pr l3 p (.decl m name) sc ∧ Nominal sc.d ∧ d = elaborate sc sc.d := by
+  obtain ⟨ref, file, decl, hd, rfl, rfl⟩ := program_entry found
+  obtain ⟨hm, source, kind⟩ := nominal_source.mp hd
+  exact ⟨ref, hm, _, scope_nominal hm source kind, kind, rfl⟩
 
 private theorem unique_decl {ds : List (DeclId × Decl)} {d e : Decl}
     (nd : (ds.map Prod.fst).Nodup) (hd : (id, d) ∈ ds) (he : (id, e) ∈ ds) : d = e := by
@@ -696,7 +702,7 @@ theorem construction_arity (decls : Declarations (Inventory.ofProgram pr l3 p))
       rw [← h, same]
       exact ⟨header_types _, header_consts _⟩
 
-private theorem vars_subst (us : List Ty) (ds : List CArg) :
+theorem vars_subst (us : List Ty) (ds : List CArg) :
     Ty.substList us ds ((List.range us.length).map Ty.param) = us ∧
     ((List.range ds.length).map CArg.param).map (CArg.subst ds) = ds := by
   rw [substList_eq_map]
@@ -887,7 +893,7 @@ its arguments after group expansion. -/
 theorem expanded_type {enc : Encoding} (faithful : EncodingFaithful enc)
     {sc : NameScope} {s : Site} {ys : List Argument} {w : TyW}
     (exp : Expands sc none s [w] ys)
-    (single : expandItemAt (declCount sc.p + 1) sc none s w = pure (.ok [.ty t])) :
+    (single : expandItemAt (FullArguments.bound sc.p + 1) sc none s w = pure (.ok [.ty t])) :
     ∃ a ∈ ys, typePart a = some t := by
   obtain ⟨xs, hx, types, _⟩ := faithful.2.2.2.2.1 _ _ _ _ _ exp
   have eq : expandArgs sc none s [w] = (some [.ty t], []) := by
