@@ -408,8 +408,44 @@ an ASan `use-after-poison` report and exit with 86. The probes used mapped
 addresses whose logical lifetimes were known to the pool or arena, with
 no corresponding accessibility marks in ASan.
 
+After the change the runtime meters a frame block while it belongs to a
+context's active arena and releases its grant from the reading while it is
+the context's spare. The same program, built on the old runtime and on the
+new one, gives these results (the test is
+`recursive_waiting_calls_return_to_the_initial_heap_reading`):
+
+| Runtime | Linux run | Result |
+| --- | --- | --- |
+| before | [50612875672](https://github.com/Ming-Research/Whitefoot/actions/runs/50612875672) | exit status 2: the reading after the first call differs from the reading before it |
+| after | [50612880465](https://github.com/Ming-Research/Whitefoot/actions/runs/50612880465) | exit status 0: both calls return 256 and both readings equal the reading before |
+
+The pool and arena also mark their address ranges for ASan: the uncarved
+rest of a region, a block returned to the pool, the tail of an arena block
+that no frame uses, and the range of a released frame are poisoned, and a
+block taken or a frame allocated is unpoisoned over its granted or
+requested bytes. A free-list link is accessible only while the pool lock is
+held. In the [Linux run](https://github.com/Ming-Research/Whitefoot/actions/runs/50612877496)
+of the probes, `live`, `accounting` and `shadow` exited with 0, and the four
+fault probes each exited with 86 and reported `use-after-poison` at the
+probe's own line. `shadow` checks that a block returned to the pool has its
+whole link field poisoned, that the last of two frames in one block is
+poisoned after its release while the earlier frame stays accessible, and
+that allocating again at the same place makes it accessible. In the same
+run, the sanitized corpus tests of `programs::memory::`,
+`programs::contexts::`, `programs::stream::` and `programs::driver_count::`
+(28 passed, 1 ignored) ran waiting functions through frame allocation and
+release with no report. In the
+[earlier run](https://github.com/Ming-Research/Whitefoot/actions/runs/50593971499),
+`bridge.c` compiled without the sanitizer, with debug information stripped,
+was byte-identical (107,416 bytes) with and without the marks, with the
+meter changes held equal.
+
 The frame probes exercised the shared pool and frame arena. The following
-scope assessment comes from the runtime source and build rules.
+scope assessment comes from the runtime source and build rules. This work
+does not mark the regions below. No probe showed a missed access in them,
+and a mark needs the lifetime rules of each region (a map's reclamation, the
+ring protocol, the capsule's boundary), which the pool and arena do not
+supply.
 
 - The concurrent map gets small cell arrays from the shared pool. The
   proposed pool annotations would cover their block lifetime. Large arrays
