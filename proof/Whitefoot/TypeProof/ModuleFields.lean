@@ -220,19 +220,6 @@ private theorem local_index {sc : NameScope} {q : Modules.Path} {s : Site} {l : 
 
 /-! ## Written fields -/
 
-mutual
-private theorem same_type (t : Ty) : t.beq t = true := by
-  cases t with
-  | named id ts cs => simp [Ty.beq, same_types ts]
-  | run p e => simp [Ty.beq, same_type e]
-  | _ => simp [Ty.beq]
-
-private theorem same_types (ts : List Ty) : Ty.beqList ts ts = true := by
-  cases ts with
-  | nil => rfl
-  | cons t ts => simp [Ty.beqList, same_type t, same_types ts]
-end
-
 /-- At a field's head elaboration reads a type, even when its spelling
 can also be read as a group in argument position. Handle a local binder
 directly. For a module target the two lookups cannot both succeed. -/

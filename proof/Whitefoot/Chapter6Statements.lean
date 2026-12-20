@@ -91,13 +91,13 @@ def LayoutCyclesBelow : Prop :=
     let inv := Inventory.ofProgram pr l3 p
     L3.Declarations inv →
     (∀ m ∈ p.unitModules, type6Inventory pr l3 p m = []) →
-    let faults := fun m => layoutCycleFaults inv m ((moduleDecls p m).map Prod.snd)
     (∀ m file d, (m, file, d) ∈ p.nominals → ∀ decl, inv.find? (.program m d.name) = some decl →
       let t := ownInstance (.program m d.name) decl
-      L3.CyclicBelow inv t → ∃ owner ∈ p.unitModules, ∃ r ∈ faults owner,
-        L3.CycleReport pr l3 p unit owner t r) ∧
-    ∀ owner ∈ p.unitModules, ∀ r ∈ faults owner,
-      ∃ m file d decl, (m, file, d) ∈ p.nominals ∧ inv.find? (.program m d.name) = some decl ∧
+      L3.CyclicBelow inv t → L3.ReportedBelow pr l3 p unit m t ∨
+        (¬ L3.Regular inv ∧ ∃ b, L3.LayoutSearch.search inv .belowRoot t = .blocked b ∧
+          L3.LayoutObstruction inv t b)) ∧
+    ∀ m ∈ p.unitModules, ∀ r ∈ layoutCycleFaults pr l3 p inv m,
+      ∃ file d decl owner, (m, file, d) ∈ p.nominals ∧ inv.find? (.program m d.name) = some decl ∧
         L3.CycleReport pr l3 p unit owner (ownInstance (.program m d.name) decl) r
 
 /-- TYPE-2 and OP-9 give a ceiling for a concrete storage demand when

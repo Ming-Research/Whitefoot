@@ -1081,12 +1081,6 @@ and `x`. -/
 def LayoutCycle (inv : Inventory) (t : Ty) : Prop :=
   ∃ n, layoutCycles inv t n [] t ≠ []
 
-/-- A layout cycle found within the walk's bound: the number of distinct
-nominal keys of the inventory, each at most once on a path, times the
-greatest nesting depth. -/
-def decideLayoutCycle (inv : Inventory) (t : Ty) : Option (List (Ty × Option String)) :=
-  (layoutCycles inv t (((keys inv).length + 1) * (max t.depth (max inv.fieldDepth 2) + 2)) [] t).head?
-
 /-! ## TYPE-4 and TYPE-8 -/
 
 -- spec TYPE-4 e8de327fa5b8af3f

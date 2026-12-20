@@ -1,6 +1,4 @@
-import Whitefoot.Generics
-import Whitefoot.Judgments
-
+import Whitefoot.LayoutReports
 /-!
 # Chapter 6's judgments on a program (part L3)
 
@@ -108,56 +106,6 @@ its position. -/
 def instanceArgs (inv : Inventory) (nt : Nat) (tys : List TyRef) : Option (List Ty × List CArg) :=
   ((tys.take nt).mapM fun r => readWhole (Ty.ofTyRef inv 0 (r.length + 1) r)).bind fun σ =>
     ((tys.drop nt).mapM fun r => readWhole (CArg.ofTyRef 0 (r.length + 1) r)).map fun ρ => (σ, ρ)
-
-mutual
-/-- A type and every type argument in it, at any depth. -/
-def Ty.withArgs : Ty → List Ty
-  | .named d ts cs => .named d ts cs :: Ty.withArgsList ts
-  | .run p e => .run p e :: Ty.withArgs e
-  | t => [t]
-
-def Ty.withArgsList : List Ty → List Ty
-  | [] => []
-  | t :: ts => Ty.withArgs t ++ Ty.withArgsList ts
-end
-
-/-! ## TYPE-2's layout cycle at each declaration -/
-
-/-- The generic instance of a declaration, its own parameters as arguments. -/
-def ownInstance (id : DeclId) (decl : Decl) : Ty :=
-  .named id ((List.range decl.tparams.length).map Ty.param) ((List.range decl.cparams).map CArg.param)
-
--- spec TYPE-2 1a29939a3aa59b9c
--- spec TYPE-2 ca1c95463fdad46d
-/-- Condition 4 over a module's structs and enums: for each one on a layout
-cycle, the first field or payload field in source order on that cycle whose
-written type names a nominal type of the cycle, payload the cycle's
-nominal types in order. -/
-def layoutCycleFaults (inv : Inventory) (m : ModId) (decls : List DeclView) : List Rejection :=
-  Modules.dedup <| decls.filterMap fun d =>
-    if d.kind != .struct && d.kind != .enum then none
-    else
-      let id : DeclId := .program m d.name
-      match inv.find? id with
-      | none => none
-      | some decl =>
-        match decideLayoutCycle inv (ownInstance id decl) with
-        | none => none
-        | some cycle =>
-          let owners := (ownInstance id decl) :: cycle.map (·.1)
-          let names := owners.filterMap fun
-            | .named (.program _ n) _ _ => some n
-            | _ => none
-          let fields := (owners.zip (cycle.map (·.2))).filterMap fun (o, fld) =>
-            match o, fld with
-            | .named (.program _ n) _ _, some fname =>
-              (decls.find? (·.name == n)).bind fun od =>
-                (od.fields.find? (·.name == fname)).bind fun fv =>
-                  if fv.ty.any (fun | .name q _ => names.contains ((q.comps.getLast?).getD "") | _ => false) then some fv
-                  else none
-            | _, _ => none
-          let first := (fields.mergeSort fun a b => decide (a.site.start ≤ b.site.start)).head?
-          first.map fun fv => condRej "TYPE-2" 4 fv.site names
 
 /-! ## TYPE-9, MSR-1 and CONST-2 over the view -/
 
@@ -890,7 +838,7 @@ def moduleStaged (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModId)
     let t9 := (placementReports inv (type9Questions sc cx)).map
       fun r => (Modules.Stage.semantic, r)
     argumentReports sc inv st.staged ++ consts ++ t9
-  let cycles := (layoutCycleFaults inv m (ds.map (·.2))).map fun r => (Modules.Stage.semantic, r)
+  let cycles := (layoutCycleFaults pr l3 p inv m).map fun r => (Modules.Stage.semantic, r)
   let written := typedAll.flatMap fun (_, _, st, _) => st.constWrites
   let cp := constProgramOf pr l3 p inv m written
   let constSite (name : String) : Site :=
