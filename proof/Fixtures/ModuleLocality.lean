@@ -121,8 +121,8 @@ open BundleSelection
 
 -- Count requested keys even when the interface record is absent.
 #guard requests (bundle []) rootMod == []
-#guard requests direct rootMod == [⟨x.pkg, ["base"]⟩, x]
-#guard (input direct rootMod).graphs == direct.graphs
+#guard requests BundleSelection.direct rootMod == [⟨x.pkg, ["base"]⟩, x]
+#guard (input BundleSelection.direct rootMod).graphs == BundleSelection.direct.graphs
 
 private def nextSite : Site := ⟨x.interfaceFile, 25, 36⟩
 
@@ -139,7 +139,7 @@ private def seesLoop (p : Program) : Bool :=
       if r.rule == "TYPE-2" then some r.site else none) == [nextSite]
 
 #guard (withLoop (bundle [])).unitModules == [rootMod]
-#guard seesLoop (withLoop direct)
+#guard seesLoop (withLoop BundleSelection.direct)
 #guard seesLoop (withLoop (bundle []))
 
 end InputChecks
