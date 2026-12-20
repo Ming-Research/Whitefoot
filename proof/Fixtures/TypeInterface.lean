@@ -1839,11 +1839,6 @@ private def ordinary (nested qualified : Bool) : BindEntry :=
 #guard !SourceRecord.shape (receiver (ordinary false true)).d
 #guard !SourceRecord.shape (receiver (ordinary true true)).d
 
-#eval [false, true].map fun nested =>
-  let e := ordinary nested true
-  let sc := receiver e
-  (ready sc, SourceRecord.shape sc.d, argumentFaults sc, FullArguments.read sc none e.site [entryItem e])
-
 -- Root zero is the reference parameter. Distinguish its two child sites.
 private def runReference (args : List TyW) : NameScope :=
   let i := ifaceView "I" [] (cat 2 9) []
@@ -1880,13 +1875,6 @@ private def readsElement (args : List TyW) : Bool :=
   match typeApplicationFault sc none sc.d.site (here "Run") args with
   | some (.semantic, r) => r.rule == "FN-2" && !(argumentFaults sc).isEmpty
   | _ => false
-
-#eval [[tyP "u8"], [tyN "A", tyP "u8"], [tyP "u8", tyN "A"], [tyP "u8", tyP "u64"]].map fun args =>
-  let sc := runReference args
-  let s := sc.d.site
-  (ready sc, argumentFaults sc, (typeDecl sc (Inventory.ofProgram sc.pr sc.l3 sc.p)).1,
-    (elabTy sc none s (tyN "Run" args)).toOption, FullArguments.read sc none s args,
-    FullArguments.read sc none s [referentBody sc none s (tyN "Run" args)])
 
 end ForwardedEntry
 

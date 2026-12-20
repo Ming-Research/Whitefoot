@@ -1680,6 +1680,34 @@ Both `entryArgumentFaults` and `rawArgFaults` use it. The missing
 member leaves the entry without a derivation by `FullArguments.absent`.
 FN-3 requires a selected function even when no caller uses the binding.
 
+### Qualifiers and empty groups in references (#1418)
+
+The [proof build on fb940a226](https://github.com/Ming-Research/Whitefoot/actions/runs/50568676119/job/156035266690)
+failed the two missing-member guards above and four more guards in
+`ForwardedEntry`. The ordinary function `leaf` resolves. Give its bare
+name a stored qualifier containing `u8`, either in the entry or inside
+`relay`. Both records passed `SourceRecord.shape` with no argument
+reports, yet `FullArguments.read` returned no list. Removing the
+qualifier restored both readings. GRAM-2 and GRAM-5 distinguish a
+member qualifier from trailing arguments. A bare IDENT has no place
+for the stored qualifier. These are constructed record tests.
+
+In a reference parameter, let `A` bind a zero-member interface with no
+parameters. The two readers below take the same scope and site.
+
+| Written parameter | Argument reports | Reader on the arguments | Reader on the old singleton referent |
+| --- | --- | --- | --- |
+| `&Run<u8>` | none | `[u8]` | `[u8]` |
+| `&Run<A, u8>` | none | `[u8]` | no list |
+| `&Run<u8, A>` | none | `[u8]` | no list |
+| `&Run<u8, u64>` | FN-2 condition 1 | `[u8, u64]` | no list |
+
+All four elaborate to the same paged run of `u8`. The FN-2 check
+compares expanded kinds, while `referentBody` in `Dependencies.lean`
+strips a named Run only at written arity one. Keeping the whole child
+list preserves the two distinct positions of `u8` at tokens 2 and 1
+respectively, even though both give output position 0.
+
 ### Typing's statements (#1059)
 
 #1059's research read piece 11's five statements against the model of
