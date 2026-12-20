@@ -171,6 +171,14 @@ L3 piece 14 joins five parts through their statements as premises, covering the 
 - rejected: an agent proposed proving piece 14 in one item; the architect rejected it for the owner, because the correction would reach main only with all its proofs, written one after another, while other pieces used the incorrect statements.
 - rejected: an agent proposed one item for all instance checks; the architect rejected it for the owner, because the corrections and shared statements would wait for the last proof, and one review would have to cover all nine parts.
 
+### decision l3-module-checks-share-a-restricted-input
+L3's candidate module checks share an input that limits record reads to the module and reachable interfaces, with a separate obligation to recover the original program's reports on success.
+- rejected: an agent proposed passing the whole program to each check and proving its independence from other modules' bodies separately; the architect rejected it for the owner, because every new or changed read would need that proof even for malformed inputs.
+
+### decision l3-piece-15-has-eight-parts
+L3 piece 15 has eight parts, one for the shared input and statements, six for parallel proofs and a final part for composing them and switching from the active whole-program judgments.
+- rejected: an agent proposed merging all corrections and proofs together; the architect rejected it for the owner, because every correction would wait for the longest proof while other work relied on judgments with known counterexamples.
+
 ### decision l3-piece-2-is-proved-in-four-parts
 Part L3's piece 2 covers the corrections, nested function actuals with the concrete key, the laws, and the checks that close `ExpandedArguments`, in four parts.
 - rejected: an agent proposed the corrections and the nested function actuals as one item and all the proofs as another; the architect rejected it for the owner, because that item, about 3,500 to 7,000 lines, would be the longest, and its two proofs neither written at once nor reviewed apart.
