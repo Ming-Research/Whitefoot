@@ -67,9 +67,9 @@ paths = [
 # integrity").
 expected = ["tests/conformance/manifest.jsonl"]
 
-# The input every workflow below takes for the manifest of a batch of works,
-# which the engine hands the check of a lot (a batch of works checked once on
-# its last commit and merged together; `lot_most` of [pull_request] sizes it).
+# The batch manifest input for the workflows in [ci.fast] and [ci.full].
+# The engine checks a lot of works once on its last commit and merges them
+# together. `lot_most` in [pull_request] sets the maximum size.
 [ci]
 lot_input = "batch_manifest"
 
@@ -124,10 +124,11 @@ test_stop_input = ""
 # How long one of the workflows may take, its wait for a runner included. Its
 # longest job, on Windows or under a sanitizer, may take 30 minutes.
 too_long = "1h"
-# After a lot's check passes, the engine records it as a check run named
-# `wf-agents check` on the lot's last commit, and a push to main skips its
-# checks only when `.github/lot-check.py` verifies that record. Set it to false
-# to return to recognizing an engine merge by its shape (see `lot_most`).
+# After a lot's check passes, the engine publishes a check run named
+# `wf-agents check` on the lot's last commit. On a push to main, Gate, I/O hosts
+# and sanitizers reuse the results when `.github/lot-check.py` verifies the
+# record. The proof workflow still runs on main pushes that match its path
+# filter. Set this to false to recognize engine merges by shape (see `lot_most`).
 publish_runs = true
 
 # The workflow the engine starts once a week: the I/O hosts and the sanitizers
