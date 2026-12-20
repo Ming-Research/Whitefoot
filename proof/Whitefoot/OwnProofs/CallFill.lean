@@ -167,6 +167,58 @@ private theorem below {v : Owned} (get : s.get? q = some (.owned v)) (l : Path) 
     rw [← List.cons_append, ov_at?_append, read]
     rfl
 
+/-- A physical route to a descendant also checks each parent that a
+value-based walk reaches. The walk rules out stopping halfway through
+the two components of a slot. -/
+private theorem route_prefix {tail : Path} : ∀ (p : Path) {q : Place} {a : Ty},
+    walk tc s q a p = some t → RowEdit.route tc s q a (p ++ tail) = some e →
+    RowEdit.route tc s q a p = some t
+  | [], _, _, short, _ => short
+  | i :: is, q, a, short, long => by
+    classical
+    rw [List.cons_append, RowEdit.route] at long
+    rw [RowEdit.route]
+    split at long
+    · contradiction
+    rename_i data
+    rw [ite_eq_right data]
+    cases elem : tc.elem a with
+    | none =>
+      rw [walk_field elem] at short
+      obtain ⟨b, hb, rest⟩ := Option.bind_eq_some_iff.mp short
+      cases hg : s.get? q with
+      | none => simp [fieldType, hg] at hb
+      | some val =>
+        cases val with
+        | owned v =>
+          simp only [fieldType, hg] at hb
+          simp only [elem, hg, hb, Option.bind_some] at long ⊢
+          exact route_prefix is rest long
+        | _ => simp [fieldType, hg] at hb
+    | some b =>
+      cases is with
+      | nil => rw [walk_short elem] at short; contradiction
+      | cons j rest =>
+        rw [walk_slot elem] at short
+        split at short
+        · rename_i found
+          have eq := found.1
+          subst i
+          simp only [elem, List.cons_append, beq_self_eq_true, ↓reduceIte] at long ⊢
+          exact route_prefix rest short long
+        · contradiction
+
+theorem address_prefix [DecidableEq Ty] {act : ActId} {name : String}
+    (root : q.root = .binding act name) (here : typedAt tc s rt t q = true)
+    (under : q.covers d = true) (there : RowEdit.addressTy tc s rt d = some e) :
+    RowEdit.addressTy tc s rt q = some t := by
+  obtain ⟨same, tail, path⟩ := ov_covers_iff.mp under
+  obtain ⟨a, decl, short⟩ := typed_binding root here
+  unfold RowEdit.addressTy at there ⊢
+  rw [same, ← path, decl, Option.bind_some] at there
+  rw [decl, Option.bind_some]
+  exact route_prefix (tail := tail) q.path short there
+
 /-- A successful read gives the parents the value-based walk needs.
 The physical route itself can skip the parents of storage slots. -/
 private theorem walk_of_route {v : Owned} : ∀ (l : Path) {q : Place} {t : Ty},
@@ -215,6 +267,34 @@ theorem typed_of_read [DecidableEq Ty] {v : Owned}
     exact walk_of_route (v := v) d.path (q := ⟨d.root, []⟩) (t := a) get path
   obtain ⟨r, l⟩ := d
   cases r <;> first | rfl | simp only [typedAt, decl, ty, beq_self_eq_true]
+
+/-- A projection of a typed position has its relative type also when
+read from the declaration. Only the parent needs to be present. -/
+theorem typed_below [DecidableEq Ty] {path : Path} {v : Owned} {u : Ty}
+    (here : typedAt tc s rt t q = true) (hg : s.get? q = some (.owned v))
+    (part : typeAtPath tc t v path = some u) :
+    typedAt tc s rt u (q.below path) = true := by
+  have extend (a : Ty) (start : typeUnder tc s a ⟨q.root, []⟩ q = some t) :
+      typeUnder tc s a ⟨q.root, []⟩ (q.below path) = some u := by
+    rw [RowKept.walk_root] at start
+    change typeUnder tc s a ⟨(q.below path).root, []⟩ (q.below path) = some u
+    rw [RowKept.walk_root tc s (q.below path)]
+    change RowKept.walk tc s ⟨q.root, []⟩ a (q.path ++ path) = some u
+    rw [RowKept.walk_suffix path _ start]
+    have self : Place.below ⟨q.root, []⟩ q.path = q := by cases q; rfl
+    rw [self, RowKept.walk_owned hg, part]
+  have declared :
+      (match rt q.root with
+       | some a => typeUnder tc s a ⟨q.root, []⟩ q == some t
+       | none => false) = true →
+      (match rt q.root with
+       | some a => typeUnder tc s a ⟨q.root, []⟩ (q.below path) == some u
+       | none => false) = true := by
+    cases rt q.root with
+    | none => exact id
+    | some a => exact fun ht => beq_iff_eq.mpr (extend a (beq_iff_eq.mp ht))
+  obtain ⟨r, l⟩ := q
+  cases r <;> first | rfl | exact declared here
 
 private theorem slot_child {hp tag a b c sh st xs rest w}
     (get : (storage hp tag a b c sh st xs rest).at? (Layout.slots :: j :: l) = some w) :
@@ -381,6 +461,12 @@ theorem slot_eq (edit : Edit s u d) :
         simp only [addr, desc]
       · simp [hk]
 
+theorem typed_root [DecidableEq Ty] (same : u.root? d.root = s.root? d.root) :
+    typedAt tc u rt t d = typedAt tc s rt t d := by
+  obtain ⟨r, p⟩ := d
+  have root := StateProof.get?_of_same_root (⟨r, []⟩ : Place) same
+  cases r <;> simp only [typedAt, typeUnder, root]
+
 /-- Argument moves of different bindings preserve both the physical
 type and the window test, even when the saved slot itself is vacant. -/
 theorem position_root [DecidableEq Ty] (same : u.root? d.root = s.root? d.root) :
@@ -408,9 +494,7 @@ theorem position_root [DecidableEq Ty] (same : u.root? d.root = s.root? d.root) 
     · simp only [storage, words]
     · rfl
   refine ⟨physical p, ?_⟩
-  rw [pendingPosition, pendingPosition, filled]
-  have root := reads ⟨r, []⟩ rfl
-  cases r <;> simp only [typedAt, typeUnder, root]
+  rw [pendingPosition, pendingPosition, filled, typed_root (d := ⟨r, p⟩) same]
 
 variable [DecidableEq Ty] {act : ActId} {name : String} {holes : List Place}
 
