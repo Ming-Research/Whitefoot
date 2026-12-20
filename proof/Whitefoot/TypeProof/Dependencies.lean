@@ -59,7 +59,7 @@ theorem ItemAt.entryIntact {sc pt s a} {e : Modules.BindEntry}
   obtain ⟨xs, read, _⟩ := h
   by_cases ok : EntryIntact e
   · exact ok
-  · rw [entryItem, if_neg ok] at read
+  · simp only [entryItem, ok, ↓reduceIte] at read
     exact False.elim (read.noEmptyItem (List.mem_cons_self ..))
 
 def WrittenItem (sc : NameScope) (pt : Point) (s : Site) (w : Modules.TyW) : Prop :=

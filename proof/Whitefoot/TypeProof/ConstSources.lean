@@ -259,7 +259,7 @@ private theorem written_root (sc : NameScope) (pt : Point) (s : Site) (w : TyW)
     split
     · exact whole (entry_root he)
     · intro c hc
-      exact List.not_mem_nil hc
+      exact False.elim (List.not_mem_nil hc)
 
 /-! ## Semantic diagnostics at an existing slot -/
 
@@ -978,7 +978,7 @@ theorem entryCorrespondence {es : List Modules.BindEntry}
     obtain ⟨width, tail, indexed⟩ := ih more
     have ok := first.entryIntact
     have raw := first
-    rw [entryItem, if_pos ok, entryStream] at raw
+    simp only [entryItem, ok, ↓reduceIte, entryStream] at raw
     cases single_of raw _ rfl with
     | other _ _ ne =>
       refine ⟨congrArg Nat.succ width, fun c h => ?_, ?_⟩

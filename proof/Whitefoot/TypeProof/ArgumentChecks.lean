@@ -105,6 +105,13 @@ theorem SuppliesNominal.in_args {out o s ws j path tok q k r b src target args x
     omega
   | member => cases (pick.unique ‹Picks ..›).2.1
 
+private theorem noChild {out o s items i path}
+    (splitItems : takeItems 1 (List.length items) [] = some (items, []))
+    (inner : SuppliesNominal out o s items i path) : False := by
+  cases items with
+  | nil => cases inner <;> cases ‹Picks ..›
+  | cons => cases splitItems
+
 /-- An unapplied member has no written children at the forwarding
 site. Its entire child path belongs to the selected entry. -/
 theorem SuppliesNominal.in_member {out o s ws j path tok q r b i src e}
@@ -116,11 +123,9 @@ theorem SuppliesNominal.in_member {out o s ws j path tok q r b i src e}
   | written | binding | entry =>
     cases (pick.unique ‹Picks ..›).2.1
   | child =>
-    rename_i items splitItems role p inner
+    rename_i splitItems _ inner p
     cases (pick.unique p).2.1
-    cases items with
-    | nil => cases inner <;> cases ‹Picks ..›
-    | cons => cases splitItems
+    exact False.elim (noChild splitItems inner)
   | member =>
     rename_i _ _ inner
     have other := ‹MemberHop ..›

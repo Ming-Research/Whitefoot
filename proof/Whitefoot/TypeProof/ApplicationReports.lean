@@ -29,7 +29,7 @@ theorem typed_mem {inv : Inventory} {typed : List Staged} {stage : Modules.Stage
     (stage = .resolution ∧ r.rule = "CONST-1" ∧ ∃ precise ∈ constResolution sc,
       precise.2.payload = r.payload ∧ precise ∈ argumentReports sc inv typed) := by
   by_cases replaced : (stage == .resolution && r.rule == "CONST-1" &&
-      (constResolution sc).any fun x => x.2.payload == r.payload) = true
+      (constResolution sc).any fun (_, precise) => precise.payload == r.payload) = true
   · have stageEq : (stage == .resolution) = true ↔ stage = .resolution := by
       cases stage <;> decide
     simp only [Bool.and_eq_true, List.any_eq_true, stageEq, beq_iff_eq] at replaced
@@ -100,5 +100,107 @@ theorem binding_uses (hm : m ∈ p.unitModules) (hd : (f, d) ∈ moduleDecls p m
   have clean : argumentFaults scope = [] := ((pass m hm).2.2 f d hd).2.2
   rw [clean] at mem
   contradiction
+
+/-! ## Constructor applications in initializers -/
+
+private theorem miss_not_const {u : NameUse} {miss : Miss} {r : Modules.Rejection}
+    (h : missRejection u miss = some r) (rule : u.rule ≠ "CONST-1") :
+    r.rule ≠ "CONST-1" := by
+  unfold missRejection at h
+  dsimp only at h
+  split at h
+  · contradiction
+  split at h <;> cases h
+  · exact (by decide : "TYPE-6" ≠ "CONST-1")
+  · exact rule
+
+private def CalleeReports (m : TM (Option CalleeIs)) : Prop :=
+  ∀ bad ∈ (Id.run (m.run {})).2.staged,
+    (Id.run (m.run {})).1 = none ∧ bad.2.rule ≠ "CONST-1"
+
+private theorem noReport (v : Option CalleeIs) : CalleeReports (pure v) := by
+  intro bad h
+  exact False.elim (List.not_mem_nil h)
+
+private theorem failedCallee (r : Modules.Rejection) (hr : r.rule ≠ "CONST-1") :
+    CalleeReports (do emit .resolution r; pure none) := by
+  intro bad h
+  change bad ∈ [(Modules.Stage.resolution, r)] at h
+  rw [List.mem_singleton.mp h]
+  exact ⟨rfl, hr⟩
+
+private theorem calleeReports (cx : TCtx) (pt : Point) (c : Modules.CallW) :
+    CalleeReports (resolveCallee cx pt c) := by
+  unfold resolveCallee
+  repeat' first
+    | exact noReport _
+    | (apply failedCallee
+       rename_i failed
+       first
+       | exact miss_not_const failed (by decide : "TYPE-6" ≠ "CONST-1")
+       | exact miss_not_const failed (by decide : "OP-7" ≠ "CONST-1"))
+    | dsimp only
+    | split
+
+/-- The same ordered comparison is used by expressions and cvalues.
+An incorrect written list can also fail the earlier syntax check. -/
+theorem construction_mismatch (encoding : ArgumentEncoding) {pt : Point}
+    {c : Modules.CallW} {id : DeclId} {xs : List Argument} {ks : List Kind}
+    (read : Expands sc pt c.site c.bare xs)
+    (expected : nominalHeader sc id = some ks) (wrong : xs.map Argument.kind ≠ ks) :
+    ∃ args hdr payload, expandArgs sc pt c.site c.bare = (some args, []) ∧
+      constructionHeader sc id = some hdr ∧
+      constructionFault c id hdr args = some (condRej "TYPE-5" 6 c.site payload) := by
+  obtain ⟨_, law⟩ := encoding
+  obtain ⟨args, actual, kinds⟩ := law.expandedKinds read
+  unfold nominalHeader at expected
+  obtain ⟨hdr, found, rfl⟩ := Option.map_eq_some_iff.mp expected
+  have mismatch : (hdr.kinds == args.map XArg.kindOf) = false := by
+    rw [kinds]
+    exact Bool.eq_false_iff.mpr (fun eq => wrong (beq_iff_eq.mp eq).symm)
+  refine ⟨args, hdr, ?_⟩
+  unfold constructionFault
+  dsimp only
+  rw [mismatch]
+  split <;> exact ⟨_, actual, found, rfl⟩
+
+private theorem initializer_mem {bad : Staged}
+    (h : bad ∈ initializerArgumentFaults sc (Inventory.ofProgram sc.pr sc.l3 sc.p))
+    (keep : bad.2.rule ≠ "CONST-1") : bad ∈ argumentFaults sc := by
+  unfold argumentFaults argumentReports
+  refine List.mem_append_left _ (List.mem_filter.mpr ⟨?_, ?_⟩)
+  · simp only [List.mem_append, h, or_true, true_or]
+  · obtain ⟨stage, r⟩ := bad
+    change r.rule ≠ "CONST-1" at keep
+    have neq : (r.rule == "CONST-1") = false := by simp [keep]
+    simp only [neq, Bool.and_false] <;> rfl
+
+theorem initializer_refusal (sc : NameScope) (encoding : ArgumentEncoding) :
+    InitializerRefusal sc (argumentFaults sc) := by
+  intro cx c member
+  constructor
+  · intro bad reported
+    obtain ⟨noneFound, rule⟩ := calleeReports cx none c bad reported
+    refine initializer_mem ?_ rule
+    unfold initializerArgumentFaults
+    refine List.mem_flatMap.mpr ⟨c, member, ?_⟩
+    generalize Id.run ((resolveCallee cx none c).run {}) = pair at noneFound reported ⊢
+    obtain ⟨found, st⟩ := pair
+    change found = none at noneFound
+    subst found
+    exact reported
+  · rintro id xs ks ⟨⟨v, resolved⟩, read⟩ expected wrong
+    obtain ⟨args, hdr, payload, actual, found, fault⟩ :=
+      construction_mismatch encoding read expected wrong
+    refine ⟨payload, initializer_mem ?_ (by decide : "TYPE-5" ≠ "CONST-1")⟩
+    unfold initializerArgumentFaults
+    refine List.mem_flatMap.mpr ⟨c, member, ?_⟩
+    generalize Id.run ((resolveCallee (TCtx.of sc (Inventory.ofProgram sc.pr sc.l3 sc.p))
+      none c).run {}) = pair at resolved ⊢
+    obtain ⟨callee, st⟩ := pair
+    change callee = some (.construct id v) at resolved
+    subst callee
+    simp only [actual, found, fault]
+    exact List.mem_cons_self ..
 
 end Kernel.L3.ApplicationReports
