@@ -21,7 +21,7 @@ private def Evaluates (inv : Inventory) (v : CValue) : Prop :=
 private def Missing (name : String) (env : ConstEnv) : Prop :=
   ∀ x ∈ env, x.1 ≠ name
 
-private theorem preserve {α : Type} {P : ConstEnv → Prop} {xs : List α}
+theorem preserveConstEnv {α : Type} {P : ConstEnv → Prop} {xs : List α}
     {step : ConstEnv → α → ConstEnv} {env : ConstEnv}
     (start : P env) (next : ∀ e a, a ∈ xs → P e → P (step e a)) :
     P (xs.foldl step env) := by
@@ -40,9 +40,9 @@ private theorem still_missing {cp : ConstProgram} {c : ConstItem}
     (bad : ¬ Evaluates inv c.value) :
     Missing c.name (evalConsts inv cp.visible cp.items) := by
   unfold evalConsts
-  apply preserve seed
+  apply preserveConstEnv seed
   intro env _ _ absent
-  apply preserve absent
+  apply preserveConstEnv absent
   intro e a ha old
   split
   · exact old
@@ -288,9 +288,9 @@ those erased from the instance that CONST-2 evaluated. -/
 def Head (sc : NameScope) (q : Modules.Path) (args : List Modules.TyW) (member : Option String) : Prop :=
   ∃ id v xs, typeCallee sc none q member sc.d.site = .ok (some (.construct id v)) ∧
     (expandArgs sc none sc.d.site args).1 = some xs ∧
-    (∀ pt s f n rest, (pt, s, f, n, rest) ∈ rawIn none sc.d.site args.flatten →
-      ∃ ref items tail ys, fnTarget sc f pt s = some ref ∧
-        takeItems (rest.length + 1) n rest = some (items, tail) ∧
+    (∀ pt s f n a rest, (pt, s, f, n, a, rest) ∈ rawIn none sc.d.site args.flatten →
+      ∃ ref qualifier items tail ys, fnTarget sc f pt s = some ref ∧
+        fnArgumentItems n a rest = some (qualifier, items, tail) ∧
         (expandArgs sc pt s items).1 = some ys) ∧
     initializerHead sc q args member = some (.named id (XArg.types xs) (XArg.consts xs), v)
 
@@ -317,14 +317,14 @@ private theorem construction_values {q : Modules.Path} {args : List Modules.TyW}
         obtain ⟨xs, hex, _⟩ := Option.map_eq_some_iff.mp he
         refine ⟨id, variant, xs, found, hex, ?_, by
           simp only [initializerHead, found, resolved, ↓reduceIte, hex, Option.map_some]⟩
-        intro pt s f n rest mem
+        intro pt s f n a rest mem
         unfold initializerFunctionsResolved at resolved
         obtain ⟨target, children⟩ := Bool.and_eq_true_iff.mp
-          (List.all_eq_true.mp resolved (pt, s, f, n, rest) mem)
+          (List.all_eq_true.mp resolved (pt, s, f, n, a, rest) mem)
         obtain ⟨r, hr⟩ := Option.isSome_iff_exists.mp target
         obtain ⟨ys, hy⟩ := Option.isSome_iff_exists.mp children
-        obtain ⟨⟨items, tail⟩, ht, hexp⟩ := Option.bind_eq_some_iff.mp hy
-        exact ⟨r, items, tail, ys, hr, ht, hexp⟩
+        obtain ⟨⟨qualifier, items, tail⟩, ht, hexp⟩ := Option.bind_eq_some_iff.mp hy
+        exact ⟨r, qualifier, items, tail, ys, hr, ht, hexp⟩
       · contradiction
     · contradiction
 

@@ -1,3 +1,13 @@
+import Whitefoot.ConcurrencyProof.JoinLaunch
+import Whitefoot.ConcurrencyProof.MemberJoin
+import Whitefoot.ConcurrencyProof.MemberObjectPlaces
+import Whitefoot.ConcurrencyProof.MemberOrdinaryPlaces
+import Whitefoot.ConcurrencyProof.MemberOtherSteps
+import Whitefoot.ConcurrencyProof.MemberPlaceFrame
+import Whitefoot.ConcurrencyProof.MemberPlaceSources
+import Whitefoot.ConcurrencyProof.MemberPlaces
+import Whitefoot.ConcurrencyProof.MemberPrefixes
+import Whitefoot.ConcurrencyProof.MemberRestrict
 import Fixtures.ConcurrencyLemmas
 
 /-! # Premises of the taken-member statement on the executable machine
@@ -62,12 +72,24 @@ example {birth : StrandId → MemberKey → Machine P} (family : MemberPrefixFam
   family.completed member taken current done
 end
 
+-- The launch implication must supply the join for every paused position.
+example (restrict : MemberFactsRestrict) (places : MemberPlacesStable)
+    (available : MemberJoinAvailable) (reduce : MemberJoinReduce)
+    (replay : MemberJoinReplay) (order : MemberJoinOrder) : MemberJoinTransfers :=
+  memberJoinTransfers_of (memberJoinLaunch_of restrict places) available reduce replay order
+
+-- Both premises of the launch implication are proved, so it holds outright.
+example : MemberJoinLaunch :=
+  memberJoinLaunch_of memberFactsRestrict
+    (memberPlacesStable_of memberPlaceFrame memberLineage memberPlaceSources memberOrdinaryPlaces
+      memberObjectPlaces)
+
 example (places : MemberPlacesStable) (ordinary : MemberStepTransfers) (join : MemberJoinTransfers)
-    (restrict : MemberFactsRestrict) (births : MemberBirths) (other : MemberOtherSteps)
+    (restrict : MemberFactsRestrict) (births : MemberBirths)
     (induct : MemberFactsRestrict → MemberBirths → MemberOtherSteps →
       MemberPlacesStable → MemberStepTransfers → MemberJoinTransfers → MemberPrefixPositions) :
     TakenMemberStepsDefined :=
-  takenMemberStepsDefined_of_induction places ordinary join restrict births other induct
+  takenMemberStepsDefined_of_induction places ordinary join restrict births memberOtherSteps induct
 
 /-- Former cover, kept only to reproduce the failed implications. A private
 view could witness a non-owned access and an unresolved view bypassed
@@ -374,6 +396,16 @@ def nextAt (c : Script) (env : Env) (m : Machine Pt) (y : StrandId) (turn : Bool
     (stepBy ordered inTurnOrder.solo m [1]).any fun n =>
       heldSame (n.store.get? (v ([1], 0) "x")) (some (outcomes [1] 0))
 #guard (afterSteps ordered inTurnOrder [[], [0]]).any fun m => nextAt ordered inTurnOrder m [1] true
+
+/-- The host terminates once no host effect has taken effect. The member's
+host call is then no strand's turn, but the member run alone still takes it:
+the count the termination names also counts effects of strands that do not
+run alone, and the places of that step are the ones to protect. -/
+def terminatedOrder : Env :=
+  { inTurnOrder with inputs := { inTurnOrder.inputs with termination := some (0, .owned .unit) } }
+
+#guard (afterSteps ordered terminatedOrder [[]]).any fun m =>
+  (stepBy ordered terminatedOrder m [0]).isNone && (stepBy ordered terminatedOrder.solo m [0]).isSome
 def inputEnv : Env := { takeAll with inputs := { inputValue := byOrigin } }
 
 #guard (afterSteps memberInput inputEnv [[], []]).any fun m =>
@@ -686,6 +718,55 @@ def indexedField (i d : Nat) : Place :=
 #guard singleton.copyAccess indexedReach [0, 0] 1 (indexedField 0 0)
 #guard !singleton.copyAccess indexedReach [0, 0] 1 firstField
 
+/-! ## An ordinary write beside a mark in one record (#1131) -/
+
+def recordValue (first : Option Owned) (second : Int) : Held :=
+  .owned (.agg false 0 (Parts.ofList [first, some (u8 second), some (u8 5)]))
+
+def besideMark : Script := ⟨[
+  [ fun _ => .write whole (recordValue none 4) (.finish (.overlap
+      [((1, 0), [("r", .ref whole)]), ((2, 0), [])] [] (0, 1))),
+    fun _ => .finish (.ret []) ],
+  [ fun _ => .finish (.overlap [((3, 0), [("r", .ref whole)]),
+      ((4, 0), [("r", .ref whole)])] [mark] (1, 1)),
+    fun _ => .finish (.ret []) ],
+  [ fun _ => .finish (.ret []) ],
+  [ fun _ => .write firstField (.owned (u8 1))
+      (.write (at' ([], 0) "A" 1) (.owned (u8 9)) (.finish (.ret []))) ],
+  [ fun _ => .read (at' ([], 0) "A" 2) fun h =>
+      if heldSame (some h) (some (.owned (u8 5))) then .finish (.ret [])
+      else .outside "the sibling changed the field read" ]
+]⟩
+
+def besideSites (readField : String) : Sites :=
+  { view := fun o _ =>
+      if o.isEmpty then .run [{ accesses := [wr ["A"]] }, { accesses := [] }]
+      else .run [{ accesses := [marking, wr ["A", "1"]] }, { accesses := [rd ["A", readField]] }]
+    place := fun _ _ _ q => rootPlace q }
+
+#guard ((besideSites "2").view [0] 0).permits pathJudges
+#guard !((besideSites "1").view [0] 0).permits pathJudges
+#guard obligationsSoundB pathJudges (besideSites "2") besideMark takeAll 1
+#guard
+  let S := besideSites "2"
+  (S.view [] 0).permits pathJudges && targetAt besideMark S [[]] [0] firstField [.write] &&
+    (machinesOf besideMark takeAll joined.length).all fun m =>
+      sitesFaithfulAt pathJudges S besideMark m && rowsStayLocalAt besideMark takeAll m &&
+        coveredInB S m
+
+#guard (afterSteps besideMark takeAll ready).any fun m =>
+  let absent := at' ([], 0) "A" 3
+  m.store.placeExists firstField && !m.store.placeExists absent &&
+    (m.store.get? firstField).isNone && (m.store.get? absent).isNone &&
+    heldSame (m.store.get? whole) (some (recordValue none 9))
+
+#guard
+  let matchesRecord := fun (m : Machine Pt) =>
+    resumes m && heldSame (m.store.get? whole) (some (recordValue (some (u8 1)) 9))
+  (afterSteps besideMark takeAll joined).any matchesRecord &&
+    (afterSteps besideMark takeAll [[]]).any fun n =>
+      (alone besideMark takeAll.solo [0] 3 n).getLast?.any matchesRecord
+
 end NestedField
 
 /-! ## Returned copies in member order -/
@@ -818,5 +899,46 @@ def isolatedChild (reads : Bool) (sched : List StrandId) (steps : Nat) : Bool :=
       (m.strand? [1, 0]).any fun st =>
         st.frames.head?.any (·.point == (4, 1)) &&
         soloLocations (launchOrder reads) takeAll.solo m st != reads
+
+/-! ## A ready join after the members ended their first activations -/
+
+/-- The first outer member launches a site with no cells. Each inner
+member makes a tail transfer from its first frame, whose owed drop ends
+the member's first activation before the member returns. -/
+def tailMembers : Script := ⟨[
+  [ fun _ => .finish (.overlap [((1, 0), []), ((3, 0), [])] [] (0, 1)),
+    fun _ => .finish (.ret []) ],
+  [ fun _ => .finish (.overlap [((2, 0), []), ((2, 0), [])] [] (1, 1)),
+    fun _ => .finish (.ret []) ],
+  [ fun _ => .finish (.tail (3, 0) [] []) ],
+  [ fun _ => .finish (.ret []) ]
+]⟩
+
+def tailSites : Sites :=
+  { privateSites with view := fun o n =>
+      if (o.isEmpty || o == [0]) && n == 0 then .run two else .run [] }
+
+/-- Both launches, then each inner member's transfer, owed drop and return. -/
+def tailReady : List StrandId :=
+  [[], [0], [0, 0], [0, 0], [0, 0], [0, 1], [0, 1], [0, 1]]
+
+/-- The starter can join both members, and neither first activation exists. -/
+def joinsWithout (m : Machine Pt) : Bool :=
+  let ids : List StrandId := [[0, 0], [0, 1]]
+  waitingAtJoin m ids == none &&
+    ((m.strand? [0]).any fun st => st.member && !st.completed && st.pending.isEmpty &&
+      match st.mode with
+      | .joining js [] _ => js == ids
+      | _ => false) &&
+    ids.all fun z => (m.strand? z).any (·.completed) && !m.store.acts.contains (z, 0)
+
+#guard obligationsSoundB pathJudges tailSites tailMembers takeAll tailReady.length
+#guard takenMembersDefined pathJudges tailSites tailMembers takeAll tailReady.length
+-- `JoinAvailable.children` once required each `(z, 0)` to exist here.
+#guard (afterSteps tailMembers takeAll tailReady).any joinsWithout
+-- The join is defined without them and resumes the starter after the site.
+#guard (afterSteps tailMembers takeAll tailReady).any fun m =>
+  (stepBy tailMembers takeAll m [0]).any fun n =>
+    (n.strand? [0]).any fun st => st.frames.head?.any (·.point == (1, 1))
 
 end Probe.MemberSteps

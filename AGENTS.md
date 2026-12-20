@@ -339,8 +339,10 @@ program execution.
   line and column) when named; a request names the commit to check, so an
   earlier commit of a branch is checked by a request of its own. GitHub restores
   separate test and lint builds that `fast-state.yml` saves on each push to `main`.
-  A fast Lean check can also reuse the first successful cold or broad build
-  of its work for the same Lean configuration. Formal checks use only main's cache.
+  Fast Lean checks keep successful cold or broad builds per work, Lean
+  configuration and source tree. They prefer an exact main build, then an
+  exact work build, then the newest compatible work build and finally a
+  compatible main build. Formal checks use only main's cache.
   Before it merges a work, it starts `gate.yml`, `io-hosts.yml`,
   `sanitizers.yml`, `proof.yml`, `map-sanitizers.yml` and
   `design-readiness.yml` by hand on the commit to merge. Each such run reports
@@ -411,6 +413,16 @@ overruns against the work before merge. Those reports do not block a merge.
 On a self-hosted runner, inspect an existing lock owner's PID
 instead of starting another heavy command, and after an uncatchable stop
 inspect the recorded PID and command before removing a stale lock.
+On a measurement host, hold the measurement guard's transition `flock` for
+both the inspection and the manual removal of its host lock. The file is
+`${lock}.measure/transition`, where `lock` is the check lock directory. If
+`${lock}.measure` does not exist, create it with mode `0700` as the runner
+user before taking the lock. Keep the transition file in place so that
+guards and operators always lock the same inode. A measurement reservation
+can outlive its recorded PID. Before removing it manually, confirm that its
+writers have exited and that the directory still belongs to that reservation.
+The measurement lock is a symbolic link to `${lock}.measure/active`; remove
+the confirmed link itself. The guard checks and cleans up the detached record.
 
 The architect is authorized to handle slow checks, timeouts and budget
 changes under these rules. Examine what the change adds to the stage, the

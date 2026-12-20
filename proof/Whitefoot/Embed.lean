@@ -11,12 +11,8 @@ needs of the literal, so the evaluation is trusted for nothing.
 
 The declarations here are tools of elaboration, not part of the model: the
 literals the elaborators insert are plain data and refer to none of them.
-They are in the library `Whitefoot`, whose modules are precompiled, so that
-the elaborators run as native code, and `StandardAxioms` checks them as it
-checks every declaration of the library. A library of their own would change
-`proof/lakefile.lean`, which names the kept Lake build directory a run of
-the proofs restores (`.github/workflows/proof.yml`), so that the next run
-would build every module from nothing.
+The shared library precompiles the elaborators so they run as native code.
+`StandardAxioms` checks them with the other declarations under `Whitefoot`.
 -/
 
 open Lean Elab Term Meta

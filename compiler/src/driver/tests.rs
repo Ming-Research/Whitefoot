@@ -11,6 +11,7 @@ mod doc_edit_differential;
 mod doc_edits;
 mod kernel_corpus;
 mod lowering_corners;
+mod lowering_stops;
 mod overlap_first_case;
 mod property_table;
 mod receipts;

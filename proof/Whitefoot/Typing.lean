@@ -154,7 +154,7 @@ def Bound.admits (inv : Inventory) (ctx : List Bound) (b : Bound) (t : Ty) : Boo
 -- spec FN-2 6a11fddbc068b93a
 -- spec FN-2 ed2e6a6162ada269
 -- spec FN-2 5309c5081bc7e52c
--- spec FN-2 1d9908eb631b1202
+-- spec FN-2 739728ca4e7cb511
 mutual
 /-- FN-2's conditions 1 and 2 on every nominal type a type writes: its
 arguments agree with the declaration's parameters in count and kind, a form
@@ -292,8 +292,8 @@ def placeTy (cx : TCtx) (pt : Point) (p : PlaceW) (writing : Bool) : TM (Option 
                      else if lt.mt.isRef then (if l.sort == .param then .refParam else .localRef)
                      else .ownedValue }
           | none => none
-      | .target (.decl _ d) _ =>
-        some { mt := .owned (elabTy! cx.sc none d.constTy), root := .constItem, writable := false }
+      | .target (.decl (.decl m n) _) .namedConst =>
+        (namedConstTy cx.sc m n).map fun t => { mt := .owned t, root := .constItem, writable := false }
       | .target _ _ => none
     match start with
     | none => pure none
@@ -379,7 +379,7 @@ def Modules.PlaceW.endsInRange (p : PlaceW) : Bool :=
   | _ => false
 
 -- spec FN-2 7a64fd0d3c0c2b6e
--- spec FN-2 36bdf6be445b7867
+-- spec FN-2 36bde1be445b54b8
 -- spec TYPE-7 2326ca7f0b052300
 /-- An atom's mode and type: a literal carries its suffix, a generic numeric
 literal's being a type parameter, which must carry the integer or the float
@@ -684,7 +684,7 @@ recorded callee span, or the call if the record has no finer site. -/
 def boundCalleeSite (d : DeclView) (pt : Point) (c : CallW) : Site :=
   let fallback := c.calleeSite.getD c.site
   if c.targs.isEmpty then fallback else
-  let root := appRoot pt c.site (WTok.fnArg c.callee) c.targs
+  let root := appRoot pt c.site (fun n => WTok.fnArg c.callee n) c.targs
   match d.constRoots.findIdx? (· == root) with
   | some i => (d.sitesAt i 0 fallback).argument
   | none => fallback
@@ -749,6 +749,14 @@ def formalSig (cx : TCtx) (g : Generic) : CallSig :=
       row := s.row }
   | none => { params := [], results := [] }
 
+def qualifierSpelling (q : Modules.Path) (qualifier : List String) : String :=
+  let group : Modules.Path := { q with comps := q.comps.dropLast }
+  if qualifier.isEmpty then group.text else s!"{group.text}<{", ".intercalate qualifier}>"
+
+def qualifiedCalleeSpelling (q : Modules.Path) (qualifier : List String) : String :=
+  if qualifier.isEmpty then q.text
+  else s!"{qualifierSpelling q qualifier}::{q.comps.getLast?.getD ""}"
+
 /-- Render the original argument before expansion. In the reverse walk
 the stack holds the already rendered children in source order. -/
 def argumentSpelling (w : TyW) : String :=
@@ -759,9 +767,16 @@ def argumentSpelling (w : TyW) : String :=
     | .prim t => t :: xs
     | .const c => c.spelling :: xs
     | .name q k => applyArgs q.text "" k xs
-    | .fnArg q k => applyArgs ("fn " ++ q.text) "::" k xs
+    | .fnArg q k a => applyArgs ("fn " ++ qualifiedCalleeSpelling q (xs.take a)) "::" k (xs.drop a)
     | .run => ("[" ++ xs.headD "" ++ "]") :: xs.drop 1) []
   " ".intercalate parts
+
+-- spec FN-2 d97a852ef6dff29d
+def extraCallArgs (d : DeclView) (pt : Point) (c : CallW) (generics : List Generic) :
+    Option Rejection :=
+  if generics.isEmpty && !c.targs.isEmpty then
+    some (condRej "FN-2" 4 (boundCalleeSite d pt c) (c.callee.text :: c.targs.map argumentSpelling))
+  else none
 
 -- spec FN-5 c7163aa78721213c
 /-- Keep the member's qualifier and the written arguments before expansion. -/
@@ -781,6 +796,14 @@ def operationTypes (name : String) (xs : List XArg) : Option (List Ty) := do
   | some (.win _) => if ts.isEmpty then some [] else none
   | none => some ts
 
+/-- An operation call's operand types, in written order. OP-7 selects the
+row all written operands meet, each an owned value of its operand cell;
+no row reached through an operation's own spelling has a reference
+operand. One operand that fails to type, or that types as a reference,
+leaves the call no list. -/
+def operandTypes (cx : TCtx) (pt : Point) (c : CallW) : Option (List Ty) :=
+  c.args.mapM fun x => (Id.run ((atomTy cx pt x.2).run {})).1.bind MT.ownedTy?
+
 -- spec FN-2 6a11fddbc068b93a
 -- spec FN-5 3a7475cca875f430
 -- spec TYPE-5 60482e857a13aa07
@@ -799,17 +822,16 @@ def callTy (cx : TCtx) (pt : Point) (c : CallW) : TM (Option (List MT) × Bool) 
     let r ← constructionTy cx pt c id v
     pure (r.map ([·]), true)
   | some (.op name) =>
-    let mut tys : List Ty := []
-    for (_, a) in c.args do
-      match ← atomTy cx pt a with
-      | some (.owned t) => tys := tys ++ [t]
-      | _ => pure ()
+    -- Each operand has its own lookups and field accesses [TYPE-5].
+    checkOperands cx pt c.args
     -- Chapter 6 reports failed lookups at their individual argument
     -- sites. Only a complete expansion can reach the operation row.
     let some xs := (expandArgs cx.sc pt c.site c.targs).1 | return (none, false)
     let some targs := operationTypes name xs | do
       emit .semantic (plainRej "OP-7" c.site ["node", reprStr (Payload.resolution name .writtenArg)])
       return (none, false)
+    -- The row is asked only of every written operand's type [OP-7].
+    let some tys := operandTypes cx pt c | return (none, false)
     pure (((cx.sc.l3.opResult name targs tys).map fun t => [MT.owned t]), false)
   | some (.member r iface name) =>
     match ← memberCall cx pt c r iface name with
@@ -835,7 +857,10 @@ def callTy (cx : TCtx) (pt : Point) (c : CallW) : TM (Option (List MT) × Bool) 
       return (none, false)
     match cx.sc.l3.prelSig n with
     | some sig =>
-      let psc := NameScope.of cx.sc.pr cx.sc.l3 cx.sc.p cx.sc.m cx.sc.f { kind := .func, name := n, header := sig, site := c.site }
+      if let some r := extraCallArgs cx.sc.d pt c sig.generics then
+        emit .semantic r
+        return (none, false)
+      let psc := preludeScope cx.sc.pr cx.sc.l3 n sig
       let ps := expandParams psc sig.generics
       let some xs := (expandArgs cx.sc pt c.site c.targs).1 | do
         checkOperands cx pt c.args
@@ -861,6 +886,9 @@ def callTy (cx : TCtx) (pt : Point) (c : CallW) : TM (Option (List MT) × Bool) 
         checkOperands cx pt c.args
         pure (none, false)
   | some (.source m f d) =>
+    if let some r := extraCallArgs cx.sc.d pt c d.header.generics then
+      emit .semantic r
+      return (none, false)
     let ps := expandParams (NameScope.of cx.sc.pr cx.sc.l3 cx.sc.p m f d) d.header.generics
     let some xs := (expandArgs cx.sc pt c.site c.targs).1 | do
       checkOperands cx pt c.args
@@ -1070,14 +1098,30 @@ def matchTy (cx : TCtx) (i : Nat) (scope : List Nat) (e : ExprW) (arms : List Ar
   | _ => pure ()
   pure out
 
+/-- A destructuring takes its type and const arguments from the place.
+The constructor name fixes only the nominal identity [TYPE-5, OWN-13]. -/
+def destructureOperand (id : DeclId) (site : Site) (actual : MT) : TM (Option Ty) := do
+  match actual with
+  | .owned (.named d ts cs) =>
+    if d = id then return some (.named d ts cs)
+  | .ref (.one (.named d _ _)) =>
+    if d = id then
+      emit .semantic (condRej "TYPE-7" 1 site [actual.text])
+      return none
+  | .owned (.run pg e) =>
+    emit .semantic (condRej "TYPE-7" 2 site [(Ty.run pg e).text])
+    return none
+  | _ => pure ()
+  emit .semantic (condRej "TYPE-5" 4 site [id.text, actual.text])
+  return none
+
 -- spec TYPE-2 ebb5caa725a2283f
-/-- A struct destructuring: its type name names a struct, never an opaque
-one; its binders take their fields' declared types after substitution, with
-owned mode. -/
-def destrTy (cx : TCtx) (i : Nat) (scope : List Nat) (site : Site) (q : Modules.Path) (bare : List TyW)
+/-- The named struct must be transparent. Each binder gets the declared
+field type at the operand's arguments, with owned mode. -/
+def destrTy (cx : TCtx) (i : Nat) (scope : List Nat) (site : Site) (q : Modules.Path)
     (binds : List (String × String)) (rest : Bool) (src : PlaceW) :
     TM (List ((String × Point × ScopeKey) × LocalTy)) := do
-  let _ ← placeTy cx (some i) src false
+  let operand ← placeTy cx (some i) src false
   let use : NameUse := { path := q, domain := .constructor, admits := [.structCtor], role := "destructuring type name",
                          point := some i, site }
   match lookup cx.sc use with
@@ -1097,11 +1141,12 @@ def destrTy (cx : TCtx) (i : Nat) (scope : List Nat) (site : Site) (q : Modules.
         emit .semantic (condRej "TYPE-2" 2 site [id.text])
         pure []
       else
-        let some (ts, cs) := writtenCallArgs cx (some i) site bare | return []
         note cx.sc id (fun r => .destructure r (binds.map (·.1)) rest) site
+        let some pl := operand | return []
+        let some ty ← destructureOperand id src.site pl.mt | return []
         pure (binds.filterMap fun (fld, b) =>
-          (decl.fields.find? fun (x : Field) => x.name == fld).map fun (f : Field) =>
-            ((b, some i, .block scope), ({ mt := .owned (f.ty.subst ts cs) } : LocalTy)))
+          (fieldOf cx.inv ty fld).map fun (ft, _, _) =>
+            ((b, some i, .block scope), ({ mt := .owned ft } : LocalTy)))
     | none => pure []
   | .ok _ => pure []
 
@@ -1171,8 +1216,8 @@ def bodyTy (cx0 : TCtx) : TM TCtx := do
     | .letList xs c =>
       let ms ← binderListTy cx pt xs c
       cx := { cx with locals := cx.locals ++ (xs.zip ms).map fun (x, mt) => ((x, pt, .block s.scope), { mt }) }
-    | .letDestr q bare binds rest src _ =>
-      let ls ← destrTy cx i s.scope s.site q bare binds rest src
+    | .letDestr q _ binds rest src _ =>
+      let ls ← destrTy cx i s.scope s.site q binds rest src
       cx := { cx with locals := cx.locals ++ ls }
     | .assign target e rootLive => assignTy cx pt target e rootLive
     | .call c =>

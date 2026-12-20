@@ -2,7 +2,7 @@ import Fixtures.Chapter6
 import Fixtures.VerdictInputs
 import Whitefoot.OpTable
 import Whitefoot.TypeProof.ArgumentChecks
-import Whitefoot.TypeProof.ConstSources
+import Whitefoot.TypeProof.ConstPositions
 import Whitefoot.TypeProof.EntryRequests
 import Whitefoot.TypeProof.FullArguments
 import Whitefoot.TypeProof.ModuleResolution
@@ -14,9 +14,9 @@ import Whitefoot.TypeProof.Subst
 The coverage claim of `ConstArgumentSources` ranges over arbitrary record
 views, including views the parser never forms. Several examples satisfy
 the sufficient conditions for `L3.ArgumentsPass` below, and others
-distinguish slot collection from them. Separate controls
-check the effect of extra prelude classes and distinguish the two lookups
-of a binding's interface without that premise (#1261).
+distinguish slot collection from them. Separate controls check the kind
+of a const formal's type argument, the effect of extra prelude classes
+and the two lookups of a binding's interface (#1261, #1270).
 -/
 
 namespace Kernel.Modules.Fixtures.ConstSources
@@ -465,7 +465,7 @@ example : SelectedUse (scope user) fieldSite box (.prelude "Box") [] fieldSelect
       (here "I") [tyN "Box"] (scope single) [box] [] fieldHop.target fieldHop.scope rfl dst leaf
       rfl rfl (.nil ..)
   refine ⟨.written fieldPos (tyN "Left") [box] 0 [] rfl rfl (.inl (List.mem_cons_self ..))
-    ⟨[], [], rfl, rfl⟩ (.inr (.inl ⟨by decide, .inl (by decide)⟩)) read rfl (.self _),
+    ⟨[], [], rfl, rfl⟩ (.inr (.inl ⟨DeclView.isTypeRoot_of_header (by decide), .inl (by decide)⟩)) read rfl (.self _),
     pos left, [], .self _, rfl, ?_, branchReport "Left" 30⟩
   exact .binding fieldPos fieldSite [tyN "Left"] 0 0 (here "Left") 0
     (.decl bundleModule "Left") left (scope left) (here "I") [tyN "Box"] (scope single) [box] []
@@ -540,11 +540,11 @@ example : ¬ Kernel.L3.WrittenExpansions shortScope := by
 
 /-! ## A const in an application of a nominal that takes a type -/
 
-/-- `struct Foo<T> {}` and `fn f<const N: Foo<3>>() -> r: unit pure`: a
-const parameter whose written type applies `Foo` to a const. -/
-def constOfNominal : Program :=
+/-- Keep `fn f<const N: Foo<3>>() -> r: unit pure` fixed and vary only
+the parameter that `Foo` declares. -/
+private def fooApplication (formal : Generic) : Program :=
   constructed
-    [.decl { kind := .struct, name := "Foo", generic := true, header := { generics := [{ name := "T" }] },
+    [.decl { kind := .struct, name := "Foo", generic := true, header := { generics := [formal] },
              site := cat 10 20 },
      .decl (fnView "f"
        { generics := [{ name := "N", kind := "const", ty := tyN "Foo" [[.const three]] }],
@@ -552,11 +552,25 @@ def constOfNominal : Program :=
        [stmt (.ret [.atom (lit "unit" "" (cat 32 36))]) (cat 31 37)] (cat 30 31)),
      .decl (mainView [exitWith "0" (cat 60 90)] (cat 50 59))]
 
--- Chapter 6's argument checks pass, and the slot of `3` has no receiving
--- const parameter: `Foo`'s one parameter is a type.
-#guard argumentsPass fixtureParams l3Fixture constOfNominal
-#guard (slotsOf fixtureParams l3Fixture constOfNominal "f").any fun a =>
-  a.value == three && a.position == 0 && a.receiver.isNone
+-- FN-2 checks Foo's argument at the outer head of the const formal's
+-- type even though no call to f occurs. The slot survives the rejection.
+def constOfNominal := fooApplication { name := "T" }
+
+#guard !(argumentsPass fixtureParams l3Fixture constOfNominal)
+#guard (Kernel.moduleDecls constOfNominal Kernel.bundleModule).any fun (f, d) =>
+  let sc := Kernel.NameScope.of fixtureParams l3Fixture constOfNominal Kernel.bundleModule f d
+  d.name == "f" && (Kernel.L3.argumentFaults sc).any fun (stage, r) =>
+    stage == .semantic && r.rule == "FN-2" && r.site == cat 30 31 &&
+      r.payload == ["condition 1", (Kernel.DeclId.program Kernel.bundleModule "Foo").text, "[type]", "[const]"]
+#guard (slotsOf fixtureParams l3Fixture constOfNominal "f").map
+  (fun a => (a.root, a.head, a.position, a.token, a.value, a.receiver)) == [(1, 0, 0, 1, three, none)]
+
+private def constOfConst := fooApplication { name := "k", kind := "const", ty := tyP "u64" }
+
+#guard argumentsPass fixtureParams l3Fixture constOfConst
+#guard (slotsOf fixtureParams l3Fixture constOfConst "f").map
+  (fun a => (a.root, a.head, a.position, a.token, a.value, a.receiver)) ==
+    [(1, 0, 0, 1, three, some Kernel.Ty.u64)]
 
 /-! ## A const type argument of an operation family -/
 
@@ -835,12 +849,12 @@ private theorem bindingInput {rest : List TyW}
     (h : ConstSourceInputs (scope owner) none (constDeclarations program) rest) :
     ConstSourceInputs (scope owner) none (constDeclarations program) (tyN "B" :: rest) := by
   exact .binding (r := ref "B") (b := bound) (src := scope bound) (target := here "I")
-    (args := [[.const large]]) (before := [(constructedFile, wide)])
-    (after := [(constructedFile, pack), (constructedFile, owner)])
+    (args := [[.const large]]) (before := [FullArguments.key (scope wide)])
+    (after := (constDeclarations program).drop 2)
     rfl rfl rfl ⟨ref "I", wide, .interface, rfl, rfl⟩ rfl
     (.ordinary (by intro q k ts eq; cases eq) .nil) h
 
-example : ConstSourceInputs (scope owner) none (constDeclarations program) items := by
+private theorem inputs : ConstSourceInputs (scope owner) none (constDeclarations program) items := by
   refine .ordinary (by intro q k ts eq; cases eq) ?_
   refine .forward (q := here "I") (r := ref "I") (iface := wide) (gi := 0)
     (g := introI) (args := forwarded) rfl rfl rfl ?_
@@ -856,13 +870,25 @@ private theorem bindingExpansion :
     (scope wide) [.constant (.lit 256)] [] rfl rfl rfl ⟨ref "I", wide, rfl, rfl⟩
     (.const _ _ _ large _ rfl) rfl rfl (.nil _ _ _)
 
-example : Expands (scope owner) none (cat 40 70) items
+private theorem expanded : Expands (scope owner) none (cat 40 70) items
     [.constant (.lit 1), .constant (.param 0), .constant (.lit 256), .constant (.lit 256)] :=
   .append _ _ _ _ _ [.constant (.lit 1)] [.constant (.param 0), .constant (.lit 256), .constant (.lit 256)]
     (.const _ _ _ one _ rfl)
     (.append _ _ _ _ _ [.constant (.param 0)] [.constant (.lit 256), .constant (.lit 256)]
       (.group _ _ _ (here "I") 1 forwarded.flatten forwarded (ref "I") wide 0 introI rfl rfl rfl)
       (.append _ _ _ _ _ [.constant (.lit 256)] [.constant (.lit 256)] bindingExpansion bindingExpansion))
+
+-- Supply the forwarded name after the first literal, deliberately
+-- leaving the receiver unknown. Token 3 must occupy expanded position 1.
+private def supplied : Kernel.ConstSlot :=
+  ⟨0, 0, 1, 3, owner.sitesAt 0 3 (cat 40 70), scope owner, (0, 3), none, { left := .name "m" }, none⟩
+
+example : ∃ c, ([Argument.constant (.lit 1), .constant (.param 0), .constant (.lit 256),
+    .constant (.lit 256)])[supplied.position]? = some (.constant c) := by
+  have h : SuppliesConst supplied (scope owner) none (cat 40 70) 0 1 items supplied.position supplied.token :=
+    .later _ _ _ _ _ _ _ [.constant (.lit 1)] 0 _ (.const _ _ _ one _ rfl)
+      (.forward _ _ _ _ _ (here "I") (ref "I") wide 0 introI forwarded 0 _ rfl rfl rfl rfl rfl rfl)
+  exact h.position inputs expanded
 
 -- The two uses share the writer and its origin but have different tokens,
 -- receiving positions and diagnostic sites. The binding's u16 accepts 256.
@@ -878,6 +904,200 @@ example : Expands (scope owner) none (cat 40 70) items
    (.semantic, Kernel.condRej "CONST-1" 4 (cat 57 58) ["256", "256", "u8"])]
 
 end Complete
+
+/-! ## One interface record in two package scopes
+
+The outer package registers child as a module and names the standard
+library rooted there. Both read child/module.wfm. Its B names pkg::s::X,
+so the second visit to B continues in a different module. -/
+
+namespace SharedRecord
+
+open Kernel.L3
+
+private def outer : ModId := ⟨[], ["child"]⟩
+private def inner : ModId := ⟨["child"], []⟩
+private def first : ModId := ⟨[], ["s"]⟩
+private def lastMod : ModId := ⟨["child"], ["s"]⟩
+private def nextX := pkgP ["s", "X"]
+private def nextB := stdP ["B"]
+
+private def param (n : String) : Generic := { kind := "const", name := n, ty := tyP "u64" }
+private def publicBinding (f : FileId) (name : String) (arg : TyW) : DeclView :=
+  { bindingView name "I" [arg] [] ⟨f, 20, 55⟩ with isPublic := true }
+
+private def groupRecord (f : FileId) (name : String) (arg : TyW) (uses : List Modules.Use) : RecordView :=
+  { items := [.decl (ifaceView "I" [] ⟨f, 0, 18⟩ [param "k"]),
+              .decl (publicBinding f name arg)],
+    uses }
+
+private def actuals : List TyW := [tyN "B", [.const { left := .name "n" }]]
+private def fieldSite : Site := ⟨outer.interfaceFile, 113, 135⟩
+private def owner : DeclView :=
+  { kind := .struct, name := "Owner", generic := true, site := ⟨outer.interfaceFile, 90, 140⟩,
+    header := { generics := [param "n"] },
+    fields := [{ name := "x", ty := tyN "Pair" actuals, site := fieldSite }] }
+
+private def program : Program :=
+  let f := outer.interfaceFile
+  let g := first.interfaceFile
+  let h := lastMod.interfaceFile
+  let shared := groupRecord f "B" [.name nextX 0] [sigUse f nextX 40 49]
+  let pair : DeclView :=
+    { kind := .struct, name := "Pair", generic := true, site := ⟨f, 56, 89⟩,
+      header := { generics := [param "a", param "b"] } }
+  { main := .graph [], stdRoot := ["child"],
+    host := { dirs := [[], ["s"], ["child"], ["child", "s"]],
+              files := [graphFile, (["child"], "modules.wfg"), f, g, h] },
+    graphs := [([], { rows := [row ["s"] [stdP []], row ["child"] [pkgP ["s"]]] }),
+               (["child"], { rows := [row ["s"] [], row [] [pkgP ["s"]]] })],
+    records := [(f, { shared with items := shared.items ++ [.decl pair, .decl owner] }),
+                (g, groupRecord g "X" [.name nextB 0] [sigUse g nextB 40 46]),
+                (h, groupRecord h "X" [.const three] [])] }
+
+#guard VerdictInputs.sourceRecords program && program.unitModules.all (SourceRecord.interfaceRecorded program)
+#guard VerdictInputs.clean fixtureParams l3Fixture program
+
+private def context (m : ModId) (d : DeclView) :=
+  Kernel.NameScope.of fixtureParams l3Fixture program m m.interfaceFile d
+
+-- Insert five links in the shared record. Both modules traverse them,
+-- so the path visits fourteen bindings in thirteen written declarations.
+private def linked (cycle : Bool) : Program :=
+  let f := outer.interfaceFile
+  let link := fun name arg => ItemView.decl (publicBinding f name arg)
+  let chain := if cycle then [link "B" (tyN "B")] else
+    [link "B" (tyN "B1"), link "B1" (tyN "B2"), link "B2" (tyN "B3"),
+     link "B3" (tyN "B4"), link "B4" (tyN "B5"), link "B5" [.name nextX 0]]
+  let r := program.view f
+  { program with records := (f, { r with items := r.items.take 1 ++ chain ++ r.items.drop 2 }) ::
+      program.records.drop 1 }
+
+private def linkedSlots (p : Program) :=
+  let sc := Kernel.NameScope.of fixtureParams l3Fixture p outer outer.interfaceFile owner
+  (owner.constSlots sc).map fun a => (a.position, a.source.m, a.value)
+
+#guard
+  let p := linked false
+  Kernel.declCount p == 13 &&
+    linkedSlots p == [(0, lastMod, three), (1, outer, { left := .name "n" })]
+
+#guard
+  let p := linked true
+  linkedSlots p == [(1, outer, { left := .name "n" })] &&
+    (bindingCycleFaults fixtureParams l3Fixture p outer).any fun bad =>
+      bad.2.rule == "FN-3" && bad.2.payload == ["condition 7", "B"]
+
+-- Both positions are closed. Each visit traverses the whole shared
+-- chain, and both point back to the literal in the last module.
+private def closedPair : Bool :=
+  let args := [tyN "B", tyN "B"]
+  let d : DeclView :=
+    { owner with
+      generic := false
+      header := {}
+      fields := [{ name := "x", ty := tyN "Pair" args, site := fieldSite }] }
+  let f := outer.interfaceFile
+  let p := linked false
+  let record := p.view f
+  let updated := { record with items := record.items.dropLast ++ [.decl d] }
+  let p := { p with records := (f, updated) :: p.records.drop 1 }
+  let sc := Kernel.NameScope.of fixtureParams l3Fixture p outer f d
+  (d.constSlots sc).map (fun a => (a.position, a.token, a.source.m, a.origin, a.value)) ==
+    [(0, 1, lastMod, (0, 1), three), (1, 2, lastMod, (0, 1), three)] &&
+    match FullArguments.read sc none fieldSite args with
+    | some [.constant (.lit 3), .constant (.lit 3)] => true
+    | _ => false
+
+#guard closedPair
+
+-- Pair<Loop, B> cannot expand, but its second receiver is still u8.
+-- The next field ends inside Pair<lost + gone, ...>. It has no slot,
+-- yet both operands have independent resolution sites.
+private def partialReports (m : ModId) : Bool :=
+  let f := outer.interfaceFile
+  let atF := fun lo hi => Site.mk f lo hi
+  let args := [tyN "Loop", tyN "B"]
+  let bad : ConstW := { left := .name "lost", op := some ("+", "", .name "gone") }
+  let d : DeclView := { owner with
+    site := atF 90 165
+    fields := [{ name := "x", ty := tyN "Pair" args, site := fieldSite },
+               { name := "y", ty := [.name (here "Pair") 2, .const bad], site := atF 140 162 }]
+    argumentSites := [((0, 2), { argument := atF 128 129 }),
+                      ((1, 1), { argument := atF 145 156, left := some (atF 145 149),
+                                 right := some (atF 152 156) })] }
+  let pair : DeclView :=
+    { kind := .struct, name := "Pair", generic := true, site := atF 56 89,
+      header := { generics := [param "a", { param "b" with ty := tyP "u8" }] } }
+  let loop := { publicBinding f "Loop" (tyN "Loop") with site := atF 166 190 }
+  let p := linked false
+  let r := p.view f
+  -- Split B -> B1 in both modules. The long path now takes 16 visits
+  -- in 15 declarations including Loop. The library path takes only 8.
+  let items := r.items.take 1 ++ [.decl loop, .decl (publicBinding f "B" (tyN "Extra")),
+      .decl (publicBinding f "Extra" (tyN "B1"))] ++ (r.items.drop 2).take 5 ++ [.decl pair, .decl d]
+  let h := lastMod.interfaceFile
+  let large : ConstW := { left := .num 256 }
+  let p := { p with records := [(f, { r with items }), (first.interfaceFile, p.view first.interfaceFile),
+                                (h, groupRecord h "X" [.const large] [])] }
+  let sc := Kernel.NameScope.of fixtureParams l3Fixture p m f d
+  let reports := Kernel.moduleStaged fixtureParams l3Fixture p m
+  let missing := fun site name => Kernel.condRej "CONST-1" 1 site
+    [name, "const argument", "named const", "const generic"]
+  let range := Kernel.condRej "CONST-1" 4 (atF 128 129) ["256", "256", "u8"]
+  Kernel.declCount p == 15 && !SourceRecord.shape d && (FullArguments.read sc none fieldSite args).isNone &&
+    reports.contains (.semantic, Kernel.condRej "FN-3" 7 loop.site ["Loop"]) &&
+    (reports.filter fun x => x.2.rule == "CONST-1") ==
+      [(.resolution, missing (atF 145 149) "lost"), (.resolution, missing (atF 152 156) "gone"),
+       (.semantic, range)] &&
+    (d.constSlots sc).map (fun a => (a.root, a.position, a.token, a.source.m, a.origin, a.value)) ==
+      [(0, 1, 2, lastMod, (0, 1), large)]
+
+#guard partialReports inner
+#guard partialReports outer
+
+#guard
+  let sc := context outer owner
+  (owner.constSlots sc).map (fun a =>
+    (a.root, a.head, a.position, a.source.m, (Kernel.elabConst a.source a.point a.sites.argument a.value).toOption)) ==
+    [(0, 0, 0, lastMod, some (.lit 3)), (0, 0, 1, outer, some (.param 0))] &&
+    match FullArguments.read sc none fieldSite actuals with
+    | some [.constant (.lit 3), .constant (.param 0)] => true
+    | _ => false
+
+-- Check the two occurrences of B independently of the general proof.
+-- The indices select keys in the remaining cover after each removal.
+private def bDecl := publicBinding outer.interfaceFile "B" [.name nextX 0]
+private def xDecl := publicBinding first.interfaceFile "X" [.name nextB 0]
+private def leaf := publicBinding lastMod.interfaceFile "X" [.const three]
+
+private theorem viaBinding {sc : Kernel.NameScope} {ds : List FullArguments.Key}
+    {q : Path} {m : ModId} {b : DeclView} {arg : TyW} {rest : List TyW}
+    (i : Nat) (chosen : Kernel.groupTarget sc none default q = some (.binding (.decl m b.name) b))
+    (read : Kernel.scopeOf sc (.decl m b.name) b = some (context m b))
+    (written : b.bindsTo = some (here "I", [arg]))
+    (atKey : ds = ds.take i ++ FullArguments.key (context m b) :: ds.drop (i + 1))
+    (agree : ∃ ir iface cls,
+      Kernel.groupTarget (context m b) none default (here "I") = some (.iface ir iface) ∧
+      Kernel.lookup (context m b) (constNominalUse (here "I") none) = .ok (.target (.decl ir iface) cls))
+    (deeper : ConstSourceInputs (context m b) none (ds.take i ++ ds.drop (i + 1)) [arg])
+    (tail : ConstSourceInputs sc none ds rest) :
+    ConstSourceInputs sc none ds ([.name q 0] :: rest) :=
+  .binding chosen read written agree atKey deeper tail
+
+example : ConstSourceInputs (context outer owner) none (constDeclarations program) actuals := by
+  refine viaBinding (q := here "B") (m := outer) (b := bDecl) (arg := [.name nextX 0]) 5
+    rfl rfl rfl rfl ⟨.decl outer "I", _, .interface, rfl, rfl⟩ ?_
+    (.ordinary (by intro q k ts eq; cases eq) .nil)
+  refine viaBinding (m := first) (b := xDecl) (arg := [.name nextB 0]) 14
+    rfl rfl rfl rfl ⟨.decl first "I", _, .interface, rfl, rfl⟩ ?_ .nil
+  refine viaBinding (m := inner) (b := bDecl) (arg := [.name nextX 0]) 8
+    rfl rfl rfl rfl ⟨.decl inner "I", _, .interface, rfl, rfl⟩ ?_ .nil
+  exact viaBinding (m := lastMod) (b := leaf) (arg := [.const three]) 20
+    rfl rfl rfl rfl ⟨.decl lastMod "I", _, .interface, rfl, rfl⟩
+    (.ordinary (by intro q k ts eq; cases eq) .nil) .nil
+
+end SharedRecord
 
 /-! ## Symbolic arguments at call heads -/
 
@@ -1337,6 +1557,32 @@ private def groupedPair (forward : Bool) : Program :=
 #guard source (groupedPair false)
 #guard VerdictInputs.clean fixtureParams l3Fixture (groupedPair false)
 #guard positions (groupedPair false) == [(1, some Kernel.Ty.u64, some (.lit 1))]
+
+-- A function precedes a forwarded introduction and a binding. Each
+-- group contributes a type, a constant, then its member function.
+private def mixedGroups : Program :=
+  let iface := ifaceView "G" [{ name := "pick", sig := unitSigW, site := cat 4 6 }]
+    (cat 1 8) pair.header.generics
+  let introG : Generic :=
+    { kind := "interface", name := "G", group := some (here "G"), binders := ["U", "m"] }
+  let bound := bindingView "B" "G" [tyP "u8", [.const one]]
+    [{ member := "pick", fn := here "leaf", site := cat 12 14 }] (cat 9 15)
+  let fn (n : String) : Generic := { kind := "fn", name := n, fnSig := some unitSigW }
+  let num (n : String) : Generic := { kind := "const", name := n, ty := tyP "u64" }
+  let header : Sig := { generics := [fn "a", { name := "X" }, num "b", fn "c",
+    { name := "Y" }, num "d", fn "e", num "k"] }
+  let actuals : List TyW := [[.fnArg (here "leaf") 0],
+    tyN "G" [tyN "U", [.const { left := .name "m" }]], tyN "B", symbolic]
+  program { (makePair false) with bare := actuals } [introG] [iface, bound, unitFnAt "leaf" 16]
+    (pairDecl := { pair with header })
+
+#guard source mixedGroups
+#guard
+  let kinds := [Kernel.L3.Kind.fn, .ty, .const, .fn, .ty, .const, .fn, .const]
+  hasKinds mixedGroups (cat 50 62) (.program Kernel.bundleModule "Pair") kinds kinds
+#guard positions mixedGroups ==
+  [(2, some Kernel.Ty.u64, some (.param 1)), (5, some Kernel.Ty.u64, some (.lit 1)),
+   (7, some Kernel.Ty.u64, some (.param 0))]
 
 -- A binding may hide the order even when the written list and both
 -- nominal projections are identical. Reverse its interface along with

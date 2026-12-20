@@ -245,3 +245,48 @@ No ledger line moves here. The verdict ledger holds an entry only where the
 draft's front end reaches its target for the whole case (decision
 `the-ledger-holds-only-targets-the-draft-reaches`), and the derivation alone
 gives no whole-case verdict.
+
+## Question 6: the fact sources' questions of contradiction (#796)
+
+This question is not in [README.md](README.md), and its comparison is
+exploratory: it was measured after main's chains `q-guarded-goals` and
+`q-steps` (`compiler/src/semantic/tests/kernel_derive/probes.rs`) failed their
+five-fold bound on #796's branch, where the derivation's tests walk the real
+fact sources. Each arm is the branch's commit bbb059a3b, or 5a3f15cee for F,
+with a test added that prints each length's counts; the commits are not for
+merge. Each cell is probes / theory-step calls / literals handed to the theory
+step, the joins' included, and the wall time; the last column is the literals'
+growth at each doubling.
+
+| Arm | What asks whether a state is contradictory | Commit | Run |
+| --- | --- | --- | --- |
+| A | the whole state, before every source publishes and at every proved goal | ed8bf0204 | 48114425776 |
+| B | the whole state, before every source publishes | d3fbf3422 | 48114402651 |
+| C | the whole state, at every proved goal | 0d3033b79 | 48114434734 |
+| E | the whole state, before an operation row publishes | 494a0437d | 48114414861 |
+| D | nothing | ed6133459 | 48114408119 |
+| F | the theory step with no split, before an operation row publishes | c9209a4ad | 48118624795 |
+
+| Chain | Arm | 16 | 32 | 64 | Growth |
+| --- | --- | --- | --- | --- | --- |
+| q-guarded-goals | A | 2696 / 3144 / 558112, 1.16 s | 10768 / 11664 / 4177984, 15.12 s | 43040 / 44832 / 32301184, 230.70 s | 7.49, 7.73 |
+| | B | 1520 / 1920 / 326392, 0.74 s | 6112 / 6912 / 2417392, 9.05 s | 24512 / 26112 / 18577888, 134.70 s | 7.41, 7.69 |
+| | C | 1208 / 1592 / 269608, 0.83 s | 4720 / 5488 / 1910096, 9.79 s | 18656 / 20192 / 14317216, 134.19 s | 7.08, 7.50 |
+| | E | 392 / 744 / 106128, 0.37 s | 1552 / 2256 / 701216, 3.26 s | 6176 / 7584 / 5029440, 40.83 s | 6.61, 7.17 |
+| | D | 32 / 368 / 37888, 0.25 s | 64 / 736 / 149504, 1.39 s | 128 / 1472 / 593920, 10.21 s | 3.95, 3.97 |
+| | F | 32 / 384 / 40008, 0.27 s | 64 / 768 / 158096, 1.50 s | 128 / 1536 / 628512, 11.23 s | 3.95, 3.98 |
+| q-steps | A | 1568 / 1856 / 253424, 0.86 s | 6208 / 6784 / 1862112, 11.41 s | 24704 / 25856 / 14257088, 177.52 s | 7.35, 7.66 |
+| | B | 800 / 1056 / 135840, 0.53 s | 3136 / 3648 / 966464, 6.40 s | 12416 / 13440 / 7267968, 93.39 s | 7.11, 7.52 |
+| | C | 800 / 1056 / 135840, 0.69 s | 3136 / 3648 / 966464, 8.03 s | 12416 / 13440 / 7267968, 119.01 s | 7.11, 7.52 |
+| | E | 392 / 632 / 72520, 0.36 s | 1552 / 2032 / 501136, 3.65 s | 6176 / 7136 / 3704608, 50.32 s | 6.91, 7.39 |
+| | D | 32 / 256 / 18256, 0.21 s | 64 / 512 / 70816, 1.27 s | 128 / 1024 / 278848, 9.67 s | 3.88, 3.94 |
+| | F | 32 / 272 / 19960, 0.23 s | 64 / 544 / 77552, 1.37 s | 128 / 1088 / 305632, 10.70 s | 3.89, 3.94 |
+
+A whole state's question decides its problem with no goal, which probes each
+near join, and on these chains every earlier join is near; any one place that
+asks it once per step makes the literals grow about k cubed (arms A, B, C, E).
+The theory step with no split reads the facts once, and F's counts are D's with
+that one call per row added. On F the five-fold tests of the three guarded and
+step chains pass under names the fast check runs (same run). The draft's OP-17
+had a row ask the whole state; #796 amends it to the theory step with no split
+(question `row-contradiction-question` of #796).
